@@ -1,0 +1,185 @@
+# KinDrive
+
+KinDrive is a co-op driving game that runs in the browser. You and up to seven friends join a room with a code or a link, everyone drives their own car, and you all share the same highway traffic. A run only restarts when every player in the room presses restart.
+
+It is built to run on ordinary laptops without a dedicated graphics card. On an Intel UHD 620 class laptop it aims for 30 fps at 720p, and on faster machines for 60 fps.
+
+## Status
+
+The game is being built in phases. Each phase ends with something you can play.
+
+| Phase | What it adds | State |
+|---|---|---|
+| 1 | Solo driving in traffic: car physics, highway, traffic, three cameras, quality tiers | Done |
+| 2 | Friends online, each in their own car: rooms, lobby, shared start, restart rule | Done |
+| 3 | Passenger seats and spectating | Next |
+| 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Planned |
+| 5 | Direct connections between players, open to strangers | Planned |
+| 6 | Final art, sound and launch | Planned |
+
+Right now hitting traffic does not end your run. Crashes arrive in phase 4.
+
+## Run it on your computer
+
+You need Node.js 24 (it is tested on 24.16) and a browser with WebGL 2. The game is tested in Brave; Chrome and Edge use the same engine. Firefox and Safari have not been tested yet.
+
+```
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:5173 and pick **Solo drive**. To skip the menu, open http://127.0.0.1:5173/?solo.
+
+### Multiplayer on your computer
+
+Multiplayer needs the room server as well. Start it in a second terminal:
+
+```
+npm run server:dev
+```
+
+This runs the Cloudflare server locally on port 8787 with `wrangler dev`. No Cloudflare account is needed for this. The game's dev server forwards `/api` and `/ws` to it.
+
+Then open http://127.0.0.1:5173, enter a nickname and pick **Create room**. Copy the room link and open it in a new tab or another browser to join as a second player. Use a new tab, not "Duplicate tab": a duplicated tab copies the player id and takes over the first tab's seat.
+
+## Controls
+
+| Action | Keyboard and mouse | Gamepad |
+|---|---|---|
+| Throttle | W or Up | Right trigger |
+| Brake and reverse | S or Down | Left trigger |
+| Steer | A and D, or Left and Right | Left stick |
+| Handbrake | Space | A |
+| Change camera | C | Y |
+| Restart (solo) or vote to restart (room) | R | Back |
+| Look around | Hold the right mouse button and move | Right stick |
+| Performance stats | F3 | |
+| Change quality tier | F4 | |
+
+There are three cameras: cockpit, close chase and wide chase.
+
+## How a multiplayer run works
+
+- A room holds up to 8 players. Anyone with the 6-character code or the link can join. A ninth player sees "This lobby is full".
+- When every player in the lobby has pressed **I'm ready**, the run starts for everyone 3 seconds later, from the same start time and the same traffic. Each player gets their own starting spot.
+- To start a new run, every player still in the room has to press R. Until then nothing happens, and the screen shows how many have pressed, for example "3 of 4 pressed restart". There is no respawn.
+- If you switch to another tab or window, your car brakes and turns into a ghost that traffic passes through. You can come back within 15 seconds and carry on. After 15 seconds you are out until the next run. A lost connection works the same way, and the game reconnects by itself.
+- A player whose tab has been hidden, or who has been out, for more than 60 seconds is marked "away" and no longer has to press ready or restart. This stops one friend who walked off from blocking the room.
+- Players' cars pass through each other.
+- Everyone in a room must run the same version of the game. If a player's version differs from the room's, they see a message telling them to reload.
+
+## Graphics quality
+
+The game measures your machine when it starts and picks one of three tiers. You can change it with F4, and the choice is remembered.
+
+| Tier | Target | Internal resolution | Meant for |
+|---|---|---|---|
+| Low | 30 fps | 720 rows | Intel UHD 620 class graphics |
+| Mid | 60 fps | 1080 rows | Intel Iris Xe class |
+| High | 60 fps | 1440 rows | Dedicated graphics cards |
+
+If the frame rate drops below the target, the game lowers the internal resolution first and the tier second.
+
+Useful URL options for testing:
+
+| Option | Effect |
+|---|---|
+| `?solo` | Skip the menu and drive alone |
+| `?tier=low`, `?tier=mid`, `?tier=high` | Force a quality tier |
+| `?traffic=dense` | The heaviest traffic the game produces |
+| `?internal=720` | Force the internal resolution in rows |
+
+Options can be combined, for example `?solo&tier=low&traffic=dense`.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Start the game's dev server on port 5173 |
+| `npm run server:dev` | Start the room server locally on port 8787 |
+| `npm test` | Run all unit tests |
+| `npm run typecheck` | Type-check the game, the server and the test bots |
+| `npm run build` | Type-check and build the game into `dist/` |
+| `npm run bots` | Run the headless bot scenario against a room server |
+| `npm run deploy` | Build and deploy the game and the server to Cloudflare |
+
+## Testing with bots
+
+`npm run bots` joins headless players to a real room server, so you can test 8-player rooms without 8 people. The bots run the same network code and simulation as the game. Half of them get an artificially bad connection: 150 ms of delay, jitter and a 200 ms stall every 5 seconds.
+
+The scenario checks, among other things:
+
+- every bot starts the same run with the same traffic;
+- one bot hides its tab and comes back;
+- one bot goes silent and is marked out after 15 seconds;
+- one bot renders at 15 fps;
+- a restart only happens once the last player presses;
+- no other player's car ever jumps more than 1 m on screen beyond its own movement.
+
+Start `npm run server:dev` first. Settings come from environment variables:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `KINDRIVE_URL` | `http://127.0.0.1:8787` | Room server to test against |
+| `BOTS` | `7` | Number of bots (at least 3) |
+| `SECONDS` | `60` | How long the run lasts |
+
+## Deploying to Cloudflare
+
+The game and the room server run on Cloudflare Workers with Durable Objects, on the free plan. The free plan does not need a credit card.
+
+1. Log in once: `npx wrangler login`
+2. Deploy: `npm run deploy`
+
+If your account has no `workers.dev` subdomain yet, the first deploy asks you to choose one. The game is then live at `https://kindrive.<your-subdomain>.workers.dev`, and room links look like `https://kindrive.<your-subdomain>.workers.dev/r/ABC234`.
+
+Each production build gets its own version id (the git commit), so players on an old version are told to reload. Deploy when nobody is playing, because open rooms restart on the new code.
+
+On the free plan, going over a daily limit does not cost money. Extra requests fail until the limits reset at 00:00 UTC. In phase 2 every car's position goes through the server 20 times a second, so the free daily quota covers roughly 3.5 hours of one full 8-player room. Phase 5 moves car positions to direct connections between players, which removes most of that load.
+
+## How it works
+
+- **Driving.** Each player's own car is simulated in their browser with the Rapier physics engine at a fixed 60 steps a second. The renderer, three.js, only reads a plain snapshot of the simulation, never the physics objects.
+- **Traffic.** Traffic is not sent over the network. Every car's position is a function of the run's seed and the time since the run started, so every player computes the same traffic. Only the cars near you get physics bodies.
+- **Shared clock.** Each player's clock is synced to the server's clock, NTP-style, so everyone's run time matches.
+- **Other players' cars.** Each player sends their car's position 20 times a second in a 38-byte message. The room server passes it on to everyone else in the room. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
+- **Room server.** One Cloudflare Durable Object per room keeps the lobby, the ready and restart state and the timers. It uses the WebSocket Hibernation API, so an idle room uses almost no server time. The server checks every message from players: a malformed message closes that player's connection, and a player who sends too often has the extra messages dropped.
+- **Long drives.** The world recenters every 1000 m so positions stay precise however far you drive.
+
+## Known limits
+
+- Traffic you hit only changes on your own screen; other players still see that car driving.
+- Reloading the page in the middle of a run puts your car back at your starting spot.
+- Firefox and Safari have not been tested for matching traffic yet.
+
+## Project layout
+
+```
+src/
+  core/       fixed-step timing, random numbers, helpers
+  game/       the game loop, simulation, multiplayer session, app routing
+  input/      keyboard, mouse and gamepad
+  net/        network protocol, clock sync, connection, car-state encoding, remote car smoothing
+  physics/    Rapier setup and collision groups
+  render/     three.js scene, cars, cockpit, cameras, quality tiers
+  traffic/    traffic schedule and traffic physics
+  ui/         menu, lobby, in-run display
+  vehicle/    the player's car and its handling
+  world/      the road, terrain and collision streaming
+server/       room server: Worker and Durable Object (room.ts holds the rules)
+tools/        headless bots and the bot scenario
+tests/        unit tests (vitest)
+temp/         the project plan, research notes and browser-check scripts
+```
+
+## Built with
+
+- [three.js](https://threejs.org/) 0.187 for rendering (WebGL 2)
+- [Rapier](https://rapier.rs/) 0.21 for physics
+- [Vite](https://vite.dev/) 8 and TypeScript 7
+- [Vitest](https://vitest.dev/) 5 for tests
+- [Cloudflare Workers and Durable Objects](https://developers.cloudflare.com/durable-objects/) with Wrangler 4 for the room server
+
+## License
+
+No license has been chosen yet.
