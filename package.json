@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit && tsc -p server/tsconfig.json --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p server/tsconfig.json --noEmit && tsc -p tools/tsconfig.json --noEmit",
     "server:dev": "wrangler dev --port 8787 --ip 127.0.0.1",
     "bots": "vitest run --config vitest.bots.config.ts",
     "deploy": "npm run build && wrangler deploy"
