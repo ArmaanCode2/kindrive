@@ -231,8 +231,19 @@ describe('car state codec', () => {
     const v = view();
     const r = sampleRecord();
     const out = newCarStateRecord();
+    // Cycle through the cases where the packed u32 exceeds int32 (dropped index 2 or 3, the common
+    // upright car) and a negative run time (the countdown), as well as a small dropped index.
+    const quats = [
+      [0.1, 0.7, -0.2, 0.68], // index 1
+      [0, Math.sin(0.1), 0, Math.cos(0.1)], // 0.2 rad yaw: index 3
+      [0.1, 0.2, 0.9, 0.37], // index 2
+    ];
+    let n = 0;
     const result = measureAllocations(() => {
-      r.px += 0.37; r.qx = 0.1; r.qy = 0.7; r.qz = -0.2; r.qw = 0.68;
+      const q = quats[n % 3];
+      r.px += 0.37; r.qx = q[0]; r.qy = q[1]; r.qz = q[2]; r.qw = q[3];
+      r.runMs = (n & 1) === 0 ? -2500 : 123456;
+      n++;
       encodeCarState(r, v);
       decodeCarState(v, out);
     });

@@ -54,7 +54,8 @@ function packQuaternion(view: DataView, offset: number, rec: CarStateRecord): vo
   else if (idx === 1) { b = z; c = w; }
   else if (idx === 2) { c = w; }
   const bits = (idx << 30) | (packComponent(a * k) << 20) | (packComponent(b * k) << 10) | packComponent(c * k);
-  view.setUint32(offset, bits >>> 0, true);
+  // Same bytes as setUint32(bits >>> 0), but an int32 never needs boxing.
+  view.setInt32(offset, bits, true);
 }
 
 function unpackQuaternion(view: DataView, offset: number, out: CarStateRecord): void {
@@ -78,9 +79,9 @@ function unpackQuaternion(view: DataView, offset: number, out: CarStateRecord): 
 /** Write a car state into a CAR_STATE_BYTES-long view (see protocol.ts for the layout). */
 export function encodeCarState(rec: CarStateRecord, view: DataView): void {
   view.setUint8(0, CAR_STATE_TYPE);
-  // Modulo 2^32: run times before t0 (the countdown) wrap and decode back as negative.
-  const runMs = Math.round(rec.runMs);
-  view.setUint32(1, runMs === runMs ? runMs >>> 0 : 0, true);
+  // Modulo 2^32 (| 0 wraps, and maps NaN to 0): run times before t0 (the countdown) decode back as
+  // negative. Written as int32: same bytes as the u32, and a u32 above 2^31 would be boxed.
+  view.setInt32(1, Math.round(rec.runMs) | 0, true);
   view.setUint8(5, rec.playerId & 0xff);
   view.setUint8(6, rec.flags & 0xff);
   view.setUint16(7, rec.tick & 0xffff, true);
