@@ -1,25 +1,62 @@
-// Visual for the player's car: body plus four wheels following the vehicle controller
-// (suspension travel, spin and steering). Hidden in cockpit view, where the cockpit model is drawn instead.
+// Visual for a player's car: body plus four wheels. The local car's wheels follow the vehicle
+// controller (suspension travel, spin and steering) from the snapshot; hidden in cockpit view, where
+// the cockpit model is drawn instead. Other players' cars (multiplayer) use the same view with their
+// slot's body colour and made-up wheels (rest height, steering from the car state, spin from speed),
+// drawn faded while their connection is stale or they are a ghost.
 import * as THREE from 'three';
 import { BODY_ORIGIN_HEIGHT } from '../game/simulation';
 import type { WheelState } from '../game/snapshot';
+import { maxSteerAngle } from '../vehicle/handling';
+import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { buildCarBody, buildWheel, SHAPES } from './carModel';
 
 export { BODY_ORIGIN_HEIGHT };
 
+export const PLAYER_RED = 0xc8302c;
+/** Wheel centre below the body origin at rest: ride height minus the wheel radius. */
+const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
+
+/**
+ * Wheels for a car we only know the pose of: rest positions, front wheels steered like the real car
+ * (steer x the speed-dependent lock), spin integrated from forward speed. Writes into `wheels`.
+ */
+export function fillRemoteWheels(wheels: WheelState[], steer: number, forwardSpeed: number, dt: number): void {
+  const angle = steer * maxSteerAngle(forwardSpeed);
+  const dSpin = (forwardSpeed * dt) / CAR_DIMENSIONS.wheelRadius;
+  for (let i = 0; i < 4; i++) {
+    const w = wheels[i];
+    w.x = i % 2 === 0 ? CAR_DIMENSIONS.trackHalf : -CAR_DIMENSIONS.trackHalf;
+    w.z = i < 2 ? CAR_DIMENSIONS.wheelBaseHalf : -CAR_DIMENSIONS.wheelBaseHalf;
+    w.y = REST_WHEEL_Y;
+    w.steer = i < 2 ? angle : 0;
+    w.spin = (w.spin + dSpin) % (Math.PI * 2);
+  }
+}
+
 export class PlayerCarView {
   readonly root = new THREE.Group();
+  private readonly body: THREE.Mesh;
   private readonly wheels: THREE.Mesh[] = [];
   private readonly spinQ = new THREE.Quaternion();
   private readonly steerQ = new THREE.Quaternion();
   private readonly axisX = new THREE.Vector3(1, 0, 0);
+  private readonly remoteWheels: WheelState[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 }));
+  private color: number;
+  private faded = false;
 
-  constructor(material: THREE.Material, shadows: boolean) {
+  /**
+   * `fadedMaterial` (optional) is swapped in by setFaded(true); without it the car is never faded.
+   */
+  constructor(
+    private readonly material: THREE.Material, shadows: boolean, color = PLAYER_RED,
+    private readonly fadedMaterial: THREE.Material | null = null,
+  ) {
     const shape = SHAPES.player;
-    const body = new THREE.Mesh(buildCarBody(shape, 0, new THREE.Color(0xc8302c)), material);
-    body.position.y = -BODY_ORIGIN_HEIGHT;
-    body.castShadow = shadows;
-    this.root.add(body);
+    this.color = color;
+    this.body = new THREE.Mesh(buildCarBody(shape, 0, new THREE.Color(color)), material);
+    this.body.position.y = -BODY_ORIGIN_HEIGHT;
+    this.body.castShadow = shadows;
+    this.root.add(this.body);
     const wheelGeo = buildWheel(shape.wheelRadius, 0.24);
     for (let i = 0; i < 4; i++) {
       const w = new THREE.Mesh(wheelGeo, material);
@@ -41,6 +78,29 @@ export class PlayerCarView {
       this.steerQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, s.steer);
       w.quaternion.copy(this.steerQ).multiply(this.spinQ);
     }
+  }
+
+  /** Another player's car: pose from its tracker, wheels made up from steering and speed. */
+  updateRemote(pos: THREE.Vector3, rot: THREE.Quaternion, steer: number, forwardSpeed: number, dt: number): void {
+    fillRemoteWheels(this.remoteWheels, steer, forwardSpeed, dt);
+    this.update(pos, rot, this.remoteWheels);
+  }
+
+  /** Repaint the body (a new run on another spawn slot). Rebuilds one geometry; not for every frame. */
+  setBodyColor(color: number): void {
+    if (color === this.color) return;
+    this.color = color;
+    const old = this.body.geometry;
+    this.body.geometry = buildCarBody(SHAPES.player, 0, new THREE.Color(color));
+    old.dispose();
+  }
+
+  setFaded(faded: boolean): void {
+    if (faded === this.faded || !this.fadedMaterial) return;
+    this.faded = faded;
+    const m = faded ? this.fadedMaterial : this.material;
+    this.body.material = m;
+    for (const w of this.wheels) w.material = m;
   }
 
   setShadows(cast: boolean): void {

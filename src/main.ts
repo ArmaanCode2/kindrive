@@ -1,3 +1,4 @@
+import { App } from './game/app';
 import { Game } from './game/game';
 import { initPhysics } from './physics/physics';
 import type { TierName } from './render/quality';
@@ -78,6 +79,13 @@ async function boot(): Promise<void> {
   window.addEventListener('resize', resize);
   renderer.setAnimationLoop((now) => game.frame(now));
 
+  // Start menu (or the join flow for /r/CODE). ?solo skips the menu and drives straight away.
+  const app = new App(game, document.getElementById('ui')!);
+  app.start(params.has('solo'));
+  const debug = window as unknown as { __game: Game; __app: App };
+  debug.__game = game;
+  debug.__app = app;
+
   game.onTierOverride = (choice) => {
     saveOverride(choice);
     // "Auto" goes back to the tier the benchmark picked, not just the GPU-name hint.
@@ -91,7 +99,6 @@ async function boot(): Promise<void> {
     if (autoTier !== game.tier.name) game.applyTier(autoTier, 'auto');
     checking.remove();
   }
-  (window as unknown as { __game: Game }).__game = game;
 }
 
 void boot();
