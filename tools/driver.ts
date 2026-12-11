@@ -8,7 +8,7 @@ import { LANES, MODELS } from '../src/traffic/conveyor';
 import { ROAD } from '../src/world/road';
 
 /** Road seed of the game (hard-coded in src/main.ts); the protocol does not carry one. */
-export const ROAD_SEED = 20261211;
+export { ROAD_SEED } from '../src/net/protocol';
 /** Highest cruise speed, m/s: a remote car then moves under 0.6 m per 60 Hz frame. */
 export const MAX_CRUISE = 35;
 const LANE_COUNT = ROAD.lanes;

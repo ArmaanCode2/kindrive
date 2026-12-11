@@ -1,6 +1,7 @@
 import { App } from './game/app';
 import { Game } from './game/game';
 import { initPhysics } from './physics/physics';
+import { ROAD_SEED } from './net/protocol';
 import type { TierName } from './render/quality';
 import { createRenderer } from './render/scene';
 import { chooseTierFromBenchmark, gpuTierHint, readGpuName } from './render/tierDetect';
@@ -70,7 +71,7 @@ async function boot(): Promise<void> {
   const override = readOverride();
   const hintTier = gpuTierHint(gpuName);
   let autoTier: TierName = hintTier;
-  const game = new Game(renderer, 20261211, override ?? hintTier, gpuName);
+  const game = new Game(renderer, ROAD_SEED, override ?? hintTier, gpuName);
   game.tierSource = override ? 'manual' : 'auto';
   game.denseTraffic = dense;
   if (internal > 0) game.fixedInternalHeight = internal;
