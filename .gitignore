@@ -5,3 +5,4 @@ dist/
 .wrangler/
 .dev.vars
 temp/tools/out/
+.claude/worktrees/
