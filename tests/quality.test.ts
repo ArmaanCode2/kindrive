@@ -114,6 +114,12 @@ describe('Governor', () => {
     expect(g.scale).toBe(start);
   });
 
+  it('does not show the Energy Saver hint on the Low tier, whose own pacing is 30 fps', () => {
+    const g = new Governor(TIERS.low, true);
+    feed(g, 200, 33.3, 5);
+    expect(g.energySaverHint).toBe(false);
+  });
+
   it('without GPU timing, keeps its scale at a steady 60 Hz with light work (vsync jitter is not overload)', () => {
     const g = new Governor(TIERS.mid, false);
     const start = g.scale;
