@@ -2,16 +2,22 @@
 // snapshot -> world streaming -> cameras -> render. Also owns the quality tier (applied live), the
 // start-up benchmark, the resolution governor and the F3 performance overlay. The renderer reads only
 // `sim.snapshot` (plain numbers); all physics lives in Simulation, which never imports three.js.
+//
+// Modes: 'menu' (the start menu is up; the car idles while traffic flows behind it), 'solo' (R restarts
+// at once) and 'multi', where a MultiplayerSession (multiplayer.ts) runs the shared run around the
+// physics steps and the other players' cars are drawn from its remote poses, with no physics bodies.
 import * as THREE from 'three';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
 import { InputManager } from '../input/input';
+import { MAX_PLAYERS } from '../net/protocol';
 import { PHYSICS_DT } from '../physics/physics';
 import { CameraRig } from '../render/cameras';
 import { Cockpit } from '../render/cockpit';
 import { Governor, percentile } from '../render/governor';
 import { GpuTimer } from '../render/gpuTimer';
 import { RearMirror } from '../render/mirror';
+import { slotColor } from '../render/playerColors';
 import { PlayerCarView } from '../render/playerCarView';
 import { pixelRatioFor, TIERS, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
@@ -21,16 +27,23 @@ import { laneQuaternion } from '../traffic/lanePose';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
 import { PerfOverlay } from '../ui/perfOverlay';
+import { RunHud } from '../ui/runHud';
 import { ChunkManager } from '../world/chunks';
+import { countdownLabel } from './carState';
+import type { MultiplayerSession, RunHost } from './multiplayer';
 import { BODY_ORIGIN_HEIGHT, Simulation, START_Z, type SimInput } from './simulation';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
+const MULTI_HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R vote to restart · hold right mouse to look · F3 stats';
+/** Faded other-player cars: stale connection or ghost. */
+const FADED_OPACITY = 0.35;
 const ENERGY_HINT = 'The browser is limiting the frame rate (Energy Saver or battery saver). Plug in or turn it off for smoother play.';
 /** Traffic drawn behind the camera: enough for the live mirror on Mid/High, minimal otherwise. */
 const BEHIND_WITH_MIRROR = 200;
 const BEHIND_WITHOUT_MIRROR = 80;
 
 export type TierSource = 'auto' | 'manual';
+export type GameMode = 'menu' | 'solo' | 'multi';
 
 interface Benchmark { until: number; switchAt: number; works: number[]; resolve: (p90: number) => void }
 
@@ -57,6 +70,17 @@ export class Game {
   denseTraffic = false;
   /** Called when the player cycles the quality override with F4. */
   onTierOverride: (choice: TierName | 'auto') => void = () => {};
+  readonly runHud: RunHud;
+  /** What a MultiplayerSession drives: the simulation plus the renderer's resets of a new run. */
+  readonly runHost: RunHost;
+  private modeName: GameMode = 'menu';
+  private session: MultiplayerSession | null = null;
+  /** Other players' cars by slot, created the first time a slot is seen. */
+  private readonly remoteViews: (PlayerCarView | null)[] = [];
+  private readonly carMaterial: THREE.Material;
+  private readonly fadedMaterial: THREE.Material;
+  private readonly rPos = new THREE.Vector3();
+  private readonly rRot = new THREE.Quaternion();
 
   private readonly roadTexture: THREE.Texture;
   private readonly simInput: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: false };
@@ -98,8 +122,13 @@ export class Game {
     this.chunks = new ChunkManager(this.sim.road, this.sim.physics, this.ctx.scene, roadMat, decorMat, shadows);
     this.chunks.setAhead(this.tier.drawDistance);
 
-    this.carView = new PlayerCarView(new THREE.MeshLambertMaterial({ vertexColors: true }), shadows);
+    this.carMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+    this.fadedMaterial = new THREE.MeshLambertMaterial({
+      vertexColors: true, transparent: true, opacity: FADED_OPACITY, depthWrite: false,
+    });
+    this.carView = new PlayerCarView(this.carMaterial, shadows, slotColor(0), this.fadedMaterial);
     this.ctx.scene.add(this.carView.root);
+    for (let i = 0; i < MAX_PLAYERS; i++) this.remoteViews.push(null);
     this.trafficView = new TrafficRenderer(
       this.ctx.scene, new THREE.MeshLambertMaterial({ vertexColors: true }), TIERS.high.maxTraffic, shadows,
     );
@@ -116,7 +145,58 @@ export class Game {
     this.hud = new Hud(document.getElementById('hud')!);
     this.setHint(HINT);
     this.perf = new PerfOverlay(document.getElementById('overlay')!);
+    this.runHud = new RunHud(document.getElementById('run')!);
     this.chunks.update(this.sim.worldZ());
+    const sim = this.sim;
+    this.runHost = {
+      snapshot: sim.snapshot,
+      startRun: (seed, slot) => this.startRun(seed, slot),
+      setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
+      syncRunTime: (seconds) => sim.syncRunTime(seconds),
+      setPaused: (paused) => sim.setPaused(paused),
+    };
+  }
+
+  get mode(): GameMode { return this.modeName; }
+
+  /** Solo drive: a fresh run from the first slot; R restarts at once. */
+  startSolo(): void {
+    this.leaveSession();
+    this.modeName = 'solo';
+    this.restartRun();
+  }
+
+  /** Back to the start menu: the car idles at the start while traffic flows. */
+  showMenu(): void {
+    this.leaveSession();
+    this.modeName = 'menu';
+    this.restartRun();
+  }
+
+  /** Hand the run to a multiplayer session (it calls back through `runHost`). */
+  enterMultiplayer(session: MultiplayerSession): void {
+    this.leaveSession();
+    this.modeName = 'multi';
+    this.session = session;
+    // Shared traffic must match every other player's: no debug density override in a room.
+    if (!this.benchmark) setTrafficDensityOverride(null);
+  }
+
+  /** Start a shared run on a spawn slot (multiplayer): like restartRun, with the room's seed. */
+  startRun(seed: number, slot: number): void {
+    this.sim.restartRun(seed, slot);
+    this.carView.setBodyColor(slotColor(slot));
+    this.afterRestart();
+  }
+
+  private leaveSession(): void {
+    if (!this.session) return;
+    this.session = null;
+    for (const v of this.remoteViews) v?.setVisible(false);
+    this.sim.setClockFrozen(false);
+    this.sim.setPaused(false);
+    this.runHud.render(null);
+    if (this.denseTraffic && !this.benchmark) setTrafficDensityOverride(DENSEST_SKIP);
   }
 
   // Shortcuts kept for debugging from the console and browser checks.
@@ -148,6 +228,7 @@ export class Game {
     this.chunks.update(this.sim.worldZ());
     this.chunks.setShadows(shadows);
     this.carView.setShadows(shadows);
+    for (const v of this.remoteViews) v?.setShadows(shadows);
     this.trafficView.setShadows(shadows);
     this.roadTexture.anisotropy = this.tier.anisotropy;
     this.roadTexture.needsUpdate = true;
@@ -180,9 +261,15 @@ export class Game {
     });
   }
 
-  /** Start a new run: new traffic seed, car back at the start, clock at zero. */
+  /** Solo: start a new run: new traffic seed, car back at the start, clock at zero. */
   restartRun(): void {
     this.sim.restart();
+    this.carView.setBodyColor(slotColor(0));
+    this.afterRestart();
+  }
+
+  /** The renderer's side of a new run: world chunks, physics stepper and camera smoothing. */
+  private afterRestart(): void {
     this.chunks.rebase();
     this.chunks.update(this.sim.worldZ());
     this.stepper.reset();
@@ -200,12 +287,21 @@ export class Game {
 
     const inp = this.input.poll();
     const benchmarking = this.benchmark !== null;
+    const session = this.session;
     const si = this.simInput;
     if (!benchmarking) {
-      if (inp.restart) this.restartRun();
+      if (inp.restart) {
+        if (this.modeName === 'solo') this.restartRun();
+        else if (session) session.toggleRestart();
+      }
       if (inp.cameraNext) this.rig.next();
       if (inp.togglePerf) this.perf.toggle();
       if (inp.cycleTier) this.cycleTierOverride();
+    } else if (now > this.benchmark!.switchAt && this.rig.mode !== 'cockpit') {
+      this.rig.mode = 'cockpit';
+    }
+    // Controls reach the car in solo, and in multiplayer while we have a car in the run.
+    if (!benchmarking && (this.modeName === 'solo' || (session !== null && session.driving))) {
       si.throttle = inp.throttle;
       si.brake = inp.brake;
       si.steer = inp.steer;
@@ -214,10 +310,10 @@ export class Game {
     } else {
       si.throttle = si.brake = si.steer = 0;
       si.handbrake = si.analog = false;
-      if (now > this.benchmark!.switchAt && this.rig.mode !== 'cockpit') this.rig.mode = 'cockpit';
     }
 
     const sim = this.sim;
+    if (session) session.beforeSteps(!benchmarking);
     const plan = this.stepper.advance(frameSeconds);
     for (let i = 0; i < plan.steps; i++) {
       sim.step(si);
@@ -228,6 +324,12 @@ export class Game {
     if (shift !== 0) {
       this.rig.shiftZ(-shift);
       this.chunks.rebase();
+    }
+    // Render time: between the last two physics states, like the car (traffic and remote cars use it).
+    const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
+    if (session) {
+      session.afterSteps(si.handbrake, tRender);
+      this.runHud.setCountdown(session.driving ? countdownLabel(session.runMs()) : '');
     }
 
     // Interpolate the car between the last two physics states (from the snapshot only).
@@ -244,11 +346,13 @@ export class Game {
     this.chunks.update(worldZ);
     this.carView.update(this.pos, this.rot, snap.wheels);
     this.carView.setVisible(this.rig.mode !== 'cockpit');
+    this.carView.setFaded(snap.ghost);
+    this.updateRemoteCars(frameSeconds);
     this.rig.look(inp.lookX, inp.lookY, inp.looking && !benchmarking, frameSeconds);
     this.rig.update(this.pos, this.rot, this.vel, snap.speed, frameSeconds);
     this.ctx.sky.position.copy(this.rig.camera.position);
     followWithSun(this.ctx, this.pos);
-    this.drawTraffic(snap.runTime - PHYSICS_DT + a * PHYSICS_DT, a);
+    this.drawTraffic(tRender, a);
 
     const distanceKm = (worldZ - START_Z) / 1000;
     this.gpuTimer.begin();
@@ -276,8 +380,9 @@ export class Game {
       if (now >= this.benchmark.until) {
         const b = this.benchmark;
         this.benchmark = null;
-        setTrafficDensityOverride(this.denseTraffic ? DENSEST_SKIP : null);
-        this.restartRun();
+        setTrafficDensityOverride(this.denseTraffic && this.modeName !== 'multi' ? DENSEST_SKIP : null);
+        // In a room the session applies the run itself (it waits for the benchmark to finish).
+        if (this.modeName !== 'multi') this.restartRun();
         this.rig.mode = 'chase';
         b.resolve(percentile(b.works.slice(10), 0.9)); // skip the first frames (shader compiles)
       }
@@ -289,7 +394,35 @@ export class Game {
     if (this.governor.suggestLowerTier && this.tierSource === 'auto' && this.tier.name !== 'low') {
       this.applyTier(this.tier.name === 'high' ? 'mid' : 'low', 'auto');
     }
-    this.setHint(this.governor.energySaverHint ? ENERGY_HINT : HINT);
+    this.setHint(this.governor.energySaverHint ? ENERGY_HINT : this.modeName === 'multi' ? MULTI_HINT : HINT);
+  }
+
+  /** Other players' cars from the session's remote poses (world z -> render z). No physics bodies. */
+  private updateRemoteCars(dt: number): void {
+    const session = this.session;
+    const originZ = this.sim.snapshot.originZ;
+    for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+      let view = this.remoteViews[slot];
+      const r = session ? session.remotes[slot] : null;
+      if (!r || !r.visible) {
+        if (view) view.setVisible(false);
+        continue;
+      }
+      if (!view) {
+        view = new PlayerCarView(this.carMaterial, this.tier.shadowMapSize > 0, slotColor(slot), this.fadedMaterial);
+        this.remoteViews[slot] = view;
+        this.ctx.scene.add(view.root);
+      }
+      const p = r.pose;
+      this.rPos.set(p.px, p.py, p.pz - originZ);
+      this.rRot.set(p.qx, p.qy, p.qz, p.qw).normalize();
+      // Forward speed along the car's +Z axis, for the wheels.
+      const q = this.rRot;
+      const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+      view.updateRemote(this.rPos, this.rRot, p.steer, p.vx * fx + p.vy * fy + p.vz * fz, dt);
+      view.setFaded(r.faded);
+      view.setVisible(true);
+    }
   }
 
   /** Values for browser checks and the overlay. */
@@ -386,6 +519,13 @@ export class Game {
     // Player car blob shadow (shown only when shadow maps are off).
     this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));
     view.addBlob(this.tPos, this.rot, 4.4, 1.8);
+    for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+      const r = this.remoteViews[slot];
+      if (!r || !r.root.visible) continue;
+      const q = r.root.quaternion;
+      this.tPos.copy(r.root.position).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(q));
+      view.addBlob(this.tPos, q, 4.4, 1.8);
+    }
     view.end();
   }
 }
