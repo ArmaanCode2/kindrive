@@ -3,7 +3,7 @@ import { MAX_SERVER_TEXT, parseServerMessage } from '../../src/net/validate';
 import type { PlayerInfo, RoomSnapshot } from '../../src/net/protocol';
 
 function player(over: Partial<PlayerInfo> = {}): PlayerInfo {
-  return { id: 0, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true, ...over };
+  return { id: 0, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false, ...over };
 }
 
 function room(over: Partial<RoomSnapshot> = {}): RoomSnapshot {

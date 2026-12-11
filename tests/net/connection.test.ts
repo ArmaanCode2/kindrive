@@ -54,7 +54,7 @@ const SERVER_EPOCH = 1_700_000_000_000;
 function snapshot(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
     code: 'ABC234', phase: 'lobby', run: null, build: BUILD_ID,
-    players: [{ id: 2, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true }],
+    players: [{ id: 2, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false }],
     ...over,
   };
 }
