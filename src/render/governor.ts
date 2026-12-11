@@ -61,8 +61,9 @@ export class Governor {
 
     const p90Work = percentile(this.works, 0.9);
     const medianInterval = percentile(this.intervals, 0.5);
-    // A steady interval near twice the 60 Hz frame time while the work is small: throttled, not overloaded.
-    const halfRate = medianInterval > (1000 / 60) * 1.8 && medianInterval < (1000 / 60) * 2.2;
+    // A steady interval near twice the tier's own frame time while the work is small: throttled, not
+    // overloaded. (Low already paces at 30 fps, so its normal 33 ms frames are not "half rate".)
+    const halfRate = medianInterval > budget * 1.8 && medianInterval < budget * 2.2;
     this.energySaverHint = halfRate && p90Work < budget * 0.5;
     if (this.energySaverHint) return false;
 
