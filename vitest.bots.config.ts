@@ -3,10 +3,13 @@
 import { defineConfig, mergeConfig } from 'vitest/config';
 import base from './vite.config';
 
-export default mergeConfig(base, defineConfig({
+const merged = mergeConfig(base, defineConfig({
   test: {
-    include: ['tools/**/*.bots.ts'],
     testTimeout: 3_600_000,
     hookTimeout: 120_000,
   },
 }));
+// mergeConfig concatenates arrays, so set include explicitly: only the bot scenarios, not unit tests.
+merged.test = { ...merged.test, include: ['tools/**/*.bots.ts'] };
+
+export default merged;
