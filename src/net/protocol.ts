@@ -8,6 +8,8 @@ export const PROTOCOL_VERSION = 1;
 declare const __KINDRIVE_BUILD__: string | undefined;
 export const BUILD_ID: string = typeof __KINDRIVE_BUILD__ === 'string' ? __KINDRIVE_BUILD__ : 'dev';
 
+/** Seed of the shared road. Every client must build the same road (traffic seeds come per run). */
+export const ROAD_SEED = 20261211;
 export const MAX_PLAYERS = 8;
 /** 32 symbols without 0, O, 1 or I. */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
