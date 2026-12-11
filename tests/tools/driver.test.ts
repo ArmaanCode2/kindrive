@@ -1,0 +1,167 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { Simulation } from '../../src/game/simulation';
+import { spawnSlot } from '../../src/net/protocol';
+import { initPhysics } from '../../src/physics/physics';
+import { ROAD } from '../../src/world/road';
+import {
+  BotDriver, DriverBrain, MAX_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type LaneGaps,
+} from '../../tools/driver';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+const DT = 1 / 60;
+const yawQuat = (yaw: number) => ({ qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2) });
+
+describe('steerToward (lane keeper core)', () => {
+  it('is zero for a target straight ahead', () => {
+    expect(steerToward(0, 0, 0, 0, 0, 1, 0, 20, 4)).toBeCloseTo(0, 9);
+  });
+
+  it('steers left (positive) for a target ahead-left (+x when facing +z) and right for ahead-right', () => {
+    expect(steerToward(0, 0, 0, 0, 0, 1, 2, 20, 4)).toBeGreaterThan(0);
+    expect(steerToward(0, 0, 0, 0, 0, 1, -2, 20, 4)).toBeLessThan(0);
+  });
+
+  it('accounts for the heading: a car yawed toward +x with the target on +x steers straight', () => {
+    const q = yawQuat(Math.PI / 2);
+    expect(steerToward(5, 5, q.qx, q.qy, q.qz, q.qw, 25, 5, 4)).toBeCloseTo(0, 6);
+  });
+
+  it('wraps the angle and clamps to -1..1 (target behind-left gives full left)', () => {
+    expect(steerToward(0, 0, 0, 0, 0, 1, 1, -20, 4)).toBe(1);
+    expect(steerToward(0, 0, 0, 0, 0, 1, -1, -20, 4)).toBe(-1);
+  });
+});
+
+/** An empty road: no traffic in any lane. */
+const emptyGaps = (): LaneGaps[] => newLaneGaps();
+
+/** Run the brain alone, with a car whose speed follows the brain's target speed (no physics). */
+function runBrain(seed: number, seconds: number, gaps: LaneGaps[]) {
+  const brain = new DriverBrain(seed, 1);
+  const cmd = newDriveCommand();
+  const lanes: number[] = [];
+  let brakingSteps = 0;
+  let speed = 27;
+  for (let i = 0; i < seconds * 60; i++) {
+    brain.update(DT, speed, gaps, cmd);
+    speed = cmd.targetSpeed;
+    lanes.push(cmd.lane);
+    if (cmd.brake > 0) brakingSteps++;
+  }
+  return { brain, lanes, brakingSteps };
+}
+
+describe('DriverBrain (seeded decisions)', () => {
+  it('changes lanes now and then on an empty road, one adjacent lane at a time, smoothly', () => {
+    const { brain, lanes } = runBrain(11, 120, emptyGaps());
+    expect(brain.laneChanges).toBeGreaterThanOrEqual(3);
+    for (let i = 1; i < lanes.length; i++) {
+      expect(lanes[i]).toBeGreaterThanOrEqual(0);
+      expect(lanes[i]).toBeLessThanOrEqual(3);
+      expect(Math.abs(lanes[i] - lanes[i - 1])).toBeLessThan(0.05); // no step in the lane target
+    }
+  });
+
+  it('is repeatable for a seed and differs between seeds', () => {
+    const a = runBrain(5, 60, emptyGaps()).lanes;
+    const b = runBrain(5, 60, emptyGaps()).lanes;
+    const c = runBrain(6, 60, emptyGaps()).lanes;
+    expect(b).toEqual(a);
+    expect(c).not.toEqual(a);
+  });
+
+  it('brakes occasionally when nothing is close behind', () => {
+    const { brain, brakingSteps } = runBrain(3, 120, emptyGaps());
+    expect(brain.brakeEvents).toBeGreaterThanOrEqual(2);
+    expect(brakingSteps).toBeGreaterThan(0);
+  });
+
+  it('never brakes for fun with a car close behind in its lane', () => {
+    const gaps = emptyGaps();
+    for (const g of gaps) { g.behindGap = 12; g.behindSpeed = 30; } // every lane busy behind
+    const { brain, brakingSteps } = runBrain(3, 120, gaps);
+    expect(brain.brakeEvents).toBe(0);
+    expect(brain.laneChanges).toBe(0); // and never cuts in front of them
+    expect(brakingSteps).toBe(0);
+  });
+
+  it('follows a slower car ahead instead of running into it', () => {
+    const gaps = emptyGaps();
+    for (const g of gaps) { g.aheadGap = 15; g.aheadSpeed = 20; g.behindGap = 5; g.behindSpeed = 30; }
+    const brain = new DriverBrain(1, 1);
+    const cmd = newDriveCommand();
+    brain.update(DT, 30, gaps, cmd);
+    expect(cmd.targetSpeed).toBeLessThan(20);
+    expect(cmd.throttle).toBe(0);
+    expect(cmd.brake).toBeGreaterThan(0.5); // closing at 10 m/s with 15 m to go
+  });
+
+  it('caps its cruise speed so a remote car moves under 0.6 m per 60 Hz frame', () => {
+    for (let seed = 0; seed < 20; seed++) {
+      const brain = new DriverBrain(seed, 3);
+      const cmd = newDriveCommand();
+      brain.update(DT, 0, emptyGaps(), cmd);
+      expect(cmd.targetSpeed).toBeLessThanOrEqual(MAX_CRUISE);
+    }
+    expect(MAX_CRUISE / 60).toBeLessThan(0.6);
+  });
+});
+
+function laneError(sim: Simulation, lane: number): number {
+  const s = sim.snapshot;
+  const p = sim.road.pointAt(s.carCurr.z + s.originZ, ROAD.laneOffset(lane, -1));
+  return Math.abs(p.x - s.carCurr.x);
+}
+
+function drive(seed: number, slot: number, seconds: number) {
+  const sim = new Simulation(ROAD_SEED);
+  sim.restartRun(seed, slot);
+  const driver = new BotDriver(sim, seed * 7 + slot, spawnSlot(slot).lane);
+  const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
+  let maxSpeed = 0, maxSteadyError = 0, minY = Infinity;
+  for (let i = 0; i < seconds * 60; i++) {
+    driver.control(DT, input);
+    sim.step(input);
+    maxSpeed = Math.max(maxSpeed, sim.snapshot.speed);
+    // Lane-keeping error once settled in a lane (not mid-change, not in the first seconds).
+    if (i > 60 * 6 && !driver.brain.changing && driver.brain.sinceChange > 2) {
+      maxSteadyError = Math.max(maxSteadyError, laneError(sim, driver.brain.lane));
+    }
+    minY = Math.min(minY, sim.snapshot.carCurr.y - sim.road.elevation(sim.worldZ()));
+  }
+  return { sim, driver, maxSpeed, maxSteadyError, minY };
+}
+
+describe('BotDriver on a real simulation', () => {
+  it('drives the highway in traffic: keeps its lane, changes lanes, stays under the speed cap, hits nothing', () => {
+    const { sim, driver, maxSpeed, maxSteadyError, minY } = drive(424242, 1, 75);
+    expect(sim.worldZ()).toBeGreaterThan(1500);
+    expect(maxSpeed).toBeLessThanOrEqual(MAX_CRUISE + 1);
+    expect(maxSteadyError).toBeLessThan(0.6);
+    expect(driver.brain.laneChanges).toBeGreaterThanOrEqual(2);
+    expect(sim.traffic.hits).toBe(0);
+    expect(minY).toBeGreaterThan(-0.5);
+    sim.dispose();
+  });
+
+  it('is repeatable: the same seeds give the same drive', () => {
+    const a = drive(99, 2, 20);
+    const b = drive(99, 2, 20);
+    expect(b.sim.worldZ()).toBe(a.sim.worldZ());
+    expect(b.sim.snapshot.carCurr.x).toBe(a.sim.snapshot.carCurr.x);
+    a.sim.dispose();
+    b.sim.dispose();
+  });
+
+  it('drives from every spawn slot without hitting traffic', () => {
+    for (let slot = 0; slot < 8; slot++) {
+      const { sim } = drive(1000 + slot, slot, 40);
+      expect(sim.traffic.hits, `slot ${slot}`).toBe(0);
+      expect(sim.worldZ(), `slot ${slot}`).toBeGreaterThan(700);
+      sim.dispose();
+    }
+  });
+});
