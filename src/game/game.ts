@@ -1,6 +1,10 @@
 // The game loop: input -> fixed 60 Hz physics -> interpolation -> world streaming -> cameras -> render.
 import * as THREE from 'three';
 import { FixedStepper } from '../core/fixedStep';
+import { hashInts } from '../core/prng';
+import { carsInRange, MODELS, type TrafficCar } from '../traffic/conveyor';
+import { TrafficPhysics } from '../traffic/trafficPhysics';
+import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { smoothSteer } from '../input/steering';
 import { InputManager } from '../input/input';
 import { PHYSICS_DT, PhysicsWorld } from '../physics/physics';
@@ -30,7 +34,19 @@ export class Game {
   readonly input: InputManager;
   readonly hud: Hud;
   readonly stepper = new FixedStepper(PHYSICS_DT, 3);
+  readonly traffic: TrafficPhysics;
+  readonly trafficView: TrafficRenderer;
   tier: Tier;
+  /** Seconds since the run started (the clock shared traffic is evaluated on). */
+  runTime = 0;
+  private runCount = 0;
+  private trafficSeed: number;
+  private readonly trafficCars: TrafficCar[] = [];
+  private readonly tPos = new THREE.Vector3();
+  private readonly tRot = new THREE.Quaternion();
+  private readonly tPt = { x: 0, y: 0, z: 0 };
+  private readonly tTan = { x: 0, z: 0 };
+  private readonly boxOffset = new THREE.Vector3();
 
   private readonly controls: DriveControls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   private steerTarget = 0;
@@ -58,6 +74,12 @@ export class Game {
     this.carView = new PlayerCarView(new THREE.MeshLambertMaterial({ vertexColors: true }), shadows);
     this.ctx.scene.add(this.carView.root);
 
+    this.traffic = new TrafficPhysics(this.physics, this.road);
+    this.trafficView = new TrafficRenderer(
+      this.ctx.scene, new THREE.MeshLambertMaterial({ vertexColors: true }), this.tier.maxTraffic, shadows,
+    );
+    this.trafficSeed = hashInts(seed, 0);
+
     this.rig = new CameraRig(1, this.tier.drawDistance + 60);
     this.input = new InputManager(renderer.domElement);
     this.hud = new Hud(document.getElementById('hud')!);
@@ -77,13 +99,18 @@ export class Game {
     this.rig.camera.updateProjectionMatrix();
   }
 
+  /** Start a new run: new traffic seed, car back at the start, clock at zero. */
   restartRun(): void {
+    this.traffic.clear();
     this.physics.originZ = 0;
     const { pos, rot } = this.startPose();
     this.car.resetTo(pos, rot);
     this.chunks.rebase();
     this.chunks.update(this.worldZ());
     this.stepper.reset();
+    this.runTime = 0;
+    this.runCount++;
+    this.trafficSeed = hashInts(this.road.seed, this.runCount);
   }
 
   /** One rendered frame. `now` is the rAF timestamp in ms. */
@@ -105,9 +132,13 @@ export class Game {
         ? this.steerTarget
         : smoothSteer(this.controls.steer, this.steerTarget, PHYSICS_DT, this.car.speed);
       const t0 = performance.now();
+      const p = this.car.body.translation();
+      this.traffic.preStep(this.trafficSeed, this.runTime + PHYSICS_DT, PHYSICS_DT, this.worldZ(), p, this.car.body.linvel(), 2.2);
       this.car.prePhysics(this.controls, PHYSICS_DT);
       this.physics.step();
       this.car.postPhysics();
+      this.traffic.postStep(this.car.chassis);
+      this.runTime += PHYSICS_DT;
       this.physicsTimes.push(performance.now() - t0);
     }
     this.maybeRebase();
@@ -129,9 +160,53 @@ export class Game {
     this.rig.update(this.pos, this.rot, this.vel, this.car.speed, frameSeconds);
     this.ctx.sky.position.copy(this.rig.camera.position);
     followWithSun(this.ctx, this.pos);
+    this.drawTraffic(this.runTime - PHYSICS_DT + a * PHYSICS_DT, a);
 
     this.renderer.render(this.ctx.scene, this.rig.camera);
     this.hud.update(now, this.car.speed, this.rig.mode, (this.worldZ() - START_Z) / 1000);
+  }
+
+  /**
+   * Draw scheduled traffic at the interpolated render time (so it lines up with the interpolated car),
+   * and hit cars from their physics poses.
+   */
+  private drawTraffic(tRender: number, alpha: number): void {
+    const view = this.trafficView;
+    view.begin();
+    const camWorldZ = this.rig.camera.position.z + this.physics.originZ;
+    const n = carsInRange(this.trafficSeed, Math.max(0, tRender), camWorldZ - 80, camWorldZ + this.tier.drawDistance, this.trafficCars);
+    const cam = this.rig.camera.position;
+    let drawn = 0;
+    for (let i = 0; i < n && drawn < this.tier.maxTraffic; i++) {
+      const car = this.trafficCars[i];
+      if (this.traffic.isDetached(car.id)) continue;
+      this.road.pointAt(car.z, car.offset, this.tPt);
+      this.road.tangent(car.z, this.tTan);
+      const yaw = Math.atan2(this.tTan.x, this.tTan.z) + (car.velocity < 0 ? Math.PI : 0);
+      this.tPos.set(this.tPt.x, this.tPt.y, this.physics.localZ(this.tPt.z));
+      this.tRot.set(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
+      view.add(car.model, car.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam));
+      drawn++;
+    }
+    for (const e of this.traffic.entries.values()) {
+      if (e.mode !== 'hit') continue;
+      const spec = MODELS[e.model];
+      this.qa.set(e.prev.qx, e.prev.qy, e.prev.qz, e.prev.qw);
+      this.qb.set(e.curr.qx, e.curr.qy, e.curr.qz, e.curr.qw);
+      this.tRot.slerpQuaternions(this.qa, this.qb, alpha);
+      // The physics box is centred above the road; the model's origin is at road level.
+      this.boxOffset.set(0, -(spec.height / 2 + 0.08), 0).applyQuaternion(this.tRot);
+      this.tPos.set(
+        e.prev.x + (e.curr.x - e.prev.x) * alpha,
+        e.prev.y + (e.curr.y - e.prev.y) * alpha,
+        e.prev.z + (e.curr.z - e.prev.z) * alpha,
+      ).add(this.boxOffset);
+      view.add(e.model, e.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam));
+    }
+    // Player car blob shadow (Low tier only; ignored when shadow maps are on).
+    this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));
+    view.addBlob(this.tPos, this.rot, 4.4, 1.8);
+    view.end();
   }
 
   private maybeRebase(): void {
@@ -140,6 +215,7 @@ export class Game {
     this.physics.originZ += shift;
     this.car.shiftZ(-shift);
     this.rig.shiftZ(-shift);
+    this.traffic.shiftZ(-shift);
     this.chunks.rebase();
   }
 
