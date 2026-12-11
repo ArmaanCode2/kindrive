@@ -4,7 +4,7 @@ import { spawnSlot } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { ROAD } from '../../src/world/road';
 import {
-  BotDriver, DriverBrain, MAX_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type LaneGaps,
+  BotDriver, DriverBrain, MAX_CRUISE, MIN_BOT_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type LaneGaps,
 } from '../../tools/driver';
 
 beforeAll(async () => {
@@ -99,14 +99,17 @@ describe('DriverBrain (seeded decisions)', () => {
     expect(cmd.brake).toBeGreaterThan(0.5); // closing at 10 m/s with 15 m to go
   });
 
-  it('caps its cruise speed so a remote car moves under 0.6 m per 60 Hz frame', () => {
-    for (let seed = 0; seed < 20; seed++) {
-      const brain = new DriverBrain(seed, 3);
-      const cmd = newDriveCommand();
-      brain.update(DT, 0, emptyGaps(), cmd);
-      expect(cmd.targetSpeed).toBeLessThanOrEqual(MAX_CRUISE);
-    }
-    expect(MAX_CRUISE / 60).toBeLessThan(0.6);
+  it('cruises at a seeded speed between 30 and 50 m/s per bot, never slower than its lane', () => {
+    const tops = Array.from({ length: 40 }, (_, seed) => new DriverBrain(seed, 0).cruiseTop);
+    expect(Math.min(...tops)).toBeGreaterThanOrEqual(MIN_BOT_CRUISE);
+    expect(Math.max(...tops)).toBeLessThanOrEqual(MAX_CRUISE);
+    expect(Math.max(...tops)).toBeGreaterThan(45);
+    expect(new DriverBrain(1, 0, 50).cruiseTop).toBe(50);
+    const cmd = newDriveCommand();
+    new DriverBrain(1, 0, 50).update(DT, 0, emptyGaps(), cmd);
+    expect(cmd.targetSpeed).toBe(50);
+    new DriverBrain(1, 3, 20).update(DT, 0, emptyGaps(), cmd); // slower than lane 3's traffic: keeps up
+    expect(cmd.targetSpeed).toBeGreaterThan(34);
   });
 });
 
@@ -116,10 +119,10 @@ function laneError(sim: Simulation, lane: number): number {
   return Math.abs(p.x - s.carCurr.x);
 }
 
-function drive(seed: number, slot: number, seconds: number) {
+function drive(seed: number, slot: number, seconds: number, cruise?: number) {
   const sim = new Simulation(ROAD_SEED);
   sim.restartRun(seed, slot);
-  const driver = new BotDriver(sim, seed * 7 + slot, spawnSlot(slot).lane);
+  const driver = new BotDriver(sim, seed * 7 + slot, spawnSlot(slot).lane, cruise);
   const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
   let maxSpeed = 0, maxSteadyError = 0, minY = Infinity;
   for (let i = 0; i < seconds * 60; i++) {
@@ -156,9 +159,18 @@ describe('BotDriver on a real simulation', () => {
     b.sim.dispose();
   });
 
+  it('drives at 50 m/s where the road is clear, in traffic, without hitting anything', () => {
+    const { sim, maxSpeed, maxSteadyError } = drive(5000, 0, 90, 50);
+    expect(maxSpeed).toBeGreaterThan(45);
+    expect(maxSpeed).toBeLessThanOrEqual(MAX_CRUISE + 1);
+    expect(maxSteadyError).toBeLessThan(0.6);
+    expect(sim.traffic.hits).toBe(0);
+    sim.dispose();
+  });
+
   it('drives from every spawn slot without hitting traffic', () => {
     for (let slot = 0; slot < 8; slot++) {
-      const { sim } = drive(1000 + slot, slot, 40);
+      const { sim } = drive(1000 + slot, slot, 40, [50, 44, 38, 32][slot % 4]);
       expect(sim.traffic.hits, `slot ${slot}`).toBe(0);
       expect(sim.worldZ(), `slot ${slot}`).toBeGreaterThan(700);
       sim.dispose();

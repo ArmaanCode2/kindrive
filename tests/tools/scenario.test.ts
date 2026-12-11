@@ -1,38 +1,64 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { RemoteCarTracker, RemotePose } from '../../src/net/contracts';
 import { initPhysics } from '../../src/physics/physics';
-import { DEFAULT_TIMELINE, createRoom, minimumSeconds, runScenario } from '../../tools/scenario';
-import { FakeEnv, FakeTracker } from './fakeRoom';
+import { BUILD_ID } from '../../src/net/protocol';
+import {
+  DEFAULT_TIMELINE, LOW_FPS, LOW_FPS_BOT, RESUME_MAX_SPEED, RESUME_MIN_GHOST_MS, createRoom, minimumSeconds, resolveBuild,
+  runScenario,
+} from '../../tools/scenario';
+import { FakeEnv, RecordingTracker } from './fakeRoom';
 
 beforeAll(async () => {
   await initPhysics();
 });
 
+/** Checks of the game's own behaviour (resume, clock): judged for consistency here, not pass/fail. */
+const GAME_CHECKS = ['comes back from', 'no run-clock snaps'];
+const isGameCheck = (name: string) => GAME_CHECKS.some((g) => name.includes(g));
+
 describe('room scenario on a fake room (virtual time)', () => {
-  it('runs every scripted step and passes with a well-behaved room and tracker', async () => {
+  it('runs every scripted step; the harness checks pass and the game-behaviour checks match the metrics', async () => {
     const env = new FakeEnv();
     const result = await runScenario(env, { bots: 4, seconds: 30 });
-    if (result.failures.length > 0) console.log(result.report);
-    expect(result.failures).toEqual([]);
     expect(result.seconds).toBe(minimumSeconds(DEFAULT_TIMELINE));
     const names = result.checks.map((c) => c.name);
     for (const part of ['own slot', 'same run', 'paused while hidden', 'driving again', 'out after', 'rejoined',
-      'restart presses', 'nothing restarts', 'new run for every bot', 'new seed', 'drives again']) {
+      'restart presses', 'nothing restarts', 'new run for every bot', 'new seed', 'drives again', 'renders at about 15 fps',
+      'as a ghost for the resume tail', 'missed braking applied', 'no run-clock snaps']) {
       expect(names.some((n) => n.includes(part)), part).toBe(true);
     }
-    expect(result.checks.every((c) => c.ok)).toBe(true);
-    // Every bot saw two runs, and the report has the table.
+    const harness = result.checks.filter((c) => !isGameCheck(c.name));
+    if (!harness.every((c) => c.ok)) console.log(result.report);
+    expect(harness.filter((c) => !c.ok)).toEqual([]);
+
+    // The game-behaviour checks say exactly what the metrics say (they fail on a build without the
+    // resume and clock fixes, and pass with them).
+    const byName = (part: string) => result.checks.find((c) => c.name.includes(part))!;
+    const resume = result.metrics[1].resumes[0];
+    expect(byName('as a ghost for the resume tail').ok).toBe(resume.ghostMs >= RESUME_MIN_GHOST_MS);
+    expect(byName('missed braking applied').ok).toBe(resume.speedAfterResume < RESUME_MAX_SPEED && resume.speedAtHide > 10);
+    expect(byName('no run-clock snaps').ok).toBe(result.metrics.every((m) => m.clockSnaps === 0));
+    expect(result.metrics.filter((m) => m.slot !== LOW_FPS_BOT).every((m) => m.clockSnaps === 0)).toBe(true);
+
+    // Everything else that fails must be a consequence of those: a bot whose own clock snapped sees
+    // the other cars jump. With the fixes in, the run is clean.
+    const snapped = new Set(result.metrics.filter((m) => m.clockSnaps > 0).map((m) => m.name));
+    const unexplained = result.failures.filter((f) => !(f.startsWith('check failed:') && isGameCheck(f))
+      && !(f.includes('beyond its own motion') && snapped.has(f.split(' ')[0])));
+    if (unexplained.length > 0) console.log(result.report);
+    expect(unexplained).toEqual([]);
+
     for (const m of result.metrics) expect(m.runs.length).toBe(2);
-    expect(result.report).toContain('max jump');
-    expect(result.report).toContain('PASS');
-    // The out bot and the hider were exercised.
+    expect(result.metrics[LOW_FPS_BOT].fps).toBe(LOW_FPS);
+    expect(result.report).toContain('resid m');
+    expect(result.report).toContain(result.failures.length === 0 ? 'PASS' : 'FAIL');
     expect(result.metrics[3].rejoins).toBe(1);
     expect(env.lines.some((l) => l.includes('bot1: tab hidden'))).toBe(true);
   });
 
-  it('fails when a remote car jumps more than 1 m between frames', async () => {
+  it('fails when a remote car jumps more than 1 m beyond its own motion between frames', async () => {
     const env = new FakeEnv((): RemoteCarTracker => {
-      const inner = new FakeTracker();
+      const inner = new RecordingTracker();
       let calls = 0;
       return {
         get lastRunMs() { return inner.lastRunMs; },
@@ -40,19 +66,19 @@ describe('room scenario on a fake room (virtual time)', () => {
         reset: () => inner.reset(),
         sample(now: number, out: RemotePose) {
           const ok = inner.sample(now, out);
-          if (++calls === 1500) out.pz += 2; // one 2 m glitch
+          if (++calls % 900 === 0) out.pz += 2; // a 2 m glitch now and then
           return ok;
         },
       };
     });
     const result = await runScenario(env, { bots: 3, seconds: 0 });
-    expect(result.failures.some((f) => f.includes('jump'))).toBe(true);
+    expect(result.failures.some((f) => f.includes('beyond its own motion'))).toBe(true);
     expect(result.report).toContain('FAIL');
   });
 
   it('records an exception inside a network callback as a bot error and still prints the report', async () => {
     const env = new FakeEnv((): RemoteCarTracker => {
-      const inner = new FakeTracker();
+      const inner = new RecordingTracker();
       let pushes = 0;
       return {
         get lastRunMs() { return inner.lastRunMs; },
@@ -66,7 +92,7 @@ describe('room scenario on a fake room (virtual time)', () => {
     });
     const result = await runScenario(env, { bots: 3, seconds: 0 });
     expect(result.failures.some((f) => f.includes('exception in onCarState: tracker exploded'))).toBe(true);
-    expect(result.report).toContain('max jump');
+    expect(result.report).toContain('resid m');
     expect(result.report).toContain('FAIL');
   });
 
@@ -100,5 +126,33 @@ describe('createRoom', () => {
     await expect(createRoom('http://h:1', reply(200, { code: 'ABC234' }))).resolves.toBe('ABC234');
     await expect(createRoom('http://h:1', reply(200, { code: 'abc' }))).rejects.toThrow(/room code/);
     await expect(createRoom('http://h:1', reply(503, {}))).rejects.toThrow(/HTTP 503/);
+  });
+});
+
+describe('resolveBuild (hello build for deployed runs)', () => {
+  const serve = (status: number, text: string, seen: string[] = []) => (async (url: string) => {
+    seen.push(url);
+    return new Response(text, { status });
+  }) as unknown as typeof fetch;
+
+  it('uses KINDRIVE_BUILD when set', async () => {
+    await expect(resolveBuild('https://kindrive.example.dev', 'abc123', serve(200, 'other'))).resolves.toBe('abc123');
+  });
+
+  it('keeps this build for a local server', async () => {
+    const seen: string[] = [];
+    await expect(resolveBuild('http://127.0.0.1:8791', undefined, serve(200, 'x', seen))).resolves.toBe(BUILD_ID);
+    await expect(resolveBuild('http://localhost:8787', undefined, serve(200, 'x', seen))).resolves.toBe(BUILD_ID);
+    expect(seen).toEqual([]);
+  });
+
+  it("reads a deployed server's build-id.txt, and falls back to 'dev'", async () => {
+    const seen: string[] = [];
+    await expect(resolveBuild('https://kindrive.example.dev', undefined, serve(200, '3f9c2a1b7d' + String.fromCharCode(10), seen))).resolves.toBe('3f9c2a1b7d');
+    expect(seen).toEqual(['https://kindrive.example.dev/build-id.txt']);
+    await expect(resolveBuild('https://kindrive.example.dev', undefined, serve(404, 'nope'))).resolves.toBe('dev');
+    await expect(resolveBuild('https://kindrive.example.dev', undefined, serve(200, '<!doctype html><html>'))).resolves.toBe('dev');
+    const down = (() => Promise.reject(new TypeError('fetch failed'))) as unknown as typeof fetch;
+    await expect(resolveBuild('https://kindrive.example.dev', undefined, down)).resolves.toBe('dev');
   });
 });

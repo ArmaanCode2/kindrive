@@ -3,20 +3,26 @@
 //
 // 1. Create a room and join N bots (half of them behind withFaults: delay, jitter, stalls).
 // 2. Everyone readies; the run starts for every bot (same run id, seed, t0).
-// 3. One bot hides its tab (pause) for a few seconds and resumes: others see paused, then driving.
+// 3. One bot hides its tab for 5 s (no frames at all, as a browser) and comes back: others see it
+//    paused, then driving; it must come back as the plan says: a ghost for the resume tail (~3 s),
+//    with the speed its missed braking took off (~0 after 5 s).
 // 4. One bot goes silent (closes) for 20 s: others see it paused, then out after the 15 s grace; it
 //    rejoins with the same clientId and gets its slot back, as out.
 // 5. Restart rule: all but one press restart -> nothing restarts; the last presses -> every bot is in
 //    the new run (new seed), the out bot driving again.
 // 6. Drive until SECONDS have passed since the first run started, then report and fail on any remote
-//    car jumping more than 1 m between frames, any bot error, or any failed check.
+//    car jumping more than 1 m beyond its own motion between frames, any bot error, any run-clock
+//    snap outside a hide or a join, or any failed check.
+// Bots cruise at 32-50 m/s; bot 2 renders at 15 fps (the others at 60), with the game's frame loop.
 import { hashInts } from '../src/core/prng';
 import type { FaultOptions } from '../src/net/contracts';
 import { withFaults } from '../src/net/index';
 import {
-  API_CREATE_ROOM, DRIVER_GRACE_MS, ROOM_CODE_PATTERN, START_DELAY_MS, WS_PATH_PREFIX, type RoomSnapshot,
+  API_CREATE_ROOM, BUILD_ID, DRIVER_GRACE_MS, RESUME_GHOST_MS, ROOM_CODE_PATTERN, START_DELAY_MS, WS_PATH_PREFIX, isBuild,
+  type RoomSnapshot,
 } from '../src/net/protocol';
-import { Bot, netDeps, type BotDeps } from './bot';
+import { Bot, EXCLUDE_FRAMES, LONG_HIDE_MS, netDeps, type BotDeps } from './bot';
+import { MAX_CRUISE } from './driver';
 import { findFailures, formatReport, type BotMetrics } from './metrics';
 
 /** Where the scenario runs: real time and a real server, or virtual time and a fake room. */
@@ -60,7 +66,17 @@ export interface ScenarioConfig {
   seconds: number;
   jumpLimit?: number;
   timeline?: Partial<Timeline>;
+  /** Build id every bot sends in its hello (default BUILD_ID). */
+  build?: string;
 }
+
+/** The bot that renders at a low frame rate, and its rate. */
+export const LOW_FPS_BOT = 2;
+export const LOW_FPS = 15;
+/** After a 5 s hide the car must come back slower than this (it would have braked to a stop)... */
+export const RESUME_MAX_SPEED = 2;
+/** ...and stay a ghost at least this long (the RESUME_GHOST_MS tail, less a little slack). */
+export const RESUME_MIN_GHOST_MS = RESUME_GHOST_MS * 0.8;
 
 export interface CheckResult { name: string; ok: boolean; detail: string }
 
@@ -101,6 +117,38 @@ export async function createRoom(baseUrl: string, fetchImpl: typeof fetch = fetc
     throw new Error(`POST ${baseUrl}${API_CREATE_ROOM} did not return a room code: ${JSON.stringify(body)}`);
   }
   return code;
+}
+
+const isLocalHost = (host: string) => host === 'localhost' || host.endsWith('.localhost') || host === '127.0.0.1'
+  || host === '[::1]' || host === '::1';
+
+/**
+ * Build id for the bots' hello: KINDRIVE_BUILD if set; else, for a server that is not on this machine
+ * (a deployment), the build-id.txt a production build serves next to the game; else 'dev'.
+ */
+export async function resolveBuild(baseUrl: string, envBuild: string | undefined, fetchImpl: typeof fetch = fetch,
+  log: (line: string) => void = () => {}): Promise<string> {
+  if (envBuild) return envBuild;
+  let host = '';
+  try {
+    host = new URL(baseUrl).hostname;
+  } catch {
+    return BUILD_ID;
+  }
+  if (isLocalHost(host)) return BUILD_ID;
+  try {
+    const res = await fetchImpl(`${baseUrl}/build-id.txt`, { signal: AbortSignal.timeout(5000) });
+    const text = res.ok ? (await res.text()).trim() : '';
+    // (A deployment without the file may answer with the single-page app's HTML instead.)
+    if (text.length > 0 && isBuild(text) && !/[<>\s]/.test(text)) {
+      log(`build ${text} (from ${baseUrl}/build-id.txt)`);
+      return text;
+    }
+    log(`no usable ${baseUrl}/build-id.txt (HTTP ${res.status}); using build 'dev'`);
+  } catch (e) {
+    log(`could not fetch ${baseUrl}/build-id.txt (${(e as Error).message}); using build 'dev'`);
+  }
+  return 'dev';
 }
 
 /** Real time against a server at baseUrl (http://host:port), with the real client network layer. */
@@ -154,6 +202,7 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
 
   const HOLDOUT = 0, HIDER = 1, SILENT = n - 1;
   const faulty = (i: number) => i % 2 === 1;
+  const fpsOf = (i: number) => (i === LOW_FPS_BOT ? LOW_FPS : 60);
   const bots: Bot[] = [];
   const others = (b: Bot) => bots.filter((o) => o !== b);
   const stopTicker = env.startTicker((now) => {
@@ -166,8 +215,12 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       const bot = new Bot({
         name: `bot${i}`,
         clientId: `kindrive-bot-${code}-${i}`,
+        code,
         url: env.wsUrl(code),
         driveSeed: hashInts(0x6b64, i),
+        cruise: MAX_CRUISE - (i % 4) * 6,
+        fps: fpsOf(i),
+        build: cfg.build,
         localNow: () => env.now(),
         deps: env.deps,
         WebSocketImpl: faulty(i) ? env.faultSocket({ ...BOT_FAULTS, seed: 1000 + i }) : undefined,
@@ -200,8 +253,9 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       while (env.now() < run1LocalStart + sec * 1000) await env.sleep(50);
     };
     await untilRunTime(1);
-    const drift = Math.max(...bots.map((b) => Math.abs(b.sim.runTime - b.runTimeSec())));
-    check("every bot's run clock follows the session clock", drift < 0.1, `largest difference ${(drift * 1000).toFixed(0)} ms`);
+    // (The low-frame-rate bot is judged by its snaps below.)
+    const drift = Math.max(...bots.filter((b) => b.fps === 60).map((b) => Math.abs(b.sim.runTime - b.runTimeSec())));
+    check("every 60 fps bot's run clock follows the session clock", drift < 0.1, `largest difference ${(drift * 1000).toFixed(0)} ms`);
 
     // 3. Hide and resume.
     const hider = bots[HIDER];
@@ -210,11 +264,17 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     check(`others see ${hider.name} paused while hidden`, await waitFor(env,
       () => others(hider).every((b) => b.statusOf(hider.you) === 'paused'), 3000));
     await untilRunTime(tl.hideAt + tl.hideFor);
-    check(`${hider.name}'s car braked to a stop as a ghost while hidden`,
-      Math.abs(hider.sim.snapshot.speed) < 1 && hider.sim.snapshot.ghost, `speed ${hider.sim.snapshot.speed.toFixed(2)} m/s`);
     hider.hide(false);
     check(`others see ${hider.name} driving again after resuming`, await waitFor(env,
       () => others(hider).every((b) => b.statusOf(hider.you) === 'driving'), 3000));
+    const resume = hider.metrics.resumes[0];
+    await waitFor(env, () => resume.done, RESUME_GHOST_MS + 3000);
+    const hidS = (resume.hiddenMs / 1000).toFixed(1);
+    check(`${hider.name} comes back from a ${hidS} s hide as a ghost for the resume tail (>= ${RESUME_MIN_GHOST_MS} ms)`,
+      resume.ghostMs >= RESUME_MIN_GHOST_MS, `ghost for ${resume.ghostMs.toFixed(0)} ms after coming back`);
+    check(`${hider.name} comes back from a ${hidS} s hide with its missed braking applied (< ${RESUME_MAX_SPEED} m/s)`,
+      resume.speedAfterResume < RESUME_MAX_SPEED && resume.speedAtHide > 10,
+      `${resume.speedAtHide.toFixed(1)} m/s when hidden, ${resume.speedAfterResume.toFixed(1)} m/s after the first frame back`);
 
     // 4. Silent for 20 s -> out; rejoin into the same slot.
     const silent = bots[SILENT];
@@ -243,7 +303,7 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       () => bots.every((b) => restartPresses(b.room) === n - 1), 5000), bots.map((b) => restartPresses(b.room)).join(','));
     await env.sleep(1500);
     check('nothing restarts while one player has not pressed', bots.every((b) =>
-      b.run?.runId === run1.runId && b.room?.run?.runId === run1.runId));
+      b.room?.run?.runId === run1.runId && (b === silent || b.run?.runId === run1.runId)));
     holdout.pressRestart(true);
     const restarted = await waitFor(env, () => bots.every((b) => b.run !== null && b.run.runId > run1.runId), 8000);
     check('the last press starts a new run for every bot', restarted, bots.map((b) => `${b.name}:${b.run?.runId}`).join(' '));
@@ -252,6 +312,8 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       b.run?.runId === run2.runId && b.run.seed === run2.seed) && run2.seed !== run1.seed, `run ${run2.runId}, seed ${run2.seed}`);
     check(`${silent.name} drives again in the new run`, silent.driving, `status ${silent.status}`);
     check('restart presses are cleared in the new run', bots.every((b) => restartPresses(b.room) === 0));
+    const low = bots[Math.min(LOW_FPS_BOT, n - 1)];
+    const lowFrom = env.now(), lowFrames = low.metrics.frames;
 
     // 6. Keep driving.
     const end = Math.max(run1LocalStart + seconds * 1000, env.now() + START_DELAY_MS + tl.minAfterRestart * 1000);
@@ -264,6 +326,11 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       }
     }
     check('every bot is still in the run at the end', bots.every((b) => b.driving && b.run?.runId === run2.runId));
+    const lowFps = (low.metrics.frames - lowFrames) / ((env.now() - lowFrom) / 1000);
+    check(`${low.name} renders at about ${low.fps} fps`, Math.abs(lowFps - low.fps) < low.fps * 0.15 + 1, `${lowFps.toFixed(1)} fps`);
+    const snapping = bots.filter((b) => b.metrics.clockSnaps > 0);
+    check('no run-clock snaps outside a hide or a join', snapping.length === 0, snapping.map((b) =>
+      `${b.name} (${b.fps} fps): ${b.metrics.clockSnaps} snaps, first ${b.metrics.snapLog.join('; ')}`).join(' | '));
   } catch (e) {
     // Keep the metrics table: an unexpected error is a failed check, not a lost report.
     check('scenario completed', false, e instanceof Abort ? e.message : `unexpected error: ${(e as Error)?.stack ?? String(e)}`);
@@ -279,7 +346,10 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
   ];
   const report = [
     `room ${code}, ${n} bots (faults on odd bots: ${BOT_FAULTS.delayMs} ms delay, +-${BOT_FAULTS.jitterMs} ms jitter, `
-      + `${BOT_FAULTS.stallMs} ms stall every ${BOT_FAULTS.stallEveryMs / 1000} s), ${seconds} s`,
+      + `${BOT_FAULTS.stallMs} ms stall every ${BOT_FAULTS.stallEveryMs / 1000} s), bot ${LOW_FPS_BOT} at ${LOW_FPS} fps, ${seconds} s`,
+    `jump limit: ${jumpLimit} m of residual (frame-to-frame move minus the car's own v*dt); raw moves are reported only.`,
+    `excluded: ${EXCLUDE_FRAMES} frames after a hide over ${LONG_HIDE_MS / 1000} s, for the bot that comes back and for its car `
+      + `as the others draw it ("excl" column).`,
     '',
     formatReport(metrics, jumpLimit),
     '',
