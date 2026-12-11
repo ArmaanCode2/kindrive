@@ -1,11 +1,11 @@
 // Visual for the player's car: body plus four wheels following the vehicle controller
 // (suspension travel, spin and steering). Hidden in cockpit view, where the cockpit model is drawn instead.
 import * as THREE from 'three';
+import { BODY_ORIGIN_HEIGHT } from '../game/simulation';
 import type { PlayerCar } from '../vehicle/playerCar';
 import { buildCarBody, buildWheel, SHAPES } from './carModel';
 
-/** The physics body origin sits this far above the road when the car is at rest. */
-export const BODY_ORIGIN_HEIGHT = 0.57;
+export { BODY_ORIGIN_HEIGHT };
 
 export class PlayerCarView {
   readonly root = new THREE.Group();
