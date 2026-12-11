@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { createRemoteCarTracker, MAX_EXTRAPOLATION_MS, SNAP_DISTANCE_M } from '../../src/net/remoteCars';
+import {
+  createRemoteCarTracker, GLIDE_TAU_MS, MAX_CORRECTION_SPEED, MAX_EXTRAPOLATION_MS, SNAP_AFTER_SILENCE_MS, SNAP_DISTANCE_M,
+} from '../../src/net/remoteCars';
 import { newCarStateRecord } from '../../src/net/codec';
 import { CAR_FLAG } from '../../src/net/protocol';
 import type { CarStateRecord, RemotePose } from '../../src/net/contracts';
@@ -49,29 +51,44 @@ describe('RemoteCarTracker', () => {
     expect(out.pz).toBeCloseTo(38, 9);
   });
 
-  it('caps extrapolation at 250 ms, then holds the pose and reports stale', () => {
+  it('extrapolates at full speed for 250 ms, then glides to a stop and reports stale', () => {
     const t = createRemoteCarTracker();
     t.push(straight(1000, 60));
     const out = newPose();
     t.sample(1000 + MAX_EXTRAPOLATION_MS, out);
     expect(out.stale).toBe(false);
     expect(out.pz).toBeCloseTo(40 + 40 * 0.25, 9);
+    expect(out.vz).toBe(40);
     t.sample(1000 + MAX_EXTRAPOLATION_MS + 1, out);
     expect(out.stale).toBe(true);
-    t.sample(3000, out);
+    // Past the cap the velocity decays with GLIDE_TAU_MS: distance v * tau * (1 - e^(-t / tau)).
+    const glide = (ms: number) => 40 * GLIDE_TAU_MS / 1000 * (1 - Math.exp(-ms / GLIDE_TAU_MS));
+    t.sample(1000 + MAX_EXTRAPOLATION_MS + 400, out);
+    expect(out.pz).toBeCloseTo(50 + glide(400), 9);
+    expect(out.vz).toBeCloseTo(40 * Math.exp(-400 / GLIDE_TAU_MS), 9);
+    t.sample(9000, out);
     expect(out.stale).toBe(true);
-    expect(out.pz).toBeCloseTo(50, 9);
+    expect(out.pz).toBeCloseTo(50 + 40 * GLIDE_TAU_MS / 1000, 6);
+    expect(out.vz).toBeCloseTo(0, 6);
   });
 
-  it('does not extrapolate while the PAUSED flag is set', () => {
+  it('glides from the sample itself while the PAUSED flag is set', () => {
     const t = createRemoteCarTracker();
     const r = straight(1000, 60);
     r.flags = CAR_FLAG.PAUSED | CAR_FLAG.GHOST;
+    r.wy = 1;
     t.push(r);
     const out = newPose();
     t.sample(1200, out);
-    expect(out.pz).toBeCloseTo(40, 9);
+    const k = GLIDE_TAU_MS / 1000 * (1 - Math.exp(-200 / GLIDE_TAU_MS));
+    expect(out.pz).toBeCloseTo(40 + 40 * k, 9);
+    expect(out.vz).toBeCloseTo(40 * Math.exp(-200 / GLIDE_TAU_MS), 9);
+    // Angular velocity decays the same way.
+    expect(out.qy).toBeCloseTo(Math.sin(k / 2), 9);
+    expect(out.stale).toBe(false);
     expect(out.flags).toBe(CAR_FLAG.PAUSED | CAR_FLAG.GHOST);
+    t.sample(1000 + MAX_EXTRAPOLATION_MS + 1, out);
+    expect(out.stale).toBe(true);
   });
 
   it('rotates the extrapolated orientation by the angular velocity', () => {
@@ -156,37 +173,72 @@ describe('RemoteCarTracker', () => {
     expect(out.px).toBeGreaterThan(0.3 * 0.995);
   });
 
-  it('limits how fast a large correction is caught up', () => {
+  it('catches up a large correction at a limited speed instead of snapping', () => {
     const t = createRemoteCarTracker();
     const out = newPose();
     t.push(straight(0, 0));
     t.sample(0, out);
-    // The sample was frozen at 250 ms; the next one arrives 400 ms later, 6 m further on.
-    t.sample(400, out);
+    // No samples for 1 s: the car glides; then they flow again, 20 ms after they are sent.
+    t.sample(1000, out);
     expect(out.stale).toBe(true);
-    expect(out.pz).toBeCloseTo(10, 9);
-    t.push(straight(400, 24));
-    t.sample(400, out);
-    expect(out.pz).toBeCloseTo(10, 6);
+    const glided = out.pz;
+    t.push(straight(1000, 60));
+    t.sample(1000, out);
+    expect(out.pz).toBeCloseTo(glided, 6); // continuous: the 16 m error is kept as an offset
+    expect(40 - glided).toBeGreaterThan(15);
     let prevZ = out.pz;
     let maxStep = 0;
-    for (let f = 1; f <= 120; f++) {
-      const now = 400 + f * 1000 / 60;
-      // Samples flow normally again, each arriving 20 ms after it was sent.
+    for (let f = 1; f <= 180; f++) {
+      const now = 1000 + f * 1000 / 60;
       const sent = Math.floor((now - 20) / 50) * 50;
-      if (sent > 400) t.push(straight(sent, 24 + sent / 50 * 3));
+      if (sent > 1000) t.push(straight(sent, sent / 50 * 3));
       t.sample(now, out);
       maxStep = Math.max(maxStep, out.pz - prevZ);
       prevZ = out.pz;
     }
-    // 0.67 m of driving per frame plus at most 10 m/s of catch-up.
-    expect(maxStep).toBeLessThanOrEqual(40 / 60 + 10 / 60 + 1e-6);
-    expect(maxStep).toBeGreaterThan(40 / 60 + 5 / 60);
-    // Caught up within 2 s.
-    expect(out.pz).toBeCloseTo(40 * (400 + 120 * 1000 / 60) / 1000, 2);
+    // 0.67 m of driving per frame plus at most MAX_CORRECTION_SPEED of catch-up.
+    expect(maxStep).toBeLessThanOrEqual(40 / 60 + MAX_CORRECTION_SPEED / 60 + 1e-6);
+    expect(maxStep).toBeGreaterThan(40 / 60 + 0.5 * MAX_CORRECTION_SPEED / 60);
+    // Caught up within 3 s.
+    expect(out.pz).toBeCloseTo(40 * (1000 + 180 * 1000 / 60) / 1000, 2);
   });
 
-  it(`snaps instead of smoothing a correction over ${SNAP_DISTANCE_M} m`, () => {
+  it('smooths a pause that arrives while the car was extrapolated ahead (no jump back)', () => {
+    const t = createRemoteCarTracker();
+    const out = newPose();
+    let tick = 0;
+    // 35 m/s, samples arriving 200 ms late.
+    for (let ms = 0; ms <= 1000; ms += 50) t.push(straight(ms, tick += 3, 35));
+    t.sample(1200, out);
+    let prevZ = out.pz;
+    // The car pauses at 1050 and brakes at 8 m/s^2; its samples keep coming 200 ms late.
+    let maxBack = 0, maxStep = 0;
+    for (let f = 1; f <= 600; f++) {
+      const now = 1200 + f * 1000 / 60;
+      const sent = Math.floor((now - 200) / 50) * 50;
+      if (sent > 1000) {
+        const tb = (sent - 1050) / 1000;
+        const v = Math.max(0, 35 - 8 * tb);
+        const r = straight(sent, 0, 35);
+        r.tick = 63 + (sent - 1000) / 50 * 3;
+        r.pz = 35 * 1.05 + (v > 0 ? 35 * tb - 4 * tb * tb : 35 * 35 / 16);
+        r.vz = v;
+        r.flags = CAR_FLAG.PAUSED;
+        t.push(r);
+      }
+      t.sample(now, out);
+      maxStep = Math.max(maxStep, Math.abs(out.pz - prevZ));
+      maxBack = Math.max(maxBack, prevZ - out.pz);
+      prevZ = out.pz;
+    }
+    expect(maxStep).toBeLessThanOrEqual(1);
+    // At most a few centimetres back at the very end, where the glide overshoots the hard braking.
+    expect(maxBack).toBeLessThan(0.2);
+    // It ends up where the car stopped.
+    expect(out.pz).toBeCloseTo(35 * 1.05 + 35 * 35 / 16, 1);
+  });
+
+  it(`snaps a correction over ${SNAP_DISTANCE_M} m (a teleport)`, () => {
     const t = createRemoteCarTracker();
     const out = newPose();
     t.push(straight(0, 0));
@@ -194,6 +246,30 @@ describe('RemoteCarTracker', () => {
     t.push(straight(50, 3, 40, SNAP_DISTANCE_M + 5));
     t.sample(50, out);
     expect(out.px).toBeCloseTo(SNAP_DISTANCE_M + 5, 9);
+  });
+
+  it('smooths a 20 m sideways correction instead of snapping it', () => {
+    const t = createRemoteCarTracker();
+    const out = newPose();
+    t.push(straight(0, 0));
+    t.sample(0, out);
+    t.push(straight(50, 3, 40, 20));
+    t.sample(50, out);
+    expect(out.px).toBeCloseTo(0, 6);
+    t.sample(50 + 1000 / 60, out);
+    expect(out.px).toBeGreaterThan(0);
+    expect(out.px).toBeLessThanOrEqual(MAX_CORRECTION_SPEED / 60 + 1e-9);
+  });
+
+  it(`snaps to the first sample after more than ${SNAP_AFTER_SILENCE_MS} ms without samples`, () => {
+    const t = createRemoteCarTracker();
+    const out = newPose();
+    t.push(straight(0, 0));
+    for (let ms = 0; ms <= SNAP_AFTER_SILENCE_MS + 100; ms += 100) t.sample(ms, out);
+    t.push(straight(SNAP_AFTER_SILENCE_MS + 50, 200));
+    t.sample(SNAP_AFTER_SILENCE_MS + 100, out);
+    expect(out.pz).toBeCloseTo(40 * (SNAP_AFTER_SILENCE_MS + 100) / 1000, 6);
+    expect(out.stale).toBe(false);
   });
 
   it('smooths an orientation correction too', () => {

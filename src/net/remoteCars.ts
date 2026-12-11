@@ -1,27 +1,35 @@
 // Remote car tracking for drivers: draw every other player's car at the present run time.
 //
-// - Extrapolate the newest sample with its linear and angular velocity, at most 250 ms; beyond that the
-//   car is held where the extrapolation stopped and reported stale ("connection lost", drawn faded).
+// - Extrapolate the newest sample with its linear and angular velocity: at full speed for the first
+//   250 ms of its age, then gliding (both velocities decaying with a 400 ms time constant), so a car
+//   whose samples stop coasts to a halt over about a second instead of stopping dead. Past 250 ms the
+//   pose is reported stale ("connection lost", drawn faded). A PAUSED sample (the sender is braking
+//   to a stop) glides from age 0.
 // - When a new sample replaces the one being drawn, the jump between the old and the new prediction
 //   becomes a visual error offset that decays (time constant 50 ms, so 95% is gone in 150 ms), with
-//   the catch-up speed capped so that a large correction (after a stall) is spread over several frames.
-// - Duplicate and late samples are ignored by tick (u16, wrapping); while the PAUSED flag is set the
-//   car is not extrapolated.
+//   the catch-up speed capped at 15 m/s (0.25 m per 60 Hz frame) beyond what the sample's own motion
+//   explains, so even a large correction after a stall is spread over frames. It snaps only for a genuine teleport (over 50 m), for the first
+//   sample after more than 2 s without any, and after reset().
+// - Duplicate and late samples are ignored by tick (u16, wrapping).
 //
 // All state lives in typed arrays and nothing is allocated per push() or sample().
 import type { CarStateRecord, RemoteCarTracker, RemotePose } from './contracts';
 import { CAR_FLAG } from './protocol';
 
-/** Extrapolation horizon cap; older samples leave the car held and stale. */
+/** Full-speed extrapolation horizon; beyond it the car glides and is reported stale. */
 export const MAX_EXTRAPOLATION_MS = 250;
+/** Time constant of the velocity decay while gliding (past the horizon, or PAUSED). */
+export const GLIDE_TAU_MS = 400;
 /** Time constant of the visual error offset. */
 export const SMOOTH_TAU_MS = 50;
-/** Fastest the position offset is caught up, m/s (keeps per-frame jumps small after a stall). */
-export const MAX_CORRECTION_SPEED = 10;
+/** Fastest the position offset is caught up, m/s (0.25 m per 60 Hz frame). */
+export const MAX_CORRECTION_SPEED = 15;
 /** Fastest the orientation offset is caught up, rad/s. */
 export const MAX_CORRECTION_ANGULAR = 4;
-/** Corrections bigger than this snap instead of smoothing (a teleport, or a long outage). */
-export const SNAP_DISTANCE_M = 15;
+/** Corrections bigger than this snap instead of smoothing (a genuine teleport). */
+export const SNAP_DISTANCE_M = 50;
+/** The first sample after this long without any snaps (the car has been faded that long anyway). */
+export const SNAP_AFTER_SILENCE_MS = 2000;
 /** This many consecutive samples with older ticks mean the sender's tick counter restarted. */
 export const TICK_RESTART_STREAK = 5;
 /** A gap between sample() calls longer than this drops the offset (a new run, or a stopped loop). */
@@ -35,8 +43,11 @@ const FIELDS = 15;
 // Field offsets of a pose (position + orientation) in a Float64Array.
 const POSE = 7;
 
-// Slots of the scalar scratch array.
-const NOW = 0, DT = 1, AGE = 2, LAST = 3;
+// Slots of the scalar scratch array: run time of this frame, time since the previous frame, age of
+// the basis sample, run time of the previous frame, velocity factor of the last extrapolation (1 at
+// full speed, less while gliding), run time of the last basis switch, and the basis sample's speed.
+const NOW = 0, DT = 1, AGE = 2, LAST = 3, VK = 4, SWITCHED = 5, SPEED = 6;
+const SCALARS = 7;
 
 class Tracker implements RemoteCarTracker {
   /** Newest sample pushed. */
@@ -61,10 +72,10 @@ class Tracker implements RemoteCarTracker {
   private readonly before = new Float64Array(POSE);
   private readonly after = new Float64Array(POSE);
   /**
-   * Scalars shared with the helpers: [now, dt, age, previous now]. Passing a double into, or returning one from, a
-   * call the JIT does not inline boxes it, so the helpers read and write them here instead.
+   * Scalars shared with the helpers (slots above). Passing a double into, or returning one from, a call
+   * the JIT does not inline boxes it, so the helpers read and write them here instead.
    */
-  private readonly scalars = new Float64Array(4);
+  private readonly scalars = new Float64Array(SCALARS);
 
   constructor() {
     this.offset[6] = 1;
@@ -116,13 +127,19 @@ class Tracker implements RemoteCarTracker {
     this.scalars[NOW] = nowRunMs;
 
     if (this.basisGen !== this.pendingGen) {
-      const hadBasis = this.hasBasis;
+      // After a long silence the car has been faded for a while: take the new sample as it is.
+      const sinceSwitch = nowRunMs - this.scalars[SWITCHED];
+      const hadBasis = this.hasBasis && sinceSwitch <= SNAP_AFTER_SILENCE_MS && sinceSwitch >= -SNAP_AFTER_SILENCE_MS;
+      if (!hadBasis) this.clearOffset();
+      this.scalars[SWITCHED] = nowRunMs;
       // What would have been drawn now without the new sample...
       if (hadBasis) {
         this.extrapolate(this.before);
         this.applyOffset(this.before);
       }
       for (let i = 0; i < FIELDS; i++) this.basis[i] = this.pending[i];
+      const bv = this.basis;
+      this.scalars[SPEED] = Math.sqrt(bv[VX] * bv[VX] + bv[VY] * bv[VY] + bv[VZ] * bv[VZ]);
       this.basisFlags = this.pendingFlags;
       this.basisGen = this.pendingGen;
       this.hasBasis = true;
@@ -156,7 +173,8 @@ class Tracker implements RemoteCarTracker {
     const bs = this.basis;
     out.px = pose[0]; out.py = pose[1]; out.pz = pose[2];
     out.qx = pose[3]; out.qy = pose[4]; out.qz = pose[5]; out.qw = pose[6];
-    out.vx = bs[VX]; out.vy = bs[VY]; out.vz = bs[VZ];
+    const vk = this.scalars[VK];
+    out.vx = bs[VX] * vk; out.vy = bs[VY] * vk; out.vz = bs[VZ] * vk;
     out.steer = bs[STEER];
     out.flags = this.basisFlags;
     out.stale = this.scalars[AGE] > MAX_EXTRAPOLATION_MS;
@@ -173,15 +191,30 @@ class Tracker implements RemoteCarTracker {
     this.clearOffset();
   }
 
-  /** Basis pose at run time scalars[NOW] (no offset) into `dst`; the sample's age goes to scalars[AGE]. */
+  /**
+   * Basis pose at run time scalars[NOW] (no offset) into `dst`. The sample's age goes to scalars[AGE]
+   * and the velocity factor to scalars[VK].
+   */
   private extrapolate(dst: Float64Array): void {
     const b = this.basis;
     const age = this.scalars[NOW] - b[RUN];
     this.scalars[AGE] = age;
-    let h = age;
-    if ((this.basisFlags & CAR_FLAG.PAUSED) !== 0) h = 0;
-    else if (h > MAX_EXTRAPOLATION_MS) h = MAX_EXTRAPOLATION_MS;
-    else if (h < -MAX_EXTRAPOLATION_MS) h = -MAX_EXTRAPOLATION_MS;
+    // Effective extrapolation time in ms: the integral of the velocity factor over the sample's age.
+    let h: number;
+    let vk = 1;
+    if (age <= 0) {
+      // A sample stamped slightly ahead of our clock: step back along its velocity (bounded).
+      h = age < -MAX_EXTRAPOLATION_MS ? -MAX_EXTRAPOLATION_MS : age;
+    } else if ((this.basisFlags & CAR_FLAG.PAUSED) !== 0) {
+      vk = Math.exp(-age / GLIDE_TAU_MS);
+      h = GLIDE_TAU_MS * (1 - vk);
+    } else if (age <= MAX_EXTRAPOLATION_MS) {
+      h = age;
+    } else {
+      vk = Math.exp(-(age - MAX_EXTRAPOLATION_MS) / GLIDE_TAU_MS);
+      h = MAX_EXTRAPOLATION_MS + GLIDE_TAU_MS * (1 - vk);
+    }
+    this.scalars[VK] = vk;
     const sec = h / 1000;
     dst[0] = b[PX] + b[VX] * sec;
     dst[1] = b[PY] + b[VY] * sec;
@@ -226,7 +259,18 @@ class Tracker implements RemoteCarTracker {
     const mag = Math.sqrt(o[0] * o[0] + o[1] * o[1] + o[2] * o[2]);
     if (mag > 1e-6) {
       let reduce = mag * k;
-      const cap = MAX_CORRECTION_SPEED * dt / 1000;
+      // Catch-up is capped at MAX_CORRECTION_SPEED. When the drawn car is behind its prediction along
+      // the direction of travel, and the prediction is gliding (running slower than the sample's
+      // velocity by |v| (1 - factor)), that difference is allowed on top: the drawn car still never
+      // moves more than MAX_CORRECTION_SPEED faster than the sample says. Without it, samples that are
+      // always past the horizon (high latency) would push the offset further behind at every arrival
+      // than the catch-up could recover. A drawn car ahead of its prediction gets no extra, so it is
+      // never pulled backwards faster than before.
+      const sc = this.scalars;
+      const bv = this.basis;
+      let speed = MAX_CORRECTION_SPEED;
+      if (o[0] * bv[VX] + o[1] * bv[VY] + o[2] * bv[VZ] < 0) speed += sc[SPEED] * (1 - sc[VK]);
+      const cap = speed * dt / 1000;
       if (reduce > cap) reduce = cap;
       const scale = (mag - reduce) / mag;
       o[0] *= scale; o[1] *= scale; o[2] *= scale;
