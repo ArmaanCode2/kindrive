@@ -32,10 +32,18 @@ export const CAR_STATE_BURST = MAX_CAR_STATES_PER_SECOND;
  */
 export const ABUSE_STRIKES = 3;
 export const ABUSE_FLOOD_FACTOR = 20;
+/**
+ * A driver whose car-state frames stop for this long while its socket stays open (half-open
+ * connection, dead game loop) is treated as dropped: paused, with the grace counted from its last
+ * frame. Pings do not count. Checked lazily: every live client pings at least every PING_INTERVAL_MS.
+ */
+export const DRIVER_SILENCE_MS = 5000;
 /** Application close code meaning "please reconnect" (not an error: the client retries). */
 export const RECONNECT_CLOSE_CODE = 4000;
 
 const STATE_VERSION = 1;
+/** How often a driver's last-heard time is copied into its socket attachment (survives a wake). */
+const HEARD_ATTACH_EVERY_MS = 1000;
 
 const ERROR_TEXT: Record<ErrorCode, string> = {
   ROOM_FULL: `This lobby is full (${MAX_PLAYERS}/${MAX_PLAYERS}).`,
@@ -86,6 +94,8 @@ export interface SocketAttachment {
   slot: number;
   clientId: string;
   openedAt: number;
+  /** Time of the player's last car-state frame (refreshed about once a second; in memory otherwise). */
+  heardAt?: number;
 }
 
 // ---------------------------------------------------------------- injected dependencies
@@ -218,7 +228,8 @@ function readAttachment(a: unknown): SocketAttachment | null {
   if (typeof slot !== 'number' || !Number.isInteger(slot) || slot < -1 || slot >= MAX_PLAYERS) return null;
   if (typeof o.clientId !== 'string' || typeof o.openedAt !== 'number' || !Number.isFinite(o.openedAt)) return null;
   if (slot >= 0 && !isClientId(o.clientId)) return null;
-  return { slot, clientId: o.clientId, openedAt: o.openedAt };
+  const heardAt = typeof o.heardAt === 'number' && Number.isFinite(o.heardAt) ? o.heardAt : undefined;
+  return { slot, clientId: o.clientId, openedAt: o.openedAt, heardAt };
 }
 
 // ---------------------------------------------------------------- rate limiting
@@ -293,6 +304,12 @@ export class Room<S> {
   private lastRoomJson: string | null = null;
   /** Cached nextDeadline(); undefined when stale. */
   private deadline: number | null | undefined = undefined;
+  /** Per slot, in memory only: last car-state frame (or start of the silence window). */
+  private readonly heardAt = new Float64Array(MAX_PLAYERS);
+  /** Per slot: the heardAt last copied into the socket attachment. */
+  private readonly heardAttached = new Float64Array(MAX_PLAYERS);
+  /** Lower bound of the next time a driver can fall silent (0: check on the next event). */
+  private silenceAt = 0;
 
   /**
    * Loads the room from storage. After a hibernation wake, pass the open sockets with their
@@ -408,6 +425,7 @@ export class Room<S> {
       this.restorePending = false;
       this.finishRestore();
     }
+    if (this.now >= this.silenceAt) this.checkSilence();
     this.expire();
   }
 
@@ -440,6 +458,12 @@ export class Room<S> {
   private touch(): void {
     this.dirty = true;
     this.deadline = undefined;
+    this.silenceAt = 0;
+  }
+
+  /** Moves a slot's silence window forward (never back) to `t`. */
+  private heard(slot: number, t: number): void {
+    if (t > this.heardAt[slot]) this.heardAt[slot] = t;
   }
 
   // -------------------------------------------------------------- sockets
@@ -480,6 +504,10 @@ export class Room<S> {
       return;
     }
     this.slotConn[a.slot] = this.addConn(sock, a.slot, a.openedAt);
+    // The silence clock survives the wake (to within HEARD_ATTACH_EVERY_MS), and never starts before t0.
+    const heardAt = Math.max(a.heardAt ?? this.deps.now(), this.state?.run?.t0 ?? 0);
+    this.heardAt[a.slot] = heardAt;
+    this.heardAttached[a.slot] = heardAt;
   }
 
   private finishRestore(): void {
@@ -584,6 +612,7 @@ export class Room<S> {
         } else if (!msg.paused && p.status === 'paused' && p.connected) {
           p.status = 'driving';
           p.pausedSince = null;
+          this.heard(c.slot, this.now); // a fresh silence window after the tab comes back
         }
         return;
     }
@@ -624,7 +653,10 @@ export class Room<S> {
     }
     c.slot = slot;
     this.slotConn[slot] = c;
-    this.deps.transport.setAttachment(c.sock, { slot, clientId: msg.clientId, openedAt: c.openedAt });
+    this.heard(slot, this.now);
+    const heardAt = this.heardAt[slot];
+    this.heardAttached[slot] = heardAt;
+    this.deps.transport.setAttachment(c.sock, { slot, clientId: msg.clientId, openedAt: c.openedAt, heardAt });
     this.welcome.push(c);
     this.touch();
     this.settle();
@@ -640,6 +672,19 @@ export class Room<S> {
     // The only per-frame allocation: a view over the frame the runtime already allocated.
     const bytes = new Uint8Array(buf);
     if (bytes[0] !== CAR_STATE_TYPE) return;
+    this.heard(c.slot, this.now);
+    if (this.now - this.heardAttached[c.slot] >= HEARD_ATTACH_EVERY_MS) {
+      this.heardAttached[c.slot] = this.now;
+      this.deps.transport.setAttachment(c.sock, {
+        slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.now,
+      });
+    }
+    if (p.status === 'paused' && !p.hidden) {
+      // Paused by silence: frames are flowing again.
+      p.status = 'driving';
+      p.pausedSince = null;
+      this.touch();
+    }
     bytes[5] = c.slot; // never trust the sender's playerId
     for (let i = 0; i < this.conns.length; i++) {
       const o = this.conns[i];
@@ -648,6 +693,28 @@ export class Room<S> {
   }
 
   // -------------------------------------------------------------- rules
+
+  /**
+   * A connected driver with no car-state frame for DRIVER_SILENCE_MS counts as dropped: paused, the
+   * grace counted from its last frame. Runs only when `silenceAt` (a lower bound) has passed.
+   */
+  private checkSilence(): void {
+    let next = Infinity;
+    const st = this.state;
+    if (st !== null && st.phase === 'running') {
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const p = st.players[i];
+        if (p === null || p.status !== 'driving' || !p.connected) continue;
+        const due = this.heardAt[i] + DRIVER_SILENCE_MS;
+        if (this.now >= due) {
+          p.status = 'paused';
+          p.pausedSince = this.heardAt[i];
+          this.touch();
+        } else if (due < next) next = due;
+      }
+    }
+    this.silenceAt = next;
+  }
 
   private expire(): void {
     const d = this.nextDeadline();
@@ -732,8 +799,10 @@ export class Room<S> {
     st.runCount++;
     st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS };
     st.phase = 'running';
-    for (const p of st.players) {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = st.players[i];
       if (p === null) continue;
+      this.heard(i, st.run.t0); // the first frame is due DRIVER_SILENCE_MS after run time 0
       p.ready = false;
       p.restart = false;
       if (!p.connected) {
