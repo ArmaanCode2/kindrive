@@ -1,0 +1,123 @@
+// Interfaces of the client-side network layer (src/net). The game (src/game, src/ui) and the test
+// bots (tools/) program against these; src/net implements them behind the factories in ./index.ts.
+import type { ClientMessage, ErrorCode, RoomSnapshot, ServerMessage } from './protocol';
+
+/** One car-state sample, decoded. Units: metres, m/s, rad/s. Positions are world coordinates. */
+export interface CarStateRecord {
+  playerId: number;
+  flags: number;
+  tick: number;
+  /** Run time of the sample, ms. */
+  runMs: number;
+  px: number; py: number; pz: number;
+  qx: number; qy: number; qz: number; qw: number;
+  vx: number; vy: number; vz: number;
+  wx: number; wy: number; wz: number;
+  /** -1..1, positive = left. */
+  steer: number;
+  throttle: number;
+  brake: number;
+}
+
+/**
+ * Estimate of the server clock (NTP-style, RFC 5905): offset from the lowest-round-trip sample in a
+ * 16-sample window; corrections under 50 ms are slewed (at most 1% rate), larger ones stepped.
+ */
+export interface SessionClock {
+  /** Estimated server time, ms since epoch. */
+  now(): number;
+  /** t1: local send time, t2: server time in the pong, t4: local receive time (all ms). */
+  addSample(t1: number, t2: number, t4: number): void;
+  /** True once at least one sample has been taken. */
+  readonly synced: boolean;
+  /** Round trip of the sample currently in use, ms. */
+  readonly rttMs: number;
+}
+
+/** A remote car's pose to draw this frame. */
+export interface RemotePose {
+  px: number; py: number; pz: number;
+  qx: number; qy: number; qz: number; qw: number;
+  vx: number; vy: number; vz: number;
+  steer: number;
+  flags: number;
+  /**
+   * True when the newest sample is older than the 250 ms extrapolation cap: the car is held at its
+   * last extrapolated pose and should be drawn faded ("connection lost").
+   */
+  stale: boolean;
+}
+
+/**
+ * Turns a remote player's samples into a smooth pose at the present run time: extrapolate from the
+ * newest sample with its velocity (at most 250 ms), and smooth corrections with a decaying visual
+ * error offset (about 150 ms) instead of snapping. Handles duplicate, late and out-of-order samples
+ * (u16 tick wrap). While the PAUSED flag is set, no extrapolation (the car is braking to a stop).
+ */
+export interface RemoteCarTracker {
+  push(sample: CarStateRecord): void;
+  /** Pose at run time nowRunMs, written into out. Returns false if there is no sample yet. */
+  sample(nowRunMs: number, out: RemotePose): boolean;
+  /** Run time of the newest sample, ms (-Infinity before the first). */
+  readonly lastRunMs: number;
+  reset(): void;
+}
+
+export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed';
+
+export interface RoomConnectionEvents {
+  /** Valid server control message (already validated against the protocol shapes). */
+  onMessage(msg: ServerMessage): void;
+  /** Decoded car state of another player. */
+  onCarState(rec: CarStateRecord): void;
+  onStateChange(state: ConnectionState): void;
+  /** Fatal server error (room full, version mismatch...): the connection is closed and will not retry. */
+  onFatal(code: ErrorCode, message: string): void;
+}
+
+export interface RoomConnectionOptions {
+  /** Full WebSocket URL, e.g. ws://127.0.0.1:5173/ws/ABC234. */
+  url: string;
+  hello: Extract<ClientMessage, { t: 'hello' }>;
+  events: RoomConnectionEvents;
+  /** Monotonic local clock in ms (performance.now in the browser). */
+  localNow: () => number;
+  /** WebSocket constructor (the global one by default; tests pass a fake). */
+  WebSocketImpl?: typeof WebSocket;
+  /** setTimeout/clearTimeout (injectable for tests). */
+  timers?: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
+}
+
+/**
+ * One room session over a WebSocket. Sends the hello on open, runs the ping schedule (PING_BURST
+ * pings PING_BURST_SPACING_MS apart after each (re)connect, then one every PING_INTERVAL_MS) and
+ * feeds pongs into `clock`. Reconnects with backoff (1, 2, 4, 8... s) for up to SEAT_HOLD_MS after an
+ * unexpected close, re-sending the same hello (same clientId) so the server returns the same slot.
+ */
+export interface RoomConnection {
+  readonly state: ConnectionState;
+  readonly clock: SessionClock;
+  /** Latest room snapshot (null until the welcome) and own slot (-1 until the welcome). */
+  readonly room: RoomSnapshot | null;
+  readonly you: number;
+  connect(): void;
+  close(): void;
+  sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void;
+  /** Encode and send own car state (CAR_STATE_BYTES). Dropped while not open. */
+  sendCarState(rec: CarStateRecord): void;
+}
+
+/**
+ * Optional wrapper used by tests and bots to emulate bad networks on top of a WebSocket:
+ * fixed delay, random jitter, and periodic stalls (all frames held, then released together, as TCP
+ * head-of-line blocking does). Applies to both directions.
+ */
+export interface FaultOptions {
+  delayMs: number;
+  jitterMs: number;
+  /** Every stallEveryMs, hold frames for stallMs. 0 disables stalls. */
+  stallEveryMs: number;
+  stallMs: number;
+  /** Seed for the jitter generator, so runs are repeatable. */
+  seed: number;
+}

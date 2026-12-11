@@ -8,17 +8,22 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit && tsc -p server/tsconfig.json --noEmit",
+    "server:dev": "wrangler dev --port 8787 --ip 127.0.0.1",
+    "bots": "vitest run --config vitest.bots.config.ts",
+    "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "0.21.0",
     "three": "0.187.0"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "5.20261209.1",
     "@types/three": "0.187.0",
     "jolt-physics": "1.1.2",
     "typescript": "7.0.2",
     "vite": "8.4.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
   }
 }
