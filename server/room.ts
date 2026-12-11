@@ -350,6 +350,9 @@ export class Room<S> {
     if (c !== undefined) {
       if (typeof data === 'string') this.control(c, data);
       else this.carState(c, data);
+    } else {
+      // Closed by the room already (a repeat close is harmless), or lost across a wake: reconnect.
+      this.deps.transport.close(sock, RECONNECT_CLOSE_CODE, 'reconnect');
     }
     this.end();
   }

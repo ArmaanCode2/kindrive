@@ -56,8 +56,9 @@ class Harness {
   private n = 0;
 
   readonly transport: RoomTransport<Sock> = {
-    send: (s, d) => { s.sent.push(d); },
-    close: (s, code, reason) => { s.closed = { code, reason }; },
+    // Like a real socket: nothing goes out after a close, and the first close wins.
+    send: (s, d) => { if (!s.closed) s.sent.push(d); },
+    close: (s, code, reason) => { if (!s.closed) s.closed = { code, reason }; },
     setAttachment: (s, a) => { s.attachment = structuredClone(a); },
   };
 
@@ -1206,6 +1207,19 @@ describe('persistence and hibernation', () => {
     expect(a.last('room')?.room.players[1].connected).toBe(false);
     expect(h.stored?.players[1]?.connected).toBe(false);
     expect(b.closed).toBeNull();
+  });
+
+  it('asks a live socket it does not know to reconnect, and relays nothing from it', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.hibernate([a]); // b's socket was lost on the way, but is still open
+    h.room.message(b, frame());
+    expect(b.closed?.code).toBe(RECONNECT_CLOSE_CODE);
+    expect(a.binaries).toHaveLength(0);
+    // Its reconnect gets the seat back.
+    const b2 = h.join('b', { clientId: 'cid-p1' });
+    expect(b2.last('welcome')?.you).toBe(1);
+    expect(h.player(1)).toMatchObject({ connected: true, status: 'driving' });
   });
 
   it('closes restored sockets whose identity does not match the roster', () => {
