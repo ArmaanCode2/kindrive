@@ -413,6 +413,19 @@ describe('MultiplayerSession: restart and hidden tab', () => {
     expect(conn.controls[conn.controls.length - 1]).toEqual({ t: 'pause', paused: false });
   });
 
+  it('sends pause on every visibility change in a run, even before the room has confirmed the last one', () => {
+    joinAndStartRun();
+    serverNow += 5000;
+    frame();
+    session.setHidden(true);
+    session.setHidden(false); // back before the room's "paused" broadcast arrives
+    const pauses = conn.controls.filter((m) => m.t === 'pause');
+    expect(pauses).toEqual([{ t: 'pause', paused: true }, { t: 'pause', paused: false }]);
+    // The room's late broadcast of the first message does not trigger a third.
+    conn.message({ t: 'room', room: runRoom(1, t0Run1, ['driving', 'paused', 'driving']) });
+    expect(conn.controls.filter((m) => m.t === 'pause')).toHaveLength(2);
+  });
+
   it('pauses the car while the connection is down and re-sends the pause state when it is back', () => {
     joinAndStartRun();
     serverNow += 5000;

@@ -346,7 +346,8 @@ export class Game {
     this.chunks.update(worldZ);
     this.carView.update(this.pos, this.rot, snap.wheels);
     this.carView.setVisible(this.rig.mode !== 'cockpit');
-    this.carView.setFaded(snap.ghost);
+    // Own car drawn as a ghost while it is one in a run (paused, or just resumed); not while parked in a lobby.
+    this.carView.setFaded(snap.ghost && session !== null && session.driving);
     this.updateRemoteCars(frameSeconds);
     this.rig.look(inp.lookX, inp.lookY, inp.looking && !benchmarking, frameSeconds);
     this.rig.update(this.pos, this.rot, this.vel, snap.speed, frameSeconds);
