@@ -141,7 +141,7 @@ export class MultiplayerSession {
     if (hidden === this.hidden) return;
     this.hidden = hidden;
     this.opts.host.setPaused(this.wantPaused());
-    this.syncPause(false);
+    this.syncPause(true); // every change goes out, even if the room hasn't confirmed the previous one
     const conn = this.conn;
     if (hidden && conn && conn.state === 'open' && this.driving) {
       // One last frame with the PAUSED flag, so the others stop extrapolating our car.

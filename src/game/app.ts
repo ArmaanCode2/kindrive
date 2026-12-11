@@ -89,6 +89,8 @@ export class App {
   }
 
   private async create(nickname: string): Promise<void> {
+    this.nickname = nickname;
+    saveNickname(this.local, nickname);
     this.menu.setBusy(true, 'Creating a room…');
     try {
       const code = await createRoom();
