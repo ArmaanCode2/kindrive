@@ -6,9 +6,12 @@
 //   PING_INTERVAL_MS. Pongs that answer our own pings feed the session clock.
 // - Every server text frame is validated (validate.ts) before it is passed on; malformed ones are
 //   dropped silently. Binary frames are decoded as car state.
-// - After an unexpected close it reconnects with backoff 1, 2, 4, 8... s for up to SEAT_HOLD_MS,
-//   re-sending the same hello (same clientId) so the server hands back the same slot. A socket that
-//   is not welcomed within HANDSHAKE_TIMEOUT_MS, or goes silent for LIVENESS_TIMEOUT_MS, counts as lost.
+// - After an unexpected close it reconnects, re-sending the same hello (same clientId) so the server
+//   hands back the same slot: after 1 s, then every 2 s while the outage is younger than
+//   DRIVER_GRACE_MS (back within the grace, the car carries on), then every 8 s up to SEAT_HOLD_MS.
+//   In a browser, coming back online or the tab becoming visible retries at once. A socket that is
+//   not welcomed within HANDSHAKE_TIMEOUT_MS (RETRY_HANDSHAKE_TIMEOUT_MS for reconnects), or goes
+//   silent for LIVENESS_TIMEOUT_MS, counts as lost.
 // - Fatal: any close code in CLOSE_CODES, or an error message with ROOM_FULL, VERSION_MISMATCH or
 //   NOT_FOUND. onFatal is called once, then the state becomes 'closed' and nothing is retried.
 //   Giving up after SEAT_HOLD_MS only changes the state to 'closed' (there is no error code for it).
@@ -16,7 +19,7 @@ import type {
   CarStateRecord, ConnectionState, RoomConnection, RoomConnectionOptions, SessionClock,
 } from './contracts';
 import {
-  CAR_STATE_BYTES, CLOSE_CODES, PING_BURST, PING_BURST_SPACING_MS, PING_INTERVAL_MS, SEAT_HOLD_MS,
+  CAR_STATE_BYTES, CLOSE_CODES, DRIVER_GRACE_MS, PING_BURST, PING_BURST_SPACING_MS, PING_INTERVAL_MS, SEAT_HOLD_MS,
   type ClientMessage, type ErrorCode, type RoomSnapshot,
 } from './protocol';
 import { createSessionClock } from './clock';
@@ -25,6 +28,8 @@ import { parseServerMessage } from './validate';
 
 /** A socket that has not been welcomed this long after it was created is abandoned. */
 export const HANDSHAKE_TIMEOUT_MS = 10_000;
+/** The same for a reconnect attempt: a hung attempt must not eat the driver grace. */
+export const RETRY_HANDSHAKE_TIMEOUT_MS = 5_000;
 /**
  * A welcomed socket that has received nothing at all since a ping sent this long ago is abandoned
  * (with pings every 10 s: about three unanswered pings). Measured from the oldest unanswered ping, not
@@ -34,6 +39,24 @@ export const LIVENESS_TIMEOUT_MS = 25_000;
 /** Car states are dropped rather than queued once this much is waiting in the socket's buffer. */
 export const MAX_BUFFERED_BYTES = 16 * 1024;
 const RECONNECT_BASE_MS = 1000;
+/** Longest wait between attempts while the driver grace is running, and after it. */
+const RECONNECT_GRACE_CAP_MS = 2000;
+const RECONNECT_CAP_MS = 8000;
+
+/** Browser events that mean "worth retrying now" (absent in Node: nothing is registered). */
+interface WakeSources {
+  win: { addEventListener(t: string, f: () => void): void; removeEventListener(t: string, f: () => void): void } | null;
+  doc: { addEventListener(t: string, f: () => void): void; removeEventListener(t: string, f: () => void): void;
+    visibilityState?: string } | null;
+}
+
+function wakeSources(): WakeSources {
+  const g = globalThis as unknown as Record<string, unknown>;
+  const win = typeof g.addEventListener === 'function' ? (g as unknown as WakeSources['win']) : null;
+  const d = g.document as WakeSources['doc'] | undefined;
+  const doc = d && typeof d.addEventListener === 'function' ? d : null;
+  return { win, doc };
+}
 /** Error codes that end the session (also as close codes, along with the rest of CLOSE_CODES). */
 const FATAL_ERRORS: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND'];
 /** Pings remembered for matching pongs. */
@@ -77,6 +100,11 @@ class Connection implements RoomConnection {
   private pingNext = 0;
 
   private reconnectTimer: unknown = null;
+  private wake: WakeSources | null = null;
+  private readonly onOnline = (): void => this.retryNow();
+  private readonly onVisibility = (): void => {
+    if (this.wake?.doc?.visibilityState !== 'hidden') this.retryNow();
+  };
   private pingTimer: unknown = null;
   private handshakeTimer: unknown = null;
 
@@ -103,10 +131,12 @@ class Connection implements RoomConnection {
     this.roomValue = null;
     this.youValue = -1;
     this.openSocket(true);
+    this.listen(true);
     this.setState('connecting');
   }
 
   close(): void {
+    this.listen(false);
     this.stopTimers();
     this.dropSocket();
     if (this.stateValue !== 'closed') this.setState('closed');
@@ -165,7 +195,7 @@ class Connection implements RoomConnection {
       if (this.ws !== ws || this.welcomed) return;
       this.dropSocket();
       this.onLost();
-    }, HANDSHAKE_TIMEOUT_MS);
+    }, first ? HANDSHAKE_TIMEOUT_MS : RETRY_HANDSHAKE_TIMEOUT_MS);
   }
 
   private handleClose(code: number, reason: string): void {
@@ -190,11 +220,13 @@ class Connection implements RoomConnection {
     if (this.outageStart < 0) this.outageStart = now;
     const remaining = this.outageStart + SEAT_HOLD_MS - now;
     if (remaining <= 0) {
+      this.listen(false);
       this.stopTimers();
       this.setState('closed');
       return;
     }
-    const delay = Math.min(RECONNECT_BASE_MS * 2 ** this.attempt, remaining);
+    const cap = now - this.outageStart < DRIVER_GRACE_MS ? RECONNECT_GRACE_CAP_MS : RECONNECT_CAP_MS;
+    const delay = Math.min(RECONNECT_BASE_MS * 2 ** Math.min(this.attempt, 8), cap, remaining);
     this.attempt++;
     this.clearTimer('reconnectTimer');
     this.reconnectTimer = this.timers.set(() => {
@@ -204,9 +236,30 @@ class Connection implements RoomConnection {
     if (this.stateValue !== 'reconnecting') this.setState('reconnecting');
   }
 
+  /** Waiting for the next attempt (no socket in flight): make it now. */
+  private retryNow(): void {
+    if (this.stateValue !== 'reconnecting' || this.ws || this.reconnectTimer === null) return;
+    this.clearTimer('reconnectTimer');
+    this.openSocket(false);
+  }
+
+  private listen(on: boolean): void {
+    if (on) {
+      if (this.wake) return;
+      this.wake = wakeSources();
+      this.wake.win?.addEventListener('online', this.onOnline);
+      this.wake.doc?.addEventListener('visibilitychange', this.onVisibility);
+    } else if (this.wake) {
+      this.wake.win?.removeEventListener('online', this.onOnline);
+      this.wake.doc?.removeEventListener('visibilitychange', this.onVisibility);
+      this.wake = null;
+    }
+  }
+
   private fail(code: ErrorCode, message: string): void {
     if (this.fatal) return;
     this.fatal = true;
+    this.listen(false);
     this.stopTimers();
     this.dropSocket();
     this.stateValue = 'closed';
