@@ -182,4 +182,4 @@ temp/         the project plan, research notes and browser-check scripts
 
 ## License
 
-No license has been chosen yet.
+MIT. See [LICENSE](LICENSE).
