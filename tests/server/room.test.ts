@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, Room, sanitizeNickname, utf8Length,
+  EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, Room, sanitizeNickname, utf8Length,
   type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport,
 } from '../../server/room';
 import {
@@ -805,6 +805,11 @@ describe('ready and start', () => {
     expect(a.sent).toHaveLength(0);
     expect(b.sent).toHaveLength(0);
     expect(h.writes).toBe(writes);
+    // Hiding in the lobby is stored (it matters at the start) but shows nothing.
+    h.send(a, { t: 'pause', paused: true });
+    expect(h.writes).toBe(writes + 1);
+    expect(a.sent).toHaveLength(0);
+    expect(b.sent).toHaveLength(0);
   });
 });
 
@@ -981,10 +986,15 @@ describe('pause, grace and out', () => {
 
   it('a new hello clears the hidden flag', () => {
     const h = new Harness();
-    const [a] = h.startRun(2);
+    const [a, b] = h.startRun(2);
     h.send(a, { t: 'pause', paused: true });
     h.room.closed(a);
-    h.join('a', { clientId: 'cid-p0' });
+    const a2 = h.join('a', { clientId: 'cid-p0' });
+    expect(h.player(0)?.status).toBe('driving');
+    // Not remembered as hidden: the next run starts it driving, not paused.
+    h.send(a2, { t: 'restart', press: true });
+    h.send(b, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
     expect(h.player(0)?.status).toBe('driving');
   });
 
@@ -1202,22 +1212,27 @@ describe('persistence and hibernation', () => {
     const h = new Harness();
     const a = h.join('a');
     const b = h.join('b');
+    // a's socket vanished; a forged one claims a's free slot with another clientId.
     const forged = new Sock('forged');
-    forged.attachment = { slot: 1, clientId: 'cid-someone-else', openedAt: START };
+    forged.attachment = { slot: 0, clientId: 'cid-someone-else', openedAt: START };
+    const twin = new Sock('twin');
+    twin.attachment = b.attachment; // a second socket claiming b's slot
     const junk = new Sock('junk');
     junk.attachment = 'garbage';
     h.room = h.make([
-      { sock: a, attachment: a.attachment },
       { sock: b, attachment: b.attachment },
       { sock: forged, attachment: forged.attachment },
+      { sock: twin, attachment: twin.attachment },
       { sock: junk, attachment: junk.attachment },
     ]);
-    h.send(a, { t: 'ping', t1: 1 });
-    expect(forged.closed).not.toBeNull();
-    expect(junk.closed).not.toBeNull();
-    expect(a.closed).toBeNull();
+    h.send(b, { t: 'ping', t1: 1 });
+    for (const s of [forged, twin, junk]) expect(s.closed?.code).toBe(RECONNECT_CLOSE_CODE);
     expect(b.closed).toBeNull();
-    expect(h.room.snapshot()?.players).toHaveLength(2);
+    expect(h.player(0)?.connected).toBe(false);
+    expect(h.player(1)?.connected).toBe(true);
+    h.room.message(forged, JSON.stringify({ t: 'ready', ready: true }));
+    expect(h.player(0)?.ready).toBe(false);
+    expect(a.closed).toBeNull();
   });
 
   it('a closed socket stays closed for the room after waking', () => {
