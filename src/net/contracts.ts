@@ -42,17 +42,19 @@ export interface RemotePose {
   steer: number;
   flags: number;
   /**
-   * True when the newest sample is older than the 250 ms extrapolation cap: the car is held at its
-   * last extrapolated pose and should be drawn faded ("connection lost").
+   * True when the newest sample is older than 250 ms: the car is gliding to a stop on its last known
+   * velocity and should be drawn faded ("connection lost"). vx..vz are the decayed glide velocity.
    */
   stale: boolean;
 }
 
 /**
  * Turns a remote player's samples into a smooth pose at the present run time: extrapolate from the
- * newest sample with its velocity (at most 250 ms), and smooth corrections with a decaying visual
- * error offset (about 150 ms) instead of snapping. Handles duplicate, late and out-of-order samples
- * (u16 tick wrap). While the PAUSED flag is set, no extrapolation (the car is braking to a stop).
+ * newest sample at full velocity for up to 250 ms, then glide (velocity decaying, ~400 ms time
+ * constant) instead of stopping dead. A PAUSED sample glides from the start. Corrections are bounded
+ * in speed (the drawn car moves at most ~15 m/s faster than the samples say), never snapped, except
+ * after reset(), after more than 2 s without samples, or for a teleport over 50 m. Handles duplicate,
+ * late and out-of-order samples (u16 tick wrap). Constants live in remoteCars.ts.
  */
 export interface RemoteCarTracker {
   push(sample: CarStateRecord): void;
