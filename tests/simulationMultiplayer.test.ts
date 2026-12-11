@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Simulation, START_Z } from '../src/game/simulation';
+import { FixedStepper } from '../src/core/fixedStep';
+import { MAX_STEPS_PER_FRAME, Simulation, START_Z } from '../src/game/simulation';
 import { RESUME_GHOST_MS, spawnSlot } from '../src/net/protocol';
-import { GROUP, initPhysics, interacts } from '../src/physics/physics';
+import { GROUP, initPhysics, interacts, PHYSICS_DT } from '../src/physics/physics';
 import { ROAD } from '../src/world/road';
 
 beforeAll(async () => {
@@ -95,6 +96,145 @@ describe('Simulation multiplayer hooks', () => {
     for (let i = 0; i < 30; i++) sim.step(idle);
     expect(sim.snapshot.ghost).toBe(false);
     expect(interacts(sim.car.chassis.collisionGroups(), (GROUP.TRAFFIC << 16) | GROUP.CAR)).toBe(true);
+    sim.dispose();
+  });
+});
+
+const GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
+
+/** A run with the car at about 30 m/s, the clock following a "wall clock" like the game's sync. */
+function carAt30(): Simulation {
+  const sim = new Simulation(42);
+  sim.restartRun(7, 0);
+  while (sim.car.speed < 30) sim.step(drive);
+  return sim;
+}
+
+describe('hidden tab: braking and the resume ghost when no steps ran while paused', () => {
+  it('a 5 s hide with no steps: stopped on resume, and a full ghost tail despite the clock snap', () => {
+    const sim = carAt30();
+    sim.setPaused(true); // tab hidden: no animation frames, so no steps
+    sim.setPaused(false, 5);
+    expect(Math.abs(sim.snapshot.speed)).toBeLessThan(0.5);
+    sim.syncRunTime(sim.runTime + 5); // the first frame back snaps the clock past the hidden time
+    expect(sim.clockSnaps).toBe(1);
+    for (let i = 0; i < GHOST_STEPS - 5; i++) {
+      sim.step(idle);
+      expect(sim.snapshot.ghost).toBe(true);
+    }
+    expect(Math.abs(sim.car.speed)).toBeLessThan(0.5);
+    sim.dispose();
+  });
+
+  it('a 0.5 s alt-tab at 30 m/s brakes off about 4 m/s (8 m/s²), not to a dead stop, and keeps the ghost tail', () => {
+    const sim = carAt30();
+    const v0 = sim.car.speed;
+    const w0 = sim.snapshot.angularVelocity.y;
+    sim.setPaused(true);
+    sim.setPaused(false, 0.5);
+    expect(sim.snapshot.speed).toBeGreaterThan(v0 - 4.3);
+    expect(sim.snapshot.speed).toBeLessThan(v0 - 3.7);
+    expect(Math.abs(sim.snapshot.angularVelocity.y)).toBeLessThanOrEqual(Math.abs(w0) + 1e-9);
+    sim.syncRunTime(sim.runTime + 0.5); // snap
+    for (let i = 0; i < GHOST_STEPS - 5; i++) sim.step(drive);
+    expect(sim.snapshot.ghost).toBe(true);
+    sim.dispose();
+  });
+
+  it('a connection-lost pause where steps did run is not braked twice', () => {
+    const sim = carAt30();
+    sim.setPaused(true);
+    for (let i = 0; i < 30; i++) sim.step(drive); // 0.5 s of held braking, simulated
+    const vHeld = sim.car.speed;
+    expect(vHeld).toBeLessThan(29);
+    sim.setPaused(false, 0.5);
+    expect(sim.snapshot.speed).toBeCloseTo(vHeld, 6);
+    sim.dispose();
+  });
+
+  it('only the part of the pause that was not simulated is braked', () => {
+    const sim = carAt30();
+    sim.setPaused(true);
+    for (let i = 0; i < 6; i++) sim.step(drive); // 0.1 s simulated
+    const vHeld = sim.car.speed;
+    sim.setPaused(false, 0.6); // 0.5 s missed
+    expect(sim.snapshot.speed).toBeCloseTo(vHeld - 4, 1);
+    sim.dispose();
+  });
+
+  it('a resume without a duration (bots, the rejoin ghost) does not brake', () => {
+    const sim = carAt30();
+    const v0 = sim.car.speed;
+    sim.setPaused(true);
+    sim.setPaused(false);
+    expect(sim.snapshot.speed).toBeCloseTo(v0, 6);
+    expect(sim.snapshot.ghost).toBe(true);
+    sim.dispose();
+  });
+});
+
+describe('run clock at low frame rates', () => {
+  /** Drive the simulation the way the game does: a fixed stepper, then a sync to the wall clock. */
+  function runAt(fps: number, seconds: number, sim: Simulation, startWall = 0, jitter = 0): number {
+    const stepper = new FixedStepper(PHYSICS_DT, MAX_STEPS_PER_FRAME);
+    let wall = startWall;
+    const frames = Math.round(seconds * fps);
+    for (let f = 0; f < frames; f++) {
+      const dt = 1 / fps + (f % 2 === 0 ? jitter : -jitter);
+      wall += dt;
+      const plan = stepper.advance(dt);
+      for (let i = 0; i < plan.steps; i++) sim.step(idle);
+      sim.syncRunTime(wall);
+    }
+    return wall;
+  }
+
+  it('catches up 5 steps a frame', () => {
+    expect(MAX_STEPS_PER_FRAME).toBeGreaterThanOrEqual(5);
+  });
+
+  it('at a steady 15 fps for 20 s the clock never snaps', () => {
+    const sim = new Simulation(42);
+    sim.restartRun(7, 0);
+    const wall = runAt(15, 20, sim);
+    expect(sim.clockSnaps).toBe(0);
+    expect(Math.abs(sim.runTime - wall)).toBeLessThan(0.05);
+    sim.dispose();
+  });
+
+  it('at 15 fps with uneven frames (55/78 ms) the clock never snaps', () => {
+    const sim = new Simulation(42);
+    sim.restartRun(7, 0);
+    const wall = runAt(15, 20, sim, 0, 0.0115);
+    expect(sim.clockSnaps).toBe(0);
+    expect(Math.abs(sim.runTime - wall)).toBeLessThan(0.05);
+    sim.dispose();
+  });
+
+  it('at 60 fps a 0.2 s drift is absorbed without a snap', () => {
+    const sim = new Simulation(42);
+    sim.restartRun(7, 0);
+    const wall = runAt(60, 4, sim, 0.2);
+    expect(sim.clockSnaps).toBe(0);
+    expect(Math.abs(sim.runTime - wall)).toBeLessThan(0.02);
+    sim.dispose();
+  });
+
+  it('at 15 fps a 0.2 s drift is absorbed within 3 s (slew grows with the time stepped)', () => {
+    const sim = new Simulation(42);
+    sim.restartRun(7, 0);
+    const wall = runAt(15, 3, sim, 0.2);
+    expect(sim.clockSnaps).toBe(0);
+    expect(Math.abs(sim.runTime - wall)).toBeLessThan(0.02);
+    sim.dispose();
+  });
+
+  it('counts snaps', () => {
+    const sim = new Simulation(42);
+    sim.restartRun(7, 0);
+    sim.syncRunTime(10);
+    sim.syncRunTime(10.001);
+    expect(sim.clockSnaps).toBe(1);
     sim.dispose();
   });
 });

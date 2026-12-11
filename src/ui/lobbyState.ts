@@ -111,6 +111,8 @@ export interface LobbyView {
   /** Sorted by slot. */
   players: PlayerInfo[];
   restart: RestartProgress | null;
+  /** In the lobby (no run in progress). */
+  ready: ReadyProgress | null;
   error: LobbyError | null;
   notice: string | null;
 }
@@ -126,13 +128,21 @@ export function hasCar(p: PlayerInfo | null): boolean {
   return !!p && (p.status === 'driving' || p.status === 'paused');
 }
 
+/**
+ * Counts toward "everyone ready" and "everyone pressed restart": connected and not away (hidden or
+ * out for more than AWAY_AFTER_MS), the same rule as the room server's.
+ */
+export function counts(p: PlayerInfo): boolean {
+  return p.connected && !p.away;
+}
+
 export function restartProgress(room: RoomSnapshot | null, you: number): RestartProgress | null {
   if (!room || room.phase !== 'running') return null;
   let pressed = 0, total = 0, youPressed = false;
   const waitingFor: string[] = [];
   for (const p of room.players) {
     if (p.id === you) youPressed = p.restart;
-    if (!p.connected) continue;
+    if (!counts(p)) continue;
     total++;
     if (p.restart) pressed++;
     else waitingFor.push(p.nickname);
@@ -142,6 +152,51 @@ export function restartProgress(room: RoomSnapshot | null, you: number): Restart
 
 export function restartText(p: RestartProgress): string {
   return `${p.pressed} of ${p.total} pressed restart`;
+}
+
+export interface ReadyProgress {
+  ready: number;
+  /** Players who count (connected, not away). */
+  total: number;
+  /** Nicknames of counted players who aren't ready. */
+  waitingFor: string[];
+}
+
+/** Lobby only (no run in progress). */
+export function readyProgress(room: RoomSnapshot | null): ReadyProgress | null {
+  if (!room || room.phase === 'running') return null;
+  let ready = 0, total = 0;
+  const waitingFor: string[] = [];
+  for (const p of room.players) {
+    if (!counts(p)) continue;
+    total++;
+    if (p.ready) ready++;
+    else waitingFor.push(p.nickname);
+  }
+  return { ready, total, waitingFor };
+}
+
+export function readyText(p: ReadyProgress): string {
+  return `${p.ready} of ${p.total} ready`;
+}
+
+const RUN_STATUS: Record<PlayerInfo['status'], string> = {
+  lobby: 'in lobby', driving: 'driving', paused: 'paused', out: 'out', waiting: 'next run',
+};
+const HUD_STATUS: Record<PlayerInfo['status'], string> = {
+  lobby: '', driving: '', paused: 'paused', out: 'out', waiting: 'next run',
+};
+
+/**
+ * The short tag next to a player's name: 'lobby' list before a run, 'run' list during one (waiting and
+ * out screens), 'hud' for the compact in-run roster. Offline beats away beats everything else.
+ */
+export function playerTag(p: PlayerInfo, where: 'lobby' | 'run' | 'hud'): string {
+  if (!p.connected) return 'offline';
+  if (p.away) return 'away';
+  if (where === 'lobby') return p.ready ? 'ready' : 'not ready';
+  if (where === 'run') return p.restart ? 'pressed restart' : RUN_STATUS[p.status];
+  return p.restart ? 'restart' : HUD_STATUS[p.status];
 }
 
 function errorFor(kind: FailureKind, message: string, code: string): LobbyError {
@@ -181,6 +236,7 @@ export function lobbyView(s: LobbyState): LobbyView {
     me,
     players,
     restart: restartProgress(room, s.you),
+    ready: readyProgress(room),
     error: s.failure ? errorFor(s.failure.kind, s.failure.message, s.code) : null,
     notice: s.notice,
   };

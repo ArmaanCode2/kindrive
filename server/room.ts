@@ -821,7 +821,7 @@ export class Room<S> {
       if (p === null) continue;
       players.push({
         id: i, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart,
-        status: p.status, leader: i === leader,
+        status: p.status, leader: i === leader, away: false, // AWAY_AFTER_MS rule: workstream A
       });
     }
     return {

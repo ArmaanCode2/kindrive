@@ -24,12 +24,26 @@ export const START_LANE = 1;
 /** Physics body origin height above the road at rest. */
 export const BODY_ORIGIN_HEIGHT = 0.57;
 const PLAYER_HALF_LENGTH = 2.2;
+/**
+ * Physics steps the game may run in one frame to catch up. 5 keeps the run clock on the shared clock
+ * down to 12 fps (a 30 fps laptop halved by Energy Saver is 15 fps); a step costs about 0.2-0.4 ms.
+ */
+export const MAX_STEPS_PER_FRAME = 5;
 /** Run-clock drift larger than this is snapped; smaller drift is slewed. */
 const CLOCK_SNAP_SECONDS = 0.25;
-/** Largest slew applied per syncRunTime call (about 0.12 s per second at 60 calls a second). */
+/** Smallest slew allowed per syncRunTime call (about 0.12 s per second at 60 calls a second). */
 const CLOCK_SLEW_SECONDS = 0.002;
+/**
+ * Slew per call as a share of the run time stepped since the previous call: traffic then runs at most
+ * 10% fast or slow while the clock catches up, whatever the frame rate.
+ */
+const CLOCK_SLEW_SHARE = 0.1;
 /** A ghost only turns solid again once no traffic body is this close (metres). */
 const GHOST_CLEARANCE = 6;
+/** Physics steps a resumed car stays a ghost (RESUME_GHOST_MS). Counted in steps, so clock snaps can't shorten it. */
+const RESUME_GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
+/** Braking applied on resume for paused time that was never simulated (hidden tab: no steps run). */
+const MISSED_PAUSE_DECEL = 8;
 
 export interface SimInput {
   throttle: number;
@@ -56,11 +70,17 @@ export class Simulation {
   lastStepMs = 0;
   private runCount = 0;
   private tick = 0;
+  /** Clock snaps (drift over CLOCK_SNAP_SECONDS) since the simulation was created. */
+  clockSnaps = 0;
   private clockFrozen = false;
   private paused = false;
   private ghost = false;
-  /** Run time until which the car stays a ghost after resuming. */
-  private ghostUntil = -Infinity;
+  /** Physics steps the car stays a ghost after resuming. */
+  private ghostSteps = 0;
+  /** Physics steps run since the car was paused (paused time that was actually simulated). */
+  private pausedSteps = 0;
+  /** Run time right after the previous syncRunTime call (NaN: none since the run started). */
+  private lastSyncRunTime = Number.NaN;
   private readonly controls: DriveControls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   // Scratch objects for Rapier getters, so the 60 Hz step does not allocate.
   private readonly sp = { x: 0, y: 0, z: 0 };
@@ -99,7 +119,8 @@ export class Simulation {
 
   /**
    * Keep the run clock on the shared session clock (seconds since the run's t0). Drift under
-   * CLOCK_SNAP_SECONDS is slewed a little each call; larger drift snaps, and scheduled traffic bodies
+   * CLOCK_SNAP_SECONDS is slewed each call by up to CLOCK_SLEW_SHARE of the run time stepped since
+   * the previous call (at least CLOCK_SLEW_SECONDS); larger drift snaps, and scheduled traffic bodies
    * are re-created at their new poses (moving kinematic bodies across a jump would fling them).
    * Ignored while the clock is frozen.
    */
@@ -109,19 +130,35 @@ export class Simulation {
     if (Math.abs(diff) > CLOCK_SNAP_SECONDS) {
       this.runTime = targetSeconds;
       this.traffic.resetBubble();
+      this.clockSnaps++;
     } else {
-      this.runTime += Math.max(-CLOCK_SLEW_SECONDS, Math.min(CLOCK_SLEW_SECONDS, diff));
+      const stepped = this.runTime - this.lastSyncRunTime; // NaN on the first call of a run
+      const limit = stepped > 0 ? Math.max(CLOCK_SLEW_SECONDS, Math.min(CLOCK_SNAP_SECONDS, stepped) * CLOCK_SLEW_SHARE) : CLOCK_SLEW_SECONDS;
+      this.runTime += Math.max(-limit, Math.min(limit, diff));
     }
+    this.lastSyncRunTime = this.runTime;
   }
 
   /**
    * Paused (tab hidden or connection lost): the car brakes to a stop whatever the input and is a ghost
-   * to traffic. After resuming it stays a ghost for RESUME_GHOST_MS, and until no traffic is near.
+   * to traffic. After resuming it stays a ghost for RESUME_GHOST_MS of physics steps, and until no
+   * traffic is near.
+   *
+   * `pausedForSeconds` (on resume): how long the pause lasted in real time. A hidden tab runs no steps,
+   * so the braking it missed is applied now: the speed drops by MISSED_PAUSE_DECEL x the paused time
+   * that was not simulated (to zero after a long hide), angular velocity in proportion. Without it
+   * (bots, which keep stepping) nothing extra is braked.
    */
-  setPaused(paused: boolean): void {
+  setPaused(paused: boolean, pausedForSeconds = 0): void {
     if (paused === this.paused) return;
     this.paused = paused;
-    if (!paused) this.ghostUntil = this.runTime + RESUME_GHOST_MS / 1000;
+    if (paused) {
+      this.pausedSteps = 0;
+    } else {
+      this.ghostSteps = RESUME_GHOST_STEPS;
+      const missed = pausedForSeconds - this.pausedSteps * PHYSICS_DT;
+      if (missed > 0) this.brakeInstantly(MISSED_PAUSE_DECEL * missed);
+    }
     this.updateGhost();
     this.snapshot.paused = paused;
   }
@@ -171,6 +208,8 @@ export class Simulation {
     this.traffic.postStep(this.car.chassis);
     this.runTime = tNext;
     this.tick = (this.tick + 1) & 0xffff;
+    if (this.paused) this.pausedSteps++;
+    else if (this.ghostSteps > 0) this.ghostSteps--;
     this.updateGhost();
     this.lastStepMs = performance.now() - t0;
     this.fillSnapshot();
@@ -199,9 +238,11 @@ export class Simulation {
     this.car.resetTo(pos, rot);
     this.controls.steer = 0;
     this.runTime = 0;
+    this.lastSyncRunTime = Number.NaN;
     this.trafficSeed = trafficSeed >>> 0;
     this.paused = false;
-    this.ghostUntil = -Infinity;
+    this.ghostSteps = 0;
+    this.pausedSteps = 0;
     this.updateGhost();
     this.snapshot.paused = false;
     this.snapshot.pendingShift = 0;
@@ -212,8 +253,23 @@ export class Simulation {
     this.physics.dispose();
   }
 
+  /** Take `dv` m/s off the car's speed at once (linear and angular velocity scaled alike). */
+  private brakeInstantly(dv: number): void {
+    const body = this.car.body;
+    const v = body.linvel(this.sv);
+    const speed = Math.hypot(v.x, v.y, v.z);
+    const k = speed > dv ? (speed - dv) / speed : 0;
+    v.x *= k; v.y *= k; v.z *= k;
+    body.setLinvel(v, true);
+    const w = body.angvel(this.sv);
+    w.x *= k; w.y *= k; w.z *= k;
+    body.setAngvel(w, true);
+    this.car.speed *= k;
+    this.fillSnapshot();
+  }
+
   private updateGhost(): void {
-    let ghost = this.paused || this.runTime < this.ghostUntil;
+    let ghost = this.paused || this.ghostSteps > 0;
     if (!ghost && this.ghost) {
       // Turning solid inside a traffic car would fling both apart: wait until the way is clear.
       const t = this.car.currPos;
