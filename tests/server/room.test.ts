@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, Room, sanitizeNickname, utf8Length,
+  DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, Room, sanitizeNickname,
+  utf8Length,
   type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport,
 } from '../../server/room';
 import {
@@ -84,6 +85,15 @@ class Harness {
 
   advance(ms: number): void {
     this.t += ms;
+  }
+
+  /** Advances time in CAR_STATE_HZ steps; every talker sends a car-state frame each step. */
+  drive(ms: number, talkers: Sock[]): void {
+    const step = 1000 / CAR_STATE_HZ;
+    for (let done = 0; done + step <= ms; done += step) {
+      this.advance(step);
+      for (const s of talkers) this.room.message(s, frame());
+    }
   }
 
   connect(name = `p${this.n++}`): Sock {
@@ -817,9 +827,9 @@ describe('ready and start', () => {
 describe('joining mid-run', () => {
   it('gives a mid-run joiner status waiting and the current run in the welcome', () => {
     const h = new Harness();
-    const [a] = h.startRun(2);
+    const [a, b] = h.startRun(2);
     const run = h.room.snapshot()?.run;
-    h.advance(10_000);
+    h.drive(10_000, [a, b]);
     const w = h.join('w');
     const welcome = w.last('welcome');
     expect(welcome?.room.phase).toBe('running');
@@ -917,7 +927,8 @@ describe('pause, grace and out', () => {
     h.send(a, { t: 'pause', paused: true });
     expect(b.last('room')?.room.players[0].status).toBe('paused');
     expect(h.room.nextDeadline()).toBe(h.t + DRIVER_GRACE_MS);
-    h.advance(DRIVER_GRACE_MS - 1);
+    h.drive(DRIVER_GRACE_MS - 50, [b]);
+    h.advance(49);
     h.send(a, { t: 'pause', paused: false });
     expect(h.player(0)?.status).toBe('driving');
     expect(h.room.nextDeadline()).toBeNull();
@@ -1025,6 +1036,117 @@ describe('pause, grace and out', () => {
   });
 });
 
+describe('silent drivers', () => {
+  it('pauses a connected driver whose frames stop, and puts it out a grace after its last frame', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.drive(4000, [a, b]);
+    const lastA = h.t;
+    h.drive(DRIVER_SILENCE_MS - 100, [b]);
+    expect(h.player(0)?.status).toBe('driving');
+    h.drive(200, [b]);
+    expect(h.player(0)?.status).toBe('paused');
+    expect(b.last('room')?.room.players[0].status).toBe('paused');
+    h.drive(lastA + DRIVER_GRACE_MS - h.t - 100, [b]);
+    expect(h.player(0)?.status).toBe('paused');
+    h.drive(200, [b]);
+    expect(h.player(0)?.status).toBe('out');
+    expect(h.player(1)?.status).toBe('driving');
+    expect(a.closed).toBeNull();
+  });
+
+  it('resumes a silence-paused driver on its next frame', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.drive(4000, [a, b]);
+    h.drive(DRIVER_SILENCE_MS + 1000, [b]);
+    expect(h.player(0)?.status).toBe('paused');
+    const relayed = b.binaries.length;
+    h.room.message(a, frame(3));
+    expect(h.player(0)?.status).toBe('driving');
+    expect(b.last('room')?.room.players[0].status).toBe('driving');
+    expect(b.binaries).toHaveLength(relayed + 1);
+    expect(b.binaries.at(-1)?.[5]).toBe(0);
+  });
+
+  it('never pauses a driver for 200 ms stalls, and frames write nothing', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    const writes = h.writes;
+    for (let s = 0; s < 30; s++) {
+      h.drive(800, [a, b]);
+      h.advance(200);
+    }
+    expect(h.room.snapshot()?.players.map((p) => p.status)).toEqual(['driving', 'driving']);
+    expect(a.all('room')).toHaveLength(0);
+    expect(h.writes).toBe(writes);
+  });
+
+  it('gives drivers the countdown plus DRIVER_SILENCE_MS before the first frame is due', () => {
+    const h = new Harness();
+    const [a] = h.startRun(2);
+    const t0 = h.room.snapshot()?.run?.t0 ?? 0;
+    h.advance(t0 + DRIVER_SILENCE_MS - 1 - h.t);
+    h.send(a, { t: 'ping', t1: 1 });
+    expect(h.player(0)?.status).toBe('driving');
+    h.advance(1);
+    h.send(a, { t: 'ping', t1: 2 });
+    expect(h.player(0)?.status).toBe('paused');
+  });
+
+  it('counts only car-state frames, not pings; the grace deadline then drives the alarm', () => {
+    const h = new Harness();
+    const [a] = h.startRun(1);
+    const t0 = h.room.snapshot()?.run?.t0 ?? 0;
+    for (let i = 0; i < 9; i++) {
+      h.advance(1000);
+      h.send(a, { t: 'ping', t1: i });
+    }
+    expect(h.t).toBeGreaterThanOrEqual(t0 + DRIVER_SILENCE_MS);
+    expect(h.player(0)?.status).toBe('paused');
+    expect(h.room.nextDeadline()).toBe(t0 + DRIVER_GRACE_MS);
+    h.advance(t0 + DRIVER_GRACE_MS - h.t);
+    h.room.alarm();
+    // Nobody is left driving: the run is over.
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+  });
+
+  it('leaves waiting, out and hidden players alone', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    const w = h.join('w');
+    h.send(c, { t: 'pause', paused: true });
+    h.drive(DRIVER_GRACE_MS + 10_000, [a]);
+    expect(h.room.snapshot()?.players.map((p) => p.status)).toEqual(['driving', 'out', 'out', 'waiting']);
+    expect([b, c, w].every((s) => s.closed === null)).toBe(true);
+  });
+
+  it('a hidden driver that comes back gets a fresh silence window', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.drive(4000, [a, b]);
+    h.send(a, { t: 'pause', paused: true });
+    h.drive(DRIVER_GRACE_MS - 1000, [b]);
+    h.send(a, { t: 'pause', paused: false });
+    expect(h.player(0)?.status).toBe('driving');
+    h.drive(DRIVER_SILENCE_MS - 100, [b]);
+    expect(h.player(0)?.status).toBe('driving');
+  });
+
+  it('keeps the silence clock across hibernation', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.drive(4000, [a, b]);
+    const lastA = h.t;
+    h.drive(2000, [b]);
+    h.hibernate([a, b]);
+    h.advance(lastA + DRIVER_SILENCE_MS + 100 - h.t);
+    h.send(b, { t: 'ping', t1: 1 });
+    expect(h.player(0)?.status).toBe('paused');
+    expect(h.player(1)?.status).toBe('driving');
+  });
+});
+
 describe('seat hold and reconnect', () => {
   it('holds a disconnected seat for SEAT_HOLD_MS, then frees it and tells everyone', () => {
     const h = new Harness();
@@ -1072,9 +1194,9 @@ describe('seat hold and reconnect', () => {
 
   it('after the hold a returning client is a new player', () => {
     const h = new Harness();
-    const [a] = h.startRun(2);
+    const [a, b] = h.startRun(2);
     h.room.closed(a);
-    h.advance(SEAT_HOLD_MS);
+    h.drive(SEAT_HOLD_MS, [b]);
     const a2 = h.join('a', { clientId: 'cid-p0' });
     expect(a2.last('welcome')?.you).toBe(0);
     expect(h.player(0)?.status).toBe('waiting');
@@ -1099,8 +1221,9 @@ describe('deadlines and alarm', () => {
     expect(h.room.nextDeadline()).toBeNull();
     h.room.closed(c); // grace (15 s) and seat hold (60 s)
     expect(h.room.nextDeadline()).toBe(h.t + DRIVER_GRACE_MS);
-    h.advance(DRIVER_GRACE_MS);
+    h.drive(DRIVER_GRACE_MS, [a, b]); // silence is checked lazily, never by deadline
     h.room.alarm();
+    expect(h.player(2)?.status).toBe('out');
     expect(h.room.nextDeadline()).toBe(START + SEAT_HOLD_MS);
     h.advance(1000);
     h.connect();
