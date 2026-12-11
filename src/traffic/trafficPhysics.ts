@@ -45,6 +45,9 @@ export class TrafficPhysics {
   private readonly cars: TrafficCar[] = [];
   private readonly pt = { x: 0, y: 0, z: 0 };
   private readonly tan = { x: 0, z: 0 };
+  // Reused every step so the 60 Hz loop does not allocate.
+  private readonly target: Pose = newPose();
+  private readonly scratch: TrafficEntry[] = [];
   /** Promotions and hits since creation (for stats and tests). */
   promotions = 0;
   hits = 0;
@@ -98,7 +101,10 @@ export class TrafficPhysics {
       }
     }
 
-    for (const e of [...this.entries.values()]) {
+    // Copy into a reused array: releasing entries while iterating the Map would skip some.
+    this.scratch.length = 0;
+    for (const e of this.entries.values()) this.scratch.push(e);
+    for (const e of this.scratch) {
       if (e.mode === 'hit') {
         const t = e.body.translation();
         const lv = e.body.linvel();
@@ -143,7 +149,9 @@ export class TrafficPhysics {
   }
 
   clear(): void {
-    for (const e of [...this.entries.values()]) this.release(e);
+    this.scratch.length = 0;
+    for (const e of this.entries.values()) this.scratch.push(e);
+    for (const e of this.scratch) this.release(e);
   }
 
   activeCount(): number {
@@ -204,18 +212,21 @@ export class TrafficPhysics {
     this.entries.delete(e.id);
   }
 
-  /** Physics pose of a scheduled car: on the road, yawed along the lane, box resting just above the surface. */
+  /**
+   * Physics pose of a scheduled car: on the road, yawed along the lane, box resting just above the
+   * surface. Writes into a shared object (valid until the next call) and leaves the lane direction in this.tan.
+   */
   private poseFor(car: TrafficCar): Pose {
     const m = MODELS[car.model];
     this.road.pointAt(car.z, car.offset, this.pt);
     this.road.tangent(car.z, this.tan);
     const yaw = Math.atan2(this.tan.x, this.tan.z) + (car.velocity < 0 ? Math.PI : 0);
-    return {
-      x: this.pt.x,
-      y: this.pt.y + m.height / 2 + RIDE_HEIGHT,
-      z: this.physics.localZ(this.pt.z),
-      qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
-    };
+    const p = this.target;
+    p.x = this.pt.x;
+    p.y = this.pt.y + m.height / 2 + RIDE_HEIGHT;
+    p.z = this.physics.localZ(this.pt.z);
+    p.qx = 0; p.qy = Math.sin(yaw / 2); p.qz = 0; p.qw = Math.cos(yaw / 2);
+    return p;
   }
 }
 
