@@ -27,6 +27,17 @@ export interface SimSnapshot {
   speed: number;
   /** Smoothed steering (-1..1, positive = left), for the cockpit wheel. */
   steer: number;
+  /** Multiplayer: tab hidden or connection lost; the car brakes to a stop. */
+  paused: boolean;
+  /** No collisions with traffic (paused, or shortly after resuming). */
+  ghost: boolean;
+  /** Countdown before a run: clock held, car held. */
+  frozen: boolean;
+  /** Physics step counter (wraps at 2^16 in car-state frames). */
+  tick: number;
+  /** Throttle and brake actually applied this step (0..1), for car-state frames and brake lights. */
+  throttle: number;
+  brake: number;
   wheels: WheelState[];
   wrecks: WreckState[];
   wreckCount: number;
@@ -39,7 +50,8 @@ export const newPose = (): Pose => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw:
 export function createSnapshot(removedIds: ReadonlySet<number>): SimSnapshot {
   return {
     runTime: 0, originZ: 0, pendingShift: 0, carPrev: newPose(), carCurr: newPose(),
-    velocity: { x: 0, y: 0, z: 0 }, speed: 0, steer: 0,
+    velocity: { x: 0, y: 0, z: 0 }, speed: 0, steer: 0, paused: false, ghost: false, frozen: false,
+    tick: 0, throttle: 0, brake: 0,
     wheels: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 })),
     wrecks: [], wreckCount: 0, removedIds,
   };

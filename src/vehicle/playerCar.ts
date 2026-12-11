@@ -209,6 +209,12 @@ export class PlayerCar {
     }
   }
 
+  /** Ghost: the chassis stops colliding with traffic (paused or just-resumed multiplayer drivers). */
+  setGhost(ghost: boolean): void {
+    const filter = ghost ? GROUP.WORLD | GROUP.RAGDOLL : GROUP.WORLD | GROUP.TRAFFIC | GROUP.RAGDOLL;
+    this.chassis.setCollisionGroups(groups(GROUP.CAR, filter));
+  }
+
   /** Record the new physics state for render interpolation. Call once after each physics step. */
   postPhysics(): void {
     this.copyToPrev();
