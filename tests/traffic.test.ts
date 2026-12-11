@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { carsInRange, LANES, MODELS, presence, START_CLEAR_SECONDS, START_CLEAR_Z, type TrafficCar } from '../src/traffic/conveyor';
+import {
+  carsInRange, DENSEST_SKIP, LANES, MODELS, presence, setTrafficDensityOverride, START_CLEAR_SECONDS, START_CLEAR_Z,
+  type TrafficCar,
+} from '../src/traffic/conveyor';
 import { shouldDemote, shouldPromote } from '../src/traffic/promotion';
 
 const collect = (seed: number, t: number, zMin: number, zMax: number): TrafficCar[] => {
@@ -94,6 +97,16 @@ describe('conveyor traffic', () => {
         expect(near.length).toBe(0);
       }
     }
+  });
+
+  it('can be forced to the densest traffic for the benchmark and debugging, and restored', () => {
+    const count = () => collect(21, 0, 2000, 4000).filter((c) => LANES[c.laneIndex].side === -1).length;
+    const normal = count();
+    setTrafficDensityOverride(DENSEST_SKIP);
+    const dense = count();
+    setTrafficDensityOverride(null);
+    expect(dense).toBeGreaterThan(normal * 1.5);
+    expect(count()).toBe(normal);
   });
 
   it('keeps sub-lane drift within half a metre', () => {

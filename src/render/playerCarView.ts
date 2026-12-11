@@ -2,7 +2,7 @@
 // (suspension travel, spin and steering). Hidden in cockpit view, where the cockpit model is drawn instead.
 import * as THREE from 'three';
 import { BODY_ORIGIN_HEIGHT } from '../game/simulation';
-import type { PlayerCar } from '../vehicle/playerCar';
+import type { WheelState } from '../game/snapshot';
 import { buildCarBody, buildWheel, SHAPES } from './carModel';
 
 export { BODY_ORIGIN_HEIGHT };
@@ -29,18 +29,16 @@ export class PlayerCarView {
     }
   }
 
-  /** Copy the interpolated pose and the wheel states. */
-  update(pos: THREE.Vector3, rot: THREE.Quaternion, car: PlayerCar): void {
+  /** Copy the interpolated pose and the wheel states from the simulation snapshot. */
+  update(pos: THREE.Vector3, rot: THREE.Quaternion, wheels: readonly WheelState[]): void {
     this.root.position.copy(pos);
     this.root.quaternion.copy(rot);
-    const vc = car.vehicle;
     for (let i = 0; i < 4; i++) {
-      const cp = vc.wheelChassisConnectionPointCs(i);
-      const len = vc.wheelSuspensionLength(i) ?? 0.3;
+      const s = wheels[i];
       const w = this.wheels[i];
-      if (cp) w.position.set(cp.x, cp.y - len, cp.z);
-      this.spinQ.setFromAxisAngle(this.axisX, vc.wheelRotation(i) ?? 0);
-      this.steerQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, vc.wheelSteering(i) ?? 0);
+      w.position.set(s.x, s.y, s.z);
+      this.spinQ.setFromAxisAngle(this.axisX, s.spin);
+      this.steerQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, s.steer);
       w.quaternion.copy(this.steerQ).multiply(this.spinQ);
     }
   }

@@ -5,6 +5,7 @@
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
 import type { Road } from '../world/road';
 import { carsInRange, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
+import { laneQuaternion } from './lanePose';
 import { shouldDemote, shouldPromote } from './promotion';
 
 const BUBBLE_BEHIND = 60;
@@ -63,6 +64,23 @@ export class TrafficPhysics {
   // Reused every step so the 60 Hz loop does not allocate.
   private readonly target: Pose = newPose();
   private readonly scratch: TrafficEntry[] = [];
+  private readonly sv = { x: 0, y: 0, z: 0 };
+  private readonly sv2 = { x: 0, y: 0, z: 0 };
+  private readonly q = { x: 0, y: 0, z: 0, w: 1 };
+  private chassisHandle = -1;
+  private readonly onContact = (ev: RAPIER.TempContactForceEvent): void => {
+    const a = ev.collider1(), b = ev.collider2();
+    const other = a === this.chassisHandle ? b : b === this.chassisHandle ? a : -1;
+    if (other < 0) return;
+    const e = this.byCollider.get(other);
+    if (!e || e.mode === 'hit') return;
+    if (e.mode === 'kinematic') this.promote(e, 0, 0);
+    e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.wreck));
+    e.mode = 'hit';
+    e.restSeconds = 0;
+    this.removed.add(e.id);
+    this.hits++;
+  };
   /** Promotions and hits since creation (for stats and tests). */
   promotions = 0;
   hits = 0;
@@ -72,6 +90,11 @@ export class TrafficPhysics {
   /** Whether a scheduled car has left the schedule (it was hit) and must be drawn from physics instead. */
   isDetached(id: number): boolean {
     return this.removed.has(id);
+  }
+
+  /** Read-only view of the cars removed from the schedule this run. */
+  get removedIds(): ReadonlySet<number> {
+    return this.removed;
   }
 
   /**
@@ -103,10 +126,10 @@ export class TrafficPhysics {
         }
       } else if (e.mode === 'promoted') {
         // Keep driving along the lane with a velocity controller until something hits it.
-        const t = e.body.translation();
+        const t = e.body.translation(this.sv);
         const vx = this.tan.x * car.velocity + DRIVE_GAIN * (target.x - t.x);
         const vz = this.tan.z * car.velocity + DRIVE_GAIN * (target.z - t.z);
-        const lv = e.body.linvel();
+        const lv = e.body.linvel(this.sv2);
         e.body.setLinvel({ x: vx, y: lv.y, z: vz }, true);
         e.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
         const ext = MODELS[e.model].length / 2 + playerHalfLength;
@@ -121,8 +144,8 @@ export class TrafficPhysics {
     for (const e of this.entries.values()) this.scratch.push(e);
     for (const e of this.scratch) {
       if (e.mode === 'hit') {
-        const t = e.body.translation();
-        const lv = e.body.linvel();
+        const t = e.body.translation(this.sv);
+        const lv = e.body.linvel(this.sv2);
         e.restSeconds = Math.hypot(lv.x, lv.y, lv.z) < 0.3 ? e.restSeconds + dt : 0;
         const behind = playerWorldZ - (t.z + this.physics.originZ) > DESPAWN_BEHIND;
         if (e.restSeconds > DESPAWN_REST_SECONDS || behind) this.release(e);
@@ -138,20 +161,8 @@ export class TrafficPhysics {
       copyPose(e.curr, e.prev);
       readPose(e.body, e.curr);
     }
-    this.physics.events.drainContactForceEvents((ev) => {
-      const a = ev.collider1(), b = ev.collider2();
-      const other = a === playerChassis.handle ? b : b === playerChassis.handle ? a : -1;
-      if (other < 0) return;
-      const e = this.byCollider.get(other);
-      if (e && e.mode !== 'hit') {
-        if (e.mode === 'kinematic') this.promote(e, 0, 0);
-        e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.wreck));
-        e.mode = 'hit';
-        e.restSeconds = 0;
-        this.removed.add(e.id);
-        this.hits++;
-      }
-    });
+    this.chassisHandle = playerChassis.handle;
+    this.physics.events.drainContactForceEvents(this.onContact);
   }
 
   /**
@@ -248,19 +259,23 @@ export class TrafficPhysics {
     const m = MODELS[car.model];
     this.road.pointAt(car.z, car.offset, this.pt);
     this.road.tangent(car.z, this.tan);
-    const yaw = Math.atan2(this.tan.x, this.tan.z) + (car.velocity < 0 ? Math.PI : 0);
+    // Yaw along the lane and pitch with the grade, so long vehicles do not dip into the road on slopes.
+    laneQuaternion(this.tan.x, this.tan.z, this.road.elevationSlope(car.z), car.velocity < 0, this.q);
     const p = this.target;
     p.x = this.pt.x;
     p.y = this.pt.y + m.height / 2 + RIDE_HEIGHT;
     p.z = this.physics.localZ(this.pt.z);
-    p.qx = 0; p.qy = Math.sin(yaw / 2); p.qz = 0; p.qw = Math.cos(yaw / 2);
+    p.qx = this.q.x; p.qy = this.q.y; p.qz = this.q.z; p.qw = this.q.w;
     return p;
   }
 }
 
+const readV = { x: 0, y: 0, z: 0 };
+const readQ = { x: 0, y: 0, z: 0, w: 1 };
+
 function readPose(body: RAPIER.RigidBody, out: Pose): void {
-  const t = body.translation();
-  const r = body.rotation();
+  const t = body.translation(readV);
+  const r = body.rotation(readQ);
   out.x = t.x; out.y = t.y; out.z = t.z;
   out.qx = r.x; out.qy = r.y; out.qz = r.z; out.qw = r.w;
 }

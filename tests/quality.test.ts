@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Governor } from '../src/render/governor';
-import { TIERS } from '../src/render/quality';
+import { pixelRatioFor, TIERS } from '../src/render/quality';
 import { chooseTierFromBenchmark, gpuTierHint } from '../src/render/tierDetect';
 
 describe('gpuTierHint', () => {
@@ -40,6 +40,31 @@ describe('chooseTierFromBenchmark', () => {
   });
   it('never goes below Low', () => {
     expect(chooseTierFromBenchmark('low', 80)).toBe('low');
+  });
+  it('moves a Low start up to Mid when the benchmark shows lots of headroom (e.g. Iris Xe reported as "UHD")', () => {
+    expect(chooseTierFromBenchmark('low', 4)).toBe('mid');
+    expect(chooseTierFromBenchmark('low', 8)).toBe('low');
+  });
+  it('never promotes without GPU timing, because CPU time alone cannot show GPU load', () => {
+    expect(chooseTierFromBenchmark('mid', 3, false)).toBe('mid');
+    expect(chooseTierFromBenchmark('low', 3, false)).toBe('low');
+    expect(chooseTierFromBenchmark('mid', 40, false)).toBe('low');
+  });
+});
+
+describe('pixelRatioFor', () => {
+  it('renders Low at 720 pixel rows on a 1080p screen at 100% scaling', () => {
+    expect(1080 * pixelRatioFor(1080, 1, TIERS.low, 1)).toBeCloseTo(720, 6);
+  });
+  it('renders Low at 720 pixel rows on a 1080p screen at 125% scaling (864 CSS rows)', () => {
+    expect(864 * pixelRatioFor(864, 1.25, TIERS.low, 1)).toBeCloseTo(720, 6);
+  });
+  it('never renders above the screen\'s native resolution or the tier cap', () => {
+    expect(pixelRatioFor(720, 1, TIERS.high, 1)).toBeLessThanOrEqual(1);
+    expect(pixelRatioFor(500, 2, TIERS.high, 1)).toBeLessThanOrEqual(TIERS.high.maxPixelRatio);
+  });
+  it('scales with the governor', () => {
+    expect(pixelRatioFor(1080, 1, TIERS.mid, 0.6)).toBeCloseTo(pixelRatioFor(1080, 1, TIERS.mid, 1) * 0.6, 6);
   });
 });
 

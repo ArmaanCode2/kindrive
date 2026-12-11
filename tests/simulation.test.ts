@@ -35,7 +35,7 @@ describe('Simulation', () => {
     let maxJump = 0;
     // Drive the empty fast lane (lane 3 has room) for up to 60 s, past at least one rebase.
     for (let i = 0; i < 60 * 60 && sim.worldZ() < 1400; i++) {
-      sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false });
+      sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false, analog: true });
       if (sim.lastShift !== 0) rebased++;
       const z = sim.worldZ();
       maxJump = Math.max(maxJump, Math.abs(z - prevZ));
@@ -52,10 +52,10 @@ describe('Simulation', () => {
     const contacts = () => [0, 1, 2, 3].filter((i) => sim.car.vehicle.wheelIsInContact(i)).length;
     let checked = 0;
     for (let i = 0; i < 60 * 60 && checked < 2; i++) {
-      sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false });
+      sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false, analog: true });
       if (sim.lastShift !== 0) {
         expect(contacts()).toBe(4); // during the rebasing step
-        sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false });
+        sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false, analog: true });
         expect(contacts()).toBe(4); // and the step after it
         checked++;
       }
@@ -72,10 +72,50 @@ describe('Simulation', () => {
   it('keeps road collision under the car as it drives (it never falls through)', () => {
     const sim = new Simulation(7);
     for (let i = 0; i < 60 * 20; i++) {
-      sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false });
+      sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false, analog: true });
     }
     const roadY = sim.road.elevation(sim.worldZ());
     expect(sim.car.body.translation().y).toBeGreaterThan(roadY - 0.5);
+    sim.dispose();
+  });
+
+  it('publishes a plain snapshot the renderer can use without touching physics objects', () => {
+    const sim = new Simulation(42);
+    for (let i = 0; i < 90; i++) sim.step({ throttle: 1, brake: 0, steer: 0, handbrake: false });
+    const s = sim.snapshot;
+    const t = sim.car.body.translation();
+    expect(s.carCurr.x).toBeCloseTo(t.x, 5);
+    expect(s.carCurr.z).toBeCloseTo(t.z, 5);
+    expect(s.speed).toBeCloseTo(sim.car.speed, 6);
+    expect(s.runTime).toBeCloseTo(1.5, 9);
+    // Wheels: four, below the body origin, front pair ahead of the rear pair.
+    expect(s.wheels).toHaveLength(4);
+    expect(s.wheels[0].y).toBeLessThan(0);
+    expect(s.wheels[0].z).toBeGreaterThan(s.wheels[2].z);
+    sim.dispose();
+  });
+
+  it('smooths keyboard steering inside the step, but passes analog steering straight through', () => {
+    const sim = new Simulation(42);
+    for (let i = 0; i < 120; i++) sim.step({ throttle: 1, brake: 0, steer: 0, handbrake: false });
+    sim.step({ throttle: 1, brake: 0, steer: 1, handbrake: false });
+    expect(sim.snapshot.steer).toBeGreaterThan(0);
+    expect(sim.snapshot.steer).toBeLessThan(0.2);
+    sim.step({ throttle: 1, brake: 0, steer: 0.5, handbrake: false, analog: true });
+    expect(sim.snapshot.steer).toBe(0.5);
+    sim.dispose();
+  });
+
+  it('accumulates floating-origin shifts for the renderer until it takes them', () => {
+    const sim = new Simulation(42);
+    let shifted = 0;
+    for (let i = 0; i < 60 * 60 && sim.worldZ() < 1300; i++) {
+      sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false, analog: true });
+      shifted += sim.lastShift;
+    }
+    expect(shifted).toBeGreaterThan(0);
+    expect(sim.takeShift()).toBe(shifted);
+    expect(sim.takeShift()).toBe(0);
     sim.dispose();
   });
 

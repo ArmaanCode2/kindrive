@@ -3,13 +3,15 @@ import { initPhysics } from './physics/physics';
 import type { TierName } from './render/quality';
 import { createRenderer } from './render/scene';
 import { chooseTierFromBenchmark, gpuTierHint, readGpuName } from './render/tierDetect';
+import { DENSEST_SKIP, setTrafficDensityOverride } from './traffic/conveyor';
 
 const OVERRIDE_KEY = 'kindrive.tier';
 const TIER_NAMES: TierName[] = ['low', 'mid', 'high'];
+const params = new URLSearchParams(location.search);
 
 /** Manual quality choice: ?tier=low|mid|high in the URL, else the saved F4 choice, else automatic. */
 function readOverride(): TierName | null {
-  const fromUrl = new URLSearchParams(location.search).get('tier');
+  const fromUrl = params.get('tier');
   if (fromUrl && (TIER_NAMES as string[]).includes(fromUrl)) return fromUrl as TierName;
   try {
     const saved = localStorage.getItem(OVERRIDE_KEY);
@@ -45,13 +47,32 @@ async function boot(): Promise<void> {
       'Turn on hardware acceleration in your browser settings (Chrome: Settings → System), then reload.');
     return;
   }
-  await initPhysics();
+  renderer.domElement.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    renderer.setAnimationLoop(null);
+    notice('The graphics driver reset. Reload the page to keep driving.');
+  });
+  try {
+    await initPhysics();
+  } catch (err) {
+    notice('The physics engine could not start in this browser. Try an up-to-date Chrome, Edge or Firefox.');
+    console.error(err);
+    return;
+  }
+
+  // Debug switches for the P1 exit check: ?traffic=dense and ?internal=720.
+  const dense = params.get('traffic') === 'dense';
+  if (dense) setTrafficDensityOverride(DENSEST_SKIP);
+  const internal = Number(params.get('internal'));
 
   const gpuName = readGpuName(renderer.getContext() as WebGL2RenderingContext);
   const override = readOverride();
-  const autoStart = gpuTierHint(gpuName);
-  const game = new Game(renderer, 20261211, override ?? autoStart, gpuName);
+  const hintTier = gpuTierHint(gpuName);
+  let autoTier: TierName = hintTier;
+  const game = new Game(renderer, 20261211, override ?? hintTier, gpuName);
   game.tierSource = override ? 'manual' : 'auto';
+  game.denseTraffic = dense;
+  if (internal > 0) game.fixedInternalHeight = internal;
   const resize = () => game.resize(window.innerWidth, window.innerHeight);
   resize();
   window.addEventListener('resize', resize);
@@ -59,14 +80,15 @@ async function boot(): Promise<void> {
 
   game.onTierOverride = (choice) => {
     saveOverride(choice);
-    game.applyTier(choice === 'auto' ? autoStart : choice, choice === 'auto' ? 'auto' : 'manual');
+    // "Auto" goes back to the tier the benchmark picked, not just the GPU-name hint.
+    game.applyTier(choice === 'auto' ? autoTier : choice, choice === 'auto' ? 'auto' : 'manual');
   };
 
   if (!override) {
     const checking = notice('Checking your graphics…');
     const p90 = await game.runBenchmark(2.5);
-    const chosen = chooseTierFromBenchmark(autoStart, p90);
-    if (chosen !== game.tier.name) game.applyTier(chosen, 'auto');
+    autoTier = chooseTierFromBenchmark(hintTier, p90, game.gpuTimer.available);
+    if (autoTier !== game.tier.name) game.applyTier(autoTier, 'auto');
     checking.remove();
   }
   (window as unknown as { __game: Game }).__game = game;

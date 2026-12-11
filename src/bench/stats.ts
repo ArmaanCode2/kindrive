@@ -15,6 +15,18 @@ export function summarize(samples: readonly number[]): StepStats {
   return { median: at(0.5), p95: at(0.95), p99: at(0.99), max: sorted[sorted.length - 1], mean };
 }
 
+/** Combine several rounds of one engine/scenario: the median of each statistic across rounds. */
+export function combineRounds(rounds: readonly StepStats[]): StepStats {
+  const med = (xs: number[]) => summarize(xs).median;
+  return {
+    median: med(rounds.map((r) => r.median)),
+    p95: med(rounds.map((r) => r.p95)),
+    p99: med(rounds.map((r) => r.p99)),
+    max: Math.max(0, ...rounds.map((r) => r.max)),
+    mean: med(rounds.map((r) => r.mean)),
+  };
+}
+
 export type EngineVerdict = 'switch-to-jolt' | 'keep-rapier';
 
 /**

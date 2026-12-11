@@ -3,10 +3,16 @@
 // last frame", so a 144 Hz display averages 60 fps instead of falling to 48.
 export class FramePacer {
   private nextDue = -1;
-  private readonly period: number;
+  private period: number;
 
   constructor(maxFps: number, private readonly toleranceMs = 2) {
     this.period = 1000 / maxFps;
+  }
+
+  /** Change the cap (e.g. 30 fps on the Low tier, 60 elsewhere). */
+  setMaxFps(fps: number): void {
+    this.period = 1000 / fps;
+    this.nextDue = -1;
   }
 
   shouldRender(nowMs: number): boolean {

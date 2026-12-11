@@ -26,6 +26,15 @@ describe('FramePacer', () => {
     expect(fps).toBeLessThan(61);
   });
 
+  it('paces the Low tier at a steady 30 fps on a 60 Hz display', () => {
+    const pacer = new FramePacer(60);
+    pacer.setMaxFps(30);
+    let n = 0;
+    for (let t = 0; t < 10000; t += 1000 / 60) if (pacer.shouldRender(t)) n++;
+    expect(n / 10).toBeGreaterThan(29);
+    expect(n / 10).toBeLessThan(31);
+  });
+
   it('does not try to catch up after a long stall', () => {
     const pacer = new FramePacer(60);
     expect(pacer.shouldRender(0)).toBe(true);

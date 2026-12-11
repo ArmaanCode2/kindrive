@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { engineVerdict, summarize } from '../src/bench/stats';
+import { combineRounds, engineVerdict, summarize } from '../src/bench/stats';
 
 describe('summarize', () => {
   it('computes median, percentiles and max without changing the input order', () => {
@@ -19,6 +19,16 @@ describe('summarize', () => {
 
   it('returns zeros for no samples', () => {
     expect(summarize([]).median).toBe(0);
+  });
+});
+
+describe('combineRounds', () => {
+  it('takes the median of each statistic across rounds, so one noisy round does not decide', () => {
+    const s = (median: number, p99: number) => ({ median, p95: median, p99, max: p99, mean: median });
+    const c = combineRounds([s(1.0, 2), s(5.0, 9), s(1.2, 2.4)]);
+    expect(c.median).toBe(1.2);
+    expect(c.p99).toBe(2.4);
+    expect(c.max).toBe(9);
   });
 });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASPHALT_INNER, CHUNK, createChunkBuffers, writeChunk } from '../src/world/chunkGeometry';
+import { ASPHALT_INNER, CHUNK, createChunkBuffers, writeChunk, writeChunkCollider } from '../src/world/chunkGeometry';
 import { Road, ROAD } from '../src/world/road';
 
 describe('chunk geometry', () => {
@@ -102,6 +102,14 @@ describe('chunk geometry', () => {
       }
       expect(wrong).toBe(0);
     }
+  });
+
+  it('writes the same collider vertices on the collision-only path as the full path', () => {
+    const full = createChunkBuffers();
+    const lean = createChunkBuffers();
+    writeChunk(road, 4200, full);
+    writeChunkCollider(road, 4200, lean);
+    expect(Array.from(lean.collider.vertices)).toEqual(Array.from(full.collider.vertices));
   });
 
   it('produces collider indices that stay inside the vertex array', () => {

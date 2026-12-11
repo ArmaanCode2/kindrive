@@ -39,6 +39,7 @@ const WHEELS: { x: number; z: number; front: boolean }[] = [
 ];
 
 const ANTI_ROLL = 26000; // N per metre of left/right suspension difference
+const AXLES: readonly (readonly [number, number])[] = [[0, 1], [2, 3]];
 const AIR_LEVEL_TORQUE = 6000;
 const AIR_LEVEL_DAMP = 2500;
 // Tyre friction coefficient. Tuned with tests/_probe-style runs to about 1.0-1.1 g of cornering grip.
@@ -60,6 +61,10 @@ export class PlayerCar {
   steerInput = 0;
   airborneSeconds = 0;
   private handbrakeReleasedFor = 10;
+  // Scratch objects for Rapier getters, so the 60 Hz step does not allocate.
+  private readonly sv = { x: 0, y: 0, z: 0 };
+  private readonly sw = { x: 0, y: 0, z: 0 };
+  private readonly sq = { x: 0, y: 0, z: 0, w: 1 };
 
   constructor(private readonly physics: PhysicsWorld, spawn: Vec3, rotation: Quat = { x: 0, y: 0, z: 0, w: 1 }) {
     const L = CAR_DIMENSIONS;
@@ -118,8 +123,8 @@ export class PlayerCar {
     body.resetForces(true);
     body.resetTorques(true);
 
-    const v = body.linvel();
-    const q = body.rotation();
+    const v = body.linvel(this.sv);
+    const q = body.rotation(this.sq);
     // Local axes from the rotation.
     const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
     const lx = 1 - 2 * (q.y * q.y + q.z * q.z), ly = 2 * (q.x * q.y + q.w * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
@@ -167,8 +172,7 @@ export class PlayerCar {
     vc.updateVehicle(dt, undefined, groups(GROUP.CAR, GROUP.WORLD));
 
     // Anti-roll per axle: push up the more compressed side, down the extended side.
-    const p = body.translation();
-    for (const [left, right] of [[0, 1], [2, 3]]) {
+    for (const [left, right] of AXLES) {
       if (!vc.wheelIsInContact(left) || !vc.wheelIsInContact(right)) continue;
       const diff = (vc.wheelSuspensionLength(right) ?? 0) - (vc.wheelSuspensionLength(left) ?? 0);
       const f = ANTI_ROLL * diff;
@@ -178,14 +182,13 @@ export class PlayerCar {
       body.addForceAtPoint({ x: ux * f, y: uy * f, z: uz * f }, hl, true);
       body.addForceAtPoint({ x: -ux * f, y: -uy * f, z: -uz * f }, hr, true);
     }
-    void p;
 
     // Airborne: gently level the car (Makeev's in-flight stabilisation).
     let grounded = 0;
     for (let i = 0; i < 4; i++) if (vc.wheelIsInContact(i)) grounded++;
     if (grounded === 0) {
       this.airborneSeconds += dt;
-      const w = body.angvel();
+      const w = body.angvel(this.sw);
       // Torque toward world up: axis = up x worldUp = (-uz, 0, ux) when worldUp = +Y.
       body.addTorque({
         x: -uz * AIR_LEVEL_TORQUE - w.x * AIR_LEVEL_DAMP,
@@ -197,7 +200,7 @@ export class PlayerCar {
     }
 
     // Yaw-rate clamp keeps keyboard lane changes from snapping into spins.
-    const w = body.angvel();
+    const w = body.angvel(this.sw);
     const yaw = w.x * ux + w.y * uy + w.z * uz;
     const limit = yawRateLimit(forward);
     if (Math.abs(yaw) > limit && grounded > 0) {
@@ -237,8 +240,8 @@ export class PlayerCar {
   }
 
   private snapshot(): void {
-    const t = this.body.translation();
-    const r = this.body.rotation();
+    const t = this.body.translation(this.sv);
+    const r = this.body.rotation(this.sq);
     this.currPos.x = t.x; this.currPos.y = t.y; this.currPos.z = t.z;
     this.currRot.x = r.x; this.currRot.y = r.y; this.currRot.z = r.z; this.currRot.w = r.w;
   }
