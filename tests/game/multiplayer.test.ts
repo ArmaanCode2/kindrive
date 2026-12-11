@@ -97,7 +97,7 @@ class FakeHost implements RunHost {
 // ---------------------------------------------------------------- helpers
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
-  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, ...over,
+  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, away: false, ...over,
 });
 
 const lobbyRoom = (players: PlayerInfo[] = [player(0), player(1)]): RoomSnapshot => ({
