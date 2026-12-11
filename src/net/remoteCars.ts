@@ -1,16 +1,21 @@
 // Remote car tracking for drivers: draw every other player's car at the present run time.
 //
 // - Extrapolate the newest sample with its linear and angular velocity: at full speed for the first
-//   250 ms of its age, then gliding (both velocities decaying with a 400 ms time constant), so a car
-//   whose samples stop coasts to a halt over about a second instead of stopping dead. Past 250 ms the
-//   pose is reported stale ("connection lost", drawn faded). A PAUSED sample (the sender is braking
-//   to a stop) glides from age 0.
+//   250 ms of its age (or up to the age it arrived at, at most 1 s, on a high-latency link), then
+//   gliding (both velocities decaying with a 400 ms time constant), so a car whose samples stop
+//   coasts to a halt over about a second instead of stopping dead. Past 250 ms of age the pose is
+//   reported stale ("connection lost", drawn faded). A PAUSED sample (the sender is braking to a
+//   stop) glides from age 0.
 // - When a new sample replaces the one being drawn, the jump between the old and the new prediction
 //   becomes a visual error offset that decays (time constant 50 ms, so 95% is gone in 150 ms), with
 //   the catch-up speed capped at 15 m/s (0.25 m per 60 Hz frame) beyond what the sample's own motion
-//   explains, so even a large correction after a stall is spread over frames. It snaps only for a genuine teleport (over 50 m), for the first
-//   sample after more than 2 s without any, and after reset().
-// - Duplicate and late samples are ignored by tick (u16, wrapping).
+//   explains, so even a large correction after a stall is spread over frames. On top of that, no
+//   single frame moves the drawn car more than 0.9 m away from where its own reported velocity takes
+//   it, however long the frame (15 fps, a hitch); the rest of the correction waits in the offset. It
+//   snaps only for a genuine teleport (over 50 m), for the first sample after more than 2 s without
+//   any, when sample() has not been called for over 1 s, and after reset().
+// - Duplicate and late samples are ignored by tick (u16, wrapping); a sample with the same tick and
+//   run time but different flags (the PAUSED frame a hiding tab sends in the same step) is taken.
 //
 // All state lives in typed arrays and nothing is allocated per push() or sample().
 import type { CarStateRecord, RemoteCarTracker, RemotePose } from './contracts';
@@ -18,6 +23,12 @@ import { CAR_FLAG } from './protocol';
 
 /** Full-speed extrapolation horizon; beyond it the car glides and is reported stale. */
 export const MAX_EXTRAPOLATION_MS = 250;
+/**
+ * A sample that arrives already older than MAX_EXTRAPOLATION_MS (a high-latency link) runs at full
+ * speed up to the age it arrived at, capped here, before it glides. Otherwise, with every sample past
+ * the horizon on arrival, the prediction would crawl between samples and lurch at each one.
+ */
+export const MAX_FULL_SPEED_AGE_MS = 1000;
 /** Time constant of the velocity decay while gliding (past the horizon, or PAUSED). */
 export const GLIDE_TAU_MS = 400;
 /** Time constant of the visual error offset. */
@@ -30,6 +41,12 @@ export const MAX_CORRECTION_ANGULAR = 4;
 export const SNAP_DISTANCE_M = 50;
 /** The first sample after this long without any snaps (the car has been faded that long anyway). */
 export const SNAP_AFTER_SILENCE_MS = 2000;
+/**
+ * Hard cap per sample() call, whatever the frame interval: the drawn position never ends up further
+ * than this from (previous drawn position + reported velocity x dt). Any correction beyond it stays in
+ * the offset and is applied over the next frames (delayed, never lost). Snaps are exempt.
+ */
+export const MAX_FRAME_DEVIATION_M = 0.9;
 /** This many consecutive samples with older ticks mean the sender's tick counter restarted. */
 export const TICK_RESTART_STREAK = 5;
 /** A gap between sample() calls longer than this drops the offset (a new run, or a stopped loop). */
@@ -45,9 +62,10 @@ const POSE = 7;
 
 // Slots of the scalar scratch array: run time of this frame, time since the previous frame, age of
 // the basis sample, run time of the previous frame, velocity factor of the last extrapolation (1 at
-// full speed, less while gliding), run time of the last basis switch, and the basis sample's speed.
-const NOW = 0, DT = 1, AGE = 2, LAST = 3, VK = 4, SWITCHED = 5, SPEED = 6;
-const SCALARS = 7;
+// full speed, less while gliding), silence (run time drawn since the last new sample, counting only
+// ordinary frames), the basis sample's speed, and its full-speed horizon (ms of age).
+const NOW = 0, DT = 1, AGE = 2, LAST = 3, VK = 4, SILENCE = 5, SPEED = 6, FULL = 7;
+const SCALARS = 8;
 
 class Tracker implements RemoteCarTracker {
   /** Newest sample pushed. */
@@ -67,6 +85,10 @@ class Tracker implements RemoteCarTracker {
   /** Visual error offset: position (x, y, z) and orientation error quaternion (x, y, z, w). */
   private readonly offset = new Float64Array(POSE);
   private hasLastNow = false;
+
+  /** The previous frame's drawn position, reported velocity and run time (for the per-frame cap). */
+  private readonly drawn = new Float64Array(7);
+  private hasDrawn = false;
 
   /** Scratch poses. */
   private readonly before = new Float64Array(POSE);
@@ -88,7 +110,8 @@ class Tracker implements RemoteCarTracker {
   push(s: CarStateRecord): void {
     if (this.hasPending) {
       const diff = (s.tick - this.pendingTick) & 0xffff;
-      const newer = (diff !== 0 && diff < 0x8000) || (diff === 0 && s.runMs > this.pending[RUN]);
+      const newer = (diff !== 0 && diff < 0x8000)
+        || (diff === 0 && (s.runMs > this.pending[RUN] || (s.runMs === this.pending[RUN] && s.flags !== this.pendingFlags)));
       if (!newer) {
         // Over a WebSocket (TCP) samples never arrive out of order, so a run of "older" ticks means the
         // sender's counter restarted rather than that the samples are late.
@@ -112,13 +135,18 @@ class Tracker implements RemoteCarTracker {
   sample(nowRunMs: number, out: RemotePose): boolean {
     if (!this.hasPending) return false;
     const o = this.offset;
+    // A snap this frame (no previous frame, a long gap, a long silence, a teleport) is not capped.
+    let snapped = !this.hasDrawn;
 
     // Decay the offset over the time since the previous frame.
     if (this.hasLastNow) {
       const dt = nowRunMs - this.scalars[LAST];
-      if (dt > MAX_FRAME_GAP_MS || dt < -MAX_FRAME_GAP_MS) this.clearOffset();
-      else if (dt > 0) {
+      if (dt > MAX_FRAME_GAP_MS || dt < -MAX_FRAME_GAP_MS) {
+        this.clearOffset();
+        snapped = true;
+      } else if (dt > 0) {
         this.scalars[DT] = dt;
+        this.scalars[SILENCE] += dt;
         this.decayOffset();
       }
     }
@@ -127,11 +155,15 @@ class Tracker implements RemoteCarTracker {
     this.scalars[NOW] = nowRunMs;
 
     if (this.basisGen !== this.pendingGen) {
-      // After a long silence the car has been faded for a while: take the new sample as it is.
-      const sinceSwitch = nowRunMs - this.scalars[SWITCHED];
-      const hadBasis = this.hasBasis && sinceSwitch <= SNAP_AFTER_SILENCE_MS && sinceSwitch >= -SNAP_AFTER_SILENCE_MS;
-      if (!hadBasis) this.clearOffset();
-      this.scalars[SWITCHED] = nowRunMs;
+      // After a long silence the car has been faded for a while: take the new sample as it is. The
+      // silence counts only ordinary frames, so a jump of the viewer's own clock (its tab was hidden)
+      // does not make a car that kept sending look silent: that jump snaps once, on its own frame.
+      const hadBasis = this.hasBasis && this.scalars[SILENCE] <= SNAP_AFTER_SILENCE_MS;
+      if (!hadBasis) {
+        this.clearOffset();
+        snapped = true;
+      }
+      this.scalars[SILENCE] = 0;
       // What would have been drawn now without the new sample...
       if (hadBasis) {
         this.extrapolate(this.before);
@@ -140,6 +172,9 @@ class Tracker implements RemoteCarTracker {
       for (let i = 0; i < FIELDS; i++) this.basis[i] = this.pending[i];
       const bv = this.basis;
       this.scalars[SPEED] = Math.sqrt(bv[VX] * bv[VX] + bv[VY] * bv[VY] + bv[VZ] * bv[VZ]);
+      const arrivedAge = nowRunMs - bv[RUN];
+      this.scalars[FULL] = arrivedAge < MAX_EXTRAPOLATION_MS ? MAX_EXTRAPOLATION_MS
+        : arrivedAge > MAX_FULL_SPEED_AGE_MS ? MAX_FULL_SPEED_AGE_MS : arrivedAge;
       this.basisFlags = this.pendingFlags;
       this.basisGen = this.pendingGen;
       this.hasBasis = true;
@@ -151,6 +186,7 @@ class Tracker implements RemoteCarTracker {
         const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2];
         if (dx * dx + dy * dy + dz * dz > SNAP_DISTANCE_M * SNAP_DISTANCE_M) {
           this.clearOffset();
+          snapped = true;
         } else {
           o[0] = dx; o[1] = dy; o[2] = dz;
           // Orientation error e = before * conj(after), so that e * after = before.
@@ -171,10 +207,33 @@ class Tracker implements RemoteCarTracker {
     this.extrapolate(pose);
     this.applyOffset(pose);
     const bs = this.basis;
+    const vk = this.scalars[VK];
+    const vx = bs[VX] * vk, vy = bs[VY] * vk, vz = bs[VZ] * vk;
+
+    // Per-frame cap: where the previous drawn position and the reported velocity (averaged over the
+    // frame) say the car is now. A larger move is cut to MAX_FRAME_DEVIATION_M; the remainder goes
+    // back into the offset, to be worked off over the next frames.
+    const d = this.drawn;
+    if (!snapped) {
+      const half = 0.5 * (nowRunMs - d[6]) / 1000;
+      const ex = d[0] + (d[3] + vx) * half - pose[0];
+      const ey = d[1] + (d[4] + vy) * half - pose[1];
+      const ez = d[2] + (d[5] + vz) * half - pose[2];
+      const dev = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      if (dev > MAX_FRAME_DEVIATION_M) {
+        const k = 1 - MAX_FRAME_DEVIATION_M / dev;
+        const cx = ex * k, cy = ey * k, cz = ez * k;
+        pose[0] += cx; pose[1] += cy; pose[2] += cz;
+        o[0] += cx; o[1] += cy; o[2] += cz;
+      }
+    }
+    d[0] = pose[0]; d[1] = pose[1]; d[2] = pose[2];
+    d[3] = vx; d[4] = vy; d[5] = vz; d[6] = nowRunMs;
+    this.hasDrawn = true;
+
     out.px = pose[0]; out.py = pose[1]; out.pz = pose[2];
     out.qx = pose[3]; out.qy = pose[4]; out.qz = pose[5]; out.qw = pose[6];
-    const vk = this.scalars[VK];
-    out.vx = bs[VX] * vk; out.vy = bs[VY] * vk; out.vz = bs[VZ] * vk;
+    out.vx = vx; out.vy = vy; out.vz = vz;
     out.steer = bs[STEER];
     out.flags = this.basisFlags;
     out.stale = this.scalars[AGE] > MAX_EXTRAPOLATION_MS;
@@ -185,6 +244,7 @@ class Tracker implements RemoteCarTracker {
     this.hasPending = false;
     this.hasBasis = false;
     this.hasLastNow = false;
+    this.hasDrawn = false;
     this.olderStreak = 0;
     this.pendingGen = 0;
     this.basisGen = 0;
@@ -208,11 +268,14 @@ class Tracker implements RemoteCarTracker {
     } else if ((this.basisFlags & CAR_FLAG.PAUSED) !== 0) {
       vk = Math.exp(-age / GLIDE_TAU_MS);
       h = GLIDE_TAU_MS * (1 - vk);
-    } else if (age <= MAX_EXTRAPOLATION_MS) {
-      h = age;
     } else {
-      vk = Math.exp(-(age - MAX_EXTRAPOLATION_MS) / GLIDE_TAU_MS);
-      h = MAX_EXTRAPOLATION_MS + GLIDE_TAU_MS * (1 - vk);
+      const full = this.scalars[FULL];
+      if (age <= full) {
+        h = age;
+      } else {
+        vk = Math.exp(-(age - full) / GLIDE_TAU_MS);
+        h = full + GLIDE_TAU_MS * (1 - vk);
+      }
     }
     this.scalars[VK] = vk;
     const sec = h / 1000;

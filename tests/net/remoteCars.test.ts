@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createRemoteCarTracker, GLIDE_TAU_MS, MAX_CORRECTION_SPEED, MAX_EXTRAPOLATION_MS, SNAP_AFTER_SILENCE_MS, SNAP_DISTANCE_M,
+  createRemoteCarTracker, GLIDE_TAU_MS, MAX_CORRECTION_SPEED, MAX_EXTRAPOLATION_MS, MAX_FRAME_DEVIATION_M, SNAP_AFTER_SILENCE_MS,
+  SNAP_DISTANCE_M,
 } from '../../src/net/remoteCars';
 import { newCarStateRecord } from '../../src/net/codec';
 import { CAR_FLAG } from '../../src/net/protocol';
@@ -113,6 +114,39 @@ describe('RemoteCarTracker', () => {
     t.sample(1000, out);
     expect(out.pz).toBeCloseTo(40, 9);
     expect(t.lastRunMs).toBe(1000);
+  });
+
+  it('accepts a PAUSED frame with the same tick and run time as the frame before it', () => {
+    // The game's last frame on hiding a tab can go out in the same step as a regular one.
+    const t = createRemoteCarTracker();
+    const out = newPose();
+    t.push(straight(1000, 60));
+    t.sample(1000, out);
+    expect(out.flags).toBe(0);
+    const paused = straight(1000, 60);
+    paused.flags = CAR_FLAG.PAUSED | CAR_FLAG.GHOST;
+    t.push(paused);
+    t.sample(1100, out);
+    expect(out.flags).toBe(CAR_FLAG.PAUSED | CAR_FLAG.GHOST);
+    // The car glides now instead of running on at full speed (the difference is being smoothed in).
+    expect(out.vz).toBeLessThan(40);
+    // A true duplicate (same tick, run time and flags) is still dropped, and so is an older one.
+    const before = { ...out };
+    t.push(paused);
+    t.push(straight(950, 57));
+    t.sample(1100, out);
+    expect(out).toEqual(before);
+  });
+
+  it('drops an exact duplicate without disturbing the drawn car', () => {
+    const t = createRemoteCarTracker();
+    const out = newPose();
+    t.push(straight(1000, 60));
+    t.sample(1050, out);
+    const a = out.pz;
+    t.push(straight(1000, 60));
+    t.sample(1050, out);
+    expect(out.pz).toBe(a);
   });
 
   it('ignores duplicate and older ticks, across the u16 wrap', () => {
@@ -270,6 +304,103 @@ describe('RemoteCarTracker', () => {
     t.sample(SNAP_AFTER_SILENCE_MS + 100, out);
     expect(out.pz).toBeCloseTo(40 * (SNAP_AFTER_SILENCE_MS + 100) / 1000, 6);
     expect(out.stale).toBe(false);
+  });
+
+  /**
+   * The viewer hides its tab for 5 s: no sample() calls while samples keep arriving at 20 Hz, then the
+   * viewer's run clock jumps 5 s on its first frame back (or one frame later). Only the frame(s) where
+   * the clock jumps may snap; every frame after must stay within 0.9 m of the car's reported motion.
+   */
+  for (const [label, firstBackAtOldTime, latency, stallMs] of [
+    ['clock jumps on the first frame back, 150 ms latency', false, 150, 0],
+    ['clock jumps one frame after coming back, 150 ms latency', true, 150, 0],
+    ['clock jumps on the first frame back, 450 ms latency', false, 450, 0],
+    ['clock jumps one frame after coming back, 450 ms latency', true, 450, 0],
+    // The incoming link stalls just as the viewer comes back: the next sample arrives 300 ms later.
+    ['clock jumps one frame after coming back, 300 ms stall on the way in', true, 300, 300],
+    ['clock jumps on the first frame back, 300 ms stall on the way in', false, 300, 300],
+  ] as const) {
+    it(`stays smooth after the viewer comes back from a 5 s hide (${label})`, () => {
+      const t = createRemoteCarTracker();
+      const out = newPose();
+      const speed = 45;
+      const carAt = (ms: number) => straight(ms, Math.round(ms * 0.06), speed, 3.7 * Math.sin(ms / 1500));
+      const sampleAt = (ms: number) => {
+        const r = carAt(ms);
+        r.vx = 3.7 / 1.5 * Math.cos(ms / 1500);
+        return r;
+      };
+      let nextSend = 0;
+      let stallUntil = -1;
+      const deliver = (now: number) => {
+        if (now < stallUntil) return;
+        while (nextSend + latency <= now) {
+          t.push(sampleAt(nextSend));
+          nextSend += 50;
+        }
+      };
+      const frame = 1000 / 60;
+      let now = 0;
+      for (; now < 5000; now += frame) {
+        deliver(now);
+        t.sample(now, out);
+      }
+      const hideEnd = now + 5000;
+      for (let wall = now; wall < hideEnd; wall += frame) deliver(wall); // hidden: samples only
+      if (stallMs > 0) stallUntil = hideEnd + stallMs;
+      const frames: number[] = [];
+      if (firstBackAtOldTime) frames.push(now + frame); // run clock not caught up yet
+      for (let k = 0; k < 120; k++) frames.push(hideEnd + k * frame);
+      let prev: RemotePose | null = null;
+      let prevNow = 0;
+      let maxResidual = 0;
+      frames.forEach((fnow, i) => {
+        deliver(i === 0 && firstBackAtOldTime ? hideEnd : fnow);
+        t.sample(fnow, out);
+        // Frames where the viewer's own clock jumps are excluded (the tracker may snap there).
+        const jumpFrame = i === 0 || (firstBackAtOldTime && i === 1);
+        if (prev && !jumpFrame) {
+          const dt = (fnow - prevNow) / 1000;
+          maxResidual = Math.max(maxResidual, Math.hypot(
+            out.px - prev.px - 0.5 * (prev.vx + out.vx) * dt,
+            out.py - prev.py - 0.5 * (prev.vy + out.vy) * dt,
+            out.pz - prev.pz - 0.5 * (prev.vz + out.vz) * dt));
+        }
+        prev = { ...out };
+        prevNow = fnow;
+      });
+      expect(maxResidual).toBeLessThanOrEqual(0.9);
+      // And it is where the car is (extrapolated over the latency).
+      const truth = carAt(prevNow);
+      expect(Math.hypot(out.px - truth.px, out.pz - truth.pz)).toBeLessThan(latency > 250 ? 6 : 0.5);
+    });
+  }
+
+  it('never moves the drawn car more than 0.9 m off its reported motion in one frame, even at 15 fps', () => {
+    const t = createRemoteCarTracker();
+    const out = newPose();
+    t.push(straight(0, 0, 50));
+    t.sample(0, out);
+    // Samples stop for 900 ms, then flow again 20 ms late: a large correction at 15 fps.
+    t.sample(900, out);
+    let prev = { ...out };
+    let prevNow = 900;
+    let maxResidual = 0;
+    for (let f = 1; f <= 60; f++) {
+      const now = 900 + f * 1000 / 15;
+      for (let sent = Math.max(950, Math.floor((prevNow - 20) / 50) * 50 + 50); sent <= now - 20; sent += 50) {
+        t.push(straight(sent, sent / 50 * 3, 50));
+      }
+      t.sample(now, out);
+      const dt = (now - prevNow) / 1000;
+      maxResidual = Math.max(maxResidual, Math.abs(out.pz - prev.pz - 0.5 * (prev.vz + out.vz) * dt));
+      prev = { ...out };
+      prevNow = now;
+    }
+    expect(maxResidual).toBeLessThanOrEqual(MAX_FRAME_DEVIATION_M + 1e-9);
+    expect(maxResidual).toBeGreaterThan(MAX_FRAME_DEVIATION_M * 0.9); // the cap was what limited it
+    // The correction was delayed, not lost: the car ends up where it is.
+    expect(out.pz).toBeCloseTo(50 * prevNow / 1000, 1);
   });
 
   it('smooths an orientation correction too', () => {
