@@ -3,9 +3,7 @@
 // frame but touches the DOM only when its text changes; the roster renders on room changes only.
 import { slotCss } from '../render/playerColors';
 import { el } from './dom';
-import { restartText, type LobbyView } from './lobbyState';
-
-const STATUS_LABEL: Record<string, string> = { paused: 'paused', out: 'out', waiting: 'next run', lobby: '' };
+import { playerTag, restartText, type LobbyView } from './lobbyState';
 
 export class RunHud {
   private readonly countdownEl: HTMLDivElement;
@@ -53,7 +51,7 @@ export class RunHud {
       const name = el('span', 'name');
       name.textContent = p.id === view.me?.id ? `${p.nickname} (you)` : p.nickname;
       const tag = el('span', 'tag');
-      tag.textContent = !p.connected ? 'offline' : p.restart ? 'restart' : STATUS_LABEL[p.status] ?? '';
+      tag.textContent = playerTag(p, 'hud');
       li.append(swatch, name, tag);
       rows.push(li);
     }
