@@ -1,11 +1,11 @@
-// Streams road chunks around the player: keeps one chunk behind and enough ahead to cover the
-// draw distance, recycling the ones that fall behind (render geometry, collider, props).
+// Streams road chunks around the camera for rendering: one chunk behind and enough ahead to cover
+// the draw distance, recycling the ones that fall behind (geometry and props). Collision is streamed
+// separately by the simulation (ColliderStreamer), so rendering and physics stay independent.
 import * as THREE from 'three';
 import { hashInts, unit } from '../core/prng';
 import type { PhysicsWorld } from '../physics/physics';
 import { DECOR_LAYER } from '../render/scene';
 import { CHUNK, createChunkBuffers, writeChunk, type ChunkBuffers } from './chunkGeometry';
-import { ChunkCollider } from './chunkPhysics';
 import { ROAD, type Road } from './road';
 
 const TREES_PER_CHUNK = 28;
@@ -18,7 +18,6 @@ interface Chunk {
   buffers: ChunkBuffers;
   roadMesh: THREE.Mesh;
   decorMesh: THREE.Mesh;
-  collider: ChunkCollider;
   slot: number;
 }
 
@@ -68,7 +67,7 @@ export class ChunkManager {
       decorMesh.receiveShadow = shadows;
       roadMesh.visible = decorMesh.visible = false;
       scene.add(roadMesh, decorMesh);
-      this.chunks.push({ z0: 0, active: false, buffers, roadMesh, decorMesh, collider: new ChunkCollider(physics), slot: i });
+      this.chunks.push({ z0: 0, active: false, buffers, roadMesh, decorMesh, slot: i });
     }
   }
 
@@ -107,7 +106,6 @@ export class ChunkManager {
   rebase(): void {
     for (const c of this.chunks) {
       if (!c.active) continue;
-      c.collider.place(c.z0);
       c.roadMesh.position.z = c.decorMesh.position.z = this.physics.localZ(c.z0);
       this.writeProps(c);
     }
@@ -124,7 +122,6 @@ export class ChunkManager {
       mesh.position.z = this.physics.localZ(z0);
       mesh.visible = true;
     }
-    c.collider.rebuild(c.buffers, z0);
     this.writeProps(c);
   }
 
