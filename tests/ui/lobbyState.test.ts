@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  initialLobbyState, lobbyReducer, lobbyView, restartProgress, restartText, runToStart, type LobbyAction, type LobbyState,
+  initialLobbyState, lobbyReducer, lobbyView, playerTag, readyProgress, readyText, restartProgress, restartText, runToStart,
+  type LobbyAction, type LobbyState,
 } from '../../src/ui/lobbyState';
 import { BUILD_ID, MAX_PLAYERS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
-  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, ...over,
+  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, away: false, ...over,
 });
 
 const room = (over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
@@ -147,10 +148,78 @@ describe('restart progress', () => {
     expect(restartText(p)).toBe('2 of 3 pressed restart');
   });
 
+  it('leaves away players out of the count and out of "waiting for"', () => {
+    const r = running([
+      player(0, { status: 'driving', restart: true }),
+      player(1, { status: 'driving', restart: false, nickname: 'Bea' }),
+      player(2, { status: 'out', restart: false, nickname: 'Afk', away: true }),
+    ]);
+    const p = restartProgress(r, 0)!;
+    expect(p.pressed).toBe(1);
+    expect(p.total).toBe(2);
+    expect(p.waitingFor).toEqual(['Bea']);
+    expect(restartText(p)).toBe('1 of 2 pressed restart');
+  });
+
+  it('does not count an away player who had pressed', () => {
+    const r = running([
+      player(0, { status: 'driving', restart: true }),
+      player(1, { status: 'paused', restart: true, away: true }),
+    ]);
+    const p = restartProgress(r, 0)!;
+    expect(p.pressed).toBe(1);
+    expect(p.total).toBe(1);
+  });
+
   it('is only shown while a run is in progress', () => {
     expect(restartProgress(room(), 0)).toBeNull();
     const s = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'driving' })])));
     expect(lobbyView(s).restart).not.toBeNull();
+  });
+});
+
+describe('ready progress', () => {
+  it('counts connected players who are not away', () => {
+    const r = room({
+      players: [
+        player(0, { ready: true }),
+        player(1, { ready: false, nickname: 'Bea' }),
+        player(2, { ready: false, nickname: 'Afk', away: true }),
+        player(3, { ready: true, connected: false }),
+      ],
+    });
+    const p = readyProgress(r)!;
+    expect(p.ready).toBe(1);
+    expect(p.total).toBe(2);
+    expect(p.waitingFor).toEqual(['Bea']);
+    expect(readyText(p)).toBe('1 of 2 ready');
+  });
+
+  it('is shown in the lobby only', () => {
+    const s = apply(welcome(room({ players: [player(0, { ready: true }), player(1)] })));
+    expect(lobbyView(s).ready).toEqual({ ready: 1, total: 2, waitingFor: ['P1'] });
+    expect(readyProgress(running([player(0, { status: 'driving' })]))).toBeNull();
+  });
+});
+
+describe('away players', () => {
+  it('are marked away in the view', () => {
+    const s = apply(welcome(room({ players: [player(0), player(1), player(2, { away: true })] })));
+    const v = lobbyView(s);
+    expect(v.players.map((p) => p.away)).toEqual([false, false, true]);
+    expect(playerTag(v.players[2], 'lobby')).toBe('away');
+    expect(playerTag(v.players[1], 'lobby')).toBe('not ready');
+  });
+
+  it('get the away tag in a run and in the run HUD too; offline still wins', () => {
+    expect(playerTag(player(0, { status: 'out', away: true }), 'run')).toBe('away');
+    expect(playerTag(player(0, { status: 'paused', away: true, restart: true }), 'hud')).toBe('away');
+    expect(playerTag(player(0, { status: 'out', away: true, connected: false }), 'run')).toBe('offline');
+    expect(playerTag(player(0, { status: 'driving', restart: true }), 'run')).toBe('pressed restart');
+    expect(playerTag(player(0, { status: 'paused' }), 'run')).toBe('paused');
+    expect(playerTag(player(0, { status: 'lobby', ready: true }), 'lobby')).toBe('ready');
+    expect(playerTag(player(0, { status: 'driving' }), 'hud')).toBe('');
+    expect(playerTag(player(0, { status: 'driving', restart: true }), 'hud')).toBe('restart');
   });
 });
 

@@ -50,12 +50,12 @@ function codePoints(s: string): number {
 
 function parsePlayer(v: unknown): PlayerInfo | null {
   if (!isObj(v)) return null;
-  const { id, nickname, connected, ready, restart, status, leader } = v;
+  const { id, nickname, connected, ready, restart, status, leader, away } = v;
   if (!isInt(id, 0, MAX_PLAYERS - 1)) return null;
   if (typeof nickname !== 'string' || nickname.length > 2 * MAX_NICKNAME || codePoints(nickname) > MAX_NICKNAME) return null;
-  if (!isBool(connected) || !isBool(ready) || !isBool(restart) || !isBool(leader)) return null;
+  if (!isBool(connected) || !isBool(ready) || !isBool(restart) || !isBool(leader) || !isBool(away)) return null;
   if (!oneOf(status, STATUSES)) return null;
-  return { id, nickname, connected, ready, restart, status, leader };
+  return { id, nickname, connected, ready, restart, status, leader, away };
 }
 
 function parseRun(v: unknown): RunInfo | null {

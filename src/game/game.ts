@@ -31,7 +31,7 @@ import { RunHud } from '../ui/runHud';
 import { ChunkManager } from '../world/chunks';
 import { countdownLabel } from './carState';
 import type { MultiplayerSession, RunHost } from './multiplayer';
-import { BODY_ORIGIN_HEIGHT, Simulation, START_Z, type SimInput } from './simulation';
+import { BODY_ORIGIN_HEIGHT, MAX_STEPS_PER_FRAME, Simulation, START_Z, type SimInput } from './simulation';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
 const MULTI_HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R vote to restart · hold right mouse to look · F3 stats';
@@ -55,7 +55,8 @@ export class Game {
   readonly rig: CameraRig;
   readonly input: InputManager;
   readonly hud: Hud;
-  readonly stepper = new FixedStepper(PHYSICS_DT, 3);
+  /** Catch-up of up to MAX_STEPS_PER_FRAME steps keeps the shared run clock without snaps down to 12 fps. */
+  readonly stepper = new FixedStepper(PHYSICS_DT, MAX_STEPS_PER_FRAME);
   readonly trafficView: TrafficRenderer;
   readonly mirror: RearMirror;
   readonly cockpit: Cockpit;
@@ -153,7 +154,7 @@ export class Game {
       startRun: (seed, slot) => this.startRun(seed, slot),
       setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
       syncRunTime: (seconds) => sim.syncRunTime(seconds),
-      setPaused: (paused) => sim.setPaused(paused),
+      setPaused: (paused, pausedForSeconds) => sim.setPaused(paused, pausedForSeconds),
     };
   }
 
