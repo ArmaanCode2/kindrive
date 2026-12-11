@@ -86,8 +86,11 @@ class FakeHost implements RunHost {
     this.syncs.push(seconds);
     this.log.push(`sync ${seconds}`);
   }
-  setPaused(paused: boolean): void {
+  /** Durations passed on resume (seconds; 0 when none was given). */
+  readonly resumes: number[] = [];
+  setPaused(paused: boolean, pausedForSeconds = 0): void {
     if (paused !== this.paused) this.log.push(`paused ${paused}`);
+    if (!paused && this.paused) this.resumes.push(pausedForSeconds);
     this.paused = paused;
     this.snapshot.paused = paused;
     this.snapshot.ghost = paused;
@@ -352,16 +355,39 @@ describe('MultiplayerSession: other players', () => {
     expect(trackers).toHaveLength(0);
   });
 
-  it('fades a car that is stale or a ghost', () => {
+  it('fades a ghost at once', () => {
     joinAndStartRun();
     frame();
-    conn.opts.events.onCarState(remoteState(2, 0, { flags: CAR_FLAG.GHOST | CAR_FLAG.PAUSED }));
-    conn.opts.events.onCarState(remoteState(0, 0));
+    conn.opts.events.onCarState(remoteState(2, 0, { flags: CAR_FLAG.GHOST }));
     frame();
     expect(session.remotes[2].faded).toBe(true);
-    trackers.find((t) => t.samples[0]?.playerId === 0)!.stale = true;
+  });
+
+  it('fades a stale car only after it has stayed stale for 300 ms, and un-fades it at once', () => {
+    joinAndStartRun();
+    frame();
+    conn.opts.events.onCarState(remoteState(0, 0));
+    const tracker = trackers.find((t) => t.samples[0]?.playerId === 0)!;
+    tracker.stale = true;
+    frame();
+    expect(session.remotes[0].faded).toBe(false); // a short gap under latency: no flicker
+    localNow += 200;
+    frame();
+    expect(session.remotes[0].faded).toBe(false);
+    tracker.stale = false; // a frame arrives
+    localNow += 50;
+    frame();
+    tracker.stale = true;
+    localNow += 250;
+    frame();
+    expect(session.remotes[0].faded).toBe(false); // the stale timer started over
+    localNow += 300;
     frame();
     expect(session.remotes[0].faded).toBe(true);
+    tracker.stale = false;
+    localNow += 16;
+    frame();
+    expect(session.remotes[0].faded).toBe(false);
   });
 
   it('hides players who are out, waiting or gone', () => {
@@ -438,6 +464,35 @@ describe('MultiplayerSession: restart and hidden tab', () => {
     session.setHidden(false);
     expect(host.paused).toBe(false);
     expect(conn.controls[conn.controls.length - 1]).toEqual({ t: 'pause', paused: false });
+  });
+
+  it('tells the simulation how long a hidden tab was away, so it can brake what it missed', () => {
+    joinAndStartRun();
+    frame(); // applied during the countdown
+    serverNow += 5000;
+    frame();
+    session.setHidden(true);
+    localNow += 5000; // hidden: no frames at all
+    serverNow += 5000;
+    session.setHidden(false);
+    expect(host.resumes).toEqual([5]);
+    frame();
+    expect(host.paused).toBe(false);
+    expect(host.resumes).toEqual([5]); // resumed once
+  });
+
+  it('passes the real duration of a connection-lost pause too (the simulation subtracts the steps it ran)', () => {
+    joinAndStartRun();
+    frame(); // applied during the countdown
+    serverNow += 5000;
+    frame();
+    conn.setState('reconnecting');
+    frame();
+    localNow += 2000;
+    frame();
+    conn.setState('open');
+    frame();
+    expect(host.resumes).toEqual([2]);
   });
 
   it('sends pause on every visibility change in a run, even before the room has confirmed the last one', () => {
