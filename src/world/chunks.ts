@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { hashInts, unit } from '../core/prng';
 import type { PhysicsWorld } from '../physics/physics';
+import { DECOR_LAYER } from '../render/scene';
 import { CHUNK, createChunkBuffers, writeChunk, type ChunkBuffers } from './chunkGeometry';
 import { ChunkCollider } from './chunkPhysics';
 import { ROAD, type Road } from './road';
@@ -43,6 +44,7 @@ export class ChunkManager {
     this.trees = new THREE.InstancedMesh(makeTreeGeometry(), decorMaterial, MAX_CHUNKS * TREES_PER_CHUNK);
     this.lamps = new THREE.InstancedMesh(makeLampGeometry(), decorMaterial, MAX_CHUNKS * LAMPS_PER_CHUNK);
     for (const im of [this.trees, this.lamps]) {
+      im.layers.set(DECOR_LAYER); // skipped by the rear-view mirror camera
       im.frustumCulled = false; // instances span the whole streamed range
       im.count = im.instanceMatrix.count;
       this.hideAll(im);

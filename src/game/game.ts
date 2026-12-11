@@ -9,10 +9,12 @@ import { smoothSteer } from '../input/steering';
 import { InputManager } from '../input/input';
 import { PHYSICS_DT, PhysicsWorld } from '../physics/physics';
 import { CameraRig } from '../render/cameras';
+import { Cockpit } from '../render/cockpit';
+import { RearMirror } from '../render/mirror';
 import { PlayerCarView, BODY_ORIGIN_HEIGHT } from '../render/playerCarView';
 import { TIERS, type Tier } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
-import { createScene, followWithSun, type RenderContext } from '../render/scene';
+import { createScene, DECOR_LAYER, followWithSun, type RenderContext } from '../render/scene';
 import { Hud } from '../ui/hud';
 import { PlayerCar, type DriveControls } from '../vehicle/playerCar';
 import { ChunkManager } from '../world/chunks';
@@ -36,6 +38,8 @@ export class Game {
   readonly stepper = new FixedStepper(PHYSICS_DT, 3);
   readonly traffic: TrafficPhysics;
   readonly trafficView: TrafficRenderer;
+  readonly mirror: RearMirror;
+  readonly cockpit: Cockpit;
   tier: Tier;
   /** Seconds since the run started (the clock shared traffic is evaluated on). */
   runTime = 0;
@@ -81,6 +85,10 @@ export class Game {
     this.trafficSeed = hashInts(seed, 0);
 
     this.rig = new CameraRig(1, this.tier.drawDistance + 60);
+    this.rig.camera.layers.enable(DECOR_LAYER);
+    this.mirror = new RearMirror(this.tier.mirrorEveryNFrames);
+    this.cockpit = new Cockpit(this.tier.anisotropy, this.mirror.texture);
+    this.cockpit.setAmbient(new THREE.Color(0.93, 0.95, 1.0));
     this.input = new InputManager(renderer.domElement);
     this.hud = new Hud(document.getElementById('hud')!);
     this.chunks.update(this.worldZ());
@@ -162,8 +170,19 @@ export class Game {
     followWithSun(this.ctx, this.pos);
     this.drawTraffic(this.runTime - PHYSICS_DT + a * PHYSICS_DT, a);
 
-    this.renderer.render(this.ctx.scene, this.rig.camera);
-    this.hud.update(now, this.car.speed, this.rig.mode, (this.worldZ() - START_Z) / 1000);
+    const distanceKm = (this.worldZ() - START_Z) / 1000;
+    if (this.rig.mode === 'cockpit') {
+      // Mirror first (render target), then the world, then the interior in its own depth range.
+      this.mirror.update(this.renderer, this.ctx.scene, this.pos, this.rot);
+      this.cockpit.update(this.pos, this.rot, this.rig.camera, { steer: this.controls.steer, speedKmh: this.car.speed * 3.6, distanceKm, now });
+      this.renderer.render(this.ctx.scene, this.rig.camera);
+      this.renderer.autoClear = false;
+      this.cockpit.render(this.renderer);
+      this.renderer.autoClear = true;
+    } else {
+      this.renderer.render(this.ctx.scene, this.rig.camera);
+    }
+    this.hud.update(now, this.car.speed, this.rig.mode, distanceKm);
   }
 
   /**

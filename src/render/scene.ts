@@ -5,6 +5,8 @@ import type { Tier } from './quality';
 export const SKY_TOP = new THREE.Color(0x5d8fd1);
 export const SKY_HORIZON = new THREE.Color(0xc9dcec);
 export const FOG_COLOR = new THREE.Color(0xc4d6e6);
+/** Trees, lamp posts and the sky dome: drawn by the main camera, skipped by the mirror camera. */
+export const DECOR_LAYER = 1;
 
 export interface RenderContext {
   renderer: THREE.WebGLRenderer;
@@ -61,6 +63,7 @@ export function createScene(renderer: THREE.WebGLRenderer, tier: Tier): RenderCo
   );
   sky.renderOrder = -1;
   sky.frustumCulled = false;
+  sky.layers.set(DECOR_LAYER);
   scene.add(sky);
 
   applyTierToScene({ renderer, scene, sun, sky }, tier);
