@@ -330,7 +330,7 @@ export class FakeConnection implements RoomConnection {
   }
 }
 
-/** Extrapolate the newest sample (at most 250 ms; not while PAUSED) and smooth corrections over ~150 ms. */
+/** Extrapolate the newest sample (at most 250 ms; not while PAUSED), smooth corrections over ~150 ms, rate-limited. */
 export class FakeTracker implements RemoteCarTracker {
   lastRunMs = -Infinity;
   /** Every sample pushed (copied), for assertions. */
@@ -342,6 +342,14 @@ export class FakeTracker implements RemoteCarTracker {
   private lastNow = 0;
   private lx = 0; private ly = 0; private lz = 0;
   private ox = 0; private oy = 0; private oz = 0;
+
+  /**
+   * maxCorrection: metres per frame the drawn pose may move beyond its own velocity. Infinity gives the
+   * contract's text literally (extrapolate <= 250 ms + 150 ms decaying offset), which jumps ~1.1-1.4 m
+   * after a 200 ms stall on a 150 ms link: the held pose is ~150 ms behind and the first frame of
+   * decay closes 10% of that (see the report). The default keeps the fake well-behaved.
+   */
+  constructor(private readonly maxCorrection = 0.3) {}
 
   push(rec: CarStateRecord): void {
     this.pushed.push({ ...rec });
@@ -368,9 +376,23 @@ export class FakeTracker implements RemoteCarTracker {
       this.ox *= k; this.oy *= k; this.oz *= k;
     }
     const a = age(nowRunMs);
-    out.px = s.px + s.vx * a + this.ox;
-    out.py = s.py + s.vy * a + this.oy;
-    out.pz = s.pz + s.vz * a + this.oz;
+    const rx = s.px + s.vx * a, ry = s.py + s.vy * a, rz = s.pz + s.vz * a;
+    out.px = rx + this.ox;
+    out.py = ry + this.oy;
+    out.pz = rz + this.oz;
+    if (this.hasOut && Number.isFinite(this.maxCorrection)) {
+      // Limit how far the drawn pose may depart from the last one moved on by its velocity.
+      const dt = Math.max(0, nowRunMs - this.lastNow) / 1000;
+      const ex = out.px - (this.lx + s.vx * dt), ey = out.py - (this.ly + s.vy * dt), ez = out.pz - (this.lz + s.vz * dt);
+      const e = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      if (e > this.maxCorrection) {
+        const k = this.maxCorrection / e;
+        out.px = this.lx + s.vx * dt + ex * k;
+        out.py = this.ly + s.vy * dt + ey * k;
+        out.pz = this.lz + s.vz * dt + ez * k;
+        this.ox = out.px - rx; this.oy = out.py - ry; this.oz = out.pz - rz;
+      }
+    }
     out.qx = s.qx; out.qy = s.qy; out.qz = s.qz; out.qw = s.qw;
     out.vx = s.vx; out.vy = s.vy; out.vz = s.vz;
     out.steer = s.steer;
