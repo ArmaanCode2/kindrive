@@ -21,7 +21,7 @@ export const MAX_CORRECTION_SPEED = 10;
 /** Fastest the orientation offset is caught up, rad/s. */
 export const MAX_CORRECTION_ANGULAR = 4;
 /** Corrections bigger than this snap instead of smoothing (a teleport, or a long outage). */
-export const SNAP_DISTANCE_M = 30;
+export const SNAP_DISTANCE_M = 15;
 /** This many consecutive samples with older ticks mean the sender's tick counter restarted. */
 export const TICK_RESTART_STREAK = 5;
 /** A gap between sample() calls longer than this drops the offset (a new run, or a stopped loop). */
