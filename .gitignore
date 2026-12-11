@@ -1,8 +1,24 @@
+# Dependencies and build output
 node_modules/
 dist/
-*.log
+coverage/
 .vite/
+
+# Cloudflare: local state and local secrets
 .wrangler/
 .dev.vars
+.env
+.env.*
+
+# Logs and test/browser-check output
+*.log
 temp/tools/out/
+
+# Claude Code: agent worktrees and personal local settings
 .claude/worktrees/
+.claude/settings.local.json
+
+# OS files
+Thumbs.db
+desktop.ini
+.DS_Store
