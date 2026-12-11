@@ -80,7 +80,7 @@ export function minimumSeconds(tl: Timeline): number {
 }
 
 /** POST /api/rooms on the server and return the code; fails clearly when the server is not there. */
-export async function createRoom(baseUrl: string, fetchImpl: typeof fetch = fetch, timeoutMs = 3000): Promise<string> {
+export async function createRoom(baseUrl: string, fetchImpl: typeof fetch = fetch, timeoutMs = 5000): Promise<string> {
   let res: Response;
   try {
     res = await fetchImpl(baseUrl + API_CREATE_ROOM, { method: 'POST', signal: AbortSignal.timeout(timeoutMs) });
