@@ -1,0 +1,9 @@
+[
+  { "wait": 1500, "name": "tier", "eval": "JSON.stringify({tier: __game.tier.name, source: __game.tierSource, scale: __game.governor.scale, dpr: __game.renderer.getPixelRatio()})" },
+  { "press": "F3" },
+  { "down": "KeyW" },
+  { "wait": 8000, "shot": "low-chase.png", "name": "low-chase", "eval": "JSON.stringify(__game.stats())" },
+  { "press": "KeyC" },
+  { "wait": 2500, "shot": "low-cockpit.png", "name": "low-cockpit", "eval": "JSON.stringify(__game.stats())" },
+  { "up": "KeyW" }
+]

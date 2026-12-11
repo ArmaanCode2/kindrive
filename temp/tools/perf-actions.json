@@ -1,0 +1,10 @@
+[
+  { "wait": 1200, "shot": "bench-checking.png" },
+  { "wait": 3500, "name": "after-benchmark", "eval": "JSON.stringify({tier: __game.tier.name, source: __game.tierSource, gpuTiming: __game.gpuTimer.available, scale: __game.governor.scale})" },
+  { "press": "F3" },
+  { "down": "KeyW" },
+  { "wait": 9000, "shot": "perf-chase.png", "name": "chase-stats", "eval": "JSON.stringify(__game.stats())" },
+  { "press": "KeyC" },
+  { "wait": 3000, "shot": "perf-cockpit.png", "name": "cockpit-stats", "eval": "JSON.stringify(__game.stats())" },
+  { "up": "KeyW" }
+]

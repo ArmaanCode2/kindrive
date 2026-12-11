@@ -1,0 +1,9 @@
+[
+  { "wait": 800 },
+  { "press": "KeyC" },
+  { "down": "KeyW" },
+  { "wait": 5000, "shot": "cockpit-straight.png", "name": "cockpit", "eval": "JSON.stringify({speed: Math.round(__game.car.speed*3.6), cockpitTris: __game.cockpit.triangles, calls: __game.renderer.info.render.calls, tris: __game.renderer.info.render.triangles, textures: __game.renderer.info.memory.textures, geometries: __game.renderer.info.memory.geometries})" },
+  { "down": "KeyA" }, { "wait": 250, "shot": "cockpit-steer.png" }, { "up": "KeyA" },
+  { "wait": 1500 },
+  { "up": "KeyW" }
+]
