@@ -1,0 +1,156 @@
+// Start menu: Solo drive, Create room, Join with code. A small opaque panel over the running scene.
+// Nicknames are only ever written with textContent / input values, never as HTML.
+import { MAX_NICKNAME, ROOM_CODE_LENGTH } from '../net/protocol';
+import { blurInside, button, el, isolateKeys } from './dom';
+import { cleanNickname, normalizeRoomCode } from './identity';
+
+export interface MenuActions {
+  solo(): void;
+  create(nickname: string): void;
+  join(code: string, nickname: string): void;
+}
+
+export class StartMenu {
+  private readonly panel: HTMLDivElement;
+  private readonly nicknameInput: HTMLInputElement;
+  private readonly homeRow: HTMLDivElement;
+  private readonly joinRow: HTMLDivElement;
+  private readonly codeInput: HTMLInputElement;
+  private readonly statusEl: HTMLParagraphElement;
+  private readonly buttons: HTMLButtonElement[] = [];
+
+  constructor(root: HTMLElement, private readonly actions: MenuActions, nickname: string) {
+    this.panel = el('div', 'panel menu');
+    this.panel.hidden = true;
+    const title = el('h1', 'menu-title', 'KinDrive');
+    const tagline = el('p', 'menu-tagline', 'An endless highway. Bring friends, each in their own car.');
+
+    const nickLabel = el('label', 'field');
+    this.nicknameInput = el('input', 'input');
+    this.nicknameInput.maxLength = MAX_NICKNAME;
+    this.nicknameInput.setAttribute('autocomplete', 'nickname');
+    this.nicknameInput.spellcheck = false;
+    this.nicknameInput.placeholder = 'What friends call you';
+    this.nicknameInput.value = nickname;
+    nickLabel.append(el('span', 'field-label', 'Nickname'), this.nicknameInput);
+
+    this.homeRow = el('div', 'menu-actions');
+    const solo = this.button('Solo drive', 'btn primary', () => this.actions.solo());
+    solo.dataset.act = 'solo';
+    const create = this.button('Create room', 'btn', () => this.submitCreate());
+    create.dataset.act = 'create';
+    const joinWithCode = this.button('Join with code', 'btn', () => this.showJoin());
+    joinWithCode.dataset.act = 'join-code';
+    this.homeRow.append(solo, create, joinWithCode);
+
+    this.joinRow = el('div', 'menu-join');
+    this.joinRow.hidden = true;
+    const codeLabel = el('label', 'field');
+    this.codeInput = el('input', 'input code');
+    this.codeInput.maxLength = ROOM_CODE_LENGTH + 2;
+    this.codeInput.autocomplete = 'off';
+    this.codeInput.spellcheck = false;
+    this.codeInput.placeholder = 'ABC234';
+    this.codeInput.addEventListener('input', () => {
+      this.codeInput.value = this.codeInput.value.toUpperCase();
+    });
+    codeLabel.append(el('span', 'field-label', 'Room code'), this.codeInput);
+    const joinButtons = el('div', 'menu-actions row');
+    const join = this.button('Join', 'btn primary', () => this.submitJoin());
+    join.dataset.act = 'join';
+    const back = this.button('Back', 'btn', () => this.showHome());
+    back.dataset.act = 'back';
+    joinButtons.append(join, back);
+    this.joinRow.append(codeLabel, joinButtons);
+
+    this.statusEl = el('p', 'menu-status');
+    this.statusEl.setAttribute('role', 'status');
+    this.statusEl.hidden = true;
+
+    this.panel.append(title, tagline, nickLabel, this.homeRow, this.joinRow, this.statusEl);
+    root.append(this.panel);
+
+    for (const input of [this.nicknameInput, this.codeInput]) {
+      isolateKeys(input);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !this.joinRow.hidden) this.submitJoin();
+      });
+    }
+  }
+
+  get visible(): boolean {
+    return !this.panel.hidden;
+  }
+
+  showHome(): void {
+    this.panel.hidden = false;
+    this.homeRow.hidden = false;
+    this.joinRow.hidden = true;
+    this.setBusy(false);
+    this.setStatus(null);
+  }
+
+  /** The join panel, optionally with the code filled in (from a /r/CODE link). */
+  showJoin(code = ''): void {
+    this.panel.hidden = false;
+    this.homeRow.hidden = true;
+    this.joinRow.hidden = false;
+    this.setBusy(false);
+    if (code) this.codeInput.value = code;
+    this.setStatus(null);
+    if (!this.nicknameInput.value) this.nicknameInput.focus();
+    else if (!code) this.codeInput.focus();
+  }
+
+  hide(): void {
+    this.panel.hidden = true;
+    this.setBusy(false);
+    blurInside(this.panel);
+  }
+
+  /** Disable the buttons while a room is being created. */
+  setBusy(busy: boolean, text: string | null = null): void {
+    for (const b of this.buttons) b.disabled = busy;
+    if (busy) this.setStatus(text);
+  }
+
+  setStatus(text: string | null, error = false): void {
+    this.statusEl.textContent = text ?? '';
+    this.statusEl.hidden = !text;
+    this.statusEl.classList.toggle('error', error);
+  }
+
+  private readNickname(): string | null {
+    const nickname = cleanNickname(this.nicknameInput.value);
+    if (!nickname) {
+      this.setStatus('Pick a nickname first, so friends know which car is yours.', true);
+      this.nicknameInput.focus();
+      return null;
+    }
+    this.nicknameInput.value = nickname;
+    return nickname;
+  }
+
+  private submitCreate(): void {
+    const nickname = this.readNickname();
+    if (nickname) this.actions.create(nickname);
+  }
+
+  private submitJoin(): void {
+    const nickname = this.readNickname();
+    if (!nickname) return;
+    const code = normalizeRoomCode(this.codeInput.value);
+    if (!code) {
+      this.setStatus(`Room codes are ${ROOM_CODE_LENGTH} letters and digits, like ABC234.`, true);
+      this.codeInput.focus();
+      return;
+    }
+    this.actions.join(code, nickname);
+  }
+
+  private button(text: string, className: string, onClick: () => void): HTMLButtonElement {
+    const b = button(text, className, onClick);
+    this.buttons.push(b);
+    return b;
+  }
+}
