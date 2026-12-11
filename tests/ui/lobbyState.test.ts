@@ -1,0 +1,172 @@
+import { describe, expect, it } from 'vitest';
+import {
+  initialLobbyState, lobbyReducer, lobbyView, restartProgress, restartText, runToStart, type LobbyAction, type LobbyState,
+} from '../../src/ui/lobbyState';
+import { BUILD_ID, MAX_PLAYERS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
+
+const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
+  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, ...over,
+});
+
+const room = (over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
+  code: 'ABC234', phase: 'lobby', players: [player(0), player(1)], run: null, build: BUILD_ID, ...over,
+});
+
+const running = (players: PlayerInfo[], runId = 1): RoomSnapshot =>
+  room({ phase: 'running', players, run: { runId, seed: 99, t0: 1_000_000 } });
+
+function apply(...actions: LobbyAction[]): LobbyState {
+  return actions.reduce(lobbyReducer, initialLobbyState('ABC234'));
+}
+
+const welcome = (r: RoomSnapshot, you = 1): LobbyAction => ({ type: 'message', msg: { t: 'welcome', you, room: r, now: 0 } });
+const roomMsg = (r: RoomSnapshot): LobbyAction => ({ type: 'message', msg: { t: 'room', room: r } });
+
+describe('lobby reducer', () => {
+  it('starts connecting, then shows the lobby after the welcome', () => {
+    const s0 = initialLobbyState('ABC234');
+    expect(lobbyView(s0).screen).toBe('connecting');
+    const s1 = apply({ type: 'connection', state: 'open' }, welcome(room()));
+    const v = lobbyView(s1);
+    expect(v.screen).toBe('lobby');
+    expect(v.me?.id).toBe(1);
+    expect(v.players.map((p) => p.id)).toEqual([0, 1]);
+    expect(v.code).toBe('ABC234');
+  });
+
+  it('follows room broadcasts (ready states, new players)', () => {
+    const s = apply(welcome(room()), roomMsg(room({ players: [player(0, { ready: true }), player(1, { ready: true }), player(2)] })));
+    const v = lobbyView(s);
+    expect(v.me?.ready).toBe(true);
+    expect(v.players).toHaveLength(3);
+  });
+
+  it('lists players in slot order', () => {
+    const s = apply(welcome(room({ players: [player(3), player(0), player(1)] })));
+    expect(lobbyView(s).players.map((p) => p.id)).toEqual([0, 1, 3]);
+  });
+
+  it('returns the same state object for messages that change nothing (no needless re-render)', () => {
+    const s1 = apply(welcome(room()));
+    const s2 = lobbyReducer(s1, { type: 'message', msg: { t: 'pong', t1: 1, t2: 2 } });
+    expect(s2).toBe(s1);
+    const s3 = lobbyReducer(s1, { type: 'connection', state: s1.connection });
+    expect(s3).toBe(s1);
+  });
+
+  it('shows the run screen for a driving player, waiting for a mid-run joiner, out after the grace', () => {
+    const driving = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'driving' })])));
+    expect(lobbyView(driving).screen).toBe('run');
+    const paused = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'paused' })])));
+    expect(lobbyView(paused).screen).toBe('run');
+    const waiting = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'waiting' })])));
+    expect(lobbyView(waiting).screen).toBe('waiting');
+    const out = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'out' })])));
+    expect(lobbyView(out).screen).toBe('out');
+  });
+
+  it('flags reconnecting without losing the room', () => {
+    const s = apply(welcome(room()), { type: 'connection', state: 'reconnecting' });
+    const v = lobbyView(s);
+    expect(v.reconnecting).toBe(true);
+    expect(v.screen).toBe('lobby');
+    expect(lobbyView(lobbyReducer(s, { type: 'connection', state: 'open' })).reconnecting).toBe(false);
+  });
+
+  it('shows "lobby full" for ROOM_FULL, and a later close does not replace it', () => {
+    const s = apply(
+      { type: 'fatal', code: 'ROOM_FULL', message: 'full' },
+      { type: 'connection', state: 'closed' },
+    );
+    const v = lobbyView(s);
+    expect(v.screen).toBe('error');
+    expect(v.error?.title).toBe(`This lobby is full (${MAX_PLAYERS}/${MAX_PLAYERS})`);
+    expect(v.error?.action).toBe('menu');
+  });
+
+  it('lets a fatal error replace an earlier "connection lost" (close and error can arrive in either order)', () => {
+    const s = apply(
+      { type: 'connection', state: 'open' },
+      { type: 'connection', state: 'closed' },
+      { type: 'fatal', code: 'VERSION_MISMATCH', message: 'build' },
+    );
+    expect(lobbyView(s).error?.action).toBe('reload');
+  });
+
+  it('treats a fatal error sent as an error message like onFatal (idempotent)', () => {
+    const s = apply({ type: 'message', msg: { t: 'error', code: 'ROOM_FULL', message: 'full' } });
+    expect(lobbyView(s).screen).toBe('error');
+    const again = lobbyReducer(s, { type: 'fatal', code: 'ROOM_FULL', message: 'full' });
+    expect(again).toBe(s);
+  });
+
+  it('keeps non-fatal server errors as a notice', () => {
+    const s = apply(welcome(room()), { type: 'message', msg: { t: 'error', code: 'RATE_LIMITED', message: 'slow down' } });
+    const v = lobbyView(s);
+    expect(v.screen).toBe('lobby');
+    expect(v.notice).toBe('slow down');
+  });
+
+  it('shows the version mismatch when the room was created on another build', () => {
+    const s = apply(welcome(room({ build: `${BUILD_ID}-other` })));
+    const v = lobbyView(s);
+    expect(v.screen).toBe('error');
+    expect(v.error?.title).toMatch(/different version/);
+    expect(v.error?.action).toBe('reload');
+  });
+
+  it('says "connection lost" after a close once connected, "could not connect" before that', () => {
+    const lost = apply({ type: 'connection', state: 'open' }, welcome(room()), { type: 'connection', state: 'closed' });
+    expect(lobbyView(lost).error?.title).toMatch(/Connection lost/);
+    expect(lobbyView(lost).error?.action).toBe('retry');
+    const never = apply({ type: 'connection', state: 'closed' });
+    expect(lobbyView(never).error?.title).toMatch(/Couldn't connect/);
+    const failed = apply({ type: 'failed', message: 'not implemented' });
+    expect(lobbyView(failed).error?.detail).toMatch(/not implemented/);
+  });
+
+  it('ignores everything after a failure', () => {
+    const s = apply({ type: 'fatal', code: 'NOT_FOUND', message: 'nope' });
+    expect(lobbyReducer(s, welcome(room()))).toBe(s);
+  });
+});
+
+describe('restart progress', () => {
+  it('counts connected players only and names who has not pressed', () => {
+    const r = running([
+      player(0, { status: 'driving', restart: true }),
+      player(1, { status: 'driving', restart: false, nickname: 'Bea' }),
+      player(2, { status: 'out', restart: true }),
+      player(3, { status: 'paused', connected: false, restart: false }),
+    ]);
+    const p = restartProgress(r, 0)!;
+    expect(p.pressed).toBe(2);
+    expect(p.total).toBe(3);
+    expect(p.youPressed).toBe(true);
+    expect(p.waitingFor).toEqual(['Bea']);
+    expect(restartText(p)).toBe('2 of 3 pressed restart');
+  });
+
+  it('is only shown while a run is in progress', () => {
+    expect(restartProgress(room(), 0)).toBeNull();
+    const s = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'driving' })])));
+    expect(lobbyView(s).restart).not.toBeNull();
+  });
+});
+
+describe('runToStart', () => {
+  const players = [player(0, { status: 'driving' }), player(1, { status: 'driving' })];
+
+  it('returns the run when the player drives in a run not applied yet', () => {
+    const s = apply(welcome(running(players, 4)));
+    expect(runToStart(s, -1)).toEqual({ runId: 4, seed: 99, t0: 1_000_000 });
+    expect(runToStart(s, 4)).toBeNull();
+  });
+
+  it('returns null for waiting or out players, in the lobby, and before the welcome', () => {
+    expect(runToStart(apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'waiting' })]))), -1)).toBeNull();
+    expect(runToStart(apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'out' })]))), -1)).toBeNull();
+    expect(runToStart(apply(welcome(room())), -1)).toBeNull();
+    expect(runToStart(initialLobbyState('ABC234'), -1)).toBeNull();
+  });
+});
