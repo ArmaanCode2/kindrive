@@ -25,7 +25,7 @@ Version of 2026-12-11. Research notes with a source URL for every claim are in `
 
 **Server busy.**
 - A lobby rejects a 9th player; that comes in P2.
-- A global gatekeeper turns new players away with a countdown when the free budget runs low. It is built in the "open to strangers" phase, P5.
+- A global gatekeeper turns new players away with a countdown when the free budget runs low. It is built in the "open to strangers" part of the launch phase, P8.
 
 **Several free servers.** It can work, but it's too early. Build it only when the busy screen starts turning real players away (§6.5).
 
@@ -121,7 +121,7 @@ Version of 2026-12-11. Research notes with a source URL for every claim are in `
   (full mesh, ≤ 7 peers)         Worker: game files (static assets),
         ▲                          /api/status, /api/join, /api/turn
         │ only when direct fails   Room DO, one per lobby
-        └──── Cloudflare TURN ◄──  Gatekeeper DO, global budget (P5)
+        └──── Cloudflare TURN ◄──  Gatekeeper DO, global budget (P8)
 ```
 
 There are no cycles. A client's car state goes out to peers and never comes back to it. The room DO only orders events and stores lobby state; it never runs physics.
@@ -450,7 +450,7 @@ Each player costs about 33 billed Durable Object requests per hour: clock pings,
 | P2-P4, with car state relayed through the room | One 8-player lobby for about 3.5 hours a day, or 100 players for about 17 minutes | same |
 
 - **Lobbies are not a limit of their own.** Each lobby is its own Durable Object, and the number of objects is unlimited.
-- **The relay setup in P2-P4 is enough for building and playing with your friends.** Opening the game to strangers needs P5 first.
+- **The relay setup in P2-P4 is enough for building and playing with your friends.** Opening the game to strangers needs P5 (direct connections) and P8 (gatekeeper, rate limits) first.
 - **One timer in the room code** keeps every room awake and drops capacity to about 226 player-hours a day.
 - **Assumptions behind these figures:**
   - a 22% relay share (a 2016 measurement; P5 measures the real one);
@@ -465,7 +465,7 @@ Each player costs about 33 billed Durable Object requests per hour: clock pings,
 - **Rust also runs on Cloudflare** through `workers-rs`, including hibernation. It would gain nothing here, cost learning time, and stop you sharing types with the game code.
 - **On a paid VPS one day,** with tens of thousands of connections, use Node or Bun with uWebSockets (about 5.4 KB per idle connection in a vendor benchmark), or Go.
 
-### 6.4 "Server busy" handling (built in P5)
+### 6.4 "Server busy" handling (built in P8)
 One mechanism per failure:
 
 | Failure | What stops it | What the player sees |
@@ -530,11 +530,30 @@ One mechanism per failure:
 
 ---
 
+### 6.7 India routing (found after the P2 deploy, 2026-12-11)
+Measured from the owner's connection in India (`loc=IN`):
+
+| Destination | Result |
+|---|---|
+| Cloudflare's own sites | Served from Delhi (DEL), 20-80 ms connect |
+| The KinDrive Worker (free plan) | Served from Paris (CDG), 306-660 ms connect, 1.1 s to first byte |
+| Car update relayed through the room | 1.2 s median, 2.8 s p95, gaps up to 2 s |
+| AWS Mumbai (ap-south-1) | about 75-80 ms connect |
+| AWS Singapore, AWS Paris | 250-325 ms, 220-350 ms |
+| Vercel edge | Mumbai (bom1), about 20 ms connect |
+
+- Cloudflare chooses the data center for free-plan traffic; no free setting moves it to India. Other players' ISPs may route differently (check `https://kindrive.kindrive.workers.dev/cdn-cgi/trace`, line `colo=`).
+- Vercel (connections cut after 300 s on Hobby, no shared state between instances), Netlify Server (Ohio or Frankfurt only) and Render (no India region; nearest Singapore) cannot host the room server in India.
+- Options with servers in India: AWS EC2 in Mumbai (Free plan: no charges, ends after 6 months or when the $100-200 credits run out; 100 GB/month free egress; about 25 MB per player-hour with batched car states), Oracle Always Free in the home region (2 OCPU / 12 GB Ampere, 10 TB/month egress, idle instances reclaimed), Azure for Students (needs a college email).
+- Decision: direct connections between players in P5, with the room-server relay as fallback and a Mumbai relay added only if many pairs need it. The room logic (`server/room.ts`) is platform-independent, so a Node.js host needs only a new adapter.
+
 ## 7. Phases
 
-Each phase ships something people can play. Effort assumes one person working part-time. The total is about 6-9 months, a rough guess.
+Each phase ships something people can play. Effort assumes one person working part-time; durations are rough guesses. Phases were reordered on 2026-12-11: settings dialog added to P3, direct connections moved up to P5, new physics (P6) and graphics and weather (P7) phases, and opening to strangers moved into the launch phase (P8).
 
-### P1: Solo drive in traffic (6-8 weeks)
+### P1: Solo drive in traffic (6-8 weeks) - DONE
+**Status (2026-12-11):** built, 13 commits. Still to check by the owner: the UHD 620 floor-laptop exit checks, older desktop and battery spot checks, Firefox and Safari.
+
 **First task:** port `temp/bench/rapier_bench.mjs` to Jolt and run both on a UHD 620-class laptop in Chrome.
 - The scene is 8 vehicles, 30 bubble traffic cars and 8 ragdolls.
 - Only Jolt's init script exists so far, so its vehicle and ragdoll scene has to be written.
@@ -560,7 +579,13 @@ Each phase ships something people can play. Effort assumes one person working pa
 
 **Ships as:** a single-player browser game.
 
-### P2: Friends online, everyone in their own car (3-5 weeks)
+### P2: Friends online, everyone in their own car (3-5 weeks) - DONE
+**Status (2026-12-11):** built by 4 parallel workstreams, reviewed once, fixed; 649 tests. Live at https://kindrive.kindrive.workers.dev (Cloudflare free plan).
+- Passed locally: 30-minute 8-bot soak with injected delay, jitter and stalls; final 8-bot run (worst remote-car correction 0.94 m per frame at 15 fps, 0.77 m at 60 fps); restart rule, 15 s rule, away rule, lobby full, version check; two-player Brave check.
+- Not verified: 2 humans on different networks for 30 minutes; Firefox and Safari traffic match.
+- Found after deploy: from India, Cloudflare's free plan serves the Worker from Paris (section 6.7). Car updates arrive about 1.2 s late. Fixed by P5.
+- Left for later: reloading mid-run puts the car back at its spawn slot (fix in P3, must land before P4 or it becomes a free respawn); traffic hits are only on the hitter's screen; smaller review items (duplicate tab, socket-cap message, room build from first joiner, leave holds the seat, late frames after an early restart, clock after sleep, per-address rate limits).
+
 **Scope:**
 - Worker with static assets, and a room DO with SQLite-backed state and no timers.
 - Codes and links, roster, ready and start, seed and start time, clock sync.
@@ -578,7 +603,7 @@ Each phase ships something people can play. Effort assumes one person working pa
 
 **Ships as:** friends driving together in the same traffic.
 
-### P3: Passenger seats and spectating (3 weeks)
+### P3: Passenger seats, spectating and the settings dialog (3-4 weeks)
 **Scope:**
 - Seat picker.
 - The passenger and spectator timeline.
@@ -588,11 +613,21 @@ Each phase ships something people can play. Effort assumes one person working pa
 - The spectator role: target picker and the three cameras.
 - Pause-menu switching between riding and spectating. A driver's "leave car" counts as out for the run.
 - Mid-run joiners can now ride or spectate.
+- The room server keeps each slot's last car state and sends it on join and rejoin. Mid-run joiners see every car at once, and a reload mid-run puts your car back where it was instead of at the start (P2 leftover; must land before P4).
+- **Settings button** in the top-right corner, on the menu and during a run. It opens a settings dialog:
+  - Graphics: quality tier (auto, low, mid, high), resolution scale, shadows, view distance, frame-rate cap.
+  - Controls: key list, steering sensitivity, gamepad dead zone, invert look.
+  - Camera: default view, field of view, mouse-look sensitivity.
+  - Display: speed in km/h or mph, show or hide the HUD and hints.
+  - Audio: master, engine, effects and UI volume. The section shows "Sound arrives in a later update" until P8.
+  - Saved in the browser. Opening it during a multiplayer run does not pause the run. Esc closes it. F4 still cycles quality.
 
 **Exit check:**
 - No judder in the passenger or spectator view at 20 Hz with 150 ms jitter.
 - A driver's near miss also looks like a near miss from the back seat.
 - A spectator cycles all three cameras and every target with 5 drivers on the road, and has no control over any car.
+- A player who reloads mid-run comes back in the same place, as a ghost for 3 s.
+- Every setting applies immediately, survives a reload, and the dialog never drops the frame rate below the tier target on the floor laptop.
 
 ### P4: Crash, ejection and run rules (3 weeks)
 **Scope:**
@@ -609,10 +644,10 @@ Each phase ships something people can play. Effort assumes one person working pa
 - The probe cases pass as automated tests:
   - 29 km/h into a wall: no ejection.
   - 54 km/h into a wall: ejection.
-  - A 15° scrape at 108 km/h: no ejection.
+  - A 15 degree scrape at 108 km/h: no ejection.
   - A curb: nothing.
 - With 4 occupants, every client shows the same launch directions.
-- With 8 ragdolls, physics p99 stays ≤ 8 ms on the floor laptop, or the Low caps engage.
+- With 8 ragdolls, physics p99 stays at or under 8 ms on the floor laptop, or the Low caps engage.
 - No frame over 50 ms at the moment of a crash.
 - **In a 5-car run:**
   - A crashed driver lands in a free seat through "Ride with".
@@ -620,37 +655,77 @@ Each phase ships something people can play. Effort assumes one person working pa
   - A crashed player can never drive again that run.
   - The last crash brings up results on every client.
 
-### P5: Open to strangers (3-4 weeks)
+### P5: Direct connections between players (3-4 weeks)
+**Why:** from India, every car update now goes through Cloudflare's Paris data center and arrives about 1.2 s late (section 6.7). Sent straight from browser to browser, it should arrive in tens of milliseconds between friends in India (estimate, to be measured here).
+
 **Scope:**
-- WebRTC full mesh, with signalling through the room DO.
-- An unreliable, unordered `state` channel and a reliable `events` channel.
-- Cloudflare STUN, plus TURN from the §6.6 branch you picked.
-- A green/yellow/red link light per player in the lobby.
-- Per-peer fallback through the room server while the budget allows.
-- The gatekeeper, the TURN cron, rate limits, `/api/join`, `/api/status` and all the busy screens (§6.4).
+- WebRTC full mesh, with signalling (introductions) through the room server.
+- An unreliable, unordered `state` channel for car states and a reliable `events` channel for crashes, seats and claims.
+- Free STUN (Cloudflare or Google).
+- A green, yellow or red link light per player in the lobby, showing direct or relayed and the delay.
+- Fallback for pairs that cannot connect directly: the existing relay through the room server. If many pairs need the fallback, add a relay in Mumbai (AWS EC2, section 6.7) running the same room code under Node.js.
+- TURN stays off unless the owner decides otherwise (section 6.6).
 
 **Exit check:**
-- 8 players across at least 3 networks, including a phone hotspot, all connect, or see the right message.
-- The share of relayed connections is logged through `getStats()`.
+- 8 players across at least 3 networks, including a phone hotspot, all connect directly or through the fallback, and see which in the lobby.
+- Between two players in India with a direct connection, car-state delay p95 is measured and logged, and the remote car's per-frame correction stays under 1 m.
+- The share of direct and relayed connections is logged through `getStats()`.
 - With 1-3% injected loss on the data channels, motion stays smooth.
-- Network work stays ≤ 1 ms per frame on the floor laptop with 7 peers.
-- A test that pushes the counted budget past 85% and 95% shows the busy screens.
-- A test that floods `/api/join` from one address gets rate-limited without affecting other players.
+- Network work stays at or under 1 ms per frame on the floor laptop with 7 peers.
 
-**Ships as:** the same game, safe to share publicly and able to stay free.
+### P6: Real driving physics and better ragdolls (4-6 weeks)
+**Goal:** handling with the depth of a driving simulator at highway speed, the feel players know from traffic-weaving servers such as No Hesi, while staying drivable on a keyboard.
 
-### P6: Look, sound, launch (4-8 weeks, mostly art)
 **Scope:**
-- Final cockpit, car LODs and audio set.
-- Mirrors per tier.
-- 2-3 sky and time-of-day presets.
-- Loading screen with the benchmark, and a settings menu.
+- Tyre model with slip-based grip curves and load sensitivity, replacing the arcade grip layer.
+- Weight transfer under braking, acceleration and cornering; suspension tuned per car.
+- Drivetrain: gears with an automatic and a manual mode, rev limiter, engine braking, drift and handbrake behaviour that follows from the tyre model.
+- Aerodynamic drag and downforce at speed.
+- 2-3 car classes with different tuning (for example hatchback, sedan, sports car).
+- Assists for keyboard players (steering smoothing, traction control, ABS), each switchable in the settings dialog.
+- Ragdolls: joint limits per body part, stiffer joints that go loose on impact, believable tumbling and sliding, ragdolls that collide with traffic and the road edge.
+- Re-tune the P4 crash thresholds to the new physics using the P4 probe tests.
+
+**Exit check:**
+- Physics stays at or under 4 ms median and 8 ms p99 on the floor laptop in the benchmark scene.
+- Scripted tests: braking distance from 100 km/h, top speed and 0-100 km/h per class within their targets; a lane change at 150 km/h does not spin the car with assists on.
+- The P4 crash probe tests still pass.
+- Keyboard, gamepad and steering-wheel-free play all feel controllable in a 10-minute test drive.
+
+### P7: Graphics and weather (6-10 weeks, mostly art)
+**Goal:** a highway with the mood and atmosphere of games like Quickdrive: changing weather and light, busy traffic, wet roads at night. The art and look are KinDrive's own; Quickdrive is a reference for mood and features, not something to copy.
+
+**Scope:**
+- Weather: clear, overcast, rain, heavy rain, fog. Chosen per run from the seed, so everyone in a room sees the same weather; it can change during a run.
+- Time of day: morning, day, dusk and night, with headlights, tail lights and streetlights.
+- Wet roads: darker surface, spray behind cars, reflections of lights on Mid and High.
+- Rain on the windshield in the cockpit, with wipers.
+- Better lighting: baked ambient occlusion on road chunks, light probes for cars, bloom for lights on Mid and High.
+- New original car, cockpit and roadside models within the asset budget.
+- Wet weather lowers tyre grip through the P6 tyre model.
+- Every effect has a Low version that keeps the floor laptop at 30 fps.
+
+**Exit check:**
+- Each weather and time of day holds the tier frame targets on both reference laptops (UHD 620 at 30 fps, Iris Xe at 60 fps).
+- Every client in a room shows the same weather at the same run time.
+- First load stays at or under 20 MB.
+
+### P8: Sound, launch and opening to strangers (4-6 weeks)
+**Scope:**
+- Audio: engine sound per car class (rev and load), tyres, wind, rain, crashes, horn, UI. The settings dialog's audio section goes live.
+- Final cockpit, car LODs, mirrors per tier.
+- Loading screen with the benchmark.
 - Asset budget script in the build.
+- Opening to strangers: the gatekeeper, the TURN decision (section 6.6), rate limits, `/api/join`, `/api/status` and the busy screens (section 6.4).
 - Deploy.
 
 **Exit check:**
-- The verification list (§9) passes on both reference laptops.
-- First load ≤ 20 MB.
+- The verification list (section 9) passes on both reference laptops.
+- First load at or under 20 MB.
+- A test that pushes the counted budget past 85% and 95% shows the busy screens.
+- A test that floods `/api/join` from one address gets rate-limited without affecting other players.
+
+**Ships as:** the full game, safe to share publicly and able to stay free.
 
 ### Later (only if wanted)
 - A race mode with a finish line, closer to Quickdrive.
@@ -671,7 +746,7 @@ Each phase ships something people can play. Effort assumes one person working pa
 |---|---|---|
 | Cloudflare account | Worker, static assets, Durable Objects, TURN | Free plan. Workers and DOs are sold as no-card; TURN may ask for one (§6.6). |
 | Cloudflare TURN key | Relay for players who can't connect directly | Worker secret. Browsers only get 1-hour credentials. |
-| Cloudflare API token (analytics read) | The 15-minute TURN usage check (P5) | Worker secret |
+| Cloudflare API token (analytics read) | The 15-minute TURN usage check (P8) | Worker secret |
 | Domain (optional) | A nicer link than `*.workers.dev` | Not needed |
 | Blender | Cockpit and car models | Free |
 | npm packages | `three` 0.187.0, `@dimforge/rapier3d` 0.21.0, `jolt-physics` 1.1.2 (benchmark only), `vite`, `vite-plugin-wasm`, `typescript`, `wrangler`, glTF-Transform CLI | Each needs your approval before install |

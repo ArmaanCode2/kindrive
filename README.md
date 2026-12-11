@@ -12,10 +12,12 @@ The game is being built in phases. Each phase ends with something you can play.
 |---|---|---|
 | 1 | Solo driving in traffic: car physics, highway, traffic, three cameras, quality tiers | Done |
 | 2 | Friends online, each in their own car: rooms, lobby, shared start, restart rule | Done |
-| 3 | Passenger seats and spectating | Next |
+| 3 | Passenger seats, spectating, and a settings dialog (graphics, controls, camera, audio) | Next |
 | 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Planned |
-| 5 | Direct connections between players, open to strangers | Planned |
-| 6 | Final art, sound and launch | Planned |
+| 5 | Direct connections between players, for the lowest lag | Planned |
+| 6 | Realistic driving physics and better ragdolls | Planned |
+| 7 | Graphics and weather: rain, fog, night, wet roads | Planned |
+| 8 | Sound, launch, and opening the game to strangers | Planned |
 
 Right now hitting traffic does not end your run. Crashes arrive in phase 4.
 
@@ -136,7 +138,7 @@ The game is then live at `https://kindrive.<your-subdomain>.workers.dev`, and ro
 
 Each production build gets its own version id (the git commit), so players on an old version are told to reload. Deploy when nobody is playing, because open rooms restart on the new code.
 
-On the free plan, going over a daily limit does not cost money. Extra requests fail until the limits reset at 00:00 UTC. In phase 2 every car's position goes through the server 20 times a second, so the free daily quota covers roughly 3.5 hours of one full 8-player room. Phase 5 moves car positions to direct connections between players, which removes most of that load.
+On the free plan, going over a daily limit does not cost money. Extra requests fail until the limits reset at 00:00 UTC. In phase 2 every car's position goes through the server 20 times a second, so the free daily quota covers roughly 3.5 hours of one full 8-player room. Phase 5 moves car positions to direct connections between players, which removes most of that load and the lag below.
 
 ## How it works
 
@@ -152,6 +154,7 @@ On the free plan, going over a daily limit does not cost money. Extra requests f
 - Traffic you hit only changes on your own screen; other players still see that car driving.
 - Reloading the page in the middle of a run puts your car back at your starting spot.
 - Firefox and Safari have not been tested for matching traffic yet.
+- From some Indian internet providers, Cloudflare's free plan routes the game through its Paris data center. Other players' cars then arrive about a second late and can look faded or slide into place. Phase 5 fixes this with direct connections between players.
 
 ## Project layout
 
