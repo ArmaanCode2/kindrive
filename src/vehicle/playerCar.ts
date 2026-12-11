@@ -47,6 +47,8 @@ const FRICTION_SLIP = 1.0;
 export class PlayerCar {
   readonly body: RAPIER.RigidBody;
   readonly vehicle: RAPIER.DynamicRayCastVehicleController;
+  /** The chassis collider; contact-force events on it report hits. */
+  readonly chassis: RAPIER.Collider;
   /** Forward speed in m/s (negative when reversing). */
   speed = 0;
   /** Interpolation states, in physics/render coordinates. */
@@ -78,12 +80,13 @@ export class PlayerCar {
       .setLinearDamping(0.02)
       .setAngularDamping(0.3);
     this.body = physics.world.createRigidBody(desc);
-    physics.world.createCollider(
+    this.chassis = physics.world.createCollider(
       RAPIER.ColliderDesc.cuboid(L.halfWidth, 0.36, L.halfLength)
         .setTranslation(0, 0.22, 0)
         .setDensity(0)
         .setFriction(0.4)
         .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+        .setContactForceEventThreshold(2000)
         .setCollisionGroups(groups(GROUP.CAR, GROUP.WORLD | GROUP.TRAFFIC | GROUP.RAGDOLL)),
       this.body,
     );
