@@ -1,0 +1,9 @@
+[
+  { "wait": 1500, "name": "setup", "eval": "JSON.stringify({tier: __game.tier.name, fps: __game.tier.targetFps, internalRows: Math.round(__game.renderer.domElement.height), dpr: __game.renderer.getPixelRatio().toFixed(3)})" },
+  { "press": "F3" },
+  { "press": "KeyC" },
+  { "down": "KeyW" },
+  { "wait": 6000, "shot": "exit-cockpit.png", "name": "cockpit", "eval": "JSON.stringify({...__game.stats(), traffic: __game.trafficView.drawn()})" },
+  { "up": "KeyW" },
+  { "wait": 3000, "name": "cockpit-idle", "eval": "JSON.stringify({...__game.stats(), traffic: __game.trafficView.drawn()})" }
+]

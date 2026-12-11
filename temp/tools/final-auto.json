@@ -1,0 +1,15 @@
+[
+  { "wait": 1000, "shot": "final-benchmark.png" },
+  { "wait": 4000, "name": "after-benchmark", "eval": "JSON.stringify({tier: __game.tier.name, source: __game.tierSource, gpuTiming: __game.gpuTimer.available, runTime: __game.sim.runTime.toFixed(2), worldZ: __game.worldZ().toFixed(1)})" },
+  { "press": "F3" },
+  { "down": "KeyW" },
+  { "wait": 8000, "shot": "final-chase.png", "name": "chase", "eval": "JSON.stringify(__game.stats())" },
+  { "down": "KeyA" }, { "wait": 400 }, { "up": "KeyA" },
+  { "press": "KeyC" },
+  { "wait": 3000, "shot": "final-cockpit.png", "name": "cockpit", "eval": "JSON.stringify(__game.stats())" },
+  { "press": "KeyC" },
+  { "wait": 2500, "shot": "final-wide.png", "name": "wide", "eval": "JSON.stringify(__game.stats())" },
+  { "up": "KeyW" },
+  { "press": "KeyR" },
+  { "wait": 1200, "shot": "final-restart.png", "name": "restart", "eval": "JSON.stringify({runTime: __game.sim.runTime.toFixed(2), worldZ: __game.worldZ().toFixed(1), speed: __game.sim.snapshot.speed.toFixed(2)})" }
+]
