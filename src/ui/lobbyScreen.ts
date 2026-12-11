@@ -2,10 +2,10 @@
 // leader mark, Ready toggle), "run in progress, you join next run", "you're out until the next run",
 // restart progress, and the error screens. Renders a LobbyView from lobbyState.ts and nothing else;
 // re-rendered on state changes only. Player text goes in with textContent only.
-import { MAX_PLAYERS, START_DELAY_MS, DRIVER_GRACE_MS, type PlayerInfo } from '../net/protocol';
+import { MAX_PLAYERS, START_DELAY_MS, DRIVER_GRACE_MS } from '../net/protocol';
 import { slotCss } from '../render/playerColors';
 import { blurInside, button, el, isolateKeys } from './dom';
-import { restartText, type LobbyView } from './lobbyState';
+import { playerTag, readyText, restartText, type LobbyView } from './lobbyState';
 
 export interface LobbyActions {
   toggleReady(): void;
@@ -14,9 +14,6 @@ export interface LobbyActions {
   retry(): void;
 }
 
-const RUN_STATUS: Record<PlayerInfo['status'], string> = {
-  lobby: 'in lobby', driving: 'driving', paused: 'paused', out: 'out', waiting: 'next run',
-};
 
 export class LobbyScreen {
   private readonly panel: HTMLDivElement;
@@ -108,7 +105,8 @@ export class LobbyScreen {
     this.shareRow.hidden = !inRoom;
     this.linkInput.value = this.linkFor(v.code);
     this.countEl.hidden = !inRoom;
-    this.countEl.textContent = `Room ${v.code} · ${v.players.length}/${MAX_PLAYERS} players`;
+    const ready = v.ready && v.screen === 'lobby' ? ` · ${readyText(v.ready)}` : '';
+    this.countEl.textContent = `Room ${v.code} · ${v.players.length}/${MAX_PLAYERS} players${ready}`;
     this.rosterEl.hidden = !inRoom;
     if (inRoom) this.renderRoster(v);
     else this.rosterEl.replaceChildren();
@@ -175,11 +173,8 @@ export class LobbyScreen {
         lead.title = 'Room leader';
         li.append(lead);
       }
-      let tag: string;
-      if (!p.connected) tag = 'offline';
-      else if (running) tag = p.restart ? 'pressed restart' : RUN_STATUS[p.status];
-      else tag = p.ready ? 'ready' : 'not ready';
-      li.append(el('span', p.ready && !running && p.connected ? 'tag ready' : 'tag', tag));
+      const tag = playerTag(p, running ? 'run' : 'lobby');
+      li.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
       rows.push(li);
     }
     this.rosterEl.replaceChildren(...rows);
