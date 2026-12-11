@@ -7,10 +7,12 @@ import type { SimInput, Simulation } from '../src/game/simulation';
 import { LANES, MODELS } from '../src/traffic/conveyor';
 import { ROAD } from '../src/world/road';
 
-/** Road seed of the game (hard-coded in src/main.ts); the protocol does not carry one. */
+/** Road seed shared by the game and the bots. */
 export { ROAD_SEED } from '../src/net/protocol';
-/** Highest cruise speed, m/s: a remote car then moves under 0.6 m per 60 Hz frame. */
-export const MAX_CRUISE = 35;
+/** Highest cruise speed, m/s (the car tops out at 57 m/s). Each bot cruises between 30 and this. */
+export const MAX_CRUISE = 50;
+/** Lowest per-bot cruise speed, m/s. */
+export const MIN_BOT_CRUISE = 30;
 const LANE_COUNT = ROAD.lanes;
 const MIN_CRUISE = 18;
 const PLAYER_HALF_LENGTH = 2.2;
@@ -122,11 +124,15 @@ export class DriverBrain {
   private brakeLevel = 0;
   private cruiseBonus = 0;
   private resets = 0;
+  /** This bot's cruise speed, m/s: it drives at least this fast where the road is clear. */
+  readonly cruiseTop: number;
 
-  constructor(private readonly seed: number, lane: number) {
+  /** `cruise` (m/s) overrides the seeded cruise speed (MIN_BOT_CRUISE..MAX_CRUISE). */
+  constructor(private readonly seed: number, lane: number, cruise?: number) {
     this.lane = lane;
     this.fromLane = lane;
     this.rng = new Rng(seed);
+    this.cruiseTop = clamp(cruise ?? new Rng(hashInts(seed, 0xc0de)).range(MIN_BOT_CRUISE, MAX_CRUISE), MIN_CRUISE, MAX_CRUISE);
     this.reset(lane);
   }
 
@@ -226,8 +232,9 @@ export class DriverBrain {
     out.brake = brake;
   }
 
+  /** Never slower than the lane's traffic (it would run into us from behind), else the bot's own cruise. */
   private cruise(lane: number): number {
-    return clamp(LANE_SPEEDS[lane] + this.cruiseBonus, MIN_CRUISE, MAX_CRUISE);
+    return clamp(Math.max(this.cruiseTop, LANE_SPEEDS[lane] + this.cruiseBonus), MIN_CRUISE, MAX_CRUISE);
   }
 
   private isClear(g: LaneGaps, speed: number): boolean {
@@ -243,8 +250,8 @@ export class BotDriver {
   private readonly cmd = newDriveCommand();
   private readonly pt = { x: 0, y: 0, z: 0 };
 
-  constructor(private readonly sim: Simulation, seed: number, lane: number) {
-    this.brain = new DriverBrain(seed, lane);
+  constructor(private readonly sim: Simulation, seed: number, lane: number, cruise?: number) {
+    this.brain = new DriverBrain(seed, lane, cruise);
   }
 
   /** New run from `lane` (the spawn slot's lane). */
