@@ -129,9 +129,10 @@ Start `npm run server:dev` first. Settings come from environment variables:
 The game and the room server run on Cloudflare Workers with Durable Objects, on the free plan. The free plan does not need a credit card.
 
 1. Log in once: `npx wrangler login`
-2. Deploy: `npm run deploy`
+2. If your account has never used Workers, register a free `workers.dev` subdomain once in the Cloudflare dashboard (Workers & Pages). Without it the deploy uploads the code but stops with "You need to register a workers.dev subdomain".
+3. Deploy: `npm run deploy`
 
-If your account has no `workers.dev` subdomain yet, the first deploy asks you to choose one. The game is then live at `https://kindrive.<your-subdomain>.workers.dev`, and room links look like `https://kindrive.<your-subdomain>.workers.dev/r/ABC234`.
+The game is then live at `https://kindrive.<your-subdomain>.workers.dev`, and room links look like `https://kindrive.<your-subdomain>.workers.dev/r/ABC234`.
 
 Each production build gets its own version id (the git commit), so players on an old version are told to reload. Deploy when nobody is playing, because open rooms restart on the new code.
 
