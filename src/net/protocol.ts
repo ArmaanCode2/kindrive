@@ -35,6 +35,47 @@ export const MAX_CLIENT_ID = 64;
 export const MAX_BUILD = 32;
 /** Server rejects (and may close on) control frames larger than this. */
 export const MAX_CONTROL_BYTES = 1024;
+
+// Shared validators: the server enforces them, the client uses the same ones so whatever it saves
+// and sends is accepted (a saved nickname the server rejects could never be fixed by a reload).
+/** Control, format (zero-width), surrogate, private-use and line/paragraph separator characters. */
+const NICK_STRIP = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/gu;
+const NICK_SPACES = /\s+/gu;
+const CLIENT_ID_CHARS = /^[A-Za-z0-9-]+$/;
+const BUILD_CHARS = /^[ -~]+$/;
+
+/** Strip invisible characters, collapse whitespace and trim. No length limit applied. */
+export function normalizeNickname(raw: string): string {
+  return raw.replace(NICK_STRIP, '').replace(NICK_SPACES, ' ').trim();
+}
+
+/**
+ * Server-side check: the normalized nickname if it has 1..MAX_NICKNAME code points, else null.
+ * Code points, so a client limiting by code points (Array.from) is never rejected.
+ */
+export function sanitizeNickname(raw: unknown): string | null {
+  if (typeof raw !== 'string' || raw.length > MAX_CONTROL_BYTES) return null;
+  const clean = normalizeNickname(raw);
+  let points = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const c = clean.charCodeAt(i);
+    if (c < 0xdc00 || c > 0xdfff) points++; // only paired low surrogates survive the strip
+  }
+  return points >= 1 && points <= MAX_NICKNAME ? clean : null;
+}
+
+/** Client-side: normalize and cut to MAX_NICKNAME code points ('' if nothing visible is left). */
+export function clampNickname(raw: string): string {
+  return Array.from(normalizeNickname(raw)).slice(0, MAX_NICKNAME).join('').trim();
+}
+
+export function isClientId(x: unknown): x is string {
+  return typeof x === 'string' && x.length <= MAX_CLIENT_ID && CLIENT_ID_CHARS.test(x);
+}
+
+export function isBuild(x: unknown): x is string {
+  return typeof x === 'string' && x.length <= MAX_BUILD && BUILD_CHARS.test(x);
+}
 /** Server drops car-state frames beyond this rate per socket. */
 export const MAX_CAR_STATES_PER_SECOND = 30;
 /** Server drops control messages beyond this rate per socket. */

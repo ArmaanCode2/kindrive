@@ -5,9 +5,9 @@
 // Expiries (driver grace, seat hold, hello timeout, empty-room TTL) are checked lazily at the start of
 // every event; nextDeadline() tells the adapter when to set an alarm for a room where nobody talks.
 import {
-  CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, MAX_BUILD, MAX_CAR_STATES_PER_SECOND,
-  MAX_CLIENT_ID, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_NICKNAME, MAX_PLAYERS, PROTOCOL_VERSION,
-  ROOM_CODE_PATTERN, SEAT_HOLD_MS, START_DELAY_MS,
+  CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, MAX_CAR_STATES_PER_SECOND,
+  MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_PLAYERS, PROTOCOL_VERSION,
+  ROOM_CODE_PATTERN, SEAT_HOLD_MS, START_DELAY_MS, isBuild, isClientId, sanitizeNickname,
 } from '../src/net/protocol';
 import type {
   ClientMessage, ErrorCode, PlayerInfo, PlayerStatus, RoomPhase, RoomSnapshot, RunInfo,
@@ -151,35 +151,7 @@ function tooBig(text: string): boolean {
   return text.length * 3 > MAX_CONTROL_BYTES && utf8Length(text) > MAX_CONTROL_BYTES;
 }
 
-/** Control, format, surrogate, private-use and line/paragraph separator characters. */
-const NICK_STRIP = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Zl}\p{Zp}]/gu;
-const NICK_SPACES = /\s+/gu;
-const CLIENT_ID = /^[A-Za-z0-9-]+$/;
-const BUILD = /^[\x20-\x7e]+$/;
-
-/**
- * Strips control and invisible formatting characters, then collapses whitespace and trims. Returns
- * null unless 1..MAX_NICKNAME code points remain (code points, so a client limiting by UTF-16 length
- * is never rejected).
- */
-export function sanitizeNickname(raw: unknown): string | null {
-  if (typeof raw !== 'string' || raw.length > MAX_CONTROL_BYTES) return null;
-  const clean = raw.replace(NICK_STRIP, '').replace(NICK_SPACES, ' ').trim();
-  let points = 0;
-  for (let i = 0; i < clean.length; i++) {
-    const c = clean.charCodeAt(i);
-    if (c < 0xdc00 || c > 0xdfff) points++; // only paired low surrogates survive the strip
-  }
-  return points >= 1 && points <= MAX_NICKNAME ? clean : null;
-}
-
-function isClientId(x: unknown): x is string {
-  return typeof x === 'string' && x.length <= MAX_CLIENT_ID && CLIENT_ID.test(x);
-}
-
-function isBuild(x: unknown): x is string {
-  return typeof x === 'string' && x.length <= MAX_BUILD && BUILD.test(x);
-}
+export { sanitizeNickname };
 
 export type ParseResult =
   | { ok: true; msg: ClientMessage }
