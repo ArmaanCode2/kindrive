@@ -2,7 +2,7 @@
 // localStorage) and the client id (a random UUID in sessionStorage, so a reload gets the same seat back).
 // Pure helpers; storage and randomness are passed in so they can be tested without a browser.
 import {
-  MAX_CLIENT_ID, MAX_NICKNAME, ROOM_CODE_PATTERN, ROOM_LINK_PREFIX, WS_PATH_PREFIX,
+  ROOM_CODE_PATTERN, ROOM_LINK_PREFIX, WS_PATH_PREFIX, clampNickname, isClientId,
 } from '../net/protocol';
 
 /** The part of Storage these helpers use (localStorage and sessionStorage both fit). */
@@ -37,9 +37,7 @@ export function wsUrl(loc: { protocol: string; host: string }, code: string): st
 
 /** Trim, collapse runs of whitespace, drop control characters, cap at MAX_NICKNAME characters. */
 export function cleanNickname(raw: string): string {
-  // eslint-disable-next-line no-control-regex
-  const visible = raw.replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
-  return Array.from(visible.replace(/\s+/g, ' ').trim()).slice(0, MAX_NICKNAME).join('').trim();
+  return clampNickname(raw);
 }
 
 export function loadNickname(store: KeyValueStore): string {
@@ -77,7 +75,7 @@ export function randomUuid(): string {
 export function getClientId(store: KeyValueStore, make: () => string = randomUuid): string {
   try {
     const saved = store.getItem(CLIENT_ID_KEY);
-    if (saved && saved.length <= MAX_CLIENT_ID) return saved;
+    if (isClientId(saved)) return saved;
     const id = make();
     store.setItem(CLIENT_ID_KEY, id);
     return id;
