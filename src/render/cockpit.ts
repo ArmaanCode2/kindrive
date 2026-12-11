@@ -274,6 +274,14 @@ export class Cockpit {
     this.display.update(s.now, kmh, gear, s.distanceKm);
   }
 
+  setMirrorTexture(tex: THREE.Texture): void {
+    for (const m of this.mirrorSurfaces) {
+      const mat = m.material as THREE.MeshBasicMaterial;
+      mat.map = tex;
+      mat.needsUpdate = true;
+    }
+  }
+
   /** Tint the unlit interior by the sky's ambient light so it matches the time of day. */
   setAmbient(color: THREE.Color): void {
     for (const m of this.materials) if (m.vertexColors) m.color.copy(color);

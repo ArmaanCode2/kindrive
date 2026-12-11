@@ -17,6 +17,8 @@ export interface FrameInput {
   cameraNext: boolean;
   restart: boolean;
   togglePerf: boolean;
+  /** F4: cycle the quality override Auto -> Low -> Mid -> High. */
+  cycleTier: boolean;
   /** True if a gamepad supplied analog input this frame. */
   analog: boolean;
 }
@@ -36,7 +38,7 @@ export class InputManager {
       if (e.repeat) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3'].includes(e.code)) e.preventDefault();
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'F4'].includes(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
@@ -68,6 +70,7 @@ export class InputManager {
       cameraNext: edge('KeyC'),
       restart: edge('KeyR'),
       togglePerf: edge('F3'),
+      cycleTier: edge('F4'),
       analog: false,
     };
     this.pressed.clear();

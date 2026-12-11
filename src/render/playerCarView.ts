@@ -45,6 +45,12 @@ export class PlayerCarView {
     }
   }
 
+  setShadows(cast: boolean): void {
+    this.root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.castShadow = cast;
+    });
+  }
+
   setVisible(v: boolean): void {
     this.root.visible = v;
   }

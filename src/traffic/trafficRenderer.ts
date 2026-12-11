@@ -11,7 +11,7 @@ const LOD_DISTANCE = 80;
 export class TrafficRenderer {
   private readonly meshes: THREE.InstancedMesh[][] = [];
   private readonly counts: number[][] = [];
-  private readonly blobs: THREE.InstancedMesh | null;
+  private readonly blobs: THREE.InstancedMesh;
   private blobCount = 0;
   private readonly m = new THREE.Matrix4();
   private readonly s = new THREE.Vector3(1, 1, 1);
@@ -43,19 +43,22 @@ export class TrafficRenderer {
       this.meshes.push(lods);
       this.counts.push([0, 0]);
     }
-    if (!shadows) {
-      const blobMat = new THREE.MeshBasicMaterial({
-        map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true,
-      });
-      const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-      this.blobs = new THREE.InstancedMesh(quad, blobMat, capacity + 4);
-      this.blobs.count = 0;
-      this.blobs.frustumCulled = false;
-      this.blobs.renderOrder = 1;
-      scene.add(this.blobs);
-    } else {
-      this.blobs = null;
-    }
+    const blobMat = new THREE.MeshBasicMaterial({
+      map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true,
+    });
+    const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+    this.blobs = new THREE.InstancedMesh(quad, blobMat, capacity + 4);
+    this.blobs.count = 0;
+    this.blobs.frustumCulled = false;
+    this.blobs.renderOrder = 1;
+    scene.add(this.blobs);
+    this.setShadows(shadows);
+  }
+
+  /** Shadow maps on: traffic casts real shadows and blobs hide. Off: blobs only. */
+  setShadows(shadows: boolean): void {
+    for (const lods of this.meshes) for (const im of lods) im.castShadow = shadows;
+    this.blobs.visible = !shadows;
   }
 
   begin(): void {
@@ -77,7 +80,7 @@ export class TrafficRenderer {
   }
 
   addBlob(pos: THREE.Vector3, rot: THREE.Quaternion, length: number, width: number): void {
-    if (!this.blobs || this.blobCount >= this.blobs.instanceMatrix.count) return;
+    if (!this.blobs.visible || this.blobCount >= this.blobs.instanceMatrix.count) return;
     const scale = this.s.set(width * 1.35, 1, length * 1.2);
     this.m.compose(pos, rot, scale);
     this.m.elements[13] += 0.03;
@@ -96,10 +99,8 @@ export class TrafficRenderer {
         }
       }
     }
-    if (this.blobs) {
-      this.blobs.count = this.blobCount;
-      if (this.blobCount > 0) this.blobs.instanceMatrix.needsUpdate = true;
-    }
+    this.blobs.count = this.blobCount;
+    if (this.blobCount > 0) this.blobs.instanceMatrix.needsUpdate = true;
   }
 
   drawn(): number {

@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { Governor } from '../src/render/governor';
+import { TIERS } from '../src/render/quality';
+import { chooseTierFromBenchmark, gpuTierHint } from '../src/render/tierDetect';
+
+describe('gpuTierHint', () => {
+  it('starts Intel UHD / HD graphics on Low', () => {
+    expect(gpuTierHint('ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00005917) Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('low');
+    expect(gpuTierHint('ANGLE (Intel, Intel(R) HD Graphics 530 Direct3D11 vs_5_0 ps_5_0)')).toBe('low');
+  });
+  it('starts Iris Xe and Radeon integrated graphics on Mid', () => {
+    expect(gpuTierHint('ANGLE (Intel, Intel(R) Iris(R) Xe Graphics (0x00009A49) Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('mid');
+    expect(gpuTierHint('ANGLE (AMD, AMD Radeon(TM) Graphics (0x00001636) Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('mid');
+  });
+  it('starts discrete GPUs on High', () => {
+    expect(gpuTierHint('ANGLE (NVIDIA, NVIDIA GeForce RTX 3050 Laptop GPU Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('high');
+    expect(gpuTierHint('ANGLE (AMD, AMD Radeon RX 6600 Direct3D11 vs_5_0 ps_5_0, D3D11)')).toBe('high');
+  });
+  it('uses Mid when the name is hidden or unknown', () => {
+    expect(gpuTierHint('')).toBe('mid');
+    expect(gpuTierHint('WebKit WebGL')).toBe('mid');
+  });
+  it('treats software renderers as Low', () => {
+    expect(gpuTierHint('ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)')).toBe('low');
+  });
+});
+
+describe('chooseTierFromBenchmark', () => {
+  it('drops a tier when the benchmark misses the start tier budget', () => {
+    expect(chooseTierFromBenchmark('mid', 22)).toBe('low'); // 60 fps budget is 16.7 ms
+    expect(chooseTierFromBenchmark('high', 20)).toBe('mid');
+  });
+  it('keeps the tier when the benchmark fits', () => {
+    expect(chooseTierFromBenchmark('mid', 12)).toBe('mid');
+    expect(chooseTierFromBenchmark('low', 30)).toBe('low');
+  });
+  it('raises Mid to High only with a lot of headroom', () => {
+    expect(chooseTierFromBenchmark('mid', 6)).toBe('high');
+    expect(chooseTierFromBenchmark('mid', 9)).toBe('mid');
+  });
+  it('never goes below Low', () => {
+    expect(chooseTierFromBenchmark('low', 80)).toBe('low');
+  });
+});
+
+describe('Governor', () => {
+  const feed = (g: Governor, frames: number, intervalMs: number, workMs: number, startMs = 0) => {
+    let t = startMs;
+    for (let i = 0; i < frames; i++) {
+      t += intervalMs;
+      g.sample(t, intervalMs, workMs);
+    }
+    return t;
+  };
+
+  it('lowers the render scale when frames take longer than the budget', () => {
+    const g = new Governor(TIERS.mid, true);
+    const start = g.scale;
+    feed(g, 120, 22, 21);
+    expect(g.scale).toBeLessThan(start);
+  });
+
+  it('never goes below the tier minimum', () => {
+    const g = new Governor(TIERS.low, true);
+    feed(g, 2000, 50, 48);
+    expect(g.scale).toBeGreaterThanOrEqual(TIERS.low.minRenderScale - 1e-9);
+  });
+
+  it('asks for a lower tier after sitting at the minimum while still over budget', () => {
+    const g = new Governor(TIERS.mid, true);
+    feed(g, 1500, 30, 29);
+    expect(g.suggestLowerTier).toBe(true);
+  });
+
+  it('raises the scale again when there is plenty of headroom', () => {
+    const g = new Governor(TIERS.mid, true);
+    const t = feed(g, 300, 25, 24);
+    const low = g.scale;
+    feed(g, 600, 16.7, 5, t);
+    expect(g.scale).toBeGreaterThan(low);
+    expect(g.scale).toBeLessThanOrEqual(TIERS.mid.maxRenderScale + 1e-9);
+  });
+
+  it('reads a steady half frame rate with low GPU work as Energy Saver, not overload', () => {
+    const g = new Governor(TIERS.mid, true);
+    const start = g.scale;
+    feed(g, 200, 33.3, 6);
+    expect(g.energySaverHint).toBe(true);
+    expect(g.scale).toBe(start);
+  });
+
+  it('without GPU timing, treats long frames as overload (cannot tell Energy Saver apart)', () => {
+    const g = new Governor(TIERS.mid, false);
+    const start = g.scale;
+    feed(g, 200, 33.3, 6);
+    expect(g.scale).toBeLessThan(start);
+  });
+});
