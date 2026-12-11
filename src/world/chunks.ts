@@ -72,6 +72,10 @@ export class ChunkManager {
     }
   }
 
+  setShadows(receive: boolean): void {
+    for (const c of this.chunks) c.roadMesh.receiveShadow = c.decorMesh.receiveShadow = receive;
+  }
+
   setAhead(metres: number): void {
     this.ahead = Math.min(metres, (MAX_CHUNKS - 2) * CHUNK.length);
   }

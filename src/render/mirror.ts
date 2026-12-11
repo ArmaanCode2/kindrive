@@ -1,40 +1,40 @@
 // Rear-view mirror. Low tier: a static painted texture (no extra render pass). Mid: a 256x72 render
 // target refreshed every 3rd frame. High: every frame. The mirror camera renders layer 0 only
-// (road, traffic, barriers); trees, lamps and the sky dome live on layer 1 and are skipped.
+// (road, traffic, barriers); trees, lamps and the sky dome live on the decor layer and are skipped.
 import * as THREE from 'three';
 import type { Tier } from './quality';
 
 const EYE = new THREE.Vector3(0.0, 0.72, 0.15);
 
 export class RearMirror {
-  readonly texture: THREE.Texture;
-  private readonly target: THREE.WebGLRenderTarget | null;
+  private readonly target = new THREE.WebGLRenderTarget(256, 72, { depthBuffer: true, stencilBuffer: false });
+  private readonly staticTexture = staticMirrorTexture();
   private readonly camera = new THREE.PerspectiveCamera(32, 256 / 72, 0.5, 260);
   private frame = 0;
+  private everyN = 0;
 
-  constructor(private everyN: number) {
-    if (everyN > 0) {
-      this.target = new THREE.WebGLRenderTarget(256, 72, { depthBuffer: true, stencilBuffer: false });
-      this.target.texture.colorSpace = THREE.SRGBColorSpace;
-      this.texture = this.target.texture;
-    } else {
-      this.target = null;
-      this.texture = staticMirrorTexture();
-    }
+  constructor(tier: Tier) {
+    this.target.texture.colorSpace = THREE.SRGBColorSpace;
     this.camera.layers.set(0);
+    this.setTier(tier);
   }
 
   get live(): boolean {
-    return this.target !== null;
+    return this.everyN > 0;
+  }
+
+  /** The texture the cockpit mirror should show for the current tier. */
+  get texture(): THREE.Texture {
+    return this.live ? this.target.texture : this.staticTexture;
   }
 
   setTier(tier: Tier): void {
-    this.everyN = this.target ? Math.max(1, tier.mirrorEveryNFrames || 3) : 0;
+    this.everyN = tier.mirrorEveryNFrames;
   }
 
   /** Render the view behind the car into the mirror texture when due. Returns true if it rendered. */
   update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, carPos: THREE.Vector3, carRot: THREE.Quaternion): boolean {
-    if (!this.target) return false;
+    if (!this.live) return false;
     this.frame++;
     if (this.frame % this.everyN !== 0) return false;
     // A camera looks down its -Z; the car faces +Z, so an unrotated camera in car space looks backward.

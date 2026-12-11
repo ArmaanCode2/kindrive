@@ -61,6 +61,25 @@ body {
   max-width: 420px;
 }
 
+.perf {
+  margin: 0;
+  padding: 8px 10px;
+  background: #0b0e12;
+  border: 1px solid #2a323d;
+  border-radius: 6px;
+  font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: #cfd8e3;
+}
+
+.notice {
+  max-width: 460px;
+  padding: 14px 16px;
+  background: #101419;
+  border: 1px solid #2a323d;
+  border-radius: 8px;
+  pointer-events: auto;
+}
+
 #overlay {
   position: fixed;
   left: 8px;
