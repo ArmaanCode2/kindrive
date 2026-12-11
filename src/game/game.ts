@@ -328,7 +328,7 @@ export class Game {
     // Render time: between the last two physics states, like the car (traffic and remote cars use it).
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
     if (session) {
-      session.afterSteps(si.handbrake, tRender);
+      session.afterSteps(tRender);
       this.runHud.setCountdown(session.driving ? countdownLabel(session.runMs()) : '');
     }
 

@@ -3,28 +3,14 @@ import { Simulation } from '../../src/game/simulation';
 import { newCarStateRecord } from '../../src/net/index';
 import { CAR_FLAG } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
-import { carFlags, fillCarState } from '../../tools/carState';
+import { fillCarState } from '../../src/game/carState';
 import { BotDriver, ROAD_SEED } from '../../tools/driver';
 
 beforeAll(async () => {
   await initPhysics();
 });
 
-describe('carFlags', () => {
-  it('is zero for a car simply driving', () => {
-    expect(carFlags(false, false, 0, 30, false, false)).toBe(0);
-  });
-
-  it('sets each flag from its source', () => {
-    expect(carFlags(true, true, 1, 5, false, false)).toBe(CAR_FLAG.PAUSED | CAR_FLAG.GHOST | CAR_FLAG.BRAKING);
-    expect(carFlags(false, true, 0, 30, false, false)).toBe(CAR_FLAG.GHOST);
-    expect(carFlags(false, false, 0, -2, false, false)).toBe(CAR_FLAG.REVERSING);
-    expect(carFlags(false, false, 0, 0, true, false)).toBe(CAR_FLAG.HANDBRAKE);
-    expect(carFlags(false, false, 0, 30, false, true)).toBe(CAR_FLAG.AIRBORNE);
-  });
-});
-
-describe('fillCarState', () => {
+describe('fillCarState (shared with the game) on a real simulation', () => {
   it('sends world z (physics z plus the floating origin), the run time and tick of the pose', () => {
     const sim = new Simulation(ROAD_SEED);
     sim.restartRun(77, 2);
@@ -35,7 +21,7 @@ describe('fillCarState', () => {
       sim.step(input);
     }
     const rec = newCarStateRecord();
-    fillCarState(sim, 2, false, rec);
+    fillCarState(sim.snapshot, 2, rec);
     const s = sim.snapshot;
     expect(s.originZ).toBeGreaterThan(0);
     expect(rec.playerId).toBe(2);
@@ -49,7 +35,8 @@ describe('fillCarState', () => {
     expect(rec.throttle).toBe(s.throttle);
     expect(rec.steer).toBeGreaterThanOrEqual(-1);
     expect(rec.steer).toBeLessThanOrEqual(1);
-    expect(Number.isFinite(rec.wy)).toBe(true);
+    const w = sim.car.body.angvel();
+    expect(rec.wy).toBeCloseTo(w.y, 9);
     expect(rec.flags & CAR_FLAG.PAUSED).toBe(0);
     sim.dispose();
   });
@@ -61,7 +48,7 @@ describe('fillCarState', () => {
     sim.setPaused(true);
     sim.step({ throttle: 1, brake: 0, steer: 0, handbrake: false });
     const rec = newCarStateRecord();
-    fillCarState(sim, 0, false, rec);
+    fillCarState(sim.snapshot, 0, rec);
     expect(rec.flags & CAR_FLAG.PAUSED).toBe(CAR_FLAG.PAUSED);
     expect(rec.flags & CAR_FLAG.GHOST).toBe(CAR_FLAG.GHOST);
     expect(rec.flags & CAR_FLAG.BRAKING).toBe(CAR_FLAG.BRAKING);

@@ -145,7 +145,7 @@ export class MultiplayerSession {
     const conn = this.conn;
     if (hidden && conn && conn.state === 'open' && this.driving) {
       // One last frame with the PAUSED flag, so the others stop extrapolating our car.
-      fillCarState(this.opts.host.snapshot, false, this.state.you, this.record);
+      fillCarState(this.opts.host.snapshot, this.state.you, this.record);
       conn.sendCarState(this.record);
     }
   }
@@ -195,14 +195,14 @@ export class MultiplayerSession {
   }
 
   /** After the physics steps. `renderRunSeconds` is the run time the frame is drawn at. */
-  afterSteps(handbrake: boolean, renderRunSeconds: number): void {
+  afterSteps(renderRunSeconds: number): void {
     const conn = this.conn;
     if (conn && this.driving) {
       const host = this.opts.host;
       const runMs = this.runMs();
       if (runMs >= 0) host.syncRunTime(runMs / 1000);
       if (conn.state === 'open' && this.schedule.due(this.localNow())) {
-        fillCarState(host.snapshot, handbrake, this.state.you, this.record);
+        fillCarState(host.snapshot, this.state.you, this.record);
         conn.sendCarState(this.record);
       }
     }

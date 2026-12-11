@@ -3,7 +3,6 @@
 // filter that keeps a previous run's late frames out of the remote car trackers. All allocation-free.
 import type { CarStateRecord } from '../net/contracts';
 import { CAR_FLAG } from '../net/protocol';
-import { PHYSICS_DT } from '../physics/physics';
 import type { SimSnapshot } from './snapshot';
 
 /** Below this forward speed (m/s) a pressed brake with no throttle means reverse in this car. */
@@ -12,8 +11,11 @@ const PEDAL_ON = 0.05;
 /** A sample this far ahead of the local run time must belong to an earlier, longer run. */
 const FUTURE_TOLERANCE_MS = 1000;
 
-/** CAR_FLAG bits for the current snapshot. AIRBORNE is not set: the snapshot has no wheel contact. */
-export function carFlags(s: SimSnapshot, handbrake: boolean): number {
+/**
+ * CAR_FLAG bits for the current snapshot. REVERSING follows the car's own rule (brake pressed below
+ * 1 m/s with no throttle drives backwards, see PlayerCar.prePhysics); otherwise a pressed brake is BRAKING.
+ */
+export function carFlags(s: SimSnapshot): number {
   let f = 0;
   if (s.paused) f |= CAR_FLAG.PAUSED;
   if (s.ghost) f |= CAR_FLAG.GHOST;
@@ -21,19 +23,19 @@ export function carFlags(s: SimSnapshot, handbrake: boolean): number {
     if (s.speed < REVERSE_BELOW && s.throttle < PEDAL_ON) f |= CAR_FLAG.REVERSING;
     else f |= CAR_FLAG.BRAKING;
   }
-  if (handbrake) f |= CAR_FLAG.HANDBRAKE;
+  if (s.handbrake) f |= CAR_FLAG.HANDBRAKE;
+  if (s.airborne) f |= CAR_FLAG.AIRBORNE;
   return f;
 }
 
 /**
  * Fill `out` with the car's newest physics state (carCurr, at snapshot run time) in world coordinates.
- * Angular velocity is derived from the rotation over the last step (carPrev -> carCurr), since the
- * snapshot does not carry it.
+ * The game and the headless bots both send through this, so bots test exactly what players send.
  */
-export function fillCarState(s: SimSnapshot, handbrake: boolean, slot: number, out: CarStateRecord): void {
-  const c = s.carCurr, p = s.carPrev;
+export function fillCarState(s: SimSnapshot, slot: number, out: CarStateRecord): void {
+  const c = s.carCurr;
   out.playerId = slot;
-  out.flags = carFlags(s, handbrake);
+  out.flags = carFlags(s);
   out.tick = s.tick & 0xffff;
   out.runMs = Math.max(0, Math.round(s.runTime * 1000));
   out.px = c.x;
@@ -41,16 +43,9 @@ export function fillCarState(s: SimSnapshot, handbrake: boolean, slot: number, o
   out.pz = c.z + s.originZ;
   out.qx = c.qx; out.qy = c.qy; out.qz = c.qz; out.qw = c.qw;
   out.vx = s.velocity.x; out.vy = s.velocity.y; out.vz = s.velocity.z;
-  // World-frame delta rotation d = curr * conj(prev); angular velocity = axis * angle / dt.
-  const dw = c.qw * p.qw + c.qx * p.qx + c.qy * p.qy + c.qz * p.qz;
-  let dx = -c.qw * p.qx + c.qx * p.qw - c.qy * p.qz + c.qz * p.qy;
-  let dy = -c.qw * p.qy + c.qx * p.qz + c.qy * p.qw - c.qz * p.qx;
-  let dz = -c.qw * p.qz - c.qx * p.qy + c.qy * p.qx + c.qz * p.qw;
-  if (dw < 0) { dx = -dx; dy = -dy; dz = -dz; } // short way round
-  const sinHalf = Math.sqrt(dx * dx + dy * dy + dz * dz);
-  const scale = sinHalf > 1e-9 ? (2 * Math.atan2(sinHalf, Math.abs(dw))) / sinHalf / PHYSICS_DT : 2 / PHYSICS_DT;
-  out.wx = dx * scale; out.wy = dy * scale; out.wz = dz * scale;
-  out.steer = s.steer;
+  const w = s.angularVelocity;
+  out.wx = w.x; out.wy = w.y; out.wz = w.z;
+  out.steer = Math.max(-1, Math.min(1, s.steer));
   out.throttle = s.throttle;
   out.brake = s.brake;
 }

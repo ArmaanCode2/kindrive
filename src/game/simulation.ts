@@ -234,6 +234,8 @@ export class Simulation {
     s.tick = this.tick;
     s.throttle = this.controls.throttle;
     s.brake = this.controls.brake;
+    s.handbrake = this.controls.handbrake;
+    s.airborne = car.airborneSeconds > 0;
     const pp = car.prevPos, pr = car.prevRot, cp = car.currPos, cr = car.currRot;
     s.carPrev.x = pp.x; s.carPrev.y = pp.y; s.carPrev.z = pp.z;
     s.carPrev.qx = pr.x; s.carPrev.qy = pr.y; s.carPrev.qz = pr.z; s.carPrev.qw = pr.w;
@@ -241,6 +243,8 @@ export class Simulation {
     s.carCurr.qx = cr.x; s.carCurr.qy = cr.y; s.carCurr.qz = cr.z; s.carCurr.qw = cr.w;
     const v = car.body.linvel(this.sv);
     s.velocity.x = v.x; s.velocity.y = v.y; s.velocity.z = v.z;
+    const w = car.body.angvel(this.sv);
+    s.angularVelocity.x = w.x; s.angularVelocity.y = w.y; s.angularVelocity.z = w.z;
     s.speed = car.speed;
     s.steer = this.controls.steer;
     const vc = car.vehicle;
