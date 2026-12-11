@@ -1563,7 +1563,7 @@ describe('storage write budget', () => {
       h.drive(500, [a, b]);
     }
     expect(a.closed).toBeNull();
-    expect(h.writes - w0 + h.setAlarms - a0).toBeLessThanOrEqual(66);
+    expect(h.writes - w0 + h.setAlarms - a0).toBeLessThanOrEqual(40); // measured: 31 saves + 4-5 alarms
   });
 
   it('8 drivers relaying at 20 Hz for a minute write nothing and set no alarm', () => {
@@ -1874,5 +1874,114 @@ describe('soft flags across hibernation', () => {
     h.advance(30_000);
     h.hibernate([a, b]);
     expect(h.room.nextDeadline()).toBe(hidAt + AWAY_AFTER_MS);
+  });
+});
+
+describe('review round 2: stale attachments, zombie sockets, per-room write bound', () => {
+  it('a run start and the return to the lobby refresh every attachment: no phantom ready after a wake', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    h.send(a, { t: 'ready', ready: true });
+    h.send(b, { t: 'ready', ready: true });
+    expect(h.room.snapshot()?.phase).toBe('running');
+    // Both stay silent (pings only) until they are out and the room is back in the lobby.
+    for (let i = 0; i < 25; i++) {
+      h.advance(1000);
+      h.send(a, { t: 'ping', t1: i });
+      h.send(b, { t: 'ping', t1: i });
+    }
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+    h.hibernate([a, b]);
+    expect(h.room.snapshot()?.players.map((p) => p.ready)).toEqual([false, false]);
+    h.join('c');
+    h.drop(b);
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+  });
+
+  it('a run start refreshes the attachments: no phantom ready during the run after a wake', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    h.send(a, { t: 'ready', ready: true });
+    h.send(b, { t: 'ready', ready: true });
+    h.hibernate([a, b]);
+    expect(h.room.snapshot()?.players.map((p) => p.ready)).toEqual([false, false]);
+  });
+
+  it('the return to the lobby refreshes the attachments: no phantom restart press after a wake', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    h.send(a, { t: 'restart', press: true });
+    for (let i = 0; i < 20; i++) { // both silent: out, then back to the lobby
+      h.advance(1000);
+      h.send(a, { t: 'ping', t1: i });
+      h.send(b, { t: 'ping', t1: i });
+    }
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+    h.hibernate([a, b]);
+    expect(h.room.snapshot()?.players.map((p) => p.restart)).toEqual([false, false]);
+  });
+
+  it('8 drivers falling silent and resuming every 5 s cost about half a write a second', () => {
+    const h = new Harness();
+    const socks = h.startRun(8);
+    h.toT0();
+    const w0 = h.writes;
+    const a0 = h.setAlarms;
+    for (let step = 0; step < 1200; step++) { // 60 s at 20 Hz; each driver sends one frame every 5.1 s
+      h.advance(1000 / CAR_STATE_HZ);
+      for (let i = 0; i < socks.length; i++) if ((step + i * 13) % 102 === 0) h.room.message(socks[i], frame());
+      h.sync();
+    }
+    expect(h.room.snapshot()?.players.some((p) => p.status === 'out')).toBe(false);
+    expect(h.writes - w0 + h.setAlarms - a0).toBeLessThanOrEqual(40);
+  });
+
+  it('canAccept() clears expired un-helloed sockets first, so zombies cannot lock a quiet room', () => {
+    const h = new Harness();
+    for (let i = 0; i < MAX_SOCKETS; i++) h.connect();
+    expect(h.room.canAccept()).toBe(false);
+    h.advance(HELLO_TIMEOUT_MS);
+    expect(h.room.canAccept()).toBe(true);
+    const s = h.join('late');
+    expect(s.last('welcome')?.you).toBe(0);
+  });
+
+  it('8 players toggling pause at the 2/s limit for a minute cost about a write a second for the room', () => {
+    const h = new Harness();
+    const socks = h.startRun(8);
+    h.toT0();
+    const w0 = h.writes;
+    const a0 = h.setAlarms;
+    for (let step = 0; step < 120; step++) {
+      for (let i = 0; i < socks.length; i++) h.send(socks[i], { t: 'pause', paused: (step + i) % 2 === 0 });
+      h.drive(500, socks);
+    }
+    expect(socks.every((s) => s.closed === null)).toBe(true);
+    expect(h.writes - w0 + h.setAlarms - a0).toBeLessThanOrEqual(40); // measured: 31 saves + 4-5 alarms
+  });
+
+  it('a hide survives a wake without a save: the grace still ends on time', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    h.drive(3000, [a, b]);
+    h.send(b, { t: 'pause', paused: true }); // saved at once: the last save is long ago
+    const w0 = h.writes;
+    h.advance(100);
+    h.send(b, { t: 'pause', paused: false }); // coalesced
+    h.advance(100);
+    h.send(a, { t: 'pause', paused: true }); // coalesced: not saved before the wake
+    const hidAt = h.t;
+    expect(h.writes).toBe(w0);
+    h.hibernate([a, b]);
+    expect(h.player(0)?.status).toBe('paused');
+    h.drive(hidAt + DRIVER_GRACE_MS - h.t - 50, [b]);
+    expect(h.player(0)?.status).toBe('paused');
+    expect(h.player(1)?.status).toBe('driving');
+    h.drive(100, [b]);
+    expect(h.player(0)?.status).toBe('out');
   });
 });
