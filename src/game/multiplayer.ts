@@ -177,6 +177,16 @@ export class MultiplayerSession {
       host.startRun(run.seed, this.state.you);
       this.appliedRunId = run.runId;
       this.schedule.reset();
+      const ms = this.runMs();
+      if (ms > 0) {
+        // A run already under way (reload, or applied late): jump to the shared time first, then
+        // pause and resume, so the car comes in as a ghost (RESUME_GHOST_MS, and until no traffic is
+        // near) instead of solid among traffic re-created at the new time.
+        host.setClockFrozen(false);
+        host.syncRunTime(ms / 1000);
+        host.setPaused(true);
+        host.setPaused(false);
+      }
     }
     const driving = this.driving;
     host.setClockFrozen(driving && this.runMs() < 0);

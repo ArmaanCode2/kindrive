@@ -74,14 +74,20 @@ class FakeHost implements RunHost {
   frozen = false;
   paused = false;
   readonly syncs: number[] = [];
+  /** Order of calls that change state (setPaused only when the value changes, like the simulation). */
+  readonly log: string[] = [];
   startRun(seed: number, slot: number): void {
     this.starts.push({ seed, slot });
+    this.log.push('start');
     this.paused = false; // the simulation's restartRun clears its paused state
-    this.frozen = false;
   }
   setClockFrozen(frozen: boolean): void { this.frozen = frozen; }
-  syncRunTime(seconds: number): void { this.syncs.push(seconds); }
+  syncRunTime(seconds: number): void {
+    this.syncs.push(seconds);
+    this.log.push(`sync ${seconds}`);
+  }
   setPaused(paused: boolean): void {
+    if (paused !== this.paused) this.log.push(`paused ${paused}`);
     this.paused = paused;
     this.snapshot.paused = paused;
     this.snapshot.ghost = paused;
@@ -244,6 +250,26 @@ describe('MultiplayerSession: run start, countdown and clock', () => {
     conn.clock.synced = true;
     frame(true);
     expect(host.starts).toHaveLength(1);
+  });
+
+  it('joining a run already under way (reload): jumps to the shared time, then comes in as a ghost', () => {
+    session.connect();
+    conn.setState('open');
+    // Reload 60 s into the run: the room held the seat and shows the driver paused.
+    conn.message({ t: 'welcome', you: 1, room: runRoom(1, serverNow - 60_000, ['driving', 'paused']), now: 0 });
+    frame();
+    expect(host.starts).toHaveLength(1);
+    // Clock first, then pause/resume, so the simulation's resume ghost (and its traffic clearance
+    // check) is measured from the snapped run time: the car is never solid inside traffic.
+    expect(host.log.slice(0, 4)).toEqual(['start', 'sync 60', 'paused true', 'paused false']);
+    expect(host.frozen).toBe(false);
+    expect(host.paused).toBe(false);
+  });
+
+  it('a run applied during its countdown starts solid, with no resume ghost', () => {
+    joinAndStartRun();
+    frame();
+    expect(host.log).toEqual(['start']); // no clock jump, no pause/resume
   });
 
   it('starts again on every new run (restart)', () => {
