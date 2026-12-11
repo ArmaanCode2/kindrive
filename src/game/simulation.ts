@@ -3,8 +3,13 @@
 // It does not import three.js, and the renderer reads only `snapshot` (plain numbers, see snapshot.ts),
 // never the Rapier bodies. Moving it into a Web Worker would still need a message layer that posts
 // the snapshot and receives input, but no change to the simulation itself.
+//
+// Multiplayer hooks: restartRun(seed, slot) starts a shared run; setClockFrozen holds the clock during
+// the countdown; syncRunTime keeps run time on the shared server clock (so every player's traffic
+// matches); setPaused brakes the car and makes it a ghost while the tab is hidden or offline.
 import { hashInts } from '../core/prng';
 import { smoothSteer } from '../input/steering';
+import { RESUME_GHOST_MS, spawnSlot } from '../net/protocol';
 import { PHYSICS_DT, PhysicsWorld } from '../physics/physics';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
 import { PlayerCar, type DriveControls } from '../vehicle/playerCar';
@@ -19,6 +24,12 @@ export const START_LANE = 1;
 /** Physics body origin height above the road at rest. */
 export const BODY_ORIGIN_HEIGHT = 0.57;
 const PLAYER_HALF_LENGTH = 2.2;
+/** Run-clock drift larger than this is snapped; smaller drift is slewed. */
+const CLOCK_SNAP_SECONDS = 0.25;
+/** Largest slew applied per syncRunTime call (about 0.12 s per second at 60 calls a second). */
+const CLOCK_SLEW_SECONDS = 0.002;
+/** A ghost only turns solid again once no traffic body is this close (metres). */
+const GHOST_CLEARANCE = 6;
 
 export interface SimInput {
   throttle: number;
@@ -44,6 +55,12 @@ export class Simulation {
   /** Duration of the most recent physics step in ms (collision streaming excluded). */
   lastStepMs = 0;
   private runCount = 0;
+  private tick = 0;
+  private clockFrozen = false;
+  private paused = false;
+  private ghost = false;
+  /** Run time until which the car stays a ghost after resuming. */
+  private ghostUntil = -Infinity;
   private readonly controls: DriveControls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   // Scratch objects for Rapier getters, so the 60 Hz step does not allocate.
   private readonly sp = { x: 0, y: 0, z: 0 };
@@ -52,7 +69,7 @@ export class Simulation {
   constructor(readonly seed: number) {
     this.road = new Road(seed);
     this.colliders = new ColliderStreamer(this.road, this.physics);
-    const { pos, rot } = this.startPose();
+    const { pos, rot } = this.startPose(0);
     this.colliders.update(START_Z);
     this.car = new PlayerCar(this.physics, pos, rot);
     this.traffic = new TrafficPhysics(this.physics, this.road);
@@ -74,6 +91,41 @@ export class Simulation {
     this.colliders.update(this.worldZ(), 1);
   }
 
+  /** Countdown: while frozen, steps do not advance the run clock and the car is held. */
+  setClockFrozen(frozen: boolean): void {
+    this.clockFrozen = frozen;
+    this.snapshot.frozen = frozen;
+  }
+
+  /**
+   * Keep the run clock on the shared session clock (seconds since the run's t0). Drift under
+   * CLOCK_SNAP_SECONDS is slewed a little each call; larger drift snaps, and scheduled traffic bodies
+   * are re-created at their new poses (moving kinematic bodies across a jump would fling them).
+   * Ignored while the clock is frozen.
+   */
+  syncRunTime(targetSeconds: number): void {
+    if (this.clockFrozen || !Number.isFinite(targetSeconds)) return;
+    const diff = targetSeconds - this.runTime;
+    if (Math.abs(diff) > CLOCK_SNAP_SECONDS) {
+      this.runTime = targetSeconds;
+      this.traffic.resetBubble();
+    } else {
+      this.runTime += Math.max(-CLOCK_SLEW_SECONDS, Math.min(CLOCK_SLEW_SECONDS, diff));
+    }
+  }
+
+  /**
+   * Paused (tab hidden or connection lost): the car brakes to a stop whatever the input and is a ghost
+   * to traffic. After resuming it stays a ghost for RESUME_GHOST_MS, and until no traffic is near.
+   */
+  setPaused(paused: boolean): void {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    if (!paused) this.ghostUntil = this.runTime + RESUME_GHOST_MS / 1000;
+    this.updateGhost();
+    this.snapshot.paused = paused;
+  }
+
   /**
    * Advance one fixed 1/60 s step. If the car has gone far from the floating origin, the origin is
    * shifted inside the step: after the wheel raycasts (which see a consistent world) and before
@@ -84,14 +136,25 @@ export class Simulation {
     this.maintain();
     const t0 = performance.now();
     const c = this.controls;
-    c.throttle = input.throttle;
-    c.brake = input.brake;
-    c.handbrake = input.handbrake;
-    c.steer = input.analog ? input.steer : smoothSteer(c.steer, input.steer, PHYSICS_DT, this.car.speed);
+    if (this.clockFrozen || this.paused) {
+      // Held: brake while moving; below 1 m/s use the handbrake instead, because pressing brake that
+      // slowly means reverse in this car. The car's own hold-still brake does the rest.
+      c.throttle = 0;
+      const moving = this.car.speed > 1;
+      c.brake = moving ? 1 : 0;
+      c.handbrake = !moving;
+      c.steer = smoothSteer(c.steer, 0, PHYSICS_DT, this.car.speed);
+    } else {
+      c.throttle = input.throttle;
+      c.brake = input.brake;
+      c.handbrake = input.handbrake;
+      c.steer = input.analog ? input.steer : smoothSteer(c.steer, input.steer, PHYSICS_DT, this.car.speed);
+    }
+    const tNext = this.clockFrozen ? this.runTime : this.runTime + PHYSICS_DT;
 
     const p = this.car.body.translation(this.sp);
     const v = this.car.body.linvel(this.sv);
-    this.traffic.preStep(this.trafficSeed, this.runTime + PHYSICS_DT, PHYSICS_DT, this.worldZ(), p, v, PLAYER_HALF_LENGTH);
+    this.traffic.preStep(this.trafficSeed, tNext, PHYSICS_DT, this.worldZ(), p, v, PLAYER_HALF_LENGTH, !this.ghost);
     this.car.prePhysics(c, PHYSICS_DT);
     this.lastShift = 0;
     if (Math.abs(this.car.currPos.z) >= REBASE_DISTANCE) {
@@ -106,7 +169,9 @@ export class Simulation {
     this.physics.step();
     this.car.postPhysics();
     this.traffic.postStep(this.car.chassis);
-    this.runTime += PHYSICS_DT;
+    this.runTime = tNext;
+    this.tick = (this.tick + 1) & 0xffff;
+    this.updateGhost();
     this.lastStepMs = performance.now() - t0;
     this.fillSnapshot();
   }
@@ -118,18 +183,27 @@ export class Simulation {
     return s;
   }
 
-  /** Start a new run: new traffic seed, car back at the start, clock at zero. */
+  /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. */
   restart(): void {
+    this.runCount++;
+    this.restartRun(hashInts(this.seed, this.runCount), 0);
+  }
+
+  /** Start a run with a given traffic seed from spawn slot 0..7 (multiplayer: from the server's run). */
+  restartRun(trafficSeed: number, slot: number): void {
     this.traffic.clear();
     this.physics.originZ = 0;
     this.colliders.rebase();
     this.colliders.update(START_Z);
-    const { pos, rot } = this.startPose();
+    const { pos, rot } = this.startPose(slot);
     this.car.resetTo(pos, rot);
     this.controls.steer = 0;
     this.runTime = 0;
-    this.runCount++;
-    this.trafficSeed = hashInts(this.seed, this.runCount);
+    this.trafficSeed = trafficSeed >>> 0;
+    this.paused = false;
+    this.ghostUntil = -Infinity;
+    this.updateGhost();
+    this.snapshot.paused = false;
     this.snapshot.pendingShift = 0;
     this.fillSnapshot();
   }
@@ -138,11 +212,28 @@ export class Simulation {
     this.physics.dispose();
   }
 
+  private updateGhost(): void {
+    let ghost = this.paused || this.runTime < this.ghostUntil;
+    if (!ghost && this.ghost) {
+      // Turning solid inside a traffic car would fling both apart: wait until the way is clear.
+      const t = this.car.currPos;
+      ghost = this.traffic.anyNear(t.x, t.z, GHOST_CLEARANCE);
+    }
+    if (ghost !== this.ghost) {
+      this.ghost = ghost;
+      this.car.setGhost(ghost);
+    }
+    this.snapshot.ghost = ghost;
+  }
+
   private fillSnapshot(): void {
     const s = this.snapshot;
     const car = this.car;
     s.runTime = this.runTime;
     s.originZ = this.physics.originZ;
+    s.tick = this.tick;
+    s.throttle = this.controls.throttle;
+    s.brake = this.controls.brake;
     const pp = car.prevPos, pr = car.prevRot, cp = car.currPos, cr = car.currRot;
     s.carPrev.x = pp.x; s.carPrev.y = pp.y; s.carPrev.z = pp.z;
     s.carPrev.qx = pr.x; s.carPrev.qy = pr.y; s.carPrev.qz = pr.z; s.carPrev.qw = pr.w;
@@ -177,9 +268,11 @@ export class Simulation {
     s.wreckCount = n;
   }
 
-  private startPose(): { pos: { x: number; y: number; z: number }; rot: { x: number; y: number; z: number; w: number } } {
-    const p = this.road.pointAt(START_Z, ROAD.laneOffset(START_LANE, -1));
-    const t = this.road.tangent(START_Z);
+  private startPose(slot: number): { pos: { x: number; y: number; z: number }; rot: { x: number; y: number; z: number; w: number } } {
+    const { lane, zOffset } = slot === 0 ? { lane: START_LANE, zOffset: 0 } : spawnSlot(slot);
+    const z = START_Z + zOffset;
+    const p = this.road.pointAt(z, ROAD.laneOffset(lane, -1));
+    const t = this.road.tangent(z);
     const yaw = Math.atan2(t.x, t.z);
     return {
       // Just above the resting height, so the wheel rays reach the road on the first step.

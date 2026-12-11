@@ -102,7 +102,8 @@ export class TrafficPhysics {
    * despawn wrecks. playerZ is world z; player position/velocity are in physics coordinates.
    */
   preStep(seed: number, tNext: number, dt: number, playerWorldZ: number,
-    playerPos: { x: number; y: number; z: number }, playerVel: { x: number; y: number; z: number }, playerHalfLength: number): void {
+    playerPos: { x: number; y: number; z: number }, playerVel: { x: number; y: number; z: number }, playerHalfLength: number,
+    promote = true): void {
     for (const e of this.entries.values()) e.seen = false;
     const n = carsInRange(seed, tNext, playerWorldZ - BUBBLE_BEHIND, playerWorldZ + BUBBLE_AHEAD, this.cars, OUR_LANE_INDEXES);
 
@@ -121,7 +122,7 @@ export class TrafficPhysics {
         e.body.setNextKinematicRotation({ x: target.qx, y: target.qy, z: target.qz, w: target.qw });
         const ext = MODELS[e.model].length / 2 + playerHalfLength;
         const vx = this.tan.x * car.velocity, vz = this.tan.z * car.velocity;
-        if (shouldPromote(target.x - playerPos.x, target.z - playerPos.z, vx - playerVel.x, vz - playerVel.z, ext)) {
+        if (promote && shouldPromote(target.x - playerPos.x, target.z - playerPos.z, vx - playerVel.x, vz - playerVel.z, ext)) {
           this.promote(e, vx, vz);
         }
       } else if (e.mode === 'promoted') {
@@ -183,6 +184,26 @@ export class TrafficPhysics {
       e.prev.z += dz;
       e.curr.z += dz;
     }
+  }
+
+  /**
+   * Release every scheduled (non-wreck) body so it is re-created at its current pose next step. Used
+   * when the run clock jumps: moving a kinematic body across the jump would give it a huge velocity.
+   * Wrecks and the set of removed cars are kept.
+   */
+  resetBubble(): void {
+    this.scratch.length = 0;
+    for (const e of this.entries.values()) if (e.mode !== 'hit') this.scratch.push(e);
+    for (const e of this.scratch) this.release(e);
+  }
+
+  /** Whether any traffic body is within `radius` metres (horizontally) of the point. */
+  anyNear(x: number, z: number, radius: number): boolean {
+    for (const e of this.entries.values()) {
+      const dx = e.curr.x - x, dz = e.curr.z - z;
+      if (dx * dx + dz * dz < radius * radius) return true;
+    }
+    return false;
   }
 
   /** New run: release every body and forget which cars were hit. */
