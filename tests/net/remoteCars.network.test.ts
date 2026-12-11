@@ -131,8 +131,28 @@ function buildPackets(sc: Scenario, car: SyntheticCar, rng: Rng, durationMs: num
   return { packets, stalls };
 }
 
+/** How the viewer draws: its frame rate, occasional long frames, and tab hides (no frames at all). */
+interface Viewer {
+  fps: number;
+  /** Chance per frame of a hitch: a frame of 28-80 ms. */
+  hitchChance: number;
+  /** Hide the viewer's tab for 5 s every 20 s (no sample() calls; samples keep arriving). */
+  hides: boolean;
+}
+
+const SMOOTH_60: Viewer = { fps: 60, hitchChance: 0, hides: false };
+
+/** The bot harness's gate: a frame's displacement minus the car's own reported motion. */
+const RESIDUAL_LIMIT = 0.9;
+
 interface Result {
   maxJump: number;
+  /**
+   * Largest |drawn(n) - drawn(n-1) - (v(n-1) + v(n)) / 2 * dt| over consecutive frames, v being the
+   * velocity sample() reports and dt the viewer's frame interval (the first frame after a hide, where
+   * the tracker may snap, is left out).
+   */
+  maxResidual: number;
   /** p95 position error outside stalls, glides and the second after them (NaN if there is no such frame). */
   p95Error: number;
   /** p95 position error over every frame. */
@@ -142,8 +162,9 @@ interface Result {
   staleFraction: number;
 }
 
-function run(sc: Scenario, durationMs = 120_000): Result {
+function run(sc: Scenario, durationMs = 120_000, viewer: Viewer = SMOOTH_60): Result {
   const rng = new Rng(sc.seed);
+  const frameRng = new Rng(sc.seed * 7 + viewer.fps);
   const car = new SyntheticCar(rng, durationMs, sc.speed);
   const { packets, stalls } = buildPackets(sc, car, rng, durationMs);
   const tracker = createRemoteCarTracker();
@@ -152,12 +173,16 @@ function run(sc: Scenario, durationMs = 120_000): Result {
   const pose: RemotePose = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, steer: 0, flags: 0, stale: false };
   let next = 0;
   let prevX = 0, prevY = 0, prevZ = 0, hasPrev = false;
+  let prevVx = 0, prevVy = 0, prevVz = 0, prevNow = 0, maxResidual = 0;
   let maxJump = 0, maxSteadyError = 0, maxRecoveredError = 0, staleFrames = 0, frames = 0;
   let lastDisturbance = -Infinity;
   const errors: number[] = [];
   const allErrors: number[] = [];
-  for (let f = 0; f * FRAME_MS <= durationMs; f++) {
-    const now = f * FRAME_MS;
+  for (let now = 0; now <= durationMs;) {
+    const frameMs = viewer.hitchChance > 0 && frameRng.next() < viewer.hitchChance
+      ? frameRng.range(28, 80) : 1000 / viewer.fps;
+    now += frameMs;
+    const hidden = viewer.hides && now % 20000 >= 10000 && now % 20000 < 15000;
     // The newest sample is past the extrapolation cap (the car is gliding) even if a fresh one arrives
     // this very frame: that frame's catch-up is a disturbance too.
     if (now - tracker.lastRunMs > MAX_EXTRAPOLATION_MS) lastDisturbance = now;
@@ -166,13 +191,23 @@ function run(sc: Scenario, durationMs = 120_000): Result {
       tracker.push(rec);
       next++;
     }
+    if (hidden) {
+      hasPrev = false;
+      continue;
+    }
     if (!tracker.sample(now, pose)) continue;
     frames++;
     if (pose.stale) staleFrames++;
     if (hasPrev) {
       maxJump = Math.max(maxJump, Math.hypot(pose.px - prevX, pose.py - prevY, pose.pz - prevZ));
+      const dt = (now - prevNow) / 1000;
+      maxResidual = Math.max(maxResidual, Math.hypot(
+        pose.px - prevX - 0.5 * (prevVx + pose.vx) * dt,
+        pose.py - prevY - 0.5 * (prevVy + pose.vy) * dt,
+        pose.pz - prevZ - 0.5 * (prevVz + pose.vz) * dt));
     }
     prevX = pose.px; prevY = pose.py; prevZ = pose.pz; hasPrev = true;
+    prevVx = pose.vx; prevVy = pose.vy; prevVz = pose.vz; prevNow = now;
     car.state(now, truth);
     const err = Math.hypot(pose.px - truth.px, pose.py - truth.py, pose.pz - truth.pz);
     // During a stall, while the car is gliding (a stall, or drops on top of a long delay), and for a
@@ -192,6 +227,7 @@ function run(sc: Scenario, durationMs = 120_000): Result {
   allErrors.sort((a, b) => a - b);
   return {
     maxJump,
+    maxResidual,
     p95Error: errors.length ? errors[Math.floor(errors.length * 0.95)] : NaN,
     p95AllError: allErrors[Math.floor(allErrors.length * 0.95)],
     maxSteadyError,
@@ -225,7 +261,7 @@ const twoSided: Scenario[] = [
 ];
 
 function describeResult(name: string, r: Result): string {
-  return `[${name}] max jump ${r.maxJump.toFixed(3)} m, p95 error ${r.p95Error.toFixed(3)} m (all frames ${r.p95AllError.toFixed(3)} m), ` +
+  return `[${name}] max jump ${r.maxJump.toFixed(3)} m, max residual ${r.maxResidual.toFixed(3)} m, p95 error ${r.p95Error.toFixed(3)} m (all frames ${r.p95AllError.toFixed(3)} m), ` +
     `max steady error ${r.maxSteadyError.toFixed(3)} m, max error 1 s after a stall ${r.maxRecoveredError.toFixed(3)} m, ` +
     `stale ${(100 * r.staleFraction).toFixed(1)}% of frames`;
 }
@@ -236,6 +272,7 @@ describe('RemoteCarTracker over a bad network (40 m/s, lane changes)', () => {
       const r = run(sc);
       console.log(describeResult(sc.name, r));
       expect(r.maxJump).toBeLessThanOrEqual(1);
+      expect(r.maxResidual).toBeLessThanOrEqual(RESIDUAL_LIMIT);
       // A frozen or lagging tracker would pass the jump test; it must also be where the car is.
       expect(r.p95Error).toBeLessThan(0.15);
       expect(r.p95Error).toBeLessThan(sc.p95Baseline! * 1.2);
@@ -252,10 +289,47 @@ describe('RemoteCarTracker with both ends on bad links (one-way latency up to ~7
       const r = run(sc);
       console.log(describeResult(sc.name, r));
       expect(r.maxJump).toBeLessThanOrEqual(1);
+      expect(r.maxResidual).toBeLessThanOrEqual(RESIDUAL_LIMIT);
       // The car is often stale here, so it lags; but it still follows the car.
       expect(r.p95AllError).toBeLessThan(sc.links[0] === botSide ? 5 : 15);
     });
   }
+});
+
+/** Viewers as in the bot run: a 15 fps one, a 60 fps one with hitches, and ones that hide their tab. */
+const viewers: [string, Viewer][] = [
+  ['15 fps', { fps: 15, hitchChance: 0, hides: false }],
+  ['60 fps with 28-80 ms hitches', { fps: 60, hitchChance: 0.03, hides: false }],
+  ['60 fps, hiding 5 s in every 20 s', { fps: 60, hitchChance: 0.01, hides: true }],
+  ['15 fps, hiding 5 s in every 20 s', { fps: 15, hitchChance: 0, hides: true }],
+];
+
+const viewerScenarios: Scenario[] = [
+  { name: 'two-sided 2 x (300 +-100 ms), 50 m/s', seed: 21, speed: 50, links: [badSide, badSide], inOrder: true, duplicates: 0 },
+  { name: 'two-sided 2 x (150 +-50 ms), 50 m/s', seed: 22, speed: 50, links: [botSide, botSide], inOrder: true, duplicates: 0 },
+  { name: 'two-sided 2 x (300 +-100 ms), 32 m/s', seed: 23, speed: 32, links: [badSide, badSide], inOrder: true, duplicates: 0 },
+  { name: '150 ms, 50 m/s', seed: 24, speed: 50, links: oneLink(150), inOrder: true, duplicates: 0 },
+];
+
+describe('RemoteCarTracker: the drawn car never moves more than 0.9 m off its own reported motion per frame', () => {
+  for (const [vname, viewer] of viewers) {
+    for (const sc of viewerScenarios) {
+      it(`${sc.name}, viewer ${vname}`, () => {
+        const r = run(sc, 120_000, viewer);
+        console.log(describeResult(`${sc.name}, ${vname}`, r));
+        expect(r.maxResidual).toBeLessThanOrEqual(RESIDUAL_LIMIT + 1e-9);
+      });
+    }
+  }
+
+  it('keeps the one-link accuracy at 15 fps', () => {
+    const r = run(scenarios[2], 120_000, viewers[0][1]);
+    console.log(describeResult('150 ms, 15 fps', r));
+    expect(r.maxResidual).toBeLessThanOrEqual(RESIDUAL_LIMIT + 1e-9);
+    // Every frame counts here (at 15 fps the 'steady' classification above rarely applies); at 60 fps
+    // the same profile's all-frames p95 is 0.12 m.
+    expect(r.p95AllError).toBeLessThan(0.25);
+  });
 });
 
 /** A car at 35 m/s that pauses (tab hidden) at pauseMs and brakes to a stop at 8 m/s^2. */
