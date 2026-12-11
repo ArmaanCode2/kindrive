@@ -8,6 +8,20 @@
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
+    <!-- Shown until the game starts (main.ts removes it). Inline styles so it appears before any CSS or JS
+         arrives; the second line fades in after 20 s for slow connections. -->
+    <style>
+      #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 10px; background: #0d1014; color: #e8eaed; font: 15px/1.4 system-ui, sans-serif; text-align: center; z-index: 100; }
+      #boot b { font-size: 22px; }
+      #boot span { opacity: 0; max-width: 340px; color: #9aa3ad; animation: boot-slow 0.4s ease 20s forwards; }
+      @keyframes boot-slow { to { opacity: 1; } }
+    </style>
+    <div id="boot">
+      <b>KinDrive</b>
+      <div>Loading the game (about 2 MB)…</div>
+      <span>Still loading. On a slow connection this can take a minute. If nothing changes, reload the page.</span>
+    </div>
     <div id="app"></div>
     <div id="hud"></div>
     <div id="run"></div>

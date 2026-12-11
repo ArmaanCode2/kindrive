@@ -33,7 +33,9 @@ function saveOverride(choice: TierName | 'auto'): void {
   }
 }
 
+/** Show a message over the game; also takes down the loading screen so the message is visible. */
 function notice(html: string): HTMLDivElement {
+  document.getElementById('boot')?.remove();
   const el = document.createElement('div');
   el.className = 'notice';
   el.innerHTML = html;
@@ -83,6 +85,7 @@ async function boot(): Promise<void> {
   // Start menu (or the join flow for /r/CODE). ?solo skips the menu and drives straight away.
   const app = new App(game, document.getElementById('ui')!);
   app.start(params.has('solo'));
+  document.getElementById('boot')?.remove();
   const debug = window as unknown as { __game: Game; __app: App };
   debug.__game = game;
   debug.__app = app;
@@ -102,4 +105,8 @@ async function boot(): Promise<void> {
   }
 }
 
-void boot();
+boot().catch((err: unknown) => {
+  // Without this, a startup failure would leave the loading screen up forever.
+  notice('KinDrive could not start. Reload the page; if it keeps happening, try an up-to-date Chrome, Edge or Firefox.');
+  console.error(err);
+});
