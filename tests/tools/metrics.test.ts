@@ -59,6 +59,17 @@ describe('JumpMeter', () => {
     expect(m.overLimit).toBe(1);
   });
 
+  it("allows for the viewer's designed clock slew but counts a jump of the viewer's run clock", () => {
+    const m = new JumpMeter(1);
+    // 15 fps viewer whose run clock runs 10% fast (slewing): the car moves with the run time drawn.
+    for (let i = 0; i < 60; i++) m.observe(pose((50 * i * 73.3) / 1000, 50), i * 73.3, 1, true, i * 66.7);
+    expect(m.maxResidual).toBeLessThan(0.01);
+    // Then the viewer's clock snaps 250 ms in one frame: the car is seen to jump 12.5 m.
+    m.observe(pose((50 * (59 * 73.3 + 66.7 + 250)) / 1000, 50), 59 * 73.3 + 66.7 + 250, 1, true, 60 * 66.7);
+    expect(m.maxResidual).toBeCloseTo(12.5, 1);
+    expect(m.overLimit).toBe(1);
+  });
+
   it('adds up stale time only for frames flagged stale while counting is on', () => {
     const m = new JumpMeter();
     m.observe(pose(0, 0, true), 0, 1, true);
