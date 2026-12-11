@@ -36,8 +36,8 @@ describe('joining a run in progress with the real simulation', () => {
     const room: RoomSnapshot = {
       code: 'ABC234', phase: 'running', build: BUILD_ID, run: { runId: 3, seed: 777, t0: serverNow - 60_000 },
       players: [
-        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true },
-        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false },
+        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false },
+        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false },
       ],
     };
     events!.onStateChange('open');

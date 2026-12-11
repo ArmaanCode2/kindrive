@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRoomConnection, HANDSHAKE_TIMEOUT_MS, LIVENESS_TIMEOUT_MS } from '../../src/net/connection';
+import {
+  createRoomConnection, HANDSHAKE_TIMEOUT_MS, LIVENESS_TIMEOUT_MS, RETRY_HANDSHAKE_TIMEOUT_MS,
+} from '../../src/net/connection';
 import { decodeCarState, encodeCarState, newCarStateRecord } from '../../src/net/codec';
 import { withFaults } from '../../src/net/faults';
 import {
-  BUILD_ID, CAR_STATE_BYTES, CLOSE_CODES, PING_BURST, PING_BURST_SPACING_MS, PING_INTERVAL_MS, PROTOCOL_VERSION,
+  BUILD_ID, CAR_STATE_BYTES, CLOSE_CODES, DRIVER_GRACE_MS, PING_BURST, PING_BURST_SPACING_MS, PING_INTERVAL_MS, PROTOCOL_VERSION,
   SEAT_HOLD_MS, type ErrorCode, type RoomSnapshot, type ServerMessage,
 } from '../../src/net/protocol';
 import type { CarStateRecord, ConnectionState, RoomConnectionOptions } from '../../src/net/contracts';
@@ -52,7 +54,7 @@ const SERVER_EPOCH = 1_700_000_000_000;
 function snapshot(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
     code: 'ABC234', phase: 'lobby', run: null, build: BUILD_ID,
-    players: [{ id: 2, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true }],
+    players: [{ id: 2, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false }],
     ...over,
   };
 }
@@ -281,7 +283,7 @@ describe('RoomConnection', () => {
     expect(ws.sentJson()).toEqual([HELLO]);
   });
 
-  it('reconnects with backoff 1, 2, 4, 8... s for up to the seat hold, re-sending the same hello', () => {
+  it('retries every 2 s within the driver grace, then every 8 s for up to the seat hold, re-sending the same hello', () => {
     const s = setup();
     const first = join(s);
     s.timers.advance(500);
@@ -301,11 +303,80 @@ describe('RoomConnection', () => {
       expect(ws.sentJson()[0]).toEqual(HELLO); // same clientId: the server gives the slot back
       ws.serverClose(1006); // fails before the welcome
     }
-    expect(attempts).toEqual([1000, 3000, 7000, 15000, 31000, SEAT_HOLD_MS]);
+    // Back within the 15 s driver grace means the car carries on, so retry often while that is possible.
+    expect(attempts).toEqual([1000, 3000, 5000, 7000, 9000, 11000, 13000, 15000, 23000, 31000, 39000, 47000, 55000, SEAT_HOLD_MS]);
+    expect(attempts.filter((a) => a <= DRIVER_GRACE_MS).length).toBe(8);
     expect(s.conn.state).toBe('closed');
     expect(s.log.fatals).toEqual([]);
     s.timers.advance(5 * SEAT_HOLD_MS);
     expect(FakeWebSocket.instances).toHaveLength(1 + attempts.length);
+  });
+
+  it(`gives a reconnect attempt only ${RETRY_HANDSHAKE_TIMEOUT_MS} ms to be welcomed`, () => {
+    const s = setup();
+    join(s).serverClose(1006);
+    s.timers.advance(1000);
+    const hung = FakeWebSocket.last(); // never opens (dropped SYNs)
+    const count = FakeWebSocket.instances.length;
+    s.timers.advance(RETRY_HANDSHAKE_TIMEOUT_MS - 1);
+    expect(FakeWebSocket.instances).toHaveLength(count);
+    s.timers.advance(1);
+    expect(hung.closeCalls).toHaveLength(1);
+    s.timers.advance(2000);
+    expect(FakeWebSocket.instances).toHaveLength(count + 1);
+  });
+
+  describe('retries at once when the network or the tab comes back', () => {
+    let win: EventTarget;
+    let doc: EventTarget & { visibilityState: string };
+    beforeEach(() => {
+      win = new EventTarget();
+      doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+      vi.stubGlobal('addEventListener', win.addEventListener.bind(win));
+      vi.stubGlobal('removeEventListener', win.removeEventListener.bind(win));
+      vi.stubGlobal('document', doc);
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('on the online event, while waiting to reconnect', () => {
+      const s = setup();
+      join(s).serverClose(1006);
+      s.timers.advance(1000);
+      FakeWebSocket.last().serverClose(1006); // next attempt is 2 s away
+      const count = FakeWebSocket.instances.length;
+      s.timers.advance(300);
+      win.dispatchEvent(new Event('online'));
+      expect(FakeWebSocket.instances).toHaveLength(count + 1);
+      s.timers.advance(5000); // the cancelled timer does not open a second socket
+      expect(FakeWebSocket.instances).toHaveLength(count + 1);
+    });
+
+    it('when the tab becomes visible, but not when it is hidden or while a socket is connecting', () => {
+      const s = setup();
+      join(s).serverClose(1006);
+      const count = FakeWebSocket.instances.length;
+      doc.visibilityState = 'hidden';
+      doc.dispatchEvent(new Event('visibilitychange'));
+      expect(FakeWebSocket.instances).toHaveLength(count);
+      doc.visibilityState = 'visible';
+      doc.dispatchEvent(new Event('visibilitychange'));
+      expect(FakeWebSocket.instances).toHaveLength(count + 1);
+      doc.dispatchEvent(new Event('visibilitychange')); // one attempt in flight already
+      win.dispatchEvent(new Event('online'));
+      expect(FakeWebSocket.instances).toHaveLength(count + 1);
+    });
+
+    it('stops listening after close()', () => {
+      const s = setup();
+      join(s).serverClose(1006);
+      s.conn.close();
+      const count = FakeWebSocket.instances.length;
+      win.dispatchEvent(new Event('online'));
+      doc.dispatchEvent(new Event('visibilitychange'));
+      expect(FakeWebSocket.instances).toHaveLength(count);
+    });
   });
 
   it('resets the backoff once a reconnect is welcomed, and restarts the ping burst', () => {

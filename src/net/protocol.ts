@@ -103,7 +103,15 @@ export interface PlayerInfo {
   restart: boolean;
   status: PlayerStatus;
   leader: boolean;
+  /**
+   * Tab hidden, or out of the run, for more than AWAY_AFTER_MS: does not count toward "everyone ready"
+   * or "everyone pressed restart" (so one AFK friend can't block the room). Clears on activity.
+   */
+  away: boolean;
 }
+
+/** After this long hidden or out, a player stops counting toward the ready and restart tallies. */
+export const AWAY_AFTER_MS = 60_000;
 
 export interface RunInfo {
   /** Increments with every run in this room. */
