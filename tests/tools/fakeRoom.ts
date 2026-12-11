@@ -4,16 +4,16 @@
 //   seat hold, car-state relay with the sender's slot);
 // - FakeConnection: RoomConnection over the hub, with optional delay, jitter and stalls per direction
 //   (kept in order, like TCP), delivering every car state in ONE reused record (catches bots that keep it);
-// - FakeTracker: extrapolation capped at 250 ms plus a decaying correction offset;
+// - RecordingTracker: the real remote car tracker, recording what is pushed into it;
 // - FakeEnv: a ScenarioEnv whose sleep() advances virtual time in 60 Hz frames, ticking hub and bots.
 import { Rng } from '../../src/core/prng';
 import type {
   CarStateRecord, ConnectionState, FaultOptions, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
   SessionClock,
 } from '../../src/net/contracts';
-import { newCarStateRecord } from '../../src/net/index';
+import { createRemoteCarTracker, newCarStateRecord } from '../../src/net/index';
 import {
-  BUILD_ID, CAR_FLAG, DRIVER_GRACE_MS, MAX_PLAYERS, PROTOCOL_VERSION, SEAT_HOLD_MS, START_DELAY_MS,
+  BUILD_ID, DRIVER_GRACE_MS, MAX_PLAYERS, PROTOCOL_VERSION, SEAT_HOLD_MS, START_DELAY_MS,
   type ClientMessage, type ErrorCode, type PlayerInfo, type RoomPhase, type RoomSnapshot, type RunInfo, type ServerMessage,
 } from '../../src/net/protocol';
 import type { BotDeps } from '../../tools/bot';
@@ -40,6 +40,8 @@ interface FakePlayer extends PlayerInfo {
 
 export class FakeHub {
   time = 0;
+  /** Added to every client's session clock (a test can make the clock jump). */
+  clockOffset = 0;
   readonly code = 'TESTQQ';
   phase: RoomPhase = 'lobby';
   run: RunInfo | null = null;
@@ -206,7 +208,7 @@ class FakeClock implements SessionClock {
   synced = false;
   rttMs = 0;
   constructor(private readonly hub: FakeHub) {}
-  now(): number { return this.hub.time; }
+  now(): number { return this.hub.time + this.hub.clockOffset; }
   addSample(): void { this.synced = true; }
 }
 
@@ -330,93 +332,23 @@ export class FakeConnection implements RoomConnection {
   }
 }
 
-/** Extrapolate the newest sample (at most 250 ms; not while PAUSED), smooth corrections over ~150 ms, rate-limited. */
-export class FakeTracker implements RemoteCarTracker {
-  lastRunMs = -Infinity;
-  /** Every sample pushed (copied), for assertions. */
+/** The real tracker (src/net/remoteCars.ts), recording a copy of every sample pushed into it. */
+export class RecordingTracker implements RemoteCarTracker {
   readonly pushed: CarStateRecord[] = [];
-  private readonly s = newCarStateRecord();
-  private has = false;
-  private fresh = false;
-  private hasOut = false;
-  private lastNow = 0;
-  private lx = 0; private ly = 0; private lz = 0;
-  private ox = 0; private oy = 0; private oz = 0;
-
-  /**
-   * maxCorrection: metres per frame the drawn pose may move beyond its own velocity. Infinity gives the
-   * contract's text literally (extrapolate <= 250 ms + 150 ms decaying offset), which jumps ~1.1-1.4 m
-   * after a 200 ms stall on a 150 ms link: the held pose is ~150 ms behind and the first frame of
-   * decay closes 10% of that (see the report). The default keeps the fake well-behaved.
-   */
-  constructor(private readonly maxCorrection = 0.3) {}
-
+  private readonly inner = createRemoteCarTracker();
+  get lastRunMs(): number { return this.inner.lastRunMs; }
   push(rec: CarStateRecord): void {
     this.pushed.push({ ...rec });
-    if (rec.runMs <= this.lastRunMs) return;
-    Object.assign(this.s, rec);
-    this.lastRunMs = rec.runMs;
-    this.has = true;
-    this.fresh = true;
+    this.inner.push(rec);
   }
-
-  sample(nowRunMs: number, out: RemotePose): boolean {
-    if (!this.has) return false;
-    const s = this.s;
-    const age = (t: number) => ((s.flags & CAR_FLAG.PAUSED) !== 0 ? 0 : Math.max(0, Math.min(250, t - s.runMs)) / 1000);
-    if (this.fresh && this.hasOut) {
-      const a = age(this.lastNow);
-      this.ox = this.lx - (s.px + s.vx * a);
-      this.oy = this.ly - (s.py + s.vy * a);
-      this.oz = this.lz - (s.pz + s.vz * a);
-    }
-    this.fresh = false;
-    if (this.hasOut) {
-      const k = Math.exp(-Math.max(0, nowRunMs - this.lastNow) / 150);
-      this.ox *= k; this.oy *= k; this.oz *= k;
-    }
-    const a = age(nowRunMs);
-    const rx = s.px + s.vx * a, ry = s.py + s.vy * a, rz = s.pz + s.vz * a;
-    out.px = rx + this.ox;
-    out.py = ry + this.oy;
-    out.pz = rz + this.oz;
-    if (this.hasOut && Number.isFinite(this.maxCorrection)) {
-      // Limit how far the drawn pose may depart from the last one moved on by its velocity.
-      const dt = Math.max(0, nowRunMs - this.lastNow) / 1000;
-      const ex = out.px - (this.lx + s.vx * dt), ey = out.py - (this.ly + s.vy * dt), ez = out.pz - (this.lz + s.vz * dt);
-      const e = Math.sqrt(ex * ex + ey * ey + ez * ez);
-      if (e > this.maxCorrection) {
-        const k = this.maxCorrection / e;
-        out.px = this.lx + s.vx * dt + ex * k;
-        out.py = this.ly + s.vy * dt + ey * k;
-        out.pz = this.lz + s.vz * dt + ez * k;
-        this.ox = out.px - rx; this.oy = out.py - ry; this.oz = out.pz - rz;
-      }
-    }
-    out.qx = s.qx; out.qy = s.qy; out.qz = s.qz; out.qw = s.qw;
-    out.vx = s.vx; out.vy = s.vy; out.vz = s.vz;
-    out.steer = s.steer;
-    out.flags = s.flags;
-    out.stale = nowRunMs - s.runMs > 250;
-    this.lx = out.px; this.ly = out.py; this.lz = out.pz;
-    this.lastNow = nowRunMs;
-    this.hasOut = true;
-    return true;
-  }
-
-  reset(): void {
-    this.has = false;
-    this.fresh = false;
-    this.hasOut = false;
-    this.lastRunMs = -Infinity;
-    this.ox = this.oy = this.oz = 0;
-  }
+  sample(nowRunMs: number, out: RemotePose): boolean { return this.inner.sample(nowRunMs, out); }
+  reset(): void { this.inner.reset(); }
 }
 
 /** A ScenarioEnv on virtual time over a FakeHub. */
 export class FakeEnv implements ScenarioEnv {
   readonly hub = new FakeHub();
-  readonly trackers: FakeTracker[] = [];
+  readonly trackers: RecordingTracker[] = [];
   readonly lines: string[] = [];
   readonly deps: BotDeps;
   private readonly tickers = new Set<(now: number) => void>();
@@ -425,7 +357,7 @@ export class FakeEnv implements ScenarioEnv {
     this.deps = {
       createConnection: this.hub.connect,
       createTracker: trackerFactory ?? (() => {
-        const t = new FakeTracker();
+        const t = new RecordingTracker();
         this.trackers.push(t);
         return t;
       }),

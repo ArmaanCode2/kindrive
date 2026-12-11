@@ -1,6 +1,9 @@
-// What each bot measures, and the report: the biggest frame-to-frame jump of every remote car's drawn
-// pose (sampled at 60 Hz), the residual after taking out the car's own motion, stale time, traffic,
-// reconnects and errors. Pure, so it is unit-tested without a network.
+// What each bot measures, and the report. For every remote car, each drawn frame: the raw
+// frame-to-frame displacement of its pose, and the residual (that displacement minus the car's own
+// motion v*dt, dt = the viewer's frame interval), which is what the 1 m limit applies to: a car at its
+// 57 m/s top speed moves 0.95 m per 60 Hz frame on its own, and 3.8 m per 15 fps frame, so only the
+// residual is a "jump". A jump of the viewer's own run clock counts as one too.
+// Also stale time, clock snaps, resume behaviour, traffic, reconnects and errors. Pure.
 import { MAX_PLAYERS } from '../src/net/protocol';
 
 /** The part of a RemotePose the meter reads. */
@@ -12,71 +15,104 @@ export interface PoseLike {
 
 /** One remote car as seen by one bot. */
 export class JumpMeter {
-  /** Frames with a pose. */
+  /** Frames with a pose (measured or excluded). */
   frames = 0;
-  /** Largest displacement between two consecutive frames, m. */
+  /** Largest raw displacement between two consecutive frames, m (reported, not gated). */
   maxJump = 0;
-  /** Largest displacement not explained by the car's own velocity (|dp - v dt|), m. */
+  /** Largest displacement not explained by the car's own velocity, |dp - v dt|, m (gated). */
   maxResidual = 0;
-  /** Frames whose jump exceeded the limit. */
+  /** Frames whose residual exceeded the limit. */
   overLimit = 0;
+  /** Frames left out by a stated exclusion (see Bot: the first frames after a long hide). */
+  excluded = 0;
   /** Time the pose was flagged stale (only while counting was asked for), ms. */
   staleMs = 0;
-  /** Run and run time of the largest jump. */
+  /** Run and run time of the largest residual. */
   worstRunId = -1;
   worstRunMs = 0;
   private has = false;
   private px = 0; private py = 0; private pz = 0;
   private vx = 0; private vy = 0; private vz = 0;
   private runMs = 0;
+  private wallMs = 0;
 
   constructor(readonly limit = 1) {}
 
   /**
-   * One drawn frame at run time `runMs`. `countStale` is false while the remote player is
-   * disconnected (staleness is then expected, not a network fault).
+   * One drawn frame at run time `runMs`. `countStale` is false while the remote player is not
+   * driving (staleness is then expected, not a network fault). `wallMs` is the viewer's clock at the
+   * frame: the car's own motion is v times the time the viewer saw pass, so a jump of the viewer's
+   * run clock (a snap, or physics time thrown away) shows up as a residual too. Without it, the
+   * run-time difference is used.
    */
-  observe(p: PoseLike, runMs: number, runId: number, countStale: boolean): void {
+  observe(p: PoseLike, runMs: number, runId: number, countStale: boolean, wallMs = runMs): void {
     this.frames++;
     if (this.has) {
-      const dt = (runMs - this.runMs) / 1000;
+      const dt = (wallMs - this.wallMs) / 1000;
       const dx = p.px - this.px, dy = p.py - this.py, dz = p.pz - this.pz;
       const jump = Math.sqrt(dx * dx + dy * dy + dz * dz);
       const ex = dx - 0.5 * (p.vx + this.vx) * dt;
       const ey = dy - 0.5 * (p.vy + this.vy) * dt;
       const ez = dz - 0.5 * (p.vz + this.vz) * dt;
       const residual = Math.sqrt(ex * ex + ey * ey + ez * ez);
-      if (jump > this.maxJump) {
-        this.maxJump = jump;
+      if (jump > this.maxJump) this.maxJump = jump;
+      if (residual > this.maxResidual) {
+        this.maxResidual = residual;
         this.worstRunId = runId;
         this.worstRunMs = runMs;
       }
-      if (residual > this.maxResidual) this.maxResidual = residual;
-      if (jump > this.limit) this.overLimit++;
+      if (residual > this.limit) this.overLimit++;
       if (p.stale && countStale) this.staleMs += runMs - this.runMs;
     }
+    this.remember(p, runMs, wallMs);
+  }
+
+  /** A frame left out of the jump measurement; the next frame is measured against this one. */
+  exclude(p: PoseLike, runMs: number, wallMs = runMs): void {
+    this.frames++;
+    this.excluded++;
+    this.remember(p, runMs, wallMs);
+  }
+
+  /** The next frame starts afresh (new run, tracker reset, car not drawn). */
+  break(): void {
+    this.has = false;
+  }
+
+  private remember(p: PoseLike, runMs: number, wallMs: number): void {
     this.has = true;
     this.px = p.px; this.py = p.py; this.pz = p.pz;
     this.vx = p.vx; this.vy = p.vy; this.vz = p.vz;
     this.runMs = runMs;
+    this.wallMs = wallMs;
   }
+}
 
-  /** The next frame starts afresh (new run, tracker reset, car hidden, own clock snapped). */
-  break(): void {
-    this.has = false;
-  }
+/** What a bot saw of its own car after coming back from a hidden tab. */
+export interface ResumeStats {
+  hiddenMs: number;
+  /** Forward speed when the tab was hidden, and after the first frame back. */
+  speedAtHide: number;
+  speedAfterResume: number;
+  /** How long the car stayed a ghost from the moment it came back, ms. */
+  ghostMs: number;
+  /** Ghost-time measurement finished (the car turned solid, or the bot stopped). */
+  done: boolean;
 }
 
 /** Everything one bot records. */
 export class BotMetrics {
   /** Own slot (-1 until welcomed). */
   slot = -1;
+  /** Frames per second this bot renders at. */
+  fps = 60;
   /** Meters for remote cars by slot (created on the first sample from that slot). */
   readonly remote: (JumpMeter | null)[] = new Array<JumpMeter | null>(MAX_PLAYERS).fill(null);
+  frames = 0;
   steps = 0;
   sent = 0;
   received = 0;
-  /** Car states dropped: from the previous run (after a restart), bad player id, or while not in a run. */
+  /** Car states from the previous run (after a restart), which the game ignores. */
   dropped = 0;
   /** Automatic reconnects by the connection layer. */
   reconnects = 0;
@@ -84,13 +120,20 @@ export class BotMetrics {
   rejoins = 0;
   /** Contacts with traffic cars (own car). */
   trafficHits = 0;
-  /** Times the run clock snapped (drift over 0.25 s) instead of slewing. */
+  /** Run-clock snaps (drift over 0.25 s) outside a resume or a join: each one is a failure. */
   clockSnaps = 0;
-  /** Simulated time skipped because the bot fell behind the wall clock, ms. */
-  lagMs = 0;
+  /** Snaps in the first frames after coming back from a hidden tab (intended). */
+  resumeSnaps = 0;
+  /** Snaps when joining a run already under way (intended). */
+  joinSnaps = 0;
+  /** The first few unexpected snaps, described. */
+  readonly snapLog: string[] = [];
+  /** Physics time the frame stepper threw away (more than its maximum steps owed), ms. */
+  droppedMs = 0;
   readonly errors: string[] = [];
   /** Every run this bot started (restartRun), in order. */
   readonly runs: { runId: number; seed: number }[] = [];
+  readonly resumes: ResumeStats[] = [];
 
   constructor(readonly name: string, readonly faults: boolean, readonly jumpLimit = 1) {}
 
@@ -100,13 +143,13 @@ export class BotMetrics {
 }
 
 export interface FailureOptions {
-  /** Largest allowed frame-to-frame jump of a remote car, m. */
+  /** Largest allowed residual jump of a remote car between frames, m. */
   jumpLimit: number;
   /** Every bot must have drawn every other bot's car for at least this many frames. */
   minFrames: number;
 }
 
-/** Everything that makes the scenario fail, one line each. Empty when clean. */
+/** Errors, residual jumps over the limit and pairs that saw too few frames, one line each. */
 export function findFailures(bots: readonly BotMetrics[], opts: FailureOptions): string[] {
   const out: string[] = [];
   for (const b of bots) {
@@ -114,9 +157,10 @@ export function findFailures(bots: readonly BotMetrics[], opts: FailureOptions):
     for (const other of bots) {
       if (other === b || other.slot < 0) continue;
       const m = b.remote[other.slot];
-      if (m && m.maxJump > opts.jumpLimit) {
-        out.push(`${b.name} saw car ${other.slot} (${other.name}) jump ${m.maxJump.toFixed(2)} m between frames `
-          + `(run ${m.worstRunId} at ${(m.worstRunMs / 1000).toFixed(3)} s; ${m.overLimit} frames over ${opts.jumpLimit} m)`);
+      if (m && m.maxResidual > opts.jumpLimit) {
+        out.push(`${b.name} saw car ${other.slot} (${other.name}) jump ${m.maxResidual.toFixed(2)} m beyond its own motion `
+          + `(run ${m.worstRunId} at ${(m.worstRunMs / 1000).toFixed(3)} s; ${m.overLimit} frames over ${opts.jumpLimit} m; `
+          + `largest raw frame-to-frame move ${m.maxJump.toFixed(2)} m)`);
       }
       const frames = m?.frames ?? 0;
       if (frames < opts.minFrames) {
@@ -136,22 +180,25 @@ function table(rows: string[][]): string {
 /** The metrics table printed at the end of a scenario. */
 export function formatReport(bots: readonly BotMetrics[], jumpLimit: number): string {
   const rows: string[][] = [[
-    'bot', 'slot', 'faults', 'steps', 'sent', 'recv', 'dropped', 'max jump m', 'car', 'max resid m', 'stale s',
-    'reconn', 'rejoin', 'runs', 'hits', 'snaps', 'lag ms', 'errors',
+    'bot', 'slot', 'fps', 'faults', 'frames', 'steps', 'sent', 'recv', 'raw jump m', 'resid m', 'car', 'stale s',
+    'snaps', 'resume/join', 'excl', 'reconn', 'rejoin', 'runs', 'hits', 'drop ms', 'errors',
   ]];
   for (const b of bots) {
-    let worst = 0, worstCar = -1, resid = 0, stale = 0;
+    let raw = 0, worst = 0, worstCar = -1, stale = 0, excluded = 0;
     b.remote.forEach((m, slot) => {
       if (!m) return;
-      if (m.maxJump > worst) { worst = m.maxJump; worstCar = slot; }
-      resid = Math.max(resid, m.maxResidual);
+      raw = Math.max(raw, m.maxJump);
+      if (m.maxResidual > worst) { worst = m.maxResidual; worstCar = slot; }
       stale += m.staleMs;
+      excluded += m.excluded;
     });
     rows.push([
-      b.name, String(b.slot), b.faults ? 'yes' : '-', String(b.steps), String(b.sent), String(b.received), String(b.dropped),
-      worst.toFixed(2) + (worst > jumpLimit ? ' !' : ''), worstCar >= 0 ? String(worstCar) : '-', resid.toFixed(2),
-      (stale / 1000).toFixed(1), String(b.reconnects), String(b.rejoins), b.runs.map((r) => r.runId).join(','),
-      String(b.trafficHits), String(b.clockSnaps), b.lagMs.toFixed(0), String(b.errors.length),
+      b.name, String(b.slot), String(b.fps), b.faults ? 'yes' : '-', String(b.frames), String(b.steps), String(b.sent),
+      String(b.received), raw.toFixed(2), worst.toFixed(2) + (worst > jumpLimit ? ' !' : ''),
+      worstCar >= 0 ? String(worstCar) : '-', (stale / 1000).toFixed(1),
+      String(b.clockSnaps) + (b.clockSnaps > 0 ? ' !' : ''), `${b.resumeSnaps}/${b.joinSnaps}`, String(excluded),
+      String(b.reconnects), String(b.rejoins), b.runs.map((r) => r.runId).join(','), String(b.trafficHits),
+      b.droppedMs.toFixed(0), String(b.errors.length),
     ]);
   }
   const slots = bots.map((b) => b.slot);
@@ -167,7 +214,9 @@ export function formatReport(bots: readonly BotMetrics[], jumpLimit: number): st
   return [
     table(rows),
     '',
-    matrix('max jump m', (m) => m.maxJump.toFixed(2)),
+    matrix('resid m', (m) => m.maxResidual.toFixed(2)),
+    '',
+    matrix('raw jump m', (m) => m.maxJump.toFixed(2)),
     '',
     matrix('stale s', (m) => (m.staleMs / 1000).toFixed(1)),
     '',
