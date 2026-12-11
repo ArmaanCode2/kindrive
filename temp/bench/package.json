@@ -1,0 +1,1 @@
+{"name":"deps","private":true,"dependencies":{"@dimforge/rapier3d-compat":"^0.21.0","jolt-physics":"^1.1.2","r020":"npm:@dimforge/rapier3d-compat@^0.20.0"}}
