@@ -2,7 +2,9 @@
 // per room. The DO is a thin adapter around the pure room logic in ./room.ts: WebSocket Hibernation
 // API for the sockets, SQLite-backed storage (synchronous KV) for the room state, per-socket identity
 // in the socket attachment, and an alarm only for room.nextDeadline(). No timers: they would keep the
-// object from hibernating.
+// object from hibernating. Every storage save and every setAlarm is a billed row write (Workers Free:
+// 100,000 a day per account), so the room saves sparingly and the alarm only ever moves earlier
+// (AlarmPlan); the per-frame path touches neither storage nor the attachment.
 //
 // Only /api/* and /ws/* reach this Worker (assets.run_worker_first); everything else is the static
 // single-page app from ./dist.
@@ -10,7 +12,9 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   API_CREATE_ROOM, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, ROOM_CODE_PATTERN, WS_PATH_PREFIX,
 } from '../src/net/protocol';
-import { Room, type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport } from './room';
+import {
+  AlarmPlan, Room, type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport,
+} from './room';
 
 export interface Env {
   ROOMS: DurableObjectNamespace<RoomDO>;
@@ -77,8 +81,9 @@ const transport: RoomTransport<WebSocket> = {
 
 export class RoomDO extends DurableObject<Env> {
   private readonly room: Room<WebSocket>;
-  /** The alarm currently set in storage (null: none). */
-  private alarmAt: number | null = null;
+  private readonly alarms: AlarmPlan;
+  /** The setAlarm call made during the current event, if any (awaited by the handler). */
+  private alarmOp: Promise<void> | undefined;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -103,8 +108,11 @@ export class RoomDO extends DurableObject<Env> {
       restored.push({ sock: ws, attachment });
     }
     this.room = new Room<WebSocket>({ now: () => Date.now(), randomU32, transport, storage }, restored);
+    this.alarms = new AlarmPlan((at) => {
+      this.alarmOp = ctx.storage.setAlarm(at).catch((err: unknown) => logError('alarm', err));
+    });
     void ctx.blockConcurrencyWhile(async () => {
-      this.alarmAt = await ctx.storage.getAlarm();
+      this.alarms.restore(await ctx.storage.getAlarm());
     });
   }
 
@@ -149,7 +157,7 @@ export class RoomDO extends DurableObject<Env> {
   }
 
   async alarm(): Promise<void> {
-    this.alarmAt = null; // a fired alarm is consumed
+    this.alarms.fired();
     this.guard('alarm', () => this.room.alarm());
     await this.syncAlarm();
   }
@@ -162,13 +170,14 @@ export class RoomDO extends DurableObject<Env> {
     }
   }
 
-  /** Keeps the storage alarm at room.nextDeadline(). Touches storage only when the deadline moves. */
+  /**
+   * After every event: an alarm only when the room's next deadline is earlier than the one scheduled
+   * (never deleted or moved later; a stale alarm fires, finds nothing, and re-arms once).
+   */
   private syncAlarm(): Promise<void> | undefined {
-    const d = this.room.nextDeadline();
-    if (d === this.alarmAt) return undefined;
-    this.alarmAt = d;
-    const op = d === null ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(d);
-    return op.catch((err: unknown) => logError('alarm', err));
+    this.alarmOp = undefined;
+    this.alarms.sync(this.room.nextDeadline());
+    return this.alarmOp;
   }
 }
 
