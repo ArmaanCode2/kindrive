@@ -1,15 +1,16 @@
 // A headless KinDrive player that runs the game's own multiplayer code: a MultiplayerSession
 // (src/game/multiplayer.ts: run start, countdown freeze, pause, 20 Hz car state, remote car
 // sampling), driven by the same frame loop as Game.frame: FramePacer -> session.beforeSteps ->
-// FixedStepper(PHYSICS_DT, 3) steps -> session.afterSteps(render time) once per frame. Only the
-// controls differ: BotDriver steers instead of a keyboard.
+// FixedStepper(PHYSICS_DT, MAX_STEPS_PER_FRAME) steps -> session.afterSteps(render time) once per
+// frame, and the same RunHost (a resume passes the paused time on). Only the controls differ:
+// BotDriver steers instead of a keyboard.
 //
 // Browser-like on purpose, so the bots fail wherever players would see a problem:
-// - fps: a bot can render at 15 fps (the stepper then owes 4 steps a frame and runs at most 3);
+// - fps: a bot can render at 15 fps (the stepper then owes 4 steps a frame);
 // - hidden tab: no frames at all (nothing stepped, nothing sent) until it is shown again, then the
 //   next frame does whatever the game does;
-// - the run clock is synced once per frame by the session; every snap is counted, and a snap outside
-//   a resume or a join is a failure;
+// - the run clock is synced once per frame by the session; every snap (Simulation.clockSnaps) is
+//   counted, and a snap outside a resume or a join is a failure;
 // - remote cars are measured exactly as drawn (session.remotes at the render time).
 // Stated exclusion from the jump metric, for EXCLUDE_FRAMES frames: (a) after a bot comes back from
 // a hide longer than LONG_HIDE_MS, it does not measure the cars it draws (its own clock has just
@@ -22,7 +23,7 @@ import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
 import { acceptSample } from '../src/game/carState';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
-import { Simulation, type SimInput } from '../src/game/simulation';
+import { MAX_STEPS_PER_FRAME, Simulation, type SimInput } from '../src/game/simulation';
 import type {
   CarStateRecord, ConnectionState, RemoteCarTracker, RoomConnection, RoomConnectionEvents, RoomConnectionOptions,
   SessionClock,
@@ -37,15 +38,11 @@ import { findPlayer } from '../src/ui/lobbyState';
 import { BotDriver } from './driver';
 import { BotMetrics, type ResumeStats } from './metrics';
 
-/** A run-clock change this big in one sync is a snap, not a slew (the slew is at most 2 ms). */
-const SNAP_DETECT_S = 0.1;
 /** Frames after coming back from a hidden tab in which a snap is the intended resume. */
 const RESUME_FRAMES = 3;
 /** Hides longer than this get the stated jump-metric exclusion for EXCLUDE_FRAMES frames. */
 export const LONG_HIDE_MS = 2000;
 export const EXCLUDE_FRAMES = 3;
-/** Same as Game: at most 3 physics steps per frame. */
-const MAX_STEPS = 3;
 
 /** Network factories, injectable so the bot can be tested against fakes. */
 export interface BotDeps {
@@ -116,7 +113,7 @@ export class Bot {
   private conn: RoomConnection | null = null;
   private readonly deps: BotDeps;
   private readonly build: string;
-  private readonly stepper = new FixedStepper(PHYSICS_DT, MAX_STEPS);
+  private readonly stepper = new FixedStepper(PHYSICS_DT, MAX_STEPS_PER_FRAME);
   private readonly pacer: FramePacer;
   private lastFrame = 0;
   private lastHits = 0;
@@ -154,7 +151,7 @@ export class Bot {
       startRun: (seed, slot) => this.startRun(seed, slot),
       setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
       syncRunTime: (seconds) => this.syncRunTime(seconds),
-      setPaused: (paused) => sim.setPaused(paused),
+      setPaused: (paused, pausedForSeconds) => sim.setPaused(paused, pausedForSeconds),
     };
   }
 
@@ -448,9 +445,10 @@ export class Bot {
   /** Every sync goes through here: a snap is counted, and outside a resume or a join it is a failure. */
   private syncRunTime(seconds: number): void {
     const before = this.sim.runTime;
+    const snaps = this.sim.clockSnaps;
     this.sim.syncRunTime(seconds);
     const delta = this.sim.runTime - before;
-    if (Math.abs(delta) <= SNAP_DETECT_S) return;
+    if (this.sim.clockSnaps === snaps) return;
     if (this.inBeforeSteps && this.startedThisFrame) {
       this.metrics.joinSnaps++;
     } else if (this.framesSinceResume < RESUME_FRAMES) {

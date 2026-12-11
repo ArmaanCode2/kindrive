@@ -6,6 +6,14 @@
 // Also stale time, clock snaps, resume behaviour, traffic, reconnects and errors. Pure.
 import { MAX_PLAYERS } from '../src/net/protocol';
 
+/**
+ * The viewer's run clock may run up to 10% fast or slow while it slews onto the session clock (at
+ * least 2 ms a sync; see Simulation.syncRunTime): designed, smooth, not a jump. A larger difference
+ * between the viewer's frame interval and the run time drawn (a snap, physics time thrown away) is.
+ */
+const SLEW_SHARE = 0.1;
+const SLEW_MIN_MS = 2;
+
 /** The part of a RemotePose the meter reads. */
 export interface PoseLike {
   px: number; py: number; pz: number;
@@ -27,6 +35,8 @@ export class JumpMeter {
   excluded = 0;
   /** Time the pose was flagged stale (only while counting was asked for), ms. */
   staleMs = 0;
+  /** The first few frames over the limit, described. */
+  readonly events: string[] = [];
   /** Run and run time of the largest residual. */
   worstRunId = -1;
   worstRunMs = 0;
@@ -42,13 +52,15 @@ export class JumpMeter {
    * One drawn frame at run time `runMs`. `countStale` is false while the remote player is not
    * driving (staleness is then expected, not a network fault). `wallMs` is the viewer's clock at the
    * frame: the car's own motion is v times the time the viewer saw pass, so a jump of the viewer's
-   * run clock (a snap, or physics time thrown away) shows up as a residual too. Without it, the
-   * run-time difference is used.
+   * run clock (a snap, or physics time thrown away) shows up as a residual too; only the designed
+   * slew (SLEW_SHARE) is allowed for. Without `wallMs`, the run-time difference is used.
    */
   observe(p: PoseLike, runMs: number, runId: number, countStale: boolean, wallMs = runMs): void {
     this.frames++;
     if (this.has) {
-      const dt = (wallMs - this.wallMs) / 1000;
+      const wallDt = wallMs - this.wallMs, runDt = runMs - this.runMs;
+      const slewing = Math.abs(runDt - wallDt) <= Math.max(SLEW_MIN_MS, SLEW_SHARE * Math.min(250, wallDt)) + 0.5;
+      const dt = (slewing ? runDt : wallDt) / 1000;
       const dx = p.px - this.px, dy = p.py - this.py, dz = p.pz - this.pz;
       const jump = Math.sqrt(dx * dx + dy * dy + dz * dz);
       const ex = dx - 0.5 * (p.vx + this.vx) * dt;
@@ -61,7 +73,13 @@ export class JumpMeter {
         this.worstRunId = runId;
         this.worstRunMs = runMs;
       }
-      if (residual > this.limit) this.overLimit++;
+      if (residual > this.limit) {
+        this.overLimit++;
+        if (this.events.length < 5) {
+          this.events.push(`run ${runId} at ${(runMs / 1000).toFixed(3)} s: residual ${residual.toFixed(2)} m, raw ${jump.toFixed(2)} m, `
+            + `frame ${(dt * 1000).toFixed(0)} ms, run time +${(runMs - this.runMs).toFixed(0)} ms${p.stale ? ', stale' : ''}`);
+        }
+      }
       if (p.stale && countStale) this.staleMs += runMs - this.runMs;
     }
     this.remember(p, runMs, wallMs);
@@ -211,9 +229,17 @@ export function formatReport(bots: readonly BotMetrics[], jumpLimit: number): st
     })]);
     return table([head, ...body]);
   };
+  const events: string[] = [];
+  for (const b of bots) {
+    b.remote.forEach((m, slot) => {
+      for (const e of m?.events ?? []) events.push(`  ${b.name} saw car ${slot}: ${e}`);
+    });
+    for (const e of b.snapLog) events.push(`  ${b.name} run-clock snap: ${e}`);
+  }
   return [
     table(rows),
     '',
+    ...(events.length > 0 ? ['over the limit (first 5 per car):', ...events, ''] : []),
     matrix('resid m', (m) => m.maxResidual.toFixed(2)),
     '',
     matrix('raw jump m', (m) => m.maxJump.toFixed(2)),
