@@ -17,6 +17,13 @@ export function groups(member: number, filter: number): number {
   return ((member & 0xffff) << 16) | (filter & 0xffff);
 }
 
+/** Rapier's rule: two colliders interact only if each one's membership is in the other's filter. */
+export function interacts(a: number, b: number): boolean {
+  const memberA = a >>> 16, filterA = a & 0xffff;
+  const memberB = b >>> 16, filterB = b & 0xffff;
+  return (memberA & filterB) !== 0 && (memberB & filterA) !== 0;
+}
+
 let ready: Promise<void> | null = null;
 
 /** Load the Rapier wasm once. */

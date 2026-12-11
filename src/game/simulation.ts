@@ -44,13 +44,28 @@ export class Simulation {
     return this.car.currPos.z + this.physics.originZ;
   }
 
-  /** Advance one fixed 1/60 s step. */
+  /**
+   * Advance one fixed 1/60 s step. If the car has gone far from the floating origin, the origin is
+   * shifted inside the step: after the wheel raycasts (which see a consistent world) and before
+   * world.step() (which refreshes Rapier's query tree). Shifting between steps instead would leave the
+   * next raycasts looking at stale collider positions, and the wheels would miss the road for a step.
+   * The shift applied is in `lastShift` (0 if none), so the renderer can follow it.
+   */
   step(controls: DriveControls): void {
     const t0 = performance.now();
     this.colliders.update(this.worldZ());
     const p = this.car.body.translation();
     this.traffic.preStep(this.trafficSeed, this.runTime + PHYSICS_DT, PHYSICS_DT, this.worldZ(), p, this.car.body.linvel(), PLAYER_HALF_LENGTH);
     this.car.prePhysics(controls, PHYSICS_DT);
+    this.lastShift = 0;
+    if (Math.abs(this.car.currPos.z) >= REBASE_DISTANCE) {
+      const shift = Math.trunc(this.car.currPos.z / REBASE_DISTANCE) * REBASE_DISTANCE;
+      this.physics.originZ += shift;
+      this.car.shiftZ(-shift);
+      this.traffic.shiftZ(-shift);
+      this.colliders.rebase();
+      this.lastShift = shift;
+    }
     this.physics.step();
     this.car.postPhysics();
     this.traffic.postStep(this.car.chassis);
@@ -58,16 +73,8 @@ export class Simulation {
     this.lastStepMs = performance.now() - t0;
   }
 
-  /** Shift the floating origin if the car has gone far from it. Returns the shift applied (0 if none). */
-  rebaseIfNeeded(): number {
-    if (Math.abs(this.car.currPos.z) < REBASE_DISTANCE) return 0;
-    const shift = Math.trunc(this.car.currPos.z / REBASE_DISTANCE) * REBASE_DISTANCE;
-    this.physics.originZ += shift;
-    this.car.shiftZ(-shift);
-    this.traffic.shiftZ(-shift);
-    this.colliders.rebase();
-    return shift;
-  }
+  /** Floating-origin shift applied during the most recent step (0 if none). */
+  lastShift = 0;
 
   /** Start a new run: new traffic seed, car back at the start, clock at zero. */
   restart(): void {
@@ -91,7 +98,8 @@ export class Simulation {
     const t = this.road.tangent(START_Z);
     const yaw = Math.atan2(t.x, t.z);
     return {
-      pos: { x: p.x, y: p.y + BODY_ORIGIN_HEIGHT + 0.15, z: this.physics.localZ(p.z) },
+      // Just above the resting height, so the wheel rays reach the road on the first step.
+      pos: { x: p.x, y: p.y + BODY_ORIGIN_HEIGHT + 0.02, z: this.physics.localZ(p.z) },
       rot: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) },
     };
   }

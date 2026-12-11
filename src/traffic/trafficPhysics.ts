@@ -33,13 +33,28 @@ export interface TrafficEntry {
   curr: Pose;
 }
 
-const KINEMATIC_FILTER = GROUP.CAR | GROUP.RAGDOLL;
-const DYNAMIC_FILTER = GROUP.WORLD | GROUP.CAR | GROUP.TRAFFIC | GROUP.RAGDOLL;
+/**
+ * What each kind of traffic body collides with.
+ * - kinematic: only the player and ragdolls (no cost against the road or other traffic).
+ * - promoted: still driven along its lane, so it must not touch wrecks (it would shove them with
+ *   unbounded force); it passes through them, as the plan's "traffic fades through wrecks" rule says.
+ * - wreck: plain physics against the road, the player, ragdolls and other wrecks.
+ */
+export const TRAFFIC_FILTERS = {
+  kinematic: GROUP.CAR | GROUP.RAGDOLL,
+  promoted: GROUP.WORLD | GROUP.CAR | GROUP.RAGDOLL,
+  wreck: GROUP.WORLD | GROUP.CAR | GROUP.TRAFFIC | GROUP.RAGDOLL,
+} as const;
 
 const newPose = (): Pose => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
 
 export class TrafficPhysics {
   readonly entries = new Map<number, TrafficEntry>();
+  /**
+   * Cars hit this run. They leave the shared schedule for good, even after the wreck despawns, so the
+   * same slot never pops back in ahead. In multiplayer this is the set that traffic claims synchronise.
+   */
+  private readonly removed = new Set<number>();
   private readonly byCollider = new Map<number, TrafficEntry>();
   private readonly pool: RAPIER.RigidBody[] = [];
   private readonly cars: TrafficCar[] = [];
@@ -56,7 +71,7 @@ export class TrafficPhysics {
 
   /** Whether a scheduled car has left the schedule (it was hit) and must be drawn from physics instead. */
   isDetached(id: number): boolean {
-    return this.entries.get(id)?.mode === 'hit';
+    return this.removed.has(id);
   }
 
   /**
@@ -70,8 +85,8 @@ export class TrafficPhysics {
 
     for (let i = 0; i < n; i++) {
       const car = this.cars[i];
+      if (this.removed.has(car.id)) continue;
       let e = this.entries.get(car.id);
-      if (e?.mode === 'hit') continue;
       if (!e) {
         if (this.activeCount() >= MAX_BODIES) continue;
         e = this.spawn(car);
@@ -130,28 +145,41 @@ export class TrafficPhysics {
       const e = this.byCollider.get(other);
       if (e && e.mode !== 'hit') {
         if (e.mode === 'kinematic') this.promote(e, 0, 0);
+        e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.wreck));
         e.mode = 'hit';
         e.restSeconds = 0;
+        this.removed.add(e.id);
         this.hits++;
       }
     });
   }
 
-  /** Floating-origin shift: teleport every body along z. */
+  /**
+   * Floating-origin shift: teleport every body along z. Kinematic cars keep the target already set for
+   * this step (shifted too), so they keep moving instead of pausing for a step.
+   */
   shiftZ(dz: number): void {
     for (const e of this.entries.values()) {
-      const t = e.body.translation();
-      e.body.setTranslation({ x: t.x, y: t.y, z: t.z + dz }, true);
-      if (e.mode === 'kinematic') e.body.setNextKinematicTranslation({ x: t.x, y: t.y, z: t.z + dz });
+      if (e.mode === 'kinematic') {
+        const next = e.body.nextTranslation();
+        const t = e.body.translation();
+        e.body.setTranslation({ x: t.x, y: t.y, z: t.z + dz }, true);
+        e.body.setNextKinematicTranslation({ x: next.x, y: next.y, z: next.z + dz });
+      } else {
+        const t = e.body.translation();
+        e.body.setTranslation({ x: t.x, y: t.y, z: t.z + dz }, true);
+      }
       e.prev.z += dz;
       e.curr.z += dz;
     }
   }
 
+  /** New run: release every body and forget which cars were hit. */
   clear(): void {
     this.scratch.length = 0;
     for (const e of this.entries.values()) this.scratch.push(e);
     for (const e of this.scratch) this.release(e);
+    this.removed.clear();
   }
 
   activeCount(): number {
@@ -173,7 +201,7 @@ export class TrafficPhysics {
       RAPIER.ColliderDesc.cuboid(m.width / 2, m.height / 2, m.length / 2)
         .setDensity(m.mass / (m.width * m.height * m.length))
         .setFriction(0.8)
-        .setCollisionGroups(groups(GROUP.TRAFFIC, KINEMATIC_FILTER)),
+        .setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.kinematic)),
       body,
     );
     const e: TrafficEntry = {
@@ -189,7 +217,7 @@ export class TrafficPhysics {
 
   private promote(e: TrafficEntry, vx: number, vz: number): void {
     e.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
-    e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, DYNAMIC_FILTER));
+    e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.promoted));
     e.body.setLinvel({ x: vx, y: 0, z: vz }, true);
     e.mode = 'promoted';
     this.promotions++;
@@ -197,7 +225,7 @@ export class TrafficPhysics {
 
   private demote(e: TrafficEntry, target: Pose): void {
     e.body.setBodyType(RAPIER.RigidBodyType.KinematicPositionBased, true);
-    e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, KINEMATIC_FILTER));
+    e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.kinematic));
     e.body.setTranslation({ x: target.x, y: target.y, z: target.z }, true);
     e.body.setRotation({ x: target.qx, y: target.qy, z: target.qz, w: target.qw }, true);
     e.mode = 'kinematic';

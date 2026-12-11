@@ -47,9 +47,14 @@ export const LANES: LaneSpec[] = [
   ...OUR_LANES.map((l) => ({ side: 1 as const, lane: l.lane, velocity: -l.speed, spacing: l.spacing + 6, offset: ROAD.laneOffset(l.lane, 1) })),
 ];
 
-/** World z where the run starts; our carriageway is kept clear around it at t = 0. */
+/** World z where the run starts. */
 export const START_CLEAR_Z = 20;
 const START_CLEAR_RADIUS = 40;
+/**
+ * Our carriageway is kept clear of every slot that would pass the start during the first seconds of a
+ * run, so a car parked at the start (the start-up benchmark, or a slow start) is not rear-ended.
+ */
+export const START_CLEAR_SECONDS = 10;
 
 const DRIFT_AMPLITUDE = 0.3;
 const RAMP_DISTANCE = 15000;
@@ -85,7 +90,11 @@ function skipProbability(laneIndex: number, slot: number): number {
 /** Whether slot j of a lane holds a car. Fixed for the slot's whole life, so cars never pop in or out. */
 export function presence(seed: number, laneIndex: number, slot: number): boolean {
   const lane = LANES[laneIndex];
-  if (lane.side === -1 && Math.abs(slot * lane.spacing - START_CLEAR_Z) < START_CLEAR_RADIUS) return false;
+  if (lane.side === -1) {
+    // Position at t = 0 is slot * spacing; it reaches the start after (START - x0) / velocity seconds.
+    const x0 = slot * lane.spacing;
+    if (x0 < START_CLEAR_Z + START_CLEAR_RADIUS && x0 > START_CLEAR_Z - START_CLEAR_RADIUS - lane.velocity * START_CLEAR_SECONDS) return false;
+  }
   return unit(hashInts(seed, 9001, laneIndex, slot)) >= skipProbability(laneIndex, slot);
 }
 

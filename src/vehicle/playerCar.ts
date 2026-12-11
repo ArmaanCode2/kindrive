@@ -186,11 +186,11 @@ export class PlayerCar {
     if (grounded === 0) {
       this.airborneSeconds += dt;
       const w = body.angvel();
-      // Torque toward world up: axis = up x worldUp = (uz, 0, -ux) when worldUp = +Y.
+      // Torque toward world up: axis = up x worldUp = (-uz, 0, ux) when worldUp = +Y.
       body.addTorque({
-        x: uz * AIR_LEVEL_TORQUE - w.x * AIR_LEVEL_DAMP,
+        x: -uz * AIR_LEVEL_TORQUE - w.x * AIR_LEVEL_DAMP,
         y: 0,
-        z: -ux * AIR_LEVEL_TORQUE - w.z * AIR_LEVEL_DAMP,
+        z: ux * AIR_LEVEL_TORQUE - w.z * AIR_LEVEL_DAMP,
       }, true);
     } else {
       this.airborneSeconds = 0;

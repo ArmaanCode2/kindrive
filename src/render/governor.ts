@@ -1,9 +1,11 @@
 // Keeps the frame rate on target by changing render resolution first, then suggesting a lower tier.
 //
-// "Work" is the time the frame actually costs: CPU submission plus GPU time when the browser offers
-// timer queries. With vsync, an overloaded GPU also falls to exactly half rate, so a steady half rate
-// with low work means the browser is throttling (Chrome's Energy Saver), and gets a hint instead.
-// Without GPU timing the two cannot be told apart, so long frames are treated as overload.
+// With GPU timer queries, "work" is the time the frame actually costs (CPU submission and GPU time).
+// With vsync, an overloaded GPU also falls to exactly half rate, so a steady half rate with low work
+// means the browser is throttling (Chrome's Energy Saver), and gets a hint instead.
+// Without GPU timing, work cannot be measured: the governor only reacts to frames that are actually
+// missed (p90 interval well over budget, beyond vsync and pacing jitter), never raises the scale, and
+// cannot tell Energy Saver from overload.
 import type { Tier } from './quality';
 
 const WINDOW_MS = 1000;
@@ -11,6 +13,8 @@ const DOWN_STEP = 0.08;
 const UP_STEP = 0.05;
 const QUIET_DECISIONS_TO_RAISE = 3;
 const FLOOR_DECISIONS_TO_SUGGEST = 3;
+/** Without GPU timing, a p90 frame interval this far over budget means frames are being missed. */
+const MISSED_FRAME_FACTOR = 1.4;
 
 export class Governor {
   scale: number;
@@ -37,7 +41,7 @@ export class Governor {
   sample(nowMs: number, intervalMs: number, workMs: number): boolean {
     if (this.windowStart < 0) this.windowStart = nowMs;
     this.intervals.push(intervalMs);
-    this.works.push(this.gpuTiming ? workMs : Math.max(workMs, intervalMs * 0.9));
+    this.works.push(workMs);
     if (nowMs - this.windowStart < WINDOW_MS) return false;
     const changed = this.decide();
     this.intervals.length = 0;
@@ -48,22 +52,22 @@ export class Governor {
 
   private decide(): boolean {
     const budget = 1000 / this.tier.targetFps;
+    const before = this.scale;
+    if (!this.gpuTiming) {
+      if (percentile(this.intervals, 0.9) > budget * MISSED_FRAME_FACTOR) this.lower();
+      else this.floorDecisions = 0;
+      return this.scale !== before;
+    }
+
     const p90Work = percentile(this.works, 0.9);
     const medianInterval = percentile(this.intervals, 0.5);
-    const before = this.scale;
-
     // A steady interval near twice the 60 Hz frame time while the work is small: throttled, not overloaded.
     const halfRate = medianInterval > (1000 / 60) * 1.8 && medianInterval < (1000 / 60) * 2.2;
-    this.energySaverHint = this.gpuTiming && halfRate && p90Work < budget * 0.5;
+    this.energySaverHint = halfRate && p90Work < budget * 0.5;
     if (this.energySaverHint) return false;
 
     if (p90Work > budget * 0.9) {
-      this.quietDecisions = 0;
-      this.scale = Math.max(this.tier.minRenderScale, this.scale - DOWN_STEP);
-      if (this.scale <= this.tier.minRenderScale + 1e-9) {
-        this.floorDecisions++;
-        if (this.floorDecisions >= FLOOR_DECISIONS_TO_SUGGEST) this.suggestLowerTier = true;
-      }
+      this.lower();
     } else if (p90Work < budget * 0.6) {
       this.floorDecisions = 0;
       this.quietDecisions++;
@@ -76,6 +80,15 @@ export class Governor {
       this.floorDecisions = 0;
     }
     return this.scale !== before;
+  }
+
+  private lower(): void {
+    this.quietDecisions = 0;
+    this.scale = Math.max(this.tier.minRenderScale, this.scale - DOWN_STEP);
+    if (this.scale <= this.tier.minRenderScale + 1e-9) {
+      this.floorDecisions++;
+      if (this.floorDecisions >= FLOOR_DECISIONS_TO_SUGGEST) this.suggestLowerTier = true;
+    }
   }
 }
 

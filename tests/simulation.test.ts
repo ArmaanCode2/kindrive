@@ -36,7 +36,7 @@ describe('Simulation', () => {
     // Drive the empty fast lane (lane 3 has room) for up to 60 s, past at least one rebase.
     for (let i = 0; i < 60 * 60 && sim.worldZ() < 1400; i++) {
       sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false });
-      if (sim.rebaseIfNeeded() !== 0) rebased++;
+      if (sim.lastShift !== 0) rebased++;
       const z = sim.worldZ();
       maxJump = Math.max(maxJump, Math.abs(z - prevZ));
       prevZ = z;
@@ -47,11 +47,32 @@ describe('Simulation', () => {
     sim.dispose();
   });
 
+  it('keeps all four wheels on the road through a floating-origin rebase and a restart', () => {
+    const sim = new Simulation(42);
+    const contacts = () => [0, 1, 2, 3].filter((i) => sim.car.vehicle.wheelIsInContact(i)).length;
+    let checked = 0;
+    for (let i = 0; i < 60 * 60 && checked < 2; i++) {
+      sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false });
+      if (sim.lastShift !== 0) {
+        expect(contacts()).toBe(4); // during the rebasing step
+        sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false });
+        expect(contacts()).toBe(4); // and the step after it
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
+    for (let i = 0; i < 30; i++) sim.step({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+    sim.restart();
+    sim.step({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+    sim.step({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+    expect(sim.car.airborneSeconds).toBe(0);
+    sim.dispose();
+  });
+
   it('keeps road collision under the car as it drives (it never falls through)', () => {
     const sim = new Simulation(7);
     for (let i = 0; i < 60 * 20; i++) {
       sim.step({ throttle: 1, brake: 0, steer: laneKeepSteer(sim, 3), handbrake: false });
-      sim.rebaseIfNeeded();
     }
     const roadY = sim.road.elevation(sim.worldZ());
     expect(sim.car.body.translation().y).toBeGreaterThan(roadY - 0.5);
