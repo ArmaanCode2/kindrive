@@ -92,6 +92,7 @@ export class Bot {
   private runSteps = 0;
   private nextStepAt = NaN;
   private lastHits = 0;
+  private exceptions = 0;
   private readonly input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
   private readonly idle: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
   private readonly rec: CarStateRecord = newCarStateRecord();
@@ -193,7 +194,7 @@ export class Bot {
       try {
         this.stepAt(this.nextStepAt);
       } catch (e) {
-        if (this.metrics.errors.length < 20) this.metrics.errors.push(`exception in step: ${(e as Error).message}`);
+        this.recordException('step', e);
       }
       this.nextStepAt += STEP_MS;
       if (++n >= MAX_CATCHUP_STEPS && this.nextStepAt <= localNow) {
@@ -215,11 +216,25 @@ export class Bot {
       hello: { t: 'hello', v: PROTOCOL_VERSION, nickname: o.name, clientId: o.clientId, build: o.build ?? BUILD_ID },
       localNow: o.localNow,
       WebSocketImpl: o.WebSocketImpl,
+      // Each handler runs inside the connection's socket callbacks: an exception there is a bot error,
+      // recorded instead of escaping into the network layer.
       events: {
-        onMessage: (msg) => { if (current()) this.onMessage(msg); },
-        onCarState: (rec) => { if (current()) this.onCarState(rec); },
-        onStateChange: (state) => { if (current()) this.onStateChange(state); },
-        onFatal: (code, message) => { if (current()) this.onFatal(code, message); },
+        onMessage: (msg) => {
+          if (!current()) return;
+          try { this.onMessage(msg); } catch (e) { this.recordException('onMessage', e); }
+        },
+        onCarState: (rec) => {
+          if (!current()) return;
+          try { this.onCarState(rec); } catch (e) { this.recordException('onCarState', e); }
+        },
+        onStateChange: (state) => {
+          if (!current()) return;
+          try { this.onStateChange(state); } catch (e) { this.recordException('onStateChange', e); }
+        },
+        onFatal: (code, message) => {
+          if (!current()) return;
+          try { this.onFatal(code, message); } catch (e) { this.recordException('onFatal', e); }
+        },
       },
     });
     this.conn = conn;
@@ -379,6 +394,15 @@ export class Bot {
       }
       m.observe(this.pose, nowMs, runId, this.connectedBySlot[s]);
     }
+  }
+
+  /** An exception in a step or a connection callback is a bot error (the first 20 are kept). */
+  private recordException(where: string, e: unknown): void {
+    this.exceptions++;
+    if (this.exceptions > 20) return;
+    const msg = `exception in ${where}: ${(e as Error)?.message ?? String(e)}`;
+    this.metrics.errors.push(msg);
+    this.log(msg);
   }
 
   private log(line: string): void {

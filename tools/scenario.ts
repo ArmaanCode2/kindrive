@@ -265,8 +265,8 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     }
     check('every bot is still in the run at the end', bots.every((b) => b.driving && b.run?.runId === run2.runId));
   } catch (e) {
-    if (!(e instanceof Abort)) throw e;
-    check('scenario completed', false, e.message);
+    // Keep the metrics table: an unexpected error is a failed check, not a lost report.
+    check('scenario completed', false, e instanceof Abort ? e.message : `unexpected error: ${(e as Error)?.stack ?? String(e)}`);
   } finally {
     stopTicker();
     for (const b of bots) b.dispose();

@@ -50,6 +50,26 @@ describe('room scenario on a fake room (virtual time)', () => {
     expect(result.report).toContain('FAIL');
   });
 
+  it('records an exception inside a network callback as a bot error and still prints the report', async () => {
+    const env = new FakeEnv((): RemoteCarTracker => {
+      const inner = new FakeTracker();
+      let pushes = 0;
+      return {
+        get lastRunMs() { return inner.lastRunMs; },
+        push(r) {
+          if (++pushes === 300) throw new Error('tracker exploded');
+          inner.push(r);
+        },
+        reset: () => inner.reset(),
+        sample: (now: number, out: RemotePose) => inner.sample(now, out),
+      };
+    });
+    const result = await runScenario(env, { bots: 3, seconds: 0 });
+    expect(result.failures.some((f) => f.includes('exception in onCarState: tracker exploded'))).toBe(true);
+    expect(result.report).toContain('max jump');
+    expect(result.report).toContain('FAIL');
+  });
+
   it('fails a check when the room never restarts', async () => {
     const env = new FakeEnv();
     const original = env.hub.startRun.bind(env.hub);
