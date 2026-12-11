@@ -3,7 +3,6 @@ import { acceptSample, carFlags, countdownLabel, fillCarState, SendSchedule } fr
 import { createSnapshot } from '../../src/game/snapshot';
 import { newCarStateRecord } from '../../src/net/index';
 import { CAR_FLAG, CAR_STATE_HZ, MAX_CAR_STATES_PER_SECOND } from '../../src/net/protocol';
-import { PHYSICS_DT } from '../../src/physics/physics';
 
 function snap() {
   return createSnapshot(new Set());
@@ -21,7 +20,7 @@ describe('fillCarState', () => {
     s.velocity.x = 0.5; s.velocity.y = 0; s.velocity.z = 31;
     s.steer = -0.4; s.throttle = 1; s.brake = 0;
     const rec = newCarStateRecord();
-    fillCarState(s, false, 3, rec);
+    fillCarState(s, 3, rec);
     expect(rec.playerId).toBe(3);
     expect(rec.runMs).toBe(12346);
     expect(rec.tick).toBe(777);
@@ -39,27 +38,16 @@ describe('fillCarState', () => {
     expect(rec.wz).toBe(0);
   });
 
-  it('derives angular velocity from the rotation over the last physics step', () => {
+  it('sends the angular velocity and clamps steering from the snapshot', () => {
     const s = snap();
-    const yawRate = 0.8; // rad/s about +Y
-    const a0 = 0.3, a1 = a0 + yawRate * PHYSICS_DT;
-    s.carPrev.qy = Math.sin(a0 / 2); s.carPrev.qw = Math.cos(a0 / 2); s.carPrev.qx = s.carPrev.qz = 0;
-    s.carCurr.qy = Math.sin(a1 / 2); s.carCurr.qw = Math.cos(a1 / 2); s.carCurr.qx = s.carCurr.qz = 0;
+    s.angularVelocity.x = 0.1; s.angularVelocity.y = 0.8; s.angularVelocity.z = -0.2;
+    s.steer = 1.3;
     const rec = newCarStateRecord();
-    fillCarState(s, false, 0, rec);
-    expect(rec.wy).toBeCloseTo(yawRate, 6);
-    expect(rec.wx).toBeCloseTo(0, 9);
-    expect(rec.wz).toBeCloseTo(0, 9);
-  });
-
-  it('takes the short way round when the quaternion sign flips', () => {
-    const s = snap();
-    const a0 = 0.2, a1 = a0 - 0.5 * PHYSICS_DT;
-    s.carPrev.qy = Math.sin(a0 / 2); s.carPrev.qw = Math.cos(a0 / 2);
-    s.carCurr.qy = -Math.sin(a1 / 2); s.carCurr.qw = -Math.cos(a1 / 2); // same rotation, negated
-    const rec = newCarStateRecord();
-    fillCarState(s, false, 0, rec);
-    expect(rec.wy).toBeCloseTo(-0.5, 5);
+    fillCarState(s, 0, rec);
+    expect(rec.wx).toBe(0.1);
+    expect(rec.wy).toBe(0.8);
+    expect(rec.wz).toBe(-0.2);
+    expect(rec.steer).toBe(1);
   });
 });
 
@@ -68,29 +56,32 @@ describe('carFlags', () => {
     const s = snap();
     s.paused = true;
     s.ghost = true;
-    const f = carFlags(s, false);
+    const f = carFlags(s);
     expect(f & CAR_FLAG.PAUSED).toBeTruthy();
     expect(f & CAR_FLAG.GHOST).toBeTruthy();
     s.paused = false;
-    expect(carFlags(s, false) & CAR_FLAG.PAUSED).toBe(0);
+    expect(carFlags(s) & CAR_FLAG.PAUSED).toBe(0);
   });
 
   it('brakes when the brake is pressed while moving, reverses when pressed nearly stopped', () => {
     const s = snap();
     s.brake = 1; s.throttle = 0; s.speed = 20;
-    expect(carFlags(s, false) & CAR_FLAG.BRAKING).toBeTruthy();
-    expect(carFlags(s, false) & CAR_FLAG.REVERSING).toBe(0);
+    expect(carFlags(s) & CAR_FLAG.BRAKING).toBeTruthy();
+    expect(carFlags(s) & CAR_FLAG.REVERSING).toBe(0);
     s.speed = 0.2;
-    expect(carFlags(s, false) & CAR_FLAG.BRAKING).toBe(0);
-    expect(carFlags(s, false) & CAR_FLAG.REVERSING).toBeTruthy();
+    expect(carFlags(s) & CAR_FLAG.BRAKING).toBe(0);
+    expect(carFlags(s) & CAR_FLAG.REVERSING).toBeTruthy();
     s.brake = 0;
-    expect(carFlags(s, false) & (CAR_FLAG.BRAKING | CAR_FLAG.REVERSING)).toBe(0);
+    expect(carFlags(s) & (CAR_FLAG.BRAKING | CAR_FLAG.REVERSING)).toBe(0);
   });
 
-  it('sets the handbrake flag from the input', () => {
+  it('sets the handbrake and airborne flags from the snapshot', () => {
     const s = snap();
-    expect(carFlags(s, true) & CAR_FLAG.HANDBRAKE).toBeTruthy();
-    expect(carFlags(s, false) & CAR_FLAG.HANDBRAKE).toBe(0);
+    expect(carFlags(s) & (CAR_FLAG.HANDBRAKE | CAR_FLAG.AIRBORNE)).toBe(0);
+    s.handbrake = true;
+    s.airborne = true;
+    expect(carFlags(s) & CAR_FLAG.HANDBRAKE).toBeTruthy();
+    expect(carFlags(s) & CAR_FLAG.AIRBORNE).toBeTruthy();
   });
 });
 

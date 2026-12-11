@@ -131,7 +131,8 @@ function makeSession(createConnection?: (o: RoomConnectionOptions) => RoomConnec
 /** One game frame: before the steps, then after them (render time = snapshot run time). */
 function frame(canStart = true, handbrake = false): void {
   session.beforeSteps(canStart);
-  session.afterSteps(handbrake, host.snapshot.runTime);
+  host.snapshot.handbrake = handbrake;
+  session.afterSteps(host.snapshot.runTime);
 }
 
 function remoteState(playerId: number, runMs: number, over: Partial<CarStateRecord> = {}): CarStateRecord {
@@ -306,7 +307,7 @@ describe('MultiplayerSession: own car state', () => {
     expect(conn.carStates[0].playerId).toBe(1);
   });
 
-  it('flags the handbrake from the input', () => {
+  it('flags the handbrake from the snapshot', () => {
     joinAndStartRun();
     frame(true, true);
     expect(conn.carStates[0].flags & CAR_FLAG.HANDBRAKE).toBeTruthy();

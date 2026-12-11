@@ -24,6 +24,8 @@ export interface SimSnapshot {
   carPrev: Pose;
   carCurr: Pose;
   velocity: { x: number; y: number; z: number };
+  /** World-frame angular velocity of the car body, rad/s. */
+  angularVelocity: { x: number; y: number; z: number };
   speed: number;
   /** Smoothed steering (-1..1, positive = left), for the cockpit wheel. */
   steer: number;
@@ -38,6 +40,10 @@ export interface SimSnapshot {
   /** Throttle and brake actually applied this step (0..1), for car-state frames and brake lights. */
   throttle: number;
   brake: number;
+  /** Handbrake actually applied this step (input, or the hold-still handbrake while paused). */
+  handbrake: boolean;
+  /** No wheel touching the ground. */
+  airborne: boolean;
   wheels: WheelState[];
   wrecks: WreckState[];
   wreckCount: number;
@@ -50,8 +56,8 @@ export const newPose = (): Pose => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw:
 export function createSnapshot(removedIds: ReadonlySet<number>): SimSnapshot {
   return {
     runTime: 0, originZ: 0, pendingShift: 0, carPrev: newPose(), carCurr: newPose(),
-    velocity: { x: 0, y: 0, z: 0 }, speed: 0, steer: 0, paused: false, ghost: false, frozen: false,
-    tick: 0, throttle: 0, brake: 0,
+    velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 }, speed: 0, steer: 0, paused: false, ghost: false, frozen: false,
+    tick: 0, throttle: 0, brake: 0, handbrake: false, airborne: false,
     wheels: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 })),
     wrecks: [], wreckCount: 0, removedIds,
   };

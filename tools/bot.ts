@@ -16,7 +16,7 @@ import {
   type ErrorCode, type PlayerStatus, type RoomSnapshot, type RunInfo, type ServerMessage,
 } from '../src/net/protocol';
 import { PHYSICS_DT } from '../src/physics/physics';
-import { fillCarState } from './carState';
+import { fillCarState } from '../src/game/carState';
 import { BotDriver, ROAD_SEED } from './driver';
 import { BotMetrics } from './metrics';
 
@@ -374,7 +374,7 @@ export class Bot {
     if (this.frozen) return;
     this.runSteps++;
     if (this.runSteps % SEND_EVERY === 0 && c.state === 'open') {
-      fillCarState(this.sim, this.you, input.handbrake, this.rec);
+      fillCarState(this.sim.snapshot, this.you, this.rec);
       c.sendCarState(this.rec);
       this.metrics.sent++;
     }
