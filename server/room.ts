@@ -43,11 +43,12 @@ export const STATE_CHANGE_BURST = 4;
 const STATE_ABUSE_DROPS = 2;
 /**
  * Storage budget: every save and every setAlarm is a billed SQLite row write (Workers Free: 100,000 a
- * day per account). Run start and end, seat and connection changes, and status changes that start a
- * deadline are saved at once. Other persisted changes (a paused driver resuming, away cleared) are
- * coalesced into at most one save per SAVE_COALESCE_MS, flushed by a later event. Ready, restart and
- * hidden are never a reason to save: they live in the socket attachment (free, survives hibernation)
- * and reach storage with the next save.
+ * day per account). Saved at once: room creation, run start and end, seat and connection changes, out,
+ * away, emptiness. Coalesced into at most one save per SAVE_COALESCE_MS (flushed by a later event):
+ * pauses and resumes from `pause` or driver silence, away cleared. A coalesced pause still survives a
+ * hibernation: the socket attachment (free, kept with the socket) holds hidden + hiddenSince and the
+ * last-heard time, and the wake rebuilds the pause and its grace from them. Ready, restart and hidden
+ * live in the attachment too and never cause a save.
  */
 export const SAVE_COALESCE_MS = 2000;
 /**
@@ -424,9 +425,15 @@ export class Room<S> {
     return ok;
   }
 
-  /** False when the room already has MAX_SOCKETS open sockets (the adapter refuses the upgrade). */
+  /**
+   * False when the room already has MAX_SOCKETS open sockets (the adapter refuses the upgrade). Applies
+   * expiries first, so sockets that never said hello cannot lock a room where nobody else talks.
+   */
   canAccept(): boolean {
-    return this.conns.length < MAX_SOCKETS;
+    this.begin();
+    const ok = this.conns.length < MAX_SOCKETS;
+    this.end();
+    return ok;
   }
 
   open(sock: S): void {
@@ -575,6 +582,15 @@ export class Room<S> {
     this.attach(c, p);
   }
 
+  /** After a transition that resets per-connection flags (run start, back to the lobby). */
+  private attachAll(st: RoomState): void {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const c = this.slotConn[i];
+      const p = st.players[i];
+      if (c !== null && p !== null) this.attach(c, p);
+    }
+  }
+
   /** Writes the socket's identity and per-connection flags into its attachment (free, not storage). */
   private attach(c: Conn<S>, p: PlayerRecord): void {
     this.heardAttached[c.slot] = this.heardAt[c.slot];
@@ -635,6 +651,11 @@ export class Room<S> {
     if (a.hidden !== undefined) p.hidden = a.hidden;
     if (a.hiddenSince !== undefined) p.hiddenSince = a.hiddenSince;
     if (a.activeAt !== undefined && a.activeAt > p.activeAt) p.activeAt = a.activeAt;
+    // A hide not yet saved: the driver is paused, its grace counted from the hide.
+    if (p.hidden && p.status === 'driving' && this.state?.phase === 'running') {
+      p.status = 'paused';
+      p.pausedSince = p.hiddenSince ?? this.deps.now();
+    }
   }
 
   private finishRestore(): void {
@@ -744,9 +765,11 @@ export class Room<S> {
             p.hiddenSince = this.now;
           }
           if (p.status === 'driving') {
+            // Starts the grace. Coalesced, not saved at once (8 seats toggling would cost 8 saves a
+            // second): the attachment's hidden + hiddenSince rebuild the pause after a wake.
             p.status = 'paused';
             p.pausedSince = this.now;
-            this.touch(SAVE_NOW); // starts the grace
+            this.touch(SAVE_SOON);
           } else {
             this.touch(SAVE_NONE); // the away clock lives in the attachment
           }
@@ -858,9 +881,10 @@ export class Room<S> {
         const p = st.players[i];
         if (p === null || p.status !== 'driving' || !p.connected) continue;
         if (this.now >= this.heardAt[i] + DRIVER_SILENCE_MS) {
+          // Coalesced: after a wake the attachment's heardAt makes the same check pause it again.
           p.status = 'paused';
           p.pausedSince = this.heardAt[i];
-          this.touch(SAVE_NOW);
+          this.touch(SAVE_SOON);
         }
       }
     }
@@ -1004,6 +1028,7 @@ export class Room<S> {
         p.pausedSince = null;
       }
     }
+    this.attachAll(st);
     this.touch(SAVE_NOW);
   }
 
@@ -1019,6 +1044,7 @@ export class Room<S> {
       p.pausedSince = null;
       p.outSince = null;
     }
+    this.attachAll(st);
     this.touch(SAVE_NOW);
   }
 
