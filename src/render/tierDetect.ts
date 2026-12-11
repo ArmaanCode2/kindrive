@@ -22,11 +22,15 @@ export function readGpuName(gl: WebGL2RenderingContext): string {
 
 /**
  * Pick the tier after the benchmark. Drop one tier when the p90 frame work misses the start tier's
- * budget; go from Mid to High only when work is under 40% of the 60 fps budget.
+ * budget. Promote only with GPU timing (CPU time alone cannot show GPU load): Mid to High under 40%
+ * of the 60 fps budget, Low to Mid under 30% (the Low scene is cheaper than Mid's, so the bar is higher).
  */
-export function chooseTierFromBenchmark(start: TierName, p90WorkMs: number): TierName {
+export function chooseTierFromBenchmark(start: TierName, p90WorkMs: number, gpuTiming = true): TierName {
   const budget = 1000 / TIERS[start].targetFps;
   if (p90WorkMs > budget) return start === 'high' ? 'mid' : 'low';
-  if (start === 'mid' && p90WorkMs < budget * 0.4) return 'high';
+  if (!gpuTiming) return start;
+  const sixty = 1000 / 60;
+  if (start === 'mid' && p90WorkMs < sixty * 0.4) return 'high';
+  if (start === 'low' && p90WorkMs < sixty * 0.3) return 'mid';
   return start;
 }

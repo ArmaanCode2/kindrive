@@ -27,6 +27,16 @@ describe('benchmark scenes', () => {
     const scene = await buildJolt('ragdolls');
     expect(scene.bodies).toBe(39 + 104);
     for (let i = 0; i < 30; i++) scene.step();
+    scene.relaunch();
+    for (let i = 0; i < 10; i++) scene.step();
+    scene.dispose();
+  });
+
+  it('Rapier ragdolls can be thrown again without errors', async () => {
+    const scene = await buildRapier('ragdolls');
+    for (let i = 0; i < 30; i++) scene.step();
+    scene.relaunch();
+    for (let i = 0; i < 10; i++) scene.step();
     scene.dispose();
   });
 });

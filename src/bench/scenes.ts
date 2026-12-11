@@ -11,6 +11,8 @@ export interface BenchScene {
   engine: 'rapier' | 'jolt';
   bodies: number;
   step(): void;
+  /** Throw the ragdolls again from their start poses, so they stay active instead of settling. */
+  relaunch(): void;
   dispose(): void;
 }
 
@@ -119,6 +121,7 @@ export async function buildRapier(scenario: Scenario): Promise<BenchScene> {
     traffic.push({ body, x, z, speed });
   }
 
+  const ragdollParts: { body: InstanceType<typeof RAPIER.RigidBody>; start: [number, number, number]; v: [number, number, number] }[] = [];
   if (scenario === 'ragdolls') {
     const AngX = 3, AngY = 4, AngZ = 5; // JointAxis values (raw API, see research-physics.md §1.1)
     for (let r = 0; r < RAGDOLL_COUNT; r++) {
@@ -129,6 +132,7 @@ export async function buildRapier(scenario: Scenario): Promise<BenchScene> {
           RAPIER.RigidBodyDesc.dynamic().setTranslation(o[0] + p.p[0], o[1] + p.p[1], o[2] + p.p[2])
             .setLinvel(v[0], v[1], v[2]).setAngularDamping(0.5),
         );
+        ragdollParts.push({ body: b, start: [o[0] + p.p[0], o[1] + p.p[1], o[2] + p.p[2]], v });
         world.createCollider(
           RAPIER.ColliderDesc.cuboid(...p.h).setDensity(1000)
             .setCollisionGroups(groups(G_RAGDOLL, G_WORLD | G_CAR | G_TRAFFIC)),
@@ -172,6 +176,14 @@ export async function buildRapier(scenario: Scenario): Promise<BenchScene> {
       }
       world.step();
       t += DT;
+    },
+    relaunch() {
+      for (const p of ragdollParts) {
+        p.body.setTranslation({ x: p.start[0], y: p.start[1], z: p.start[2] }, true);
+        p.body.setRotation({ x: 0, y: 0, z: 0, w: 1 }, true);
+        p.body.setLinvel({ x: p.v[0], y: p.v[1], z: p.v[2] }, true);
+        p.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      }
     },
     dispose() {
       world.free();
@@ -272,6 +284,7 @@ export async function buildJolt(scenario: Scenario): Promise<BenchScene> {
     traffic.push({ id: body.GetID(), x, z, speed });
   }
 
+  const ragdollParts: { id: any; start: [number, number, number]; v: [number, number, number] }[] = [];
   if (scenario === 'ragdolls') {
     for (let r = 0; r < RAGDOLL_COUNT; r++) {
       const { o, v } = ragdollLaunch(r);
@@ -280,7 +293,9 @@ export async function buildJolt(scenario: Scenario): Promise<BenchScene> {
       for (const p of PARTS) {
         const c: [number, number, number] = [o[0] + p.p[0], o[1] + p.p[1], o[2] + p.p[2]];
         centers.set(p.name, c);
-        parts.set(p.name, addBox(p.h, c, J.EMotionType_Dynamic, L_RAGDOLL, v));
+        const body = addBox(p.h, c, J.EMotionType_Dynamic, L_RAGDOLL, v);
+        parts.set(p.name, body);
+        ragdollParts.push({ id: body.GetID(), start: c, v });
       }
       for (const j of JOINTS) {
         const ca = centers.get(j.a)!;
@@ -331,6 +346,21 @@ export async function buildJolt(scenario: Scenario): Promise<BenchScene> {
       }
       jolt.Step(DT, 1);
       t += DT;
+    },
+    relaunch() {
+      const p = new J.RVec3(0, 0, 0);
+      const v = new J.Vec3(0, 0, 0);
+      const zero = new J.Vec3(0, 0, 0);
+      for (const r of ragdollParts) {
+        p.Set(r.start[0], r.start[1], r.start[2]);
+        v.Set(r.v[0], r.v[1], r.v[2]);
+        bi.SetPositionAndRotation(r.id, p, identity, J.EActivation_Activate);
+        bi.SetLinearVelocity(r.id, v);
+        bi.SetAngularVelocity(r.id, zero);
+      }
+      J.destroy(p);
+      J.destroy(v);
+      J.destroy(zero);
     },
     dispose() {
       J.destroy(jolt);

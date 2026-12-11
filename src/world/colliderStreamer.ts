@@ -2,7 +2,7 @@
 // despawn 150 m back and must not fall through the road before then) and three ahead (300 m). Keeping this separate from the render chunks lets the whole simulation run without
 // three.js (tests, and later a Web Worker if the main thread runs out of time).
 import type { PhysicsWorld } from '../physics/physics';
-import { CHUNK, createChunkBuffers, writeChunk } from './chunkGeometry';
+import { CHUNK, createChunkBuffers, writeChunkCollider } from './chunkGeometry';
 import { ChunkCollider } from './chunkPhysics';
 import type { Road } from './road';
 
@@ -20,23 +20,45 @@ export class ColliderStreamer {
     for (let i = 0; i < BEHIND + AHEAD + 2; i++) this.slots.push({ collider: new ChunkCollider(physics), z0: 0, active: false });
   }
 
-  update(worldZ: number): void {
-    const first = Math.floor(worldZ / CHUNK.length) - BEHIND;
-    const last = Math.floor(worldZ / CHUNK.length) + AHEAD;
+  /**
+   * Make sure collision covers the window around worldZ, building at most `maxBuilds` chunks per call
+   * (nearest first) so a frame never pays for several at once. Returns the number built.
+   */
+  update(worldZ: number, maxBuilds = Infinity): number {
+    const here = Math.floor(worldZ / CHUNK.length);
+    const first = here - BEHIND;
+    const last = here + AHEAD;
     for (const s of this.slots) {
       const idx = Math.round(s.z0 / CHUNK.length);
       if (s.active && (idx < first || idx > last)) s.active = false;
     }
-    for (let idx = first; idx <= last; idx++) {
-      const z0 = idx * CHUNK.length;
-      if (this.slots.some((s) => s.active && s.z0 === z0)) continue;
-      const free = this.slots.find((s) => !s.active);
-      if (!free) break;
-      writeChunk(this.road, z0, this.buffers);
-      free.collider.rebuild(this.buffers, z0);
-      free.z0 = z0;
-      free.active = true;
+    let built = 0;
+    // Nearest chunks first: the one under the car, then ahead, then behind.
+    for (let k = 0; k <= Math.max(AHEAD, BEHIND) && built < maxBuilds; k++) {
+      for (const idx of k === 0 ? [here] : [here + k, here - k]) {
+        if (idx < first || idx > last || built >= maxBuilds) continue;
+        const z0 = idx * CHUNK.length;
+        if (this.has(z0)) continue;
+        const free = this.freeSlot();
+        if (!free) return built;
+        writeChunkCollider(this.road, z0, this.buffers);
+        free.collider.rebuild(this.buffers, z0);
+        free.z0 = z0;
+        free.active = true;
+        built++;
+      }
     }
+    return built;
+  }
+
+  private has(z0: number): boolean {
+    for (const s of this.slots) if (s.active && s.z0 === z0) return true;
+    return false;
+  }
+
+  private freeSlot(): Slot | null {
+    for (const s of this.slots) if (!s.active) return s;
+    return null;
   }
 
   rebase(): void {

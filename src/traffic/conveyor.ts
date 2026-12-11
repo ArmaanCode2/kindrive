@@ -79,12 +79,26 @@ const smoothstep = (x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+let densityOverride: number | null = null;
+
+/**
+ * Debug and benchmark only (never in multiplayer, where every client must agree): force one skip
+ * probability on our carriageway, e.g. 0.28 for the densest traffic. null restores the normal ramp.
+ */
+export function setTrafficDensityOverride(skip: number | null): void {
+  densityOverride = skip;
+}
+
+/** Skip probability at the far end of the density ramp (the densest normal traffic). */
+export const DENSEST_SKIP = 0.28;
+
 /** Probability that a slot is empty: thins out with distance along the conveyor so runs get harder. */
 function skipProbability(laneIndex: number, slot: number): number {
   const lane = LANES[laneIndex];
   if (lane.side === 1) return 0.55;
+  if (densityOverride !== null) return densityOverride;
   const conveyorDistance = Math.abs(slot * lane.spacing);
-  return 0.7 - 0.42 * smoothstep(conveyorDistance / RAMP_DISTANCE);
+  return 0.7 - (0.7 - DENSEST_SKIP) * smoothstep(conveyorDistance / RAMP_DISTANCE);
 }
 
 /** Whether slot j of a lane holds a car. Fixed for the slot's whole life, so cars never pop in or out. */

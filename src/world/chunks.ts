@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { hashInts, unit } from '../core/prng';
 import type { PhysicsWorld } from '../physics/physics';
 import { DECOR_LAYER } from '../render/scene';
-import { CHUNK, createChunkBuffers, writeChunk, type ChunkBuffers } from './chunkGeometry';
+import { CHUNK, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
 import { ROAD, type Road } from './road';
 
 const TREES_PER_CHUNK = 28;
@@ -76,12 +76,15 @@ export class ChunkManager {
   }
 
   setAhead(metres: number): void {
-    this.ahead = Math.min(metres, (MAX_CHUNKS - 2) * CHUNK.length);
+    this.ahead = Math.min(metres, (MAX_CHUNKS - 3) * CHUNK.length);
   }
 
-  /** Ensure chunks cover [playerZ - 1 chunk, playerZ + ahead] in world z. Returns the number rebuilt. */
+  /**
+   * Ensure chunks cover [playerZ - 2 chunks, playerZ + ahead] in world z (two behind so the rear-view
+   * mirror does not show the road ending). Returns the number rebuilt.
+   */
   update(playerWorldZ: number): number {
-    const first = Math.floor(playerWorldZ / CHUNK.length) - 1;
+    const first = Math.floor(playerWorldZ / CHUNK.length) - 2;
     const last = Math.floor((playerWorldZ + this.ahead) / CHUNK.length);
     for (const c of this.chunks) {
       const idx = Math.round(c.z0 / CHUNK.length);
@@ -135,7 +138,8 @@ export class ChunkManager {
       const zw = c.z0 + h(2) * CHUNK.length;
       this.road.pointAt(zw, offset, this.pt);
       const scale = 0.7 + h(3) * 0.8;
-      this.p.set(this.pt.x, this.pt.y - 0.6, this.physics.localZ(this.pt.z));
+      // Plant on the terrain (which dips and rises away from the road), sunk slightly into it.
+      this.p.set(this.pt.x, terrainHeight(this.road, zw, offset) - 0.3, this.physics.localZ(this.pt.z));
       this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, h(4) * Math.PI);
       this.s.setScalar(scale);
       this.trees.setMatrixAt(c.slot * TREES_PER_CHUNK + i, this.m.compose(this.p, this.q, this.s));

@@ -83,12 +83,14 @@ export class InputManager {
       const sx = dz(pad.axes[0] ?? 0);
       const rt = pad.buttons[7]?.value ?? 0;
       const lt = pad.buttons[6]?.value ?? 0;
-      if (Math.abs(sx) > 0 || rt > 0.02 || lt > 0.02) {
+      // The stick only takes over steering when it is actually deflected, so holding a trigger while
+      // steering with the keyboard keeps the keyboard steering.
+      if (Math.abs(sx) > 0) {
         out.analog = true;
         out.steer = -sx;
-        out.throttle = Math.max(out.throttle, rt);
-        out.brake = Math.max(out.brake, lt);
       }
+      out.throttle = Math.max(out.throttle, rt > 0.02 ? rt : 0);
+      out.brake = Math.max(out.brake, lt > 0.02 ? lt : 0);
       out.handbrake ||= !!pad.buttons[0]?.pressed;
       const lx = dz(pad.axes[2] ?? 0);
       const ly = dz(pad.axes[3] ?? 0);

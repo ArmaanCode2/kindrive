@@ -122,6 +122,59 @@ function put3(arr: Float32Array, i: number, x: number, y: number, z: number): vo
 const CONCRETE: [number, number, number] = [0.62, 0.62, 0.6];
 const METAL: [number, number, number] = [0.75, 0.77, 0.8];
 
+/** Height of one terrain profile point (index i on one side) at row z, including its seeded bump. */
+function profileHeight(road: Road, z: number, i: number, side: number): number {
+  const bump = i >= 3 ? (unit(hashInts(road.seed, 77, Math.floor(z / 20), i * side)) - 0.5) * 2.0 * i : 0;
+  return road.elevation(z) - TERRAIN_DROP[i] + bump;
+}
+
+/**
+ * Ground height beside the road at distance z and signed offset from the median centre, matching the
+ * terrain mesh (linear between profile points and between 5 m rows). Used to plant trees on the ground.
+ */
+export function terrainHeight(road: Road, z: number, offset: number): number {
+  const side = offset < 0 ? -1 : 1;
+  const d = Math.abs(offset) - (ROAD.outerEdge + RAIL_OFFSET);
+  const last = TERRAIN_OFFSETS.length - 1;
+  let i = 0;
+  while (i < last - 1 && d > TERRAIN_OFFSETS[i + 1]) i++;
+  const t = Math.min(1, Math.max(0, (d - TERRAIN_OFFSETS[i]) / (TERRAIN_OFFSETS[i + 1] - TERRAIN_OFFSETS[i])));
+  const z0 = Math.floor(z / ROWS_STEP) * ROWS_STEP;
+  const u = (z - z0) / ROWS_STEP;
+  const at = (zr: number) => profileHeight(road, zr, i, side) * (1 - t) + profileHeight(road, zr, i + 1, side) * t;
+  return at(z0) * (1 - u) + at(z0 + ROWS_STEP) * u;
+}
+
+/**
+ * Fill only the collider vertices (indices are fixed) for the chunk at z0. About a quarter of the work
+ * of writeChunk, for the physics-side streamer that does not need render data.
+ */
+export function writeChunkCollider(road: Road, z0: number, buf: ChunkBuffers): void {
+  const outer = ROAD.outerEdge;
+  const inner = BARRIER_HALF;
+  const farOff = outer + RAIL_OFFSET + TERRAIN_OFFSETS[TERRAIN_OFFSETS.length - 1];
+  const cv = buf.collider.vertices;
+  const offs = [-outer, -inner, inner, outer, -BARRIER_HALF, -BARRIER_HALF, BARRIER_HALF, BARRIER_HALF,
+    -(outer + RAIL_OFFSET), -(outer + RAIL_OFFSET), outer + RAIL_OFFSET, outer + RAIL_OFFSET,
+    -(outer + RAIL_OFFSET + 1), outer + RAIL_OFFSET + 1, -farOff, farOff];
+  const hs = [0, 0, 0, 0, 0, BARRIER_HEIGHT, BARRIER_HEIGHT, 0, 0, RAIL_COLLIDER_TOP, RAIL_COLLIDER_TOP, 0,
+    -TERRAIN_DROP[1], -TERRAIN_DROP[1], -TERRAIN_DROP[TERRAIN_DROP.length - 1], -TERRAIN_DROP[TERRAIN_DROP.length - 1]];
+  for (let r = 0; r < ROWS; r++) {
+    const z = z0 + r * ROWS_STEP;
+    const y0 = road.elevation(z);
+    const s = road.lateralSlope(z);
+    const inv = 1 / Math.sqrt(1 + s * s);
+    const nx = inv, nz = -s * inv;
+    const cx = road.lateral(z);
+    let c = r * COLLIDER_VERTS_PER_ROW;
+    for (let i = 0; i < COLLIDER_VERTS_PER_ROW; i++, c++) {
+      cv[c * 3] = cx + offs[i] * nx;
+      cv[c * 3 + 1] = y0 + hs[i];
+      cv[c * 3 + 2] = z + offs[i] * nz - z0;
+    }
+  }
+}
+
 /** Fill buffers for the chunk starting at world distance z0. */
 export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
   // Asphalt runs right up to the foot of the median barrier so no gap shows.
@@ -183,9 +236,8 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
     for (const side of [-1, 1]) {
       for (let i = 0; i < TERRAIN_OFFSETS.length; i++) {
         const off = side * (outer + RAIL_OFFSET + TERRAIN_OFFSETS[i]);
-        const bump = i >= 3 ? (unit(hashInts(road.seed, 77, Math.floor(z / 20), i * side)) - 0.5) * 2.0 * i : 0;
         const g = 0.32 + 0.12 * unit(hashInts(road.seed, 78, Math.floor(z / 10), i * side));
-        vert(off, -TERRAIN_DROP[i] + bump, 0, 1, 0, [0.24 * g / 0.4, g, 0.14 * g / 0.4]);
+        vert(off, profileHeight(road, z, i, side) - y0, 0, 1, 0, [0.24 * g / 0.4, g, 0.14 * g / 0.4]);
       }
     }
 
@@ -204,7 +256,8 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
     const farOff = outer + RAIL_OFFSET + TERRAIN_OFFSETS[TERRAIN_OFFSETS.length - 1];
     cput(-(outer + RAIL_OFFSET + 1), -TERRAIN_DROP[1]); // 12 terrain just outside our rail
     cput(outer + RAIL_OFFSET + 1, -TERRAIN_DROP[1]); // 13 terrain just outside far rail
-    cput(-farOff, -TERRAIN_DROP[3]); // 14 far terrain, our side
-    cput(farOff, -TERRAIN_DROP[3]); // 15 far terrain, oncoming side
+    // Far terrain follows the visual profile's last point (it sinks toward the edge of the world).
+    cput(-farOff, -TERRAIN_DROP[TERRAIN_DROP.length - 1]); // 14 far terrain, our side
+    cput(farOff, -TERRAIN_DROP[TERRAIN_DROP.length - 1]); // 15 far terrain, oncoming side
   }
 }

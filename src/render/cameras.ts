@@ -36,6 +36,14 @@ export class CameraRig {
     this.camera = new THREE.PerspectiveCamera(64, aspect, 0.5, far);
   }
 
+  /** Forget smoothing state (new run), so the chase camera does not sweep across the map. */
+  reset(): void {
+    this.initialised = false;
+    this.headSway.set(0, 0, 0);
+    this.prevVel.set(0, 0, 0);
+    this.lookYaw = this.lookPitch = 0;
+  }
+
   /** Follow a floating-origin shift so the smoothed chase position does not lag across it. */
   shiftZ(dz: number): void {
     this.smoothed.z += dz;
