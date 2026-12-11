@@ -1,18 +1,18 @@
 // Factories for the client network layer. The game and the bots import only from here and from
-// ./contracts and ./protocol. (Phase 2 workstream B replaces these placeholders with implementations.)
-import type {
-  RoomConnection, RoomConnectionOptions,
-} from './contracts';
-
+// ./contracts and ./protocol.
+//
+//   createSessionClock(localNow)       SessionClock over a monotonic local clock (performance.now)
+//   encodeCarState(rec, view)          write a car state into a CAR_STATE_BYTES-long view
+//   decodeCarState(view, out)          read one into `out`; false if the frame is malformed
+//   newCarStateRecord()                a blank record, for reuse
+//   createRemoteCarTracker()           smooth present-time pose of one remote car
+//   createRoomConnection(opts)         one room session over a WebSocket (browser or Node 24)
+//   withFaults(Impl, opts)             a WebSocket constructor adding delay, jitter and stalls
+//
+// Note: the CarStateRecord passed to RoomConnectionEvents.onCarState is reused for every frame; copy it
+// (RemoteCarTracker.push does) rather than keeping a reference.
 export { createSessionClock } from './clock';
 export { decodeCarState, encodeCarState, newCarStateRecord } from './codec';
+export { createRoomConnection } from './connection';
 export { withFaults } from './faults';
 export { createRemoteCarTracker } from './remoteCars';
-
-const notYet = (name: string): never => {
-  throw new Error(`${name} is not implemented yet (Phase 2 workstream B)`);
-};
-
-export function createRoomConnection(_opts: RoomConnectionOptions): RoomConnection {
-  return notYet('createRoomConnection');
-}
