@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, Room, sanitizeNickname,
-  utf8Length,
+  AlarmPlan, DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, Room,
+  STATE_CHANGE_BURST, sanitizeNickname, utf8Length,
   type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport,
 } from '../../server/room';
 import {
-  CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, MAX_CAR_STATES_PER_SECOND,
-  MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_PLAYERS, PING_BURST, PING_BURST_SPACING_MS, PROTOCOL_VERSION,
-  SEAT_HOLD_MS, START_DELAY_MS,
+  AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS,
+  MAX_CAR_STATES_PER_SECOND, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_PLAYERS, PING_BURST,
+  PING_BURST_SPACING_MS, PROTOCOL_VERSION, SEAT_HOLD_MS, START_DELAY_MS,
   type ClientMessage, type ErrorCode, type PlayerInfo, type ServerMessage,
 } from '../../src/net/protocol';
 
@@ -51,16 +51,23 @@ class Harness {
   t = START;
   seed = 0x9e3779b9;
   stored: RoomState | undefined;
+  /** storage.save calls (each is a billed SQLite row write). */
   writes = 0;
   clears = 0;
+  /** setAlarm calls made by the adapter's alarm policy (each is a billed row write too). */
+  setAlarms = 0;
+  /** serializeAttachment calls (free: kept with the socket, not storage). */
+  attachments = 0;
   room: Room<Sock>;
+  /** The same alarm policy worker.ts uses; synced after every event, as the adapter does. */
+  readonly alarms = new AlarmPlan(() => { this.setAlarms++; });
   private n = 0;
 
   readonly transport: RoomTransport<Sock> = {
     // Like a real socket: nothing goes out after a close, and the first close wins.
     send: (s, d) => { if (!s.closed) s.sent.push(d); },
     close: (s, code, reason) => { if (!s.closed) s.closed = { code, reason }; },
-    setAttachment: (s, a) => { s.attachment = structuredClone(a); },
+    setAttachment: (s, a) => { s.attachment = structuredClone(a); this.attachments++; },
   };
 
   readonly storage: RoomStorage = {
@@ -72,6 +79,49 @@ class Harness {
   constructor(create = true) {
     this.room = this.make();
     if (create) expect(this.room.create(CODE)).toBe(true);
+    this.sync();
+  }
+
+  /** What worker.ts does after every event: keep the alarm at nextDeadline(), moving it only earlier. */
+  sync(): void {
+    this.alarms.sync(this.room.nextDeadline());
+    // A due alarm runs, as the Durable Object runtime would run it.
+    for (let guard = 0; guard < 10; guard++) {
+      const at = this.alarms.scheduled;
+      if (at === null || at > this.t) break;
+      this.alarms.fired();
+      this.room.alarm();
+      this.alarms.sync(this.room.nextDeadline());
+    }
+  }
+
+  /** Lets time pass with no client traffic at all, firing the scheduled alarms on the way. */
+  idle(until: number): void {
+    for (let guard = 0; guard < 1000; guard++) {
+      const at = this.alarms.scheduled;
+      if (at === null || at > until) break;
+      this.t = Math.max(this.t, at);
+      this.alarms.fired();
+      this.room.alarm();
+      this.sync();
+    }
+    this.t = Math.max(this.t, until);
+  }
+
+  /** Advances to run time 0 of the current run (restart presses count only from then on). */
+  toT0(): void {
+    const t0 = this.room.snapshot()?.run?.t0 ?? this.t;
+    if (t0 > this.t) this.t = t0;
+  }
+
+  frameFrom(s: Sock, buf: ArrayBuffer = frame()): void {
+    this.room.message(s, buf);
+    this.sync();
+  }
+
+  drop(s: Sock): void {
+    this.room.closed(s);
+    this.sync();
   }
 
   make(restored?: Iterable<RestoredSocket<Sock>>): Room<Sock> {
@@ -93,17 +143,20 @@ class Harness {
     for (let done = 0; done + step <= ms; done += step) {
       this.advance(step);
       for (const s of talkers) this.room.message(s, frame());
+      this.sync();
     }
   }
 
   connect(name = `p${this.n++}`): Sock {
     const s = new Sock(name);
     this.room.open(s);
+    this.sync();
     return s;
   }
 
   send(s: Sock, msg: unknown): void {
     this.room.message(s, typeof msg === 'string' ? msg : JSON.stringify(msg));
+    this.sync();
   }
 
   hello(s: Sock, over: Partial<Record<keyof Hello, unknown>> = {}): void {
@@ -459,31 +512,39 @@ describe('abuse: rate limits', () => {
     expect(b.binaries.length).toBeGreaterThanOrEqual(MAX_CAR_STATES_PER_SECOND + 10 * CAR_STATE_HZ - 1);
   });
 
-  it('closes a socket that floods car states for several seconds with RATE_LIMITED', () => {
+  it('only drops a sustained car-state flood, never closes the socket', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
-    for (let i = 0; i < 1000 && !a.closed; i++) {
+    for (let i = 0; i < 2000; i++) {
       h.room.message(a, frame());
-      h.advance(5); // 200 frames per second
+      h.advance(5); // 200 frames per second for 10 s
     }
-    expectClosed(a, 'RATE_LIMITED');
-    expect(h.t - START).toBeLessThan(5000);
-    expect(h.player(0)?.connected).toBe(false);
-    expect(b.closed).toBeNull();
+    expect(a.closed).toBeNull();
+    expect(a.all('error')).toHaveLength(0);
+    expect(h.player(0)?.connected).toBe(true);
+    // Never more than the bucket allows: the burst plus the refill over 10 s.
+    expect(b.binaries.length).toBeLessThanOrEqual(MAX_CAR_STATES_PER_SECOND * 11 + 1);
+    expect(b.binaries.length).toBeGreaterThanOrEqual(MAX_CAR_STATES_PER_SECOND * 10);
   });
 
-  it('closes at once on a gross single-second flood', () => {
+  it('only drops the burst a long TCP stall releases (over 600 frames at once)', () => {
     const h = new Harness();
-    const [a] = h.startRun(2);
-    for (let i = 0; i < 5000 && !a.closed; i++) h.room.message(a, frame());
-    expectClosed(a, 'RATE_LIMITED');
+    const [a, b] = h.startRun(2);
+    for (let i = 0; i < 5000; i++) h.room.message(a, frame());
+    expect(a.closed).toBeNull();
+    expect(b.binaries).toHaveLength(MAX_CAR_STATES_PER_SECOND);
+    h.advance(1000);
+    h.frameFrom(a);
+    expect(b.binaries).toHaveLength(MAX_CAR_STATES_PER_SECOND + 1);
   });
 
-  it('counts malformed frames against the car-state limit', () => {
+  it('counts malformed frames against the car-state limit, and only drops them', () => {
     const h = new Harness();
-    const [a] = h.startRun(2);
-    for (let i = 0; i < 5000 && !a.closed; i++) h.room.message(a, frame(0, 3));
-    expectClosed(a, 'RATE_LIMITED');
+    const [a, b] = h.startRun(2);
+    for (let i = 0; i < 5000; i++) h.room.message(a, frame(0, 3));
+    h.room.message(a, frame()); // the bucket is empty: dropped too
+    expect(a.closed).toBeNull();
+    expect(b.binaries).toHaveLength(0);
   });
 
   it('drops control messages beyond the limit', () => {
@@ -508,8 +569,6 @@ describe('abuse: rate limits', () => {
     }
     h.send(a, { t: 'pause', paused: true });
     h.send(a, { t: 'pause', paused: false });
-    h.send(a, { t: 'ready', ready: true });
-    h.send(a, { t: 'ready', ready: false });
     h.send(a, { t: 'ready', ready: true });
     expect(a.all('pong')).toHaveLength(PING_BURST);
     expect(a.all('error')).toHaveLength(0);
@@ -583,15 +642,17 @@ describe('abuse: identity and errors', () => {
   it('closes sockets that never send a hello within HELLO_TIMEOUT_MS', () => {
     const h = new Harness();
     const a = h.join('a');
+    const alarmsBefore = h.setAlarms;
     const s = h.connect();
-    expect(h.room.nextDeadline()).toBe(START + HELLO_TIMEOUT_MS);
+    // Checked lazily on the next event: an alarm per connection would be a billed write per join.
+    expect(h.room.nextDeadline()).toBeNull();
+    expect(h.setAlarms).toBe(alarmsBefore);
     h.advance(HELLO_TIMEOUT_MS - 1);
     h.send(a, { t: 'ping', t1: 1 });
     expect(s.closed).toBeNull();
     h.advance(1);
-    h.room.alarm();
+    h.send(a, { t: 'ping', t1: 2 });
     expectClosed(s, 'BAD_MESSAGE');
-    expect(h.room.nextDeadline()).toBeNull();
   });
 
   it(`accepts at most ${MAX_SOCKETS} sockets`, () => {
@@ -816,11 +877,12 @@ describe('ready and start', () => {
     expect(a.sent).toHaveLength(0);
     expect(b.sent).toHaveLength(0);
     expect(h.writes).toBe(writes);
-    // Hiding in the lobby is stored (it matters at the start) but shows nothing.
+    // Hiding in the lobby shows nothing and writes nothing (it lives in the socket attachment).
     h.send(a, { t: 'pause', paused: true });
-    expect(h.writes).toBe(writes + 1);
+    expect(h.writes).toBe(writes);
     expect(a.sent).toHaveLength(0);
     expect(b.sent).toHaveLength(0);
+    expect(a.attachment).toMatchObject({ hidden: true });
   });
 });
 
@@ -843,6 +905,7 @@ describe('joining mid-run', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     const w = h.join('w');
+    h.toT0();
     h.send(a, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(1); // w has not pressed
@@ -857,11 +920,12 @@ describe('restart', () => {
     const h = new Harness();
     const [a, b, c] = h.startRun(3);
     const first = h.room.snapshot()?.run;
+    h.toT0();
     h.send(a, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run).toEqual(first);
     expect(c.last('room')?.room.players.map((p) => p.restart)).toEqual([true, true, false]);
-    h.advance(5000);
+    h.advance(4000);
     h.send(c, { t: 'restart', press: true });
     const second = h.room.snapshot()?.run;
     expect(second?.runId).toBe(2);
@@ -875,6 +939,7 @@ describe('restart', () => {
   it('lets a press be taken back', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
+    h.toT0();
     h.send(a, { t: 'restart', press: true });
     h.send(a, { t: 'restart', press: false });
     h.send(b, { t: 'restart', press: true });
@@ -885,6 +950,7 @@ describe('restart', () => {
   it('does not count disconnected players', () => {
     const h = new Harness();
     const [a, b, c] = h.startRun(3);
+    h.toT0();
     h.send(a, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     h.room.closed(c);
@@ -913,6 +979,7 @@ describe('restart', () => {
     const a = h.join('a');
     h.send(a, { t: 'ready', ready: true });
     const s1 = room.snapshot()?.run?.seed;
+    h.toT0();
     h.send(a, { t: 'restart', press: true });
     const s2 = room.snapshot()?.run?.seed;
     expect(s1).toBe(42);
@@ -957,8 +1024,10 @@ describe('pause, grace and out', () => {
     h.advance(DRIVER_GRACE_MS - 1);
     const a2 = h.join('a', { clientId: 'cid-p0' });
     expect(a2.last('welcome')?.you).toBe(0);
-    expect(h.player(0)).toMatchObject({ connected: true, status: 'driving' });
+    // Still paused (the grace keeps running) until its car-state frames flow again.
+    expect(h.player(0)).toMatchObject({ connected: true, status: 'paused' });
     h.room.message(a2, frame(9));
+    expect(h.player(0)?.status).toBe('driving');
     expect(b.binaries.at(-1)?.[5]).toBe(0);
   });
 
@@ -996,12 +1065,15 @@ describe('pause, grace and out', () => {
     expect(h.player(0)?.status).toBe('driving');
   });
 
-  it('a new hello clears the hidden flag', () => {
+  it('a new hello clears the hidden flag (the client re-sends it), but not the grace', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
+    h.toT0();
     h.send(a, { t: 'pause', paused: true });
     h.room.closed(a);
     const a2 = h.join('a', { clientId: 'cid-p0' });
+    expect(h.player(0)?.status).toBe('paused');
+    h.frameFrom(a2); // not hidden any more: its frames resume it
     expect(h.player(0)?.status).toBe('driving');
     // Not remembered as hidden: the next run starts it driving, not paused.
     h.send(a2, { t: 'restart', press: true });
@@ -1032,7 +1104,7 @@ describe('pause, grace and out', () => {
     h.join('b');
     h.send(a, { t: 'pause', paused: true });
     expect(h.player(0)?.status).toBe('lobby');
-    expect(h.room.nextDeadline()).toBeNull();
+    expect(h.room.nextDeadline()).toBe(h.t + AWAY_AFTER_MS); // only the away clock
   });
 });
 
@@ -1226,8 +1298,8 @@ describe('deadlines and alarm', () => {
     expect(h.player(2)?.status).toBe('out');
     expect(h.room.nextDeadline()).toBe(START + SEAT_HOLD_MS);
     h.advance(1000);
-    h.connect();
-    expect(h.room.nextDeadline()).toBe(h.t + HELLO_TIMEOUT_MS);
+    h.connect(); // hello timeouts are lazy only: no alarm (a billed write) per connection
+    expect(h.room.nextDeadline()).toBe(START + SEAT_HOLD_MS);
     expect([a, b].every((s) => s.closed === null)).toBe(true);
   });
 
@@ -1271,21 +1343,21 @@ describe('deadlines and alarm', () => {
 });
 
 describe('persistence and hibernation', () => {
-  it('saves on every change and never for car-state frames', () => {
+  it('saves run changes at once, never for car-state frames, and keeps presses in the attachment', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     expect(h.stored?.phase).toBe('running');
     const writes = h.writes;
-    for (let i = 0; i < 100; i++) {
-      h.room.message(a, frame());
-      h.room.message(b, frame());
-      h.advance(50);
-    }
+    h.drive(5000, [a, b]);
     h.send(a, { t: 'ping', t1: 1 });
     expect(h.writes).toBe(writes);
     h.send(a, { t: 'restart', press: true });
+    expect(h.writes).toBe(writes);
+    expect(h.player(0)?.restart).toBe(true);
+    expect(a.attachment).toMatchObject({ restart: true });
+    h.send(b, { t: 'restart', press: true }); // a new run: saved at once
     expect(h.writes).toBe(writes + 1);
-    expect(h.stored?.players[0]?.restart).toBe(true);
+    expect(h.stored?.run?.runId).toBe(2);
   });
 
   it('a woken room keeps roster, run and socket identities', () => {
@@ -1304,6 +1376,7 @@ describe('persistence and hibernation', () => {
     h.room.message(b, frame(0));
     expect(a.binaries[0][5]).toBe(1);
     h.hibernate([a, b, w]);
+    h.toT0();
     h.send(a, { t: 'restart', press: true });
     expect(h.player(0)?.restart).toBe(true);
     expect(h.room.snapshot()?.run).toEqual(snap?.run);
@@ -1318,7 +1391,12 @@ describe('persistence and hibernation', () => {
     const a = h.join('a');
     const s = h.connect();
     h.hibernate([a, s]);
-    expect(h.room.nextDeadline()).toBe(START + HELLO_TIMEOUT_MS);
+    h.advance(HELLO_TIMEOUT_MS - 1);
+    h.send(a, { t: 'ping', t1: 1 });
+    expect(s.closed).toBeNull();
+    h.advance(1);
+    h.send(a, { t: 'ping', t1: 2 });
+    expectClosed(s, 'BAD_MESSAGE');
   });
 
   it('a woken room marks players whose sockets vanished as disconnected', () => {
@@ -1342,7 +1420,9 @@ describe('persistence and hibernation', () => {
     // Its reconnect gets the seat back.
     const b2 = h.join('b', { clientId: 'cid-p1' });
     expect(b2.last('welcome')?.you).toBe(1);
-    expect(h.player(1)).toMatchObject({ connected: true, status: 'driving' });
+    expect(h.player(1)).toMatchObject({ connected: true, status: 'paused' });
+    h.frameFrom(b2);
+    expect(h.player(1)?.status).toBe('driving');
   });
 
   it('closes restored sockets whose identity does not match the roster', () => {
@@ -1382,5 +1462,417 @@ describe('persistence and hibernation', () => {
     h.advance(DRIVER_GRACE_MS);
     h.room.alarm();
     expect(h.player(1)?.status).toBe('out');
+  });
+});
+
+// ------------------------------------------------------------------ storage and alarm budget
+// Workers Free allows 100,000 SQLite rows written per day per account; every save and every
+// setAlarm counts. These tests count both on the injected storage and the adapter's alarm policy.
+
+describe('storage write budget', () => {
+  it('a normal 8-player minute (joins, readies, a hide and resume, a restart) writes a handful of rows', () => {
+    const h = new Harness();
+    const w0 = h.writes;
+    const a0 = h.setAlarms;
+    const socks: Sock[] = [];
+    for (let i = 0; i < 8; i++) {
+      socks.push(h.join());
+      h.advance(300);
+    }
+    for (const s of socks) {
+      h.send(s, { t: 'ready', ready: true });
+      h.advance(200);
+    }
+    expect(h.room.snapshot()?.phase).toBe('running');
+    const t0 = h.room.snapshot()?.run?.t0 ?? 0;
+    const hider = socks[3];
+    let hidden = false;
+    let resumed = false;
+    let restarted = false;
+    while (h.t < START + 60_000) {
+      h.advance(1000 / CAR_STATE_HZ);
+      const rt = h.t - t0;
+      if (!hidden && rt >= 10_000) {
+        hidden = true;
+        h.send(hider, { t: 'pause', paused: true });
+      }
+      if (!resumed && rt >= 15_000) {
+        resumed = true;
+        h.send(hider, { t: 'pause', paused: false });
+      }
+      if (!restarted && rt >= 30_000) {
+        restarted = true;
+        for (const s of socks) h.send(s, { t: 'restart', press: true });
+      }
+      for (const s of socks) if (!(s === hider && hidden && !resumed)) h.room.message(s, frame());
+      h.sync();
+    }
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    expect(h.room.snapshot()?.players.every((p) => p.status === 'driving')).toBe(true);
+    const puts = h.writes - w0;
+    const alarms = h.setAlarms - a0;
+    // 8 joins + start + hide + resume + restart = 12 saves; the hide's grace deadline sets 1 alarm.
+    expect(puts).toBeLessThanOrEqual(12);
+    expect(alarms).toBeLessThanOrEqual(1);
+  });
+
+  it('a socket toggling ready at 10/s is throttled, then closed, and writes nothing until then', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    h.join('b');
+    const w0 = h.writes;
+    const a0 = h.setAlarms;
+    for (let i = 0; i < 600 && !a.closed; i++) {
+      h.send(a, { t: 'ready', ready: i % 2 === 0 });
+      h.advance(100);
+    }
+    expectClosed(a, 'RATE_LIMITED');
+    expect(h.t - START).toBeLessThan(6000);
+    // Only the close itself: the seat is held (1 save) with its hold deadline (1 alarm).
+    expect(h.writes - w0).toBe(1);
+    expect(h.setAlarms - a0).toBeLessThanOrEqual(1);
+  });
+
+  it('a driver toggling pause at 10/s is throttled, then closed; at most about a write a second', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3); // c keeps b company, so no lone-driver silence alarms
+    h.toT0();
+    const w0 = h.writes;
+    const a0 = h.setAlarms;
+    const t1 = h.t;
+    let closedAt = 0;
+    for (let i = 0; i < 600; i++) { // 60 s; the script keeps going after the close
+      h.send(a, { t: 'pause', paused: i % 2 === 0 });
+      if (a.closed && closedAt === 0) closedAt = h.t;
+      h.drive(100, [b, c]);
+    }
+    expectClosed(a, 'RATE_LIMITED');
+    expect(closedAt - t1).toBeLessThan(6000);
+    // The whole minute: a few writes before the close, the close itself, the seat-hold expiry.
+    expect(h.writes - w0 + h.setAlarms - a0).toBeLessThanOrEqual(12);
+  });
+
+  it('a driver toggling pause at the 2/s limit for a minute is not closed and costs about a write a second', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    const w0 = h.writes;
+    const a0 = h.setAlarms;
+    for (let i = 0; i < 120; i++) {
+      h.send(a, { t: 'pause', paused: i % 2 === 0 });
+      h.drive(500, [a, b]);
+    }
+    expect(a.closed).toBeNull();
+    expect(h.writes - w0 + h.setAlarms - a0).toBeLessThanOrEqual(66);
+  });
+
+  it('8 drivers relaying at 20 Hz for a minute write nothing and set no alarm', () => {
+    const h = new Harness();
+    const socks = h.startRun(8);
+    const w0 = h.writes;
+    const a0 = h.setAlarms;
+    const at0 = h.attachments;
+    h.drive(60_000, socks);
+    expect(h.writes - w0).toBe(0);
+    expect(h.setAlarms - a0).toBe(0);
+    // The last-heard time is copied into each socket's attachment at most once a second.
+    expect(h.attachments - at0).toBeLessThanOrEqual(8 * 61);
+    expect(h.room.snapshot()?.players.every((p) => p.status === 'driving')).toBe(true);
+    expect(socks[7].binaries.length).toBe(7 * 60 * CAR_STATE_HZ);
+  });
+
+  it('no-op controls write nothing, set no alarm and send nothing', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    const w0 = h.writes;
+    const a0 = h.setAlarms;
+    a.clear();
+    b.clear();
+    h.send(a, { t: 'ready', ready: false });
+    h.send(a, { t: 'pause', paused: false });
+    h.send(a, { t: 'restart', press: false }); // lobby: ignored
+    h.send(a, { t: 'pause', paused: true }); // lobby hide: attachment only
+    h.send(a, { t: 'pause', paused: true });
+    expect(h.writes).toBe(w0);
+    expect(a.sent).toHaveLength(0);
+    expect(b.sent).toHaveLength(0);
+    // Hiding starts the away clock, a deadline: one alarm, no save.
+    expect(h.setAlarms - a0).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('state-change rate limit', () => {
+  it(`lets ${STATE_CHANGE_BURST} changes through at once, then about 2 a second`, () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    b.clear();
+    for (let i = 0; i < 10; i++) h.send(a, { t: 'ready', ready: i % 2 === 0 });
+    expect(b.all('room')).toHaveLength(STATE_CHANGE_BURST);
+    h.advance(1000);
+    for (let i = 0; i < 10; i++) h.send(a, { t: 'ready', ready: i % 2 === 0 });
+    expect(b.all('room').length).toBeLessThanOrEqual(STATE_CHANGE_BURST + 2);
+    expect(a.closed).toBeNull();
+  });
+
+  it('a person mashing a toggle at 5/s is throttled but never closed', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    h.join('b');
+    for (let i = 0; i < 300; i++) {
+      h.send(a, { t: 'ready', ready: i % 2 === 0 });
+      h.advance(200);
+    }
+    expect(a.closed).toBeNull();
+  });
+
+  it('does not count no-ops against the limit', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    for (let i = 0; i < 9; i++) h.send(a, { t: 'ready', ready: false }); // no-ops
+    b.clear();
+    h.send(a, { t: 'ready', ready: true });
+    expect(b.last('room')?.room.players[0].ready).toBe(true);
+  });
+
+  it('ignores restart presses during the countdown, so runs restart at most once per START_DELAY_MS', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    h.send(a, { t: 'ready', ready: true });
+    h.send(a, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(1);
+    expect(h.player(0)?.restart).toBe(false);
+    h.toT0();
+    h.send(a, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+  });
+});
+
+describe('a lone silent driver', () => {
+  it('is paused at DRIVER_SILENCE_MS and out at DRIVER_GRACE_MS by alarms alone, with at most 3 alarms', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    h.send(a, { t: 'ready', ready: true });
+    const a0 = h.setAlarms;
+    h.toT0();
+    h.drive(1000, [a]);
+    const last = h.t;
+    h.idle(last + DRIVER_SILENCE_MS - 1);
+    expect(h.player(0)?.status).toBe('driving');
+    h.idle(last + DRIVER_SILENCE_MS);
+    expect(h.player(0)?.status).toBe('paused');
+    expect(a.last('room')?.room.players[0].status).toBe('paused');
+    h.idle(last + DRIVER_GRACE_MS - 1);
+    expect(h.room.snapshot()?.phase).toBe('running');
+    h.idle(last + DRIVER_GRACE_MS);
+    // Out, and with nobody left driving the run is over.
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+    expect(h.setAlarms - a0).toBeLessThanOrEqual(3);
+  });
+
+  it('a lone driver at 20 Hz for a minute re-arms the silence alarm only when it fires', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    h.send(a, { t: 'ready', ready: true });
+    const a0 = h.setAlarms;
+    h.drive(60_000, [a]);
+    expect(h.player(0)?.status).toBe('driving');
+    // One alarm per silence window at most, never one per frame.
+    expect(h.setAlarms - a0).toBeLessThanOrEqual(Math.ceil(60_000 / DRIVER_SILENCE_MS) + 1);
+  });
+});
+
+describe('a reconnect keeps the grace', () => {
+  it('a hidden driver who drops and reconnects is still out a grace after hiding', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    h.send(a, { t: 'pause', paused: true });
+    const hidAt = h.t;
+    h.drive(5000, [b]);
+    h.drop(a);
+    h.drive(5000, [b]);
+    const a2 = h.join('a', { clientId: 'cid-p0' });
+    h.send(a2, { t: 'pause', paused: true }); // still hidden: the client says so again
+    h.drive(hidAt + DRIVER_GRACE_MS - h.t - 50, [b]);
+    expect(h.player(0)?.status).toBe('paused');
+    h.drive(100, [b]);
+    expect(h.player(0)?.status).toBe('out');
+  });
+
+  it('a silent driver who reconnects but sends nothing is out a grace after its last frame', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    h.drive(1000, [a, b]);
+    const last = h.t;
+    h.drive(DRIVER_SILENCE_MS + 1000, [b]);
+    expect(h.player(0)?.status).toBe('paused');
+    h.drop(a);
+    h.join('a', { clientId: 'cid-p0' });
+    h.drive(last + DRIVER_GRACE_MS - h.t - 50, [b]);
+    expect(h.player(0)).toMatchObject({ status: 'paused', connected: true });
+    h.drive(100, [b]);
+    expect(h.player(0)?.status).toBe('out');
+  });
+});
+
+describe('away players', () => {
+  it('a player hidden for AWAY_AFTER_MS stops blocking a restart: the run restarts at 60 s', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    h.send(c, { t: 'pause', paused: true });
+    const hidAt = h.t;
+    h.drive(10_000, [a, b]);
+    h.send(a, { t: 'restart', press: true });
+    h.send(b, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(1);
+    h.drive(hidAt + AWAY_AFTER_MS - h.t - 50, [a, b]);
+    expect(h.room.snapshot()?.run?.runId).toBe(1);
+    expect(h.player(2)).toMatchObject({ status: 'out', away: false });
+    h.drive(100, [a, b]);
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    // Swept into the new run like a player who did not press: waiting, and still away.
+    expect(h.player(2)).toMatchObject({ status: 'waiting', away: true });
+    expect(a.last('room')?.room.players[2].away).toBe(true);
+    expect(h.player(0)?.status).toBe('driving');
+  });
+
+  it('a player out for AWAY_AFTER_MS is away', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    h.drive(1000, [a, b, c]);
+    // c's tab stays visible but it stops driving (AFK): paused at 5 s, out at 15 s, away at 75 s.
+    h.drive(DRIVER_GRACE_MS + AWAY_AFTER_MS - 100, [a, b]);
+    expect(h.player(2)).toMatchObject({ status: 'out', away: false });
+    h.drive(200, [a, b]);
+    expect(h.player(2)?.away).toBe(true);
+  });
+
+  it('turns away by deadline: one alarm brings it when nobody talks', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    h.send(a, { t: 'pause', paused: true });
+    expect(h.room.nextDeadline()).toBe(h.t + AWAY_AFTER_MS);
+    const a0 = h.setAlarms;
+    b.clear();
+    h.idle(h.t + AWAY_AFTER_MS);
+    expect(h.player(0)?.away).toBe(true);
+    expect(b.last('room')?.room.players[0].away).toBe(true);
+    expect(h.setAlarms - a0).toBeLessThanOrEqual(1);
+  });
+
+  it('an out player gone AFK stays away in the lobby and does not block the start', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    h.drive(1000, [a, b, c]);
+    h.drive(DRIVER_GRACE_MS + AWAY_AFTER_MS + 100, [a, b]);
+    expect(h.player(2)?.away).toBe(true);
+    // a and b hide until they are out too: nobody is driving, back to the lobby.
+    h.send(a, { t: 'pause', paused: true });
+    h.send(b, { t: 'pause', paused: true });
+    h.idle(h.t + DRIVER_GRACE_MS);
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+    expect(h.player(2)).toMatchObject({ status: 'lobby', away: true });
+    h.send(a, { t: 'pause', paused: false });
+    h.send(b, { t: 'pause', paused: false });
+    h.send(a, { t: 'ready', ready: true });
+    h.send(b, { t: 'ready', ready: true });
+    expect(h.room.snapshot()?.phase).toBe('running');
+    expect(h.room.snapshot()?.players.map((p) => p.status)).toEqual(['driving', 'driving', 'waiting']);
+  });
+
+  it('needs at least one present player: an away player alone starts nothing', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    h.send(a, { t: 'pause', paused: true });
+    h.idle(h.t + AWAY_AFTER_MS);
+    expect(h.player(0)?.away).toBe(true);
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+  });
+
+  it('an away player who presses ready counts again', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    const c = h.join('c');
+    h.send(c, { t: 'pause', paused: true });
+    h.idle(h.t + AWAY_AFTER_MS);
+    expect(h.player(2)?.away).toBe(true);
+    h.send(c, { t: 'ready', ready: false }); // any press is activity
+    expect(h.player(2)?.away).toBe(false);
+    h.send(a, { t: 'ready', ready: true });
+    h.send(b, { t: 'ready', ready: true });
+    expect(h.room.snapshot()?.phase).toBe('lobby'); // c counts again and is not ready
+    h.send(c, { t: 'ready', ready: true });
+    expect(h.room.snapshot()?.phase).toBe('running');
+    expect(h.player(2)?.status).toBe('paused'); // still hidden
+  });
+
+  it('an away player who presses restart counts again, and drives in the new run', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    h.send(c, { t: 'pause', paused: true });
+    h.drive(AWAY_AFTER_MS + 100, [a, b]);
+    expect(h.player(2)?.away).toBe(true);
+    h.send(c, { t: 'pause', paused: false }); // back: visible again clears away too
+    expect(h.player(2)?.away).toBe(false);
+    h.send(a, { t: 'restart', press: true });
+    h.send(b, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(1);
+    h.send(c, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    expect(h.player(2)).toMatchObject({ status: 'driving', away: false });
+  });
+
+  it('a restart press clears away even while out', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    h.drive(1000, [a, b, c]);
+    h.drive(DRIVER_GRACE_MS + AWAY_AFTER_MS + 100, [a, b]);
+    expect(h.player(2)).toMatchObject({ status: 'out', away: true });
+    h.send(c, { t: 'restart', press: false });
+    expect(h.player(2)).toMatchObject({ status: 'out', away: false });
+    // The away clock starts again from the press.
+    h.drive(AWAY_AFTER_MS - 100, [a, b]);
+    expect(h.player(2)?.away).toBe(false);
+    h.drive(200, [a, b]);
+    expect(h.player(2)?.away).toBe(true);
+  });
+});
+
+describe('soft flags across hibernation', () => {
+  it('ready, restart and hidden live in the socket attachment and survive a wake without a save', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    const w0 = h.writes;
+    h.send(a, { t: 'ready', ready: true });
+    h.send(b, { t: 'pause', paused: true });
+    expect(h.writes).toBe(w0);
+    h.hibernate([a, b]);
+    expect(h.player(0)?.ready).toBe(true);
+    h.send(b, { t: 'ready', ready: true });
+    expect(h.room.snapshot()?.phase).toBe('running');
+    expect(h.player(1)?.status).toBe('paused'); // still hidden after the wake
+  });
+
+  it('keeps the away clock across a wake', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    h.send(a, { t: 'pause', paused: true });
+    const hidAt = h.t;
+    h.advance(30_000);
+    h.hibernate([a, b]);
+    expect(h.room.nextDeadline()).toBe(hidAt + AWAY_AFTER_MS);
   });
 });
