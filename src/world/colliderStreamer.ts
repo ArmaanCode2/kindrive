@@ -1,12 +1,12 @@
-// Streams road collision around the player, independently of rendering: one chunk behind and three
-// ahead (300 m). Keeping this separate from the render chunks lets the whole simulation run without
+// Streams road collision around the player, independently of rendering: two chunks behind (wrecks
+// despawn 150 m back and must not fall through the road before then) and three ahead (300 m). Keeping this separate from the render chunks lets the whole simulation run without
 // three.js (tests, and later a Web Worker if the main thread runs out of time).
 import type { PhysicsWorld } from '../physics/physics';
 import { CHUNK, createChunkBuffers, writeChunk } from './chunkGeometry';
 import { ChunkCollider } from './chunkPhysics';
 import type { Road } from './road';
 
-const BEHIND = 1;
+const BEHIND = 2;
 const AHEAD = 3;
 
 interface Slot { collider: ChunkCollider; z0: number; active: boolean }

@@ -210,11 +210,10 @@ export class Game {
         : smoothSteer(this.controls.steer, this.steerTarget, PHYSICS_DT, sim.car.speed);
       sim.step(this.controls);
       this.physicsTimes.push(sim.lastStepMs);
-    }
-    const shift = sim.rebaseIfNeeded();
-    if (shift !== 0) {
-      this.rig.shiftZ(-shift);
-      this.chunks.rebase();
+      if (sim.lastShift !== 0) {
+        this.rig.shiftZ(-sim.lastShift);
+        this.chunks.rebase();
+      }
     }
 
     // Interpolate the car between the last two physics states.

@@ -131,6 +131,29 @@ describe('PlayerCar', () => {
     physics.dispose();
   });
 
+  it('levels itself while airborne instead of flipping over', () => {
+    for (const axis of ['roll', 'pitch'] as const) {
+      const physics = flatWorld();
+      const a = (10 * Math.PI) / 180;
+      const rot = axis === 'roll'
+        ? { x: 0, y: 0, z: Math.sin(a / 2), w: Math.cos(a / 2) }
+        : { x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) };
+      const car = new PlayerCar(physics, { x: 0, y: 30, z: 0 }, rot);
+      const tilt = () => Math.acos(Math.min(1, upY(car)));
+      const start = tilt();
+      let maxTilt = start;
+      for (let i = 0; i < 60 * 2; i++) {
+        car.prePhysics(idle(), 1 / 60);
+        physics.step();
+        car.postPhysics();
+        if (car.airborneSeconds > 0) maxTilt = Math.max(maxTilt, tilt());
+      }
+      expect(maxTilt).toBeLessThanOrEqual(start + 0.01);
+      expect(tilt()).toBeLessThan(start);
+      physics.dispose();
+    }
+  });
+
   it('shifts with the floating origin without changing its velocity', () => {
     const physics = flatWorld();
     const car = new PlayerCar(physics, { x: 0, y: 1, z: 500 });

@@ -89,6 +89,31 @@ describe('Governor', () => {
     expect(g.scale).toBe(start);
   });
 
+  it('without GPU timing, keeps its scale at a steady 60 Hz with light work (vsync jitter is not overload)', () => {
+    const g = new Governor(TIERS.mid, false);
+    const start = g.scale;
+    let t = 0;
+    for (let i = 0; i < 1200; i++) {
+      const interval = i % 2 === 0 ? 16.6 : 16.8;
+      t += interval;
+      g.sample(t, interval, 3);
+    }
+    expect(g.scale).toBeGreaterThanOrEqual(start);
+    expect(g.suggestLowerTier).toBe(false);
+  });
+
+  it('without GPU timing, keeps its scale with 144 Hz pacing jitter (13.9 / 20.8 ms frames averaging 60 fps)', () => {
+    const g = new Governor(TIERS.mid, false);
+    const start = g.scale;
+    let t = 0;
+    for (let i = 0; i < 1200; i++) {
+      const interval = i % 2 === 0 ? 13.9 : 20.8;
+      t += interval;
+      g.sample(t, interval, 3);
+    }
+    expect(g.scale).toBeGreaterThanOrEqual(start);
+  });
+
   it('without GPU timing, treats long frames as overload (cannot tell Energy Saver apart)', () => {
     const g = new Governor(TIERS.mid, false);
     const start = g.scale;

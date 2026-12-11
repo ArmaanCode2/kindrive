@@ -94,6 +94,44 @@ describe('traffic physics', () => {
     physics.dispose();
   });
 
+  it('never brings a hit car back after its wreck despawns', () => {
+    const { road, physics } = setup(77);
+    const lane0 = LANES.findIndex((l) => l.side === -1 && l.lane === 0);
+    const spawn = road.pointAt(60, ROAD.laneOffset(0, -1));
+    const t0 = road.tangent(60);
+    const yaw = Math.atan2(t0.x, t0.z);
+    const car = new PlayerCar(physics, { x: spawn.x, y: spawn.y + 0.6, z: spawn.z }, { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) });
+    const traffic = new TrafficPhysics(physics, road);
+    let time = 0;
+    let hitId = -1;
+    for (let step = 0; step < 60 * 25 && hitId < 0; step++) {
+      const p = car.body.translation();
+      traffic.preStep(1, time + DT, DT, p.z + physics.originZ, p, car.body.linvel(), 2.2);
+      car.prePhysics({ throttle: 1, brake: 0, steer: laneKeep(road, car, p.z, ROAD.laneOffset(0, -1)), handbrake: false }, DT);
+      physics.step();
+      car.postPhysics();
+      traffic.postStep(car.chassis);
+      time += DT;
+      for (const e of traffic.entries.values()) if (e.mode === 'hit') hitId = e.id;
+    }
+    expect(hitId).toBeGreaterThanOrEqual(0);
+    const pos = { x: 0, y: 0, z: 0 };
+    const vel = { x: 0, y: 0, z: 0 };
+    // Player jumps far ahead: the wreck is now well behind and despawns.
+    traffic.preStep(1, time + DT, DT, 100000, pos, vel, 2.2);
+    expect(traffic.entries.has(hitId)).toBe(false);
+    // Later, the player is right where that slot is scheduled to be: it must not respawn.
+    const later = time + 30;
+    const slotZ = (hitId & 0xffffff) * LANES[lane0].spacing + LANES[lane0].velocity * later;
+    traffic.preStep(1, later, DT, slotZ, pos, vel, 2.2);
+    expect(traffic.entries.has(hitId)).toBe(false);
+    expect(traffic.isDetached(hitId)).toBe(true);
+    // A new run forgets it.
+    traffic.clear();
+    expect(traffic.isDetached(hitId)).toBe(false);
+    physics.dispose();
+  });
+
   it('keeps only cars near the player as bodies and releases them as the player moves on', () => {
     const { road, physics } = setup(5);
     const traffic = new TrafficPhysics(physics, road);

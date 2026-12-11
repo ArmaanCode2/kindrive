@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carsInRange, LANES, MODELS, presence, START_CLEAR_Z, type TrafficCar } from '../src/traffic/conveyor';
+import { carsInRange, LANES, MODELS, presence, START_CLEAR_SECONDS, START_CLEAR_Z, type TrafficCar } from '../src/traffic/conveyor';
 import { shouldDemote, shouldPromote } from '../src/traffic/promotion';
 
 const collect = (seed: number, t: number, zMin: number, zMax: number): TrafficCar[] => {
@@ -85,6 +85,15 @@ describe('conveyor traffic', () => {
   it('leaves the start area clear on our carriageway at t = 0', () => {
     const cars = collect(23, 0, START_CLEAR_Z - 40, START_CLEAR_Z + 40).filter((c) => LANES[c.laneIndex].side === -1);
     expect(cars.length).toBe(0);
+  });
+
+  it('keeps traffic from driving through the start for the first 10 s (a parked car is not rear-ended)', () => {
+    for (const seed of [1, 2, 3, 11, 42, 99]) {
+      for (let t = 0; t <= START_CLEAR_SECONDS; t += 0.25) {
+        const near = collect(seed, t, START_CLEAR_Z - 12, START_CLEAR_Z + 12).filter((c) => LANES[c.laneIndex].side === -1);
+        expect(near.length).toBe(0);
+      }
+    }
   });
 
   it('keeps sub-lane drift within half a metre', () => {
