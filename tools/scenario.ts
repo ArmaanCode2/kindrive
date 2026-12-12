@@ -619,7 +619,10 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
 
     if (p3) {
       // Exit metrics: the playback timeline of riders and spectators.
-      const viewers = [RIDER_A, RIDER_B, SPECTATOR].map((i) => bots[i]).concat(joiner ? [joiner] : []);
+      // The riders and the spectator must have watched; anyone else who watched (a waiting joiner, a
+      // driver who is out: the game shows them the spectate view) is judged too.
+      const designated = [RIDER_A, RIDER_B, SPECTATOR].map((i) => bots[i]).concat(joiner ? [joiner] : []);
+      const viewers = designated.concat(bots.filter((b) => !designated.includes(b) && b.metrics.viewFrames > 0));
       const why = (b: Bot) => (b.view.error ? `${b.view.error} (workstream B)`
         : b.metrics.statuses.some((s) => s === 'riding' || s === 'spectating') ? 'drew no car'
           : `never a rider or spectator (statuses ${b.metrics.statuses.join('>') || '-'}; ${NEEDS_A})`);
@@ -628,7 +631,7 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
         return w.frames > 0 ? `${b.name} ${w.residual.toFixed(2)} m (car ${w.car}, ${w.overLimit} frames over)` : `${b.name}: ${why(b)}`;
       };
       check(`riders and spectators: no car moves more than ${VIEW_RESIDUAL_LIMIT} m beyond its own motion between frames `
-        + 'on the playback timeline', viewers.every((b) => {
+        + 'on the playback timeline (waiting and out players included)', viewers.every((b) => {
         const w = b.metrics.worstView();
         return w.frames > 0 && w.residual <= VIEW_RESIDUAL_LIMIT;
       }), viewers.map(viewLine).join('; '));

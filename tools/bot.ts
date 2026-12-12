@@ -11,7 +11,10 @@
 //   next frame does whatever the game does;
 // - the run clock is synced once per frame by the session; every snap (Simulation.clockSnaps) is
 //   counted, and a snap outside a resume or a join is a failure;
-// - remote cars are measured exactly as drawn (session.remotes at the render time).
+// - remote cars are measured exactly as drawn (session.remotes at the render time). Physics time the
+//   bot's own stepper drops (a frame later than MAX_STEPS_PER_FRAME steps: a hitch of the host) is a
+//   hitch of the whole view, reported as droppedMs, and left out of the wall clock the meter compares
+//   with, so it is not counted as a jump of the cars drawn; a snap of the run clock still is.
 // Stated exclusion from the jump metric, for EXCLUDE_FRAMES frames: (a) after a bot comes back from
 // a hide longer than LONG_HIDE_MS, it does not measure the cars it draws (its own clock has just
 // jumped by the hidden time); (b) when a car's first sample arrives after more than LONG_HIDE_MS of
@@ -25,8 +28,9 @@
 //   at most HEAD_STATE_HZ, plus a keepalive every 2 s).
 // - driving: as above. It also records its own pose every frame (PoseHistory), the ground truth for
 //   the riders' "near miss" metric.
-// - riding / spectating: no own physics. A PlaybackView (tools/viewer.ts) runs the playback clock and
-//   one interpolated tracker per car, as the game does, and every car is measured on the playback
+// - riding / spectating (and waiting / out, which the game shows the spectate view): no own physics.
+//   A PlaybackView (tools/viewer.ts) runs the playback clock and one interpolated tracker per car, as
+//   the game does, and every car is measured on the playback
 //   timeline (residual, limit VIEW_RESIDUAL_LIMIT); a rider also compares its host car with the host
 //   driver's recorded pose at the same run time. (This measures the bot's own view built on the game's
 //   clock and tracker, not the session's rider rendering.)
@@ -156,7 +160,12 @@ function nearestLane(sim: Simulation, x: number, z: number): number {
   return best;
 }
 
-const isViewerStatus = (s: PlayerStatus | null) => s === 'riding' || s === 'spectating';
+/**
+ * In a run without a car: the game shows these players the playback timeline (lobbyState.viewModeOf:
+ * 'ride' or 'spectate', which includes waiting joiners and drivers who are out), so the bot watches and
+ * measures them there too.
+ */
+const isViewerStatus = (s: PlayerStatus | null) => s === 'riding' || s === 'spectating' || s === 'waiting' || s === 'out';
 
 export class Bot {
   readonly sim = new Simulation(ROAD_SEED);
@@ -207,6 +216,10 @@ export class Bot {
   private readonly truthPos = { x: 0, y: 0, z: 0 };
   /** Where this bot looks (written into the session's ownHead every frame). */
   readonly head: HeadMotion;
+  /** Previous present-time measurement (render run time and wall time, ms) and this frame's dropped physics time. */
+  private prevRenderMs = Number.NaN;
+  private prevWallMs = Number.NaN;
+  private frameDropMs = 0;
   /** The last car state this bot sent, and a copy of it taken when the bot dropped (goSilent). */
   private readonly lastSent = newCarStateRecord();
   private hasLastSent = false;
@@ -608,7 +621,8 @@ export class Bot {
     }
 
     const plan = this.stepper.advance(frameSeconds);
-    this.metrics.droppedMs += plan.droppedSeconds * 1000;
+    this.frameDropMs = plan.droppedSeconds * 1000;
+    this.metrics.droppedMs += this.frameDropMs;
     const drive = session.driving;
     for (let i = 0; i < plan.steps; i++) {
       let input = this.idle;
@@ -641,7 +655,9 @@ export class Bot {
     }
 
     this.trackResume(now);
-    this.measureRemotes(session, tRender * 1000, now);
+    // The meter's wall clock leaves out the physics time our own stepper dropped (a frame later than its
+    // step cap): that is a hitch of the whole view, reported as droppedMs, not a jump of one car.
+    this.measureRemotes(session, tRender * 1000, now - this.metrics.droppedMs);
     if (this.framesSinceResume < Infinity) this.framesSinceResume++;
   }
 
@@ -876,8 +892,16 @@ export class Bot {
       }
       // Stale time counts only while the other player is connected and driving (not paused or hidden).
       const p = findPlayer(room, s);
+      const over = m.overLimit;
       m.observe(r.pose, nowMs, runId, !!p && p.connected && p.status === 'driving', wallMs);
+      if (m.overLimit > over && m.overLimit <= 3) {
+        this.log(`present time: car ${s} moved ${m.maxResidual.toFixed(2)} m beyond its motion at ${nowMs.toFixed(0)} ms (frame `
+          + `${(wallMs - this.prevWallMs).toFixed(0)} ms, run time +${(nowMs - this.prevRenderMs).toFixed(0)} ms, physics dropped `
+          + `${this.frameDropMs.toFixed(0)} ms this frame, status ${this.status}, session view ${session.viewMode})`);
+      }
     }
+    this.prevRenderMs = nowMs;
+    this.prevWallMs = wallMs;
   }
 
   private recordException(where: string, e: unknown): void {
