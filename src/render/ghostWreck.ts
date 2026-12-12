@@ -84,7 +84,7 @@ export function ghostWreckRestTime(state: BodyState): number {
  * Writes position, rotation, velocity and spin into `out` and returns it.
  */
 export function ghostWreckPose(
-  state: BodyState, tSeconds: number, roadY: ((z: number) => number) | null, out: BodyState,
+  state: BodyState, tSeconds: number, roadY: ((z: number) => number) | null | undefined, out: BodyState,
   restHeight = PLAYER_REST_HEIGHT,
 ): BodyState {
   const t = tSeconds > 0 && Number.isFinite(tSeconds) ? tSeconds : 0;

@@ -180,15 +180,40 @@ export function glassTextures(): GlassTextures {
 }
 
 /**
- * At load: upload the crack textures and compile every shader of the given passes (invisible meshes
- * included), so the first hard hit or crash doesn't stall a frame. Pass the world scene with the main
- * camera and the cockpit scene with its camera.
+ * At load: upload the crack textures, then draw each pass once into a tiny offscreen target with every
+ * hidden instanced mesh (ragdolls, chips, overlays, ghost wrecks, cabin people) shown for that one draw,
+ * so their shaders, shadow-pass shaders and buffers all exist before the first hard hit or crash. Pass
+ * the world scene with the main camera and the cockpit scene with its camera. Call it again after a
+ * tier change that switches shadow maps (that recompiles every material).
  */
 export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: readonly (readonly [THREE.Object3D, THREE.Camera])[]): void {
   const t = glassTextures();
   renderer.initTexture(t.cracked);
   renderer.initTexture(t.shattered);
-  for (const [scene, camera] of passes) renderer.compile(scene, camera);
+  const target = new THREE.WebGLRenderTarget(16, 16);
+  const before = renderer.getRenderTarget();
+  const shown: THREE.InstancedMesh[] = [];
+  const counts: number[] = [];
+  for (const [scene, camera] of passes) {
+    scene.traverse((o) => {
+      const im = o as THREE.InstancedMesh;
+      if (!im.isInstancedMesh || im.visible) return;
+      shown.push(im);
+      counts.push(im.count);
+      im.visible = true;
+      if (im.count === 0) im.count = 1;
+    });
+    renderer.compile(scene, camera);
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+    for (let i = 0; i < shown.length; i++) {
+      shown[i].visible = false;
+      shown[i].count = counts[i];
+    }
+    shown.length = counts.length = 0;
+  }
+  renderer.setRenderTarget(before);
+  target.dispose();
 }
 
 // ---------------------------------------------------------------- exterior overlays
