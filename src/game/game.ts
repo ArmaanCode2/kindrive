@@ -118,7 +118,8 @@ export class Game {
   private focusSpeed = 0;
   private focusSteer = 0;
   private focusWorldZ = START_Z;
-  private readonly probe = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 };
+  /** While watching: the simulation's own floating origin, put back afterwards (null: not moved). */
+  private simOriginZ: number | null = null;
   // The run HUD's "riding with / watching" line, rebuilt only when what it says changes.
   private viewerMode = '';
   private viewerCar = -2;
@@ -278,6 +279,12 @@ export class Game {
    * frame-rate caps live in the governor and the pacer, which keep them across tier changes.
    */
   applyTier(name: TierName, source: TierSource): void {
+    this.applyTierWith(name, source, false);
+  }
+
+  /** `optionOnly`: a shadows or view-distance change; on the same tier the governor keeps its adapted scale. */
+  private applyTierWith(name: TierName, source: TierSource, optionOnly: boolean): void {
+    const sameTier = optionOnly && name === this.tier.name;
     const shadowsBefore = this.tier.shadowMapSize > 0;
     this.tier = tierWithOptions(TIERS[name], this.gfx);
     this.tierSource = source;
@@ -289,12 +296,14 @@ export class Game {
     this.carView.setShadows(shadows);
     for (const v of this.remoteViews) v?.setShadows(shadows);
     this.trafficView.setShadows(shadows);
-    this.roadTexture.anisotropy = this.tier.anisotropy;
-    this.roadTexture.needsUpdate = true;
+    if (this.roadTexture.anisotropy !== this.tier.anisotropy) {
+      this.roadTexture.anisotropy = this.tier.anisotropy;
+      this.roadTexture.needsUpdate = true; // a texture re-upload: only when filtering actually changed
+    }
     this.rig.camera.far = this.tier.drawDistance + 60;
     this.mirror.setTier(this.tier);
     this.cockpit.setMirrorTexture(this.mirror.texture);
-    this.governor.setTier(this.tier);
+    this.governor.setTier(this.tier, { keepScale: sameTier });
     this.pacer.setMaxFps(this.tier.targetFps);
     if (shadowsBefore !== shadows) {
       // Shadow receiving is compiled into shaders; recompile once.
@@ -311,14 +320,19 @@ export class Game {
   setShadows(on: boolean): void {
     if (on === this.gfx.shadows) return;
     this.gfx.shadows = on;
-    this.applyTier(this.tier.name, this.tierSource);
+    this.applyTierWith(this.tier.name, this.tierSource, true);
   }
 
   /** Settings: draw distance near / normal / far (fog, streaming, traffic range and camera far plane). */
   setViewDistance(v: ViewDistance): void {
     if (v === this.gfx.viewDistance) return;
     this.gfx.viewDistance = v;
-    this.applyTier(this.tier.name, this.tierSource);
+    this.applyTierWith(this.tier.name, this.tierSource, true);
+  }
+
+  /** The player's input drives a car right now (solo, or driving in a room): what frame() gives controls to. */
+  get controllingCar(): boolean {
+    return this.modeName === 'solo' || (this.session !== null && this.session.driving);
   }
 
   /** Settings: the highest render scale the governor may use (0.5..1). */
@@ -369,6 +383,7 @@ export class Game {
 
   /** The renderer's side of a new run (or a restored car): world chunks, physics stepper and camera smoothing. */
   private afterRestart(): void {
+    this.simOriginZ = null; // the simulation set its own origin, matching its bodies
     this.focusWorldZ = this.sim.worldZ();
     this.chunks.rebase();
     this.chunks.update(this.focusWorldZ);
@@ -408,7 +423,7 @@ export class Game {
       this.rig.setMode('cockpit');
     }
     // Controls reach the car in solo, and in multiplayer while we have a car in the run.
-    if (!benchmarking && (this.modeName === 'solo' || (session !== null && session.driving))) {
+    if (!benchmarking && this.controllingCar) {
       si.throttle = inp.throttle;
       si.brake = inp.brake;
       si.steer = inp.steer;
@@ -423,6 +438,7 @@ export class Game {
     if (session) session.beforeSteps(!benchmarking);
     // Riding or spectating: no physics of our own (the world comes from the playback timeline).
     const viewing = session !== null && session.viewing;
+    if (!viewing) this.settleViewOrigin(); // before any step: the simulation runs on its own origin
     const plan = this.stepper.advance(frameSeconds);
     if (!viewing) {
       for (let i = 0; i < plan.steps; i++) {
@@ -549,28 +565,54 @@ export class Game {
   }
 
   /**
-   * Riding or spectating: the camera follows the watched car's playback pose. The floating origin
-   * moves with it (the own, unstepped car is parked there), so render coordinates stay small.
-   * Returns false (keeping the last view) while that car has no sample to show.
+   * Render coordinates are world coordinates minus this (the physics floating origin, which road chunks
+   * are placed by). Equal to the snapshot's origin while the simulation runs; while watching, the view
+   * moves it on its own (see shiftViewOrigin).
+   */
+  private get originZ(): number {
+    return this.sim.physics.originZ;
+  }
+
+  /**
+   * Riding or spectating: keep render coordinates small near the watched car by moving the floating
+   * origin for the renderer only. Nothing is simulated while watching (no steps), so the parked car's
+   * bodies and road colliders don't need to follow; the simulation's own origin is put back when the
+   * player stops watching (settleViewOrigin) or replaced by a new run.
+   */
+  private shiftViewOrigin(worldZ: number): void {
+    const physics = this.sim.physics;
+    const origin = Math.trunc(worldZ / REBASE_DISTANCE) * REBASE_DISTANCE;
+    const delta = origin - physics.originZ;
+    if (delta === 0) return;
+    if (this.simOriginZ === null) this.simOriginZ = physics.originZ;
+    physics.originZ = origin;
+    this.chunks.rebase();
+    this.rig.shiftZ(-delta);
+  }
+
+  /** Back from watching (run over, lobby): the simulation's own origin again, matching its bodies. */
+  private settleViewOrigin(): void {
+    if (this.simOriginZ === null) return;
+    const physics = this.sim.physics;
+    const delta = this.simOriginZ - physics.originZ;
+    physics.originZ = this.simOriginZ;
+    this.simOriginZ = null;
+    if (delta !== 0) {
+      this.chunks.rebase();
+      this.rig.shiftZ(-delta);
+    }
+  }
+
+  /**
+   * Riding or spectating: the camera follows the watched car's playback pose, the floating origin with
+   * it. Returns false (keeping the last view) while that car has no sample to show.
    */
   private focusOnWatched(session: MultiplayerSession): boolean {
     const id = session.watchedCar;
     if (id < 0 || id >= MAX_PLAYERS || !session.remotes[id].visible) return false;
     const p = session.remotes[id].pose;
-    const snap = this.sim.snapshot;
-    if (Math.abs(p.pz - snap.originZ) > REBASE_DISTANCE) {
-      const before = snap.originZ;
-      const s = this.probe;
-      s.px = p.px; s.py = p.py; s.pz = p.pz;
-      s.qx = p.qx; s.qy = p.qy; s.qz = p.qz; s.qw = p.qw;
-      this.sim.restoreCar(s);
-      const delta = snap.originZ - before;
-      if (delta !== 0) {
-        this.chunks.rebase();
-        this.rig.shiftZ(-delta);
-      }
-    }
-    this.pos.set(p.px, p.py, p.pz - snap.originZ);
+    if (Math.abs(p.pz - this.originZ) > REBASE_DISTANCE) this.shiftViewOrigin(p.pz);
+    this.pos.set(p.px, p.py, p.pz - this.originZ);
     this.rot.set(p.qx, p.qy, p.qz, p.qw).normalize();
     this.vel.set(p.vx, p.vy, p.vz);
     const q = this.rot;
@@ -585,7 +627,7 @@ export class Game {
   /** Other players' cars from the session's remote poses (world z -> render z). No physics bodies. */
   private updateRemoteCars(dt: number, hiddenSlot: number): void {
     const session = this.session;
-    const originZ = this.sim.snapshot.originZ;
+    const originZ = this.originZ;
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       let view = this.remoteViews[slot];
       const r = session ? session.remotes[slot] : null;
@@ -699,7 +741,12 @@ export class Game {
     const name = findPlayer(room, car)?.nickname ?? '';
     let text = '';
     if (mode === 'ride') text = `Riding with ${name} · ${SEAT_NAMES[session.watchedSeat] ?? ''} seat`;
-    else if (mode === 'spectate') text = car < 0 ? 'Waiting for a driver' : hold ? `Watching ${name} (out of the run)` : `Watching ${name}`;
+    else if (mode === 'spectate') {
+      const watching = car < 0 ? 'waiting for a driver' : hold ? `watching ${name} (out of the run)` : `watching ${name}`;
+      const status = findPlayer(room, session.you)?.status;
+      const prefix = status === 'out' ? 'Out until the next run · ' : status === 'waiting' ? 'Next run soon · ' : '';
+      text = prefix ? prefix + watching : watching.charAt(0).toUpperCase() + watching.slice(1);
+    }
     this.runHud.setViewer(text);
   }
 
@@ -766,7 +813,8 @@ export class Game {
     const road = this.sim.road;
     const view = this.trafficView;
     view.begin();
-    const camWorldZ = this.rig.camera.position.z + snap.originZ;
+    const originZ = this.originZ;
+    const camWorldZ = this.rig.camera.position.z + originZ;
     const behind = this.mirror.live && this.rig.mode === 'cockpit' ? BEHIND_WITH_MIRROR : BEHIND_WITHOUT_MIRROR;
     const n = Number.isFinite(t)
       ? carsInRange(seed, Math.max(0, t), camWorldZ - behind, camWorldZ + this.tier.drawDistance, this.trafficCars)
@@ -778,7 +826,7 @@ export class Game {
       if (local && snap.removedIds.has(car.id)) continue;
       road.pointAt(car.z, car.offset, this.tPt);
       road.tangent(car.z, this.tTan);
-      this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - snap.originZ);
+      this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);
       laneQuaternion(this.tTan.x, this.tTan.z, road.elevationSlope(car.z), car.velocity < 0, this.tRot);
       view.add(car.model, car.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam));
       drawn++;

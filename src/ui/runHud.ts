@@ -5,7 +5,7 @@
 // are buttons that switch the camera to them.
 import { slotCss } from '../render/playerColors';
 import { el } from './dom';
-import { hasCar, playerTag, restartText, type LobbyView } from './lobbyState';
+import { hasCar, isRunScreen, playerTag, restartText, type LobbyView } from './lobbyState';
 
 export class RunHud {
   /** A spectator clicked a driver's name. */
@@ -50,9 +50,9 @@ export class RunHud {
     this.viewerEl.hidden = text === '';
   }
 
-  /** Show the roster for a run, or hide everything (null, or not on the run screen). */
+  /** Show the roster during a run (any role: driving, riding, watching, out, waiting), or hide everything. */
   render(view: LobbyView | null): void {
-    if (!view || view.screen !== 'run') {
+    if (!view || !isRunScreen(view.screen)) {
       this.panelEl.hidden = true;
       this.setCountdown('');
       return;
@@ -60,7 +60,11 @@ export class RunHud {
     this.panelEl.hidden = false;
     this.bannerEl.textContent = view.reconnecting ? 'Connection lost. Reconnecting…' : '';
     this.bannerEl.hidden = !view.reconnecting;
-    const spectating = view.me?.status === 'spectating';
+    const status = view.me?.status;
+    const watching = status === 'spectating' || status === 'out' || status === 'waiting';
+    // Rebuilding the list must not lose keyboard focus on a name.
+    const active = document.activeElement;
+    const focusedId = active instanceof HTMLElement && this.rosterEl.contains(active) ? active.dataset.id : undefined;
     const rows: HTMLLIElement[] = [];
     for (const p of view.players) {
       const li = el('li', p.connected ? 'run-player' : 'run-player offline');
@@ -68,9 +72,10 @@ export class RunHud {
       swatch.style.background = slotCss(p.id);
       const label = p.id === view.me?.id ? `${p.nickname} (you)` : p.nickname;
       let name: HTMLElement;
-      if (spectating && hasCar(p)) {
+      if (watching && hasCar(p)) {
         const b = el('button', 'name pick');
         b.type = 'button';
+        b.dataset.id = String(p.id);
         b.textContent = label;
         b.title = `Watch ${p.nickname}`;
         b.addEventListener('click', () => {
@@ -88,6 +93,7 @@ export class RunHud {
       rows.push(li);
     }
     this.rosterEl.replaceChildren(...rows);
+    if (focusedId !== undefined) this.rosterEl.querySelector<HTMLElement>(`[data-id="${focusedId}"]`)?.focus();
     const r = view.restart;
     if (r && r.pressed > 0) {
       this.restartEl.textContent = `${restartText(r)}${r.youPressed ? ' · R to take back' : ' · R to join'}`;

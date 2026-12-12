@@ -91,6 +91,12 @@ const HORN_GAP_MS = 300;
  * simulation; later, the car has been driven from the spawn slot and a jump back would be worse.
  */
 const RESTORE_WINDOW_MS = 1500;
+/** Head direction: at most HEAD_STATE_HZ (1 ms slack for frame timestamps), and re-sent this often unchanged. */
+const HEAD_MIN_GAP_MS = 1000 / HEAD_STATE_HZ - 1;
+const HEAD_KEEPALIVE_MS = 2000;
+/** Steps of the HEAD_STATE frame's i8 angles (protocol.ts): a change smaller than one step isn't sent. */
+const HEAD_YAW_STEPS = 127 / Math.PI;
+const HEAD_PITCH_STEPS = 127 / (Math.PI / 2);
 
 const newPose = (): RemotePose => ({
   px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, steer: 0, flags: 0, stale: false,
@@ -141,7 +147,18 @@ export class MultiplayerSession {
   private hornAt = -Infinity;
   private readonly headTargets: HeadAngles[] = [];
   private readonly headRecord = newHeadStateRecord();
-  private readonly headSchedule = new SendSchedule(HEAD_STATE_HZ);
+  /** Head direction last sent, in the frame's i8 steps (NaN: send at the next chance), and when. */
+  private headSentYaw = Number.NaN;
+  private headSentPitch = Number.NaN;
+  private headSentAt = -Infinity;
+  /**
+   * Other cars' states that arrived before the clock synced (the room replays every car's last state
+   * right after a welcome; a paused or disconnected driver sends nothing newer): the newest per slot,
+   * with the run it belongs to (-1: none kept). Pushed to the trackers once the clock is known.
+   */
+  private readonly keptRecords: CarStateRecord[] = [];
+  private readonly keptRunIds: number[] = [];
+  private keptCount = 0;
   // Rejoin: the room's last state of our own car, waiting to be applied.
   private restoreRunId = -1;
   private restoreDeadline = Number.NaN;
@@ -160,6 +177,8 @@ export class MultiplayerSession {
       this.heads.push({ yaw: 0, pitch: 0 });
       this.headTargets.push({ yaw: 0, pitch: 0 });
       this.drivers.push(-1);
+      this.keptRecords.push(newCarStateRecord());
+      this.keptRunIds.push(-1);
     }
   }
 
@@ -234,7 +253,10 @@ export class MultiplayerSession {
           },
           onStateChange: (state) => {
             this.dispatch({ type: 'connection', state });
-            if (state === 'open') this.syncPause(true); // the room may have marked us paused while away
+            if (state === 'open') {
+              this.syncPause(true); // the room may have marked us paused while away
+              this.forgetHeadSent(); // others get our head direction again at once
+            }
           },
           onFatal: (code, message) => this.dispatch({ type: 'fatal', code, message }),
         },
@@ -413,6 +435,8 @@ export class MultiplayerSession {
       }
     }
     if (this.mode === 'spectate') this.target.update(this.drivers, this.driverCount, now);
+    if (this.viewing) this.ensurePlayback();
+    this.flushKept();
     if (this.viewing) this.sampleForViewer(frameMs);
     else {
       this.playbackMs = Number.NaN;
@@ -457,10 +481,12 @@ export class MultiplayerSession {
     const host = this.opts.host;
     if (this.restorePending && host.restoreCar && this.driving) {
       // The run is applied, so the clock is synced: a frame from an earlier, longer run is dropped here.
-      if (acceptSample(this.restoreRecord.runMs, this.presentRunMs())) {
+      const present = this.presentRunMs();
+      if (acceptSample(this.restoreRecord.runMs, present)) {
         host.restoreCar(this.restoreRecord);
+        // Resume as a ghost, braking for the time the car was away (as after a hidden tab).
         host.setPaused(true);
-        host.setPaused(false, 0);
+        host.setPaused(false, Math.max(0, (present - this.restoreRecord.runMs) / 1000));
         this.simPaused = false;
       }
       this.endRestore();
@@ -486,6 +512,7 @@ export class MultiplayerSession {
     if (next.room !== prev.room) this.driverCount = next.room ? driverIds(next.room.players, this.drivers) : 0;
     const prevMode = this.mode;
     this.mode = viewModeOf(next);
+    if (this.mode !== prevMode) this.forgetHeadSent();
     if (prevMode === 'ride' && this.mode === 'spectate') {
       // The host car went out: keep watching it (the 3 s hold), then the next driver.
       const seat = findPlayer(prev.room, prev.you)?.seat;
@@ -538,7 +565,22 @@ export class MultiplayerSession {
       this.keepForRestore(rec, run.runId);
       return;
     }
-    if (!conn.clock.synced) return;
+    if (!conn.clock.synced) {
+      this.keepRecord(rec, run.runId);
+      return;
+    }
+    this.flushKept();
+    this.ingest(rec, true);
+  }
+
+  /** A car state with the clock known: into the trackers (and, when `live`, the playback clock's lateness). */
+  private ingest(rec: CarStateRecord, live: boolean): void {
+    const s = this.state;
+    const room = s.room;
+    const run = room?.run;
+    const conn = this.conn;
+    if (!room || !run || !conn) return;
+    const id = rec.playerId;
     const present = conn.clock.now() - run.t0;
     const me = findPlayer(room, s.you);
     if (!me || me.status === 'lobby') return;
@@ -549,8 +591,35 @@ export class MultiplayerSession {
     const playback = this.playback;
     if (playback) {
       this.interps[id].push(rec);
-      playback.observe(rec.runMs, present);
+      // A replayed state can be seconds old (a paused driver's): it says nothing about the link.
+      if (live) playback.observe(rec.runMs, present);
     }
+  }
+
+  /** Before the clock syncs: keep the newest state per car of this run. */
+  private keepRecord(rec: CarStateRecord, runId: number): void {
+    const i = rec.playerId;
+    const kept = this.keptRecords[i];
+    if (this.keptRunIds[i] === runId && rec.runMs < kept.runMs) return;
+    if (this.keptRunIds[i] < 0) this.keptCount++;
+    Object.assign(kept, rec);
+    this.keptRunIds[i] = runId;
+  }
+
+  /**
+   * Once the clock is known: push the kept states of the current run into the trackers. A viewer waits
+   * for its first frame, which creates the playback trackers, so they get the kept states too.
+   */
+  private flushKept(): void {
+    if (this.keptCount === 0) return;
+    const run = this.state.room?.run;
+    if (!run || !this.conn || !this.conn.clock.synced) return;
+    if (this.viewing && !this.playback && !this.playbackFailed) return;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      if (this.keptRunIds[i] === run.runId) this.ingest(this.keptRecords[i], false);
+      this.keptRunIds[i] = -1;
+    }
+    this.keptCount = 0;
   }
 
   /**
@@ -590,6 +659,7 @@ export class MultiplayerSession {
     for (const t of this.interps) t.reset();
     this.playback?.reset();
     this.events.clear();
+    this.target.reset(); // a new run: watch its first driver
   }
 
   private sampleRemotes(nowRunMs: number): void {
@@ -653,16 +723,36 @@ export class MultiplayerSession {
     for (let i = 0; i < remotes.length; i++) if (!remotes[i].visible) this.staleSince[i] = -1;
   }
 
-  /** Our head direction at HEAD_STATE_HZ while we sit in a car (driving or riding). */
+  /**
+   * Our head direction while we sit in a car (driving or riding): when it changes by at least one step of
+   * the frame's i8 encoding, at most HEAD_STATE_HZ, plus a keepalive every HEAD_KEEPALIVE_MS. A head
+   * that doesn't move (chase views send straight ahead) costs one small frame every 2 s, not 10 a second.
+   */
   private sendHead(now: number): void {
     const conn = this.conn;
-    if (!conn || conn.state !== 'open' || (this.mode !== 'drive' && this.mode !== 'ride')) return;
-    if (!this.headSchedule.due(now)) return;
+    if (!conn || conn.state !== 'open' || (this.mode !== 'drive' && this.mode !== 'ride')) {
+      this.forgetHeadSent();
+      return;
+    }
+    if (now - this.headSentAt < HEAD_MIN_GAP_MS) return;
+    const yawStep = Math.round(this.ownHead.yaw * HEAD_YAW_STEPS);
+    const pitchStep = Math.round(this.ownHead.pitch * HEAD_PITCH_STEPS);
+    const changed = yawStep !== this.headSentYaw || pitchStep !== this.headSentPitch;
+    if (!changed && now - this.headSentAt < HEAD_KEEPALIVE_MS) return;
     const h = this.headRecord;
     h.playerId = this.state.you;
     h.yaw = this.ownHead.yaw;
     h.pitch = this.ownHead.pitch;
     conn.sendHeadState(h);
+    this.headSentYaw = yawStep;
+    this.headSentPitch = pitchStep;
+    this.headSentAt = now;
+  }
+
+  /** Send the head direction at the next chance (a new role or a new connection). */
+  private forgetHeadSent(): void {
+    this.headSentYaw = this.headSentPitch = Number.NaN;
+    this.headSentAt = -Infinity;
   }
 
   private smoothHeads(dt: number): void {

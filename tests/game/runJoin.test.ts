@@ -91,7 +91,7 @@ describe('joining a run in progress with the real simulation', () => {
     const t = sim.road.tangent(3200);
     const yaw = Math.atan2(t.x, t.z);
     events!.onCarState({
-      playerId: 1, flags: 0, tick: 100, runMs: 89_950,
+      playerId: 1, flags: 0, tick: 100, runMs: 89_000, // the car was last seen 1 s before the rejoin
       px: start.x, py: start.y + 0.6, pz: 3200, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
       vx: 0, vy: 0, vz: 30, wx: 0, wy: 0, wz: 0, steer: 0, throttle: 0.5, brake: 0,
     });
@@ -104,10 +104,14 @@ describe('joining a run in progress with the real simulation', () => {
     expect(Math.abs(sim.worldZ() - 3200)).toBeLessThan(0.01);
     expect(sim.snapshot.ghost).toBe(true);
     expect(sim.snapshot.paused).toBe(false);
+    // The second it was away is braked (8 m/s^2), as for a hidden tab: 30 m/s -> about 22 m/s.
+    const v = sim.car.body.linvel();
+    expect(Math.hypot(v.x, v.y, v.z)).toBeGreaterThan(20);
+    expect(Math.hypot(v.x, v.y, v.z)).toBeLessThan(23);
     const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
     for (let i = 0; i < 30; i++) sim.step(idle);
     expect(sim.snapshot.ghost).toBe(true); // RESUME_GHOST_MS from the restore
-    expect(sim.worldZ()).toBeGreaterThan(3200); // kept its speed
+    expect(sim.worldZ()).toBeGreaterThan(3200); // still moving
     sim.dispose();
   });
 });
