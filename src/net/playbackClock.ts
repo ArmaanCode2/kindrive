@@ -14,6 +14,9 @@
 //   RESYNC_MS behind the target (frames not reported while a tab was hidden, a forward clock step)
 //   jumps forward to the target at once, and playback never gets closer than MIN_PLAYBACK_DELAY_MS to
 //   the present (after a backward clock step it holds still until the present has moved on).
+// - Usage: observe() every car-state record of every car as it arrives, advance() once per frame,
+//   and reset() when a new run starts (run time starts over; without a reset playback would hold
+//   still until the new run caught up with the old playback time).
 //
 // All state is numbers and typed arrays; observe() and advance() allocate nothing.
 import type { PlaybackClock } from './contracts';
