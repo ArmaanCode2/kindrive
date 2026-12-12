@@ -2,6 +2,9 @@
 // (cheap: no contacts with the road or each other). A car the player is about to hit is promoted to a
 // dynamic body with real mass first, so the crash behaves like hitting a car, not a wall. Once hit it
 // leaves the shared schedule ("detached") and physics takes over; it despawns after resting or when far behind.
+// P4: each hit is also reported (newHits, world coordinates) so multiplayer can claim it, and a car someone
+// else claimed leaves this client's schedule too (claim).
+import type { BodyState } from '../net/protocol';
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
 import type { Road } from '../world/road';
 import { carsInRange, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
@@ -51,6 +54,16 @@ export const TRAFFIC_FILTERS = {
 
 const newPose = (): Pose => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
 
+/** Called for every contact-force event on the player's chassis (walls included), with the other collider's handle. */
+export type ChassisContactListener = (ev: RAPIER.TempContactForceEvent, other: number) => void;
+
+/** A traffic car the player's car hit: its schedule id and body state right after the hit (world coordinates). */
+export interface TrafficHit { id: number; state: BodyState }
+
+const newHit = (): TrafficHit => ({
+  id: 0, state: { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 },
+});
+
 export class TrafficPhysics {
   readonly entries = new Map<number, TrafficEntry>();
   /**
@@ -70,11 +83,16 @@ export class TrafficPhysics {
   private readonly sv2 = { x: 0, y: 0, z: 0 };
   private readonly q = { x: 0, y: 0, z: 0, w: 1 };
   private chassisHandle = -1;
+  private listener: ChassisContactListener | null = null;
+  /** Cars hit during the last postStep, entries 0..newHitCount-1 (reused objects). */
+  readonly newHits: TrafficHit[] = [newHit(), newHit(), newHit(), newHit()];
+  newHitCount = 0;
   /** An impact between the player's chassis and a scheduled car leaves it to physics as a hit. */
   private readonly onContact = (ev: RAPIER.TempContactForceEvent): void => {
     const a = ev.collider1(), b = ev.collider2();
     const other = a === this.chassisHandle ? b : b === this.chassisHandle ? a : -1;
     if (other < 0) return;
+    this.listener?.(ev, other);
     const e = this.byCollider.get(other);
     if (!e || e.mode === 'hit') return;
     if (e.mode === 'kinematic') this.promote(e, 0, 0);
@@ -83,6 +101,7 @@ export class TrafficPhysics {
     e.restSeconds = 0;
     this.removed.add(e.id);
     this.hits++;
+    this.recordHit(e);
   };
   /** Promotions and hits since creation (for stats and tests). */
   promotions = 0;
@@ -161,14 +180,40 @@ export class TrafficPhysics {
     }
   }
 
-  /** After the physics step: record poses for interpolation and react to contact-force events. */
-  postStep(playerChassis: RAPIER.Collider): void {
+  /**
+   * After the physics step: record poses for interpolation and react to contact-force events (this is
+   * the step's only drain of them). `listener` also gets every chassis event, walls included.
+   */
+  postStep(playerChassis: RAPIER.Collider, listener: ChassisContactListener | null = null): void {
     for (const e of this.entries.values()) {
       copyPose(e.curr, e.prev);
       readPose(e.body, e.curr);
     }
     this.chassisHandle = playerChassis.handle;
+    this.newHitCount = 0;
+    this.listener = listener;
     this.physics.events.drainContactForceEvents(this.onContact);
+    this.listener = null;
+  }
+
+  /**
+   * Someone else claimed scheduled car `id` (P4): it leaves this client's schedule for the rest of the
+   * run, and its body (scheduled, promoted or even a local wreck) is released.
+   */
+  claim(id: number): void {
+    this.removed.add(id);
+    const e = this.entries.get(id);
+    if (e) this.release(e);
+  }
+
+  /**
+   * Release every body, wrecks included, keeping the set of removed cars (viewers host ragdolls with no
+   * traffic bodies: theirs would stand frozen where they were).
+   */
+  releaseBodies(): void {
+    this.scratch.length = 0;
+    for (const e of this.entries.values()) this.scratch.push(e);
+    for (const e of this.scratch) this.release(e);
   }
 
   /**
@@ -213,10 +258,9 @@ export class TrafficPhysics {
 
   /** New run: release every body and forget which cars were hit. */
   clear(): void {
-    this.scratch.length = 0;
-    for (const e of this.entries.values()) this.scratch.push(e);
-    for (const e of this.scratch) this.release(e);
+    this.releaseBodies();
     this.removed.clear();
+    this.newHitCount = 0;
   }
 
   activeCount(): number {
@@ -266,6 +310,21 @@ export class TrafficPhysics {
     e.body.setTranslation({ x: target.x, y: target.y, z: target.z }, true);
     e.body.setRotation({ x: target.qx, y: target.qy, z: target.qz, w: target.qw }, true);
     e.mode = 'kinematic';
+  }
+
+  private recordHit(e: TrafficEntry): void {
+    const h = this.newHits[this.newHitCount] ?? (this.newHits[this.newHitCount] = newHit());
+    this.newHitCount++;
+    h.id = e.id;
+    const s = h.state;
+    const t = e.body.translation(this.sv);
+    s.px = t.x; s.py = t.y; s.pz = t.z + this.physics.originZ;
+    const q = e.body.rotation(this.q);
+    s.qx = q.x; s.qy = q.y; s.qz = q.z; s.qw = q.w;
+    const v = e.body.linvel(this.sv);
+    s.vx = v.x; s.vy = v.y; s.vz = v.z;
+    const w = e.body.angvel(this.sv);
+    s.wx = w.x; s.wy = w.y; s.wz = w.z;
   }
 
   private release(e: TrafficEntry): void {
