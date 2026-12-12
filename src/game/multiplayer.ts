@@ -94,6 +94,8 @@ const RESTORE_WINDOW_MS = 1500;
 /** Head direction: at most HEAD_STATE_HZ (1 ms slack for frame timestamps), and re-sent this often unchanged. */
 const HEAD_MIN_GAP_MS = 1000 / HEAD_STATE_HZ - 1;
 const HEAD_KEEPALIVE_MS = 2000;
+/** A joining viewer waits this long for a live car sample before drawing cars at their stored states. */
+export const VIEW_WAIT_LIVE_MS = 1000;
 /** Steps of the HEAD_STATE frame's i8 angles (protocol.ts): a change smaller than one step isn't sent. */
 const HEAD_YAW_STEPS = 127 / Math.PI;
 const HEAD_PITCH_STEPS = 127 / (Math.PI / 2);
@@ -138,6 +140,10 @@ export class MultiplayerSession {
   private driverCount = 0;
   /** Playback pieces, created the first time this client watches. */
   private playback: PlaybackClock | null = null;
+  /** The playback clock has observed a live sample this run (its time is meaningful). */
+  private liveSeen = false;
+  /** Local time the viewer started waiting for a live sample (NaN: not waiting). */
+  private viewWaitSince = Number.NaN;
   private readonly interps: InterpolatedCarTracker[] = [];
   /** The playback pieces could not be created: viewers fall back to the present-time trackers. */
   private playbackFailed = false;
@@ -592,7 +598,10 @@ export class MultiplayerSession {
     if (playback) {
       this.interps[id].push(rec);
       // A replayed state can be seconds old (a paused driver's): it says nothing about the link.
-      if (live) playback.observe(rec.runMs, present);
+      if (live) {
+        playback.observe(rec.runMs, present);
+        this.liveSeen = true;
+      }
     }
   }
 
@@ -658,6 +667,8 @@ export class MultiplayerSession {
     for (const t of this.trackers) t?.reset();
     for (const t of this.interps) t.reset();
     this.playback?.reset();
+    this.liveSeen = false;
+    this.viewWaitSince = Number.NaN;
     this.events.clear();
     this.target.reset(); // a new run: watch its first driver
   }
@@ -694,13 +705,27 @@ export class MultiplayerSession {
     }
     const t = playback ? playback.advance(present, frameMs) : present;
     this.playbackMs = t;
+    // Until the playback clock has seen one live sample its time is a placeholder (1 s behind), and it
+    // jumps to the real delay when the first one arrives: drawing cars before that would show them
+    // jumping 10-16 m. So draw none for up to VIEW_WAIT_LIVE_MS; if nothing live comes (every driver
+    // paused), draw each car at its stored state, which the hold keeps once live samples start.
+    let waiting = false;
+    let fallback = false;
+    if (playback && !this.liveSeen) {
+      const now = this.localNow();
+      if (!(this.viewWaitSince >= 0)) this.viewWaitSince = now;
+      waiting = true;
+      fallback = now - this.viewWaitSince >= VIEW_WAIT_LIVE_MS;
+    }
     const watched = this.watchedCar;
     const players = room.players;
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
       if (p.id === this.state.you || p.id < 0 || p.id >= MAX_PLAYERS || !(hasCar(p) || p.id === watched)) continue;
+      if (waiting && !fallback) continue;
       const pose = remotes[p.id].pose;
-      const ok = playback ? this.interps[p.id].sample(Math.max(0, t), pose) : !!this.trackers[p.id]?.sample(Math.max(0, t), pose);
+      const at = fallback ? this.interps[p.id].lastRunMs : Math.max(0, t);
+      const ok = playback ? Number.isFinite(at) && this.interps[p.id].sample(at, pose) : !!this.trackers[p.id]?.sample(Math.max(0, t), pose);
       if (ok) this.markVisible(p.id);
     }
     this.clearStale();
