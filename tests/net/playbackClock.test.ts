@@ -1,0 +1,309 @@
+// PlaybackClock: the delay adapts within [80, 250] ms to how late samples arrive, playback runs at
+// 98-102% of real time while it adapts, and never backwards.
+import { describe, expect, it } from 'vitest';
+import {
+  createPlaybackClock, LATENESS_WINDOW_MS, MAX_PLAYBACK_DELAY_MS, MAX_RATE_DEVIATION, MIN_PLAYBACK_DELAY_MS,
+  PLAYBACK_LEAD_MS, RESYNC_MS,
+} from '../../src/net/playbackClock';
+import type { LinkProfile } from './playbackSim';
+import { arrivals, frameTimes, SEND_MS } from './playbackSim';
+import { measureAllocations } from './alloc';
+
+interface ClockRun {
+  /** Target delay over the last 20 s. */
+  minTarget: number;
+  maxTarget: number;
+  /** present - playback over the last 20 s. */
+  minActual: number;
+  maxActual: number;
+  /** Playback advance divided by the frame interval, over every frame after the first. */
+  minRate: number;
+  maxRate: number;
+  backwards: number;
+  /** Frames (last 20 s) where playback had passed the newest sample of some car. */
+  starvedFrames: number;
+  frames: number;
+  /** Average number of samples per car with a run time after playback (last 20 s). */
+  meanAhead: number;
+}
+
+/** Drive a clock with `cars` senders over `legs`, drawn at `fps` (frame-time arrivals), for durationMs. */
+function runClock(legs: LinkProfile[], opts: { cars?: number; fps?: number; durationMs?: number; seed?: number; hitch?: number; offsetMs?: number } = {}): ClockRun {
+  const cars = opts.cars ?? 3;
+  const durationMs = opts.durationMs ?? 60_000;
+  const seed = opts.seed ?? 1;
+  // offsetMs: the receiver's run-time estimate minus the senders' (clock sync error).
+  const offset = opts.offsetMs ?? 0;
+  const arr = arrivals(legs, cars, durationMs, seed);
+  const frames = frameTimes(opts.fps ?? 60, durationMs, seed + 100, opts.hitch ?? 0);
+  const clock = createPlaybackClock();
+  const received: number[][] = Array.from({ length: cars }, () => []);
+  let next = 0;
+  let prevT = NaN, prevFrame = 0;
+  const r: ClockRun = {
+    minTarget: Infinity, maxTarget: -Infinity, minActual: Infinity, maxActual: -Infinity,
+    minRate: Infinity, maxRate: -Infinity, backwards: 0, starvedFrames: 0, frames: 0, meanAhead: 0,
+  };
+  let aheadSum = 0;
+  for (const now of frames) {
+    // Samples are handled as they arrive (WebSocket events between frames).
+    while (next < arr.length && arr[next].at <= now) {
+      const a = arr[next++];
+      clock.observe(a.runMs, a.at + offset);
+      received[a.car].push(a.runMs);
+    }
+    const present = now + offset;
+    const t = clock.advance(present, now - prevFrame);
+    if (prevT === prevT) {
+      const rate = (t - prevT) / (now - prevFrame);
+      r.minRate = Math.min(r.minRate, rate);
+      r.maxRate = Math.max(r.maxRate, rate);
+      if (t < prevT) r.backwards++;
+    }
+    if (now > durationMs - 20_000) {
+      r.frames++;
+      r.minTarget = Math.min(r.minTarget, clock.delayMs);
+      r.maxTarget = Math.max(r.maxTarget, clock.delayMs);
+      r.minActual = Math.min(r.minActual, present - t);
+      r.maxActual = Math.max(r.maxActual, present - t);
+      let starved = false;
+      for (const list of received) {
+        const newest = list.length ? list[list.length - 1] : -Infinity;
+        if (newest < t) starved = true;
+        let ahead = 0;
+        for (let i = list.length - 1; i >= 0 && list[i] > t; i--) ahead++;
+        aheadSum += ahead;
+      }
+      if (starved) r.starvedFrames++;
+    }
+    prevT = t;
+    prevFrame = now;
+  }
+  r.meanAhead = aheadSum / (r.frames * cars);
+  return r;
+}
+
+function describeRun(name: string, r: ClockRun): string {
+  return `[${name}] target ${r.minTarget.toFixed(1)}-${r.maxTarget.toFixed(1)} ms, actual ${r.minActual.toFixed(1)}-${r.maxActual.toFixed(1)} ms, ` +
+    `rate ${r.minRate.toFixed(4)}-${r.maxRate.toFixed(4)}, starved ${r.starvedFrames}/${r.frames} frames, ` +
+    `${r.meanAhead.toFixed(2)} samples ahead per car`;
+}
+
+const calm: LinkProfile = { delayMs: 30, jitterMs: 2, stallEveryMs: 0, stallMs: 0 };
+const jittery: LinkProfile = { delayMs: 60, jitterMs: 40, stallEveryMs: 0, stallMs: 0 };
+/** The bot faults (tools/scenario.ts BOT_FAULTS) on one leg. */
+const stalling: LinkProfile = { delayMs: 150, jitterMs: 50, stallEveryMs: 5000, stallMs: 200 };
+const lan: LinkProfile = { delayMs: 2, jitterMs: 1, stallEveryMs: 0, stallMs: 0 };
+
+describe('PlaybackClock', () => {
+  it('starts at the longest delay before any sample, and never earlier than the present minus it', () => {
+    const c = createPlaybackClock();
+    expect(c.delayMs).toBe(MAX_PLAYBACK_DELAY_MS);
+    expect(c.advance(10_000, 16)).toBe(10_000 - MAX_PLAYBACK_DELAY_MS);
+  });
+
+  it('starts at the delay the samples seen so far ask for', () => {
+    const c = createPlaybackClock();
+    c.observe(9_960, 10_000); // 40 ms late
+    expect(c.delayMs).toBe(40 + PLAYBACK_LEAD_MS);
+    expect(c.advance(10_000, 16)).toBe(10_000 - 40 - PLAYBACK_LEAD_MS);
+  });
+
+  it('clamps the delay to [80, 250] ms', () => {
+    const early = createPlaybackClock();
+    early.observe(10_100, 10_000); // a sender whose clock runs 100 ms ahead
+    expect(early.delayMs).toBe(MIN_PLAYBACK_DELAY_MS);
+    const late = createPlaybackClock();
+    late.observe(9_400, 10_000);
+    expect(late.delayMs).toBe(MAX_PLAYBACK_DELAY_MS);
+  });
+
+  it('ignores samples that cannot say anything about the link (NaN, or more than 2 s off)', () => {
+    const c = createPlaybackClock();
+    c.observe(9_970, 10_000);
+    c.observe(NaN, 10_000);
+    c.observe(10_000, NaN);
+    c.observe(5_000, 10_000); // a stored state replayed after a welcome
+    c.observe(15_000, 10_000);
+    expect(c.delayMs).toBe(30 + PLAYBACK_LEAD_MS);
+  });
+
+  const profiles: [string, LinkProfile[], number, number][] = [
+    // name, legs, expected target low, high
+    ['LAN (2 +-1 ms)', [lan], 100, 106],
+    ['calm (30 +-2 ms)', [calm], 128, 136],
+    ['jittery (60 +-40 ms)', [jittery], 190, 205],
+    ['stalling (150 +-50 ms, 200 ms stall every 5 s)', [stalling], MAX_PLAYBACK_DELAY_MS, MAX_PLAYBACK_DELAY_MS],
+    ['two stalling legs (2 x (150 +-50 ms))', [stalling, stalling], MAX_PLAYBACK_DELAY_MS, MAX_PLAYBACK_DELAY_MS],
+  ];
+
+  for (const [name, legs, lo, hi] of profiles) {
+    for (const fps of [60, 15]) {
+      it(`adapts the delay within [80, 250] ms at 2% of real time at most: ${name}, ${fps} fps`, () => {
+        const r = runClock(legs, { fps });
+        console.log(describeRun(`${name}, ${fps} fps`, r));
+        expect(r.minTarget).toBeGreaterThanOrEqual(lo);
+        expect(r.maxTarget).toBeLessThanOrEqual(hi);
+        expect(r.minActual).toBeGreaterThanOrEqual(MIN_PLAYBACK_DELAY_MS);
+        expect(r.maxActual).toBeLessThanOrEqual(MAX_PLAYBACK_DELAY_MS + 1);
+        // Settled: within a few ms of the target.
+        expect(r.maxActual - r.maxTarget).toBeLessThan(3);
+        expect(r.minTarget - r.minActual).toBeLessThan(3);
+        expect(r.backwards).toBe(0);
+        expect(r.minRate).toBeGreaterThanOrEqual(1 - MAX_RATE_DEVIATION - 1e-9);
+        expect(r.maxRate).toBeLessThanOrEqual(1 + MAX_RATE_DEVIATION + 1e-9);
+        if (legs[0].stallEveryMs === 0) {
+          // Without stalls, playback never runs past a car's newest sample. Two samples per car stay
+          // after the playback time (with the one before it, the 3-sample buffer); one only at the
+          // moment the latest-arriving sample of the window is due.
+          expect(r.starvedFrames).toBe(0);
+          expect(r.meanAhead).toBeGreaterThan(1.95);
+        }
+      });
+    }
+  }
+
+  it('keeps 98-102% of real time with frame hitches, and never runs backwards', () => {
+    const r = runClock([jittery], { fps: 60, hitch: 0.05, seed: 3 });
+    console.log(describeRun('jittery, 60 fps with hitches', r));
+    expect(r.backwards).toBe(0);
+    expect(r.minRate).toBeGreaterThanOrEqual(1 - MAX_RATE_DEVIATION - 1e-9);
+    expect(r.maxRate).toBeLessThanOrEqual(1 + MAX_RATE_DEVIATION + 1e-9);
+    expect(r.starvedFrames).toBe(0);
+  });
+
+  it('follows a receiver whose clock estimate is off: senders 100 ms ahead of it lower the delay to the minimum', () => {
+    const r = runClock([calm], { offsetMs: -100 });
+    expect(r.minTarget).toBe(MIN_PLAYBACK_DELAY_MS);
+    expect(r.maxActual).toBeLessThanOrEqual(MIN_PLAYBACK_DELAY_MS + 1);
+  });
+
+  it('lengthens the delay at 2% when the link turns bad, and shortens it once the link has been calm for the window', () => {
+    const c = createPlaybackClock();
+    let now = 0;
+    let t = c.advance(now, 0);
+    const step = (ms: number, late: number) => {
+      for (let i = 0; i < ms / 16; i++) {
+        now += 16;
+        if (i % 3 === 0) c.observe(now - late, now);
+        const nt = c.advance(now, 16);
+        expect(nt).toBeGreaterThanOrEqual(t);
+        expect((nt - t) / 16).toBeGreaterThanOrEqual(1 - MAX_RATE_DEVIATION - 1e-9);
+        expect((nt - t) / 16).toBeLessThanOrEqual(1 + MAX_RATE_DEVIATION + 1e-9);
+        t = nt;
+      }
+    };
+    step(20_000, 20);
+    expect(c.delayMs).toBe(20 + PLAYBACK_LEAD_MS);
+    expect(now - t).toBeCloseTo(20 + PLAYBACK_LEAD_MS, 0);
+    // One bad second: the target jumps, the actual delay follows at no more than 2%.
+    step(1000, 150);
+    expect(c.delayMs).toBe(MAX_PLAYBACK_DELAY_MS);
+    expect(now - t).toBeLessThan(20 + PLAYBACK_LEAD_MS + 0.02 * 1000 + 1);
+    step(8000, 20);
+    expect(c.delayMs).toBe(MAX_PLAYBACK_DELAY_MS); // still inside the window
+    expect(now - t).toBeCloseTo(MAX_PLAYBACK_DELAY_MS, 0);
+    step(LATENESS_WINDOW_MS, 20);
+    expect(c.delayMs).toBe(20 + PLAYBACK_LEAD_MS);
+    step(10_000, 20);
+    expect(now - t).toBeCloseTo(20 + PLAYBACK_LEAD_MS, 0);
+  });
+
+  it('jumps forward once when playback falls far behind (frames not reported while a tab was hidden)', () => {
+    const c = createPlaybackClock();
+    let now = 0;
+    let t = 0;
+    for (; now < 5000; now += 16) {
+      c.observe(now - 30, now);
+      t = c.advance(now, 16);
+    }
+    // The game loop caps its frame time at 100 ms; the present moved 5 s.
+    now += 5000;
+    c.observe(now - 30, now);
+    const after = c.advance(now, 100);
+    expect(after).toBeGreaterThan(t);
+    expect(now - after).toBeCloseTo(c.delayMs, 6);
+    // A lag of up to RESYNC_MS is slewed instead.
+    const before = c.advance(now + 16, 16);
+    const lagged = c.advance(now + 32 + RESYNC_MS / 2, 16);
+    expect(lagged - before).toBeLessThanOrEqual(16 * (1 + MAX_RATE_DEVIATION) + 1e-9);
+  });
+
+  it('never runs backwards when the present steps back, and never gets closer than the minimum delay to it', () => {
+    const c = createPlaybackClock();
+    let now = 10_000;
+    let t = 0;
+    for (let i = 0; i < 600; i++, now += 16) {
+      c.observe(now - 30, now);
+      t = c.advance(now, 16);
+    }
+    // The session clock steps 300 ms back.
+    now -= 300;
+    let prev = t;
+    let held = 0;
+    let delay = 0;
+    for (let i = 0; i < 2000; i++, now += 16) {
+      c.observe(now - 30, now);
+      const nt = c.advance(now, 16);
+      delay = now - nt;
+      expect(nt).toBeGreaterThanOrEqual(prev);
+      expect(now - nt).toBeGreaterThanOrEqual(Math.min(MIN_PLAYBACK_DELAY_MS, now - prev) - 1e-9);
+      if (nt === prev) held++;
+      prev = nt;
+    }
+    expect(held).toBeGreaterThan(0);
+    expect(delay).toBeCloseTo(30 + PLAYBACK_LEAD_MS, 0);
+  });
+
+  it('holds still on a zero, negative or NaN frame time, and on a NaN present', () => {
+    const c = createPlaybackClock();
+    c.observe(9_970, 10_000);
+    const t0 = c.advance(10_000, 16);
+    expect(c.advance(10_000, 0)).toBe(t0);
+    expect(c.advance(10_000, -5)).toBe(t0);
+    expect(c.advance(10_000, NaN)).toBe(t0);
+    expect(c.advance(NaN, 16)).toBe(t0);
+  });
+
+  it('reset() forgets the samples and the timeline', () => {
+    const c = createPlaybackClock();
+    c.observe(9_970, 10_000);
+    c.advance(10_000, 16);
+    c.reset();
+    expect(c.delayMs).toBe(MAX_PLAYBACK_DELAY_MS);
+    expect(c.advance(500, 16)).toBe(500 - MAX_PLAYBACK_DELAY_MS);
+  });
+
+  it('does not allocate in observe() or advance()', () => {
+    const c = createPlaybackClock();
+    // Arguments pre-boxed (an array with a non-number in it keeps generic elements), so a fresh double
+    // boxed on the caller's side does not hide whether the clock itself allocates.
+    const n = 120_000;
+    const present: unknown[] = ['generic elements'];
+    const runs: unknown[] = ['generic elements'];
+    const frameMs: unknown[] = ['generic elements'];
+    let now = 0;
+    for (let i = 1; i <= n; i++) {
+      // Lateness swinging between calm and stalled, zero-length frames, and a hidden-tab jump now
+      // and then (the resync path).
+      const dt = i % 50 === 0 ? 0 : 16.6;
+      now += dt + (i % 40_000 === 0 ? 5000 : 0);
+      present.push(now);
+      frameMs.push(dt);
+      runs.push(now - (30 + 200 * ((i >> 9) & 1) + (i % 7) + 0.25));
+    }
+    let i = 0;
+    let rounds = 0;
+    const result = measureAllocations(() => {
+      if (++i > n) { i = 1; rounds++; c.reset(); }
+      if (i % 3 === 0) c.observe(runs[i] as number, present[i] as number);
+      c.advance(present[i] as number, frameMs[i] as number);
+    });
+    expect(rounds).toBeGreaterThan(0);
+    expect(result.gcEvents).toBe(0);
+  });
+
+  it('keeps the send interval in its lead (3 samples per car ahead at the newest arrival)', () => {
+    expect(PLAYBACK_LEAD_MS).toBe(2 * SEND_MS);
+  });
+});
