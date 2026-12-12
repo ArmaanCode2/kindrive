@@ -1,0 +1,145 @@
+// Ghost wrecks (P4): another player's crashed car snaps to the crash pose with a 100 ms blend and coasts
+// on this client's timeline (E's model is injected); claimed traffic cars become ghost wrecks too, and the
+// claimed id is hidden from the drawn schedule.
+import { describe, expect, it } from 'vitest';
+import { newWorldPose, type WorldPose } from '../../src/game/crashPorts';
+import { GhostWrecks, scheduledCarLook, WRECK_BLEND_MS, type WreckModel } from '../../src/game/wrecks';
+import { carsInRange, type TrafficCar } from '../../src/traffic/conveyor';
+import type { BodyState } from '../../src/net/protocol';
+
+const state = (over: Partial<BodyState> = {}): BodyState => ({
+  px: 0, py: 0.6, pz: 1000, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 10, wx: 0, wy: 0, wz: 0, ...over,
+});
+
+/** Test model: moves along +z at the state's vz for t seconds, keeps the rotation; records t. */
+const times: number[] = [];
+const coast: WreckModel = (s, t, out) => {
+  times.push(t);
+  out.px = s.px; out.py = s.py; out.pz = s.pz + s.vz * t;
+  out.qx = s.qx; out.qy = s.qy; out.qz = s.qz; out.qw = s.qw;
+  return out;
+};
+
+const pose = (over: Partial<WorldPose> = {}): WorldPose => ({ ...newWorldPose(), ...over });
+
+describe('player wrecks', () => {
+  it('coasts from the crash state on the timeline', () => {
+    const w = new GhostWrecks();
+    w.startPlayer(3, state(), 5000, 0, null);
+    const out = newWorldPose();
+    expect(w.playerPose(3, 7000, 1000, coast, out)).toBe(true);
+    expect(out.pz).toBeCloseTo(1020, 9); // 2 s at 10 m/s
+    expect(w.hasPlayer(3)).toBe(true);
+    expect(w.hasPlayer(2)).toBe(false);
+    expect(w.playerPose(2, 7000, 1000, coast, out)).toBe(false);
+  });
+
+  it('never runs the model backwards (timeline before the crash, or NaN)', () => {
+    const w = new GhostWrecks();
+    w.startPlayer(1, state(), 5000, 0, null);
+    times.length = 0;
+    w.playerPose(1, 4000, 0, coast, newWorldPose());
+    w.playerPose(1, Number.NaN, 0, coast, newWorldPose());
+    expect(times).toEqual([0, 0]);
+  });
+
+  it('blends from the last drawn pose to the wreck over WRECK_BLEND_MS', () => {
+    const w = new GhostWrecks();
+    // The extrapolated car had run 4 m past the crash point.
+    w.startPlayer(0, state({ vz: 0 }), 5000, 100, pose({ pz: 1004, px: 2 }));
+    const out = newWorldPose();
+    w.playerPose(0, 5000, 100, coast, out);
+    expect(out.pz).toBeCloseTo(1004, 9);
+    expect(out.px).toBeCloseTo(2, 9);
+    w.playerPose(0, 5050, 100 + WRECK_BLEND_MS / 2, coast, out);
+    expect(out.pz).toBeCloseTo(1002, 9);
+    expect(out.px).toBeCloseTo(1, 9);
+    w.playerPose(0, 5100, 100 + WRECK_BLEND_MS, coast, out);
+    expect(out.pz).toBeCloseTo(1000, 9);
+    expect(out.px).toBeCloseTo(0, 9);
+  });
+
+  it('blends the rotation along the short way and keeps it unit length', () => {
+    const w = new GhostWrecks();
+    const half = Math.SQRT1_2;
+    // From a 90 degree yaw (stored with the opposite sign) back to identity.
+    w.startPlayer(0, state({ vz: 0 }), 0, 0, pose({ qy: -half, qw: -half }));
+    const out = newWorldPose();
+    w.playerPose(0, 0, WRECK_BLEND_MS / 2, coast, out);
+    expect(Math.hypot(out.qx, out.qy, out.qz, out.qw)).toBeCloseTo(1, 9);
+    expect(Math.abs(out.qw)).toBeGreaterThan(0.9); // 45 degrees: cos(22.5) = 0.92
+  });
+
+  it('a frozen wreck (your own, from the physics wreck) stays where it is', () => {
+    const w = new GhostWrecks();
+    w.freezePlayer(4, pose({ px: 3, pz: 2500, qy: 1, qw: 0 }));
+    const out = newWorldPose();
+    times.length = 0;
+    expect(w.playerPose(4, 99_999, 99_999, coast, out)).toBe(true);
+    expect([out.px, out.pz, out.qy]).toEqual([3, 2500, 1]);
+    expect(times).toEqual([]);
+  });
+
+  it('starting a slot twice keeps the first crash; reset clears all', () => {
+    const w = new GhostWrecks();
+    w.startPlayer(2, state({ pz: 100 }), 1000, 0, null);
+    w.startPlayer(2, state({ pz: 900 }), 2000, 0, null);
+    const out = newWorldPose();
+    w.playerPose(2, 1000, 500, coast, out);
+    expect(out.pz).toBe(100);
+    w.reset();
+    expect(w.hasPlayer(2)).toBe(false);
+  });
+});
+
+describe('claimed traffic wrecks', () => {
+  it('hides a claimed id and coasts its wreck from the claim state', () => {
+    const w = new GhostWrecks();
+    expect(w.isClaimed(77)).toBe(false);
+    w.addTraffic(77, state({ pz: 300, vz: 5 }), 4000, 2, 6);
+    expect(w.isClaimed(77)).toBe(true);
+    expect(w.trafficCount).toBe(1);
+    const t = w.trafficAt(0);
+    expect([t.id, t.model, t.colorIndex]).toEqual([77, 2, 6]);
+    const out = newWorldPose();
+    w.trafficPose(0, 6000, coast, out);
+    expect(out.pz).toBeCloseTo(310, 9);
+  });
+
+  it('ignores a second claim of the same id and keeps at most its capacity', () => {
+    const w = new GhostWrecks(2);
+    w.addTraffic(1, state(), 0, 0, 0);
+    w.addTraffic(1, state({ pz: 5 }), 0, 0, 0);
+    w.addTraffic(2, state(), 0, 0, 0);
+    w.addTraffic(3, state(), 0, 0, 0); // full: still hidden from the schedule, just not drawn
+    expect(w.trafficCount).toBe(2);
+    expect(w.isClaimed(3)).toBe(true);
+    w.reset();
+    expect(w.isClaimed(1)).toBe(false);
+    expect(w.trafficCount).toBe(0);
+  });
+});
+
+describe('scheduledCarLook', () => {
+  it('finds the model and colour of a scheduled car from its id alone', () => {
+    const seed = 123456;
+    const t = 37.5;
+    const cars: TrafficCar[] = [];
+    const n = carsInRange(seed, t, -400, 3000, cars);
+    expect(n).toBeGreaterThan(20);
+    const look = { model: -1, colorIndex: -1 };
+    for (let i = 0; i < n; i++) {
+      const c = cars[i];
+      expect(scheduledCarLook(seed, c.id, t, look)).toBe(true);
+      expect([look.model, look.colorIndex]).toEqual([c.model, c.colorIndex]);
+      // At another time too (the slot keeps its car).
+      expect(scheduledCarLook(seed, c.id, t + 20, look)).toBe(true);
+      expect([look.model, look.colorIndex]).toEqual([c.model, c.colorIndex]);
+    }
+  });
+
+  it('says false for an id that is no scheduled car', () => {
+    const look = { model: -1, colorIndex: -1 };
+    expect(scheduledCarLook(1, 99 * 16777216, 0, look)).toBe(false);
+  });
+});
