@@ -407,3 +407,128 @@ body {
   border-top: 1px solid #222a35;
   color: #c4ccd6;
 }
+
+/* ------------------------------------------------------------ P3: roles, run menu, viewer line */
+
+.btn.danger {
+  color: #fff;
+  background: #a3332a;
+  border-color: #a3332a;
+}
+
+.btn.danger:hover:not(:disabled) {
+  background: #b8443a;
+}
+
+.roster-row .role {
+  font-size: 12px;
+  color: #93a1b3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.role-section {
+  margin-bottom: 14px;
+}
+
+.role-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  color: #93a1b3;
+}
+
+.role-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.role-car {
+  padding: 8px;
+  border: 1px solid #222a35;
+  border-radius: 6px;
+}
+
+.role-car-title {
+  margin-bottom: 6px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.role-seats {
+  display: flex;
+  gap: 6px;
+}
+
+.role-seats .btn {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 6px;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn.role-choice.selected {
+  color: #17130a;
+  background: #f2b233;
+  border-color: #f2b233;
+}
+
+.role-empty,
+.run-menu-ask {
+  margin: 0;
+  font-size: 13px;
+  color: #93a1b3;
+}
+
+.role-denied {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #ff9a8a;
+}
+
+.run-menu .lobby-actions {
+  margin-top: 14px;
+}
+
+.run-menu-confirm .lobby-actions {
+  margin-top: 10px;
+}
+
+/* The run roster takes clicks (spectators pick a driver by name); the rest of #run stays click-through. */
+.run-panel {
+  pointer-events: auto;
+}
+
+.run-viewer {
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid #222a35;
+  color: #f2b233;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-player .name.pick {
+  padding: 0;
+  font: inherit;
+  color: #e8ecf1;
+  background: none;
+  border: 0;
+  border-bottom: 1px dotted #93a1b3;
+  cursor: pointer;
+  text-align: left;
+}
+
+.run-player .name.pick:hover,
+.run-player .name.pick:focus-visible {
+  color: #f2b233;
+  outline: none;
+}

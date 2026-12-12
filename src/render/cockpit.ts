@@ -3,6 +3,8 @@
 // Coordinates are car-local relative to the physics body origin: +Z forward, +X left, +Y up.
 // The body origin sits 0.57 m above the road; the roof is at about +0.85.
 import * as THREE from 'three';
+import { PASSENGER_SEATS } from '../net/protocol';
+import { AvatarInstances } from './avatar';
 import { DRIVER_EYE } from './cameras';
 import { ATLAS, createCockpitAtlas, createGaugeTexture, DashDisplay } from './cockpitTextures';
 import { merge } from './carModel';
@@ -75,13 +77,22 @@ const HEADLINER = 0x9c9a94;
 const LEATHER = 0x24262a;
 const BODY_RED = 0xc8302c;
 
-export interface CockpitState { steer: number; speedKmh: number; distanceKm: number; now: number }
+export interface CockpitState {
+  steer: number; speedKmh: number; distanceKm: number; now: number;
+  /** Dash display in miles (settings). */
+  mph?: boolean;
+  /** Hazard tell-tale lit this frame. */
+  hazardLit?: boolean;
+}
 
 export class Cockpit {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly root = new THREE.Group();
   readonly mirrorSurfaces: THREE.Mesh[] = [];
+  /** The other people in the car the camera is in, car-local (fill per frame: begin, add, end). */
+  readonly occupants: AvatarInstances;
+  private readonly hazardLight: THREE.Mesh;
   private readonly wheel = new THREE.Group();
   private readonly speedNeedle: THREE.Mesh;
   private readonly revNeedle: THREE.Mesh;
@@ -179,9 +190,25 @@ export class Cockpit {
     add(box(0.26, 0.08, 0.04, 3).translate(0, 0.76, 0.33), 0x15171a, ATLAS.plastic);
     add(box(0.02, 0.06, 0.02).translate(0, 0.82, 0.33), 0x15171a, ATLAS.plastic);
     for (const side of [1, -1]) add(box(0.04, 0.12, 0.18, 2).translate(side * 0.98, 0.42, 0.82), BODY_RED, ATLAS.plastic);
+    // Rear bench (passengers in seats 2 and 3, P3): cushion, backrest, headrests and the parcel shelf.
+    add(box(1.36, 0.14, 0.52, 4).translate(0, -0.06, -0.98), SEAT, ATLAS.fabric);
+    add(box(1.36, 0.56, 0.14, 4).rotateX(-0.18).translate(0, 0.24, -1.24), SEAT, ATLAS.fabric);
+    for (const sx of [0.37, -0.37]) add(new THREE.SphereGeometry(0.1, 14, 8).scale(1.2, 0.85, 0.6).translate(sx, 0.62, -1.32), SEAT, ATLAS.fabric);
+    add(box(1.4, 0.03, 0.3, 4).translate(0, 0.5, -1.45), TRIM_GREY, ATLAS.plastic);
+    // Backs of the front seats as seen from behind.
+    for (const sx of [0.37, -0.37]) add(box(0.46, 0.62, 0.05, 3).rotateX(-0.25).translate(sx, 0.3, -0.58), SEAT, ATLAS.fabric);
 
     const staticGeo = mergeUV(parts);
     this.root.add(new THREE.Mesh(staticGeo, interiorMat));
+
+    // ---- people in the other seats (P3): drawn in this pass so the interior and they share one depth range
+    this.occupants = new AvatarInstances(this.root, mat({ vertexColors: true }), PASSENGER_SEATS + 1, true);
+
+    // ---- hazard-light tell-tale on the dash (blinks with the outside lights)
+    this.hazardLight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.016, 0.04), mat({ color: 0xff9a1a }));
+    this.hazardLight.position.set(0, 0.418, 0.7);
+    this.hazardLight.visible = false;
+    this.root.add(this.hazardLight);
 
     // ---- gauges, needles, dash screen
     const gaugeTex = createGaugeTexture();
@@ -271,7 +298,8 @@ export class Cockpit {
     const gear = Math.min(6, Math.floor(kmh / 38) + 1);
     const rpm = 0.9 + 5.2 * Math.min(1, (kmh - (gear - 1) * 38) / 38);
     this.revNeedle.rotation.z = -((-135 + (rpm / 8) * 270) * Math.PI) / 180;
-    this.display.update(s.now, kmh, gear, s.distanceKm);
+    this.display.update(s.now, kmh, gear, s.distanceKm, s.mph ?? false);
+    this.hazardLight.visible = s.hazardLit ?? false;
   }
 
   setMirrorTexture(tex: THREE.Texture): void {

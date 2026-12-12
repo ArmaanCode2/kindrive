@@ -66,11 +66,23 @@ export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
   return out;
 }
 
+/** The cabin's glass band (LOD 0): size and centre, road-level coordinates. */
+export function cabinGlassBox(s: CarShape): { w: number; h: number; d: number; x: number; y: number; z: number } {
+  const zCab0 = -s.length / 2 + s.cabinRear * s.length;
+  const zCab1 = -s.length / 2 + s.cabinFront * s.length;
+  const glassH = s.cabinHeight * 0.72;
+  return { w: s.width * 0.9, h: glassH, d: (zCab1 - zCab0) * 0.96, x: 0, y: s.clearance + s.bodyHeight + glassH / 2, z: (zCab0 + zCab1) / 2 };
+}
+
+const SEAT_GREY = new THREE.Color(0x3b3f46);
+
 /**
  * Car body without wheels. LOD 0 has a tapered cabin, bumpers, lights and side windows;
  * LOD 1 is three boxes. `bodyColor` is white so instanced traffic can tint it per instance.
+ * `cabinGlass: false` (player cars, P3) leaves the solid glass band out and puts seat backs and a dash
+ * in the cabin instead: the glass is drawn separately, see-through, so the people inside show.
  */
-export function buildCarBody(s: CarShape, lod: 0 | 1, bodyColor = new THREE.Color(0xffffff)): THREE.BufferGeometry {
+export function buildCarBody(s: CarShape, lod: 0 | 1, bodyColor = new THREE.Color(0xffffff), opts: { cabinGlass?: boolean } = {}): THREE.BufferGeometry {
   const parts: THREE.BufferGeometry[] = [];
   const L = s.length, W = s.width;
   const yBody = s.clearance + s.bodyHeight / 2;
@@ -88,7 +100,21 @@ export function buildCarBody(s: CarShape, lod: 0 | 1, bodyColor = new THREE.Colo
 
   // Cabin: glass band plus a body-coloured roof, slightly narrower than the body, tapered by a smaller top box.
   const glassH = s.cabinHeight * 0.72;
-  parts.push(box(W * 0.9, glassH, cabLen * 0.96, 0, s.clearance + s.bodyHeight + glassH / 2, cabMid, GLASS));
+  const belt = s.clearance + s.bodyHeight;
+  if (opts.cabinGlass ?? true) {
+    const g = cabinGlassBox(s);
+    parts.push(box(g.w, g.h, g.d, g.x, g.y, g.z, GLASS));
+  } else {
+    // Seen through the glass: four seat backs with headrests, the dash and a dark floor at the belt line.
+    parts.push(box(W * 0.86, 0.02, cabLen * 0.94, 0, belt + 0.01, cabMid, TRIM));
+    parts.push(box(W * 0.86, 0.12, 0.3, 0, belt + 0.06, zCab1 - 0.2, TRIM));
+    for (const z of [cabMid - cabLen * 0.06, zCab0 + 0.14]) {
+      for (const side of [-1, 1]) {
+        parts.push(box(0.44, 0.3, 0.1, side * 0.37, belt + 0.15, z, SEAT_GREY));
+        parts.push(box(0.24, 0.12, 0.09, side * 0.37, belt + 0.36, z - 0.02, SEAT_GREY));
+      }
+    }
+  }
   parts.push(box(W * 0.84, s.cabinHeight - glassH, cabLen * 0.82, 0, roofY - (s.cabinHeight - glassH) / 2, cabMid - cabLen * 0.03, bodyColor));
   // Pillars between windows.
   for (const zf of [0.02, 0.5, 0.97]) {
