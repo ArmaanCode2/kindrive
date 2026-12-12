@@ -42,8 +42,12 @@
 //   in the bot does the same if the session did not (reported as such: the scenario fails it).
 //
 //
-// Phase 4. The bot does what the game does around a crash, using the game's own pieces where they
-// exist and saying so where it had to step in (OwnCrash.detectedBy / sentBy, OwnHit, ClaimEventRecord):
+// Phase 4. The bot runs the game's own crash side as game.ts does (workstream C's CrashDirector over B's
+// simulation: afterStep after each own physics step, frame once a frame on the session's timeline; the
+// game's feedback, its ragdoll camera's present-time view and the viewers' ragdoll hosting are left out:
+// nothing is drawn), and its viewer frames follow session.viewing, which includes the epilogue (the run
+// that ended stays on screen for RESULTS_DELAY_MS). Around that, it records what happened and stands in
+// where the game did not act, saying so (OwnCrash.detectedBy / sentBy, OwnHit, ClaimEventRecord):
 // - A deliberate crash (crashInto: the median barrier, or rear-ending traffic; BotDriver) is detected by
 //   Simulation.snapshot.crash (workstream B) when the simulation has it, else by the bot's own Δv
 //   detector (tools/crash.ts), armed only during a deliberate crash. The car is then a wreck (brakes).
@@ -67,6 +71,8 @@
 import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
 import { acceptSample } from '../src/game/carState';
+import { CrashDirector, type CrashFeedback, type DirectorContext } from '../src/game/crashDirector';
+import { SimulationCrashApi } from '../src/game/crashPorts';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
 import type { SimSnapshot } from '../src/game/snapshot';
@@ -78,7 +84,7 @@ import {
   createInterpolatedCarTracker, createPlaybackClock, createRemoteCarTracker, createRoomConnection, newCarStateRecord,
 } from '../src/net/index';
 import {
-  BUILD_ID, CRASH_DETECT_GRACE_MS, MAX_PLAYERS, ROAD_SEED, pickBodyState, pickCrashReport, spawnSlot,
+  BUILD_ID, CRASH_DETECT_GRACE_MS, MAX_PLAYERS, PASSENGER_SEATS, ROAD_SEED, pickBodyState, pickCrashReport, spawnSlot,
   type BodyState, type ClientMessage, type CrashReport, type PlayerRole, type PlayerStatus, type RoomSnapshot, type RunInfo,
   type SeatRef, type ServerMessage,
 } from '../src/net/protocol';
@@ -106,8 +112,14 @@ export const BACKDATED_MS = 1000;
 export const SESSION_SEND_WAIT_MS = 400;
 /** With Simulation.snapshot.crash present, the bot waits this long for it after its own detector fired. */
 export const SIM_CRASH_WAIT_MS = 500;
-/** On someone else's claim, the bot calls Simulation.applyClaim itself when the id is still scheduled this long after. */
-export const APPLY_WAIT_MS = 300;
+/**
+ * On someone else's claim, the bot calls Simulation.applyClaim itself when the id is still scheduled this
+ * long after. The game applies it when its timeline reaches the claim: at once for a driver, up to the
+ * playback delay (PlaybackClock, at most 1000 ms) later for a rider or spectator.
+ */
+export const APPLY_WAIT_MS = 1500;
+/** The game's feedback (shake, glass, sound, ragdoll colours): nothing to show headless. */
+const NO_FEEDBACK: CrashFeedback = { hardHit: () => {}, ownCrash: () => {}, remoteCrash: () => {}, ragdollOf: () => {} };
 /** The bot's own claims, at most this many a second (the room allows 5). */
 const MAX_BOT_CLAIMS_PER_S = 4;
 /** After its own detector fired, the bot measures the impact's peak Δv over this many more steps (300 ms). */
@@ -312,6 +324,12 @@ export class Bot {
   private resultsKey = '';
   /** Per slot: the run whose rest that car is left out of the jump measurements (stated exclusion), -1 none. */
   private readonly excludedRun: number[] = new Array<number>(MAX_PLAYERS).fill(-1);
+  /** The game's crash side (workstream C), run as game.ts runs it: after own steps, and once a frame. */
+  readonly director: CrashDirector;
+  private readonly dctx: DirectorContext;
+  private readonly ownSeats: number[] = [];
+  private readonly ownOccupants: number[] = [];
+  private directorRunId = -1;
 
   constructor(private readonly opts: BotOptions) {
     this.deps = opts.deps ?? netDeps;
@@ -324,6 +342,11 @@ export class Bot {
     this.view = new PlaybackView(this.deps, LONG_HIDE_MS);
     this.head = new HeadMotion(opts.driveSeed, opts.head === 'still');
     this.lastHits = this.sim.traffic.hits;
+    this.director = new CrashDirector(new SimulationCrashApi(this.sim), NO_FEEDBACK);
+    this.dctx = {
+      solo: false, you: 0, runSeed: 0, runActive: false, ownSeats: this.ownSeats, ownOccupants: this.ownOccupants,
+      net: null, events: null, lastDrawnPose: () => false,
+    };
     const sim = this.sim;
     // The game's session restores a rejoining driver through RunHost.restoreCar.
     const host: RunHost & { restoreCar(rec: CarStateRecord): void } = {
@@ -737,15 +760,26 @@ export class Bot {
     session.beforeSteps(true);
     this.inBeforeSteps = false;
     this.applyOwnState(now);
+    this.updateDirector(session);
     this.p4Frame(now);
 
-    if (!session.driving && this.viewing) {
+    // As the game: no own physics while the session views (riding, spectating, and the epilogue: the run that
+    // just ended stays on screen for RESULTS_DELAY_MS on the same playback timeline).
+    if (session.viewing || (!session.driving && this.viewing)) {
+      if (!this.wasViewing) {
+        // The present-time view stops here: its next frame (a new run) must not be measured against this one.
+        for (let i = 0; i < MAX_PLAYERS; i++) this.metrics.remote[i]?.break();
+      }
       this.viewFrame(session, now, frameSeconds * 1000);
+      this.directorFrame(session, now);
       return;
     }
     if (this.wasViewing) {
       this.wasViewing = false;
-      for (let i = 0; i < MAX_PLAYERS; i++) this.metrics.view[i]?.break();
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        this.metrics.view[i]?.break();
+        this.metrics.remote[i]?.break();
+      }
     }
 
     const plan = this.stepper.advance(frameSeconds);
@@ -760,7 +794,10 @@ export class Bot {
       }
       sim.step(input);
       this.metrics.steps++;
-      if (drive) this.p4Step(session, now);
+      if (drive) {
+        this.p4Step(session, now); // the bot's own records first, so the game's sends below are attributed to them
+        this.guarded('crash director', () => this.director.afterStep(now, this.dctx, sim.snapshot.runTime * 1000));
+      }
     }
     if (plan.steps === 0) sim.maintain();
     sim.takeShift();
@@ -773,6 +810,7 @@ export class Bot {
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
     this.look(session, now);
     session.afterSteps(tRender);
+    this.directorFrame(session, now);
 
     if (drive) {
       // After afterSteps: the run time the car state just sent carries, and the same pose.
@@ -971,6 +1009,41 @@ export class Bot {
   }
 
   // ------------------------------------------------------------------------------ Phase 4 internals
+
+  /** The director's view of this frame, as game.ts's updateCrashContext builds it; a new run on our timeline resets it. */
+  private updateDirector(session: MultiplayerSession): void {
+    const c = this.dctx;
+    c.net = session;
+    c.events = session;
+    c.you = Math.max(0, session.you);
+    c.runSeed = session.timelineRunId >= 0 ? session.timelineSeed : this.sim.trafficSeed;
+    const room = session.state.room;
+    c.runActive = room?.phase === 'running';
+    const seats = this.ownSeats, occupants = this.ownOccupants;
+    seats.length = occupants.length = 1;
+    seats[0] = 0;
+    occupants[0] = c.you;
+    if (room && room.phase === 'running') {
+      for (let n = 1; n <= PASSENGER_SEATS; n++) {
+        for (const p of room.players) {
+          if (p.status === 'riding' && p.seat && p.seat.car === c.you && p.seat.seat === n) {
+            seats.push(n);
+            occupants.push(p.id);
+          }
+        }
+      }
+    }
+    const runId = session.timelineRunId;
+    if (runId !== this.directorRunId) {
+      this.directorRunId = runId;
+      this.director.resetRun();
+    }
+  }
+
+  /** Once a frame, after the session's: other players' crashes and claims on our timeline (claims leave our schedule). */
+  private directorFrame(session: MultiplayerSession, now: number): void {
+    this.guarded('crash director', () => { this.director.frame(now, session.timelineMs(), this.dctx); });
+  }
 
   /** The run the per-run sets belong to (run ids only grow: a late message of an older run changes nothing). */
   private p4Run(runId: number): void {
