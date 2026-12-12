@@ -15,7 +15,9 @@
 // - Past the newest sample (a stall, a slow link): extrapolated at full velocity for
 //   EXTRAPOLATE_LIMIT_MS, then held: the velocity decays with HOLD_TAU_MS, so the car comes to rest
 //   about v x HOLD_TAU_MS further instead of stopping dead in one frame, and is reported stale. A
-//   PAUSED sample (the sender is braking to a stop) is held from its own time. Before the oldest
+//   PAUSED sample is held in place, velocity 0: a hidden tab runs no physics, so the car is frozen
+//   where that frame put it and resumes from there (coasting it on would draw it metres ahead and
+//   pull it back at the resume). The per-frame cap smooths the stop itself. Before the oldest
 //   sample (a car that has just appeared), the mirror image: placed back along its velocity, at
 //   full speed within EXTRAPOLATE_LIMIT_MS, at rest and picking up speed before that.
 // - When new samples change the pose drawn at the current playback time (a stall releasing), the
@@ -319,8 +321,10 @@ class Tracker implements InterpolatedCarTracker {
     const flags = this.flagsBuf[seq & MASK];
     let vk = 1;
     if ((flags & CAR_FLAG.PAUSED) !== 0) {
-      vk = Math.exp(-age / HOLD_TAU_MS);
-      sc[H] = HOLD_TAU_MS * (1 - vk);
+      // A hidden tab runs no physics: the car stays where its PAUSED frame put it, whatever velocity
+      // that frame still carries, and resumes from there.
+      vk = 0;
+      sc[H] = 0;
     } else if (age <= EXTRAPOLATE_LIMIT_MS) {
       sc[H] = age;
     } else {
@@ -331,7 +335,11 @@ class Tracker implements InterpolatedCarTracker {
     this.integrate(o, dst);
     const b = this.buf;
     const rv = this.rv;
-    rv[0] = b[o + VX] * vk; rv[1] = b[o + VY] * vk; rv[2] = b[o + VZ] * vk;
+    if (vk === 0) {
+      rv[0] = 0; rv[1] = 0; rv[2] = 0;
+    } else {
+      rv[0] = b[o + VX] * vk; rv[1] = b[o + VY] * vk; rv[2] = b[o + VZ] * vk;
+    }
     sc[STEER_OUT] = b[o + STEER];
     this.rawFlags = flags;
     this.rawStale = age > EXTRAPOLATE_LIMIT_MS;
