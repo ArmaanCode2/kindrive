@@ -63,6 +63,9 @@ describe('avatar parts', () => {
     const rear = seatEye(3, new THREE.Vector3());
     expect(rear.x).toBeLessThan(0); // right side (+X is left)
     expect(rear.z).toBeLessThan(eye.z - 0.5);
+    // Rear seats look between the front headrests (cockpit headrests at x = +-0.37, ~0.13 m half-width).
+    expect(Math.abs(rear.x)).toBeLessThan(0.37 - 0.13);
+    expect(Math.abs(seatEye(2, new THREE.Vector3()).x)).toBeLessThan(0.37 - 0.13);
   });
 
   it('builds the body with and without arms, and a head around the neck pivot', () => {

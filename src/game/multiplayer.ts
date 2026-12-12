@@ -318,8 +318,9 @@ export class MultiplayerSession {
   chooseRole(role: PlayerRole, seat?: SeatRef): void {
     const conn = this.conn;
     if (!conn || this.state.failure) return;
-    conn.sendControl(role === 'passenger' && seat ? { t: 'role', role, seat: { car: seat.car, seat: seat.seat } } : { t: 'role', role });
+    // Clear the old refusal first: a refusal of this request may arrive before sendControl returns.
     this.dispatch({ type: 'roleRequested', role });
+    conn.sendControl(role === 'passenger' && seat ? { t: 'role', role, seat: { car: seat.car, seat: seat.seat } } : { t: 'role', role });
   }
 
   /** Give up the car for this run (P3): out until the next run; passengers become spectators. */

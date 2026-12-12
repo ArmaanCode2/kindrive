@@ -189,6 +189,17 @@ describe('roles', () => {
     expect(session.state.denied).toBeNull();
   });
 
+  it('keeps a refusal that arrives while the request is being sent (it is cleared before sending)', () => {
+    join(lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })]));
+    const send = conn.sendControl.bind(conn);
+    conn.sendControl = (msg) => {
+      send(msg);
+      conn.message({ t: 'denied', reason: 'seat-taken' });
+    };
+    session.chooseRole('passenger', { car: 0, seat: 1 });
+    expect(session.state.denied).toBe('seat-taken');
+  });
+
   it('mid-run, "drive next run" goes out as a driver role request and is remembered', () => {
     join(running([player(0), watcher(1)]));
     session.chooseRole('driver');

@@ -10,8 +10,8 @@ import { MAX_PLAYERS, PASSENGER_SEATS } from '../net/protocol';
 import { AvatarInstances } from './avatar';
 import { cabinGlassBox, SHAPES } from './carModel';
 
-const GLASS_TINT = 0x1d2733;
-const GLASS_OPACITY = 0.6;
+const GLASS_TINT = 0x2c3a4a;
+const GLASS_OPACITY = 0.38;
 const HAZARD_ORANGE = 0xffa31a;
 /** Hazard lights blink this often (ms per on+off cycle). */
 export const HAZARD_PERIOD_MS = 760;
