@@ -2,11 +2,18 @@
 // rooms, the lobby screens (with the role picker), the run menu (Esc) and the hidden-tab rule. Owns at
 // most one MultiplayerSession; the Game runs it inside the frame loop, and the session's state changes
 // re-render the lobby, the run menu and the run HUD.
-import { ROOM_LINK_PREFIX } from '../net/protocol';
+//
+// P4: the crash menu is the run menu with crash wording, opened when the game's crash flow says so (not at
+// once when the room marks you out: your ragdoll gets the camera first); closing it or picking a seat or
+// spectating hands the camera back. When a run ends, the lobby waits for the session's epilogue, then the
+// results panel shows the room's results until "Ready for the next run" or "Back to the lobby". Solo: the
+// game hands its result over after your crash.
+import { BUILD_ID, ROOM_LINK_PREFIX, type PlayerRole, type RoomSnapshot, type RunResult, type SeatRef } from '../net/protocol';
 import { getClientId, loadNickname, roomCodeFromPath, roomLink, saveNickname, wsUrl, type KeyValueStore } from '../ui/identity';
 import { LobbyScreen } from '../ui/lobbyScreen';
-import { lobbyView, type LobbyState, type LobbyView } from '../ui/lobbyState';
+import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, type LobbyState, type LobbyView } from '../ui/lobbyState';
 import { StartMenu } from '../ui/menu';
+import { ResultsPanel } from '../ui/resultsPanel';
 import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
 import { MultiplayerSession } from './multiplayer';
@@ -34,6 +41,9 @@ export class App {
   private readonly menu: StartMenu;
   private readonly lobby: LobbyScreen;
   private readonly runMenu: RolePanel;
+  private readonly results: ResultsPanel;
+  /** The ended run whose results the player closed (-1: none). */
+  private dismissedRun = -1;
   /** Screen of the last render (opens the run menu on arriving at out / waiting). */
   private lastScreen: LobbyView['screen'] | null = null;
   private readonly local = storage('local');
@@ -54,13 +64,33 @@ export class App {
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
     }, (code) => roomLink(location.origin, code));
     this.runMenu = new RolePanel(uiRoot, {
-      chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
+      chooseRole: (role, seat) => this.chooseRunRole(role, seat),
       leaveCar: () => this.session?.leaveCar(),
       leaveRoom: () => this.leave(),
     });
+    // Closing the crash menu hands the camera back from your ragdoll (not when the run ending closed it).
+    this.runMenu.onClose = (byPlayer) => {
+      if (byPlayer) game.leaveCrashCamera();
+    };
+    this.results = new ResultsPanel(uiRoot, {
+      ready: () => {
+        const s = this.session;
+        if (s && !findPlayer(s.state.room, s.you)?.ready) s.toggleReady();
+        this.dismissResults();
+      },
+      close: () => this.dismissResults(),
+      restart: () => game.restartRun(),
+    });
+    game.onCrashMenu = () => this.openCrashMenu();
+    game.onSoloResult = (result) => {
+      if (result) this.results.showSolo(result, game.speedUnits);
+      else if (this.results.mode === 'solo') this.results.hide();
+    };
     game.runKeys.onEscape = () => {
       const s = this.session;
-      if (s) this.runMenu.toggle(lobbyView(s.state));
+      if (!s) return;
+      if (!this.runMenu.isOpen && game.crashCameraActive) this.openCrashMenu(); // skip the wait
+      else this.runMenu.toggle(lobbyView(s.state));
     };
     game.runHud.onPickTarget = (id) => this.session?.watchTarget(id);
     // Hidden tab: the session pauses the car and tells the room at once (no frames run while hidden).
@@ -149,8 +179,32 @@ export class App {
     this.menu.showHome();
   }
 
+  /** Run menu choice: a seat or spectating also hands the camera back from your ragdoll. */
+  private chooseRunRole(role: PlayerRole, seat?: SeatRef): void {
+    this.session?.chooseRole(role, seat);
+    if (role !== 'driver') this.game.leaveCrashCamera();
+  }
+
+  /** The crash menu: the run menu with crash wording (ride along in a car with a free seat, or watch). */
+  private openCrashMenu(): void {
+    const s = this.session;
+    if (!s) return;
+    this.runMenu.setCrashed(this.game.crash.flow.source === 'ride' ? 'rider' : 'driver');
+    this.runMenu.open(lobbyView(s.state));
+    if (this.runMenu.isOpen) this.game.crashMenuOpened();
+    else this.runMenu.setCrashed(null); // not a run screen any more (the run just ended)
+  }
+
+  private dismissResults(): void {
+    const s = this.session;
+    if (s) this.dismissedRun = s.endedRunId;
+    this.results.hide();
+    if (s) this.render(s, s.state);
+  }
+
   private closeSession(): void {
     this.runMenu.close();
+    if (this.results.mode === 'room') this.results.hide();
     this.lastScreen = null;
     const s = this.session;
     if (!s) return;
@@ -162,12 +216,49 @@ export class App {
   private render(session: MultiplayerSession, state: LobbyState): void {
     if (session !== this.session) return;
     const view = lobbyView(state);
-    this.lobby.render(view);
+    // A run just ended: everyone keeps watching it (the epilogue), then the results, then the lobby.
+    const results = state.room?.results ?? null;
+    const showResults = session.resultsReady && results !== null && results.length > 0 && this.dismissedRun !== session.endedRunId;
+    if (session.inEpilogue || showResults) this.lobby.hide();
+    else this.lobby.render(view);
     this.runMenu.render(view);
     this.game.runHud.render(view);
+    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready);
+    else if (this.results.mode === 'room') this.results.hide();
     // Out of the run, or joined one under way: open the run menu once with the choices (ride, watch,
-    // drive next run); closing it leaves the player watching.
-    if ((view.screen === 'out' || view.screen === 'waiting') && view.screen !== this.lastScreen) this.runMenu.open(view);
+    // drive next run); closing it leaves the player watching. After a crash it waits for the crash menu.
+    const arrived = (view.screen === 'out' || view.screen === 'waiting') && view.screen !== this.lastScreen;
+    if (arrived && !this.game.crashCameraActive) this.runMenu.open(view);
     this.lastScreen = view.screen;
+  }
+
+  // ---------------------------------------------------------------- browser checks (console only)
+
+  /** The results panel with made-up results, as the room sends them (`you`: whose row is highlighted). */
+  debugResults(results: RunResult[], you = 0): void {
+    this.results.showRoom(results, you, this.game.speedUnits, false);
+  }
+
+  /**
+   * The crash menu over a made-up room (no server needed): you (slot 0) crashed and are out; P1 drives with
+   * two free seats, P2 drives with a full car. Its buttons act on no session.
+   */
+  debugCrashMenu(): void {
+    const p = (id: number, over: Partial<RoomSnapshot['players'][number]>) => ({
+      id, nickname: ['Ann', 'Ben', 'Cy', 'Dee', 'Eli', 'Fay'][id], connected: true, ready: false, restart: false, status: 'driving' as const,
+      leader: id === 0, away: false, role: 'driver' as const, seat: null, hazards: false, ...over,
+    });
+    const room: RoomSnapshot = {
+      code: 'DEBUG2', phase: 'running', build: BUILD_ID, run: { runId: 1, seed: 1, t0: 0 },
+      players: [
+        p(0, { status: 'out' }), p(1, {}), p(2, {}),
+        p(3, { status: 'riding', role: 'passenger', seat: { car: 1, seat: 1 } }),
+        p(4, { status: 'riding', role: 'passenger', seat: { car: 2, seat: 1 } }),
+        p(5, { status: 'riding', role: 'passenger', seat: { car: 2, seat: 2 } }),
+      ],
+    };
+    const state = lobbyReducer(initialLobbyState('DEBUG2'), { type: 'message', msg: { t: 'welcome', you: 0, room, now: 0 } });
+    this.runMenu.setCrashed('driver');
+    this.runMenu.open(lobbyView(state));
   }
 }

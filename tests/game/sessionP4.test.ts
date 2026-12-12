@@ -1,0 +1,383 @@
+// MultiplayerSession, Phase 4: crash and claim events into the timeline queues, sending our crash and
+// claims, viewers drawing a crashed car until their playback reaches the crash, the run-end epilogue
+// (keep watching for RESULTS_DELAY_MS, then the results), and the local crash view. Fakes stand in for
+// the connection, the trackers and the playback clock.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
+import type { CrashEventRecord, ClaimEventRecord } from '../../src/game/runEvents';
+import { createSnapshot } from '../../src/game/snapshot';
+import type {
+  CarStateRecord, ConnectionState, HeadStateRecord, PlaybackClock, RemoteCarTracker, RemotePose,
+  RoomConnection, RoomConnectionOptions, SessionClock,
+} from '../../src/net/contracts';
+import { newCarStateRecord } from '../../src/net/index';
+import {
+  BUILD_ID, RESULTS_DELAY_MS, type BodyState, type ClientMessage, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult,
+} from '../../src/net/protocol';
+
+let serverNow = 0;
+let localNow = 0;
+
+class FakeClock implements SessionClock {
+  synced = true;
+  rttMs = 40;
+  now(): number { return serverNow; }
+  addSample(): void {}
+}
+
+class FakeConnection implements RoomConnection {
+  state: ConnectionState = 'connecting';
+  readonly clock = new FakeClock();
+  room: RoomSnapshot | null = null;
+  you = -1;
+  readonly controls: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>[] = [];
+  constructor(readonly opts: RoomConnectionOptions) {}
+  connect(): void {}
+  close(): void {}
+  sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void {
+    if (this.state === 'open') this.controls.push(msg); // like the real one: nothing goes out while down
+  }
+  sendCarState(): void {}
+  sendHeadState(_rec: HeadStateRecord): void {}
+  setState(s: ConnectionState): void { this.state = s; this.opts.events.onStateChange(s); }
+  message(msg: Parameters<RoomConnectionOptions['events']['onMessage']>[0]): void { this.opts.events.onMessage(msg); }
+}
+
+function copyPose(s: CarStateRecord, out: RemotePose): void {
+  out.px = s.px; out.py = s.py; out.pz = s.pz;
+  out.qx = s.qx; out.qy = s.qy; out.qz = s.qz; out.qw = s.qw;
+  out.vx = s.vx; out.vy = s.vy; out.vz = s.vz;
+  out.steer = s.steer; out.flags = s.flags; out.stale = false;
+}
+
+class FakeTracker implements RemoteCarTracker {
+  readonly samples: CarStateRecord[] = [];
+  resets = 0;
+  get lastRunMs(): number { return this.samples.length ? this.samples[this.samples.length - 1].runMs : -Infinity; }
+  push(sample: CarStateRecord): void { this.samples.push({ ...sample }); }
+  sample(t: number, out: RemotePose): boolean {
+    let best: CarStateRecord | null = null;
+    for (const s of this.samples) if (s.runMs <= t) best = s;
+    if (!best) return false;
+    copyPose(best, out);
+    return true;
+  }
+  reset(): void { this.samples.length = 0; this.resets++; }
+}
+
+const DELAY = 150;
+class FakePlayback implements PlaybackClock {
+  delayMs = DELAY;
+  observe(): void {}
+  advance(presentRunMs: number): number { return presentRunMs - DELAY; }
+  reset(): void {}
+}
+
+class FakeHost implements RunHost {
+  readonly snapshot = createSnapshot(new Set());
+  startRun(): void {}
+  setClockFrozen(): void {}
+  syncRunTime(): void {}
+  setPaused(): void {}
+}
+
+const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
+  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'driving', leader: id === 0, away: false,
+  role: 'driver', seat: null, hazards: false, ...over,
+});
+const rider = (id: number, car: number, seat: number, over: Partial<PlayerInfo> = {}) =>
+  player(id, { status: 'riding', role: 'passenger', seat: { car, seat }, ...over });
+const watcher = (id: number, over: Partial<PlayerInfo> = {}) => player(id, { status: 'spectating', role: 'spectator', ...over });
+
+const T0 = 1_000_000;
+const running = (players: PlayerInfo[], runId = 1, t0 = T0): RoomSnapshot => ({
+  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0 }, build: BUILD_ID,
+});
+const lobby = (players: PlayerInfo[], results: RunResult[] | null = null): RoomSnapshot => ({
+  code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID, results,
+});
+
+const body = (over: Partial<BodyState> = {}): BodyState => ({
+  px: 1, py: 0.6, pz: 900, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 25, wx: 0, wy: 0, wz: 0, ...over,
+});
+const report = (over: Partial<CrashReport> = {}): CrashReport => ({ ...body(), dx: 0, dy: 0, dz: 1, ...over });
+
+let conn: FakeConnection;
+let host: FakeHost;
+let session: MultiplayerSession;
+let interps: FakeTracker[];
+let changes: number;
+
+function makeSession(): MultiplayerSession {
+  const s = new MultiplayerSession({
+    code: 'ABC234', url: 'ws://x/ws/ABC234', nickname: 'Ann', clientId: 'c-1', host,
+    localNow: () => localNow,
+    createConnection: (o) => (conn = new FakeConnection(o)),
+    createTracker: () => new FakeTracker(),
+    createInterpolatedTracker: () => {
+      const t = new FakeTracker();
+      interps.push(t);
+      return t;
+    },
+    createPlaybackClock: () => new FakePlayback(),
+  });
+  s.onChange = () => { changes++; };
+  return s;
+}
+
+function join(room: RoomSnapshot, you = 1): void {
+  session.connect();
+  conn.setState('open');
+  conn.message({ t: 'welcome', you, room, now: serverNow });
+}
+
+function frame(ms = 16): void {
+  localNow += ms;
+  serverNow += ms;
+  session.beforeSteps(true);
+  session.afterSteps(host.snapshot.runTime);
+}
+
+const car = (playerId: number, runMs: number, over: Partial<CarStateRecord> = {}): CarStateRecord =>
+  ({ ...newCarStateRecord(), playerId, runMs, pz: 1000 + runMs / 10, ...over });
+
+const crashEvent = (car: number, runMs: number, occupants = [car], seats = [0]) =>
+  ({ t: 'event' as const, kind: 'crash' as const, car, at: T0 + runMs, runMs, state: report(), seed: 77, occupants, seats });
+const claimEvent = (id: number, by: number, runMs: number) =>
+  ({ t: 'event' as const, kind: 'claim' as const, id, by, at: T0 + runMs, runMs, state: body() });
+
+function drainCrashes(t: number): CrashEventRecord[] {
+  const out: CrashEventRecord[] = [];
+  session.crashes.drain(t, (r) => out.push({ ...r, state: { ...r.state }, occupants: r.occupants.slice(0, r.count), seats: r.seats.slice(0, r.count) }));
+  return out;
+}
+
+function drainClaims(t: number): ClaimEventRecord[] {
+  const out: ClaimEventRecord[] = [];
+  session.claims.drain(t, (r) => out.push({ ...r, state: { ...r.state } }));
+  return out;
+}
+
+beforeEach(() => {
+  serverNow = T0 + 10_000;
+  localNow = 50_000;
+  host = new FakeHost();
+  interps = [];
+  changes = 0;
+  session = makeSession();
+});
+
+describe('crash and claim events', () => {
+  it('queues crashes (every car, ours too) and other players\' claims for the timeline', () => {
+    join(running([player(0), player(1), rider(2, 0, 1)]));
+    conn.message(crashEvent(0, 9_000, [0, 2], [0, 1]));
+    conn.message(claimEvent(4242, 0, 9_500));
+    conn.message(claimEvent(5555, 1, 9_600)); // our own: we simulate that wreck ourselves
+    conn.message(crashEvent(1, 9_900));
+    expect(drainCrashes(9_500).map((c) => [c.car, c.runMs, c.seed, c.occupants, c.seats])).toEqual([[0, 9_000, 77, [0, 2], [0, 1]]]);
+    expect(drainCrashes(1e9).map((c) => c.car)).toEqual([1]);
+    expect(drainClaims(1e9).map((c) => [c.id, c.by, c.runMs])).toEqual([[4242, 0, 9_500]]);
+  });
+
+  it('drops events stamped before this run started (late ones from the previous run) and repeats per car', () => {
+    join(running([player(0), player(1)], 2, T0));
+    conn.message({ ...crashEvent(0, 100), at: T0 - 5 });
+    conn.message({ ...claimEvent(1, 0, 100), at: T0 - 5 });
+    conn.message(crashEvent(0, 200));
+    conn.message(crashEvent(0, 300)); // the room sends one per car per run; a repeat is ignored
+    expect(drainCrashes(1e9).map((c) => c.runMs)).toEqual([200]);
+    expect(drainClaims(1e9)).toEqual([]);
+  });
+
+  it('ignores events outside a run', () => {
+    join(lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })]));
+    conn.message(crashEvent(0, 100));
+    expect(session.crashes.size).toBe(0);
+  });
+
+  it('a new run clears what was still waiting', () => {
+    join(running([player(0), player(1)]));
+    conn.message(crashEvent(0, 20_000));
+    conn.message(claimEvent(3, 0, 20_000));
+    conn.message({ t: 'room', room: running([player(0), player(1)], 2, serverNow + 3000) });
+    expect(session.crashes.size).toBe(0);
+    expect(session.claims.size).toBe(0);
+  });
+});
+
+describe('sending our crash and claims', () => {
+  it('reports the crash once, with only the CrashReport fields', () => {
+    join(running([player(0), player(1)]));
+    session.reportCrash(9_876, { ...report(), extra: 1 } as CrashReport);
+    session.reportCrash(9_900, report());
+    const crashes = conn.controls.filter((c) => c.t === 'crash');
+    expect(crashes).toEqual([{ t: 'crash', runMs: 9_876, state: report() }]);
+  });
+
+  it('re-sends a crash that went out while the link was down, until the room has us out', () => {
+    join(running([player(0), player(1)]));
+    conn.setState('reconnecting');
+    session.reportCrash(9_000, report());
+    expect(conn.controls.filter((c) => c.t === 'crash')).toEqual([]);
+    conn.setState('open');
+    expect(conn.controls.filter((c) => c.t === 'crash')).toHaveLength(1);
+    conn.message({ t: 'room', room: running([player(0), player(1, { status: 'out' })]) });
+    conn.setState('reconnecting');
+    conn.setState('open');
+    expect(conn.controls.filter((c) => c.t === 'crash')).toHaveLength(1);
+  });
+
+  it('does not report a crash without a car, or an invalid one', () => {
+    join(running([player(0), watcher(1)]));
+    session.reportCrash(9_000, report());
+    join(running([player(0), player(1)]));
+    session.reportCrash(9_000, report({ dx: 0, dy: 0, dz: 0 }));
+    expect(conn.controls.filter((c) => c.t === 'crash')).toEqual([]);
+  });
+
+  it('sends claims only while we have a car, with only the BodyState fields', () => {
+    join(running([player(0), player(1)]));
+    session.sendClaim(12, 9_000, { ...body(), dx: 3 } as BodyState);
+    expect(conn.controls.filter((c) => c.t === 'claim')).toEqual([{ t: 'claim', id: 12, runMs: 9_000, state: body() }]);
+    conn.message({ t: 'room', room: running([player(0), player(1, { status: 'out' })]) });
+    session.sendClaim(13, 9_100, body());
+    expect(conn.controls.filter((c) => c.t === 'claim')).toHaveLength(1);
+  });
+});
+
+describe('viewers: a crashed car stays until the playback reaches its crash', () => {
+  it('draws the out driver from its samples until the crash time, then not', () => {
+    join(running([player(0), watcher(1), player(2)]));
+    frame();
+    const present = serverNow - T0;
+    conn.opts.events.onCarState(car(2, present - 200));
+    // Driver 2 crashes at present - 50; the room already has them out.
+    conn.message({ t: 'room', room: running([player(0), watcher(1), player(2, { status: 'out' })]) });
+    conn.message(crashEvent(2, present - 50));
+    frame(16); // playback = present - 134: before the crash
+    expect(session.remotes[2].visible).toBe(true);
+    frame(200); // playback = present + 66: past the crash
+    expect(session.remotes[2].visible).toBe(false);
+  });
+});
+
+describe('the run-end epilogue', () => {
+  it('keeps a spectator watching the ended run for RESULTS_DELAY_MS, then the lobby with the results', () => {
+    join(running([player(0), watcher(1)]));
+    frame();
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 100));
+    frame();
+    expect(session.watchedCar).toBe(0);
+    const results: RunResult[] = [{ id: 0, nickname: 'P0', distance: 1234, timeMs: 10_000, outcome: 'crashed' }];
+    conn.message(crashEvent(0, serverNow - T0 - 20));
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })], results) });
+    expect(session.inEpilogue).toBe(true);
+    expect(session.viewMode).toBe('spectate');
+    expect(session.viewing).toBe(true);
+    expect(session.watchedCar).toBe(0);
+    expect(session.timelineRunId).toBe(1);
+    expect(session.timelineSeed).toBe(501);
+    expect(session.resultsReady).toBe(false);
+    expect(session.crashes.size).toBe(1); // still to play on the playback timeline
+    const before = changes;
+    frame(200);
+    expect(session.playbackMs).toBe(serverNow - T0 - DELAY); // the timeline keeps running, past the crash
+    expect(drainCrashes(session.timelineMs()).map((c) => c.car)).toEqual([0]);
+    frame(RESULTS_DELAY_MS);
+    expect(session.inEpilogue).toBe(false);
+    expect(session.viewMode).toBe('none');
+    expect(session.resultsReady).toBe(true);
+    expect(changes).toBeGreaterThan(before); // the app re-renders: results now
+    expect(session.state.room?.results).toEqual(results);
+  });
+
+  it('keeps a rider on the host car and seat', () => {
+    join(running([player(0), rider(1, 0, 3)]));
+    frame();
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), rider(1, 0, 3, { status: 'lobby' })]) });
+    expect(session.viewMode).toBe('ride');
+    expect(session.watchedCar).toBe(0);
+    expect(session.watchedSeat).toBe(3);
+  });
+
+  it('does not reset the trackers at the run end, only when the next run starts', () => {
+    join(running([player(0), watcher(1)]));
+    frame();
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 100));
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })]) });
+    expect(interps[0].resets).toBe(0);
+    frame(RESULTS_DELAY_MS + 10);
+    conn.message({ t: 'room', room: running([player(0), watcher(1)], 2, serverNow + 3000) });
+    expect(interps[0].resets).toBe(1);
+    expect(session.resultsReady).toBe(false);
+  });
+
+  it('a new run during the epilogue ends it at once', () => {
+    join(running([player(0), watcher(1)]));
+    frame();
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })]) });
+    conn.message({ t: 'room', room: running([player(0), watcher(1)], 2, serverNow + 3000) });
+    expect(session.inEpilogue).toBe(false);
+    expect(session.timelineRunId).toBe(2);
+  });
+
+  it('the last driver, whose crash ends the run in the same snapshot, watches too before the results', () => {
+    // The room sends the crash event, then one snapshot with the driver out and the run over.
+    join(running([player(0, { status: 'out' }), player(1)]));
+    frame();
+    session.reportCrash(9_900, report());
+    conn.message(crashEvent(1, 9_900));
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })], [
+      { id: 1, nickname: 'P1', distance: 900, timeMs: 9_900, outcome: 'crashed' },
+    ]) });
+    expect(session.inEpilogue).toBe(true);
+    expect(session.viewMode).toBe('drive'); // still our own car (and ragdoll) on screen
+    expect(session.viewing).toBe(false);
+    expect(session.driving).toBe(false);
+    expect(session.timelineRunId).toBe(1);
+    expect(session.timelineMs()).toBe(serverNow - T0);
+    expect(session.resultsReady).toBe(false);
+    frame(RESULTS_DELAY_MS - 20);
+    expect(session.resultsReady).toBe(false);
+    frame(40);
+    expect(session.resultsReady).toBe(true);
+    expect(session.timelineRunId).toBe(-1);
+  });
+
+  it('takes a crash event that arrives just after the run-end snapshot (the epilogue run)', () => {
+    join(running([player(0), watcher(1)]));
+    frame();
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })]) });
+    conn.message(crashEvent(0, serverNow - T0 - 30));
+    expect(session.crashes.size).toBe(1);
+  });
+
+  it('players in the lobby when nothing was watched get no epilogue but still the results', () => {
+    join(running([player(0), player(1, { status: 'out' })]));
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })]) });
+    // An out player is a spectator (P3): it watched, so it gets the epilogue too.
+    expect(session.inEpilogue).toBe(true);
+    const fresh = makeSession();
+    session = fresh;
+    join(lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })], [{ id: 0, nickname: 'P0', distance: 1, timeMs: 1, outcome: 'left' }]));
+    expect(session.resultsReady).toBe(false); // joined after the run: not its results to show
+  });
+});
+
+describe('the local crash view', () => {
+  it('a crashed driver keeps the present-time view while the game holds it, with the viewer pieces warm', () => {
+    join(running([player(0), player(1)]));
+    frame();
+    conn.message({ t: 'room', room: running([player(0), player(1, { status: 'out' })]) });
+    session.localCrashView = true;
+    frame();
+    expect(session.viewMode).toBe('spectate');
+    expect(session.viewing).toBe(false);
+    expect(session.timelineMs()).toBe(serverNow - T0);
+    expect(interps.length).toBeGreaterThan(0); // built already, so the switch to watching is smooth
+    session.localCrashView = false;
+    frame();
+    expect(session.viewing).toBe(true);
+    expect(session.timelineMs()).toBe(serverNow - T0 - DELAY);
+  });
+});
