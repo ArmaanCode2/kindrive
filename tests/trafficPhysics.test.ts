@@ -148,3 +148,30 @@ describe('traffic physics', () => {
     physics.dispose();
   });
 });
+
+describe('player contact with traffic', () => {
+  it('driving blind through a busy lane hits traffic, and untouched promoted cars stay on the road', async () => {
+    const { Simulation } = await import('../src/game/simulation');
+    const { ROAD } = await import('../src/world/road');
+    const { MODELS } = await import('../src/traffic/conveyor');
+    const sim = new Simulation(42);
+    sim.restartRun(7, 1);
+    const input = { throttle: 1, brake: 0, steer: 0, handbrake: false, analog: true };
+    let worstLift = 0;
+    for (let i = 0; i < 60 * 90 && sim.traffic.hits === 0; i++) {
+      const target = sim.road.pointAt(sim.worldZ() + 15, ROAD.laneOffset(2, -1));
+      input.steer = Math.max(-1, Math.min(1, (target.x - sim.car.body.translation().x) * 0.15));
+      sim.step(input);
+      for (const e of sim.traffic.entries.values()) {
+        if (e.mode === 'hit') continue;
+        const road = sim.road.pointAt(e.curr.z + sim.physics.originZ, 0).y;
+        worstLift = Math.max(worstLift, e.curr.y - road - MODELS[e.model].height / 2);
+      }
+    }
+    // Before the fix, promoted cars were lifted over the player (xz velocity forced, so the solver
+    // separated them vertically) and the contact never crossed the force threshold: 0 hits in 2.5 km.
+    expect(sim.traffic.hits).toBeGreaterThan(0);
+    expect(worstLift).toBeLessThan(0.5);
+    sim.dispose();
+  });
+});
