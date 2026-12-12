@@ -1,0 +1,231 @@
+// The crash director (P4): own crashes (solo and driving) spawn ragdolls with the room's seed and start the
+// ragdoll camera; claims go out before the crash of the same step; remote crashes and claims take effect
+// on this client's timeline (ragdolls, ghost wrecks, schedule); riders of a crashed car get their own
+// ragdoll camera. B's simulation and the session are fakes here.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { CrashDirector, type CrashFeedback, type CrashNet, type DirectorContext } from '../../src/game/crashDirector';
+import type { CrashSim, NewHit, RagdollState, SimCrash, WorldPose } from '../../src/game/crashPorts';
+import { ejectSeed } from '../../src/game/eject';
+import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue } from '../../src/game/runEvents';
+import { newWorldPose } from '../../src/game/crashPorts';
+import { CRASH_MENU_DELAY_MS, RESULTS_DELAY_MS, type BodyState, type CrashReport } from '../../src/net/protocol';
+import { carsInRange, type TrafficCar } from '../../src/traffic/conveyor';
+
+const body = (over: Partial<BodyState> = {}): BodyState => ({
+  px: 1, py: 0.6, pz: 900, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 25, wx: 0, wy: 0, wz: 0, ...over,
+});
+const report = (over: Partial<CrashReport> = {}): CrashReport => ({ ...body(), dx: 0, dy: 0, dz: 1, ...over });
+
+class FakeSim implements CrashSim {
+  crashState: SimCrash | null = null;
+  hit = 0;
+  hits: NewHit[] = [];
+  ragdolls: RagdollState[] = [];
+  readonly log: string[] = [];
+  private nextId = 1;
+  /** Seats that get no ragdoll (no road collision there). */
+  skipSeats = new Set<number>();
+  crash(): SimCrash | null { return this.crashState; }
+  hardHit(): number { return this.hit; }
+  newHitCount(): number { return this.hits.length; }
+  newHit(i: number): NewHit { return this.hits[i]; }
+  ragdollCount(): number { return this.ragdolls.length; }
+  ragdoll(i: number): RagdollState { return this.ragdolls[i]; }
+  ejectOccupants(crash: CrashReport, seed: number, seats: number[]): number[] {
+    this.log.push(`eject ${crash.pz} ${seed} [${seats.join(',')}]`);
+    const ids: number[] = [];
+    for (const seat of seats) {
+      if (this.skipSeats.has(seat)) continue;
+      const id = this.nextId++;
+      ids.push(id);
+      this.ragdolls.push({ id, seat, parts: [] });
+    }
+    return ids;
+  }
+  releaseRagdoll(id: number): void { this.log.push(`release ${id}`); }
+  setRagdollCap(n: number): void { this.log.push(`cap ${n}`); }
+  setFollowedRagdoll(id: number): void { this.log.push(`follow ${id}`); }
+  hostRagdolls(z: number): void { this.log.push(`host ${z}`); }
+  stepRagdolls(): void {}
+  applyClaim(id: number): void { this.log.push(`applyClaim ${id}`); }
+}
+
+let sim: FakeSim;
+let sent: string[];
+let feedback: string[];
+let crashes: TimelineQueue<ReturnType<typeof newCrashEvent>>;
+let claims: TimelineQueue<ReturnType<typeof newClaimEvent>>;
+let director: CrashDirector;
+const drawn = new Map<number, WorldPose>();
+
+const net: CrashNet = {
+  reportCrash: (runMs, state) => sent.push(`crash ${runMs} ${state.pz}`),
+  sendClaim: (id, runMs) => sent.push(`claim ${id} ${runMs}`),
+};
+const fb: CrashFeedback = {
+  hardHit: (dv) => feedback.push(`hit ${dv}`),
+  ownCrash: () => feedback.push('own crash'),
+  remoteCrash: (car) => feedback.push(`remote crash ${car}`),
+};
+
+const SEED = 4242;
+const ctx = (over: Partial<DirectorContext> = {}): DirectorContext => ({
+  solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], net, events: { crashes, claims },
+  lastDrawnPose: (slot, out) => {
+    const p = drawn.get(slot);
+    if (!p) return false;
+    Object.assign(out, p);
+    return true;
+  },
+  ...over,
+});
+
+function pushCrash(car: number, runMs: number, occupants: number[], seats: number[], state = report()): void {
+  copyCrashEvent({ car, at: 0, runMs, seed: 99, state, occupants, seats }, crashes.push(runMs)!);
+}
+function pushClaim(id: number, by: number, runMs: number, state = body()): void {
+  copyClaimEvent({ id, by, at: 0, runMs, state }, claims.push(runMs)!);
+}
+
+beforeEach(() => {
+  sim = new FakeSim();
+  sent = [];
+  feedback = [];
+  drawn.clear();
+  crashes = new TimelineQueue(16, newCrashEvent);
+  claims = new TimelineQueue(256, newClaimEvent);
+  director = new CrashDirector(sim, fb);
+});
+
+describe('own crash', () => {
+  it('multiplayer driver: ejects the occupied seats with the room seed, reports it and follows the own ragdoll', () => {
+    sim.crashState = { ...report({ pz: 1500 }), runMs: 12_345 };
+    director.afterStep(1000, ctx({ ownSeats: [0, 1, 3] }));
+    expect(sim.log[0]).toBe(`eject 1500 ${ejectSeed(SEED, 1, 12_345)} [0,1,3]`);
+    expect(sent).toEqual(['crash 12345 1500']);
+    expect(feedback).toEqual(['own crash']);
+    expect(director.flow.phase).toBe('ragdoll');
+    expect(director.flow.source).toBe('drive');
+    director.frame(1016, 12_400, ctx());
+    expect(director.flow.ragdollId).toBe(1); // seat 0's ragdoll
+    expect(sim.log).toContain('follow 1');
+  });
+
+  it('only once per run (the crash stays set in the snapshot)', () => {
+    sim.crashState = { ...report(), runMs: 5000 };
+    director.afterStep(0, ctx());
+    director.afterStep(16, ctx());
+    expect(sim.log.filter((l) => l.startsWith('eject'))).toHaveLength(1);
+    expect(sent.filter((s) => s.startsWith('crash'))).toHaveLength(1);
+  });
+
+  it('opens the crash menu CRASH_MENU_DELAY_MS later, while the run goes on', () => {
+    sim.crashState = { ...report(), runMs: 5000 };
+    director.afterStep(0, ctx());
+    expect(director.frame(CRASH_MENU_DELAY_MS - 1, 5000, ctx())).toBe('none');
+    expect(director.frame(CRASH_MENU_DELAY_MS, 5000, ctx())).toBe('openMenu');
+  });
+
+  it('solo: seat 0 with the run traffic seed, nothing sent, the result after RESULTS_DELAY_MS', () => {
+    sim.crashState = { ...report({ pz: 820 }), runMs: 30_000 };
+    director.afterStep(0, ctx({ solo: true, you: 0, net: null, events: null }));
+    expect(sim.log[0]).toBe(`eject 820 ${ejectSeed(SEED, 0, 30_000)} [0]`);
+    expect(sent).toEqual([]);
+    expect(director.soloDistance).toBe(800); // from RUN_START_Z
+    expect(director.frame(RESULTS_DELAY_MS, 30_000, ctx({ solo: true, you: 0, net: null, events: null }))).toBe('showResults');
+  });
+
+  it('hard hits give feedback but no crash', () => {
+    sim.hit = 6.5;
+    director.afterStep(0, ctx());
+    expect(feedback).toEqual(['hit 6.5']);
+    expect(director.flow.crashed).toBe(false);
+  });
+
+  it('claims what we hit (paced), and a claim of the crash step goes out before the crash', () => {
+    sim.hits = [{ id: 31, state: body() }];
+    sim.crashState = { ...report(), runMs: 7000 };
+    director.afterStep(0, ctx(), 7000);
+    expect(sent).toEqual(['claim 31 7000', 'crash 7000 900']);
+  });
+
+  it('solo hits are not claimed (there is no room)', () => {
+    sim.hits = [{ id: 31, state: body() }];
+    director.afterStep(0, ctx({ solo: true, net: null, events: null }), 100);
+    expect(sent).toEqual([]);
+  });
+
+  it('our own crash event from the room spawns nothing more', () => {
+    sim.crashState = { ...report(), runMs: 5000 };
+    director.afterStep(0, ctx());
+    pushCrash(1, 5000, [1], [0]);
+    director.frame(16, 5100, ctx());
+    expect(sim.log.filter((l) => l.startsWith('eject'))).toHaveLength(1);
+    expect(director.wrecks.hasPlayer(1)).toBe(false);
+  });
+});
+
+describe('remote crashes on the timeline', () => {
+  it('waits for the timeline, then ejects the car occupants with the event seed and starts a ghost wreck', () => {
+    drawn.set(2, { ...newWorldPose(), pz: 904 });
+    pushCrash(2, 8000, [2, 5], [0, 2]);
+    director.frame(0, 7999, ctx());
+    expect(sim.log).toEqual([]);
+    director.frame(16, 8000, ctx());
+    expect(sim.log).toEqual(['eject 900 99 [0,2]']);
+    expect(director.wrecks.hasPlayer(2)).toBe(true);
+    expect(feedback).toEqual(['remote crash 2']);
+    expect(director.flow.crashed).toBe(false); // not our car
+  });
+
+  it('a rider of the crashed car gets the camera on their own ragdoll, then the menu', () => {
+    pushCrash(0, 8000, [0, 1], [0, 3]);
+    director.frame(500, 8100, ctx({ you: 1 }));
+    expect(director.flow.source).toBe('ride');
+    expect(director.flow.seat).toBe(3);
+    director.frame(516, 8116, ctx({ you: 1 }));
+    expect(director.flow.ragdollId).toBe(2); // the seat-3 ragdoll
+    expect(director.frame(500 + CRASH_MENU_DELAY_MS, 9000, ctx({ you: 1 }))).toBe('openMenu');
+  });
+
+  it('a rider whose ragdoll could not spawn still gets the menu (camera stays on the wreck)', () => {
+    sim.skipSeats.add(3);
+    pushCrash(0, 8000, [0, 1], [0, 3]);
+    director.frame(0, 8100, ctx({ you: 1 }));
+    director.frame(16, 8116, ctx({ you: 1 }));
+    expect(director.flow.ragdollId).toBe(-1);
+    expect(director.frame(CRASH_MENU_DELAY_MS, 9000, ctx({ you: 1 }))).toBe('openMenu');
+  });
+});
+
+describe('claims by others', () => {
+  it('apply on the timeline: schedule, hidden id and a ghost wreck with the scheduled model', () => {
+    const cars: TrafficCar[] = [];
+    const n = carsInRange(SEED, 10, 0, 2000, cars);
+    expect(n).toBeGreaterThan(0);
+    const target = cars[0];
+    pushClaim(target.id, 0, 10_000);
+    director.frame(0, 9_999, ctx());
+    expect(director.wrecks.isClaimed(target.id)).toBe(false);
+    director.frame(16, 10_000, ctx());
+    expect(sim.log).toEqual([`applyClaim ${target.id}`]);
+    expect(director.wrecks.isClaimed(target.id)).toBe(true);
+    const w = director.wrecks.trafficAt(0);
+    expect([w.model, w.colorIndex]).toEqual([target.model, target.colorIndex]);
+  });
+});
+
+describe('a new run', () => {
+  it('reset forgets the crash, the wrecks, the claims and the followed ragdoll', () => {
+    sim.crashState = { ...report(), runMs: 5000 };
+    director.afterStep(0, ctx());
+    director.frame(16, 5000, ctx());
+    sim.log.length = 0;
+    director.resetRun();
+    expect(director.flow.crashed).toBe(false);
+    expect(sim.log).toContain('follow -1');
+    sim.crashState = { ...report(), runMs: 9000 };
+    director.afterStep(100, ctx());
+    expect(sim.log.filter((l) => l.startsWith('eject'))).toHaveLength(1);
+  });
+});
