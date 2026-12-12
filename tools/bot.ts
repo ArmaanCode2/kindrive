@@ -41,12 +41,33 @@
 //   the welcome, and the game's session restores the car there through RunHost.restoreCar. A fallback
 //   in the bot does the same if the session did not (reported as such: the scenario fails it).
 //
+//
+// Phase 4. The bot does what the game does around a crash, using the game's own pieces where they
+// exist and saying so where it had to step in (OwnCrash.detectedBy / sentBy, OwnHit, ClaimEventRecord):
+// - A deliberate crash (crashInto: the median barrier, or rear-ending traffic; BotDriver) is detected by
+//   Simulation.snapshot.crash (workstream B) when the simulation has it, else by the bot's own Δv
+//   detector (tools/crash.ts), armed only during a deliberate crash. The car is then a wreck (brakes).
+// - `crash` and `claim` go out through the game session (workstream C) if it sends them; if it has not
+//   within SESSION_SEND_WAIT_MS, the bot sends them itself: claims first (the room ignores a claim from
+//   a driver who is already out), never a claim after its own crash went out.
+// - Traffic hits come from snapshot.newHits (B) or, without it, from new ids in snapshot.removedIds that
+//   no one else claimed.
+// - Every crash event: the launch of every occupant (ejectLaunch with the event's seed), kept for the
+//   scenario to compare across bots and with the crashing bot's own (its seed from its own run time).
+// - Someone else's claim: the bot waits APPLY_WAIT_MS for the session to drop that id from the
+//   schedule, then calls Simulation.applyClaim itself if the simulation has it (B), and records when the
+//   id left the schedule (traffic.isDetached).
+// - Results: the latest non-null `results` of a room snapshot.
+// - Stated exclusion: excludeCar(slot) leaves a car out of both jump measurements for the rest of the
+//   run (the scenario calls it on every bot when it tells that car's driver to crash).
+//
 // The bot owns no timers: whoever runs it calls advance(localNowMs) often.
 import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
 import { acceptSample } from '../src/game/carState';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
+import type { SimSnapshot } from '../src/game/snapshot';
 import type {
   CarStateRecord, ConnectionState, HeadStateRecord, InterpolatedCarTracker, PlaybackClock, RemoteCarTracker, RoomConnection,
   RoomConnectionEvents, RoomConnectionOptions, SessionClock,
@@ -55,15 +76,21 @@ import {
   createInterpolatedCarTracker, createPlaybackClock, createRemoteCarTracker, createRoomConnection, newCarStateRecord,
 } from '../src/net/index';
 import {
-  BUILD_ID, MAX_PLAYERS, ROAD_SEED, spawnSlot,
-  type ClientMessage, type PlayerRole, type PlayerStatus, type RoomSnapshot, type RunInfo, type SeatRef, type ServerMessage,
+  BUILD_ID, CRASH_DETECT_GRACE_MS, MAX_PLAYERS, ROAD_SEED, pickBodyState, pickCrashReport, spawnSlot,
+  type BodyState, type ClientMessage, type CrashReport, type PlayerRole, type PlayerStatus, type RoomSnapshot, type RunInfo,
+  type SeatRef, type ServerMessage,
 } from '../src/net/protocol';
 import { PHYSICS_DT } from '../src/physics/physics';
 import { findPlayer, hasCar } from '../src/ui/lobbyState';
 import { ROAD } from '../src/world/road';
-import { BotDriver } from './driver';
+import {
+  CRASH_DV, CrashDetector, clampBodyState, launchesFor, newCrashReport, occupantsOf, ownLaunches, type StepState,
+} from './crash';
+import { BotDriver, type CrashKind } from './driver';
 import { HeadMotion } from './head';
-import { BotMetrics, PoseHistory, type ResumeStats } from './metrics';
+import {
+  BotMetrics, PoseHistory, type ClaimEventRecord, type CrashEventRecord, type Doer, type OwnCrash, type ResumeStats,
+} from './metrics';
 import { PlaybackView } from './viewer';
 
 /** Frames after coming back from a hidden tab in which a snap is the intended resume. */
@@ -73,6 +100,24 @@ export const LONG_HIDE_MS = 2000;
 export const EXCLUDE_FRAMES = 3;
 /** A car state stamped further than this behind the sender's run clock is counted (BotMetrics.backdated). */
 export const BACKDATED_MS = 1000;
+/** Phase 4: the bot sends `crash` / `claim` itself when the game session has not within this long. */
+export const SESSION_SEND_WAIT_MS = 400;
+/** With Simulation.snapshot.crash present, the bot waits this long for it after its own detector fired. */
+export const SIM_CRASH_WAIT_MS = 500;
+/** On someone else's claim, the bot calls Simulation.applyClaim itself when the id is still scheduled this long after. */
+export const APPLY_WAIT_MS = 300;
+/** The bot's own claims, at most this many a second (the room allows 5). */
+const MAX_BOT_CLAIMS_PER_S = 4;
+
+/** What workstream B adds to the snapshot and the simulation (read structurally: absent before B is merged). */
+type P4Snapshot = SimSnapshot & {
+  crash?: (CrashReport & { runMs: number }) | null;
+  newHits?: readonly { id: number; state: BodyState }[];
+  newHitCount?: number;
+};
+type P4Sim = { applyClaim?: (id: number) => void };
+
+type P4Message = Extract<ClientMessage, { t: 'crash' } | { t: 'claim' }>;
 
 /** Network factories, injectable so the bot can be tested against fakes. */
 export interface BotDeps {
@@ -128,6 +173,8 @@ class CountingConnection implements RoomConnection {
     private readonly inner: RoomConnection,
     private readonly onSend: (rec: CarStateRecord) => void,
     private readonly onHead: () => void,
+    /** P4: a `crash` or `claim` the game session sent. */
+    private readonly onP4: (msg: P4Message) => void,
   ) {}
 
   get state(): ConnectionState { return this.inner.state; }
@@ -136,7 +183,13 @@ class CountingConnection implements RoomConnection {
   get you(): number { return this.inner.you; }
   connect(): void { this.inner.connect(); }
   close(): void { this.inner.close(); }
-  sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void { this.inner.sendControl(msg); }
+  sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void {
+    if ((msg.t === 'crash' || msg.t === 'claim') && this.inner.state === 'open') this.onP4(msg);
+    this.inner.sendControl(msg);
+  }
+
+  /** A control message of the bot's own (not counted as the session's). */
+  sendOwn(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void { this.inner.sendControl(msg); }
   sendCarState(rec: CarStateRecord): void {
     if (this.inner.state === 'open') this.onSend(rec);
     this.inner.sendCarState(rec);
@@ -230,6 +283,27 @@ export class Bot {
   private ownPending = false;
   private ownSinceWelcome = false;
   private welcomeAt = 0;
+  // ---- Phase 4
+  /** Own crash in the current run (null: none). */
+  private crash: OwnCrash | null = null;
+  private readonly detector = new CrashDetector();
+  private readonly stepState: StepState = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 };
+  private readonly crashScratch = newCrashReport();
+  /** The bot's own detector fired while the simulation has a detector: waiting SIM_CRASH_WAIT_MS for it. */
+  private pendingOwn: { at: number; runMs: number; report: CrashReport; dv: number } | null = null;
+  /** Run the sets below belong to; traffic ids already accounted for (own hits), and ids others claimed. */
+  private p4RunId = -1;
+  private readonly seenHits = new Set<number>();
+  private readonly othersClaimed = new Set<number>();
+  private seenRemovedSize = 0;
+  /** Claim events by others this bot called applyClaim for. */
+  private readonly botApplied = new Set<ClaimEventRecord>();
+  private readonly botClaimTimes: number[] = [];
+  /** The latest run the room told us about (kept after the room goes back to the lobby). */
+  private lastRun: RunInfo | null = null;
+  private resultsKey = '';
+  /** Per slot: the run whose rest that car is left out of the jump measurements (stated exclusion), -1 none. */
+  private readonly excludedRun: number[] = new Array<number>(MAX_PLAYERS).fill(-1);
 
   constructor(private readonly opts: BotOptions) {
     this.deps = opts.deps ?? netDeps;
@@ -353,7 +427,42 @@ export class Bot {
 
   /** Give up the car for this run (P3). */
   leaveCar(): void {
+    const run = this.room?.run;
+    if (run && this.driving) {
+      this.metrics.leaves.push({ runId: run.runId, lastZ: this.hasLastSent ? this.lastSent.pz : Number.NaN, runMs: this.session!.runMs() });
+    }
     this.conn?.sendControl({ t: 'leaveCar' });
+  }
+
+  // ---------------------------------------------------------------------------------- Phase 4
+
+  /** Crash on purpose (median barrier, or rear-ending traffic) while driving. */
+  crashInto(kind: CrashKind): void {
+    this.log(`crashing on purpose (${kind === 'median' ? 'into the median barrier' : 'into traffic ahead'})`);
+    this.driver.crashInto(kind);
+  }
+
+  /** Stated exclusion: leave car `slot` out of the jump measurements for the rest of the room's current run. */
+  excludeCar(slot: number): void {
+    if (slot >= 0 && slot < MAX_PLAYERS) this.excludedRun[slot] = this.room?.run?.runId ?? -1;
+  }
+
+  /** Own crash in run `runId` (default: the current or last run), or null. */
+  ownCrash(runId = this.lastRun?.runId ?? -1): OwnCrash | null {
+    for (const c of this.metrics.ownCrashes) if (c.runId === runId) return c;
+    return null;
+  }
+
+  /** The crash event of car `car` this bot received in run `runId`, or null. */
+  crashEventFor(car: number, runId: number): CrashEventRecord | null {
+    for (const e of this.metrics.crashEvents) if (e.car === car && e.runId === runId) return e;
+    return null;
+  }
+
+  /** The claim event for traffic id `id` this bot received in run `runId`, or null. */
+  claimEventFor(id: number, runId: number): ClaimEventRecord | null {
+    for (const e of this.metrics.claimEvents) if (e.id === id && e.runId === runId) return e;
+    return null;
   }
 
   horn(): void {
@@ -486,7 +595,12 @@ export class Bot {
           this.log(`role request denied: ${msg.reason}`);
         } else if (msg.t === 'event' && msg.kind === 'horn') {
           this.metrics.horns.push({ car: msg.car, by: msg.by, at: msg.at });
+        } else if (msg.t === 'event' && msg.kind === 'crash') {
+          this.recordCrashEvent(msg);
+        } else if (msg.t === 'event' && msg.kind === 'claim') {
+          this.recordClaimEvent(msg);
         }
+        if (msg.t === 'welcome' || msg.t === 'room') this.noteRoom(msg.room);
         if (msg.t === 'welcome') {
           this.metrics.slot = msg.you;
           this.welcomeAt = this.opts.localNow();
@@ -512,6 +626,8 @@ export class Bot {
           const now = this.opts.localNow();
           if (now - this.lastCarAt[id] > LONG_HIDE_MS) this.excludeLeft[id] = EXCLUDE_FRAMES;
           this.lastCarAt[id] = now;
+          // A crashed car is out: the room relays none of its frames after the crash event.
+          if (id !== this.you && run && this.crashEventFor(id, run.runId)) this.metrics.carsAfterCrash[id]++;
         }
         if (id === this.you && id >= 0) {
           // The room's stored state of our own car (a driver rejoining mid-run).
@@ -557,6 +673,8 @@ export class Bot {
         this.metrics.sent++;
         Object.assign(this.lastSent, rec);
         this.hasLastSent = true;
+        const c = this.crash;
+        if (c && c.outSeen && c.runId === this.room?.run?.runId) c.sentAfterOut++;
         // A frame must carry the run time of its pose: one stamped far behind the run clock reaches
         // the others as an old sample with a new position.
         const behind = (this.session?.runMs() ?? Number.NaN) - rec.runMs;
@@ -569,6 +687,7 @@ export class Bot {
         }
       },
       () => { this.metrics.headSent++; },
+      (msg) => this.sessionSent(msg),
     );
     this.conn = conn;
     return conn;
@@ -610,6 +729,7 @@ export class Bot {
     session.beforeSteps(true);
     this.inBeforeSteps = false;
     this.applyOwnState(now);
+    this.p4Frame(now);
 
     if (!session.driving && this.viewing) {
       this.viewFrame(session, now, frameSeconds * 1000);
@@ -632,6 +752,7 @@ export class Bot {
       }
       sim.step(input);
       this.metrics.steps++;
+      if (drive) this.p4Step(session, now);
     }
     if (plan.steps === 0) sim.maintain();
     sim.takeShift();
@@ -668,6 +789,9 @@ export class Bot {
     this.driver.reset(spawnSlot(slot).lane);
     this.history.clear();
     this.startedThisFrame = true;
+    if (this.crash && this.crash.runId !== run?.runId) this.crash = null; // (a crashed driver never gets its car back)
+    this.pendingOwn = null;
+    this.detector.reset();
     for (let i = 0; i < MAX_PLAYERS; i++) {
       this.metrics.remote[i]?.break();
       this.lastCarAt[i] = Number.NaN;
@@ -805,6 +929,10 @@ export class Bot {
         this.viewExcludeLeft[slot] = 0;
         continue;
       }
+      if (this.excludedRun[slot] === run.runId) {
+        m.exclude(pose, t, now);
+        continue;
+      }
       if (this.view.inGap(slot, t)) {
         this.viewExcludeLeft[slot] = EXCLUDE_FRAMES;
         m.exclude(pose, t, now);
@@ -832,6 +960,235 @@ export class Bot {
         }
       }
     }
+  }
+
+  // ------------------------------------------------------------------------------ Phase 4 internals
+
+  /** The run the per-run sets belong to (run ids only grow: a late message of an older run changes nothing). */
+  private p4Run(runId: number): void {
+    if (runId <= this.p4RunId) return;
+    this.p4RunId = runId;
+    this.seenHits.clear();
+    this.othersClaimed.clear();
+    this.seenRemovedSize = 0;
+  }
+
+  /** After every physics step while driving: own traffic hits, and the crash (simulation's, else the bot's own detector). */
+  private p4Step(session: MultiplayerSession, now: number): void {
+    const s = this.sim.snapshot as P4Snapshot;
+    const runId = session.appliedRunId;
+    if (runId < 0) return;
+    this.p4Run(runId);
+    this.noteHits(s, runId, now);
+    if (this.crash && this.crash.runId === runId) return;
+    const simCrash = s.crash;
+    if (simCrash) {
+      this.crashDetected(runId, 'sim', simCrash.runMs, simCrash, this.pendingOwn?.dv ?? Number.NaN, now);
+      return;
+    }
+    if (s.frozen || s.paused || s.ghost || this.driver.crashing === null) {
+      this.detector.reset();
+      return;
+    }
+    const st = this.stepState, c = s.carCurr, v = s.velocity, w = s.angularVelocity;
+    st.px = c.x; st.py = c.y; st.pz = c.z + s.originZ;
+    st.qx = c.qx; st.qy = c.qy; st.qz = c.qz; st.qw = c.qw;
+    st.vx = v.x; st.vy = v.y; st.vz = v.z;
+    st.wx = w.x; st.wy = w.y; st.wz = w.z;
+    const dv = this.detector.push(st);
+    if (dv < CRASH_DV || s.runTime * 1000 < CRASH_DETECT_GRACE_MS || this.pendingOwn) return;
+    const runMs = Math.round(s.runTime * 1000);
+    const report = pickCrashReport(this.detector.report(this.crashScratch));
+    if (simCrash === undefined) this.crashDetected(runId, 'bot', runMs, report, dv, now);
+    else this.pendingOwn = { at: now, runMs, report, dv };
+  }
+
+  /** Own traffic hits: snapshot.newHits (workstream B), else new ids in snapshot.removedIds that nobody else claimed. */
+  private noteHits(s: P4Snapshot, runId: number, now: number): void {
+    if (s.newHitCount !== undefined && s.newHits) {
+      for (let i = 0; i < s.newHitCount; i++) {
+        const h = s.newHits[i];
+        if (this.seenHits.has(h.id)) continue;
+        this.seenHits.add(h.id);
+        this.addHit(runId, h.id, 'sim', clampBodyState(h.state), now);
+      }
+      return;
+    }
+    const removed = s.removedIds;
+    if (removed.size < this.seenRemovedSize) this.seenRemovedSize = 0;
+    if (removed.size === this.seenRemovedSize) return;
+    this.seenRemovedSize = removed.size;
+    for (const id of removed) {
+      if (this.seenHits.has(id) || this.othersClaimed.has(id)) continue;
+      this.seenHits.add(id);
+      this.addHit(runId, id, 'bot', this.trafficState(id), now);
+    }
+  }
+
+  private addHit(runId: number, id: number, by: 'sim' | 'bot', state: BodyState, now: number): void {
+    const runMs = Math.round(this.sim.snapshot.runTime * 1000);
+    this.metrics.ownHits.push({ runId, id, runMs, state, detectedBy: by, sentBy: null, detectedAt: now });
+    this.log(`hit traffic car ${id} at run time ${runMs} ms`);
+  }
+
+  /** World state of a traffic body (the claim's state when the simulation does not report one). */
+  private trafficState(id: number): BodyState {
+    const e = this.sim.traffic.entries.get(id);
+    if (!e) return clampBodyState({ px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
+    const t = e.body.translation(), r = e.body.rotation(), v = e.body.linvel(), w = e.body.angvel();
+    return clampBodyState({
+      px: t.x, py: t.y, pz: t.z + this.sim.physics.originZ, qx: r.x, qy: r.y, qz: r.z, qw: r.w,
+      vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z,
+    });
+  }
+
+  private crashDetected(runId: number, by: 'sim' | 'bot', runMs: number, report: CrashReport, dv: number, now: number): OwnCrash {
+    this.pendingOwn = null;
+    const c: OwnCrash = {
+      runId, runMs, state: pickCrashReport(report), dv, detectedBy: by, sentBy: null, detectedAt: now, sentRunMs: Number.NaN,
+      lastZ: Number.NaN, occupants: [], seats: [], seed: 0, launches: [], outSeen: false, sentAfterOut: 0, droveAgain: 0,
+    };
+    this.crash = c;
+    this.metrics.ownCrashes.push(c);
+    this.driver.wreck();
+    this.log(`crashed at run time ${runMs} ms (${Number.isFinite(dv) ? `Δv ${dv.toFixed(1)} m/s, ` : ''}detected by `
+      + `${by === 'sim' ? 'the simulation' : "the bot's own detector"})`);
+    return c;
+  }
+
+  /** The game session sent `crash` or `claim`. */
+  private sessionSent(msg: P4Message): void {
+    const runId = this.session?.appliedRunId ?? -1;
+    const now = this.opts.localNow();
+    if (msg.t === 'crash') {
+      const c = this.crash && this.crash.runId === runId ? this.crash : this.crashDetected(runId, 'sim', msg.runMs, msg.state, Number.NaN, now);
+      if (c.sentBy === null) this.crashSent(c, 'game', msg.runMs, msg.state);
+      else this.metrics.lateSessionCrashes++;
+      return;
+    }
+    this.p4Run(runId);
+    let h = this.metrics.ownHits.find((x) => x.runId === runId && x.id === msg.id);
+    if (!h) {
+      this.seenHits.add(msg.id);
+      h = { runId, id: msg.id, runMs: msg.runMs, state: pickBodyState(msg.state), detectedBy: 'sim', sentBy: null, detectedAt: now };
+      this.metrics.ownHits.push(h);
+    }
+    if (h.sentBy === null) h.sentBy = 'game';
+  }
+
+  /** The crash went out: what the crashing client computes for its own ejection (seed from its own run time). */
+  private crashSent(c: OwnCrash, by: Doer, runMs: number, state: CrashReport): void {
+    const run = this.room?.run ?? this.lastRun;
+    c.sentBy = by;
+    c.runMs = runMs;
+    c.state = pickCrashReport(state);
+    c.sentRunMs = this.session?.runMs() ?? Number.NaN;
+    c.lastZ = this.hasLastSent ? this.lastSent.pz : Number.NaN;
+    const occ = occupantsOf(this.room, this.you);
+    c.occupants = occ.occupants;
+    c.seats = occ.seats;
+    const own = ownLaunches(run?.seed ?? 0, this.you, runMs, occ.seats, c.state);
+    c.seed = own.seed;
+    c.launches = own.launches;
+    this.log(`crash sent by ${by === 'game' ? 'the game session' : 'the bot (the session had not sent it)'} at run time ${runMs} ms, `
+      + `occupants ${c.occupants.join(',')} in seats ${c.seats.join(',')}`);
+  }
+
+  /** Every frame: the bot's fallbacks (detection, claims, crash), its status after a crash, others' claims dropped. */
+  private p4Frame(now: number): void {
+    const session = this.session, conn = this.conn;
+    if (!session || !conn) return;
+    const room = this.room;
+    const run = room?.run ?? null;
+    if (run) this.p4Run(run.runId);
+    const pend = this.pendingOwn;
+    if (pend && !this.crash) {
+      const simCrash = (this.sim.snapshot as P4Snapshot).crash;
+      if (simCrash) this.crashDetected(session.appliedRunId, 'sim', simCrash.runMs, simCrash, pend.dv, now);
+      else if (now - pend.at >= SIM_CRASH_WAIT_MS) this.crashDetected(session.appliedRunId, 'bot', pend.runMs, pend.report, pend.dv, now);
+    }
+    const c = this.crash;
+    const open = conn.state === 'open';
+    const crashDue = open && !!c && c.sentBy === null && now - c.detectedAt >= SESSION_SEND_WAIT_MS;
+    // Claims the session did not send: the bot's, before its crash (a claim from a driver who is out is ignored).
+    if (open && run && (!c || c.sentBy === null) && hasCar(findPlayer(room, this.you))) {
+      for (const h of this.metrics.ownHits) {
+        if (h.sentBy !== null || h.runId !== run.runId || (now - h.detectedAt < SESSION_SEND_WAIT_MS && !crashDue)) continue;
+        while (this.botClaimTimes.length > 0 && now - this.botClaimTimes[0] >= 1000) this.botClaimTimes.shift();
+        if (this.botClaimTimes.length >= MAX_BOT_CLAIMS_PER_S) break;
+        this.botClaimTimes.push(now);
+        conn.sendOwn({ t: 'claim', id: h.id, runMs: h.runMs, state: h.state });
+        h.sentBy = 'bot';
+        this.log(`claim for traffic car ${h.id} sent by the bot (the session had not sent it)`);
+      }
+    }
+    if (crashDue && c) {
+      conn.sendOwn({ t: 'crash', runMs: c.runMs, state: c.state });
+      this.crashSent(c, 'bot', c.runMs, c.state);
+    }
+    // After the crash: out (or the run is over: the last crash sends the room to the lobby), never driving again.
+    if (c && c.sentBy !== null && room) {
+      const st = this.status;
+      if (!run || run.runId !== c.runId) {
+        c.outSeen = true;
+      } else if (st === 'driving' || st === 'paused') {
+        if (c.outSeen) c.droveAgain++;
+      } else if (st !== null) {
+        c.outSeen = true;
+      }
+    }
+    // Someone else's claim: dropped from this bot's schedule (by the game, else the bot calls applyClaim if it exists)?
+    for (const e of this.metrics.claimEvents) {
+      if (e.by === this.you || !Number.isNaN(e.droppedAt) || !run || e.runId !== run.runId) continue;
+      if (this.sim.traffic.isDetached(e.id)) {
+        e.droppedAt = now;
+        e.droppedBy = this.botApplied.has(e) ? 'bot' : 'game';
+      } else if (!this.botApplied.has(e) && now - e.localAt >= APPLY_WAIT_MS) {
+        const apply = (this.sim as unknown as P4Sim).applyClaim;
+        if (typeof apply === 'function') {
+          this.botApplied.add(e);
+          try {
+            apply.call(this.sim, e.id);
+          } catch (err) {
+            this.recordException('applyClaim', err);
+          }
+        }
+      }
+    }
+  }
+
+  private recordCrashEvent(msg: Extract<ServerMessage, { t: 'event'; kind: 'crash' }>): void {
+    const run = this.room?.run ?? this.lastRun;
+    const state = pickCrashReport(msg.state);
+    this.metrics.crashEvents.push({
+      runId: run?.runId ?? -1, runSeed: run?.seed ?? Number.NaN, car: msg.car, at: msg.at, runMs: msg.runMs, seed: msg.seed,
+      occupants: msg.occupants.slice(), seats: msg.seats.slice(), state, launches: launchesFor(msg.seed, msg.seats, state),
+      localAt: this.opts.localNow(),
+    });
+    this.log(`crash event: car ${msg.car} at run time ${msg.runMs} ms, occupants ${msg.occupants.join(',')}, seed ${msg.seed}`);
+  }
+
+  private recordClaimEvent(msg: Extract<ServerMessage, { t: 'event'; kind: 'claim' }>): void {
+    const run = this.room?.run ?? this.lastRun;
+    const runId = run?.runId ?? -1;
+    this.p4Run(runId);
+    if (msg.by !== this.you) this.othersClaimed.add(msg.id);
+    this.metrics.claimEvents.push({
+      runId, id: msg.id, by: msg.by, at: msg.at, runMs: msg.runMs, state: pickBodyState(msg.state), localAt: this.opts.localNow(),
+      droppedAt: Number.NaN, droppedBy: null,
+    });
+  }
+
+  /** Every room snapshot: the latest run, and results when the room sends new ones. */
+  private noteRoom(room: RoomSnapshot): void {
+    if (room.run) this.lastRun = { ...room.run };
+    const r = room.results;
+    if (!r || r.length === 0) return;
+    const key = JSON.stringify(r);
+    if (key === this.resultsKey) return;
+    this.resultsKey = key;
+    this.metrics.results = { localAt: this.opts.localNow(), rows: r.map((x) => ({ ...x })) };
+    this.log(`results: ${r.map((x) => `${x.id} ${x.outcome} ${x.distance.toFixed(0)} m ${(x.timeMs / 1000).toFixed(1)} s`).join(', ')}`);
   }
 
   /** Every sync goes through here: a snap is counted, and outside a resume or a join it is a failure. */
@@ -885,7 +1242,7 @@ export class Bot {
         m.break();
         continue;
       }
-      if (selfExcluded || this.excludeLeft[s] > 0) {
+      if (selfExcluded || this.excludeLeft[s] > 0 || this.excludedRun[s] === runId) {
         if (this.excludeLeft[s] > 0) this.excludeLeft[s]--;
         m.exclude(r.pose, nowMs, wallMs);
         continue;
