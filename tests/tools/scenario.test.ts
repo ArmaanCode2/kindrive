@@ -1,11 +1,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { Simulation, type SimInput } from '../../src/game/simulation';
-import type { SimSnapshot } from '../../src/game/snapshot';
 import type { RemoteCarTracker, RemotePose } from '../../src/net/contracts';
 import { createInterpolatedCarTracker } from '../../src/net/index';
 import { initPhysics } from '../../src/physics/physics';
-import { BUILD_ID, CRASH_DETECT_GRACE_MS, type BodyState, type CrashReport } from '../../src/net/protocol';
-import { CRASH_DV, CrashDetector, clampBodyState, newCrashReport } from '../../tools/crash';
+import { BUILD_ID } from '../../src/net/protocol';
+import { CRASH_DV } from '../../tools/crash';
 import { VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
 import {
   DEFAULT_TIMELINE, HIDER, LOW_FPS, LOW_FPS_BOT, PHASE3_BOTS, RESUME_MAX_SPEED, RESUME_MIN_GHOST_MS, RIDER_B, createRoom,
@@ -55,86 +53,8 @@ const find = (r: ScenarioResult, part: string) => {
   return c;
 };
 
-type BSnapshot = SimSnapshot & {
-  crash?: (CrashReport & { runMs: number }) | null;
-  newHits?: { id: number; state: BodyState }[];
-  newHitCount?: number;
-};
-
-/**
- * A stand-in for workstream B's Simulation additions (test only, until B is merged): snapshot.crash from
- * the same 9 m/s rule (on a drop of speed, off while frozen, paused, a ghost, or before
- * CRASH_DETECT_GRACE_MS; set until the next restartRun), snapshot.newHits for the car's own hits, and
- * applyClaim(id). Returns the function that removes it.
- */
-function installFakeB(): () => void {
-  const proto = Simulation.prototype as unknown as Record<string, unknown>;
-  const step = proto.step as (this: Simulation, input: SimInput) => void;
-  const restartRun = proto.restartRun as (this: Simulation, seed: number, slot: number) => void;
-  const extras = new WeakMap<Simulation, { det: CrashDetector; seen: Set<number>; hits: { id: number; state: BodyState }[] }>();
-  const extra = (sim: Simulation) => {
-    let x = extras.get(sim);
-    if (!x) extras.set(sim, x = { det: new CrashDetector(), seen: new Set(), hits: [] });
-    return x;
-  };
-  const report = newCrashReport();
-  proto.restartRun = function (this: Simulation, seed: number, slot: number) {
-    restartRun.call(this, seed, slot);
-    const x = extra(this);
-    x.det.reset();
-    x.seen.clear();
-    const s = this.snapshot as BSnapshot;
-    s.crash = null;
-    s.newHits = x.hits;
-    s.newHitCount = 0;
-  };
-  proto.step = function (this: Simulation, input: SimInput) {
-    step.call(this, input);
-    const x = extra(this), s = this.snapshot as BSnapshot;
-    if (s.crash === undefined) s.crash = null;
-    s.newHits = x.hits;
-    s.newHitCount = 0;
-    for (const id of s.removedIds) {
-      if (x.seen.has(id)) continue;
-      x.seen.add(id);
-      const b = this.traffic.entries.get(id)!.body;
-      const t = b.translation(), r = b.rotation(), v = b.linvel(), w = b.angvel();
-      x.hits[s.newHitCount++] = { id, state: clampBodyState({ px: t.x, py: t.y, pz: t.z + s.originZ, qx: r.x, qy: r.y, qz: r.z, qw: r.w,
-        vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z }) };
-    }
-    if (s.crash || s.frozen || s.paused || s.ghost || s.runTime * 1000 < CRASH_DETECT_GRACE_MS) {
-      x.det.reset();
-      return;
-    }
-    const c = s.carCurr, v = s.velocity, w = s.angularVelocity;
-    const dv = x.det.push({ px: c.x, py: c.y, pz: c.z + s.originZ, qx: c.qx, qy: c.qy, qz: c.qz, qw: c.qw, vx: v.x, vy: v.y, vz: v.z,
-      wx: w.x, wy: w.y, wz: w.z });
-    if (dv < CRASH_DV) return;
-    x.det.report(report);
-    if (Math.hypot(v.x, v.z) > Math.hypot(report.vx, report.vz) - CRASH_DV / 2) return; // no impact: a teleport or a restore
-    s.crash = { ...report, runMs: Math.round(s.runTime * 1000) };
-  };
-  proto.applyClaim = function (this: Simulation, id: number) {
-    extra(this).seen.add(id); // not a hit of ours
-    (this.traffic as unknown as { removed: Set<number> }).removed.add(id);
-  };
-  return () => {
-    proto.step = step;
-    proto.restartRun = restartRun;
-    delete proto.applyClaim;
-  };
-}
-
-/** Workstream B is in this tree (Simulation.applyClaim exists, without the stand-in above). */
-const realB = () => typeof (Simulation.prototype as unknown as { applyClaim?: unknown }).applyClaim === 'function';
-
-/**
- * The whole script (Phases 2-4) on the full fake room: harness, Phase 3 and Phase 4 checks pass; the
- * game-behaviour checks match the metrics; the checks that need workstream B pass if `withB`, else
- * fail naming B.
- */
-async function fullScenario(withB: boolean): Promise<void> {
-  {
+describe('room scenario on a fake room (virtual time)', () => {
+  it('Phases 3 and 4: runs every scripted step; harness, Phase 3 and Phase 4 checks pass (B merged); C\'s check matches', async () => {
     const env = new FakeEnv();
     const order: string[] = [];
     env.hub.onControlHook = (slot, msg) => { if (msg.t === 'crash' || msg.t === 'claim') order.push(`${slot} ${msg.t}`); };
@@ -163,8 +83,7 @@ async function fullScenario(withB: boolean): Promise<void> {
     expect(harness.filter((c) => !c.ok)).toEqual([]);
     for (const part of B4_CHECKS) {
       const c = find(result, part);
-      if (withB) expect(c.ok, `${c.name}: ${c.detail}`).toBe(true);
-      else expect([c.ok, c.detail], c.name).toEqual([false, expect.stringContaining('workstream B')]);
+      expect(c.ok, `${c.name}: ${c.detail}`).toBe(true);
     }
 
     // The game-behaviour checks say exactly what the metrics say.
@@ -182,7 +101,6 @@ async function fullScenario(withB: boolean): Promise<void> {
     const unexplained = result.failures.filter((f) => !(f.startsWith('check failed:') && isGameCheck(f))
       && !(f.includes('beyond its own motion') && snapped.has(f.split(' ')[0]))
       && !f.startsWith(`check failed: ${playback.name}`) // explained above
-      && !(!withB && f.startsWith('check failed:') && isB4Check(f))
       && !f.startsWith(`check failed: ${cCheck.name}`)); // explained below
 
     if (unexplained.length > 0) console.log(result.report);
@@ -212,13 +130,13 @@ async function fullScenario(withB: boolean): Promise<void> {
     expect(m[0].results?.rows.map((r) => r.outcome)).toEqual(['crashed', 'crashed', 'crashed', 'crashed', 'crashed', 'left']);
     for (const b of [0, 1, 2, 4, 6]) {
       const c = m[b].ownCrashes.find((x) => x.runId === run2)!;
-      expect(c.detectedBy, m[b].name).toBe(withB ? 'sim' : 'bot');
+      expect(c.detectedBy, m[b].name).toBe('sim');
       expect(['game', 'bot'], m[b].name).toContain(c.sentBy); // the game session once workstream C sends it, else the bot
-      // The impact's peak: the median barrier stops the car (no scrape); a ram is softer (car against car).
-      if (c.detectedBy === 'bot') expect(c.dv, `${m[b].name}: the impact's peak`).toBeGreaterThan(b === 1 ? CRASH_DV : 2 * CRASH_DV);
+      // The impact's peak: the median barrier is hit hard (no scrape); a ram is softer (car against car).
+      expect(c.dv, `${m[b].name}: the impact's peak`).toBeGreaterThan(b === 1 ? CRASH_DV : 1.5 * CRASH_DV);
     }
     const claimed = m[1].ownHits.find((h) => h.runId === run2 && h.sentBy !== null)!;
-    expect(claimed.detectedBy).toBe(withB ? 'sim' : 'bot');
+    expect(claimed.detectedBy).toBe('sim');
     // Workstream C's check says exactly whether the session did it all itself, and names C when it did not.
     const byGame = [0, 1, 2, 4, 6].every((b) => m[b].ownCrashes.find((x) => x.runId === run2)?.sentBy === 'game')
       && claimed.sentBy === 'game' && m.every((b) => b.claimEvents.every((e) => e.droppedBy !== 'bot'));
@@ -229,21 +147,6 @@ async function fullScenario(withB: boolean): Promise<void> {
     expect(order.indexOf('1 claim')).toBeLessThan(order.indexOf('1 crash'));
     expect(result.report).toContain('crashes, claims and results (Phase 4)');
     expect(result.report).toContain('Phase 4 (not gated): claim of traffic car');
-  }
-}
-
-describe('room scenario on a fake room (virtual time)', () => {
-  it('Phases 3 and 4: runs every scripted step; harness, Phase 3 and Phase 4 checks pass; B checks need B', async () => {
-    await fullScenario(realB());
-  }, SLOW);
-
-  it('Phase 4 with a stand-in for workstream B (snapshot.crash, newHits, applyClaim): its checks pass too', async () => {
-    const uninstall = realB() ? () => {} : installFakeB();
-    try {
-      await fullScenario(true);
-    } finally {
-      uninstall();
-    }
   }, SLOW);
 
   it('against the server before Phase 4 workstream A: each Phase 4 room check fails naming A; Phases 2 and 3 pass', async () => {
