@@ -603,7 +603,14 @@ Each phase ships something people can play. Effort assumes one person working pa
 
 **Ships as:** friends driving together in the same traffic.
 
-### P3: Passenger seats, spectating and the settings dialog (3-4 weeks)
+### P3: Passenger seats, spectating and the settings dialog (3-4 weeks) - DONE
+**Status (2026-12-12):** built by 5 parallel workstreams, reviewed once, fixed; 1049 tests.
+- Passed: 7-bot scenario against the local room server, 42/42 checks (roles and seats, refused seat, leave car, standing roles across restarts, mid-run joiner rides, rejoin restores the car 0.0 m from its last position, horn to all, head relay and keepalive); passenger view of the host car vs the driver's pose p95 0.07-0.15 m (limit 0.3); passenger and spectator per-frame jumps at most 0.4 m (limit 0.5); three-player Brave check (driver, passenger, spectator, hazards from the back seat, run menu, reload mid-run); solo 60 fps in all cameras.
+- Decisions: the lobby choice is a standing role; mid-run riding or spectating lasts one run; playback delay 80-1000 ms (bad links get a longer buffer); traffic hits only on real impacts; a fixed 10 s minimum gap between run starts per room (storage-write budget).
+- Fixed on the way: traffic could be driven through (promoted traffic floated); the connection dropped role refusals and horn events; car states stamped with a stale run time after a clock snap; a viewer's first frames jumped.
+- Not verified: Firefox and Safari; the UHD 620 floor laptop; players on different networks.
+- Left for later: traffic hits are only on the hitter's screen (P4 shares them); the standing role isn't shown after a reload, and a mid-run joiner stands as a driver by default; horn timing relative to the car on bad links; head direction drawn at present time on the playback timeline; "Leave car" during the 3 s countdown does nothing; the lobby can sit up to 10 s with everyone ready during the run-start gap.
+
 **Scope:**
 - Seat picker.
 - The passenger and spectator timeline.
