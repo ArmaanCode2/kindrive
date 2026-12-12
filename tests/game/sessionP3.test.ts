@@ -1,0 +1,505 @@
+// MultiplayerSession, Phase 3: roles, the rider/spectator playback timeline, spectator targets, horn and
+// hazards, head direction and the mid-run rejoin of a driver. Fakes stand in for the connection, the
+// trackers and the playback clock (workstream B implements the real ones).
+import { beforeEach, describe, expect, it } from 'vitest';
+import { MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
+import { createSnapshot } from '../../src/game/snapshot';
+import { TARGET_HOLD_MS } from '../../src/game/spectate';
+import type {
+  CarStateRecord, ConnectionState, HeadStateRecord, InterpolatedCarTracker, PlaybackClock, RemoteCarTracker, RemotePose,
+  RoomConnection, RoomConnectionOptions, SessionClock,
+} from '../../src/net/contracts';
+import { newCarStateRecord } from '../../src/net/index';
+import {
+  BUILD_ID, HEAD_STATE_HZ, type ClientMessage, type PlayerInfo, type RoomSnapshot, type ServerMessage,
+} from '../../src/net/protocol';
+
+let serverNow = 0;
+let localNow = 0;
+
+class FakeClock implements SessionClock {
+  synced = true;
+  rttMs = 40;
+  now(): number { return serverNow; }
+  addSample(): void {}
+}
+
+class FakeConnection implements RoomConnection {
+  state: ConnectionState = 'connecting';
+  readonly clock = new FakeClock();
+  room: RoomSnapshot | null = null;
+  you = -1;
+  readonly controls: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>[] = [];
+  readonly heads: HeadStateRecord[] = [];
+  readonly carStates: CarStateRecord[] = [];
+  constructor(readonly opts: RoomConnectionOptions) {}
+  connect(): void {}
+  close(): void {}
+  sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void { this.controls.push(msg); }
+  sendCarState(rec: CarStateRecord): void { this.carStates.push({ ...rec }); }
+  sendHeadState(rec: HeadStateRecord): void { this.heads.push({ ...rec }); }
+  setState(s: ConnectionState): void { this.state = s; this.opts.events.onStateChange(s); }
+  message(msg: ServerMessage): void { this.opts.events.onMessage(msg); }
+}
+
+function copyPose(s: CarStateRecord, out: RemotePose): void {
+  out.px = s.px; out.py = s.py; out.pz = s.pz;
+  out.qx = s.qx; out.qy = s.qy; out.qz = s.qz; out.qw = s.qw;
+  out.vx = s.vx; out.vy = s.vy; out.vz = s.vz;
+  out.steer = s.steer; out.flags = s.flags; out.stale = false;
+}
+
+class FakeTracker implements RemoteCarTracker {
+  readonly samples: CarStateRecord[] = [];
+  get lastRunMs(): number { return this.samples.length ? this.samples[this.samples.length - 1].runMs : -Infinity; }
+  push(sample: CarStateRecord): void { this.samples.push({ ...sample }); }
+  sample(_t: number, out: RemotePose): boolean {
+    const s = this.samples[this.samples.length - 1];
+    if (!s) return false;
+    copyPose(s, out);
+    return true;
+  }
+  reset(): void { this.samples.length = 0; }
+}
+
+/** Returns the newest sample at or before the playback time (records the times asked). */
+class FakeInterp implements InterpolatedCarTracker {
+  readonly samples: CarStateRecord[] = [];
+  readonly asked: number[] = [];
+  resets = 0;
+  get lastRunMs(): number { return this.samples.length ? this.samples[this.samples.length - 1].runMs : -Infinity; }
+  push(sample: CarStateRecord): void { this.samples.push({ ...sample }); }
+  sample(t: number, out: RemotePose): boolean {
+    this.asked.push(t);
+    let best: CarStateRecord | null = null;
+    for (const s of this.samples) if (s.runMs <= t) best = s;
+    if (!best) return false;
+    copyPose(best, out);
+    return true;
+  }
+  reset(): void { this.samples.length = 0; this.resets++; }
+}
+
+const DELAY = 150;
+class FakePlayback implements PlaybackClock {
+  readonly observed: [number, number][] = [];
+  readonly frames: number[] = [];
+  delayMs = DELAY;
+  observe(sampleRunMs: number, presentRunMs: number): void { this.observed.push([sampleRunMs, presentRunMs]); }
+  advance(presentRunMs: number, frameMs: number): number { this.frames.push(frameMs); return presentRunMs - DELAY; }
+  reset(): void { this.observed.length = 0; }
+}
+
+class FakeHost implements RunHost {
+  readonly snapshot = createSnapshot(new Set());
+  readonly log: string[] = [];
+  paused = false;
+  startRun(seed: number, slot: number): void { this.log.push(`start ${seed} ${slot}`); this.paused = false; }
+  setClockFrozen(): void {}
+  syncRunTime(seconds: number): void { this.log.push(`sync ${seconds}`); }
+  setPaused(paused: boolean, pausedForSeconds = 0): void {
+    if (paused !== this.paused) this.log.push(`paused ${paused}${paused ? '' : ` ${pausedForSeconds}`}`);
+    this.paused = paused;
+    this.snapshot.paused = paused;
+  }
+  restoreCar(s: CarStateRecord): void { this.log.push(`restore ${s.pz}`); }
+}
+
+const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
+  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'driving', leader: id === 0, away: false,
+  role: 'driver', seat: null, hazards: false, ...over,
+});
+
+const T0 = 1_000_000;
+const running = (players: PlayerInfo[], runId = 1, t0 = T0): RoomSnapshot => ({
+  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0 }, build: BUILD_ID,
+});
+const lobby = (players: PlayerInfo[]): RoomSnapshot => ({ code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID });
+
+const rider = (id: number, car: number, seat: number, over: Partial<PlayerInfo> = {}) =>
+  player(id, { status: 'riding', role: 'passenger', seat: { car, seat }, ...over });
+const watcher = (id: number, over: Partial<PlayerInfo> = {}) => player(id, { status: 'spectating', role: 'spectator', ...over });
+
+let conn: FakeConnection;
+let host: FakeHost;
+let session: MultiplayerSession;
+let interps: FakeInterp[];
+let playback: FakePlayback | null;
+let made: { interp: number; playback: number };
+
+function makeSession(withRestore = true): MultiplayerSession {
+  return new MultiplayerSession({
+    code: 'ABC234', url: 'ws://x/ws/ABC234', nickname: 'Ann', clientId: 'c-1', host,
+    localNow: () => localNow,
+    createConnection: (o) => (conn = new FakeConnection(o)),
+    createTracker: () => new FakeTracker(),
+    createInterpolatedTracker: () => {
+      made.interp++;
+      const t = new FakeInterp();
+      interps.push(t);
+      return t;
+    },
+    createPlaybackClock: () => {
+      made.playback++;
+      return (playback = new FakePlayback());
+    },
+  });
+}
+
+function join(room: RoomSnapshot, you = 1): void {
+  session.connect();
+  conn.setState('open');
+  conn.message({ t: 'welcome', you, room, now: serverNow });
+}
+
+/** One game frame, `ms` after the previous one. */
+function frame(ms = 16): void {
+  localNow += ms;
+  serverNow += ms;
+  session.beforeSteps(true);
+  session.afterSteps(host.snapshot.runTime);
+}
+
+const car = (playerId: number, runMs: number, over: Partial<CarStateRecord> = {}): CarStateRecord =>
+  ({ ...newCarStateRecord(), playerId, runMs, pz: 1000 + runMs / 10, ...over });
+
+beforeEach(() => {
+  serverNow = T0 + 10_000; // 10 s into the run
+  localNow = 50_000;
+  host = new FakeHost();
+  interps = [];
+  playback = null;
+  made = { interp: 0, playback: 0 };
+  session = makeSession();
+});
+
+describe('roles', () => {
+  it('sends role requests and clears an earlier refusal', () => {
+    join(lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })]));
+    conn.message({ t: 'denied', reason: 'seat-taken' });
+    expect(session.state.denied).toBe('seat-taken');
+    session.chooseRole('passenger', { car: 0, seat: 2 });
+    session.chooseRole('spectator');
+    session.chooseRole('driver');
+    expect(conn.controls).toEqual([
+      { t: 'role', role: 'passenger', seat: { car: 0, seat: 2 } },
+      { t: 'role', role: 'spectator' },
+      { t: 'role', role: 'driver' },
+    ]);
+    expect(session.state.denied).toBeNull();
+  });
+
+  it('leaves the car only while driving', () => {
+    join(running([player(0), player(1)]));
+    session.leaveCar();
+    join(running([player(0), watcher(1)]));
+    session.leaveCar();
+    expect(conn.controls.filter((c) => c.t === 'leaveCar')).toHaveLength(1);
+  });
+});
+
+describe('riding: the delayed playback timeline', () => {
+  it('watches the host car from its seat, without stepping its own car', () => {
+    join(running([player(0), rider(1, 0, 2)]));
+    frame();
+    expect(session.viewMode).toBe('ride');
+    expect(session.viewing).toBe(true);
+    expect(session.watchedCar).toBe(0);
+    expect(session.watchedSeat).toBe(2);
+    expect(host.log.filter((l) => l.startsWith('start'))).toEqual([]); // no car of its own in this run
+    expect(host.paused).toBe(true);
+  });
+
+  it('interpolates every car at the playback time and feeds the clock with each sample', () => {
+    join(running([player(0), rider(1, 0, 1), player(2)]));
+    frame(); // creates the viewer pieces
+    const present = serverNow - T0;
+    conn.opts.events.onCarState(car(0, present - 200));
+    conn.opts.events.onCarState(car(0, present - 140));
+    conn.opts.events.onCarState(car(2, present - 60));
+    expect(playback!.observed).toEqual([[present - 200, present], [present - 140, present], [present - 60, present]]);
+    frame(20); // playback: present + 20 - 150
+    expect(playback!.frames[playback!.frames.length - 1]).toBe(20);
+    expect(session.playbackMs).toBe(serverNow - T0 - DELAY);
+    expect(session.timelineMs()).toBe(session.playbackMs);
+    expect(session.remotes[0].visible).toBe(true);
+    expect(session.remotes[0].pose.pz).toBeCloseTo(1000 + (present - 140) / 10, 9); // newest at or before playback
+    expect(session.remotes[2].visible).toBe(false); // its only sample is still ahead of playback
+    expect(session.remotes[1].visible).toBe(false); // own slot
+    const asked = interps[0].asked;
+    expect(asked[asked.length - 1]).toBe(serverNow - T0 - DELAY);
+  });
+
+  it('never builds the playback pieces for a driver (they exist only once someone watches)', () => {
+    join(running([player(0), player(1)]));
+    frame();
+    conn.opts.events.onCarState(car(0, 9_990));
+    frame();
+    expect(made).toEqual({ interp: 0, playback: 0 });
+    expect(session.viewing).toBe(false);
+    expect(session.timelineMs()).toBe(serverNow - T0);
+  });
+
+  it('falls back to the present-time view if the playback pieces cannot be created', () => {
+    session = new MultiplayerSession({
+      code: 'ABC234', url: 'ws://x', nickname: 'Ann', clientId: 'c-1', host, localNow: () => localNow,
+      createConnection: (o) => (conn = new FakeConnection(o)),
+      createTracker: () => new FakeTracker(),
+      createInterpolatedTracker: () => { throw new Error('not yet'); },
+      createPlaybackClock: () => { throw new Error('not yet'); },
+    });
+    join(running([player(0), rider(1, 0, 1)]));
+    expect(() => frame()).not.toThrow();
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 30));
+    frame();
+    expect(session.remotes[0].visible).toBe(true);
+    expect(session.playbackMs).toBe(serverNow - T0);
+  });
+
+  it('shows the countdown to riders and spectators too', () => {
+    serverNow = T0 - 2500;
+    join(running([player(0), rider(1, 0, 1)]));
+    frame();
+    expect(session.countdownRunMs()).toBeLessThan(0);
+    expect(session.countdownRunMs()).toBeGreaterThan(-2600);
+  });
+});
+
+describe('spectating: targets', () => {
+  it('watches the first driver, steps with [ and ], and only to drivers', () => {
+    join(running([player(0), watcher(1), player(3), player(5, { status: 'paused' })]));
+    frame();
+    expect(session.viewMode).toBe('spectate');
+    expect(session.watchedCar).toBe(0);
+    session.cycleTarget(1);
+    expect(session.watchedCar).toBe(3);
+    session.cycleTarget(1);
+    expect(session.watchedCar).toBe(5);
+    session.cycleTarget(1);
+    expect(session.watchedCar).toBe(0);
+    session.cycleTarget(-1);
+    expect(session.watchedCar).toBe(5);
+    session.watchTarget(3);
+    expect(session.watchedCar).toBe(3);
+    session.watchTarget(1); // a spectator, not a car
+    expect(session.watchedCar).toBe(3);
+  });
+
+  it('holds on a target that went out for 3 s, then moves to the next driver', () => {
+    join(running([player(0), watcher(1), player(3)]));
+    frame();
+    session.watchTarget(3);
+    conn.message({ t: 'room', room: running([player(0), watcher(1), player(3, { status: 'out' })]) });
+    frame();
+    expect(session.watchedCar).toBe(3);
+    frame(TARGET_HOLD_MS - 100);
+    expect(session.watchedCar).toBe(3);
+    frame(200);
+    expect(session.watchedCar).toBe(0);
+  });
+
+  it('keeps showing the gone car during the hold (its last sample)', () => {
+    join(running([player(0), watcher(1), player(3)]));
+    frame();
+    session.watchTarget(3);
+    conn.opts.events.onCarState(car(3, serverNow - T0 - 400));
+    frame();
+    expect(session.remotes[3].visible).toBe(true);
+    conn.message({ t: 'room', room: running([player(0), watcher(1), player(3, { status: 'out' })]) });
+    frame();
+    expect(session.remotes[3].visible).toBe(true);
+    frame(TARGET_HOLD_MS + 100);
+    expect(session.remotes[3].visible).toBe(false);
+  });
+
+  it('a rider whose driver goes out keeps watching that car, then the next driver', () => {
+    join(running([player(0), rider(1, 2, 1), player(2)]));
+    frame();
+    expect(session.watchedCar).toBe(2);
+    // The room makes the rider a spectator when the driver leaves the car.
+    conn.message({ t: 'room', room: running([player(0), watcher(1), player(2, { status: 'out' })]) });
+    frame();
+    expect(session.viewMode).toBe('spectate');
+    expect(session.watchedCar).toBe(2);
+    frame(TARGET_HOLD_MS + 50);
+    expect(session.watchedCar).toBe(0);
+  });
+
+  it('out and waiting players watch too, with no control of any car', () => {
+    join(running([player(0), player(1, { status: 'out' })]));
+    frame();
+    expect(session.viewMode).toBe('spectate');
+    expect(session.driving).toBe(false);
+    expect(session.myCar()).toBe(-1);
+  });
+});
+
+describe('horn and hazards', () => {
+  it('honks the own car at once and ignores the echo from the room', () => {
+    join(running([player(0), player(1)]));
+    frame();
+    const honks: number[] = [];
+    session.onHorn = (c) => honks.push(c);
+    expect(session.horn()).toBe(true);
+    expect(conn.controls).toContainEqual({ t: 'horn' });
+    expect(honks).toEqual([1]);
+    conn.message({ t: 'event', kind: 'horn', car: 1, by: 1, at: serverNow });
+    frame();
+    expect(honks).toEqual([1]);
+  });
+
+  it('limits honking to one every 300 ms, like the room', () => {
+    join(running([player(0), player(1)]));
+    frame();
+    expect(session.horn()).toBe(true);
+    localNow += 100;
+    expect(session.horn()).toBe(false);
+    localNow += 250;
+    expect(session.horn()).toBe(true);
+  });
+
+  it('a passenger honks the car they ride in; a spectator cannot honk', () => {
+    join(running([player(0), rider(1, 0, 3)]));
+    frame();
+    const honks: number[] = [];
+    session.onHorn = (c) => honks.push(c);
+    expect(session.horn()).toBe(true);
+    expect(honks).toEqual([0]);
+    join(running([player(0), watcher(1)]));
+    frame(400);
+    expect(session.horn()).toBe(false);
+  });
+
+  it('a driver hears another car\'s horn on the present timeline (at once)', () => {
+    join(running([player(0), player(1)]));
+    frame();
+    const honks: number[] = [];
+    session.onHorn = (c) => honks.push(c);
+    conn.message({ t: 'event', kind: 'horn', car: 0, by: 0, at: serverNow - 40 });
+    frame();
+    expect(honks).toEqual([0]);
+  });
+
+  it('a rider hears it when the playback time reaches it (delayed by the playback delay)', () => {
+    join(running([player(0), rider(1, 0, 1), player(2)]));
+    frame();
+    const honks: number[] = [];
+    session.onHorn = (c) => honks.push(c);
+    conn.message({ t: 'event', kind: 'horn', car: 2, by: 2, at: serverNow - 40 });
+    frame();
+    expect(honks).toEqual([]);
+    frame(100); // playback is 150 - 40 = 110 ms behind the honk
+    expect(honks).toEqual([2]);
+  });
+
+  it('toggles the hazards of the car it is in from the room\'s state', () => {
+    join(running([player(0, { hazards: true }), rider(1, 0, 1)]));
+    frame();
+    session.toggleHazards(); // the host car's are on: off
+    join(running([player(0), player(1)])); // a new welcome on the same connection
+    session.toggleHazards(); // own car: on
+    join(running([player(0), watcher(1)]));
+    session.toggleHazards(); // no car: nothing
+    expect(conn.controls.filter((c) => c.t === 'hazards')).toEqual([{ t: 'hazards', on: false }, { t: 'hazards', on: true }]);
+  });
+
+  it('turns its own hazards on and tells who has them on', () => {
+    join(running([player(0), player(1)]));
+    frame();
+    session.toggleHazards();
+    expect(conn.controls).toContainEqual({ t: 'hazards', on: true });
+    conn.message({ t: 'room', room: running([player(0, { hazards: true }), player(1)]) });
+    expect(session.carHazards(0)).toBe(true);
+    expect(session.carHazards(1)).toBe(false);
+  });
+});
+
+describe('head direction', () => {
+  it('sends the own head direction at HEAD_STATE_HZ while driving or riding, not while spectating', () => {
+    join(running([player(0), player(1)]));
+    session.ownHead.yaw = 0.5;
+    session.ownHead.pitch = -0.2;
+    for (let i = 0; i < 60; i++) frame(1000 / 60);
+    expect(conn.heads.length).toBeGreaterThanOrEqual(HEAD_STATE_HZ - 1);
+    expect(conn.heads.length).toBeLessThanOrEqual(HEAD_STATE_HZ + 1);
+    expect(conn.heads[0]).toEqual({ playerId: 1, yaw: 0.5, pitch: -0.2 });
+    const driving = conn.heads.length;
+    join(running([player(0), rider(1, 0, 1)]));
+    for (let i = 0; i < 30; i++) frame(1000 / 60);
+    const riding = conn.heads.length;
+    expect(riding).toBeGreaterThan(driving);
+    join(running([player(0), watcher(1)]));
+    for (let i = 0; i < 30; i++) frame(1000 / 60);
+    expect(conn.heads.length).toBe(riding);
+  });
+
+  it('turns other players\' heads smoothly toward what they send; ignores its own slot', () => {
+    join(running([player(0), player(1)]));
+    frame();
+    conn.opts.events.onHeadState({ playerId: 0, yaw: 1, pitch: 0.3 });
+    conn.opts.events.onHeadState({ playerId: 1, yaw: 2, pitch: 0 });
+    frame();
+    expect(session.heads[0].yaw).toBeGreaterThan(0);
+    expect(session.heads[0].yaw).toBeLessThan(1);
+    for (let i = 0; i < 60; i++) frame();
+    expect(session.heads[0].yaw).toBeCloseTo(1, 3);
+    expect(session.heads[0].pitch).toBeCloseTo(0.3, 3);
+    expect(session.heads[1].yaw).toBe(0);
+  });
+});
+
+describe('rejoining a run as a driver', () => {
+  const rejoinRoom = () => running([player(0), player(1, { status: 'paused' })]);
+
+  it('puts the car back where the room last saw it, then resumes as a ghost', () => {
+    join(rejoinRoom());
+    // The room's stored state of our own car arrives right after the welcome, before any frame.
+    conn.opts.events.onCarState(car(1, 9_900, { pz: 4321 }));
+    frame();
+    const at = host.log.indexOf('restore 4321');
+    expect(at).toBeGreaterThan(0);
+    expect(host.log[0]).toBe('start 501 1');
+    expect(host.log.slice(1, at).some((l) => l.startsWith('sync'))).toBe(true);
+    expect(host.log.slice(at + 1, at + 3)).toEqual(['paused true', 'paused false 0']);
+    frame();
+    expect(host.log.filter((l) => l.startsWith('restore'))).toHaveLength(1);
+  });
+
+  it('also restores when the state arrives a few frames after the run was applied', () => {
+    join(rejoinRoom());
+    frame();
+    frame();
+    conn.opts.events.onCarState(car(1, 9_950, { pz: 777 }));
+    frame();
+    expect(host.log).toContain('restore 777');
+  });
+
+  it('ignores a late state (after the rejoin window) and frames from a previous run', () => {
+    join(rejoinRoom());
+    frame();
+    conn.opts.events.onCarState(car(1, 200_000, { pz: 1 })); // far in the future: an earlier, longer run
+    frame();
+    frame(3000);
+    conn.opts.events.onCarState(car(1, 9_990, { pz: 2 }));
+    frame();
+    expect(host.log.filter((l) => l.startsWith('restore'))).toEqual([]);
+  });
+
+  it('does not restore after a reconnect within the same session (the car is still where it was)', () => {
+    join(running([player(0), player(1)]));
+    frame();
+    conn.message({ t: 'welcome', you: 1, room: rejoinRoom(), now: serverNow });
+    conn.opts.events.onCarState(car(1, 9_990, { pz: 3 }));
+    frame();
+    expect(host.log.filter((l) => l.startsWith('restore'))).toEqual([]);
+  });
+
+  it('works without a restoreCar on the host (stays at the spawn slot)', () => {
+    host = new FakeHost();
+    (host as { restoreCar?: unknown }).restoreCar = undefined;
+    session = makeSession();
+    join(rejoinRoom());
+    conn.opts.events.onCarState(car(1, 9_900));
+    expect(() => frame()).not.toThrow();
+  });
+});
