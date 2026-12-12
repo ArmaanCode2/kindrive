@@ -120,15 +120,6 @@ export class TimelineQueue<T extends Timed> {
     this.count -= n;
   }
 
-  /** Whether a record still ahead of `timelineMs` matches. */
-  someAhead(timelineMs: number, match: (rec: T) => boolean): boolean {
-    for (let i = 0; i < this.count; i++) {
-      const r = this.items[i];
-      if (!(r.runMs <= timelineMs) && match(r)) return true;
-    }
-    return false;
-  }
-
   clear(): void {
     for (let i = 0; i < this.count; i++) this.free.push(this.items[i]);
     this.count = 0;

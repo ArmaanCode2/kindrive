@@ -55,15 +55,6 @@ describe('TimelineQueue', () => {
     expect([a, b]).toContain(again); // records come from the pool, none are made after construction
   });
 
-  it('tells whether a car has a crash still ahead on the timeline', () => {
-    const q = new TimelineQueue(4, newCrashEvent);
-    q.push(500)!.car = 2;
-    expect(q.someAhead(400, (r) => r.car === 2)).toBe(true);
-    expect(q.someAhead(400, (r) => r.car === 3)).toBe(false);
-    q.drain(600, () => {});
-    expect(q.someAhead(400, (r) => r.car === 2)).toBe(false);
-  });
-
   it('clear empties it', () => {
     const q = new TimelineQueue(4, newClaimEvent);
     q.push(1);
