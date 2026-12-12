@@ -214,7 +214,7 @@ describe('abuse: role changes mid-run', () => {
     const [a, b] = h.startRun(2);
     h.send(b, { t: 'pause', paused: true });
     expect(h.player(1)?.status).toBe('paused');
-    flush(h, a);
+    a.clear(); // (the pause's coalesced save is pending: no time passes, so none is flushed below)
     const w0 = h.writes;
     pick(h, a, 'spectator');
     pick(h, a, 'passenger', seat(1, 1));
@@ -234,6 +234,7 @@ describe('abuse: role changes mid-run', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     const w = h.join('w');
+    h.toT0();
     h.send(b, { t: 'leaveCar' });
     expect(h.player(1)?.status).toBe('out');
     for (const s of [a, b, w]) s.clear();
@@ -252,6 +253,7 @@ describe('abuse: role changes mid-run', () => {
   it('mid-run, a seat needs a car on the road', () => {
     const h = new Harness();
     const [, b] = h.startRun(2);
+    h.toT0();
     h.send(b, { t: 'leaveCar' }); // b's car is gone
     const w = h.join('w');
     pick(h, w, 'passenger', seat(1, 1));
@@ -293,6 +295,7 @@ describe('abuse: horn', () => {
     const w = h.join('w'); // waiting
     const s = h.join('s');
     pick(h, s, 'spectator');
+    h.toT0();
     h.send(b, { t: 'leaveCar' }); // out
     for (const x of [a, b, w, s]) x.clear();
     h.advance(1000);
@@ -337,6 +340,7 @@ describe('abuse: head-direction frames', () => {
     pick(h, c, 'spectator');
     readyAll(h, [a, b, c]);
     const w = h.join('w');
+    h.toT0();
     h.send(b, { t: 'leaveCar' });
     for (const x of [a, b, c, w]) x.clear();
     for (const x of [b, c, w]) h.room.message(x, headFrame());
@@ -625,7 +629,7 @@ describe('run start with roles', () => {
     pick(h, b, 'passenger', seat(0, 1));
     pick(h, c, 'spectator');
     readyAll(h, [a, b, c]);
-    h.toT0();
+    h.toRestartable();
     h.send(a, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(1);
@@ -654,6 +658,7 @@ describe('roles mid-run', () => {
   it('an out driver can ride', () => {
     const h = new Harness();
     const [, b] = h.startRun(2);
+    h.toT0();
     h.send(b, { t: 'leaveCar' });
     h.advance(500);
     pick(h, b, 'passenger', seat(0, 1));
@@ -668,11 +673,15 @@ describe('leaving the car', () => {
     pick(h, c, 'passenger', seat(1, 1));
     readyAll(h, [a, b, c]);
     expect(h.player(2)?.status).toBe('riding');
+    h.toT0();
     const w0 = h.writes;
     h.send(b, { t: 'leaveCar' });
     expect(h.player(1)).toMatchObject({ role: 'driver', status: 'out' });
     expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
-    expect(h.writes).toBe(w0 + 1); // out is saved at once
+    expect(h.writes).toBe(w0); // coalesced: the others' frames flush it within SAVE_COALESCE_MS
+    h.drive(SAVE_COALESCE_MS, [a]);
+    expect(h.writes).toBe(w0 + 1);
+    expect(h.stored?.players[1]?.status).toBe('out');
     expect(h.room.snapshot()?.phase).toBe('running');
   });
 
@@ -680,6 +689,7 @@ describe('leaving the car', () => {
     const h = new Harness();
     const [, b] = h.startRun(2);
     h.send(b, { t: 'pause', paused: true });
+    h.toT0();
     h.send(b, { t: 'leaveCar' });
     expect(h.player(1)?.status).toBe('out');
   });
@@ -689,6 +699,7 @@ describe('leaving the car', () => {
     const [a, b] = lobby(h, 2);
     pick(h, b, 'passenger', seat(0, 1));
     readyAll(h, [a, b]);
+    h.toT0();
     h.send(a, { t: 'leaveCar' });
     expect(h.room.snapshot()?.phase).toBe('lobby');
     // Back in the lobby everyone shows their standing (lobby) choice again.
@@ -719,7 +730,7 @@ describe('standing role: the lobby choice comes back at every run start', () => 
     pick(h, s, 'spectator');
     readyAll(h, [a, s]);
     h.toT0();
-    flush(h, a);
+    h.drive(SAVE_COALESCE_MS, [a]); // flushes any pending save; a keeps driving
     a.clear();
     s.clear();
     const w0 = h.writes;
@@ -743,6 +754,7 @@ describe('standing role: the lobby choice comes back at every run start', () => 
     h.advance(600);
     pick(h, b, 'passenger', seat(0, 1));
     expect(h.player(1)).toMatchObject({ role: 'passenger', status: 'riding' });
+    h.toRestartable();
     h.send(a, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(2);
@@ -758,6 +770,7 @@ describe('standing role: the lobby choice comes back at every run start', () => 
     h.toT0();
     h.send(b, { t: 'leaveCar' });
     expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
+    h.toRestartable();
     for (const s of [a, b, c]) h.send(s, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(2);
     expect(h.player(1)?.status).toBe('driving');
@@ -771,13 +784,14 @@ describe('standing role: the lobby choice comes back at every run start', () => 
     readyAll(h, [a, b, c]);
     h.toT0();
     h.drop(b);
+    h.toRestartable();
     h.send(a, { t: 'restart', press: true });
     h.send(c, { t: 'restart', press: true }); // b is disconnected: not counted
     expect(h.room.snapshot()?.run?.runId).toBe(2);
     expect(h.player(1)).toMatchObject({ role: 'driver', status: 'waiting' });
     expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
     const b2 = h.join('p1'); // b comes back
-    h.toT0();
+    h.toRestartable();
     for (const s of [a, b2, c]) h.send(s, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(3);
     expect(h.player(1)?.status).toBe('driving');
@@ -807,7 +821,7 @@ describe('standing role: the lobby choice comes back at every run start', () => 
     h.drop(a); // the only driver is gone (paused)
     h.send(b, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(1);
-    h.advance(600);
+    h.toRestartable();
     pick(h, b, 'driver'); // b stands as a driver: everyone counted has pressed, and there is a driver
     expect(h.room.snapshot()?.run?.runId).toBe(2);
     expect(h.player(1)).toMatchObject({ role: 'driver', status: 'driving' });
@@ -821,11 +835,12 @@ describe('standing role: the lobby choice comes back at every run start', () => 
     pick(h, d, 'spectator');
     readyAll(h, [a, b, c, d]);
     h.toT0();
-    h.send(b, { t: 'leaveCar' }); // c spectates this run, its standing seat stays (saved at once)
+    h.send(b, { t: 'leaveCar' }); // c spectates this run; its standing seat stays
     pick(h, d, 'driver'); // coalesced
     expect(h.stored?.players[3]?.standRole).toBe('spectator');
     h.hibernate([a, b, c, d]);
     expect(h.player(2)).toMatchObject({ role: 'spectator', status: 'spectating' });
+    h.toRestartable();
     for (const s of [a, b, c, d]) h.send(s, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(2);
     expect(h.room.snapshot()?.players.map((p) => [p.role, p.status])).toEqual([
@@ -876,8 +891,7 @@ describe('hazards', () => {
     h.send(a, { t: 'hazards', on: false });
     expect(h.player(0)?.hazards).toBe(false);
     h.send(a, { t: 'hazards', on: true });
-    h.advance(SAVE_COALESCE_MS);
-    h.send(a, { t: 'ping', t1: 0 });
+    h.drive(SAVE_COALESCE_MS, [a]); // past the coalescing window: a pending save would be written
     expect(h.writes).toBe(w0);
     expect(JSON.stringify(h.stored)).not.toContain('hazards');
   });
@@ -891,6 +905,7 @@ describe('hazards', () => {
     h.send(b, { t: 'leaveCar' });
     expect(h.player(1)?.hazards).toBe(false);
     expect(h.player(0)?.hazards).toBe(true);
+    h.toRestartable();
     h.send(a, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(2);
@@ -982,6 +997,7 @@ describe('last car state', () => {
     h.send(a, { t: 'leaveCar' });
     const d = h.join('d');
     expect(cars(d).map((f) => f[5]).sort()).toEqual([1, 2]);
+    h.toRestartable();
     for (const s of [a, b, c, d]) h.send(s, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(2);
     const e = h.join('e');
@@ -1009,6 +1025,7 @@ describe('roles across hibernation', () => {
   it('role and seat survive a wake that came before the coalesced save (socket attachment)', () => {
     const h = new Harness();
     const [a, b, c] = lobby(h, 3);
+    flush(h, a); // the joins are saved
     pick(h, b, 'passenger', seat(0, 1));
     pick(h, c, 'spectator');
     expect(h.stored?.players[1]?.role).toBe('driver'); // storage has not caught up
@@ -1058,6 +1075,8 @@ describe('roles across hibernation', () => {
   it('a rider who picked a seat after the last save is still riding after a wake', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
+    h.toT0();
+    h.drive(SAVE_COALESCE_MS, [a, b]); // w's join below is then saved at once
     const w = h.join('w');
     pick(h, w, 'passenger', seat(1, 1));
     expect(h.stored?.players[2]?.status).toBe('waiting');
