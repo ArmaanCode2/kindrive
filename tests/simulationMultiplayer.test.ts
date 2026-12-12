@@ -269,4 +269,16 @@ describe('run clock at low frame rates', () => {
     expect(Math.abs(b.car.body.translation().y - 0.57 - road)).toBeLessThan(0.3);
     b.dispose();
   });
+
+  it('the snapshot follows the run clock at once after a sync (car state is stamped from it)', () => {
+    const sim = new Simulation(42);
+    sim.restartRun(7, 0);
+    for (let i = 0; i < 30; i++) sim.step(idle);
+    sim.syncRunTime(sim.runTime + 4.9); // snap, as after a hidden tab
+    expect(sim.snapshot.runTime).toBe(sim.runTime);
+    sim.syncRunTime(sim.runTime + 0.01); // slew
+    expect(sim.snapshot.runTime).toBe(sim.runTime);
+    sim.dispose();
+  });
 });
+
