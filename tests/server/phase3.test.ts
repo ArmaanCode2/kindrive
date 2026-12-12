@@ -218,11 +218,11 @@ describe('abuse: role changes mid-run', () => {
     const w0 = h.writes;
     pick(h, a, 'spectator');
     pick(h, a, 'passenger', seat(1, 1));
-    pick(h, a, 'driver');
+    pick(h, a, 'driver'); // already the standing role: a free no-op
     b.clear();
     pick(h, b, 'spectator');
     pick(h, b, 'passenger', seat(0, 1));
-    expect(a.all('denied').map((m) => m.reason)).toEqual(['not-now', 'not-now', 'not-now']);
+    expect(a.messages).toEqual([{ t: 'denied', reason: 'not-now' }, { t: 'denied', reason: 'not-now' }]);
     expect(b.messages).toEqual([{ t: 'denied', reason: 'not-now' }, { t: 'denied', reason: 'not-now' }]);
     expect(a.all('room')).toHaveLength(0);
     expect(h.player(0)).toMatchObject({ role: 'driver', status: 'driving' });
@@ -230,19 +230,20 @@ describe('abuse: role changes mid-run', () => {
     expect(h.writes).toBe(w0);
   });
 
-  it('nobody becomes a driver mid-run: not a joiner, not an out driver, not a spectator', () => {
+  it('nobody gets a car mid-run: driver only sets the standing role, for the next run', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     const w = h.join('w');
     h.send(b, { t: 'leaveCar' });
     expect(h.player(1)?.status).toBe('out');
-    pick(h, w, 'driver');
-    pick(h, b, 'driver');
-    expect(w.last('denied')?.reason).toBe('not-now');
-    expect(b.last('denied')?.reason).toBe('not-now');
+    for (const s of [a, b, w]) s.clear();
+    pick(h, w, 'driver'); // a joiner already stands as a driver: no-op
+    pick(h, b, 'driver'); // so does an out driver
     pick(h, w, 'spectator');
-    pick(h, w, 'driver');
-    expect(w.all('denied')).toHaveLength(2);
+    a.clear();
+    pick(h, w, 'driver'); // spectating this run; standing driver already: no-op
+    for (const s of [a, b, w]) expect(s.all('denied')).toHaveLength(0);
+    expect(a.sent).toHaveLength(0);
     expect(h.player(2)).toMatchObject({ role: 'spectator', status: 'spectating' });
     expect(h.player(1)).toMatchObject({ role: 'driver', status: 'out' });
     expect(a.closed).toBeNull();
@@ -690,8 +691,9 @@ describe('leaving the car', () => {
     readyAll(h, [a, b]);
     h.send(a, { t: 'leaveCar' });
     expect(h.room.snapshot()?.phase).toBe('lobby');
-    expect(h.room.snapshot()?.players.map((p) => [p.role, p.status])).toEqual([
-      ['driver', 'lobby'], ['spectator', 'lobby'],
+    // Back in the lobby everyone shows their standing (lobby) choice again.
+    expect(h.room.snapshot()?.players.map((p) => [p.role, p.seat, p.status])).toEqual([
+      ['driver', null, 'lobby'], ['passenger', { car: 0, seat: 1 }, 'lobby'],
     ]);
   });
 
@@ -705,6 +707,130 @@ describe('leaving the car', () => {
     h.send(a, { t: 'ping', t1: 0 });
     expect(h.player(1)?.status).toBe('out');
     expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
+  });
+});
+
+// ------------------------------------------------------------------ standing role (the lobby choice)
+
+describe('standing role: the lobby choice comes back at every run start', () => {
+  it('mid-run driver sets only the standing role: no denial, no broadcast, drives at the restart', () => {
+    const h = new Harness();
+    const [a, s] = lobby(h, 2);
+    pick(h, s, 'spectator');
+    readyAll(h, [a, s]);
+    h.toT0();
+    flush(h, a);
+    a.clear();
+    s.clear();
+    const w0 = h.writes;
+    for (let i = 0; i < 10; i++) pick(h, s, 'driver'); // the first changes the standing role; the rest are no-ops
+    expect(s.sent).toHaveLength(0);
+    expect(a.sent).toHaveLength(0);
+    expect(s.closed).toBeNull();
+    expect(h.player(1)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
+    expect(h.writes).toBeLessThanOrEqual(w0 + 1); // coalesced
+    h.send(a, { t: 'restart', press: true });
+    h.send(s, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    expect(h.player(1)).toMatchObject({ role: 'driver', status: 'driving' });
+  });
+
+  it('riding or spectating mid-run lasts this run only: an out driver who rode drives at the restart', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    h.send(b, { t: 'leaveCar' });
+    h.advance(600);
+    pick(h, b, 'passenger', seat(0, 1));
+    expect(h.player(1)).toMatchObject({ role: 'passenger', status: 'riding' });
+    h.send(a, { t: 'restart', press: true });
+    h.send(b, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    expect(h.player(1)).toMatchObject({ role: 'driver', seat: null, status: 'driving' });
+    expect(h.player(0)?.status).toBe('driving');
+  });
+
+  it('a passenger freed when their driver goes out rides with them again in the next run', () => {
+    const h = new Harness();
+    const [a, b, c] = lobby(h, 3);
+    pick(h, c, 'passenger', seat(1, 1));
+    readyAll(h, [a, b, c]);
+    h.toT0();
+    h.send(b, { t: 'leaveCar' });
+    expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
+    for (const s of [a, b, c]) h.send(s, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    expect(h.player(1)?.status).toBe('driving');
+    expect(h.player(2)).toMatchObject({ role: 'passenger', seat: { car: 1, seat: 1 }, status: 'riding' });
+  });
+
+  it('a standing seat in a car that sits a run out: spectating that run, the seat kept for the next', () => {
+    const h = new Harness();
+    const [a, b, c] = lobby(h, 3);
+    pick(h, c, 'passenger', seat(1, 1));
+    readyAll(h, [a, b, c]);
+    h.toT0();
+    h.drop(b);
+    h.send(a, { t: 'restart', press: true });
+    h.send(c, { t: 'restart', press: true }); // b is disconnected: not counted
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    expect(h.player(1)).toMatchObject({ role: 'driver', status: 'waiting' });
+    expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
+    const b2 = h.join('p1'); // b comes back
+    h.toT0();
+    for (const s of [a, b2, c]) h.send(s, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(3);
+    expect(h.player(1)?.status).toBe('driving');
+    expect(h.player(2)).toMatchObject({ role: 'passenger', seat: { car: 1, seat: 1 }, status: 'riding' });
+  });
+
+  it('a standing seat is cleared when the car\'s player leaves the room', () => {
+    const h = new Harness();
+    const [a, b, c] = lobby(h, 3);
+    pick(h, c, 'passenger', seat(1, 1));
+    readyAll(h, [a, b, c]);
+    h.toT0();
+    h.drop(b);
+    h.drive(SEAT_HOLD_MS + 1000, [a]); // b is out after the grace, then its seat hold ends
+    expect(h.player(1)).toBeUndefined();
+    h.send(a, { t: 'leaveCar' });
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+    expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'lobby' });
+  });
+
+  it('a restart needs a counted standing driver; standing as a driver mid-run can complete it', () => {
+    const h = new Harness();
+    const [a, b] = lobby(h, 2);
+    pick(h, b, 'spectator');
+    readyAll(h, [a, b]);
+    h.toT0();
+    h.drop(a); // the only driver is gone (paused)
+    h.send(b, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(1);
+    h.advance(600);
+    pick(h, b, 'driver'); // b stands as a driver: everyone counted has pressed, and there is a driver
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    expect(h.player(1)).toMatchObject({ role: 'driver', status: 'driving' });
+    expect(h.player(0)?.status).toBe('waiting');
+  });
+
+  it('standing roles survive a wake that came before the coalesced save', () => {
+    const h = new Harness();
+    const [a, b, c, d] = lobby(h, 4);
+    pick(h, c, 'passenger', seat(1, 1));
+    pick(h, d, 'spectator');
+    readyAll(h, [a, b, c, d]);
+    h.toT0();
+    h.send(b, { t: 'leaveCar' }); // c spectates this run, its standing seat stays (saved at once)
+    pick(h, d, 'driver'); // coalesced
+    expect(h.stored?.players[3]?.standRole).toBe('spectator');
+    h.hibernate([a, b, c, d]);
+    expect(h.player(2)).toMatchObject({ role: 'spectator', status: 'spectating' });
+    for (const s of [a, b, c, d]) h.send(s, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    expect(h.room.snapshot()?.players.map((p) => [p.role, p.status])).toEqual([
+      ['driver', 'driving'], ['driver', 'driving'], ['passenger', 'riding'], ['driver', 'driving'],
+    ]);
   });
 });
 
@@ -961,6 +1087,8 @@ describe('roles across hibernation', () => {
       if (p === null) continue;
       delete (p as Partial<typeof p>).role;
       delete (p as Partial<typeof p>).seat;
+      delete (p as Partial<typeof p>).standRole;
+      delete (p as Partial<typeof p>).standSeat;
     }
     h.stored = old;
     // P2 attachments had no role either.
@@ -968,6 +1096,8 @@ describe('roles across hibernation', () => {
       const att = s.attachment as Record<string, unknown>;
       delete att.role;
       delete att.seat;
+      delete att.standRole;
+      delete att.standSeat;
     }
     h.hibernate([a, b]);
     expect(h.room.snapshot()?.players.map((p) => [p.role, p.seat])).toEqual([['driver', null], ['driver', null]]);

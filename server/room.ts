@@ -114,10 +114,22 @@ export interface PlayerRecord {
    * pressed restart". Sticky until activity (pause:false, a ready or restart press, driving again).
    */
   away: boolean;
-  /** What the player wants to be (P3). During a run a passenger rides and a spectator spectates. */
+  /**
+   * The current role (P3), shown in snapshots: during a run a passenger rides and a spectator
+   * spectates; in the lobby it equals the standing role.
+   */
   role: PlayerRole;
-  /** The passenger seat; set exactly when role is 'passenger' (the client rejects anything else). */
+  /** The current passenger seat; set exactly when role is 'passenger' (the client rejects anything else). */
   seat: SeatRef | null;
+  /**
+   * The standing role: the player's lobby choice, applied again at every run start (restarts too).
+   * `role` in the lobby sets it; during a run only `role: 'driver'` changes it (drive from the next
+   * run on). Riding or spectating chosen mid-run, or being freed when your driver goes out, last only
+   * for that run.
+   */
+  standRole: PlayerRole;
+  /** Seat of the standing role (standRole 'passenger' only). */
+  standSeat: SeatRef | null;
 }
 
 export interface RoomState {
@@ -152,6 +164,8 @@ export interface SocketAttachment {
   /** Role and seat (P3): a change is coalesced in storage, so the attachment carries it over a wake. */
   role?: PlayerRole;
   seat?: SeatRef | null;
+  standRole?: PlayerRole;
+  standSeat?: SeatRef | null;
 }
 
 // ---------------------------------------------------------------- injected dependencies
@@ -289,29 +303,30 @@ function readAttachment(a: unknown): SocketAttachment | null {
   if (slot >= 0 && !isClientId(o.clientId)) return null;
   const num = (x: unknown): number | undefined => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
   const bool = (x: unknown): boolean | undefined => (typeof x === 'boolean' ? x : undefined);
-  // Role and seat only as a consistent pair, and never a seat in the player's own car.
-  let role: PlayerRole | undefined;
-  let seat: SeatRef | null | undefined;
-  if (isRole(o.role)) {
-    if (o.role !== 'passenger') {
-      if (o.seat === null || o.seat === undefined) {
-        role = o.role;
-        seat = null;
-      }
-    } else {
-      const s = parseSeat(o.seat);
-      if (s !== null && s.car !== slot) {
-        role = 'passenger';
-        seat = s;
-      }
-    }
-  }
+  const cur = readRolePair(o.role, o.seat, slot);
+  const stand = readRolePair(o.standRole, o.standSeat, slot);
   return {
     slot, clientId: o.clientId, openedAt: o.openedAt, heardAt: num(o.heardAt),
     ready: bool(o.ready), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
-    role, seat,
+    role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat,
   };
+}
+
+/** A role and seat as a consistent pair (a seat exactly for a passenger, never in their own car), else null. */
+function readRolePair(role: unknown, seat: unknown, slot: number): { role: PlayerRole; seat: SeatRef | null } | null {
+  if (!isRole(role)) return null;
+  if (role !== 'passenger') return seat === null || seat === undefined ? { role, seat: null } : null;
+  const s = parseSeat(seat);
+  return s !== null && s.car !== slot ? { role, seat: s } : null;
+}
+
+function copySeat(s: SeatRef | null): SeatRef | null {
+  return s === null ? null : { car: s.car, seat: s.seat };
+}
+
+function sameSeat(a: SeatRef | null, b: SeatRef | null): boolean {
+  return a === null || b === null ? a === b : a.car === b.car && a.seat === b.seat;
 }
 
 /** Fills fields missing from a record saved by an older build. */
@@ -322,6 +337,11 @@ function upgradePlayer(p: PlayerRecord): PlayerRecord {
   p.away ??= false;
   if (!isRole(p.role)) p.role = 'driver'; // P2 records have no role: everyone drove
   p.seat ??= null;
+  if (!isRole(p.standRole)) {
+    p.standRole = p.role;
+    p.standSeat = copySeat(p.seat);
+  }
+  p.standSeat ??= null;
   return p;
 }
 
@@ -681,7 +701,7 @@ export class Room<S> {
     this.deps.transport.setAttachment(c.sock, {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
       ready: p.ready, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
-      role: p.role, seat: p.seat === null ? null : { car: p.seat.car, seat: p.seat.seat },
+      role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat),
     });
   }
 
@@ -754,6 +774,11 @@ export class Room<S> {
       if (p.role === 'passenger' && p.seat === null) p.role = 'spectator';
       if (this.state?.phase === 'running' && p.role !== 'driver') p.status = p.role === 'passenger' ? 'riding' : 'spectating';
     }
+    if (a.standRole !== undefined) {
+      p.standRole = a.standRole;
+      p.standSeat = a.standRole === 'passenger' ? (a.standSeat ?? null) : null;
+      if (p.standRole === 'passenger' && p.standSeat === null) p.standRole = 'spectator';
+    }
     // A hide not yet saved: the driver is paused, its grace counted from the hide.
     if (p.hidden && p.status === 'driving' && this.state?.phase === 'running') {
       p.status = 'paused';
@@ -779,26 +804,55 @@ export class Room<S> {
   }
 
   /**
-   * After a wake, roles come from storage and (newer) from the socket attachments. Every passenger
-   * whose seat no longer fits becomes a spectator: own car, a car whose player is no driver (or, during
-   * a run, not on the road), or a seat someone else holds (live attachments win over stored records).
-   * During a run every non-driver's status follows the role. True if anything changed.
+   * After a wake, roles come from storage and (newer) from the socket attachments. A standing seat
+   * that no longer fits (own car, a car whose player does not stand as a driver, a seat someone else
+   * holds) turns the standing role into spectator; in the lobby the current role is the standing one.
+   * During a run a current seat must be in a car on the road, else that player spectates this run,
+   * and every non-driver's status follows the current role. Live attachments win a seat over stored
+   * records. True if anything changed.
    */
   private checkSeats(st: RoomState): boolean {
     const running = st.phase === 'running';
     let changed = false;
-    let taken = 0; // bit car * PASSENGER_SEATS + (seat - 1)
+    let standTaken = 0; // bit car * PASSENGER_SEATS + (seat - 1)
+    let taken = 0;
     for (let pass = 0; pass < 2; pass++) {
       for (let i = 0; i < MAX_PLAYERS; i++) {
         const p = st.players[i];
         if (p === null || (this.slotConn[i] !== null) !== (pass === 0)) continue;
+        // The standing choice.
+        let standFits = false;
+        if (p.standRole === 'passenger' && p.standSeat !== null) {
+          const s = p.standSeat;
+          const d = s.car === i ? null : (st.players[s.car] ?? null);
+          const bit = 1 << (s.car * PASSENGER_SEATS + s.seat - 1);
+          standFits = d !== null && d.standRole === 'driver' && (standTaken & bit) === 0;
+          if (standFits) standTaken |= bit;
+        }
+        if (p.standRole === 'passenger' && !standFits) {
+          p.standRole = 'spectator';
+          p.standSeat = null;
+          changed = true;
+        } else if (p.standRole !== 'passenger' && p.standSeat !== null) {
+          p.standSeat = null;
+          changed = true;
+        }
+        if (!running) {
+          if (p.role !== p.standRole || !sameSeat(p.seat, p.standSeat)) {
+            p.role = p.standRole;
+            p.seat = copySeat(p.standSeat);
+            changed = true;
+          }
+          continue;
+        }
+        // The current role, during a run.
         let fits = false;
         if (p.role === 'passenger' && p.seat !== null) {
           const s = p.seat;
           const d = s.car === i ? null : (st.players[s.car] ?? null);
           const bit = 1 << (s.car * PASSENGER_SEATS + s.seat - 1);
           fits = d !== null && d.role === 'driver' && (taken & bit) === 0
-            && (!running || d.status === 'driving' || d.status === 'paused');
+            && (d.status === 'driving' || d.status === 'paused');
           if (fits) taken |= bit;
         }
         if (p.role === 'passenger' && !fits) {
@@ -809,13 +863,11 @@ export class Room<S> {
           p.seat = null;
           changed = true;
         }
-        if (running) {
-          const want: PlayerStatus = p.role === 'passenger' ? 'riding' : p.role === 'spectator' ? 'spectating'
-            : p.status === 'riding' || p.status === 'spectating' ? 'waiting' : p.status;
-          if (p.status !== want) {
-            p.status = want;
-            changed = true;
-          }
+        const want: PlayerStatus = p.role === 'passenger' ? 'riding' : p.role === 'spectator' ? 'spectating'
+          : p.status === 'riding' || p.status === 'spectating' ? 'waiting' : p.status;
+        if (p.status !== want) {
+          p.status = want;
+          changed = true;
         }
       }
     }
@@ -962,43 +1014,63 @@ export class Room<S> {
   }
 
   /**
-   * Lobby: driver; passenger in a free seat of a driver's car; spectator. During a run nobody becomes a
-   * driver and a driver on the road keeps the car (not-now); anyone else may ride in a free seat of a
-   * car on the road, or spectate. A driver who stops being one frees their passengers.
+   * Lobby: driver; passenger in a free seat of a driver's car; spectator. Sets the current and the
+   * standing role. During a run: 'driver' only sets the standing role (drive from the next run on;
+   * nobody gets a car now); a driver on the road keeps the car (not-now); anyone else may ride in a
+   * free seat of a car on the road, or spectate, for this run only. A driver who stops being one frees
+   * their passengers.
    */
   private roleRequest(c: Conn<S>, st: RoomState, p: PlayerRecord, role: PlayerRole, seat: SeatRef | null): void {
     const running = st.phase === 'running';
-    if (running && (role === 'driver' || p.status === 'driving' || p.status === 'paused')) return this.deny(c, 'not-now');
+    if (running && role === 'driver') return this.standAsDriver(c, p);
+    if (running && (p.status === 'driving' || p.status === 'paused')) return this.deny(c, 'not-now');
     const want: PlayerStatus = role === 'passenger' ? 'riding' : 'spectating';
-    if (role === p.role && (!running || p.status === want)
-        && (role !== 'passenger' || (p.seat !== null && seat !== null && p.seat.car === seat.car && p.seat.seat === seat.seat))) {
+    if (role === p.role && (!running || p.status === want) && (role !== 'passenger' || sameSeat(p.seat, seat))) {
       return; // already so: free
     }
     if (role === 'passenger') {
       if (seat === null) return; // the parser guarantees a seat
+      // Lobby: the car of a standing driver, a seat no standing passenger holds (in the lobby the
+      // current roles equal the standing ones). Run: a car on the road, a seat nobody rides in.
       const d = seat.car === c.slot ? null : st.players[seat.car];
-      if (d === null || d.role !== 'driver' || (running && d.status !== 'driving' && d.status !== 'paused')) {
-        return this.deny(c, 'no-such-car');
-      }
+      const ok = d !== null && (running ? d.role === 'driver' && (d.status === 'driving' || d.status === 'paused')
+        : d.standRole === 'driver');
+      if (!ok) return this.deny(c, 'no-such-car');
       for (let i = 0; i < MAX_PLAYERS; i++) {
         const q = st.players[i];
-        if (i !== c.slot && q !== null && q.role === 'passenger' && q.seat !== null
-            && q.seat.car === seat.car && q.seat.seat === seat.seat) return this.deny(c, 'seat-taken');
+        if (i === c.slot || q === null) continue;
+        if (running ? q.role === 'passenger' && sameSeat(q.seat, seat) : q.standRole === 'passenger' && sameSeat(q.standSeat, seat)) {
+          return this.deny(c, 'seat-taken');
+        }
       }
     }
     if (!this.spend(c)) return;
     const wasDriver = p.role === 'driver';
     p.role = role;
-    p.seat = role === 'passenger' && seat !== null ? { car: seat.car, seat: seat.seat } : null;
+    p.seat = role === 'passenger' ? copySeat(seat) : null;
     if (running) {
       p.status = want;
       p.pausedSince = null;
       p.outSince = null;
+    } else {
+      p.standRole = role;
+      p.standSeat = copySeat(p.seat);
     }
-    if (wasDriver && role !== 'driver') this.freePassengers(st, c.slot);
+    if (wasDriver && role !== 'driver') this.freePassengers(st, c.slot, !running);
     this.touch(SAVE_SOON); // coalesced: the attachment written by active() carries it over a wake
     this.active(c, p);
     this.settle();
+  }
+
+  /** Mid-run `role: 'driver'`: stand as a driver from the next run on. Nothing changes now. */
+  private standAsDriver(c: Conn<S>, p: PlayerRecord): void {
+    if (p.standRole === 'driver') return; // already: free
+    if (!this.spend(c)) return;
+    p.standRole = 'driver';
+    p.standSeat = null;
+    this.touch(SAVE_SOON); // not in the snapshot: no broadcast; the attachment carries it over a wake
+    this.active(c, p);
+    this.settle(); // everyone may have pressed restart already, waiting for a driver
   }
 
   /** A driver on the road gives up the car: out for this run, passengers become spectators. */
@@ -1039,14 +1111,28 @@ export class Room<S> {
     this.touch(SAVE_NONE);
   }
 
-  /** Driver `car` has no car any more: its passengers become spectators (and are told so). */
-  private freePassengers(st: RoomState, car: number): void {
+  /**
+   * Driver `car` has no car any more: its passengers spectate (and are told so). `standing`: their
+   * standing seats go too (the driver changed role in the lobby, or left the room); otherwise only
+   * this run's (the car went out: they ride with that driver again in the next run).
+   */
+  private freePassengers(st: RoomState, car: number, standing: boolean): void {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const q = st.players[i];
-      if (q === null || q.role !== 'passenger' || q.seat === null || q.seat.car !== car) continue;
-      q.role = 'spectator';
-      q.seat = null;
-      if (st.phase === 'running') q.status = 'spectating';
+      if (q === null) continue;
+      let freed = false;
+      if (q.role === 'passenger' && q.seat !== null && q.seat.car === car) {
+        q.role = 'spectator';
+        q.seat = null;
+        if (st.phase === 'running') q.status = 'spectating';
+        freed = true;
+      }
+      if (standing && q.standRole === 'passenger' && q.standSeat !== null && q.standSeat.car === car) {
+        q.standRole = 'spectator';
+        q.standSeat = null;
+        freed = true;
+      }
+      if (!freed) continue;
       const qc = this.slotConn[i];
       if (qc !== null) {
         this.attach(qc, q);
@@ -1057,11 +1143,14 @@ export class Room<S> {
     }
   }
 
-  /** A car leaves the road (out, or its player's slot is freed): forget its frame and hazards. */
-  private carGone(st: RoomState, slot: number): void {
+  /**
+   * A car leaves the road: forget its frame and hazards and free its passengers, for this run only
+   * when it went out, for good (standing seats too) when its player's slot is freed.
+   */
+  private carGone(st: RoomState, slot: number, forGood: boolean): void {
     this.hasLastCar[slot] = 0;
     this.hazards[slot] = false;
-    this.freePassengers(st, slot);
+    this.freePassengers(st, slot, forGood);
   }
 
   /** A driver loses the car for this run (leaveCar or the grace rule). Saved at once. */
@@ -1069,7 +1158,7 @@ export class Room<S> {
     p.status = 'out';
     p.pausedSince = null;
     p.outSince = this.now;
-    this.carGone(st, slot);
+    this.carGone(st, slot, false);
     this.touch(SAVE_NOW);
   }
 
@@ -1094,7 +1183,7 @@ export class Room<S> {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
         disconnectedAt: null, ready: false, restart: false, status: st.phase === 'running' ? 'waiting' : 'lobby',
         hidden: false, hiddenSince: null, pausedSince: null, outSince: null, activeAt: this.now, away: false,
-        role: 'driver', seat: null,
+        role: 'driver', seat: null, standRole: 'driver', standSeat: null,
       };
     }
     if (st.build === null) st.build = msg.build;
@@ -1254,7 +1343,7 @@ export class Room<S> {
       }
       if (!p.connected && p.disconnectedAt !== null && now >= p.disconnectedAt + SEAT_HOLD_MS) {
         st.players[i] = null;
-        this.carGone(st, i); // a newcomer in this slot must not inherit passengers, frame or hazards
+        this.carGone(st, i, true); // a newcomer in this slot must not inherit passengers, frame or hazards
         this.touch(SAVE_NOW);
       }
     }
@@ -1280,7 +1369,7 @@ export class Room<S> {
     let allReady = true;
     let allPressed = true;
     let anyDriver = false;
-    /** Counted players whose role is driver: a run needs at least one (P3). */
+    /** Counted players who stand as drivers: a run (or a restart) needs at least one (P3). */
     let drivers = 0;
     for (const p of st.players) {
       if (p === null) continue;
@@ -1290,7 +1379,7 @@ export class Room<S> {
         counted++;
         if (!p.ready) allReady = false;
         if (!p.restart) allPressed = false;
-        if (p.role === 'driver') drivers++;
+        if (p.standRole === 'driver') drivers++;
       }
       if (p.status === 'driving' || p.status === 'paused') anyDriver = true;
     }
@@ -1324,7 +1413,8 @@ export class Room<S> {
     st.runCount++;
     st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS };
     st.phase = 'running';
-    // Drivers first: a passenger rides only if their car is on the road.
+    // Every run (a restart too) starts from the standing roles. Drivers first: a passenger rides only
+    // if their car is on the road this run.
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
       if (p === null) continue;
@@ -1333,6 +1423,8 @@ export class Room<S> {
       p.restart = false;
       p.outSince = null;
       p.pausedSince = null;
+      p.role = p.standRole;
+      p.seat = copySeat(p.standSeat);
       if (p.role !== 'driver') continue;
       if (!p.connected || p.away) {
         // Like a player who did not ready: sits this run out (an away player stays away).
@@ -1344,13 +1436,19 @@ export class Room<S> {
         p.status = 'driving';
       }
     }
+    let taken = 0; // bit car * PASSENGER_SEATS + (seat - 1)
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
       if (p === null || p.role === 'driver') continue;
-      const d = p.role === 'passenger' && p.seat !== null ? st.players[p.seat.car] : null;
-      if (d !== null && d.role === 'driver' && (d.status === 'driving' || d.status === 'paused')) {
+      const s = p.role === 'passenger' ? p.seat : null;
+      const d = s !== null ? st.players[s.car] : null;
+      const bit = s !== null ? 1 << (s.car * PASSENGER_SEATS + s.seat - 1) : 0;
+      if (d !== null && s !== null && s.car !== i && (taken & bit) === 0 && d.role === 'driver'
+          && (d.status === 'driving' || d.status === 'paused')) {
+        taken |= bit;
         p.status = 'riding';
       } else {
+        // Spectates this run; the standing seat stays for the next one.
         p.role = 'spectator';
         p.seat = null;
         p.status = 'spectating';
@@ -1363,8 +1461,8 @@ export class Room<S> {
   }
 
   /**
-   * Nobody is left driving: the run is over. Away stays until the player is active again; roles and
-   * seats stay as chosen.
+   * Nobody is left driving: the run is over. Away stays until the player is active again; everyone
+   * is back on their standing (lobby) role and seat.
    */
   private toLobby(st: RoomState): void {
     st.phase = 'lobby';
@@ -1373,6 +1471,8 @@ export class Room<S> {
     this.hasLastCar.fill(0);
     for (const p of st.players) {
       if (p === null) continue;
+      p.role = p.standRole;
+      p.seat = copySeat(p.standSeat);
       p.status = 'lobby';
       p.ready = false;
       p.restart = false;
