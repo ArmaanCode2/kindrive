@@ -155,6 +155,7 @@ export class App {
     writeKey(this.tab, ACTIVE_ROOM_KEY, code);
     const session = new MultiplayerSession({
       code, url: wsUrl(location, code), nickname, clientId: getClientId(this.tab), host: this.game.runHost,
+      store: this.tab, // our crash in the current run survives a reload of this tab
     });
     session.onChange = (state) => this.render(session, state);
     this.session = session;

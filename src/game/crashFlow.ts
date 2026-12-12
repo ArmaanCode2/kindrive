@@ -49,9 +49,13 @@ export class CrashFlow {
     return this.phase === 'ragdoll' || this.phase === 'menu' || this.phase === 'results';
   }
 
-  /** Start the flow (ignored if it already runs this run). `ids`: what ejectOccupants returned. */
+  /**
+   * Start the flow. `ids`: what ejectOccupants returned. Ignored while it runs; once you are watching
+   * again (after a crash you took a seat), a crash of the car you ride in starts it over: camera on your
+   * new ragdoll, then the menu. You stay crashed for the run either way.
+   */
   start(source: CrashSource, nowMs: number, seat: number, ids: readonly number[], runMs: number, car = -1): void {
-    if (this.phase !== 'none') return;
+    if (this.phase !== 'none' && !(this.phase === 'watching' && source === 'ride')) return;
     this.phase = 'ragdoll';
     this.source = source;
     this.startedAt = nowMs;

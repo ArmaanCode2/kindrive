@@ -77,12 +77,37 @@ describe('CrashFlow', () => {
     expect(f.update(1000 + RESULTS_DELAY_MS + 50, false)).toBe('none');
   });
 
-  it('a second crash start in the same run is ignored', () => {
+  it('a second crash start while the camera is still on the first ragdoll is ignored', () => {
     const f = new CrashFlow();
     f.start('drive', 0, 0, [3], 5000);
     f.start('ride', 100, 2, [9], 6000);
     expect(f.source).toBe('drive');
     expect(f.runMs).toBe(5000);
+  });
+
+  it('crashed driver rides, then the host crashes: the camera and the menu again, still crashed', () => {
+    const f = new CrashFlow();
+    f.start('drive', 0, 0, [3], 5000, 1);
+    f.update(CRASH_MENU_DELAY_MS, true);
+    f.leaveCamera(); // took a seat in car 4
+    f.start('ride', 20_000, 2, [7, 8], 21_000, 4);
+    expect(f.phase).toBe('ragdoll');
+    expect(f.source).toBe('ride');
+    expect([f.seat, f.car, f.runMs, f.ragdollId]).toEqual([2, 4, 21_000, -1]);
+    expect(f.cameraOnRagdoll).toBe(true);
+    expect(f.crashed).toBe(true);
+    expect(f.update(20_000 + CRASH_MENU_DELAY_MS - 1, true)).toBe('none');
+    expect(f.update(20_000 + CRASH_MENU_DELAY_MS, true)).toBe('openMenu');
+  });
+
+  it('a rider ejected a second time (third car) gets the flow again too; a drive start never restarts it', () => {
+    const f = new CrashFlow();
+    f.start('ride', 0, 1, [3], 5000, 2);
+    f.leaveCamera();
+    f.start('drive', 100, 0, [4], 6000, 1);
+    expect(f.phase).toBe('watching');
+    f.start('ride', 200, 3, [5], 7000, 6);
+    expect([f.phase, f.car]).toEqual(['ragdoll', 6]);
   });
 
   it('reset clears everything (restart or a new run)', () => {

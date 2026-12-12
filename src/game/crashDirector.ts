@@ -19,7 +19,8 @@ import { GhostWrecks, scheduledCarLook } from './wrecks';
 /** The room side (the session); null in solo. */
 export interface CrashNet {
   reportCrash(runMs: number, state: CrashReport): void;
-  sendClaim(id: number, runMs: number, state: BodyState): void;
+  /** False when the connection can't take it now (the claim stays pending); true once handled. */
+  sendClaim(id: number, runMs: number, state: BodyState): boolean;
 }
 
 /** What the player sees and hears (game.ts: E's shake, windshield and glass, the impact sound, ragdoll colours). */
@@ -79,7 +80,7 @@ export class CrashDirector {
   private now = 0;
   private readonly onCrash = (rec: CrashEventRecord): void => this.remoteCrash(rec);
   private readonly onClaim = (rec: ClaimEventRecord): void => this.remoteClaim(rec);
-  private readonly sendClaim = (id: number, runMs: number, state: BodyState): void => this.ctx?.net?.sendClaim(id, runMs, state);
+  private readonly sendClaim = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendClaim(id, runMs, state) ?? false;
 
   constructor(private readonly sim: CrashSim, private readonly feedback: CrashFeedback) {}
 
@@ -89,17 +90,20 @@ export class CrashDirector {
   afterStep(nowMs: number, ctx: DirectorContext, stepRunMs = Number.NaN): void {
     const sim = this.sim;
     this.ctx = ctx;
+    const crash = sim.crash();
+    const crashing = crash !== null && !this.flow.crashed;
     if (ctx.net) {
       const n = sim.newHitCount();
       for (let i = 0; i < n; i++) {
         const hit = sim.newHit(i);
         this.claims.queue(hit.id, stepRunMs, hit.state);
       }
-      this.claims.flush(nowMs, this.sendClaim);
+      // On the crash step every waiting claim goes out first, window or not: the room takes no claims
+      // from a car that crashed.
+      this.claims.flush(nowMs, this.sendClaim, crashing);
     }
     const dv = sim.hardHit();
-    const crash = sim.crash();
-    if (crash && !this.flow.crashed) {
+    if (crashing) {
       this.ownCrash(nowMs, ctx, crash.runMs, crash);
     } else if (dv > 0) {
       this.feedback.hardHit(dv);

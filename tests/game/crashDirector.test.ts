@@ -63,7 +63,10 @@ const drawn = new Map<number, WorldPose>();
 
 const net: CrashNet = {
   reportCrash: (runMs, state) => sent.push(`crash ${runMs} ${state.pz}`),
-  sendClaim: (id, runMs) => sent.push(`claim ${id} ${runMs}`),
+  sendClaim: (id, runMs) => {
+    sent.push(`claim ${id} ${runMs}`);
+    return true;
+  },
 };
 const fb: CrashFeedback = {
   hardHit: (dv) => feedback.push(`hit ${dv}`),
@@ -155,6 +158,18 @@ describe('own crash', () => {
     expect(sent).toEqual(['claim 31 7000', 'crash 7000 900']);
   });
 
+  it('the crash step sends every waiting claim before the crash, even with the pacing window full', () => {
+    sim.hits = [1, 2, 3, 4, 5, 6].map((id) => ({ id, state: body() }));
+    director.afterStep(0, ctx(), 6000);
+    expect(sent).toHaveLength(4); // paced at CLAIM_SEND_PER_SECOND
+    sim.hits = [{ id: 7, state: body() }];
+    sim.crashState = { ...report(), runMs: 6016 };
+    director.afterStep(16, ctx(), 6016);
+    expect(sent).toEqual([
+      'claim 1 6000', 'claim 2 6000', 'claim 3 6000', 'claim 4 6000', 'claim 5 6000', 'claim 6 6000', 'claim 7 6016', 'crash 6016 900',
+    ]);
+  });
+
   it('solo hits are not claimed (there is no room)', () => {
     sim.hits = [{ id: 31, state: body() }];
     director.afterStep(0, ctx({ solo: true, net: null, events: null }), 100);
@@ -195,6 +210,21 @@ describe('remote crashes on the timeline', () => {
     director.frame(516, 8116, ctx({ you: 1 }));
     expect(director.flow.ragdollId).toBe(1); // the seat-3 ragdoll (spawned first)
     expect(director.frame(500 + CRASH_MENU_DELAY_MS, 9000, ctx({ you: 1 }))).toBe('openMenu');
+  });
+
+  it('crashed driver rides, then the host crashes: the ragdoll camera and the crash menu again', () => {
+    sim.crashState = { ...report(), runMs: 5000 };
+    director.afterStep(0, ctx({ you: 1 }));
+    director.frame(CRASH_MENU_DELAY_MS, 5100, ctx({ you: 1 }));
+    director.leaveCamera(); // rides with driver 4 in seat 2
+    pushCrash(4, 20_000, [4, 1], [0, 2]);
+    director.frame(10_000, 20_000, ctx({ you: 1 }));
+    expect(director.flow.source).toBe('ride');
+    expect(director.flow.cameraOnRagdoll).toBe(true);
+    expect(director.flow.crashed).toBe(true);
+    director.frame(10_016, 20_016, ctx({ you: 1 }));
+    expect(director.flow.ragdollId).toBeGreaterThan(0);
+    expect(director.frame(10_000 + CRASH_MENU_DELAY_MS, 23_000, ctx({ you: 1 }))).toBe('openMenu');
   });
 
   it('a rider whose ragdoll could not spawn still gets the menu (camera stays on the wreck)', () => {
