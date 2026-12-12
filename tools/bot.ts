@@ -68,6 +68,8 @@ export const LONG_HIDE_MS = 2000;
 export const EXCLUDE_FRAMES = 3;
 /** The bot sends its own head frames only if the game's session has sent none for this long. */
 const SESSION_HEAD_QUIET_MS = 1000;
+/** A car state stamped further than this behind the sender's run clock is counted (BotMetrics.backdated). */
+export const BACKDATED_MS = 1000;
 
 /** Network factories, injectable so the bot can be tested against fakes. */
 export interface BotDeps {
@@ -547,6 +549,16 @@ export class Bot {
         this.metrics.sent++;
         Object.assign(this.lastSent, rec);
         this.hasLastSent = true;
+        // A frame must carry the run time of its pose: one stamped far behind the run clock reaches
+        // the others as an old sample with a new position.
+        const behind = (this.session?.runMs() ?? Number.NaN) - rec.runMs;
+        if (behind > BACKDATED_MS) {
+          if (this.metrics.backdated === 0) {
+            this.log(`sent a car state stamped ${behind.toFixed(0)} ms behind the run clock (run time ${rec.runMs} ms)`);
+          }
+          this.metrics.backdated++;
+          if (behind > this.metrics.backdatedMs) this.metrics.backdatedMs = behind;
+        }
       },
       () => { this.sessionHeadAt = this.opts.localNow(); },
     );
@@ -795,7 +807,14 @@ export class Bot {
         m.exclude(pose, t, now);
         continue;
       }
+      const over = m.overLimit;
       m.observe(pose, t, run.runId, true, now);
+      if (m.overLimit > over && m.overLimit <= 3) {
+        const v = this.view;
+        this.log(`playback: car ${slot} moved ${m.maxResidual.toFixed(2)} m beyond its motion at ${t.toFixed(0)} ms (present `
+          + `${present.toFixed(0)} ms, delay ${v.delayMs.toFixed(0)} ms, newest sample ${v.newestMs[slot]} ms, last silence `
+          + `${v.gapFrom[slot]}-${v.gapTo[slot]} ms, ${pose.stale ? 'stale' : 'fresh'})`);
+      }
       if (slot === hostCar && present >= 0) {
         const truth = this.opts.truth?.(slot) ?? null;
         if (truth && truth.at(run.runId, t, this.truthPos)) {

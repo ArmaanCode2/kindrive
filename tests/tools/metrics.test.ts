@@ -196,7 +196,7 @@ describe('PoseHistory (driver ground truth)', () => {
     expect(h.at(5, 500, out)).toBe(false); // another run
   });
 
-  it('keeps only the last 1024 records, and starts afresh on a new run or when run time does not increase', () => {
+  it('keeps only the last 1024 records, and starts afresh on a new run or when run time jumps back', () => {
     const h = new PoseHistory();
     for (let i = 0; i < 2000; i++) h.record(1, i * 10, 0, 0, i);
     expect(h.size).toBe(1024);
@@ -204,10 +204,22 @@ describe('PoseHistory (driver ground truth)', () => {
     expect(h.at(1, 500, out)).toBe(false);
     expect(h.at(1, 19_000, out)).toBe(true);
     expect(out.z).toBeCloseTo(1900, 9);
-    h.record(1, 100, 0, 0, 0); // run time went back (a restore, or a new run's countdown)
+    h.record(1, 100, 0, 0, 0); // run time went far back
     expect(h.size).toBe(1);
     h.record(2, 200, 0, 0, 0);
     expect(h.runId).toBe(2);
     expect(h.size).toBe(1);
+  });
+
+  it('skips a frame whose run time did not advance (no physics step that frame, or a small slew back)', () => {
+    const h = new PoseHistory();
+    h.record(1, 1000, 0, 0, 40);
+    h.record(1, 1000, 0, 0, 40); // a frame without a step
+    h.record(1, 998.5, 0, 0, 40); // the clock slewed back 1.5 ms
+    h.record(1, 1016.7, 0, 0, 40.668);
+    expect(h.size).toBe(2);
+    const out = { x: 0, y: 0, z: 0 };
+    expect(h.at(1, 1008.35, out)).toBe(true);
+    expect(out.z).toBeCloseTo(40.334, 6);
   });
 });
