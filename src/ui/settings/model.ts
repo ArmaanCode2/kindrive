@@ -1,0 +1,271 @@
+// The settings dialog as data: sections, their controls and how each maps to GameSettings. No DOM here
+// (index.ts builds the dialog from it), so the mappings are unit-tested in Node.
+//
+// Sliders work in whole "slider units" (percent, or degrees) so the browser's step snapping never
+// meets floating-point fractions; scale converts to the stored value (0.85 <-> 85).
+import type { GameSettings, SettingsPatch } from '../../game/settings';
+
+type S = Readonly<GameSettings>;
+
+export interface SliderSpec {
+  kind: 'slider';
+  id: string;
+  label: string;
+  hint: string;
+  /** Range and step in slider units. */
+  min: number;
+  max: number;
+  step: number;
+  /** Slider units per stored unit: 100 for fractions shown as percent, 1 for degrees. */
+  scale: number;
+  unit: 'percent' | 'degrees';
+  get(s: S): number;
+  patch(value: number): SettingsPatch;
+}
+
+export interface ChoiceSpec {
+  kind: 'choice';
+  id: string;
+  label: string;
+  hint: string;
+  options: readonly { value: string; label: string }[];
+  /** The current choice as the option value string. */
+  get(s: S): string;
+  /** Stored through SettingsStore.update, whose validation rejects anything not offered. */
+  patch(value: string): SettingsPatch;
+}
+
+export interface ToggleSpec {
+  kind: 'toggle';
+  id: string;
+  label: string;
+  hint: string;
+  get(s: S): boolean;
+  patch(on: boolean): SettingsPatch;
+}
+
+export interface KeyListSpec {
+  kind: 'keys';
+  id: string;
+  groups: readonly { title: string; rows: readonly { keys: readonly string[]; action: string }[] }[];
+}
+
+export type ControlSpec = SliderSpec | ChoiceSpec | ToggleSpec | KeyListSpec;
+
+export interface SectionSpec {
+  id: 'graphics' | 'controls' | 'camera' | 'display' | 'audio';
+  title: string;
+  /** Shown above the controls; for a disabled section it says why. */
+  note?: string;
+  disabled?: boolean;
+  controls: readonly ControlSpec[];
+}
+
+export function valueToSlider(spec: SliderSpec, value: number): number {
+  return Math.min(spec.max, Math.max(spec.min, Math.round(value * spec.scale)));
+}
+
+export function sliderToValue(spec: SliderSpec, units: number): number {
+  return units / spec.scale;
+}
+
+/** Visible text next to a slider: "85%", "+5°", "−5°", "0°". */
+export function formatSlider(spec: SliderSpec, units: number): string {
+  if (spec.unit === 'percent') return `${units}%`;
+  return units > 0 ? `+${units}°` : units < 0 ? `−${-units}°` : '0°';
+}
+
+/** What a screen reader says for a slider value (aria-valuetext). */
+export function sliderValueText(spec: SliderSpec, units: number): string {
+  if (spec.unit === 'percent') return `${units} percent`;
+  return units > 0 ? `plus ${units} degrees` : units < 0 ? `minus ${-units} degrees` : '0 degrees';
+}
+
+const percent = (
+  id: string, label: string, hint: string, min: number, max: number, step: number,
+  get: (s: S) => number, patch: (v: number) => SettingsPatch,
+): SliderSpec => ({ kind: 'slider', id, label, hint, min, max, step, scale: 100, unit: 'percent', get, patch });
+
+const volume = (key: keyof GameSettings['audio'], label: string): SliderSpec =>
+  percent(`audio-${key}`, label, '', 0, 100, 5, (s) => s.audio[key], (v) => ({ audio: { [key]: v } }));
+
+export const SECTIONS: readonly SectionSpec[] = [
+  {
+    id: 'graphics',
+    title: 'Graphics',
+    controls: [
+      {
+        kind: 'choice', id: 'tier', label: 'Quality',
+        hint: 'Auto picks from a short graphics check at start-up and steps down if frames run slow. F4 cycles this while driving.',
+        options: [
+          { value: 'auto', label: 'Auto' }, { value: 'low', label: 'Low' },
+          { value: 'mid', label: 'Mid' }, { value: 'high', label: 'High' },
+        ],
+        get: (s) => s.graphics.tier,
+        patch: (v) => ({ graphics: { tier: v as GameSettings['graphics']['tier'] } }),
+      },
+      percent(
+        'render-scale', 'Maximum resolution',
+        'Upper limit for the internal resolution. The game also lowers it by itself when frames run slow.',
+        50, 100, 5, (s) => s.graphics.renderScaleCap, (v) => ({ graphics: { renderScaleCap: v } }),
+      ),
+      {
+        kind: 'toggle', id: 'shadows', label: 'Shadows',
+        hint: 'Sharp shadows under cars and trees. Low quality never draws them.',
+        get: (s) => s.graphics.shadows,
+        patch: (on) => ({ graphics: { shadows: on } }),
+      },
+      {
+        kind: 'choice', id: 'view-distance', label: 'View distance',
+        hint: 'Far shows more road ahead but costs frame rate.',
+        options: [{ value: 'near', label: 'Near' }, { value: 'normal', label: 'Normal' }, { value: 'far', label: 'Far' }],
+        get: (s) => s.graphics.viewDistance,
+        patch: (v) => ({ graphics: { viewDistance: v as GameSettings['graphics']['viewDistance'] } }),
+      },
+      {
+        kind: 'choice', id: 'fps-cap', label: 'Frame-rate cap',
+        hint: 'Quality default is 30 fps on Low and 60 fps on Mid and High.',
+        options: [{ value: '0', label: 'Quality default' }, { value: '30', label: '30 fps' }, { value: '60', label: '60 fps' }],
+        get: (s) => String(s.graphics.fpsCap),
+        patch: (v) => ({ graphics: { fpsCap: Number(v) as GameSettings['graphics']['fpsCap'] } }),
+      },
+    ],
+  },
+  {
+    id: 'controls',
+    title: 'Controls',
+    controls: [
+      percent(
+        'steering', 'Steering sensitivity',
+        'How fast the wheel turns with the keys, and how much a small stick movement steers.',
+        50, 150, 5, (s) => s.controls.steeringSensitivity, (v) => ({ controls: { steeringSensitivity: v } }),
+      ),
+      percent(
+        'deadzone', 'Gamepad dead zone',
+        'Stick movement ignored around the centre. Raise it if the car steers by itself with the stick let go.',
+        0, 30, 1, (s) => s.controls.gamepadDeadzone, (v) => ({ controls: { gamepadDeadzone: v } }),
+      ),
+      {
+        kind: 'toggle', id: 'invert-look', label: 'Invert vertical look',
+        hint: 'Moving the mouse or right stick up looks down.',
+        get: (s) => s.controls.invertLook,
+        patch: (on) => ({ controls: { invertLook: on } }),
+      },
+      {
+        kind: 'keys', id: 'keys',
+        groups: [
+          {
+            title: 'Keyboard and mouse',
+            rows: [
+              { keys: ['W', 'Up'], action: 'Accelerate' },
+              { keys: ['S', 'Down'], action: 'Brake, reverse when stopped' },
+              { keys: ['A', 'D', 'Left', 'Right'], action: 'Steer' },
+              { keys: ['Space'], action: 'Handbrake' },
+              { keys: ['C'], action: 'Change camera' },
+              { keys: ['R'], action: 'Restart (solo) or vote to restart (room)' },
+              { keys: ['Right mouse'], action: 'Hold to look around' },
+              { keys: ['H'], action: 'Horn' },
+              { keys: ['G'], action: 'Hazard lights' },
+              { keys: ['[', ']'], action: 'Previous or next driver while spectating' },
+              { keys: ['Esc'], action: 'Close this dialog; in a run, riding and spectating options' },
+              { keys: ['F3'], action: 'Performance stats' },
+              { keys: ['F4'], action: 'Cycle graphics quality' },
+            ],
+          },
+          {
+            title: 'Gamepad',
+            rows: [
+              { keys: ['Left stick'], action: 'Steer' },
+              { keys: ['RT'], action: 'Accelerate' },
+              { keys: ['LT'], action: 'Brake, reverse when stopped' },
+              { keys: ['A'], action: 'Handbrake' },
+              { keys: ['Y'], action: 'Change camera' },
+              { keys: ['Back'], action: 'Restart' },
+              { keys: ['Right stick'], action: 'Look around' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'camera',
+    title: 'Camera',
+    controls: [
+      {
+        kind: 'choice', id: 'default-view', label: 'Default view',
+        hint: 'The view each run starts in. C switches views while driving.',
+        options: [{ value: 'chase', label: 'Chase' }, { value: 'cockpit', label: 'Cockpit' }, { value: 'wide', label: 'Wide' }],
+        get: (s) => s.camera.defaultView,
+        patch: (v) => ({ camera: { defaultView: v as GameSettings['camera']['defaultView'] } }),
+      },
+      {
+        kind: 'slider', id: 'fov', label: 'Field of view',
+        hint: 'Added to every camera\'s view angle. Wider shows more road and feels faster.',
+        min: -10, max: 15, step: 1, scale: 1, unit: 'degrees',
+        get: (s) => s.camera.fovOffset,
+        patch: (v) => ({ camera: { fovOffset: v } }),
+      },
+      percent(
+        'look-speed', 'Look sensitivity',
+        'Free-look speed when you hold the right mouse button.',
+        25, 300, 5, (s) => s.camera.mouseSensitivity, (v) => ({ camera: { mouseSensitivity: v } }),
+      ),
+    ],
+  },
+  {
+    id: 'display',
+    title: 'Display',
+    controls: [
+      {
+        kind: 'choice', id: 'units', label: 'Speed units',
+        hint: 'For the speedometer and the cockpit display.',
+        options: [{ value: 'kmh', label: 'km/h' }, { value: 'mph', label: 'mph' }],
+        get: (s) => s.display.units,
+        patch: (v) => ({ display: { units: v as GameSettings['display']['units'] } }),
+      },
+      {
+        kind: 'toggle', id: 'show-hud', label: 'Show HUD',
+        hint: 'The speed and distance panel in the corner.',
+        get: (s) => s.display.showHud,
+        patch: (on) => ({ display: { showHud: on } }),
+      },
+      {
+        kind: 'toggle', id: 'show-hints', label: 'Show control hints',
+        hint: 'The line of key reminders under the speed.',
+        get: (s) => s.display.showHints,
+        patch: (on) => ({ display: { showHints: on } }),
+      },
+    ],
+  },
+  {
+    id: 'audio',
+    title: 'Audio',
+    note: 'Sound arrives in a later update.',
+    disabled: true,
+    controls: [
+      volume('master', 'Master volume'),
+      volume('engine', 'Engine'),
+      volume('effects', 'Effects'),
+      volume('ui', 'Interface'),
+    ],
+  },
+];
+
+/**
+ * Outline of an n-toothed gear centred in a 24 x 24 icon: straight tooth flanks, flat tops, arcs
+ * between the teeth. Drawn with stroke (index.ts adds the hole in the middle).
+ */
+export function gearPath(teeth = 8, outer = 10.5, inner = 7.6, cx = 12, cy = 12): string {
+  const pitch = (Math.PI * 2) / teeth;
+  const top = pitch * 0.2; // half-width of a tooth's flat top, in radians
+  const base = pitch * 0.3; // half-width at its root
+  const pt = (r: number, a: number) => `${(cx + r * Math.sin(a)).toFixed(2)} ${(cy - r * Math.cos(a)).toFixed(2)}`;
+  let d = '';
+  for (let i = 0; i < teeth; i++) {
+    const a = i * pitch;
+    d += `${i === 0 ? 'M' : 'L'}${pt(inner, a - base)} L${pt(outer, a - top)} L${pt(outer, a + top)} L${pt(inner, a + base)} `;
+    d += `A${inner} ${inner} 0 0 1 ${pt(inner, a + pitch - base)} `;
+  }
+  return `${d}Z`;
+}
