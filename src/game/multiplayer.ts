@@ -641,17 +641,19 @@ export class MultiplayerSession {
   }
 
   /**
-   * The room went from a run back to the lobby: a viewer keeps watching that run for RESULTS_DELAY_MS (same
-   * timeline, camera target and trackers) and the results come after. A new run or a failure ends it.
+   * The room went from a run back to the lobby: everyone keeps watching that run for RESULTS_DELAY_MS
+   * (same timeline, camera target and trackers) and the results come after. That includes the last driver,
+   * whose crash (or leaving) and the run's end arrive in one snapshot: they still see their own car. A new
+   * run or a failure ends it.
    */
   private trackRunEnd(prev: LobbyState, next: LobbyState, prevMode: ViewMode): void {
     const run = prev.room?.phase === 'running' ? prev.room.run : null;
     if (run && next.room?.phase === 'lobby') {
       this.endedRunId = run.runId;
-      if (!next.failure && (prevMode === 'ride' || prevMode === 'spectate')) {
+      if (!next.failure && prevMode !== 'none') {
         // What was on screen in the last running snapshot (the lobby one no longer says).
         const seat = prevMode === 'ride' ? findPlayer(prev.room, prev.you)?.seat ?? null : null;
-        const watched = seat ? seat.car : this.target.target;
+        const watched = seat ? seat.car : prevMode === 'drive' ? prev.you : this.target.target;
         this.epilogue = { run, until: this.localNow() + RESULTS_DELAY_MS, mode: prevMode, watched, seat: seat ? seat.seat : 0 };
       }
     }
@@ -692,8 +694,8 @@ export class MultiplayerSession {
   }
 
   private onEvent(msg: Extract<ServerMessage, { t: 'event' }>): void {
-    const room = this.state.room;
-    const run = room?.phase === 'running' ? room.run : null;
+    // The running run, or the one in its epilogue (an event sent just before the run's end still counts).
+    const run = this.timelineRun();
     // Events carry no run id: anything stamped before this run's t0 belongs to an earlier run.
     if (!run || msg.at < run.t0) return;
     switch (msg.kind) {
@@ -920,7 +922,7 @@ export class MultiplayerSession {
    */
   private sendHead(now: number): void {
     const conn = this.conn;
-    if (!conn || conn.state !== 'open' || (this.mode !== 'drive' && this.mode !== 'ride')) {
+    if (!conn || conn.state !== 'open' || (this.mode !== 'drive' && this.mode !== 'ride') || this.epilogue) {
       this.forgetHeadSent();
       return;
     }

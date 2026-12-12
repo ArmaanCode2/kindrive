@@ -132,7 +132,7 @@ export class CrashDirector {
     for (let i = 0; i < ctx.ownSeats.length; i++) seats.push(ctx.ownSeats[i]);
     if (seats.length === 0) seats.push(0);
     const ids = this.sim.ejectOccupants(crash, ejectSeed(ctx.runSeed, ctx.you, runMs), seats);
-    this.flow.start(ctx.solo ? 'solo' : 'drive', nowMs, 0, ids, runMs);
+    this.flow.start(ctx.solo ? 'solo' : 'drive', nowMs, 0, ids, runMs, ctx.you);
     if (ctx.solo) this.soloDistance = Math.max(0, crash.pz - RUN_START_Z);
     this.claims.dropPending(); // the room takes no claims from a car that is out
     ctx.net?.reportCrash(runMs, crash);
@@ -151,7 +151,7 @@ export class CrashDirector {
     }
     const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats);
     this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, ctx.lastDrawnPose(rec.car, this.from) ? this.from : null);
-    if (mySeat >= 0) this.flow.start('ride', this.now, mySeat, ids, rec.runMs);
+    if (mySeat >= 0) this.flow.start('ride', this.now, mySeat, ids, rec.runMs, rec.car);
     this.feedback.remoteCrash(rec.car);
   }
 
