@@ -14,11 +14,20 @@
 // playback time, and the floating origin follows the watched car (Simulation.restoreCar) so render
 // coordinates stay small. People sit in every occupied seat of every player car (CabinRenderer in the
 // world pass; the car the camera is in, in the cockpit pass).
+//
+// P4 crashes (crashDirector.ts decides, this file draws): after each own physics step the director reads
+// claims, hard hits and our crash; once a frame it plays remote crashes and claims on our timeline. A
+// crash puts the camera on your ragdoll (CrashRender: E's ragdoll camera, or a chase of the pelvis until
+// it lands), then the crash menu (multiplayer, via onCrashMenu) or your result (solo, via onSoloResult).
+// Other players' wrecks are faded cars on our timeline (ghost wrecks), claimed traffic cars leave the
+// drawn schedule and coast as ghosts. Viewers host ragdolls around the watched car (B's hostRagdolls, which
+// then owns the floating origin) and step only them. When the run on screen ends, the crash scene is
+// cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
 import { InputManager } from '../input/input';
-import { MAX_PLAYERS, type RoomSnapshot } from '../net/protocol';
+import { MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type RoomSnapshot, type RunResult } from '../net/protocol';
 import { PHYSICS_DT } from '../physics/physics';
 import { seatEye } from '../render/avatar';
 import { CabinRenderer, hazardLit } from '../render/cabins';
@@ -38,20 +47,33 @@ import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
 import { findPlayer, SEAT_NAMES } from '../ui/lobbyState';
 import { PerfOverlay } from '../ui/perfOverlay';
+import { soloResult } from '../ui/results';
 import { RunHud } from '../ui/runHud';
 import { RunKeys } from '../ui/runKeys';
 import { ChunkManager } from '../world/chunks';
 import { countdownLabel } from './carState';
+import { CrashDirector, type DirectorContext } from './crashDirector';
+import { newWorldPose, SimulationCrashApi, type CrashRender, type SimCrash, type WorldPose } from './crashPorts';
+import { createFallbackCrashRender } from './crashRenderFallback';
 import { HornAudio, hornGain } from './hornAudio';
+import { ImpactAudio } from './impactAudio';
 import { headFromLook, scaleLook, type HeadAngles } from './look';
 import type { MultiplayerSession, RunHost } from './multiplayer';
 import type { GameSettings, SpeedUnits, ViewDistance } from './settings';
 import { BODY_ORIGIN_HEIGHT, MAX_STEPS_PER_FRAME, REBASE_DISTANCE, Simulation, START_Z, type SimInput } from './simulation';
+import type { Pose, SimSnapshot } from './snapshot';
+import type { WreckModel } from './wrecks';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
 const MULTI_HINT = 'W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu';
 const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look · R vote to restart · Esc run menu';
+const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
+const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
+/** Ragdoll caps (plan 5.5): Low tier 4, the others 8. */
+const RAGDOLL_CAP_LOW = 4;
+const RAGDOLL_CAP = 8;
+const ZERO = new THREE.Vector3();
 /** Faded other-player cars: stale connection or ghost. */
 const FADED_OPACITY = 0.35;
 const ENERGY_HINT = 'The browser is limiting the frame rate (Energy Saver or battery saver). Plug in or turn it off for smoother play.';
@@ -86,6 +108,15 @@ export class Game {
   readonly gpuTimer: GpuTimer;
   readonly perf: PerfOverlay;
   readonly horn = new HornAudio();
+  readonly impact = new ImpactAudio(() => this.horn.context);
+  /** B's crash, ragdoll and claim API on this simulation (adapter: crashPorts.ts). */
+  readonly crashSim: SimulationCrashApi;
+  /** P4: our crash, remote crashes and claims, the crash flow. */
+  readonly crash: CrashDirector;
+  /** The crash menu is due (multiplayer): App opens the run menu with the crash wording. */
+  onCrashMenu: (kind: 'driver' | 'rider') => void = () => {};
+  /** Solo: show your result after your crash (null: hide it again). */
+  onSoloResult: (result: RunResult | null) => void = () => {};
   tier: Tier;
   tierSource: TierSource = 'auto';
   /** Debug: pin the internal render height (e.g. 720 for the P1 exit check); disables the governor. */
@@ -125,6 +156,35 @@ export class Game {
   private viewerCar = -2;
   private viewerHold = false;
   private viewerRoom: RoomSnapshot | null = null;
+  // ---- P4 crash scene
+  /**
+   * Workstream E's render pieces (shake, windshield, ragdoll view and camera, ghost-wreck model and view).
+   * MERGE: replace the fallback with an object built from E's exports (see crashPorts.ts CrashRender).
+   */
+  private readonly crashRender: CrashRender = createFallbackCrashRender();
+  /** One context object for the director, updated every frame. */
+  private readonly dctx: DirectorContext;
+  private readonly ownSeats: number[] = [0];
+  private readonly roadY = (z: number): number => this.sim.road.elevation(z);
+  private readonly wreckModel: WreckModel = (s, t, out) => this.crashRender.ghostWreckPose(s, t, this.roadY, out);
+  private readonly wreckPose = newWorldPose();
+  private readonly ghostPose = newWorldPose();
+  /** Where each player car was drawn last frame (world coordinates), for the 100 ms wreck blend. */
+  private readonly drawnPoses: WorldPose[] = [];
+  private readonly drawnValid: boolean[] = [];
+  /** Viewers: B hosts ragdolls around the watched car (and then owns the floating origin). */
+  private hostingRagdolls = false;
+  /** Our car crashed or was handed to ragdoll hosting: it goes back to its spawn slot when the run is over. */
+  private carDirty = false;
+  /** Run whose crash scene is on screen (-1: none); when it changes the scene is cleared. */
+  private sceneRunId = -1;
+  private windshield: 0 | 1 | 2 = 0;
+  /** The pelvis-chase fallback switched the rig out of this mode (restored after the ragdoll camera). */
+  private ragdollCamFrom: CameraMode | null = null;
+  private ragdollCamOn = false;
+  private soloResultShown = false;
+  /** debugCrash() wrote snapshot.crash itself (cleared on restart; B clears its own). */
+  private debugCrashSet = false;
 
   private readonly roadTexture: THREE.Texture;
   private readonly simInput: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: false };
@@ -157,6 +217,21 @@ export class Game {
     this.tier = tierWithOptions(TIERS[tierName], this.gfx);
     this.pacer = new FramePacer(this.tier.targetFps);
     this.sim = new Simulation(seed);
+    this.crashSim = new SimulationCrashApi(this.sim);
+    this.crash = new CrashDirector(this.crashSim, {
+      hardHit: (dv) => this.onHardHit(dv),
+      ownCrash: (state) => this.onOwnCrash(state),
+      remoteCrash: (car) => this.onRemoteCrash(car),
+    });
+    this.dctx = {
+      solo: true, you: 0, runSeed: 0, runActive: false, ownSeats: this.ownSeats, net: null, events: null,
+      lastDrawnPose: (slot, out) => this.lastDrawnPose(slot, out),
+    };
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      this.drawnPoses.push(newWorldPose());
+      this.drawnValid.push(false);
+    }
+    this.crashSim.setRagdollCap(this.tier.name === 'low' ? RAGDOLL_CAP_LOW : RAGDOLL_CAP);
     this.ctx = createScene(renderer, this.tier);
     renderer.info.autoReset = false; // count draw calls across all passes (shadow, mirror, world, cockpit)
     const shadows = this.tier.shadowMapSize > 0;
@@ -227,8 +302,11 @@ export class Game {
   /** Hand the run to a multiplayer session (it calls back through `runHost`). */
   enterMultiplayer(session: MultiplayerSession): void {
     this.leaveSession();
+    // A solo wreck (and its ragdoll) does not follow us into the room.
+    if (this.carDirty || this.crash.flow.crashed) this.restartRun();
     this.modeName = 'multi';
     this.session = session;
+    this.sceneRunId = -1;
     session.onHorn = (car) => this.playHorn(car);
     this.rig.setMode(this.defaultView);
     // Shared traffic must match every other player's: no debug density override in a room.
@@ -240,6 +318,7 @@ export class Game {
     this.sim.restartRun(seed, slot);
     this.carView.setBodyColor(slotColor(slot));
     this.afterRestart();
+    this.resetCrashScene();
   }
 
   private leaveSession(): void {
@@ -301,6 +380,7 @@ export class Game {
       this.roadTexture.needsUpdate = true; // a texture re-upload: only when filtering actually changed
     }
     this.rig.camera.far = this.tier.drawDistance + 60;
+    this.crashSim.setRagdollCap(this.tier.name === 'low' ? RAGDOLL_CAP_LOW : RAGDOLL_CAP);
     this.mirror.setTier(this.tier);
     this.cockpit.setMirrorTexture(this.mirror.texture);
     this.governor.setTier(this.tier, { keepScale: sameTier });
@@ -330,9 +410,51 @@ export class Game {
     this.applyTierWith(this.tier.name, this.tierSource, true);
   }
 
-  /** The player's input drives a car right now (solo, or driving in a room): what frame() gives controls to. */
+  /**
+   * The player's input drives a car right now (solo, or driving in a room): what frame() gives controls to.
+   * Never after your crash: the crashed player does not drive again that run.
+   */
   get controllingCar(): boolean {
-    return this.modeName === 'solo' || (this.session !== null && this.session.driving);
+    return (this.modeName === 'solo' || (this.session !== null && this.session.driving)) && !this.crash.flow.crashed;
+  }
+
+  get speedUnits(): SpeedUnits {
+    return this.units;
+  }
+
+  /** The camera belongs to your ragdoll (App: the run menu waits for the crash menu). */
+  get crashCameraActive(): boolean {
+    return this.crash.flow.cameraOnRagdoll;
+  }
+
+  /** The run menu opened during the ragdoll camera (Esc before the crash menu was due). */
+  crashMenuOpened(): void {
+    this.crash.flow.menuOpened();
+  }
+
+  /** Multiplayer: the player closed the crash menu or picked a seat or spectating: the normal camera again. */
+  leaveCrashCamera(): void {
+    if (this.modeName !== 'multi' || !this.crash.flow.cameraOnRagdoll) return;
+    this.crash.leaveCamera();
+    this.leaveRagdollCamera();
+  }
+
+  /**
+   * Debug and browser checks: a hard crash of our own car on the next step, written where B's detector
+   * writes it (snapshot.crash). Only before B is merged; B's snapshot fill would overwrite it.
+   */
+  debugCrash(): boolean {
+    if (!this.controllingCar) return false;
+    const s = this.sim.snapshot as SimSnapshot & { crash?: SimCrash | null };
+    if (s.crash) return false;
+    const p = s.carCurr, v = s.velocity, w = s.angularVelocity;
+    const fx = 2 * (p.qx * p.qz + p.qw * p.qy), fy = 2 * (p.qy * p.qz - p.qw * p.qx), fz = 1 - 2 * (p.qx * p.qx + p.qy * p.qy);
+    s.crash = {
+      px: p.x, py: p.y, pz: p.z + s.originZ, qx: p.qx, qy: p.qy, qz: p.qz, qw: p.qw,
+      vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z, dx: fx, dy: fy, dz: fz, runMs: s.runTime * 1000,
+    };
+    this.debugCrashSet = true;
+    return true;
   }
 
   /** Settings: the highest render scale the governor may use (0.5..1). */
@@ -359,6 +481,7 @@ export class Game {
     this.units = s.display.units;
     this.hud.setDisplay(s.display.units, s.display.showHud, s.display.showHints);
     this.horn.volume = s.audio.master * s.audio.effects;
+    this.impact.volume = s.audio.master * s.audio.effects;
   }
 
   /**
@@ -379,6 +502,25 @@ export class Game {
     this.sim.restart();
     this.carView.setBodyColor(slotColor(0));
     this.afterRestart();
+    this.resetCrashScene();
+  }
+
+  /** A new run on screen (or a restart): no crash, wrecks, followed ragdoll, glass damage or solo result. */
+  private resetCrashScene(): void {
+    if (this.debugCrashSet) {
+      (this.sim.snapshot as SimSnapshot & { crash?: SimCrash | null }).crash = null;
+      this.debugCrashSet = false;
+    }
+    this.crash.resetRun();
+    this.leaveRagdollCamera();
+    this.setWindshield(0);
+    this.hostingRagdolls = false;
+    this.carDirty = false;
+    for (let i = 0; i < MAX_PLAYERS; i++) this.drawnValid[i] = false;
+    if (this.soloResultShown) {
+      this.soloResultShown = false;
+      this.onSoloResult(null);
+    }
   }
 
   /** The renderer's side of a new run (or a restored car): world chunks, physics stepper and camera smoothing. */
@@ -435,17 +577,34 @@ export class Game {
     }
 
     const sim = this.sim;
-    if (session) session.beforeSteps(!benchmarking);
+    const flow = this.crash.flow;
+    // A driver who just crashed keeps the present-time view on their ragdoll (their own simulation keeps
+    // stepping) until they pick a seat or spectating, or close the crash menu.
+    const localCrash = session !== null && flow.source === 'drive' && flow.cameraOnRagdoll;
+    if (session) {
+      session.localCrashView = localCrash;
+      session.beforeSteps(!benchmarking);
+      this.trackSceneRun(session);
+    }
     // Riding or spectating: no physics of our own (the world comes from the playback timeline).
     const viewing = session !== null && session.viewing;
+    this.updateCrashContext(session);
+    // Viewers host ragdolls while a crash is on its way along the timeline or ragdolls are flying.
+    this.hostingRagdolls = viewing && (session!.crashes.size > 0 || this.crashSim.ragdollCount() > 0);
+    if (this.hostingRagdolls) this.carDirty = true;
     if (!viewing) this.settleViewOrigin(); // before any step: the simulation runs on its own origin
     const plan = this.stepper.advance(frameSeconds);
     if (!viewing) {
+      // Crash detection, hits and claims for our own car: solo, driving, or the wreck right after a crash.
+      const ownCar = !benchmarking && (this.modeName === 'solo' || (session !== null && (session.driving || localCrash)));
       for (let i = 0; i < plan.steps; i++) {
         sim.step(si);
         this.physicsTimes.push(sim.lastStepMs);
+        if (ownCar) this.crash.afterStep(now, this.dctx, sim.snapshot.runTime * 1000);
       }
       if (plan.steps === 0) sim.maintain();
+    } else if (this.hostingRagdolls) {
+      for (let i = 0; i < plan.steps; i++) this.crashSim.stepRagdolls();
     }
     const shift = sim.takeShift();
     if (shift !== 0) {
@@ -477,11 +636,28 @@ export class Game {
       this.focusSpeed = snap.speed;
       this.focusSteer = snap.steer;
       this.focusWorldZ = p1.z + snap.originZ;
+      if (localCrash) {
+        // Remember where our wreck is: once we watch instead, it is drawn frozen there.
+        const w = this.wreckPose;
+        w.px = p1.x; w.py = p1.y; w.pz = p1.z + snap.originZ; w.qx = p1.qx; w.qy = p1.qy; w.qz = p1.qz; w.qw = p1.qw;
+        this.crash.wrecks.freezePlayer(session!.you, w);
+      }
     } else {
-      this.focusOnWatched(session!); // keeps the last view while the watched car has no sample
+      this.focusOnWatched(session!, now); // keeps the last view while the watched car has no sample
     }
+    // Our timeline: crashes and claims of other players take effect, the crash flow moves on.
+    const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
+    const crashEvent = benchmarking ? 'none' : this.crash.frame(now, timelineMs, this.dctx);
+    if (crashEvent === 'openMenu') this.onCrashMenu(flow.source === 'ride' ? 'rider' : 'driver');
+    else if (crashEvent === 'showResults') {
+      this.soloResultShown = true;
+      this.onSoloResult(soloResult(this.crash.soloDistance, flow.runMs));
+    }
+    // The ragdoll camera, once your ragdoll is listed (until then the camera stays on the car).
+    const pelvis = flow.cameraOnRagdoll ? this.ownPelvis() : null;
+    if (!pelvis) this.leaveRagdollCamera();
     const worldZ = this.focusWorldZ;
-    const cockpitView = this.rig.mode === 'cockpit';
+    const cockpitView = this.rig.mode === 'cockpit' && !pelvis;
     const watched = session ? session.watchedCar : -1;
 
     this.chunks.update(worldZ);
@@ -489,7 +665,8 @@ export class Game {
     this.carView.setVisible(!viewing && !cockpitView);
     // Own car drawn as a ghost while it is one in a run (paused, or just resumed); not while parked in a lobby.
     this.carView.setFaded(snap.ghost && session !== null && session.driving);
-    this.updateRemoteCars(frameSeconds, viewing && cockpitView ? watched : -1);
+    this.updateRemoteCars(frameSeconds, viewing && cockpitView ? watched : -1, viewing, timelineMs, now);
+    this.crashRender.drawRagdolls(this.crashSim, a);
     // Camera: the seat's eye in cockpit view; a spectator's cockpit turns with the target driver's head.
     seatEye(viewing ? session!.watchedSeat : 0, this.rig.eye);
     const followHead = viewing && session!.viewMode === 'spectate' && watched >= 0;
@@ -497,15 +674,28 @@ export class Game {
     this.rig.basePitch = followHead ? session!.heads[watched].pitch : 0;
     scaleLook(inp.lookX, inp.lookY, this.mouseSensitivity, this.invertLook, this.look);
     this.rig.look(this.look.x, this.look.y, inp.looking && !benchmarking, frameSeconds);
-    this.rig.update(this.pos, this.rot, this.vel, this.focusSpeed, frameSeconds);
+    if (!pelvis || !this.crashRender.followRagdoll(pelvis, frameSeconds)) {
+      if (pelvis) {
+        // No ragdoll camera yet (E): chase the pelvis with the normal rig, along the car's heading.
+        if (this.rig.mode === 'cockpit') {
+          this.ragdollCamFrom = 'cockpit';
+          this.rig.setMode('chase');
+        }
+        this.tPos.set(pelvis.x, pelvis.y, pelvis.z);
+        this.rig.update(this.tPos, this.rot, ZERO, 0, frameSeconds);
+      } else {
+        this.rig.update(this.pos, this.rot, this.vel, this.focusSpeed, frameSeconds);
+      }
+    }
     this.ctx.sky.position.copy(this.rig.camera.position);
     followWithSun(this.ctx, this.pos);
     if (viewing) {
-      // The shared schedule at the playback time (no local hits: we have no car).
-      const run = session!.state.room?.run;
-      this.drawTraffic(run ? run.seed : sim.trafficSeed, session!.playbackMs / 1000, a, false);
+      // The shared schedule at the playback time (no local hits: we have no car). The epilogue keeps the
+      // ended run's seed.
+      const seed = session!.timelineRunId >= 0 ? session!.timelineSeed : sim.trafficSeed;
+      this.drawTraffic(seed, session!.playbackMs / 1000, a, false, timelineMs);
     } else {
-      this.drawTraffic(sim.trafficSeed, tRender, a, true);
+      this.drawTraffic(sim.trafficSeed, tRender, a, true, timelineMs);
     }
     const lit = hazardLit(now);
     this.drawCabins(session, viewing, cockpitView, watched, lit);
@@ -559,6 +749,7 @@ export class Game {
 
   private hintFor(session: MultiplayerSession | null): string {
     if (this.governor.energySaverHint) return ENERGY_HINT;
+    if (this.crash.flow.cameraOnRagdoll) return this.modeName === 'solo' ? SOLO_CRASH_HINT : MULTI_CRASH_HINT;
     if (this.modeName !== 'multi' || !session) return HINT;
     const mode = session.viewMode;
     return mode === 'ride' ? RIDE_HINT : mode === 'spectate' ? WATCH_HINT : MULTI_HINT;
@@ -604,14 +795,26 @@ export class Game {
   }
 
   /**
-   * Riding or spectating: the camera follows the watched car's playback pose, the floating origin with
-   * it. Returns false (keeping the last view) while that car has no sample to show.
+   * Riding or spectating: the camera follows the watched car's playback pose (or its ghost wreck), the
+   * floating origin with it. Returns false (keeping the last view) while that car has nothing to show.
    */
-  private focusOnWatched(session: MultiplayerSession): boolean {
+  private focusOnWatched(session: MultiplayerSession, now: number): boolean {
     const id = session.watchedCar;
-    if (id < 0 || id >= MAX_PLAYERS || !session.remotes[id].visible) return false;
+    if (id < 0 || id >= MAX_PLAYERS) return false;
+    const w = this.wreckPose;
+    if (this.crash.wrecks.playerPose(id, session.timelineMs(), now, this.wreckModel, w)) {
+      this.placeViewOrigin(w.pz);
+      this.pos.set(w.px, w.py, w.pz - this.originZ);
+      this.rot.set(w.qx, w.qy, w.qz, w.qw).normalize();
+      this.vel.set(0, 0, 0);
+      this.focusSpeed = 0;
+      this.focusSteer = 0;
+      this.focusWorldZ = w.pz;
+      return true;
+    }
+    if (!session.remotes[id].visible) return false;
     const p = session.remotes[id].pose;
-    if (Math.abs(p.pz - this.originZ) > REBASE_DISTANCE) this.shiftViewOrigin(p.pz);
+    this.placeViewOrigin(p.pz);
     this.pos.set(p.px, p.py, p.pz - this.originZ);
     this.rot.set(p.qx, p.qy, p.qz, p.qw).normalize();
     this.vel.set(p.vx, p.vy, p.vz);
@@ -624,14 +827,41 @@ export class Game {
     return true;
   }
 
-  /** Other players' cars from the session's remote poses (world z -> render z). No physics bodies. */
-  private updateRemoteCars(dt: number, hiddenSlot: number): void {
+  /**
+   * Viewers: the floating origin near the watched car. While ragdolls are hosted, B's hostRagdolls moves it
+   * (with road collision and the ragdolls); otherwise the view moves it for the renderer only.
+   */
+  private placeViewOrigin(worldZ: number): void {
+    if (!this.hostingRagdolls) {
+      if (Math.abs(worldZ - this.originZ) > REBASE_DISTANCE) this.shiftViewOrigin(worldZ);
+      return;
+    }
+    const physics = this.sim.physics;
+    const before = physics.originZ;
+    this.crashSim.hostRagdolls(worldZ);
+    this.simOriginZ = null; // B owns the origin now; the car goes back to its spawn when the run is over
+    const delta = physics.originZ - before;
+    if (delta !== 0) {
+      this.chunks.rebase();
+      this.rig.shiftZ(-delta);
+    }
+  }
+
+  /**
+   * Other players' cars from the session's remote poses (world z -> render z), or their ghost wrecks once
+   * they crashed on our timeline (our own too, once we watch instead of driving it). No physics bodies.
+   */
+  private updateRemoteCars(dt: number, hiddenSlot: number, viewing: boolean, timelineMs: number, now: number): void {
     const session = this.session;
     const originZ = this.originZ;
+    const wrecks = this.crash.wrecks;
+    const me = session ? session.you : -1;
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       let view = this.remoteViews[slot];
       const r = session ? session.remotes[slot] : null;
-      if (!r || !r.visible || slot === hiddenSlot) {
+      const wreck = session !== null && (slot !== me || viewing) && wrecks.playerPose(slot, timelineMs, now, this.wreckModel, this.wreckPose);
+      this.drawnValid[slot] = false;
+      if ((!wreck && (!r || !r.visible)) || slot === hiddenSlot) {
         if (view) view.setVisible(false);
         continue;
       }
@@ -640,16 +870,137 @@ export class Game {
         this.remoteViews[slot] = view;
         this.ctx.scene.add(view.root);
       }
-      const p = r.pose;
-      this.rPos.set(p.px, p.py, p.pz - originZ);
-      this.rRot.set(p.qx, p.qy, p.qz, p.qw).normalize();
-      // Forward speed along the car's +Z axis, for the wheels.
+      const drawn = this.drawnPoses[slot];
+      if (wreck) {
+        const w = this.wreckPose;
+        this.rPos.set(w.px, w.py, w.pz - originZ);
+        this.rRot.set(w.qx, w.qy, w.qz, w.qw).normalize();
+        view.updateRemote(this.rPos, this.rRot, 0, 0, dt);
+        view.setFaded(true);
+        drawn.px = w.px; drawn.py = w.py; drawn.pz = w.pz;
+      } else {
+        const p = r!.pose;
+        this.rPos.set(p.px, p.py, p.pz - originZ);
+        this.rRot.set(p.qx, p.qy, p.qz, p.qw).normalize();
+        // Forward speed along the car's +Z axis, for the wheels.
+        const q = this.rRot;
+        const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+        view.updateRemote(this.rPos, this.rRot, p.steer, p.vx * fx + p.vy * fy + p.vz * fz, dt);
+        view.setFaded(r!.faded);
+        drawn.px = p.px; drawn.py = p.py; drawn.pz = p.pz;
+      }
       const q = this.rRot;
-      const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
-      view.updateRemote(this.rPos, this.rRot, p.steer, p.vx * fx + p.vy * fy + p.vz * fz, dt);
-      view.setFaded(r.faded);
+      drawn.qx = q.x; drawn.qy = q.y; drawn.qz = q.z; drawn.qw = q.w;
+      this.drawnValid[slot] = true;
       view.setVisible(true);
     }
+  }
+
+  /** Where player car `slot` was drawn last frame (world coordinates); false if it was not drawn. */
+  private lastDrawnPose(slot: number, out: WorldPose): boolean {
+    if (slot < 0 || slot >= MAX_PLAYERS || !this.drawnValid[slot]) return false;
+    const d = this.drawnPoses[slot];
+    out.px = d.px; out.py = d.py; out.pz = d.pz; out.qx = d.qx; out.qy = d.qy; out.qz = d.qz; out.qw = d.qw;
+    return true;
+  }
+
+  /**
+   * The run on screen changed (a new run, or the end of the last one once its epilogue is over): clear the
+   * crash scene; in the lobby, a car that crashed or was handed to ragdoll hosting goes back to its spawn.
+   */
+  private trackSceneRun(session: MultiplayerSession): void {
+    const id = session.timelineRunId;
+    if (id === this.sceneRunId) return;
+    this.sceneRunId = id;
+    const restore = id < 0 && (this.carDirty || this.crash.flow.crashed);
+    this.resetCrashScene();
+    if (restore) this.startRun(this.sim.trafficSeed, Math.max(0, session.you));
+  }
+
+  /** The director's view of this frame (one reused object). */
+  private updateCrashContext(session: MultiplayerSession | null): void {
+    const c = this.dctx;
+    c.solo = session === null;
+    c.net = session;
+    c.events = session ? session : null;
+    c.you = session ? Math.max(0, session.you) : 0;
+    c.runSeed = session ? (session.timelineRunId >= 0 ? session.timelineSeed : this.sim.trafficSeed) : this.sim.trafficSeed;
+    c.runActive = session !== null && session.state.room?.phase === 'running';
+    // Our car's occupied seats: the driver, then the passengers riding with us, in seat order.
+    const seats = this.ownSeats;
+    seats.length = 1;
+    seats[0] = 0;
+    const room = session ? session.state.room : null;
+    if (room && room.phase === 'running') {
+      for (let n = 1; n <= PASSENGER_SEATS; n++) {
+        const players = room.players;
+        for (let i = 0; i < players.length; i++) {
+          const p = players[i];
+          if (p.status === 'riding' && p.seat && p.seat.car === c.you && p.seat.seat === n) seats.push(n);
+        }
+      }
+    }
+  }
+
+  /** Our own ragdoll's pelvis (part 0, physics = render coordinates), or null while it isn't listed. */
+  private ownPelvis(): Pose | null {
+    const id = this.crash.flow.ragdollId;
+    if (id < 0) return null;
+    const sim = this.crashSim;
+    const n = sim.ragdollCount();
+    for (let i = 0; i < n; i++) {
+      const r = sim.ragdoll(i);
+      if (r.id === id) {
+        this.ragdollCamOn = true;
+        return r.parts.length > 0 ? r.parts[0] : null;
+      }
+    }
+    return null;
+  }
+
+  /** Back from the ragdoll camera to the normal camera modes. */
+  private leaveRagdollCamera(): void {
+    if (!this.ragdollCamOn) return;
+    this.ragdollCamOn = false;
+    this.crashRender.stopRagdollCamera();
+    if (this.ragdollCamFrom) {
+      this.rig.setMode(this.ragdollCamFrom);
+      this.ragdollCamFrom = null;
+    }
+  }
+
+  private setWindshield(level: 0 | 1 | 2): void {
+    if (level === this.windshield || (level !== 0 && level < this.windshield)) return; // damage only grows within a run
+    this.windshield = level;
+    this.crashRender.setWindshield(level);
+  }
+
+  /** Our car took a hard hit: shake, cracked windshield, a thud. */
+  private onHardHit(dv: number): void {
+    this.crashRender.shake(dv);
+    this.setWindshield(1);
+    this.impact.play(dv, false);
+  }
+
+  /** Our car crashed: a big shake, the windshield shatters, the bang. */
+  private onOwnCrash(state: CrashReport): void {
+    this.carDirty = true;
+    this.crashRender.shake(Math.max(9, Math.hypot(state.vx, state.vz)));
+    this.setWindshield(2);
+    this.impact.play(0, true);
+  }
+
+  /** Another car crashed on our timeline: the bang, quieter with distance (full inside that car). */
+  private onRemoteCrash(car: number): void {
+    const session = this.session;
+    let distance = Number.POSITIVE_INFINITY;
+    if (session && session.viewing && car === session.watchedCar) distance = 0; // our camera is on that car
+    else if (this.drawnValid[car]) {
+      const d = this.drawnPoses[car];
+      const cam = this.rig.camera.position;
+      distance = Math.hypot(d.px - cam.x, d.py - cam.y, d.pz - this.originZ - cam.z);
+    }
+    this.impact.play(0, true, hornGain(distance));
   }
 
   /**
@@ -661,11 +1012,13 @@ export class Game {
     const room = session ? session.state.room : null;
     const me = session && session.you >= 0 ? session.you : 0;
     cab.begin();
+    // Everyone in a crashed car was ejected: wrecks are empty.
+    const ownEjected = this.crash.flow.source === 'drive' || this.crash.flow.source === 'solo';
     if (!viewing && !cockpitView) {
       // Our own car (solo, menu, lobby, driving).
       cab.setCar(this.pos, this.rot);
       cab.addGlass();
-      this.addPeople(room, me, me, -1, false);
+      if (!ownEjected) this.addPeople(room, me, me, -1, false);
       if (lit && session !== null && session.driving && session.carHazards(me)) cab.addHazards();
     }
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
@@ -673,7 +1026,7 @@ export class Game {
       if (!v || !v.root.visible) continue;
       cab.setCar(v.root.position, v.root.quaternion);
       if (!v.isFaded) cab.addGlass();
-      this.addPeople(room, slot, me, -1, false);
+      if (!this.crash.wrecks.hasPlayer(slot)) this.addPeople(room, slot, me, -1, false);
       if (lit && session !== null && session.carHazards(slot)) cab.addHazards();
     }
     cab.end();
@@ -683,7 +1036,8 @@ export class Game {
     if (cockpitView) {
       // The car the camera is in: our own, or the watched one; the eye's own seat stays empty.
       const car = viewing ? watched : me;
-      if (car >= 0) this.addPeople(room, car, me, viewing ? session!.watchedSeat : 0, true);
+      const empty = viewing ? this.crash.wrecks.hasPlayer(car) : ownEjected;
+      if (car >= 0 && !empty) this.addPeople(room, car, me, viewing ? session!.watchedSeat : 0, true);
     }
     occ.end();
   }
@@ -808,7 +1162,7 @@ export class Game {
    * cars this simulation hit, draw its wrecks from their interpolated physics poses, and the own car's
    * blob shadow. Everything comes from the simulation snapshot or the shared schedule.
    */
-  private drawTraffic(seed: number, t: number, alpha: number, local: boolean): void {
+  private drawTraffic(seed: number, t: number, alpha: number, local: boolean, timelineMs: number): void {
     const snap = this.sim.snapshot;
     const road = this.sim.road;
     const view = this.trafficView;
@@ -816,14 +1170,15 @@ export class Game {
     const originZ = this.originZ;
     const camWorldZ = this.rig.camera.position.z + originZ;
     const behind = this.mirror.live && this.rig.mode === 'cockpit' ? BEHIND_WITH_MIRROR : BEHIND_WITHOUT_MIRROR;
-    const n = Number.isFinite(t)
-      ? carsInRange(seed, Math.max(0, t), camWorldZ - behind, camWorldZ + this.tier.drawDistance, this.trafficCars)
-      : 0;
+    const zMin = camWorldZ - behind, zMax = camWorldZ + this.tier.drawDistance;
+    const n = Number.isFinite(t) ? carsInRange(seed, Math.max(0, t), zMin, zMax, this.trafficCars) : 0;
     const cam = this.rig.camera.position;
+    const wrecks = this.crash.wrecks;
     let drawn = 0;
     for (let i = 0; i < n && drawn < this.tier.maxTraffic; i++) {
       const car = this.trafficCars[i];
       if (local && snap.removedIds.has(car.id)) continue;
+      if (wrecks.isClaimed(car.id)) continue; // someone else's wreck: drawn as a ghost below
       road.pointAt(car.z, car.offset, this.tPt);
       road.tangent(car.z, this.tTan);
       this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);
@@ -851,6 +1206,24 @@ export class Game {
       this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));
       view.addBlob(this.tPos, this.rot, 4.4, 1.8);
     }
+    // Traffic cars claimed by someone else: ghost wrecks coasting from the claim state on our timeline.
+    this.crashRender.beginGhosts();
+    const wn = Number.isFinite(timelineMs) ? wrecks.trafficCount : 0;
+    for (let i = 0; i < wn; i++) {
+      const g = wrecks.trafficPose(i, timelineMs, this.wreckModel, this.ghostPose);
+      if (g.pz < zMin || g.pz > zMax) continue;
+      const w = wrecks.trafficAt(i);
+      const spec = MODELS[w.model] ?? MODELS[0];
+      this.tRot.set(g.qx, g.qy, g.qz, g.qw).normalize();
+      // The claimed state is the physics box's centre; the model's origin is at road level.
+      this.boxOffset.set(0, -(spec.height / 2 + 0.08), 0).applyQuaternion(this.tRot);
+      this.tPos.set(g.px, g.py, g.pz - originZ).add(this.boxOffset);
+      if (!this.crashRender.addTrafficGhost(w.model, w.colorIndex, this.tPos, this.tRot) && drawn < this.tier.maxTraffic) {
+        view.add(w.model, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam));
+        drawn++;
+      }
+    }
+    this.crashRender.endGhosts();
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const r = this.remoteViews[slot];
       if (!r || !r.root.visible) continue;
