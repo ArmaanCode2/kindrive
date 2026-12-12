@@ -302,11 +302,15 @@ export class MultiplayerSession {
     this.conn.sendControl({ t: 'ready', ready: !me.ready });
   }
 
-  /** R in multiplayer: press restart, or take the press back. The room decides; we only ask. */
+  /**
+   * R in multiplayer: press restart, or take the press back. The room decides; we only ask. Not during
+   * the countdown (the room ignores presses then).
+   */
   toggleRestart(): void {
     const s = this.state;
     const me = findPlayer(s.room, s.you);
     if (!me || !this.conn || s.failure || s.room?.phase !== 'running') return;
+    if (this.presentRunMs() < 0) return;
     this.conn.sendControl({ t: 'restart', press: !me.restart });
   }
 
@@ -315,7 +319,7 @@ export class MultiplayerSession {
     const conn = this.conn;
     if (!conn || this.state.failure) return;
     conn.sendControl(role === 'passenger' && seat ? { t: 'role', role, seat: { car: seat.car, seat: seat.seat } } : { t: 'role', role });
-    this.dispatch({ type: 'roleRequested' });
+    this.dispatch({ type: 'roleRequested', role });
   }
 
   /** Give up the car for this run (P3): out until the next run; passengers become spectators. */
