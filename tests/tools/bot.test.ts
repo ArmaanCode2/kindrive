@@ -1,16 +1,15 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { START_Z } from '../../src/game/simulation';
 import type { RemoteCarTracker, RemotePose } from '../../src/net/contracts';
-import { newCarStateRecord } from '../../src/net/index';
-import { MIN_PLAYBACK_DELAY_MS } from '../../src/net/phase3';
+import { createInterpolatedCarTracker, newCarStateRecord } from '../../src/net/index';
+import { MAX_PLAYBACK_DELAY_MS, MIN_PLAYBACK_DELAY_MS } from '../../src/net/phase3';
 import { CAR_FLAG, DRIVER_GRACE_MS, START_DELAY_MS, spawnSlot } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { ROAD } from '../../src/world/road';
-import { Bot, EXCLUDE_FRAMES, netDeps } from '../../tools/bot';
+import { Bot, EXCLUDE_FRAMES } from '../../tools/bot';
 import { NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
 import { BOT_FAULTS } from '../../tools/scenario';
 import { FakeEnv, RecordingTracker, type FakeConnection, type FakeEnvOptions } from './fakeRoom';
-import { STAND_IN_MAX_DELAY_MS, StandInInterpolatedTracker } from './standIns';
 
 beforeAll(async () => {
   await initPhysics();
@@ -20,18 +19,14 @@ interface SetupOptions {
   faulty?: number[];
   fps?: Record<number, number>;
   tracker?: () => RemoteCarTracker;
-  /** Replace the fake env's factories (playback clock, interpolated tracker). */
+  /** Replace the fake env's factories (playback clock, interpolated tracker; the game's by default). */
   env?: FakeEnvOptions;
-  /** Use the real src/net factories for the playback view (workstream B's; placeholders until merged). */
-  realTimeline?: boolean;
 }
 
 /** N bots on a fake room, every bot advanced by the env's frames. */
 function setup(n: number, opts: SetupOptions = {}) {
   const env = new FakeEnv({ tracker: opts.tracker, ...opts.env });
-  const deps = opts.realTimeline
-    ? { ...env.deps, createPlaybackClock: netDeps.createPlaybackClock, createInterpolatedTracker: netDeps.createInterpolatedTracker }
-    : env.deps;
+  const deps = env.deps;
   const bots: Bot[] = [];
   for (let i = 0; i < n; i++) {
     bots.push(new Bot({
@@ -387,7 +382,7 @@ describe('Bot roles (Phase 3)', () => {
         expect(m.maxJump).toBeGreaterThan(0.4); // the cars really move on the playback timeline
       }
       expect(v.metrics.delayMin).toBeGreaterThanOrEqual(MIN_PLAYBACK_DELAY_MS);
-      expect(v.metrics.delayMax).toBeLessThanOrEqual(STAND_IN_MAX_DELAY_MS);
+      expect(v.metrics.delayMax).toBeLessThanOrEqual(MAX_PLAYBACK_DELAY_MS);
     }
     // The rider's view of its host car against the driver's own pose at the same run time.
     expect(bots[2].metrics.nearMiss.count).toBeGreaterThan(19 * 60);
@@ -407,10 +402,10 @@ describe('Bot roles (Phase 3)', () => {
 
   it("near miss: a rider whose view of the host car lags the driver's own pose by 30 ms is caught", () => {
     const lagging = () => {
-      const inner = new StandInInterpolatedTracker();
+      const inner = createInterpolatedCarTracker();
       return {
         get lastRunMs() { return inner.lastRunMs; },
-        push: (r: Parameters<StandInInterpolatedTracker['push']>[0]) => inner.push(r),
+        push: (r: Parameters<typeof inner.push>[0]) => inner.push(r),
         reset: () => inner.reset(),
         sample: (t: number, out: RemotePose) => inner.sample(t - 30, out),
       };
@@ -483,21 +478,14 @@ describe('Bot roles (Phase 3)', () => {
     dispose(bots);
   });
 
-  it("with workstream B's placeholder timeline, a rider records one clear error and draws nothing", () => {
-    let placeholder = false;
-    try {
-      netDeps.createPlaybackClock();
-    } catch {
-      placeholder = true;
-    }
-    if (!placeholder) return; // workstream B is merged
-    const { env, bots } = setup(2, { realTimeline: true });
+  it('when the playback timeline cannot be created, a rider records one clear error, draws nothing, and still sends its head', () => {
+    const { env, bots } = setup(2, { env: { playbackClock: () => { throw new Error('not implemented'); } } });
     startRun(env, bots, 0, (b) => b[1].chooseRole('passenger', { car: b[0].you, seat: 1 }));
     env.advance(3000);
     expect(bots[1].status).toBe('riding');
-    expect(bots[1].metrics.errors).toHaveLength(1);
-    expect(bots[1].metrics.errors[0]).toMatch(/^playback view: createPlaybackClock: .*not implemented/);
+    expect(bots[1].metrics.errors).toEqual(['playback view: createPlaybackClock: not implemented']);
     expect(bots[1].metrics.viewFrames).toBe(0);
+    expect(bots[0].metrics.headFrom[1]).toBeGreaterThan(20);
     dispose(bots);
   });
 });

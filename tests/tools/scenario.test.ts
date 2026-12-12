@@ -1,14 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { RemoteCarTracker, RemotePose } from '../../src/net/contracts';
+import { createInterpolatedCarTracker } from '../../src/net/index';
 import { initPhysics } from '../../src/physics/physics';
 import { BUILD_ID } from '../../src/net/protocol';
-import { netDeps } from '../../tools/bot';
 import {
   DEFAULT_TIMELINE, HIDER, LOW_FPS, LOW_FPS_BOT, PHASE3_BOTS, RESUME_MAX_SPEED, RESUME_MIN_GHOST_MS, RIDER_B, createRoom,
   minimumSeconds, resolveBuild, runScenario, type ScenarioResult,
 } from '../../tools/scenario';
 import { FakeEnv, RecordingTracker } from './fakeRoom';
-import { StandInInterpolatedTracker } from './standIns';
 
 beforeAll(async () => {
   await initPhysics();
@@ -95,20 +94,13 @@ describe('room scenario on a fake room (virtual time)', () => {
     expect(result.report).toContain('FAIL');
   }, SLOW);
 
-  it("with workstream B's placeholder timeline: the playback checks fail with its message; the rest of the run is unaffected", async () => {
-    let placeholder = false;
-    try {
-      netDeps.createPlaybackClock();
-    } catch {
-      placeholder = true;
-    }
-    if (!placeholder) return; // workstream B is merged
-    const env = new FakeEnv({ playbackClock: netDeps.createPlaybackClock, interpolatedTracker: netDeps.createInterpolatedTracker });
+  it('without a playback timeline (workstream B missing): the playback checks fail with its message; the rest of the run is unaffected', async () => {
+    const env = new FakeEnv({ playbackClock: () => { throw new Error('not implemented (Phase 3 workstream B)'); } });
     const result = await runScenario(env, { bots: PHASE3_BOTS, seconds: 0 });
     for (const part of ['riders and spectators: no car moves', 'near miss from the back seat']) {
       const c = find(result, part);
       expect(c.ok).toBe(false);
-      expect(c.detail).toMatch(/createPlaybackClock: .*not implemented.*\(workstream B\)/);
+      expect(c.detail).toMatch(/createPlaybackClock: not implemented.*\(workstream B\)/);
     }
     for (const part of ['takes seat 1', 'horn event', 'head frames', 'gets its car back', 'riders become spectators', 'standing roles']) {
       expect(find(result, part).ok, part).toBe(true);
@@ -140,7 +132,7 @@ describe('room scenario on a fake room (virtual time)', () => {
   it('fails when a rider or spectator sees a car jump on the playback timeline', async () => {
     const env = new FakeEnv({
       interpolatedTracker: () => {
-        const inner = new StandInInterpolatedTracker();
+        const inner = createInterpolatedCarTracker();
         let calls = 0;
         return {
           get lastRunMs() { return inner.lastRunMs; },

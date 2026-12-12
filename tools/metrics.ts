@@ -222,7 +222,7 @@ export interface RestoreStats {
   afterWelcomeMs: number;
   /** World z of the restored car, m. */
   z: number;
-  /** Restored by the game's own session (RunHost.restoreCar) rather than the bot's stand-in. */
+  /** Restored by the game's own session (RunHost.restoreCar) rather than by the bot itself. */
   bySession: boolean;
 }
 
