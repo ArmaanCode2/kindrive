@@ -132,8 +132,11 @@ export interface HeadStateRecord {
  * lets remote cars be interpolated between real samples instead of predicted.
  *
  * The playback delay adapts to how late and how unevenly samples arrive: between MIN_PLAYBACK_DELAY_MS
- * and MAX_PLAYBACK_DELAY_MS, aiming to keep about 3 samples of every watched car ahead of playback.
- * Playback time runs 2% faster or slower while the delay moves, and never jumps backwards.
+ * (80 ms) and MAX_PLAYBACK_DELAY_MS (1000 ms), aiming to keep about 3 samples of every watched car ahead
+ * of playback. Good links stay near 100-150 ms; the high cap only serves bad links (the free Cloudflare
+ * relay from India runs 300 ms to over 1 s until P5's direct connections). Playback time runs 2% faster
+ * or slower while the delay moves, and never jumps backwards. One delay serves the whole world, so the
+ * latest car sets it.
  */
 export interface PlaybackClock {
   /** Report one received car-state sample: its run time and the local present run time on arrival. */
@@ -147,9 +150,9 @@ export interface PlaybackClock {
 
 /**
  * Interpolates one remote car on the playback timeline: Hermite interpolation (positions and
- * velocities) between the two samples around the requested time, slerp for rotation. Uses the newest
- * sample (held, not extrapolated beyond EXTRAPOLATE_LIMIT_MS) when playback runs past it, and sets
- * `stale` then. Same duplicate, out-of-order and tick-wrap rules as RemoteCarTracker. No allocation in
+ * velocities) between the two samples around the requested time, slerp for rotation. When playback runs
+ * past the newest sample the car continues for EXTRAPOLATE_LIMIT_MS (100 ms) and then coasts to rest;
+ * `stale` is set from that point (100 ms past the newest sample, not 250 ms as on RemoteCarTracker). Same duplicate, out-of-order and tick-wrap rules as RemoteCarTracker. No allocation in
  * sample().
  */
 export interface InterpolatedCarTracker {
