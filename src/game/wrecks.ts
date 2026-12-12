@@ -1,0 +1,186 @@
+// Ghost wrecks on this client's timeline (P4, plan 5.5). Another player's crashed car: when the crash takes
+// effect on our timeline the car snaps to the crash pose with a WRECK_BLEND_MS blend from where we last drew
+// it (a driver's extrapolated copy may have run past the obstacle), then coasts from the crash state with
+// E's ghost-wreck model. Your own wreck, once you stop driving the physics one, is frozen at its last pose.
+// Claimed traffic cars (someone else's hit) leave the drawn schedule and coast from the claim state.
+// World coordinates throughout; pooled records, no allocation after construction.
+import { LANES, carsInRange, type TrafficCar } from '../traffic/conveyor';
+import { MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyState } from '../net/protocol';
+import { newWorldPose, type WorldPose } from './crashPorts';
+import { copyBodyState, newBodyState } from './runEvents';
+
+/** The snap from the drawn pose to the crash pose takes this long (plan 5.5). */
+export const WRECK_BLEND_MS = 100;
+
+/** E's ghostWreckPose with the road bound in: the wreck's pose `tSeconds` after `state`. */
+export type WreckModel = (state: BodyState, tSeconds: number, out: WorldPose) => WorldPose;
+
+interface PlayerWreck {
+  active: boolean;
+  /** Your own wreck: drawn at `from`, no model. */
+  frozen: boolean;
+  runMs: number;
+  state: BodyState;
+  blend: boolean;
+  from: WorldPose;
+  blendStart: number;
+}
+
+export interface TrafficWreck {
+  id: number;
+  runMs: number;
+  model: number;
+  colorIndex: number;
+  state: BodyState;
+}
+
+function copyPose(from: WorldPose, to: WorldPose): void {
+  to.px = from.px; to.py = from.py; to.pz = from.pz;
+  to.qx = from.qx; to.qy = from.qy; to.qz = from.qz; to.qw = from.qw;
+}
+
+export class GhostWrecks {
+  private readonly players: PlayerWreck[] = [];
+  private readonly traffic: TrafficWreck[] = [];
+  private trafficN = 0;
+  /** Every claimed id this run (hidden from the schedule), also those past the drawn capacity. */
+  private readonly claimed = new Set<number>();
+  private readonly target = newWorldPose();
+
+  constructor(readonly trafficCapacity = MAX_CLAIMS_PER_RUN) {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      this.players.push({ active: false, frozen: false, runMs: 0, state: newBodyState(), blend: false, from: newWorldPose(), blendStart: 0 });
+    }
+    for (let i = 0; i < trafficCapacity; i++) this.traffic.push({ id: -1, runMs: 0, model: 0, colorIndex: 0, state: newBodyState() });
+  }
+
+  /** A player car crashed at `runMs` (now on our timeline). `from`: where we last drew it, or null. */
+  startPlayer(slot: number, state: BodyState, runMs: number, nowMs: number, from: WorldPose | null): void {
+    const w = this.players[slot];
+    if (!w || w.active) return;
+    w.active = true;
+    w.frozen = false;
+    w.runMs = runMs;
+    copyBodyState(state, w.state);
+    w.blend = from !== null;
+    if (from) copyPose(from, w.from);
+    w.blendStart = nowMs;
+  }
+
+  /** Your own wreck once the physics one is no longer drawn: held at `pose`. */
+  freezePlayer(slot: number, pose: WorldPose): void {
+    const w = this.players[slot];
+    if (!w) return;
+    w.active = true;
+    w.frozen = true;
+    copyPose(pose, w.from);
+  }
+
+  hasPlayer(slot: number): boolean {
+    return !!this.players[slot]?.active;
+  }
+
+  /** The wreck of player car `slot` at `timelineMs` (local time `nowMs` for the blend). False if none. */
+  playerPose(slot: number, timelineMs: number, nowMs: number, model: WreckModel, out: WorldPose): boolean {
+    const w = this.players[slot];
+    if (!w || !w.active) return false;
+    if (w.frozen) {
+      copyPose(w.from, out);
+      return true;
+    }
+    const t = timelineMs > w.runMs ? (timelineMs - w.runMs) / 1000 : 0;
+    model(w.state, t, out);
+    if (w.blend) {
+      const k = (nowMs - w.blendStart) / WRECK_BLEND_MS;
+      if (k >= 1) w.blend = false;
+      else blendPose(w.from, out, k > 0 ? k : 0, this.target, out);
+    }
+    return true;
+  }
+
+  /** Someone else claimed traffic car `id`: hide it from the schedule and coast its wreck from `state`. */
+  addTraffic(id: number, state: BodyState, runMs: number, model: number, colorIndex: number): void {
+    if (this.claimed.has(id)) return;
+    this.claimed.add(id);
+    if (this.trafficN >= this.trafficCapacity) return;
+    const t = this.traffic[this.trafficN++];
+    t.id = id;
+    t.runMs = runMs;
+    t.model = model;
+    t.colorIndex = colorIndex;
+    copyBodyState(state, t.state);
+  }
+
+  isClaimed(id: number): boolean {
+    return this.claimed.has(id);
+  }
+
+  get trafficCount(): number {
+    return this.trafficN;
+  }
+
+  trafficAt(i: number): Readonly<TrafficWreck> {
+    return this.traffic[i];
+  }
+
+  trafficPose(i: number, timelineMs: number, model: WreckModel, out: WorldPose): WorldPose {
+    const w = this.traffic[i];
+    return model(w.state, timelineMs > w.runMs ? (timelineMs - w.runMs) / 1000 : 0, out);
+  }
+
+  /** A new run (or back to the menu). */
+  reset(): void {
+    for (const w of this.players) w.active = w.frozen = w.blend = false;
+    this.trafficN = 0;
+    this.claimed.clear();
+  }
+}
+
+/**
+ * `out` = `a` blended toward `b` by k (0..1): positions linearly, rotations by normalised lerp along the
+ * short way. `scratch` holds `b` so `out` may be `b`.
+ */
+export function blendPose(a: WorldPose, b: WorldPose, k: number, scratch: WorldPose, out: WorldPose): WorldPose {
+  copyPose(b, scratch);
+  const s = 1 - k;
+  out.px = a.px * s + scratch.px * k;
+  out.py = a.py * s + scratch.py * k;
+  out.pz = a.pz * s + scratch.pz * k;
+  const dot = a.qx * scratch.qx + a.qy * scratch.qy + a.qz * scratch.qz + a.qw * scratch.qw;
+  const sa = dot < 0 ? -s : s;
+  let qx = a.qx * sa + scratch.qx * k;
+  let qy = a.qy * sa + scratch.qy * k;
+  let qz = a.qz * sa + scratch.qz * k;
+  let qw = a.qw * sa + scratch.qw * k;
+  const n = Math.hypot(qx, qy, qz, qw) || 1;
+  qx /= n; qy /= n; qz /= n; qw /= n;
+  out.qx = qx; out.qy = qy; out.qz = qz; out.qw = qw;
+  return out;
+}
+
+const LANE_SLOTS = 16777216; // conveyor ids: lane index * 2^24 + (slot & 0xffffff)
+const laneFilter: number[] = [0];
+const lookCars: TrafficCar[] = [];
+
+/**
+ * Model and colour of scheduled traffic car `id` (the schedule picks them per slot, so any time works):
+ * the conveyor's id carries the lane and the slot (24-bit, sign-extended here). False if no car is there.
+ */
+export function scheduledCarLook(seed: number, id: number, tSeconds: number, out: { model: number; colorIndex: number }): boolean {
+  const li = Math.floor(id / LANE_SLOTS);
+  const lane = LANES[li];
+  if (!lane || !Number.isFinite(tSeconds)) return false;
+  const j24 = id - li * LANE_SLOTS;
+  const j = j24 >= LANE_SLOTS / 2 ? j24 - LANE_SLOTS : j24;
+  const z = j * lane.spacing + lane.velocity * tSeconds;
+  laneFilter[0] = li;
+  const n = carsInRange(seed, tSeconds, z - 0.5, z + 0.5, lookCars, laneFilter);
+  for (let i = 0; i < n; i++) {
+    const c = lookCars[i];
+    if (c.id !== id) continue;
+    out.model = c.model;
+    out.colorIndex = c.colorIndex;
+    return true;
+  }
+  return false;
+}
