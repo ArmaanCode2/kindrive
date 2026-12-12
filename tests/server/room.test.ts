@@ -1400,6 +1400,12 @@ describe('storage write budget', () => {
     h.send(a, { t: 'restart', press: false }); // lobby: ignored
     h.send(a, { t: 'pause', paused: true }); // lobby hide: attachment only
     h.send(a, { t: 'pause', paused: true });
+    // P3: the role you already have, and car actions with no car (lobby).
+    h.send(a, { t: 'role', role: 'driver' });
+    h.send(a, { t: 'leaveCar' });
+    h.send(a, { t: 'horn' });
+    h.send(a, { t: 'hazards', on: false });
+    h.send(a, { t: 'hazards', on: true });
     expect(h.writes).toBe(w0);
     expect(a.sent).toHaveLength(0);
     expect(b.sent).toHaveLength(0);
