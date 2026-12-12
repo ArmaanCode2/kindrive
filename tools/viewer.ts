@@ -1,8 +1,9 @@
 // The passenger/spectator timeline of one bot, run the way the game runs it (plan section 5.9;
-// PlaybackClock and InterpolatedCarTracker in src/net/contracts.ts): every accepted car-state sample is
-// reported to the playback clock (observe) and pushed into that car's interpolating tracker; once per
-// frame the clock advances and every shown car is sampled at the playback run time. During the
-// countdown the playback time stays 0 (the cars wait at their spawn slots).
+// PlaybackClock and InterpolatedCarTracker in src/net/contracts.ts, and workstream B's notes): every
+// accepted car-state record (not a late one from the previous run) is reported to the playback clock
+// (observe) and pushed into that car's interpolating tracker; once per frame, the countdown included,
+// the clock advances and every shown car is sampled at the playback run time (at least 0). A new run
+// resets the clock and every tracker.
 //
 // The factories come from BotDeps: src/net in a real run, test stand-ins on the fake room. A factory
 // that throws (workstream B's placeholders until B is merged) is recorded once in `error` and the view
@@ -97,15 +98,17 @@ export class PlaybackView {
     if (rec.runMs > newest) this.newestMs[id] = rec.runMs;
     tracker.push(rec);
     this.pushed++;
-    // Countdown frames all carry run time 0 and say nothing about lateness.
-    if (presentRunMs >= 0 && rec.runMs > 0) clock.observe(rec.runMs, presentRunMs);
+    clock.observe(rec.runMs, presentRunMs); // every record, as workstream B's clock expects
   }
 
-  /** Advance one frame and sample every car with `show[slot]` set. Returns the playback run time (ms). */
+  /**
+   * Advance one frame (every frame, the countdown included) and sample every car with `show[slot]` set
+   * at the playback time (at least 0). Returns the playback run time (ms).
+   */
   frame(presentRunMs: number, frameMs: number, show: readonly boolean[]): number {
     const clock = this.clock;
     if (!clock || this.error) return Number.NaN;
-    const playback = presentRunMs < 0 ? 0 : clock.advance(presentRunMs, frameMs);
+    const playback = clock.advance(presentRunMs, frameMs);
     this.playbackMs = playback;
     const t = Math.max(0, playback);
     for (let i = 0; i < MAX_PLAYERS; i++) {

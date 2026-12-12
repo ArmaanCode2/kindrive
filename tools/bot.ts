@@ -749,6 +749,8 @@ export class Bot {
   /** A rider's or spectator's frame: no own physics; every car on the playback timeline. */
   private viewFrame(session: MultiplayerSession, now: number, frameMs: number): void {
     this.wasViewing = true;
+    const status = this.status;
+    if (status === 'riding') this.sendHead(now); // whether or not the view can run
     const room = this.room;
     const run = room?.run;
     const present = this.presentRunMs();
@@ -769,7 +771,6 @@ export class Bot {
     const t = Math.max(0, playback);
     this.guarded('afterSteps', () => session.afterSteps(t / 1000));
 
-    const status = this.status;
     const hostCar = status === 'riding' ? this.seat?.car ?? -1 : -1;
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const existing = this.metrics.view[slot];
@@ -804,7 +805,6 @@ export class Bot {
         }
       }
     }
-    if (status === 'riding') this.sendHead(now);
   }
 
   /** Every sync goes through here: a snap is counted, and outside a resume or a join it is a failure. */

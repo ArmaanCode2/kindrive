@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/prng';
 import type { CarStateRecord } from '../../src/net/contracts';
 import { createInterpolatedCarTracker, createPlaybackClock, newCarStateRecord } from '../../src/net/index';
+import { MIN_PLAYBACK_DELAY_MS } from '../../src/net/phase3';
 import { ErrorStats, JumpMeter, VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
 import { PlaybackView, type PlaybackDeps } from '../../tools/viewer';
-import { StandInInterpolatedTracker, StandInPlaybackClock } from './standIns';
+import { STAND_IN_MAX_DELAY_MS, StandInInterpolatedTracker, StandInPlaybackClock } from './standIns';
 
 const FRAME_MS = 1000 / 60;
 const standIns: PlaybackDeps = {
@@ -70,8 +71,8 @@ describe('PlaybackView (the rider and spectator timeline)', () => {
     expect(meter.frames).toBeGreaterThan(29 * 60 - 5);
     expect(meter.maxResidual).toBeLessThan(VIEW_RESIDUAL_LIMIT);
     expect(err.quantile(0.95)).toBeLessThan(0.3);
-    expect(view.delayMs).toBeGreaterThanOrEqual(80);
-    expect(view.delayMs).toBeLessThanOrEqual(250);
+    expect(view.delayMs).toBeGreaterThanOrEqual(MIN_PLAYBACK_DELAY_MS);
+    expect(view.delayMs).toBeLessThanOrEqual(STAND_IN_MAX_DELAY_MS);
     expect(view.error).toBeNull();
   });
 
@@ -99,11 +100,11 @@ describe('PlaybackView (the rider and spectator timeline)', () => {
     expect(meter.overLimit).toBeGreaterThan(0);
   });
 
-  it("holds run time 0 during the countdown and ignores the previous run's late frames", () => {
+  it("draws the cars at run time 0 during the countdown and ignores the previous run's late frames", () => {
     const view = new PlaybackView(standIns, 2000);
     expect(view.begin(3)).toBe(true);
     view.push(sampleAt(2, 0, 1), -1500);
-    expect(view.frame(-1500, FRAME_MS, all)).toBe(0);
+    expect(view.frame(-1500, FRAME_MS, all)).toBeLessThan(0);
     expect(view.drawn[2]).toBe(true);
     expect(view.poses[2].pz).toBeCloseTo(0, 6);
     view.push(sampleAt(4, 40_000, 9), 200); // from a longer earlier run

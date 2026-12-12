@@ -62,14 +62,20 @@ describe('FakeHub Phase 3 rules', () => {
     d.conn.sendControl({ t: 'ready', ready: true });
     env.advance(50);
     expect([d, a, b, s].map((c) => me(env, c).status)).toEqual(['driving', 'riding', 'riding', 'spectating']);
-    // Mid-run: drivers cannot switch; a spectator may take the free seat; nobody can become a driver.
+    // Mid-run: drivers cannot switch; a spectator may take the free seat for this run; 'driver' means
+    // "drive next run".
     d.conn.sendControl({ t: 'role', role: 'spectator' });
-    s.conn.sendControl({ t: 'role', role: 'driver' });
     s.conn.sendControl({ t: 'role', role: 'passenger', seat: { car: d.conn.you, seat: 3 } });
+    s.conn.sendControl({ t: 'role', role: 'driver' });
     env.advance(50);
     expect(denials(d)).toEqual(['not-now']);
-    expect(denials(s)).toEqual(['not-now']);
+    expect(denials(s)).toEqual([]);
     expect(me(env, s).status).toBe('riding');
+    // A new run starts from the standing roles: the lobby's, or a mid-run "drive next run".
+    for (const c of [d, a, b, s]) c.conn.sendControl({ t: 'restart', press: true });
+    env.advance(50);
+    expect(env.hub.run!.runId).toBe(2);
+    expect([d, a, b, s].map((c) => me(env, c).status)).toEqual(['driving', 'riding', 'riding', 'driving']);
   });
 
   it('a driver who leaves the car is out, and their riders become spectators; the grace does the same', () => {
@@ -89,6 +95,11 @@ describe('FakeHub Phase 3 rules', () => {
     env.advance(DRIVER_GRACE_MS + 100);
     expect(me(env, e).status).toBe('out');
     expect(me(env, b)).toMatchObject({ role: 'spectator', status: 'spectating' });
+    // Freed for one run only: the next run puts a back in its seat.
+    for (const c of [d, a, b]) c.conn.sendControl({ t: 'restart', press: true });
+    env.advance(50);
+    expect(me(env, a)).toMatchObject({ role: 'passenger', seat: { car: d.conn.you, seat: 1 }, status: 'riding' });
+    expect(me(env, d).status).toBe('driving');
   });
 
   it('horn: from someone in a car, to everyone, at most one per 300 ms', () => {
