@@ -118,10 +118,7 @@ export class Harness {
     if (t0 > this.t) this.t = t0;
   }
 
-  /**
-   * Advances to when the next run may start without waiting: run time 0, and RUN_GAP_MS after the
-   * current run's start (after a single short run; longer chains of short runs wait longer).
-   */
+  /** Advances to when the next run may start without waiting: run time 0, and RUN_GAP_MS after its start. */
   toRestartable(): void {
     const t0 = this.room.snapshot()?.run?.t0;
     if (t0 === undefined) return;

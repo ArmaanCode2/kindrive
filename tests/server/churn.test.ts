@@ -2,9 +2,9 @@
 // Workers Free bills every storage save and every setAlarm as a row write, 100,000 a day per account:
 // one socket must not be able to turn the room's run transitions into a write pump.
 import { describe, expect, it } from 'vitest';
-import { MAX_RUN_GAP_MS, RUN_GAP_MS, SAVE_COALESCE_MS } from '../../server/room';
+import { RUN_GAP_MS, SAVE_COALESCE_MS } from '../../server/room';
 import {
-  DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_HZ, MAX_HEAD_STATES_PER_SECOND, PROTOCOL_VERSION, SEAT_HOLD_MS,
+  CAR_STATE_HZ, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_HZ, MAX_HEAD_STATES_PER_SECOND, PROTOCOL_VERSION, SEAT_HOLD_MS,
   START_DELAY_MS,
 } from '../../src/net/protocol';
 import { Harness, Sock, expectClosed, headFrame } from './harness';
@@ -77,7 +77,7 @@ describe('C1: leaving the car during the countdown', () => {
 
 // ------------------------------------------------------------------ C1: run gap
 
-describe('C1: at most one run start per gap, backing off while starts keep waiting', () => {
+describe(`C1: at most one run start per ${RUN_GAP_MS / 1000} s (a fixed gap, no backoff)`, () => {
   it(`a start due within ${RUN_GAP_MS / 1000} s of the last waits for the gap; the alarm starts it with nobody talking`, () => {
     const h = new Harness();
     const a = h.join('a');
@@ -95,23 +95,23 @@ describe('C1: at most one run start per gap, backing off while starts keep waiti
     h.idle(s1 + RUN_GAP_MS);
     expect(runId(h)).toBe(2);
     expect(a.last('room')?.room.phase).toBe('running');
-    // It had to wait: the next gap is twice as long.
+    // Waiting does not lengthen the next gap.
     const s2 = h.t;
     h.toT0();
     h.send(a, { t: 'leaveCar' });
     h.send(a, { t: 'ready', ready: true });
-    h.idle(s2 + 2 * RUN_GAP_MS - 1);
+    h.idle(s2 + RUN_GAP_MS - 1);
     expect(phase(h)).toBe('lobby');
-    h.idle(s2 + 2 * RUN_GAP_MS);
+    h.idle(s2 + RUN_GAP_MS);
     expect(runId(h)).toBe(3);
   });
 
-  it(`the gap doubles while starts keep waiting, up to ${MAX_RUN_GAP_MS / 1000} s; a start that need not wait resets it`, () => {
+  it('the gap stays the same however many short runs come in a row (no backoff)', () => {
     const h = new Harness();
     const a = h.join('a');
     h.send(a, { t: 'ready', ready: true });
     const gaps: number[] = [];
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 8; i++) {
       const last = startedAt(h);
       h.toT0();
       h.send(a, { t: 'leaveCar' });
@@ -120,21 +120,21 @@ describe('C1: at most one run start per gap, backing off while starts keep waiti
       while (runId(h) === before) h.idle(h.t + 500);
       gaps.push(startedAt(h) - last);
     }
-    expect(gaps).toEqual([10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
-    // A run that lasts: the next start need not wait, and the gap is back to RUN_GAP_MS.
-    h.toT0();
-    h.drive(MAX_RUN_GAP_MS, [a]);
-    h.send(a, { t: 'leaveCar' });
-    h.send(a, { t: 'ready', ready: true });
-    expect(phase(h)).toBe('running');
-    const s = startedAt(h);
-    h.toT0();
-    h.send(a, { t: 'leaveCar' });
-    h.send(a, { t: 'ready', ready: true });
-    h.idle(s + RUN_GAP_MS - 1);
-    expect(phase(h)).toBe('lobby');
-    h.idle(s + RUN_GAP_MS);
-    expect(phase(h)).toBe('running');
+    expect(gaps).toEqual(new Array<number>(8).fill(RUN_GAP_MS));
+  });
+
+  it('crashing early and everyone restarting (normal Phase 4 play) waits at most the gap', () => {
+    const h = new Harness();
+    const socks = h.startRun(4);
+    for (let run = 0; run < 5; run++) {
+      const s = startedAt(h);
+      h.toT0();
+      h.drive(4000, socks); // a crash 4 s in
+      for (const x of socks) h.send(x, { t: 'restart', press: true });
+      while (runId(h) === run + 1) h.drive(1000 / CAR_STATE_HZ, socks);
+      expect(runId(h)).toBe(run + 2);
+      expect(startedAt(h) - s).toBe(RUN_GAP_MS); // waits only for the gap, never longer
+    }
   });
 
   it('a waiting start re-checks everything: someone un-readying cancels it', () => {
@@ -147,7 +147,7 @@ describe('C1: at most one run start per gap, backing off while starts keep waiti
     h.send(a, { t: 'ready', ready: true });
     h.send(b, { t: 'ready', ready: true });
     h.send(b, { t: 'ready', ready: false });
-    h.idle(h.t + MAX_RUN_GAP_MS);
+    h.idle(h.t + 6 * RUN_GAP_MS);
     expect(phase(h)).toBe('lobby');
     h.send(b, { t: 'ready', ready: true });
     expect(phase(h)).toBe('running'); // the gap has long passed: at once
@@ -251,45 +251,52 @@ describe('C1: the return to the lobby is coalesced and survives a wake', () => {
 
 // ------------------------------------------------------------------ C1: measured loops
 
+/**
+ * With a fixed RUN_GAP_MS a run loop costs about a start save and an alarm per gap: 12 a minute
+ * (accepted: account-level protection is P8's per-address limit on room creation).
+ */
+const LOOP_MAX = 13;
+const LOOP_STEADY = 12;
+
 describe('C1: write budget of run churn (saves + alarms)', () => {
-  it('the ready/leaveCar loop from one silent socket: at most 8 writes in a minute, about 3 a minute after', () => {
+  it('the ready/leaveCar loop from one silent socket: about a start save and an alarm per gap: at most 13 writes a minute', () => {
     const h = new Harness();
     const a = h.join('a');
     const b0 = billed(h);
     const runs = readyLeaveLoop(h, a, 60_000, false);
     expect(runs).toBeGreaterThanOrEqual(2);
-    expect(billed(h) - b0).toBeLessThanOrEqual(8);
+    expect(billed(h) - b0).toBeLessThanOrEqual(LOOP_MAX);
     const b1 = billed(h);
     readyLeaveLoop(h, a, 5 * 60_000, false);
-    expect((billed(h) - b1) / 5).toBeLessThanOrEqual(4);
+    expect((billed(h) - b1) / 5).toBeLessThanOrEqual(LOOP_STEADY);
     expect(a.closed).toBeNull();
   });
 
-  it('the same loop pinging every second (lazy checks): at most 8 writes a minute', () => {
+  it('the same loop pinging every second (lazy checks): at most 13 writes a minute', () => {
     const h = new Harness();
     const a = h.join('a');
     const b0 = billed(h);
     readyLeaveLoop(h, a, 60_000, true);
-    expect(billed(h) - b0).toBeLessThanOrEqual(8);
+    expect(billed(h) - b0).toBeLessThanOrEqual(LOOP_MAX);
     const b1 = billed(h);
     readyLeaveLoop(h, a, 5 * 60_000, true);
-    expect((billed(h) - b1) / 5).toBeLessThanOrEqual(4);
+    expect((billed(h) - b1) / 5).toBeLessThanOrEqual(LOOP_STEADY);
   });
 
-  it('leaving just late enough that the next start need not wait: short runs still back off; at most 8 writes a minute', () => {
+  it('leaving just late enough that the next start need not wait: at most 13 writes a minute', () => {
     const h = new Harness();
     const a = h.join('a');
     const b0 = billed(h);
     const runs = readyLeaveLoop(h, a, 60_000, true, RUN_GAP_MS - START_DELAY_MS);
-    expect(runs).toBeGreaterThanOrEqual(2);
-    expect(runs).toBeLessThanOrEqual(4);
-    expect(billed(h) - b0).toBeLessThanOrEqual(8);
+    expect(runs).toBeGreaterThanOrEqual(5);
+    expect(runs).toBeLessThanOrEqual(6);
+    expect(billed(h) - b0).toBeLessThanOrEqual(LOOP_MAX);
     const b1 = billed(h);
     readyLeaveLoop(h, a, 5 * 60_000, true, RUN_GAP_MS - START_DELAY_MS);
-    expect((billed(h) - b1) / 5).toBeLessThanOrEqual(4);
+    expect((billed(h) - b1) / 5).toBeLessThanOrEqual(LOOP_STEADY);
   });
 
-  it('the same loop with a second socket (a spectator readying every time): at most 8 writes a minute', () => {
+  it('the same loop with a second socket (a spectator readying every time): at most 13 writes a minute', () => {
     const h = new Harness();
     const a = h.join('a');
     const second = h.join('second');
@@ -308,12 +315,12 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
       }
       h.idle(h.t + 100);
     }
-    expect(runs).toBeGreaterThanOrEqual(2);
-    expect(billed(h) - b0).toBeLessThanOrEqual(8);
+    expect(runs).toBeGreaterThanOrEqual(5);
+    expect(billed(h) - b0).toBeLessThanOrEqual(LOOP_MAX);
     expect(second.closed).toBeNull();
   });
 
-  it('a restart loop (restart pressed at run time 0 every run): at most 8 writes a minute', () => {
+  it('a restart loop (restart pressed at run time 0 every run): at most 13 writes a minute', () => {
     const h = new Harness();
     const a = h.join('a');
     h.send(a, { t: 'ready', ready: true });
@@ -325,7 +332,7 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
       h.idle(h.t + 100);
     }
     expect(runId(h)).toBeGreaterThanOrEqual(3);
-    expect(billed(h) - b0).toBeLessThanOrEqual(8);
+    expect(billed(h) - b0).toBeLessThanOrEqual(LOOP_MAX);
   });
 
   it('8 players toggling roles at the 2/s limit for a minute: at most 8 writes', () => {

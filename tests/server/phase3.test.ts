@@ -3,7 +3,7 @@
 // hostile until validated.
 import { describe, expect, it } from 'vitest';
 import {
-  DRIVER_SILENCE_MS, HORN_MIN_INTERVAL_MS, SAVE_COALESCE_MS, SHORT_RUN_MS, STATE_CHANGE_BURST, type RoomState,
+  DRIVER_SILENCE_MS, HORN_MIN_INTERVAL_MS, SAVE_COALESCE_MS, STATE_CHANGE_BURST, type RoomState,
 } from '../../server/room';
 import {
   CAR_STATE_BYTES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_HZ, MAX_HEAD_STATES_PER_SECOND, PASSENGER_SEATS,
@@ -791,8 +791,7 @@ describe('standing role: the lobby choice comes back at every run start', () => 
     expect(h.player(1)).toMatchObject({ role: 'driver', status: 'waiting' });
     expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
     const b2 = h.join('p1'); // b comes back
-    h.toT0();
-    h.drive(SHORT_RUN_MS, [a]); // a run that is not short: the next start need not wait
+    h.toRestartable();
     for (const s of [a, b2, c]) h.send(s, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(3);
     expect(h.player(1)?.status).toBe('driving');
