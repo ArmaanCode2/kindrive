@@ -16,7 +16,8 @@
 //   EXTRAPOLATE_LIMIT_MS, then held: the velocity decays with HOLD_TAU_MS, so the car comes to rest
 //   about v x HOLD_TAU_MS further instead of stopping dead in one frame, and is reported stale. A
 //   PAUSED sample (the sender is braking to a stop) is held from its own time. Before the oldest
-//   sample, the car is placed back along its velocity, by at most EXTRAPOLATE_LIMIT_MS.
+//   sample (a car that has just appeared), the mirror image: placed back along its velocity, at
+//   full speed within EXTRAPOLATE_LIMIT_MS, at rest and picking up speed before that.
 // - When new samples change the pose drawn at the current playback time (a stall releasing), the
 //   change becomes a visual offset that decays (SMOOTH_TAU_MS, at most MAX_CORRECTION_SPEED), and no
 //   frame moves the drawn car more than MAX_FRAME_DEVIATION_M away from where its reported velocity
@@ -337,21 +338,26 @@ class Tracker implements InterpolatedCarTracker {
     sc[HOLD] = age;
   }
 
-  /** The oldest sample placed back along its velocity by -sc[AGE] ms, at most the limit. */
+  /**
+   * The oldest sample placed back along its velocity by -sc[AGE] ms: the mirror of hold(), full speed
+   * within the limit, and before that a car at rest that picks up speed (time constant HOLD_TAU_MS)
+   * as playback approaches, so its velocity never jumps (a car that has just appeared).
+   */
   private backwards(seq: number, dst: Float64Array): void {
     const sc = this.sc;
     const age = sc[AGE];
-    const within = age > -EXTRAPOLATE_LIMIT_MS;
-    sc[H] = within ? age : -EXTRAPOLATE_LIMIT_MS;
+    let vk = 1;
+    if (age >= -EXTRAPOLATE_LIMIT_MS) {
+      sc[H] = age;
+    } else {
+      vk = Math.exp((age + EXTRAPOLATE_LIMIT_MS) / HOLD_TAU_MS);
+      sc[H] = -EXTRAPOLATE_LIMIT_MS - HOLD_TAU_MS * (1 - vk);
+    }
     const o = (seq & MASK) * FIELDS;
     this.integrate(o, dst);
     const b = this.buf;
     const rv = this.rv;
-    if (within) {
-      rv[0] = b[o + VX]; rv[1] = b[o + VY]; rv[2] = b[o + VZ];
-    } else {
-      rv[0] = 0; rv[1] = 0; rv[2] = 0;
-    }
+    rv[0] = b[o + VX] * vk; rv[1] = b[o + VY] * vk; rv[2] = b[o + VZ] * vk;
     sc[STEER_OUT] = b[o + STEER];
     this.rawFlags = this.flagsBuf[seq & MASK];
     this.rawStale = false;

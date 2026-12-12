@@ -159,7 +159,7 @@ describe('InterpolatedCarTracker', () => {
     expect(out.stale).toBe(true);
   });
 
-  it('extrapolates backwards before the oldest sample, by at most the limit', () => {
+  it('places the car back along its velocity before the oldest sample, picking up speed smoothly', () => {
     const t = createInterpolatedCarTracker();
     t.push(straight(1000, 1));
     const out = newPose();
@@ -167,11 +167,21 @@ describe('InterpolatedCarTracker', () => {
     expect(out.pz).toBeCloseTo(38, 9);
     expect(out.vz).toBe(40);
     expect(out.stale).toBe(false);
+    // Further back: the mirror image of the hold, at rest far back and accelerating towards the
+    // sample, never further back than v * (limit + HOLD_TAU_MS).
     const u = createInterpolatedCarTracker();
     u.push(straight(1000, 1));
-    u.sample(500, out);
-    expect(out.pz).toBeCloseTo(40 - 40 * EXTRAPOLATE_LIMIT_MS / 1000, 9);
-    expect(out.vz).toBe(0);
+    let prevZ = -Infinity, prevV = 0, prevMs = 0;
+    for (let ms = 0; ms <= 1000; ms += 16) {
+      u.sample(ms, out);
+      const g = 1000 - EXTRAPOLATE_LIMIT_MS - ms;
+      const vk = g > 0 ? Math.exp(-g / HOLD_TAU_MS) : 1;
+      expect(out.vz).toBeCloseTo(40 * vk, 9);
+      expect(out.pz).toBeGreaterThanOrEqual(40 - 40 * (EXTRAPOLATE_LIMIT_MS + HOLD_TAU_MS) / 1000 - 1e-9);
+      expect(out.pz).toBeGreaterThanOrEqual(prevZ);
+      if (prevMs) expect(Math.abs(out.pz - prevZ - 0.5 * (prevV + out.vz) * (ms - prevMs) / 1000)).toBeLessThan(0.01);
+      prevZ = out.pz; prevV = out.vz; prevMs = ms;
+    }
   });
 
   it('keeps its own copy of the pushed record', () => {
