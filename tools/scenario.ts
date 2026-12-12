@@ -38,18 +38,23 @@
 // 10. Phase 4, in run 2 after every check above (bot0 drives with bot3 in seat 1; bot1, bot2, bot4,
 //    bot6 and bot7 drive; bot5 spectates). A crashed car is left out of everyone's jump measurements
 //    from the frame its driver detects the crash (stated exclusion: a crash is a jump by design).
+//    First bot2 (15 fps: the driver most exposed to physics time dropped under load) leaves its car, and
+//    bot7, the seat host, holds its lane at its traffic's speed until its own crash (BotDriver.holdLane).
 //    a. bot0 steers into the median barrier: its crash reaches every bot with occupants bot0, bot3 in
 //       seats 0, 1; every bot computes the same launch per occupant (ejectLaunch with the event's seed,
 //       which is ejectSeed(run seed, car, runMs)), identical to bot0's own (its own run time); bot0 is
 //       out and bot3 spectates; bot0 asks to drive and stays out.
-//    b. bot0 rides with bot2 (seat 1, free); bot3 takes seat 2: one seat left in bot2's car.
+//    b. bot0 rides with bot7 (seat 1, free); bot3 takes seat 2: one seat left in bot7's car.
 //    c. bot1 rear-ends traffic: its crash as above, and a claim for the car it hit reaches every bot;
 //       the others drop that car from their schedule.
-//    d. bot4 and bot6 crash into the median, then both ask for bot2's seat 3 in the same instant:
+//    d. bot4 and bot6 crash into the median, then both ask for bot7's seat 3 in the same instant:
 //       exactly one gets it, the other is refused (seat-taken) and stays out (it also asks to drive).
-//    e. bot7 leaves its car; bot2 crashes last with three riders (occupants bot2, bot0, bot3 and the
-//       race winner in seats 0-3), which ends the run: every bot gets the same results (one row per
-//       driver: crashed or left, distance from the spawn, time), and no crashed bot drove again.
+//    e. bot7 crashes last with three riders (occupants bot7, bot0, bot3 and the race winner in seats
+//       0-3), which ends the run: every bot gets the same results (one row per driver: crashed or left,
+//       distance from the spawn, time), and no crashed bot drove again.
+//    A median attempt that only slides along the barrier turns into a ram (BotDriver, SCRAPE_TO_RAM_S).
+//    Any crash a bot was not told to make is an accident: its cause (offset, impact direction, traffic
+//    hit, nearest traffic and ragdoll) is in every step it spoils and in its own check.
 //    Workstream checks: the simulation flags each crash and the claimed hit itself (B's snapshot.crash
 //    and newHits; else the bot's own detector found them, and the check fails naming B); non-owners
 //    drop a claimed car only through Simulation.applyClaim (B); the game session sends crash and claim
@@ -160,7 +165,10 @@ export const RESULT_DISTANCE_M = 3;
 /** ...and time within this of the driver's run clock when it crashed or left, ms. */
 export const RESULT_TIME_MS = 1500;
 /** Phase 4 roles in run 2 (bot indices; the leaver is the mid-run joiner, bot PHASE3_BOTS). */
-export const P4_FIRST = 0, P4_RIDER = 3, P4_RAMMER = 1, P4_SEAT_HOST = 2, P4_RACERS = [4, 6] as const;
+export const P4_FIRST = 0, P4_RIDER = 3, P4_RAMMER = 1, P4_RACERS = [4, 6] as const;
+// The seat host (whose car crashes last, with three riders) must last the longest: the mid-run joiner, a
+// 60 fps driver, holding its lane carefully. The 15 fps driver (LOW_FPS_BOT), the one most exposed to
+// physics time dropped under load (it owes 4 of the 5 steps a frame allows), gives up its car first.
 /** After a 5 s hide the car must come back slower than this (it would have braked to a stop)... */
 export const RESUME_MAX_SPEED = 2;
 /** ...and stay a ghost at least this long (the RESUME_GHOST_MS tail, less a little slack). */
@@ -283,7 +291,10 @@ const doer = (d: 'game' | 'bot' | null, what: string) =>
 /** Step 10 (see the header): crashes, launches, claims, the last free seat, results. */
 async function phase4Steps(x: P4Context): Promise<void> {
   const { env, bots, joiner, runId, check, waitFor, pause, notes } = x;
-  const first = bots[P4_FIRST], rider = bots[P4_RIDER], rammer = bots[P4_RAMMER], seatHost = bots[P4_SEAT_HOST];
+  const first = bots[P4_FIRST], rider = bots[P4_RIDER], rammer = bots[P4_RAMMER];
+  const lowFps = bots[LOW_FPS_BOT];
+  const seatHost = joiner ?? lowFps;
+  const leaver = joiner ? lowFps : null;
   const racers = P4_RACERS.map((i) => bots[i]);
   const names = (list: readonly Bot[]) => list.map((b) => b.name).join(', ');
   /** A check that needs the room's Phase 4 rules: when it fails and the room refused crash or claim, it says so. */
@@ -293,10 +304,21 @@ async function phase4Steps(x: P4Context): Promise<void> {
     return check(name, ok, ok || refused.length === 0 ? detail : detail ? `${detail}; ${hint}` : hint);
   };
 
+  /** '' or what an accidental crash of `b` in this run was (a crash it was not told to make). */
+  const accident = (b: Bot) => {
+    const c = b.ownCrash(runId);
+    return c?.accidental ? `${b.name} crashed by accident at run time ${(c.runMs / 1000).toFixed(2)} s (${c.cause})` : '';
+  };
+  /** The seat host's accident, if any, for the details of every step that needs its car. */
+  const hostGone = () => {
+    const a = accident(seatHost);
+    return a ? `; ${seatHost.name}, the seat host, ${a.slice(seatHost.name.length + 1)}` : '';
+  };
+
   /** Tell each bot to crash; wait until each crash went out and its event reached every bot (or EVENT_WAIT_MS passed). */
   const crashAll = async (list: { bot: Bot; kind: CrashKind }[], waitMs: number) => {
     const sentAt = new Map<Bot, number>();
-    for (const { bot, kind } of list) bot.crashInto(kind);
+    for (const { bot, kind } of list) if (!bot.ownCrash(runId)) bot.crashInto(kind);
     await waitFor(() => list.every(({ bot }) => {
       const c = bot.ownCrash(runId);
       if (!c || c.sentBy === null) return false;
@@ -309,10 +331,11 @@ async function phase4Steps(x: P4Context): Promise<void> {
   const checkCrash = (b: Bot, how: string, occupants: readonly Bot[], seats: readonly number[]) => {
     const c = b.ownCrash(runId);
     const s = b.sim.snapshot;
-    check(`${b.name} crashes on purpose (${how})`, !!c && c.sentBy !== null, c
+    const scraped = b.driver.scrapes > 0 ? `, after sliding along the median ${b.driver.scrapes} time(s) it rammed traffic` : '';
+    check(`${b.name} crashes on purpose (${how})`, !!c && c.sentBy !== null && !c.accidental, c?.accidental ? accident(b) : c
       ? `${Number.isFinite(c.dv) ? `Δv ${c.dv.toFixed(1)} m/s` : 'Δv not measured'} at run time ${(c.runMs / 1000).toFixed(2)} s, detected by `
-        + `${c.detectedBy === 'sim' ? 'snapshot.crash' : "the bot's own detector"}, ${doer(c.sentBy, 'crash')}`
-      : `no crash: status ${b.status}, ${s.speed.toFixed(1)} m/s at z ${b.sim.worldZ().toFixed(0)} m`);
+        + `${c.detectedBy === 'sim' ? 'snapshot.crash' : "the bot's own detector"}, ${doer(c.sentBy, 'crash')}${scraped}`
+      : `no crash: status ${b.status}, ${s.speed.toFixed(1)} m/s at z ${b.sim.worldZ().toFixed(0)} m${scraped}`);
     const want = occupants.map((o) => o.you);
     const evs = bots.map((o) => o.crashEventFor(b.you, runId));
     const missing = bots.filter((_, i) => !evs[i]);
@@ -352,6 +375,14 @@ async function phase4Steps(x: P4Context): Promise<void> {
   });
   const statusLine = (list: readonly Bot[]) => list.map((b) => `${b.name}=${b.status}`).join(' ');
 
+  // The seat host drives carefully from here to its own crash; the 15 fps driver leaves its car at once.
+  seatHost.driver.holdLane();
+  if (leaver) {
+    leaver.leaveCar();
+    check(`${leaver.name} gives up its car first (leaveCar; the 15 fps driver, most exposed to dropped physics time)`,
+      await waitFor(() => bots.every((o) => o.statusOf(leaver.you) === 'out'), 3000), `${statusLine([leaver])}${accident(leaver) ? `; ${accident(leaver)}` : ''}`);
+  }
+
   // a. The first crash, with a rider.
   await crashAll([{ bot: first, kind: 'median' }], CRASH_WAIT_MS);
   checkCrash(first, 'into the median barrier', [first, rider], [0, 1]);
@@ -367,10 +398,10 @@ async function phase4Steps(x: P4Context): Promise<void> {
   // b. Seats in the seat host's car.
   first.chooseRole('passenger', { car: seatHost.you, seat: 1 });
   checkA(`${first.name}, crashed, rides with ${seatHost.name}, a driver with a free seat (seat 1)`,
-    await waitFor(seatedIn(first, seatHost, 1), 3000), `${statusLine([first])}, seat ${JSON.stringify(first.seat)}`);
+    await waitFor(seatedIn(first, seatHost, 1), 3000), `${statusLine([first])}, seat ${JSON.stringify(first.seat)}${hostGone()}`);
   rider.chooseRole('passenger', { car: seatHost.you, seat: 2 });
   checkA(`${rider.name} takes seat 2 in ${seatHost.name}'s car (one seat left)`, await waitFor(seatedIn(rider, seatHost, 2), 3000),
-    `${statusLine([rider])}, seat ${JSON.stringify(rider.seat)}`);
+    `${statusLine([rider])}, seat ${JSON.stringify(rider.seat)}${hostGone()}`);
 
   // c. A ram: a crash and a claim.
   await crashAll([{ bot: rammer, kind: 'traffic' }], RAM_WAIT_MS);
@@ -420,16 +451,10 @@ async function phase4Steps(x: P4Context): Promise<void> {
   checkA(`two crashed bots ask for the last free seat (${seatHost.name}'s seat 3) at once: exactly one gets it, the other is refused`,
     seated().length === 1 && refused().length === 1 && winner !== loser && loser.metrics.denied.at(-1) === 'seat-taken'
       && loser.status === 'out', `seated: ${names(seated()) || 'none'}; refused: ${refused().map((r) => `${r.name} (${r.metrics.denied.at(-1)})`).join(', ')
-      || 'none'}; ${statusLine(racers)}`);
+      || 'none'}; ${statusLine(racers)}${hostGone()}`);
   loser?.chooseRole('driver');
 
-  // e. The last driver but one leaves; the last crashes with three riders, which ends the run.
-  const leaver = joiner;
-  if (leaver) {
-    leaver.leaveCar();
-    check(`${leaver.name} gives up its car before the last crash (leaveCar)`, await waitFor(() => bots.every((o) =>
-      o.statusOf(leaver.you) === 'out'), 3000), statusLine([leaver]));
-  }
+  // e. The seat host crashes last, with three riders, which ends the run.
   const riders = [first, rider].concat(winner ? [winner] : []);
   await crashAll([{ bot: seatHost, kind: 'median' }], CRASH_WAIT_MS);
   checkCrash(seatHost, 'into the median barrier, with three riders', [seatHost, ...riders], [0, 1, 2, 3].slice(0, riders.length + 1));
@@ -480,6 +505,11 @@ async function phase4Steps(x: P4Context): Promise<void> {
   }
   checkA(`a crashed bot never drives again that run (${names(crashed)}; ${loser ? `${loser.name} and ` : ''}${first.name} asked to)`,
     droveBad.length === 0, droveBad.join('; '));
+
+  // No crash that nobody asked for (traffic into a driver, a hitch, a scrape...): any one explains failures above.
+  const accidents = bots.flatMap((b) => b.metrics.ownCrashes.filter((c) => c.accidental)
+    .map((c) => `${b.name} in run ${c.runId} at ${(c.runMs / 1000).toFixed(2)} s: ${c.cause}`));
+  check('no driver crashed by accident (every crash in the scenario was a scripted one)', accidents.length === 0, accidents.join('; '));
 
   // Workstream B: the simulation's own detector and hit report (else the bot's own did the work).
   const own = crashed.map((b) => b.ownCrash(runId)).filter((c): c is NonNullable<typeof c> => c !== null);

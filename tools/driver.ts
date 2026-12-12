@@ -98,6 +98,12 @@ export interface DriveCommand {
 
 export const newDriveCommand = (): DriveCommand => ({ lane: 1, targetSpeed: 0, throttle: 0, brake: 0 });
 
+/** Careful driving: two lane cars closer together than this (gaps ahead + behind, m) count as the slot it sits in. */
+const CAREFUL_PAIR = 150;
+/** ...else it keeps at least this gap to a lone car ahead or behind, m, adjusting by at most CAREFUL_NUDGE m/s. */
+const CAREFUL_GAP = 30;
+const CAREFUL_NUDGE = 2;
+
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 
@@ -124,6 +130,12 @@ export class DriverBrain {
   private brakeLevel = 0;
   private cruiseBonus = 0;
   private resets = 0;
+  /**
+   * Careful (holdLane): no lane changes or brake taps; the lane's own traffic speed, midway between the
+   * cars ahead and behind in the lane, so nothing in the lane ever closes on the car (not even after a
+   * hitch that drops some of its physics time while the traffic schedule moves on).
+   */
+  careful = false;
   /** This bot's cruise speed, m/s: it drives at least this fast where the road is clear. */
   readonly cruiseTop: number;
 
@@ -148,6 +160,7 @@ export class DriverBrain {
     this.nextBrake = this.rng.range(8, 16);
     this.brakeUntil = -1;
     this.cruiseBonus = this.rng.range(0, 1.5);
+    this.careful = false;
   }
 
   get changing(): boolean {
@@ -169,6 +182,11 @@ export class DriverBrain {
       }
     } else {
       this.sinceChange += dt;
+    }
+
+    if (this.careful) {
+      this.carefulUpdate(speed, gaps, out);
+      return;
     }
 
     if (this.time >= this.nextDecision) {
@@ -232,6 +250,28 @@ export class DriverBrain {
     out.brake = brake;
   }
 
+  /** Careful driving (see `careful`): the lane's speed, nudged toward the middle of the gap it sits in. */
+  private carefulUpdate(speed: number, gaps: readonly LaneGaps[], out: DriveCommand): void {
+    const g = gaps[this.lane];
+    const ahead = g.aheadGap, behind = g.behindGap;
+    let target = LANE_SPEEDS[this.lane];
+    if (ahead + behind < CAREFUL_PAIR) target += clamp((ahead - behind) * 0.15, -CAREFUL_NUDGE, CAREFUL_NUDGE);
+    else if (ahead < CAREFUL_GAP) target += clamp((ahead - CAREFUL_GAP) * 0.15, -CAREFUL_NUDGE, 0);
+    else if (behind < CAREFUL_GAP) target += clamp((CAREFUL_GAP - behind) * 0.15, 0, CAREFUL_NUDGE);
+    const err = target - speed;
+    let throttle = clamp(err * 0.5, 0, 1);
+    let brake = speed > 1.5 && err < -1.5 ? clamp((-err - 1.5) * 0.15, 0, 1) : 0;
+    const closing = speed - g.aheadSpeed;
+    if (closing > 0 && ahead < closing * 1.5 + 4 && speed > 1.5) {
+      throttle = 0;
+      brake = 1;
+    }
+    out.lane = this.laneCoord;
+    out.targetSpeed = target;
+    out.throttle = throttle;
+    out.brake = brake;
+  }
+
   /** Never slower than the lane's traffic (it would run into us from behind), else the bot's own cruise. */
   private cruise(lane: number): number {
     return clamp(Math.max(this.cruiseTop, LANE_SPEEDS[lane] + this.cruiseBonus), MIN_CRUISE, MAX_CRUISE);
@@ -270,6 +310,14 @@ export const MEDIAN_AFTER_RAM_S = 1;
 /** A ram follows the target's lane centre until within this of it, m, unless the target is closer than RAM_LANE_FIRST m. */
 const RAM_IN_LANE = 1;
 const RAM_LANE_FIRST = 25;
+/**
+ * A barrier that lets a glancing hit slide (no crash): once the car's centre has been within
+ * MEDIAN_TOUCH m of the median's centre line for SCRAPE_TO_RAM_S without a crash, the driver gives up on the
+ * median and rams traffic instead (a rear-end is head-on by nature). 3 m covers a car pressed against the
+ * barrier at any angle (nose first: half its length, 2.2 m, plus the barrier's 0.3 m), not lane 3 (3.3 m).
+ */
+const MEDIAN_TOUCH = 3;
+export const SCRAPE_TO_RAM_S = 0.8;
 
 /** Drives a Simulation: scans traffic, asks the brain, and steers for the brain's lane. */
 export class BotDriver {
@@ -285,6 +333,10 @@ export class BotDriver {
   private wrecked = false;
   /** Into the median: still swinging out to the run-up line (true), or turning in. */
   private runUp = true;
+  /** Seconds the car has been at the median barrier without a crash (a scrape). */
+  private atBarrierS = 0;
+  /** Times this deliberate crash gave up on the median after a scrape and rammed traffic instead. */
+  scrapes = 0;
 
   constructor(private readonly sim: Simulation, seed: number, lane: number, cruise?: number) {
     this.brain = new DriverBrain(seed, lane, cruise);
@@ -298,6 +350,13 @@ export class BotDriver {
     this.sinceRamHit = Number.NaN;
     this.wrecked = false;
     this.runUp = true;
+    this.atBarrierS = 0;
+    this.scrapes = 0;
+  }
+
+  /** Drive carefully until told otherwise (DriverBrain.careful): hold this lane at its traffic's speed. */
+  holdLane(): void {
+    this.brain.careful = true;
   }
 
   /** The deliberate crash under way (null: ordinary driving). */
@@ -321,6 +380,8 @@ export class BotDriver {
     this.ramId = -1;
     this.sinceRamHit = Number.NaN;
     this.runUp = true;
+    this.atBarrierS = 0;
+    this.scrapes = 0;
   }
 
   /** The car crashed: from now on a wreck (no throttle or steering, brakes locked), as the game's wreck. */
@@ -345,13 +406,28 @@ export class BotDriver {
       // lane change toward lane 0), then aim beyond the barrier so the car keeps turning into it.
       const c = s.carCurr;
       const z = c.z + s.originZ;
-      if (this.runUp && c.x - this.sim.road.lateral(z) <= -MEDIAN_RUN_UP) this.runUp = false;
+      const off = c.x - this.sim.road.lateral(z);
+      if (this.runUp && off <= -MEDIAN_RUN_UP) this.runUp = false;
+      if (!this.runUp && off > -MEDIAN_TOUCH) {
+        this.atBarrierS += dt;
+        if (this.atBarrierS >= SCRAPE_TO_RAM_S) {
+          // It slid along the barrier: a rear-end instead (head-on by nature).
+          this.crashKind = 'traffic';
+          this.ramId = -1;
+          this.sinceRamHit = Number.NaN;
+          this.atBarrierS = 0;
+          this.runUp = true;
+          this.scrapes++;
+          if (this.ram(dt, out)) return;
+        }
+      }
       const p = this.runUp
         ? this.sim.road.pointAt(z + 30, ROAD.laneOffset(0, -1), this.pt)
         : this.sim.road.pointAt(z + MEDIAN_AIM_AHEAD, MEDIAN_AIM_BEYOND, this.pt);
       out.steer = steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, p.x, p.z - s.originZ, STEER_GAIN);
       out.throttle = s.speed < this.crashSpeed ? 1 : 0.2;
-      out.brake = 0;
+      out.brake = s.speed > this.crashSpeed + 2 ? 0.3 : 0; // down to the crash speed (traffic is slower than CRASH_SPEED)
+      if (out.brake > 0) out.throttle = 0;
       return;
     }
     scanTraffic(this.sim, this.gaps);
