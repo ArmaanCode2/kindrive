@@ -446,10 +446,11 @@ describe('Bot roles (Phase 3)', () => {
     bots[1].rejoin();
     env.advance(300);
     expect(bots[1].metrics.ownStates).toBe(1);
+    expect(bots[1].metrics.restores).toHaveLength(1); // once: by the game's session (RunHost.restoreCar), not again by the bot
     const r = bots[1].metrics.restores[0];
     expect(r.fromLastSent).toBeLessThan(0.5);
     expect(r.fromSpawn).toBeGreaterThan(300);
-    expect(r.bySession).toBe(false);
+    expect(r.bySession).toBe(true);
     expect(bots[1].sim.snapshot.ghost).toBe(true);
     expect(bots[1].status).toBe('driving');
     env.advance(5000);

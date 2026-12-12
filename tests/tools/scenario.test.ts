@@ -3,6 +3,7 @@ import type { RemoteCarTracker, RemotePose } from '../../src/net/contracts';
 import { createInterpolatedCarTracker } from '../../src/net/index';
 import { initPhysics } from '../../src/physics/physics';
 import { BUILD_ID } from '../../src/net/protocol';
+import { VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
 import {
   DEFAULT_TIMELINE, HIDER, LOW_FPS, LOW_FPS_BOT, PHASE3_BOTS, RESUME_MAX_SPEED, RESUME_MIN_GHOST_MS, RIDER_B, createRoom,
   minimumSeconds, resolveBuild, runScenario, type ScenarioResult,
@@ -42,7 +43,19 @@ describe('room scenario on a fake room (virtual time)', () => {
     const result = await runScenario(env, { bots: PHASE3_BOTS, seconds: 30 });
     expect(result.seconds).toBe(minimumSeconds(DEFAULT_TIMELINE));
     for (const part of [...P2_CHECKS, ...P3_CHECKS, 'joins mid-run and waits', 'driving again after its rejoin']) find(result, part);
-    const harness = result.checks.filter((c) => !isGameCheck(c.name));
+    // A car that sent a frame stamped with the pre-snap run time (the game defect behind the
+    // late-stamp check) can make riders and spectators see it jump: that check may fail, but only
+    // for such cars.
+    const lateSlots = new Set(result.metrics.filter((m) => m.backdated > 0).map((m) => m.slot));
+    const playback = find(result, 'riders and spectators: no car moves');
+    const viewers = result.metrics.filter((m) => m.viewFrames > 0);
+    expect(playback.ok).toBe(viewers.length === 4 && viewers.every((m) => m.worstView().residual <= VIEW_RESIDUAL_LIMIT));
+    for (const v of viewers) {
+      v.view.forEach((meter, slot) => {
+        if (meter && meter.maxResidual > VIEW_RESIDUAL_LIMIT) expect(lateSlots.has(slot), `${v.name} saw car ${slot} jump`).toBe(true);
+      });
+    }
+    const harness = result.checks.filter((c) => !isGameCheck(c.name) && c !== playback);
     if (!harness.every((c) => c.ok)) console.log(result.report);
     expect(harness.filter((c) => !c.ok)).toEqual([]);
 
@@ -59,7 +72,9 @@ describe('room scenario on a fake room (virtual time)', () => {
     // Everything else that fails must be a consequence of those (a bot whose own clock snapped sees jumps).
     const snapped = new Set(result.metrics.filter((m) => m.clockSnaps > 0).map((m) => m.name));
     const unexplained = result.failures.filter((f) => !(f.startsWith('check failed:') && isGameCheck(f))
-      && !(f.includes('beyond its own motion') && snapped.has(f.split(' ')[0])));
+      && !(f.includes('beyond its own motion') && snapped.has(f.split(' ')[0]))
+      && !f.startsWith(`check failed: ${playback.name}`)); // explained above
+
     if (unexplained.length > 0) console.log(result.report);
     expect(unexplained).toEqual([]);
 
@@ -153,7 +168,8 @@ describe('room scenario on a fake room (virtual time)', () => {
     const result = await runScenario(env, { bots: PHASE3_BOTS, seconds: 0 });
     const c = find(result, 'riders and spectators: no car moves');
     expect(c.ok).toBe(false);
-    expect(c.detail).toMatch(/bot3 1\.\d\d m/);
+    for (const i of [3, 4, 5, 7]) expect(result.metrics[i].worstView().overLimit).toBeGreaterThan(5); // the injected 1 m glitches
+    expect(c.detail).toMatch(/bot3 \d+\.\d\d m \(car \d, \d+ frames over\)/);
   }, SLOW);
 
   it('records an exception inside a network callback as a bot error and still prints the report', async () => {
