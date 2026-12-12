@@ -15,8 +15,8 @@ beforeAll(async () => {
 
 const SLOW = 180_000;
 
-/** Checks of the game's own behaviour (resume, clock): judged for consistency here, not pass/fail. */
-const GAME_CHECKS = ['comes back from', 'no run-clock snaps'];
+/** Checks of the game's own behaviour (resume, clock, sent run times): judged for consistency here, not pass/fail. */
+const GAME_CHECKS = ['comes back from', 'no run-clock snaps', 'carries the run time of its pose'];
 const isGameCheck = (name: string) => GAME_CHECKS.some((g) => name.includes(g));
 
 /** Checks of the Phase 2 script (they must pass whatever the server's Phase 3 state). */
@@ -51,6 +51,10 @@ describe('room scenario on a fake room (virtual time)', () => {
     expect(find(result, 'as a ghost for the resume tail').ok).toBe(resume.ghostMs >= RESUME_MIN_GHOST_MS);
     expect(find(result, 'missed braking applied').ok).toBe(resume.speedAfterResume < RESUME_MAX_SPEED && resume.speedAtHide > 10);
     expect(find(result, 'no run-clock snaps').ok).toBe(result.metrics.every((m) => m.clockSnaps === 0));
+    const late = find(result, 'carries the run time of its pose');
+    expect(late.ok).toBe(result.metrics.every((m) => m.backdated === 0));
+    // (Until Simulation.syncRunTime refreshes snapshot.runTime, the hider's first frame after its resume is stamped late.)
+    if (!late.ok) expect(late.detail).toContain('bot1: 1 frames');
 
     // Everything else that fails must be a consequence of those (a bot whose own clock snapped sees jumps).
     const snapped = new Set(result.metrics.filter((m) => m.clockSnaps > 0).map((m) => m.name));

@@ -46,7 +46,7 @@ import {
   WS_PATH_PREFIX, isBuild,
   type PlayerStatus, type RoomSnapshot,
 } from '../src/net/protocol';
-import { Bot, EXCLUDE_FRAMES, LONG_HIDE_MS, netDeps, type BotDeps } from './bot';
+import { BACKDATED_MS, Bot, EXCLUDE_FRAMES, LONG_HIDE_MS, netDeps, type BotDeps } from './bot';
 import { MAX_CRUISE } from './driver';
 import { NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT, findFailures, formatReport, type BotMetrics } from './metrics';
 
@@ -581,6 +581,12 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     const snapping = bots.filter((b) => b.metrics.clockSnaps > 0);
     check('no run-clock snaps outside a hide or a join', snapping.length === 0, snapping.map((b) =>
       `${b.name} (${b.fps} fps): ${b.metrics.clockSnaps} snaps, first ${b.metrics.snapLog.join('; ')}`).join(' | '));
+    const lateStamps = bots.filter((b) => b.metrics.backdated > 0);
+    check(`every car state carries the run time of its pose (none stamped over ${BACKDATED_MS / 1000} s behind the sender's run clock)`,
+      lateStamps.length === 0, lateStamps.map((b) => `${b.name}: ${b.metrics.backdated} frames, up to `
+        + `${(b.metrics.backdatedMs / 1000).toFixed(1)} s behind`).join(', ') + (lateStamps.length > 0
+        ? '. Riders and spectators see such a car jump: the frame sent right after the run clock snaps (a resume) carries the '
+          + 'pre-snap time, since Simulation.syncRunTime changes runTime but not snapshot.runTime, which fillCarState reads' : ''));
 
     if (p3) {
       // Exit metrics: the playback timeline of riders and spectators.

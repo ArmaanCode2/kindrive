@@ -153,12 +153,15 @@ export class ErrorStats {
 }
 
 const HISTORY = 1024;
+/** Run time going back more than this starts the record afresh; less is a frame to skip. */
+const HISTORY_JUMP_BACK_MS = 500;
 
 /**
- * A driver's own car, recorded after every physics step (world position at the simulation's run time,
- * the same time and position its car-state frames carry): the ground truth a rider's view is compared
- * with. A ring of the last HISTORY steps (~17 s at 60 Hz); cleared on a new run and when the car is
- * moved (a restore), and whenever run time does not increase.
+ * A driver's own car, recorded once per frame (world position at the simulation's run time after the
+ * frame's clock sync: the same time and position its car-state frames carry): the ground truth a
+ * rider's view is compared with. A ring of the last HISTORY frames (~17 s at 60 fps); cleared on a new
+ * run, when the car is moved (a restore) and when run time jumps back; a frame whose run time did not
+ * advance (no physics step, or the clock slewing back a little) is skipped.
  */
 export class PoseHistory {
   runId = -1;
@@ -183,7 +186,12 @@ export class PoseHistory {
       this.runId = runId;
       this.clear();
     }
-    if (this.count > 0 && runMs <= this.t[(this.head + HISTORY - 1) % HISTORY]) this.clear();
+    if (this.count > 0) {
+      const last = this.t[(this.head + HISTORY - 1) % HISTORY];
+      // A frame without a physics step, or the run clock slewing back a little: nothing new to record.
+      if (runMs <= last && last - runMs < HISTORY_JUMP_BACK_MS) return;
+      if (runMs <= last) this.clear();
+    }
     const i = this.head;
     this.t[i] = runMs; this.x[i] = x; this.y[i] = y; this.z[i] = z;
     this.head = (i + 1) % HISTORY;
@@ -297,6 +305,9 @@ export class BotMetrics {
   headSent = 0;
   /** Car states received for this bot's own slot after a welcome (the room's stored state). */
   ownStates = 0;
+  /** Car states this bot sent stamped more than BACKDATED_MS behind its run clock, and the worst lag (ms). */
+  backdated = 0;
+  backdatedMs = 0;
   readonly restores: RestoreStats[] = [];
 
   constructor(readonly name: string, readonly faults: boolean, readonly jumpLimit = 1) {}
@@ -430,12 +441,15 @@ export function formatReport(bots: readonly BotMetrics[], jumpLimit: number): st
       fmt(nm.max), String(b.nearMissStale),
     ]);
   }
-  const p3Rows: string[][] = [['bot', 'statuses', 'denied', 'horns', 'head sent', 'head recv (by slot)', 'own states', 'restored']];
+  const p3Rows: string[][] = [[
+    'bot', 'statuses', 'denied', 'horns', 'head sent', 'head recv (by slot)', 'own states', 'restored', 'late stamps',
+  ]];
   for (const b of bots) {
     p3Rows.push([
       b.name, b.statuses.join('>') || '-', b.denied.join(',') || '-', String(b.horns.length), String(b.headSent),
       b.headFrom.map((n, s) => (s === b.slot ? '-' : String(n))).join('/'), String(b.ownStates),
       b.restores.map((r) => `${r.fromLastSent.toFixed(1)} m${r.bySession ? ' (session)' : ''}`).join(',') || '-',
+      b.backdated > 0 ? `${b.backdated} (${b.backdatedMs.toFixed(0)} ms) !` : '0',
     ]);
   }
   return [
