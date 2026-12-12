@@ -34,8 +34,11 @@ class FakeSim implements CrashSim {
   newHit(i: number): NewHit { return this.hits[i]; }
   ragdollCount(): number { return this.ragdolls.length; }
   ragdoll(i: number): RagdollState { return this.ragdolls[i]; }
-  ejectOccupants(crash: CrashReport, seed: number, seats: number[]): number[] {
+  /** The `own` flag of every ejection, in order. */
+  readonly owns: boolean[] = [];
+  ejectOccupants(crash: CrashReport, seed: number, seats: number[], own: boolean): number[] {
     this.log.push(`eject ${crash.pz} ${seed} [${seats.join(',')}]`);
+    this.owns.push(own);
     const ids: number[] = [];
     for (const seat of seats) {
       if (this.skipSeats.has(seat)) continue;
@@ -110,6 +113,7 @@ describe('own crash', () => {
     director.afterStep(1000, ctx({ ownSeats: [0, 1, 3], ownOccupants: [1, 4, 6] }));
     const seed = ejectSeed(SEED, 1, 12_345);
     expect(sim.log[0]).toBe(`eject 1500 ${seed} [0,1,3]`);
+    expect(sim.owns).toEqual([true]); // our own crash: these ragdolls may hit cars
     expect(sent).toEqual(['crash 12345 1500']);
     // Each ragdoll is told whose body it is, by its seat (the fake lists them at once).
     expect(feedback).toEqual(['ragdoll 1 is 1', 'ragdoll 2 is 4', 'ragdoll 3 is 6', `own crash ${seed}`]);
@@ -194,6 +198,7 @@ describe('remote crashes on the timeline', () => {
     expect(sim.log).toEqual([]);
     director.frame(16, 8000, ctx());
     expect(sim.log).toEqual(['eject 900 99 [0,2]']);
+    expect(sim.owns).toEqual([false]); // a remote crash's ragdolls never collide with cars
     expect(director.wrecks.hasPlayer(2)).toBe(true);
     expect(feedback).toEqual(['ragdoll 1 is 2', 'ragdoll 2 is 5', 'remote crash 2 99']);
     expect(director.flow.crashed).toBe(false); // not our car
