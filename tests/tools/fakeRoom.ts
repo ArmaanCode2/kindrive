@@ -1,25 +1,37 @@
 // Test-only stand-ins for the room server and the client network layer, on a virtual clock:
 // - FakeHub: the room rules the bots rely on (slots, ready -> run with t0 = now + START_DELAY_MS, restart
 //   once every connected player pressed, pause, a dropped driver becomes `out` after DRIVER_GRACE_MS,
-//   seat hold, car-state relay with the sender's slot);
+//   seat hold, car-state relay with the sender's slot), plus the Phase 3 rules of workstream A: roles and
+//   seats (refusals answered with `denied`), run start by role, leaveCar, riders made spectators when
+//   their driver goes out, horn events, head-frame relay, and each slot's last car state sent after a
+//   welcome. `p2Only` switches the Phase 3 rules off, as the server behaves before workstream A: P3
+//   control messages and head frames are ignored and no car state is kept;
 // - FakeConnection: RoomConnection over the hub, with optional delay, jitter and stalls per direction
-//   (kept in order, like TCP), delivering every car state in ONE reused record (catches bots that keep it);
+//   (kept in order, like TCP), delivering every car state (and head frame) in ONE reused record
+//   (catches bots that keep it);
 // - RecordingTracker: the real remote car tracker, recording what is pushed into it;
 // - FakeEnv: a ScenarioEnv whose sleep() advances virtual time in 60 Hz frames, ticking hub and bots.
+//   Riders and spectators get the stand-in playback clock and interpolated tracker (./standIns.ts)
+//   until workstream B's real ones are merged.
 import { Rng } from '../../src/core/prng';
 import type {
-  CarStateRecord, ConnectionState, FaultOptions, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
-  SessionClock,
+  CarStateRecord, ConnectionState, FaultOptions, HeadStateRecord, InterpolatedCarTracker, PlaybackClock, RemoteCarTracker,
+  RemotePose, RoomConnection, RoomConnectionOptions, SessionClock,
 } from '../../src/net/contracts';
-import { createRemoteCarTracker, newCarStateRecord } from '../../src/net/index';
+import { createRemoteCarTracker, newCarStateRecord, newHeadStateRecord } from '../../src/net/index';
 import {
-  BUILD_ID, DRIVER_GRACE_MS, MAX_PLAYERS, PROTOCOL_VERSION, SEAT_HOLD_MS, START_DELAY_MS,
-  type ClientMessage, type ErrorCode, type PlayerInfo, type RoomPhase, type RoomSnapshot, type RunInfo, type ServerMessage,
+  BUILD_ID, DRIVER_GRACE_MS, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS, PASSENGER_SEATS, PROTOCOL_VERSION, SEAT_HOLD_MS,
+  START_DELAY_MS,
+  type ClientMessage, type DeniedReason, type ErrorCode, type PlayerInfo, type RoomPhase, type RoomSnapshot, type RunInfo,
+  type ServerMessage,
 } from '../../src/net/protocol';
 import type { BotDeps } from '../../tools/bot';
 import type { ScenarioEnv } from '../../tools/scenario';
+import { StandInInterpolatedTracker, StandInPlaybackClock } from './standIns';
 
 export const FRAME_MS = 1000 / 60;
+/** Minimum time between two accepted horns of one player (workstream A's rule). */
+export const HORN_SPACING_MS = 300;
 
 /** A WebSocketImpl stand-in that only carries fault options; FakeConnection reads them. */
 export function fakeFaultSocket(faults: FaultOptions): typeof WebSocket {
@@ -36,7 +48,15 @@ interface FakePlayer extends PlayerInfo {
   hidden: boolean;
   /** When the player was dropped or hid (for the grace and the seat hold). */
   lostAt: number;
+  /** Server time of the last accepted horn. */
+  hornAt: number;
+  /** Head frames accepted in the current one-second window, and when that window started. */
+  headCount: number;
+  headWindow: number;
 }
+
+/** Has a car in the current run. */
+const inCar = (p: PlayerInfo) => p.status === 'driving' || p.status === 'paused';
 
 export class FakeHub {
   time = 0;
@@ -46,9 +66,18 @@ export class FakeHub {
   phase: RoomPhase = 'lobby';
   run: RunInfo | null = null;
   build = BUILD_ID;
+  /** The server before workstream A: role/leaveCar/horn/hazards and head frames ignored, no car states kept. */
+  p2Only = false;
   readonly players: FakePlayer[] = [];
   /** Car-state frames relayed, by sender slot. */
   readonly relayedFrom: number[] = new Array<number>(MAX_PLAYERS).fill(0);
+  /** Head frames relayed, by sender slot, and head frames dropped by the rate limit. */
+  readonly headRelayedFrom: number[] = new Array<number>(MAX_PLAYERS).fill(0);
+  headDropped = 0;
+  /** Each slot's last relayed car frame this run (cleared on a new run and when that driver goes out). */
+  readonly lastCar: (CarStateRecord | null)[] = new Array<CarStateRecord | null>(MAX_PLAYERS).fill(null);
+  /** Every horn event broadcast. */
+  readonly horns: { car: number; by: number; at: number }[] = [];
   /** Server time of the first relayed frame per run id. */
   readonly firstRelayAt = new Map<number, number>();
   /** Every relayed frame's (sender slot, runMs, pz), for assertions. */
@@ -85,7 +114,8 @@ export class FakeHub {
       code: this.code,
       phase: this.phase,
       players: this.players.map((p) => ({
-        id: p.id, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart, status: p.status, leader: p.leader, away: p.away, role: p.role, seat: p.seat, hazards: p.hazards,
+        id: p.id, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart, status: p.status,
+        leader: p.leader, away: p.away, role: p.role, seat: p.seat ? { ...p.seat } : null, hazards: p.hazards,
       })),
       run: this.run ? { ...this.run } : null,
       build: this.build,
@@ -97,14 +127,26 @@ export class FakeHub {
     for (const p of this.players) p.conn?.deliver({ t: 'room', room });
   }
 
-  /** Start a run now (as the server does once everyone is ready or pressed restart). */
+  /**
+   * Start a run now (as the server does once everyone is ready or pressed restart): drivers drive,
+   * passengers of a driver ride, everyone else spectates.
+   */
   startRun(): void {
     this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS };
     this.phase = 'running';
+    this.lastCar.fill(null);
     for (const p of this.players) {
       p.restart = false;
-      p.status = !p.connected ? 'out' : p.hidden ? 'paused' : 'driving';
-      if (p.hidden) p.lostAt = this.time;
+      if (p.role === 'driver') {
+        p.status = !p.connected ? 'out' : p.hidden ? 'paused' : 'driving';
+        if (p.hidden) p.lostAt = this.time;
+      } else if (p.role === 'passenger' && p.seat && this.player(p.seat.car)?.role === 'driver') {
+        p.status = 'riding';
+      } else {
+        p.role = 'spectator';
+        p.seat = null;
+        p.status = 'spectating';
+      }
     }
     this.broadcast();
   }
@@ -118,21 +160,26 @@ export class FakeHub {
       if (p.conn && p.conn !== c) p.conn.fatal('BAD_MESSAGE', 'replaced by a new connection');
       p.conn = c;
       p.connected = true;
-      if (p.status === 'paused' && !p.hidden) p.status = 'driving';
+      // As the real room: a paused driver stays paused until its car-state frames flow again.
+      p.hidden = false;
     } else {
       if (this.players.length >= MAX_PLAYERS) return c.fatal('ROOM_FULL', 'This room is full');
       let slot = 0;
       while (this.player(slot)) slot++;
       p = {
         id: slot, nickname: h.nickname, clientId: h.clientId, connected: true, ready: false, restart: false,
-        status: this.phase === 'running' ? 'waiting' : 'lobby', leader: !this.players.some((q) => q.leader), away: false, role: 'driver', seat: null, hazards: false,
-        conn: c, hidden: false, lostAt: 0,
+        status: this.phase === 'running' ? 'waiting' : 'lobby', leader: !this.players.some((q) => q.leader), away: false,
+        role: 'driver', seat: null, hazards: false,
+        conn: c, hidden: false, lostAt: 0, hornAt: -Infinity, headCount: 0, headWindow: -Infinity,
       };
       this.players.push(p);
       this.players.sort((a, b) => a.id - b.id);
     }
     c.player = p;
-    c.deliver({ t: 'welcome', you: p.id, room: this.snapshot(), now: this.time });
+    // The welcome and, during a run, every stored car frame (the joiner's own slot's included) go out
+    // back to back, so they arrive together, as on one TCP stream.
+    const stored = this.phase === 'running' ? this.lastCar.filter((r): r is CarStateRecord => r !== null) : [];
+    c.deliverWelcome({ t: 'welcome', you: p.id, room: this.snapshot(), now: this.time }, stored);
     this.broadcast();
   }
 
@@ -145,7 +192,9 @@ export class FakeHub {
         p.ready = msg.ready;
         if (this.phase === 'lobby') {
           const connected = this.players.filter((q) => q.connected);
-          if (connected.length > 0 && connected.every((q) => q.ready)) return this.startRun();
+          if (connected.length > 0 && connected.every((q) => q.ready) && connected.some((q) => q.role === 'driver')) {
+            return this.startRun();
+          }
         }
         break;
       case 'restart':
@@ -162,6 +211,30 @@ export class FakeHub {
           p.status = 'driving';
         }
         break;
+      case 'role':
+        if (this.p2Only) return;
+        return this.role(p, msg);
+      case 'leaveCar':
+        if (this.p2Only || this.phase !== 'running' || !inCar(p)) return;
+        p.status = 'out';
+        this.wentOut(p);
+        break;
+      case 'horn': {
+        if (this.p2Only || this.phase !== 'running') return;
+        const car = inCar(p) ? p.id : p.status === 'riding' && p.seat ? p.seat.car : -1;
+        if (car < 0 || this.time - p.hornAt < HORN_SPACING_MS) return;
+        p.hornAt = this.time;
+        this.horns.push({ car, by: p.id, at: this.time });
+        for (const q of this.players) q.conn?.deliver({ t: 'event', kind: 'horn', car, by: p.id, at: this.time });
+        return;
+      }
+      case 'hazards': {
+        if (this.p2Only || this.phase !== 'running') return;
+        const car = inCar(p) ? p : p.status === 'riding' && p.seat ? this.player(p.seat.car) : undefined;
+        if (!car || car.hazards === msg.on) return;
+        car.hazards = msg.on;
+        break;
+      }
       default:
         return;
     }
@@ -180,12 +253,79 @@ export class FakeHub {
 
   carState(c: FakeConnection, rec: CarStateRecord): void {
     const p = c.player;
-    if (!p || p.conn !== c || (p.status !== 'driving' && p.status !== 'paused')) return;
+    if (!p || p.conn !== c || !inCar(p)) return;
     rec.playerId = p.id;
+    if (p.status === 'paused' && !p.hidden) {
+      p.status = 'driving'; // frames flow again after a reconnect
+      this.broadcast();
+    }
+    if (!this.p2Only) this.lastCar[p.id] = { ...rec };
     this.relayedFrom[p.id]++;
     if (this.run && !this.firstRelayAt.has(this.run.runId)) this.firstRelayAt.set(this.run.runId, this.time);
     this.relayLog.push({ slot: p.id, runMs: rec.runMs, pz: rec.pz, flags: rec.flags, at: this.time });
     for (const q of this.players) if (q !== p && q.conn) q.conn.deliverCar(rec);
+  }
+
+  /** A head frame: only while running, from drivers and riders, at most MAX_HEAD_STATES_PER_SECOND; relayed to the others. */
+  headState(c: FakeConnection, rec: HeadStateRecord): void {
+    const p = c.player;
+    if (this.p2Only || !p || p.conn !== c || this.phase !== 'running' || !(inCar(p) || p.status === 'riding')) return;
+    if (this.time - p.headWindow >= 1000) {
+      p.headWindow = this.time;
+      p.headCount = 0;
+    }
+    if (++p.headCount > MAX_HEAD_STATES_PER_SECOND) {
+      this.headDropped++;
+      return;
+    }
+    rec.playerId = p.id; // never trust the sender's playerId
+    this.headRelayedFrom[p.id]++;
+    for (const q of this.players) if (q !== p && q.conn) q.conn.deliverHead(rec);
+  }
+
+  /** A role request (workstream A's rules); a refused one gets `denied` and changes nothing. */
+  private role(p: FakePlayer, msg: Extract<ClientMessage, { t: 'role' }>): void {
+    const deny = (reason: DeniedReason) => p.conn?.deliver({ t: 'denied', reason });
+    const running = this.phase === 'running';
+    if (running && (msg.role === 'driver' || inCar(p))) return deny('not-now');
+    if (msg.role === 'passenger') {
+      const seat = msg.seat;
+      const host = seat ? this.player(seat.car) : undefined;
+      if (!seat || !host || host === p || host.role !== 'driver' || (running && !inCar(host))) return deny('no-such-car');
+      if (!Number.isInteger(seat.seat) || seat.seat < 1 || seat.seat > PASSENGER_SEATS) return deny('no-such-car');
+      if (this.players.some((q) => q !== p && q.role === 'passenger' && q.seat?.car === seat.car && q.seat.seat === seat.seat)) {
+        return deny('seat-taken');
+      }
+      if (p.role === 'driver') this.freePassengers(p);
+      p.role = 'passenger';
+      p.seat = { car: seat.car, seat: seat.seat };
+      if (running) p.status = 'riding';
+    } else if (msg.role === 'spectator') {
+      if (p.role === 'driver') this.freePassengers(p);
+      p.role = 'spectator';
+      p.seat = null;
+      if (running) p.status = 'spectating';
+    } else {
+      p.role = 'driver';
+      p.seat = null;
+    }
+    this.broadcast();
+  }
+
+  /** The passengers of `driver` become spectators. */
+  private freePassengers(driver: FakePlayer): void {
+    for (const q of this.players) {
+      if (q.role !== 'passenger' || q.seat?.car !== driver.id) continue;
+      q.role = 'spectator';
+      q.seat = null;
+      if (q.status === 'riding') q.status = 'spectating';
+    }
+  }
+
+  /** A driver lost the car for this run: their stored frame goes and their riders become spectators. */
+  private wentOut(p: FakePlayer): void {
+    this.lastCar[p.id] = null;
+    if (!this.p2Only) this.freePassengers(p);
   }
 
   private checkExpiries(): void {
@@ -193,6 +333,7 @@ export class FakeHub {
     for (const p of [...this.players]) {
       if (p.status === 'paused' && this.time - p.lostAt >= DRIVER_GRACE_MS) {
         p.status = 'out';
+        this.wentOut(p);
         changed = true;
       }
       if (!p.connected && this.time - p.lostAt >= SEAT_HOLD_MS) {
@@ -220,12 +361,16 @@ export class FakeConnection implements RoomConnection {
   player: FakePlayer | null = null;
   /** Car states this connection was asked to send (after the open check). */
   sentCount = 0;
+  /** Head frames this connection was asked to send (after the open check). */
+  headSentCount = 0;
   private readonly faults: FaultOptions | null;
   private readonly rng: Rng;
   private upLast = 0;
   private downLast = 0;
   /** Every car state is delivered in this one record, overwritten each time. */
   private readonly carRec = newCarStateRecord();
+  /** Every head frame is delivered in this one record, overwritten each time. */
+  private readonly headRec = newHeadStateRecord();
 
   constructor(private readonly hub: FakeHub, private readonly opts: RoomConnectionOptions) {
     this.clock = new FakeClock(hub);
@@ -264,13 +409,18 @@ export class FakeConnection implements RoomConnection {
     this.up(() => this.hub.control(this, msg));
   }
 
-  sendHeadState(): void {}
-
   sendCarState(rec: CarStateRecord): void {
     if (this.state !== 'open') return;
     this.sentCount++;
     const copy = { ...rec };
     this.up(() => this.hub.carState(this, copy));
+  }
+
+  sendHeadState(rec: HeadStateRecord): void {
+    if (this.state !== 'open') return;
+    this.headSentCount++;
+    const copy = { ...rec };
+    this.up(() => this.hub.headState(this, copy));
   }
 
   // ------------------------------------------------------------ server -> client
@@ -289,12 +439,24 @@ export class FakeConnection implements RoomConnection {
     });
   }
 
+  /** The welcome, then the stored car frames, in one delivery (sent back to back, they arrive together). */
+  deliverWelcome(msg: Extract<ServerMessage, { t: 'welcome' }>, cars: readonly CarStateRecord[]): void {
+    const copies = cars.map((r) => ({ ...r }));
+    this.deliver(msg);
+    this.hub.schedule(this.downLast, () => { for (const r of copies) this.receiveCar(r); });
+  }
+
   deliverCar(rec: CarStateRecord): void {
+    const copy = { ...rec };
+    this.down(() => this.receiveCar(copy));
+  }
+
+  deliverHead(rec: HeadStateRecord): void {
     const copy = { ...rec };
     this.down(() => {
       if (this.state !== 'open') return;
-      Object.assign(this.carRec, copy);
-      this.opts.events.onCarState(this.carRec);
+      Object.assign(this.headRec, copy);
+      this.opts.events.onHeadState(this.headRec);
     });
   }
 
@@ -305,6 +467,12 @@ export class FakeConnection implements RoomConnection {
       this.setState('closed');
       this.opts.events.onFatal(code, message);
     });
+  }
+
+  private receiveCar(copy: CarStateRecord): void {
+    if (this.state !== 'open') return;
+    Object.assign(this.carRec, copy);
+    this.opts.events.onCarState(this.carRec);
   }
 
   private setState(s: ConnectionState): void {
@@ -347,6 +515,13 @@ export class RecordingTracker implements RemoteCarTracker {
   reset(): void { this.inner.reset(); }
 }
 
+/** Optional replacements for the factories a FakeEnv hands its bots. */
+export interface FakeEnvOptions {
+  tracker?: () => RemoteCarTracker;
+  playbackClock?: () => PlaybackClock;
+  interpolatedTracker?: () => InterpolatedCarTracker;
+}
+
 /** A ScenarioEnv on virtual time over a FakeHub. */
 export class FakeEnv implements ScenarioEnv {
   readonly hub = new FakeHub();
@@ -355,14 +530,18 @@ export class FakeEnv implements ScenarioEnv {
   readonly deps: BotDeps;
   private readonly tickers = new Set<(now: number) => void>();
 
-  constructor(trackerFactory?: () => RemoteCarTracker) {
+  /** A function argument replaces the present-time tracker factory (the Phase 2 form). */
+  constructor(opts: FakeEnvOptions | (() => RemoteCarTracker) = {}) {
+    const o: FakeEnvOptions = typeof opts === 'function' ? { tracker: opts } : opts;
     this.deps = {
       createConnection: this.hub.connect,
-      createTracker: trackerFactory ?? (() => {
+      createTracker: o.tracker ?? (() => {
         const t = new RecordingTracker();
         this.trackers.push(t);
         return t;
       }),
+      createPlaybackClock: o.playbackClock ?? (() => new StandInPlaybackClock()),
+      createInterpolatedTracker: o.interpolatedTracker ?? (() => new StandInInterpolatedTracker()),
     };
   }
 
