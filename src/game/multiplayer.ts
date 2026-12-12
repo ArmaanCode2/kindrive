@@ -456,10 +456,13 @@ export class MultiplayerSession {
     if (this.restoreRunId < 0 || this.appliedRunId !== this.restoreRunId) return;
     const host = this.opts.host;
     if (this.restorePending && host.restoreCar && this.driving) {
-      host.restoreCar(this.restoreRecord);
-      host.setPaused(true);
-      host.setPaused(false, 0);
-      this.simPaused = false;
+      // The run is applied, so the clock is synced: a frame from an earlier, longer run is dropped here.
+      if (acceptSample(this.restoreRecord.runMs, this.presentRunMs())) {
+        host.restoreCar(this.restoreRecord);
+        host.setPaused(true);
+        host.setPaused(false, 0);
+        this.simPaused = false;
+      }
       this.endRestore();
     } else if (this.localNow() > this.restoreDeadline) {
       this.endRestore();
@@ -527,14 +530,16 @@ export class MultiplayerSession {
     const room = s.room;
     const run = room?.run;
     const conn = this.conn;
-    if (!room || !run || room.phase !== 'running' || !conn || !conn.clock.synced) return;
+    if (!room || !run || room.phase !== 'running' || !conn) return;
     const id = rec.playerId;
     if (id < 0 || id >= MAX_PLAYERS) return;
-    const present = conn.clock.now() - run.t0;
     if (id === s.you) {
-      this.keepForRestore(rec, run.runId, present);
+      // Sent right after the welcome, before the first pong: kept now, checked against the clock later.
+      this.keepForRestore(rec, run.runId);
       return;
     }
+    if (!conn.clock.synced) return;
+    const present = conn.clock.now() - run.t0;
     const me = findPlayer(room, s.you);
     if (!me || me.status === 'lobby') return;
     if (!acceptSample(rec.runMs, present)) return; // a late frame from the previous run
@@ -567,9 +572,13 @@ export class MultiplayerSession {
     return this.playback;
   }
 
-  /** Our own car's state, sent by the room right after a welcome: keep it for the rejoin. */
-  private keepForRestore(rec: CarStateRecord, runId: number, present: number): void {
-    if (runId !== this.restoreRunId || !acceptSample(rec.runMs, present)) return;
+  /**
+   * Our own car's state, sent by the room right after a welcome: keep it for the rejoin. The clock is
+   * usually not synced yet (the first pong comes a round trip later), so the run-time check waits for
+   * applyRestore.
+   */
+  private keepForRestore(rec: CarStateRecord, runId: number): void {
+    if (runId !== this.restoreRunId) return;
     if (!hasCar(findPlayer(this.state.room, this.state.you))) return;
     if (this.appliedRunId === runId && this.localNow() > this.restoreDeadline) return;
     Object.assign(this.restoreRecord, rec);

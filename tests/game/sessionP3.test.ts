@@ -494,6 +494,31 @@ describe('rejoining a run as a driver', () => {
     expect(host.log.filter((l) => l.startsWith('restore'))).toHaveLength(1);
   });
 
+  it('keeps the state that arrives before the clock is synced (a reload: the first pong comes a round trip later)', () => {
+    session.connect();
+    conn.clock.synced = false;
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: rejoinRoom(), now: serverNow });
+    conn.opts.events.onCarState(car(1, 9_900, { pz: 2468 }));
+    frame(); // no clock yet: the run cannot be applied
+    expect(host.log.filter((l) => l.startsWith('restore'))).toEqual([]);
+    conn.clock.synced = true; // the first pong
+    frame();
+    expect(host.log).toContain('restore 2468');
+    expect(host.log.indexOf('restore 2468')).toBeGreaterThan(host.log.indexOf('start 501 1'));
+  });
+
+  it('drops a kept state that turns out to be from another run once the clock is known', () => {
+    session.connect();
+    conn.clock.synced = false;
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: rejoinRoom(), now: serverNow });
+    conn.opts.events.onCarState(car(1, 500_000, { pz: 1357 })); // far ahead of this run's clock
+    conn.clock.synced = true;
+    frame();
+    expect(host.log.filter((l) => l.startsWith('restore'))).toEqual([]);
+  });
+
   it('also restores when the state arrives a few frames after the run was applied', () => {
     join(rejoinRoom());
     frame();
