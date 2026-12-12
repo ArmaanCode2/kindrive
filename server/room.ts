@@ -15,7 +15,7 @@
 import {
   AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
-  MAX_PLAYERS, MAX_REPORTED_COORD, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
+  MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
   SEAT_HOLD_MS, START_DELAY_MS, isBodyState, isBuild, isClientId, isCrashReport, pickBodyState, pickCrashReport,
   sanitizeNickname, spawnSlot,
 } from '../src/net/protocol';
@@ -113,8 +113,23 @@ const CLAIM_ABUSE_DROPS = 4;
 /** Result bounds (the client's validator rejects a snapshot with anything outside them). */
 export const MAX_RESULT_DISTANCE = MAX_REPORTED_COORD;
 export const MAX_RESULT_TIME_MS = 1e9;
-/** Byte offset of the world z (i32, centimetres, little-endian) in a car-state frame (layout in protocol.ts). */
+/**
+ * P4 crash plausibility, against the car's last relayed frame (sent at most a frame period before the
+ * report; the client stops relaying once out): a reported position further than this (m) from the
+ * frame's, horizontally or vertically, is replaced by the frame's.
+ */
+export const CRASH_MAX_OFFSET_M = 30;
+/**
+ * A reported speed (the car just before the impact) further than this (m/s) from the frame's speed is
+ * replaced by the frame's velocity: generous for a frame caught mid-impact, but no 150 m/s launch from
+ * a car the others saw at 30.
+ */
+export const CRASH_SPEED_MARGIN = 25;
+/** Byte offsets in a car-state frame (little-endian; layout in protocol.ts): x and z i32 cm, y i16 cm, velocity 3x i16 cm/s. */
+const CAR_X_AT = 9;
 const CAR_Z_AT = 13;
+const CAR_Y_AT = 17;
+const CAR_V_AT = 23;
 
 const STATE_VERSION = 1;
 /** How often a driver's last-heard time is copied into its socket attachment (survives a wake). */
@@ -391,6 +406,11 @@ function readRolePair(role: unknown, seat: unknown, slot: number): { role: Playe
   if (role !== 'passenger') return seat === null || seat === undefined ? { role, seat: null } : null;
   const s = parseSeat(seat);
   return s !== null && s.car !== slot ? { role, seat: s } : null;
+}
+
+/** `v` limited to -lim..lim. */
+function clampAbs(v: number, lim: number): number {
+  return v > lim ? lim : v < -lim ? -lim : v;
 }
 
 function emptyOutcomes(): (RunResult | null)[] {
@@ -1056,7 +1076,10 @@ export class Room<S> {
   private control(c: Conn<S>, text: string): void {
     const r = c.ctl.take(this.now);
     if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
-    if (r === TAKE_DROP) return;
+    // Beyond the rate a control is dropped, except a well-formed crash (P4): a lost one would leave the
+    // car on the road for everyone else, the driver never out, maybe the run never over. It still
+    // counts as a drop toward the abuse close, and the crash rule takes only one per run.
+    if (r === TAKE_DROP && !this.isCrashFrame(c, text)) return;
     if (tooBig(text)) return this.reject(c, 'BAD_MESSAGE');
     const parsed = parseClientMessage(text);
     if (c.slot < 0) {
@@ -1128,6 +1151,16 @@ export class Room<S> {
         }
         return;
     }
+  }
+
+  /**
+   * A control frame over the rate that is a well-formed crash from a helloed socket (not oversized).
+   * The substring test keeps a flood of other dropped frames from being parsed.
+   */
+  private isCrashFrame(c: Conn<S>, text: string): boolean {
+    if (c.slot < 0 || tooBig(text) || !text.includes('"crash"')) return false;
+    const parsed = parseClientMessage(text);
+    return parsed.ok && parsed.msg.t === 'crash';
   }
 
   /** Takes a token from the tight state-change bucket. False if dropped (or the socket was closed). */
@@ -1251,25 +1284,33 @@ export class Room<S> {
    */
   private runTime(run: RunInfo, reported: number): number {
     const ms = Math.round(reported) + 0; // + 0: never -0
-    return ms >= 0 && ms <= this.now - run.t0 + RUN_TIME_LEAD_MS && ms <= MAX_EVENT_RUN_MS ? ms : -1;
+    return ms >= 0 && ms <= this.runTimeMax(run) ? ms : -1;
+  }
+
+  /** The latest run time a report may carry now: now - t0 + RUN_TIME_LEAD_MS, at most MAX_EVENT_RUN_MS. */
+  private runTimeMax(run: RunInfo): number {
+    return Math.min(this.now - run.t0 + RUN_TIME_LEAD_MS, MAX_EVENT_RUN_MS);
   }
 
   /**
    * P4: the sender's own car crashed. Accepted once per run from a driver on the road (driving or
-   * paused), from run time 0 on, with a run time inside the window of runTime(); anything else is a
-   * free no-op. Everyone (the crasher too) gets the event with the room's ejection seed and the
+   * paused), from run time 0 on, once the room has a frame of the car this run to check the report
+   * against; anything else is a free no-op. A run time outside 0..runTimeMax() is clamped into it, not
+   * ignored: the driver did crash. The report is checked against the car's last relayed frame
+   * (plausibleCrash). Everyone (the crasher too) gets the event with the room's ejection seed and the
    * occupants, driver first then passengers in seat order; then the driver goes out (outcome crashed,
-   * coalesced like leaveCar) and the passengers spectate. Not on the state-change bucket: going out
-   * already allows only one per run, and a dropped crash would leave the crasher's car driving for
-   * everyone else after its client ejected everyone in it.
+   * coalesced like leaveCar) and the passengers spectate. Never dropped by a rate bucket (see
+   * control()): going out already allows only one per run, and a lost crash would leave the car
+   * driving for everyone else after its client ejected everyone in it.
    */
   private crash(c: Conn<S>, st: RoomState, p: PlayerRecord, reported: number, state: CrashReport): void {
     const run = st.run;
     if (st.phase !== 'running' || run === null || this.now < run.t0) return;
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     if (st.outcomes[c.slot] !== null) return; // went out this run already
-    const ms = this.runTime(run, reported);
-    if (ms < 0) return;
+    if (this.hasLastCar[c.slot] === 0) return; // nothing to check the report against (silence ends the car)
+    const ms = Math.min(Math.max(Math.round(reported) + 0, 0), Math.max(this.runTimeMax(run), 0));
+    this.plausibleCrash(c.slot, state);
     // The occupants before going out frees the passengers. Seats are unique (checkSeats, roleRequest).
     const occupants = [c.slot];
     const seats = [0];
@@ -1292,6 +1333,38 @@ export class Room<S> {
     this.goOut(st, c.slot, p, SAVE_SOON, 'crashed', this.now);
     this.active(c, p);
     this.settle();
+  }
+
+  /**
+   * P4: holds a crash report (the parser's own copy, changed in place) to the car's last relayed frame,
+   * so a hostile report cannot put the ragdolls far from the car everyone saw. A position more than
+   * CRASH_MAX_OFFSET_M from the frame's, horizontally or vertically, is replaced by the frame's; a
+   * speed more than CRASH_SPEED_MARGIN from the frame's speed, by the frame's velocity. Rotation,
+   * spin and impact direction are kept. No allocation: decodes the stored frame in place.
+   */
+  private plausibleCrash(slot: number, state: CrashReport): void {
+    const b = this.lastCar;
+    const o = slot * CAR_STATE_BYTES;
+    const i32 = (k: number) => b[o + k] | (b[o + k + 1] << 8) | (b[o + k + 2] << 16) | (b[o + k + 3] << 24);
+    const i16 = (k: number) => ((b[o + k] | (b[o + k + 1] << 8)) << 16) >> 16;
+    // A frame's values can exceed the report bounds (i32 cm, i16 cm/s): clamped, so the event still
+    // passes isCrashReport on every client.
+    const fx = clampAbs(i32(CAR_X_AT) / 100, MAX_REPORTED_COORD);
+    const fy = i16(CAR_Y_AT) / 100;
+    const fz = clampAbs(i32(CAR_Z_AT) / 100, MAX_REPORTED_COORD);
+    if (Math.hypot(state.px - fx, state.pz - fz) > CRASH_MAX_OFFSET_M || Math.abs(state.py - fy) > CRASH_MAX_OFFSET_M) {
+      state.px = fx;
+      state.py = fy;
+      state.pz = fz;
+    }
+    const fvx = clampAbs(i16(CAR_V_AT) / 100, MAX_REPORTED_SPEED);
+    const fvy = clampAbs(i16(CAR_V_AT + 2) / 100, MAX_REPORTED_SPEED);
+    const fvz = clampAbs(i16(CAR_V_AT + 4) / 100, MAX_REPORTED_SPEED);
+    if (Math.abs(Math.hypot(state.vx, state.vy, state.vz) - Math.hypot(fvx, fvy, fvz)) > CRASH_SPEED_MARGIN) {
+      state.vx = fvx;
+      state.vy = fvy;
+      state.vz = fvz;
+    }
   }
 
   /**
