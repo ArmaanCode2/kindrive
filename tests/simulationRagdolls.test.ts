@@ -1,13 +1,14 @@
 // P4 ragdolls in the simulation: ejection from a crash, the same launch on every client, viewers hosting
 // ragdolls with no car, origin changes, the Low cap, and the physics cost of 8 ragdolls.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { SEAT_HIP_POINTS } from '../src/game/body';
+import { AVATAR_PARTS, SEAT_HIP_POINTS } from '../src/game/body';
 import { ejectSeed } from '../src/game/eject';
 import { BODY_ORIGIN_HEIGHT, Simulation } from '../src/game/simulation';
-import { MAX_RAGDOLLS } from '../src/game/snapshot';
+import { MAX_RAGDOLLS, newPose } from '../src/game/snapshot';
 import type { CrashReport } from '../src/net/protocol';
 import { GROUP, groups, initPhysics, RAPIER } from '../src/physics/physics';
 import { RAGDOLL_CAP_LOW, RAGDOLL_PARTS } from '../src/physics/ragdoll';
+import { seatedPartPoses } from '../src/render/ragdollView';
 import { carsInRange, type TrafficCar } from '../src/traffic/conveyor';
 import { ROAD } from '../src/world/road';
 
@@ -102,6 +103,24 @@ describe('ejection from a crash', () => {
     for (let k = 0; k < 4; k++) {
       const r = snap.ragdolls[k];
       expect(r.parts[0]).not.toEqual(r.prev[0]);
+    }
+    sim.dispose();
+  });
+
+  it("part poses use the renderer's convention: a fresh ragdoll matches seatedPartPoses (ragdollView) within millimetres", () => {
+    const sim = crashedSim();
+    const crash = sim.snapshot.crash!;
+    const ids = [...sim.ejectOccupants(crash, 9, [0, 1, 2, 3])];
+    expect(ids.length).toBe(4);
+    const car = { x: crash.px, y: crash.py, z: crash.pz - sim.snapshot.originZ, qx: crash.qx, qy: crash.qy, qz: crash.qz, qw: crash.qw };
+    for (let k = 0; k < 4; k++) {
+      const r = sim.snapshot.ragdolls[k];
+      const want = seatedPartPoses(car, r.seat, AVATAR_PARTS.map(newPose));
+      for (let i = 0; i < AVATAR_PARTS.length; i++) {
+        const a = r.parts[i], b = want[i];
+        expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeLessThan(0.003);
+        expect(Math.abs(a.qx * b.qx + a.qy * b.qy + a.qz * b.qz + a.qw * b.qw)).toBeGreaterThan(0.99999);
+      }
     }
     sim.dispose();
   });
