@@ -5,23 +5,39 @@ import { newCarStateRecord } from '../../src/net/index';
 import { CAR_FLAG, DRIVER_GRACE_MS, START_DELAY_MS, spawnSlot } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { ROAD } from '../../src/world/road';
-import { Bot, EXCLUDE_FRAMES } from '../../tools/bot';
+import { Bot, EXCLUDE_FRAMES, netDeps } from '../../tools/bot';
+import { NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
 import { BOT_FAULTS } from '../../tools/scenario';
-import { FakeEnv, RecordingTracker, type FakeConnection } from './fakeRoom';
+import { FakeEnv, RecordingTracker, type FakeConnection, type FakeEnvOptions } from './fakeRoom';
+import { StandInInterpolatedTracker } from './standIns';
 
 beforeAll(async () => {
   await initPhysics();
 });
 
+interface SetupOptions {
+  faulty?: number[];
+  fps?: Record<number, number>;
+  tracker?: () => RemoteCarTracker;
+  /** Replace the fake env's factories (playback clock, interpolated tracker). */
+  env?: FakeEnvOptions;
+  /** Use the real src/net factories for the playback view (workstream B's; placeholders until merged). */
+  realTimeline?: boolean;
+}
+
 /** N bots on a fake room, every bot advanced by the env's frames. */
-function setup(n: number, opts: { faulty?: number[]; fps?: Record<number, number>; tracker?: () => RemoteCarTracker } = {}) {
-  const env = new FakeEnv(opts.tracker);
+function setup(n: number, opts: SetupOptions = {}) {
+  const env = new FakeEnv({ tracker: opts.tracker, ...opts.env });
+  const deps = opts.realTimeline
+    ? { ...env.deps, createPlaybackClock: netDeps.createPlaybackClock, createInterpolatedTracker: netDeps.createInterpolatedTracker }
+    : env.deps;
   const bots: Bot[] = [];
   for (let i = 0; i < n; i++) {
     bots.push(new Bot({
       name: `bot${i}`, clientId: `client-${i}`, code: env.hub.code, url: env.wsUrl(env.hub.code), driveSeed: 100 + i,
-      cruise: 50 - i * 6, fps: opts.fps?.[i], localNow: env.now, deps: env.deps, faults: opts.faulty?.includes(i) ?? false,
+      cruise: 50 - i * 6, fps: opts.fps?.[i], localNow: env.now, deps, faults: opts.faulty?.includes(i) ?? false,
       WebSocketImpl: opts.faulty?.includes(i) ? env.faultSocket({ ...BOT_FAULTS, seed: i }) : undefined,
+      truth: (slot) => bots.find((b) => b.you === slot)?.history ?? null,
       log: (l) => env.log(l),
     }));
   }
@@ -29,11 +45,18 @@ function setup(n: number, opts: { faulty?: number[]; fps?: Record<number, number
   return { env, bots };
 }
 
-/** Join everyone (in slot order), ready everyone, and advance to `runSeconds` of run time. */
-function startRun(env: FakeEnv, bots: Bot[], runSeconds = 0) {
+/**
+ * Join everyone (in slot order), let `roles` ask for roles in the lobby, ready everyone, and advance to
+ * `runSeconds` of run time.
+ */
+function startRun(env: FakeEnv, bots: Bot[], runSeconds = 0, roles?: (bots: Bot[]) => void) {
   for (const b of bots) {
     b.connect();
     for (let i = 0; i < 50 && !b.welcomed; i++) env.advance(50);
+  }
+  if (roles) {
+    roles(bots);
+    env.advance(1000);
   }
   for (const b of bots) b.setReady(true);
   env.advance(500);
@@ -336,6 +359,144 @@ describe('Bot (the game\'s MultiplayerSession and frame loop, headless)', () => 
     env.advance(15_000);
     expect(bots[0].metrics.remote[1]!.maxResidual).toBeGreaterThan(2.5);
     expect(bots[0].metrics.remote[1]!.overLimit).toBeGreaterThan(0);
+    dispose(bots);
+  });
+});
+
+describe('Bot roles (Phase 3)', () => {
+  const rideAndWatch = (b: Bot[]) => {
+    b[2].chooseRole('passenger', { car: b[0].you, seat: 1 });
+    b[3].chooseRole('spectator');
+  };
+
+  it('riders and spectators: no own physics, every car on the playback timeline; head frames from drivers and riders only', () => {
+    const { env, bots } = setup(4, { faulty: [2] });
+    startRun(env, bots, 0, rideAndWatch);
+    expect(bots.map((b) => b.status)).toEqual(['driving', 'driving', 'riding', 'spectating']);
+    expect(bots.every((b) => b.inRun && b.run?.runId === env.hub.run!.runId)).toBe(true);
+    const steps = bots.map((b) => b.metrics.steps);
+    env.advance(20_000);
+    expect(bots[2].metrics.steps).toBe(steps[2]);
+    expect(bots[3].metrics.steps).toBe(steps[3]);
+    for (const v of [bots[2], bots[3]]) {
+      for (const car of [0, 1]) {
+        const m = v.metrics.view[car]!;
+        expect(m.frames).toBeGreaterThan(19 * 60);
+        expect(m.maxResidual).toBeLessThan(VIEW_RESIDUAL_LIMIT);
+        expect(m.maxJump).toBeGreaterThan(0.4); // the cars really move on the playback timeline
+      }
+      expect(v.metrics.delayMin).toBeGreaterThanOrEqual(80);
+      expect(v.metrics.delayMax).toBeLessThanOrEqual(250);
+    }
+    // The rider's view of its host car against the driver's own pose at the same run time.
+    expect(bots[2].metrics.nearMiss.count).toBeGreaterThan(19 * 60);
+    expect(bots[2].metrics.nearMiss.quantile(0.95)).toBeLessThan(NEAR_MISS_P95_LIMIT);
+    expect(bots[3].metrics.nearMiss.count).toBe(0);
+    // Head frames: about 10 Hz from the drivers and the rider, none from the spectator, never one's own.
+    for (const b of bots) {
+      for (const s of [0, 1, 2]) if (s !== b.you) expect(b.metrics.headFrom[s]).toBeGreaterThan(150);
+      expect(b.metrics.headFrom[3]).toBe(0);
+      expect(b.metrics.headFrom[b.you]).toBe(0);
+    }
+    expect(bots[3].metrics.headSent).toBe(0);
+    expect(bots.every((b) => b.metrics.errors.length === 0)).toBe(true);
+    expect(bots[2].metrics.statuses).toEqual(['riding']);
+    dispose(bots);
+  });
+
+  it("near miss: a rider whose view of the host car lags the driver's own pose by 30 ms is caught", () => {
+    const lagging = () => {
+      const inner = new StandInInterpolatedTracker();
+      return {
+        get lastRunMs() { return inner.lastRunMs; },
+        push: (r: Parameters<StandInInterpolatedTracker['push']>[0]) => inner.push(r),
+        reset: () => inner.reset(),
+        sample: (t: number, out: RemotePose) => inner.sample(t - 30, out),
+      };
+    };
+    const { env, bots } = setup(2, { env: { interpolatedTracker: lagging } });
+    startRun(env, bots, 0, (b) => b[1].chooseRole('passenger', { car: b[0].you, seat: 2 }));
+    env.advance(10_000);
+    expect(bots[1].metrics.nearMiss.quantile(0.95)).toBeGreaterThan(2 * NEAR_MISS_P95_LIMIT); // 30 ms at 20-50 m/s
+    dispose(bots);
+  });
+
+  it('horn and leaveCar: everyone hears the horn; when the driver leaves, its rider becomes a spectator', () => {
+    const { env, bots } = setup(4);
+    startRun(env, bots, 2, rideAndWatch);
+    bots[2].horn();
+    env.advance(500);
+    for (const b of bots) expect(b.metrics.horns).toEqual([{ car: 0, by: 2, at: expect.any(Number) }]);
+    bots[0].leaveCar();
+    env.advance(500);
+    expect(bots[0].status).toBe('out');
+    expect(bots[1].roleOf(2)).toBe('spectator');
+    expect(bots[1].statusOf(2)).toBe('spectating');
+    expect(bots[2].metrics.statuses).toEqual(['riding', 'spectating']);
+    const left = bots[2].metrics.view[0]!.frames, other = bots[2].metrics.view[1]!.frames;
+    env.advance(3000);
+    expect(bots[2].metrics.view[1]!.frames - other).toBeGreaterThan(3 * 60 - 5); // keeps watching the other car
+    expect(bots[2].metrics.view[0]!.frames).toBe(left); // the car that left is no longer drawn
+    dispose(bots);
+  });
+
+  it('a driver who drops for 8 s and rejoins gets its car back where it was, as a ghost, not at its spawn slot', () => {
+    const { env, bots } = setup(3);
+    startRun(env, bots, 12);
+    bots[1].goSilent();
+    const before = bots[1].positionBeforeDrop!;
+    env.advance(8000);
+    expect(bots[0].statusOf(1)).toBe('paused');
+    bots[1].rejoin();
+    env.advance(300);
+    expect(bots[1].metrics.ownStates).toBe(1);
+    const r = bots[1].metrics.restores[0];
+    expect(r.fromLastSent).toBeLessThan(0.5);
+    expect(r.fromSpawn).toBeGreaterThan(300);
+    expect(r.bySession).toBe(false);
+    expect(bots[1].sim.snapshot.ghost).toBe(true);
+    expect(bots[1].status).toBe('driving');
+    env.advance(5000);
+    expect(bots[1].sim.worldZ()).toBeGreaterThan(before.z + 50); // and drives on
+    expect(bots[1].metrics.clockSnaps).toBe(0);
+    expect(bots[0].metrics.remote[1]!.maxResidual).toBeLessThan(1);
+    expect(bots.every((b) => b.metrics.errors.length === 0)).toBe(true);
+    dispose(bots);
+  });
+
+  it('on the server before workstream A: role requests change nothing (the bot drives) and a rejoin starts at the spawn slot', () => {
+    const { env, bots } = setup(3);
+    env.hub.p2Only = true;
+    startRun(env, bots, 12, (b) => b[2].chooseRole('passenger', { car: b[0].you, seat: 1 }));
+    expect(bots[2].status).toBe('driving');
+    expect(bots[2].metrics.denied).toEqual([]);
+    bots[1].goSilent();
+    env.advance(8000);
+    bots[1].rejoin();
+    env.advance(300);
+    expect(bots[1].metrics.ownStates).toBe(0);
+    expect(bots[1].metrics.restores).toEqual([]);
+    expect(bots[1].sim.worldZ()).toBeLessThan(START_Z + 50);
+    expect(bots[2].metrics.viewFrames).toBe(0);
+    expect(bots.every((b) => b.metrics.headFrom.every((n) => n === 0))).toBe(true);
+    dispose(bots);
+  });
+
+  it("with workstream B's placeholder timeline, a rider records one clear error and draws nothing", () => {
+    let placeholder = false;
+    try {
+      netDeps.createPlaybackClock();
+    } catch {
+      placeholder = true;
+    }
+    if (!placeholder) return; // workstream B is merged
+    const { env, bots } = setup(2, { realTimeline: true });
+    startRun(env, bots, 0, (b) => b[1].chooseRole('passenger', { car: b[0].you, seat: 1 }));
+    env.advance(3000);
+    expect(bots[1].status).toBe('riding');
+    expect(bots[1].metrics.errors).toHaveLength(1);
+    expect(bots[1].metrics.errors[0]).toMatch(/^playback view: createPlaybackClock: .*not implemented/);
+    expect(bots[1].metrics.viewFrames).toBe(0);
     dispose(bots);
   });
 });
