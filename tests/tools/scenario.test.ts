@@ -79,6 +79,7 @@ describe('room scenario on a fake room (virtual time)', () => {
     }
     const cCheck = find(result, C4_CHECK);
     const harness = result.checks.filter((c) => !isGameCheck(c.name) && c !== playback && !isB4Check(c.name) && c !== cCheck);
+    expect(result.failures, result.report).toEqual([]);
     if (!harness.every((c) => c.ok)) console.log(result.report);
     expect(harness.filter((c) => !c.ok)).toEqual([]);
     for (const part of B4_CHECKS) {
@@ -132,8 +133,8 @@ describe('room scenario on a fake room (virtual time)', () => {
       const c = m[b].ownCrashes.find((x) => x.runId === run2)!;
       expect(c.detectedBy, m[b].name).toBe('sim');
       expect(['game', 'bot'], m[b].name).toContain(c.sentBy); // the game session once workstream C sends it, else the bot
-      // The impact's peak: the median barrier is hit hard (no scrape); a ram is softer (car against car).
-      expect(c.dv, `${m[b].name}: the impact's peak`).toBeGreaterThan(b === 1 ? CRASH_DV : 1.5 * CRASH_DV);
+      // The impact's peak: over the crash threshold (driver.test.ts holds the median's margin on fixed seeds).
+      expect(c.dv, `${m[b].name}: the impact's peak`).toBeGreaterThan(CRASH_DV);
     }
     const claimed = m[1].ownHits.find((h) => h.runId === run2 && h.sentBy !== null)!;
     expect(claimed.detectedBy).toBe('sim');
@@ -142,6 +143,8 @@ describe('room scenario on a fake room (virtual time)', () => {
       && claimed.sentBy === 'game' && m.every((b) => b.claimEvents.every((e) => e.droppedBy !== 'bot'));
     expect(cCheck.ok, cCheck.detail).toBe(byGame);
     if (!cCheck.ok) expect(cCheck.detail).toContain('(workstream C)');
+    // C is merged: the game's own crash side (CrashDirector through the session) does all of it.
+    expect(cCheck.ok, cCheck.detail).toBe(true);
     for (const b of m) expect(b.claimEvents.some((e) => e.id === claimed.id && e.by === 1), b.name).toBe(true);
     expect(order.indexOf('1 claim')).toBeGreaterThanOrEqual(0);
     expect(order.indexOf('1 claim')).toBeLessThan(order.indexOf('1 crash'));

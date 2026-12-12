@@ -66,7 +66,7 @@ import {
   START_DELAY_MS, WS_PATH_PREFIX, isBuild, spawnSlot,
   type PlayerStatus, type RoomSnapshot, type RunOutcome,
 } from '../src/net/protocol';
-import { BACKDATED_MS, Bot, EXCLUDE_FRAMES, LONG_HIDE_MS, SESSION_SEND_WAIT_MS, netDeps, type BotDeps } from './bot';
+import { APPLY_WAIT_MS, BACKDATED_MS, Bot, EXCLUDE_FRAMES, LONG_HIDE_MS, SESSION_SEND_WAIT_MS, netDeps, type BotDeps } from './bot';
 import { sameLaunches } from './crash';
 import { MAX_CRUISE, type CrashKind } from './driver';
 import { NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT, findFailures, formatReport, type BotMetrics } from './metrics';
@@ -393,7 +393,7 @@ async function phase4Steps(x: P4Context): Promise<void> {
         got.some((e) => key(e) !== key(got[0])) ? 'the events differ between bots' : '', doer(hit.sentBy, 'claim')].filter((t) => t).join('; '));
     const others = bots.filter((o) => o !== rammer);
     const dropped = (o: Bot) => Number.isFinite(o.claimEventFor(hit.id, runId)?.droppedAt ?? Number.NaN);
-    await waitFor(() => others.every(dropped), 2000);
+    await waitFor(() => others.every(dropped), APPLY_WAIT_MS + 1500);
     const hasApply = typeof (rammer.sim as unknown as { applyClaim?: unknown }).applyClaim === 'function';
     const noEvent = others.filter((o) => !o.claimEventFor(hit.id, runId));
     const kept = others.filter((o) => !noEvent.includes(o) && !dropped(o));
