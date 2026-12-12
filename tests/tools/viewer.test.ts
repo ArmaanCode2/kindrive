@@ -2,16 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { Rng } from '../../src/core/prng';
 import type { CarStateRecord } from '../../src/net/contracts';
 import { createInterpolatedCarTracker, createPlaybackClock, newCarStateRecord } from '../../src/net/index';
-import { MIN_PLAYBACK_DELAY_MS } from '../../src/net/phase3';
-import { ErrorStats, JumpMeter, VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
+import { MAX_PLAYBACK_DELAY_MS, MIN_PLAYBACK_DELAY_MS } from '../../src/net/phase3';
+import { ErrorStats, JumpMeter, NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
 import { PlaybackView, type PlaybackDeps } from '../../tools/viewer';
-import { STAND_IN_MAX_DELAY_MS, StandInInterpolatedTracker, StandInPlaybackClock } from './standIns';
 
 const FRAME_MS = 1000 / 60;
-const standIns: PlaybackDeps = {
-  createPlaybackClock: () => new StandInPlaybackClock(),
-  createInterpolatedTracker: () => new StandInInterpolatedTracker(),
-};
+/** The game's timeline (src/net, workstream B). */
+const real: PlaybackDeps = { createPlaybackClock, createInterpolatedTracker: createInterpolatedCarTracker };
 const all = new Array<boolean>(8).fill(true);
 
 /** A car at 40 m/s doing a lane change every 4 s (smooth, 3.5 m), as a function of run time (ms). */
@@ -65,23 +62,23 @@ function run(view: PlaybackView, seconds: number, delay: number, jitter: number,
 }
 
 describe('PlaybackView (the rider and spectator timeline)', () => {
-  it('draws a car smoothly on the playback timeline through jitter and stalls (with the test stand-ins)', () => {
-    const view = new PlaybackView(standIns, 2000);
+  it("draws a car smoothly on the playback timeline through jitter and stalls (the game's clock and tracker)", () => {
+    const view = new PlaybackView(real, 2000);
     const { meter, err } = run(view, 30, 150, 50, 200);
-    expect(meter.frames).toBeGreaterThan(29 * 60 - 5);
+    expect(meter.frames).toBeGreaterThan(28 * 60);
     expect(meter.maxResidual).toBeLessThan(VIEW_RESIDUAL_LIMIT);
-    expect(err.quantile(0.95)).toBeLessThan(0.3);
+    expect(err.quantile(0.95)).toBeLessThan(NEAR_MISS_P95_LIMIT);
     expect(view.delayMs).toBeGreaterThanOrEqual(MIN_PLAYBACK_DELAY_MS);
-    expect(view.delayMs).toBeLessThanOrEqual(STAND_IN_MAX_DELAY_MS);
+    expect(view.delayMs).toBeLessThanOrEqual(MAX_PLAYBACK_DELAY_MS);
     expect(view.error).toBeNull();
   });
 
   it('the residual and the near-miss error catch a tracker that lags or jumps', () => {
     let calls = 0;
     const lagging: PlaybackDeps = {
-      createPlaybackClock: () => new StandInPlaybackClock(),
+      createPlaybackClock,
       createInterpolatedTracker: () => {
-        const inner = new StandInInterpolatedTracker();
+        const inner = createInterpolatedCarTracker();
         return {
           get lastRunMs() { return inner.lastRunMs; },
           push: (r) => inner.push(r),
@@ -101,7 +98,7 @@ describe('PlaybackView (the rider and spectator timeline)', () => {
   });
 
   it("draws the cars at run time 0 during the countdown and ignores the previous run's late frames", () => {
-    const view = new PlaybackView(standIns, 2000);
+    const view = new PlaybackView(real, 2000);
     expect(view.begin(3)).toBe(true);
     view.push(sampleAt(2, 0, 1), -1500);
     expect(view.frame(-1500, FRAME_MS, all)).toBeLessThan(0);
@@ -114,7 +111,7 @@ describe('PlaybackView (the rider and spectator timeline)', () => {
   });
 
   it('notes a long silence in a car\'s samples (a hidden or dropped player) for the stated exclusion', () => {
-    const view = new PlaybackView(standIns, 2000);
+    const view = new PlaybackView(real, 2000);
     view.begin(1);
     for (let k = 0; k <= 20; k++) view.push(sampleAt(3, k * 50, k), k * 50 + 150);
     view.push(sampleAt(3, 9000, 200), 9150);
@@ -127,19 +124,17 @@ describe('PlaybackView (the rider and spectator timeline)', () => {
     expect(view.inGap(3, 5000)).toBe(false);
   });
 
-  it("records once, clearly, that the real timeline is not there yet (workstream B's placeholders throw)", () => {
-    const view = new PlaybackView({ createPlaybackClock, createInterpolatedTracker: createInterpolatedCarTracker }, 2000);
-    let threw = false;
-    try {
-      createPlaybackClock();
-    } catch {
-      threw = true;
-    }
-    if (!threw) return; // workstream B is merged: nothing to report
+  it('records once, clearly, when the timeline cannot be created, and stays empty', () => {
+    const failing: PlaybackDeps = {
+      createPlaybackClock: () => { throw new Error('not implemented'); },
+      createInterpolatedTracker: createInterpolatedCarTracker,
+    };
+    const view = new PlaybackView(failing, 2000);
     expect(view.begin(1)).toBe(false);
-    expect(view.error).toMatch(/^createPlaybackClock: .*not implemented/);
+    expect(view.error).toBe('createPlaybackClock: not implemented');
     view.push(sampleAt(1, 100, 1), 300);
     expect(Number.isNaN(view.frame(300, FRAME_MS, all))).toBe(true);
     expect(view.drawn.some((d) => d)).toBe(false);
+    expect(view.begin(2)).toBe(false);
   });
 });

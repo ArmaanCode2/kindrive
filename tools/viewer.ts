@@ -5,9 +5,9 @@
 // the clock advances and every shown car is sampled at the playback run time (at least 0). A new run
 // resets the clock and every tracker.
 //
-// The factories come from BotDeps: src/net in a real run, test stand-ins on the fake room. A factory
-// that throws (workstream B's placeholders until B is merged) is recorded once in `error` and the view
-// stays empty, so the scenario reports one clear failure instead of an exception per frame.
+// The factories come from BotDeps (src/net unless a test replaces them). A factory that throws (as
+// workstream B's placeholders did before B was merged) is recorded once in `error` and the view stays
+// empty, so the scenario reports one clear failure instead of an exception per frame.
 //
 // It also notes long silences in each car's samples (a hidden or dropped player): the bot leaves those
 // stretches of the playback timeline out of the jump metric, as it does on the present-time timeline.

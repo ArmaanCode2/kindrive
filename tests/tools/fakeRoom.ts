@@ -13,14 +13,16 @@
 //   (catches bots that keep it);
 // - RecordingTracker: the real remote car tracker, recording what is pushed into it;
 // - FakeEnv: a ScenarioEnv whose sleep() advances virtual time in 60 Hz frames, ticking hub and bots.
-//   Riders and spectators get the stand-in playback clock and interpolated tracker (./standIns.ts)
-//   until workstream B's real ones are merged.
+//   Riders and spectators get the real playback clock and interpolated tracker (src/net) unless a
+//   test replaces them.
 import { Rng } from '../../src/core/prng';
 import type {
   CarStateRecord, ConnectionState, FaultOptions, HeadStateRecord, InterpolatedCarTracker, PlaybackClock, RemoteCarTracker,
   RemotePose, RoomConnection, RoomConnectionOptions, SessionClock,
 } from '../../src/net/contracts';
-import { createRemoteCarTracker, newCarStateRecord, newHeadStateRecord } from '../../src/net/index';
+import {
+  createInterpolatedCarTracker, createPlaybackClock, createRemoteCarTracker, newCarStateRecord, newHeadStateRecord,
+} from '../../src/net/index';
 import {
   BUILD_ID, DRIVER_GRACE_MS, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS, PASSENGER_SEATS, PROTOCOL_VERSION, SEAT_HOLD_MS,
   START_DELAY_MS,
@@ -29,7 +31,6 @@ import {
 } from '../../src/net/protocol';
 import type { BotDeps } from '../../tools/bot';
 import type { ScenarioEnv } from '../../tools/scenario';
-import { StandInInterpolatedTracker, StandInPlaybackClock } from './standIns';
 
 export const FRAME_MS = 1000 / 60;
 /** Minimum time between two accepted horns of one player (workstream A's rule). */
@@ -567,8 +568,8 @@ export class FakeEnv implements ScenarioEnv {
         this.trackers.push(t);
         return t;
       }),
-      createPlaybackClock: o.playbackClock ?? (() => new StandInPlaybackClock()),
-      createInterpolatedTracker: o.interpolatedTracker ?? (() => new StandInInterpolatedTracker()),
+      createPlaybackClock: o.playbackClock ?? createPlaybackClock,
+      createInterpolatedTracker: o.interpolatedTracker ?? createInterpolatedCarTracker,
     };
   }
 
