@@ -1,0 +1,130 @@
+// The run menu (P3), opened with Esc during a run. Players without a car pick a free seat in a car on
+// the road, spectate, or ask to drive next run; drivers get "Leave car" behind a confirm step (a
+// two-step button, never a blocking browser dialog: the run keeps going). Opening it does not pause the
+// run. A small opaque panel, rendered from LobbyView only; player text via textContent.
+import { blurInside, button, el } from './dom';
+import type { LobbyView } from './lobbyState';
+import { renderRolePicker, type RolePickerActions } from './rolePicker';
+
+export interface RolePanelActions extends RolePickerActions {
+  leaveCar(): void;
+  leaveRoom(): void;
+}
+
+export class RolePanel {
+  private readonly panel: HTMLDivElement;
+  private readonly detailEl: HTMLParagraphElement;
+  private readonly pickerEl: HTMLDivElement;
+  private readonly leaveRow: HTMLDivElement;
+  private readonly leaveBtn: HTMLButtonElement;
+  private readonly confirmRow: HTMLDivElement;
+  private readonly deniedEl: HTMLParagraphElement;
+  private openNow = false;
+  private confirming = false;
+  private last: LobbyView | null = null;
+
+  constructor(root: HTMLElement, private readonly actions: RolePanelActions) {
+    this.panel = el('div', 'panel run-menu');
+    this.panel.hidden = true;
+    this.panel.setAttribute('role', 'dialog');
+    this.panel.setAttribute('aria-label', 'Run menu');
+    const title = el('h2', 'lobby-title', 'Run menu');
+    this.detailEl = el('p', 'lobby-detail');
+    this.pickerEl = el('div', 'role-picker');
+
+    this.leaveRow = el('div', 'run-menu-leave');
+    this.leaveBtn = button('Leave car', 'btn', () => this.askLeave());
+    this.leaveBtn.dataset.act = 'leave-car';
+    this.leaveRow.append(this.leaveBtn);
+
+    this.confirmRow = el('div', 'run-menu-confirm');
+    const ask = el('p', 'run-menu-ask', "Leave your car? You'll be out until the next run, and can ride with someone or watch meanwhile.");
+    const yes = button('Leave car', 'btn danger', () => {
+      this.actions.leaveCar();
+      this.close();
+    });
+    yes.dataset.act = 'leave-car-confirm';
+    const no = button('Keep driving', 'btn', () => {
+      this.confirming = false;
+      this.refresh();
+      this.leaveBtn.focus();
+    });
+    no.dataset.act = 'leave-car-cancel';
+    const confirmButtons = el('div', 'lobby-actions');
+    confirmButtons.append(yes, no);
+    this.confirmRow.append(ask, confirmButtons);
+
+    this.deniedEl = el('p', 'role-denied');
+    this.deniedEl.setAttribute('role', 'status');
+    const footer = el('div', 'lobby-actions');
+    const back = button('Back to the road (Esc)', 'btn primary', () => this.close());
+    back.dataset.act = 'close-menu';
+    const leaveRoom = button('Leave room', 'btn', () => this.actions.leaveRoom());
+    leaveRoom.dataset.act = 'leave';
+    footer.append(back, leaveRoom);
+    this.panel.append(title, this.detailEl, this.pickerEl, this.leaveRow, this.confirmRow, this.deniedEl, footer);
+    root.append(this.panel);
+  }
+
+  get isOpen(): boolean {
+    return this.openNow;
+  }
+
+  /** Esc: open (only on the run screen) or close. */
+  toggle(view: LobbyView | null): void {
+    if (this.openNow) {
+      this.close();
+      return;
+    }
+    if (!view || view.screen !== 'run') return;
+    this.openNow = true;
+    this.confirming = false;
+    this.render(view);
+    const first = this.panel.querySelector<HTMLButtonElement>('button:not(:disabled)');
+    first?.focus();
+  }
+
+  close(): void {
+    if (!this.openNow) return;
+    this.openNow = false;
+    this.confirming = false;
+    blurInside(this.panel);
+    this.panel.hidden = true;
+  }
+
+  /** Re-render on state changes; closes by itself when the run screen goes away (run over, left the car). */
+  render(view: LobbyView | null): void {
+    this.last = view;
+    if (!this.openNow) return;
+    if (!view || view.screen !== 'run' || !view.choices) {
+      this.close();
+      return;
+    }
+    this.refresh();
+  }
+
+  private askLeave(): void {
+    this.confirming = true;
+    this.refresh();
+    this.panel.querySelector<HTMLButtonElement>('[data-act="leave-car-confirm"]')?.focus();
+  }
+
+  private refresh(): void {
+    const v = this.last;
+    if (!v || !v.choices) return;
+    const c = v.choices;
+    this.panel.hidden = false;
+    const status = v.me?.status;
+    this.detailEl.textContent = c.canLeaveCar
+      ? 'The run keeps going while this menu is open.'
+      : status === 'riding' ? 'Change seats, watch instead, or take your own car next run.'
+      : 'Watch any driver ([ and ] or click a name), ride along, or take your own car next run.';
+    this.pickerEl.hidden = c.canLeaveCar;
+    if (c.canLeaveCar) this.pickerEl.replaceChildren();
+    else renderRolePicker(this.pickerEl, c, this.actions, true);
+    this.leaveRow.hidden = !c.canLeaveCar || this.confirming;
+    this.confirmRow.hidden = !c.canLeaveCar || !this.confirming;
+    this.deniedEl.hidden = !v.denied;
+    this.deniedEl.textContent = v.denied ?? '';
+  }
+}

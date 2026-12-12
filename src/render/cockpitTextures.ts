@@ -118,22 +118,23 @@ export class DashDisplay {
     this.texture.colorSpace = THREE.SRGBColorSpace;
   }
 
-  update(now: number, speedKmh: number, gear: number, distanceKm: number): void {
+  update(now: number, speedKmh: number, gear: number, distanceKm: number, mph = false): void {
     if (now - this.last < 100) return;
     this.last = now;
     const g = this.g;
+    const k = mph ? 0.621371 : 1;
     g.fillStyle = '#05080b';
     g.fillRect(0, 0, 256, 128);
     g.fillStyle = '#7fd6ff';
     g.font = 'bold 64px system-ui, sans-serif';
     g.textAlign = 'left';
     g.textBaseline = 'alphabetic';
-    g.fillText(String(Math.round(speedKmh)).padStart(3, ' '), 16, 78);
+    g.fillText(String(Math.round(speedKmh * k)).padStart(3, ' '), 16, 78);
     g.font = '22px system-ui, sans-serif';
     g.fillStyle = '#93a1b3';
-    g.fillText('km/h', 140, 78);
+    g.fillText(mph ? 'mph' : 'km/h', 140, 78);
     g.fillText(`Gear ${gear}`, 16, 112);
-    g.fillText(`${distanceKm.toFixed(1)} km`, 140, 112);
+    g.fillText(`${(distanceKm * k).toFixed(1)} ${mph ? 'mi' : 'km'}`, 140, 112);
     this.texture.needsUpdate = true;
   }
 }
