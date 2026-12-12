@@ -90,7 +90,9 @@ export class PlayerCar {
         .setTranslation(0, 0.22, 0)
         .setDensity(0)
         .setFriction(0.4)
-        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS)
+        // Collision starts report any touch with traffic (a promoted traffic car can be lifted over the
+        // chassis without the contact force ever crossing the threshold); force events stay for P4's crashes.
+        .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS | RAPIER.ActiveEvents.COLLISION_EVENTS)
         .setContactForceEventThreshold(2000)
         .setCollisionGroups(groups(GROUP.CAR, GROUP.WORLD | GROUP.TRAFFIC | GROUP.RAGDOLL)),
       this.body,

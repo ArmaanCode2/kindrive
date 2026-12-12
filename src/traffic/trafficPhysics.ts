@@ -11,7 +11,9 @@ import { shouldDemote, shouldPromote } from './promotion';
 const BUBBLE_BEHIND = 60;
 const BUBBLE_AHEAD = 120;
 const MAX_BODIES = 40;
-const RIDE_HEIGHT = 0.08; // gap between box bottom and road while kinematic
+const RIDE_HEIGHT = 0.08;
+/** Fastest a promoted car may move up or down to stay on the road (m/s). */
+const MAX_LIFT_SPEED = 3; // gap between box bottom and road while kinematic
 const DESPAWN_REST_SECONDS = 6;
 const DESPAWN_BEHIND = 150;
 const DRIVE_GAIN = 3;
@@ -69,7 +71,11 @@ export class TrafficPhysics {
   private readonly q = { x: 0, y: 0, z: 0, w: 1 };
   private chassisHandle = -1;
   private readonly onContact = (ev: RAPIER.TempContactForceEvent): void => {
-    const a = ev.collider1(), b = ev.collider2();
+    this.onTouch(ev.collider1(), ev.collider2(), true);
+  };
+  /** Any contact between the player's chassis and a scheduled car leaves it to physics as a hit. */
+  private readonly onTouch = (a: number, b: number, started: boolean): void => {
+    if (!started) return;
     const other = a === this.chassisHandle ? b : b === this.chassisHandle ? a : -1;
     if (other < 0) return;
     const e = this.byCollider.get(other);
@@ -130,8 +136,10 @@ export class TrafficPhysics {
         const t = e.body.translation(this.sv);
         const vx = this.tan.x * car.velocity + DRIVE_GAIN * (target.x - t.x);
         const vz = this.tan.z * car.velocity + DRIVE_GAIN * (target.z - t.z);
-        const lv = e.body.linvel(this.sv2);
-        e.body.setLinvel({ x: vx, y: lv.y, z: vz }, true);
+        // Height follows the road too. Keeping the solver's vertical velocity let road-mesh edge bumps
+        // launch promoted cars into the air, where the player drove underneath them without a hit.
+        const vy = Math.max(-MAX_LIFT_SPEED, Math.min(MAX_LIFT_SPEED, DRIVE_GAIN * (target.y - t.y)));
+        e.body.setLinvel({ x: vx, y: vy, z: vz }, true);
         e.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
         const ext = MODELS[e.model].length / 2 + playerHalfLength;
         if (shouldDemote(t.x - playerPos.x, t.z - playerPos.z, vx - playerVel.x, vz - playerVel.z, ext)) {
@@ -163,6 +171,7 @@ export class TrafficPhysics {
       readPose(e.body, e.curr);
     }
     this.chassisHandle = playerChassis.handle;
+    this.physics.events.drainCollisionEvents(this.onTouch);
     this.physics.events.drainContactForceEvents(this.onContact);
   }
 
