@@ -18,6 +18,16 @@ export const DRIVER_EYE = new THREE.Vector3(0.37, 0.62, -0.12);
 export class CameraRig {
   mode: CameraMode = 'chase';
   readonly camera: THREE.PerspectiveCamera;
+  /** Cockpit eye in car-local coordinates: the driver's, or a passenger seat's (P3). */
+  readonly eye = DRIVER_EYE.clone();
+  /** Degrees added to every view's field of view (settings). */
+  fovOffset = 0;
+  /**
+   * Cockpit view only: a head direction the free-look is added to (a spectator follows the watched
+   * driver's head). Yaw positive = left, pitch positive = up, radians.
+   */
+  baseYaw = 0;
+  basePitch = 0;
   private lookYaw = 0;
   private lookPitch = 0;
   private readonly smoothed = new THREE.Vector3();
@@ -51,9 +61,18 @@ export class CameraRig {
   }
 
   next(): void {
-    this.mode = CAMERA_ORDER[(CAMERA_ORDER.indexOf(this.mode) + 1) % CAMERA_ORDER.length];
+    this.setMode(CAMERA_ORDER[(CAMERA_ORDER.indexOf(this.mode) + 1) % CAMERA_ORDER.length]);
+  }
+
+  setMode(mode: CameraMode): void {
+    if (mode === this.mode) return;
+    this.mode = mode;
     this.initialised = false;
   }
+
+  /** Free-look angles (yaw positive = left, pitch positive = up), radians. */
+  get yaw(): number { return this.lookYaw; }
+  get pitch(): number { return this.lookPitch; }
 
   /** Accumulate free-look; when not looking, ease back to straight ahead. */
   look(dx: number, dy: number, active: boolean, dt: number): void {
@@ -73,19 +92,19 @@ export class CameraRig {
    */
   update(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, speed: number, dt: number): void {
     const cam = this.camera;
-    this.euler.set(this.lookPitch, this.lookYaw, 0);
-    this.lookQ.setFromEuler(this.euler);
-
     if (this.mode === 'cockpit') {
+      const pitch = THREE.MathUtils.clamp(this.basePitch + this.lookPitch, -1.4, 1.4);
+      this.euler.set(pitch, this.baseYaw + this.lookYaw, 0);
+      this.lookQ.setFromEuler(this.euler);
       // Head sway from low-passed acceleration (small, comfort-limited).
       this.accel.copy(vel).sub(this.prevVel).divideScalar(Math.max(dt, 1e-3));
       this.prevVel.copy(vel);
       const k = 1 - Math.exp(-4 * dt);
       this.tmpV.copy(this.accel).multiplyScalar(-0.0035).clampLength(0, 0.05);
       this.headSway.lerp(this.tmpV, k);
-      cam.position.copy(DRIVER_EYE).applyQuaternion(rot).add(pos).add(this.headSway);
+      cam.position.copy(this.eye).applyQuaternion(rot).add(pos).add(this.headSway);
       cam.quaternion.copy(rot).multiply(this.tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.PI)).multiply(this.lookQ);
-      cam.fov = 72;
+      cam.fov = 72 + this.fovOffset;
       cam.updateProjectionMatrix();
       return;
     }
@@ -109,7 +128,7 @@ export class CameraRig {
     this.tmpTarget.copy(pos).addScaledVector(this.tmpF, setup.lookAhead);
     this.tmpTarget.y += setup.lookHeight;
     cam.lookAt(this.tmpTarget);
-    cam.fov = setup.fov + Math.min(12, Math.max(0, speed - 15) * 0.22);
+    cam.fov = setup.fov + this.fovOffset + Math.min(12, Math.max(0, speed - 15) * 0.22);
     cam.updateProjectionMatrix();
   }
 }
