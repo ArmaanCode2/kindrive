@@ -335,6 +335,15 @@ class Connection implements RoomConnection {
         }
         this.opts.events.onMessage(msg);
         return;
+      case 'denied':
+      case 'event':
+        if (this.welcomed) this.opts.events.onMessage(msg);
+        return;
+      default: {
+        // A new server message type must get a case here, or it would be dropped silently.
+        const unhandled: never = msg;
+        return unhandled;
+      }
     }
   }
 

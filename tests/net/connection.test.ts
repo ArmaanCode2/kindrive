@@ -193,6 +193,19 @@ describe('RoomConnection', () => {
     expect(s.log.messages.filter((m) => m.t === 'pong')).toHaveLength(1);
   });
 
+  it('passes role refusals and room events on after the welcome, and drops them before it', () => {
+    const s = setup();
+    s.conn.connect();
+    const ws = FakeWebSocket.last();
+    ws.serverOpen();
+    ws.serverJson({ t: 'denied', reason: 'seat-taken' }); // before the welcome: ignored
+    ws.serverJson({ t: 'welcome', you: 2, room: snapshot(), now: SERVER_EPOCH });
+    ws.serverJson({ t: 'denied', reason: 'seat-taken' });
+    ws.serverJson({ t: 'event', kind: 'horn', car: 1, by: 3, at: SERVER_EPOCH + 500 });
+    expect(s.log.messages.map((m) => m.t)).toEqual(['welcome', 'denied', 'event']);
+    expect(s.log.messages[2]).toEqual({ t: 'event', kind: 'horn', car: 1, by: 3, at: SERVER_EPOCH + 500 });
+  });
+
   it('passes room updates on and keeps the latest snapshot', () => {
     const s = setup();
     const ws = join(s);
