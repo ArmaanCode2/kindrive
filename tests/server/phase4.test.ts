@@ -2,7 +2,9 @@
 // claims (first claim per id per run wins, never stored) and run results. Abuse cases first: every
 // client frame is hostile until validated.
 import { describe, expect, it } from 'vitest';
-import { CLAIM_BURST, CLAIMS_PER_SECOND, RUN_GAP_MS, SAVE_COALESCE_MS, parseClientMessage } from '../../server/room';
+import {
+  CLAIM_BURST, CLAIMS_PER_SECOND, CRASH_SPEED_FRAMES, RUN_GAP_MS, SAVE_COALESCE_MS, parseClientMessage,
+} from '../../server/room';
 import { ejectSeed } from '../../src/game/eject';
 import {
   CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, DRIVER_GRACE_MS, MAX_CLAIMS_PER_RUN, MAX_TRAFFIC_ID, SEAT_HOLD_MS,
@@ -403,14 +405,18 @@ describe('a crash report is never lost to the control bucket', () => {
 // ------------------------------------------------------------------ abuse: crash plausibility
 
 describe('abuse: a crash report is checked against the car\'s last relayed frame', () => {
-  /** Drives a at z 500 and b, then a reports `state`; returns the state in the event everyone got. */
-  function report(state: CrashReport, v?: [number, number, number]): CrashReport | undefined {
+  type V = [number, number, number];
+  /**
+   * Drives a at z 500 (3 s at velocity v, then one frame per entry of `then`) and b, then a reports
+   * `state`; returns the state in the event everyone got.
+   */
+  function report(state: CrashReport, v?: V, then: V[] = []): CrashReport | undefined {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     h.toT0();
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 60 + then.length; i++) {
       h.advance(50);
-      h.room.message(a, carFrame(500, v));
+      h.room.message(a, carFrame(500, i < 60 ? v : then[i - 60]));
       h.room.message(b, carFrame(500));
       h.sync();
     }
@@ -459,6 +465,29 @@ describe('abuse: a crash report is checked against the car\'s last relayed frame
   it('the speed check uses the frame\'s own velocity (a car stopped against a wall)', () => {
     expect(report(crashAt(500, { vx: 0, vy: 0, vz: 3 }), [0, 0, 0])).toEqual(crashAt(500, { vx: 0, vy: 0, vz: 3 }));
     expect(report(crashAt(500), [0, 0, 0])).toEqual(crashAt(500, { vx: 0, vy: 0, vz: 0 }));
+  });
+
+  it('frames sent after the impact (already slowed) arrive before the crash report: the pre-impact speed is kept', () => {
+    // The detector reports the car from before the first contact but decides up to 100 ms later.
+    const pre = crashAt(500, { vx: 0, vy: 0, vz: 40 });
+    expect(report(pre, [0, 0, 40], [[0, 0, 12], [0, 0, 2]])).toEqual(pre);
+  });
+
+  it('hit from behind: frames after the impact are faster than the reported pre-impact speed, which is kept', () => {
+    const pre = crashAt(500, { vx: 0, vy: 0, vz: 8 });
+    expect(report(pre, [0, 0, 8], [[0, 0, 36], [0, 0, 41]])).toEqual(pre);
+  });
+
+  it(`the range covers only the last ${CRASH_SPEED_FRAMES} frames (~0.5 s): a car stopped longer reports no 40 m/s`, () => {
+    const stopped: V[] = Array.from({ length: CRASH_SPEED_FRAMES }, () => [0, 0, 1]);
+    const state = crashAt(500, { vx: 0, vy: 0, vz: 40 });
+    expect(report(state, [0, 0, 40], stopped)).toEqual({ ...state, vz: 1 });
+    expect(report(state, [0, 0, 40], stopped.slice(1))).toEqual(state); // one 40 m/s frame still in range
+  });
+
+  it('a 150 m/s report is still replaced when every recent frame says 30', () => {
+    const state = crashAt(500, { vx: 0, vy: 0, vz: 150 });
+    expect(report(state, [0, 0, 30], [[0, 0, 31], [0, 0, 29]])).toEqual({ ...state, vz: 29 });
   });
 
   it('a hostile frame\'s velocity (i16: up to 327 m/s) is clamped to the report bounds when it replaces the report\'s', () => {

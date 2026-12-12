@@ -13,7 +13,7 @@
 // out, the passengers spectate), traffic claims (the first claim per traffic id per run wins), and
 // run results (distance, time and outcome of every driver of the run, in the snapshot after it ends).
 import {
-  AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
+  AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
   MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
   SEAT_HOLD_MS, START_DELAY_MS, isBodyState, isBuild, isClientId, isCrashReport, pickBodyState, pickCrashReport,
@@ -120,11 +120,17 @@ export const MAX_RESULT_TIME_MS = 1e9;
  */
 export const CRASH_MAX_OFFSET_M = 30;
 /**
- * A reported speed (the car just before the impact) further than this (m/s) from the frame's speed is
- * replaced by the frame's velocity: generous for a frame caught mid-impact, but no 150 m/s launch from
- * a car the others saw at 30.
+ * A reported speed (the car just before the impact) more than this (m/s) outside the range of the
+ * car's frame speeds over the last CRASH_SPEED_FRAMES frames is replaced by the newest frame's
+ * velocity: no 150 m/s launch from a car the others saw at 30.
  */
 export const CRASH_SPEED_MARGIN = 25;
+/**
+ * Frames whose speeds bound a crash report (~0.5 s at CAR_STATE_HZ). Not just the newest: the
+ * detector reports the state from before the first contact but decides up to 100 ms later, so frames
+ * sent in between already carry the slowed (or, hit from behind, the sped-up) car.
+ */
+export const CRASH_SPEED_FRAMES = Math.round(0.5 * CAR_STATE_HZ);
 /** Byte offsets in a car-state frame (little-endian; layout in protocol.ts): x and z i32 cm, y i16 cm, velocity 3x i16 cm/s. */
 const CAR_X_AT = 9;
 const CAR_Z_AT = 13;
@@ -600,6 +606,13 @@ export class Room<S> {
   private readonly lastCar = new Uint8Array(MAX_PLAYERS * CAR_STATE_BYTES);
   /** Per slot: 1 when lastCar holds a frame of the current run for a car still on the road. */
   private readonly hasLastCar = new Uint8Array(MAX_PLAYERS);
+  /**
+   * P4, per slot, in memory only: the speeds (m/s) of the car's last CRASH_SPEED_FRAMES relayed frames
+   * (a ring, preallocated), for the crash plausibility check; reset with hasLastCar.
+   */
+  private readonly frameSpeeds = new Float64Array(MAX_PLAYERS * CRASH_SPEED_FRAMES);
+  private readonly speedNext = new Uint8Array(MAX_PLAYERS);
+  private readonly speedCount = new Uint8Array(MAX_PLAYERS);
   /**
    * P4: traffic ids claimed this run (at most MAX_CLAIMS_PER_RUN). In memory only, never saved: a wake
    * forgets them, and a later claim for a forgotten id is relayed again.
@@ -1339,8 +1352,9 @@ export class Room<S> {
    * P4: holds a crash report (the parser's own copy, changed in place) to the car's last relayed frame,
    * so a hostile report cannot put the ragdolls far from the car everyone saw. A position more than
    * CRASH_MAX_OFFSET_M from the frame's, horizontally or vertically, is replaced by the frame's; a
-   * speed more than CRASH_SPEED_MARGIN from the frame's speed, by the frame's velocity. Rotation,
-   * spin and impact direction are kept. No allocation: decodes the stored frame in place.
+   * speed more than CRASH_SPEED_MARGIN outside the range of the last CRASH_SPEED_FRAMES frame speeds,
+   * by the newest frame's velocity. Rotation, spin and impact direction are kept. No allocation:
+   * decodes the stored frame in place.
    */
   private plausibleCrash(slot: number, state: CrashReport): void {
     const b = this.lastCar;
@@ -1360,7 +1374,14 @@ export class Room<S> {
     const fvx = clampAbs(i16(CAR_V_AT) / 100, MAX_REPORTED_SPEED);
     const fvy = clampAbs(i16(CAR_V_AT + 2) / 100, MAX_REPORTED_SPEED);
     const fvz = clampAbs(i16(CAR_V_AT + 4) / 100, MAX_REPORTED_SPEED);
-    if (Math.abs(Math.hypot(state.vx, state.vy, state.vz) - Math.hypot(fvx, fvy, fvz)) > CRASH_SPEED_MARGIN) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0, n = this.speedCount[slot], at = slot * CRASH_SPEED_FRAMES; i < n; i++) {
+      const s = this.frameSpeeds[at + i];
+      if (s < lo) lo = s;
+      if (s > hi) hi = s;
+    }
+    const speed = Math.hypot(state.vx, state.vy, state.vz);
+    if (!(speed >= lo - CRASH_SPEED_MARGIN && speed <= hi + CRASH_SPEED_MARGIN)) {
       state.vx = fvx;
       state.vy = fvy;
       state.vz = fvz;
@@ -1434,6 +1455,7 @@ export class Room<S> {
    */
   private carGone(st: RoomState, slot: number, forGood: boolean): void {
     this.hasLastCar[slot] = 0;
+    this.speedCount[slot] = 0;
     this.hazards[slot] = false;
     this.freePassengers(st, slot, forGood);
   }
@@ -1564,10 +1586,22 @@ export class Room<S> {
     // Kept for a later welcome: copied into preallocated memory, never into storage.
     this.lastCar.set(bytes, c.slot * CAR_STATE_BYTES);
     this.hasLastCar[c.slot] = 1;
+    this.recordSpeed(c.slot, bytes);
     for (let i = 0; i < this.conns.length; i++) {
       const o = this.conns[i];
       if (o !== c && o.slot >= 0) this.deps.transport.send(o.sock, buf);
     }
+  }
+
+  /** P4: a relayed frame's speed into the slot's ring (arithmetic on the bytes, no allocation). */
+  private recordSpeed(slot: number, b: Uint8Array): void {
+    const vx = ((b[CAR_V_AT] | (b[CAR_V_AT + 1] << 8)) << 16) >> 16;
+    const vy = ((b[CAR_V_AT + 2] | (b[CAR_V_AT + 3] << 8)) << 16) >> 16;
+    const vz = ((b[CAR_V_AT + 4] | (b[CAR_V_AT + 5] << 8)) << 16) >> 16;
+    const i = this.speedNext[slot];
+    this.frameSpeeds[slot * CRASH_SPEED_FRAMES + i] = Math.sqrt(vx * vx + vy * vy + vz * vz) / 100;
+    this.speedNext[slot] = i + 1 === CRASH_SPEED_FRAMES ? 0 : i + 1;
+    if (this.speedCount[slot] < CRASH_SPEED_FRAMES) this.speedCount[slot]++;
   }
 
   // -------------------------------------------------------------- rules
@@ -1793,6 +1827,7 @@ export class Room<S> {
     }
     this.hazards.fill(false);
     this.hasLastCar.fill(0);
+    this.speedCount.fill(0);
     this.claimed.clear();
     st.outcomes.fill(null);
     st.results = null;
@@ -1839,6 +1874,7 @@ export class Room<S> {
     st.run = null;
     this.hazards.fill(false);
     this.hasLastCar.fill(0);
+    this.speedCount.fill(0);
     this.claimed.clear();
     st.outcomes.fill(null);
     for (const p of st.players) {
