@@ -73,6 +73,8 @@ export const SAVE_COALESCE_MS = 20_000;
  * waits; a script looping ready -> start -> leaveCar costs a start save about once a minute.
  */
 export const RUN_GAP_MS = 10_000;
+/** Roster and connection saves: the first in this window saves at once, the rest are coalesced. */
+export const CONNECTION_SAVE_WINDOW_MS = SAVE_COALESCE_MS;
 export const MAX_RUN_GAP_MS = 60_000;
 export const SHORT_RUN_MS = 30_000;
 /**
@@ -520,6 +522,8 @@ export class Room<S> {
   private endedRun = 0;
   /** The wake found a run end that storage did not have yet. */
   private wokeToLobby = false;
+  /** The last roster or connection change that saved at once (see connSave). */
+  private lastConnSaveAt = -Infinity;
   /** Per slot, in memory only (never saved; a wake forgets them): the car's hazard lights. */
   private readonly hazards: boolean[] = new Array<boolean>(MAX_PLAYERS).fill(false);
   /** Per slot, in memory only: the last relayed car-state frame (CAR_STATE_BYTES each), preallocated. */
@@ -798,9 +802,14 @@ export class Room<S> {
       return;
     }
     const p = this.state?.players[a.slot] ?? null;
-    if (p === null || p.clientId !== a.clientId || !p.connected || this.slotConn[a.slot] !== null) {
+    if (p === null || p.clientId !== a.clientId || this.slotConn[a.slot] !== null) {
       this.invalidRestored.push(sock);
       return;
+    }
+    if (!p.connected) {
+      // A reconnect whose save was coalesced: the live socket's attachment proves it.
+      p.connected = true;
+      p.disconnectedAt = null;
     }
     this.slotConn[a.slot] = this.addConn(sock, a.slot, a.openedAt);
     // The silence clock survives the wake (to within HEARD_ATTACH_EVERY_MS), and never starts before t0.
@@ -967,7 +976,23 @@ export class Room<S> {
       p.status = 'paused';
       p.pausedSince = this.now;
     }
-    this.touch(SAVE_NOW);
+    // The last socket leaving saves at once (no later event would flush it).
+    this.touch(this.conns.length === 0 ? SAVE_NOW : this.connSave());
+  }
+
+  /**
+   * Roster and connection changes (join, reconnect, disconnect, seat-hold expiry): the first in a
+   * CONNECTION_SAVE_WINDOW_MS window saves at once, later ones in the window are coalesced, so a
+   * script reconnecting in a loop costs about two saves a window. A wake rebuilds what a lost save
+   * held: a live socket's reconnect is accepted from its attachment, a disconnect is found again (its
+   * seat hold then restarts from the wake), a lost new record makes that socket reconnect.
+   */
+  private connSave(): number {
+    if (this.now - this.lastConnSaveAt >= CONNECTION_SAVE_WINDOW_MS) {
+      this.lastConnSaveAt = this.now;
+      return SAVE_NOW;
+    }
+    return SAVE_SOON;
   }
 
   // -------------------------------------------------------------- frames
@@ -1258,7 +1283,7 @@ export class Room<S> {
     this.heard(slot, this.now);
     this.attach(c, p);
     this.welcome.push(c);
-    this.touch(SAVE_NOW);
+    this.touch(this.connSave());
     this.settle();
   }
 
@@ -1408,7 +1433,7 @@ export class Room<S> {
       if (!p.connected && p.disconnectedAt !== null && now >= p.disconnectedAt + SEAT_HOLD_MS) {
         st.players[i] = null;
         this.carGone(st, i, true); // a newcomer in this slot must not inherit passengers, frame or hazards
-        this.touch(SAVE_NOW);
+        this.touch(this.connSave());
       }
     }
     this.settle();

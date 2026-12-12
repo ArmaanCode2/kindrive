@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, RUN_GAP_MS, Room,
+  CONNECTION_SAVE_WINDOW_MS, DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, RUN_GAP_MS, Room,
   STATE_CHANGE_BURST, sanitizeNickname, utf8Length,
 } from '../../server/room';
 import {
@@ -1170,6 +1170,7 @@ describe('persistence and hibernation', () => {
   it('a woken room keeps roster, run and socket identities', () => {
     const h = new Harness();
     const a = h.join('a');
+    h.advance(CONNECTION_SAVE_WINDOW_MS); // joins further apart than the connection save window: each saved at once
     const b = h.join('b');
     const w = h.connect('w'); // not yet said hello
     h.send(a, { t: 'ready', ready: true });
@@ -1235,6 +1236,7 @@ describe('persistence and hibernation', () => {
   it('closes restored sockets whose identity does not match the roster', () => {
     const h = new Harness();
     const a = h.join('a');
+    h.advance(CONNECTION_SAVE_WINDOW_MS); // joins further apart than the connection save window: each saved at once
     const b = h.join('b');
     // a's socket vanished; a forged one claims a's free slot with another clientId.
     const forged = new Sock('forged');
@@ -1327,14 +1329,17 @@ describe('storage write budget', () => {
     const h = new Harness();
     const a = h.join('a');
     h.join('b');
+    h.advance(CONNECTION_SAVE_WINDOW_MS);
+    h.send(a, { t: 'ping', t1: 0 }); // flushes b's coalesced join; the close below is the first in its window
     const w0 = h.writes;
     const a0 = h.setAlarms;
+    const t1 = h.t;
     for (let i = 0; i < 600 && !a.closed; i++) {
       h.send(a, { t: 'ready', ready: i % 2 === 0 });
       h.advance(100);
     }
     expectClosed(a, 'RATE_LIMITED');
-    expect(h.t - START).toBeLessThan(6000);
+    expect(h.t - t1).toBeLessThan(6000);
     // Only the close itself: the seat is held (1 save) with its hold deadline (1 alarm).
     expect(h.writes - w0).toBe(1);
     expect(h.setAlarms - a0).toBeLessThanOrEqual(1);
@@ -1669,6 +1674,7 @@ describe('soft flags across hibernation', () => {
   it('ready, restart and hidden live in the socket attachment and survive a wake without a save', () => {
     const h = new Harness();
     const a = h.join('a');
+    h.advance(CONNECTION_SAVE_WINDOW_MS); // joins further apart than the connection save window: each saved at once
     const b = h.join('b');
     const w0 = h.writes;
     h.send(a, { t: 'ready', ready: true });
