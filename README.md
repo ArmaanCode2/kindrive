@@ -12,8 +12,8 @@ The game is being built in phases. Each phase ends with something you can play.
 |---|---|---|
 | 1 | Solo driving in traffic: car physics, highway, traffic, three cameras, quality tiers | Done |
 | 2 | Friends online, each in their own car: rooms, lobby, shared start, restart rule | Done |
-| 3 | Passenger seats, spectating, and a settings dialog (graphics, controls, camera, audio) | Next |
-| 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Planned |
+| 3 | Passenger seats, spectating, and a settings dialog (graphics, controls, camera, audio) | Done |
+| 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Next |
 | 5 | Direct connections between players, for the lowest lag | Planned |
 | 6 | Realistic driving physics and better ragdolls | Planned |
 | 7 | Graphics and weather: rain, fog, night, wet roads | Planned |
