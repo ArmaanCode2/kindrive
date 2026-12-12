@@ -116,6 +116,14 @@ export function lobbyReducer(s: LobbyState, a: LobbyAction): LobbyState {
 
 export type LobbyScreen = 'connecting' | 'lobby' | 'run' | 'waiting' | 'out' | 'error';
 
+/**
+ * During a run every player has the run screen (run HUD, Esc run menu), whatever their part: driving,
+ * riding, spectating, out or waiting. The lobby panel shows only connecting, lobby and error.
+ */
+export function isRunScreen(screen: LobbyScreen): boolean {
+  return screen === 'run' || screen === 'out' || screen === 'waiting';
+}
+
 export interface RestartProgress {
   pressed: number;
   /** Connected players (disconnected players don't count). */
