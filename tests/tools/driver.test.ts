@@ -187,8 +187,8 @@ function crashRun(seed: number, slot: number, kind: CrashKind, before: number) {
   const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
   const detector = new CrashDetector();
   const st = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 };
-  let crashAt = Number.NaN, maxDv = 0, hitsAtCrash = -1, speedAtStart = 0;
-  for (let i = 0; i < (before + 30) * 60 && Number.isNaN(crashAt); i++) {
+  let crashAt = Number.NaN, maxDv = 0, hitsAtCrash = -1, speedAtStart = 0, peak = 0, after = 18;
+  for (let i = 0; i < (before + 30) * 60 && after > 0; i++) {
     if (i === before * 60) {
       driver.crashInto(kind);
       speedAtStart = sim.snapshot.speed;
@@ -200,21 +200,28 @@ function crashRun(seed: number, slot: number, kind: CrashKind, before: number) {
     const dv = detector.push(st);
     if (i < before * 60) {
       maxDv = Math.max(maxDv, dv);
+    } else if (!Number.isNaN(crashAt)) {
+      peak = Math.max(peak, dv); // the impact's peak, over the 300 ms after the detection
+      after--;
     } else if (dv >= CRASH_DV) {
       crashAt = i * DT - before;
       hitsAtCrash = sim.traffic.removedIds.size;
+      peak = dv;
     }
   }
-  return { sim, driver, crashAt, maxDvBefore: maxDv, hitsAtCrash, speedAtStart };
+  return { sim, driver, crashAt, maxDvBefore: maxDv, hitsAtCrash, speedAtStart, peak };
 }
 
 describe('BotDriver deliberate crashes (Phase 4)', () => {
-  it('into the median: a hard crash (Δv over 9 m/s in 100 ms) within a few seconds, from any lane', () => {
-    for (const [seed, slot] of [[1, 0], [2, 1], [3, 2], [4, 3], [5, 5]]) {
+  it('into the median: a hard crash within a few seconds from any lane, far over the threshold (no scrape)', () => {
+    // From the fast lane next to the median too (slot 3, lane 3): the aim point 12 m ahead gives a steep
+    // enough angle that the barrier stops the car (peak Δv 25-36 m/s measured), not a 15 degree scrape.
+    for (const [seed, slot] of [[1, 0], [2, 1], [3, 2], [4, 3], [5, 5], [3, 3], [6, 7]]) {
       const r = crashRun(seed, slot, 'median', 8);
       expect(r.maxDvBefore, `seed ${seed}: ordinary driving`).toBeLessThan(3);
       expect(r.speedAtStart, `seed ${seed}`).toBeGreaterThan(25);
       expect(r.crashAt, `seed ${seed}`).toBeLessThan(5);
+      expect(r.peak, `seed ${seed} slot ${slot}: peak Δv`).toBeGreaterThan(2 * CRASH_DV);
       r.sim.dispose();
     }
   });

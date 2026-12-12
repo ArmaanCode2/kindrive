@@ -36,8 +36,8 @@
 //    driver's own pose at the same run time, any bot error, any run-clock snap outside a hide or a
 //    join, or any failed check.
 // 10. Phase 4, in run 2 after every check above (bot0 drives with bot3 in seat 1; bot1, bot2, bot4,
-//    bot6 and bot7 drive; bot5 spectates). Every car told to crash is left out of everyone's jump
-//    measurements from then on (stated exclusion: a crash is a jump by design).
+//    bot6 and bot7 drive; bot5 spectates). A crashed car is left out of everyone's jump measurements
+//    from the frame its driver detects the crash (stated exclusion: a crash is a jump by design).
 //    a. bot0 steers into the median barrier: its crash reaches every bot with occupants bot0, bot3 in
 //       seats 0, 1; every bot computes the same launch per occupant (ejectLaunch with the event's seed,
 //       which is ejectSeed(run seed, car, runMs)), identical to bot0's own (its own run time); bot0 is
@@ -52,8 +52,8 @@
 //       driver: crashed or left, distance from the spawn, time), and no crashed bot drove again.
 //    Workstream checks: the simulation flags each crash and the claimed hit itself (B's snapshot.crash
 //    and newHits; else the bot's own detector found them, and the check fails naming B); non-owners
-//    drop a claimed car only through Simulation.applyClaim (B). Who sent crash and claim (the game
-//    session, or the bot because the session had not: C may send them from game.ts) is reported.
+//    drop a claimed car only through Simulation.applyClaim (B); the game session sends crash and claim
+//    and drops others' claimed cars itself (C; else the bot stood in, and the check fails naming C).
 // Steps that need the Phase 3 server (workstream A) or timeline (workstream B) fail with a message
 // saying so when those are missing; the rest still runs. `phase3: false` runs the Phase 2 script only
 // (3 bots or more, everyone a driver). Bots cruise at 32-50 m/s; traffic hits are reported.
@@ -66,7 +66,7 @@ import {
   START_DELAY_MS, WS_PATH_PREFIX, isBuild, spawnSlot,
   type PlayerStatus, type RoomSnapshot, type RunOutcome,
 } from '../src/net/protocol';
-import { BACKDATED_MS, Bot, EXCLUDE_FRAMES, LONG_HIDE_MS, netDeps, type BotDeps } from './bot';
+import { BACKDATED_MS, Bot, EXCLUDE_FRAMES, LONG_HIDE_MS, SESSION_SEND_WAIT_MS, netDeps, type BotDeps } from './bot';
 import { sameLaunches } from './crash';
 import { MAX_CRUISE, type CrashKind } from './driver';
 import { NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT, findFailures, formatReport, type BotMetrics } from './metrics';
@@ -296,10 +296,7 @@ async function phase4Steps(x: P4Context): Promise<void> {
   /** Tell each bot to crash; wait until each crash went out and its event reached every bot (or EVENT_WAIT_MS passed). */
   const crashAll = async (list: { bot: Bot; kind: CrashKind }[], waitMs: number) => {
     const sentAt = new Map<Bot, number>();
-    for (const { bot, kind } of list) {
-      for (const o of bots) o.excludeCar(bot.you);
-      bot.crashInto(kind);
-    }
+    for (const { bot, kind } of list) bot.crashInto(kind);
     await waitFor(() => list.every(({ bot }) => {
       const c = bot.ownCrash(runId);
       if (!c || c.sentBy === null) return false;
@@ -494,6 +491,16 @@ async function phase4Steps(x: P4Context): Promise<void> {
     !hasB ? "Simulation has no snapshot.crash or newHits (workstream B): the bot's own detector found them"
       : [viaBot.length > 0 ? `snapshot.crash stayed null for ${names(viaBot)} (the bot's own detector found them)` : '',
         hit && !hitViaSim ? `the hit on car ${hit.id} was not in snapshot.newHits` : ''].filter((t) => t).join('; ') || 'yes');
+  // Workstream C: the game's own session sends crash and claim, and drops others' claimed cars (else the bot stood in).
+  const crashByBot = crashed.filter((b) => b.ownCrash(runId)?.sentBy === 'bot');
+  const dropByBot = hit ? bots.filter((o) => o.claimEventFor(hit.id, runId)?.droppedBy === 'bot') : [];
+  const cBad = [crashByBot.length > 0 ? `crash sent by the bot for ${names(crashByBot)}` : '',
+    hit?.sentBy === 'bot' ? `claim of car ${hit.id} sent by the bot` : '',
+    dropByBot.length > 0 ? `car ${hit?.id} dropped by the bot's own applyClaim call at ${names(dropByBot)}` : ''].filter((t) => t);
+  check('the game session sends crash and claim itself and drops cars others claimed (MultiplayerSession)',
+    own.length === crashed.length && !!hit && hit.sentBy === 'game' && cBad.length === 0,
+    cBad.length > 0 ? `${cBad.join('; ')}: the session had not within ${SESSION_SEND_WAIT_MS} ms (workstream C)`
+      : own.length < crashed.length || !hit ? 'not every crash, or no claim, to judge by' : 'yes');
   notes.push(...crashed.map((b) => {
     const c = b.ownCrash(runId);
     return `${b.name}: ${c ? `${doer(c.sentBy, 'crash')}, detected by ${c.detectedBy === 'sim' ? 'snapshot.crash' : "the bot's own detector"}` : 'no crash'}`;
@@ -564,6 +571,8 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       jumpLimit,
       truth: (slot) => bots.find((b) => b.you === slot && !b.silent)?.history ?? null,
       head: i === STILL_HEAD_BOT ? 'still' : 'look',
+      // A crash is a jump by design: from the frame the crashing bot detects it, nobody measures that car this run.
+      onCrash: (crashed) => { for (const o of bots) o.excludeCar(crashed.you); },
       log: (line) => env.log(line),
     });
     byIndex.set(bot, i);
@@ -949,8 +958,8 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     `jump limit: ${jumpLimit} m of residual (frame-to-frame move minus the car's own v*dt); raw moves are reported only.`,
     `excluded: ${EXCLUDE_FRAMES} frames after a hide over ${LONG_HIDE_MS / 1000} s, for the bot that comes back and for its car `
       + `as the others draw it ("excl" column); on the playback timeline, a car whose driver is not driving, and a car's silence `
-      + `over ${LONG_HIDE_MS / 1000} s plus ${EXCLUDE_FRAMES} frames.${p4 ? ' Phase 4: a car told to crash, on both timelines, '
-      + 'from the moment its driver is told until the end of the run.' : ''}`,
+      + `over ${LONG_HIDE_MS / 1000} s plus ${EXCLUDE_FRAMES} frames. A crashed car, on both timelines, from the frame its `
+      + 'driver detects the crash until the end of the run.',
     `traffic hits (own car): ${hits || 'none drove'}`,
     ...(notes.length > 0 ? [`Phase 4 (not gated): ${notes.join('; ')}`] : []),
     '',

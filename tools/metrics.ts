@@ -28,7 +28,7 @@ export interface OwnCrash {
   /** Run time and report: as sent (before sending, as detected). */
   runMs: number;
   state: CrashReport;
-  /** Horizontal Δv the bot's own detector measured, m/s (NaN: detected by the simulation only). */
+  /** Peak horizontal Δv over 100 ms the bot's own detector measured, m/s (NaN: detected by the simulation only). */
   dv: number;
   /** Simulation.snapshot.crash (workstream B) or the bot's fallback Δv detector. */
   detectedBy: 'sim' | 'bot';
