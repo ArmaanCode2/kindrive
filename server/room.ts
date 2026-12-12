@@ -53,23 +53,37 @@ export const STATE_CHANGE_BURST = 4;
 const STATE_ABUSE_DROPS = 2;
 /**
  * Storage budget: every save and every setAlarm is a billed SQLite row write (Workers Free: 100,000 a
- * day per account). Saved at once: room creation, run start and end, seat and connection changes, out,
- * away, emptiness. Coalesced into at most one save per SAVE_COALESCE_MS (flushed by a later event):
- * pauses and resumes from `pause` or driver silence, away cleared. A coalesced pause still survives a
- * hibernation: the socket attachment (free, kept with the socket) holds hidden + hiddenSince and the
- * last-heard time, and the wake rebuilds the pause and its grace from them. Ready, restart and hidden
- * live in the attachment too and never cause a save.
- * P3: role and seat changes are coalesced too, and live in the attachment as well, so they survive a
- * wake before the save; a change to a disconnected player (a passenger freed by their driver) has no
- * attachment and is saved at once. Hazards, horns, head frames and the last car frames are never saved.
+ * day per account). Saved at once: room creation, run start, seat and connection changes, out by the
+ * grace rule, away, emptiness. Coalesced into at most one save per SAVE_COALESCE_MS (flushed by a
+ * later event; held while a run start is scheduled, whose save carries them): pauses and resumes from
+ * `pause` or driver silence, away cleared, role and seat changes, leaving the car, the run end. Each
+ * coalesced change survives a hibernation through the socket attachments (free, kept with the
+ * sockets): hidden + hiddenSince, the last-heard time, away, role and seat, and the id of the last
+ * run that ended (a wake that finds that run still running in storage returns the room to the lobby).
+ * Ready, restart and hidden live in the attachment too and never cause a save. A change to a
+ * disconnected player (a passenger freed by their driver) has no attachment and is saved at once.
+ * Hazards, horns, head frames and the last car frames are never saved.
  */
-export const SAVE_COALESCE_MS = 2000;
+export const SAVE_COALESCE_MS = 20_000;
+/**
+ * Run starts (from the lobby or a restart): at most one per RUN_GAP_MS after the previous start; a
+ * start due earlier waits for it (a deadline: the alarm starts it with nobody talking). A fixed gap,
+ * no backoff: crashing early and everyone restarting is normal play. A script looping ready -> start
+ * -> leaveCar costs about a start save and an alarm per gap (~12 writes a minute per room).
+ */
+export const RUN_GAP_MS = 10_000;
+/** Roster and connection saves: the first in this window saves at once, the rest are coalesced. */
+export const CONNECTION_SAVE_WINDOW_MS = SAVE_COALESCE_MS;
 /**
  * A driver whose car-state frames stop for this long while its socket stays open (half-open
  * connection, dead game loop) is treated as dropped: paused, with the grace counted from its last
- * frame. Pings do not count. Checked lazily: every live client pings at least every PING_INTERVAL_MS.
+ * frame. Pings do not count. Checked lazily only: every live client pings at least every
+ * PING_INTERVAL_MS, and others' traffic runs the check too. (No alarm for it: a lone driver's silence
+ * alarm cost a write every few seconds of solo play; a half-open lone socket concerns nobody else.)
  */
 export const DRIVER_SILENCE_MS = 5000;
+/** Head frames: a window with more drops than this is a strike (sending over 3x the rate). */
+export const HEAD_ABUSE_DROPS = 2 * MAX_HEAD_STATES_PER_SECOND;
 /** Application close code meaning "please reconnect" (not an error: the client retries). */
 export const RECONNECT_CLOSE_CODE = 4000;
 
@@ -146,6 +160,8 @@ export interface RoomState {
   players: (PlayerRecord | null)[];
   /** When the last seat was released (or the room was created); null while anyone holds a seat. */
   emptySince: number | null;
+  /** When the last run started (null: none yet). Saved with the start. */
+  lastStartAt: number | null;
 }
 
 /** Per-socket identity, kept with the socket across hibernation. slot -1: no hello yet. */
@@ -166,6 +182,10 @@ export interface SocketAttachment {
   seat?: SeatRef | null;
   standRole?: PlayerRole;
   standSeat?: SeatRef | null;
+  /** Away (cleared by activity with a coalesced save). */
+  away?: boolean;
+  /** Room-level: the id of the last run that ended (its return to the lobby is a coalesced save). */
+  ended?: number;
 }
 
 // ---------------------------------------------------------------- injected dependencies
@@ -310,6 +330,7 @@ function readAttachment(a: unknown): SocketAttachment | null {
     ready: bool(o.ready), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
     role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat,
+    away: bool(o.away), ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
   };
 }
 
@@ -369,6 +390,8 @@ export class RateLimiter {
     now: number,
     private readonly closes = true,
     private readonly strikeAt = rate,
+    /** Drops above this many times the rate in one window close at once (Infinity: only strikes). */
+    private readonly floodFactor = ABUSE_FLOOD_FACTOR,
   ) {
     this.tokens = burst;
     this.last = now;
@@ -397,7 +420,7 @@ export class RateLimiter {
       this.struck = true;
       this.strikes++;
     }
-    return this.strikes >= ABUSE_STRIKES || this.winDrops > ABUSE_FLOOD_FACTOR * this.rate ? TAKE_ABUSE : TAKE_DROP;
+    return this.strikes >= ABUSE_STRIKES || this.winDrops > this.floodFactor * this.rate ? TAKE_ABUSE : TAKE_DROP;
   }
 }
 
@@ -448,7 +471,7 @@ interface Conn<S> {
   openedAt: number;
   ctl: RateLimiter;
   car: RateLimiter;
-  /** Head-direction frames (P3): only ever dropped. */
+  /** Head-direction frames (P3): dropped beyond the rate; a sustained flood closes the socket. */
   head: RateLimiter;
   /** State-changing controls (ready, restart, pause; role, leaveCar, hazards). */
   act: RateLimiter;
@@ -486,6 +509,14 @@ export class Room<S> {
   private readonly heardAttached = new Float64Array(MAX_PLAYERS);
   /** Lower bound of the next time a driver can fall silent (0: check on the next event). */
   private silenceAt = 0;
+  /** A run start waiting for the gap (ms since epoch), or null. Recomputed by settle(). */
+  private startDue: number | null = null;
+  /** The id of the last run that ended; written into every attachment. */
+  private endedRun = 0;
+  /** The wake found a run end that storage did not have yet. */
+  private wokeToLobby = false;
+  /** The last roster or connection change that saved at once (see connSave). */
+  private lastConnSaveAt = -Infinity;
   /** Per slot, in memory only (never saved; a wake forgets them): the car's hazard lights. */
   private readonly hazards: boolean[] = new Array<boolean>(MAX_PLAYERS).fill(false);
   /** Per slot, in memory only: the last relayed car-state frame (CAR_STATE_BYTES each), preallocated. */
@@ -501,8 +532,25 @@ export class Room<S> {
     this.deps = deps;
     const loaded = deps.storage.load();
     this.state = loaded !== undefined && loaded.v === STATE_VERSION ? loaded : null;
-    if (this.state !== null) for (const p of this.state.players) if (p !== null) upgradePlayer(p);
-    if (restored) for (const r of restored) this.restoreSocket(r.sock, r.attachment);
+    const st = this.state;
+    if (st !== null) {
+      for (const p of st.players) if (p !== null) upgradePlayer(p);
+      st.lastStartAt ??= null; // saved by an older build
+    }
+    if (restored) {
+      const list = Array.from(restored);
+      // A run end not saved yet: the live sockets' attachments know the run ended. Back to the lobby
+      // first, so the per-connection flags set since (ready presses) are restored on top of it.
+      for (const r of list) {
+        const ended = readAttachment(r.attachment)?.ended;
+        if (ended !== undefined && ended > this.endedRun) this.endedRun = ended;
+      }
+      if (st !== null && st.phase === 'running' && st.run !== null && st.run.runId <= this.endedRun) {
+        this.resetToLobby(st);
+        this.wokeToLobby = true;
+      }
+      for (const r of list) this.restoreSocket(r.sock, r.attachment);
+    }
   }
 
   get exists(): boolean {
@@ -517,7 +565,7 @@ export class Room<S> {
       this.state = {
         v: STATE_VERSION, code, createdAt: this.now, build: null, phase: 'lobby', run: null,
         runCount: 0, joinCount: 0, players: new Array<PlayerRecord | null>(MAX_PLAYERS).fill(null),
-        emptySince: this.now,
+        emptySince: this.now, lastStartAt: null,
       };
       this.touch(SAVE_NOW);
       ok = true;
@@ -579,18 +627,13 @@ export class Room<S> {
 
   /**
    * When the adapter should have an alarm (ms since epoch), or null: driver grace, seat hold, away,
-   * empty-room expiry, and driver silence while at most one socket is in the room (with more, the
-   * others' traffic runs the lazy check). Hello timeouts are lazy only, so a join costs no alarm. The
-   * silence part is a lower bound that moves with car-state frames; see AlarmPlan.
+   * empty-room expiry, and a run start waiting for the gap. Hello timeouts and driver silence are lazy
+   * only (checked at every event; every live client pings), so neither a join nor a frame costs an
+   * alarm. See AlarmPlan.
    */
   nextDeadline(): number | null {
     this.computeDeadlines();
-    let d = this.alarmDeadline ?? Infinity;
-    if (this.helloedCount() <= 1) {
-      const s = this.silenceAt > 0 ? this.silenceAt : this.silenceDue();
-      if (s < d) d = s;
-    }
-    return d === Infinity ? null : d;
+    return this.alarmDeadline ?? null;
   }
 
   snapshot(): RoomSnapshot | null {
@@ -636,7 +679,7 @@ export class Room<S> {
     if (st === null) {
       this.saveNow = false;
       this.savePending = false;
-    } else if (this.saveNow || (this.savePending && this.now - this.lastSaveAt >= SAVE_COALESCE_MS)) {
+    } else if (this.saveNow || (this.savePending && this.startDue === null && this.now - this.lastSaveAt >= SAVE_COALESCE_MS)) {
       this.saveNow = false;
       this.savePending = false;
       this.lastSaveAt = this.now;
@@ -657,12 +700,6 @@ export class Room<S> {
   /** Moves a slot's silence window forward (never back) to `t`. */
   private heard(slot: number, t: number): void {
     if (t > this.heardAt[slot]) this.heardAt[slot] = t;
-  }
-
-  private helloedCount(): number {
-    let n = 0;
-    for (let i = 0; i < this.conns.length; i++) if (this.conns[i].slot >= 0) n++;
-    return n;
   }
 
   /** When the player turns away, if nothing happens before (Infinity: not on an away clock). */
@@ -702,6 +739,7 @@ export class Room<S> {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
       ready: p.ready, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
       role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat),
+      away: p.away, ended: this.endedRun,
     });
   }
 
@@ -721,7 +759,9 @@ export class Room<S> {
       sock, slot, openedAt,
       ctl: new RateLimiter(MAX_CONTROLS_PER_SECOND, CONTROL_BURST, this.now),
       car: new RateLimiter(MAX_CAR_STATES_PER_SECOND, CAR_STATE_BURST, this.now, false),
-      head: new RateLimiter(MAX_HEAD_STATES_PER_SECOND, HEAD_STATE_BURST, this.now, false),
+      // Closes only on sustained abuse (over 3x the rate in ABUSE_STRIKES windows in a row), never on
+      // the one-window burst a stalled connection releases.
+      head: new RateLimiter(MAX_HEAD_STATES_PER_SECOND, HEAD_STATE_BURST, this.now, true, HEAD_ABUSE_DROPS, Infinity),
       act: new RateLimiter(STATE_CHANGES_PER_SECOND, STATE_CHANGE_BURST, this.now, true, STATE_ABUSE_DROPS),
       hornAt: -Infinity,
     };
@@ -752,9 +792,14 @@ export class Room<S> {
       return;
     }
     const p = this.state?.players[a.slot] ?? null;
-    if (p === null || p.clientId !== a.clientId || !p.connected || this.slotConn[a.slot] !== null) {
+    if (p === null || p.clientId !== a.clientId || this.slotConn[a.slot] !== null) {
       this.invalidRestored.push(sock);
       return;
+    }
+    if (!p.connected) {
+      // A reconnect whose save was coalesced: the live socket's attachment proves it.
+      p.connected = true;
+      p.disconnectedAt = null;
     }
     this.slotConn[a.slot] = this.addConn(sock, a.slot, a.openedAt);
     // The silence clock survives the wake (to within HEARD_ATTACH_EVERY_MS), and never starts before t0.
@@ -767,6 +812,7 @@ export class Room<S> {
     if (a.hidden !== undefined) p.hidden = a.hidden;
     if (a.hiddenSince !== undefined) p.hiddenSince = a.hiddenSince;
     if (a.activeAt !== undefined && a.activeAt > p.activeAt) p.activeAt = a.activeAt;
+    if (a.away !== undefined) p.away = a.away;
     // A role change not yet saved (P3). Seats are checked against the others in finishRestore().
     if (a.role !== undefined) {
       p.role = a.role;
@@ -791,16 +837,18 @@ export class Room<S> {
     this.invalidRestored.length = 0;
     const st = this.state;
     if (st === null) return;
-    let changed = false;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
-      if (p !== null && p.connected && this.slotConn[i] === null) {
-        this.disconnectPlayer(p);
-        changed = true;
-      }
+      if (p !== null && p.connected && this.slotConn[i] === null) this.disconnectPlayer(p);
     }
-    if (this.checkSeats(st)) changed = true;
-    if (changed) this.settle();
+    if (this.wokeToLobby) {
+      this.wokeToLobby = false;
+      this.attachAll(st);
+      this.touch(SAVE_SOON);
+    }
+    this.checkSeats(st);
+    // Always: a run start that was waiting for the gap is in memory only, and is found again here.
+    this.settle();
   }
 
   /**
@@ -918,7 +966,23 @@ export class Room<S> {
       p.status = 'paused';
       p.pausedSince = this.now;
     }
-    this.touch(SAVE_NOW);
+    // The last socket leaving saves at once (no later event would flush it).
+    this.touch(this.conns.length === 0 ? SAVE_NOW : this.connSave());
+  }
+
+  /**
+   * Roster and connection changes (join, reconnect, disconnect, seat-hold expiry): the first in a
+   * CONNECTION_SAVE_WINDOW_MS window saves at once, later ones in the window are coalesced, so a
+   * script reconnecting in a loop costs about two saves a window. A wake rebuilds what a lost save
+   * held: a live socket's reconnect is accepted from its attachment, a disconnect is found again (its
+   * seat hold then restarts from the wake), a lost new record makes that socket reconnect.
+   */
+  private connSave(): number {
+    if (this.now - this.lastConnSaveAt >= CONNECTION_SAVE_WINDOW_MS) {
+      this.lastConnSaveAt = this.now;
+      return SAVE_NOW;
+    }
+    return SAVE_SOON;
   }
 
   // -------------------------------------------------------------- frames
@@ -1073,11 +1137,16 @@ export class Room<S> {
     this.settle(); // everyone may have pressed restart already, waiting for a driver
   }
 
-  /** A driver on the road gives up the car: out for this run, passengers become spectators. */
+  /**
+   * A driver on the road gives up the car: out for this run, passengers become spectators. Not during
+   * the countdown (like restart): a free no-op before run time 0. The out (and a run end it causes)
+   * is a coalesced save.
+   */
   private leaveCar(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
-    if (st.phase !== 'running' || (p.status !== 'driving' && p.status !== 'paused')) return; // free
+    if (st.phase !== 'running' || st.run === null || this.now < st.run.t0) return; // free
+    if (p.status !== 'driving' && p.status !== 'paused') return; // free
     if (!this.spend(c)) return;
-    this.goOut(st, c.slot, p);
+    this.goOut(st, c.slot, p, SAVE_SOON);
     this.active(c, p);
     this.settle();
   }
@@ -1153,13 +1222,17 @@ export class Room<S> {
     this.freePassengers(st, slot, forGood);
   }
 
-  /** A driver loses the car for this run (leaveCar or the grace rule). Saved at once. */
-  private goOut(st: RoomState, slot: number, p: PlayerRecord): void {
+  /**
+   * A driver loses the car for this run: by the grace rule (saved at once) or by leaveCar (coalesced:
+   * while the run goes on, others' frames flush it; a run end it causes survives a wake by the
+   * attachments' ended-run id).
+   */
+  private goOut(st: RoomState, slot: number, p: PlayerRecord, save: number): void {
     p.status = 'out';
     p.pausedSince = null;
     p.outSince = this.now;
     this.carGone(st, slot, false);
-    this.touch(SAVE_NOW);
+    this.touch(save);
   }
 
   private hello(c: Conn<S>, msg: Extract<ClientMessage, { t: 'hello' }>): void {
@@ -1200,7 +1273,7 @@ export class Room<S> {
     this.heard(slot, this.now);
     this.attach(c, p);
     this.welcome.push(c);
-    this.touch(SAVE_NOW);
+    this.touch(this.connSave());
     this.settle();
   }
 
@@ -1213,11 +1286,14 @@ export class Room<S> {
 
   /**
    * Head direction (P3): only during a run, from a driver on the road or a riding passenger; dropped
-   * beyond MAX_HEAD_STATES_PER_SECOND. Relayed to everyone else with the sender's slot. Never stored,
-   * and not a sign of life for the driver-silence rule (car-state frames are).
+   * beyond MAX_HEAD_STATES_PER_SECOND, and a sustained flood (any 4-byte frames) closes the socket.
+   * Relayed to everyone else with the sender's slot. Never stored, and not a sign of life for the
+   * driver-silence rule (car-state frames are).
    */
   private headState(c: Conn<S>, buf: ArrayBuffer): void {
-    if (c.head.take(this.now) !== TAKE_OK) return; // only ever dropped
+    const r = c.head.take(this.now);
+    if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
+    if (r !== TAKE_OK) return;
     const st = this.state;
     const p = st?.players[c.slot] ?? null;
     if (st === null || p === null || st.phase !== 'running') return;
@@ -1311,6 +1387,7 @@ export class Room<S> {
         d = Math.min(d, st.emptySince + EMPTY_ROOM_TTL_MS);
       }
     }
+    if (this.startDue !== null) d = Math.min(d, this.startDue);
     let lazy = d;
     for (let i = 0; i < this.conns.length; i++) {
       const c = this.conns[i];
@@ -1335,16 +1412,18 @@ export class Room<S> {
       const p = st.players[i];
       if (p === null) continue;
       if (p.status === 'paused' && p.pausedSince !== null && now >= p.pausedSince + DRIVER_GRACE_MS) {
-        this.goOut(st, i, p);
+        this.goOut(st, i, p, SAVE_NOW);
       }
       if (now >= this.awayDue(p)) {
         p.away = true;
+        const c = this.slotConn[i];
+        if (c !== null) this.attach(c, p); // the attachment's away is never older than storage's
         this.touch(SAVE_NOW);
       }
       if (!p.connected && p.disconnectedAt !== null && now >= p.disconnectedAt + SEAT_HOLD_MS) {
         st.players[i] = null;
         this.carGone(st, i, true); // a newcomer in this slot must not inherit passengers, frame or hazards
-        this.touch(SAVE_NOW);
+        this.touch(this.connSave());
       }
     }
     this.settle();
@@ -1398,12 +1477,29 @@ export class Room<S> {
       st.emptySince = null;
       this.touch(SAVE_NOW);
     }
+    let wantStart = false;
     if (st.phase === 'lobby') {
-      if (counted > 0 && allReady && drivers > 0) this.startRun(st);
+      wantStart = counted > 0 && allReady && drivers > 0;
     } else if (counted > 0 && allPressed && drivers > 0 && st.run !== null && this.now >= st.run.t0) {
-      this.startRun(st);
+      wantStart = true;
     } else if (!anyDriver) {
       this.toLobby(st);
+    }
+    this.scheduleStart(st, wantStart);
+  }
+
+  /** Starts a run now, or keeps it waiting for RUN_GAP_MS (a deadline), or drops a waiting start. */
+  private scheduleStart(st: RoomState, want: boolean): void {
+    let due: number | null = null;
+    if (want) {
+      const at = st.lastStartAt === null ? -Infinity : st.lastStartAt + RUN_GAP_MS;
+      if (this.now >= at) this.startRun(st);
+      else due = at;
+    }
+    if (due !== this.startDue) {
+      this.startDue = due;
+      this.lazyDeadline = undefined;
+      this.alarmDeadline = undefined;
     }
   }
 
@@ -1413,6 +1509,7 @@ export class Room<S> {
     st.runCount++;
     st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS };
     st.phase = 'running';
+    st.lastStartAt = this.now;
     // Every run (a restart too) starts from the standing roles. Drivers first: a passenger rides only
     // if their car is on the road this run.
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -1465,6 +1562,14 @@ export class Room<S> {
    * is back on their standing (lobby) role and seat.
    */
   private toLobby(st: RoomState): void {
+    this.resetToLobby(st);
+    this.attachAll(st); // carries the ended-run id: the coalesced save survives a wake
+    this.touch(SAVE_SOON);
+  }
+
+  /** The lobby state after a run: also applied on a wake that finds an ended run still running. */
+  private resetToLobby(st: RoomState): void {
+    if (st.run !== null && st.run.runId > this.endedRun) this.endedRun = st.run.runId;
     st.phase = 'lobby';
     st.run = null;
     this.hazards.fill(false);
@@ -1479,8 +1584,6 @@ export class Room<S> {
       p.pausedSince = null;
       p.outSince = null;
     }
-    this.attachAll(st);
-    this.touch(SAVE_NOW);
   }
 
   private buildSnapshot(st: RoomState): RoomSnapshot {
