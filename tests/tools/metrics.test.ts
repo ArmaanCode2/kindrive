@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BotMetrics, JumpMeter, findFailures, formatReport, type PoseLike } from '../../tools/metrics';
+import { BotMetrics, ErrorStats, JumpMeter, PoseHistory, findFailures, formatReport, type PoseLike } from '../../tools/metrics';
 
 const FRAME_MS = 1000 / 60;
 const pose = (pz: number, vz: number, stale = false): PoseLike => ({ px: 1, py: 0, pz, vx: 0, vy: 0, vz, stale });
@@ -85,6 +85,7 @@ function sampleBots(): BotMetrics[] {
   const b = new BotMetrics('bot1', true);
   a.slot = 0;
   b.slot = 1;
+  a.sent = b.sent = 600;
   cruise(a.meter(1), 30, 600);
   cruise(b.meter(0), 33, 600);
   a.runs.push({ runId: 1, seed: 11 }, { runId: 2, seed: 22 });
@@ -117,14 +118,96 @@ describe('report and failures', () => {
     expect(findFailures(sampleBots(), { jumpLimit: 1, minFrames: 1000 }).length).toBe(2);
   });
 
+  it('only bots that had a car must be drawn, and frames on the playback timeline count', () => {
+    const [a, b] = sampleBots();
+    const rider = new BotMetrics('bot2', true);
+    rider.slot = 2; // never drove: nobody has to draw it
+    cruise(rider.viewMeter(0), 30, 400);
+    cruise(rider.viewMeter(1), 30, 100);
+    const failures = findFailures([a, b, rider], { jumpLimit: 1, minFrames: 300 });
+    expect(failures).toEqual(['bot2 drew car 1 (bot1) for only 100 frames (need 300)']);
+    cruise(rider.meter(1), 30, 250); // as a driver earlier in the run
+    expect(findFailures([a, b, rider], { jumpLimit: 1, minFrames: 300 })).toEqual([]);
+  });
+
+  it('prints the riders-and-spectators table and the P3 table', () => {
+    const [a, b] = sampleBots();
+    const rider = new BotMetrics('bot2', true);
+    rider.slot = 2;
+    rider.viewFrames = 400;
+    rider.statuses.push('riding', 'spectating');
+    rider.denied.push('seat-taken');
+    cruise(rider.viewMeter(0), 30, 400);
+    for (let i = 0; i < 100; i++) rider.nearMiss.add(0.1);
+    rider.nearMiss.add(0.9);
+    const text = formatReport([a, b, rider], 1);
+    expect(text).toContain('riders and spectators, playback timeline');
+    expect(text).toContain('riding>spectating');
+    expect(text).toContain('seat-taken');
+    expect(text).toMatch(/bot2 +2 +yes +riding>spectating +400/);
+  });
+
   it('does not fail a fast car whose raw move per frame is over 1 m', () => {
     const a = new BotMetrics('bot0', false);
     const b = new BotMetrics('bot1', false);
     a.slot = 0;
     b.slot = 1;
+    a.sent = b.sent = 600;
     cruise(a.meter(1), 50, 600, 0, 1, 1000 / 15);
     cruise(b.meter(0), 50, 600);
     expect(a.meter(1).maxJump).toBeGreaterThan(3);
     expect(findFailures([a, b], { jumpLimit: 1, minFrames: 300 })).toEqual([]);
+  });
+});
+
+describe('ErrorStats (near-miss distribution)', () => {
+  it('gives conservative quantiles from 5 mm bins, and the max', () => {
+    const e = new ErrorStats();
+    expect(Number.isNaN(e.quantile(0.95))).toBe(true);
+    for (let i = 0; i < 95; i++) e.add(0.1);
+    for (let i = 0; i < 5; i++) e.add(2);
+    expect(e.count).toBe(100);
+    expect(e.quantile(0.5)).toBeCloseTo(0.105, 6);
+    expect(e.quantile(0.95)).toBeCloseTo(0.105, 6);
+    expect(e.quantile(0.96)).toBeCloseTo(2, 6);
+    expect(e.max).toBe(2);
+    expect(e.mean).toBeCloseTo(0.195, 6);
+  });
+
+  it('puts errors beyond 5 m in an overflow bin reported as the max, and ignores NaN', () => {
+    const e = new ErrorStats();
+    e.add(Number.NaN);
+    e.add(12);
+    expect(e.count).toBe(1);
+    expect(e.quantile(0.95)).toBe(12);
+  });
+});
+
+describe('PoseHistory (driver ground truth)', () => {
+  it('interpolates the recorded pose at a run time, within the record and the run only', () => {
+    const h = new PoseHistory();
+    for (let i = 0; i <= 60; i++) h.record(4, i * FRAME_MS, 1, 0, (40 * i * FRAME_MS) / 1000);
+    const out = { x: 0, y: 0, z: 0 };
+    expect(h.at(4, 500, out)).toBe(true);
+    expect(out.z).toBeCloseTo(20, 9);
+    expect(out.x).toBe(1);
+    expect(h.at(4, 1000 + 1, out)).toBe(false); // newer than the last record
+    expect(h.at(4, -1, out)).toBe(false);
+    expect(h.at(5, 500, out)).toBe(false); // another run
+  });
+
+  it('keeps only the last 1024 records, and starts afresh on a new run or when run time does not increase', () => {
+    const h = new PoseHistory();
+    for (let i = 0; i < 2000; i++) h.record(1, i * 10, 0, 0, i);
+    expect(h.size).toBe(1024);
+    const out = { x: 0, y: 0, z: 0 };
+    expect(h.at(1, 500, out)).toBe(false);
+    expect(h.at(1, 19_000, out)).toBe(true);
+    expect(out.z).toBeCloseTo(1900, 9);
+    h.record(1, 100, 0, 0, 0); // run time went back (a restore, or a new run's countdown)
+    expect(h.size).toBe(1);
+    h.record(2, 200, 0, 0, 0);
+    expect(h.runId).toBe(2);
+    expect(h.size).toBe(1);
   });
 });
