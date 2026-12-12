@@ -11,9 +11,9 @@ import { shouldDemote, shouldPromote } from './promotion';
 const BUBBLE_BEHIND = 60;
 const BUBBLE_AHEAD = 120;
 const MAX_BODIES = 40;
-const RIDE_HEIGHT = 0.08;
+const RIDE_HEIGHT = 0.08; // gap between box bottom and road while kinematic
 /** Fastest a promoted car may move up or down to stay on the road (m/s). */
-const MAX_LIFT_SPEED = 3; // gap between box bottom and road while kinematic
+const MAX_LIFT_SPEED = 3;
 const DESPAWN_REST_SECONDS = 6;
 const DESPAWN_BEHIND = 150;
 const DRIVE_GAIN = 3;
@@ -70,12 +70,9 @@ export class TrafficPhysics {
   private readonly sv2 = { x: 0, y: 0, z: 0 };
   private readonly q = { x: 0, y: 0, z: 0, w: 1 };
   private chassisHandle = -1;
+  /** An impact between the player's chassis and a scheduled car leaves it to physics as a hit. */
   private readonly onContact = (ev: RAPIER.TempContactForceEvent): void => {
-    this.onTouch(ev.collider1(), ev.collider2(), true);
-  };
-  /** Any contact between the player's chassis and a scheduled car leaves it to physics as a hit. */
-  private readonly onTouch = (a: number, b: number, started: boolean): void => {
-    if (!started) return;
+    const a = ev.collider1(), b = ev.collider2();
     const other = a === this.chassisHandle ? b : b === this.chassisHandle ? a : -1;
     if (other < 0) return;
     const e = this.byCollider.get(other);
@@ -171,7 +168,6 @@ export class TrafficPhysics {
       readPose(e.body, e.curr);
     }
     this.chassisHandle = playerChassis.handle;
-    this.physics.events.drainCollisionEvents(this.onTouch);
     this.physics.events.drainContactForceEvents(this.onContact);
   }
 

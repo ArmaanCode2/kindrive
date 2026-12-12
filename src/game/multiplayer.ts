@@ -8,7 +8,7 @@
 //
 // Two timelines (plan 5.9). A driver sees the other cars extrapolated to the present (RemoteCarTracker).
 // Riders and spectators have no car of their own: they watch the whole world on the playback timeline
-// (PlaybackClock, 80-250 ms in the past) with every car interpolated between real samples
+// (PlaybackClock, 80-1000 ms in the past, adapting to the link) with every car interpolated between real samples
 // (InterpolatedCarTracker); the game draws traffic and plays events at that same time. The playback
 // pieces are created the first time this client watches, never for a driver.
 //
