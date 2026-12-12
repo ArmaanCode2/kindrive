@@ -184,4 +184,15 @@ export interface CrashRender {
    * above the road (`roadY(z)` gives the road height at world z). World coordinates in and out.
    */
   ghostWreckPose(state: BodyState, tSeconds: number, roadY: (z: number) => number, out: WorldPose): WorldPose;
+  /** Before and after the frame's traffic ghost wrecks. */
+  beginGhosts(): void;
+  endGhosts(): void;
+  /**
+   * A claimed traffic car's ghost wreck, render coordinates, model origin at road level (as the traffic
+   * renderer takes it). False when there is no ghost view: the game then draws it as an ordinary traffic car.
+   */
+  addTrafficGhost(model: number, colorIndex: number, pos: Vec3Like, rot: QuatLike): boolean;
 }
+
+export interface Vec3Like { x: number; y: number; z: number }
+export interface QuatLike { x: number; y: number; z: number; w: number }
