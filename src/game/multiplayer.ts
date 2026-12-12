@@ -433,7 +433,8 @@ export class MultiplayerSession {
     const run = this.state.room?.phase === 'running' ? this.state.room.run : null;
     if (!run || !hasCar(findPlayer(this.state.room, this.state.you)) || this.pendingCrash?.runId === run.runId) return;
     if (!Number.isFinite(runMs) || !isCrashReport(state)) return;
-    this.pendingCrash = { runId: run.runId, runMs: Math.max(0, runMs), state: pickCrashReport(state) };
+    // Whole milliseconds, as the room stamps it (ejectSeed rounds the same way, so the seeds match).
+    this.pendingCrash = { runId: run.runId, runMs: Math.max(0, Math.round(runMs)), state: pickCrashReport(state) };
     this.resendCrash();
   }
 
@@ -441,7 +442,7 @@ export class MultiplayerSession {
   sendClaim(id: number, runMs: number, state: BodyState): void {
     const conn = this.conn;
     if (!conn || this.state.failure || !hasCar(findPlayer(this.state.room, this.state.you)) || !isBodyState(state)) return;
-    conn.sendControl({ t: 'claim', id, runMs: Math.max(0, runMs), state: pickBodyState(state) });
+    conn.sendControl({ t: 'claim', id, runMs: Math.max(0, Math.round(runMs)), state: pickBodyState(state) });
   }
 
   private resendCrash(): void {
