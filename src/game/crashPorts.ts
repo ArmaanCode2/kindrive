@@ -1,15 +1,17 @@
-// Phase 4 adapter point for workstream B (the simulation's crash, ragdoll and claim API, built in parallel).
-// Everything the crash code asks of the simulation goes through CrashSim, so the crash logic is testable
-// with fakes and B's merge touches this file only. SimulationCrashApi uses B's names exactly as the Phase 4
-// brief gives them (snapshot.crash, hardHit, newHits / newHitCount, ragdolls / ragdollCount;
-// sim.ejectOccupants, releaseRagdoll, setRagdollCap, setFollowedRagdoll, hostRagdolls, stepRagdolls,
-// applyClaim) through one Partial view: before B lands every call is a no-op, after B lands (same names)
-// they are live without an edit. Once merged, the Partial casts can become direct calls.
-// (Workstream E's render pieces are merged and called from game.ts directly.)
+// What the crash code (crashDirector.ts, crashFlow.ts, game.ts) asks of the simulation (P4, workstream B):
+// the crash, hard hits, new traffic hits and ragdolls from the snapshot, and the ejection, ragdoll and claim
+// calls. Everything goes through CrashSim so the crash logic is testable with fakes; SimulationCrashApi is
+// the real one over Simulation. Its state is world coordinates (snapshot.crash, crash events, hits); ragdoll
+// poses are physics (render) coordinates like the car's.
+//
+// B's rules kept here and in the callers: hardHit and newHits are per physics step (read after every step);
+// snapshot.crash is one reused object, held until restartRun; ejectOccupants returns ids for a prefix of
+// `seats` in an array the next call reuses (callers copy them, and pass the seat that matters first).
 //
 // No three.js and no DOM here.
 import type { BodyState, CrashReport } from '../net/protocol';
-import type { Pose, SimSnapshot } from './snapshot';
+import type { Simulation } from './simulation';
+import type { Pose } from './snapshot';
 
 /** A hard crash as the simulation reports it: the car just before the impact, the impact direction, when. */
 export interface SimCrash extends CrashReport {
@@ -27,23 +29,20 @@ export interface RagdollState {
   id: number;
   seat: number;
   parts: Pose[];
-  /** The step before, for interpolation, if B keeps it (E's RagdollView and ragdollPelvis use it). */
+  /** The step before, for interpolation (E's RagdollView and ragdollPelvis use it). */
   prev?: Pose[];
 }
 
-/** B's snapshot fields (brief, section B). */
-export interface CrashSnapshotFields {
-  crash: SimCrash | null;
-  hardHit: number;
-  newHits: NewHit[];
-  newHitCount: number;
-  ragdolls: RagdollState[];
-  ragdollCount: number;
-}
-
-/** B's simulation methods (brief, section B). */
-export interface CrashSimMethods {
-  ejectOccupants(crash: CrashReport, seed: number, seats: number[]): number[];
+/** Everything the crash flow reads from and asks of the simulation. */
+export interface CrashSim {
+  crash(): SimCrash | null;
+  hardHit(): number;
+  newHitCount(): number;
+  newHit(i: number): NewHit;
+  ragdollCount(): number;
+  ragdoll(i: number): RagdollState;
+  /** World-coordinate crash; ids for a prefix of `seats` (reused array: copy it). */
+  ejectOccupants(crash: CrashReport, seed: number, seats: number[]): readonly number[];
   releaseRagdoll(id: number): void;
   setRagdollCap(n: number): void;
   setFollowedRagdoll(id: number): void;
@@ -52,103 +51,25 @@ export interface CrashSimMethods {
   applyClaim(id: number): void;
 }
 
-/** Everything the crash flow reads from and asks of the simulation. */
-export interface CrashSim extends CrashSimMethods {
-  crash(): SimCrash | null;
-  hardHit(): number;
-  newHitCount(): number;
-  newHit(i: number): NewHit;
-  ragdollCount(): number;
-  ragdoll(i: number): RagdollState;
-}
-
-/**
- * Coordinate frame of `snapshot.crash` and of the crash given to `ejectOccupants` (not stated in the brief).
- * true: world coordinates, like the protocol's CrashReport (the room's crash event goes straight in).
- * false: physics coordinates (world z minus the floating origin); the adapter converts both ways.
- */
-export const CRASH_STATE_IN_WORLD = true;
-
-/** The simulation pieces the adapter needs (Simulation satisfies it). */
-export interface SimLike {
-  readonly snapshot: SimSnapshot;
-  readonly physics: { originZ: number };
-}
-
-const NO_HIT: NewHit = {
-  state: { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 },
-  id: -1,
-};
-const NO_RAGDOLL: RagdollState = { id: -1, seat: -1, parts: [] };
-const NO_IDS: number[] = [];
-
-/** Adapter over the real Simulation: B's names, read through a Partial view until B is merged. */
+/** The real simulation behind CrashSim. */
 export class SimulationCrashApi implements CrashSim {
-  private readonly worldCrash: SimCrash = {
-    px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1, runMs: 0,
-  };
-  private readonly simCrash: CrashReport = { ...this.worldCrash };
+  constructor(private readonly sim: Simulation) {}
 
-  constructor(private readonly sim: SimLike) {}
-
-  private get snap(): Partial<CrashSnapshotFields> {
-    return this.sim.snapshot as SimSnapshot & Partial<CrashSnapshotFields>;
+  crash(): SimCrash | null { return this.sim.snapshot.crash; }
+  hardHit(): number { return this.sim.snapshot.hardHit; }
+  newHitCount(): number { return this.sim.snapshot.newHitCount; }
+  newHit(i: number): NewHit { return this.sim.snapshot.newHits[i]; }
+  ragdollCount(): number { return this.sim.snapshot.ragdollCount; }
+  ragdoll(i: number): RagdollState { return this.sim.snapshot.ragdolls[i]; }
+  ejectOccupants(crash: CrashReport, seed: number, seats: number[]): readonly number[] {
+    return this.sim.ejectOccupants(crash, seed, seats);
   }
-
-  private get api(): Partial<CrashSimMethods> {
-    return this.sim as SimLike & Partial<CrashSimMethods>;
-  }
-
-  /** The crash in world coordinates (converted from physics coordinates if B reports those). */
-  crash(): SimCrash | null {
-    const c = this.snap.crash;
-    if (!c) return null;
-    if (CRASH_STATE_IN_WORLD) return c;
-    Object.assign(this.worldCrash, c);
-    this.worldCrash.pz = c.pz + this.sim.physics.originZ;
-    return this.worldCrash;
-  }
-
-  hardHit(): number {
-    const v = this.snap.hardHit;
-    return typeof v === 'number' && v > 0 ? v : 0;
-  }
-
-  newHitCount(): number {
-    return this.snap.newHitCount ?? 0;
-  }
-
-  newHit(i: number): NewHit {
-    return this.snap.newHits?.[i] ?? NO_HIT;
-  }
-
-  ragdollCount(): number {
-    return this.snap.ragdollCount ?? 0;
-  }
-
-  ragdoll(i: number): RagdollState {
-    return this.snap.ragdolls?.[i] ?? NO_RAGDOLL;
-  }
-
-  /** `crash` in world coordinates (as the room sends it). */
-  ejectOccupants(crash: CrashReport, seed: number, seats: number[]): number[] {
-    const eject = this.api.ejectOccupants;
-    if (!eject) return NO_IDS;
-    let c = crash;
-    if (!CRASH_STATE_IN_WORLD) {
-      Object.assign(this.simCrash, crash);
-      this.simCrash.pz = crash.pz - this.sim.physics.originZ;
-      c = this.simCrash;
-    }
-    return eject.call(this.sim, c, seed, seats) ?? NO_IDS;
-  }
-
-  releaseRagdoll(id: number): void { this.api.releaseRagdoll?.call(this.sim, id); }
-  setRagdollCap(n: number): void { this.api.setRagdollCap?.call(this.sim, n); }
-  setFollowedRagdoll(id: number): void { this.api.setFollowedRagdoll?.call(this.sim, id); }
-  hostRagdolls(worldZ: number): void { this.api.hostRagdolls?.call(this.sim, worldZ); }
-  stepRagdolls(): void { this.api.stepRagdolls?.call(this.sim); }
-  applyClaim(id: number): void { this.api.applyClaim?.call(this.sim, id); }
+  releaseRagdoll(id: number): void { this.sim.releaseRagdoll(id); }
+  setRagdollCap(n: number): void { this.sim.setRagdollCap(n); }
+  setFollowedRagdoll(id: number): void { this.sim.setFollowedRagdoll(id); }
+  hostRagdolls(worldZ: number): void { this.sim.hostRagdolls(worldZ); }
+  stepRagdolls(): void { this.sim.stepRagdolls(); }
+  applyClaim(id: number): void { this.sim.applyClaim(id); }
 }
 
 /** A pose in world coordinates (z includes the floating origin). */

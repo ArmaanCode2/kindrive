@@ -17,12 +17,12 @@
 //
 // P4 crashes (crashDirector.ts decides, this file draws): after each own physics step the director reads
 // claims, hard hits and our crash; once a frame it plays remote crashes and claims on our timeline. A
-// crash puts the camera on your ragdoll (CrashRender: E's ragdoll camera, or a chase of the pelvis until
-// it lands), then the crash menu (multiplayer, via onCrashMenu) or your result (solo, via onSoloResult).
-// Other players' wrecks are faded cars on our timeline (ghost wrecks), claimed traffic cars leave the
-// drawn schedule and coast as ghosts. Viewers host ragdolls around the watched car (B's hostRagdolls, which
-// then owns the floating origin) and step only them. When the run on screen ends, the crash scene is
-// cleared and a car that crashed goes back to its spawn slot for the lobby.
+// crash shakes the camera, shatters the windshield into chips and puts the camera on your ragdoll (E's
+// ragdoll camera), then the crash menu (multiplayer, via onCrashMenu) or your result (solo, via
+// onSoloResult). Other players' wrecks are E's faded ghost wrecks on our timeline; claimed traffic cars
+// leave the drawn schedule and coast as ghosts. Viewers host ragdolls around the watched car (B's
+// hostRagdolls, after the view origin moves) and step only them. When the run on screen ends, the crash
+// scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
@@ -185,9 +185,7 @@ export class Game {
   private readonly drawnValid: boolean[] = [];
   private readonly drawnAt: number[] = [];
   private frameNow = 0;
-  /** Viewers: B hosts ragdolls around the watched car (and then owns the floating origin). */
-  private hostingRagdolls = false;
-  /** Our car crashed or was handed to ragdoll hosting: it goes back to its spawn slot when the run is over. */
+  /** Our car crashed (it is a wreck until restartRun): it goes back to its spawn slot when the run is over. */
   private carDirty = false;
   /** Run whose crash scene is on screen (-1: none); when it changes the scene is cleared. */
   private sceneRunId = -1;
@@ -556,7 +554,6 @@ export class Game {
     this.setWindshield(INTACT);
     this.shards.clear();
     this.setArmsHidden(false);
-    this.hostingRagdolls = false;
     this.carDirty = false;
     for (let i = 0; i < MAX_PLAYERS; i++) this.drawnValid[i] = false;
     if (this.soloResultShown) {
@@ -632,9 +629,6 @@ export class Game {
     // Riding or spectating: no physics of our own (the world comes from the playback timeline).
     const viewing = session !== null && session.viewing;
     this.updateCrashContext(session);
-    // Viewers host ragdolls while a crash is on its way along the timeline or ragdolls are flying.
-    this.hostingRagdolls = viewing && (session!.crashes.size > 0 || this.crashSim.ragdollCount() > 0);
-    if (this.hostingRagdolls) this.carDirty = true;
     if (!viewing) this.settleViewOrigin(); // before any step: the simulation runs on its own origin
     const plan = this.stepper.advance(frameSeconds);
     if (!viewing) {
@@ -646,8 +640,6 @@ export class Game {
         if (ownCar) this.crash.afterStep(now, this.dctx, sim.snapshot.runTime * 1000);
       }
       if (plan.steps === 0) sim.maintain();
-    } else if (this.hostingRagdolls) {
-      for (let i = 0; i < plan.steps; i++) this.crashSim.stepRagdolls();
     }
     const shift = sim.takeShift();
     if (shift !== 0) {
@@ -690,6 +682,21 @@ export class Game {
       // their ragdoll, even once the spectator hold has moved on to the next driver.
       const car = flow.cameraOnRagdoll && flow.source === 'ride' ? flow.car : session!.watchedCar;
       this.focusOnWatched(session!, car, now); // keeps the last view while that car has nothing to show
+      // B hosts ragdolls around the watched car (every viewing frame, after the view origin moved): road
+      // collision streams there, and only the ragdolls are stepped.
+      this.crashSim.hostRagdolls(this.focusWorldZ);
+      const hostShift = sim.takeShift();
+      if (hostShift !== 0) {
+        this.shiftView(-hostShift);
+        this.chunks.rebase();
+        this.pos.z -= hostShift;
+      }
+      if (this.crashSim.ragdollCount() > 0) {
+        for (let i = 0; i < plan.steps; i++) {
+          this.crashSim.stepRagdolls();
+          this.physicsTimes.push(sim.lastStepMs);
+        }
+      }
     }
     // Our timeline: crashes and claims of other players take effect, the crash flow moves on.
     const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
@@ -889,24 +896,9 @@ export class Game {
     return true;
   }
 
-  /**
-   * Viewers: the floating origin near the watched car. While ragdolls are hosted, B's hostRagdolls moves it
-   * (with road collision and the ragdolls); otherwise the view moves it for the renderer only.
-   */
+  /** Viewers: the floating origin near the watched car (B's hostRagdolls follows it, then re-syncs bodies). */
   private placeViewOrigin(worldZ: number): void {
-    if (!this.hostingRagdolls) {
-      if (Math.abs(worldZ - this.originZ) > REBASE_DISTANCE) this.shiftViewOrigin(worldZ);
-      return;
-    }
-    const physics = this.sim.physics;
-    const before = physics.originZ;
-    this.crashSim.hostRagdolls(worldZ);
-    this.simOriginZ = null; // B owns the origin now; the car goes back to its spawn when the run is over
-    const delta = physics.originZ - before;
-    if (delta !== 0) {
-      this.chunks.rebase();
-      this.shiftView(-delta);
-    }
+    if (Math.abs(worldZ - this.originZ) > REBASE_DISTANCE) this.shiftViewOrigin(worldZ);
   }
 
   /**
@@ -976,7 +968,7 @@ export class Game {
 
   /**
    * The run on screen changed (a new run, or the end of the last one once its epilogue is over): clear the
-   * crash scene; in the lobby, a car that crashed or was handed to ragdoll hosting goes back to its spawn.
+   * crash scene; in the lobby, a car that crashed goes back to its spawn (hosting ends with the next step).
    */
   private trackSceneRun(session: MultiplayerSession): void {
     const id = session.timelineRunId;

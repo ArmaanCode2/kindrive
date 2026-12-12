@@ -187,11 +187,13 @@ describe('remote crashes on the timeline', () => {
   it('a rider of the crashed car gets the camera on their own ragdoll, then the menu', () => {
     pushCrash(0, 8000, [0, 1], [0, 3]);
     director.frame(500, 8100, ctx({ you: 1 }));
+    // Our seat first: under the ragdoll cap the simulation spawns only a prefix, and ours must be in it.
+    expect(sim.log).toContain('eject 900 99 [3,0]');
     expect(director.flow.source).toBe('ride');
     expect(director.flow.seat).toBe(3);
     expect(director.flow.car).toBe(0); // the view stays on that car while the camera is on the ragdoll
     director.frame(516, 8116, ctx({ you: 1 }));
-    expect(director.flow.ragdollId).toBe(2); // the seat-3 ragdoll
+    expect(director.flow.ragdollId).toBe(1); // the seat-3 ragdoll (spawned first)
     expect(director.frame(500 + CRASH_MENU_DELAY_MS, 9000, ctx({ you: 1 }))).toBe('openMenu');
   });
 

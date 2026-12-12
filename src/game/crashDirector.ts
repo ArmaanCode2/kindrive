@@ -175,10 +175,13 @@ export class CrashDirector {
     let mySeat = -1;
     for (let i = 0; i < rec.count; i++) {
       const seat = rec.seats[i];
-      seats.push(seat);
       if (seat >= 0 && seat < SEATS) this.seatPlayers[seat] = rec.occupants[i];
       if (rec.occupants[i] === ctx.you) mySeat = seat;
     }
+    // Our own seat first: the simulation spawns a prefix of the seats when its ragdoll cap bites, and the
+    // ragdoll our camera follows must be in it. (Each launch depends on its seat only, not the order.)
+    if (mySeat >= 0) seats.push(mySeat);
+    for (let i = 0; i < rec.count; i++) if (rec.seats[i] !== mySeat) seats.push(rec.seats[i]);
     const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats);
     this.expectOwners(ids);
     this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, ctx.lastDrawnPose(rec.car, this.from) ? this.from : null);
