@@ -42,7 +42,7 @@ describe('src/net/index', () => {
     expect(net.createRemoteCarTracker().lastRunMs).toBe(-Infinity);
     const conn = net.createRoomConnection({
       url: 'ws://x/ws/ABC234',
-      hello: { t: 'hello', v: 1, nickname: 'a', clientId: 'c', build: 'dev' },
+      hello: { t: 'hello', v: 2, nickname: 'a', clientId: 'c', build: 'dev' },
       events: { onMessage: () => {}, onCarState: () => {}, onStateChange: () => {}, onFatal: () => {}, onHeadState: () => {} },
       localNow: () => 0,
       WebSocketImpl: FakeWebSocketImpl,

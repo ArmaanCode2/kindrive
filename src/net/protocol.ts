@@ -2,7 +2,8 @@
 // game client (src/). Control messages are JSON text frames; car state is a fixed 38-byte binary frame.
 // Changing anything here is a protocol change: bump PROTOCOL_VERSION.
 
-export const PROTOCOL_VERSION = 1;
+/** 2: Phase 3 (roles, seats, hazards in player records; head frames; denied and event messages). */
+export const PROTOCOL_VERSION = 2;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -245,9 +246,6 @@ export const CAR_FLAG = {
   GHOST: 32,
 } as const;
 
-// ---------------------------------------------------------------- HTTP API
-
-/** POST: creates a room, returns { code }. */
 // ---------------------------------------------------------------- head direction (binary, P3)
 
 export const HEAD_STATE_TYPE = 2;
@@ -264,6 +262,9 @@ export const HEAD_STATE_HZ = 10;
  * The server relays it to everyone else in the room, like car state. Malformed frames are dropped.
  */
 
+// ---------------------------------------------------------------- HTTP API
+
+/** POST: creates a room, returns { code }. */
 export const API_CREATE_ROOM = '/api/rooms';
 /** WebSocket endpoint for a room: `${WS_PATH_PREFIX}${code}`. */
 export const WS_PATH_PREFIX = '/ws/';

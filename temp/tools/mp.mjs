@@ -113,7 +113,7 @@ try {
   for (let i = 0; i < 6; i++) {
     const ws = new WebSocket(`${wsBase}/ws/${code}`);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
-    ws.send(JSON.stringify({ t: 'hello', v: 1, nickname: `Filler${i}`, clientId: `filler-${i}-${Date.now()}`, build: build.trim() }));
+    ws.send(JSON.stringify({ t: 'hello', v: 2, nickname: `Filler${i}`, clientId: `filler-${i}-${Date.now()}`, build: build.trim() }));
     fillers.push(ws);
   }
   await a.waitForTimeout(1000);
