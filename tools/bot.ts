@@ -998,16 +998,16 @@ export class Bot {
       return;
     }
     const simCrash = s.crash;
+    // The bot's own detector runs only during a deliberate crash (then it also measures the impact for the report).
+    const armed = !s.frozen && !s.paused && !s.ghost && this.driver.crashing !== null;
+    if (!armed) this.detector.reset();
+    const dv = armed ? this.detector.push(this.fillStep(s)) : 0;
     if (simCrash) {
-      this.crashDetected(runId, 'sim', simCrash.runMs, simCrash, this.pendingOwn?.dv ?? Number.NaN, now);
+      this.crashDetected(runId, 'sim', simCrash.runMs, simCrash, armed ? Math.max(dv, this.pendingOwn?.dv ?? 0) : Number.NaN, now);
+      if (armed) this.peakSteps = PEAK_STEPS;
       return;
     }
-    if (s.frozen || s.paused || s.ghost || this.driver.crashing === null) {
-      this.detector.reset();
-      return;
-    }
-    const dv = this.detector.push(this.fillStep(s));
-    if (dv < CRASH_DV || s.runTime * 1000 < CRASH_DETECT_GRACE_MS || this.pendingOwn) return;
+    if (!armed || dv < CRASH_DV || s.runTime * 1000 < CRASH_DETECT_GRACE_MS || this.pendingOwn) return;
     const runMs = Math.round(s.runTime * 1000);
     const report = pickCrashReport(this.detector.report(this.crashScratch));
     if (simCrash === undefined) {
