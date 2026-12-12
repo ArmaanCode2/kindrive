@@ -1,0 +1,437 @@
+// Phase 4 room rules: crashes (eject event, out with outcome crashed, passengers to spectators), traffic
+// claims (first claim per id per run wins, never stored) and run results. Abuse cases first: every
+// client frame is hostile until validated.
+import { describe, expect, it } from 'vitest';
+import { SAVE_COALESCE_MS, parseClientMessage } from '../../server/room';
+import { ejectSeed } from '../../src/game/eject';
+import {
+  CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, MAX_TRAFFIC_ID, type BodyState, type CrashReport, type PlayerRole,
+  type SeatRef,
+} from '../../src/net/protocol';
+import { Harness, Sock, expectClosed } from './harness';
+
+// ------------------------------------------------------------------ helpers
+
+const BODY: BodyState = {
+  px: 1.5, py: 0.6, pz: 250, qx: 0, qy: 0.1, qz: 0, qw: 0.995, vx: 0.5, vy: 0, vz: 30, wx: 0, wy: 0.2, wz: 0,
+};
+const CRASH: CrashReport = { ...BODY, dx: 0, dy: 0, dz: 1 };
+
+const seat = (car: number, n: number): SeatRef => ({ car, seat: n });
+
+function pick(h: Harness, s: Sock, role: PlayerRole, at?: SeatRef): void {
+  h.send(s, at === undefined ? { t: 'role', role } : { t: 'role', role, seat: at });
+}
+
+/** n players in the lobby (slots 0..n-1, all drivers), their sent lists cleared. */
+function lobby(h: Harness, n: number): Sock[] {
+  const socks: Sock[] = [];
+  for (let i = 0; i < n; i++) socks.push(h.join());
+  for (const s of socks) s.clear();
+  return socks;
+}
+
+function readyAll(h: Harness, socks: Sock[]): void {
+  for (const s of socks) h.send(s, { t: 'ready', ready: true });
+}
+
+/** A car-state frame at world z `zMetres` (centimetres in bytes 13..16, little-endian i32). */
+function carFrame(zMetres: number): ArrayBuffer {
+  const b = new Uint8Array(CAR_STATE_BYTES);
+  b[0] = CAR_STATE_TYPE;
+  for (let i = 6; i < CAR_STATE_BYTES; i++) b[i] = i;
+  new DataView(b.buffer).setInt32(13, Math.round(zMetres * 100), true);
+  return b.buffer;
+}
+
+/** Advances time in CAR_STATE_HZ steps; each [sock, z] sends a car-state frame at that z every step. */
+function driveAt(h: Harness, ms: number, cars: [Sock, number][]): void {
+  const step = 1000 / CAR_STATE_HZ;
+  for (let done = 0; done + step <= ms; done += step) {
+    h.advance(step);
+    for (const [s, z] of cars) h.room.message(s, carFrame(z));
+    h.sync();
+  }
+}
+
+/** Index in `sent` of the first text message of type t (-1 if none). */
+function indexOf(s: Sock, t: string): number {
+  return s.sent.findIndex((d) => typeof d === 'string' && (JSON.parse(d) as { t: string }).t === t);
+}
+
+/** The current run time on the server clock, ms. */
+function runMs(h: Harness): number {
+  return h.t - (h.room.snapshot()?.run?.t0 ?? h.t);
+}
+
+function crash(runTime: number, state: unknown = CRASH): unknown {
+  return { t: 'crash', runMs: runTime, state };
+}
+
+function claim(id: unknown, runTime: number, state: unknown = BODY): unknown {
+  return { t: 'claim', id, runMs: runTime, state };
+}
+
+const without = (o: object, k: string): Record<string, unknown> => {
+  const c: Record<string, unknown> = { ...o };
+  delete c[k];
+  return c;
+};
+
+const rawCrash = (stateJson: string, run = '3000'): string => `{"t":"crash","runMs":${run},"state":${stateJson}}`;
+
+// ------------------------------------------------------------------ abuse: validation
+
+describe('abuse: crash and claim message validation', () => {
+  const crashJson = JSON.stringify(CRASH);
+  const bad: [string, unknown][] = [
+    ['a crash without runMs', { t: 'crash', state: CRASH }],
+    ['a string runMs', crash('3000' as unknown as number)],
+    ['a null runMs', crash(null as unknown as number)],
+    ['an infinite runMs', rawCrash(crashJson, '1e999')],
+    ['a crash without state', { t: 'crash', runMs: 3000 }],
+    ['a null state', crash(3000, null)],
+    ['an array state', crash(3000, Object.values(CRASH))],
+    ['a string state', crash(3000, crashJson)],
+    ['a state without dx', crash(3000, without(CRASH, 'dx'))],
+    ['a state without qw', crash(3000, without(CRASH, 'qw'))],
+    ['a body state with no impact direction', crash(3000, BODY)],
+    ['a NaN position (sent as null)', crash(3000, { ...CRASH, px: NaN })],
+    ['an infinite position', rawCrash(crashJson.replace('"pz":250', '"pz":1e999'))],
+    ['a string position', crash(3000, { ...CRASH, py: '0.6' })],
+    ['a boolean velocity', crash(3000, { ...CRASH, vz: true })],
+    ['a position beyond 1e7 m', crash(3000, { ...CRASH, pz: 1e7 + 1 })],
+    ['a zero quaternion', crash(3000, { ...CRASH, qx: 0, qy: 0, qz: 0, qw: 0 })],
+    ['a quaternion of length 1.8', crash(3000, { ...CRASH, qx: 0.9, qy: 0.9, qz: 0.9, qw: 0.9 })],
+    ['a quaternion component of 3', crash(3000, { ...CRASH, qw: 3 })],
+    ['a speed over 150 m/s', crash(3000, { ...CRASH, vz: 151 })],
+    ['a spin over 100 rad/s', crash(3000, { ...CRASH, wy: -101 })],
+    ['a zero impact direction', crash(3000, { ...CRASH, dx: 0, dy: 0, dz: 0 })],
+    ['an impact direction of length 1.7', crash(3000, { ...CRASH, dx: 1, dy: 1, dz: 1 })],
+    ['a NaN impact direction (sent as null)', crash(3000, { ...CRASH, dz: NaN })],
+    ['a claim without id', { t: 'claim', runMs: 3000, state: BODY }],
+    ['a negative id', claim(-1, 3000)],
+    ['a fractional id', claim(1.5, 3000)],
+    ['id 2^32', claim(2 ** 32, 3000)],
+    ['a huge id', claim(2 ** 53 + 2, 3000)],
+    ['a string id', claim('5', 3000)],
+    ['a null id', claim(null, 3000)],
+    ['an infinite id', `{"t":"claim","id":1e999,"runMs":3000,"state":${JSON.stringify(BODY)}}`],
+    ['a claim without runMs', { t: 'claim', id: 5, state: BODY }],
+    ['a NaN claim runMs (sent as null)', claim(5, NaN)],
+    ['a claim without state', { t: 'claim', id: 5, runMs: 3000 }],
+    ['a claim state with a bad quaternion', claim(5, 3000, { ...BODY, qx: 0, qy: 0, qz: 0, qw: 0.2 })],
+    ['a claim state with a NaN velocity (sent as null)', claim(5, 3000, { ...BODY, vx: NaN })],
+    ['a claim state over the speed bound', claim(5, 3000, { ...BODY, vy: -150.5 })],
+    ['a claim state over the spin bound', claim(5, 3000, { ...BODY, wz: 1e6 })],
+  ];
+
+  it.each(bad)('answers %s with BAD_MESSAGE, keeps the socket and changes nothing', (_what, msg) => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    h.advance(3000);
+    const before = h.room.snapshot();
+    const w0 = h.writes;
+    const al0 = h.setAlarms;
+    h.send(a, msg);
+    expect(a.messages).toEqual([{ t: 'error', code: 'BAD_MESSAGE', message: 'Bad message.' }]);
+    expect(a.closed).toBeNull();
+    expect(b.sent).toHaveLength(0);
+    expect(h.room.snapshot()).toEqual(before);
+    expect(h.writes).toBe(w0);
+    expect(h.setAlarms).toBe(al0);
+  });
+
+  it.each([crash(3000), claim(5, 3000)])('closes a socket whose first message is %o', (msg) => {
+    const h = new Harness();
+    const a = h.startRun(1)[0];
+    h.toT0();
+    h.advance(3000);
+    const s = h.connect();
+    h.send(s, msg);
+    expectClosed(s, 'BAD_MESSAGE');
+    expect(a.sent).toHaveLength(0);
+    expect(h.player(0)?.status).toBe('driving');
+  });
+
+  it('closes a socket that sends an oversized crash or claim (padding in the state)', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    h.advance(3000);
+    h.send(a, crash(3000, { ...CRASH, pad: 'x'.repeat(1100) }));
+    expectClosed(a, 'BAD_MESSAGE');
+    h.send(b, claim(5, 3000, { ...BODY, pad: 'x'.repeat(1100) }));
+    expectClosed(b, 'BAD_MESSAGE');
+    expect(c.all('event')).toHaveLength(0);
+    expect(h.player(0)?.status).toBe('paused'); // a dropped connection, not a crash
+  });
+
+  it('a near-limit valid crash fits the control-frame size limit', () => {
+    // Every number at full double precision: what a client sends without rounding.
+    const s: Record<string, number> = {};
+    for (const [k, v] of Object.entries(CRASH)) s[k] = v === 0 ? -1.2345678901234567e-7 : v * (1 + 1e-15) - 1e-13;
+    s.dx = -0.7071067811865476; s.dy = -1.2345678901234567e-7; s.dz = 0.7071067811865475;
+    const text = JSON.stringify(crash(123456.78901234567, s));
+    expect(text.length).toBeLessThan(1024);
+  });
+});
+
+describe('parsing crash and claim', () => {
+  it('keeps only the contract fields: extra keys, __proto__ and unknown fields are dropped', () => {
+    const state = JSON.stringify({ ...CRASH, evil: 1 }).replace('{', '{"__proto__":{"isAdmin":true},');
+    const r = parseClientMessage(`{"t":"crash","runMs":3000.4,"admin":true,"state":${state}}`);
+    expect(r).toEqual({ ok: true, msg: { t: 'crash', runMs: 3000.4, state: CRASH } });
+    if (!r.ok || r.msg.t !== 'crash') throw new Error('unreachable');
+    expect(Object.keys(r.msg.state).sort()).toEqual(Object.keys(CRASH).sort());
+    expect(Object.getPrototypeOf(r.msg.state)).toBe(Object.prototype);
+    const c = parseClientMessage(JSON.stringify({ ...(claim(MAX_TRAFFIC_ID, 10, { ...BODY, x: 1 }) as object), by: 7 }));
+    expect(c).toEqual({ ok: true, msg: { t: 'claim', id: MAX_TRAFFIC_ID, runMs: 10, state: BODY } });
+  });
+
+  it('accepts id 0 and the largest traffic id, and edge-of-bound states', () => {
+    expect(parseClientMessage(JSON.stringify(claim(0, 0))).ok).toBe(true);
+    expect(parseClientMessage(JSON.stringify(claim(MAX_TRAFFIC_ID, 0))).ok).toBe(true);
+    const edge = { ...CRASH, vz: 150, wy: -100, pz: 1e7, dx: 0, dy: 0, dz: 1.5 };
+    expect(parseClientMessage(JSON.stringify(crash(0, edge))).ok).toBe(true);
+  });
+});
+
+// ------------------------------------------------------------------ abuse: crash rules
+
+/** Every socket got no crash event (and no error). */
+function noCrash(...socks: Sock[]): void {
+  for (const s of socks) {
+    expect(s.all('event').filter((e) => e.kind === 'crash')).toHaveLength(0);
+    expect(s.all('error')).toHaveLength(0);
+  }
+}
+
+describe('abuse: who may crash, and when', () => {
+  it('ignored from a passenger, a spectator, a waiting player, and in the lobby; nothing changes', () => {
+    const h = new Harness();
+    const [a, b, c, d] = lobby(h, 4);
+    h.send(a, crash(0)); // lobby
+    pick(h, c, 'passenger', seat(0, 1));
+    pick(h, d, 'spectator');
+    readyAll(h, [a, b, c, d]);
+    const w = h.join('w'); // waiting
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    for (const s of [a, b, c, d, w]) s.clear();
+    const before = h.room.snapshot();
+    const w0 = h.writes;
+    for (const s of [c, d, w]) h.send(s, crash(runMs(h)));
+    noCrash(a, b, c, d, w);
+    expect(h.room.snapshot()).toEqual(before);
+    expect(h.writes).toBe(w0);
+  });
+
+  it('ignored from an out driver, and once per run: a second crash is ignored', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100], [c, 100]]);
+    h.send(c, { t: 'leaveCar' });
+    h.send(c, crash(runMs(h))); // out (left the car)
+    noCrash(a, b, c);
+    h.send(a, crash(runMs(h)));
+    expect(b.all('event')).toHaveLength(1);
+    a.clear();
+    b.clear();
+    driveAt(h, 500, [[b, 120]]);
+    for (let i = 0; i < 5; i++) h.send(a, crash(runMs(h)));
+    noCrash(a, b);
+    expect(h.player(0)?.status).toBe('out');
+  });
+
+  it('ignored during the countdown, before run time 0', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.advance(1000);
+    h.send(a, crash(0));
+    h.send(a, crash(500));
+    noCrash(a, b);
+    expect(h.player(0)?.status).toBe('driving');
+  });
+
+  it.each([
+    ['-1', (_t: number) => -1],
+    ['-0.6 (rounds to -1)', (_t: number) => -0.6],
+    ['now - t0 + 2001', (t: number) => t + 2001],
+    ['2^53', (_t: number) => 2 ** 53],
+    ['1e300', (_t: number) => 1e300],
+  ])('ignored with a run time of %s', (_what, at) => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.send(a, crash(at(runMs(h))));
+    noCrash(a, b);
+    expect(h.player(0)?.status).toBe('driving');
+  });
+
+  it('accepts the edges of the run-time window: 0, and now - t0 + 2000', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.send(a, crash(0));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0, runMs: 0 });
+    const edge = runMs(h) + 2000;
+    h.send(b, crash(edge));
+    expect(a.last('event')).toMatchObject({ kind: 'crash', car: 1, runMs: edge });
+  });
+
+  it('a paused driver (hidden tab) can crash', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.send(a, { t: 'pause', paused: true });
+    expect(h.player(0)?.status).toBe('paused');
+    h.send(a, crash(runMs(h)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0 });
+    expect(h.player(0)?.status).toBe('out');
+  });
+
+  it('a crash is not limited by the state-change bucket (toggles just before still let it through)', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    for (let i = 0; i < 8; i++) h.send(a, { t: 'hazards', on: i % 2 === 0 });
+    h.send(a, crash(runMs(h)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0 });
+    expect(a.closed).toBeNull();
+  });
+
+  it('a crash flood: one event; the socket is throttled like any control flood', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    const w0 = h.writes;
+    for (let i = 0; i < 15; i++) h.send(a, crash(runMs(h)));
+    expect(b.all('event')).toHaveLength(1);
+    expect(h.writes).toBe(w0); // the out is coalesced
+    for (let i = 0; i < 400 && !a.closed; i++) {
+      h.advance(10);
+      h.send(a, crash(runMs(h)));
+    }
+    expectClosed(a, 'RATE_LIMITED');
+    expect(b.all('event').filter((e) => e.kind === 'crash')).toHaveLength(1);
+  });
+});
+
+// ------------------------------------------------------------------ crash
+
+describe('crash', () => {
+  it('everyone gets the event with the room seed, the state and the occupants in seat order; out; riders spectate', () => {
+    const h = new Harness();
+    const [a, b, c, d, e] = lobby(h, 5);
+    pick(h, c, 'passenger', seat(0, 3));
+    pick(h, d, 'passenger', seat(0, 1));
+    pick(h, e, 'spectator');
+    readyAll(h, [a, b, c, d, e]);
+    const run = h.room.snapshot()?.run;
+    if (!run) throw new Error('no run');
+    h.toT0();
+    driveAt(h, 4000, [[a, 150], [b, 140]]);
+    for (const s of [a, b, c, d, e]) s.clear();
+    const at = runMs(h) - 40;
+    h.send(a, crash(at, { ...CRASH, extra: 'dropped' }));
+    const ev = {
+      t: 'event', kind: 'crash', car: 0, at: h.t, runMs: at, state: CRASH, seed: ejectSeed(run.seed, 0, at),
+      occupants: [0, 3, 2], seats: [0, 1, 3],
+    };
+    for (const s of [a, b, c, d, e]) {
+      expect(s.all('event')).toEqual([ev]);
+      // The event comes before the room update that shows the statuses.
+      expect(indexOf(s, 'event')).toBeLessThan(indexOf(s, 'room'));
+    }
+    expect(h.player(0)).toMatchObject({ role: 'driver', status: 'out' });
+    expect(h.player(1)).toMatchObject({ status: 'driving' });
+    expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
+    expect(h.player(3)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
+    expect(h.player(4)).toMatchObject({ role: 'spectator', status: 'spectating' });
+    expect(h.room.snapshot()?.phase).toBe('running');
+  });
+
+  it('a crash with nobody else in the car has only the driver as occupant', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.send(b, crash(runMs(h)));
+    expect(a.last('event')).toMatchObject({ kind: 'crash', car: 1, occupants: [1], seats: [0] });
+  });
+
+  it('a disconnected passenger still in the seat is ejected too', () => {
+    const h = new Harness();
+    const [a, b, c] = lobby(h, 3);
+    pick(h, c, 'passenger', seat(0, 2));
+    readyAll(h, [a, b, c]);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.drop(c);
+    h.send(a, crash(runMs(h)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0, occupants: [0, 2], seats: [0, 2] });
+  });
+
+  it('a fractional run time is rounded: the event carries an integer and the seed uses it', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    const seed = h.room.snapshot()?.run?.seed ?? -1;
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.send(a, crash(2999.6));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', runMs: 3000, seed: ejectSeed(seed, 0, 3000) });
+    expect(ejectSeed(seed, 0, 2999.6)).toBe(ejectSeed(seed, 0, 3000)); // the crasher's own seed matches
+  });
+
+  it('the crash out is coalesced like leaveCar: no write at once, flushed by later traffic', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2); // the start saves at once
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    const w0 = h.writes;
+    h.send(a, crash(runMs(h)));
+    expect(h.writes).toBe(w0);
+    driveAt(h, SAVE_COALESCE_MS, [[b, 200]]);
+    expect(h.writes).toBe(w0 + 1);
+    expect(h.stored?.players[0]?.status).toBe('out');
+  });
+
+  it('a crashed driver never drives again that run: frames are not relayed, driver only sets the standing role', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.send(a, crash(runMs(h)));
+    b.clear();
+    driveAt(h, 500, [[a, 110], [b, 110]]);
+    expect(b.binaries).toHaveLength(0);
+    pick(h, a, 'driver');
+    expect(h.player(0)?.status).toBe('out');
+    pick(h, a, 'passenger', seat(1, 1)); // rides with a driver who has a free seat
+    expect(h.player(0)).toMatchObject({ role: 'passenger', status: 'riding' });
+    h.send(a, crash(runMs(h)));
+    expect(b.all('event').filter((e) => e.kind === 'crash')).toHaveLength(0);
+  });
+
+  it('the last driver\'s crash ends the run; the passenger hears the event first', () => {
+    const h = new Harness();
+    const [a, b] = lobby(h, 2);
+    pick(h, b, 'passenger', seat(0, 1));
+    readyAll(h, [a, b]);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100]]);
+    b.clear();
+    h.send(a, crash(runMs(h)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0, occupants: [0, 1], seats: [0, 1] });
+    expect(indexOf(b, 'event')).toBeLessThan(indexOf(b, 'room'));
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+  });
+});
