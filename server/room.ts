@@ -742,7 +742,8 @@ export class Room<S> {
     let effective: boolean;
     if (msg.t === 'ready') effective = (!running && p.ready !== msg.ready) || p.away;
     else if (msg.t === 'restart') effective = counting && (p.restart !== msg.press || p.away);
-    else effective = p.hidden !== msg.paused || (!msg.paused && p.away);
+    else if (msg.t === 'pause') effective = p.hidden !== msg.paused || (!msg.paused && p.away);
+    else return; // P3 messages (role, leaveCar, horn, hazards): workstream A
     if (!effective) return;
     const s = c.act.take(this.now);
     if (s === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
@@ -1065,6 +1066,7 @@ export class Room<S> {
       players.push({
         id: i, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart,
         status: p.status, leader: i === leader, away: p.away,
+        role: 'driver', seat: null, hazards: false, // P3 roles: workstream A
       });
     }
     return {

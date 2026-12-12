@@ -26,7 +26,7 @@ describe('joining a run in progress with the real simulation', () => {
     const conn = {
       state: 'open' as ConnectionState, room: null, you: -1,
       clock: { now: () => serverNow, synced: true, rttMs: 30, addSample() {} },
-      connect() {}, close() {}, sendControl() {}, sendCarState() {},
+      connect() {}, close() {}, sendControl() {}, sendCarState() {}, sendHeadState() {},
     } satisfies RoomConnection;
     const session = new MultiplayerSession({
       code: 'ABC234', url: 'ws://x', nickname: 'Ann', clientId: 'c', host, localNow: () => 0,
@@ -36,8 +36,8 @@ describe('joining a run in progress with the real simulation', () => {
     const room: RoomSnapshot = {
       code: 'ABC234', phase: 'running', build: BUILD_ID, run: { runId: 3, seed: 777, t0: serverNow - 60_000 },
       players: [
-        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false },
-        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false },
+        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false, role: 'driver', seat: null, hazards: false },
+        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false, role: 'driver', seat: null, hazards: false },
       ],
     };
     events!.onStateChange('open');

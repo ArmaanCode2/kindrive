@@ -228,6 +228,33 @@ export class Simulation {
     this.restartRun(hashInts(this.seed, this.runCount), 0);
   }
 
+  /**
+   * Put the car at a world pose with a velocity, keeping the run clock and traffic seed: used when a
+   * driver rejoins mid-run and the room sends back their last car state. Moves the floating origin to
+   * the car, shifts every traffic body with it, and lets scheduled traffic be re-created around the new
+   * position. The renderer must rebuild its view afterwards (Game's afterRestart).
+   */
+  restoreCar(s: {
+    px: number; py: number; pz: number; qx: number; qy: number; qz: number; qw: number;
+    vx: number; vy: number; vz: number; wx: number; wy: number; wz: number;
+  }): void {
+    if (![s.px, s.py, s.pz, s.qx, s.qy, s.qz, s.qw].every(Number.isFinite)) return;
+    const origin = Math.trunc(s.pz / REBASE_DISTANCE) * REBASE_DISTANCE;
+    const delta = origin - this.physics.originZ;
+    if (delta !== 0) this.traffic.shiftZ(-delta);
+    this.traffic.resetBubble();
+    this.physics.originZ = origin;
+    this.colliders.rebase();
+    this.colliders.update(s.pz);
+    const n = Math.hypot(s.qx, s.qy, s.qz, s.qw) || 1;
+    this.car.resetTo({ x: s.px, y: s.py, z: s.pz - origin }, { x: s.qx / n, y: s.qy / n, z: s.qz / n, w: s.qw / n });
+    const fin = (v: number) => (Number.isFinite(v) ? v : 0);
+    this.car.body.setLinvel({ x: fin(s.vx), y: fin(s.vy), z: fin(s.vz) }, true);
+    this.car.body.setAngvel({ x: fin(s.wx), y: fin(s.wy), z: fin(s.wz) }, true);
+    this.snapshot.pendingShift = 0;
+    this.fillSnapshot();
+  }
+
   /** Start a run with a given traffic seed from spawn slot 0..7 (multiplayer: from the server's run). */
   restartRun(trafficSeed: number, slot: number): void {
     this.traffic.clear();

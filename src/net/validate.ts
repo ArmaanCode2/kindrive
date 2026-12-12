@@ -2,9 +2,9 @@
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
 import {
-  MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, ROOM_CODE_PATTERN,
-  type ErrorCode, type PlayerInfo, type PlayerStatus, type RoomPhase, type RoomSnapshot, type RunInfo,
-  type ServerMessage,
+  MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, PASSENGER_SEATS, ROOM_CODE_PATTERN,
+  type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type PlayerStatus, type RoomPhase,
+  type RoomSnapshot, type RunInfo, type SeatRef, type ServerMessage,
 } from './protocol';
 
 /** Longest server text frame accepted (a full 8-player snapshot is about 1.5 KB). */
@@ -12,7 +12,9 @@ export const MAX_SERVER_TEXT = 16384;
 /** Longest error message accepted. */
 export const MAX_ERROR_MESSAGE = 500;
 
-const STATUSES: readonly PlayerStatus[] = ['lobby', 'driving', 'paused', 'out', 'waiting'];
+const STATUSES: readonly PlayerStatus[] = ['lobby', 'driving', 'paused', 'out', 'waiting', 'riding', 'spectating'];
+const ROLES: readonly PlayerRole[] = ['driver', 'passenger', 'spectator'];
+const DENIED: readonly DeniedReason[] = ['seat-taken', 'no-such-car', 'not-now'];
 const PHASES: readonly RoomPhase[] = ['lobby', 'running'];
 const ERROR_CODES: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'BAD_MESSAGE', 'NOT_FOUND', 'RATE_LIMITED'];
 
@@ -50,12 +52,18 @@ function codePoints(s: string): number {
 
 function parsePlayer(v: unknown): PlayerInfo | null {
   if (!isObj(v)) return null;
-  const { id, nickname, connected, ready, restart, status, leader, away } = v;
+  const { id, nickname, connected, ready, restart, status, leader, away, role, seat, hazards } = v;
   if (!isInt(id, 0, MAX_PLAYERS - 1)) return null;
   if (typeof nickname !== 'string' || nickname.length > 2 * MAX_NICKNAME || codePoints(nickname) > MAX_NICKNAME) return null;
   if (!isBool(connected) || !isBool(ready) || !isBool(restart) || !isBool(leader) || !isBool(away)) return null;
-  if (!oneOf(status, STATUSES)) return null;
-  return { id, nickname, connected, ready, restart, status, leader, away };
+  if (!oneOf(status, STATUSES) || !oneOf(role, ROLES) || !isBool(hazards)) return null;
+  let seatRef: SeatRef | null = null;
+  if (seat !== null) {
+    if (!isObj(seat) || !isInt(seat.car, 0, MAX_PLAYERS - 1) || !isInt(seat.seat, 1, PASSENGER_SEATS)) return null;
+    seatRef = { car: seat.car, seat: seat.seat };
+  }
+  if ((role === 'passenger') !== (seatRef !== null)) return null;
+  return { id, nickname, connected, ready, restart, status, leader, away, role, seat: seatRef, hazards };
 }
 
 function parseRun(v: unknown): RunInfo | null {
@@ -114,6 +122,12 @@ export function parseServerMessage(text: string): ServerMessage | null {
     case 'error':
       if (!oneOf(v.code, ERROR_CODES) || typeof v.message !== 'string' || v.message.length > MAX_ERROR_MESSAGE) return null;
       return { t: 'error', code: v.code, message: v.message };
+    case 'denied':
+      if (!oneOf(v.reason, DENIED)) return null;
+      return { t: 'denied', reason: v.reason };
+    case 'event':
+      if (v.kind !== 'horn' || !isInt(v.car, 0, MAX_PLAYERS - 1) || !isInt(v.by, 0, MAX_PLAYERS - 1) || !isNum(v.at)) return null;
+      return { t: 'event', kind: 'horn', car: v.car, by: v.by, at: v.at };
     default:
       return null;
   }

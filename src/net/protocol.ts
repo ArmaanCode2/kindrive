@@ -80,6 +80,8 @@ export function isBuild(x: unknown): x is string {
 export const MAX_CAR_STATES_PER_SECOND = 30;
 /** Server drops control messages beyond this rate per socket. */
 export const MAX_CONTROLS_PER_SECOND = 10;
+/** Server drops head-direction frames beyond this rate per socket (clients send HEAD_STATE_HZ). */
+export const MAX_HEAD_STATES_PER_SECOND = 15;
 
 // ---------------------------------------------------------------- room state
 
@@ -90,7 +92,26 @@ export const MAX_CONTROLS_PER_SECOND = 10;
  * out: lost the car for this run (grace expired); waits for the next run;
  * waiting: joined while a run was in progress; waits for the next run.
  */
-export type PlayerStatus = 'lobby' | 'driving' | 'paused' | 'out' | 'waiting';
+export type PlayerStatus = 'lobby' | 'driving' | 'paused' | 'out' | 'waiting' | 'riding' | 'spectating';
+
+/**
+ * What a player wants to be (P3). Chosen in the lobby; passenger and spectator can also be chosen
+ * mid-run by anyone who is not driving (waiting, out, riding, spectating).
+ * - driver: own car (spawn slot = player id). Only becomes a driver at run start.
+ * - passenger: seat `seat` (1..PASSENGER_SEATS) in the car of driver `car` (a player id).
+ * - spectator: no car; watches any driver (the target is chosen locally, not stored by the room).
+ * Status during a run: driver -> driving/paused/out; passenger -> riding; spectator -> spectating.
+ */
+export type PlayerRole = 'driver' | 'passenger' | 'spectator';
+/** Passenger seats per car (the driver's seat is seat 0 and is never assigned). */
+export const PASSENGER_SEATS = 3;
+
+export interface SeatRef {
+  /** Player id of the driver whose car it is. */
+  car: number;
+  /** 1..PASSENGER_SEATS. */
+  seat: number;
+}
 export type RoomPhase = 'lobby' | 'running';
 
 export interface PlayerInfo {
@@ -108,6 +129,11 @@ export interface PlayerInfo {
    * or "everyone pressed restart" (so one AFK friend can't block the room). Clears on activity.
    */
   away: boolean;
+  role: PlayerRole;
+  /** Set when role is 'passenger'; null otherwise. */
+  seat: SeatRef | null;
+  /** Hazard lights of this player's car (meaningful for drivers; anyone in the car can toggle them). */
+  hazards: boolean;
 }
 
 /** After this long hidden or out, a player stops counting toward the ready and restart tallies. */
@@ -138,9 +164,24 @@ export type ClientMessage =
   | { t: 'ready'; ready: boolean }
   | { t: 'restart'; press: boolean }
   | { t: 'ping'; t1: number }
-  | { t: 'pause'; paused: boolean };
+  | { t: 'pause'; paused: boolean }
+  /**
+   * Choose a role (P3). 'driver' only in the lobby. 'passenger' needs `seat`: a free seat in the car of
+   * a player whose role is driver (mid-run: whose status is driving or paused). Refused requests get a
+   * `denied` reply and change nothing.
+   */
+  | { t: 'role'; role: PlayerRole; seat?: SeatRef }
+  /** A driver gives up the car mid-run: status becomes out; their passengers become spectators. */
+  | { t: 'leaveCar' }
+  /** Sound the horn of the car you drive or ride in (one short honk; rate-limited by the server). */
+  | { t: 'horn' }
+  /** Hazard lights of the car you drive or ride in. */
+  | { t: 'hazards'; on: boolean };
 
 export type ErrorCode = 'ROOM_FULL' | 'VERSION_MISMATCH' | 'BAD_MESSAGE' | 'NOT_FOUND' | 'RATE_LIMITED';
+
+/** Why a role request was refused. */
+export type DeniedReason = 'seat-taken' | 'no-such-car' | 'not-now';
 
 export type ServerMessage =
   /** Sent once after a valid hello. `now` is the server clock at send time. */
@@ -150,7 +191,15 @@ export type ServerMessage =
   /** t2: server clock when the ping was handled. */
   | { t: 'pong'; t1: number; t2: number }
   /** Sent before the server closes the socket (or for a rejected message). */
-  | { t: 'error'; code: ErrorCode; message: string };
+  | { t: 'error'; code: ErrorCode; message: string }
+  /** A role request was refused (sent only to the requester). */
+  | { t: 'denied'; reason: DeniedReason }
+  /**
+   * A one-off event for everyone in the room. `at` is the server clock (ms since epoch) when it
+   * happened, so passengers and spectators, who watch the world slightly in the past, can play it at
+   * the matching moment. horn: the car of driver `car` honked (`by` = who pressed it).
+   */
+  | { t: 'event'; kind: 'horn'; car: number; by: number; at: number };
 
 /** WebSocket close codes the server uses (4000-4999 are application codes). */
 export const CLOSE_CODES: Record<ErrorCode, number> = {
@@ -169,7 +218,7 @@ export const CAR_STATE_BYTES = 38;
 /**
  * Byte layout (offsets in bytes):
  *  0     u8   message type = CAR_STATE_TYPE
- *  1..4  u32  run time of the sample in ms (session time minus run t0), modulo 2^32
+ *  1..4  i32  run time of the sample in ms (session time minus run t0)
  *  5     u8   playerId (the server overwrites it with the sender's slot before relaying)
  *  6     u8   flags (CAR_FLAG bits)
  *  7..8  u16  tick (sender's physics step counter, wraps)
@@ -199,6 +248,22 @@ export const CAR_FLAG = {
 // ---------------------------------------------------------------- HTTP API
 
 /** POST: creates a room, returns { code }. */
+// ---------------------------------------------------------------- head direction (binary, P3)
+
+export const HEAD_STATE_TYPE = 2;
+export const HEAD_STATE_BYTES = 4;
+/** Clients send their head direction this often while in a run (any role except spectator). */
+export const HEAD_STATE_HZ = 10;
+
+/**
+ * Byte layout:
+ *  0  u8  message type = HEAD_STATE_TYPE
+ *  1  u8  playerId (the server overwrites it with the sender's slot before relaying)
+ *  2  i8  yaw relative to the car's forward axis, radians * 127 / PI (positive = left)
+ *  3  i8  pitch, radians * 127 / (PI / 2) (positive = up)
+ * The server relays it to everyone else in the room, like car state. Malformed frames are dropped.
+ */
+
 export const API_CREATE_ROOM = '/api/rooms';
 /** WebSocket endpoint for a room: `${WS_PATH_PREFIX}${code}`. */
 export const WS_PATH_PREFIX = '/ws/';

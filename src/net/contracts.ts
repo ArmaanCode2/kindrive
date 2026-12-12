@@ -70,8 +70,14 @@ export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 export interface RoomConnectionEvents {
   /** Valid server control message (already validated against the protocol shapes). */
   onMessage(msg: ServerMessage): void;
-  /** Decoded car state of another player. */
+  /**
+   * Decoded car state of a player. Usually another player's; right after a welcome the server also
+   * sends the last known state of every driver, including your own (playerId === you) if you are a
+   * driver rejoining mid-run: restore your car from it. The record is reused: copy what you keep.
+   */
   onCarState(rec: CarStateRecord): void;
+  /** Decoded head direction of another player (P3). The record is reused: copy what you keep. */
+  onHeadState(rec: HeadStateRecord): void;
   onStateChange(state: ConnectionState): void;
   /** Fatal server error (room full, version mismatch...): the connection is closed and will not retry. */
   onFatal(code: ErrorCode, message: string): void;
@@ -107,6 +113,50 @@ export interface RoomConnection {
   sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void;
   /** Encode and send own car state (CAR_STATE_BYTES). Dropped while not open. */
   sendCarState(rec: CarStateRecord): void;
+  /** Encode and send own head direction (HEAD_STATE_BYTES). Dropped while not open. */
+  sendHeadState(rec: HeadStateRecord): void;
+}
+
+/** Head direction (P3), relative to the car's forward axis. */
+export interface HeadStateRecord {
+  playerId: number;
+  /** Radians, positive = left, clamped to [-PI, PI]. */
+  yaw: number;
+  /** Radians, positive = up, clamped to [-PI/2, PI/2]. */
+  pitch: number;
+}
+
+/**
+ * The passenger and spectator timeline (P3, plan section 5.9). Passengers and spectators have no
+ * controls, so they watch the whole world (remote cars, traffic, events) slightly in the past, which
+ * lets remote cars be interpolated between real samples instead of predicted.
+ *
+ * The playback delay adapts to how late and how unevenly samples arrive: between MIN_PLAYBACK_DELAY_MS
+ * and MAX_PLAYBACK_DELAY_MS, aiming to keep about 3 samples of every watched car ahead of playback.
+ * Playback time runs 2% faster or slower while the delay moves, and never jumps backwards.
+ */
+export interface PlaybackClock {
+  /** Report one received car-state sample: its run time and the local present run time on arrival. */
+  observe(sampleRunMs: number, presentRunMs: number): void;
+  /** Advance by one frame and return the playback run time (ms). Call once per frame. */
+  advance(presentRunMs: number, frameMs: number): number;
+  /** Current target delay (ms). */
+  readonly delayMs: number;
+  reset(): void;
+}
+
+/**
+ * Interpolates one remote car on the playback timeline: Hermite interpolation (positions and
+ * velocities) between the two samples around the requested time, slerp for rotation. Uses the newest
+ * sample (held, not extrapolated beyond EXTRAPOLATE_LIMIT_MS) when playback runs past it, and sets
+ * `stale` then. Same duplicate, out-of-order and tick-wrap rules as RemoteCarTracker. No allocation in
+ * sample().
+ */
+export interface InterpolatedCarTracker {
+  push(sample: CarStateRecord): void;
+  sample(playbackRunMs: number, out: RemotePose): boolean;
+  readonly lastRunMs: number;
+  reset(): void;
 }
 
 /**

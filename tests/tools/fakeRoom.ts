@@ -85,7 +85,7 @@ export class FakeHub {
       code: this.code,
       phase: this.phase,
       players: this.players.map((p) => ({
-        id: p.id, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart, status: p.status, leader: p.leader, away: p.away,
+        id: p.id, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart, status: p.status, leader: p.leader, away: p.away, role: p.role, seat: p.seat, hazards: p.hazards,
       })),
       run: this.run ? { ...this.run } : null,
       build: this.build,
@@ -125,7 +125,7 @@ export class FakeHub {
       while (this.player(slot)) slot++;
       p = {
         id: slot, nickname: h.nickname, clientId: h.clientId, connected: true, ready: false, restart: false,
-        status: this.phase === 'running' ? 'waiting' : 'lobby', leader: !this.players.some((q) => q.leader), away: false,
+        status: this.phase === 'running' ? 'waiting' : 'lobby', leader: !this.players.some((q) => q.leader), away: false, role: 'driver', seat: null, hazards: false,
         conn: c, hidden: false, lostAt: 0,
       };
       this.players.push(p);
@@ -263,6 +263,8 @@ export class FakeConnection implements RoomConnection {
     if (this.state !== 'open') return;
     this.up(() => this.hub.control(this, msg));
   }
+
+  sendHeadState(): void {}
 
   sendCarState(rec: CarStateRecord): void {
     if (this.state !== 'open') return;
