@@ -19,27 +19,28 @@
 // faded all that time, and the tracker snaps it on purpose after 2 s of silence).
 //
 // Phase 3 roles. The bot does what the room says it is (its status), whatever it asked for:
-// - driving: as above. It also sends its head direction at HEAD_STATE_HZ, with a deliberately wrong
-//   playerId (the room must overwrite it with the sender's slot), unless the game's own session
-//   already sends head frames (after workstream C is merged); and it records its own pose every frame
-//   (PoseHistory), the ground truth for the riders' "near miss" metric.
+// - Head direction: every frame the bot writes where it looks (HeadMotion, tools/head.ts: glances to
+//   the mirrors every few seconds and a slow drift; or a still head) into session.ownHead, as the game
+//   does from its camera; the session decides what to send (drivers and riders: a change of one step,
+//   at most HEAD_STATE_HZ, plus a keepalive every 2 s).
+// - driving: as above. It also records its own pose every frame (PoseHistory), the ground truth for
+//   the riders' "near miss" metric.
 // - riding / spectating: no own physics. A PlaybackView (tools/viewer.ts) runs the playback clock and
 //   one interpolated tracker per car, as the game does, and every car is measured on the playback
 //   timeline (residual, limit VIEW_RESIDUAL_LIMIT); a rider also compares its host car with the host
-//   driver's recorded pose at the same run time. Riders send head frames too; spectators do not.
+//   driver's recorded pose at the same run time. (This measures the bot's own view built on the game's
+//   clock and tracker, not the session's rider rendering.)
 //   Stated exclusion on the playback timeline: a car is not measured while its driver is not
 //   'driving' (paused, out), nor between its last sample before a silence over LONG_HIDE_MS and its
 //   first sample after it, nor EXCLUDE_FRAMES frames after that.
 // - Rejoining mid-run as a driver: the room sends back the last car state of the bot's own slot after
-//   the welcome; the car is restored there (Simulation.restoreCar, then resumed as a ghost) instead of
-//   at the spawn slot. The game's MultiplayerSession does not do this yet (workstream C), so the bot
-//   does it itself after the session has applied the run, unless the session already did it through
-//   RunHost.restoreCar.
+//   the welcome, and the game's session restores the car there through RunHost.restoreCar. A fallback
+//   in the bot does the same if the session did not (reported as such: the scenario fails it).
 //
 // The bot owns no timers: whoever runs it calls advance(localNowMs) often.
 import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
-import { acceptSample, SendSchedule } from '../src/game/carState';
+import { acceptSample } from '../src/game/carState';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
 import type {
@@ -48,16 +49,16 @@ import type {
 } from '../src/net/contracts';
 import {
   createInterpolatedCarTracker, createPlaybackClock, createRemoteCarTracker, createRoomConnection, newCarStateRecord,
-  newHeadStateRecord,
 } from '../src/net/index';
 import {
-  BUILD_ID, HEAD_STATE_HZ, MAX_PLAYERS, ROAD_SEED, spawnSlot,
+  BUILD_ID, MAX_PLAYERS, ROAD_SEED, spawnSlot,
   type ClientMessage, type PlayerRole, type PlayerStatus, type RoomSnapshot, type RunInfo, type SeatRef, type ServerMessage,
 } from '../src/net/protocol';
 import { PHYSICS_DT } from '../src/physics/physics';
 import { findPlayer, hasCar } from '../src/ui/lobbyState';
 import { ROAD } from '../src/world/road';
 import { BotDriver } from './driver';
+import { HeadMotion } from './head';
 import { BotMetrics, PoseHistory, type ResumeStats } from './metrics';
 import { PlaybackView } from './viewer';
 
@@ -66,8 +67,6 @@ const RESUME_FRAMES = 3;
 /** Hides longer than this get the stated jump-metric exclusion for EXCLUDE_FRAMES frames. */
 export const LONG_HIDE_MS = 2000;
 export const EXCLUDE_FRAMES = 3;
-/** The bot sends its own head frames only if the game's session has sent none for this long. */
-const SESSION_HEAD_QUIET_MS = 1000;
 /** A car state stamped further than this behind the sender's run clock is counted (BotMetrics.backdated). */
 export const BACKDATED_MS = 1000;
 
@@ -114,6 +113,8 @@ export interface BotOptions {
   jumpLimit?: number;
   /** The recorded own pose of the driver in a slot (another bot), for the riders' near-miss metric. */
   truth?: (slot: number) => PoseHistory | null;
+  /** 'look' (default): glances and drift, as a player in the cockpit; 'still': straight ahead all the time. */
+  head?: 'look' | 'still';
   log?: (line: string) => void;
 }
 
@@ -122,7 +123,7 @@ class CountingConnection implements RoomConnection {
   constructor(
     private readonly inner: RoomConnection,
     private readonly onSend: (rec: CarStateRecord) => void,
-    private readonly onSessionHead: () => void,
+    private readonly onHead: () => void,
   ) {}
 
   get state(): ConnectionState { return this.inner.state; }
@@ -137,14 +138,9 @@ class CountingConnection implements RoomConnection {
     this.inner.sendCarState(rec);
   }
 
-  /** Head frames sent by the game's own session code. */
+  /** Head frames (the session sends them). */
   sendHeadState(rec: HeadStateRecord): void {
-    if (this.inner.state === 'open') this.onSessionHead();
-    this.inner.sendHeadState(rec);
-  }
-
-  /** Head frames the bot sends itself. */
-  sendBotHead(rec: HeadStateRecord): void {
+    if (this.inner.state === 'open') this.onHead();
     this.inner.sendHeadState(rec);
   }
 }
@@ -209,9 +205,8 @@ export class Bot {
   private readonly showCar: boolean[] = new Array<boolean>(MAX_PLAYERS).fill(false);
   private readonly viewExcludeLeft: number[] = new Array<number>(MAX_PLAYERS).fill(0);
   private readonly truthPos = { x: 0, y: 0, z: 0 };
-  private readonly headSchedule = new SendSchedule(HEAD_STATE_HZ);
-  private readonly headRec = newHeadStateRecord();
-  private sessionHeadAt = -Infinity;
+  /** Where this bot looks (written into the session's ownHead every frame). */
+  readonly head: HeadMotion;
   /** The last car state this bot sent, and a copy of it taken when the bot dropped (goSilent). */
   private readonly lastSent = newCarStateRecord();
   private hasLastSent = false;
@@ -232,10 +227,10 @@ export class Bot {
     this.metrics = new BotMetrics(opts.name, opts.faults ?? false, opts.jumpLimit ?? 1);
     this.metrics.fps = this.fps;
     this.view = new PlaybackView(this.deps, LONG_HIDE_MS);
+    this.head = new HeadMotion(opts.driveSeed, opts.head === 'still');
     this.lastHits = this.sim.traffic.hits;
     const sim = this.sim;
-    // restoreCar is not part of RunHost yet: it is there for the game's session to call once it
-    // restores a rejoining driver itself (workstream C).
+    // The game's session restores a rejoining driver through RunHost.restoreCar.
     const host: RunHost & { restoreCar(rec: CarStateRecord): void } = {
       snapshot: sim.snapshot,
       startRun: (seed, slot) => this.startRun(seed, slot),
@@ -560,7 +555,7 @@ export class Bot {
           if (behind > this.metrics.backdatedMs) this.metrics.backdatedMs = behind;
         }
       },
-      () => { this.sessionHeadAt = this.opts.localNow(); },
+      () => { this.metrics.headSent++; },
     );
     this.conn = conn;
     return conn;
@@ -633,6 +628,7 @@ export class Bot {
     }
     // Render time: between the last two physics states, as Game.frame computes it.
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
+    this.look(session, now);
     session.afterSteps(tRender);
 
     if (drive) {
@@ -642,7 +638,6 @@ export class Bot {
         const c = s.carCurr;
         this.history.record(session.appliedRunId, s.runTime * 1000, c.x, c.y, c.z + s.originZ);
       }
-      if (this.status === 'driving') this.sendHead(now);
     }
 
     this.trackResume(now);
@@ -706,18 +701,9 @@ export class Bot {
       + `${fromLastSent.toFixed(1)} m from its last sent position, ${fromSpawn.toFixed(0)} m from its spawn`);
   }
 
-  /** Head direction at HEAD_STATE_HZ, unless the game's own session sends it. */
-  private sendHead(now: number): void {
-    const conn = this.conn;
-    if (!conn || conn.state !== 'open' || now - this.sessionHeadAt < SESSION_HEAD_QUIET_MS) return;
-    if (!this.headSchedule.due(now)) return;
-    const t = now / 1000;
-    const me = this.you;
-    this.headRec.playerId = (me + 1) % MAX_PLAYERS; // deliberately not our slot: the room must overwrite it
-    this.headRec.yaw = 0.8 * Math.sin(0.9 * t + me);
-    this.headRec.pitch = 0.2 * Math.sin(0.5 * t + me);
-    conn.sendBotHead(this.headRec);
-    this.metrics.headSent++;
+  /** Where we look this frame, into the session's ownHead (as Game does from its camera before afterSteps). */
+  private look(session: MultiplayerSession, now: number): void {
+    this.head.update(now / 1000, session.ownHead);
   }
 
   /** Present run time on the session clock for the room's current run, ms (NaN if unknown). */
@@ -762,26 +748,32 @@ export class Bot {
   private viewFrame(session: MultiplayerSession, now: number, frameMs: number): void {
     this.wasViewing = true;
     const status = this.status;
-    if (status === 'riding') this.sendHead(now); // whether or not the view can run
     const room = this.room;
     const run = room?.run;
     const present = this.presentRunMs();
-    if (!room || !run || Number.isNaN(present) || !this.viewBegin()) return;
-    this.metrics.viewFrames++;
-    const me = this.you;
-    for (let i = 0; i < MAX_PLAYERS; i++) this.showCar[i] = i !== me && hasCar(findPlayer(room, i));
-    const playback = this.view.frame(present, frameMs, this.showCar);
+    const viewOk = !!room && !!run && !Number.isNaN(present) && this.viewBegin();
+    let playback = Number.NaN;
+    if (viewOk) {
+      const me = this.you;
+      for (let i = 0; i < MAX_PLAYERS; i++) this.showCar[i] = i !== me && hasCar(findPlayer(room, i));
+      playback = this.view.frame(present, frameMs, this.showCar);
+    }
+    // The session's own frame (its rider view, our head direction), whether or not the bot's view runs.
+    this.look(session, now);
+    const renderMs = Math.max(0, Number.isFinite(playback) ? playback : Number.isFinite(present) ? present : 0);
+    this.guarded('afterSteps', () => session.afterSteps(renderMs / 1000));
+    if (!viewOk || !room || !run) return;
     if (this.view.error) {
       this.viewBegin();
       return;
     }
+    this.metrics.viewFrames++;
     if (present >= 0) {
       const d = this.view.delayMs;
       if (d < this.metrics.delayMin) this.metrics.delayMin = d;
       if (d > this.metrics.delayMax) this.metrics.delayMax = d;
     }
     const t = Math.max(0, playback);
-    this.guarded('afterSteps', () => session.afterSteps(t / 1000));
 
     const hostCar = status === 'riding' ? this.seat?.car ?? -1 : -1;
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {

@@ -301,7 +301,7 @@ export class BotMetrics {
   readonly horns: { car: number; by: number; at: number }[] = [];
   /** Head frames received, by the playerId they carry. */
   readonly headFrom: number[] = new Array<number>(MAX_PLAYERS).fill(0);
-  /** Head frames this bot sent itself (not counting any the game's own session sent). */
+  /** Head frames this bot's game session sent. */
   headSent = 0;
   /** Car states received for this bot's own slot after a welcome (the room's stored state). */
   ownStates = 0;
