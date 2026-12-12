@@ -5,6 +5,7 @@ import type { BodyState, CrashReport } from '../../src/net/protocol';
 import {
   crashWreckStart, ghostWreckPose, ghostWreckRestTime, newBodyState, PLAYER_REST_HEIGHT, trafficRestHeight, WRECK_SETTLE_S,
 } from '../../src/render/ghostWreck';
+import { BODY_ORIGIN_HEIGHT } from '../../src/game/simulation';
 import { MODELS } from '../../src/traffic/conveyor';
 
 const state = (o: Partial<BodyState>): BodyState => ({ ...newBodyState(), ...o });
@@ -147,6 +148,10 @@ describe('ghostWreckPose', () => {
     const s = state({ py: 12.3, vz: 20, wy: 1 });
     ghostWreckPose(s, 5, null, out);
     expect(out.py).toBeCloseTo(12.3, 9);
+  });
+
+  it('rests a player car at its physics body origin height', () => {
+    expect(PLAYER_REST_HEIGHT).toBe(BODY_ORIGIN_HEIGHT);
   });
 
   it('takes a rest height for traffic boxes (centre above the road, as the renderer offsets them)', () => {
