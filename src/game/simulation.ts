@@ -24,6 +24,7 @@ import { RagdollPool } from '../physics/ragdoll';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
 import { CrashDetector } from '../vehicle/crashDetector';
 import { PlayerCar, type DriveControls } from '../vehicle/playerCar';
+import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
 import { Road, ROAD } from '../world/road';
 import { copyPose, createSnapshot, newBodyState, newPose, type CrashState, type SimSnapshot } from './snapshot';
@@ -308,13 +309,17 @@ export class Simulation {
    * `worldZ` (the watched car). Disables the own car and releases traffic bodies (viewers draw traffic
    * from the schedule), moves the floating origin when worldZ is REBASE_DISTANCE or more from it (then
    * snapshot.pendingShift grows, like a rebase in step(): follow it with takeShift), and builds road
-   * collision around worldZ, the chunk under it on the first call. Call it every frame while viewing,
-   * after any change the game makes to the view origin, and stepRagdolls() for each physics step.
+   * collision around worldZ (the whole window on the first call or after a jump, then one chunk a
+   * call). Call it every frame while viewing, after any change the game makes to the view origin, and
+   * stepRagdolls() for each physics step.
    * step(), restartRun() and restoreCar() end hosting (the car comes back where it was).
    */
   hostRagdolls(worldZ: number): void {
     if (!Number.isFinite(worldZ)) return;
     this.syncBodiesToOrigin();
+    // First call, or the watched point jumped: build the whole window now, so a crash a few metres
+    // behind the watched car (its pre-impact pose) already has road under it. Otherwise one chunk a call.
+    const jump = !this.hosting || Math.abs(worldZ - this.hostZ) > CHUNK.length;
     this.enterHosting();
     this.hostZ = worldZ;
     if (Math.abs(worldZ - this.physics.originZ) >= REBASE_DISTANCE) {
@@ -324,7 +329,7 @@ export class Simulation {
       this.shiftBodies(-shift);
       this.snapshot.pendingShift += shift;
     }
-    this.colliders.update(worldZ, 1);
+    this.colliders.update(worldZ, jump ? Infinity : 1);
     this.snapshot.originZ = this.physics.originZ;
   }
 

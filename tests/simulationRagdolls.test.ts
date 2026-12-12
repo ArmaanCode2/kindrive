@@ -307,8 +307,10 @@ describe('physics cost of 8 ragdolls (plan P4 exit: p99 <= 8 ms on the floor lap
     // Ragdolls only (a viewer): 8 fresh ones flung at 25 m/s, stepped for 10 s.
     const viewer = new Simulation(42);
     viewer.restartRun(7, 0);
-    for (let i = 0; i < 6; i++) viewer.hostRagdolls(2650); // one chunk per call: the whole window
-    const p = viewer.road.pointAt(2650, ROAD.laneOffset(1, -1));
+    const th = performance.now();
+    viewer.hostRagdolls(2600); // a lane point here is at z 2599.9, in the chunk behind: built too
+    console.log(`first hostRagdolls (builds the collision window): ${(performance.now() - th).toFixed(2)} ms`);
+    const p = viewer.road.pointAt(2600, ROAD.laneOffset(1, -1));
     const vc: CrashReport = { px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 25, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1 };
     viewer.ejectOccupants(vc, 21, [0, 1, 2, 3]);
     viewer.ejectOccupants({ ...vc, px: vc.px + 3.5 }, 22, [0, 1, 2, 3]);
@@ -316,7 +318,7 @@ describe('physics cost of 8 ragdolls (plan P4 exit: p99 <= 8 ms on the floor lap
     const onlyTimes: number[] = [];
     let awakeAt4s = 0;
     for (let i = 0; i < STEPS; i++) {
-      viewer.hostRagdolls(2650 + i * 0.4);
+      viewer.hostRagdolls(2600 + i * 0.4);
       viewer.stepRagdolls();
       onlyTimes.push(viewer.lastStepMs);
       if (i === 239) {
