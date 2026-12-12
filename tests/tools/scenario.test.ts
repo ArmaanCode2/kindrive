@@ -3,6 +3,7 @@ import type { RemoteCarTracker, RemotePose } from '../../src/net/contracts';
 import { createInterpolatedCarTracker } from '../../src/net/index';
 import { initPhysics } from '../../src/physics/physics';
 import { BUILD_ID } from '../../src/net/protocol';
+import { CRASH_DV } from '../../tools/crash';
 import { VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
 import {
   DEFAULT_TIMELINE, HIDER, LOW_FPS, LOW_FPS_BOT, PHASE3_BOTS, RESUME_MAX_SPEED, RESUME_MIN_GHOST_MS, RIDER_B, createRoom,
@@ -32,6 +33,20 @@ const P3_CHECKS = ['takes seat 1', 'a seat already taken is refused', 'takes sea
   'accepted for the next run', 'standing roles', 'freed mid-run', "rides in bot0's car again", 'riders and spectators: no car moves',
   'near miss from the back seat'];
 
+/** Phase 4 checks that need workstream B's Simulation (snapshot.crash and newHits, applyClaim). */
+const B4_CHECKS = ['the simulation flags each deliberate crash', 'from their schedule (Simulation.applyClaim)'];
+const isB4Check = (name: string) => B4_CHECKS.some((b) => name.includes(b));
+/** The Phase 4 check that needs workstream C's MultiplayerSession (it sends crash and claim, applies others' claims). */
+const C4_CHECK = 'the game session sends crash and claim itself';
+/** Phase 4 checks that need workstream A's room (crash and claim rules, results). */
+const A4_CHECKS = ["every bot gets bot0's crash event", "the same launch for each of bot0's", 'is out after its crash',
+  'asks to drive: still out', 'rides with bot2', 'a claim reaches every bot', "every bot gets bot1's crash event",
+  'two crashed bots ask for the last free seat', "every bot gets bot2's crash event", 'the last crash ends the run',
+  'results: one row per driver', 'never drives again'];
+/** Phase 4 checks that need only the bots and a Phase 3 room. */
+const D4_CHECKS = ['bot0 crashes on purpose', 'bot1 crashes on purpose (rear-ending traffic)', 'bot4 crashes on purpose',
+  'bot6 crashes on purpose', "bot3 takes seat 2 in bot2's car", 'gives up its car', 'bot2 crashes on purpose'];
+
 const find = (r: ScenarioResult, part: string) => {
   const c = r.checks.find((x) => x.name.includes(part));
   if (!c) throw new Error(`no check named like "${part}" in:\n${r.checks.map((x) => x.name).join('\n')}`);
@@ -39,28 +54,37 @@ const find = (r: ScenarioResult, part: string) => {
 };
 
 describe('room scenario on a fake room (virtual time)', () => {
-  it('Phase 3: runs every scripted step; harness and Phase 3 checks pass; game-behaviour checks match the metrics', async () => {
+  it('Phases 3 and 4: runs every scripted step; harness, Phase 3 and Phase 4 checks pass (B merged); C\'s check matches', async () => {
     const env = new FakeEnv();
+    const order: string[] = [];
+    env.hub.onControlHook = (slot, msg) => { if (msg.t === 'crash' || msg.t === 'claim') order.push(`${slot} ${msg.t}`); };
     const result = await runScenario(env, { bots: PHASE3_BOTS, seconds: 30 });
     expect(result.seconds).toBe(minimumSeconds(DEFAULT_TIMELINE));
-    for (const part of [...P2_CHECKS, ...P3_CHECKS, 'joins mid-run and waits', 'driving again after its rejoin']) find(result, part);
+    for (const part of [...P2_CHECKS, ...P3_CHECKS, ...A4_CHECKS, ...B4_CHECKS, ...D4_CHECKS, 'joins mid-run and waits',
+      'driving again after its rejoin']) find(result, part);
     // A car that sent a frame stamped with the pre-snap run time (the game defect behind the
     // late-stamp check) can make riders and spectators see it jump: that check may fail, but only
     // for such cars.
     const lateSlots = new Set(result.metrics.filter((m) => m.backdated > 0).map((m) => m.slot));
     const playback = find(result, 'riders and spectators: no car moves');
     const viewers = result.metrics.filter((m) => m.viewFrames > 0);
-    // The riders, the spectator and the joiner watch; so do bot0 and bot6 while out (the spectate view).
-    expect(viewers.map((m) => m.name)).toEqual(['bot0', 'bot3', 'bot4', 'bot5', 'bot6', 'bot7']);
+    // The riders, the spectator and the joiner watch; so do bot0 and bot6 while out (the spectate view),
+    // and in run 2 everyone who crashed or left before the end.
+    expect(viewers.map((m) => m.name)).toEqual(['bot0', 'bot1', 'bot3', 'bot4', 'bot5', 'bot6', 'bot7']);
     expect(playback.ok).toBe(viewers.every((m) => m.worstView().residual <= VIEW_RESIDUAL_LIMIT));
     for (const v of viewers) {
       v.view.forEach((meter, slot) => {
         if (meter && meter.maxResidual > VIEW_RESIDUAL_LIMIT) expect(lateSlots.has(slot), `${v.name} saw car ${slot} jump`).toBe(true);
       });
     }
-    const harness = result.checks.filter((c) => !isGameCheck(c.name) && c !== playback);
+    const cCheck = find(result, C4_CHECK);
+    const harness = result.checks.filter((c) => !isGameCheck(c.name) && c !== playback && !isB4Check(c.name) && c !== cCheck);
     if (!harness.every((c) => c.ok)) console.log(result.report);
     expect(harness.filter((c) => !c.ok)).toEqual([]);
+    for (const part of B4_CHECKS) {
+      const c = find(result, part);
+      expect(c.ok, `${c.name}: ${c.detail}`).toBe(true);
+    }
 
     // The game-behaviour checks say exactly what the metrics say.
     const resume = result.metrics[HIDER].resumes[0];
@@ -76,7 +100,8 @@ describe('room scenario on a fake room (virtual time)', () => {
     const snapped = new Set(result.metrics.filter((m) => m.clockSnaps > 0).map((m) => m.name));
     const unexplained = result.failures.filter((f) => !(f.startsWith('check failed:') && isGameCheck(f))
       && !(f.includes('beyond its own motion') && snapped.has(f.split(' ')[0]))
-      && !f.startsWith(`check failed: ${playback.name}`)); // explained above
+      && !f.startsWith(`check failed: ${playback.name}`) // explained above
+      && !f.startsWith(`check failed: ${cCheck.name}`)); // explained below
 
     if (unexplained.length > 0) console.log(result.report);
     expect(unexplained).toEqual([]);
@@ -86,15 +111,62 @@ describe('room scenario on a fake room (virtual time)', () => {
     expect(m.map((x) => x.runs.length)).toEqual([2, 3, 2, 0, 1, 0, 2, 1]); // bot1's rejoin restarts its run
     expect(m[HIDER].restores).toHaveLength(1);
     expect(m[HIDER].rejoins).toBe(1);
-    expect(m[RIDER_B].denied).toEqual(['seat-taken']);
-    expect(m[3].statuses).toEqual(['riding', 'spectating', 'riding']);
-    expect(m[7].statuses).toEqual(['waiting', 'riding', 'spectating', 'driving']);
+    expect(m[RIDER_B].denied[0]).toBe('seat-taken');
+    expect(m[3].statuses).toEqual(['riding', 'spectating', 'riding', 'spectating', 'riding']);
+    expect(m[7].statuses).toEqual(['waiting', 'riding', 'spectating', 'driving', 'out']);
     for (const viewer of [3, 4, 5, 7]) expect(m[viewer].viewFrames).toBeGreaterThan(20 * 60);
     expect(m[LOW_FPS_BOT].fps).toBe(LOW_FPS);
     expect(result.report).toContain('riders and spectators, playback timeline');
     expect(result.report).toContain('traffic hits (own car): bot0 ');
     expect(result.report).toContain(result.failures.length === 0 ? 'PASS' : 'FAIL');
     expect(env.lines.some((l) => l.includes('bot1: car restored'))).toBe(true);
+
+    // Phase 4: five crashes, the same events and results everywhere, the claim before the rammer's crash.
+    const run2 = 2;
+    const crashKeys = m.map((b) => JSON.stringify(b.crashEvents.filter((e) => e.runId === run2).map((e) => [e.car, e.seed, e.launches])));
+    expect(m[0].crashEvents.filter((e) => e.runId === run2).map((e) => e.car).sort()).toEqual([0, 1, 2, 4, 6]);
+    expect(new Set(crashKeys).size).toBe(1);
+    expect(new Set(m.map((b) => JSON.stringify(b.results?.rows))).size).toBe(1);
+    expect(m[0].results?.rows.map((r) => r.outcome)).toEqual(['crashed', 'crashed', 'crashed', 'crashed', 'crashed', 'left']);
+    for (const b of [0, 1, 2, 4, 6]) {
+      const c = m[b].ownCrashes.find((x) => x.runId === run2)!;
+      expect(c.detectedBy, m[b].name).toBe('sim');
+      expect(['game', 'bot'], m[b].name).toContain(c.sentBy); // the game session once workstream C sends it, else the bot
+      // The impact's peak: the median barrier is hit hard (no scrape); a ram is softer (car against car).
+      expect(c.dv, `${m[b].name}: the impact's peak`).toBeGreaterThan(b === 1 ? CRASH_DV : 1.5 * CRASH_DV);
+    }
+    const claimed = m[1].ownHits.find((h) => h.runId === run2 && h.sentBy !== null)!;
+    expect(claimed.detectedBy).toBe('sim');
+    // Workstream C's check says exactly whether the session did it all itself, and names C when it did not.
+    const byGame = [0, 1, 2, 4, 6].every((b) => m[b].ownCrashes.find((x) => x.runId === run2)?.sentBy === 'game')
+      && claimed.sentBy === 'game' && m.every((b) => b.claimEvents.every((e) => e.droppedBy !== 'bot'));
+    expect(cCheck.ok, cCheck.detail).toBe(byGame);
+    if (!cCheck.ok) expect(cCheck.detail).toContain('(workstream C)');
+    for (const b of m) expect(b.claimEvents.some((e) => e.id === claimed.id && e.by === 1), b.name).toBe(true);
+    expect(order.indexOf('1 claim')).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf('1 claim')).toBeLessThan(order.indexOf('1 crash'));
+    expect(result.report).toContain('crashes, claims and results (Phase 4)');
+    expect(result.report).toContain('Phase 4 (not gated): claim of traffic car');
+  }, SLOW);
+
+  it('against the server before Phase 4 workstream A: each Phase 4 room check fails naming A; Phases 2 and 3 pass', async () => {
+    const env = new FakeEnv();
+    env.hub.p3Only = true;
+    const result = await runScenario(env, { bots: PHASE3_BOTS, seconds: 0 });
+    const playback = find(result, 'riders and spectators: no car moves');
+    for (const part of [...P2_CHECKS, ...P3_CHECKS, ...D4_CHECKS]) {
+      const c = find(result, part);
+      if (isGameCheck(c.name) || c === playback) continue;
+      if (!c.ok) console.log(result.report);
+      expect(c.ok, `${c.name}: ${c.detail}`).toBe(true);
+    }
+    for (const part of A4_CHECKS) {
+      const c = find(result, part);
+      expect([c.ok, c.detail], c.name).toEqual([false, expect.stringMatching(/the room answered BAD_MESSAGE to bot0(, bot\d)*'s crash or claim/)]);
+      expect(c.detail, c.name).toContain("workstream A's crash and claim handling");
+    }
+    expect(find(result, 'from their schedule').detail).toContain('workstream A');
+    expect(result.failures.some((f) => f.includes('error BAD_MESSAGE'))).toBe(true);
   }, SLOW);
 
   it('against the server before workstream A: each Phase 3 check fails and says why; the Phase 2 checks pass', async () => {
@@ -113,6 +185,10 @@ describe('room scenario on a fake room (virtual time)', () => {
     expect(find(result, 'gets its car back').detail).toMatch(/no car state for its own slot arrived after the welcome.*workstream A/);
     expect(find(result, 'leaves its car').detail).toContain('workstream A');
     expect(find(result, 'riders and spectators: no car moves').detail).toContain('never a rider or spectator');
+    for (const part of A4_CHECKS) {
+      const c = find(result, part);
+      expect([c.ok, c.detail], c.name).toEqual([false, expect.stringContaining("workstream A's crash and claim handling")]);
+    }
     expect(result.report).toContain('FAIL');
   }, SLOW);
 

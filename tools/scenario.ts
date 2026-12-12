@@ -35,19 +35,40 @@
 //    playback timeline, a rider's view of its host car more than NEAR_MISS_P95_LIMIT (p95) from the
 //    driver's own pose at the same run time, any bot error, any run-clock snap outside a hide or a
 //    join, or any failed check.
+// 10. Phase 4, in run 2 after every check above (bot0 drives with bot3 in seat 1; bot1, bot2, bot4,
+//    bot6 and bot7 drive; bot5 spectates). A crashed car is left out of everyone's jump measurements
+//    from the frame its driver detects the crash (stated exclusion: a crash is a jump by design).
+//    a. bot0 steers into the median barrier: its crash reaches every bot with occupants bot0, bot3 in
+//       seats 0, 1; every bot computes the same launch per occupant (ejectLaunch with the event's seed,
+//       which is ejectSeed(run seed, car, runMs)), identical to bot0's own (its own run time); bot0 is
+//       out and bot3 spectates; bot0 asks to drive and stays out.
+//    b. bot0 rides with bot2 (seat 1, free); bot3 takes seat 2: one seat left in bot2's car.
+//    c. bot1 rear-ends traffic: its crash as above, and a claim for the car it hit reaches every bot;
+//       the others drop that car from their schedule.
+//    d. bot4 and bot6 crash into the median, then both ask for bot2's seat 3 in the same instant:
+//       exactly one gets it, the other is refused (seat-taken) and stays out (it also asks to drive).
+//    e. bot7 leaves its car; bot2 crashes last with three riders (occupants bot2, bot0, bot3 and the
+//       race winner in seats 0-3), which ends the run: every bot gets the same results (one row per
+//       driver: crashed or left, distance from the spawn, time), and no crashed bot drove again.
+//    Workstream checks: the simulation flags each crash and the claimed hit itself (B's snapshot.crash
+//    and newHits; else the bot's own detector found them, and the check fails naming B); non-owners
+//    drop a claimed car only through Simulation.applyClaim (B); the game session sends crash and claim
+//    and drops others' claimed cars itself (C; else the bot stood in, and the check fails naming C).
 // Steps that need the Phase 3 server (workstream A) or timeline (workstream B) fail with a message
 // saying so when those are missing; the rest still runs. `phase3: false` runs the Phase 2 script only
 // (3 bots or more, everyone a driver). Bots cruise at 32-50 m/s; traffic hits are reported.
 import { hashInts } from '../src/core/prng';
+import { ejectSeed } from '../src/game/eject';
 import type { FaultOptions } from '../src/net/contracts';
 import { withFaults } from '../src/net/index';
 import {
-  API_CREATE_ROOM, BUILD_ID, DRIVER_GRACE_MS, HEAD_STATE_HZ, MAX_PLAYERS, RESUME_GHOST_MS, ROOM_CODE_PATTERN, START_DELAY_MS,
-  WS_PATH_PREFIX, isBuild,
-  type PlayerStatus, type RoomSnapshot,
+  API_CREATE_ROOM, BUILD_ID, DRIVER_GRACE_MS, HEAD_STATE_HZ, MAX_PLAYERS, RESUME_GHOST_MS, ROOM_CODE_PATTERN, RUN_START_Z,
+  START_DELAY_MS, WS_PATH_PREFIX, isBuild, spawnSlot,
+  type PlayerStatus, type RoomSnapshot, type RunOutcome,
 } from '../src/net/protocol';
-import { BACKDATED_MS, Bot, EXCLUDE_FRAMES, LONG_HIDE_MS, netDeps, type BotDeps } from './bot';
-import { MAX_CRUISE } from './driver';
+import { BACKDATED_MS, Bot, EXCLUDE_FRAMES, LONG_HIDE_MS, SESSION_SEND_WAIT_MS, netDeps, type BotDeps } from './bot';
+import { sameLaunches } from './crash';
+import { MAX_CRUISE, type CrashKind } from './driver';
 import { NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT, findFailures, formatReport, type BotMetrics } from './metrics';
 
 /** Where the scenario runs: real time and a real server, or virtual time and a fake room. */
@@ -110,6 +131,8 @@ export interface ScenarioConfig {
   build?: string;
   /** Run the Phase 3 steps (roles, joiner, horn, head frames, drop and restore, leaveCar). Default true. */
   phase3?: boolean;
+  /** Run the Phase 4 steps (crashes, launches, claims, the last seat, results) after them. Default: phase3. */
+  phase4?: boolean;
 }
 
 /** Bots the Phase 3 script needs at the start (4 drivers, 2 riders, 1 spectator); the joiner is the 8th player. */
@@ -127,6 +150,17 @@ export const RESTORE_MAX_M = 50;
 export const RESTORE_MIN_FROM_SPAWN_M = 100;
 /** Riders need at least this many near-miss frames for the p95 to count. */
 export const MIN_NEAR_MISS_FRAMES = 300;
+/** Phase 4: wait this long for a median crash to go out, and for a ram (it first has to reach a car). */
+export const CRASH_WAIT_MS = 12_000;
+export const RAM_WAIT_MS = 30_000;
+/** After a crash or claim went out, wait this long for its event at every bot. */
+export const EVENT_WAIT_MS = 3000;
+/** Results: distance within this of the last car state the driver sent minus its spawn z, m... */
+export const RESULT_DISTANCE_M = 3;
+/** ...and time within this of the driver's run clock when it crashed or left, ms. */
+export const RESULT_TIME_MS = 1500;
+/** Phase 4 roles in run 2 (bot indices; the leaver is the mid-run joiner, bot PHASE3_BOTS). */
+export const P4_FIRST = 0, P4_RIDER = 3, P4_RAMMER = 1, P4_SEAT_HOST = 2, P4_RACERS = [4, 6] as const;
 /** After a 5 s hide the car must come back slower than this (it would have braked to a stop)... */
 export const RESUME_MAX_SPEED = 2;
 /** ...and stay a ghost at least this long (the RESUME_GHOST_MS tail, less a little slack). */
@@ -229,6 +263,250 @@ const m2 = (v: number) => (Number.isFinite(v) ? v.toFixed(2) : '?');
 
 class Abort extends Error {}
 
+/** What the Phase 4 steps need from the running scenario. */
+interface P4Context {
+  env: ScenarioEnv;
+  bots: Bot[];
+  joiner: Bot | null;
+  runId: number;
+  check: (name: string, ok: boolean, detail?: string) => boolean;
+  waitFor: (cond: () => boolean, timeoutMs: number) => Promise<boolean>;
+  pause: (ms: number) => Promise<void>;
+  /** Lines for the report that are not checks (who sent crash and claim). */
+  notes: string[];
+}
+
+const NEEDS_A4 = "workstream A's crash and claim handling not in this server?";
+const doer = (d: 'game' | 'bot' | null, what: string) =>
+  (d === 'game' ? `${what} sent by the game session` : d === 'bot' ? `${what} sent by the bot (the session had not sent it)` : `${what} not sent`);
+
+/** Step 10 (see the header): crashes, launches, claims, the last free seat, results. */
+async function phase4Steps(x: P4Context): Promise<void> {
+  const { env, bots, joiner, runId, check, waitFor, pause, notes } = x;
+  const first = bots[P4_FIRST], rider = bots[P4_RIDER], rammer = bots[P4_RAMMER], seatHost = bots[P4_SEAT_HOST];
+  const racers = P4_RACERS.map((i) => bots[i]);
+  const names = (list: readonly Bot[]) => list.map((b) => b.name).join(', ');
+  /** A check that needs the room's Phase 4 rules: when it fails and the room refused crash or claim, it says so. */
+  const checkA = (name: string, ok: boolean, detail = '') => {
+    const refused = bots.filter((b) => b.metrics.errors.some((e) => e.startsWith('BAD_MESSAGE')));
+    const hint = `the room answered BAD_MESSAGE to ${names(refused)}'s crash or claim (${NEEDS_A4})`;
+    return check(name, ok, ok || refused.length === 0 ? detail : detail ? `${detail}; ${hint}` : hint);
+  };
+
+  /** Tell each bot to crash; wait until each crash went out and its event reached every bot (or EVENT_WAIT_MS passed). */
+  const crashAll = async (list: { bot: Bot; kind: CrashKind }[], waitMs: number) => {
+    const sentAt = new Map<Bot, number>();
+    for (const { bot, kind } of list) bot.crashInto(kind);
+    await waitFor(() => list.every(({ bot }) => {
+      const c = bot.ownCrash(runId);
+      if (!c || c.sentBy === null) return false;
+      if (!sentAt.has(bot)) sentAt.set(bot, env.now());
+      return bots.every((o) => o.crashEventFor(bot.you, runId)) || env.now() - sentAt.get(bot)! > EVENT_WAIT_MS;
+    }), waitMs);
+  };
+
+  /** The checks of one crash: it went out, every bot got the same event, and the same launches as the crasher's own. */
+  const checkCrash = (b: Bot, how: string, occupants: readonly Bot[], seats: readonly number[]) => {
+    const c = b.ownCrash(runId);
+    const s = b.sim.snapshot;
+    check(`${b.name} crashes on purpose (${how})`, !!c && c.sentBy !== null, c
+      ? `${Number.isFinite(c.dv) ? `Δv ${c.dv.toFixed(1)} m/s` : 'Δv not measured'} at run time ${(c.runMs / 1000).toFixed(2)} s, detected by `
+        + `${c.detectedBy === 'sim' ? 'snapshot.crash' : "the bot's own detector"}, ${doer(c.sentBy, 'crash')}`
+      : `no crash: status ${b.status}, ${s.speed.toFixed(1)} m/s at z ${b.sim.worldZ().toFixed(0)} m`);
+    const want = occupants.map((o) => o.you);
+    const evs = bots.map((o) => o.crashEventFor(b.you, runId));
+    const missing = bots.filter((_, i) => !evs[i]);
+    const key = (e: NonNullable<(typeof evs)[number]>) => JSON.stringify([e.car, e.at, e.runMs, e.seed, e.occupants, e.seats, e.state]);
+    const got = evs.filter((e): e is NonNullable<typeof e> => e !== null);
+    const same = got.length > 0 && got.every((e) => key(e) === key(got[0]));
+    const e0 = got[0];
+    const occOk = !!e0 && JSON.stringify(e0.occupants) === JSON.stringify(want) && JSON.stringify(e0.seats) === JSON.stringify(seats);
+    checkA(`every bot gets ${b.name}'s crash event (occupants ${names(occupants)} in seats ${seats.join(', ')})`,
+      missing.length === 0 && same && occOk,
+      got.length === 0 ? `no crash event at any bot${c?.sentBy ? ` within ${EVENT_WAIT_MS / 1000} s of the crash` : ''}`
+        : [missing.length > 0 ? `missing at ${names(missing)}` : '', same ? '' : 'the events differ between bots',
+          occOk ? `run time ${(e0.runMs / 1000).toFixed(2)} s, seed ${e0.seed}`
+            : `occupants ${e0.occupants.join(',')} in seats ${e0.seats.join(',')}, want ${want.join(',')} in ${seats.join(',')}`,
+        ].filter((t) => t).join('; '));
+    const bad: string[] = [];
+    for (let i = 0; i < bots.length; i++) {
+      const e = evs[i];
+      if (!e) continue;
+      if (e.seed !== ejectSeed(e.runSeed, e.car, e.runMs)) bad.push(`${bots[i].name}: seed ${e.seed} is not ejectSeed(run seed, car, runMs)`);
+      if (e.launches.length !== e.occupants.length) bad.push(`${bots[i].name}: ${e.launches.length} launches for ${e.occupants.length} occupants`);
+      if (c && !sameLaunches(e.launches, c.launches)) bad.push(`${bots[i].name} differs from ${b.name}'s own`);
+    }
+    if (c && e0 && (c.seed !== e0.seed || JSON.stringify(c.seats) !== JSON.stringify(e0.seats))) {
+      bad.unshift(`${b.name}'s own seed ${c.seed} (seats ${c.seats.join(',')}) vs the event's ${e0.seed} (seats ${e0.seats.join(',')})`);
+    }
+    const l0 = c?.launches[0];
+    checkA(`every bot computes the same launch for each of ${b.name}'s occupants (ejectLaunch with the event's seed, which is `
+      + `ejectSeed(run seed, car, runMs)), identical to ${b.name}'s own`, !!c && missing.length === 0 && got.length > 0 && bad.length === 0,
+    bad.length > 0 ? bad.slice(0, 4).join('; ') : got.length === 0 ? 'no crash event to compute from'
+      : `${got.length} bots x ${e0.launches.length} launches${l0 ? `; the driver's: ${Math.hypot(l0.vx, l0.vy, l0.vz).toFixed(1)} m/s` : ''}`);
+  };
+
+  const seatedIn = (b: Bot, host: Bot, seat: number) => () => bots.every((o) => {
+    const s = o.seatOf(b.you);
+    return o.roleOf(b.you) === 'passenger' && s?.car === host.you && s.seat === seat && o.statusOf(b.you) === 'riding';
+  });
+  const statusLine = (list: readonly Bot[]) => list.map((b) => `${b.name}=${b.status}`).join(' ');
+
+  // a. The first crash, with a rider.
+  await crashAll([{ bot: first, kind: 'median' }], CRASH_WAIT_MS);
+  checkCrash(first, 'into the median barrier', [first, rider], [0, 1]);
+  checkA(`${first.name} is out after its crash, and ${rider.name}, its rider, becomes a spectator`, await waitFor(() => bots.every((o) =>
+    o.statusOf(first.you) === 'out' && o.roleOf(rider.you) === 'spectator' && o.seatOf(rider.you) === null
+      && o.statusOf(rider.you) === 'spectating'), 3000), statusLine([first, rider]));
+  const deniedFirst = first.metrics.denied.length;
+  first.chooseRole('driver');
+  await pause(1000);
+  checkA(`${first.name}, crashed, asks to drive: still out for the rest of the run (no car)`,
+    first.status === 'out' && !first.driving, `status ${first.status}, denied ${first.metrics.denied.slice(deniedFirst).join(',') || 'nothing'}`);
+
+  // b. Seats in the seat host's car.
+  first.chooseRole('passenger', { car: seatHost.you, seat: 1 });
+  checkA(`${first.name}, crashed, rides with ${seatHost.name}, a driver with a free seat (seat 1)`,
+    await waitFor(seatedIn(first, seatHost, 1), 3000), `${statusLine([first])}, seat ${JSON.stringify(first.seat)}`);
+  rider.chooseRole('passenger', { car: seatHost.you, seat: 2 });
+  checkA(`${rider.name} takes seat 2 in ${seatHost.name}'s car (one seat left)`, await waitFor(seatedIn(rider, seatHost, 2), 3000),
+    `${statusLine([rider])}, seat ${JSON.stringify(rider.seat)}`);
+
+  // c. A ram: a crash and a claim.
+  await crashAll([{ bot: rammer, kind: 'traffic' }], RAM_WAIT_MS);
+  checkCrash(rammer, 'rear-ending traffic', [rammer], [0]);
+  const hits = rammer.metrics.ownHits.filter((h) => h.runId === runId);
+  const target = rammer.driver.ramTarget;
+  const hit = hits.find((h) => h.id === target && h.sentBy !== null) ?? hits.find((h) => h.sentBy !== null) ?? hits[0] ?? null;
+  if (!hit) {
+    check('a claim reaches every bot', false, `${rammer.name} hit no traffic car`);
+  } else {
+    await waitFor(() => bots.every((o) => o.claimEventFor(hit.id, runId)), EVENT_WAIT_MS);
+    const evs = bots.map((o) => o.claimEventFor(hit.id, runId));
+    const key = (e: NonNullable<(typeof evs)[number]>) => JSON.stringify([e.id, e.by, e.at, e.runMs, e.state]);
+    const got = evs.filter((e): e is NonNullable<typeof e> => e !== null);
+    const missing = bots.filter((_, i) => !evs[i]);
+    checkA(`a claim reaches every bot: traffic car ${hit.id}, hit by ${rammer.name}`, missing.length === 0
+      && got.every((e) => e.by === rammer.you && key(e) === key(got[0])),
+    got.length === 0 ? `no claim event at any bot (${doer(hit.sentBy, 'claim')}${hit.sentBy ? '' : ': hit after its crash went out'})`
+      : [missing.length > 0 ? `missing at ${names(missing)}` : '', got.some((e) => e.by !== rammer.you) ? `claimed by ${got[0].by}` : '',
+        got.some((e) => key(e) !== key(got[0])) ? 'the events differ between bots' : '', doer(hit.sentBy, 'claim')].filter((t) => t).join('; '));
+    const others = bots.filter((o) => o !== rammer);
+    const dropped = (o: Bot) => Number.isFinite(o.claimEventFor(hit.id, runId)?.droppedAt ?? Number.NaN);
+    await waitFor(() => others.every(dropped), 2000);
+    const hasApply = typeof (rammer.sim as unknown as { applyClaim?: unknown }).applyClaim === 'function';
+    const noEvent = others.filter((o) => !o.claimEventFor(hit.id, runId));
+    const kept = others.filter((o) => !noEvent.includes(o) && !dropped(o));
+    const byBot = others.filter((o) => o.claimEventFor(hit.id, runId)?.droppedBy === 'bot');
+    const dropDetail = [noEvent.length > 0 ? `no claim event at ${names(noEvent)}` : '',
+      kept.length > 0 ? `still scheduled at ${names(kept)}${hasApply ? '' : ' (Simulation has no applyClaim: workstream B)'}` : '',
+      noEvent.length + kept.length === 0 ? `${others.length} bots, ${byBot.length > 0
+        ? `by the bot's own applyClaim call at ${names(byBot)} (the session had not dropped it)` : 'by the game'}` : ''];
+    (noEvent.length > 0 ? checkA : check)(`non-owners drop traffic car ${hit.id} from their schedule (Simulation.applyClaim)`,
+      noEvent.length === 0 && kept.length === 0, dropDetail.filter((t) => t).join('; '));
+    notes.push(`claim of traffic car ${hit.id}: detected by ${hit.detectedBy === 'sim' ? 'snapshot.newHits' : 'the bot (removedIds)'}, `
+      + `${doer(hit.sentBy, 'claim')}`);
+  }
+
+  // d. Two more crashes, then the race for the last seat.
+  await crashAll(racers.map((bot) => ({ bot, kind: 'median' as const })), CRASH_WAIT_MS);
+  for (const r of racers) checkCrash(r, 'into the median barrier', [r], [0]);
+  const deniedBefore = racers.map((r) => r.metrics.denied.length);
+  for (const r of racers) r.chooseRole('passenger', { car: seatHost.you, seat: 3 });
+  const seated = () => racers.filter((r) => seatedIn(r, seatHost, 3)());
+  const refused = () => racers.filter((r, i) => r.metrics.denied.length > deniedBefore[i]);
+  await waitFor(() => seated().length === 1 && refused().length === 1, 3000);
+  const winner = seated()[0] ?? null, loser = refused()[0] ?? null;
+  checkA(`two crashed bots ask for the last free seat (${seatHost.name}'s seat 3) at once: exactly one gets it, the other is refused`,
+    seated().length === 1 && refused().length === 1 && winner !== loser && loser.metrics.denied.at(-1) === 'seat-taken'
+      && loser.status === 'out', `seated: ${names(seated()) || 'none'}; refused: ${refused().map((r) => `${r.name} (${r.metrics.denied.at(-1)})`).join(', ')
+      || 'none'}; ${statusLine(racers)}`);
+  loser?.chooseRole('driver');
+
+  // e. The last driver but one leaves; the last crashes with three riders, which ends the run.
+  const leaver = joiner;
+  if (leaver) {
+    leaver.leaveCar();
+    check(`${leaver.name} gives up its car before the last crash (leaveCar)`, await waitFor(() => bots.every((o) =>
+      o.statusOf(leaver.you) === 'out'), 3000), statusLine([leaver]));
+  }
+  const riders = [first, rider].concat(winner ? [winner] : []);
+  await crashAll([{ bot: seatHost, kind: 'median' }], CRASH_WAIT_MS);
+  checkCrash(seatHost, 'into the median barrier, with three riders', [seatHost, ...riders], [0, 1, 2, 3].slice(0, riders.length + 1));
+  await waitFor(() => bots.every((o) => o.metrics.results !== null && o.room?.phase === 'lobby'), 5000);
+  const keys = bots.map((o) => JSON.stringify(o.metrics.results?.rows ?? null));
+  const rows = bots[0].metrics.results?.rows ?? [];
+  checkA('the last crash ends the run: every bot gets the same results, back in the lobby', bots.every((o) => o.metrics.results !== null
+    && o.room?.phase === 'lobby') && keys.every((k) => k === keys[0]), bots.every((o) => o.metrics.results === null)
+    ? `no results at any bot (phases ${bots.map((o) => o.room?.phase ?? '?').join(',')})`
+    : bots.map((o) => `${o.name}: ${o.metrics.results ? `${o.metrics.results.rows.length} rows` : 'none'}, ${o.room?.phase}`).join('; '));
+
+  // Each row against what the driver itself knows: how it went out, its last sent position, its run clock then.
+  const drivers = [first, rammer, seatHost, ...racers].concat(leaver ? [leaver] : []).sort((a, b) => a.you - b.you);
+  const rowBad: string[] = [];
+  for (const d of drivers) {
+    const row = rows.find((r) => r.id === d.you);
+    const c = d.ownCrash(runId);
+    const left = d.metrics.leaves.find((l) => l.runId === runId);
+    const outcome: RunOutcome = c ? 'crashed' : left ? 'left' : 'lost';
+    const lastZ = c ? c.lastZ : left ? left.lastZ : Number.NaN;
+    const outMs = c ? c.sentRunMs : left ? left.runMs : Number.NaN;
+    const distance = Math.max(0, lastZ - (RUN_START_Z + spawnSlot(d.you).zOffset));
+    if (!row) {
+      rowBad.push(`${d.name}: no row`);
+    } else if (row.outcome !== outcome || !(Math.abs(row.distance - distance) <= RESULT_DISTANCE_M)
+      || !(Math.abs(row.timeMs - outMs) <= RESULT_TIME_MS) || row.nickname !== d.name) {
+      rowBad.push(`${d.name}: ${row.outcome} ${row.distance.toFixed(1)} m ${row.timeMs} ms (want ${outcome} ${distance.toFixed(1)} m `
+        + `${outMs.toFixed(0)} ms)`);
+    }
+  }
+  const extra = rows.filter((r) => !drivers.some((d) => d.you === r.id));
+  checkA(`results: one row per driver of the run with its outcome, distance (within ${RESULT_DISTANCE_M} m) and time `
+    + `(within ${RESULT_TIME_MS / 1000} s)`, rows.length > 0 && rowBad.length === 0 && extra.length === 0,
+  rows.length === 0 ? 'no results' : [...rowBad, ...extra.map((r) => `row for ${r.id}, who did not drive`)].join('; ')
+    || rows.map((r) => `${r.nickname} ${r.outcome} ${r.distance.toFixed(0)} m ${(r.timeMs / 1000).toFixed(1)} s`).join(', '));
+
+  // Crashed bots never drove again that run, and the room relayed none of their frames after the crash.
+  const crashed = [first, rammer, ...racers, seatHost];
+  const droveBad: string[] = [];
+  for (const b of crashed) {
+    const c = b.ownCrash(runId);
+    if (!c || c.sentBy === null) droveBad.push(`${b.name} did not crash`);
+    else if (!c.outSeen || c.droveAgain > 0 || c.sentAfterOut > 0) {
+      droveBad.push(`${b.name}: ${c.outSeen ? '' : 'never out, '}${c.droveAgain} frames driving again, ${c.sentAfterOut} car states sent after out`);
+    }
+    const relayed = bots.filter((o) => o.metrics.carsAfterCrash[b.you] > 0);
+    if (relayed.length > 0) droveBad.push(`${b.name}'s car states after its crash reached ${names(relayed)}`);
+  }
+  checkA(`a crashed bot never drives again that run (${names(crashed)}; ${loser ? `${loser.name} and ` : ''}${first.name} asked to)`,
+    droveBad.length === 0, droveBad.join('; '));
+
+  // Workstream B: the simulation's own detector and hit report (else the bot's own did the work).
+  const own = crashed.map((b) => b.ownCrash(runId)).filter((c): c is NonNullable<typeof c> => c !== null);
+  const hasB = 'crash' in first.sim.snapshot;
+  const viaBot = crashed.filter((b) => b.ownCrash(runId)?.detectedBy === 'bot');
+  const hitViaSim = hit?.detectedBy === 'sim';
+  check('the simulation flags each deliberate crash and the claimed hit itself (snapshot.crash, snapshot.newHits)',
+    own.length === crashed.length && viaBot.length === 0 && hitViaSim,
+    !hasB ? "Simulation has no snapshot.crash or newHits (workstream B): the bot's own detector found them"
+      : [viaBot.length > 0 ? `snapshot.crash stayed null for ${names(viaBot)} (the bot's own detector found them)` : '',
+        hit && !hitViaSim ? `the hit on car ${hit.id} was not in snapshot.newHits` : ''].filter((t) => t).join('; ') || 'yes');
+  // Workstream C: the game's own session sends crash and claim, and drops others' claimed cars (else the bot stood in).
+  const crashByBot = crashed.filter((b) => b.ownCrash(runId)?.sentBy === 'bot');
+  const dropByBot = hit ? bots.filter((o) => o.claimEventFor(hit.id, runId)?.droppedBy === 'bot') : [];
+  const cBad = [crashByBot.length > 0 ? `crash sent by the bot for ${names(crashByBot)}` : '',
+    hit?.sentBy === 'bot' ? `claim of car ${hit.id} sent by the bot` : '',
+    dropByBot.length > 0 ? `car ${hit?.id} dropped by the bot's own applyClaim call at ${names(dropByBot)}` : ''].filter((t) => t);
+  check('the game session sends crash and claim itself and drops cars others claimed (MultiplayerSession)',
+    own.length === crashed.length && !!hit && hit.sentBy === 'game' && cBad.length === 0,
+    cBad.length > 0 ? `${cBad.join('; ')}: the session had not within ${SESSION_SEND_WAIT_MS} ms (workstream C)`
+      : own.length < crashed.length || !hit ? 'not every crash, or no claim, to judge by' : 'yes');
+  notes.push(...crashed.map((b) => {
+    const c = b.ownCrash(runId);
+    return `${b.name}: ${c ? `${doer(c.sentBy, 'crash')}, detected by ${c.detectedBy === 'sim' ? 'snapshot.crash' : "the bot's own detector"}` : 'no crash'}`;
+  }));
+}
+
 /**
  * What the room should say about bot i at the start of run 1 and of run 2 (Phase 3). Every run starts
  * from the standing roles (the lobby choice, or a mid-run "drive next run"): bot3 rides again; bot4,
@@ -245,6 +523,8 @@ function expectedStatus(i: number, run: 1 | 2, n: number): PlayerStatus {
 export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promise<ScenarioResult> {
   const n = cfg.bots;
   const p3 = cfg.phase3 ?? true;
+  const p4 = p3 && (cfg.phase4 ?? true);
+  const notes: string[] = [];
   if (p3 && n !== PHASE3_BOTS) {
     throw new Error(`BOTS must be ${PHASE3_BOTS} for the Phase 3 scenario (4 drivers, 2 riders, 1 spectator; a mid-run joiner `
       + `rides as the ${PHASE3_BOTS + 1}th player), got ${n}. PHASE3=0 runs the Phase 2 script with 3 or more.`);
@@ -291,6 +571,8 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       jumpLimit,
       truth: (slot) => bots.find((b) => b.you === slot && !b.silent)?.history ?? null,
       head: i === STILL_HEAD_BOT ? 'still' : 'look',
+      // A crash is a jump by design: from the frame the crashing bot detects it, nobody measures that car this run.
+      onCrash: (crashed) => { for (const o of bots) o.excludeCar(crashed.you); },
       log: (line) => env.log(line),
     });
     byIndex.set(bot, i);
@@ -645,6 +927,9 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
         + "driver's own pose at the same run time", riders.every((b) => b.metrics.nearMiss.count >= MIN_NEAR_MISS_FRAMES
         && b.metrics.nearMiss.quantile(0.95) <= NEAR_MISS_P95_LIMIT), riders.map(nearLine).join('; '));
     }
+
+    // 10. Phase 4 (after every check above, so crashes feed none of them).
+    if (p4) await phase4Steps({ env, bots, joiner, runId: run2.runId, check, waitFor, pause, notes });
   } catch (e) {
     // Keep the metrics table: an unexpected error is a failed check, not a lost report.
     check('scenario completed', false, e instanceof Abort ? e.message : `unexpected error: ${(e as Error)?.stack ?? String(e)}`);
@@ -673,8 +958,10 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     `jump limit: ${jumpLimit} m of residual (frame-to-frame move minus the car's own v*dt); raw moves are reported only.`,
     `excluded: ${EXCLUDE_FRAMES} frames after a hide over ${LONG_HIDE_MS / 1000} s, for the bot that comes back and for its car `
       + `as the others draw it ("excl" column); on the playback timeline, a car whose driver is not driving, and a car's silence `
-      + `over ${LONG_HIDE_MS / 1000} s plus ${EXCLUDE_FRAMES} frames.`,
+      + `over ${LONG_HIDE_MS / 1000} s plus ${EXCLUDE_FRAMES} frames. A crashed car, on both timelines, from the frame its `
+      + 'driver detects the crash until the end of the run.',
     `traffic hits (own car): ${hits || 'none drove'}`,
+    ...(notes.length > 0 ? [`Phase 4 (not gated): ${notes.join('; ')}`] : []),
     '',
     formatReport(metrics, jumpLimit),
     '',
