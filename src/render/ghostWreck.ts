@@ -8,8 +8,14 @@
 // - height: a ballistic fall from the start, never below the road plus the car's rest height (a start
 //   lower than that is eased up to it over the settle time, never sunk below the road).
 // No allocation (writes into `out`). World coordinates in and out, like BodyState.
+//
+// GhostWreckView draws them faded: one instanced mesh per traffic model plus one for player cars, so
+// each kind present costs one draw call (none when there are no ghost wrecks).
+import * as THREE from 'three';
 import type { BodyState, CrashReport } from '../net/protocol';
 import { MODELS } from '../traffic/conveyor';
+import { PALETTE } from '../traffic/trafficRenderer';
+import { buildCarBody, buildWheel, merge, SHAPES, wheelPositions } from './carModel';
 
 /** Sliding friction (m/s^2) and drag (1/s) of a wreck: ~100 km/h slides ~30 m in ~3 s. */
 export const WRECK_SLIDE_FRICTION = 4;
@@ -176,4 +182,97 @@ export function crashWreckStart(crash: CrashReport, out: BodyState): BodyState {
   }
   out.vx = vx; out.vy = vy; out.vz = vz;
   return out;
+}
+
+// ---------------------------------------------------------------- view
+
+/** Ghost wrecks are drawn at this opacity (the same as faded player cars). */
+export const GHOST_OPACITY = 0.35;
+
+/** Render pose of a BodyState: world z minus the floating origin; rotation normalised. */
+export function bodyStateToRender(s: BodyState, originZ: number, pos: THREE.Vector3, rot: THREE.Quaternion): void {
+  pos.set(s.px, s.py, s.pz - originZ);
+  rot.set(s.qx, s.qy, s.qz, s.qw).normalize();
+}
+
+/** A whole car (body and wheels) as one geometry, white body for the instance tint, origin `originUp` above the road. */
+function wreckGeometry(shapeName: string, wheelWidth: number, originUp: number): THREE.BufferGeometry {
+  const shape = SHAPES[shapeName];
+  const parts = [buildCarBody(shape, 0, new THREE.Color(0xffffff))];
+  const wheel = buildWheel(shape.wheelRadius, wheelWidth, 10);
+  for (const [x, y, z] of wheelPositions(shape)) parts.push(wheel.clone().translate(x, y, z));
+  const g = merge(parts).translate(0, -originUp, 0);
+  g.computeBoundingBox();
+  return g;
+}
+
+/**
+ * Faded wrecks: crashed players' cars and traffic cars claimed by someone else, at poses from
+ * ghostWreckPose (converted with bodyStateToRender). Fill per frame: begin, add..., end.
+ */
+export class GhostWreckView {
+  /** One per traffic model (MODELS order), then the player car's (index MODELS.length). */
+  readonly meshes: THREE.InstancedMesh[] = [];
+  private readonly counts: number[] = [];
+  private readonly palette = PALETTE.map((c) => new THREE.Color(c));
+  private readonly m = new THREE.Matrix4();
+  private readonly one = new THREE.Vector3(1, 1, 1);
+  private readonly c = new THREE.Color();
+
+  constructor(parent: THREE.Object3D, capacityPerKind = 8, material: THREE.Material = new THREE.MeshLambertMaterial({
+    vertexColors: true, transparent: true, opacity: GHOST_OPACITY, depthWrite: false,
+  })) {
+    const geos: THREE.BufferGeometry[] = MODELS.map((m, i) => wreckGeometry(m.name, 0.26, trafficRestHeight(i)));
+    geos.push(wreckGeometry('player', 0.24, PLAYER_REST_HEIGHT));
+    for (const geo of geos) {
+      const im = new THREE.InstancedMesh(geo, material, capacityPerKind);
+      im.count = 0;
+      im.visible = false;
+      im.frustumCulled = false;
+      im.castShadow = false;
+      im.receiveShadow = false;
+      im.setColorAt(0, this.c.set(0xffffff));
+      parent.add(im);
+      this.meshes.push(im);
+      this.counts.push(0);
+    }
+  }
+
+  begin(): void {
+    for (let i = 0; i < this.counts.length; i++) this.counts[i] = 0;
+  }
+
+  /** A traffic car: its physics box centre and rotation (render coordinates), model and palette index. */
+  addTraffic(model: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion): void {
+    if (model < 0 || model >= MODELS.length) return;
+    const n = this.palette.length;
+    this.put(model, pos, rot, this.palette[((colorIndex % n) + n) % n]);
+  }
+
+  /** A player's car: its body origin and rotation (render coordinates), body colour. */
+  addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number): void {
+    this.put(MODELS.length, pos, rot, this.c.set(color));
+  }
+
+  end(): void {
+    for (let i = 0; i < this.meshes.length; i++) {
+      const im = this.meshes[i];
+      const n = this.counts[i];
+      im.count = n;
+      im.visible = n > 0;
+      if (n > 0) {
+        im.instanceMatrix.needsUpdate = true;
+        if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      }
+    }
+  }
+
+  private put(kind: number, pos: THREE.Vector3, rot: THREE.Quaternion, color: THREE.Color): void {
+    const im = this.meshes[kind];
+    const i = this.counts[kind];
+    if (i >= im.instanceMatrix.count) return;
+    this.counts[kind] = i + 1;
+    im.setMatrixAt(i, this.m.compose(pos, rot, this.one));
+    im.setColorAt(i, color);
+  }
 }

@@ -1,10 +1,13 @@
 // Ghost wrecks (P4): the pure coasting model a crashed or claimed car follows on the screens that don't
 // simulate it. Closed form in t, so any playback time gives the same pose.
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { BodyState, CrashReport } from '../../src/net/protocol';
 import {
-  crashWreckStart, ghostWreckPose, ghostWreckRestTime, newBodyState, PLAYER_REST_HEIGHT, trafficRestHeight, WRECK_SETTLE_S,
+  bodyStateToRender, crashWreckStart, GHOST_OPACITY, ghostWreckPose, ghostWreckRestTime, GhostWreckView, newBodyState,
+  PLAYER_REST_HEIGHT, trafficRestHeight, WRECK_SETTLE_S,
 } from '../../src/render/ghostWreck';
+import { PALETTE } from '../../src/traffic/trafficRenderer';
 import { BODY_ORIGIN_HEIGHT } from '../../src/game/simulation';
 import { MODELS } from '../../src/traffic/conveyor';
 
@@ -192,5 +195,57 @@ describe('crashWreckStart', () => {
     expect(out.qy).toBe(Math.SQRT1_2);
     expect(out.wy).toBe(0.5);
     expect((out as unknown as Record<string, unknown>).dx).toBeUndefined();
+  });
+});
+
+describe('GhostWreckView', () => {
+  it('has one faded instanced mesh per traffic model and one for player cars, all hidden when empty', () => {
+    const parent = new THREE.Group();
+    const view = new GhostWreckView(parent);
+    expect(view.meshes).toHaveLength(MODELS.length + 1);
+    expect(parent.children).toHaveLength(MODELS.length + 1);
+    const mat = view.meshes[0].material as THREE.Material;
+    expect(mat.transparent).toBe(true);
+    expect(mat.opacity).toBe(GHOST_OPACITY);
+    view.begin();
+    view.end();
+    for (const m of view.meshes) expect(m.visible).toBe(false);
+  });
+
+  it('puts the wheels on the road when the body rests at its rest height', () => {
+    const view = new GhostWreckView(new THREE.Group());
+    // Within the wheel polygon's flat (10-sided tyres sit a couple of cm above their true radius).
+    const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.03);
+    for (let i = 0; i < MODELS.length; i++) near(view.meshes[i].geometry.boundingBox!.min.y, -trafficRestHeight(i));
+    near(view.meshes[MODELS.length].geometry.boundingBox!.min.y, -PLAYER_REST_HEIGHT);
+  });
+
+  it('draws traffic in palette colours and players in their colour, up to the capacity per kind', () => {
+    const view = new GhostWreckView(new THREE.Group(), 2);
+    const pos = new THREE.Vector3(1, 2, 3), rot = new THREE.Quaternion();
+    view.begin();
+    view.addTraffic(2, 3, pos, rot);
+    view.addPlayer(pos, rot, 0x11aa55);
+    view.addPlayer(pos, rot, 0x11aa55);
+    view.addPlayer(pos, rot, 0x11aa55); // over capacity
+    view.addTraffic(99, 0, pos, rot); // unknown model: ignored
+    view.end();
+    expect(view.meshes[2].count).toBe(1);
+    expect(view.meshes[MODELS.length].count).toBe(2);
+    const c = new THREE.Color();
+    view.meshes[2].getColorAt(0, c);
+    expect(c.getHex()).toBe(PALETTE[3]);
+    view.meshes[MODELS.length].getColorAt(1, c);
+    expect(c.getHex()).toBe(0x11aa55);
+    const m = new THREE.Matrix4();
+    view.meshes[2].getMatrixAt(0, m);
+    expect(new THREE.Vector3().setFromMatrixPosition(m).toArray()).toEqual([1, 2, 3]);
+  });
+
+  it('converts a world BodyState to render coordinates', () => {
+    const pos = new THREE.Vector3(), rot = new THREE.Quaternion();
+    bodyStateToRender(state({ px: 1, py: 2, pz: 5003, qw: 2 }), 5000, pos, rot);
+    expect(pos.toArray()).toEqual([1, 2, 3]);
+    expect(rot.w).toBeCloseTo(1, 12);
   });
 });
