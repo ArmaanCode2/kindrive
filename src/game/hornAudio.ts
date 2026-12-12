@@ -20,6 +20,11 @@ export class HornAudio {
     window.addEventListener('pointerdown', unlock, true);
   }
 
+  /** The shared audio context once unlocked (the impact sound plays through it too). */
+  get context(): AudioContext | null {
+    return this.ctx;
+  }
+
   /** Create or resume the audio context (must run inside a user gesture to be allowed to play). */
   unlock(): void {
     try {

@@ -12,9 +12,21 @@ export interface RolePanelActions extends RolePickerActions {
   leaveRoom(): void;
 }
 
+/** P4: why the menu opened after a crash: your car crashed with you driving it, or with you riding in it. */
+export type CrashKind = 'driver' | 'rider' | null;
+
+const CRASH_TEXT: Record<'driver' | 'rider', string> = {
+  driver: "You're out until the next run. Ride along in a car with a free seat, or watch.",
+  rider: 'Your car is out until the next run. Ride along in another car, or watch.',
+};
+
 export class RolePanel {
+  /** Called whenever the menu closes; `byPlayer` is false when it closed by itself (the run ended). */
+  onClose: (byPlayer: boolean) => void = () => {};
   private readonly panel: HTMLDivElement;
+  private readonly titleEl: HTMLHeadingElement;
   private readonly detailEl: HTMLParagraphElement;
+  private crash: CrashKind = null;
   private readonly pickerEl: HTMLDivElement;
   private readonly leaveRow: HTMLDivElement;
   private readonly leaveBtn: HTMLButtonElement;
@@ -31,7 +43,7 @@ export class RolePanel {
     this.panel.hidden = true;
     this.panel.setAttribute('role', 'dialog');
     this.panel.setAttribute('aria-label', 'Run menu');
-    const title = el('h2', 'lobby-title', 'Run menu');
+    const title = (this.titleEl = el('h2', 'lobby-title', 'Run menu'));
     this.detailEl = el('p', 'lobby-detail');
     this.pickerEl = el('div', 'role-picker');
 
@@ -88,12 +100,23 @@ export class RolePanel {
     this.backBtn.focus();
   }
 
-  close(): void {
+  /** `byPlayer`: false when the menu closes by itself (the run ended or the run screen went away). */
+  close(byPlayer = true): void {
     if (!this.openNow) return;
     this.openNow = false;
     this.confirming = false;
+    this.setCrashed(null);
     blurInside(this.panel);
     this.panel.hidden = true;
+    this.onClose(byPlayer);
+  }
+
+  /** P4: crash wording ("You crashed") until the menu closes; null for the ordinary run menu. */
+  setCrashed(kind: CrashKind): void {
+    if (kind === this.crash) return;
+    this.crash = kind;
+    this.titleEl.textContent = kind ? 'You crashed' : 'Run menu';
+    if (this.openNow) this.refresh();
   }
 
   /** Re-render on state changes; closes by itself when the run screen goes away (run over, left the car). */
@@ -101,7 +124,7 @@ export class RolePanel {
     this.last = view;
     if (!this.openNow) return;
     if (!view || !isRunScreen(view.screen) || !view.choices) {
-      this.close();
+      this.close(false);
       return;
     }
     this.refresh();
@@ -119,7 +142,8 @@ export class RolePanel {
     const c = v.choices;
     this.panel.hidden = false;
     const status = v.me?.status;
-    this.detailEl.textContent = c.canLeaveCar
+    this.detailEl.textContent = this.crash && !c.canLeaveCar ? CRASH_TEXT[this.crash]
+      : c.canLeaveCar
       ? 'The run keeps going while this menu is open.'
       : status === 'riding' ? 'Change seats, watch instead, or take your own car next run.'
       : status === 'out' ? `You're out until the next run (you left your car, or it was away for more than ${DRIVER_GRACE_MS / 1000} s). Ride along or watch meanwhile.`
