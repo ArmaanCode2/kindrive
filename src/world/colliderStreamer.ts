@@ -51,6 +51,11 @@ export class ColliderStreamer {
     return built;
   }
 
+  /** Whether road collision exists at world z (its chunk is built). */
+  covers(worldZ: number): boolean {
+    return Number.isFinite(worldZ) && this.has(Math.floor(worldZ / CHUNK.length) * CHUNK.length);
+  }
+
   private has(z0: number): boolean {
     for (const s of this.slots) if (s.active && s.z0 === z0) return true;
     return false;

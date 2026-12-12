@@ -1,0 +1,122 @@
+// P4 traffic claims: the simulation reports the traffic cars its car hit (snapshot.newHits, world
+// coordinates) and drops cars someone else claimed from its schedule (applyClaim).
+import { beforeAll, describe, expect, it } from 'vitest';
+import { BODY_ORIGIN_HEIGHT, Simulation } from '../src/game/simulation';
+import { isBodyState } from '../src/net/protocol';
+import { initPhysics } from '../src/physics/physics';
+import { ROAD } from '../src/world/road';
+
+beforeAll(async () => {
+  await initPhysics();
+});
+
+/** Steer toward a point 15 m ahead on a lane centre. */
+function laneKeep(sim: Simulation, lane: number): number {
+  const z = sim.worldZ();
+  const p = sim.road.pointAt(z + 15, ROAD.laneOffset(lane, -1));
+  const t = sim.car.body.translation();
+  const q = sim.car.body.rotation();
+  const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+  let d = Math.atan2(p.x - t.x, sim.physics.localZ(p.z) - t.z) - Math.atan2(fx, fz);
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  return Math.max(-1, Math.min(1, d * 4));
+}
+
+/** A run with the car at world z 2300 in a lane (default the slow lane, 0) at 30 m/s, run time 10 s. */
+function fastInSlowLane(lane = 0): Simulation {
+  const sim = new Simulation(42);
+  sim.restartRun(1, 0);
+  sim.syncRunTime(10);
+  const z0 = 2300;
+  const p = sim.road.pointAt(z0, ROAD.laneOffset(lane, -1));
+  const t = sim.road.tangent(z0);
+  const yaw = Math.atan2(t.x, t.z);
+  sim.restoreCar({
+    px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
+    vx: t.x * 30, vy: 0, vz: t.z * 30, wx: 0, wy: 0, wz: 0,
+  });
+  return sim;
+}
+
+describe('traffic claims', () => {
+  it('reports each traffic car its car hits, on the hit step, with the wreck state in world coordinates', () => {
+    const sim = fastInSlowLane();
+    let hitStep = -1;
+    for (let i = 0; i < 60 * 20 && hitStep < 0; i++) {
+      sim.step({ throttle: 1, brake: 0, steer: laneKeep(sim, 0), handbrake: false, analog: true });
+      if (sim.snapshot.newHitCount > 0) hitStep = i;
+    }
+    expect(hitStep).toBeGreaterThanOrEqual(0);
+    const snap = sim.snapshot;
+    expect(snap.newHitCount).toBe(1);
+    const hit = snap.newHits[0];
+    expect(snap.removedIds.has(hit.id)).toBe(true);
+    expect(isBodyState(hit.state)).toBe(true);
+    const e = sim.traffic.entries.get(hit.id)!;
+    expect(e.mode).toBe('hit');
+    const t = e.body.translation();
+    expect(hit.state.pz).toBeCloseTo(t.z + sim.physics.originZ, 3);
+    expect(hit.state.px).toBeCloseTo(t.x, 3);
+    expect(hit.state.pz).toBeGreaterThan(2000); // world z, not physics z
+    // Pushed forward by the impact.
+    expect(hit.state.vz).toBeGreaterThan(5);
+    // Only on that step.
+    sim.step({ throttle: 0, brake: 1, steer: 0, handbrake: false });
+    expect(sim.snapshot.newHitCount).toBe(0);
+    sim.dispose();
+  });
+
+  it('applyClaim drops a car with a body from the schedule and never brings it back', () => {
+    const sim = new Simulation(42);
+    sim.restartRun(3, 0);
+    sim.syncRunTime(10);
+    for (let i = 0; i < 600 && sim.traffic.activeCount() === 0; i++) sim.step({ throttle: 1, brake: 0, steer: 0, handbrake: false });
+    const [id] = sim.traffic.entries.keys();
+    expect(id).toBeDefined();
+    sim.applyClaim(id);
+    expect(sim.traffic.entries.has(id)).toBe(false);
+    expect(sim.snapshot.removedIds.has(id)).toBe(true);
+    for (let i = 0; i < 60 * 3; i++) {
+      sim.step({ throttle: 1, brake: 0, steer: 0, handbrake: false });
+      expect(sim.traffic.entries.has(id)).toBe(false);
+    }
+    sim.dispose();
+  });
+
+  it('applyClaim on a car not near yet: it never spawns when the car gets there', () => {
+    const run = (claim: number) => {
+      const sim = fastInSlowLane(3); // lane 3 (fast lane) at 30 m/s, 2.3 km from the start's cleared zone
+      if (claim >= 0) sim.applyClaim(claim);
+      const firstSeen = new Map<number, number>();
+      for (let i = 0; i < 60 * 8; i++) {
+        sim.step({ throttle: 0.5, brake: 0, steer: laneKeep(sim, 3), handbrake: false, analog: true });
+        for (const id of sim.traffic.entries.keys()) if (!firstSeen.has(id)) firstSeen.set(id, i);
+      }
+      const removed = sim.snapshot.removedIds.has(claim);
+      sim.dispose();
+      return { firstSeen, removed };
+    };
+    // Same run twice (deterministic): pick a car that only got a body after a few seconds, claim it up front.
+    const dry = run(-1);
+    const late = [...dry.firstSeen].find(([, step]) => step > 120);
+    expect(late).toBeDefined();
+    const claimed = run(late![0]);
+    expect(claimed.firstSeen.has(late![0])).toBe(false);
+    expect(claimed.removed).toBe(true);
+  });
+
+  it('applyClaim releases even a local wreck (someone else claimed it first)', () => {
+    const sim = fastInSlowLane();
+    let id = -1;
+    for (let i = 0; i < 60 * 20 && id < 0; i++) {
+      sim.step({ throttle: 1, brake: 0, steer: laneKeep(sim, 0), handbrake: false, analog: true });
+      if (sim.snapshot.newHitCount > 0) id = sim.snapshot.newHits[0].id;
+    }
+    expect(sim.snapshot.wreckCount).toBeGreaterThan(0);
+    sim.applyClaim(id);
+    expect(sim.traffic.entries.has(id)).toBe(false);
+    for (let i = 0; i < sim.snapshot.wreckCount; i++) expect(sim.snapshot.wrecks[i].id).not.toBe(id);
+    sim.dispose();
+  });
+});
