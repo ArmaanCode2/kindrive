@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  initialLobbyState, lobbyReducer, lobbyView, playerTag, readyProgress, readyText, restartProgress, restartText, runToStart,
-  type LobbyAction, type LobbyState,
+  initialLobbyState, lobbyReducer, lobbyView, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
+  roleText, runToStart, SEAT_NAMES, viewModeOf, type LobbyAction, type LobbyState,
 } from '../../src/ui/lobbyState';
 import { BUILD_ID, MAX_PLAYERS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
 
@@ -237,5 +237,123 @@ describe('runToStart', () => {
     expect(runToStart(apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'out' })]))), -1)).toBeNull();
     expect(runToStart(apply(welcome(room())), -1)).toBeNull();
     expect(runToStart(initialLobbyState('ABC234'), -1)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- P3: roles, seats, view modes
+
+describe('roles and seats (P3)', () => {
+  const seat = (car: number, n: number) => ({ car, seat: n });
+
+  it('keeps a refused role request as a short message until the next request', () => {
+    const s1 = apply(welcome(room()), { type: 'message', msg: { t: 'denied', reason: 'seat-taken' } });
+    expect(lobbyView(s1).denied).toMatch(/taken/i);
+    const s2 = lobbyReducer(s1, { type: 'roleRequested' });
+    expect(lobbyView(s2).denied).toBeNull();
+    // A second request with nothing to clear changes nothing (no re-render).
+    expect(lobbyReducer(s2, { type: 'roleRequested' })).toBe(s2);
+    expect(lobbyView(apply(welcome(room()), { type: 'message', msg: { t: 'denied', reason: 'not-now' } })).denied).toMatch(/run/i);
+    expect(lobbyView(apply(welcome(room()), { type: 'message', msg: { t: 'denied', reason: 'no-such-car' } })).denied).toMatch(/car/i);
+  });
+
+  it('ignores events in the reducer (the session plays them; no re-render)', () => {
+    const s = apply(welcome(room()));
+    expect(lobbyReducer(s, { type: 'message', msg: { t: 'event', kind: 'horn', car: 0, by: 0, at: 5 } })).toBe(s);
+  });
+
+  it('shows the run screen to riders and spectators', () => {
+    const riding = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'riding', role: 'passenger', seat: seat(0, 2) })])));
+    expect(lobbyView(riding).screen).toBe('run');
+    const watching = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'spectating', role: 'spectator' })])));
+    expect(lobbyView(watching).screen).toBe('run');
+  });
+
+  it('offers driving, every driver\'s three seats (taken ones named) and spectating in the lobby', () => {
+    const r = room({
+      players: [
+        player(0, { nickname: 'Ann' }),
+        player(1, { nickname: 'Ben', role: 'passenger', seat: seat(0, 1) }),
+        player(2, { nickname: 'Cy' }),
+        player(3, { nickname: 'Dee', role: 'spectator' }),
+        player(4, { nickname: 'Eve', connected: false }),
+      ],
+    });
+    const c = roleChoices(r, 2)!;
+    expect(c.canDrive).toBe(true);
+    expect(c.canRide).toBe(true);
+    expect(c.canLeaveCar).toBe(false);
+    expect(c.role).toBe('driver');
+    // Own car and non-drivers are not offered; a disconnected driver's car is not either.
+    expect(c.cars.map((car) => car.driver)).toEqual([0]);
+    expect(c.cars[0].nickname).toBe('Ann');
+    expect(c.cars[0].seats.map((s) => s.seat)).toEqual([1, 2, 3]);
+    expect(c.cars[0].seats[0].takenBy).toBe('Ben');
+    expect(c.cars[0].seats[1].takenBy).toBeNull();
+    expect(c.cars[0].seats[0].name).toBe(SEAT_NAMES[1]);
+    // The passenger sees their own seat marked as theirs.
+    const mine = roleChoices(r, 1)!;
+    expect(mine.role).toBe('passenger');
+    expect(mine.cars.find((car) => car.driver === 0)!.seats[0].mine).toBe(true);
+    expect(mine.cars.map((car) => car.driver)).toEqual([0, 2]);
+  });
+
+  it('mid-run offers only cars on the road to players without a car, and "leave car" to drivers', () => {
+    const r = running([
+      player(0, { nickname: 'Ann', status: 'driving' }),
+      player(1, { nickname: 'Ben', status: 'paused' }),
+      player(2, { nickname: 'Cy', status: 'out' }),
+      player(3, { nickname: 'Dee', status: 'waiting', role: 'spectator' }),
+      player(4, { nickname: 'Eve', status: 'riding', role: 'passenger', seat: seat(0, 3) }),
+    ]);
+    const waiting = roleChoices(r, 3)!;
+    expect(waiting.canDrive).toBe(false);
+    expect(waiting.canRide).toBe(true);
+    expect(waiting.cars.map((c) => c.driver)).toEqual([0, 1]);
+    expect(waiting.cars[0].seats[2].takenBy).toBe('Eve');
+    const driver = roleChoices(r, 0)!;
+    expect(driver.canLeaveCar).toBe(true);
+    expect(driver.canRide).toBe(false);
+    expect(driver.cars).toEqual([]);
+    expect(roleChoices(r, 2)!.canRide).toBe(true);
+    expect(roleChoices(null, 0)).toBeNull();
+    expect(roleChoices(r, 7)).toBeNull();
+  });
+
+  it('describes each player\'s role for the rosters', () => {
+    const r = room({
+      players: [
+        player(0, { nickname: 'Ann' }),
+        player(1, { nickname: 'Ben', role: 'passenger', seat: seat(0, 2) }),
+        player(2, { nickname: 'Cy', role: 'spectator' }),
+        player(3, { nickname: 'Dee', role: 'passenger', seat: seat(6, 1) }),
+      ],
+    });
+    expect(roleText(r, r.players[0])).toBe('drives');
+    expect(roleText(r, r.players[1])).toBe('rides with Ann');
+    expect(roleText(r, r.players[2])).toBe('watches');
+    expect(roleText(r, r.players[3])).toBe('rides');
+  });
+});
+
+describe('view mode (P3)', () => {
+  const seat = (car: number, n: number) => ({ car, seat: n });
+  const viewOf = (players: PlayerInfo[], you = 1) => viewModeOf(apply(welcome(running(players), you)));
+
+  it('drives with a car, rides in a driver\'s car, spectates otherwise', () => {
+    expect(viewOf([player(0, { status: 'driving' }), player(1, { status: 'paused' })])).toBe('drive');
+    expect(viewOf([player(0, { status: 'driving' }), player(1, { status: 'riding', role: 'passenger', seat: seat(0, 1) })])).toBe('ride');
+    expect(viewOf([player(0, { status: 'paused' }), player(1, { status: 'riding', role: 'passenger', seat: seat(0, 1) })])).toBe('ride');
+    expect(viewOf([player(0, { status: 'driving' }), player(1, { status: 'spectating', role: 'spectator' })])).toBe('spectate');
+    expect(viewOf([player(0, { status: 'driving' }), player(1, { status: 'out' })])).toBe('spectate');
+    expect(viewOf([player(0, { status: 'driving' }), player(1, { status: 'waiting' })])).toBe('spectate');
+    // Riding in a car that has gone out: watch instead (the room moves the rider to spectating next).
+    expect(viewOf([player(0, { status: 'out' }), player(1, { status: 'riding', role: 'passenger', seat: seat(0, 1) })])).toBe('spectate');
+  });
+
+  it('is none in the lobby, before the welcome and after a failure', () => {
+    expect(viewModeOf(apply(welcome(room())))).toBe('none');
+    expect(viewModeOf(initialLobbyState('ABC234'))).toBe('none');
+    const failed = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'driving' })])), { type: 'fatal', code: 'NOT_FOUND', message: 'x' });
+    expect(viewModeOf(failed)).toBe('none');
   });
 });
