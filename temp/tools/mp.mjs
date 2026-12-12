@@ -108,10 +108,12 @@ try {
 
   // Fill the room with headless clients, then a third browser must see the room as full.
   const fillers = [];
+  // Fillers must send the site's build id (a deployed room refuses 'dev').
+  const build = await fetch(`${base}/build-id.txt`).then((r) => (r.ok ? r.text() : 'dev')).catch(() => 'dev');
   for (let i = 0; i < 6; i++) {
     const ws = new WebSocket(`${wsBase}/ws/${code}`);
     await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
-    ws.send(JSON.stringify({ t: 'hello', v: 1, nickname: `Filler${i}`, clientId: `filler-${i}-${Date.now()}`, build: 'dev' }));
+    ws.send(JSON.stringify({ t: 'hello', v: 1, nickname: `Filler${i}`, clientId: `filler-${i}-${Date.now()}`, build: build.trim() }));
     fillers.push(ws);
   }
   await a.waitForTimeout(1000);

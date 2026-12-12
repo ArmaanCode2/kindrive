@@ -27,7 +27,7 @@ import { MAX_STEPS_PER_FRAME, Simulation, type SimInput } from '../src/game/simu
 import type {
   CarStateRecord, ConnectionState, RemoteCarTracker, RoomConnection, RoomConnectionEvents, RoomConnectionOptions,
   SessionClock,
-} from '../src/net/contracts';
+ HeadStateRecord, } from '../src/net/contracts';
 import { createRemoteCarTracker, createRoomConnection } from '../src/net/index';
 import {
   BUILD_ID, MAX_PLAYERS, ROAD_SEED, spawnSlot,
@@ -96,6 +96,10 @@ class CountingConnection implements RoomConnection {
   sendCarState(rec: CarStateRecord): void {
     if (this.inner.state === 'open') this.onSend();
     this.inner.sendCarState(rec);
+  }
+
+  sendHeadState(rec: HeadStateRecord): void {
+    this.inner.sendHeadState(rec);
   }
 }
 
@@ -345,6 +349,10 @@ export class Bot {
           this.lastCarAt[id] = now;
         }
         try { ev.onCarState(rec); } catch (e) { this.recordException('onCarState', e); }
+      },
+      onHeadState: (rec) => {
+        if (!current()) return;
+        try { ev.onHeadState(rec); } catch (e) { this.recordException('onHeadState', e); }
       },
       onStateChange: (state) => {
         if (!current()) return;

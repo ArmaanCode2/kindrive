@@ -237,4 +237,36 @@ describe('run clock at low frame rates', () => {
     expect(sim.clockSnaps).toBe(1);
     sim.dispose();
   });
+
+  it('restoreCar puts a car back at a world pose far down the road, moving, on the road (rejoin mid-run)', () => {
+    // The state a rejoining driver gets back from the room: 2.5 km down the road in lane 2, at 30 m/s.
+    const probe = new Simulation(42);
+    const zWorld = 2500;
+    const p = probe.road.pointAt(zWorld, ROAD.laneOffset(2, -1));
+    const t = probe.road.tangent(zWorld);
+    const yaw = Math.atan2(t.x, t.z);
+    const rec = {
+      px: p.x, py: p.y + 0.57, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
+      vx: t.x * 30, vy: 0, vz: t.z * 30, wx: 0, wy: 0, wz: 0,
+    };
+    probe.dispose();
+    const b = new Simulation(42);
+    b.restartRun(7, 1);
+    b.syncRunTime(80);
+    b.restoreCar(rec);
+    expect(b.worldZ()).toBeCloseTo(rec.pz, 2);
+    expect(b.physics.originZ).toBe(2000);
+    expect(b.snapshot.carCurr.z + b.snapshot.originZ).toBeCloseTo(rec.pz, 2);
+    expect(b.snapshot.velocity.z).toBeCloseTo(rec.vz, 3);
+    // The game resumes a rejoining driver as a ghost (no braking: nothing was missed while away).
+    b.setPaused(true);
+    b.setPaused(false, 0);
+    expect(b.snapshot.ghost).toBe(true);
+    const z0 = b.worldZ();
+    for (let i = 0; i < 60; i++) b.step({ throttle: 1, brake: 0, steer: 0, handbrake: false });
+    expect(b.worldZ() - z0).toBeGreaterThan(rec.vz * 0.8);
+    const road = b.road.pointAt(b.worldZ(), 0).y;
+    expect(Math.abs(b.car.body.translation().y - 0.57 - road)).toBeLessThan(0.3);
+    b.dispose();
+  });
 });

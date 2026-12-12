@@ -37,6 +37,7 @@ class FakeConnection implements RoomConnection {
   close(): void { this.closed = true; }
   sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void { this.controls.push(msg); }
   sendCarState(rec: CarStateRecord): void { this.carStates.push({ ...rec }); }
+  sendHeadState(): void {}
 
   setState(s: ConnectionState): void {
     this.state = s;
@@ -100,7 +101,7 @@ class FakeHost implements RunHost {
 // ---------------------------------------------------------------- helpers
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
-  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, away: false, ...over,
+  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, away: false, role: 'driver', seat: null, hazards: false, ...over,
 });
 
 const lobbyRoom = (players: PlayerInfo[] = [player(0), player(1)]): RoomSnapshot => ({

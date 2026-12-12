@@ -704,7 +704,7 @@ describe('join, slots and leader', () => {
         phase: 'lobby',
         run: null,
         build: 'b1',
-        players: [{ id: 0, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false }],
+        players: [{ id: 0, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false, role: 'driver', seat: null, hazards: false }],
       },
     }]);
     expect(a.attachment).toMatchObject({ slot: 0, clientId: 'cid-Ann' });

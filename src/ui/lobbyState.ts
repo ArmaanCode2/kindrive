@@ -182,9 +182,11 @@ export function readyText(p: ReadyProgress): string {
 
 const RUN_STATUS: Record<PlayerInfo['status'], string> = {
   lobby: 'in lobby', driving: 'driving', paused: 'paused', out: 'out', waiting: 'next run',
+  riding: 'riding', spectating: 'watching',
 };
 const HUD_STATUS: Record<PlayerInfo['status'], string> = {
   lobby: '', driving: '', paused: 'paused', out: 'out', waiting: 'next run',
+  riding: 'riding', spectating: 'watching',
 };
 
 /**

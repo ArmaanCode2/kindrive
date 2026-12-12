@@ -17,13 +17,15 @@
 //   Giving up after SEAT_HOLD_MS only changes the state to 'closed' (there is no error code for it).
 import type {
   CarStateRecord, ConnectionState, RoomConnection, RoomConnectionOptions, SessionClock,
+  HeadStateRecord,
 } from './contracts';
 import {
-  CAR_STATE_BYTES, CLOSE_CODES, DRIVER_GRACE_MS, PING_BURST, PING_BURST_SPACING_MS, PING_INTERVAL_MS, SEAT_HOLD_MS,
+  CAR_STATE_BYTES, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, PING_BURST, PING_BURST_SPACING_MS, PING_INTERVAL_MS, SEAT_HOLD_MS,
   type ClientMessage, type ErrorCode, type RoomSnapshot,
 } from './protocol';
 import { createSessionClock } from './clock';
 import { decodeCarState, encodeCarState, newCarStateRecord } from './codec';
+import { decodeHeadState, encodeHeadState, newHeadStateRecord } from './phase3';
 import { parseServerMessage } from './validate';
 
 /** A socket that has not been welcomed this long after it was created is abandoned. */
@@ -113,6 +115,9 @@ class Connection implements RoomConnection {
   private readonly sendView = new DataView(this.sendBuffer);
   /** Decode target, reused for every frame: onCarState receivers must copy what they keep. */
   private readonly received = newCarStateRecord();
+  private readonly receivedHead = newHeadStateRecord();
+  private readonly headBuffer = new ArrayBuffer(HEAD_STATE_BYTES);
+  private readonly headView = new DataView(this.headBuffer);
 
   constructor(private readonly opts: RoomConnectionOptions) {
     this.clock = createSessionClock(opts.localNow);
@@ -154,6 +159,14 @@ class Connection implements RoomConnection {
     if ((ws.bufferedAmount ?? 0) > MAX_BUFFERED_BYTES) return;
     encodeCarState(rec, this.sendView);
     ws.send(this.sendBuffer);
+  }
+
+  sendHeadState(rec: HeadStateRecord): void {
+    const ws = this.ws;
+    if (this.stateValue !== 'open' || !ws || ws.readyState !== OPEN) return;
+    if ((ws.bufferedAmount ?? 0) > MAX_BUFFERED_BYTES) return;
+    encodeHeadState(rec, this.headView);
+    ws.send(this.headBuffer);
   }
 
   // ------------------------------------------------------------- socket lifecycle
@@ -328,9 +341,12 @@ class Connection implements RoomConnection {
   private handleBinary(data: unknown): void {
     if (!this.welcomed) return;
     const view = binaryView(data);
-    if (!view || view.byteLength !== CAR_STATE_BYTES) return;
-    if (!decodeCarState(view, this.received)) return;
-    this.opts.events.onCarState(this.received);
+    if (!view) return;
+    if (view.byteLength === CAR_STATE_BYTES) {
+      if (decodeCarState(view, this.received)) this.opts.events.onCarState(this.received);
+    } else if (view.byteLength === HEAD_STATE_BYTES) {
+      if (decodeHeadState(view, this.receivedHead)) this.opts.events.onHeadState(this.receivedHead);
+    }
   }
 
   // ------------------------------------------------------------- pings

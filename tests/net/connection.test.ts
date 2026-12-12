@@ -54,7 +54,7 @@ const SERVER_EPOCH = 1_700_000_000_000;
 function snapshot(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
     code: 'ABC234', phase: 'lobby', run: null, build: BUILD_ID,
-    players: [{ id: 2, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false }],
+    players: [{ id: 2, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false, role: 'driver', seat: null, hazards: false }],
     ...over,
   };
 }
@@ -78,6 +78,7 @@ function setup(extra: Partial<RoomConnectionOptions> = {}) {
       onCarState: (r) => log.cars.push({ ...r }),
       onStateChange: (s) => log.states.push(s),
       onFatal: (code, message) => log.fatals.push({ code, message }),
+      onHeadState: () => {},
     },
     ...extra,
   });
@@ -147,7 +148,7 @@ describe('RoomConnection', () => {
           seenInHandler = { state: conn.state, you: conn.you, room: conn.room };
           conn.sendControl({ t: 'ready', ready: true });
         },
-        onCarState: () => {}, onStateChange: () => {}, onFatal: () => {},
+        onCarState: () => {}, onStateChange: () => {}, onFatal: () => {}, onHeadState: () => {},
       },
     });
     conn.connect();
@@ -455,6 +456,7 @@ describe('RoomConnection', () => {
         onMessage: () => {}, onCarState: () => {},
         onStateChange: (st) => order.push(`state:${st}`),
         onFatal: (code) => order.push(`fatal:${code}`),
+        onHeadState: () => {},
       },
     });
     s.conn.connect();
@@ -604,7 +606,7 @@ describe('RoomConnection', () => {
     try {
       const conn = createRoomConnection({
         url: URL, hello: { ...HELLO }, localNow: () => Date.now(),
-        events: { onMessage: () => {}, onCarState: () => {}, onStateChange: () => {}, onFatal: () => {} },
+        events: { onMessage: () => {}, onCarState: () => {}, onStateChange: () => {}, onFatal: () => {}, onHeadState: () => {} },
       });
       conn.connect();
       const ws = FakeWebSocket.last();
@@ -633,7 +635,7 @@ describe('RoomConnection through withFaults', () => {
     const states: ConnectionState[] = [];
     const conn = createRoomConnection({
       url: URL, hello: { ...HELLO }, localNow: () => performance.now(), WebSocketImpl: Faulty,
-      events: { onMessage: () => {}, onCarState: (r) => cars.push({ ...r }), onStateChange: (st) => states.push(st), onFatal: () => {} },
+      events: { onMessage: () => {}, onCarState: (r) => cars.push({ ...r }), onStateChange: (st) => states.push(st), onFatal: () => {}, onHeadState: () => {} },
     });
     conn.connect();
     const server = FakeWebSocket.last();

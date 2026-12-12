@@ -117,6 +117,7 @@ export class MultiplayerSession {
         events: {
           onMessage: (msg) => this.dispatch({ type: 'message', msg }),
           onCarState: (rec) => this.onCarState(rec),
+          onHeadState: () => {}, // P3: workstream C
           onStateChange: (state) => {
             this.dispatch({ type: 'connection', state });
             if (state === 'open') this.syncPause(true); // the room may have marked us paused while away

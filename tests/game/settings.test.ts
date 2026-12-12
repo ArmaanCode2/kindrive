@@ -1,0 +1,62 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_SETTINGS, LEGACY_TIER_KEY, SETTINGS_KEY, sanitizeSettings, SettingsStore, type SettingsStorage,
+} from '../../src/game/settings';
+
+function memory(init: Record<string, string> = {}): SettingsStorage & { data: Record<string, string> } {
+  const data = { ...init };
+  return { data, getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = v; } };
+}
+
+describe('settings', () => {
+  it('defaults when nothing is saved, and when the saved JSON is broken or hostile', () => {
+    expect(new SettingsStore(memory()).get()).toEqual(DEFAULT_SETTINGS);
+    expect(new SettingsStore(memory({ [SETTINGS_KEY]: '{not json' })).get()).toEqual(DEFAULT_SETTINGS);
+    expect(new SettingsStore(memory({ [SETTINGS_KEY]: '"__proto__"' })).get()).toEqual(DEFAULT_SETTINGS);
+    expect(new SettingsStore(null).get()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('clamps numbers, rejects unknown choices and keeps valid fields', () => {
+    const s = sanitizeSettings({
+      graphics: { tier: 'ultra', renderScaleCap: 9, shadows: 'yes', fpsCap: 144, viewDistance: 'far' },
+      controls: { steeringSensitivity: -3, gamepadDeadzone: NaN, invertLook: true },
+      camera: { defaultView: 'cockpit', fovOffset: 99, mouseSensitivity: 0 },
+      audio: { master: 2, engine: -1 },
+    });
+    expect(s.graphics).toEqual({ tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'far', fpsCap: 0 });
+    expect(s.controls).toEqual({ steeringSensitivity: 0.5, gamepadDeadzone: 0.12, invertLook: true });
+    expect(s.camera).toEqual({ defaultView: 'cockpit', fovOffset: 15, mouseSensitivity: 0.25 });
+    expect(s.audio.master).toBe(1);
+    expect(s.audio.engine).toBe(0);
+  });
+
+  it('saves every change, survives a reload and notifies subscribers', () => {
+    const store = memory();
+    const a = new SettingsStore(store);
+    const seen: number[] = [];
+    const off = a.subscribe((s) => seen.push(s.camera.fovOffset));
+    a.update({ camera: { fovOffset: 5 } });
+    a.update({ display: { units: 'mph' } });
+    off();
+    a.update({ camera: { fovOffset: 7 } });
+    expect(seen).toEqual([5, 5]);
+    const b = new SettingsStore(store);
+    expect(b.get().camera.fovOffset).toBe(7);
+    expect(b.get().display.units).toBe('mph');
+    b.reset();
+    expect(new SettingsStore(store).get()).toEqual(DEFAULT_SETTINGS);
+  });
+
+  it('migrates the old F4 tier choice once', () => {
+    expect(new SettingsStore(memory({ [LEGACY_TIER_KEY]: 'low' })).get().graphics.tier).toBe('low');
+    expect(new SettingsStore(memory({ [LEGACY_TIER_KEY]: 'garbage' })).get().graphics.tier).toBe('auto');
+  });
+
+  it('keeps working when storage throws', () => {
+    const broken: SettingsStorage = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('full'); } };
+    const s = new SettingsStore(broken);
+    expect(s.get()).toEqual(DEFAULT_SETTINGS);
+    s.update({ display: { showHud: false } });
+    expect(s.get().display.showHud).toBe(false);
+  });
+});
