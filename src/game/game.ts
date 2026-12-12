@@ -65,7 +65,7 @@ import { headFromLook, scaleLook, type HeadAngles } from './look';
 import type { MultiplayerSession, RunHost } from './multiplayer';
 import type { GameSettings, SpeedUnits, ViewDistance } from './settings';
 import { BODY_ORIGIN_HEIGHT, MAX_STEPS_PER_FRAME, REBASE_DISTANCE, Simulation, START_Z, type SimInput } from './simulation';
-import type { SimSnapshot } from './snapshot';
+import { copyCrashReport, newCrashReport } from './runEvents';
 import type { WreckModel } from './wrecks';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
@@ -189,15 +189,19 @@ export class Game {
   private carDirty = false;
   /** Run whose crash scene is on screen (-1: none); when it changes the scene is cleared. */
   private sceneRunId = -1;
-  /** Our own windshield (the cockpit shows it; the world pass draws it as a decal on our car). */
+  /** Our own car's windshield (a decal on our car; the cockpit's while we sit in it). */
   private windshield: WindshieldState = INTACT;
+  /** What the cockpit shows: the windshield of the car the camera sits in. */
+  private cockpitGlass: WindshieldState = INTACT;
+  /** Our crash's glass burst, played after the frame's origin shift (a rebase on the crash step would move it twice). */
+  private readonly pendingBurst = newCrashReport();
+  private pendingBurstSeed = 0;
+  private burstPending = false;
   /** The rig follows our ragdoll (E's ragdoll camera). */
   private ragdollCamOn = false;
   /** The cockpit's steering arms are hidden (we were thrown out of our car). */
   private armsHidden = false;
   private soloResultShown = false;
-  /** debugCrash() wrote snapshot.crash itself (cleared on restart; B clears its own). */
-  private debugCrashSet = false;
 
   private readonly roadTexture: THREE.Texture;
   private readonly simInput: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: false };
@@ -478,20 +482,20 @@ export class Game {
   }
 
   /**
-   * Debug and browser checks: a hard crash of our own car on the next step, written where B's detector
-   * writes it (snapshot.crash). Only before B is merged; B's snapshot fill would overwrite it.
+   * Console and browser checks: our car crashes on the next step as if B's detector had fired (it writes
+   * snapshot.crash, which the detector also only sets, and restartRun clears). The car is not locked as a
+   * real wreck would be; controls stop anyway, as after any crash.
    */
   debugCrash(): boolean {
     if (!this.controllingCar) return false;
-    const s = this.sim.snapshot as SimSnapshot & { crash?: SimCrash | null };
+    const s = this.sim.snapshot;
     if (s.crash) return false;
     const p = s.carCurr, v = s.velocity, w = s.angularVelocity;
     const fx = 2 * (p.qx * p.qz + p.qw * p.qy), fy = 2 * (p.qy * p.qz - p.qw * p.qx), fz = 1 - 2 * (p.qx * p.qx + p.qy * p.qy);
     s.crash = {
       px: p.x, py: p.y, pz: p.z + s.originZ, qx: p.qx, qy: p.qy, qz: p.qz, qw: p.qw,
-      vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z, dx: fx, dy: fy, dz: fz, runMs: s.runTime * 1000,
+      vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z, dx: fx, dy: fy, dz: fz, runMs: Math.round(s.runTime * 1000),
     };
-    this.debugCrashSet = true;
     return true;
   }
 
@@ -545,14 +549,12 @@ export class Game {
 
   /** A new run on screen (or a restart): no crash, wrecks, followed ragdoll, glass damage or solo result. */
   private resetCrashScene(): void {
-    if (this.debugCrashSet) {
-      (this.sim.snapshot as SimSnapshot & { crash?: SimCrash | null }).crash = null;
-      this.debugCrashSet = false;
-    }
     this.crash.resetRun();
     this.leaveRagdollCamera();
     this.setWindshield(INTACT);
+    this.setCockpitGlass(INTACT);
     this.shards.clear();
+    this.burstPending = false;
     this.setArmsHidden(false);
     this.carDirty = false;
     for (let i = 0; i < MAX_PLAYERS; i++) this.drawnValid[i] = false;
@@ -646,6 +648,10 @@ export class Game {
       this.shiftView(-shift);
       this.chunks.rebase();
     }
+    if (this.burstPending) {
+      this.burstPending = false;
+      this.burstGlass(this.pendingBurst, this.pendingBurstSeed);
+    }
     // Render time: between the last two physics states, like the car (traffic and remote cars use it).
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
     // Own head direction: the cockpit free-look (sent while driving or riding, drawn on our avatar).
@@ -721,10 +727,14 @@ export class Game {
         this.rig.setRagdollTarget(p.x, p.y, p.z);
       }
     }
-    this.setArmsHidden(flow.source === 'drive' || flow.source === 'solo');
     const worldZ = this.focusWorldZ;
     const cockpitView = this.rig.mode === 'cockpit' && !this.ragdollCamOn;
     const watched = session ? session.watchedCar : -1;
+    // The cockpit is the car the camera sits in: ours (our glass, no arms once we were thrown out), or the
+    // watched one (shattered and empty if it is a wreck, intact otherwise).
+    const watchedWrecked = viewing && watched >= 0 && this.crash.wrecks.hasPlayer(watched);
+    this.setCockpitGlass(viewing ? (watchedWrecked ? SHATTERED : INTACT) : this.windshield);
+    this.setArmsHidden(viewing ? watchedWrecked : flow.source === 'drive' || flow.source === 'solo');
 
     this.chunks.update(worldZ);
     if (!viewing) this.carView.update(this.pos, this.rot, snap.wheels);
@@ -988,17 +998,22 @@ export class Game {
     c.you = session ? Math.max(0, session.you) : 0;
     c.runSeed = session ? (session.timelineRunId >= 0 ? session.timelineSeed : this.sim.trafficSeed) : this.sim.trafficSeed;
     c.runActive = session !== null && session.state.room?.phase === 'running';
-    // Our car's occupied seats: the driver, then the passengers riding with us, in seat order.
+    // Our car's occupied seats and who sits there: us driving, then the passengers riding with us, in seat order.
     const seats = this.ownSeats;
-    seats.length = 1;
+    const occupants = this.ownOccupants;
+    seats.length = occupants.length = 1;
     seats[0] = 0;
+    occupants[0] = c.you;
     const room = session ? session.state.room : null;
     if (room && room.phase === 'running') {
       for (let n = 1; n <= PASSENGER_SEATS; n++) {
         const players = room.players;
         for (let i = 0; i < players.length; i++) {
           const p = players[i];
-          if (p.status === 'riding' && p.seat && p.seat.car === c.you && p.seat.seat === n) seats.push(n);
+          if (p.status === 'riding' && p.seat && p.seat.car === c.you && p.seat.seat === n) {
+            seats.push(n);
+            occupants.push(p.id);
+          }
         }
       }
     }
@@ -1024,10 +1039,19 @@ export class Game {
     this.rig.endRagdoll();
   }
 
-  /** Our windshield: the cockpit shows it, the world pass draws it on our car. Damage only grows in a run. */
+  /**
+   * Our own car's windshield (the decal on our car, and the cockpit while we sit in it; see the frame's
+   * setCockpitGlass). Damage only grows within a run.
+   */
   private setWindshield(state: WindshieldState): void {
     if (state === this.windshield || (state !== INTACT && state < this.windshield)) return;
     this.windshield = state;
+  }
+
+  /** The cockpit's windshield: that of the car the camera sits in (set only when it changes). */
+  private setCockpitGlass(state: WindshieldState): void {
+    if (state === this.cockpitGlass) return;
+    this.cockpitGlass = state;
     this.cockpit.setWindshield(state);
   }
 
@@ -1055,7 +1079,10 @@ export class Game {
     this.carDirty = true;
     this.rig.shake(CRASH_SHAKE_DV);
     this.setWindshield(SHATTERED);
-    this.burstGlass(crash, seed);
+    // Inside the step loop: burst after the frame's takeShift, or a rebase on this step would move it twice.
+    copyCrashReport(crash, this.pendingBurst);
+    this.pendingBurstSeed = seed;
+    this.burstPending = true;
     this.impact.play(0, true);
   }
 
