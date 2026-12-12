@@ -14,7 +14,7 @@
 //   the rest are "steady".
 import { describe, expect, it } from 'vitest';
 import { createInterpolatedCarTracker, MAX_FRAME_DEVIATION_M } from '../../src/net/interpolatedCars';
-import { createPlaybackClock } from '../../src/net/playbackClock';
+import { createPlaybackClock, MAX_PLAYBACK_DELAY_MS } from '../../src/net/playbackClock';
 import { decodeCarState, encodeCarState, newCarStateRecord } from '../../src/net/codec';
 import { CAR_FLAG, CAR_STATE_BYTES } from '../../src/net/protocol';
 import type { CarStateRecord, InterpolatedCarTracker, RemotePose } from '../../src/net/contracts';
@@ -25,7 +25,7 @@ import { FaultLink, frameTimes, percentile, SEND_MS, SyntheticCar } from './play
 const SETTLE_MS = 500;
 const DURATION_MS = 120_000;
 /** The first seconds, while the delay settles from its starting value, are not measured. */
-const WARMUP_MS = 15_000;
+const WARMUP_MS = 30_000;
 
 interface Packet { at: number; car: number; bytes: ArrayBuffer }
 
@@ -38,6 +38,8 @@ interface NetScenario {
   dropRate?: number;
   /** Chance that a sample is sent twice (only meaningful with reordering legs). */
   duplicates?: number;
+  /** Frames before this are not measured (default WARMUP_MS). */
+  warmupMs?: number;
 }
 
 function buildPackets(sc: NetScenario, cars: SyntheticCar[]): Packet[] {
@@ -116,7 +118,7 @@ function runNet(sc: NetScenario, viewer: Viewer): NetResult {
       trackers[p.car].push(rec);
     }
     const t = clock.advance(now, now - prevFrame);
-    const measured = now > WARMUP_MS;
+    const measured = now > (sc.warmupMs ?? WARMUP_MS);
     if (measured) {
       minDelay = Math.min(minDelay, now - t);
       maxDelay = Math.max(maxDelay, now - t);
@@ -209,9 +211,39 @@ describe('Playback timeline: 20 Hz, 150 ms +-50 ms with 200 ms stalls every 5 s 
         // The steady classification leaves most frames in.
         expect(r.steadyFraction).toBeGreaterThan(0.8);
         expect(r.minDelay).toBeGreaterThanOrEqual(80);
-        expect(r.maxDelay).toBeLessThanOrEqual(251);
+        expect(r.maxDelay).toBeLessThanOrEqual(MAX_PLAYBACK_DELAY_MS + 1);
       });
     }
+  }
+
+  // From the first second: the delay starts at what the first samples ask for (~250 ms) and only
+  // lengthens at 2% once the stalls show up, so the first stalls do run playback past the newest
+  // samples. Their releases are the < 0.5 m gate.
+  for (const [vname, viewer] of viewers) {
+    it(`stall releases while the delay is still lengthening: residual under 0.5 m, ${vname}`, () => {
+      const r = runNet({ name: 'exit from start', seed: 1, legs: [botFaults], warmupMs: 1000 }, viewer);
+      console.log(describeNet(`exit profile from the start, ${vname}`, r));
+      expect(r.starvedFraction).toBeGreaterThan(0); // the releases did happen
+      expect(r.maxResidualSteady).toBeLessThan(0.1);
+      expect(r.maxResidualAll).toBeLessThan(0.5);
+      expect(r.maxErrorAfterStall).toBeLessThan(0.2);
+      expect(r.p95ErrorAll).toBeLessThan(0.1);
+    });
+  }
+
+  // Stalls longer than even the longest delay: every one runs playback up to ~700 ms past the newest
+  // sample (held, stale), and its release brings a correction of 5-20 m, caught up at no more than
+  // 10 m/s (0.4 m per frame), so for 1-2 s: only the per-frame residual is a gate here.
+  for (const [vname, viewer] of viewers) {
+    it(`stalls beyond the 1 s delay cap (1.2 s every 10 s): residual under 0.5 m at the releases, ${vname}`, () => {
+      const longStalls: LinkProfile = { delayMs: 150, jitterMs: 50, stallEveryMs: 10_000, stallMs: 1200 };
+      const r = runNet({ name: 'long stalls', seed: 3, legs: [longStalls] }, viewer);
+      console.log(describeNet(`1.2 s stalls every 10 s, ${vname}`, r));
+      expect(r.starvedFraction).toBeGreaterThan(0.01);
+      expect(r.staleFraction).toBeGreaterThan(0.01);
+      expect(r.maxResidualAll).toBeLessThan(0.5);
+      expect(r.maxDelay).toBeLessThanOrEqual(MAX_PLAYBACK_DELAY_MS + 1);
+    });
   }
 });
 
@@ -238,16 +270,20 @@ describe('Playback timeline: Hermite accuracy against the true car (40 m/s, lane
 });
 
 describe('Playback timeline: both ends on the bot faults (2 x (150 ms +-50 ms), stalls on both legs)', () => {
-  // Lateness here is ~300 ms and up to ~700 ms, past the 250 ms delay cap: playback runs past the
-  // newest sample most of the time. Reported for the contract (D's back-seat metric); only the
-  // per-frame cap is a gate.
-  for (const [vname, viewer] of viewers.slice(0, 2)) {
-    it(`keeps the per-frame residual under 0.5 m: ${vname}`, () => {
-      const r = runNet({ name: 'two-sided', seed: 9, legs: [botFaults, botFaults] }, viewer);
-      console.log(describeNet(`two-sided bot faults, ${vname}`, r));
-      expect(r.maxResidualAll).toBeLessThanOrEqual(MAX_FRAME_DEVIATION_M + 1e-9);
-      expect(Number.isFinite(r.p95ErrorAll)).toBe(true);
-    });
+  // A faulty rider watching a faulty driver: lateness ~300 ms, up to ~700 ms with stalls on both legs,
+  // inside the 1 s delay cap. Workstream D's back-seat gate: the rider's view of the host car against
+  // the driver's own pose at the same run time, p95 under 0.3 m.
+  for (const [vname, viewer] of viewers) {
+    for (const seed of [9, 10]) {
+      it(`back-seat error p95 under 0.3 m, residual under 0.5 m: ${vname}, seed ${seed}`, () => {
+        const r = runNet({ name: 'two-sided', seed, legs: [botFaults, botFaults] }, viewer);
+        console.log(describeNet(`two-sided bot faults, ${vname}, seed ${seed}`, r));
+        expect(r.p95ErrorAll).toBeLessThan(0.3);
+        expect(r.maxResidualAll).toBeLessThan(0.5);
+        expect(r.maxResidualSteady).toBeLessThan(0.1);
+        expect(r.maxDelay).toBeLessThanOrEqual(MAX_PLAYBACK_DELAY_MS + 1);
+      });
+    }
   }
 });
 
