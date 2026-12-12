@@ -47,6 +47,9 @@ export interface OwnCrash {
   outSeen: boolean;
   sentAfterOut: number;
   droveAgain: number;
+  /** The bot was not crashing on purpose (an accident: traffic, a ragdoll, a scrape...), and what it hit. */
+  accidental: boolean;
+  cause: string;
 }
 
 /** A traffic car this bot's car hit. */

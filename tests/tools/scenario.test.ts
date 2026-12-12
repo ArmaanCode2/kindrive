@@ -40,12 +40,12 @@ const isB4Check = (name: string) => B4_CHECKS.some((b) => name.includes(b));
 const C4_CHECK = 'the game session sends crash and claim itself';
 /** Phase 4 checks that need workstream A's room (crash and claim rules, results). */
 const A4_CHECKS = ["every bot gets bot0's crash event", "the same launch for each of bot0's", 'is out after its crash',
-  'asks to drive: still out', 'rides with bot2', 'a claim reaches every bot', "every bot gets bot1's crash event",
-  'two crashed bots ask for the last free seat', "every bot gets bot2's crash event", 'the last crash ends the run',
+  'asks to drive: still out', 'rides with bot7', 'a claim reaches every bot', "every bot gets bot1's crash event",
+  'two crashed bots ask for the last free seat', "every bot gets bot7's crash event", 'the last crash ends the run',
   'results: one row per driver', 'never drives again'];
 /** Phase 4 checks that need only the bots and a Phase 3 room. */
 const D4_CHECKS = ['bot0 crashes on purpose', 'bot1 crashes on purpose (rear-ending traffic)', 'bot4 crashes on purpose',
-  'bot6 crashes on purpose', "bot3 takes seat 2 in bot2's car", 'gives up its car', 'bot2 crashes on purpose'];
+  'bot6 crashes on purpose', "bot3 takes seat 2 in bot7's car", 'gives up its car', 'bot7 crashes on purpose'];
 
 const find = (r: ScenarioResult, part: string) => {
   const c = r.checks.find((x) => x.name.includes(part));
@@ -70,7 +70,7 @@ describe('room scenario on a fake room (virtual time)', () => {
     const viewers = result.metrics.filter((m) => m.viewFrames > 0);
     // The riders, the spectator and the joiner watch; so do bot0 and bot6 while out (the spectate view),
     // and in run 2 everyone who crashed or left before the end.
-    expect(viewers.map((m) => m.name)).toEqual(['bot0', 'bot1', 'bot3', 'bot4', 'bot5', 'bot6', 'bot7']);
+    expect(viewers.map((m) => m.name)).toEqual(['bot0', 'bot1', 'bot2', 'bot3', 'bot4', 'bot5', 'bot6', 'bot7']);
     expect(playback.ok).toBe(viewers.every((m) => m.worstView().residual <= VIEW_RESIDUAL_LIMIT));
     for (const v of viewers) {
       v.view.forEach((meter, slot) => {
@@ -114,7 +114,7 @@ describe('room scenario on a fake room (virtual time)', () => {
     expect(m[HIDER].rejoins).toBe(1);
     expect(m[RIDER_B].denied[0]).toBe('seat-taken');
     expect(m[3].statuses).toEqual(['riding', 'spectating', 'riding', 'spectating', 'riding']);
-    expect(m[7].statuses).toEqual(['waiting', 'riding', 'spectating', 'driving', 'out']);
+    expect(m[7].statuses).toEqual(['waiting', 'riding', 'spectating', 'driving']);
     for (const viewer of [3, 4, 5, 7]) expect(m[viewer].viewFrames).toBeGreaterThan(20 * 60);
     expect(m[LOW_FPS_BOT].fps).toBe(LOW_FPS);
     expect(result.report).toContain('riders and spectators, playback timeline');
@@ -125,11 +125,11 @@ describe('room scenario on a fake room (virtual time)', () => {
     // Phase 4: five crashes, the same events and results everywhere, the claim before the rammer's crash.
     const run2 = 2;
     const crashKeys = m.map((b) => JSON.stringify(b.crashEvents.filter((e) => e.runId === run2).map((e) => [e.car, e.seed, e.launches])));
-    expect(m[0].crashEvents.filter((e) => e.runId === run2).map((e) => e.car).sort()).toEqual([0, 1, 2, 4, 6]);
+    expect(m[0].crashEvents.filter((e) => e.runId === run2).map((e) => e.car).sort()).toEqual([0, 1, 4, 6, 7]);
     expect(new Set(crashKeys).size).toBe(1);
     expect(new Set(m.map((b) => JSON.stringify(b.results?.rows))).size).toBe(1);
-    expect(m[0].results?.rows.map((r) => r.outcome)).toEqual(['crashed', 'crashed', 'crashed', 'crashed', 'crashed', 'left']);
-    for (const b of [0, 1, 2, 4, 6]) {
+    expect(m[0].results?.rows.map((r) => r.outcome)).toEqual(['crashed', 'crashed', 'left', 'crashed', 'crashed', 'crashed']);
+    for (const b of [0, 1, 4, 6, 7]) {
       const c = m[b].ownCrashes.find((x) => x.runId === run2)!;
       expect(c.detectedBy, m[b].name).toBe('sim');
       expect(['game', 'bot'], m[b].name).toContain(c.sentBy); // the game session once workstream C sends it, else the bot
@@ -139,7 +139,7 @@ describe('room scenario on a fake room (virtual time)', () => {
     const claimed = m[1].ownHits.find((h) => h.runId === run2 && h.sentBy !== null)!;
     expect(claimed.detectedBy).toBe('sim');
     // Workstream C's check says exactly whether the session did it all itself, and names C when it did not.
-    const byGame = [0, 1, 2, 4, 6].every((b) => m[b].ownCrashes.find((x) => x.runId === run2)?.sentBy === 'game')
+    const byGame = [0, 1, 4, 6, 7].every((b) => m[b].ownCrashes.find((x) => x.runId === run2)?.sentBy === 'game')
       && claimed.sentBy === 'game' && m.every((b) => b.claimEvents.every((e) => e.droppedBy !== 'bot'));
     expect(cCheck.ok, cCheck.detail).toBe(byGame);
     if (!cCheck.ok) expect(cCheck.detail).toContain('(workstream C)');
