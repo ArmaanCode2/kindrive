@@ -25,6 +25,9 @@ class FakeSim implements CrashSim {
   private nextId = 1;
   /** Seats that get no ragdoll (no road collision there). */
   skipSeats = new Set<number>();
+  /** Spawned ragdolls go here until the test lists them (as if the snapshot showed them a step later). */
+  listLater = false;
+  readonly unlisted: RagdollState[] = [];
   crash(): SimCrash | null { return this.crashState; }
   hardHit(): number { return this.hit; }
   newHitCount(): number { return this.hits.length; }
@@ -38,7 +41,7 @@ class FakeSim implements CrashSim {
       if (this.skipSeats.has(seat)) continue;
       const id = this.nextId++;
       ids.push(id);
-      this.ragdolls.push({ id, seat, parts: [] });
+      (this.listLater ? this.unlisted : this.ragdolls).push({ id, seat, parts: [] });
     }
     return ids;
   }
@@ -64,13 +67,14 @@ const net: CrashNet = {
 };
 const fb: CrashFeedback = {
   hardHit: (dv) => feedback.push(`hit ${dv}`),
-  ownCrash: () => feedback.push('own crash'),
-  remoteCrash: (car) => feedback.push(`remote crash ${car}`),
+  ownCrash: (_c, seed) => feedback.push(`own crash ${seed}`),
+  remoteCrash: (car, _s, seed) => feedback.push(`remote crash ${car} ${seed}`),
+  ragdollOf: (id, player) => feedback.push(`ragdoll ${id} is ${player}`),
 };
 
 const SEED = 4242;
 const ctx = (over: Partial<DirectorContext> = {}): DirectorContext => ({
-  solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], net, events: { crashes, claims },
+  solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], ownOccupants: [1], net, events: { crashes, claims },
   lastDrawnPose: (slot, out) => {
     const p = drawn.get(slot);
     if (!p) return false;
@@ -100,10 +104,12 @@ beforeEach(() => {
 describe('own crash', () => {
   it('multiplayer driver: ejects the occupied seats with the room seed, reports it and follows the own ragdoll', () => {
     sim.crashState = { ...report({ pz: 1500 }), runMs: 12_345 };
-    director.afterStep(1000, ctx({ ownSeats: [0, 1, 3] }));
-    expect(sim.log[0]).toBe(`eject 1500 ${ejectSeed(SEED, 1, 12_345)} [0,1,3]`);
+    director.afterStep(1000, ctx({ ownSeats: [0, 1, 3], ownOccupants: [1, 4, 6] }));
+    const seed = ejectSeed(SEED, 1, 12_345);
+    expect(sim.log[0]).toBe(`eject 1500 ${seed} [0,1,3]`);
     expect(sent).toEqual(['crash 12345 1500']);
-    expect(feedback).toEqual(['own crash']);
+    // Each ragdoll is told whose body it is, by its seat (the fake lists them at once).
+    expect(feedback).toEqual(['ragdoll 1 is 1', 'ragdoll 2 is 4', 'ragdoll 3 is 6', `own crash ${seed}`]);
     expect(director.flow.phase).toBe('ragdoll');
     expect(director.flow.source).toBe('drive');
     director.frame(1016, 12_400, ctx());
@@ -174,7 +180,7 @@ describe('remote crashes on the timeline', () => {
     director.frame(16, 8000, ctx());
     expect(sim.log).toEqual(['eject 900 99 [0,2]']);
     expect(director.wrecks.hasPlayer(2)).toBe(true);
-    expect(feedback).toEqual(['remote crash 2']);
+    expect(feedback).toEqual(['ragdoll 1 is 2', 'ragdoll 2 is 5', 'remote crash 2 99']);
     expect(director.flow.crashed).toBe(false); // not our car
   });
 
@@ -228,5 +234,20 @@ describe('a new run', () => {
     sim.crashState = { ...report(), runMs: 9000 };
     director.afterStep(100, ctx());
     expect(sim.log.filter((l) => l.startsWith('eject'))).toHaveLength(1);
+  });
+});
+
+describe('ragdoll owners', () => {
+  it('waits until the snapshot lists a ragdoll, then names its player by seat (fewer ids than seats too)', () => {
+    sim.skipSeats.add(1); // seat 1 got no ragdoll
+    sim.listLater = true; // the simulation lists new ragdolls a step later
+    pushCrash(3, 8000, [3, 4, 7], [0, 1, 2]);
+    director.frame(0, 8000, ctx());
+    expect(feedback.filter((f) => f.startsWith('ragdoll'))).toEqual([]);
+    sim.ragdolls.push(...sim.unlisted.splice(0));
+    director.frame(16, 8016, ctx());
+    expect(feedback.filter((f) => f.startsWith('ragdoll'))).toEqual(['ragdoll 1 is 3', 'ragdoll 2 is 7']);
+    director.frame(32, 8032, ctx());
+    expect(feedback.filter((f) => f.startsWith('ragdoll'))).toHaveLength(2); // once each
   });
 });

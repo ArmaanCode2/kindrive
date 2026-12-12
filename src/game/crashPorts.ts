@@ -1,15 +1,11 @@
-// Phase 4 adapter points: the crash flow (workstream C) calls the simulation's crash, ragdoll and claim API
-// (workstream B) and the render pieces (workstream E), which are built in parallel. Everything the game
-// code calls goes through the two interfaces below, so the crash logic is testable with fakes and the
-// merge touches this file only:
-//
-// - CrashSim: B's names exactly as the Phase 4 brief gives them (snapshot.crash, hardHit, newHits /
-//   newHitCount, ragdolls / ragdollCount; sim.ejectOccupants, releaseRagdoll, setRagdollCap,
-//   setFollowedRagdoll, hostRagdolls, stepRagdolls, applyClaim). simulationCrashApi() reads them through
-//   one Partial view, so before B lands every call is a no-op, and after B lands (same names) they are
-//   live without an edit. Once merged, the Partial casts can become direct calls.
-// - CrashRender: E's camera shake, windshield, ragdoll view, ragdoll camera and ghost-wreck model. Game
-//   builds it from E's exports at merge; until then it uses a fallback (see crashRenderFallback.ts).
+// Phase 4 adapter point for workstream B (the simulation's crash, ragdoll and claim API, built in parallel).
+// Everything the crash code asks of the simulation goes through CrashSim, so the crash logic is testable
+// with fakes and B's merge touches this file only. SimulationCrashApi uses B's names exactly as the Phase 4
+// brief gives them (snapshot.crash, hardHit, newHits / newHitCount, ragdolls / ragdollCount;
+// sim.ejectOccupants, releaseRagdoll, setRagdollCap, setFollowedRagdoll, hostRagdolls, stepRagdolls,
+// applyClaim) through one Partial view: before B lands every call is a no-op, after B lands (same names)
+// they are live without an edit. Once merged, the Partial casts can become direct calls.
+// (Workstream E's render pieces are merged and called from game.ts directly.)
 //
 // No three.js and no DOM here.
 import type { BodyState, CrashReport } from '../net/protocol';
@@ -31,6 +27,8 @@ export interface RagdollState {
   id: number;
   seat: number;
   parts: Pose[];
+  /** The step before, for interpolation, if B keeps it (E's RagdollView and ragdollPelvis use it). */
+  prev?: Pose[];
 }
 
 /** B's snapshot fields (brief, section B). */
@@ -160,39 +158,3 @@ export interface WorldPose {
 }
 
 export const newWorldPose = (): WorldPose => ({ px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
-
-/**
- * Workstream E's render pieces as game.ts calls them. Built in game.ts from E's exports at merge (see
- * createCrashRender there); crashRenderFallback.ts is what runs until then.
- */
-export interface CrashRender {
-  /** Camera shake for a hit of `dv` m/s (E: amplitude from Δv, decays in about 0.4 s). */
-  shake(dv: number): void;
-  /** Own car's windshield: 0 clear (new run), 1 cracked (hard hit), 2 shattered with a glass burst (crash). */
-  setWindshield(level: 0 | 1 | 2): void;
-  /** Draw the active ragdolls (snapshot poses, physics = render coordinates), interpolated by `alpha`. */
-  drawRagdolls(sim: CrashSim, alpha: number): void;
-  /**
-   * Ragdoll camera: follow this pelvis pose (render coordinates) from behind and above, smoothed. Returns
-   * false when there is no ragdoll camera (the game then chases the pelvis with the normal rig).
-   */
-  followRagdoll(pelvis: Pose, dt: number): boolean;
-  /** Leave the ragdoll camera (back to the normal camera modes). */
-  stopRagdollCamera(): void;
-  /**
-   * E's ghost-wreck model: where a wreck that was in `state` is `tSeconds` later, coasting to rest on or
-   * above the road (`roadY(z)` gives the road height at world z). World coordinates in and out.
-   */
-  ghostWreckPose(state: BodyState, tSeconds: number, roadY: (z: number) => number, out: WorldPose): WorldPose;
-  /** Before and after the frame's traffic ghost wrecks. */
-  beginGhosts(): void;
-  endGhosts(): void;
-  /**
-   * A claimed traffic car's ghost wreck, render coordinates, model origin at road level (as the traffic
-   * renderer takes it). False when there is no ghost view: the game then draws it as an ordinary traffic car.
-   */
-  addTrafficGhost(model: number, colorIndex: number, pos: Vec3Like, rot: QuatLike): boolean;
-}
-
-export interface Vec3Like { x: number; y: number; z: number }
-export interface QuatLike { x: number; y: number; z: number; w: number }

@@ -1,19 +1,24 @@
 // Ghost wrecks on this client's timeline (P4, plan 5.5). Another player's crashed car: when the crash takes
 // effect on our timeline the car snaps to the crash pose with a WRECK_BLEND_MS blend from where we last drew
-// it (a driver's extrapolated copy may have run past the obstacle), then coasts from the crash state with
-// E's ghost-wreck model. Your own wreck, once you stop driving the physics one, is frozen at its last pose.
-// Claimed traffic cars (someone else's hit) leave the drawn schedule and coast from the claim state.
+// it (a driver's extrapolated copy may have run past the obstacle), then coasts with E's ghost-wreck model
+// from crashWreckStart (the pre-impact state with the velocity into the obstacle taken out). Your own wreck,
+// once you stop driving the physics one, is frozen at its last pose. Claimed traffic cars (someone else's
+// hit) leave the drawn schedule and coast from the claim state.
 // World coordinates throughout; pooled records, no allocation after construction.
+import { crashWreckStart, PLAYER_REST_HEIGHT, trafficRestHeight } from '../render/ghostWreck';
 import { LANES, carsInRange, type TrafficCar } from '../traffic/conveyor';
-import { MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyState } from '../net/protocol';
+import { MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyState, type CrashReport } from '../net/protocol';
 import { newWorldPose, type WorldPose } from './crashPorts';
 import { copyBodyState, newBodyState } from './runEvents';
 
 /** The snap from the drawn pose to the crash pose takes this long (plan 5.5). */
 export const WRECK_BLEND_MS = 100;
 
-/** E's ghostWreckPose with the road bound in: the wreck's pose `tSeconds` after `state`. */
-export type WreckModel = (state: BodyState, tSeconds: number, out: WorldPose) => WorldPose;
+/**
+ * E's ghostWreckPose with the road bound in: the wreck's state `tSeconds` after `state`, resting with its
+ * body origin `restHeight` above the road.
+ */
+export type WreckModel = (state: BodyState, tSeconds: number, restHeight: number, out: BodyState) => BodyState;
 
 interface PlayerWreck {
   active: boolean;
@@ -34,6 +39,12 @@ export interface TrafficWreck {
   state: BodyState;
 }
 
+function toPose(s: BodyState, out: WorldPose): WorldPose {
+  out.px = s.px; out.py = s.py; out.pz = s.pz;
+  out.qx = s.qx; out.qy = s.qy; out.qz = s.qz; out.qw = s.qw;
+  return out;
+}
+
 function copyPose(from: WorldPose, to: WorldPose): void {
   to.px = from.px; to.py = from.py; to.pz = from.pz;
   to.qx = from.qx; to.qy = from.qy; to.qz = from.qz; to.qw = from.qw;
@@ -46,6 +57,7 @@ export class GhostWrecks {
   /** Every claimed id this run (hidden from the schedule), also those past the drawn capacity. */
   private readonly claimed = new Set<number>();
   private readonly target = newWorldPose();
+  private readonly tmp = newBodyState();
 
   constructor(readonly trafficCapacity = MAX_CLAIMS_PER_RUN) {
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -55,13 +67,13 @@ export class GhostWrecks {
   }
 
   /** A player car crashed at `runMs` (now on our timeline). `from`: where we last drew it, or null. */
-  startPlayer(slot: number, state: BodyState, runMs: number, nowMs: number, from: WorldPose | null): void {
+  startPlayer(slot: number, crash: CrashReport, runMs: number, nowMs: number, from: WorldPose | null): void {
     const w = this.players[slot];
     if (!w || w.active) return;
     w.active = true;
     w.frozen = false;
     w.runMs = runMs;
-    copyBodyState(state, w.state);
+    crashWreckStart(crash, w.state);
     w.blend = from !== null;
     if (from) copyPose(from, w.from);
     w.blendStart = nowMs;
@@ -89,7 +101,7 @@ export class GhostWrecks {
       return true;
     }
     const t = timelineMs > w.runMs ? (timelineMs - w.runMs) / 1000 : 0;
-    model(w.state, t, out);
+    toPose(model(w.state, t, PLAYER_REST_HEIGHT, this.tmp), out);
     if (w.blend) {
       const k = (nowMs - w.blendStart) / WRECK_BLEND_MS;
       if (k >= 1) w.blend = false;
@@ -125,7 +137,8 @@ export class GhostWrecks {
 
   trafficPose(i: number, timelineMs: number, model: WreckModel, out: WorldPose): WorldPose {
     const w = this.traffic[i];
-    return model(w.state, timelineMs > w.runMs ? (timelineMs - w.runMs) / 1000 : 0, out);
+    const t = timelineMs > w.runMs ? (timelineMs - w.runMs) / 1000 : 0;
+    return toPose(model(w.state, t, trafficRestHeight(w.model), this.tmp), out);
   }
 
   /** A new run (or back to the menu). */
