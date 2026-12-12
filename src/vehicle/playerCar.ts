@@ -60,6 +60,12 @@ export class PlayerCar {
   /** Smoothed steering wheel position (-1..1) for the cockpit animation. */
   steerInput = 0;
   airborneSeconds = 0;
+  /**
+   * Wreck (P4, after a hard crash): controls are ignored, every wheel is braked at full force with no
+   * engine (brake input alone would mean reverse at low speed), and the arcade yaw clamp is off so the
+   * wreck spins freely. The body stays dynamic.
+   */
+  locked = false;
   private handbrakeReleasedFor = 10;
   // Scratch objects for Rapier getters, so the 60 Hz step does not allocate.
   private readonly sv = { x: 0, y: 0, z: 0 };
@@ -135,35 +141,39 @@ export class PlayerCar {
     const forward = v.x * fx + v.y * fy + v.z * fz;
     const lateral = v.x * lx + v.y * ly + v.z * lz;
     this.speed = forward;
-    this.steerInput = c.steer;
+    const locked = this.locked;
+    this.steerInput = locked ? 0 : c.steer;
 
     // Steering: the lock narrows with speed.
-    const steerAngle = c.steer * maxSteerAngle(forward);
+    const steerAngle = locked ? 0 : c.steer * maxSteerAngle(forward);
     vc.setWheelSteering(0, steerAngle);
     vc.setWheelSteering(1, steerAngle);
 
     // Throttle, brake and reverse.
     let drive = 0;
     let brake = 0;
-    if (c.brake > 0.05 && forward < 1.0 && c.throttle < 0.05) {
+    if (locked) {
+      brake = HANDLING.maxBrake;
+    } else if (c.brake > 0.05 && forward < 1.0 && c.throttle < 0.05) {
       drive = forward > -HANDLING.maxReverseSpeed ? -0.45 * HANDLING.maxEngineForce * c.brake : 0;
     } else {
       drive = engineForce(forward, c.throttle);
       brake = c.brake * HANDLING.maxBrake;
     }
-    if (c.throttle < 0.05 && c.brake < 0.05 && Math.abs(forward) < 0.6) brake = 4; // hold still at rest
+    if (!locked && c.throttle < 0.05 && c.brake < 0.05 && Math.abs(forward) < 0.6) brake = 4; // hold still at rest
     vc.setWheelEngineForce(2, drive / 2);
     vc.setWheelEngineForce(3, drive / 2);
     for (let i = 0; i < 4; i++) vc.setWheelBrake(i, brake);
 
     // Rear grip from slip angle and handbrake.
-    if (c.handbrake) this.handbrakeReleasedFor = 0;
+    const handbrake = c.handbrake && !locked;
+    if (handbrake) this.handbrakeReleasedFor = 0;
     else this.handbrakeReleasedFor += dt;
     const slip = Math.abs(forward) > 2 ? Math.atan2(Math.abs(lateral), Math.abs(forward)) : 0;
-    const rearGrip = rearGripScale(slip) * handbrakeGrip(c.handbrake, this.handbrakeReleasedFor);
+    const rearGrip = rearGripScale(slip) * handbrakeGrip(handbrake, this.handbrakeReleasedFor);
     vc.setWheelSideFrictionStiffness(2, rearGrip);
     vc.setWheelSideFrictionStiffness(3, rearGrip);
-    if (c.handbrake) {
+    if (handbrake) {
       vc.setWheelBrake(2, Math.max(brake, HANDLING.maxBrake * 0.5));
       vc.setWheelBrake(3, Math.max(brake, HANDLING.maxBrake * 0.5));
     }
@@ -206,7 +216,7 @@ export class PlayerCar {
     const w = body.angvel(this.sw);
     const yaw = w.x * ux + w.y * uy + w.z * uz;
     const limit = yawRateLimit(forward);
-    if (Math.abs(yaw) > limit && grounded > 0) {
+    if (!locked && Math.abs(yaw) > limit && grounded > 0) {
       const excess = yaw - Math.sign(yaw) * limit;
       body.setAngvel({ x: w.x - excess * ux, y: w.y - excess * uy, z: w.z - excess * uz }, true);
     }

@@ -7,15 +7,27 @@
 // Multiplayer hooks: restartRun(seed, slot) starts a shared run; setClockFrozen holds the clock during
 // the countdown; syncRunTime keeps run time on the shared server clock (so every player's traffic
 // matches); setPaused brakes the car and makes it a ghost while the tab is hidden or offline.
+//
+// P4: the crash detector (snapshot.crash / hardHit; the car becomes a wreck), the ragdoll pool
+// (ejectOccupants, releaseRagdoll, setRagdollCap, setFollowedRagdoll; snapshot.ragdolls), viewers hosting
+// ragdolls without a car (hostRagdolls, stepRagdolls), and traffic claims (snapshot.newHits, applyClaim).
+//
+// Coordinates: snapshot poses (car, wrecks, ragdolls) are physics coordinates (world minus
+// snapshot.originZ); crash reports, hit states and ejectOccupants' crash are world coordinates.
+// The bodies remember the origin they were placed at: if something else moves physics.originZ (the
+// game's view origin while watching), the next call here moves every body to match before using it.
 import { hashInts } from '../core/prng';
 import { smoothSteer } from '../input/steering';
-import { RESUME_GHOST_MS, RUN_START_Z, spawnSlot } from '../net/protocol';
-import { PHYSICS_DT, PhysicsWorld } from '../physics/physics';
+import { CRASH_DETECT_GRACE_MS, RESUME_GHOST_MS, RUN_START_Z, spawnSlot, type CrashReport } from '../net/protocol';
+import { PHYSICS_DT, PhysicsWorld, type RAPIER } from '../physics/physics';
+import { RagdollPool } from '../physics/ragdoll';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
+import { CrashDetector } from '../vehicle/crashDetector';
 import { PlayerCar, type DriveControls } from '../vehicle/playerCar';
+import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
 import { Road, ROAD } from '../world/road';
-import { copyPose, createSnapshot, newPose, type SimSnapshot } from './snapshot';
+import { copyPose, createSnapshot, newBodyState, newPose, type CrashState, type SimSnapshot } from './snapshot';
 
 /** Rebase the floating origin whenever the car is this far from it. */
 export const REBASE_DISTANCE = 1000;
@@ -59,8 +71,24 @@ export class Simulation {
   readonly road: Road;
   readonly car: PlayerCar;
   readonly traffic: TrafficPhysics;
+  readonly ragdolls: RagdollPool;
   readonly snapshot: SimSnapshot;
   private readonly colliders: ColliderStreamer;
+  private readonly detector = new CrashDetector();
+  private readonly crashState: CrashState = { ...newBodyState(), dx: 0, dy: 0, dz: 1, runMs: 0 };
+  private crashed = false;
+  /** Viewer mode: the own car is disabled and road collision follows hostZ (hostRagdolls). */
+  private hosting = false;
+  private hostZ = 0;
+  /** The floating origin the bodies are actually placed at (physics.originZ may have been moved since). */
+  private bodiesOriginZ = 0;
+  private readonly ejectIds: number[] = [];
+  private readonly sd = { x: 0, y: 0, z: 0 };
+  /** Chassis contact-force events feed the crash detector (ragdoll contacts never count). */
+  private readonly onChassisContact = (ev: RAPIER.TempContactForceEvent, other: number): void => {
+    if (this.ragdolls.isRagdollCollider(other)) return;
+    this.detector.contact(ev.maxForceDirection(this.sd).y);
+  };
   /** Seconds since the run started (the clock shared traffic is evaluated on). */
   runTime = 0;
   trafficSeed: number;
@@ -93,22 +121,25 @@ export class Simulation {
     this.colliders.update(START_Z);
     this.car = new PlayerCar(this.physics, pos, rot);
     this.traffic = new TrafficPhysics(this.physics, this.road);
+    this.ragdolls = new RagdollPool(this.physics, this.road);
     this.trafficSeed = hashInts(seed, 0);
     this.snapshot = createSnapshot(this.traffic.removedIds);
     this.fillSnapshot();
   }
 
-  /** Car's world z (physics z plus the floating origin). */
+  /** Car's world z (physics z plus the floating origin its body is placed at). */
   worldZ(): number {
-    return this.car.currPos.z + this.physics.originZ;
+    return this.car.currPos.z + this.bodiesOriginZ;
   }
 
   /**
-   * Keep road collision around the car. Builds at most one chunk per call so the cost is spread
-   * across frames; step() also calls it, so a caller that only steps stays covered.
+   * Keep road collision around the car (around the hosted point while hosting ragdolls). Builds at most
+   * one chunk per call so the cost is spread across frames; step() also calls it, so a caller that only
+   * steps stays covered.
    */
   maintain(): void {
-    this.colliders.update(this.worldZ(), 1);
+    this.syncBodiesToOrigin();
+    this.colliders.update(this.hosting ? this.hostZ : this.worldZ(), 1);
   }
 
   /** Countdown: while frozen, steps do not advance the run clock and the car is held. */
@@ -160,6 +191,7 @@ export class Simulation {
       this.ghostSteps = RESUME_GHOST_STEPS;
       const missed = pausedForSeconds - this.pausedSteps * PHYSICS_DT;
       if (missed > 0) this.brakeInstantly(MISSED_PAUSE_DECEL * missed);
+      this.detector.reset(); // the braking above is not an impact
     }
     this.updateGhost();
     this.snapshot.paused = paused;
@@ -172,10 +204,18 @@ export class Simulation {
    * next raycasts looking at stale collider positions, and the wheels would miss the road for a step.
    */
   step(input: SimInput): void {
+    this.leaveHosting();
     this.maintain();
     const t0 = performance.now();
     const c = this.controls;
-    if (this.clockFrozen || this.paused) {
+    this.snapshot.hardHit = 0;
+    if (this.crashed) {
+      // Wreck: controls ignored, brakes locked (PlayerCar.locked), still dynamic.
+      c.throttle = 0;
+      c.brake = 1;
+      c.handbrake = false;
+      c.steer = smoothSteer(c.steer, 0, PHYSICS_DT, this.car.speed);
+    } else if (this.clockFrozen || this.paused) {
       // Held: brake while moving; below 1 m/s use the handbrake instead, because pressing brake that
       // slowly means reverse in this car. The car's own hold-still brake does the rest.
       c.throttle = 0;
@@ -201,20 +241,109 @@ export class Simulation {
       this.physics.originZ += shift;
       this.car.shiftZ(-shift);
       this.traffic.shiftZ(-shift);
+      this.ragdolls.shiftZ(-shift);
       this.colliders.rebase();
+      this.bodiesOriginZ = this.physics.originZ;
       this.lastShift = shift;
       this.snapshot.pendingShift += shift;
     }
+    this.ragdolls.preStep();
     this.physics.step();
     this.car.postPhysics();
-    this.traffic.postStep(this.car.chassis);
+    this.traffic.postStep(this.car.chassis, this.onChassisContact);
+    this.ragdolls.postStep();
     this.runTime = tNext;
     this.tick = (this.tick + 1) & 0xffff;
     if (this.paused) this.pausedSteps++;
     else if (this.ghostSteps > 0) this.ghostSteps--;
     this.updateGhost();
+    this.detect();
     this.lastStepMs = performance.now() - t0;
     this.fillSnapshot();
+  }
+
+  /**
+   * Spawn one ragdoll per seat (`seats[i]` = occupant i's seat, 0 = driver..3) posed in the seats of the
+   * car as it was at `crash` (world coordinates, e.g. snapshot.crash or a crash event's state), every
+   * part launched with ejectLaunch(seed, seat, crash). Works for the own car and for remote ones,
+   * wherever road collision exists: if there is none at crash.pz, nothing spawns. Over the cap, the oldest
+   * unfollowed ragdoll is recycled; occupants that still don't fit are skipped. Returns the ids for a
+   * prefix of `seats` (ids[i] is seats[i]'s ragdoll), in `out` if given, else in an array reused by the
+   * next call (copy it to keep it). Allocates nothing in the physics world.
+   */
+  ejectOccupants(crash: CrashReport, seed: number, seats: readonly number[], out: number[] = this.ejectIds): number[] {
+    this.syncBodiesToOrigin();
+    out.length = 0;
+    if (this.colliders.covers(crash.pz)) this.ragdolls.eject(crash, seed, seats, out);
+    this.snapshot.ragdollCount = this.ragdolls.fill(this.snapshot.ragdolls);
+    return out;
+  }
+
+  /** Remove a ragdoll now (no-op for an unknown or already recycled id). */
+  releaseRagdoll(id: number): void {
+    if (this.ragdolls.release(id)) this.snapshot.ragdollCount = this.ragdolls.fill(this.snapshot.ragdolls);
+  }
+
+  /** At most n ragdolls (Low tier 4, others 8); extra ones are released at once, oldest unfollowed first. */
+  setRagdollCap(n: number): void {
+    this.ragdolls.setCap(n);
+    this.snapshot.ragdollCount = this.ragdolls.fill(this.snapshot.ragdolls);
+  }
+
+  /** The ragdoll a camera follows (-1: none): it is never recycled to make room. */
+  setFollowedRagdoll(id: number): void {
+    this.ragdolls.followed = id;
+  }
+
+  /**
+   * Someone else claimed traffic car `id` (P4): it leaves this client's schedule for the rest of the run
+   * (snapshot.removedIds) and its body, if it has one (even a local wreck), is released.
+   */
+  applyClaim(id: number): void {
+    this.traffic.claim(id);
+    this.fillSnapshot();
+  }
+
+  /**
+   * Viewers (riders and spectators run no car physics): keep ragdolls simulated around world z
+   * `worldZ` (the watched car). Disables the own car and releases traffic bodies (viewers draw traffic
+   * from the schedule), moves the floating origin when worldZ is REBASE_DISTANCE or more from it (then
+   * snapshot.pendingShift grows, like a rebase in step(): follow it with takeShift), and builds road
+   * collision around worldZ (the whole window on the first call or after a jump, then one chunk a
+   * call). Call it every frame while viewing, after any change the game makes to the view origin, and
+   * stepRagdolls() for each physics step.
+   * step(), restartRun() and restoreCar() end hosting (the car comes back where it was).
+   */
+  hostRagdolls(worldZ: number): void {
+    if (!Number.isFinite(worldZ)) return;
+    this.syncBodiesToOrigin();
+    // First call, or the watched point jumped: build the whole window now, so a crash a few metres
+    // behind the watched car (its pre-impact pose) already has road under it. Otherwise one chunk a call.
+    const jump = !this.hosting || Math.abs(worldZ - this.hostZ) > CHUNK.length;
+    this.enterHosting();
+    this.hostZ = worldZ;
+    if (Math.abs(worldZ - this.physics.originZ) >= REBASE_DISTANCE) {
+      const origin = Math.trunc(worldZ / REBASE_DISTANCE) * REBASE_DISTANCE;
+      const shift = origin - this.physics.originZ;
+      this.physics.originZ = origin;
+      this.shiftBodies(-shift);
+      this.snapshot.pendingShift += shift;
+    }
+    this.colliders.update(worldZ, jump ? Infinity : 1);
+    this.snapshot.originZ = this.physics.originZ;
+  }
+
+  /** One physics step for ragdolls only (viewers; the own car is disabled, see hostRagdolls). */
+  stepRagdolls(): void {
+    this.syncBodiesToOrigin();
+    this.enterHosting();
+    const t0 = performance.now();
+    this.ragdolls.preStep();
+    this.physics.step();
+    this.ragdolls.postStep();
+    this.lastStepMs = performance.now() - t0;
+    this.snapshot.originZ = this.physics.originZ;
+    this.snapshot.ragdollCount = this.ragdolls.fill(this.snapshot.ragdolls);
   }
 
   /** The renderer calls this once per frame to follow origin shifts; returns and clears the total. */
@@ -241,11 +370,17 @@ export class Simulation {
     vx: number; vy: number; vz: number; wx: number; wy: number; wz: number;
   }): void {
     if (![s.px, s.py, s.pz, s.qx, s.qy, s.qz, s.qw].every(Number.isFinite)) return;
+    this.syncBodiesToOrigin();
+    this.leaveHosting();
     const origin = Math.trunc(s.pz / REBASE_DISTANCE) * REBASE_DISTANCE;
     const delta = origin - this.physics.originZ;
-    if (delta !== 0) this.traffic.shiftZ(-delta);
+    if (delta !== 0) {
+      this.traffic.shiftZ(-delta);
+      this.ragdolls.shiftZ(-delta);
+    }
     this.traffic.resetBubble();
     this.physics.originZ = origin;
+    this.bodiesOriginZ = origin;
     this.colliders.rebase();
     this.colliders.update(s.pz);
     const n = Math.hypot(s.qx, s.qy, s.qz, s.qw) || 1;
@@ -253,14 +388,19 @@ export class Simulation {
     const fin = (v: number) => (Number.isFinite(v) ? v : 0);
     this.car.body.setLinvel({ x: fin(s.vx), y: fin(s.vy), z: fin(s.vz) }, true);
     this.car.body.setAngvel({ x: fin(s.wx), y: fin(s.wy), z: fin(s.wz) }, true);
+    this.detector.reset();
     this.snapshot.pendingShift = 0;
     this.fillSnapshot();
   }
 
   /** Start a run with a given traffic seed from spawn slot 0..7 (multiplayer: from the server's run). */
   restartRun(trafficSeed: number, slot: number): void {
+    this.leaveHosting();
     this.traffic.clear();
+    this.ragdolls.releaseAll();
+    this.ragdolls.followed = -1;
     this.physics.originZ = 0;
+    this.bodiesOriginZ = 0;
     this.colliders.rebase();
     this.colliders.update(START_Z);
     const { pos, rot } = this.startPose(slot);
@@ -272,14 +412,76 @@ export class Simulation {
     this.paused = false;
     this.ghostSteps = 0;
     this.pausedSteps = 0;
+    this.crashed = false;
+    this.car.locked = false;
+    this.detector.reset();
     this.updateGhost();
     this.snapshot.paused = false;
     this.snapshot.pendingShift = 0;
+    this.snapshot.crash = null;
+    this.snapshot.hardHit = 0;
     this.fillSnapshot();
   }
 
   dispose(): void {
     this.physics.dispose();
+  }
+
+  /** Crash detection after a step: feed the detector the car's state and act on its verdict. */
+  private detect(): void {
+    const car = this.car;
+    const t = car.currPos, q = car.currRot;
+    const v = car.body.linvel(this.sv);
+    const vx = v.x, vy = v.y, vz = v.z;
+    const w = car.body.angvel(this.sv);
+    this.detector.push(t.x, t.y, t.z + this.physics.originZ, q.x, q.y, q.z, q.w, vx, vy, vz, w.x, w.y, w.z);
+    const enabled = !this.crashed && !this.paused && !this.ghost && !this.clockFrozen
+      && this.runTime * 1000 >= CRASH_DETECT_GRACE_MS;
+    const upDot = 1 - 2 * (q.x * q.x + q.z * q.z);
+    const verdict = this.detector.evaluate(enabled, upDot, car.airborneSeconds);
+    if (verdict === 'crash') {
+      const r = this.detector.report, out = this.crashState;
+      out.px = r.px; out.py = r.py; out.pz = r.pz;
+      out.qx = r.qx; out.qy = r.qy; out.qz = r.qz; out.qw = r.qw;
+      out.vx = r.vx; out.vy = r.vy; out.vz = r.vz;
+      out.wx = r.wx; out.wy = r.wy; out.wz = r.wz;
+      out.dx = r.dx; out.dy = r.dy; out.dz = r.dz;
+      out.runMs = Math.round(this.runTime * 1000);
+      this.crashed = true;
+      car.locked = true;
+      this.snapshot.crash = out;
+    } else if (verdict === 'hit') {
+      this.snapshot.hardHit = this.detector.dv;
+    }
+  }
+
+  /** Move every body (car, traffic, ragdolls) and the road colliders by dz after an origin change. */
+  private shiftBodies(dz: number): void {
+    this.car.shiftZ(dz);
+    this.traffic.shiftZ(dz);
+    this.ragdolls.shiftZ(dz);
+    this.colliders.rebase();
+    this.bodiesOriginZ = this.physics.originZ;
+  }
+
+  /** If physics.originZ was moved without the bodies (the game's view origin), move them to match. */
+  private syncBodiesToOrigin(): void {
+    const d = this.physics.originZ - this.bodiesOriginZ;
+    if (d !== 0) this.shiftBodies(-d);
+  }
+
+  private enterHosting(): void {
+    if (this.hosting) return;
+    this.hosting = true;
+    this.hostZ = this.worldZ();
+    this.car.body.setEnabled(false);
+    this.traffic.releaseBodies();
+  }
+
+  private leaveHosting(): void {
+    if (!this.hosting) return;
+    this.hosting = false;
+    this.car.body.setEnabled(true);
   }
 
   /** Take `dv` m/s off the car's speed at once (linear and angular velocity scaled alike). */
@@ -355,6 +557,15 @@ export class Simulation {
       n++;
     }
     s.wreckCount = n;
+    const hits = this.traffic.newHits;
+    const nh = this.traffic.newHitCount;
+    for (let i = 0; i < nh; i++) {
+      const out = s.newHits[i] ?? (s.newHits[i] = { id: 0, state: newBodyState() });
+      out.id = hits[i].id;
+      Object.assign(out.state, hits[i].state);
+    }
+    s.newHitCount = nh;
+    s.ragdollCount = this.ragdolls.fill(s.ragdolls);
   }
 
   private startPose(slot: number): { pos: { x: number; y: number; z: number }; rot: { x: number; y: number; z: number; w: number } } {
