@@ -1409,6 +1409,7 @@ export class Room<S> {
       slot = st.players.indexOf(null);
       if (slot < 0) return this.reject(c, 'ROOM_FULL');
       st.joinCount++;
+      st.outcomes[slot] = null; // a result of whoever held this slot earlier in the run is not theirs
       st.players[slot] = {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
         disconnectedAt: null, ready: false, restart: false, status: st.phase === 'running' ? 'waiting' : 'lobby',
@@ -1622,11 +1623,13 @@ export class Room<S> {
     }
     if (seats === 0) {
       if (st.emptySince === null) {
-        // Empty: forget the build and any run, so the next first joiner sets them afresh.
+        // Empty: forget the build, any run and its results, so the next first joiner starts afresh.
         st.emptySince = this.now;
         st.build = null;
         st.phase = 'lobby';
         st.run = null;
+        st.outcomes.fill(null);
+        st.results = null;
         this.touch(SAVE_NOW);
       }
       return;
@@ -1723,12 +1726,34 @@ export class Room<S> {
    * is back on their standing (lobby) role and seat.
    */
   private toLobby(st: RoomState): void {
+    st.results = this.buildResults(st);
     this.resetToLobby(st);
     this.attachAll(st); // carries the ended-run id: the coalesced save survives a wake
     this.touch(SAVE_SOON);
   }
 
-  /** The lobby state after a run: also applied on a wake that finds an ended run still running. */
+  /**
+   * P4: the ended run's results, one per driver who went out in it (every driver who drove: nobody is
+   * left on the road), longest distance first (then by slot); null if none. Saved with the run end's
+   * coalesced save. A slot taken by a newcomer lost its result at the join; a player still in their
+   * slot shows their current nickname.
+   */
+  private buildResults(st: RoomState): RunResult[] | null {
+    const list: RunResult[] = [];
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const r = st.outcomes[i];
+      if (r === null) continue;
+      const nickname = st.players[i]?.nickname ?? r.nickname;
+      list.push({ id: i, nickname, distance: r.distance, timeMs: r.timeMs, outcome: r.outcome });
+    }
+    list.sort((x, y) => y.distance - x.distance || x.id - y.id);
+    return list.length > 0 ? list : null;
+  }
+
+  /**
+   * The lobby state after a run: also applied on a wake that finds an ended run still running (its
+   * results were never saved: the room shows none rather than a partial list).
+   */
   private resetToLobby(st: RoomState): void {
     if (st.run !== null && st.run.runId > this.endedRun) this.endedRun = st.run.runId;
     st.phase = 'lobby';
@@ -1769,12 +1794,19 @@ export class Room<S> {
         role: p.role, seat: p.seat === null ? null : { car: p.seat.car, seat: p.seat.seat }, hazards: this.hazards[i],
       });
     }
-    return {
+    const snap: RoomSnapshot = {
       code: st.code,
       phase: st.phase,
       players,
       run: st.run === null ? null : { runId: st.run.runId, seed: st.run.seed, t0: st.run.t0 },
       build: st.build ?? '',
     };
+    // P4: only while there are results (the protocol allows the field to be absent).
+    if (st.results !== null) {
+      snap.results = st.results.map((r) => ({
+        id: r.id, nickname: r.nickname, distance: r.distance, timeMs: r.timeMs, outcome: r.outcome,
+      }));
+    }
+    return snap;
   }
 }
