@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  initialLobbyState, lobbyReducer, lobbyView, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
+  initialLobbyState, isRunScreen, lobbyReducer, lobbyView, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
   roleText, runToStart, SEAT_NAMES, viewModeOf, type LobbyAction, type LobbyState,
 } from '../../src/ui/lobbyState';
 import { BUILD_ID, MAX_PLAYERS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
@@ -290,6 +290,11 @@ describe('roles and seats (P3)', () => {
   it('ignores events in the reducer (the session plays them; no re-render)', () => {
     const s = apply(welcome(room()));
     expect(lobbyReducer(s, { type: 'message', msg: { t: 'event', kind: 'horn', car: 0, by: 0, at: 5 } })).toBe(s);
+  });
+
+  it('gives every player in a run the run screen (HUD and run menu), the lobby panel otherwise', () => {
+    expect(['run', 'out', 'waiting'].every((s) => isRunScreen(s as never))).toBe(true);
+    expect(['lobby', 'connecting', 'error'].some((s) => isRunScreen(s as never))).toBe(false);
   });
 
   it('shows the run screen to riders and spectators', () => {
