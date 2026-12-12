@@ -11,12 +11,12 @@
 import {
   CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
   MAX_CAR_STATES_PER_SECOND, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS,
-  MAX_REPORTED_COORD, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z, SEAT_HOLD_MS,
+  MAX_CLAIMS_PER_RUN, MAX_REPORTED_COORD, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z, SEAT_HOLD_MS,
   START_DELAY_MS, AWAY_AFTER_MS, isBodyState, isBuild, isClientId, isCrashReport, pickBodyState, pickCrashReport,
   sanitizeNickname, spawnSlot,
 } from '../src/net/protocol';
 import type {
-  ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase, RoomSnapshot,
+  BodyState, ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase, RoomSnapshot,
   RunInfo, RunOutcome, RunResult, SeatRef,
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
@@ -95,6 +95,15 @@ export const RECONNECT_CLOSE_CODE = 4000;
 export const RUN_TIME_LEAD_MS = 2000;
 /** Largest run time in an event (the client's validator rejects more), ms. */
 export const MAX_EVENT_RUN_MS = 1e9;
+/**
+ * P4 claims, per socket: a token bucket of CLAIMS_PER_SECOND (burst CLAIM_BURST); extra claims are
+ * dropped. A window with more than CLAIM_ABUSE_DROPS drops is a strike, ABUSE_STRIKES in a row close
+ * the socket: claiming at twice the rate (the control bucket lets at most 10 a second through),
+ * sustained. A pile-up's one-off burst is only throttled.
+ */
+export const CLAIMS_PER_SECOND = 5;
+export const CLAIM_BURST = 5;
+const CLAIM_ABUSE_DROPS = 4;
 /** Result bounds (the client's validator rejects a snapshot with anything outside them). */
 export const MAX_RESULT_DISTANCE = MAX_REPORTED_COORD;
 export const MAX_RESULT_TIME_MS = 1e9;
@@ -515,6 +524,8 @@ interface Conn<S> {
   head: RateLimiter;
   /** State-changing controls (ready, restart, pause; role, leaveCar, hazards). */
   act: RateLimiter;
+  /** Traffic claims (P4): dropped beyond CLAIMS_PER_SECOND; a sustained flood closes the socket. */
+  claim: RateLimiter;
   /** Time of the last horn honk relayed from this socket. */
   hornAt: number;
 }
@@ -563,6 +574,11 @@ export class Room<S> {
   private readonly lastCar = new Uint8Array(MAX_PLAYERS * CAR_STATE_BYTES);
   /** Per slot: 1 when lastCar holds a frame of the current run for a car still on the road. */
   private readonly hasLastCar = new Uint8Array(MAX_PLAYERS);
+  /**
+   * P4: traffic ids claimed this run (at most MAX_CLAIMS_PER_RUN). In memory only, never saved: a wake
+   * forgets them, and a later claim for a forgotten id is relayed again.
+   */
+  private readonly claimed = new Set<number>();
 
   /**
    * Loads the room from storage. After a hibernation wake, pass the open sockets with their
@@ -806,6 +822,7 @@ export class Room<S> {
       // the one-window burst a stalled connection releases.
       head: new RateLimiter(MAX_HEAD_STATES_PER_SECOND, HEAD_STATE_BURST, this.now, true, HEAD_ABUSE_DROPS, Infinity),
       act: new RateLimiter(STATE_CHANGES_PER_SECOND, STATE_CHANGE_BURST, this.now, true, STATE_ABUSE_DROPS),
+      claim: new RateLimiter(CLAIMS_PER_SECOND, CLAIM_BURST, this.now, true, CLAIM_ABUSE_DROPS),
       hornAt: -Infinity,
     };
     this.conns.push(c);
@@ -1056,14 +1073,14 @@ export class Room<S> {
     if (msg.t === 'horn') return this.horn(c, st, p);
     if (msg.t === 'hazards') return this.setHazards(c, st, p, msg.on);
     if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state);
+    if (msg.t === 'claim') return this.claim(c, st, p, msg.id, msg.runMs, msg.state);
     // State-changing controls. A no-op costs nothing; anything else draws on the tight bucket.
     const running = st.phase === 'running';
     const counting = running && st.run !== null && this.now >= st.run.t0; // no restarts in the countdown
     let effective: boolean;
     if (msg.t === 'ready') effective = (!running && p.ready !== msg.ready) || p.away;
     else if (msg.t === 'restart') effective = counting && (p.restart !== msg.press || p.away);
-    else if (msg.t === 'pause') effective = p.hidden !== msg.paused || (!msg.paused && p.away);
-    else return; // claim: next slice
+    else effective = p.hidden !== msg.paused || (!msg.paused && p.away);
     if (!effective || !this.spend(c)) return;
     switch (msg.t) {
       case 'ready':
@@ -1269,6 +1286,27 @@ export class Room<S> {
     this.goOut(st, c.slot, p, SAVE_SOON, 'crashed', this.now);
     this.active(c, p);
     this.settle();
+  }
+
+  /**
+   * P4: the sender's car hit scheduled traffic car `id`. Takes a claim token first (floods of any kind
+   * are counted), then: from a driver on the road, with a run time inside runTime()'s window, the
+   * first claim for an id this run wins, at most MAX_CLAIMS_PER_RUN a run; anything else is ignored.
+   * Everyone (the claimer too) gets the event. Nothing visible in the snapshot changes and nothing is
+   * saved: no touch(), no attachment.
+   */
+  private claim(c: Conn<S>, st: RoomState, p: PlayerRecord, id: number, reported: number, state: BodyState): void {
+    const r = c.claim.take(this.now);
+    if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
+    if (r !== TAKE_OK) return;
+    const run = st.run;
+    if (st.phase !== 'running' || run === null) return;
+    if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
+    const ms = this.runTime(run, reported);
+    if (ms < 0 || this.claimed.size >= MAX_CLAIMS_PER_RUN || this.claimed.has(id)) return;
+    this.claimed.add(id);
+    // `state` is the parser's copy: exactly the BodyState fields.
+    this.broadcast(JSON.stringify({ t: 'event', kind: 'claim', id, by: c.slot, at: this.now, runMs: ms, state }));
   }
 
   /** Hazard lights of the car the sender is in: broadcast in the room snapshot, never saved. */
@@ -1673,6 +1711,7 @@ export class Room<S> {
     }
     this.hazards.fill(false);
     this.hasLastCar.fill(0);
+    this.claimed.clear();
     st.outcomes.fill(null);
     st.results = null;
     this.attachAll(st);
@@ -1696,6 +1735,7 @@ export class Room<S> {
     st.run = null;
     this.hazards.fill(false);
     this.hasLastCar.fill(0);
+    this.claimed.clear();
     st.outcomes.fill(null);
     for (const p of st.players) {
       if (p === null) continue;

@@ -2,11 +2,11 @@
 // claims (first claim per id per run wins, never stored) and run results. Abuse cases first: every
 // client frame is hostile until validated.
 import { describe, expect, it } from 'vitest';
-import { SAVE_COALESCE_MS, parseClientMessage } from '../../server/room';
+import { CLAIM_BURST, CLAIMS_PER_SECOND, SAVE_COALESCE_MS, parseClientMessage } from '../../server/room';
 import { ejectSeed } from '../../src/game/eject';
 import {
-  CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, MAX_TRAFFIC_ID, type BodyState, type CrashReport, type PlayerRole,
-  type SeatRef,
+  CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, MAX_CLAIMS_PER_RUN, MAX_TRAFFIC_ID, type BodyState, type CrashReport,
+  type PlayerRole, type SeatRef,
 } from '../../src/net/protocol';
 import { Harness, Sock, expectClosed } from './harness';
 
@@ -433,5 +433,182 @@ describe('crash', () => {
     expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0, occupants: [0, 1], seats: [0, 1] });
     expect(indexOf(b, 'event')).toBeLessThan(indexOf(b, 'room'));
     expect(h.room.snapshot()?.phase).toBe('lobby');
+  });
+});
+
+// ------------------------------------------------------------------ abuse: claims
+
+function claimEvents(s: Sock) {
+  return s.all('event').filter((e) => e.kind === 'claim');
+}
+
+describe('abuse: claims', () => {
+  it('ignored from a passenger, a spectator, a waiting or out player, and in the lobby', () => {
+    const h = new Harness();
+    const [a, b, c, d, e] = lobby(h, 5);
+    h.send(a, claim(1, 0)); // lobby
+    pick(h, c, 'passenger', seat(0, 1));
+    pick(h, d, 'spectator');
+    readyAll(h, [a, b, c, d, e]);
+    const w = h.join('w'); // waiting
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100], [e, 100]]);
+    h.send(e, { t: 'leaveCar' }); // out
+    for (const s of [a, b, c, d, e, w]) s.clear();
+    const before = h.room.snapshot();
+    for (const s of [c, d, e, w]) h.send(s, claim(2, runMs(h)));
+    for (const s of [a, b, c, d, e, w]) {
+      expect(claimEvents(s)).toHaveLength(0);
+      expect(s.all('error')).toHaveLength(0);
+    }
+    expect(h.room.snapshot()).toEqual(before);
+  });
+
+  it.each([
+    ['-1', (_t: number) => -1],
+    ['now - t0 + 2001', (t: number) => t + 2001],
+    ['2^53', (_t: number) => 2 ** 53],
+  ])('ignored with a run time of %s; the id stays claimable', (_what, at) => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.send(a, claim(9, at(runMs(h))));
+    expect(claimEvents(b)).toHaveLength(0);
+    h.send(a, claim(9, runMs(h)));
+    expect(claimEvents(b)).toHaveLength(1);
+  });
+
+  it('the first claim for an id wins; later ones (anyone\'s, the winner\'s too) are ignored', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100], [c, 100]]);
+    h.send(b, claim(7, runMs(h)));
+    h.send(a, claim(7, runMs(h)));
+    h.send(b, claim(7, runMs(h)));
+    h.send(c, claim(7, runMs(h), { ...BODY, px: -3 }));
+    for (const s of [a, b, c]) expect(claimEvents(s)).toEqual([expect.objectContaining({ id: 7, by: 1 })]);
+  });
+
+  it('a burst of 100 claims at once: 5 relayed (the claim bucket), never closed', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    for (let i = 0; i < 100; i++) h.send(a, claim(1000 + i, runMs(h)));
+    expect(claimEvents(b)).toHaveLength(CLAIM_BURST);
+    expect(a.closed).toBeNull();
+  });
+
+  it(`8 claims a second for 10 s: throttled to about ${CLAIMS_PER_SECOND} a second, never closed`, () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    for (let i = 0; i < 80; i++) {
+      driveAt(h, 100, [[a, 100], [b, 100]]); // whole 50 ms steps only
+      h.advance(25);
+      h.send(a, claim(i, runMs(h)));
+    }
+    const n = claimEvents(b).length;
+    expect(n).toBeGreaterThanOrEqual(CLAIMS_PER_SECOND * 10);
+    expect(n).toBeLessThanOrEqual(CLAIM_BURST + CLAIMS_PER_SECOND * 10 + 1);
+    expect(a.closed).toBeNull();
+  });
+
+  it('a sustained claim flood (20 a second) is closed with RATE_LIMITED within a few seconds', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    const t0 = h.t;
+    for (let i = 0; i < 400 && !a.closed; i++) {
+      driveAt(h, 50, [[b, 100]]);
+      h.send(a, claim(i, runMs(h)));
+    }
+    expectClosed(a, 'RATE_LIMITED');
+    expect(h.t - t0).toBeLessThanOrEqual(5000);
+    expect(b.closed).toBeNull();
+  });
+
+  it(`at most ${MAX_CLAIMS_PER_RUN} claims a run; later ids are ignored; the next run starts afresh`, () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    let id = 0;
+    while (id < 300) {
+      driveAt(h, 250, [[a, 100], [b, 100]]);
+      h.send(a, claim(id++, runMs(h)));
+      h.send(b, claim(id++, runMs(h)));
+    }
+    expect(claimEvents(a)).toHaveLength(MAX_CLAIMS_PER_RUN);
+    expect(claimEvents(b)).toHaveLength(MAX_CLAIMS_PER_RUN);
+    expect(claimEvents(b).map((e) => e.id)).toEqual(Array.from({ length: MAX_CLAIMS_PER_RUN }, (_, i) => i));
+    expect(a.closed).toBeNull();
+    // A restart: a new run, the same ids claimable again.
+    h.toRestartable();
+    for (const s of [a, b]) h.send(s, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(2);
+    h.toT0();
+    driveAt(h, 1000, [[a, 100], [b, 100]]);
+    a.clear();
+    h.send(b, claim(0, runMs(h)));
+    expect(claimEvents(a)).toEqual([expect.objectContaining({ id: 0, by: 1 })]);
+  });
+});
+
+// ------------------------------------------------------------------ claims
+
+describe('claims', () => {
+  it('everyone gets the event: id, by, the server time, an integer run time and only the BodyState fields', () => {
+    const h = new Harness();
+    const [a, b, c, d] = lobby(h, 4);
+    pick(h, c, 'passenger', seat(0, 2));
+    pick(h, d, 'spectator');
+    readyAll(h, [a, b, c, d]);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    for (const s of [a, b, c, d]) s.clear();
+    const at = runMs(h) - 20.4;
+    h.send(b, claim(MAX_TRAFFIC_ID, at, { ...BODY, by: 3, id: 5 }));
+    const ev = { t: 'event', kind: 'claim', id: MAX_TRAFFIC_ID, by: 1, at: h.t, runMs: Math.round(at), state: BODY };
+    for (const s of [a, b, c, d]) expect(s.messages).toEqual([ev]); // no room update: nothing visible changed
+  });
+
+  it('a paused driver can claim; claims during the countdown need a run time inside the window', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.send(a, claim(1, 0)); // 3 s before run time 0: outside the window
+    expect(claimEvents(b)).toHaveLength(0);
+    h.toT0();
+    h.send(a, { t: 'pause', paused: true });
+    h.send(a, claim(1, 0));
+    expect(claimEvents(b)).toEqual([expect.objectContaining({ id: 1, by: 0, runMs: 0 })]);
+  });
+
+  it('claims are never stored, never in the snapshot, and a wake forgets them', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    const before = h.room.snapshot();
+    const w0 = h.writes;
+    const al0 = h.setAlarms;
+    h.send(a, claim(42, runMs(h)));
+    expect(h.room.snapshot()).toEqual(before);
+    driveAt(h, SAVE_COALESCE_MS * 2, [[a, 100], [b, 100]]);
+    expect(h.writes).toBe(w0);
+    expect(h.setAlarms).toBe(al0);
+    h.send(a, { t: 'leaveCar' });
+    driveAt(h, SAVE_COALESCE_MS, [[b, 100]]);
+    expect(h.stored?.players[0]?.status).toBe('out'); // a save happened since the claim
+    expect(JSON.stringify(h.stored)).not.toContain('claim');
+    h.hibernate([a, b]);
+    driveAt(h, 100, [[b, 100]]);
+    b.clear();
+    h.send(b, claim(42, runMs(h)));
+    expect(claimEvents(b)).toHaveLength(1);
   });
 });
