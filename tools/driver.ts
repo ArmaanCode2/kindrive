@@ -243,25 +243,96 @@ export class DriverBrain {
   }
 }
 
+/**
+ * A deliberate crash (Phase 4): 'median' steers across the lanes into the median barrier at
+ * CRASH_SPEED; 'traffic' rear-ends the nearest scheduled car ahead at full throttle (the car it hits is
+ * claimed), and if that impact was not hard enough, goes on into the median MEDIAN_AFTER_RAM_S later.
+ */
+export type CrashKind = 'median' | 'traffic';
+/** Speed held on the way into the median, m/s (at 36 m/s the barrier stops the car dead: Δv over 30 m/s). */
+export const CRASH_SPEED = 36;
+/** Aim point on the median's centre line this far ahead, m (a steep angle: the barrier is hit nearly head-on). */
+const MEDIAN_AIM_AHEAD = 12;
+/** Ram targets: scheduled cars on our side between these distances ahead, m. */
+const RAM_MIN_AHEAD = 6;
+const RAM_MAX_AHEAD = 220;
+/** After the rammed car is hit without a crash, the driver turns into the median this much later, s. */
+export const MEDIAN_AFTER_RAM_S = 1;
+
 /** Drives a Simulation: scans traffic, asks the brain, and steers for the brain's lane. */
 export class BotDriver {
   readonly brain: DriverBrain;
   private readonly gaps = newLaneGaps();
   private readonly cmd = newDriveCommand();
   private readonly pt = { x: 0, y: 0, z: 0 };
+  private crashKind: CrashKind | null = null;
+  private crashSpeed = CRASH_SPEED;
+  /** Traffic id being rammed (-1: none chosen), and seconds since it was hit (NaN: not yet). */
+  private ramId = -1;
+  private sinceRamHit = Number.NaN;
+  private wrecked = false;
 
   constructor(private readonly sim: Simulation, seed: number, lane: number, cruise?: number) {
     this.brain = new DriverBrain(seed, lane, cruise);
   }
 
-  /** New run from `lane` (the spawn slot's lane). */
+  /** New run from `lane` (the spawn slot's lane): ordinary driving again. */
   reset(lane: number): void {
     this.brain.reset(lane);
+    this.crashKind = null;
+    this.ramId = -1;
+    this.sinceRamHit = Number.NaN;
+    this.wrecked = false;
+  }
+
+  /** The deliberate crash under way (null: ordinary driving). */
+  get crashing(): CrashKind | null {
+    return this.crashKind;
+  }
+
+  /** Traffic id of the car being rammed (-1: none). */
+  get ramTarget(): number {
+    return this.ramId;
+  }
+
+  get isWrecked(): boolean {
+    return this.wrecked;
+  }
+
+  /** Crash on purpose (see CrashKind). `speed` is the speed held on the way into the median. */
+  crashInto(kind: CrashKind, speed = CRASH_SPEED): void {
+    this.crashKind = kind;
+    this.crashSpeed = speed;
+    this.ramId = -1;
+    this.sinceRamHit = Number.NaN;
+  }
+
+  /** The car crashed: from now on a wreck (no throttle or steering, brakes locked), as the game's wreck. */
+  wreck(): void {
+    this.wrecked = true;
   }
 
   /** Fill `out` with this step's input (analog steering). */
   control(dt: number, out: SimInput): void {
     const s = this.sim.snapshot;
+    out.handbrake = false;
+    out.analog = true;
+    if (this.wrecked) {
+      out.steer = 0;
+      out.throttle = 0;
+      out.brake = 1;
+      return;
+    }
+    if (this.crashKind === 'traffic' && this.ram(dt, out)) return;
+    if (this.crashKind !== null) {
+      // Into the median: aim at its centre line a little ahead, holding the crash speed.
+      const p = this.sim.road.pointAt(s.carCurr.z + s.originZ + MEDIAN_AIM_AHEAD, 0, this.pt);
+      const c = s.carCurr;
+      out.steer = steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, p.x, p.z - s.originZ, STEER_GAIN);
+      out.throttle = s.speed < this.crashSpeed ? 1 : 0.2;
+      out.brake = 0;
+      return;
+    }
     scanTraffic(this.sim, this.gaps);
     this.brain.update(dt, s.speed, this.gaps, this.cmd);
     const look = clamp(s.speed * 0.8, 12, 30);
@@ -270,7 +341,52 @@ export class BotDriver {
     out.steer = steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, p.x, p.z - s.originZ, STEER_GAIN);
     out.throttle = this.cmd.throttle;
     out.brake = this.cmd.brake;
-    out.handbrake = false;
-    out.analog = true;
+  }
+
+  /**
+   * Rear-end a scheduled car: the slowest lane's nearest car ahead (closing speed is what makes the
+   * impact hard), full throttle, steering at its centre. False when the ram is over (the target was hit
+   * MEDIAN_AFTER_RAM_S ago without a crash): the caller turns into the median instead.
+   */
+  private ram(dt: number, out: SimInput): boolean {
+    const s = this.sim.snapshot;
+    const traffic = this.sim.traffic;
+    if (!Number.isNaN(this.sinceRamHit)) {
+      this.sinceRamHit += dt;
+      if (this.sinceRamHit >= MEDIAN_AFTER_RAM_S) return false;
+    } else if (this.ramId >= 0 && traffic.isDetached(this.ramId)) {
+      this.sinceRamHit = 0;
+    }
+    let target = this.ramId >= 0 ? traffic.entries.get(this.ramId) : undefined;
+    if (Number.isNaN(this.sinceRamHit) && (!target || target.mode === 'hit')) {
+      // Choose (again): slowest lane first, then nearest.
+      target = undefined;
+      this.ramId = -1;
+      let bestSpeed = Infinity, bestDz = Infinity;
+      const myZ = s.carCurr.z;
+      for (const e of traffic.entries.values()) {
+        if (e.mode === 'hit') continue;
+        const lane = LANES[e.laneIndex];
+        const dz = e.curr.z - myZ;
+        if (lane.side !== -1 || dz < RAM_MIN_AHEAD || dz > RAM_MAX_AHEAD) continue;
+        if (lane.velocity < bestSpeed - 0.1 || (lane.velocity < bestSpeed + 0.1 && dz < bestDz)) {
+          bestSpeed = lane.velocity;
+          bestDz = dz;
+          target = e;
+        }
+      }
+      if (target) this.ramId = target.id;
+    }
+    const c = s.carCurr;
+    if (target) {
+      out.steer = steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, target.curr.x, target.curr.z, STEER_GAIN);
+    } else {
+      // Nothing ahead yet: hold the brain's lane at full speed until a car comes into range.
+      const p = this.sim.road.pointAt(c.z + s.originZ + 25, ROAD.laneOffset(this.brain.lane, -1), this.pt);
+      out.steer = steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, p.x, p.z - s.originZ, STEER_GAIN);
+    }
+    out.throttle = 1;
+    out.brake = 0;
+    return true;
   }
 }
