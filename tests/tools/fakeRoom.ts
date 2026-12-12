@@ -7,7 +7,13 @@
 //   from the standing roles; leaveCar; riders made spectators when their driver goes out; horn events;
 //   head-frame relay; each slot's last car state sent after a welcome. `p2Only` switches the Phase 3
 //   rules off, as the server behaves before workstream A: P3 control messages and head frames are
-//   ignored and no car state is kept;
+//   ignored and no car state is kept. A run ends (back to the lobby, everyone's standing role, nobody
+//   ready) when no driver is driving or paused, as the real room's settle() does.
+//   Phase 4 rules of workstream A: `crash` (once per run per driver, driver out, riders spectate, the
+//   crash event with ejectSeed and the occupants in seat order), `claim` (first claim per id per run
+//   wins, MAX_CLAIMS_PER_RUN, 5 a second per socket), and `results` in the snapshot when a run ends
+//   (cleared at the next start). `p3Only`: the server before Phase 4 workstream A, which answers crash
+//   and claim with error BAD_MESSAGE (parseClientMessage's default) and sends no results;
 // - FakeConnection: RoomConnection over the hub, with optional delay, jitter and stalls per direction
 //   (kept in order, like TCP), delivering every car state (and head frame) in ONE reused record
 //   (catches bots that keep it);
@@ -23,11 +29,12 @@ import type {
 import {
   createInterpolatedCarTracker, createPlaybackClock, createRemoteCarTracker, newCarStateRecord, newHeadStateRecord,
 } from '../../src/net/index';
+import { ejectSeed } from '../../src/game/eject';
 import {
-  BUILD_ID, DRIVER_GRACE_MS, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS, PASSENGER_SEATS, PROTOCOL_VERSION, SEAT_HOLD_MS,
-  START_DELAY_MS,
+  BUILD_ID, DRIVER_GRACE_MS, MAX_CLAIMS_PER_RUN, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS,
+  PROTOCOL_VERSION, RUN_START_Z, SEAT_HOLD_MS, START_DELAY_MS, isBodyState, isCrashReport, pickBodyState, pickCrashReport, spawnSlot,
   type ClientMessage, type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type RoomPhase, type RoomSnapshot,
-  type RunInfo, type SeatRef, type ServerMessage,
+  type RunInfo, type RunOutcome, type RunResult, type SeatRef, type ServerMessage,
 } from '../../src/net/protocol';
 import type { BotDeps } from '../../tools/bot';
 import type { ScenarioEnv } from '../../tools/scenario';
@@ -35,6 +42,10 @@ import type { ScenarioEnv } from '../../tools/scenario';
 export const FRAME_MS = 1000 / 60;
 /** Minimum time between two accepted horns of one player (workstream A's rule). */
 export const HORN_SPACING_MS = 300;
+/** Claims accepted per socket per second (workstream A's rule; extra ones are dropped). */
+export const CLAIMS_PER_SECOND = 5;
+/** A crash's run time may be this far ahead of the room's run clock (clock error), ms. */
+export const CRASH_AHEAD_MS = 2000;
 
 /** A WebSocketImpl stand-in that only carries fault options; FakeConnection reads them. */
 export function fakeFaultSocket(faults: FaultOptions): typeof WebSocket {
@@ -59,7 +70,13 @@ interface FakePlayer extends PlayerInfo {
   /** The lobby choice (or a mid-run "drive next run"): every new run starts from it. */
   standingRole: PlayerRole;
   standingSeat: SeatRef | null;
+  /** Claims accepted in the current one-second window, and when it started. */
+  claimCount: number;
+  claimWindow: number;
 }
+
+/** A driver of the current run: when and how they went out (outAt NaN: still in), for the results. */
+interface Drove { outAt: number; outcome: RunOutcome }
 
 /** Has a car in the current run. */
 const inCar = (p: PlayerInfo) => p.status === 'driving' || p.status === 'paused';
@@ -74,6 +91,17 @@ export class FakeHub {
   build = BUILD_ID;
   /** The server before workstream A: role/leaveCar/horn/hazards and head frames ignored, no car states kept. */
   p2Only = false;
+  /** The server before Phase 4 workstream A: crash and claim answered with BAD_MESSAGE, no results. */
+  p3Only = false;
+  /** Results of the run that ended last (null: none, or a run is under way). */
+  results: RunResult[] | null = null;
+  /** Every crash and claim event broadcast. */
+  readonly crashEvents: Extract<ServerMessage, { t: 'event'; kind: 'crash' }>[] = [];
+  readonly claimEvents: Extract<ServerMessage, { t: 'event'; kind: 'claim' }>[] = [];
+  /** Drivers of the current run (results), traffic ids claimed this run, each slot's last relayed z this run. */
+  private readonly drove = new Map<number, Drove>();
+  private readonly claimed = new Set<number>();
+  private readonly lastZ: number[] = new Array<number>(MAX_PLAYERS).fill(Number.NaN);
   readonly players: FakePlayer[] = [];
   /** Car-state frames relayed, by sender slot. */
   readonly relayedFrom: number[] = new Array<number>(MAX_PLAYERS).fill(0);
@@ -125,7 +153,19 @@ export class FakeHub {
       })),
       run: this.run ? { ...this.run } : null,
       build: this.build,
+      ...(this.p4 ? { results: this.results ? this.results.map((r) => ({ ...r })) : null } : {}),
     };
+  }
+
+  /** The Phase 4 rules are on (neither p2Only nor p3Only). */
+  get p4(): boolean {
+    return !this.p2Only && !this.p3Only;
+  }
+
+  /** Send to everyone in the room, each a copy as decoded from the wire. */
+  private toAll(msg: ServerMessage): void {
+    const text = JSON.stringify(msg);
+    for (const p of this.players) p.conn?.deliver(JSON.parse(text) as ServerMessage);
   }
 
   broadcast(): void {
@@ -141,6 +181,10 @@ export class FakeHub {
     this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS };
     this.phase = 'running';
     this.lastCar.fill(null);
+    this.results = null;
+    this.drove.clear();
+    this.claimed.clear();
+    this.lastZ.fill(Number.NaN);
     for (const p of this.players) {
       p.role = p.standingRole;
       p.seat = p.standingSeat ? { ...p.standingSeat } : null;
@@ -150,6 +194,7 @@ export class FakeHub {
       if (p.role === 'driver') {
         p.status = !p.connected ? 'out' : p.hidden ? 'paused' : 'driving';
         if (p.hidden) p.lostAt = this.time;
+        if (p.connected) this.drove.set(p.id, { outAt: Number.NaN, outcome: 'lost' });
       } else if (p.role === 'passenger' && p.seat && this.player(p.seat.car)?.role === 'driver') {
         p.status = 'riding';
       } else {
@@ -181,7 +226,7 @@ export class FakeHub {
         status: this.phase === 'running' ? 'waiting' : 'lobby', leader: !this.players.some((q) => q.leader), away: false,
         role: 'driver', seat: null, hazards: false,
         conn: c, hidden: false, lostAt: 0, hornAt: -Infinity, headCount: 0, headWindow: -Infinity,
-        standingRole: 'driver', standingSeat: null,
+        standingRole: 'driver', standingSeat: null, claimCount: 0, claimWindow: -Infinity,
       };
       this.players.push(p);
       this.players.sort((a, b) => a.id - b.id);
@@ -228,8 +273,14 @@ export class FakeHub {
       case 'leaveCar':
         if (this.p2Only || this.phase !== 'running' || !inCar(p)) return;
         p.status = 'out';
-        this.wentOut(p);
+        this.wentOut(p, 'left');
         break;
+      case 'crash':
+        if (!this.p4) return c.deliver({ t: 'error', code: 'BAD_MESSAGE', message: 'Bad message.' });
+        return this.crash(p, msg);
+      case 'claim':
+        if (!this.p4) return c.deliver({ t: 'error', code: 'BAD_MESSAGE', message: 'Bad message.' });
+        return this.claim(p, msg);
       case 'horn': {
         if (this.p2Only || this.phase !== 'running') return;
         const car = inCar(p) ? p.id : p.status === 'riding' && p.seat ? p.seat.car : -1;
@@ -248,6 +299,85 @@ export class FakeHub {
       }
       default:
         return;
+    }
+    if (this.runOver()) return this.toLobby();
+    this.broadcast();
+  }
+
+  /**
+   * A driver's crash (workstream A): driving or paused, at or after run time 0, runMs in 0..now-t0+2000,
+   * a valid report, once per run. The driver goes out (crashed), the riders spectate, everyone gets the
+   * event (occupants: the driver, then the riders in seat order), then the room.
+   */
+  private crash(p: FakePlayer, msg: Extract<ClientMessage, { t: 'crash' }>): void {
+    const run = this.run;
+    if (this.phase !== 'running' || !run || !inCar(p) || this.time < run.t0) return;
+    const runMs = msg.runMs;
+    if (typeof runMs !== 'number' || !Number.isFinite(runMs) || runMs < 0 || runMs > this.time - run.t0 + CRASH_AHEAD_MS) return;
+    if (!isCrashReport(msg.state)) return;
+    const riders = this.players
+      .filter((q) => q.role === 'passenger' && q.status === 'riding' && q.seat?.car === p.id)
+      .sort((a, b) => a.seat!.seat - b.seat!.seat);
+    const event: ServerMessage = {
+      t: 'event', kind: 'crash', car: p.id, at: this.time, runMs, state: pickCrashReport(msg.state),
+      seed: ejectSeed(run.seed, p.id, runMs), occupants: [p.id, ...riders.map((q) => q.id)], seats: [0, ...riders.map((q) => q.seat!.seat)],
+    };
+    p.status = 'out';
+    this.wentOut(p, 'crashed');
+    this.crashEvents.push(event);
+    this.toAll(event);
+    if (this.runOver()) return this.toLobby();
+    this.broadcast();
+  }
+
+  /** A traffic claim (workstream A): from a driver in a car; the first claim per id per run wins; 5 a second per socket. */
+  private claim(p: FakePlayer, msg: Extract<ClientMessage, { t: 'claim' }>): void {
+    const run = this.run;
+    if (this.phase !== 'running' || !run || !inCar(p)) return;
+    const id = msg.id;
+    if (typeof id !== 'number' || !Number.isInteger(id) || id < 0 || id > MAX_TRAFFIC_ID || !isBodyState(msg.state)) return;
+    if (typeof msg.runMs !== 'number' || !Number.isFinite(msg.runMs)) return;
+    if (this.time - p.claimWindow >= 1000) {
+      p.claimWindow = this.time;
+      p.claimCount = 0;
+    }
+    if (++p.claimCount > CLAIMS_PER_SECOND) return;
+    if (this.claimed.has(id) || this.claimed.size >= MAX_CLAIMS_PER_RUN) return;
+    this.claimed.add(id);
+    const event: ServerMessage = { t: 'event', kind: 'claim', id, by: p.id, at: this.time, runMs: msg.runMs, state: pickBodyState(msg.state) };
+    this.claimEvents.push(event);
+    this.toAll(event);
+  }
+
+  /** A run is over when no driver is driving or paused (the real room's settle()). */
+  private runOver(): boolean {
+    return this.phase === 'running' && !this.players.some(inCar);
+  }
+
+  /** Back to the lobby (the real room's toLobby): standing roles, nobody ready; Phase 4: the run's results. */
+  private toLobby(): void {
+    const run = this.run;
+    if (this.p4 && run) {
+      const results: RunResult[] = [];
+      for (const [id, d] of [...this.drove].sort((a, b) => a[0] - b[0])) {
+        const z = this.lastZ[id];
+        results.push({
+          id, nickname: this.player(id)?.nickname ?? '?',
+          distance: Number.isFinite(z) ? Math.max(0, z - (RUN_START_Z + spawnSlot(id).zOffset)) : 0,
+          timeMs: Number.isFinite(d.outAt) ? d.outAt - run.t0 : this.time - run.t0, outcome: d.outcome,
+        });
+      }
+      this.results = results;
+    }
+    this.phase = 'lobby';
+    this.run = null;
+    this.lastCar.fill(null);
+    for (const p of this.players) {
+      p.role = p.standingRole;
+      p.seat = p.standingSeat ? { ...p.standingSeat } : null;
+      p.status = 'lobby';
+      p.ready = false;
+      p.restart = false;
     }
     this.broadcast();
   }
@@ -271,6 +401,7 @@ export class FakeHub {
       this.broadcast();
     }
     if (!this.p2Only) this.lastCar[p.id] = { ...rec };
+    this.lastZ[p.id] = rec.pz;
     this.relayedFrom[p.id]++;
     if (this.run && !this.firstRelayAt.has(this.run.runId)) this.firstRelayAt.set(this.run.runId, this.time);
     this.relayLog.push({ slot: p.id, runMs: rec.runMs, pz: rec.pz, flags: rec.flags, at: this.time });
@@ -351,8 +482,13 @@ export class FakeHub {
   }
 
   /** A driver lost the car for this run: their stored frame goes and their riders become spectators. */
-  private wentOut(p: FakePlayer): void {
+  private wentOut(p: FakePlayer, outcome: RunOutcome): void {
     this.lastCar[p.id] = null;
+    const d = this.drove.get(p.id);
+    if (d && Number.isNaN(d.outAt)) {
+      d.outAt = this.time;
+      d.outcome = outcome;
+    }
     if (!this.p2Only) this.freePassengers(p, false);
   }
 
@@ -361,7 +497,7 @@ export class FakeHub {
     for (const p of [...this.players]) {
       if (p.status === 'paused' && this.time - p.lostAt >= DRIVER_GRACE_MS) {
         p.status = 'out';
-        this.wentOut(p);
+        this.wentOut(p, 'lost');
         changed = true;
       }
       if (!p.connected && this.time - p.lostAt >= SEAT_HOLD_MS) {
@@ -369,6 +505,7 @@ export class FakeHub {
         changed = true;
       }
     }
+    if (changed && this.runOver()) return this.toLobby();
     if (changed) this.broadcast();
   }
 }
