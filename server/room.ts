@@ -66,17 +66,14 @@ const STATE_ABUSE_DROPS = 2;
  */
 export const SAVE_COALESCE_MS = 20_000;
 /**
- * Run starts (from the lobby or a restart): at most one per gap after the previous start; a start
- * due earlier waits for it (a deadline: the alarm starts it with nobody talking). The gap is
- * RUN_GAP_MS, doubling for each further run in a row that ended (or was restarted) within
- * SHORT_RUN_MS of its run time 0, up to MAX_RUN_GAP_MS; a longer run resets it. Normal play never
- * waits; a script looping ready -> start -> leaveCar costs a start save about once a minute.
+ * Run starts (from the lobby or a restart): at most one per RUN_GAP_MS after the previous start; a
+ * start due earlier waits for it (a deadline: the alarm starts it with nobody talking). A fixed gap,
+ * no backoff: crashing early and everyone restarting is normal play. A script looping ready -> start
+ * -> leaveCar costs about a start save and an alarm per gap (~12 writes a minute per room).
  */
 export const RUN_GAP_MS = 10_000;
 /** Roster and connection saves: the first in this window saves at once, the rest are coalesced. */
 export const CONNECTION_SAVE_WINDOW_MS = SAVE_COALESCE_MS;
-export const MAX_RUN_GAP_MS = 60_000;
-export const SHORT_RUN_MS = 30_000;
 /**
  * A driver whose car-state frames stop for this long while its socket stays open (half-open
  * connection, dead game loop) is treated as dropped: paused, with the grace counted from its last
@@ -165,8 +162,6 @@ export interface RoomState {
   emptySince: number | null;
   /** When the last run started (null: none yet). Saved with the start. */
   lastStartAt: number | null;
-  /** Runs in a row that ended within SHORT_RUN_MS of their run time 0 (sets the gap before a start). */
-  shortRuns: number;
 }
 
 /** Per-socket identity, kept with the socket across hibernation. slot -1: no hello yet. */
@@ -516,8 +511,6 @@ export class Room<S> {
   private silenceAt = 0;
   /** A run start waiting for the gap (ms since epoch), or null. Recomputed by settle(). */
   private startDue: number | null = null;
-  /** The run whose end was last counted for the gap (so a run is counted once). */
-  private notedRun = 0;
   /** The id of the last run that ended; written into every attachment. */
   private endedRun = 0;
   /** The wake found a run end that storage did not have yet. */
@@ -543,7 +536,6 @@ export class Room<S> {
     if (st !== null) {
       for (const p of st.players) if (p !== null) upgradePlayer(p);
       st.lastStartAt ??= null; // saved by an older build
-      st.shortRuns ??= 0;
     }
     if (restored) {
       const list = Array.from(restored);
@@ -554,8 +546,6 @@ export class Room<S> {
         if (ended !== undefined && ended > this.endedRun) this.endedRun = ended;
       }
       if (st !== null && st.phase === 'running' && st.run !== null && st.run.runId <= this.endedRun) {
-        this.now = deps.now();
-        this.noteRunEnd(st);
         this.resetToLobby(st);
         this.wokeToLobby = true;
       }
@@ -575,7 +565,7 @@ export class Room<S> {
       this.state = {
         v: STATE_VERSION, code, createdAt: this.now, build: null, phase: 'lobby', run: null,
         runCount: 0, joinCount: 0, players: new Array<PlayerRecord | null>(MAX_PLAYERS).fill(null),
-        emptySince: this.now, lastStartAt: null, shortRuns: 0,
+        emptySince: this.now, lastStartAt: null,
       };
       this.touch(SAVE_NOW);
       ok = true;
@@ -1491,7 +1481,6 @@ export class Room<S> {
     if (st.phase === 'lobby') {
       wantStart = counted > 0 && allReady && drivers > 0;
     } else if (counted > 0 && allPressed && drivers > 0 && st.run !== null && this.now >= st.run.t0) {
-      this.noteRunEnd(st); // the run is over once everyone wants the next
       wantStart = true;
     } else if (!anyDriver) {
       this.toLobby(st);
@@ -1499,18 +1488,11 @@ export class Room<S> {
     this.scheduleStart(st, wantStart);
   }
 
-  /** The gap after the last run start before the next may start (see RUN_GAP_MS). */
-  private runGap(st: RoomState): number {
-    const doublings = st.shortRuns - 1;
-    if (doublings <= 0) return RUN_GAP_MS;
-    return doublings >= 3 ? MAX_RUN_GAP_MS : Math.min(MAX_RUN_GAP_MS, RUN_GAP_MS * 2 ** doublings);
-  }
-
-  /** Starts a run now, or keeps it waiting for the gap (a deadline), or drops a waiting start. */
+  /** Starts a run now, or keeps it waiting for RUN_GAP_MS (a deadline), or drops a waiting start. */
   private scheduleStart(st: RoomState, want: boolean): void {
     let due: number | null = null;
     if (want) {
-      const at = st.lastStartAt === null ? -Infinity : st.lastStartAt + this.runGap(st);
+      const at = st.lastStartAt === null ? -Infinity : st.lastStartAt + RUN_GAP_MS;
       if (this.now >= at) this.startRun(st);
       else due = at;
     }
@@ -1519,14 +1501,6 @@ export class Room<S> {
       this.lazyDeadline = undefined;
       this.alarmDeadline = undefined;
     }
-  }
-
-  /** Counts a run's end once: a run that ended within SHORT_RUN_MS of its run time 0 is short. */
-  private noteRunEnd(st: RoomState): void {
-    const run = st.run;
-    if (run === null || this.notedRun === run.runId) return;
-    this.notedRun = run.runId;
-    st.shortRuns = this.now - run.t0 < SHORT_RUN_MS ? Math.min(st.shortRuns + 1, 30) : 0;
   }
 
   private startRun(st: RoomState): void {
@@ -1588,7 +1562,6 @@ export class Room<S> {
    * is back on their standing (lobby) role and seat.
    */
   private toLobby(st: RoomState): void {
-    this.noteRunEnd(st);
     this.resetToLobby(st);
     this.attachAll(st); // carries the ended-run id: the coalesced save survives a wake
     this.touch(SAVE_SOON);
