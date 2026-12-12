@@ -3,8 +3,10 @@
 // claimed id is hidden from the drawn schedule.
 import { describe, expect, it } from 'vitest';
 import { newWorldPose, type WorldPose } from '../../src/game/crashPorts';
-import { GhostWrecks, scheduledCarLook, WRECK_BLEND_MS, type WreckModel } from '../../src/game/wrecks';
-import { PLAYER_REST_HEIGHT, trafficRestHeight } from '../../src/render/ghostWreck';
+import {
+  GhostWrecks, scheduledCarLook, WRECK_BLEND_MS, WRECK_DESPAWN_BEHIND, WRECK_DESPAWN_REST_MS, type WreckModel,
+} from '../../src/game/wrecks';
+import { ghostWreckRestTime, PLAYER_REST_HEIGHT, trafficRestHeight } from '../../src/render/ghostWreck';
 import { carsInRange, type TrafficCar } from '../../src/traffic/conveyor';
 import type { CrashReport } from '../../src/net/protocol';
 
@@ -106,6 +108,45 @@ describe('player wrecks', () => {
   });
 });
 
+describe('player wreck despawn', () => {
+  it('goes once far behind the camera', () => {
+    const w = new GhostWrecks();
+    w.startPlayer(2, state({ vz: 0 }), 5000, 0, null);
+    w.playerPose(2, 6000, 0, coast, newWorldPose()); // at z 1000
+    w.despawnPlayers(6000, 1000 + WRECK_DESPAWN_BEHIND - 1);
+    expect(w.hasPlayer(2)).toBe(true);
+    w.despawnPlayers(6000, 1000 + WRECK_DESPAWN_BEHIND + 1);
+    expect(w.hasPlayer(2)).toBe(false);
+  });
+
+  it('goes once at rest for WRECK_DESPAWN_REST_MS, and does not come back', () => {
+    const w = new GhostWrecks();
+    const s = state({ vz: 0 });
+    w.startPlayer(2, s, 5000, 0, null);
+    const restAt = 5000 + ghostWreckRestTime(s) * 1000;
+    w.despawnPlayers(restAt + WRECK_DESPAWN_REST_MS - 1, 1000);
+    expect(w.hasPlayer(2)).toBe(true);
+    w.despawnPlayers(restAt + WRECK_DESPAWN_REST_MS + 1, 1000);
+    expect(w.hasPlayer(2)).toBe(false);
+    w.startPlayer(2, s, 5000, 0, null);
+    expect(w.hasPlayer(2)).toBe(false);
+  });
+
+  it('our own frozen wreck goes WRECK_DESPAWN_REST_MS after it was first frozen, and freezing again does not revive it', () => {
+    const w = new GhostWrecks();
+    const p = pose({ pz: 1000 });
+    w.freezePlayer(1, p, 10_000);
+    w.freezePlayer(1, p, 20_000); // frozen every frame while we watch our ragdoll
+    w.despawnPlayers(10_000 + WRECK_DESPAWN_REST_MS + 1, 1000);
+    expect(w.hasPlayer(1)).toBe(false);
+    w.freezePlayer(1, p, 80_000);
+    expect(w.hasPlayer(1)).toBe(false);
+    w.reset();
+    w.freezePlayer(1, p, 0);
+    expect(w.hasPlayer(1)).toBe(true);
+  });
+});
+
 describe('claimed traffic wrecks', () => {
   it('hides a claimed id and coasts its wreck from the claim state', () => {
     const w = new GhostWrecks();
@@ -120,6 +161,26 @@ describe('claimed traffic wrecks', () => {
     w.trafficPose(0, 6000, coast, out);
     expect(out.pz).toBeCloseTo(310, 9);
     expect(rests).toEqual([trafficRestHeight(2)]); // the claim state is the box centre: its own rest height
+  });
+
+  it('marks our own claims (drawn as ghosts only once we stop simulating them)', () => {
+    const w = new GhostWrecks();
+    w.addTraffic(5, state(), 0, 1, 1, true);
+    w.addTraffic(6, state(), 0, 1, 1);
+    expect([w.trafficAt(0).own, w.trafficAt(1).own]).toEqual([true, false]);
+    expect(w.isClaimed(5)).toBe(true);
+  });
+
+  it('culls by distance before running the model: the start plus the farthest it can slide', () => {
+    const w = new GhostWrecks();
+    w.addTraffic(1, state({ pz: 300, vz: 5 }), 0, 1, 1);
+    w.addTraffic(2, state({ pz: 300, vz: 40 }), 0, 1, 1);
+    expect(w.trafficInRange(0, 0, 1000)).toBe(true);
+    expect(w.trafficInRange(0, 2000, 3000)).toBe(false);
+    expect(w.trafficInRange(0, 320, 400)).toBe(false); // 5 m/s slides about 3 m
+    expect(w.trafficInRange(1, 320, 400)).toBe(true); // 40 m/s slides about 51 m
+    expect(w.trafficInRange(1, 400, 500)).toBe(false);
+    expect(w.trafficInRange(1, -500, 250)).toBe(true); // reach counts both ways (a bounce, a reversing car)
   });
 
   it('ignores a second claim of the same id and keeps at most its capacity', () => {

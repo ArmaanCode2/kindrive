@@ -222,13 +222,19 @@ export class CrashDirector {
     }
   }
 
+  /**
+   * A claim reached our timeline. Someone else's: the car leaves our schedule (and our simulation, if we
+   * had a body for it) and coasts as a ghost. Ours: we keep simulating that wreck while we drive (no
+   * applyClaim: it would release it), and the ghost is what we see once we watch instead.
+   */
   private remoteClaim(rec: ClaimEventRecord): void {
     const ctx = this.ctx;
     if (!ctx) return;
-    this.sim.applyClaim(rec.id);
+    const own = rec.by === ctx.you;
+    if (!own) this.sim.applyClaim(rec.id);
     const look = this.look;
     if (!scheduledCarLook(ctx.runSeed, rec.id, rec.runMs / 1000, look)) look.model = look.colorIndex = 0;
-    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex);
+    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex, own);
   }
 
   private follow(id: number): void {
