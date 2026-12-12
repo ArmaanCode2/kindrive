@@ -14,10 +14,14 @@ const SAMPLE_PERIOD_MS = 50;
 const MAX_RATE_CHANGE = 0.02;
 /** Delay error (ms) at which the clock runs at the full 2% rate change. */
 const FULL_RATE_ERROR_MS = 200;
+/** Longest delay: the contract's 80-1000 ms (contracts.ts), whatever phase3.ts says before workstream B is merged. */
+export const STAND_IN_MAX_DELAY_MS = Math.max(MAX_PLAYBACK_DELAY_MS, 1000);
+/** Delay the playback starts at. */
+const START_DELAY_MS = Math.max(MIN_PLAYBACK_DELAY_MS, 250);
 
 /** Delay = worst recent lateness + one sample period, clamped; playback slews at most 2%; never backwards. */
 export class StandInPlaybackClock implements PlaybackClock {
-  delayMs = 150;
+  delayMs = START_DELAY_MS;
   private playback = Number.NaN;
   private readonly lateAt = new Float64Array(LATE_WINDOW);
   private readonly late = new Float64Array(LATE_WINDOW);
@@ -36,12 +40,12 @@ export class StandInPlaybackClock implements PlaybackClock {
     for (let i = 0; i < this.count; i++) {
       if (presentRunMs - this.lateAt[i] <= LATE_SPAN_MS && this.late[i] > worst) worst = this.late[i];
     }
-    this.delayMs = Math.min(MAX_PLAYBACK_DELAY_MS, Math.max(MIN_PLAYBACK_DELAY_MS, worst + SAMPLE_PERIOD_MS));
+    this.delayMs = Math.min(STAND_IN_MAX_DELAY_MS, Math.max(MIN_PLAYBACK_DELAY_MS, worst + SAMPLE_PERIOD_MS));
     const want = presentRunMs - this.delayMs;
     if (Number.isNaN(this.playback)) {
-      // Start at the longest delay: playback may slow down or speed up by 2% but never step back, so
-      // starting short would leave it running past the samples for seconds.
-      this.playback = presentRunMs - MAX_PLAYBACK_DELAY_MS;
+      // Start long: playback may slow down or speed up by 2% but never step back, so starting short
+      // would leave it running past the samples for seconds.
+      this.playback = presentRunMs - START_DELAY_MS;
     } else if (want - this.playback > 1000) {
       this.playback = want;
     } else {
@@ -56,7 +60,7 @@ export class StandInPlaybackClock implements PlaybackClock {
     this.playback = Number.NaN;
     this.count = 0;
     this.head = 0;
-    this.delayMs = 150;
+    this.delayMs = START_DELAY_MS;
   }
 }
 

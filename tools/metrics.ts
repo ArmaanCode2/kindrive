@@ -329,6 +329,8 @@ export interface FailureOptions {
   jumpLimit: number;
   /** Every bot must have drawn every other bot's car for at least this many frames. */
   minFrames: number;
+  /** Only these slots' cars must be drawn minFrames (default: every bot that sent car states). */
+  cars?: readonly number[];
 }
 
 /**
@@ -350,7 +352,7 @@ export function findFailures(bots: readonly BotMetrics[], opts: FailureOptions):
           + `largest raw frame-to-frame move ${m.maxJump.toFixed(2)} m)`);
       }
       const frames = (m?.frames ?? 0) + (b.view[other.slot]?.frames ?? 0);
-      if (frames < opts.minFrames) {
+      if (frames < opts.minFrames && (!opts.cars || opts.cars.includes(other.slot))) {
         out.push(`${b.name} drew car ${other.slot} (${other.name}) for only ${frames} frames (need ${opts.minFrames})`);
       }
     }

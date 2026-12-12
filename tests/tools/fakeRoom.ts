@@ -2,10 +2,12 @@
 // - FakeHub: the room rules the bots rely on (slots, ready -> run with t0 = now + START_DELAY_MS, restart
 //   once every connected player pressed, pause, a dropped driver becomes `out` after DRIVER_GRACE_MS,
 //   seat hold, car-state relay with the sender's slot), plus the Phase 3 rules of workstream A: roles and
-//   seats (refusals answered with `denied`), run start by role, leaveCar, riders made spectators when
-//   their driver goes out, horn events, head-frame relay, and each slot's last car state sent after a
-//   welcome. `p2Only` switches the Phase 3 rules off, as the server behaves before workstream A: P3
-//   control messages and head frames are ignored and no car state is kept;
+//   seats (refusals answered with `denied`); the lobby choice is a standing role, a mid-run passenger or
+//   spectator choice lasts one run, a mid-run 'driver' means "drive next run", and every new run starts
+//   from the standing roles; leaveCar; riders made spectators when their driver goes out; horn events;
+//   head-frame relay; each slot's last car state sent after a welcome. `p2Only` switches the Phase 3
+//   rules off, as the server behaves before workstream A: P3 control messages and head frames are
+//   ignored and no car state is kept;
 // - FakeConnection: RoomConnection over the hub, with optional delay, jitter and stalls per direction
 //   (kept in order, like TCP), delivering every car state (and head frame) in ONE reused record
 //   (catches bots that keep it);
@@ -22,8 +24,8 @@ import { createRemoteCarTracker, newCarStateRecord, newHeadStateRecord } from '.
 import {
   BUILD_ID, DRIVER_GRACE_MS, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS, PASSENGER_SEATS, PROTOCOL_VERSION, SEAT_HOLD_MS,
   START_DELAY_MS,
-  type ClientMessage, type DeniedReason, type ErrorCode, type PlayerInfo, type RoomPhase, type RoomSnapshot, type RunInfo,
-  type ServerMessage,
+  type ClientMessage, type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type RoomPhase, type RoomSnapshot,
+  type RunInfo, type SeatRef, type ServerMessage,
 } from '../../src/net/protocol';
 import type { BotDeps } from '../../tools/bot';
 import type { ScenarioEnv } from '../../tools/scenario';
@@ -53,6 +55,9 @@ interface FakePlayer extends PlayerInfo {
   /** Head frames accepted in the current one-second window, and when that window started. */
   headCount: number;
   headWindow: number;
+  /** The lobby choice (or a mid-run "drive next run"): every new run starts from it. */
+  standingRole: PlayerRole;
+  standingSeat: SeatRef | null;
 }
 
 /** Has a car in the current run. */
@@ -128,13 +133,17 @@ export class FakeHub {
   }
 
   /**
-   * Start a run now (as the server does once everyone is ready or pressed restart): drivers drive,
-   * passengers of a driver ride, everyone else spectates.
+   * Start a run now (as the server does once everyone is ready or pressed restart): everyone goes back to
+   * their standing role; drivers drive, passengers of a driver ride, everyone else spectates.
    */
   startRun(): void {
     this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS };
     this.phase = 'running';
     this.lastCar.fill(null);
+    for (const p of this.players) {
+      p.role = p.standingRole;
+      p.seat = p.standingSeat ? { ...p.standingSeat } : null;
+    }
     for (const p of this.players) {
       p.restart = false;
       if (p.role === 'driver') {
@@ -171,6 +180,7 @@ export class FakeHub {
         status: this.phase === 'running' ? 'waiting' : 'lobby', leader: !this.players.some((q) => q.leader), away: false,
         role: 'driver', seat: null, hazards: false,
         conn: c, hidden: false, lostAt: 0, hornAt: -Infinity, headCount: 0, headWindow: -Infinity,
+        standingRole: 'driver', standingSeat: null,
       };
       this.players.push(p);
       this.players.sort((a, b) => a.id - b.id);
@@ -283,11 +293,20 @@ export class FakeHub {
     for (const q of this.players) if (q !== p && q.conn) q.conn.deliverHead(rec);
   }
 
-  /** A role request (workstream A's rules); a refused one gets `denied` and changes nothing. */
+  /**
+   * A role request (workstream A's rules); a refused one gets `denied` and changes nothing. In the lobby
+   * it sets the standing role; during a run, passenger or spectator applies to this run only, and
+   * 'driver' means "drive next run" (the standing role).
+   */
   private role(p: FakePlayer, msg: Extract<ClientMessage, { t: 'role' }>): void {
     const deny = (reason: DeniedReason) => p.conn?.deliver({ t: 'denied', reason });
     const running = this.phase === 'running';
-    if (running && (msg.role === 'driver' || inCar(p))) return deny('not-now');
+    if (running && msg.role === 'driver') {
+      p.standingRole = 'driver';
+      p.standingSeat = null;
+      return this.broadcast();
+    }
+    if (running && inCar(p)) return deny('not-now');
     if (msg.role === 'passenger') {
       const seat = msg.seat;
       const host = seat ? this.player(seat.car) : undefined;
@@ -296,12 +315,12 @@ export class FakeHub {
       if (this.players.some((q) => q !== p && q.role === 'passenger' && q.seat?.car === seat.car && q.seat.seat === seat.seat)) {
         return deny('seat-taken');
       }
-      if (p.role === 'driver') this.freePassengers(p);
+      if (p.role === 'driver') this.freePassengers(p, !running);
       p.role = 'passenger';
       p.seat = { car: seat.car, seat: seat.seat };
       if (running) p.status = 'riding';
     } else if (msg.role === 'spectator') {
-      if (p.role === 'driver') this.freePassengers(p);
+      if (p.role === 'driver') this.freePassengers(p, !running);
       p.role = 'spectator';
       p.seat = null;
       if (running) p.status = 'spectating';
@@ -309,23 +328,31 @@ export class FakeHub {
       p.role = 'driver';
       p.seat = null;
     }
+    if (!running) {
+      p.standingRole = p.role;
+      p.standingSeat = p.seat ? { ...p.seat } : null;
+    }
     this.broadcast();
   }
 
-  /** The passengers of `driver` become spectators. */
-  private freePassengers(driver: FakePlayer): void {
+  /** The passengers of `driver` become spectators (for good when it happens in the lobby, else for this run). */
+  private freePassengers(driver: FakePlayer, standing: boolean): void {
     for (const q of this.players) {
       if (q.role !== 'passenger' || q.seat?.car !== driver.id) continue;
       q.role = 'spectator';
       q.seat = null;
       if (q.status === 'riding') q.status = 'spectating';
+      if (standing) {
+        q.standingRole = 'spectator';
+        q.standingSeat = null;
+      }
     }
   }
 
   /** A driver lost the car for this run: their stored frame goes and their riders become spectators. */
   private wentOut(p: FakePlayer): void {
     this.lastCar[p.id] = null;
-    if (!this.p2Only) this.freePassengers(p);
+    if (!this.p2Only) this.freePassengers(p, false);
   }
 
   private checkExpiries(): void {

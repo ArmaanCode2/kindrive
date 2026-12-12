@@ -2,6 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { START_Z } from '../../src/game/simulation';
 import type { RemoteCarTracker, RemotePose } from '../../src/net/contracts';
 import { newCarStateRecord } from '../../src/net/index';
+import { MIN_PLAYBACK_DELAY_MS } from '../../src/net/phase3';
 import { CAR_FLAG, DRIVER_GRACE_MS, START_DELAY_MS, spawnSlot } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { ROAD } from '../../src/world/road';
@@ -9,7 +10,7 @@ import { Bot, EXCLUDE_FRAMES, netDeps } from '../../tools/bot';
 import { NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
 import { BOT_FAULTS } from '../../tools/scenario';
 import { FakeEnv, RecordingTracker, type FakeConnection, type FakeEnvOptions } from './fakeRoom';
-import { StandInInterpolatedTracker } from './standIns';
+import { STAND_IN_MAX_DELAY_MS, StandInInterpolatedTracker } from './standIns';
 
 beforeAll(async () => {
   await initPhysics();
@@ -385,8 +386,8 @@ describe('Bot roles (Phase 3)', () => {
         expect(m.maxResidual).toBeLessThan(VIEW_RESIDUAL_LIMIT);
         expect(m.maxJump).toBeGreaterThan(0.4); // the cars really move on the playback timeline
       }
-      expect(v.metrics.delayMin).toBeGreaterThanOrEqual(80);
-      expect(v.metrics.delayMax).toBeLessThanOrEqual(250);
+      expect(v.metrics.delayMin).toBeGreaterThanOrEqual(MIN_PLAYBACK_DELAY_MS);
+      expect(v.metrics.delayMax).toBeLessThanOrEqual(STAND_IN_MAX_DELAY_MS);
     }
     // The rider's view of its host car against the driver's own pose at the same run time.
     expect(bots[2].metrics.nearMiss.count).toBeGreaterThan(19 * 60);
