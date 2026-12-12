@@ -5,9 +5,10 @@
 import { MAX_PLAYERS, START_DELAY_MS, DRIVER_GRACE_MS } from '../net/protocol';
 import { slotCss } from '../render/playerColors';
 import { blurInside, button, el, isolateKeys } from './dom';
-import { playerTag, readyText, restartText, type LobbyView } from './lobbyState';
+import { playerTag, readyText, restartText, roleText, type LobbyView } from './lobbyState';
+import { renderRolePicker, type RolePickerActions } from './rolePicker';
 
-export interface LobbyActions {
+export interface LobbyActions extends RolePickerActions {
   toggleReady(): void;
   toggleRestart(): void;
   leave(): void;
@@ -25,6 +26,10 @@ export class LobbyScreen {
   private readonly copyBtn: HTMLButtonElement;
   private readonly countEl: HTMLDivElement;
   private readonly rosterEl: HTMLUListElement;
+  private readonly roleSection: HTMLDivElement;
+  private readonly roleTitle: HTMLDivElement;
+  private readonly roleEl: HTMLDivElement;
+  private readonly deniedEl: HTMLParagraphElement;
   private readonly restartRow: HTMLDivElement;
   private readonly restartEl: HTMLParagraphElement;
   private readonly restartBtn: HTMLButtonElement;
@@ -36,7 +41,7 @@ export class LobbyScreen {
   private readonly menuBtn: HTMLButtonElement;
   private copyTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(root: HTMLElement, actions: LobbyActions, private readonly linkFor: (code: string) => string) {
+  constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string) {
     this.panel = el('div', 'panel lobby');
     this.panel.hidden = true;
     this.titleEl = el('h2', 'lobby-title');
@@ -55,6 +60,13 @@ export class LobbyScreen {
 
     this.countEl = el('div', 'lobby-count');
     this.rosterEl = el('ul', 'roster');
+
+    this.roleSection = el('div', 'role-section');
+    this.roleTitle = el('div', 'role-title');
+    this.roleEl = el('div', 'role-picker');
+    this.deniedEl = el('p', 'role-denied');
+    this.deniedEl.setAttribute('role', 'status');
+    this.roleSection.append(this.roleTitle, this.roleEl, this.deniedEl);
 
     this.restartRow = el('div', 'lobby-restart');
     this.restartEl = el('p', 'lobby-restart-text');
@@ -79,7 +91,7 @@ export class LobbyScreen {
 
     this.panel.append(
       this.titleEl, this.detailEl, this.bannerEl, this.shareRow, this.countEl, this.rosterEl,
-      this.restartRow, this.noticeEl, actionsRow,
+      this.roleSection, this.restartRow, this.noticeEl, actionsRow,
     );
     root.append(this.panel);
   }
@@ -110,6 +122,16 @@ export class LobbyScreen {
     this.rosterEl.hidden = !inRoom;
     if (inRoom) this.renderRoster(v);
     else this.rosterEl.replaceChildren();
+    const showRoles = inRoom && !!v.choices;
+    this.roleSection.hidden = !showRoles;
+    if (showRoles && v.choices) {
+      this.roleTitle.textContent = v.screen === 'lobby' ? 'Your seat' : 'Ride or watch until the next run';
+      renderRolePicker(this.roleEl, v.choices, this.actions, v.screen !== 'lobby');
+    } else {
+      this.roleEl.replaceChildren();
+    }
+    this.deniedEl.hidden = !v.denied;
+    this.deniedEl.textContent = v.denied ?? '';
     this.noticeEl.hidden = !v.notice;
     this.noticeEl.textContent = v.notice ?? '';
 
@@ -145,11 +167,11 @@ export class LobbyScreen {
         break;
       case 'waiting':
         this.titleEl.textContent = 'Run in progress';
-        this.detailEl.textContent = "You'll join the next run. It starts when every connected player has pressed restart (R).";
+        this.detailEl.textContent = 'Ride with a driver or watch until the next run. It starts when every connected player has pressed restart (R).';
         break;
       case 'out':
         this.titleEl.textContent = "You're out until the next run";
-        this.detailEl.textContent = `Your car was away for more than ${DRIVER_GRACE_MS / 1000} seconds. Press restart (R) to vote for a new run.`;
+        this.detailEl.textContent = `You left your car, or it was away for more than ${DRIVER_GRACE_MS / 1000} seconds. Ride or watch meanwhile; press restart (R) to vote for a new run.`;
         break;
       case 'error':
         this.titleEl.textContent = v.error?.title ?? 'Something went wrong';
@@ -173,6 +195,7 @@ export class LobbyScreen {
         lead.title = 'Room leader';
         li.append(lead);
       }
+      if (!running) li.append(el('span', 'role', roleText(v.room, p)));
       const tag = playerTag(p, running ? 'run' : 'lobby');
       li.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
       rows.push(li);

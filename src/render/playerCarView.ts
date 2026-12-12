@@ -53,7 +53,8 @@ export class PlayerCarView {
   ) {
     const shape = SHAPES.player;
     this.color = color;
-    this.body = new THREE.Mesh(buildCarBody(shape, 0, new THREE.Color(color)), material);
+    // The glass is drawn by CabinRenderer (see-through, shared by every player car).
+    this.body = new THREE.Mesh(buildCarBody(shape, 0, new THREE.Color(color), { cabinGlass: false }), material);
     this.body.position.y = -BODY_ORIGIN_HEIGHT;
     this.body.castShadow = shadows;
     this.root.add(this.body);
@@ -91,7 +92,7 @@ export class PlayerCarView {
     if (color === this.color) return;
     this.color = color;
     const old = this.body.geometry;
-    this.body.geometry = buildCarBody(SHAPES.player, 0, new THREE.Color(color));
+    this.body.geometry = buildCarBody(SHAPES.player, 0, new THREE.Color(color), { cabinGlass: false });
     old.dispose();
   }
 
@@ -111,5 +112,9 @@ export class PlayerCarView {
 
   setVisible(v: boolean): void {
     this.root.visible = v;
+  }
+
+  get isFaded(): boolean {
+    return this.faded;
   }
 }

@@ -127,7 +127,7 @@ let interps: FakeInterp[];
 let playback: FakePlayback | null;
 let made: { interp: number; playback: number };
 
-function makeSession(withRestore = true): MultiplayerSession {
+function makeSession(): MultiplayerSession {
   return new MultiplayerSession({
     code: 'ABC234', url: 'ws://x/ws/ABC234', nickname: 'Ann', clientId: 'c-1', host,
     localNow: () => localNow,
