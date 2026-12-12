@@ -3,8 +3,9 @@ import { Simulation } from '../../src/game/simulation';
 import { spawnSlot } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { ROAD } from '../../src/world/road';
+import { CRASH_DV, CrashDetector } from '../../tools/crash';
 import {
-  BotDriver, DriverBrain, MAX_CRUISE, MIN_BOT_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type LaneGaps,
+  BotDriver, DriverBrain, MAX_CRUISE, MIN_BOT_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type CrashKind, type LaneGaps,
 } from '../../tools/driver';
 
 beforeAll(async () => {
@@ -175,5 +176,86 @@ describe('BotDriver on a real simulation', () => {
       expect(sim.worldZ(), `slot ${slot}`).toBeGreaterThan(700);
       sim.dispose();
     }
+  });
+});
+
+/** Drive normally for `before` seconds, then crash on purpose; Δv as the bot's fallback detector measures it. */
+function crashRun(seed: number, slot: number, kind: CrashKind, before: number) {
+  const sim = new Simulation(ROAD_SEED);
+  sim.restartRun(seed, slot);
+  const driver = new BotDriver(sim, seed * 7 + slot, spawnSlot(slot).lane, 44);
+  const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
+  const detector = new CrashDetector();
+  const st = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 };
+  let crashAt = Number.NaN, maxDv = 0, hitsAtCrash = -1, speedAtStart = 0, peak = 0, after = 18, firstDv = 0;
+  for (let i = 0; i < (before + 30) * 60 && after > 0; i++) {
+    if (i === before * 60) {
+      driver.crashInto(kind);
+      speedAtStart = sim.snapshot.speed;
+    }
+    driver.control(DT, input);
+    sim.step(input);
+    const s = sim.snapshot;
+    Object.assign(st, { vx: s.velocity.x, vz: s.velocity.z });
+    const dv = detector.push(st);
+    if (i < before * 60) {
+      maxDv = Math.max(maxDv, dv);
+    } else if (!Number.isNaN(crashAt)) {
+      peak = Math.max(peak, dv); // the impact's peak, over the 300 ms after the detection
+      after--;
+    } else if (dv >= CRASH_DV) {
+      crashAt = i * DT - before;
+      hitsAtCrash = sim.traffic.removedIds.size;
+      peak = firstDv = dv;
+    }
+  }
+  return { sim, driver, crashAt, maxDvBefore: maxDv, hitsAtCrash, speedAtStart, peak, firstDv };
+}
+
+describe('BotDriver deliberate crashes (Phase 4)', () => {
+  it('into the median: the first contact is a hard crash from any lane, far over the threshold (no scrape)', () => {
+    // The wreck ignores the controls after a crash, so the first contact is all there is. From the fast
+    // lane next to the median too (slots 3 and 7, lane 3): the car swings out first, then turns in and
+    // keeps turning, reaching the barrier at 20-30 degrees (first-window Δv 15.5-21 m/s measured).
+    for (const [seed, slot] of [[1, 0], [2, 1], [3, 2], [4, 3], [5, 5], [3, 3], [6, 7], [7, 0], [12, 6]]) {
+      const r = crashRun(seed, slot, 'median', 8);
+      expect(r.maxDvBefore, `seed ${seed}: ordinary driving`).toBeLessThan(3);
+      expect(r.speedAtStart, `seed ${seed}`).toBeGreaterThan(25);
+      expect(r.crashAt, `seed ${seed}`).toBeLessThan(5);
+      expect(r.firstDv, `seed ${seed} slot ${slot}: Δv of the first contact`).toBeGreaterThan(1.5 * CRASH_DV);
+      const crash = (r.sim.snapshot as { crash?: unknown }).crash;
+      if (crash !== undefined) expect(crash, `seed ${seed} slot ${slot}: the simulation's own detector`).not.toBeNull();
+      r.sim.dispose();
+    }
+  });
+
+  it('into traffic: crashes into a scheduled car (it leaves the schedule: a claim), never the guardrail', () => {
+    // 80 runs measured (seeds 1-40, from 6 s and 13 s): every crash hit traffic; 77 the chosen car, 3 another
+    // one on the way; 5.9 s to the crash typically, 17.9 s at most.
+    for (const [seed, before] of [[11, 6], [12, 6], [13, 6], [14, 13], [24, 13], [22, 13]]) {
+      const r = crashRun(seed, seed % 8, 'traffic', before);
+      expect(r.crashAt, `seed ${seed}`).toBeLessThan(25);
+      expect(r.driver.ramTarget, `seed ${seed}`).toBeGreaterThanOrEqual(0);
+      expect(r.hitsAtCrash, `seed ${seed}: a scheduled car was hit by the crash`).toBeGreaterThanOrEqual(1);
+      r.sim.dispose();
+    }
+  });
+
+  it('a wreck brakes with no throttle or steering; reset() drives normally again', () => {
+    const sim = new Simulation(ROAD_SEED);
+    sim.restartRun(1, 0);
+    const driver = new BotDriver(sim, 1, 1);
+    const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
+    driver.crashInto('median');
+    expect(driver.crashing).toBe('median');
+    driver.wreck();
+    driver.control(DT, input);
+    expect(input).toMatchObject({ throttle: 0, brake: 1, steer: 0 });
+    driver.reset(1);
+    expect(driver.crashing).toBeNull();
+    expect(driver.isWrecked).toBe(false);
+    driver.control(DT, input);
+    expect(input.throttle).toBeGreaterThan(0);
+    sim.dispose();
   });
 });

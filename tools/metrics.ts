@@ -11,8 +11,85 @@
 // there (playback run time as the frame time, limit VIEW_RESIDUAL_LIMIT), and a rider's view of its host
 // car is compared with the host driver's own recorded pose at the same run time ("near miss from the
 // back seat", NEAR_MISS_P95_LIMIT on the 95th percentile).
-import type { DeniedReason } from '../src/net/protocol';
+//
+// Phase 4: what each bot did and saw of crashes (its own, and every crash event with the launches it
+// computed from it), traffic claims (its own hits, every claim event, and whether it dropped others'
+// claimed cars from its schedule), and the run results the room sent.
+import type { LaunchVector } from '../src/game/eject';
+import type { BodyState, CrashReport, DeniedReason, RunResult } from '../src/net/protocol';
 import { MAX_PLAYERS } from '../src/net/protocol';
+
+/** Who did something the game should do: the game's own code (session or simulation), or the bot's fallback. */
+export type Doer = 'game' | 'bot';
+
+/** This bot's own crash in a run. */
+export interface OwnCrash {
+  runId: number;
+  /** Run time and report: as sent (before sending, as detected). */
+  runMs: number;
+  state: CrashReport;
+  /** Peak horizontal Δv over 100 ms the bot measured at the impact, m/s (NaN: not a deliberate crash). */
+  dv: number;
+  /** Simulation.snapshot.crash (workstream B) or the bot's fallback Δv detector. */
+  detectedBy: 'sim' | 'bot';
+  /** The game session sent `crash`, or the bot did (the session had not within SESSION_SEND_WAIT_MS); null: not yet. */
+  sentBy: Doer | null;
+  detectedAt: number;
+  /** Session run time when the crash went out, ms, and the z of the last car state sent before it (what the room keeps). */
+  sentRunMs: number;
+  lastZ: number;
+  /** As the crashing client computes them: occupants and seats from its room snapshot, seed from its own run time. */
+  occupants: number[];
+  seats: number[];
+  seed: number;
+  launches: LaunchVector[];
+  /** The room has said we are out since; then: car states sent, and frames the room said we drive again. */
+  outSeen: boolean;
+  sentAfterOut: number;
+  droveAgain: number;
+}
+
+/** A traffic car this bot's car hit. */
+export interface OwnHit {
+  runId: number;
+  id: number;
+  runMs: number;
+  state: BodyState;
+  /** snapshot.newHits (workstream B) or the bot's diff of snapshot.removedIds. */
+  detectedBy: 'sim' | 'bot';
+  /** null: not sent (yet, or never: hit after the crash went out). */
+  sentBy: Doer | null;
+  detectedAt: number;
+}
+
+/** A crash event as one bot received it, and the launches it computed from it. */
+export interface CrashEventRecord {
+  runId: number;
+  runSeed: number;
+  car: number;
+  at: number;
+  runMs: number;
+  seed: number;
+  occupants: number[];
+  seats: number[];
+  state: CrashReport;
+  launches: LaunchVector[];
+  localAt: number;
+}
+
+/** A claim event as one bot received it. */
+export interface ClaimEventRecord {
+  runId: number;
+  id: number;
+  by: number;
+  at: number;
+  runMs: number;
+  state: BodyState;
+  localAt: number;
+  /** Someone else's claim: when this bot's schedule had dropped the id (NaN: not yet), and who dropped it. */
+  droppedAt: number;
+  droppedBy: Doer | null;
+}
 
 /** Largest residual a rider or spectator may see on the playback timeline, m per frame. */
 export const VIEW_RESIDUAL_LIMIT = 0.5;
@@ -312,6 +389,20 @@ export class BotMetrics {
   backdatedMs = 0;
   readonly restores: RestoreStats[] = [];
 
+  // ---- Phase 4
+  readonly ownCrashes: OwnCrash[] = [];
+  readonly ownHits: OwnHit[] = [];
+  readonly crashEvents: CrashEventRecord[] = [];
+  readonly claimEvents: ClaimEventRecord[] = [];
+  /** The latest results the room sent (a run ended), and when they arrived. */
+  results: { localAt: number; rows: RunResult[] } | null = null;
+  /** leaveCar presses during a run: the z of the last car state sent before it, and the session run time. */
+  readonly leaves: { runId: number; lastZ: number; runMs: number }[] = [];
+  /** Car states received from a slot after its crash event in the same run, by slot (the room must relay none). */
+  readonly carsAfterCrash: number[] = new Array<number>(MAX_PLAYERS).fill(0);
+  /** `crash` messages the session sent after the bot's fallback had already sent one (the room ignores them). */
+  lateSessionCrashes = 0;
+
   constructor(readonly name: string, readonly faults: boolean, readonly jumpLimit = 1) {}
 
   meter(slot: number): JumpMeter {
@@ -454,9 +545,28 @@ export function formatReport(bots: readonly BotMetrics[], jumpLimit: number): st
       b.backdated > 0 ? `${b.backdated} (${b.backdatedMs.toFixed(0)} ms) !` : '0',
     ]);
   }
+  const p4Rows: string[][] = [[
+    'bot', 'own crash (dv, detected/sent by)', 'own hits (sent by)', 'crash events (car)', 'claim events (id by)', 'dropped',
+    'results',
+  ]];
+  let anyP4 = false;
+  for (const b of bots) {
+    const crash = b.ownCrashes.map((c) => `run ${c.runId}: ${Number.isFinite(c.dv) ? `${c.dv.toFixed(1)} m/s` : '-'} `
+      + `${c.detectedBy}/${c.sentBy ?? 'unsent'}`).join(', ');
+    const hits = b.ownHits.map((h) => `${h.id}(${h.sentBy ?? '-'})`).join(',');
+    const claimsOthers = b.claimEvents.filter((c) => c.by !== b.slot);
+    anyP4 ||= crash !== '' || hits !== '' || b.crashEvents.length > 0 || b.claimEvents.length > 0 || b.results !== null;
+    p4Rows.push([
+      b.name, crash || '-', hits || '-', b.crashEvents.map((e) => String(e.car)).join(',') || '-',
+      b.claimEvents.map((c) => `${c.id} ${c.by}`).join(', ') || '-',
+      claimsOthers.length > 0 ? `${claimsOthers.filter((c) => Number.isFinite(c.droppedAt)).length}/${claimsOthers.length}` : '-',
+      b.results ? `${b.results.rows.length} rows` : '-',
+    ]);
+  }
   return [
     table(rows),
     '',
+    ...(anyP4 ? ['crashes, claims and results (Phase 4):', table(p4Rows), ''] : []),
     ...(viewRows.length > 1 ? [
       `riders and spectators, playback timeline (residual limit ${VIEW_RESIDUAL_LIMIT} m; near miss = rider's view of the host car `
         + `vs the driver's own pose at the same run time, p95 limit ${NEAR_MISS_P95_LIMIT} m):`,
