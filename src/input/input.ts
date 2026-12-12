@@ -3,6 +3,11 @@
 // Keyboard: W/Up throttle, S/Down brake (reverse when stopped), A/D or Left/Right steer,
 // Space handbrake, C camera, R restart run, F3 performance overlay, hold right mouse to look around.
 // Gamepad: left stick steer, RT throttle, LT brake, A handbrake, Y camera, Back restart, right stick look.
+//
+// Player settings (setControls): steering sensitivity (keyboard wheel speed and stick response curve,
+// see steering.ts) and the stick dead zone. Mouse sensitivity and invert-look are applied by the
+// camera code, not here. setBlocked(true) while a dialog (settings) has the keyboard.
+import { applyDeadzone, setKeyboardSteerRate, stickResponse } from './steering';
 
 export interface FrameInput {
   throttle: number;
@@ -17,13 +22,38 @@ export interface FrameInput {
   cameraNext: boolean;
   restart: boolean;
   togglePerf: boolean;
-  /** F4: cycle the quality override Auto -> Low -> Mid -> High. */
+  /** F4: cycle the quality choice Auto -> Low -> Mid -> High (saved in the settings). */
   cycleTier: boolean;
   /** True if a gamepad supplied analog input this frame. */
   analog: boolean;
 }
 
-const STICK_DEADZONE = 0.12;
+/** The settings InputManager uses (GameSettings.controls has them). */
+export interface ControlOptions {
+  /** 0.5..1.5, 1 = unchanged. */
+  steeringSensitivity: number;
+  /** Stick dead zone 0..0.3. */
+  gamepadDeadzone: number;
+}
+
+const DEFAULT_DEADZONE = 0.12;
+/** Standard-mapping buttons with press edges: Y = camera, Back = restart. */
+const PAD_CAMERA = 3;
+const PAD_RESTART = 8;
+const PREVENT_DEFAULT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'F4']);
+
+const clamp = (v: number, lo: number, hi: number, fallback: number) =>
+  Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+
+function standardPad(): Gamepad | null {
+  const pads = navigator.getGamepads?.();
+  if (!pads) return null;
+  for (let i = 0; i < pads.length; i++) {
+    const p = pads[i];
+    if (p && p.connected && p.mapping === 'standard') return p;
+  }
+  return null;
+}
 
 export class InputManager {
   private readonly keys = new Set<string>();
@@ -31,20 +61,28 @@ export class InputManager {
   private mouseLook = false;
   private mouseDX = 0;
   private mouseDY = 0;
-  private padPrev: boolean[] = [];
+  private readonly padPrev: boolean[] = [];
+  private deadzone = DEFAULT_DEADZONE;
+  private sensitivity = 1;
+  private blocked = false;
+  /** Returned by every poll() (no per-frame allocation): read it before the next poll. */
+  private readonly out: FrameInput = {
+    throttle: 0, brake: 0, steer: 0, handbrake: false, lookX: 0, lookY: 0, looking: false,
+    cameraNext: false, restart: false, togglePerf: false, cycleTier: false, analog: false,
+  };
 
   constructor(private readonly target: HTMLElement) {
     window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || this.blocked) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'F4'].includes(e.code)) e.preventDefault();
+      if (PREVENT_DEFAULT.has(e.code)) e.preventDefault();
     });
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.keys.clear());
     target.addEventListener('contextmenu', (e) => e.preventDefault());
     target.addEventListener('pointerdown', (e) => {
-      if (e.button === 2) this.mouseLook = true;
+      if (e.button === 2 && !this.blocked) this.mouseLook = true;
     });
     window.addEventListener('pointerup', (e) => {
       if (e.button === 2) this.mouseLook = false;
@@ -56,31 +94,67 @@ export class InputManager {
     });
   }
 
-  poll(): FrameInput {
-    const k = (code: string) => this.keys.has(code);
-    const edge = (code: string) => this.pressed.has(code);
-    const out: FrameInput = {
-      throttle: k('KeyW') || k('ArrowUp') ? 1 : 0,
-      brake: k('KeyS') || k('ArrowDown') ? 1 : 0,
-      steer: (k('KeyA') || k('ArrowLeft') ? 1 : 0) - (k('KeyD') || k('ArrowRight') ? 1 : 0),
-      handbrake: k('Space'),
-      lookX: this.mouseDX * 0.004,
-      lookY: this.mouseDY * 0.004,
-      looking: this.mouseLook,
-      cameraNext: edge('KeyC'),
-      restart: edge('KeyR'),
-      togglePerf: edge('F3'),
-      cycleTier: edge('F4'),
-      analog: false,
-    };
+  /** Apply the player's control settings (steering sensitivity, stick dead zone). */
+  setControls(c: ControlOptions): void {
+    this.sensitivity = clamp(c.steeringSensitivity, 0.5, 1.5, 1);
+    this.deadzone = clamp(c.gamepadDeadzone, 0, 0.3, DEFAULT_DEADZONE);
+    setKeyboardSteerRate(this.sensitivity);
+  }
+
+  /**
+   * While blocked (the settings dialog is open) poll() reports no input at all. Held keys and mouse
+   * look are released on both edges: a key held when the dialog opened has its keyup inside the
+   * dialog, and must not stay stuck down afterwards.
+   */
+  setBlocked(blocked: boolean): void {
+    this.blocked = blocked;
+    this.keys.clear();
     this.pressed.clear();
+    this.mouseLook = false;
+    this.mouseDX = this.mouseDY = 0;
+  }
+
+  get isBlocked(): boolean {
+    return this.blocked;
+  }
+
+  poll(): FrameInput {
+    const out = this.out;
+    const keys = this.keys;
+    const pressed = this.pressed;
+    const pad = standardPad();
+    if (this.blocked) {
+      out.throttle = out.brake = out.steer = out.lookX = out.lookY = 0;
+      out.handbrake = out.looking = out.cameraNext = out.restart = out.togglePerf = out.cycleTier = out.analog = false;
+      pressed.clear();
+      this.mouseDX = this.mouseDY = 0;
+      // Keep the button history current, so a button held through the dialog is not a press after it.
+      if (pad) {
+        this.padEdge(pad, PAD_CAMERA);
+        this.padEdge(pad, PAD_RESTART);
+      }
+      return out;
+    }
+
+    out.throttle = keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0;
+    out.brake = keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0;
+    out.steer = (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0);
+    out.handbrake = keys.has('Space');
+    out.lookX = this.mouseDX * 0.004;
+    out.lookY = this.mouseDY * 0.004;
+    out.looking = this.mouseLook;
+    out.cameraNext = pressed.has('KeyC');
+    out.restart = pressed.has('KeyR');
+    out.togglePerf = pressed.has('F3');
+    out.cycleTier = pressed.has('F4');
+    out.analog = false;
+    pressed.clear();
     this.mouseDX = 0;
     this.mouseDY = 0;
 
-    const pad = navigator.getGamepads?.().find((p) => p && p.connected && p.mapping === 'standard');
     if (pad) {
-      const dz = (v: number) => (Math.abs(v) < STICK_DEADZONE ? 0 : (v - Math.sign(v) * STICK_DEADZONE) / (1 - STICK_DEADZONE));
-      const sx = dz(pad.axes[0] ?? 0);
+      const dz = this.deadzone;
+      const sx = stickResponse(applyDeadzone(pad.axes[0] ?? 0, dz), this.sensitivity);
       const rt = pad.buttons[7]?.value ?? 0;
       const lt = pad.buttons[6]?.value ?? 0;
       // The stick only takes over steering when it is actually deflected, so holding a trigger while
@@ -92,23 +166,31 @@ export class InputManager {
       out.throttle = Math.max(out.throttle, rt > 0.02 ? rt : 0);
       out.brake = Math.max(out.brake, lt > 0.02 ? lt : 0);
       out.handbrake ||= !!pad.buttons[0]?.pressed;
-      const lx = dz(pad.axes[2] ?? 0);
-      const ly = dz(pad.axes[3] ?? 0);
+      const lx = applyDeadzone(pad.axes[2] ?? 0, dz);
+      const ly = applyDeadzone(pad.axes[3] ?? 0, dz);
       if (lx || ly) {
         out.looking = true;
         out.lookX += lx * 0.05;
         out.lookY += ly * 0.05;
       }
-      const now = pad.buttons.map((b) => b.pressed);
-      const padEdge = (i: number) => now[i] && !this.padPrev[i];
-      out.cameraNext ||= padEdge(3);
-      out.restart ||= padEdge(8);
-      this.padPrev = now;
+      // Evaluate both edges (each updates its button's history).
+      const camera = this.padEdge(pad, PAD_CAMERA);
+      const restart = this.padEdge(pad, PAD_RESTART);
+      out.cameraNext ||= camera;
+      out.restart ||= restart;
     }
     return out;
   }
 
   get element(): HTMLElement {
     return this.target;
+  }
+
+  /** True on the frame button i goes down; records its state for the next frame. */
+  private padEdge(pad: Gamepad, i: number): boolean {
+    const down = !!pad.buttons[i]?.pressed;
+    const edge = down && !this.padPrev[i];
+    this.padPrev[i] = down;
+    return edge;
   }
 }
