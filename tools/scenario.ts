@@ -5,7 +5,7 @@
 // Roles (7 bots, faults on bots 1, 3, 5 and the joiner 7: delay, jitter, stalls):
 //   bot0 driver: the riders' host; leaves its car at 28 s; the restart holdout.
 //   bot1 driver: hides its tab 5 s at 6 s; drops (closes) for 8 s at 16 s and rejoins.
-//   bot2 driver at 15 fps.
+//   bot2 driver at 15 fps, its head kept still (only the 2 s keepalive goes out).
 //   bot3 rider (seat 1 in bot0's car); bot4 rider (asks for seat 1 first: refused, then seat 2).
 //   bot5 spectator.
 //   bot6 (the last) driver: goes silent for 20 s at 12 s.
@@ -96,7 +96,7 @@ export interface Timeline {
 
 export const DEFAULT_TIMELINE: Timeline = {
   hideAt: 6, hideFor: 5, silentAt: 12, silentFor: 20, restartAt: 35, minAfterRestart: 10,
-  joinAt: 2, headFrom: 3.5, headTo: 5.5, hornAt: 4, dropAt: 16, dropFor: 8, leaveAt: 28,
+  joinAt: 2, headFrom: 3.2, headTo: 5.8, hornAt: 4, dropAt: 16, dropFor: 8, leaveAt: 28,
 };
 
 export interface ScenarioConfig {
@@ -119,6 +119,8 @@ export const HOST = 0, HIDER = 1, RIDER_A = 3, RIDER_B = 4, SPECTATOR = 5;
 /** The bot that renders at a low frame rate, and its rate. */
 export const LOW_FPS_BOT = 2;
 export const LOW_FPS = 15;
+/** The bot that keeps its head still (the others look around, as players do). */
+export const STILL_HEAD_BOT = LOW_FPS_BOT;
 /** A driver back from an 8 s drop must be at least this close to its last sent position... */
 export const RESTORE_MAX_M = 50;
 /** ...and at least this far from its spawn slot (it had driven away from it). */
@@ -288,6 +290,7 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       faults: faulty(i),
       jumpLimit,
       truth: (slot) => bots.find((b) => b.you === slot && !b.silent)?.history ?? null,
+      head: i === STILL_HEAD_BOT ? 'still' : 'look',
       log: (line) => env.log(line),
     });
     byIndex.set(bot, i);
@@ -376,6 +379,9 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     // (The low-frame-rate bot is judged by its snaps below.)
     const drift = Math.max(...bots.filter((b) => b.fps === 60 && b.driving).map((b) => Math.abs(b.sim.runTime - b.runTimeSec())));
     check("every 60 fps driver's run clock follows the session clock", drift < 0.1, `largest difference ${(drift * 1000).toFixed(0)} ms`);
+    // The still head's keepalive, counted from here to the restart (it drives all of run 1).
+    const stillBot = bots[STILL_HEAD_BOT];
+    const stillFrom = env.now(), stillSent = stillBot.metrics.headSent, stillGot = host.metrics.headFrom[stillBot.you];
 
     let joiner: Bot | null = null;
     if (p3) {
@@ -398,6 +404,7 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       const senders = bots.filter((b) => b.status === 'driving' || b.status === 'riding');
       const headBase = bots.map((b) => b.metrics.headFrom.slice());
       const ownBase = bots.map((b) => b.metrics.headFrom[b.you]);
+      const sentBase = bots.map((b) => b.metrics.headSent);
       const headFrom = env.now();
 
       await untilRunTime(tl.hornAt);
@@ -418,25 +425,35 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
         check(`${jb.name} rides in ${host.name}'s car (seat 3)`, jb.status === 'riding' && jb.seat?.car === host.you && jb.seat.seat === 3,
           `status ${jb.status}, seat ${JSON.stringify(jb.seat)}${jb.status === 'waiting' ? ` (${NEEDS_A})` : ''}`);
       }
+      // Drivers and riders who look around send a frame per one-step change, at most HEAD_STATE_HZ; a
+      // still head only the 2 s keepalive. Lower bound: well above the keepalive (changes are relayed);
+      // upper bound: the cap, plus frames in flight at the window's edges.
       const span = (env.now() - headFrom) / 1000;
-      const need = Math.floor(span * HEAD_STATE_HZ * 0.5);
-      const short: string[] = [];
+      const need = Math.max(3, Math.floor(span * 1.5));
+      const cap = Math.floor(span * HEAD_STATE_HZ) + 1;
+      const capRecv = cap + 3;
+      const stillCap = Math.ceil(span / 2) + 1;
+      const still = bots[STILL_HEAD_BOT];
+      const bad: string[] = [];
       let total = 0;
       bots.forEach((r, ri) => {
         for (const s of senders) {
           if (s === r) continue;
           const got = r.metrics.headFrom[s.you] - headBase[ri][s.you];
           total += got;
-          if (got < need) short.push(`${r.name} from ${s.name}: ${got}`);
+          if (s === still ? got > stillCap : got < need || got > capRecv) bad.push(`${r.name} from ${s.name}: ${got}`);
         }
       });
+      const overSent = senders.filter((s) => s.metrics.headSent - sentBase[bots.indexOf(s)] > (s === still ? stillCap : cap));
       const own = bots.filter((b, i) => b.metrics.headFrom[b.you] > ownBase[i]);
-      check(`head frames of every driver and rider reach everyone else, carrying the sender's slot (>= ${need} each in ${span.toFixed(1)} s)`,
-        senders.length > 0 && short.length === 0 && own.length === 0,
+      check(`head frames of drivers and riders reach everyone else with the sender's slot: ${need}-${capRecv} each in ${span.toFixed(1)} s `
+        + `from those who look around (at most ${HEAD_STATE_HZ} Hz sent), at most ${stillCap} from ${still.name}'s still head`,
+        senders.length > 0 && bad.length === 0 && overSent.length === 0 && own.length === 0,
         total === 0 ? 'no head frame was relayed at all (workstream A\'s head relay?)'
-          : [short.length > 0 ? `too few: ${short.slice(0, 6).join(', ')}${short.length > 6 ? ` (+${short.length - 6})` : ''}` : '',
+          : [bad.length > 0 ? `out of bounds: ${bad.slice(0, 6).join(', ')}${bad.length > 6 ? ` (+${bad.length - 6})` : ''}` : '',
+            overSent.length > 0 ? `sent over the cap: ${overSent.map((s) => `${s.name} ${s.metrics.headSent - sentBase[bots.indexOf(s)]}`).join(', ')}` : '',
             own.length > 0 ? `frames carrying the receiver's own slot at ${own.map((b) => b.name).join(', ')} (playerId not overwritten)` : '',
-            `${senders.length} senders`].filter((x) => x).join('; '));
+            `${senders.length} senders, ${total} frames received`].filter((x) => x).join('; '));
     }
 
     // 4. Hide and resume.
@@ -539,6 +556,13 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     const holdout = bots[HOLDOUT];
     const all = bots.length;
     await untilRunTime(Math.max(tl.restartAt, (env.now() - run1LocalStart) / 1000 + 2));
+    if (p3) {
+      const secs = (env.now() - stillFrom) / 1000;
+      const sent = stillBot.metrics.headSent - stillSent, got = host.metrics.headFrom[stillBot.you] - stillGot;
+      const lo = Math.floor(secs / 2) - 1, hi = Math.ceil(secs / 2) + 1;
+      check(`${stillBot.name}, head kept still, sends only the keepalive (one frame per 2 s: ${lo}-${hi} in ${secs.toFixed(0)} s)`,
+        sent >= lo && sent <= hi && got >= lo - 1 && got <= hi, `sent ${sent}, ${host.name} received ${got}`);
+    }
     for (const b of bots) if (b !== holdout) b.pressRestart(true);
     check(`every bot sees ${all - 1} of ${all} restart presses`, await waitFor(
       () => bots.every((b) => restartPresses(b.room) === all - 1), 5000), bots.map((b) => restartPresses(b.room)).join(','));
