@@ -68,11 +68,22 @@ dialog.settings:focus {
   outline: none;
 }
 
-/* Only the body scrolls; the header, tab strip and footer keep their height. */
+/* Only the body scrolls; the header, run note, tab strip and footer keep their height. */
 .settings-head,
+.settings-run-note,
 .settings-tabs,
 .settings-foot {
   flex: none;
+}
+
+/* During a run: the car is not paused while the dialog is open. */
+.settings-run-note {
+  margin: 0 20px 8px;
+  padding: 6px 10px;
+  font-size: 13px;
+  color: #f6d48a;
+  background: #3a2a10;
+  border-radius: 6px;
 }
 
 .settings-head {
@@ -219,7 +230,7 @@ dialog.settings:focus {
   border-radius: 6px;
 }
 
-.settings-panel.is-disabled .set-row {
+.set-row.is-disabled {
   opacity: 0.55;
 }
 
