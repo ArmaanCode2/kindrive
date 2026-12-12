@@ -1,4 +1,4 @@
-// Pure room logic of the KinDrive room server (Phases 2 and 3). No Cloudflare types: the Durable
+// Pure room logic of the KinDrive room server (Phases 2 to 4). No Cloudflare types: the Durable
 // Object adapter (worker.ts) injects the clock, randomness, storage and the sockets. Every client frame
 // is untrusted until validated here.
 //
@@ -8,16 +8,20 @@
 // Phase 3: roles (driver, passenger in a seat of a driver's car, spectator), leaving the car, horn
 // events, hazard lights, head-direction relay, and each slot's last car-state frame, sent to a player
 // right after a welcome during a run (a driver who reloads gets the car back where it was).
+//
+// Phase 4: crashes (an event with the room's ejection seed and the car's occupants; the driver goes
+// out, the passengers spectate), traffic claims (the first claim per traffic id per run wins), and
+// run results (distance, time and outcome of every driver of the run, in the snapshot after it ends).
 import {
-  CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
-  MAX_CAR_STATES_PER_SECOND, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS,
-  MAX_CLAIMS_PER_RUN, MAX_REPORTED_COORD, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z, SEAT_HOLD_MS,
-  START_DELAY_MS, AWAY_AFTER_MS, isBodyState, isBuild, isClientId, isCrashReport, pickBodyState, pickCrashReport,
+  AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
+  MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
+  MAX_PLAYERS, MAX_REPORTED_COORD, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
+  SEAT_HOLD_MS, START_DELAY_MS, isBodyState, isBuild, isClientId, isCrashReport, pickBodyState, pickCrashReport,
   sanitizeNickname, spawnSlot,
 } from '../src/net/protocol';
 import type {
-  BodyState, ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase, RoomSnapshot,
-  RunInfo, RunOutcome, RunResult, SeatRef,
+  BodyState, ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
+  RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef,
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
 
@@ -58,13 +62,15 @@ const STATE_ABUSE_DROPS = 2;
  * day per account). Saved at once: room creation, run start, seat and connection changes, out by the
  * grace rule, away, emptiness. Coalesced into at most one save per SAVE_COALESCE_MS (flushed by a
  * later event; held while a run start is scheduled, whose save carries them): pauses and resumes from
- * `pause` or driver silence, away cleared, role and seat changes, leaving the car, the run end. Each
- * coalesced change survives a hibernation through the socket attachments (free, kept with the
- * sockets): hidden + hiddenSince, the last-heard time, away, role and seat, and the id of the last
- * run that ended (a wake that finds that run still running in storage returns the room to the lobby).
- * Ready, restart and hidden live in the attachment too and never cause a save. A change to a
- * disconnected player (a passenger freed by their driver) has no attachment and is saved at once.
- * Hazards, horns, head frames and the last car frames are never saved.
+ * `pause` or driver silence, away cleared, role and seat changes, leaving the car, a crash (P4), the
+ * run end (with its results). Each coalesced change survives a hibernation through the socket
+ * attachments (free, kept with the sockets): hidden + hiddenSince, the last-heard time, away, role and
+ * seat, and the id of the last run that ended (a wake that finds that run still running in storage
+ * returns the room to the lobby, without results). Ready, restart and hidden live in the attachment
+ * too and never cause a save. A change to a disconnected player (a passenger freed by their driver)
+ * has no attachment and is saved at once. A driver's outcome rides along with the save of their out
+ * (no save of its own). Hazards, horns, head frames, the last car frames, crash events and claims are
+ * never saved.
  */
 export const SAVE_COALESCE_MS = 20_000;
 /**
