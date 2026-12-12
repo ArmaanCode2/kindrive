@@ -16,8 +16,35 @@ import { merge } from './carModel';
 import { AVATAR_PARTS, EYE_FROM_HIP_J, NECK_J, SEAT_HIP_POINTS, type AvatarPart, type V3 } from '../game/body';
 
 export { AVATAR_PARTS, type AvatarPart };
-/** Hair and nose: decoration boxes on the head (not separate parts). */
-export const AVATAR_DECOR_BOXES = 2;
+
+/** A box on the head that is not a body part of its own (seat space, like AVATAR_PARTS). */
+export interface AvatarDecor { name: string; w: number; h: number; a: V3; b: V3; pad: number; shade: number }
+
+/** Hair and nose: decoration boxes on the head (they move with it; ragdolls draw them too). */
+export const AVATAR_DECOR: readonly AvatarDecor[] = [
+  // Hair: a cap over the top and back of the head.
+  { name: 'hair', w: 0.18, h: 0.2, a: [0, 0.66, 0.09], b: [0, 0.75, 0.115], pad: 0, shade: 0.22 },
+  // Nose: shows which way the head points.
+  { name: 'nose', w: 0.035, h: 0.045, a: [0, 0.6, 0.2], b: [0, 0.6, 0.24], pad: 0, shade: 0.85 },
+];
+export const AVATAR_DECOR_BOXES = AVATAR_DECOR.length;
+
+/**
+ * The frame of a box spanning joints a..b: origin at the midpoint, +Z along a->b, +X the space's X axis
+ * made perpendicular to Z, +Y = Z x X. Box parts are w (X) by h (Y) by boxLength (Z) in this frame.
+ * This is also a ragdoll part's body frame (see ragdollView.ts).
+ */
+export function boxFrame(a: V3, b: V3, out: THREE.Matrix4): THREE.Matrix4 {
+  const z = new THREE.Vector3(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+  const x = new THREE.Vector3(1, 0, 0).addScaledVector(z, -z.x).normalize();
+  const y = z.clone().cross(x);
+  return out.makeBasis(x, y, z).setPosition((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2);
+}
+
+/** Length of a part's box along its joints (the joint distance plus padding at both ends). */
+export function boxLength(a: V3, b: V3, pad: number): number {
+  return Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]) + pad * 2;
+}
 
 /** The head turns about this point (seat space). */
 export const NECK = new THREE.Vector3(...NECK_J);
@@ -56,14 +83,14 @@ const LIGHT = new THREE.Vector3(0.25, 0.9, 0.35).normalize();
 
 /** A box from a to b (cross section w x h) with baked shading, in the space `a`/`b` are given in. */
 function partBox(a: V3, b: V3, w: number, h: number, pad: number, shade: number, offset?: THREE.Vector3): THREE.BufferGeometry {
-  const va = new THREE.Vector3(...a), vb = new THREE.Vector3(...b);
-  if (offset) { va.sub(offset); vb.sub(offset); }
-  const len = va.distanceTo(vb) + pad * 2;
-  const z = vb.clone().sub(va).normalize();
-  const x = new THREE.Vector3(1, 0, 0).addScaledVector(z, -z.x).normalize();
-  const y = z.clone().cross(x);
-  const m = new THREE.Matrix4().makeBasis(x, y, z).setPosition(va.add(vb).multiplyScalar(0.5));
-  const g = new THREE.BoxGeometry(w, h, len).applyMatrix4(m).toNonIndexed();
+  const m = boxFrame(a, b, new THREE.Matrix4());
+  if (offset) m.premultiply(new THREE.Matrix4().makeTranslation(-offset.x, -offset.y, -offset.z));
+  return shadeBox(new THREE.BoxGeometry(w, h, boxLength(a, b, pad)).applyMatrix4(m), shade);
+}
+
+/** Non-indexed copy of a box with baked shading (shade x fake directional light) as vertex colours. */
+export function shadeBox(box: THREE.BufferGeometry, shade: number): THREE.BufferGeometry {
+  const g = box.toNonIndexed();
   g.deleteAttribute('uv');
   const nrm = g.getAttribute('normal');
   const cols = new Float32Array(nrm.count * 3);
@@ -99,10 +126,7 @@ export function buildAvatarGeometries(): AvatarGeometries {
   const h = AVATAR_PARTS.find((p) => p.kind === 'head')!;
   const head = merge([
     partBox(h.a, h.b, h.w, h.h, h.pad, h.shade, NECK),
-    // Hair: a cap over the top and back of the head.
-    partBox([0, 0.66, 0.09], [0, 0.75, 0.115], 0.18, 0.2, 0, 0.22, NECK),
-    // Nose: shows which way the head points.
-    partBox([0, 0.6, 0.2], [0, 0.6, 0.24], 0.035, 0.045, 0, 0.85, NECK),
+    ...AVATAR_DECOR.map((d) => partBox(d.a, d.b, d.w, d.h, d.pad, d.shade, NECK)),
   ]);
   shared = { torsoLegs: merge(body), arms: merge(arms), full: merge([...body, ...arms]), head };
   return shared;
