@@ -1,5 +1,9 @@
 // Quality tiers. Low targets an Intel UHD 620 at 30 fps and 720 internal pixel rows; Mid and High the
-// Iris Xe class and up at 60 fps.
+// Iris Xe class and up at 60 fps. The player's graphics settings adjust a tier: view distance and
+// shadows through tierWithOptions (below); the render-scale and frame-rate caps live in the Governor and
+// FramePacer, which keep them across tier changes.
+import type { ViewDistance } from '../game/settings';
+
 export type TierName = 'low' | 'mid' | 'high';
 
 export interface Tier {
@@ -53,4 +57,37 @@ export function pixelRatioFor(cssHeight: number, devicePixelRatio: number, tier:
 
 export function nextLowerTier(name: TierName): TierName | null {
   return name === 'high' ? 'mid' : name === 'mid' ? 'low' : null;
+}
+
+/**
+ * The farthest the road can be drawn: ChunkManager.setAhead streams at most (MAX_CHUNKS 10 - 3) chunks
+ * of 100 m ahead. Fog closes at the draw distance, so a longer distance would show the road ending.
+ */
+export const MAX_DRAW_DISTANCE = 700;
+
+/** View-distance setting as a fraction of the tier's own distance ('normal' = unchanged). */
+export const VIEW_DISTANCE_FACTOR: Record<ViewDistance, number> = { near: 0.7, normal: 1, far: 1.35 };
+
+/** Draw distance in metres for a tier and the view-distance setting (fog starts at 35% of it). */
+export function viewDistanceMetres(tier: Tier, view: ViewDistance): number {
+  if (view === 'normal') return tier.drawDistance;
+  return Math.min(MAX_DRAW_DISTANCE, Math.round(tier.drawDistance * VIEW_DISTANCE_FACTOR[view]));
+}
+
+/** Shadow maps: the setting can switch them off; it never adds them to a tier without them (Low). */
+export function shadowsOn(tier: Tier, setting: boolean): boolean {
+  return setting && tier.shadowMapSize > 0;
+}
+
+/**
+ * A tier with the player's view distance and shadow settings applied. Game.applyTier can use it in
+ * place of TIERS[name], so fog, camera far plane, world streaming, traffic range and shadows all follow.
+ * Default options give back an identical tier.
+ */
+export function tierWithOptions(base: Tier, options: { shadows: boolean; viewDistance: ViewDistance }): Tier {
+  return {
+    ...base,
+    drawDistance: viewDistanceMetres(base, options.viewDistance),
+    shadowMapSize: shadowsOn(base, options.shadows) ? base.shadowMapSize : 0,
+  };
 }
