@@ -50,7 +50,9 @@ describe('room scenario on a fake room (virtual time)', () => {
     const lateSlots = new Set(result.metrics.filter((m) => m.backdated > 0).map((m) => m.slot));
     const playback = find(result, 'riders and spectators: no car moves');
     const viewers = result.metrics.filter((m) => m.viewFrames > 0);
-    expect(playback.ok).toBe(viewers.length === 4 && viewers.every((m) => m.worstView().residual <= VIEW_RESIDUAL_LIMIT));
+    // The riders, the spectator and the joiner watch; so do bot0 and bot6 while out (the spectate view).
+    expect(viewers.map((m) => m.name)).toEqual(['bot0', 'bot3', 'bot4', 'bot5', 'bot6', 'bot7']);
+    expect(playback.ok).toBe(viewers.every((m) => m.worstView().residual <= VIEW_RESIDUAL_LIMIT));
     for (const v of viewers) {
       v.view.forEach((meter, slot) => {
         if (meter && meter.maxResidual > VIEW_RESIDUAL_LIMIT) expect(lateSlots.has(slot), `${v.name} saw car ${slot} jump`).toBe(true);

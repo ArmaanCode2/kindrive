@@ -40,8 +40,10 @@ function setup(n: number, opts: SetupOptions = {}) {
       log: (l) => env.log(l),
     }));
   }
-  env.startTicker((now) => { for (const b of bots) b.advance(now); });
-  return { env, bots };
+  /** Per bot: no frames before this local time (a hitch of the host's event loop). */
+  const heldUntil: number[] = new Array<number>(n).fill(0);
+  env.startTicker((now) => { bots.forEach((b, i) => { if (now >= heldUntil[i]) b.advance(now); }); });
+  return { env, bots, heldUntil };
 }
 
 /**
@@ -134,6 +136,23 @@ describe('Bot (the game\'s MultiplayerSession and frame loop, headless)', () => 
       expect(b.metrics.trafficHits).toBe(0);
       expect(b.metrics.clockSnaps).toBe(0);
     }
+    dispose(bots);
+  });
+
+  it("a late frame (physics dropped beyond the step cap) is the viewer's own hitch, not a jump of the cars it draws", () => {
+    const { env, bots, heldUntil } = setup(2, { fps: { 1: 15 } });
+    startRun(env, bots, 8);
+    const m = bots[1].metrics.remote[0]!;
+    const before = m.maxResidual;
+    const dropped = bots[1].metrics.droppedMs;
+    for (let k = 0; k < 4; k++) {
+      heldUntil[1] = env.now() + 60; // the next frame comes ~120 ms after the previous: 7 steps owed, 5 taken
+      env.advance(2000);
+    }
+    expect(bots[1].metrics.droppedMs - dropped).toBeGreaterThan(4 * 20);
+    expect(m.maxResidual).toBeLessThan(0.95); // the tracker's 0.9 m cap, not the hitch
+    expect(m.maxResidual).toBeGreaterThanOrEqual(before);
+    expect(bots[1].metrics.clockSnaps).toBe(0);
     dispose(bots);
   });
 
