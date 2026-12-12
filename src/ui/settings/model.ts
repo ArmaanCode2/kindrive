@@ -19,6 +19,8 @@ export interface SliderSpec {
   /** Slider units per stored unit: 100 for fractions shown as percent, 1 for degrees. */
   scale: number;
   unit: 'percent' | 'degrees';
+  /** Shown but not adjustable yet (the section's note says why). */
+  disabled?: boolean;
   get(s: S): number;
   patch(value: number): SettingsPatch;
 }
@@ -55,9 +57,8 @@ export type ControlSpec = SliderSpec | ChoiceSpec | ToggleSpec | KeyListSpec;
 export interface SectionSpec {
   id: 'graphics' | 'controls' | 'camera' | 'display' | 'audio';
   title: string;
-  /** Shown above the controls; for a disabled section it says why. */
+  /** Shown above the controls (says why some of them are disabled). */
   note?: string;
-  disabled?: boolean;
   controls: readonly ControlSpec[];
 }
 
@@ -86,8 +87,10 @@ const percent = (
   get: (s: S) => number, patch: (v: number) => SettingsPatch,
 ): SliderSpec => ({ kind: 'slider', id, label, hint, min, max, step, scale: 100, unit: 'percent', get, patch });
 
-const volume = (key: keyof GameSettings['audio'], label: string): SliderSpec =>
-  percent(`audio-${key}`, label, '', 0, 100, 5, (s) => s.audio[key], (v) => ({ audio: { [key]: v } }));
+const volume = (key: keyof GameSettings['audio'], label: string, hint: string, disabled = false): SliderSpec => ({
+  ...percent(`audio-${key}`, label, hint, 0, 100, 5, (s) => s.audio[key], (v) => ({ audio: { [key]: v } })),
+  disabled,
+});
 
 export const SECTIONS: readonly SectionSpec[] = [
   {
@@ -241,13 +244,12 @@ export const SECTIONS: readonly SectionSpec[] = [
   {
     id: 'audio',
     title: 'Audio',
-    note: 'Sound arrives in a later update.',
-    disabled: true,
+    note: 'Engine and interface sounds arrive in a later update.',
     controls: [
-      volume('master', 'Master volume'),
-      volume('engine', 'Engine'),
-      volume('effects', 'Effects'),
-      volume('ui', 'Interface'),
+      volume('master', 'Master volume', 'Every sound in the game.'),
+      volume('effects', 'Effects', 'The horn, and more effects later.'),
+      volume('engine', 'Engine', '', true),
+      volume('ui', 'Interface', '', true),
     ],
   },
 ];

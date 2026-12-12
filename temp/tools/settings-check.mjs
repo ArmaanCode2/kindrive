@@ -73,7 +73,26 @@ try {
   const calls = await h('h.calls');
   check('graphics reached the game', wanted.every((w) => calls.includes(w)), calls.slice(-10));
   check('slider value text for screen readers', (await page.getByRole('slider', { name: 'Maximum resolution' }).getAttribute('aria-valuetext')) === '85 percent');
+  check('no run note outside a run', !(await page.locator('.settings-run-note').isVisible()));
   await shot('03-graphics-changed.png');
+
+  // Dragging the resolution slider applies once, on release (not once per step).
+  const scaleCalls = () => h("h.calls.filter((c) => c.startsWith('setRenderScaleCap')).length");
+  const callsBefore = await scaleCalls();
+  const box = await page.getByRole('slider', { name: 'Maximum resolution' }).boundingBox();
+  const yMid = box.y + box.height / 2;
+  await page.mouse.move(box.x + box.width * 0.7, yMid);
+  await page.mouse.down();
+  for (let i = 1; i <= 8; i++) await page.mouse.move(box.x + box.width * (0.7 - i * 0.07), yMid);
+  const midDrag = { calls: (await scaleCalls()) - callsBefore, shown: await page.locator('.set-value').first().textContent() };
+  await page.mouse.up();
+  const afterDrag = { calls: (await scaleCalls()) - callsBefore, stored: await h('h.store.get().graphics.renderScaleCap') };
+  check('drag: value shown while dragging, nothing applied until release', midDrag.calls === 0 && midDrag.shown !== '85%', midDrag);
+  check('drag: applied exactly once on release', afterDrag.calls === 1 && afterDrag.stored < 0.85, afterDrag);
+  await page.getByRole('slider', { name: 'Maximum resolution' }).focus();
+  await press('End');
+  await press('ArrowLeft', 3); // back to 85% for the reload check below
+  check('back to 85%', (await h('h.store.get().graphics.renderScaleCap')) === 0.85);
 
   // Controls.
   await page.getByRole('tab', { name: 'Controls' }).click();
@@ -115,10 +134,14 @@ try {
   check('display applied', d.units === 'mph' && d.showHud === true && d.showHints === false, d);
   await shot('06-display.png');
 
-  // Audio (disabled).
+  // Audio: Master and Effects work (the horn), Engine and Interface wait.
   await page.getByRole('tab', { name: 'Audio' }).click();
-  const audioDisabled = await page.locator('.settings-panel:not([hidden]) input[type=range]').evaluateAll((els) => els.length === 4 && els.every((e) => e.disabled));
-  check('audio sliders disabled, note shown', audioDisabled && await page.getByText('Sound arrives in a later update.').isVisible());
+  const audioState = await page.locator('.settings-panel:not([hidden]) input[type=range]').evaluateAll((els) => els.map((e) => e.disabled));
+  check('audio: Master and Effects enabled, Engine and Interface disabled, note shown',
+    JSON.stringify(audioState) === '[false,false,true,true]' && await page.getByText('Engine and interface sounds arrive in a later update.').isVisible(), audioState);
+  await page.getByRole('slider', { name: 'Master volume' }).focus();
+  await press('ArrowLeft', 4);
+  check('master volume applied', (await h('h.store.get().audio.master')) === 0.8, await h('h.store.get().audio'));
   await shot('07-audio.png');
 
   // Tabs by keyboard (wrap), then the focus trap.
@@ -184,6 +207,31 @@ try {
   });
   check('gear clear of the run roster', boxes.gear.right <= boxes.run.left, boxes);
   await shot('12-run-roster.png');
+  await gear.click();
+  const note = page.locator('.settings-run-note');
+  check('during a run the dialog says the car keeps going', await note.isVisible()
+    && (await note.textContent()) === 'Your car keeps going while settings are open.'
+    && (await page.locator('dialog.settings').getAttribute('aria-describedby')) === (await note.getAttribute('id')));
+  await shot('12b-run-note.png');
+
+  // Two tabs: a change saved in tab B reaches tab A (open dialog included); A's next change keeps it.
+  const tabB = await ctx.newPage();
+  await tabB.goto(url);
+  await tabB.getByRole('button', { name: 'Settings', exact: true }).waitFor();
+  await tabB.evaluate(() => window.__harness.store.update({ display: { units: 'mph' } }));
+  await page.waitForFunction(() => window.__harness.store.get().display.units === 'mph', null, { timeout: 5000 }).catch(() => {});
+  await page.getByRole('tab', { name: 'Display' }).click();
+  check('tab A picked up tab B\'s change (dialog too)', (await h('h.store.get().display.units')) === 'mph'
+    && await page.getByRole('radio', { name: 'mph' }).isChecked());
+  await page.getByRole('tab', { name: 'Camera' }).click();
+  await page.getByRole('slider', { name: 'Field of view' }).focus();
+  await press('ArrowRight', 3);
+  const both = await page.evaluate(() => JSON.parse(localStorage.getItem('kindrive.settings')));
+  check('tab A\'s next change keeps tab B\'s', both.display.units === 'mph' && both.camera.fovOffset === 3, { units: both.display.units, fov: both.camera.fovOffset });
+  await tabB.waitForFunction(() => window.__harness.store.get().camera.fovOffset === 3, null, { timeout: 5000 }).catch(() => {});
+  check('and tab B follows tab A back', (await tabB.evaluate(() => window.__harness.store.get().camera.fovOffset)) === 3);
+  await tabB.close();
+  await press('Escape');
 
   const narrow = await ctx.newPage();
   await narrow.setViewportSize({ width: 390, height: 740 });
