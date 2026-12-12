@@ -66,9 +66,10 @@ describe('joining a run in progress with the real simulation', () => {
     };
     const serverNow = 7_000_000;
     let events: RoomConnectionOptions['events'] | null = null;
+    // A reload: the clock has no sample yet when the welcome and the stored car state arrive.
+    const clock = { now: () => serverNow, synced: false, rttMs: 30, addSample() {} };
     const conn = {
-      state: 'open' as ConnectionState, room: null, you: -1,
-      clock: { now: () => serverNow, synced: true, rttMs: 30, addSample() {} },
+      state: 'open' as ConnectionState, room: null, you: -1, clock,
       connect() {}, close() {}, sendControl() {}, sendCarState() {}, sendHeadState() {},
     } satisfies RoomConnection;
     const session = new MultiplayerSession({
@@ -94,6 +95,9 @@ describe('joining a run in progress with the real simulation', () => {
       px: start.x, py: start.y + 0.6, pz: 3200, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
       vx: 0, vy: 0, vz: 30, wx: 0, wy: 0, wz: 0, steer: 0, throttle: 0.5, brake: 0,
     });
+    session.beforeSteps(true); // no clock yet: nothing applied
+    expect(restored).toBe(0);
+    clock.synced = true; // the first pong
     session.beforeSteps(true);
     expect(restored).toBe(1);
     expect(sim.runTime).toBeCloseTo(90, 6);
