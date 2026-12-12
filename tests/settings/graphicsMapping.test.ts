@@ -125,6 +125,37 @@ describe('Governor with player caps', () => {
     expect(g.scale).toBe(TIERS.high.renderScale);
   });
 
+  it('an option-only change (keepScale) keeps the scale the governor adapted to, clamped to the new range', () => {
+    const g = new Governor(TIERS.low, true); // Low starts at its maximum, 1.0
+    const t = feed(g, 300, 50, 45); // overloaded: steps down
+    const adapted = g.scale;
+    expect(adapted).toBeLessThan(1);
+    g.setTier(TIERS.low, { keepScale: true }); // e.g. view distance changed: same tier, new draw distance
+    expect(g.scale).toBe(adapted);
+    g.setTier(TIERS.low); // a real tier change still starts from the tier's own scale
+    expect(g.scale).toBe(TIERS.low.renderScale);
+
+    const m = new Governor(TIERS.mid, true);
+    feed(m, 900, 30, 29, t); // down to Mid's floor, 0.6
+    expect(m.scale).toBeCloseTo(TIERS.mid.minRenderScale, 9);
+    m.setTier(TIERS.high, { keepScale: true }); // clamped up into High's range (min 0.7)
+    expect(m.scale).toBe(TIERS.high.minRenderScale);
+  });
+
+  it('changing the render-scale cap keeps an adapted scale: clamps it when lowered, lifts it only if the cap was the limit', () => {
+    const g = new Governor(TIERS.low, true);
+    feed(g, 50, 50, 45); // two decisions over budget: 1 -> 0.84
+    const adapted = g.scale;
+    expect(adapted).toBeCloseTo(0.84, 9);
+    g.setScaleCap(0.95); // still above the adapted scale: unchanged
+    expect(g.scale).toBe(adapted);
+    g.setScaleCap(0.75); // below it: clamped
+    expect(g.scale).toBe(0.75);
+    g.setScaleCap(0.8); // the cap was the limit: follows it up, one step at a time like the slider
+    expect(g.scale).toBe(0.8);
+    expect(g.setScaleCap(0.8)).toBe(false); // same cap: no change, no resize
+  });
+
   it('defends the capped frame rate: 30 fps on Mid is not mistaken for Energy Saver', () => {
     const g = new Governor(TIERS.mid, true);
     g.setFpsCap(30);
