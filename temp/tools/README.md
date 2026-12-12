@@ -12,6 +12,8 @@ Start the dev server first (`npm run dev -- --port 5173 --host 127.0.0.1`), then
 
 Since Phase 2, `/` opens the start menu; `?solo` skips it and drives straight away (P1 checks need it).
 `node mp.mjs` runs the two-player check (see the top of that file).
+`node settings-check.mjs http://127.0.0.1:5182 out/settings` checks the settings dialog on its harness page
+(`settings-harness.html`, the real dialog with a fake game) with `npm run dev -- --port 5182 --host 127.0.0.1 --strictPort`.
 
 Create the `out` folder first. Results land in `out/browse-result.json`, `out/gcprobe.json` and screenshots.
 If the npx cache path in the scripts no longer exists, `npx playwright --version` repopulates it (that is a download, so only when you want to).

@@ -6,6 +6,11 @@
 // Without GPU timing, work cannot be measured: the governor only reacts to frames that are actually
 // missed (p90 interval well over budget, beyond vsync and pacing jitter), never raises the scale, and
 // cannot tell Energy Saver from overload.
+//
+// The player's render-scale cap and frame-rate cap (settings) are kept here, across tier changes:
+// the scale never goes above the cap (and the cap becomes the floor when it is below the tier's
+// minimum), and the budget follows the capped frame rate, so 30 fps by choice is not "half rate".
+import { frameRateTarget } from '../core/framePacer';
 import type { Tier } from './quality';
 
 const WINDOW_MS = 1000;
@@ -25,6 +30,8 @@ export class Governor {
   private windowStart = -1;
   private quietDecisions = 0;
   private floorDecisions = 0;
+  private scaleCap = 1;
+  private fpsCap = 0;
 
   constructor(private tier: Tier, private readonly gpuTiming: boolean) {
     this.scale = tier.renderScale;
@@ -32,7 +39,43 @@ export class Governor {
 
   setTier(tier: Tier): void {
     this.tier = tier;
-    this.scale = tier.renderScale;
+    this.restart();
+  }
+
+  /**
+   * The player's render-scale cap (0.5..1). Restarts from the tier's starting scale under the new cap
+   * (without GPU timing the governor never raises the scale, so a raised cap must lift it here).
+   * Returns true when the scale changed (the caller resizes).
+   */
+  setScaleCap(cap: number): boolean {
+    const before = this.scale;
+    this.scaleCap = cap;
+    this.restart();
+    return this.scale !== before;
+  }
+
+  /** The player's frame-rate cap: 30 or 60 replaces the tier's target, 0 = the tier's own. */
+  setFpsCap(cap: number): void {
+    this.fpsCap = cap;
+    this.energySaverHint = false;
+    this.quietDecisions = this.floorDecisions = 0;
+  }
+
+  /** Frame rate this governor defends: the tier's, or the player's cap. */
+  get targetFps(): number {
+    return frameRateTarget(this.tier.targetFps, this.fpsCap);
+  }
+
+  private get maxScale(): number {
+    return Math.min(this.tier.maxRenderScale, this.scaleCap);
+  }
+
+  private get minScale(): number {
+    return Math.min(this.tier.minRenderScale, this.scaleCap);
+  }
+
+  private restart(): void {
+    this.scale = Math.min(this.tier.renderScale, this.scaleCap);
     this.suggestLowerTier = false;
     this.quietDecisions = this.floorDecisions = 0;
   }
@@ -51,7 +94,7 @@ export class Governor {
   }
 
   private decide(): boolean {
-    const budget = 1000 / this.tier.targetFps;
+    const budget = 1000 / this.targetFps;
     const before = this.scale;
     if (!this.gpuTiming) {
       if (percentile(this.intervals, 0.9) > budget * MISSED_FRAME_FACTOR) this.lower();
@@ -73,7 +116,7 @@ export class Governor {
       this.floorDecisions = 0;
       this.quietDecisions++;
       if (this.quietDecisions >= QUIET_DECISIONS_TO_RAISE) {
-        this.scale = Math.min(this.tier.maxRenderScale, this.scale + UP_STEP);
+        this.scale = Math.min(this.maxScale, this.scale + UP_STEP);
         this.quietDecisions = 0;
       }
     } else {
@@ -85,8 +128,8 @@ export class Governor {
 
   private lower(): void {
     this.quietDecisions = 0;
-    this.scale = Math.max(this.tier.minRenderScale, this.scale - DOWN_STEP);
-    if (this.scale <= this.tier.minRenderScale + 1e-9) {
+    this.scale = Math.max(this.minScale, this.scale - DOWN_STEP);
+    if (this.scale <= this.minScale + 1e-9) {
       this.floorDecisions++;
       if (this.floorDecisions >= FLOOR_DECISIONS_TO_SUGGEST) this.suggestLowerTier = true;
     }
