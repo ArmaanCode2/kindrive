@@ -14,11 +14,14 @@ const toggles = controls.filter((c): c is ToggleSpec => c.kind === 'toggle');
 const fresh = () => new SettingsStore(null);
 
 describe('settings dialog model', () => {
-  it('has the five sections, Audio disabled with its note', () => {
+  it('has the five sections; in Audio, Master and Effects work (the horn) and Engine and Interface wait', () => {
     expect(SECTIONS.map((s) => s.title)).toEqual(['Graphics', 'Controls', 'Camera', 'Display', 'Audio']);
     const audio = SECTIONS.find((s) => s.id === 'audio')!;
-    expect(audio.disabled).toBe(true);
-    expect(audio.note).toBe('Sound arrives in a later update.');
+    const state = audio.controls.map((c) => `${c.id}:${c.kind === 'slider' && c.disabled ? 'off' : 'on'}`);
+    expect(state).toEqual(['audio-master:on', 'audio-effects:on', 'audio-engine:off', 'audio-ui:off']);
+    expect(audio.note).toBe('Engine and interface sounds arrive in a later update.');
+    // Only the Audio section has disabled controls.
+    expect(sliders.filter((s) => s.disabled).map((s) => s.id)).toEqual(['audio-engine', 'audio-ui']);
   });
 
   it('has exactly one control for every setting', () => {
