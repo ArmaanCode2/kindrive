@@ -161,7 +161,7 @@ export class CrashDirector {
       this.seatPlayers[0] = ctx.you;
     }
     const seed = ejectSeed(ctx.runSeed, ctx.you, runMs);
-    const ids = this.sim.ejectOccupants(crash, seed, seats);
+    const ids = this.sim.ejectOccupants(crash, seed, seats, true);
     this.expectOwners(ids);
     this.flow.start(ctx.solo ? 'solo' : 'drive', nowMs, 0, ids, runMs, ctx.you);
     if (ctx.solo) this.soloDistance = Math.max(0, crash.pz - RUN_START_Z);
@@ -186,7 +186,7 @@ export class CrashDirector {
     // ragdoll our camera follows must be in it. (Each launch depends on its seat only, not the order.)
     if (mySeat >= 0) seats.push(mySeat);
     for (let i = 0; i < rec.count; i++) if (rec.seats[i] !== mySeat) seats.push(rec.seats[i]);
-    const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats);
+    const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats, false); // a remote crash: no collisions with cars
     this.expectOwners(ids);
     this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, ctx.lastDrawnPose(rec.car, this.from) ? this.from : null);
     if (mySeat >= 0) this.flow.start('ride', this.now, mySeat, ids, rec.runMs, rec.car);

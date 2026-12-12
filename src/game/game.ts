@@ -30,7 +30,7 @@ import { InputManager } from '../input/input';
 import { MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type RoomSnapshot, type RunResult } from '../net/protocol';
 import { PHYSICS_DT } from '../physics/physics';
 import { seatEye } from '../render/avatar';
-import { ghostWreckPose, GhostWreckView } from '../render/ghostWreck';
+import { ghostWreckPose, GhostWreckView, trafficRestHeight } from '../render/ghostWreck';
 import {
   CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, SHATTERED, warmCrashEffects, WindshieldDecals, type WindshieldState,
 } from '../render/glass';
@@ -76,6 +76,8 @@ const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
 /** Shake of your own crash (E: amplitude from Δv; a crash is at least the 9 m/s threshold). */
 const CRASH_SHAKE_DV = 12;
+/** Ghost wrecks drawn per kind (each traffic model, player cars); past it a claimed car is drawn opaque. */
+const GHOST_SLOTS_PER_KIND = 24;
 /** A car's last drawn pose still counts as "where we drew it" for the wreck blend this long, ms. */
 const DRAWN_POSE_MS = 500;
 /** Faded other-player cars: stale connection or ghost. */
@@ -235,6 +237,7 @@ export class Game {
     this.pacer = new FramePacer(this.tier.targetFps);
     this.sim = new Simulation(seed);
     this.crashSim = new SimulationCrashApi(this.sim);
+    this.horn.onUnlock = () => this.impact.prepare(); // the impact noise is built when audio unlocks
     this.crash = new CrashDirector(this.crashSim, {
       hardHit: (dv) => this.onHardHit(dv),
       ownCrash: (crash, seed) => this.onOwnCrash(crash, seed),
@@ -273,7 +276,7 @@ export class Game {
     this.ragdolls = new RagdollView(this.ctx.scene, this.cabins.avatars.body.material as THREE.Material);
     this.decals = new WindshieldDecals(this.ctx.scene, MAX_PLAYERS);
     this.shards = new GlassShards(this.ctx.scene, trafficMaterial);
-    this.ghosts = new GhostWreckView(this.ctx.scene);
+    this.ghosts = new GhostWreckView(this.ctx.scene, GHOST_SLOTS_PER_KIND);
     this.applyCrashTier();
 
     this.rig = new CameraRig(1, this.tier.drawDistance + 60);
@@ -436,6 +439,7 @@ export class Game {
    */
   warmCrashEffects(): void {
     warmCrashEffects(this.renderer, [[this.ctx.scene, this.rig.camera], [this.cockpit.scene, this.cockpit.camera]]);
+    this.impact.prepare(); // the noise buffer too, if audio is unlocked already (else at the unlock)
   }
 
   /** Settings: shadow maps on (the tier's own; Low has none) or off. */
@@ -681,7 +685,7 @@ export class Game {
         // Remember where our wreck is: once we watch instead, it is drawn frozen there.
         const w = this.wreckPose;
         w.px = p1.x; w.py = p1.y; w.pz = p1.z + snap.originZ; w.qx = p1.qx; w.qy = p1.qy; w.qz = p1.qz; w.qw = p1.qw;
-        this.crash.wrecks.freezePlayer(session!.you, w);
+        this.crash.wrecks.freezePlayer(session!.you, w, session!.timelineMs());
       }
     } else {
       // A rider whose car crashed stays at that car (and hosts its ragdolls there) while the camera is on
@@ -707,6 +711,8 @@ export class Game {
     // Our timeline: crashes and claims of other players take effect, the crash flow moves on.
     const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
     const crashEvent = benchmarking ? 'none' : this.crash.frame(now, timelineMs, this.dctx);
+    // Player wrecks far behind the camera or long at rest are gone (ours too).
+    this.crash.wrecks.despawnPlayers(timelineMs, this.rig.camera.position.z + this.originZ);
     if (crashEvent === 'openMenu') this.onCrashMenu(flow.source === 'ride' ? 'rider' : 'driver');
     else if (crashEvent === 'showResults') {
       this.soloResultShown = true;
@@ -762,12 +768,14 @@ export class Game {
     this.ctx.sky.position.copy(this.rig.camera.position);
     followWithSun(this.ctx, this.pos);
     if (viewing) {
-      // The shared schedule at the playback time (no local hits: we have no car). The epilogue keeps the
+      // The shared schedule at the playback time (no traffic bodies while watching). The epilogue keeps the
       // ended run's seed.
       const seed = session!.timelineRunId >= 0 ? session!.timelineSeed : sim.trafficSeed;
-      this.drawTraffic(seed, session!.playbackMs / 1000, a, false, timelineMs);
+      // Our simulation's removed ids count only if it ran this run (we drove in it before watching).
+      const ownRun = session!.appliedRunId >= 0 && session!.appliedRunId === session!.timelineRunId;
+      this.drawTraffic(seed, session!.playbackMs / 1000, a, false, ownRun, timelineMs);
     } else {
-      this.drawTraffic(sim.trafficSeed, tRender, a, true, timelineMs);
+      this.drawTraffic(sim.trafficSeed, tRender, a, true, true, timelineMs);
     }
     this.ghosts.end();
     this.decals.end();
@@ -1263,11 +1271,13 @@ export class Game {
 
   /**
    * Draw scheduled traffic at time `t` (seconds): the interpolated render time for a driver (so it lines
-   * up with the interpolated car), the playback time for riders and spectators. `local`: also hide the
-   * cars this simulation hit, draw its wrecks from their interpolated physics poses, and the own car's
-   * blob shadow. Everything comes from the simulation snapshot or the shared schedule.
+   * up with the interpolated car), the playback time for riders and spectators. `local`: draw this
+   * simulation's wrecks from their interpolated physics poses and the own car's blob shadow (while we
+   * watch, its traffic bodies are gone: our own claims are drawn as ghosts instead). `removed`: hide the
+   * cars this simulation took out of the schedule this run (our hits, others' claims; also while we watch
+   * a run we drove in). Everything comes from the simulation snapshot or the shared schedule.
    */
-  private drawTraffic(seed: number, t: number, alpha: number, local: boolean, timelineMs: number): void {
+  private drawTraffic(seed: number, t: number, alpha: number, local: boolean, removed: boolean, timelineMs: number): void {
     const snap = this.sim.snapshot;
     const road = this.sim.road;
     const view = this.trafficView;
@@ -1282,8 +1292,8 @@ export class Game {
     let drawn = 0;
     for (let i = 0; i < n && drawn < this.tier.maxTraffic; i++) {
       const car = this.trafficCars[i];
-      if (local && snap.removedIds.has(car.id)) continue;
-      if (wrecks.isClaimed(car.id)) continue; // someone else's wreck: drawn as a ghost below
+      if (removed && snap.removedIds.has(car.id)) continue;
+      if (wrecks.isClaimed(car.id)) continue; // a claimed car: drawn as a wreck below
       road.pointAt(car.z, car.offset, this.tPt);
       road.tangent(car.z, this.tTan);
       this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);
@@ -1311,16 +1321,22 @@ export class Game {
       this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));
       view.addBlob(this.tPos, this.rot, 4.4, 1.8);
     }
-    // Traffic cars claimed by someone else: ghost wrecks coasting from the claim state on our timeline
-    // (the claim state is the physics box centre, which E's ghost view takes as the body origin).
+    // Claimed traffic cars: ghost wrecks coasting from the claim state on our timeline (the claim state is
+    // the physics box centre, which E's ghost view takes as the body origin). Ours only once we no longer
+    // simulate them. Culled by how far each can slide before the model runs; with that model's ghost slots
+    // full, drawn as an ordinary traffic car rather than not at all (its schedule car is hidden).
     const wn = Number.isFinite(timelineMs) ? wrecks.trafficCount : 0;
     for (let i = 0; i < wn; i++) {
+      const w = wrecks.trafficAt(i);
+      if ((w.own && local) || !wrecks.trafficInRange(i, zMin, zMax)) continue;
       const g = wrecks.trafficPose(i, timelineMs, this.wreckModel, this.ghostPose);
       if (g.pz < zMin || g.pz > zMax) continue;
-      const w = wrecks.trafficAt(i);
       this.tPos.set(g.px, g.py, g.pz - originZ);
       this.tRot.set(g.qx, g.qy, g.qz, g.qw).normalize();
-      this.ghosts.addTraffic(w.model, w.colorIndex, this.tPos, this.tRot);
+      if (this.ghosts.addTraffic(w.model, w.colorIndex, this.tPos, this.tRot) || drawn >= this.tier.maxTraffic) continue;
+      this.tPos.add(this.boxOffset.set(0, -trafficRestHeight(w.model), 0).applyQuaternion(this.tRot));
+      view.add(w.model, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam));
+      drawn++;
     }
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const r = this.remoteViews[slot];
