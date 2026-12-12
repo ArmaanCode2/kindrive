@@ -123,6 +123,11 @@ export interface RestartProgress {
   youPressed: boolean;
   /** Nicknames of connected players who haven't pressed. */
   waitingFor: string[];
+  /**
+   * Everyone counted has pressed and the run still did not restart: no one is set to drive the next run
+   * (the room restarts at once when it can, so a snapshot like this means it can't).
+   */
+  blocked: boolean;
 }
 
 export interface LobbyError {
@@ -224,10 +229,11 @@ export function restartProgress(room: RoomSnapshot | null, you: number): Restart
     if (p.restart) pressed++;
     else waitingFor.push(p.nickname);
   }
-  return { pressed, total, youPressed, waitingFor };
+  return { pressed, total, youPressed, waitingFor, blocked: total > 0 && pressed === total };
 }
 
 export function restartText(p: RestartProgress): string {
+  if (p.blocked) return 'Everyone pressed restart, but someone has to drive next run (Esc: Drive next run)';
   return `${p.pressed} of ${p.total} pressed restart`;
 }
 
@@ -237,6 +243,11 @@ export interface ReadyProgress {
   total: number;
   /** Nicknames of counted players who aren't ready. */
   waitingFor: string[];
+  /**
+   * Everyone counted is ready and the run did not start: nobody picked "Drive my own car" (the room
+   * starts the run at once when it can, so a lobby snapshot like this means it can't).
+   */
+  blocked: boolean;
 }
 
 /** Lobby only (no run in progress). */
@@ -250,10 +261,11 @@ export function readyProgress(room: RoomSnapshot | null): ReadyProgress | null {
     if (p.ready) ready++;
     else waitingFor.push(p.nickname);
   }
-  return { ready, total, waitingFor };
+  return { ready, total, waitingFor, blocked: total > 0 && ready === total };
 }
 
 export function readyText(p: ReadyProgress): string {
+  if (p.blocked) return 'Everyone is ready, but someone has to drive: pick "Drive my own car"';
   return `${p.ready} of ${p.total} ready`;
 }
 

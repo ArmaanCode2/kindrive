@@ -171,6 +171,15 @@ describe('restart progress', () => {
     expect(p.total).toBe(1);
   });
 
+  it('says someone has to drive next run when everyone pressed and the run still did not restart', () => {
+    const p = restartProgress(running([player(0, { status: 'out', restart: true }), player(1, { status: 'spectating', role: 'spectator', restart: true })]), 0)!;
+    expect(p.blocked).toBe(true);
+    expect(restartText(p)).toMatch(/has to drive/i);
+    const q = restartProgress(running([player(0, { status: 'driving', restart: true }), player(1, { status: 'driving' })]), 0)!;
+    expect(q.blocked).toBe(false);
+    expect(restartText(q)).toBe('1 of 2 pressed restart');
+  });
+
   it('is only shown while a run is in progress', () => {
     expect(restartProgress(room(), 0)).toBeNull();
     const s = apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'driving' })])));
@@ -195,9 +204,20 @@ describe('ready progress', () => {
     expect(readyText(p)).toBe('1 of 2 ready');
   });
 
+  it('says someone has to drive when everyone is ready but nobody picked a car (the run cannot start)', () => {
+    const r = room({ players: [player(0, { ready: true, role: 'spectator' }), player(1, { ready: true, role: 'passenger', seat: { car: 0, seat: 1 } })] });
+    const p = readyProgress(r)!;
+    expect(p.blocked).toBe(true);
+    expect(readyText(p)).toMatch(/has to drive/i);
+    // Someone not ready yet: the ordinary count.
+    const q = readyProgress(room({ players: [player(0, { ready: true, role: 'spectator' }), player(1, { role: 'spectator' })] }))!;
+    expect(q.blocked).toBe(false);
+    expect(readyText(q)).toBe('1 of 2 ready');
+  });
+
   it('is shown in the lobby only', () => {
     const s = apply(welcome(room({ players: [player(0, { ready: true }), player(1)] })));
-    expect(lobbyView(s).ready).toEqual({ ready: 1, total: 2, waitingFor: ['P1'] });
+    expect(lobbyView(s).ready).toEqual({ ready: 1, total: 2, waitingFor: ['P1'], blocked: false });
     expect(readyProgress(running([player(0, { status: 'driving' })]))).toBeNull();
   });
 });
