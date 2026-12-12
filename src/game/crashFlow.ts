@@ -29,6 +29,8 @@ export class CrashFlow {
   runMs = Number.NaN;
   /** Your seat in the crashed car (0 = driver). */
   seat = -1;
+  /** The crashed car (its driver's slot): the view stays there while the camera is on your ragdoll. */
+  car = -1;
   /** Your ragdoll's id once it is known (-1: not spawned, not listed yet, or recycled). */
   ragdollId = -1;
   /** Local time the crash started for you, ms. */
@@ -48,12 +50,13 @@ export class CrashFlow {
   }
 
   /** Start the flow (ignored if it already runs this run). `ids`: what ejectOccupants returned. */
-  start(source: CrashSource, nowMs: number, seat: number, ids: readonly number[], runMs: number): void {
+  start(source: CrashSource, nowMs: number, seat: number, ids: readonly number[], runMs: number, car = -1): void {
     if (this.phase !== 'none') return;
     this.phase = 'ragdoll';
     this.source = source;
     this.startedAt = nowMs;
     this.seat = seat;
+    this.car = car;
     this.runMs = runMs;
     this.ragdollId = -1;
     this.idCount = Math.min(ids.length, MAX_IDS);
@@ -113,6 +116,7 @@ export class CrashFlow {
     this.source = null;
     this.runMs = Number.NaN;
     this.seat = -1;
+    this.car = -1;
     this.ragdollId = -1;
     this.startedAt = Number.NaN;
     this.idCount = 0;

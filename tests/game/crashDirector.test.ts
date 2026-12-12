@@ -183,6 +183,7 @@ describe('remote crashes on the timeline', () => {
     director.frame(500, 8100, ctx({ you: 1 }));
     expect(director.flow.source).toBe('ride');
     expect(director.flow.seat).toBe(3);
+    expect(director.flow.car).toBe(0); // the view stays on that car while the camera is on the ragdoll
     director.frame(516, 8116, ctx({ you: 1 }));
     expect(director.flow.ragdollId).toBe(2); // the seat-3 ragdoll
     expect(director.frame(500 + CRASH_MENU_DELAY_MS, 9000, ctx({ you: 1 }))).toBe('openMenu');

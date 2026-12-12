@@ -321,6 +321,37 @@ describe('the run-end epilogue', () => {
     expect(session.timelineRunId).toBe(2);
   });
 
+  it('the last driver, whose crash ends the run in the same snapshot, watches too before the results', () => {
+    // The room sends the crash event, then one snapshot with the driver out and the run over.
+    join(running([player(0, { status: 'out' }), player(1)]));
+    frame();
+    session.reportCrash(9_900, report());
+    conn.message(crashEvent(1, 9_900));
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })], [
+      { id: 1, nickname: 'P1', distance: 900, timeMs: 9_900, outcome: 'crashed' },
+    ]) });
+    expect(session.inEpilogue).toBe(true);
+    expect(session.viewMode).toBe('drive'); // still our own car (and ragdoll) on screen
+    expect(session.viewing).toBe(false);
+    expect(session.driving).toBe(false);
+    expect(session.timelineRunId).toBe(1);
+    expect(session.timelineMs()).toBe(serverNow - T0);
+    expect(session.resultsReady).toBe(false);
+    frame(RESULTS_DELAY_MS - 20);
+    expect(session.resultsReady).toBe(false);
+    frame(40);
+    expect(session.resultsReady).toBe(true);
+    expect(session.timelineRunId).toBe(-1);
+  });
+
+  it('takes a crash event that arrives just after the run-end snapshot (the epilogue run)', () => {
+    join(running([player(0), watcher(1)]));
+    frame();
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })]) });
+    conn.message(crashEvent(0, serverNow - T0 - 30));
+    expect(session.crashes.size).toBe(1);
+  });
+
   it('players in the lobby when nothing was watched get no epilogue but still the results', () => {
     join(running([player(0), player(1, { status: 'out' })]));
     conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })]) });

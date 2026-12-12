@@ -74,6 +74,8 @@ const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to r
 const RAGDOLL_CAP_LOW = 4;
 const RAGDOLL_CAP = 8;
 const ZERO = new THREE.Vector3();
+/** A car's last drawn pose still counts as "where we drew it" for the wreck blend this long, ms. */
+const DRAWN_POSE_MS = 500;
 /** Faded other-player cars: stale connection or ghost. */
 const FADED_OPACITY = 0.35;
 const ENERGY_HINT = 'The browser is limiting the frame rate (Energy Saver or battery saver). Plug in or turn it off for smoother play.';
@@ -169,9 +171,14 @@ export class Game {
   private readonly wreckModel: WreckModel = (s, t, out) => this.crashRender.ghostWreckPose(s, t, this.roadY, out);
   private readonly wreckPose = newWorldPose();
   private readonly ghostPose = newWorldPose();
-  /** Where each player car was drawn last frame (world coordinates), for the 100 ms wreck blend. */
+  /**
+   * Where each player car was last drawn (world coordinates) and when (frame time, ms), for the 100 ms
+   * wreck blend: kept a little while, since the room may hide an out car a frame before its crash plays.
+   */
   private readonly drawnPoses: WorldPose[] = [];
   private readonly drawnValid: boolean[] = [];
+  private readonly drawnAt: number[] = [];
+  private frameNow = 0;
   /** Viewers: B hosts ragdolls around the watched car (and then owns the floating origin). */
   private hostingRagdolls = false;
   /** Our car crashed or was handed to ragdoll hosting: it goes back to its spawn slot when the run is over. */
@@ -230,6 +237,7 @@ export class Game {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       this.drawnPoses.push(newWorldPose());
       this.drawnValid.push(false);
+      this.drawnAt.push(Number.NEGATIVE_INFINITY);
     }
     this.crashSim.setRagdollCap(this.tier.name === 'low' ? RAGDOLL_CAP_LOW : RAGDOLL_CAP);
     this.ctx = createScene(renderer, this.tier);
@@ -539,6 +547,7 @@ export class Game {
     const intervalMs = this.lastFrame ? now - this.lastFrame : 1000 / this.pacer.targetFps;
     const frameSeconds = this.lastFrame ? intervalMs / 1000 : 0;
     this.lastFrame = now;
+    this.frameNow = now;
     const cpuStart = performance.now();
     this.renderer.info.reset();
 
@@ -643,7 +652,10 @@ export class Game {
         this.crash.wrecks.freezePlayer(session!.you, w);
       }
     } else {
-      this.focusOnWatched(session!, now); // keeps the last view while the watched car has no sample
+      // A rider whose car crashed stays at that car (and hosts its ragdolls there) while the camera is on
+      // their ragdoll, even once the spectator hold has moved on to the next driver.
+      const car = flow.cameraOnRagdoll && flow.source === 'ride' ? flow.car : session!.watchedCar;
+      this.focusOnWatched(session!, car, now); // keeps the last view while that car has nothing to show
     }
     // Our timeline: crashes and claims of other players take effect, the crash flow moves on.
     const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
@@ -798,8 +810,7 @@ export class Game {
    * Riding or spectating: the camera follows the watched car's playback pose (or its ghost wreck), the
    * floating origin with it. Returns false (keeping the last view) while that car has nothing to show.
    */
-  private focusOnWatched(session: MultiplayerSession, now: number): boolean {
-    const id = session.watchedCar;
+  private focusOnWatched(session: MultiplayerSession, id: number, now: number): boolean {
     if (id < 0 || id >= MAX_PLAYERS) return false;
     const w = this.wreckPose;
     if (this.crash.wrecks.playerPose(id, session.timelineMs(), now, this.wreckModel, w)) {
@@ -860,7 +871,6 @@ export class Game {
       let view = this.remoteViews[slot];
       const r = session ? session.remotes[slot] : null;
       const wreck = session !== null && (slot !== me || viewing) && wrecks.playerPose(slot, timelineMs, now, this.wreckModel, this.wreckPose);
-      this.drawnValid[slot] = false;
       if ((!wreck && (!r || !r.visible)) || slot === hiddenSlot) {
         if (view) view.setVisible(false);
         continue;
@@ -892,13 +902,14 @@ export class Game {
       const q = this.rRot;
       drawn.qx = q.x; drawn.qy = q.y; drawn.qz = q.z; drawn.qw = q.w;
       this.drawnValid[slot] = true;
+      this.drawnAt[slot] = now;
       view.setVisible(true);
     }
   }
 
-  /** Where player car `slot` was drawn last frame (world coordinates); false if it was not drawn. */
+  /** Where player car `slot` was last drawn, if within DRAWN_POSE_MS (world coordinates); false otherwise. */
   private lastDrawnPose(slot: number, out: WorldPose): boolean {
-    if (slot < 0 || slot >= MAX_PLAYERS || !this.drawnValid[slot]) return false;
+    if (slot < 0 || slot >= MAX_PLAYERS || !this.drawnValid[slot] || this.frameNow - this.drawnAt[slot] > DRAWN_POSE_MS) return false;
     const d = this.drawnPoses[slot];
     out.px = d.px; out.py = d.py; out.pz = d.pz; out.qx = d.qx; out.qy = d.qy; out.qz = d.qz; out.qw = d.qw;
     return true;
