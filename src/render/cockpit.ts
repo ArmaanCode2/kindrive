@@ -8,6 +8,7 @@ import { AvatarInstances } from './avatar';
 import { DRIVER_EYE } from './cameras';
 import { ATLAS, createCockpitAtlas, createGaugeTexture, DashDisplay } from './cockpitTextures';
 import { merge } from './carModel';
+import { CRACKED, glassTextures, INTACT, SHATTERED, type WindshieldState } from './glass';
 
 type Region = readonly [number, number, number, number];
 
@@ -100,6 +101,10 @@ export class Cockpit {
   private readonly armR: THREE.Mesh;
   private readonly display = new DashDisplay();
   private readonly materials: THREE.MeshBasicMaterial[] = [];
+  /** Crack overlay on the windshield (P4): hidden while intact. */
+  private readonly crack: THREE.Mesh;
+  private readonly crackMat: THREE.MeshBasicMaterial;
+  private windshieldState: WindshieldState = INTACT;
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
   private readonly shoulderL = new THREE.Vector3(0.57, 0.42, -0.22);
@@ -259,6 +264,15 @@ export class Cockpit {
     );
     glass.renderOrder = 2;
     this.root.add(glass);
+    // Cracked or shattered glass (P4): the shared crack textures on the same quad, drawn over the glass.
+    // Its u runs toward +X (the driver's side), like the exterior overlay's.
+    this.crackMat = new THREE.MeshBasicMaterial({
+      map: glassTextures().cracked, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+    });
+    this.crack = new THREE.Mesh(glass.geometry, this.crackMat);
+    this.crack.renderOrder = 3;
+    this.crack.visible = false;
+    this.root.add(this.crack);
     const mirrorMat = mat({ map: mirrorTexture });
     // Flip u so the picture is mirrored left-to-right, as a real mirror shows it.
     const mirrorGeo = new THREE.PlaneGeometry(0.24, 0.065).rotateY(Math.PI).rotateX(-0.05);
@@ -313,6 +327,23 @@ export class Cockpit {
   /** Tint the unlit interior by the sky's ambient light so it matches the time of day. */
   setAmbient(color: THREE.Color): void {
     for (const m of this.materials) if (m.vertexColors) m.color.copy(color);
+    this.crackMat.color.copy(color);
+  }
+
+  /**
+   * The windshield of the car the camera sits in: INTACT, CRACKED (after a hard hit) or SHATTERED (crash).
+   * Swaps a texture; nothing is built. One more draw call while damaged.
+   */
+  setWindshield(state: WindshieldState): void {
+    if (state === this.windshieldState) return;
+    this.windshieldState = state;
+    const t = glassTextures();
+    this.crack.visible = state === CRACKED || state === SHATTERED;
+    this.crackMat.map = state === SHATTERED ? t.shattered : t.cracked;
+  }
+
+  get windshield(): WindshieldState {
+    return this.windshieldState;
   }
 
   render(renderer: THREE.WebGLRenderer): void {
