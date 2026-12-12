@@ -68,9 +68,23 @@ export const SEAT_HIPS: readonly THREE.Vector3[] = [
   new THREE.Vector3(-0.37, 0.02, -1.02),
 ];
 
+/**
+ * Rear seats: the camera leans this far toward the middle (and a little up) to look between the front
+ * headrests, which are only ~0.25 m ahead in this compact cabin. Only the camera leans; the rider's own
+ * avatar is hidden in their cockpit view, and others see it sitting upright.
+ */
+const REAR_LEAN_X = 0.2;
+const REAR_LEAN_Y = 0.03;
+
 /** Eye of a seat, car-local (the cockpit camera position for whoever sits there). */
 export function seatEye(seat: number, out: THREE.Vector3): THREE.Vector3 {
-  return out.copy(SEAT_HIPS[Math.max(0, Math.min(SEAT_HIPS.length - 1, seat))]).add(EYE_FROM_HIP);
+  const s = Math.max(0, Math.min(SEAT_HIPS.length - 1, seat));
+  out.copy(SEAT_HIPS[s]).add(EYE_FROM_HIP);
+  if (s >= 2) {
+    out.x -= Math.sign(out.x) * REAR_LEAN_X;
+    out.y += REAR_LEAN_Y;
+  }
+  return out;
 }
 
 const SKIN_TONES = [0xe9bc98, 0xc98e66, 0xa36b45, 0x7a4b30, 0xf0cfb0, 0x5c3a26, 0xd8a47c, 0xb98058];
