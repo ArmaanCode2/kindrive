@@ -288,15 +288,28 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
     expect((billed(h) - b1) / 5).toBeLessThanOrEqual(4);
   });
 
-  it('the same loop with a second, idle socket in the room: at most 8 writes a minute', () => {
+  it('the same loop with a second socket (a spectator readying every time): at most 8 writes a minute', () => {
     const h = new Harness();
     const a = h.join('a');
-    const idle = h.join('idle');
-    h.send(idle, { t: 'role', role: 'spectator' });
+    const second = h.join('second');
+    h.send(second, { t: 'role', role: 'spectator' });
     const b0 = billed(h);
-    readyLeaveLoop(h, a, 60_000, false);
+    const end = h.t + 60_000;
+    let runs = 0;
+    while (h.t < end) {
+      const snap = h.room.snapshot();
+      if (snap?.phase === 'lobby') {
+        h.send(a, { t: 'ready', ready: true });
+        h.send(second, { t: 'ready', ready: true });
+      } else if (snap?.run && h.t >= snap.run.t0 && h.player(0)?.status === 'driving') {
+        h.send(a, { t: 'leaveCar' });
+        runs++;
+      }
+      h.idle(h.t + 100);
+    }
+    expect(runs).toBeGreaterThanOrEqual(2);
     expect(billed(h) - b0).toBeLessThanOrEqual(8);
-    expect(idle.closed).toBeNull();
+    expect(second.closed).toBeNull();
   });
 
   it('a restart loop (restart pressed at run time 0 every run): at most 8 writes a minute', () => {
