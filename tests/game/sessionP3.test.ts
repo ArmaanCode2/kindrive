@@ -382,6 +382,19 @@ describe('spectating: targets', () => {
     expect(playback!.observed).toEqual([]);
   });
 
+  it('a viewer whose clock syncs before its first frame still gets the kept states into its playback trackers', () => {
+    session.connect();
+    conn.clock.synced = false;
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: running([player(0), watcher(1), player(2, { status: 'paused' })]), now: serverNow });
+    conn.opts.events.onCarState(car(2, 4_000, { pz: 555, flags: CAR_FLAG.PAUSED }));
+    conn.clock.synced = true;
+    conn.opts.events.onCarState(car(0, 10_000, { pz: 888 })); // a live frame before the first game frame
+    frame();
+    expect(interps[2].samples.map((s) => s.pz)).toEqual([555]);
+    expect(session.remotes[2].visible).toBe(true);
+  });
+
   it('drops kept states of a run that ended before the clock synced', () => {
     session.connect();
     conn.clock.synced = false;
