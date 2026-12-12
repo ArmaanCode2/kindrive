@@ -5,8 +5,10 @@
 // its limits (set through the raw-API helper in joints.ts) are relative to that pose, so nothing snaps at
 // spawn. Light damping: body angular damping plus zero-velocity joint motors.
 //
-// Collision: ragdolls touch the road, traffic and cars, never other ragdolls (or their own parts). For
-// EJECT_IGNORE_CAR_MS after the ejection they also ignore cars: they spawn inside their own car's chassis.
+// Collision: ragdolls touch the road and traffic, never other ragdolls (or their own parts). Only the own
+// car's occupants (eject with own = true) ever touch cars, and only after EJECT_IGNORE_CAR_MS: they spawn
+// inside their own chassis. A remote crash's ragdolls are cosmetic and never touch a car, so they can't
+// shove the local driver (nor be aimed at it by a hostile crash report).
 //
 // Known limit (measured): Rapier's sweep CCD against fixed colliders is on for every body (it keeps thin
 // limbs from tunnelling through the road) and clamps a part that slides fast along the road for a step,
@@ -29,7 +31,7 @@ export const RAGDOLL_CAP_LOW = 4;
 export const RAGDOLL_IGNORE_CAR_STEPS = Math.round(EJECT_IGNORE_CAR_MS / 1000 / PHYSICS_DT);
 /** Collision groups: road, traffic and cars; never ragdolls. */
 export const RAGDOLL_GROUPS = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TRAFFIC | GROUP.CAR);
-/** The same without cars, for the first RAGDOLL_IGNORE_CAR_STEPS. */
+/** The same without cars: the first RAGDOLL_IGNORE_CAR_STEPS of the own car's occupants, always for remote ones. */
 export const RAGDOLL_FRESH_GROUPS = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TRAFFIC);
 /** A ragdoll whose pelvis is this far below the road (it left the collision window) is released. */
 export const RAGDOLL_FALL_LIMIT = 30;
@@ -149,6 +151,8 @@ interface Rig {
   seat: number;
   /** Physics steps since the ejection. */
   age: number;
+  /** The own car's occupant (collides with cars after the ignore time). */
+  own: boolean;
   readonly prev: Pose[];
   readonly curr: Pose[];
 }
@@ -225,16 +229,17 @@ export class RagdollPool {
    * (crash: world coordinates) and launched with ejectLaunch(seed, seat, crash). Over the cap, the oldest
    * unfollowed ragdoll from before this call is recycled; when none is left, the remaining occupants are
    * skipped, so `out` lists ids for a prefix of `seats` (out[i] is seats[i]'s ragdoll). Stops at an
-   * invalid seat. Fills and returns `out`.
+   * invalid seat. `own`: the local player's car crashed (its occupants may touch cars later); false for a
+   * remote crash (never touches cars). Fills and returns `out`.
    */
-  eject(crash: CrashReport, seed: number, seats: readonly number[], out: number[]): number[] {
+  eject(crash: CrashReport, seed: number, seats: readonly number[], out: number[], own = false): number[] {
     out.length = 0;
     const firstId = this.nextId;
     for (let i = 0; i < seats.length; i++) {
       const seat = seats[i];
       if (!Number.isInteger(seat) || seat < 0 || seat >= SEAT_HIP_POINTS.length) break;
       ejectLaunch(seed, seat, crash, this.launch);
-      const id = this.spawnOne(crash, seat, this.launch, firstId);
+      const id = this.spawnOne(crash, seat, this.launch, firstId, own);
       if (id < 0) break;
       out.push(id);
     }
@@ -244,9 +249,10 @@ export class RagdollPool {
   /**
    * Spawn one ragdoll in `seat` of the car at the crash pose with a given launch (every part moves with
    * the launch's linear velocity at the pelvis and spins with its angular velocity, as one rigid body).
-   * Ragdolls with ids >= protectFrom are never recycled to make room. Returns the id, or -1 if no room.
+   * Ragdolls with ids >= protectFrom are never recycled to make room. `own` as in eject(). Returns the
+   * id, or -1 if no room.
    */
-  spawnOne(crash: CrashReport, seat: number, launch: LaunchVector, protectFrom = this.nextId): number {
+  spawnOne(crash: CrashReport, seat: number, launch: LaunchVector, protectFrom = this.nextId, own = false): number {
     while (this.activeCount() >= this.capValue) {
       const victim = this.oldestUnfollowed(protectFrom);
       if (!victim) return -1;
@@ -291,6 +297,7 @@ export class RagdollPool {
     rig.id = this.nextId++;
     rig.seat = seat;
     rig.age = 0;
+    rig.own = own;
     return rig.id;
   }
 
@@ -313,7 +320,7 @@ export class RagdollPool {
   preStep(): void {
     for (const r of this.rigs) {
       if (!r.active) continue;
-      if (r.age === RAGDOLL_IGNORE_CAR_STEPS) for (const c of r.colliders) c.setCollisionGroups(RAGDOLL_GROUPS);
+      if (r.own && r.age === RAGDOLL_IGNORE_CAR_STEPS) for (const c of r.colliders) c.setCollisionGroups(RAGDOLL_GROUPS);
       r.age++;
     }
   }
@@ -415,7 +422,7 @@ export class RagdollPool {
     }
     for (const j of RAGDOLL_JOINTS) this.buildJoint(j, bodies);
     return {
-      bodies, colliders, active: false, id: -1, seat: 0, age: 0,
+      bodies, colliders, active: false, id: -1, seat: 0, age: 0, own: false,
       prev: RAGDOLL_PARTS.map(() => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 })),
       curr: RAGDOLL_PARTS.map(() => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 })),
     };
