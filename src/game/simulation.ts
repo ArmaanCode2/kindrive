@@ -270,11 +270,13 @@ export class Simulation {
    * unfollowed ragdoll is recycled; occupants that still don't fit are skipped. Returns the ids for a
    * prefix of `seats` (ids[i] is seats[i]'s ragdoll), in `out` if given, else in an array reused by the
    * next call (copy it to keep it). Allocates nothing in the physics world.
+   * `own`: true only for this client's own car's crash; those ragdolls touch cars (the wreck) after
+   * EJECT_IGNORE_CAR_MS. A remote crash's ragdolls (own = false, the default) never touch a car.
    */
-  ejectOccupants(crash: CrashReport, seed: number, seats: readonly number[], out: number[] = this.ejectIds): number[] {
+  ejectOccupants(crash: CrashReport, seed: number, seats: readonly number[], own = false, out: number[] = this.ejectIds): number[] {
     this.syncBodiesToOrigin();
     out.length = 0;
-    if (this.colliders.covers(crash.pz)) this.ragdolls.eject(crash, seed, seats, out);
+    if (this.colliders.covers(crash.pz)) this.ragdolls.eject(crash, seed, seats, out, own);
     this.snapshot.ragdollCount = this.ragdolls.fill(this.snapshot.ragdolls);
     return out;
   }
