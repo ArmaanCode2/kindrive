@@ -1,35 +1,32 @@
 import { App } from './game/app';
 import { Game } from './game/game';
+import { SettingsStore, type SettingsStorage } from './game/settings';
+import { applyControlSettings, applyGraphicsSettings } from './game/settingsApply';
 import { initPhysics } from './physics/physics';
 import { ROAD_SEED } from './net/protocol';
 import type { TierName } from './render/quality';
 import { createRenderer } from './render/scene';
 import { chooseTierFromBenchmark, gpuTierHint, readGpuName } from './render/tierDetect';
 import { DENSEST_SKIP, setTrafficDensityOverride } from './traffic/conveyor';
+import { mountSettings } from './ui/settings/index';
 
-const OVERRIDE_KEY = 'kindrive.tier';
 const TIER_NAMES: TierName[] = ['low', 'mid', 'high'];
 const params = new URLSearchParams(location.search);
 
-/** Manual quality choice: ?tier=low|mid|high in the URL, else the saved F4 choice, else automatic. */
-function readOverride(): TierName | null {
+/** ?tier=low|mid|high forces a tier for this visit (never saved); null otherwise. */
+function urlTier(): TierName | null {
   const fromUrl = params.get('tier');
-  if (fromUrl && (TIER_NAMES as string[]).includes(fromUrl)) return fromUrl as TierName;
-  try {
-    const saved = localStorage.getItem(OVERRIDE_KEY);
-    if (saved && (TIER_NAMES as string[]).includes(saved)) return saved as TierName;
-  } catch {
-    // Storage can be blocked (private mode, iframes); fall back to automatic.
-  }
-  return null;
+  return fromUrl && (TIER_NAMES as string[]).includes(fromUrl) ? (fromUrl as TierName) : null;
 }
 
-function saveOverride(choice: TierName | 'auto'): void {
+/** localStorage, or null where storage is blocked (private mode, sandboxed iframes). */
+function settingsStorage(): SettingsStorage | null {
   try {
-    if (choice === 'auto') localStorage.removeItem(OVERRIDE_KEY);
-    else localStorage.setItem(OVERRIDE_KEY, choice);
+    const s = window.localStorage;
+    s.getItem('kindrive.settings'); // throws when blocked
+    return s;
   } catch {
-    // Ignore: the choice still applies for this session.
+    return null;
   }
 }
 
@@ -69,14 +66,21 @@ async function boot(): Promise<void> {
   if (dense) setTrafficDensityOverride(DENSEST_SKIP);
   const internal = Number(params.get('internal'));
 
+  // Player settings (P3): one store, saved in localStorage; it migrates the old F4 tier key.
+  const store = new SettingsStore(settingsStorage());
   const gpuName = readGpuName(renderer.getContext() as WebGL2RenderingContext);
-  const override = readOverride();
   const hintTier = gpuTierHint(gpuName);
-  let autoTier: TierName = hintTier;
-  const game = new Game(renderer, ROAD_SEED, override ?? hintTier, gpuName);
-  game.tierSource = override ? 'manual' : 'auto';
+  const forced = urlTier();
+  const choice = store.get().graphics.tier;
+  const game = new Game(renderer, ROAD_SEED, forced ?? (choice === 'auto' ? hintTier : choice), gpuName);
+  game.tierSource = forced || choice !== 'auto' ? 'manual' : 'auto';
   game.denseTraffic = dense;
   if (internal > 0) game.fixedInternalHeight = internal;
+  game.applySettings(store.get());
+  store.subscribe((s) => game.applySettings(s));
+  const graphics = applyGraphicsSettings(game, store, { autoTier: hintTier, sessionTier: forced });
+  applyControlSettings(game.input, store);
+  game.onTierOverride = () => graphics.cycleTier();
   const resize = () => game.resize(window.innerWidth, window.innerHeight);
   resize();
   window.addEventListener('resize', resize);
@@ -85,22 +89,20 @@ async function boot(): Promise<void> {
   // Start menu (or the join flow for /r/CODE). ?solo skips the menu and drives straight away.
   const app = new App(game, document.getElementById('ui')!);
   app.start(params.has('solo'));
+  // The settings dialog (gear, top right). On document.body: #ui is transformed, which would move a
+  // fixed-position gear. Game input stops while it is open.
+  const settingsUi = mountSettings(document.body, store, { onOpenChange: (open) => game.input.setBlocked(open) });
   document.getElementById('boot')?.remove();
-  const debug = window as unknown as { __game: Game; __app: App };
+  const debug = window as unknown as { __game: Game; __app: App; __settings: typeof settingsUi; __store: SettingsStore };
   debug.__game = game;
   debug.__app = app;
+  debug.__settings = settingsUi;
+  debug.__store = store;
 
-  game.onTierOverride = (choice) => {
-    saveOverride(choice);
-    // "Auto" goes back to the tier the benchmark picked, not just the GPU-name hint.
-    game.applyTier(choice === 'auto' ? autoTier : choice, choice === 'auto' ? 'auto' : 'manual');
-  };
-
-  if (!override) {
+  if (!forced && choice === 'auto') {
     const checking = notice('Checking your graphics…');
     const p90 = await game.runBenchmark(2.5);
-    autoTier = chooseTierFromBenchmark(hintTier, p90, game.gpuTimer.available);
-    if (autoTier !== game.tier.name) game.applyTier(autoTier, 'auto');
+    graphics.setAutoTier(chooseTierFromBenchmark(hintTier, p90, game.gpuTimer.available));
     checking.remove();
   }
 }

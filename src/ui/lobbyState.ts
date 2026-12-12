@@ -143,6 +143,7 @@ export interface LobbyView {
   denied: string | null;
   /** What the player can switch to (role picker, run menu); null before the welcome or after a failure. */
   choices: RoleChoices | null;
+  room: RoomSnapshot | null;
 }
 
 const DENIED_TEXT: Record<DeniedReason, string> = {
@@ -314,6 +315,7 @@ export function lobbyView(s: LobbyState): LobbyView {
     notice: s.notice,
     denied: s.denied ? DENIED_TEXT[s.denied] : null,
     choices: s.failure ? null : roleChoices(room, s.you, s.standingRole),
+    room,
   };
 }
 

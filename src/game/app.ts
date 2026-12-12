@@ -1,11 +1,13 @@
 // The app around the game loop: the start menu, routes (`/` and `/r/CODE`), creating and joining
-// rooms, the lobby screens and the hidden-tab rule. Owns at most one MultiplayerSession; the Game
-// runs it inside the frame loop, and the session's state changes re-render the lobby and run HUD.
+// rooms, the lobby screens (with the role picker), the run menu (Esc) and the hidden-tab rule. Owns at
+// most one MultiplayerSession; the Game runs it inside the frame loop, and the session's state changes
+// re-render the lobby, the run menu and the run HUD.
 import { ROOM_LINK_PREFIX } from '../net/protocol';
 import { getClientId, loadNickname, roomCodeFromPath, roomLink, saveNickname, wsUrl, type KeyValueStore } from '../ui/identity';
 import { LobbyScreen } from '../ui/lobbyScreen';
 import { lobbyView, type LobbyState } from '../ui/lobbyState';
 import { StartMenu } from '../ui/menu';
+import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
 import { MultiplayerSession } from './multiplayer';
 import { createRoom } from './roomApi';
@@ -31,6 +33,7 @@ export class App {
   private session: MultiplayerSession | null = null;
   private readonly menu: StartMenu;
   private readonly lobby: LobbyScreen;
+  private readonly runMenu: RolePanel;
   private readonly local = storage('local');
   private readonly tab = storage('session');
   private nickname: string;
@@ -47,7 +50,18 @@ export class App {
       toggleRestart: () => this.session?.toggleRestart(),
       leave: () => this.leave(),
       retry: () => this.retry(),
+      chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
     }, (code) => roomLink(location.origin, code));
+    this.runMenu = new RolePanel(uiRoot, {
+      chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
+      leaveCar: () => this.session?.leaveCar(),
+      leaveRoom: () => this.leave(),
+    });
+    game.runKeys.onEscape = () => {
+      const s = this.session;
+      if (s) this.runMenu.toggle(lobbyView(s.state));
+    };
+    game.runHud.onPickTarget = (id) => this.session?.watchTarget(id);
     // Hidden tab: the session pauses the car and tells the room at once (no frames run while hidden).
     document.addEventListener('visibilitychange', () => this.session?.setHidden(document.hidden));
     window.addEventListener('popstate', () => this.route());
@@ -135,6 +149,7 @@ export class App {
   }
 
   private closeSession(): void {
+    this.runMenu.close();
     const s = this.session;
     if (!s) return;
     this.session = null;
@@ -146,6 +161,7 @@ export class App {
     if (session !== this.session) return;
     const view = lobbyView(state);
     this.lobby.render(view);
+    this.runMenu.render(view);
     this.game.runHud.render(view);
   }
 }
