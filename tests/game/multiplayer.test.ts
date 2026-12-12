@@ -431,9 +431,10 @@ describe('MultiplayerSession: other players', () => {
 describe('MultiplayerSession: restart and hidden tab', () => {
   it('R toggles a restart press from the latest snapshot', () => {
     joinAndStartRun();
+    serverNow = t0Run1 + 500; // presses during the countdown are ignored by the room (and not sent)
     session.toggleRestart();
     expect(conn.controls).toContainEqual({ t: 'restart', press: true });
-    conn.message({ t: 'room', room: runRoom(1, serverNow + 3000, ['driving', 'driving', 'driving'], [{}, { restart: true }]) });
+    conn.message({ t: 'room', room: runRoom(1, t0Run1, ['driving', 'driving', 'driving'], [{}, { restart: true }]) });
     session.toggleRestart();
     expect(conn.controls[conn.controls.length - 1]).toEqual({ t: 'restart', press: false });
   });

@@ -319,6 +319,33 @@ describe('roles and seats (P3)', () => {
     expect(roleChoices(r, 7)).toBeNull();
   });
 
+  it('remembers the standing role: the lobby choice, or "drive next run" asked for mid-run', () => {
+    const inLobby = apply(welcome(room({ players: [player(0), player(1, { role: 'spectator' })] })));
+    expect(inLobby.standingRole).toBe('spectator');
+    // The run starts: the current role may change for this run only; the standing one stays.
+    const run = lobbyReducer(inLobby, roomMsg(running([player(0, { status: 'driving' }), player(1, { status: 'riding', role: 'passenger', seat: seat(0, 1) })])));
+    expect(run.standingRole).toBe('spectator');
+    expect(roleChoices(run.room, 1, run.standingRole)!.canDriveNext).toBe(true);
+    expect(roleChoices(run.room, 1, run.standingRole)!.drivesNext).toBe(false);
+    // Mid-run "drive next run": only the standing role changes.
+    const next = lobbyReducer(run, { type: 'roleRequested', role: 'driver' });
+    expect(next.standingRole).toBe('driver');
+    expect(lobbyView(next).choices!.drivesNext).toBe(true);
+    // A mid-run seat or spectating is for this run only.
+    expect(lobbyReducer(next, { type: 'roleRequested', role: 'spectator' }).standingRole).toBe('driver');
+    // Unchanged requests change nothing.
+    expect(lobbyReducer(next, { type: 'roleRequested', role: 'driver' })).toBe(next);
+    // A reload mid-run does not know it.
+    expect(apply(welcome(running([player(0, { status: 'driving' }), player(1, { status: 'spectating', role: 'spectator' })]))).standingRole).toBeNull();
+  });
+
+  it('offers "drive next run" mid-run only to players without a car', () => {
+    const r = running([player(0, { status: 'driving' }), player(1, { status: 'out' })]);
+    expect(roleChoices(r, 1, null)!.canDriveNext).toBe(true);
+    expect(roleChoices(r, 0, null)!.canDriveNext).toBe(false);
+    expect(roleChoices(room(), 1, 'driver')!.canDriveNext).toBe(false); // the lobby offers "drive" itself
+  });
+
   it('describes each player\'s role for the rosters', () => {
     const r = room({
       players: [

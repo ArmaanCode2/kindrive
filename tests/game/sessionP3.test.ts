@@ -189,6 +189,24 @@ describe('roles', () => {
     expect(session.state.denied).toBeNull();
   });
 
+  it('mid-run, "drive next run" goes out as a driver role request and is remembered', () => {
+    join(running([player(0), watcher(1)]));
+    session.chooseRole('driver');
+    expect(conn.controls).toEqual([{ t: 'role', role: 'driver' }]);
+    expect(session.state.standingRole).toBe('driver');
+  });
+
+  it('sends no restart press during the countdown', () => {
+    serverNow = T0 - 2000;
+    join(running([player(0), player(1)]));
+    frame();
+    session.toggleRestart();
+    expect(conn.controls.filter((c) => c.t === 'restart')).toEqual([]);
+    serverNow = T0 + 100;
+    session.toggleRestart();
+    expect(conn.controls.filter((c) => c.t === 'restart')).toEqual([{ t: 'restart', press: true }]);
+  });
+
   it('leaves the car only while driving', () => {
     join(running([player(0), player(1)]));
     session.leaveCar();

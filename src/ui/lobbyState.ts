@@ -24,6 +24,12 @@ export interface LobbyState {
   readonly wasOpen: boolean;
   /** Why the last role request was refused (P3); cleared by the next request. */
   readonly denied: DeniedReason | null;
+  /**
+   * The role this player goes back to at every new run: their lobby choice, or "driver" asked for
+   * mid-run ("drive next run"). Mid-run seats and spectating last for that run only. The room only
+   * reports the current role, so this is tracked here; null when unknown (joined or reloaded mid-run).
+   */
+  readonly standingRole: PlayerRole | null;
 }
 
 export type LobbyAction =
@@ -32,8 +38,8 @@ export type LobbyAction =
   | { type: 'fatal'; code: ErrorCode; message: string }
   /** The session could not even start (e.g. the connection factory threw). */
   | { type: 'failed'; message: string }
-  /** A role request went out: forget the previous refusal. */
-  | { type: 'roleRequested' };
+  /** A role request went out: forget the previous refusal; mid-run, "driver" sets the standing role. */
+  | { type: 'roleRequested'; role?: PlayerRole };
 
 /**
  * Join-time refusals: always the end of the session, even when they arrive as an error message rather
@@ -43,7 +49,15 @@ export type LobbyAction =
 const FATAL_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND']);
 
 export function initialLobbyState(code: string): LobbyState {
-  return { code, connection: 'connecting', you: -1, room: null, failure: null, notice: null, wasOpen: false, denied: null };
+  return {
+    code, connection: 'connecting', you: -1, room: null, failure: null, notice: null, wasOpen: false, denied: null, standingRole: null,
+  };
+}
+
+/** In the lobby the current role is the standing one; during a run it is kept as it was. */
+function standingFrom(s: LobbyState, room: RoomSnapshot, you: number): PlayerRole | null {
+  if (room.phase !== 'lobby') return s.standingRole;
+  return findPlayer(room, you)?.role ?? s.standingRole;
 }
 
 export function lobbyReducer(s: LobbyState, a: LobbyAction): LobbyState {
@@ -70,17 +84,19 @@ export function lobbyReducer(s: LobbyState, a: LobbyAction): LobbyState {
       return { ...s, failure: { kind: a.code, message: a.message } };
     case 'failed':
       return { ...s, failure: { kind: 'UNREACHABLE', message: a.message } };
-    case 'roleRequested':
-      return s.denied === null ? s : { ...s, denied: null };
+    case 'roleRequested': {
+      const standingRole = a.role === 'driver' && s.room?.phase === 'running' ? 'driver' : s.standingRole;
+      return s.denied === null && standingRole === s.standingRole ? s : { ...s, denied: null, standingRole };
+    }
     case 'message': {
       const m = a.msg;
       if (m.t === 'welcome') {
         if (m.room.build !== BUILD_ID) {
           return { ...s, you: m.you, room: m.room, failure: { kind: 'VERSION_MISMATCH', message: 'Different build.' } };
         }
-        return { ...s, you: m.you, room: m.room, notice: null };
+        return { ...s, you: m.you, room: m.room, notice: null, standingRole: standingFrom(s, m.room, m.you) };
       }
-      if (m.t === 'room') return m.room === s.room ? s : { ...s, room: m.room };
+      if (m.t === 'room') return m.room === s.room ? s : { ...s, room: m.room, standingRole: standingFrom(s, m.room, s.you) };
       if (m.t === 'error') {
         if (FATAL_CODES.has(m.code)) return { ...s, failure: { kind: m.code, message: m.message } };
         return m.message === s.notice ? s : { ...s, notice: m.message };
@@ -164,6 +180,10 @@ export interface RoleChoices {
   canRide: boolean;
   /** Mid-run driver: "Leave car" is offered. */
   canLeaveCar: boolean;
+  /** Mid-run, without a car: "Drive next run" is offered. */
+  canDriveNext: boolean;
+  /** "Drive next run" has been chosen (or driving is the lobby choice): show it selected. */
+  drivesNext: boolean;
   /** Cars with seats to offer, by driver id: lobby drivers, or cars on the road during a run. */
   cars: CarChoice[];
 }
@@ -293,7 +313,7 @@ export function lobbyView(s: LobbyState): LobbyView {
     error: s.failure ? errorFor(s.failure.kind, s.failure.message, s.code) : null,
     notice: s.notice,
     denied: s.denied ? DENIED_TEXT[s.denied] : null,
-    choices: s.failure ? null : roleChoices(room, s.you),
+    choices: s.failure ? null : roleChoices(room, s.you, s.standingRole),
   };
 }
 
@@ -311,7 +331,7 @@ export function seatTaker(room: RoomSnapshot, car: number, seat: number): Player
 }
 
 /** What the player can switch to: drive (lobby), a free seat in another driver's car, spectate, leave car. */
-export function roleChoices(room: RoomSnapshot | null, you: number): RoleChoices | null {
+export function roleChoices(room: RoomSnapshot | null, you: number, standingRole: PlayerRole | null = null): RoleChoices | null {
   const me = findPlayer(room, you);
   if (!room || !me) return null;
   const running = room.phase === 'running';
@@ -329,7 +349,10 @@ export function roleChoices(room: RoomSnapshot | null, you: number): RoleChoices
       cars.push({ driver: p.id, nickname: p.nickname, seats });
     }
   }
-  return { role: me.role, canDrive: !running, canRide: !driving, canLeaveCar: driving, cars };
+  return {
+    role: me.role, canDrive: !running, canRide: !driving, canLeaveCar: driving, canDriveNext: running && !driving,
+    drivesNext: standingRole === 'driver', cars,
+  };
 }
 
 /** "drives", "rides with Ann", "watches": a player's chosen role for the rosters. */
