@@ -256,6 +256,17 @@ describe('roles and seats (P3)', () => {
     expect(lobbyView(apply(welcome(room()), { type: 'message', msg: { t: 'denied', reason: 'no-such-car' } })).denied).toMatch(/car/i);
   });
 
+  it('forgets a refusal when the run starts or ends (it was about the other phase)', () => {
+    const s1 = apply(welcome(room()), { type: 'message', msg: { t: 'denied', reason: 'seat-taken' } });
+    const s2 = lobbyReducer(s1, roomMsg(running([player(0, { status: 'driving' }), player(1, { status: 'driving' })])));
+    expect(s2.denied).toBeNull();
+    const s3 = lobbyReducer(lobbyReducer(s2, { type: 'message', msg: { t: 'denied', reason: 'no-such-car' } }), roomMsg(room()));
+    expect(s3.denied).toBeNull();
+    // Within a phase it stays.
+    const s4 = lobbyReducer(s1, roomMsg(room({ players: [player(0, { ready: true }), player(1)] })));
+    expect(s4.denied).toBe('seat-taken');
+  });
+
   it('ignores events in the reducer (the session plays them; no re-render)', () => {
     const s = apply(welcome(room()));
     expect(lobbyReducer(s, { type: 'message', msg: { t: 'event', kind: 'horn', car: 0, by: 0, at: 5 } })).toBe(s);

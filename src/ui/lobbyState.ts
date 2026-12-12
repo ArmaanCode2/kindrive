@@ -96,7 +96,12 @@ export function lobbyReducer(s: LobbyState, a: LobbyAction): LobbyState {
         }
         return { ...s, you: m.you, room: m.room, notice: null, standingRole: standingFrom(s, m.room, m.you) };
       }
-      if (m.t === 'room') return m.room === s.room ? s : { ...s, room: m.room, standingRole: standingFrom(s, m.room, s.you) };
+      if (m.t === 'room') {
+        if (m.room === s.room) return s;
+        // A refusal is about the phase it happened in: forget it when a run starts or ends.
+        const denied = s.room && s.room.phase !== m.room.phase ? null : s.denied;
+        return { ...s, room: m.room, standingRole: standingFrom(s, m.room, s.you), denied };
+      }
       if (m.t === 'error') {
         if (FATAL_CODES.has(m.code)) return { ...s, failure: { kind: m.code, message: m.message } };
         return m.message === s.notice ? s : { ...s, notice: m.message };
