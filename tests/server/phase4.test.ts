@@ -35,14 +35,24 @@ function readyAll(h: Harness, socks: Sock[]): void {
   for (const s of socks) h.send(s, { t: 'ready', ready: true });
 }
 
-/** A car-state frame at world z `zMetres` (centimetres in bytes 13..16, little-endian i32). */
-function carFrame(zMetres: number): ArrayBuffer {
+/**
+ * A car-state frame at world z `zMetres`, with the position x, y and the velocity of BODY (so a crash
+ * report of BODY's x, y and velocity at that z is plausible). Layout in protocol.ts.
+ */
+function carFrame(zMetres: number, v: readonly [number, number, number] = [BODY.vx, BODY.vy, BODY.vz]): ArrayBuffer {
   const b = new Uint8Array(CAR_STATE_BYTES);
+  const dv = new DataView(b.buffer);
   b[0] = CAR_STATE_TYPE;
-  for (let i = 6; i < CAR_STATE_BYTES; i++) b[i] = i;
-  new DataView(b.buffer).setInt32(13, Math.round(zMetres * 100), true);
+  b[5] = 6; // a spoofed playerId: the room overwrites it
+  dv.setInt32(9, Math.round(BODY.px * 100), true);
+  dv.setInt32(13, Math.round(zMetres * 100), true);
+  dv.setInt16(17, Math.round(BODY.py * 100), true);
+  for (let i = 0; i < 3; i++) dv.setInt16(23 + 2 * i, Math.round(v[i] * 100), true);
   return b.buffer;
 }
+
+/** CRASH at world z `z` (where the car's frames put it). */
+const crashAt = (z: number, over: Partial<CrashReport> = {}): CrashReport => ({ ...CRASH, pz: z, ...over });
 
 /** Advances time in CAR_STATE_HZ steps; each [sock, z] sends a car-state frame at that z every step. */
 function driveAt(h: Harness, ms: number, cars: [Sock, number][]): void {
@@ -257,19 +267,21 @@ describe('abuse: who may crash, and when', () => {
   });
 
   it.each([
-    ['-1', (_t: number) => -1],
-    ['-0.6 (rounds to -1)', (_t: number) => -0.6],
-    ['now - t0 + 2001', (t: number) => t + 2001],
-    ['2^53', (_t: number) => 2 ** 53],
-    ['1e300', (_t: number) => 1e300],
-  ])('ignored with a run time of %s', (_what, at) => {
+    ['-1', (_t: number) => -1, (_t: number) => 0],
+    ['-0.6 (rounds to -1)', (_t: number) => -0.6, (_t: number) => 0],
+    ['now - t0 + 2001', (t: number) => t + 2001, (t: number) => t + 2000],
+    ['2^53', (_t: number) => 2 ** 53, (t: number) => t + 2000],
+    ['1e300', (_t: number) => 1e300, (t: number) => t + 2000],
+  ])('a run time of %s is clamped into the window, not ignored: the driver did crash', (_what, at, want) => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
+    const seed = h.room.snapshot()?.run?.seed ?? -1;
     h.toT0();
     driveAt(h, 3000, [[a, 100], [b, 100]]);
-    h.send(a, crash(at(runMs(h))));
-    noCrash(a, b);
-    expect(h.player(0)?.status).toBe('driving');
+    const now = runMs(h);
+    h.send(a, crash(at(now), crashAt(100)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0, runMs: want(now), seed: ejectSeed(seed, 0, want(now)) });
+    expect(h.player(0)?.status).toBe('out');
   });
 
   it('accepts the edges of the run-time window: 0, and now - t0 + 2000', () => {
@@ -325,6 +337,148 @@ describe('abuse: who may crash, and when', () => {
   });
 });
 
+// ------------------------------------------------------------------ abuse: a crash must not get lost
+
+describe('a crash report is never lost to the control bucket', () => {
+  it('a drained control bucket (pings, claims, hazards) still lets the crash through', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    for (let i = 0; i < 5; i++) h.send(a, claim(i, runMs(h)));
+    for (let i = 0; i < 4; i++) h.send(a, { t: 'hazards', on: i % 2 === 0 });
+    for (let i = 0; i < 15; i++) h.send(a, { t: 'ping', t1: i });
+    a.clear();
+    h.send(a, { t: 'ping', t1: 99 });
+    expect(a.all('pong')).toHaveLength(0); // the bucket is empty: other controls are dropped
+    h.send(a, crash(runMs(h), crashAt(100)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0 });
+    expect(h.player(0)?.status).toBe('out');
+    expect(a.closed).toBeNull();
+  });
+
+  it('a driver who reconnects resends the crash behind hello, 8 pings and pause: it counts', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.drop(a); // the crash was sent while the link was down
+    const a2 = h.connect('p0'); // same clientId: the same slot
+    h.hello(a2);
+    for (let i = 0; i < 8; i++) h.send(a2, { t: 'ping', t1: i });
+    h.send(a2, { t: 'pause', paused: false });
+    for (let i = 0; i < 12; i++) h.send(a2, { t: 'ping', t1: i }); // and then some
+    h.send(a2, crash(runMs(h) - 500, crashAt(100)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0 });
+    expect(h.player(0)?.status).toBe('out');
+  });
+
+  it('over the rate, everything else is still dropped: other controls, a malformed or an oversized crash', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    for (let i = 0; i < 20; i++) h.send(a, { t: 'ping', t1: i });
+    a.clear();
+    h.send(a, { t: 'hazards', on: true });
+    h.send(a, crash(runMs(h), { ...CRASH, qw: 0, qy: 0 })); // malformed: dropped without a reply
+    h.send(a, crash(runMs(h), { ...crashAt(100), pad: 'x'.repeat(1100) })); // oversized: dropped
+    expect(a.sent).toHaveLength(0);
+    expect(a.closed).toBeNull();
+    expect(h.player(0)).toMatchObject({ status: 'driving', hazards: false });
+    noCrash(b);
+  });
+
+  it('the last driver\'s crash with an out-of-window run time still ends the run', () => {
+    const h = new Harness();
+    const [a] = h.startRun(1);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100]]);
+    h.send(a, crash(1e300, crashAt(100)));
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+    expect(h.room.snapshot()?.results).toEqual([expect.objectContaining({ id: 0, outcome: 'crashed', distance: 80 })]);
+  });
+});
+
+// ------------------------------------------------------------------ abuse: crash plausibility
+
+describe('abuse: a crash report is checked against the car\'s last relayed frame', () => {
+  /** Drives a at z 500 and b, then a reports `state`; returns the state in the event everyone got. */
+  function report(state: CrashReport, v?: [number, number, number]): CrashReport | undefined {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    for (let i = 0; i < 60; i++) {
+      h.advance(50);
+      h.room.message(a, carFrame(500, v));
+      h.room.message(b, carFrame(500));
+      h.sync();
+    }
+    h.send(a, crash(runMs(h), state));
+    expect(h.player(0)?.status).toBe('out'); // the crash always counts
+    const ev = b.last('event');
+    expect(a.last('event')).toEqual(ev);
+    return ev?.kind === 'crash' ? ev.state : undefined;
+  }
+
+  const AT_FRAME = { px: BODY.px, py: BODY.py, pz: 500 };
+
+  it.each([
+    ['at the frame', crashAt(500)],
+    ['29 m ahead', crashAt(529)],
+    ['21 m left and 21 m back (29.7 m)', crashAt(479, { px: BODY.px + 21 })],
+    ['29 m up', crashAt(500, { py: BODY.py + 29 })],
+    ['25 m/s faster than the frame', crashAt(500, { vz: BODY.vz + 25 })],
+    ['25 m/s slower than the frame', crashAt(500, { vz: BODY.vz - 25 })],
+  ])('a plausible report (%s) is relayed as sent', (_what, state) => {
+    expect(report(state)).toEqual(state);
+  });
+
+  it.each([
+    ['31 m ahead', crashAt(531)],
+    ['far away', crashAt(-9e6, { px: 9e6 })],
+    ['22 m left and 22 m back (31.1 m)', crashAt(478, { px: BODY.px + 22 })],
+    ['31 m up (ragdolls in the sky)', crashAt(500, { py: BODY.py + 31 })],
+  ])('a report %s keeps the crash but takes the frame\'s position', (_what, state) => {
+    expect(report(state)).toEqual({ ...state, ...AT_FRAME });
+  });
+
+  it.each([
+    ['26 m/s faster', crashAt(500, { vz: BODY.vz + 26 })],
+    ['the speed limit sideways', crashAt(500, { vx: 150, vz: 0 })],
+    ['standing still while the car does 30 m/s', crashAt(500, { vx: 0, vy: 0, vz: 0 })],
+  ])('a report %s keeps the crash but takes the frame\'s velocity', (_what, state) => {
+    expect(report(state)).toEqual({ ...state, vx: BODY.vx, vy: BODY.vy, vz: BODY.vz });
+  });
+
+  it('a report wrong in both takes both, and keeps its rotation, spin and impact direction', () => {
+    const state = crashAt(9000, { vy: 140, qx: 0.7071, qy: 0, qw: 0.7071, wz: -50, dx: 1, dz: 0 });
+    expect(report(state)).toEqual({ ...state, ...AT_FRAME, vx: BODY.vx, vy: BODY.vy, vz: BODY.vz });
+  });
+
+  it('the speed check uses the frame\'s own velocity (a car stopped against a wall)', () => {
+    expect(report(crashAt(500, { vx: 0, vy: 0, vz: 3 }), [0, 0, 0])).toEqual(crashAt(500, { vx: 0, vy: 0, vz: 3 }));
+    expect(report(crashAt(500), [0, 0, 0])).toEqual(crashAt(500, { vx: 0, vy: 0, vz: 0 }));
+  });
+
+  it('a hostile frame\'s velocity (i16: up to 327 m/s) is clamped to the report bounds when it replaces the report\'s', () => {
+    expect(report(crashAt(500), [-327.68, 327.67, 0])).toEqual(crashAt(500, { vx: -150, vy: 150, vz: 0 }));
+  });
+
+  it('no frame of this run to check against: the crash is ignored until one arrives', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[b, 100]]);
+    h.send(a, crash(runMs(h), crashAt(20)));
+    noCrash(a, b);
+    expect(h.player(0)?.status).toBe('driving');
+    driveAt(h, 50, [[a, 30], [b, 100]]);
+    h.send(a, crash(runMs(h), crashAt(20)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0, state: crashAt(20) });
+  });
+});
+
 // ------------------------------------------------------------------ crash
 
 describe('crash', () => {
@@ -341,9 +495,9 @@ describe('crash', () => {
     driveAt(h, 4000, [[a, 150], [b, 140]]);
     for (const s of [a, b, c, d, e]) s.clear();
     const at = runMs(h) - 40;
-    h.send(a, crash(at, { ...CRASH, extra: 'dropped' }));
+    h.send(a, crash(at, { ...crashAt(140), extra: 'dropped' })); // 10 m behind the last frame: plausible
     const ev = {
-      t: 'event', kind: 'crash', car: 0, at: h.t, runMs: at, state: CRASH, seed: ejectSeed(run.seed, 0, at),
+      t: 'event', kind: 'crash', car: 0, at: h.t, runMs: at, state: crashAt(140), seed: ejectSeed(run.seed, 0, at),
       occupants: [0, 3, 2], seats: [0, 1, 3],
     };
     for (const s of [a, b, c, d, e]) {
