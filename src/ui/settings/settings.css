@@ -68,6 +68,13 @@ dialog.settings:focus {
   outline: none;
 }
 
+/* Only the body scrolls; the header, tab strip and footer keep their height. */
+.settings-head,
+.settings-tabs,
+.settings-foot {
+  flex: none;
+}
+
 .settings-head {
   display: flex;
   align-items: center;
@@ -85,8 +92,10 @@ dialog.settings:focus {
   width: 34px;
   height: 34px;
   padding: 0;
-  font: 400 24px/1 inherit;
   font-family: inherit;
+  font-size: 26px;
+  font-weight: 400;
+  line-height: 1;
   color: #c4ccd6;
   background: none;
   border: 1px solid transparent;
@@ -118,8 +127,10 @@ dialog.settings:focus {
   flex: none;
   margin-bottom: -1px;
   padding: 10px 10px 9px;
-  font: 600 14px/1.2 inherit;
   font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
   color: #93a1b3;
   background: none;
   border: 0;
@@ -158,10 +169,19 @@ dialog.settings:focus {
 }
 
 .settings-status {
-  flex: 1 1 140px;
+  flex: 1 1 160px;
   margin: 0;
   font-size: 13px;
   color: #c4ccd6;
+}
+
+/* Empty: takes no room (still rendered, so screen readers announce it when text arrives). */
+.settings-status:empty {
+  flex: 0 0 0;
+}
+
+.settings-foot .btn:first-of-type {
+  margin-left: auto;
 }
 
 /* ------------------------------------------------------------------ rows */
@@ -343,7 +363,7 @@ dialog.settings:focus {
 
 .keys {
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: 170px minmax(0, 1fr);
   gap: 7px 16px;
   margin: 0;
   font-size: 13px;
@@ -372,6 +392,14 @@ dialog.settings:focus {
 }
 
 @media (max-width: 540px) {
+  .settings-tabs {
+    padding: 0 10px;
+  }
+
+  .settings-tab {
+    padding-inline: 7px;
+  }
+
   .set-row {
     grid-template-columns: minmax(0, 1fr);
   }
