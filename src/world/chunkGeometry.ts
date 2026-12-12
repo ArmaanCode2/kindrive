@@ -42,15 +42,46 @@ export interface ChunkBuffers {
   road: { positions: Float32Array; normals: Float32Array; uvs: Float32Array; indices: Uint16Array };
   decor: { positions: Float32Array; normals: Float32Array; colors: Float32Array; indices: Uint16Array };
   collider: { vertices: Float32Array; indices: Uint32Array };
+  /** Barrier boxes (see BARRIER_WALLS): WALL_FLOATS numbers per box, box (row segment r, wall k) at r * 3 + k. */
+  walls: Float32Array;
 }
 
 // Collider per row: 4 asphalt + barrier 4 (two walls) + 2 rails x 2 + 2 terrain edges x 2 outer points.
+// The barrier and rail vertices stay in the buffer, but no triangle uses them: the walls collide as the
+// smooth boxes below, so a car scraping them slides instead of snagging on mesh edges.
 const COLLIDER_VERTS_PER_ROW = 4 + 4 + 4 + 4;
+
+/**
+ * The median barrier and both guardrails collide as one convex block per 5 m row segment, so neighbours
+ * overlap (also across chunk seams) and a scraping car slides along. A wall made of mesh triangles
+ * snagged a scraping car on its internal edges, and plain overlapping boxes on their end faces (a car
+ * pressed a few millimetres into one face meets the next box's end face edge-on): any glancing contact
+ * read as a crash. So each block's full-width part runs WALL_OVERLAP past its segment at both ends and
+ * then tapers to a point over WALL_TAPER, hidden inside its neighbour: where a car passes from one block
+ * to the next, the face it meets turns away from it by only atan(halfWidth / WALL_TAPER).
+ * Offsets from the median centre (our side negative), heights above the road at the block centre.
+ */
+export const BARRIER_WALLS: readonly { offset: number; height: number; halfWidth: number; halfHeight: number }[] = [
+  { offset: 0, height: BARRIER_HEIGHT / 2, halfWidth: BARRIER_HALF, halfHeight: BARRIER_HEIGHT / 2 },
+  // Guardrails: the face toward the road on the rail line, 0.3 m thick outward.
+  { offset: -(ROAD.outerEdge + RAIL_OFFSET + 0.15), height: RAIL_COLLIDER_TOP / 2, halfWidth: 0.15, halfHeight: RAIL_COLLIDER_TOP / 2 },
+  { offset: ROAD.outerEdge + RAIL_OFFSET + 0.15, height: RAIL_COLLIDER_TOP / 2, halfWidth: 0.15, halfHeight: RAIL_COLLIDER_TOP / 2 },
+];
+/** Extra full-width length at each end of a barrier block. */
+export const WALL_OVERLAP = 0.1;
+/** Half length of a block's full-width part (a row segment is 5 m long, a little more on curves and slopes). */
+export const WALL_HALF_LENGTH = ROWS_STEP / 2 + WALL_OVERLAP;
+/** Length of the taper past each end of the full-width part (stays inside the neighbour). */
+export const WALL_TAPER = 2.5;
+/** Barrier boxes per chunk. */
+export const WALL_BOXES = (ROWS - 1) * BARRIER_WALLS.length;
+/** Per box: centre x, y, z (relative to the chunk origin), rotation x, y, z, w (box +Z along the segment). */
+export const WALL_FLOATS = 7;
 
 export function createChunkBuffers(): ChunkBuffers {
   const roadQuadsPerRow = 2; // one per carriageway
   const decorQuads = decorQuadsPerSegment();
-  const colliderQuads = 10; // asphalt x2, barrier walls x2, rails x2, near terrain x2, far terrain x2
+  const colliderQuads = 6; // asphalt x2, near terrain x2, far terrain x2 (walls are boxes)
   const segs = ROWS - 1;
   const road = {
     positions: new Float32Array(ROWS * ROAD_VERTS_PER_ROW * 3),
@@ -70,8 +101,10 @@ export function createChunkBuffers(): ChunkBuffers {
   };
   writeIndices(road.indices, ROAD_VERTS_PER_ROW, [[0, 1], [2, 3]]);
   writeIndices(decor.indices, DECOR_VERTS_PER_ROW, decorQuadPairs());
-  writeIndices(collider.indices, COLLIDER_VERTS_PER_ROW, [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11], [12, 0], [3, 13], [14, 12], [13, 15]]);
-  return { road, decor, collider };
+  // Every pair runs right to left, so all triangles face up (the mesh is oriented: FIX_INTERNAL_EDGES).
+  writeIndices(collider.indices, COLLIDER_VERTS_PER_ROW, [[0, 1], [2, 3], [12, 0], [3, 13], [14, 12], [13, 15]]);
+  const walls = new Float32Array(WALL_BOXES * WALL_FLOATS);
+  return { road, decor, collider, walls };
 }
 
 // Column pairs are ordered so each quad's winding faces the same way as its vertex normal.
@@ -173,6 +206,44 @@ export function writeChunkCollider(road: Road, z0: number, buf: ChunkBuffers): v
       cv[c * 3 + 2] = z + offs[i] * nz - z0;
     }
   }
+  writeBarrierWalls(road, z0, buf.walls);
+}
+
+const wallA = { x: 0, y: 0, z: 0 };
+const wallB = { x: 0, y: 0, z: 0 };
+
+/** World point (minus z0) at offset `off` and height `h` above the road on row distance z. */
+function roadPoint(road: Road, z: number, off: number, h: number, z0: number, out: { x: number; y: number; z: number }): void {
+  const s = road.lateralSlope(z);
+  const inv = 1 / Math.sqrt(1 + s * s);
+  out.x = road.lateral(z) + off * inv;
+  out.y = road.elevation(z) + h;
+  out.z = z - off * s * inv - z0;
+}
+
+/** Fill the barrier box poses of the chunk at z0 (see BARRIER_WALLS). No allocation. */
+export function writeBarrierWalls(road: Road, z0: number, out: Float32Array): void {
+  for (let r = 0; r < ROWS - 1; r++) {
+    const za = z0 + r * ROWS_STEP, zb = za + ROWS_STEP;
+    for (let k = 0; k < BARRIER_WALLS.length; k++) {
+      const w = BARRIER_WALLS[k];
+      roadPoint(road, za, w.offset, w.height, z0, wallA);
+      roadPoint(road, zb, w.offset, w.height, z0, wallB);
+      const dx = wallB.x - wallA.x, dy = wallB.y - wallA.y, dz = wallB.z - wallA.z;
+      const yaw = Math.atan2(dx, dz);
+      const pitch = -Math.atan2(dy, Math.hypot(dx, dz)); // +X rotation tips +Z down
+      const sy = Math.sin(yaw / 2), cy = Math.cos(yaw / 2), sp = Math.sin(pitch / 2), cp = Math.cos(pitch / 2);
+      const o = (r * BARRIER_WALLS.length + k) * WALL_FLOATS;
+      out[o] = (wallA.x + wallB.x) / 2;
+      out[o + 1] = (wallA.y + wallB.y) / 2;
+      out[o + 2] = (wallA.z + wallB.z) / 2;
+      // yaw (about Y) then pitch (about the box's X)
+      out[o + 3] = cy * sp;
+      out[o + 4] = sy * cp;
+      out[o + 5] = -sy * sp;
+      out[o + 6] = cy * cp;
+    }
+  }
 }
 
 /** Fill buffers for the chunk starting at world distance z0. */
@@ -260,4 +331,5 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
     cput(-farOff, -TERRAIN_DROP[TERRAIN_DROP.length - 1]); // 14 far terrain, our side
     cput(farOff, -TERRAIN_DROP[TERRAIN_DROP.length - 1]); // 15 far terrain, oncoming side
   }
+  writeBarrierWalls(road, z0, buf.walls);
 }
