@@ -2,7 +2,7 @@
 // hazards, head direction and the mid-run rejoin of a driver. Fakes stand in for the connection, the
 // trackers and the playback clock (workstream B implements the real ones).
 import { beforeEach, describe, expect, it } from 'vitest';
-import { MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
+import { MultiplayerSession, VIEW_WAIT_LIVE_MS, type RunHost } from '../../src/game/multiplayer';
 import { createSnapshot } from '../../src/game/snapshot';
 import { TARGET_HOLD_MS } from '../../src/game/spectate';
 import type {
@@ -377,9 +377,35 @@ describe('spectating: targets', () => {
     frame();
     expect(interps[2].samples.map((s) => s.pz)).toEqual([555]);
     expect(interps[0].samples.map((s) => s.pz)).toEqual([777]);
-    expect(session.remotes[2].visible).toBe(true); // the frozen car shows
     // Replayed states say nothing about how late live samples arrive: not fed to the playback clock.
     expect(playback!.observed).toEqual([]);
+    // With no live sample the playback time means nothing yet: no car is drawn...
+    expect(session.remotes[2].visible).toBe(false);
+    // ...until VIEW_WAIT_LIVE_MS without one: then each car at its stored state (the frozen car shows).
+    frame(VIEW_WAIT_LIVE_MS);
+    expect(session.remotes[2].visible).toBe(true);
+    expect(session.remotes[2].pose.pz).toBe(555);
+    expect(interps[2].asked.at(-1)).toBe(4_000);
+  });
+
+  it('a joining viewer draws no car until the playback clock has seen a live sample (no jump from a placeholder timeline)', () => {
+    session.connect();
+    conn.clock.synced = false;
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: running([player(0), watcher(1), player(2, { status: 'paused' })]), now: serverNow });
+    conn.opts.events.onCarState(car(2, 4_000, { pz: 555, flags: CAR_FLAG.PAUSED })); // replayed before the first pong
+    frame();
+    conn.clock.synced = true;
+    frame();
+    frame();
+    expect(session.remotes[0].visible).toBe(false);
+    expect(session.remotes[2].visible).toBe(false);
+    const present = serverNow - T0;
+    conn.opts.events.onCarState(car(0, present - 400, { pz: 100 })); // live: the clock learns the link
+    frame();
+    expect(playback!.observed.length).toBe(1);
+    expect(session.remotes[2].visible).toBe(true); // held where it froze
+    expect(interps[0].asked.at(-1)).toBeLessThan(present); // drawn on the playback timeline, not at its stored time
   });
 
   it('a viewer whose clock syncs before its first frame still gets the kept states into its playback trackers', () => {
@@ -392,6 +418,9 @@ describe('spectating: targets', () => {
     conn.opts.events.onCarState(car(0, 10_000, { pz: 888 })); // a live frame before the first game frame
     frame();
     expect(interps[2].samples.map((s) => s.pz)).toEqual([555]);
+    // That frame came before the playback clock existed; the next live one starts the view.
+    conn.opts.events.onCarState(car(0, 10_050, { pz: 889 }));
+    frame();
     expect(session.remotes[2].visible).toBe(true);
   });
 

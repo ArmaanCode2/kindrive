@@ -22,7 +22,7 @@ const browser = await chromium.launch({
 const result = { steps: [], logs: {} };
 const step = (name, value) => { result.steps.push({ name, value }); console.log(name, JSON.stringify(value).slice(0, 400)); };
 const text = (p) => p.evaluate(() => document.body.innerText.replace(/\s+/g, ' ').slice(0, 500));
-const km = (p) => p.evaluate(() => Number((document.body.innerText.match(/([\d.]+)\s*km\b/) ?? [])[1] ?? NaN));
+const km = (p) => p.evaluate(() => Number((document.body.innerText.match(/·\s*([\d.]+)\s*km(?!\/)/) ?? [])[1] ?? NaN));
 const shot = (p, f) => p.screenshot({ path: join(out, f) });
 
 async function player(name) {
