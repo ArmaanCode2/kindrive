@@ -4,7 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { MAX_RUN_GAP_MS, RUN_GAP_MS, SAVE_COALESCE_MS } from '../../server/room';
 import {
-  DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_HZ, MAX_HEAD_STATES_PER_SECOND, START_DELAY_MS,
+  DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_HZ, MAX_HEAD_STATES_PER_SECOND, PROTOCOL_VERSION, SEAT_HOLD_MS,
+  START_DELAY_MS,
 } from '../../src/net/protocol';
 import { Harness, Sock, expectClosed, headFrame } from './harness';
 
@@ -356,6 +357,106 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
     // Per run: the first leaveCar (1 coalesced save; the rest wait for the start), the next start
     // (1 save), and the out players' away clock (1 alarm, P2); nothing per frame. P2 cost about 6.
     expect(billed(h) - b0).toBeLessThanOrEqual(3 * 3);
+  });
+});
+
+// ------------------------------------------------------------------ C1: connection churn
+
+describe('C1: write budget of connection churn (saves + alarms)', () => {
+  function hello(h: Harness, s: Sock, clientId: string): void {
+    h.send(s, { t: 'hello', v: PROTOCOL_VERSION, nickname: 'x', clientId, build: 'b1' });
+  }
+
+  it('one clientId connecting, saying hello and closing at 10/s for a minute: at most 8 writes', () => {
+    const h = new Harness();
+    const keeper = h.join('keeper');
+    const b0 = billed(h);
+    for (let i = 0; i < 600; i++) {
+      const s = h.connect(`x${i}`);
+      hello(h, s, 'cid-loop');
+      expect(s.last('welcome')?.you).toBe(1);
+      h.drop(s);
+      h.advance(100);
+    }
+    expect(billed(h) - b0).toBeLessThanOrEqual(8);
+    expect(keeper.closed).toBeNull();
+  });
+
+  it('one clientId replacing its own socket (no close) at 10/s for a minute: at most 8 writes', () => {
+    const h = new Harness();
+    h.join('keeper');
+    const b0 = billed(h);
+    for (let i = 0; i < 600; i++) {
+      const s = h.connect(`x${i}`);
+      hello(h, s, 'cid-loop');
+      h.advance(100);
+    }
+    expect(billed(h) - b0).toBeLessThanOrEqual(8);
+  });
+
+  it('new clientIds joining and leaving as fast as the room has slots, for 3 minutes: at most 8 writes a minute', () => {
+    const h = new Harness();
+    h.join('keeper');
+    const b0 = billed(h);
+    let n = 0;
+    const end = h.t + 3 * 60_000;
+    while (h.t < end) {
+      const s = h.connect(`n${n}`);
+      hello(h, s, `cid-new-${n++}`);
+      if (!s.closed) h.drop(s);
+      h.advance(100);
+    }
+    expect((billed(h) - b0) / 3).toBeLessThanOrEqual(8);
+  });
+
+  it('a normal join and a normal drop still save at once', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    h.advance(60_000);
+    const w0 = h.writes;
+    const b = h.join('b');
+    expect(h.writes).toBe(w0 + 1);
+    expect(h.stored?.players[1]?.connected).toBe(true);
+    h.advance(60_000);
+    h.drop(b);
+    expect(h.writes).toBe(w0 + 2);
+    expect(h.stored?.players[1]?.connected).toBe(false);
+    expect(a.closed).toBeNull();
+  });
+
+  it('a reconnect whose save was coalesced survives a wake without a forced reconnect', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    h.advance(60_000);
+    h.drop(b); // saved at once
+    const b2 = h.join('b'); // coalesced
+    expect(h.stored?.players[1]?.connected).toBe(false);
+    h.hibernate([a, b2]);
+    h.send(b2, { t: 'ping', t1: 0 });
+    expect(b2.closed).toBeNull();
+    expect(h.player(1)?.connected).toBe(true);
+    h.send(b2, { t: 'ready', ready: true });
+    expect(h.player(1)?.ready).toBe(true);
+  });
+
+  it('a disconnect whose save was coalesced: after a wake the seat hold ends at most SEAT_HOLD_MS late', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    const b = h.join('b');
+    h.join('c');
+    h.advance(60_000);
+    h.drop(b); // saved at once
+    const c2 = h.connect('c2');
+    hello(h, c2, 'cid-c');
+    h.drop(c2); // coalesced
+    const gone = h.t;
+    expect(h.stored?.players[2]?.connected).toBe(true);
+    h.hibernate([a]);
+    h.idle(gone + 2 * SEAT_HOLD_MS);
+    h.send(a, { t: 'ping', t1: 0 });
+    expect(h.player(2)).toBeUndefined();
+    expect(h.player(1)).toBeUndefined();
   });
 });
 

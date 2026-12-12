@@ -1026,6 +1026,7 @@ describe('roles across hibernation', () => {
   it('role and seat survive a wake that came before the coalesced save (socket attachment)', () => {
     const h = new Harness();
     const [a, b, c] = lobby(h, 3);
+    flush(h, a); // the joins are saved
     pick(h, b, 'passenger', seat(0, 1));
     pick(h, c, 'spectator');
     expect(h.stored?.players[1]?.role).toBe('driver'); // storage has not caught up
@@ -1075,6 +1076,8 @@ describe('roles across hibernation', () => {
   it('a rider who picked a seat after the last save is still riding after a wake', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
+    h.toT0();
+    h.drive(SAVE_COALESCE_MS, [a, b]); // w's join below is then saved at once
     const w = h.join('w');
     pick(h, w, 'passenger', seat(1, 1));
     expect(h.stored?.players[2]?.status).toBe('waiting');
