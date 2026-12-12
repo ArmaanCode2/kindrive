@@ -4,7 +4,18 @@
 // 57 m/s top speed moves 0.95 m per 60 Hz frame on its own, and 3.8 m per 15 fps frame, so only the
 // residual is a "jump". A jump of the viewer's own run clock counts as one too.
 // Also stale time, clock snaps, resume behaviour, traffic, reconnects and errors. Pure.
+//
+// Phase 3: riders and spectators draw every car on the playback timeline; the same residual is measured
+// there (playback run time as the frame time, limit VIEW_RESIDUAL_LIMIT), and a rider's view of its host
+// car is compared with the host driver's own recorded pose at the same run time ("near miss from the
+// back seat", NEAR_MISS_P95_LIMIT on the 95th percentile).
+import type { DeniedReason } from '../src/net/protocol';
 import { MAX_PLAYERS } from '../src/net/protocol';
+
+/** Largest residual a rider or spectator may see on the playback timeline, m per frame. */
+export const VIEW_RESIDUAL_LIMIT = 0.5;
+/** Largest 95th percentile of a rider's view of the host car against the driver's own pose, m. */
+export const NEAR_MISS_P95_LIMIT = 0.3;
 
 /**
  * The viewer's run clock may run up to 10% fast or slow while it slews onto the session clock (at
@@ -106,6 +117,123 @@ export class JumpMeter {
   }
 }
 
+const ERROR_BIN_M = 0.005;
+const ERROR_BINS = 1000;
+
+/** Distribution of a distance error (5 mm bins up to 5 m, one overflow bin); allocation-free add(). */
+export class ErrorStats {
+  count = 0;
+  max = 0;
+  private sum = 0;
+  private readonly bins = new Uint32Array(ERROR_BINS + 1);
+
+  add(meters: number): void {
+    if (!Number.isFinite(meters)) return;
+    this.count++;
+    this.sum += meters;
+    if (meters > this.max) this.max = meters;
+    this.bins[Math.min(ERROR_BINS, Math.floor(meters / ERROR_BIN_M))]++;
+  }
+
+  get mean(): number {
+    return this.count > 0 ? this.sum / this.count : Number.NaN;
+  }
+
+  /** Upper edge of the bin holding the q-quantile (conservative); the max if it is in the overflow bin. NaN when empty. */
+  quantile(q: number): number {
+    if (this.count === 0) return Number.NaN;
+    const rank = Math.max(1, Math.ceil(q * this.count));
+    let seen = 0;
+    for (let i = 0; i <= ERROR_BINS; i++) {
+      seen += this.bins[i];
+      if (seen >= rank) return i === ERROR_BINS ? this.max : Math.min(this.max, (i + 1) * ERROR_BIN_M);
+    }
+    return this.max;
+  }
+}
+
+const HISTORY = 1024;
+/** Run time going back more than this starts the record afresh; less is a frame to skip. */
+const HISTORY_JUMP_BACK_MS = 500;
+
+/**
+ * A driver's own car, recorded once per frame (world position at the simulation's run time after the
+ * frame's clock sync: the same time and position its car-state frames carry): the ground truth a
+ * rider's view is compared with. A ring of the last HISTORY frames (~17 s at 60 fps); cleared on a new
+ * run, when the car is moved (a restore) and when run time jumps back; a frame whose run time did not
+ * advance (no physics step, or the clock slewing back a little) is skipped.
+ */
+export class PoseHistory {
+  runId = -1;
+  private readonly t = new Float64Array(HISTORY);
+  private readonly x = new Float64Array(HISTORY);
+  private readonly y = new Float64Array(HISTORY);
+  private readonly z = new Float64Array(HISTORY);
+  private head = 0;
+  private count = 0;
+
+  get size(): number {
+    return this.count;
+  }
+
+  clear(): void {
+    this.count = 0;
+    this.head = 0;
+  }
+
+  record(runId: number, runMs: number, x: number, y: number, z: number): void {
+    if (runId !== this.runId) {
+      this.runId = runId;
+      this.clear();
+    }
+    if (this.count > 0) {
+      const last = this.t[(this.head + HISTORY - 1) % HISTORY];
+      // A frame without a physics step, or the run clock slewing back a little: nothing new to record.
+      if (runMs <= last && last - runMs < HISTORY_JUMP_BACK_MS) return;
+      if (runMs <= last) this.clear();
+    }
+    const i = this.head;
+    this.t[i] = runMs; this.x[i] = x; this.y[i] = y; this.z[i] = z;
+    this.head = (i + 1) % HISTORY;
+    if (this.count < HISTORY) this.count++;
+  }
+
+  /** Position at run time `runMs` of run `runId` (linear between steps) into out; false outside the record. */
+  at(runId: number, runMs: number, out: { x: number; y: number; z: number }): boolean {
+    if (runId !== this.runId || this.count < 2) return false;
+    const first = (this.head + HISTORY - this.count) % HISTORY;
+    const idx = (k: number) => (first + k) % HISTORY;
+    if (runMs < this.t[first] || runMs > this.t[idx(this.count - 1)]) return false;
+    let lo = 0, hi = this.count - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (this.t[idx(mid)] <= runMs) lo = mid;
+      else hi = mid;
+    }
+    const a = idx(lo), b = idx(hi);
+    const span = this.t[b] - this.t[a];
+    const f = span > 0 ? (runMs - this.t[a]) / span : 0;
+    out.x = this.x[a] + (this.x[b] - this.x[a]) * f;
+    out.y = this.y[a] + (this.y[b] - this.y[a]) * f;
+    out.z = this.z[a] + (this.z[b] - this.z[a]) * f;
+    return true;
+  }
+}
+
+/** A driver who came back mid-run (same clientId) and got its car back from the room's stored state. */
+export interface RestoreStats {
+  /** Distance from the restored car to the last position this bot sent before it dropped, m. */
+  fromLastSent: number;
+  /** Distance from the restored car to its spawn slot, m. */
+  fromSpawn: number;
+  /** Local time from the welcome to the restore, ms. */
+  afterWelcomeMs: number;
+  /** World z of the restored car, m. */
+  z: number;
+  /** Restored by the game's own session (RunHost.restoreCar) rather than by the bot itself. */
+  bySession: boolean;
+}
+
 /** What a bot saw of its own car after coming back from a hidden tab. */
 export interface ResumeStats {
   hiddenMs: number;
@@ -153,10 +281,57 @@ export class BotMetrics {
   readonly runs: { runId: number; seed: number }[] = [];
   readonly resumes: ResumeStats[] = [];
 
+  // ---- Phase 3
+  /** Statuses this bot has had in a run (driving, riding, spectating...), in order of first appearance. */
+  readonly statuses: string[] = [];
+  /** Cars drawn on the playback timeline while riding or spectating, by slot (limit VIEW_RESIDUAL_LIMIT). */
+  readonly view: (JumpMeter | null)[] = new Array<JumpMeter | null>(MAX_PLAYERS).fill(null);
+  /** Frames run as a rider or spectator. */
+  viewFrames = 0;
+  /** Playback delay of the clock: smallest and largest seen, ms. */
+  delayMin = Infinity;
+  delayMax = -Infinity;
+  /** Rider's view of the host car against the host driver's recorded pose at the same run time, m. */
+  readonly nearMiss = new ErrorStats();
+  /** Of those frames, how many drew the host car stale. */
+  nearMissStale = 0;
+  /** `denied` replies, in order. */
+  readonly denied: DeniedReason[] = [];
+  /** Horn events received. */
+  readonly horns: { car: number; by: number; at: number }[] = [];
+  /** Head frames received, by the playerId they carry. */
+  readonly headFrom: number[] = new Array<number>(MAX_PLAYERS).fill(0);
+  /** Head frames this bot sent itself (not counting any the game's own session sent). */
+  headSent = 0;
+  /** Car states received for this bot's own slot after a welcome (the room's stored state). */
+  ownStates = 0;
+  /** Car states this bot sent stamped more than BACKDATED_MS behind its run clock, and the worst lag (ms). */
+  backdated = 0;
+  backdatedMs = 0;
+  readonly restores: RestoreStats[] = [];
+
   constructor(readonly name: string, readonly faults: boolean, readonly jumpLimit = 1) {}
 
   meter(slot: number): JumpMeter {
     return this.remote[slot] ?? (this.remote[slot] = new JumpMeter(this.jumpLimit));
+  }
+
+  viewMeter(slot: number): JumpMeter {
+    return this.view[slot] ?? (this.view[slot] = new JumpMeter(VIEW_RESIDUAL_LIMIT));
+  }
+
+  /** Worst playback-timeline residual over every car, and that car's slot (-1: none drawn). */
+  worstView(): { residual: number; car: number; frames: number; overLimit: number; excluded: number; staleMs: number } {
+    let residual = 0, car = -1, frames = 0, overLimit = 0, excluded = 0, staleMs = 0;
+    this.view.forEach((m, slot) => {
+      if (!m) return;
+      frames += m.frames;
+      overLimit += m.overLimit;
+      excluded += m.excluded;
+      staleMs += m.staleMs;
+      if (car < 0 || m.maxResidual > residual) { residual = m.maxResidual; car = slot; }
+    });
+    return { residual, car, frames, overLimit, excluded, staleMs };
   }
 }
 
@@ -165,23 +340,30 @@ export interface FailureOptions {
   jumpLimit: number;
   /** Every bot must have drawn every other bot's car for at least this many frames. */
   minFrames: number;
+  /** Only these slots' cars must be drawn minFrames (default: every bot that sent car states). */
+  cars?: readonly number[];
 }
 
-/** Errors, residual jumps over the limit and pairs that saw too few frames, one line each. */
+/**
+ * Errors, present-time residual jumps over the limit and pairs that saw too few frames, one line each.
+ * Only bots that had a car (sent car states) are cars to draw; frames drawn on either timeline (present
+ * time as a driver, playback as a rider or spectator) count. Playback-timeline residuals are judged by
+ * the scenario's own check (VIEW_RESIDUAL_LIMIT).
+ */
 export function findFailures(bots: readonly BotMetrics[], opts: FailureOptions): string[] {
   const out: string[] = [];
   for (const b of bots) {
     for (const e of b.errors) out.push(`${b.name}: error ${e}`);
     for (const other of bots) {
-      if (other === b || other.slot < 0) continue;
+      if (other === b || other.slot < 0 || other.sent === 0) continue;
       const m = b.remote[other.slot];
       if (m && m.maxResidual > opts.jumpLimit) {
         out.push(`${b.name} saw car ${other.slot} (${other.name}) jump ${m.maxResidual.toFixed(2)} m beyond its own motion `
           + `(run ${m.worstRunId} at ${(m.worstRunMs / 1000).toFixed(3)} s; ${m.overLimit} frames over ${opts.jumpLimit} m; `
           + `largest raw frame-to-frame move ${m.maxJump.toFixed(2)} m)`);
       }
-      const frames = m?.frames ?? 0;
-      if (frames < opts.minFrames) {
+      const frames = (m?.frames ?? 0) + (b.view[other.slot]?.frames ?? 0);
+      if (frames < opts.minFrames && (!opts.cars || opts.cars.includes(other.slot))) {
         out.push(`${b.name} drew car ${other.slot} (${other.name}) for only ${frames} frames (need ${opts.minFrames})`);
       }
     }
@@ -236,8 +418,50 @@ export function formatReport(bots: readonly BotMetrics[], jumpLimit: number): st
     });
     for (const e of b.snapLog) events.push(`  ${b.name} run-clock snap: ${e}`);
   }
+  for (const b of bots) {
+    b.view.forEach((m, slot) => {
+      for (const e of m?.events ?? []) events.push(`  ${b.name} (playback) saw car ${slot}: ${e}`);
+    });
+  }
+  const fmt = (v: number, d = 2) => (Number.isFinite(v) ? v.toFixed(d) : '-');
+  const viewRows: string[][] = [[
+    'viewer', 'slot', 'faults', 'statuses', 'frames', 'resid m', 'car', 'over', 'excl', 'stale s', 'delay ms',
+    'near n', 'p50 m', 'p95 m', 'max m', 'n stale',
+  ]];
+  for (const b of bots) {
+    if (b.viewFrames === 0) continue;
+    const w = b.worstView();
+    const nm = b.nearMiss;
+    viewRows.push([
+      b.name, String(b.slot), b.faults ? 'yes' : '-', b.statuses.join('>'), String(b.viewFrames),
+      w.residual.toFixed(2) + (w.residual > VIEW_RESIDUAL_LIMIT ? ' !' : ''), w.car >= 0 ? String(w.car) : '-',
+      String(w.overLimit), String(w.excluded), (w.staleMs / 1000).toFixed(1),
+      Number.isFinite(b.delayMin) ? `${b.delayMin.toFixed(0)}-${b.delayMax.toFixed(0)}` : '-',
+      String(nm.count), fmt(nm.quantile(0.5)), fmt(nm.quantile(0.95)) + (nm.quantile(0.95) > NEAR_MISS_P95_LIMIT ? ' !' : ''),
+      fmt(nm.max), String(b.nearMissStale),
+    ]);
+  }
+  const p3Rows: string[][] = [[
+    'bot', 'statuses', 'denied', 'horns', 'head sent', 'head recv (by slot)', 'own states', 'restored', 'late stamps',
+  ]];
+  for (const b of bots) {
+    p3Rows.push([
+      b.name, b.statuses.join('>') || '-', b.denied.join(',') || '-', String(b.horns.length), String(b.headSent),
+      b.headFrom.map((n, s) => (s === b.slot ? '-' : String(n))).join('/'), String(b.ownStates),
+      b.restores.map((r) => `${r.fromLastSent.toFixed(1)} m${r.bySession ? ' (session)' : ''}`).join(',') || '-',
+      b.backdated > 0 ? `${b.backdated} (${b.backdatedMs.toFixed(0)} ms) !` : '0',
+    ]);
+  }
   return [
     table(rows),
+    '',
+    ...(viewRows.length > 1 ? [
+      `riders and spectators, playback timeline (residual limit ${VIEW_RESIDUAL_LIMIT} m; near miss = rider's view of the host car `
+        + `vs the driver's own pose at the same run time, p95 limit ${NEAR_MISS_P95_LIMIT} m):`,
+      table(viewRows),
+      '',
+    ] : []),
+    table(p3Rows),
     '',
     ...(events.length > 0 ? ['over the limit (first 5 per car):', ...events, ''] : []),
     matrix('resid m', (m) => m.maxResidual.toFixed(2)),

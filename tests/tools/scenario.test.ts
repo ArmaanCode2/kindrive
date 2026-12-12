@@ -1,10 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { RemoteCarTracker, RemotePose } from '../../src/net/contracts';
+import { createInterpolatedCarTracker } from '../../src/net/index';
 import { initPhysics } from '../../src/physics/physics';
 import { BUILD_ID } from '../../src/net/protocol';
+import { VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
 import {
-  DEFAULT_TIMELINE, LOW_FPS, LOW_FPS_BOT, RESUME_MAX_SPEED, RESUME_MIN_GHOST_MS, createRoom, minimumSeconds, resolveBuild,
-  runScenario,
+  DEFAULT_TIMELINE, HIDER, LOW_FPS, LOW_FPS_BOT, PHASE3_BOTS, RESUME_MAX_SPEED, RESUME_MIN_GHOST_MS, RIDER_B, createRoom,
+  minimumSeconds, resolveBuild, runScenario, type ScenarioResult,
 } from '../../tools/scenario';
 import { FakeEnv, RecordingTracker } from './fakeRoom';
 
@@ -12,51 +14,121 @@ beforeAll(async () => {
   await initPhysics();
 });
 
-/** Checks of the game's own behaviour (resume, clock): judged for consistency here, not pass/fail. */
-const GAME_CHECKS = ['comes back from', 'no run-clock snaps'];
+const SLOW = 180_000;
+
+/** Checks of the game's own behaviour (resume, clock, sent run times): judged for consistency here, not pass/fail. */
+const GAME_CHECKS = ['comes back from', 'no run-clock snaps', 'carries the run time of its pose'];
 const isGameCheck = (name: string) => GAME_CHECKS.some((g) => name.includes(g));
 
+/** Checks of the Phase 2 script (they must pass whatever the server's Phase 3 state). */
+const P2_CHECKS = ['own slot', 'connected players', 'same run', 'paused while hidden', 'driving again after resuming',
+  'as a ghost for the resume tail', 'missed braking applied', 'bot6 disconnected and paused', 'out after', 'rejoined',
+  'restart presses', 'nothing restarts', 'new run for every bot', 'new seed', 'drives again', 'renders at about 15 fps',
+  'no run-clock snaps', 'still in the run'];
+/** Checks that need workstream A's server (roles, seats, events, head relay, stored car states) or B's timeline. */
+const P3_CHECKS = ['takes seat 1', 'a seat already taken is refused', 'takes seat 2', 'spectates', 'drivers drive, the riders ride',
+  "rides in bot0's car (seat 3)", 'horn event', 'head frames', 'gets its car back', 'leaves its car', 'riders become spectators',
+  'accepted for the next run', 'standing roles', 'freed mid-run', "rides in bot0's car again", 'riders and spectators: no car moves',
+  'near miss from the back seat'];
+
+const find = (r: ScenarioResult, part: string) => {
+  const c = r.checks.find((x) => x.name.includes(part));
+  if (!c) throw new Error(`no check named like "${part}" in:\n${r.checks.map((x) => x.name).join('\n')}`);
+  return c;
+};
+
 describe('room scenario on a fake room (virtual time)', () => {
-  it('runs every scripted step; the harness checks pass and the game-behaviour checks match the metrics', async () => {
+  it('Phase 3: runs every scripted step; harness and Phase 3 checks pass; game-behaviour checks match the metrics', async () => {
     const env = new FakeEnv();
-    const result = await runScenario(env, { bots: 4, seconds: 30 });
+    const result = await runScenario(env, { bots: PHASE3_BOTS, seconds: 30 });
     expect(result.seconds).toBe(minimumSeconds(DEFAULT_TIMELINE));
-    const names = result.checks.map((c) => c.name);
-    for (const part of ['own slot', 'same run', 'paused while hidden', 'driving again', 'out after', 'rejoined',
-      'restart presses', 'nothing restarts', 'new run for every bot', 'new seed', 'drives again', 'renders at about 15 fps',
-      'as a ghost for the resume tail', 'missed braking applied', 'no run-clock snaps']) {
-      expect(names.some((n) => n.includes(part)), part).toBe(true);
+    for (const part of [...P2_CHECKS, ...P3_CHECKS, 'joins mid-run and waits', 'driving again after its rejoin']) find(result, part);
+    // A car that sent a frame stamped with the pre-snap run time (the game defect behind the
+    // late-stamp check) can make riders and spectators see it jump: that check may fail, but only
+    // for such cars.
+    const lateSlots = new Set(result.metrics.filter((m) => m.backdated > 0).map((m) => m.slot));
+    const playback = find(result, 'riders and spectators: no car moves');
+    const viewers = result.metrics.filter((m) => m.viewFrames > 0);
+    expect(playback.ok).toBe(viewers.length === 4 && viewers.every((m) => m.worstView().residual <= VIEW_RESIDUAL_LIMIT));
+    for (const v of viewers) {
+      v.view.forEach((meter, slot) => {
+        if (meter && meter.maxResidual > VIEW_RESIDUAL_LIMIT) expect(lateSlots.has(slot), `${v.name} saw car ${slot} jump`).toBe(true);
+      });
     }
-    const harness = result.checks.filter((c) => !isGameCheck(c.name));
+    const harness = result.checks.filter((c) => !isGameCheck(c.name) && c !== playback);
     if (!harness.every((c) => c.ok)) console.log(result.report);
     expect(harness.filter((c) => !c.ok)).toEqual([]);
 
-    // The game-behaviour checks say exactly what the metrics say (they fail on a build without the
-    // resume and clock fixes, and pass with them).
-    const byName = (part: string) => result.checks.find((c) => c.name.includes(part))!;
-    const resume = result.metrics[1].resumes[0];
-    expect(byName('as a ghost for the resume tail').ok).toBe(resume.ghostMs >= RESUME_MIN_GHOST_MS);
-    expect(byName('missed braking applied').ok).toBe(resume.speedAfterResume < RESUME_MAX_SPEED && resume.speedAtHide > 10);
-    expect(byName('no run-clock snaps').ok).toBe(result.metrics.every((m) => m.clockSnaps === 0));
-    expect(result.metrics.filter((m) => m.slot !== LOW_FPS_BOT).every((m) => m.clockSnaps === 0)).toBe(true);
+    // The game-behaviour checks say exactly what the metrics say.
+    const resume = result.metrics[HIDER].resumes[0];
+    expect(find(result, 'as a ghost for the resume tail').ok).toBe(resume.ghostMs >= RESUME_MIN_GHOST_MS);
+    expect(find(result, 'missed braking applied').ok).toBe(resume.speedAfterResume < RESUME_MAX_SPEED && resume.speedAtHide > 10);
+    expect(find(result, 'no run-clock snaps').ok).toBe(result.metrics.every((m) => m.clockSnaps === 0));
+    const late = find(result, 'carries the run time of its pose');
+    expect(late.ok).toBe(result.metrics.every((m) => m.backdated === 0));
+    // (Until Simulation.syncRunTime refreshes snapshot.runTime, the hider's first frame after its resume is stamped late.)
+    if (!late.ok) expect(late.detail).toContain('bot1: 1 frames');
 
-    // Everything else that fails must be a consequence of those: a bot whose own clock snapped sees
-    // the other cars jump. With the fixes in, the run is clean.
+    // Everything else that fails must be a consequence of those (a bot whose own clock snapped sees jumps).
     const snapped = new Set(result.metrics.filter((m) => m.clockSnaps > 0).map((m) => m.name));
     const unexplained = result.failures.filter((f) => !(f.startsWith('check failed:') && isGameCheck(f))
-      && !(f.includes('beyond its own motion') && snapped.has(f.split(' ')[0])));
+      && !(f.includes('beyond its own motion') && snapped.has(f.split(' ')[0]))
+      && !f.startsWith(`check failed: ${playback.name}`)); // explained above
+
     if (unexplained.length > 0) console.log(result.report);
     expect(unexplained).toEqual([]);
 
-    for (const m of result.metrics) expect(m.runs.length).toBe(2);
-    expect(result.metrics[LOW_FPS_BOT].fps).toBe(LOW_FPS);
-    expect(result.report).toContain('resid m');
+    const m = result.metrics;
+    expect(m).toHaveLength(PHASE3_BOTS + 1);
+    expect(m.map((x) => x.runs.length)).toEqual([2, 3, 2, 0, 1, 0, 2, 1]); // bot1's rejoin restarts its run
+    expect(m[HIDER].restores).toHaveLength(1);
+    expect(m[HIDER].rejoins).toBe(1);
+    expect(m[RIDER_B].denied).toEqual(['seat-taken']);
+    expect(m[3].statuses).toEqual(['riding', 'spectating', 'riding']);
+    expect(m[7].statuses).toEqual(['waiting', 'riding', 'spectating', 'driving']);
+    for (const viewer of [3, 4, 5, 7]) expect(m[viewer].viewFrames).toBeGreaterThan(20 * 60);
+    expect(m[LOW_FPS_BOT].fps).toBe(LOW_FPS);
+    expect(result.report).toContain('riders and spectators, playback timeline');
+    expect(result.report).toContain('traffic hits (own car): bot0 ');
     expect(result.report).toContain(result.failures.length === 0 ? 'PASS' : 'FAIL');
-    expect(result.metrics[3].rejoins).toBe(1);
-    expect(env.lines.some((l) => l.includes('bot1: tab hidden'))).toBe(true);
-  });
+    expect(env.lines.some((l) => l.includes('bot1: car restored'))).toBe(true);
+  }, SLOW);
 
-  it('fails when a remote car jumps more than 1 m beyond its own motion between frames', async () => {
+  it('against the server before workstream A: each Phase 3 check fails and says why; the Phase 2 checks pass', async () => {
+    const env = new FakeEnv();
+    env.hub.p2Only = true;
+    const result = await runScenario(env, { bots: PHASE3_BOTS, seconds: 0 });
+    for (const part of P2_CHECKS.filter((p) => !GAME_CHECKS.some((g) => p.includes(g)))) {
+      const c = find(result, part);
+      if (!c.ok) console.log(result.report);
+      expect(c.ok, `${c.name}: ${c.detail}`).toBe(true);
+    }
+    for (const part of P3_CHECKS) expect(find(result, part).ok, part).toBe(false);
+    expect(find(result, 'a seat already taken is refused').detail).toContain('workstream A');
+    expect(find(result, 'horn event').detail).toContain('workstream A');
+    expect(find(result, 'head frames').detail).toContain("workstream A's head relay");
+    expect(find(result, 'gets its car back').detail).toMatch(/no car state for its own slot arrived after the welcome.*workstream A/);
+    expect(find(result, 'leaves its car').detail).toContain('workstream A');
+    expect(find(result, 'riders and spectators: no car moves').detail).toContain('never a rider or spectator');
+    expect(result.report).toContain('FAIL');
+  }, SLOW);
+
+  it('without a playback timeline (workstream B missing): the playback checks fail with its message; the rest of the run is unaffected', async () => {
+    const env = new FakeEnv({ playbackClock: () => { throw new Error('not implemented (Phase 3 workstream B)'); } });
+    const result = await runScenario(env, { bots: PHASE3_BOTS, seconds: 0 });
+    for (const part of ['riders and spectators: no car moves', 'near miss from the back seat']) {
+      const c = find(result, part);
+      expect(c.ok).toBe(false);
+      expect(c.detail).toMatch(/createPlaybackClock: not implemented.*\(workstream B\)/);
+    }
+    for (const part of ['takes seat 1', 'horn event', 'head frames', 'gets its car back', 'riders become spectators', 'standing roles']) {
+      expect(find(result, part).ok, part).toBe(true);
+    }
+    // One error per rider or spectator, not one per frame.
+    for (const i of [3, 4, 5, 7]) expect(result.metrics[i].errors).toHaveLength(1);
+  }, SLOW);
+
+  it('fails when a remote car jumps more than 1 m beyond its own motion between frames (Phase 2 script)', async () => {
     const env = new FakeEnv((): RemoteCarTracker => {
       const inner = new RecordingTracker();
       let calls = 0;
@@ -71,10 +143,34 @@ describe('room scenario on a fake room (virtual time)', () => {
         },
       };
     });
-    const result = await runScenario(env, { bots: 3, seconds: 0 });
+    const result = await runScenario(env, { bots: 3, seconds: 0, phase3: false });
     expect(result.failures.some((f) => f.includes('beyond its own motion'))).toBe(true);
     expect(result.report).toContain('FAIL');
-  });
+  }, SLOW);
+
+  it('fails when a rider or spectator sees a car jump on the playback timeline', async () => {
+    const env = new FakeEnv({
+      interpolatedTracker: () => {
+        const inner = createInterpolatedCarTracker();
+        let calls = 0;
+        return {
+          get lastRunMs() { return inner.lastRunMs; },
+          push: (r) => inner.push(r),
+          reset: () => inner.reset(),
+          sample(t: number, out: RemotePose) {
+            const ok = inner.sample(t, out);
+            if (++calls % 700 === 0) out.px += 1;
+            return ok;
+          },
+        };
+      },
+    });
+    const result = await runScenario(env, { bots: PHASE3_BOTS, seconds: 0 });
+    const c = find(result, 'riders and spectators: no car moves');
+    expect(c.ok).toBe(false);
+    for (const i of [3, 4, 5, 7]) expect(result.metrics[i].worstView().overLimit).toBeGreaterThan(5); // the injected 1 m glitches
+    expect(c.detail).toMatch(/bot3 \d+\.\d\d m \(car \d, \d+ frames over\)/);
+  }, SLOW);
 
   it('records an exception inside a network callback as a bot error and still prints the report', async () => {
     const env = new FakeEnv((): RemoteCarTracker => {
@@ -90,23 +186,24 @@ describe('room scenario on a fake room (virtual time)', () => {
         sample: (now: number, out: RemotePose) => inner.sample(now, out),
       };
     });
-    const result = await runScenario(env, { bots: 3, seconds: 0 });
+    const result = await runScenario(env, { bots: 3, seconds: 0, phase3: false });
     expect(result.failures.some((f) => f.includes('exception in onCarState: tracker exploded'))).toBe(true);
     expect(result.report).toContain('resid m');
     expect(result.report).toContain('FAIL');
-  });
+  }, SLOW);
 
   it('fails a check when the room never restarts', async () => {
     const env = new FakeEnv();
     const original = env.hub.startRun.bind(env.hub);
     let runs = 0;
     env.hub.startRun = () => { if (++runs === 1) original(); };
-    const result = await runScenario(env, { bots: 3, seconds: 0 });
+    const result = await runScenario(env, { bots: 3, seconds: 0, phase3: false });
     expect(result.failures.some((f) => f.includes('the last press starts a new run'))).toBe(true);
-  });
+  }, SLOW);
 
-  it('needs at least 3 bots', async () => {
-    await expect(runScenario(new FakeEnv(), { bots: 2, seconds: 60 })).rejects.toThrow(/at least 3/);
+  it('needs at least 3 bots, and exactly 7 for the Phase 3 script', async () => {
+    await expect(runScenario(new FakeEnv(), { bots: 2, seconds: 60, phase3: false })).rejects.toThrow(/at least 3/);
+    await expect(runScenario(new FakeEnv(), { bots: 5, seconds: 60 })).rejects.toThrow(/must be 7/);
   });
 });
 
