@@ -1,4 +1,4 @@
-// PlaybackClock: the delay adapts within [80, 250] ms to how late samples arrive, playback runs at
+// PlaybackClock: the delay adapts within [80, 1000] ms to how late samples arrive, playback runs at
 // 98-102% of real time while it adapts, and never backwards.
 import { describe, expect, it } from 'vitest';
 import {
@@ -54,7 +54,9 @@ function runClock(legs: LinkProfile[], opts: { cars?: number; fps?: number; dura
     }
     const present = now + offset;
     const t = clock.advance(present, now - prevFrame);
-    if (prevT === prevT) {
+    // The start (trailing by the longest delay until the first sample, then one jump forward) is
+    // tested on its own; rates count from the second second.
+    if (prevT === prevT && now > 1000) {
       const rate = (t - prevT) / (now - prevFrame);
       r.minRate = Math.min(r.minRate, rate);
       r.maxRate = Math.max(r.maxRate, rate);
@@ -96,10 +98,24 @@ const stalling: LinkProfile = { delayMs: 150, jitterMs: 50, stallEveryMs: 5000, 
 const lan: LinkProfile = { delayMs: 2, jitterMs: 1, stallEveryMs: 0, stallMs: 0 };
 
 describe('PlaybackClock', () => {
-  it('starts at the longest delay before any sample, and never earlier than the present minus it', () => {
+  it('trails the present by the longest delay until the first sample, then jumps forward to the delay it asks for', () => {
     const c = createPlaybackClock();
     expect(c.delayMs).toBe(MAX_PLAYBACK_DELAY_MS);
     expect(c.advance(10_000, 16)).toBe(10_000 - MAX_PLAYBACK_DELAY_MS);
+    expect(c.advance(10_016, 16)).toBe(10_016 - MAX_PLAYBACK_DELAY_MS);
+    c.observe(10_000, 10_030); // 30 ms late
+    expect(c.advance(10_032, 16)).toBe(10_032 - 30 - PLAYBACK_LEAD_MS);
+    // From then on at 98-102%.
+    const t = c.advance(10_048, 16);
+    expect(t - (10_032 - 30 - PLAYBACK_LEAD_MS)).toBeCloseTo(16, 6);
+    // A late first sample: the jump is still forward, never back.
+    const d = createPlaybackClock();
+    const before = d.advance(5_000, 16);
+    d.observe(3_000, 5_010); // 2010 ms: ignored
+    d.observe(4_100, 5_010); // 910 ms late
+    const after = d.advance(5_016, 16);
+    expect(after).toBeGreaterThanOrEqual(before);
+    expect(after).toBe(5_016 - MAX_PLAYBACK_DELAY_MS);
   });
 
   it('starts at the delay the samples seen so far ask for', () => {
@@ -109,12 +125,16 @@ describe('PlaybackClock', () => {
     expect(c.advance(10_000, 16)).toBe(10_000 - 40 - PLAYBACK_LEAD_MS);
   });
 
-  it('clamps the delay to [80, 250] ms', () => {
+  it('clamps the delay to [80, 1000] ms', () => {
+    expect(MIN_PLAYBACK_DELAY_MS).toBe(80);
+    expect(MAX_PLAYBACK_DELAY_MS).toBe(1000);
     const early = createPlaybackClock();
     early.observe(10_100, 10_000); // a sender whose clock runs 100 ms ahead
     expect(early.delayMs).toBe(MIN_PLAYBACK_DELAY_MS);
     const late = createPlaybackClock();
     late.observe(9_400, 10_000);
+    expect(late.delayMs).toBe(600 + PLAYBACK_LEAD_MS);
+    late.observe(8_900, 10_000);
     expect(late.delayMs).toBe(MAX_PLAYBACK_DELAY_MS);
   });
 
@@ -133,13 +153,14 @@ describe('PlaybackClock', () => {
     ['LAN (2 +-1 ms)', [lan], 100, 106],
     ['calm (30 +-2 ms)', [calm], 128, 136],
     ['jittery (60 +-40 ms)', [jittery], 190, 205],
-    ['stalling (150 +-50 ms, 200 ms stall every 5 s)', [stalling], MAX_PLAYBACK_DELAY_MS, MAX_PLAYBACK_DELAY_MS],
-    ['two stalling legs (2 x (150 +-50 ms))', [stalling, stalling], MAX_PLAYBACK_DELAY_MS, MAX_PLAYBACK_DELAY_MS],
+    // With stalls, the window's latest arrival depends on where frames fell in the stalls it holds.
+    ['stalling (150 +-50 ms, 200 ms stall every 5 s)', [stalling], 400, 510],
+    ['two stalling legs (2 x (150 +-50 ms))', [stalling, stalling], 600, 720],
   ];
 
   for (const [name, legs, lo, hi] of profiles) {
     for (const fps of [60, 15]) {
-      it(`adapts the delay within [80, 250] ms at 2% of real time at most: ${name}, ${fps} fps`, () => {
+      it(`adapts the delay within [80, 1000] ms at 2% of real time at most: ${name}, ${fps} fps`, () => {
         const r = runClock(legs, { fps });
         console.log(describeRun(`${name}, ${fps} fps`, r));
         expect(r.minTarget).toBeGreaterThanOrEqual(lo);
@@ -158,6 +179,9 @@ describe('PlaybackClock', () => {
           // moment the latest-arriving sample of the window is due.
           expect(r.starvedFrames).toBe(0);
           expect(r.meanAhead).toBeGreaterThan(1.95);
+        } else {
+          // The delay now covers the stalls as well.
+          expect(r.starvedFrames / r.frames).toBeLessThan(0.01);
         }
       });
     }
@@ -181,6 +205,7 @@ describe('PlaybackClock', () => {
   it('lengthens the delay at 2% when the link turns bad, and shortens it once the link has been calm for the window', () => {
     const c = createPlaybackClock();
     let now = 0;
+    c.observe(-20, 0);
     let t = c.advance(now, 0);
     const step = (ms: number, late: number) => {
       for (let i = 0; i < ms / 16; i++) {
@@ -198,11 +223,11 @@ describe('PlaybackClock', () => {
     expect(now - t).toBeCloseTo(20 + PLAYBACK_LEAD_MS, 0);
     // One bad second: the target jumps, the actual delay follows at no more than 2%.
     step(1000, 150);
-    expect(c.delayMs).toBe(MAX_PLAYBACK_DELAY_MS);
+    expect(c.delayMs).toBe(150 + PLAYBACK_LEAD_MS);
     expect(now - t).toBeLessThan(20 + PLAYBACK_LEAD_MS + 0.02 * 1000 + 1);
     step(8000, 20);
-    expect(c.delayMs).toBe(MAX_PLAYBACK_DELAY_MS); // still inside the window
-    expect(now - t).toBeCloseTo(MAX_PLAYBACK_DELAY_MS, 0);
+    expect(c.delayMs).toBe(150 + PLAYBACK_LEAD_MS); // still inside the window
+    expect(now - t).toBeCloseTo(150 + PLAYBACK_LEAD_MS, 0);
     step(LATENESS_WINDOW_MS, 20);
     expect(c.delayMs).toBe(20 + PLAYBACK_LEAD_MS);
     step(10_000, 20);
