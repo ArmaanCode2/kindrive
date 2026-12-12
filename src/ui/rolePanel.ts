@@ -21,8 +21,8 @@ const CRASH_TEXT: Record<'driver' | 'rider', string> = {
 };
 
 export class RolePanel {
-  /** Called whenever the menu closes (any way: Esc, the button, leaving the car, the run ending). */
-  onClose: () => void = () => {};
+  /** Called whenever the menu closes; `byPlayer` is false when it closed by itself (the run ended). */
+  onClose: (byPlayer: boolean) => void = () => {};
   private readonly panel: HTMLDivElement;
   private readonly titleEl: HTMLHeadingElement;
   private readonly detailEl: HTMLParagraphElement;
@@ -100,14 +100,15 @@ export class RolePanel {
     this.backBtn.focus();
   }
 
-  close(): void {
+  /** `byPlayer`: false when the menu closes by itself (the run ended or the run screen went away). */
+  close(byPlayer = true): void {
     if (!this.openNow) return;
     this.openNow = false;
     this.confirming = false;
     this.setCrashed(null);
     blurInside(this.panel);
     this.panel.hidden = true;
-    this.onClose();
+    this.onClose(byPlayer);
   }
 
   /** P4: crash wording ("You crashed") until the menu closes; null for the ordinary run menu. */
@@ -123,7 +124,7 @@ export class RolePanel {
     this.last = view;
     if (!this.openNow) return;
     if (!view || !isRunScreen(view.screen) || !view.choices) {
-      this.close();
+      this.close(false);
       return;
     }
     this.refresh();
