@@ -484,7 +484,7 @@ export class Bot {
         } else if (msg.t === 'denied') {
           this.metrics.denied.push(msg.reason);
           this.log(`role request denied: ${msg.reason}`);
-        } else if (msg.t === 'event') {
+        } else if (msg.t === 'event' && msg.kind === 'horn') {
           this.metrics.horns.push({ car: msg.car, by: msg.by, at: msg.at });
         }
         if (msg.t === 'welcome') {
