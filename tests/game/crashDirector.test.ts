@@ -251,6 +251,15 @@ describe('claims by others', () => {
     expect(director.wrecks.isClaimed(target.id)).toBe(true);
     const w = director.wrecks.trafficAt(0);
     expect([w.model, w.colorIndex]).toEqual([target.model, target.colorIndex]);
+    expect(w.own).toBe(false);
+  });
+
+  it('our own accepted claim becomes a ghost too (for when we watch), without releasing our physics wreck', () => {
+    pushClaim(4242, 1, 10_000); // by us (you = 1)
+    director.frame(0, 10_000, ctx({ you: 1 }));
+    expect(sim.log).toEqual([]); // no applyClaim: it would release the wreck we simulate
+    expect(director.wrecks.isClaimed(4242)).toBe(true);
+    expect(director.wrecks.trafficAt(0).own).toBe(true);
   });
 });
 
