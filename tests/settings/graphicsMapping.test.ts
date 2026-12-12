@@ -1,0 +1,157 @@
+// Graphics settings -> what the renderer uses: frame-rate target, render-scale limits, draw distance
+// (with the fog that hides its edge) and shadows.
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { FramePacer, frameRateTarget } from '../../src/core/framePacer';
+import { Governor } from '../../src/render/governor';
+import {
+  MAX_DRAW_DISTANCE, shadowsOn, TIERS, tierWithOptions, viewDistanceMetres, type TierName,
+} from '../../src/render/quality';
+import { applyTierToScene, type RenderContext } from '../../src/render/scene';
+
+const NAMES: TierName[] = ['low', 'mid', 'high'];
+
+function paced(pacer: FramePacer, refreshHz: number, seconds: number): number {
+  let n = 0;
+  for (let t = 0; t < seconds * 1000; t += 1000 / refreshHz) if (pacer.shouldRender(t)) n++;
+  return n / seconds;
+}
+
+describe('frame-rate cap -> pacer target', () => {
+  it('0 keeps the tier target; 30 and 60 replace it', () => {
+    expect(frameRateTarget(30, 0)).toBe(30);
+    expect(frameRateTarget(60, 0)).toBe(60);
+    expect(frameRateTarget(60, 30)).toBe(30);
+    expect(frameRateTarget(30, 60)).toBe(60);
+  });
+
+  it('a 30 fps cap paces a 60 fps tier at 30 on a 144 Hz display', () => {
+    const pacer = new FramePacer(60);
+    pacer.setCap(30);
+    expect(pacer.targetFps).toBe(30);
+    const fps = paced(pacer, 144, 10);
+    expect(fps).toBeGreaterThan(28.5);
+    expect(fps).toBeLessThan(31);
+  });
+
+  it('keeps the player cap when the tier changes (setMaxFps), and drops it at 0', () => {
+    const pacer = new FramePacer(60);
+    pacer.setCap(30);
+    pacer.setMaxFps(60); // Game.applyTier on Mid/High
+    expect(pacer.targetFps).toBe(30);
+    pacer.setCap(0);
+    expect(pacer.targetFps).toBe(60);
+    pacer.setMaxFps(30); // Low
+    expect(pacer.targetFps).toBe(30);
+    pacer.setCap(60);
+    expect(paced(pacer, 60, 10)).toBeGreaterThan(59);
+  });
+});
+
+describe('view distance -> metres and fog', () => {
+  it('normal is each tier\'s own distance (no change for players who never open settings)', () => {
+    for (const n of NAMES) expect(viewDistanceMetres(TIERS[n], 'normal')).toBe(TIERS[n].drawDistance);
+  });
+
+  it('near is shorter and far longer, never past what the world streams (700 m ahead)', () => {
+    for (const n of NAMES) {
+      const t = TIERS[n];
+      expect(viewDistanceMetres(t, 'near')).toBeLessThan(t.drawDistance);
+      expect(viewDistanceMetres(t, 'far')).toBeGreaterThan(t.drawDistance);
+      expect(viewDistanceMetres(t, 'far')).toBeLessThanOrEqual(MAX_DRAW_DISTANCE);
+    }
+    expect(MAX_DRAW_DISTANCE).toBe(700); // ChunkManager.setAhead: (MAX_CHUNKS 10 - 3) * CHUNK.length 100
+    expect(viewDistanceMetres(TIERS.high, 'far')).toBe(MAX_DRAW_DISTANCE);
+  });
+
+  it('fog closes exactly at the draw distance, so the road never visibly ends', () => {
+    for (const n of NAMES) {
+      for (const v of ['near', 'normal', 'far'] as const) {
+        const tier = tierWithOptions(TIERS[n], { shadows: true, viewDistance: v });
+        const ctx = fakeRenderContext();
+        applyTierToScene(ctx, tier);
+        const fog = ctx.scene.fog as THREE.Fog;
+        expect(fog.far).toBe(viewDistanceMetres(TIERS[n], v));
+        expect(fog.far).toBeLessThanOrEqual(MAX_DRAW_DISTANCE);
+        expect(fog.near).toBeLessThan(fog.far);
+      }
+    }
+  });
+});
+
+describe('shadows', () => {
+  it('the setting can turn shadow maps off but never adds them to Low', () => {
+    expect(shadowsOn(TIERS.mid, true)).toBe(true);
+    expect(shadowsOn(TIERS.high, false)).toBe(false);
+    expect(shadowsOn(TIERS.low, true)).toBe(false);
+    expect(tierWithOptions(TIERS.mid, { shadows: false, viewDistance: 'normal' }).shadowMapSize).toBe(0);
+    expect(tierWithOptions(TIERS.low, { shadows: true, viewDistance: 'normal' }).shadowMapSize).toBe(0);
+  });
+
+  it('default options leave every tier exactly as it was', () => {
+    for (const n of NAMES) expect(tierWithOptions(TIERS[n], { shadows: true, viewDistance: 'normal' })).toEqual(TIERS[n]);
+  });
+});
+
+describe('Governor with player caps', () => {
+  const feed = (g: Governor, frames: number, intervalMs: number, workMs: number, startMs = 0) => {
+    let t = startMs;
+    for (let i = 0; i < frames; i++) {
+      t += intervalMs;
+      g.sample(t, intervalMs, workMs);
+    }
+    return t;
+  };
+
+  it('a render-scale cap limits the start, the maximum and the minimum', () => {
+    const g = new Governor(TIERS.high, true);
+    g.setScaleCap(0.8);
+    expect(g.scale).toBe(0.8);
+    const t = feed(g, 1200, 16.7, 3); // lots of headroom: would raise to 1 without the cap
+    expect(g.scale).toBeLessThanOrEqual(0.8 + 1e-9);
+    // A cap below the tier's own minimum (0.7 on High) is the new floor, not overridden by lower().
+    g.setScaleCap(0.5);
+    expect(g.scale).toBe(0.5);
+    feed(g, 600, 30, 29, t);
+    expect(g.scale).toBe(0.5);
+  });
+
+  it('keeps the caps across a tier change, and lifts the scale back when the cap is raised', () => {
+    const g = new Governor(TIERS.mid, false); // no GPU timing: it never raises the scale by itself
+    g.setScaleCap(0.5);
+    g.setTier(TIERS.high);
+    expect(g.scale).toBe(0.5);
+    g.setScaleCap(1);
+    expect(g.scale).toBe(TIERS.high.renderScale);
+  });
+
+  it('defends the capped frame rate: 30 fps on Mid is not mistaken for Energy Saver', () => {
+    const g = new Governor(TIERS.mid, true);
+    g.setFpsCap(30);
+    const start = g.scale;
+    const t = feed(g, 200, 33.3, 6);
+    expect(g.energySaverHint).toBe(false);
+    expect(g.scale).toBeGreaterThanOrEqual(start);
+    g.setTier(TIERS.high);
+    feed(g, 200, 33.3, 6, t);
+    expect(g.energySaverHint).toBe(false);
+  });
+
+  it('with a 30 fps cap, 22 ms frames are within budget (no resolution drop)', () => {
+    const g = new Governor(TIERS.mid, true);
+    g.setFpsCap(30);
+    const start = g.scale;
+    const t = feed(g, 300, 33.3, 22);
+    expect(g.scale).toBe(start);
+    g.setFpsCap(0); // back to Mid's 60 fps: the same work is now over budget
+    feed(g, 300, 22, 22, t);
+    expect(g.scale).toBeLessThan(start);
+  });
+});
+
+function fakeRenderContext(): RenderContext {
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0xffffff, 1, 2);
+  const renderer = { shadowMap: { enabled: false, type: THREE.PCFShadowMap } } as unknown as THREE.WebGLRenderer;
+  return { renderer, scene, sun: new THREE.DirectionalLight(), sky: new THREE.Mesh() };
+}

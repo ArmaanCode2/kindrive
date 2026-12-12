@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KinDrive settings harness</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+    <!-- Dev-only page for checking the settings dialog without the game (main.ts belongs to workstream C).
+         Open http://127.0.0.1:5182/temp/tools/settings-harness.html (add ?run for a visible run roster). -->
+    <style>
+      #fake-scene { position: fixed; inset: 0; background: linear-gradient(#5d8fd1, #c9dcec 55%, #4a5a3c 56%, #39462f); }
+      #fake-road { position: fixed; left: 50%; bottom: 0; width: 46%; height: 44%; transform: translateX(-50%);
+        background: #3b3f45; clip-path: polygon(46% 0, 54% 0, 100% 100%, 0 100%); }
+      #log { position: fixed; left: 8px; bottom: 8px; margin: 0; max-width: 46vw; font: 11px/1.35 ui-monospace, Consolas, monospace;
+        color: #cfd8e3; background: #0b0e12; border: 1px solid #2a323d; border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <div id="fake-scene"><div id="fake-road"></div></div>
+    <div id="app"></div>
+    <div id="run"></div>
+    <div id="ui"></div>
+    <pre id="log"></pre>
+    <script type="module" src="./settings-harness.ts"></script>
+  </body>
+</html>
