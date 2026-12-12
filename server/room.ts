@@ -1,4 +1,4 @@
-// Pure room logic of the KinDrive room server (Phases 2 and 3). No Cloudflare types: the Durable
+// Pure room logic of the KinDrive room server (Phases 2 to 4). No Cloudflare types: the Durable
 // Object adapter (worker.ts) injects the clock, randomness, storage and the sockets. Every client frame
 // is untrusted until validated here.
 //
@@ -8,16 +8,22 @@
 // Phase 3: roles (driver, passenger in a seat of a driver's car, spectator), leaving the car, horn
 // events, hazard lights, head-direction relay, and each slot's last car-state frame, sent to a player
 // right after a welcome during a run (a driver who reloads gets the car back where it was).
+//
+// Phase 4: crashes (an event with the room's ejection seed and the car's occupants; the driver goes
+// out, the passengers spectate), traffic claims (the first claim per traffic id per run wins), and
+// run results (distance, time and outcome of every driver of the run, in the snapshot after it ends).
 import {
-  CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
-  MAX_CAR_STATES_PER_SECOND, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS,
-  PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, SEAT_HOLD_MS, START_DELAY_MS, AWAY_AFTER_MS, isBuild,
-  isClientId, sanitizeNickname,
+  AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
+  MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
+  MAX_PLAYERS, MAX_REPORTED_COORD, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
+  SEAT_HOLD_MS, START_DELAY_MS, isBodyState, isBuild, isClientId, isCrashReport, pickBodyState, pickCrashReport,
+  sanitizeNickname, spawnSlot,
 } from '../src/net/protocol';
 import type {
-  ClientMessage, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase, RoomSnapshot, RunInfo,
-  SeatRef,
+  BodyState, ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
+  RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef,
 } from '../src/net/protocol';
+import { ejectSeed } from '../src/game/eject';
 
 // ---------------------------------------------------------------- server-side policy (not in the protocol)
 
@@ -56,13 +62,15 @@ const STATE_ABUSE_DROPS = 2;
  * day per account). Saved at once: room creation, run start, seat and connection changes, out by the
  * grace rule, away, emptiness. Coalesced into at most one save per SAVE_COALESCE_MS (flushed by a
  * later event; held while a run start is scheduled, whose save carries them): pauses and resumes from
- * `pause` or driver silence, away cleared, role and seat changes, leaving the car, the run end. Each
- * coalesced change survives a hibernation through the socket attachments (free, kept with the
- * sockets): hidden + hiddenSince, the last-heard time, away, role and seat, and the id of the last
- * run that ended (a wake that finds that run still running in storage returns the room to the lobby).
- * Ready, restart and hidden live in the attachment too and never cause a save. A change to a
- * disconnected player (a passenger freed by their driver) has no attachment and is saved at once.
- * Hazards, horns, head frames and the last car frames are never saved.
+ * `pause` or driver silence, away cleared, role and seat changes, leaving the car, a crash (P4), the
+ * run end (with its results). Each coalesced change survives a hibernation through the socket
+ * attachments (free, kept with the sockets): hidden + hiddenSince, the last-heard time, away, role and
+ * seat, and the id of the last run that ended (a wake that finds that run still running in storage
+ * returns the room to the lobby, without results). Ready, restart and hidden live in the attachment
+ * too and never cause a save. A change to a disconnected player (a passenger freed by their driver)
+ * has no attachment and is saved at once. A driver's outcome rides along with the save of their out
+ * (no save of its own). Hazards, horns, head frames, the last car frames, crash events and claims are
+ * never saved.
  */
 export const SAVE_COALESCE_MS = 20_000;
 /**
@@ -86,6 +94,27 @@ export const DRIVER_SILENCE_MS = 5000;
 export const HEAD_ABUSE_DROPS = 2 * MAX_HEAD_STATES_PER_SECOND;
 /** Application close code meaning "please reconnect" (not an error: the client retries). */
 export const RECONNECT_CLOSE_CODE = 4000;
+/**
+ * P4: a crash or claim may report a run time up to this far ahead of the server's (the client's
+ * estimate of the server clock is off by a little; a crash right after a frame burst too).
+ */
+export const RUN_TIME_LEAD_MS = 2000;
+/** Largest run time in an event (the client's validator rejects more), ms. */
+export const MAX_EVENT_RUN_MS = 1e9;
+/**
+ * P4 claims, per socket: a token bucket of CLAIMS_PER_SECOND (burst CLAIM_BURST); extra claims are
+ * dropped. A window with more than CLAIM_ABUSE_DROPS drops is a strike, ABUSE_STRIKES in a row close
+ * the socket: claiming at twice the rate (the control bucket lets at most 10 a second through),
+ * sustained. A pile-up's one-off burst is only throttled.
+ */
+export const CLAIMS_PER_SECOND = 5;
+export const CLAIM_BURST = 5;
+const CLAIM_ABUSE_DROPS = 4;
+/** Result bounds (the client's validator rejects a snapshot with anything outside them). */
+export const MAX_RESULT_DISTANCE = MAX_REPORTED_COORD;
+export const MAX_RESULT_TIME_MS = 1e9;
+/** Byte offset of the world z (i32, centimetres, little-endian) in a car-state frame (layout in protocol.ts). */
+const CAR_Z_AT = 13;
 
 const STATE_VERSION = 1;
 /** How often a driver's last-heard time is copied into its socket attachment (survives a wake). */
@@ -162,6 +191,14 @@ export interface RoomState {
   emptySince: number | null;
   /** When the last run started (null: none yet). Saved with the start. */
   lastStartAt: number | null;
+  /**
+   * P4: per slot (MAX_PLAYERS long), how the current run ended for a driver who went out (null: still
+   * on the road, or did not drive this run). Recorded as the driver goes out and saved with whatever
+   * save that out makes (no save of its own); cleared at every run start and end.
+   */
+  outcomes: (RunResult | null)[];
+  /** P4: results of the run that ended last, shown in the snapshot; cleared when the next run starts. */
+  results: RunResult[] | null;
 }
 
 /** Per-socket identity, kept with the socket across hibernation. slot -1: no hello yet. */
@@ -253,6 +290,10 @@ function isRole(x: unknown): x is PlayerRole {
   return x === 'driver' || x === 'passenger' || x === 'spectator';
 }
 
+function isFiniteNumber(x: unknown): x is number {
+  return typeof x === 'number' && Number.isFinite(x);
+}
+
 function isIntIn(x: unknown, lo: number, hi: number): x is number {
   return typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi;
 }
@@ -309,6 +350,16 @@ export function parseClientMessage(text: string): ParseResult {
       return { ok: true, msg: { t: 'horn' } };
     case 'hazards':
       return typeof o.on === 'boolean' ? { ok: true, msg: { t: 'hazards', on: o.on } } : BAD;
+    case 'crash': {
+      // P4. The run time's range is checked against the run by the rule (an out-of-range one is ignored).
+      if (!isFiniteNumber(o.runMs) || !isCrashReport(o.state)) return BAD;
+      return { ok: true, msg: { t: 'crash', runMs: o.runMs, state: pickCrashReport(o.state) } };
+    }
+    case 'claim': {
+      // P4. Number.isInteger, never `| 0`: traffic ids are unsigned 32-bit.
+      if (!isIntIn(o.id, 0, MAX_TRAFFIC_ID) || !isFiniteNumber(o.runMs) || !isBodyState(o.state)) return BAD;
+      return { ok: true, msg: { t: 'claim', id: o.id, runMs: o.runMs, state: pickBodyState(o.state) } };
+    }
     default:
       return BAD;
   }
@@ -340,6 +391,10 @@ function readRolePair(role: unknown, seat: unknown, slot: number): { role: Playe
   if (role !== 'passenger') return seat === null || seat === undefined ? { role, seat: null } : null;
   const s = parseSeat(seat);
   return s !== null && s.car !== slot ? { role, seat: s } : null;
+}
+
+function emptyOutcomes(): (RunResult | null)[] {
+  return new Array<RunResult | null>(MAX_PLAYERS).fill(null);
 }
 
 function copySeat(s: SeatRef | null): SeatRef | null {
@@ -475,6 +530,8 @@ interface Conn<S> {
   head: RateLimiter;
   /** State-changing controls (ready, restart, pause; role, leaveCar, hazards). */
   act: RateLimiter;
+  /** Traffic claims (P4): dropped beyond CLAIMS_PER_SECOND; a sustained flood closes the socket. */
+  claim: RateLimiter;
   /** Time of the last horn honk relayed from this socket. */
   hornAt: number;
 }
@@ -523,6 +580,11 @@ export class Room<S> {
   private readonly lastCar = new Uint8Array(MAX_PLAYERS * CAR_STATE_BYTES);
   /** Per slot: 1 when lastCar holds a frame of the current run for a car still on the road. */
   private readonly hasLastCar = new Uint8Array(MAX_PLAYERS);
+  /**
+   * P4: traffic ids claimed this run (at most MAX_CLAIMS_PER_RUN). In memory only, never saved: a wake
+   * forgets them, and a later claim for a forgotten id is relayed again.
+   */
+  private readonly claimed = new Set<number>();
 
   /**
    * Loads the room from storage. After a hibernation wake, pass the open sockets with their
@@ -535,7 +597,10 @@ export class Room<S> {
     const st = this.state;
     if (st !== null) {
       for (const p of st.players) if (p !== null) upgradePlayer(p);
-      st.lastStartAt ??= null; // saved by an older build
+      // Saved by an older build.
+      st.lastStartAt ??= null;
+      if (!Array.isArray(st.outcomes) || st.outcomes.length !== MAX_PLAYERS) st.outcomes = emptyOutcomes();
+      st.results ??= null;
     }
     if (restored) {
       const list = Array.from(restored);
@@ -565,7 +630,7 @@ export class Room<S> {
       this.state = {
         v: STATE_VERSION, code, createdAt: this.now, build: null, phase: 'lobby', run: null,
         runCount: 0, joinCount: 0, players: new Array<PlayerRecord | null>(MAX_PLAYERS).fill(null),
-        emptySince: this.now, lastStartAt: null,
+        emptySince: this.now, lastStartAt: null, outcomes: emptyOutcomes(), results: null,
       };
       this.touch(SAVE_NOW);
       ok = true;
@@ -763,6 +828,7 @@ export class Room<S> {
       // the one-window burst a stalled connection releases.
       head: new RateLimiter(MAX_HEAD_STATES_PER_SECOND, HEAD_STATE_BURST, this.now, true, HEAD_ABUSE_DROPS, Infinity),
       act: new RateLimiter(STATE_CHANGES_PER_SECOND, STATE_CHANGE_BURST, this.now, true, STATE_ABUSE_DROPS),
+      claim: new RateLimiter(CLAIMS_PER_SECOND, CLAIM_BURST, this.now, true, CLAIM_ABUSE_DROPS),
       hornAt: -Infinity,
     };
     this.conns.push(c);
@@ -1012,14 +1078,15 @@ export class Room<S> {
     if (msg.t === 'leaveCar') return this.leaveCar(c, st, p);
     if (msg.t === 'horn') return this.horn(c, st, p);
     if (msg.t === 'hazards') return this.setHazards(c, st, p, msg.on);
+    if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state);
+    if (msg.t === 'claim') return this.claim(c, st, p, msg.id, msg.runMs, msg.state);
     // State-changing controls. A no-op costs nothing; anything else draws on the tight bucket.
     const running = st.phase === 'running';
     const counting = running && st.run !== null && this.now >= st.run.t0; // no restarts in the countdown
     let effective: boolean;
     if (msg.t === 'ready') effective = (!running && p.ready !== msg.ready) || p.away;
     else if (msg.t === 'restart') effective = counting && (p.restart !== msg.press || p.away);
-    else if (msg.t === 'pause') effective = p.hidden !== msg.paused || (!msg.paused && p.away);
-    else return; // P4 crash and claim: workstream A
+    else effective = p.hidden !== msg.paused || (!msg.paused && p.away);
     if (!effective || !this.spend(c)) return;
     switch (msg.t) {
       case 'ready':
@@ -1147,7 +1214,7 @@ export class Room<S> {
     if (st.phase !== 'running' || st.run === null || this.now < st.run.t0) return; // free
     if (p.status !== 'driving' && p.status !== 'paused') return; // free
     if (!this.spend(c)) return;
-    this.goOut(st, c.slot, p, SAVE_SOON);
+    this.goOut(st, c.slot, p, SAVE_SOON, 'left', this.now);
     this.active(c, p);
     this.settle();
   }
@@ -1166,11 +1233,86 @@ export class Room<S> {
     const car = this.carOf(st, c.slot, p);
     if (car < 0 || this.now - c.hornAt < HORN_MIN_INTERVAL_MS) return; // dropped
     c.hornAt = this.now;
-    const msg = JSON.stringify({ t: 'event', kind: 'horn', car, by: c.slot, at: this.now });
+    this.broadcast(JSON.stringify({ t: 'event', kind: 'horn', car, by: c.slot, at: this.now }));
+  }
+
+  /** A text frame to every player in the room (the sender too). */
+  private broadcast(msg: string): void {
     for (let i = 0; i < this.conns.length; i++) {
       const o = this.conns[i];
       if (o.slot >= 0) this.deps.transport.send(o.sock, msg);
     }
+  }
+
+  /**
+   * A reported run time (P4) rounded to whole ms (events carry integers; ejectSeed rounds the same
+   * way, so the crasher's own seed matches), or -1 when it lies outside 0..(now - t0 +
+   * RUN_TIME_LEAD_MS): a run time from the future, or from before the run.
+   */
+  private runTime(run: RunInfo, reported: number): number {
+    const ms = Math.round(reported) + 0; // + 0: never -0
+    return ms >= 0 && ms <= this.now - run.t0 + RUN_TIME_LEAD_MS && ms <= MAX_EVENT_RUN_MS ? ms : -1;
+  }
+
+  /**
+   * P4: the sender's own car crashed. Accepted once per run from a driver on the road (driving or
+   * paused), from run time 0 on, with a run time inside the window of runTime(); anything else is a
+   * free no-op. Everyone (the crasher too) gets the event with the room's ejection seed and the
+   * occupants, driver first then passengers in seat order; then the driver goes out (outcome crashed,
+   * coalesced like leaveCar) and the passengers spectate. Not on the state-change bucket: going out
+   * already allows only one per run, and a dropped crash would leave the crasher's car driving for
+   * everyone else after its client ejected everyone in it.
+   */
+  private crash(c: Conn<S>, st: RoomState, p: PlayerRecord, reported: number, state: CrashReport): void {
+    const run = st.run;
+    if (st.phase !== 'running' || run === null || this.now < run.t0) return;
+    if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
+    if (st.outcomes[c.slot] !== null) return; // went out this run already
+    const ms = this.runTime(run, reported);
+    if (ms < 0) return;
+    // The occupants before going out frees the passengers. Seats are unique (checkSeats, roleRequest).
+    const occupants = [c.slot];
+    const seats = [0];
+    for (let s = 1; s <= PASSENGER_SEATS; s++) {
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const q = st.players[i];
+        if (q !== null && q.role === 'passenger' && q.status === 'riding' && q.seat !== null
+            && q.seat.car === c.slot && q.seat.seat === s) {
+          occupants.push(i);
+          seats.push(s);
+          break;
+        }
+      }
+    }
+    // `state` is the parser's copy: exactly the CrashReport fields.
+    this.broadcast(JSON.stringify({
+      t: 'event', kind: 'crash', car: c.slot, at: this.now, runMs: ms, state, seed: ejectSeed(run.seed, c.slot, ms),
+      occupants, seats,
+    }));
+    this.goOut(st, c.slot, p, SAVE_SOON, 'crashed', this.now);
+    this.active(c, p);
+    this.settle();
+  }
+
+  /**
+   * P4: the sender's car hit scheduled traffic car `id`. Takes a claim token first (floods of any kind
+   * are counted), then: from a driver on the road, with a run time inside runTime()'s window, the
+   * first claim for an id this run wins, at most MAX_CLAIMS_PER_RUN a run; anything else is ignored.
+   * Everyone (the claimer too) gets the event. Nothing visible in the snapshot changes and nothing is
+   * saved: no touch(), no attachment.
+   */
+  private claim(c: Conn<S>, st: RoomState, p: PlayerRecord, id: number, reported: number, state: BodyState): void {
+    const r = c.claim.take(this.now);
+    if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
+    if (r !== TAKE_OK) return;
+    const run = st.run;
+    if (st.phase !== 'running' || run === null) return;
+    if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
+    const ms = this.runTime(run, reported);
+    if (ms < 0 || this.claimed.size >= MAX_CLAIMS_PER_RUN || this.claimed.has(id)) return;
+    this.claimed.add(id);
+    // `state` is the parser's copy: exactly the BodyState fields.
+    this.broadcast(JSON.stringify({ t: 'event', kind: 'claim', id, by: c.slot, at: this.now, runMs: ms, state }));
   }
 
   /** Hazard lights of the car the sender is in: broadcast in the room snapshot, never saved. */
@@ -1224,16 +1366,36 @@ export class Room<S> {
   }
 
   /**
-   * A driver loses the car for this run: by the grace rule (saved at once) or by leaveCar (coalesced:
-   * while the run goes on, others' frames flush it; a run end it causes survives a wake by the
-   * attachments' ended-run id).
+   * A driver loses the car for this run: by the grace rule (saved at once), or by leaveCar or a crash
+   * (coalesced: while the run goes on, others' frames flush it; a run end it causes survives a wake by
+   * the attachments' ended-run id). The outcome is recorded first, while the car's last frame is still
+   * stored; `at` is the out time.
    */
-  private goOut(st: RoomState, slot: number, p: PlayerRecord, save: number): void {
+  private goOut(st: RoomState, slot: number, p: PlayerRecord, save: number, outcome: RunOutcome, at: number): void {
+    if (st.run !== null && st.outcomes[slot] === null) st.outcomes[slot] = this.outcomeOf(st.run, slot, p, outcome, at);
     p.status = 'out';
     p.pausedSince = null;
     p.outSince = this.now;
     this.carGone(st, slot, false);
     this.touch(save);
+  }
+
+  /**
+   * A driver's result as they go out (P4): the distance from the spawn to the world z of the car's last
+   * relayed frame this run (0 without one; never negative), and the time from run time 0 to `at`. Both
+   * clamped to what the client accepts: a hostile frame's z must not make every client reject the room.
+   */
+  private outcomeOf(run: RunInfo, slot: number, p: PlayerRecord, outcome: RunOutcome, at: number): RunResult {
+    let distance = 0;
+    if (this.hasLastCar[slot] === 1) {
+      const b = this.lastCar;
+      const o = slot * CAR_STATE_BYTES + CAR_Z_AT;
+      const zCm = b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24); // i32
+      const startCm = (RUN_START_Z + spawnSlot(slot).zOffset) * 100;
+      distance = Math.min(MAX_RESULT_DISTANCE, Math.max(0, zCm - startCm) / 100);
+    }
+    const timeMs = Math.min(MAX_RESULT_TIME_MS, Math.max(0, Math.round(at - run.t0)));
+    return { id: slot, nickname: p.nickname, distance, timeMs, outcome };
   }
 
   private hello(c: Conn<S>, msg: Extract<ClientMessage, { t: 'hello' }>): void {
@@ -1253,6 +1415,7 @@ export class Room<S> {
       slot = st.players.indexOf(null);
       if (slot < 0) return this.reject(c, 'ROOM_FULL');
       st.joinCount++;
+      st.outcomes[slot] = null; // a result of whoever held this slot earlier in the run is not theirs
       st.players[slot] = {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
         disconnectedAt: null, ready: false, restart: false, status: st.phase === 'running' ? 'waiting' : 'lobby',
@@ -1413,7 +1576,8 @@ export class Room<S> {
       const p = st.players[i];
       if (p === null) continue;
       if (p.status === 'paused' && p.pausedSince !== null && now >= p.pausedSince + DRIVER_GRACE_MS) {
-        this.goOut(st, i, p, SAVE_NOW);
+        // Out when the grace ran out, however late this event noticed it.
+        this.goOut(st, i, p, SAVE_NOW, 'lost', p.pausedSince + DRIVER_GRACE_MS);
       }
       if (now >= this.awayDue(p)) {
         p.away = true;
@@ -1465,11 +1629,13 @@ export class Room<S> {
     }
     if (seats === 0) {
       if (st.emptySince === null) {
-        // Empty: forget the build and any run, so the next first joiner sets them afresh.
+        // Empty: forget the build, any run and its results, so the next first joiner starts afresh.
         st.emptySince = this.now;
         st.build = null;
         st.phase = 'lobby';
         st.run = null;
+        st.outcomes.fill(null);
+        st.results = null;
         this.touch(SAVE_NOW);
       }
       return;
@@ -1554,6 +1720,9 @@ export class Room<S> {
     }
     this.hazards.fill(false);
     this.hasLastCar.fill(0);
+    this.claimed.clear();
+    st.outcomes.fill(null);
+    st.results = null;
     this.attachAll(st);
     this.touch(SAVE_NOW);
   }
@@ -1563,18 +1732,42 @@ export class Room<S> {
    * is back on their standing (lobby) role and seat.
    */
   private toLobby(st: RoomState): void {
+    st.results = this.buildResults(st);
     this.resetToLobby(st);
     this.attachAll(st); // carries the ended-run id: the coalesced save survives a wake
     this.touch(SAVE_SOON);
   }
 
-  /** The lobby state after a run: also applied on a wake that finds an ended run still running. */
+  /**
+   * P4: the ended run's results, one per driver who went out in it (every driver who drove: nobody is
+   * left on the road), longest distance first (then by slot); null if none. Saved with the run end's
+   * coalesced save. A slot taken by a newcomer lost its result at the join; a player still in their
+   * slot shows their current nickname.
+   */
+  private buildResults(st: RoomState): RunResult[] | null {
+    const list: RunResult[] = [];
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const r = st.outcomes[i];
+      if (r === null) continue;
+      const nickname = st.players[i]?.nickname ?? r.nickname;
+      list.push({ id: i, nickname, distance: r.distance, timeMs: r.timeMs, outcome: r.outcome });
+    }
+    list.sort((x, y) => y.distance - x.distance || x.id - y.id);
+    return list.length > 0 ? list : null;
+  }
+
+  /**
+   * The lobby state after a run: also applied on a wake that finds an ended run still running (its
+   * results were never saved: the room shows none rather than a partial list).
+   */
   private resetToLobby(st: RoomState): void {
     if (st.run !== null && st.run.runId > this.endedRun) this.endedRun = st.run.runId;
     st.phase = 'lobby';
     st.run = null;
     this.hazards.fill(false);
     this.hasLastCar.fill(0);
+    this.claimed.clear();
+    st.outcomes.fill(null);
     for (const p of st.players) {
       if (p === null) continue;
       p.role = p.standRole;
@@ -1607,12 +1800,19 @@ export class Room<S> {
         role: p.role, seat: p.seat === null ? null : { car: p.seat.car, seat: p.seat.seat }, hazards: this.hazards[i],
       });
     }
-    return {
+    const snap: RoomSnapshot = {
       code: st.code,
       phase: st.phase,
       players,
       run: st.run === null ? null : { runId: st.run.runId, seed: st.run.seed, t0: st.run.t0 },
       build: st.build ?? '',
     };
+    // P4: only while there are results (the protocol allows the field to be absent).
+    if (st.results !== null) {
+      snap.results = st.results.map((r) => ({
+        id: r.id, nickname: r.nickname, distance: r.distance, timeMs: r.timeMs, outcome: r.outcome,
+      }));
+    }
+    return snap;
   }
 }
