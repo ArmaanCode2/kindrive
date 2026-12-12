@@ -793,6 +793,26 @@ describe('results', () => {
     expect(h.room.snapshot()?.results).toBeUndefined();
   });
 
+  it('a room saved by an older build (no outcomes, no results) upgrades on load and still gives results', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 1000, [[a, 120], [b, 220]]);
+    const old = h.stored as unknown as Record<string, unknown>;
+    delete old.outcomes;
+    delete old.results;
+    h.hibernate([a, b]);
+    driveAt(h, 1000, [[a, 130], [b, 230]]);
+    h.send(a, { t: 'leaveCar' });
+    h.send(b, { t: 'leaveCar' });
+    expect(h.room.snapshot()?.results?.map((x) => [x.id, x.distance])).toEqual([[1, 210], [0, 110]]);
+    h.advance(RUN_GAP_MS);
+    readyAll(h, [a, b]);
+    expect(h.room.snapshot()?.phase).toBe('running');
+    expect(h.stored?.results).toBeNull();
+    expect(h.stored?.outcomes).toHaveLength(8);
+  });
+
   it('an empty room forgets the results', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
