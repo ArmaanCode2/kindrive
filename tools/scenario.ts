@@ -489,15 +489,20 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       let detail: string;
       if (r) {
         detail = `${m1(r.fromLastSent)} m from its last sent position (z ${m1(before?.z ?? NaN)} m), ${r.fromSpawn.toFixed(0)} m from its `
-          + `spawn, ${r.afterWelcomeMs.toFixed(0)} ms after the welcome${r.bySession ? ', by the game session' : ''}`;
+          + `spawn, ${r.afterWelcomeMs.toFixed(0)} ms after the welcome, `
+          + (r.bySession ? 'by the game session' : 'restored by the bot\'s fallback, not the game session (RunHost.restoreCar path not taken)');
       } else {
         const z = dropper.sim.worldZ();
-        detail = `no car state for its own slot arrived after the welcome (${dropper.metrics.ownStates} received): the room must send `
-          + `each slot's last car state after a welcome (workstream A); the car is at z ${m1(z)} m, `
-          + `${before ? m1(Math.abs(z - before.z)) : '?'} m from where it was`;
+        const where = `the car is at z ${m1(z)} m, ${before ? m1(Math.abs(z - before.z)) : '?'} m from where it was`;
+        detail = dropper.metrics.ownStates === 0
+          ? `no car state for its own slot arrived after the welcome: the room must send each slot's last car state after a `
+            + `welcome (workstream A); ${where}`
+          : `the room sent its stored state (${dropper.metrics.ownStates}), but the car was not restored; ${where}`;
       }
+      // The game's own session must restore it (RunHost.restoreCar); the bot's fallback only reports.
       check(`${dropper.name} gets its car back after an ${tl.dropFor} s drop (within ${RESTORE_MAX_M} m of its last sent position, `
-        + `not at its spawn)`, restored && r.fromLastSent <= RESTORE_MAX_M && r.fromSpawn >= RESTORE_MIN_FROM_SPAWN_M, detail);
+        + 'not at its spawn, by the game session)',
+      restored && r.bySession && r.fromLastSent <= RESTORE_MAX_M && r.fromSpawn >= RESTORE_MIN_FROM_SPAWN_M, detail);
       check(`others see ${dropper.name} driving again after its rejoin`, await waitFor(
         () => others(dropper).every((b) => b.statusOf(dSlot) === 'driving'), 3000), seenBy(dropper, dSlot));
 
