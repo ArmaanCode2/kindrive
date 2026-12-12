@@ -4,11 +4,11 @@
 // test that produced it.
 import { expect } from 'vitest';
 import {
-  AlarmPlan, Room, type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport,
+  AlarmPlan, RUN_GAP_MS, Room, type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport,
 } from '../../server/room';
 import {
   CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, HEAD_STATE_BYTES, HEAD_STATE_TYPE, PROTOCOL_VERSION,
-  type ClientMessage, type ErrorCode, type PlayerInfo, type ServerMessage,
+  START_DELAY_MS, type ClientMessage, type ErrorCode, type PlayerInfo, type ServerMessage,
 } from '../../src/net/protocol';
 import { parseServerMessage } from '../../src/net/validate';
 
@@ -112,10 +112,20 @@ export class Harness {
     this.t = Math.max(this.t, until);
   }
 
-  /** Advances to run time 0 of the current run (restart presses count only from then on). */
+  /** Advances to run time 0 of the current run (restart presses and leaveCar count only from then on). */
   toT0(): void {
     const t0 = this.room.snapshot()?.run?.t0 ?? this.t;
     if (t0 > this.t) this.t = t0;
+  }
+
+  /**
+   * Advances to when the next run may start without waiting: run time 0, and RUN_GAP_MS after the
+   * current run's start (after a single short run; longer chains of short runs wait longer).
+   */
+  toRestartable(): void {
+    const t0 = this.room.snapshot()?.run?.t0;
+    if (t0 === undefined) return;
+    this.t = Math.max(this.t, t0, t0 - START_DELAY_MS + RUN_GAP_MS);
   }
 
   frameFrom(s: Sock, buf: ArrayBuffer = frame()): void {
