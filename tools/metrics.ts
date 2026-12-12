@@ -2,7 +2,9 @@
 // frame-to-frame displacement of its pose, and the residual (that displacement minus the car's own
 // motion v*dt, dt = the viewer's frame interval), which is what the 1 m limit applies to: a car at its
 // 57 m/s top speed moves 0.95 m per 60 Hz frame on its own, and 3.8 m per 15 fps frame, so only the
-// residual is a "jump". A jump of the viewer's own run clock counts as one too.
+// residual is a "jump". A jump of the viewer's own run clock (a snap) counts as one too; physics time
+// the viewer's own stepper dropped is not (the bot leaves it out of the wall clock it passes: a hitch of
+// the whole view, reported as "drop ms").
 // Also stale time, clock snaps, resume behaviour, traffic, reconnects and errors. Pure.
 //
 // Phase 3: riders and spectators draw every car on the playback timeline; the same residual is measured
