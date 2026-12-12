@@ -569,7 +569,6 @@ export class MultiplayerSession {
       this.keepRecord(rec, run.runId);
       return;
     }
-    if (this.viewing) this.ensurePlayback(); // so a viewer's trackers get every sample from the first one
     this.flushKept();
     this.ingest(rec, true);
   }
@@ -607,11 +606,15 @@ export class MultiplayerSession {
     this.keptRunIds[i] = runId;
   }
 
-  /** Once the clock is known: push the kept states of the current run into the trackers. */
+  /**
+   * Once the clock is known: push the kept states of the current run into the trackers. A viewer waits
+   * for its first frame, which creates the playback trackers, so they get the kept states too.
+   */
   private flushKept(): void {
     if (this.keptCount === 0) return;
     const run = this.state.room?.run;
     if (!run || !this.conn || !this.conn.clock.synced) return;
+    if (this.viewing && !this.playback && !this.playbackFailed) return;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       if (this.keptRunIds[i] === run.runId) this.ingest(this.keptRecords[i], false);
       this.keptRunIds[i] = -1;
