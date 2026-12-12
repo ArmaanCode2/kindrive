@@ -492,6 +492,15 @@ body {
   color: #ff9a8a;
 }
 
+.lobby-blocked {
+  margin: 0 0 12px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #3a2a10;
+  color: #f6d48a;
+  font-size: 13px;
+}
+
 .run-menu .lobby-actions {
   margin-top: 14px;
 }

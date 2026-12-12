@@ -11,7 +11,7 @@ import type {
 } from '../../src/net/contracts';
 import { newCarStateRecord } from '../../src/net/index';
 import {
-  BUILD_ID, HEAD_STATE_HZ, type ClientMessage, type PlayerInfo, type RoomSnapshot, type ServerMessage,
+  BUILD_ID, CAR_FLAG, HEAD_STATE_HZ, type ClientMessage, type PlayerInfo, type RoomSnapshot, type ServerMessage,
 } from '../../src/net/protocol';
 
 let serverNow = 0;
@@ -354,6 +354,72 @@ describe('spectating: targets', () => {
     expect(session.watchedCar).toBe(0);
   });
 
+  it('starts every new run with no target (the first driver of that run)', () => {
+    join(running([player(0), watcher(1), player(3)]));
+    frame();
+    session.watchTarget(3);
+    conn.message({ t: 'room', room: running([player(0), watcher(1), player(3)], 2, serverNow - 1000) });
+    frame();
+    expect(session.watchedCar).toBe(0);
+  });
+
+  it('keeps other cars\' states that arrive before the clock syncs (a paused driver sends nothing new)', () => {
+    session.connect();
+    conn.clock.synced = false;
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: running([player(0), watcher(1), player(2, { status: 'paused' })]), now: serverNow });
+    // The room replays every car's last state right after the welcome, before the first pong.
+    conn.opts.events.onCarState(car(2, 4_000, { pz: 555, flags: CAR_FLAG.PAUSED }));
+    conn.opts.events.onCarState(car(0, 9_950, { pz: 666 }));
+    conn.opts.events.onCarState(car(0, 9_990, { pz: 777 })); // the newest per car is kept
+    frame();
+    conn.clock.synced = true;
+    frame();
+    expect(interps[2].samples.map((s) => s.pz)).toEqual([555]);
+    expect(interps[0].samples.map((s) => s.pz)).toEqual([777]);
+    expect(session.remotes[2].visible).toBe(true); // the frozen car shows
+    // Replayed states say nothing about how late live samples arrive: not fed to the playback clock.
+    expect(playback!.observed).toEqual([]);
+  });
+
+  it('a viewer whose clock syncs before its first frame still gets the kept states into its playback trackers', () => {
+    session.connect();
+    conn.clock.synced = false;
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: running([player(0), watcher(1), player(2, { status: 'paused' })]), now: serverNow });
+    conn.opts.events.onCarState(car(2, 4_000, { pz: 555, flags: CAR_FLAG.PAUSED }));
+    conn.clock.synced = true;
+    conn.opts.events.onCarState(car(0, 10_000, { pz: 888 })); // a live frame before the first game frame
+    frame();
+    expect(interps[2].samples.map((s) => s.pz)).toEqual([555]);
+    expect(session.remotes[2].visible).toBe(true);
+  });
+
+  it('drops kept states of a run that ended before the clock synced', () => {
+    session.connect();
+    conn.clock.synced = false;
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: running([player(0), watcher(1)]), now: serverNow });
+    conn.opts.events.onCarState(car(0, 9_990, { pz: 777 }));
+    conn.message({ t: 'room', room: running([player(0), watcher(1)], 2, serverNow + 3000) });
+    conn.clock.synced = true;
+    frame();
+    expect(interps[0].samples).toEqual([]);
+  });
+
+  it('a rejoining driver gets the other cars\' kept states too', () => {
+    session.connect();
+    conn.clock.synced = false;
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: running([player(0, { status: 'paused' }), player(1, { status: 'paused' })]), now: serverNow });
+    conn.opts.events.onCarState(car(0, 5_000, { pz: 432, flags: CAR_FLAG.PAUSED }));
+    conn.clock.synced = true;
+    frame();
+    frame();
+    expect(session.remotes[0].visible).toBe(true);
+    expect(session.remotes[0].pose.pz).toBe(432);
+  });
+
   it('out and waiting players watch too, with no control of any car', () => {
     join(running([player(0), player(1, { status: 'out' })]));
     frame();
@@ -444,22 +510,49 @@ describe('horn and hazards', () => {
 });
 
 describe('head direction', () => {
-  it('sends the own head direction at HEAD_STATE_HZ while driving or riding, not while spectating', () => {
+  it('sends its head direction when it changes, at most HEAD_STATE_HZ, while driving or riding', () => {
     join(running([player(0), player(1)]));
-    session.ownHead.yaw = 0.5;
-    session.ownHead.pitch = -0.2;
-    for (let i = 0; i < 60; i++) frame(1000 / 60);
+    let yaw = 0;
+    for (let i = 0; i < 60; i++) {
+      yaw += 0.05; // more than one i8 step (PI / 127) every frame
+      session.ownHead.yaw = yaw;
+      session.ownHead.pitch = -0.2;
+      frame(1000 / 60);
+    }
     expect(conn.heads.length).toBeGreaterThanOrEqual(HEAD_STATE_HZ - 1);
     expect(conn.heads.length).toBeLessThanOrEqual(HEAD_STATE_HZ + 1);
-    expect(conn.heads[0]).toEqual({ playerId: 1, yaw: 0.5, pitch: -0.2 });
+    expect(conn.heads[0].playerId).toBe(1);
+    expect(conn.heads[0].pitch).toBe(-0.2);
     const driving = conn.heads.length;
     join(running([player(0), rider(1, 0, 1)]));
+    frame(1000 / 60);
+    expect(conn.heads.length).toBe(driving + 1); // a new role in a car: sent at once
+  });
+
+  it('a head that does not move (chase view: straight ahead) is only re-sent every 2 s', () => {
+    join(running([player(0), player(1)]));
+    session.ownHead.yaw = 0;
+    session.ownHead.pitch = 0;
+    for (let i = 0; i < 300; i++) frame(1000 / 60); // 5 s
+    expect(conn.heads.length).toBeGreaterThanOrEqual(3); // at once, then about 2 s and 4 s
+    expect(conn.heads.length).toBeLessThanOrEqual(4);
+    // A change smaller than one step of the frame is not a change.
+    const before = conn.heads.length;
+    session.ownHead.yaw = 0.005;
     for (let i = 0; i < 30; i++) frame(1000 / 60);
-    const riding = conn.heads.length;
-    expect(riding).toBeGreaterThan(driving);
+    expect(conn.heads.length).toBe(before);
+    session.ownHead.yaw = 0.3;
+    frame(1000 / 60);
+    expect(conn.heads.length).toBe(before + 1);
+  });
+
+  it('sends no head direction while spectating', () => {
     join(running([player(0), watcher(1)]));
-    for (let i = 0; i < 30; i++) frame(1000 / 60);
-    expect(conn.heads.length).toBe(riding);
+    for (let i = 0; i < 300; i++) {
+      session.ownHead.yaw = i * 0.05;
+      frame(1000 / 60);
+    }
+    expect(conn.heads).toHaveLength(0);
   });
 
   it('turns other players\' heads smoothly toward what they send; ignores its own slot', () => {
@@ -489,7 +582,8 @@ describe('rejoining a run as a driver', () => {
     expect(at).toBeGreaterThan(0);
     expect(host.log[0]).toBe('start 501 1');
     expect(host.log.slice(1, at).some((l) => l.startsWith('sync'))).toBe(true);
-    expect(host.log.slice(at + 1, at + 3)).toEqual(['paused true', 'paused false 0']);
+    // Resumed as a ghost, braking the time the car was away (present 10 016 ms - the state's 9 900 ms).
+    expect(host.log.slice(at + 1, at + 3)).toEqual(['paused true', 'paused false 0.116']);
     frame();
     expect(host.log.filter((l) => l.startsWith('restore'))).toHaveLength(1);
   });

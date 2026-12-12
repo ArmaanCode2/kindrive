@@ -1,16 +1,16 @@
-// Lobby screens (DOM): connecting, the lobby itself (share link, roster with ready states and the
-// leader mark, Ready toggle), "run in progress, you join next run", "you're out until the next run",
-// restart progress, and the error screens. Renders a LobbyView from lobbyState.ts and nothing else;
-// re-rendered on state changes only. Player text goes in with textContent only.
-import { MAX_PLAYERS, START_DELAY_MS, DRIVER_GRACE_MS } from '../net/protocol';
+// Lobby screens (DOM): connecting, the lobby itself (share link, roster with ready states, roles and
+// the leader mark, the role picker, Ready toggle) and the error screens. During a run every player
+// (driving, riding, spectating, out or waiting) has the run screen instead: the run HUD and the Esc run
+// menu. Renders a LobbyView from lobbyState.ts and nothing else; re-rendered on state changes only.
+// Player text goes in with textContent only.
+import { MAX_PLAYERS, START_DELAY_MS } from '../net/protocol';
 import { slotCss } from '../render/playerColors';
 import { blurInside, button, el, isolateKeys } from './dom';
-import { playerTag, readyText, restartText, roleText, type LobbyView } from './lobbyState';
+import { isRunScreen, playerTag, readyText, roleText, type LobbyView } from './lobbyState';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
 
 export interface LobbyActions extends RolePickerActions {
   toggleReady(): void;
-  toggleRestart(): void;
   leave(): void;
   retry(): void;
 }
@@ -30,9 +30,7 @@ export class LobbyScreen {
   private readonly roleTitle: HTMLDivElement;
   private readonly roleEl: HTMLDivElement;
   private readonly deniedEl: HTMLParagraphElement;
-  private readonly restartRow: HTMLDivElement;
-  private readonly restartEl: HTMLParagraphElement;
-  private readonly restartBtn: HTMLButtonElement;
+  private readonly blockedEl: HTMLParagraphElement;
   private readonly readyBtn: HTMLButtonElement;
   private readonly noticeEl: HTMLParagraphElement;
   private readonly leaveBtn: HTMLButtonElement;
@@ -67,12 +65,9 @@ export class LobbyScreen {
     this.deniedEl = el('p', 'role-denied');
     this.deniedEl.setAttribute('role', 'status');
     this.roleSection.append(this.roleTitle, this.roleEl, this.deniedEl);
-
-    this.restartRow = el('div', 'lobby-restart');
-    this.restartEl = el('p', 'lobby-restart-text');
-    this.restartBtn = button('Press restart', 'btn', () => actions.toggleRestart());
-    this.restartBtn.dataset.act = 'restart';
-    this.restartRow.append(this.restartEl, this.restartBtn);
+    // Everyone ready but nobody drives: the run can't start (said plainly instead of "3 of 3 ready").
+    this.blockedEl = el('p', 'lobby-blocked');
+    this.blockedEl.setAttribute('role', 'status');
 
     this.readyBtn = button('Ready', 'btn primary', () => actions.toggleReady());
     this.readyBtn.dataset.act = 'ready';
@@ -91,7 +86,7 @@ export class LobbyScreen {
 
     this.panel.append(
       this.titleEl, this.detailEl, this.bannerEl, this.shareRow, this.countEl, this.rosterEl,
-      this.roleSection, this.restartRow, this.noticeEl, actionsRow,
+      this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
     );
     root.append(this.panel);
   }
@@ -107,26 +102,28 @@ export class LobbyScreen {
   }
 
   render(v: LobbyView): void {
-    if (v.screen === 'run') {
+    if (isRunScreen(v.screen)) {
       this.hide();
       return;
     }
     this.panel.hidden = false;
-    const inRoom = v.screen === 'lobby' || v.screen === 'waiting' || v.screen === 'out';
+    const inRoom = v.screen === 'lobby';
     this.bannerEl.hidden = !v.reconnecting;
     this.shareRow.hidden = !inRoom;
     this.linkInput.value = this.linkFor(v.code);
     this.countEl.hidden = !inRoom;
-    const ready = v.ready && v.screen === 'lobby' ? ` · ${readyText(v.ready)}` : '';
+    const ready = v.ready && !v.ready.blocked ? ` · ${readyText(v.ready)}` : '';
     this.countEl.textContent = `Room ${v.code} · ${v.players.length}/${MAX_PLAYERS} players${ready}`;
+    this.blockedEl.hidden = !(inRoom && v.ready?.blocked);
+    this.blockedEl.textContent = inRoom && v.ready?.blocked ? readyText(v.ready) : '';
     this.rosterEl.hidden = !inRoom;
     if (inRoom) this.renderRoster(v);
     else this.rosterEl.replaceChildren();
     const showRoles = inRoom && !!v.choices;
     this.roleSection.hidden = !showRoles;
     if (showRoles && v.choices) {
-      this.roleTitle.textContent = v.screen === 'lobby' ? 'Your seat' : 'Ride or watch until the next run';
-      renderRolePicker(this.roleEl, v.choices, this.actions, v.screen !== 'lobby');
+      this.roleTitle.textContent = 'Your seat';
+      renderRolePicker(this.roleEl, v.choices, this.actions, false);
     } else {
       this.roleEl.replaceChildren();
     }
@@ -134,15 +131,6 @@ export class LobbyScreen {
     this.deniedEl.textContent = v.denied ?? '';
     this.noticeEl.hidden = !v.notice;
     this.noticeEl.textContent = v.notice ?? '';
-
-    const showRestart = (v.screen === 'waiting' || v.screen === 'out') && !!v.restart;
-    this.restartRow.hidden = !showRestart;
-    if (showRestart && v.restart) {
-      const r = v.restart;
-      const waiting = r.waitingFor.length ? ` · waiting for ${r.waitingFor.join(', ')}` : '';
-      this.restartEl.textContent = `${restartText(r)}${waiting}`;
-      this.restartBtn.textContent = r.youPressed ? 'Take back restart' : 'Press restart';
-    }
 
     this.readyBtn.hidden = v.screen !== 'lobby';
     if (v.me) {
@@ -164,14 +152,6 @@ export class LobbyScreen {
       case 'lobby':
         this.titleEl.textContent = 'Lobby';
         this.detailEl.textContent = `Send friends the link. The run starts ${START_DELAY_MS / 1000} seconds after everyone is ready.`;
-        break;
-      case 'waiting':
-        this.titleEl.textContent = 'Run in progress';
-        this.detailEl.textContent = 'Ride with a driver or watch until the next run. It starts when every connected player has pressed restart (R).';
-        break;
-      case 'out':
-        this.titleEl.textContent = "You're out until the next run";
-        this.detailEl.textContent = `You left your car, or it was away for more than ${DRIVER_GRACE_MS / 1000} seconds. Ride or watch meanwhile; press restart (R) to vote for a new run.`;
         break;
       case 'error':
         this.titleEl.textContent = v.error?.title ?? 'Something went wrong';

@@ -91,7 +91,10 @@ async function boot(): Promise<void> {
   app.start(params.has('solo'));
   // The settings dialog (gear, top right). On document.body: #ui is transformed, which would move a
   // fixed-position gear. Game input stops while it is open.
-  const settingsUi = mountSettings(document.body, store, { onOpenChange: (open) => game.input.setBlocked(open) });
+  const settingsUi = mountSettings(document.body, store, {
+    onOpenChange: (open) => game.input.setBlocked(open),
+    inRun: () => game.controllingCar,
+  });
   document.getElementById('boot')?.remove();
   const debug = window as unknown as { __game: Game; __app: App; __settings: typeof settingsUi; __store: SettingsStore };
   debug.__game = game;

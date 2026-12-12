@@ -16,8 +16,35 @@ function choice(text: string, selected: boolean, onClick: () => void, act: strin
   return b;
 }
 
-/** Fill `container` with the choices. `running`: mid-run wording (seats in cars on the road). */
+/** Which control a button is (the same across rebuilds): its action, and car and seat for seats. */
+function controlKey(b: HTMLElement): string {
+  return `${b.dataset.act ?? ''}|${b.dataset.car ?? ''}|${b.dataset.seat ?? ''}`;
+}
+
+/**
+ * Fill `container` with the choices. `running`: mid-run wording (seats in cars on the road). Every room
+ * snapshot rebuilds it; keyboard focus stays on the same control (or the first one left, if that one is
+ * gone or now taken).
+ */
 export function renderRolePicker(container: HTMLElement, c: RoleChoices, actions: RolePickerActions, running: boolean): void {
+  const active = document.activeElement;
+  const focused = active instanceof HTMLElement && container.contains(active) ? controlKey(active) : null;
+  buildRolePicker(container, c, actions, running);
+  if (focused === null) return;
+  const buttons = container.querySelectorAll<HTMLButtonElement>('button');
+  let again: HTMLButtonElement | null = null;
+  for (const b of buttons) {
+    if (controlKey(b) === focused && !b.disabled) again = b;
+  }
+  if (!again) {
+    for (const b of buttons) {
+      if (!b.disabled) { again = b; break; }
+    }
+  }
+  again?.focus();
+}
+
+function buildRolePicker(container: HTMLElement, c: RoleChoices, actions: RolePickerActions, running: boolean): void {
   const parts: HTMLElement[] = [];
   if (c.canDrive) {
     parts.push(choice('Drive my own car', c.role === 'driver', () => actions.chooseRole('driver'), 'role-drive'));

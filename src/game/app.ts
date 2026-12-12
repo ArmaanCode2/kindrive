@@ -5,7 +5,7 @@
 import { ROOM_LINK_PREFIX } from '../net/protocol';
 import { getClientId, loadNickname, roomCodeFromPath, roomLink, saveNickname, wsUrl, type KeyValueStore } from '../ui/identity';
 import { LobbyScreen } from '../ui/lobbyScreen';
-import { lobbyView, type LobbyState } from '../ui/lobbyState';
+import { lobbyView, type LobbyState, type LobbyView } from '../ui/lobbyState';
 import { StartMenu } from '../ui/menu';
 import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
@@ -34,6 +34,8 @@ export class App {
   private readonly menu: StartMenu;
   private readonly lobby: LobbyScreen;
   private readonly runMenu: RolePanel;
+  /** Screen of the last render (opens the run menu on arriving at out / waiting). */
+  private lastScreen: LobbyView['screen'] | null = null;
   private readonly local = storage('local');
   private readonly tab = storage('session');
   private nickname: string;
@@ -47,7 +49,6 @@ export class App {
     }, this.nickname);
     this.lobby = new LobbyScreen(uiRoot, {
       toggleReady: () => this.session?.toggleReady(),
-      toggleRestart: () => this.session?.toggleRestart(),
       leave: () => this.leave(),
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
@@ -150,6 +151,7 @@ export class App {
 
   private closeSession(): void {
     this.runMenu.close();
+    this.lastScreen = null;
     const s = this.session;
     if (!s) return;
     this.session = null;
@@ -163,5 +165,9 @@ export class App {
     this.lobby.render(view);
     this.runMenu.render(view);
     this.game.runHud.render(view);
+    // Out of the run, or joined one under way: open the run menu once with the choices (ride, watch,
+    // drive next run); closing it leaves the player watching.
+    if ((view.screen === 'out' || view.screen === 'waiting') && view.screen !== this.lastScreen) this.runMenu.open(view);
+    this.lastScreen = view.screen;
   }
 }
