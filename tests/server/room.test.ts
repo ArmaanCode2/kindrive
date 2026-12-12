@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, Room,
+  DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, RUN_GAP_MS, Room,
   STATE_CHANGE_BURST, sanitizeNickname, utf8Length,
 } from '../../server/room';
 import {
@@ -711,7 +711,7 @@ describe('joining mid-run', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     const w = h.join('w');
-    h.toT0();
+    h.toRestartable();
     h.send(a, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(1); // w has not pressed
@@ -726,7 +726,7 @@ describe('restart', () => {
     const h = new Harness();
     const [a, b, c] = h.startRun(3);
     const first = h.room.snapshot()?.run;
-    h.toT0();
+    h.toRestartable();
     h.send(a, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run).toEqual(first);
@@ -756,7 +756,7 @@ describe('restart', () => {
   it('does not count disconnected players', () => {
     const h = new Harness();
     const [a, b, c] = h.startRun(3);
-    h.toT0();
+    h.toRestartable();
     h.send(a, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     h.room.closed(c);
@@ -785,7 +785,7 @@ describe('restart', () => {
     const a = h.join('a');
     h.send(a, { t: 'ready', ready: true });
     const s1 = room.snapshot()?.run?.seed;
-    h.toT0();
+    h.toRestartable();
     h.send(a, { t: 'restart', press: true });
     const s2 = room.snapshot()?.run?.seed;
     expect(s1).toBe(42);
@@ -882,6 +882,7 @@ describe('pause, grace and out', () => {
     h.frameFrom(a2); // not hidden any more: its frames resume it
     expect(h.player(0)?.status).toBe('driving');
     // Not remembered as hidden: the next run starts it driving, not paused.
+    h.toRestartable();
     h.send(a2, { t: 'restart', press: true });
     h.send(b, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(2);
@@ -1154,7 +1155,7 @@ describe('persistence and hibernation', () => {
     const [a, b] = h.startRun(2);
     expect(h.stored?.phase).toBe('running');
     const writes = h.writes;
-    h.drive(5000, [a, b]);
+    h.drive(RUN_GAP_MS, [a, b]); // a restart may come no sooner
     h.send(a, { t: 'ping', t1: 1 });
     expect(h.writes).toBe(writes);
     h.send(a, { t: 'restart', press: true });
@@ -1449,7 +1450,7 @@ describe('state-change rate limit', () => {
     expect(b.last('room')?.room.players[0].ready).toBe(true);
   });
 
-  it('ignores restart presses during the countdown, so runs restart at most once per START_DELAY_MS', () => {
+  it('ignores restart presses during the countdown; a press from run time 0 restarts once the run gap allows', () => {
     const h = new Harness();
     const a = h.join('a');
     h.send(a, { t: 'ready', ready: true });
@@ -1458,12 +1459,15 @@ describe('state-change rate limit', () => {
     expect(h.player(0)?.restart).toBe(false);
     h.toT0();
     h.send(a, { t: 'restart', press: true });
+    expect(h.player(0)?.restart).toBe(true);
+    expect(h.room.snapshot()?.run?.runId).toBe(1); // within RUN_GAP_MS of the start: waits
+    h.idle(START + RUN_GAP_MS);
     expect(h.room.snapshot()?.run?.runId).toBe(2);
   });
 });
 
 describe('a lone silent driver', () => {
-  it('is paused at DRIVER_SILENCE_MS and out at DRIVER_GRACE_MS by alarms alone, with at most 3 alarms', () => {
+  it('is paused by its next ping after DRIVER_SILENCE_MS (lazily, no silence alarm), and out at DRIVER_GRACE_MS by the grace alarm', () => {
     const h = new Harness();
     const a = h.join('a');
     h.send(a, { t: 'ready', ready: true });
@@ -1471,28 +1475,28 @@ describe('a lone silent driver', () => {
     h.toT0();
     h.drive(1000, [a]);
     const last = h.t;
-    h.idle(last + DRIVER_SILENCE_MS - 1);
-    expect(h.player(0)?.status).toBe('driving');
-    h.idle(last + DRIVER_SILENCE_MS);
+    h.idle(last + DRIVER_SILENCE_MS + 2000); // nobody talks: no alarm for silence
+    expect(h.setAlarms - a0).toBe(0);
+    h.send(a, { t: 'ping', t1: 0 }); // a live client pings at least every PING_INTERVAL_MS
     expect(h.player(0)?.status).toBe('paused');
     expect(a.last('room')?.room.players[0].status).toBe('paused');
     h.idle(last + DRIVER_GRACE_MS - 1);
     expect(h.room.snapshot()?.phase).toBe('running');
-    h.idle(last + DRIVER_GRACE_MS);
+    h.idle(last + DRIVER_GRACE_MS); // the grace counts from the last frame
     // Out, and with nobody left driving the run is over.
     expect(h.room.snapshot()?.phase).toBe('lobby');
-    expect(h.setAlarms - a0).toBeLessThanOrEqual(3);
+    expect(h.setAlarms - a0).toBeLessThanOrEqual(1);
   });
 
-  it('a lone driver at 20 Hz for a minute re-arms the silence alarm only when it fires', () => {
+  it('a lone driver at 20 Hz for a minute sets no alarm at all', () => {
     const h = new Harness();
     const a = h.join('a');
     h.send(a, { t: 'ready', ready: true });
     const a0 = h.setAlarms;
     h.drive(60_000, [a]);
     expect(h.player(0)?.status).toBe('driving');
-    // One alarm per silence window at most, never one per frame.
-    expect(h.setAlarms - a0).toBeLessThanOrEqual(Math.ceil(60_000 / DRIVER_SILENCE_MS) + 1);
+    // Silence is checked lazily at events (P2 re-armed an alarm about every DRIVER_SILENCE_MS).
+    expect(h.setAlarms - a0).toBe(0);
   });
 });
 
