@@ -27,7 +27,8 @@ const P2_CHECKS = ['own slot', 'connected players', 'same run', 'paused while hi
   'no run-clock snaps', 'still in the run'];
 /** Checks that need workstream A's server (roles, seats, events, head relay, stored car states) or B's timeline. */
 const P3_CHECKS = ['takes seat 1', 'a seat already taken is refused', 'takes seat 2', 'spectates', 'drivers drive, the riders ride',
-  "rides in bot0's car (seat 3)", 'horn event', 'head frames', 'gets its car back', 'leaves its car', 'riders become spectators',
+  "rides in bot0's car (seat 3)", 'horn event', 'head frames', 'sends only the keepalive', 'gets its car back', 'leaves its car',
+  'riders become spectators',
   'accepted for the next run', 'standing roles', 'freed mid-run', "rides in bot0's car again", 'riders and spectators: no car moves',
   'near miss from the back seat'];
 
