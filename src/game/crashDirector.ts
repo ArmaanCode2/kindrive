@@ -9,9 +9,9 @@
 // Once a frame, on this client's timeline (present for a driver, playback for riders and spectators):
 // other players' crashes (their occupants' ragdolls, a ghost wreck blending from where we drew the car, the
 // ragdoll camera for a rider of that car) and claims (out of our schedule, a ghost wreck instead).
-import { RUN_START_Z, type BodyState, type CrashReport } from '../net/protocol';
+import { PASSENGER_SEATS, RUN_START_Z, type BodyState, type CrashReport } from '../net/protocol';
 import { CrashFlow, type CrashFlowEvent } from './crashFlow';
-import { newWorldPose, type CrashSim, type WorldPose } from './crashPorts';
+import { newWorldPose, type CrashSim, type SimCrash, type WorldPose } from './crashPorts';
 import { ejectSeed } from './eject';
 import { ClaimSender, type ClaimEventRecord, type CrashEventRecord, type TimelineQueue } from './runEvents';
 import { GhostWrecks, scheduledCarLook } from './wrecks';
@@ -22,14 +22,16 @@ export interface CrashNet {
   sendClaim(id: number, runMs: number, state: BodyState): void;
 }
 
-/** What the player sees and hears (game.ts: E's shake and windshield, the impact sound). */
+/** What the player sees and hears (game.ts: E's shake, windshield and glass, the impact sound, ragdoll colours). */
 export interface CrashFeedback {
   /** Our car took a hard hit of `dv` m/s (it keeps going). */
   hardHit(dv: number): void;
-  /** Our car crashed (we are ejected). */
-  ownCrash(state: CrashReport): void;
-  /** Player car `car` crashed on our timeline. */
-  remoteCrash(car: number): void;
+  /** Our car crashed (we are ejected). `seed`: the crash's eject seed (also seeds the glass burst). */
+  ownCrash(crash: SimCrash, seed: number): void;
+  /** Player car `car` crashed on our timeline (`state`: the car just before the impact, world coordinates). */
+  remoteCrash(car: number, state: CrashReport, seed: number): void;
+  /** Ragdoll `id` is player `playerId`'s body (its colours). */
+  ragdollOf(id: number, playerId: number): void;
 }
 
 /** Per-frame facts from the game. Keep one object and update it (no allocation per frame). */
@@ -43,12 +45,18 @@ export interface DirectorContext {
   runActive: boolean;
   /** Occupied seats of our car, driver (0) first, then passengers in seat order. */
   ownSeats: number[];
+  /** Who sits in each of ownSeats (player ids, same order). */
+  ownOccupants: number[];
   net: CrashNet | null;
   /** The session's queues; null in solo. */
   events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord> } | null;
   /** Where we last drew player car `slot` (world coordinates); false if it was not drawn. */
   lastDrawnPose(slot: number, out: WorldPose): boolean;
 }
+
+/** Ragdolls waiting to be told whose they are (the snapshot lists them by seat, maybe a step later). */
+const OWNER_SLOTS = 32;
+const SEATS = PASSENGER_SEATS + 1;
 
 export class CrashDirector {
   readonly flow = new CrashFlow();
@@ -59,6 +67,12 @@ export class CrashDirector {
   private followed = -1;
   private readonly from = newWorldPose();
   private readonly seats: number[] = [];
+  /** Ring of spawned ragdoll ids with their crash's seat -> player table (OWNER_SLOTS x SEATS). */
+  private readonly ownerIds = new Int32Array(OWNER_SLOTS).fill(-1);
+  private readonly ownerSeats = new Int32Array(OWNER_SLOTS * SEATS).fill(-1);
+  private ownerNext = 0;
+  private ownersPending = 0;
+  private readonly seatPlayers = new Int32Array(SEATS);
   private readonly look = { model: 0, colorIndex: 0 };
   // Bound once: the queue handlers and the claim sender's callback (no closures per frame).
   private ctx: DirectorContext | null = null;
@@ -105,6 +119,7 @@ export class CrashDirector {
       ev.claims.drain(timelineMs, this.onClaim);
     }
     if (ctx.net) this.claims.flush(nowMs, this.sendClaim);
+    if (this.ownersPending > 0) this.resolveOwners();
     const id = this.flow.cameraOnRagdoll ? this.flow.resolveRagdoll(this.sim) : -1;
     this.follow(id);
     return this.flow.update(nowMs, ctx.runActive);
@@ -124,19 +139,31 @@ export class CrashDirector {
     this.soloDistance = Number.NaN;
     this.followed = -1;
     this.sim.setFollowedRagdoll(-1);
+    this.ownerIds.fill(-1);
+    this.ownersPending = 0;
   }
 
-  private ownCrash(nowMs: number, ctx: DirectorContext, runMs: number, crash: CrashReport): void {
+  private ownCrash(nowMs: number, ctx: DirectorContext, runMs: number, crash: SimCrash): void {
     const seats = this.seats;
     seats.length = 0;
-    for (let i = 0; i < ctx.ownSeats.length; i++) seats.push(ctx.ownSeats[i]);
-    if (seats.length === 0) seats.push(0);
-    const ids = this.sim.ejectOccupants(crash, ejectSeed(ctx.runSeed, ctx.you, runMs), seats);
+    this.seatPlayers.fill(-1);
+    for (let i = 0; i < ctx.ownSeats.length; i++) {
+      const seat = ctx.ownSeats[i];
+      seats.push(seat);
+      if (seat >= 0 && seat < SEATS) this.seatPlayers[seat] = ctx.ownOccupants[i] ?? -1;
+    }
+    if (seats.length === 0) {
+      seats.push(0);
+      this.seatPlayers[0] = ctx.you;
+    }
+    const seed = ejectSeed(ctx.runSeed, ctx.you, runMs);
+    const ids = this.sim.ejectOccupants(crash, seed, seats);
+    this.expectOwners(ids);
     this.flow.start(ctx.solo ? 'solo' : 'drive', nowMs, 0, ids, runMs, ctx.you);
     if (ctx.solo) this.soloDistance = Math.max(0, crash.pz - RUN_START_Z);
     this.claims.dropPending(); // the room takes no claims from a car that is out
     ctx.net?.reportCrash(runMs, crash);
-    this.feedback.ownCrash(crash);
+    this.feedback.ownCrash(crash, seed);
   }
 
   private remoteCrash(rec: CrashEventRecord): void {
@@ -144,15 +171,48 @@ export class CrashDirector {
     if (!ctx || rec.car === ctx.you) return; // our own: spawned and drawn from our simulation already
     const seats = this.seats;
     seats.length = 0;
+    this.seatPlayers.fill(-1);
     let mySeat = -1;
     for (let i = 0; i < rec.count; i++) {
-      seats.push(rec.seats[i]);
-      if (rec.occupants[i] === ctx.you) mySeat = rec.seats[i];
+      const seat = rec.seats[i];
+      seats.push(seat);
+      if (seat >= 0 && seat < SEATS) this.seatPlayers[seat] = rec.occupants[i];
+      if (rec.occupants[i] === ctx.you) mySeat = seat;
     }
     const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats);
+    this.expectOwners(ids);
     this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, ctx.lastDrawnPose(rec.car, this.from) ? this.from : null);
     if (mySeat >= 0) this.flow.start('ride', this.now, mySeat, ids, rec.runMs, rec.car);
-    this.feedback.remoteCrash(rec.car);
+    this.feedback.remoteCrash(rec.car, rec.state, rec.seed);
+  }
+
+  /** Remember whose ragdolls these will be (seat -> player of the crash just ejected); resolved by seat. */
+  private expectOwners(ids: readonly number[]): void {
+    for (let i = 0; i < ids.length; i++) {
+      const k = this.ownerNext;
+      this.ownerNext = (k + 1) % OWNER_SLOTS;
+      if (this.ownerIds[k] < 0) this.ownersPending++;
+      this.ownerIds[k] = ids[i];
+      for (let s = 0; s < SEATS; s++) this.ownerSeats[k * SEATS + s] = this.seatPlayers[s];
+    }
+    this.resolveOwners(); // the simulation may list them at once
+  }
+
+  /** Tell the view whose body each new ragdoll is, once the snapshot lists it (with its seat). */
+  private resolveOwners(): void {
+    const sim = this.sim;
+    const n = sim.ragdollCount();
+    for (let i = 0; i < n && this.ownersPending > 0; i++) {
+      const r = sim.ragdoll(i);
+      for (let k = 0; k < OWNER_SLOTS; k++) {
+        if (this.ownerIds[k] !== r.id) continue;
+        const player = r.seat >= 0 && r.seat < SEATS ? this.ownerSeats[k * SEATS + r.seat] : -1;
+        this.ownerIds[k] = -1;
+        this.ownersPending--;
+        if (player >= 0) this.feedback.ragdollOf(r.id, player);
+        break;
+      }
+    }
   }
 
   private remoteClaim(rec: ClaimEventRecord): void {

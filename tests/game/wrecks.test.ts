@@ -4,17 +4,21 @@
 import { describe, expect, it } from 'vitest';
 import { newWorldPose, type WorldPose } from '../../src/game/crashPorts';
 import { GhostWrecks, scheduledCarLook, WRECK_BLEND_MS, type WreckModel } from '../../src/game/wrecks';
+import { PLAYER_REST_HEIGHT, trafficRestHeight } from '../../src/render/ghostWreck';
 import { carsInRange, type TrafficCar } from '../../src/traffic/conveyor';
-import type { BodyState } from '../../src/net/protocol';
+import type { CrashReport } from '../../src/net/protocol';
 
-const state = (over: Partial<BodyState> = {}): BodyState => ({
-  px: 0, py: 0.6, pz: 1000, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 10, wx: 0, wy: 0, wz: 0, ...over,
+/** A crash with a sideways impact direction, so the +z velocity survives crashWreckStart unchanged. */
+const state = (over: Partial<CrashReport> = {}): CrashReport => ({
+  px: 0, py: 0.6, pz: 1000, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 10, wx: 0, wy: 0, wz: 0, dx: 1, dy: 0, dz: 0, ...over,
 });
 
-/** Test model: moves along +z at the state's vz for t seconds, keeps the rotation; records t. */
+/** Test model: moves along +z at the state's vz for t seconds, keeps the rotation; records t and rest height. */
 const times: number[] = [];
-const coast: WreckModel = (s, t, out) => {
+const rests: number[] = [];
+const coast: WreckModel = (s, t, rest, out) => {
   times.push(t);
+  rests.push(rest);
   out.px = s.px; out.py = s.py; out.pz = s.pz + s.vz * t;
   out.qx = s.qx; out.qy = s.qy; out.qz = s.qz; out.qw = s.qw;
   return out;
@@ -32,6 +36,16 @@ describe('player wrecks', () => {
     expect(w.hasPlayer(3)).toBe(true);
     expect(w.hasPlayer(2)).toBe(false);
     expect(w.playerPose(2, 7000, 1000, coast, out)).toBe(false);
+  });
+
+  it('coasts from E\'s crash start (the speed into the obstacle taken out) at the player rest height', () => {
+    const w = new GhostWrecks();
+    w.startPlayer(1, state({ dx: 0, dz: 1 }), 5000, 0, null); // head-on: 10 m/s into the wall
+    rests.length = 0;
+    const out = newWorldPose();
+    w.playerPose(1, 6000, 1000, coast, out);
+    expect(out.pz).toBeLessThan(1000); // a small bounce back, not through the wall
+    expect(rests).toEqual([PLAYER_REST_HEIGHT]);
   });
 
   it('never runs the model backwards (timeline before the crash, or NaN)', () => {
@@ -102,8 +116,10 @@ describe('claimed traffic wrecks', () => {
     const t = w.trafficAt(0);
     expect([t.id, t.model, t.colorIndex]).toEqual([77, 2, 6]);
     const out = newWorldPose();
+    rests.length = 0;
     w.trafficPose(0, 6000, coast, out);
     expect(out.pz).toBeCloseTo(310, 9);
+    expect(rests).toEqual([trafficRestHeight(2)]); // the claim state is the box centre: its own rest height
   });
 
   it('ignores a second claim of the same id and keeps at most its capacity', () => {
