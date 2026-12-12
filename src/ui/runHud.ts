@@ -1,17 +1,23 @@
 // In-run multiplayer HUD: the countdown (top centre) and a small roster with each player's car colour,
 // restart progress and connection state (top right). Opaque and small. The countdown is set every
 // frame but touches the DOM only when its text changes; the roster renders on room changes only.
+// P3: a line saying whose car you ride in or whom you watch, and, while spectating, the drivers' names
+// are buttons that switch the camera to them.
 import { slotCss } from '../render/playerColors';
 import { el } from './dom';
-import { playerTag, restartText, type LobbyView } from './lobbyState';
+import { hasCar, playerTag, restartText, type LobbyView } from './lobbyState';
 
 export class RunHud {
+  /** A spectator clicked a driver's name. */
+  onPickTarget: (id: number) => void = () => {};
   private readonly countdownEl: HTMLDivElement;
   private readonly panelEl: HTMLDivElement;
   private readonly bannerEl: HTMLDivElement;
+  private readonly viewerEl: HTMLDivElement;
   private readonly rosterEl: HTMLUListElement;
   private readonly restartEl: HTMLDivElement;
   private countdown = '';
+  private viewer = '';
 
   constructor(root: HTMLElement) {
     this.countdownEl = el('div', 'run-countdown');
@@ -19,9 +25,12 @@ export class RunHud {
     this.panelEl = el('div', 'run-panel');
     this.panelEl.hidden = true;
     this.bannerEl = el('div', 'run-banner');
+    this.viewerEl = el('div', 'run-viewer');
+    this.viewerEl.hidden = true;
+    this.viewerEl.setAttribute('role', 'status');
     this.rosterEl = el('ul', 'run-roster');
     this.restartEl = el('div', 'run-restart');
-    this.panelEl.append(this.bannerEl, this.rosterEl, this.restartEl);
+    this.panelEl.append(this.bannerEl, this.viewerEl, this.rosterEl, this.restartEl);
     root.append(this.countdownEl, this.panelEl);
   }
 
@@ -31,6 +40,14 @@ export class RunHud {
     this.countdown = label;
     this.countdownEl.textContent = label;
     this.countdownEl.hidden = label === '';
+  }
+
+  /** "Riding with Ann · Front seat" / "Watching Ben", or "" (hidden). */
+  setViewer(text: string): void {
+    if (text === this.viewer) return;
+    this.viewer = text;
+    this.viewerEl.textContent = text;
+    this.viewerEl.hidden = text === '';
   }
 
   /** Show the roster for a run, or hide everything (null, or not on the run screen). */
@@ -43,15 +60,30 @@ export class RunHud {
     this.panelEl.hidden = false;
     this.bannerEl.textContent = view.reconnecting ? 'Connection lost. Reconnecting…' : '';
     this.bannerEl.hidden = !view.reconnecting;
+    const spectating = view.me?.status === 'spectating';
     const rows: HTMLLIElement[] = [];
     for (const p of view.players) {
       const li = el('li', p.connected ? 'run-player' : 'run-player offline');
       const swatch = el('span', 'swatch');
       swatch.style.background = slotCss(p.id);
-      const name = el('span', 'name');
-      name.textContent = p.id === view.me?.id ? `${p.nickname} (you)` : p.nickname;
+      const label = p.id === view.me?.id ? `${p.nickname} (you)` : p.nickname;
+      let name: HTMLElement;
+      if (spectating && hasCar(p)) {
+        const b = el('button', 'name pick');
+        b.type = 'button';
+        b.textContent = label;
+        b.title = `Watch ${p.nickname}`;
+        b.addEventListener('click', () => {
+          this.onPickTarget(p.id);
+          b.blur(); // keys go back to the game
+        });
+        name = b;
+      } else {
+        name = el('span', 'name');
+        name.textContent = label;
+      }
       const tag = el('span', 'tag');
-      tag.textContent = playerTag(p, 'hud');
+      tag.textContent = playerTag(p, 'hud') || (p.hazards && hasCar(p) ? 'hazards' : '');
       li.append(swatch, name, tag);
       rows.push(li);
     }
@@ -60,7 +92,7 @@ export class RunHud {
     if (r && r.pressed > 0) {
       this.restartEl.textContent = `${restartText(r)}${r.youPressed ? ' · R to take back' : ' · R to join'}`;
     } else {
-      this.restartEl.textContent = 'R: vote to restart';
+      this.restartEl.textContent = 'R: vote to restart · Esc: run menu';
     }
   }
 }
