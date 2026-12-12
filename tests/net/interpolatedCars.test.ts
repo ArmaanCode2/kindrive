@@ -143,7 +143,7 @@ describe('InterpolatedCarTracker', () => {
     expect(out.vz).toBeCloseTo(0, 4);
   });
 
-  it('holds a PAUSED newest sample from its own time (the sender is braking)', () => {
+  it('holds a PAUSED newest sample in place (a hidden tab runs no physics), whatever velocity it carries', () => {
     const t = createInterpolatedCarTracker();
     const p = straight(1000, 2);
     p.flags = CAR_FLAG.PAUSED | CAR_FLAG.GHOST;
@@ -152,11 +152,15 @@ describe('InterpolatedCarTracker', () => {
     const out = newPose();
     t.sample(1050, out);
     expect(out.flags).toBe(CAR_FLAG.PAUSED | CAR_FLAG.GHOST);
-    expect(out.vz).toBeCloseTo(40 * Math.exp(-50 / HOLD_TAU_MS), 9);
-    expect(out.pz).toBeCloseTo(40 + 40 * HOLD_TAU_MS / 1000 * (1 - Math.exp(-50 / HOLD_TAU_MS)), 9);
+    expect(out.vz).toBe(0);
+    expect(out.pz).toBeCloseTo(40, 9);
     expect(out.stale).toBe(false);
     t.sample(1000 + EXTRAPOLATE_LIMIT_MS + 1, out);
     expect(out.stale).toBe(true);
+    expect(out.pz).toBeCloseTo(40, 9);
+    t.sample(6000, out);
+    expect(out.pz).toBeCloseTo(40, 9);
+    expect(out.vz).toBe(0);
   });
 
   it('places the car back along its velocity before the oldest sample, picking up speed smoothly', () => {

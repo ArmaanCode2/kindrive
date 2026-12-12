@@ -371,7 +371,117 @@ describe('Playback timeline: a car pausing at 35 m/s and braking to a stop', () 
   it('holds the car after a single PAUSED frame (hidden tab) without jumping back', () => {
     const r = runPause(false, 2);
     console.log(`[pause, one frame] max residual ${r.maxResidual.toFixed(4)} m, max backwards ${r.maxBack.toFixed(4)} m, final ${r.finalZ.toFixed(2)} m`);
-    expect(r.maxResidual).toBeLessThan(0.1);
+    // Stopping dead from 35 m/s (a hidden tab runs no physics) is spread by the per-frame cap.
+    expect(r.maxResidual).toBeLessThanOrEqual(MAX_FRAME_DEVIATION_M + 1e-9);
     expect(r.maxBack).toBeLessThan(1e-9);
+    // Held where the PAUSED frame put it (35 m/s x 3 s).
+    expect(r.finalZ).toBeCloseTo(105, 6);
   });
+});
+
+/**
+ * A driver hides its tab at 31 m/s: its last frame carries PAUSED|GHOST and the full velocity, then
+ * nothing for 5 s (a hidden tab runs no physics: the car is frozen where it was), then frames resume
+ * from that same position at 0.4 m/s (the missed braking applied on resume), braking to a stop, and
+ * the driver pulls away again a second later. `sameTick`: the PAUSED frame repeats the last regular
+ * frame (same tick, run time and pose); otherwise it is a step of its own.
+ */
+function hiddenTabSample(t: number, out: CarStateRecord, hideAt: number, resumeAt: number): void {
+  out.px = 3.7; out.py = 0.5; out.vx = 0; out.vy = 0;
+  out.qx = 0; out.qy = 0; out.qz = 0; out.qw = 1; out.wx = 0; out.wy = 0; out.wz = 0;
+  out.steer = 0; out.throttle = 0; out.brake = 0; out.flags = 0;
+  const v0 = 31;
+  const frozen = v0 * hideAt / 1000;
+  if (t < resumeAt) {
+    // Driving until the hide; while hidden, frozen where it was (with the velocity it had).
+    out.pz = v0 * Math.min(t, hideAt) / 1000; out.vz = v0;
+    return;
+  }
+  // Resumed: 0.4 m/s braking at 8 m/s^2 (stopped after 50 ms), then from resumeAt + 1000 pulling away at 3 m/s^2.
+  const s = (t - resumeAt) / 1000;
+  const stopS = 0.4 / 8;
+  out.flags = CAR_FLAG.GHOST;
+  if (s < stopS) {
+    out.pz = frozen + 0.4 * s - 4 * s * s; out.vz = 0.4 - 8 * s; out.brake = 1;
+  } else if (s < 1) {
+    out.pz = frozen + 0.01; out.vz = 0; out.brake = 1;
+  } else {
+    out.pz = frozen + 0.01 + 1.5 * (s - 1) * (s - 1); out.vz = 3 * (s - 1); out.throttle = 1;
+  }
+}
+
+function runHiddenTab(fps: number, latency: LinkProfile | null, sameTick: boolean, seed: number) {
+  const hideAt = 3000, resumeAt = 8000, endMs = 12_000;
+  const link = latency ? new FaultLink(latency, new Rng(seed)) : null;
+  const rec = newCarStateRecord();
+  const packets: { at: number; bytes: ArrayBuffer }[] = [];
+  const send = (sent: number, tick: number, paused: boolean) => {
+    hiddenTabSample(sent, rec, hideAt, resumeAt);
+    rec.runMs = sent;
+    rec.tick = tick & 0xffff;
+    if (paused) rec.flags = CAR_FLAG.PAUSED | CAR_FLAG.GHOST;
+    const bytes = new ArrayBuffer(CAR_STATE_BYTES);
+    encodeCarState(rec, new DataView(bytes));
+    packets.push({ at: link ? link.release(sent) : sent, bytes });
+  };
+  let tick = 100;
+  for (let sent = 0; sent < hideAt || (sameTick && sent === hideAt); sent += SEND_MS) send(sent, tick += 3, false);
+  // The PAUSED frame: repeating the last regular one, or a step of its own.
+  send(hideAt, sameTick ? tick : (tick += 3), true);
+  for (let sent = resumeAt; sent <= endMs; sent += SEND_MS) send(sent, tick += 3, false);
+
+  const clock = createPlaybackClock();
+  const tracker = createInterpolatedCarTracker();
+  const pose = newPose();
+  const truth = newCarStateRecord();
+  let next = 0, prevT = NaN, maxResidual = 0, maxJumpAfterHide = 0, maxErrAfterResume = 0;
+  let px = 0, py = 0, pz = 0, pvx = 0, pvy = 0, pvz = 0;
+  const frameMs = 1000 / fps;
+  for (let now = frameMs; now <= endMs; now += frameMs) {
+    while (next < packets.length && packets[next].at <= now) {
+      decodeCarState(new DataView(packets[next].bytes), rec);
+      clock.observe(rec.runMs, packets[next].at);
+      tracker.push(rec);
+      next++;
+    }
+    const t = clock.advance(now, frameMs);
+    if (!tracker.sample(t, pose)) continue;
+    if (prevT === prevT) {
+      const dt = (t - prevT) / 1000;
+      const r = Math.hypot(pose.px - px - 0.5 * (pvx + pose.vx) * dt, pose.py - py - 0.5 * (pvy + pose.vy) * dt,
+        pose.pz - pz - 0.5 * (pvz + pose.vz) * dt);
+      maxResidual = Math.max(maxResidual, r);
+      // From the moment the car froze until it pulls away again (1 s after the resume) it moves at most
+      // 0.4 m/s: any displacement is a jump.
+      if (prevT >= hideAt && t <= resumeAt + 1000) {
+        maxJumpAfterHide = Math.max(maxJumpAfterHide, Math.hypot(pose.px - px, pose.py - py, pose.pz - pz));
+      }
+    }
+    // Where the car really was: frozen while hidden, then resumed.
+    if (t > hideAt + 500) {
+      hiddenTabSample(t, truth, hideAt, resumeAt);
+      maxErrAfterResume = Math.max(maxErrAfterResume, Math.abs(pose.pz - truth.pz));
+    }
+    px = pose.px; py = pose.py; pz = pose.pz; pvx = pose.vx; pvy = pose.vy; pvz = pose.vz; prevT = t;
+  }
+  return { maxResidual, maxJumpAfterHide, maxErrAfterResume };
+}
+
+describe('Playback timeline: a driver hides its tab at 31 m/s and comes back 5 s later', () => {
+  for (const fps of [60, 15]) {
+    for (const latency of [null, { delayMs: 150, jitterMs: 50, stallEveryMs: 0, stallMs: 0 } as LinkProfile]) {
+      for (const sameTick of [true, false]) {
+        const name = `${fps} fps, ${latency ? '150 +-50 ms' : 'no delay'}, PAUSED frame ${sameTick ? 'on the same tick' : 'on its own tick'}`;
+        it(`holds the car where it froze: residual and jumps under 0.5 m around the resume (${name})`, () => {
+          const r = runHiddenTab(fps, latency, sameTick, fps + (sameTick ? 1 : 2));
+          console.log(`[hidden tab, ${name}] max residual ${r.maxResidual.toFixed(3)} m, max jump after the hide ` +
+            `${r.maxJumpAfterHide.toFixed(3)} m, max error from 0.5 s after the hide ${r.maxErrAfterResume.toFixed(3)} m`);
+          expect(r.maxResidual).toBeLessThanOrEqual(0.5);
+          expect(r.maxJumpAfterHide).toBeLessThanOrEqual(0.5);
+          // Drawn where it really was: frozen, then resumed (no catch-up from a coast).
+          expect(r.maxErrAfterResume).toBeLessThan(0.05);
+        });
+      }
+    }
+  }
 });
