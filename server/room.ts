@@ -1,16 +1,22 @@
-// Pure room logic of the KinDrive room server (Phase 2). No Cloudflare types: the Durable Object
-// adapter (worker.ts) injects the clock, randomness, storage and the sockets. Every client frame is
-// untrusted until validated here.
+// Pure room logic of the KinDrive room server (Phases 2 and 3). No Cloudflare types: the Durable
+// Object adapter (worker.ts) injects the clock, randomness, storage and the sockets. Every client frame
+// is untrusted until validated here.
 //
 // Expiries (driver grace, seat hold, hello timeout, empty-room TTL) are checked lazily at the start of
 // every event; nextDeadline() tells the adapter when to set an alarm for a room where nobody talks.
+//
+// Phase 3: roles (driver, passenger in a seat of a driver's car, spectator), leaving the car, horn
+// events, hazard lights, head-direction relay, and each slot's last car-state frame, sent to a player
+// right after a welcome during a run (a driver who reloads gets the car back where it was).
 import {
-  CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, MAX_CAR_STATES_PER_SECOND,
-  MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_PLAYERS, PROTOCOL_VERSION,
-  ROOM_CODE_PATTERN, SEAT_HOLD_MS, START_DELAY_MS, AWAY_AFTER_MS, isBuild, isClientId, sanitizeNickname,
+  CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
+  MAX_CAR_STATES_PER_SECOND, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS,
+  PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, SEAT_HOLD_MS, START_DELAY_MS, AWAY_AFTER_MS, isBuild,
+  isClientId, sanitizeNickname,
 } from '../src/net/protocol';
 import type {
-  ClientMessage, ErrorCode, PlayerInfo, PlayerStatus, RoomPhase, RoomSnapshot, RunInfo,
+  ClientMessage, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase, RoomSnapshot, RunInfo,
+  SeatRef,
 } from '../src/net/protocol';
 
 // ---------------------------------------------------------------- server-side policy (not in the protocol)
@@ -24,6 +30,9 @@ export const MAX_SOCKETS = 2 * MAX_PLAYERS;
 /** Token-bucket sizes. Controls allow 2x the rate so a reconnect (hello, 8 pings, ready, pause) fits. */
 export const CONTROL_BURST = 2 * MAX_CONTROLS_PER_SECOND;
 export const CAR_STATE_BURST = MAX_CAR_STATES_PER_SECOND;
+export const HEAD_STATE_BURST = MAX_HEAD_STATES_PER_SECOND;
+/** At most one horn honk per socket this often; extra honks are dropped. */
+export const HORN_MIN_INTERVAL_MS = 300;
 /**
  * Gross abuse of control messages, which closes the socket with RATE_LIMITED: dropping more than
  * `rate` messages in each of this many consecutive one-second windows (sending over twice the limit,
@@ -33,10 +42,11 @@ export const CAR_STATE_BURST = MAX_CAR_STATES_PER_SECOND;
 export const ABUSE_STRIKES = 3;
 export const ABUSE_FLOOD_FACTOR = 20;
 /**
- * State-changing controls (ready, restart, pause) that would change something get their own tight
- * bucket per socket; no-ops are free. Excess is dropped; dropping more than STATE_ABUSE_DROPS in each of
- * ABUSE_STRIKES consecutive seconds closes the socket. A dropped toggle makes the next opposite toggle a
- * no-op, so a script toggling at 10/s drops about 3 a second (closed), a person mashing at 5/s under 1.
+ * State-changing controls (ready, restart, pause; P3: role, leaveCar, hazards) that would change
+ * something get their own tight bucket per socket; no-ops and refused role requests are free. Excess
+ * is dropped; dropping more than STATE_ABUSE_DROPS in each of ABUSE_STRIKES consecutive seconds closes
+ * the socket. A dropped toggle makes the next opposite toggle a no-op, so a script toggling at 10/s
+ * drops about 3 a second (closed), a person mashing at 5/s under 1.
  */
 export const STATE_CHANGES_PER_SECOND = 2;
 export const STATE_CHANGE_BURST = 4;
@@ -49,6 +59,9 @@ const STATE_ABUSE_DROPS = 2;
  * hibernation: the socket attachment (free, kept with the socket) holds hidden + hiddenSince and the
  * last-heard time, and the wake rebuilds the pause and its grace from them. Ready, restart and hidden
  * live in the attachment too and never cause a save.
+ * P3: role and seat changes are coalesced too, and live in the attachment as well, so they survive a
+ * wake before the save; a change to a disconnected player (a passenger freed by their driver) has no
+ * attachment and is saved at once. Hazards, horns, head frames and the last car frames are never saved.
  */
 export const SAVE_COALESCE_MS = 2000;
 /**
@@ -101,6 +114,10 @@ export interface PlayerRecord {
    * pressed restart". Sticky until activity (pause:false, a ready or restart press, driving again).
    */
   away: boolean;
+  /** What the player wants to be (P3). During a run a passenger rides and a spectator spectates. */
+  role: PlayerRole;
+  /** The passenger seat; set exactly when role is 'passenger' (the client rejects anything else). */
+  seat: SeatRef | null;
 }
 
 export interface RoomState {
@@ -132,6 +149,9 @@ export interface SocketAttachment {
   hidden?: boolean;
   hiddenSince?: number | null;
   activeAt?: number;
+  /** Role and seat (P3): a change is coalesced in storage, so the attachment carries it over a wake. */
+  role?: PlayerRole;
+  seat?: SeatRef | null;
 }
 
 // ---------------------------------------------------------------- injected dependencies
@@ -195,6 +215,22 @@ export type ParseResult =
 
 const BAD: ParseResult = { ok: false, code: 'BAD_MESSAGE' };
 
+function isRole(x: unknown): x is PlayerRole {
+  return x === 'driver' || x === 'passenger' || x === 'spectator';
+}
+
+function isIntIn(x: unknown, lo: number, hi: number): x is number {
+  return typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi;
+}
+
+/** A fresh SeatRef if `x` is { car: 0..MAX_PLAYERS-1, seat: 1..PASSENGER_SEATS } (integers), else null. */
+export function parseSeat(x: unknown): SeatRef | null {
+  if (typeof x !== 'object' || x === null || Array.isArray(x)) return null;
+  const o = x as Record<string, unknown>;
+  if (!isIntIn(o.car, 0, MAX_PLAYERS - 1) || !isIntIn(o.seat, 1, PASSENGER_SEATS)) return null;
+  return { car: o.car | 0, seat: o.seat | 0 };
+}
+
 /** Parses and validates one control frame. Returns fresh objects holding only validated fields. */
 export function parseClientMessage(text: string): ParseResult {
   let raw: unknown;
@@ -224,6 +260,21 @@ export function parseClientMessage(text: string): ParseResult {
       return typeof o.paused === 'boolean' ? { ok: true, msg: { t: 'pause', paused: o.paused } } : BAD;
     case 'ping':
       return typeof o.t1 === 'number' && Number.isFinite(o.t1) ? { ok: true, msg: { t: 'ping', t1: o.t1 } } : BAD;
+    case 'role': {
+      if (!isRole(o.role)) return BAD;
+      if (o.role !== 'passenger') {
+        // A driver or spectator has no seat: absent or null only.
+        return o.seat === undefined || o.seat === null ? { ok: true, msg: { t: 'role', role: o.role } } : BAD;
+      }
+      const seat = parseSeat(o.seat);
+      return seat === null ? BAD : { ok: true, msg: { t: 'role', role: 'passenger', seat } };
+    }
+    case 'leaveCar':
+      return { ok: true, msg: { t: 'leaveCar' } };
+    case 'horn':
+      return { ok: true, msg: { t: 'horn' } };
+    case 'hazards':
+      return typeof o.on === 'boolean' ? { ok: true, msg: { t: 'hazards', on: o.on } } : BAD;
     default:
       return BAD;
   }
@@ -238,10 +289,28 @@ function readAttachment(a: unknown): SocketAttachment | null {
   if (slot >= 0 && !isClientId(o.clientId)) return null;
   const num = (x: unknown): number | undefined => (typeof x === 'number' && Number.isFinite(x) ? x : undefined);
   const bool = (x: unknown): boolean | undefined => (typeof x === 'boolean' ? x : undefined);
+  // Role and seat only as a consistent pair, and never a seat in the player's own car.
+  let role: PlayerRole | undefined;
+  let seat: SeatRef | null | undefined;
+  if (isRole(o.role)) {
+    if (o.role !== 'passenger') {
+      if (o.seat === null || o.seat === undefined) {
+        role = o.role;
+        seat = null;
+      }
+    } else {
+      const s = parseSeat(o.seat);
+      if (s !== null && s.car !== slot) {
+        role = 'passenger';
+        seat = s;
+      }
+    }
+  }
   return {
     slot, clientId: o.clientId, openedAt: o.openedAt, heardAt: num(o.heardAt),
     ready: bool(o.ready), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
+    role, seat,
   };
 }
 
@@ -251,6 +320,8 @@ function upgradePlayer(p: PlayerRecord): PlayerRecord {
   p.outSince ??= null;
   p.activeAt ??= 0;
   p.away ??= false;
+  if (!isRole(p.role)) p.role = 'driver'; // P2 records have no role: everyone drove
+  p.seat ??= null;
   return p;
 }
 
@@ -357,8 +428,12 @@ interface Conn<S> {
   openedAt: number;
   ctl: RateLimiter;
   car: RateLimiter;
-  /** State-changing controls (ready, restart, pause). */
+  /** Head-direction frames (P3): only ever dropped. */
+  head: RateLimiter;
+  /** State-changing controls (ready, restart, pause; role, leaveCar, hazards). */
   act: RateLimiter;
+  /** Time of the last horn honk relayed from this socket. */
+  hornAt: number;
 }
 
 const SAVE_NONE = 0;
@@ -391,6 +466,12 @@ export class Room<S> {
   private readonly heardAttached = new Float64Array(MAX_PLAYERS);
   /** Lower bound of the next time a driver can fall silent (0: check on the next event). */
   private silenceAt = 0;
+  /** Per slot, in memory only (never saved; a wake forgets them): the car's hazard lights. */
+  private readonly hazards: boolean[] = new Array<boolean>(MAX_PLAYERS).fill(false);
+  /** Per slot, in memory only: the last relayed car-state frame (CAR_STATE_BYTES each), preallocated. */
+  private readonly lastCar = new Uint8Array(MAX_PLAYERS * CAR_STATE_BYTES);
+  /** Per slot: 1 when lastCar holds a frame of the current run for a car still on the road. */
+  private readonly hasLastCar = new Uint8Array(MAX_PLAYERS);
 
   /**
    * Loads the room from storage. After a hibernation wake, pass the open sockets with their
@@ -454,7 +535,7 @@ export class Room<S> {
     const c = this.bySock.get(sock);
     if (c !== undefined) {
       if (typeof data === 'string') this.control(c, data);
-      else this.carState(c, data);
+      else this.binary(c, data);
     } else {
       // Closed by the room already (a repeat close is harmless), or lost across a wake: reconnect.
       this.deps.transport.close(sock, RECONNECT_CLOSE_CODE, 'reconnect');
@@ -516,6 +597,9 @@ export class Room<S> {
       for (const w of this.welcome) {
         if (this.bySock.get(w.sock) === w) {
           this.deps.transport.send(w.sock, JSON.stringify({ t: 'welcome', you: w.slot, room: snap, now: this.now }));
+          // After the welcome (the client ignores binary frames before it): every car on the road,
+          // the joiner's own included, so a driver who reloads gets the car back where it was.
+          if (st.phase === 'running') this.sendLastCars(w);
         }
       }
       if (json !== this.lastRoomJson) {
@@ -597,7 +681,17 @@ export class Room<S> {
     this.deps.transport.setAttachment(c.sock, {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
       ready: p.ready, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
+      role: p.role, seat: p.seat === null ? null : { car: p.seat.car, seat: p.seat.seat },
     });
+  }
+
+  /** Sends a welcomed socket each stored car frame (a copy: exactly CAR_STATE_BYTES, never the store). */
+  private sendLastCars(w: Conn<S>): void {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      if (this.hasLastCar[i] === 0) continue;
+      const at = i * CAR_STATE_BYTES;
+      this.deps.transport.send(w.sock, this.lastCar.slice(at, at + CAR_STATE_BYTES).buffer);
+    }
   }
 
   // -------------------------------------------------------------- sockets
@@ -607,7 +701,9 @@ export class Room<S> {
       sock, slot, openedAt,
       ctl: new RateLimiter(MAX_CONTROLS_PER_SECOND, CONTROL_BURST, this.now),
       car: new RateLimiter(MAX_CAR_STATES_PER_SECOND, CAR_STATE_BURST, this.now, false),
+      head: new RateLimiter(MAX_HEAD_STATES_PER_SECOND, HEAD_STATE_BURST, this.now, false),
       act: new RateLimiter(STATE_CHANGES_PER_SECOND, STATE_CHANGE_BURST, this.now, true, STATE_ABUSE_DROPS),
+      hornAt: -Infinity,
     };
     this.conns.push(c);
     this.bySock.set(sock, c);
@@ -651,6 +747,13 @@ export class Room<S> {
     if (a.hidden !== undefined) p.hidden = a.hidden;
     if (a.hiddenSince !== undefined) p.hiddenSince = a.hiddenSince;
     if (a.activeAt !== undefined && a.activeAt > p.activeAt) p.activeAt = a.activeAt;
+    // A role change not yet saved (P3). Seats are checked against the others in finishRestore().
+    if (a.role !== undefined) {
+      p.role = a.role;
+      p.seat = a.role === 'passenger' ? (a.seat ?? null) : null;
+      if (p.role === 'passenger' && p.seat === null) p.role = 'spectator';
+      if (this.state?.phase === 'running' && p.role !== 'driver') p.status = p.role === 'passenger' ? 'riding' : 'spectating';
+    }
     // A hide not yet saved: the driver is paused, its grace counted from the hide.
     if (p.hidden && p.status === 'driving' && this.state?.phase === 'running') {
       p.status = 'paused';
@@ -671,7 +774,60 @@ export class Room<S> {
         changed = true;
       }
     }
+    if (this.checkSeats(st)) changed = true;
     if (changed) this.settle();
+  }
+
+  /**
+   * After a wake, roles come from storage and (newer) from the socket attachments. Every passenger
+   * whose seat no longer fits becomes a spectator: own car, a car whose player is no driver (or, during
+   * a run, not on the road), or a seat someone else holds (live attachments win over stored records).
+   * During a run every non-driver's status follows the role. True if anything changed.
+   */
+  private checkSeats(st: RoomState): boolean {
+    const running = st.phase === 'running';
+    let changed = false;
+    let taken = 0; // bit car * PASSENGER_SEATS + (seat - 1)
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const p = st.players[i];
+        if (p === null || (this.slotConn[i] !== null) !== (pass === 0)) continue;
+        let fits = false;
+        if (p.role === 'passenger' && p.seat !== null) {
+          const s = p.seat;
+          const d = s.car === i ? null : (st.players[s.car] ?? null);
+          const bit = 1 << (s.car * PASSENGER_SEATS + s.seat - 1);
+          fits = d !== null && d.role === 'driver' && (taken & bit) === 0
+            && (!running || d.status === 'driving' || d.status === 'paused');
+          if (fits) taken |= bit;
+        }
+        if (p.role === 'passenger' && !fits) {
+          p.role = 'spectator';
+          p.seat = null;
+          changed = true;
+        } else if (p.role !== 'passenger' && p.seat !== null) {
+          p.seat = null;
+          changed = true;
+        }
+        if (running) {
+          const want: PlayerStatus = p.role === 'passenger' ? 'riding' : p.role === 'spectator' ? 'spectating'
+            : p.status === 'riding' || p.status === 'spectating' ? 'waiting' : p.status;
+          if (p.status !== want) {
+            p.status = want;
+            changed = true;
+          }
+        }
+      }
+    }
+    if (changed) {
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const c = this.slotConn[i];
+        const p = st.players[i];
+        if (c !== null && p !== null) this.attach(c, p);
+      }
+      this.touch(SAVE_SOON);
+    }
+    return changed;
   }
 
   private sendError(sock: S, code: ErrorCode, message = ERROR_TEXT[code]): void {
@@ -736,18 +892,18 @@ export class Room<S> {
       this.deps.transport.send(c.sock, JSON.stringify({ t: 'pong', t1: msg.t1, t2: this.now }));
       return;
     }
+    if (msg.t === 'role') return this.roleRequest(c, st, p, msg.role, msg.seat ?? null);
+    if (msg.t === 'leaveCar') return this.leaveCar(c, st, p);
+    if (msg.t === 'horn') return this.horn(c, st, p);
+    if (msg.t === 'hazards') return this.setHazards(c, st, p, msg.on);
     // State-changing controls. A no-op costs nothing; anything else draws on the tight bucket.
     const running = st.phase === 'running';
     const counting = running && st.run !== null && this.now >= st.run.t0; // no restarts in the countdown
     let effective: boolean;
     if (msg.t === 'ready') effective = (!running && p.ready !== msg.ready) || p.away;
     else if (msg.t === 'restart') effective = counting && (p.restart !== msg.press || p.away);
-    else if (msg.t === 'pause') effective = p.hidden !== msg.paused || (!msg.paused && p.away);
-    else return; // P3 messages (role, leaveCar, horn, hazards): workstream A
-    if (!effective) return;
-    const s = c.act.take(this.now);
-    if (s === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
-    if (s === TAKE_DROP) return;
+    else effective = p.hidden !== msg.paused || (!msg.paused && p.away);
+    if (!effective || !this.spend(c)) return;
     switch (msg.t) {
       case 'ready':
         if (!running) p.ready = msg.ready;
@@ -790,6 +946,133 @@ export class Room<S> {
     }
   }
 
+  /** Takes a token from the tight state-change bucket. False if dropped (or the socket was closed). */
+  private spend(c: Conn<S>): boolean {
+    const s = c.act.take(this.now);
+    if (s === TAKE_ABUSE) {
+      this.reject(c, 'RATE_LIMITED');
+      return false;
+    }
+    return s === TAKE_OK;
+  }
+
+  /** A refused role request: only the requester hears of it. Costs no state-change token. */
+  private deny(c: Conn<S>, reason: DeniedReason): void {
+    this.deps.transport.send(c.sock, JSON.stringify({ t: 'denied', reason }));
+  }
+
+  /**
+   * Lobby: driver; passenger in a free seat of a driver's car; spectator. During a run nobody becomes a
+   * driver and a driver on the road keeps the car (not-now); anyone else may ride in a free seat of a
+   * car on the road, or spectate. A driver who stops being one frees their passengers.
+   */
+  private roleRequest(c: Conn<S>, st: RoomState, p: PlayerRecord, role: PlayerRole, seat: SeatRef | null): void {
+    const running = st.phase === 'running';
+    if (running && (role === 'driver' || p.status === 'driving' || p.status === 'paused')) return this.deny(c, 'not-now');
+    const want: PlayerStatus = role === 'passenger' ? 'riding' : 'spectating';
+    if (role === p.role && (!running || p.status === want)
+        && (role !== 'passenger' || (p.seat !== null && seat !== null && p.seat.car === seat.car && p.seat.seat === seat.seat))) {
+      return; // already so: free
+    }
+    if (role === 'passenger') {
+      if (seat === null) return; // the parser guarantees a seat
+      const d = seat.car === c.slot ? null : st.players[seat.car];
+      if (d === null || d.role !== 'driver' || (running && d.status !== 'driving' && d.status !== 'paused')) {
+        return this.deny(c, 'no-such-car');
+      }
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const q = st.players[i];
+        if (i !== c.slot && q !== null && q.role === 'passenger' && q.seat !== null
+            && q.seat.car === seat.car && q.seat.seat === seat.seat) return this.deny(c, 'seat-taken');
+      }
+    }
+    if (!this.spend(c)) return;
+    const wasDriver = p.role === 'driver';
+    p.role = role;
+    p.seat = role === 'passenger' && seat !== null ? { car: seat.car, seat: seat.seat } : null;
+    if (running) {
+      p.status = want;
+      p.pausedSince = null;
+      p.outSince = null;
+    }
+    if (wasDriver && role !== 'driver') this.freePassengers(st, c.slot);
+    this.touch(SAVE_SOON); // coalesced: the attachment written by active() carries it over a wake
+    this.active(c, p);
+    this.settle();
+  }
+
+  /** A driver on the road gives up the car: out for this run, passengers become spectators. */
+  private leaveCar(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
+    if (st.phase !== 'running' || (p.status !== 'driving' && p.status !== 'paused')) return; // free
+    if (!this.spend(c)) return;
+    this.goOut(st, c.slot, p);
+    this.active(c, p);
+    this.settle();
+  }
+
+  /** The car player `slot` drives or rides in during a run (driver's slot), or -1. */
+  private carOf(st: RoomState, slot: number, p: PlayerRecord): number {
+    if (st.phase !== 'running') return -1;
+    if (p.role === 'driver') return p.status === 'driving' || p.status === 'paused' ? slot : -1;
+    if (p.role !== 'passenger' || p.status !== 'riding' || p.seat === null) return -1;
+    const d = st.players[p.seat.car];
+    return d !== null && d.role === 'driver' && (d.status === 'driving' || d.status === 'paused') ? p.seat.car : -1;
+  }
+
+  /** One honk, to everyone (the sender too), stamped with the server clock. Never stored. */
+  private horn(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
+    const car = this.carOf(st, c.slot, p);
+    if (car < 0 || this.now - c.hornAt < HORN_MIN_INTERVAL_MS) return; // dropped
+    c.hornAt = this.now;
+    const msg = JSON.stringify({ t: 'event', kind: 'horn', car, by: c.slot, at: this.now });
+    for (let i = 0; i < this.conns.length; i++) {
+      const o = this.conns[i];
+      if (o.slot >= 0) this.deps.transport.send(o.sock, msg);
+    }
+  }
+
+  /** Hazard lights of the car the sender is in: broadcast in the room snapshot, never saved. */
+  private setHazards(c: Conn<S>, st: RoomState, p: PlayerRecord, on: boolean): void {
+    const car = this.carOf(st, c.slot, p);
+    if (car < 0 || this.hazards[car] === on || !this.spend(c)) return;
+    this.hazards[car] = on;
+    this.touch(SAVE_NONE);
+  }
+
+  /** Driver `car` has no car any more: its passengers become spectators (and are told so). */
+  private freePassengers(st: RoomState, car: number): void {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const q = st.players[i];
+      if (q === null || q.role !== 'passenger' || q.seat === null || q.seat.car !== car) continue;
+      q.role = 'spectator';
+      q.seat = null;
+      if (st.phase === 'running') q.status = 'spectating';
+      const qc = this.slotConn[i];
+      if (qc !== null) {
+        this.attach(qc, q);
+        this.touch(SAVE_SOON);
+      } else {
+        this.touch(SAVE_NOW); // no attachment to carry it over a wake
+      }
+    }
+  }
+
+  /** A car leaves the road (out, or its player's slot is freed): forget its frame and hazards. */
+  private carGone(st: RoomState, slot: number): void {
+    this.hasLastCar[slot] = 0;
+    this.hazards[slot] = false;
+    this.freePassengers(st, slot);
+  }
+
+  /** A driver loses the car for this run (leaveCar or the grace rule). Saved at once. */
+  private goOut(st: RoomState, slot: number, p: PlayerRecord): void {
+    p.status = 'out';
+    p.pausedSince = null;
+    p.outSince = this.now;
+    this.carGone(st, slot);
+    this.touch(SAVE_NOW);
+  }
+
   private hello(c: Conn<S>, msg: Extract<ClientMessage, { t: 'hello' }>): void {
     const st = this.state;
     if (st === null) return this.reject(c, 'NOT_FOUND');
@@ -811,6 +1094,7 @@ export class Room<S> {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
         disconnectedAt: null, ready: false, restart: false, status: st.phase === 'running' ? 'waiting' : 'lobby',
         hidden: false, hiddenSince: null, pausedSince: null, outSince: null, activeAt: this.now, away: false,
+        role: 'driver', seat: null,
       };
     }
     if (st.build === null) st.build = msg.build;
@@ -831,8 +1115,34 @@ export class Room<S> {
     this.settle();
   }
 
-  private carState(c: Conn<S>, buf: ArrayBuffer): void {
+  /** Binary frames: HEAD_STATE_BYTES long is a head frame; anything else counts as car state. */
+  private binary(c: Conn<S>, buf: ArrayBuffer): void {
     if (c.slot < 0) return this.reject(c, 'BAD_MESSAGE');
+    if (buf.byteLength === HEAD_STATE_BYTES) this.headState(c, buf);
+    else this.carState(c, buf);
+  }
+
+  /**
+   * Head direction (P3): only during a run, from a driver on the road or a riding passenger; dropped
+   * beyond MAX_HEAD_STATES_PER_SECOND. Relayed to everyone else with the sender's slot. Never stored,
+   * and not a sign of life for the driver-silence rule (car-state frames are).
+   */
+  private headState(c: Conn<S>, buf: ArrayBuffer): void {
+    if (c.head.take(this.now) !== TAKE_OK) return; // only ever dropped
+    const st = this.state;
+    const p = st?.players[c.slot] ?? null;
+    if (st === null || p === null || st.phase !== 'running') return;
+    if (p.status !== 'driving' && p.status !== 'paused' && p.status !== 'riding') return;
+    const bytes = new Uint8Array(buf); // a view over the runtime's frame, as for car state
+    if (bytes[0] !== HEAD_STATE_TYPE) return;
+    bytes[1] = c.slot; // never trust the sender's playerId
+    for (let i = 0; i < this.conns.length; i++) {
+      const o = this.conns[i];
+      if (o !== c && o.slot >= 0) this.deps.transport.send(o.sock, buf);
+    }
+  }
+
+  private carState(c: Conn<S>, buf: ArrayBuffer): void {
     if (c.car.take(this.now) !== TAKE_OK || buf.byteLength !== CAR_STATE_BYTES) return; // only ever dropped
     const p = this.state?.players[c.slot] ?? null;
     if (p === null || (p.status !== 'driving' && p.status !== 'paused')) return;
@@ -849,6 +1159,9 @@ export class Room<S> {
     // The silence clock reaches the attachment at most once a second, never per frame.
     if (this.now - this.heardAttached[c.slot] >= HEARD_ATTACH_EVERY_MS) this.attach(c, p);
     bytes[5] = c.slot; // never trust the sender's playerId
+    // Kept for a later welcome: copied into preallocated memory, never into storage.
+    this.lastCar.set(bytes, c.slot * CAR_STATE_BYTES);
+    this.hasLastCar[c.slot] = 1;
     for (let i = 0; i < this.conns.length; i++) {
       const o = this.conns[i];
       if (o !== c && o.slot >= 0) this.deps.transport.send(o.sock, buf);
@@ -933,10 +1246,7 @@ export class Room<S> {
       const p = st.players[i];
       if (p === null) continue;
       if (p.status === 'paused' && p.pausedSince !== null && now >= p.pausedSince + DRIVER_GRACE_MS) {
-        p.status = 'out';
-        p.pausedSince = null;
-        p.outSince = now;
-        this.touch(SAVE_NOW);
+        this.goOut(st, i, p);
       }
       if (now >= this.awayDue(p)) {
         p.away = true;
@@ -944,6 +1254,7 @@ export class Room<S> {
       }
       if (!p.connected && p.disconnectedAt !== null && now >= p.disconnectedAt + SEAT_HOLD_MS) {
         st.players[i] = null;
+        this.carGone(st, i); // a newcomer in this slot must not inherit passengers, frame or hazards
         this.touch(SAVE_NOW);
       }
     }
@@ -969,14 +1280,17 @@ export class Room<S> {
     let allReady = true;
     let allPressed = true;
     let anyDriver = false;
+    /** Counted players whose role is driver: a run needs at least one (P3). */
+    let drivers = 0;
     for (const p of st.players) {
       if (p === null) continue;
       seats++;
-      // Away players do not count, but someone present must still ready or press.
+      // Away players do not count, but someone present must still ready or press. Every role counts.
       if (p.connected && !p.away) {
         counted++;
         if (!p.ready) allReady = false;
         if (!p.restart) allPressed = false;
+        if (p.role === 'driver') drivers++;
       }
       if (p.status === 'driving' || p.status === 'paused') anyDriver = true;
     }
@@ -996,8 +1310,8 @@ export class Room<S> {
       this.touch(SAVE_NOW);
     }
     if (st.phase === 'lobby') {
-      if (counted > 0 && allReady) this.startRun(st);
-    } else if (counted > 0 && allPressed && st.run !== null && this.now >= st.run.t0) {
+      if (counted > 0 && allReady && drivers > 0) this.startRun(st);
+    } else if (counted > 0 && allPressed && drivers > 0 && st.run !== null && this.now >= st.run.t0) {
       this.startRun(st);
     } else if (!anyDriver) {
       this.toLobby(st);
@@ -1010,6 +1324,7 @@ export class Room<S> {
     st.runCount++;
     st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS };
     st.phase = 'running';
+    // Drivers first: a passenger rides only if their car is on the road.
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
       if (p === null) continue;
@@ -1017,26 +1332,45 @@ export class Room<S> {
       p.ready = false;
       p.restart = false;
       p.outSince = null;
+      p.pausedSince = null;
+      if (p.role !== 'driver') continue;
       if (!p.connected || p.away) {
         // Like a player who did not ready: sits this run out (an away player stays away).
         p.status = 'waiting';
-        p.pausedSince = null;
       } else if (p.hidden) {
         p.status = 'paused';
         p.pausedSince = this.now;
       } else {
         p.status = 'driving';
-        p.pausedSince = null;
       }
     }
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = st.players[i];
+      if (p === null || p.role === 'driver') continue;
+      const d = p.role === 'passenger' && p.seat !== null ? st.players[p.seat.car] : null;
+      if (d !== null && d.role === 'driver' && (d.status === 'driving' || d.status === 'paused')) {
+        p.status = 'riding';
+      } else {
+        p.role = 'spectator';
+        p.seat = null;
+        p.status = 'spectating';
+      }
+    }
+    this.hazards.fill(false);
+    this.hasLastCar.fill(0);
     this.attachAll(st);
     this.touch(SAVE_NOW);
   }
 
-  /** Nobody is left driving: the run is over. Away stays until the player is active again. */
+  /**
+   * Nobody is left driving: the run is over. Away stays until the player is active again; roles and
+   * seats stay as chosen.
+   */
   private toLobby(st: RoomState): void {
     st.phase = 'lobby';
     st.run = null;
+    this.hazards.fill(false);
+    this.hasLastCar.fill(0);
     for (const p of st.players) {
       if (p === null) continue;
       p.status = 'lobby';
@@ -1066,7 +1400,7 @@ export class Room<S> {
       players.push({
         id: i, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart,
         status: p.status, leader: i === leader, away: p.away,
-        role: 'driver', seat: null, hazards: false, // P3 roles: workstream A
+        role: p.role, seat: p.seat === null ? null : { car: p.seat.car, seat: p.seat.seat }, hazards: this.hazards[i],
       });
     }
     return {
