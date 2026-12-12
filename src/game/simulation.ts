@@ -137,6 +137,8 @@ export class Simulation {
       this.runTime += Math.max(-limit, Math.min(limit, diff));
     }
     this.lastSyncRunTime = this.runTime;
+    // Car state is stamped from the snapshot: it must not keep the pre-sync time until the next step.
+    this.snapshot.runTime = this.runTime;
   }
 
   /**
