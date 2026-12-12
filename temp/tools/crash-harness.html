@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KinDrive crash harness</title>
+    <link rel="icon" href="data:," />
+    <!-- Dev-only page for the P4 render pieces (workstream E) without the game: synthetic ragdolls,
+         windshield crack and shatter, glass chips, camera shake, the ragdoll camera and ghost wrecks.
+         Open http://127.0.0.1:5182/temp/tools/crash-harness.html?view=ragdoll (views: ragdoll, chase,
+         cockpit, overview; add &tier=low, &glass=cracked, &paused, &nowarm). -->
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0e12; overflow: hidden; }
+      canvas { display: block; width: 100vw; height: 100vh; }
+      #log { position: fixed; left: 8px; top: 8px; margin: 0; font: 12px/1.35 ui-monospace, Consolas, monospace;
+        color: #e6edf3; background: rgba(11, 14, 18, 0.82); border-radius: 6px; padding: 6px 8px; white-space: pre; }
+    </style>
+  </head>
+  <body>
+    <pre id="log"></pre>
+    <script type="module" src="./crash-harness.ts"></script>
+  </body>
+</html>

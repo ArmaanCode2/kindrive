@@ -232,7 +232,8 @@ export class WindshieldDecals {
     const t = glassTextures();
     const geo = windshieldQuad();
     this.meshes = [t.cracked, t.shattered].map((map) => {
-      const mat = new THREE.MeshLambertMaterial({ map, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+      // Unlit, so the cracks read the same from the front and through the cabin from behind (chase view).
+      const mat = new THREE.MeshBasicMaterial({ map, color: 0xd5dde2, transparent: true, depthWrite: false, side: THREE.DoubleSide });
       const im = new THREE.InstancedMesh(geo, mat, capacity);
       im.count = 0;
       im.visible = false;

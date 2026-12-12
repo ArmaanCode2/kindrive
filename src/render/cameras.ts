@@ -69,8 +69,8 @@ export function shakeOffset(amplitude: number, age: number, out: ShakeOffset): S
 }
 
 /** Ragdoll camera: horizontal distance behind and height above the pelvis, metres; field of view. */
-const RAGDOLL_DISTANCE = 4.5;
-const RAGDOLL_HEIGHT = 2.2;
+const RAGDOLL_DISTANCE = 4.2;
+const RAGDOLL_HEIGHT = 2.8; // steep enough to look over a car roof between camera and body
 const RAGDOLL_LOOK_HEIGHT = 0.3;
 const RAGDOLL_FOV = 62;
 /** Smoothing rates (1/s): pelvis target, camera position, swing round behind the motion. */
