@@ -59,7 +59,9 @@
 //   id left the schedule (traffic.isDetached).
 // - Results: the latest non-null `results` of a room snapshot.
 // - Stated exclusion: excludeCar(slot) leaves a car out of both jump measurements for the rest of the
-//   run (the scenario calls it on every bot when it tells that car's driver to crash).
+//   run. The scenario calls it on every bot from opts.onCrash, in the frame the crashing bot detects its
+//   own crash: before any other bot can draw the impact, which is a jump by design (and so is a wreck
+//   that a room without Phase 4 keeps as driving, where traffic runs into it).
 //
 // The bot owns no timers: whoever runs it calls advance(localNowMs) often.
 import { FixedStepper } from '../src/core/fixedStep';
@@ -108,6 +110,8 @@ export const SIM_CRASH_WAIT_MS = 500;
 export const APPLY_WAIT_MS = 300;
 /** The bot's own claims, at most this many a second (the room allows 5). */
 const MAX_BOT_CLAIMS_PER_S = 4;
+/** After its own detector fired, the bot measures the impact's peak Δv over this many more steps (300 ms). */
+const PEAK_STEPS = 18;
 
 /** What workstream B adds to the snapshot and the simulation (read structurally: absent before B is merged). */
 type P4Snapshot = SimSnapshot & {
@@ -164,6 +168,8 @@ export interface BotOptions {
   truth?: (slot: number) => PoseHistory | null;
   /** 'look' (default): glances and drift, as a player in the cockpit; 'still': straight ahead all the time. */
   head?: 'look' | 'still';
+  /** Phase 4: called in the frame this bot's own crash is detected (before anyone else can see the impact). */
+  onCrash?: (bot: Bot) => void;
   log?: (line: string) => void;
 }
 
@@ -289,6 +295,8 @@ export class Bot {
   private readonly detector = new CrashDetector();
   private readonly stepState: StepState = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 };
   private readonly crashScratch = newCrashReport();
+  /** Steps left in which the bot's own detector keeps measuring the impact's peak Δv. */
+  private peakSteps = 0;
   /** The bot's own detector fired while the simulation has a detector: waiting SIM_CRASH_WAIT_MS for it. */
   private pendingOwn: { at: number; runMs: number; report: CrashReport; dv: number } | null = null;
   /** Run the sets below belong to; traffic ids already accounted for (own hits), and ids others claimed. */
@@ -980,7 +988,15 @@ export class Bot {
     if (runId < 0) return;
     this.p4Run(runId);
     this.noteHits(s, runId, now);
-    if (this.crash && this.crash.runId === runId) return;
+    const own = this.crash;
+    if (own && own.runId === runId) {
+      // The detector fires on the first window over CRASH_DV; the impact's peak comes a few steps later.
+      if (this.peakSteps > 0) {
+        this.peakSteps--;
+        own.dv = Math.max(own.dv, this.detector.push(this.fillStep(s)));
+      }
+      return;
+    }
     const simCrash = s.crash;
     if (simCrash) {
       this.crashDetected(runId, 'sim', simCrash.runMs, simCrash, this.pendingOwn?.dv ?? Number.NaN, now);
@@ -990,17 +1006,26 @@ export class Bot {
       this.detector.reset();
       return;
     }
+    const dv = this.detector.push(this.fillStep(s));
+    if (dv < CRASH_DV || s.runTime * 1000 < CRASH_DETECT_GRACE_MS || this.pendingOwn) return;
+    const runMs = Math.round(s.runTime * 1000);
+    const report = pickCrashReport(this.detector.report(this.crashScratch));
+    if (simCrash === undefined) {
+      this.crashDetected(runId, 'bot', runMs, report, dv, now);
+      this.peakSteps = PEAK_STEPS;
+    } else {
+      this.pendingOwn = { at: now, runMs, report, dv };
+    }
+  }
+
+  /** The car's state this step, world coordinates, into the reused StepState. */
+  private fillStep(s: SimSnapshot): StepState {
     const st = this.stepState, c = s.carCurr, v = s.velocity, w = s.angularVelocity;
     st.px = c.x; st.py = c.y; st.pz = c.z + s.originZ;
     st.qx = c.qx; st.qy = c.qy; st.qz = c.qz; st.qw = c.qw;
     st.vx = v.x; st.vy = v.y; st.vz = v.z;
     st.wx = w.x; st.wy = w.y; st.wz = w.z;
-    const dv = this.detector.push(st);
-    if (dv < CRASH_DV || s.runTime * 1000 < CRASH_DETECT_GRACE_MS || this.pendingOwn) return;
-    const runMs = Math.round(s.runTime * 1000);
-    const report = pickCrashReport(this.detector.report(this.crashScratch));
-    if (simCrash === undefined) this.crashDetected(runId, 'bot', runMs, report, dv, now);
-    else this.pendingOwn = { at: now, runMs, report, dv };
+    return st;
   }
 
   /** Own traffic hits: snapshot.newHits (workstream B), else new ids in snapshot.removedIds that nobody else claimed. */
@@ -1053,6 +1078,7 @@ export class Bot {
     this.driver.wreck();
     this.log(`crashed at run time ${runMs} ms (${Number.isFinite(dv) ? `Δv ${dv.toFixed(1)} m/s, ` : ''}detected by `
       + `${by === 'sim' ? 'the simulation' : "the bot's own detector"})`);
+    this.opts.onCrash?.(this);
     return c;
   }
 

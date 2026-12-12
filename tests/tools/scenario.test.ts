@@ -38,6 +38,8 @@ const P3_CHECKS = ['takes seat 1', 'a seat already taken is refused', 'takes sea
 /** Phase 4 checks that need workstream B's Simulation (snapshot.crash and newHits, applyClaim). */
 const B4_CHECKS = ['the simulation flags each deliberate crash', 'from their schedule (Simulation.applyClaim)'];
 const isB4Check = (name: string) => B4_CHECKS.some((b) => name.includes(b));
+/** The Phase 4 check that needs workstream C's MultiplayerSession (it sends crash and claim, applies others' claims). */
+const C4_CHECK = 'the game session sends crash and claim itself';
 /** Phase 4 checks that need workstream A's room (crash and claim rules, results). */
 const A4_CHECKS = ["every bot gets bot0's crash event", "the same launch for each of bot0's", 'is out after its crash',
   'asks to drive: still out', 'rides with bot2', 'a claim reaches every bot', "every bot gets bot1's crash event",
@@ -155,7 +157,8 @@ async function fullScenario(withB: boolean): Promise<void> {
         if (meter && meter.maxResidual > VIEW_RESIDUAL_LIMIT) expect(lateSlots.has(slot), `${v.name} saw car ${slot} jump`).toBe(true);
       });
     }
-    const harness = result.checks.filter((c) => !isGameCheck(c.name) && c !== playback && !isB4Check(c.name));
+    const cCheck = find(result, C4_CHECK);
+    const harness = result.checks.filter((c) => !isGameCheck(c.name) && c !== playback && !isB4Check(c.name) && c !== cCheck);
     if (!harness.every((c) => c.ok)) console.log(result.report);
     expect(harness.filter((c) => !c.ok)).toEqual([]);
     for (const part of B4_CHECKS) {
@@ -179,7 +182,8 @@ async function fullScenario(withB: boolean): Promise<void> {
     const unexplained = result.failures.filter((f) => !(f.startsWith('check failed:') && isGameCheck(f))
       && !(f.includes('beyond its own motion') && snapped.has(f.split(' ')[0]))
       && !f.startsWith(`check failed: ${playback.name}`) // explained above
-      && !(!withB && f.startsWith('check failed:') && isB4Check(f)));
+      && !(!withB && f.startsWith('check failed:') && isB4Check(f))
+      && !f.startsWith(`check failed: ${cCheck.name}`)); // explained below
 
     if (unexplained.length > 0) console.log(result.report);
     expect(unexplained).toEqual([]);
@@ -209,10 +213,17 @@ async function fullScenario(withB: boolean): Promise<void> {
     for (const b of [0, 1, 2, 4, 6]) {
       const c = m[b].ownCrashes.find((x) => x.runId === run2)!;
       expect(c.detectedBy, m[b].name).toBe(withB ? 'sim' : 'bot');
-      expect(c.sentBy, m[b].name).toBe('bot'); // the session does not send crash (yet)
+      expect(['game', 'bot'], m[b].name).toContain(c.sentBy); // the game session once workstream C sends it, else the bot
+      // The impact's peak: the median barrier stops the car (no scrape); a ram is softer (car against car).
+      if (c.detectedBy === 'bot') expect(c.dv, `${m[b].name}: the impact's peak`).toBeGreaterThan(b === 1 ? CRASH_DV : 2 * CRASH_DV);
     }
     const claimed = m[1].ownHits.find((h) => h.runId === run2 && h.sentBy !== null)!;
     expect(claimed.detectedBy).toBe(withB ? 'sim' : 'bot');
+    // Workstream C's check says exactly whether the session did it all itself, and names C when it did not.
+    const byGame = [0, 1, 2, 4, 6].every((b) => m[b].ownCrashes.find((x) => x.runId === run2)?.sentBy === 'game')
+      && claimed.sentBy === 'game' && m.every((b) => b.claimEvents.every((e) => e.droppedBy !== 'bot'));
+    expect(cCheck.ok, cCheck.detail).toBe(byGame);
+    if (!cCheck.ok) expect(cCheck.detail).toContain('(workstream C)');
     for (const b of m) expect(b.claimEvents.some((e) => e.id === claimed.id && e.by === 1), b.name).toBe(true);
     expect(order.indexOf('1 claim')).toBeGreaterThanOrEqual(0);
     expect(order.indexOf('1 claim')).toBeLessThan(order.indexOf('1 crash'));
