@@ -2,7 +2,8 @@
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
 import {
-  MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, PASSENGER_SEATS, ROOM_CODE_PATTERN,
+  isBodyState, isCrashReport, MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS, pickBodyState,
+  pickCrashReport, ROOM_CODE_PATTERN, type RunOutcome, type RunResult,
   type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type PlayerStatus, type RoomPhase,
   type RoomSnapshot, type RunInfo, type SeatRef, type ServerMessage,
 } from './protocol';
@@ -75,7 +76,7 @@ function parseRun(v: unknown): RunInfo | null {
 
 function parseRoom(v: unknown): RoomSnapshot | null {
   if (!isObj(v)) return null;
-  const { code, phase, players, run, build } = v;
+  const { code, phase, players, run, build, results } = v;
   if (typeof code !== 'string' || !ROOM_CODE_PATTERN.test(code)) return null;
   if (!oneOf(phase, PHASES)) return null;
   if (typeof build !== 'string' || build.length > MAX_BUILD) return null;
@@ -93,7 +94,30 @@ function parseRoom(v: unknown): RoomSnapshot | null {
     runInfo = parseRun(run);
     if (!runInfo) return null;
   }
-  return { code, phase, players: list, run: runInfo, build };
+  let resultList: RunResult[] | null = null;
+  if (results !== undefined && results !== null) {
+    if (!Array.isArray(results) || results.length > MAX_PLAYERS) return null;
+    resultList = [];
+    for (const r of results) {
+      const parsed = parseResult(r);
+      if (!parsed) return null;
+      resultList.push(parsed);
+    }
+  }
+  const snapshot: RoomSnapshot = { code, phase, players: list, run: runInfo, build };
+  if (results !== undefined) snapshot.results = resultList;
+  return snapshot;
+}
+
+const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost'];
+
+function parseResult(v: unknown): RunResult | null {
+  if (!isObj(v)) return null;
+  const { id, nickname, distance, timeMs, outcome } = v;
+  if (!isInt(id, 0, MAX_PLAYERS - 1) || !oneOf(outcome, OUTCOMES)) return null;
+  if (typeof nickname !== 'string' || nickname.length > 2 * MAX_NICKNAME || codePoints(nickname) > MAX_NICKNAME) return null;
+  if (!isNum(distance) || distance < 0 || distance > 1e7 || !isNum(timeMs) || timeMs < 0 || timeMs > 1e9) return null;
+  return { id, nickname, distance, timeMs, outcome };
 }
 
 /** Parse and validate one server text frame. Returns null for anything malformed. */
@@ -126,8 +150,27 @@ export function parseServerMessage(text: string): ServerMessage | null {
       if (!oneOf(v.reason, DENIED)) return null;
       return { t: 'denied', reason: v.reason };
     case 'event':
-      if (v.kind !== 'horn' || !isInt(v.car, 0, MAX_PLAYERS - 1) || !isInt(v.by, 0, MAX_PLAYERS - 1) || !isNum(v.at)) return null;
-      return { t: 'event', kind: 'horn', car: v.car, by: v.by, at: v.at };
+      if (!isNum(v.at)) return null;
+      if (v.kind === 'horn') {
+        if (!isInt(v.car, 0, MAX_PLAYERS - 1) || !isInt(v.by, 0, MAX_PLAYERS - 1)) return null;
+        return { t: 'event', kind: 'horn', car: v.car, by: v.by, at: v.at };
+      }
+      if (v.kind === 'crash') {
+        if (!isInt(v.car, 0, MAX_PLAYERS - 1) || !isInt(v.runMs, 0, 1e9) || !isInt(v.seed, 0, 0xffffffff)) return null;
+        if (!isCrashReport(v.state)) return null;
+        const occ = v.occupants, seats = v.seats;
+        if (!Array.isArray(occ) || !Array.isArray(seats) || occ.length < 1 || occ.length > PASSENGER_SEATS + 1 || seats.length !== occ.length) return null;
+        if (!occ.every((x) => isInt(x, 0, MAX_PLAYERS - 1)) || !seats.every((x) => isInt(x, 0, PASSENGER_SEATS))) return null;
+        return {
+          t: 'event', kind: 'crash', car: v.car, at: v.at, runMs: v.runMs, state: pickCrashReport(v.state), seed: v.seed,
+          occupants: occ.slice() as number[], seats: seats.slice() as number[],
+        };
+      }
+      if (v.kind === 'claim') {
+        if (!isInt(v.id, 0, MAX_TRAFFIC_ID) || !isInt(v.by, 0, MAX_PLAYERS - 1) || !isInt(v.runMs, 0, 1e9) || !isBodyState(v.state)) return null;
+        return { t: 'event', kind: 'claim', id: v.id, by: v.by, at: v.at, runMs: v.runMs, state: pickBodyState(v.state) };
+      }
+      return null;
     default:
       return null;
   }

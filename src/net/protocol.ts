@@ -2,8 +2,11 @@
 // game client (src/). Control messages are JSON text frames; car state is a fixed 38-byte binary frame.
 // Changing anything here is a protocol change: bump PROTOCOL_VERSION.
 
-/** 2: Phase 3 (roles, seats, hazards in player records; head frames; denied and event messages). */
-export const PROTOCOL_VERSION = 2;
+/**
+ * 2: Phase 3 (roles, seats, hazards in player records; head frames; denied and event messages).
+ * 3: Phase 4 (crash and claim messages and events, run results).
+ */
+export const PROTOCOL_VERSION = 3;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -156,6 +159,25 @@ export interface RoomSnapshot {
   run: RunInfo | null;
   /** Build id of the room creator; joiners must match. */
   build: string;
+  /**
+   * P4: results of the run that just ended (set when the last driver goes out and the room returns to
+   * the lobby; cleared when the next run starts). Absent or null when there are none.
+   */
+  results?: RunResult[] | null;
+}
+
+/** How a driver's run ended. */
+export type RunOutcome = 'crashed' | 'left' | 'lost';
+
+export interface RunResult {
+  /** Player id (slot). */
+  id: number;
+  nickname: string;
+  /** Distance driven, metres (world z of the last car state minus the spawn's z; never negative). */
+  distance: number;
+  /** Time from run time 0 until the driver went out, ms. */
+  timeMs: number;
+  outcome: RunOutcome;
 }
 
 // ---------------------------------------------------------------- control messages (JSON)
@@ -177,7 +199,20 @@ export type ClientMessage =
   /** Sound the horn of the car you drive or ride in (one short honk; rate-limited by the server). */
   | { t: 'horn' }
   /** Hazard lights of the car you drive or ride in. */
-  | { t: 'hazards'; on: boolean };
+  | { t: 'hazards'; on: boolean }
+  /**
+   * P4: the driver's own car crashed (hard crash: everyone in it is ejected). Accepted once per run from a
+   * driver whose status is driving or paused, at or after run time 0. The driver goes out; the car's
+   * passengers become spectators; everyone gets a `crash` event.
+   */
+  | { t: 'crash'; runMs: number; state: CrashReport }
+  /**
+   * P4: the sender's car hit scheduled traffic car `id` (from the traffic schedule). The first claim the
+   * room receives for an id in a run wins; later ones are ignored. Everyone gets a `claim` event: the
+   * winner keeps simulating the wreck, everyone else removes that car from the schedule and shows it as a
+   * ghost wreck coasting from `state`.
+   */
+  | { t: 'claim'; id: number; runMs: number; state: BodyState };
 
 export type ErrorCode = 'ROOM_FULL' | 'VERSION_MISMATCH' | 'BAD_MESSAGE' | 'NOT_FOUND' | 'RATE_LIMITED';
 
@@ -200,7 +235,16 @@ export type ServerMessage =
    * happened, so passengers and spectators, who watch the world slightly in the past, can play it at
    * the matching moment. horn: the car of driver `car` honked (`by` = who pressed it).
    */
-  | { t: 'event'; kind: 'horn'; car: number; by: number; at: number };
+  | { t: 'event'; kind: 'horn'; car: number; by: number; at: number }
+  /**
+   * P4: driver `car` crashed at run time `runMs`. `seed` (u32, from the room) seeds every occupant's launch
+   * (see src/game/eject.ts) so all clients start the ragdolls identically. `occupants`: player ids in the
+   * car at the crash, driver first, then passengers in seat order (`seats[i]` is occupant i's seat).
+   */
+  | { t: 'event'; kind: 'crash'; car: number; at: number; runMs: number; state: CrashReport; seed: number;
+      occupants: number[]; seats: number[] }
+  /** P4: traffic car `id` was claimed by player `by` (the first claim for it this run). */
+  | { t: 'event'; kind: 'claim'; id: number; by: number; at: number; runMs: number; state: BodyState };
 
 /** WebSocket close codes the server uses (4000-4999 are application codes). */
 export const CLOSE_CODES: Record<ErrorCode, number> = {
@@ -261,6 +305,69 @@ export const HEAD_STATE_HZ = 10;
  *  3  i8  pitch, radians * 127 / (PI / 2) (positive = up)
  * The server relays it to everyone else in the room, like car state. Malformed frames are dropped.
  */
+
+// ---------------------------------------------------------------- crashes, claims, results (P4)
+
+/** World z where spawn slots start (spawnSlot zOffsets are relative to it), metres. */
+export const RUN_START_Z = 20;
+/** A traffic id is an unsigned 32-bit integer from the schedule. */
+export const MAX_TRAFFIC_ID = 0xffffffff;
+/** The room keeps at most this many claims per run (later ones are ignored). */
+export const MAX_CLAIMS_PER_RUN = 256;
+/** Crash detection is off this long after run time 0 (spawn settling, countdown bumps). */
+export const CRASH_DETECT_GRACE_MS = 2000;
+/** The crash menu (ride with / spectate) opens this long after your crash, after the ragdoll camera. */
+export const CRASH_MENU_DELAY_MS = 3000;
+/** After the last driver goes out, clients keep watching this long before showing the results. */
+export const RESULTS_DELAY_MS = 3000;
+/** Validation bounds for reported states. */
+export const MAX_REPORTED_SPEED = 150; // m/s
+export const MAX_REPORTED_SPIN = 100; // rad/s
+export const MAX_REPORTED_COORD = 1e7; // m
+
+/** A body at an instant: world position (m), rotation (unit quaternion), velocity (m/s), spin (rad/s). */
+export interface BodyState {
+  px: number; py: number; pz: number;
+  qx: number; qy: number; qz: number; qw: number;
+  vx: number; vy: number; vz: number;
+  wx: number; wy: number; wz: number;
+}
+
+/** A crash: the car's state just before the impact, and the unit impact direction (car toward obstacle). */
+export interface CrashReport extends BodyState {
+  dx: number; dy: number; dz: number;
+}
+
+/** Whether a value is a well-formed BodyState within the protocol's bounds (used by server and client). */
+export function isBodyState(v: unknown): v is BodyState {
+  if (typeof v !== 'object' || v === null) return false;
+  const o = v as Record<string, unknown>;
+  const n = (k: string, lim: number) => typeof o[k] === 'number' && Number.isFinite(o[k]) && Math.abs(o[k] as number) <= lim;
+  if (!n('px', MAX_REPORTED_COORD) || !n('py', MAX_REPORTED_COORD) || !n('pz', MAX_REPORTED_COORD)) return false;
+  if (!n('qx', 1.5) || !n('qy', 1.5) || !n('qz', 1.5) || !n('qw', 1.5)) return false;
+  const q = Math.hypot(o.qx as number, o.qy as number, o.qz as number, o.qw as number);
+  if (q < 0.5 || q > 1.5) return false;
+  if (!n('vx', MAX_REPORTED_SPEED) || !n('vy', MAX_REPORTED_SPEED) || !n('vz', MAX_REPORTED_SPEED)) return false;
+  return n('wx', MAX_REPORTED_SPIN) && n('wy', MAX_REPORTED_SPIN) && n('wz', MAX_REPORTED_SPIN);
+}
+
+export function isCrashReport(v: unknown): v is CrashReport {
+  if (!isBodyState(v)) return false;
+  const o = v as unknown as Record<string, unknown>;
+  const n = (k: string) => typeof o[k] === 'number' && Number.isFinite(o[k]) && Math.abs(o[k] as number) <= 1.5;
+  if (!n('dx') || !n('dy') || !n('dz')) return false;
+  const d = Math.hypot(o.dx as number, o.dy as number, o.dz as number);
+  return d >= 0.5 && d <= 1.5;
+}
+
+/** Copy only the BodyState fields (drops anything else an untrusted object carried). */
+export function pickBodyState(v: BodyState): BodyState {
+  return { px: v.px, py: v.py, pz: v.pz, qx: v.qx, qy: v.qy, qz: v.qz, qw: v.qw, vx: v.vx, vy: v.vy, vz: v.vz, wx: v.wx, wy: v.wy, wz: v.wz };
+}
+
+export function pickCrashReport(v: CrashReport): CrashReport {
+  return { ...pickBodyState(v), dx: v.dx, dy: v.dy, dz: v.dz };
+}
 
 // ---------------------------------------------------------------- HTTP API
 

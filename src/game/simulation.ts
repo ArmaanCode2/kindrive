@@ -9,7 +9,7 @@
 // matches); setPaused brakes the car and makes it a ghost while the tab is hidden or offline.
 import { hashInts } from '../core/prng';
 import { smoothSteer } from '../input/steering';
-import { RESUME_GHOST_MS, spawnSlot } from '../net/protocol';
+import { RESUME_GHOST_MS, RUN_START_Z, spawnSlot } from '../net/protocol';
 import { PHYSICS_DT, PhysicsWorld } from '../physics/physics';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
 import { PlayerCar, type DriveControls } from '../vehicle/playerCar';
@@ -19,7 +19,7 @@ import { copyPose, createSnapshot, newPose, type SimSnapshot } from './snapshot'
 
 /** Rebase the floating origin whenever the car is this far from it. */
 export const REBASE_DISTANCE = 1000;
-export const START_Z = 20;
+export const START_Z = RUN_START_Z;
 export const START_LANE = 1;
 /** Physics body origin height above the road at rest. */
 export const BODY_ORIGIN_HEIGHT = 0.57;

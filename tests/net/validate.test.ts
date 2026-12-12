@@ -111,3 +111,47 @@ describe('parseServerMessage', () => {
     expect(({} as any).polluted).toBeUndefined();
   });
 });
+
+describe('parseServerMessage: Phase 4 events and results', () => {
+  const body = { px: 1, py: 0.6, pz: 500, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 30, wx: 0, wy: 0, wz: 0 };
+  const crashEvent = {
+    t: 'event', kind: 'crash', car: 2, at: 1_700_000_000_000, runMs: 41_250, seed: 123,
+    state: { ...body, dx: 0, dy: 0, dz: 1 }, occupants: [2, 5], seats: [0, 1],
+  };
+  const parse = (v: unknown) => parseServerMessage(JSON.stringify(v));
+
+  it('accepts a well-formed crash event and rebuilds it from known fields only', () => {
+    const m = parse({ ...crashEvent, extra: 'x', state: { ...crashEvent.state, evil: 1 } });
+    expect(m).toEqual(crashEvent);
+  });
+
+  it('rejects crash events with bad states, occupants or seats', () => {
+    expect(parse({ ...crashEvent, state: { ...crashEvent.state, vz: 1e6 } })).toBeNull();
+    expect(parse({ ...crashEvent, state: { ...crashEvent.state, dx: 0, dy: 0, dz: 0 } })).toBeNull();
+    expect(parse({ ...crashEvent, state: { ...crashEvent.state, qw: 0 } })).toBeNull();
+    expect(parse({ ...crashEvent, occupants: [2, 5, 1, 3, 4], seats: [0, 1, 2, 3, 3] })).toBeNull();
+    expect(parse({ ...crashEvent, seats: [0] })).toBeNull();
+    expect(parse({ ...crashEvent, seats: [0, 9] })).toBeNull();
+    expect(parse({ ...crashEvent, car: 8 })).toBeNull();
+  });
+
+  it('accepts claim events and rejects bad traffic ids', () => {
+    const claim = { t: 'event', kind: 'claim', id: 4_000_000_000, by: 1, at: 5, runMs: 9_000, state: body };
+    expect(parse(claim)).toEqual(claim);
+    expect(parse({ ...claim, id: -1 })).toBeNull();
+    expect(parse({ ...claim, id: 1.5 })).toBeNull();
+    expect(parse({ ...claim, state: { ...body, px: 'x' } })).toBeNull();
+  });
+
+  it('parses run results in the room snapshot and rejects bad ones', () => {
+    const room = (results: unknown) => ({
+      t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', results },
+    });
+    const good = [{ id: 0, nickname: 'Ann', distance: 1234.5, timeMs: 61_000, outcome: 'crashed' }];
+    expect(parse(room(good))).toEqual({ t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', results: good } });
+    expect(parse(room(null))).toEqual({ t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', results: null } });
+    expect(parse(room([{ ...good[0], outcome: 'won' }]))).toBeNull();
+    expect(parse(room([{ ...good[0], distance: -1 }]))).toBeNull();
+    expect(parse(room([{ ...good[0], nickname: 'x'.repeat(40) }]))).toBeNull();
+  });
+});

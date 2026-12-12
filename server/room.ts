@@ -1018,7 +1018,8 @@ export class Room<S> {
     let effective: boolean;
     if (msg.t === 'ready') effective = (!running && p.ready !== msg.ready) || p.away;
     else if (msg.t === 'restart') effective = counting && (p.restart !== msg.press || p.away);
-    else effective = p.hidden !== msg.paused || (!msg.paused && p.away);
+    else if (msg.t === 'pause') effective = p.hidden !== msg.paused || (!msg.paused && p.away);
+    else return; // P4 crash and claim: workstream A
     if (!effective || !this.spend(c)) return;
     switch (msg.t) {
       case 'ready':
