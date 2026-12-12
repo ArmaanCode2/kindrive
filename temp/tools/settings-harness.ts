@@ -52,12 +52,14 @@ const input = new InputManager(document.getElementById('app')!);
 const graphics = applyGraphicsSettings(game, store, { autoTier: 'mid' });
 applyControlSettings(input, store);
 const opens: boolean[] = [];
+const inRun = new URLSearchParams(location.search).has('run');
 const ui = mountSettings(document.body, store, {
   onOpenChange(open) {
     opens.push(open);
     input.setBlocked(open);
     log(`onOpenChange ${open}`);
   },
+  inRun: () => inRun, // main.ts: () => game.mode === 'solo' || (in a room run, driving)
 });
 
 // What reaches the game's window listeners (bubble phase), to check the dialog keeps keys away.

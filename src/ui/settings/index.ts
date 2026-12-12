@@ -8,17 +8,28 @@
 // not drawn (no full-screen translucent layer). Key presses inside the dialog do not reach the game's
 // window listeners (keyup does, so a key held when the dialog opened is released); the caller also
 // stops game input through hooks.onOpenChange. All text goes in through textContent.
+//
+// Sliders show their value while dragged and apply it on release (one change, not one per step: a
+// render-scale change resizes the canvas). Settings saved in another tab are followed (sync.ts).
 import './settings.css';
 import type { GameSettings, SettingsStore } from '../../game/settings';
 import {
   formatSlider, gearPath, SECTIONS, sliderToValue, sliderValueText, valueToSlider,
   type ChoiceSpec, type KeyListSpec, type SectionSpec, type SliderSpec, type ToggleSpec,
 } from './model';
+import { followOtherTabs } from './sync';
 
 export interface SettingsHooks {
   /** Called with true when the dialog opens and false when it closes. */
   onOpenChange?(open: boolean): void;
+  /**
+   * True while the player's car is in a run (solo, or driving in a room): the dialog then says the car
+   * keeps going while it is open (game input is blocked meanwhile). Asked each time the dialog opens.
+   */
+  inRun?(): boolean;
 }
+
+const RUN_NOTE = 'Your car keeps going while settings are open.';
 
 export interface SettingsUi {
   open(): void;
@@ -96,6 +107,9 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
   closeBtn.setAttribute('aria-label', 'Close settings');
   closeBtn.addEventListener('click', () => close());
   head.append(title, closeBtn);
+  const runNote = el('p', 'settings-run-note', RUN_NOTE);
+  runNote.id = `${uid}-run-note`;
+  runNote.hidden = true;
 
   const tabList = el('div', 'settings-tabs');
   tabList.setAttribute('role', 'tablist');
@@ -144,9 +158,10 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
   doneBtn.addEventListener('click', () => close());
   foot.append(status, resetBtn, doneBtn);
 
-  dialog.append(head, tabList, body, foot);
+  dialog.append(head, runNote, tabList, body, foot);
   root.append(gear, dialog);
   select(0, false);
+  followOtherTabs(store);
 
   // ---------------------------------------------------------------- keys
   dialog.addEventListener('keydown', (e) => {
@@ -203,6 +218,10 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
     openNow = true;
     refreshAll(store.get());
     status.textContent = '';
+    runNote.hidden = !hooks.inRun?.();
+    // Said by screen readers on opening, with the title.
+    if (runNote.hidden) dialog.removeAttribute('aria-describedby');
+    else dialog.setAttribute('aria-describedby', runNote.id);
     dialog.showModal();
     gear.setAttribute('aria-expanded', 'true');
     tabs[selected].focus();
@@ -231,13 +250,8 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
       note.id = noteId;
       panel.append(note);
     }
-    // A panel with nothing focusable (Audio, all disabled) takes focus itself, so its note can be reached.
-    if (section.disabled) {
-      panel.tabIndex = 0;
-      panel.classList.add('is-disabled');
-    }
     for (const c of section.controls) {
-      if (c.kind === 'slider') panel.append(slider(c, !!section.disabled, noteId));
+      if (c.kind === 'slider') panel.append(slider(c, noteId));
       else if (c.kind === 'choice') panel.append(choice(c));
       else if (c.kind === 'toggle') panel.append(toggle(c));
       else panel.append(keyList(c));
@@ -265,9 +279,11 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
     return { row: r, hintId, labelId };
   }
 
-  function slider(spec: SliderSpec, disabled: boolean, noteId?: string): HTMLDivElement {
+  function slider(spec: SliderSpec, noteId?: string): HTMLDivElement {
     const inputId = `${uid}-${spec.id}`;
     const { row: r, hintId } = row(spec.id, spec.label, spec.hint, inputId);
+    const disabled = !!spec.disabled;
+    if (disabled) r.classList.add('is-disabled');
     const wrap = el('div', 'set-control set-slider');
     const input = el('input');
     input.type = 'range';
@@ -276,7 +292,8 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
     input.max = String(spec.max);
     input.step = String(spec.step);
     input.disabled = disabled;
-    const describedBy = [hintId, noteId].filter(Boolean).join(' ');
+    // A disabled slider is explained by the section note.
+    const describedBy = [hintId, disabled ? noteId : null].filter(Boolean).join(' ');
     if (describedBy) input.setAttribute('aria-describedby', describedBy);
     const out = el('output', 'set-value');
     out.htmlFor.add(inputId);
@@ -286,7 +303,9 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
       out.textContent = formatSlider(spec, units);
       input.setAttribute('aria-valuetext', sliderValueText(spec, units));
     };
-    input.addEventListener('input', () => {
+    input.addEventListener('input', show); // while dragging: the number only
+    input.addEventListener('change', () => {
+      // On release (or each arrow-key step): apply once.
       show();
       store.update(spec.patch(sliderToValue(spec, Number(input.value))));
     });

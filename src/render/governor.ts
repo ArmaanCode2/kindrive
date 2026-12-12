@@ -37,20 +37,35 @@ export class Governor {
     this.scale = tier.renderScale;
   }
 
-  setTier(tier: Tier): void {
+  /**
+   * A new tier starts from its own render scale. With keepScale (an option-only change such as shadows
+   * or view distance, same tier) the scale the governor has adapted to is kept, clamped to the range;
+   * restarting at the tier's start (Low starts at its maximum) would drop frames for seconds on a weak
+   * machine after every settings change.
+   */
+  setTier(tier: Tier, options?: { keepScale?: boolean }): void {
     this.tier = tier;
-    this.restart();
+    if (options?.keepScale) {
+      this.scale = Math.min(this.maxScale, Math.max(this.minScale, this.scale));
+      this.suggestLowerTier = false;
+      this.quietDecisions = this.floorDecisions = 0;
+    } else {
+      this.restart();
+    }
   }
 
   /**
-   * The player's render-scale cap (0.5..1). Restarts from the tier's starting scale under the new cap
-   * (without GPU timing the governor never raises the scale, so a raised cap must lift it here).
+   * The player's render-scale cap (0.5..1). The adapted scale is kept, clamped under a lower cap. A
+   * raised cap lifts the scale only when the old cap was what held it (without GPU timing the governor
+   * never raises the scale by itself); a scale lowered for load stays where it is.
    * Returns true when the scale changed (the caller resizes).
    */
   setScaleCap(cap: number): boolean {
     const before = this.scale;
+    const heldByCap = before >= this.maxScale - 1e-9;
     this.scaleCap = cap;
-    this.restart();
+    const target = heldByCap ? Math.min(this.tier.renderScale, cap) : before;
+    this.scale = Math.min(this.maxScale, Math.max(this.minScale, target));
     return this.scale !== before;
   }
 
