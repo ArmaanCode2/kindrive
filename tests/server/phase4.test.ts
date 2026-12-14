@@ -2,7 +2,10 @@
 // claims (first claim per id per run wins, never stored) and run results. Abuse cases first: every
 // client frame is hostile until validated.
 import { describe, expect, it } from 'vitest';
-import { CLAIM_BURST, CLAIMS_PER_SECOND, RUN_GAP_MS, SAVE_COALESCE_MS, parseClientMessage } from '../../server/room';
+import {
+  CLAIM_BURST, CLAIM_MAX_OFFSET_M, CLAIMS_PER_SECOND, CRASH_SPEED_FRAMES, MAX_CLAIMS_PER_DRIVER, MAX_RESULT_SPEED,
+  RUN_GAP_MS, SAVE_COALESCE_MS, parseClientMessage,
+} from '../../server/room';
 import { ejectSeed } from '../../src/game/eject';
 import {
   CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, DRIVER_GRACE_MS, MAX_CLAIMS_PER_RUN, MAX_TRAFFIC_ID, SEAT_HOLD_MS,
@@ -12,8 +15,9 @@ import { Harness, Sock, expectClosed } from './harness';
 
 // ------------------------------------------------------------------ helpers
 
+/** A body at world z 100, where most tests drive their cars (claims must be near the claimer's car). */
 const BODY: BodyState = {
-  px: 1.5, py: 0.6, pz: 250, qx: 0, qy: 0.1, qz: 0, qw: 0.995, vx: 0.5, vy: 0, vz: 30, wx: 0, wy: 0.2, wz: 0,
+  px: 1.5, py: 0.6, pz: 100, qx: 0, qy: 0.1, qz: 0, qw: 0.995, vx: 0.5, vy: 0, vz: 30, wx: 0, wy: 0.2, wz: 0,
 };
 const CRASH: CrashReport = { ...BODY, dx: 0, dy: 0, dz: 1 };
 
@@ -35,14 +39,24 @@ function readyAll(h: Harness, socks: Sock[]): void {
   for (const s of socks) h.send(s, { t: 'ready', ready: true });
 }
 
-/** A car-state frame at world z `zMetres` (centimetres in bytes 13..16, little-endian i32). */
-function carFrame(zMetres: number): ArrayBuffer {
+/**
+ * A car-state frame at world z `zMetres`, with the position x, y and the velocity of BODY (so a crash
+ * report of BODY's x, y and velocity at that z is plausible). Layout in protocol.ts.
+ */
+function carFrame(zMetres: number, v: readonly [number, number, number] = [BODY.vx, BODY.vy, BODY.vz]): ArrayBuffer {
   const b = new Uint8Array(CAR_STATE_BYTES);
+  const dv = new DataView(b.buffer);
   b[0] = CAR_STATE_TYPE;
-  for (let i = 6; i < CAR_STATE_BYTES; i++) b[i] = i;
-  new DataView(b.buffer).setInt32(13, Math.round(zMetres * 100), true);
+  b[5] = 6; // a spoofed playerId: the room overwrites it
+  dv.setInt32(9, Math.round(BODY.px * 100), true);
+  dv.setInt32(13, Math.round(zMetres * 100), true);
+  dv.setInt16(17, Math.round(BODY.py * 100), true);
+  for (let i = 0; i < 3; i++) dv.setInt16(23 + 2 * i, Math.round(v[i] * 100), true);
   return b.buffer;
 }
+
+/** CRASH at world z `z` (where the car's frames put it). */
+const crashAt = (z: number, over: Partial<CrashReport> = {}): CrashReport => ({ ...CRASH, pz: z, ...over });
 
 /** Advances time in CAR_STATE_HZ steps; each [sock, z] sends a car-state frame at that z every step. */
 function driveAt(h: Harness, ms: number, cars: [Sock, number][]): void {
@@ -97,7 +111,7 @@ describe('abuse: crash and claim message validation', () => {
     ['a state without qw', crash(3000, without(CRASH, 'qw'))],
     ['a body state with no impact direction', crash(3000, BODY)],
     ['a NaN position (sent as null)', crash(3000, { ...CRASH, px: NaN })],
-    ['an infinite position', rawCrash(crashJson.replace('"pz":250', '"pz":1e999'))],
+    ['an infinite position', rawCrash(crashJson.replace('"pz":100', '"pz":1e999'))],
     ['a string position', crash(3000, { ...CRASH, py: '0.6' })],
     ['a boolean velocity', crash(3000, { ...CRASH, vz: true })],
     ['a position beyond 1e7 m', crash(3000, { ...CRASH, pz: 1e7 + 1 })],
@@ -257,19 +271,21 @@ describe('abuse: who may crash, and when', () => {
   });
 
   it.each([
-    ['-1', (_t: number) => -1],
-    ['-0.6 (rounds to -1)', (_t: number) => -0.6],
-    ['now - t0 + 2001', (t: number) => t + 2001],
-    ['2^53', (_t: number) => 2 ** 53],
-    ['1e300', (_t: number) => 1e300],
-  ])('ignored with a run time of %s', (_what, at) => {
+    ['-1', (_t: number) => -1, (_t: number) => 0],
+    ['-0.6 (rounds to -1)', (_t: number) => -0.6, (_t: number) => 0],
+    ['now - t0 + 2001', (t: number) => t + 2001, (t: number) => t + 2000],
+    ['2^53', (_t: number) => 2 ** 53, (t: number) => t + 2000],
+    ['1e300', (_t: number) => 1e300, (t: number) => t + 2000],
+  ])('a run time of %s is clamped into the window, not ignored: the driver did crash', (_what, at, want) => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
+    const seed = h.room.snapshot()?.run?.seed ?? -1;
     h.toT0();
     driveAt(h, 3000, [[a, 100], [b, 100]]);
-    h.send(a, crash(at(runMs(h))));
-    noCrash(a, b);
-    expect(h.player(0)?.status).toBe('driving');
+    const now = runMs(h);
+    h.send(a, crash(at(now), crashAt(100)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0, runMs: want(now), seed: ejectSeed(seed, 0, want(now)) });
+    expect(h.player(0)?.status).toBe('out');
   });
 
   it('accepts the edges of the run-time window: 0, and now - t0 + 2000', () => {
@@ -325,6 +341,175 @@ describe('abuse: who may crash, and when', () => {
   });
 });
 
+// ------------------------------------------------------------------ abuse: a crash must not get lost
+
+describe('a crash report is never lost to the control bucket', () => {
+  it('a drained control bucket (pings, claims, hazards) still lets the crash through', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    for (let i = 0; i < 5; i++) h.send(a, claim(i, runMs(h)));
+    for (let i = 0; i < 4; i++) h.send(a, { t: 'hazards', on: i % 2 === 0 });
+    for (let i = 0; i < 15; i++) h.send(a, { t: 'ping', t1: i });
+    a.clear();
+    h.send(a, { t: 'ping', t1: 99 });
+    expect(a.all('pong')).toHaveLength(0); // the bucket is empty: other controls are dropped
+    h.send(a, crash(runMs(h), crashAt(100)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0 });
+    expect(h.player(0)?.status).toBe('out');
+    expect(a.closed).toBeNull();
+  });
+
+  it('a driver who reconnects resends the crash behind hello, 8 pings and pause: it counts', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    h.drop(a); // the crash was sent while the link was down
+    const a2 = h.connect('p0'); // same clientId: the same slot
+    h.hello(a2);
+    for (let i = 0; i < 8; i++) h.send(a2, { t: 'ping', t1: i });
+    h.send(a2, { t: 'pause', paused: false });
+    for (let i = 0; i < 12; i++) h.send(a2, { t: 'ping', t1: i }); // and then some
+    h.send(a2, crash(runMs(h) - 500, crashAt(100)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0 });
+    expect(h.player(0)?.status).toBe('out');
+  });
+
+  it('over the rate, everything else is still dropped: other controls, a malformed or an oversized crash', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 100]]);
+    for (let i = 0; i < 20; i++) h.send(a, { t: 'ping', t1: i });
+    a.clear();
+    h.send(a, { t: 'hazards', on: true });
+    h.send(a, crash(runMs(h), { ...CRASH, qw: 0, qy: 0 })); // malformed: dropped without a reply
+    h.send(a, crash(runMs(h), { ...crashAt(100), pad: 'x'.repeat(1100) })); // oversized: dropped
+    expect(a.sent).toHaveLength(0);
+    expect(a.closed).toBeNull();
+    expect(h.player(0)).toMatchObject({ status: 'driving', hazards: false });
+    noCrash(b);
+  });
+
+  it('the last driver\'s crash with an out-of-window run time still ends the run', () => {
+    const h = new Harness();
+    const [a] = h.startRun(1);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100]]);
+    h.send(a, crash(1e300, crashAt(100)));
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+    expect(h.room.snapshot()?.results).toEqual([expect.objectContaining({ id: 0, outcome: 'crashed', distance: 80 })]);
+  });
+});
+
+// ------------------------------------------------------------------ abuse: crash plausibility
+
+describe('abuse: a crash report is checked against the car\'s last relayed frame', () => {
+  type V = [number, number, number];
+  /**
+   * Drives a at z 500 (3 s at velocity v, then one frame per entry of `then`) and b, then a reports
+   * `state`; returns the state in the event everyone got.
+   */
+  function report(state: CrashReport, v?: V, then: V[] = []): CrashReport | undefined {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    for (let i = 0; i < 60 + then.length; i++) {
+      h.advance(50);
+      h.room.message(a, carFrame(500, i < 60 ? v : then[i - 60]));
+      h.room.message(b, carFrame(500));
+      h.sync();
+    }
+    h.send(a, crash(runMs(h), state));
+    expect(h.player(0)?.status).toBe('out'); // the crash always counts
+    const ev = b.last('event');
+    expect(a.last('event')).toEqual(ev);
+    return ev?.kind === 'crash' ? ev.state : undefined;
+  }
+
+  const AT_FRAME = { px: BODY.px, py: BODY.py, pz: 500 };
+
+  it.each([
+    ['at the frame', crashAt(500)],
+    ['29 m ahead', crashAt(529)],
+    ['21 m left and 21 m back (29.7 m)', crashAt(479, { px: BODY.px + 21 })],
+    ['29 m up', crashAt(500, { py: BODY.py + 29 })],
+    ['25 m/s faster than the frame', crashAt(500, { vz: BODY.vz + 25 })],
+    ['25 m/s slower than the frame', crashAt(500, { vz: BODY.vz - 25 })],
+  ])('a plausible report (%s) is relayed as sent', (_what, state) => {
+    expect(report(state)).toEqual(state);
+  });
+
+  it.each([
+    ['31 m ahead', crashAt(531)],
+    ['far away', crashAt(-9e6, { px: 9e6 })],
+    ['22 m left and 22 m back (31.1 m)', crashAt(478, { px: BODY.px + 22 })],
+    ['31 m up (ragdolls in the sky)', crashAt(500, { py: BODY.py + 31 })],
+  ])('a report %s keeps the crash but takes the frame\'s position', (_what, state) => {
+    expect(report(state)).toEqual({ ...state, ...AT_FRAME });
+  });
+
+  it.each([
+    ['26 m/s faster', crashAt(500, { vz: BODY.vz + 26 })],
+    ['the speed limit sideways', crashAt(500, { vx: 150, vz: 0 })],
+    ['standing still while the car does 30 m/s', crashAt(500, { vx: 0, vy: 0, vz: 0 })],
+  ])('a report %s keeps the crash but takes the frame\'s velocity', (_what, state) => {
+    expect(report(state)).toEqual({ ...state, vx: BODY.vx, vy: BODY.vy, vz: BODY.vz });
+  });
+
+  it('a report wrong in both takes both, and keeps its rotation, spin and impact direction', () => {
+    const state = crashAt(9000, { vy: 140, qx: 0.7071, qy: 0, qw: 0.7071, wz: -50, dx: 1, dz: 0 });
+    expect(report(state)).toEqual({ ...state, ...AT_FRAME, vx: BODY.vx, vy: BODY.vy, vz: BODY.vz });
+  });
+
+  it('the speed check uses the frame\'s own velocity (a car stopped against a wall)', () => {
+    expect(report(crashAt(500, { vx: 0, vy: 0, vz: 3 }), [0, 0, 0])).toEqual(crashAt(500, { vx: 0, vy: 0, vz: 3 }));
+    expect(report(crashAt(500), [0, 0, 0])).toEqual(crashAt(500, { vx: 0, vy: 0, vz: 0 }));
+  });
+
+  it('frames sent after the impact (already slowed) arrive before the crash report: the pre-impact speed is kept', () => {
+    // The detector reports the car from before the first contact but decides up to 100 ms later.
+    const pre = crashAt(500, { vx: 0, vy: 0, vz: 40 });
+    expect(report(pre, [0, 0, 40], [[0, 0, 12], [0, 0, 2]])).toEqual(pre);
+  });
+
+  it('hit from behind: frames after the impact are faster than the reported pre-impact speed, which is kept', () => {
+    const pre = crashAt(500, { vx: 0, vy: 0, vz: 8 });
+    expect(report(pre, [0, 0, 8], [[0, 0, 36], [0, 0, 41]])).toEqual(pre);
+  });
+
+  it(`the range covers only the last ${CRASH_SPEED_FRAMES} frames (~0.5 s): a car stopped longer reports no 40 m/s`, () => {
+    const stopped: V[] = Array.from({ length: CRASH_SPEED_FRAMES }, () => [0, 0, 1]);
+    const state = crashAt(500, { vx: 0, vy: 0, vz: 40 });
+    expect(report(state, [0, 0, 40], stopped)).toEqual({ ...state, vz: 1 });
+    expect(report(state, [0, 0, 40], stopped.slice(1))).toEqual(state); // one 40 m/s frame still in range
+  });
+
+  it('a 150 m/s report is still replaced when every recent frame says 30', () => {
+    const state = crashAt(500, { vx: 0, vy: 0, vz: 150 });
+    expect(report(state, [0, 0, 30], [[0, 0, 31], [0, 0, 29]])).toEqual({ ...state, vz: 29 });
+  });
+
+  it('a hostile frame\'s velocity (i16: up to 327 m/s) is clamped to the report bounds when it replaces the report\'s', () => {
+    expect(report(crashAt(500), [-327.68, 327.67, 0])).toEqual(crashAt(500, { vx: -150, vy: 150, vz: 0 }));
+  });
+
+  it('no frame of this run to check against: the crash is ignored until one arrives', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[b, 100]]);
+    h.send(a, crash(runMs(h), crashAt(20)));
+    noCrash(a, b);
+    expect(h.player(0)?.status).toBe('driving');
+    driveAt(h, 50, [[a, 30], [b, 100]]);
+    h.send(a, crash(runMs(h), crashAt(20)));
+    expect(b.last('event')).toMatchObject({ kind: 'crash', car: 0, state: crashAt(20) });
+  });
+});
+
 // ------------------------------------------------------------------ crash
 
 describe('crash', () => {
@@ -341,9 +526,9 @@ describe('crash', () => {
     driveAt(h, 4000, [[a, 150], [b, 140]]);
     for (const s of [a, b, c, d, e]) s.clear();
     const at = runMs(h) - 40;
-    h.send(a, crash(at, { ...CRASH, extra: 'dropped' }));
+    h.send(a, crash(at, { ...crashAt(140), extra: 'dropped' })); // 10 m behind the last frame: plausible
     const ev = {
-      t: 'event', kind: 'crash', car: 0, at: h.t, runMs: at, state: CRASH, seed: ejectSeed(run.seed, 0, at),
+      t: 'event', kind: 'crash', car: 0, at: h.t, runMs: at, state: crashAt(140), seed: ejectSeed(run.seed, 0, at),
       occupants: [0, 3, 2], seats: [0, 1, 3],
     };
     for (const s of [a, b, c, d, e]) {
@@ -501,19 +686,20 @@ describe('abuse: claims', () => {
     expect(a.closed).toBeNull();
   });
 
-  it(`8 claims a second for 10 s: throttled to about ${CLAIMS_PER_SECOND} a second, never closed`, () => {
+  it(`8 claims a second for 4 s: throttled to about ${CLAIMS_PER_SECOND} a second, never closed`, () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     h.toT0();
     driveAt(h, 3000, [[a, 100], [b, 100]]);
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 32; i++) {
       driveAt(h, 100, [[a, 100], [b, 100]]); // whole 50 ms steps only
       h.advance(25);
       h.send(a, claim(i, runMs(h)));
     }
     const n = claimEvents(b).length;
-    expect(n).toBeGreaterThanOrEqual(CLAIMS_PER_SECOND * 10);
-    expect(n).toBeLessThanOrEqual(CLAIM_BURST + CLAIMS_PER_SECOND * 10 + 1);
+    expect(n).toBeLessThan(MAX_CLAIMS_PER_DRIVER); // the rate limits here, not the budget
+    expect(n).toBeGreaterThanOrEqual(CLAIMS_PER_SECOND * 4);
+    expect(n).toBeLessThanOrEqual(CLAIM_BURST + CLAIMS_PER_SECOND * 4 + 1);
     expect(a.closed).toBeNull();
   });
 
@@ -532,30 +718,69 @@ describe('abuse: claims', () => {
     expect(b.closed).toBeNull();
   });
 
-  it(`at most ${MAX_CLAIMS_PER_RUN} claims a run; later ids are ignored; the next run starts afresh`, () => {
+  it(`at most ${MAX_CLAIMS_PER_DRIVER} claims per driver per run: one player cannot use up the room's`, () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     h.toT0();
     driveAt(h, 3000, [[a, 100], [b, 100]]);
-    let id = 0;
-    while (id < 300) {
+    for (let i = 0; i < 45; i++) {
       driveAt(h, 250, [[a, 100], [b, 100]]);
-      h.send(a, claim(id++, runMs(h)));
-      h.send(b, claim(id++, runMs(h)));
+      h.send(a, claim(i, runMs(h)));
     }
-    expect(claimEvents(a)).toHaveLength(MAX_CLAIMS_PER_RUN);
-    expect(claimEvents(b)).toHaveLength(MAX_CLAIMS_PER_RUN);
-    expect(claimEvents(b).map((e) => e.id)).toEqual(Array.from({ length: MAX_CLAIMS_PER_RUN }, (_, i) => i));
+    expect(claimEvents(b).map((e) => e.id)).toEqual(Array.from({ length: MAX_CLAIMS_PER_DRIVER }, (_, i) => i));
+    h.send(b, claim(1000, runMs(h))); // the other driver still can
+    expect(claimEvents(a).at(-1)).toMatchObject({ id: 1000, by: 1 });
     expect(a.closed).toBeNull();
-    // A restart: a new run, the same ids claimable again.
+  });
+
+  it(`8 drivers at their budget fill the room's ${MAX_CLAIMS_PER_RUN} exactly; later ids are ignored; the next run starts afresh`, () => {
+    const h = new Harness();
+    const socks = h.startRun(8);
+    h.toT0();
+    const all = socks.map((s): [Sock, number] => [s, 100]);
+    driveAt(h, 3000, all);
+    let id = 0;
+    for (let round = 0; round < MAX_CLAIMS_PER_DRIVER + 3; round++) {
+      driveAt(h, 250, all);
+      for (const s of socks) h.send(s, claim(id++, runMs(h)));
+    }
+    expect(claimEvents(socks[0])).toHaveLength(MAX_CLAIMS_PER_RUN);
+    for (let i = 0; i < 8; i++) {
+      expect(claimEvents(socks[0]).filter((e) => e.by === i)).toHaveLength(MAX_CLAIMS_PER_DRIVER);
+    }
+    // A restart: a new run, the same ids claimable again, the budgets full again.
     h.toRestartable();
-    for (const s of [a, b]) h.send(s, { t: 'restart', press: true });
+    for (const s of socks) h.send(s, { t: 'restart', press: true });
     expect(h.room.snapshot()?.run?.runId).toBe(2);
     h.toT0();
-    driveAt(h, 1000, [[a, 100], [b, 100]]);
-    a.clear();
-    h.send(b, claim(0, runMs(h)));
-    expect(claimEvents(a)).toEqual([expect.objectContaining({ id: 0, by: 1 })]);
+    driveAt(h, 1000, all);
+    socks[0].clear();
+    h.send(socks[1], claim(0, runMs(h)));
+    expect(claimEvents(socks[0])).toEqual([expect.objectContaining({ id: 0, by: 1 })]);
+  });
+
+  it(`a claimed car more than ${CLAIM_MAX_OFFSET_M} m (horizontally) from the claimer's last frame is ignored; the id stays claimable`, () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[a, 100], [b, 300]]);
+    h.send(a, claim(7, runMs(h), { ...BODY, pz: 161 }));
+    h.send(a, claim(7, runMs(h), { ...BODY, px: BODY.px + 45, pz: 140 })); // 60.2 m
+    h.send(a, claim(7, runMs(h), { ...BODY, pz: 1e6 }));
+    expect(claimEvents(b)).toHaveLength(0);
+    h.send(a, claim(7, runMs(h), { ...BODY, pz: 159, py: 40 })); // height is not checked
+    expect(claimEvents(b)).toEqual([expect.objectContaining({ id: 7, by: 0 })]);
+    h.send(b, claim(8, runMs(h), { ...BODY, pz: 300 })); // near its own car
+    expect(claimEvents(a).at(-1)).toMatchObject({ id: 8, by: 1 });
+  });
+
+  it('a driver with no frame this run cannot claim', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 3000, [[b, 100]]);
+    h.send(a, claim(7, runMs(h)));
+    expect(claimEvents(b)).toHaveLength(0);
   });
 });
 
@@ -580,6 +805,8 @@ describe('claims', () => {
   it('a paused driver can claim; claims during the countdown need a run time inside the window', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
+    h.room.message(a, carFrame(100)); // frames flow in the countdown too
+    h.sync();
     h.send(a, claim(1, 0)); // 3 s before run time 0: outside the window
     expect(claimEvents(b)).toHaveLength(0);
     h.toT0();
@@ -623,19 +850,30 @@ function rawZFrame(zCm: number): ArrayBuffer {
 }
 
 describe('abuse: results', () => {
-  it('a hostile z (i32 max / min) is clamped to 0..1e7 m: the snapshot stays valid for every client', () => {
+  it(`a hostile z (i32 max / min) gives at most ${MAX_RESULT_SPEED} m/s of run time and never below 0; the snapshot stays valid`, () => {
     const h = new Harness();
     const [a, b, c] = h.startRun(3);
     h.toT0();
     driveAt(h, 1000, [[a, 100], [b, 100], [c, 100]]);
-    h.room.message(a, rawZFrame(0x7fffffff));
+    h.room.message(a, rawZFrame(0x7fffffff)); // 21,475 km
     h.room.message(b, rawZFrame(-0x80000000));
     h.sync();
-    h.send(a, crash(runMs(h)));
+    h.send(a, crash(runMs(h), crashAt(100)));
     h.send(b, { t: 'leaveCar' });
     h.send(c, { t: 'leaveCar' }); // the harness checks every room update with the client's validator
     const r = h.room.snapshot()?.results ?? [];
-    expect(r.map((x) => [x.id, x.distance])).toEqual([[0, 1e7], [2, 80], [1, 0]]);
+    expect(r.map((x) => [x.id, x.distance, x.timeMs])).toEqual([[0, 100, 1000], [2, 80, 1000], [1, 0, 1000]]);
+  });
+
+  it(`a spoofed far z is capped at ${MAX_RESULT_SPEED} m/s of the driver's run time`, () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 2000, [[a, 20 + 100_000], [b, 20 + 150]]); // a claims 100 km in 2 s
+    h.send(a, { t: 'leaveCar' });
+    driveAt(h, 1000, [[b, 20 + 250]]);
+    h.send(b, { t: 'leaveCar' });
+    expect(h.room.snapshot()?.results?.map((x) => [x.id, x.distance])).toEqual([[1, 250], [0, 200]]);
   });
 
   it('a driver who never sent a frame, or one behind the spawn, has distance 0', () => {
@@ -685,7 +923,7 @@ describe('results', () => {
     const h = new Harness();
     const socks = h.startRun(5);
     h.toT0();
-    driveAt(h, 1000, socks.map((s, i): [Sock, number] => [s, [120, 220, 20, 15, 106][i]]));
+    driveAt(h, 3000, socks.map((s, i): [Sock, number] => [s, [120, 220, 20, 15, 106][i]]));
     for (const s of socks) h.send(s, { t: 'leaveCar' });
     expect(h.room.snapshot()?.results?.map((x) => [x.id, x.distance])).toEqual([
       [1, 200], [0, 100], [4, 100], [2, 0], [3, 0],
@@ -756,7 +994,7 @@ describe('results', () => {
     }
   });
 
-  it('results are saved with the coalesced run-end save and survive a wake; the next start saves them cleared', () => {
+  it('a run end with results is saved at once (one write); a wake right after keeps them; the next start saves them cleared', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     h.toT0();
@@ -764,43 +1002,66 @@ describe('results', () => {
     h.send(a, { t: 'leaveCar' });
     const w0 = h.writes;
     h.send(b, { t: 'leaveCar' });
-    expect(h.writes).toBe(w0); // coalesced, as in P3
+    expect(h.writes).toBe(w0 + 1); // at once: players are reading the results
     const results = h.room.snapshot()?.results;
     expect(results).toHaveLength(2);
-    h.advance(SAVE_COALESCE_MS);
-    h.send(a, { t: 'ping', t1: 0 });
-    expect(h.writes).toBe(w0 + 1);
+    expect(h.stored?.phase).toBe('lobby');
     expect(h.stored?.results).toEqual(results);
     h.hibernate([a, b]);
     expect(h.room.snapshot()?.results).toEqual(results);
     h.send(a, { t: 'ping', t1: 0 });
+    expect(h.room.snapshot()?.results).toEqual(results);
+    h.advance(RUN_GAP_MS);
     readyAll(h, [a, b]);
     expect(h.room.snapshot()?.phase).toBe('running');
     expect(h.stored?.results).toBeNull();
     expect(h.stored?.outcomes).toEqual(new Array(8).fill(null));
   });
 
-  it('a wake before the run-end save returns to the lobby without results (lost, never wrong)', () => {
+  it('a driver lost to the grace rule after a wake keeps the distance: the z is saved with the disconnect', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     h.toT0();
-    driveAt(h, 3000, [[a, 120], [b, 220]]);
-    h.send(a, { t: 'leaveCar' });
+    driveAt(h, SAVE_COALESCE_MS + 1000, [[a, 420], [b, 520]]); // past the joins' connection-save window
+    const w0 = h.writes;
+    h.drop(a);
+    expect(h.writes).toBe(w0 + 1); // the disconnect saves at once (first connection change in the window)
+    expect(h.stored?.players[0]?.lastZ).toBe(42_000);
+    h.hibernate([b]); // the frames in memory are gone
+    driveAt(h, DRIVER_GRACE_MS, [[b, 620]]);
+    expect(h.player(0)?.status).toBe('out');
     h.send(b, { t: 'leaveCar' });
-    expect(h.stored?.phase).toBe('running');
-    h.hibernate([a, b]);
-    expect(h.room.snapshot()?.phase).toBe('lobby');
-    expect(h.room.snapshot()?.results).toBeUndefined();
+    expect(h.room.snapshot()?.results?.map((x) => [x.id, x.outcome, x.distance])).toEqual([
+      [1, 'left', 600], [0, 'lost', 400],
+    ]);
   });
 
-  it('a room saved by an older build (no outcomes, no results) upgrades on load and still gives results', () => {
+  it('a hidden-tab driver lost after a wake keeps the distance: the z rides on the pause\'s save', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     h.toT0();
-    driveAt(h, 1000, [[a, 120], [b, 220]]);
+    driveAt(h, 3000, [[a, 320], [b, 520]]);
+    h.send(a, { t: 'pause', paused: true }); // 6 s after the start's save
+    driveAt(h, 14_500, [[b, 520]]); // b's frames flush the coalesced pause, before the grace runs out
+    expect(h.player(0)?.status).toBe('paused');
+    expect(h.stored?.players[0]?.lastZ).toBe(32_000);
+    h.hibernate([a, b]);
+    driveAt(h, DRIVER_GRACE_MS, [[b, 520]]);
+    expect(h.player(0)?.status).toBe('out');
+    h.send(b, { t: 'leaveCar' });
+    expect(h.room.snapshot()?.results?.find((x) => x.id === 0)).toMatchObject({ outcome: 'lost', distance: 300 });
+    expect(h.stored?.players[0]?.lastZ).toBeNull(); // cleared once used
+  });
+
+  it('a room saved by an older build (no outcomes, no results, no lastZ) upgrades on load and still gives results', () => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    driveAt(h, 2000, [[a, 120], [b, 220]]);
     const old = h.stored as unknown as Record<string, unknown>;
     delete old.outcomes;
     delete old.results;
+    for (const p of h.stored?.players ?? []) if (p) delete (p as unknown as Record<string, unknown>).lastZ;
     h.hibernate([a, b]);
     driveAt(h, 1000, [[a, 130], [b, 230]]);
     h.send(a, { t: 'leaveCar' });
@@ -841,10 +1102,12 @@ describe('write bounds: crash and claim traffic', () => {
     h.toT0();
     for (let i = 0; i < 200; i++) {
       driveAt(h, 300, i < 100 ? [[a, 100 + i], [b, 100 + i]] : [[b, 100 + i]]);
-      if (i === 100) h.send(a, spam ? crash(runMs(h)) : { t: 'leaveCar' });
+      if (i === 100) h.send(a, spam ? crash(runMs(h), crashAt(100 + i)) : { t: 'leaveCar' });
       if (!spam) continue;
-      h.send(b, claim(i, runMs(h))); // valid claims, under the rate (with the duplicates)
-      if (i % 4 === 0) h.send(b, claim(i, runMs(h))); // a duplicate
+      const near = { ...BODY, pz: 100 + i }; // by b's car
+      h.send(b, claim(i, runMs(h), near)); // valid claims, under the rate (with the duplicates)
+      if (i % 4 === 0) h.send(b, claim(i, runMs(h), near)); // a duplicate
+      h.send(b, claim(5000 + i, runMs(h), { ...near, pz: 1e6 })); // far from b's car: ignored
       h.send(c, crash(runMs(h))); // a spectator's crash: ignored
       h.send(c, claim(1000 + i, runMs(h))); // a spectator's claim: ignored
       if (i % 10 === 0) h.send(a, crash(runMs(h), { ...CRASH, qw: 0, qy: 0 })); // malformed
@@ -859,8 +1122,9 @@ describe('write bounds: crash and claim traffic', () => {
   it('a crash instead of leaveCar, plus claims, duplicates, ignored and malformed messages: same writes and alarms', () => {
     const plain = scenario(false);
     const spam = scenario(true);
-    expect(spam.claims).toBe(200);
+    expect(spam.claims).toBe(MAX_CLAIMS_PER_DRIVER); // b's budget
     expect({ writes: spam.writes, alarms: spam.alarms }).toEqual({ writes: plain.writes, alarms: plain.alarms });
-    expect(plain.writes).toBeLessThanOrEqual(6); // create, joins, start, the coalesced outs and run end
+    // create, joins, start, the coalesced out, the run end with results (at once).
+    expect(plain.writes).toBeLessThanOrEqual(7);
   });
 });
