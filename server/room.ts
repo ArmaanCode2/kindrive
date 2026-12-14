@@ -13,9 +13,9 @@
 // out, the passengers spectate), traffic claims (the first claim per traffic id per run wins), and
 // run results (distance, time and outcome of every driver of the run, in the snapshot after it ends).
 import {
-  AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
+  AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
-  MAX_PLAYERS, MAX_REPORTED_COORD, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
+  MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
   SEAT_HOLD_MS, START_DELAY_MS, isBodyState, isBuild, isClientId, isCrashReport, pickBodyState, pickCrashReport,
   sanitizeNickname, spawnSlot,
 } from '../src/net/protocol';
@@ -27,12 +27,18 @@ import { ejectSeed } from '../src/game/eject';
 
 // ---------------------------------------------------------------- server-side policy (not in the protocol)
 
-/** A socket that has not sent a valid hello by then is closed (BAD_MESSAGE). */
-export const HELLO_TIMEOUT_MS = 10_000;
+/** A socket that has not sent a valid hello by then is closed (BAD_MESSAGE). A client says hello on open. */
+export const HELLO_TIMEOUT_MS = 5_000;
 /** A room with no seats (held or live) and no sockets is deleted after this long. */
 export const EMPTY_ROOM_TTL_MS = 15 * 60_000;
 /** Open sockets per room, helloed or not (8 players plus reconnects in flight). */
 export const MAX_SOCKETS = 2 * MAX_PLAYERS;
+/**
+ * Sockets without a hello yet, per room. A new socket over the cap evicts the oldest of them (closed
+ * with RECONNECT_CLOSE_CODE: an honest client retries), so silent sockets can never fill MAX_SOCKETS
+ * and lock out a seated player's reconnect or a newcomer (helloed sockets are at most one per slot).
+ */
+export const MAX_PENDING_SOCKETS = 4;
 /** Token-bucket sizes. Controls allow 2x the rate so a reconnect (hello, 8 pings, ready, pause) fits. */
 export const CONTROL_BURST = 2 * MAX_CONTROLS_PER_SECOND;
 export const CAR_STATE_BURST = MAX_CAR_STATES_PER_SECOND;
@@ -60,17 +66,18 @@ const STATE_ABUSE_DROPS = 2;
 /**
  * Storage budget: every save and every setAlarm is a billed SQLite row write (Workers Free: 100,000 a
  * day per account). Saved at once: room creation, run start, seat and connection changes, out by the
- * grace rule, away, emptiness. Coalesced into at most one save per SAVE_COALESCE_MS (flushed by a
- * later event; held while a run start is scheduled, whose save carries them): pauses and resumes from
- * `pause` or driver silence, away cleared, role and seat changes, leaving the car, a crash (P4), the
- * run end (with its results). Each coalesced change survives a hibernation through the socket
- * attachments (free, kept with the sockets): hidden + hiddenSince, the last-heard time, away, role and
- * seat, and the id of the last run that ended (a wake that finds that run still running in storage
- * returns the room to the lobby, without results). Ready, restart and hidden live in the attachment
- * too and never cause a save. A change to a disconnected player (a passenger freed by their driver)
- * has no attachment and is saved at once. A driver's outcome rides along with the save of their out
- * (no save of its own). Hazards, horns, head frames, the last car frames, crash events and claims are
- * never saved.
+ * grace rule, away, emptiness, and (P4) a run end with results (players read them; at most one per
+ * RUN_GAP_MS, so a run loop costs about 18 writes a minute instead of 12). Coalesced into at most one
+ * save per SAVE_COALESCE_MS (flushed by a later event; held while a run start is scheduled, whose save
+ * carries them): pauses and resumes from `pause` or driver silence, away cleared, role and seat
+ * changes, leaving the car, a crash (P4), a run end without results. Each coalesced change survives a
+ * hibernation through the socket attachments (free, kept with the sockets): hidden + hiddenSince, the
+ * last-heard time, away, role and seat, and the id of the last run that ended (a wake that finds that
+ * run still running in storage returns the room to the lobby). Ready, restart and hidden live in the
+ * attachment too and never cause a save. A change to a disconnected player (a passenger freed by their
+ * driver) has no attachment and is saved at once. A driver's outcome, and the car's last z when its
+ * frames stop (disconnect, hidden tab), ride along with the save of that change (no save of their
+ * own). Hazards, horns, head frames, the last car frames, crash events and claims are never saved.
  */
 export const SAVE_COALESCE_MS = 20_000;
 /**
@@ -110,11 +117,38 @@ export const MAX_EVENT_RUN_MS = 1e9;
 export const CLAIMS_PER_SECOND = 5;
 export const CLAIM_BURST = 5;
 const CLAIM_ABUSE_DROPS = 4;
+/** Accepted claims per driver per run: one player cannot use up the room's MAX_CLAIMS_PER_RUN. */
+export const MAX_CLAIMS_PER_DRIVER = 32;
+/** A claimed car's state must be this close (m, horizontally) to the claimer's last relayed frame. */
+export const CLAIM_MAX_OFFSET_M = 60;
 /** Result bounds (the client's validator rejects a snapshot with anything outside them). */
 export const MAX_RESULT_DISTANCE = MAX_REPORTED_COORD;
 export const MAX_RESULT_TIME_MS = 1e9;
-/** Byte offset of the world z (i32, centimetres, little-endian) in a car-state frame (layout in protocol.ts). */
+/** A result's distance is at most its time x this (m/s): a spoofed frame z cannot post 10,000 km. */
+export const MAX_RESULT_SPEED = 100;
+/**
+ * P4 crash plausibility, against the car's last relayed frame (sent at most a frame period before the
+ * report; the client stops relaying once out): a reported position further than this (m) from the
+ * frame's, horizontally or vertically, is replaced by the frame's.
+ */
+export const CRASH_MAX_OFFSET_M = 30;
+/**
+ * A reported speed (the car just before the impact) more than this (m/s) outside the range of the
+ * car's frame speeds over the last CRASH_SPEED_FRAMES frames is replaced by the newest frame's
+ * velocity: no 150 m/s launch from a car the others saw at 30.
+ */
+export const CRASH_SPEED_MARGIN = 25;
+/**
+ * Frames whose speeds bound a crash report (~0.5 s at CAR_STATE_HZ). Not just the newest: the
+ * detector reports the state from before the first contact but decides up to 100 ms later, so frames
+ * sent in between already carry the slowed (or, hit from behind, the sped-up) car.
+ */
+export const CRASH_SPEED_FRAMES = Math.round(0.5 * CAR_STATE_HZ);
+/** Byte offsets in a car-state frame (little-endian; layout in protocol.ts): x and z i32 cm, y i16 cm, velocity 3x i16 cm/s. */
+const CAR_X_AT = 9;
 const CAR_Z_AT = 13;
+const CAR_Y_AT = 17;
+const CAR_V_AT = 23;
 
 const STATE_VERSION = 1;
 /** How often a driver's last-heard time is copied into its socket attachment (survives a wake). */
@@ -173,6 +207,12 @@ export interface PlayerRecord {
   standRole: PlayerRole;
   /** Seat of the standing role (standRole 'passenger' only). */
   standSeat: SeatRef | null;
+  /**
+   * P4: world z (cm) of the car's last relayed frame, kept when a driver's frames stop (disconnect or
+   * hidden tab) so the result's distance survives a wake (the frames themselves live in memory only).
+   * Null when not paused with a frame this run.
+   */
+  lastZ: number | null;
 }
 
 export interface RoomState {
@@ -393,6 +433,11 @@ function readRolePair(role: unknown, seat: unknown, slot: number): { role: Playe
   return s !== null && s.car !== slot ? { role, seat: s } : null;
 }
 
+/** `v` limited to -lim..lim. */
+function clampAbs(v: number, lim: number): number {
+  return v > lim ? lim : v < -lim ? -lim : v;
+}
+
 function emptyOutcomes(): (RunResult | null)[] {
   return new Array<RunResult | null>(MAX_PLAYERS).fill(null);
 }
@@ -418,6 +463,7 @@ function upgradePlayer(p: PlayerRecord): PlayerRecord {
     p.standSeat = copySeat(p.seat);
   }
   p.standSeat ??= null;
+  if (typeof p.lastZ !== 'number' || !Number.isInteger(p.lastZ)) p.lastZ = null;
   return p;
 }
 
@@ -581,10 +627,19 @@ export class Room<S> {
   /** Per slot: 1 when lastCar holds a frame of the current run for a car still on the road. */
   private readonly hasLastCar = new Uint8Array(MAX_PLAYERS);
   /**
+   * P4, per slot, in memory only: the speeds (m/s) of the car's last CRASH_SPEED_FRAMES relayed frames
+   * (a ring, preallocated), for the crash plausibility check; reset with hasLastCar.
+   */
+  private readonly frameSpeeds = new Float64Array(MAX_PLAYERS * CRASH_SPEED_FRAMES);
+  private readonly speedNext = new Uint8Array(MAX_PLAYERS);
+  private readonly speedCount = new Uint8Array(MAX_PLAYERS);
+  /**
    * P4: traffic ids claimed this run (at most MAX_CLAIMS_PER_RUN). In memory only, never saved: a wake
    * forgets them, and a later claim for a forgotten id is relayed again.
    */
   private readonly claimed = new Set<number>();
+  /** P4, per slot: claims accepted from that driver this run (at most MAX_CLAIMS_PER_DRIVER). */
+  private readonly claimsBy = new Uint8Array(MAX_PLAYERS);
 
   /**
    * Loads the room from storage. After a hibernation wake, pass the open sockets with their
@@ -653,6 +708,7 @@ export class Room<S> {
   open(sock: S): void {
     this.begin();
     if (!this.bySock.has(sock)) {
+      if (this.state !== null) this.evictPending(MAX_PENDING_SOCKETS - 1); // room for this one
       if (this.state === null) this.refuse(sock, 'NOT_FOUND');
       else if (this.conns.length >= MAX_SOCKETS) this.refuse(sock, 'ROOM_FULL');
       else {
@@ -838,6 +894,26 @@ export class Room<S> {
     return c;
   }
 
+  /**
+   * Closes the oldest sockets without a hello until at most `keep` remain (RECONNECT_CLOSE_CODE: an
+   * honest client that was too slow retries). Helloed sockets are never touched.
+   */
+  private evictPending(keep: number): void {
+    for (let guard = 0; guard < MAX_SOCKETS; guard++) {
+      let pending = 0;
+      let oldest: Conn<S> | null = null;
+      for (let i = 0; i < this.conns.length; i++) {
+        const c = this.conns[i];
+        if (c.slot >= 0) continue;
+        pending++;
+        if (oldest === null || c.openedAt < oldest.openedAt) oldest = c;
+      }
+      if (pending <= keep || oldest === null) return;
+      this.removeConn(oldest);
+      this.deps.transport.close(oldest.sock, RECONNECT_CLOSE_CODE, 'reconnect');
+    }
+  }
+
   private removeConn(c: Conn<S>): void {
     const i = this.conns.indexOf(c);
     if (i >= 0) this.conns.splice(i, 1);
@@ -905,7 +981,7 @@ export class Room<S> {
     if (st === null) return;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
-      if (p !== null && p.connected && this.slotConn[i] === null) this.disconnectPlayer(p);
+      if (p !== null && p.connected && this.slotConn[i] === null) this.disconnectPlayer(i, p);
     }
     if (this.wokeToLobby) {
       this.wokeToLobby = false;
@@ -1018,12 +1094,12 @@ export class Room<S> {
     if (!bound || this.state === null) return;
     const p = this.state.players[c.slot];
     if (p !== null) {
-      this.disconnectPlayer(p);
+      this.disconnectPlayer(c.slot, p);
       this.settle();
     }
   }
 
-  private disconnectPlayer(p: PlayerRecord): void {
+  private disconnectPlayer(slot: number, p: PlayerRecord): void {
     p.connected = false;
     p.disconnectedAt = this.now;
     p.ready = false;
@@ -1032,6 +1108,7 @@ export class Room<S> {
       p.status = 'paused';
       p.pausedSince = this.now;
     }
+    if (p.status === 'paused') this.keepZ(slot, p);
     // The last socket leaving saves at once (no later event would flush it).
     this.touch(this.conns.length === 0 ? SAVE_NOW : this.connSave());
   }
@@ -1056,7 +1133,10 @@ export class Room<S> {
   private control(c: Conn<S>, text: string): void {
     const r = c.ctl.take(this.now);
     if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
-    if (r === TAKE_DROP) return;
+    // Beyond the rate a control is dropped, except a well-formed crash (P4): a lost one would leave the
+    // car on the road for everyone else, the driver never out, maybe the run never over. It still
+    // counts as a drop toward the abuse close, and the crash rule takes only one per run.
+    if (r === TAKE_DROP && !this.isCrashFrame(c, text)) return;
     if (tooBig(text)) return this.reject(c, 'BAD_MESSAGE');
     const parsed = parseClientMessage(text);
     if (c.slot < 0) {
@@ -1110,6 +1190,7 @@ export class Room<S> {
             // second): the attachment's hidden + hiddenSince rebuild the pause after a wake.
             p.status = 'paused';
             p.pausedSince = this.now;
+            this.keepZ(c.slot, p); // rides on that save
             this.touch(SAVE_SOON);
           } else {
             this.touch(SAVE_NONE); // the away clock lives in the attachment
@@ -1128,6 +1209,16 @@ export class Room<S> {
         }
         return;
     }
+  }
+
+  /**
+   * A control frame over the rate that is a well-formed crash from a helloed socket (not oversized).
+   * The substring test keeps a flood of other dropped frames from being parsed.
+   */
+  private isCrashFrame(c: Conn<S>, text: string): boolean {
+    if (c.slot < 0 || tooBig(text) || !text.includes('"crash"')) return false;
+    const parsed = parseClientMessage(text);
+    return parsed.ok && parsed.msg.t === 'crash';
   }
 
   /** Takes a token from the tight state-change bucket. False if dropped (or the socket was closed). */
@@ -1251,25 +1342,33 @@ export class Room<S> {
    */
   private runTime(run: RunInfo, reported: number): number {
     const ms = Math.round(reported) + 0; // + 0: never -0
-    return ms >= 0 && ms <= this.now - run.t0 + RUN_TIME_LEAD_MS && ms <= MAX_EVENT_RUN_MS ? ms : -1;
+    return ms >= 0 && ms <= this.runTimeMax(run) ? ms : -1;
+  }
+
+  /** The latest run time a report may carry now: now - t0 + RUN_TIME_LEAD_MS, at most MAX_EVENT_RUN_MS. */
+  private runTimeMax(run: RunInfo): number {
+    return Math.min(this.now - run.t0 + RUN_TIME_LEAD_MS, MAX_EVENT_RUN_MS);
   }
 
   /**
    * P4: the sender's own car crashed. Accepted once per run from a driver on the road (driving or
-   * paused), from run time 0 on, with a run time inside the window of runTime(); anything else is a
-   * free no-op. Everyone (the crasher too) gets the event with the room's ejection seed and the
+   * paused), from run time 0 on, once the room has a frame of the car this run to check the report
+   * against; anything else is a free no-op. A run time outside 0..runTimeMax() is clamped into it, not
+   * ignored: the driver did crash. The report is checked against the car's last relayed frame
+   * (plausibleCrash). Everyone (the crasher too) gets the event with the room's ejection seed and the
    * occupants, driver first then passengers in seat order; then the driver goes out (outcome crashed,
-   * coalesced like leaveCar) and the passengers spectate. Not on the state-change bucket: going out
-   * already allows only one per run, and a dropped crash would leave the crasher's car driving for
-   * everyone else after its client ejected everyone in it.
+   * coalesced like leaveCar) and the passengers spectate. Never dropped by a rate bucket (see
+   * control()): going out already allows only one per run, and a lost crash would leave the car
+   * driving for everyone else after its client ejected everyone in it.
    */
   private crash(c: Conn<S>, st: RoomState, p: PlayerRecord, reported: number, state: CrashReport): void {
     const run = st.run;
     if (st.phase !== 'running' || run === null || this.now < run.t0) return;
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     if (st.outcomes[c.slot] !== null) return; // went out this run already
-    const ms = this.runTime(run, reported);
-    if (ms < 0) return;
+    if (this.hasLastCar[c.slot] === 0) return; // nothing to check the report against (silence ends the car)
+    const ms = Math.min(Math.max(Math.round(reported) + 0, 0), Math.max(this.runTimeMax(run), 0));
+    this.plausibleCrash(c.slot, state);
     // The occupants before going out frees the passengers. Seats are unique (checkSeats, roleRequest).
     const occupants = [c.slot];
     const seats = [0];
@@ -1295,11 +1394,52 @@ export class Room<S> {
   }
 
   /**
+   * P4: holds a crash report (the parser's own copy, changed in place) to the car's last relayed frame,
+   * so a hostile report cannot put the ragdolls far from the car everyone saw. A position more than
+   * CRASH_MAX_OFFSET_M from the frame's, horizontally or vertically, is replaced by the frame's; a
+   * speed more than CRASH_SPEED_MARGIN outside the range of the last CRASH_SPEED_FRAMES frame speeds,
+   * by the newest frame's velocity. Rotation, spin and impact direction are kept. No allocation:
+   * decodes the stored frame in place.
+   */
+  private plausibleCrash(slot: number, state: CrashReport): void {
+    const b = this.lastCar;
+    const o = slot * CAR_STATE_BYTES;
+    const i32 = (k: number) => b[o + k] | (b[o + k + 1] << 8) | (b[o + k + 2] << 16) | (b[o + k + 3] << 24);
+    const i16 = (k: number) => ((b[o + k] | (b[o + k + 1] << 8)) << 16) >> 16;
+    // A frame's values can exceed the report bounds (i32 cm, i16 cm/s): clamped, so the event still
+    // passes isCrashReport on every client.
+    const fx = clampAbs(i32(CAR_X_AT) / 100, MAX_REPORTED_COORD);
+    const fy = i16(CAR_Y_AT) / 100;
+    const fz = clampAbs(i32(CAR_Z_AT) / 100, MAX_REPORTED_COORD);
+    if (Math.hypot(state.px - fx, state.pz - fz) > CRASH_MAX_OFFSET_M || Math.abs(state.py - fy) > CRASH_MAX_OFFSET_M) {
+      state.px = fx;
+      state.py = fy;
+      state.pz = fz;
+    }
+    const fvx = clampAbs(i16(CAR_V_AT) / 100, MAX_REPORTED_SPEED);
+    const fvy = clampAbs(i16(CAR_V_AT + 2) / 100, MAX_REPORTED_SPEED);
+    const fvz = clampAbs(i16(CAR_V_AT + 4) / 100, MAX_REPORTED_SPEED);
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0, n = this.speedCount[slot], at = slot * CRASH_SPEED_FRAMES; i < n; i++) {
+      const s = this.frameSpeeds[at + i];
+      if (s < lo) lo = s;
+      if (s > hi) hi = s;
+    }
+    const speed = Math.hypot(state.vx, state.vy, state.vz);
+    if (!(speed >= lo - CRASH_SPEED_MARGIN && speed <= hi + CRASH_SPEED_MARGIN)) {
+      state.vx = fvx;
+      state.vy = fvy;
+      state.vz = fvz;
+    }
+  }
+
+  /**
    * P4: the sender's car hit scheduled traffic car `id`. Takes a claim token first (floods of any kind
    * are counted), then: from a driver on the road, with a run time inside runTime()'s window, the
-   * first claim for an id this run wins, at most MAX_CLAIMS_PER_RUN a run; anything else is ignored.
-   * Everyone (the claimer too) gets the event. Nothing visible in the snapshot changes and nothing is
-   * saved: no touch(), no attachment.
+   * first claim for an id this run wins, at most MAX_CLAIMS_PER_RUN a run and MAX_CLAIMS_PER_DRIVER
+   * per driver, for a car within CLAIM_MAX_OFFSET_M of the claimer's last relayed frame (none: no
+   * claim); anything else is ignored. Everyone (the claimer too) gets the event. Nothing visible in the
+   * snapshot changes and nothing is saved: no touch(), no attachment.
    */
   private claim(c: Conn<S>, st: RoomState, p: PlayerRecord, id: number, reported: number, state: BodyState): void {
     const r = c.claim.take(this.now);
@@ -1310,7 +1450,9 @@ export class Room<S> {
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     const ms = this.runTime(run, reported);
     if (ms < 0 || this.claimed.size >= MAX_CLAIMS_PER_RUN || this.claimed.has(id)) return;
+    if (this.claimsBy[c.slot] >= MAX_CLAIMS_PER_DRIVER || !this.nearCar(c.slot, state, CLAIM_MAX_OFFSET_M)) return;
     this.claimed.add(id);
+    this.claimsBy[c.slot]++;
     // `state` is the parser's copy: exactly the BodyState fields.
     this.broadcast(JSON.stringify({ t: 'event', kind: 'claim', id, by: c.slot, at: this.now, runMs: ms, state }));
   }
@@ -1361,6 +1503,7 @@ export class Room<S> {
    */
   private carGone(st: RoomState, slot: number, forGood: boolean): void {
     this.hasLastCar[slot] = 0;
+    this.speedCount[slot] = 0;
     this.hazards[slot] = false;
     this.freePassengers(st, slot, forGood);
   }
@@ -1376,6 +1519,7 @@ export class Room<S> {
     p.status = 'out';
     p.pausedSince = null;
     p.outSince = this.now;
+    p.lastZ = null;
     this.carGone(st, slot, false);
     this.touch(save);
   }
@@ -1386,16 +1530,30 @@ export class Room<S> {
    * clamped to what the client accepts: a hostile frame's z must not make every client reject the room.
    */
   private outcomeOf(run: RunInfo, slot: number, p: PlayerRecord, outcome: RunOutcome, at: number): RunResult {
-    let distance = 0;
-    if (this.hasLastCar[slot] === 1) {
-      const b = this.lastCar;
-      const o = slot * CAR_STATE_BYTES + CAR_Z_AT;
-      const zCm = b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24); // i32
-      const startCm = (RUN_START_Z + spawnSlot(slot).zOffset) * 100;
-      distance = Math.min(MAX_RESULT_DISTANCE, Math.max(0, zCm - startCm) / 100);
-    }
     const timeMs = Math.min(MAX_RESULT_TIME_MS, Math.max(0, Math.round(at - run.t0)));
+    let distance = 0;
+    // The frame in memory, else the z kept when the frames stopped (a wake loses the frames).
+    const zCm = this.hasLastCar[slot] === 1 ? this.frameZ(slot) : p.lastZ;
+    if (zCm !== null) {
+      const startCm = (RUN_START_Z + spawnSlot(slot).zOffset) * 100;
+      distance = Math.min(MAX_RESULT_DISTANCE, (timeMs / 1000) * MAX_RESULT_SPEED, Math.max(0, zCm - startCm) / 100);
+    }
     return { id: slot, nickname: p.nickname, distance, timeMs, outcome };
+  }
+
+  /** World z (cm, i32) of the slot's stored car frame. */
+  private frameZ(slot: number): number {
+    const b = this.lastCar;
+    const o = slot * CAR_STATE_BYTES + CAR_Z_AT;
+    return b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24);
+  }
+
+  /**
+   * A driver's frames stop (disconnect, hidden tab): keep the car's z in the record, saved with that
+   * change, so a result after a wake still has the distance. Kept as is when there is no frame now.
+   */
+  private keepZ(slot: number, p: PlayerRecord): void {
+    if (this.hasLastCar[slot] === 1) p.lastZ = this.frameZ(slot);
   }
 
   private hello(c: Conn<S>, msg: Extract<ClientMessage, { t: 'hello' }>): void {
@@ -1420,7 +1578,7 @@ export class Room<S> {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
         disconnectedAt: null, ready: false, restart: false, status: st.phase === 'running' ? 'waiting' : 'lobby',
         hidden: false, hiddenSince: null, pausedSince: null, outSince: null, activeAt: this.now, away: false,
-        role: 'driver', seat: null, standRole: 'driver', standSeat: null,
+        role: 'driver', seat: null, standRole: 'driver', standSeat: null, lastZ: null,
       };
     }
     if (st.build === null) st.build = msg.build;
@@ -1491,10 +1649,32 @@ export class Room<S> {
     // Kept for a later welcome: copied into preallocated memory, never into storage.
     this.lastCar.set(bytes, c.slot * CAR_STATE_BYTES);
     this.hasLastCar[c.slot] = 1;
+    this.recordSpeed(c.slot, bytes);
     for (let i = 0; i < this.conns.length; i++) {
       const o = this.conns[i];
       if (o !== c && o.slot >= 0) this.deps.transport.send(o.sock, buf);
     }
+  }
+
+  /** P4: whether `state` is within `range` m (horizontally) of the slot's last relayed frame this run. */
+  private nearCar(slot: number, state: BodyState, range: number): boolean {
+    if (this.hasLastCar[slot] === 0) return false;
+    const b = this.lastCar;
+    const o = slot * CAR_STATE_BYTES;
+    const x = (b[o + CAR_X_AT] | (b[o + CAR_X_AT + 1] << 8) | (b[o + CAR_X_AT + 2] << 16) | (b[o + CAR_X_AT + 3] << 24)) / 100;
+    const z = (b[o + CAR_Z_AT] | (b[o + CAR_Z_AT + 1] << 8) | (b[o + CAR_Z_AT + 2] << 16) | (b[o + CAR_Z_AT + 3] << 24)) / 100;
+    return Math.hypot(state.px - x, state.pz - z) <= range;
+  }
+
+  /** P4: a relayed frame's speed into the slot's ring (arithmetic on the bytes, no allocation). */
+  private recordSpeed(slot: number, b: Uint8Array): void {
+    const vx = ((b[CAR_V_AT] | (b[CAR_V_AT + 1] << 8)) << 16) >> 16;
+    const vy = ((b[CAR_V_AT + 2] | (b[CAR_V_AT + 3] << 8)) << 16) >> 16;
+    const vz = ((b[CAR_V_AT + 4] | (b[CAR_V_AT + 5] << 8)) << 16) >> 16;
+    const i = this.speedNext[slot];
+    this.frameSpeeds[slot * CRASH_SPEED_FRAMES + i] = Math.sqrt(vx * vx + vy * vy + vz * vz) / 100;
+    this.speedNext[slot] = i + 1 === CRASH_SPEED_FRAMES ? 0 : i + 1;
+    if (this.speedCount[slot] < CRASH_SPEED_FRAMES) this.speedCount[slot]++;
   }
 
   // -------------------------------------------------------------- rules
@@ -1687,6 +1867,7 @@ export class Room<S> {
       p.restart = false;
       p.outSince = null;
       p.pausedSince = null;
+      p.lastZ = null;
       p.role = p.standRole;
       p.seat = copySeat(p.standSeat);
       if (p.role !== 'driver') continue;
@@ -1720,7 +1901,9 @@ export class Room<S> {
     }
     this.hazards.fill(false);
     this.hasLastCar.fill(0);
+    this.speedCount.fill(0);
     this.claimed.clear();
+    this.claimsBy.fill(0);
     st.outcomes.fill(null);
     st.results = null;
     this.attachAll(st);
@@ -1734,8 +1917,10 @@ export class Room<S> {
   private toLobby(st: RoomState): void {
     st.results = this.buildResults(st);
     this.resetToLobby(st);
-    this.attachAll(st); // carries the ended-run id: the coalesced save survives a wake
-    this.touch(SAVE_SOON);
+    this.attachAll(st); // carries the ended-run id: a coalesced save survives a wake
+    // With results: saved at once, so a wake while everyone reads them keeps them (one write per run
+    // end, at most one per RUN_GAP_MS). Without (nobody drove): coalesced as before.
+    this.touch(st.results !== null ? SAVE_NOW : SAVE_SOON);
   }
 
   /**
@@ -1766,7 +1951,9 @@ export class Room<S> {
     st.run = null;
     this.hazards.fill(false);
     this.hasLastCar.fill(0);
+    this.speedCount.fill(0);
     this.claimed.clear();
+    this.claimsBy.fill(0);
     st.outcomes.fill(null);
     for (const p of st.players) {
       if (p === null) continue;
@@ -1777,6 +1964,7 @@ export class Room<S> {
       p.restart = false;
       p.pausedSince = null;
       p.outSince = null;
+      p.lastZ = null;
     }
   }
 
