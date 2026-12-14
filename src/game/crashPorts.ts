@@ -65,9 +65,7 @@ export class SimulationCrashApi implements CrashSim {
   ragdollCount(): number { return this.sim.snapshot.ragdollCount; }
   ragdoll(i: number): RagdollState { return this.sim.snapshot.ragdolls[i]; }
   ejectOccupants(crash: CrashReport, seed: number, seats: number[], own: boolean): readonly number[] {
-    void own;
-    // MERGE (B c8f1fee, ejectOccupants(crash, seed, seats, own = false, out?)): pass `own` as the 4th argument.
-    return this.sim.ejectOccupants(crash, seed, seats);
+    return this.sim.ejectOccupants(crash, seed, seats, own);
   }
   releaseRagdoll(id: number): void { this.sim.releaseRagdoll(id); }
   setRagdollCap(n: number): void { this.sim.setRagdollCap(n); }
