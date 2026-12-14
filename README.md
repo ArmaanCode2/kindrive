@@ -13,8 +13,8 @@ The game is being built in phases. Each phase ends with something you can play.
 | 1 | Solo driving in traffic: car physics, highway, traffic, three cameras, quality tiers | Done |
 | 2 | Friends online, each in their own car: rooms, lobby, shared start, restart rule | Done |
 | 3 | Passenger seats, spectating, and a settings dialog (graphics, controls, camera, audio) | Done |
-| 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Next |
-| 5 | Direct connections between players, for the lowest lag | Planned |
+| 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Done |
+| 5 | Direct connections between players, for the lowest lag | Next |
 | 6 | Realistic driving physics and better ragdolls | Planned |
 | 7 | Graphics and weather: rain, fog, night, wet roads | Planned |
 | 8 | Sound, launch, and opening the game to strangers | Planned |
@@ -68,6 +68,10 @@ There are three cameras: cockpit, close chase and wide chase.
 - If you switch to another tab or window, your car brakes and turns into a ghost that traffic passes through. You can come back within 15 seconds and carry on. After 15 seconds you are out until the next run. A lost connection works the same way, and the game reconnects by itself.
 - A player whose tab has been hidden, or who has been out, for more than 60 seconds is marked "away" and no longer has to press ready or restart. This stops one friend who walked off from blocking the room.
 - Players' cars pass through each other.
+- You can ride in a friend's car instead of driving: pick a free seat in the lobby or from the run menu (Esc). You can also just watch.
+- A hard crash, into a barrier or a traffic car, throws the driver and every passenger out of the car as ragdolls. A smaller hit only cracks the windshield, and a scrape along a barrier does nothing. A crashed player is out until the next run and can ride with another driver who has a free seat, or watch.
+- A traffic car you hit becomes a wreck on every player's screen.
+- When no car is left on the road, everyone sees the same results: distance, time, and whether each driver crashed or left the car.
 - Everyone in a room must run the same version of the game. If a player's version differs from the room's, they see a message telling them to reload.
 
 ## Graphics quality
@@ -116,7 +120,8 @@ The scenario checks, among other things:
 - one bot goes silent and is marked out after 15 seconds;
 - one bot renders at 15 fps;
 - a restart only happens once the last player presses;
-- no other player's car ever jumps more than 1 m on screen beyond its own movement.
+- no other player's car ever jumps more than 1 m on screen beyond its own movement;
+- bots crash on purpose into the median barrier and into traffic, every bot gets the same crash and throws the same ragdolls the same way, crashed bots ride with others, and every bot gets the same results.
 
 Start `npm run server:dev` first. Settings come from environment variables:
 
@@ -147,13 +152,16 @@ On the free plan, going over a daily limit does not cost money. Extra requests f
 - **Shared clock.** Each player's clock is synced to the server's clock, NTP-style, so everyone's run time matches.
 - **Other players' cars.** Each player sends their car's position 20 times a second in a 38-byte message. The room server passes it on to everyone else in the room. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
 - **Room server.** One Cloudflare Durable Object per room keeps the lobby, the ready and restart state and the timers. It uses the WebSocket Hibernation API, so an idle room uses almost no server time. The server checks every message from players: a malformed message closes that player's connection, and a player who sends too often has the extra messages dropped.
+- **Crashes.** Your browser watches how fast your car's speed changes on impact. A change of 9 m/s or more within 0.1 s is a crash; 4 to 9 m/s is a hard hit. The room server checks the crash against the car's last positions it relayed, then sends it to everyone with a seed, so every player throws the same ragdolls in the same directions. When someone hits a traffic car, the first report to reach the server wins and everyone else turns that car into a wreck.
 - **Long drives.** The world recenters every 1000 m so positions stay precise however far you drive.
 
 ## Known limits
 
-- Traffic you hit only changes on your own screen; other players still see that car driving.
-- Reloading the page in the middle of a run puts your car back at your starting spot.
-- Firefox and Safari have not been tested for matching traffic yet.
+- Firefox and Safari have not been tested yet, and neither has an Intel UHD 620 laptop or a room of friends on different networks.
+- A square-on hit at about 30 km/h comes close to the crash threshold, so a slightly harder hit at that speed can throw you out.
+- If your connection drops at the very moment you crash, traffic cars you hit just before may stay normal on other players' screens.
+- If the room server restarts in the middle of a run, it forgets which traffic cars were already hit.
+- In bot tests on a bad connection, another player's car can very rarely jump just over 1 m in one frame. In one of six test runs, passengers briefly saw their own car up to 18 m out of place; the cause has not been found yet.
 - From some Indian internet providers, Cloudflare's free plan routes the game through its Paris data center. Other players' cars then arrive about a second late and can look faded or slide into place. Phase 5 fixes this with direct connections between players.
 
 ## Project layout
