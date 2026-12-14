@@ -213,16 +213,17 @@ function crashRun(seed: number, slot: number, kind: CrashKind, before: number) {
 }
 
 describe('BotDriver deliberate crashes (Phase 4)', () => {
-  it('into the median: the first contact is a hard crash from any lane, far over the threshold (no scrape)', () => {
+  it('into the median: the first contact is a hard crash from any lane, over the threshold (no scrape)', () => {
     // The wreck ignores the controls after a crash, so the first contact is all there is. From the fast
     // lane next to the median too (slots 3 and 7, lane 3): the car swings out first, then turns in and
-    // keeps turning, reaching the barrier at 20-30 degrees (first-window Δv 15.5-21 m/s measured).
+    // keeps turning, reaching the barrier at 20-30 degrees. First-window Δv 9.5-11.2 m/s measured since the
+    // barriers collide as smooth blocks (B, 990b5d8); the old mesh barrier's edge snags read 15.5-21.
     for (const [seed, slot] of [[1, 0], [2, 1], [3, 2], [4, 3], [5, 5], [3, 3], [6, 7], [7, 0], [12, 6]]) {
       const r = crashRun(seed, slot, 'median', 8);
       expect(r.maxDvBefore, `seed ${seed}: ordinary driving`).toBeLessThan(3);
       expect(r.speedAtStart, `seed ${seed}`).toBeGreaterThan(25);
       expect(r.crashAt, `seed ${seed}`).toBeLessThan(5);
-      expect(r.firstDv, `seed ${seed} slot ${slot}: Δv of the first contact`).toBeGreaterThan(1.5 * CRASH_DV);
+      expect(r.firstDv, `seed ${seed} slot ${slot}: Δv of the first contact`).toBeGreaterThan(CRASH_DV);
       const crash = (r.sim.snapshot as { crash?: unknown }).crash;
       if (crash !== undefined) expect(crash, `seed ${seed} slot ${slot}: the simulation's own detector`).not.toBeNull();
       r.sim.dispose();
