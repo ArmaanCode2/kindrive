@@ -19,7 +19,8 @@ import { GhostWrecks, scheduledCarLook } from './wrecks';
 /** The room side (the session); null in solo. */
 export interface CrashNet {
   reportCrash(runMs: number, state: CrashReport): void;
-  sendClaim(id: number, runMs: number, state: BodyState): void;
+  /** False when the connection can't take it now (the claim stays pending); true once handled. */
+  sendClaim(id: number, runMs: number, state: BodyState): boolean;
 }
 
 /** What the player sees and hears (game.ts: E's shake, windshield and glass, the impact sound, ragdoll colours). */
@@ -79,7 +80,7 @@ export class CrashDirector {
   private now = 0;
   private readonly onCrash = (rec: CrashEventRecord): void => this.remoteCrash(rec);
   private readonly onClaim = (rec: ClaimEventRecord): void => this.remoteClaim(rec);
-  private readonly sendClaim = (id: number, runMs: number, state: BodyState): void => this.ctx?.net?.sendClaim(id, runMs, state);
+  private readonly sendClaim = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendClaim(id, runMs, state) ?? false;
 
   constructor(private readonly sim: CrashSim, private readonly feedback: CrashFeedback) {}
 
@@ -89,17 +90,20 @@ export class CrashDirector {
   afterStep(nowMs: number, ctx: DirectorContext, stepRunMs = Number.NaN): void {
     const sim = this.sim;
     this.ctx = ctx;
+    const crash = sim.crash();
+    const crashing = crash !== null && !this.flow.crashed;
     if (ctx.net) {
       const n = sim.newHitCount();
       for (let i = 0; i < n; i++) {
         const hit = sim.newHit(i);
         this.claims.queue(hit.id, stepRunMs, hit.state);
       }
-      this.claims.flush(nowMs, this.sendClaim);
+      // On the crash step every waiting claim goes out first, window or not: the room takes no claims
+      // from a car that crashed.
+      this.claims.flush(nowMs, this.sendClaim, crashing);
     }
     const dv = sim.hardHit();
-    const crash = sim.crash();
-    if (crash && !this.flow.crashed) {
+    if (crashing) {
       this.ownCrash(nowMs, ctx, crash.runMs, crash);
     } else if (dv > 0) {
       this.feedback.hardHit(dv);
@@ -157,7 +161,7 @@ export class CrashDirector {
       this.seatPlayers[0] = ctx.you;
     }
     const seed = ejectSeed(ctx.runSeed, ctx.you, runMs);
-    const ids = this.sim.ejectOccupants(crash, seed, seats);
+    const ids = this.sim.ejectOccupants(crash, seed, seats, true);
     this.expectOwners(ids);
     this.flow.start(ctx.solo ? 'solo' : 'drive', nowMs, 0, ids, runMs, ctx.you);
     if (ctx.solo) this.soloDistance = Math.max(0, crash.pz - RUN_START_Z);
@@ -182,7 +186,7 @@ export class CrashDirector {
     // ragdoll our camera follows must be in it. (Each launch depends on its seat only, not the order.)
     if (mySeat >= 0) seats.push(mySeat);
     for (let i = 0; i < rec.count; i++) if (rec.seats[i] !== mySeat) seats.push(rec.seats[i]);
-    const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats);
+    const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats, false); // a remote crash: no collisions with cars
     this.expectOwners(ids);
     this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, ctx.lastDrawnPose(rec.car, this.from) ? this.from : null);
     if (mySeat >= 0) this.flow.start('ride', this.now, mySeat, ids, rec.runMs, rec.car);
@@ -218,13 +222,19 @@ export class CrashDirector {
     }
   }
 
+  /**
+   * A claim reached our timeline. Someone else's: the car leaves our schedule (and our simulation, if we
+   * had a body for it) and coasts as a ghost. Ours: we keep simulating that wreck while we drive (no
+   * applyClaim: it would release it), and the ghost is what we see once we watch instead.
+   */
   private remoteClaim(rec: ClaimEventRecord): void {
     const ctx = this.ctx;
     if (!ctx) return;
-    this.sim.applyClaim(rec.id);
+    const own = rec.by === ctx.you;
+    if (!own) this.sim.applyClaim(rec.id);
     const look = this.look;
     if (!scheduledCarLook(ctx.runSeed, rec.id, rec.runMs / 1000, look)) look.model = look.colorIndex = 0;
-    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex);
+    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex, own);
   }
 
   private follow(id: number): void {

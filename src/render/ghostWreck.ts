@@ -242,16 +242,19 @@ export class GhostWreckView {
     for (let i = 0; i < this.counts.length; i++) this.counts[i] = 0;
   }
 
-  /** A traffic car: its physics box centre and rotation (render coordinates), model and palette index. */
-  addTraffic(model: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion): void {
-    if (model < 0 || model >= MODELS.length) return;
+  /**
+   * A traffic car: its physics box centre and rotation (render coordinates), model and palette index.
+   * False if it was not added (that model's slots are full this frame, or no such model).
+   */
+  addTraffic(model: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion): boolean {
+    if (model < 0 || model >= MODELS.length) return false;
     const n = this.palette.length;
-    this.put(model, pos, rot, this.palette[((colorIndex % n) + n) % n]);
+    return this.put(model, pos, rot, this.palette[((colorIndex % n) + n) % n]);
   }
 
-  /** A player's car: its body origin and rotation (render coordinates), body colour. */
-  addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number): void {
-    this.put(MODELS.length, pos, rot, this.c.set(color));
+  /** A player's car: its body origin and rotation (render coordinates), body colour. False if full. */
+  addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number): boolean {
+    return this.put(MODELS.length, pos, rot, this.c.set(color));
   }
 
   end(): void {
@@ -267,12 +270,13 @@ export class GhostWreckView {
     }
   }
 
-  private put(kind: number, pos: THREE.Vector3, rot: THREE.Quaternion, color: THREE.Color): void {
+  private put(kind: number, pos: THREE.Vector3, rot: THREE.Quaternion, color: THREE.Color): boolean {
     const im = this.meshes[kind];
     const i = this.counts[kind];
-    if (i >= im.instanceMatrix.count) return;
+    if (i >= im.instanceMatrix.count) return false;
     this.counts[kind] = i + 1;
     im.setMatrixAt(i, this.m.compose(pos, rot, this.one));
     im.setColorAt(i, color);
+    return true;
   }
 }

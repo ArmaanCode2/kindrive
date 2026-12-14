@@ -41,8 +41,11 @@ export interface CrashSim {
   newHit(i: number): NewHit;
   ragdollCount(): number;
   ragdoll(i: number): RagdollState;
-  /** World-coordinate crash; ids for a prefix of `seats` (reused array: copy it). */
-  ejectOccupants(crash: CrashReport, seed: number, seats: number[]): readonly number[];
+  /**
+   * World-coordinate crash; ids for a prefix of `seats` (reused array: copy it). `own`: our own car's crash
+   * (only then may the ragdolls collide with cars; a remote crash's never do).
+   */
+  ejectOccupants(crash: CrashReport, seed: number, seats: number[], own: boolean): readonly number[];
   releaseRagdoll(id: number): void;
   setRagdollCap(n: number): void;
   setFollowedRagdoll(id: number): void;
@@ -61,8 +64,8 @@ export class SimulationCrashApi implements CrashSim {
   newHit(i: number): NewHit { return this.sim.snapshot.newHits[i]; }
   ragdollCount(): number { return this.sim.snapshot.ragdollCount; }
   ragdoll(i: number): RagdollState { return this.sim.snapshot.ragdolls[i]; }
-  ejectOccupants(crash: CrashReport, seed: number, seats: number[]): readonly number[] {
-    return this.sim.ejectOccupants(crash, seed, seats);
+  ejectOccupants(crash: CrashReport, seed: number, seats: number[], own: boolean): readonly number[] {
+    return this.sim.ejectOccupants(crash, seed, seats, own);
   }
   releaseRagdoll(id: number): void { this.sim.releaseRagdoll(id); }
   setRagdollCap(n: number): void { this.sim.setRagdollCap(n); }
