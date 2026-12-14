@@ -67,6 +67,8 @@ import type { GameSettings, SpeedUnits, ViewDistance } from './settings';
 import { BODY_ORIGIN_HEIGHT, MAX_STEPS_PER_FRAME, REBASE_DISTANCE, Simulation, START_Z, type SimInput } from './simulation';
 import { copyCrashReport, newCrashReport } from './runEvents';
 import { sceneNeedsRestart } from './runScene';
+import { benchmarkP90, benchmarkRestartsScene } from './benchmark';
+import { drawableViewport, viewportPixels } from './viewport';
 import type { WreckModel } from './wrecks';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
@@ -311,8 +313,25 @@ export class Game {
 
   get mode(): GameMode { return this.modeName; }
 
+  /**
+   * End the startup benchmark (at its deadline, or `early` because the player started solo or a room): its
+   * result is resolved (NaN with too few frames: the GPU hint stands), dense traffic and the camera go back,
+   * and only the idle menu scene is restarted, never a run the player started (see benchmark.ts).
+   */
+  private finishBenchmark(early: boolean): void {
+    const b = this.benchmark;
+    if (!b) return;
+    this.benchmark = null;
+    setTrafficDensityOverride(this.denseTraffic && this.modeName !== 'multi' ? DENSEST_SKIP : null);
+    // In a room the session applies the run itself (it waits for the benchmark to finish).
+    if (benchmarkRestartsScene(this.modeName, early)) this.restartRun();
+    this.rig.setMode(this.defaultView);
+    b.resolve(benchmarkP90(b.works));
+  }
+
   /** Solo drive: a fresh run from the first slot; R restarts at once. */
   startSolo(): void {
+    this.finishBenchmark(true); // the player is driving now: no dense traffic, camera switches or late restart
     this.leaveSession();
     this.modeName = 'solo';
     this.rig.setMode(this.defaultView);
@@ -328,6 +347,7 @@ export class Game {
 
   /** Hand the run to a multiplayer session (it calls back through `runHost`). */
   enterMultiplayer(session: MultiplayerSession): void {
+    this.finishBenchmark(true); // the room's traffic must match everyone's: no benchmark density from here
     this.leaveSession();
     // A solo wreck (and its ragdoll) does not follow us into the room.
     if (this.carDirty || this.crash.flow.crashed) this.restartRun();
@@ -368,14 +388,15 @@ export class Game {
   worldZ(): number { return this.sim.worldZ(); }
 
   resize(width: number, height: number): void {
-    this.viewport = { width, height };
+    this.viewport = { width, height }; // as reported: a 0-size window is not drawn (see frame)
+    const w = viewportPixels(width), h = viewportPixels(height);
     const dpr = window.devicePixelRatio || 1;
     const ratio = this.fixedInternalHeight
-      ? Math.min(dpr, this.fixedInternalHeight / Math.max(1, height))
-      : pixelRatioFor(height, dpr, this.tier, this.governor.scale);
+      ? Math.min(dpr, this.fixedInternalHeight / h)
+      : pixelRatioFor(h, dpr, this.tier, this.governor.scale);
     this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(width, height, false);
-    this.rig.camera.aspect = width / height;
+    this.renderer.setSize(w, h, false);
+    this.rig.camera.aspect = w / h;
     this.rig.camera.updateProjectionMatrix();
   }
 
@@ -785,7 +806,9 @@ export class Game {
 
     const distanceKm = (worldZ - START_Z) / 1000;
     this.gpuTimer.begin();
-    if (cockpitView) {
+    if (!drawableViewport(this.viewport.width, this.viewport.height)) {
+      // A 0-size window (minimised, collapsed): the simulation runs on, nothing is drawn.
+    } else if (cockpitView) {
       // Mirror first (render target), then the world, then the interior in its own depth range.
       this.mirror.update(this.renderer, this.ctx.scene, this.pos, this.rot);
       const inCar = viewing ? watched : session ? session.you : -1;
@@ -810,15 +833,7 @@ export class Game {
     this.trackPerformance(now, intervalMs, cpuMs);
     if (this.benchmark) {
       this.benchmark.works.push(workMs);
-      if (now >= this.benchmark.until) {
-        const b = this.benchmark;
-        this.benchmark = null;
-        setTrafficDensityOverride(this.denseTraffic && this.modeName !== 'multi' ? DENSEST_SKIP : null);
-        // In a room the session applies the run itself (it waits for the benchmark to finish).
-        if (this.modeName !== 'multi') this.restartRun();
-        this.rig.setMode(this.defaultView);
-        b.resolve(percentile(b.works.slice(10), 0.9)); // skip the first frames (shader compiles)
-      }
+      if (now >= this.benchmark.until) this.finishBenchmark(false);
       return;
     }
     if (this.fixedInternalHeight === null && this.governor.sample(now, intervalMs, workMs)) {
