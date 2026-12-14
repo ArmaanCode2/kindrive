@@ -5,7 +5,8 @@ import { initPhysics } from '../../src/physics/physics';
 import { ROAD } from '../../src/world/road';
 import { CRASH_DV, CrashDetector } from '../../tools/crash';
 import {
-  BotDriver, DriverBrain, MAX_CRUISE, MIN_BOT_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type CrashKind, type LaneGaps,
+  BotDriver, DriverBrain, LANE_SPEEDS, MAX_CRUISE, MIN_BOT_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type CrashKind,
+  type LaneGaps,
 } from '../../tools/driver';
 
 beforeAll(async () => {
@@ -257,5 +258,59 @@ describe('BotDriver deliberate crashes (Phase 4)', () => {
     driver.control(DT, input);
     expect(input.throttle).toBeGreaterThan(0);
     sim.dispose();
+  });
+
+  it('a median attempt that only slides along the barrier (no crash) turns into a ram', () => {
+    // At 6 m/s the barrier is touched without a crash (as a barrier that lets a glancing hit slide would do
+    // at any speed), right after the start where our carriageway is kept clear of traffic.
+    const sim = new Simulation(ROAD_SEED);
+    sim.restartRun(3, 0);
+    const driver = new BotDriver(sim, 3, spawnSlot(0).lane, 40);
+    const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
+    driver.crashInto('median', 6);
+    let touched = false;
+    for (let i = 0; i < 10 * 60 && driver.scrapes === 0; i++) {
+      driver.control(DT, input);
+      sim.step(input);
+      const s = sim.snapshot;
+      if (s.carCurr.x - sim.road.lateral(s.carCurr.z + s.originZ) > -3) touched = true;
+    }
+    expect(touched).toBe(true);
+    expect(sim.snapshot.crash).toBeNull();
+    expect(driver.scrapes).toBe(1);
+    expect(driver.crashing).toBe('traffic');
+    driver.control(DT, input);
+    expect(input.throttle).toBe(1); // ramming
+    sim.dispose();
+  });
+});
+
+describe('BotDriver.holdLane (the seat host until its scripted crash)', () => {
+  it('keeps its lane at the lane\'s traffic speed, between the lane\'s cars, and hits nothing', () => {
+    for (const [seed, slot] of [[21, 0], [22, 1], [23, 3], [24, 2]]) {
+      const sim = new Simulation(ROAD_SEED);
+      sim.restartRun(seed, slot);
+      const driver = new BotDriver(sim, seed, spawnSlot(slot).lane, 44);
+      const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
+      for (let i = 0; i < 12 * 60; i++) { driver.control(DT, input); sim.step(input); }
+      driver.holdLane();
+      const lane = driver.brain.lane, changes = driver.brain.laneChanges;
+      let minSpeed = Infinity, maxSpeed = 0;
+      for (let i = 0; i < 60 * 60; i++) {
+        driver.control(DT, input);
+        sim.step(input);
+        if (i > 10 * 60) {
+          minSpeed = Math.min(minSpeed, sim.snapshot.speed);
+          maxSpeed = Math.max(maxSpeed, sim.snapshot.speed);
+        }
+      }
+      const v = LANE_SPEEDS[lane];
+      expect(driver.brain.laneChanges, `seed ${seed}`).toBe(changes);
+      expect(minSpeed, `seed ${seed} lane ${lane}`).toBeGreaterThan(v - 3);
+      expect(maxSpeed, `seed ${seed} lane ${lane}`).toBeLessThan(v + 3);
+      expect(sim.traffic.hits, `seed ${seed}`).toBe(0);
+      expect(laneError(sim, lane), `seed ${seed}`).toBeLessThan(0.6);
+      sim.dispose();
+    }
   });
 });

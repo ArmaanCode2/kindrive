@@ -1142,17 +1142,46 @@ export class Bot {
 
   private crashDetected(runId: number, by: 'sim' | 'bot', runMs: number, report: CrashReport, dv: number, now: number): OwnCrash {
     this.pendingOwn = null;
+    const s = this.sim.snapshot;
+    const accidental = this.driver.crashing === null;
+    const cause = accidental ? this.describeImpact(report) : '';
     const c: OwnCrash = {
       runId, runMs, state: pickCrashReport(report), dv, detectedBy: by, sentBy: null, detectedAt: now, sentRunMs: Number.NaN,
       lastZ: Number.NaN, occupants: [], seats: [], seed: 0, launches: [], outSeen: false, sentAfterOut: 0, droveAgain: 0,
+      accidental, cause,
     };
     this.crash = c;
     this.metrics.ownCrashes.push(c);
     this.driver.wreck();
-    this.log(`crashed at run time ${runMs} ms (${Number.isFinite(dv) ? `Δv ${dv.toFixed(1)} m/s, ` : ''}detected by `
-      + `${by === 'sim' ? 'the simulation' : "the bot's own detector"})`);
+    this.log(`crashed${accidental ? ' BY ACCIDENT' : ''} at run time ${runMs} ms (${Number.isFinite(dv) ? `Δv ${dv.toFixed(1)} m/s, ` : ''}`
+      + `detected by ${by === 'sim' ? 'the simulation' : "the bot's own detector"}, ${s.speed.toFixed(1)} m/s${cause ? `; ${cause}` : ''})`);
     this.opts.onCrash?.(this);
     return c;
+  }
+
+  /**
+   * What the car hit, for a crash the bot did not ask for: the lateral offset (barrier or guardrail?), the
+   * impact direction, traffic it hit this step, and the nearest traffic body and ragdoll.
+   */
+  private describeImpact(report: CrashReport): string {
+    const sim = this.sim, s = sim.snapshot, c = s.carCurr;
+    const z = c.z + s.originZ;
+    const off = c.x - sim.road.lateral(z);
+    let near = '', best = Infinity;
+    for (const e of sim.traffic.entries.values()) {
+      const d = Math.hypot(e.curr.x - c.x, e.curr.z - c.z);
+      if (d < best) { best = d; near = `traffic car ${e.id} (${e.mode}) ${d.toFixed(1)} m away, dz ${(e.curr.z - c.z).toFixed(1)} m`; }
+    }
+    let rag = Infinity;
+    for (let i = 0; i < s.ragdollCount; i++) {
+      const p = s.ragdolls[i].parts[0];
+      if (p) rag = Math.min(rag, Math.hypot(p.x - c.x, p.z - c.z));
+    }
+    const hits: number[] = [];
+    for (let i = 0; i < s.newHitCount; i++) hits.push(s.newHits[i].id);
+    return `offset ${off.toFixed(1)} m from the median line, impact direction (${report.dx.toFixed(2)}, ${report.dz.toFixed(2)}), `
+      + `hits this step [${hits.join(',')}], nearest ${near || 'traffic: none'}${Number.isFinite(rag) ? `, nearest ragdoll ${rag.toFixed(1)} m` : ''}, `
+      + `${s.ragdollCount} ragdolls in its world`;
   }
 
   /** The game session sent `crash` or `claim`. */
