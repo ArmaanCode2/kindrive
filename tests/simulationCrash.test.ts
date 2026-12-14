@@ -176,6 +176,90 @@ describe('crash probes (plan P4 exit check)', () => {
   });
 });
 
+/** The road's own barriers on our carriageway: the median and our guardrail. */
+type Barrier = 'median' | 'guardrail';
+/** Turning toward the barrier: left (+yaw) for the median, right for the guardrail. */
+const TOWARD: Record<Barrier, number> = { median: 1, guardrail: -1 };
+
+/**
+ * The car at world z0 on our carriageway, its nearest corner 1 m from the barrier, turned `deg` toward
+ * it, at `kmh`; run for 2.5 s coasting. Measures the detector's view (crash, hard hits), the largest
+ * horizontal velocity change over 6 steps (any cause), and how close the car body got to the barrier line.
+ */
+function barrierProbe(barrier: Barrier, deg: number, kmh: number, z0: number) {
+  const sim = new Simulation(42);
+  sim.restartRun(7, 0);
+  sim.syncRunTime(10);
+  clearTraffic(sim, z0);
+  // Barrier line: the median's face at -0.3 m, the guardrail at -(outer edge + 0.2 m); the road is
+  // to the right of the median's face and to the left of the guardrail.
+  const line = barrier === 'median' ? -0.3 : -(ROAD.outerEdge + 0.2);
+  const a = (deg * Math.PI) / 180;
+  const reach = 0.9 * Math.cos(a) + HALF_LENGTH * Math.sin(a);
+  const p = sim.road.pointAt(z0, line - TOWARD[barrier] * (reach + 1));
+  const t = sim.road.tangent(z0);
+  const yaw = Math.atan2(t.x, t.z) + TOWARD[barrier] * a;
+  const v = kmh * KMH;
+  sim.restoreCar({
+    px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
+    vx: Math.sin(yaw) * v, vy: 0, vz: Math.cos(yaw) * v, wx: 0, wy: 0, wz: 0,
+  });
+  const hv: [number, number][] = [];
+  let crashed = false, maxHardHit = 0, maxDv = 0, closest = Infinity;
+  for (let i = 0; i < 150; i++) {
+    sim.step(coast);
+    const vel = sim.snapshot.velocity;
+    hv.push([vel.x, vel.z]);
+    if (hv.length > 6) {
+      const a = hv[hv.length - 1], b = hv[hv.length - 7];
+      maxDv = Math.max(maxDv, Math.hypot(a[0] - b[0], a[1] - b[1]));
+    }
+    if (sim.snapshot.crash) crashed = true;
+    maxHardHit = Math.max(maxHardHit, sim.snapshot.hardHit);
+    // Signed lateral offset of the car body from the median centre (left = +).
+    const wz = sim.worldZ(), c = sim.road.pointAt(wz, 0), tg = sim.road.tangent(wz);
+    const lat = (sim.car.currPos.x - c.x) * tg.z - (wz - c.z) * tg.x;
+    closest = Math.min(closest, Math.abs(lat - line));
+  }
+  const traffic = sim.traffic.hits;
+  sim.dispose();
+  return { crashed, maxHardHit, maxDv, closest, traffic };
+}
+
+describe("the road's own barriers (median and guardrail, part of every road chunk)", () => {
+  // Chunks are 100 m long: z0 3300 scrapes mid-chunk; 2620, 5178 and 5194 slide across a chunk seam
+  // (5178: a 3 degree contact starts ~20 m on, just before 5200; 5194: a 15 degree one ~4 m on).
+  for (const barrier of ['median', 'guardrail'] as const) {
+    for (const [deg, kmh] of [[15, 108], [10, 108], [3, 108], [15, 72], [15, 54]] as const) {
+      it(`${barrier}: a ${deg} degree scrape at ${kmh} km/h does not eject`, () => {
+        for (const z0 of [2620, 3300, 5178, 5194]) {
+          const r = barrierProbe(barrier, deg, kmh, z0);
+          console.log(`${barrier} ${deg} deg ${kmh} km/h z0 ${z0}: dv ${r.maxDv.toFixed(2)} m/s, hardHit ${r.maxHardHit.toFixed(2)}, crash ${r.crashed}, closest ${r.closest.toFixed(2)} m`);
+          expect(r.traffic).toBe(0);
+          expect(r.closest).toBeLessThan(1.5); // the car body (half width 0.9, turned up to 15 deg) reached it
+          expect(r.maxDv).toBeGreaterThan(0.5); // and scraped it
+          expect(r.crashed).toBe(false);
+        }
+      });
+    }
+    it(`${barrier}: hit square-on at 54 km/h ejects`, () => {
+      for (const z0 of [2620, 3300, 5194]) {
+        const r = barrierProbe(barrier, 90, 54, z0);
+        console.log(`${barrier} 90 deg 54 km/h z0 ${z0}: dv ${r.maxDv.toFixed(2)} m/s, crash ${r.crashed}`);
+        expect(r.crashed).toBe(true);
+      }
+    });
+    it(`${barrier}: hit square-on at 29 km/h is a hard hit, no ejection`, () => {
+      for (const z0 of [2620, 3300, 5194]) {
+        const r = barrierProbe(barrier, 90, 29, z0);
+        console.log(`${barrier} 90 deg 29 km/h z0 ${z0}: dv ${r.maxDv.toFixed(2)} m/s, hardHit ${r.maxHardHit.toFixed(2)}, crash ${r.crashed}`);
+        expect(r.crashed).toBe(false);
+        expect(r.maxHardHit).toBeGreaterThanOrEqual(HARD_HIT_DV);
+      }
+    });
+  }
+});
+
 describe('crash detector gating and the wreck', () => {
   it('is off during the first CRASH_DETECT_GRACE_MS of a run', () => {
     const sim = new Simulation(42);
