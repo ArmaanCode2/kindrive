@@ -214,17 +214,19 @@ function crashRun(seed: number, slot: number, kind: CrashKind, before: number) {
 }
 
 describe('BotDriver deliberate crashes (Phase 4)', () => {
-  it('into the median: the first contact is a hard crash from any lane, over the threshold (no scrape)', () => {
-    // The wreck ignores the controls after a crash, so the first contact is all there is. From the fast
-    // lane next to the median too (slots 3 and 7, lane 3): the car swings out first, then turns in and
-    // keeps turning, reaching the barrier at 20-30 degrees. First-window Δv 9.5-11.2 m/s measured since the
-    // barriers collide as smooth blocks (B, 990b5d8); the old mesh barrier's edge snags read 15.5-21.
+  it('into the median: a near head-on crash from any lane, far over the threshold (no scrape)', () => {
+    // B's smooth barriers let a glancing hit slide, so only the speed across the barrier crashes. The car
+    // changes lanes out to the shoulder, slows to CRASH_SPEED (65 km/h) there and turns in, aiming beyond
+    // the barrier: the hit is near head-on (69 runs measured: all crashed into the median, peak Δv from 16.0).
     for (const [seed, slot] of [[1, 0], [2, 1], [3, 2], [4, 3], [5, 5], [3, 3], [6, 7], [7, 0], [12, 6]]) {
       const r = crashRun(seed, slot, 'median', 8);
       expect(r.maxDvBefore, `seed ${seed}: ordinary driving`).toBeLessThan(3);
       expect(r.speedAtStart, `seed ${seed}`).toBeGreaterThan(25);
-      expect(r.crashAt, `seed ${seed}`).toBeLessThan(5);
+      expect(r.crashAt, `seed ${seed}`).toBeLessThan(16);
       expect(r.firstDv, `seed ${seed} slot ${slot}: Δv of the first contact`).toBeGreaterThan(CRASH_DV);
+      expect(r.peak, `seed ${seed} slot ${slot}: the impact's peak Δv`).toBeGreaterThan(1.5 * CRASH_DV);
+      expect(r.driver.scrapes, `seed ${seed} slot ${slot}: no scrape`).toBe(0);
+      expect(r.hitsAtCrash, `seed ${seed} slot ${slot}: the median, not traffic on the way`).toBe(0);
       const crash = (r.sim.snapshot as { crash?: unknown }).crash;
       if (crash !== undefined) expect(crash, `seed ${seed} slot ${slot}: the simulation's own detector`).not.toBeNull();
       r.sim.dispose();
@@ -262,12 +264,15 @@ describe('BotDriver deliberate crashes (Phase 4)', () => {
   });
 
   it('a median attempt that only slides along the barrier (no crash) turns into a ram', () => {
-    // At 6 m/s the barrier is touched without a crash (as a barrier that lets a glancing hit slide would do
-    // at any speed), right after the start where our carriageway is kept clear of traffic.
+    // At 6 m/s the barrier is touched without a crash (as a glancing hit on B's smooth barrier would be),
+    // turning in from the shoulder right after the start, where our carriageway is kept clear of traffic.
     const sim = new Simulation(ROAD_SEED);
     sim.restartRun(3, 0);
     const driver = new BotDriver(sim, 3, spawnSlot(0).lane, 40);
     const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
+    const z0 = sim.worldZ();
+    const p = sim.road.pointAt(z0, -(ROAD.outerEdge - 1.9));
+    sim.restoreCar({ px: p.x, py: p.y + 0.6, pz: z0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 6, wx: 0, wy: 0, wz: 0 });
     driver.crashInto('median', 6);
     let touched = false;
     for (let i = 0; i < 10 * 60 && driver.scrapes === 0; i++) {

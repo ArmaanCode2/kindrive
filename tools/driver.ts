@@ -5,6 +5,7 @@
 import { hashInts, Rng } from '../src/core/prng';
 import type { SimInput, Simulation } from '../src/game/simulation';
 import { LANES, MODELS } from '../src/traffic/conveyor';
+import type { TrafficEntry } from '../src/traffic/trafficPhysics';
 import { ROAD } from '../src/world/road';
 
 /** Road seed shared by the game and the bots. */
@@ -278,9 +279,23 @@ export class DriverBrain {
   }
 
   private isClear(g: LaneGaps, speed: number): boolean {
-    return g.aheadGap > 18 + Math.max(0, speed - g.aheadSpeed) * 2.5
-      && g.behindGap > 12 + Math.max(0, g.behindSpeed - speed) * 3;
+    return laneClear(g, speed);
   }
+}
+
+/** A lane can be entered at `speed`: room ahead for the closing speed, and behind for anyone faster. */
+function laneClear(g: LaneGaps, speed: number): boolean {
+  return g.aheadGap > 18 + Math.max(0, speed - g.aheadSpeed) * 2.5
+    && g.behindGap > 12 + Math.max(0, g.behindSpeed - speed) * 3;
+}
+
+/**
+ * The median run-up's tighter merge (it passes through each lane in about a second on its way to the
+ * shoulder, so it needs no room to stay): nothing beside us, and a second's closing speed of room either way.
+ */
+function mergeClear(g: LaneGaps, speed: number): boolean {
+  return g.aheadGap > 6 + Math.max(0, speed - g.aheadSpeed) * 1.2
+    && g.behindGap > 6 + Math.max(0, g.behindSpeed - speed) * 1.5;
 }
 
 /**
@@ -292,19 +307,35 @@ export class DriverBrain {
  * beyond it), and it first swings out to the slow side when it starts too close to turn in steeply.
  */
 export type CrashKind = 'median' | 'traffic';
-/** Speed held on the way into the median, m/s. */
-export const CRASH_SPEED = 36;
+/**
+ * Speed of the turn into the median, m/s (65 km/h), reached on the shoulder before turning in. Slower turns
+ * tighter, and the speed across the barrier is what crashes, so the hit is near head-on (measured over 40
+ * runs on B's smooth barriers, with the lane-change run-up: all 69 crashed into the median, none through
+ * traffic, no scrape, peak Δv 16.0-17.6 m/s, within 14.5 s; turning in at 36 m/s from the lanes: 10.7-13.2).
+ */
+export const CRASH_SPEED = 18;
+/** Crossing the lanes to the shoulder, no slower than this (lane 3's traffic runs at 34.4 m/s), m/s. */
+const RUN_UP_SPEED = 34;
+/** The run-up waits at most this long in a lane for the next one to clear, then crosses anyway, s. */
+const RUN_UP_MAX_WAIT_S = 3;
+/** Hardest braking on the run-up (full braking while steering at speed spins the car into the median). */
+const RUN_UP_MAX_BRAKE = 0.6;
 /** Aim point this far ahead, on the oncoming side this far beyond the median's centre line, m. */
 const MEDIAN_AIM_AHEAD = 12;
 const MEDIAN_AIM_BEYOND = 15;
 /**
- * The turn in starts from at least this far right of the median's centre line (lane 1's centre), m: from
- * there the car reaches the barrier at 20-30 degrees, far from the 15 degree scrape that only grazes it.
+ * The barrier lets a glancing hit slide, so what crashes is the speed across it, and that is what the car
+ * gains sideways between the run-up line and the barrier (grip-limited: about sqrt(2 x room x 0.7 g)). So
+ * the turn in starts from the outer shoulder: the car first moves out to MEDIAN_RUN_UP_AIM (m right of the
+ * median's centre line, clear of the guardrail) and turns in once past MEDIAN_RUN_UP.
  */
-const MEDIAN_RUN_UP = -ROAD.laneOffset(1, -1) - 0.2;
+const MEDIAN_RUN_UP_AIM = -(ROAD.outerEdge - 2.4);
+const MEDIAN_RUN_UP = ROAD.outerEdge - 3.0;
 /** Ram targets: scheduled cars on our side between these distances ahead, m (far enough to reach their lane first). */
 const RAM_MIN_AHEAD = 40;
 const RAM_MAX_AHEAD = 220;
+/** Trucks and buses (9-12 t): rammed first when one is in range. */
+const RAM_HEAVY_KG = 5000;
 /** After the rammed car is hit without a crash, the driver turns into the median this much later, s. */
 export const MEDIAN_AFTER_RAM_S = 1;
 /** A ram follows the target's lane centre until within this of it, m, unless the target is closer than RAM_LANE_FIRST m. */
@@ -335,6 +366,8 @@ export class BotDriver {
   private runUp = true;
   /** Seconds the car has been at the median barrier without a crash (a scrape). */
   private atBarrierS = 0;
+  /** Seconds the median run-up has waited in a lane for the next one to clear. */
+  private waitS = 0;
   /** Times this deliberate crash gave up on the median after a scrape and rammed traffic instead. */
   scrapes = 0;
 
@@ -351,6 +384,7 @@ export class BotDriver {
     this.wrecked = false;
     this.runUp = true;
     this.atBarrierS = 0;
+    this.waitS = 0;
     this.scrapes = 0;
   }
 
@@ -381,6 +415,7 @@ export class BotDriver {
     this.sinceRamHit = Number.NaN;
     this.runUp = true;
     this.atBarrierS = 0;
+    this.waitS = 0;
     this.scrapes = 0;
   }
 
@@ -402,12 +437,49 @@ export class BotDriver {
     }
     if (this.crashKind === 'traffic' && this.ram(dt, out)) return;
     if (this.crashKind !== null) {
-      // Into the median, holding the crash speed: first out to the run-up line if too close to it (as a
-      // lane change toward lane 0), then aim beyond the barrier so the car keeps turning into it.
+      // Into the median: out to the shoulder at traffic speed (as a lane change), slow down to the crash
+      // speed there (clear of lane 0's cars), then turn in, aiming beyond the barrier so the car keeps
+      // turning into it all the way.
       const c = s.carCurr;
       const z = c.z + s.originZ;
       const off = c.x - this.sim.road.lateral(z);
-      if (this.runUp && off <= -MEDIAN_RUN_UP) this.runUp = false;
+      // Turn in from the shoulder at the crash speed (also from below: after a soft ram the car is slow).
+      if (this.runUp && off <= -MEDIAN_RUN_UP && Math.abs(s.speed - this.crashSpeed) <= 1.5) this.runUp = false;
+      if (this.runUp) {
+        const onShoulder = off <= -MEDIAN_RUN_UP;
+        // Crossing the lanes like a lane change, one at a time: into the next lane to the right only when it
+        // is clear, else wait in this one; following the car ahead in it; no slower than the lanes' traffic
+        // otherwise (RUN_UP_SPEED). On the shoulder (no lane traffic there): down to the crash speed.
+        let aim = MEDIAN_RUN_UP_AIM;
+        let want = onShoulder ? this.crashSpeed : Math.max(this.crashSpeed, RUN_UP_SPEED);
+        let emergency = false;
+        if (!onShoulder) {
+          scanTraffic(this.sim, this.gaps);
+          const lane = clamp(Math.round(ROAD.lanes - 1 - (-off - ROAD.innerEdge - ROAD.laneWidth / 2) / ROAD.laneWidth), 0, ROAD.lanes - 1);
+          const g = this.gaps[lane];
+          const safeGap = 8 + 0.8 * Math.max(s.speed, 0);
+          if (g.aheadGap < 3 * safeGap) want = Math.min(want, g.aheadSpeed + (g.aheadGap - safeGap) * 0.3);
+          const closing = s.speed - g.aheadSpeed;
+          emergency = closing > 0 && g.aheadGap < closing * 1.5 + 4;
+          if (s.speed > want + 2) {
+            aim = ROAD.laneOffset(lane, -1); // slow down in this lane first: braking hard mid lane change spins the car
+          } else if (lane > 0 && !mergeClear(this.gaps[lane - 1], s.speed) && this.waitS < RUN_UP_MAX_WAIT_S) {
+            aim = ROAD.laneOffset(lane, -1);
+            this.waitS += dt;
+          } else {
+            this.waitS = 0;
+          }
+        }
+        // A long look ahead toward the shoulder (a gentle move out that cannot overshoot into the guardrail),
+        // the lane-keeping one while waiting in a lane.
+        const look = aim === MEDIAN_RUN_UP_AIM ? 40 : clamp(s.speed * 0.8, 12, 30);
+        const p = this.sim.road.pointAt(z + look, aim, this.pt);
+        out.steer = steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, p.x, p.z - s.originZ, STEER_GAIN);
+        out.throttle = s.speed < want ? 1 : onShoulder ? 0 : 0.2;
+        out.brake = emergency ? RUN_UP_MAX_BRAKE : onShoulder ? (s.speed > want + 0.5 ? 0.5 : 0) : s.speed > want + 2 ? 0.3 : 0;
+        if (out.brake > 0) out.throttle = 0;
+        return;
+      }
       if (!this.runUp && off > -MEDIAN_TOUCH) {
         this.atBarrierS += dt;
         if (this.atBarrierS >= SCRAPE_TO_RAM_S) {
@@ -421,13 +493,10 @@ export class BotDriver {
           if (this.ram(dt, out)) return;
         }
       }
-      const p = this.runUp
-        ? this.sim.road.pointAt(z + 30, ROAD.laneOffset(0, -1), this.pt)
-        : this.sim.road.pointAt(z + MEDIAN_AIM_AHEAD, MEDIAN_AIM_BEYOND, this.pt);
+      const p = this.sim.road.pointAt(z + MEDIAN_AIM_AHEAD, MEDIAN_AIM_BEYOND, this.pt);
       out.steer = steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, p.x, p.z - s.originZ, STEER_GAIN);
       out.throttle = s.speed < this.crashSpeed ? 1 : 0.2;
-      out.brake = s.speed > this.crashSpeed + 2 ? 0.3 : 0; // down to the crash speed (traffic is slower than CRASH_SPEED)
-      if (out.brake > 0) out.throttle = 0;
+      out.brake = 0;
       return;
     }
     scanTraffic(this.sim, this.gaps);
@@ -441,9 +510,32 @@ export class BotDriver {
   }
 
   /**
-   * Rear-end a scheduled car: the slowest lane's nearest car ahead (closing speed is what makes the
-   * impact hard), full throttle, steering at its centre. False when the ram is over (the target was hit
-   * MEDIAN_AFTER_RAM_S ago without a crash): the caller turns into the median instead.
+   * The car to rear-end: a truck or bus if one is in range (it takes almost the whole closing speed off our
+   * car: Δv about closing x M / (m + M)), then the slowest lane's (the largest closing speed), then the nearest.
+   */
+  private pickRamTarget(): TrafficEntry | undefined {
+    const myZ = this.sim.snapshot.carCurr.z;
+    let best: TrafficEntry | undefined, bestHeavy = false, bestSpeed = Infinity, bestDz = Infinity;
+    for (const e of this.sim.traffic.entries.values()) {
+      if (e.mode === 'hit') continue;
+      const lane = LANES[e.laneIndex];
+      const dz = e.curr.z - myZ;
+      if (lane.side !== -1 || dz < RAM_MIN_AHEAD || dz > RAM_MAX_AHEAD) continue;
+      const heavy = MODELS[e.model].mass >= RAM_HEAVY_KG;
+      if (bestHeavy && !heavy) continue;
+      if ((heavy && !bestHeavy) || lane.velocity < bestSpeed - 0.1 || (lane.velocity < bestSpeed + 0.1 && dz < bestDz)) {
+        best = e;
+        bestHeavy = heavy;
+        bestSpeed = lane.velocity;
+        bestDz = dz;
+      }
+    }
+    return best;
+  }
+
+  /**
+   * Rear-end a scheduled car (pickRamTarget) at full throttle, steering at its centre. False when the ram
+   * is over (the target was hit MEDIAN_AFTER_RAM_S ago without a crash): the caller turns into the median instead.
    */
   private ram(dt: number, out: SimInput): boolean {
     const s = this.sim.snapshot;
@@ -451,29 +543,22 @@ export class BotDriver {
     if (!Number.isNaN(this.sinceRamHit)) {
       this.sinceRamHit += dt;
       if (this.sinceRamHit >= MEDIAN_AFTER_RAM_S) return false;
-    } else if (this.ramId >= 0 && traffic.isDetached(this.ramId)) {
+    } else if ((this.ramId >= 0 && traffic.isDetached(this.ramId)) || s.newHitCount > 0) {
+      // Our car hit a car (the target, or another on the way: that one is claimed too). Not a crash within
+      // MEDIAN_AFTER_RAM_S: the median instead (pushing a wreck along at full throttle crashes nothing).
       this.sinceRamHit = 0;
     }
     let target = this.ramId >= 0 ? traffic.entries.get(this.ramId) : undefined;
-    // (Re)choose when there is none, it was hit by something else, or it fell behind (missed: never chase it backwards).
-    if (Number.isNaN(this.sinceRamHit) && (!target || target.mode === 'hit' || target.curr.z < s.carCurr.z)) {
-      // Choose (again): slowest lane first, then nearest.
-      target = undefined;
-      this.ramId = -1;
-      let bestSpeed = Infinity, bestDz = Infinity;
-      const myZ = s.carCurr.z;
-      for (const e of traffic.entries.values()) {
-        if (e.mode === 'hit') continue;
-        const lane = LANES[e.laneIndex];
-        const dz = e.curr.z - myZ;
-        if (lane.side !== -1 || dz < RAM_MIN_AHEAD || dz > RAM_MAX_AHEAD) continue;
-        if (lane.velocity < bestSpeed - 0.1 || (lane.velocity < bestSpeed + 0.1 && dz < bestDz)) {
-          bestSpeed = lane.velocity;
-          bestDz = dz;
-          target = e;
-        }
+    // (Re)choose when there is none, it was hit by something else, or it fell behind (missed: never chase it
+    // backwards); and trade a light target for a heavy one that comes into range.
+    if (Number.isNaN(this.sinceRamHit)) {
+      const lost = !target || target.mode === 'hit' || target.curr.z < s.carCurr.z;
+      if (lost || MODELS[target!.model].mass < RAM_HEAVY_KG) {
+        const best = this.pickRamTarget();
+        if (best && (lost || MODELS[best.model].mass >= RAM_HEAVY_KG)) target = best;
+        else if (lost) target = undefined;
+        this.ramId = target ? target.id : -1;
       }
-      if (target) this.ramId = target.id;
     }
     const c = s.carCurr;
     if (target) {

@@ -156,8 +156,10 @@ export const RESTORE_MIN_FROM_SPAWN_M = 100;
 /** Riders need at least this many near-miss frames for the p95 to count. */
 export const MIN_NEAR_MISS_FRAMES = 300;
 /** Phase 4: wait this long for a median crash to go out, and for a ram (it first has to reach a car). */
-export const CRASH_WAIT_MS = 12_000;
-export const RAM_WAIT_MS = 30_000;
+// The median run: out to the shoulder, slow down, turn in (7 s typically, 16 s at most); after a rare scrape
+// it rams traffic instead (up to 24 s more).
+export const CRASH_WAIT_MS = 40_000;
+export const RAM_WAIT_MS = 45_000; // up to 24 s to reach and hit a car, then the median if that was soft
 /** After a crash or claim went out, wait this long for its event at every bot. */
 export const EVENT_WAIT_MS = 3000;
 /** Results: distance within this of the last car state the driver sent minus its spawn z, m... */
