@@ -23,7 +23,7 @@ import { PHYSICS_DT, PhysicsWorld, type RAPIER } from '../physics/physics';
 import { RagdollPool } from '../physics/ragdoll';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
 import { CrashDetector } from '../vehicle/crashDetector';
-import { PlayerCar, type DriveControls } from '../vehicle/playerCar';
+import { CAR_DIMENSIONS, PlayerCar, type DriveControls } from '../vehicle/playerCar';
 import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
 import { Road, ROAD } from '../world/road';
@@ -50,8 +50,13 @@ const CLOCK_SLEW_SECONDS = 0.002;
  * 10% fast or slow while the clock catches up, whatever the frame rate.
  */
 const CLOCK_SLEW_SHARE = 0.1;
-/** A ghost only turns solid again once no traffic body is this close (metres). */
-const GHOST_CLEARANCE = 6;
+/**
+ * A ghost only turns solid again once no traffic body's box, grown by these margins (metres; along its
+ * length, and sideways), overlaps the car's box. Boxes, not a distance between centres: a bus is 11.5 m
+ * long, and a car one lane over (3.6 m) is no obstacle.
+ */
+const GHOST_MARGIN_LONG = 1.5;
+const GHOST_MARGIN_LAT = 0.5;
 /** Physics steps a resumed car stays a ghost (RESUME_GHOST_MS). Counted in steps, so clock snaps can't shorten it. */
 const RESUME_GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
 /** Braking applied on resume for paused time that was never simulated (hidden tab: no steps run). */
@@ -505,8 +510,10 @@ export class Simulation {
     let ghost = this.paused || this.ghostSteps > 0;
     if (!ghost && this.ghost) {
       // Turning solid inside a traffic car would fling both apart: wait until the way is clear.
-      const t = this.car.currPos;
-      ghost = this.traffic.anyNear(t.x, t.z, GHOST_CLEARANCE);
+      const t = this.car.currPos, q = this.car.currRot;
+      const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+      ghost = this.traffic.overlapsBox(t.x, t.z, fx, fz, CAR_DIMENSIONS.halfLength, CAR_DIMENSIONS.halfWidth,
+        GHOST_MARGIN_LONG, GHOST_MARGIN_LAT);
     }
     if (ghost !== this.ghost) {
       this.ghost = ghost;
