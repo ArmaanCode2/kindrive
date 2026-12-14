@@ -247,6 +247,43 @@ export class TrafficPhysics {
     for (const e of this.scratch) this.release(e);
   }
 
+  /**
+   * Whether any traffic body's footprint box, grown by `marginLong` front and back and `marginLat` on
+   * both sides (its own frame: lane-aligned while it drives), overlaps a box centred at
+   * (x, z) (physics coordinates) whose forward axis is (fx, fz), with the given half length and half
+   * width. 2D separating-axis test on both boxes' axes; a body tumbled onto its nose counts as a circle
+   * of half its length.
+   */
+  overlapsBox(x: number, z: number, fx: number, fz: number, halfLength: number, halfWidth: number,
+    marginLong: number, marginLat: number): boolean {
+    let n = Math.hypot(fx, fz);
+    if (!(n > 1e-6)) { fx = 0; fz = 1; n = 1; }
+    fx /= n; fz /= n;
+    const lx = fz, lz = -fx;
+    for (const e of this.entries.values()) {
+      const m = MODELS[e.model];
+      const c = e.curr;
+      const dx = c.x - x, dz = c.z - z;
+      let ex = 2 * (c.qx * c.qz + c.qw * c.qy), ez = 1 - 2 * (c.qx * c.qx + c.qy * c.qy);
+      const en = Math.hypot(ex, ez);
+      const a = m.length / 2 + marginLong;
+      if (!(en > 0.2)) {
+        // Standing on end: no meaningful footprint axis; use a circle around it.
+        const r = a + Math.hypot(halfLength, halfWidth);
+        if (dx * dx + dz * dz < r * r) return true;
+        continue;
+      }
+      ex /= en; ez /= en;
+      const b = m.width / 2 + marginLat;
+      const elx = ez, elz = -ex;
+      if (!separated(dx, dz, ex, ez, a, b, ex, ez, elx, elz, halfLength, halfWidth, fx, fz, lx, lz)
+        && !separated(dx, dz, elx, elz, a, b, ex, ez, elx, elz, halfLength, halfWidth, fx, fz, lx, lz)
+        && !separated(dx, dz, fx, fz, a, b, ex, ez, elx, elz, halfLength, halfWidth, fx, fz, lx, lz)
+        && !separated(dx, dz, lx, lz, a, b, ex, ez, elx, elz, halfLength, halfWidth, fx, fz, lx, lz)) return true;
+    }
+    return false;
+  }
+
   /** Whether any traffic body is within `radius` metres (horizontally) of the point. */
   anyNear(x: number, z: number, radius: number): boolean {
     for (const e of this.entries.values()) {
@@ -363,6 +400,18 @@ function readPose(body: RAPIER.RigidBody, out: Pose): void {
   const r = body.rotation(readQ);
   out.x = t.x; out.y = t.y; out.z = t.z;
   out.qx = r.x; out.qy = r.y; out.qz = r.z; out.qw = r.w;
+}
+
+/**
+ * Separating-axis check along (ux, uz) for two 2D boxes `d` apart: box A (axes ea, la; half extents a, b)
+ * and box B (axes fb, lb; half extents hl, hw).
+ */
+function separated(dx: number, dz: number, ux: number, uz: number,
+  a: number, b: number, eax: number, eaz: number, lax: number, laz: number,
+  hl: number, hw: number, fbx: number, fbz: number, lbx: number, lbz: number): boolean {
+  const ra = a * Math.abs(eax * ux + eaz * uz) + b * Math.abs(lax * ux + laz * uz);
+  const rb = hl * Math.abs(fbx * ux + fbz * uz) + hw * Math.abs(lbx * ux + lbz * uz);
+  return Math.abs(dx * ux + dz * uz) > ra + rb;
 }
 
 function copyPose(from: Pose, to: Pose): void {
