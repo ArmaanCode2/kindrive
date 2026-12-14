@@ -159,7 +159,7 @@ export const MIN_NEAR_MISS_FRAMES = 300;
 // The median run: out to the shoulder, slow down, turn in (7 s typically, 16 s at most); after a rare scrape
 // it rams traffic instead (up to 24 s more).
 export const CRASH_WAIT_MS = 40_000;
-export const RAM_WAIT_MS = 30_000;
+export const RAM_WAIT_MS = 45_000; // up to 24 s to reach and hit a car, then the median if that was soft
 /** After a crash or claim went out, wait this long for its event at every bot. */
 export const EVENT_WAIT_MS = 3000;
 /** Results: distance within this of the last car state the driver sent minus its spawn z, m... */
