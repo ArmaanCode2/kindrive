@@ -1,25 +1,72 @@
-// Static collision for one road chunk: a fixed body at the chunk origin carrying a trimesh
-// collider (asphalt, median barrier walls, guardrails, terrain). Recycling a chunk swaps the
-// collider; the body is reused and only moved.
+// Static collision for one road chunk: a fixed body at the chunk origin carrying a trimesh collider
+// (asphalt and terrain) and one tapered convex block per 5 m of median barrier and guardrail
+// (BARRIER_WALLS). Recycling a chunk swaps the trimesh and moves the blocks (created once, never
+// reallocated); the body is reused and only moved.
+//
+// The walls are blocks, not mesh triangles, because a car scraping a triangle wall caught on its internal
+// edges (a 3 degree scrape at 108 km/h read as a 27 m/s impact and ejected everyone). The mesh is built
+// with FIX_INTERNAL_EDGES so bodies sliding over the asphalt (wrecks, ragdolls) don't catch on its edges
+// either; that flag makes the mesh one-sided, and chunkGeometry writes every triangle facing up.
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
-import type { ChunkBuffers } from './chunkGeometry';
+import { BARRIER_WALLS, WALL_BOXES, WALL_FLOATS, WALL_HALF_LENGTH, WALL_TAPER, type ChunkBuffers } from './chunkGeometry';
+
+/** Friction of the barrier blocks (low: a scraping car slides along). */
+export const WALL_FRICTION = 0.3;
+
+/**
+ * A barrier block in its own frame: full width (2 hw) and height (2 hh) for |z| <= WALL_HALF_LENGTH, then
+ * tapering to an edge on the centre line WALL_TAPER further on at both ends.
+ */
+export function wallBlockPoints(hw: number, hh: number): Float32Array {
+  const L = WALL_HALF_LENGTH, T = L + WALL_TAPER;
+  const pts: number[] = [];
+  for (const y of [-hh, hh]) {
+    for (const z of [-L, L]) pts.push(-hw, y, z, hw, y, z);
+    pts.push(0, y, -T, 0, y, T);
+  }
+  return new Float32Array(pts);
+}
 
 export class ChunkCollider {
   readonly body: RAPIER.RigidBody;
   private collider: RAPIER.Collider | null = null;
+  /** Block i is row segment floor(i / walls) of wall i % walls (BARRIER_WALLS order). */
+  readonly walls: RAPIER.Collider[] = [];
+  private readonly sv = { x: 0, y: 0, z: 0 };
+  private readonly sq = { x: 0, y: 0, z: 0, w: 1 };
 
   constructor(private readonly physics: PhysicsWorld) {
     this.body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    const shapes = BARRIER_WALLS.map((w) => wallBlockPoints(w.halfWidth, w.halfHeight));
+    for (let i = 0; i < WALL_BOXES; i++) {
+      const desc = RAPIER.ColliderDesc.convexHull(shapes[i % BARRIER_WALLS.length]);
+      if (!desc) throw new Error('barrier block hull failed');
+      this.walls.push(physics.world.createCollider(
+        desc
+          .setTranslation(0, -10000, 0) // out of the way until the first rebuild
+          .setFriction(WALL_FRICTION)
+          .setCollisionGroups(groups(GROUP.WORLD, 0xffff)),
+        this.body,
+      ));
+    }
   }
 
   /** Rebuild the collider from freshly written buffers and place the body at the chunk origin. */
   rebuild(buffers: ChunkBuffers, worldZ0: number): void {
     if (this.collider) this.physics.world.removeCollider(this.collider, false);
     this.body.setTranslation({ x: 0, y: 0, z: this.physics.localZ(worldZ0) }, false);
-    const desc = RAPIER.ColliderDesc.trimesh(buffers.collider.vertices, buffers.collider.indices)
+    const desc = RAPIER.ColliderDesc.trimesh(buffers.collider.vertices, buffers.collider.indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
       .setFriction(1.0)
       .setCollisionGroups(groups(GROUP.WORLD, 0xffff));
     this.collider = this.physics.world.createCollider(desc, this.body);
+    const b = buffers.walls;
+    for (let i = 0; i < WALL_BOXES; i++) {
+      const o = i * WALL_FLOATS;
+      this.sv.x = b[o]; this.sv.y = b[o + 1]; this.sv.z = b[o + 2];
+      this.sq.x = b[o + 3]; this.sq.y = b[o + 4]; this.sq.z = b[o + 5]; this.sq.w = b[o + 6];
+      this.walls[i].setTranslationWrtParent(this.sv);
+      this.walls[i].setRotationWrtParent(this.sq);
+    }
   }
 
   /** Move after a floating-origin shift. */

@@ -216,9 +216,9 @@ describe('ragdoll rig', () => {
     physics.dispose();
   });
 
-  it('ignores cars for EJECT_IGNORE_CAR_MS (it spawns inside its own chassis), then collides with them', () => {
+  it("own car's occupants ignore cars for EJECT_IGNORE_CAR_MS (they spawn inside the chassis), then collide with them", () => {
     const { physics, pool, step } = setup();
-    const [id] = pool.eject(crashAt(0), 7, [0], []);
+    const [id] = pool.eject(crashAt(0), 7, [0], [], true);
     const car = groups(GROUP.CAR, GROUP.WORLD | GROUP.TRAFFIC | GROUP.RAGDOLL);
     const touchesCar = () => pool.bodies(id)!.every((b) => interacts(b.collider(0).collisionGroups(), car));
     const touchesRoad = () => pool.bodies(id)!.every((b) => interacts(b.collider(0).collisionGroups(), groups(GROUP.WORLD, 0xffff)));
@@ -232,6 +232,26 @@ describe('ragdoll rig', () => {
     // Never other ragdolls (nor its own parts).
     const other = pool.bodies(id)![0].collider(0).collisionGroups();
     expect(interacts(other, other)).toBe(false);
+    physics.dispose();
+  });
+
+  it("a remote crash's ragdolls never touch cars (they cannot shove the local car), only road and traffic", () => {
+    const { physics, pool, step } = setup();
+    const [id] = pool.eject(crashAt(0), 7, [0], []); // own defaults to false
+    const car = groups(GROUP.CAR, GROUP.WORLD | GROUP.TRAFFIC | GROUP.RAGDOLL);
+    const traffic = groups(GROUP.TRAFFIC, GROUP.CAR | GROUP.RAGDOLL);
+    const all = (g: number) => pool.bodies(id)!.every((b) => interacts(b.collider(0).collisionGroups(), g));
+    for (let i = 0; i < RAGDOLL_IGNORE_CAR_STEPS * 3; i++) {
+      step();
+      expect(pool.bodies(id)!.some((b) => interacts(b.collider(0).collisionGroups(), car))).toBe(false);
+    }
+    expect(all(traffic)).toBe(true);
+    expect(all(groups(GROUP.WORLD, 0xffff))).toBe(true);
+    // A recycled rig spawned for the own car gets the car back after the ignore time.
+    pool.releaseAll();
+    const [mine] = pool.eject(crashAt(0), 8, [1], [], true);
+    for (let i = 0; i <= RAGDOLL_IGNORE_CAR_STEPS; i++) step();
+    expect(pool.bodies(mine)!.every((b) => interacts(b.collider(0).collisionGroups(), car))).toBe(true);
     physics.dispose();
   });
 
