@@ -636,7 +636,14 @@ Each phase ships something people can play. Effort assumes one person working pa
 - A player who reloads mid-run comes back in the same place, as a ghost for 3 s.
 - Every setting applies immediately, survives a reload, and the dialog never drops the frame rate below the tier target on the floor laptop.
 
-### P4: Crash, ejection and run rules (3 weeks)
+### P4: Crash, ejection and run rules (3 weeks) - DONE
+**Status (2026-12-14):** built by 5 parallel workstreams, reviewed once, then fixed together with an independent audit (bug-report/bug-report-2026-12-12-1318.pdf, 15 findings: 14 fixed, BUG-006 room-creation rate limit moved to P8); 1433 tests.
+- Passed: probe tests (29 km/h wall: hard hit only, Δv 8.0-8.5 m/s; 54 km/h wall: ejection, Δv about 15 m/s; 15 degree scrape at 108 km/h: no ejection, at most 7.9 m/s; 15 cm curb: nothing), on the real median and guardrail as well as test walls; same launch for every occupant on every client; 8 ragdolls on this PC: step p99 1.8 ms (0.9 ms without), viewer ragdoll-only step p99 1.3 ms; Low cap of 4 engages; crash frame 1.5-2.4 ms with the warm-up (21-44 ms without it); three-player Brave check (crash of a driver with a passenger, crash menu with Ride with, results on every client, no console errors).
+- 7-bot scenario against a local room server (71 checks, Phase 2-4): 4 of 6 runs passed every check (3 by workstream D, 1 on the merged main). One run failed "near miss from the back seat" (rider view p95 0.94 and 2.12 m, max 18 m, limit 0.3 m; the first run after a cold server start; its full log was not kept, cause not found). One run failed the remote-car jump check with 1.14 m (limit 1 m; the known 0.9 m per-frame correction cap on a faulty link).
+- Decisions: barriers are tapered convex blocks, not the road mesh (scrapes slide, square-on hits still eject); remote ragdolls never collide with cars; claims at most 32 per driver per run and only within 60 m of the claimer's last frame; crash reports checked against the car's last relayed frames; result distance at most 100 m/s of run time; at most 4 sockets without a hello; a run end with results is saved at once (write bound: run loops 19 a minute, 4-player evening 12 for 3 runs).
+- Not verified: Firefox and Safari; the UHD 620 floor laptop (8-ragdoll p99 target 8 ms); players on different networks.
+- Left for later: the rider-view outlier above; the 29 km/h square-on margin is thin (0.47-0.98 m/s under the 9 m/s threshold); claims still queued when the link is down at the crash are dropped; claimed ids are kept in memory only, so after a wake an id can be relayed twice; deliberate bot median crashes occasionally slide along the barrier in real time (the ram fallback covers it); POST /api/rooms has no rate limit (P8, with the other per-address limits).
+
 **Scope:**
 - Crash detector and hard-hit effects.
 - Eject event and crash-pose snap.
