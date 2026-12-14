@@ -30,7 +30,7 @@ import {
 } from '../net/index';
 import {
   BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, pickBodyState,
-  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, type BodyState, type CrashReport, type PlayerRole, type RoomSnapshot,
+  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyState, type CrashReport, type PlayerRole, type RoomSnapshot,
   type RunInfo, type SeatRef, type ServerMessage,
 } from '../net/protocol';
 import {
@@ -210,6 +210,10 @@ export class MultiplayerSession {
   localCrashView = false;
   /** The run whose end this session saw (running -> lobby): the room's `results` are its results. -1: none. */
   endedRunId = -1;
+  /** The ended run whose results the player closed (-1: none). */
+  private dismissedRunId = -1;
+  /** "Drive next run" went out during this run: said again after a reconnect (the room may have missed it). */
+  private driveNextSent = false;
   /** Per slot: run time of that car's crash this run (NaN: none). Viewers draw the car until then. */
   private readonly crashAt: number[] = [];
   /** Our own crash report, re-sent until the room has us out of the run. */
@@ -261,7 +265,13 @@ export class MultiplayerSession {
 
   /** The run end this session saw is over on screen: show its results (the room's `results`). */
   get resultsReady(): boolean {
-    return this.endedRunId >= 0 && this.epilogue === null && this.state.room?.phase === 'lobby' && !this.state.failure;
+    return this.endedRunId >= 0 && this.endedRunId !== this.dismissedRunId && this.epilogue === null
+      && this.state.room?.phase === 'lobby' && !this.state.failure;
+  }
+
+  /** The player closed the results of the run that just ended (per session: another room starts fresh). */
+  dismissResults(): void {
+    this.dismissedRunId = this.endedRunId;
   }
 
   /** Run id of the run on this client's timeline (the room's, or the one in its epilogue); -1 none. */
@@ -335,6 +345,8 @@ export class MultiplayerSession {
               this.syncPause(true); // the room may have marked us paused while away
               this.forgetHeadSent(); // others get our head direction again at once
               this.resendCrash(); // a crash reported while the link was down never arrived
+              // "Drive next run" may have been lost with the link: the room takes a repeat for free.
+              if (this.driveNextSent && this.state.standingRole === 'driver') this.conn?.sendControl({ t: 'role', role: 'driver' });
             }
           },
           onFatal: (code, message) => this.dispatch({ type: 'fatal', code, message }),
@@ -429,8 +441,12 @@ export class MultiplayerSession {
   chooseRole(role: PlayerRole, seat?: SeatRef): void {
     const conn = this.conn;
     if (!conn || this.state.failure) return;
-    // Clear the old refusal first: a refusal of this request may arrive before sendControl returns.
-    this.dispatch({ type: 'roleRequested', role });
+    // Only a request that goes out counts ("drive next run" is shown as chosen at once): nothing goes out
+    // while the link is down. Clear the old refusal first: a refusal may arrive before sendControl returns.
+    const open = conn.state === 'open';
+    this.dispatch({ type: 'roleRequested', role: open ? role : undefined });
+    if (!open) return;
+    if (role === 'driver' && this.state.room?.phase === 'running') this.driveNextSent = true;
     conn.sendControl(role === 'passenger' && seat ? { t: 'role', role, seat: { car: seat.car, seat: seat.seat } } : { t: 'role', role });
   }
 
@@ -679,6 +695,7 @@ export class MultiplayerSession {
     if (next.room !== prev.room) this.driverCount = next.room ? driverIds(next.room.players, this.drivers) : 0;
     const prevMode = this.mode;
     this.trackRunEnd(prev, next, prevMode);
+    if (next.room && next.room.phase !== 'running') this.driveNextSent = false; // the lobby shows the real role
     this.mode = this.epilogue ? this.epilogue.mode : viewModeOf(next);
     if (this.pendingCrash && !hasCar(findPlayer(next.room, next.you))) this.pendingCrash = null;
     if (this.mode !== prevMode) this.forgetHeadSent();
@@ -759,13 +776,17 @@ export class MultiplayerSession {
   private onEvent(msg: Extract<ServerMessage, { t: 'event' }>): void {
     // The running run, or the one in its epilogue (an event sent just before the run's end still counts).
     const run = this.timelineRun();
-    // Events carry no run id: anything stamped before this run's t0 belongs to an earlier run.
-    if (!run || msg.at < run.t0) return;
+    // Events carry no run id. The room takes horns and claims from the countdown on (START_DELAY_MS before
+    // t0); anything stamped earlier belongs to an earlier run.
+    if (!run || msg.at < run.t0 - START_DELAY_MS) return;
     switch (msg.kind) {
-      case 'horn':
+      case 'horn': {
         if (msg.by === this.state.you || msg.car < 0 || msg.car >= MAX_PLAYERS) return; // own honks played on the press
-        this.events.push(eventRunMs(msg.at, run.t0), msg.car);
+        const at = eventRunMs(msg.at, run.t0);
+        if (at < 0) this.onHorn(msg.car); // the countdown: everyone is at the start, play it now
+        else this.events.push(at, msg.car);
         return;
+      }
       case 'crash': {
         if (msg.car < 0 || msg.car >= MAX_PLAYERS || !Number.isNaN(this.crashAt[msg.car])) return; // once per car per run
         const rec = this.crashes.push(msg.runMs);

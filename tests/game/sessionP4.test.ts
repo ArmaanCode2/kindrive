@@ -12,7 +12,7 @@ import type {
 } from '../../src/net/contracts';
 import { newCarStateRecord } from '../../src/net/index';
 import {
-  BUILD_ID, RESULTS_DELAY_MS, type BodyState, type ClientMessage, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult,
+  BUILD_ID, RESULTS_DELAY_MS, START_DELAY_MS, type BodyState, type ClientMessage, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult,
 } from '../../src/net/protocol';
 
 let serverNow = 0;
@@ -37,7 +37,8 @@ class FakeConnection implements RoomConnection {
   sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void {
     if (this.state === 'open') this.controls.push(msg); // like the real one: nothing goes out while down
   }
-  sendCarState(): void {}
+  carStates = 0;
+  sendCarState(): void { if (this.state === 'open') this.carStates++; }
   sendHeadState(_rec: HeadStateRecord): void {}
   setState(s: ConnectionState): void { this.state = s; this.opts.events.onStateChange(s); }
   message(msg: Parameters<RoomConnectionOptions['events']['onMessage']>[0]): void { this.opts.events.onMessage(msg); }
@@ -188,8 +189,8 @@ describe('crash and claim events', () => {
 
   it('drops events stamped before this run started (late ones from the previous run) and repeats per car', () => {
     join(running([player(0), player(1)], 2, T0));
-    conn.message({ ...crashEvent(0, 100), at: T0 - 5 });
-    conn.message({ ...claimEvent(1, 0, 100), at: T0 - 5 });
+    conn.message({ ...crashEvent(0, 100), at: T0 - START_DELAY_MS - 5 }); // before this run's countdown
+    conn.message({ ...claimEvent(1, 0, 100), at: T0 - START_DELAY_MS - 5 }); // before this run's countdown
     conn.message(crashEvent(0, 200));
     conn.message(crashEvent(0, 300)); // the room sends one per car per run; a repeat is ignored
     expect(drainCrashes(1e9).map((c) => c.runMs)).toEqual([200]);
@@ -420,6 +421,71 @@ describe('the run-end epilogue', () => {
     session = fresh;
     join(lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })], [{ id: 0, nickname: 'P0', distance: 1, timeMs: 1, outcome: 'left' }]));
     expect(session.resultsReady).toBe(false); // joined after the run: not its results to show
+  });
+});
+
+describe('audit fixes', () => {
+  it('BUG-002: car frames go out while the crash is pending, and stop once the room has us out', () => {
+    join(running([player(0), player(1)]));
+    frame();
+    session.reportCrash(9_000, report());
+    const before = conn.carStates;
+    frame(100);
+    expect(conn.carStates).toBeGreaterThan(before); // the room still shows us driving
+    conn.message({ t: 'room', room: running([player(0), player(1, { status: 'out' })]) });
+    const accepted = conn.carStates;
+    for (let i = 0; i < 10; i++) frame(100);
+    expect(conn.carStates).toBe(accepted);
+  });
+
+  it('BUG-003: dismissed results are per session (a run with the same id in another room shows its own)', () => {
+    const endRun = () => {
+      conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })], [
+        { id: 0, nickname: 'P0', distance: 10, timeMs: 1000, outcome: 'crashed' },
+      ]) });
+      frame(RESULTS_DELAY_MS + 10);
+    };
+    join(running([player(0), watcher(1)]));
+    frame();
+    endRun();
+    expect(session.resultsReady).toBe(true);
+    session.dismissResults();
+    expect(session.resultsReady).toBe(false);
+    session = makeSession(); // room B, whose run also has id 1
+    join(running([player(0), watcher(1)]));
+    frame();
+    endRun();
+    expect(session.resultsReady).toBe(true);
+  });
+
+  it('BUG-013: a horn during the countdown plays at once; a countdown claim is kept; older events still drop', () => {
+    serverNow = T0 - 2000;
+    join(running([player(0), player(1)]));
+    const honks: number[] = [];
+    session.onHorn = (car) => honks.push(car);
+    conn.message({ t: 'event', kind: 'horn', car: 0, by: 0, at: T0 - 1500 });
+    expect(honks).toEqual([0]);
+    conn.message(claimEvent(7, 0, -1200));
+    expect(session.claims.size).toBe(1);
+    conn.message({ t: 'event', kind: 'horn', car: 0, by: 0, at: T0 - START_DELAY_MS - 1 }); // the run before
+    conn.message({ ...claimEvent(8, 0, -3001), at: T0 - START_DELAY_MS - 1 });
+    expect(honks).toEqual([0]);
+    expect(session.claims.size).toBe(1);
+  });
+
+  it('BUG-014: "drive next run" counts only when it went out, and goes out again after a reconnect', () => {
+    join(running([player(0), watcher(1)]));
+    conn.setState('reconnecting');
+    session.chooseRole('driver');
+    expect(session.state.standingRole).toBeNull(); // dropped: not recorded
+    conn.setState('open');
+    expect(conn.controls.filter((c) => c.t === 'role')).toEqual([]);
+    session.chooseRole('driver');
+    expect(session.state.standingRole).toBe('driver');
+    expect(conn.controls.filter((c) => c.t === 'role')).toHaveLength(1);
+    conn.setState('reconnecting');
+    conn.setState('open'); // the room may not have it (lost with the link): tell it again
+    expect(conn.controls.filter((c) => c.t === 'role')).toEqual([{ t: 'role', role: 'driver' }, { t: 'role', role: 'driver' }]);
   });
 });
 
