@@ -66,6 +66,7 @@ import type { MultiplayerSession, RunHost } from './multiplayer';
 import type { GameSettings, SpeedUnits, ViewDistance } from './settings';
 import { BODY_ORIGIN_HEIGHT, MAX_STEPS_PER_FRAME, REBASE_DISTANCE, Simulation, START_Z, type SimInput } from './simulation';
 import { copyCrashReport, newCrashReport } from './runEvents';
+import { sceneNeedsRestart } from './runScene';
 import type { WreckModel } from './wrecks';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
@@ -985,16 +986,20 @@ export class Game {
   }
 
   /**
-   * The run on screen changed (a new run, or the end of the last one once its epilogue is over): clear the
-   * crash scene; in the lobby, a car that crashed goes back to its spawn (hosting ends with the next step).
+   * The run on screen changed (a new run, or the end of the last one once its epilogue is over): for every
+   * role, the simulation restarts on our spawn slot (no ragdolls, hits, claims or wreck of the last run
+   * left; see runScene.ts), unless the session has just started this run on it for our car.
    */
   private trackSceneRun(session: MultiplayerSession): void {
+    const prev = this.sceneRunId;
     const id = session.timelineRunId;
-    if (id === this.sceneRunId) return;
+    if (id === prev) return;
     this.sceneRunId = id;
-    const restore = id < 0 && (this.carDirty || this.crash.flow.crashed);
-    this.resetCrashScene();
-    if (restore) this.startRun(this.sim.trafficSeed, Math.max(0, session.you));
+    if (sceneNeedsRestart(prev, id, session.appliedRunId)) {
+      this.startRun(id >= 0 ? session.timelineSeed : this.sim.trafficSeed, Math.max(0, session.you));
+    } else {
+      this.resetCrashScene();
+    }
   }
 
   /** The director's view of this frame (one reused object). */
