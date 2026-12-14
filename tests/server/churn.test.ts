@@ -200,8 +200,8 @@ describe(`C1: at most one run start per ${RUN_GAP_MS / 1000} s (a fixed gap, no 
 
 // ------------------------------------------------------------------ C1: coalesced run end
 
-describe('C1: the return to the lobby is coalesced and survives a wake', () => {
-  it('a run end not yet saved is rebuilt from the socket attachments', () => {
+describe('C1: the return to the lobby survives a wake', () => {
+  it('a run end with results is saved at once (P4); a run end not yet saved is rebuilt from the socket attachments', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     h.toT0();
@@ -209,8 +209,15 @@ describe('C1: the return to the lobby is coalesced and survives a wake', () => {
     h.send(a, { t: 'leaveCar' });
     h.send(b, { t: 'leaveCar' });
     expect(phase(h)).toBe('lobby');
-    expect(h.writes).toBe(w0); // coalesced
-    expect(h.stored?.phase).toBe('running');
+    expect(h.writes).toBe(w0 + 1); // the out is coalesced, the run end with its results is not
+    expect(h.stored?.phase).toBe('lobby');
+    // Storage one save behind (a run end without results is coalesced): the attachments' ended-run
+    // id still returns the woken room to the lobby.
+    if (h.stored) {
+      h.stored.phase = 'running';
+      h.stored.run = { runId: 1, seed: 1, t0: h.t };
+      h.stored.results = null;
+    }
     h.hibernate([a, b]);
     h.send(a, { t: 'ping', t1: 0 });
     expect(phase(h)).toBe('lobby');
@@ -252,14 +259,16 @@ describe('C1: the return to the lobby is coalesced and survives a wake', () => {
 // ------------------------------------------------------------------ C1: measured loops
 
 /**
- * With a fixed RUN_GAP_MS a run loop costs about a start save and an alarm per gap: 12 a minute
- * (accepted: account-level protection is P8's per-address limit on room creation).
+ * With a fixed RUN_GAP_MS a run loop costs about a start save and an alarm per gap, plus (P4) the run
+ * end's save, made at once so the results survive a wake: 18 a minute (accepted: account-level
+ * protection is P8's per-address limit on room creation). A restart loop ends no run: still 12.
  */
-const LOOP_MAX = 13;
-const LOOP_STEADY = 12;
+const LOOP_MAX = 19;
+const LOOP_STEADY = 18;
+const RESTART_LOOP_MAX = 13;
 
 describe('C1: write budget of run churn (saves + alarms)', () => {
-  it('the ready/leaveCar loop from one silent socket: about a start save and an alarm per gap: at most 13 writes a minute', () => {
+  it(`the ready/leaveCar loop from one silent socket: a start save, a run-end save and an alarm per gap: at most ${LOOP_MAX} writes a minute`, () => {
     const h = new Harness();
     const a = h.join('a');
     const b0 = billed(h);
@@ -272,7 +281,7 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
     expect(a.closed).toBeNull();
   });
 
-  it('the same loop pinging every second (lazy checks): at most 13 writes a minute', () => {
+  it(`the same loop pinging every second (lazy checks): at most ${LOOP_MAX} writes a minute`, () => {
     const h = new Harness();
     const a = h.join('a');
     const b0 = billed(h);
@@ -283,7 +292,7 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
     expect((billed(h) - b1) / 5).toBeLessThanOrEqual(LOOP_STEADY);
   });
 
-  it('leaving just late enough that the next start need not wait: at most 13 writes a minute', () => {
+  it(`leaving just late enough that the next start need not wait: at most ${LOOP_MAX} writes a minute`, () => {
     const h = new Harness();
     const a = h.join('a');
     const b0 = billed(h);
@@ -296,7 +305,7 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
     expect((billed(h) - b1) / 5).toBeLessThanOrEqual(LOOP_STEADY);
   });
 
-  it('the same loop with a second socket (a spectator readying every time): at most 13 writes a minute', () => {
+  it(`the same loop with a second socket (a spectator readying every time): at most ${LOOP_MAX} writes a minute`, () => {
     const h = new Harness();
     const a = h.join('a');
     const second = h.join('second');
@@ -320,7 +329,7 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
     expect(second.closed).toBeNull();
   });
 
-  it('a restart loop (restart pressed at run time 0 every run): at most 13 writes a minute', () => {
+  it(`a restart loop (restart pressed at run time 0 every run): at most ${RESTART_LOOP_MAX} writes a minute`, () => {
     const h = new Harness();
     const a = h.join('a');
     h.send(a, { t: 'ready', ready: true });
@@ -332,7 +341,7 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
       h.idle(h.t + 100);
     }
     expect(runId(h)).toBeGreaterThanOrEqual(3);
-    expect(billed(h) - b0).toBeLessThanOrEqual(LOOP_MAX);
+    expect(billed(h) - b0).toBeLessThanOrEqual(RESTART_LOOP_MAX); // unchanged by P4: no run ends
   });
 
   it('8 players toggling roles at the 2/s limit for a minute: at most 8 writes', () => {
@@ -361,9 +370,10 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
       for (const s of socks) h.send(s, { t: 'ready', ready: true });
       expect(phase(h)).toBe('running'); // never waits
     }
-    // Per run: the first leaveCar (1 coalesced save; the rest wait for the start), the next start
-    // (1 save), and the out players' away clock (1 alarm, P2); nothing per frame. P2 cost about 6.
-    expect(billed(h) - b0).toBeLessThanOrEqual(3 * 3);
+    // Per run: the first leaveCar (1 coalesced save), the run end with its results (1 save at once,
+    // P4), the next start (1 save), and the out players' away clock (1 alarm, P2); nothing per frame.
+    // P2 cost about 6, P3 9.
+    expect(billed(h) - b0).toBeLessThanOrEqual(3 * 4);
   });
 });
 

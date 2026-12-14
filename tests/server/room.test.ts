@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CONNECTION_SAVE_WINDOW_MS, DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, RUN_GAP_MS, Room,
+  CONNECTION_SAVE_WINDOW_MS, DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_PENDING_SOCKETS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, RUN_GAP_MS, Room,
   STATE_CHANGE_BURST, sanitizeNickname, utf8Length,
 } from '../../server/room';
 import {
@@ -461,17 +461,30 @@ describe('abuse: identity and errors', () => {
     expectClosed(s, 'BAD_MESSAGE');
   });
 
-  it(`accepts at most ${MAX_SOCKETS} sockets`, () => {
+  it(`keeps at most ${MAX_PENDING_SOCKETS} sockets without a hello: a new one evicts the oldest (reconnect close)`, () => {
     const h = new Harness();
+    const a = h.join('a');
     const socks: Sock[] = [];
-    for (let i = 0; i < MAX_SOCKETS; i++) {
+    for (let i = 0; i < MAX_PENDING_SOCKETS + 2; i++) {
       expect(h.room.canAccept()).toBe(true);
       socks.push(h.connect());
+      h.advance(1);
     }
-    expect(h.room.canAccept()).toBe(false);
-    const extra = h.connect();
-    expectClosed(extra, 'ROOM_FULL');
-    expect(socks.every((s) => s.closed === null)).toBe(true);
+    expect(socks.slice(0, 2).map((s) => s.closed?.code)).toEqual([RECONNECT_CLOSE_CODE, RECONNECT_CLOSE_CODE]);
+    expect(socks.slice(2).every((s) => s.closed === null)).toBe(true);
+    expect(a.closed).toBeNull(); // a helloed socket is never evicted
+    h.hello(socks[5]); // the newest can still join
+    expect(socks[5].last('welcome')?.you).toBe(1);
+  });
+
+  it(`never more than ${MAX_SOCKETS} sockets: helloed ones are one per slot, those without a hello ${MAX_PENDING_SOCKETS}`, () => {
+    const h = new Harness();
+    const players: Sock[] = [];
+    for (let i = 0; i < 8; i++) players.push(h.join());
+    for (let i = 0; i < 3 * MAX_SOCKETS; i++) h.connect();
+    expect(h.room.canAccept()).toBe(true);
+    expect(players.every((s) => s.closed === null)).toBe(true);
+    expect(8 + MAX_PENDING_SOCKETS).toBeLessThanOrEqual(MAX_SOCKETS);
   });
 
   it('answers NOT_FOUND in a room that was never created', () => {
@@ -1761,12 +1774,32 @@ describe('review round 2: stale attachments, zombie sockets, per-room write boun
     expect(h.writes - w0 + h.setAlarms - a0).toBeLessThanOrEqual(40);
   });
 
-  it('canAccept() clears expired un-helloed sockets first, so zombies cannot lock a quiet room', () => {
+  it(`${MAX_SOCKETS} silent sockets cannot lock a room: a seated player's reconnect and a newcomer both get in at once`, () => {
     const h = new Harness();
-    for (let i = 0; i < MAX_SOCKETS; i++) h.connect();
-    expect(h.room.canAccept()).toBe(false);
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    const silent: Sock[] = [];
+    for (let i = 0; i < MAX_SOCKETS; i++) silent.push(h.connect());
+    expect(h.room.canAccept()).toBe(true);
+    // a's connection is replaced by a new one (same clientId), while the silent sockets are still open.
+    const a2 = h.connect('p0');
+    h.hello(a2);
+    expect(a2.last('welcome')?.you).toBe(0);
+    expect(a.closed).not.toBeNull(); // replaced
+    const n = h.connect('newcomer');
+    h.hello(n);
+    expect(n.last('welcome')?.you).toBe(2);
+    expect(b.closed).toBeNull();
+    expect(silent.filter((s) => s.closed === null).length).toBeLessThanOrEqual(MAX_PENDING_SOCKETS);
+  });
+
+  it('canAccept() also clears expired un-helloed sockets first (lazily, no alarm)', () => {
+    const h = new Harness();
+    const silent: Sock[] = [];
+    for (let i = 0; i < MAX_PENDING_SOCKETS; i++) silent.push(h.connect());
     h.advance(HELLO_TIMEOUT_MS);
     expect(h.room.canAccept()).toBe(true);
+    for (const s of silent) expectClosed(s, 'BAD_MESSAGE');
     const s = h.join('late');
     expect(s.last('welcome')?.you).toBe(0);
   });
