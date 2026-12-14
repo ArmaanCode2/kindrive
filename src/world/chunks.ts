@@ -91,6 +91,9 @@ export class ChunkManager {
       if (c.active && (idx < first || idx > last)) {
         c.active = false;
         c.roadMesh.visible = c.decorMesh.visible = false;
+        // Its trees and lamps live in the shared instanced meshes: hide them too, or they float past
+        // the road's end when the view distance shrinks (a rebuilt chunk writes its slots again).
+        this.hideProps(c);
       }
     }
     let rebuilt = 0;
@@ -152,6 +155,15 @@ export class ChunkManager {
       this.s.setScalar(1);
       this.lamps.setMatrixAt(c.slot * LAMPS_PER_CHUNK + i, this.m.compose(this.p, this.q, this.s));
     }
+    this.trees.instanceMatrix.needsUpdate = true;
+    this.lamps.instanceMatrix.needsUpdate = true;
+  }
+
+  /** Zero-scale matrices in a chunk's tree and lamp slots. */
+  private hideProps(c: Chunk): void {
+    this.m.makeScale(0, 0, 0);
+    for (let i = 0; i < TREES_PER_CHUNK; i++) this.trees.setMatrixAt(c.slot * TREES_PER_CHUNK + i, this.m);
+    for (let i = 0; i < LAMPS_PER_CHUNK; i++) this.lamps.setMatrixAt(c.slot * LAMPS_PER_CHUNK + i, this.m);
     this.trees.instanceMatrix.needsUpdate = true;
     this.lamps.instanceMatrix.needsUpdate = true;
   }
