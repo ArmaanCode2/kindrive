@@ -42,8 +42,6 @@ export class App {
   private readonly lobby: LobbyScreen;
   private readonly runMenu: RolePanel;
   private readonly results: ResultsPanel;
-  /** The ended run whose results the player closed (-1: none). */
-  private dismissedRun = -1;
   /** Screen of the last render (opens the run menu on arriving at out / waiting). */
   private lastScreen: LobbyView['screen'] | null = null;
   private readonly local = storage('local');
@@ -155,6 +153,7 @@ export class App {
     writeKey(this.tab, ACTIVE_ROOM_KEY, code);
     const session = new MultiplayerSession({
       code, url: wsUrl(location, code), nickname, clientId: getClientId(this.tab), host: this.game.runHost,
+      store: this.tab, // our crash in the current run survives a reload of this tab
     });
     session.onChange = (state) => this.render(session, state);
     this.session = session;
@@ -197,7 +196,7 @@ export class App {
 
   private dismissResults(): void {
     const s = this.session;
-    if (s) this.dismissedRun = s.endedRunId;
+    s?.dismissResults(); // per session: results in another room show as usual
     this.results.hide();
     if (s) this.render(s, s.state);
   }
@@ -218,7 +217,7 @@ export class App {
     const view = lobbyView(state);
     // A run just ended: everyone keeps watching it (the epilogue), then the results, then the lobby.
     const results = state.room?.results ?? null;
-    const showResults = session.resultsReady && results !== null && results.length > 0 && this.dismissedRun !== session.endedRunId;
+    const showResults = session.resultsReady && results !== null && results.length > 0;
     if (session.inEpilogue || showResults) this.lobby.hide();
     else this.lobby.render(view);
     this.runMenu.render(view);

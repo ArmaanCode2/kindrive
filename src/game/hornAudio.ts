@@ -12,6 +12,8 @@ const PEAK = 0.22;
 export class HornAudio {
   /** Settings: audio master x effects, 0..1. */
   volume = 0.8;
+  /** Called once the shared audio context exists (the impact sound builds its noise buffer then). */
+  onUnlock: () => void = () => {};
   private ctx: AudioContext | null = null;
 
   constructor() {
@@ -32,6 +34,7 @@ export class HornAudio {
         const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
         if (!Ctor) return;
         this.ctx = new Ctor();
+        this.onUnlock();
       }
       if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {});
     } catch {

@@ -30,7 +30,7 @@ import {
 } from '../net/index';
 import {
   BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, pickBodyState,
-  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, type BodyState, type CrashReport, type PlayerRole, type RoomSnapshot,
+  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyState, type CrashReport, type PlayerRole, type RoomSnapshot,
   type RunInfo, type SeatRef, type ServerMessage,
 } from '../net/protocol';
 import {
@@ -75,6 +75,8 @@ export interface SessionOptions {
   /** Riders and spectators (P3): the delayed playback timeline. Created only once this client watches. */
   createPlaybackClock?: () => PlaybackClock;
   onChange?: (state: LobbyState) => void;
+  /** P4: this tab's storage (sessionStorage): our crash in the current run survives a reload. */
+  store?: { getItem(key: string): string | null; setItem(key: string, value: string): void };
 }
 
 /** Another player's car as it should be drawn this frame. */
@@ -111,6 +113,10 @@ const HEAD_PITCH_STEPS = 127 / (Math.PI / 2);
 
 /** Crash events waiting at once (one per driver per run; stale ones from an earlier run are dropped). */
 const CRASH_QUEUE = MAX_PLAYERS * 2;
+/** Our crash goes out again this often while the room still shows us with a car. */
+export const CRASH_RESEND_MS = 1000;
+/** sessionStorage key prefix (plus the room code) of our crash in the current run. */
+export const CRASH_STORE_PREFIX = 'kindrive.crash.';
 
 /** The run that just ended, kept on screen for RESULTS_DELAY_MS. */
 interface Epilogue {
@@ -204,10 +210,17 @@ export class MultiplayerSession {
   localCrashView = false;
   /** The run whose end this session saw (running -> lobby): the room's `results` are its results. -1: none. */
   endedRunId = -1;
+  /** The ended run whose results the player closed (-1: none). */
+  private dismissedRunId = -1;
+  /** "Drive next run" went out during this run: said again after a reconnect (the room may have missed it). */
+  private driveNextSent = false;
   /** Per slot: run time of that car's crash this run (NaN: none). Viewers draw the car until then. */
   private readonly crashAt: number[] = [];
-  /** Our own crash report, re-sent after a reconnect until the room has us out of the run. */
+  /** Our own crash report, re-sent until the room has us out of the run. */
   private pendingCrash: { runId: number; runMs: number; state: CrashReport } | null = null;
+  private crashSentAt = Number.NEGATIVE_INFINITY;
+  /** The run our car crashed in (here, or before a reload of this tab): never driven again. -1: none. */
+  private crashedRunId = -1;
   private epilogue: Epilogue | null = null;
 
   constructor(private readonly opts: SessionOptions) {
@@ -252,7 +265,13 @@ export class MultiplayerSession {
 
   /** The run end this session saw is over on screen: show its results (the room's `results`). */
   get resultsReady(): boolean {
-    return this.endedRunId >= 0 && this.epilogue === null && this.state.room?.phase === 'lobby' && !this.state.failure;
+    return this.endedRunId >= 0 && this.endedRunId !== this.dismissedRunId && this.epilogue === null
+      && this.state.room?.phase === 'lobby' && !this.state.failure;
+  }
+
+  /** The player closed the results of the run that just ended (per session: another room starts fresh). */
+  dismissResults(): void {
+    this.dismissedRunId = this.endedRunId;
   }
 
   /** Run id of the run on this client's timeline (the room's, or the one in its epilogue); -1 none. */
@@ -326,6 +345,8 @@ export class MultiplayerSession {
               this.syncPause(true); // the room may have marked us paused while away
               this.forgetHeadSent(); // others get our head direction again at once
               this.resendCrash(); // a crash reported while the link was down never arrived
+              // "Drive next run" may have been lost with the link: the room takes a repeat for free.
+              if (this.driveNextSent && this.state.standingRole === 'driver') this.conn?.sendControl({ t: 'role', role: 'driver' });
             }
           },
           onFatal: (code, message) => this.dispatch({ type: 'fatal', code, message }),
@@ -420,41 +441,85 @@ export class MultiplayerSession {
   chooseRole(role: PlayerRole, seat?: SeatRef): void {
     const conn = this.conn;
     if (!conn || this.state.failure) return;
-    // Clear the old refusal first: a refusal of this request may arrive before sendControl returns.
-    this.dispatch({ type: 'roleRequested', role });
+    // Only a request that goes out counts ("drive next run" is shown as chosen at once): nothing goes out
+    // while the link is down. Clear the old refusal first: a refusal may arrive before sendControl returns.
+    const open = conn.state === 'open';
+    this.dispatch({ type: 'roleRequested', role: open ? role : undefined });
+    if (!open) return;
+    if (role === 'driver' && this.state.room?.phase === 'running') this.driveNextSent = true;
     conn.sendControl(role === 'passenger' && seat ? { t: 'role', role, seat: { car: seat.car, seat: seat.seat } } : { t: 'role', role });
   }
 
   /**
-   * P4: our car crashed (the simulation's crash report, world coordinates). Sent once per run; kept and
-   * re-sent after a reconnect until the room has us out. Only while we have a car in the run.
+   * P4: our car crashed (the simulation's crash report, world coordinates). Kept, and re-sent every
+   * CRASH_RESEND_MS while the room still shows us with a car (a lost message, a reconnect). Also saved for
+   * this tab (sessionStorage), so a reload during this run neither gives the car back (no rejoin restore,
+   * no fresh start) nor forgets to tell the room. Only while we have a car in the run.
    */
   reportCrash(runMs: number, state: CrashReport): void {
     const run = this.state.room?.phase === 'running' ? this.state.room.run : null;
-    if (!run || !hasCar(findPlayer(this.state.room, this.state.you)) || this.pendingCrash?.runId === run.runId) return;
+    if (!run || !hasCar(findPlayer(this.state.room, this.state.you)) || this.crashedRunId === run.runId) return;
     if (!Number.isFinite(runMs) || !isCrashReport(state)) return;
     // Whole milliseconds, as the room stamps it (ejectSeed rounds the same way, so the seeds match).
     this.pendingCrash = { runId: run.runId, runMs: Math.max(0, Math.round(runMs)), state: pickCrashReport(state) };
+    this.crashedRunId = run.runId;
+    this.saveCrash(this.pendingCrash);
     this.resendCrash();
   }
 
-  /** P4: claim traffic car `id` that our car hit (the caller paces and deduplicates). Only with a car in the run. */
-  sendClaim(id: number, runMs: number, state: BodyState): void {
+  /**
+   * P4: claim traffic car `id` that our car hit (the caller paces and deduplicates). False while the
+   * connection is down (the caller keeps it pending); true once sent, or when it can never be sent (no car
+   * in the run any more, an invalid state).
+   */
+  sendClaim(id: number, runMs: number, state: BodyState): boolean {
     const conn = this.conn;
-    if (!conn || this.state.failure || !hasCar(findPlayer(this.state.room, this.state.you)) || !isBodyState(state)) return;
+    if (!conn || conn.state !== 'open') return false;
+    if (this.state.failure || !hasCar(findPlayer(this.state.room, this.state.you)) || !isBodyState(state)) return true;
     conn.sendControl({ t: 'claim', id, runMs: Math.max(0, Math.round(runMs)), state: pickBodyState(state) });
+    return true;
   }
 
+  /** Our crash out again, while the room shows us with a car in its run. */
   private resendCrash(): void {
     const c = this.pendingCrash;
     const conn = this.conn;
-    if (!c || !conn || conn.state !== 'open') return;
     const room = this.state.room;
-    if (room?.run?.runId !== c.runId || !hasCar(findPlayer(room, this.state.you))) {
+    if (!c || !conn || conn.state !== 'open' || !room) return; // (no room yet right after a reload: wait for it)
+    if (room.run?.runId !== c.runId || !hasCar(findPlayer(room, this.state.you))) {
       this.pendingCrash = null; // the room has us out (or the run is over): nothing left to tell
       return;
     }
     conn.sendControl({ t: 'crash', runMs: c.runMs, state: c.state });
+    this.crashSentAt = this.localNow();
+  }
+
+  private crashKey(): string {
+    return `${CRASH_STORE_PREFIX}${this.opts.code}`;
+  }
+
+  private saveCrash(c: { runId: number; runMs: number; state: CrashReport }): void {
+    try {
+      this.opts.store?.setItem(this.crashKey(), JSON.stringify(c));
+    } catch { /* storage blocked: the crash still goes out from this page */ }
+  }
+
+  /** Our crash saved in this tab for run `runId` (a reload during the run), or null. */
+  private loadCrash(runId: number): { runId: number; runMs: number; state: CrashReport } | null {
+    let raw: string | null = null;
+    try {
+      raw = this.opts.store?.getItem(this.crashKey()) ?? null;
+    } catch {
+      return null;
+    }
+    if (!raw) return null;
+    try {
+      const v = JSON.parse(raw) as { runId?: unknown; runMs?: unknown; state?: unknown };
+      if (v.runId !== runId || typeof v.runMs !== 'number' || !Number.isFinite(v.runMs) || !isCrashReport(v.state)) return null;
+      return { runId, runMs: Math.max(0, Math.round(v.runMs)), state: pickCrashReport(v.state) };
+    } catch {
+      return null;
+    }
   }
 
   /** Give up the car for this run (P3): out until the next run; passengers become spectators. */
@@ -508,7 +573,8 @@ export class MultiplayerSession {
     const host = this.opts.host;
     const conn = this.conn;
     const run = runToStart(this.state, this.appliedRunId);
-    if (run && canStart && conn && conn.clock.synced) {
+    // Not a run our car already crashed in (a reload before the room heard of it): no car back.
+    if (run && canStart && conn && conn.clock.synced && run.runId !== this.crashedRunId) {
       host.startRun(run.seed, this.state.you);
       this.appliedRunId = run.runId;
       this.schedule.reset();
@@ -537,6 +603,7 @@ export class MultiplayerSession {
     const now = this.localNow();
     const frameMs = Number.isFinite(this.lastFrameAt) ? Math.max(0, now - this.lastFrameAt) : 0;
     this.lastFrameAt = now;
+    if (this.pendingCrash && now - this.crashSentAt >= CRASH_RESEND_MS) this.resendCrash();
     if (conn && this.driving) {
       const host = this.opts.host;
       const runMs = this.runMs();
@@ -628,6 +695,7 @@ export class MultiplayerSession {
     if (next.room !== prev.room) this.driverCount = next.room ? driverIds(next.room.players, this.drivers) : 0;
     const prevMode = this.mode;
     this.trackRunEnd(prev, next, prevMode);
+    if (next.room && next.room.phase !== 'running') this.driveNextSent = false; // the lobby shows the real role
     this.mode = this.epilogue ? this.epilogue.mode : viewModeOf(next);
     if (this.pendingCrash && !hasCar(findPlayer(next.room, next.you))) this.pendingCrash = null;
     if (this.mode !== prevMode) this.forgetHeadSent();
@@ -670,11 +738,23 @@ export class MultiplayerSession {
     this.onChange(this.state);
   }
 
-  /** A welcome into a run this session has not applied yet: the room may send our own car's state next. */
+  /**
+   * A welcome into a run this session has not applied yet: the room may send our own car's state next
+   * (the rejoin restore). Unless our car crashed in that run before a reload of this tab: then no restore,
+   * and the saved crash goes out again (the frame loop sends it once the room shows us).
+   */
   private onWelcome(msg: Extract<ServerMessage, { t: 'welcome' }>): void {
     const run = msg.room.run;
     this.endRestore();
-    if (msg.room.phase === 'running' && run && run.runId !== this.appliedRunId) this.restoreRunId = run.runId;
+    if (msg.room.phase !== 'running' || !run || run.runId === this.appliedRunId) return;
+    const saved = this.crashedRunId === run.runId ? this.pendingCrash : this.loadCrash(run.runId);
+    if (saved) {
+      this.crashedRunId = run.runId;
+      this.pendingCrash = saved;
+      this.crashSentAt = Number.NEGATIVE_INFINITY;
+      return;
+    }
+    this.restoreRunId = run.runId;
   }
 
   /** Tell the room when our pause state differs from what it shows for us. */
@@ -696,13 +776,17 @@ export class MultiplayerSession {
   private onEvent(msg: Extract<ServerMessage, { t: 'event' }>): void {
     // The running run, or the one in its epilogue (an event sent just before the run's end still counts).
     const run = this.timelineRun();
-    // Events carry no run id: anything stamped before this run's t0 belongs to an earlier run.
-    if (!run || msg.at < run.t0) return;
+    // Events carry no run id. The room takes horns and claims from the countdown on (START_DELAY_MS before
+    // t0); anything stamped earlier belongs to an earlier run.
+    if (!run || msg.at < run.t0 - START_DELAY_MS) return;
     switch (msg.kind) {
-      case 'horn':
+      case 'horn': {
         if (msg.by === this.state.you || msg.car < 0 || msg.car >= MAX_PLAYERS) return; // own honks played on the press
-        this.events.push(eventRunMs(msg.at, run.t0), msg.car);
+        const at = eventRunMs(msg.at, run.t0);
+        if (at < 0) this.onHorn(msg.car); // the countdown: everyone is at the start, play it now
+        else this.events.push(at, msg.car);
         return;
+      }
       case 'crash': {
         if (msg.car < 0 || msg.car >= MAX_PLAYERS || !Number.isNaN(this.crashAt[msg.car])) return; // once per car per run
         const rec = this.crashes.push(msg.runMs);
@@ -712,7 +796,8 @@ export class MultiplayerSession {
         return;
       }
       case 'claim': {
-        if (msg.by === this.state.you) return; // our own claim: we keep simulating that wreck
+        // Ours too: while we drive we simulate that wreck, but once we watch (the simulation's traffic
+        // bodies are gone) we draw it as the ghost everyone else sees.
         const rec = this.claims.push(msg.runMs);
         if (rec) copyClaimEvent(msg, rec);
         return;

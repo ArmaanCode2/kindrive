@@ -88,7 +88,38 @@ describe('crash event records', () => {
 
 describe('ClaimSender', () => {
   const sent: [number, number, number][] = [];
-  const send = (id: number, runMs: number, s: BodyState) => { sent.push([id, runMs, s.pz]); };
+  const send = (id: number, runMs: number, s: BodyState): boolean => { sent.push([id, runMs, s.pz]); return true; };
+
+  it('paces below the room\'s 5 claims a second', () => {
+    expect(CLAIM_SEND_PER_SECOND).toBe(4);
+  });
+
+  it('keeps a claim pending while the connection cannot take it, without using up the window', () => {
+    sent.length = 0;
+    const c = new ClaimSender();
+    c.queue(1, 10, body());
+    c.queue(2, 20, body());
+    let open = false;
+    const maybe = (id: number, runMs: number, s: BodyState): boolean => (open ? send(id, runMs, s) : false);
+    c.flush(0, maybe);
+    c.flush(100, maybe);
+    expect(sent).toEqual([]);
+    expect(c.pending).toBe(2);
+    open = true;
+    c.flush(200, maybe);
+    expect(sent.map((s) => s[0])).toEqual([1, 2]);
+    expect(c.pending).toBe(0);
+  });
+
+  it('the crash step forces out every pending claim, even with the window full', () => {
+    sent.length = 0;
+    const c = new ClaimSender();
+    for (let i = 0; i < CLAIM_SEND_PER_SECOND + 3; i++) c.queue(i, 0, body());
+    c.flush(0, send);
+    expect(sent).toHaveLength(CLAIM_SEND_PER_SECOND);
+    c.flush(10, send, true);
+    expect(sent).toHaveLength(CLAIM_SEND_PER_SECOND + 3);
+  });
 
   it('sends each traffic id once per run, at most CLAIM_SEND_PER_SECOND a second, the rest a little later', () => {
     sent.length = 0;

@@ -2,10 +2,14 @@
 // effect on our timeline the car snaps to the crash pose with a WRECK_BLEND_MS blend from where we last drew
 // it (a driver's extrapolated copy may have run past the obstacle), then coasts with E's ghost-wreck model
 // from crashWreckStart (the pre-impact state with the velocity into the obstacle taken out). Your own wreck,
-// once you stop driving the physics one, is frozen at its last pose. Claimed traffic cars (someone else's
-// hit) leave the drawn schedule and coast from the claim state.
+// once you stop driving the physics one, is frozen at its last pose. Player wrecks despawn once far behind
+// the camera or long at rest. Claimed traffic cars leave the drawn schedule and coast from the claim state
+// (ours too: drawn once we no longer simulate them); each knows how far it can slide, so the game culls by
+// distance before running the model.
 // World coordinates throughout; pooled records, no allocation after construction.
-import { crashWreckStart, PLAYER_REST_HEIGHT, trafficRestHeight } from '../render/ghostWreck';
+import {
+  crashWreckStart, ghostWreckRestTime, PLAYER_REST_HEIGHT, trafficRestHeight, WRECK_SLIDE_DRAG, WRECK_SLIDE_FRICTION,
+} from '../render/ghostWreck';
 import { LANES, carsInRange, type TrafficCar } from '../traffic/conveyor';
 import { MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyState, type CrashReport } from '../net/protocol';
 import { newWorldPose, type WorldPose } from './crashPorts';
@@ -13,6 +17,16 @@ import { copyBodyState, newBodyState } from './runEvents';
 
 /** The snap from the drawn pose to the crash pose takes this long (plan 5.5). */
 export const WRECK_BLEND_MS = 100;
+/** A player wreck this far behind the camera (world z) is gone for good. */
+export const WRECK_DESPAWN_BEHIND = 300;
+/** A player wreck at rest this long is gone for good, ms. */
+export const WRECK_DESPAWN_REST_MS = 60_000;
+
+/** Farthest E's model slides from speed `s0` (dv/dt = -A - k v), plus a metre of margin. */
+function slideReach(s0: number): number {
+  const a = WRECK_SLIDE_FRICTION, k = WRECK_SLIDE_DRAG;
+  return (s0 > 0 ? s0 / k - (a / (k * k)) * Math.log(1 + (k * s0) / a) : 0) + 1;
+}
 
 /**
  * E's ghostWreckPose with the road bound in: the wreck's state `tSeconds` after `state`, resting with its
@@ -22,6 +36,8 @@ export type WreckModel = (state: BodyState, tSeconds: number, restHeight: number
 
 interface PlayerWreck {
   active: boolean;
+  /** Despawned this run: never started or frozen again until reset. */
+  gone: boolean;
   /** Your own wreck: drawn at `from`, no model. */
   frozen: boolean;
   runMs: number;
@@ -29,6 +45,10 @@ interface PlayerWreck {
   blend: boolean;
   from: WorldPose;
   blendStart: number;
+  /** Timeline time the wreck is at rest from (coasting: crash + rest time; frozen: first frozen), ms. */
+  restAt: number;
+  /** World z where it was last placed. */
+  lastZ: number;
 }
 
 export interface TrafficWreck {
@@ -37,6 +57,10 @@ export interface TrafficWreck {
   model: number;
   colorIndex: number;
   state: BodyState;
+  /** Our own claim: we simulate that wreck while we drive (draw the ghost only once we watch). */
+  own: boolean;
+  /** Farthest it can slide from its start, m. */
+  reach: number;
 }
 
 function toPose(s: BodyState, out: WorldPose): WorldPose {
@@ -61,31 +85,60 @@ export class GhostWrecks {
 
   constructor(readonly trafficCapacity = MAX_CLAIMS_PER_RUN) {
     for (let i = 0; i < MAX_PLAYERS; i++) {
-      this.players.push({ active: false, frozen: false, runMs: 0, state: newBodyState(), blend: false, from: newWorldPose(), blendStart: 0 });
+      this.players.push({
+        active: false, gone: false, frozen: false, runMs: 0, state: newBodyState(), blend: false, from: newWorldPose(), blendStart: 0,
+        restAt: 0, lastZ: 0,
+      });
     }
-    for (let i = 0; i < trafficCapacity; i++) this.traffic.push({ id: -1, runMs: 0, model: 0, colorIndex: 0, state: newBodyState() });
+    for (let i = 0; i < trafficCapacity; i++) {
+      this.traffic.push({ id: -1, runMs: 0, model: 0, colorIndex: 0, state: newBodyState(), own: false, reach: 0 });
+    }
   }
 
   /** A player car crashed at `runMs` (now on our timeline). `from`: where we last drew it, or null. */
   startPlayer(slot: number, crash: CrashReport, runMs: number, nowMs: number, from: WorldPose | null): void {
     const w = this.players[slot];
-    if (!w || w.active) return;
+    if (!w || w.active || w.gone) return;
     w.active = true;
     w.frozen = false;
     w.runMs = runMs;
     crashWreckStart(crash, w.state);
+    w.restAt = runMs + ghostWreckRestTime(w.state) * 1000;
+    w.lastZ = crash.pz;
     w.blend = from !== null;
     if (from) copyPose(from, w.from);
     w.blendStart = nowMs;
   }
 
-  /** Your own wreck once the physics one is no longer drawn: held at `pose`. */
-  freezePlayer(slot: number, pose: WorldPose): void {
+  /**
+   * Your own wreck once the physics one is no longer drawn: held at `pose` (called every frame while the
+   * physics one is on screen). `timelineMs`: now on the timeline, for the despawn.
+   */
+  freezePlayer(slot: number, pose: WorldPose, timelineMs = Number.NaN): void {
     const w = this.players[slot];
-    if (!w) return;
+    if (!w || w.gone) return;
+    if (!w.active || !w.frozen) w.restAt = timelineMs;
     w.active = true;
     w.frozen = true;
     copyPose(pose, w.from);
+    w.lastZ = pose.pz;
+  }
+
+  /**
+   * Drop player wrecks (ours too) that are WRECK_DESPAWN_BEHIND metres behind the camera, or have been at
+   * rest WRECK_DESPAWN_REST_MS; once gone they stay gone this run.
+   */
+  despawnPlayers(timelineMs: number, cameraWorldZ: number): void {
+    for (let i = 0; i < this.players.length; i++) {
+      const w = this.players[i];
+      if (!w.active) continue;
+      const behind = w.lastZ < cameraWorldZ - WRECK_DESPAWN_BEHIND;
+      const rested = timelineMs - w.restAt > WRECK_DESPAWN_REST_MS;
+      if (behind || rested) {
+        w.active = w.frozen = w.blend = false;
+        w.gone = true;
+      }
+    }
   }
 
   hasPlayer(slot: number): boolean {
@@ -107,11 +160,15 @@ export class GhostWrecks {
       if (k >= 1) w.blend = false;
       else blendPose(w.from, out, k > 0 ? k : 0, this.target, out);
     }
+    w.lastZ = out.pz;
     return true;
   }
 
-  /** Someone else claimed traffic car `id`: hide it from the schedule and coast its wreck from `state`. */
-  addTraffic(id: number, state: BodyState, runMs: number, model: number, colorIndex: number): void {
+  /**
+   * Traffic car `id` was claimed (by someone else, or `own`: by us): hide it from the schedule and coast its
+   * wreck from `state`.
+   */
+  addTraffic(id: number, state: BodyState, runMs: number, model: number, colorIndex: number, own = false): void {
     if (this.claimed.has(id)) return;
     this.claimed.add(id);
     if (this.trafficN >= this.trafficCapacity) return;
@@ -120,7 +177,15 @@ export class GhostWrecks {
     t.runMs = runMs;
     t.model = model;
     t.colorIndex = colorIndex;
+    t.own = own;
     copyBodyState(state, t.state);
+    t.reach = slideReach(Math.hypot(state.vx, state.vz));
+  }
+
+  /** Whether traffic wreck `i` can be anywhere in world z [zMin, zMax] (no model run: cull first). */
+  trafficInRange(i: number, zMin: number, zMax: number): boolean {
+    const w = this.traffic[i];
+    return w.state.pz + w.reach >= zMin && w.state.pz - w.reach <= zMax;
   }
 
   isClaimed(id: number): boolean {
@@ -143,7 +208,7 @@ export class GhostWrecks {
 
   /** A new run (or back to the menu). */
   reset(): void {
-    for (const w of this.players) w.active = w.frozen = w.blend = false;
+    for (const w of this.players) w.active = w.gone = w.frozen = w.blend = false;
     this.trafficN = 0;
     this.claimed.clear();
   }

@@ -130,8 +130,11 @@ export class TimelineQueue<T extends Timed> {
   }
 }
 
-/** The room's per-socket claim limit (brief, workstream A): more than this a second are dropped. */
-export const CLAIM_SEND_PER_SECOND = 5;
+/**
+ * Claims sent per second: under the room's per-socket limit of 5 (more are dropped), with room for timer
+ * jitter. A crash step's claims go out regardless (see ClaimSender.flush).
+ */
+export const CLAIM_SEND_PER_SECOND = 4;
 
 interface OutClaim {
   id: number;
@@ -141,8 +144,9 @@ interface OutClaim {
 
 /**
  * Outgoing claims (multiplayer drivers): one per traffic id per run, at most MAX_CLAIMS_PER_RUN, paced to
- * CLAIM_SEND_PER_SECOND (a sliding one-second window), the rest sent as soon as the window allows. States
- * are copied (the snapshot's newHits entries are reused) and checked with the room's own validator.
+ * CLAIM_SEND_PER_SECOND (a sliding one-second window), the rest sent as soon as the window allows. A claim
+ * the connection can't take now (send returns false) stays first in line and costs no window. States are
+ * copied (the snapshot's newHits entries are reused) and checked with the room's own validator.
  */
 export class ClaimSender {
   private readonly ids = new Float64Array(MAX_CLAIMS_PER_RUN);
@@ -175,14 +179,19 @@ export class ClaimSender {
     return true;
   }
 
-  /** Send what the window allows now. */
-  flush(nowMs: number, send: (id: number, runMs: number, state: BodyState) => void): void {
+  /**
+   * Send what the window allows now (`force`: everything waiting, as on a crash step, when the room is
+   * about to stop taking our claims). `send` returns false when the connection can't take it yet.
+   */
+  flush(nowMs: number, send: (id: number, runMs: number, state: BodyState) => boolean, force = false): void {
     while (this.head < this.tail) {
-      if (nowMs - this.sentAt[this.sentIndex] < 1000) return; // the oldest of the last N is under a second old
-      const c = this.waiting[this.head++];
+      // Unless forced: the oldest of the last N sends must be a second old.
+      if (!force && nowMs - this.sentAt[this.sentIndex] < 1000) return;
+      const c = this.waiting[this.head];
+      if (!send(c.id, c.runMs, c.state)) return; // not now: keep it first in line
+      this.head++;
       this.sentAt[this.sentIndex] = nowMs;
       this.sentIndex = (this.sentIndex + 1) % CLAIM_SEND_PER_SECOND;
-      send(c.id, c.runMs, c.state);
     }
   }
 
