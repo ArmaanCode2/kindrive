@@ -41,6 +41,29 @@ const DEFAULT_DEADZONE = 0.12;
 const PAD_CAMERA = 3;
 const PAD_RESTART = 8;
 const PREVENT_DEFAULT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'F4']);
+/** Keys pressed with focus in one of these belong to the page (Space clicks a focused button). */
+const INTERACTIVE = 'button, input, select, textarea, a, [role="dialog"], .panel';
+
+/**
+ * Whether a key event's target is a control or inside a dialog or panel (run menu, results, lobby):
+ * then the game neither drives from the key nor calls preventDefault on it.
+ */
+export function isInteractiveTarget(target: EventTarget | null): boolean {
+  const el = target as { closest?: (selector: string) => unknown } | null;
+  if (!el || typeof el.closest !== 'function') return false;
+  return el.closest(INTERACTIVE) != null;
+}
+
+/**
+ * The key is the page's: it went to a control, and focus is still on one now that the event reaches
+ * the window. A control that hands focus back to the game while handling this very key (the settings
+ * gear blurs itself on the first driving key) no longer owns it, so that key drives.
+ */
+function pageOwnsKey(e: KeyboardEvent): boolean {
+  if (!isInteractiveTarget(e.target)) return false;
+  const doc = (globalThis as { document?: Document }).document;
+  return !doc || isInteractiveTarget(doc.activeElement);
+}
 
 const clamp = (v: number, lo: number, hi: number, fallback: number) =>
   Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
@@ -73,13 +96,20 @@ export class InputManager {
 
   constructor(private readonly target: HTMLElement) {
     window.addEventListener('keydown', (e) => {
-      if (e.repeat || this.blocked) return;
+      if (e.repeat || this.blocked || pageOwnsKey(e)) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
       if (PREVENT_DEFAULT.has(e.code)) e.preventDefault();
     });
+    // Always released, wherever the focus went while the key was down.
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    window.addEventListener('blur', () => this.keys.clear());
+    // Alt-Tab or a release outside the window never delivers the keyup / pointerup: let go of everything.
+    window.addEventListener('blur', () => {
+      this.keys.clear();
+      this.pressed.clear();
+      this.mouseLook = false;
+      this.mouseDX = this.mouseDY = 0;
+    });
     target.addEventListener('contextmenu', (e) => e.preventDefault());
     target.addEventListener('pointerdown', (e) => {
       if (e.button === 2 && !this.blocked) this.mouseLook = true;
