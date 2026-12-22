@@ -2,19 +2,19 @@
 
 ## Status
 Resuming? Read this block first.
-- Updated: 2026-12-22, 7A and 7B built, first round of improvements done, review running
+- Updated: 2026-12-22, Phase 7 built and checked, ready for its one deploy
 - Asked for: start and complete Phase 7, first 7A, then 7B; settings that run on a normal PC and a High that is smooth in multiplayer on a PC with a graphics card; after building, look at other three.js games and improve in rounds
 - Plan: temp/kindrive-plan.md section P7 (steps, budgets, what must not break)
 - Done 7A: picture pipeline (HDR, glow, anti-aliasing), weather and time of day in the run record (protocol 6), light and sky, rain, spray, wet road with a mirror, skid marks, smoke, brake lights, drops and wipers, settings, start-up check in the hardest weather
 - Done 7B step 1: car models (tools/models/bakeCars.mjs, src/render/carBuild.ts, carModel.ts)
-- Done 7B step 2 (cockpit), step 3 (hills, woods, posts, bridges, signs), round 1 (lightning bolts, soft shadows under cars, horizon), review (21 findings, all fixed in a55ed55), round 2 (bumpers and seams on the cars, tall grass, tar seams: f3e929f)
-- Next: findings of the one recheck, Mid cockpit on the weaker chip (12.0 ms, limit 11; measure on a quiet PC), bots with and without links, p7room, full suite, build, the one deploy, live check, report
-- Tools: temp/tools/p7perf.mjs (speed), p7shots.mjs (sheet of skies and views), p7car.mjs (player cars from all sides), p7warm.mjs (nothing compiled mid-drive), p7room.mjs (two browsers, same sky and cars), p7crowd.mjs (one browser and 7 bots). The picture tools run without a window; SHOW=1 shows them
-- Measured in a storm at night, dense traffic, p90 of the GPU (chase / cockpit): AMD Low 2.5 / 4.8 ms (limit 5), AMD Mid 8.2 / 12.0 (limit 11), RTX High with 7 friends close by 3.2 / 3.9 (limit 11) at 60 fps
+- Done 7B step 2 (cockpit), step 3 (hills, woods, posts, bridges, signs), round 1 (lightning bolts, soft shadows under cars, horizon), review (21 findings) and its recheck, all fixed, round 2 (bumpers and seams on the cars, third brake light, tall grass, tar seams, banks under the bridges, lights exactly on their lamps)
+- Next: the one deploy, live check (solo and two players), report. Phase 8 only when the owner asks
+- Tools: temp/tools/p7perf.mjs (speed), p7shots.mjs (sheet of skies and views), p7car.mjs (player cars from all sides), p7warm.mjs (nothing compiled mid-drive), p7room.mjs (two browsers, same sky and cars), p7crowd.mjs (one browser and 7 bots), p7auto.mjs (a new visitor's start), p7wreck.mjs (a friend's crash up close). The picture tools run without a window; SHOW=1 shows them
+- Measured on fcae7a3 in a storm at night, dense traffic, p90 of the GPU (chase / cockpit): AMD Low 2.0 / 4.4 ms (limit 5), AMD Mid 7.9 / 9.7 (limit 11), RTX High with 7 friends close by 5.4 / 6.9 (limit 11), CPU 4.0 / 4.8 (limit 5), all at their full frame rate
 - Code: branch main, one commit per step; the owner pushes
-- Last checks: suite 1984 tests, typecheck and p7warm on a55ed55; 7 bots with links on 5108bee
+- Last checks on fcae7a3: suite 1991 tests, typecheck, p7warm, p7auto (Auto picks High on the RTX, Mid on the AMD chip), p7wreck; on 9cc8848: p7room, 7 bots with links (83 checks) and without (76)
 - Answers from the owner: weather random or picked (leader in a room); models free ready-made (CC0), improved and optimised first; one deploy at the very end, when all checks pass
-- Subagents running: the reviewer's recheck of 8aaa3c8..f3e929f
+- Subagents running: none
 - Rules that stay: never push; max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses; check the PC's load before a bot run or a speed measurement (a covered window draws 1 fps)
 - Live since 2026-12-22: Phase 6, build 9b99f61a0c, Cloudflare version 1f4a156a-79c9-46fc-8251-02dddfbaf195 (before it Phase 5: build 1d449cc254, version 43d5c810-8a1b-445d-8a43-82596d1b4f8f). Checked on the live site in Brave: menu, cars, gears, settings, lobby, reload in a run, 3-player crash; no console errors
 - Open: the owner's test drive of Phase 6 (handbrake too harsh?), friends on other networks, Firefox, Safari, weak laptop
