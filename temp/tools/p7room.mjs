@@ -1,6 +1,6 @@
 // Phase 7 in Brave, two players in a room: the menu, settings and lobby with the weather choice, and whether both browsers show the same
-// Runs without a window; SHOW=1 shows it.
 // sky, wetness and the right car for each other. Usage: node temp/tools/p7room.mjs [baseUrl] [outDir]; SKY=storm-night
+// Runs without a window; SHOW=1 shows it.
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.argv[2] ?? 'http://127.0.0.1:5173', out = process.argv[3] ?? 'temp/tools/out/p7/room'; mkdirSync(out, { recursive: true });

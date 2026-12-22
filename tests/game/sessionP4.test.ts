@@ -354,6 +354,30 @@ describe('sending our crash and claims', () => {
     expect(asked().at(-1)).toEqual({ t: 'car', car: 'hatchback' });
   });
 
+  it('asks again for car and weather when the room did not take them, without anything else happening', () => {
+    const storm = { weather: 'storm', time: 'night' } as const, rain = { weather: 'rain', time: 'day' } as const;
+    const leader = (over = {}) => ({ ...lobby([player(0, { leader: false }), player(1, { leader: true, ...over })]) });
+    const sent = (t: string) => conn.controls.filter((c) => c.t === t).length;
+    join(leader()); session.chooseCar('sports'); session.chooseSky(rain); session.chooseSky(storm);
+    expect(session.sky).toEqual(storm); // the picker shows the pick, not what the room still says
+    const cars = sent('car'), skies = sent('sky');
+    const wait = (ms: number) => { for (let t = 0; t < ms; t += 100) { serverNow += 100; localNow += 100; frame(); } };
+    wait(3000);
+    expect(sent('car')).toBeGreaterThan(cars); expect(sent('sky')).toBeGreaterThan(skies); expect(sent('sky')).toBeLessThan(skies + 4);
+    expect(conn.controls.filter((c) => c.t === 'sky').at(-1)).toEqual({ t: 'sky', sky: storm });
+    conn.message({ t: 'room', room: { ...leader({ car: 'sports' }), sky: storm } });
+    const done = conn.controls.length;
+    wait(6000);
+    expect(conn.controls.slice(done).filter((c) => c.t === 'car' || c.t === 'sky')).toEqual([]);
+  });
+
+  it('forgets a pick of weather when somebody else leads', () => {
+    const storm = { weather: 'storm', time: 'night' } as const;
+    join(lobby([player(0, { leader: false }), player(1, { leader: true })])); session.chooseSky(storm);
+    conn.message({ t: 'room', room: lobby([player(0, { leader: true }), player(1, { leader: false })]) });
+    expect(session.sky).toEqual(session.state.room!.sky);
+  });
+
   it('only the leader sends a choice of weather', () => {
     const storm = { weather: 'storm', time: 'night' } as const;
     join(lobby([player(0), player(1)])); // we are player 1

@@ -39,6 +39,11 @@ describe('driving in the rain', () => {
     }
   });
 
+  it('solo runs differ from one visit to the next, and are repeatable with a fixed number', () => {
+    const seeds = (visit: number) => { const sim = new Simulation(1); sim.soloSeed = visit; return [1, 2, 3].map(() => { sim.restart(); return sim.trafficSeed; }); };
+    expect(seeds(11)).toEqual(seeds(11)); expect(new Set([...seeds(11), ...seeds(12)]).size).toBe(6);
+  });
+
   it('leaves the traffic and the start as they are', () => {
     const places = (sky: SkyChoice) => { const sim = new Simulation(1); sim.restartRun(9, 3, 'sedan', sky); for (let i = 0; i < 60; i++) sim.step(input()); const p = sim.snapshot.carCurr; return [p.x, p.z, sim.traffic.activeCount()]; };
     const a = places(clear), b = places(storm);
@@ -52,6 +57,7 @@ describe('driving in the rain', () => {
     sim.restoreCar({ px: p.x, py: p.y, pz: sim.worldZ(), qx: 0, qy: Math.sin(0.6), qz: 0, qw: Math.cos(0.6), vx: 26, vy: 0, vz: 10, wx: 0, wy: 0, wz: 0 }); // into the median
     for (let i = 0; i < 300 && !sim.snapshot.crash; i++) sim.step(input({ throttle: 1 }));
     expect(sim.snapshot.crash).not.toBeNull();
+    expect(sim.car.roadGrip).toBe(1); // from the very step of the crash
     for (let i = 0; i < 24; i++) sim.step(input());
     expect(sim.car.roadGrip).toBe(1);
   });

@@ -1,7 +1,7 @@
 # Progress: Phase 7, graphics and weather
 
 ## Status
-Resuming? Read the armaan-think skill's references/phase.md first, then this block.
+Resuming? Read this block first.
 - Updated: 2026-12-22, 7A and 7B built, first round of improvements done, review running
 - Asked for: start and complete Phase 7, first 7A, then 7B; settings that run on a normal PC and a High that is smooth in multiplayer on a PC with a graphics card; after building, look at other three.js games and improve in rounds
 - Plan: temp/kindrive-plan.md section P7 (steps, budgets, what must not break)

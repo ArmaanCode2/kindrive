@@ -76,7 +76,7 @@ export class Picture {
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
   /** HDR colour can be drawn into at all in this browser. */
-  private readonly supported: boolean;
+  readonly supported: boolean;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     renderer.toneMapping = THREE.CustomToneMapping;

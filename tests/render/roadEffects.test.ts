@@ -50,6 +50,17 @@ describe('SkidMarks', () => {
     expect(corners(m, 0)[2]).toBeCloseTo(MAX_MARKS);
     m.update(6000, fog); expect(m.mesh.position.z).toBe(-1000);
   });
+
+  it('keeps its numbers small on a long drive, and the marks where they are', () => {
+    const m = setup();
+    for (let z = 5000; z < 5010; z++) m.mark(0, 0, 0, z, 0.5);
+    const at = (piece: number) => { m.update(0, fog); return corners(m, piece)[2] + m.mesh.position.z; };
+    const first = at(0);
+    for (let z = 5010; z < 40_000; z += 500) for (let k = 0; k < 4; k++) m.mark(0, 0, 0, z + k, 0.5); // a jump, then a short slide
+    expect(m.count).toBeGreaterThan(100);
+    expect(at(0)).toBeCloseTo(first, 1);
+    expect(Math.abs(corners(m, m.count - 1)[2])).toBeLessThan(5000);
+  });
 });
 
 describe('Puffs', () => {

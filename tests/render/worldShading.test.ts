@@ -4,7 +4,8 @@ import { newLight, lightOf } from '../../src/render/atmosphere';
 import { Glows } from '../../src/render/glows';
 import { RoadLights } from '../../src/render/roadLights';
 import { trafficCar } from '../../src/render/carModel';
-import { LAMP, patchSurface, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { REBASE_DISTANCE } from '../../src/game/simulation';
+import { GROUND_SCALES, LAMP, patchSurface, SWAY_PER_METRE, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 import { conditionsAt, newConditions } from '../../src/world/conditions';
 import { Road } from '../../src/world/road';
 
@@ -34,12 +35,31 @@ describe('patchSurface', () => {
   });
 });
 
+describe('patterns on road and grass', () => {
+  it('go on across chunks and kilometre marks: every scale fits the distance the origin moves by', () => {
+    for (const [name, k] of Object.entries(GROUND_SCALES) as [string, number][]) { const turns = k * REBASE_DISTANCE; if (Math.abs(turns - Math.round(turns)) > 1e-9) throw new Error(`${name} breaks at every kilometre`); }
+    const { vertexShader, fragmentShader } = compile('road').shader;
+    expect(vertexShader).toContain('vKdLane = vec2( roadX, vKdWorld.z )'); // not the place in the chunk, which starts again every 100 m
+    expect(fragmentShader).not.toContain('position.z');
+    const phase = (REBASE_DISTANCE * SWAY_PER_METRE) / (2 * Math.PI); expect(phase).toBeCloseTo(Math.round(phase), 6);
+  });
+  it('never take the power of a negative number (black or white blocks on some graphics cards)', () => {
+    for (const kind of ['road', 'paint'] as const) expect(compile(kind).shader.fragmentShader).not.toMatch(/pow\( 1\.0 - max/);
+  });
+  it('plants and ripples go on when the clock starts again after 1000 s', () => {
+    const { fragmentShader } = compile('road').shader, { vertexShader } = compile('plant').shader;
+    for (const [, k] of vertexShader.matchAll(/kdBeat \* ([\d.]+)/g)) expect(Number(k) % 1).toBe(0);
+    const speeds = [...fragmentShader.matchAll(/kdTime \* ([\d.]+)/g)].map((x) => Number(x[1]) * 1000);
+    expect(speeds.length).toBeGreaterThan(3); for (const v of speeds) expect(v).toBeCloseTo(Math.round(v), 6);
+  });
+});
+
 describe('updateWorld', () => {
   it('fits the road around the camera closely where the lamps light cars and trees', () => {
     const road = new Road(3), l = lightOf(conditionsAt(1, { weather: 'rain', time: 'night' }, 0, newConditions()), newLight());
     let worst = 0;
     for (let z = 0; z < 6000; z += 97) {
-      updateWorld(l, 1, 1, 0, road, z, 0);
+      updateWorld(l, 1, 1, 0, 0, road, z, 0);
       const r = WORLD.kdRoad.value;
       for (let ahead = -20; ahead <= 160; ahead += 10) { const d = z + ahead - r.w; worst = Math.max(worst, Math.abs(r.x + r.y * d + r.z * d * d - road.lateral(z + ahead))); }
     }

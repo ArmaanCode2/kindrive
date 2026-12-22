@@ -20,6 +20,16 @@ export function landmarkAt(seed: number, n: number): Landmark | null {
   return { kind: lot < 0.36 ? 'bridge' : 'signs', z: n * STRETCH + Math.floor(h(1) * 6) * 50, variety: Math.floor(h(2) * SIGNS.length) };
 }
 
+/** Half the width of a bridge with room for a tree beside it, and how far its deck reaches from the median, metres. */
+const BRIDGE_CLEAR = 10, BRIDGE_HALF = ROAD.outerEdge + 45;
+
+/** Whether a place beside the road (z, `offset` from its middle) lies under or right beside a bridge: no tree there. */
+export function underBridge(seed: number, z: number, offset: number): boolean {
+  if (Math.abs(offset) > BRIDGE_HALF + 3) return false;
+  const l = landmarkAt(seed, Math.floor((z + BRIDGE_CLEAR) / STRETCH)); // a bridge can stand right at the start of its stretch
+  return l !== null && l.kind === 'bridge' && Math.abs(z - l.z) < BRIDGE_CLEAR;
+}
+
 /** What the signs say: a place, how far, and an exit. The places are made up. */
 export const SIGNS: readonly { place: string; far: string; exit: string }[] = [
   { place: 'Pine Hollow', far: '12 km', exit: 'Exit 4' }, { place: 'Lake Sorrel', far: '27 km', exit: 'Exit 9' },
@@ -47,7 +57,7 @@ function boxes(list: readonly (readonly [number, number, number, number, number,
 
 /** A road bridge: deck with parapets, a pillar on the median and walls at both sides that end in the slopes. */
 function bridgeGeometry(): THREE.BufferGeometry {
-  const concrete = 0xb3b0a8, dark = 0x8f8d87, metal = 0x7d848c, wide = 2 * HALF_ROAD + 90;
+  const concrete = 0xb3b0a8, dark = 0x8f8d87, metal = 0x7d848c, wide = 2 * BRIDGE_HALF;
   return boxes([
     [wide, 1.1, 11, 0, DECK_Y + 0.55, 0, concrete], [wide, 0.35, 11.6, 0, DECK_Y + 1.2, 0, dark],
     [wide, 0.7, 0.35, 0, DECK_Y + 1.7, 5.5, concrete], [wide, 0.7, 0.35, 0, DECK_Y + 1.7, -5.5, concrete],

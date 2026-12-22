@@ -3,6 +3,7 @@
 // (road, traffic, barriers); trees, lamps and the sky dome live on the decor layer and are skipped.
 import * as THREE from 'three';
 import type { Tier } from './quality';
+import { WORLD } from './worldShading';
 
 const EYE = new THREE.Vector3(0.0, 0.72, 0.15);
 
@@ -42,10 +43,12 @@ export class RearMirror {
     this.camera.quaternion.copy(carRot);
     const shadowAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false; // reuse this frame's shadow map instead of re-rendering it
-    const before = renderer.getRenderTarget();
+    const before = renderer.getRenderTarget(), wetMirror = WORLD.kdMirrorOn.value;
+    WORLD.kdMirrorOn.value = 0; // that picture shows what is ahead; wet road behind us mirrors the plain sky
     renderer.setRenderTarget(this.target);
     renderer.render(scene, this.camera);
     renderer.setRenderTarget(before);
+    WORLD.kdMirrorOn.value = wetMirror;
     renderer.shadowMap.autoUpdate = shadowAuto;
     return true;
   }

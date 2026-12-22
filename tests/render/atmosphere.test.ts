@@ -24,6 +24,18 @@ describe('lightOf', () => {
     }
   });
 
+  it('neither sun nor moon is in the sky while the light changes from one to the other', () => {
+    const c = newConditions(); conditionsAt(1, { weather: 'clear', time: 'day' }, 0, c);
+    let before = structuredClone(lightOf(c, newLight())), changes = 0;
+    for (c.hour = 13; c.hour < 24; c.hour += 1 / 180) {
+      const l = structuredClone(lightOf(c, newLight()));
+      if (Math.hypot(l.dirX - before.dirX, l.dirY - before.dirY, l.dirZ - before.dirZ) > 0.05) { changes++; expect(Math.max(l.disc, before.disc)).toBeLessThan(0.02); }
+      expect(Math.abs(l.disc - before.disc)).toBeLessThan(0.05);
+      before = l;
+    }
+    expect(changes).toBe(1); expect(before.disc).toBeGreaterThan(0.9); // the moon is up by then
+  });
+
   it('changes without jumps through a whole day, except the direction while neither sun nor moon shines', () => {
     const c = newConditions(); conditionsAt(1, { weather: 'clear', time: 'day' }, 0, c);
     let before: Light | null = null;

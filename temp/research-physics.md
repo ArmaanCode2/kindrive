@@ -666,7 +666,7 @@ Accept in return: manual `destroy` and ref counts, a fixed 128 MB heap by defaul
   - https://opentools.ai/youtube-summary/making-custom-car-physics-in-unity-for-very-very-valet (secondary)
 - Crash thresholds: https://www.iihs.org/topics/airbags, https://www.nhtsa.gov/vehicle-safety/air-bags (403 to the fetcher; text via search snippet)
 - My scripts (Node 24.16, Ryzen 7 4800H, host CPU saturated):
-  - `C:\Users\user\AppData\Local\Temp\claude\00b532230e728499\158c56e5-a977-46f7-8beb-de54a715bcf5\scratchpad\bench\scripts\rapier_bench.mjs`
+  - `<session scratchpad>\bench\scripts\rapier_bench.mjs`
   - `…\rapier_crash_probe.mjs`
   - `…\rapier_spherical_limits.mjs`
   - `…\jolt_init.mjs`

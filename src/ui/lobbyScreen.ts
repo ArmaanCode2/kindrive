@@ -150,7 +150,8 @@ export class LobbyScreen {
     blurInside(this.panel);
   }
 
-  render(v: LobbyView): void {
+  /** `sky`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
+  render(v: LobbyView, sky = v.room?.sky): void {
     if (isRunScreen(v.screen)) {
       this.hide();
       return;
@@ -172,7 +173,7 @@ export class LobbyScreen {
     this.roleSection.hidden = !showRoles;
     this.cars.hidden = !(showRoles && v.choices?.role === 'driver');
     this.sky.root.hidden = !(inRoom && v.room);
-    if (v.room) this.sky.show(v.room.sky, v.me?.leader ?? false);
+    if (sky) this.sky.show(sky, v.me?.leader ?? false);
     if (showRoles && v.choices) {
       this.roleTitle.textContent = 'Your seat';
       renderRolePicker(this.roleEl, v.choices, this.actions, false);

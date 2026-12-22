@@ -110,6 +110,8 @@ export class Simulation {
   /** Duration of the most recent physics step in ms (collision streaming excluded). */
   lastStepMs = 0;
   private runCount = 0;
+  /** Solo: makes the runs of one visit differ from those of the next (main.ts draws it; tests leave it alone). */
+  soloSeed = 0;
   private chosenCar: CarId = DEFAULT_CAR;
   private chosenSky: Readonly<SkyChoice> = FINE_DAY;
   /** P7: weather and time of day chosen for this run; with trafficSeed and the run time it gives the sky (world/conditions.ts). */
@@ -391,7 +393,7 @@ export class Simulation {
   /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. */
   restart(): void {
     this.runCount++;
-    this.restartRun(hashInts(this.seed, this.runCount), 0);
+    this.restartRun(this.soloSeed ? hashInts(this.seed, this.runCount, this.soloSeed) : hashInts(this.seed, this.runCount), 0);
   }
 
   /**
@@ -516,6 +518,7 @@ export class Simulation {
       after.vx = vx; after.vy = vy; after.vz = vz; after.wy = wy;
       out.runMs = Math.round(this.runTime * 1000);
       this.crashed = true;
+      car.roadGrip = 1; // see feelWeather, which only looks now and then
       car.locked = true;
       this.snapshot.crash = out;
     } else if (verdict === 'hit') {

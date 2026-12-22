@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { PhysicsWorld } from '../src/physics/physics';
 import { ChunkManager } from '../src/world/chunks';
+import { landmarkAt } from '../src/world/landmarks';
 import { Road, ROAD } from '../src/world/road';
 
 let origin = 0;
@@ -82,6 +83,51 @@ describe('ChunkManager props when the view distance shrinks', () => {
     const before = [...allPlants(plants), ...shown(railPosts)];
     origin = 2000; mgr.rebase();
     [...allPlants(plants), ...shown(railPosts)].forEach((z, i) => expect(z).toBeCloseTo(before[i] - 2000, 3));
+  });
+});
+
+/** The graphics card's copy of an instanced mesh, filled the way three.js does it (WebGLAttributes.updateBuffer). */
+class Card {
+  private readonly copies = new Map<THREE.InstancedMesh, { data: Float32Array; version: number }>();
+  draw(meshes: readonly THREE.InstancedMesh[]): void {
+    for (const mesh of meshes) {
+      const a = mesh.instanceMatrix, have = this.copies.get(mesh);
+      if (!have) { this.copies.set(mesh, { data: (a.array as Float32Array).slice(), version: a.version }); continue; }
+      if (have.version === a.version) continue;
+      if (a.updateRanges.length === 0) have.data.set(a.array);
+      for (const r of a.updateRanges) have.data.set((a.array as Float32Array).subarray(r.start, r.start + r.count), r.start);
+      a.clearUpdateRanges(); have.version = a.version;
+    }
+  }
+  wrong(mesh: THREE.InstancedMesh): number {
+    const { data } = this.copies.get(mesh)!, a = mesh.instanceMatrix.array; let n = 0;
+    for (let i = 0; i < mesh.count * 16; i++) if (data[i] !== a[i]) n++;
+    return n;
+  }
+}
+
+describe('what stands beside the road, on the graphics card', () => {
+  it('is all in its place after a drive over several kilometre marks, also when the origin moves in the frame that swaps a chunk', () => {
+    const { mgr } = setup(), card = new Card(); mgr.setAhead(600);
+    for (let z = 0; z < 4200; z += 7) {
+      const o = Math.trunc(z / 1000) * 1000;
+      if (o !== origin) { origin = o; mgr.rebase(); }
+      mgr.update(z); card.draw(mgr.props);
+      for (const p of mgr.props) if (card.wrong(p)) throw new Error(`${card.wrong(p)} numbers of a mesh are old at ${z} m`);
+    }
+  });
+});
+
+describe('plants and bridges', () => {
+  it('no tree grows through a bridge', () => {
+    const { mgr, plants } = setup(), road = new Road(7); mgr.setAhead(600); let bridges = 0;
+    for (let n = 1; n < 40; n++) {
+      const l = landmarkAt(7, n); if (l?.kind !== 'bridge') continue;
+      bridges++; mgr.update(l.z);
+      const turn = Math.atan(road.lateralSlope(l.z)), c = Math.cos(turn), s = Math.sin(turn), x0 = road.lateral(l.z); // the bridge stands square to the road
+      for (const im of plants) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const e = m.elements; const dx = e[12] - x0, dz = e[14] - l.z; if (Math.abs(dx * s + dz * c) < 7 && Math.abs(dx * c - dz * s) < ROAD.outerEdge + 45) throw new Error(`a plant under the bridge at ${l.z} m`); }
+    }
+    expect(bridges).toBeGreaterThan(5);
   });
 });
 

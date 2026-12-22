@@ -4,9 +4,9 @@ import { pathToFileURL } from 'node:url';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const PW = 'C:/Users/user/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js';
+const PW = process.env.LOCALAPPDATA + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js';
 // The user's Brave, launched by Playwright with a fresh temporary profile (their own profile is untouched).
-const CHROME = 'C:/Users/user/AppData/Local/BraveSoftware/Brave-Browser/Application/brave.exe';
+const CHROME = process.env.LOCALAPPDATA + '/BraveSoftware/Brave-Browser/Application/brave.exe';
 const pwMod = await import(pathToFileURL(PW).href);
 const { chromium } = pwMod.default ?? pwMod;
 const [, , url, secondsArg = '60', outDir] = process.argv;

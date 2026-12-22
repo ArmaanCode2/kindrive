@@ -5,8 +5,8 @@ import { pathToFileURL } from 'node:url';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const PW = 'C:/Users/user/AppData/Local/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js';
-const BRAVE = 'C:/Users/user/AppData/Local/BraveSoftware/Brave-Browser/Application/brave.exe';
+const PW = process.env.LOCALAPPDATA + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js';
+const BRAVE = process.env.LOCALAPPDATA + '/BraveSoftware/Brave-Browser/Application/brave.exe';
 const pwMod = await import(pathToFileURL(PW).href);
 const { chromium } = pwMod.default ?? pwMod;
 const base = process.argv[2] ?? 'http://127.0.0.1:5173';

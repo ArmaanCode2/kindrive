@@ -108,7 +108,8 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
     out.above[k] = mix(out.above[k], luma(out.above) * tint, cover * 0.7);
   }
   out.sunPower = mix(a.power, b.power, t) * (1 - 0.94 * cover) * (1 - 0.75 * c.fog);
-  out.disc = (1 - smooth(0.35, 0.8, c.cloud)) * (1 - smooth(0.1, 0.6, c.fog));
+  // The sun is gone, and the moon not yet there, when the direction changes from one to the other.
+  out.disc = (1 - smooth(0.35, 0.8, c.cloud)) * (1 - smooth(0.1, 0.6, c.fog)) * (e > -5 ? smooth(-4.9, -2.5, e) : smooth(-5.1, -7.5, e));
   out.ambient = mix(a.ambient, b.ambient, t) * (1 + 0.12 * cover) * dark;
   out.stars = smooth(-3, -12, e) * (1 - smooth(0.2, 0.7, c.cloud)) * (1 - c.fog);
 

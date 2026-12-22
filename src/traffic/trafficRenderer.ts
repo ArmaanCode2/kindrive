@@ -3,6 +3,7 @@
 // on Low instead of shadow maps, on Mid and High the dark that keeps a car on the ground without sun.
 import * as THREE from 'three';
 import { LOOKS, lookOf, trafficCar } from '../render/carModel';
+import { MAX_PLAYERS } from '../net/protocol';
 import { MODELS } from './conveyor';
 
 export const PALETTE = [0xd9d9d9, 0x23262b, 0x8f969e, 0x2f4f86, 0x9b2420, 0xe8e3d3, 0x2c5e3a, 0xb8862d, 0x5c6f82, 0x6b2a4a];
@@ -39,7 +40,7 @@ export class TrafficRenderer {
       map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true,
     });
     const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    this.blobs = new THREE.InstancedMesh(quad, blobMat, capacity + 4);
+    this.blobs = new THREE.InstancedMesh(quad, blobMat, capacity + 2 * MAX_PLAYERS);
     this.blobs.count = 0;
     this.blobs.frustumCulled = false;
     this.blobs.renderOrder = 1;

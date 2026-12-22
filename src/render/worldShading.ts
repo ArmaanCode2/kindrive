@@ -18,12 +18,24 @@ import { noiseTexture } from './noise';
 /** Distance between street lamps, their height, and how far the arms reach from the median, metres. */
 export const LAMP = { spacing: 50, height: 9.8, arm: 2.1 };
 
+/**
+ * How often the noise repeats per metre in the patterns on road and grass. The shader has the distance along the road
+ * only up to whole kilometres (the floating origin moves by those), so each is a whole number of turns per 1000 m:
+ * then a pattern goes on across chunks and origin shifts, and comes back after a kilometre.
+ */
+export const GROUND_SCALES = { puddles: 0.013, asphalt: 0.004, patches: 1 / 40, seams: 0.021, grassBig: 0.004, grassMid: 0.029, grassFine: 0.31, ripples: 0.37, ripplesToo: 0.23, wave: 0.05 } as const;
+const G = Object.fromEntries(Object.entries(GROUND_SCALES).map(([k, v]) => [k, v.toFixed(4)])) as Record<keyof typeof GROUND_SCALES, string>;
+/** Plants beside each other sway in different phases: radians per metre along the road, whole turns per 1000 m. */
+export const SWAY_PER_METRE = (33 * 2 * Math.PI) / 1000;
+
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
 export const WORLD = {
   kdSkyTop: v3(), kdSkyLow: v3(), kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(),
   /** The floating origin along the road, for wheels that turn by the way travelled. */
   kdOriginZ: { value: 0 },
+  /** How far the clouds have come, in turns of the noise. */
+  kdDrift: { value: new THREE.Vector2() },
   kdDisc: { value: 1 }, kdWet: { value: 0 }, kdRain: { value: 0 }, kdTime: { value: 0 }, kdCarLights: { value: 0 },
   /** Road centre x = r.x + r.y dz + r.z dz^2 with dz = z - r.w. */
   kdRoad: { value: new THREE.Vector4() },
@@ -111,7 +123,7 @@ const VERTEX = /* glsl */`
 	#endif
 	vKdWorld = ( modelMatrix * kdPlace ).xyz;
 	#if defined( KD_DECOR ) || defined( KD_ROAD )
-	vKdLane = vec2( roadX, position.z );
+	vKdLane = vec2( roadX, vKdWorld.z );
 	#else
 	float kdDz = vKdWorld.z - kdRoad.w;
 	vKdLane = vec2( vKdWorld.x - ( kdRoad.x + kdDz * ( kdRoad.y + kdDz * kdRoad.z ) ), vKdWorld.z );
@@ -121,11 +133,11 @@ const VERTEX = /* glsl */`
 /** Before the light is added up: water darkens the asphalt. */
 const FRAGMENT_COLOR = /* glsl */`
 	#ifdef KD_ROAD
-	vec4 kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, 0.013 ) );
+	vec4 kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) );
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
 	// Old and new asphalt: stretches and patches of another shade, so the road does not repeat every 12 m.
-	vec2 kdPatch = vec2( floor( vKdLane.x / 3.6 + 0.5 ), floor( vKdLane.y / 47.0 ) );
-	diffuseColor.rgb *= ( 0.82 + 0.4 * texture2D( kdNoise, vKdLane * vec2( 0.011, 0.0037 ) ).g ) * ( 0.94 + 0.12 * fract( sin( dot( kdPatch, vec2( 12.99, 78.23 ) ) ) * 437.58 ) );
+	vec2 kdPatch = vec2( floor( vKdLane.x / 3.6 + 0.5 ), mod( floor( vKdLane.y * ${G.patches} ), 25.0 ) );
+	diffuseColor.rgb *= ( 0.82 + 0.4 * texture2D( kdNoise, vKdLane * vec2( 0.011, ${G.asphalt} ) ).g ) * ( 0.94 + 0.12 * fract( sin( dot( kdPatch, vec2( 12.99, 78.23 ) ) ) * 437.58 ) );
 	diffuseColor.rgb *= 1.0 - kdWet * ( 0.42 + 0.25 * kdPuddle );
 	#endif
 	#ifdef KD_DECOR
@@ -133,7 +145,7 @@ const FRAGMENT_COLOR = /* glsl */`
 	if ( abs( vKdLane.x ) > ${(ROAD.outerEdge + 0.5).toFixed(2)} ) {
 		vec2 kdG = vKdLane;
 		float kdFar = length( cameraPosition - vKdWorld );
-		vec3 kdBig = texture2D( kdNoise, kdG * 0.0041 ).rgb, kdMid = texture2D( kdNoise, kdG * 0.029 + 0.4 ).rgb, kdFine = texture2D( kdNoise, kdG * 0.31 ).rgb;
+		vec3 kdBig = texture2D( kdNoise, kdG * ${G.grassBig} ).rgb, kdMid = texture2D( kdNoise, kdG * ${G.grassMid} + 0.4 ).rgb, kdFine = texture2D( kdNoise, kdG * ${G.grassFine} ).rgb;
 		float kdDry = smoothstep( 0.42, 0.68, kdBig.r * 0.7 + kdMid.g * 0.3 );
 		diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.42, 1.08, 0.9 ), kdDry );
 		diffuseColor.rgb *= 0.72 + 0.56 * kdMid.r;
@@ -161,13 +173,13 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#ifdef KD_ROAD
 	if ( kdWet > 0.0 ) {
 		float far = length( cameraPosition - vKdWorld );
-		vec4 kdRip = texture2D( kdNoise, vKdLane * 0.37 + vec2( kdTime * 0.31, -kdTime * 0.27 ) ) + texture2D( kdNoise, vKdLane * 0.23 - vec2( kdTime * 0.21, kdTime * 0.33 ) ) - 1.0;
+		vec4 kdRip = texture2D( kdNoise, vKdLane * ${G.ripples} + vec2( kdTime * 0.31, -kdTime * 0.27 ) ) + texture2D( kdNoise, vKdLane * ${G.ripplesToo} - vec2( kdTime * 0.21, kdTime * 0.33 ) ) - 1.0;
 		vec2 kdWave = kdRip.gb * ( 0.012 + 0.03 * kdRain * kdPuddle ) * smoothstep( 90.0, 5.0, far ) + ( kdSoft.ga - 0.5 ) * 0.02 * ( 1.0 - kdPuddle );
 		vec3 kdNw = normalize( vec3( kdWave.x, 1.0, kdWave.y ) + kdN * 0.0001 );
 		vec3 kdR = reflect( -kdV, kdNw );
 		kdR.y = abs( kdR.y );
 		float kdGloss = kdWet * mix( 0.42, 1.0, kdPuddle );
-		float kdFresnel = 0.03 + 0.97 * pow( 1.0 - max( dot( kdNw, kdV ), 0.0 ), 5.0 );
+		float kdFresnel = 0.03 + 0.97 * pow( 1.0 - clamp( dot( kdNw, kdV ), 0.0, 1.0 ), 5.0 );
 		vec3 kdSeen = kdSkyAt( kdR );
 		if ( kdMirrorOn > 0.0 ) {
 			// Asphalt is rough: the picture is smeared along the view, less where water stands on it.
@@ -190,7 +202,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 	{
 		vec3 kdR = reflect( -kdV, kdN );
 		float kdGloss = vKdSurface.x;
-		float kdFresnel = 0.045 + 0.09 * step( 0.95, kdGloss ) + 0.7 * pow( 1.0 - max( dot( kdN, kdV ), 0.0 ), 5.0 );
+		float kdFresnel = 0.045 + 0.09 * step( 0.95, kdGloss ) + 0.7 * pow( 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ), 5.0 );
 		vec3 kdSeen = kdSkyAt( kdR ) + kdLampColor * ( 1.3 * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
 		outgoingLight = mix( outgoingLight, kdSeen, kdFresnel * kdGloss );
 		outgoingLight += kdSun * ( kdDisc * kdGloss * 0.55 * pow( max( dot( kdR, kdSunDir ), 0.0 ), 220.0 ) );
@@ -233,10 +245,11 @@ const SPIN_POSITION = /* glsl */`
 
 /** Plants move in the wind, more at the top, each in its own time; a storm shakes them. */
 const SWAY = /* glsl */`
-	float kdPhase = instanceMatrix[ 3 ].x * 0.37 + instanceMatrix[ 3 ].z * 0.21;
+	// Whole turns along the road and in time, so nothing twitches when the origin moves or the clock starts again.
+	float kdPhase = instanceMatrix[ 3 ].x * 0.37 + instanceMatrix[ 3 ].z * ${SWAY_PER_METRE.toFixed(7)}, kdBeat = kdTime * 0.0062831853;
 	float kdSway = transformed.y * transformed.y * ( 0.0012 + 0.0032 * kdRain );
-	transformed.x += kdSway * ( sin( kdTime * 1.1 + kdPhase ) + 0.5 * sin( kdTime * 2.7 + kdPhase * 1.7 + transformed.y ) );
-	transformed.z += kdSway * 0.7 * sin( kdTime * 0.9 + kdPhase * 1.3 );
+	transformed.x += kdSway * ( sin( kdBeat * 175.0 + kdPhase ) + 0.5 * sin( kdBeat * 430.0 + kdPhase * 2.0 + transformed.y ) );
+	transformed.z += kdSway * 0.7 * sin( kdBeat * 143.0 + kdPhase + 1.3 );
 `;
 
 /** 'traffic': paint, with wheels the shader turns. 'plant': a prop that sways. */
@@ -275,8 +288,8 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
   return material;
 }
 
-/** Update the shared uniforms for this frame. `z`: the camera's distance along the road, `originZ`: the floating origin. */
-export function updateWorld(l: Readonly<Light>, wet: number, rain: number, seconds: number, road: Road, z: number, originZ: number): void {
+/** Update the shared uniforms for this frame. `clock`: seconds that stop in a pause, for what moves; `runSeconds`: the run's, so everyone has the same clouds. `z`: the camera's distance along the road, `originZ`: the floating origin. */
+export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock: number, runSeconds: number, road: Road, z: number, originZ: number): void {
   const w = WORLD;
   w.kdSkyTop.value.fromArray(l.skyTop);
   w.kdSkyLow.value.fromArray(l.skyLow);
@@ -289,7 +302,8 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, secon
   w.kdDisc.value = l.disc;
   w.kdWet.value = wet < 0.02 ? 0 : wet;
   w.kdRain.value = rain;
-  w.kdTime.value = seconds % 1000;
+  w.kdTime.value = clock % 1000;
+  w.kdDrift.value.set(runSeconds * 0.00035, runSeconds * 0.0009);
   w.kdOriginZ.value = originZ;
   w.kdCarLights.value = l.carLights;
   w.kdNoise.value ??= noiseTexture();

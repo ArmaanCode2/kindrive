@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 
 export const MAX_MARKS = 900;
+/** Beyond this from where the numbers count, metres, everything is moved: far out they get too coarse for 2 cm. */
+const FAR = 3000;
 /** A wheel's strip gets a new piece after this many metres, and is broken off when it jumps further than MAX_PIECE. */
 const PIECE = 0.45;
 const MAX_PIECE = 4;
@@ -66,6 +68,7 @@ export class SkidMarks {
   /** Wheel `track` touches the road at (x, y, world z) and slides by `dark` 0..1 (0: it rolls, the strip ends). */
   mark(track: number, x: number, y: number, z: number, dark: number): void {
     if (dark <= 0.02) { this.open[track] = 0; return; }
+    if (Math.abs(z - this.baseZ) > FAR) this.moveBase(Math.round(z));
     const t = this.tracks, o = track * 10, lz = z - this.baseZ;
     if (!this.open[track]) {
       this.open[track] = 1;
@@ -88,6 +91,17 @@ export class SkidMarks {
     t[o] = x; t[o + 1] = y; t[o + 2] = lz; t[o + 9] = dark;
     this.position.addUpdateRange(v, 12); this.position.needsUpdate = true;
     this.dark.addUpdateRange(i * 4, 4); this.dark.needsUpdate = true;
+  }
+
+  /** Count from another place; every mark stays where it is. */
+  private moveBase(z: number): void {
+    const by = this.baseZ - z, p = this.position.array as Float32Array, t = this.tracks;
+    this.baseZ = z;
+    for (let i = 2; i < p.length; i += 3) p[i] += by;
+    for (let i = 0; i < t.length; i += 10) { t[i + 2] += by; t[i + 5] += by; t[i + 8] += by; }
+    this.position.clearUpdateRanges();
+    this.position.addUpdateRange(0, p.length);
+    this.position.needsUpdate = true;
   }
 
   update(originZ: number, fog: THREE.Fog): void {

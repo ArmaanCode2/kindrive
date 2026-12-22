@@ -1,6 +1,6 @@
 // Phase 7: one sheet of pictures, sky by sky and view by view, to look at a change in all its lights at once.
-// Runs without a window; SHOW=1 shows it.
 // Usage: node temp/tools/p7shots.mjs [name]; TIER=high SKIES=clear-day,rain-night VIEWS=chase,cockpit T=6 (s of driving) GPU=nvidia|amd EVAL='js' BIG=1 (single files)
+// Runs without a window; SHOW=1 shows it.
 import { pathToFileURL } from 'node:url';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, name = process.argv[2] ?? 'now', out = 'temp/tools/out/p7'; mkdirSync(out, { recursive: true });

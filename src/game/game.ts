@@ -47,7 +47,7 @@ import { RearMirror } from '../render/mirror';
 import { Picture } from '../render/picture';
 import { slotColor } from '../render/playerColors';
 import { PlayerCarView } from '../render/playerCarView';
-import { pixelRatioFor, TIERS, tierWithOptions, type Tier, type TierName } from '../render/quality';
+import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, type RenderContext } from '../render/scene';
 import { lightOf, newLight } from '../render/atmosphere';
@@ -493,7 +493,7 @@ export class Game {
     this.carView.setBodyColor(slotColor(slot));
     this.afterRestart();
     this.resetCrashScene();
-    this.raiseTierIfCalm();
+    this.settleTier();
   }
 
   private leaveSession(): void {
@@ -552,6 +552,12 @@ export class Game {
     this.applyTierWith(name, source, false);
   }
 
+  /** A new run starts: the moment for what can stall a frame. */
+  private settleTier(): void {
+    this.raiseTierIfCalm();
+    if (this.tierOwesShaders) this.applyTierWith(this.tier.name, this.tierSource, true);
+  }
+
   /**
    * After a long calm spell, undo one automatic step down: only as a new run starts (the switch can stall a
    * frame), one tier at a time, never above where the governor stepped down from.
@@ -566,12 +572,20 @@ export class Game {
     this.droppedFrom = next === from ? null : from;
   }
 
-  /** `optionOnly`: a shadows or view-distance change; on the same tier the governor keeps its adapted scale. */
-  private applyTierWith(name: TierName, source: TierSource, optionOnly: boolean): void {
+  /** The level was lowered in the middle of a drive without what needs other shaders (withShadersOf). */
+  private tierOwesShaders = false;
+
+  /**
+   * `optionOnly`: a shadows or view-distance change; on the same tier the governor keeps its adapted scale.
+   * `underWay`: nothing may be compiled now.
+   */
+  private applyTierWith(name: TierName, source: TierSource, optionOnly: boolean, underWay = false): void {
     const sameTier = optionOnly && name === this.tier.name;
     const shadowsBefore = this.tier.shadowMapSize > 0;
     const hdrBefore = this.picture.hdr;
-    this.tier = tierWithOptions(TIERS[name], this.gfx);
+    const wanted = tierWithOptions(TIERS[name], this.gfx), full = this.picture.supported ? wanted : withoutHdr(wanted);
+    this.tier = underWay ? withShadersOf(full, this.tier) : full;
+    this.tierOwesShaders = underWay;
     this.tierSource = source;
     const shadows = this.tier.shadowMapSize > 0;
     this.picture.setOptions(this.tier);
@@ -758,7 +772,7 @@ export class Game {
     this.carView.setBodyColor(slotColor(0));
     this.afterRestart();
     this.resetCrashScene();
-    this.raiseTierIfCalm();
+    this.settleTier();
     if (wasPaused) this.onSoloPause(false);
   }
 
@@ -877,7 +891,7 @@ export class Game {
     }
     if (this.burstPending) {
       this.burstPending = false;
-      this.burstGlass(this.pendingBurst, this.pendingBurstSeed);
+      this.burstGlass(this.pendingBurst, this.pendingBurstSeed, sim.car.spec.id);
     }
     // Render time: between the last two physics states, like the car (traffic and remote cars use it).
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
@@ -978,6 +992,7 @@ export class Game {
     this.carView.setVisible(ownCarDrawn);
     // Own car drawn as a ghost while it is one in a run (paused, or just resumed); not while parked in a lobby.
     this.carView.setFaded(snap.ghost && session !== null && session.driving);
+    this.effects.begin(worldSeconds, this.conditions.wet, this.originZ);
     this.ghosts.begin();
     this.decals.begin();
     if (ownCarDrawn) this.decals.add(this.pos, this.rot, this.windshield, this.carView.carId);
@@ -997,7 +1012,7 @@ export class Game {
     this.rig.update(this.pos, this.rot, this.vel, this.focusSpeed, worldSeconds);
     this.updateLookBack();
     this.lookAtSky(session, viewing, tRender);
-    this.lightScene(cockpitView, now, worldSeconds);
+    this.lightScene(cockpitView, worldSeconds);
     if (viewing) this.drawHood(cockpitView, watched, session!.carOf(watched));
     else this.drawHood(cockpitView, session && session.you >= 0 ? session.you : 0, sim.car.spec.id);
     if (viewing) {
@@ -1062,7 +1077,7 @@ export class Game {
     }
     if (this.governor.suggestLowerTier && this.tierSource === 'auto' && this.tier.name !== 'low') {
       const from = this.droppedFrom ?? this.tier.name;
-      this.applyTier(this.tier.name === 'high' ? 'mid' : 'low', 'auto');
+      this.applyTierWith(this.tier.name === 'high' ? 'mid' : 'low', 'auto', false, this.governor.driving);
       this.droppedFrom = from;
     }
     this.setHint(this.hintFor(session));
@@ -1075,9 +1090,10 @@ export class Game {
       conditionsAt(1, HARDEST_SKY, 0, this.conditions); // the level must hold in this, not only in sunshine
       return;
     }
+    this.runSeconds = viewing ? session!.playbackMs / 1000 : tRender;
     if (session && !session.driving) sim.sky = session.timelineSky; // the lobby shows what the leader picks
-    if (viewing) conditionsAt(session!.timelineRunId >= 0 ? session!.timelineSeed : sim.trafficSeed, session!.timelineSky, session!.playbackMs / 1000, this.conditions);
-    else conditionsAt(sim.trafficSeed, sim.sky, tRender, this.conditions);
+    if (viewing) conditionsAt(session!.timelineRunId >= 0 ? session!.timelineSeed : sim.trafficSeed, session!.timelineSky, this.runSeconds, this.conditions);
+    else conditionsAt(sim.trafficSeed, sim.sky, this.runSeconds, this.conditions);
   }
 
   /** The bonnet the driver looks over: of the car, and in the colour of the driver, whose eyes the camera has. */
@@ -1093,16 +1109,21 @@ export class Game {
     this.cockpit.setShirt(slotColor(slot));
   }
 
+  /** The run's time on screen, and a clock for wind, rain and ripples that stands still in a pause. */
+  private runSeconds = 0;
+  private windSeconds = 0;
+
   /** Someone who asked their system for less motion gets lightning without the flash. */
   private readonly fewFlashes = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
 
   /** Light for this frame from its sky: scene, road shader, cockpit, last pass, and the lamps along the road. */
-  private lightScene(cockpitView: boolean, now: number, worldSeconds: number): void {
+  private lightScene(cockpitView: boolean, worldSeconds: number): void {
+    this.windSeconds += worldSeconds;
     if (this.fewFlashes?.matches) this.conditions.flash *= 0.12;
     const c = this.conditions, l = lightOf(c, this.light), camera = this.rig.camera, road = this.sim.road;
     const camZ = camera.position.z + this.originZ;
     applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
-    updateWorld(l, c.wet, c.rain, now / 1000, road, camZ, this.originZ);
+    updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);
     this.landmarks.setLamps(l.lamps);
     // Where the sun draws real shadows the soft one under a car only adds the dark right beneath it.
     this.trafficView.setGrounding(this.tier.shadowMapSize > 0 ? 1 - 0.45 * Math.min(1, l.sunPower / 2) * this.ctx.sun.shadow.intensity : 1);
@@ -1118,7 +1139,6 @@ export class Game {
     w.kdHeadDir.value.set(0, -0.045, 1).applyQuaternion(this.rot).normalize();
     w.kdHeadPos.value.set(0, 0.08, 2.1).applyQuaternion(this.rot).add(this.pos);
     this.glows.begin();
-    this.effects.begin(worldSeconds, c.wet, this.originZ);
     this.roadLights.level = l.carLights;
     this.roadLights.wet = c.wet;
     const range = this.tier.drawDistance * l.fogFar;
@@ -1449,17 +1469,17 @@ export class Game {
   }
 
   /** A windshield bursts into chips at a crash (world-coordinate state, pre-impact velocity). */
-  private burstGlass(state: CrashReport, seed: number): void {
+  private burstGlass(state: CrashReport, seed: number, car: CarId): void {
     this.burstPos.set(state.px, state.py, state.pz - this.originZ);
     this.burstRot.set(state.qx, state.qy, state.qz, state.qw).normalize();
     this.burstVel.set(state.vx, state.vy, state.vz);
-    this.shards.burst(this.burstPos, this.burstRot, this.burstVel, seed);
+    this.shards.burst(this.burstPos, this.burstRot, this.burstVel, seed, undefined, car);
   }
 
   /** Another car crashed on our timeline: its glass bursts, and the bang, quieter with distance. */
   private onRemoteCrash(car: number, state: CrashReport, seed: number): void {
-    this.burstGlass(state, seed);
     const session = this.session;
+    this.burstGlass(state, seed, session ? session.carOf(car) : DEFAULT_CAR);
     let distance = Number.POSITIVE_INFINITY;
     if (session && session.viewing && car === session.watchedCar) distance = 0; // our camera is on that car
     else if (this.drawnValid[car]) {

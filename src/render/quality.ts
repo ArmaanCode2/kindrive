@@ -93,6 +93,20 @@ export function viewDistanceMetres(tier: Tier, view: ViewDistance): number {
   return Math.min(MAX_DRAW_DISTANCE, Math.round(tier.drawDistance * VIEW_DISTANCE_FACTOR[view]));
 }
 
+/**
+ * A lower tier that can be put on in the middle of a drive: everything of it except what is compiled into the shaders
+ * or sent to the graphics card anew (that would freeze the picture on just the machine that is too slow already). The
+ * rest follows when the next run starts.
+ */
+export function withShadersOf(next: Tier, now: Tier): Tier {
+  return { ...next, hdr: now.hdr, bloom: now.bloom, shadowMapSize: now.shadowMapSize, anisotropy: now.anisotropy };
+}
+
+/** What a tier can show in a browser that cannot draw into HDR pictures: no mirrored picture in the road, a painted rear-view mirror. */
+export function withoutHdr(tier: Tier): Tier {
+  return { ...tier, hdr: false, samples: 0, bloom: false, reflection: 'off', mirrorEveryNFrames: 0 };
+}
+
 /** Share of the rain, spray and smoke left by the setting 'less'. */
 const LESS_WEATHER = 0.35;
 

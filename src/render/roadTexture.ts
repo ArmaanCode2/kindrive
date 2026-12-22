@@ -19,12 +19,12 @@ export function createRoadTexture(anisotropy: number): THREE.CanvasTexture {
 
   g.fillStyle = '#47494d';
   g.fillRect(0, 0, W, H);
-  // Speckle and faint wheel-track wear.
+  // Grain: small stones a little lighter or darker than the tar.
   const rng = new Rng(1234);
-  for (let i = 0; i < 9000; i++) {
-    const l = 58 + Math.floor(rng.next() * 34);
+  for (let i = 0; i < 26000; i++) {
+    const l = 60 + Math.floor(rng.next() * 26);
     g.fillStyle = `rgb(${l},${l + 1},${l + 4})`;
-    g.fillRect(rng.next() * W, rng.next() * H, 2, 2);
+    g.fillRect(rng.next() * W, rng.next() * H, 1 + rng.next(), 1 + rng.next());
   }
   // Two soft darker tracks a lane, where the wheels run.
   for (let lane = 0; lane < ROAD.lanes; lane++) {
@@ -38,17 +38,6 @@ export function createRoadTexture(anisotropy: number): THREE.CanvasTexture {
       g.fillRect(x0, 0, x1 - x0, H);
     }
   }
-  // Joints between the lanes, and a few cracks filled with tar.
-  g.strokeStyle = 'rgba(16,16,18,0.55)';
-  for (let k = 0; k < 7; k++) {
-    let x = rng.next() * W, y = rng.next() * H;
-    g.lineWidth = 1.5 + rng.next() * 1.5;
-    g.beginPath();
-    g.moveTo(x, y);
-    for (let i = 0; i < 6; i++) { x += (rng.next() - 0.5) * 34; y += 8 + rng.next() * 22; g.lineTo(x, y); }
-    g.stroke();
-  }
-
   const line = 0.15;
   g.fillStyle = '#e9e9e2';
   // Solid outer edge line between shoulder and slow lane.

@@ -348,5 +348,5 @@ Switch to `WebGPURenderer` only if it matches or beats `WebGLRenderer` on that m
 
 ## 9. Measurement reproducibility
 
-- Scripts and entry files are in my scratchpad (session-temporary): `C:\Users\user\AppData\Local\Temp\claude\00b532230e728499\158c56e5-a977-46f7-8beb-de54a715bcf5\scratchpad\tools\measure.cjs` (non-split sizes) and `C:\Users\user\AppData\Local\Temp\claude\00b532230e728499\158c56e5-a977-46f7-8beb-de54a715bcf5\scratchpad\tools\measure5.cjs` (the Babylon static and lazy split used in the table). Entries are in `C:\Users\user\AppData\Local\Temp\claude\00b532230e728499\158c56e5-a977-46f7-8beb-de54a715bcf5\scratchpad\entries\`. `measure2.cjs` misreported Babylon's initial size, so do not use it for Babylon.
+- Scripts and entry files are in my scratchpad (session-temporary): `<session scratchpad>\tools\measure.cjs` (non-split sizes) and `<session scratchpad>\tools\measure5.cjs` (the Babylon static and lazy split used in the table). Entries are in `<session scratchpad>\entries\`. `measure2.cjs` misreported Babylon's initial size, so do not use it for Babylon.
 - To rerun: `npm pack three@0.187.0 playcanvas@2.24.4 @babylonjs/core@9.39.0 @babylonjs/loaders@9.39.0`, extract the tarballs into a `modules/` folder, and bundle the entry files with esbuild as described in section 2.

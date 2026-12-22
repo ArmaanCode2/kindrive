@@ -78,6 +78,8 @@ async function boot(): Promise<void> {
   game.denseTraffic = dense;
   const [weather, time] = (params.get('sky') ?? '').split('-');
   game.debugSky = pickSky({ weather, time });
+  // Every visit drives through its own weather and traffic; ?seed=7 repeats one.
+  game.sim.soloSeed = params.has('seed') ? Number(params.get('seed')) | 0 : crypto.getRandomValues(new Int32Array(1))[0];
   if (internal > 0) game.fixedInternalHeight = internal;
   game.applySettings(store.get());
   store.subscribe((s) => game.applySettings(s));

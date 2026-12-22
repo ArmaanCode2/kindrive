@@ -256,7 +256,7 @@ export class App {
     const results = state.room?.results ?? null;
     const showResults = session.resultsReady && results !== null && results.length > 0;
     if (session.inEpilogue || showResults) this.lobby.hide();
-    else this.lobby.render(view);
+    else this.lobby.render(view, session.sky);
     this.runMenu.render(view);
     this.game.runHud.render(view);
     if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready);

@@ -54,10 +54,9 @@ export class Reflection {
     }
     const c = this.camera, n = this.n.set(0, 1, -slope).normalize(), q = this.q.set(main.position.x, roadY, main.position.z);
     // Mirror the camera's place, what it looks at and its up.
-    const flip = (v: THREE.Vector3) => v.sub(q).reflect(n).add(q);
     c.up.set(0, 1, 0).applyQuaternion(main.quaternion).reflect(n);
-    flip(this.look.set(0, 0, -1).applyQuaternion(main.quaternion).add(main.position));
-    flip(c.position.copy(main.position));
+    this.look.set(0, 0, -1).applyQuaternion(main.quaternion).add(main.position).sub(q).reflect(n).add(q);
+    c.position.copy(main.position).sub(q).reflect(n).add(q);
     c.lookAt(this.look);
     c.near = main.near; c.far = main.far;
     c.projectionMatrix.copy(main.projectionMatrix);

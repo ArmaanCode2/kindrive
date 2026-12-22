@@ -285,6 +285,9 @@ export class MultiplayerSession {
   private wantedCar: CarId | null = null;
   private carAsked: CarId | null = null;
   private carAskedAt = Number.NEGATIVE_INFINITY;
+  /** The leader's pick until the room has it. */
+  private wantedSky: SkyChoice | null = null;
+  private skyAskedAt = Number.NEGATIVE_INFINITY;
   /** "Drive next run" went out during this run: said again after a reconnect (the room may have missed it). */
   private driveNextSent = false;
   /** Per slot: run time of that car's crash this run (NaN: none). Viewers draw the car until then. */
@@ -576,9 +579,29 @@ export class MultiplayerSession {
 
   /** The leader chooses weather and time of day from the next run on. */
   chooseSky(sky: Readonly<SkyChoice>): void {
-    const s = this.state;
-    if (!this.conn || s.failure || !findPlayer(s.room, s.you)?.leader) return;
-    this.conn.sendControl({ t: 'sky', sky: { weather: sky.weather, time: sky.time } });
+    if (!findPlayer(this.state.room, this.state.you)?.leader) return;
+    this.wantedSky = { weather: sky.weather, time: sky.time };
+    this.skyAskedAt = Number.NEGATIVE_INFINITY;
+    this.syncSky();
+  }
+
+  /** The choice for the next run: the room's, or our own pick on its way there. */
+  get sky(): Readonly<SkyChoice> {
+    return this.wantedSky ?? this.state.room?.sky ?? RANDOM_SKY;
+  }
+
+  /** Tell the room the leader's pick until it has it: a message can be lost with the connection, or be one too many. */
+  private syncSky(): void {
+    const want = this.wantedSky, room = this.state.room;
+    if (!want || !room) return;
+    if (this.state.failure || !findPlayer(room, this.state.you)?.leader || (room.sky.weather === want.weather && room.sky.time === want.time)) {
+      this.wantedSky = null;
+      return;
+    }
+    const now = this.localNow();
+    if (!this.conn || this.conn.state !== 'open' || now - this.skyAskedAt < CAR_ASK_MS) return;
+    this.skyAskedAt = now;
+    this.conn.sendControl({ t: 'sky', sky: want });
   }
 
   /** Tell the room our car if it has another one: after joining, a change, or a message lost with the connection. */
@@ -767,6 +790,8 @@ export class MultiplayerSession {
     const frameMs = Number.isFinite(this.lastFrameAt) ? Math.max(0, now - this.lastFrameAt) : 0;
     this.lastFrameAt = now;
     if (this.pendingCrash && now - this.crashSentAt >= CRASH_RESEND_MS) this.resendCrash();
+    this.syncCar();
+    this.syncSky();
     if (conn && this.driving) {
       const host = this.opts.host;
       const runMs = this.runMs();
@@ -872,6 +897,7 @@ export class MultiplayerSession {
     }
     this.syncPause(false);
     this.syncCar();
+    this.syncSky();
     this.onChange(next);
   }
 

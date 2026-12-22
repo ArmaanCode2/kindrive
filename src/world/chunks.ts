@@ -7,6 +7,7 @@ import { hashInts, unit } from '../core/prng';
 import type { PhysicsWorld } from '../physics/physics';
 import { DECOR_LAYER } from '../render/scene';
 import { CHUNK, createChunkBuffers, terrainHeight, woodland, writeChunk, type ChunkBuffers } from './chunkGeometry';
+import { underBridge } from './landmarks';
 import { bush, leafyTree, pine } from './plants';
 import { ROAD, type Road } from './road';
 
@@ -189,7 +190,9 @@ export class ChunkManager {
     for (const { mesh } of this.all) {
       const a = mesh.instanceMatrix.array;
       for (let i = 14; i < a.length; i += 16) a[i] += shift;
+      // Named as a range: with none it would mean "everything" only until a chunk built in this same frame adds its own.
       mesh.instanceMatrix.clearUpdateRanges();
+      mesh.instanceMatrix.addUpdateRange(0, a.length);
       mesh.instanceMatrix.needsUpdate = true;
     }
   }
@@ -266,7 +269,7 @@ export class ChunkManager {
       if (i < this.planting) {
         const side = h(0) < 0.5 ? -1 : 1, u = h(1), d = 9 + 260 * u * Math.sqrt(u), offset = side * (ROAD.outerEdge + d), z = c.z0 + h(2) * CHUNK.length;
         const wood = woodland(seed, z, offset), lot = h(3);
-        if (lot < 0.1 + 0.9 * wood) {
+        if (lot < 0.1 + 0.9 * wood && !underBridge(seed, z, offset)) {
           kind = d < 14 || h(5) < 0.62 - 0.5 * wood ? 2 : woodland(seed + 1, z * 0.5, offset * 0.5) > 0.4 + 0.3 * (h(6) - 0.5) ? 0 : 1;
           size = (kind === 2 ? 0.7 : 0.85) + h(7) * (kind === 2 ? 1 : 0.75);
           this.road.pointAt(z, offset, this.pt);

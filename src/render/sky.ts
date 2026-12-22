@@ -13,7 +13,8 @@ void main() {
 
 const FRAGMENT = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdHaze, kdSun, kdSunDir;
-uniform float kdDisc, kdTime, uCloud, uStars, uHaze, uFlash, uStrike;
+uniform vec2 kdDrift;
+uniform float kdDisc, uCloud, uStars, uHaze, uFlash, uStrike;
 uniform sampler2D kdNoise;
 varying vec3 vDir;
 #include <common>
@@ -31,7 +32,7 @@ void main() {
 	c += kdSun * kdDisc * ( 0.05 * pow( toSun, 6.0 ) + 0.16 * pow( toSun, 60.0 ) + 9.0 * smoothstep( 0.99935, 0.9997, toSun ) );
 	vec4 hills = vec4( 0.0 );
 	if ( uCloud > 0.02 && d.y > 0.0 ) {
-		vec2 p = d.xz / ( d.y + 0.14 ) * 0.055 + kdTime * vec2( 0.00035, 0.0009 );
+		vec2 p = d.xz / ( d.y + 0.14 ) * 0.055 + kdDrift;
 		float n = cover( p ), edge = 0.78 - 0.56 * uCloud;
 		float thick = smoothstep( edge, edge + 0.24, n );
 		float lit = clamp( 0.62 + ( n - cover( p + kdSunDir.xz * 0.014 ) ) * 3.2, 0.0, 1.0 );

@@ -1,7 +1,7 @@
 // Phase 7: nothing may be compiled during a drive. Starts dry by day, then goes through every weather and hour, both views, skids, a
-// Runs without a window; SHOW=1 shows it.
 // lower render scale and a crash, and compares the number of shader programs with the one after loading. Also the longest frame per step.
 // Usage: node temp/tools/p7warm.mjs; TIERS=low,mid,high GPU=nvidia|amd
+// Runs without a window; SHOW=1 shows it.
 import { pathToFileURL } from 'node:url';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', amd = process.env.GPU === 'amd';
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
@@ -25,6 +25,8 @@ try {
     await p.keyboard.down('w');
     for (const [w, t] of [['rain', 'day'], ['storm', 'night'], ['fog', 'evening'], ['clear', 'night'], ['cloudy', 'morning']]) for (const v of ['chase', 'cockpit']) await step(`${w}-${t} ${v}`, sky(w, t) + `; __game.rig.setMode('${v}')`, 700);
     await p.keyboard.down(' '); await p.keyboard.down('a'); await step('handbrake slide', `__game.rig.setMode('chase')`, 1500); await p.keyboard.up(' '); await p.keyboard.up('a');
+    // A slow PC: the game lowers the level by itself in the middle of the drive.
+    for (const next of { low: [], mid: ['low'], high: ['mid', 'low'] }[tier]) await step(`level down to ${next}`, `__game.applyTierWith('${next}', 'auto', false, true)`, 900);
     await step('lower render scale', `(() => { const g = __game; g.governor.scale = 0.7; g.resize(g.viewport.width, g.viewport.height); })()`, 700);
     await p.keyboard.down('d'); await step('into the barrier', '0', 6000);
     console.log(`${tier}: ${start} programs after loading; ${log.length ? log.join('\n   ') : 'nothing new, no long frame'}${errors.length ? '\n   ERRORS ' + errors.slice(0, 3).join(' | ') : ''}`);

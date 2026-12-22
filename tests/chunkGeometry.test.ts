@@ -122,13 +122,25 @@ describe('chunk geometry', () => {
 
 describe('the land beside the road', () => {
   const road = new Road(11);
-  it('is flat where a thrown car can land, and has hills beyond', () => {
+  it('falls gently beside the road, and has hills beyond', () => {
     let near = 0, lo = Infinity, hi = -Infinity;
     for (let z = 0; z < 6000; z += 45) for (const side of [-1, 1]) {
       near = Math.max(near, Math.abs(terrainHeight(road, z, side * (ROAD.outerEdge + 10)) - road.elevation(z)));
       const far = terrainHeight(road, z, side * (ROAD.outerEdge + 160)) - road.elevation(z); lo = Math.min(lo, far); hi = Math.max(hi, far);
     }
     expect(near).toBeLessThan(1.3); expect(hi - lo).toBeGreaterThan(12); expect(lo).toBeGreaterThan(-6);
+  });
+  it('lies where a thrown body comes to rest: the ground on screen is the ground of physics, as far as anyone flies', () => {
+    const buf = createChunkBuffers(); let worst = 0;
+    for (const z0 of [0, 700, 5300]) {
+      writeChunk(road, z0, buf);
+      const v = buf.collider.vertices, perRow = v.length / 3 / CHUNK.rows;
+      for (let r = 0; r < CHUNK.rows; r++) for (const [side, near, far] of [[-1, 12, 14], [1, 13, 15]]) {
+        const h = (k: number) => v[(r * perRow + k) * 3 + 1], z = z0 + r * CHUNK.step;
+        for (let d = 1; d <= 34; d += 0.5) worst = Math.max(worst, Math.abs(terrainHeight(road, z, side * (ROAD.outerEdge + 0.2 + d)) - (h(near) + ((h(far) - h(near)) * (d - 1)) / 129)));
+      }
+    }
+    expect(worst).toBeLessThan(0.06);
   });
   it('has slopes, not steps: neighbouring rows differ little', () => {
     let worst = 0;

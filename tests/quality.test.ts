@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
 import { FramePacer } from '../src/core/framePacer';
 import { Governor, raisedTier } from '../src/render/governor';
-import { pixelRatioFor, TIERS, type Tier } from '../src/render/quality';
+import { pixelRatioFor, TIERS, withoutHdr, withShadersOf, type Tier } from '../src/render/quality';
 import { chooseTierFromBenchmark, gpuTierHint } from '../src/render/tierDetect';
+
+describe('a level lowered in the middle of a drive', () => {
+  it('takes the load off but keeps what is compiled into the shaders, also over two steps', () => {
+    const mid = withShadersOf(TIERS.mid, TIERS.high), low = withShadersOf(TIERS.low, mid);
+    for (const t of [mid, low]) for (const k of ['hdr', 'bloom', 'shadowMapSize', 'anisotropy'] as const) expect(t[k]).toBe(TIERS.high[k]);
+    expect(low).toMatchObject({ name: 'low', targetFps: 30, targetHeight: 720, samples: 0, reflection: 'off', mirrorEveryNFrames: 0, drawDistance: TIERS.low.drawDistance, plants: TIERS.low.plants });
+  });
+});
+
+describe('a browser that cannot draw into HDR pictures', () => {
+  it('gets no picture that would need one: the road mirrors the plain sky and the rear-view mirror is painted', () => {
+    expect(withoutHdr(TIERS.high)).toMatchObject({ hdr: false, samples: 0, bloom: false, reflection: 'off', mirrorEveryNFrames: 0, shadowMapSize: TIERS.high.shadowMapSize });
+    expect(withoutHdr(TIERS.low)).toEqual(TIERS.low);
+  });
+});
 
 describe('gpuTierHint', () => {
   it('starts Intel UHD / HD graphics on Low', () => {

@@ -20,12 +20,17 @@ const RAIL_TOP = 0.75;
 const RAIL_COLLIDER_TOP = 1.1;
 // Metres beyond the guardrail line. The first point sits exactly on the asphalt edge so no sky shows through.
 const TERRAIN_OFFSETS = [-RAIL_OFFSET, 0.6, 4, 9, 18, 34, 60, 100, 160, 250, 380];
-/** Height of the ground beside the road, metres against the road: a verge, a shallow ditch, then level land. */
-const TERRAIN_BASE = [-0.02, -0.15, -0.55, -0.95, -0.5, -0.6, -0.6, -0.4, 0, 2, 5];
-/** How much of the hills shows at each point: none near the road (the ground a thrown car lands on is flat). */
-const TERRAIN_HILLS = [0, 0, 0, 0, 0.03, 0.12, 0.35, 0.7, 1, 1.35, 1.8];
 /** What physics has out there: a plane sloping gently away from the road, this wide and this deep at its end. */
-const COLLIDER_FAR = 130, COLLIDER_FAR_DROP = 6;
+const COLLIDER_NEAR_DROP = 0.15, COLLIDER_FAR = 130, COLLIDER_FAR_DROP = 6;
+/** Height of that plane `d` metres outside the rail. */
+const plane = (d: number) => -COLLIDER_NEAR_DROP - ((COLLIDER_FAR_DROP - COLLIDER_NEAR_DROP) * (d - 1)) / (COLLIDER_FAR - 1);
+/**
+ * Height of the ground beside the road, metres against the road. As far as a thrown car or driver can get it is the
+ * plane they collide with, or they would lie above or under the grass; the land rises again behind that.
+ */
+const TERRAIN_BASE = [-0.02, plane(0.6), plane(4), plane(9), plane(18), plane(34), -1.7, -1, 0, 2, 5];
+/** How much of the hills shows at each point: none on the ground that collides. */
+const TERRAIN_HILLS = [0, 0, 0, 0, 0, 0, 0.3, 0.7, 1, 1.35, 1.8];
 
 // Decor per row: barrier (left face 2, top 2, right face 2) + 2 rails x 2 faces x 2 + the terrain of both sides.
 const DECOR_VERTS_PER_ROW = 6 + 8 + TERRAIN_OFFSETS.length * 2;
@@ -224,7 +229,7 @@ export function writeChunkCollider(road: Road, z0: number, buf: ChunkBuffers): v
     -(outer + RAIL_OFFSET), -(outer + RAIL_OFFSET), outer + RAIL_OFFSET, outer + RAIL_OFFSET,
     -(outer + RAIL_OFFSET + 1), outer + RAIL_OFFSET + 1, -farOff, farOff];
   const hs = [0, 0, 0, 0, 0, BARRIER_HEIGHT, BARRIER_HEIGHT, 0, 0, RAIL_COLLIDER_TOP, RAIL_COLLIDER_TOP, 0,
-    TERRAIN_BASE[1], TERRAIN_BASE[1], -COLLIDER_FAR_DROP, -COLLIDER_FAR_DROP];
+    -COLLIDER_NEAR_DROP, -COLLIDER_NEAR_DROP, -COLLIDER_FAR_DROP, -COLLIDER_FAR_DROP];
   for (let r = 0; r < ROWS; r++) {
     const z = z0 + r * ROWS_STEP;
     const y0 = road.elevation(z);
@@ -369,8 +374,8 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
     cput(-(outer + RAIL_OFFSET), 0); cput(-(outer + RAIL_OFFSET), RAIL_COLLIDER_TOP); // 8-9 our rail
     cput(outer + RAIL_OFFSET, RAIL_COLLIDER_TOP); cput(outer + RAIL_OFFSET, 0); // 10-11 far rail
     const farOff = outer + RAIL_OFFSET + COLLIDER_FAR;
-    cput(-(outer + RAIL_OFFSET + 1), TERRAIN_BASE[1]); // 12 terrain just outside our rail
-    cput(outer + RAIL_OFFSET + 1, TERRAIN_BASE[1]); // 13 terrain just outside far rail
+    cput(-(outer + RAIL_OFFSET + 1), -COLLIDER_NEAR_DROP); // 12 terrain just outside our rail
+    cput(outer + RAIL_OFFSET + 1, -COLLIDER_NEAR_DROP); // 13 terrain just outside far rail
     cput(-farOff, -COLLIDER_FAR_DROP); // 14 far terrain, our side
     cput(farOff, -COLLIDER_FAR_DROP); // 15 far terrain, oncoming side
   }
