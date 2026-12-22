@@ -6,7 +6,7 @@
  * 2: Phase 3 (roles, seats, hazards in player records; head frames; denied and event messages).
  * 3: Phase 4 (crash and claim messages and events, run results).
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -196,6 +196,11 @@ export type ClientMessage =
   | { t: 'role'; role: PlayerRole; seat?: SeatRef }
   /** A driver gives up the car mid-run: status becomes out; their passengers become spectators. */
   | { t: 'leaveCar' }
+  /**
+   * The leader removes player `id` from the lobby (an idle friend must not block the start for ever).
+   * Ignored from anyone else, during a run, and for the leader's own id. They may join again.
+   */
+  | { t: 'remove'; id: number }
   /** Sound the horn of the car you drive or ride in (one short honk; rate-limited by the server). */
   | { t: 'horn' }
   /** Hazard lights of the car you drive or ride in. */
@@ -214,7 +219,7 @@ export type ClientMessage =
    */
   | { t: 'claim'; id: number; runMs: number; state: BodyState };
 
-export type ErrorCode = 'ROOM_FULL' | 'VERSION_MISMATCH' | 'BAD_MESSAGE' | 'NOT_FOUND' | 'RATE_LIMITED';
+export type ErrorCode = 'ROOM_FULL' | 'VERSION_MISMATCH' | 'BAD_MESSAGE' | 'NOT_FOUND' | 'RATE_LIMITED' | 'REMOVED';
 
 /** Why a role request was refused. */
 export type DeniedReason = 'seat-taken' | 'no-such-car' | 'not-now';
@@ -253,6 +258,7 @@ export const CLOSE_CODES: Record<ErrorCode, number> = {
   BAD_MESSAGE: 4003,
   NOT_FOUND: 4004,
   RATE_LIMITED: 4005,
+  REMOVED: 4006,
 };
 
 // ---------------------------------------------------------------- car state (binary, little-endian)

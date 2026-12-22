@@ -46,7 +46,7 @@ export type LobbyAction =
  * than through onFatal. (BAD_MESSAGE and RATE_LIMITED can reject a single message; if the server closes
  * the socket over them, the connection reports that through onFatal.)
  */
-const FATAL_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND']);
+const FATAL_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND', 'REMOVED']);
 
 export function initialLobbyState(code: string): LobbyState {
   return {
@@ -161,6 +161,8 @@ export interface LobbyView {
   denied: string | null;
   /** What the player can switch to (role picker, run menu); null before the welcome or after a failure. */
   choices: RoleChoices | null;
+  /** We lead the room and are in its lobby: we may remove others (an idle one would block the start). */
+  canRemove: boolean;
   room: RoomSnapshot | null;
 }
 
@@ -303,13 +305,16 @@ function errorFor(kind: FailureKind, message: string, code: string): LobbyError 
     case 'ROOM_FULL':
       return { title: `This lobby is full (${MAX_PLAYERS}/${MAX_PLAYERS})`, detail: 'Ask a friend to make room, or start your own lobby.', action: 'menu' };
     case 'VERSION_MISMATCH':
-      return { title: 'Your friend is on a different version', detail: 'Reload to get the latest version, then join again.', action: 'reload' };
+      // The page itself cannot tell which side is the old one: the text covers both.
+      return { title: 'This room is on a different version', detail: 'Reload this page. If you still see this, your friends have the older version open: ask them to reload their page too.', action: 'reload' };
     case 'NOT_FOUND':
       return { title: `Room ${code} doesn't exist`, detail: 'Check the code or the link, or create a new room.', action: 'menu' };
     case 'BAD_MESSAGE':
       return { title: 'The room refused this game client', detail: 'Reload the page and try again.', action: 'reload' };
     case 'RATE_LIMITED':
       return { title: 'Too many messages', detail: 'The room disconnected this game. Try again in a moment.', action: 'retry' };
+    case 'REMOVED':
+      return { title: 'You were removed from the room', detail: 'The room leader removed you. You can join again with the link, or start your own room.', action: 'menu' };
     case 'CONNECTION_LOST':
       return { title: 'Connection lost', detail: "Couldn't reach the room again. Check your connection and try again.", action: 'retry' };
     case 'UNREACHABLE':
@@ -340,6 +345,7 @@ export function lobbyView(s: LobbyState): LobbyView {
     notice: s.notice,
     denied: s.denied ? DENIED_TEXT[s.denied] : null,
     choices: s.failure ? null : roleChoices(room, s.you, s.standingRole),
+    canRemove: screen === 'lobby' && !!me?.leader,
     room,
   };
 }

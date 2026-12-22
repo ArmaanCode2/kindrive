@@ -59,6 +59,7 @@ export class App {
     }, this.nickname);
     this.lobby = new LobbyScreen(uiRoot, {
       toggleReady: () => this.session?.toggleReady(),
+      removePlayer: (id) => this.session?.removePlayer(id),
       leave: () => this.leave(),
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
@@ -102,6 +103,11 @@ export class App {
     game.runHud.onPickTarget = (id) => this.session?.watchTarget(id);
     // Hidden tab: the session pauses the car and tells the room at once (no frames run while hidden).
     document.addEventListener('visibilitychange', () => this.session?.setHidden(document.hidden));
+    // Someone is here (the room's away rule). Capture phase: the panels keep their keys to themselves.
+    const active = () => this.session?.noteActivity();
+    for (const type of ['keydown', 'pointerdown', 'pointermove', 'wheel']) {
+      window.addEventListener(type, active, { capture: true, passive: true });
+    }
     window.addEventListener('popstate', () => this.route());
   }
 

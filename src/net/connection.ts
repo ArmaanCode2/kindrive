@@ -60,7 +60,7 @@ function wakeSources(): WakeSources {
   return { win, doc };
 }
 /** Error codes that end the session (also as close codes, along with the rest of CLOSE_CODES). */
-const FATAL_ERRORS: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND'];
+const FATAL_ERRORS: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND', 'REMOVED'];
 /** Pings remembered for matching pongs. */
 const PING_MEMORY = 16;
 const OPEN = 1;

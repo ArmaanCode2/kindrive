@@ -30,7 +30,7 @@ import {
 } from '../net/index';
 import {
   BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, pickBodyState,
-  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyState, type CrashReport, type PlayerRole, type RoomSnapshot,
+  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyState, type CrashReport, type PlayerInfo, type PlayerRole, type RoomSnapshot,
   type RunInfo, type SeatRef, type ServerMessage,
 } from '../net/protocol';
 import {
@@ -89,6 +89,17 @@ export interface RemoteCar {
 
 /** Don't repeat the same pause message more often than this while the room catches up. */
 const PAUSE_RESEND_MS = 1000;
+/**
+ * Ready, restart, hazards and role presses together: at most this many a second after a first burst. The
+ * room allows 2 a second with a burst of 4 (STATE_CHANGES_PER_SECOND) and throws out who keeps going over it;
+ * the one left over is for a tab being hidden. A press beyond that does nothing.
+ */
+const TAPS_PER_SECOND = 2;
+const TAP_BURST = 3;
+/** Signs of life while out of the run (the room marks us away after AWAY_AFTER_MS without one): one per this long. */
+const ACTIVITY_GAP_MS = 25_000;
+/** The same once marked away: the first one brings us back; again only if the room has not said so yet. */
+const ACTIVITY_AWAY_GAP_MS = 1000;
 const FADE_FLAGS = CAR_FLAG.GHOST | CAR_FLAG.PAUSED;
 /**
  * A remote car is drawn faded ("connection lost") only once its tracker has reported stale this long
@@ -155,6 +166,9 @@ export class MultiplayerSession {
   private readonly schedule = new SendSchedule(CAR_STATE_HZ);
   private readonly record: CarStateRecord = newCarStateRecord();
   private lastPauseSent: boolean | null = null;
+  private activityAt = Number.NEGATIVE_INFINITY;
+  private taps = TAP_BURST;
+  private tapsAt = Number.NEGATIVE_INFINITY;
   private lastPauseAt = -Infinity;
   /** Paused state last given to the simulation, and since when (local ms). */
   private simPaused = false;
@@ -342,7 +356,9 @@ export class MultiplayerSession {
           onStateChange: (state) => {
             this.dispatch({ type: 'connection', state });
             if (state === 'open') {
-              this.syncPause(true); // the room may have marked us paused while away
+              // The room forgets a hidden tab with the old socket, and may have marked our car paused while
+              // the link was down. Nothing else: a reconnect alone is no sign that anybody is here.
+              if (this.hidden || this.hasCarNow()) this.syncPause(true);
               this.forgetHeadSent(); // others get our head direction again at once
               this.resendCrash(); // a crash reported while the link was down never arrived
               // "Drive next run" may have been lost with the link: the room takes a repeat for free.
@@ -418,10 +434,41 @@ export class MultiplayerSession {
     }
   }
 
+  /**
+   * The player touched the controls (keys, mouse, gamepad). While they are out and watching, keep a ready
+   * lobby waiting, or are marked away, the room hears of it now and then; otherwise nothing is sent. Cheap enough for every input event.
+   */
+  noteActivity(): void {
+    const me = findPlayer(this.state.room, this.state.you);
+    if (!me || this.hidden || !(me.away || me.status === 'out' || this.keepsWaiting(me))) return;
+    const now = this.localNow();
+    if (now - this.activityAt < (me.away ? ACTIVITY_AWAY_GAP_MS : ACTIVITY_GAP_MS)) return;
+    this.activityAt = now;
+    this.syncPause(true);
+  }
+
+  /** We are not ready in the lobby while somebody else is (a leader who does nothing then loses the lead). */
+  private keepsWaiting(me: PlayerInfo): boolean {
+    const room = this.state.room;
+    if (room?.phase !== 'lobby' || me.ready) return false;
+    for (const p of room.players) if (p.ready) return true;
+    return false;
+  }
+
+  /** Room for one more press right now (see TAPS_PER_SECOND)? */
+  private takeTap(): boolean {
+    const now = this.localNow();
+    this.taps = Math.min(TAP_BURST, this.taps + ((now - this.tapsAt) / 1000) * TAPS_PER_SECOND);
+    this.tapsAt = now;
+    if (this.taps < 1) return false;
+    this.taps--;
+    return true;
+  }
+
   toggleReady(): void {
     const s = this.state;
     const me = findPlayer(s.room, s.you);
-    if (!me || !this.conn || s.failure || s.room?.phase !== 'lobby') return;
+    if (!me || !this.conn || s.failure || s.room?.phase !== 'lobby' || !this.takeTap()) return;
     this.conn.sendControl({ t: 'ready', ready: !me.ready });
   }
 
@@ -433,14 +480,14 @@ export class MultiplayerSession {
     const s = this.state;
     const me = findPlayer(s.room, s.you);
     if (!me || !this.conn || s.failure || s.room?.phase !== 'running') return;
-    if (this.presentRunMs() < 0) return;
+    if (this.presentRunMs() < 0 || !this.takeTap()) return;
     this.conn.sendControl({ t: 'restart', press: !me.restart });
   }
 
   /** Ask for a role (P3): driver (lobby only), a seat in a driver's car, or spectator. The room may refuse. */
   chooseRole(role: PlayerRole, seat?: SeatRef): void {
     const conn = this.conn;
-    if (!conn || this.state.failure) return;
+    if (!conn || this.state.failure || !this.takeTap()) return;
     // Only a request that goes out counts ("drive next run" is shown as chosen at once): nothing goes out
     // while the link is down. Clear the old refusal first: a refusal may arrive before sendControl returns.
     const open = conn.state === 'open';
@@ -522,6 +569,13 @@ export class MultiplayerSession {
     }
   }
 
+  /** The leader removes player `id` from the lobby. */
+  removePlayer(id: number): void {
+    const s = this.state;
+    if (!this.conn || s.failure || s.room?.phase !== 'lobby' || id === s.you || !findPlayer(s.room, s.you)?.leader) return;
+    if (this.takeTap()) this.conn.sendControl({ t: 'remove', id });
+  }
+
   /** Give up the car for this run (P3): out until the next run; passengers become spectators. */
   leaveCar(): void {
     const me = findPlayer(this.state.room, this.state.you);
@@ -545,7 +599,7 @@ export class MultiplayerSession {
   /** G: hazard lights of the car we drive or ride in, on <-> off. */
   toggleHazards(): void {
     const car = this.myCar();
-    if (car < 0 || !this.conn) return;
+    if (car < 0 || !this.conn || !this.takeTap()) return;
     this.conn.sendControl({ t: 'hazards', on: !this.carHazards(car) });
   }
 
@@ -757,15 +811,21 @@ export class MultiplayerSession {
     this.restoreRunId = run.runId;
   }
 
-  /** Tell the room when our pause state differs from what it shows for us. */
+  /** We have a car in the running run. */
+  private hasCarNow(): boolean {
+    return this.state.room?.phase === 'running' && hasCar(findPlayer(this.state.room, this.state.you));
+  }
+
+  /**
+   * Tell the room whether our tab is hidden. `force`: always, in any phase and role (it runs the away clock
+   * by it). Otherwise only when it shows our car's pause state wrong: it shows nothing for anyone else.
+   */
   private syncPause(force: boolean): void {
     const conn = this.conn;
     const s = this.state;
-    if (!conn || conn.state !== 'open' || s.failure || s.room?.phase !== 'running') return;
-    const me = findPlayer(s.room, s.you);
-    if (!me || !hasCar(me)) return;
+    if (!conn || conn.state !== 'open' || s.failure) return;
     const want = this.hidden;
-    if (!force && want === (me.status === 'paused')) return;
+    if (!force && (!this.hasCarNow() || want === (findPlayer(s.room, s.you)?.status === 'paused'))) return;
     const now = this.localNow();
     if (!force && want === this.lastPauseSent && now - this.lastPauseAt < PAUSE_RESEND_MS) return;
     conn.sendControl({ t: 'pause', paused: want });

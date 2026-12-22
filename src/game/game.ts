@@ -692,6 +692,8 @@ export class Game {
     const keys = this.runKeys.take();
     const benchmarking = this.benchmark !== null;
     const session = this.session;
+    // A gamepad sends no events, so its use shows here (keys and mouse: app.ts).
+    if (session && (inp.analog || inp.looking || inp.throttle > 0 || inp.brake > 0 || inp.restart || inp.cameraNext)) session.noteActivity();
     const si = this.simInput;
     if (!benchmarking) {
       if (inp.restart) {

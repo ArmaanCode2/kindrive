@@ -162,3 +162,26 @@ describe('SessionClock', () => {
     expect(clock.now()).toBe(SERVER + 50);
   });
 });
+
+describe('SessionClock after the computer slept (the local clock stood still, the server went on)', () => {
+  it('follows the first sample that contradicts the old ones, however good they were', () => {
+    const local = fakeLocal();
+    const clock = createSessionClock(local.now);
+    for (let i = 0; i < 16; i++) { ping(clock, local, SERVER, 5, 5); local.advance(10_000); }
+    ping(clock, local, SERVER + 600_000, 60, 40); // ten minutes asleep; now on a slower link
+    expect(Math.abs(clock.now() - local.now() - (SERVER + 600_000))).toBeLessThanOrEqual(10);
+    expect(clock.rttMs).toBe(100);
+    ping(clock, local, SERVER + 600_000, 200, 20); // the old samples are gone: they do not come back as the best
+    expect(Math.abs(clock.now() - local.now() - (SERVER + 600_000))).toBeLessThanOrEqual(10);
+  });
+
+  it('keeps its best sample when a slow one is off by no more than its own round trip allows', () => {
+    const local = fakeLocal();
+    const clock = createSessionClock(local.now);
+    ping(clock, local, SERVER, 5, 5);
+    ping(clock, local, SERVER, 900, 10); // off by 445 ms, all of it queuing
+    ping(clock, local, SERVER + 12, 6, 5); // drift and rounding
+    expect(clock.rttMs).toBe(10);
+    expect(clock.now() - local.now()).toBeCloseTo(SERVER, 6);
+  });
+});

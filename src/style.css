@@ -204,6 +204,11 @@ body {
   background: #f6c14f;
 }
 
+.btn.small {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
 .menu-status,
 .lobby-notice {
   margin: 12px 0 0;

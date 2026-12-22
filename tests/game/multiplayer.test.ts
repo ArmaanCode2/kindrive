@@ -532,10 +532,11 @@ describe('MultiplayerSession: restart and hidden tab', () => {
     session.connect();
     conn.setState('open');
     conn.message({ t: 'welcome', you: 1, room: lobbyRoom(), now: 0 });
-    session.setHidden(true);
-    expect(conn.controls).toHaveLength(0); // nothing to pause in the lobby
-    conn.message({ t: 'room', room: runRoom(1, serverNow + 3000) });
+    session.setHidden(true); // in the lobby already: the room runs the away clock by it
     expect(conn.controls).toEqual([{ t: 'pause', paused: true }]);
+    localNow += 2000;
+    conn.message({ t: 'room', room: runRoom(1, serverNow + 3000) }); // shown as driving: said again
+    expect(conn.controls).toEqual([{ t: 'pause', paused: true }, { t: 'pause', paused: true }]);
   });
 
   it('holds the car of a player who is out', () => {

@@ -64,13 +64,14 @@ There are three cameras: cockpit, close chase and wide chase.
 - When every player in the lobby has pressed **I'm ready**, the run starts for everyone 3 seconds later, from the same start time and the same traffic. Each player gets their own starting spot.
 - To start a new run, every player still in the room has to press R. Until then nothing happens, and the screen shows how many have pressed, for example "3 of 4 pressed restart". There is no respawn.
 - If you switch to another tab or window, your car brakes and turns into a ghost that traffic passes through. You can come back within 15 seconds and carry on. After 15 seconds you are out until the next run. A lost connection works the same way, and the game reconnects by itself.
-- A player whose tab has been hidden, or who has been out, for more than 60 seconds is marked "away" and no longer has to press ready or restart. This stops one friend who walked off from blocking the room.
+- A player whose tab has been hidden for more than 60 seconds, in the lobby or in a run, or who has been out for that long without touching the controls, is marked "away" and no longer has to press ready or restart. Coming back or pressing anything undoes it.
+- The first player in the room is the leader, marked with a star. In the lobby the leader can remove a player, for example a friend who sits there but never gets ready. A removed player can join again with the link. If the leader is the one who does nothing for 60 seconds while somebody else is ready, the next player becomes the leader.
 - Players' cars pass through each other.
 - You can ride in a friend's car instead of driving: pick a free seat in the lobby or from the run menu (Esc). You can also just watch.
 - A hard crash, into a barrier or a traffic car, throws the driver and every passenger out of the car as ragdolls. A smaller hit only cracks the windshield, and a scrape along a barrier does nothing. A crashed player is out until the next run and can ride with another driver who has a free seat, or watch.
 - A traffic car you hit becomes a wreck on every player's screen.
 - When no car is left on the road, everyone sees the same results: distance, time, and whether each driver crashed or left the car.
-- Everyone in a room must run the same version of the game. If a player's version differs from the room's, they see a message telling them to reload.
+- Everyone in a room must run the same version of the game. If a player's version differs from the room's, they see a message telling them to reload. After an update, the room moves to the new version as soon as nobody with the old one is connected.
 
 ## Graphics quality
 

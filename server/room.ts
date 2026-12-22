@@ -156,10 +156,11 @@ const HEARD_ATTACH_EVERY_MS = 1000;
 
 const ERROR_TEXT: Record<ErrorCode, string> = {
   ROOM_FULL: `This lobby is full (${MAX_PLAYERS}/${MAX_PLAYERS}).`,
-  VERSION_MISMATCH: 'Your friend is on a different version; reload.',
+  VERSION_MISMATCH: 'The room is on a different version; reload.',
   BAD_MESSAGE: 'Bad message.',
   NOT_FOUND: 'Room not found.',
   RATE_LIMITED: 'Too many messages.',
+  REMOVED: 'The room leader removed you.',
 };
 const REPLACED_TEXT = 'Replaced by a newer connection.';
 
@@ -169,11 +170,13 @@ export interface PlayerRecord {
   /** Secret reconnect identity. Never sent to any client. */
   clientId: string;
   nickname: string;
-  /** Join order; the connected player with the lowest is the leader. */
+  /** Join order; the leader is the first who is here (see Room.leaderOf). */
   joinSeq: number;
   connected: boolean;
   disconnectedAt: number | null;
   ready: boolean;
+  /** When they pressed ready (absent in a room saved by an older version). */
+  readyAt?: number | null;
   restart: boolean;
   status: PlayerStatus;
   /** Last `pause` from the client (tab hidden). Cleared by a new hello. */
@@ -250,6 +253,7 @@ export interface SocketAttachment {
   heardAt?: number;
   /** Per-connection flags that change without a storage write; restored on wake. */
   ready?: boolean;
+  readyAt?: number | null;
   restart?: boolean;
   hidden?: boolean;
   hiddenSince?: number | null;
@@ -261,6 +265,8 @@ export interface SocketAttachment {
   standSeat?: SeatRef | null;
   /** Away (cleared by activity with a coalesced save). */
   away?: boolean;
+  /** Room-level: the build the room is on (a new one is a coalesced save). */
+  build?: string;
   /** Room-level: the id of the last run that ended (its return to the lobby is a coalesced save). */
   ended?: number;
 }
@@ -386,6 +392,8 @@ export function parseClientMessage(text: string): ParseResult {
     }
     case 'leaveCar':
       return { ok: true, msg: { t: 'leaveCar' } };
+    case 'remove':
+      return isIntIn(o.id, 0, MAX_PLAYERS - 1) ? { ok: true, msg: { t: 'remove', id: o.id } } : BAD;
     case 'horn':
       return { ok: true, msg: { t: 'horn' } };
     case 'hazards':
@@ -418,10 +426,10 @@ function readAttachment(a: unknown): SocketAttachment | null {
   const stand = readRolePair(o.standRole, o.standSeat, slot);
   return {
     slot, clientId: o.clientId, openedAt: o.openedAt, heardAt: num(o.heardAt),
-    ready: bool(o.ready), restart: bool(o.restart), hidden: bool(o.hidden),
+    ready: bool(o.ready), readyAt: o.readyAt === null ? null : num(o.readyAt), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
     role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat,
-    away: bool(o.away), ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
+    away: bool(o.away), build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
   };
 }
 
@@ -828,8 +836,38 @@ export class Room<S> {
     if (p.away) return Infinity;
     let d = Infinity;
     if (p.hidden && p.hiddenSince !== null) d = Math.max(p.hiddenSince, p.activeAt) + AWAY_AFTER_MS;
-    if (p.status === 'out' && p.outSince !== null) d = Math.min(d, Math.max(p.outSince, p.activeAt) + AWAY_AFTER_MS);
+    // Out, but on screen with a restart vote in: waiting for the others, not away.
+    if (p.status === 'out' && p.outSince !== null && !(p.restart && !p.hidden)) d = Math.min(d, Math.max(p.outSince, p.activeAt) + AWAY_AFTER_MS);
     return d;
+  }
+
+  /**
+   * When player `p` stops being fit to lead the lobby: somebody else is ready, but they are not, and gave no sign
+   * of life for AWAY_AFTER_MS. They still count for the start (friends may just be talking), but an idle leader
+   * must not be the only one who can remove an idle player (themself), so the next player leads. Never worth an
+   * alarm (a billed write per ready press): the ready player's page pings the room every PING_INTERVAL_MS.
+   */
+  private idleDue(st: RoomState, p: PlayerRecord): number {
+    if (st.phase !== 'lobby' || p.away || !p.connected || p.ready) return Infinity;
+    let since = Infinity;
+    for (const q of st.players) if (q !== null && q.connected && q.ready && !q.away) since = Math.min(since, q.readyAt ?? q.activeAt);
+    return Math.max(since, p.activeAt) + AWAY_AFTER_MS;
+  }
+
+  /** Slot of the leader: the connected player who joined first; away and idle ones only if nobody else is here; -1 none. */
+  private leaderOf(st: RoomState): number {
+    let leader = -1;
+    let best = Infinity;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = st.players[i];
+      if (p === null || !p.connected) continue;
+      const rank = p.away || this.now >= this.idleDue(st, p) ? p.joinSeq + 1e12 : p.joinSeq;
+      if (rank < best) {
+        best = rank;
+        leader = i;
+      }
+    }
+    return leader;
   }
 
   /** Activity (visible again, a ready or restart press): no longer away, and the away clock restarts. */
@@ -858,9 +896,9 @@ export class Room<S> {
     this.heardAttached[c.slot] = this.heardAt[c.slot];
     this.deps.transport.setAttachment(c.sock, {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
-      ready: p.ready, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
+      ready: p.ready, readyAt: p.readyAt ?? null, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
       role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat),
-      away: p.away, ended: this.endedRun,
+      away: p.away, build: this.state?.build ?? undefined, ended: this.endedRun,
     });
   }
 
@@ -943,6 +981,7 @@ export class Room<S> {
       p.connected = true;
       p.disconnectedAt = null;
     }
+    if (a.build !== undefined && this.state !== null) this.state.build = a.build; // (every live socket has the same)
     this.slotConn[a.slot] = this.addConn(sock, a.slot, a.openedAt);
     // The silence clock survives the wake (to within HEARD_ATTACH_EVERY_MS), and never starts before t0.
     const heardAt = Math.max(a.heardAt ?? this.deps.now(), this.state?.run?.t0 ?? 0);
@@ -950,6 +989,7 @@ export class Room<S> {
     this.heardAttached[a.slot] = heardAt;
     // Per-connection flags changed since the last save live in the attachment.
     if (a.ready !== undefined) p.ready = a.ready;
+    if (a.readyAt !== undefined) p.readyAt = a.readyAt;
     if (a.restart !== undefined) p.restart = a.restart;
     if (a.hidden !== undefined) p.hidden = a.hidden;
     if (a.hiddenSince !== undefined) p.hiddenSince = a.hiddenSince;
@@ -1102,6 +1142,7 @@ export class Room<S> {
   private disconnectPlayer(slot: number, p: PlayerRecord): void {
     p.connected = false;
     p.disconnectedAt = this.now;
+    if (p.restart) p.activeAt = this.now; // the vote kept them from turning away: the clock starts only now
     p.ready = false;
     p.restart = false;
     if (p.status === 'driving') {
@@ -1156,6 +1197,7 @@ export class Room<S> {
     }
     if (msg.t === 'role') return this.roleRequest(c, st, p, msg.role, msg.seat ?? null);
     if (msg.t === 'leaveCar') return this.leaveCar(c, st, p);
+    if (msg.t === 'remove') return this.removePlayer(c, st, p, msg.id);
     if (msg.t === 'horn') return this.horn(c, st, p);
     if (msg.t === 'hazards') return this.setHazards(c, st, p, msg.on);
     if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state);
@@ -1166,11 +1208,15 @@ export class Room<S> {
     let effective: boolean;
     if (msg.t === 'ready') effective = (!running && p.ready !== msg.ready) || p.away;
     else if (msg.t === 'restart') effective = counting && (p.restart !== msg.press || p.away);
-    else effective = p.hidden !== msg.paused || (!msg.paused && p.away);
+    // "Visible" is also a sign of life for whoever an away clock may run for: out, or not ready in the lobby.
+    else effective = p.hidden !== msg.paused || (!msg.paused && (p.away || p.status === 'out' || (!running && !p.ready)));
     if (!effective || !this.spend(c)) return;
     switch (msg.t) {
       case 'ready':
-        if (!running) p.ready = msg.ready;
+        if (!running) {
+          p.ready = msg.ready;
+          p.readyAt = msg.ready ? this.now : null;
+        }
         this.active(c, p);
         this.settle();
         return;
@@ -1184,6 +1230,7 @@ export class Room<S> {
           if (!p.hidden) {
             p.hidden = true;
             p.hiddenSince = this.now;
+            p.activeAt = this.now; // they were here until now
           }
           if (p.status === 'driving') {
             // Starts the grace. Coalesced, not saved at once (8 seats toggling would cost 8 saves a
@@ -1308,6 +1355,25 @@ export class Room<S> {
     this.goOut(st, c.slot, p, SAVE_SOON, 'left', this.now);
     this.active(c, p);
     this.settle();
+  }
+
+  /**
+   * The leader removes a player from the lobby: told and closed, and the slot is free at once (no seat
+   * hold). Works on an offline player's held seat too. Lobby only: a run ends by itself when nobody drives.
+   */
+  private removePlayer(c: Conn<S>, st: RoomState, p: PlayerRecord, id: number): void {
+    if (st.phase !== 'lobby' || id === c.slot || st.players[id] === null || this.leaderOf(st) !== c.slot) return; // free
+    if (!this.spend(c)) return;
+    const target = this.slotConn[id];
+    if (target !== null) {
+      this.removeConn(target);
+      this.refuse(target.sock, 'REMOVED');
+    }
+    st.players[id] = null;
+    this.carGone(st, id, true); // a newcomer in this slot must not inherit passengers
+    this.touch(this.connSave()); // (a leader and a client that keeps coming back must not cost a save each time)
+    this.active(c, p);
+    this.settle(); // everyone left may be ready
   }
 
   /** The car player `slot` drives or rides in during a run (driver's slot), or -1. */
@@ -1559,7 +1625,14 @@ export class Room<S> {
   private hello(c: Conn<S>, msg: Extract<ClientMessage, { t: 'hello' }>): void {
     const st = this.state;
     if (st === null) return this.reject(c, 'NOT_FOUND');
-    if (st.build !== null && msg.build !== st.build) return this.reject(c, 'VERSION_MISMATCH');
+    if (st.build !== null && msg.build !== st.build) {
+      // After a deploy everyone reloads into the new build: the first one back brings it, unless somebody
+      // else is still connected with the old one (the two would not simulate the same traffic).
+      if (this.slotConn.some((o) => o !== null && st.players[o.slot]?.clientId !== msg.clientId)) {
+        return this.reject(c, 'VERSION_MISMATCH');
+      }
+      st.build = null; // taken from this hello below
+    }
     let slot = st.players.findIndex((p) => p !== null && p.clientId === msg.clientId);
     if (slot >= 0) {
       // Reconnect by clientId. A still-open older socket of the same client is replaced.
@@ -1581,7 +1654,7 @@ export class Room<S> {
         role: 'driver', seat: null, standRole: 'driver', standSeat: null, lastZ: null,
       };
     }
-    if (st.build === null) st.build = msg.build;
+    if (st.build === null) st.build = msg.build; // saved with the connection below; the attachment has it too
     const p = st.players[slot] as PlayerRecord;
     p.nickname = msg.nickname;
     p.connected = true;
@@ -1733,6 +1806,12 @@ export class Room<S> {
     }
     if (this.startDue !== null) d = Math.min(d, this.startDue);
     let lazy = d;
+    if (st !== null) {
+      for (const p of st.players) {
+        const idle = p !== null ? this.idleDue(st, p) : Infinity;
+        if (idle > this.now) lazy = Math.min(lazy, idle); // (once past, the snapshot shows it: nothing left to do)
+      }
+    }
     for (let i = 0; i < this.conns.length; i++) {
       const c = this.conns[i];
       if (c.slot < 0) lazy = Math.min(lazy, c.openedAt + HELLO_TIMEOUT_MS);
@@ -1759,6 +1838,7 @@ export class Room<S> {
         // Out when the grace ran out, however late this event noticed it.
         this.goOut(st, i, p, SAVE_NOW, 'lost', p.pausedSince + DRIVER_GRACE_MS);
       }
+      if (now >= this.idleDue(st, p)) this.touch(SAVE_NONE); // the leader may be another one now
       if (now >= this.awayDue(p)) {
         p.away = true;
         const c = this.slotConn[i];
@@ -1969,15 +2049,7 @@ export class Room<S> {
   }
 
   private buildSnapshot(st: RoomState): RoomSnapshot {
-    let leader = -1;
-    let best = Infinity;
-    for (let i = 0; i < MAX_PLAYERS; i++) {
-      const p = st.players[i];
-      if (p !== null && p.connected && p.joinSeq < best) {
-        best = p.joinSeq;
-        leader = i;
-      }
-    }
+    const leader = this.leaderOf(st);
     const players: PlayerInfo[] = [];
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];

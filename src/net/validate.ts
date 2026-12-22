@@ -17,7 +17,7 @@ const STATUSES: readonly PlayerStatus[] = ['lobby', 'driving', 'paused', 'out', 
 const ROLES: readonly PlayerRole[] = ['driver', 'passenger', 'spectator'];
 const DENIED: readonly DeniedReason[] = ['seat-taken', 'no-such-car', 'not-now'];
 const PHASES: readonly RoomPhase[] = ['lobby', 'running'];
-const ERROR_CODES: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'BAD_MESSAGE', 'NOT_FOUND', 'RATE_LIMITED'];
+const ERROR_CODES: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'BAD_MESSAGE', 'NOT_FOUND', 'RATE_LIMITED', 'REMOVED'];
 
 type Obj = Record<string, unknown>;
 

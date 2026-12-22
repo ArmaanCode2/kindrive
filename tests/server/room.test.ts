@@ -579,6 +579,30 @@ describe('join, slots and leader', () => {
     expectClosed(b, 'VERSION_MISMATCH');
   });
 
+  it('takes a newer build when nobody else is connected (everyone reloads after a deploy)', () => {
+    const h = new Harness();
+    const a = h.join('a', { build: 'old' });
+    const b = h.join('b', { build: 'old' });
+    h.drop(b); // b reloads first: a is still on the old page
+    expectClosed(h.join('b', { build: 'new' }), 'VERSION_MISMATCH');
+    h.drop(a);
+    const a2 = h.join('a', { build: 'new' }); // both seats are still held
+    expect(a2.closed).toBeNull();
+    expect(a2.last('welcome')?.room).toMatchObject({ build: 'new', players: [{ id: 0 }, { id: 1 }] });
+    const b2 = h.join('b', { build: 'new' });
+    expect(b2.last('welcome')?.you).toBe(1);
+    h.hibernate([a2, b2]);
+    expect(h.room.snapshot()?.build).toBe('new'); // a wake must not fall back to the old one
+    expectClosed(h.join('c', { build: 'old' }), 'VERSION_MISMATCH');
+  });
+
+  it('takes a newer build from a reload whose old socket has not closed yet', () => {
+    const h = new Harness();
+    h.join('a', { build: 'old' });
+    const again = h.join('a', { build: 'new' });
+    expect(again.last('welcome')?.room.build).toBe('new');
+  });
+
   it('takes the build from the first player and forgets it when the room empties', () => {
     const h = new Harness();
     const a = h.join('a', { build: 'old' });
@@ -1587,6 +1611,72 @@ describe('away players', () => {
     expect(h.player(2)?.away).toBe(true);
   });
 
+  it('someone out who voted for a restart is not away, and drives in the next run', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    h.drive(1000, [a, b, c]);
+    h.send(c, { t: 'leaveCar' });
+    h.send(c, { t: 'restart', press: true });
+    h.drive(AWAY_AFTER_MS + 5000, [a, b]);
+    expect(h.player(2)).toMatchObject({ status: 'out', away: false, restart: true });
+    h.send(a, { t: 'restart', press: true });
+    h.send(b, { t: 'restart', press: true });
+    expect(h.player(2)?.status).toBe('driving');
+  });
+
+  it('someone out who voted and then hid the tab is away after all', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    h.drive(1000, [a, b, c]);
+    h.send(c, { t: 'leaveCar' });
+    h.send(c, { t: 'restart', press: true });
+    h.send(c, { t: 'pause', paused: true });
+    h.drive(AWAY_AFTER_MS + 100, [a, b]);
+    expect(h.player(2)?.away).toBe(true);
+  });
+
+  it('a vote, a long wait, then a second in another tab or without a link: still counted for a minute', () => {
+    for (const how of ['hide', 'drop']) {
+      const h = new Harness();
+      const [a, b, c] = h.startRun(3);
+      h.toT0();
+      h.drive(1000, [a, b, c]);
+      h.send(c, { t: 'leaveCar' });
+      h.send(c, { t: 'restart', press: true });
+      h.drive(AWAY_AFTER_MS + 10_000, [a, b]);
+      let me = c;
+      if (how === 'hide') h.send(c, { t: 'pause', paused: true });
+      else h.drop(c);
+      h.drive(1000, [a, b]);
+      if (how === 'hide') h.send(c, { t: 'pause', paused: false });
+      else me = h.join('p2');
+      expect(h.player(2)?.away, how).toBe(false);
+      h.send(me, { t: 'restart', press: true });
+      h.send(a, { t: 'restart', press: true });
+      h.send(b, { t: 'restart', press: true });
+      expect(h.player(2)?.status, how).toBe('driving');
+    }
+  });
+
+  it('someone out who keeps showing signs of life (pause: false) is not away', () => {
+    const h = new Harness();
+    const [a, b, c] = h.startRun(3);
+    h.toT0();
+    h.drive(1000, [a, b, c]);
+    h.send(c, { t: 'leaveCar' });
+    const writes = h.writes;
+    for (let i = 0; i < 4; i++) {
+      h.drive(25_000, [a, b]);
+      h.send(c, { t: 'pause', paused: false });
+    }
+    expect(h.player(2)).toMatchObject({ status: 'out', away: false });
+    expect(h.writes - writes).toBeLessThanOrEqual(1); // costs no saves (the one is the coalesced leaveCar)
+    h.drive(AWAY_AFTER_MS + 100, [a, b]);
+    expect(h.player(2)?.away).toBe(true);
+  });
+
   it('turns away by deadline: one alarm brings it when nobody talks', () => {
     const h = new Harness();
     const a = h.join('a');
@@ -1620,6 +1710,53 @@ describe('away players', () => {
     h.send(b, { t: 'ready', ready: true });
     expect(h.room.snapshot()?.phase).toBe('running');
     expect(h.room.snapshot()?.players.map((p) => p.status)).toEqual(['driving', 'driving', 'waiting']);
+  });
+
+  it('an idle leader who keeps a ready lobby waiting hands the lead on; nobody is left out of the start', () => {
+    const h = new Harness();
+    const lead = h.join('lead'); // the leader leaves the tab on screen and walks off
+    const b = h.join('b');
+    const c = h.join('c');
+    const leader = () => h.room.snapshot()?.players.findIndex((p) => p.leader);
+    h.idle(h.t + 5 * AWAY_AFTER_MS);
+    h.send(b, { t: 'ping', t1: 1 });
+    expect(leader()).toBe(0); // nobody is waiting for them
+    h.send(b, { t: 'ready', ready: true });
+    for (let i = 0; i < 5; i++) {
+      h.send(b, { t: 'pause', paused: true }); // the ready one looks into another tab: the clock runs on
+      h.advance(10_000);
+      h.send(b, { t: 'pause', paused: false });
+    }
+    expect(leader()).toBe(0);
+    h.advance(10_000);
+    c.clear();
+    h.send(b, { t: 'ping', t1: 1 }); // every page pings every 10 s: no alarm needed
+    expect(leader()).toBe(1);
+    expect(c.last('room')?.room.players[1].leader).toBe(true); // everybody is told
+    expect(h.room.snapshot()?.players.some((p) => p.away)).toBe(false);
+    h.advance(5 * AWAY_AFTER_MS);
+    h.send(b, { t: 'ping', t1: 1 });
+    expect(h.room.snapshot()?.phase).toBe('lobby'); // three friends talking: no start without them
+    h.send(lead, { t: 'pause', paused: false }); // back at the controls
+    expect(leader()).toBe(0);
+    h.advance(AWAY_AFTER_MS);
+    h.send(c, { t: 'ready', ready: true });
+    h.send(b, { t: 'remove', id: 0 });
+    expect(lead.closed).not.toBeNull();
+    expect(h.room.snapshot()?.phase).toBe('running');
+  });
+
+  it('that clock survives a hibernation', () => {
+    const h = new Harness();
+    const a = h.join('a');
+    h.advance(60_000); // so that b's join is saved at once too
+    const b = h.join('b');
+    h.send(b, { t: 'ready', ready: true });
+    h.advance(40_000);
+    h.hibernate([a, b]);
+    h.advance(20_000);
+    h.send(b, { t: 'ping', t1: 1 });
+    expect(h.player(1)?.leader).toBe(true);
   });
 
   it('needs at least one present player: an away player alone starts nothing', () => {

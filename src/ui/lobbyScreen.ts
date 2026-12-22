@@ -11,10 +11,17 @@ import { renderRolePicker, type RolePickerActions } from './rolePicker';
 
 export interface LobbyActions extends RolePickerActions {
   toggleReady(): void;
+  /** The leader removes a player from the lobby. */
+  removePlayer(id: number): void;
   leave(): void;
   retry(): void;
 }
 
+
+/** The second press on Remove counts from this long after the first (a double-click must not do both)... */
+const CONFIRM_AFTER_MS = 500;
+/** ...and the question is taken back after this long. */
+const CONFIRM_FOR_MS = 6000;
 
 export class LobbyScreen {
   private readonly panel: HTMLDivElement;
@@ -38,6 +45,10 @@ export class LobbyScreen {
   private readonly reloadBtn: HTMLButtonElement;
   private readonly menuBtn: HTMLButtonElement;
   private copyTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Player whose Remove button was pressed once and asks for the second press; -1 none. */
+  private removing = -1;
+  private removingAt = 0;
+  private last: LobbyView | null = null;
 
   constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string) {
     this.panel = el('div', 'panel lobby');
@@ -58,6 +69,8 @@ export class LobbyScreen {
 
     this.countEl = el('div', 'lobby-count');
     this.rosterEl = el('ul', 'roster');
+    // A held Enter repeats into the rebuilt Remove button, which must not confirm by itself.
+    this.rosterEl.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); });
 
     this.roleSection = el('div', 'role-section');
     this.roleTitle = el('div', 'role-title');
@@ -161,7 +174,12 @@ export class LobbyScreen {
   }
 
   private renderRoster(v: LobbyView): void {
+    this.last = v;
     const running = v.screen !== 'lobby';
+    if (!v.canRemove || !v.players.some((p) => p.id === this.removing)) this.removing = -1;
+    // Every room message rebuilds the rows: keyboard focus stays on the same player's button.
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.rosterEl.contains(active) ? active.dataset.player : undefined;
     const rows: HTMLLIElement[] = [];
     for (const p of v.players) {
       const li = el('li', p.connected ? 'roster-row' : 'roster-row offline');
@@ -178,9 +196,37 @@ export class LobbyScreen {
       if (!running) li.append(el('span', 'role', roleText(v.room, p)));
       const tag = playerTag(p, running ? 'run' : 'lobby');
       li.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
+      if (v.canRemove && p.id !== v.me?.id) li.append(this.removeButton(p.id, p.nickname));
       rows.push(li);
     }
     this.rosterEl.replaceChildren(...rows);
+    if (focused !== undefined) this.rosterEl.querySelector<HTMLElement>(`[data-player="${focused}"]`)?.focus();
+  }
+
+  /** Two presses (never a blocking browser dialog): "Remove", then "Really remove?". */
+  private removeButton(id: number, nickname: string): HTMLButtonElement {
+    const asking = this.removing === id;
+    const b = button(asking ? 'Really remove?' : 'Remove', asking ? 'btn small danger' : 'btn small', () => {
+      if (!asking) {
+        const at = (this.removingAt = performance.now());
+        this.removing = id;
+        if (this.last) this.renderRoster(this.last);
+        setTimeout(() => {
+          if (this.removing < 0 || this.removingAt !== at) return;
+          this.removing = -1;
+          if (this.last && !this.panel.hidden) this.renderRoster(this.last);
+        }, CONFIRM_FOR_MS);
+        return;
+      }
+      if (performance.now() - this.removingAt < CONFIRM_AFTER_MS) return;
+      this.removing = -1;
+      this.actions.removePlayer(id);
+      if (this.last) this.renderRoster(this.last);
+    });
+    b.dataset.act = asking ? 'remove-confirm' : 'remove';
+    b.dataset.player = String(id);
+    b.setAttribute('aria-label', asking ? `Really remove ${nickname} from the room?` : `Remove ${nickname} from the room`);
+    return b;
   }
 
   private copyLink(): void {
