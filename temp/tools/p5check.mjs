@@ -1,6 +1,8 @@
 // Phase 5 check in Brave against the local servers (npm run server:dev, npm run dev) or a deployed address:
 // several players in one room; which pairs are linked directly, how long it took, the lobby, a reload.
 // Usage: node temp/tools/p5check.mjs [baseUrl] [players] [outDir]
+// RELAY=1: the last player's browser never uses the addresses it is given, like two strict networks: that player
+// must turn to "relayed" after the first try (20 s), and the check stops there.
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -20,6 +22,7 @@ const redact = (s) => s.replace(/\b\d{1,3}(\.\d{1,3}){3}\b/g, 'IPv4');
 async function player(i) {
   const page = await (await browser.newContext({ viewport: { width: 900, height: 620 } })).newPage();
   logs[NAMES[i]] = [];
+  if (process.env.RELAY && i === count - 1) await page.addInitScript(() => { RTCPeerConnection.prototype.addIceCandidate = async () => {}; const send = RTCPeerConnection.prototype.setRemoteDescription; RTCPeerConnection.prototype.setRemoteDescription = function (d) { return send.call(this, { type: d.type, sdp: d.sdp.replace(/a=ice-pwd:.*/, 'a=ice-pwd:aaaaaaaaaaaaaaaaaaaaaaaa') }); }; });
   page.on('console', (e) => logs[NAMES[i]].push(`[${e.type()}] ${redact(e.text())}`));
   page.on('pageerror', (e) => logs[NAMES[i]].push(`[pageerror] ${e.message}`));
   return page;
@@ -42,11 +45,21 @@ try {
     await p.getByRole('button', { name: 'Join', exact: true }).click();
   }
   await pages[count - 1].locator('.roster-row').nth(count - 1).waitFor({ timeout: 20000 });
+  if (process.env.RELAY) {
+    for (let i = 0; i < 6; i++) { await pages[0].waitForTimeout(5000); console.log(`${5 * (i + 1)} s`, JSON.stringify((await lobby(pages[0])).slice(1)), JSON.stringify((await lobby(pages[count - 1])).slice(0, -1))); }
+    await pages[0].screenshot({ path: join(out, 'lobby-relayed.png') });
+    throw new Error('(end of the relay check)');
+  }
   console.log(`all ${count} linked directly after`, await untilOpen(pages), 'ms (-1: not all)');
   for (let i = 0; i < count; i++) console.log(NAMES[i], '|', await phases(pages[i]), '|', JSON.stringify(await lobby(pages[i])));
   await pages[0].waitForTimeout(2500);
   for (let i = 0; i < Math.min(count, 3); i++) await pages[i].screenshot({ path: join(out, `lobby-${NAMES[i]}.png`) });
   console.log('lobby after 2.5 s', JSON.stringify(await lobby(pages[0])));
+  // Keyboard focus stays on the same button while the lights change.
+  await pages[0].locator('[data-act="remove"]').first().focus();
+  await pages[0].evaluate(() => { window.__focusLost = 0; document.addEventListener('focusout', () => window.__focusLost++, true); });
+  const texts = new Set(); for (let i = 0; i < 6; i++) { texts.add(JSON.stringify(await lobby(pages[0]))); await pages[0].waitForTimeout(600); }
+  console.log('focus:', await pages[0].evaluate(() => `${document.activeElement?.dataset.act}, lost ${window.__focusLost} times`), '| different lobby texts meanwhile:', texts.size);
   await pages[1].reload();
   await pages[1].locator('.roster-row').first().waitFor({ timeout: 20000 });
   console.log('after a reload of Ben, all linked again after', await untilOpen(pages), 'ms');

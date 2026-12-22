@@ -22,7 +22,7 @@
 // No DOM and no three.js: the game passes visibility in and reads `remotes`, `heads` and the view.
 // Per-frame paths do not allocate (reused records, preallocated poses, indexed loops).
 import type {
-  CarStateRecord, InterpolatedCarTracker, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
+  CarStateRecord, InterpolatedCarTracker, LinkInfo, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
 } from '../net/contracts';
 import {
   createInterpolatedCarTracker, createMeshConnection, createPlaybackClock, createRemoteCarTracker, newCarStateRecord,
@@ -347,6 +347,11 @@ export class MultiplayerSession {
     if (hasCar(me)) return me.id;
     if (me.status === 'riding' && me.seat && hasCar(findPlayer(this.state.room, me.seat.car))) return me.seat.car;
     return -1;
+  }
+
+  /** How the player in `slot` is reached (P5): directly or through the room, and the delay. Null: yourself, or nobody. */
+  linkInfo(slot: number): LinkInfo | null {
+    return this.conn?.linkInfo?.(slot) ?? null;
   }
 
   /** Hazard lights of driver `car`'s car, from the room. */

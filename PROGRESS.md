@@ -2,13 +2,13 @@
 
 ## Status
 Resuming? Read the armaan-think skill's references/phase.md first, then this block.
-- Updated: 2026-12-22, step 2 done
+- Updated: 2026-12-22, step 3 done
 - Asked for: Phase 5 from start to finish (steps 1-9), then stop. Do not start Phase 6
 - Plan: temp/handoff-phase-5.md (steps 1-9, traps, decisions) and temp/kindrive-plan.md section P5
-- Done: Phase 5, step 2 of 9 (introductions through the room; links between players)
-- Next: step 3, link light in the lobby (statuses from src/net/links.ts, getStats, console log)
+- Done: Phase 5, step 3 of 9 (introductions; links between players; link light in the lobby)
+- Next: step 4: bots against the local server, then the first approved deploy, live check, tell the user what to test; then step 5
 - Code: branch main, one commit per step; not committed: nothing
-- Last checks: step 2: full suite 1630 passed, 0 failed; typecheck ok; `node temp/tools/p5check.mjs`: 3 Brave windows linked after 0.24 s, again 0.2 s after a reload, no console errors. Before Phase 5 (e905bfd): 7 bots 71 of 71 checks, one jump limit exceeded (see Open)
+- Last checks: step 3: full suite 1645 passed, 0 failed; typecheck ok; `node temp/tools/p5check.mjs` (3 Brave windows direct after 0.2 s, lights right, focus kept) and with RELAY=1 (a pair that cannot connect turns to relayed after 20 s). Before Phase 5 (e905bfd): 7 bots 71 of 71 checks, one jump limit exceeded (see Open)
 - Subagents running: none
 - Answers from the user (2026-12-22): commit after each step (handoff files in the first); two deploys approved: one after step 4, one at the end, only when the checks pass; werift approved as a dev tool for the bots; never push; max 2 subagents; Brave only; nothing that costs money, no TURN; no new packages for players without asking. At step 4 tell the user in simple words what to test with friends, then go on without waiting. End with a short report with tables, then stop
 - Open: how many friends can connect directly is unknown (handoff, "What was measured"); at 15 fps a car on a faulty link can move about 1 m too far in one frame (bots: 1.03 m, limit 1 m; known since Phase 4); no Intel Iris Xe or UHD 620, Firefox, Safari or second network was ever tested

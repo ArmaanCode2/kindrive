@@ -22,6 +22,8 @@ import { createRoom } from './roomApi';
 
 /** The room this tab is in (sessionStorage), so a reload rejoins it straight away. */
 const ACTIVE_ROOM_KEY = 'kindrive.activeRoom';
+/** How often the lobby's link lights are brought up to date. */
+const LINK_LIGHT_MS = 1000;
 
 /** Storage access can throw (blocked storage, sandboxed iframes); identity.ts catches per call. */
 function storage(kind: 'local' | 'session'): KeyValueStore {
@@ -63,6 +65,7 @@ export class App {
       leave: () => this.leave(),
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
+      linkInfo: (id) => this.session?.linkInfo(id) ?? null,
     }, (code) => roomLink(location.origin, code));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),
@@ -109,6 +112,7 @@ export class App {
       window.addEventListener(type, active, { capture: true, passive: true });
     }
     window.addEventListener('popstate', () => this.route());
+    setInterval(() => this.lobby.updateLinks(), LINK_LIGHT_MS);
   }
 
   /** Show what the URL asks for. `autoSolo` (?solo) skips the menu, for quick checks. */

@@ -120,6 +120,19 @@ export interface RoomConnection {
   sendCarState(rec: CarStateRecord): void;
   /** Encode and send own head direction (HEAD_STATE_BYTES). Dropped while not open. */
   sendHeadState(rec: HeadStateRecord): void;
+  /** P5 (createMeshConnection): how the player in `slot` is reached; null for yourself and an empty slot. */
+  linkInfo?(slot: number): LinkInfo | null;
+}
+
+/** How another player is reached (P5). */
+export interface LinkInfo {
+  /**
+   * direct: an open link between the two pages; relayed: through the room; connecting: the first try for a link is
+   * under way (until then: through the room); offline: that player has lost the room.
+   */
+  path: 'direct' | 'relayed' | 'connecting' | 'offline';
+  /** Estimated one-way delay (half the round trip), ms; NaN while it is not known. */
+  delayMs: number;
 }
 
 /** Head direction (P3), relative to the car's forward axis. */

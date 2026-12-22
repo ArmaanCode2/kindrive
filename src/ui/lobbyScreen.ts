@@ -3,10 +3,12 @@
 // (driving, riding, spectating, out or waiting) has the run screen instead: the run HUD and the Esc run
 // menu. Renders a LobbyView from lobbyState.ts and nothing else; re-rendered on state changes only.
 // Player text goes in with textContent only.
+import type { LinkInfo } from '../net/contracts';
 import { MAX_PLAYERS, START_DELAY_MS } from '../net/protocol';
 import { slotCss } from '../render/playerColors';
 import { blurInside, button, el, isolateKeys } from './dom';
 import { isRunScreen, playerTag, readyText, roleText, type LobbyView } from './lobbyState';
+import { linkLight } from './linkLight';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
 
 export interface LobbyActions extends RolePickerActions {
@@ -15,6 +17,8 @@ export interface LobbyActions extends RolePickerActions {
   removePlayer(id: number): void;
   leave(): void;
   retry(): void;
+  /** How a player is reached (the link light); null: nothing to show. */
+  linkInfo(id: number): LinkInfo | null;
 }
 
 
@@ -49,6 +53,8 @@ export class LobbyScreen {
   private removing = -1;
   private removingAt = 0;
   private last: LobbyView | null = null;
+  /** The link light of each slot: one element for good, moved into every rebuilt row and changed in place. */
+  private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; text: HTMLSpanElement }[] = [];
 
   constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string) {
     this.panel = el('div', 'panel lobby');
@@ -102,6 +108,34 @@ export class LobbyScreen {
       this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
     );
     root.append(this.panel);
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const light = { root: el('span', 'link-light'), shape: el('span', 'shape'), text: el('span', 'link-text') };
+      light.shape.setAttribute('aria-hidden', 'true');
+      light.root.append(light.shape, light.text);
+      this.lights.push(light);
+    }
+  }
+
+  /**
+   * The link lights, about once a second. Only what changed is written, in place: no row is rebuilt, so keyboard
+   * focus and a half-pressed Remove stay as they are, and nothing is read out.
+   */
+  updateLinks(): void {
+    if (this.panel.hidden || this.rosterEl.hidden || !this.last) return;
+    for (const p of this.last.players) this.updateLight(p.id);
+  }
+
+  private updateLight(id: number): void {
+    const light = this.lights[id];
+    const info = this.actions.linkInfo(id);
+    light.root.hidden = !info;
+    if (!info) return;
+    const l = linkLight(info);
+    if (light.text.textContent !== l.text) light.text.textContent = l.text;
+    if (light.root.dataset.color === l.color) return;
+    light.root.dataset.color = l.color;
+    light.shape.textContent = l.shape;
+    light.root.title = l.title;
   }
 
   get visible(): boolean {
@@ -183,20 +217,23 @@ export class LobbyScreen {
     const rows: HTMLLIElement[] = [];
     for (const p of v.players) {
       const li = el('li', p.connected ? 'roster-row' : 'roster-row offline');
+      const line = el('div', 'roster-line');
       const swatch = el('span', 'swatch');
       swatch.style.background = slotCss(p.id);
       const name = el('span', 'name', p.nickname);
-      li.append(swatch, name);
-      if (p.id === v.me?.id) li.append(el('span', 'you', 'you'));
+      line.append(swatch, name);
+      if (p.id === v.me?.id) line.append(el('span', 'you', 'you'));
       if (p.leader) {
         const lead = el('span', 'leader', '★ leader');
         lead.title = 'Room leader';
-        li.append(lead);
+        line.append(lead);
       }
-      if (!running) li.append(el('span', 'role', roleText(v.room, p)));
+      if (!running) line.append(el('span', 'role', roleText(v.room, p)));
       const tag = playerTag(p, running ? 'run' : 'lobby');
-      li.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
-      if (v.canRemove && p.id !== v.me?.id) li.append(this.removeButton(p.id, p.nickname));
+      line.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
+      if (v.canRemove && p.id !== v.me?.id) line.append(this.removeButton(p.id, p.nickname));
+      this.updateLight(p.id);
+      li.append(line, this.lights[p.id].root); // the light on its own line: names stay readable
       rows.push(li);
     }
     this.rosterEl.replaceChildren(...rows);

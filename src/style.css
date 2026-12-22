@@ -270,11 +270,14 @@ body {
 }
 
 .roster-row {
+  padding: 7px 2px;
+  border-bottom: 1px solid #222a35;
+}
+
+.roster-line {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 7px 2px;
-  border-bottom: 1px solid #222a35;
 }
 
 .roster-row.offline,
@@ -308,6 +311,44 @@ body {
 .roster-row .leader {
   color: #f2b233;
   border-color: #5a4518;
+}
+
+.roster-row .link-light {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 20px;
+  font-size: 12px;
+  color: #c4ccd6;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.roster-row .link-light[hidden] {
+  display: none;
+}
+
+.link-light .shape {
+  font-size: 15px;
+  line-height: 1;
+  width: 1em;
+  text-align: center;
+}
+
+.link-light[data-color='green'] .shape {
+  color: #6fd08c;
+}
+
+.link-light[data-color='yellow'] .shape {
+  color: #f2c94c;
+}
+
+.link-light[data-color='red'] .shape {
+  color: #ff7a6e;
+}
+
+.link-light[data-color='grey'] .shape {
+  color: #93a1b3;
 }
 
 .roster-row .tag {

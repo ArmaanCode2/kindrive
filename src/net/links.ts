@@ -56,6 +56,8 @@ export interface LinkEvents {
   onText(slot: number, text: string): void;
   /** The link to `slot` opened, closed, or started or stopped being tried. */
   onChange(slot: number): void;
+  /** Every HEARTBEAT_MS while there is anybody to connect to. */
+  onBeat?(): void;
 }
 
 export interface LinkOptions {
@@ -138,7 +140,10 @@ export class LinkMesh {
       }
       if (link === undefined || !info) continue;
       let p = this.peers[slot];
-      if (!p) p = this.peers[slot] = new Peer(slot, link, you < slot);
+      if (!p) {
+        p = this.peers[slot] = new Peer(slot, link, you < slot);
+        p.since = this.o.localNow();
+      }
       if (info.connected && !p.present) p.retryAt = Math.min(p.retryAt, this.o.localNow()); // back: try at once
       p.present = info.connected;
     }
@@ -404,8 +409,13 @@ export class LinkMesh {
       if (p.phase === 'connecting' && now - p.since >= ATTEMPT_TIMEOUT_MS) this.fail(p, p.pc);
       else if (p.phase === 'open' && now - p.heardAt >= LINK_SILENT_MS) this.fail(p, p.pc);
       else if (p.phase === 'open') this.ping(p);
+      else if (p.phase === 'idle' && !p.offers && p.failures === 0 && now - p.since >= ATTEMPT_TIMEOUT_MS) {
+        p.failures = 1; // their offer never came
+        this.o.events.onChange(p.slot);
+      }
     }
     this.retry();
+    this.o.events.onBeat?.();
     if (any) this.schedule();
   }
 
