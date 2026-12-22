@@ -1,5 +1,6 @@
 // Phase 6 in Brave, in a room: the car of a run survives a reload, and the steering wheel in the cockpit moves smoothly
 // in a handbrake turn, for the driver and for a passenger. Usage: node temp/tools/p6room.mjs [baseUrl] [outDir]
+// Nobody steers after the turn, so now and then the car rolls into the barrier (reported): SLIDE=0 checks the reload alone.
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.argv[2] ?? 'http://127.0.0.1:5173', out = process.argv[3] ?? 'temp/tools/out/p6'; mkdirSync(out, { recursive: true });
@@ -21,6 +22,7 @@ try {
   for (const p of [ann, ben]) await p.locator('[data-act=ready]').click();
   await driving(ann); await crashes(ann); await ann.keyboard.down('w'); await ann.waitForTimeout(2600);
   for (const p of [ann, ben]) for (let i = 0; i < 3 && await p.evaluate(() => __game.rig.mode) !== 'cockpit'; i++) { await p.keyboard.press('c'); await p.waitForTimeout(200); }
+  if (process.env.SLIDE === '0') await ann.keyboard.up('w'); else {
   await ann.waitForTimeout(600); await watch(ann); await watch(ben);
   // Towards the middle of the road, where there is room: the guard rail is close on the other side.
   // Towards the middle of the road, where there is room. The keys are timed inside the page: a screenshot takes longer
@@ -29,6 +31,7 @@ try {
   const turn = ann.evaluate(async () => { const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true })), wait = (ms) => new Promise((r) => setTimeout(r, ms)); key('keydown', 'KeyA'); await wait(100); key('keydown', 'Space'); await wait(250); key('keyup', 'Space'); key('keyup', 'KeyA'); key('keydown', 'KeyD'); await wait(300); key('keyup', 'KeyD'); });
   await ann.waitForTimeout(350); await Promise.all([ann.screenshot({ path: `${out}/slide-driver.png` }), ben.screenshot({ path: `${out}/slide-passenger.png` })]); await turn; await ann.waitForTimeout(700);
   console.log(await judge(ann, 'driver')); console.log(await judge(ben, 'passenger'));
+  }
   await ann.keyboard.down('s'); await ann.waitForFunction(() => Math.abs(__game.sim.snapshot.speed) < 1, null, { timeout: 8000 }).catch(() => {}); await ann.keyboard.up('s');
   console.log('before the reload', JSON.stringify(await car(ann)), await ann.evaluate(() => __crash) || 'no crash');
   await ann.evaluate(() => __store.update({ driving: { car: 'sports' } })); await ann.waitForTimeout(300); await ann.reload(); await driving(ann).catch(() => console.log('NOT driving after the reload')); await crashes(ann); await ann.waitForTimeout(700);
