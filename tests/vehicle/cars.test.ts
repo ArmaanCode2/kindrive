@@ -336,7 +336,7 @@ describe('the ground rules', () => {
       t.car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       t.keys({}, 2);
       const z = t.z, x = t.x;
-      t.keys({}, 20); // (it creeps by 1 to 3 mm a second here, far steeper than any road in the game:
+      t.keys({}, 20); // (it creeps by 1 to 3 mm a second here; the steepest road in the game has 2.9 degrees:
       // the springs push at the start of a step, the tyres all through it, so the body never reads as quite still)
       expect(Math.hypot(t.z - z, t.x - x)).toBeLessThan(0.08);
       expect(Math.hypot(t.v.x, t.v.z)).toBeLessThan(0.01);

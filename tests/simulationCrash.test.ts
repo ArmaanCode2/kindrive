@@ -1,11 +1,12 @@
 // P4 exit probes (plan section 7 P4, calibration in 5.5): a wall at 29 km/h does not eject, at 54 km/h it
 // does, a 15 degree scrape at 108 km/h does not, a 15 cm curb does nothing. Walls and curbs are static
 // colliders built in the test, on the real road, far from the origin (so frame mistakes show).
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { BODY_ORIGIN_HEIGHT, Simulation } from '../src/game/simulation';
 import { CRASH_DETECT_GRACE_MS, isCrashReport } from '../src/net/protocol';
 import { GROUP, groups, initPhysics, RAPIER } from '../src/physics/physics';
 import { carsInRange, type TrafficCar } from '../src/traffic/conveyor';
+import { CAR_IDS, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
 import { CRASH_DV, HARD_HIT_DV } from '../src/vehicle/crashDetector';
 import { ROAD } from '../src/world/road';
 
@@ -17,6 +18,16 @@ const coast = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 const KMH = 1 / 3.6;
 /** Car body origin to front bumper (CAR_DIMENSIONS.halfLength). */
 const HALF_LENGTH = 2.2;
+
+/** The car the probes below drive (P6: the same rules for all of them). */
+let which: CarId = DEFAULT_CAR;
+const forEveryCar = (tests: () => void): void => {
+  describe.each(CAR_IDS)('%s', (id) => {
+    beforeEach(() => { which = id; });
+    afterEach(() => { which = DEFAULT_CAR; });
+    tests();
+  });
+};
 
 interface Probe {
   crashed: boolean;
@@ -44,7 +55,7 @@ function clearTraffic(sim: Simulation, z0: number): void {
 /** A simulation in run time 10 s (past the grace) with the car at world z `z0`, moving at `speed` along lane `lane`, no traffic near. */
 function movingCar(z0: number, speed: number, lane: number, seed = 7): { sim: Simulation; yaw: number } {
   const sim = new Simulation(42);
-  sim.restartRun(seed, 0);
+  sim.restartRun(seed, 0, which);
   sim.syncRunTime(10);
   clearTraffic(sim, z0);
   const p = sim.road.pointAt(z0, ROAD.laneOffset(lane, -1));
@@ -104,7 +115,7 @@ function wallProbe(speedKmh: number, gap = 6): Probe & { wallZ: number } {
   return { ...r, wallZ: zw };
 }
 
-describe('crash probes (plan P4 exit check)', () => {
+describe('crash probes (plan P4 exit check)', () => forEveryCar(() => {
   it('29 km/h into a wall: a hard hit, no ejection', () => {
     const r = wallProbe(29);
     console.log(`wall 29 km/h: dv ${r.maxDv.toFixed(2)} m/s, hardHit ${r.maxHardHit.toFixed(2)}, crash ${r.crashed}`);
@@ -174,7 +185,29 @@ describe('crash probes (plan P4 exit check)', () => {
       sim.dispose();
     }
   });
-});
+
+  it('hard braking from 180 km/h and a handbrake turn, all aids off, are no crash and no hard hit', () => {
+    const { sim } = movingCar(2600, 180 * KMH, 1);
+    Object.assign(sim.car.assists, { abs: false, traction: false, stability: false, steering: false });
+    let hardHit = 0;
+    const drive = (seconds: number, input: typeof coast) => { for (let i = 0; i < 60 * seconds; i++) { sim.step(input); hardHit = Math.max(hardHit, sim.snapshot.hardHit); } };
+    drive(3, { ...coast, brake: 1 });
+    sim.dispose();
+    const turn = movingCar(2600, 60 * KMH, 0).sim; // (from the outer lane: it comes 4 m closer to the median)
+    Object.assign(turn.car.assists, { abs: false, traction: false, stability: false, steering: false });
+    let slid = 0;
+    for (let i = 0; i < 90; i++) {
+      turn.step({ ...coast, handbrake: true, steer: i < 30 ? 1 : 0 });
+      hardHit = Math.max(hardHit, turn.snapshot.hardHit);
+      const v = turn.snapshot.velocity, q = turn.snapshot.carCurr;
+      slid = Math.max(slid, Math.abs(v.x * (1 - 2 * (q.qy * q.qy + q.qz * q.qz)) + v.z * 2 * (q.qx * q.qz - q.qw * q.qy)));
+    }
+    expect(slid).toBeGreaterThan(4); // (it really went sideways)
+    expect(hardHit).toBe(0);
+    expect([sim.snapshot.crash, turn.snapshot.crash]).toEqual([null, null]);
+    turn.dispose();
+  });
+}));
 
 /** The road's own barriers on our carriageway: the median and our guardrail. */
 type Barrier = 'median' | 'guardrail';
@@ -188,7 +221,7 @@ const TOWARD: Record<Barrier, number> = { median: 1, guardrail: -1 };
  */
 function barrierProbe(barrier: Barrier, deg: number, kmh: number, z0: number) {
   const sim = new Simulation(42);
-  sim.restartRun(7, 0);
+  sim.restartRun(7, 0, which);
   sim.syncRunTime(10);
   clearTraffic(sim, z0);
   // Barrier line: the median's face at -0.3 m, the guardrail at -(outer edge + 0.2 m); the road is
@@ -226,7 +259,7 @@ function barrierProbe(barrier: Barrier, deg: number, kmh: number, z0: number) {
   return { crashed, maxHardHit, maxDv, closest, traffic };
 }
 
-describe("the road's own barriers (median and guardrail, part of every road chunk)", () => {
+describe("the road's own barriers (median and guardrail, part of every road chunk)", () => forEveryCar(() => {
   // Chunks are 100 m long: z0 3300 scrapes mid-chunk; 2620, 5178 and 5194 slide across a chunk seam
   // (5178: a 3 degree contact starts ~20 m on, just before 5200; 5194: a 15 degree one ~4 m on).
   for (const barrier of ['median', 'guardrail'] as const) {
@@ -258,7 +291,7 @@ describe("the road's own barriers (median and guardrail, part of every road chun
       }
     });
   }
-});
+}));
 
 describe('crash detector gating and the wreck', () => {
   it('is off during the first CRASH_DETECT_GRACE_MS of a run', () => {
@@ -295,8 +328,10 @@ describe('crash detector gating and the wreck', () => {
     sim.dispose();
   });
 
-  it('rolling over at speed is a crash', () => {
+  it.each(CAR_IDS)('rolling over at speed is a crash: %s', (id) => {
+    which = id;
     const { sim } = movingCar(2600, 25, 1);
+    which = DEFAULT_CAR;
     // Flip it onto its roof, 1.5 m up, still moving at 25 m/s.
     const t = sim.car.body.translation();
     sim.car.body.setTranslation({ x: t.x, y: t.y + 1.5, z: t.z }, true);
