@@ -678,9 +678,7 @@ describe('leaving the car', () => {
     h.send(b, { t: 'leaveCar' });
     expect(h.player(1)).toMatchObject({ role: 'driver', status: 'out' });
     expect(h.player(2)).toMatchObject({ role: 'spectator', seat: null, status: 'spectating' });
-    expect(h.writes).toBe(w0); // coalesced: the others' frames flush it within SAVE_COALESCE_MS
-    h.drive(SAVE_COALESCE_MS, [a]);
-    expect(h.writes).toBe(w0 + 1);
+    expect(h.writes).toBe(w0 + 1); // at once: a restarted room must not give the car back
     expect(h.stored?.players[1]?.status).toBe('out');
     expect(h.room.snapshot()?.phase).toBe('running');
   });

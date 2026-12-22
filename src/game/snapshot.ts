@@ -1,7 +1,7 @@
 // What the renderer is allowed to know about the simulation: plain numbers, filled after every
 // physics step. Nothing here references Rapier objects, so the simulation could run in a Web Worker
 // and post this (as typed arrays) instead of sharing live bodies.
-import type { BodyState, CrashReport } from '../net/protocol';
+import type { BodyMotion, BodyState, CrashReport } from '../net/protocol';
 import { AVATAR_PARTS } from './body';
 
 export interface Pose { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number }
@@ -44,6 +44,8 @@ export interface HitState { id: number; state: BodyState }
 export type CrashState = CrashReport & {
   /** Run time of the crash, integer milliseconds (send it with the crash; ejectSeed uses it). */
   runMs: number;
+  /** How the car moves on right after the impact. */
+  after: BodyMotion;
 };
 
 export interface SimSnapshot {

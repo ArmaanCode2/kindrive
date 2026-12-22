@@ -9,13 +9,14 @@
 // `seats` in an array the next call reuses (callers copy them, and pass the seat that matters first).
 //
 // No three.js and no DOM here.
-import type { BodyState, CrashReport } from '../net/protocol';
+import type { BodyMotion, BodyState, CrashReport } from '../net/protocol';
 import type { Simulation } from './simulation';
 import type { Pose } from './snapshot';
 
-/** A hard crash as the simulation reports it: the car just before the impact, the impact direction, when. */
+/** A hard crash as the simulation reports it: the car just before the impact, the impact direction, when, and how it moves on. */
 export interface SimCrash extends CrashReport {
   runMs: number;
+  after: BodyMotion;
 }
 
 /** A traffic car this client's car hit on a step (world coordinates), to be claimed. */
@@ -52,6 +53,8 @@ export interface CrashSim {
   hostRagdolls(worldZ: number): void;
   stepRagdolls(): void;
   applyClaim(id: number): void;
+  /** Traffic car `id` has left this simulation's schedule (we hit it, or its claim was applied). */
+  isOffSchedule(id: number): boolean;
 }
 
 /** The real simulation behind CrashSim. */
@@ -73,6 +76,7 @@ export class SimulationCrashApi implements CrashSim {
   hostRagdolls(worldZ: number): void { this.sim.hostRagdolls(worldZ); }
   stepRagdolls(): void { this.sim.stepRagdolls(); }
   applyClaim(id: number): void { this.sim.applyClaim(id); }
+  isOffSchedule(id: number): boolean { return this.sim.snapshot.removedIds.has(id); }
 }
 
 /** A pose in world coordinates (z includes the floating origin). */

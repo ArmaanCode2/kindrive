@@ -336,8 +336,10 @@ describe('physics cost of 8 ragdolls (plan P4 exit: p99 <= 8 ms on the floor lap
     console.log(`step, 8 ragdolls (first 4 s):          ${fmt(r4)}`);
     console.log(`ragdolls only, viewer (10 s):          ${fmt(o)}`);
     console.log(`ragdolls only, viewer (first 4 s):     ${fmt(o4)}`);
-    // Loose bound for this PC: the target (p99 <= 8 ms) is for the floor laptop.
-    expect(r.p99).toBeLessThan(30);
+    // Loose bound for this PC: the target (p99 <= 8 ms) is for the floor laptop. Only with `npm run test:perf`
+    // (nothing else running): in the full suite this shares the CPU with every other test file, so the time
+    // says how busy the machine is, not how fast the code is.
+    if (import.meta.env.MODE === 'perf') expect(r.p99).toBeLessThan(30);
     sim.dispose();
     viewer.dispose();
   });

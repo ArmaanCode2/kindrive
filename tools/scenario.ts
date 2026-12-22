@@ -495,6 +495,8 @@ async function phase4Steps(x: P4Context): Promise<void> {
 
   // Crashed bots never drove again that run, and the room relayed none of their frames after the crash.
   const crashed = [first, rammer, ...racers, seatHost];
+  // (A bot sees that it is out on its next frame: the last to hear of the run's end may not have had one yet.)
+  await waitFor(() => crashed.every((b) => b.ownCrash(runId)?.outSeen === true), 2000);
   const droveBad: string[] = [];
   for (const b of crashed) {
     const c = b.ownCrash(runId);

@@ -16,11 +16,11 @@ import {
   AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
   MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
-  SEAT_HOLD_MS, START_DELAY_MS, isBodyState, isBuild, isClientId, isCrashReport, pickBodyState, pickCrashReport,
+  SEAT_HOLD_MS, START_DELAY_MS, isBodyMotion, isBodyState, isBuild, isClientId, isCrashReport, pickBodyMotion, pickBodyState, pickCrashReport,
   sanitizeNickname, spawnSlot,
 } from '../src/net/protocol';
 import type {
-  BodyState, ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
+  BodyMotion, BodyState, ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
   RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef,
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
@@ -65,12 +65,14 @@ export const STATE_CHANGE_BURST = 4;
 const STATE_ABUSE_DROPS = 2;
 /**
  * Storage budget: every save and every setAlarm is a billed SQLite row write (Workers Free: 100,000 a
- * day per account). Saved at once: room creation, run start, seat and connection changes, out by the
- * grace rule, away, emptiness, and (P4) a run end with results (players read them; at most one per
- * RUN_GAP_MS, so a run loop costs about 18 writes a minute instead of 12). Coalesced into at most one
+ * day per account). Saved at once: room creation, run start, seat and connection changes, a driver going
+ * out (crash, leaving the car, grace: once per driver and run, so that a restarted room cannot give the car
+ * back), away, emptiness, and (P4) a run end with results (players read them; at most one per
+ * RUN_GAP_MS). A script looping start -> everyone out costs 24 writes a minute with 2 drivers, 60 with 8
+ * (friends crash far less often: a run of a few minutes costs about one per driver plus 2). Coalesced into at most one
  * save per SAVE_COALESCE_MS (flushed by a later event; held while a run start is scheduled, whose save
  * carries them): pauses and resumes from `pause` or driver silence, away cleared, role and seat
- * changes, leaving the car, a crash (P4), a run end without results. Each coalesced change survives a
+ * changes, a run end without results. Each coalesced change survives a
  * hibernation through the socket attachments (free, kept with the sockets): hidden + hiddenSince, the
  * last-heard time, away, role and seat, and the id of the last run that ended (a wake that finds that
  * run still running in storage returns the room to the lobby). Ready, restart and hidden live in the
@@ -83,8 +85,8 @@ export const SAVE_COALESCE_MS = 20_000;
 /**
  * Run starts (from the lobby or a restart): at most one per RUN_GAP_MS after the previous start; a
  * start due earlier waits for it (a deadline: the alarm starts it with nobody talking). A fixed gap,
- * no backoff: crashing early and everyone restarting is normal play. A script looping ready -> start
- * -> leaveCar costs about a start save and an alarm per gap (~12 writes a minute per room).
+ * no backoff: crashing early and everyone restarting is normal play. (What a script looping this costs:
+ * see the storage budget above.)
  */
 export const RUN_GAP_MS = 10_000;
 /** Roster and connection saves: the first in this window saves at once, the rest are coalesced. */
@@ -138,6 +140,10 @@ export const CRASH_MAX_OFFSET_M = 30;
  * velocity: no 150 m/s launch from a car the others saw at 30.
  */
 export const CRASH_SPEED_MARGIN = 25;
+/** Fastest believable spin right after an impact, rad/s (simulated crashes: up to 4). */
+const CRASH_SPIN_MAX = 15;
+/** No scheduled traffic is faster, m/s (what a car hit from behind can be pushed up to). */
+const TRAFFIC_TOP_SPEED = 40;
 /**
  * Frames whose speeds bound a crash report (~0.5 s at CAR_STATE_HZ). Not just the newest: the
  * detector reports the state from before the first contact but decides up to 100 ms later, so frames
@@ -401,7 +407,10 @@ export function parseClientMessage(text: string): ParseResult {
     case 'crash': {
       // P4. The run time's range is checked against the run by the rule (an out-of-range one is ignored).
       if (!isFiniteNumber(o.runMs) || !isCrashReport(o.state)) return BAD;
-      return { ok: true, msg: { t: 'crash', runMs: o.runMs, state: pickCrashReport(o.state) } };
+      if (o.after !== undefined && !isBodyMotion(o.after)) return BAD;
+      const msg: ClientMessage = { t: 'crash', runMs: o.runMs, state: pickCrashReport(o.state) };
+      if (o.after !== undefined) msg.after = pickBodyMotion(o.after);
+      return { ok: true, msg };
     }
     case 'claim': {
       // P4. Number.isInteger, never `| 0`: traffic ids are unsigned 32-bit.
@@ -648,6 +657,11 @@ export class Room<S> {
   private readonly claimed = new Set<number>();
   /** P4, per slot: claims accepted from that driver this run (at most MAX_CLAIMS_PER_DRIVER). */
   private readonly claimsBy = new Uint8Array(MAX_PLAYERS);
+  /**
+   * This run's crash and claim events as they were sent, for whoever joins or reloads later in it. In memory
+   * only, like the claims: a run sends frames all the time, so the room does not hibernate in the middle.
+   */
+  private readonly told: string[] = [];
 
   /**
    * Loads the room from storage. After a hibernation wake, pass the open sockets with their
@@ -791,7 +805,10 @@ export class Room<S> {
           this.deps.transport.send(w.sock, JSON.stringify({ t: 'welcome', you: w.slot, room: snap, now: this.now }));
           // After the welcome (the client ignores binary frames before it): every car on the road,
           // the joiner's own included, so a driver who reloads gets the car back where it was.
-          if (st.phase === 'running') this.sendLastCars(w);
+          if (st.phase === 'running') {
+            this.sendLastCars(w);
+            for (const event of this.told) this.deps.transport.send(w.sock, event);
+          }
         }
       }
       if (json !== this.lastRoomJson) {
@@ -1200,7 +1217,7 @@ export class Room<S> {
     if (msg.t === 'remove') return this.removePlayer(c, st, p, msg.id);
     if (msg.t === 'horn') return this.horn(c, st, p);
     if (msg.t === 'hazards') return this.setHazards(c, st, p, msg.on);
-    if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state);
+    if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state, msg.after);
     if (msg.t === 'claim') return this.claim(c, st, p, msg.id, msg.runMs, msg.state);
     // State-changing controls. A no-op costs nothing; anything else draws on the tight bucket.
     const running = st.phase === 'running';
@@ -1345,14 +1362,13 @@ export class Room<S> {
 
   /**
    * A driver on the road gives up the car: out for this run, passengers become spectators. Not during
-   * the countdown (like restart): a free no-op before run time 0. The out (and a run end it causes)
-   * is a coalesced save.
+   * the countdown (like restart): a free no-op before run time 0.
    */
   private leaveCar(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
     if (st.phase !== 'running' || st.run === null || this.now < st.run.t0) return; // free
     if (p.status !== 'driving' && p.status !== 'paused') return; // free
     if (!this.spend(c)) return;
-    this.goOut(st, c.slot, p, SAVE_SOON, 'left', this.now);
+    this.goOut(st, c.slot, p, 'left', this.now);
     this.active(c, p);
     this.settle();
   }
@@ -1423,11 +1439,11 @@ export class Room<S> {
    * ignored: the driver did crash. The report is checked against the car's last relayed frame
    * (plausibleCrash). Everyone (the crasher too) gets the event with the room's ejection seed and the
    * occupants, driver first then passengers in seat order; then the driver goes out (outcome crashed,
-   * coalesced like leaveCar) and the passengers spectate. Never dropped by a rate bucket (see
+   * saved at once like leaveCar) and the passengers spectate. Never dropped by a rate bucket (see
    * control()): going out already allows only one per run, and a lost crash would leave the car
    * driving for everyone else after its client ejected everyone in it.
    */
-  private crash(c: Conn<S>, st: RoomState, p: PlayerRecord, reported: number, state: CrashReport): void {
+  private crash(c: Conn<S>, st: RoomState, p: PlayerRecord, reported: number, state: CrashReport, after?: BodyMotion): void {
     const run = st.run;
     if (st.phase !== 'running' || run === null || this.now < run.t0) return;
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
@@ -1450,13 +1466,31 @@ export class Room<S> {
       }
     }
     // `state` is the parser's copy: exactly the CrashReport fields.
-    this.broadcast(JSON.stringify({
-      t: 'event', kind: 'crash', car: c.slot, at: this.now, runMs: ms, state, seed: ejectSeed(run.seed, c.slot, ms),
+    this.tell(JSON.stringify({
+      t: 'event', kind: 'crash', car: c.slot, at: this.now, runMs: ms, state,
+      after: after !== undefined && this.plausibleAfter(c.slot, after) ? after : undefined, seed: ejectSeed(run.seed, c.slot, ms),
       occupants, seats,
     }));
-    this.goOut(st, c.slot, p, SAVE_SOON, 'crashed', this.now);
+    this.goOut(st, c.slot, p, 'crashed', this.now);
     this.active(c, p);
     this.settle();
+  }
+
+  /**
+   * Whether the car can have moved on like this: no faster than it was, or than what may have hit it (traffic),
+   * plus the margin. Otherwise the event goes out without it, and the clients estimate it from the impact.
+   */
+  private plausibleAfter(slot: number, after: BodyMotion): boolean {
+    let hi = TRAFFIC_TOP_SPEED;
+    for (let i = 0, n = this.speedCount[slot], at = slot * CRASH_SPEED_FRAMES; i < n; i++) hi = Math.max(hi, this.frameSpeeds[at + i]);
+    return Math.hypot(after.vx, after.vz) <= hi + CRASH_SPEED_MARGIN && Math.abs(after.vy) <= CRASH_SPEED_MARGIN
+      && Math.abs(after.wy) <= CRASH_SPIN_MAX;
+  }
+
+  /** A crash or a claim: to everyone now, and kept for whoever is welcomed later in this run. */
+  private tell(event: string): void {
+    this.told.push(event);
+    this.broadcast(event);
   }
 
   /**
@@ -1520,7 +1554,7 @@ export class Room<S> {
     this.claimed.add(id);
     this.claimsBy[c.slot]++;
     // `state` is the parser's copy: exactly the BodyState fields.
-    this.broadcast(JSON.stringify({ t: 'event', kind: 'claim', id, by: c.slot, at: this.now, runMs: ms, state }));
+    this.tell(JSON.stringify({ t: 'event', kind: 'claim', id, by: c.slot, at: this.now, runMs: ms, state }));
   }
 
   /** Hazard lights of the car the sender is in: broadcast in the room snapshot, never saved. */
@@ -1575,19 +1609,18 @@ export class Room<S> {
   }
 
   /**
-   * A driver loses the car for this run: by the grace rule (saved at once), or by leaveCar or a crash
-   * (coalesced: while the run goes on, others' frames flush it; a run end it causes survives a wake by
-   * the attachments' ended-run id). The outcome is recorded first, while the car's last frame is still
+   * A driver loses the car for this run: by the grace rule, leaveCar or a crash. Saved at once: a room that
+   * restarts would otherwise find them driving, and the run might never end. The outcome is recorded first, while the car's last frame is still
    * stored; `at` is the out time.
    */
-  private goOut(st: RoomState, slot: number, p: PlayerRecord, save: number, outcome: RunOutcome, at: number): void {
+  private goOut(st: RoomState, slot: number, p: PlayerRecord, outcome: RunOutcome, at: number): void {
     if (st.run !== null && st.outcomes[slot] === null) st.outcomes[slot] = this.outcomeOf(st.run, slot, p, outcome, at);
     p.status = 'out';
     p.pausedSince = null;
     p.outSince = this.now;
     p.lastZ = null;
     this.carGone(st, slot, false);
-    this.touch(save);
+    this.touch(SAVE_NOW);
   }
 
   /**
@@ -1836,7 +1869,7 @@ export class Room<S> {
       if (p === null) continue;
       if (p.status === 'paused' && p.pausedSince !== null && now >= p.pausedSince + DRIVER_GRACE_MS) {
         // Out when the grace ran out, however late this event noticed it.
-        this.goOut(st, i, p, SAVE_NOW, 'lost', p.pausedSince + DRIVER_GRACE_MS);
+        this.goOut(st, i, p, 'lost', p.pausedSince + DRIVER_GRACE_MS);
       }
       if (now >= this.idleDue(st, p)) this.touch(SAVE_NONE); // the leader may be another one now
       if (now >= this.awayDue(p)) {
@@ -1984,6 +2017,7 @@ export class Room<S> {
     this.speedCount.fill(0);
     this.claimed.clear();
     this.claimsBy.fill(0);
+    this.told.length = 0;
     st.outcomes.fill(null);
     st.results = null;
     this.attachAll(st);
@@ -2034,6 +2068,7 @@ export class Room<S> {
     this.speedCount.fill(0);
     this.claimed.clear();
     this.claimsBy.fill(0);
+    this.told.length = 0;
     st.outcomes.fill(null);
     for (const p of st.players) {
       if (p === null) continue;

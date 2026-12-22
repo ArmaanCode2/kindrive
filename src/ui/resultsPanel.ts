@@ -5,7 +5,7 @@
 import type { RunResult } from '../net/protocol';
 import type { SpeedUnits } from '../game/settings';
 import { slotCss } from '../render/playerColors';
-import { blurInside, button, el } from './dom';
+import { blurInside, button, el, ignoreHeldKeys } from './dom';
 import { resultRows } from './results';
 
 export interface ResultsActions {
@@ -57,6 +57,7 @@ export class ResultsPanel {
     this.soloRow.append(hint, menu, restart);
 
     this.panel.append(this.titleEl, this.detailEl, this.listEl, this.roomRow, this.soloRow);
+    ignoreHeldKeys(this.panel); // it opens by itself with Ready focused, maybe with the handbrake (Space) still held
     root.append(this.panel);
   }
 

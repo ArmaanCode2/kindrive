@@ -80,7 +80,7 @@ export class Simulation {
   readonly snapshot: SimSnapshot;
   private readonly colliders: ColliderStreamer;
   private readonly detector = new CrashDetector();
-  private readonly crashState: CrashState = { ...newBodyState(), dx: 0, dy: 0, dz: 1, runMs: 0 };
+  private readonly crashState: CrashState = { ...newBodyState(), dx: 0, dy: 0, dz: 1, runMs: 0, after: { vx: 0, vy: 0, vz: 0, wy: 0 } };
   private crashed = false;
   /** Viewer mode: the own car is disabled and road collision follows hostZ (hostRagdolls). */
   private hosting = false;
@@ -455,6 +455,7 @@ export class Simulation {
     const v = car.body.linvel(this.sv);
     const vx = v.x, vy = v.y, vz = v.z;
     const w = car.body.angvel(this.sv);
+    const wy = w.y;
     this.detector.push(t.x, t.y, t.z + this.physics.originZ, q.x, q.y, q.z, q.w, vx, vy, vz, w.x, w.y, w.z);
     const enabled = !this.crashed && !this.paused && !this.ghost && !this.clockFrozen
       && this.runTime * 1000 >= CRASH_DETECT_GRACE_MS;
@@ -467,6 +468,8 @@ export class Simulation {
       out.vx = r.vx; out.vy = r.vy; out.vz = r.vz;
       out.wx = r.wx; out.wy = r.wy; out.wz = r.wz;
       out.dx = r.dx; out.dy = r.dy; out.dz = r.dz;
+      const after = out.after; // the impact is over within this step or two: how the wreck moves on
+      after.vx = vx; after.vy = vy; after.vz = vz; after.wy = wy;
       out.runMs = Math.round(this.runTime * 1000);
       this.crashed = true;
       car.locked = true;

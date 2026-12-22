@@ -69,7 +69,7 @@ There are three cameras: cockpit, close chase and wide chase.
 - Players' cars pass through each other.
 - You can ride in a friend's car instead of driving: pick a free seat in the lobby or from the run menu (Esc). You can also just watch.
 - A hard crash, into a barrier or a traffic car, throws the driver and every passenger out of the car as ragdolls. A smaller hit only cracks the windshield, and a scrape along a barrier does nothing. A crashed player is out until the next run and can ride with another driver who has a free seat, or watch.
-- A traffic car you hit becomes a wreck on every player's screen.
+- A traffic car you hit becomes a wreck on every player's screen, also for someone who joins or reloads later in the run.
 - When no car is left on the road, everyone sees the same results: distance, time, and whether each driver crashed or left the car.
 - Everyone in a room must run the same version of the game. If a player's version differs from the room's, they see a message telling them to reload. After an update, the room moves to the new version as soon as nobody with the old one is connected.
 
@@ -160,7 +160,8 @@ On the free plan, going over a daily limit does not cost money. Extra requests f
 - Firefox and Safari have not been tested yet, and neither has an Intel UHD 620 laptop or a room of friends on different networks.
 - A square-on hit at about 30 km/h comes close to the crash threshold, so a slightly harder hit at that speed can throw you out.
 - If your connection drops at the very moment you crash, traffic cars you hit just before may stay normal on other players' screens.
-- If the room server restarts in the middle of a run, it forgets which traffic cars were already hit.
+- Other players see a crashed car stop close to where it really stopped, not in the exact same spot: usually within about 10 m, in rare crashes 30 m or more.
+- If the room server restarts in the middle of a run, it forgets which traffic cars were already hit. Someone who joins or reloads after that sees those cars driving normally.
 - In bot tests on a bad connection, another player's car can very rarely jump just over 1 m in one frame. In one of the older test runs, passengers briefly saw their own car up to 18 m out of place. The most likely cause, a short stall in the connection, is fixed, but it was never caught in the act.
 - From some Indian internet providers, Cloudflare's free plan routes the game through its Paris data center. Drivers then see the other cars about a second late, faded or sliding into place; passengers and spectators see everything smoothly, only later. Phase 5 fixes this with direct connections between players.
 

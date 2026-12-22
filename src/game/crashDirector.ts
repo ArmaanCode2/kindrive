@@ -8,8 +8,10 @@
 // puts in the crash event, so every client launches them the same), the crash report, the ragdoll camera.
 // Once a frame, on this client's timeline (present for a driver, playback for riders and spectators):
 // other players' crashes (their occupants' ragdolls, a ghost wreck blending from where we drew the car, the
-// ragdoll camera for a rider of that car) and claims (out of our schedule, a ghost wreck instead).
-import { PASSENGER_SEATS, RUN_START_Z, type BodyState, type CrashReport } from '../net/protocol';
+// ragdoll camera for a rider of that car) and claims (out of our schedule, a ghost wreck instead). After a
+// welcome in the middle of a run the room tells all of them again: what happened before we came only leaves
+// its wreck.
+import { PASSENGER_SEATS, RUN_START_Z, type BodyMotion, type BodyState, type CrashReport } from '../net/protocol';
 import { CrashFlow, type CrashFlowEvent } from './crashFlow';
 import { newWorldPose, type CrashSim, type SimCrash, type WorldPose } from './crashPorts';
 import { ejectSeed } from './eject';
@@ -18,7 +20,7 @@ import { GhostWrecks, scheduledCarLook } from './wrecks';
 
 /** The room side (the session); null in solo. */
 export interface CrashNet {
-  reportCrash(runMs: number, state: CrashReport): void;
+  reportCrash(runMs: number, state: CrashReport, after: BodyMotion): void;
   /** False when the connection can't take it now (the claim stays pending); true once handled. */
   sendClaim(id: number, runMs: number, state: BodyState): boolean;
 }
@@ -166,13 +168,21 @@ export class CrashDirector {
     this.flow.start(ctx.solo ? 'solo' : 'drive', nowMs, 0, ids, runMs, ctx.you);
     if (ctx.solo) this.soloDistance = Math.max(0, crash.pz - RUN_START_Z);
     this.claims.dropPending(); // the room takes no claims from a car that is out
-    ctx.net?.reportCrash(runMs, crash);
+    ctx.net?.reportCrash(runMs, crash, crash.after);
     this.feedback.ownCrash(crash, seed);
   }
 
   private remoteCrash(rec: CrashEventRecord): void {
     const ctx = this.ctx;
-    if (!ctx || rec.car === ctx.you) return; // our own: spawned and drawn from our simulation already
+    if (!ctx) return;
+    const after = rec.hasAfter ? rec.after : null;
+    if (rec.car === ctx.you) {
+      // Our own: our simulation shows it already, unless this page was reloaded since.
+      if (!this.flow.crashed) this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, null, after);
+      return;
+    }
+    this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, ctx.lastDrawnPose(rec.car, this.from) ? this.from : null, after);
+    if (rec.past) return;
     const seats = this.seats;
     seats.length = 0;
     this.seatPlayers.fill(-1);
@@ -188,7 +198,6 @@ export class CrashDirector {
     for (let i = 0; i < rec.count; i++) if (rec.seats[i] !== mySeat) seats.push(rec.seats[i]);
     const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats, false); // a remote crash: no collisions with cars
     this.expectOwners(ids);
-    this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, ctx.lastDrawnPose(rec.car, this.from) ? this.from : null);
     if (mySeat >= 0) this.flow.start('ride', this.now, mySeat, ids, rec.runMs, rec.car);
     this.feedback.remoteCrash(rec.car, rec.state, rec.seed);
   }
@@ -230,7 +239,7 @@ export class CrashDirector {
   private remoteClaim(rec: ClaimEventRecord): void {
     const ctx = this.ctx;
     if (!ctx) return;
-    const own = rec.by === ctx.you;
+    const own = rec.by === ctx.you && this.sim.isOffSchedule(rec.id); // (not after a reload: this simulation never hit it)
     if (!own) this.sim.applyClaim(rec.id);
     const look = this.look;
     if (!scheduledCarLook(ctx.runSeed, rec.id, rec.runMs / 1000, look)) look.model = look.colorIndex = 0;

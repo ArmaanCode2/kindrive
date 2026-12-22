@@ -319,7 +319,7 @@ export class FakeHub {
       .filter((q) => q.role === 'passenger' && q.status === 'riding' && q.seat?.car === p.id)
       .sort((a, b) => a.seat!.seat - b.seat!.seat);
     const event: ServerMessage = {
-      t: 'event', kind: 'crash', car: p.id, at: this.time, runMs, state: pickCrashReport(msg.state),
+      t: 'event', kind: 'crash', car: p.id, at: this.time, runMs, state: pickCrashReport(msg.state), ...(msg.after ? { after: msg.after } : {}),
       seed: ejectSeed(run.seed, p.id, runMs), occupants: [p.id, ...riders.map((q) => q.id)], seats: [0, ...riders.map((q) => q.seat!.seat)],
     };
     p.status = 'out';

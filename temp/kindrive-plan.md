@@ -553,6 +553,7 @@ Each phase ships something people can play. Effort assumes one person working pa
 
 ### P1: Solo drive in traffic (6-8 weeks) - DONE
 **Status (2026-12-11):** built, 13 commits. Still to check by the owner: the UHD 620 floor-laptop exit checks, older desktop and battery spot checks, Firefox and Safari.
+**Update (2026-12-22):** reviewed again with phases 2-4 (temp/review-phases-1-4.md, 26 findings) and fixed: a solo start on the shoulder, pause and look-back behaviour, quality switching, frame pacing, nearby traffic. The low tier was measured on an AMD integrated GPU, not on an Intel Iris Xe.
 
 **First task:** port `temp/bench/rapier_bench.mjs` to Jolt and run both on a UHD 620-class laptop in Chrome.
 - The scene is 8 vehicles, 30 bubble traffic cars and 8 ragdolls.
@@ -581,6 +582,7 @@ Each phase ships something people can play. Effort assumes one person working pa
 
 ### P2: Friends online, everyone in their own car (3-5 weeks) - DONE
 **Status (2026-12-11):** built by 4 parallel workstreams, reviewed once, fixed; 649 tests. Live at https://kindrive.kindrive.workers.dev (Cloudflare free plan).
+**Update (2026-12-22):** away rule for hidden tabs in every phase and role, a limit on fast presses, rooms adopt a new build when empty, the clock survives a sleeping computer, the leader can remove a player. Protocol version 4.
 - Passed locally: 30-minute 8-bot soak with injected delay, jitter and stalls; final 8-bot run (worst remote-car correction 0.94 m per frame at 15 fps, 0.77 m at 60 fps); restart rule, 15 s rule, away rule, lobby full, version check; two-player Brave check.
 - Not verified: 2 humans on different networks for 30 minutes; Firefox and Safari traffic match.
 - Found after deploy: from India, Cloudflare's free plan serves the Worker from Paris (section 6.7). Car updates arrive about 1.2 s late. Fixed by P5.
@@ -605,8 +607,9 @@ Each phase ships something people can play. Effort assumes one person working pa
 
 ### P3: Passenger seats, spectating and the settings dialog (3-4 weeks) - DONE
 **Status (2026-12-12):** built by 5 parallel workstreams, reviewed once, fixed; 1049 tests.
+**Update (2026-12-22):** the passenger and spectator delay can grow to 3 s (it was capped at 1 s, and judged too low from countdown states), and the view waits for late data instead of guessing.
 - Passed: 7-bot scenario against the local room server, 42/42 checks (roles and seats, refused seat, leave car, standing roles across restarts, mid-run joiner rides, rejoin restores the car 0.0 m from its last position, horn to all, head relay and keepalive); passenger view of the host car vs the driver's pose p95 0.07-0.15 m (limit 0.3); passenger and spectator per-frame jumps at most 0.4 m (limit 0.5); three-player Brave check (driver, passenger, spectator, hazards from the back seat, run menu, reload mid-run); solo 60 fps in all cameras.
-- Decisions: the lobby choice is a standing role; mid-run riding or spectating lasts one run; playback delay 80-1000 ms (bad links get a longer buffer); traffic hits only on real impacts; a fixed 10 s minimum gap between run starts per room (storage-write budget).
+- Decisions: the lobby choice is a standing role; mid-run riding or spectating lasts one run; playback delay 80-3000 ms (bad links get a longer buffer); traffic hits only on real impacts; a fixed 10 s minimum gap between run starts per room (storage-write budget).
 - Fixed on the way: traffic could be driven through (promoted traffic floated); the connection dropped role refusals and horn events; car states stamped with a stale run time after a clock snap; a viewer's first frames jumped.
 - Not verified: Firefox and Safari; the UHD 620 floor laptop; players on different networks.
 - Left for later: traffic hits are only on the hitter's screen (P4 shares them); the standing role isn't shown after a reload, and a mid-run joiner stands as a driver by default; horn timing relative to the car on bad links; head direction drawn at present time on the playback timeline; "Leave car" during the 3 s countdown does nothing; the lobby can sit up to 10 s with everyone ready during the run-start gap.
@@ -638,6 +641,7 @@ Each phase ships something people can play. Effort assumes one person working pa
 
 ### P4: Crash, ejection and run rules (3 weeks) - DONE
 **Status (2026-12-14):** built by 5 parallel workstreams, reviewed once, then fixed together with an independent audit (bug-report/bug-report-2026-12-12-1318.pdf, 15 findings: 14 fixed, BUG-006 room-creation rate limit moved to P8); 1433 tests.
+**Update (2026-12-22):** wrecks coast from the real motion after the impact, late joiners and reloaders get this run's crashes and hit cars, a driver who is out stays out after a room restart, held keys no longer press buttons in panels that just opened. Saving every out at once costs at most 18 writes for 3 runs with 4 players (it was 12); a script that loops start and everyone out can reach 24 a minute with 2 drivers and 60 with 8. 7-bot runs: 71 of 71 checks after a fix in the scenario (it read a bot one frame too early); in one of two runs the 15 fps bot saw a car on a faulty link move 1.03 m too far in one frame (limit 1 m, the same known 0.9 m correction cap as above, still open).
 - Passed: probe tests (29 km/h wall: hard hit only, Δv 8.0-8.5 m/s; 54 km/h wall: ejection, Δv about 15 m/s; 15 degree scrape at 108 km/h: no ejection, at most 7.9 m/s; 15 cm curb: nothing), on the real median and guardrail as well as test walls; same launch for every occupant on every client; 8 ragdolls on this PC: step p99 1.8 ms (0.9 ms without), viewer ragdoll-only step p99 1.3 ms; Low cap of 4 engages; crash frame 1.5-2.4 ms with the warm-up (21-44 ms without it); three-player Brave check (crash of a driver with a passenger, crash menu with Ride with, results on every client, no console errors).
 - 7-bot scenario against a local room server (71 checks, Phase 2-4): 4 of 6 runs passed every check (3 by workstream D, 1 on the merged main). One run failed "near miss from the back seat" (rider view p95 0.94 and 2.12 m, max 18 m, limit 0.3 m; the first run after a cold server start; its full log was not kept, cause not found). One run failed the remote-car jump check with 1.14 m (limit 1 m; the known 0.9 m per-frame correction cap on a faulty link).
 - Decisions: barriers are tapered convex blocks, not the road mesh (scrapes slide, square-on hits still eject); remote ragdolls never collide with cars; claims at most 32 per driver per run and only within 60 m of the claimer's last frame; crash reports checked against the car's last relayed frames; result distance at most 100 m/s of run time; at most 4 sockets without a hello; a run end with results is saved at once (write bound: run loops 19 a minute, 4-player evening 12 for 3 runs).

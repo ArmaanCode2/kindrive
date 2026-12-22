@@ -67,6 +67,7 @@ class FakeTracker implements RemoteCarTracker {
   reset(): void { this.samples.length = 0; this.resets++; }
 }
 
+const AFTER = { vx: 1, vy: 0, vz: 12, wy: 0.5 };
 const DELAY = 150;
 let playback: FakePlayback | null = null;
 class FakePlayback implements PlaybackClock {
@@ -201,6 +202,44 @@ describe('crash and claim events', () => {
     expect(drainClaims(1e9)).toEqual([]);
   });
 
+  it('marks what the room tells again to whoever joins or reloads as past; what comes later is not', () => {
+    join(running([player(0), player(1), player(2), player(3)])); // at run time 10 s
+    conn.message(crashEvent(0, 9_900)); // a moment before we came
+    serverNow += 4_000;
+    conn.message({ ...crashEvent(2, 9_950), at: serverNow }); // crashed before too, but their link was down: news to all
+    conn.message(crashEvent(3, 13_900));
+    expect(drainCrashes(1e9).map((c) => [c.car, c.past])).toEqual([[0, true], [2, false], [3, false]]);
+  });
+
+  it('a crash that happened while our link was down is news, though the room tells it after the welcome', () => {
+    join(running([player(0), rider(1, 0, 1), player(2)]));
+    conn.message(crashEvent(2, 9_000));
+    conn.setState('reconnecting');
+    serverNow += 5_000;
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: running([player(0, { status: 'out' }), watcher(1), player(2, { status: 'out' })]), now: serverNow });
+    conn.message(crashEvent(2, 9_000));
+    conn.message(crashEvent(0, 12_000, [0, 1], [0, 1]));
+    expect(drainCrashes(1e9).map((c) => [c.car, c.past])).toEqual([[2, true], [0, false]]);
+  });
+
+  it('claims told again after every reconnect do not push out new ones', () => {
+    const claims = Array.from({ length: 130 }, (_, i) => claimEvent(i, 0, 5_000 + i));
+    join(running([player(0), player(1)]));
+    for (const c of claims) conn.message(c);
+    for (let k = 0; k < 3; k++) {
+      conn.message({ t: 'welcome', you: 1, room: running([player(0), player(1)]), now: serverNow });
+      for (const c of claims) conn.message(c);
+    }
+    conn.message(claimEvent(900, 0, 9_990));
+    const got = drainClaims(1e9).map((c) => c.id);
+    expect(got).toHaveLength(131);
+    expect(got).toContain(900);
+    conn.message({ t: 'room', room: running([player(0), player(1)], 2, serverNow + 3000) });
+    conn.message({ ...claimEvent(900, 0, 100), at: serverNow + 3100 }); // the same car in the next run
+    expect(drainClaims(1e9).map((c) => c.id)).toEqual([900]);
+  });
+
   it('ignores events outside a run', () => {
     join(lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })]));
     conn.message(crashEvent(0, 100));
@@ -220,16 +259,16 @@ describe('crash and claim events', () => {
 describe('sending our crash and claims', () => {
   it('reports the crash once, with only the CrashReport fields', () => {
     join(running([player(0), player(1)]));
-    session.reportCrash(9_876, { ...report(), extra: 1 } as CrashReport);
-    session.reportCrash(9_900, report());
+    session.reportCrash(9_876, { ...report(), extra: 1 } as CrashReport, AFTER);
+    session.reportCrash(9_900, report(), AFTER);
     const crashes = conn.controls.filter((c) => c.t === 'crash');
-    expect(crashes).toEqual([{ t: 'crash', runMs: 9_876, state: report() }]);
+    expect(crashes).toEqual([{ t: 'crash', runMs: 9_876, state: report(), after: AFTER }]);
   });
 
   it('re-sends a crash that went out while the link was down, until the room has us out', () => {
     join(running([player(0), player(1)]));
     conn.setState('reconnecting');
-    session.reportCrash(9_000, report());
+    session.reportCrash(9_000, report(), AFTER);
     expect(conn.controls.filter((c) => c.t === 'crash')).toEqual([]);
     conn.setState('open');
     expect(conn.controls.filter((c) => c.t === 'crash')).toHaveLength(1);
@@ -241,7 +280,7 @@ describe('sending our crash and claims', () => {
 
   it('keeps re-sending the crash every CRASH_RESEND_MS while the room still shows us with a car', () => {
     join(running([player(0), player(1)]));
-    session.reportCrash(9_000, report());
+    session.reportCrash(9_000, report(), AFTER);
     const crashes = () => conn.controls.filter((c) => c.t === 'crash').length;
     expect(crashes()).toBe(1);
     frame(CRASH_RESEND_MS - 20);
@@ -257,7 +296,7 @@ describe('sending our crash and claims', () => {
     join(running([player(0), player(1)]));
     frame();
     conn.setState('reconnecting'); // the crash never reaches the room
-    session.reportCrash(9_000, report({ pz: 1234 }));
+    session.reportCrash(9_000, report({ pz: 1234 }), AFTER);
     expect([...tabStore.keys()]).toEqual([`${CRASH_STORE_PREFIX}ABC234`]);
     // Reload: a new session in the same tab; the room still has us driving and replays our last car state.
     host = new FakeHost();
@@ -269,12 +308,12 @@ describe('sending our crash and claims', () => {
     expect(host.log).toEqual([]); // no restore of the wreck, no fresh car at the spawn
     expect(session.driving).toBe(false);
     const crashes = conn.controls.filter((c) => c.t === 'crash');
-    expect(crashes).toEqual([{ t: 'crash', runMs: 9_000, state: report({ pz: 1234 }) }]);
+    expect(crashes).toEqual([{ t: 'crash', runMs: 9_000, state: report({ pz: 1234 }), after: AFTER }]);
   });
 
   it('the saved crash belongs to its run only: the next run starts as usual', () => {
     join(running([player(0), player(1)]));
-    session.reportCrash(9_000, report());
+    session.reportCrash(9_000, report(), AFTER);
     host = new FakeHost();
     session = makeSession();
     join(running([player(0), player(1)], 2, serverNow + 3000));
@@ -284,9 +323,9 @@ describe('sending our crash and claims', () => {
 
   it('does not report a crash without a car, or an invalid one', () => {
     join(running([player(0), watcher(1)]));
-    session.reportCrash(9_000, report());
+    session.reportCrash(9_000, report(), AFTER);
     join(running([player(0), player(1)]));
-    session.reportCrash(9_000, report({ dx: 0, dy: 0, dz: 0 }));
+    session.reportCrash(9_000, report({ dx: 0, dy: 0, dz: 0 }), AFTER);
     expect(conn.controls.filter((c) => c.t === 'crash')).toEqual([]);
   });
 
@@ -414,7 +453,7 @@ describe('the run-end epilogue', () => {
     // The room sends the crash event, then one snapshot with the driver out and the run over.
     join(running([player(0, { status: 'out' }), player(1)]));
     frame();
-    session.reportCrash(9_900, report());
+    session.reportCrash(9_900, report(), AFTER);
     conn.message(crashEvent(1, 9_900));
     conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), player(1, { status: 'lobby' })], [
       { id: 1, nickname: 'P1', distance: 900, timeMs: 9_900, outcome: 'crashed' },
@@ -457,7 +496,7 @@ describe('audit fixes', () => {
   it('BUG-002: car frames go out while the crash is pending, and stop once the room has us out', () => {
     join(running([player(0), player(1)]));
     frame();
-    session.reportCrash(9_000, report());
+    session.reportCrash(9_000, report(), AFTER);
     const before = conn.carStates;
     frame(100);
     expect(conn.carStates).toBeGreaterThan(before); // the room still shows us driving

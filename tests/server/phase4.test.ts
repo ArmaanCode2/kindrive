@@ -331,7 +331,7 @@ describe('abuse: who may crash, and when', () => {
     const w0 = h.writes;
     for (let i = 0; i < 15; i++) h.send(a, crash(runMs(h)));
     expect(b.all('event')).toHaveLength(1);
-    expect(h.writes).toBe(w0); // the out is coalesced
+    expect(h.writes).toBe(w0 + 1); // the one that counted
     for (let i = 0; i < 400 && !a.closed; i++) {
       h.advance(10);
       h.send(a, crash(runMs(h)));
@@ -576,17 +576,17 @@ describe('crash', () => {
     expect(ejectSeed(seed, 0, 2999.6)).toBe(ejectSeed(seed, 0, 3000)); // the crasher's own seed matches
   });
 
-  it('the crash out is coalesced like leaveCar: no write at once, flushed by later traffic', () => {
+  it('the crash out is saved at once (one write): a restarted room must not give the car back', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2); // the start saves at once
     h.toT0();
     driveAt(h, 3000, [[a, 100], [b, 100]]);
     const w0 = h.writes;
     h.send(a, crash(runMs(h)));
-    expect(h.writes).toBe(w0);
-    driveAt(h, SAVE_COALESCE_MS, [[b, 200]]);
     expect(h.writes).toBe(w0 + 1);
     expect(h.stored?.players[0]?.status).toBe('out');
+    driveAt(h, SAVE_COALESCE_MS, [[b, 200]]);
+    expect(h.writes).toBe(w0 + 1); // nothing left to flush
   });
 
   it('a crashed driver never drives again that run: frames are not relayed, driver only sets the standing role', () => {

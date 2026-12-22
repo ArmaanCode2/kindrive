@@ -1,7 +1,7 @@
 // Ghost wrecks on this client's timeline (P4, plan 5.5). Another player's crashed car: when the crash takes
 // effect on our timeline the car snaps to the crash pose with a WRECK_BLEND_MS blend from where we last drew
 // it (a driver's extrapolated copy may have run past the obstacle), then coasts with E's ghost-wreck model
-// from crashWreckStart (the pre-impact state with the velocity into the obstacle taken out). Your own wreck,
+// from crashWreckStart (the crash pose with the motion after the impact). Your own wreck,
 // once you stop driving the physics one, is frozen at its last pose. Player wrecks despawn once far behind
 // the camera or long at rest. Claimed traffic cars leave the drawn schedule and coast from the claim state
 // (ours too: drawn once we no longer simulate them); each knows how far it can slide, so the game culls by
@@ -11,7 +11,7 @@ import {
   crashWreckStart, ghostWreckRestTime, PLAYER_REST_HEIGHT, trafficRestHeight, WRECK_SLIDE_DRAG, WRECK_SLIDE_FRICTION,
 } from '../render/ghostWreck';
 import { LANES, carsInRange, type TrafficCar } from '../traffic/conveyor';
-import { MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyState, type CrashReport } from '../net/protocol';
+import { MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyMotion, type BodyState, type CrashReport } from '../net/protocol';
 import { newWorldPose, type WorldPose } from './crashPorts';
 import { copyBodyState, newBodyState } from './runEvents';
 
@@ -30,9 +30,9 @@ function slideReach(s0: number): number {
 
 /**
  * E's ghostWreckPose with the road bound in: the wreck's state `tSeconds` after `state`, resting with its
- * body origin `restHeight` above the road.
+ * body origin `restHeight` above the road. `model`: traffic model, -1 for a player car.
  */
-export type WreckModel = (state: BodyState, tSeconds: number, restHeight: number, out: BodyState) => BodyState;
+export type WreckModel = (state: BodyState, tSeconds: number, restHeight: number, out: BodyState, model: number) => BodyState;
 
 interface PlayerWreck {
   active: boolean;
@@ -95,14 +95,17 @@ export class GhostWrecks {
     }
   }
 
-  /** A player car crashed at `runMs` (now on our timeline). `from`: where we last drew it, or null. */
-  startPlayer(slot: number, crash: CrashReport, runMs: number, nowMs: number, from: WorldPose | null): void {
+  /**
+   * A player car crashed at `runMs` (now on our timeline). `from`: where we last drew it, or null. `after`: how
+   * it moved on after the impact, or null when the crash came without it.
+   */
+  startPlayer(slot: number, crash: CrashReport, runMs: number, nowMs: number, from: WorldPose | null, after: BodyMotion | null = null): void {
     const w = this.players[slot];
     if (!w || w.active || w.gone) return;
     w.active = true;
     w.frozen = false;
     w.runMs = runMs;
-    crashWreckStart(crash, w.state);
+    crashWreckStart(crash, w.state, after);
     w.restAt = runMs + ghostWreckRestTime(w.state) * 1000;
     w.lastZ = crash.pz;
     w.blend = from !== null;
@@ -154,7 +157,7 @@ export class GhostWrecks {
       return true;
     }
     const t = timelineMs > w.runMs ? (timelineMs - w.runMs) / 1000 : 0;
-    toPose(model(w.state, t, PLAYER_REST_HEIGHT, this.tmp), out);
+    toPose(model(w.state, t, PLAYER_REST_HEIGHT, this.tmp, -1), out);
     if (w.blend) {
       const k = (nowMs - w.blendStart) / WRECK_BLEND_MS;
       if (k >= 1) w.blend = false;
@@ -203,7 +206,7 @@ export class GhostWrecks {
   trafficPose(i: number, timelineMs: number, model: WreckModel, out: WorldPose): WorldPose {
     const w = this.traffic[i];
     const t = timelineMs > w.runMs ? (timelineMs - w.runMs) / 1000 : 0;
-    return toPose(model(w.state, t, trafficRestHeight(w.model), this.tmp), out);
+    return toPose(model(w.state, t, trafficRestHeight(w.model), this.tmp, w.model), out);
   }
 
   /** A new run (or back to the menu). */

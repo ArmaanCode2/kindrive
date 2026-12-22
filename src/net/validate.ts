@@ -2,7 +2,7 @@
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
 import {
-  isBodyState, isCrashReport, MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS, pickBodyState,
+  isBodyMotion, isBodyState, isCrashReport, MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
   pickCrashReport, ROOM_CODE_PATTERN, type RunOutcome, type RunResult,
   type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type PlayerStatus, type RoomPhase,
   type RoomSnapshot, type RunInfo, type SeatRef, type ServerMessage,
@@ -157,12 +157,13 @@ export function parseServerMessage(text: string): ServerMessage | null {
       }
       if (v.kind === 'crash') {
         if (!isInt(v.car, 0, MAX_PLAYERS - 1) || !isInt(v.runMs, 0, 1e9) || !isInt(v.seed, 0, 0xffffffff)) return null;
-        if (!isCrashReport(v.state)) return null;
+        if (!isCrashReport(v.state) || (v.after !== undefined && !isBodyMotion(v.after))) return null;
         const occ = v.occupants, seats = v.seats;
         if (!Array.isArray(occ) || !Array.isArray(seats) || occ.length < 1 || occ.length > PASSENGER_SEATS + 1 || seats.length !== occ.length) return null;
         if (!occ.every((x) => isInt(x, 0, MAX_PLAYERS - 1)) || !seats.every((x) => isInt(x, 0, PASSENGER_SEATS))) return null;
         return {
-          t: 'event', kind: 'crash', car: v.car, at: v.at, runMs: v.runMs, state: pickCrashReport(v.state), seed: v.seed,
+          t: 'event', kind: 'crash', car: v.car, at: v.at, runMs: v.runMs, state: pickCrashReport(v.state),
+          ...(v.after === undefined ? {} : { after: pickBodyMotion(v.after) }), seed: v.seed,
           occupants: occ.slice() as number[], seats: seats.slice() as number[],
         };
       }

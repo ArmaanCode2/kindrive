@@ -209,7 +209,7 @@ describe('C1: the return to the lobby survives a wake', () => {
     h.send(a, { t: 'leaveCar' });
     h.send(b, { t: 'leaveCar' });
     expect(phase(h)).toBe('lobby');
-    expect(h.writes).toBe(w0 + 1); // the out is coalesced, the run end with its results is not
+    expect(h.writes).toBe(w0 + 2); // a driver going out, then the run end with its results
     expect(h.stored?.phase).toBe('lobby');
     // Storage one save behind (a run end without results is coalesced): the attachments' ended-run
     // id still returns the woken room to the lobby.
@@ -370,10 +370,10 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
       for (const s of socks) h.send(s, { t: 'ready', ready: true });
       expect(phase(h)).toBe('running'); // never waits
     }
-    // Per run: the first leaveCar (1 coalesced save), the run end with its results (1 save at once,
-    // P4), the next start (1 save), and the out players' away clock (1 alarm, P2); nothing per frame.
-    // P2 cost about 6, P3 9.
-    expect(billed(h) - b0).toBeLessThanOrEqual(3 * 4);
+    // Per run: every leaveCar (a save each, the last one with the run end and its results), the next start
+    // (1 save), and the out players' away clock (1 alarm, P2); nothing per frame. P2 cost about 6, P3 9, P4 12;
+    // since a driver going out is saved at once (a restarted room must not give the car back) 18.
+    expect(billed(h) - b0).toBeLessThanOrEqual(3 * 6);
   });
 });
 

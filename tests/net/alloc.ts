@@ -13,10 +13,14 @@ export interface AllocationResult {
   heapDeltaBytes: number;
 }
 
+/** Heap growth over a run that is noise. */
+const CLEAN_BYTES = 64 * 1024;
+
 export function measureAllocations(fn: () => void, calls = 1_000_000, warmup = 200_000): AllocationResult {
   for (let i = 0; i < warmup; i++) fn();
   let best: AllocationResult | null = null;
-  // A scavenge can be left over from earlier work; retry a few times and keep the cleanest run.
+  // A scavenge can be left over from earlier work, and the engine itself may take memory during a run (compiling
+  // on a busy machine): retry a few times and keep the cleanest run. A function that allocates does so every time.
   for (let attempt = 0; attempt < 3; attempt++) {
     const profiler = new nodeV8.GCProfiler();
     const before = nodeProcess.memoryUsage().heapUsed;
@@ -25,8 +29,8 @@ export function measureAllocations(fn: () => void, calls = 1_000_000, warmup = 2
     const stats = profiler.stop();
     const after = nodeProcess.memoryUsage().heapUsed;
     const result = { gcEvents: stats?.statistics.length ?? 0, heapDeltaBytes: after - before };
-    if (!best || result.gcEvents < best.gcEvents) best = result;
-    if (result.gcEvents === 0) break;
+    if (!best || result.gcEvents < best.gcEvents || (result.gcEvents === best.gcEvents && result.heapDeltaBytes < best.heapDeltaBytes)) best = result;
+    if (best.gcEvents === 0 && best.heapDeltaBytes < CLEAN_BYTES) break;
   }
   return best!;
 }

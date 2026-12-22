@@ -8,13 +8,16 @@ import type { CrashSim, NewHit, RagdollState, SimCrash, WorldPose } from '../../
 import { ejectSeed } from '../../src/game/eject';
 import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue } from '../../src/game/runEvents';
 import { newWorldPose } from '../../src/game/crashPorts';
-import { CRASH_MENU_DELAY_MS, RESULTS_DELAY_MS, type BodyState, type CrashReport } from '../../src/net/protocol';
+import { ghostWreckPose } from '../../src/render/ghostWreck';
+import { CRASH_MENU_DELAY_MS, RESULTS_DELAY_MS, type BodyMotion, type BodyState, type CrashReport } from '../../src/net/protocol';
 import { carsInRange, type TrafficCar } from '../../src/traffic/conveyor';
 
 const body = (over: Partial<BodyState> = {}): BodyState => ({
   px: 1, py: 0.6, pz: 900, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 25, wx: 0, wy: 0, wz: 0, ...over,
 });
 const report = (over: Partial<CrashReport> = {}): CrashReport => ({ ...body(), dx: 0, dy: 0, dz: 1, ...over });
+
+const AFTER: BodyMotion = { vx: 0, vy: 0, vz: 5, wy: 0 };
 
 class FakeSim implements CrashSim {
   crashState: SimCrash | null = null;
@@ -54,6 +57,9 @@ class FakeSim implements CrashSim {
   hostRagdolls(z: number): void { this.log.push(`host ${z}`); }
   stepRagdolls(): void {}
   applyClaim(id: number): void { this.log.push(`applyClaim ${id}`); }
+  /** Traffic cars this simulation has hit itself. */
+  readonly offSchedule = new Set<number>();
+  isOffSchedule(id: number): boolean { return this.offSchedule.has(id); }
 }
 
 let sim: FakeSim;
@@ -64,8 +70,12 @@ let claims: TimelineQueue<ReturnType<typeof newClaimEvent>>;
 let director: CrashDirector;
 const drawn = new Map<number, WorldPose>();
 
+let reportedAfter: BodyMotion | null = null;
 const net: CrashNet = {
-  reportCrash: (runMs, state) => sent.push(`crash ${runMs} ${state.pz}`),
+  reportCrash: (runMs, state, after) => {
+    sent.push(`crash ${runMs} ${state.pz}`);
+    reportedAfter = after;
+  },
   sendClaim: (id, runMs) => {
     sent.push(`claim ${id} ${runMs}`);
     return true;
@@ -90,8 +100,10 @@ const ctx = (over: Partial<DirectorContext> = {}): DirectorContext => ({
   ...over,
 });
 
-function pushCrash(car: number, runMs: number, occupants: number[], seats: number[], state = report()): void {
-  copyCrashEvent({ car, at: 0, runMs, seed: 99, state, occupants, seats }, crashes.push(runMs)!);
+function pushCrash(car: number, runMs: number, occupants: number[], seats: number[], past = false): void {
+  const rec = crashes.push(runMs)!;
+  copyCrashEvent({ car, at: 0, runMs, seed: 99, state: report(), occupants, seats }, rec);
+  rec.past = past;
 }
 function pushClaim(id: number, by: number, runMs: number, state = body()): void {
   copyClaimEvent({ id, by, at: 0, runMs, state }, claims.push(runMs)!);
@@ -109,7 +121,7 @@ beforeEach(() => {
 
 describe('own crash', () => {
   it('multiplayer driver: ejects the occupied seats with the room seed, reports it and follows the own ragdoll', () => {
-    sim.crashState = { ...report({ pz: 1500 }), runMs: 12_345 };
+    sim.crashState = { ...report({ pz: 1500 }), runMs: 12_345, after: AFTER };
     director.afterStep(1000, ctx({ ownSeats: [0, 1, 3], ownOccupants: [1, 4, 6] }));
     const seed = ejectSeed(SEED, 1, 12_345);
     expect(sim.log[0]).toBe(`eject 1500 ${seed} [0,1,3]`);
@@ -125,7 +137,7 @@ describe('own crash', () => {
   });
 
   it('only once per run (the crash stays set in the snapshot)', () => {
-    sim.crashState = { ...report(), runMs: 5000 };
+    sim.crashState = { ...report(), runMs: 5000, after: AFTER };
     director.afterStep(0, ctx());
     director.afterStep(16, ctx());
     expect(sim.log.filter((l) => l.startsWith('eject'))).toHaveLength(1);
@@ -133,14 +145,14 @@ describe('own crash', () => {
   });
 
   it('opens the crash menu CRASH_MENU_DELAY_MS later, while the run goes on', () => {
-    sim.crashState = { ...report(), runMs: 5000 };
+    sim.crashState = { ...report(), runMs: 5000, after: AFTER };
     director.afterStep(0, ctx());
     expect(director.frame(CRASH_MENU_DELAY_MS - 1, 5000, ctx())).toBe('none');
     expect(director.frame(CRASH_MENU_DELAY_MS, 5000, ctx())).toBe('openMenu');
   });
 
   it('solo: seat 0 with the run traffic seed, nothing sent, the result after RESULTS_DELAY_MS', () => {
-    sim.crashState = { ...report({ pz: 820 }), runMs: 30_000 };
+    sim.crashState = { ...report({ pz: 820 }), runMs: 30_000, after: AFTER };
     director.afterStep(0, ctx({ solo: true, you: 0, net: null, events: null }));
     expect(sim.log[0]).toBe(`eject 820 ${ejectSeed(SEED, 0, 30_000)} [0]`);
     expect(sent).toEqual([]);
@@ -157,7 +169,7 @@ describe('own crash', () => {
 
   it('claims what we hit (paced), and a claim of the crash step goes out before the crash', () => {
     sim.hits = [{ id: 31, state: body() }];
-    sim.crashState = { ...report(), runMs: 7000 };
+    sim.crashState = { ...report(), runMs: 7000, after: AFTER };
     director.afterStep(0, ctx(), 7000);
     expect(sent).toEqual(['claim 31 7000', 'crash 7000 900']);
   });
@@ -167,7 +179,7 @@ describe('own crash', () => {
     director.afterStep(0, ctx(), 6000);
     expect(sent).toHaveLength(4); // paced at CLAIM_SEND_PER_SECOND
     sim.hits = [{ id: 7, state: body() }];
-    sim.crashState = { ...report(), runMs: 6016 };
+    sim.crashState = { ...report(), runMs: 6016, after: AFTER };
     director.afterStep(16, ctx(), 6016);
     expect(sent).toEqual([
       'claim 1 6000', 'claim 2 6000', 'claim 3 6000', 'claim 4 6000', 'claim 5 6000', 'claim 6 6000', 'claim 7 6016', 'crash 6016 900',
@@ -181,12 +193,37 @@ describe('own crash', () => {
   });
 
   it('our own crash event from the room spawns nothing more', () => {
-    sim.crashState = { ...report(), runMs: 5000 };
+    sim.crashState = { ...report(), runMs: 5000, after: AFTER };
     director.afterStep(0, ctx());
     pushCrash(1, 5000, [1], [0]);
     director.frame(16, 5100, ctx());
     expect(sim.log.filter((l) => l.startsWith('eject'))).toHaveLength(1);
     expect(director.wrecks.hasPlayer(1)).toBe(false);
+  });
+});
+
+describe('the motion after the impact', () => {
+  const after: BodyMotion = { vx: 1, vy: 0, vz: 20, wy: 3 };
+
+  it('goes out with our crash', () => {
+    sim.crashState = { ...report(), runMs: 5000, after };
+    director.afterStep(0, ctx());
+    expect(reportedAfter).toEqual(after);
+  });
+
+  it('carries the ghost wreck of a remote crash (head-on: without it the wreck stops at once)', () => {
+    const rest = (a?: BodyMotion): number => {
+      const c = crashes.push(5000)!;
+      copyCrashEvent({ car: 0, at: 0, runMs: 5000, seed: 99, state: report(), after: a, occupants: [0], seats: [0] }, c);
+      director.frame(500, 5000, ctx());
+      const out = newWorldPose();
+      director.wrecks.playerPose(0, 15_000, 10_000, (s, t, h, o) => ghostWreckPose(s, t, null, o, h), out);
+      director.resetRun();
+      return out.pz - 900;
+    };
+    expect(rest(after)).toBeGreaterThan(10);
+    expect(rest()).toBeLessThan(3);
+    expect(rest(after)).toBeGreaterThan(10); // pooled records: the one without it left nothing behind
   });
 });
 
@@ -218,7 +255,7 @@ describe('remote crashes on the timeline', () => {
   });
 
   it('crashed driver rides, then the host crashes: the ragdoll camera and the crash menu again', () => {
-    sim.crashState = { ...report(), runMs: 5000 };
+    sim.crashState = { ...report(), runMs: 5000, after: AFTER };
     director.afterStep(0, ctx({ you: 1 }));
     director.frame(CRASH_MENU_DELAY_MS, 5100, ctx({ you: 1 }));
     director.leaveCamera(); // rides with driver 4 in seat 2
@@ -242,6 +279,52 @@ describe('remote crashes on the timeline', () => {
   });
 });
 
+describe('joining or reloading in the middle of a run', () => {
+  it('a crash from before we came leaves its wreck, but throws nobody and makes no noise', () => {
+    pushCrash(0, 20_000, [0, 1], [0, 1], true);
+    director.frame(500, 20_010, ctx()); // however short ago: a viewer's timeline starts seconds behind the present
+    expect(sim.log.filter((l) => l.startsWith('eject'))).toEqual([]);
+    expect(feedback).toEqual([]);
+    expect(director.flow.phase).toBe('none'); // we rode in it before the reload: no crash camera now
+    expect(director.wrecks.hasPlayer(0)).toBe(true);
+  });
+
+  it('a crash we hear of late, though we were there, still throws everybody (and us, riding in it)', () => {
+    pushCrash(0, 20_000, [0, 1], [0, 1]); // the driver's link was down when they crashed: it came 6 s later
+    director.frame(500, 26_000, ctx());
+    expect(sim.log.filter((l) => l.startsWith('eject'))).toHaveLength(1);
+    expect(director.flow.crashed).toBe(true);
+    expect(director.wrecks.hasPlayer(0)).toBe(true);
+  });
+
+  it('our own wreck of before the reload is there too', () => {
+    for (const past of [true, false]) { // told by the room, or only now by us (the crash went out after the reload)
+      pushCrash(1, 20_000, [1], [0], past);
+      director.frame(500, 20_010, ctx());
+      expect(director.wrecks.hasPlayer(1)).toBe(true);
+      expect(sim.log.filter((l) => l.startsWith('eject'))).toEqual([]);
+      director.resetRun();
+    }
+  });
+
+  it('our own crash, told again after a reconnect, changes nothing', () => {
+    sim.crashState = { ...report(), runMs: 20_000, after: AFTER };
+    director.afterStep(0, ctx());
+    pushCrash(1, 20_000, [1], [0], true);
+    director.frame(500, 60_000, ctx());
+    expect(director.wrecks.hasPlayer(1)).toBe(false);
+  });
+
+  it('a car we hit before the reload is a wreck, though this simulation never saw the hit', () => {
+    const cars: TrafficCar[] = [];
+    carsInRange(SEED, 20, 700, 1500, cars);
+    pushClaim(cars[0].id, 1, 20_000);
+    director.frame(500, 60_000, ctx());
+    expect(sim.log).toContain(`applyClaim ${cars[0].id}`);
+    expect(director.wrecks.trafficAt(0).own).toBe(false); // so it is drawn while we drive
+  });
+});
+
 describe('claims by others', () => {
   it('apply on the timeline: schedule, hidden id and a ghost wreck with the scheduled model', () => {
     const cars: TrafficCar[] = [];
@@ -260,6 +343,7 @@ describe('claims by others', () => {
   });
 
   it('our own accepted claim becomes a ghost too (for when we watch), without releasing our physics wreck', () => {
+    sim.offSchedule.add(4242); // we hit it
     pushClaim(4242, 1, 10_000); // by us (you = 1)
     director.frame(0, 10_000, ctx({ you: 1 }));
     expect(sim.log).toEqual([]); // no applyClaim: it would release the wreck we simulate
@@ -270,14 +354,14 @@ describe('claims by others', () => {
 
 describe('a new run', () => {
   it('reset forgets the crash, the wrecks, the claims and the followed ragdoll', () => {
-    sim.crashState = { ...report(), runMs: 5000 };
+    sim.crashState = { ...report(), runMs: 5000, after: AFTER };
     director.afterStep(0, ctx());
     director.frame(16, 5000, ctx());
     sim.log.length = 0;
     director.resetRun();
     expect(director.flow.crashed).toBe(false);
     expect(sim.log).toContain('follow -1');
-    sim.crashState = { ...report(), runMs: 9000 };
+    sim.crashState = { ...report(), runMs: 9000, after: AFTER };
     director.afterStep(100, ctx());
     expect(sim.log.filter((l) => l.startsWith('eject'))).toHaveLength(1);
   });

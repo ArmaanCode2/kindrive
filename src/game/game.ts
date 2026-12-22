@@ -188,7 +188,8 @@ export class Game {
   private readonly ownSeats: number[] = [0];
   private readonly ownOccupants: number[] = [0];
   private readonly roadY = (z: number): number => this.sim.road.elevation(z);
-  private readonly wreckModel: WreckModel = (s, t, rest, out) => ghostWreckPose(s, t, this.roadY, out, rest);
+  private readonly roadX = (z: number): number => this.sim.road.lateral(z);
+  private readonly wreckModel: WreckModel = (s, t, rest, out, model) => ghostWreckPose(s, t, this.roadY, out, rest, this.roadX, model);
   private readonly wreckPose = newWorldPose();
   private readonly ghostPose = newWorldPose();
   private readonly pelvis = { x: 0, y: 0, z: 0 };
@@ -591,6 +592,7 @@ export class Game {
     s.crash = {
       px: p.x, py: p.y, pz: p.z + s.originZ, qx: p.qx, qy: p.qy, qz: p.qz, qw: p.qw,
       vx: v.x, vy: v.y, vz: v.z, wx: w.x, wy: w.y, wz: w.z, dx: fx, dy: fy, dz: fz, runMs: Math.round(s.runTime * 1000),
+      after: { vx: v.x, vy: v.y, vz: v.z, wy: w.y },
     };
     return true;
   }

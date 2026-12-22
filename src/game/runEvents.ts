@@ -4,7 +4,7 @@
 // the horn queue (timeline.ts) nothing is dropped for being late: a claim must always reach the schedule and
 // a late crash still leaves a wreck. Fixed capacity, pooled records, sorted by run time; no allocation after
 // construction. Also the outgoing claim pacing (the room drops more than 5 claims a second per socket).
-import { isBodyState, MAX_CLAIMS_PER_RUN, MAX_TRAFFIC_ID, PASSENGER_SEATS, type BodyState, type CrashReport } from '../net/protocol';
+import { isBodyState, MAX_CLAIMS_PER_RUN, MAX_TRAFFIC_ID, PASSENGER_SEATS, type BodyMotion, type BodyState, type CrashReport } from '../net/protocol';
 
 const SEATS = PASSENGER_SEATS + 1;
 
@@ -17,6 +17,11 @@ export interface CrashEventRecord extends Timed {
   at: number;
   seed: number;
   state: CrashReport;
+  /** Motion after the impact; only valid with `hasAfter`. */
+  after: BodyMotion;
+  hasAfter: boolean;
+  /** It happened before this page came into the run (the room tells it again): only the wreck is left of it. */
+  past: boolean;
   /** Occupants (player ids, driver first) and their seats; `count` are valid. */
   occupants: number[];
   seats: number[];
@@ -48,15 +53,19 @@ export function copyCrashReport(from: CrashReport, to: CrashReport): void {
   to.dx = from.dx; to.dy = from.dy; to.dz = from.dz;
 }
 
+export function copyBodyMotion(from: BodyMotion, to: BodyMotion): void {
+  to.vx = from.vx; to.vy = from.vy; to.vz = from.vz; to.wy = from.wy;
+}
+
 export const newCrashEvent = (): CrashEventRecord => ({
-  runMs: 0, car: -1, at: 0, seed: 0, state: newCrashReport(),
+  runMs: 0, car: -1, at: 0, seed: 0, state: newCrashReport(), after: { vx: 0, vy: 0, vz: 0, wy: 0 }, hasAfter: false, past: false,
   occupants: new Array<number>(SEATS).fill(-1), seats: new Array<number>(SEATS).fill(-1), count: 0,
 });
 
 export const newClaimEvent = (): ClaimEventRecord => ({ runMs: 0, id: -1, by: -1, at: 0, state: newBodyState() });
 
 export function copyCrashEvent(
-  msg: { car: number; at: number; runMs: number; seed: number; state: CrashReport; occupants: readonly number[]; seats: readonly number[] },
+  msg: { car: number; at: number; runMs: number; seed: number; state: CrashReport; after?: BodyMotion; occupants: readonly number[]; seats: readonly number[] },
   out: CrashEventRecord,
 ): void {
   out.car = msg.car;
@@ -64,6 +73,9 @@ export function copyCrashEvent(
   out.runMs = msg.runMs;
   out.seed = msg.seed;
   copyCrashReport(msg.state, out.state);
+  out.past = false;
+  out.hasAfter = msg.after !== undefined;
+  if (msg.after) copyBodyMotion(msg.after, out.after);
   const n = Math.min(SEATS, msg.occupants.length, msg.seats.length);
   for (let i = 0; i < n; i++) {
     out.occupants[i] = msg.occupants[i];

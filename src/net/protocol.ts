@@ -208,9 +208,10 @@ export type ClientMessage =
   /**
    * P4: the driver's own car crashed (hard crash: everyone in it is ejected). Accepted once per run from a
    * driver whose status is driving or paused, at or after run time 0. The driver goes out; the car's
-   * passengers become spectators; everyone gets a `crash` event.
+   * passengers become spectators; everyone gets a `crash` event. `after`: how the car moved on right after the
+   * impact (absent when not known), for the wreck on the other screens.
    */
-  | { t: 'crash'; runMs: number; state: CrashReport }
+  | { t: 'crash'; runMs: number; state: CrashReport; after?: BodyMotion }
   /**
    * P4: the sender's car hit scheduled traffic car `id` (from the traffic schedule). The first claim the
    * room receives for an id in a run wins; later ones are ignored. Everyone gets a `claim` event: the
@@ -245,8 +246,10 @@ export type ServerMessage =
    * P4: driver `car` crashed at run time `runMs`. `seed` (u32, from the room) seeds every occupant's launch
    * (see src/game/eject.ts) so all clients start the ragdolls identically. `occupants`: player ids in the
    * car at the crash, driver first, then passengers in seat order (`seats[i]` is occupant i's seat).
+   * `after`: the reporter's, left out by the room when it cannot be. Whoever joins or reloads during a run
+   * gets this run's crash and claim events again, right after the welcome.
    */
-  | { t: 'event'; kind: 'crash'; car: number; at: number; runMs: number; state: CrashReport; seed: number;
+  | { t: 'event'; kind: 'crash'; car: number; at: number; runMs: number; state: CrashReport; after?: BodyMotion; seed: number;
       occupants: number[]; seats: number[] }
   /** P4: traffic car `id` was claimed by player `by` (the first claim for it this run). */
   | { t: 'event'; kind: 'claim'; id: number; by: number; at: number; runMs: number; state: BodyState };
@@ -342,6 +345,23 @@ export interface BodyState {
 /** A crash: the car's state just before the impact, and the unit impact direction (car toward obstacle). */
 export interface CrashReport extends BodyState {
   dx: number; dy: number; dz: number;
+}
+
+/** How a car moves right after an impact: velocity (m/s) and yaw rate (rad/s). */
+export interface BodyMotion {
+  vx: number; vy: number; vz: number;
+  wy: number;
+}
+
+export function isBodyMotion(v: unknown): v is BodyMotion {
+  if (typeof v !== 'object' || v === null) return false;
+  const o = v as Record<string, unknown>;
+  const n = (k: string, lim: number) => typeof o[k] === 'number' && Number.isFinite(o[k]) && Math.abs(o[k] as number) <= lim;
+  return n('vx', MAX_REPORTED_SPEED) && n('vy', MAX_REPORTED_SPEED) && n('vz', MAX_REPORTED_SPEED) && n('wy', MAX_REPORTED_SPIN);
+}
+
+export function pickBodyMotion(v: BodyMotion): BodyMotion {
+  return { vx: v.vx, vy: v.vy, vz: v.vz, wy: v.wy };
 }
 
 /** Whether a value is a well-formed BodyState within the protocol's bounds (used by server and client). */

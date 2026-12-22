@@ -2,7 +2,7 @@
 // screens that don't simulate it. The car coasts from a known state (the crash event's, or the claim's)
 // with a closed-form model, so any playback time gives the same pose without integrating per frame:
 // - horizontal slide along the start velocity, slowed by friction plus drag (dv/dt = -A - k v), which
-//   reaches exact rest at a finite time;
+//   reaches exact rest at a finite time; at a barrier (median or guardrail) it goes on along it;
 // - yaw spin about world +Y slowing the same way; tilt (roll and pitch) eases back upright over
 //   WRECK_SETTLE_S, keeping the heading, so the car ends on its wheels;
 // - height: a ballistic fall from the start, never below the road plus the car's rest height (a start
@@ -12,14 +12,19 @@
 // GhostWreckView draws them faded: one instanced mesh per traffic model plus one for player cars, so
 // each kind present costs one draw call (none when there are no ghost wrecks).
 import * as THREE from 'three';
-import type { BodyState, CrashReport } from '../net/protocol';
+import type { BodyMotion, BodyState, CrashReport } from '../net/protocol';
 import { MODELS } from '../traffic/conveyor';
 import { PALETTE } from '../traffic/trafficRenderer';
+import { BARRIER_WALLS } from '../world/chunkGeometry';
+import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { buildCarBody, buildWheel, merge, SHAPES, wheelPositions } from './carModel';
 
-/** Sliding friction (m/s^2) and drag (1/s) of a wreck: ~100 km/h slides ~30 m in ~3 s. */
-export const WRECK_SLIDE_FRICTION = 4;
-export const WRECK_SLIDE_DRAG = 0.5;
+/**
+ * Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to 68 simulated player wrecks (wheels locked: 10-12
+ * m/s^2 at any speed) and 92 hit traffic cars (a little less): ~100 km/h slides ~40 m in ~3 s.
+ */
+export const WRECK_SLIDE_FRICTION = 8;
+export const WRECK_SLIDE_DRAG = 0.1;
 /** Same for the yaw spin (rad/s^2, 1/s). */
 export const WRECK_SPIN_FRICTION = 2.5;
 export const WRECK_SPIN_DRAG = 0.8;
@@ -34,6 +39,21 @@ const GRAVITY = 9.81;
 export const PLAYER_REST_HEIGHT = 0.57;
 /** Traffic physics boxes ride this far above the road (RIDE_HEIGHT in trafficPhysics.ts). */
 const TRAFFIC_RIDE_HEIGHT = 0.08;
+
+/** Road-facing faces of the median and of the guardrails, metres from the median's centre line (their colliders). */
+const MEDIAN_FACE = BARRIER_WALLS[0].halfWidth;
+const RAIL_FACE = BARRIER_WALLS[2].offset - BARRIER_WALLS[2].halfWidth;
+/** Size of a player car, as MODELS has it for traffic. */
+const PLAYER_BOX = { width: 2 * CAR_DIMENSIONS.halfWidth, height: 0.72, length: 2 * CAR_DIMENSIONS.halfLength };
+
+/** How far a box turned by q reaches from its centre across a road of sideways slope `slope`, metres along x. */
+function reachAcross(box: { width: number; height: number; length: number }, qx: number, qy: number, qz: number, qw: number, slope: number): number {
+  // Its axes along the road's normal (1, 0, -slope) / |..|; dividing by the normal's x part once more gives x.
+  const w = 1 - 2 * (qy * qy + qz * qz) - slope * 2 * (qx * qz - qw * qy);
+  const h = 2 * (qx * qy - qw * qz) - slope * 2 * (qy * qz + qw * qx);
+  const l = 2 * (qx * qz + qw * qy) - slope * (1 - 2 * (qx * qx + qy * qy));
+  return (Math.abs(w) * box.width + Math.abs(h) * box.height + Math.abs(l) * box.length) / 2;
+}
 
 /** A traffic car's physics box centre above the road at rest: where drawTraffic puts the model's wheels on the road. */
 export function trafficRestHeight(model: number): number {
@@ -81,18 +101,21 @@ export function ghostWreckRestTime(state: BodyState): number {
  * The wreck's state `tSeconds` after `state` (t < 0 counts as 0). `roadY(z)` is the road surface height
  * at world z (null: flat, at the start's rest height below the start). `restHeight`: the body origin's
  * height above the road when resting on its wheels (PLAYER_REST_HEIGHT, or trafficRestHeight(model)).
+ * `roadX(z)`: x of the median's centre line; with it the whole car (`model`: traffic model, -1 a player car)
+ * stays between the barriers of its carriageway, however it turns.
  * Writes position, rotation, velocity and spin into `out` and returns it.
  */
 export function ghostWreckPose(
   state: BodyState, tSeconds: number, roadY: ((z: number) => number) | null | undefined, out: BodyState,
-  restHeight = PLAYER_REST_HEIGHT,
+  restHeight = PLAYER_REST_HEIGHT, roadX: ((z: number) => number) | null = null, model = -1,
 ): BodyState {
   const t = tSeconds > 0 && Number.isFinite(tSeconds) ? tSeconds : 0;
   // Horizontal slide along the start direction.
   const s0 = Math.hypot(state.vx, state.vz);
   const ux = s0 > 1e-9 ? state.vx / s0 : 0, uz = s0 > 1e-9 ? state.vz / s0 : 0;
   decayAt(s0, WRECK_SLIDE_FRICTION, WRECK_SLIDE_DRAG, t);
-  const px = state.px + ux * decay.d, pz = state.pz + uz * decay.d;
+  let px = state.px + ux * decay.d;
+  const pz = state.pz + uz * decay.d;
   const speed = decay.s;
 
   // Yaw spin about world +Y.
@@ -145,6 +168,25 @@ export function ghostWreckPose(
     qx = nx; qy = ny; qz = nz; qw = nw;
   }
 
+  if (roadX) {
+    // Between the barriers of the side it started on. How far it was into one at the start (a crash pose touches
+    // it, or lies beyond) it may stay: no jump back.
+    const box = MODELS[model] ?? PLAYER_BOX;
+    const n0 = Math.hypot(state.qx, state.qy, state.qz, state.qw) || 1;
+    const slope0 = (roadX(state.pz + 1) - roadX(state.pz - 1)) / 2, slope = (roadX(pz + 1) - roadX(pz - 1)) / 2;
+    const reach0 = reachAcross(box, state.qx / n0, state.qy / n0, state.qz / n0, state.qw / n0, slope0);
+    const reach = reachAcross(box, qx, qy, qz, qw, slope);
+    const wide0 = Math.hypot(1, slope0), wide = Math.hypot(1, slope);
+    let start = state.px - roadX(state.pz);
+    const side = start < 0 ? -1 : 1;
+    start *= side;
+    const inner = MEDIAN_FACE * wide + reach - Math.max(0, MEDIAN_FACE * wide0 + reach0 - start);
+    const outer = RAIL_FACE * wide - reach + Math.max(0, start - (RAIL_FACE * wide0 - reach0));
+    const centre = roadX(pz);
+    const off = (px - centre) * side;
+    px = centre + side * (off < inner ? inner : off > outer ? outer : off);
+  }
+
   out.px = px;
   out.py = airborne ? yb : floor;
   out.pz = pz;
@@ -159,13 +201,19 @@ export function ghostWreckPose(
 }
 
 /**
- * The state a crashed car's ghost coasts from: the crash report's pre-impact state with the velocity
- * into the obstacle taken out (a small bounce back) and some of the slide along it scraped off. Pose
- * and spin are kept. Writes a plain BodyState into `out` (no impact direction).
+ * The state a crashed car's ghost coasts from: the crash report's pose with the motion after the impact
+ * (`after`) when the crash came with it. Without it an estimate: the pre-impact velocity with the part into the
+ * obstacle taken out (a small bounce back) and some of the slide along it scraped off, spin kept (right for a
+ * wall, far off for a car that drives on). Writes a plain BodyState into `out` (no impact direction).
  */
-export function crashWreckStart(crash: CrashReport, out: BodyState): BodyState {
+export function crashWreckStart(crash: CrashReport, out: BodyState, after: BodyMotion | null = null): BodyState {
   out.px = crash.px; out.py = crash.py; out.pz = crash.pz;
   out.qx = crash.qx; out.qy = crash.qy; out.qz = crash.qz; out.qw = crash.qw;
+  if (after) {
+    out.vx = after.vx; out.vy = after.vy; out.vz = after.vz;
+    out.wx = 0; out.wy = after.wy; out.wz = 0;
+    return out;
+  }
   out.wx = crash.wx; out.wy = crash.wy; out.wz = crash.wz;
   let vx = crash.vx, vy = crash.vy, vz = crash.vz;
   const dl = Math.hypot(crash.dx, crash.dy, crash.dz);
