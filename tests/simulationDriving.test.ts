@@ -5,6 +5,8 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { fillCarState } from '../src/game/carState';
 import { BODY_ORIGIN_HEIGHT, Simulation, type SimInput } from '../src/game/simulation';
 import { newCarStateRecord } from '../src/net/index';
+import { fillRemoteWheels } from '../src/render/playerCarView';
+import { FULL_LOCK, shownSteer, steerLock } from '../src/vehicle/handling';
 import { initPhysics } from '../src/physics/physics';
 import { CARS } from '../src/vehicle/cars';
 import { ROAD } from '../src/world/road';
@@ -53,6 +55,25 @@ describe('the car is put somewhere at speed', () => {
     sim.dispose();
   });
 
+  it('the connection drops for a moment while the car keeps driving: gear and speed stay as they are', () => {
+    const sim = started();
+    sim.car.drivetrain.manual = true;
+    placed(sim, 25);
+    const input = idle({ throttle: 1, shift: -1 });
+    steps(sim, 40, input);
+    const gear = sim.snapshot.gear, settled = started();
+    placed(settled, sim.car.speed);
+    expect(gear).not.toBe(settled.snapshot.gear); // (not the gear it would pick by itself)
+    sim.setPaused(true);
+    steps(sim, 6, input);
+    const v = sim.car.speed;
+    sim.setPaused(false, 6 / 60 + 0.03);
+    expect(sim.car.drivetrain.gear).toBe(gear);
+    expect(sim.car.speed).toBe(v);
+    sim.dispose();
+    settled.dispose();
+  });
+
   it('a new run after a wreck: first gear, idling, wheels free', () => {
     const sim = started();
     placed(sim, 40);
@@ -74,7 +95,16 @@ describe('the choice of car', () => {
     expect(sim.car.spec.id).toBe('sedan');
     sim.restartRun(6, 0);
     expect(sim.car.spec.id).toBe('sports');
-    placed(sim, 30); // (a reload in the middle of a run starts it first, then puts the car back)
+    sim.dispose();
+  });
+
+  it('a reload in the middle of a run brings back the car of that run, the new choice comes with the next one', () => {
+    const sim = started();
+    sim.chooseCar('sports');
+    sim.restartRun(5, 0, 'hatchback');
+    placed(sim, 30);
+    expect(sim.car.spec.id).toBe('hatchback');
+    sim.restartRun(6, 0);
     expect(sim.car.spec.id).toBe('sports');
     sim.dispose();
   });
@@ -103,10 +133,37 @@ describe('what others see', () => {
     const rec = newCarStateRecord();
     steps(sim, 40, idle({ throttle: 0.5, steer: 1 }));
     fillCarState(sim.snapshot, 0, rec);
-    expect(rec.steer).toBeGreaterThan(0.1);
-    expect(rec.steer).toBeLessThanOrEqual(1);
+    expect(rec.steer * FULL_LOCK).toBeGreaterThan(0.05);
+    expect(rec.steer * FULL_LOCK).toBeLessThan(0.95 * steerLock(sim.snapshot.speed));
     expect(sim.snapshot.wheels[0].steer).toBeCloseTo(sim.car.steerAngle, 9);
     expect(sim.snapshot.wheels[2].steer).toBe(0);
+    sim.dispose();
+  });
+
+  it('friends draw the front wheels where they really are, all through a handbrake turn', () => {
+    const sim = started();
+    placed(sim, 22);
+    const rec = newCarStateRecord(), wheels = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 }));
+    let widest = 0;
+    for (let i = 0; i < 90; i++) {
+      steps(sim, 1, idle({ steer: i < 45 ? 1 : 0, handbrake: i < 45 }));
+      fillCarState(sim.snapshot, 0, rec);
+      fillRemoteWheels(wheels, rec.steer, sim.snapshot.speed, 1 / 60);
+      expect(wheels[0].steer).toBeCloseTo(sim.car.steerAngle, 6);
+      widest = Math.max(widest, -sim.car.steerAngle);
+    }
+    expect(widest).toBeGreaterThan(0.25); // (countersteer, more than full steering at that speed)
+    sim.dispose();
+  });
+
+  it('the steering wheel in the cockpit follows the front wheels: full turn at the lock for this speed', () => {
+    const sim = started();
+    placed(sim, 45);
+    expect(shownSteer(sim.car.steerAngle, 45)).toBe(0);
+    sim.car.assists.steering = false;
+    steps(sim, 40, idle({ throttle: 0.5, steer: 1 }));
+    expect(shownSteer(sim.car.steerAngle, sim.car.speed)).toBeCloseTo(1, 1);
+    expect(shownSteer(-0.6, 45)).toBe(-1);
     sim.dispose();
   });
 

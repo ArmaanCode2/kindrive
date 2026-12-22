@@ -5,6 +5,9 @@ import type { SpeedUnits } from '../game/settings';
 const MODE_LABEL: Record<string, string> = { cockpit: 'Cockpit', chase: 'Chase', wide: 'Wide' };
 const MPH = 0.621371;
 
+/** The bar at 0 to 100 percent, made once: it moves on most frames. */
+const REVS_SCALE = Array.from({ length: 101 }, (_, r) => `scaleX(${r / 100})`);
+
 export class Hud {
   private readonly panelEl: HTMLDivElement;
   private readonly speedEl: HTMLDivElement;
@@ -61,7 +64,7 @@ export class Hud {
     if (gear === 0 || r === this.revs) return;
     if (r >= 92 !== this.revs >= 92) this.revsEl.className = r >= 92 ? 'red' : '';
     this.revs = r;
-    this.revsEl.style.transform = `scaleX(${r / 100})`;
+    this.revsEl.style.transform = REVS_SCALE[r];
   }
 
   /** Display settings. Takes effect at the next update. */

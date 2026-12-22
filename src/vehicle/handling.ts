@@ -18,7 +18,8 @@ export const ASSISTS_ON: Readonly<Assists> = { abs: true, traction: true, stabil
 /** Reverse is no faster than this, m/s. */
 export const MAX_REVERSE_SPEED = 9;
 
-const FULL_LOCK = (35 * Math.PI) / 180;
+/** The front wheels turn no further than this, whoever turns them. */
+export const FULL_LOCK = (35 * Math.PI) / 180;
 const WHEEL_BASE = 2.72;
 /** The bend a car can take at speed needs this much turning acceleration, m/s2, plus the tyres' own slip. */
 const LOCK_GRIP = 11.5;
@@ -28,6 +29,11 @@ const LOCK_SLIP = 0.125;
 export function steerLock(speed: number): number {
   const v = Math.max(1, Math.abs(speed));
   return Math.min(FULL_LOCK, Math.atan((WHEEL_BASE * LOCK_GRIP) / (v * v)) + LOCK_SLIP);
+}
+
+/** How far the steering wheel in the cockpit is turned (-1..1) with the front wheels at `angle`. */
+export function shownSteer(angle: number, speed: number): number {
+  return Math.max(-1, Math.min(1, angle / steerLock(speed)));
 }
 
 /** Steering help: most angle between the front wheels and where the front of the car goes. Wide open at walking pace. */

@@ -74,10 +74,16 @@ export class Drivetrain {
     this.request = by;
   }
 
+  /** The lowest gear in which the engine runs easily at road speed `v`. */
+  private fitting(v: number): number {
+    let gear = 1;
+    while (gear < this.spec.gears.length && this.revsAt(gear, v) > 0.6 * this.spec.redline) gear++;
+    return gear;
+  }
+
   /** The gear that fits road speed `v`, with nothing under way (a run starts, or the car was put somewhere). */
   settle(v: number): void {
-    this.gear = 1;
-    while (this.gear < this.spec.gears.length && this.revsAt(this.gear, v) > 0.6 * this.spec.redline) this.gear++;
+    this.gear = this.fitting(v);
     this.shifting = this.request = this.demand = 0;
     this.sinceShift = 1;
     this.rpm = Math.max(this.spec.idle, this.revsAt(this.gear, Math.abs(v)));
@@ -85,14 +91,15 @@ export class Drivetrain {
 
   /**
    * One step. `v`: road speed along the car; `wheels`: mean speed of the driven wheels, rad/s; `reverse`: the
-   * player holds S at a standstill. Sets torque, inertia, gear and rpm.
+   * player holds S at a standstill; `speed`: how fast the car moves in any direction (more than `v` when it slides
+   * sideways). Sets torque, inertia, gear and rpm.
    */
-  step(throttle: number, reverse: boolean, v: number, wheels: number, dt: number): void {
+  step(throttle: number, reverse: boolean, v: number, wheels: number, dt: number, speed = Math.abs(v)): void {
     const e = this.spec;
     this.sinceShift += dt;
     if (this.shifting > 0) this.shifting = Math.max(0, this.shifting - dt);
     this.demand = throttle > this.demand ? Math.min(throttle, this.demand + dt / 0.1) : Math.max(throttle, this.demand - dt / KEEP_GEAR);
-    this.choose(reverse, v);
+    this.choose(reverse, v, speed);
     this.request = 0;
 
     const ratio = this.ratio();
@@ -113,7 +120,7 @@ export class Drivetrain {
     this.rpm += (shown - this.rpm) * Math.min(1, dt * 18);
   }
 
-  private choose(reverse: boolean, v: number): void {
+  private choose(reverse: boolean, v: number, speed: number): void {
     const e = this.spec, top = e.gears.length;
     if (reverse) {
       this.gear = -1;
@@ -126,12 +133,16 @@ export class Drivetrain {
       return;
     }
     if (this.manual) {
-      if (v < 1 && this.gear > 1) this.gear = 1; // stopped: ready to start off again
+      if (speed < 1 && this.gear > 1) this.gear = 1; // stopped: ready to start off again
       const want = this.gear + this.request;
-      if (this.request !== 0 && want >= 1 && want <= top && this.revsAt(want, v) <= e.redline * 1.02) this.change(want);
+      const spares = this.request > 0 || this.revsAt(want, v) <= e.redline * 1.02; // up never harms the engine
+      if (this.request !== 0 && want >= 1 && want <= top && spares) this.change(want);
       return;
     }
-    if (this.shifting > 0 || this.sinceShift < SHIFT_GAP) return;
+    if (this.shifting > 0) return;
+    // Far past the redline (a spin is over and the car is straight again at speed): not one by one.
+    if (this.gear < top && this.revsAt(this.gear, v) > 1.1 * e.redline) return this.change(this.fitting(v));
+    if (this.sinceShift < SHIFT_GAP) return;
     // Up at these revs (early when gentle), down when the lower gear would still be well below them.
     const up = e.redline * (0.42 + 0.55 * this.demand);
     if (this.gear < top && this.revsAt(this.gear, v) > up) this.change(this.gear + 1);

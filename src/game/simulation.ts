@@ -62,6 +62,8 @@ const GHOST_MARGIN_LAT = 0.5;
 const RESUME_GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
 /** Braking applied on resume for paused time that was never simulated (hidden tab: no steps run). */
 const MISSED_PAUSE_DECEL = 8;
+/** Less than this is a frame or two of rounding (the connection dropped, the steps ran on), not a hidden tab, s. */
+const MISSED_PAUSE_MIN = 0.1;
 
 export interface SimInput {
   throttle: number;
@@ -204,7 +206,7 @@ export class Simulation {
     } else {
       this.ghostSteps = RESUME_GHOST_STEPS;
       const missed = pausedForSeconds - this.pausedSteps * PHYSICS_DT;
-      if (missed > 0) this.brakeInstantly(MISSED_PAUSE_DECEL * missed);
+      if (missed > MISSED_PAUSE_MIN) this.brakeInstantly(MISSED_PAUSE_DECEL * missed);
       this.detector.reset(); // the braking above is not an impact
     }
     this.updateGhost();
@@ -426,8 +428,11 @@ export class Simulation {
     });
   }
 
-  /** Start a run with a given traffic seed from spawn slot 0..7 (multiplayer: from the server's run). */
-  restartRun(trafficSeed: number, slot: number): void {
+  /**
+   * Start a run with a given traffic seed from spawn slot 0..7 (multiplayer: from the server's run), in the chosen
+   * car, or in `car`: the one this run was driven in before the page was reloaded.
+   */
+  restartRun(trafficSeed: number, slot: number, car: CarId = this.chosenCar): void {
     this.leaveHosting();
     this.traffic.clear();
     this.ragdolls.releaseAll();
@@ -437,7 +442,7 @@ export class Simulation {
     this.colliders.rebase();
     this.colliders.update(START_Z);
     const { pos, rot } = this.startPose(slot);
-    if (this.car.spec.id !== this.chosenCar) this.car.setCar(this.chosenCar);
+    if (this.car.spec.id !== car) this.car.setCar(car);
     this.car.resetTo(pos, rot);
     this.controls.steer = 0;
     this.runTime = 0;

@@ -1,5 +1,5 @@
 // Phase 6: how a crashed car (wheels locked) comes to rest, against the wreck other players draw (ghostWreck.ts).
-// P6=p6wreck npx vitest run --config temp/tools/p6car.config.ts
+// STEER=60 (how gently it is steered into the crash; default 25) P6=p6wreck npx vitest run --config temp/tools/p6car.config.ts
 import { it } from 'vitest';
 import { Simulation } from '../../src/game/simulation';
 import { initPhysics } from '../../src/physics/physics';
@@ -11,7 +11,7 @@ it('wrecks', async () => {
   const rows: string[] = [], errs: number[] = [], decel: number[] = [];
   for (let s = 0; errs.length < 24 && s < 60; s++) {
     sim.restartRun(100 + s * 13, s % 4);
-    const steer = (((s * 7) % 11) - 5) / 25;
+    const steer = (((s * 7) % 11) - 5) / Number(process.env.STEER ?? 25);
     for (let i = 0; i < 60 * 20 && !sim.snapshot.crash; i++) sim.step({ ...idle, throttle: 1, steer: i > 60 * (3 + (s % 9)) ? steer : 0 });
     const c = sim.snapshot.crash; if (!c) continue;
     const rep = { ...c, after: { ...c.after } }, v0 = Math.hypot(c.after.vx, c.after.vz), z0 = sim.worldZ(), x0 = sim.snapshot.carCurr.x;

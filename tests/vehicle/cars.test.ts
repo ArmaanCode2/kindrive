@@ -86,7 +86,8 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
     t.done();
   });
 
-  it.each([130, 150, 180])('a keyboard lane change at %i km/h ends straight, one or two lanes over', (kmh) => {
+  // (The hatchback tops out at 191 km/h.)
+  it.each(id === 'hatchback' ? [130, 150, 180] : [130, 150, 180, 200])('a keyboard lane change at %i km/h ends straight, one or two lanes over', (kmh) => {
     const t = new Track(id).at(kmh);
     const x = t.x;
     let slide = 0, turned = 0;
@@ -111,9 +112,9 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
     t.done();
   });
 
-  it('full steering held at 150 km/h, on and off the throttle: it slides wide, it does not spin', () => {
+  it.each([60, 100, 150, 185])('full steering held at %i km/h, on and off the throttle: it slides wide, it does not spin', (kmh) => {
     for (const throttle of [1, 0]) {
-      const t = new Track(id).at(150);
+      const t = new Track(id).at(kmh);
       let slide = 0;
       t.keys({ throttle, steer: 1 }, 4, () => { slide = Math.max(slide, t.slide); });
       expect(slide).toBeLessThan(0.2);
@@ -198,7 +199,88 @@ describe('assists off', () => {
   });
 });
 
+describe('a car out of control', () => {
+  /** Going this way over the road, pointing along +Z. */
+  const sliding = (t: Track, side: number, ahead: number, turning = 0) => {
+    t.car.body.setLinvel({ x: side, y: 0, z: ahead }, true);
+    t.car.body.setAngvel({ x: 0, y: turning, z: 0 }, true);
+    t.car.syncWheels();
+  };
+
+  it('the steering help never turns the wheels past their stop, and lets go smoothly as the car stops', () => {
+    for (const ahead of [12, 6, 3.5]) for (const side of [15, -15]) {
+      const t = new Track();
+      t.car.assists.stability = false;
+      sliding(t, side, ahead);
+      t.keys({}, DT);
+      let last = t.car.steerAngle, jump = 0;
+      t.keys({}, 3, () => {
+        expect(Math.abs(t.car.steerAngle)).toBeLessThanOrEqual((35 * Math.PI) / 180 + 1e-9);
+        jump = Math.max(jump, Math.abs(t.car.steerAngle - last));
+        last = t.car.steerAngle;
+      });
+      expect(jump).toBeLessThan(0.15);
+      t.done();
+    }
+  });
+
+  it('S brakes while the car slides sideways at speed; it reverses only once it is slow', () => {
+    const t = new Track('sedan', false);
+    sliding(t, 30, 0.5);
+    let reversed = false;
+    t.keys({ brake: 1 }, 1, () => { reversed ||= t.car.drivetrain.gear < 0; });
+    expect(reversed).toBe(false);
+    t.keys({ brake: 1 }, 6);
+    expect(t.car.speed).toBeLessThan(-3);
+    t.done();
+  });
+
+  it('by hand: sideways at speed it keeps its gear, so it can drive on when it is straight again', () => {
+    const t = new Track('sedan', false);
+    t.car.drivetrain.manual = true;
+    t.at(140);
+    const gear = t.car.drivetrain.gear;
+    expect(gear).toBeGreaterThan(2);
+    t.car.body.setLinvel({ x: 38, y: 0, z: 0.2 }, true); // (sideways from one moment to the next)
+    t.keys({}, 0.2);
+    expect(t.car.drivetrain.gear).toBe(gear);
+    t.done();
+  });
+
+  it.each(CAR_IDS)('%s at rest with only two wheels on the road: it does not shake', (id) => {
+    for (const end of [1, -1]) {
+      const t = new Track(id);
+      // The other end lies on a smooth block, like a nose on a barrier.
+      t.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(3, 0.2, 0.4).setTranslation(0, 0.55, end * 2).setFriction(0).setCollisionGroups(groups(GROUP.WORLD, 0xffff)));
+      const a = -end * 0.25;
+      t.car.body.setTranslation({ x: 0, y: 1.1, z: 0 }, true);
+      t.car.body.setRotation({ x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) }, true);
+      t.keys({}, 3);
+      expect(t.car.wheels.filter((w) => w.load > 0)).toHaveLength(2);
+      t.car.body.setLinvel({ x: 0.1, y: 0, z: 0 }, true);
+      t.keys({}, 0.5);
+      let most = 0;
+      t.keys({}, 1, () => { most = Math.max(most, Math.abs(t.v.x)); });
+      expect(most).toBeLessThan(0.005);
+      t.done();
+    }
+  });
+});
+
 describe('the ground rules', () => {
+  it.each(CAR_IDS)('%s: a small push sideways or along dies out, it never swings back', (id) => {
+    for (const [x, z] of [[0.3, 0], [0, 0.3], [0.2, -0.2]]) {
+      const t = new Track(id);
+      t.keys({}, 2);
+      t.car.body.setLinvel({ x, y: 0, z }, true);
+      let back = 0;
+      t.keys({}, 1, () => { back = Math.max(back, -Math.sign(x) * t.v.x, -Math.sign(z) * t.v.z); });
+      expect(back).toBeLessThan(0.05);
+      expect(Math.hypot(t.v.x, t.v.z)).toBeLessThan(0.005);
+      t.done();
+    }
+  });
+
   it('the suspension\'s own grip is off: on perfect ice nothing slows a car that slides sideways', () => {
     const t = new Track();
     t.car.roadGrip = 0;
@@ -222,6 +304,22 @@ describe('the ground rules', () => {
     expect(Math.hypot(t.z - z, t.x - x)).toBeLessThan(0.1);
     expect(v).toBeLessThan(0.01);
     t.done();
+  });
+
+  it.each(CAR_IDS)('%s stands still across and aslant on an 8 degree slope', (id) => {
+    const slope = (8 * Math.PI) / 180, s = Math.sin(slope / 2), c = Math.cos(slope / 2);
+    for (const heading of [Math.PI / 2, Math.PI / 4, Math.PI]) {
+      const t = new Track(id, true, slope);
+      const hs = Math.sin(heading / 2), hc = Math.cos(heading / 2); // slope x heading
+      t.car.body.setRotation({ x: -s * hc, y: c * hs, z: -s * hs, w: c * hc }, true);
+      t.car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      t.keys({}, 2);
+      const z = t.z, x = t.x;
+      t.keys({}, 20); // (Rapier's own rounding moves a car by 1 to 3 mm a second on such a slope)
+      expect(Math.hypot(t.z - z, t.x - x)).toBeLessThan(0.08);
+      expect(Math.hypot(t.v.x, t.v.z)).toBeLessThan(0.01);
+      t.done();
+    }
   });
 
   it('braking moves weight to the front wheels, a left bend to the right ones', () => {

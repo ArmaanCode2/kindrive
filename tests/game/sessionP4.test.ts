@@ -82,7 +82,12 @@ class FakePlayback implements PlaybackClock {
 class FakeHost implements RunHost {
   readonly snapshot = createSnapshot(new Set());
   readonly log: string[] = [];
-  startRun(seed: number, slot: number): void { this.log.push(`start ${seed} ${slot}`); }
+  /** The car chosen in the settings (null: a host that does not tell, like the bots). */
+  chosen: string | null = null;
+  startRun(seed: number, slot: number, car?: string | null): string | void {
+    this.log.push(`start ${seed} ${slot}${this.chosen ? ` ${car ?? this.chosen}` : ''}`);
+    if (this.chosen) return car ?? this.chosen;
+  }
   setClockFrozen(): void {}
   syncRunTime(): void {}
   setPaused(): void {}
@@ -309,6 +314,27 @@ describe('sending our crash and claims', () => {
     expect(session.driving).toBe(false);
     const crashes = conn.controls.filter((c) => c.t === 'crash');
     expect(crashes).toEqual([{ t: 'crash', runMs: 9_000, state: report({ pz: 1234 }), after: AFTER }]);
+  });
+
+  it('another car chosen, then a reload during the run: the car of this run comes back, the new one with the next run', () => {
+    const reload = (chosen: string) => { host = new FakeHost(); host.chosen = chosen; session = makeSession(); };
+    host.chosen = 'sedan';
+    join(running([player(0), player(1)]));
+    frame();
+    reload('sports');
+    join(running([player(0), player(1)]));
+    frame();
+    reload('sports'); // and once more
+    join(running([player(0), player(1)]));
+    frame();
+    expect(host.log[0]).toBe('start 501 1 sedan');
+    conn.message({ t: 'room', room: running([player(0), player(1)], 2, serverNow + 3000) });
+    frame();
+    expect(host.log.at(-1)).toBe('start 502 1 sports');
+    reload('hatchback');
+    join(running([player(0), player(1)], 2, serverNow));
+    frame();
+    expect(host.log[0]).toBe('start 502 1 sports');
   });
 
   it('the saved crash belongs to its run only: the next run starts as usual', () => {

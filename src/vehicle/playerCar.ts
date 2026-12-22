@@ -9,7 +9,7 @@
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
 import { CARS, DEFAULT_CAR, type CarId, type CarSpec } from './cars';
 import { Drivetrain } from './drivetrain';
-import { ASSISTS_ON, MAX_REVERSE_SPEED, steerLimit, steerLock, type Assists } from './handling';
+import { ASSISTS_ON, FULL_LOCK, MAX_REVERSE_SPEED, steerLimit, steerLock, type Assists } from './handling';
 import { frictionAt, Wheel } from './tyre';
 
 export interface DriveControls {
@@ -72,6 +72,12 @@ const YAW_ROOM = 0.02;
 const SLIDE_ALLOWED = 0.7;
 const SLIDE_ANGLE = 0.4;
 const SLIDE_FADE = 0.25;
+
+/** The steering help fades in between these speeds, m/s. */
+const HELP_FROM = 2;
+const HELP_FULL = 5;
+/** Faster than this sideways the car is spinning, not parking: S brakes then, m/s. */
+const SPINNING = 5;
 
 const WHEEL_RAYS = groups(GROUP.CAR, GROUP.WORLD);
 const UP = { x: 0, y: 1, z: 0 };
@@ -213,17 +219,19 @@ export class PlayerCar {
     // of the car is really going: so in a slide they follow it (that is countersteering).
     const a = CAR_DIMENSIONS.wheelBaseHalf - spec.comZ;
     let steer = locked ? 0 : c.steer * steerLock(forward);
-    if (as.steering && !locked && forward > 3) {
+    if (as.steering && !locked && forward > HELP_FROM) {
       const slide = Math.atan2(lateral + yaw * a, forward), limit = steerLimit(forward, spec.peakSide);
-      steer = Math.min(slide + limit, Math.max(slide - limit, steer));
+      const helped = Math.min(FULL_LOCK, Math.max(-FULL_LOCK, Math.min(slide + limit, Math.max(slide - limit, steer))));
+      steer += (helped - steer) * Math.min(1, (forward - HELP_FROM) / (HELP_FULL - HELP_FROM));
     }
     this.steerAngle = steer;
 
-    // Pedals. S at a standstill means reverse, up to its top speed; rolling backwards well above that it brakes.
+    // Pedals. S at a standstill means reverse, up to its top speed; rolling backwards well above that, or sliding
+    // sideways, it brakes.
     // The gap between the two keeps brake and engine from fighting there.
     let throttle = 0, brake = 0, reverse = false;
     if (!locked) {
-      if (c.brake > 0.05 && forward < 1 && c.throttle < 0.05) {
+      if (c.brake > 0.05 && forward < 1 && c.throttle < 0.05 && Math.abs(lateral) < SPINNING) {
         if (forward < -MAX_REVERSE_SPEED - 1) brake = c.brake;
         else {
           reverse = true;
@@ -241,7 +249,8 @@ export class PlayerCar {
     this.sinceHandbrake = handbrake ? 0 : this.sinceHandbrake + dt;
 
     const wheels = this.wheels, d0 = spec.driven === 'front' ? 0 : 2, d1 = d0 + 1, drive = this.drivetrain;
-    drive.step(throttle, reverse, forward, (wheels[d0].omega + wheels[d1].omega) / 2, dt);
+    const speed = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    drive.step(throttle, reverse, forward, (wheels[d0].omega + wheels[d1].omega) / 2, dt, speed);
     const tie = Math.max(-MAX_LOCK, Math.min(MAX_LOCK, spec.lock * (wheels[d0].omega - wheels[d1].omega)));
 
     vc.updateVehicle(dt, undefined, WHEEL_RAYS);
@@ -302,6 +311,15 @@ export class PlayerCar {
       const bx = n.y * az - n.z * ay, by = n.z * ax - n.x * az, bz = n.x * ay - n.y * ax;
       wh.vx = px * ax + py * ay + pz * az;
       wh.vy = px * bx + py * by + pz * bz;
+      // What a force along either direction has to move there: the car's mass, less because it also turns the car
+      // (r x d, in the car's axes, over its inertia). With the whole mass the tyres would push a slow car past a stop.
+      const J = this.inertia, m = spec.mass;
+      let jx = oy * az - oz * ay, jy = oz * ax - ox * az, jz = ox * ay - oy * ax;
+      let jl = jx * lx + jy * ly + jz * lz, ju = jx * ux + jy * uy + jz * uz, jf = jx * fx + jy * fy + jz * fz;
+      wh.giveX = 1 / (1 + m * ((jl * jl) / J.x + (ju * ju) / J.y + (jf * jf) / J.z));
+      jx = oy * bz - oz * by; jy = oz * bx - ox * bz; jz = ox * by - oy * bx;
+      jl = jx * lx + jy * ly + jz * lz; ju = jx * ux + jy * uy + jz * uz; jf = jx * fx + jy * fy + jz * fz;
+      wh.giveY = 1 / (1 + m * ((jl * jl) / J.x + (ju * ju) / J.y + (jf * jf) / J.z));
       wh.gx = -GRAVITY * ay;
       wh.gy = -GRAVITY * by;
       wh.solve(dt);
@@ -311,7 +329,6 @@ export class PlayerCar {
     }
 
     // Air: drag against the motion, downforce on the axles.
-    const speed = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     const down = spec.downforce * forward * forward;
     rx -= spec.drag * speed * v.x + ux * down; ry -= spec.drag * speed * v.y + uy * down; rz -= spec.drag * speed * v.z + uz * down;
     // Its centre, ahead of the centre of mass by `lead`: torque = (f x lead) x (-u x down) = +l x lead x down.

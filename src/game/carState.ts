@@ -3,7 +3,7 @@
 // filter that keeps a previous run's late frames out of the remote car trackers. All allocation-free.
 import type { CarStateRecord } from '../net/contracts';
 import { CAR_FLAG } from '../net/protocol';
-import { steerLock } from '../vehicle/handling';
+import { FULL_LOCK } from '../vehicle/handling';
 import type { SimSnapshot } from './snapshot';
 
 /** Below this forward speed (m/s) a pressed brake with no throttle means reverse in this car. */
@@ -47,8 +47,8 @@ export function fillCarState(s: SimSnapshot, slot: number, out: CarStateRecord):
   const w = s.angularVelocity;
   out.wx = w.x; out.wy = w.y; out.wz = w.z;
   // The front wheels as they stand (the steering help may turn them less than asked, or against a slide), as a share
-  // of the lock at this speed: the others draw them back from that.
-  out.steer = Math.max(-1, Math.min(1, s.wheels[0].steer / steerLock(s.speed)));
+  // of the furthest they can turn.
+  out.steer = Math.max(-1, Math.min(1, s.wheels[0].steer / FULL_LOCK));
   out.throttle = s.throttle;
   out.brake = s.brake;
 }

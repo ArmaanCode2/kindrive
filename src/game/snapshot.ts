@@ -59,7 +59,7 @@ export interface SimSnapshot {
   /** World-frame angular velocity of the car body, rad/s. */
   angularVelocity: { x: number; y: number; z: number };
   speed: number;
-  /** What the driver steers, smoothed (-1..1, positive = left), for the cockpit wheel. The front wheels: wheels[0].steer. */
+  /** What the driver steers, smoothed (-1..1, positive = left). Where the front wheels stand: wheels[0].steer. */
   steer: number;
   /** Multiplayer: tab hidden or connection lost; the car brakes to a stop. */
   paused: boolean;

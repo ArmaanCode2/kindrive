@@ -55,8 +55,11 @@ import { EventQueue, eventRunMs } from './timeline';
 /** What the session drives: the game's simulation plus the game-level resets of a new run. */
 export interface RunHost {
   readonly snapshot: SimSnapshot;
-  /** sim.restartRun(seed, slot) plus the renderer's resets (chunks, stepper, cameras). */
-  startRun(seed: number, slot: number): void;
+  /**
+   * sim.restartRun(seed, slot) plus the renderer's resets (chunks, stepper, cameras). `car`: this tab drove that car in
+   * this run before a reload (null: the player's choice counts). Returns the car it is, if the host has a choice.
+   */
+  startRun(seed: number, slot: number, car: string | null): string | void;
   setClockFrozen(frozen: boolean): void;
   syncRunTime(seconds: number): void;
   /** On resume, `pausedForSeconds` is how long the pause lasted in real time (see Simulation.setPaused). */
@@ -144,6 +147,8 @@ export const CRASH_CONFIRM_MS = 8000;
 export const CRASH_CONFIRM_MAX_MS = 25_000;
 /** sessionStorage key prefix (plus the room code) of our crash in the current run. */
 export const CRASH_STORE_PREFIX = 'kindrive.crash.';
+/** The same for the car we drive in the current run (P6). */
+const CAR_STORE_PREFIX = 'kindrive.car.';
 
 /** Our own crash in a run, until the room has us out. */
 interface OwnCrash {
@@ -604,6 +609,22 @@ export class MultiplayerSession {
     this.crashSentAt = this.localNow();
   }
 
+  /** The car this tab drives in run `runId`: a reload in the middle of it brings the same one back. */
+  private saveCar(runId: number, car: string): void {
+    try {
+      this.opts.store?.setItem(CAR_STORE_PREFIX + this.opts.code, JSON.stringify({ runId, car }));
+    } catch { /* storage blocked: a reload takes the car chosen last */ }
+  }
+
+  private loadCar(runId: number): string | null {
+    try {
+      const v = JSON.parse(this.opts.store?.getItem(CAR_STORE_PREFIX + this.opts.code) ?? 'null') as { runId?: unknown; car?: unknown } | null;
+      return v?.runId === runId && typeof v.car === 'string' ? v.car : null;
+    } catch {
+      return null;
+    }
+  }
+
   private crashKey(): string {
     return `${CRASH_STORE_PREFIX}${this.opts.code}`;
   }
@@ -692,7 +713,8 @@ export class MultiplayerSession {
     const run = runToStart(this.state, this.appliedRunId);
     // Not a run our car already crashed in (a reload before the room heard of it): no car back.
     if (run && canStart && conn && conn.clock.synced && run.runId !== this.crashedRunId) {
-      host.startRun(run.seed, this.state.you);
+      const car = host.startRun(run.seed, this.state.you, this.loadCar(run.runId));
+      if (car) this.saveCar(run.runId, car);
       this.appliedRunId = run.runId;
       this.schedule.reset();
       this.simPaused = false; // restartRun cleared the simulation's pause

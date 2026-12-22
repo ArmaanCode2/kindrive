@@ -113,4 +113,37 @@ describe('by hand', () => {
     drive(d, 1, 1, () => 12, () => { if (d.torque === 0) without += DT; });
     expect(without).toBeCloseTo(E.shiftTime, 1);
   });
+
+  it('in too low a gear for the speed, up always works', () => {
+    const d = new Drivetrain(E, R);
+    d.manual = true;
+    expect(d.revsAt(2, 36)).toBeGreaterThan(E.redline * 1.02); // first gear at 130 km/h: second is too low as well
+    d.shift(1);
+    drive(d, 1, 1, () => 36);
+    expect(d.gear).toBe(2);
+    d.shift(1);
+    drive(d, 1, 1, () => 36);
+    expect(d.gear).toBe(3);
+  });
+
+  it('back in first only when the car is really slow, not when it slides sideways', () => {
+    const d = new Drivetrain(E, R);
+    d.manual = true;
+    d.settle(38);
+    const g = d.gear;
+    d.step(0, false, 0.3, 0, DT, 38);
+    expect(d.gear).toBe(g);
+    d.step(0, false, 0.3, 0, DT, 0.5);
+    expect(d.gear).toBe(1);
+  });
+});
+
+describe('after a spin', () => {
+  it('the automatic goes straight to the gear that fits when the car is suddenly fast again', () => {
+    const d = new Drivetrain(E, R);
+    drive(d, 1, 0.5, () => 0);
+    expect(d.gear).toBe(1);
+    drive(d, 0.1, 0.5, () => 38);
+    expect(d.revsAt(d.gear, 38)).toBeLessThan(E.redline);
+  });
 });

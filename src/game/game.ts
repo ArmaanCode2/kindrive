@@ -24,6 +24,8 @@
 // hostRagdolls, after the view origin moves) and step only them. When the run on screen ends, the crash
 // scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
+import { CAR_IDS, type CarId } from '../vehicle/cars';
+import { FULL_LOCK, shownSteer } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
 import { InputManager } from '../input/input';
@@ -327,7 +329,10 @@ export class Game {
     const sim = this.sim;
     this.runHost = {
       snapshot: sim.snapshot,
-      startRun: (seed, slot) => this.startRun(seed, slot),
+      startRun: (seed, slot, car) => {
+        this.startRun(seed, slot, CAR_IDS.find((id) => id === car));
+        return sim.car.spec.id;
+      },
       setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
       syncRunTime: (seconds) => sim.syncRunTime(seconds),
       setPaused: (paused, pausedForSeconds) => sim.setPaused(paused, pausedForSeconds),
@@ -415,8 +420,8 @@ export class Game {
   }
 
   /** Start a shared run on a spawn slot (multiplayer): like restartRun, with the room's seed. */
-  startRun(seed: number, slot: number): void {
-    this.sim.restartRun(seed, slot);
+  startRun(seed: number, slot: number, car?: CarId): void {
+    this.sim.restartRun(seed, slot, car);
     this.carView.setBodyColor(slotColor(slot));
     this.afterRestart();
     this.resetCrashScene();
@@ -801,7 +806,7 @@ export class Game {
       this.rot.slerpQuaternions(this.qa, this.qb, a);
       this.vel.set(snap.velocity.x, snap.velocity.y, snap.velocity.z);
       this.focusSpeed = snap.speed;
-      this.focusSteer = snap.steer;
+      this.focusSteer = shownSteer(snap.wheels[0].steer, snap.speed);
       this.focusWorldZ = p1.z + snap.originZ;
       if (localCrash) {
         // Remember where our wreck is: once we watch instead, it is drawn frozen there.
@@ -1046,7 +1051,7 @@ export class Game {
     // Forward speed along the car's +Z axis.
     const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
     this.focusSpeed = p.vx * fx + p.vy * fy + p.vz * fz;
-    this.focusSteer = p.steer;
+    this.focusSteer = shownSteer(p.steer * FULL_LOCK, this.focusSpeed);
     this.focusWorldZ = p.pz;
     return true;
   }

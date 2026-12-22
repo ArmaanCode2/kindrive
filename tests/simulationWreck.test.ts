@@ -19,6 +19,9 @@ describe('a crashed car on the other screens', () => {
     const out = newBodyState();
     for (let s = 0; errors.length < 6 && s < 30; s++) {
       sim.restartRun(100 + s * 13, s % 4);
+      // Steered off the road after a while. Harder than the / 60 this began with: the car of P6 turns less for a small
+      // input, so too few runs ended in a crash. Gentle crashes slide further and are drawn less exactly: median 6.2 m
+      // off at / 60, 2.3 m at / 15, worst 7.4 m at both (STEER=60 in temp/tools/p6wreck.ts).
       const steer = (((s * 7) % 11) - 5) / 15;
       for (let i = 0; i < 60 * 25 && !sim.snapshot.crash; i++) sim.step({ ...idle, throttle: 1, steer: i > 60 * (3 + (s % 9)) ? steer : 0 });
       const crash = sim.snapshot.crash;
