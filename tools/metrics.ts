@@ -397,6 +397,10 @@ export class BotMetrics {
   readonly ownHits: OwnHit[] = [];
   readonly crashEvents: CrashEventRecord[] = [];
   readonly claimEvents: ClaimEventRecord[] = [];
+  // ---- Phase 5
+  /** Crashes told straight from the crashing bot's page, and how often this bot's game threw each car's occupants out. */
+  readonly directCrashes: { runId: number; car: number; runMs: number; localAt: number }[] = [];
+  readonly plays: { runId: number; car: number }[] = [];
   /** The latest results the room sent (a run ended), and when they arrived. */
   results: { localAt: number; rows: RunResult[] } | null = null;
   /** leaveCar presses during a run: the z of the last car state sent before it, and the session run time. */

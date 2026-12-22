@@ -67,6 +67,10 @@
 //   own crash: before any other bot can draw the impact, which is a jump by design (and so is a wreck
 //   that a room without Phase 4 keeps as driving, where traffic runs into it).
 //
+// Phase 5. The connection is the game's own (createMeshConnection): with BotOptions.createPeer the bots link to one
+// another directly (tools/rtc.ts: real WebRTC in Node, with losses), without it everything goes through the room.
+// Recorded: crashes told directly, and every time the game's crash code plays another car's crash.
+//
 // The bot owns no timers: whoever runs it calls advance(localNowMs) often.
 import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
@@ -77,11 +81,11 @@ import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
 import type { SimSnapshot } from '../src/game/snapshot';
 import type {
-  CarStateRecord, ConnectionState, HeadStateRecord, InterpolatedCarTracker, PlaybackClock, RemoteCarTracker, RoomConnection,
+  CarStateRecord, ConnectionState, HeadStateRecord, InterpolatedCarTracker, LinkInfo, PlaybackClock, RemoteCarTracker, RoomConnection,
   RoomConnectionEvents, RoomConnectionOptions, SessionClock,
 } from '../src/net/contracts';
 import {
-  createInterpolatedCarTracker, createPlaybackClock, createRemoteCarTracker, createRoomConnection, newCarStateRecord,
+  createInterpolatedCarTracker, createMeshConnection, createPlaybackClock, createRemoteCarTracker, newCarStateRecord,
 } from '../src/net/index';
 import {
   BUILD_ID, CRASH_DETECT_GRACE_MS, MAX_PLAYERS, PASSENGER_SEATS, ROAD_SEED, pickBodyState, pickCrashReport, spawnSlot,
@@ -146,7 +150,7 @@ export interface BotDeps {
 
 /** The real client network layer (src/net). */
 export const netDeps: BotDeps = {
-  createConnection: createRoomConnection,
+  createConnection: createMeshConnection,
   createTracker: createRemoteCarTracker,
   createPlaybackClock,
   createInterpolatedTracker: createInterpolatedCarTracker,
@@ -171,6 +175,8 @@ export interface BotOptions {
   deps?: BotDeps;
   /** WebSocket constructor, e.g. withFaults(WebSocket, ...). */
   WebSocketImpl?: typeof WebSocket;
+  /** Phase 5: makes this bot's direct links (default null: everything through the room). */
+  createPeer?: (() => RTCPeerConnection) | null;
   /** Label for the report: this bot's socket has injected faults. */
   faults?: boolean;
   /** Build id for the hello (default BUILD_ID); a deployed server's build-id.txt for deployed runs. */
@@ -218,6 +224,8 @@ class CountingConnection implements RoomConnection {
     if (this.inner.state === 'open') this.onHead();
     this.inner.sendHeadState(rec);
   }
+
+  linkInfo(slot: number): LinkInfo | null { return this.inner.linkInfo?.(slot) ?? null; }
 }
 
 /** Lane (0..lanes-1, our side) whose centre is nearest to world (x, z). */
@@ -342,7 +350,10 @@ export class Bot {
     this.view = new PlaybackView(this.deps, LONG_HIDE_MS);
     this.head = new HeadMotion(opts.driveSeed, opts.head === 'still');
     this.lastHits = this.sim.traffic.hits;
-    this.director = new CrashDirector(new SimulationCrashApi(this.sim), NO_FEEDBACK);
+    this.director = new CrashDirector(new SimulationCrashApi(this.sim), {
+      ...NO_FEEDBACK,
+      remoteCrash: (car) => { this.metrics.plays.push({ runId: this.directorRunId, car }); },
+    });
     this.dctx = {
       solo: false, you: 0, runSeed: 0, runActive: false, ownSeats: this.ownSeats, ownOccupants: this.ownOccupants,
       net: null, events: null, lastDrawnPose: () => false,
@@ -416,6 +427,11 @@ export class Bot {
     const run = this.room?.run;
     if (!run || !this.session) return null;
     return run.runId === this.session.appliedRunId || this.viewing ? run : null;
+  }
+
+  /** How this bot reaches the player in `slot` (P5). */
+  linkTo(slot: number): LinkInfo | null {
+    return this.conn?.linkInfo(slot) ?? null;
   }
 
   /** Run time on the session clock, s (NaN without an applied run or a synced clock). */
@@ -696,8 +712,14 @@ export class Bot {
         this.log(`fatal ${code}: ${message}`);
         this.guarded('onFatal', () => ev.onFatal(code, message));
       },
+      correctionM: (slot) => ev.correctionM?.(slot) ?? Number.NaN,
+      onDirectCrash: (crash) => {
+        if (!current()) return;
+        this.metrics.directCrashes.push({ runId: this.room?.run?.runId ?? -1, car: crash.car, runMs: crash.runMs, localAt: this.opts.localNow() });
+        this.guarded('onDirectCrash', () => ev.onDirectCrash?.(crash));
+      },
     };
-    const inner = this.deps.createConnection({ ...co, hello: { ...co.hello, build: this.build }, events, WebSocketImpl: this.opts.WebSocketImpl });
+    const inner = this.deps.createConnection({ ...co, hello: { ...co.hello, build: this.build }, events, WebSocketImpl: this.opts.WebSocketImpl, createPeer: this.opts.createPeer ?? null });
     const conn = new CountingConnection(
       inner,
       (rec) => {

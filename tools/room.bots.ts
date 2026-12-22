@@ -7,10 +7,13 @@
 // exactly 7, plus a mid-run joiner), SECONDS (default 60; raised to what the scripted events need),
 // PHASE3 (default 1; 0 runs the Phase 2 script only, with 3 or more bots), PHASE4 (default 1: the
 // crash, claim and results steps after the Phase 3 checks; 0 leaves them out), KINDRIVE_BUILD (the
-// hello build; unset and a non-local URL: the deployment's /build-id.txt, else 'dev'). See tools/scenario.ts.
+// hello build; unset and a non-local URL: the deployment's /build-id.txt, else 'dev'), LINKS (default 1: the bots
+// link to one another directly, as the game does, losing 1-3% of their messages; 0: everything through the room).
+// See tools/scenario.ts.
 // Output goes to stdout directly: vitest hides console.log of passing tests.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../src/physics/physics';
+import { botLinkFaults, weriftPeers } from './rtc';
 import { createRealEnv, resolveBuild, runScenario } from './scenario';
 
 const BASE_URL = (process.env.KINDRIVE_URL ?? 'http://127.0.0.1:8787').replace(/\/+$/, '');
@@ -18,6 +21,8 @@ const BOTS = Number(process.env.BOTS ?? 7);
 const SECONDS = Number(process.env.SECONDS ?? 60);
 const PHASE3 = (process.env.PHASE3 ?? '1') !== '0';
 const PHASE4 = (process.env.PHASE4 ?? '1') !== '0';
+
+const LINKS = (process.env.LINKS ?? '1') !== '0';
 
 const write = (line: string) => process.stdout.write(`${line}\n`);
 
@@ -29,8 +34,9 @@ describe('room bots', () => {
   it(`${BOTS} bots in one room against ${BASE_URL}${PHASE3 ? PHASE4 ? '' : ' (no Phase 4 steps)' : ' (Phase 2 script)'}`, async () => {
     if (!Number.isFinite(SECONDS) || SECONDS <= 0) throw new Error(`SECONDS must be a positive number, got ${process.env.SECONDS}`);
     const build = await resolveBuild(BASE_URL, process.env.KINDRIVE_BUILD, fetch, write);
-    const env = createRealEnv(BASE_URL, write);
-    const result = await runScenario(env, { bots: BOTS, seconds: SECONDS, build, phase3: PHASE3, phase4: PHASE4 });
+    const env = createRealEnv(BASE_URL, write, LINKS ? (i) => weriftPeers(botLinkFaults(i)) : null);
+    console.info = write; // the game's own lines about links and delays
+    const result = await runScenario(env, { bots: BOTS, seconds: SECONDS, build, phase3: PHASE3, phase4: PHASE4, links: LINKS });
     write('');
     write(result.report);
     write('');

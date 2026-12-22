@@ -59,6 +59,10 @@
 //    and newHits; else the bot's own detector found them, and the check fails naming B); non-owners
 //    drop a claimed car only through Simulation.applyClaim (B); the game session sends crash and claim
 //    and drops others' claimed cars itself (C; else the bot stood in, and the check fails naming C).
+// 11. Phase 5, with direct links (config `links`; real WebRTC from tools/rtc.ts, 1-3% of the lossy messages lost):
+//    every pair of bots links up in the lobby, all of them (the joiner and the two that came back too) are linked
+//    before the first crash, each crash reaches every other bot directly before the room tells of it, and with or
+//    without links every bot's game plays each crash exactly once.
 // Steps that need the Phase 3 server (workstream A) or timeline (workstream B) fail with a message
 // saying so when those are missing; the rest still runs. `phase3: false` runs the Phase 2 script only
 // (3 bots or more, everyone a driver). Bots cruise at 32-50 m/s; traffic hits are reported.
@@ -88,6 +92,8 @@ export interface ScenarioEnv {
   /** WebSocket URL of a room. */
   wsUrl(code: string): string;
   readonly deps: BotDeps;
+  /** P5: bot i's direct links (absent or null: the environment has none). */
+  createPeer?: ((i: number) => (() => RTCPeerConnection)) | null;
   /** A WebSocket constructor with these faults injected. */
   faultSocket(opts: FaultOptions): typeof WebSocket | undefined;
   log(line: string): void;
@@ -138,6 +144,8 @@ export interface ScenarioConfig {
   phase3?: boolean;
   /** Run the Phase 4 steps (crashes, launches, claims, the last seat, results) after them. Default: phase3. */
   phase4?: boolean;
+  /** P5: link the bots directly (needs env.createPeer). Default false: everything through the room. */
+  links?: boolean;
 }
 
 /** Bots the Phase 3 script needs at the start (4 drivers, 2 riders, 1 spectator); the joiner is the 8th player. */
@@ -160,6 +168,10 @@ export const MIN_NEAR_MISS_FRAMES = 300;
 // it rams traffic instead (up to 24 s more).
 export const CRASH_WAIT_MS = 40_000;
 export const RAM_WAIT_MS = 45_000; // up to 24 s to reach and hit a car, then the median if that was soft
+/** Phase 5: every pair of bots is linked this long after the last one joined (the first try takes 20 s at most). */
+export const LINK_WAIT_MS = 25_000;
+/** A viewer's timeline runs at most 3 s behind: by then a crash has played on every bot. */
+export const PLAY_WAIT_MS = 4000;
 /** After a crash or claim went out, wait this long for its event at every bot. */
 export const EVENT_WAIT_MS = 3000;
 /** Results: distance within this of the last car state the driver sent minus its spawn z, m... */
@@ -250,7 +262,7 @@ export async function resolveBuild(baseUrl: string, envBuild: string | undefined
 }
 
 /** Real time against a server at baseUrl (http://host:port), with the real client network layer. */
-export function createRealEnv(baseUrl: string, write: (line: string) => void): ScenarioEnv {
+export function createRealEnv(baseUrl: string, write: (line: string) => void, createPeer: ScenarioEnv['createPeer'] = null): ScenarioEnv {
   const start = performance.now();
   return {
     now: () => performance.now(),
@@ -263,6 +275,7 @@ export function createRealEnv(baseUrl: string, write: (line: string) => void): S
     wsUrl: (code) => baseUrl.replace(/^http/, 'ws') + WS_PATH_PREFIX + code,
     deps: netDeps,
     faultSocket: (opts) => withFaults(WebSocket, opts),
+    createPeer,
     log: (line) => write(`[${((performance.now() - start) / 1000).toFixed(1).padStart(6)} s] ${line}`),
   };
 }
@@ -284,6 +297,14 @@ interface P4Context {
   pause: (ms: number) => Promise<void>;
   /** Lines for the report that are not checks (who sent crash and claim). */
   notes: string[];
+  links: boolean;
+}
+
+/** Pairs of bots without a direct link, as "bot1-bot4 relayed". */
+function unlinked(bots: readonly Bot[]): string[] {
+  const out: string[] = [];
+  for (const a of bots) for (const b of bots) if (a !== b && a.linkTo(b.you)?.path !== 'direct') out.push(`${a.name}-${b.name} ${a.linkTo(b.you)?.path ?? 'none'}`);
+  return out;
 }
 
 const NEEDS_A4 = "workstream A's crash and claim handling not in this server?";
@@ -292,7 +313,7 @@ const doer = (d: 'game' | 'bot' | null, what: string) =>
 
 /** Step 10 (see the header): crashes, launches, claims, the last free seat, results. */
 async function phase4Steps(x: P4Context): Promise<void> {
-  const { env, bots, joiner, runId, check, waitFor, pause, notes } = x;
+  const { env, bots, joiner, runId, check, waitFor, pause, notes, links } = x;
   const first = bots[P4_FIRST], rider = bots[P4_RIDER], rammer = bots[P4_RAMMER];
   const lowFps = bots[LOW_FPS_BOT];
   const seatHost = joiner ?? lowFps;
@@ -371,6 +392,17 @@ async function phase4Steps(x: P4Context): Promise<void> {
       : `${got.length} bots x ${e0.launches.length} launches${l0 ? `; the driver's: ${Math.hypot(l0.vx, l0.vy, l0.vz).toFixed(1)} m/s` : ''}`);
   };
 
+  /** P5: the crash played once on every other bot; with links it came directly, before the room told of it. */
+  const checkPlayed = async (b: Bot) => {
+    const others = bots.filter((o) => o !== b);
+    const plays = (o: Bot) => o.metrics.plays.filter((p) => p.runId === runId && p.car === b.you).length;
+    await waitFor(() => others.every((o) => plays(o) > 0), PLAY_WAIT_MS);
+    check(`${b.name}'s crash plays exactly once on every other bot`, others.every((o) => plays(o) === 1), others.map((o) => `${o.name}: ${plays(o)}`).join(', '));
+    if (!links) return;
+    const lead = others.map((o) => (o.crashEventFor(b.you, runId)?.localAt ?? Number.NaN) - (o.metrics.directCrashes.find((d) => d.runId === runId && d.car === b.you)?.localAt ?? Number.NaN));
+    check(`${b.name}'s crash comes directly to every other bot, before the room tells of it`, lead.every((ms) => ms > 0), others.map((o, i) => `${o.name}: ${lead[i].toFixed(0)} ms earlier`).join(', '));
+  };
+
   const seatedIn = (b: Bot, host: Bot, seat: number) => () => bots.every((o) => {
     const s = o.seatOf(b.you);
     return o.roleOf(b.you) === 'passenger' && s?.car === host.you && s.seat === seat && o.statusOf(b.you) === 'riding';
@@ -385,9 +417,12 @@ async function phase4Steps(x: P4Context): Promise<void> {
       await waitFor(() => bots.every((o) => o.statusOf(leaver.you) === 'out'), 3000), `${statusLine([leaver])}${accident(leaver) ? `; ${accident(leaver)}` : ''}`);
   }
 
+  if (links) check('every pair is linked directly again before the crashes (a joiner, and two that came back)', await waitFor(() => unlinked(bots).length === 0, LINK_WAIT_MS), unlinked(bots).slice(0, 6).join(', '));
+
   // a. The first crash, with a rider.
   await crashAll([{ bot: first, kind: 'median' }], CRASH_WAIT_MS);
   checkCrash(first, 'into the median barrier', [first, rider], [0, 1]);
+  await checkPlayed(first);
   checkA(`${first.name} is out after its crash, and ${rider.name}, its rider, becomes a spectator`, await waitFor(() => bots.every((o) =>
     o.statusOf(first.you) === 'out' && o.roleOf(rider.you) === 'spectator' && o.seatOf(rider.you) === null
       && o.statusOf(rider.you) === 'spectating'), 3000), statusLine([first, rider]));
@@ -408,6 +443,7 @@ async function phase4Steps(x: P4Context): Promise<void> {
   // c. A ram: a crash and a claim.
   await crashAll([{ bot: rammer, kind: 'traffic' }], RAM_WAIT_MS);
   checkCrash(rammer, 'rear-ending traffic', [rammer], [0]);
+  await checkPlayed(rammer);
   const hits = rammer.metrics.ownHits.filter((h) => h.runId === runId);
   const target = rammer.driver.ramTarget;
   const hit = hits.find((h) => h.id === target && h.sentBy !== null) ?? hits.find((h) => h.sentBy !== null) ?? hits[0] ?? null;
@@ -444,6 +480,7 @@ async function phase4Steps(x: P4Context): Promise<void> {
   // d. Two more crashes, then the race for the last seat.
   await crashAll(racers.map((bot) => ({ bot, kind: 'median' as const })), CRASH_WAIT_MS);
   for (const r of racers) checkCrash(r, 'into the median barrier', [r], [0]);
+  for (const r of racers) await checkPlayed(r);
   const deniedBefore = racers.map((r) => r.metrics.denied.length);
   for (const r of racers) r.chooseRole('passenger', { car: seatHost.you, seat: 3 });
   const seated = () => racers.filter((r) => seatedIn(r, seatHost, 3)());
@@ -460,6 +497,7 @@ async function phase4Steps(x: P4Context): Promise<void> {
   const riders = [first, rider].concat(winner ? [winner] : []);
   await crashAll([{ bot: seatHost, kind: 'median' }], CRASH_WAIT_MS);
   checkCrash(seatHost, 'into the median barrier, with three riders', [seatHost, ...riders], [0, 1, 2, 3].slice(0, riders.length + 1));
+  await checkPlayed(seatHost);
   await waitFor(() => bots.every((o) => o.metrics.results !== null && o.room?.phase === 'lobby'), 5000);
   const keys = bots.map((o) => JSON.stringify(o.metrics.results?.rows ?? null));
   const rows = bots[0].metrics.results?.rows ?? [];
@@ -559,6 +597,8 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
   const p3 = cfg.phase3 ?? true;
   const p4 = p3 && (cfg.phase4 ?? true);
   const notes: string[] = [];
+  const links = cfg.links ?? false;
+  if (links && !env.createPeer) throw new Error('links: this environment cannot make direct links');
   if (p3 && n !== PHASE3_BOTS) {
     throw new Error(`BOTS must be ${PHASE3_BOTS} for the Phase 3 scenario (4 drivers, 2 riders, 1 spectator; a mid-run joiner `
       + `rides as the ${PHASE3_BOTS + 1}th player), got ${n}. PHASE3=0 runs the Phase 2 script with 3 or more.`);
@@ -602,6 +642,7 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       deps: env.deps,
       WebSocketImpl: faulty(i) ? env.faultSocket({ ...BOT_FAULTS, seed: 1000 + i }) : undefined,
       faults: faulty(i),
+      createPeer: links ? env.createPeer!(i) : null,
       jumpLimit,
       truth: (slot) => bots.find((b) => b.you === slot && !b.silent)?.history ?? null,
       head: i === STILL_HEAD_BOT ? 'still' : 'look',
@@ -675,6 +716,12 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
         `role ${host.roleOf(spectator.you)}${host.roleOf(spectator.you) === 'driver' ? ` (${NEEDS_A})` : ''}`);
     }
 
+    if (links) {
+      const from = env.now();
+      const ok = await waitFor(() => unlinked(bots).length === 0, LINK_WAIT_MS);
+      check(`every pair of bots is linked directly (${(n * (n - 1)) / 2} pairs)`, ok, ok ? `${((env.now() - from) / 1000).toFixed(1)} s after the last lobby step`
+        : unlinked(bots).slice(0, 6).join(', '));
+    }
     // 2. Ready -> run.
     for (const b of bots) b.setReady(true);
     if (!await waitFor(() => bots.every((b) => b.inRun), START_DELAY_MS + 10_000)) {
@@ -963,7 +1010,7 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     }
 
     // 10. Phase 4 (after every check above, so crashes feed none of them).
-    if (p4) await phase4Steps({ env, bots, joiner, runId: run2.runId, check, waitFor, pause, notes });
+    if (p4) await phase4Steps({ env, bots, joiner, runId: run2.runId, check, waitFor, pause, notes, links });
   } catch (e) {
     // Keep the metrics table: an unexpected error is a failed check, not a lost report.
     check('scenario completed', false, e instanceof Abort ? e.message : `unexpected error: ${(e as Error)?.stack ?? String(e)}`);
