@@ -720,8 +720,10 @@ Each phase ships something people can play. Effort assumes one person working pa
 |---|---|---|---|
 | 0-100 km/h | 7.5-9.5 s | 5.5-7 s | 3.8-5 s |
 | Top speed | 180-200 km/h | 205-225 km/h | 230-245 km/h |
-| 100-0 km/h, ABS on | 36-44 m | 34-42 m | 31-39 m |
+| 100-0 km/h, ABS on | 34-42 m | 32-40 m | 29-37 m |
 | Sideways grip at 100 km/h | 0.85-1.05 g | 0.9-1.1 g | 1.0-1.25 g |
+
+(The stopping distances were 2 m longer in the first version of this table; that would have made the sedan brake worse than today's car, 32 m.)
 
 **Steps:**
 1. Measuring tool and the numbers of today's car (done, above).

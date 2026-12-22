@@ -2,13 +2,13 @@
 
 ## Status
 Resuming? Read the armaan-think skill's references/phase.md first, then this block.
-- Updated: 2026-12-22, step 1 done
+- Updated: 2026-12-22, steps 1-3 done, step 4 started
 - Asked for: look at the Phase 6 plan, improve it, then build Phase 6 safely
 - Plan: temp/kindrive-plan.md section P6 (7 steps, targets, what must not break)
-- Done: step 1, measuring tool (`npx vitest run --config temp/tools/p6car.config.ts`) and the numbers of the old car (in the plan)
-- Next: step 2, tyres, engine and gearbox as plain functions with tests
+- Done: step 1 (measuring tool `npx vitest run --config temp/tools/p6car.config.ts`, CAR=..., ASSISTS=0; numbers of the old car in the plan); steps 2-3 (tyre.ts, drivetrain.ts, cars.ts, playerCar.ts, handling.ts: three cars, four assists)
+- Next: step 4: 7 bots with LINKS=1 and LINKS=0 on the new car (local servers needed), then step 5 (settings, gear keys, HUD, cockpit)
 - Code: branch main, one commit per step; the owner pushes
-- Last checks: none for Phase 6 yet; Phase 5 is live (build 1d449cc254, Cloudflare version 43d5c810-8a1b-445d-8a43-82596d1b4f8f)
+- Last checks: suite 1789 tests ok (steps 2-4 without the real bot run), typecheck ok. Old car -> new sedan: 0-100 5.1 -> 6.0 s, top 187 -> 216 km/h, 100-0 32.3 -> 34.0 m, one lane sideways at 130 km/h 0.82 -> 0.90 s, cost per step 7 -> 7 microseconds. Phase 5 is live (build 1d449cc254, Cloudflare version 43d5c810-8a1b-445d-8a43-82596d1b4f8f)
 - Subagents running: none
 - Rules that stay: never push; deploy only when the owner approves it (not asked yet for this phase); max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses; check the PC's load before a bot run
 - Open from Phase 5: the test with friends on other networks (lights, `[links]` console lines), Firefox, Safari, the weak laptop
@@ -20,6 +20,10 @@ Resuming? Read the armaan-think skill's references/phase.md first, then this blo
 | Physics engine | Stays Rapier. Its vehicle controller keeps the suspension rays; its own grip is switched off and the tyre forces are ours |
 | No fallback mode | The old driving model is not kept beside the new one. A bad release is undone with `npx wrangler rollback` |
 | Protocol | Unchanged (version 5): the choice of car is local |
+| Wheel speed | Solved for at the end of the step (tyre.ts), not from the old speed: stiff tyres at 60 steps a second would ring. ABS and traction control are limits inside that solution |
+| Steering help | The front wheels turn at most the tyres' best slip angle away from where the front of the car goes; so a slide is countersteered. In the car, so the gamepad and the bots have it too |
+| Keyboard | Full lock at speed after 0.26 s, not 0.4: with softer tyres the car answered too late |
+| Wheels, gear, revs | State of their own: PlayerCar.syncWheels() after every velocity set from outside |
 
 ## Design decisions of Phase 5 (made before step 1)
 | Topic | Decision |

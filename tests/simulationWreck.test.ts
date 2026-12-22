@@ -19,7 +19,7 @@ describe('a crashed car on the other screens', () => {
     const out = newBodyState();
     for (let s = 0; errors.length < 6 && s < 30; s++) {
       sim.restartRun(100 + s * 13, s % 4);
-      const steer = (((s * 7) % 11) - 5) / 60;
+      const steer = (((s * 7) % 11) - 5) / 15;
       for (let i = 0; i < 60 * 25 && !sim.snapshot.crash; i++) sim.step({ ...idle, throttle: 1, steer: i > 60 * (3 + (s % 9)) ? steer : 0 });
       const crash = sim.snapshot.crash;
       if (!crash) continue;

@@ -23,6 +23,7 @@ import { PHYSICS_DT, PhysicsWorld, type RAPIER } from '../physics/physics';
 import { RagdollPool } from '../physics/ragdoll';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
 import { CrashDetector } from '../vehicle/crashDetector';
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { CAR_DIMENSIONS, PlayerCar, type DriveControls } from '../vehicle/playerCar';
 import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
@@ -69,6 +70,8 @@ export interface SimInput {
   steer: number;
   handbrake: boolean;
   analog?: boolean;
+  /** Manual gearbox: +1 or -1 for one press; the step that takes it up sets it back to 0 (P6). */
+  shift?: number;
 }
 
 export class Simulation {
@@ -102,6 +105,7 @@ export class Simulation {
   /** Duration of the most recent physics step in ms (collision streaming excluded). */
   lastStepMs = 0;
   private runCount = 0;
+  private chosenCar: CarId = DEFAULT_CAR;
   private tick = 0;
   /** Clock snaps (drift over CLOCK_SNAP_SECONDS) since the simulation was created. */
   clockSnaps = 0;
@@ -145,6 +149,11 @@ export class Simulation {
   maintain(): void {
     this.syncBodiesToOrigin();
     this.colliders.update(this.hosting ? this.hostZ : this.worldZ(), 1);
+  }
+
+  /** The car to drive from the next run on (P6): changing it under way would jolt the one being driven. */
+  chooseCar(id: CarId): void {
+    this.chosenCar = id;
   }
 
   /** Countdown: while frozen, steps do not advance the run clock and the car is held. */
@@ -233,7 +242,9 @@ export class Simulation {
       c.brake = input.brake;
       c.handbrake = input.handbrake;
       c.steer = input.analog ? input.steer : smoothSteer(c.steer, input.steer, PHYSICS_DT, this.car.speed);
+      if (input.shift) this.car.drivetrain.shift(input.shift);
     }
+    if (input.shift) input.shift = 0;
     const tNext = this.clockFrozen ? this.runTime : this.runTime + PHYSICS_DT;
 
     const p = this.car.body.translation(this.sp);
@@ -395,6 +406,7 @@ export class Simulation {
     const fin = (v: number) => (Number.isFinite(v) ? v : 0);
     this.car.body.setLinvel({ x: fin(s.vx), y: fin(s.vy), z: fin(s.vz) }, true);
     this.car.body.setAngvel({ x: fin(s.wx), y: fin(s.wy), z: fin(s.wz) }, true);
+    this.car.syncWheels();
     this.detector.reset();
     this.snapshot.pendingShift = 0;
     this.fillSnapshot();
@@ -425,6 +437,7 @@ export class Simulation {
     this.colliders.rebase();
     this.colliders.update(START_Z);
     const { pos, rot } = this.startPose(slot);
+    if (this.car.spec.id !== this.chosenCar) this.car.setCar(this.chosenCar);
     this.car.resetTo(pos, rot);
     this.controls.steer = 0;
     this.runTime = 0;
@@ -506,6 +519,7 @@ export class Simulation {
     if (!this.hosting) return;
     this.hosting = false;
     this.car.body.setEnabled(true);
+    this.car.syncWheels();
   }
 
   /** Take `dv` m/s off the car's speed at once (linear and angular velocity scaled alike). */
@@ -519,7 +533,7 @@ export class Simulation {
     const w = body.angvel(this.sv);
     w.x *= k; w.y *= k; w.z *= k;
     body.setAngvel(w, true);
-    this.car.speed *= k;
+    this.car.syncWheels();
     this.fillSnapshot();
   }
 
@@ -560,6 +574,9 @@ export class Simulation {
     s.angularVelocity.x = w.x; s.angularVelocity.y = w.y; s.angularVelocity.z = w.z;
     s.speed = car.speed;
     s.steer = this.controls.steer;
+    s.gear = car.drivetrain.gear;
+    s.rpm = car.drivetrain.rpm;
+    s.redline = car.spec.engine.redline;
     const vc = car.vehicle;
     for (let i = 0; i < 4; i++) {
       const w = s.wheels[i];
@@ -568,8 +585,8 @@ export class Simulation {
       if (conn) {
         w.x = conn.x; w.y = conn.y - len; w.z = conn.z;
       }
-      w.spin = vc.wheelRotation(i) ?? 0;
-      w.steer = vc.wheelSteering(i) ?? 0;
+      w.spin = car.wheels[i].spin;
+      w.steer = i < 2 ? car.steerAngle : 0;
     }
     let n = 0;
     for (const e of this.traffic.entries.values()) {

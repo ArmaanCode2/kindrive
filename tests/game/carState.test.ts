@@ -1,3 +1,4 @@
+import { steerLock } from '../../src/vehicle/handling';
 import { describe, expect, it } from 'vitest';
 import { acceptSample, carFlags, countdownLabel, fillCarState, SendSchedule } from '../../src/game/carState';
 import { createSnapshot } from '../../src/game/snapshot';
@@ -18,7 +19,7 @@ describe('fillCarState', () => {
     s.carCurr.qx = 0; s.carCurr.qy = Math.sin(0.1); s.carCurr.qz = 0; s.carCurr.qw = Math.cos(0.1);
     s.carPrev.qx = s.carCurr.qx; s.carPrev.qy = s.carCurr.qy; s.carPrev.qz = s.carCurr.qz; s.carPrev.qw = s.carCurr.qw;
     s.velocity.x = 0.5; s.velocity.y = 0; s.velocity.z = 31;
-    s.steer = -0.4; s.throttle = 1; s.brake = 0;
+    s.wheels[0].steer = -0.4 * steerLock(s.speed); s.throttle = 1; s.brake = 0;
     const rec = newCarStateRecord();
     fillCarState(s, 3, rec);
     expect(rec.playerId).toBe(3);
@@ -30,7 +31,7 @@ describe('fillCarState', () => {
     expect(rec.qy).toBeCloseTo(Math.sin(0.1), 12);
     expect(rec.qw).toBeCloseTo(Math.cos(0.1), 12);
     expect(rec.vz).toBe(31);
-    expect(rec.steer).toBe(-0.4);
+    expect(rec.steer).toBeCloseTo(-0.4, 9);
     expect(rec.throttle).toBe(1);
     expect(rec.brake).toBe(0);
     expect(rec.wx).toBe(0);
@@ -41,7 +42,7 @@ describe('fillCarState', () => {
   it('sends the angular velocity and clamps steering from the snapshot', () => {
     const s = snap();
     s.angularVelocity.x = 0.1; s.angularVelocity.y = 0.8; s.angularVelocity.z = -0.2;
-    s.steer = 1.3;
+    s.wheels[0].steer = 1.3 * steerLock(s.speed);
     const rec = newCarStateRecord();
     fillCarState(s, 0, rec);
     expect(rec.wx).toBe(0.1);

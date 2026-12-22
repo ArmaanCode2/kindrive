@@ -10,7 +10,7 @@ import { ROAD } from '../src/world/road';
 
 /** Road seed shared by the game and the bots. */
 export { ROAD_SEED } from '../src/net/protocol';
-/** Highest cruise speed, m/s (the car tops out at 57 m/s). Each bot cruises between 30 and this. */
+/** Highest cruise speed, m/s (the sedan tops out at 60 m/s). Each bot cruises between 30 and this. */
 export const MAX_CRUISE = 50;
 /** Lowest per-bot cruise speed, m/s. */
 export const MIN_BOT_CRUISE = 30;

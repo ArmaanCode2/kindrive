@@ -74,19 +74,21 @@ describe('stick steering response', () => {
 });
 
 describe('keyboard steering sensitivity (wheel speed)', () => {
-  it('defaults to 1 and leaves the wheel timing as before: 0.15 s to full lock parked, 0.4 s at speed', () => {
+  // P6: 0.26 s at speed, not 0.4: the tyres answer less abruptly than before, and the steering help in the car, not
+  // the slowness of the wheel, keeps a full key press from being too much.
+  it('defaults to 1: 0.15 s to full lock parked, 0.26 s at speed', () => {
     expect(keyboardSteerRate()).toBe(1);
     expect(secondsToFullLock(0)).toBeCloseTo(0.15, 1);
-    expect(secondsToFullLock(40)).toBeCloseTo(0.4, 1);
+    expect(secondsToFullLock(40)).toBeCloseTo(0.26, 1);
   });
 
   it('1.5 turns the wheel in faster and 0.5 slower; full lock is still reachable', () => {
     setKeyboardSteerRate(1.5);
     expect(secondsToFullLock(0)).toBeCloseTo(0.1, 1);
-    expect(secondsToFullLock(40)).toBeLessThan(0.3);
+    expect(secondsToFullLock(40)).toBeLessThan(0.2);
     setKeyboardSteerRate(0.5);
     expect(secondsToFullLock(0)).toBeCloseTo(0.3, 1);
-    expect(secondsToFullLock(40)).toBeCloseTo(0.8, 1);
+    expect(secondsToFullLock(40)).toBeCloseTo(0.52, 1);
   });
 
   it('does not change the return to centre', () => {
@@ -96,10 +98,10 @@ describe('keyboard steering sensitivity (wheel speed)', () => {
     expect(smoothSteer(1, 0, 0.05)).toBeCloseTo(0.5, 9);
   });
 
-  it('gives bit-identical steering at 1', () => {
+  it('at 1 the setting changes nothing, to the bit', () => {
     const reference = (current: number, target: number, dt: number, speed: number) => {
       const returning = target === 0 || (current !== 0 && Math.sign(target) !== Math.sign(current));
-      const rise = 1 / (0.15 + 0.25 * Math.min(1, Math.abs(speed) / 40));
+      const rise = 1 / (0.15 + 0.11 * Math.min(1, Math.abs(speed) / 40));
       const rate = (returning ? 1 / 0.1 : rise) * dt;
       const delta = target - current;
       return Math.abs(delta) <= rate ? target : current + Math.sign(delta) * rate;

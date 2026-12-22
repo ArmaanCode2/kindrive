@@ -1,5 +1,5 @@
 // Keyboard steering is digital; this turns it into a smooth wheel movement.
-// Full lock takes 0.15 s when parking and up to 0.4 s at highway speed, so a quick tap at
+// Full lock takes 0.15 s when parking and up to 0.26 s at highway speed, so a quick tap at
 // 130 km/h is a lane change rather than a swerve. The wheel returns to centre in 0.1 s.
 //
 // Steering sensitivity (settings, 0.5..1.5) scales how fast the wheel turns in from the keyboard
@@ -25,7 +25,7 @@ export function keyboardSteerRate(): number {
 
 function riseRate(speed: number): number {
   const t = Math.min(1, Math.abs(speed) / 40);
-  return 1 / (0.15 + 0.25 * t);
+  return 1 / (0.15 + 0.11 * t);
 }
 
 export function smoothSteer(current: number, target: number, dt: number, speed = 0): number {

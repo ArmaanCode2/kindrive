@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BODY_ORIGIN_HEIGHT, Simulation } from '../src/game/simulation';
 import { initPhysics } from '../src/physics/physics';
 import { carsInRange, type TrafficCar } from '../src/traffic/conveyor';
-import { HANDLING } from '../src/vehicle/handling';
+import { MAX_REVERSE_SPEED } from '../src/vehicle/handling';
 import { ROAD } from '../src/world/road';
 
 beforeAll(async () => {
@@ -42,13 +42,13 @@ describe('S while rolling backwards', () => {
     const coasting = rollFrom(-20, { throttle: 0, brake: 0 }, 1.5).speed;
     const braking = rollFrom(-20, { throttle: 0, brake: 1 }, 1.5).speed;
     expect(coasting).toBeLessThan(-18);
-    expect(braking).toBeGreaterThan(-(HANDLING.maxReverseSpeed + 1.5));
+    expect(braking).toBeGreaterThan(-(MAX_REVERSE_SPEED + 1.5));
     expect(braking).toBeLessThan(-5); // it keeps reversing, it does not stop dead
   });
 
   it('holds a steady reverse top speed (the brake and the engine do not fight around it)', () => {
     const r = rollFrom(0, { throttle: 0, brake: 1 }, 6);
-    expect(r.speed).toBeLessThan(-HANDLING.maxReverseSpeed + 1);
+    expect(r.speed).toBeLessThan(-MAX_REVERSE_SPEED + 1);
     expect(r.max - r.min).toBeLessThan(0.3);
   });
 });

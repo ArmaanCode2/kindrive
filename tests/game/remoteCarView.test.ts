@@ -3,7 +3,7 @@ import { fillRemoteWheels } from '../../src/render/playerCarView';
 import { SLOT_COLORS, slotColor, slotCss } from '../../src/render/playerColors';
 import type { WheelState } from '../../src/game/snapshot';
 import { MAX_PLAYERS } from '../../src/net/protocol';
-import { maxSteerAngle } from '../../src/vehicle/handling';
+import { steerLock } from '../../src/vehicle/handling';
 import { CAR_DIMENSIONS } from '../../src/vehicle/playerCar';
 
 const wheels = (): WheelState[] => [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 }));
@@ -17,7 +17,7 @@ describe('remote car wheels', () => {
     expect(w[0].z).toBe(CAR_DIMENSIONS.wheelBaseHalf);
     expect(w[3].z).toBe(-CAR_DIMENSIONS.wheelBaseHalf);
     expect(w[0].y).toBeLessThan(0);
-    expect(w[0].steer).toBeCloseTo(0.5 * maxSteerAngle(20), 12);
+    expect(w[0].steer).toBeCloseTo(0.5 * steerLock(20), 12);
     expect(w[2].steer).toBe(0);
   });
 

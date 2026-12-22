@@ -1,10 +1,16 @@
-// The player's car: one Rapier rigid body with four suspension raycasts
-// (DynamicRayCastVehicleController, a port of Bullet's btRaycastVehicle), plus the arcade layer.
+// The player's car: one Rapier rigid body on four suspension rays (DynamicRayCastVehicleController, a port of
+// Bullet's btRaycastVehicle). The controller only does the springs: its own grip is switched off, and every force
+// between tyre and road comes from here (P6): tyre.ts per wheel, drivetrain.ts for engine and gears, plus springs
+// between the wheels of an axle, air drag and downforce, and the driver's assists. The forces act where the tyres
+// touch the road, below the centre of mass, so braking loads the front wheels and a bend the outer ones by itself.
 // The car faces +Z with +Y up, so its left is +X. Positive steer = left.
+//
+// Wheel speeds, gear and revs are state of their own: whoever sets the body's velocity calls syncWheels() after it.
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
-import {
-  HANDLING, downforce, engineForce, handbrakeGrip, maxSteerAngle, rearGripScale, yawRateLimit,
-} from './handling';
+import { CARS, DEFAULT_CAR, type CarId, type CarSpec } from './cars';
+import { Drivetrain } from './drivetrain';
+import { ASSISTS_ON, MAX_REVERSE_SPEED, steerLimit, steerLock, type Assists } from './handling';
+import { frictionAt, Wheel } from './tyre';
 
 export interface DriveControls {
   /** 0..1 */
@@ -38,12 +44,37 @@ const WHEELS: { x: number; z: number; front: boolean }[] = [
   { x: -CAR_DIMENSIONS.trackHalf, z: -CAR_DIMENSIONS.wheelBaseHalf, front: false }, // 3 rear-right
 ];
 
-const ANTI_ROLL = 26000; // N per metre of left/right suspension difference
-const AXLES: readonly (readonly [number, number])[] = [[0, 1], [2, 3]];
 const AIR_LEVEL_TORQUE = 6000;
 const AIR_LEVEL_DAMP = 2500;
-// Tyre friction coefficient. Tuned with tests/_probe-style runs to about 1.0-1.1 g of cornering grip.
-const FRICTION_SLIP = 1.0;
+const GRAVITY = 9.81;
+/** Suspension length at rest: the same for every car, whatever its springs (BODY_ORIGIN_HEIGHT depends on it). */
+const REST_LENGTH = CAR_DIMENSIONS.suspensionRest - GRAVITY / (4 * 34);
+/** A heavily loaded tyre grips this much less per newton (share per standing load). */
+const LOAD_SENSITIVITY = 0.1;
+/** Tyre load counts up to this many times the standing one (a hard landing is not endless grip). */
+const MAX_LOAD = 3;
+/** Resistance of a rolling tyre, share of its load. */
+const ROLLING = 0.012;
+const PEAK_SLIP = 0.1;
+/** The rear tyres grip best at a smaller slip angle than the front ones: the tail follows sooner. */
+const REAR_STIFFER = 0.8;
+const WHEEL_INERTIA = 1.2;
+const HANDBRAKE_TORQUE = 2600;
+/** A wreck's wheels: locked, whatever happens. */
+const WRECK_BRAKE = 20000;
+/** Most torque that ties the two driven wheels together, N m. */
+const MAX_LOCK = 400;
+/** Stability control: yaw above what the wheels ask for is held back this hard (1/s), up to this much (rad/s2). */
+const YAW_HOLD = 14;
+const YAW_HOLD_MAX = 6;
+const YAW_ROOM = 0.02;
+/** For this long after the handbrake the tail may stay out, s; and how far, rad (fading in over the second one). */
+const SLIDE_ALLOWED = 0.7;
+const SLIDE_ANGLE = 0.4;
+const SLIDE_FADE = 0.25;
+
+const WHEEL_RAYS = groups(GROUP.CAR, GROUP.WORLD);
+const UP = { x: 0, y: 1, z: 0 };
 
 export class PlayerCar {
   readonly body: RAPIER.RigidBody;
@@ -66,30 +97,37 @@ export class PlayerCar {
    * wreck spins freely. The body stays dynamic.
    */
   locked = false;
-  private handbrakeReleasedFor = 10;
+  /** The car that is driven; changed with setCar. */
+  spec: CarSpec = CARS[DEFAULT_CAR];
+  readonly assists: Assists = { ...ASSISTS_ON };
+  readonly drivetrain = new Drivetrain(this.spec.engine, CAR_DIMENSIONS.wheelRadius);
+  /** Front left, front right, rear left, rear right. */
+  readonly wheels: readonly Wheel[] = WHEELS.map(() => new Wheel(CAR_DIMENSIONS.wheelRadius));
+  /** Angle of the front wheels, rad (positive: left). */
+  steerAngle = 0;
+  /** Grip of the road, 1 = dry (P7: wet). */
+  roadGrip = 1;
   // Scratch objects for Rapier getters, so the 60 Hz step does not allocate.
   private readonly sv = { x: 0, y: 0, z: 0 };
   private readonly sw = { x: 0, y: 0, z: 0 };
+  private readonly sp = { x: 0, y: 0, z: 0 };
+  private readonly sf = { x: 0, y: 0, z: 0 };
+  private readonly sn = new RAPIER.Vector3(0, 1, 0);
+  private readonly inertia = { x: 1, y: 1, z: 1 };
+  /** Seconds since the handbrake was let go. */
+  private sinceHandbrake = 10;
+  private readonly length = new Float64Array(4);
+  private readonly contact = new Uint8Array(4);
   private readonly sq = { x: 0, y: 0, z: 0, w: 1 };
 
   constructor(private readonly physics: PhysicsWorld, spawn: Vec3, rotation: Quat = { x: 0, y: 0, z: 0, w: 1 }) {
     const L = CAR_DIMENSIONS;
-    // Mass and inertia are set explicitly: a 1200 kg box-like car with its centre of mass low
-    // (0.3 m above the road) so weaving at speed does not tip it.
-    const m = HANDLING.mass;
-    const w = 1.8, h = 1.2, l = 4.3;
     const desc = RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(spawn.x, spawn.y, spawn.z)
       .setRotation(rotation)
-      .setAdditionalMassProperties(
-        m,
-        { x: 0, y: -0.28, z: 0.05 },
-        { x: (m / 12) * (h * h + l * l), y: (m / 12) * (w * w + l * l), z: (m / 12) * (w * w + h * h) },
-        { x: 0, y: 0, z: 0, w: 1 },
-      )
       .setCcdEnabled(true)
-      .setLinearDamping(0.02)
-      .setAngularDamping(0.3);
+      .setLinearDamping(0) // the air's drag is a force of its own
+      .setAngularDamping(0.1);
     this.body = physics.world.createRigidBody(desc);
     this.chassis = physics.world.createCollider(
       RAPIER.ColliderDesc.cuboid(L.halfWidth, 0.36, L.halfLength)
@@ -112,116 +150,204 @@ export class PlayerCar {
       vc.addWheel({ x: wh.x, y: 0, z: wh.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, L.suspensionRest, L.wheelRadius);
     }
     for (let i = 0; i < WHEELS.length; i++) {
-      vc.setWheelSuspensionStiffness(i, 34);
-      vc.setWheelSuspensionCompression(i, 2.6);
-      vc.setWheelSuspensionRelaxation(i, 3.4);
       vc.setWheelMaxSuspensionTravel(i, 0.25);
       vc.setWheelMaxSuspensionForce(i, 40000);
-      vc.setWheelFrictionSlip(i, FRICTION_SLIP);
-      vc.setWheelSideFrictionStiffness(i, 1);
+      // The controller's own grip: off.
+      vc.setWheelFrictionSlip(i, 0);
+      vc.setWheelSideFrictionStiffness(i, 0);
+      vc.setWheelEngineForce(i, 0);
+      vc.setWheelBrake(i, 0);
     }
     this.vehicle = vc;
+    this.setCar(this.spec.id);
     this.snapshot();
     this.copyToPrev();
   }
 
-  /** Apply controls and the arcade layer, then let the controller cast its wheels. Call once per physics step. */
+  /** Turn this car into one of the others: the body, its colliders and its place stay. Call it between runs. */
+  setCar(id: CarId): void {
+    const spec = CARS[id];
+    this.spec = spec;
+    this.drivetrain.spec = spec.engine;
+    const m = spec.mass, w = 1.8, h = 1.2, l = 4.3;
+    this.inertia.x = (m / 12) * (h * h + l * l); this.inertia.y = (m / 12) * (w * w + l * l); this.inertia.z = (m / 12) * (w * w + h * h);
+    this.body.setAdditionalMassProperties(m, { x: 0, y: spec.comY, z: spec.comZ }, this.inertia, { x: 0, y: 0, z: 0, w: 1 }, true);
+    for (let i = 0; i < 4; i++) {
+      this.vehicle.setWheelSuspensionStiffness(i, spec.spring);
+      this.vehicle.setWheelSuspensionCompression(i, spec.bump);
+      this.vehicle.setWheelSuspensionRelaxation(i, spec.rebound);
+      this.vehicle.setWheelSuspensionRestLength(i, REST_LENGTH + GRAVITY / (4 * spec.spring));
+      this.wheels[i].peakX = PEAK_SLIP;
+      this.wheels[i].peakY = i < 2 ? spec.peakSide : spec.peakSide * REAR_STIFFER;
+    }
+    this.syncWheels();
+  }
+
+  /** The body's velocity was set from outside: the wheels roll along at it, in a gear that fits. */
+  syncWheels(): void {
+    const v = this.body.linvel(this.sv), q = this.body.rotation(this.sq);
+    const forward = v.x * 2 * (q.x * q.z + q.w * q.y) + v.y * 2 * (q.y * q.z - q.w * q.x) + v.z * (1 - 2 * (q.x * q.x + q.y * q.y));
+    this.speed = forward;
+    for (const w of this.wheels) w.roll(forward);
+    this.drivetrain.settle(forward);
+  }
+
+  /** Apply the controls and every force on the car, then let the world step. Call once per physics step. */
   prePhysics(c: DriveControls, dt: number): void {
-    const body = this.body;
-    const vc = this.vehicle;
+    const body = this.body, vc = this.vehicle, spec = this.spec, locked = this.locked, as = this.assists;
     body.resetForces(true);
     body.resetTorques(true);
 
-    const v = body.linvel(this.sv);
-    const q = body.rotation(this.sq);
-    // Local axes from the rotation.
+    const v = body.linvel(this.sv), w = body.angvel(this.sw), q = body.rotation(this.sq), p = body.translation(this.sp);
+    // The car's axes: f forward, l left, u up.
     const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
     const lx = 1 - 2 * (q.y * q.y + q.z * q.z), ly = 2 * (q.x * q.y + q.w * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
     const ux = 2 * (q.x * q.y - q.w * q.z), uy = 1 - 2 * (q.x * q.x + q.z * q.z), uz = 2 * (q.y * q.z + q.w * q.x);
     const forward = v.x * fx + v.y * fy + v.z * fz;
     const lateral = v.x * lx + v.y * ly + v.z * lz;
+    const yaw = w.x * ux + w.y * uy + w.z * uz;
     this.speed = forward;
-    const locked = this.locked;
     this.steerInput = locked ? 0 : c.steer;
 
-    // Steering: the lock narrows with speed.
-    const steerAngle = locked ? 0 : c.steer * maxSteerAngle(forward);
-    vc.setWheelSteering(0, steerAngle);
-    vc.setWheelSteering(1, steerAngle);
-
-    // Throttle, brake and reverse.
-    let drive = 0;
-    let brake = 0;
-    if (locked) {
-      brake = HANDLING.maxBrake;
-    } else if (c.brake > 0.05 && forward < 1.0 && c.throttle < 0.05) {
-      // Reverse, up to its top speed; rolling backwards well above it (after a spin), the same key brakes.
-      // The gap between the two keeps brake and engine from fighting at the top speed.
-      if (forward > -HANDLING.maxReverseSpeed) drive = -0.45 * HANDLING.maxEngineForce * c.brake;
-      else if (forward < -HANDLING.maxReverseSpeed - 1) brake = c.brake * HANDLING.maxBrake;
-    } else {
-      drive = engineForce(forward, c.throttle);
-      brake = c.brake * HANDLING.maxBrake;
+    // Steering. With the help on, the wheels never turn further than the tyres can use, seen from where the front
+    // of the car is really going: so in a slide they follow it (that is countersteering).
+    const a = CAR_DIMENSIONS.wheelBaseHalf - spec.comZ;
+    let steer = locked ? 0 : c.steer * steerLock(forward);
+    if (as.steering && !locked && forward > 3) {
+      const slide = Math.atan2(lateral + yaw * a, forward), limit = steerLimit(forward, spec.peakSide);
+      steer = Math.min(slide + limit, Math.max(slide - limit, steer));
     }
-    if (!locked && c.throttle < 0.05 && c.brake < 0.05 && Math.abs(forward) < 0.6) brake = 4; // hold still at rest
-    vc.setWheelEngineForce(2, drive / 2);
-    vc.setWheelEngineForce(3, drive / 2);
-    for (let i = 0; i < 4; i++) vc.setWheelBrake(i, brake);
+    this.steerAngle = steer;
 
-    // Rear grip from slip angle and handbrake.
+    // Pedals. S at a standstill means reverse, up to its top speed; rolling backwards well above that it brakes.
+    // The gap between the two keeps brake and engine from fighting there.
+    let throttle = 0, brake = 0, reverse = false;
+    if (!locked) {
+      if (c.brake > 0.05 && forward < 1 && c.throttle < 0.05) {
+        if (forward < -MAX_REVERSE_SPEED - 1) brake = c.brake;
+        else {
+          reverse = true;
+          throttle = 0.55 * c.brake * Math.min(1, Math.max(0, forward + MAX_REVERSE_SPEED));
+        }
+      } else {
+        throttle = Math.min(1, Math.max(0, c.throttle)) * Math.min(1, Math.max(0, spec.topSpeed - forward));
+        brake = Math.min(1, Math.max(0, c.brake));
+      }
+    }
+    // Rolling backwards with the throttle down: stop first, then pull away.
+    if (throttle > 0 && !reverse && forward < -1.5) { brake = throttle; throttle = 0; }
+    const park = !locked && c.throttle < 0.05 && c.brake < 0.05 && Math.abs(forward) < 0.6; // hold still at rest
     const handbrake = c.handbrake && !locked;
-    if (handbrake) this.handbrakeReleasedFor = 0;
-    else this.handbrakeReleasedFor += dt;
-    const slip = Math.abs(forward) > 2 ? Math.atan2(Math.abs(lateral), Math.abs(forward)) : 0;
-    const rearGrip = rearGripScale(slip) * handbrakeGrip(handbrake, this.handbrakeReleasedFor);
-    vc.setWheelSideFrictionStiffness(2, rearGrip);
-    vc.setWheelSideFrictionStiffness(3, rearGrip);
-    if (handbrake) {
-      vc.setWheelBrake(2, Math.max(brake, HANDLING.maxBrake * 0.5));
-      vc.setWheelBrake(3, Math.max(brake, HANDLING.maxBrake * 0.5));
+    this.sinceHandbrake = handbrake ? 0 : this.sinceHandbrake + dt;
+
+    const wheels = this.wheels, d0 = spec.driven === 'front' ? 0 : 2, d1 = d0 + 1, drive = this.drivetrain;
+    drive.step(throttle, reverse, forward, (wheels[d0].omega + wheels[d1].omega) / 2, dt);
+    const tie = Math.max(-MAX_LOCK, Math.min(MAX_LOCK, spec.lock * (wheels[d0].omega - wheels[d1].omega)));
+
+    vc.updateVehicle(dt, undefined, WHEEL_RAYS);
+
+    // Weight on each tyre: its spring, plus the bar that ties it to the wheel across.
+    let total = 0, grounded = 0;
+    for (let i = 0; i < 4; i++) {
+      const on = vc.wheelIsInContact(i);
+      this.length[i] = vc.wheelSuspensionLength(i) ?? CAR_DIMENSIONS.suspensionRest;
+      this.contact[i] = on ? 1 : 0;
+      if (on) grounded++;
+    }
+    let tx = 0, ty = 0, tz = 0; // torque about the centre of mass
+    let rx = 0, ry = 0, rz = 0; // force
+    for (let axle = 0; axle < 2; axle++) {
+      const L = 2 * axle, R = L + 1;
+      const bar = this.contact[L] && this.contact[R] ? (axle === 0 ? spec.rollFront : spec.rollRear) * (this.length[R] - this.length[L]) : 0;
+      const limit = (MAX_LOAD * spec.mass * GRAVITY) / 4;
+      for (let i = L; i <= R; i++) {
+        const force = this.contact[i] ? (vc.wheelSuspensionForce(i) ?? 0) + (i === L ? bar : -bar) : 0;
+        wheels[i].load = Math.min(limit, Math.max(0, force));
+        total += wheels[i].load;
+      }
+      // The bar pushes the body up at the more compressed side and down at the other: a torque about its length.
+      const roll = -bar * 2 * CAR_DIMENSIONS.trackHalf;
+      tx -= roll * fx; ty -= roll * fy; tz -= roll * fz;
     }
 
-    // Downforce along the car's down axis.
-    const df = downforce(forward);
-    body.addForce({ x: -ux * df, y: -uy * df, z: -uz * df }, true);
-
-    vc.updateVehicle(dt, undefined, groups(GROUP.CAR, GROUP.WORLD));
-
-    // Anti-roll per axle: push up the more compressed side, down the extended side.
-    for (const [left, right] of AXLES) {
-      if (!vc.wheelIsInContact(left) || !vc.wheelIsInContact(right)) continue;
-      const diff = (vc.wheelSuspensionLength(right) ?? 0) - (vc.wheelSuspensionLength(left) ?? 0);
-      const f = ANTI_ROLL * diff;
-      const hl = vc.wheelHardPoint(left);
-      const hr = vc.wheelHardPoint(right);
-      if (!hl || !hr) continue;
-      body.addForceAtPoint({ x: ux * f, y: uy * f, z: uz * f }, hl, true);
-      body.addForceAtPoint({ x: -ux * f, y: -uy * f, z: -uz * f }, hr, true);
+    const cx = p.x + ux * spec.comY + fx * spec.comZ, cy = p.y + uy * spec.comY + fy * spec.comZ, cz = p.z + uz * spec.comY + fz * spec.comZ;
+    const sin = Math.sin(steer), cos = Math.cos(steer);
+    const standing = (spec.mass * GRAVITY) / 4;
+    for (let i = 0; i < 4; i++) {
+      const wh = wheels[i], front = i < 2, driven = i === d0 || i === d1;
+      wh.drive = driven ? drive.torque / 2 + (i === d0 ? -tie : tie) : 0;
+      wh.inertia = WHEEL_INERTIA + (driven ? drive.inertia / 2 : 0);
+      const pedal = (brake * spec.brakes * (front ? spec.brakeFront : 1 - spec.brakeFront)) / 2;
+      wh.brake = (locked || park ? WRECK_BRAKE : pedal + (handbrake && !front ? HANDBRAKE_TORQUE : 0)) + ROLLING * wh.load * wh.radius;
+      wh.abs = as.abs && !locked && !park && !(handbrake && !front);
+      wh.traction = as.traction && !locked && !(handbrake && !front);
+      wh.friction = frictionAt(wh.load, standing, front ? spec.gripFront : spec.gripRear, LOAD_SENSITIVITY) * this.roadGrip;
+      wh.mass = total > 0 ? (spec.mass * wh.load) / total : 0;
+      if (!this.contact[i] || !(wh.load > 0)) {
+        wh.load = wh.vx = wh.vy = wh.gx = wh.gy = 0;
+        wh.solve(dt);
+        continue;
+      }
+      // The contact point, from the centre of mass, and how the body moves there.
+      const at = WHEELS[i], drop = this.length[i] + CAR_DIMENSIONS.wheelRadius;
+      const ox = p.x + lx * at.x + fx * at.z - ux * drop - cx, oy = p.y + ly * at.x + fy * at.z - uy * drop - cy, oz = p.z + lz * at.x + fz * at.z - uz * drop - cz;
+      const px = v.x + w.y * oz - w.z * oy, py = v.y + w.z * ox - w.x * oz, pz = v.z + w.x * oy - w.y * ox;
+      // Along and across the wheel, in the plane of the road.
+      const n = vc.wheelContactNormal(i, this.sn) ?? UP;
+      let ax = front ? fx * cos + lx * sin : fx, ay = front ? fy * cos + ly * sin : fy, az = front ? fz * cos + lz * sin : fz;
+      const out = ax * n.x + ay * n.y + az * n.z;
+      ax -= out * n.x; ay -= out * n.y; az -= out * n.z;
+      const len = Math.sqrt(ax * ax + ay * ay + az * az) || 1;
+      ax /= len; ay /= len; az /= len;
+      const bx = n.y * az - n.z * ay, by = n.z * ax - n.x * az, bz = n.x * ay - n.y * ax;
+      wh.vx = px * ax + py * ay + pz * az;
+      wh.vy = px * bx + py * by + pz * bz;
+      wh.gx = -GRAVITY * ay;
+      wh.gy = -GRAVITY * by;
+      wh.solve(dt);
+      const Fx = wh.fx * ax + wh.fy * bx, Fy = wh.fx * ay + wh.fy * by, Fz = wh.fx * az + wh.fy * bz;
+      rx += Fx; ry += Fy; rz += Fz;
+      tx += oy * Fz - oz * Fy; ty += oz * Fx - ox * Fz; tz += ox * Fy - oy * Fx;
     }
 
-    // Airborne: gently level the car (Makeev's in-flight stabilisation).
-    let grounded = 0;
-    for (let i = 0; i < 4; i++) if (vc.wheelIsInContact(i)) grounded++;
+    // Air: drag against the motion, downforce on the axles.
+    const speed = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    const down = spec.downforce * forward * forward;
+    rx -= spec.drag * speed * v.x + ux * down; ry -= spec.drag * speed * v.y + uy * down; rz -= spec.drag * speed * v.z + uz * down;
+    // Its centre, ahead of the centre of mass by `lead`: torque = (f x lead) x (-u x down) = +l x lead x down.
+    const lead = ((2 * spec.downFront - 1) * CAR_DIMENSIONS.wheelBaseHalf - spec.comZ) * down;
+    tx += lx * lead; ty += ly * lead; tz += lz * lead;
+
     if (grounded === 0) {
+      // Airborne: gently level the car (Makeev's in-flight stabilisation). Axis = up x worldUp = (-uz, 0, ux).
       this.airborneSeconds += dt;
-      const w = body.angvel(this.sw);
-      // Torque toward world up: axis = up x worldUp = (-uz, 0, ux) when worldUp = +Y.
-      body.addTorque({
-        x: -uz * AIR_LEVEL_TORQUE - w.x * AIR_LEVEL_DAMP,
-        y: 0,
-        z: ux * AIR_LEVEL_TORQUE - w.z * AIR_LEVEL_DAMP,
-      }, true);
+      tx += -uz * AIR_LEVEL_TORQUE - w.x * AIR_LEVEL_DAMP;
+      tz += ux * AIR_LEVEL_TORQUE - w.z * AIR_LEVEL_DAMP;
     } else {
       this.airborneSeconds = 0;
+      if (as.stability && !locked && forward > 5 && this.sinceHandbrake <= SLIDE_ALLOWED) {
+        // The handbrake has the tail out: that is what the player wants, up to here. Then the turning is held back.
+        const angle = Math.atan2(Math.abs(lateral), forward), t = Math.min(1, Math.max(0, (angle - SLIDE_ANGLE) / SLIDE_FADE));
+        if (t > 0 && yaw * lateral < 0) {
+          const hold = -Math.sign(yaw) * Math.min(2 * YAW_HOLD_MAX, YAW_HOLD * t * Math.abs(yaw)) * this.inertia.y;
+          tx += ux * hold; ty += uy * hold; tz += uz * hold;
+        }
+      } else if (as.stability && !locked && forward > 5) {
+        // What the front wheels ask for, but not more than the grip allows at this speed.
+        const most = (this.roadGrip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
+        const asked = Math.max(-most, Math.min(most, (forward * steer) / (2 * CAR_DIMENSIONS.wheelBaseHalf)));
+        const over = yaw - asked, extra = Math.abs(over) - YAW_ROOM;
+        if (extra > 0 && (yaw * over > 0)) {
+          const hold = -Math.sign(over) * Math.min(YAW_HOLD_MAX, YAW_HOLD * extra) * this.inertia.y;
+          tx += ux * hold; ty += uy * hold; tz += uz * hold;
+        }
+      }
     }
-
-    // Yaw-rate clamp keeps keyboard lane changes from snapping into spins.
-    const w = body.angvel(this.sw);
-    const yaw = w.x * ux + w.y * uy + w.z * uz;
-    const limit = yawRateLimit(forward);
-    if (!locked && Math.abs(yaw) > limit && grounded > 0) {
-      const excess = yaw - Math.sign(yaw) * limit;
-      body.setAngvel({ x: w.x - excess * ux, y: w.y - excess * uy, z: w.z - excess * uz }, true);
+    this.sf.x = rx; this.sf.y = ry; this.sf.z = rz;
+    if (Number.isFinite(rx + ry + rz + tx + ty + tz)) {
+      body.addForce(this.sf, true);
+      this.sf.x = tx; this.sf.y = ty; this.sf.z = tz;
+      body.addTorque(this.sf, true);
     }
   }
 
@@ -235,6 +361,8 @@ export class PlayerCar {
   postPhysics(): void {
     this.copyToPrev();
     this.snapshot();
+    const v = this.body.linvel(this.sv), q = this.currRot;
+    this.speed = v.x * 2 * (q.x * q.z + q.w * q.y) + v.y * 2 * (q.y * q.z - q.w * q.x) + v.z * (1 - 2 * (q.x * q.x + q.y * q.y));
   }
 
   /** Teleport along z for a floating-origin shift; velocity and interpolation history are kept. */
@@ -251,7 +379,7 @@ export class PlayerCar {
     this.body.setRotation(rot, true);
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    this.speed = 0;
+    this.syncWheels();
     this.snapshot();
     this.copyToPrev();
   }

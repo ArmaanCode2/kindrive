@@ -59,7 +59,7 @@ export interface SimSnapshot {
   /** World-frame angular velocity of the car body, rad/s. */
   angularVelocity: { x: number; y: number; z: number };
   speed: number;
-  /** Smoothed steering (-1..1, positive = left), for the cockpit wheel. */
+  /** What the driver steers, smoothed (-1..1, positive = left), for the cockpit wheel. The front wheels: wheels[0].steer. */
   steer: number;
   /** Multiplayer: tab hidden or connection lost; the car brakes to a stop. */
   paused: boolean;
@@ -72,6 +72,10 @@ export interface SimSnapshot {
   /** Throttle and brake actually applied this step (0..1), for car-state frames and brake lights. */
   throttle: number;
   brake: number;
+  /** Gear (-1 reverse, 1..) and engine revs of the own car (P6), and the revs where the red starts. */
+  gear: number;
+  rpm: number;
+  redline: number;
   /** Handbrake actually applied this step (input, or the hold-still handbrake while paused). */
   handbrake: boolean;
   /** No wheel touching the ground. */
@@ -111,7 +115,7 @@ export function createSnapshot(removedIds: ReadonlySet<number>): SimSnapshot {
   return {
     runTime: 0, originZ: 0, pendingShift: 0, carPrev: newPose(), carCurr: newPose(),
     velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 }, speed: 0, steer: 0, paused: false, ghost: false, frozen: false,
-    tick: 0, throttle: 0, brake: 0, handbrake: false, airborne: false,
+    tick: 0, throttle: 0, brake: 0, gear: 1, rpm: 0, redline: 6500, handbrake: false, airborne: false,
     wheels: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 })),
     wrecks: [], wreckCount: 0, removedIds,
     crash: null, hardHit: 0,

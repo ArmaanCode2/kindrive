@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { BODY_ORIGIN_HEIGHT } from '../game/simulation';
 import type { WheelState } from '../game/snapshot';
-import { maxSteerAngle } from '../vehicle/handling';
+import { steerLock } from '../vehicle/handling';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { buildCarBody, buildWheel, SHAPES } from './carModel';
 
@@ -21,7 +21,7 @@ const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
  * (steer x the speed-dependent lock), spin integrated from forward speed. Writes into `wheels`.
  */
 export function fillRemoteWheels(wheels: WheelState[], steer: number, forwardSpeed: number, dt: number): void {
-  const angle = steer * maxSteerAngle(forwardSpeed);
+  const angle = steer * steerLock(forwardSpeed);
   const dSpin = (forwardSpeed * dt) / CAR_DIMENSIONS.wheelRadius;
   for (let i = 0; i < 4; i++) {
     const w = wheels[i];
