@@ -15,7 +15,7 @@ The game is being built in phases. Each phase ends with something you can play.
 | 3 | Passenger seats, spectating, and a settings dialog (graphics, controls, camera, audio) | Done |
 | 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Done |
 | 5 | Direct connections between players, for the lowest lag | Done |
-| 6 | Realistic driving physics, three cars, driving aids, and better ragdolls | Built, being tested |
+| 6 | Realistic driving physics, three cars, driving aids, and better ragdolls | Done |
 | 7 | Graphics and weather: rain, fog, night, wet roads | Planned |
 | 8 | Sound, launch, and opening the game to strangers | Planned |
 
