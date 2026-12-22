@@ -2,19 +2,36 @@
 
 ## Status
 Resuming? Read the armaan-think skill's references/phase.md first, then this block.
-- Updated: 2026-12-22, step 7A.1
+- Updated: 2026-12-22, 7A done, 7B step 1 done
 - Asked for: start and complete Phase 7, first 7A, then 7B; settings that run on a normal PC and a High that is smooth in multiplayer on a PC with a graphics card; after building, look at other three.js games and improve in rounds
 - Plan: temp/kindrive-plan.md section P7 (steps, budgets, what must not break)
-- Done: 7A step 1 (plan, `temp/tools/p7perf.mjs`, baseline)
-- Next: 7A step 2, conditions.ts, protocol 6 (sky, car), pickers
+- Done 7A: picture pipeline (HDR, glow, anti-aliasing), weather and time of day in the run record (protocol 6), light and sky, rain, spray, wet road with a mirror, skid marks, smoke, brake lights, drops and wipers, settings, start-up check in the hardest weather
+- Done 7B step 1: car models (tools/models/bakeCars.mjs, src/render/carBuild.ts, carModel.ts)
+- Next: 7B step 2 cockpit (bonnet in the car's colour, screen, dash), step 3 roadside; then rounds against other three.js games; then the exit check, one review, one recheck, README, one deploy
+- Tools: temp/tools/p7perf.mjs (speed), p7shots.mjs (sheet of skies and views), p7car.mjs (player cars from all sides), p7warm.mjs (nothing compiled mid-drive), p7room.mjs (two browsers, same sky and cars)
+- Measured in a storm at night, dense traffic, p90 of the GPU (chase / cockpit): AMD Low 1.6 / 4.1 ms, AMD Mid 6.2 / 10.9 (limit 11), RTX High 2.4 / 3.7 (limit 9)
 - Code: branch main, one commit per step; the owner pushes
-- Last checks: suite 1885 tests ok on the Phase 6 code
+- Last checks: suite 1960 tests, typecheck, p7warm, p7room, 7 bots with links (83 checks) on 5108bee
 - Answers from the owner: weather random or picked (leader in a room); models free ready-made (CC0), improved and optimised first; one deploy at the very end, when all checks pass
 - Subagents running: none
 - Rules that stay: never push; max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses; check the PC's load before a bot run or a speed measurement (a covered window draws 1 fps)
 - Live since 2026-12-22: Phase 6, build 9b99f61a0c, Cloudflare version 1f4a156a-79c9-46fc-8251-02dddfbaf195 (before it Phase 5: build 1d449cc254, version 43d5c810-8a1b-445d-8a43-82596d1b4f8f). Checked on the live site in Brave: menu, cars, gears, settings, lobby, reload in a run, 3-player crash; no console errors
 - Open: the owner's test drive of Phase 6 (handbrake too harsh?), friends on other networks, Firefox, Safari, weak laptop
 - Left for later: Phase 8
+
+## Design decisions of Phase 7
+| Topic | Decision |
+|---|---|
+| Weather | A pure function of traffic seed, choice and run time (world/conditions.ts): no messages while driving, everyone sees the same. The run record carries the choice and everyone's car (protocol 6) |
+| Slippery road | Rain takes up to 26% of the grip; a wreck slides as on a dry road, so ghost wrecks still match |
+| Light | One set of uniforms patched into three's Lambert material (render/worldShading.ts). Street lamps are a formula of the place on the road, not light objects; only the watched car has a real beam, the others get pools of light |
+| Fog | Mixed in before the tone curve (tone.ts), or it would not match the sky |
+| Reflections | A mirrored picture, small: Mid only lights and sky, High also cars, posts and trees; Low the sky by formula |
+| Wipers | How long ago a blade passed follows from its place in the sweep, so nothing is stored per pixel |
+| Level at the start | The benchmark measures a thunderstorm at night. A frame rate over 60 is a bonus: the resolution control defends 60 |
+| Settings | Switches only take away from a quality level, they never add |
+| Cars | rgsdev pack (CC0). Baked to points, triangles and one part number per triangle; fitted to the physics size at load. Varieties come from the car's number, so all screens and wrecks agree |
+| Sports car | The coupe, not the roadster: friends sit in the back |
 
 ## Design decisions of Phase 6
 | Topic | Decision |
