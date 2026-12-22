@@ -105,15 +105,15 @@ async function boot(): Promise<void> {
   debug.__settings = settingsUi;
   debug.__store = store;
 
+  // Compile everything a drive can show (crash effects, rain, spray, lights) before the first frame that matters: the
+  // benchmark's, then the player's. The game does it again when a tier change needs other shaders.
+  game.warmCrashEffects();
   if (!forced && choice === 'auto') {
     const checking = notice('Checking your graphics…');
     const p90 = await game.runBenchmark(2.5);
     graphics.setAutoTier(chooseTierFromBenchmark(hintTier, p90, game.gpuTimer.available));
     checking.remove();
   }
-  // P4: compile the crash effects (ragdolls, glass, ghost wrecks) on the final startup tier, so the first
-  // crash frame doesn't stall on shader compiles (game.ts warms again after a shadow switch).
-  game.warmCrashEffects();
 }
 
 boot().catch((err: unknown) => {

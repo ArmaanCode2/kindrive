@@ -4,9 +4,9 @@ import { DAY_TIMES, WEATHERS, type DayTime, type SkyChoice, type Weather } from 
 import { el, isolateKeys } from './dom';
 
 const WEATHER_NAMES: Record<Weather | 'random', string> = {
-  random: 'Random, changing', clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', storm: 'Thunderstorm', fog: 'Fog',
+  random: 'Random', clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', storm: 'Thunderstorm', fog: 'Fog',
 };
-const TIME_NAMES: Record<DayTime | 'random', string> = { random: 'Random, moving on', morning: 'Morning', day: 'Midday', evening: 'Sunset', night: 'Night' };
+const TIME_NAMES: Record<DayTime | 'random', string> = { random: 'Random', morning: 'Morning', day: 'Midday', evening: 'Sunset', night: 'Night' };
 
 export interface SkyPicker {
   readonly root: HTMLDivElement;

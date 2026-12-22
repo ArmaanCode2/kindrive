@@ -10,7 +10,7 @@
 // only when the resolved tier or its source changes, never for unrelated settings. Game.frame also
 // calls applyTier by itself when the governor steps down; that is tracked here as the 'auto' tier.
 import type { TierName } from '../render/quality';
-import type { GameSettings, SettingsStore, TierChoice, ViewDistance } from './settings';
+import type { GameSettings, PictureChoices, SettingsStore, TierChoice, ViewDistance } from './settings';
 
 export type TierSource = 'auto' | 'manual';
 
@@ -21,8 +21,9 @@ export interface GraphicsGame {
   applyTier(name: TierName, source: TierSource): void;
   setShadows(on: boolean): void;
   setViewDistance(v: ViewDistance): void;
+  setPictureOptions(o: Readonly<PictureChoices>): void;
   setRenderScaleCap(cap: number): void;
-  setFpsCap(fps: 0 | 30 | 60): void;
+  setFpsCap(fps: GameSettings['graphics']['fpsCap']): void;
 }
 
 export interface GraphicsSettingsOptions {
@@ -83,6 +84,7 @@ export function applyGraphicsSettings(
     const all = tierApplied || !last;
     if (all || g.shadows !== last!.shadows) game.setShadows(g.shadows);
     if (all || g.viewDistance !== last!.viewDistance) game.setViewDistance(g.viewDistance);
+    if (all || g.reflections !== last!.reflections || g.glow !== last!.glow || g.smoothEdges !== last!.smoothEdges || g.weather !== last!.weather) game.setPictureOptions(g);
     if (all || g.renderScaleCap !== last!.renderScaleCap) game.setRenderScaleCap(g.renderScaleCap);
     if (all || g.fpsCap !== last!.fpsCap) game.setFpsCap(g.fpsCap);
     last = g; // the store replaces its settings object on every change, so keeping it is safe

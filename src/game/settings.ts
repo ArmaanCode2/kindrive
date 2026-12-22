@@ -10,17 +10,30 @@ import { pickSky, RANDOM_SKY, type SkyChoice } from '../world/conditions';
 export type TierChoice = 'auto' | 'low' | 'mid' | 'high';
 export type ViewDistance = 'near' | 'normal' | 'far';
 export type SpeedUnits = 'kmh' | 'mph';
+/** Frame-rate cap that means: as fast as the screen shows them (faster than any screen the game is paced for). */
+export const SCREEN_RATE = 240;
+
+/** Parts of the picture the player can switch off (P7). They only take away: a quality level never gets more than it has. */
+export interface PictureChoices {
+  /** Lights and cars mirrored in wet roads. */
+  reflections: boolean;
+  glow: boolean;
+  /** Anti-aliasing. */
+  smoothEdges: boolean;
+  /** Rain, spray and smoke: all of it, or less. */
+  weather: 'full' | 'less';
+}
 
 export interface GameSettings {
-  graphics: {
+  graphics: PictureChoices & {
     /** 'auto' = the start-up benchmark picks; otherwise forced (replaces the old F4 override key). */
     tier: TierChoice;
     /** Upper limit for the render scale, 0.5..1 (1 = the tier's own maximum). */
     renderScaleCap: number;
     shadows: boolean;
     viewDistance: ViewDistance;
-    /** Frame-rate cap in fps; 0 = the tier's target (30 on Low, 60 on Mid and High). */
-    fpsCap: 0 | 30 | 60;
+    /** Frame-rate cap in fps; 0 = the tier's target (30 on Low, 60 on Mid and High), SCREEN_RATE = the screen's own. */
+    fpsCap: 0 | 30 | 60 | typeof SCREEN_RATE;
   };
   /** P6: the car from the next run on, the gearbox, and the driving aids (see Assists in vehicle/handling.ts). */
   driving: { car: CarId; gearbox: 'auto' | 'manual'; abs: boolean; traction: boolean; stability: boolean; steering: boolean };
@@ -50,7 +63,7 @@ export interface GameSettings {
 }
 
 export const DEFAULT_SETTINGS: GameSettings = {
-  graphics: { tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'normal', fpsCap: 0 },
+  graphics: { tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'normal', fpsCap: 0, reflections: true, glow: true, smoothEdges: true, weather: 'full' },
   driving: { car: DEFAULT_CAR, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
   sky: { ...RANDOM_SKY },
   controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, invertLook: false },
@@ -100,7 +113,11 @@ export function sanitizeSettings(raw: unknown): GameSettings {
       renderScaleCap: num(g.renderScaleCap, 0.5, 1, D.graphics.renderScaleCap),
       shadows: bool(g.shadows, D.graphics.shadows),
       viewDistance: pick(g.viewDistance, ['near', 'normal', 'far'] as const, D.graphics.viewDistance),
-      fpsCap: pick(g.fpsCap, [0, 30, 60] as const, D.graphics.fpsCap),
+      fpsCap: pick(g.fpsCap, [0, 30, 60, SCREEN_RATE] as const, D.graphics.fpsCap),
+      reflections: bool(g.reflections, D.graphics.reflections),
+      glow: bool(g.glow, D.graphics.glow),
+      smoothEdges: bool(g.smoothEdges, D.graphics.smoothEdges),
+      weather: pick(g.weather, ['full', 'less'] as const, D.graphics.weather),
     },
     driving: {
       car: pick(dr.car, CAR_IDS, D.driving.car),

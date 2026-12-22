@@ -18,6 +18,7 @@
 import { frameRateTarget } from '../core/framePacer';
 import type { Tier, TierName } from './quality';
 
+const MOST_DEFENDED = 60;
 const WINDOW_MS = 1000;
 const DOWN_STEP = 0.08;
 const UP_STEP = 0.05;
@@ -102,9 +103,12 @@ export class Governor {
     this.notCalm();
   }
 
-  /** Frame rate this governor defends: the tier's, or the player's cap. */
+  /**
+   * Frame rate this governor defends: the tier's, or the player's cap. Above 60 (the screen's rate) it still defends
+   * 60: more frames are welcome when there is time for them, but never at the price of a blurred picture.
+   */
   get targetFps(): number {
-    return frameRateTarget(this.tier.targetFps, this.fpsCap);
+    return Math.min(MOST_DEFENDED, frameRateTarget(this.tier.targetFps, this.fpsCap));
   }
 
   private get maxScale(): number {

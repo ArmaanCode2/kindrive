@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyControlSettings, applyGraphicsSettings, nextTierChoice, type GraphicsGame, type TierSource,
 } from '../../src/game/settingsApply';
-import { SETTINGS_KEY, SettingsStore, type SettingsStorage, type ViewDistance } from '../../src/game/settings';
+import { SETTINGS_KEY, SettingsStore, type PictureChoices, type SettingsStorage, type ViewDistance } from '../../src/game/settings';
 import type { TierName } from '../../src/render/quality';
 
 function memory(init: Record<string, string> = {}): SettingsStorage & { data: Record<string, string> } {
@@ -27,7 +27,8 @@ class FakeGame implements GraphicsGame {
   setShadows(on: boolean): void { this.calls.push(`shadows ${on}`); }
   setViewDistance(v: ViewDistance): void { this.calls.push(`view ${v}`); }
   setRenderScaleCap(cap: number): void { this.calls.push(`scale ${cap}`); }
-  setFpsCap(fps: 0 | 30 | 60): void { this.calls.push(`fps ${fps}`); }
+  setPictureOptions(o: Readonly<PictureChoices>): void { this.calls.push(`picture ${[o.reflections, o.glow, o.smoothEdges].map((v) => (v ? 1 : 0)).join('')} ${o.weather}`); }
+  setFpsCap(fps: number): void { this.calls.push(`fps ${fps}`); }
   /** The governor stepping down on its own (Game.frame calls applyTier directly; no store involved). */
   governorStepDown(name: TierName): void {
     this.tier = { name };
@@ -39,7 +40,8 @@ class FakeGame implements GraphicsGame {
   }
 }
 
-const ALL_DEFAULT_SETTERS = ['shadows true', 'view normal', 'scale 1', 'fps 0'];
+const PLAIN = 'picture 111 full';
+const ALL_DEFAULT_SETTERS = ['shadows true', 'view normal', PLAIN, 'scale 1', 'fps 0'];
 
 describe('nextTierChoice (F4)', () => {
   it('cycles Auto -> Low -> Mid -> High -> Auto', () => {
@@ -59,7 +61,7 @@ describe('applyGraphicsSettings', () => {
     const saved = memory({ [SETTINGS_KEY]: JSON.stringify({ graphics: { tier: 'low', shadows: false, fpsCap: 30 } }) });
     const g2 = new FakeGame('mid', 'auto');
     applyGraphicsSettings(g2, new SettingsStore(saved));
-    expect(g2.take()).toEqual(['tier low manual', 'shadows false', 'view normal', 'scale 1', 'fps 30']);
+    expect(g2.take()).toEqual(['tier low manual', 'shadows false', 'view normal', PLAIN, 'scale 1', 'fps 30']);
   });
 
   it('calls only the setter whose value changed, and nothing for other sections', () => {
@@ -73,6 +75,9 @@ describe('applyGraphicsSettings', () => {
     store.update({ graphics: { renderScaleCap: 0.75 } });
     store.update({ graphics: { fpsCap: 60 } });
     expect(game.take()).toEqual(['view far', 'scale 0.75', 'fps 60']);
+    store.update({ graphics: { glow: false } });
+    store.update({ graphics: { weather: 'less', reflections: false } });
+    expect(game.take()).toEqual(['picture 101 full', 'picture 001 less']);
     store.update({ camera: { fovOffset: 8 } });
     store.update({ audio: { master: 0.3 } });
     store.update({ graphics: { fpsCap: 60 } }); // same value again
@@ -86,7 +91,7 @@ describe('applyGraphicsSettings', () => {
     store.update({ graphics: { shadows: false } });
     game.take();
     store.update({ graphics: { tier: 'high' } });
-    expect(game.take()).toEqual(['tier high manual', 'shadows false', 'view normal', 'scale 1', 'fps 0']);
+    expect(game.take()).toEqual(['tier high manual', 'shadows false', 'view normal', PLAIN, 'scale 1', 'fps 0']);
   });
 
   it('auto means the benchmark choice once it is known', () => {

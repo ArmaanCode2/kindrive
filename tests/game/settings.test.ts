@@ -23,7 +23,7 @@ describe('settings', () => {
       camera: { defaultView: 'cockpit', fovOffset: 99, mouseSensitivity: 0 },
       audio: { master: 2, engine: -1 },
     });
-    expect(s.graphics).toEqual({ tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'far', fpsCap: 0 });
+    expect(s.graphics).toEqual({ tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'far', fpsCap: 0, reflections: true, glow: true, smoothEdges: true, weather: 'full' });
     expect(s.controls).toEqual({ steeringSensitivity: 0.5, gamepadDeadzone: 0.12, invertLook: true });
     expect(s.camera).toEqual({ defaultView: 'cockpit', fovOffset: 15, mouseSensitivity: 0.25 });
     expect(s.audio.master).toBe(1);

@@ -11,6 +11,7 @@ import {
 import { applyLight, applyTierToScene, type RenderContext } from '../../src/render/scene';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { conditionsAt, newConditions, WEATHERS } from '../../src/world/conditions';
+import { SCREEN_RATE } from '../../src/game/settings';
 
 const NAMES: TierName[] = ['low', 'mid', 'high'];
 
@@ -194,3 +195,34 @@ function fakeRenderContext(): RenderContext {
   const renderer = { shadowMap: { enabled: false, type: THREE.PCFShadowMap } } as unknown as THREE.WebGLRenderer;
   return { renderer, scene, sun: new THREE.DirectionalLight(), ambient: new THREE.HemisphereLight(), sky: new Sky() };
 }
+
+describe('picture choices (P7)', () => {
+  const all = { shadows: true, viewDistance: 'normal' as const, reflections: true, glow: true, smoothEdges: true, weather: 'full' as const };
+  it('leave every level as it is when nothing is switched off', () => {
+    for (const n of NAMES) expect(tierWithOptions(TIERS[n], all)).toEqual(TIERS[n]);
+  });
+  it('take their part of the picture away', () => {
+    const bare = tierWithOptions(TIERS.high, { ...all, reflections: false, glow: false, smoothEdges: false, weather: 'less' });
+    expect([bare.reflection, bare.bloom, bare.samples]).toEqual(['off', false, 0]);
+    expect(bare.rainDrops).toBeGreaterThan(300); expect(bare.rainDrops).toBeLessThan(TIERS.high.rainDrops / 2); expect(bare.puffs).toBeLessThan(TIERS.high.puffs / 2);
+  });
+  it('never give a level something it does not have', () => {
+    const low = tierWithOptions(TIERS.low, all);
+    expect([low.reflection, low.bloom, low.samples, low.hdr]).toEqual(['off', false, 0, false]);
+  });
+});
+
+describe("the screen's frame rate", () => {
+  it('draws every refresh of a 144 Hz screen, and still defends 60', () => {
+    const pacer = new FramePacer(60); pacer.setCap(SCREEN_RATE);
+    let drawn = 0; for (let i = 0; i < 288; i++) if (pacer.shouldRender((i * 1000) / 144)) drawn++;
+    expect(drawn).toBeGreaterThan(280);
+    const g = new Governor(TIERS.high, true); g.setFpsCap(SCREEN_RATE);
+    expect(g.targetFps).toBe(60);
+  });
+  it('does not lower the resolution of a game that runs at 100 fps', () => {
+    const g = new Governor(TIERS.high, true); g.setFpsCap(SCREEN_RATE); const start = g.scale;
+    for (let t = 0; t < 8000; t += 10) g.sample(t, 10, 9.4);
+    expect(g.scale).toBe(start); expect(g.suggestLowerTier).toBe(false);
+  });
+});

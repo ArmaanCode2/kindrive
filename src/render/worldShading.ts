@@ -124,7 +124,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 	if ( kdWet > 0.0 ) {
 		float far = length( cameraPosition - vKdWorld );
 		vec4 kdRip = texture2D( kdNoise, vKdLane * 0.37 + vec2( kdTime * 0.31, -kdTime * 0.27 ) ) + texture2D( kdNoise, vKdLane * 0.23 - vec2( kdTime * 0.21, kdTime * 0.33 ) ) - 1.0;
-		vec2 kdWave = kdRip.gb * ( 0.02 + 0.05 * kdRain * kdPuddle ) * smoothstep( 90.0, 5.0, far ) + ( kdSoft.ga - 0.5 ) * 0.02 * ( 1.0 - kdPuddle );
+		vec2 kdWave = kdRip.gb * ( 0.012 + 0.03 * kdRain * kdPuddle ) * smoothstep( 90.0, 5.0, far ) + ( kdSoft.ga - 0.5 ) * 0.02 * ( 1.0 - kdPuddle );
 		vec3 kdNw = normalize( vec3( kdWave.x, 1.0, kdWave.y ) + kdN * 0.0001 );
 		vec3 kdR = reflect( -kdV, kdNw );
 		kdR.y = abs( kdR.y );
@@ -134,7 +134,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		if ( kdMirrorOn > 0.0 ) {
 			// Asphalt is rough: the picture is smeared along the view, less where water stands on it.
 			vec4 kdM = kdMirrorView * vec4( vKdWorld, 1.0 );
-			vec2 kdUv = kdM.xy / kdM.w * 0.5 + 0.5 + kdWave * vec2( 1.1, 0.7 );
+			vec2 kdUv = kdM.xy / kdM.w * 0.5 + 0.5 + kdWave * vec2( 0.8, 0.6 );
 			float kdLong = mix( 0.05, 0.014, kdPuddle ) * ( 0.7 + 0.6 * kdSoft.a );
 			vec3 kdPic = texture2D( kdMirror, kdUv ).rgb * 0.34 + ( texture2D( kdMirror, kdUv + vec2( 0.0, kdLong ) ).rgb + texture2D( kdMirror, kdUv - vec2( 0.0, kdLong ) ).rgb ) * 0.22
 				+ ( texture2D( kdMirror, kdUv + vec2( 0.002, kdLong * 2.1 ) ).rgb + texture2D( kdMirror, kdUv - vec2( 0.002, kdLong * 2.1 ) ).rgb ) * 0.11;

@@ -2,7 +2,7 @@
 // Iris Xe class and up at 60 fps. The player's graphics settings adjust a tier: view distance and
 // shadows through tierWithOptions (below); the render-scale and frame-rate caps live in the Governor and
 // FramePacer, which keep them across tier changes.
-import type { ViewDistance } from '../game/settings';
+import type { PictureChoices, ViewDistance } from '../game/settings';
 import type { ReflectionLevel } from './reflection';
 
 export type TierName = 'low' | 'mid' | 'high';
@@ -89,6 +89,9 @@ export function viewDistanceMetres(tier: Tier, view: ViewDistance): number {
   return Math.min(MAX_DRAW_DISTANCE, Math.round(tier.drawDistance * VIEW_DISTANCE_FACTOR[view]));
 }
 
+/** Share of the rain, spray and smoke left by the setting 'less'. */
+const LESS_WEATHER = 0.35;
+
 /** Shadow maps: the setting can switch them off; it never adds them to a tier without them (Low). */
 export function shadowsOn(tier: Tier, setting: boolean): boolean {
   return setting && tier.shadowMapSize > 0;
@@ -99,10 +102,16 @@ export function shadowsOn(tier: Tier, setting: boolean): boolean {
  * place of TIERS[name], so fog, camera far plane, world streaming, traffic range and shadows all follow.
  * Default options give back an identical tier.
  */
-export function tierWithOptions(base: Tier, options: { shadows: boolean; viewDistance: ViewDistance }): Tier {
+export function tierWithOptions(base: Tier, options: { shadows: boolean; viewDistance: ViewDistance } & Partial<PictureChoices>): Tier {
+  const less = options.weather === 'less' ? LESS_WEATHER : 1;
   return {
     ...base,
     drawDistance: viewDistanceMetres(base, options.viewDistance),
     shadowMapSize: shadowsOn(base, options.shadows) ? base.shadowMapSize : 0,
+    reflection: options.reflections === false ? 'off' : base.reflection,
+    bloom: base.bloom && options.glow !== false,
+    samples: options.smoothEdges === false ? 0 : base.samples,
+    rainDrops: Math.round(base.rainDrops * less),
+    puffs: Math.round(base.puffs * less),
   };
 }

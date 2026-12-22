@@ -39,7 +39,7 @@ void main() {
 	float r = length( vAt );
 	if ( r > 1.0 ) discard;
 	float k = 1.0 - r;
-	gl_FragColor = vec4( vTint * ( 0.22 * k * k + 1.6 * smoothstep( 0.26, 0.08, r ) ), 1.0 );
+	gl_FragColor = vec4( vTint * ( 0.2 * k * k * k * k + 0.05 * k * k + 1.6 * smoothstep( 0.24, 0.07, r ) ), 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 }`;

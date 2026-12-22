@@ -75,7 +75,7 @@ import { HornAudio, hornGain } from './hornAudio';
 import { ImpactAudio } from './impactAudio';
 import { headFromLook, scaleLook, type HeadAngles } from './look';
 import type { MultiplayerSession, RunHost } from './multiplayer';
-import type { GameSettings, SpeedUnits, ViewDistance } from './settings';
+import type { GameSettings, PictureChoices, SpeedUnits, ViewDistance } from './settings';
 import { BODY_ORIGIN_HEIGHT, MAX_STEPS_PER_FRAME, REBASE_DISTANCE, Simulation, START_Z, type SimInput } from './simulation';
 import { copyCrashReport, newCrashReport } from './runEvents';
 import { sceneNeedsRestart } from './runScene';
@@ -113,6 +113,8 @@ const LOOK_BACK_Z = 0.25;
 const DRIVING_SPEED = 8;
 /** Automatic steps back up to a better tier per visit (a machine that keeps falling back stays down). */
 const MAX_TIER_RAISES = 2;
+/** What the start-up benchmark measures: rain, spray, a wet road that mirrors, and every light on. */
+const HARDEST_SKY: Readonly<SkyChoice> = { weather: 'storm', time: 'night' };
 /** A car slowing by this much (m/s^2) shows its brake lights fully. */
 const BRAKE_LIGHTS_AT = 3;
 /** Show an object (and its parts) in the wet road's mirror. */
@@ -202,7 +204,9 @@ export class Game {
   private readonly rPos = new THREE.Vector3();
   private readonly rRot = new THREE.Quaternion();
   // Graphics settings kept across tier changes (the governor and pacer keep the two caps).
-  private readonly gfx: { shadows: boolean; viewDistance: ViewDistance } = { shadows: true, viewDistance: 'normal' };
+  private readonly gfx: { shadows: boolean; viewDistance: ViewDistance } & PictureChoices = {
+    shadows: true, viewDistance: 'normal', reflections: true, glow: true, smoothEdges: true, weather: 'full',
+  };
   // Camera and display settings.
   private mouseSensitivity = 1;
   private invertLook = false;
@@ -672,8 +676,19 @@ export class Game {
     this.resize(this.viewport.width, this.viewport.height);
   }
 
-  /** Settings: frame-rate cap (30 or 60 replaces the tier's target; 0 = the tier's own). */
-  setFpsCap(fps: 0 | 30 | 60): void {
+  /** Settings: reflections, glow, smooth edges and the amount of rain and spray (P7). */
+  setPictureOptions(o: Readonly<PictureChoices>): void {
+    const g = this.gfx;
+    if (o.reflections === g.reflections && o.glow === g.glow && o.smoothEdges === g.smoothEdges && o.weather === g.weather) return;
+    g.reflections = o.reflections;
+    g.glow = o.glow;
+    g.smoothEdges = o.smoothEdges;
+    g.weather = o.weather;
+    this.applyTierWith(this.tier.name, this.tierSource, true);
+  }
+
+  /** Settings: frame-rate cap (30, 60 or the screen's rate replaces the tier's target; 0 = the tier's own). */
+  setFpsCap(fps: GameSettings['graphics']['fpsCap']): void {
     this.pacer.setCap(fps);
     this.governor.setFpsCap(fps);
   }
@@ -1031,6 +1046,10 @@ export class Game {
   /** The sky of this frame: of the run and the moment on screen, exactly as drawTraffic takes them. */
   private lookAtSky(session: MultiplayerSession | null, viewing: boolean, tRender: number): void {
     const sim = this.sim;
+    if (this.benchmark) {
+      conditionsAt(1, HARDEST_SKY, 0, this.conditions); // the level must hold in this, not only in sunshine
+      return;
+    }
     if (session && !session.driving) sim.sky = session.timelineSky; // the lobby shows what the leader picks
     if (viewing) conditionsAt(session!.timelineRunId >= 0 ? session!.timelineSeed : sim.trafficSeed, session!.timelineSky, session!.playbackMs / 1000, this.conditions);
     else conditionsAt(sim.trafficSeed, sim.sky, tRender, this.conditions);

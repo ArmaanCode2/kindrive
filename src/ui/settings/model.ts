@@ -3,7 +3,7 @@
 //
 // Sliders work in whole "slider units" (percent, or degrees) so the browser's step snapping never
 // meets floating-point fractions; scale converts to the stored value (0.85 <-> 85).
-import type { GameSettings, SettingsPatch } from '../../game/settings';
+import { SCREEN_RATE, type GameSettings, type SettingsPatch } from '../../game/settings';
 import { CAR_IDS, CARS } from '../../vehicle/cars';
 
 type S = Readonly<GameSettings>;
@@ -100,7 +100,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     controls: [
       {
         kind: 'choice', id: 'tier', label: 'Quality',
-        hint: 'Auto picks from a short graphics check at start-up and steps down if frames run slow. F4 cycles this while driving.',
+        hint: 'Low: laptops without a graphics card. Mid: most PCs. High: a PC with a graphics card. Auto checks yours at the start, and steps down if the game runs slow. F4 cycles this while driving.',
         options: [
           { value: 'auto', label: 'Auto' }, { value: 'low', label: 'Low' },
           { value: 'mid', label: 'Mid' }, { value: 'high', label: 'High' },
@@ -120,6 +120,31 @@ export const SECTIONS: readonly SectionSpec[] = [
         patch: (on) => ({ graphics: { shadows: on } }),
       },
       {
+        kind: 'toggle', id: 'reflections', label: 'Reflections in wet roads',
+        hint: 'High mirrors cars and lights, Mid the lights. Low only the sky.',
+        get: (s) => s.graphics.reflections,
+        patch: (on) => ({ graphics: { reflections: on } }),
+      },
+      {
+        kind: 'toggle', id: 'glow', label: 'Glow around lights',
+        hint: 'On Mid and High.',
+        get: (s) => s.graphics.glow,
+        patch: (on) => ({ graphics: { glow: on } }),
+      },
+      {
+        kind: 'toggle', id: 'smooth-edges', label: 'Smooth edges',
+        hint: 'On Mid and High. The first thing to switch off when the game runs slow.',
+        get: (s) => s.graphics.smoothEdges,
+        patch: (on) => ({ graphics: { smoothEdges: on } }),
+      },
+      {
+        kind: 'choice', id: 'weather-effects', label: 'Rain, spray and smoke',
+        hint: 'Only how much of it you see. The road is as slippery either way.',
+        options: [{ value: 'full', label: 'Full' }, { value: 'less', label: 'Less' }],
+        get: (s) => s.graphics.weather,
+        patch: (v) => ({ graphics: { weather: v as GameSettings['graphics']['weather'] } }),
+      },
+      {
         kind: 'choice', id: 'view-distance', label: 'View distance',
         hint: 'Far shows more road ahead but costs frame rate.',
         options: [{ value: 'near', label: 'Near' }, { value: 'normal', label: 'Normal' }, { value: 'far', label: 'Far' }],
@@ -127,9 +152,9 @@ export const SECTIONS: readonly SectionSpec[] = [
         patch: (v) => ({ graphics: { viewDistance: v as GameSettings['graphics']['viewDistance'] } }),
       },
       {
-        kind: 'choice', id: 'fps-cap', label: 'Frame-rate cap',
-        hint: 'Quality default is 30 fps on Low and 60 fps on Mid and High.',
-        options: [{ value: '0', label: 'Quality default' }, { value: '30', label: '30 fps' }, { value: '60', label: '60 fps' }],
+        kind: 'choice', id: 'fps-cap', label: 'Frame rate',
+        hint: 'Default is 30 fps on Low and 60 fps on Mid and High. Screen goes as high as your screen and PC allow, and uses more power.',
+        options: [{ value: '0', label: 'Default' }, { value: '30', label: '30' }, { value: '60', label: '60' }, { value: String(SCREEN_RATE), label: 'Screen' }],
         get: (s) => String(s.graphics.fpsCap),
         patch: (v) => ({ graphics: { fpsCap: Number(v) as GameSettings['graphics']['fpsCap'] } }),
       },
