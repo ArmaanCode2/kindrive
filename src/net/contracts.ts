@@ -62,6 +62,11 @@ export interface RemoteCarTracker {
   sample(nowRunMs: number, out: RemotePose): boolean;
   /** Run time of the newest sample, ms (-Infinity before the first). */
   readonly lastRunMs: number;
+  /**
+   * Since the last reset, the largest step beyond the car's own motion a frame asked for, m (NaN: never drawn).
+   * What is drawn stays under the per-frame cap; snaps are not counted.
+   */
+  readonly largestCorrectionM?: number;
   reset(): void;
 }
 
@@ -81,6 +86,11 @@ export interface RoomConnectionEvents {
   onStateChange(state: ConnectionState): void;
   /** Fatal server error (room full, version mismatch...): the connection is closed and will not retry. */
   onFatal(code: ErrorCode, message: string): void;
+  /**
+   * P5, for the console line about a run that is over (asked before the message about its end is passed on): the
+   * largest step, m, a frame had to move the car of `slot` beyond its own motion; NaN if it was not drawn.
+   */
+  correctionM?(slot: number): number;
 }
 
 export interface RoomConnectionOptions {
@@ -116,7 +126,10 @@ export interface RoomConnection {
   connect(): void;
   close(): void;
   sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void;
-  /** Encode and send own car state (CAR_STATE_BYTES). Dropped while not open. */
+  /**
+   * Encode and send own car state (CAR_STATE_BYTES). Dropped while not open. With direct links (P5) it goes to
+   * every linked page each time, and to the room less often while nobody depends on the room's copies.
+   */
   sendCarState(rec: CarStateRecord): void;
   /** Encode and send own head direction (HEAD_STATE_BYTES). Dropped while not open. */
   sendHeadState(rec: HeadStateRecord): void;

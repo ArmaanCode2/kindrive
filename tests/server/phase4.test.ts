@@ -487,6 +487,28 @@ describe('abuse: a crash report is checked against the car\'s last relayed frame
     expect(report(state, [0, 0, 40], stopped.slice(1))).toEqual(state); // one 40 m/s frame still in range
   });
 
+  // P5: a driver whose friends are all linked directly sends only 5 frames a second. The range is about time then.
+  it.each([
+    [5, 200, 2, true], [5, 200, 3, false], [20, 50, 9, true], [20, 50, 10, false],
+  ])('at %i frames a second (every %i ms), stopped for %i frames: a 40 m/s report is kept: %s', (_hz, gap, stoppedFrames, kept) => {
+    const h = new Harness();
+    const [a, b] = h.startRun(2);
+    h.toT0();
+    const frames = 3000 / gap + stoppedFrames;
+    for (let i = 0; i < frames; i++) {
+      h.advance(gap);
+      const f = carFrame(500, i < 3000 / gap ? [0, 0, 40] : [0, 0, 1]);
+      new DataView(f).setInt32(1, runMs(h), true);
+      h.room.message(a, f);
+      h.room.message(b, carFrame(500));
+      h.sync();
+    }
+    const state = crashAt(500, { vx: 0, vy: 0, vz: 40 });
+    h.send(a, crash(runMs(h), state));
+    const ev = b.last('event');
+    expect(ev?.kind === 'crash' && ev.state).toEqual(kept ? state : { ...state, vz: 1 });
+  });
+
   it('a 150 m/s report is still replaced when every recent frame says 30', () => {
     const state = crashAt(500, { vx: 0, vy: 0, vz: 150 });
     expect(report(state, [0, 0, 30], [[0, 0, 31], [0, 0, 29]])).toEqual({ ...state, vz: 29 });

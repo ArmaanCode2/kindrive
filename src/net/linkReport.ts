@@ -2,6 +2,7 @@
 // route, and how fast. From the browser's own statistics (getStats) where it has them. Those also hold network
 // addresses: only the kind of route, the protocol and the round trip are read, and nothing else is kept.
 import type { LinkInfo } from './contracts';
+import type { DelayStats } from './delayStats';
 
 export interface RouteStats {
   /** Kinds of address used on our side and theirs ("host/srflx"), or '' when unknown. */
@@ -42,6 +43,23 @@ export interface LinkRow {
   stats: RouteStats | null;
   /** Their session clock minus ours, ms (NaN unknown). */
   clockDiffMs: number;
+}
+
+/**
+ * A run's positions, per player: how many, the share that came directly, what the links lost, and how late they
+ * were. `correction`: the largest step (m) a frame had to move that car beyond its own motion (NaN: not drawn).
+ */
+export function runLine(runId: number, names: readonly { slot: number; name: string }[], s: DelayStats, correction: (slot: number) => number): string | null {
+  const parts: string[] = [];
+  for (const { slot, name } of names) {
+    if (s.positions(slot) === 0) continue;
+    const lost = s.lost(slot), c = correction(slot);
+    parts.push(`${name}: ${s.positions(slot)} positions, ${Math.round(100 * s.directShare(slot))}% direct`
+      + (lost >= 0 ? `, ${(100 * lost).toFixed(1)}% lost on the link` : '')
+      + `, delay median ${s.quantile(slot, 0.5)} ms, p95 ${s.quantile(slot, 0.95)} ms`
+      + (c >= 0 ? `, largest correction in a frame ${c.toFixed(2)} m` : ''));
+  }
+  return parts.length ? `[links] run ${runId}. ${parts.join('; ')}` : null;
 }
 
 export function linkLine(rows: readonly LinkRow[]): string {

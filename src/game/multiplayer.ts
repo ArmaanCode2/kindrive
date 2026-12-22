@@ -21,6 +21,9 @@
 //
 // No DOM and no three.js: the game passes visibility in and reads `remotes`, `heads` and the view.
 // Per-frame paths do not allocate (reused records, preallocated poses, indexed loops).
+//
+// P5: the connection also talks to the other players' pages directly (net/meshConnection.ts); positions and heads
+// arrive here as one clean stream, whichever way they came.
 import type {
   CarStateRecord, InterpolatedCarTracker, LinkInfo, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
 } from '../net/contracts';
@@ -393,6 +396,7 @@ export class MultiplayerSession {
             }
           },
           onFatal: (code, message) => this.dispatch({ type: 'fatal', code, message }),
+          correctionM: (slot) => this.trackers[slot]?.largestCorrectionM ?? Number.NaN,
         },
       });
       this.conn.connect();
@@ -944,6 +948,10 @@ export class MultiplayerSession {
       if (live && id === this.watchedCar && this.interps[id].lastRunMs >= 0 && rec.runMs - this.interps[id].lastRunMs > MAX_HERMITE_GAP_MS) playback.resync();
       this.interps[id].push(rec);
       this.lastPaused[id] = (rec.flags & CAR_FLAG.PAUSED) !== 0;
+      // The car whose positions come latest sets the viewing delay for the whole world, also when the watched car
+      // is linked directly and another one is not (P5). On purpose: with the watched car leading, the others would
+      // run past their newest positions and stand still between them. A viewer steers nothing, so later is fine;
+      // late copies of positions we already have never get here (net/arrivals.ts).
       // A replayed state can be seconds old (a paused driver's): it says nothing about the link.
       // Right after a welcome the room repeats every car's last state: that of a driver whose link is down too is
       // old, and would pass for a slow link.

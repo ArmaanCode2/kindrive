@@ -161,6 +161,11 @@ const TRAFFIC_TOP_SPEED = 40;
  * sent in between already carry the slowed (or, hit from behind, the sped-up) car.
  */
 export const CRASH_SPEED_FRAMES = Math.round(0.5 * CAR_STATE_HZ);
+/**
+ * ...but only frames whose run times lie within this of the newest one's: a driver who needs no relay sends 5 a
+ * second (P5), and 10 of those would reach back 2 s. By the frames' own run times: arrivals bunch up after a stall.
+ */
+export const CRASH_SPEED_WINDOW_MS = 500;
 /** Byte offsets in a car-state frame (little-endian; layout in protocol.ts): x and z i32 cm, y i16 cm, velocity 3x i16 cm/s. */
 const CAR_X_AT = 9;
 const CAR_Z_AT = 13;
@@ -673,6 +678,8 @@ export class Room<S> {
    * (a ring, preallocated), for the crash plausibility check; reset with hasLastCar.
    */
   private readonly frameSpeeds = new Float64Array(MAX_PLAYERS * CRASH_SPEED_FRAMES);
+  /** The run times (ms) those frames carry, in the same ring. */
+  private readonly frameRuns = new Float64Array(MAX_PLAYERS * CRASH_SPEED_FRAMES);
   private readonly speedNext = new Uint8Array(MAX_PLAYERS);
   private readonly speedCount = new Uint8Array(MAX_PLAYERS);
   /**
@@ -1531,7 +1538,7 @@ export class Room<S> {
    */
   private plausibleAfter(slot: number, after: BodyMotion): boolean {
     let hi = TRAFFIC_TOP_SPEED;
-    for (let i = 0, n = this.speedCount[slot], at = slot * CRASH_SPEED_FRAMES; i < n; i++) hi = Math.max(hi, this.frameSpeeds[at + i]);
+    for (let i = 0, n = this.speedCount[slot], at = slot * CRASH_SPEED_FRAMES; i < n; i++) if (this.isRecent(slot, i)) hi = Math.max(hi, this.frameSpeeds[at + i]);
     return Math.hypot(after.vx, after.vz) <= hi + CRASH_SPEED_MARGIN && Math.abs(after.vy) <= CRASH_SPEED_MARGIN
       && Math.abs(after.wy) <= CRASH_SPIN_MAX;
   }
@@ -1570,6 +1577,7 @@ export class Room<S> {
     const fvz = clampAbs(i16(CAR_V_AT + 4) / 100, MAX_REPORTED_SPEED);
     let lo = Infinity, hi = -Infinity;
     for (let i = 0, n = this.speedCount[slot], at = slot * CRASH_SPEED_FRAMES; i < n; i++) {
+      if (!this.isRecent(slot, i)) continue;
       const s = this.frameSpeeds[at + i];
       if (s < lo) lo = s;
       if (s > hi) hi = s;
@@ -1829,8 +1837,16 @@ export class Room<S> {
     const vz = ((b[CAR_V_AT + 4] | (b[CAR_V_AT + 5] << 8)) << 16) >> 16;
     const i = this.speedNext[slot];
     this.frameSpeeds[slot * CRASH_SPEED_FRAMES + i] = Math.sqrt(vx * vx + vy * vy + vz * vz) / 100;
+    this.frameRuns[slot * CRASH_SPEED_FRAMES + i] = b[1] | (b[2] << 8) | (b[3] << 16) | (b[4] << 24);
     this.speedNext[slot] = i + 1 === CRASH_SPEED_FRAMES ? 0 : i + 1;
     if (this.speedCount[slot] < CRASH_SPEED_FRAMES) this.speedCount[slot]++;
+  }
+
+  /** Whether entry `i` of the slot's speed ring is from the last CRASH_SPEED_WINDOW_MS before the newest frame. */
+  private isRecent(slot: number, i: number): boolean {
+    const at = slot * CRASH_SPEED_FRAMES;
+    const newest = this.frameRuns[at + (this.speedNext[slot] + CRASH_SPEED_FRAMES - 1) % CRASH_SPEED_FRAMES];
+    return Math.abs(newest - this.frameRuns[at + i]) < CRASH_SPEED_WINDOW_MS;
   }
 
   // -------------------------------------------------------------- rules

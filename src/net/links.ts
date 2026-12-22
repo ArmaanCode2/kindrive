@@ -50,7 +50,7 @@ const PINGS = 16;
 type Timers = { set: (fn: () => void, ms: number) => unknown; clear: (h: unknown) => void };
 
 export interface LinkEvents {
-  /** A message on the `state` channel that is not a heartbeat. */
+  /** A binary message that is not a heartbeat, from either channel. */
   onState(slot: number, view: DataView): void;
   /** A text on the reliable `events` channel. */
   onText(slot: number, text: string): void;
@@ -198,6 +198,12 @@ export class LinkMesh {
     return this.send(p.state, frame);
   }
 
+  /** Send a frame that must arrive (over the reliable channel). */
+  sendSure(slot: number, frame: ArrayBuffer): boolean {
+    const p = this.peers[slot];
+    return !!p && p.phase === 'open' && p.events !== null && this.send(p.events, frame);
+  }
+
   sendText(slot: number, text: string): boolean {
     const p = this.peers[slot];
     if (!p || p.phase !== 'open' || !p.events) return false;
@@ -324,7 +330,7 @@ export class LinkMesh {
     pc.onconnectionstatechange = () => {
       if (p.pc === pc && pc.connectionState === 'failed') this.fail(p, pc);
     };
-    p.state.binaryType = 'arraybuffer';
+    p.state.binaryType = p.events.binaryType = 'arraybuffer';
     for (const ch of [p.state, p.events]) {
       ch.onopen = () => { if (p.pc === pc) this.opened(p); };
       ch.onclose = () => { if (p.pc === pc) this.fail(p, pc); };
@@ -512,7 +518,11 @@ export class LinkMesh {
   }
 
   private eventsMessage(p: Peer, data: unknown): void {
-    if (this.take(p) && typeof data === 'string' && data.length <= MAX_LINK_TEXT) this.o.events.onText(p.slot, data);
+    if (!this.take(p)) return;
+    if (typeof data !== 'string') {
+      const view = binary(data);
+      if (view && view.byteLength > 0) this.o.events.onState(p.slot, view);
+    } else if (data.length <= MAX_LINK_TEXT) this.o.events.onText(p.slot, data);
   }
 }
 

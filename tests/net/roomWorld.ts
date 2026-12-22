@@ -14,6 +14,8 @@ export class RoomWorld {
   readonly hub = new Harness();
   /** One-way delay to the room, ms. */
   roomMs = 50;
+  /** More delay from the room to one player (by name). */
+  readonly slower = new Map<string, number>();
   readonly sockets: { sock: Sock; ws: RoomSocket }[] = [];
   private readonly t0 = this.hub.t;
   /** Everything clients sent to the room, as text or 'binary'. */
@@ -36,7 +38,7 @@ export class RoomWorld {
   flush(): void {
     for (const { sock, ws } of this.sockets) {
       for (const data of sock.sent.splice(0)) {
-        this.timers.set(() => ws.deliver(typeof data === 'string' ? data : data.slice(0)), this.roomMs);
+        this.timers.set(() => ws.deliver(typeof data === 'string' ? data : data.slice(0)), this.roomMs + (this.slower.get(sock.name) ?? 0));
       }
       if (sock.closed && !ws.closing) {
         ws.closing = true;
@@ -122,6 +124,7 @@ export function client(w: RoomWorld, name: string, links = true): Client {
       onHeadState: (r) => c.heads.push({ ...r }),
       onStateChange: () => {},
       onFatal: () => {},
+      correctionM: () => 0.42,
     },
   }) as Client['conn'];
   c.conn.connect();

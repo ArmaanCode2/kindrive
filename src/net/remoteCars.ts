@@ -90,6 +90,9 @@ class Tracker implements RemoteCarTracker {
   private readonly drawn = new Float64Array(7);
   private hasDrawn = false;
 
+  /** Largest move beyond the reported motion a frame asked for (before the cap; snaps not counted), m. */
+  private largest = Number.NaN;
+
   /** Scratch poses. */
   private readonly before = new Float64Array(POSE);
   private readonly after = new Float64Array(POSE);
@@ -220,6 +223,7 @@ class Tracker implements RemoteCarTracker {
       const ey = d[1] + (d[4] + vy) * half - pose[1];
       const ez = d[2] + (d[5] + vz) * half - pose[2];
       const dev = Math.sqrt(ex * ex + ey * ey + ez * ez);
+      if (!(dev <= this.largest)) this.largest = dev;
       if (dev > MAX_FRAME_DEVIATION_M) {
         const k = 1 - MAX_FRAME_DEVIATION_M / dev;
         const cx = ex * k, cy = ey * k, cz = ez * k;
@@ -240,7 +244,12 @@ class Tracker implements RemoteCarTracker {
     return true;
   }
 
+  get largestCorrectionM(): number {
+    return this.largest;
+  }
+
   reset(): void {
+    this.largest = Number.NaN;
     this.hasPending = false;
     this.hasBasis = false;
     this.hasLastNow = false;
