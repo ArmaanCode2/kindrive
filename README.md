@@ -15,7 +15,7 @@ The game is being built in phases. Each phase ends with something you can play.
 | 3 | Passenger seats, spectating, and a settings dialog (graphics, controls, camera, audio) | Done |
 | 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Done |
 | 5 | Direct connections between players, for the lowest lag | Done |
-| 6 | Realistic driving physics and better ragdolls | Next |
+| 6 | Realistic driving physics, three cars, driving aids, and better ragdolls | Built, being tested |
 | 7 | Graphics and weather: rain, fog, night, wet roads | Planned |
 | 8 | Sound, launch, and opening the game to strangers | Planned |
 
@@ -50,6 +50,7 @@ Then open http://127.0.0.1:5173, enter a nickname and pick **Create room**. Copy
 | Brake and reverse | S or Down | Left trigger |
 | Steer | A and D, or Left and Right | Left stick |
 | Handbrake | Space | A |
+| Shift down or up (manual gearbox) | Q or E | Left or right shoulder button |
 | Change camera | C | Y |
 | Restart (solo) or vote to restart (room) | R | Back |
 | Look around | Hold the right mouse button and move | Right stick |
@@ -57,6 +58,29 @@ Then open http://127.0.0.1:5173, enter a nickname and pick **Create room**. Copy
 | Change quality tier | F4 | |
 
 There are three cameras: cockpit, close chase and wide chase.
+
+## Cars and driving aids
+
+Pick your car in the start menu, in the lobby or in the settings (gear button, **Driving**). A new choice counts from the next run. All three look the same for now.
+
+| Car | 0-100 km/h | Top speed | 100-0 km/h | Character |
+|---|---|---|---|---|
+| Hatchback | 8.8 s | 191 km/h | 38 m | Front-wheel drive, calm |
+| Sedan (default) | 6.1 s | 216 km/h | 34 m | Rear-wheel drive, balanced |
+| Sports car | 4.3 s | 237 km/h | 32 m | Rear-wheel drive, the most grip, quick to slide |
+
+Measured in the game on a flat road with all aids on.
+
+The gearbox is automatic unless you switch it to manual. Four driving aids are on by default, and each has its own switch:
+
+| Aid | What it does |
+|---|---|
+| Steering help | Turns the front wheels only as far as the tyres can use, and steers against a slide |
+| Stability control | Holds the car back when it starts to spin |
+| Traction control | Keeps the engine from spinning the wheels |
+| ABS | Keeps the wheels from locking under full braking, so you can still steer |
+
+With the aids off, a fast lane change can spin the car.
 
 ## How a multiplayer run works
 
@@ -150,7 +174,7 @@ On the free plan, going over a daily limit does not cost money. Extra requests f
 
 ## How it works
 
-- **Driving.** Each player's own car is simulated in their browser with the Rapier physics engine at a fixed 60 steps a second. The renderer, three.js, only reads a plain snapshot of the simulation, never the physics objects.
+- **Driving.** Each player's own car is simulated in their browser with the Rapier physics engine at a fixed 60 steps a second. The renderer, three.js, only reads a plain snapshot of the simulation, never the physics objects. Rapier carries the car on its suspension; the forces of the tyres, the engine, the gearbox and the brakes are the game's own. Each tyre has a limit that braking and steering share, and it grips less once it slides.
 - **Traffic.** Traffic is not sent over the network. Every car's position is a function of the run's seed and the time since the run started, so every player computes the same traffic. Only the cars near you get physics bodies.
 - **Shared clock.** Each player's clock is synced to the server's clock, NTP-style, so everyone's run time matches.
 - **Direct connections.** The room server introduces the players' browsers to each other, then they connect directly with WebRTC. Two free public STUN servers (Cloudflare and Google) help them find a way through home routers. There is no paid relay (TURN): two players who cannot connect directly use the room server for each other, and everyone else stays direct.

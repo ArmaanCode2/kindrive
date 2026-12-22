@@ -1,5 +1,5 @@
 // Phase 6: how a crashed car (wheels locked) comes to rest, against the wreck other players draw (ghostWreck.ts).
-// npx vitest run --config temp/tools/p6car.config.ts --dir temp/tools p6wreck   (WRECK=1)
+// P6=p6wreck npx vitest run --config temp/tools/p6car.config.ts
 import { it } from 'vitest';
 import { Simulation } from '../../src/game/simulation';
 import { initPhysics } from '../../src/physics/physics';
