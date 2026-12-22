@@ -1,5 +1,6 @@
-// Streams road chunks around the camera for rendering: one chunk behind and enough ahead to cover
-// the draw distance, recycling the ones that fall behind (geometry and props). Collision is streamed
+// Streams road chunks around the camera for rendering: two chunks behind and enough ahead to cover the
+// draw distance (the other way round while the camera looks back), recycling the ones that fall out of
+// range (geometry and props). Collision is streamed
 // separately by the simulation (ColliderStreamer), so rendering and physics stay independent.
 import * as THREE from 'three';
 import { hashInts, unit } from '../core/prng';
@@ -11,6 +12,8 @@ import { ROAD, type Road } from './road';
 const TREES_PER_CHUNK = 28;
 const LAMPS_PER_CHUNK = 2;
 const MAX_CHUNKS = 10;
+/** Chunks built per update while the view turns round (a whole new range in one frame would drop frames). */
+const TURN_CHUNKS_PER_UPDATE = 2;
 
 interface Chunk {
   z0: number;
@@ -31,6 +34,10 @@ export class ChunkManager {
   private readonly p = new THREE.Vector3();
   private readonly pt = { x: 0, y: 0, z: 0 };
   private ahead = 300;
+  private back = false;
+  /** The view turned round and its new range is still being filled in. */
+  private turning = false;
+  private lastZ = Number.NaN;
 
   constructor(
     private readonly road: Road,
@@ -81,11 +88,19 @@ export class ChunkManager {
 
   /**
    * Ensure chunks cover [playerZ - 2 chunks, playerZ + ahead] in world z (two behind so the rear-view
-   * mirror does not show the road ending). Returns the number rebuilt.
+   * mirror does not show the road ending); with `back` (the camera looks toward -z), [playerZ - ahead,
+   * playerZ + 2 chunks]. A change of direction fills its new range over a few calls, nearest first; anything
+   * else (driving on, a jump, a new view distance) is built at once. Returns the number rebuilt.
    */
-  update(playerWorldZ: number): number {
-    const first = Math.floor(playerWorldZ / CHUNK.length) - 2;
-    const last = Math.floor((playerWorldZ + this.ahead) / CHUNK.length);
+  update(playerWorldZ: number, back = false): number {
+    if (Math.abs(playerWorldZ - this.lastZ) > CHUNK.length || Number.isNaN(this.lastZ)) this.turning = false;
+    else if (back !== this.back) this.turning = true;
+    this.back = back;
+    this.lastZ = playerWorldZ;
+    const here = Math.floor(playerWorldZ / CHUNK.length);
+    const first = back ? Math.floor((playerWorldZ - this.ahead) / CHUNK.length) : here - 2;
+    const last = back ? here + 2 : Math.floor((playerWorldZ + this.ahead) / CHUNK.length);
+    const budget = this.turning ? TURN_CHUNKS_PER_UPDATE : Infinity;
     for (const c of this.chunks) {
       const idx = Math.round(c.z0 / CHUNK.length);
       if (c.active && (idx < first || idx > last)) {
@@ -97,14 +112,17 @@ export class ChunkManager {
       }
     }
     let rebuilt = 0;
-    for (let idx = first; idx <= last; idx++) {
-      const z0 = idx * CHUNK.length;
+    const count = last - first + 1;
+    for (let i = 0; i < count; i++) {
+      const z0 = (back ? last - i : first + i) * CHUNK.length;
       if (this.chunks.some((c) => c.active && c.z0 === z0)) continue;
+      if (rebuilt >= budget) return rebuilt;
       const free = this.chunks.find((c) => !c.active);
       if (!free) break;
       this.build(free, z0);
       rebuilt++;
     }
+    this.turning = false;
     return rebuilt;
   }
 

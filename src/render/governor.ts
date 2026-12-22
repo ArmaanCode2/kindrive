@@ -4,14 +4,19 @@
 // With vsync, an overloaded GPU also falls to exactly half rate, so a steady half rate with low work
 // means the browser is throttling (Chrome's Energy Saver), and gets a hint instead.
 // Without GPU timing, work cannot be measured: the governor only reacts to frames that are actually
-// missed (p90 interval well over budget, beyond vsync and pacing jitter), never raises the scale, and
-// cannot tell Energy Saver from overload.
+// missed, never raises the scale, and cannot tell Energy Saver from overload. Missed means both many long
+// frames and a lower average rate: pacing a 75 Hz screen to 60 fps makes every fourth frame 26.7 ms long
+// while the average stays at 60.
+//
+// Stepping a tier back up is only suggested (suggestHigherTier) after a long calm spell; the game does it at
+// the start of a run, never mid-drive (switching shadows recompiles shaders), and never above the tier the
+// governor stepped down from (raisedTier).
 //
 // The player's render-scale cap and frame-rate cap (settings) are kept here, across tier changes:
 // the scale never goes above the cap (and the cap becomes the floor when it is below the tier's
 // minimum), and the budget follows the capped frame rate, so 30 fps by choice is not "half rate".
 import { frameRateTarget } from '../core/framePacer';
-import type { Tier } from './quality';
+import type { Tier, TierName } from './quality';
 
 const WINDOW_MS = 1000;
 const DOWN_STEP = 0.08;
@@ -20,16 +25,35 @@ const QUIET_DECISIONS_TO_RAISE = 3;
 const FLOOR_DECISIONS_TO_SUGGEST = 3;
 /** Without GPU timing, a p90 frame interval this far over budget means frames are being missed. */
 const MISSED_FRAME_FACTOR = 1.4;
+/** ...and the average interval must be this far over budget too (about one frame in ten missed). */
+const MISSED_AVERAGE_FACTOR = 1.1;
+/** One gap this long is a hidden tab or a stall, not a frame: the window starts over. Several in a row are frames. */
+const STALL_MS = 500;
+/** Calm decisions (one a second) at full scale before a higher tier is suggested. */
+const CALM_DECISIONS_TO_RAISE_TIER = 20;
+/** Calm: frame work under this share of a 60 fps frame (the start-up benchmark's bar for Low to Mid). */
+const CALM_WORK_SHARE = 0.3;
 
 export class Governor {
   scale: number;
   energySaverHint = false;
   suggestLowerTier = false;
+  /** Calm for so long that a higher tier would very likely hold (GPU timing only). */
+  suggestHigherTier = false;
+  /**
+   * The game is showing a drive. Quiet time elsewhere (menu, lobby, a wreck at rest, a pause) says little about
+   * driving: it is not counted as calm, but does not undo the calm time counted so far either.
+   */
+  driving = true;
+  /** Some frame of this window was not a drive. */
+  private notDriven = false;
   private readonly intervals: number[] = [];
   private readonly works: number[] = [];
   private windowStart = -1;
+  private lastWasLong = false;
   private quietDecisions = 0;
   private floorDecisions = 0;
+  private calmDecisions = 0;
   private scaleCap = 1;
   private fpsCap = 0;
 
@@ -49,6 +73,7 @@ export class Governor {
       this.scale = Math.min(this.maxScale, Math.max(this.minScale, this.scale));
       this.suggestLowerTier = false;
       this.quietDecisions = this.floorDecisions = 0;
+      this.notCalm();
     } else {
       this.restart();
     }
@@ -74,6 +99,7 @@ export class Governor {
     this.fpsCap = cap;
     this.energySaverHint = false;
     this.quietDecisions = this.floorDecisions = 0;
+    this.notCalm();
   }
 
   /** Frame rate this governor defends: the tier's, or the player's cap. */
@@ -93,15 +119,31 @@ export class Governor {
     this.scale = Math.min(this.tier.renderScale, this.scaleCap);
     this.suggestLowerTier = false;
     this.quietDecisions = this.floorDecisions = 0;
+    this.notCalm();
+  }
+
+  private notCalm(): void {
+    this.calmDecisions = 0;
+    this.suggestHigherTier = false;
   }
 
   /** Record one frame. Decides once per second; returns true when the scale changed. */
   sample(nowMs: number, intervalMs: number, workMs: number): boolean {
-    if (this.windowStart < 0) this.windowStart = nowMs;
+    const long = intervalMs > STALL_MS;
+    const stall = long && !this.lastWasLong;
+    this.lastWasLong = long;
+    if (this.windowStart < 0 || stall) {
+      this.intervals.length = 0;
+      this.works.length = 0;
+      this.windowStart = nowMs;
+      if (stall) return false;
+    }
+    if (!this.driving) this.notDriven = true;
     this.intervals.push(intervalMs);
     this.works.push(workMs);
     if (nowMs - this.windowStart < WINDOW_MS) return false;
     const changed = this.decide();
+    this.notDriven = false;
     this.intervals.length = 0;
     this.works.length = 0;
     this.windowStart = nowMs;
@@ -112,7 +154,8 @@ export class Governor {
     const budget = 1000 / this.targetFps;
     const before = this.scale;
     if (!this.gpuTiming) {
-      if (percentile(this.intervals, 0.9) > budget * MISSED_FRAME_FACTOR) this.lower();
+      const average = this.intervals.reduce((a, b) => a + b, 0) / this.intervals.length;
+      if (percentile(this.intervals, 0.9) > budget * MISSED_FRAME_FACTOR && average > budget * MISSED_AVERAGE_FACTOR) this.lower();
       else this.floorDecisions = 0;
       return this.scale !== before;
     }
@@ -125,6 +168,11 @@ export class Governor {
     this.energySaverHint = halfRate && p90Work < budget * 0.5;
     if (this.energySaverHint) return false;
 
+    if (this.scale >= this.maxScale - 1e-9 && p90Work < (1000 / 60) * CALM_WORK_SHARE) {
+      if (!this.notDriven && ++this.calmDecisions >= CALM_DECISIONS_TO_RAISE_TIER) this.suggestHigherTier = true;
+    } else {
+      this.notCalm();
+    }
     if (p90Work > budget * 0.9) {
       this.lower();
     } else if (p90Work < budget * 0.6) {
@@ -149,6 +197,12 @@ export class Governor {
       if (this.floorDecisions >= FLOOR_DECISIONS_TO_SUGGEST) this.suggestLowerTier = true;
     }
   }
+}
+
+/** One step from `current` back toward `droppedFrom` (where the governor stepped down from); null: nothing to undo. */
+export function raisedTier(current: TierName, droppedFrom: TierName | null): TierName | null {
+  if (droppedFrom === null || current === droppedFrom || current === 'high') return null;
+  return current === 'low' ? 'mid' : droppedFrom === 'high' ? 'high' : null;
 }
 
 export function percentile(values: readonly number[], p: number): number {

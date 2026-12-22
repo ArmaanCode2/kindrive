@@ -42,3 +42,56 @@ describe('FramePacer', () => {
     expect(pacer.shouldRender(2006.9)).toBe(false); // no burst of make-up frames
   });
 });
+
+describe('FramePacer on a display just above the target rate', () => {
+  /** Intervals between rendered frames once settled. */
+  function intervals(refreshHz: number, cap = 0): number[] {
+    const pacer = new FramePacer(60);
+    pacer.setCap(cap);
+    const out: number[] = [];
+    let last = -1;
+    for (let i = 0; i < refreshHz * 4; i++) {
+      const t = (i * 1000) / refreshHz + (i % 3) * 0.2; // timestamps are a little uneven
+      if (!pacer.shouldRender(t)) continue;
+      if (last >= 0 && t > 1000) out.push(t - last);
+      last = t;
+    }
+    return out;
+  }
+
+  for (const hz of [60, 70, 75, 85]) {
+    it(`draws every refresh at ${hz} Hz: leaving out every fourth looks worse than drawing it`, () => {
+      const d = intervals(hz);
+      expect(Math.max(...d) - Math.min(...d)).toBeLessThan(1.5);
+    });
+  }
+
+  it('still paces from 90 Hz up, and a 30 fps cap on a 75 Hz display', () => {
+    const rate = (d: number[]) => (1000 * d.length) / d.reduce((a, b) => a + b, 0);
+    expect(rate(intervals(90))).toBeLessThan(62);
+    expect(rate(intervals(144))).toBeLessThan(62);
+    expect(rate(intervals(75, 30))).toBeLessThan(31);
+    expect(rate(intervals(75, 60))).toBeLessThan(62); // the player asked for 60
+  });
+
+  it('a slow spell on a fast display is not taken for a slow display', () => {
+    for (const [hz, costMs] of [[144, 10], [165, 9], [240, 9]]) {
+      const pacer = new FramePacer(60);
+      const vsync = 1000 / hz;
+      let drawn = 0;
+      let t = 0;
+      const run = (ms: number, cost: number) => {
+        for (const end = t + ms; t < end;) {
+          const draws = pacer.shouldRender(t);
+          if (draws) drawn++;
+          t += vsync * Math.max(1, Math.ceil((draws ? cost : 0) / vsync)); // the next refresh the work leaves room for
+        }
+      };
+      run(2000, 3);
+      run(2000, 40);
+      drawn = 0;
+      run(4000, costMs);
+      expect(drawn / 4, `${hz} Hz`).toBeLessThan(63);
+    }
+  });
+});

@@ -72,3 +72,36 @@ describe('ChunkManager props when the view distance shrinks', () => {
     }
   });
 });
+
+/** World z of the start of every road chunk on screen, sorted. */
+function roads(scene: THREE.Scene): number[] {
+  return scene.children.filter((o) => !(o as THREE.InstancedMesh).isInstancedMesh && o.visible)
+    .map((o) => o.position.z).filter((z, i, a) => a.indexOf(z) === i).sort((a, b) => a - b);
+}
+
+describe('ChunkManager when the camera looks back', () => {
+  it('covers the view distance behind instead of ahead, a few chunks a call, nearest first', () => {
+    const { mgr, scene } = setup();
+    mgr.setAhead(600);
+    mgr.update(1050);
+    expect(roads(scene)).toEqual([800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600]);
+
+    expect(mgr.update(1050, true)).toBeLessThanOrEqual(2); // turning round must not build everything in one frame
+    expect(roads(scene)).toContain(700); // next to what is there already
+    expect(roads(scene)).not.toContain(400);
+    for (let i = 0; i < 6; i++) mgr.update(1050, true);
+    expect(roads(scene)).toEqual([400, 500, 600, 700, 800, 900, 1000, 1100, 1200]);
+
+    for (let i = 0; i < 6; i++) mgr.update(1050, false);
+    expect(roads(scene)).toEqual([800, 900, 1000, 1100, 1200, 1300, 1400, 1500, 1600]);
+  });
+
+  it('still builds everything at once after a jump, whichever way the camera looks', () => {
+    const { mgr, scene } = setup();
+    mgr.setAhead(600);
+    mgr.update(1050);
+    mgr.update(1050, true);
+    mgr.update(90_050, true); // another car's view, far away, in the middle of a turn
+    expect(roads(scene)).toHaveLength(9);
+  });
+});

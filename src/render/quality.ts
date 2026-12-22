@@ -36,7 +36,7 @@ export const TIERS: Record<TierName, Tier> = {
     drawDistance: 250, shadowMapSize: 0, anisotropy: 1, maxTraffic: 60, mirrorEveryNFrames: 0,
   },
   mid: {
-    name: 'mid', targetFps: 60, targetHeight: 1080, renderScale: 0.85, maxRenderScale: 1, minRenderScale: 0.6, maxPixelRatio: 1,
+    name: 'mid', targetFps: 60, targetHeight: 1080, renderScale: 0.85, maxRenderScale: 1, minRenderScale: 0.6, maxPixelRatio: 1.5,
     drawDistance: 420, shadowMapSize: 1024, anisotropy: 4, maxTraffic: 90, mirrorEveryNFrames: 3,
   },
   high: {

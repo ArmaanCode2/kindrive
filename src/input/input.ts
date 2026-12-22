@@ -37,6 +37,10 @@ export interface ControlOptions {
 }
 
 const DEFAULT_DEADZONE = 0.12;
+/** Right stick at full deflection: free-look speed, radians a second (times the mouse sensitivity). */
+const PAD_LOOK_RATE = 3;
+/** Longest frame the stick look counts, seconds (a stall must not whip the camera round). */
+const MAX_LOOK_SECONDS = 0.1;
 /** Standard-mapping buttons with press edges: Y = camera, Back = restart. */
 const PAD_CAMERA = 3;
 const PAD_RESTART = 8;
@@ -148,7 +152,8 @@ export class InputManager {
     return this.blocked;
   }
 
-  poll(): FrameInput {
+  /** This frame's input. `frameSeconds`: time since the last poll (the stick turns the view at a rate). */
+  poll(frameSeconds = 1 / 60): FrameInput {
     const out = this.out;
     const keys = this.keys;
     const pressed = this.pressed;
@@ -200,8 +205,9 @@ export class InputManager {
       const ly = applyDeadzone(pad.axes[3] ?? 0, dz);
       if (lx || ly) {
         out.looking = true;
-        out.lookX += lx * 0.05;
-        out.lookY += ly * 0.05;
+        const turn = PAD_LOOK_RATE * Math.min(MAX_LOOK_SECONDS, Math.max(0, frameSeconds));
+        out.lookX += lx * turn;
+        out.lookY += ly * turn;
       }
       // Evaluate both edges (each updates its button's history).
       const camera = this.padEdge(pad, PAD_CAMERA);

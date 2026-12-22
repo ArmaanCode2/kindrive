@@ -7,7 +7,7 @@
 import type { BodyState } from '../net/protocol';
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
 import type { Road } from '../world/road';
-import { carsInRange, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
+import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
 import { laneQuaternion } from './lanePose';
 import { shouldDemote, shouldPromote } from './promotion';
 
@@ -95,7 +95,13 @@ export class TrafficPhysics {
     this.listener?.(ev, other);
     const e = this.byCollider.get(other);
     if (!e || e.mode === 'hit') return;
-    if (e.mode === 'kinematic') this.promote(e, 0, 0);
+    if (e.mode === 'kinematic') {
+      // Hit before the promotion rule saw it coming: it drives on at its own speed, it does not stop dead.
+      // (The body can't say: Rapier reports no velocity for a position-driven one.)
+      const velocity = LANES[e.laneIndex].velocity;
+      this.road.tangent(e.curr.z + this.physics.originZ, this.tan);
+      this.promote(e, this.tan.x * velocity, this.tan.z * velocity);
+    }
     e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.wreck));
     e.mode = 'hit';
     e.restSeconds = 0;
@@ -150,13 +156,19 @@ export class TrafficPhysics {
       } else if (e.mode === 'promoted') {
         // Keep driving along the lane with a velocity controller until something hits it.
         const t = e.body.translation(this.sv);
-        const vx = this.tan.x * car.velocity + DRIVE_GAIN * (target.x - t.x);
-        const vz = this.tan.z * car.velocity + DRIVE_GAIN * (target.z - t.z);
+        // `target` is where the car must be after this step, so the step's own travel is not an error (it
+        // would settle the car that far ahead of its picture).
+        const lx = this.tan.x * car.velocity, lz = this.tan.z * car.velocity;
+        const vx = lx + DRIVE_GAIN * (target.x - t.x - lx * dt);
+        const vz = lz + DRIVE_GAIN * (target.z - t.z - lz * dt);
         // Height follows the road too. Keeping the solver's vertical velocity let road-mesh edge bumps
         // launch promoted cars into the air, where the player drove underneath them without a hit.
         const vy = Math.max(-MAX_LIFT_SPEED, Math.min(MAX_LIFT_SPEED, DRIVE_GAIN * (target.y - t.y)));
         e.body.setLinvel({ x: vx, y: vy, z: vz }, true);
         e.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        // The heading follows the lane as drawn: held from the promotion on, a bus's corner was 0.6 m off in a curve.
+        this.q.x = target.qx; this.q.y = target.qy; this.q.z = target.qz; this.q.w = target.qw;
+        e.body.setRotation(this.q, true);
         const ext = MODELS[e.model].length / 2 + playerHalfLength;
         if (shouldDemote(t.x - playerPos.x, t.z - playerPos.z, vx - playerVel.x, vz - playerVel.z, ext)) {
           this.demote(e, target);

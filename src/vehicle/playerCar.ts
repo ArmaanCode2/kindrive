@@ -155,7 +155,10 @@ export class PlayerCar {
     if (locked) {
       brake = HANDLING.maxBrake;
     } else if (c.brake > 0.05 && forward < 1.0 && c.throttle < 0.05) {
-      drive = forward > -HANDLING.maxReverseSpeed ? -0.45 * HANDLING.maxEngineForce * c.brake : 0;
+      // Reverse, up to its top speed; rolling backwards well above it (after a spin), the same key brakes.
+      // The gap between the two keeps brake and engine from fighting at the top speed.
+      if (forward > -HANDLING.maxReverseSpeed) drive = -0.45 * HANDLING.maxEngineForce * c.brake;
+      else if (forward < -HANDLING.maxReverseSpeed - 1) brake = c.brake * HANDLING.maxBrake;
     } else {
       drive = engineForce(forward, c.throttle);
       brake = c.brake * HANDLING.maxBrake;

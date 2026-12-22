@@ -7,12 +7,13 @@
 // once when the room marks you out: your ragdoll gets the camera first); closing it or picking a seat or
 // spectating hands the camera back. When a run ends, the lobby waits for the session's epilogue, then the
 // results panel shows the room's results until "Ready for the next run" or "Back to the lobby". Solo: the
-// game hands its result over after your crash.
+// game hands its result over after your crash; Esc pauses (there is no room to keep going for).
 import { BUILD_ID, ROOM_LINK_PREFIX, type PlayerRole, type RoomSnapshot, type RunResult, type SeatRef } from '../net/protocol';
 import { getClientId, loadNickname, roomCodeFromPath, roomLink, saveNickname, wsUrl, type KeyValueStore } from '../ui/identity';
 import { LobbyScreen } from '../ui/lobbyScreen';
 import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, type LobbyState, type LobbyView } from '../ui/lobbyState';
 import { StartMenu } from '../ui/menu';
+import { PausePanel } from '../ui/pausePanel';
 import { ResultsPanel } from '../ui/resultsPanel';
 import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
@@ -42,6 +43,7 @@ export class App {
   private readonly lobby: LobbyScreen;
   private readonly runMenu: RolePanel;
   private readonly results: ResultsPanel;
+  private readonly pausePanel: PausePanel;
   /** Screen of the last render (opens the run menu on arriving at out / waiting). */
   private lastScreen: LobbyView['screen'] | null = null;
   private readonly local = storage('local');
@@ -78,7 +80,14 @@ export class App {
       },
       close: () => this.dismissResults(),
       restart: () => game.restartRun(),
+      mainMenu: () => this.mainMenu(),
     });
+    this.pausePanel = new PausePanel(uiRoot, {
+      resume: () => game.toggleSoloPause(),
+      restart: () => game.restartRun(),
+      mainMenu: () => this.mainMenu(),
+    });
+    game.onSoloPause = (paused) => this.pausePanel.setOpen(paused);
     game.onCrashMenu = () => this.openCrashMenu();
     game.onSoloResult = (result) => {
       if (result) this.results.showSolo(result, game.speedUnits);
@@ -86,7 +95,7 @@ export class App {
     };
     game.runKeys.onEscape = () => {
       const s = this.session;
-      if (!s) return;
+      if (!s) return game.toggleSoloPause();
       if (!this.runMenu.isOpen && game.crashCameraActive) this.openCrashMenu(); // skip the wait
       else this.runMenu.toggle(lobbyView(s.state));
     };
@@ -174,6 +183,12 @@ export class App {
     writeKey(this.tab, ACTIVE_ROOM_KEY, '');
     history.replaceState(null, '', '/');
     this.lobby.hide();
+    this.game.showMenu();
+    this.menu.showHome();
+  }
+
+  /** Solo: back to the start menu (pause panel, crash result). */
+  private mainMenu(): void {
     this.game.showMenu();
     this.menu.showHome();
   }

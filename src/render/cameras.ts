@@ -306,7 +306,18 @@ export class CameraRig {
       if (this.tmpV.lengthSq() > 1) this.rBack.copy(this.tmpV).normalize();
       else this.rBack.copy(this.heading).negate();
     }
-    const step = Math.max(dt, 1e-4);
+    // Paused (dt 0): nothing moves on, not even by the smallest step.
+    if (dt > 0) this.smoothRagdoll(dt);
+    cam.position.copy(this.rPos);
+    this.tmpTarget.copy(this.rTarget);
+    this.tmpTarget.y += RAGDOLL_LOOK_HEIGHT;
+    if (this.tmpTarget.distanceToSquared(cam.position) > 1e-6) cam.lookAt(this.tmpTarget);
+    cam.fov = RAGDOLL_FOV + this.fovOffset;
+    cam.updateProjectionMatrix();
+  }
+
+  /** One step of the ragdoll camera's smoothing: target, travel direction and position. */
+  private smoothRagdoll(step: number): void {
     this.rTarget.lerp(this.rRaw, 1 - Math.exp(-RAGDOLL_TARGET_RATE * step));
     this.tmpV.copy(this.rTarget).sub(this.rPrev).divideScalar(step);
     this.rPrev.copy(this.rTarget);
@@ -323,12 +334,6 @@ export class CameraRig {
       .addScaledVector(this.tmpF, RAGDOLL_DISTANCE)
       .add(this.tmpTarget.set(0, RAGDOLL_HEIGHT - this.lookPitch * 3, 0));
     this.rPos.lerp(desired, 1 - Math.exp(-RAGDOLL_CAMERA_RATE * step));
-    cam.position.copy(this.rPos);
-    this.tmpTarget.copy(this.rTarget);
-    this.tmpTarget.y += RAGDOLL_LOOK_HEIGHT;
-    if (this.tmpTarget.distanceToSquared(cam.position) > 1e-6) cam.lookAt(this.tmpTarget);
-    cam.fov = RAGDOLL_FOV + this.fovOffset;
-    cam.updateProjectionMatrix();
   }
 
   /** Add the shake to the finished camera (not to the smoothing state). */

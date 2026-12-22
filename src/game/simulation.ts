@@ -400,6 +400,20 @@ export class Simulation {
     this.fillSnapshot();
   }
 
+  /**
+   * Stand the car on the hard shoulder at the start: the idle car behind the start menu, with traffic
+   * flowing past. Call right after a restart (the run clock and traffic go on as they are).
+   */
+  parkOnShoulder(): void {
+    const p = this.road.pointAt(START_Z, -(ROAD.outerEdge - ROAD.outerShoulder / 2));
+    const t = this.road.tangent(START_Z);
+    const yaw = Math.atan2(t.x, t.z);
+    this.restoreCar({
+      px: p.x, py: p.y + BODY_ORIGIN_HEIGHT + 0.02, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
+      vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0,
+    });
+  }
+
   /** Start a run with a given traffic seed from spawn slot 0..7 (multiplayer: from the server's run). */
   restartRun(trafficSeed: number, slot: number): void {
     this.leaveHosting();

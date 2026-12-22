@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { Governor } from '../src/render/governor';
-import { pixelRatioFor, TIERS } from '../src/render/quality';
+import { FramePacer } from '../src/core/framePacer';
+import { Governor, raisedTier } from '../src/render/governor';
+import { pixelRatioFor, TIERS, type Tier } from '../src/render/quality';
 import { chooseTierFromBenchmark, gpuTierHint } from '../src/render/tierDetect';
 
 describe('gpuTierHint', () => {
@@ -78,6 +79,45 @@ describe('Governor', () => {
     return t;
   };
 
+  it('a machine below 2 fps still adapts; one long gap (a hidden tab) still says nothing', () => {
+    for (const gpu of [true, false]) {
+      const g = new Governor(TIERS.high, gpu);
+      feed(g, 40, 600, 590);
+      expect(g.scale).toBeLessThan(TIERS.high.renderScale);
+      expect(g.suggestLowerTier).toBe(true);
+      const h = new Governor(TIERS.high, gpu);
+      let t = 0;
+      for (let i = 0; i < 20; i++) {
+        t = feed(h, 50, 1000 / 60, 4, t);
+        h.sample((t += 5000), 5000, 4);
+      }
+      expect(h.scale).toBeGreaterThanOrEqual(TIERS.high.renderScale);
+    }
+  });
+
+  it('counts calm time only while driving, and keeps it (and the suggestion) through a crash, pause or lobby', () => {
+    const g = new Governor(TIERS.low, true);
+    let t = feed(g, 60 * 60, 1000 / 60, 1);
+    expect(g.suggestHigherTier).toBe(true);
+    const h = new Governor(TIERS.low, true);
+    h.driving = false; // the menu: says little about driving
+    t = feed(h, 60 * 60, 1000 / 60, 1);
+    expect(h.suggestHigherTier).toBe(false);
+    h.driving = true;
+    t = feed(h, 60 * 15, 1000 / 60, 1, t);
+    h.driving = false; // a wreck comes to rest; the next run is about to start
+    t = feed(h, 60 * 10, 1000 / 60, 1, t);
+    expect(h.suggestHigherTier).toBe(false);
+    h.driving = true;
+    t = feed(h, 60 * 10, 1000 / 60, 1, t);
+    expect(h.suggestHigherTier).toBe(true);
+    h.driving = false;
+    t = feed(h, 60 * 5, 1000 / 60, 1, t);
+    expect(h.suggestHigherTier).toBe(true); // still there when the run starts
+    feed(h, 120, 1000 / 60, 12, t);
+    expect(h.suggestHigherTier).toBe(false); // real load clears it, driving or not
+  });
+
   it('lowers the render scale when frames take longer than the budget', () => {
     const g = new Governor(TIERS.mid, true);
     const start = g.scale;
@@ -150,5 +190,74 @@ describe('Governor', () => {
     const start = g.scale;
     feed(g, 200, 33.3, 6);
     expect(g.scale).toBeLessThan(start);
+  });
+
+  it.each([70, 75, 85])('without GPU timing, keeps its scale and tier on a %i Hz screen paced to 60 fps', (hz) => {
+    const g = new Governor(TIERS.high, false);
+    const start = g.scale;
+    const pacer = new FramePacer(60);
+    let last = -1;
+    for (let i = 0; i < hz * 20; i++) {
+      const t = (i * 1000) / hz;
+      if (!pacer.shouldRender(t)) continue;
+      if (last >= 0) g.sample(t, t - last, 3);
+      last = t;
+    }
+    expect(g.scale).toBe(start);
+    expect(g.suggestLowerTier).toBe(false);
+  });
+
+  it('without GPU timing, still lowers the scale when a 60 Hz screen misses one frame in five', () => {
+    const g = new Governor(TIERS.mid, false);
+    const start = g.scale;
+    let t = 0;
+    for (let i = 0; i < 600; i++) {
+      const interval = i % 5 === 0 ? 33.3 : 16.7;
+      t += interval;
+      g.sample(t, interval, 3);
+    }
+    expect(g.scale).toBeLessThan(start);
+  });
+
+  it.each([true, false])('one long gap (a hidden tab) costs no resolution (GPU timing: %s)', (gpuTiming) => {
+    for (let phase = 0; phase < 60; phase++) {
+      const g = new Governor(TIERS.mid, gpuTiming);
+      const start = g.scale;
+      const t = feed(g, 60 + phase, 16.7, 11);
+      g.sample(t + 4000, 4000, 11);
+      feed(g, 90, 16.7, 11, t + 4000);
+      expect(g.scale).toBeGreaterThanOrEqual(start);
+    }
+  });
+
+  it('suggests a higher tier only after a long calm spell at full scale with lots of headroom', () => {
+    const g = new Governor(TIERS.low, true);
+    let t = feed(g, 30 * 10, 33.3, 4); // 10 s calm
+    expect(g.suggestHigherTier).toBe(false);
+    t = feed(g, 30 * 15, 33.3, 4, t); // 25 s calm
+    expect(g.suggestHigherTier).toBe(true);
+    feed(g, 60, 33.3, 12, t); // busier: not calm any more
+    expect(g.suggestHigherTier).toBe(false);
+    const blind = new Governor(TIERS.low, false);
+    feed(blind, 30 * 40, 33.3, 4); // no GPU timing: the headroom is unknown
+    expect(blind.suggestHigherTier).toBe(false);
+  });
+});
+
+describe('raisedTier', () => {
+  it('climbs one step at a time back to the tier the governor dropped from, never above it', () => {
+    expect(raisedTier('low', 'high')).toBe('mid');
+    expect(raisedTier('mid', 'high')).toBe('high');
+    expect(raisedTier('low', 'mid')).toBe('mid');
+    expect(raisedTier('mid', 'mid')).toBeNull();
+    expect(raisedTier('low', null)).toBeNull();
+  });
+});
+
+describe('Mid on a scaled laptop screen', () => {
+  it('is at least as sharp as Low and reaches 1080 rows (1080p at 150% scaling: 720 CSS rows)', () => {
+    const rows = (tier: Tier, scale: number) => 720 * pixelRatioFor(720, 1.5, tier, scale);
+    expect(rows(TIERS.mid, TIERS.mid.renderScale)).toBeGreaterThan(rows(TIERS.low, 1));
+    expect(rows(TIERS.mid, 1)).toBeCloseTo(1080, 6);
   });
 });

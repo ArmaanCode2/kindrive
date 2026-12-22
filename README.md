@@ -19,8 +19,6 @@ The game is being built in phases. Each phase ends with something you can play.
 | 7 | Graphics and weather: rain, fog, night, wet roads | Planned |
 | 8 | Sound, launch, and opening the game to strangers | Planned |
 
-Right now hitting traffic does not end your run. Crashes arrive in phase 4.
-
 ## Run it on your computer
 
 You need Node.js 24 (it is tested on 24.16) and a browser with WebGL 2. The game is tested in Brave; Chrome and Edge use the same engine. Firefox and Safari have not been tested yet.

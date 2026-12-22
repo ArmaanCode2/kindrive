@@ -38,7 +38,7 @@ import { RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView } from '../ren
 import { CabinRenderer, hazardLit } from '../render/cabins';
 import { CameraRig, type CameraMode } from '../render/cameras';
 import { Cockpit } from '../render/cockpit';
-import { Governor, percentile } from '../render/governor';
+import { Governor, percentile, raisedTier } from '../render/governor';
 import { GpuTimer } from '../render/gpuTimer';
 import { RearMirror } from '../render/mirror';
 import { slotColor } from '../render/playerColors';
@@ -67,11 +67,14 @@ import type { GameSettings, SpeedUnits, ViewDistance } from './settings';
 import { BODY_ORIGIN_HEIGHT, MAX_STEPS_PER_FRAME, REBASE_DISTANCE, Simulation, START_Z, type SimInput } from './simulation';
 import { copyCrashReport, newCrashReport } from './runEvents';
 import { sceneNeedsRestart } from './runScene';
+import { SoloPause } from './soloPause';
 import { benchmarkP90, benchmarkRestartsScene } from './benchmark';
 import { drawableViewport, viewportPixels } from './viewport';
 import type { WreckModel } from './wrecks';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
+const WAIT_HINT = `Press W (or the right trigger) to start · ${HINT}`;
+const PAUSE_HINT = 'Paused · Esc to resume';
 const MULTI_HINT = 'W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu';
 const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look · R vote to restart · Esc run menu';
@@ -89,13 +92,19 @@ const ENERGY_HINT = 'The browser is limiting the frame rate (Energy Saver or bat
 /** Traffic drawn behind the camera: enough for the live mirror on Mid/High, minimal otherwise. */
 const BEHIND_WITH_MIRROR = 200;
 const BEHIND_WITHOUT_MIRROR = 80;
+/** The world streams behind instead of ahead once the camera looks back by this much (forward z), and back again. */
+const LOOK_BACK_Z = 0.25;
+/** A car on screen this fast (m/s) is a drive, with the road streaming in and traffic around. */
+const DRIVING_SPEED = 8;
+/** Automatic steps back up to a better tier per visit (a machine that keeps falling back stays down). */
+const MAX_TIER_RAISES = 2;
 const IDENTITY = new THREE.Matrix4();
 const STRAIGHT_AHEAD: HeadAngles = { yaw: 0, pitch: 0 };
 
 export type TierSource = 'auto' | 'manual';
 export type GameMode = 'menu' | 'solo' | 'multi';
 
-interface Benchmark { until: number; switchAt: number; works: number[]; resolve: (p90: number) => void }
+interface Benchmark { until: number; switchAt: number; works: number[]; intervals: number[]; resolve: (p90: number) => void }
 
 export class Game {
   readonly sim: Simulation;
@@ -126,6 +135,10 @@ export class Game {
   onCrashMenu: (kind: 'driver' | 'rider') => void = () => {};
   /** Solo: show your result after your crash (null: hide it again). */
   onSoloResult: (result: RunResult | null) => void = () => {};
+  /** Solo: the pause panel opens or closes (Esc, or a restart while paused). */
+  onSoloPause: (paused: boolean) => void = () => {};
+  /** Solo waits: held start, pause panel, settings dialog. */
+  private readonly pause = new SoloPause();
   tier: Tier;
   tierSource: TierSource = 'auto';
   /** Debug: pin the internal render height (e.g. 720 for the P1 exit check); disables the governor. */
@@ -214,6 +227,13 @@ export class Game {
   private readonly pacer: FramePacer;
   private benchmark: Benchmark | null = null;
   private viewport = { width: 1, height: 1 };
+  /** The canvas gets its new size right before the next render: resizing clears it (a black frame otherwise). */
+  private resizePending = true;
+  /** The camera looks back along the road: road and traffic reach that way (see updateLookBack). */
+  private lookingBack = false;
+  /** Best tier the governor stepped down from since the player or the benchmark chose one (null: none). */
+  private droppedFrom: TierName | null = null;
+  private tierRaises = 0;
   private hintText = '';
   private readonly pos = new THREE.Vector3();
   private readonly rot = new THREE.Quaternion();
@@ -309,6 +329,7 @@ export class Game {
         this.afterRestart();
       },
     };
+    this.parkIdleCar(); // the start menu is up: traffic must not ram the car behind it
   }
 
   get mode(): GameMode { return this.modeName; }
@@ -324,12 +345,12 @@ export class Game {
     this.benchmark = null;
     setTrafficDensityOverride(this.denseTraffic && this.modeName !== 'multi' ? DENSEST_SKIP : null);
     // In a room the session applies the run itself (it waits for the benchmark to finish).
-    if (benchmarkRestartsScene(this.modeName, early)) this.restartRun();
+    if (benchmarkRestartsScene(this.modeName, early)) this.idleScene();
     this.rig.setMode(this.defaultView);
-    b.resolve(benchmarkP90(b.works));
+    b.resolve(benchmarkP90(b.works, early ? null : b.intervals));
   }
 
-  /** Solo drive: a fresh run from the first slot; R restarts at once. */
+  /** Solo drive: a fresh run from the first slot, held until the player drives off; R restarts at once. */
   startSolo(): void {
     this.finishBenchmark(true); // the player is driving now: no dense traffic, camera switches or late restart
     this.leaveSession();
@@ -338,19 +359,45 @@ export class Game {
     this.restartRun();
   }
 
-  /** Back to the start menu: the car idles at the start while traffic flows. */
+  /** Back to the start menu: the car stands on the shoulder at the start while traffic flows. */
   showMenu(): void {
     this.leaveSession();
     this.modeName = 'menu';
+    this.idleScene();
+  }
+
+  /** The scene behind the start menu (and a lobby reached from solo). */
+  private idleScene(): void {
     this.restartRun();
+    this.parkIdleCar();
+  }
+
+  private parkIdleCar(): void {
+    this.sim.parkOnShoulder();
+    this.afterRestart();
+  }
+
+  /** Esc in solo: the pause panel (not over your crash result, which has its own buttons). */
+  toggleSoloPause(): void {
+    if (this.modeName !== 'solo' || this.benchmark || (this.soloResultShown && !this.pause.menu)) return;
+    this.pause.menu = !this.pause.menu;
+    this.onSoloPause(this.pause.menu);
+  }
+
+  /** The settings dialog opened or closed: solo stands still meanwhile, a room's run goes on. */
+  setSettingsOpen(open: boolean): void {
+    this.pause.settings = open;
+    this.input.setBlocked(open);
   }
 
   /** Hand the run to a multiplayer session (it calls back through `runHost`). */
   enterMultiplayer(session: MultiplayerSession): void {
     this.finishBenchmark(true); // the room's traffic must match everyone's: no benchmark density from here
     this.leaveSession();
-    // A solo wreck (and its ragdoll) does not follow us into the room.
-    if (this.carDirty || this.crash.flow.crashed) this.restartRun();
+    // Nothing of a solo run (a wreck, its ragdoll, a held clock) follows us into the room.
+    const fresh = this.modeName !== 'solo' && !this.carDirty && !this.crash.flow.crashed;
+    this.modeName = 'menu';
+    if (!fresh) this.idleScene();
     this.modeName = 'multi';
     this.session = session;
     this.sceneRunId = -1;
@@ -366,6 +413,7 @@ export class Game {
     this.carView.setBodyColor(slotColor(slot));
     this.afterRestart();
     this.resetCrashScene();
+    this.raiseTierIfCalm();
   }
 
   private leaveSession(): void {
@@ -387,8 +435,15 @@ export class Game {
   get physics() { return this.sim.physics; }
   worldZ(): number { return this.sim.worldZ(); }
 
+  /** The window's size, or the render scale or tier, changed: applied right before the next render. */
   resize(width: number, height: number): void {
     this.viewport = { width, height }; // as reported: a 0-size window is not drawn (see frame)
+    this.resizePending = true;
+  }
+
+  private applyResize(): void {
+    this.resizePending = false;
+    const { width, height } = this.viewport;
     const w = viewportPixels(width), h = viewportPixels(height);
     const dpr = window.devicePixelRatio || 1;
     const ratio = this.fixedInternalHeight
@@ -406,7 +461,22 @@ export class Game {
    * frame-rate caps live in the governor and the pacer, which keep them across tier changes.
    */
   applyTier(name: TierName, source: TierSource): void {
+    this.droppedFrom = null;
     this.applyTierWith(name, source, false);
+  }
+
+  /**
+   * After a long calm spell, undo one automatic step down: only as a new run starts (the switch can stall a
+   * frame), one tier at a time, never above where the governor stepped down from.
+   */
+  private raiseTierIfCalm(): void {
+    if (this.tierSource !== 'auto' || !this.governor.suggestHigherTier || this.tierRaises >= MAX_TIER_RAISES) return;
+    const from = this.droppedFrom;
+    const next = raisedTier(this.tier.name, from);
+    if (next === null) return;
+    this.tierRaises++;
+    this.applyTier(next, 'auto');
+    this.droppedFrom = next === from ? null : from;
   }
 
   /** `optionOnly`: a shadows or view-distance change; on the same tier the governor keeps its adapted scale. */
@@ -418,7 +488,7 @@ export class Game {
     const shadows = this.tier.shadowMapSize > 0;
     applyTierToScene(this.ctx, this.tier);
     this.chunks.setAhead(this.tier.drawDistance);
-    this.chunks.update(this.focusWorldZ);
+    this.chunks.update(this.focusWorldZ, this.lookingBack);
     this.chunks.setShadows(shadows);
     this.carView.setShadows(shadows);
     for (const v of this.remoteViews) v?.setShadows(shadows);
@@ -560,17 +630,22 @@ export class Game {
     return new Promise((resolve) => {
       const now = performance.now();
       setTrafficDensityOverride(DENSEST_SKIP);
-      this.benchmark = { until: now + seconds * 1000, switchAt: now + seconds * 500, works: [], resolve };
+      this.benchmark = { until: now + seconds * 1000, switchAt: now + seconds * 500, works: [], intervals: [], resolve };
       this.rig.setMode('chase');
     });
   }
 
-  /** Solo: start a new run: new traffic seed, car back at the start, clock at zero. */
+  /** Solo: start a new run: new traffic seed, car back at the start, clock at zero until the player drives. */
   restartRun(): void {
+    const wasPaused = this.pause.menu;
     this.sim.restart();
+    this.pause.newRun(this.modeName);
+    this.sim.setClockFrozen(this.pause.waiting);
     this.carView.setBodyColor(slotColor(0));
     this.afterRestart();
     this.resetCrashScene();
+    this.raiseTierIfCalm();
+    if (wasPaused) this.onSoloPause(false);
   }
 
   /** A new run on screen (or a restart): no crash, wrecks, followed ragdoll, glass damage or solo result. */
@@ -595,6 +670,7 @@ export class Game {
     this.simOriginZ = null; // the simulation set its own origin, matching its bodies
     this.focusWorldZ = this.sim.worldZ();
     this.chunks.rebase();
+    this.lookingBack = false; // the camera starts behind the car, wherever it looked before
     this.chunks.update(this.focusWorldZ);
     this.stepper.reset();
     this.rig.reset();
@@ -610,7 +686,9 @@ export class Game {
     const cpuStart = performance.now();
     this.renderer.info.reset();
 
-    const inp = this.input.poll();
+    if (this.resizePending) this.applyResize(); // this frame renders below: the cleared canvas is never shown
+
+    const inp = this.input.poll(frameSeconds);
     const keys = this.runKeys.take();
     const benchmarking = this.benchmark !== null;
     const session = this.session;
@@ -633,7 +711,9 @@ export class Game {
       this.rig.setMode('cockpit');
     }
     // Controls reach the car in solo, and in multiplayer while we have a car in the run.
-    if (!benchmarking && this.controllingCar) {
+    const paused = this.pause.paused(this.modeName) && !benchmarking;
+    if (!benchmarking && !paused && this.controllingCar) {
+      if (this.pause.driveOff(inp.throttle, inp.brake)) this.sim.setClockFrozen(false);
       si.throttle = inp.throttle;
       si.brake = inp.brake;
       si.steer = inp.steer;
@@ -658,7 +738,8 @@ export class Game {
     const viewing = session !== null && session.viewing;
     this.updateCrashContext(session);
     if (!viewing) this.settleViewOrigin(); // before any step: the simulation runs on its own origin
-    const plan = this.stepper.advance(frameSeconds);
+    const worldSeconds = paused ? 0 : frameSeconds; // paused solo: no steps, and nothing on screen moves on
+    const plan = this.stepper.advance(worldSeconds);
     if (!viewing) {
       // Crash detection, hits and claims for our own car: solo, driving, or the wreck right after a crash.
       const ownCar = !benchmarking && (this.modeName === 'solo' || (session !== null && (session.driving || localCrash)));
@@ -732,7 +813,8 @@ export class Game {
     }
     // Our timeline: crashes and claims of other players take effect, the crash flow moves on.
     const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
-    const crashEvent = benchmarking ? 'none' : this.crash.frame(now, timelineMs, this.dctx);
+    if (paused) this.crash.flow.postpone(intervalMs);
+    const crashEvent = benchmarking || paused ? 'none' : this.crash.frame(now, timelineMs, this.dctx);
     // Player wrecks far behind the camera or long at rest are gone (ours too).
     this.crash.wrecks.despawnPlayers(timelineMs, this.rig.camera.position.z + this.originZ);
     if (crashEvent === 'openMenu') this.onCrashMenu(flow.source === 'ride' ? 'rider' : 'driver');
@@ -764,7 +846,7 @@ export class Game {
     this.setCockpitGlass(viewing ? (watchedWrecked ? SHATTERED : INTACT) : this.windshield);
     this.setArmsHidden(viewing ? watchedWrecked : flow.source === 'drive' || flow.source === 'solo');
 
-    this.chunks.update(worldZ);
+    this.chunks.update(worldZ, this.lookingBack);
     if (!viewing) this.carView.update(this.pos, this.rot, snap.wheels);
     const ownCarDrawn = !viewing && !cockpitView;
     this.carView.setVisible(ownCarDrawn);
@@ -778,15 +860,16 @@ export class Game {
     this.ragdolls.begin();
     for (let i = 0; i < ragdollCount; i++) this.ragdolls.add(this.crashSim.ragdoll(i), a);
     this.ragdolls.end();
-    this.shards.update(frameSeconds);
+    this.shards.update(worldSeconds);
     // Camera: the seat's eye in cockpit view; a spectator's cockpit turns with the target driver's head.
     seatEye(viewing ? session!.watchedSeat : 0, this.rig.eye);
     const followHead = viewing && session!.viewMode === 'spectate' && watched >= 0;
     this.rig.baseYaw = followHead ? session!.heads[watched].yaw : 0;
     this.rig.basePitch = followHead ? session!.heads[watched].pitch : 0;
     scaleLook(inp.lookX, inp.lookY, this.mouseSensitivity, this.invertLook, this.look);
-    this.rig.look(this.look.x, this.look.y, inp.looking && !benchmarking, frameSeconds);
-    this.rig.update(this.pos, this.rot, this.vel, this.focusSpeed, frameSeconds);
+    this.rig.look(this.look.x, this.look.y, inp.looking && !benchmarking && !paused, worldSeconds);
+    this.rig.update(this.pos, this.rot, this.vel, this.focusSpeed, worldSeconds);
+    this.updateLookBack();
     this.ctx.sky.position.copy(this.rig.camera.position);
     followWithSun(this.ctx, this.pos);
     if (viewing) {
@@ -833,22 +916,38 @@ export class Game {
     this.trackPerformance(now, intervalMs, cpuMs);
     if (this.benchmark) {
       this.benchmark.works.push(workMs);
+      this.benchmark.intervals.push(intervalMs);
       if (now >= this.benchmark.until) this.finishBenchmark(false);
       return;
     }
+    this.governor.driving = !paused && this.focusSpeed >= DRIVING_SPEED;
     if (this.fixedInternalHeight === null && this.governor.sample(now, intervalMs, workMs)) {
       this.resize(this.viewport.width, this.viewport.height);
     }
     if (this.governor.suggestLowerTier && this.tierSource === 'auto' && this.tier.name !== 'low') {
+      const from = this.droppedFrom ?? this.tier.name;
       this.applyTier(this.tier.name === 'high' ? 'mid' : 'low', 'auto');
+      this.droppedFrom = from;
     }
     this.setHint(this.hintFor(session));
+  }
+
+  /**
+   * Whether the camera looks back along the road (a spin, a turned car, free-look): the road chunks and the
+   * drawn traffic then reach the view distance that way. The gap between the two limits stops flicker.
+   */
+  private updateLookBack(): void {
+    const q = this.rig.camera.quaternion;
+    const fz = 2 * (q.x * q.x + q.y * q.y) - 1; // z of the camera's view direction (its local -Z)
+    if (fz < -LOOK_BACK_Z) this.lookingBack = true;
+    else if (fz > LOOK_BACK_Z) this.lookingBack = false;
   }
 
   private hintFor(session: MultiplayerSession | null): string {
     if (this.governor.energySaverHint) return ENERGY_HINT;
     if (this.crash.flow.cameraOnRagdoll) return this.modeName === 'solo' ? SOLO_CRASH_HINT : MULTI_CRASH_HINT;
-    if (this.modeName !== 'multi' || !session) return HINT;
+    if (this.pause.paused(this.modeName)) return PAUSE_HINT;
+    if (this.modeName !== 'multi' || !session) return this.pause.waiting ? WAIT_HINT : HINT;
     const mode = session.viewMode;
     return mode === 'ride' ? RIDE_HINT : mode === 'spectate' ? WATCH_HINT : MULTI_HINT;
   }
@@ -1305,7 +1404,8 @@ export class Game {
     const originZ = this.originZ;
     const camWorldZ = this.rig.camera.position.z + originZ;
     const behind = this.mirror.live && this.rig.mode === 'cockpit' ? BEHIND_WITH_MIRROR : BEHIND_WITHOUT_MIRROR;
-    const zMin = camWorldZ - behind, zMax = camWorldZ + this.tier.drawDistance;
+    const zMin = camWorldZ - (this.lookingBack ? this.tier.drawDistance : behind);
+    const zMax = camWorldZ + (this.lookingBack ? behind : this.tier.drawDistance);
     const n = Number.isFinite(t) ? carsInRange(seed, Math.max(0, t), zMin, zMax, this.trafficCars) : 0;
     const cam = this.rig.camera.position;
     const wrecks = this.crash.wrecks;

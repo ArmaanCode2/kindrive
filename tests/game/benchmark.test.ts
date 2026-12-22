@@ -19,6 +19,25 @@ describe('benchmarkP90', () => {
   });
 });
 
+describe('benchmarkP90 on a very slow machine', () => {
+  it('judges the few frames a full-length benchmark got (10 fps or less), so the tier drops', () => {
+    const works = new Array<number>(12).fill(210); // 5 fps for 2.5 s
+    expect(benchmarkP90(works)).toBeNaN(); // ended early: too few to judge
+    expect(benchmarkP90(works, works)).toBe(210);
+    expect(chooseTierFromBenchmark('high', benchmarkP90(works, works), true)).toBe('mid');
+    expect(benchmarkP90([900, 210], [900, 210])).toBeNaN(); // two frames are only the shader compiles
+  });
+
+  it('judges by the time between frames: without GPU timing the work is only the CPU part', () => {
+    expect(benchmarkP90(new Array<number>(12).fill(6), new Array<number>(12).fill(200))).toBe(200);
+  });
+
+  it('a fast machine whose tab was hidden meanwhile is not slow: the hint stands', () => {
+    const works = [900, 60, 35, 20, 9, 6, 6, 6];
+    expect(benchmarkP90(works, [900, 60, 35, 20, 16.7, 16.7, 16.7, 1500])).toBeNaN();
+  });
+});
+
 describe('benchmarkRestartsScene', () => {
   it('only the idle menu scene is restarted after the benchmark, never a run the player started', () => {
     expect(benchmarkRestartsScene('menu', false)).toBe(true);

@@ -20,6 +20,28 @@ export function blurInside(panel: HTMLElement): void {
   if (active instanceof HTMLElement && panel.contains(active)) active.blur();
 }
 
+/**
+ * For a panel that opens by itself over the game with a button focused: a key already held down (Space is
+ * the handbrake) neither repeats into that button nor presses it when it is let go. Only a key pressed after
+ * focus came into the panel counts.
+ */
+export function ignoreHeldKeys(panel: HTMLElement): void {
+  const pressed = new Set<string>();
+  const presses = (e: KeyboardEvent) => e.code === 'Space' || e.code === 'Enter' || e.code === 'NumpadEnter';
+  panel.addEventListener('focusin', (e) => {
+    const from = e.relatedTarget as Node | null;
+    if (!from || !panel.contains(from)) pressed.clear();
+  });
+  panel.addEventListener('keydown', (e) => {
+    if (!presses(e)) return;
+    if (!e.repeat) pressed.add(e.code);
+    else if (!pressed.has(e.code)) e.preventDefault();
+  });
+  panel.addEventListener('keyup', (e) => {
+    if (presses(e) && !pressed.delete(e.code)) e.preventDefault();
+  });
+}
+
 /** Keep typing inside an input away from the game's key handling (it listens on window). */
 export function isolateKeys(input: HTMLElement): void {
   input.addEventListener('keydown', (e) => e.stopPropagation());

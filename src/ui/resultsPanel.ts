@@ -15,6 +15,8 @@ export interface ResultsActions {
   close(): void;
   /** Solo: restart now (same as R). */
   restart(): void;
+  /** Solo: back to the start menu. */
+  mainMenu(): void;
 }
 
 export class ResultsPanel {
@@ -50,7 +52,9 @@ export class ResultsPanel {
     const hint = el('p', 'results-hint', 'Press R to restart');
     const restart = button('Restart', 'btn primary', () => actions.restart());
     restart.dataset.act = 'results-restart';
-    this.soloRow.append(hint, restart);
+    const menu = button('Main menu', 'btn', () => actions.mainMenu());
+    menu.dataset.act = 'results-menu';
+    this.soloRow.append(hint, menu, restart);
 
     this.panel.append(this.titleEl, this.detailEl, this.listEl, this.roomRow, this.soloRow);
     root.append(this.panel);

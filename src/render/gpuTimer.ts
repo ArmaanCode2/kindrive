@@ -1,5 +1,7 @@
 // GPU time per frame from EXT_disjoint_timer_query_webgl2, when the browser exposes it.
-// Results arrive a few frames late; the latest available one is reported.
+// Results arrive a few frames late; the latest available one is reported. They are read before each new
+// query, whether or not one is started: with too many outstanding (a slow spell) no query starts, and reading
+// only after a query would then never read again.
 export class GpuTimer {
   private readonly gl: WebGL2RenderingContext;
   private readonly ext: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null;
@@ -18,7 +20,9 @@ export class GpuTimer {
   }
 
   begin(): void {
-    if (!this.ext || this.active || this.pending.length > 4) return;
+    if (!this.ext || this.active) return;
+    if (this.pending.length > 0) this.poll();
+    if (this.pending.length > 4) return;
     const q = this.gl.createQuery();
     if (!q) return;
     this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, q);
@@ -30,7 +34,6 @@ export class GpuTimer {
     this.gl.endQuery(this.ext.TIME_ELAPSED_EXT);
     this.pending.push(this.active);
     this.active = null;
-    this.poll();
   }
 
   private poll(): void {

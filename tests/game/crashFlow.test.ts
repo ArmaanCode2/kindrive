@@ -147,3 +147,13 @@ describe('CrashFlow', () => {
     });
   });
 });
+
+describe('CrashFlow in a paused solo run', () => {
+  it('a pause does not count toward the result: the ragdoll gets its full time', () => {
+    const f = new CrashFlow();
+    f.start('solo', 1000, 0, [1], 0);
+    f.postpone(20_000);
+    expect(f.update(21_000 + RESULTS_DELAY_MS - 1, false)).toBe('none');
+    expect(f.update(21_000 + RESULTS_DELAY_MS, false)).toBe('showResults');
+  });
+});

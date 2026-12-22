@@ -67,6 +67,11 @@ export class CrashFlow {
     for (let i = 0; i < this.idCount; i++) this.ids[i] = ids[i];
   }
 
+  /** Solo is paused: the time until the result does not run. */
+  postpone(ms: number): void {
+    this.startedAt += ms;
+  }
+
   /**
    * Once a frame. `runActive`: the run is still going (a crash that ended the run gets no menu: the results
    * follow instead). Returns what to do now; each event fires once.
