@@ -9,12 +9,13 @@
 // crash, claim and results steps after the Phase 3 checks; 0 leaves them out), KINDRIVE_BUILD (the
 // hello build; unset and a non-local URL: the deployment's /build-id.txt, else 'dev'), LINKS (default 1: the bots
 // link to one another directly, as the game does, losing 1-3% of their messages; 0: everything through the room).
-// See tools/scenario.ts.
+// See tools/scenario.ts. A pause of the whole process is reported with its cause (tools/stall.ts).
 // Output goes to stdout directly: vitest hides console.log of passing tests.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../src/physics/physics';
 import { botLinkFaults, weriftPeers } from './rtc';
 import { createRealEnv, resolveBuild, runScenario } from './scenario';
+import { realStallClock, StallWatch } from './stall';
 
 const BASE_URL = (process.env.KINDRIVE_URL ?? 'http://127.0.0.1:8787').replace(/\/+$/, '');
 const BOTS = Number(process.env.BOTS ?? 7);
@@ -35,10 +36,13 @@ describe('room bots', () => {
     if (!Number.isFinite(SECONDS) || SECONDS <= 0) throw new Error(`SECONDS must be a positive number, got ${process.env.SECONDS}`);
     const build = await resolveBuild(BASE_URL, process.env.KINDRIVE_BUILD, fetch, write);
     const env = createRealEnv(BASE_URL, write, LINKS ? (i) => weriftPeers(botLinkFaults(i)) : null);
+    const watch = new StallWatch(realStallClock(), write), startTicker = env.startTicker;
+    env.startTicker = (fn) => startTicker((now) => { fn(now); watch.pass(); });
     console.info = write; // the game's own lines about links and delays
     const result = await runScenario(env, { bots: BOTS, seconds: SECONDS, build, phase3: PHASE3, phase4: PHASE4, links: LINKS });
     write('');
     write(result.report);
+    write(watch.summary());
     write('');
     expect(result.failures).toEqual([]);
   });
