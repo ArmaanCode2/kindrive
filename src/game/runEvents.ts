@@ -22,6 +22,8 @@ export interface CrashEventRecord extends Timed {
   hasAfter: boolean;
   /** It happened before this page came into the run (the room tells it again): only the wreck is left of it. */
   past: boolean;
+  /** P5: it stands in for a version of the same crash that has played already (and is taken back): no second bang. */
+  again: boolean;
   /** Occupants (player ids, driver first) and their seats; `count` are valid. */
   occupants: number[];
   seats: number[];
@@ -58,7 +60,7 @@ export function copyBodyMotion(from: BodyMotion, to: BodyMotion): void {
 }
 
 export const newCrashEvent = (): CrashEventRecord => ({
-  runMs: 0, car: -1, at: 0, seed: 0, state: newCrashReport(), after: { vx: 0, vy: 0, vz: 0, wy: 0 }, hasAfter: false, past: false,
+  runMs: 0, car: -1, at: 0, seed: 0, state: newCrashReport(), after: { vx: 0, vy: 0, vz: 0, wy: 0 }, hasAfter: false, past: false, again: false,
   occupants: new Array<number>(SEATS).fill(-1), seats: new Array<number>(SEATS).fill(-1), count: 0,
 });
 
@@ -73,7 +75,7 @@ export function copyCrashEvent(
   out.runMs = msg.runMs;
   out.seed = msg.seed;
   copyCrashReport(msg.state, out.state);
-  out.past = false;
+  out.past = out.again = false;
   out.hasAfter = msg.after !== undefined;
   if (msg.after) copyBodyMotion(msg.after, out.after);
   const n = Math.min(SEATS, msg.occupants.length, msg.seats.length);
@@ -130,6 +132,18 @@ export class TimelineQueue<T extends Timed> {
     for (let i = 0; i < n; i++) this.free.push(this.items[i]);
     for (let i = n; i < this.count; i++) this.items[i - n] = this.items[i];
     this.count -= n;
+  }
+
+  /** Take the first record that `match` picks out of the queue; false if none is waiting. */
+  remove(match: (rec: T) => boolean): boolean {
+    for (let i = 0; i < this.count; i++) {
+      if (!match(this.items[i])) continue;
+      this.free.push(this.items[i]);
+      this.count--;
+      for (; i < this.count; i++) this.items[i] = this.items[i + 1];
+      return true;
+    }
+    return false;
   }
 
   clear(): void {

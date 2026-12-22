@@ -1,6 +1,6 @@
 // Test helpers: the game's connection (createMeshConnection) against the REAL room rules (server/room.ts, through
 // the server test harness), with a delay in between and a fake RTCPeerConnection, all on hand-driven time.
-import type { CarStateRecord, RoomConnection } from '../../src/net/contracts';
+import type { CarStateRecord, DirectCrash, RoomConnection } from '../../src/net/contracts';
 import { createMeshConnection } from '../../src/net/index';
 import type { LinkMesh } from '../../src/net/links';
 import { PROTOCOL_VERSION, type ServerMessage } from '../../src/net/protocol';
@@ -110,10 +110,11 @@ export interface Client {
   messages: ServerMessage[];
   cars: CarStateRecord[];
   heads: { playerId: number; yaw: number; pitch: number }[];
+  crashes: DirectCrash[];
 }
 
 export function client(w: RoomWorld, name: string, links = true): Client {
-  const c: Client = { conn: null as never, messages: [], cars: [], heads: [] };
+  const c: Client = { conn: null as never, messages: [], cars: [], heads: [], crashes: [] };
   c.conn = createMeshConnection({
     url: 'ws://room', localNow: () => w.timers.now, timers: w.timers, WebSocketImpl: w.socketImpl(name),
     createPeer: links ? w.rtc.create : null,
@@ -125,6 +126,7 @@ export function client(w: RoomWorld, name: string, links = true): Client {
       onStateChange: () => {},
       onFatal: () => {},
       correctionM: () => 0.42,
+      onDirectCrash: (d) => c.crashes.push(d),
     },
   }) as Client['conn'];
   c.conn.connect();

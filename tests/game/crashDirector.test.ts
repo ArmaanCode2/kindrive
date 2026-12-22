@@ -68,6 +68,7 @@ let feedback: string[];
 let crashes: TimelineQueue<ReturnType<typeof newCrashEvent>>;
 let claims: TimelineQueue<ReturnType<typeof newClaimEvent>>;
 let director: CrashDirector;
+let undone: number[];
 const drawn = new Map<number, WorldPose>();
 
 let reportedAfter: BodyMotion | null = null;
@@ -90,7 +91,7 @@ const fb: CrashFeedback = {
 
 const SEED = 4242;
 const ctx = (over: Partial<DirectorContext> = {}): DirectorContext => ({
-  solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], ownOccupants: [1], net, events: { crashes, claims },
+  solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], ownOccupants: [1], net, events: { crashes, claims, undone },
   lastDrawnPose: (slot, out) => {
     const p = drawn.get(slot);
     if (!p) return false;
@@ -100,10 +101,11 @@ const ctx = (over: Partial<DirectorContext> = {}): DirectorContext => ({
   ...over,
 });
 
-function pushCrash(car: number, runMs: number, occupants: number[], seats: number[], past = false): void {
+function pushCrash(car: number, runMs: number, occupants: number[], seats: number[], past = false, again = false): void {
   const rec = crashes.push(runMs)!;
   copyCrashEvent({ car, at: 0, runMs, seed: 99, state: report(), occupants, seats }, rec);
   rec.past = past;
+  rec.again = again;
 }
 function pushClaim(id: number, by: number, runMs: number, state = body()): void {
   copyClaimEvent({ id, by, at: 0, runMs, state }, claims.push(runMs)!);
@@ -116,6 +118,7 @@ beforeEach(() => {
   drawn.clear();
   crashes = new TimelineQueue(16, newCrashEvent);
   claims = new TimelineQueue(256, newClaimEvent);
+  undone = [];
   director = new CrashDirector(sim, fb);
 });
 
@@ -276,6 +279,62 @@ describe('remote crashes on the timeline', () => {
     director.frame(16, 8116, ctx({ you: 1 }));
     expect(director.flow.ragdollId).toBe(-1);
     expect(director.frame(CRASH_MENU_DELAY_MS, 9000, ctx({ you: 1 }))).toBe('openMenu');
+  });
+});
+
+describe('a crash taken back (P5: the direct copy the room changed or never confirmed)', () => {
+  it('its ragdolls and its wreck go; other crashes stay', () => {
+    pushCrash(2, 8000, [2, 5], [0, 2]);
+    pushCrash(3, 8000, [3], [0]);
+    director.frame(0, 8000, ctx());
+    sim.log.length = 0;
+    undone.push(2);
+    director.frame(16, 8016, ctx());
+    expect(sim.log.filter((l) => l.startsWith('release'))).toEqual(['release 1', 'release 2']);
+    expect(undone).toEqual([]);
+    expect(director.wrecks.hasPlayer(2)).toBe(false);
+    expect(director.wrecks.hasPlayer(3)).toBe(true);
+    undone.push(2, 4); // nothing left of the one, never anything of the other
+    director.frame(32, 8032, ctx());
+    expect(sim.log.filter((l) => l.startsWith('release'))).toHaveLength(2);
+  });
+
+  it('the room\'s version plays in its place, without a second bang', () => {
+    pushCrash(2, 8000, [2, 5], [0, 2]);
+    director.frame(0, 8000, ctx());
+    feedback.length = 0;
+    undone.push(2);
+    pushCrash(2, 7990, [2], [0], false, true);
+    director.frame(16, 8016, ctx());
+    expect(sim.log.filter((l) => l.startsWith('eject'))).toEqual(['eject 900 99 [0,2]', 'eject 900 99 [0]']);
+    expect(director.wrecks.hasPlayer(2)).toBe(true);
+    expect(feedback).toEqual(['ragdoll 3 is 2']);
+  });
+
+  it('a rider of that car is back in it: no ragdoll camera, no menu', () => {
+    pushCrash(0, 8000, [0, 1], [0, 3]);
+    director.frame(500, 8000, ctx({ you: 1 }));
+    expect(director.flow.cameraOnRagdoll).toBe(true);
+    undone.push(0);
+    director.frame(516, 8016, ctx({ you: 1 }));
+    expect(director.flow.crashed).toBe(false);
+    expect(sim.log.at(-1)).toBe('follow -1');
+    expect(director.frame(500 + CRASH_MENU_DELAY_MS, 11_000, ctx({ you: 1 }))).toBe('none');
+  });
+
+  it('a driver who crashed before and rides now stays crashed when the ride\'s crash is taken back', () => {
+    sim.crashState = { ...report(), runMs: 5000, after: AFTER };
+    director.afterStep(0, ctx({ you: 1 }));
+    director.leaveCamera();
+    pushCrash(4, 20_000, [4, 1], [0, 2]);
+    director.frame(10_000, 20_000, ctx({ you: 1 }));
+    undone.push(4);
+    director.frame(10_016, 20_016, ctx({ you: 1 }));
+    expect(director.flow.phase).toBe('watching');
+    expect(director.flow.crashed).toBe(true);
+    pushCrash(4, 30_000, [4, 1], [0, 2]); // and the real one, later, throws us as usual
+    director.frame(20_000, 30_000, ctx({ you: 1 }));
+    expect(director.flow.cameraOnRagdoll).toBe(true);
   });
 });
 

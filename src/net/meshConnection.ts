@@ -12,6 +12,8 @@
 //   reach it directly right now. A player who does not say so, or has only just come, counts as depending.
 // - The room keeps copying everything to everyone (what it sends is free), so when a link dies the copies are on
 //   their way already. Of a direct frame and its copy only the first counts (arrivals.ts).
+// - Our own crash goes to the others directly too, once, as a text on the reliable channel ({"k":"crash", run, runMs,
+//   state, after}). It is news for a second or so, until the room has judged it (see DirectCrash).
 // - What the room would have filtered is filtered here: frames of another run, of somebody the room does not show
 //   in a car, or with the wrong shape. Who sent a direct frame is known from the link, never from the frame.
 import { ArrivalFilter } from './arrivals';
@@ -26,7 +28,7 @@ import { LINK_CAR, LINK_CAR_AT, LINK_CAR_BYTES, LINK_HEAD, LINK_HEAD_AT, LINK_HE
 import { linkLine, routeStats, runLine, type LinkRow } from './linkReport';
 import { ICE_SERVERS, LinkMesh } from './links';
 import {
-  CAR_FLAG, CAR_STATE_BYTES, HEAD_STATE_BYTES, MAX_PLAYERS, type ClientMessage, type PlayerInfo, type RoomSnapshot, type RunInfo, type ServerMessage,
+  CAR_FLAG, CAR_STATE_BYTES, HEAD_STATE_BYTES, MAX_PLAYERS, isBodyMotion, isCrashReport, pickBodyMotion, pickCrashReport, type ClientMessage, type PlayerInfo, type RoomSnapshot, type RunInfo, type ServerMessage,
 } from './protocol';
 
 /** A pair without a direct link measures its round trip through the room this often. */
@@ -50,6 +52,10 @@ const LINK_FRESH_MS = 2500;
 /** Heads repeat every 2 s when still: the room's copies of a head are old news while direct ones come. */
 const HEAD_FRESH_MS = 2500;
 const ROOM_AT_ONCE = CAR_FLAG.PAUSED | CAR_FLAG.GHOST;
+/** A crash told directly must have happened near where we last saw that car, and about now (the room checks alike). */
+const CRASH_NEAR_M = 30;
+const CRASH_AHEAD_MS = 2000;
+const CRASH_LATE_MS = 10_000;
 
 const defaultTimers: NonNullable<RoomConnectionOptions['timers']> = {
   set: (fn, ms) => setTimeout(fn, ms),
@@ -101,6 +107,10 @@ class MeshConnection implements RoomConnection {
   /** Per slot: what we last told them about hearing them. */
   private readonly toldHears = new Uint8Array(MAX_PLAYERS);
   private runId = -1;
+  /** Per slot: where that car was last (world x, z; NaN: no position this run), and whether its crash was told directly. */
+  private readonly lastX = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+  private readonly lastZ = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+  private readonly crashTold = new Uint8Array(MAX_PLAYERS);
   // Round trips through the room, per slot: number and time of the last echo sent (NaN: answered), the result.
   private echoNo = 0;
   private readonly echoId = new Float64Array(MAX_PLAYERS);
@@ -144,7 +154,7 @@ class MeshConnection implements RoomConnection {
       timers: opts.timers ?? defaultTimers,
       sendSignal: (to, link, d) => this.room_.sendControl({ t: 'signal', to, link, d }),
       hears: (slot) => this.hears(slot),
-      events: { onState: (slot, view) => this.linkFrame(slot, view), onText: () => {}, onChange: () => this.reportSoon(), onBeat: () => this.beat() },
+      events: { onState: (slot, view) => this.linkFrame(slot, view), onText: (slot, text) => this.linkText(slot, text), onChange: () => this.reportSoon(), onBeat: () => this.beat() },
     });
   }
 
@@ -164,7 +174,11 @@ class MeshConnection implements RoomConnection {
     if (msg.t === 'crash' || msg.t === 'leaveCar') {
       // The room takes the distance from our last frame, and checks a crash against it.
       if (this.hasHeld) this.toRoom(this.held, this.localNow());
-      if (msg.t === 'crash') this.crashedRun = this.runId;
+      if (msg.t === 'crash' && this.running && this.crashedRun !== this.runId) {
+        this.crashedRun = this.runId; // (the game repeats it to the room until the room has us out)
+        const text = JSON.stringify({ k: 'crash', run: this.runId, runMs: msg.runMs, state: msg.state, after: msg.after });
+        for (let slot = 0; slot < MAX_PLAYERS; slot++) this.mesh?.sendText(slot, text);
+      }
     }
     this.room_.sendControl(msg);
   }
@@ -279,6 +293,28 @@ class MeshConnection implements RoomConnection {
     }
   }
 
+  /** A text over a link: another player's crash, told by themself. */
+  private linkText(slot: number, text: string): void {
+    const run = this.room_.room?.run;
+    const p = this.player(slot);
+    if (!run || !this.running || !p || (p.status !== 'driving' && p.status !== 'paused') || this.crashTold[slot]) return;
+    let v: Record<string, unknown>;
+    try {
+      v = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      return;
+    }
+    if (typeof v !== 'object' || v === null || v.k !== 'crash' || v.run !== run.runId) return;
+    const { runMs, state, after } = v;
+    if (typeof runMs !== 'number' || !Number.isInteger(runMs) || runMs < 0 || !isCrashReport(state)) return;
+    if (after !== undefined && !isBodyMotion(after)) return;
+    const present = this.clock.now() - run.t0;
+    if (!this.clock.synced || runMs > present + CRASH_AHEAD_MS || runMs < present - CRASH_LATE_MS) return;
+    if (!(Math.hypot(state.px - this.lastX[slot], state.pz - this.lastZ[slot]) <= CRASH_NEAR_M)) return;
+    this.crashTold[slot] = 1;
+    this.ev.onDirectCrash?.({ car: slot, runMs, state: pickCrashReport(state), ...(after === undefined ? {} : { after: pickBodyMotion(after) }) });
+  }
+
   /** The room's copy of a position (or, right after a welcome, the last one it has of every car, ours included). */
   private roomCar(rec: CarStateRecord): void {
     const slot = rec.playerId;
@@ -290,6 +326,8 @@ class MeshConnection implements RoomConnection {
 
   private arrived(rec: CarStateRecord, run: RunInfo, now: number, direct: boolean): void {
     if (!this.arrivals.accept(rec.playerId, rec.tick, rec.runMs, rec.flags, now)) return;
+    this.lastX[rec.playerId] = rec.px;
+    this.lastZ[rec.playerId] = rec.pz;
     if (this.clock.synced && rec.runMs > 0) this.delays.add(rec.playerId, this.clock.now() - run.t0 - rec.runMs, direct);
     this.ev.onCarState(rec);
   }
@@ -310,6 +348,8 @@ class MeshConnection implements RoomConnection {
       }
       this.runId = runId;
       this.arrivals.resetAll();
+      this.lastX.fill(Number.NaN);
+      this.crashTold.fill(0);
       this.delays.reset();
       this.directCarAt.fill(Number.NEGATIVE_INFINITY);
       this.roomAt = Number.NEGATIVE_INFINITY;
@@ -321,6 +361,7 @@ class MeshConnection implements RoomConnection {
       if (Object.is(link, this.page[slot])) continue;
       this.page[slot] = link;
       this.arrivals.reset(slot);
+      this.lastX[slot] = Number.NaN;
       this.directCarAt[slot] = this.directHeadAt[slot] = Number.NEGATIVE_INFINITY;
     }
   }

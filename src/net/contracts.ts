@@ -1,6 +1,6 @@
 // Interfaces of the client-side network layer (src/net). The game (src/game, src/ui) and the test
 // bots (tools/) program against these; src/net implements them behind the factories in ./index.ts.
-import type { ClientMessage, ErrorCode, RoomSnapshot, ServerMessage } from './protocol';
+import type { BodyMotion, ClientMessage, CrashReport, ErrorCode, RoomSnapshot, ServerMessage } from './protocol';
 
 /** One car-state sample, decoded. Units: metres, m/s, rad/s. Positions are world coordinates. */
 export interface CarStateRecord {
@@ -72,6 +72,18 @@ export interface RemoteCarTracker {
 
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed';
 
+/**
+ * P5: a crash as the crashing player's own page tells it, before the room has judged it. The room may still change
+ * or refuse it, so it is provisional until the room's `crash` event for that car comes.
+ */
+export interface DirectCrash {
+  /** The driver (and so the car): known from the link it came over. */
+  car: number;
+  runMs: number;
+  state: CrashReport;
+  after?: BodyMotion;
+}
+
 export interface RoomConnectionEvents {
   /** Valid server control message (already validated against the protocol shapes). */
   onMessage(msg: ServerMessage): void;
@@ -91,6 +103,8 @@ export interface RoomConnectionEvents {
    * largest step, m, a frame had to move the car of `slot` beyond its own motion; NaN if it was not drawn.
    */
   correctionM?(slot: number): number;
+  /** P5: a crash straight from the crashing player's page, at most one per car and run (checked for shape and place). */
+  onDirectCrash?(crash: DirectCrash): void;
 }
 
 export interface RoomConnectionOptions {

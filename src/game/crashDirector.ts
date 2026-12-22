@@ -10,8 +10,9 @@
 // other players' crashes (their occupants' ragdolls, a ghost wreck blending from where we drew the car, the
 // ragdoll camera for a rider of that car) and claims (out of our schedule, a ghost wreck instead). After a
 // welcome in the middle of a run the room tells all of them again: what happened before we came only leaves
-// its wreck.
-import { PASSENGER_SEATS, RUN_START_Z, type BodyMotion, type BodyState, type CrashReport } from '../net/protocol';
+// its wreck. A crash that came straight from the other player's page (P5) may be taken back (`undone`): its ragdolls
+// and wreck go, a rider is back in the car, and the room's version, if there is one, plays instead.
+import { MAX_PLAYERS, PASSENGER_SEATS, RUN_START_Z, type BodyMotion, type BodyState, type CrashReport } from '../net/protocol';
 import { CrashFlow, type CrashFlowEvent } from './crashFlow';
 import { newWorldPose, type CrashSim, type SimCrash, type WorldPose } from './crashPorts';
 import { ejectSeed } from './eject';
@@ -52,7 +53,7 @@ export interface DirectorContext {
   ownOccupants: number[];
   net: CrashNet | null;
   /** The session's queues; null in solo. */
-  events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord> } | null;
+  events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord>; undone: number[] } | null;
   /** Where we last drew player car `slot` (world coordinates); false if it was not drawn. */
   lastDrawnPose(slot: number, out: WorldPose): boolean;
 }
@@ -77,6 +78,8 @@ export class CrashDirector {
   private ownersPending = 0;
   private readonly seatPlayers = new Int32Array(SEATS);
   private readonly look = { model: 0, colorIndex: 0 };
+  /** Per player car: the ragdolls its crash threw out (to take them back). */
+  private readonly thrown: number[][] = Array.from({ length: MAX_PLAYERS }, () => []);
   // Bound once: the queue handlers and the claim sender's callback (no closures per frame).
   private ctx: DirectorContext | null = null;
   private now = 0;
@@ -121,6 +124,8 @@ export class CrashDirector {
     this.now = nowMs;
     const ev = ctx.events;
     if (ev) {
+      for (let i = 0; i < ev.undone.length; i++) this.takeBack(ev.undone[i]);
+      ev.undone.length = 0;
       ev.crashes.drain(timelineMs, this.onCrash);
       ev.claims.drain(timelineMs, this.onClaim);
     }
@@ -147,6 +152,7 @@ export class CrashDirector {
     this.sim.setFollowedRagdoll(-1);
     this.ownerIds.fill(-1);
     this.ownersPending = 0;
+    for (const ids of this.thrown) ids.length = 0;
   }
 
   private ownCrash(nowMs: number, ctx: DirectorContext, runMs: number, crash: SimCrash): void {
@@ -197,9 +203,31 @@ export class CrashDirector {
     if (mySeat >= 0) seats.push(mySeat);
     for (let i = 0; i < rec.count; i++) if (rec.seats[i] !== mySeat) seats.push(rec.seats[i]);
     const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats, false); // a remote crash: no collisions with cars
+    const thrown = this.thrown[rec.car];
+    thrown.length = 0;
+    for (let i = 0; i < ids.length; i++) thrown.push(ids[i]);
     this.expectOwners(ids);
     if (mySeat >= 0) this.flow.start('ride', this.now, mySeat, ids, rec.runMs, rec.car);
-    this.feedback.remoteCrash(rec.car, rec.state, rec.seed);
+    if (!rec.again) this.feedback.remoteCrash(rec.car, rec.state, rec.seed);
+  }
+
+  /** What has played of player car `car`'s crash did not happen: ragdolls, wreck and the rider's camera go. */
+  private takeBack(car: number): void {
+    const thrown = this.thrown[car];
+    if (!thrown) return;
+    for (const id of thrown) {
+      this.sim.releaseRagdoll(id);
+      for (let k = 0; k < OWNER_SLOTS; k++) {
+        if (this.ownerIds[k] !== id) continue;
+        this.ownerIds[k] = -1;
+        this.ownersPending--;
+      }
+    }
+    thrown.length = 0;
+    this.wrecks.cancelPlayer(car);
+    if (this.flow.source !== 'ride' || this.flow.car !== car) return;
+    this.flow.cancel();
+    this.follow(-1);
   }
 
   /** Remember whose ragdolls these will be (seat -> player of the crash just ejected); resolved by seat. */

@@ -245,6 +245,94 @@ describe('positions over the links', () => {
   });
 });
 
+describe('a crash over the links', () => {
+  let w: RoomWorld;
+  let drivers: Driver[];
+  beforeEach(() => { vi.spyOn(console, 'info').mockImplementation(() => {}); w = new RoomWorld(); w.roomMs = 600; });
+  afterEach(() => vi.restoreAllMocks());
+
+  async function run(): Promise<Client[]> {
+    const all = ['a', 'b', 'c'].map((n) => client(w, n, n !== 'c'));
+    await w.advance(6000);
+    for (const c of all) c.conn.sendControl({ t: 'ready', ready: true });
+    drivers = all.map((c) => new Driver(c));
+    await drive(1300 + START_DELAY_MS + 4000);
+    return all;
+  }
+  async function drive(ms: number): Promise<void> {
+    for (let t = 0; t < ms; t += 50) { for (const d of drivers) d.send(); await w.advance(50); }
+  }
+  const crashOf = (d: Driver, over: Partial<CrashReport> = {}): CrashReport =>
+    ({ px: 1, py: 0, pz: d.rec.pz, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: SPEED, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1, ...over });
+  const roomCrashes = (c: Client) => c.messages.filter((m) => m.t === 'event' && m.kind === 'crash');
+
+  it('reaches a linked friend in milliseconds, once, however often it is repeated to the room; the others hear it from the room', async () => {
+    const [a, b, c] = await run();
+    const after = { vx: 0, vy: 0, vz: 4, wy: 0.1 };
+    const msg = { t: 'crash', runMs: Math.round(drivers[1].runMs()), state: crashOf(drivers[1]), after } as const;
+    b.conn.sendControl(msg);
+    await w.advance(20);
+    expect(a.crashes).toEqual([{ car: 1, runMs: msg.runMs, state: msg.state, after }]);
+    expect(roomCrashes(a)).toEqual([]);
+    const texts = vi.spyOn(b.conn.mesh!, 'sendText');
+    b.conn.sendControl(msg); // the game repeats it until the room has us out
+    await w.advance(1300);
+    expect(texts).not.toHaveBeenCalled();
+    expect(a.crashes).toHaveLength(1);
+    expect(c.crashes).toEqual([]);
+    for (const x of [a, b, c]) expect(roomCrashes(x)).toHaveLength(1);
+    expect(roomCrashes(a)[0]).toMatchObject({ car: 1, runMs: msg.runMs, state: msg.state, after });
+  });
+
+  it('after our crash our positions no longer go to friends directly, but the room still gets them until it has us out', async () => {
+    const [a, b] = await run();
+    b.conn.sendControl({ t: 'crash', runMs: Math.round(drivers[1].runMs()), state: crashOf(drivers[1]) });
+    await w.advance(20);
+    a.cars.length = 0;
+    w.sent.length = 0;
+    await drive(400);
+    expect(a.cars.filter((r) => r.playerId === 1)).toEqual([]);
+    expect(binaries(w, 'b')).toBeGreaterThanOrEqual(2);
+  });
+
+  it.each<[string, (d: Driver) => unknown]>([
+    ['another run', (d) => ({ k: 'crash', run: 9, runMs: Math.round(d.runMs()), state: crashOf(d) })],
+    ['a place far from the car', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()), state: crashOf(d, { pz: d.rec.pz + 40 }) })],
+    ['a time in the future', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()) + 5000, state: crashOf(d) })],
+    ['a time long ago', (d) => ({ k: 'crash', run: 1, runMs: 0, state: crashOf(d) })],
+    ['a run time that is no whole number', (d) => ({ k: 'crash', run: 1, runMs: 5000.5, state: crashOf(d) })],
+    ['a state out of bounds', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()), state: crashOf(d, { vz: 900 }) })],
+    ['a bad motion after the impact', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()), state: crashOf(d), after: { vx: 'x' } })],
+    ['another kind', () => ({ k: 'claim' })],
+    ['null', () => null],
+  ])('%s: ignored', async (_what, make) => {
+    const [a, b] = await run();
+    if (_what === 'a time long ago') await drive(7000);
+    b.conn.mesh!.sendText(0, JSON.stringify(make(drivers[1])));
+    b.conn.mesh!.sendText(0, '{not json');
+    await w.advance(50);
+    expect(a.crashes).toEqual([]);
+    expect(a.conn.mesh!.phase(1)).toBe('open');
+  });
+
+  it('says "car 0 crashed" about somebody else: it is taken as the sender\'s own', async () => {
+    const [a, b] = await run();
+    b.conn.mesh!.sendText(0, JSON.stringify({ k: 'crash', car: 2, run: 1, runMs: Math.round(drivers[1].runMs()), state: { ...crashOf(drivers[1]), car: 2 } }));
+    await w.advance(50);
+    expect(a.crashes.map((c) => c.car)).toEqual([1]);
+    expect(Object.keys(a.crashes[0].state)).not.toContain('car');
+  });
+
+  it('from somebody who is out: ignored', async () => {
+    const [a, b] = await run();
+    b.conn.sendControl({ t: 'leaveCar' });
+    await w.advance(1500);
+    b.conn.mesh!.sendText(0, JSON.stringify({ k: 'crash', run: 1, runMs: Math.round(drivers[1].runMs()), state: crashOf(drivers[1]) }));
+    await w.advance(50);
+    expect(a.crashes).toEqual([]);
+  });
+});
+
 describe('the console line about a run', () => {
   it('delay, share of direct positions, loss and correction per player, once, when the run is over', async () => {
     const lines: string[] = [];

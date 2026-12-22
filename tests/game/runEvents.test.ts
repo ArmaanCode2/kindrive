@@ -55,6 +55,19 @@ describe('TimelineQueue', () => {
     expect([a, b]).toContain(again); // records come from the pool, none are made after construction
   });
 
+  it('remove takes one waiting record out, wherever it stands, and keeps the order of the rest', () => {
+    const q = new TimelineQueue(4, () => ({ runMs: 0, tag: '' }));
+    for (const [t, tag] of [[10, 'a'], [20, 'b'], [30, 'c']] as const) q.push(t)!.tag = tag;
+    expect(q.remove((r) => r.tag === 'b')).toBe(true);
+    expect(q.remove((r) => r.tag === 'x')).toBe(false);
+    expect(q.size).toBe(2);
+    for (const [t, tag] of [[5, 'd'], [40, 'e']] as const) q.push(t)!.tag = tag; // its place is free again
+    expect(q.push(50)).toBeNull();
+    const out: string[] = [];
+    q.drain(100, (r) => out.push(r.tag));
+    expect(out).toEqual(['d', 'a', 'c', 'e']);
+  });
+
   it('clear empties it', () => {
     const q = new TimelineQueue(4, newClaimEvent);
     q.push(1);

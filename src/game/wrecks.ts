@@ -113,6 +113,12 @@ export class GhostWrecks {
     w.blendStart = nowMs;
   }
 
+  /** The crash of `slot` did not happen after all (P5): no wreck, and a later crash of that car counts again. */
+  cancelPlayer(slot: number): void {
+    const w = this.players[slot];
+    if (w) w.active = w.gone = w.frozen = w.blend = false;
+  }
+
   /**
    * Your own wreck once the physics one is no longer drawn: held at `pose` (called every frame while the
    * physics one is on screen). `timelineMs`: now on the timeline, for the despawn.

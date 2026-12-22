@@ -2,13 +2,13 @@
 
 ## Status
 Resuming? Read the armaan-think skill's references/phase.md first, then this block.
-- Updated: 2026-12-22, step 5 done
+- Updated: 2026-12-22, step 6 done
 - Asked for: Phase 5 from start to finish (steps 1-9), then stop. Do not start Phase 6
 - Plan: temp/handoff-phase-5.md (steps 1-9, traps, decisions) and temp/kindrive-plan.md section P5
-- Done: Phase 5, step 5 of 9 (introductions; links; link light; first deploy; positions and heads over the links). The user was told how to test with friends (room, wait 30 s, screenshots of the lights); no answer yet
-- Next: step 6, crashes over the events channel, provisional until the room confirms (cancelCrash primitive in the director, wrecks and queue)
+- Done: Phase 5, step 6 of 9 (introductions; links; link light; first deploy; positions and heads over the links; crashes over the links). The user was told how to test with friends (room, wait 30 s, screenshots of the lights); no answer yet
+- Next: step 7, bots with real links (werift in tools/, a layer that drops 1-3% of link messages, LINKS=0 to switch them off)
 - Code: branch main, one commit per step; not committed: nothing
-- Last checks: step 5 (not deployed): suite 1674 passed, 0 failed; typecheck ok; `node temp/tools/p5drive.mjs` in Brave: 5 positions a second to the room when direct, 20 after the link dies, largest correction 0.28 m, no console errors. Live is still step 3 (build 0feb083458, Cloudflare version 2c952d6c-35a4-44f3-928f-bac441d91037; before it e765ad50-d5b3-4acd-93ae-8f2c54c548fa). Live relay on 2026-12-22 evening: 145 ms one way, colo MRS; clock differences up to 4 ms between windows of one PC, so no clock correction was built
+- Last checks: step 6 (not deployed): suite 1710 tests; one timing test (ragdoll ejection under 50 ms) failed at 50.2 ms while the PC was loaded and passed 3 of 3 alone, code untouched; typecheck ok; `node temp/tools/p5crash.mjs` in Brave with 1 s of delay from the room: a friend sees the crash after 34 ms, the passenger after 124 ms, the room confirms after 1020 ms, same seed, once each. Live is still step 3 (build 0feb083458, Cloudflare version 2c952d6c-35a4-44f3-928f-bac441d91037; before it e765ad50-d5b3-4acd-93ae-8f2c54c548fa). Live relay on 2026-12-22 evening: 145 ms one way, colo MRS; clock differences up to 4 ms between windows of one PC, so no clock correction was built
 - Subagents running: none
 - Answers from the user (2026-12-22): commit after each step (handoff files in the first); two deploys approved: one after step 4 (USED 2026-12-22), one at the end, only when the checks pass; werift approved as a dev tool for the bots; never push; max 2 subagents; Brave only; nothing that costs money, no TURN; no new packages for players without asking. At step 4 tell the user in simple words what to test with friends, then go on without waiting. End with a short report with tables, then stop
 - Open: how many friends can connect directly is unknown (handoff, "What was measured"); at 15 fps a car on a faulty link can move about 1 m too far in one frame (bots: 1.03 m, limit 1 m; known since Phase 4); no Intel Iris Xe or UHD 620, Firefox, Safari or second network was ever tested

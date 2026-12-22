@@ -23,9 +23,13 @@
 // Per-frame paths do not allocate (reused records, preallocated poses, indexed loops).
 //
 // P5: the connection also talks to the other players' pages directly (net/meshConnection.ts); positions and heads
-// arrive here as one clean stream, whichever way they came.
+// arrive here as one clean stream, whichever way they came. A crash also comes straight from the crashing player's
+// page, a second or so before the room has judged it: it plays at once, with the seed and the occupants worked out
+// here by the room's own rules. The room's copy then changes nothing if it says the same; if it differs, what played
+// is taken back (`undone`) and the room's version plays; if it never comes although the room still shows that car
+// driving, it is taken back too.
 import type {
-  CarStateRecord, InterpolatedCarTracker, LinkInfo, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
+  CarStateRecord, DirectCrash, InterpolatedCarTracker, LinkInfo, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
 } from '../net/contracts';
 import {
   createInterpolatedCarTracker, createMeshConnection, createPlaybackClock, createRemoteCarTracker, newCarStateRecord,
@@ -33,7 +37,7 @@ import {
 } from '../net/index';
 import { EXTRAPOLATE_LIMIT_MS, MAX_HERMITE_GAP_MS } from '../net/interpolatedCars';
 import {
-  BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyMotion, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, pickBodyMotion, pickBodyState,
+  BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyMotion, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
   pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyMotion, type BodyState, type CrashReport, type PlayerInfo, type PlayerRole, type RoomSnapshot,
   type RunInfo, type SeatRef, type ServerMessage,
 } from '../net/protocol';
@@ -41,8 +45,9 @@ import {
   findPlayer, hasCar, initialLobbyState, lobbyReducer, runToStart, viewModeOf, type LobbyAction, type LobbyState, type ViewMode,
 } from '../ui/lobbyState';
 import { acceptSample, fillCarState, SendSchedule } from './carState';
+import { ejectSeed } from './eject';
 import { smoothAngle, type HeadAngles } from './look';
-import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue } from './runEvents';
+import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, type CrashEventRecord } from './runEvents';
 import type { SimSnapshot } from './snapshot';
 import { driverIds, SpectatorTarget } from './spectate';
 import { EventQueue, eventRunMs } from './timeline';
@@ -130,6 +135,11 @@ const HEAD_PITCH_STEPS = 127 / (Math.PI / 2);
 const CRASH_QUEUE = MAX_PLAYERS * 2;
 /** Our crash goes out again this often while the room still shows us with a car. */
 export const CRASH_RESEND_MS = 1000;
+/**
+ * A crash heard directly is taken back when the room has not told of it this long after, while it shows the driver
+ * driving. The crashing page repeats its report every second; the way through the room can take 3 s.
+ */
+export const CRASH_CONFIRM_MS = 8000;
 /** sessionStorage key prefix (plus the room code) of our crash in the current run. */
 export const CRASH_STORE_PREFIX = 'kindrive.crash.';
 
@@ -144,6 +154,21 @@ interface OwnCrash {
 /** `after` for a message: only the known fields, or nothing when it is absent or malformed. */
 function motion(after: unknown): { after?: BodyMotion } {
   return isBodyMotion(after) ? { after: pickBodyMotion(after) } : {};
+}
+
+type CrashMessage = Extract<ServerMessage, { t: 'event'; kind: 'crash' }>;
+
+const BODY_KEYS = ['px', 'py', 'pz', 'qx', 'qy', 'qz', 'qw', 'vx', 'vy', 'vz', 'wx', 'wy', 'wz', 'dx', 'dy', 'dz'] as const;
+const MOTION_KEYS = ['vx', 'vy', 'vz', 'wy'] as const;
+
+/** Whether two tellings of a crash play the same: everything but the time the room stamped it. */
+function sameCrash(a: CrashMessage, b: CrashMessage): boolean {
+  if (a.runMs !== b.runMs || a.seed !== b.seed || a.occupants.length !== b.occupants.length) return false;
+  for (let i = 0; i < a.occupants.length; i++) if (a.occupants[i] !== b.occupants[i] || a.seats[i] !== b.seats[i]) return false;
+  for (const k of BODY_KEYS) if (a.state[k] !== b.state[k]) return false;
+  if (!a.after || !b.after) return a.after === b.after;
+  for (const k of MOTION_KEYS) if (a.after[k] !== b.after[k]) return false;
+  return true;
 }
 
 /** The run that just ended, kept on screen for RESULTS_DELAY_MS. */
@@ -251,6 +276,10 @@ export class MultiplayerSession {
   private driveNextSent = false;
   /** Per slot: run time of that car's crash this run (NaN: none). Viewers draw the car until then. */
   private readonly crashAt: number[] = [];
+  /** Crashes heard directly and not yet from the room, per car: the event we made of it, and since when. */
+  private readonly provisional: ({ msg: CrashMessage; since: number } | null)[] = new Array<null>(MAX_PLAYERS).fill(null);
+  /** Cars whose crash, as far as it has played, is to be taken back (the game's crash code empties this). */
+  readonly undone: number[] = [];
   /** Traffic cars claimed in this run, as far as we know. */
   private readonly claimSeen = new Set<number>();
   /** Room time of the welcome that brought us into a running run: crashes up to it are over (see CrashEventRecord.past). */
@@ -396,6 +425,7 @@ export class MultiplayerSession {
             }
           },
           onFatal: (code, message) => this.dispatch({ type: 'fatal', code, message }),
+          onDirectCrash: (crash) => this.onDirectCrash(crash),
           correctionM: (slot) => this.trackers[slot]?.largestCorrectionM ?? Number.NaN,
         },
       });
@@ -698,6 +728,7 @@ export class MultiplayerSession {
         conn.sendCarState(this.record);
       }
     }
+    this.checkProvisional(now);
     this.updateEpilogue(now);
     if (this.mode === 'spectate' && !this.epilogue) this.target.update(this.drivers, this.driverCount, now, this.viewLagMs);
     // Built as soon as this client has no car, so a crashed driver's interpolators are warm when they switch.
@@ -884,12 +915,16 @@ export class MultiplayerSession {
         return;
       }
       case 'crash': {
-        if (msg.car < 0 || msg.car >= MAX_PLAYERS || !Number.isNaN(this.crashAt[msg.car])) return; // once per car per run
-        const rec = this.crashes.push(msg.runMs);
+        if (msg.car < 0 || msg.car >= MAX_PLAYERS) return;
+        const heard = this.provisional[msg.car];
+        this.provisional[msg.car] = null;
+        // The room's version counts. Often it is what we have already; if not, ours goes.
+        const again = heard !== null && !sameCrash(heard.msg, msg) && this.takeBack(msg.car);
+        if (!Number.isNaN(this.crashAt[msg.car])) return; // once per car per run
+        const rec = this.queueCrash(msg);
         if (!rec) return;
-        copyCrashEvent(msg, rec);
         rec.past = msg.at <= this.pastUntil;
-        this.crashAt[msg.car] = msg.runMs;
+        rec.again = again;
         return;
       }
       case 'claim': {
@@ -902,6 +937,62 @@ export class MultiplayerSession {
         copyClaimEvent(msg, rec);
         this.claimSeen.add(msg.id);
         return;
+      }
+    }
+  }
+
+  private queueCrash(msg: CrashMessage): CrashEventRecord | null {
+    const rec = this.crashes.push(msg.runMs);
+    if (!rec) return null;
+    copyCrashEvent(msg, rec);
+    this.crashAt[msg.car] = msg.runMs;
+    return rec;
+  }
+
+  /**
+   * P5: a crash straight from the crashing player's page. Played now, as the room will tell it: the same seed, and
+   * the occupants from our own list of who rides in that car (never from the sender).
+   */
+  private onDirectCrash(c: DirectCrash): void {
+    const room = this.state.room;
+    const run = room?.phase === 'running' ? room.run : null;
+    if (!room || !run || c.car === this.state.you || !hasCar(findPlayer(room, c.car)) || !Number.isNaN(this.crashAt[c.car])) return;
+    const occupants = [c.car], seats = [0];
+    for (let seat = 1; seat <= PASSENGER_SEATS; seat++) {
+      for (const p of room.players) {
+        if (p.status !== 'riding' || p.seat?.car !== c.car || p.seat.seat !== seat) continue;
+        occupants.push(p.id);
+        seats.push(seat);
+      }
+    }
+    const msg: CrashMessage = {
+      t: 'event', kind: 'crash', car: c.car, at: run.t0 + c.runMs, runMs: c.runMs, state: pickCrashReport(c.state), ...motion(c.after),
+      seed: ejectSeed(run.seed, c.car, c.runMs), occupants, seats,
+    };
+    if (this.queueCrash(msg)) this.provisional[c.car] = { msg, since: this.localNow() };
+  }
+
+  /** Forget the crash of `car` as we have it. True if it had played already (then the game takes it back). */
+  private takeBack(car: number): boolean {
+    this.crashAt[car] = Number.NaN;
+    if (this.crashes.remove((r) => r.car === car)) return false;
+    this.undone.push(car);
+    return true;
+  }
+
+  /** Crashes the room has not told of yet: those it evidently does not accept are taken back. */
+  private checkProvisional(now: number): void {
+    for (let car = 0; car < MAX_PLAYERS; car++) {
+      const heard = this.provisional[car];
+      if (!heard) continue;
+      const status = findPlayer(this.state.room, car)?.status;
+      if (this.conn?.state !== 'open' || status === 'paused') {
+        heard.since = now; // somebody's connection to the room is down: its word is still to come
+      } else if (status !== 'driving') {
+        this.provisional[car] = null; // out in the room's eyes too: what we saw stays
+      } else if (now - heard.since >= CRASH_CONFIRM_MS) {
+        this.provisional[car] = null;
+        this.takeBack(car);
       }
     }
   }
@@ -974,7 +1065,7 @@ export class MultiplayerSession {
     // Our own link is down: nothing can come, and what is sent meanwhile is lost.
     if (this.conn?.state !== 'open') return Infinity;
     if (!this.liveSeen || car < 0 || car >= MAX_PLAYERS || this.lastPaused[car]) return Infinity;
-    if (findPlayer(this.state.room, car)?.status !== 'driving') return Infinity;
+    if (findPlayer(this.state.room, car)?.status !== 'driving' || !Number.isNaN(this.crashAt[car])) return Infinity;
     const newest = this.interps[car].lastRunMs;
     return newest >= 0 ? newest + EXTRAPOLATE_LIMIT_MS : Infinity;
   }
@@ -1048,6 +1139,8 @@ export class MultiplayerSession {
     this.crashes.clear();
     this.claims.clear();
     this.claimSeen.clear();
+    this.provisional.fill(null);
+    this.undone.length = 0;
     for (let i = 0; i < MAX_PLAYERS; i++) this.crashAt[i] = Number.NaN;
     this.target.reset(); // a new run: watch its first driver
   }
@@ -1062,7 +1155,7 @@ export class MultiplayerSession {
       const players = room.players;
       for (let i = 0; i < players.length; i++) {
         const p = players[i];
-        if (p.id === s.you || p.id < 0 || p.id >= MAX_PLAYERS || !hasCar(p)) continue;
+        if (p.id === s.you || p.id < 0 || p.id >= MAX_PLAYERS || !hasCar(p) || t >= this.crashAt[p.id]) continue;
         const tracker = this.trackers[p.id];
         if (tracker && tracker.sample(t, remotes[p.id].pose)) this.markVisible(p.id);
       }
@@ -1103,7 +1196,8 @@ export class MultiplayerSession {
       const p = players[i];
       if (p.id === this.state.you || p.id < 0 || p.id >= MAX_PLAYERS) continue;
       // A crashed car is drawn until the playback reaches its crash (the room has its driver out already).
-      if (!(hasCar(p) || p.id === watched || t < this.crashAt[p.id])) continue;
+      // One that crashed on our timeline is a wreck, also while the room has not heard of it (P5).
+      if (p.id !== watched && (t >= this.crashAt[p.id] || !(hasCar(p) || t < this.crashAt[p.id]))) continue;
       if (waiting && !fallback) continue;
       const pose = remotes[p.id].pose;
       const at = fallback ? this.interps[p.id].lastRunMs : Math.max(0, t);

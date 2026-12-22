@@ -38,6 +38,8 @@ export class CrashFlow {
   /** Ids the crash spawned (any order, possibly fewer than the occupants). */
   private readonly ids: number[] = new Array<number>(MAX_IDS).fill(-1);
   private idCount = 0;
+  /** You had crashed before this one started (and were watching again); from what. */
+  private crashedBefore: CrashSource | null = null;
 
   /** You crashed (until restart or the next run): you don't drive again this run. */
   get crashed(): boolean {
@@ -56,6 +58,7 @@ export class CrashFlow {
    */
   start(source: CrashSource, nowMs: number, seat: number, ids: readonly number[], runMs: number, car = -1): void {
     if (this.phase !== 'none' && !(this.phase === 'watching' && source === 'ride')) return;
+    this.crashedBefore = this.phase === 'watching' ? this.source : null;
     this.phase = 'ragdoll';
     this.source = source;
     this.startedAt = nowMs;
@@ -120,7 +123,17 @@ export class CrashFlow {
     return -1;
   }
 
+  /** The crash this started from is taken back (P5): back to how things were before it. */
+  cancel(): void {
+    const before = this.crashedBefore;
+    this.reset();
+    if (before === null) return;
+    this.phase = 'watching';
+    this.source = before;
+  }
+
   reset(): void {
+    this.crashedBefore = null;
     this.phase = 'none';
     this.source = null;
     this.runMs = Number.NaN;

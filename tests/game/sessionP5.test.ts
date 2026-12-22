@@ -1,0 +1,229 @@
+// MultiplayerSession, Phase 5: a crash that arrives directly from the crashing player's page, before the room has
+// judged it. It plays at once; the room's copy confirms it, changes it (then the room's version plays instead), or
+// never comes (then it is taken back). Whichever copy is first, every client plays the same crash once.
+import { beforeEach, describe, expect, it } from 'vitest';
+import { ejectSeed } from '../../src/game/eject';
+import { CRASH_CONFIRM_MS, MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
+import type { CrashEventRecord } from '../../src/game/runEvents';
+import { createSnapshot } from '../../src/game/snapshot';
+import type { CarStateRecord, ConnectionState, DirectCrash, RoomConnection, RoomConnectionOptions, SessionClock } from '../../src/net/contracts';
+import { newCarStateRecord } from '../../src/net/index';
+import { BUILD_ID, type CrashReport, type PlayerInfo, type RoomSnapshot, type ServerMessage } from '../../src/net/protocol';
+
+const T0 = 1_000_000;
+let serverNow = 0, localNow = 0;
+
+class FakeConnection implements RoomConnection {
+  state: ConnectionState = 'connecting';
+  readonly clock: SessionClock = { synced: true, rttMs: 40, now: () => serverNow, addSample: () => {} };
+  room: RoomSnapshot | null = null;
+  you = -1;
+  constructor(readonly opts: RoomConnectionOptions) {}
+  connect(): void {}
+  close(): void {}
+  sendControl(): void {}
+  sendCarState(): void {}
+  sendHeadState(): void {}
+  setState(s: ConnectionState): void { this.state = s; this.opts.events.onStateChange(s); }
+  message(msg: ServerMessage): void { this.opts.events.onMessage(msg); }
+  direct(c: DirectCrash): void { this.opts.events.onDirectCrash!(c); }
+}
+
+const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
+  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'driving', leader: id === 0, away: false,
+  role: 'driver', seat: null, hazards: false, ...over,
+});
+const rider = (id: number, car: number, seat: number) => player(id, { status: 'riding', role: 'passenger', seat: { car, seat } });
+const running = (players: PlayerInfo[], runId = 1): RoomSnapshot => ({
+  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0: T0 }, build: BUILD_ID,
+});
+const STATE: CrashReport = { px: 1, py: 0.6, pz: 900, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 25, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1 };
+const AFTER = { vx: 1, vy: 0, vz: 12, wy: 0.5 };
+
+let conn: FakeConnection;
+let session: MultiplayerSession;
+
+function join(players: PlayerInfo[], you: number): void {
+  const host = {
+    snapshot: createSnapshot(new Set()), startRun() {}, setClockFrozen() {}, syncRunTime() {}, setPaused() {}, restoreCar() {},
+  } as RunHost;
+  session = new MultiplayerSession({
+    code: 'ABC234', url: 'ws://x', nickname: 'Ann', clientId: 'c-1', host, localNow: () => localNow,
+    createConnection: (o) => (conn = new FakeConnection(o)),
+  });
+  session.connect();
+  conn.setState('open');
+  conn.message({ t: 'welcome', you, room: running(players), now: serverNow });
+}
+function frame(ms = 16): void {
+  localNow += ms;
+  serverNow += ms;
+  session.beforeSteps(true);
+  session.afterSteps((serverNow - T0) / 1000);
+}
+/** What plays now: the crash records whose time has come. */
+function play(t = serverNow - T0): CrashEventRecord[] {
+  const out: CrashEventRecord[] = [];
+  session.crashes.drain(t, (r) => out.push({ ...r, state: { ...r.state }, after: { ...r.after }, occupants: r.occupants.slice(0, r.count), seats: r.seats.slice(0, r.count) }));
+  return out;
+}
+const undone = () => session.undone.splice(0);
+
+/** The room's event for the same crash (`over`: what it changed). */
+const roomCopy = (runMs: number, occupants: number[], seats: number[], over: object = {}): ServerMessage => ({
+  t: 'event', kind: 'crash', car: 0, at: T0 + runMs + 600, runMs, state: { ...STATE }, after: { ...AFTER }, seed: ejectSeed(501, 0, runMs), occupants, seats, ...over,
+} as ServerMessage);
+const direct = (over: Partial<DirectCrash> = {}): DirectCrash => ({ car: 0, runMs: 10_000, state: { ...STATE }, after: { ...AFTER }, ...over });
+
+const pos = (runMs: number, over: Partial<CarStateRecord> = {}): CarStateRecord =>
+  ({ ...newCarStateRecord(), playerId: 0, tick: Math.round(runMs / 16.7) & 0xffff, runMs, pz: 20 + runMs / 40, vz: 25, ...over });
+
+beforeEach(() => {
+  serverNow = T0 + 10_010;
+  localNow = 50_000;
+});
+
+describe('a crash that arrives directly', () => {
+  it('plays at once with the seed and the occupants the room will give it, and the room\'s copy changes nothing', () => {
+    join([player(0), player(1), rider(2, 0, 3), rider(3, 0, 1)], 1);
+    frame();
+    conn.direct(direct());
+    const [c] = play();
+    expect(c).toMatchObject({ car: 0, runMs: 10_000, seed: ejectSeed(501, 0, 10_000), occupants: [0, 3, 2], seats: [0, 1, 3], hasAfter: true, past: false, again: false });
+    expect(c.state).toEqual(STATE);
+    frame(1200);
+    conn.message(roomCopy(10_000, [0, 3, 2], [0, 1, 3]));
+    frame();
+    expect(play()).toEqual([]);
+    expect(undone()).toEqual([]);
+    for (let i = 0; i < 2 * CRASH_CONFIRM_MS / 100; i++) frame(100);
+    expect(undone()).toEqual([]); // confirmed for good
+  });
+
+  it('after the room\'s copy it is ignored, and so is a second one', () => {
+    join([player(0), player(1)], 1);
+    conn.message(roomCopy(10_000, [0], [0]));
+    conn.direct(direct());
+    conn.direct(direct({ runMs: 10_005 }));
+    expect(play()).toHaveLength(1);
+    frame(CRASH_CONFIRM_MS + 100);
+    expect(undone()).toEqual([]);
+  });
+
+  it.each<[string, object, number[], number[]]>([
+    ['the run time (and so the seed)', { runMs: 9900, seed: ejectSeed(501, 0, 9900) }, [0], [0]],
+    ['the position', { state: { ...STATE, pz: 880 } }, [0], [0]],
+    ['the speed', { state: { ...STATE, vz: 3 } }, [0], [0]],
+    ['the motion after the impact', { after: undefined }, [0], [0]],
+    ['who was in the car', {}, [0, 2], [0, 1]],
+  ])('the room changed %s: what played is taken back and the room\'s version plays, marked as a repeat', (_what, over, occupants, seats) => {
+    join([player(0), player(1), player(2, { status: 'spectating', role: 'spectator' })], 1);
+    conn.direct(direct());
+    expect(play()).toHaveLength(1);
+    frame(1000);
+    conn.message(roomCopy(10_000, occupants, seats, over));
+    expect(undone()).toEqual([0]);
+    const [c] = play();
+    expect(c).toMatchObject({ occupants, seats, again: true, ...('runMs' in over ? { runMs: 9900 } : {}) });
+    if ('state' in over) expect(c.state).toEqual((over as { state: CrashReport }).state);
+    if ('after' in over) expect(c.hasAfter).toBe(false);
+    frame(CRASH_CONFIRM_MS + 100);
+    expect(undone()).toEqual([]);
+  });
+
+  it('changed before it played (a viewer behind the present): only the room\'s version ever plays, as the first', () => {
+    join([player(0), player(1, { status: 'spectating', role: 'spectator' })], 1);
+    conn.direct(direct());
+    expect(play(9000)).toEqual([]);
+    conn.message(roomCopy(10_000, [0], [0], { state: { ...STATE, pz: 880 } }));
+    const got = play(10_000);
+    expect(got).toHaveLength(1);
+    expect(got[0].state.pz).toBe(880);
+    expect(got[0].again).toBe(false);
+  });
+
+  it('never confirmed while the room still shows that driver driving: taken back, and the car is there again', () => {
+    join([player(0), player(1)], 1);
+    frame();
+    conn.opts.events.onCarState(pos(9950));
+    frame();
+    expect(session.remotes[0].visible).toBe(true);
+    conn.direct(direct());
+    play();
+    frame();
+    expect(session.remotes[0].visible).toBe(false); // the wreck stands in for it, though the room shows it driving
+    for (let i = 0; i < CRASH_CONFIRM_MS / 50 - 4; i++) {
+      frame(50);
+      conn.opts.events.onCarState(pos(serverNow - T0 - 20)); // (it goes on sending: still not drawn)
+    }
+    expect(undone()).toEqual([]);
+    expect(session.remotes[0].visible).toBe(false);
+    frame(300);
+    expect(undone()).toEqual([0]);
+    conn.opts.events.onCarState(pos(serverNow - T0 - 20));
+    frame();
+    expect(session.remotes[0].visible).toBe(true);
+    expect(session.remotes[0].pose.pz).toBeCloseTo(20 + (serverNow - T0) / 40, 0);
+    // and a real crash later plays as usual
+    conn.message(roomCopy(serverNow - T0, [0], [0]));
+    expect(play()).toHaveLength(1);
+  });
+
+  it('waits longer while that driver\'s or our own connection to the room is down', () => {
+    join([player(0), player(1)], 1);
+    conn.direct(direct());
+    play();
+    conn.message({ t: 'room', room: running([player(0, { status: 'paused', connected: false }), player(1)]) });
+    for (let i = 0; i < 30; i++) frame(500);
+    expect(undone()).toEqual([]);
+    conn.message({ t: 'room', room: running([player(0), player(1)]) });
+    conn.setState('reconnecting');
+    for (let i = 0; i < 30; i++) frame(500);
+    expect(undone()).toEqual([]);
+    conn.setState('open');
+    conn.message(roomCopy(10_000, [0], [0]));
+    for (let i = 0; i < 30; i++) frame(500);
+    expect(undone()).toEqual([]);
+    expect(play()).toEqual([]);
+  });
+
+  it('the driver is out without the room ever telling of a crash: what was seen stays', () => {
+    join([player(0), player(1)], 1);
+    conn.direct(direct());
+    play();
+    conn.message({ t: 'room', room: running([player(0, { status: 'out' }), player(1)]) });
+    for (let i = 0; i < 30; i++) frame(500);
+    expect(undone()).toEqual([]);
+  });
+
+  it('a new run forgets it', () => {
+    join([player(0), player(1)], 1);
+    conn.direct(direct());
+    conn.message({ t: 'room', room: { ...running([player(0), player(1)], 2), run: { runId: 2, seed: 9, t0: T0 + 11_000 } } });
+    expect(play(Infinity)).toEqual([]);
+    for (let i = 0; i < 30; i++) frame(500);
+    expect(undone()).toEqual([]);
+  });
+
+  it('is ignored for ourselves, for somebody without a car, and outside a run', () => {
+    join([player(0, { status: 'spectating', role: 'spectator' }), player(1)], 1);
+    conn.direct(direct());
+    conn.direct(direct({ car: 1 }));
+    conn.direct(direct({ car: 7 }));
+    expect(play(Infinity)).toEqual([]);
+    conn.message({ t: 'room', room: { ...running([player(0), player(1)]), phase: 'lobby', run: null } });
+    localNow += 60_000;
+    frame();
+    conn.direct(direct());
+    expect(play(Infinity)).toEqual([]);
+  });
+
+  it('a spectator of that car is not held at its last position until the room confirms', () => {
+    join([player(0), player(1, { status: 'spectating', role: 'spectator' })], 1);
+    for (let t = 8000; t <= 9990; t += 50) { serverNow = T0 + t + 20; localNow += 50; conn.opts.events.onCarState(pos(t)); session.beforeSteps(true); session.afterSteps(0); }
+    conn.direct(direct());
+    for (let i = 0; i < 60; i++) frame(16);
+    expect(session.watchedCar).toBe(0);
+    expect(session.playbackMs).toBeGreaterThan(10_500);
+  });
+});
