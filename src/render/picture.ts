@@ -1,0 +1,191 @@
+// From the scene to the screen (P7). On Mid and High the world is drawn into an HDR target with anti-aliasing, the
+// cockpit into a second one that starts with the finished world as its background (three.js drops the anti-aliased
+// buffer after every pass, so one target cannot take both; the raindrops on the windshield bend that background), and
+// one last pass puts the result on the canvas: glow, tone curve, vignette. Low draws straight to the canvas.
+//
+// Both ways use the same tone curve (tone.ts).
+// Material shaders apply it when they draw to the canvas; into a target they write plain light and the last pass applies it.
+//
+// The targets are allocated once per window size and quality level. The render scale only changes how much of them is
+// used (the viewport), so the governor's small steps cost nothing.
+import * as THREE from 'three';
+import { Bloom } from './bloom';
+import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
+import './tone';
+
+/** What a quality level asks of the picture. */
+export interface PictureOptions {
+  /** Draw into HDR targets (Mid, High); false: straight to the canvas (Low). */
+  hdr: boolean;
+  /** Anti-aliasing samples per pixel (0: none). */
+  samples: number;
+  /** Glow around bright lights. */
+  bloom: boolean;
+}
+
+export interface PictureSize {
+  /** Canvas size in pixels. */
+  width: number;
+  height: number;
+  /** Share of it the scene is drawn at, 0..1. */
+  scale: number;
+}
+
+const FINAL_FRAGMENT = /* glsl */`
+uniform sampler2D tScene;
+uniform sampler2D tBloom;
+uniform vec2 uUsed;
+uniform vec2 uTexel;
+uniform float uBloom;
+uniform float uSharpen;
+uniform float uVignette;
+varying vec2 vUv;
+#include <common>
+#include <dithering_pars_fragment>
+void main() {
+	vec2 limit = uUsed - uTexel * 0.5;
+	vec2 uv = min( vUv * uUsed, limit );
+	vec3 c = texture2D( tScene, uv ).rgb;
+	#ifdef SHARPEN
+	// Drawn smaller than the canvas: take back some of the softness of the enlargement.
+	vec3 blur = ( texture2D( tScene, min( uv + vec2( uTexel.x, 0.0 ), limit ) ).rgb + texture2D( tScene, uv - vec2( uTexel.x, 0.0 ) ).rgb
+		+ texture2D( tScene, min( uv + vec2( 0.0, uTexel.y ), limit ) ).rgb + texture2D( tScene, uv - vec2( 0.0, uTexel.y ) ).rgb ) * 0.25;
+	c = max( c + ( c - blur ) * uSharpen, vec3( 0.0 ) );
+	#endif
+	#ifdef BLOOM
+	c += texture2D( tBloom, vUv ).rgb * uBloom;
+	#endif
+	vec2 d = vUv - 0.5;
+	c *= 1.0 - uVignette * smoothstep( 0.15, 0.85, dot( d, d ) * 2.0 );
+	gl_FragColor = vec4( c, 1.0 );
+	#include <tonemapping_fragment>
+	#include <colorspace_fragment>
+	gl_FragColor.rgb += ( rand( gl_FragCoord.xy ) - 0.5 ) / 255.0; // no bands in the sky
+}`;
+
+export class Picture {
+  /** Strength of the glow and the darker corners; the light of the moment sets them (environment.ts). */
+  bloomStrength = 0.6;
+  vignette = 0.25;
+  private world: THREE.WebGLRenderTarget | null = null;
+  private cabin: THREE.WebGLRenderTarget | null = null;
+  private options: PictureOptions = { hdr: false, samples: 0, bloom: false };
+  private size: PictureSize = { width: 1, height: 1, scale: 1 };
+  private readonly bloom: Bloom;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.Camera();
+  private readonly material: THREE.ShaderMaterial;
+  /** HDR colour can be drawn into at all in this browser. */
+  private readonly supported: boolean;
+
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
+    renderer.toneMapping = THREE.CustomToneMapping;
+    this.supported = renderer.extensions.has('EXT_color_buffer_float');
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: FULLSCREEN_VERTEX, fragmentShader: FINAL_FRAGMENT, depthTest: false, depthWrite: false,
+      uniforms: {
+        tScene: { value: null }, tBloom: { value: null }, uUsed: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() },
+        uBloom: { value: 0 }, uSharpen: { value: 0 }, uVignette: { value: 0 },
+      },
+    });
+    const mesh = new THREE.Mesh(fullscreenTriangle(), this.material);
+    mesh.frustumCulled = false;
+    this.scene.add(mesh);
+    this.bloom = new Bloom(renderer);
+  }
+
+  get hdr(): boolean {
+    return this.options.hdr;
+  }
+
+  /** The finished world, for the cockpit's background and the drops on its windshield (null: drawn on the canvas). */
+  get worldTexture(): THREE.Texture | null {
+    return this.world ? this.world.texture : null;
+  }
+
+  /** Share of the targets in use, for shaders that read `worldTexture` by screen position. */
+  readonly used = new THREE.Vector2(1, 1);
+
+  setOptions(o: PictureOptions): void {
+    const next = { ...o, hdr: o.hdr && this.supported };
+    if (next.hdr === this.options.hdr && next.samples === this.options.samples && next.bloom === this.options.bloom) return;
+    const realloc = next.hdr !== this.options.hdr || next.samples !== this.options.samples;
+    this.options = next;
+    const d = this.material.defines as Record<string, string>;
+    if (next.bloom) d.BLOOM = ''; else delete d.BLOOM;
+    this.material.needsUpdate = true;
+    if (realloc) this.release();
+    this.allocate();
+  }
+
+  /** The canvas has this size now; the scene covers `scale` of it. */
+  setSize(size: PictureSize): void {
+    const resized = size.width !== this.size.width || size.height !== this.size.height;
+    this.size = { ...size };
+    if (resized) this.release();
+    this.allocate();
+    const w = Math.max(1, Math.round(size.width * size.scale)), h = Math.max(1, Math.round(size.height * size.scale));
+    this.used.set(w / size.width, h / size.height);
+    for (const t of [this.world, this.cabin]) {
+      if (!t) continue;
+      t.viewport.set(0, 0, w, h);
+      t.scissor.set(0, 0, w, h);
+      t.scissorTest = w < size.width || h < size.height;
+    }
+    const sharpen = this.options.hdr && size.scale < 0.98;
+    const d = this.material.defines as Record<string, string>;
+    if (sharpen !== 'SHARPEN' in d) {
+      if (sharpen) d.SHARPEN = ''; else delete d.SHARPEN;
+      this.material.needsUpdate = true;
+    }
+    this.material.uniforms.uSharpen.value = Math.min(0.5, (1 - size.scale) * 1.4);
+    this.material.uniforms.uTexel.value.set(1 / size.width, 1 / size.height);
+  }
+
+  /** The world is drawn next: point the renderer at its target (or at the canvas). */
+  beginWorld(): void {
+    this.renderer.setRenderTarget(this.world);
+  }
+
+  /** The cockpit is drawn next, over the world. True: into its own target, whose background the cockpit must draw. */
+  beginCabin(): boolean {
+    this.renderer.setRenderTarget(this.cabin);
+    return this.cabin !== null;
+  }
+
+  /** Put the picture on the canvas. */
+  finish(cabin: boolean): void {
+    if (!this.world || !this.cabin) return;
+    const picture = cabin ? this.cabin : this.world;
+    const u = this.material.uniforms;
+    u.tScene.value = picture.texture;
+    u.uUsed.value.copy(this.used);
+    u.uVignette.value = this.vignette;
+    if (this.options.bloom) {
+      u.tBloom.value = this.bloom.render(picture.texture, this.used);
+      u.uBloom.value = this.bloomStrength;
+    }
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private allocate(): void {
+    if (!this.options.hdr || this.world) return;
+    const { width, height } = this.size;
+    const target = () => new THREE.WebGLRenderTarget(width, height, {
+      // 4 bytes a pixel instead of 8: half the memory traffic, which is what a chip without its own memory is short of.
+      format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, colorSpace: THREE.LinearSRGBColorSpace,
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false,
+      samples: this.options.samples, resolveDepthBuffer: false,
+    });
+    this.world = target();
+    this.cabin = target();
+    this.bloom.setSize(width, height);
+  }
+
+  private release(): void {
+    this.world?.dispose();
+    this.cabin?.dispose();
+    this.world = this.cabin = null;
+  }
+}

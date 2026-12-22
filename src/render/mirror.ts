@@ -42,9 +42,10 @@ export class RearMirror {
     this.camera.quaternion.copy(carRot);
     const shadowAuto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false; // reuse this frame's shadow map instead of re-rendering it
+    const before = renderer.getRenderTarget();
     renderer.setRenderTarget(this.target);
     renderer.render(scene, this.camera);
-    renderer.setRenderTarget(null);
+    renderer.setRenderTarget(before);
     renderer.shadowMap.autoUpdate = shadowAuto;
     return true;
   }

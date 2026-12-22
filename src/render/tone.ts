@@ -1,0 +1,17 @@
+// The game's tone curve: how light becomes screen colour, the same on every quality level. It replaces three's "custom"
+// tone mapping, which does nothing by itself. Import this before any material is compiled.
+import * as THREE from 'three';
+
+const PLACEHOLDER = 'vec3 CustomToneMapping( vec3 color ) { return color; }';
+if (!THREE.ShaderChunk.tonemapping_pars_fragment.includes(PLACEHOLDER)) throw new Error('three.js changed its tone mapping chunk');
+THREE.ShaderChunk.tonemapping_pars_fragment = THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+  PLACEHOLDER,
+  /* glsl */`
+vec3 kdFilm( vec3 x ) { return clamp( ( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43 * x + 0.59 ) + 0.14 ), 0.0, 1.0 ); }
+// A film curve, half on each colour channel (bright lights turn white) and half on the brightest one (paint keeps its hue).
+vec3 CustomToneMapping( vec3 color ) {
+	color *= toneMappingExposure * 0.72;
+	float peak = max( max( color.r, color.g ), max( color.b, 1e-5 ) );
+	return mix( kdFilm( color ), color / peak * kdFilm( vec3( peak ) ).r, 0.5 );
+}`,
+);

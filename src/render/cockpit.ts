@@ -8,6 +8,7 @@ import { AvatarInstances } from './avatar';
 import { DRIVER_EYE } from './cameras';
 import { ATLAS, createCockpitAtlas, createGaugeTexture, DashDisplay } from './cockpitTextures';
 import { merge } from './carModel';
+import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
 import { CRACKED, glassTextures, INTACT, SHATTERED, type WindshieldState } from './glass';
 
 type Region = readonly [number, number, number, number];
@@ -107,6 +108,13 @@ export class Cockpit {
   private readonly crack: THREE.Mesh;
   private readonly crackMat: THREE.MeshBasicMaterial;
   private windshieldState: WindshieldState = INTACT;
+  /** The finished world behind the interior, when the interior has a target of its own (picture.ts). */
+  private readonly backdrop: THREE.Mesh;
+  private readonly backdropMat = new THREE.ShaderMaterial({
+    vertexShader: FULLSCREEN_VERTEX, depthTest: false, depthWrite: false, toneMapped: false,
+    fragmentShader: 'uniform sampler2D tWorld; uniform vec2 uUsed; varying vec2 vUv; void main() { gl_FragColor = vec4( texture2D( tWorld, vUv * uUsed ).rgb, 1.0 ); }',
+    uniforms: { tWorld: { value: null }, uUsed: { value: new THREE.Vector2(1, 1) } },
+  });
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
   private readonly shoulderL = new THREE.Vector3(0.57, 0.42, -0.22);
@@ -121,6 +129,11 @@ export class Cockpit {
   constructor(anisotropy: number, mirrorTexture: THREE.Texture) {
     this.camera = new THREE.PerspectiveCamera(72, 1, 0.03, 5);
     this.scene.add(this.root);
+    this.backdrop = new THREE.Mesh(fullscreenTriangle(), this.backdropMat);
+    this.backdrop.frustumCulled = false;
+    this.backdrop.renderOrder = -10;
+    this.backdrop.visible = false;
+    this.scene.add(this.backdrop);
     const atlas = createCockpitAtlas(anisotropy);
     const mat = (opts: THREE.MeshBasicMaterialParameters) => {
       const m = new THREE.MeshBasicMaterial({ fog: false, ...opts });
@@ -349,9 +362,19 @@ export class Cockpit {
     return this.windshieldState;
   }
 
-  render(renderer: THREE.WebGLRenderer): void {
+  /** Draw the interior over the world: onto the same canvas, or into its own target with the world as background. */
+  render(renderer: THREE.WebGLRenderer, picture: { worldTexture: THREE.Texture | null; used: THREE.Vector2 } | null): void {
+    this.backdrop.visible = picture !== null;
+    if (picture) {
+      this.backdropMat.uniforms.tWorld.value = picture.worldTexture;
+      this.backdropMat.uniforms.uUsed.value.copy(picture.used);
+      renderer.render(this.scene, this.camera);
+      return;
+    }
+    renderer.autoClear = false;
     renderer.clearDepth();
     renderer.render(this.scene, this.camera);
+    renderer.autoClear = true;
   }
 
   /** Point an arm (modelled along +Z, hand at z = 1) from the shoulder to a point on the rim, in car space. */

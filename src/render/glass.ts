@@ -185,8 +185,10 @@ export function glassTextures(): GlassTextures {
  * so their shaders, shadow-pass shaders and buffers all exist before the first hard hit or crash. Pass
  * the world scene with the main camera and the cockpit scene with its camera. Call it again after a
  * tier change that switches shadow maps (that recompiles every material).
+ * `hdr`: the frame is drawn into targets (picture.ts). Shaders differ between a target and the canvas, so they are
+ * compiled for the one that will be used.
  */
-export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: readonly (readonly [THREE.Object3D, THREE.Camera])[]): void {
+export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: readonly (readonly [THREE.Object3D, THREE.Camera])[], hdr = false): void {
   const t = glassTextures();
   renderer.initTexture(t.cracked);
   renderer.initTexture(t.shattered);
@@ -203,6 +205,7 @@ export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: readonly
       im.visible = true;
       if (im.count === 0) im.count = 1;
     });
+    renderer.setRenderTarget(hdr ? target : before);
     renderer.compile(scene, camera);
     renderer.setRenderTarget(target);
     renderer.render(scene, camera);

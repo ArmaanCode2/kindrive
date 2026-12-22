@@ -43,6 +43,7 @@ import { Cockpit } from '../render/cockpit';
 import { Governor, percentile, raisedTier } from '../render/governor';
 import { GpuTimer } from '../render/gpuTimer';
 import { RearMirror } from '../render/mirror';
+import { Picture } from '../render/picture';
 import { slotColor } from '../render/playerColors';
 import { PlayerCarView } from '../render/playerCarView';
 import { pixelRatioFor, TIERS, tierWithOptions, type Tier, type TierName } from '../render/quality';
@@ -114,6 +115,8 @@ interface Benchmark { until: number; switchAt: number; works: number[]; interval
 export class Game {
   readonly sim: Simulation;
   readonly ctx: RenderContext;
+  /** Where the frame is drawn: HDR targets and the last pass, or straight to the canvas. */
+  readonly picture: Picture;
   readonly chunks: ChunkManager;
   readonly carView: PlayerCarView;
   readonly rig: CameraRig;
@@ -237,6 +240,7 @@ export class Game {
   private viewport = { width: 1, height: 1 };
   /** The canvas gets its new size right before the next render: resizing clears it (a black frame otherwise). */
   private resizePending = true;
+  private readonly canvasSize = new THREE.Vector2();
   /** The camera looks back along the road: road and traffic reach that way (see updateLookBack). */
   private lookingBack = false;
   /** Best tier the governor stepped down from since the player or the benchmark chose one (null: none). */
@@ -285,6 +289,8 @@ export class Game {
       this.drawnValid.push(false);
       this.drawnAt.push(Number.NEGATIVE_INFINITY);
     }
+    this.picture = new Picture(renderer);
+    this.picture.setOptions(this.tier);
     this.ctx = createScene(renderer, this.tier);
     renderer.info.autoReset = false; // count draw calls across all passes (shadow, mirror, world, cockpit)
     const shadows = this.tier.shadowMapSize > 0;
@@ -461,8 +467,15 @@ export class Game {
     const ratio = this.fixedInternalHeight
       ? Math.min(dpr, this.fixedInternalHeight / h)
       : pixelRatioFor(h, dpr, this.tier, this.governor.scale);
-    this.renderer.setPixelRatio(ratio);
-    this.renderer.setSize(w, h, false);
+    // With HDR targets the canvas keeps the size of the full scale, and the scene covers a part of its target.
+    const canvas = this.picture.hdr ? Math.max(ratio, pixelRatioFor(h, dpr, this.tier, this.tier.maxRenderScale)) : ratio;
+    if (canvas !== this.renderer.getPixelRatio() || w !== this.canvasSize.x || h !== this.canvasSize.y) {
+      this.renderer.setPixelRatio(canvas);
+      this.renderer.setSize(w, h, false);
+      this.canvasSize.set(w, h);
+    }
+    const c = this.renderer.domElement;
+    this.picture.setSize({ width: c.width, height: c.height, scale: ratio / canvas });
     this.rig.camera.aspect = w / h;
     this.rig.camera.updateProjectionMatrix();
   }
@@ -495,9 +508,11 @@ export class Game {
   private applyTierWith(name: TierName, source: TierSource, optionOnly: boolean): void {
     const sameTier = optionOnly && name === this.tier.name;
     const shadowsBefore = this.tier.shadowMapSize > 0;
+    const hdrBefore = this.picture.hdr;
     this.tier = tierWithOptions(TIERS[name], this.gfx);
     this.tierSource = source;
     const shadows = this.tier.shadowMapSize > 0;
+    this.picture.setOptions(this.tier);
     applyTierToScene(this.ctx, this.tier);
     this.chunks.setAhead(this.tier.drawDistance);
     this.chunks.update(this.focusWorldZ, this.lookingBack);
@@ -522,8 +537,9 @@ export class Game {
         if (!m) return;
         for (const mat of Array.isArray(m) ? m : [m]) mat.needsUpdate = true;
       });
-      this.warmCrashEffects(); // the recompile would otherwise land on the first crash frame
     }
+    // The recompile would otherwise land on the first crash frame.
+    if (shadowsBefore !== shadows || hdrBefore !== this.picture.hdr) this.warmCrashEffects();
     this.resize(this.viewport.width, this.viewport.height);
   }
 
@@ -542,7 +558,7 @@ export class Game {
    * any tier change that switches shadow maps.
    */
   warmCrashEffects(): void {
-    warmCrashEffects(this.renderer, [[this.ctx.scene, this.rig.camera], [this.cockpit.scene, this.cockpit.camera]]);
+    warmCrashEffects(this.renderer, [[this.ctx.scene, this.rig.camera], [this.cockpit.scene, this.cockpit.camera]], this.picture.hdr);
     this.impact.prepare(); // the noise buffer too, if audio is unlocked already (else at the unlock)
   }
 
@@ -924,12 +940,14 @@ export class Game {
         gear: viewing ? 0 : sim.snapshot.gear, rpm: sim.snapshot.rpm,
         hazardLit: lit && session !== null && inCar >= 0 && session.carHazards(inCar),
       });
+      this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
-      this.renderer.autoClear = false;
-      this.cockpit.render(this.renderer);
-      this.renderer.autoClear = true;
+      this.cockpit.render(this.renderer, this.picture.beginCabin() ? this.picture : null);
+      this.picture.finish(true);
     } else {
+      this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
+      this.picture.finish(false);
     }
     this.gpuTimer.end();
     this.frameCalls = this.renderer.info.render.calls;

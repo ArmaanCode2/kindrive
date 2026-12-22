@@ -28,20 +28,29 @@ export interface Tier {
   maxTraffic: number;
   /** Rear-view mirror: 0 = static texture, else live render every N frames. */
   mirrorEveryNFrames: number;
+  /** HDR targets and a last pass for the picture (picture.ts), or straight to the canvas. */
+  hdr: boolean;
+  /** Anti-aliasing samples per pixel, with `hdr`. */
+  samples: number;
+  /** Glow around lights, with `hdr`. */
+  bloom: boolean;
 }
 
 export const TIERS: Record<TierName, Tier> = {
   low: {
     name: 'low', targetFps: 30, targetHeight: 720, renderScale: 1, maxRenderScale: 1, minRenderScale: 0.75, maxPixelRatio: 1,
     drawDistance: 250, shadowMapSize: 0, anisotropy: 1, maxTraffic: 60, mirrorEveryNFrames: 0,
+    hdr: false, samples: 0, bloom: false,
   },
   mid: {
     name: 'mid', targetFps: 60, targetHeight: 1080, renderScale: 0.85, maxRenderScale: 1, minRenderScale: 0.6, maxPixelRatio: 1.5,
     drawDistance: 420, shadowMapSize: 1024, anisotropy: 4, maxTraffic: 90, mirrorEveryNFrames: 3,
+    hdr: true, samples: 2, bloom: true,
   },
   high: {
     name: 'high', targetFps: 60, targetHeight: 1440, renderScale: 1, maxRenderScale: 1, minRenderScale: 0.7, maxPixelRatio: 1.5,
     drawDistance: 600, shadowMapSize: 1024, anisotropy: 8, maxTraffic: 120, mirrorEveryNFrames: 1,
+    hdr: true, samples: 4, bloom: true,
   },
 };
 
