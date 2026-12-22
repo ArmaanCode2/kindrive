@@ -1,0 +1,160 @@
+// Bridges over the motorway and sign gantries (P7): something to drive towards. Where they stand is a pure function of
+// the road's seed, so everyone passes the same ones. A handful of meshes is moved along with the camera.
+import * as THREE from 'three';
+import { hashInts, unit } from '../core/prng';
+import type { PhysicsWorld } from '../physics/physics';
+import { ROAD, type Road } from './road';
+
+/** One place for a landmark in every stretch of this length, metres; the first stretch stays free. */
+const STRETCH = 700;
+export type LandmarkKind = 'bridge' | 'signs';
+export interface Landmark { kind: LandmarkKind; z: number; variety: number }
+
+/** The landmark of stretch `n` (n >= 1), or null: about one stretch in five has none. */
+export function landmarkAt(seed: number, n: number): Landmark | null {
+  if (n < 1) return null;
+  const h = (k: number) => unit(hashInts(seed, 611, n, k));
+  const lot = h(0);
+  if (lot > 0.82) return null;
+  // Between two street lamps (they stand at 25 m, 75 m, ... ), so nothing cuts through a lamp post.
+  return { kind: lot < 0.36 ? 'bridge' : 'signs', z: n * STRETCH + Math.floor(h(1) * 6) * 50, variety: Math.floor(h(2) * SIGNS.length) };
+}
+
+/** What the signs say: a place, how far, and an exit. The places are made up. */
+export const SIGNS: readonly { place: string; far: string; exit: string }[] = [
+  { place: 'Pine Hollow', far: '12 km', exit: 'Exit 4' }, { place: 'Lake Sorrel', far: '27 km', exit: 'Exit 9' },
+  { place: 'Kinwood', far: '8 km', exit: 'Exit 2' }, { place: 'Redbank Pass', far: '41 km', exit: 'Exit 13' },
+  { place: 'Harrow Mill', far: '19 km', exit: 'Exit 7' }, { place: 'Cobalt Bay', far: '63 km', exit: 'Exit 18' },
+];
+
+const SAME_TIME = 3;
+const DECK_Y = 6.4, HALF_ROAD = ROAD.outerEdge;
+
+function boxes(list: readonly (readonly [number, number, number, number, number, number, number])[]): THREE.BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], c = new THREE.Color();
+  for (const [w, h, d, x, y, z, color] of list) {
+    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed().translate(x, y, z), n = g.getAttribute('position').count;
+    pos.push(...g.getAttribute('position').array); nor.push(...g.getAttribute('normal').array);
+    c.setHex(color);
+    for (let i = 0; i < n; i++) col.push(c.r, c.g, c.b);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return out;
+}
+
+/** A road bridge: deck with parapets, a pillar on the median and walls at both sides that end in the slopes. */
+function bridgeGeometry(): THREE.BufferGeometry {
+  const concrete = 0xb3b0a8, dark = 0x8f8d87, metal = 0x7d848c, wide = 2 * HALF_ROAD + 90;
+  return boxes([
+    [wide, 1.1, 11, 0, DECK_Y + 0.55, 0, concrete], [wide, 0.35, 11.6, 0, DECK_Y + 1.2, 0, dark],
+    [wide, 0.7, 0.35, 0, DECK_Y + 1.7, 5.5, concrete], [wide, 0.7, 0.35, 0, DECK_Y + 1.7, -5.5, concrete],
+    [wide, 0.1, 0.1, 0, DECK_Y + 2.5, 5.5, metal], [wide, 0.1, 0.1, 0, DECK_Y + 2.5, -5.5, metal],
+    [0.56, DECK_Y, 1.4, 0, DECK_Y / 2, 3, concrete], [0.56, DECK_Y, 1.4, 0, DECK_Y / 2, -3, concrete],
+    [3, DECK_Y + 3, 11, HALF_ROAD + 7, DECK_Y / 2 - 1.5, 0, dark], [3, DECK_Y + 3, 11, -HALF_ROAD - 7, DECK_Y / 2 - 1.5, 0, dark],
+  ]);
+}
+
+/** A gantry over our four lanes, from the median to outside the rail. */
+function gantryGeometry(): THREE.BufferGeometry {
+  const steel = 0x8d939a, x0 = 0, x1 = -HALF_ROAD - 1.1, mid = (x0 + x1) / 2, w = Math.abs(x1 - x0);
+  return boxes([
+    [0.3, 8.2, 0.3, x0, 4.1, 0, steel], [0.36, 8.8, 0.36, x1, 3.7, 0, steel],
+    [w, 0.22, 0.22, mid, 8.0, 0.35, steel], [w, 0.22, 0.22, mid, 8.0, -0.35, steel], [w, 0.22, 0.22, mid, 6.9, 0, steel],
+    ...Array.from({ length: 9 }, (_, i): [number, number, number, number, number, number, number] => [0.1, 1.2, 0.5, x0 + ((x1 - x0) * (i + 0.5)) / 9, 7.45, 0, steel]),
+  ]);
+}
+
+/** Six signs on one picture, two across: green, white frame, place and distance on the left, the exit on a small plate. */
+function signPicture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas'), W = 512, H = 170;
+  c.width = W * 2; c.height = H * 3;
+  const g = c.getContext('2d')!;
+  SIGNS.forEach((s, i) => {
+    const x = (i % 2) * W, y = Math.floor(i / 2) * H;
+    g.fillStyle = '#0e5a3a'; g.fillRect(x, y, W, H);
+    g.strokeStyle = '#eef2ee'; g.lineWidth = 5; g.strokeRect(x + 7, y + 7, W - 14, H - 14);
+    g.fillStyle = '#eef2ee'; g.textBaseline = 'middle';
+    g.font = '600 58px system-ui, sans-serif'; g.fillText(s.place, x + 28, y + 58, W - 56);
+    g.font = '500 46px system-ui, sans-serif'; g.fillText(s.far, x + 28, y + 122);
+    g.fillStyle = '#d9b23a'; g.fillRect(x + W - 178, y + 96, 150, 50);
+    g.fillStyle = '#16241c'; g.font = '700 34px system-ui, sans-serif'; g.fillText(s.exit, x + W - 162, y + 122, 124);
+  });
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+export class Landmarks {
+  private readonly bridges: THREE.Mesh[] = [];
+  private readonly gantries: THREE.Mesh[] = [];
+  private readonly signs: THREE.Mesh[] = [];
+  private readonly pt = { x: 0, y: 0, z: 0 };
+  private readonly board: THREE.MeshLambertMaterial;
+  private from = Number.NaN;
+  private to = Number.NaN;
+  private origin = Number.NaN;
+
+  /** `prop`: the material of the other things beside the road; `sign`: makes the one for the signs from their picture. */
+  constructor(private readonly road: Road, private readonly physics: PhysicsWorld, scene: THREE.Scene, prop: THREE.Material, sign: (map: THREE.Texture) => THREE.MeshLambertMaterial, layer: number) {
+    const bridge = bridgeGeometry(), gantry = gantryGeometry(), board = (this.board = sign(signPicture()));
+    board.emissiveMap = board.map;
+    board.emissive.setScalar(1);
+    board.emissiveIntensity = 0;
+    const add = (list: THREE.Mesh[], g: THREE.BufferGeometry, m: THREE.Material) => {
+      const mesh = new THREE.Mesh(g, m);
+      mesh.visible = false;
+      mesh.userData.warm = true;
+      mesh.layers.set(layer);
+      list.push(mesh);
+      scene.add(mesh);
+    };
+    for (let i = 0; i < SAME_TIME; i++) {
+      add(this.bridges, bridge, prop);
+      add(this.gantries, gantry, prop);
+      // Its own geometry: the corner of the picture it shows changes with the place.
+      add(this.signs, new THREE.PlaneGeometry(6.6, 2.2).rotateY(Math.PI).translate(-HALF_ROAD * 0.5, 7.5, -0.52), board);
+    }
+  }
+
+  get meshes(): readonly THREE.Mesh[] {
+    return [...this.bridges, ...this.gantries, ...this.signs];
+  }
+
+  /** The signs are lit when the street lamps are, 0..1. */
+  setLamps(on: number): void {
+    this.board.emissiveIntensity = 0.45 * on;
+  }
+
+  /** Show what stands between two distances along the road. Does nothing until another stretch comes into view. */
+  update(from: number, to: number): void {
+    const a = Math.floor(from / STRETCH), b = Math.floor(to / STRETCH), origin = this.physics.localZ(0);
+    if (a === this.from && b === this.to && origin === this.origin) return;
+    this.from = a; this.to = b; this.origin = origin;
+    let nb = 0, ns = 0;
+    for (let n = a; n <= b; n++) {
+      const l = landmarkAt(this.road.seed, n);
+      if (!l) continue;
+      if (l.kind === 'bridge' && nb < SAME_TIME) this.place(this.bridges[nb++], l.z);
+      if (l.kind === 'signs' && ns < SAME_TIME) {
+        this.place(this.gantries[ns], l.z);
+        const s = this.signs[ns++], uv = s.geometry.getAttribute('uv'), col = l.variety % 2, row = 2 - Math.floor(l.variety / 2);
+        for (let i = 0; i < 4; i++) uv.setXY(i, (col + (i % 2)) / 2, (row + (i < 2 ? 1 : 0)) / 3);
+        uv.needsUpdate = true;
+        this.place(s, l.z);
+      }
+    }
+    for (let i = nb; i < SAME_TIME; i++) this.bridges[i].visible = false;
+    for (let i = ns; i < SAME_TIME; i++) this.gantries[i].visible = this.signs[i].visible = false;
+  }
+
+  private place(mesh: THREE.Mesh, z: number): void {
+    this.road.pointAt(z, 0, this.pt);
+    mesh.position.set(this.pt.x, this.pt.y, this.physics.localZ(this.pt.z));
+    mesh.rotation.y = Math.atan(this.road.lateralSlope(z));
+    mesh.visible = true;
+  }
+}

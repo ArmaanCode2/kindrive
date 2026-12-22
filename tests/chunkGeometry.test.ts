@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ASPHALT_INNER, CHUNK, createChunkBuffers, writeChunk, writeChunkCollider } from '../src/world/chunkGeometry';
+import { ASPHALT_INNER, CHUNK, createChunkBuffers, writeChunk, writeChunkCollider, terrainHeight, woodland } from '../src/world/chunkGeometry';
 import { Road, ROAD } from '../src/world/road';
 
 describe('chunk geometry', () => {
@@ -117,5 +117,27 @@ describe('chunk geometry', () => {
     writeChunk(road, 777, buf);
     const nVerts = buf.collider.vertices.length / 3;
     for (const i of buf.collider.indices) expect(i).toBeLessThan(nVerts);
+  });
+});
+
+describe('the land beside the road', () => {
+  const road = new Road(11);
+  it('is flat where a thrown car can land, and has hills beyond', () => {
+    let near = 0, lo = Infinity, hi = -Infinity;
+    for (let z = 0; z < 6000; z += 45) for (const side of [-1, 1]) {
+      near = Math.max(near, Math.abs(terrainHeight(road, z, side * (ROAD.outerEdge + 10)) - road.elevation(z)));
+      const far = terrainHeight(road, z, side * (ROAD.outerEdge + 160)) - road.elevation(z); lo = Math.min(lo, far); hi = Math.max(hi, far);
+    }
+    expect(near).toBeLessThan(1.3); expect(hi - lo).toBeGreaterThan(12); expect(lo).toBeGreaterThan(-6);
+  });
+  it('has slopes, not steps: neighbouring rows differ little', () => {
+    let worst = 0;
+    for (let z = 0; z < 4000; z += 5) worst = Math.max(worst, Math.abs(terrainHeight(road, z + 5, 200) - terrainHeight(road, z, 200)));
+    expect(worst).toBeLessThan(1.6);
+  });
+  it('has woods and open land', () => {
+    let wood = 0, open = 0, n = 0;
+    for (let z = 0; z < 20000; z += 40) for (const o of [-80, 60, 200]) { const w = woodland(3, z, o); n++; if (w > 0.8) wood++; if (w < 0.05) open++; }
+    expect(wood / n).toBeGreaterThan(0.15); expect(open / n).toBeGreaterThan(0.15);
   });
 });

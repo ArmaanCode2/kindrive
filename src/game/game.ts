@@ -83,6 +83,7 @@ import { SoloPause } from './soloPause';
 import { benchmarkP90, benchmarkRestartsScene } from './benchmark';
 import { drawableViewport, viewportPixels } from './viewport';
 import type { WreckModel } from './wrecks';
+import { Landmarks } from '../world/landmarks';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
 /** The same hint for an automatic and for a manual gearbox. */
@@ -156,6 +157,8 @@ export class Game {
   private readonly hood: THREE.InstancedMesh;
   private readonly hoodAt = new THREE.Matrix4();
   private readonly hoodColor = new THREE.Color();
+  /** Bridges and sign gantries. */
+  readonly landmarks: Landmarks;
   private readonly camAhead = new THREE.Vector3();
   private readonly camVel = new THREE.Vector3();
   /** Colours and strengths of this frame's light. */
@@ -343,7 +346,10 @@ export class Game {
     const roadMat = patchSurface(new THREE.MeshLambertMaterial({ map: this.roadTexture }), 'road');
     const decorMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'decor');
     const propMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'prop');
-    this.chunks = new ChunkManager(this.sim.road, this.sim.physics, this.ctx.scene, roadMat, decorMat, propMat, shadows);
+    const plantMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'plant');
+    this.chunks = new ChunkManager(this.sim.road, this.sim.physics, this.ctx.scene, roadMat, decorMat, propMat, plantMat, shadows);
+    this.chunks.setPlants(this.tier.plants);
+    this.landmarks = new Landmarks(this.sim.road, this.sim.physics, this.ctx.scene, propMat, (map) => patchSurface(new THREE.MeshLambertMaterial({ map }), 'prop'), DECOR_LAYER);
     this.chunks.setAhead(this.tier.drawDistance);
 
     this.carMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'paint');
@@ -367,7 +373,7 @@ export class Game {
     this.rain = new Rain(this.ctx.scene);
     this.reflection = new Reflection();
     this.ctx.sky.mesh.layers.enable(LIGHTS_LAYER);
-    for (const o of [...this.chunks.props, ...this.trafficView.bodies, this.carView.root]) mirrored(o);
+    for (const o of [...this.chunks.props, ...this.landmarks.meshes, ...this.trafficView.bodies, this.carView.root]) mirrored(o);
     // P4 crash pieces (E), sharing existing materials so a crash compiles no new shader.
     this.ragdolls = new RagdollView(this.ctx.scene, this.cabins.avatars.body.material as THREE.Material);
     this.decals = new WindshieldDecals(this.ctx.scene, MAX_PLAYERS);
@@ -571,6 +577,7 @@ export class Game {
     this.picture.setOptions(this.tier);
     applyTierToScene(this.ctx, this.tier);
     this.chunks.setAhead(this.tier.drawDistance);
+    this.chunks.setPlants(this.tier.plants);
     this.chunks.update(this.focusWorldZ, this.lookingBack);
     this.chunks.setShadows(shadows);
     this.carView.setShadows(shadows);
@@ -1092,6 +1099,8 @@ export class Game {
     const camZ = camera.position.z + this.originZ;
     applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
     updateWorld(l, c.wet, c.rain, now / 1000, road, camZ, this.originZ);
+    this.landmarks.setLamps(l.lamps);
+    this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
     followWithSun(this.ctx, this.pos, l);
     this.picture.bloomStrength = l.bloom;

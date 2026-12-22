@@ -26,10 +26,27 @@ export function createRoadTexture(anisotropy: number): THREE.CanvasTexture {
     g.fillStyle = `rgb(${l},${l + 1},${l + 4})`;
     g.fillRect(rng.next() * W, rng.next() * H, 2, 2);
   }
-  g.fillStyle = 'rgba(25,25,28,0.18)';
+  // Two soft darker tracks a lane, where the wheels run.
   for (let lane = 0; lane < ROAD.lanes; lane++) {
     const laneStart = ROAD.outerShoulder + lane * ROAD.laneWidth;
-    for (const track of [0.9, 2.7]) g.fillRect(px(laneStart + track - 0.35), 0, px(0.7), H);
+    for (const track of [0.9, 2.7]) {
+      const x0 = px(laneStart + track - 0.6), x1 = px(laneStart + track + 0.6), wear = g.createLinearGradient(x0, 0, x1, 0);
+      wear.addColorStop(0, 'rgba(22,22,25,0)');
+      wear.addColorStop(0.5, 'rgba(22,22,25,0.2)');
+      wear.addColorStop(1, 'rgba(22,22,25,0)');
+      g.fillStyle = wear;
+      g.fillRect(x0, 0, x1 - x0, H);
+    }
+  }
+  // Joints between the lanes, and a few cracks filled with tar.
+  g.strokeStyle = 'rgba(16,16,18,0.55)';
+  for (let k = 0; k < 7; k++) {
+    let x = rng.next() * W, y = rng.next() * H;
+    g.lineWidth = 1.5 + rng.next() * 1.5;
+    g.beginPath();
+    g.moveTo(x, y);
+    for (let i = 0; i < 6; i++) { x += (rng.next() - 0.5) * 34; y += 8 + rng.next() * 22; g.lineTo(x, y); }
+    g.stroke();
   }
 
   const line = 0.15;

@@ -11,7 +11,7 @@
 //   picture of the lights or of the whole scene (reflection.ts).
 // - Paint and glass mirror sky and lamps the same way.
 import * as THREE from 'three';
-import type { Road } from '../world/road';
+import { ROAD, type Road } from '../world/road';
 import type { Light } from './atmosphere';
 import { noiseTexture } from './noise';
 
@@ -78,8 +78,8 @@ float kdHeadAt( vec3 p, vec3 n ) {
 	float d = length( v );
 	vec3 u = v / max( d, 0.01 );
 	float along = dot( u, kdHeadDir ), up = u.y - kdHeadDir.y;
-	float beam = smoothstep( 0.8, 0.985, along ) * smoothstep( 0.1, -0.015, up );
-	return beam * ( 0.45 + 0.55 * max( dot( n, -u ), 0.0 ) ) * smoothstep( 1.0, 8.0, d ) / ( 1.0 + d * d * 0.0009 );
+	float beam = smoothstep( 0.72, 0.99, along ) * smoothstep( 0.1, -0.015, up );
+	return beam * ( 0.45 + 0.55 * max( dot( n, -u ), 0.0 ) ) * smoothstep( 1.0, 17.0, d ) / ( 1.0 + d * d * 0.0008 );
 }
 `;
 
@@ -94,6 +94,9 @@ attribute float roadX;
 // Gloss, headlamp, tail lamp, share of the car's own colour (carBuild.ts). Without the attribute: all of it, no gloss.
 attribute vec4 surface;
 varying vec3 vKdSurface;
+#endif
+#ifdef KD_SWAY
+uniform float kdTime, kdRain;
 #endif
 #ifdef KD_SPIN
 attribute vec3 axle; // y, z, 1 / radius; 0: not a wheel
@@ -120,10 +123,28 @@ const FRAGMENT_COLOR = /* glsl */`
 	#ifdef KD_ROAD
 	vec4 kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, 0.013 ) );
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
+	// Old and new asphalt: stretches and patches of another shade, so the road does not repeat every 12 m.
+	vec2 kdPatch = vec2( floor( vKdLane.x / 3.6 + 0.5 ), floor( vKdLane.y / 47.0 ) );
+	diffuseColor.rgb *= ( 0.82 + 0.4 * texture2D( kdNoise, vKdLane * vec2( 0.011, 0.0037 ) ).g ) * ( 0.94 + 0.12 * fract( sin( dot( kdPatch, vec2( 12.99, 78.23 ) ) ) * 437.58 ) );
 	diffuseColor.rgb *= 1.0 - kdWet * ( 0.42 + 0.25 * kdPuddle );
 	#endif
 	#ifdef KD_DECOR
+	// Grass: dry and lush patches, tufts near by, and beyond the rail also shade in the hollows of the noise.
+	if ( abs( vKdLane.x ) > ${(ROAD.outerEdge + 0.5).toFixed(2)} ) {
+		vec2 kdG = vKdLane;
+		float kdFar = length( cameraPosition - vKdWorld );
+		vec3 kdBig = texture2D( kdNoise, kdG * 0.0041 ).rgb, kdMid = texture2D( kdNoise, kdG * 0.029 + 0.4 ).rgb, kdFine = texture2D( kdNoise, kdG * 0.31 ).rgb;
+		float kdDry = smoothstep( 0.42, 0.68, kdBig.r * 0.7 + kdMid.g * 0.3 );
+		diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.42, 1.08, 0.9 ), kdDry );
+		diffuseColor.rgb *= 0.72 + 0.56 * kdMid.r;
+		diffuseColor.rgb *= 1.0 + ( kdFine.b - 0.5 ) * 1.1 * smoothstep( 110.0, 6.0, kdFar );
+	}
 	diffuseColor.rgb *= 1.0 - kdWet * 0.22;
+	#endif
+	#ifdef KD_PROP
+	// A reflector throws the headlights straight back (its colour is stored four times too bright, chunks.ts).
+	float kdReflect = step( 1.5, max( diffuseColor.r, diffuseColor.g ) );
+	diffuseColor.rgb *= 1.0 - 0.75 * kdReflect;
 	#endif
 `;
 
@@ -133,6 +154,9 @@ const FRAGMENT_LIGHT = /* glsl */`
 	float kdHeight = KD_HEIGHT;
 	vec3 kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) );
 	if ( kdHead > 0.0 ) kdLocal += vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdHeadAt( vKdWorld, kdN ) );
+	#ifdef KD_PROP
+	kdLocal += kdReflect * kdHead * 9.0 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) );
+	#endif
 	outgoingLight += diffuseColor.rgb * kdLocal;
 	#ifdef KD_ROAD
 	if ( kdWet > 0.0 ) {
@@ -207,16 +231,26 @@ const SPIN_POSITION = /* glsl */`
 	#endif
 `;
 
-/** 'traffic': paint, with wheels the shader turns. */
-export type SurfaceKind = 'road' | 'decor' | 'prop' | 'paint' | 'traffic';
+/** Plants move in the wind, more at the top, each in its own time; a storm shakes them. */
+const SWAY = /* glsl */`
+	float kdPhase = instanceMatrix[ 3 ].x * 0.37 + instanceMatrix[ 3 ].z * 0.21;
+	float kdSway = transformed.y * transformed.y * ( 0.0012 + 0.0032 * kdRain );
+	transformed.x += kdSway * ( sin( kdTime * 1.1 + kdPhase ) + 0.5 * sin( kdTime * 2.7 + kdPhase * 1.7 + transformed.y ) );
+	transformed.z += kdSway * 0.7 * sin( kdTime * 0.9 + kdPhase * 1.3 );
+`;
+
+/** 'traffic': paint, with wheels the shader turns. 'plant': a prop that sways. */
+export type SurfaceKind = 'road' | 'decor' | 'prop' | 'plant' | 'paint' | 'traffic';
 
 /** Give a Lambert material the world's lamps, headlights and water. */
 export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, kind: SurfaceKind): T {
   const defines: Record<string, string> = {};
   const paint = kind === 'paint' || kind === 'traffic';
   if (paint) defines.KD_PAINT = '';
-  else if (kind !== 'prop') defines[`KD_${kind.toUpperCase()}`] = '';
+  else if (kind === 'prop' || kind === 'plant') defines.KD_PROP = '';
+  else defines[`KD_${kind.toUpperCase()}`] = '';
   if (kind === 'traffic') defines.KD_SPIN = '';
+  if (kind === 'plant') defines.KD_SWAY = '';
   // Height over the road, for the distance to the lamps: exact enough for cars and rails, zero on the road itself.
   defines.KD_HEIGHT = kind === 'road' ? '0.0' : paint ? '1.0' : 'clamp( vKdWorld.y - cameraPosition.y + 1.6, 0.0, 8.0 )';
   material.defines = { ...(material.defines ?? {}), ...defines };
@@ -225,6 +259,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX}`);
+    if (kind === 'plant') shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY}`);
     if (paint) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <color_vertex>', PAINT_COLOR)

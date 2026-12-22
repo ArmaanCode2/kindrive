@@ -19,10 +19,15 @@ const RAIL_BOTTOM = 0.35;
 const RAIL_TOP = 0.75;
 const RAIL_COLLIDER_TOP = 1.1;
 // Metres beyond the guardrail line. The first point sits exactly on the asphalt edge so no sky shows through.
-const TERRAIN_OFFSETS = [-RAIL_OFFSET, 0.6, 12, 40, 80, 130];
-const TERRAIN_DROP = [0.02, 0.15, 0.6, 0.0, 2.5, 6.0]; // base shape below/above road level
+const TERRAIN_OFFSETS = [-RAIL_OFFSET, 0.6, 4, 9, 18, 34, 60, 100, 160, 250, 380];
+/** Height of the ground beside the road, metres against the road: a verge, a shallow ditch, then level land. */
+const TERRAIN_BASE = [-0.02, -0.15, -0.55, -0.95, -0.5, -0.6, -0.6, -0.4, 0, 2, 5];
+/** How much of the hills shows at each point: none near the road (the ground a thrown car lands on is flat). */
+const TERRAIN_HILLS = [0, 0, 0, 0, 0.03, 0.12, 0.35, 0.7, 1, 1.35, 1.8];
+/** What physics has out there: a plane sloping gently away from the road, this wide and this deep at its end. */
+const COLLIDER_FAR = 130, COLLIDER_FAR_DROP = 6;
 
-// Decor per row: barrier (left face 2, top 2, right face 2) + 2 rails x 2 faces x 2 + terrain 2 sides x 5.
+// Decor per row: barrier (left face 2, top 2, right face 2) + 2 rails x 2 faces x 2 + the terrain of both sides.
 const DECOR_VERTS_PER_ROW = 6 + 8 + TERRAIN_OFFSETS.length * 2;
 
 /** Asphalt spans from the barrier foot (|d| = BARRIER_HALF) to the outer edge; the texture maps u = 0..1 across it. */
@@ -155,13 +160,38 @@ function put3(arr: Float32Array, i: number, x: number, y: number, z: number): vo
   arr[i * 3 + 2] = z;
 }
 
+const heights = new Float64Array(TERRAIN_OFFSETS.length);
+const GRASS: [number, number, number] = [0, 0, 0];
 const CONCRETE: [number, number, number] = [0.62, 0.62, 0.6];
 const METAL: [number, number, number] = [0.75, 0.77, 0.8];
 
-/** Height of one terrain profile point (index i on one side) at row z, including its seeded bump. */
+/** Smooth noise along x, 0..1, with a random value every `spacing` metres. */
+function smoothNoise(seed: number, id: number, x: number, spacing: number): number {
+  const k = Math.floor(x / spacing), t = x / spacing - k;
+  const a = unit(hashInts(seed, id, k)), b = unit(hashInts(seed, id, k + 1));
+  return a + (b - a) * t * t * (3 - 2 * t);
+}
+
+/** Height of the hills at distance z along the road, `d` metres outside its rail, metres above the level land. */
+function hills(seed: number, z: number, d: number, side: number): number {
+  const id = side < 0 ? 90 : 95;
+  // The two layers run slanting to the road, in different directions, so no ridge follows it.
+  const wide = smoothNoise(seed, id, z + d * 0.9, 330), small = smoothNoise(seed, id + 1, z - d * 0.6, 85);
+  return wide * wide * 24 + small * 6 - 3;
+}
+
+/** Height of one terrain profile point (index i on one side) at row z. */
 function profileHeight(road: Road, z: number, i: number, side: number): number {
-  const bump = i >= 3 ? (unit(hashInts(road.seed, 77, Math.floor(z / 20), i * side)) - 0.5) * 2.0 * i : 0;
-  return road.elevation(z) - TERRAIN_DROP[i] + bump;
+  const w = TERRAIN_HILLS[i];
+  return road.elevation(z) + TERRAIN_BASE[i] + (w > 0 ? w * hills(road.seed, z, TERRAIN_OFFSETS[i], side) : 0);
+}
+
+/** Where woods stand, 0 (open land) to 1 (dense), beside the road at z, `offset` from its middle. */
+export function woodland(seed: number, z: number, offset: number): number {
+  const d = Math.abs(offset), id = offset < 0 ? 70 : 74;
+  const n = 0.65 * smoothNoise(seed, id, z + d * 0.5, 240) + 0.35 * smoothNoise(seed, id + 1, z - d * 1.3, 70);
+  const t = (n - 0.42) / 0.22;
+  return t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
 }
 
 /**
@@ -188,13 +218,13 @@ export function terrainHeight(road: Road, z: number, offset: number): number {
 export function writeChunkCollider(road: Road, z0: number, buf: ChunkBuffers): void {
   const outer = ROAD.outerEdge;
   const inner = BARRIER_HALF;
-  const farOff = outer + RAIL_OFFSET + TERRAIN_OFFSETS[TERRAIN_OFFSETS.length - 1];
+  const farOff = outer + RAIL_OFFSET + COLLIDER_FAR;
   const cv = buf.collider.vertices;
   const offs = [-outer, -inner, inner, outer, -BARRIER_HALF, -BARRIER_HALF, BARRIER_HALF, BARRIER_HALF,
     -(outer + RAIL_OFFSET), -(outer + RAIL_OFFSET), outer + RAIL_OFFSET, outer + RAIL_OFFSET,
     -(outer + RAIL_OFFSET + 1), outer + RAIL_OFFSET + 1, -farOff, farOff];
   const hs = [0, 0, 0, 0, 0, BARRIER_HEIGHT, BARRIER_HEIGHT, 0, 0, RAIL_COLLIDER_TOP, RAIL_COLLIDER_TOP, 0,
-    -TERRAIN_DROP[1], -TERRAIN_DROP[1], -TERRAIN_DROP[TERRAIN_DROP.length - 1], -TERRAIN_DROP[TERRAIN_DROP.length - 1]];
+    TERRAIN_BASE[1], TERRAIN_BASE[1], -COLLIDER_FAR_DROP, -COLLIDER_FAR_DROP];
   for (let r = 0; r < ROWS; r++) {
     const z = z0 + r * ROWS_STEP;
     const y0 = road.elevation(z);
@@ -308,12 +338,21 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
       vert(off, RAIL_TOP, side * nx, 0, side * nz, METAL);
       vert(off, RAIL_BOTTOM, side * nx, 0, side * nz, METAL);
     }
-    // Terrain strips with gentle seeded bumps; vertex colours vary the grass.
+    // Terrain: hills with the normals of their slope. Colours: dry verge at the road, then grass that turns darker
+    // where woods stand (the fine structure comes from the shader).
     for (const side of [-1, 1]) {
+      for (let i = 0; i < TERRAIN_OFFSETS.length; i++) heights[i] = profileHeight(road, z, i, side);
       for (let i = 0; i < TERRAIN_OFFSETS.length; i++) {
         const off = side * (outer + RAIL_OFFSET + TERRAIN_OFFSETS[i]);
-        const g = 0.32 + 0.12 * unit(hashInts(road.seed, 78, Math.floor(z / 10), i * side));
-        vert(off, profileHeight(road, z, i, side) - y0, 0, 1, 0, [0.24 * g / 0.4, g, 0.14 * g / 0.4]);
+        const lo = Math.max(0, i - 1), hi = Math.min(TERRAIN_OFFSETS.length - 1, i + 1);
+        const across = (side * (heights[hi] - heights[lo])) / (TERRAIN_OFFSETS[hi] - TERRAIN_OFFSETS[lo]); // rise per metre to the left
+        const along = i < 4 ? 0 : (profileHeight(road, z + ROWS_STEP, i, side) - profileHeight(road, z - ROWS_STEP, i, side)) / (2 * ROWS_STEP);
+        const gx = -(across * nx + along * -nz), gz = -(across * nz + along * nx), len = Math.hypot(gx, 1, gz);
+        const wood = woodland(road.seed, z, off), dry = i < 3 ? 1 : i === 3 ? 0.5 : 0, lift = 0.92 + 0.16 * smoothNoise(road.seed, 78 + side, z + TERRAIN_OFFSETS[i] * 2, 60);
+        GRASS[0] = (0.2 + 0.15 * dry - 0.06 * wood) * lift;
+        GRASS[1] = (0.31 + 0.02 * dry - 0.08 * wood) * lift;
+        GRASS[2] = (0.1 + 0.06 * dry - 0.02 * wood) * lift;
+        vert(off, heights[i] - y0, gx / len, 1 / len, gz / len, GRASS);
       }
     }
 
@@ -329,12 +368,11 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
     cput(BARRIER_HALF, BARRIER_HEIGHT); cput(BARRIER_HALF, 0); // 6-7 barrier wall facing oncoming
     cput(-(outer + RAIL_OFFSET), 0); cput(-(outer + RAIL_OFFSET), RAIL_COLLIDER_TOP); // 8-9 our rail
     cput(outer + RAIL_OFFSET, RAIL_COLLIDER_TOP); cput(outer + RAIL_OFFSET, 0); // 10-11 far rail
-    const farOff = outer + RAIL_OFFSET + TERRAIN_OFFSETS[TERRAIN_OFFSETS.length - 1];
-    cput(-(outer + RAIL_OFFSET + 1), -TERRAIN_DROP[1]); // 12 terrain just outside our rail
-    cput(outer + RAIL_OFFSET + 1, -TERRAIN_DROP[1]); // 13 terrain just outside far rail
-    // Far terrain follows the visual profile's last point (it sinks toward the edge of the world).
-    cput(-farOff, -TERRAIN_DROP[TERRAIN_DROP.length - 1]); // 14 far terrain, our side
-    cput(farOff, -TERRAIN_DROP[TERRAIN_DROP.length - 1]); // 15 far terrain, oncoming side
+    const farOff = outer + RAIL_OFFSET + COLLIDER_FAR;
+    cput(-(outer + RAIL_OFFSET + 1), TERRAIN_BASE[1]); // 12 terrain just outside our rail
+    cput(outer + RAIL_OFFSET + 1, TERRAIN_BASE[1]); // 13 terrain just outside far rail
+    cput(-farOff, -COLLIDER_FAR_DROP); // 14 far terrain, our side
+    cput(farOff, -COLLIDER_FAR_DROP); // 15 far terrain, oncoming side
   }
   writeBarrierWalls(road, z0, buf.walls);
 }

@@ -29,6 +29,7 @@ void main() {
 		c += s * uStars * smoothstep( 0.03, 0.3, up ) * ( 0.35 + 90.0 * ( r - 0.9962 ) );
 	}
 	c += kdSun * kdDisc * ( 0.05 * pow( toSun, 6.0 ) + 0.16 * pow( toSun, 60.0 ) + 9.0 * smoothstep( 0.99935, 0.9997, toSun ) );
+	vec4 hills = vec4( 0.0 );
 	if ( uCloud > 0.02 && d.y > 0.0 ) {
 		vec2 p = d.xz / ( d.y + 0.14 ) * 0.055 + kdTime * vec2( 0.00035, 0.0009 );
 		float n = cover( p ), edge = 0.78 - 0.56 * uCloud;
@@ -39,6 +40,20 @@ void main() {
 		c = mix( c, mix( shade, bright, lit ), thick * 0.92 * smoothstep( 0.0, 0.2, d.y ) );
 	}
 	c = mix( kdFog, c, smoothstep( 0.0, 0.05 + uHaze, d.y ) );
+	// Three ridges of far hills, each paler than the one before it; fog and rain swallow them.
+	if ( d.y < 0.11 && uHaze < 0.6 ) {
+		float az = atan( d.x, d.z ) / 6.2831853;
+		for ( int i = 0; i < 3; i++ ) {
+			float k = float( i );
+			float ridge = 0.012 + 0.018 * k + ( 0.055 + 0.012 * k ) * ( texture2D( kdNoise, vec2( az * ( 3.0 - 0.0 * k ) + 0.37 * k, 0.21 + 0.31 * k ) ).r - 0.32 ) + 0.006 * texture2D( kdNoise, vec2( az * 9.0, 0.7 + 0.1 * k ) ).b;
+			vec3 tone = mix( kdFog, mix( vec3( 0.10, 0.15, 0.13 ) * ( kdFog + kdSun * 0.25 ), kdSkyLow, 0.18 ), ( 0.62 - 0.19 * k ) * ( 1.0 - uHaze * 1.6 ) );
+			if ( i == 0 ) hills = vec4( tone, 0.0 );
+			float inside = smoothstep( ridge + 0.0012, ridge - 0.0012, d.y );
+			hills = i == 0 ? vec4( tone, inside ) : mix( vec4( tone, inside ), hills, hills.a );
+			hills.a = max( hills.a, inside );
+		}
+		c = mix( c, hills.rgb, hills.a );
+	}
 	gl_FragColor = vec4( c, 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
@@ -59,7 +74,7 @@ export class Sky {
   }
 
   update(cloud: number, stars: number, fog: number): void {
-    this.uniforms.uCloud.value = cloud;
+    this.uniforms.uCloud.value = Math.max(cloud, 0.3); // a clear day has a few small clouds as well
     this.uniforms.uStars.value = stars;
     this.uniforms.uHaze.value = 0.1 + 0.9 * fog;
   }

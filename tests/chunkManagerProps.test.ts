@@ -4,15 +4,17 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { PhysicsWorld } from '../src/physics/physics';
 import { ChunkManager } from '../src/world/chunks';
-import { Road } from '../src/world/road';
+import { Road, ROAD } from '../src/world/road';
 
-const fakePhysics = { localZ: (z: number) => z } as unknown as PhysicsWorld;
+let origin = 0;
+const fakePhysics = { localZ: (z: number) => z - origin } as unknown as PhysicsWorld;
 
 function setup() {
-  const scene = new THREE.Scene();
-  const mgr = new ChunkManager(new Road(7), fakePhysics, scene, new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), false);
-  const [trees, lamps] = scene.children.filter((o) => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh[];
-  return { mgr, scene, trees, lamps };
+  origin = 0;
+  const scene = new THREE.Scene(), mat = () => new THREE.MeshBasicMaterial();
+  const mgr = new ChunkManager(new Road(7), fakePhysics, scene, mat(), mat(), mat(), mat(), false);
+  const [pines, leafy, bushes, lamps, markers, railPosts] = mgr.props;
+  return { mgr, scene, plants: [pines, leafy, bushes], lamps, markers, railPosts };
 }
 
 const m = new THREE.Matrix4();
@@ -31,45 +33,55 @@ function shown(im: THREE.InstancedMesh): number[] {
   return out;
 }
 
+const allPlants = (plants: THREE.InstancedMesh[]) => plants.flatMap(shown);
+
 describe('ChunkManager props when the view distance shrinks', () => {
-  it('hides the trees and lamps of chunks it deactivates', () => {
-    const { mgr, trees, lamps } = setup();
-    expect(trees.count).toBe(280); // 10 chunk slots x 28 trees
-    expect(lamps.count).toBe(20); // 10 x 2 lamps
+  it('hides everything that stands on the chunks it deactivates', () => {
+    const { mgr, plants, lamps, markers, railPosts } = setup();
     mgr.setAhead(600);
     mgr.update(0); // chunks -2..6
-    expect(shown(trees)).toHaveLength(9 * 28);
-    expect(shown(lamps)).toHaveLength(9 * 2);
-    const treeVersion = trees.instanceMatrix.version, lampVersion = lamps.instanceMatrix.version;
+    expect(shown(lamps)).toHaveLength(9 * 2); expect(shown(markers)).toHaveLength(9 * 4); expect(shown(railPosts)).toHaveLength(9 * 50);
+    expect(allPlants(plants).length).toBeGreaterThan(200);
+    const versions = mgr.props.map((p) => p.instanceMatrix.version);
 
     mgr.setAhead(250);
     mgr.update(0); // chunks -2..2 stay, 3..6 go
-    expect(shown(trees)).toHaveLength(5 * 28);
-    const lampZ = shown(lamps);
-    expect(lampZ).toHaveLength(5 * 2);
-    for (const z of lampZ) {
-      expect(z).toBeGreaterThanOrEqual(-200);
-      expect(z).toBeLessThan(300);
-    }
-    // The cleared slots reach the GPU.
-    expect(trees.instanceMatrix.version).toBeGreaterThan(treeVersion);
-    expect(lamps.instanceMatrix.version).toBeGreaterThan(lampVersion);
+    expect(shown(lamps)).toHaveLength(5 * 2); expect(shown(markers)).toHaveLength(5 * 4); expect(shown(railPosts)).toHaveLength(5 * 50);
+    // Posts beside a bend stand up to a metre before or after their distance along the road; plants far off a little more.
+    for (const p of mgr.props) for (const z of shown(p)) { expect(z).toBeGreaterThanOrEqual(-225); expect(z).toBeLessThan(325); }
+    mgr.props.forEach((p, i) => expect(p.instanceMatrix.version).toBeGreaterThan(versions[i])); // the cleared slots reach the GPU
   });
 
-  it('brings props back when the distance grows again, and recycles slots while driving', () => {
-    const { mgr, trees, lamps } = setup();
-    mgr.setAhead(250);
-    mgr.update(0);
-    expect(shown(trees)).toHaveLength(5 * 28);
-    mgr.setAhead(600);
-    mgr.update(0);
-    expect(shown(trees)).toHaveLength(9 * 28);
-    // Driving on: chunks fall behind and are rebuilt ahead; the count of shown props never exceeds the active chunks.
-    for (let z = 0; z <= 2000; z += 50) {
-      mgr.update(z);
-      expect(shown(trees).length).toBeLessThanOrEqual(9 * 28);
-      expect(shown(lamps).length).toBe(9 * 2);
-    }
+  it('brings them back when the distance grows again, and recycles slots while driving', () => {
+    const { mgr, plants, lamps } = setup();
+    mgr.setAhead(250); mgr.update(0);
+    const few = allPlants(plants).length;
+    mgr.setAhead(600); mgr.update(0);
+    expect(allPlants(plants).length).toBeGreaterThan(few);
+    for (let z = 0; z <= 2000; z += 50) { mgr.update(z); expect(shown(lamps).length).toBe(9 * 2); }
+  });
+
+  it('plants the same places after a detour, whatever slot they get', () => {
+    const { mgr, plants } = setup(); mgr.setAhead(600);
+    mgr.update(5000); const first = allPlants(plants).sort((a, b) => a - b);
+    mgr.update(9000); mgr.update(5000);
+    expect(allPlants(plants).sort((a, b) => a - b)).toEqual(first);
+  });
+
+  it('plants less on a lower quality level, and never at the road', () => {
+    const { mgr, plants } = setup(); mgr.setAhead(600); mgr.update(0);
+    const many = allPlants(plants).length;
+    mgr.setPlants(40); const few = allPlants(plants).length;
+    expect(few).toBeGreaterThan(20); expect(few).toBeLessThan(many / 2);
+    const road = new Road(7);
+    for (const im of plants) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const e = m.elements; if (e[0] === 0 && e[8] === 0) continue; expect(Math.abs(e[12] - road.lateral(e[14]))).toBeGreaterThan(ROAD.outerEdge + 5); }
+  });
+
+  it('moves everything with the floating origin, to where it would have been built', () => {
+    const { mgr, plants, railPosts } = setup(); mgr.setAhead(600); mgr.update(3000);
+    const before = [...allPlants(plants), ...shown(railPosts)];
+    origin = 2000; mgr.rebase();
+    [...allPlants(plants), ...shown(railPosts)].forEach((z, i) => expect(z).toBeCloseTo(before[i] - 2000, 3));
   });
 });
 
