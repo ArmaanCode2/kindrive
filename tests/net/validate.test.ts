@@ -155,3 +155,19 @@ describe('parseServerMessage: Phase 4 events and results', () => {
     expect(parse(room([{ ...good[0], nickname: 'x'.repeat(40) }]))).toBeNull();
   });
 });
+
+describe('introductions (P5)', () => {
+  const d = { k: 'offer', n: 3, sdp: 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n' };
+  const text = (over: object) => JSON.stringify({ t: 'signal', from: 2, link: 77, d, ...over });
+
+  it('passes a well-formed one with only the known fields', () => {
+    expect(parseServerMessage(text({ x: 1, d: { ...d, y: 2 } }))).toEqual({ t: 'signal', from: 2, link: 77, d });
+  });
+
+  it.each([
+    ['no sender', { from: undefined }], ['a sender outside the room', { from: 8 }], ['no link id', { link: undefined }],
+    ['a link id that is no u32', { link: -1 }], ['no data', { d: null }], ['an unknown kind', { d: { k: 'x', n: 1 } }],
+  ])('rejects %s', (_what, over) => {
+    expect(parseServerMessage(text(over))).toBeNull();
+  });
+});

@@ -337,6 +337,7 @@ class Connection implements RoomConnection {
         return;
       case 'denied':
       case 'event':
+      case 'signal':
         if (this.welcomed) this.opts.events.onMessage(msg);
         return;
       default: {

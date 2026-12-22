@@ -4,7 +4,7 @@ import type {
   CarStateRecord, FaultOptions, HeadStateRecord, InterpolatedCarTracker, PlaybackClock, RemoteCarTracker, RoomConnection,
   RoomConnectionOptions, SessionClock,
 } from '../../src/net/contracts';
-import { CAR_STATE_BYTES, HEAD_STATE_BYTES } from '../../src/net/protocol';
+import { CAR_STATE_BYTES, HEAD_STATE_BYTES, PROTOCOL_VERSION } from '../../src/net/protocol';
 import { FakeWebSocketImpl } from './fakeWebSocket';
 
 // The factory signatures of the Phase 2 and Phase 3 contracts: this assignment fails to compile if one
@@ -42,7 +42,7 @@ describe('src/net/index', () => {
     expect(net.createRemoteCarTracker().lastRunMs).toBe(-Infinity);
     const conn = net.createRoomConnection({
       url: 'ws://x/ws/ABC234',
-      hello: { t: 'hello', v: 4, nickname: 'a', clientId: 'c', build: 'dev' },
+      hello: { t: 'hello', v: PROTOCOL_VERSION, nickname: 'a', clientId: 'c', build: 'dev' },
       events: { onMessage: () => {}, onCarState: () => {}, onStateChange: () => {}, onFatal: () => {}, onHeadState: () => {} },
       localNow: () => 0,
       WebSocketImpl: FakeWebSocketImpl,

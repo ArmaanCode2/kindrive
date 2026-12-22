@@ -2,7 +2,7 @@
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
 import {
-  isBodyMotion, isBodyState, isCrashReport, MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
+  isLinkId, pickSignalData, isBodyMotion, isBodyState, isCrashReport, MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
   pickCrashReport, ROOM_CODE_PATTERN, type RunOutcome, type RunResult,
   type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type PlayerStatus, type RoomPhase,
   type RoomSnapshot, type RunInfo, type SeatRef, type ServerMessage,
@@ -53,18 +53,21 @@ function codePoints(s: string): number {
 
 function parsePlayer(v: unknown): PlayerInfo | null {
   if (!isObj(v)) return null;
-  const { id, nickname, connected, ready, restart, status, leader, away, role, seat, hazards } = v;
+  const { id, nickname, connected, ready, restart, status, leader, away, role, seat, hazards, link } = v;
   if (!isInt(id, 0, MAX_PLAYERS - 1)) return null;
   if (typeof nickname !== 'string' || nickname.length > 2 * MAX_NICKNAME || codePoints(nickname) > MAX_NICKNAME) return null;
   if (!isBool(connected) || !isBool(ready) || !isBool(restart) || !isBool(leader) || !isBool(away)) return null;
   if (!oneOf(status, STATUSES) || !oneOf(role, ROLES) || !isBool(hazards)) return null;
+  if (link !== undefined && !isLinkId(link)) return null;
   let seatRef: SeatRef | null = null;
   if (seat !== null) {
     if (!isObj(seat) || !isInt(seat.car, 0, MAX_PLAYERS - 1) || !isInt(seat.seat, 1, PASSENGER_SEATS)) return null;
     seatRef = { car: seat.car, seat: seat.seat };
   }
   if ((role === 'passenger') !== (seatRef !== null)) return null;
-  return { id, nickname, connected, ready, restart, status, leader, away, role, seat: seatRef, hazards };
+  const player: PlayerInfo = { id, nickname, connected, ready, restart, status, leader, away, role, seat: seatRef, hazards };
+  if (link !== undefined) player.link = link;
+  return player;
 }
 
 function parseRun(v: unknown): RunInfo | null {
@@ -172,6 +175,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
         return { t: 'event', kind: 'claim', id: v.id, by: v.by, at: v.at, runMs: v.runMs, state: pickBodyState(v.state) };
       }
       return null;
+    case 'signal': {
+      const d = pickSignalData(v.d);
+      return d && isInt(v.from, 0, MAX_PLAYERS - 1) && isLinkId(v.link) ? { t: 'signal', from: v.from, link: v.link, d } : null;
+    }
     default:
       return null;
   }

@@ -5,8 +5,9 @@
 /**
  * 2: Phase 3 (roles, seats, hazards in player records; head frames; denied and event messages).
  * 3: Phase 4 (crash and claim messages and events, run results).
+ * 5: Phase 5 (link ids in the hello and the player list, `signal` messages between players).
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -138,6 +139,12 @@ export interface PlayerInfo {
   seat: SeatRef | null;
   /** Hazard lights of this player's car (meaningful for drivers; anyone in the car can toggle them). */
   hazards: boolean;
+  /**
+   * P5: the link id of the page this player has open: a random u32 the page picks when it loads and sends in its
+   * hello. A reload, or somebody else in this slot, has another one; a reconnect of the same page keeps it.
+   * Absent: that page makes no direct connections.
+   */
+  link?: number;
 }
 
 /** After this long hidden or out, a player stops counting toward the ready and restart tallies. */
@@ -183,7 +190,7 @@ export interface RunResult {
 // ---------------------------------------------------------------- control messages (JSON)
 
 export type ClientMessage =
-  | { t: 'hello'; v: number; nickname: string; clientId: string; build: string }
+  | { t: 'hello'; v: number; nickname: string; clientId: string; build: string; link?: number }
   | { t: 'ready'; ready: boolean }
   | { t: 'restart'; press: boolean }
   | { t: 'ping'; t1: number }
@@ -218,7 +225,84 @@ export type ClientMessage =
    * winner keeps simulating the wreck, everyone else removes that car from the schedule and shows it as a
    * ghost wreck coasting from `state`.
    */
-  | { t: 'claim'; id: number; runMs: number; state: BodyState };
+  | { t: 'claim'; id: number; runMs: number; state: BodyState }
+  /**
+   * P5: an introduction (WebRTC signalling) for the page with link id `link` in slot `to`. The room passes it on
+   * as `signal` with the sender's slot and link id, if that page is still the one connected there. It must be
+   * written with `t` first (SIGNAL_PREFIX): the room gives these messages their own size and rate limits.
+   */
+  | { t: 'signal'; to: number; link: number; d: SignalData };
+
+/**
+ * What two pages tell each other to connect. `n` numbers the attempt (the offering side counts up), so that what
+ * is left of an earlier attempt is recognised.
+ * - offer, answer: the session description; ice: network candidates (several per message);
+ * - again: the answering side asks for a new offer;
+ * - echo, back: the round trip through the room, for pairs that have no direct connection.
+ */
+export type SignalData =
+  | { k: 'offer' | 'answer'; n: number; sdp: string }
+  | { k: 'ice'; n: number; c: SignalCandidate[] }
+  | { k: 'again' | 'echo' | 'back'; n: number };
+
+/** One ICE candidate: its line, and the media section it belongs to. */
+export interface SignalCandidate { s: string; mid: string | null; line: number | null }
+
+/** Every signal message starts with this (JSON.stringify keeps the order of `{ t: 'signal', ... }`). */
+export const SIGNAL_PREFIX = '{"t":"signal"';
+/** Longest signal message (UTF-8 bytes); longer ones are dropped. An offer with 3 candidates is about 930. */
+export const MAX_SIGNAL_BYTES = 4096;
+export const MAX_SIGNAL_CANDIDATES = 8;
+const MAX_CANDIDATE_CHARS = 512;
+const MAX_MID_CHARS = 32;
+const MAX_LINK_ID = 0xffffffff;
+const MAX_ATTEMPT = 1e9;
+const SDP_CHARS = /^[ -~\r\n]+$/;
+const PRINTABLE = /^[ -~]*$/;
+
+const isIntIn = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+
+/** A page's link id: an unsigned 32-bit integer. */
+export function isLinkId(v: unknown): v is number {
+  return isIntIn(v, 0, MAX_LINK_ID);
+}
+
+function pickCandidate(v: unknown): SignalCandidate | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const { s, mid, line } = v as Record<string, unknown>;
+  if (typeof s !== 'string' || s.length > MAX_CANDIDATE_CHARS || !PRINTABLE.test(s)) return null;
+  if (mid !== null && (typeof mid !== 'string' || mid.length > MAX_MID_CHARS || !PRINTABLE.test(mid))) return null;
+  if (line !== null && !isIntIn(line, 0, 255)) return null;
+  return { s, mid, line };
+}
+
+/** A fresh copy of a well-formed SignalData (only the known fields), or null (used by the room and the client). */
+export function pickSignalData(v: unknown): SignalData | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const { k, n, sdp, c } = v as Record<string, unknown>;
+  if (!isIntIn(n, 0, MAX_ATTEMPT)) return null;
+  switch (k) {
+    case 'offer':
+    case 'answer':
+      return typeof sdp === 'string' && sdp.length <= MAX_SIGNAL_BYTES && SDP_CHARS.test(sdp) ? { k, n, sdp } : null;
+    case 'ice': {
+      if (!Array.isArray(c) || c.length < 1 || c.length > MAX_SIGNAL_CANDIDATES) return null;
+      const list: SignalCandidate[] = [];
+      for (const raw of c) {
+        const one = pickCandidate(raw);
+        if (!one) return null;
+        list.push(one);
+      }
+      return { k, n, c: list };
+    }
+    case 'again':
+    case 'echo':
+    case 'back':
+      return { k, n };
+    default:
+      return null;
+  }
+}
 
 export type ErrorCode = 'ROOM_FULL' | 'VERSION_MISMATCH' | 'BAD_MESSAGE' | 'NOT_FOUND' | 'RATE_LIMITED' | 'REMOVED';
 
@@ -252,7 +336,9 @@ export type ServerMessage =
   | { t: 'event'; kind: 'crash'; car: number; at: number; runMs: number; state: CrashReport; after?: BodyMotion; seed: number;
       occupants: number[]; seats: number[] }
   /** P4: traffic car `id` was claimed by player `by` (the first claim for it this run). */
-  | { t: 'event'; kind: 'claim'; id: number; by: number; at: number; runMs: number; state: BodyState };
+  | { t: 'event'; kind: 'claim'; id: number; by: number; at: number; runMs: number; state: BodyState }
+  /** P5: an introduction from the page with link id `link` in slot `from` (both written by the room). */
+  | { t: 'signal'; from: number; link: number; d: SignalData };
 
 /** WebSocket close codes the server uses (4000-4999 are application codes). */
 export const CLOSE_CODES: Record<ErrorCode, number> = {

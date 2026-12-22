@@ -12,16 +12,20 @@
 // Phase 4: crashes (an event with the room's ejection seed and the car's occupants; the driver goes
 // out, the passengers spectate), traffic claims (the first claim per traffic id per run wins), and
 // run results (distance, time and outcome of every driver of the run, in the snapshot after it ends).
+//
+// Phase 5: introductions. Pages pass WebRTC offers, answers and candidates to one another through the room
+// (`signal`), addressed by slot and link id. They have their own size and rate limits, and what they say
+// (network addresses among it) is never stored, logged or shown to anybody else.
 import {
   AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
-  MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
+  MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_SIGNAL_BYTES, SIGNAL_PREFIX, isLinkId, pickSignalData, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
   MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
   SEAT_HOLD_MS, START_DELAY_MS, isBodyMotion, isBodyState, isBuild, isClientId, isCrashReport, pickBodyMotion, pickBodyState, pickCrashReport,
   sanitizeNickname, spawnSlot,
 } from '../src/net/protocol';
 import type {
   BodyMotion, BodyState, ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
-  RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef,
+  RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef, SignalData,
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
 
@@ -43,6 +47,13 @@ export const MAX_PENDING_SOCKETS = 4;
 export const CONTROL_BURST = 2 * MAX_CONTROLS_PER_SECOND;
 export const CAR_STATE_BURST = MAX_CAR_STATES_PER_SECOND;
 export const HEAD_STATE_BURST = MAX_HEAD_STATES_PER_SECOND;
+/**
+ * P5 introductions, per socket: their own bucket, so that connecting to 7 others (an offer or an answer and a few
+ * candidate messages each, all at once when a full room comes back) neither closes the socket nor uses up what a
+ * crash or a ping needs. Dropped beyond it; a sustained flood closes the socket.
+ */
+export const SIGNALS_PER_SECOND = 10;
+export const SIGNAL_BURST = 80;
 /** At most one horn honk per socket this often; extra honks are dropped. */
 export const HORN_MIN_INTERVAL_MS = 300;
 /**
@@ -222,6 +233,8 @@ export interface PlayerRecord {
    * Null when not paused with a frame this run.
    */
   lastZ: number | null;
+  /** P5: link id of the page connected now (or last); absent: it makes no direct connections. */
+  link?: number;
 }
 
 export interface RoomState {
@@ -271,6 +284,8 @@ export interface SocketAttachment {
   standSeat?: SeatRef | null;
   /** Away (cleared by activity with a coalesced save). */
   away?: boolean;
+  /** P5: the page's link id (a reconnect's save may be coalesced). */
+  link?: number;
   /** Room-level: the build the room is on (a new one is a coalesced save). */
   build?: string;
   /** Room-level: the id of the last run that ended (its return to the lobby is a coalesced save). */
@@ -325,9 +340,9 @@ export function utf8Length(s: string): number {
   return n;
 }
 
-function tooBig(text: string): boolean {
-  if (text.length > MAX_CONTROL_BYTES) return true; // UTF-8 never has fewer bytes than UTF-16 units
-  return text.length * 3 > MAX_CONTROL_BYTES && utf8Length(text) > MAX_CONTROL_BYTES;
+function tooBig(text: string, limit = MAX_CONTROL_BYTES): boolean {
+  if (text.length > limit) return true; // UTF-8 never has fewer bytes than UTF-16 units
+  return text.length * 3 > limit && utf8Length(text) > limit;
 }
 
 export { sanitizeNickname };
@@ -377,7 +392,10 @@ export function parseClientMessage(text: string): ParseResult {
       const clientId = o.clientId;
       const build = o.build;
       if (nickname === null || !isClientId(clientId) || !isBuild(build)) return BAD;
-      return { ok: true, msg: { t: 'hello', v: PROTOCOL_VERSION, nickname, clientId, build } };
+      if (o.link !== undefined && !isLinkId(o.link)) return BAD;
+      const msg: ClientMessage = { t: 'hello', v: PROTOCOL_VERSION, nickname, clientId, build };
+      if (o.link !== undefined) msg.link = o.link;
+      return { ok: true, msg };
     }
     case 'ready':
       return typeof o.ready === 'boolean' ? { ok: true, msg: { t: 'ready', ready: o.ready } } : BAD;
@@ -417,6 +435,11 @@ export function parseClientMessage(text: string): ParseResult {
       if (!isIntIn(o.id, 0, MAX_TRAFFIC_ID) || !isFiniteNumber(o.runMs) || !isBodyState(o.state)) return BAD;
       return { ok: true, msg: { t: 'claim', id: o.id, runMs: o.runMs, state: pickBodyState(o.state) } };
     }
+    case 'signal': {
+      const d = pickSignalData(o.d);
+      if (d === null || !isIntIn(o.to, 0, MAX_PLAYERS - 1) || !isLinkId(o.link)) return BAD;
+      return { ok: true, msg: { t: 'signal', to: o.to, link: o.link, d } };
+    }
     default:
       return BAD;
   }
@@ -438,7 +461,7 @@ function readAttachment(a: unknown): SocketAttachment | null {
     ready: bool(o.ready), readyAt: o.readyAt === null ? null : num(o.readyAt), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
     role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat,
-    away: bool(o.away), build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
+    away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
   };
 }
 
@@ -595,6 +618,8 @@ interface Conn<S> {
   act: RateLimiter;
   /** Traffic claims (P4): dropped beyond CLAIMS_PER_SECOND; a sustained flood closes the socket. */
   claim: RateLimiter;
+  /** Introductions (P5): dropped beyond SIGNALS_PER_SECOND; a sustained flood closes the socket. */
+  sig: RateLimiter;
   /** Time of the last horn honk relayed from this socket. */
   hornAt: number;
 }
@@ -915,7 +940,7 @@ export class Room<S> {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
       ready: p.ready, readyAt: p.readyAt ?? null, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
       role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat),
-      away: p.away, build: this.state?.build ?? undefined, ended: this.endedRun,
+      away: p.away, link: p.link, build: this.state?.build ?? undefined, ended: this.endedRun,
     });
   }
 
@@ -940,6 +965,7 @@ export class Room<S> {
       head: new RateLimiter(MAX_HEAD_STATES_PER_SECOND, HEAD_STATE_BURST, this.now, true, HEAD_ABUSE_DROPS, Infinity),
       act: new RateLimiter(STATE_CHANGES_PER_SECOND, STATE_CHANGE_BURST, this.now, true, STATE_ABUSE_DROPS),
       claim: new RateLimiter(CLAIMS_PER_SECOND, CLAIM_BURST, this.now, true, CLAIM_ABUSE_DROPS),
+      sig: new RateLimiter(SIGNALS_PER_SECOND, SIGNAL_BURST, this.now),
       hornAt: -Infinity,
     };
     this.conns.push(c);
@@ -1012,6 +1038,7 @@ export class Room<S> {
     if (a.hiddenSince !== undefined) p.hiddenSince = a.hiddenSince;
     if (a.activeAt !== undefined && a.activeAt > p.activeAt) p.activeAt = a.activeAt;
     if (a.away !== undefined) p.away = a.away;
+    p.link = a.link;
     // A role change not yet saved (P3). Seats are checked against the others in finishRestore().
     if (a.role !== undefined) {
       p.role = a.role;
@@ -1188,7 +1215,28 @@ export class Room<S> {
 
   // -------------------------------------------------------------- frames
 
+  /**
+   * P5: an introduction for one other page, passed on with the sender's own slot and link id. Anything that does
+   * not fit (too long, malformed, nobody or somebody else there by now) is dropped without a word, and nothing
+   * about it is kept: no touch(), no attachment, no log.
+   */
+  private signal(c: Conn<S>, text: string): void {
+    const r = c.sig.take(this.now);
+    if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
+    if (r !== TAKE_OK || tooBig(text, MAX_SIGNAL_BYTES)) return;
+    const parsed = parseClientMessage(text);
+    if (!parsed.ok || parsed.msg.t !== 'signal') return;
+    const { to, link, d } = parsed.msg;
+    const st = this.state;
+    const from = st?.players[c.slot]?.link;
+    const target = this.slotConn[to];
+    if (st === null || from === undefined || target === null || target === c || st.players[to]?.link !== link) return;
+    this.deps.transport.send(target.sock, JSON.stringify({ t: 'signal', from: c.slot, link: from, d } satisfies { t: 'signal'; from: number; link: number; d: SignalData }));
+  }
+
   private control(c: Conn<S>, text: string): void {
+    // Introductions have limits of their own, and never take from what the other controls need.
+    if (c.slot >= 0 && text.startsWith(SIGNAL_PREFIX)) return this.signal(c, text);
     const r = c.ctl.take(this.now);
     if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
     // Beyond the rate a control is dropped, except a well-formed crash (P4): a lost one would leave the
@@ -1208,6 +1256,7 @@ export class Room<S> {
     const p = st?.players[c.slot] ?? null;
     if (st === null || p === null) return;
     const msg = parsed.msg;
+    if (msg.t === 'signal') return; // (not written with `t` first: no client of ours sends that)
     if (msg.t === 'ping') {
       this.deps.transport.send(c.sock, JSON.stringify({ t: 'pong', t1: msg.t1, t2: this.now }));
       return;
@@ -1692,6 +1741,7 @@ export class Room<S> {
     p.nickname = msg.nickname;
     p.connected = true;
     p.disconnectedAt = null;
+    p.link = msg.link;
     // A new connection says nothing about the tab yet: a hidden client re-sends pause. A paused driver
     // stays paused, with its original grace, until its car-state frames flow again.
     p.hidden = false;
@@ -2093,6 +2143,7 @@ export class Room<S> {
         id: i, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart,
         status: p.status, leader: i === leader, away: p.away,
         role: p.role, seat: p.seat === null ? null : { car: p.seat.car, seat: p.seat.seat }, hazards: this.hazards[i],
+        ...(p.link === undefined ? {} : { link: p.link }),
       });
     }
     const snap: RoomSnapshot = {

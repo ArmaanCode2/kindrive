@@ -6,7 +6,7 @@ import { decodeCarState, encodeCarState, newCarStateRecord } from '../../src/net
 import { withFaults } from '../../src/net/faults';
 import {
   BUILD_ID, CAR_STATE_BYTES, CLOSE_CODES, DRIVER_GRACE_MS, PING_BURST, PING_BURST_SPACING_MS, PING_INTERVAL_MS, PROTOCOL_VERSION,
-  SEAT_HOLD_MS, type ErrorCode, type RoomSnapshot, type ServerMessage,
+  SEAT_HOLD_MS, SIGNAL_PREFIX, type ErrorCode, type RoomSnapshot, type ServerMessage,
 } from '../../src/net/protocol';
 import type { CarStateRecord, ConnectionState, RoomConnectionOptions } from '../../src/net/contracts';
 import { FakeWebSocket, FakeWebSocketImpl } from './fakeWebSocket';
@@ -108,6 +108,21 @@ function carFrame(rec = carRecord()): ArrayBuffer {
 
 describe('RoomConnection', () => {
   beforeEach(() => FakeWebSocket.reset());
+
+  it('passes introductions on once welcomed, and sends them with `t` first (the room tells them by that)', () => {
+    const s = setup();
+    s.conn.connect();
+    const ws = FakeWebSocket.last();
+    ws.serverOpen();
+    const msg = { t: 'signal', from: 0, link: 9, d: { k: 'again', n: 1 } };
+    ws.serverJson(msg);
+    expect(s.log.messages).toEqual([]);
+    ws.serverJson({ t: 'welcome', you: 2, room: snapshot(), now: SERVER_EPOCH });
+    ws.serverJson(msg);
+    expect(s.log.messages.filter((m) => m.t === 'signal')).toEqual([msg]);
+    s.conn.sendControl({ t: 'signal', to: 0, link: 9, d: { k: 'again', n: 1 } });
+    expect(ws.sent.some((d) => typeof d === 'string' && d.startsWith(SIGNAL_PREFIX))).toBe(true);
+  });
 
   it('starts closed with no room and connects to the url with binary frames as ArrayBuffers', () => {
     const s = setup();
