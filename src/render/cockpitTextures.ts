@@ -133,7 +133,7 @@ export class DashDisplay {
     g.font = '22px system-ui, sans-serif';
     g.fillStyle = '#93a1b3';
     g.fillText(mph ? 'mph' : 'km/h', 140, 78);
-    g.fillText(`Gear ${gear}`, 16, 112);
+    g.fillText(gear < 0 ? 'Gear R' : `Gear ${gear}`, 16, 112);
     g.fillText(`${(distanceKm * k).toFixed(1)} ${mph ? 'mi' : 'km'}`, 140, 112);
     this.texture.needsUpdate = true;
   }

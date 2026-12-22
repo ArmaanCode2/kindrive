@@ -4,6 +4,7 @@
 //
 // Defaults reproduce the game's behaviour before settings existed, so a new player sees no change.
 import type { CameraMode } from '../render/cameras';
+import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 
 export type TierChoice = 'auto' | 'low' | 'mid' | 'high';
 export type ViewDistance = 'near' | 'normal' | 'far';
@@ -20,6 +21,8 @@ export interface GameSettings {
     /** Frame-rate cap in fps; 0 = the tier's target (30 on Low, 60 on Mid and High). */
     fpsCap: 0 | 30 | 60;
   };
+  /** P6: the car from the next run on, the gearbox, and the driving aids (see Assists in vehicle/handling.ts). */
+  driving: { car: CarId; gearbox: 'auto' | 'manual'; abs: boolean; traction: boolean; stability: boolean; steering: boolean };
   controls: {
     /** Multiplier on keyboard and gamepad steering, 0.5..1.5. */
     steeringSensitivity: number;
@@ -45,6 +48,7 @@ export interface GameSettings {
 
 export const DEFAULT_SETTINGS: GameSettings = {
   graphics: { tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'normal', fpsCap: 0 },
+  driving: { car: DEFAULT_CAR, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
   controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, invertLook: false },
   camera: { defaultView: 'chase', fovOffset: 0, mouseSensitivity: 1 },
   display: { units: 'kmh', showHud: true, showHints: true },
@@ -80,6 +84,7 @@ function pick<T extends string | number>(v: unknown, allowed: readonly T[], fall
 export function sanitizeSettings(raw: unknown): GameSettings {
   const r = isObj(raw) ? raw : {};
   const g = isObj(r.graphics) ? r.graphics : {};
+  const dr = isObj(r.driving) ? r.driving : {};
   const c = isObj(r.controls) ? r.controls : {};
   const cam = isObj(r.camera) ? r.camera : {};
   const d = isObj(r.display) ? r.display : {};
@@ -92,6 +97,14 @@ export function sanitizeSettings(raw: unknown): GameSettings {
       shadows: bool(g.shadows, D.graphics.shadows),
       viewDistance: pick(g.viewDistance, ['near', 'normal', 'far'] as const, D.graphics.viewDistance),
       fpsCap: pick(g.fpsCap, [0, 30, 60] as const, D.graphics.fpsCap),
+    },
+    driving: {
+      car: pick(dr.car, CAR_IDS, D.driving.car),
+      gearbox: pick(dr.gearbox, ['auto', 'manual'] as const, D.driving.gearbox),
+      abs: bool(dr.abs, D.driving.abs),
+      traction: bool(dr.traction, D.driving.traction),
+      stability: bool(dr.stability, D.driving.stability),
+      steering: bool(dr.steering, D.driving.steering),
     },
     controls: {
       steeringSensitivity: num(c.steeringSensitivity, 0.5, 1.5, D.controls.steeringSensitivity),
@@ -135,6 +148,7 @@ export class SettingsStore {
     const v = this.value;
     const merged = {
       graphics: { ...v.graphics, ...patch.graphics },
+      driving: { ...v.driving, ...patch.driving },
       controls: { ...v.controls, ...patch.controls },
       camera: { ...v.camera, ...patch.camera },
       display: { ...v.display, ...patch.display },

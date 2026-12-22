@@ -73,9 +73,12 @@ import { drawableViewport, viewportPixels } from './viewport';
 import type { WreckModel } from './wrecks';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
-const WAIT_HINT = `Press W (or the right trigger) to start · ${HINT}`;
+/** The same hint for an automatic and for a manual gearbox. */
+const withGears = (hint: string): readonly [string, string] => [hint, hint.replace('Space handbrake', 'Q/E gears · Space handbrake')];
+const HINTS = withGears(HINT);
+const WAIT_HINTS = withGears(`Press W (or the right trigger) to start · ${HINT}`);
 const PAUSE_HINT = 'Paused · Esc to resume';
-const MULTI_HINT = 'W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu';
+const MULTI_HINTS = withGears('W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu');
 const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look · R vote to restart · Esc run menu';
 const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
@@ -225,7 +228,7 @@ export class Game {
   private soloResultShown = false;
 
   private readonly roadTexture: THREE.Texture;
-  private readonly simInput: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: false };
+  private readonly simInput: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: false, shift: 0 };
   private lastFrame = 0;
   private readonly pacer: FramePacer;
   private benchmark: Benchmark | null = null;
@@ -612,7 +615,7 @@ export class Game {
     this.governor.setFpsCap(fps);
   }
 
-  /** Camera and display settings (graphics go through the four setters above). Applied at once. */
+  /** Driving, camera and display settings (graphics go through the four setters above). Applied at once. */
   applySettings(s: Readonly<GameSettings>): void {
     this.rig.fovOffset = s.camera.fovOffset;
     this.mouseSensitivity = s.camera.mouseSensitivity;
@@ -621,6 +624,13 @@ export class Game {
       this.defaultView = s.camera.defaultView;
       if (!this.benchmark) this.rig.setMode(this.defaultView);
     }
+    const d = s.driving, car = this.sim.car;
+    this.sim.chooseCar(d.car);
+    car.assists.abs = d.abs;
+    car.assists.traction = d.traction;
+    car.assists.stability = d.stability;
+    car.assists.steering = d.steering;
+    car.drivetrain.manual = d.gearbox === 'manual';
     this.units = s.display.units;
     this.hud.setDisplay(s.display.units, s.display.showHud, s.display.showHints);
     this.horn.volume = s.audio.master * s.audio.effects;
@@ -726,7 +736,9 @@ export class Game {
       si.steer = inp.steer;
       si.handbrake = inp.handbrake;
       si.analog = inp.analog;
+      if (inp.shift !== 0) si.shift = inp.shift; // kept until a step takes it: many frames run none
     } else {
+      si.shift = 0;
       si.throttle = si.brake = si.steer = 0;
       si.handbrake = si.analog = false;
     }
@@ -904,6 +916,7 @@ export class Game {
       const inCar = viewing ? watched : session ? session.you : -1;
       this.cockpit.update(this.pos, this.rot, this.rig.camera, {
         steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph',
+        gear: viewing ? 0 : sim.snapshot.gear, rpm: sim.snapshot.rpm,
         hazardLit: lit && session !== null && inCar >= 0 && session.carHazards(inCar),
       });
       this.renderer.render(this.ctx.scene, this.rig.camera);
@@ -917,6 +930,7 @@ export class Game {
     this.frameCalls = this.renderer.info.render.calls;
     this.frameTris = this.renderer.info.render.triangles;
     this.hud.update(now, this.focusSpeed, this.rig.mode, distanceKm);
+    this.hud.engine(viewing ? 0 : sim.snapshot.gear, sim.snapshot.rpm / sim.snapshot.redline);
 
     const cpuMs = performance.now() - cpuStart;
     const workMs = Math.max(cpuMs, this.gpuTimer.lastMs);
@@ -954,9 +968,10 @@ export class Game {
     if (this.governor.energySaverHint) return ENERGY_HINT;
     if (this.crash.flow.cameraOnRagdoll) return this.modeName === 'solo' ? SOLO_CRASH_HINT : MULTI_CRASH_HINT;
     if (this.pause.paused(this.modeName)) return PAUSE_HINT;
-    if (this.modeName !== 'multi' || !session) return this.pause.waiting ? WAIT_HINT : HINT;
+    const gears = this.sim.car.drivetrain.manual ? 1 : 0;
+    if (this.modeName !== 'multi' || !session) return (this.pause.waiting ? WAIT_HINTS : HINTS)[gears];
     const mode = session.viewMode;
-    return mode === 'ride' ? RIDE_HINT : mode === 'spectate' ? WATCH_HINT : MULTI_HINT;
+    return mode === 'ride' ? RIDE_HINT : mode === 'spectate' ? WATCH_HINT : MULTI_HINTS[gears];
   }
 
   /**

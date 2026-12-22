@@ -87,7 +87,7 @@ async function boot(): Promise<void> {
   renderer.setAnimationLoop((now) => game.frame(now));
 
   // Start menu (or the join flow for /r/CODE). ?solo skips the menu and drives straight away.
-  const app = new App(game, document.getElementById('ui')!);
+  const app = new App(game, document.getElementById('ui')!, store);
   app.start(params.has('solo'));
   // The settings dialog (gear, top right). On document.body: #ui is transformed, which would move a
   // fixed-position gear. Game input stops while it is open, and solo stands still.

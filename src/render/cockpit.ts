@@ -80,6 +80,8 @@ const BODY_RED = 0xc8302c;
 
 export interface CockpitState {
   steer: number; speedKmh: number; distanceKm: number; now: number;
+  /** Gear (-1 reverse) and revs of the car; 0 or left out: a friend's car, made up from its speed. */
+  gear?: number; rpm?: number;
   /** Dash display in miles (settings). */
   mph?: boolean;
   /** Hazard tell-tale lit this frame. */
@@ -309,8 +311,9 @@ export class Cockpit {
 
     const kmh = Math.abs(s.speedKmh);
     this.speedNeedle.rotation.z = -((-135 + Math.min(240, kmh) / 240 * 270) * Math.PI) / 180;
-    const gear = Math.min(6, Math.floor(kmh / 38) + 1);
-    const rpm = 0.9 + 5.2 * Math.min(1, (kmh - (gear - 1) * 38) / 38);
+    const known = !!s.gear && s.rpm !== undefined;
+    const gear = known ? s.gear! : Math.min(6, Math.floor(kmh / 38) + 1);
+    const rpm = known ? s.rpm! / 1000 : 0.9 + 5.2 * Math.min(1, (kmh - (gear - 1) * 38) / 38);
     this.revNeedle.rotation.z = -((-135 + (rpm / 8) * 270) * Math.PI) / 180;
     this.display.update(s.now, kmh, gear, s.distanceKm, s.mph ?? false);
     this.hazardLight.visible = s.hazardLit ?? false;

@@ -19,7 +19,7 @@ export class StartMenu {
   private readonly statusEl: HTMLParagraphElement;
   private readonly buttons: HTMLButtonElement[] = [];
 
-  constructor(root: HTMLElement, private readonly actions: MenuActions, nickname: string) {
+  constructor(root: HTMLElement, private readonly actions: MenuActions, nickname: string, cars: HTMLElement) {
     this.panel = el('div', 'panel menu');
     this.panel.hidden = true;
     const title = el('h1', 'menu-title', 'KinDrive');
@@ -67,7 +67,7 @@ export class StartMenu {
     this.statusEl.setAttribute('role', 'status');
     this.statusEl.hidden = true;
 
-    this.panel.append(title, tagline, nickLabel, this.homeRow, this.joinRow, this.statusEl);
+    this.panel.append(title, tagline, nickLabel, cars, this.homeRow, this.joinRow, this.statusEl);
     root.append(this.panel);
 
     for (const input of [this.nicknameInput, this.codeInput]) {

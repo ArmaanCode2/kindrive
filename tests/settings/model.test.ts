@@ -14,8 +14,8 @@ const toggles = controls.filter((c): c is ToggleSpec => c.kind === 'toggle');
 const fresh = () => new SettingsStore(null);
 
 describe('settings dialog model', () => {
-  it('has the five sections; in Audio, Master and Effects work (the horn) and Engine and Interface wait', () => {
-    expect(SECTIONS.map((s) => s.title)).toEqual(['Graphics', 'Controls', 'Camera', 'Display', 'Audio']);
+  it('has the six sections; in Audio, Master and Effects work (the horn) and Engine and Interface wait', () => {
+    expect(SECTIONS.map((s) => s.title)).toEqual(['Graphics', 'Driving', 'Controls', 'Camera', 'Display', 'Audio']);
     const audio = SECTIONS.find((s) => s.id === 'audio')!;
     const state = audio.controls.map((c) => `${c.id}:${c.kind === 'slider' && c.disabled ? 'off' : 'on'}`);
     expect(state).toEqual(['audio-master:on', 'audio-effects:on', 'audio-engine:off', 'audio-ui:off']);

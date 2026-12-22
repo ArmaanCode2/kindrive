@@ -56,7 +56,8 @@ export class LobbyScreen {
   /** The link light of each slot: one element for good, moved into every rebuilt row and changed in place. */
   private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; text: HTMLSpanElement }[] = [];
 
-  constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string) {
+  constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string,
+    private readonly cars: HTMLElement) {
     this.panel = el('div', 'panel lobby');
     this.panel.hidden = true;
     this.titleEl = el('h2', 'lobby-title');
@@ -105,7 +106,7 @@ export class LobbyScreen {
 
     this.panel.append(
       this.titleEl, this.detailEl, this.bannerEl, this.shareRow, this.countEl, this.rosterEl,
-      this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
+      cars, this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
     );
     root.append(this.panel);
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -168,6 +169,7 @@ export class LobbyScreen {
     else this.rosterEl.replaceChildren();
     const showRoles = inRoom && !!v.choices;
     this.roleSection.hidden = !showRoles;
+    this.cars.hidden = !(showRoles && v.choices?.role === 'driver');
     if (showRoles && v.choices) {
       this.roleTitle.textContent = 'Your seat';
       renderRolePicker(this.roleEl, v.choices, this.actions, false);

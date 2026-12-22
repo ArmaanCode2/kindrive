@@ -45,6 +45,41 @@ body {
   color: #93a1b3;
 }
 
+.hud-engine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 4px;
+}
+
+.hud-engine[hidden] {
+  display: none;
+}
+
+.hud-engine b {
+  min-width: 12px;
+  font-size: 15px;
+}
+
+.hud-engine > i {
+  flex: 1;
+  height: 5px;
+  border-radius: 3px;
+  background: #2a323d;
+  overflow: hidden;
+}
+
+.hud-engine i i {
+  display: block;
+  height: 100%;
+  background: #7fd6ff;
+  transform-origin: left;
+}
+
+.hud-engine i i.red {
+  background: #ff5a3c;
+}
+
 .hud-info {
   color: #93a1b3;
   font-size: 12px;
@@ -492,6 +527,16 @@ body {
 
 .role-section {
   margin-bottom: 14px;
+}
+
+.car-picker {
+  margin-bottom: 12px;
+}
+
+.car-picker .btn {
+  padding-left: 4px;
+  padding-right: 4px;
+  white-space: nowrap;
 }
 
 .role-title {

@@ -12,6 +12,8 @@ import { BUILD_ID, ROOM_LINK_PREFIX, type PlayerRole, type RoomSnapshot, type Ru
 import { getClientId, loadNickname, roomCodeFromPath, roomLink, saveNickname, wsUrl, type KeyValueStore } from '../ui/identity';
 import { LobbyScreen } from '../ui/lobbyScreen';
 import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, type LobbyState, type LobbyView } from '../ui/lobbyState';
+import type { SettingsStore } from './settings';
+import { carPicker } from '../ui/carPicker';
 import { StartMenu } from '../ui/menu';
 import { PausePanel } from '../ui/pausePanel';
 import { ResultsPanel } from '../ui/resultsPanel';
@@ -52,13 +54,13 @@ export class App {
   private readonly tab = storage('session');
   private nickname: string;
 
-  constructor(private readonly game: Game, uiRoot: HTMLElement) {
+  constructor(private readonly game: Game, uiRoot: HTMLElement, store: SettingsStore) {
     this.nickname = loadNickname(this.local);
     this.menu = new StartMenu(uiRoot, {
       solo: () => this.solo(),
       create: (nickname) => void this.create(nickname),
       join: (code, nickname) => this.join(code, nickname),
-    }, this.nickname);
+    }, this.nickname, carPicker(store));
     this.lobby = new LobbyScreen(uiRoot, {
       toggleReady: () => this.session?.toggleReady(),
       removePlayer: (id) => this.session?.removePlayer(id),
@@ -66,7 +68,7 @@ export class App {
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
-    }, (code) => roomLink(location.origin, code));
+    }, (code) => roomLink(location.origin, code), carPicker(store));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),
       leaveCar: () => this.session?.leaveCar(),

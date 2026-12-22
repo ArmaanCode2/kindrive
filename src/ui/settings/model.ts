@@ -4,6 +4,7 @@
 // Sliders work in whole "slider units" (percent, or degrees) so the browser's step snapping never
 // meets floating-point fractions; scale converts to the stored value (0.85 <-> 85).
 import type { GameSettings, SettingsPatch } from '../../game/settings';
+import { CAR_IDS, CARS } from '../../vehicle/cars';
 
 type S = Readonly<GameSettings>;
 
@@ -55,7 +56,7 @@ export interface KeyListSpec {
 export type ControlSpec = SliderSpec | ChoiceSpec | ToggleSpec | KeyListSpec;
 
 export interface SectionSpec {
-  id: 'graphics' | 'controls' | 'camera' | 'display' | 'audio';
+  id: 'graphics' | 'driving' | 'controls' | 'camera' | 'display' | 'audio';
   title: string;
   /** Shown above the controls (says why some of them are disabled). */
   note?: string;
@@ -135,6 +136,51 @@ export const SECTIONS: readonly SectionSpec[] = [
     ],
   },
   {
+    id: 'driving',
+    title: 'Driving',
+    note: 'With every aid on, the car forgives mistakes. Switch them off one by one for more control and more risk.',
+    controls: [
+      {
+        kind: 'choice', id: 'car', label: 'Your car',
+        hint: 'From the next run on. The hatchback is calm, the sports car quick and nervous.',
+        options: CAR_IDS.map((id) => ({ value: id, label: CARS[id].label })),
+        get: (s) => s.driving.car,
+        patch: (v) => ({ driving: { car: v as GameSettings['driving']['car'] } }),
+      },
+      {
+        kind: 'choice', id: 'gearbox', label: 'Gearbox',
+        hint: 'Manual: E or RB shifts up, Q or LB shifts down.',
+        options: [{ value: 'auto', label: 'Automatic' }, { value: 'manual', label: 'Manual' }],
+        get: (s) => s.driving.gearbox,
+        patch: (v) => ({ driving: { gearbox: v as GameSettings['driving']['gearbox'] } }),
+      },
+      {
+        kind: 'toggle', id: 'aid-steering', label: 'Steering help',
+        hint: 'Turns the wheels only as far as the tyres can use, and steers against a slide.',
+        get: (s) => s.driving.steering,
+        patch: (on) => ({ driving: { steering: on } }),
+      },
+      {
+        kind: 'toggle', id: 'aid-stability', label: 'Stability control',
+        hint: 'Holds the car back when it starts to spin.',
+        get: (s) => s.driving.stability,
+        patch: (on) => ({ driving: { stability: on } }),
+      },
+      {
+        kind: 'toggle', id: 'aid-traction', label: 'Traction control',
+        hint: 'Keeps the engine from spinning the wheels.',
+        get: (s) => s.driving.traction,
+        patch: (on) => ({ driving: { traction: on } }),
+      },
+      {
+        kind: 'toggle', id: 'aid-abs', label: 'ABS',
+        hint: 'Keeps the wheels from locking under full braking, so you can still steer.',
+        get: (s) => s.driving.abs,
+        patch: (on) => ({ driving: { abs: on } }),
+      },
+    ],
+  },
+  {
     id: 'controls',
     title: 'Controls',
     controls: [
@@ -164,6 +210,7 @@ export const SECTIONS: readonly SectionSpec[] = [
               { keys: ['S', 'Down'], action: 'Brake, reverse when stopped' },
               { keys: ['A', 'D', 'Left', 'Right'], action: 'Steer' },
               { keys: ['Space'], action: 'Handbrake' },
+              { keys: ['Q', 'E'], action: 'Shift down or up (manual gearbox)' },
               { keys: ['C'], action: 'Change camera' },
               { keys: ['R'], action: 'Restart (solo) or vote to restart (room)' },
               { keys: ['Right mouse'], action: 'Hold to look around' },
@@ -182,6 +229,7 @@ export const SECTIONS: readonly SectionSpec[] = [
               { keys: ['RT'], action: 'Accelerate' },
               { keys: ['LT'], action: 'Brake, reverse when stopped' },
               { keys: ['A'], action: 'Handbrake' },
+              { keys: ['LB', 'RB'], action: 'Shift down or up (manual gearbox)' },
               { keys: ['Y'], action: 'Change camera' },
               { keys: ['Back'], action: 'Restart' },
               { keys: ['Right stick'], action: 'Look around' },

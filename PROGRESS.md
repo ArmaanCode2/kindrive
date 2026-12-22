@@ -2,13 +2,13 @@
 
 ## Status
 Resuming? Read the armaan-think skill's references/phase.md first, then this block.
-- Updated: 2026-12-22, steps 1-3 done, step 4 started
+- Updated: 2026-12-22, steps 1-5 done
 - Asked for: look at the Phase 6 plan, improve it, then build Phase 6 safely
 - Plan: temp/kindrive-plan.md section P6 (7 steps, targets, what must not break)
-- Done: step 1 (measuring tool `npx vitest run --config temp/tools/p6car.config.ts`, CAR=..., ASSISTS=0; numbers of the old car in the plan); steps 2-3 (tyre.ts, drivetrain.ts, cars.ts, playerCar.ts, handling.ts: three cars, four assists)
-- Next: step 4: 7 bots with LINKS=1 and LINKS=0 on the new car (local servers needed), then step 5 (settings, gear keys, HUD, cockpit)
+- Done: step 1 (measuring tool `npx vitest run --config temp/tools/p6car.config.ts`, CAR=..., ASSISTS=0; numbers of the old car in the plan); steps 2-3 (tyre.ts, drivetrain.ts, cars.ts, playerCar.ts, handling.ts: three cars, four assists); step 4 (reload, pause, restart, wrecks, bots); step 5 (settings section Driving, car row in menu and lobby, Q/E and LB/RB, gear and revs in HUD and cockpit; `node temp/tools/p6check.mjs`)
+- Next: step 6, ragdolls (body tension, falling, sliding, closed joints), then step 7
 - Code: branch main, one commit per step; the owner pushes
-- Last checks: suite 1789 tests ok (steps 2-4 without the real bot run), typecheck ok. Old car -> new sedan: 0-100 5.1 -> 6.0 s, top 187 -> 216 km/h, 100-0 32.3 -> 34.0 m, one lane sideways at 130 km/h 0.82 -> 0.90 s, cost per step 7 -> 7 microseconds. Phase 5 is live (build 1d449cc254, Cloudflare version 43d5c810-8a1b-445d-8a43-82596d1b4f8f)
+- Last checks: 7 bots on the new car: LINKS=1 PASS (83 checks), LINKS=0 all 76 checks ok but one frame of 1.11 m for the 15 fps bot on a faulty connection (limit 1 m; the known weak spot since Phase 4); an earlier LINKS=1 run stalled 0.4 s because a typecheck ran beside it. Brave: menu, settings, gears, cockpit, lobby ok, no console errors. Old car -> new sedan: 0-100 5.1 -> 6.0 s, top 187 -> 216 km/h, 100-0 32.3 -> 34.5 m, one lane sideways at 130 km/h 0.82 -> 0.90 s, cost per step 7 -> 7 microseconds. Phase 5 is live (build 1d449cc254, Cloudflare version 43d5c810-8a1b-445d-8a43-82596d1b4f8f)
 - Subagents running: none
 - Rules that stay: never push; deploy only when the owner approves it (not asked yet for this phase); max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses; check the PC's load before a bot run
 - Open from Phase 5: the test with friends on other networks (lights, `[links]` console lines), Firefox, Safari, the weak laptop

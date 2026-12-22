@@ -10,6 +10,11 @@ export class Hud {
   private readonly speedEl: HTMLDivElement;
   private readonly unitEl: HTMLElement;
   private readonly infoEl: HTMLDivElement;
+  private readonly engineEl: HTMLDivElement;
+  private readonly gearEl: HTMLElement;
+  private readonly revsEl: HTMLElement;
+  private gear = 1;
+  private revs = -1;
   private readonly hintEl: HTMLDivElement;
   private lastUpdate = 0;
   private units: SpeedUnits = 'kmh';
@@ -20,6 +25,7 @@ export class Hud {
     root.innerHTML = `
       <div class="hud-panel">
         <div class="hud-speed"><span>0</span><small>km/h</small></div>
+        <div class="hud-engine"><b>1</b><i><i></i></i></div>
         <div class="hud-info"></div>
       </div>
       <div class="hud-hint"></div>`;
@@ -28,6 +34,9 @@ export class Hud {
     this.unitEl = root.querySelector<HTMLElement>('.hud-speed small')!;
     this.infoEl = root.querySelector<HTMLDivElement>('.hud-info')!;
     this.hintEl = root.querySelector<HTMLDivElement>('.hud-hint')!;
+    this.engineEl = root.querySelector<HTMLDivElement>('.hud-engine')!;
+    this.gearEl = root.querySelector<HTMLElement>('.hud-engine b')!;
+    this.revsEl = root.querySelector<HTMLElement>('.hud-engine i i')!;
   }
 
   update(now: number, speedMs: number, mode: string, distanceKm: number): void {
@@ -36,6 +45,23 @@ export class Hud {
     const k = this.units === 'mph' ? MPH : 1;
     this.speedEl.textContent = String(Math.round(Math.abs(speedMs) * 3.6 * k));
     this.infoEl.textContent = `${MODE_LABEL[mode] ?? mode} · ${(distanceKm * k).toFixed(1)} ${this.units === 'mph' ? 'mi' : 'km'}`;
+  }
+
+  /**
+   * Gear and revs of your own car, every frame (only a transform moves, so no layout). `gear`: -1 reverse, 0 not your
+   * car (hidden); `revs`: 1 = the redline.
+   */
+  engine(gear: number, revs: number): void {
+    if (gear !== this.gear) {
+      this.gear = gear;
+      this.engineEl.hidden = gear === 0;
+      this.gearEl.textContent = gear < 0 ? 'R' : String(gear);
+    }
+    const r = Math.round(Math.min(1, Math.max(0, revs)) * 100);
+    if (gear === 0 || r === this.revs) return;
+    if (r >= 92 !== this.revs >= 92) this.revsEl.className = r >= 92 ? 'red' : '';
+    this.revs = r;
+    this.revsEl.style.transform = `scaleX(${r / 100})`;
   }
 
   /** Display settings. Takes effect at the next update. */

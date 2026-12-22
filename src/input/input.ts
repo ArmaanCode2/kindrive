@@ -1,8 +1,8 @@
 // Keyboard, mouse (free-look) and gamepad (standard mapping) folded into one per-frame input.
 //
 // Keyboard: W/Up throttle, S/Down brake (reverse when stopped), A/D or Left/Right steer,
-// Space handbrake, C camera, R restart run, F3 performance overlay, hold right mouse to look around.
-// Gamepad: left stick steer, RT throttle, LT brake, A handbrake, Y camera, Back restart, right stick look.
+// Space handbrake, Q/E shift down/up (manual gearbox), C camera, R restart run, F3 performance overlay, hold right mouse to look around.
+// Gamepad: left stick steer, RT throttle, LT brake, A handbrake, LB/RB shift down/up, Y camera, Back restart, right stick look.
 //
 // Player settings (setControls): steering sensitivity (keyboard wheel speed and stick response curve,
 // see steering.ts) and the stick dead zone. Mouse sensitivity and invert-look are applied by the
@@ -19,6 +19,8 @@ export interface FrameInput {
   lookX: number;
   lookY: number;
   looking: boolean;
+  /** Manual gearbox: +1 or -1 on the frame of the press, else 0. */
+  shift: number;
   cameraNext: boolean;
   restart: boolean;
   togglePerf: boolean;
@@ -41,9 +43,11 @@ const DEFAULT_DEADZONE = 0.12;
 const PAD_LOOK_RATE = 3;
 /** Longest frame the stick look counts, seconds (a stall must not whip the camera round). */
 const MAX_LOOK_SECONDS = 0.1;
-/** Standard-mapping buttons with press edges: Y = camera, Back = restart. */
+/** Standard-mapping buttons with press edges: Y = camera, Back = restart, LB and RB = gears. */
 const PAD_CAMERA = 3;
 const PAD_RESTART = 8;
+const PAD_DOWN = 4;
+const PAD_UP = 5;
 const PREVENT_DEFAULT = new Set(['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'F3', 'F4']);
 /** Keys pressed with focus in one of these belong to the page (Space clicks a focused button). */
 const INTERACTIVE = 'button, input, select, textarea, a, [role="dialog"], .panel';
@@ -94,7 +98,7 @@ export class InputManager {
   private blocked = false;
   /** Returned by every poll() (no per-frame allocation): read it before the next poll. */
   private readonly out: FrameInput = {
-    throttle: 0, brake: 0, steer: 0, handbrake: false, lookX: 0, lookY: 0, looking: false,
+    throttle: 0, brake: 0, steer: 0, handbrake: false, lookX: 0, lookY: 0, looking: false, shift: 0,
     cameraNext: false, restart: false, togglePerf: false, cycleTier: false, analog: false,
   };
 
@@ -159,7 +163,7 @@ export class InputManager {
     const pressed = this.pressed;
     const pad = standardPad();
     if (this.blocked) {
-      out.throttle = out.brake = out.steer = out.lookX = out.lookY = 0;
+      out.throttle = out.brake = out.steer = out.lookX = out.lookY = out.shift = 0;
       out.handbrake = out.looking = out.cameraNext = out.restart = out.togglePerf = out.cycleTier = out.analog = false;
       pressed.clear();
       this.mouseDX = this.mouseDY = 0;
@@ -167,6 +171,8 @@ export class InputManager {
       if (pad) {
         this.padEdge(pad, PAD_CAMERA);
         this.padEdge(pad, PAD_RESTART);
+        this.padEdge(pad, PAD_DOWN);
+        this.padEdge(pad, PAD_UP);
       }
       return out;
     }
@@ -178,6 +184,7 @@ export class InputManager {
     out.lookX = this.mouseDX * 0.004;
     out.lookY = this.mouseDY * 0.004;
     out.looking = this.mouseLook;
+    out.shift = (pressed.has('KeyE') ? 1 : 0) - (pressed.has('KeyQ') ? 1 : 0);
     out.cameraNext = pressed.has('KeyC');
     out.restart = pressed.has('KeyR');
     out.togglePerf = pressed.has('F3');
@@ -212,6 +219,8 @@ export class InputManager {
       // Evaluate both edges (each updates its button's history).
       const camera = this.padEdge(pad, PAD_CAMERA);
       const restart = this.padEdge(pad, PAD_RESTART);
+      const up = this.padEdge(pad, PAD_UP), down = this.padEdge(pad, PAD_DOWN);
+      if (up !== down) out.shift = up ? 1 : -1;
       out.cameraNext ||= camera;
       out.restart ||= restart;
     }
