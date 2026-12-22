@@ -379,7 +379,7 @@ export class Game {
     this.decals = new WindshieldDecals(this.ctx.scene, MAX_PLAYERS);
     this.shards = new GlassShards(this.ctx.scene, trafficMaterial);
     this.trafficView.setDetail(this.tier.carDetail);
-    this.ghosts = new GhostWreckView(this.ctx.scene, GHOST_SLOTS_PER_KIND);
+    this.ghosts = new GhostWreckView(this.ctx.scene, GHOST_SLOTS_PER_KIND, this.fadedMaterial);
     this.applyCrashTier();
 
     this.rig = new CameraRig(1, this.tier.drawDistance + 60);

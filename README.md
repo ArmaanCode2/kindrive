@@ -16,7 +16,7 @@ The game is being built in phases. Each phase ends with something you can play.
 | 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Done |
 | 5 | Direct connections between players, for the lowest lag | Done |
 | 6 | Realistic driving physics, three cars, driving aids, and better ragdolls | Done |
-| 7 | Graphics and weather: rain, fog, night, wet roads | Planned |
+| 7 | Graphics and weather: day and night, rain, storms, fog, wet roads, real car models, a landscape | Done |
 | 8 | Sound, launch, and opening the game to strangers | Planned |
 
 ## Run it on your computer
@@ -61,7 +61,7 @@ There are three cameras: cockpit, close chase and wide chase.
 
 ## Cars and driving aids
 
-Pick your car in the start menu, in the lobby or in the settings (gear button, **Driving**). A new choice counts from the next run. All three look the same for now.
+Pick your car in the start menu, in the lobby or in the settings (gear button, **Driving**). A new choice counts from the next run. Friends see which car you drive.
 
 | Car | 0-100 km/h | Top speed | 100-0 km/h | Character |
 |---|---|---|---|---|
@@ -82,6 +82,30 @@ The gearbox is automatic unless you switch it to manual. Four driving aids are o
 
 With the aids off, a fast lane change can spin the car.
 
+## Weather and time of day
+
+Every run has its own weather and time of day. By default both are random: the weather changes every few minutes and the clock runs on, 20 minutes for every minute you drive. In the start menu you can pick both for solo runs; in a room the leader picks them in the lobby, and everyone gets the same.
+
+| Weather | What changes |
+|---|---|
+| Clear, cloudy | Light and shadows only |
+| Rain, thunderstorm | The road gets wet: up to a quarter less grip, so brake earlier. Spray, wipers, and lightning in a storm |
+| Fog | You see about a third as far |
+
+At night the street lamps and all headlights are on. Rain and fog switch the headlights on by day too.
+
+## Graphics settings
+
+Open the settings (gear button, **Graphics**). **Auto** checks your graphics card for a few seconds at the start and picks a level that also holds in a thunderstorm at night.
+
+| Quality | For | Frame rate | What it draws |
+|---|---|---|---|
+| Low | Laptops without a graphics card | 30 fps at 720 lines | Weather, lights and wet roads in a simple form, no shadows |
+| Mid | Most PCs | 60 fps at up to 1080 lines | Shadows, glow, smooth edges, lights mirrored in wet roads |
+| High | A PC with a graphics card | 60 fps, or your screen's rate, at up to 1440 lines | Everything: cars and trees mirrored in wet roads, the farthest view, the most rain and trees |
+
+You can also change the level with F4 while driving, and the choice is remembered. Reflections, glow, smooth edges, shadows, the amount of rain and the view distance have their own switches. The game also lowers its resolution by itself before it gets slow.
+
 ## How a multiplayer run works
 
 - A room holds up to 8 players. Anyone with the 6-character code or the link can join. A ninth player sees "This lobby is full".
@@ -99,25 +123,15 @@ With the aids off, a fast lane change can spin the car.
 - When no car is left on the road, everyone sees the same results: distance, time, and whether each driver crashed or left the car.
 - Everyone in a room must run the same version of the game. If a player's version differs from the room's, they see a message telling them to reload. After an update, the room moves to the new version as soon as nobody with the old one is connected.
 
-## Graphics quality
+## URL options for testing
 
-The game measures your machine when it starts and picks one of three tiers. You can change it with F4, and the choice is remembered.
-
-| Tier | Target | Internal resolution | Meant for |
-|---|---|---|---|
-| Low | 30 fps | 720 rows | Intel UHD 620 class graphics |
-| Mid | 60 fps | 1080 rows | Intel Iris Xe class |
-| High | 60 fps | 1440 rows | Dedicated graphics cards |
-
-If the frame rate drops below the target, the game lowers the internal resolution first and the tier second.
-
-Useful URL options for testing:
 
 | Option | Effect |
 |---|---|
 | `?solo` | Skip the menu and drive alone |
 | `?tier=low`, `?tier=mid`, `?tier=high` | Force a quality tier |
 | `?traffic=dense` | The heaviest traffic the game produces |
+| `?sky=storm-night` | Weather and time of day, solo only: `clear`, `cloudy`, `rain`, `storm`, `fog` with `morning`, `day`, `evening`, `night` |
 | `?internal=720` | Force the internal resolution in rows |
 
 Options can be combined, for example `?solo&tier=low&traffic=dense`.
@@ -176,6 +190,8 @@ On the free plan, going over a daily limit does not cost money. Extra requests f
 
 - **Driving.** Each player's own car is simulated in their browser with the Rapier physics engine at a fixed 60 steps a second. The renderer, three.js, only reads a plain snapshot of the simulation, never the physics objects. Rapier carries the car on its suspension; the forces of the tyres, the engine, the gearbox and the brakes are the game's own. Each tyre has a limit that braking and steering share, and it grips less once it slides.
 - **Traffic.** Traffic is not sent over the network. Every car's position is a function of the run's seed and the time since the run started, so every player computes the same traffic. Only the cars near you get physics bodies.
+- **Weather.** Rain, fog, lightning and the time of day are a function of the run's seed and time as well, so nothing is sent and everyone gets the same storm.
+- **Light.** Street lamps are a formula in the shaders and not light objects, so a road full of them costs no more than one. Every shader a drive can need is compiled while the game loads.
 - **Shared clock.** Each player's clock is synced to the server's clock, NTP-style, so everyone's run time matches.
 - **Direct connections.** The room server introduces the players' browsers to each other, then they connect directly with WebRTC. Two free public STUN servers (Cloudflare and Google) help them find a way through home routers. There is no paid relay (TURN): two players who cannot connect directly use the room server for each other, and everyone else stays direct.
 - **Other players' cars.** Each player sends their car's position 20 times a second in a 38-byte message, straight to every player they have a direct connection to. The room server gets a copy, passes it on to everyone, and judges the run by it. Whichever copy arrives first counts, so players without a direct connection still see every car. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
@@ -208,9 +224,10 @@ src/
   traffic/    traffic schedule and traffic physics
   ui/         menu, lobby, in-run display
   vehicle/    the player's car and its handling
-  world/      the road, terrain and collision streaming
+  world/      the road, terrain, weather, landmarks and collision streaming
 server/       room server: Worker and Durable Object (room.ts holds the rules)
-tools/        headless bots and the bot scenario
+tools/        headless bots and the bot scenario; models/ turns the car models into game data
+assets-src/   the original car models and where they come from
 tests/        unit tests (vitest)
 temp/         the project plan, research notes and browser-check scripts
 ```
@@ -226,3 +243,7 @@ temp/         the project plan, research notes and browser-check scripts
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Credits
+
+The car models come from the "Free Low Poly Vehicles Pack" by Rgsdev (CC0, https://opengameart.org/content/free-low-poly-vehicles-pack), reworked for the game (`assets-src/cars/SOURCE.md`). Everything else in the picture, from the sky to the trees, is made by the game's own code.

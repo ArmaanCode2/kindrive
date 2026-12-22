@@ -53,9 +53,19 @@ describe('conditionsAt', () => {
   it('keeps a picked weather and time for the whole run, whatever the seed', () => {
     for (const weather of WEATHERS) for (const time of DAY_TIMES) {
       const a = at(1, 0, { weather, time });
-      expect(at(99, 1234, { weather, time })).toEqual({ ...a, flash: expect.any(Number) });
+      expect(at(99, 1234, { weather, time })).toEqual({ ...a, flash: expect.any(Number), strike: expect.any(Number) });
     }
     expect(at(1, 0, { weather: 'rain', time: 'random' }).rain).toBeGreaterThan(0.3);
+  });
+
+  it('shows one and the same bolt for the whole flash, and different ones in a storm', () => {
+    const seen = new Set<number>(); let before = { flash: 0, strike: -1 };
+    for (let t = 0; t < 300; t += 1 / 60) {
+      const c = at(5, t, { weather: 'storm', time: 'night' });
+      if (c.flash > 0) { seen.add(c.strike); if (before.flash > 0 && before.strike !== c.strike) throw new Error(`the bolt jumped at ${t}`); }
+      before = c;
+    }
+    expect(seen.size).toBeGreaterThan(10); for (const s of seen) { expect(s).toBeGreaterThanOrEqual(0); expect(s).toBeLessThan(1); }
   });
 
   it('leaves the road wet for a while after the rain', () => {

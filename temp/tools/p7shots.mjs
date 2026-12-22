@@ -1,4 +1,5 @@
 // Phase 7: one sheet of pictures, sky by sky and view by view, to look at a change in all its lights at once.
+// Runs without a window; SHOW=1 shows it.
 // Usage: node temp/tools/p7shots.mjs [name]; TIER=high SKIES=clear-day,rain-night VIEWS=chase,cockpit T=6 (s of driving) GPU=nvidia|amd EVAL='js' BIG=1 (single files)
 import { pathToFileURL } from 'node:url';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -6,7 +7,7 @@ const local = process.env.LOCALAPPDATA, name = process.argv[2] ?? 'now', out = '
 const base = process.env.BASE ?? 'http://127.0.0.1:5173', tier = process.env.TIER ?? 'high', amd = process.env.GPU === 'amd';
 const skies = (process.env.SKIES ?? 'clear-day,clear-evening,cloudy-morning,rain-day,storm-night,clear-night,fog-day,fog-night').split(','), views = (process.env.VIEWS ?? 'chase,cockpit').split(',');
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
-const browser = await chromium.launch({ executablePath: amd ? process.env.BRAVE_AMD : local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: false, args: ['--use-angle=d3d11', ...(amd ? ['--force_low_power_gpu'] : []), '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+const browser = await chromium.launch({ executablePath: amd ? process.env.BRAVE_AMD : local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: process.env.SHOW !== '1', args: ['--use-angle=d3d11', ...(amd ? ['--force_low_power_gpu'] : []), '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
 const errors = new Set();
 try {
   const [w, h] = (process.env.SIZE ?? '1600x900').split('x').map(Number);

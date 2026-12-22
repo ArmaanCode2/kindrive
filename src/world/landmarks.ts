@@ -109,6 +109,7 @@ export class Landmarks {
       mesh.visible = false;
       mesh.userData.warm = true;
       mesh.layers.set(layer);
+      mesh.castShadow = m === prop; // a bridge without a shadow on the road would float
       list.push(mesh);
       scene.add(mesh);
     };

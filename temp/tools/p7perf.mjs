@@ -14,7 +14,7 @@ const gpus = (process.env.GPUS ?? 'nvidia,amd').split(','), tiers = (process.env
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
 const rows = [], uncapped = process.env.UNCAPPED === '1';
 for (const gpu of gpus) {
-  const browser = await chromium.launch({ executablePath: gpu === 'amd' ? process.env.BRAVE_AMD : local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: false,
+  const browser = await chromium.launch({ executablePath: gpu === 'amd' ? process.env.BRAVE_AMD : local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: process.env.SHOW !== '1',
     args: ['--use-angle=d3d11', gpu === 'amd' ? '--force_low_power_gpu' : '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--start-maximized',
       '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', ...(uncapped ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [])] });
   try {

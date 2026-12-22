@@ -1,11 +1,12 @@
 // Phase 7 in Brave, two players in a room: the menu, settings and lobby with the weather choice, and whether both browsers show the same
+// Runs without a window; SHOW=1 shows it.
 // sky, wetness and the right car for each other. Usage: node temp/tools/p7room.mjs [baseUrl] [outDir]; SKY=storm-night
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.argv[2] ?? 'http://127.0.0.1:5173', out = process.argv[3] ?? 'temp/tools/out/p7/room'; mkdirSync(out, { recursive: true });
 const [weather, time] = (process.env.SKY ?? 'storm-night').split('-');
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
-const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: false, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: process.env.SHOW !== '1', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
 const errors = []; let bad = 0;
 const ok = (name, yes, extra = '') => { if (!yes) bad++; console.log(`${yes ? 'ok  ' : 'BAD '} ${name}${extra ? ': ' + extra : ''}`); };
 const page = async (name, w, h) => { const p = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage(); p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`)); p.on('console', (e) => { if (e.type() === 'error') errors.push(`${name}: ${e.text()}`); }); return p; };

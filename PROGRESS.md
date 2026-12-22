@@ -2,13 +2,14 @@
 
 ## Status
 Resuming? Read the armaan-think skill's references/phase.md first, then this block.
-- Updated: 2026-12-22, 7A done, 7B step 1 done
+- Updated: 2026-12-22, 7A and 7B built, first round of improvements done, review running
 - Asked for: start and complete Phase 7, first 7A, then 7B; settings that run on a normal PC and a High that is smooth in multiplayer on a PC with a graphics card; after building, look at other three.js games and improve in rounds
 - Plan: temp/kindrive-plan.md section P7 (steps, budgets, what must not break)
 - Done 7A: picture pipeline (HDR, glow, anti-aliasing), weather and time of day in the run record (protocol 6), light and sky, rain, spray, wet road with a mirror, skid marks, smoke, brake lights, drops and wipers, settings, start-up check in the hardest weather
 - Done 7B step 1: car models (tools/models/bakeCars.mjs, src/render/carBuild.ts, carModel.ts)
-- Next: 7B step 2 cockpit (bonnet in the car's colour, screen, dash), step 3 roadside; then rounds against other three.js games; then the exit check, one review, one recheck, README, one deploy
-- Tools: temp/tools/p7perf.mjs (speed), p7shots.mjs (sheet of skies and views), p7car.mjs (player cars from all sides), p7warm.mjs (nothing compiled mid-drive), p7room.mjs (two browsers, same sky and cars)
+- Done 7B step 2 (cockpit), step 3 (hills, woods, posts, bridges, signs), round 1 (lightning bolts, soft shadows under cars, horizon)
+- Next: speed with 7 bots (p7crowd.mjs) and per level once the PC is quiet, bots with and without links, fixes from the review, one recheck, full suite, build, one deploy, live check, report
+- Tools: temp/tools/p7perf.mjs (speed), p7shots.mjs (sheet of skies and views), p7car.mjs (player cars from all sides), p7warm.mjs (nothing compiled mid-drive), p7room.mjs (two browsers, same sky and cars), p7crowd.mjs (one browser and 7 bots). The picture tools run without a window; SHOW=1 shows them
 - Measured in a storm at night, dense traffic, p90 of the GPU (chase / cockpit): AMD Low 1.6 / 4.1 ms, AMD Mid 6.2 / 10.9 (limit 11), RTX High 2.4 / 3.7 (limit 9)
 - Code: branch main, one commit per step; the owner pushes
 - Last checks: suite 1960 tests, typecheck, p7warm, p7room, 7 bots with links (83 checks) on 5108bee

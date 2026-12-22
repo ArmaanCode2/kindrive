@@ -1,10 +1,11 @@
 // Phase 7: nothing may be compiled during a drive. Starts dry by day, then goes through every weather and hour, both views, skids, a
+// Runs without a window; SHOW=1 shows it.
 // lower render scale and a crash, and compares the number of shader programs with the one after loading. Also the longest frame per step.
 // Usage: node temp/tools/p7warm.mjs; TIERS=low,mid,high GPU=nvidia|amd
 import { pathToFileURL } from 'node:url';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', amd = process.env.GPU === 'amd';
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
-const browser = await chromium.launch({ executablePath: amd ? process.env.BRAVE_AMD : local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: false, args: ['--use-angle=d3d11', ...(amd ? ['--force_low_power_gpu'] : []), '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+const browser = await chromium.launch({ executablePath: amd ? process.env.BRAVE_AMD : local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: process.env.SHOW !== '1', args: ['--use-angle=d3d11', ...(amd ? ['--force_low_power_gpu'] : []), '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
 let bad = 0;
 try {
   for (const tier of (process.env.TIERS ?? 'low,mid,high').split(',')) {
