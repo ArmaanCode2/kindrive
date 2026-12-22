@@ -74,11 +74,11 @@ export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<C
   const fog = scene.fog as THREE.Fog;
   fog.near = drawDistance * l.fogNear;
   fog.far = drawDistance * l.fogFar;
-  setFogColor(fog, l.fog[0], l.fog[1], l.fog[2], hdr);
+  setFogColor(fog, l.haze[0], l.haze[1], l.haze[2], hdr);
   // What the rear-view mirror sees above the road (it does not draw the dome).
   (scene.background as THREE.Color).setRGB(l.skyLow[0], l.skyLow[1], l.skyLow[2], THREE.LinearSRGBColorSpace);
   ctx.renderer.toneMappingExposure = l.exposure;
-  ctx.sky.update(c.cloud, l.stars, c.fog);
+  ctx.sky.update(c.cloud, l.stars, c.fog, c.flash, c.strike);
 }
 
 export function applyTierToScene(ctx: RenderContext, tier: Tier): void {

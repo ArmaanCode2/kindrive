@@ -1,6 +1,6 @@
 // Draws all traffic with one InstancedMesh per (look, level of detail): about a dozen draw calls
-// for 100+ cars. Per-instance colour tints the paint. On the Low tier, soft "blob" shadow quads
-// replace shadow maps (one more draw call for every car).
+// for 100+ cars. Per-instance colour tints the paint. A soft "blob" lies under every car (one more draw call for all):
+// on Low instead of shadow maps, on Mid and High the dark that keeps a car on the ground without sun.
 import * as THREE from 'three';
 import { LOOKS, lookOf, trafficCar } from '../render/carModel';
 import { MODELS } from './conveyor';
@@ -52,10 +52,14 @@ export class TrafficRenderer {
     return this.meshes.flat();
   }
 
-  /** Shadow maps on: traffic casts real shadows and blobs hide. Off: blobs only. */
+  /** How dark the soft shadow under every car is, 0..1. */
+  setGrounding(k: number): void {
+    (this.blobs.material as THREE.MeshBasicMaterial).opacity = k;
+  }
+
+  /** Shadow maps on: traffic casts real shadows too. */
   setShadows(shadows: boolean): void {
     for (const lods of this.meshes) lods[0].castShadow = shadows; // the far ones are outside the shadow map
-    this.blobs.visible = !shadows;
   }
 
   setDetail(metres: number): void {

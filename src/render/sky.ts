@@ -12,8 +12,8 @@ void main() {
 }`;
 
 const FRAGMENT = /* glsl */`
-uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir;
-uniform float kdDisc, kdTime, uCloud, uStars, uHaze;
+uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdHaze, kdSun, kdSunDir;
+uniform float kdDisc, kdTime, uCloud, uStars, uHaze, uFlash, uStrike;
 uniform sampler2D kdNoise;
 varying vec3 vDir;
 #include <common>
@@ -39,14 +39,24 @@ void main() {
 		vec3 shade = ( kdSkyLow * 0.45 + kdSkyTop * 0.4 ) * ( 1.0 - 0.3 * thick );
 		c = mix( c, mix( shade, bright, lit ), thick * 0.92 * smoothstep( 0.0, 0.2, d.y ) );
 	}
+	if ( uFlash > 0.02 && d.y > 0.0 && d.z > 0.0 ) {
+		// A bolt from the clouds to the ground, somewhere ahead, and a thinner branch of it.
+		float x = atan( d.x, d.z ) - ( uStrike - 0.5 ) * 1.7, y = d.y;
+		float bend = ( texture2D( kdNoise, vec2( y * 0.9 + uStrike * 7.0, uStrike ) ).r - 0.5 ) * 0.42 + ( texture2D( kdNoise, vec2( y * 6.0 + uStrike * 3.0, 0.3 ) ).g - 0.5 ) * 0.07;
+		float bolt = 0.0009 / ( abs( x - bend ) + 0.0009 );
+		float side = ( texture2D( kdNoise, vec2( y * 2.3 + uStrike * 5.0, 0.8 ) ).r - 0.5 ) * 0.3 + ( 0.3 - y ) * 0.45;
+		bolt += 0.4 * smoothstep( 0.32, 0.26, y ) * smoothstep( 0.08, 0.14, y ) * 0.0007 / ( abs( x - bend - side * step( 0.0, 0.3 - y ) ) + 0.0007 );
+		c += vec3( 0.75, 0.82, 1.0 ) * ( uFlash * smoothstep( 0.62, 0.5, y ) * ( 9.0 * bolt * bolt + 0.25 * bolt ) );
+	}
 	c = mix( kdFog, c, smoothstep( 0.0, 0.05 + uHaze, d.y ) );
-	// Three ridges of far hills, each paler than the one before it; fog and rain swallow them.
-	if ( d.y < 0.11 && uHaze < 0.6 ) {
+	// Three ridges of far hills, each paler than the one before it. The nearest has the colour the land fades to
+	// (scene.fog), so the last trees melt into it; fog and rain swallow them all.
+	if ( d.y < 0.11 ) {
 		float az = atan( d.x, d.z ) / 6.2831853;
 		for ( int i = 0; i < 3; i++ ) {
 			float k = float( i );
 			float ridge = 0.012 + 0.018 * k + ( 0.055 + 0.012 * k ) * ( texture2D( kdNoise, vec2( az * ( 3.0 - 0.0 * k ) + 0.37 * k, 0.21 + 0.31 * k ) ).r - 0.32 ) + 0.006 * texture2D( kdNoise, vec2( az * 9.0, 0.7 + 0.1 * k ) ).b;
-			vec3 tone = mix( kdFog, mix( vec3( 0.10, 0.15, 0.13 ) * ( kdFog + kdSun * 0.25 ), kdSkyLow, 0.18 ), ( 0.62 - 0.19 * k ) * ( 1.0 - uHaze * 1.6 ) );
+			vec3 tone = mix( kdHaze, kdFog, 0.36 * k );
 			if ( i == 0 ) hills = vec4( tone, 0.0 );
 			float inside = smoothstep( ridge + 0.0012, ridge - 0.0012, d.y );
 			hills = i == 0 ? vec4( tone, inside ) : mix( vec4( tone, inside ), hills, hills.a );
@@ -61,7 +71,7 @@ void main() {
 
 export class Sky {
   readonly mesh: THREE.Mesh;
-  private readonly uniforms = { uCloud: { value: 0 }, uStars: { value: 0 }, uHaze: { value: 0 } };
+  private readonly uniforms = { uCloud: { value: 0 }, uStars: { value: 0 }, uHaze: { value: 0 }, uFlash: { value: 0 }, uStrike: { value: 0 } };
 
   constructor() {
     const material = new THREE.ShaderMaterial({
@@ -73,7 +83,9 @@ export class Sky {
     this.mesh.frustumCulled = false;
   }
 
-  update(cloud: number, stars: number, fog: number): void {
+  update(cloud: number, stars: number, fog: number, flash: number, strike: number): void {
+    this.uniforms.uFlash.value = flash;
+    this.uniforms.uStrike.value = strike;
     this.uniforms.uCloud.value = Math.max(cloud, 0.3); // a clear day has a few small clouds as well
     this.uniforms.uStars.value = stars;
     this.uniforms.uHaze.value = 0.1 + 0.9 * fog;

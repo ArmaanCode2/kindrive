@@ -17,12 +17,12 @@ export function createRoadTexture(anisotropy: number): THREE.CanvasTexture {
   const px = (metresFromOuter: number) => (metresFromOuter / width) * W;
   const py = (metresAlong: number) => (metresAlong / CHUNK.textureRepeat) * H;
 
-  g.fillStyle = '#3c3e42';
+  g.fillStyle = '#47494d';
   g.fillRect(0, 0, W, H);
   // Speckle and faint wheel-track wear.
   const rng = new Rng(1234);
   for (let i = 0; i < 9000; i++) {
-    const l = 50 + Math.floor(rng.next() * 30);
+    const l = 58 + Math.floor(rng.next() * 34);
     g.fillStyle = `rgb(${l},${l + 1},${l + 4})`;
     g.fillRect(rng.next() * W, rng.next() * H, 2, 2);
   }

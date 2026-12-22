@@ -39,15 +39,17 @@ export interface Conditions {
   storm: number;
   /** Lightning right now. */
   flash: number;
+  /** Which bolt it is, 0..1: where in the sky it strikes and how it is bent. */
+  strike: number;
   /** Time of day, 0..24. */
   hour: number;
 }
 
 export function newConditions(): Conditions {
-  return { cloud: 0, rain: 0, fog: 0, wet: 0, storm: 0, flash: 0, hour: 12 };
+  return { cloud: 0, rain: 0, fog: 0, wet: 0, storm: 0, flash: 0, strike: 0, hour: 12 };
 }
 
-type Kind = Omit<Conditions, 'flash' | 'hour'>;
+type Kind = Omit<Conditions, 'flash' | 'strike' | 'hour'>;
 const KINDS: Record<Weather, Kind> = {
   clear: { cloud: 0.18, rain: 0, fog: 0, wet: 0, storm: 0 },
   cloudy: { cloud: 0.78, rain: 0, fog: 0.12, wet: 0, storm: 0 },
@@ -116,6 +118,7 @@ export function conditionsAt(seed: number, choice: Readonly<SkyChoice>, seconds:
   if (out.storm > 0.3) {
     const w = Math.floor(t / FLASH_WINDOW), h = hashInts(seed, 7004, w);
     if (unit(h) < FLASH_CHANCE) {
+      out.strike = unit(hashInts(seed, 7006, w));
       const since = t - w * FLASH_WINDOW - unit(hashInts(seed, 7005, w)) * (FLASH_WINDOW - 1);
       // A flash and its echo a tenth of a second later.
       if (since >= 0 && since < 0.5) out.flash = out.storm * Math.max(Math.exp(-since * 16), since > 0.11 ? 0.8 * Math.exp(-(since - 0.11) * 12) : 0);

@@ -56,3 +56,11 @@ describe('lightOf', () => {
     expect(light('clear', 'day').fogFar).toBe(1);
   });
 });
+
+describe('the colour far land fades to', () => {
+  it('is darker than the sky behind it on a clear day, and the sky itself in thick fog', () => {
+    const day = light('clear', 'day'), fog = light('fog', 'day');
+    expect(lum(day.haze)).toBeLessThan(lum(day.fog) * 0.85); expect(lum(day.haze)).toBeGreaterThan(lum(day.fog) * 0.4);
+    for (let k = 0; k < 3; k++) expect(fog.haze[k]).toBeCloseTo(fog.fog[k], 5);
+  });
+});

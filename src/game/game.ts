@@ -1093,13 +1093,19 @@ export class Game {
     this.cockpit.setShirt(slotColor(slot));
   }
 
+  /** Someone who asked their system for less motion gets lightning without the flash. */
+  private readonly fewFlashes = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
+
   /** Light for this frame from its sky: scene, road shader, cockpit, last pass, and the lamps along the road. */
   private lightScene(cockpitView: boolean, now: number, worldSeconds: number): void {
+    if (this.fewFlashes?.matches) this.conditions.flash *= 0.12;
     const c = this.conditions, l = lightOf(c, this.light), camera = this.rig.camera, road = this.sim.road;
     const camZ = camera.position.z + this.originZ;
     applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
     updateWorld(l, c.wet, c.rain, now / 1000, road, camZ, this.originZ);
     this.landmarks.setLamps(l.lamps);
+    // Where the sun draws real shadows the soft one under a car only adds the dark right beneath it.
+    this.trafficView.setGrounding(this.tier.shadowMapSize > 0 ? 1 - 0.45 * Math.min(1, l.sunPower / 2) * this.ctx.sun.shadow.intensity : 1);
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
     followWithSun(this.ctx, this.pos, l);
@@ -1126,7 +1132,7 @@ export class Game {
         (a[0] * 0.8 + b[0] * 0.5) * k + l.sun[0] * s + lamp * 0.3 + 0.03,
         (a[1] * 0.8 + b[1] * 0.5) * k + l.sun[1] * s + lamp * 0.21 + 0.034,
         (a[2] * 0.66 + b[2] * 0.5) * k + l.sun[2] * s + lamp * 0.12 + 0.04, THREE.LinearSRGBColorSpace);
-      this.cockpit.setAmbient(this.cabinLight, l.carLights);
+      this.cockpit.setAmbient(this.cabinLight, l.carLights, l.skyLow);
       this.cockpit.rainGlass.update(worldSeconds, c.rain, this.focusSpeed, this.cabinLight);
     }
   }

@@ -18,7 +18,8 @@ export interface Light {
   skyTop: Rgb; skyLow: Rgb;
   /** Light from above and from the ground. */
   above: Rgb; below: Rgb; ambient: number;
-  fog: Rgb;
+  /** The sky at the horizon, and what far land turns into: the same in fog, darker on a clear day. */
+  fog: Rgb; haze: Rgb;
   /** Fog starts and closes at these shares of the draw distance. */
   fogNear: number; fogFar: number;
   stars: number;
@@ -33,7 +34,7 @@ const rgb = (): Rgb => [0, 0, 0];
 export function newLight(): Light {
   return {
     dirX: 0, dirY: 1, dirZ: 0, elevation: 45, sun: rgb(), sunPower: 1, disc: 1, skyTop: rgb(), skyLow: rgb(), above: rgb(), below: rgb(), ambient: 1,
-    fog: rgb(), fogNear: 0.35, fogFar: 1, stars: 0, lamps: 0, carLights: 0, exposure: 1, bloom: 0.4, vignette: 0.2,
+    fog: rgb(), haze: rgb(), fogNear: 0.35, fogFar: 1, stars: 0, lamps: 0, carLights: 0, exposure: 1, bloom: 0.4, vignette: 0.2,
   };
 }
 
@@ -49,6 +50,9 @@ const KEYS: readonly Key[] = [
   { at: 12, top: hex(0x4a83cc), low: hex(0xe3d9c6), sun: hex(0xffd8a2), power: 3.7, above: hex(0xc4d2e8), below: hex(0x6d624e), ambient: 2.05, exposure: 1.08 },
   { at: 34, top: hex(0x3a78c8), low: hex(0xbcd6ec), sun: hex(0xfff1da), power: 4.2, above: hex(0xcfe2ff), below: hex(0x6b6752), ambient: 2.0, exposure: 1.08 },
 ];
+
+/** Share of the light that far wooded hills give back. */
+const LAND: Rgb = [0.2, 0.3, 0.27];
 
 const SUNRISE = 6, SUNSET = 19.3, NOON_HEIGHT = 52, NIGHT_DEPTH = 20;
 const MOON = { height: 38, azimuth: -32 };
@@ -110,6 +114,11 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
 
   // Fog has the colour of the low sky, a little lighter by day.
   for (let k = 0; k < 3; k++) out.fog[k] = mix(out.skyLow[k], luma(out.skyLow) * (k === 2 ? 1.05 : 1), 0.4 * c.fog);
+  const land = 0.42 * (1 - smooth(0, 0.55, c.fog));
+  for (let k = 0; k < 3; k++) {
+    const hill = LAND[k] * (out.fog[k] + 0.25 * out.sun[k] * Math.min(1, out.sunPower));
+    out.haze[k] = mix(out.fog[k], hill * 0.8 + out.skyLow[k] * 0.2, land);
+  }
   out.fogNear = mix(0.35, 0.02, smooth(0, 0.9, c.fog));
   out.fogFar = mix(1, 0.34, smooth(0, 1, c.fog));
 
@@ -126,6 +135,7 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
       out.skyTop[k] += f * 0.35;
       out.skyLow[k] += f * 0.5;
       out.fog[k] += f * 0.3;
+      out.haze[k] += f * 0.26;
     }
     out.ambient += c.flash * 1.6;
   }

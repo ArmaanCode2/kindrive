@@ -21,7 +21,7 @@ export const LAMP = { spacing: 50, height: 9.8, arm: 2.1 };
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
 export const WORLD = {
-  kdSkyTop: v3(), kdSkyLow: v3(), kdFog: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(),
+  kdSkyTop: v3(), kdSkyLow: v3(), kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(),
   /** The floating origin along the road, for wheels that turn by the way travelled. */
   kdOriginZ: { value: 0 },
   kdDisc: { value: 1 }, kdWet: { value: 0 }, kdRain: { value: 0 }, kdTime: { value: 0 }, kdCarLights: { value: 0 },
@@ -281,6 +281,7 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, secon
   w.kdSkyTop.value.fromArray(l.skyTop);
   w.kdSkyLow.value.fromArray(l.skyLow);
   w.kdFog.value.fromArray(l.fog);
+  w.kdHaze.value.fromArray(l.haze);
   w.kdSun.value.fromArray(l.sun).multiplyScalar(Math.max(l.sunPower, 0.25 * l.disc));
   w.kdSunDir.value.set(l.dirX, l.dirY, l.dirZ);
   w.kdBelow.value.fromArray(l.below).multiplyScalar(0.35 * l.ambient);

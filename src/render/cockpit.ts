@@ -389,17 +389,18 @@ export class Cockpit {
 
   /**
    * Light inside the car: the unlit interior is tinted by it. `lights` 0..1: the car's lights are on, so the
-   * instruments are lit by themselves (dimmer than daylight, as they would dazzle); a painted mirror picture gets dark
-   * with the world.
+   * instruments are lit by themselves (dimmer than daylight, as they would dazzle). `sky`: colour low in the sky, for the
+   * painted mirror picture of the Low level.
    */
-  setAmbient(color: THREE.Color, lights: number): void {
+  setAmbient(color: THREE.Color, lights: number, sky: readonly [number, number, number]): void {
     for (const m of this.materials) if (m.vertexColors) m.color.copy(color);
     this.crackMat.color.copy(color);
     this.glassMat.color.copy(color).multiplyScalar(0.7);
     this.gaugeMat.color.setScalar(Math.max(0.9 * color.g, 0.34 * lights));
     this.screenMat.color.setScalar(Math.max(0.9 * color.g, 0.42 * lights));
     this.needleMat.color.set(0xff5a3c).multiplyScalar(Math.max(color.g, 0.6 * lights));
-    this.mirrorMat.color.setScalar(this.mirrorLive ? 1 : Math.min(1, color.g * 1.1));
+    if (this.mirrorLive) this.mirrorMat.color.setScalar(1);
+    else this.mirrorMat.color.setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace).multiplyScalar(1.6);
   }
 
   /**
