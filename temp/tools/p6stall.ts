@@ -1,7 +1,7 @@
 // Phase 6: what a simulation step costs with people on the road, old game against new, and whether any single step is
 // slow because of the game itself. Same drives and crashes, repeated; the fastest time of each step over the repeats is
 // what the game needs, the rest is the PC. The seed is the bots' run that stood still for a second.
-// Before: git archive 47ff298 src | tar -x -C temp/tools/out/old
+// Before: git archive 1a934e8 src | tar -x -C temp/tools/out/old
 // P6=p6stall npx vitest run --config temp/tools/p6car.config.ts
 import { it } from 'vitest';
 

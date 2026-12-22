@@ -5,7 +5,7 @@ eject event, ragdolls, windshield, wreck, crash menu, run states). Netcode: `tem
 case 4: crash ejection sync" and "claim on contact". Physics: `temp/research-physics.md` (ragdoll joints:
 spherical limits only through the raw API, revolute limits, cost measurements).
 
-Contract (committed in 0030a4d; read it first, do not edit; report problems instead):
+Contract (committed in d3fe5c8; read it first, do not edit; report problems instead):
 - `src/net/protocol.ts`: `crash` and `claim` client messages; `crash` and `claim` events; `RoomSnapshot.results`
   (`RunResult`, `RunOutcome`); `BodyState`, `CrashReport`, `isBodyState`, `isCrashReport`, `pickBodyState`,
   `pickCrashReport`; `RUN_START_Z`, `MAX_CLAIMS_PER_RUN`, `CRASH_DETECT_GRACE_MS`, `CRASH_MENU_DELAY_MS`,

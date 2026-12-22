@@ -1,5 +1,5 @@
 // Phase 6: cost of a whole simulation step (car, traffic, physics, snapshot), old game against new one.
-// Before: git archive 47ff298 src | tar -x -C temp/tools/out/old
+// Before: git archive 1a934e8 src | tar -x -C temp/tools/out/old
 // P6=p6cost npx vitest run --config temp/tools/p6car.config.ts
 import { it } from 'vitest';
 
