@@ -539,6 +539,34 @@ body {
   white-space: nowrap;
 }
 
+.sky-picker {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sky-picker[hidden] {
+  display: none;
+}
+
+.sky-picker .field {
+  margin-bottom: 0;
+}
+
+.sky-picker select {
+  color-scheme: dark;
+  width: 100%;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.sky-picker select:disabled {
+  opacity: 1;
+  color: #93a1b3;
+  cursor: default;
+}
+
 .role-title {
   margin-bottom: 6px;
   font-size: 12px;

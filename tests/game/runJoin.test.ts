@@ -1,5 +1,6 @@
 // The session against the real Simulation: joining a run already under way must leave the car a
 // ghost at the shared run time (never solid among traffic re-created at that time).
+import { NO_CARS, RANDOM_SKY } from '../protocol6';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
 import { Simulation } from '../../src/game/simulation';
@@ -34,10 +35,10 @@ describe('joining a run in progress with the real simulation', () => {
     });
     session.connect();
     const room: RoomSnapshot = {
-      code: 'ABC234', phase: 'running', build: BUILD_ID, run: { runId: 3, seed: 777, t0: serverNow - 60_000 },
+      code: 'ABC234', phase: 'running', build: BUILD_ID, sky: RANDOM_SKY, run: { runId: 3, seed: 777, t0: serverNow - 60_000, sky: RANDOM_SKY, cars: NO_CARS },
       players: [
-        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false, role: 'driver', seat: null, hazards: false },
-        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false, role: 'driver', seat: null, hazards: false },
+        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const },
+        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const },
       ],
     };
     events!.onStateChange('open');
@@ -78,10 +79,10 @@ describe('joining a run in progress with the real simulation', () => {
     });
     session.connect();
     const room: RoomSnapshot = {
-      code: 'ABC234', phase: 'running', build: BUILD_ID, run: { runId: 5, seed: 99, t0: serverNow - 90_000 },
+      code: 'ABC234', phase: 'running', build: BUILD_ID, sky: RANDOM_SKY, run: { runId: 5, seed: 99, t0: serverNow - 90_000, sky: RANDOM_SKY, cars: NO_CARS },
       players: [
-        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false, role: 'driver', seat: null, hazards: false },
-        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false, role: 'driver', seat: null, hazards: false },
+        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const },
+        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const },
       ],
     };
     events!.onStateChange('open');

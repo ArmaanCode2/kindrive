@@ -24,7 +24,8 @@
 // hostRagdolls, after the view origin moves) and step only them. When the run on screen ends, the crash
 // scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
-import { carNamed, type CarId } from '../vehicle/cars';
+import type { CarId } from '../vehicle/cars';
+import { conditionsAt, newConditions, type SkyChoice } from '../world/conditions';
 import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
@@ -153,6 +154,10 @@ export class Game {
   tierSource: TierSource = 'auto';
   /** Debug: pin the internal render height (e.g. 720 for the P1 exit check); disables the governor. */
   fixedInternalHeight: number | null = null;
+  /** Debug: weather and time of day of solo runs (?sky=storm-night), whatever the settings say. */
+  debugSky: SkyChoice | null = null;
+  /** The sky of the frame being drawn (world/conditions.ts). */
+  readonly conditions = newConditions();
   /** Debug: densest traffic everywhere (?traffic=dense). */
   denseTraffic = false;
   /** Called when the player cycles the quality with F4. */
@@ -335,10 +340,7 @@ export class Game {
     const sim = this.sim;
     this.runHost = {
       snapshot: sim.snapshot,
-      startRun: (seed, slot, car) => {
-        this.startRun(seed, slot, carNamed(car));
-        return sim.car.spec.id;
-      },
+      startRun: (seed, slot, car, sky) => this.startRun(seed, slot, sky, car),
       setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
       syncRunTime: (seconds) => sim.syncRunTime(seconds),
       setPaused: (paused, pausedForSeconds) => sim.setPaused(paused, pausedForSeconds),
@@ -425,9 +427,9 @@ export class Game {
     if (!this.benchmark) setTrafficDensityOverride(null);
   }
 
-  /** Start a shared run on a spawn slot (multiplayer): like restartRun, with the room's seed. */
-  startRun(seed: number, slot: number, car?: CarId): void {
-    this.sim.restartRun(seed, slot, car);
+  /** Start a shared run on a spawn slot (multiplayer): like restartRun, with the room's seed, weather and car. */
+  startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car?: CarId): void {
+    this.sim.restartRun(seed, slot, car, sky);
     this.carView.setBodyColor(slotColor(slot));
     this.afterRestart();
     this.resetCrashScene();
@@ -647,6 +649,7 @@ export class Game {
     }
     const d = s.driving, car = this.sim.car;
     this.sim.chooseCar(d.car);
+    this.sim.chooseSky(this.debugSky ?? s.sky, this.modeName === 'menu');
     car.assists.abs = d.abs;
     car.assists.traction = d.traction;
     car.assists.stability = d.stability;
@@ -912,6 +915,7 @@ export class Game {
     this.updateLookBack();
     this.ctx.sky.position.copy(this.rig.camera.position);
     followWithSun(this.ctx, this.pos);
+    this.lookAtSky(session, viewing, tRender);
     if (viewing) {
       // The shared schedule at the playback time (no traffic bodies while watching). The epilogue keeps the
       // ended run's seed.
@@ -974,6 +978,14 @@ export class Game {
       this.droppedFrom = from;
     }
     this.setHint(this.hintFor(session));
+  }
+
+  /** The sky of this frame: of the run and the moment on screen, exactly as drawTraffic takes them. */
+  private lookAtSky(session: MultiplayerSession | null, viewing: boolean, tRender: number): void {
+    const sim = this.sim;
+    if (session && !session.driving) sim.sky = session.timelineSky; // the lobby shows what the leader picks
+    if (viewing) conditionsAt(session!.timelineRunId >= 0 ? session!.timelineSeed : sim.trafficSeed, session!.timelineSky, session!.playbackMs / 1000, this.conditions);
+    else conditionsAt(sim.trafficSeed, sim.sky, tRender, this.conditions);
   }
 
   /**
@@ -1155,7 +1167,7 @@ export class Game {
     if (id === prev) return;
     this.sceneRunId = id;
     if (sceneNeedsRestart(prev, id, session.appliedRunId)) {
-      this.startRun(id >= 0 ? session.timelineSeed : this.sim.trafficSeed, Math.max(0, session.you));
+      this.startRun(id >= 0 ? session.timelineSeed : this.sim.trafficSeed, Math.max(0, session.you), session.timelineSky, session.carOf(Math.max(0, session.you)));
     } else {
       this.resetCrashScene();
     }

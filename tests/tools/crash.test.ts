@@ -1,3 +1,4 @@
+import { NO_CARS, RANDOM_SKY } from '../protocol6';
 import { describe, expect, it } from 'vitest';
 import { ejectLaunch, ejectSeed, newLaunchVector } from '../../src/game/eject';
 import { isBodyState, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
@@ -51,12 +52,12 @@ describe('CrashDetector (the bot\'s fallback, plan 5.5 thresholds)', () => {
 
 const player = (id: number, status: PlayerInfo['status'], seat: PlayerInfo['seat'] = null): PlayerInfo => ({
   id, nickname: `p${id}`, connected: true, ready: true, restart: false, status, leader: id === 0, away: false,
-  role: seat ? 'passenger' : status === 'spectating' ? 'spectator' : 'driver', seat, hazards: false,
+  role: seat ? 'passenger' : status === 'spectating' ? 'spectator' : 'driver', seat, hazards: false, car: 'sedan' as const,
 });
 
 describe('occupants and launches', () => {
   const room: RoomSnapshot = {
-    code: 'ABCDEF', phase: 'running', build: 'dev', run: { runId: 1, seed: 99, t0: 0 },
+    code: 'ABCDEF', phase: 'running', build: 'dev', sky: RANDOM_SKY, run: { runId: 1, seed: 99, t0: 0, sky: RANDOM_SKY, cars: NO_CARS },
     players: [
       player(0, 'driving'), player(1, 'riding', { car: 0, seat: 3 }), player(2, 'riding', { car: 0, seat: 1 }),
       player(3, 'riding', { car: 4, seat: 2 }), player(4, 'driving'), player(5, 'spectating'),

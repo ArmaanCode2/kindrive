@@ -1,3 +1,4 @@
+import { NO_CARS, RANDOM_SKY } from '../protocol6';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
 import { createSnapshot } from '../../src/game/snapshot';
@@ -101,17 +102,17 @@ class FakeHost implements RunHost {
 // ---------------------------------------------------------------- helpers
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
-  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, away: false, role: 'driver', seat: null, hazards: false, ...over,
+  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const, ...over,
 });
 
 const lobbyRoom = (players: PlayerInfo[] = [player(0), player(1)]): RoomSnapshot => ({
-  code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID,
+  code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID, sky: RANDOM_SKY,
 });
 
 const runRoom = (runId: number, t0: number, statuses: PlayerInfo['status'][] = ['driving', 'driving', 'driving'], over: Partial<PlayerInfo>[] = []): RoomSnapshot => ({
   code: 'ABC234', phase: 'running',
   players: statuses.map((status, id) => player(id, { status, ...(over[id] ?? {}) })),
-  run: { runId, seed: 1000 + runId, t0 }, build: BUILD_ID,
+  run: { runId, seed: 1000 + runId, t0, sky: RANDOM_SKY, cars: NO_CARS }, build: BUILD_ID, sky: RANDOM_SKY,
 });
 
 let conn: FakeConnection;

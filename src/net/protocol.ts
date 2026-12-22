@@ -1,13 +1,16 @@
 // The KinDrive network protocol (Phase 2): the contract between the room server (server/) and the
 // game client (src/). Control messages are JSON text frames; car state is a fixed 38-byte binary frame.
 // Changing anything here is a protocol change: bump PROTOCOL_VERSION.
+import type { CarId } from '../vehicle/cars';
+import type { SkyChoice } from '../world/conditions';
 
 /**
  * 2: Phase 3 (roles, seats, hazards in player records; head frames; denied and event messages).
  * 3: Phase 4 (crash and claim messages and events, run results).
  * 5: Phase 5 (link ids in the hello and the player list, `signal` messages between players).
+ * 6: Phase 7 (weather and time of day of the room and its runs; which car every player drives).
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -145,6 +148,8 @@ export interface PlayerInfo {
    * Absent: that page makes no direct connections.
    */
   link?: number;
+  /** P7: the car this player chose, for the next run they drive in (what they drive now: RunInfo.cars). */
+  car: CarId;
 }
 
 /** After this long hidden or out, a player stops counting toward the ready and restart tallies. */
@@ -157,6 +162,10 @@ export interface RunInfo {
   seed: number;
   /** Server clock (ms since epoch) at which run time is 0. */
   t0: number;
+  /** P7: weather and time of day of this run, as the leader had chosen when it started (see world/conditions.ts). */
+  sky: SkyChoice;
+  /** P7: the car of each slot in this run, chosen when it started (null: nobody was in that slot). */
+  cars: (CarId | null)[];
 }
 
 export interface RoomSnapshot {
@@ -171,6 +180,8 @@ export interface RoomSnapshot {
    * the lobby; cleared when the next run starts). Absent or null when there are none.
    */
   results?: RunResult[] | null;
+  /** P7: weather and time of day of the next run, chosen by the leader. */
+  sky: SkyChoice;
 }
 
 /** How a driver's run ended. */
@@ -190,7 +201,7 @@ export interface RunResult {
 // ---------------------------------------------------------------- control messages (JSON)
 
 export type ClientMessage =
-  | { t: 'hello'; v: number; nickname: string; clientId: string; build: string; link?: number }
+  | { t: 'hello'; v: number; nickname: string; clientId: string; build: string; link?: number; car?: CarId }
   | { t: 'ready'; ready: boolean }
   | { t: 'restart'; press: boolean }
   | { t: 'ping'; t1: number }
@@ -208,6 +219,10 @@ export type ClientMessage =
    * Ignored from anyone else, during a run, and for the leader's own id. They may join again.
    */
   | { t: 'remove'; id: number }
+  /** P7: weather and time of day from the next run on. Only the leader's counts. */
+  | { t: 'sky'; sky: SkyChoice }
+  /** P7: the car this player drives from the next run on. */
+  | { t: 'car'; car: CarId }
   /** Sound the horn of the car you drive or ride in (one short honk; rate-limited by the server). */
   | { t: 'horn' }
   /** Hazard lights of the car you drive or ride in. */

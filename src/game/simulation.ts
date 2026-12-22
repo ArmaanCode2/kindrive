@@ -16,6 +16,7 @@
 // snapshot.originZ); crash reports, hit states and ejectOccupants' crash are world coordinates.
 // The bodies remember the origin they were placed at: if something else moves physics.originZ (the
 // game's view origin while watching), the next call here moves every body to match before using it.
+import { conditionsAt, FINE_DAY, newConditions, wetGrip, type SkyChoice } from '../world/conditions';
 import { hashInts } from '../core/prng';
 import { smoothSteer } from '../input/steering';
 import { CRASH_DETECT_GRACE_MS, RESUME_GHOST_MS, RUN_START_Z, spawnSlot, type CrashReport } from '../net/protocol';
@@ -62,6 +63,8 @@ const GHOST_MARGIN_LAT = 0.5;
 const RESUME_GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
 /** Braking applied on resume for paused time that was never simulated (hidden tab: no steps run). */
 const MISSED_PAUSE_DECEL = 8;
+/** The weather's effect on the road is worked out every so many steps (it changes over many seconds). */
+const WEATHER_STEPS = 12;
 /** Less than this is a frame or two of rounding (the connection dropped, the steps ran on), not a hidden tab, s. */
 const MISSED_PAUSE_MIN = 0.1;
 
@@ -108,6 +111,11 @@ export class Simulation {
   lastStepMs = 0;
   private runCount = 0;
   private chosenCar: CarId = DEFAULT_CAR;
+  private chosenSky: Readonly<SkyChoice> = FINE_DAY;
+  /** P7: weather and time of day chosen for this run; with trafficSeed and the run time it gives the sky (world/conditions.ts). */
+  sky: Readonly<SkyChoice> = FINE_DAY;
+  /** The sky of the last physics step that looked (every WEATHER_STEPS): the road's grip follows it. */
+  private readonly conditions = newConditions();
   private tick = 0;
   /** Clock snaps (drift over CLOCK_SNAP_SECONDS) since the simulation was created. */
   clockSnaps = 0;
@@ -158,6 +166,12 @@ export class Simulation {
     this.chosenCar = id;
   }
 
+  /** Solo: weather and time of day from the next run on, or `now` (nobody is driving). In a room the run has its own. */
+  chooseSky(sky: Readonly<SkyChoice>, now = false): void {
+    this.chosenSky = sky;
+    if (now) this.sky = sky;
+  }
+
   /** Countdown: while frozen, steps do not advance the run clock and the car is held. */
   setClockFrozen(frozen: boolean): void {
     this.clockFrozen = frozen;
@@ -206,7 +220,7 @@ export class Simulation {
     } else {
       this.ghostSteps = RESUME_GHOST_STEPS;
       const missed = pausedForSeconds - this.pausedSteps * PHYSICS_DT;
-      if (missed > MISSED_PAUSE_MIN) this.brakeInstantly(MISSED_PAUSE_DECEL * missed);
+      if (missed > MISSED_PAUSE_MIN) this.brakeInstantly(MISSED_PAUSE_DECEL * this.car.roadGrip * missed);
       this.detector.reset(); // the braking above is not an impact
     }
     this.updateGhost();
@@ -225,6 +239,7 @@ export class Simulation {
     const t0 = performance.now();
     const c = this.controls;
     this.snapshot.hardHit = 0;
+    if (this.tick % WEATHER_STEPS === 0) this.feelWeather();
     if (this.crashed) {
       // Wreck: controls ignored, brakes locked (PlayerCar.locked), still dynamic.
       c.throttle = 0;
@@ -430,9 +445,9 @@ export class Simulation {
 
   /**
    * Start a run with a given traffic seed from spawn slot 0..7 (multiplayer: from the server's run), in the chosen
-   * car, or in `car`: the one this run was driven in before the page was reloaded.
+   * car and weather, or in the ones the room wrote into the run.
    */
-  restartRun(trafficSeed: number, slot: number, car: CarId = this.chosenCar): void {
+  restartRun(trafficSeed: number, slot: number, car: CarId = this.chosenCar, sky: Readonly<SkyChoice> = this.chosenSky): void {
     this.leaveHosting();
     this.traffic.clear();
     this.ragdolls.releaseAll();
@@ -448,11 +463,13 @@ export class Simulation {
     this.runTime = 0;
     this.lastSyncRunTime = Number.NaN;
     this.trafficSeed = trafficSeed >>> 0;
+    this.sky = sky;
     this.paused = false;
     this.ghostSteps = 0;
     this.pausedSteps = 0;
     this.crashed = false;
     this.car.locked = false;
+    this.feelWeather();
     this.detector.reset();
     this.updateGhost();
     this.snapshot.paused = false;
@@ -464,6 +481,15 @@ export class Simulation {
 
   dispose(): void {
     this.physics.dispose();
+  }
+
+  /**
+   * P7: rain takes grip from the tyres. Not from a wreck: the other players' screens work out where it slides with a
+   * formula made for a dry road (render/ghostWreck.ts), and both should come to rest in the same place.
+   */
+  private feelWeather(): void {
+    conditionsAt(this.trafficSeed, this.sky, this.runTime, this.conditions);
+    this.car.roadGrip = this.crashed ? 1 : wetGrip(this.conditions);
   }
 
   /** Crash detection after a step: feed the detector the car's state and act on its verdict. */

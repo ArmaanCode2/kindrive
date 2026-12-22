@@ -1,6 +1,8 @@
 // Validation of server control messages: the server's text is untrusted input. Anything that does not
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
+import { CAR_IDS } from '../vehicle/cars';
+import { pickSky } from '../world/conditions';
 import {
   isLinkId, pickSignalData, isBodyMotion, isBodyState, isCrashReport, MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
   pickCrashReport, ROOM_CODE_PATTERN, type RunOutcome, type RunResult,
@@ -53,28 +55,31 @@ function codePoints(s: string): number {
 
 function parsePlayer(v: unknown): PlayerInfo | null {
   if (!isObj(v)) return null;
-  const { id, nickname, connected, ready, restart, status, leader, away, role, seat, hazards, link } = v;
+  const { id, nickname, connected, ready, restart, status, leader, away, role, seat, hazards, link, car } = v;
   if (!isInt(id, 0, MAX_PLAYERS - 1)) return null;
   if (typeof nickname !== 'string' || nickname.length > 2 * MAX_NICKNAME || codePoints(nickname) > MAX_NICKNAME) return null;
   if (!isBool(connected) || !isBool(ready) || !isBool(restart) || !isBool(leader) || !isBool(away)) return null;
   if (!oneOf(status, STATUSES) || !oneOf(role, ROLES) || !isBool(hazards)) return null;
   if (link !== undefined && !isLinkId(link)) return null;
+  if (!oneOf(car, CAR_IDS)) return null;
   let seatRef: SeatRef | null = null;
   if (seat !== null) {
     if (!isObj(seat) || !isInt(seat.car, 0, MAX_PLAYERS - 1) || !isInt(seat.seat, 1, PASSENGER_SEATS)) return null;
     seatRef = { car: seat.car, seat: seat.seat };
   }
   if ((role === 'passenger') !== (seatRef !== null)) return null;
-  const player: PlayerInfo = { id, nickname, connected, ready, restart, status, leader, away, role, seat: seatRef, hazards };
+  const player: PlayerInfo = { id, nickname, connected, ready, restart, status, leader, away, role, seat: seatRef, hazards, car };
   if (link !== undefined) player.link = link;
   return player;
 }
 
 function parseRun(v: unknown): RunInfo | null {
   if (!isObj(v)) return null;
-  const { runId, seed, t0 } = v;
+  const { runId, seed, t0, cars } = v;
   if (!isInt(runId, 0, Number.MAX_SAFE_INTEGER) || !isInt(seed, 0, 0xffffffff) || !isNum(t0)) return null;
-  return { runId, seed, t0 };
+  const sky = pickSky(v.sky);
+  if (!sky || !Array.isArray(cars) || cars.length !== MAX_PLAYERS || !cars.every((c) => c === null || oneOf(c, CAR_IDS))) return null;
+  return { runId, seed, t0, sky, cars: cars.slice() as RunInfo['cars'] };
 }
 
 function parseRoom(v: unknown): RoomSnapshot | null {
@@ -107,7 +112,9 @@ function parseRoom(v: unknown): RoomSnapshot | null {
       resultList.push(parsed);
     }
   }
-  const snapshot: RoomSnapshot = { code, phase, players: list, run: runInfo, build };
+  const sky = pickSky(v.sky);
+  if (!sky) return null;
+  const snapshot: RoomSnapshot = { code, phase, players: list, run: runInfo, build, sky };
   if (results !== undefined) snapshot.results = resultList;
   return snapshot;
 }

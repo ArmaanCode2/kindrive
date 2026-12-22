@@ -1,3 +1,4 @@
+import { NO_CARS, RANDOM_SKY } from '../protocol6';
 import { describe, expect, it } from 'vitest';
 import {
   initialLobbyState, isRunScreen, lobbyReducer, lobbyView, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
@@ -6,15 +7,15 @@ import {
 import { BUILD_ID, MAX_PLAYERS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
-  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, away: false, role: 'driver', seat: null, hazards: false, ...over,
+  id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const, ...over,
 });
 
 const room = (over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
-  code: 'ABC234', phase: 'lobby', players: [player(0), player(1)], run: null, build: BUILD_ID, ...over,
+  code: 'ABC234', phase: 'lobby', players: [player(0), player(1)], run: null, build: BUILD_ID, sky: RANDOM_SKY, ...over,
 });
 
 const running = (players: PlayerInfo[], runId = 1): RoomSnapshot =>
-  room({ phase: 'running', players, run: { runId, seed: 99, t0: 1_000_000 } });
+  room({ phase: 'running', players, run: { runId, seed: 99, t0: 1_000_000, sky: RANDOM_SKY, cars: NO_CARS } });
 
 function apply(...actions: LobbyAction[]): LobbyState {
   return actions.reduce(lobbyReducer, initialLobbyState('ABC234'));
@@ -248,7 +249,7 @@ describe('runToStart', () => {
 
   it('returns the run when the player drives in a run not applied yet', () => {
     const s = apply(welcome(running(players, 4)));
-    expect(runToStart(s, -1)).toEqual({ runId: 4, seed: 99, t0: 1_000_000 });
+    expect(runToStart(s, -1)).toEqual({ runId: 4, seed: 99, t0: 1_000_000, sky: RANDOM_SKY, cars: NO_CARS });
     expect(runToStart(s, 4)).toBeNull();
   });
 

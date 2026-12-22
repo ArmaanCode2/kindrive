@@ -3,6 +3,7 @@
 // (driving, riding, spectating, out or waiting) has the run screen instead: the run HUD and the Esc run
 // menu. Renders a LobbyView from lobbyState.ts and nothing else; re-rendered on state changes only.
 // Player text goes in with textContent only.
+import type { SkyPicker } from './skyPicker';
 import type { LinkInfo } from '../net/contracts';
 import { MAX_PLAYERS, START_DELAY_MS } from '../net/protocol';
 import { slotCss } from '../render/playerColors';
@@ -57,7 +58,7 @@ export class LobbyScreen {
   private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; text: HTMLSpanElement }[] = [];
 
   constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string,
-    private readonly cars: HTMLElement) {
+    private readonly cars: HTMLElement, private readonly sky: SkyPicker) {
     this.panel = el('div', 'panel lobby');
     this.panel.hidden = true;
     this.titleEl = el('h2', 'lobby-title');
@@ -106,7 +107,7 @@ export class LobbyScreen {
 
     this.panel.append(
       this.titleEl, this.detailEl, this.bannerEl, this.shareRow, this.countEl, this.rosterEl,
-      cars, this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
+      cars, sky.root, this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
     );
     root.append(this.panel);
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -170,6 +171,8 @@ export class LobbyScreen {
     const showRoles = inRoom && !!v.choices;
     this.roleSection.hidden = !showRoles;
     this.cars.hidden = !(showRoles && v.choices?.role === 'driver');
+    this.sky.root.hidden = !(inRoom && v.room);
+    if (v.room) this.sky.show(v.room.sky, v.me?.leader ?? false);
     if (showRoles && v.choices) {
       this.roleTitle.textContent = 'Your seat';
       renderRolePicker(this.roleEl, v.choices, this.actions, false);

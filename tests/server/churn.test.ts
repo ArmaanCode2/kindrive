@@ -1,6 +1,7 @@
 // Run churn and the room's write budget (review round C1), and head-frame floods (M11).
 // Workers Free bills every storage save and every setAlarm as a row write, 100,000 a day per account:
 // one socket must not be able to turn the room's run transitions into a write pump.
+import { NO_CARS, RANDOM_SKY } from '../protocol6';
 import { describe, expect, it } from 'vitest';
 import { RUN_GAP_MS, SAVE_COALESCE_MS } from '../../server/room';
 import {
@@ -215,7 +216,7 @@ describe('C1: the return to the lobby survives a wake', () => {
     // id still returns the woken room to the lobby.
     if (h.stored) {
       h.stored.phase = 'running';
-      h.stored.run = { runId: 1, seed: 1, t0: h.t };
+      h.stored.run = { runId: 1, seed: 1, t0: h.t, sky: RANDOM_SKY, cars: NO_CARS };
       h.stored.results = null;
     }
     h.hibernate([a, b]);
@@ -381,7 +382,7 @@ describe('C1: write budget of run churn (saves + alarms)', () => {
 
 describe('C1: write budget of connection churn (saves + alarms)', () => {
   function hello(h: Harness, s: Sock, clientId: string): void {
-    h.send(s, { t: 'hello', v: PROTOCOL_VERSION, nickname: 'x', clientId, build: 'b1' });
+    h.send(s, { t: 'hello', v: PROTOCOL_VERSION, nickname: 'x', clientId, build: 'b1', sky: RANDOM_SKY });
   }
 
   it('one clientId connecting, saying hello and closing at 10/s for a minute: at most 8 writes', () => {

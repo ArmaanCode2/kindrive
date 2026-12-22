@@ -31,7 +31,8 @@ describe('settings dialog model', () => {
       if (!patch) continue;
       for (const [section, fields] of Object.entries(patch)) for (const key of Object.keys(fields!)) covered.push(`${section}.${key}`);
     }
-    const all = Object.entries(DEFAULT_SETTINGS).flatMap(([section, fields]) => Object.keys(fields).map((k) => `${section}.${k}`));
+    // Weather and time of day are picked in the start menu (ui/skyPicker.ts), next to the button that starts a solo drive.
+    const all = Object.entries(DEFAULT_SETTINGS).filter(([section]) => section !== 'sky').flatMap(([section, fields]) => Object.keys(fields).map((k) => `${section}.${k}`));
     expect(covered.sort()).toEqual(all.sort());
   });
 

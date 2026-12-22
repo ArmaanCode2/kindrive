@@ -14,6 +14,8 @@ import { LobbyScreen } from '../ui/lobbyScreen';
 import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, type LobbyState, type LobbyView } from '../ui/lobbyState';
 import type { SettingsStore } from './settings';
 import { carPicker } from '../ui/carPicker';
+import { skyPicker } from '../ui/skyPicker';
+import { RANDOM_SKY } from '../world/conditions';
 import { StartMenu } from '../ui/menu';
 import { PausePanel } from '../ui/pausePanel';
 import { ResultsPanel } from '../ui/resultsPanel';
@@ -54,13 +56,19 @@ export class App {
   private readonly tab = storage('session');
   private nickname: string;
 
-  constructor(private readonly game: Game, uiRoot: HTMLElement, store: SettingsStore) {
+  constructor(private readonly game: Game, uiRoot: HTMLElement, private readonly store: SettingsStore) {
     this.nickname = loadNickname(this.local);
+    const soloSky = skyPicker((sky) => store.update({ sky }));
+    store.subscribe((s) => {
+      soloSky.show(s.sky, true);
+      this.session?.chooseCar(s.driving.car);
+    });
+    soloSky.show(store.get().sky, true);
     this.menu = new StartMenu(uiRoot, {
       solo: () => this.solo(),
       create: (nickname) => void this.create(nickname),
       join: (code, nickname) => this.join(code, nickname),
-    }, this.nickname, carPicker(store));
+    }, this.nickname, carPicker(store), soloSky.root);
     this.lobby = new LobbyScreen(uiRoot, {
       toggleReady: () => this.session?.toggleReady(),
       removePlayer: (id) => this.session?.removePlayer(id),
@@ -68,7 +76,7 @@ export class App {
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
-    }, (code) => roomLink(location.origin, code), carPicker(store));
+    }, (code) => roomLink(location.origin, code), carPicker(store), skyPicker((sky) => this.session?.chooseSky(sky)));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),
       leaveCar: () => this.session?.leaveCar(),
@@ -182,6 +190,7 @@ export class App {
     this.menu.hide();
     this.game.enterMultiplayer(session);
     session.setHidden(document.hidden);
+    session.chooseCar(this.store.get().driving.car);
     this.render(session, session.state);
     session.connect();
   }
@@ -273,10 +282,10 @@ export class App {
   debugCrashMenu(): void {
     const p = (id: number, over: Partial<RoomSnapshot['players'][number]>) => ({
       id, nickname: ['Ann', 'Ben', 'Cy', 'Dee', 'Eli', 'Fay'][id], connected: true, ready: false, restart: false, status: 'driving' as const,
-      leader: id === 0, away: false, role: 'driver' as const, seat: null, hazards: false, ...over,
+      leader: id === 0, away: false, role: 'driver' as const, seat: null, hazards: false, car: 'sedan' as const, ...over,
     });
     const room: RoomSnapshot = {
-      code: 'DEBUG2', phase: 'running', build: BUILD_ID, run: { runId: 1, seed: 1, t0: 0 },
+      code: 'DEBUG2', phase: 'running', build: BUILD_ID, run: { runId: 1, seed: 1, t0: 0, sky: RANDOM_SKY, cars: Array<null>(8).fill(null) }, sky: RANDOM_SKY,
       players: [
         p(0, { status: 'out' }), p(1, {}), p(2, {}),
         p(3, { status: 'riding', role: 'passenger', seat: { car: 1, seat: 1 } }),

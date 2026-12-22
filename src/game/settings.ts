@@ -5,6 +5,7 @@
 // Defaults reproduce the game's behaviour before settings existed, so a new player sees no change.
 import type { CameraMode } from '../render/cameras';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { pickSky, RANDOM_SKY, type SkyChoice } from '../world/conditions';
 
 export type TierChoice = 'auto' | 'low' | 'mid' | 'high';
 export type ViewDistance = 'near' | 'normal' | 'far';
@@ -23,6 +24,8 @@ export interface GameSettings {
   };
   /** P6: the car from the next run on, the gearbox, and the driving aids (see Assists in vehicle/handling.ts). */
   driving: { car: CarId; gearbox: 'auto' | 'manual'; abs: boolean; traction: boolean; stability: boolean; steering: boolean };
+  /** P7: weather and time of day of solo runs, from the next one on (in a room the leader chooses). */
+  sky: SkyChoice;
   controls: {
     /** Multiplier on keyboard and gamepad steering, 0.5..1.5. */
     steeringSensitivity: number;
@@ -49,6 +52,7 @@ export interface GameSettings {
 export const DEFAULT_SETTINGS: GameSettings = {
   graphics: { tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'normal', fpsCap: 0 },
   driving: { car: DEFAULT_CAR, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
+  sky: { ...RANDOM_SKY },
   controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, invertLook: false },
   camera: { defaultView: 'chase', fovOffset: 0, mouseSensitivity: 1 },
   display: { units: 'kmh', showHud: true, showHints: true },
@@ -106,6 +110,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
       stability: bool(dr.stability, D.driving.stability),
       steering: bool(dr.steering, D.driving.steering),
     },
+    sky: pickSky(r.sky) ?? { ...RANDOM_SKY },
     controls: {
       steeringSensitivity: num(c.steeringSensitivity, 0.5, 1.5, D.controls.steeringSensitivity),
       gamepadDeadzone: num(c.gamepadDeadzone, 0, 0.3, D.controls.gamepadDeadzone),
@@ -149,6 +154,7 @@ export class SettingsStore {
     const merged = {
       graphics: { ...v.graphics, ...patch.graphics },
       driving: { ...v.driving, ...patch.driving },
+      sky: { ...v.sky, ...patch.sky },
       controls: { ...v.controls, ...patch.controls },
       camera: { ...v.camera, ...patch.camera },
       display: { ...v.display, ...patch.display },

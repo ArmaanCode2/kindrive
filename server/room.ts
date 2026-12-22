@@ -28,6 +28,8 @@ import type {
   RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef, SignalData,
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
+import { carNamed, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
+import { pickSky, RANDOM_SKY, type SkyChoice } from '../src/world/conditions';
 
 // ---------------------------------------------------------------- server-side policy (not in the protocol)
 
@@ -240,6 +242,8 @@ export interface PlayerRecord {
   lastZ: number | null;
   /** P5: link id of the page connected now (or last); absent: it makes no direct connections. */
   link?: number;
+  /** P7: the car chosen for the next run. */
+  car: CarId;
 }
 
 export interface RoomState {
@@ -266,6 +270,8 @@ export interface RoomState {
   outcomes: (RunResult | null)[];
   /** P4: results of the run that ended last, shown in the snapshot; cleared when the next run starts. */
   results: RunResult[] | null;
+  /** P7: weather and time of day from the next run on (the leader's choice; kept until changed). */
+  sky: SkyChoice;
 }
 
 /** Per-socket identity, kept with the socket across hibernation. slot -1: no hello yet. */
@@ -291,6 +297,9 @@ export interface SocketAttachment {
   away?: boolean;
   /** P5: the page's link id (a reconnect's save may be coalesced). */
   link?: number;
+  /** P7: the chosen car, and (room-level) the sky of the next run: both are coalesced saves. */
+  car?: CarId;
+  sky?: SkyChoice;
   /** Room-level: the build the room is on (a new one is a coalesced save). */
   build?: string;
   /** Room-level: the id of the last run that ended (its return to the lobby is a coalesced save). */
@@ -400,6 +409,11 @@ export function parseClientMessage(text: string): ParseResult {
       if (o.link !== undefined && !isLinkId(o.link)) return BAD;
       const msg: ClientMessage = { t: 'hello', v: PROTOCOL_VERSION, nickname, clientId, build };
       if (o.link !== undefined) msg.link = o.link;
+      if (o.car !== undefined) {
+        const car = pickCar(o.car);
+        if (car === undefined) return BAD;
+        msg.car = car;
+      }
       return { ok: true, msg };
     }
     case 'ready':
@@ -423,6 +437,14 @@ export function parseClientMessage(text: string): ParseResult {
       return { ok: true, msg: { t: 'leaveCar' } };
     case 'remove':
       return isIntIn(o.id, 0, MAX_PLAYERS - 1) ? { ok: true, msg: { t: 'remove', id: o.id } } : BAD;
+    case 'sky': {
+      const sky = pickSky(o.sky);
+      return sky === null ? BAD : { ok: true, msg: { t: 'sky', sky } };
+    }
+    case 'car': {
+      const car = pickCar(o.car);
+      return car === undefined ? BAD : { ok: true, msg: { t: 'car', car } };
+    }
     case 'horn':
       return { ok: true, msg: { t: 'horn' } };
     case 'hazards':
@@ -466,7 +488,7 @@ function readAttachment(a: unknown): SocketAttachment | null {
     ready: bool(o.ready), readyAt: o.readyAt === null ? null : num(o.readyAt), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
     role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat,
-    away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
+    away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, car: pickCar(o.car), sky: pickSky(o.sky) ?? undefined, build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
   };
 }
 
@@ -496,6 +518,13 @@ function sameSeat(a: SeatRef | null, b: SeatRef | null): boolean {
 }
 
 /** Fills fields missing from a record saved by an older build. */
+/** The car every slot has chosen (null: an empty slot). */
+function carsOf(st: RoomState): (CarId | null)[] {
+  return st.players.map((p) => (p === null ? null : p.car));
+}
+
+const pickCar = (v: unknown): CarId | undefined => (typeof v === 'string' ? carNamed(v) : undefined);
+
 function upgradePlayer(p: PlayerRecord): PlayerRecord {
   p.hiddenSince ??= null;
   p.outSince ??= null;
@@ -509,6 +538,7 @@ function upgradePlayer(p: PlayerRecord): PlayerRecord {
   }
   p.standSeat ??= null;
   if (typeof p.lastZ !== 'number' || !Number.isInteger(p.lastZ)) p.lastZ = null;
+  p.car = pickCar(p.car) ?? DEFAULT_CAR;
   return p;
 }
 
@@ -710,6 +740,11 @@ export class Room<S> {
       st.lastStartAt ??= null;
       if (!Array.isArray(st.outcomes) || st.outcomes.length !== MAX_PLAYERS) st.outcomes = emptyOutcomes();
       st.results ??= null;
+      st.sky = pickSky(st.sky) ?? { ...RANDOM_SKY };
+      if (st.run !== null) {
+        st.run.sky = pickSky(st.run.sky) ?? { ...RANDOM_SKY };
+        if (!Array.isArray(st.run.cars) || st.run.cars.length !== MAX_PLAYERS) st.run.cars = carsOf(st);
+      }
     }
     if (restored) {
       const list = Array.from(restored);
@@ -739,7 +774,7 @@ export class Room<S> {
       this.state = {
         v: STATE_VERSION, code, createdAt: this.now, build: null, phase: 'lobby', run: null,
         runCount: 0, joinCount: 0, players: new Array<PlayerRecord | null>(MAX_PLAYERS).fill(null),
-        emptySince: this.now, lastStartAt: null, outcomes: emptyOutcomes(), results: null,
+        emptySince: this.now, lastStartAt: null, outcomes: emptyOutcomes(), results: null, sky: { ...RANDOM_SKY },
       };
       this.touch(SAVE_NOW);
       ok = true;
@@ -947,7 +982,7 @@ export class Room<S> {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
       ready: p.ready, readyAt: p.readyAt ?? null, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
       role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat),
-      away: p.away, link: p.link, build: this.state?.build ?? undefined, ended: this.endedRun,
+      away: p.away, link: p.link, car: p.car, sky: this.state?.sky, build: this.state?.build ?? undefined, ended: this.endedRun,
     });
   }
 
@@ -1046,6 +1081,8 @@ export class Room<S> {
     if (a.activeAt !== undefined && a.activeAt > p.activeAt) p.activeAt = a.activeAt;
     if (a.away !== undefined) p.away = a.away;
     p.link = a.link;
+    if (a.car !== undefined) p.car = a.car;
+    if (a.sky !== undefined && this.state !== null) this.state.sky = a.sky; // every live socket has the newest
     // A role change not yet saved (P3). Seats are checked against the others in finishRestore().
     if (a.role !== undefined) {
       p.role = a.role;
@@ -1271,6 +1308,8 @@ export class Room<S> {
     if (msg.t === 'role') return this.roleRequest(c, st, p, msg.role, msg.seat ?? null);
     if (msg.t === 'leaveCar') return this.leaveCar(c, st, p);
     if (msg.t === 'remove') return this.removePlayer(c, st, p, msg.id);
+    if (msg.t === 'sky') return this.setSky(c, st, p, msg.sky);
+    if (msg.t === 'car') return this.setCar(c, p, msg.car);
     if (msg.t === 'horn') return this.horn(c, st, p);
     if (msg.t === 'hazards') return this.setHazards(c, st, p, msg.on);
     if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state, msg.after);
@@ -1427,6 +1466,25 @@ export class Room<S> {
     this.goOut(st, c.slot, p, 'left', this.now);
     this.active(c, p);
     this.settle();
+  }
+
+  /** P7: the leader chooses weather and time of day. Any time: a run under way keeps its own, the next one has this. */
+  private setSky(c: Conn<S>, st: RoomState, p: PlayerRecord, sky: SkyChoice): void {
+    if (this.leaderOf(st) !== c.slot || (st.sky.weather === sky.weather && st.sky.time === sky.time)) return; // free
+    if (!this.spend(c)) return;
+    st.sky = sky;
+    this.touch(SAVE_SOON); // coalesced: the attachments carry it over a wake
+    this.active(c, p);
+    this.attachAll(st);
+  }
+
+  /** P7: a player's car from the next run on. */
+  private setCar(c: Conn<S>, p: PlayerRecord, car: CarId): void {
+    if (p.car === car) return; // free
+    if (!this.spend(c)) return;
+    p.car = car;
+    this.touch(SAVE_SOON);
+    this.active(c, p);
   }
 
   /**
@@ -1741,7 +1799,7 @@ export class Room<S> {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
         disconnectedAt: null, ready: false, restart: false, status: st.phase === 'running' ? 'waiting' : 'lobby',
         hidden: false, hiddenSince: null, pausedSince: null, outSince: null, activeAt: this.now, away: false,
-        role: 'driver', seat: null, standRole: 'driver', standSeat: null, lastZ: null,
+        role: 'driver', seat: null, standRole: 'driver', standSeat: null, lastZ: null, car: DEFAULT_CAR,
       };
     }
     if (st.build === null) st.build = msg.build; // saved with the connection below; the attachment has it too
@@ -1750,6 +1808,7 @@ export class Room<S> {
     p.connected = true;
     p.disconnectedAt = null;
     p.link = msg.link;
+    if (msg.car !== undefined) p.car = msg.car;
     // A new connection says nothing about the tab yet: a hidden client re-sends pause. A paused driver
     // stays paused, with its original grace, until its car-state frames flow again.
     p.hidden = false;
@@ -2033,7 +2092,7 @@ export class Room<S> {
     let seed = this.deps.randomU32() >>> 0;
     if (st.run !== null && seed === st.run.seed) seed = (seed + 1) >>> 0;
     st.runCount++;
-    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS };
+    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky: { ...st.sky }, cars: carsOf(st) };
     st.phase = 'running';
     st.lastStartAt = this.now;
     // Every run (a restart too) starts from the standing roles. Drivers first: a passenger rides only
@@ -2159,15 +2218,16 @@ export class Room<S> {
         id: i, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart,
         status: p.status, leader: i === leader, away: p.away,
         role: p.role, seat: p.seat === null ? null : { car: p.seat.car, seat: p.seat.seat }, hazards: this.hazards[i],
-        ...(p.link === undefined ? {} : { link: p.link }),
+        ...(p.link === undefined ? {} : { link: p.link }), car: p.car,
       });
     }
     const snap: RoomSnapshot = {
       code: st.code,
       phase: st.phase,
       players,
-      run: st.run === null ? null : { runId: st.run.runId, seed: st.run.seed, t0: st.run.t0 },
+      run: st.run === null ? null : { runId: st.run.runId, seed: st.run.seed, t0: st.run.t0, sky: st.run.sky, cars: st.run.cars },
       build: st.build ?? '',
+      sky: st.sky,
     };
     // P4: only while there are results (the protocol allows the field to be absent).
     if (st.results !== null) {

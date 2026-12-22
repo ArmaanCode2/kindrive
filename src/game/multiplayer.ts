@@ -28,6 +28,8 @@
 // here by the room's own rules. The room's copy then changes nothing if it says the same; if it differs, what played
 // is taken back (`undone`) and the room's version plays; if it never comes although the room still shows that car
 // driving, it is taken back too.
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import type {
   CarStateRecord, DirectCrash, InterpolatedCarTracker, LinkInfo, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
 } from '../net/contracts';
@@ -56,10 +58,10 @@ import { EventQueue, eventRunMs } from './timeline';
 export interface RunHost {
   readonly snapshot: SimSnapshot;
   /**
-   * sim.restartRun(seed, slot) plus the renderer's resets (chunks, stepper, cameras). `car`: this tab drove that car in
-   * this run before a reload (null: the player's choice counts). Returns the car it is, if the host has a choice.
+   * sim.restartRun plus the renderer's resets (chunks, stepper, cameras). Car, weather and time of day are what the room
+   * wrote into the run, not what is chosen here now: a reload in the middle of a run brings the same ones back.
    */
-  startRun(seed: number, slot: number, car: string | null): string | void;
+  startRun(seed: number, slot: number, car: CarId, sky: SkyChoice): void;
   setClockFrozen(frozen: boolean): void;
   syncRunTime(seconds: number): void;
   /** On resume, `pausedForSeconds` is how long the pause lasted in real time (see Simulation.setPaused). */
@@ -147,8 +149,8 @@ export const CRASH_CONFIRM_MS = 8000;
 export const CRASH_CONFIRM_MAX_MS = 25_000;
 /** sessionStorage key prefix (plus the room code) of our crash in the current run. */
 export const CRASH_STORE_PREFIX = 'kindrive.crash.';
-/** The same for the car we drive in the current run (P6). */
-const CAR_STORE_PREFIX = 'kindrive.car.';
+/** The room is asked for our car again after this long without it. */
+const CAR_ASK_MS = 2000;
 
 /** Our own crash in a run, until the room has us out. */
 interface OwnCrash {
@@ -279,6 +281,10 @@ export class MultiplayerSession {
   endedRunId = -1;
   /** The ended run whose results the player closed (-1: none). */
   private dismissedRunId = -1;
+  /** P7: the car this player chose, and what the room was last told. */
+  private wantedCar: CarId | null = null;
+  private carAsked: CarId | null = null;
+  private carAskedAt = Number.NEGATIVE_INFINITY;
   /** "Drive next run" went out during this run: said again after a reconnect (the room may have missed it). */
   private driveNextSent = false;
   /** Per slot: run time of that car's crash this run (NaN: none). Viewers draw the car until then. */
@@ -352,6 +358,16 @@ export class MultiplayerSession {
   /** Run id of the run on this client's timeline (the room's, or the one in its epilogue); -1 none. */
   get timelineRunId(): number {
     return this.timelineRun()?.runId ?? -1;
+  }
+
+  /** Weather and time of day of the run on this client's timeline; in the lobby, of the next one. */
+  get timelineSky(): Readonly<SkyChoice> {
+    return this.timelineRun()?.sky ?? this.state.room?.sky ?? RANDOM_SKY;
+  }
+
+  /** The car player `slot` drives in the run on this client's timeline; in the lobby, the one they chose. */
+  carOf(slot: number): CarId {
+    return this.timelineRun()?.cars[slot] ?? findPlayer(this.state.room, slot)?.car ?? DEFAULT_CAR;
   }
 
   /** Traffic seed of the run on this client's timeline (the epilogue keeps the ended run's); 0 none. */
@@ -552,6 +568,31 @@ export class MultiplayerSession {
     this.conn.sendControl({ t: 'restart', press: !me.restart });
   }
 
+  /** The car this player wants from the next run on. The room is told until it has it (see syncCar). */
+  chooseCar(car: CarId): void {
+    this.wantedCar = car;
+    this.syncCar();
+  }
+
+  /** The leader chooses weather and time of day from the next run on. */
+  chooseSky(sky: Readonly<SkyChoice>): void {
+    const s = this.state;
+    if (!this.conn || s.failure || !findPlayer(s.room, s.you)?.leader) return;
+    this.conn.sendControl({ t: 'sky', sky: { weather: sky.weather, time: sky.time } });
+  }
+
+  /** Tell the room our car if it has another one: after joining, a change, or a message lost with the connection. */
+  private syncCar(): void {
+    const me = findPlayer(this.state.room, this.state.you);
+    if (!this.wantedCar || !me || !this.conn || this.conn.state !== 'open' || this.state.failure) return;
+    if (me.car === this.wantedCar) { this.carAskedAt = Number.NEGATIVE_INFINITY; return; }
+    const now = this.localNow();
+    if (now - this.carAskedAt < CAR_ASK_MS && this.carAsked === this.wantedCar) return;
+    this.carAsked = this.wantedCar;
+    this.carAskedAt = now;
+    this.conn.sendControl({ t: 'car', car: this.wantedCar });
+  }
+
   /** Ask for a role (P3): driver (lobby only), a seat in a driver's car, or spectator. The room may refuse. */
   chooseRole(role: PlayerRole, seat?: SeatRef): void {
     const conn = this.conn;
@@ -607,22 +648,6 @@ export class MultiplayerSession {
     }
     conn.sendControl({ t: 'crash', runMs: c.runMs, state: c.state, ...motion(c.after) });
     this.crashSentAt = this.localNow();
-  }
-
-  /** The car this tab drives in run `runId`: a reload in the middle of it brings the same one back. */
-  private saveCar(runId: number, car: string): void {
-    try {
-      this.opts.store?.setItem(CAR_STORE_PREFIX + this.opts.code, JSON.stringify({ runId, car }));
-    } catch { /* storage blocked: a reload takes the car chosen last */ }
-  }
-
-  private loadCar(runId: number): string | null {
-    try {
-      const v = JSON.parse(this.opts.store?.getItem(CAR_STORE_PREFIX + this.opts.code) ?? 'null') as { runId?: unknown; car?: unknown } | null;
-      return v?.runId === runId && typeof v.car === 'string' ? v.car : null;
-    } catch {
-      return null;
-    }
   }
 
   private crashKey(): string {
@@ -713,8 +738,7 @@ export class MultiplayerSession {
     const run = runToStart(this.state, this.appliedRunId);
     // Not a run our car already crashed in (a reload before the room heard of it): no car back.
     if (run && canStart && conn && conn.clock.synced && run.runId !== this.crashedRunId) {
-      const car = host.startRun(run.seed, this.state.you, this.loadCar(run.runId));
-      if (car) this.saveCar(run.runId, car);
+      host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky);
       this.appliedRunId = run.runId;
       this.schedule.reset();
       this.simPaused = false; // restartRun cleared the simulation's pause
@@ -847,6 +871,7 @@ export class MultiplayerSession {
       if (seat) this.target.set(seat.car);
     }
     this.syncPause(false);
+    this.syncCar();
     this.onChange(next);
   }
 

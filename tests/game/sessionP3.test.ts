@@ -1,6 +1,7 @@
 // MultiplayerSession, Phase 3: roles, the rider/spectator playback timeline, spectator targets, horn and
 // hazards, head direction and the mid-run rejoin of a driver. Fakes stand in for the connection, the
 // trackers and the playback clock (workstream B implements the real ones).
+import { NO_CARS, RANDOM_SKY } from '../protocol6';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MultiplayerSession, VIEW_WAIT_LIVE_MS, type RunHost } from '../../src/game/multiplayer';
 import { createSnapshot } from '../../src/game/snapshot';
@@ -116,14 +117,14 @@ class FakeHost implements RunHost {
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
   id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'driving', leader: id === 0, away: false,
-  role: 'driver', seat: null, hazards: false, ...over,
+  role: 'driver', seat: null, hazards: false, car: 'sedan' as const, ...over,
 });
 
 const T0 = 1_000_000;
 const running = (players: PlayerInfo[], runId = 1, t0 = T0): RoomSnapshot => ({
-  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0 }, build: BUILD_ID,
+  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0, sky: RANDOM_SKY, cars: NO_CARS }, build: BUILD_ID, sky: RANDOM_SKY,
 });
-const lobby = (players: PlayerInfo[]): RoomSnapshot => ({ code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID });
+const lobby = (players: PlayerInfo[]): RoomSnapshot => ({ code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID, sky: RANDOM_SKY });
 
 const rider = (id: number, car: number, seat: number, over: Partial<PlayerInfo> = {}) =>
   player(id, { status: 'riding', role: 'passenger', seat: { car, seat }, ...over });

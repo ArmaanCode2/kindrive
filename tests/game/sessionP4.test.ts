@@ -2,6 +2,9 @@
 // claims, viewers drawing a crashed car until their playback reaches the crash, the run-end epilogue
 // (keep watching for RESULTS_DELAY_MS, then the results), and the local crash view. Fakes stand in for
 // the connection, the trackers and the playback clock.
+import type { CarId } from '../../src/vehicle/cars';
+import type { SkyChoice } from '../../src/world/conditions';
+import { NO_CARS, RANDOM_SKY } from '../protocol6';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CRASH_RESEND_MS, CRASH_STORE_PREFIX, MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
 import type { CrashEventRecord, ClaimEventRecord } from '../../src/game/runEvents';
@@ -82,11 +85,11 @@ class FakePlayback implements PlaybackClock {
 class FakeHost implements RunHost {
   readonly snapshot = createSnapshot(new Set());
   readonly log: string[] = [];
-  /** The car chosen in the settings (null: a host that does not tell, like the bots). */
-  chosen: string | null = null;
-  startRun(seed: number, slot: number, car?: string | null): string | void {
-    this.log.push(`start ${seed} ${slot}${this.chosen ? ` ${car ?? this.chosen}` : ''}`);
-    if (this.chosen) return car ?? this.chosen;
+  /** Car and weather each run started with. */
+  readonly runs: string[] = [];
+  startRun(seed: number, slot: number, car: string, sky: SkyChoice): void {
+    this.log.push(`start ${seed} ${slot}`);
+    this.runs.push(`${car} ${sky.weather}`);
   }
   setClockFrozen(): void {}
   syncRunTime(): void {}
@@ -99,7 +102,7 @@ let tabStore: Map<string, string>;
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
   id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'driving', leader: id === 0, away: false,
-  role: 'driver', seat: null, hazards: false, ...over,
+  role: 'driver', seat: null, hazards: false, car: 'sedan' as const, ...over,
 });
 const rider = (id: number, car: number, seat: number, over: Partial<PlayerInfo> = {}) =>
   player(id, { status: 'riding', role: 'passenger', seat: { car, seat }, ...over });
@@ -107,10 +110,10 @@ const watcher = (id: number, over: Partial<PlayerInfo> = {}) => player(id, { sta
 
 const T0 = 1_000_000;
 const running = (players: PlayerInfo[], runId = 1, t0 = T0): RoomSnapshot => ({
-  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0 }, build: BUILD_ID,
+  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0, sky: RANDOM_SKY, cars: NO_CARS }, build: BUILD_ID, sky: RANDOM_SKY,
 });
 const lobby = (players: PlayerInfo[], results: RunResult[] | null = null): RoomSnapshot => ({
-  code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID, results,
+  code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID, sky: RANDOM_SKY, results,
 });
 
 const body = (over: Partial<BodyState> = {}): BodyState => ({
@@ -316,37 +319,49 @@ describe('sending our crash and claims', () => {
     expect(crashes).toEqual([{ t: 'crash', runMs: 9_000, state: report({ pz: 1234 }), after: AFTER }]);
   });
 
-  it('another car chosen, then a reload during the run: the car of this run comes back, the new one with the next run', () => {
-    const reload = (chosen: string) => { host = new FakeHost(); host.chosen = chosen; session = makeSession(); };
-    host.chosen = 'sedan';
-    join(running([player(0), player(1)]));
+  it('car and weather of a run are the ones the room wrote into it, whatever is chosen here now, also after a reload', () => {
+    const room = (runId: number, mine: CarId, weather: 'rain' | 'fog', t0 = T0) => {
+      const r = running([player(0), player(1, { car: 'hatchback' })], runId, t0);
+      return { ...r, run: { ...r.run!, sky: { weather, time: 'day' as const }, cars: ['sedan', mine, null, null, null, null, null, null] as (CarId | null)[] } };
+    };
+    session.chooseCar('hatchback');
+    join(room(1, 'sports', 'rain'));
     frame();
-    reload('sports');
-    join(running([player(0), player(1)]));
+    host = new FakeHost();
+    session = makeSession();
+    session.chooseCar('hatchback');
+    join(room(1, 'sports', 'rain'));
     frame();
-    reload('sports'); // and once more
-    join(running([player(0), player(1)]));
+    expect(host.runs).toEqual(['sports rain']);
+    expect(session.carOf(1)).toBe('sports');
+    expect(session.timelineSky.weather).toBe('rain');
+    conn.message({ t: 'room', room: room(2, 'hatchback', 'fog', serverNow + 3000) });
     frame();
-    expect(host.log[0]).toBe('start 501 1 sedan');
-    conn.message({ t: 'room', room: running([player(0), player(1)], 2, serverNow + 3000) });
-    frame();
-    expect(host.log.at(-1)).toBe('start 502 1 sports');
-    reload('hatchback');
-    join(running([player(0), player(1)], 2, serverNow));
-    frame();
-    expect(host.log[0]).toBe('start 502 1 sports');
+    expect(host.runs.at(-1)).toBe('hatchback fog');
   });
 
-  it('a damaged or older note of the car is ignored: the chosen car starts', () => {
-    for (const note of ['{', 'null', '7', '{"runId":1}', '{"runId":1,"car":5}', '{"runId":9,"car":"sports"}']) {
-      tabStore = new Map([['kindrive.car.ABC234', note]]);
-      host = new FakeHost();
-      host.chosen = 'sedan';
-      session = makeSession();
-      join(running([player(0), player(1)]));
-      frame();
-      expect(host.log[0]).toBe('start 501 1 sedan');
-    }
+  it('tells the room our car until it has it, and only then', () => {
+    session.chooseCar('sports');
+    join(lobby([player(0), player(1)]));
+    const asked = () => conn.controls.filter((c) => c.t === 'car');
+    expect(asked()).toEqual([{ t: 'car', car: 'sports' }]);
+    conn.message({ t: 'room', room: lobby([player(0, { ready: true }), player(1)]) }); // not yet
+    expect(asked()).toHaveLength(1);
+    conn.message({ t: 'room', room: lobby([player(0), player(1, { car: 'sports' })]) });
+    session.chooseCar('sports');
+    expect(asked()).toHaveLength(1);
+    session.chooseCar('hatchback');
+    expect(asked().at(-1)).toEqual({ t: 'car', car: 'hatchback' });
+  });
+
+  it('only the leader sends a choice of weather', () => {
+    const storm = { weather: 'storm', time: 'night' } as const;
+    join(lobby([player(0), player(1)])); // we are player 1
+    session.chooseSky(storm);
+    expect(conn.controls.filter((c) => c.t === 'sky')).toEqual([]);
+    conn.message({ t: 'room', room: lobby([player(0, { leader: false }), player(1, { leader: true })]) });
+    session.chooseSky(storm);
+    expect(conn.controls.filter((c) => c.t === 'sky')).toEqual([{ t: 'sky', sky: storm }]);
   });
 
   it('the saved crash belongs to its run only: the next run starts as usual', () => {

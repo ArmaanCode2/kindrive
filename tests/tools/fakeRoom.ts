@@ -21,6 +21,7 @@
 // - FakeEnv: a ScenarioEnv whose sleep() advances virtual time in 60 Hz frames, ticking hub and bots.
 //   Riders and spectators get the real playback clock and interpolated tracker (src/net) unless a
 //   test replaces them.
+import { RANDOM_SKY, type SkyChoice } from '../../src/world/conditions';
 import { Rng } from '../../src/core/prng';
 import type {
   CarStateRecord, ConnectionState, FaultOptions, HeadStateRecord, InterpolatedCarTracker, PlaybackClock, RemoteCarTracker,
@@ -93,6 +94,8 @@ export class FakeHub {
   p2Only = false;
   /** The server before Phase 4 workstream A: crash and claim answered with BAD_MESSAGE, no results. */
   p3Only = false;
+  /** Weather and time of day of the next run (protocol 6). */
+  sky: SkyChoice = { ...RANDOM_SKY };
   /** Results of the run that ended last (null: none, or a run is under way). */
   results: RunResult[] | null = null;
   /** Every crash and claim event broadcast. */
@@ -149,10 +152,11 @@ export class FakeHub {
       phase: this.phase,
       players: this.players.map((p) => ({
         id: p.id, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart, status: p.status,
-        leader: p.leader, away: p.away, role: p.role, seat: p.seat ? { ...p.seat } : null, hazards: p.hazards,
+        leader: p.leader, away: p.away, role: p.role, seat: p.seat ? { ...p.seat } : null, hazards: p.hazards, car: p.car,
       })),
       run: this.run ? { ...this.run } : null,
       build: this.build,
+      sky: { ...this.sky },
       ...(this.p4 ? { results: this.results ? this.results.map((r) => ({ ...r })) : null } : {}),
     };
   }
@@ -178,7 +182,7 @@ export class FakeHub {
    * their standing role; drivers drive, passengers of a driver ride, everyone else spectates.
    */
   startRun(): void {
-    this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS };
+    this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS, sky: { ...this.sky }, cars: Array.from({ length: MAX_PLAYERS }, (_, i) => this.player(i)?.car ?? null) };
     this.phase = 'running';
     this.lastCar.fill(null);
     this.results = null;
@@ -224,7 +228,7 @@ export class FakeHub {
       p = {
         id: slot, nickname: h.nickname, clientId: h.clientId, connected: true, ready: false, restart: false,
         status: this.phase === 'running' ? 'waiting' : 'lobby', leader: !this.players.some((q) => q.leader), away: false,
-        role: 'driver', seat: null, hazards: false,
+        role: 'driver', seat: null, hazards: false, car: 'sedan',
         conn: c, hidden: false, lostAt: 0, hornAt: -Infinity, headCount: 0, headWindow: -Infinity,
         standingRole: 'driver', standingSeat: null, claimCount: 0, claimWindow: -Infinity,
       };
@@ -270,6 +274,13 @@ export class FakeHub {
       case 'role':
         if (this.p2Only) return;
         return this.role(p, msg);
+      case 'sky':
+        if (p.leader) { this.sky = { ...msg.sky }; this.broadcast(); }
+        return;
+      case 'car':
+        p.car = msg.car;
+        this.broadcast();
+        return;
       case 'leaveCar':
         if (this.p2Only || this.phase !== 'running' || !inCar(p)) return;
         p.status = 'out';

@@ -72,6 +72,8 @@
 // Recorded: crashes told directly, and every time the game's crash code plays another car's crash.
 //
 // The bot owns no timers: whoever runs it calls advance(localNowMs) often.
+import type { CarId } from '../src/vehicle/cars';
+import type { SkyChoice } from '../src/world/conditions';
 import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
 import { acceptSample } from '../src/game/carState';
@@ -363,7 +365,7 @@ export class Bot {
     // The game's session restores a rejoining driver through RunHost.restoreCar.
     const host: RunHost & { restoreCar(rec: CarStateRecord): void } = {
       snapshot: sim.snapshot,
-      startRun: (seed, slot) => this.startRun(seed, slot),
+      startRun: (seed, slot, car, sky) => this.startRun(seed, slot, car, sky),
       setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
       syncRunTime: (seconds) => this.syncRunTime(seconds),
       setPaused: (paused, pausedForSeconds) => sim.setPaused(paused, pausedForSeconds),
@@ -851,9 +853,9 @@ export class Bot {
     if (this.framesSinceResume < Infinity) this.framesSinceResume++;
   }
 
-  private startRun(seed: number, slot: number): void {
+  private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice): void {
     const run = this.session?.state.room?.run;
-    this.sim.restartRun(seed, slot);
+    this.sim.restartRun(seed, slot, car, sky);
     this.stepper.reset();
     this.driver.reset(spawnSlot(slot).lane);
     this.history.clear();

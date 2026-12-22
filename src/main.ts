@@ -4,6 +4,7 @@ import { SettingsStore, type SettingsStorage } from './game/settings';
 import { applyControlSettings, applyGraphicsSettings } from './game/settingsApply';
 import { initPhysics } from './physics/physics';
 import { ROAD_SEED } from './net/protocol';
+import { pickSky } from './world/conditions';
 import type { TierName } from './render/quality';
 import { createRenderer } from './render/scene';
 import { chooseTierFromBenchmark, gpuTierHint, readGpuName } from './render/tierDetect';
@@ -75,6 +76,8 @@ async function boot(): Promise<void> {
   const game = new Game(renderer, ROAD_SEED, forced ?? (choice === 'auto' ? hintTier : choice), gpuName);
   game.tierSource = forced || choice !== 'auto' ? 'manual' : 'auto';
   game.denseTraffic = dense;
+  const [weather, time] = (params.get('sky') ?? '').split('-');
+  game.debugSky = pickSky({ weather, time });
   if (internal > 0) game.fixedInternalHeight = internal;
   game.applySettings(store.get());
   store.subscribe((s) => game.applySettings(s));
