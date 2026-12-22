@@ -1,6 +1,7 @@
 // The cars of the game (P7): which model stands for which traffic slot and for which player car, at what size. Meshes are
 // built on first use and shared by everyone who draws that car (traffic, wrecks, players).
 import * as THREE from 'three';
+import { outermost, THIRD_LIGHT_Y } from './carDetail';
 import { hashInts } from '../core/prng';
 import type { CarId } from '../vehicle/cars';
 import { buildCar, buildWheel, withWheels, type CarBuild, type CarModelName, type CarSizeWanted, type Lamps } from './carBuild';
@@ -40,7 +41,7 @@ export function lookOf(model: number, id: number): number {
 }
 
 /** What lights and spray need to know about a car. */
-export interface DrawnCar { length: number; width: number; lamps: Lamps }
+export interface DrawnCar { length: number; width: number; lamps: Lamps; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number } }
 
 export interface TrafficCarMesh extends DrawnCar { near: THREE.BufferGeometry; far: THREE.BufferGeometry }
 const traffic = new Map<Look, TrafficCarMesh>();
@@ -67,7 +68,8 @@ export function playerCar(id: CarId): PlayerCarMesh {
   let c = players.get(id);
   if (!c) {
     const size = { ...PLAYER_SIZE, roof: PLAYER_ROOF[id] };
-    c = { ...buildCar(PLAYER_MODEL[id], size, { seeThrough: true }), length: size.length, width: size.width, whole: withWheels(buildCar(PLAYER_MODEL[id], size), size.wheelRadius, PLAYER_TYRE, false) };
+    c = { ...buildCar(PLAYER_MODEL[id], size, { seeThrough: true, details: true }), length: size.length, width: size.width, thirdLight: { y: THIRD_LIGHT_Y, z: 0 }, whole: withWheels(buildCar(PLAYER_MODEL[id], size, { details: true }), size.wheelRadius, PLAYER_TYRE, false) };
+    c.thirdLight!.z = outermost(c.body.getAttribute('position').array, 'rear', 0, THIRD_LIGHT_Y);
     players.set(id, c);
   }
   return c;

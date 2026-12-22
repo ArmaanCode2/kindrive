@@ -139,8 +139,9 @@ const FRAGMENT_COLOR = /* glsl */`
 	vec2 kdPatch = vec2( floor( vKdLane.x / 3.6 + 0.5 ), mod( floor( vKdLane.y * ${G.patches} ), 25.0 ) );
 	vec4 kdOld = texture2D( kdNoise, vKdLane.yx * vec2( ${G.asphalt}, 0.027 ) );
 	diffuseColor.rgb *= ( 0.82 + 0.4 * kdOld.g ) * ( 0.94 + 0.12 * fract( sin( dot( kdPatch, vec2( 12.99, 78.23 ) ) ) * 437.58 ) );
-	// Cracks filled with tar: thin lines where a slow noise passes its middle, on some stretches only.
-	diffuseColor.rgb *= 1.0 - 0.42 * smoothstep( 0.0052, 0.002, abs( kdOld.r - 0.5 ) ) * step( 0.6, fract( sin( kdPatch.y * 41.3 ) * 91.7 ) ) * smoothstep( 80.0, 30.0, length( cameraPosition - vKdWorld ) );
+	// Cracks filled with tar: thin lines where a slow noise passes its middle, on some stretches only, fading at their ends.
+	float kdAlong = fract( vKdLane.y * ${G.patches} );
+	diffuseColor.rgb *= 1.0 - 0.42 * smoothstep( 0.0052, 0.002, abs( kdOld.r - 0.5 ) ) * step( 0.6, fract( sin( kdPatch.y * 41.3 ) * 91.7 ) ) * smoothstep( 0.0, 0.15, kdAlong ) * smoothstep( 1.0, 0.85, kdAlong ) * smoothstep( 80.0, 30.0, length( cameraPosition - vKdWorld ) );
 	diffuseColor.rgb *= 1.0 - kdWet * ( 0.42 + 0.25 * kdPuddle );
 	#endif
 	#ifdef KD_DECOR

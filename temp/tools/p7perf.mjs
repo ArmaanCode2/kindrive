@@ -21,7 +21,7 @@ for (const gpu of gpus) {
     for (const tier of tiers) {
       const p = await (await browser.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); const errors = [];
       p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (e) => { if (e.type() === 'error') errors.push(e.text()); });
-      await p.goto(`${base}/?solo&traffic=dense&tier=${tier}${query}`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 30000 });
+      await p.goto(`${base}/?solo&traffic=dense&tier=${tier}${query.includes('seed=') ? '' : '&seed=1'}${query}`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 30000 });
       await p.waitForTimeout(1200); if (process.env.EVAL) await p.evaluate(process.env.EVAL); if (uncapped) await p.evaluate(() => { __game.pacer.shouldRender = () => true; __game.governor.sample = () => false; }); await p.keyboard.down('w');
       for (const view of (process.env.VIEWS ?? 'chase,cockpit').split(',')) {
         await p.evaluate((v) => __game.rig.setMode(v), view); await p.waitForTimeout(view === 'chase' ? 6000 : 1500);

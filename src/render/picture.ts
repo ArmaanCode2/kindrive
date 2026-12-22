@@ -63,6 +63,9 @@ void main() {
 	gl_FragColor.rgb += ( rand( gl_FragCoord.xy ) - 0.5 ) / 255.0; // no bands in the sky
 }`;
 
+/** Whether this browser can draw into pictures with more than 8 bits a colour. */
+export const canDrawHdr = (renderer: THREE.WebGLRenderer): boolean => renderer.extensions.has('EXT_color_buffer_float');
+
 export class Picture {
   /** Strength of the glow and the darker corners; the light of the moment sets them (environment.ts). */
   bloomStrength = 0.6;
@@ -76,11 +79,11 @@ export class Picture {
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
   /** HDR colour can be drawn into at all in this browser. */
-  readonly supported: boolean;
+  private readonly supported: boolean;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     renderer.toneMapping = THREE.CustomToneMapping;
-    this.supported = renderer.extensions.has('EXT_color_buffer_float');
+    this.supported = canDrawHdr(renderer);
     this.material = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERTEX, fragmentShader: FINAL_FRAGMENT, depthTest: false, depthWrite: false,
       uniforms: {

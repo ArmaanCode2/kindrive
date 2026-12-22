@@ -13,16 +13,19 @@ try {
   const [w, h] = (process.env.SIZE ?? '1600x900').split('x').map(Number);
   const p = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
   p.on('pageerror', (e) => errors.add(e.message.slice(0, 400))); p.on('console', (e) => { if (e.type() === 'error' || /THREE|shader/i.test(e.text())) errors.add(e.text().slice(0, 900)); });
-  await p.goto(`${base}/?solo&traffic=dense&tier=${tier}&sky=${skies[0]}`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 30000 });
+  await p.goto(`${base}/?solo&traffic=dense&tier=${tier}&seed=1&sky=${skies[0]}`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 30000 });
   if (process.env.EVAL) await p.evaluate(process.env.EVAL);
   await p.addStyleTag({ content: '#hud, .settings-gear { display: none !important }' });
   await p.keyboard.down('w'); await p.waitForTimeout(Number(process.env.T ?? 6) * 1000);
-  const shots = [];
-  for (const sky of skies) for (const view of views) {
+  // AT=2900,1350: also puts the car at these metres along the road, one round of pictures for each.
+  const places = (process.env.AT ?? '').split(',').filter(Boolean).map(Number), shots = [];
+  const put = (z) => p.evaluate((z) => { const g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2; g.sim.restoreCar({ px: r.lateral(z) - 7.5, py: r.elevation(z) + 0.6, pz: z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: 0, vy: 0, vz: 25, wx: 0, wy: 0, wz: 0 }); }, z);
+  for (const at of places.length ? places : [null]) for (const sky of skies) for (const view of views) {
+    if (at !== null) await put(at);
     const [weather, time] = sky.split('-');
     await p.evaluate(([weather, time, view]) => { const g = __game; g.debugSky = { weather, time }; g.sim.sky = g.debugSky; if (g.rig.mode !== view) g.rig.setMode(view); }, [weather, time, view]);
     await p.waitForTimeout(450);
-    const file = `${out}/${name}-${sky}-${view}.jpg`; await p.screenshot({ path: file, type: 'jpeg', quality: 90 }); shots.push([`${sky} ${view}`, file]);
+    const file = `${out}/${name}-${at ?? ''}${sky}-${view}.jpg`; await p.screenshot({ path: file, type: 'jpeg', quality: 90 }); shots.push([`${at ?? ''} ${sky} ${view}`, file]);
   }
   const sheet = await p.context().newPage(); const cols = Number(process.env.COLS ?? 4), cw = Math.round(1900 / cols);
   await sheet.setViewportSize({ width: 1920, height: 200 });

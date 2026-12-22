@@ -11,7 +11,7 @@ try {
   for (const tier of (process.env.TIERS ?? 'low,mid,high').split(',')) {
     const p = await (await browser.newContext({ viewport: { width: 1600, height: 900 } })).newPage(); const errors = [];
     p.on('pageerror', (e) => errors.push(e.message.slice(0, 300))); p.on('console', (e) => { if (e.type() === 'error') errors.push(e.text().slice(0, 300)); });
-    await p.goto(`${base}/?solo&traffic=normal&tier=${tier}&sky=clear-day`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 30000 });
+    await p.goto(`${base}/?solo&traffic=normal&tier=${tier}&seed=1&sky=clear-day`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 30000 });
     await p.waitForTimeout(1200);
     const start = await p.evaluate(() => { const g = __game; window.__names = new Set(g.renderer.info.programs.map((x) => x.cacheKey)); window.__long = 0; let last = performance.now(); const tick = (t) => { window.__long = Math.max(window.__long, t - last); last = t; requestAnimationFrame(tick); }; requestAnimationFrame(tick); return g.renderer.info.programs.length; });
     const log = [];

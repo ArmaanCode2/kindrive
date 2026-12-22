@@ -56,6 +56,10 @@ export class RoadLights {
       p.copy(pos).addScaledVector(right, side * l.tailX).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
       glows.add(p.x, p.y, p.z, 0.5 + 0.2 * brake, 2.2 * tail * strength, 0.09 * tail * strength, 0.05 * tail * strength, -ahead.x, -ahead.z);
     }
+    if (s.thirdLight && brake > 0 && both) {
+      p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);
+      glows.add(p.x, p.y, p.z, 0.3, 3.4 * brake, 0.14 * brake, 0.08 * brake, -ahead.x, -ahead.z);
+    }
     if (far > POOL_RANGE) return;
     const fade = 1 - far / POOL_RANGE;
     if (beam && on > 0.01) {

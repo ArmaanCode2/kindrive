@@ -44,7 +44,7 @@ import { Cockpit } from '../render/cockpit';
 import { Governor, percentile, raisedTier } from '../render/governor';
 import { GpuTimer } from '../render/gpuTimer';
 import { RearMirror } from '../render/mirror';
-import { Picture } from '../render/picture';
+import { Picture, canDrawHdr } from '../render/picture';
 import { slotColor } from '../render/playerColors';
 import { PlayerCarView } from '../render/playerCarView';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
@@ -104,6 +104,8 @@ const GHOST_SLOTS_PER_KIND = 24;
 const DRAWN_POSE_MS = 500;
 /** Faded other-player cars: stale connection or ghost. */
 const FADED_OPACITY = 0.35;
+/** Our car has to stand this long before a change that can freeze the picture for a moment. */
+const STANDING_MS = 1500;
 const ENERGY_HINT = 'The browser is limiting the frame rate (Energy Saver or battery saver). Plug in or turn it off for smoother play.';
 /** Traffic drawn behind the camera: enough for the live mirror on Mid/High, minimal otherwise. */
 const BEHIND_WITH_MIRROR = 200;
@@ -316,7 +318,7 @@ export class Game {
   private frameTris = 0;
 
   constructor(readonly renderer: THREE.WebGLRenderer, seed: number, tierName: TierName, readonly gpuName: string) {
-    this.tier = tierWithOptions(TIERS[tierName], this.gfx);
+    this.tier = this.tierFor(tierName);
     this.pacer = new FramePacer(this.tier.targetFps);
     this.sim = new Simulation(seed);
     this.crashSim = new SimulationCrashApi(this.sim);
@@ -552,6 +554,16 @@ export class Game {
     this.applyTierWith(name, source, false);
   }
 
+  /** Since when our car has stood still, performance.now() ms (NaN: it moves, or it is not ours to drive). */
+  private standingSince = Number.NaN;
+
+  /** Nobody notices a frozen frame now: the game is paused, or our car has stood still for a moment. */
+  private calm(now: number, paused: boolean): boolean {
+    if (!this.controllingCar || this.focusSpeed > 0.5) this.standingSince = Number.NaN;
+    else if (Number.isNaN(this.standingSince)) this.standingSince = now;
+    return paused || now - this.standingSince > STANDING_MS;
+  }
+
   /** A new run starts: the moment for what can stall a frame. */
   private settleTier(): void {
     this.raiseTierIfCalm();
@@ -572,6 +584,12 @@ export class Game {
     this.droppedFrom = next === from ? null : from;
   }
 
+  /** A level with the player's settings, and only with what this browser can draw. */
+  private tierFor(name: TierName): Tier {
+    const t = tierWithOptions(TIERS[name], this.gfx);
+    return canDrawHdr(this.renderer) ? t : withoutHdr(t);
+  }
+
   /** The level was lowered in the middle of a drive without what needs other shaders (withShadersOf). */
   private tierOwesShaders = false;
 
@@ -583,7 +601,7 @@ export class Game {
     const sameTier = optionOnly && name === this.tier.name;
     const shadowsBefore = this.tier.shadowMapSize > 0;
     const hdrBefore = this.picture.hdr;
-    const wanted = tierWithOptions(TIERS[name], this.gfx), full = this.picture.supported ? wanted : withoutHdr(wanted);
+    const full = this.tierFor(name);
     this.tier = underWay ? withShadersOf(full, this.tier) : full;
     this.tierOwesShaders = underWay;
     this.tierSource = source;
@@ -653,7 +671,7 @@ export class Game {
   setViewDistance(v: ViewDistance): void {
     if (v === this.gfx.viewDistance) return;
     this.gfx.viewDistance = v;
-    this.applyTierWith(this.tier.name, this.tierSource, true);
+    this.applyTierWith(this.tier.name, this.tierSource, true, this.tierOwesShaders); // the rest of a lowered level can still wait
   }
 
   /**
@@ -1075,9 +1093,11 @@ export class Game {
     if (this.fixedInternalHeight === null && this.governor.sample(now, intervalMs, workMs)) {
       this.resize(this.viewport.width, this.viewport.height);
     }
+    const calm = this.calm(now, paused);
+    if (this.tierOwesShaders && calm) this.applyTierWith(this.tier.name, this.tierSource, true);
     if (this.governor.suggestLowerTier && this.tierSource === 'auto' && this.tier.name !== 'low') {
       const from = this.droppedFrom ?? this.tier.name;
-      this.applyTierWith(this.tier.name === 'high' ? 'mid' : 'low', 'auto', false, this.governor.driving);
+      this.applyTierWith(this.tier.name === 'high' ? 'mid' : 'low', 'auto', false, !calm && (this.controllingCar || viewing));
       this.droppedFrom = from;
     }
     this.setHint(this.hintFor(session));
@@ -1091,6 +1111,7 @@ export class Game {
       return;
     }
     this.runSeconds = viewing ? session!.playbackMs / 1000 : tRender;
+    if (!Number.isFinite(this.runSeconds)) this.runSeconds = 0; // watching, before the clocks agree
     if (session && !session.driving) sim.sky = session.timelineSky; // the lobby shows what the leader picks
     if (viewing) conditionsAt(session!.timelineRunId >= 0 ? session!.timelineSeed : sim.trafficSeed, session!.timelineSky, this.runSeconds, this.conditions);
     else conditionsAt(sim.trafficSeed, sim.sky, this.runSeconds, this.conditions);

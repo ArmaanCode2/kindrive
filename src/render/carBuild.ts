@@ -172,7 +172,7 @@ function inside(width: number, belt: number, rear: number, front: number): THREE
 }
 
 /** Fit a model to a size and build its meshes. */
-export function buildCar(name: CarModelName, want: CarSizeWanted, opts: { far?: boolean; seeThrough?: boolean } = {}): CarBuild {
+export function buildCar(name: CarModelName, want: CarSizeWanted, opts: { far?: boolean; seeThrough?: boolean; details?: boolean } = {}): CarBuild {
   const data = CAR_DATA[name], s = data.size, m = unpack(opts.far ? data.far : data.near);
   const kx = want.width / 2 / s.half, kLow = (want.wheelRadius / s.wheelR) * 0.98;
   const kz = want.length / (s.front - s.rear), middle = (s.front + s.rear) / 2;
@@ -229,8 +229,9 @@ export function buildCar(name: CarModelName, want: CarSizeWanted, opts: { far?: 
       return !ofCabin(i) && (z > base || (x > half * 1.03 && z > 0));
     }, shade, paint, tint);
     glass = geometry(m, ofCabin, 0, paint, 0);
-    body = mergeCars([body, carDetails(body, lamps.tailX, lamps.tailY), ...inside(want.width, yTo[1], glassRear, glassFront)]);
+    body = mergeCars([body, ...inside(want.width, yTo[1], glassRear, glassFront)]);
   }
+  if (opts.details) body = mergeCars([body, carDetails(body, lamps.tailX, lamps.tailY)]);
   body.computeBoundingSphere();
   return { body, glass, hood, lamps, windscreen, wheels: [[wheelX, want.wheelRadius, axleFront], [-wheelX, want.wheelRadius, axleFront], [wheelX, want.wheelRadius, axleRear], [-wheelX, want.wheelRadius, axleRear]] };
 }

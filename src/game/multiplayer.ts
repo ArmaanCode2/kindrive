@@ -590,16 +590,18 @@ export class MultiplayerSession {
     return this.wantedSky ?? this.state.room?.sky ?? RANDOM_SKY;
   }
 
-  /** Tell the room the leader's pick until it has it: a message can be lost with the connection, or be one too many. */
+  /**
+   * Tell the room the leader's pick until it has it: a message can be lost with the connection, or be one too many.
+   * What the room says right after a pick may still be the answer to the one before, so it counts only after a while.
+   */
   private syncSky(): void {
     const want = this.wantedSky, room = this.state.room;
     if (!want || !room) return;
-    if (this.state.failure || !findPlayer(room, this.state.you)?.leader || (room.sky.weather === want.weather && room.sky.time === want.time)) {
-      this.wantedSky = null;
-      return;
-    }
+    if (this.state.failure || !findPlayer(room, this.state.you)?.leader) { this.wantedSky = null; return; }
     const now = this.localNow();
-    if (!this.conn || this.conn.state !== 'open' || now - this.skyAskedAt < CAR_ASK_MS) return;
+    if (now - this.skyAskedAt < CAR_ASK_MS) return;
+    if (Number.isFinite(this.skyAskedAt) && room.sky.weather === want.weather && room.sky.time === want.time) { this.wantedSky = null; return; }
+    if (!this.conn || this.conn.state !== 'open') return;
     this.skyAskedAt = now;
     this.conn.sendControl({ t: 'sky', sky: want });
   }

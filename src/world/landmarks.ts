@@ -20,12 +20,14 @@ export function landmarkAt(seed: number, n: number): Landmark | null {
   return { kind: lot < 0.36 ? 'bridge' : 'signs', z: n * STRETCH + Math.floor(h(1) * 6) * 50, variety: Math.floor(h(2) * SIGNS.length) };
 }
 
-/** Half the width of a bridge with room for a tree beside it, and how far its deck reaches from the median, metres. */
-const BRIDGE_CLEAR = 10, BRIDGE_HALF = ROAD.outerEdge + 45;
+/** How far a bridge's deck reaches from the median, and the bank of earth it ends on: how far the slopes run out, and how deep it goes. */
+const BRIDGE_HALF = ROAD.outerEdge + 45, BANK = 16, BANK_FOOT = -10;
+/** Room for a tree beside a bridge, metres from the middle of its deck. */
+const BRIDGE_CLEAR = 5.5 + BANK;
 
 /** Whether a place beside the road (z, `offset` from its middle) lies under or right beside a bridge: no tree there. */
 export function underBridge(seed: number, z: number, offset: number): boolean {
-  if (Math.abs(offset) > BRIDGE_HALF + 3) return false;
+  if (Math.abs(offset) > BRIDGE_HALF + BANK) return false;
   const l = landmarkAt(seed, Math.floor((z + BRIDGE_CLEAR) / STRETCH)); // a bridge can stand right at the start of its stretch
   return l !== null && l.kind === 'bridge' && Math.abs(z - l.z) < BRIDGE_CLEAR;
 }
@@ -39,6 +41,12 @@ export const SIGNS: readonly { place: string; far: string; exit: string }[] = [
 
 const SAME_TIME = 3;
 const DECK_Y = 6.4, HALF_ROAD = ROAD.outerEdge;
+
+function join(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) out.setAttribute(name, new THREE.Float32BufferAttribute([...a.getAttribute(name).array, ...b.getAttribute(name).array], 3));
+  return out;
+}
 
 function boxes(list: readonly (readonly [number, number, number, number, number, number, number])[]): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], col: number[] = [], c = new THREE.Color();
@@ -55,16 +63,38 @@ function boxes(list: readonly (readonly [number, number, number, number, number,
   return out;
 }
 
-/** A road bridge: deck with parapets, a pillar on the median and walls at both sides that end in the slopes. */
-function bridgeGeometry(): THREE.BufferGeometry {
+/** The banks a bridge's road comes up on, one at each side: level under the deck, sloping down to the front, the back and the far end. */
+function banks(): THREE.BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), green = new THREE.Color(0x66803a);
+  const top = DECK_Y + 0.05, x0 = HALF_ROAD + 8, x1 = BRIDGE_HALF, w = 5.6;
+  const tri = (p: number[], q: number[], r: number[], side: number) => {
+    const t = side > 0 ? [p, q, r] : [p, r, q];
+    a.fromArray(t[0]); b.fromArray(t[1]).sub(a); c.fromArray(t[2]).sub(a); b.cross(c).normalize();
+    for (const v of t) { const shade = v[1] > 0 ? 1 : 0.8; pos.push(...v); nor.push(b.x, b.y, b.z); col.push(green.r * shade, green.g * shade, green.b * shade); }
+  };
+  for (const s of [1, -1]) {
+    const at = (x: number, y: number, z: number) => [s * x, y, z];
+    const n0 = at(x0, top, w), n1 = at(x1, top, w), f0 = at(x0, top, -w), f1 = at(x1, top, -w), low = at(x0, BANK_FOOT, w), lowF = at(x0, BANK_FOOT, -w);
+    const N0 = at(x0 + BANK, BANK_FOOT, w + BANK), N1 = at(x1, BANK_FOOT, w + BANK), F0 = at(x0 + BANK, BANK_FOOT, -w - BANK), F1 = at(x1, BANK_FOOT, -w - BANK), E = at(x1 + BANK, BANK_FOOT, w), EF = at(x1 + BANK, BANK_FOOT, -w);
+    tri(n0, low, N0, s); tri(n0, N0, N1, s); tri(n0, N1, n1, s); // toward the driver coming back
+    tri(f0, F0, lowF, s); tri(f0, F1, F0, s); tri(f0, f1, F1, s);
+    tri(n1, N1, E, s); tri(n1, E, EF, s); tri(n1, EF, f1, s); tri(f1, EF, F1, s); // the far end
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [name, v] of [['position', pos], ['normal', nor], ['color', col]] as const) g.setAttribute(name, new THREE.Float32BufferAttribute(v, 3));
+  return g;
+}
+
+/** A road bridge: deck with parapets, a pillar on the median, walls at both sides, and the banks its road comes up on. */
+export function bridgeGeometry(): THREE.BufferGeometry {
   const concrete = 0xb3b0a8, dark = 0x8f8d87, metal = 0x7d848c, wide = 2 * BRIDGE_HALF;
-  return boxes([
+  return join(banks(), boxes([
     [wide, 1.1, 11, 0, DECK_Y + 0.55, 0, concrete], [wide, 0.35, 11.6, 0, DECK_Y + 1.2, 0, dark],
     [wide, 0.7, 0.35, 0, DECK_Y + 1.7, 5.5, concrete], [wide, 0.7, 0.35, 0, DECK_Y + 1.7, -5.5, concrete],
     [wide, 0.1, 0.1, 0, DECK_Y + 2.5, 5.5, metal], [wide, 0.1, 0.1, 0, DECK_Y + 2.5, -5.5, metal],
     [0.56, DECK_Y, 1.4, 0, DECK_Y / 2, 3, concrete], [0.56, DECK_Y, 1.4, 0, DECK_Y / 2, -3, concrete],
     [3, DECK_Y + 3, 11, HALF_ROAD + 7, DECK_Y / 2 - 1.5, 0, dark], [3, DECK_Y + 3, 11, -HALF_ROAD - 7, DECK_Y / 2 - 1.5, 0, dark],
-  ]);
+  ]));
 }
 
 /** A gantry over our four lanes, from the median to outside the rail. */

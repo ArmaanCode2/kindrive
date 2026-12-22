@@ -371,6 +371,18 @@ describe('sending our crash and claims', () => {
     expect(conn.controls.slice(done).filter((c) => c.t === 'car' || c.t === 'sky')).toEqual([]);
   });
 
+  it('a pick taken back before the room answered the first one is the one that counts', () => {
+    const start = { weather: 'random', time: 'random' } as const, rain = { weather: 'rain', time: 'random' } as const;
+    const leader = (sky: SkyChoice) => ({ ...lobby([player(0, { leader: false }), player(1, { leader: true })]), sky });
+    const skies = () => conn.controls.filter((c) => c.t === 'sky').map((c) => (c as { sky: SkyChoice }).sky.weather);
+    join(leader(start)); session.chooseSky(rain); frame(100); session.chooseSky(start); frame(100);
+    expect(skies()).toEqual(['rain', 'random']);
+    conn.message({ t: 'room', room: leader(rain) }); // the answer to the first
+    expect(session.sky).toEqual(start); // the picker does not jump back
+    for (let i = 0; i < 40; i++) frame(100); // the second one was lost: asked again
+    expect(skies().at(-1)).toBe('random'); expect(skies().length).toBeGreaterThan(2);
+  });
+
   it('forgets a pick of weather when somebody else leads', () => {
     const storm = { weather: 'storm', time: 'night' } as const;
     join(lobby([player(0, { leader: false }), player(1, { leader: true })])); session.chooseSky(storm);

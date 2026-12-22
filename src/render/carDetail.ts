@@ -25,7 +25,9 @@ export function outermost(p: ArrayLike<number>, side: Side, u: number, v: number
 }
 
 interface Patch { side: Side; u0: number; v0: number; u1: number; v1: number; color: number; /** Gloss, headlamp, tail lamp, share of the car's colour. */ surface: readonly [number, number, number, number] }
-const DULL = [0.12, 0, 0, 0] as const, SEAM = [0, 0, 0, 0] as const, CHROME = [0.9, 0, 0, 0] as const, LIGHT = [0.8, 0, 1, 0] as const;
+const DULL = [0.12, 0, 0, 0] as const, SEAM = [0, 0, 0, 0] as const, CHROME = [0.9, 0, 0, 0] as const, LENS = [0.8, 0, 0, 0] as const;
+/** Height of the third brake light; it glows by roadLights.ts. */
+export const THIRD_LIGHT_Y = 0.916;
 const BLACK = 0x17181b, GAP = 0x0b0b0d;
 /** Patches are cut into pieces this long, so they bend with the body. */
 const PIECE = 0.04;
@@ -37,7 +39,7 @@ function patches(tailX: number, tailY: number): Patch[] {
   const out: Patch[] = [
     { side: 'rear', u0: -0.89, v0: 0.204, u1: 0.89, v1: round ? 0.4 : 0.335, color: BLACK, surface: DULL }, // the bumper's lower half
     { side: 'rear', u0: -0.89, v0: 0.55, u1: 0.89, v1: 0.562, color: GAP, surface: SEAM }, // where the bumper ends
-    { side: 'rear', u0: -0.15, v0: 0.905, u1: 0.15, v1: 0.928, color: 0x8a120e, surface: LIGHT }, // third brake light
+    { side: 'rear', u0: -0.15, v0: THIRD_LIGHT_Y - 0.012, u1: 0.15, v1: THIRD_LIGHT_Y + 0.012, color: 0x5e0d0a, surface: LENS }, // third brake light
     { side: 'rear', u0: -0.075, v0: tailY - 0.145, u1: 0.075, v1: tailY - 0.115, color: 0xc4c9cf, surface: CHROME }, // a badge: two bars
     { side: 'rear', u0: -0.045, v0: tailY - 0.19, u1: 0.045, v1: tailY - 0.16, color: 0xc4c9cf, surface: CHROME },
   ];
