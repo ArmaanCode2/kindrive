@@ -7,7 +7,8 @@ const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/n
 const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: false, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
 const errors = [];
 const page = async (name) => { const p = await (await browser.newContext({ viewport: { width: 900, height: 560 } })).newPage(); p.on('pageerror', (e) => errors.push(`${name}: ${e.message}`)); p.on('console', (e) => { if (e.type() === 'error') errors.push(`${name}: ${e.text()}`); }); return p; };
-const car = (p) => p.evaluate(() => ({ car: __game.sim.car.spec.id, chosen: __store.get().driving.car, kmh: Math.round(__game.sim.snapshot.speed * 3.6), run: __app.currentSession.state.room.run?.runId, mode: __app.currentSession.mode }));
+const car = (p) => p.evaluate(() => ({ car: __game.sim.car.spec.id, chosen: __store.get().driving.car, kmh: Math.round(__game.sim.snapshot.speed * 3.6), run: __app.currentSession.state.room.run?.runId, status: __app.currentSession.state.room.players.map((q) => q.status).join() }));
+const crashes = (p) => p.evaluate(() => { window.__crash = ''; const sim = __game.sim, step = sim.step.bind(sim); sim.step = (i) => { const had = !!sim.snapshot.crash, v = sim.snapshot.speed; step(i); if (!had && sim.snapshot.crash) __crash += `crash at run time ${sim.snapshot.runTime.toFixed(1)} s from ${(v * 3.6).toFixed(0)} km/h `; }; });
 const driving = (p) => p.waitForFunction(() => __app.currentSession?.driving && __app.currentSession.runMs() > 300, null, { timeout: 20000 });
 /** The steering wheel as drawn (rad), frame by frame, beside the driver's real front wheels. */
 const watch = (p) => p.evaluate(() => { window.__w = []; const f = () => { __w.push([performance.now(), __game.focusSteer, __game.focusSpeed]); window.__raf = requestAnimationFrame(f); }; f(); });
@@ -16,18 +17,24 @@ try {
   const ann = await page('Ann'), ben = await page('Ben');
   await ann.goto(`${base}/?tier=low`); await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.getByRole('button', { name: 'Create room' }).click(); await ann.waitForURL(/\/r\//);
   await ben.goto(ann.url() + '?tier=low'); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click();
-  await ben.locator('[data-act=role-seat]').first().click(); await ben.waitForTimeout(400);
+  await ben.locator('button[data-car="0"][data-seat="1"]').click({ timeout: 20000 }); await ben.waitForTimeout(400);
   for (const p of [ann, ben]) await p.locator('[data-act=ready]').click();
-  await driving(ann); await ann.keyboard.down('w'); await ann.waitForTimeout(3500);
+  await driving(ann); await crashes(ann); await ann.keyboard.down('w'); await ann.waitForTimeout(2600);
   for (const p of [ann, ben]) for (let i = 0; i < 3 && await p.evaluate(() => __game.rig.mode) !== 'cockpit'; i++) { await p.keyboard.press('c'); await p.waitForTimeout(200); }
   await ann.waitForTimeout(600); await watch(ann); await watch(ben);
-  await ann.keyboard.up('w'); await ann.keyboard.down('d'); await ann.waitForTimeout(150); await ann.keyboard.down('Space'); await ann.waitForTimeout(450); await ann.screenshot({ path: `${out}/slide-driver.png` }); await ben.screenshot({ path: `${out}/slide-passenger.png` });
-  await ann.keyboard.up('Space'); await ann.keyboard.up('d'); await ann.waitForTimeout(1300);
+  // Towards the middle of the road, where there is room: the guard rail is close on the other side.
+  // Towards the middle of the road, where there is room. The keys are timed inside the page: a screenshot takes longer
+  // than the whole turn, and with the handbrake held that long any car spins into the barrier.
+  await ann.keyboard.up('w');
+  const turn = ann.evaluate(async () => { const key = (type, code) => window.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true })), wait = (ms) => new Promise((r) => setTimeout(r, ms)); key('keydown', 'KeyA'); await wait(100); key('keydown', 'Space'); await wait(250); key('keyup', 'Space'); key('keyup', 'KeyA'); key('keydown', 'KeyD'); await wait(300); key('keyup', 'KeyD'); });
+  await ann.waitForTimeout(350); await Promise.all([ann.screenshot({ path: `${out}/slide-driver.png` }), ben.screenshot({ path: `${out}/slide-passenger.png` })]); await turn; await ann.waitForTimeout(700);
   console.log(await judge(ann, 'driver')); console.log(await judge(ben, 'passenger'));
-  console.log('before the reload', JSON.stringify(await car(ann)));
-  await ann.evaluate(() => __store.update({ driving: { car: 'sports' } })); await ann.waitForTimeout(300); await ann.reload(); await driving(ann); await ann.waitForTimeout(700);
+  await ann.keyboard.down('s'); await ann.waitForFunction(() => Math.abs(__game.sim.snapshot.speed) < 1, null, { timeout: 8000 }).catch(() => {}); await ann.keyboard.up('s');
+  console.log('before the reload', JSON.stringify(await car(ann)), await ann.evaluate(() => __crash) || 'no crash');
+  await ann.evaluate(() => __store.update({ driving: { car: 'sports' } })); await ann.waitForTimeout(300); await ann.reload(); await driving(ann).catch(() => console.log('NOT driving after the reload')); await crashes(ann); await ann.waitForTimeout(700);
   console.log('after the reload ', JSON.stringify(await car(ann)));
+  const first = (await car(ann)).run;
   for (const p of [ann, ben]) { await p.bringToFront(); await p.keyboard.press('r'); await p.waitForTimeout(300); }
-  await ann.waitForFunction((r) => __app.currentSession.state.room.run?.runId !== r && __app.currentSession.driving, (await car(ann)).run, { timeout: 15000 }).catch(() => console.log('no new run seen')); await ann.waitForTimeout(800);
+  await ann.waitForFunction((r) => __app.currentSession.state.room.run?.runId !== r && __app.currentSession.driving, first, { timeout: 15000 }).catch(async () => console.log('no new run seen', await ann.evaluate(() => __crash))); await ann.waitForTimeout(800);
   console.log('the next run     ', JSON.stringify(await car(ann)));
 } catch (e) { console.log('ERROR', String(e?.stack ?? e).slice(0, 700)); } finally { console.log('errors:', errors.length ? errors.slice(0, 5) : 'none'); await browser.close(); }
