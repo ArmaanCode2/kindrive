@@ -15,6 +15,7 @@ const signatures: {
   decodeCarState: (view: DataView, out: CarStateRecord) => boolean;
   createRemoteCarTracker: () => RemoteCarTracker;
   createRoomConnection: (opts: RoomConnectionOptions) => RoomConnection;
+  createMeshConnection: (opts: RoomConnectionOptions) => RoomConnection;
   withFaults: (Impl: typeof WebSocket, opts: FaultOptions) => typeof WebSocket;
   newCarStateRecord: () => CarStateRecord;
   encodeHeadState: (rec: HeadStateRecord, view: DataView) => void;
@@ -25,7 +26,8 @@ const signatures: {
 } = net;
 
 const EXPECTED_EXPORTS = [
-  'createInterpolatedCarTracker', 'createPlaybackClock', 'createRemoteCarTracker', 'createRoomConnection', 'createSessionClock',
+  'createInterpolatedCarTracker', 'createMeshConnection', 'createPlaybackClock', 'createRemoteCarTracker', 'createRoomConnection',
+  'createSessionClock',
   'decodeCarState', 'decodeHeadState', 'encodeCarState', 'encodeHeadState', 'newCarStateRecord', 'newHeadStateRecord',
   'withFaults',
 ];

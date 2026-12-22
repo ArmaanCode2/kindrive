@@ -94,6 +94,11 @@ export interface RoomConnectionOptions {
   WebSocketImpl?: typeof WebSocket;
   /** setTimeout/clearTimeout (injectable for tests). */
   timers?: { set: (fn: () => void, ms: number) => unknown; clear: (handle: unknown) => void };
+  /**
+   * P5: makes the connections to other players' pages (createMeshConnection only). Default: the browser's
+   * RTCPeerConnection, or none where there isn't one (then everything goes through the room). null: none.
+   */
+  createPeer?: (() => RTCPeerConnection) | null;
 }
 
 /**

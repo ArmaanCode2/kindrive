@@ -114,13 +114,13 @@ describe('RoomConnection', () => {
     s.conn.connect();
     const ws = FakeWebSocket.last();
     ws.serverOpen();
-    const msg = { t: 'signal', from: 0, link: 9, d: { k: 'again', n: 1 } };
+    const msg = { t: 'signal', from: 0, link: 9, d: { k: 'echo', n: 1 } };
     ws.serverJson(msg);
     expect(s.log.messages).toEqual([]);
     ws.serverJson({ t: 'welcome', you: 2, room: snapshot(), now: SERVER_EPOCH });
     ws.serverJson(msg);
     expect(s.log.messages.filter((m) => m.t === 'signal')).toEqual([msg]);
-    s.conn.sendControl({ t: 'signal', to: 0, link: 9, d: { k: 'again', n: 1 } });
+    s.conn.sendControl({ t: 'signal', to: 0, link: 9, d: { k: 'echo', n: 1 } });
     expect(ws.sent.some((d) => typeof d === 'string' && d.startsWith(SIGNAL_PREFIX))).toBe(true);
   });
 

@@ -51,8 +51,8 @@ describe('introductions: delivery', () => {
     for (const s of [a, b]) h.send(s, { t: 'ready', ready: true });
     expect(h.room.snapshot()?.phase).toBe('running');
     for (const s of [a, b]) s.clear();
-    signal(h, b, 0, { k: 'again', n: 2 });
-    expect(a.all('signal')).toEqual([{ t: 'signal', from: 1, link: linkOf(1), d: { k: 'again', n: 2 } }]);
+    signal(h, b, 0, { k: 'echo', n: 2 });
+    expect(a.all('signal')).toEqual([{ t: 'signal', from: 1, link: linkOf(1), d: { k: 'echo', n: 2 } }]);
   });
 
   it('the player list shows each page\'s link id; a client without one is listed without', () => {
@@ -183,7 +183,7 @@ describe('abuse: size and shape', () => {
 
   it.each<[string, unknown]>([
     ['no data', undefined], ['null', null], ['an array', []], ['an unknown kind', { k: 'bye', n: 1 }], ['no attempt number', { k: 'offer', sdp: SDP }],
-    ['a negative attempt number', { k: 'again', n: -1 }], ['an sdp that is no text', { k: 'offer', n: 1, sdp: 5 }], ['an empty sdp', { k: 'offer', n: 1, sdp: '' }],
+    ['a negative attempt number', { k: 'echo', n: -1 }], ['an sdp that is no text', { k: 'offer', n: 1, sdp: 5 }], ['an empty sdp', { k: 'offer', n: 1, sdp: '' }],
     ['control characters in the sdp', { k: 'offer', n: 1, sdp: 'v=0\u0000' }], ['candidates that are no list', { k: 'ice', n: 1, c: 'x' }],
     ['no candidates', { k: 'ice', n: 1, c: [] }], ['too many candidates', ice(MAX_SIGNAL_CANDIDATES + 1)],
     ['a candidate without text', { k: 'ice', n: 1, c: [{ mid: '0', line: 0 }] }],

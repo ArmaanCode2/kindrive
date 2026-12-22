@@ -25,7 +25,7 @@ import type {
   CarStateRecord, InterpolatedCarTracker, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
 } from '../net/contracts';
 import {
-  createInterpolatedCarTracker, createPlaybackClock, createRemoteCarTracker, createRoomConnection, newCarStateRecord,
+  createInterpolatedCarTracker, createMeshConnection, createPlaybackClock, createRemoteCarTracker, newCarStateRecord,
   newHeadStateRecord,
 } from '../net/index';
 import { EXTRAPOLATE_LIMIT_MS, MAX_HERMITE_GAP_MS } from '../net/interpolatedCars';
@@ -358,7 +358,7 @@ export class MultiplayerSession {
     if (this.conn) return;
     const o = this.opts;
     try {
-      this.conn = (o.createConnection ?? createRoomConnection)({
+      this.conn = (o.createConnection ?? createMeshConnection)({
         url: o.url,
         hello: { t: 'hello', v: PROTOCOL_VERSION, nickname: o.nickname, clientId: o.clientId, build: BUILD_ID },
         localNow: this.localNow,

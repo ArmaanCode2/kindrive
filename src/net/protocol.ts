@@ -237,13 +237,12 @@ export type ClientMessage =
  * What two pages tell each other to connect. `n` numbers the attempt (the offering side counts up), so that what
  * is left of an earlier attempt is recognised.
  * - offer, answer: the session description; ice: network candidates (several per message);
- * - again: the answering side asks for a new offer;
  * - echo, back: the round trip through the room, for pairs that have no direct connection.
  */
 export type SignalData =
   | { k: 'offer' | 'answer'; n: number; sdp: string }
   | { k: 'ice'; n: number; c: SignalCandidate[] }
-  | { k: 'again' | 'echo' | 'back'; n: number };
+  | { k: 'echo' | 'back'; n: number };
 
 /** One ICE candidate: its line, and the media section it belongs to. */
 export interface SignalCandidate { s: string; mid: string | null; line: number | null }
@@ -295,7 +294,6 @@ export function pickSignalData(v: unknown): SignalData | null {
       }
       return { k, n, c: list };
     }
-    case 'again':
     case 'echo':
     case 'back':
       return { k, n };

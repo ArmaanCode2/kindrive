@@ -7,6 +7,7 @@
 //   newCarStateRecord()                a blank record, for reuse
 //   createRemoteCarTracker()           smooth present-time pose of one remote car
 //   createRoomConnection(opts)         one room session over a WebSocket (browser or Node 24)
+//   createMeshConnection(opts)         the same plus direct links to the other players (P5): what the game uses
 //   withFaults(Impl, opts)             a WebSocket constructor adding delay, jitter and stalls
 //   encodeHeadState / decodeHeadState  head direction (HEAD_STATE_BYTES), P3
 //   newHeadStateRecord()               a blank head record, for reuse
@@ -18,6 +19,7 @@
 export { createSessionClock } from './clock';
 export { decodeCarState, encodeCarState, newCarStateRecord } from './codec';
 export { createRoomConnection } from './connection';
+export { createMeshConnection } from './meshConnection';
 export { withFaults } from './faults';
 export { createRemoteCarTracker } from './remoteCars';
 export { createInterpolatedCarTracker, createPlaybackClock, decodeHeadState, encodeHeadState, newHeadStateRecord } from './phase3';
