@@ -27,6 +27,8 @@ export interface Lamps { headX: number; headY: number; headZ: number; tailX: num
 export interface CarBuild {
   /** Body with everything but the wheels. With `seeThrough` the windows are left out of it and an inside is added. */
   body: THREE.BufferGeometry;
+  /** What the driver sees of the body: everything ahead of the windscreen, and the side mirrors (only with `seeThrough`). */
+  hood: THREE.BufferGeometry | null;
   /** The windows alone (only with `seeThrough`). */
   glass: THREE.BufferGeometry | null;
   /** Wheel centres: front left, front right, rear left, rear right. */
@@ -217,11 +219,17 @@ export function buildCar(name: CarModelName, want: CarSizeWanted, opts: { far?: 
   const windscreen = [furthest(-1, -1), furthest(1, -1), furthest(1, 1), furthest(-1, 1)];
 
   const paint = new THREE.Color(OWN_PAINT[name] ?? 0xffffff), tint = OWN_PAINT[name] === undefined ? 1 : 0, shade = Math.min(0.75, yTo[1]);
-  let body = geometry(m, (i) => !opts.seeThrough || !ofCabin(i), shade, paint, tint), glass: THREE.BufferGeometry | null = null;
+  let body = geometry(m, (i) => !opts.seeThrough || !ofCabin(i), shade, paint, tint), glass: THREE.BufferGeometry | null = null, hood: THREE.BufferGeometry | null = null;
   if (opts.seeThrough) {
+    const base = (windscreen[0].z + windscreen[1].z) / 2 - 0.12;
+    hood = geometry(m, (i) => {
+      let z = 0, x = 0; // the mirrors stick out of the body
+      for (let k = 0; k < 3; k++) { z += m.p[m.t[i * 3 + k] * 3 + 2] / 3; x += Math.abs(m.p[m.t[i * 3 + k] * 3]) / 3; }
+      return !ofCabin(i) && (z > base || (x > half * 1.03 && z > 0));
+    }, shade, paint, tint);
     glass = geometry(m, ofCabin, 0, paint, 0);
     body = mergeCars([body, ...inside(want.width, yTo[1], glassRear, glassFront)]);
   }
   body.computeBoundingSphere();
-  return { body, glass, lamps, windscreen, wheels: [[wheelX, want.wheelRadius, axleFront], [-wheelX, want.wheelRadius, axleFront], [wheelX, want.wheelRadius, axleRear], [-wheelX, want.wheelRadius, axleRear]] };
+  return { body, glass, hood, lamps, windscreen, wheels: [[wheelX, want.wheelRadius, axleFront], [-wheelX, want.wheelRadius, axleFront], [wheelX, want.wheelRadius, axleRear], [-wheelX, want.wheelRadius, axleRear]] };
 }

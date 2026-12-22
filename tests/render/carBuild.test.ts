@@ -36,6 +36,8 @@ describe('buildCar', () => {
     const solid = buildCar('sedan', want), open = buildCar('sedan', want, { seeThrough: true });
     expect(solid.glass).toBeNull(); expect(triangles(open.glass!)).toBeGreaterThan(8);
     expect(box(open.glass!).max.y).toBeLessThan(1.42); expect(triangles(open.body)).toBeGreaterThan(triangles(solid.body));
+    // What the driver looks over: the bonnet and the mirrors, nothing beside or behind.
+    const hood = box(open.hood!); expect(hood.max.z).toBeGreaterThan(2); expect(hood.min.z).toBeGreaterThan(0.2); expect(hood.max.x).toBeGreaterThan(0.95);
   });
   it('is light: near with wheels under 2,200 triangles, far under 420', () => {
     for (const n of NAMES) { expect(triangles(withWheels(buildCar(n, want), 0.34, 0.24, false)), n).toBeLessThan(2200); expect(triangles(withWheels(buildCar(n, want, { far: true }), 0.34, 0.24, true)), n).toBeLessThan(420); }

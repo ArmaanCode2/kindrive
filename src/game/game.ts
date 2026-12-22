@@ -24,7 +24,7 @@
 // hostRagdolls, after the view origin moves) and step only them. When the run on screen ends, the crash
 // scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
-import type { CarId } from '../vehicle/cars';
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { conditionsAt, newConditions, type SkyChoice } from '../world/conditions';
 import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
@@ -152,6 +152,10 @@ export class Game {
   readonly reflection: Reflection;
   /** Size and lamps of each look of traffic (carModel.ts). */
   private readonly looks = LOOKS.map(trafficCar);
+  /** Bonnet and side mirrors of the car the camera sits in, drawn with the world. */
+  private readonly hood: THREE.InstancedMesh;
+  private readonly hoodAt = new THREE.Matrix4();
+  private readonly hoodColor = new THREE.Color();
   private readonly camAhead = new THREE.Vector3();
   private readonly camVel = new THREE.Vector3();
   /** Colours and strengths of this frame's light. */
@@ -348,6 +352,11 @@ export class Game {
     }), 'paint');
     this.carView = new PlayerCarView(this.carMaterial, shadows, slotColor(0), this.fadedMaterial);
     this.ctx.scene.add(this.carView.root);
+    this.hood = new THREE.InstancedMesh(playerCar(DEFAULT_CAR).hood!, this.carMaterial, 1);
+    this.hood.setColorAt(0, this.hoodColor);
+    this.hood.frustumCulled = false;
+    this.hood.visible = false;
+    this.ctx.scene.add(this.hood);
     for (let i = 0; i < MAX_PLAYERS; i++) this.remoteViews.push(null);
     const trafficMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'traffic');
     this.trafficView = new TrafficRenderer(this.ctx.scene, trafficMaterial, TIERS.high.maxTraffic, shadows);
@@ -982,6 +991,8 @@ export class Game {
     this.updateLookBack();
     this.lookAtSky(session, viewing, tRender);
     this.lightScene(cockpitView, now, worldSeconds);
+    if (viewing) this.drawHood(cockpitView, watched, session!.carOf(watched));
+    else this.drawHood(cockpitView, session && session.you >= 0 ? session.you : 0, sim.car.spec.id);
     if (viewing) {
       // The shared schedule at the playback time (no traffic bodies while watching). The epilogue keeps the
       // ended run's seed.
@@ -1060,6 +1071,19 @@ export class Game {
     if (session && !session.driving) sim.sky = session.timelineSky; // the lobby shows what the leader picks
     if (viewing) conditionsAt(session!.timelineRunId >= 0 ? session!.timelineSeed : sim.trafficSeed, session!.timelineSky, session!.playbackMs / 1000, this.conditions);
     else conditionsAt(sim.trafficSeed, sim.sky, tRender, this.conditions);
+  }
+
+  /** The bonnet the driver looks over: of the car, and in the colour of the driver, whose eyes the camera has. */
+  private drawHood(cockpitView: boolean, slot: number, car: CarId): void {
+    this.hood.visible = cockpitView;
+    if (!cockpitView) return;
+    this.hood.geometry = playerCar(car).hood!;
+    this.hoodAt.makeRotationFromQuaternion(this.rot).setPosition(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot).add(this.pos));
+    this.hood.setMatrixAt(0, this.hoodAt);
+    this.hood.instanceMatrix.needsUpdate = true;
+    this.hood.setColorAt(0, this.hoodColor.set(slotColor(slot)));
+    this.hood.instanceColor!.needsUpdate = true;
+    this.cockpit.setShirt(slotColor(slot));
   }
 
   /** Light for this frame from its sky: scene, road shader, cockpit, last pass, and the lamps along the road. */

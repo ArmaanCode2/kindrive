@@ -77,8 +77,23 @@ const DASH_GREY = 0x464b53;
 const TRIM_GREY = 0x585e67;
 const SEAT = 0x5d626b;
 const HEADLINER = 0x9c9a94;
-const LEATHER = 0x24262a;
-const BODY_RED = 0xc8302c;
+const LEATHER = 0x33363b;
+const SKIN = 0xc99a7c;
+
+/** Radius of the steering wheel, and where the hands hold it (10 and 2 o'clock; wheel-space +X is the car's left). */
+const RIM = 0.2;
+const HANDS_AT: readonly [number, number] = [(32 * Math.PI) / 180, (148 * Math.PI) / 180];
+/** Height of the gauges: they show between rim and hub. */
+const GAUGE_Y = 0.394;
+
+/** A hand on the rim at `angle`, in wheel space: its back toward the driver (-Z), fingers over the rim, the thumb along it. */
+function hand(angle: number): THREE.BufferGeometry[] {
+  const place = new THREE.Matrix4().makeRotationZ(angle).setPosition(Math.cos(angle) * RIM, Math.sin(angle) * RIM, 0); // x: outwards, y: along the rim
+  const parts: THREE.BufferGeometry[] = [new THREE.SphereGeometry(1, 14, 10).scale(0.034, 0.041, 0.021).translate(0.018, 0, -0.02)];
+  for (let i = 0; i < 4; i++) parts.push(new THREE.CapsuleGeometry(0.0095, 0.03, 4, 8).rotateZ(Math.PI / 2).rotateY(0.25).translate(-0.012, -0.029 + i * 0.0195, -0.021));
+  parts.push(new THREE.CapsuleGeometry(0.0105, 0.034, 4, 8).rotateZ(angle < Math.PI / 2 ? 0.5 : -0.5).translate(-0.006, angle < Math.PI / 2 ? 0.044 : -0.044, -0.018));
+  return parts.map((g) => bake(g.applyMatrix4(place), SKIN, ATLAS.plastic));
+}
 
 export interface CockpitState {
   steer: number; speedKmh: number; distanceKm: number; now: number;
@@ -130,7 +145,11 @@ export class Cockpit {
   private readonly tmp2 = new THREE.Vector3();
   private readonly shoulderL = new THREE.Vector3(0.57, 0.42, -0.22);
   private readonly shoulderR = new THREE.Vector3(0.17, 0.42, -0.22);
-  private readonly wheelCentre = new THREE.Vector3(0.37, 0.33, 0.36);
+  private readonly wheelCentre = new THREE.Vector3(0.37, 0.345, 0.36);
+  private readonly armGeo: THREE.BufferGeometry;
+  /** The points of the arm before this one are cloth. */
+  private readonly sleeveEnd: number;
+  private shirt = -1;
   private readonly wheelTilt = -0.42;
   private readonly tiltEuler = new THREE.Euler(-0.42, 0, 0);
   private readonly forwardZ = new THREE.Vector3(0, 0, 1);
@@ -165,13 +184,18 @@ export class Cockpit {
     add(box(1.5, 0.22, 0.12, 6).translate(0, 0.07, 0.6), TRIM_GREY, ATLAS.plastic); // lower dash
     // Instrument binnacle: a low hood over the gauges, its top well below eye height (eye at +0.62).
     // It sits in front of the dash's rounded leading edge (which spans z 0.50-0.70) so the gauges show.
-    add(new THREE.CylinderGeometry(0.115, 0.115, 0.12, 28, 1, true, -Math.PI / 2, Math.PI).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).scale(1.5, 1, 1).translate(0.37, 0.41, 0.46), DASH_GREY, ATLAS.plastic);
+    add(new THREE.TorusGeometry(0.15, 0.011, 10, 40, Math.PI).scale(1.38, 0.78, 4).translate(0.37, 0.4, 0.478), DASH_GREY, ATLAS.plastic);
     add(new THREE.CircleGeometry(0.15, 32).scale(1.45, 0.72, 1).rotateY(Math.PI).translate(0.37, 0.41, 0.5), 0x111316, ATLAS.plastic);
     // Air vents: rows of slats.
     for (const vx of [-0.62, -0.12, 0.12, 0.62]) {
       for (let s = 0; s < 6; s++) add(box(0.14, 0.008, 0.03).translate(vx, 0.26 + s * 0.014, 0.505), 0x15171a, ATLAS.plastic);
       add(box(0.16, 0.1, 0.01).translate(vx, 0.3, 0.515), 0x0d0f11, ATLAS.plastic);
     }
+    // The screen stands on the dash, turned a little to the driver; below it three knobs, and a bright strip across.
+    add(box(0.262, 0.142, 0.014, 2).rotateX(-0.2).rotateY(-0.18).translate(-0.02, 0.447, 0.484), 0x0d0e10, ATLAS.plastic);
+    for (const kx of [-0.075, 0, 0.075]) add(new THREE.CylinderGeometry(0.02, 0.023, 0.03, 20).rotateX(Math.PI / 2).translate(kx, 0.235, 0.5), 0x8d9299, ATLAS.plastic);
+    add(box(0.97, 0.014, 0.012, 2).translate(-0.315, 0.352, 0.499), 0xa9adb2, ATLAS.plastic);
+    add(box(0.22, 0.014, 0.012, 2).translate(0.69, 0.352, 0.499), 0xa9adb2, ATLAS.plastic);
     // Centre console with buttons and gear lever.
     add(box(0.3, 0.44, 0.9, 4).translate(0, -0.12, 0.12), TRIM_GREY, ATLAS.plastic);
     add(box(0.26, 0.1, 0.3, 3).translate(0, 0.12, 0.45), TRIM_GREY, ATLAS.plastic);
@@ -197,7 +221,7 @@ export class Cockpit {
     }
     // A-pillars, roof frame and B-pillars.
     for (const side of [1, -1]) {
-      add(beam(P(side * 0.8, 0.38, 0.86), P(side * 0.72, 0.85, 0.27), 0.08, 0.08), DASH_GREY, ATLAS.plastic);
+      add(beam(P(side * 0.8, 0.38, 0.86), P(side * 0.72, 0.85, 0.27), 0.055, 0.06), HEADLINER, ATLAS.headliner);
       add(beam(P(side * 0.8, 0.3, -0.55), P(side * 0.76, 0.86, -0.55), 0.1, 0.12), HEADLINER, ATLAS.headliner);
       add(beam(P(side * 0.72, 0.86, 0.27), P(side * 0.74, 0.86, -1.3), 0.08, 0.06), HEADLINER, ATLAS.headliner);
     }
@@ -213,14 +237,11 @@ export class Cockpit {
       add(new THREE.SphereGeometry(0.11, 16, 10).scale(1.2, 0.9, 0.6).translate(sx, 0.72, -0.58), SEAT, ATLAS.fabric);
       for (const bx of [-0.25, 0.25]) add(box(0.06, 0.3, 0.45, 3).translate(sx + bx, 0.0, -0.2), SEAT, ATLAS.fabric); // bolsters
     }
-    // Bonnet seen through the windshield (the exterior body is hidden in cockpit view).
-    add(quad(P(0.86, 0.25, 0.9), P(-0.86, 0.25, 0.9), P(-0.82, 0.19, 2.2), P(0.82, 0.19, 2.2)).rotateY(0), BODY_RED, ATLAS.plastic);
-    add(box(0.03, 0.02, 1.2).translate(0.3, 0.255, 1.5), 0x9b2420, ATLAS.plastic);
-    add(box(0.03, 0.02, 1.2).translate(-0.3, 0.255, 1.5), 0x9b2420, ATLAS.plastic);
-    // Rear-view mirror housing and side mirror housings.
-    add(box(0.26, 0.08, 0.04, 3).translate(0, 0.76, 0.33), 0x15171a, ATLAS.plastic);
-    add(box(0.02, 0.06, 0.02).translate(0, 0.82, 0.33), 0x15171a, ATLAS.plastic);
-    for (const side of [1, -1]) add(box(0.04, 0.12, 0.18, 2).translate(side * 0.98, 0.42, 0.82), BODY_RED, ATLAS.plastic);
+    // Bonnet and side mirrors are the real car's, drawn with the world (game.ts, drawHood).
+    // Rear-view mirror housing: a rounded shell behind the glass.
+    add(new THREE.SphereGeometry(1, 20, 10).scale(0.13, 0.04, 0.026).translate(0, 0.76, 0.343), 0x15171a, ATLAS.plastic);
+    add(box(0.25, 0.073, 0.012, 3).translate(0, 0.76, 0.318), 0x15171a, ATLAS.plastic);
+    add(new THREE.CylinderGeometry(0.008, 0.012, 0.07, 10).translate(0, 0.82, 0.333), 0x15171a, ATLAS.plastic);
     // Rear bench (passengers in seats 2 and 3, P3): cushion, backrest, headrests and the parcel shelf.
     add(box(1.36, 0.14, 0.52, 4).translate(0, -0.06, -0.98), SEAT, ATLAS.fabric);
     add(box(1.36, 0.56, 0.14, 4).rotateX(-0.18).translate(0, 0.24, -1.24), SEAT, ATLAS.fabric);
@@ -244,41 +265,45 @@ export class Cockpit {
     // ---- gauges, needles, dash screen
     const gaugeTex = createGaugeTexture();
     const gaugeMat = (this.gaugeMat = mat({ map: gaugeTex }));
-    for (const [gx, u0] of [[0.45, 0], [0.29, 0.5]] as const) {
-      const face = new THREE.CircleGeometry(0.068, 40);
+    for (const [gx, u0] of [[0.437, 0], [0.303, 0.5]] as const) {
+      const face = new THREE.CircleGeometry(0.061, 40);
       const uv = face.getAttribute('uv');
       for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * 0.5, uv.getY(i));
       const m = new THREE.Mesh(face.rotateY(Math.PI).rotateX(-0.2), gaugeMat);
-      m.position.set(gx, 0.41, 0.49);
+      m.position.set(gx, GAUGE_Y, 0.49);
       this.root.add(m);
     }
-    const needleGeo = new THREE.BoxGeometry(0.004, 0.064, 0.002).translate(0, 0.028, 0);
+    const needleGeo = new THREE.BoxGeometry(0.0045, 0.058, 0.002).translate(0, 0.025, 0);
     const needleMat = (this.needleMat = mat({ color: 0xff5a3c }));
     this.speedNeedle = new THREE.Mesh(needleGeo, needleMat);
     this.revNeedle = new THREE.Mesh(needleGeo, needleMat);
-    for (const [n, gx] of [[this.speedNeedle, 0.45], [this.revNeedle, 0.29]] as const) {
-      n.position.set(gx, 0.41, 0.486);
+    for (const [n, gx] of [[this.speedNeedle, 0.437], [this.revNeedle, 0.303]] as const) {
+      n.position.set(gx, GAUGE_Y, 0.486);
       n.rotation.set(-0.2, Math.PI, 0);
       this.root.add(n);
     }
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.11).rotateY(Math.PI).rotateX(-0.25), (this.screenMat = mat({ map: this.display.texture })));
-    screen.position.set(0, 0.3, 0.495); // just in front of the dash face (z 0.51)
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.248, 0.124).rotateY(Math.PI).rotateX(-0.2).rotateY(-0.18), (this.screenMat = mat({ map: this.display.texture })));
+    screen.position.set(-0.0185, 0.4485, 0.4755); // on its frame
     this.root.add(screen);
 
     // ---- steering wheel (rotates with input)
     const leatherMat = mat({ map: atlas, vertexColors: true });
-    const rim = bake(new THREE.TorusGeometry(0.19, 0.019, 14, 64), LEATHER, ATLAS.leather);
-    const hub = bake(new THREE.CylinderGeometry(0.06, 0.07, 0.05, 24).rotateX(Math.PI / 2), 0x1a1c20, ATLAS.plastic);
+    const rim = bake(new THREE.TorusGeometry(RIM, 0.0175, 14, 64), LEATHER, ATLAS.leather);
+    const hub = bake(new THREE.CylinderGeometry(0.05, 0.062, 0.04, 28).rotateX(Math.PI / 2), 0x1a1c20, ATLAS.plastic);
     const spokes = [0, Math.PI / 2 + Math.PI, Math.PI].map((a) =>
-      bake(box(0.16, 0.025, 0.018).translate(0.09, 0, 0).rotateZ(a), 0x1f2125, ATLAS.plastic));
-    this.wheel.add(new THREE.Mesh(mergeUV([rim, hub, ...spokes]), leatherMat));
+      bake(box(RIM - 0.03, 0.026, 0.016).translate(RIM / 2 + 0.005, 0, 0).rotateZ(a), 0x3a3d42, ATLAS.plastic));
+    this.wheel.add(new THREE.Mesh(mergeUV([rim, hub, ...spokes]), leatherMat), new THREE.Mesh(mergeUV(HANDS_AT.flatMap(hand)), leatherMat));
     this.wheel.position.copy(this.wheelCentre);
     this.root.add(this.wheel);
 
     // ---- arms (follow the hands on the rim)
-    const armGeo = bake(new THREE.CylinderGeometry(0.042, 0.05, 1, 12, 1).rotateX(Math.PI / 2).translate(0, 0, 0.5), 0x2e4a6b, ATLAS.fabric);
-    const handGeo = bake(new THREE.SphereGeometry(0.04, 12, 8).scale(1, 0.8, 1.3).translate(0, 0, 1), 0xc99a7c, ATLAS.leather);
-    const armMesh = () => new THREE.Mesh(mergeUV([armGeo, handGeo]), leatherMat);
+    const sleeve = bake(new THREE.CylinderGeometry(0.036, 0.052, 0.86, 16, 1).rotateX(Math.PI / 2).translate(0, 0, 0.43), 0xffffff, ATLAS.headliner);
+    const cuff = bake(new THREE.CylinderGeometry(0.039, 0.039, 0.05, 16, 1).rotateX(Math.PI / 2).translate(0, 0, 0.84), 0xd9d9d9, ATLAS.headliner);
+    const wrist = bake(new THREE.CylinderGeometry(0.024, 0.029, 0.16, 12, 1).rotateX(Math.PI / 2).translate(0, 0, 0.92), SKIN, ATLAS.plastic);
+    this.armGeo = mergeUV([sleeve, cuff, wrist]);
+    this.sleeveEnd = sleeve.getAttribute('position').count + cuff.getAttribute('position').count;
+    this.setShirt(0x2e4a6b);
+    const armMesh = () => new THREE.Mesh(this.armGeo, leatherMat);
     this.armL = armMesh();
     this.armR = armMesh();
     this.root.add(this.armL, this.armR);
@@ -331,8 +356,8 @@ export class Cockpit {
 
     // Hands at 10 and 2 o'clock on the rim, rotating with it. Wheel-space +X is the car's left (+X),
     // so the left hand sits at 30 degrees and the right hand at 150 degrees.
-    this.placeArm(this.armL, this.shoulderL, (30 * Math.PI) / 180 + wheelAngle);
-    this.placeArm(this.armR, this.shoulderR, (150 * Math.PI) / 180 + wheelAngle);
+    this.placeArm(this.armL, this.shoulderL, HANDS_AT[0] + wheelAngle);
+    this.placeArm(this.armR, this.shoulderR, HANDS_AT[1] + wheelAngle);
 
     const kmh = Math.abs(s.speedKmh);
     this.speedNeedle.rotation.z = -((-135 + Math.min(240, kmh) / 240 * 270) * Math.PI) / 180;
@@ -342,6 +367,15 @@ export class Cockpit {
     this.revNeedle.rotation.z = -((-135 + (rpm / 8) * 270) * Math.PI) / 180;
     this.display.update(s.now, kmh, gear, s.distanceKm, s.mph ?? false);
     this.hazardLight.visible = s.hazardLit ?? false;
+  }
+
+  /** The driver's sleeves in their colour, like the shirts of the people outside. */
+  setShirt(color: number): void {
+    if (color === this.shirt) return;
+    this.shirt = color;
+    const c = new THREE.Color(color).multiplyScalar(0.7), a = this.armGeo.getAttribute('color');
+    for (let i = 0; i < this.sleeveEnd; i++) a.setXYZ(i, c.r, c.g, c.b);
+    a.needsUpdate = true;
   }
 
   setMirrorTexture(tex: THREE.Texture, live: boolean): void {
@@ -402,7 +436,7 @@ export class Cockpit {
 
   /** Point an arm (modelled along +Z, hand at z = 1) from the shoulder to a point on the rim, in car space. */
   private placeArm(arm: THREE.Mesh, shoulder: THREE.Vector3, rimAngle: number): void {
-    this.tmp.set(Math.cos(rimAngle) * 0.19, Math.sin(rimAngle) * 0.19, 0).applyEuler(this.tiltEuler).add(this.wheelCentre);
+    this.tmp.set(Math.cos(rimAngle) * (RIM + 0.02), Math.sin(rimAngle) * (RIM + 0.02), -0.02).applyEuler(this.tiltEuler).add(this.wheelCentre);
     this.tmp2.copy(this.tmp).sub(shoulder);
     const len = this.tmp2.length();
     arm.position.copy(shoulder);
