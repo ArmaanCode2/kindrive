@@ -12,7 +12,8 @@
 // Texture u runs across the car toward +X (its left, the driver's side), v from bottom to top.
 // No allocation per frame.
 import * as THREE from 'three';
-import { cabinGlassBox, SHAPES } from './carModel';
+import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { playerCar } from './carModel';
 import { PLAYER_REST_HEIGHT } from './ghostWreck';
 
 /** Windshield states: intact, cracked (hard hit), shattered (crash). */
@@ -225,26 +226,24 @@ export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: readonly
 
 // ---------------------------------------------------------------- exterior overlays
 
-/** The windshield overlay on a player car: car-local (body origin), on the front face of the cabin glass. */
-export function windshieldRect(): { halfWidth: number; bottom: number; top: number; z: number } {
-  const g = cabinGlassBox(SHAPES.player);
-  return {
-    halfWidth: (g.w / 2) * 0.96,
-    bottom: g.y - g.h / 2 - PLAYER_REST_HEIGHT,
-    top: g.y + g.h / 2 - PLAYER_REST_HEIGHT,
-    z: g.z + g.d / 2 + 0.012,
-  };
+const screens = new Map<CarId, THREE.Vector3[]>();
+/** A player car's windscreen, car-local (body origin), a finger's width in front of its glass: bottom right, bottom left, top left, top right. */
+export function windscreenOf(car: CarId): readonly THREE.Vector3[] {
+  let c = screens.get(car);
+  if (!c) {
+    const [a, b, d] = playerCar(car).windscreen, out = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(d, a)).normalize().multiplyScalar(0.012);
+    c = playerCar(car).windscreen.map((p) => p.clone().add(out).add(new THREE.Vector3(0, -PLAYER_REST_HEIGHT, 0)));
+    screens.set(car, c);
+  }
+  return c;
 }
 
 /** A two-sided quad (seen from outside, and through the cabin glass from behind). */
-function windshieldQuad(): THREE.BufferGeometry {
-  const r = windshieldRect();
+function windshieldQuad(car: CarId): THREE.BufferGeometry {
+  const [br, bl, tl, tr] = windscreenOf(car);
   const g = new THREE.BufferGeometry();
   // u grows toward +X (the car's left, the driver's side); v from bottom to top.
-  g.setAttribute('position', new THREE.Float32BufferAttribute([
-    -r.halfWidth, r.bottom, r.z, r.halfWidth, r.bottom, r.z, r.halfWidth, r.top, r.z,
-    -r.halfWidth, r.bottom, r.z, r.halfWidth, r.top, r.z, -r.halfWidth, r.top, r.z,
-  ], 3));
+  g.setAttribute('position', new THREE.Float32BufferAttribute([br, bl, tl, br, tl, tr].flatMap((p) => p.toArray()), 3));
   g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2));
   g.computeVertexNormals();
   return g;
@@ -255,18 +254,21 @@ function windshieldQuad(): THREE.BufferGeometry {
  * its own through Cockpit.setWindshield). Fill per frame: begin, add per damaged car, end.
  */
 export class WindshieldDecals {
+  /** Cracked and shattered, for each car of CAR_IDS. */
   private readonly meshes: THREE.InstancedMesh[];
-  private readonly counts = [0, 0];
+  private readonly materials: THREE.MeshBasicMaterial[];
+  private readonly counts: number[] = [];
   private readonly m = new THREE.Matrix4();
   private readonly one = new THREE.Vector3(1, 1, 1);
 
   constructor(parent: THREE.Object3D, capacity: number) {
     const t = glassTextures();
-    const geo = windshieldQuad();
-    this.meshes = [t.cracked, t.shattered].map((map) => {
-      // Unlit, so the cracks read the same from the front and through the cabin from behind (chase view).
-      const mat = new THREE.MeshBasicMaterial({ map, color: 0xd5dde2, transparent: true, depthWrite: false, side: THREE.DoubleSide });
-      const im = new THREE.InstancedMesh(geo, mat, capacity);
+    // Unlit, so the cracks read the same from the front and through the cabin from behind (chase view).
+    const mats = [t.cracked, t.shattered].map((map) => new THREE.MeshBasicMaterial({ map, color: 0xd5dde2, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+    this.materials = mats;
+    this.meshes = CAR_IDS.flatMap((car) => mats.map((mat) => ({ car, mat }))).map(({ car, mat }) => {
+      const im = new THREE.InstancedMesh(windshieldQuad(car), mat, capacity);
+      this.counts.push(0);
       im.count = 0;
       im.visible = false;
       im.frustumCulled = false;
@@ -278,21 +280,26 @@ export class WindshieldDecals {
     });
   }
 
+  /** The cracks are unlit: give them the light of the moment (1: full daylight). */
+  setLight(k: number): void {
+    for (const m of this.materials) m.color.setHex(0xd5dde2).multiplyScalar(k);
+  }
+
   begin(): void {
-    this.counts[0] = this.counts[1] = 0;
+    this.counts.fill(0);
   }
 
   /** A car (body-origin pose, render coordinates) whose windshield is in `state` (INTACT adds nothing). */
-  add(pos: THREE.Vector3, rot: THREE.Quaternion, state: WindshieldState): void {
+  add(pos: THREE.Vector3, rot: THREE.Quaternion, state: WindshieldState, car: CarId = DEFAULT_CAR): void {
     if (state !== CRACKED && state !== SHATTERED) return;
-    const k = state - 1;
+    const k = CAR_IDS.indexOf(car) * 2 + state - 1;
     const im = this.meshes[k];
     if (this.counts[k] >= im.instanceMatrix.count) return;
     im.setMatrixAt(this.counts[k]++, this.m.compose(pos, rot, this.one));
   }
 
   end(): void {
-    for (let k = 0; k < 2; k++) {
+    for (let k = 0; k < this.meshes.length; k++) {
       const im = this.meshes[k];
       im.count = this.counts[k];
       im.visible = this.counts[k] > 0;
@@ -417,8 +424,8 @@ export class GlassShards {
    * pre-impact velocity): chips leave the windshield carried by the car's speed, thrown forward and up,
    * and settle on a floor at `floorY` (default: the road under a car on its wheels). Same seed, same burst.
    */
-  burst(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, seed: number, floorY = pos.y - PLAYER_REST_HEIGHT): void {
-    const r = windshieldRect();
+  burst(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, seed: number, floorY = pos.y - PLAYER_REST_HEIGHT, car: CarId = DEFAULT_CAR): void {
+    const [br, bl, tl, tr] = windscreenOf(car);
     seedRng(seed);
     this.fwd.set(0, 0, 1).applyQuaternion(rot);
     this.up.set(0, 1, 0).applyQuaternion(rot);
@@ -429,7 +436,8 @@ export class GlassShards {
       this.next = (this.next + 1) % this.capacity;
       if (this.used < this.capacity) this.used++;
       const o = i * SHARD_STRIDE;
-      this.p.set(range(-r.halfWidth, r.halfWidth) * 0.9, range(r.bottom, r.top), r.z).applyQuaternion(rot).add(pos);
+      const across = range(0.05, 0.95), up = range(0, 1);
+      this.p.lerpVectors(br, bl, across).lerp(this.axis.lerpVectors(tr, tl, across), up).applyQuaternion(rot).add(pos);
       s[o] = this.p.x; s[o + 1] = this.p.y; s[o + 2] = this.p.z;
       this.v.copy(vel).multiplyScalar(range(0.7, 1))
         .addScaledVector(this.fwd, range(1, 4))

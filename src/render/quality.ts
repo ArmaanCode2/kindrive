@@ -25,6 +25,8 @@ export interface Tier {
   shadowMapSize: number;
   /** Texture anisotropy for the road. */
   anisotropy: number;
+  /** Traffic nearer than this is drawn in full detail, metres. */
+  carDetail: number;
   /** Traffic cars drawn near the player (render only). */
   maxTraffic: number;
   /** Rear-view mirror: 0 = static texture, else live render every N frames. */
@@ -45,17 +47,17 @@ export interface Tier {
 export const TIERS: Record<TierName, Tier> = {
   low: {
     name: 'low', targetFps: 30, targetHeight: 720, renderScale: 1, maxRenderScale: 1, minRenderScale: 0.75, maxPixelRatio: 1,
-    drawDistance: 250, shadowMapSize: 0, anisotropy: 1, maxTraffic: 60, mirrorEveryNFrames: 0,
+    drawDistance: 250, shadowMapSize: 0, anisotropy: 1, carDetail: 45, maxTraffic: 60, mirrorEveryNFrames: 0,
     hdr: false, samples: 0, bloom: false, reflection: 'off', rainDrops: 500, puffs: 90,
   },
   mid: {
     name: 'mid', targetFps: 60, targetHeight: 1080, renderScale: 0.85, maxRenderScale: 1, minRenderScale: 0.6, maxPixelRatio: 1.5,
-    drawDistance: 420, shadowMapSize: 1024, anisotropy: 4, maxTraffic: 90, mirrorEveryNFrames: 3,
+    drawDistance: 420, shadowMapSize: 1024, anisotropy: 4, carDetail: 80, maxTraffic: 90, mirrorEveryNFrames: 3,
     hdr: true, samples: 2, bloom: true, reflection: 'lights', rainDrops: 1500, puffs: 240,
   },
   high: {
     name: 'high', targetFps: 60, targetHeight: 1440, renderScale: 1, maxRenderScale: 1, minRenderScale: 0.7, maxPixelRatio: 1.5,
-    drawDistance: 600, shadowMapSize: 1024, anisotropy: 8, maxTraffic: 120, mirrorEveryNFrames: 1,
+    drawDistance: 600, shadowMapSize: 1024, anisotropy: 8, carDetail: 130, maxTraffic: 120, mirrorEveryNFrames: 1,
     hdr: true, samples: 4, bloom: true, reflection: 'scene', rainDrops: 3600, puffs: 520,
   },
 };

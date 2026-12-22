@@ -12,6 +12,8 @@ import { BODY_ORIGIN_HEIGHT } from '../../src/game/simulation';
 import { MODELS } from '../../src/traffic/conveyor';
 import { BARRIER_WALLS } from '../../src/world/chunkGeometry';
 import { Road, ROAD } from '../../src/world/road';
+import { LOOKS } from '../../src/render/carModel';
+import { CAR_IDS } from '../../src/vehicle/cars';
 
 const state = (o: Partial<BodyState>): BodyState => ({ ...newBodyState(), ...o });
 const flat = () => 0;
@@ -279,11 +281,11 @@ describe('crashWreckStart', () => {
 });
 
 describe('GhostWreckView', () => {
-  it('has one faded instanced mesh per traffic model and one for player cars, all hidden when empty', () => {
+  it('has one faded instanced mesh per look of traffic and per player car, all hidden when empty', () => {
     const parent = new THREE.Group();
     const view = new GhostWreckView(parent);
-    expect(view.meshes).toHaveLength(MODELS.length + 1);
-    expect(parent.children).toHaveLength(MODELS.length + 1);
+    expect(view.meshes).toHaveLength(LOOKS.length + CAR_IDS.length);
+    expect(parent.children).toHaveLength(LOOKS.length + CAR_IDS.length);
     const mat = view.meshes[0].material as THREE.Material;
     expect(mat.transparent).toBe(true);
     expect(mat.opacity).toBe(GHOST_OPACITY);
@@ -297,28 +299,29 @@ describe('GhostWreckView', () => {
     // Within the wheel polygon's flat (10-sided tyres sit a couple of cm above their true radius).
     const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.03);
     for (let i = 0; i < MODELS.length; i++) near(view.meshes[i].geometry.boundingBox!.min.y, -trafficRestHeight(i));
-    near(view.meshes[MODELS.length].geometry.boundingBox!.min.y, -PLAYER_REST_HEIGHT);
+    for (let i = 0; i < CAR_IDS.length; i++) near(view.meshes[LOOKS.length + i].geometry.boundingBox!.min.y, -PLAYER_REST_HEIGHT);
   });
 
   it('draws traffic in palette colours and players in their colour, up to the capacity per kind', () => {
     const view = new GhostWreckView(new THREE.Group(), 2);
     const pos = new THREE.Vector3(1, 2, 3), rot = new THREE.Quaternion();
     view.begin();
-    view.addTraffic(2, 3, pos, rot);
-    view.addPlayer(pos, rot, 0x11aa55);
-    view.addPlayer(pos, rot, 0x11aa55);
-    view.addPlayer(pos, rot, 0x11aa55); // over capacity
-    view.addTraffic(99, 0, pos, rot); // unknown model: ignored
+    view.addTraffic(4, 7, 3, pos, rot); // a truck: that slot has one look
+    view.addPlayer(pos, rot, 0x11aa55, 'sports');
+    view.addPlayer(pos, rot, 0x11aa55, 'sports');
+    view.addPlayer(pos, rot, 0x11aa55, 'sports'); // over capacity
+    view.addTraffic(99, 7, 0, pos, rot); // unknown model: ignored
     view.end();
-    expect(view.meshes[2].count).toBe(1);
-    expect(view.meshes[MODELS.length].count).toBe(2);
+    const truck = view.meshes[LOOKS.indexOf('truck')], sports = view.meshes[LOOKS.length + CAR_IDS.indexOf('sports')];
+    expect(truck.count).toBe(1);
+    expect(sports.count).toBe(2);
     const c = new THREE.Color();
-    view.meshes[2].getColorAt(0, c);
+    truck.getColorAt(0, c);
     expect(c.getHex()).toBe(PALETTE[3]);
-    view.meshes[MODELS.length].getColorAt(1, c);
+    sports.getColorAt(1, c);
     expect(c.getHex()).toBe(0x11aa55);
     const m = new THREE.Matrix4();
-    view.meshes[2].getMatrixAt(0, m);
+    truck.getMatrixAt(0, m);
     expect(new THREE.Vector3().setFromMatrixPosition(m).toArray()).toEqual([1, 2, 3]);
   });
 

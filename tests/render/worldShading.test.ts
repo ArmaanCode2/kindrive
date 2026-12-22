@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { newLight, lightOf } from '../../src/render/atmosphere';
 import { Glows } from '../../src/render/glows';
 import { RoadLights } from '../../src/render/roadLights';
-import { SHAPES } from '../../src/render/carModel';
+import { trafficCar } from '../../src/render/carModel';
 import { LAMP, patchSurface, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 import { conditionsAt, newConditions } from '../../src/world/conditions';
 import { Road } from '../../src/world/road';
@@ -24,8 +24,13 @@ describe('patchSurface', () => {
     expect(shader.uniforms.kdWet).toBe(WORLD.kdWet);
   });
   it('gives every kind of surface its own program', () => {
-    const keys = (['road', 'decor', 'prop', 'paint'] as const).map((k) => compile(k).m.customProgramCacheKey());
-    expect(new Set(keys).size).toBe(4);
+    const keys = (['road', 'decor', 'prop', 'paint', 'traffic'] as const).map((k) => compile(k).m.customProgramCacheKey());
+    expect(new Set(keys).size).toBe(5);
+  });
+  it('paints only the paint of a car, lights its lamps, and turns the wheels of traffic', () => {
+    const paint = compile('paint').shader, traffic = compile('traffic').shader;
+    for (const s of [paint, traffic]) { expect(s.vertexShader).toContain('mix( vec3( 1.0 ), instanceColor.rgb, surface.w )'); expect(s.vertexShader).not.toContain('#include <color_vertex>'); expect(s.fragmentShader).toContain('kdCarLights * ('); }
+    expect(traffic.vertexShader).toContain('kdRim'); expect(traffic.vertexShader).toContain('kdTurn');
   });
 });
 
@@ -52,15 +57,15 @@ describe('RoadLights', () => {
   });
   it('gives a near car four lights, a far one two, and by day only brake lights', () => {
     const { glows, lights } = setup(); lights.level = 1;
-    lights.car(SHAPES.sedan, at, straight, 30, 0); expect(glows.count).toBe(4);
-    lights.car(SHAPES.sedan, at, straight, 400, 0); expect(glows.count).toBe(6);
+    lights.car(trafficCar('sedan'), at, straight, 30, 0); expect(glows.count).toBe(4);
+    lights.car(trafficCar('sedan'), at, straight, 400, 0); expect(glows.count).toBe(6);
     lights.level = 0;
-    lights.car(SHAPES.sedan, at, straight, 30, 0); expect(glows.count).toBe(6);
-    lights.car(SHAPES.sedan, at, straight, 30, 1); expect(glows.count).toBe(8);
+    lights.car(trafficCar('sedan'), at, straight, 30, 0); expect(glows.count).toBe(6);
+    lights.car(trafficCar('sedan'), at, straight, 30, 1); expect(glows.count).toBe(8);
   });
   it('never writes past its buffers', () => {
     const { glows, lights } = setup(); lights.level = 1;
-    for (let i = 0; i < 2000; i++) lights.car(SHAPES.sedan, at, straight, 30, 1);
+    for (let i = 0; i < 2000; i++) lights.car(trafficCar('sedan'), at, straight, 30, 1);
     expect(() => glows.end(0, new THREE.Fog(0, 1, 2), 1080, 60)).not.toThrow();
   });
 });

@@ -17,7 +17,8 @@ import { MODELS } from '../traffic/conveyor';
 import { PALETTE } from '../traffic/trafficRenderer';
 import { BARRIER_WALLS } from '../world/chunkGeometry';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
-import { buildCarBody, buildWheel, merge, SHAPES, wheelPositions } from './carModel';
+import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { LOOKS, lookOf, playerCar, trafficCar } from './carModel';
 
 /**
  * Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to 68 simulated player wrecks (wheels locked: 10-12
@@ -243,13 +244,12 @@ export function bodyStateToRender(s: BodyState, originZ: number, pos: THREE.Vect
   rot.set(s.qx, s.qy, s.qz, s.qw).normalize();
 }
 
-/** A whole car (body and wheels) as one geometry, white body for the instance tint, origin `originUp` above the road. */
-function wreckGeometry(shapeName: string, wheelWidth: number, originUp: number): THREE.BufferGeometry {
-  const shape = SHAPES[shapeName];
-  const parts = [buildCarBody(shape, 0, new THREE.Color(0xffffff))];
-  const wheel = buildWheel(shape.wheelRadius, wheelWidth, 10);
-  for (const [x, y, z] of wheelPositions(shape)) parts.push(wheel.clone().translate(x, y, z));
-  const g = merge(parts).translate(0, -originUp, 0);
+/** The slot of MODELS each of LOOKS belongs to (a roadster and a taxi drive in a sedan's slot, a pickup in an SUV's). */
+const SLOT_OF_LOOK = LOOKS.map((look, i) => (look === 'roadster' || look === 'taxi' ? 1 : look === 'pickup' ? 2 : i));
+
+/** A whole car with its origin `originUp` above the road, where physics has it. */
+function lowered(car: THREE.BufferGeometry, originUp: number): THREE.BufferGeometry {
+  const g = car.clone().translate(0, -originUp, 0);
   g.computeBoundingBox();
   return g;
 }
@@ -259,7 +259,7 @@ function wreckGeometry(shapeName: string, wheelWidth: number, originUp: number):
  * ghostWreckPose (converted with bodyStateToRender). Fill per frame: begin, add..., end.
  */
 export class GhostWreckView {
-  /** One per traffic model (MODELS order), then the player car's (index MODELS.length). */
+  /** One per look of traffic (LOOKS order), then the players' cars (CAR_IDS order). */
   readonly meshes: THREE.InstancedMesh[] = [];
   private readonly counts: number[] = [];
   private readonly palette = PALETTE.map((c) => new THREE.Color(c));
@@ -270,8 +270,8 @@ export class GhostWreckView {
   constructor(parent: THREE.Object3D, capacityPerKind = 8, material: THREE.Material = new THREE.MeshLambertMaterial({
     vertexColors: true, transparent: true, opacity: GHOST_OPACITY, depthWrite: false,
   })) {
-    const geos: THREE.BufferGeometry[] = MODELS.map((m, i) => wreckGeometry(m.name, 0.26, trafficRestHeight(i)));
-    geos.push(wreckGeometry('player', 0.24, PLAYER_REST_HEIGHT));
+    const geos = LOOKS.map((look, i) => lowered(trafficCar(look).near, trafficRestHeight(SLOT_OF_LOOK[i])));
+    for (const id of CAR_IDS) geos.push(lowered(playerCar(id).whole, PLAYER_REST_HEIGHT));
     for (const geo of geos) {
       const im = new THREE.InstancedMesh(geo, material, capacityPerKind);
       im.count = 0;
@@ -291,18 +291,18 @@ export class GhostWreckView {
   }
 
   /**
-   * A traffic car: its physics box centre and rotation (render coordinates), model and palette index.
+   * A traffic car: its physics box centre and rotation (render coordinates), model, number (for its look) and palette index.
    * False if it was not added (that model's slots are full this frame, or no such model).
    */
-  addTraffic(model: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion): boolean {
+  addTraffic(model: number, id: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion): boolean {
     if (model < 0 || model >= MODELS.length) return false;
     const n = this.palette.length;
-    return this.put(model, pos, rot, this.palette[((colorIndex % n) + n) % n]);
+    return this.put(lookOf(model, id), pos, rot, this.palette[((colorIndex % n) + n) % n]);
   }
 
   /** A player's car: its body origin and rotation (render coordinates), body colour. False if full. */
-  addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number): boolean {
-    return this.put(MODELS.length, pos, rot, this.c.set(color));
+  addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number, car: CarId = DEFAULT_CAR): boolean {
+    return this.put(LOOKS.length + CAR_IDS.indexOf(car), pos, rot, this.c.set(color));
   }
 
   end(): void {

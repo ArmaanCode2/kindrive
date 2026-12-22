@@ -4,9 +4,10 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   CRACK_H, CRACK_IMPACT_U, CRACK_IMPACT_V, CRACK_W, CRACKED, drawCrackMask, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards,
-  glassTextures, INTACT, SHARD_LIFE_S, SHARD_STRIDE, SHATTERED, stepShards, WindshieldDecals, windshieldRect,
+  glassTextures, INTACT, SHARD_LIFE_S, SHARD_STRIDE, SHATTERED, stepShards, WindshieldDecals, windscreenOf,
 } from '../../src/render/glass';
 import { PLAYER_REST_HEIGHT } from '../../src/render/ghostWreck';
+import { CAR_IDS, DEFAULT_CAR } from '../../src/vehicle/cars';
 
 const coverage = (m: Uint8Array) => m.reduce((n, a) => n + (a > 0 ? 1 : 0), 0) / m.length;
 const at = (m: Uint8Array, u: number, v: number) => m[Math.floor(v * (CRACK_H - 1)) * CRACK_W + Math.floor(u * (CRACK_W - 1))];
@@ -56,19 +57,19 @@ describe('crack masks', () => {
 });
 
 describe('windshield overlays (exterior)', () => {
-  it('sits on the front of the cabin glass, across the driver and passenger side', () => {
-    const r = windshieldRect();
-    expect(r.halfWidth).toBeGreaterThan(0.6);
-    expect(r.halfWidth).toBeLessThan(0.82);
-    expect(r.z).toBeGreaterThan(0.5);
-    expect(r.bottom).toBeGreaterThan(0);
-    expect(r.top).toBeGreaterThan(r.bottom + 0.3);
+  it('lies on the windscreen of each car, from the driver to the passenger side, leaning back', () => {
+    for (const car of CAR_IDS) {
+      const [br, bl, tl, tr] = windscreenOf(car);
+      expect(bl.x - br.x).toBeGreaterThan(1.1); expect(bl.x - br.x).toBeLessThan(1.75);
+      expect(tl.y - bl.y).toBeGreaterThan(0.3); expect(tr.y - br.y).toBeGreaterThan(0.3);
+      expect(tl.z).toBeLessThan(bl.z - 0.1); expect(bl.y).toBeGreaterThan(0.1);
+    }
   });
 
-  it('draws cracked and shattered cars in one instanced mesh each, nothing when intact', () => {
+  it('draws cracked and shattered cars in one instanced mesh each per kind of car, nothing when intact', () => {
     const parent = new THREE.Group();
     const decals = new WindshieldDecals(parent, 8);
-    expect(parent.children).toHaveLength(2);
+    expect(parent.children).toHaveLength(2 * CAR_IDS.length);
     const pos = new THREE.Vector3(1, 0.57, 2), rot = new THREE.Quaternion();
     decals.begin();
     decals.add(pos, rot, INTACT);
@@ -76,7 +77,7 @@ describe('windshield overlays (exterior)', () => {
     decals.add(pos, rot, SHATTERED);
     decals.add(pos, rot, SHATTERED);
     decals.end();
-    const [crackedMesh, shatteredMesh] = parent.children as THREE.InstancedMesh[];
+    const [crackedMesh, shatteredMesh] = parent.children.slice(2 * CAR_IDS.indexOf(DEFAULT_CAR)) as THREE.InstancedMesh[];
     expect(crackedMesh.count).toBe(1);
     expect(shatteredMesh.count).toBe(2);
     decals.begin();

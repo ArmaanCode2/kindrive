@@ -1,14 +1,15 @@
 // What player cars show of their insides in the world pass (P3): see-through tinted glass, the people
 // in the seats (avatars, heads turned the way each player looks) and the blinking orange hazard lights.
-// Every player car shares one instanced mesh per kind, so this costs at most 4 draw calls (glass,
-// bodies, heads, hazard lights) whether 1 or 8 players are in the room, and nothing for kinds with no
+// Every player car shares one instanced mesh per kind, so this costs at most 6 draw calls (glass of
+// the three cars, bodies, heads, hazard lights) whether 1 or 8 players are in the room, and nothing for kinds with no
 // instance this frame. The car the camera sits in (cockpit view) is drawn by the cockpit pass instead.
 // No allocation per frame.
 import * as THREE from 'three';
 import { BODY_ORIGIN_HEIGHT } from '../game/simulation';
 import { MAX_PLAYERS, PASSENGER_SEATS } from '../net/protocol';
 import { AvatarInstances } from './avatar';
-import { cabinGlassBox, SHAPES } from './carModel';
+import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { playerCar } from './carModel';
 import { patchSurface } from './worldShading';
 
 const GLASS_TINT = 0x2c3a4a;
@@ -23,15 +24,11 @@ export function hazardLit(nowMs: number): boolean {
 }
 
 /** Corner lights, car-local (body origin): front left, front right, rear left, rear right. */
-function hazardCorners(): THREE.Vector3[] {
-  const s = SHAPES.player;
-  const x = s.width * 0.45;
-  const zf = s.length / 2 + 0.03;
-  const yFront = s.clearance + s.bodyHeight * 0.52 - BODY_ORIGIN_HEIGHT;
-  const yRear = s.clearance + s.bodyHeight * 0.6 - BODY_ORIGIN_HEIGHT;
+function hazardCorners(car: CarId): THREE.Vector3[] {
+  const l = playerCar(car).lamps, y = -BODY_ORIGIN_HEIGHT, front = Math.min(0.74, l.headX + 0.1), rear = Math.min(0.74, l.tailX + 0.06);
   return [
-    new THREE.Vector3(x, yFront, zf), new THREE.Vector3(-x, yFront, zf),
-    new THREE.Vector3(x, yRear, -zf), new THREE.Vector3(-x, yRear, -zf),
+    new THREE.Vector3(front, l.headY - 0.09 + y, l.headZ - 0.03), new THREE.Vector3(-front, l.headY - 0.09 + y, l.headZ - 0.03),
+    new THREE.Vector3(rear, l.tailY - 0.09 + y, l.tailZ + 0.02), new THREE.Vector3(-rear, l.tailY - 0.09 + y, l.tailZ + 0.02),
   ];
 }
 
@@ -48,40 +45,45 @@ function instanced(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Mat
 
 export class CabinRenderer {
   readonly avatars: AvatarInstances;
-  private readonly glass: THREE.InstancedMesh;
+  /** One per kind of car, in the order of CAR_IDS. */
+  private readonly glass: THREE.InstancedMesh[];
   private readonly hazards: THREE.InstancedMesh;
-  private readonly corners = hazardCorners();
-  private nGlass = 0;
+  private readonly corners = CAR_IDS.map(hazardCorners);
+  private readonly nGlass = CAR_IDS.map(() => 0);
+  private kind = CAR_IDS.indexOf(DEFAULT_CAR);
   private nHazards = 0;
   private readonly car = new THREE.Matrix4();
   private readonly m = new THREE.Matrix4();
   private readonly one = new THREE.Vector3(1, 1, 1);
 
   constructor(scene: THREE.Scene) {
-    const g = cabinGlassBox(SHAPES.player);
-    // Slightly larger than the body's cabin opening, so it closes the gaps between the pillars.
-    const glassGeo = new THREE.BoxGeometry(g.w + 0.01, g.h, g.d + 0.01).translate(g.x, g.y - BODY_ORIGIN_HEIGHT, g.z);
-    this.glass = instanced(scene, glassGeo,
-      patchSurface(new THREE.MeshLambertMaterial({ color: GLASS_TINT, transparent: true, opacity: GLASS_OPACITY, depthWrite: false }), 'paint'), MAX_PLAYERS);
-    this.glass.renderOrder = 1;
+    const glassMat = patchSurface(new THREE.MeshLambertMaterial({ color: GLASS_TINT, transparent: true, opacity: GLASS_OPACITY, depthWrite: false }), 'paint');
+    this.glass = CAR_IDS.map((id) => {
+      const im = instanced(scene, playerCar(id).glass!.clone().translate(0, -BODY_ORIGIN_HEIGHT, 0), glassMat, MAX_PLAYERS);
+      im.renderOrder = 1;
+      return im;
+    });
     this.hazards = instanced(scene, new THREE.BoxGeometry(0.2, 0.09, 0.05),
       new THREE.MeshBasicMaterial({ color: HAZARD_ORANGE }), MAX_PLAYERS * 4);
     this.avatars = new AvatarInstances(scene, patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'prop'), MAX_PLAYERS * (PASSENGER_SEATS + 1), false);
   }
 
   begin(): void {
-    this.nGlass = this.nHazards = 0;
+    this.nGlass.fill(0);
+    this.nHazards = 0;
     this.avatars.begin();
   }
 
   /** The car the next calls are about: its body-origin pose in render coordinates. */
-  setCar(pos: THREE.Vector3, rot: THREE.Quaternion): void {
+  setCar(pos: THREE.Vector3, rot: THREE.Quaternion, car: CarId): void {
+    this.kind = CAR_IDS.indexOf(car);
     this.car.compose(pos, rot, this.one);
   }
 
   addGlass(): void {
-    if (this.nGlass >= this.glass.instanceMatrix.count) return;
-    this.glass.setMatrixAt(this.nGlass++, this.car);
+    const im = this.glass[this.kind];
+    if (this.nGlass[this.kind] >= im.instanceMatrix.count) return;
+    im.setMatrixAt(this.nGlass[this.kind]++, this.car);
   }
 
   /** A person in `seat`, head turned by yaw/pitch relative to the car, shirt in `shirtColor`. */
@@ -93,14 +95,15 @@ export class CabinRenderer {
   addHazards(): void {
     for (let i = 0; i < 4; i++) {
       if (this.nHazards >= this.hazards.instanceMatrix.count) return;
-      this.m.makeTranslation(this.corners[i].x, this.corners[i].y, this.corners[i].z).premultiply(this.car);
+      const at = this.corners[this.kind][i];
+      this.m.makeTranslation(at.x, at.y, at.z).premultiply(this.car);
       this.hazards.setMatrixAt(this.nHazards++, this.m);
     }
   }
 
   end(): void {
     this.avatars.end();
-    finish(this.glass, this.nGlass);
+    for (let i = 0; i < this.glass.length; i++) finish(this.glass[i], this.nGlass[i]);
     finish(this.hazards, this.nHazards);
   }
 }

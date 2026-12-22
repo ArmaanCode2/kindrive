@@ -1,0 +1,23 @@
+// Phase 7: the three player cars from all sides, standing in the game's own light. node temp/tools/p7car.mjs [name]; SKY=clear-day TIER=high CARS=hatchback,sedan,sports
+import { pathToFileURL } from 'node:url';
+import { readFileSync, mkdirSync } from 'node:fs';
+const local = process.env.LOCALAPPDATA, name = process.argv[2] ?? 'cars', out = 'temp/tools/out/p7'; mkdirSync(out, { recursive: true });
+const cars = (process.env.CARS ?? 'hatchback,sedan,sports').split(','), sky = process.env.SKY ?? 'clear-day';
+const views = (process.env.ANGLES ?? '35,1.3,5.2;150,1.5,5.2;90,1.1,5.4;200,2.6,5').split(';').map((v) => v.split(',').map(Number)); // degrees around, height, distance
+const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
+const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: false, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
+const errors = new Set(), shots = [];
+try {
+  const p = await (await browser.newContext({ viewport: { width: 960, height: 600 } })).newPage();
+  p.on('pageerror', (e) => errors.add(e.message.slice(0, 400))); p.on('console', (e) => { if (e.type() === 'error' || /THREE|shader/i.test(e.text())) errors.add(e.text().slice(0, 900)); });
+  for (const car of cars) {
+    await p.goto(`${process.env.BASE ?? 'http://127.0.0.1:5173'}/?tier=${process.env.TIER ?? 'high'}&sky=${sky}`); await p.waitForFunction(() => window.__game?.mode === 'menu', null, { timeout: 30000 });
+    await p.evaluate((car) => __store.update({ driving: { car } }), car); await p.getByRole('button', { name: 'Solo drive' }).click(); await p.waitForFunction(() => __game.mode === 'solo'); await p.waitForTimeout(500);
+    await p.addStyleTag({ content: '#hud, .settings-gear, #ui { display: none !important }' });
+    await p.evaluate(() => { const g = __game, c = g.rig.camera, V = c.position.constructor, up = g.rig.update.bind(g.rig); g.rig.update = (...a) => { const r = up(...a); if (window.__cam) { const [deg, h, d] = window.__cam, a2 = deg * Math.PI / 180, at = new V(0, 0.1, 0).applyQuaternion(g.rot).add(g.pos), o = new V(Math.sin(a2) * d, h - 0.5, Math.cos(a2) * d).applyQuaternion(g.rot).add(g.pos); c.position.copy(o); c.lookAt(at); c.fov = 38; c.updateProjectionMatrix(); c.updateMatrixWorld(); } return r; }; });
+    for (const v of views) { await p.evaluate((v) => { window.__cam = v; }, v); await p.waitForTimeout(260); const f = `${out}/car-${name}-${car}-${v[0]}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 90 }); shots.push([`${car} ${v[0]}`, f]); }
+  }
+  const s = await p.context().newPage(), cols = views.length; await s.setViewportSize({ width: 1920, height: 200 });
+  await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:grid;grid-template-columns:repeat(${cols},${Math.round(1900 / cols) - 4}px);gap:4px">${shots.map(([t, f]) => `<figure style="margin:0"><img style="width:100%;display:block" src="data:image/jpeg;base64,${readFileSync(f).toString('base64')}"><figcaption>${t}</figcaption></figure>`).join('')}</body>`);
+  await s.screenshot({ path: `${out}/sheet-car-${name}.jpg`, type: 'jpeg', quality: 88, fullPage: true }); console.log(`${out}/sheet-car-${name}.jpg`);
+} catch (e) { console.log('ERROR', String(e).slice(0, 500)); } finally { console.log(errors.size ? [...errors].join('\n').slice(0, 2000) : 'no errors'); await browser.close(); }

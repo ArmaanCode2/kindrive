@@ -8,7 +8,8 @@ import { BODY_ORIGIN_HEIGHT } from '../game/simulation';
 import type { WheelState } from '../game/snapshot';
 import { steerFromWire } from '../vehicle/handling';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
-import { buildCarBody, buildWheel, SHAPES } from './carModel';
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { playerCar, playerWheel } from './carModel';
 
 export { BODY_ORIGIN_HEIGHT };
 
@@ -39,13 +40,17 @@ export function fillRemoteWheels(wheels: WheelState[], steer: number, forwardSpe
 
 export class PlayerCarView {
   readonly root = new THREE.Group();
-  private readonly body: THREE.Mesh;
+  /** One instance: its instance colour paints the shared mesh. */
+  private readonly body: THREE.InstancedMesh;
+  private car: CarId = DEFAULT_CAR;
   private readonly wheels: THREE.Mesh[] = [];
   private readonly spinQ = new THREE.Quaternion();
   private readonly steerQ = new THREE.Quaternion();
   private readonly axisX = new THREE.Vector3(1, 0, 0);
+  private readonly turned = new THREE.Quaternion(0, 1, 0, 0);
   private readonly remoteWheels: WheelState[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0 }));
-  private color: number;
+  private readonly paint = new THREE.Color();
+  private color = -1;
   private faded = false;
 
   /**
@@ -55,16 +60,16 @@ export class PlayerCarView {
     private readonly material: THREE.Material, shadows: boolean, color = PLAYER_RED,
     private readonly fadedMaterial: THREE.Material | null = null,
   ) {
-    const shape = SHAPES.player;
-    this.color = color;
     // The glass is drawn by CabinRenderer (see-through, shared by every player car).
-    this.body = new THREE.Mesh(buildCarBody(shape, 0, new THREE.Color(color), { cabinGlass: false }), material);
+    this.body = new THREE.InstancedMesh(playerCar(this.car).body, material, 1);
+    this.body.setMatrixAt(0, new THREE.Matrix4());
+    this.body.frustumCulled = false;
+    this.setBodyColor(color);
     this.body.position.y = -BODY_ORIGIN_HEIGHT;
     this.body.castShadow = shadows;
     this.root.add(this.body);
-    const wheelGeo = buildWheel(shape.wheelRadius, 0.24);
     for (let i = 0; i < 4; i++) {
-      const w = new THREE.Mesh(wheelGeo, material);
+      const w = new THREE.Mesh(playerWheel(), material);
       w.castShadow = shadows;
       this.wheels.push(w);
       this.root.add(w);
@@ -82,6 +87,7 @@ export class PlayerCarView {
       this.spinQ.setFromAxisAngle(this.axisX, s.spin);
       this.steerQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, s.steer);
       w.quaternion.copy(this.steerQ).multiply(this.spinQ);
+      if (i % 2 === 1) w.quaternion.multiply(this.turned); // the right ones: outside out
     }
   }
 
@@ -96,13 +102,23 @@ export class PlayerCarView {
     return this.remoteWheels;
   }
 
-  /** Repaint the body (a new run on another spawn slot). Rebuilds one geometry; not for every frame. */
+  /** Which car it is: hatchback, sedan or sports car. */
+  setCar(car: CarId): void {
+    if (car === this.car) return;
+    this.car = car;
+    this.body.geometry = playerCar(car).body; // shared: nothing to dispose of
+  }
+
+  get carId(): CarId {
+    return this.car;
+  }
+
+  /** Repaint the body (a new run on another spawn slot). */
   setBodyColor(color: number): void {
     if (color === this.color) return;
     this.color = color;
-    const old = this.body.geometry;
-    this.body.geometry = buildCarBody(SHAPES.player, 0, new THREE.Color(color), { cabinGlass: false });
-    old.dispose();
+    this.body.setColorAt(0, this.paint.set(color));
+    this.body.instanceColor!.needsUpdate = true;
   }
 
   setFaded(faded: boolean): void {

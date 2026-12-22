@@ -1,12 +1,11 @@
-// Draws all traffic with one InstancedMesh per (model, level of detail): about a dozen draw calls
-// for 100+ cars. Per-instance colour tints the white body. On the Low tier, soft "blob" shadow quads
+// Draws all traffic with one InstancedMesh per (look, level of detail): about a dozen draw calls
+// for 100+ cars. Per-instance colour tints the paint. On the Low tier, soft "blob" shadow quads
 // replace shadow maps (one more draw call for every car).
 import * as THREE from 'three';
-import { buildCarBody, buildWheel, merge, SHAPES, wheelPositions } from '../render/carModel';
+import { LOOKS, lookOf, trafficCar } from '../render/carModel';
 import { MODELS } from './conveyor';
 
 export const PALETTE = [0xd9d9d9, 0x23262b, 0x8f969e, 0x2f4f86, 0x9b2420, 0xe8e3d3, 0x2c5e3a, 0xb8862d, 0x5c6f82, 0x6b2a4a];
-const LOD_DISTANCE = 80;
 
 export class TrafficRenderer {
   private readonly meshes: THREE.InstancedMesh[][] = [];
@@ -17,29 +16,22 @@ export class TrafficRenderer {
   private readonly s = new THREE.Vector3(1, 1, 1);
   private readonly color = new THREE.Color();
   private readonly palette = PALETTE.map((c) => new THREE.Color(c));
+  /** Cars nearer than this are drawn in full, metres. */
+  private detail = 80;
 
   constructor(scene: THREE.Scene, material: THREE.Material, readonly capacity: number, shadows: boolean) {
-    for (let mi = 0; mi < MODELS.length; mi++) {
-      const shape = SHAPES[MODELS[mi].name];
-      const lods: THREE.InstancedMesh[] = [];
-      for (const lod of [0, 1] as const) {
-        const parts = [buildCarBody(shape, lod)];
-        if (lod === 0) {
-          const wheel = buildWheel(shape.wheelRadius, 0.26, 10);
-          for (let i = 0; i < 4; i++) {
-            const [x, y, z] = wheelPositions(shape)[i];
-            parts.push(wheel.clone().translate(x, y, z));
-          }
-        }
-        const im = new THREE.InstancedMesh(merge(parts), material, capacity);
+    for (const look of LOOKS) {
+      const car = trafficCar(look);
+      const lods = [car.near, car.far].map((geometry) => {
+        const im = new THREE.InstancedMesh(geometry, material, capacity);
         im.count = 0;
+        im.visible = false;
         im.frustumCulled = false;
-        im.castShadow = shadows;
         im.receiveShadow = false;
         im.setColorAt(0, this.color.set(0xffffff));
         scene.add(im);
-        lods.push(im);
-      }
+        return im;
+      });
       this.meshes.push(lods);
       this.counts.push([0, 0]);
     }
@@ -62,8 +54,12 @@ export class TrafficRenderer {
 
   /** Shadow maps on: traffic casts real shadows and blobs hide. Off: blobs only. */
   setShadows(shadows: boolean): void {
-    for (const lods of this.meshes) for (const im of lods) im.castShadow = shadows;
+    for (const lods of this.meshes) lods[0].castShadow = shadows; // the far ones are outside the shadow map
     this.blobs.visible = !shadows;
+  }
+
+  setDetail(metres: number): void {
+    this.detail = metres;
   }
 
   begin(): void {
@@ -71,13 +67,13 @@ export class TrafficRenderer {
     this.blobCount = 0;
   }
 
-  /** Add one car. Position is the road-level origin of the model; yaw-only rotation for scheduled cars. */
-  add(model: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion, distance: number): void {
-    const lod = distance < LOD_DISTANCE ? 0 : 1;
-    const i = this.counts[model][lod];
+  /** Add one car (`id` decides its look). Position is the road-level origin of the model; yaw-only rotation for scheduled cars. */
+  add(model: number, id: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion, distance: number): void {
+    const lod = distance < this.detail ? 0 : 1, look = lookOf(model, id);
+    const i = this.counts[look][lod];
     if (i >= this.capacity) return;
-    this.counts[model][lod] = i + 1;
-    const im = this.meshes[model][lod];
+    this.counts[look][lod] = i + 1;
+    const im = this.meshes[look][lod];
     im.setMatrixAt(i, this.m.compose(pos, rot, this.s));
     im.setColorAt(i, this.palette[colorIndex % this.palette.length]);
     const spec = MODELS[model];
@@ -98,6 +94,7 @@ export class TrafficRenderer {
       for (const lod of [0, 1]) {
         const im = this.meshes[mi][lod];
         im.count = this.counts[mi][lod];
+        im.visible = im.count > 0;
         if (im.count > 0) {
           im.instanceMatrix.needsUpdate = true;
           if (im.instanceColor) im.instanceColor.needsUpdate = true;

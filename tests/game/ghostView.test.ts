@@ -10,15 +10,15 @@ describe('GhostWreckView slots', () => {
     const p = new THREE.Vector3();
     const q = new THREE.Quaternion();
     view.begin();
-    expect(view.addTraffic(1, 0, p, q)).toBe(true);
-    expect(view.addTraffic(1, 0, p, q)).toBe(true);
-    expect(view.addTraffic(1, 0, p, q)).toBe(false); // model 1 is full
-    expect(view.addTraffic(2, 0, p, q)).toBe(true); // other kinds have their own slots
+    expect(view.addTraffic(1, 7, 0, p, q)).toBe(true);
+    expect(view.addTraffic(1, 7, 0, p, q)).toBe(true);
+    expect(view.addTraffic(1, 7, 0, p, q)).toBe(false); // that look is full
+    expect(view.addTraffic(2, 7, 0, p, q)).toBe(true); // other kinds have their own slots
     expect(view.addPlayer(p, q, 0xff0000)).toBe(true);
-    expect(view.addTraffic(99, 0, p, q)).toBe(false); // no such model
+    expect(view.addTraffic(99, 7, 0, p, q)).toBe(false); // no such model
     view.end();
     view.begin();
-    expect(view.addTraffic(1, 0, p, q)).toBe(true); // a new frame starts empty
+    expect(view.addTraffic(1, 7, 0, p, q)).toBe(true); // a new frame starts empty
     view.end();
   });
 });

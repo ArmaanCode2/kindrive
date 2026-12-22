@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import type { WheelState } from '../../src/game/snapshot';
-import { SHAPES } from '../../src/render/carModel';
+import { playerCar } from '../../src/render/carModel';
 import { noisePixels, NOISE_SIZE } from '../../src/render/noise';
 import { MAX_PUFFS, Puffs } from '../../src/render/puffs';
 import { MAX_DROPS, Rain } from '../../src/render/rain';
@@ -9,6 +9,7 @@ import { RoadEffects } from '../../src/render/roadEffects';
 import { MAX_MARKS, SkidMarks } from '../../src/render/skids';
 import { Road } from '../../src/world/road';
 
+const CAR = playerCar('sedan');
 const fog = new THREE.Fog(0, 100, 400);
 const wheels = (slide: number): WheelState[] => [0, 1, 2, 3].map((i) => ({ x: i % 2 ? -0.78 : 0.78, y: -0.2, z: i < 2 ? 1.36 : -1.36, spin: 0, steer: 0, slide }));
 const straight = new THREE.Quaternion();
@@ -75,7 +76,7 @@ describe('RoadEffects', () => {
     for (let t = 0; t < seconds; t += 1 / 60) {
       e.begin(1 / 60, wet, 0); pos.z = t * 20;
       e.wheels(0, pos, straight, vel, wheels(slide));
-      e.spray(SHAPES.player, pos, straight, 20, 10);
+      e.spray(CAR, pos, straight, 20, 10);
       e.puffs.update(1 / 60, 1, 1, 1, fog);
     }
     e.marks.update(0, fog);
@@ -85,7 +86,7 @@ describe('RoadEffects', () => {
   it('a car on a wet road throws spray, a parked or distant one does not', () => {
     const e = setup(); drive(e, 1, 0, 1); expect(e.puffs.alive).toBeGreaterThan(10); expect(e.marks.count).toBe(0);
     const q = setup(), at = new THREE.Vector3();
-    for (let i = 0; i < 300; i++) { q.begin(1 / 60, 1, 0); q.spray(SHAPES.player, at, straight, 2, 10); q.spray(SHAPES.player, at, straight, 30, 500); }
+    for (let i = 0; i < 300; i++) { q.begin(1 / 60, 1, 0); q.spray(CAR, at, straight, 2, 10); q.spray(CAR, at, straight, 30, 500); }
     q.puffs.update(1 / 60, 1, 1, 1, fog); expect(q.puffs.alive).toBe(0);
   });
 });

@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { WheelState } from '../game/snapshot';
 import { MAX_PLAYERS } from '../net/protocol';
 import type { Road } from '../world/road';
-import type { CarShape } from './carModel';
+import type { DrawnCar } from './carModel';
 import { Puffs } from './puffs';
 import { SkidMarks } from './skids';
 
@@ -49,7 +49,7 @@ export class RoadEffects {
   }
 
   /** Spray behind a car. `pos`: road level under its middle, `velocity`: signed speed along its +Z, m/s. */
-  spray(s: CarShape, pos: THREE.Vector3, rot: THREE.Quaternion, velocity: number, far: number): void {
+  spray(s: DrawnCar, pos: THREE.Vector3, rot: THREE.Quaternion, velocity: number, far: number): void {
     const speed = Math.abs(velocity);
     if (this.wet < 0.3 || speed < 9 || far > SPRAY_RANGE) return;
     const strength = this.wet * Math.min(1, (speed - 9) / 20) * (1 - far / SPRAY_RANGE) * (s.length > 6 ? 1.6 : 1);
