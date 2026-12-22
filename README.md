@@ -150,6 +150,7 @@ On the free plan, going over a daily limit does not cost money. Extra requests f
 - **Traffic.** Traffic is not sent over the network. Every car's position is a function of the run's seed and the time since the run started, so every player computes the same traffic. Only the cars near you get physics bodies.
 - **Shared clock.** Each player's clock is synced to the server's clock, NTP-style, so everyone's run time matches.
 - **Other players' cars.** Each player sends their car's position 20 times a second in a 38-byte message. The room server passes it on to everyone else in the room. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
+- **Riding and watching.** Passengers and spectators have no controls, so they see the world slightly late, between real positions instead of predicted ones. The delay is 0.1 to 0.2 seconds on a good connection and grows up to 3 seconds on a bad one. If the car you watch stops sending for a moment, the view waits for it.
 - **Room server.** One Cloudflare Durable Object per room keeps the lobby, the ready and restart state and the timers. It uses the WebSocket Hibernation API, so an idle room uses almost no server time. The server checks every message from players: a malformed message closes that player's connection, and a player who sends too often has the extra messages dropped.
 - **Crashes.** Your browser watches how fast your car's speed changes on impact. A change of 9 m/s or more within 0.1 s is a crash; 4 to 9 m/s is a hard hit. The room server checks the crash against the car's last positions it relayed, then sends it to everyone with a seed, so every player throws the same ragdolls in the same directions. When someone hits a traffic car, the first report to reach the server wins and everyone else turns that car into a wreck.
 - **Long drives.** The world recenters every 1000 m so positions stay precise however far you drive.
@@ -160,8 +161,8 @@ On the free plan, going over a daily limit does not cost money. Extra requests f
 - A square-on hit at about 30 km/h comes close to the crash threshold, so a slightly harder hit at that speed can throw you out.
 - If your connection drops at the very moment you crash, traffic cars you hit just before may stay normal on other players' screens.
 - If the room server restarts in the middle of a run, it forgets which traffic cars were already hit.
-- In bot tests on a bad connection, another player's car can very rarely jump just over 1 m in one frame. In one of six test runs, passengers briefly saw their own car up to 18 m out of place; the cause has not been found yet.
-- From some Indian internet providers, Cloudflare's free plan routes the game through its Paris data center. Other players' cars then arrive about a second late and can look faded or slide into place. Phase 5 fixes this with direct connections between players.
+- In bot tests on a bad connection, another player's car can very rarely jump just over 1 m in one frame. In one of the older test runs, passengers briefly saw their own car up to 18 m out of place. The most likely cause, a short stall in the connection, is fixed, but it was never caught in the act.
+- From some Indian internet providers, Cloudflare's free plan routes the game through its Paris data center. Drivers then see the other cars about a second late, faded or sliding into place; passengers and spectators see everything smoothly, only later. Phase 5 fixes this with direct connections between players.
 
 ## Project layout
 

@@ -54,8 +54,11 @@ export class SpectatorTarget {
     return this.goneSince >= 0;
   }
 
-  /** Once a frame with the current drivers; returns the target to watch. */
-  update(ids: readonly number[], n: number, nowMs: number): number {
+  /**
+   * Once a frame with the current drivers; returns the target to watch. `lagMs`: how far the view is behind the
+   * room (the driver goes out that much later on screen).
+   */
+  update(ids: readonly number[], n: number, nowMs: number, lagMs = 0): number {
     if (this.target < 0) {
       this.target = n > 0 ? ids[0] : -1;
       this.goneSince = -1;
@@ -63,7 +66,7 @@ export class SpectatorTarget {
       this.goneSince = -1;
     } else if (this.goneSince < 0) {
       this.goneSince = nowMs;
-    } else if (nowMs - this.goneSince >= TARGET_HOLD_MS) {
+    } else if (nowMs - this.goneSince >= TARGET_HOLD_MS + lagMs) {
       this.target = cycleTarget(ids, n, this.target, 1);
       this.goneSince = -1;
     }

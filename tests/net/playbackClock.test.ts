@@ -1,8 +1,8 @@
-// PlaybackClock: the delay adapts within [80, 1000] ms to how late samples arrive, playback runs at
-// 98-102% of real time while it adapts, and never backwards.
+// PlaybackClock: the delay adapts within [80, 3000] ms to how late samples arrive, playback runs at
+// 98-102% of real time while it adapts (faster only when far behind), and never backwards.
 import { describe, expect, it } from 'vitest';
 import {
-  createPlaybackClock, LATENESS_WINDOW_MS, MAX_PLAYBACK_DELAY_MS, MAX_RATE_DEVIATION, MIN_PLAYBACK_DELAY_MS,
+  createPlaybackClock, LATENESS_WINDOW_MS, MAX_CATCH_UP_RATE, MAX_PLAYBACK_DELAY_MS, MAX_RATE_DEVIATION, MIN_PLAYBACK_DELAY_MS,
   PLAYBACK_LEAD_MS, RESYNC_MS,
 } from '../../src/net/playbackClock';
 import type { LinkProfile } from './playbackSim';
@@ -110,12 +110,12 @@ describe('PlaybackClock', () => {
     expect(t - (10_032 - 30 - PLAYBACK_LEAD_MS)).toBeCloseTo(16, 6);
     // A late first sample: the jump is still forward, never back.
     const d = createPlaybackClock();
-    const before = d.advance(5_000, 16);
-    d.observe(3_000, 5_010); // 2010 ms: ignored
-    d.observe(4_100, 5_010); // 910 ms late
-    const after = d.advance(5_016, 16);
+    const before = d.advance(9_000, 16);
+    d.observe(3_990, 9_010); // 5020 ms: ignored
+    d.observe(6_100, 9_010); // 2910 ms late
+    const after = d.advance(9_016, 16);
     expect(after).toBeGreaterThanOrEqual(before);
-    expect(after).toBe(5_016 - MAX_PLAYBACK_DELAY_MS);
+    expect(after).toBe(9_016 - MAX_PLAYBACK_DELAY_MS);
   });
 
   it('starts at the delay the samples seen so far ask for', () => {
@@ -125,26 +125,28 @@ describe('PlaybackClock', () => {
     expect(c.advance(10_000, 16)).toBe(10_000 - 40 - PLAYBACK_LEAD_MS);
   });
 
-  it('clamps the delay to [80, 1000] ms', () => {
+  it('clamps the delay to [80, 3000] ms', () => {
     expect(MIN_PLAYBACK_DELAY_MS).toBe(80);
-    expect(MAX_PLAYBACK_DELAY_MS).toBe(1000);
+    expect(MAX_PLAYBACK_DELAY_MS).toBe(3000);
     const early = createPlaybackClock();
     early.observe(10_100, 10_000); // a sender whose clock runs 100 ms ahead
     expect(early.delayMs).toBe(MIN_PLAYBACK_DELAY_MS);
     const late = createPlaybackClock();
     late.observe(9_400, 10_000);
     expect(late.delayMs).toBe(600 + PLAYBACK_LEAD_MS);
-    late.observe(8_900, 10_000);
+    late.observe(8_800, 10_000); // a far-away room server (1.2 s): covered, not cut off at 1 s
+    expect(late.delayMs).toBe(1200 + PLAYBACK_LEAD_MS);
+    late.observe(6_900, 10_000);
     expect(late.delayMs).toBe(MAX_PLAYBACK_DELAY_MS);
   });
 
-  it('ignores samples that cannot say anything about the link (NaN, or more than 2 s off)', () => {
+  it('ignores samples that cannot say anything about the link (NaN, or more than 5 s off)', () => {
     const c = createPlaybackClock();
     c.observe(9_970, 10_000);
     c.observe(NaN, 10_000);
     c.observe(10_000, NaN);
-    c.observe(5_000, 10_000); // a stored state replayed after a welcome
-    c.observe(15_000, 10_000);
+    c.observe(4_900, 10_000); // a stored state replayed after a welcome
+    c.observe(15_100, 10_000);
     expect(c.delayMs).toBe(30 + PLAYBACK_LEAD_MS);
   });
 
@@ -160,7 +162,7 @@ describe('PlaybackClock', () => {
 
   for (const [name, legs, lo, hi] of profiles) {
     for (const fps of [60, 15]) {
-      it(`adapts the delay within [80, 1000] ms at 2% of real time at most: ${name}, ${fps} fps`, () => {
+      it(`adapts the delay within its bounds at 2% of real time at most: ${name}, ${fps} fps`, () => {
         const r = runClock(legs, { fps });
         console.log(describeRun(`${name}, ${fps} fps`, r));
         expect(r.minTarget).toBeGreaterThanOrEqual(lo);
@@ -248,10 +250,10 @@ describe('PlaybackClock', () => {
     const after = c.advance(now, 100);
     expect(after).toBeGreaterThan(t);
     expect(now - after).toBeCloseTo(c.delayMs, 6);
-    // A lag of up to RESYNC_MS is slewed instead.
+    // A lag of up to RESYNC_MS is caught up instead.
     const before = c.advance(now + 16, 16);
     const lagged = c.advance(now + 32 + RESYNC_MS / 2, 16);
-    expect(lagged - before).toBeLessThanOrEqual(16 * (1 + MAX_RATE_DEVIATION) + 1e-9);
+    expect(lagged - before).toBeLessThanOrEqual(16 * (1 + MAX_CATCH_UP_RATE) + 1e-9);
   });
 
   it('never runs backwards when the present steps back, and never gets closer than the minimum delay to it', () => {
@@ -288,6 +290,78 @@ describe('PlaybackClock', () => {
     expect(c.advance(10_000, -5)).toBe(t0);
     expect(c.advance(10_000, NaN)).toBe(t0);
     expect(c.advance(NaN, 16)).toBe(t0);
+  });
+
+  it('gives a very slow link the delay it needs: 1.2 s of lateness, no guessing', () => {
+    const far: LinkProfile = { delayMs: 1200, jitterMs: 100, stallEveryMs: 0, stallMs: 0 };
+    const r = runClock([far]);
+    console.log(describeRun('far (1200 +-100 ms)', r));
+    expect(r.starvedFrames).toBe(0);
+    expect(r.maxTarget).toBeLessThan(1450);
+  });
+
+  it('catches up faster when it is far behind, so one long stall does not leave the view late for minutes', () => {
+    const c = createPlaybackClock();
+    const frame = 1000 / 60;
+    let now = 10_000;
+    let t = 0;
+    const run = (ms: number, late: number): number => {
+      let top = 0;
+      for (let end = now + ms; now < end;) {
+        now += frame;
+        c.observe(now - late, now);
+        const prev = t;
+        t = c.advance(now, frame);
+        if (prev > 0) top = Math.max(top, (t - prev) / frame);
+      }
+      return top;
+    };
+    run(2000, 2500);
+    expect(now - t).toBeCloseTo(2600, 0);
+    const top = run(LATENESS_WINDOW_MS + 30_000, 30); // the link is good again
+    expect(now - t).toBeLessThan(500);
+    expect(top).toBeLessThanOrEqual(1.1 + 1e-9);
+    expect(top).toBeGreaterThan(1.05);
+  });
+
+  it('waits at the limit the caller gives (the watched car has no newer data), then goes on from there', () => {
+    const c = createPlaybackClock();
+    const frame = 1000 / 60;
+    let now = 10_000;
+    c.observe(now - 50, now);
+    let t = c.advance(now, frame);
+    const limit = t + 100;
+    let backwards = 0;
+    const step = (lim: number) => { now += frame; const n = c.advance(now, frame, lim); if (n < t) backwards++; t = n; };
+    for (let i = 0; i < 45; i++) step(limit); // 750 ms without data
+    expect(t).toBe(limit);
+    c.observe(limit - 100, now); // the late sample arrives, the ones after it are on time again
+    step(now - 50);
+    expect(t - limit).toBeGreaterThan(0.97 * frame); // no jump, no slow start
+    expect(t - limit).toBeLessThan(1.03 * frame);
+    // Never held further back than the longest delay: a car that never answers does not stop the world.
+    for (let i = 0; i < 60 * 6; i++) step(limit);
+    expect(now - t).toBeCloseTo(MAX_PLAYBACK_DELAY_MS, 6);
+    expect(backwards).toBe(0);
+  });
+
+  it('resync() jumps forward to the target once (a gap with nothing to show), and never back', () => {
+    const c = createPlaybackClock();
+    const frame = 1000 / 60;
+    let now = 10_000;
+    c.observe(now - 50, now);
+    let t = c.advance(now, frame);
+    const limit = t + 100;
+    for (let i = 0; i < 120; i++) { now += frame; t = c.advance(now, frame, limit); } // waits 2 s
+    c.observe(now - 50, now);
+    c.resync();
+    now += frame;
+    t = c.advance(now, frame);
+    expect(now - t).toBeCloseTo(50 + PLAYBACK_LEAD_MS, 6);
+    c.resync(); // already there
+    now += frame;
+    const next = c.advance(now, frame);
+    expect(next - t).toBeCloseTo(frame, 6);
   });
 
   it('reset() forgets the samples and the timeline', () => {

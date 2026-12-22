@@ -132,19 +132,24 @@ export interface HeadStateRecord {
  * lets remote cars be interpolated between real samples instead of predicted.
  *
  * The playback delay adapts to how late and how unevenly samples arrive: between MIN_PLAYBACK_DELAY_MS
- * (80 ms) and MAX_PLAYBACK_DELAY_MS (1000 ms), aiming to keep about 3 samples of every watched car ahead
+ * (80 ms) and MAX_PLAYBACK_DELAY_MS (3000 ms), aiming to keep about 3 samples of every watched car ahead
  * of playback. Good links stay near 100-150 ms; the high cap only serves bad links (the free Cloudflare
  * relay from India runs 300 ms to over 1 s until P5's direct connections). Playback time runs 2% faster
- * or slower while the delay moves, and never jumps backwards. One delay serves the whole world, so the
+ * or slower while the delay moves (up to 10% faster when far behind), and never jumps backwards. One delay serves the whole world, so the
  * latest car sets it.
  */
 export interface PlaybackClock {
   /** Report one received car-state sample: its run time and the local present run time on arrival. */
   observe(sampleRunMs: number, presentRunMs: number): void;
-  /** Advance by one frame and return the playback run time (ms). Call once per frame. */
-  advance(presentRunMs: number, frameMs: number): number;
+  /**
+   * Advance by one frame and return the playback run time (ms). Call once per frame. `limitRunMs`: do not
+   * pass this run time yet (the watched car has no newer data), short of the longest delay.
+   */
+  advance(presentRunMs: number, frameMs: number, limitRunMs?: number): number;
   /** Current target delay (ms). */
   readonly delayMs: number;
+  /** Jump forward to the target delay on the next frame: there is nothing to show in between. */
+  resync(): void;
   reset(): void;
 }
 

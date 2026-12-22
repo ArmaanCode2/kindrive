@@ -10,6 +10,7 @@ import type {
   CarStateRecord, ConnectionState, HeadStateRecord, PlaybackClock, RemoteCarTracker, RemotePose,
   RoomConnection, RoomConnectionOptions, SessionClock,
 } from '../../src/net/contracts';
+import { TARGET_HOLD_MS } from '../../src/game/spectate';
 import { newCarStateRecord } from '../../src/net/index';
 import {
   BUILD_ID, RESULTS_DELAY_MS, START_DELAY_MS, type BodyState, type ClientMessage, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult,
@@ -67,10 +68,13 @@ class FakeTracker implements RemoteCarTracker {
 }
 
 const DELAY = 150;
+let playback: FakePlayback | null = null;
 class FakePlayback implements PlaybackClock {
   delayMs = DELAY;
   observe(): void {}
-  advance(presentRunMs: number): number { return presentRunMs - DELAY; }
+  lag = DELAY;
+  advance(presentRunMs: number): number { return presentRunMs - this.lag; }
+  resync(): void {}
   reset(): void {}
 }
 
@@ -125,7 +129,7 @@ function makeSession(): MultiplayerSession {
       interps.push(t);
       return t;
     },
-    createPlaybackClock: () => new FakePlayback(),
+    createPlaybackClock: () => (playback = new FakePlayback()),
     store: { getItem: (k) => tabStore.get(k) ?? null, setItem: (k, v) => { tabStore.set(k, v); } },
   });
   s.onChange = () => { changes++; };
@@ -343,12 +347,37 @@ describe('the run-end epilogue', () => {
     frame(200);
     expect(session.playbackMs).toBe(serverNow - T0 - DELAY); // the timeline keeps running, past the crash
     expect(drainCrashes(session.timelineMs()).map((c) => c.car)).toEqual([0]);
-    frame(RESULTS_DELAY_MS);
+    frame(RESULTS_DELAY_MS + DELAY);
     expect(session.inEpilogue).toBe(false);
     expect(session.viewMode).toBe('none');
     expect(session.resultsReady).toBe(true);
     expect(changes).toBeGreaterThan(before); // the app re-renders: results now
     expect(session.state.room?.results).toEqual(results);
+  });
+
+  it('a viewer far behind the present still sees the last crash for the full time', () => {
+    join(running([player(0), watcher(1)]));
+    frame();
+    playback!.lag = 2000; // held by a stall: they see everything 2 s later
+    frame();
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })]) });
+    frame(RESULTS_DELAY_MS + 1900);
+    expect(session.inEpilogue).toBe(true);
+    frame(200);
+    expect(session.inEpilogue).toBe(false);
+  });
+
+  it('the spectator camera stays on a crashed car longer when the view is behind', () => {
+    join(running([player(0), watcher(1), player(2)]));
+    frame();
+    playback!.lag = 2000;
+    frame();
+    conn.message({ t: 'room', room: running([player(0, { status: 'out' }), watcher(1), player(2)]) });
+    frame();
+    frame(TARGET_HOLD_MS + 1500);
+    expect(session.watchedCar).toBe(0);
+    frame(1000);
+    expect(session.watchedCar).toBe(2);
   });
 
   it('keeps a rider on the host car and seat', () => {
@@ -366,7 +395,7 @@ describe('the run-end epilogue', () => {
     conn.opts.events.onCarState(car(0, serverNow - T0 - 100));
     conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })]) });
     expect(interps[0].resets).toBe(0);
-    frame(RESULTS_DELAY_MS + 10);
+    frame(RESULTS_DELAY_MS + DELAY + 10);
     conn.message({ t: 'room', room: running([player(0), watcher(1)], 2, serverNow + 3000) });
     expect(interps[0].resets).toBe(1);
     expect(session.resultsReady).toBe(false);
@@ -443,7 +472,7 @@ describe('audit fixes', () => {
       conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })], [
         { id: 0, nickname: 'P0', distance: 10, timeMs: 1000, outcome: 'crashed' },
       ]) });
-      frame(RESULTS_DELAY_MS + 10);
+      frame(RESULTS_DELAY_MS + DELAY + 10);
     };
     join(running([player(0), watcher(1)]));
     frame();

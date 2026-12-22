@@ -10,6 +10,7 @@ import type {
   RoomConnection, RoomConnectionOptions, SessionClock,
 } from '../../src/net/contracts';
 import { newCarStateRecord } from '../../src/net/index';
+import { EXTRAPOLATE_LIMIT_MS } from '../../src/net/phase3';
 import {
   BUILD_ID, CAR_FLAG, HEAD_STATE_HZ, type ClientMessage, type PlayerInfo, type RoomSnapshot, type ServerMessage,
 } from '../../src/net/protocol';
@@ -86,8 +87,16 @@ class FakePlayback implements PlaybackClock {
   readonly frames: number[] = [];
   delayMs = DELAY;
   observe(sampleRunMs: number, presentRunMs: number): void { this.observed.push([sampleRunMs, presentRunMs]); }
-  advance(presentRunMs: number, frameMs: number): number { this.frames.push(frameMs); return presentRunMs - DELAY; }
+  /** The limit of the last frame (Infinity: none). */
+  limit = Number.NaN;
+  advance(presentRunMs: number, frameMs: number, limitRunMs = Infinity): number {
+    this.frames.push(frameMs);
+    this.limit = limitRunMs;
+    return presentRunMs - DELAY;
+  }
   reset(): void { this.observed.length = 0; }
+  resyncs = 0;
+  resync(): void { this.resyncs++; }
 }
 
 class FakeHost implements RunHost {
@@ -259,6 +268,110 @@ describe('riding: the delayed playback timeline', () => {
     expect(asked[asked.length - 1]).toBe(serverNow - T0 - DELAY);
   });
 
+  it('does not judge the link by countdown samples: they all carry run time 0, however late they are', () => {
+    serverNow = T0 - 2000;
+    join(running([player(0), rider(1, 0, 1)]));
+    frame();
+    for (let i = 0; i < 40; i++) {
+      conn.opts.events.onCarState(car(0, 0));
+      frame(50);
+    }
+    expect(playback!.observed).toEqual([]);
+    expect(session.remotes[0].visible).toBe(true); // the car stands on the start line meanwhile
+    frame(1200);
+    const present = serverNow - T0;
+    conn.opts.events.onCarState(car(0, present - 1200)); // the first real one on a very slow link
+    expect(playback!.observed).toEqual([[present - 1200, present]]);
+  });
+
+  it('holds the view a little past the newest sample of the car it watches, and only of that one', () => {
+    join(running([player(0), rider(1, 0, 1), player(2)]));
+    frame();
+    expect(playback!.limit).toBe(Infinity); // nothing received yet: nothing to wait at
+    const present = serverNow - T0;
+    conn.opts.events.onCarState(car(2, present - 900));
+    conn.opts.events.onCarState(car(0, present - 100));
+    frame();
+    expect(playback!.limit).toBe(present - 100 + EXTRAPOLATE_LIMIT_MS);
+  });
+
+  it('does not hold the view for a car that sends nothing on purpose: paused, out, or the run is over', () => {
+    join(running([player(0), watcher(1)]));
+    frame();
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 100, { flags: CAR_FLAG.PAUSED }));
+    frame();
+    expect(playback!.limit).toBe(Infinity); // a hidden tab: its last frame says so
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 50));
+    frame();
+    expect(playback!.limit).toBeLessThan(Infinity);
+    conn.message({ t: 'room', room: running([player(0, { status: 'paused' }), watcher(1)]) }); // its link is down
+    frame();
+    expect(playback!.limit).toBe(Infinity);
+    conn.message({ t: 'room', room: running([player(0, { status: 'out' }), watcher(1)]) }); // it crashed
+    frame();
+    expect(playback!.limit).toBe(Infinity);
+    conn.message({ t: 'room', room: lobby([player(0, { status: 'lobby' }), watcher(1, { status: 'lobby' })]) });
+    frame();
+    expect(playback!.limit).toBe(Infinity);
+  });
+
+  it('after our own connection was lost for a few seconds, cars are right again soon after it is back', () => {
+    session = new MultiplayerSession({
+      code: 'ABC234', url: 'ws://x', nickname: 'Ann', clientId: 'c-1', host, localNow: () => localNow,
+      createConnection: (o) => (conn = new FakeConnection(o)),
+    }); // the real playback clock and interpolation
+    join(running([player(0), watcher(1)]));
+    const LATE = 100;
+    const V = 30;
+    let sent = 0;
+    let wrongSince = 0;
+    for (let ms = 0; ms < 14_000; ms += 10) {
+      const lost = ms >= 5000 && ms < 7500; // what is sent meanwhile never arrives
+      if (ms === 6000) conn.setState('reconnecting');
+      if (ms === 7500) {
+        conn.setState('open');
+        conn.message({ t: 'welcome', you: 1, room: running([player(0), watcher(1)]), now: serverNow });
+      }
+      const present = serverNow - T0;
+      if (ms % 50 === 0 && !lost) {
+        const runMs = present - LATE;
+        conn.opts.events.onCarState(car(0, runMs, { tick: ++sent, px: 0, py: 0.6, pz: 100 + (V * runMs) / 1000, vz: V, qw: 1 }));
+      }
+      frame(10);
+      const r = session.remotes[0];
+      const real = 100 + (V * (serverNow - T0 - 300)) / 1000; // where it was at a normal delay
+      if (ms > 7600 && (!r.visible || Math.abs(r.pose.pz - real) > 6)) wrongSince = ms;
+    }
+    expect(wrongSince - 7500).toBeLessThan(600);
+  });
+
+  it('a state the room repeats after a welcome, of a driver whose link is down too, says nothing about ours', () => {
+    join(running([player(0), watcher(1)]));
+    frame();
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 100, { tick: 1 }));
+    expect(playback!.observed).toHaveLength(1);
+    conn.message({ t: 'welcome', you: 1, room: running([player(0, { status: 'paused' }), watcher(1)]), now: serverNow });
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 2600, { tick: 2 }));
+    expect(playback!.observed).toHaveLength(1);
+  });
+
+  it('does not hold the view while our own link is down, and skips a gap nothing arrived for', () => {
+    join(running([player(0), watcher(1)]));
+    frame();
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 100, { tick: 1 }));
+    frame();
+    expect(playback!.limit).toBeLessThan(Infinity);
+    conn.setState('reconnecting');
+    frame();
+    expect(playback!.limit).toBe(Infinity);
+    conn.setState('open');
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 50, { tick: 2 }));
+    expect(playback!.resyncs).toBe(0);
+    frame(3000);
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 50, { tick: 60 }));
+    expect(playback!.resyncs).toBe(1);
+  });
+
   it('never builds the playback pieces for a driver (they exist only once someone watches)', () => {
     join(running([player(0), player(1)]));
     frame();
@@ -321,7 +434,7 @@ describe('spectating: targets', () => {
     conn.message({ t: 'room', room: running([player(0), watcher(1), player(3, { status: 'out' })]) });
     frame();
     expect(session.watchedCar).toBe(3);
-    frame(TARGET_HOLD_MS - 100);
+    frame(TARGET_HOLD_MS + DELAY - 100); // on screen they go out DELAY later
     expect(session.watchedCar).toBe(3);
     frame(200);
     expect(session.watchedCar).toBe(0);
@@ -337,7 +450,7 @@ describe('spectating: targets', () => {
     conn.message({ t: 'room', room: running([player(0), watcher(1), player(3, { status: 'out' })]) });
     frame();
     expect(session.remotes[3].visible).toBe(true);
-    frame(TARGET_HOLD_MS + 100);
+    frame(TARGET_HOLD_MS + DELAY + 100);
     expect(session.remotes[3].visible).toBe(false);
   });
 
@@ -350,7 +463,7 @@ describe('spectating: targets', () => {
     frame();
     expect(session.viewMode).toBe('spectate');
     expect(session.watchedCar).toBe(2);
-    frame(TARGET_HOLD_MS + 50);
+    frame(TARGET_HOLD_MS + DELAY + 50);
     expect(session.watchedCar).toBe(0);
   });
 

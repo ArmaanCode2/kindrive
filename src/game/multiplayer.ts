@@ -15,7 +15,7 @@
 // P4: crash and claim events go into timeline queues (runEvents.ts) that the game's crash code drains at
 // this client's timeline; a viewer keeps drawing a crashed car until its playback reaches the crash. The
 // session sends our own crash (re-sent after a reconnect until the room has us out) and our claims. When a
-// run ends, viewers keep watching it for RESULTS_DELAY_MS (the epilogue: same timeline, same camera target,
+// run ends, viewers keep watching it for RESULTS_DELAY_MS plus their playback delay (the epilogue: same timeline, same camera target,
 // trackers kept) before the lobby and the results; `localCrashView` (set by the game while you watch your
 // own ragdoll) keeps the present-time view of a driver who just crashed.
 //
@@ -28,6 +28,7 @@ import {
   createInterpolatedCarTracker, createPlaybackClock, createRemoteCarTracker, createRoomConnection, newCarStateRecord,
   newHeadStateRecord,
 } from '../net/index';
+import { EXTRAPOLATE_LIMIT_MS, MAX_HERMITE_GAP_MS } from '../net/interpolatedCars';
 import {
   BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, pickBodyState,
   pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyState, type CrashReport, type PlayerInfo, type PlayerRole, type RoomSnapshot,
@@ -184,6 +185,10 @@ export class MultiplayerSession {
   private playback: PlaybackClock | null = null;
   /** The playback clock has observed a live sample this run (its time is meaningful). */
   private liveSeen = false;
+  /** How far the last drawn frame was behind the present, ms (0 on the present-time views). */
+  private viewLagMs = 0;
+  /** Per car: its newest state carries the PAUSED flag (a hidden tab sends no more after it). */
+  private readonly lastPaused: boolean[] = new Array<boolean>(MAX_PLAYERS).fill(false);
   /** Local time the viewer started waiting for a live sample (NaN: not waiting). */
   private viewWaitSince = Number.NaN;
   private readonly interps: InterpolatedCarTracker[] = [];
@@ -668,13 +673,14 @@ export class MultiplayerSession {
       }
     }
     this.updateEpilogue(now);
-    if (this.mode === 'spectate' && !this.epilogue) this.target.update(this.drivers, this.driverCount, now);
+    if (this.mode === 'spectate' && !this.epilogue) this.target.update(this.drivers, this.driverCount, now, this.viewLagMs);
     // Built as soon as this client has no car, so a crashed driver's interpolators are warm when they switch.
     if (this.mode === 'ride' || this.mode === 'spectate') this.ensurePlayback();
     this.flushKept();
     if (this.viewing) this.sampleForViewer(frameMs);
     else {
       this.playbackMs = Number.NaN;
+      this.viewLagMs = 0;
       this.sampleRemotes(renderRunSeconds * 1000);
     }
     this.sendHead(now);
@@ -776,7 +782,8 @@ export class MultiplayerSession {
         // What was on screen in the last running snapshot (the lobby one no longer says).
         const seat = prevMode === 'ride' ? findPlayer(prev.room, prev.you)?.seat ?? null : null;
         const watched = seat ? seat.car : prevMode === 'drive' ? prev.you : this.target.target;
-        this.epilogue = { run, until: this.localNow() + RESULTS_DELAY_MS, mode: prevMode, watched, seat: seat ? seat.seat : 0 };
+        // Viewers see the run's end later than it happened, by their playback delay.
+        this.epilogue = { run, until: this.localNow() + RESULTS_DELAY_MS + this.viewLagMs, mode: prevMode, watched, seat: seat ? seat.seat : 0 };
       }
     }
     if (next.failure || next.room?.phase === 'running') this.epilogue = null;
@@ -903,13 +910,35 @@ export class MultiplayerSession {
     tracker.push(rec);
     const playback = this.playback;
     if (playback) {
+      // Data lost for good (a connection was down): waiting, or playing through the gap, would show nothing.
+      if (live && id === this.watchedCar && this.interps[id].lastRunMs >= 0 && rec.runMs - this.interps[id].lastRunMs > MAX_HERMITE_GAP_MS) playback.resync();
       this.interps[id].push(rec);
+      this.lastPaused[id] = (rec.flags & CAR_FLAG.PAUSED) !== 0;
       // A replayed state can be seconds old (a paused driver's): it says nothing about the link.
-      if (live) {
-        playback.observe(rec.runMs, present);
+      // Right after a welcome the room repeats every car's last state: that of a driver whose link is down too is
+      // old, and would pass for a slow link.
+      if (live && findPlayer(room, id)?.status === 'driving') {
+        // During the countdown every state carries run time 0, whatever the link does: a slow link would look
+        // perfect, and the view start seconds too close to the present.
+        if (rec.runMs > 0) playback.observe(rec.runMs, present);
         this.liveSeen = true;
       }
     }
+  }
+
+  /**
+   * The run time the viewer's playback waits at: a little past the newest state of the watched car, so a
+   * stalled link holds the view instead of guessing where the car went. No limit (Infinity) for a car that
+   * is not expected to send: paused (hidden tab, lost link), out, or nothing received yet.
+   */
+  private holdLimit(): number {
+    const car = this.watchedCar;
+    // Our own link is down: nothing can come, and what is sent meanwhile is lost.
+    if (this.conn?.state !== 'open') return Infinity;
+    if (!this.liveSeen || car < 0 || car >= MAX_PLAYERS || this.lastPaused[car]) return Infinity;
+    if (findPlayer(this.state.room, car)?.status !== 'driving') return Infinity;
+    const newest = this.interps[car].lastRunMs;
+    return newest >= 0 ? newest + EXTRAPOLATE_LIMIT_MS : Infinity;
   }
 
   /** Before the clock syncs: keep the newest state per car of this run. */
@@ -975,6 +1004,7 @@ export class MultiplayerSession {
     for (const t of this.interps) t.reset();
     this.playback?.reset();
     this.liveSeen = false;
+    this.lastPaused.fill(false);
     this.viewWaitSince = Number.NaN;
     this.events.clear();
     this.crashes.clear();
@@ -1013,9 +1043,10 @@ export class MultiplayerSession {
       this.clearStale();
       return;
     }
-    const t = playback ? playback.advance(present, frameMs) : present;
+    const t = playback ? playback.advance(present, frameMs, this.holdLimit()) : present;
     this.playbackMs = t;
-    // Until the playback clock has seen one live sample its time is a placeholder (1 s behind), and it
+    this.viewLagMs = Math.max(0, present - t);
+    // Until the playback clock has seen one live sample its time is a placeholder (3 s behind), and it
     // jumps to the real delay when the first one arrives: drawing cars before that would show them
     // jumping 10-16 m. So draw none for up to VIEW_WAIT_LIVE_MS; if nothing live comes (every driver
     // paused), draw each car at its stored state, which the hold keeps once live samples start.

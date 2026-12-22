@@ -44,8 +44,8 @@ export const HERMITE_TOLERANCE_M = 2;
 export const MAX_FRAME_DEVIATION_M = 0.4;
 /** Fastest the position offset is caught up, m/s. */
 export const MAX_CORRECTION_SPEED = 10;
-/** Samples kept per car (3.2 s at 20 Hz; playback trails the newest by at most about the 1 s delay). */
-export const BUFFER_SAMPLES = 64;
+/** Samples kept per car (6.4 s at 20 Hz; playback trails the newest by at most about the 3 s delay). */
+export const BUFFER_SAMPLES = 128;
 /** A playback jump longer than this between sample() calls drops the offset (snap). */
 const MAX_FRAME_GAP_MS = 1000;
 

@@ -13,7 +13,7 @@
 //   Frames within SETTLE_MS of playback time after a starved frame are "disturbed" (stall releases);
 //   the rest are "steady".
 import { describe, expect, it } from 'vitest';
-import { createInterpolatedCarTracker, MAX_FRAME_DEVIATION_M } from '../../src/net/interpolatedCars';
+import { createInterpolatedCarTracker, EXTRAPOLATE_LIMIT_MS, MAX_FRAME_DEVIATION_M } from '../../src/net/interpolatedCars';
 import { createPlaybackClock, MAX_PLAYBACK_DELAY_MS } from '../../src/net/playbackClock';
 import { decodeCarState, encodeCarState, newCarStateRecord } from '../../src/net/codec';
 import { CAR_FLAG, CAR_STATE_BYTES } from '../../src/net/protocol';
@@ -30,6 +30,8 @@ const WARMUP_MS = 30_000;
 interface Packet { at: number; car: number; bytes: ArrayBuffer }
 
 interface NetScenario {
+  /** The camera watches car 0: playback waits for its data (as in the game). */
+  watch?: boolean;
   name: string;
   seed: number;
   legs: LinkProfile[];
@@ -117,7 +119,7 @@ function runNet(sc: NetScenario, viewer: Viewer): NetResult {
       clock.observe(rec.runMs, p.at);
       trackers[p.car].push(rec);
     }
-    const t = clock.advance(now, now - prevFrame);
+    const t = clock.advance(now, now - prevFrame, sc.watch ? trackers[0].lastRunMs + EXTRAPOLATE_LIMIT_MS : Infinity);
     const measured = now > (sc.warmupMs ?? WARMUP_MS);
     if (measured) {
       minDelay = Math.min(minDelay, now - t);
@@ -231,14 +233,35 @@ describe('Playback timeline: 20 Hz, 150 ms +-50 ms with 200 ms stalls every 5 s 
     });
   }
 
-  // Stalls longer than even the longest delay: every one runs playback up to ~700 ms past the newest
-  // sample (held, stale), and its release brings a correction of 5-20 m, caught up at no more than
-  // 10 m/s (0.4 m per frame), so for 1-2 s: only the per-frame residual is a gate here.
+  it('a far-away room server (1.2 s late, +-100 ms) is shown from real samples, not guessed', () => {
+    const far: LinkProfile = { delayMs: 1200, jitterMs: 100, stallEveryMs: 0, stallMs: 0 };
+    const r = runNet({ name: 'far', seed: 5, legs: [far] }, viewers[0][1]);
+    console.log(describeNet('1.2 s late', r));
+    expect(r.starvedFraction).toBeLessThan(0.001);
+    expect(r.p95ErrorAll).toBeLessThan(0.1);
+  });
+
+  // A long stall, seen the way the game shows it: the camera watches car 0, and the world waits at its
+  // newest sample. Up to the longest delay nothing is guessed: no stale car, no correction afterwards.
   for (const [vname, viewer] of viewers) {
-    it(`stalls beyond the 1 s delay cap (1.2 s every 10 s): residual under 0.5 m at the releases, ${vname}`, () => {
-      const longStalls: LinkProfile = { delayMs: 150, jitterMs: 50, stallEveryMs: 10_000, stallMs: 1200 };
-      const r = runNet({ name: 'long stalls', seed: 3, legs: [longStalls] }, viewer);
-      console.log(describeNet(`1.2 s stalls every 10 s, ${vname}`, r));
+    it(`a 1.2 s stall every 10 s holds the world instead of guessing: error p95 under 0.1 m, ${vname}`, () => {
+      const stalls: LinkProfile = { delayMs: 150, jitterMs: 50, stallEveryMs: 10_000, stallMs: 1200 };
+      const r = runNet({ name: 'held stalls', seed: 3, legs: [stalls], watch: true, warmupMs: 1000 }, viewer);
+      console.log(describeNet(`1.2 s stalls every 10 s, watched, ${vname}`, r));
+      expect(r.staleFraction).toBeLessThan(0.005); // the other cars, sent up to 50 ms before the watched one
+      expect(r.p95ErrorAll).toBeLessThan(0.1);
+      expect(r.maxResidualAll).toBeLessThan(0.5);
+    });
+  }
+
+  // Stalls longer than even the longest delay run playback up to ~700 ms past the newest sample (held,
+  // stale), and the release brings a correction of 5-20 m, caught up at no more than 10 m/s (0.4 m per
+  // frame), so for 1-2 s: only the per-frame residual is a gate here.
+  for (const [vname, viewer] of viewers) {
+    it(`stalls beyond the 3 s delay cap (3.6 s every 10 s): residual under 0.5 m at the releases, ${vname}`, () => {
+      const longStalls: LinkProfile = { delayMs: 150, jitterMs: 50, stallEveryMs: 10_000, stallMs: 3600 };
+      const r = runNet({ name: 'long stalls', seed: 3, legs: [longStalls], watch: true, warmupMs: 1000 }, viewer);
+      console.log(describeNet(`3.6 s stalls every 10 s, ${vname}`, r));
       expect(r.starvedFraction).toBeGreaterThan(0.01);
       expect(r.staleFraction).toBeGreaterThan(0.01);
       expect(r.maxResidualAll).toBeLessThan(0.5);
@@ -271,7 +294,7 @@ describe('Playback timeline: Hermite accuracy against the true car (40 m/s, lane
 
 describe('Playback timeline: both ends on the bot faults (2 x (150 ms +-50 ms), stalls on both legs)', () => {
   // A faulty rider watching a faulty driver: lateness ~300 ms, up to ~700 ms with stalls on both legs,
-  // inside the 1 s delay cap. Workstream D's back-seat gate: the rider's view of the host car against
+  // inside the 3 s delay cap. Workstream D's back-seat gate: the rider's view of the host car against
   // the driver's own pose at the same run time, p95 under 0.3 m.
   for (const [vname, viewer] of viewers) {
     for (const seed of [9, 10]) {

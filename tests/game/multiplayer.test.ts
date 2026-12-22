@@ -131,7 +131,7 @@ function makeSession(createConnection?: (o: RoomConnectionOptions) => RoomConnec
     },
     // Out and waiting players watch on the playback timeline (P3; see sessionP3.test.ts).
     createInterpolatedTracker: () => new FakeTracker(),
-    createPlaybackClock: () => ({ delayMs: 150, observe() {}, advance: (present: number) => present - 150, reset() {} }),
+    createPlaybackClock: () => ({ delayMs: 150, observe() {}, advance: (present: number) => present - 150, resync() {}, reset() {} }),
   });
 }
 
