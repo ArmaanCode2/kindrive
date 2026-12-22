@@ -8,18 +8,22 @@ import type { PhysicsWorld } from '../physics/physics';
 import { DECOR_LAYER } from '../render/scene';
 import { CHUNK, createChunkBuffers, terrainHeight, woodland, writeChunk, type ChunkBuffers } from './chunkGeometry';
 import { underBridge } from './landmarks';
-import { bush, leafyTree, pine } from './plants';
+import { bush, leafyTree, pine, tuft } from './plants';
 import { ROAD, type Road } from './road';
 
-/** Places tried for a plant in every chunk: the most a quality level can ask for. */
-export const MAX_PLANTS = 150;
+/** Places tried for a tree or bush in every chunk: the most a quality level can ask for. */
+const MAX_WOODS = 150;
+/** Tufts of tall grass behind the rails for each of those places. They make the speed visible. */
+const TUFTS_PER_PLACE = 1.6;
+/** Slots of a chunk: woods first, then tufts. */
+export const MAX_PLANTS = MAX_WOODS * (1 + TUFTS_PER_PLACE);
 /** Things that stand in every chunk, at fixed distances along the road. */
 const LAMPS_PER_CHUNK = 2, MARKERS_PER_CHUNK = 4, RAIL_POSTS_PER_CHUNK = 50;
 const MAX_CHUNKS = 10;
 /** Chunks built per update while the view turns round (a whole new range in one frame would drop frames). */
 const TURN_CHUNKS_PER_UPDATE = 2;
 
-const NONE = 255;
+const NONE = 255, TUFT = 3;
 const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
 
 interface Chunk {
@@ -33,11 +37,11 @@ interface Chunk {
 
 export class ChunkManager {
   private readonly chunks: Chunk[] = [];
-  /** Pines, leafy trees, bushes. Every place has a slot (matrix, colour, kind); the meshes get only what stands, packed. */
+  /** Pines, leafy trees, bushes, tufts of grass. Every place has a slot (matrix, colour, kind); the meshes get only what stands, packed. */
   private readonly plants: THREE.InstancedMesh[];
   private readonly plantAt = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 16);
   private readonly plantColor = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 3);
-  /** 0..2: index in `plants`; NONE: nothing stands there. */
+  /** Index in `plants`; NONE: nothing stands there. */
   private readonly plantKind = new Uint8Array(MAX_CHUNKS * MAX_PLANTS).fill(NONE);
   private plantsChanged = false;
   private readonly lamps: THREE.InstancedMesh;
@@ -47,7 +51,7 @@ export class ChunkManager {
   private readonly all: { mesh: THREE.InstancedMesh; per: number }[];
   private readonly tint = new THREE.Color();
   /** Plants tried per chunk at this quality level. */
-  private planting = MAX_PLANTS;
+  private planting = MAX_WOODS;
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly s = new THREE.Vector3();
@@ -70,7 +74,7 @@ export class ChunkManager {
     shadows: boolean,
   ) {
     const make = (geometry: THREE.BufferGeometry, material: THREE.Material, per: number) => new THREE.InstancedMesh(geometry, material, MAX_CHUNKS * per);
-    this.plants = [pine(), leafyTree(), bush()].map((g) => make(g, plantMaterial, MAX_PLANTS));
+    this.plants = [pine(), leafyTree(), bush(), tuft()].map((g) => make(g, plantMaterial, MAX_PLANTS));
     for (const im of this.plants) im.setColorAt(0, this.tint.set(0xffffff));
     this.lamps = make(makeLampGeometry(), propMaterial, LAMPS_PER_CHUNK);
     this.markers = make(makeMarkerGeometry(), propMaterial, MARKERS_PER_CHUNK);
@@ -117,7 +121,7 @@ export class ChunkManager {
 
   /** Plants per chunk of the quality level; the ones that stand already are planted again. */
   setPlants(perChunk: number): void {
-    const n = Math.min(MAX_PLANTS, Math.max(0, perChunk));
+    const n = Math.min(MAX_WOODS, Math.max(0, perChunk));
     if (n === this.planting) return;
     this.planting = n;
     for (const c of this.chunks) if (c.active) this.writePlants(c);
@@ -266,7 +270,20 @@ export class ChunkManager {
     for (let i = 0; i < MAX_PLANTS; i++) {
       const at = c.slot * MAX_PLANTS + i, h = (k: number) => unit(hashInts(seed, 501, chunkIdx, i, k));
       let kind = -1, size = 1;
-      if (i < this.planting) {
+      if (i >= MAX_WOODS) {
+        // Tall grass: thick right behind the rail, thinner further out, in drifts.
+        if (i - MAX_WOODS < this.planting * TUFTS_PER_PLACE) {
+          const side = h(0) < 0.5 ? -1 : 1, u = h(1), offset = side * (ROAD.outerEdge + 0.75 + 11 * u * u), z = c.z0 + h(2) * CHUNK.length;
+          if (h(3) < 0.35 + woodland(seed + 2, z * 3, offset * 3)) {
+            kind = TUFT;
+            size = 0.7 + 0.8 * h(7);
+            this.road.pointAt(z, offset, this.pt);
+            this.p.set(this.pt.x, terrainHeight(this.road, z, offset) - 0.03, this.physics.localZ(this.pt.z));
+            this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, h(4) * Math.PI * 2);
+            this.tint.setScalar(0.75 + 0.4 * h(8));
+          }
+        }
+      } else if (i < this.planting) {
         const side = h(0) < 0.5 ? -1 : 1, u = h(1), d = 9 + 260 * u * Math.sqrt(u), offset = side * (ROAD.outerEdge + d), z = c.z0 + h(2) * CHUNK.length;
         const wood = woodland(seed, z, offset), lot = h(3);
         if (lot < 0.1 + 0.9 * wood && !underBridge(seed, z, offset)) {

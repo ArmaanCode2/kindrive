@@ -23,7 +23,7 @@ export const LAMP = { spacing: 50, height: 9.8, arm: 2.1 };
  * only up to whole kilometres (the floating origin moves by those), so each is a whole number of turns per 1000 m:
  * then a pattern goes on across chunks and origin shifts, and comes back after a kilometre.
  */
-export const GROUND_SCALES = { puddles: 0.013, asphalt: 0.004, patches: 1 / 40, seams: 0.021, grassBig: 0.004, grassMid: 0.029, grassFine: 0.31, ripples: 0.37, ripplesToo: 0.23, wave: 0.05 } as const;
+export const GROUND_SCALES = { puddles: 0.013, patches: 1 / 40, asphalt: 0.009, grassBig: 0.004, grassMid: 0.029, grassFine: 0.31, ripples: 0.37, ripplesToo: 0.23 } as const;
 const G = Object.fromEntries(Object.entries(GROUND_SCALES).map(([k, v]) => [k, v.toFixed(4)])) as Record<keyof typeof GROUND_SCALES, string>;
 /** Plants beside each other sway in different phases: radians per metre along the road, whole turns per 1000 m. */
 export const SWAY_PER_METRE = (33 * 2 * Math.PI) / 1000;
@@ -137,7 +137,10 @@ const FRAGMENT_COLOR = /* glsl */`
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
 	// Old and new asphalt: stretches and patches of another shade, so the road does not repeat every 12 m.
 	vec2 kdPatch = vec2( floor( vKdLane.x / 3.6 + 0.5 ), mod( floor( vKdLane.y * ${G.patches} ), 25.0 ) );
-	diffuseColor.rgb *= ( 0.82 + 0.4 * texture2D( kdNoise, vKdLane * vec2( 0.011, ${G.asphalt} ) ).g ) * ( 0.94 + 0.12 * fract( sin( dot( kdPatch, vec2( 12.99, 78.23 ) ) ) * 437.58 ) );
+	vec4 kdOld = texture2D( kdNoise, vKdLane.yx * vec2( ${G.asphalt}, 0.027 ) );
+	diffuseColor.rgb *= ( 0.82 + 0.4 * kdOld.g ) * ( 0.94 + 0.12 * fract( sin( dot( kdPatch, vec2( 12.99, 78.23 ) ) ) * 437.58 ) );
+	// Cracks filled with tar: thin lines where a slow noise passes its middle, on some stretches only.
+	diffuseColor.rgb *= 1.0 - 0.42 * smoothstep( 0.0052, 0.002, abs( kdOld.r - 0.5 ) ) * step( 0.6, fract( sin( kdPatch.y * 41.3 ) * 91.7 ) ) * smoothstep( 80.0, 30.0, length( cameraPosition - vKdWorld ) );
 	diffuseColor.rgb *= 1.0 - kdWet * ( 0.42 + 0.25 * kdPuddle );
 	#endif
 	#ifdef KD_DECOR

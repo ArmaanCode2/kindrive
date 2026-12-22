@@ -5,6 +5,7 @@
 //
 // Everything is built once at load. Cars face +Z, +X is their left; y = 0 is the road.
 import * as THREE from 'three';
+import { carDetails } from './carDetail';
 import { CAR_DATA, type CarModelName, type PackedMesh } from './models/carData';
 
 export type { CarModelName };
@@ -228,7 +229,7 @@ export function buildCar(name: CarModelName, want: CarSizeWanted, opts: { far?: 
       return !ofCabin(i) && (z > base || (x > half * 1.03 && z > 0));
     }, shade, paint, tint);
     glass = geometry(m, ofCabin, 0, paint, 0);
-    body = mergeCars([body, ...inside(want.width, yTo[1], glassRear, glassFront)]);
+    body = mergeCars([body, carDetails(body, lamps.tailX, lamps.tailY), ...inside(want.width, yTo[1], glassRear, glassFront)]);
   }
   body.computeBoundingSphere();
   return { body, glass, hood, lamps, windscreen, wheels: [[wheelX, want.wheelRadius, axleFront], [-wheelX, want.wheelRadius, axleFront], [wheelX, want.wheelRadius, axleRear], [-wheelX, want.wheelRadius, axleRear]] };

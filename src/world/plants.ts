@@ -59,3 +59,20 @@ export function bush(): THREE.BufferGeometry {
   const rng = new Rng(3);
   return join([[0, 0.55, 0, 0.8], [0.7, 0.4, 0.25, 0.55]].map(([x, y, z, r]) => crown(rng, x, y, z, r, 0x2a4420, 0x6f8c45, 0, 1.3)));
 }
+
+/** A tuft of tall grass, 0.75 m high: a few blades leaning outwards, dark at the root and pale at the tip. Seen from both sides. */
+export function tuft(): THREE.BufferGeometry {
+  const rng = new Rng(19), pos: number[] = [], nor: number[] = [], col: number[] = [], c = new THREE.Color();
+  for (let i = 0; i < 9; i++) {
+    const turn = (i / 9) * Math.PI * 2 + rng.next(), out = 0.05 + rng.next() * 0.28, h = 0.4 + rng.next() * 0.36, w = 0.035 + rng.next() * 0.025;
+    const x = Math.cos(turn) * out, z = Math.sin(turn) * out, lean = 0.1 + rng.next() * 0.22, tx = x + Math.cos(turn) * lean, tz = z + Math.sin(turn) * lean;
+    const sx = -Math.sin(turn) * w, sz = Math.cos(turn) * w, blade = [[x - sx, 0, z - sz], [x + sx, 0, z + sz], [tx, h, tz]];
+    for (const order of [[0, 1, 2], [0, 2, 1]]) for (const k of order) {
+      pos.push(...blade[k]); nor.push(Math.cos(turn) * 0.25, 0.97, Math.sin(turn) * 0.25); // lit like the ground it stands on
+      mix(0x5d6a2f, 0xc9b56a, k === 2 ? 1 : 0, c); col.push(c.r, c.g, c.b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  for (const [name, a] of [['position', pos], ['normal', nor], ['color', col]] as const) g.setAttribute(name, new THREE.BufferAttribute(new Float32Array(a), 3));
+  return g;
+}

@@ -14,8 +14,8 @@ function setup() {
   origin = 0;
   const scene = new THREE.Scene(), mat = () => new THREE.MeshBasicMaterial();
   const mgr = new ChunkManager(new Road(7), fakePhysics, scene, mat(), mat(), mat(), mat(), false);
-  const [pines, leafy, bushes, lamps, markers, railPosts] = mgr.props;
-  return { mgr, scene, plants: [pines, leafy, bushes], lamps, markers, railPosts };
+  const [pines, leafy, bushes, tufts, lamps, markers, railPosts] = mgr.props;
+  return { mgr, scene, tufts, plants: [pines, leafy, bushes], lamps, markers, railPosts };
 }
 
 const m = new THREE.Matrix4();
@@ -76,6 +76,13 @@ describe('ChunkManager props when the view distance shrinks', () => {
     expect(few).toBeGreaterThan(20); expect(few).toBeLessThan(many / 2);
     const road = new Road(7);
     for (const im of plants) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const e = m.elements; if (e[0] === 0 && e[8] === 0) continue; expect(Math.abs(e[12] - road.lateral(e[14]))).toBeGreaterThan(ROAD.outerEdge + 5); }
+  });
+
+  it('lets tall grass grow behind the rails, never on the road, less on a lower level', () => {
+    const { mgr, tufts } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(0);
+    const many = shown(tufts).length; expect(many).toBeGreaterThan(300);
+    for (let i = 0; i < tufts.count; i++) { tufts.getMatrixAt(i, m); const e = m.elements; expect(Math.abs(e[12] - road.lateral(e[14]))).toBeGreaterThan(ROAD.outerEdge + 0.4); }
+    mgr.setPlants(40); expect(shown(tufts).length).toBeLessThan(many / 2); expect(shown(tufts).length).toBeGreaterThan(20);
   });
 
   it('moves everything with the floating origin, to where it would have been built', () => {
