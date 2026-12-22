@@ -184,7 +184,8 @@ export function glassTextures(): GlassTextures {
  * hidden instanced mesh (ragdolls, chips, overlays, ghost wrecks, cabin people) shown for that one draw,
  * so their shaders, shadow-pass shaders and buffers all exist before the first hard hit or crash. Pass
  * the world scene with the main camera and the cockpit scene with its camera. Call it again after a
- * tier change that switches shadow maps (that recompiles every material).
+ * tier change that switches shadow maps (that recompiles every material). Other effects that are hidden most of the
+ * time (rain, spray, glows, skid marks: P7) take part by `userData.warm`.
  * `hdr`: the frame is drawn into targets (picture.ts). Shaders differ between a target and the canvas, so they are
  * compiled for the one that will be used.
  */
@@ -196,9 +197,11 @@ export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: readonly
   const before = renderer.getRenderTarget();
   const shown: THREE.InstancedMesh[] = [];
   const counts: number[] = [];
+  const effects: THREE.Mesh[] = [];
   for (const [scene, camera] of passes) {
     scene.traverse((o) => {
       const im = o as THREE.InstancedMesh;
+      if (o.userData.warm && !o.visible) { effects.push(o as THREE.Mesh); o.visible = true; return; }
       if (!im.isInstancedMesh || im.visible) return;
       shown.push(im);
       counts.push(im.count);
@@ -213,7 +216,8 @@ export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: readonly
       shown[i].visible = false;
       shown[i].count = counts[i];
     }
-    shown.length = counts.length = 0;
+    for (const e of effects) e.visible = false;
+    shown.length = counts.length = effects.length = 0;
   }
   renderer.setRenderTarget(before);
   target.dispose();

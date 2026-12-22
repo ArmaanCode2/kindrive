@@ -45,6 +45,9 @@ export function createScene(renderer: THREE.WebGLRenderer, tier: Tier): RenderCo
   scene.fog = new THREE.Fog(0, 1, tier.drawDistance);
   const ambient = new THREE.HemisphereLight();
   const sun = new THREE.DirectionalLight();
+  // three.js lights only what a camera on the same layers sees: without this the wet road's mirror would be unlit.
+  ambient.layers.enableAll();
+  sun.layers.enableAll();
   scene.add(ambient, sun, sun.target);
   const sky = new Sky();
   sky.mesh.layers.set(DECOR_LAYER);

@@ -735,6 +735,7 @@ export class Game {
     this.setCockpitGlass(INTACT);
     this.shards.clear();
     this.effects.newRun(this.sim.worldZ());
+    this.cockpit.rainGlass.clock.reset();
     this.burstPending = false;
     this.setArmsHidden(false);
     this.carDirty = false;
@@ -1056,6 +1057,7 @@ export class Game {
     this.roadLights.wet = c.wet;
     const range = this.tier.drawDistance * l.fogFar;
     this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
+    if (!cockpitView) this.cockpit.rainGlass.update(worldSeconds, c.rain, this.focusSpeed, this.cabinLight); // the wipers go on, seen or not
     if (cockpitView) {
       // The interior is not lit by the scene's lights: its light is worked out here. Lamps sweep through as they pass.
       const dz = Math.abs((((camZ % 50) + 50) % 50) - 25), lamp = l.lamps * Math.max(0, 1 - dz / 14);
@@ -1065,6 +1067,7 @@ export class Game {
         (a[1] * 0.8 + b[1] * 0.5) * k + l.sun[1] * s + lamp * 0.21 + 0.034,
         (a[2] * 0.66 + b[2] * 0.5) * k + l.sun[2] * s + lamp * 0.12 + 0.04, THREE.LinearSRGBColorSpace);
       this.cockpit.setAmbient(this.cabinLight, l.carLights);
+      this.cockpit.rainGlass.update(worldSeconds, c.rain, this.focusSpeed, this.cabinLight);
     }
   }
 

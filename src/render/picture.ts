@@ -46,12 +46,12 @@ void main() {
 	vec2 limit = uUsed - uTexel * 0.5;
 	vec2 uv = min( vUv * uUsed, limit );
 	vec3 c = texture2D( tScene, uv ).rgb;
-	#ifdef SHARPEN
+	if ( uSharpen > 0.0 ) {
 	// Drawn smaller than the canvas: take back some of the softness of the enlargement.
 	vec3 blur = ( texture2D( tScene, min( uv + vec2( uTexel.x, 0.0 ), limit ) ).rgb + texture2D( tScene, uv - vec2( uTexel.x, 0.0 ) ).rgb
 		+ texture2D( tScene, min( uv + vec2( 0.0, uTexel.y ), limit ) ).rgb + texture2D( tScene, uv - vec2( 0.0, uTexel.y ) ).rgb ) * 0.25;
 	c = max( c + ( c - blur ) * uSharpen, vec3( 0.0 ) );
-	#endif
+	}
 	#ifdef BLOOM
 	c += texture2D( tBloom, vUv ).rgb * uBloom;
 	#endif
@@ -137,13 +137,7 @@ export class Picture {
       t.scissor.set(0, 0, w, h);
       t.scissorTest = w < size.width || h < size.height;
     }
-    const sharpen = this.options.hdr && size.scale < 0.98;
-    const d = this.material.defines as Record<string, string>;
-    if (sharpen !== 'SHARPEN' in d) {
-      if (sharpen) d.SHARPEN = ''; else delete d.SHARPEN;
-      this.material.needsUpdate = true;
-    }
-    this.material.uniforms.uSharpen.value = Math.min(0.5, (1 - size.scale) * 1.4);
+    this.material.uniforms.uSharpen.value = size.scale < 0.98 ? Math.min(0.5, (1 - size.scale) * 1.4) : 0;
     this.material.uniforms.uTexel.value.set(1 / size.width, 1 / size.height);
   }
 

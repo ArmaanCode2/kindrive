@@ -97,6 +97,7 @@ export class Glows {
     this.glows.frustumCulled = false;
     this.glows.renderOrder = 8;
     this.glows.visible = false;
+    this.glows.userData.warm = true;
     this.glows.layers.enable(layer);
     scene.add(this.glows);
 

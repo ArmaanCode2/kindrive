@@ -49,6 +49,7 @@ export class SkidMarks {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 1;
     this.mesh.visible = false;
+    this.mesh.userData.warm = true;
     scene.add(this.mesh);
   }
 

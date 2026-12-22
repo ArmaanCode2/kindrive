@@ -68,6 +68,7 @@ export class Puffs {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 7;
     this.mesh.visible = false;
+    this.mesh.userData.warm = true;
     scene.add(this.mesh);
   }
 

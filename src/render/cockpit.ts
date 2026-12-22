@@ -10,6 +10,7 @@ import { ATLAS, createCockpitAtlas, createGaugeTexture, DashDisplay } from './co
 import { merge } from './carModel';
 import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
 import { CRACKED, glassTextures, INTACT, SHATTERED, type WindshieldState } from './glass';
+import { Windshield } from './windshield';
 
 type Region = readonly [number, number, number, number];
 
@@ -89,6 +90,8 @@ export interface CockpitState {
   hazardLit?: boolean;
 }
 
+const NOT_USED = new THREE.Vector2(1, 1);
+
 export class Cockpit {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
@@ -114,6 +117,8 @@ export class Cockpit {
   private readonly crack: THREE.Mesh;
   private readonly crackMat: THREE.MeshBasicMaterial;
   private windshieldState: WindshieldState = INTACT;
+  /** Drops and wipers (P7). */
+  readonly rainGlass: Windshield;
   /** The finished world behind the interior, when the interior has a target of its own (picture.ts). */
   private readonly backdrop: THREE.Mesh;
   private readonly backdropMat = new THREE.ShaderMaterial({
@@ -294,6 +299,7 @@ export class Cockpit {
     this.crack.renderOrder = 3;
     this.crack.visible = false;
     this.root.add(this.crack);
+    this.rainGlass = new Windshield(this.root);
     const mirrorMat = (this.mirrorMat = mat({ map: mirrorTexture }));
     // Flip u so the picture is mirrored left-to-right, as a real mirror shows it.
     const mirrorGeo = new THREE.PlaneGeometry(0.24, 0.065).rotateY(Math.PI).rotateX(-0.05);
@@ -381,6 +387,7 @@ export class Cockpit {
   /** Draw the interior over the world: onto the same canvas, or into its own target with the world as background. */
   render(renderer: THREE.WebGLRenderer, picture: { worldTexture: THREE.Texture | null; used: THREE.Vector2 } | null): void {
     this.backdrop.visible = picture !== null;
+    this.rainGlass.setWorld(picture ? picture.worldTexture : null, picture ? picture.used : NOT_USED);
     if (picture) {
       this.backdropMat.uniforms.tWorld.value = picture.worldTexture;
       this.backdropMat.uniforms.uUsed.value.copy(picture.used);

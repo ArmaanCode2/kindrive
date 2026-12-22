@@ -69,6 +69,7 @@ export class Rain {
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 9;
     this.mesh.visible = false;
+    this.mesh.userData.warm = true;
     scene.add(this.mesh);
   }
 
