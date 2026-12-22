@@ -1,13 +1,16 @@
 // Graphics settings -> what the renderer uses: frame-rate target, render-scale limits, draw distance
 // (with the fog that hides its edge) and shadows.
 import * as THREE from 'three';
+import { Sky } from '../../src/render/sky';
 import { describe, expect, it } from 'vitest';
 import { FramePacer, frameRateTarget } from '../../src/core/framePacer';
 import { Governor } from '../../src/render/governor';
 import {
   MAX_DRAW_DISTANCE, shadowsOn, TIERS, tierWithOptions, viewDistanceMetres, type TierName,
 } from '../../src/render/quality';
-import { applyTierToScene, type RenderContext } from '../../src/render/scene';
+import { applyLight, applyTierToScene, type RenderContext } from '../../src/render/scene';
+import { lightOf, newLight } from '../../src/render/atmosphere';
+import { conditionsAt, newConditions, WEATHERS } from '../../src/world/conditions';
 
 const NAMES: TierName[] = ['low', 'mid', 'high'];
 
@@ -71,9 +74,13 @@ describe('view distance -> metres and fog', () => {
         const ctx = fakeRenderContext();
         applyTierToScene(ctx, tier);
         const fog = ctx.scene.fog as THREE.Fog;
-        expect(fog.far).toBe(viewDistanceMetres(TIERS[n], v));
-        expect(fog.far).toBeLessThanOrEqual(MAX_DRAW_DISTANCE);
-        expect(fog.near).toBeLessThan(fog.far);
+        for (const weather of WEATHERS) {
+          const c = conditionsAt(1, { weather, time: 'day' }, 0, newConditions());
+          applyLight(ctx, lightOf(c, newLight()), c, tier.drawDistance, true);
+          if (weather === 'clear') expect(fog.far).toBe(viewDistanceMetres(TIERS[n], v));
+          expect(fog.far).toBeLessThanOrEqual(Math.min(tier.drawDistance, MAX_DRAW_DISTANCE));
+          expect(fog.near).toBeLessThan(fog.far);
+        }
       }
     }
   });
@@ -183,6 +190,7 @@ describe('Governor with player caps', () => {
 function fakeRenderContext(): RenderContext {
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0xffffff, 1, 2);
+  scene.background = new THREE.Color();
   const renderer = { shadowMap: { enabled: false, type: THREE.PCFShadowMap } } as unknown as THREE.WebGLRenderer;
-  return { renderer, scene, sun: new THREE.DirectionalLight(), sky: new THREE.Mesh() };
+  return { renderer, scene, sun: new THREE.DirectionalLight(), ambient: new THREE.HemisphereLight(), sky: new Sky() };
 }

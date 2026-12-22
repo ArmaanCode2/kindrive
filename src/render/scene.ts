@@ -1,10 +1,11 @@
 // Renderer, sky, fog and lights.
 import * as THREE from 'three';
+import type { Conditions } from '../world/conditions';
+import type { Light } from './atmosphere';
 import type { Tier } from './quality';
+import { Sky } from './sky';
+import { setFogColor } from './tone';
 
-export const SKY_TOP = new THREE.Color(0x5d8fd1);
-export const SKY_HORIZON = new THREE.Color(0xc9dcec);
-export const FOG_COLOR = new THREE.Color(0xc4d6e6);
 /** Trees, lamp posts and the sky dome: drawn by the main camera, skipped by the mirror camera. */
 export const DECOR_LAYER = 1;
 
@@ -12,7 +13,9 @@ export interface RenderContext {
   renderer: THREE.WebGLRenderer;
   scene: THREE.Scene;
   sun: THREE.DirectionalLight;
-  sky: THREE.Mesh;
+  /** Light from the sky and the ground. */
+  ambient: THREE.HemisphereLight;
+  sky: Sky;
 }
 
 /**
@@ -38,43 +41,45 @@ export function createRenderer(container: HTMLElement): THREE.WebGLRenderer | nu
 
 export function createScene(renderer: THREE.WebGLRenderer, tier: Tier): RenderContext {
   const scene = new THREE.Scene();
-  scene.background = FOG_COLOR.clone();
-  scene.fog = new THREE.Fog(FOG_COLOR, tier.drawDistance * 0.35, tier.drawDistance);
+  scene.background = new THREE.Color();
+  scene.fog = new THREE.Fog(0, 1, tier.drawDistance);
+  const ambient = new THREE.HemisphereLight();
+  const sun = new THREE.DirectionalLight();
+  scene.add(ambient, sun, sun.target);
+  const sky = new Sky();
+  sky.mesh.layers.set(DECOR_LAYER);
+  scene.add(sky.mesh);
+  const ctx = { renderer, scene, sun, ambient, sky };
+  applyTierToScene(ctx, tier);
+  return ctx;
+}
 
-  scene.add(new THREE.HemisphereLight(0xdcebff, 0x55503f, 1.6));
-  const sun = new THREE.DirectionalLight(0xfff3e0, 2.2);
-  sun.position.set(-40, 80, 30);
-  scene.add(sun, sun.target);
+/** Shadows are cast around the car, this far from it: a sun lower than SHADOW_LOW would throw them out of that square. */
+const SUN_DISTANCE = 90;
+const SHADOW_LOW = 0.1;
+const SHADOW_FULL = 0.28;
 
-  // Gradient sky dome: one draw, no texture, ignores fog, follows the camera.
-  const skyGeo = new THREE.SphereGeometry(1, 16, 10);
-  const colors: number[] = [];
-  const pos = skyGeo.getAttribute('position');
-  const c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    const t = Math.max(0, pos.getY(i));
-    c.copy(SKY_HORIZON).lerp(SKY_TOP, Math.sqrt(t));
-    colors.push(c.r, c.g, c.b);
-  }
-  skyGeo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const sky = new THREE.Mesh(
-    skyGeo,
-    new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }),
-  );
-  sky.renderOrder = -1;
-  sky.frustumCulled = false;
-  sky.layers.set(DECOR_LAYER);
-  scene.add(sky);
-
-  applyTierToScene({ renderer, scene, sun, sky }, tier);
-  return { renderer, scene, sun, sky };
+/** Light the scene for this frame: sun or moon, sky, fog. `drawDistance`: the tier's. */
+export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<Conditions>, drawDistance: number, hdr: boolean): void {
+  const { scene, sun, ambient } = ctx;
+  sun.color.setRGB(l.sun[0], l.sun[1], l.sun[2], THREE.LinearSRGBColorSpace);
+  sun.intensity = l.sunPower;
+  sun.shadow.intensity = Math.min(1, Math.max(0, (l.dirY - SHADOW_LOW) / (SHADOW_FULL - SHADOW_LOW)));
+  ambient.color.setRGB(l.above[0], l.above[1], l.above[2], THREE.LinearSRGBColorSpace);
+  ambient.groundColor.setRGB(l.below[0], l.below[1], l.below[2], THREE.LinearSRGBColorSpace);
+  ambient.intensity = l.ambient;
+  const fog = scene.fog as THREE.Fog;
+  fog.near = drawDistance * l.fogNear;
+  fog.far = drawDistance * l.fogFar;
+  setFogColor(fog, l.fog[0], l.fog[1], l.fog[2], hdr);
+  // What the rear-view mirror sees above the road (it does not draw the dome).
+  (scene.background as THREE.Color).setRGB(l.skyLow[0], l.skyLow[1], l.skyLow[2], THREE.LinearSRGBColorSpace);
+  ctx.renderer.toneMappingExposure = l.exposure;
+  ctx.sky.update(c.cloud, l.stars, c.fog);
 }
 
 export function applyTierToScene(ctx: RenderContext, tier: Tier): void {
-  const fog = ctx.scene.fog as THREE.Fog;
-  fog.near = tier.drawDistance * 0.35;
-  fog.far = tier.drawDistance;
-  ctx.sky.scale.setScalar(tier.drawDistance * 0.95);
+  ctx.sky.mesh.scale.setScalar(tier.drawDistance * 0.9);
   const shadows = tier.shadowMapSize > 0;
   ctx.renderer.shadowMap.enabled = shadows;
   ctx.renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -94,8 +99,8 @@ export function applyTierToScene(ctx: RenderContext, tier: Tier): void {
   }
 }
 
-/** Keep the shadow camera centred on the car the camera follows (covers ~40 m). */
-export function followWithSun(ctx: RenderContext, focus: THREE.Vector3): void {
+/** Keep the shadow camera centred on the car the camera follows (covers ~40 m), on the sun's side. */
+export function followWithSun(ctx: RenderContext, focus: THREE.Vector3, l: Readonly<Light>): void {
   ctx.sun.target.position.copy(focus);
-  ctx.sun.position.set(focus.x - 40, focus.y + 80, focus.z + 30);
+  ctx.sun.position.set(focus.x + l.dirX * SUN_DISTANCE, focus.y + l.dirY * SUN_DISTANCE, focus.z + l.dirZ * SUN_DISTANCE);
 }

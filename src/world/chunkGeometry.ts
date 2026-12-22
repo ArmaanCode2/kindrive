@@ -38,9 +38,10 @@ export const CHUNK = {
   textureRepeat: 12,
 };
 
+/** `roadX`: signed distance of each vertex from the median centre (the street lamps' light depends on it). */
 export interface ChunkBuffers {
-  road: { positions: Float32Array; normals: Float32Array; uvs: Float32Array; indices: Uint16Array };
-  decor: { positions: Float32Array; normals: Float32Array; colors: Float32Array; indices: Uint16Array };
+  road: { positions: Float32Array; normals: Float32Array; uvs: Float32Array; roadX: Float32Array; indices: Uint16Array };
+  decor: { positions: Float32Array; normals: Float32Array; colors: Float32Array; roadX: Float32Array; indices: Uint16Array };
   collider: { vertices: Float32Array; indices: Uint32Array };
   /** Barrier boxes (see BARRIER_WALLS): WALL_FLOATS numbers per box, box (row segment r, wall k) at r * 3 + k. */
   walls: Float32Array;
@@ -87,12 +88,14 @@ export function createChunkBuffers(): ChunkBuffers {
     positions: new Float32Array(ROWS * ROAD_VERTS_PER_ROW * 3),
     normals: new Float32Array(ROWS * ROAD_VERTS_PER_ROW * 3),
     uvs: new Float32Array(ROWS * ROAD_VERTS_PER_ROW * 2),
+    roadX: new Float32Array(ROWS * ROAD_VERTS_PER_ROW),
     indices: new Uint16Array(segs * roadQuadsPerRow * 6),
   };
   const decor = {
     positions: new Float32Array(ROWS * DECOR_VERTS_PER_ROW * 3),
     normals: new Float32Array(ROWS * DECOR_VERTS_PER_ROW * 3),
     colors: new Float32Array(ROWS * DECOR_VERTS_PER_ROW * 3),
+    roadX: new Float32Array(ROWS * DECOR_VERTS_PER_ROW),
     indices: new Uint16Array(segs * decorQuads * 6),
   };
   const collider = {
@@ -268,6 +271,7 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
       const vi = r * ROAD_VERTS_PER_ROW + i;
       put3(buf.road.positions, vi, cx + offsets[i] * nx, y0, z + offsets[i] * nz - z0);
       put3(buf.road.normals, vi, 0, 1, 0);
+      buf.road.roadX[vi] = offsets[i];
       buf.road.uvs[vi * 2] = us[i] * 1;
       buf.road.uvs[vi * 2 + 1] = v;
     }
@@ -286,6 +290,7 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
       put3(dp, d, p.x, p.y, p.z);
       put3(dn, d, nrmX, nrmY, nrmZ);
       put3(dc, d, c[0], c[1], c[2]);
+      buf.decor.roadX[d] = off;
       d++;
     };
     // Median barrier: right face (facing our carriageway, normal = -left), top, left face.

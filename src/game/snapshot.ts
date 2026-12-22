@@ -14,6 +14,8 @@ export interface WheelState {
   /** Spin angle around the axle and steering angle, radians. */
   spin: number;
   steer: number;
+  /** How much the tyre slides over the road, 0..1 (marks and smoke). */
+  slide: number;
 }
 
 export interface WreckState { id: number; model: number; colorIndex: number; prev: Pose; curr: Pose }
@@ -116,7 +118,7 @@ export function createSnapshot(removedIds: ReadonlySet<number>): SimSnapshot {
     runTime: 0, originZ: 0, pendingShift: 0, carPrev: newPose(), carCurr: newPose(),
     velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 }, speed: 0, steer: 0, paused: false, ghost: false, frozen: false,
     tick: 0, throttle: 0, brake: 0, gear: 1, rpm: 0, redline: 6500, handbrake: false, airborne: false,
-    wheels: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 })),
+    wheels: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0 })),
     wrecks: [], wreckCount: 0, removedIds,
     crash: null, hardHit: 0,
     ragdolls: Array.from({ length: MAX_RAGDOLLS }, newRagdollState), ragdollCount: 0,

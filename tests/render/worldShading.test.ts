@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { newLight, lightOf } from '../../src/render/atmosphere';
+import { Glows } from '../../src/render/glows';
+import { RoadLights } from '../../src/render/roadLights';
+import { SHAPES } from '../../src/render/carModel';
+import { LAMP, patchSurface, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { conditionsAt, newConditions } from '../../src/world/conditions';
+import { Road } from '../../src/world/road';
+
+/** What three hands to onBeforeCompile. */
+const compile = (kind: SurfaceKind) => {
+  const m = patchSurface(new THREE.MeshLambertMaterial(), kind);
+  const shader = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+  m.onBeforeCompile(shader as never, null as never);
+  return { m, shader };
+};
+
+describe('patchSurface', () => {
+  it('finds every place in three\'s Lambert shader it adds to (a new three.js may move them)', () => {
+    const { shader } = compile('road');
+    for (const text of ['kdPlace', 'vKdLane = vec2( roadX']) expect(shader.vertexShader).toContain(text);
+    for (const text of ['kdLampAt(', 'kdPuddle =', 'kdLocal =', 'uniform sampler2D kdMirror']) expect(shader.fragmentShader).toContain(text);
+    expect(shader.uniforms.kdWet).toBe(WORLD.kdWet);
+  });
+  it('gives every kind of surface its own program', () => {
+    const keys = (['road', 'decor', 'prop', 'paint'] as const).map((k) => compile(k).m.customProgramCacheKey());
+    expect(new Set(keys).size).toBe(4);
+  });
+});
+
+describe('updateWorld', () => {
+  it('fits the road around the camera closely where the lamps light cars and trees', () => {
+    const road = new Road(3), l = lightOf(conditionsAt(1, { weather: 'rain', time: 'night' }, 0, newConditions()), newLight());
+    let worst = 0;
+    for (let z = 0; z < 6000; z += 97) {
+      updateWorld(l, 1, 1, 0, road, z, 0);
+      const r = WORLD.kdRoad.value;
+      for (let ahead = -20; ahead <= 160; ahead += 10) { const d = z + ahead - r.w; worst = Math.max(worst, Math.abs(r.x + r.y * d + r.z * d * d - road.lateral(z + ahead))); }
+    }
+    expect(worst).toBeLessThan(2);
+  });
+});
+
+describe('RoadLights', () => {
+  const setup = () => { const glows = new Glows(new THREE.Scene(), 2); glows.begin(); return { glows, lights: new RoadLights(glows) }; };
+  const at = new THREE.Vector3(5, 0, 40), straight = new THREE.Quaternion();
+  it('lights two lamps on every post in range, none by day', () => {
+    const { glows, lights } = setup();
+    lights.lamps(new Road(1), 0, 500, 0, 0); expect(glows.count).toBe(0);
+    lights.lamps(new Road(1), 0, 500, 0, 1); expect(glows.count).toBe(2 * (500 / LAMP.spacing));
+  });
+  it('gives a near car four lights, a far one two, and by day only brake lights', () => {
+    const { glows, lights } = setup(); lights.level = 1;
+    lights.car(SHAPES.sedan, at, straight, 30, 0); expect(glows.count).toBe(4);
+    lights.car(SHAPES.sedan, at, straight, 400, 0); expect(glows.count).toBe(6);
+    lights.level = 0;
+    lights.car(SHAPES.sedan, at, straight, 30, 0); expect(glows.count).toBe(6);
+    lights.car(SHAPES.sedan, at, straight, 30, 1); expect(glows.count).toBe(8);
+  });
+  it('never writes past its buffers', () => {
+    const { glows, lights } = setup(); lights.level = 1;
+    for (let i = 0; i < 2000; i++) lights.car(SHAPES.sedan, at, straight, 30, 1);
+    expect(() => glows.end(0, new THREE.Fog(0, 1, 2), 1080, 60)).not.toThrow();
+  });
+});

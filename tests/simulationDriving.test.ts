@@ -176,7 +176,7 @@ describe('what others see', () => {
   it('friends draw the front wheels where they really are, all through a handbrake turn', () => {
     const sim = started();
     placed(sim, 22);
-    const rec = newCarStateRecord(), wheels = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 }));
+    const rec = newCarStateRecord(), wheels = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0 }));
     let widest = 0;
     for (let i = 0; i < 90; i++) {
       steps(sim, 1, idle({ steer: i < 45 ? 1 : 0, handbrake: i < 45 }));

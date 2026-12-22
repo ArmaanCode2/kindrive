@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest';
+import { lightOf, newLight, sunHeight, type Light } from '../../src/render/atmosphere';
+import { conditionsAt, DAY_TIMES, newConditions, WEATHERS, type DayTime, type Weather } from '../../src/world/conditions';
+
+const light = (weather: Weather, time: DayTime): Light => structuredClone(lightOf(conditionsAt(1, { weather, time }, 0, newConditions()), newLight()));
+const lum = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+const flat = (l: Light) => Object.values(l).flat() as number[];
+
+describe('sunHeight', () => {
+  it('rises at 6, is highest around noon and sets at 19.3', () => {
+    expect(sunHeight(6)).toBeCloseTo(0); expect(sunHeight(19.3)).toBeCloseTo(0);
+    expect(sunHeight(12.6)).toBeGreaterThan(50); expect(sunHeight(0)).toBeLessThan(-12); expect(sunHeight(5.9)).toBeLessThan(0);
+  });
+});
+
+describe('lightOf', () => {
+  it('gives finite numbers that are not negative for every weather at every hour', () => {
+    const c = newConditions();
+    for (const weather of WEATHERS) for (let hour = 0; hour < 24; hour += 0.1) {
+      conditionsAt(1, { weather, time: 'day' }, 0, c); c.hour = hour;
+      const { dirX, dirZ, elevation, ...rest } = lightOf(c, newLight());
+      for (const v of flat(rest as Light)) { if (!(v >= 0 && v < 12)) throw new Error(`${weather} ${hour}: ${v}`); }
+      expect(Math.hypot(dirX, rest.dirY, dirZ)).toBeCloseTo(1); expect(elevation).toBeLessThan(60);
+    }
+  });
+
+  it('changes without jumps through a whole day, except the direction while neither sun nor moon shines', () => {
+    const c = newConditions(); conditionsAt(1, { weather: 'clear', time: 'day' }, 0, c);
+    let before: Light | null = null;
+    for (let hour = 0; hour < 24; hour += 1 / 180) { // a second of a run
+      c.hour = hour; const l = structuredClone(lightOf(c, newLight()));
+      if (before) {
+        const p = before; const jump = (a: number, b: number) => Math.abs(a - b);
+        for (const k of ['skyTop', 'skyLow', 'fog', 'above', 'below'] as const) for (let i = 0; i < 3; i++) if (jump(l[k][i], p[k][i]) > 0.02) throw new Error(`${k} at ${hour}`);
+        for (const k of ['ambient', 'exposure', 'lamps', 'sunPower', 'bloom'] as const) if (jump(l[k], p[k]) > 0.05) throw new Error(`${k} at ${hour}`);
+        if (Math.hypot(l.dirX - p.dirX, l.dirY - p.dirY, l.dirZ - p.dirZ) > 0.05 && Math.min(l.sunPower, p.sunPower) > 0.03) throw new Error(`direction at ${hour}`);
+      }
+      before = l;
+    }
+  });
+
+  it('is darker at night than by day, and has the lamps on', () => {
+    const day = light('clear', 'day'), night = light('clear', 'night');
+    expect(lum(night.skyLow)).toBeLessThan(lum(day.skyLow) / 10);
+    expect(night.ambient * lum(night.above)).toBeLessThan(day.ambient * lum(day.above) / 5);
+    expect([day.lamps, day.carLights, night.lamps, night.carLights]).toEqual([0, 0, 1, 1]);
+    expect(night.stars).toBeGreaterThan(0.8); expect(day.stars).toBe(0);
+  });
+
+  it('cars have their lights on in rain and fog by day, the street lamps stay off', () => {
+    for (const w of ['rain', 'storm', 'fog'] as const) { const l = light(w, 'day'); expect(l.carLights).toBeGreaterThan(0.8); expect(l.lamps).toBe(0); }
+  });
+
+  it('fog closes in, and the road ahead never disappears closer than a stopping distance on the shortest view', () => {
+    for (const time of DAY_TIMES) { const l = light('fog', time); expect(l.fogFar).toBeLessThan(0.5); expect(l.fogFar * 250).toBeGreaterThan(75); }
+    expect(light('clear', 'day').fogFar).toBe(1);
+  });
+});

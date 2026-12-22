@@ -1,0 +1,71 @@
+// Which lights burn where (P7): street lamps along the median, head and tail lights of traffic and players. Fills the
+// glows of the frame (glows.ts); allocates nothing.
+import * as THREE from 'three';
+import type { Road } from '../world/road';
+import type { CarShape } from './carModel';
+import type { Glows } from './glows';
+import { LAMP } from './worldShading';
+
+/** Pools of light are drawn for cars this near, metres; from here on a car's two lights are one. */
+const POOL_RANGE = 170;
+const ONE_LIGHT_FROM = 130;
+
+export class RoadLights {
+  /** 0..1: how much the cars' lights matter now, and how wet the road is (red light on it behind a car). */
+  level = 0;
+  wet = 0;
+  private readonly p = new THREE.Vector3();
+  private readonly right = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
+  private readonly ahead = new THREE.Vector3();
+  private readonly pt = { x: 0, y: 0, z: 0 };
+
+  constructor(private readonly glows: Glows) {}
+
+  /** Street lamps between two distances along the road. */
+  lamps(road: Road, from: number, to: number, originZ: number, power: number): void {
+    if (power <= 0.01) return;
+    for (let z = Math.ceil((from - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2; z <= to; z += LAMP.spacing) {
+      for (const side of [-1, 1]) {
+        road.pointAt(z, side * LAMP.arm, this.pt);
+        this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 1.15, 6 * power, 4 * power, 2.2 * power, 0, 1, 1);
+      }
+    }
+  }
+
+  /**
+   * The lights of one car. `pos`: road level under its middle; `far`: metres from the camera; `brake` 0..1.
+   * `beam`: also its light on the road (not for the car whose beam the road shader draws).
+   */
+  car(s: CarShape, pos: THREE.Vector3, rot: THREE.Quaternion, far: number, brake: number, beam = true): void {
+    const on = this.level;
+    if (on <= 0.01 && brake <= 0) return;
+    const { p, right, up, ahead, glows } = this;
+    right.set(1, 0, 0).applyQuaternion(rot);
+    up.set(0, 1, 0).applyQuaternion(rot);
+    ahead.set(0, 0, 1).applyQuaternion(rot);
+    const half = s.length / 2 + 0.04, yHead = s.clearance + s.bodyHeight * 0.72, yTail = s.clearance + s.bodyHeight * 0.75;
+    const tail = 0.55 * on + 2.4 * brake;
+    const both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
+    for (let i = 0; i < n; i++) {
+      const x = both ? (i === 0 ? 1 : -1) * s.width * 0.34 : 0;
+      if (on > 0.01) {
+        p.copy(pos).addScaledVector(right, x).addScaledVector(up, yHead).addScaledVector(ahead, half);
+        glows.add(p.x, p.y, p.z, 0.62, 5.2 * on * strength, 4.9 * on * strength, 4.2 * on * strength, ahead.x, ahead.z);
+      }
+      p.copy(pos).addScaledVector(right, x).addScaledVector(up, yTail).addScaledVector(ahead, -half);
+      glows.add(p.x, p.y, p.z, 0.5 + 0.2 * brake, 2.2 * tail * strength, 0.09 * tail * strength, 0.05 * tail * strength, -ahead.x, -ahead.z);
+    }
+    if (far > POOL_RANGE) return;
+    const fade = 1 - far / POOL_RANGE;
+    if (beam && on > 0.01) {
+      p.copy(pos).addScaledVector(ahead, half - 0.3);
+      glows.addPool(p, rot, 6.5, 26, 0.16 * on * fade, 0.15 * on * fade, 0.125 * on * fade);
+    }
+    const red = (0.05 + 0.2 * this.wet) * (0.4 * on + brake) * fade;
+    if (red > 0.01) {
+      p.copy(pos).addScaledVector(ahead, 0.2 - half);
+      glows.addPool(p, rot, 3.4, -5 - 5 * this.wet, red, red * 0.05, red * 0.03);
+    }
+  }
+}

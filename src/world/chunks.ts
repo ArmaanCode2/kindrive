@@ -45,10 +45,11 @@ export class ChunkManager {
     scene: THREE.Scene,
     roadMaterial: THREE.Material,
     decorMaterial: THREE.Material,
+    propMaterial: THREE.Material,
     shadows: boolean,
   ) {
-    this.trees = new THREE.InstancedMesh(makeTreeGeometry(), decorMaterial, MAX_CHUNKS * TREES_PER_CHUNK);
-    this.lamps = new THREE.InstancedMesh(makeLampGeometry(), decorMaterial, MAX_CHUNKS * LAMPS_PER_CHUNK);
+    this.trees = new THREE.InstancedMesh(makeTreeGeometry(), propMaterial, MAX_CHUNKS * TREES_PER_CHUNK);
+    this.lamps = new THREE.InstancedMesh(makeLampGeometry(), propMaterial, MAX_CHUNKS * LAMPS_PER_CHUNK);
     for (const im of [this.trees, this.lamps]) {
       im.layers.set(DECOR_LAYER); // skipped by the rear-view mirror camera
       im.frustumCulled = false; // instances span the whole streamed range
@@ -62,11 +63,13 @@ export class ChunkManager {
       roadGeo.setAttribute('position', new THREE.BufferAttribute(buffers.road.positions, 3));
       roadGeo.setAttribute('normal', new THREE.BufferAttribute(buffers.road.normals, 3));
       roadGeo.setAttribute('uv', new THREE.BufferAttribute(buffers.road.uvs, 2));
+      roadGeo.setAttribute('roadX', new THREE.BufferAttribute(buffers.road.roadX, 1));
       roadGeo.setIndex(new THREE.BufferAttribute(buffers.road.indices, 1));
       const decorGeo = new THREE.BufferGeometry();
       decorGeo.setAttribute('position', new THREE.BufferAttribute(buffers.decor.positions, 3));
       decorGeo.setAttribute('normal', new THREE.BufferAttribute(buffers.decor.normals, 3));
       decorGeo.setAttribute('color', new THREE.BufferAttribute(buffers.decor.colors, 3));
+      decorGeo.setAttribute('roadX', new THREE.BufferAttribute(buffers.decor.roadX, 1));
       decorGeo.setIndex(new THREE.BufferAttribute(buffers.decor.indices, 1));
       const roadMesh = new THREE.Mesh(roadGeo, roadMaterial);
       const decorMesh = new THREE.Mesh(decorGeo, decorMaterial);
@@ -76,6 +79,11 @@ export class ChunkManager {
       scene.add(roadMesh, decorMesh);
       this.chunks.push({ z0: 0, active: false, buffers, roadMesh, decorMesh, slot: i });
     }
+  }
+
+  /** Trees and lamp posts. */
+  get props(): readonly THREE.Object3D[] {
+    return [this.trees, this.lamps];
   }
 
   setShadows(receive: boolean): void {

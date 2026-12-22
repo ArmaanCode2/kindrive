@@ -1,0 +1,206 @@
+// What light, water and lamps do to every surface of the world (P7), added to three's Lambert material: one set of
+// uniforms shared by road, roadside, props and cars. Nothing here is a light object, so any number of street lamps
+// costs the same, and neither night nor rain ever recompiles a shader.
+//
+// - Street lamps stand every 50 m on the median (chunks.ts). Their light is a formula of the place on the road: its
+//   distance from the median and the metres along it. Road and roadside know both exactly; props and cars get them from
+//   a curve fitted to the road around the camera.
+// - The headlights of the car the camera is with are a beam worked out per pixel. Other cars' are drawn as pools of
+//   light (glows.ts).
+// - Wet asphalt is darker, has puddles, and mirrors: the sky, the lamps (a formula too), and on Mid and High a mirrored
+//   picture of the lights or of the whole scene (reflection.ts).
+// - Paint and glass mirror sky and lamps the same way.
+import * as THREE from 'three';
+import type { Road } from '../world/road';
+import type { Light } from './atmosphere';
+import { noiseTexture } from './noise';
+
+/** Distance between street lamps, their height, and how far the arms reach from the median, metres. */
+export const LAMP = { spacing: 50, height: 9.8, arm: 2.1 };
+
+const v3 = () => ({ value: new THREE.Vector3() });
+/** Shared by every patched material and by the sky, rain and glow shaders. */
+export const WORLD = {
+  kdSkyTop: v3(), kdSkyLow: v3(), kdFog: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(),
+  kdDisc: { value: 1 }, kdWet: { value: 0 }, kdRain: { value: 0 }, kdTime: { value: 0 }, kdCarLights: { value: 0 },
+  /** Road centre x = r.x + r.y dz + r.z dz^2 with dz = z - r.w. */
+  kdRoad: { value: new THREE.Vector4() },
+  kdHeadPos: v3(), kdHeadDir: v3(), kdHead: { value: 0 },
+  kdNoise: { value: null as THREE.Texture | null },
+  /** The mirrored picture, the camera it was drawn with, and whether there is one this frame (reflection.ts). */
+  kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 },
+};
+
+const PARS = /* glsl */`
+uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir;
+uniform float kdDisc, kdWet, kdRain, kdTime, kdHead;
+uniform vec4 kdRoad;
+uniform sampler2D kdNoise;
+#ifdef KD_ROAD
+uniform sampler2D kdMirror;
+uniform mat4 kdMirrorView;
+uniform float kdMirrorOn;
+#endif
+varying vec3 vKdWorld;
+varying vec2 vKdLane;
+
+/** Colour of the sky in direction d, without clouds and disc. */
+vec3 kdSkyAt( vec3 d ) {
+	vec3 c = mix( kdSkyLow, kdSkyTop, sqrt( clamp( d.y, 0.0, 1.0 ) ) );
+	c += kdSun * kdDisc * ( 0.035 * pow( max( dot( d, kdSunDir ), 0.0 ), 6.0 ) );
+	return mix( kdBelow, c, smoothstep( -0.12, 0.02, d.y ) );
+}
+/** Street light at a place: x metres from the median, z along the road, h above it. */
+float kdLampAt( vec2 p, float h ) {
+	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 );
+	float dz = abs( mod( p.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)} ), dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 );
+	float side = drop * drop + dx * dx * 0.3;
+	float a = drop * inversesqrt( side + dz * dz * 0.4 ), b = drop * inversesqrt( side + ( ${LAMP.spacing.toFixed(1)} - dz ) * ( ${LAMP.spacing.toFixed(1)} - dz ) * 0.4 );
+	return a * a * a + b * b * b;
+}
+/** The lamps themselves as seen in a mirror at p looking along r, drawn long by \`rough\`. */
+float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
+	if ( r.y < 0.01 ) return 0.0;
+	float t = ( ${LAMP.height.toFixed(1)} - h ) / r.y;
+	vec2 hit = p + r.xz * t;
+	float dz = abs( mod( hit.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)} ), dx = abs( abs( hit.x ) - ${LAMP.arm.toFixed(1)} );
+	float w = 0.45 + t * rough * 0.05, l = 0.6 + t * rough * 0.55;
+	return exp( -dx * dx / ( w * w ) - dz * dz / ( l * l ) ) * smoothstep( 260.0, 60.0, t );
+}
+/** The beam of the headlights at world point p with normal n. */
+float kdHeadAt( vec3 p, vec3 n ) {
+	vec3 v = p - kdHeadPos;
+	float d = length( v );
+	vec3 u = v / max( d, 0.01 );
+	float along = dot( u, kdHeadDir ), up = u.y - kdHeadDir.y;
+	float beam = smoothstep( 0.8, 0.985, along ) * smoothstep( 0.1, -0.015, up );
+	return beam * ( 0.45 + 0.55 * max( dot( n, -u ), 0.0 ) ) * smoothstep( 1.0, 8.0, d ) / ( 1.0 + d * d * 0.0009 );
+}
+`;
+
+const VERTEX_PARS = /* glsl */`
+uniform vec4 kdRoad;
+varying vec3 vKdWorld;
+varying vec2 vKdLane;
+#if defined( KD_DECOR ) || defined( KD_ROAD )
+attribute float roadX;
+#endif
+`;
+
+const VERTEX = /* glsl */`
+	vec4 kdPlace = vec4( transformed, 1.0 );
+	#ifdef USE_INSTANCING
+	kdPlace = instanceMatrix * kdPlace;
+	#endif
+	vKdWorld = ( modelMatrix * kdPlace ).xyz;
+	#if defined( KD_DECOR ) || defined( KD_ROAD )
+	vKdLane = vec2( roadX, position.z );
+	#else
+	float kdDz = vKdWorld.z - kdRoad.w;
+	vKdLane = vec2( vKdWorld.x - ( kdRoad.x + kdDz * ( kdRoad.y + kdDz * kdRoad.z ) ), vKdWorld.z );
+	#endif
+`;
+
+/** Before the light is added up: water darkens the asphalt. */
+const FRAGMENT_COLOR = /* glsl */`
+	#ifdef KD_ROAD
+	vec4 kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, 0.013 ) );
+	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
+	diffuseColor.rgb *= 1.0 - kdWet * ( 0.42 + 0.25 * kdPuddle );
+	#endif
+	#ifdef KD_DECOR
+	diffuseColor.rgb *= 1.0 - kdWet * 0.22;
+	#endif
+`;
+
+const FRAGMENT_LIGHT = /* glsl */`
+	vec3 kdN = inverseTransformDirection( normal, viewMatrix );
+	vec3 kdV = normalize( cameraPosition - vKdWorld );
+	float kdHeight = KD_HEIGHT;
+	vec3 kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) );
+	if ( kdHead > 0.0 ) kdLocal += vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdHeadAt( vKdWorld, kdN ) );
+	outgoingLight += diffuseColor.rgb * kdLocal;
+	#ifdef KD_ROAD
+	if ( kdWet > 0.0 ) {
+		float far = length( cameraPosition - vKdWorld );
+		vec4 kdRip = texture2D( kdNoise, vKdLane * 0.37 + vec2( kdTime * 0.31, -kdTime * 0.27 ) ) + texture2D( kdNoise, vKdLane * 0.23 - vec2( kdTime * 0.21, kdTime * 0.33 ) ) - 1.0;
+		vec2 kdWave = kdRip.gb * ( 0.02 + 0.05 * kdRain * kdPuddle ) * smoothstep( 90.0, 5.0, far ) + ( kdSoft.ga - 0.5 ) * 0.02 * ( 1.0 - kdPuddle );
+		vec3 kdNw = normalize( vec3( kdWave.x, 1.0, kdWave.y ) + kdN * 0.0001 );
+		vec3 kdR = reflect( -kdV, kdNw );
+		kdR.y = abs( kdR.y );
+		float kdGloss = kdWet * mix( 0.42, 1.0, kdPuddle );
+		float kdFresnel = 0.03 + 0.97 * pow( 1.0 - max( dot( kdNw, kdV ), 0.0 ), 5.0 );
+		vec3 kdSeen = kdSkyAt( kdR );
+		if ( kdMirrorOn > 0.0 ) {
+			// Asphalt is rough: the picture is smeared along the view, less where water stands on it.
+			vec4 kdM = kdMirrorView * vec4( vKdWorld, 1.0 );
+			vec2 kdUv = kdM.xy / kdM.w * 0.5 + 0.5 + kdWave * vec2( 1.1, 0.7 );
+			float kdLong = mix( 0.05, 0.014, kdPuddle ) * ( 0.7 + 0.6 * kdSoft.a );
+			vec3 kdPic = texture2D( kdMirror, kdUv ).rgb * 0.34 + ( texture2D( kdMirror, kdUv + vec2( 0.0, kdLong ) ).rgb + texture2D( kdMirror, kdUv - vec2( 0.0, kdLong ) ).rgb ) * 0.22
+				+ ( texture2D( kdMirror, kdUv + vec2( 0.002, kdLong * 2.1 ) ).rgb + texture2D( kdMirror, kdUv - vec2( 0.002, kdLong * 2.1 ) ).rgb ) * 0.11;
+			vec2 kdRim = smoothstep( vec2( 0.0 ), vec2( 0.04 ), kdUv ) * smoothstep( vec2( 1.0 ), vec2( 0.96 ), kdUv );
+			kdSeen = mix( kdSeen, kdPic, kdRim.x * kdRim.y );
+		}
+		// The mirrored picture already shows the lamps; what is left is their long smear on the rough asphalt.
+		kdSeen += kdLampColor * ( mix( 1.5, 0.5, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
+		float kdShare = clamp( kdFresnel * kdGloss * 1.25, 0.0, 0.92 );
+		outgoingLight = outgoingLight * ( 1.0 - kdShare ) + kdSeen * kdShare;
+		outgoingLight += kdSun * kdDisc * kdGloss * 0.5 * pow( max( dot( kdR, kdSunDir ), 0.0 ), mix( 60.0, 400.0, kdPuddle ) );
+	}
+	#endif
+	#ifdef KD_PAINT
+	{
+		vec3 kdR = reflect( -kdV, kdN );
+		float kdGloss = smoothstep( 0.012, 0.05, dot( diffuseColor.rgb, vec3( 0.333 ) ) ) * 0.75 + 0.25;
+		float kdFresnel = 0.045 + 0.7 * pow( 1.0 - max( dot( kdN, kdV ), 0.0 ), 5.0 );
+		vec3 kdSeen = kdSkyAt( kdR ) + kdLampColor * ( 1.3 * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
+		outgoingLight = mix( outgoingLight, kdSeen, kdFresnel * kdGloss );
+		outgoingLight += kdSun * ( kdDisc * kdGloss * 0.55 * pow( max( dot( kdR, kdSunDir ), 0.0 ), 220.0 ) );
+	}
+	#endif
+`;
+
+export type SurfaceKind = 'road' | 'decor' | 'prop' | 'paint';
+
+/** Give a Lambert material the world's lamps, headlights and water. */
+export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, kind: SurfaceKind): T {
+  const defines: Record<string, string> = {};
+  if (kind !== 'prop') defines[`KD_${kind.toUpperCase()}`] = '';
+  // Height over the road, for the distance to the lamps: exact enough for cars and rails, zero on the road itself.
+  defines.KD_HEIGHT = kind === 'road' ? '0.0' : kind === 'paint' ? '1.0' : 'clamp( vKdWorld.y - cameraPosition.y + 1.6, 0.0, 8.0 )';
+  material.defines = { ...(material.defines ?? {}), ...defines };
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, WORLD);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX}`);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${PARS}`)
+      .replace('#include <normal_fragment_begin>', `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
+      .replace('#include <opaque_fragment>', `${FRAGMENT_LIGHT}\n#include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey = () => `kd-${kind}`;
+  return material;
+}
+
+/** Update the shared uniforms for this frame. `z`: the camera's distance along the road, `originZ`: the floating origin. */
+export function updateWorld(l: Readonly<Light>, wet: number, rain: number, seconds: number, road: Road, z: number, originZ: number): void {
+  const w = WORLD;
+  w.kdSkyTop.value.fromArray(l.skyTop);
+  w.kdSkyLow.value.fromArray(l.skyLow);
+  w.kdFog.value.fromArray(l.fog);
+  w.kdSun.value.fromArray(l.sun).multiplyScalar(Math.max(l.sunPower, 0.25 * l.disc));
+  w.kdSunDir.value.set(l.dirX, l.dirY, l.dirZ);
+  w.kdBelow.value.fromArray(l.below).multiplyScalar(0.35 * l.ambient);
+  w.kdLampColor.value.set(1, 0.7, 0.4).multiplyScalar(2.3 * l.lamps);
+  w.kdDisc.value = l.disc;
+  w.kdWet.value = wet < 0.02 ? 0 : wet;
+  w.kdRain.value = rain;
+  w.kdTime.value = seconds % 1000;
+  w.kdCarLights.value = l.carLights;
+  w.kdNoise.value ??= noiseTexture();
+  // The road's centre line: a parabola through three points around the camera.
+  const a = road.lateral(z - 30), b = road.lateral(z + 60), c = road.lateral(z + 150), s = 90;
+  const curve = (a - 2 * b + c) / (2 * s * s), slope = (c - a) / (2 * s);
+  w.kdRoad.value.set(b, slope, curve, z + 60 - originZ);
+}

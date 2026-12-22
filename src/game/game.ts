@@ -49,7 +49,15 @@ import { slotColor } from '../render/playerColors';
 import { PlayerCarView } from '../render/playerCarView';
 import { pixelRatioFor, TIERS, tierWithOptions, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
-import { applyTierToScene, createScene, DECOR_LAYER, followWithSun, type RenderContext } from '../render/scene';
+import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, type RenderContext } from '../render/scene';
+import { lightOf, newLight } from '../render/atmosphere';
+import { Glows } from '../render/glows';
+import { Rain } from '../render/rain';
+import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
+import { RoadEffects } from '../render/roadEffects';
+import { RoadLights } from '../render/roadLights';
+import { SHAPES } from '../render/carModel';
+import { patchSurface, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar } from '../traffic/conveyor';
 import { laneQuaternion } from '../traffic/lanePose';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
@@ -105,6 +113,10 @@ const LOOK_BACK_Z = 0.25;
 const DRIVING_SPEED = 8;
 /** Automatic steps back up to a better tier per visit (a machine that keeps falling back stays down). */
 const MAX_TIER_RAISES = 2;
+/** A car slowing by this much (m/s^2) shows its brake lights fully. */
+const BRAKE_LIGHTS_AT = 3;
+/** Show an object (and its parts) in the wet road's mirror. */
+const mirrored = (o: THREE.Object3D): void => o.traverse((c) => c.layers.enable(MIRRORED_LAYER));
 const IDENTITY = new THREE.Matrix4();
 const STRAIGHT_AHEAD: HeadAngles = { yaw: 0, pitch: 0 };
 
@@ -129,6 +141,22 @@ export class Game {
   readonly stepper = new FixedStepper(PHYSICS_DT, MAX_STEPS_PER_FRAME);
   readonly trafficView: TrafficRenderer;
   readonly cabins: CabinRenderer;
+  /** Lamps, head and tail lights, and their light on the road (P7). */
+  readonly glows: Glows;
+  private readonly roadLights: RoadLights;
+  /** Skid marks, tyre smoke, spray (P7). */
+  readonly effects: RoadEffects;
+  readonly rain: Rain;
+  readonly reflection: Reflection;
+  private readonly camAhead = new THREE.Vector3();
+  private readonly camVel = new THREE.Vector3();
+  /** Colours and strengths of this frame's light. */
+  readonly light = newLight();
+  private readonly cabinLight = new THREE.Color();
+  /** Each remote car's forward speed last frame, and how hard it brakes (0..1, smoothed). */
+  private readonly remoteSpeed = new Float32Array(MAX_PLAYERS);
+  private readonly remoteBrake = new Float32Array(MAX_PLAYERS);
+  private ownBrake = 0;
   readonly mirror: RearMirror;
   readonly cockpit: Cockpit;
   readonly governor: Governor;
@@ -269,6 +297,8 @@ export class Game {
   private readonly physicsTimes: number[] = [];
   private readonly perfStats = { fps: 0, intervalP90: 0, cpuP90: 0, physicsMedian: 0, physicsP99: 0 };
   private perfWindowStart = 0;
+  /** The player car the camera watches (-1: none, or our own). */
+  private watchedNow = -1;
   private frameCalls = 0;
   private frameTris = 0;
 
@@ -300,21 +330,29 @@ export class Game {
     renderer.info.autoReset = false; // count draw calls across all passes (shadow, mirror, world, cockpit)
     const shadows = this.tier.shadowMapSize > 0;
     this.roadTexture = createRoadTexture(this.tier.anisotropy);
-    const roadMat = new THREE.MeshLambertMaterial({ map: this.roadTexture });
-    const decorMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.chunks = new ChunkManager(this.sim.road, this.sim.physics, this.ctx.scene, roadMat, decorMat, shadows);
+    const roadMat = patchSurface(new THREE.MeshLambertMaterial({ map: this.roadTexture }), 'road');
+    const decorMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'decor');
+    const propMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'prop');
+    this.chunks = new ChunkManager(this.sim.road, this.sim.physics, this.ctx.scene, roadMat, decorMat, propMat, shadows);
     this.chunks.setAhead(this.tier.drawDistance);
 
-    this.carMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.fadedMaterial = new THREE.MeshLambertMaterial({
+    this.carMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'paint');
+    this.fadedMaterial = patchSurface(new THREE.MeshLambertMaterial({
       vertexColors: true, transparent: true, opacity: FADED_OPACITY, depthWrite: false,
-    });
+    }), 'paint');
     this.carView = new PlayerCarView(this.carMaterial, shadows, slotColor(0), this.fadedMaterial);
     this.ctx.scene.add(this.carView.root);
     for (let i = 0; i < MAX_PLAYERS; i++) this.remoteViews.push(null);
-    const trafficMaterial = new THREE.MeshLambertMaterial({ vertexColors: true });
+    const trafficMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'paint');
     this.trafficView = new TrafficRenderer(this.ctx.scene, trafficMaterial, TIERS.high.maxTraffic, shadows);
     this.cabins = new CabinRenderer(this.ctx.scene);
+    this.glows = new Glows(this.ctx.scene, LIGHTS_LAYER);
+    this.roadLights = new RoadLights(this.glows);
+    this.effects = new RoadEffects(this.ctx.scene, this.sim.road);
+    this.rain = new Rain(this.ctx.scene);
+    this.reflection = new Reflection();
+    this.ctx.sky.mesh.layers.enable(LIGHTS_LAYER);
+    for (const o of [...this.chunks.props, ...this.trafficView.bodies, this.carView.root]) mirrored(o);
     // P4 crash pieces (E), sharing existing materials so a crash compiles no new shader.
     this.ragdolls = new RagdollView(this.ctx.scene, this.cabins.avatars.body.material as THREE.Material);
     this.decals = new WindshieldDecals(this.ctx.scene, MAX_PLAYERS);
@@ -326,7 +364,7 @@ export class Game {
     this.rig.camera.layers.enable(DECOR_LAYER);
     this.mirror = new RearMirror(this.tier);
     this.cockpit = new Cockpit(this.tier.anisotropy, this.mirror.texture);
-    this.cockpit.setAmbient(new THREE.Color(0.93, 0.95, 1.0));
+    this.cockpit.setMirrorTexture(this.mirror.texture, this.mirror.live);
 
     this.gpuTimer = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
     this.governor = new Governor(this.tier, this.gpuTimer.available);
@@ -529,7 +567,7 @@ export class Game {
     this.rig.camera.far = this.tier.drawDistance + 60;
     this.applyCrashTier();
     this.mirror.setTier(this.tier);
-    this.cockpit.setMirrorTexture(this.mirror.texture);
+    this.cockpit.setMirrorTexture(this.mirror.texture, this.mirror.live);
     this.governor.setTier(this.tier, { keepScale: sameTier });
     this.pacer.setMaxFps(this.tier.targetFps);
     if (shadowsBefore !== shadows) {
@@ -551,6 +589,8 @@ export class Game {
     this.crashSim.setRagdollCap(low ? RAGDOLL_CAP_LOW : RAGDOLL_CAP);
     this.ragdolls.setCap(low ? RAGDOLL_CAP_LOW : RAGDOLL_CAP);
     this.ragdolls.setShadows(this.tier.shadowMapSize > 0);
+    this.effects.puffs.setLimit(this.tier.puffs);
+    this.reflection.setLevel(this.tier.reflection);
     this.shards.setPerBurst(low ? GLASS_SHARDS_LOW : GLASS_SHARDS);
   }
 
@@ -694,6 +734,7 @@ export class Game {
     this.setWindshield(INTACT);
     this.setCockpitGlass(INTACT);
     this.shards.clear();
+    this.effects.newRun(this.sim.worldZ());
     this.burstPending = false;
     this.setArmsHidden(false);
     this.carDirty = false;
@@ -857,6 +898,7 @@ export class Game {
     // Our timeline: crashes and claims of other players take effect, the crash flow moves on.
     const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
     if (paused) this.crash.flow.postpone(intervalMs);
+    const c = this.conditions;
     const crashEvent = benchmarking || paused ? 'none' : this.crash.frame(now, timelineMs, this.dctx);
     // Player wrecks far behind the camera or long at rest are gone (ours too).
     this.crash.wrecks.despawnPlayers(timelineMs, this.rig.camera.position.z + this.originZ);
@@ -880,6 +922,8 @@ export class Game {
         this.rig.setRagdollTarget(p.x, p.y, p.z);
       }
     }
+    this.ownBrake = si.brake > 0.05 || si.handbrake || (paused && !viewing) ? 1 : 0;
+    this.watchedNow = viewing && session ? session.watchedCar : -1;
     const worldZ = this.focusWorldZ;
     const cockpitView = this.rig.mode === 'cockpit' && !this.ragdollCamOn;
     const watched = session ? session.watchedCar : -1;
@@ -913,9 +957,8 @@ export class Game {
     this.rig.look(this.look.x, this.look.y, inp.looking && !benchmarking && !paused, worldSeconds);
     this.rig.update(this.pos, this.rot, this.vel, this.focusSpeed, worldSeconds);
     this.updateLookBack();
-    this.ctx.sky.position.copy(this.rig.camera.position);
-    followWithSun(this.ctx, this.pos);
     this.lookAtSky(session, viewing, tRender);
+    this.lightScene(cockpitView, now, worldSeconds);
     if (viewing) {
       // The shared schedule at the playback time (no traffic bodies while watching). The epilogue keeps the
       // ended run's seed.
@@ -926,6 +969,8 @@ export class Game {
     } else {
       this.drawTraffic(sim.trafficSeed, tRender, a, true, true, timelineMs);
     }
+    this.drawWeather(worldSeconds);
+    this.glows.end(Math.max(c.fog, c.rain * 0.4), this.ctx.scene.fog as THREE.Fog, this.picture.rows, this.rig.camera.fov);
     this.ghosts.end();
     this.decals.end();
     const lit = hazardLit(now);
@@ -936,6 +981,7 @@ export class Game {
     if (!drawableViewport(this.viewport.width, this.viewport.height)) {
       // A 0-size window (minimised, collapsed): the simulation runs on, nothing is drawn.
     } else if (cockpitView) {
+      this.drawReflection();
       // Mirror first (render target), then the world, then the interior in its own depth range.
       this.mirror.update(this.renderer, this.ctx.scene, this.pos, this.rot);
       const inCar = viewing ? watched : session ? session.you : -1;
@@ -949,6 +995,7 @@ export class Game {
       this.cockpit.render(this.renderer, this.picture.beginCabin() ? this.picture : null);
       this.picture.finish(true);
     } else {
+      this.drawReflection();
       this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
       this.picture.finish(false);
@@ -988,6 +1035,55 @@ export class Game {
     else conditionsAt(sim.trafficSeed, sim.sky, tRender, this.conditions);
   }
 
+  /** Light for this frame from its sky: scene, road shader, cockpit, last pass, and the lamps along the road. */
+  private lightScene(cockpitView: boolean, now: number, worldSeconds: number): void {
+    const c = this.conditions, l = lightOf(c, this.light), camera = this.rig.camera, road = this.sim.road;
+    const camZ = camera.position.z + this.originZ;
+    applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
+    updateWorld(l, c.wet, c.rain, now / 1000, road, camZ, this.originZ);
+    this.ctx.sky.mesh.position.copy(camera.position);
+    followWithSun(this.ctx, this.pos, l);
+    this.picture.bloomStrength = l.bloom;
+    this.picture.vignette = l.vignette;
+    // The beam of the car the camera is with.
+    const w = WORLD;
+    w.kdHead.value = 5.5 * l.carLights * Math.max(l.lamps, 0.12);
+    w.kdHeadDir.value.set(0, -0.045, 1).applyQuaternion(this.rot).normalize();
+    w.kdHeadPos.value.set(0, 0.08, 2.1).applyQuaternion(this.rot).add(this.pos);
+    this.glows.begin();
+    this.effects.begin(worldSeconds, c.wet, this.originZ);
+    this.roadLights.level = l.carLights;
+    this.roadLights.wet = c.wet;
+    const range = this.tier.drawDistance * l.fogFar;
+    this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
+    if (cockpitView) {
+      // The interior is not lit by the scene's lights: its light is worked out here. Lamps sweep through as they pass.
+      const dz = Math.abs((((camZ % 50) + 50) % 50) - 25), lamp = l.lamps * Math.max(0, 1 - dz / 14);
+      const k = l.ambient, a = l.above, b = l.below, s = l.sunPower * 0.05;
+      this.cabinLight.setRGB(
+        (a[0] * 0.8 + b[0] * 0.5) * k + l.sun[0] * s + lamp * 0.3 + 0.03,
+        (a[1] * 0.8 + b[1] * 0.5) * k + l.sun[1] * s + lamp * 0.21 + 0.034,
+        (a[2] * 0.66 + b[2] * 0.5) * k + l.sun[2] * s + lamp * 0.12 + 0.04, THREE.LinearSRGBColorSpace);
+      this.cockpit.setAmbient(this.cabinLight, l.carLights);
+    }
+  }
+
+  private drawReflection(): void {
+    const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
+    this.reflection.update(this.renderer, this.ctx.scene, camera, road.elevation(z), road.elevationSlope(z), this.conditions.wet);
+  }
+
+  /** Marks, mist and rain of this frame, after everything that makes some was drawn. */
+  private drawWeather(seconds: number): void {
+    const c = this.conditions, l = this.light, fog = this.ctx.scene.fog as THREE.Fog, camera = this.rig.camera;
+    const k = l.ambient * 0.42;
+    this.effects.marks.update(this.originZ, fog);
+    this.effects.puffs.update(seconds, l.above[0] * k + l.sun[0] * l.sunPower * 0.08, l.above[1] * k + l.sun[1] * l.sunPower * 0.08, l.above[2] * k + l.sun[2] * l.sunPower * 0.08, fog);
+    this.camAhead.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    this.camVel.copy(this.vel); // the camera travels with the car
+    this.rain.update(c.rain, this.tier.rainDrops, camera, this.camAhead, this.camVel, this.picture.rows);
+  }
+
   /**
    * Whether the camera looks back along the road (a spin, a turned car, free-look): the road chunks and the
    * drawn traffic then reach the view distance that way. The gap between the two limits stops flicker.
@@ -1022,6 +1118,7 @@ export class Game {
   private shiftView(dz: number): void {
     this.rig.shiftZ(dz);
     this.shards.shiftZ(dz);
+    this.effects.puffs.shiftZ(dz);
   }
 
   /**
@@ -1127,6 +1224,7 @@ export class Game {
       if (!view) {
         view = new PlayerCarView(this.carMaterial, this.tier.shadowMapSize > 0, slotColor(slot), this.fadedMaterial);
         this.remoteViews[slot] = view;
+        mirrored(view.root);
         this.ctx.scene.add(view.root);
       }
       {
@@ -1136,7 +1234,16 @@ export class Game {
         // Forward speed along the car's +Z axis, for the wheels.
         const q = this.rRot;
         const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
-        view.updateRemote(this.rPos, this.rRot, p.steer, p.vx * fx + p.vy * fy + p.vz * fz, dt);
+        const speed = p.vx * fx + p.vy * fy + p.vz * fz;
+        const lx = 1 - 2 * (q.y * q.y + q.z * q.z), ly = 2 * (q.x * q.y + q.w * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
+        view.updateRemote(this.rPos, this.rRot, p.steer, speed, dt, p.vx * lx + p.vy * ly + p.vz * lz);
+        this.effects.wheels(slot, this.rPos, this.rRot, this.burstVel.set(p.vx, p.vy, p.vz), view.wheelStates);
+        if (dt > 0) {
+          const slowing = (this.remoteSpeed[slot] - speed) / dt; // backwards counts as well: reversing brakes going forward
+          const target = Math.abs(speed) > 0.3 ? Math.min(1, Math.max(0, slowing / BRAKE_LIGHTS_AT)) : 1;
+          this.remoteBrake[slot] += (target - this.remoteBrake[slot]) * Math.min(1, dt * 12);
+          this.remoteSpeed[slot] = speed;
+        }
         view.setFaded(r!.faded);
         drawn.px = p.px; drawn.py = p.py; drawn.pz = p.pz;
       }
@@ -1475,7 +1582,11 @@ export class Game {
       road.tangent(car.z, this.tTan);
       this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);
       laneQuaternion(this.tTan.x, this.tTan.z, road.elevationSlope(car.z), car.velocity < 0, this.tRot);
-      view.add(car.model, car.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam));
+      const far = this.tPos.distanceTo(cam);
+      view.add(car.model, car.colorIndex, this.tPos, this.tRot, far);
+      const shape = SHAPES[MODELS[car.model].name];
+      this.roadLights.car(shape, this.tPos, this.tRot, far, 0);
+      this.effects.spray(shape, this.tPos, this.tRot, Math.abs(car.velocity), far);
       drawn++;
     }
     if (local) {
@@ -1497,6 +1608,11 @@ export class Game {
       // Player car blob shadow (shown only when shadow maps are off).
       this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));
       view.addBlob(this.tPos, this.rot, 4.4, 1.8);
+      if (this.carView.root.visible) {
+        this.roadLights.car(SHAPES.player, this.tPos, this.rot, this.tPos.distanceTo(cam), this.ownBrake, false);
+        this.effects.spray(SHAPES.player, this.tPos, this.rot, this.focusSpeed, this.tPos.distanceTo(cam));
+      }
+      this.effects.wheels(this.session && this.session.you >= 0 ? this.session.you : 0, this.pos, this.rot, this.vel, snap.wheels);
     }
     // Claimed traffic cars: ghost wrecks coasting from the claim state on our timeline (the claim state is
     // the physics box centre, which E's ghost view takes as the body origin). Ours only once we no longer
@@ -1521,6 +1637,8 @@ export class Game {
       const q = r.root.quaternion;
       this.tPos.copy(r.root.position).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(q));
       view.addBlob(this.tPos, q, 4.4, 1.8);
+      this.roadLights.car(SHAPES.player, this.tPos, q, this.tPos.distanceTo(cam), this.remoteBrake[slot], slot !== this.watchedNow);
+      this.effects.spray(SHAPES.player, this.tPos, q, this.remoteSpeed[slot], this.tPos.distanceTo(cam));
     }
     view.end();
   }

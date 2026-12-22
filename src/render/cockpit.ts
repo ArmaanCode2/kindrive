@@ -104,6 +104,12 @@ export class Cockpit {
   private readonly armR: THREE.Mesh;
   private readonly display = new DashDisplay();
   private readonly materials: THREE.MeshBasicMaterial[] = [];
+  private readonly gaugeMat: THREE.MeshBasicMaterial;
+  private readonly screenMat: THREE.MeshBasicMaterial;
+  private readonly needleMat: THREE.MeshBasicMaterial;
+  private readonly glassMat: THREE.MeshBasicMaterial;
+  private readonly mirrorMat: THREE.MeshBasicMaterial;
+  private mirrorLive = false;
   /** Crack overlay on the windshield (P4): hidden while intact. */
   private readonly crack: THREE.Mesh;
   private readonly crackMat: THREE.MeshBasicMaterial;
@@ -232,7 +238,7 @@ export class Cockpit {
 
     // ---- gauges, needles, dash screen
     const gaugeTex = createGaugeTexture();
-    const gaugeMat = mat({ map: gaugeTex });
+    const gaugeMat = (this.gaugeMat = mat({ map: gaugeTex }));
     for (const [gx, u0] of [[0.45, 0], [0.29, 0.5]] as const) {
       const face = new THREE.CircleGeometry(0.068, 40);
       const uv = face.getAttribute('uv');
@@ -242,7 +248,7 @@ export class Cockpit {
       this.root.add(m);
     }
     const needleGeo = new THREE.BoxGeometry(0.004, 0.064, 0.002).translate(0, 0.028, 0);
-    const needleMat = mat({ color: 0xff5a3c });
+    const needleMat = (this.needleMat = mat({ color: 0xff5a3c }));
     this.speedNeedle = new THREE.Mesh(needleGeo, needleMat);
     this.revNeedle = new THREE.Mesh(needleGeo, needleMat);
     for (const [n, gx] of [[this.speedNeedle, 0.45], [this.revNeedle, 0.29]] as const) {
@@ -250,7 +256,7 @@ export class Cockpit {
       n.rotation.set(-0.2, Math.PI, 0);
       this.root.add(n);
     }
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.11).rotateY(Math.PI).rotateX(-0.25), mat({ map: this.display.texture }));
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.11).rotateY(Math.PI).rotateX(-0.25), (this.screenMat = mat({ map: this.display.texture })));
     screen.position.set(0, 0.3, 0.495); // just in front of the dash face (z 0.51)
     this.root.add(screen);
 
@@ -275,7 +281,7 @@ export class Cockpit {
     // ---- windshield glass and mirror surfaces
     const glass = new THREE.Mesh(
       quad(P(-0.8, 0.38, 0.86), P(0.8, 0.38, 0.86), P(0.72, 0.85, 0.27), P(-0.72, 0.85, 0.27)),
-      mat({ color: 0x9fc2d8, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide }),
+      (this.glassMat = mat({ color: 0x9fc2d8, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide })),
     );
     glass.renderOrder = 2;
     this.root.add(glass);
@@ -288,7 +294,7 @@ export class Cockpit {
     this.crack.renderOrder = 3;
     this.crack.visible = false;
     this.root.add(this.crack);
-    const mirrorMat = mat({ map: mirrorTexture });
+    const mirrorMat = (this.mirrorMat = mat({ map: mirrorTexture }));
     // Flip u so the picture is mirrored left-to-right, as a real mirror shows it.
     const mirrorGeo = new THREE.PlaneGeometry(0.24, 0.065).rotateY(Math.PI).rotateX(-0.05);
     const muv = mirrorGeo.getAttribute('uv');
@@ -332,7 +338,8 @@ export class Cockpit {
     this.hazardLight.visible = s.hazardLit ?? false;
   }
 
-  setMirrorTexture(tex: THREE.Texture): void {
+  setMirrorTexture(tex: THREE.Texture, live: boolean): void {
+    this.mirrorLive = live;
     for (const m of this.mirrorSurfaces) {
       const mat = m.material as THREE.MeshBasicMaterial;
       mat.map = tex;
@@ -340,10 +347,19 @@ export class Cockpit {
     }
   }
 
-  /** Tint the unlit interior by the sky's ambient light so it matches the time of day. */
-  setAmbient(color: THREE.Color): void {
+  /**
+   * Light inside the car: the unlit interior is tinted by it. `lights` 0..1: the car's lights are on, so the
+   * instruments are lit by themselves (dimmer than daylight, as they would dazzle); a painted mirror picture gets dark
+   * with the world.
+   */
+  setAmbient(color: THREE.Color, lights: number): void {
     for (const m of this.materials) if (m.vertexColors) m.color.copy(color);
     this.crackMat.color.copy(color);
+    this.glassMat.color.copy(color).multiplyScalar(0.7);
+    this.gaugeMat.color.setScalar(Math.max(0.9 * color.g, 0.34 * lights));
+    this.screenMat.color.setScalar(Math.max(0.9 * color.g, 0.42 * lights));
+    this.needleMat.color.set(0xff5a3c).multiplyScalar(Math.max(color.g, 0.6 * lights));
+    this.mirrorMat.color.setScalar(this.mirrorLive ? 1 : Math.min(1, color.g * 1.1));
   }
 
   /**

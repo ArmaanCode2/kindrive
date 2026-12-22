@@ -617,6 +617,7 @@ export class Simulation {
         w.x = conn.x; w.y = conn.y - len; w.z = conn.z;
       }
       w.spin = car.wheels[i].spin;
+      w.slide = car.wheels[i].slide;
       w.steer = i < 2 ? car.steerAngle : 0;
     }
     let n = 0;

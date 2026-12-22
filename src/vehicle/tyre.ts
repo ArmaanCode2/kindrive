@@ -157,6 +157,13 @@ export class Wheel {
     this.fy = fy * k;
   }
 
+  /** How much the tyre rubs over the road, 0..1: past its best slip, and with the tread really moving over it. */
+  get slide(): number {
+    if (this.load <= 0 || this.slip <= 1.05) return 0;
+    const rub = Math.hypot(this.omega * this.radius - this.vx, this.vy);
+    return Math.min(1, (this.slip - 1.05) / 1.2) * Math.min(1, Math.max(0, (rub - 1) / 4));
+  }
+
   /** The wheel rolls along at road speed `v` (after the car was put somewhere, or its speed was set). */
   roll(v: number): void {
     this.omega = v / this.radius;

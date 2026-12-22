@@ -10,7 +10,7 @@ const fakePhysics = { localZ: (z: number) => z } as unknown as PhysicsWorld;
 
 function setup() {
   const scene = new THREE.Scene();
-  const mgr = new ChunkManager(new Road(7), fakePhysics, scene, new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), false);
+  const mgr = new ChunkManager(new Road(7), fakePhysics, scene, new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial(), false);
   const [trees, lamps] = scene.children.filter((o) => (o as THREE.InstancedMesh).isInstancedMesh) as THREE.InstancedMesh[];
   return { mgr, scene, trees, lamps };
 }

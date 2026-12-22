@@ -6,7 +6,7 @@ import { MAX_PLAYERS } from '../../src/net/protocol';
 import { FULL_LOCK, steerFromWire } from '../../src/vehicle/handling';
 import { CAR_DIMENSIONS } from '../../src/vehicle/playerCar';
 
-const wheels = (): WheelState[] => [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 }));
+const wheels = (): WheelState[] => [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0 }));
 
 describe('remote car wheels', () => {
   it('puts the wheels at the car layout, front wheels at the angle the car state carries', () => {

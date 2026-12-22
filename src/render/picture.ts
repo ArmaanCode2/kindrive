@@ -106,6 +106,11 @@ export class Picture {
   /** Share of the targets in use, for shaders that read `worldTexture` by screen position. */
   readonly used = new THREE.Vector2(1, 1);
 
+  /** Pixel rows the scene is drawn at. */
+  get rows(): number {
+    return this.size.height * this.size.scale;
+  }
+
   setOptions(o: PictureOptions): void {
     const next = { ...o, hdr: o.hdr && this.supported };
     if (next.hdr === this.options.hdr && next.samples === this.options.samples && next.bloom === this.options.bloom) return;

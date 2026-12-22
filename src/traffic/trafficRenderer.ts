@@ -55,6 +55,11 @@ export class TrafficRenderer {
     this.setShadows(shadows);
   }
 
+  /** The car meshes, near and far versions. */
+  get bodies(): readonly THREE.Object3D[] {
+    return this.meshes.flat();
+  }
+
   /** Shadow maps on: traffic casts real shadows and blobs hide. Off: blobs only. */
   setShadows(shadows: boolean): void {
     for (const lods of this.meshes) for (const im of lods) im.castShadow = shadows;

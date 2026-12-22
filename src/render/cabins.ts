@@ -9,6 +9,7 @@ import { BODY_ORIGIN_HEIGHT } from '../game/simulation';
 import { MAX_PLAYERS, PASSENGER_SEATS } from '../net/protocol';
 import { AvatarInstances } from './avatar';
 import { cabinGlassBox, SHAPES } from './carModel';
+import { patchSurface } from './worldShading';
 
 const GLASS_TINT = 0x2c3a4a;
 const GLASS_OPACITY = 0.38;
@@ -61,11 +62,11 @@ export class CabinRenderer {
     // Slightly larger than the body's cabin opening, so it closes the gaps between the pillars.
     const glassGeo = new THREE.BoxGeometry(g.w + 0.01, g.h, g.d + 0.01).translate(g.x, g.y - BODY_ORIGIN_HEIGHT, g.z);
     this.glass = instanced(scene, glassGeo,
-      new THREE.MeshLambertMaterial({ color: GLASS_TINT, transparent: true, opacity: GLASS_OPACITY, depthWrite: false }), MAX_PLAYERS);
+      patchSurface(new THREE.MeshLambertMaterial({ color: GLASS_TINT, transparent: true, opacity: GLASS_OPACITY, depthWrite: false }), 'paint'), MAX_PLAYERS);
     this.glass.renderOrder = 1;
     this.hazards = instanced(scene, new THREE.BoxGeometry(0.2, 0.09, 0.05),
       new THREE.MeshBasicMaterial({ color: HAZARD_ORANGE }), MAX_PLAYERS * 4);
-    this.avatars = new AvatarInstances(scene, new THREE.MeshLambertMaterial({ vertexColors: true }), MAX_PLAYERS * (PASSENGER_SEATS + 1), false);
+    this.avatars = new AvatarInstances(scene, patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'prop'), MAX_PLAYERS * (PASSENGER_SEATS + 1), false);
   }
 
   begin(): void {

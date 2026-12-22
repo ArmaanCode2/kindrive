@@ -18,9 +18,10 @@ const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
 
 /**
  * Wheels for a car we only know the pose of: rest positions, front wheels steered like the real car
- * (`steer` as in the car state), spin integrated from forward speed. Writes into `wheels`.
+ * (`steer` as in the car state), spin integrated from forward speed, sliding as far as the car moves sideways
+ * (`sideSpeed`, positive left). Writes into `wheels`.
  */
-export function fillRemoteWheels(wheels: WheelState[], steer: number, forwardSpeed: number, dt: number): void {
+export function fillRemoteWheels(wheels: WheelState[], steer: number, forwardSpeed: number, dt: number, sideSpeed = 0): void {
   const angle = steerFromWire(steer);
   const dSpin = (forwardSpeed * dt) / CAR_DIMENSIONS.wheelRadius;
   for (let i = 0; i < 4; i++) {
@@ -29,6 +30,9 @@ export function fillRemoteWheels(wheels: WheelState[], steer: number, forwardSpe
     w.z = i < 2 ? CAR_DIMENSIONS.wheelBaseHalf : -CAR_DIMENSIONS.wheelBaseHalf;
     w.y = REST_WHEEL_Y;
     w.steer = i < 2 ? angle : 0;
+    // Sideways over the road as the wheel stands: a countersteered front wheel rolls while the tail slides.
+    const across = Math.abs(sideSpeed * Math.cos(w.steer) - forwardSpeed * Math.sin(w.steer));
+    w.slide = Math.min(1, Math.max(0, (across - 1.6) / 4));
     w.spin = (w.spin + dSpin) % (Math.PI * 2);
   }
 }
@@ -40,7 +44,7 @@ export class PlayerCarView {
   private readonly spinQ = new THREE.Quaternion();
   private readonly steerQ = new THREE.Quaternion();
   private readonly axisX = new THREE.Vector3(1, 0, 0);
-  private readonly remoteWheels: WheelState[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 }));
+  private readonly remoteWheels: WheelState[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0 }));
   private color: number;
   private faded = false;
 
@@ -82,9 +86,14 @@ export class PlayerCarView {
   }
 
   /** Another player's car: pose from its tracker, wheels made up from steering and speed. */
-  updateRemote(pos: THREE.Vector3, rot: THREE.Quaternion, steer: number, forwardSpeed: number, dt: number): void {
-    fillRemoteWheels(this.remoteWheels, steer, forwardSpeed, dt);
+  updateRemote(pos: THREE.Vector3, rot: THREE.Quaternion, steer: number, forwardSpeed: number, dt: number, sideSpeed = 0): void {
+    fillRemoteWheels(this.remoteWheels, steer, forwardSpeed, dt, sideSpeed);
     this.update(pos, rot, this.remoteWheels);
+  }
+
+  /** The wheels last drawn for another player's car. */
+  get wheelStates(): readonly WheelState[] {
+    return this.remoteWheels;
   }
 
   /** Repaint the body (a new run on another spawn slot). Rebuilds one geometry; not for every frame. */

@@ -15,3 +15,21 @@ vec3 CustomToneMapping( vec3 color ) {
 	return mix( kdFilm( color ), color / peak * kdFilm( vec3( peak ) ).r, 0.5 );
 }`,
 );
+
+// Fog belongs to the light, not to the finished screen colour: three mixes it in after the tone curve, where it could not
+// match the sky. It is done before it here. `fogColor` must therefore hold linear light in every case (see fogUniform).
+THREE.ShaderChunk.opaque_fragment += /* glsl */`
+#ifdef USE_FOG
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, smoothstep( fogNear, fogFar, vFogDepth ) );
+#endif
+`;
+THREE.ShaderChunk.fog_fragment = '';
+
+/**
+ * Set the scene's fog colour. For the canvas (`hdr` false) three converts the colour to screen values on its way to the
+ * shader; it is handed over with that conversion undone.
+ */
+export function setFogColor(fog: THREE.Fog, r: number, g: number, b: number, hdr: boolean): void {
+  fog.color.setRGB(r, g, b, THREE.LinearSRGBColorSpace);
+  if (!hdr) fog.color.convertSRGBToLinear();
+}
