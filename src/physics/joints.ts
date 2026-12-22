@@ -28,3 +28,13 @@ export function setSphericalLimits(world: RAPIER.World, joint: RAPIER.ImpulseJoi
   setAngularLimit(world, joint, RAPIER.JointAxis.AngY, limits.y[0], limits.y[1]);
   setAngularLimit(world, joint, RAPIER.JointAxis.AngZ, limits.z[0], limits.z[1]);
 }
+
+/**
+ * A motor on one angular axis that pulls back to the frames' rest alignment (`stiffness`, 1/s2) and brakes the turning
+ * (`damping`, 1/s). Through the raw joint set as well: in 0.21 createImpulseJoint does not return a
+ * SphericalImpulseJoint for a ball joint, whatever the typings say, so there is no object with the motor methods
+ * (tests/physics/joints.test.ts shows it).
+ */
+export function setAngularMotor(world: RAPIER.World, joint: RAPIER.ImpulseJoint, axis: AngularAxis, stiffness: number, damping: number): void {
+  world.impulseJoints.raw.jointConfigureMotorPosition(joint.handle, axis as number as RawAxis, 0, stiffness, damping);
+}

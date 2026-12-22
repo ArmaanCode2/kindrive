@@ -13,7 +13,13 @@
 // Known limit (measured): Rapier's sweep CCD against fixed colliders is on for every body (it keeps thin
 // limbs from tunnelling through the road) and clamps a part that slides fast along the road for a step,
 // so a joint can open by up to speed x 1/60 s for a frame or two (about 0.3 m at 108 km/h; mean 7 mm).
-// More solver iterations, other masses, no limits or no motors don't change it; turning CCD off does.
+// More solver iterations, other masses, no limits or no motors don't change it; turning CCD off does. So the
+// joints are closed in the poses that are drawn (P6, closeJoints): the parts keep their rotations, are put
+// together from the pelvis outward, and the whole is moved so that its centre of mass stays where it was.
+//
+// Body tension (P6): thrown out, a person holds on to themself: the joints pull back to the seated pose and
+// the body tumbles as one. The first hard knock (or a second in the air) loosens that, half a second later
+// the body is limp and only follows. The stages set the joint motors once each, not every step.
 //
 // Part frame (what the snapshot poses mean): origin at the box centre (midpoint of the part's joints a
 // and b), local +Z from a to b, +X the seat's X made perpendicular to Z, +Y = Z x X (avatar.ts partBox).
@@ -21,7 +27,7 @@ import { AVATAR_PARTS, NECK_J, SEAT_HIP_POINTS, WAIST_J, type AvatarPart, type V
 import { EJECT_IGNORE_CAR_MS, ejectLaunch, newLaunchVector, type LaunchVector } from '../game/eject';
 import { copyPose, MAX_RAGDOLLS, type Pose, type RagdollState } from '../game/snapshot';
 import type { CrashReport } from '../net/protocol';
-import { setAngularLimit, setSphericalLimits, type Range } from './joints';
+import { setAngularLimit, setAngularMotor, setSphericalLimits, type Range } from './joints';
 import { GROUP, groups, PHYSICS_DT, RAPIER, type PhysicsWorld } from './physics';
 
 export const RAGDOLL_POOL_SIZE = MAX_RAGDOLLS;
@@ -37,9 +43,18 @@ export const RAGDOLL_FRESH_GROUPS = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TR
 export const RAGDOLL_FALL_LIMIT = 30;
 
 const LINEAR_DAMPING = 0.05;
-const ANGULAR_DAMPING = 0.8;
-/** Zero-velocity motor factor on every joint axis: keeps limbs from flailing like noodles. */
-const JOINT_DAMPING = 0.2;
+export type Tension = 'tense' | 'loose' | 'limp';
+/** Joint motors per stage: pull back to the seated pose (1/s2), against moving (1/s); and the parts' angular damping. */
+const TENSION: Readonly<Record<Tension, { pull: number; damp: number; spin: number }>> = {
+  tense: { pull: 160, damp: 18, spin: 0.25 },
+  loose: { pull: 8, damp: 2, spin: 0.8 },
+  limp: { pull: 0, damp: 1, spin: 0.8 },
+};
+/** A knock: the trunk's speed changes by this much in one step, m/s. */
+const KNOCK = 2;
+/** Steps in the air until the tension goes by itself, and from loose to limp. */
+const TENSE_STEPS = 60;
+const LOOSE_STEPS = 30;
 
 /** Masses per part kind, kg (about 78 kg in all). */
 const PART_MASS: Record<string, number> = { pelvis: 11, torso: 25, head: 5.5, upperArm: 2.5, forearm: 2, thigh: 9, shin: 5 };
@@ -153,6 +168,11 @@ interface Rig {
   age: number;
   /** The own car's occupant (collides with cars after the ignore time). */
   own: boolean;
+  readonly joints: RAPIER.ImpulseJoint[];
+  tension: Tension;
+  /** Step (age) the next stage starts at; and the pelvis' velocity after the last step. */
+  nextStage: number;
+  readonly last: V;
   readonly prev: Pose[];
   readonly curr: Pose[];
 }
@@ -177,6 +197,13 @@ function mulInto(a: Q4, bx: number, by: number, bz: number, bw: number, out: Q4)
   out.z = a.w * bz + a.x * by - a.y * bx + a.z * bw;
   return out;
 }
+
+/** Joint centre in the part's own frame: conj(q) * (at - centre). */
+function anchorOn(f: PartFrame, at: V3): V {
+  return rotate({ x: -f.qx, y: -f.qy, z: -f.qz, w: f.qw }, at[0] - f.x, at[1] - f.y, at[2] - f.z, { x: 0, y: 0, z: 0 });
+}
+
+const JOINT_ANCHORS = RAGDOLL_JOINTS.map((j) => ({ parent: j.parent, child: j.child, onParent: anchorOn(RAGDOLL_PARTS[j.parent], j.at), onChild: anchorOn(RAGDOLL_PARTS[j.child], j.at) }));
 
 export interface FloorHeight { elevation(worldZ: number): number }
 
@@ -298,6 +325,9 @@ export class RagdollPool {
     rig.seat = seat;
     rig.age = 0;
     rig.own = own;
+    rig.last.x = launch.vx; rig.last.y = launch.vy; rig.last.z = launch.vz;
+    rig.nextStage = TENSE_STEPS;
+    this.setTension(rig, 'tense');
     return rig.id;
   }
 
@@ -337,10 +367,71 @@ export class RagdollPool {
         const c = r.curr[i];
         c.x = t.x; c.y = t.y; c.z = t.z; c.qx = q.x; c.qy = q.y; c.qz = q.z; c.qw = q.w;
       }
+      this.relax(r);
+      this.closeJoints(r.curr);
       const pel = r.curr[P.pelvis];
       const floorY = this.floor ? this.floor.elevation(pel.z + this.physics.originZ) : 0;
       if (!(pel.y > floorY - RAGDOLL_FALL_LIMIT)) this.deactivate(r);
     }
+  }
+
+  /** Next stage of the body tension when its time has come or the body took a knock. */
+  private relax(r: Rig): void {
+    if (r.tension === 'limp') return;
+    const v = r.bodies[P.pelvis].linvel(this.sv), l = r.last;
+    const dx = v.x - l.x, dy = v.y - l.y, dz = v.z - l.z;
+    l.x = v.x; l.y = v.y; l.z = v.z;
+    const knocked = r.tension === 'tense' && dx * dx + dy * dy + dz * dz > KNOCK * KNOCK;
+    if (!knocked && r.age < r.nextStage) return;
+    this.setTension(r, r.tension === 'tense' ? 'loose' : 'limp');
+    r.nextStage = r.age + LOOSE_STEPS;
+  }
+
+  private setTension(r: Rig, to: Tension): void {
+    r.tension = to;
+    const { pull, damp, spin } = TENSION[to];
+    const world = this.physics.world;
+    for (let i = 0; i < r.joints.length; i++) {
+      setAngularMotor(world, r.joints[i], RAPIER.JointAxis.AngX, pull, damp);
+      if (RAGDOLL_JOINTS[i].revolute) continue;
+      setAngularMotor(world, r.joints[i], RAPIER.JointAxis.AngY, pull, damp);
+      setAngularMotor(world, r.joints[i], RAPIER.JointAxis.AngZ, pull, damp);
+    }
+    for (const b of r.bodies) b.setAngularDamping(spin);
+  }
+
+  /** Stage of an active ragdoll's body tension, for tests and tools. */
+  tension(id: number): Tension | null {
+    for (const r of this.rigs) if (r.active && r.id === id) return r.tension;
+    return null;
+  }
+
+  /** Put the drawn parts together at their joints (see the top of the file). Rotations stay; nothing is simulated. */
+  private closeJoints(poses: Pose[]): void {
+    let mx = 0, my = 0, mz = 0, mass = 0;
+    for (let i = 0; i < poses.length; i++) {
+      const m = RAGDOLL_PARTS[i].mass, p = poses[i];
+      mx += m * p.x; my += m * p.y; mz += m * p.z; mass += m;
+    }
+    for (const j of JOINT_ANCHORS) { // (every parent comes before its children)
+      const a = poses[j.parent], b = poses[j.child];
+      this.setQ(a);
+      rotate(this.partQ, j.onParent.x, j.onParent.y, j.onParent.z, this.pt);
+      const x = a.x + this.pt.x, y = a.y + this.pt.y, z = a.z + this.pt.z;
+      this.setQ(b);
+      rotate(this.partQ, j.onChild.x, j.onChild.y, j.onChild.z, this.pt);
+      b.x = x - this.pt.x; b.y = y - this.pt.y; b.z = z - this.pt.z;
+    }
+    for (let i = 0; i < poses.length; i++) {
+      const m = RAGDOLL_PARTS[i].mass, p = poses[i];
+      mx -= m * p.x; my -= m * p.y; mz -= m * p.z;
+    }
+    mx /= mass; my /= mass; mz /= mass;
+    for (const p of poses) { p.x += mx; p.y += my; p.z += mz; }
+  }
+
+  private setQ(p: Pose): void {
+    this.partQ.x = p.qx; this.partQ.y = p.qy; this.partQ.z = p.qz; this.partQ.w = p.qw;
   }
 
   /** Floating-origin shift: move every active ragdoll along z (velocities and poses kept). */
@@ -404,7 +495,7 @@ export class RagdollPool {
         .setTranslation(0, -1000 - index * 10, i)
         .setRotation({ x: f.qx, y: f.qy, z: f.qz, w: f.qw })
         .setLinearDamping(LINEAR_DAMPING)
-        .setAngularDamping(ANGULAR_DAMPING)
+        .setAngularDamping(TENSION.limp.spin)
         .setEnabled(false);
       const body = world.createRigidBody(desc);
       const volume = 8 * f.hx * f.hy * f.hz;
@@ -420,24 +511,19 @@ export class RagdollPool {
       colliders.push(collider);
       this.ragdollColliders.add(collider.handle);
     }
-    for (const j of RAGDOLL_JOINTS) this.buildJoint(j, bodies);
+    const joints = RAGDOLL_JOINTS.map((j) => this.buildJoint(j, bodies));
     return {
-      bodies, colliders, active: false, id: -1, seat: 0, age: 0, own: false,
+      bodies, colliders, joints, active: false, id: -1, seat: 0, age: 0, own: false, tension: 'limp', nextStage: 0, last: { x: 0, y: 0, z: 0 },
       prev: RAGDOLL_PARTS.map(() => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 })),
       curr: RAGDOLL_PARTS.map(() => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 })),
     };
   }
 
-  /** A joint whose two frames coincide (seat axes) at the seated pose, with limits and damping motors. */
-  private buildJoint(spec: RagdollJointSpec, bodies: RAPIER.RigidBody[]): void {
+  /** A joint whose two frames coincide (seat axes) at the seated pose, with limits; its motors: setTension. */
+  private buildJoint(spec: RagdollJointSpec, bodies: RAPIER.RigidBody[]): RAPIER.ImpulseJoint {
     const world = this.physics.world;
     const a = RAGDOLL_PARTS[spec.parent], b = RAGDOLL_PARTS[spec.child];
-    const anchor = (f: PartFrame) => {
-      // Joint centre in the part's frame: conj(q) * (at - centre).
-      const inv: Q4 = { x: -f.qx, y: -f.qy, z: -f.qz, w: f.qw };
-      return rotate(inv, spec.at[0] - f.x, spec.at[1] - f.y, spec.at[2] - f.z, { x: 0, y: 0, z: 0 });
-    };
-    const a1 = anchor(a), a2 = anchor(b);
+    const a1 = anchorOn(a, spec.at), a2 = anchorOn(b, spec.at);
     const data = spec.revolute
       ? RAPIER.JointData.revolute(a1, a2, { x: 1, y: 0, z: 0 })
       : RAPIER.JointData.spherical(a1, a2);
@@ -447,14 +533,9 @@ export class RagdollPool {
     joint.setLocalFrame2(a2, { x: -b.qx, y: -b.qy, z: -b.qz, w: b.qw });
     if (spec.revolute) {
       setAngularLimit(world, joint, RAPIER.JointAxis.AngX, spec.x[0], spec.x[1]);
-      if (joint instanceof RAPIER.RevoluteImpulseJoint) joint.configureMotorVelocity(0, JOINT_DAMPING);
     } else {
       setSphericalLimits(world, joint, { x: spec.x, y: spec.y ?? [0, 0], z: spec.z ?? [0, 0] });
-      if (joint instanceof RAPIER.SphericalImpulseJoint) {
-        joint.configureMotorVelocity(RAPIER.JointAxis.AngX, 0, JOINT_DAMPING);
-        joint.configureMotorVelocity(RAPIER.JointAxis.AngY, 0, JOINT_DAMPING);
-        joint.configureMotorVelocity(RAPIER.JointAxis.AngZ, 0, JOINT_DAMPING);
-      }
     }
+    return joint;
   }
 }

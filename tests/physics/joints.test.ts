@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { setAngularLimit, setSphericalLimits } from '../../src/physics/joints';
-import { initPhysics, RAPIER } from '../../src/physics/physics';
+import { setAngularLimit, setAngularMotor, setSphericalLimits } from '../../src/physics/joints';
+import { initPhysics, PhysicsWorld, RAPIER } from '../../src/physics/physics';
 
 beforeAll(async () => {
   await initPhysics();
@@ -127,5 +127,39 @@ describe('joint limits through the raw API (one helper for every ragdoll joint)'
     expect(() => setAngularLimit(world, j, RAPIER.JointAxis.AngY, Number.NaN, 1)).toThrow(RangeError);
     expect(() => setAngularLimit(world, j, RAPIER.JointAxis.LinX as never, -1, 1)).toThrow(RangeError);
     world.free();
+  });
+});
+
+describe('setAngularMotor', () => {
+  /** Turning speed between two bars after half a second, spun apart at 5 rad/s about each axis in turn. */
+  function left(motor: (world: RAPIER.World, j: RAPIER.ImpulseJoint) => void): number {
+    let most = 0;
+    for (const axis of ['x', 'y', 'z'] as const) {
+      const physics = new PhysicsWorld(), w = physics.world;
+      w.gravity = { x: 0, y: 0, z: 0 };
+      const bar = (z: number) => {
+        const b = w.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(0, 0, z));
+        w.createCollider(RAPIER.ColliderDesc.cuboid(0.1, 0.1, 0.3).setDensity(80).setCollisionGroups(0), b);
+        return b;
+      };
+      const a = bar(0), b = bar(0.8);
+      motor(w, w.createImpulseJoint(RAPIER.JointData.spherical({ x: 0, y: 0, z: 0.4 }, { x: 0, y: 0, z: -0.4 }), a, b, true));
+      b.setAngvel({ x: 0, y: 0, z: 0, [axis]: 5 }, true);
+      for (let i = 0; i < 30; i++) w.step();
+      most = Math.max(most, Math.abs(b.angvel()[axis] - a.angvel()[axis]));
+      physics.dispose();
+    }
+    return most;
+  }
+
+  it('holds a ball joint still about every axis', () => {
+    expect(left((w, j) => { for (const axis of [RAPIER.JointAxis.AngX, RAPIER.JointAxis.AngY, RAPIER.JointAxis.AngZ] as const) setAngularMotor(w, j, axis, 400, 40); })).toBeLessThan(0.1);
+  });
+
+  it('Rapier gives a ball joint without its motor methods (if this fails after an update, the detour can go)', () => {
+    left((_w, j) => {
+      expect(j instanceof RAPIER.SphericalImpulseJoint).toBe(false);
+      expect('configureMotorPosition' in j).toBe(false);
+    });
   });
 });

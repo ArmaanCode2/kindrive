@@ -325,6 +325,76 @@ describe('ragdoll rig', () => {
     physics.dispose();
   });
 
+  // P6: what is drawn (the simulation itself lets a joint open for a frame when a part is held back at speed).
+  it('is drawn in one piece at any speed: joints closed, the body as a whole where the simulation has it', () => {
+    for (const speed of [15, 30, 45]) {
+      const { physics, pool, step } = setup();
+      const [id] = pool.eject(crashAt(0, 0, speed), 99 + speed, [0], []);
+      const snap = createSnapshot(new Set());
+      let apart = 0;
+      for (let s = 0; s < 60 * 6; s++) {
+        step();
+        pool.fill(snap.ragdolls);
+        const parts = snap.ragdolls[0].parts, bodies = pool.bodies(id)!;
+        for (const j of RAGDOLL_JOINTS) {
+          const side = (k: number) => {
+            const f = RAGDOLL_PARTS[k], q = parts[k];
+            const local = rot(conj({ x: f.qx, y: f.qy, z: f.qz, w: f.qw }), [j.at[0] - f.x, j.at[1] - f.y, j.at[2] - f.z]);
+            const w = rot({ x: q.qx, y: q.qy, z: q.qz, w: q.qw }, local);
+            return [q.x + w[0], q.y + w[1], q.z + w[2]];
+          };
+          const p = side(j.parent), c = side(j.child);
+          apart = Math.max(apart, Math.hypot(p[0] - c[0], p[1] - c[1], p[2] - c[2]));
+        }
+        let drawn = 0, real = 0, mass = 0;
+        bodies.forEach((b, i) => { drawn += parts[i].z * b.mass(); real += b.translation().z * b.mass(); mass += b.mass(); });
+        expect(Math.abs(drawn - real) / mass).toBeLessThan(1e-3);
+      }
+      expect(apart).toBeLessThan(1e-3);
+      physics.dispose();
+    }
+  });
+
+  it('holds itself together in the air and goes limp when it hits the road', () => {
+    const calm: number[] = [], loose: number[] = [];
+    for (let c = 0; c < 6; c++) {
+      const { physics, pool, step } = setup();
+      const [id] = pool.eject({ ...crashAt(0, 0, 30), py: 1.5, vy: 2 }, 40 + c, [c % 4], []);
+      const bodies = pool.bodies(id)!;
+      let hit = -1;
+      for (let s = 0; s < 120; s++) {
+        const before = bodies[0].linvel().y;
+        step();
+        if (hit < 0 && Math.abs(bodies[0].linvel().y - before) > 2) hit = s;
+        let bend = 0;
+        for (const j of RAGDOLL_JOINTS) {
+          const a = bodies[j.parent].angvel(), b = bodies[j.child].angvel();
+          bend += Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) / RAGDOLL_JOINTS.length;
+        }
+        if (hit < 0 && s > 5) calm.push(bend);
+        else if (hit >= 0 && s < hit + 30) loose.push(bend);
+      }
+      expect(hit).toBeGreaterThan(20);
+      expect(pool.tension(id)).toBe('limp');
+      physics.dispose();
+    }
+    const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
+    expect(mean(calm)).toBeLessThan(2);
+    expect(mean(loose)).toBeGreaterThan(2 * mean(calm));
+  });
+
+  it('a recycled one starts tense again', () => {
+    const { physics, pool, step } = setup();
+    const [a] = pool.eject(crashAt(0), 1, [0], []);
+    expect(pool.tension(a)).toBe('tense');
+    for (let i = 0; i < 180; i++) step();
+    expect(pool.tension(a)).toBe('limp');
+    pool.releaseAll();
+    const [b] = pool.eject(crashAt(0), 2, [0], []);
+    expect(pool.tension(b)).toBe('tense');
+    physics.dispose();
+  });
+
   it('a ragdoll that falls out of the world (no road under it) is released', () => {
     const { physics, pool, step } = setup(-9.81, false);
     pool.eject(crashAt(0), 1, [0], []);

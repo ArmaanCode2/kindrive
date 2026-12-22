@@ -2,13 +2,13 @@
 
 ## Status
 Resuming? Read the armaan-think skill's references/phase.md first, then this block.
-- Updated: 2026-12-22, steps 1-5 done
+- Updated: 2026-12-22, steps 1-6 done
 - Asked for: look at the Phase 6 plan, improve it, then build Phase 6 safely
 - Plan: temp/kindrive-plan.md section P6 (7 steps, targets, what must not break)
-- Done: step 1 (measuring tool `npx vitest run --config temp/tools/p6car.config.ts`, CAR=..., ASSISTS=0; numbers of the old car in the plan); steps 2-3 (tyre.ts, drivetrain.ts, cars.ts, playerCar.ts, handling.ts: three cars, four assists); step 4 (reload, pause, restart, wrecks, bots); step 5 (settings section Driving, car row in menu and lobby, Q/E and LB/RB, gear and revs in HUD and cockpit; `node temp/tools/p6check.mjs`)
-- Next: step 6, ragdolls (body tension, falling, sliding, closed joints), then step 7
+- Done: step 1 (measuring tool `npx vitest run --config temp/tools/p6car.config.ts`, CAR=..., ASSISTS=0; numbers of the old car in the plan); steps 2-3 (tyre.ts, drivetrain.ts, cars.ts, playerCar.ts, handling.ts: three cars, four assists); step 4 (reload, pause, restart, wrecks, bots); step 5 (settings section Driving, car row in menu and lobby, Q/E and LB/RB, gear and revs in HUD and cockpit; `node temp/tools/p6check.mjs`); step 6 (ragdolls: body tension tense/loose/limp, joint motors that really work, closed joints in what is drawn; `P6=p6ragdoll npx vitest run --config temp/tools/p6car.config.ts`)
+- Next: step 7: cost before/after, README, one review of the diff from 47ff298 and one recheck, final bot run, then ask for the deploy
 - Code: branch main, one commit per step; the owner pushes
-- Last checks: 7 bots on the new car: LINKS=1 PASS (83 checks), LINKS=0 all 76 checks ok but one frame of 1.11 m for the 15 fps bot on a faulty connection (limit 1 m; the known weak spot since Phase 4); an earlier LINKS=1 run stalled 0.4 s because a typecheck ran beside it. Brave: menu, settings, gears, cockpit, lobby ok, no console errors. Old car -> new sedan: 0-100 5.1 -> 6.0 s, top 187 -> 216 km/h, 100-0 32.3 -> 34.5 m, one lane sideways at 130 km/h 0.82 -> 0.90 s, cost per step 7 -> 7 microseconds. Phase 5 is live (build 1d449cc254, Cloudflare version 43d5c810-8a1b-445d-8a43-82596d1b4f8f)
+- Last checks: suite 1799 tests ok, typecheck ok, 3-player crash in Brave ok. Ragdolls: drawn joint gap 58 cm -> 0, limbs in the air 4.1 -> 1.9 rad/s, distance to rest unchanged. Before that: 7 bots on the new car: LINKS=1 PASS (83 checks), LINKS=0 all 76 checks ok but one frame of 1.11 m for the 15 fps bot on a faulty connection (limit 1 m; the known weak spot since Phase 4); an earlier LINKS=1 run stalled 0.4 s because a typecheck ran beside it. Brave: menu, settings, gears, cockpit, lobby ok, no console errors. Old car -> new sedan: 0-100 5.1 -> 6.0 s, top 187 -> 216 km/h, 100-0 32.3 -> 34.5 m, one lane sideways at 130 km/h 0.82 -> 0.90 s, cost per step 7 -> 7 microseconds. Phase 5 is live (build 1d449cc254, Cloudflare version 43d5c810-8a1b-445d-8a43-82596d1b4f8f)
 - Subagents running: none
 - Rules that stay: never push; deploy only when the owner approves it (not asked yet for this phase); max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses; check the PC's load before a bot run
 - Open from Phase 5: the test with friends on other networks (lights, `[links]` console lines), Firefox, Safari, the weak laptop
@@ -24,6 +24,8 @@ Resuming? Read the armaan-think skill's references/phase.md first, then this blo
 | Steering help | The front wheels turn at most the tyres' best slip angle away from where the front of the car goes; so a slide is countersteered. In the car, so the gamepad and the bots have it too |
 | Keyboard | Full lock at speed after 0.26 s, not 0.4: with softer tyres the car answered too late |
 | Wheels, gear, revs | State of their own: PlayerCar.syncWheels() after every velocity set from outside |
+| Ragdoll motors | Through the raw joint set (joints.ts setAngularMotor): Rapier 0.21 gives ball joints without motor methods, so the damping of Phase 4 never worked on them |
+| Ragdoll joints | Closed only in the drawn poses (closeJoints); the simulation still opens one for a frame at speed |
 
 ## Design decisions of Phase 5 (made before step 1)
 | Topic | Decision |
