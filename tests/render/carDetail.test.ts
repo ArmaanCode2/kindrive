@@ -36,7 +36,7 @@ describe('carDetails', () => {
     for (const id of ['hatchback', 'sedan', 'sports'] as const) {
       const c = playerCar(id); expect(c.thirdLight!.z).toBeLessThan(-2); expect(c.thirdLight!.z).toBeGreaterThan(-2.25);
       glows.begin(); lights.level = 1; lights.car(c, at, straight, 10, 0); expect(glows.count).toBe(4);
-      glows.begin(); lights.car(c, at, straight, 10, 1); expect(glows.count).toBe(5);
+      glows.begin(); lights.car(c, at, straight, 10, 1); expect(glows.count).toBe(7); // a bar of three small ones
     }
   });
 });

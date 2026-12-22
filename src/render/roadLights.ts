@@ -45,7 +45,7 @@ export class RoadLights {
     up.set(0, 1, 0).applyQuaternion(rot);
     ahead.set(0, 0, 1).applyQuaternion(rot);
     const l = s.lamps, half = s.length / 2;
-    const tail = 0.55 * on + 2.4 * brake;
+    const tail = 0.55 * on + 1.5 * brake;
     const both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
     for (let i = 0; i < n; i++) {
       const side = both ? (i === 0 ? 1 : -1) : 0;
@@ -54,11 +54,11 @@ export class RoadLights {
         glows.add(p.x, p.y, p.z, 0.62, 5.2 * on * strength, 4.9 * on * strength, 4.2 * on * strength, ahead.x, ahead.z);
       }
       p.copy(pos).addScaledVector(right, side * l.tailX).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
-      glows.add(p.x, p.y, p.z, 0.5 + 0.2 * brake, 2.2 * tail * strength, 0.09 * tail * strength, 0.05 * tail * strength, -ahead.x, -ahead.z);
+      glows.add(p.x, p.y, p.z, 0.46 + 0.08 * brake, 2.2 * tail * strength, 0.09 * tail * strength, 0.05 * tail * strength, -ahead.x, -ahead.z);
     }
     if (s.thirdLight && brake > 0 && both) {
       p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);
-      glows.add(p.x, p.y, p.z, 0.3, 3.4 * brake, 0.14 * brake, 0.08 * brake, -ahead.x, -ahead.z);
+      for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * 0.09, p.y + right.y * i * 0.09, p.z + right.z * i * 0.09, 0.09, 2.6 * brake, 0.1 * brake, 0.06 * brake, -ahead.x, -ahead.z);
     }
     if (far > POOL_RANGE) return;
     const fade = 1 - far / POOL_RANGE;

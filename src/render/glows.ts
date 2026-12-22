@@ -29,8 +29,10 @@ void main() {
 	vTint = tint.rgb * front * ( size / shown ) * ( size / shown ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
 	vAt = position.xy;
 	mv.xy += position.xy * shown;
-	mv.z += min( 0.5, far * 0.1 ); // out of the bodywork it sits on
-	gl_Position = far > 0.2 && front > 0.001 ? projectionMatrix * mv : vec4( 2.0, 2.0, 2.0, 1.0 );
+	// In front of the bodywork it sits on: only in depth, or it would slide off its lamp on the screen.
+	vec4 at = projectionMatrix * mv, nearer = projectionMatrix * vec4( mv.xy, mv.z + min( 0.5, far * 0.1 ), 1.0 );
+	at.z = nearer.z / nearer.w * at.w;
+	gl_Position = far > 0.2 && front > 0.001 ? at : vec4( 2.0, 2.0, 2.0, 1.0 );
 }`;
 const GLOW_FRAGMENT = /* glsl */`
 varying vec2 vAt;

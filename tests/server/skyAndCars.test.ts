@@ -69,13 +69,19 @@ describe('storage', () => {
     expect(h.player(1)?.car).toBe('sports');
   });
 
-  it('a room saved before protocol 6 loads, with a random sky and sedans', () => {
-    const h = new Harness(); const a = h.join(), b = h.join();
-    for (const s of [a, b]) h.send(s, { t: 'ready', ready: true });
-    const old = h.stored as unknown as { sky?: unknown; run: { sky?: unknown; cars?: unknown }; players: ({ car?: unknown } | null)[] };
-    delete old.sky; delete old.run.sky; delete old.run.cars; for (const p of old.players) if (p) delete p.car;
-    h.hibernate([]);
-    expect(h.room.snapshot()).toMatchObject({ sky: RANDOM, run: { sky: RANDOM } });
-    expect(h.room.snapshot()?.run?.cars.slice(0, 3)).toEqual(['sedan', 'sedan', null]);
+  it('a room saved before protocol 6 loads, with a random sky and sedans, in the lobby and in a run', () => {
+    for (const running of [false, true]) {
+      const h = new Harness(); const a = h.join(), b = h.join();
+      if (running) for (const s of [a, b]) h.send(s, { t: 'ready', ready: true }); // a start is saved at once
+      else { h.advance(SAVE_COALESCE_MS); h.send(a, { t: 'ping', t1: 0 }); }
+      const old = h.stored as unknown as { phase: string; sky?: unknown; run: { sky?: unknown; cars?: unknown } | null; players: ({ car?: unknown } | null)[] };
+      expect(old.phase).toBe(running ? 'running' : 'lobby');
+      delete old.sky; if (old.run) { delete old.run.sky; delete old.run.cars; } for (const p of old.players) if (p) delete p.car;
+      h.hibernate([]);
+      const room = h.room.snapshot();
+      expect(room?.sky).toEqual(RANDOM); expect(room?.players.map((p) => p.car)).toEqual(['sedan', 'sedan']);
+      if (running) { expect(room?.run?.sky).toEqual(RANDOM); expect(room?.run?.cars.slice(0, 3)).toEqual(['sedan', 'sedan', null]); }
+      else expect(room?.run).toBeNull();
+    }
   });
 });
