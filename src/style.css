@@ -209,7 +209,6 @@ body {
   font-size: 12px;
 }
 
-.menu-status,
 /* Eight players with their seats are taller than a laptop screen: the lobby scrolls, its buttons stay in reach. */
 .panel.lobby {
   box-sizing: border-box;
@@ -226,6 +225,7 @@ body {
   background: #101419;
 }
 
+.menu-status,
 .lobby-notice {
   margin: 12px 0 0;
   font-size: 13px;

@@ -17,6 +17,7 @@ class Driver {
   tick = 0;
   flags = 0;
   on = true;
+  standing = false;
   readonly rec = newCarStateRecord();
   constructor(readonly c: Client) {}
   runMs(): number {
@@ -32,7 +33,9 @@ class Driver {
     r.runMs = Math.round(this.runMs());
     r.flags = this.flags;
     r.playerId = 6; // (a wrong one: nobody may believe it)
-    r.px = 1; r.pz = z(r.runMs); r.vz = SPEED;
+    r.px = 1;
+    if (!this.standing) r.pz = z(r.runMs);
+    r.vz = this.standing ? 0 : SPEED;
     this.c.conn.sendCarState(r);
   }
 }
@@ -189,6 +192,41 @@ describe('positions over the links', () => {
     expect(MAX_FRAME_DEVIATION_M).toBeLessThan(1);
   });
 
+  it('a link that dies in the middle: the car keeps its speed until the room\'s copies come', async () => {
+    const [a] = await start(2);
+    await drive(4000);
+    expect(a.conn.relayAgeMs!(1)).toBeGreaterThan(1000);
+    const tracker = createRemoteCarTracker();
+    const pose = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, steer: 0, flags: 0, stale: false };
+    let seen = a.cars.length - 1, worst = 0;
+    const play = (ms: number) => drive(ms, () => {
+      tracker.fallbackAgeMs = a.conn.relayAgeMs!(1);
+      for (; seen < a.cars.length; seen++) tracker.push(a.cars[seen]);
+      const t = a.conn.clock.now() - a.conn.room!.run!.t0;
+      if (tracker.sample(t, pose)) worst = Math.max(worst, Math.abs(z(t) - pose.pz));
+    });
+    await play(1000);
+    expect(worst).toBeLessThan(0.5);
+    w.rtc.dead = w.rtc.blocked = w.rtc.silentClose = true;
+    await play(5000);
+    expect(worst).toBeLessThan(10); // 20 m if it slowed down after a quarter of a second
+  });
+
+  it('a driver who loses the room, not the links: friends see their car brake at once', async () => {
+    const [a, b] = await start(2);
+    await drive(3000);
+    w.sockets[1].ws.cut();
+    drivers[1].flags = CAR_FLAG.PAUSED; // (the game brakes)
+    a.cars.length = 0;
+    const sure = vi.spyOn(b.conn.mesh!, 'sendSure');
+    let late = 0;
+    await drive(1000, () => { late = Math.max(late, lateness(a, a.cars.at(-1)!)); });
+    expect(late).toBeLessThan(100);
+    expect(a.cars.length).toBeGreaterThan(15);
+    expect(a.cars.every((r) => (r.flags & CAR_FLAG.PAUSED) !== 0)).toBe(true);
+    expect(sure.mock.calls.length).toBeLessThanOrEqual(8); // the change goes the sure way, not every position
+  });
+
   it('a hidden tab: its PAUSED position reaches everybody, over the room and the links, although nothing repeats it', async () => {
     const [a] = await start(2);
     await drive(3000);
@@ -298,6 +336,10 @@ describe('a crash over the links', () => {
   it.each<[string, (d: Driver) => unknown]>([
     ['another run', (d) => ({ k: 'crash', run: 9, runMs: Math.round(d.runMs()), state: crashOf(d) })],
     ['a place far from the car', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()), state: crashOf(d, { pz: d.rec.pz + 40 }) })],
+    ['a place high above the car', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()), state: crashOf(d, { py: 100 }) })],
+    ['a speed the car never had', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()), state: crashOf(d, { vz: 150 }) })],
+    ['a motion after the impact faster than the car', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()), state: crashOf(d), after: { vx: 120, vy: 0, vz: 0, wy: 0 } })],
+    ['a spin after the impact no car can have', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()), state: crashOf(d), after: { vx: 0, vy: 0, vz: 5, wy: 40 } })],
     ['a time in the future', (d) => ({ k: 'crash', run: 1, runMs: Math.round(d.runMs()) + 5000, state: crashOf(d) })],
     ['a time long ago', (d) => ({ k: 'crash', run: 1, runMs: 0, state: crashOf(d) })],
     ['a run time that is no whole number', (d) => ({ k: 'crash', run: 1, runMs: 5000.5, state: crashOf(d) })],
@@ -321,6 +363,18 @@ describe('a crash over the links', () => {
     await w.advance(50);
     expect(a.crashes.map((c) => c.car)).toEqual([1]);
     expect(Object.keys(a.crashes[0].state)).not.toContain('car');
+  });
+
+  it('a car that stood still and was thrown forward by a bus: taken, the room allows that too', async () => {
+    const [a, b] = await run();
+    const d = drivers[1];
+    for (let i = 0; i < 20; i++) { d.standing = true; for (const x of drivers) x.send(); await w.advance(50); }
+    const state = crashOf(d, { vz: 0 }), after = { vx: 0, vy: 0, vz: 27, wy: 0.5 };
+    b.conn.sendControl({ t: 'crash', runMs: Math.round(d.runMs()), state, after });
+    await w.advance(20);
+    expect(a.crashes).toMatchObject([{ car: 1, after }]);
+    await w.advance(1300);
+    expect(roomCrashes(a)[0]).toMatchObject({ after }); // the room leaves it as it is
   });
 
   it('from somebody who is out: ignored', async () => {

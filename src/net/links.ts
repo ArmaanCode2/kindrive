@@ -35,11 +35,18 @@ const STABLE_MS = 15_000;
 /** Candidates found within this long go into one message. */
 export const CANDIDATE_BATCH_MS = 100;
 /** Remote candidates kept for a connection that has no remote description yet. */
-const MAX_WAITING_CANDIDATES = 32;
+const MAX_CANDIDATES = 32;
 /** 20 positions, 10 heads, 4 heartbeats and answers a second, with room for a burst after a stall. */
 export const MAX_LINK_MESSAGES = 120;
 /** More than this in one second is no accident: closed, and that page is not connected to again. */
 export const FLOOD_MESSAGES = 2000;
+/** No message of ours comes near this size: a bigger one closes the link for good too. */
+const MAX_MESSAGE_BYTES = 2048;
+/** So many `events` messages a second count apart from the positions: after a hang, those pile up in front of them. */
+const SURE_MESSAGES = 10;
+/** Tries with whoever is in a slot, their offers included: this many at once, then one per TRY_REFILL_MS. */
+const TRY_BURST = 5;
+const TRY_REFILL_MS = 5000;
 /** Longest `events` text accepted. */
 export const MAX_LINK_TEXT = 1024;
 /** Positions are dropped rather than queued once this much waits in a channel. */
@@ -91,6 +98,8 @@ class Peer {
   /** Their answer is being applied: another one for this try is ignored. */
   answered = false;
   readonly waiting: SignalCandidate[] = [];
+  /** Candidates of theirs taken in this try. */
+  taken = 0;
   readonly found: SignalCandidate[] = [];
   batch: unknown = null;
   heardAt = Number.NEGATIVE_INFINITY;
@@ -104,6 +113,7 @@ class Peer {
   // Messages in the current second.
   winStart = Number.NEGATIVE_INFINITY;
   winCount = 0;
+  winSure = 0;
 
   constructor(readonly slot: number, readonly link: number, readonly offers: boolean) {}
 }
@@ -116,6 +126,9 @@ export class LinkMesh {
   private timer: unknown = null;
   /** Number of our latest offer, to anybody: grows for the life of this page's link id, so a newer one is always higher. */
   private offers = 0;
+  /** Per slot, whoever sits in it: tries left, and when that was worked out. */
+  private readonly tries = new Float64Array(MAX_PLAYERS).fill(TRY_BURST);
+  private readonly triesAt = new Float64Array(MAX_PLAYERS);
   private readonly pingView = new DataView(new ArrayBuffer(LINK_PING_BYTES));
   private readonly pongView = new DataView(new ArrayBuffer(LINK_PONG_BYTES));
 
@@ -168,13 +181,15 @@ export class LinkMesh {
     const p = this.peers[from];
     if (this.closed || !p || p.link !== link || p.phase === 'blocked') return;
     if (d.k === 'offer') {
-      if (!p.offers && d.n > p.n && dataOnly(d.sdp)) void this.answer(p, d.n, d.sdp);
+      if (!p.offers && d.n > p.n && dataOnly(d.sdp) && this.mayTry(from)) void this.answer(p, d.n, d.sdp);
     } else if (d.k === 'answer') {
       if (p.offers && d.n === p.n && p.phase === 'connecting' && !p.answered && dataOnly(d.sdp)) void this.accept(p, d.sdp);
     } else if (d.k === 'ice' && d.n === p.n && p.phase === 'connecting') {
       for (const c of d.c) {
+        if (p.taken >= MAX_CANDIDATES) return;
+        p.taken++;
         if (p.remoteSet) this.addCandidate(p, c);
-        else if (p.waiting.length < MAX_WAITING_CANDIDATES) p.waiting.push(c);
+        else p.waiting.push(c);
       }
     }
   }
@@ -253,6 +268,19 @@ export class LinkMesh {
   }
 
   // ------------------------------------------------------------- one try
+
+  /**
+   * Every try costs a connection and some of our introductions (the room limits those). So neither a flood of offers
+   * nor somebody who keeps coming back as a new page may start as many as they like.
+   */
+  private mayTry(slot: number): boolean {
+    const now = this.o.localNow();
+    this.tries[slot] = Math.min(TRY_BURST, this.tries[slot] + (now - this.triesAt[slot]) / TRY_REFILL_MS);
+    this.triesAt[slot] = now;
+    if (this.tries[slot] < 1) return false;
+    this.tries[slot]--;
+    return true;
+  }
 
   private async offer(p: Peer): Promise<void> {
     const pc = this.begin(p, ++this.offers);
@@ -386,7 +414,7 @@ export class LinkMesh {
     p.pc = p.state = p.events = null;
     p.phase = 'idle';
     p.remoteSet = p.answered = false;
-    p.waiting.length = p.found.length = 0;
+    p.waiting.length = p.found.length = p.taken = 0;
     if (p.batch !== null) this.o.timers.clear(p.batch);
     p.batch = null;
     p.heardAt = p.hearsUsAt = Number.NEGATIVE_INFINITY;
@@ -428,7 +456,7 @@ export class LinkMesh {
   private retry(): void {
     if (!this.roomOpen || this.closed) return;
     const now = this.o.localNow();
-    for (const p of this.peers) if (p && p.offers && p.present && p.phase === 'idle' && now >= p.retryAt) void this.offer(p);
+    for (const p of this.peers) if (p && p.offers && p.present && p.phase === 'idle' && now >= p.retryAt && this.mayTry(p.slot)) void this.offer(p);
   }
 
   // ------------------------------------------------------------- messages
@@ -461,26 +489,27 @@ export class LinkMesh {
     if (p.state) this.send(p.state, v.buffer as ArrayBuffer);
   }
 
-  /** False beyond the message rate. Closes for good on a flood. */
-  private take(p: Peer): boolean {
+  /** False beyond the message rate. Closes for good on a flood or a huge message. */
+  private take(p: Peer, data: unknown, sure: boolean): boolean {
     const now = this.o.localNow();
     if (now - p.winStart >= 1000) {
       p.winStart = now;
-      p.winCount = 0;
+      p.winCount = p.winSure = 0;
     }
-    if (++p.winCount > FLOOD_MESSAGES) {
+    if (sure) p.winSure++;
+    if (++p.winCount > FLOOD_MESSAGES || size(data) > MAX_MESSAGE_BYTES) {
       this.drop(p);
       p.phase = 'blocked';
       this.o.events.onChange(p.slot);
       return false;
     }
-    if (p.winCount > MAX_LINK_MESSAGES) return false;
+    if (p.winCount > MAX_LINK_MESSAGES && !(sure && p.winSure <= SURE_MESSAGES)) return false;
     p.heardAt = now;
     return true;
   }
 
   private stateMessage(p: Peer, data: unknown): void {
-    if (!this.take(p)) return;
+    if (!this.take(p, data, false)) return;
     const view = binary(data);
     if (!view || view.byteLength < 1) return;
     const type = view.getUint8(0);
@@ -518,7 +547,7 @@ export class LinkMesh {
   }
 
   private eventsMessage(p: Peer, data: unknown): void {
-    if (!this.take(p)) return;
+    if (!this.take(p, data, true)) return;
     if (typeof data !== 'string') {
       const view = binary(data);
       if (view && view.byteLength > 0) this.o.events.onState(p.slot, view);
@@ -537,6 +566,11 @@ function best(p: Peer): number {
 function dataOnly(sdp: string): boolean {
   const media = sdp.match(/^m=.*/gm);
   return media !== null && media.length === 1 && media[0].startsWith('m=application ');
+}
+
+function size(data: unknown): number {
+  if (typeof data === 'string') return data.length;
+  return data instanceof ArrayBuffer || ArrayBuffer.isView(data) ? data.byteLength : 0;
 }
 
 function binary(data: unknown): DataView | null {

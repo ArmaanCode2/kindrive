@@ -29,10 +29,10 @@ export function encodeHeadState(rec: HeadStateRecord, view: DataView): void {
  * The server relays the angle bytes as they came, so -128 is clamped to -127 to stay in
  * [-PI, PI] and [-PI/2, PI/2].
  */
-export function decodeHeadState(view: DataView, out: HeadStateRecord): boolean {
-  if (view.byteLength !== HEAD_STATE_BYTES || view.getUint8(0) !== HEAD_STATE_TYPE) return false;
-  out.playerId = view.getUint8(1);
-  out.yaw = clampI8(view.getInt8(2)) / YAW_SCALE;
-  out.pitch = clampI8(view.getInt8(3)) / PITCH_SCALE;
+export function decodeHeadState(view: DataView, out: HeadStateRecord, at = 0): boolean {
+  if (view.byteLength - at !== HEAD_STATE_BYTES || view.getUint8(at) !== HEAD_STATE_TYPE) return false;
+  out.playerId = view.getUint8(at + 1);
+  out.yaw = clampI8(view.getInt8(at + 2)) / YAW_SCALE;
+  out.pitch = clampI8(view.getInt8(at + 3)) / PITCH_SCALE;
   return true;
 }

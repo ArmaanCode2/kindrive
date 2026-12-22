@@ -3,12 +3,12 @@
 // never comes (then it is taken back). Whichever copy is first, every client plays the same crash once.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ejectSeed } from '../../src/game/eject';
-import { CRASH_CONFIRM_MS, MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
+import { CRASH_CONFIRM_MAX_MS, CRASH_CONFIRM_MS, MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
 import type { CrashEventRecord } from '../../src/game/runEvents';
 import { createSnapshot } from '../../src/game/snapshot';
 import type { CarStateRecord, ConnectionState, DirectCrash, RoomConnection, RoomConnectionOptions, SessionClock } from '../../src/net/contracts';
 import { newCarStateRecord } from '../../src/net/index';
-import { BUILD_ID, type CrashReport, type PlayerInfo, type RoomSnapshot, type ServerMessage } from '../../src/net/protocol';
+import { BUILD_ID, DRIVER_GRACE_MS, type CrashReport, type PlayerInfo, type RoomSnapshot, type ServerMessage } from '../../src/net/protocol';
 
 const T0 = 1_000_000;
 let serverNow = 0, localNow = 0;
@@ -22,7 +22,8 @@ class FakeConnection implements RoomConnection {
   connect(): void {}
   close(): void {}
   sendControl(): void {}
-  sendCarState(): void {}
+  sendCarState(r: CarStateRecord): void { this.sent.push({ ...r }); }
+  readonly sent: CarStateRecord[] = [];
   sendHeadState(): void {}
   setState(s: ConnectionState): void { this.state = s; this.opts.events.onStateChange(s); }
   message(msg: ServerMessage): void { this.opts.events.onMessage(msg); }
@@ -169,6 +170,35 @@ describe('a crash that arrives directly', () => {
     expect(play()).toHaveLength(1);
   });
 
+  it('a driver who goes in and out of pause does not keep a crash alive that the room never confirms', () => {
+    join([player(0), player(1)], 1);
+    conn.direct(direct());
+    play();
+    let at = 0;
+    for (let t = 0; t < CRASH_CONFIRM_MAX_MS + 1000 && !at; t += 500) {
+      if (t % 5000 === 0) conn.message({ t: 'room', room: running([player(0, { status: t % 10_000 === 0 ? 'paused' : 'driving' }), player(1)]) });
+      frame(500);
+      if (undone().length > 0) at = t;
+    }
+    expect(at).toBeGreaterThan(CRASH_CONFIRM_MS);
+    expect(DRIVER_GRACE_MS).toBeLessThan(CRASH_CONFIRM_MAX_MS);
+  });
+
+  it('back after a lost connection: the player list says "out" before the room\'s other version comes, and that version counts', () => {
+    join([player(0), player(1)], 1);
+    conn.direct(direct());
+    play();
+    conn.setState('reconnecting');
+    frame(1000);
+    conn.setState('open');
+    conn.message({ t: 'welcome', you: 1, room: running([player(0, { status: 'out' }), player(1)]), now: serverNow });
+    frame();
+    conn.message(roomCopy(9900, [0], [0], { seed: ejectSeed(501, 0, 9900) }));
+    frame();
+    expect(undone()).toEqual([0]);
+    expect(play()).toMatchObject([{ runMs: 9900, again: true }]);
+  });
+
   it('waits longer while that driver\'s or our own connection to the room is down', () => {
     join([player(0), player(1)], 1);
     conn.direct(direct());
@@ -225,5 +255,25 @@ describe('a crash that arrives directly', () => {
     for (let i = 0; i < 60; i++) frame(16);
     expect(session.watchedCar).toBe(0);
     expect(session.playbackMs).toBeGreaterThan(10_500);
+  });
+});
+
+describe('the room connection is lost, the links are not', () => {
+  it('our positions go on: the connection has other ways to send them', () => {
+    join([player(0), player(1)], 1);
+    for (let i = 0; i < 20; i++) frame();
+    conn.setState('reconnecting');
+    conn.sent.length = 0;
+    for (let i = 0; i < 60; i++) frame();
+    expect(conn.sent.length).toBeGreaterThan(15);
+  });
+
+  it('how late positions come through the room is passed on to the car\'s tracker', () => {
+    join([player(0), player(1)], 1);
+    (conn as unknown as { relayAgeMs: (slot: number) => number }).relayAgeMs = (slot) => (slot === 0 ? 900 : 0);
+    let z = 0;
+    for (let i = 0; i < 40; i++) { frame(50); conn.opts.events.onCarState(pos(serverNow - T0 - 20)); }
+    for (let i = 0; i < 16; i++) { frame(50); z = session.remotes[0].pose.pz; }
+    expect(Math.abs(z - (20 + (serverNow - T0) / 40))).toBeLessThan(1); // 800 ms on: still at full speed
   });
 });

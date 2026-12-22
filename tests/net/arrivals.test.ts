@@ -53,11 +53,17 @@ describe('ArrivalFilter: one stream from direct frames and the room\'s copies', 
     expect(f.accept(1, 3, 50, 0, 1)).toBe(true);
   });
 
+  it('late copies are no new start, also when the way through the room takes 4 s', () => {
+    const f = new ArrivalFilter();
+    f.accept(0, 5000, 80_000, 0, 0);
+    for (let i = 0; i < 80; i++) expect(f.accept(0, 4760 + 3 * i, 76_000 + 50 * i, 0, i * 50)).toBe(false);
+  });
+
   it('a stream that did start over without a word is picked up again after a while', () => {
     const f = new ArrivalFilter();
     f.accept(0, 5000, 80_000, 0, 0);
     let first = -1;
-    for (let i = 0; i < 100 && first < 0; i++) if (f.accept(0, 10 + i, i * 50, 0, i * 50)) first = i;
+    for (let i = 0; i < 1000 && first < 0; i++) if (f.accept(0, 10 + i, i * 50, 0, i * 50)) first = i;
     expect(first * 50).toBeGreaterThanOrEqual(STUCK_MS);
     expect(first).toBeGreaterThanOrEqual(STUCK_FRAMES - 1);
     expect(first * 50).toBeLessThan(STUCK_MS + 200);

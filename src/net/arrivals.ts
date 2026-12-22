@@ -7,8 +7,11 @@
 // run starts a new stream (reset). Nothing here allocates after construction.
 import { CAR_FLAG, MAX_PLAYERS } from './protocol';
 
-/** Nothing accepted for this long, and this many older frames in a row: the stream did start over after all. */
-export const STUCK_MS = 3000;
+/**
+ * Nothing accepted for this long, and this many older frames in a row: the stream did start over after all. Far
+ * longer than any way through the room takes: when a link dies, everything on its way there is older too.
+ */
+export const STUCK_MS = 30_000;
 export const STUCK_FRAMES = 5;
 
 export class ArrivalFilter {

@@ -1,7 +1,8 @@
 // Remote car tracking for drivers: draw every other player's car at the present run time.
 //
 // - Extrapolate the newest sample with its linear and angular velocity: at full speed for the first
-//   250 ms of its age (or up to the age it arrived at, at most 1 s, on a high-latency link), then
+//   250 ms of its age (or up to the age it arrived at, or the next one will if the direct link just
+//   died (fallbackAgeMs), at most 1 s), then
 //   gliding (both velocities decaying with a 400 ms time constant), so a car whose samples stop
 //   coasts to a halt over about a second instead of stopping dead. Past 250 ms of age the pose is
 //   reported stale ("connection lost", drawn faded). A PAUSED sample (the sender is braking to a
@@ -68,6 +69,7 @@ const NOW = 0, DT = 1, AGE = 2, LAST = 3, VK = 4, SILENCE = 5, SPEED = 6, FULL =
 const SCALARS = 8;
 
 class Tracker implements RemoteCarTracker {
+  fallbackAgeMs = 0;
   /** Newest sample pushed. */
   private readonly pending = new Float64Array(FIELDS);
   private pendingFlags = 0;
@@ -175,7 +177,7 @@ class Tracker implements RemoteCarTracker {
       for (let i = 0; i < FIELDS; i++) this.basis[i] = this.pending[i];
       const bv = this.basis;
       this.scalars[SPEED] = Math.sqrt(bv[VX] * bv[VX] + bv[VY] * bv[VY] + bv[VZ] * bv[VZ]);
-      const arrivedAge = nowRunMs - bv[RUN];
+      const arrivedAge = Math.max(nowRunMs - bv[RUN], this.fallbackAgeMs);
       this.scalars[FULL] = arrivedAge < MAX_EXTRAPOLATION_MS ? MAX_EXTRAPOLATION_MS
         : arrivedAge > MAX_FULL_SPEED_AGE_MS ? MAX_FULL_SPEED_AGE_MS : arrivedAge;
       this.basisFlags = this.pendingFlags;

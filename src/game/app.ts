@@ -93,6 +93,7 @@ export class App {
     });
     game.onSoloPause = (paused) => this.pausePanel.setOpen(paused);
     game.onCrashMenu = () => this.openCrashMenu();
+    game.onRideUndone = () => { if (this.runMenu.isCrashMenu) this.runMenu.close(false); };
     game.onSoloResult = (result) => {
       if (result) this.results.showSolo(result, game.speedUnits);
       else if (this.results.mode === 'solo') this.results.hide();

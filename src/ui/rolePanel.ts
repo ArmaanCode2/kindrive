@@ -112,6 +112,11 @@ export class RolePanel {
     this.onClose(byPlayer);
   }
 
+  /** Open with the crash wording. */
+  get isCrashMenu(): boolean {
+    return this.openNow && this.crash !== null;
+  }
+
   /** P4: crash wording ("You crashed") until the menu closes; null for the ordinary run menu. */
   setCrashed(kind: CrashKind): void {
     if (kind === this.crash) return;

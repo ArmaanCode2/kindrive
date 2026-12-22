@@ -673,7 +673,13 @@ Each phase ships something people can play. Effort assumes one person working pa
   - A crashed player can never drive again that run.
   - The last crash brings up results on every client.
 
-### P5: Direct connections between players (3-4 weeks)
+### P5: Direct connections between players (3-4 weeks) - DONE, friends test open
+**Status (2026-12-22):** built in 9 steps (temp/handoff-phase-5.md), reviewed once (12 findings, none critical: 11 fixed, one half documented as a known limit); 1730 tests. Protocol version 5. No TURN, no Mumbai relay, no new package for players (`werift` only for the bots).
+- Passed on this PC: 3 Brave windows direct 0.06 s after joining, 5 positions a second to the room while everybody is direct and 20 when not; a friend sees a crash after 34 ms with the room 1 s behind, played once, same ragdolls; 7 bots with real WebRTC and 1-3% loss (21 of 21 pairs direct, largest jump 0.64 m at 15 fps, 0.24 m at 60 fps); the same bots without links; network code 0.07 ms a frame on average with 7 peers, p99 0.72 ms.
+- Relayed pair on the live site from India: 145 ms one way in this test (the room ran in Europe). The 1.2 s of section 6.7 did not show up that evening.
+- Clocks: at most 18 ms apart some seconds into a run, so no correction was built. Right after joining they can be 100 ms apart.
+- Not verified: 8 players across 3 networks, the delay p95 between two players in India, the real share of relayed pairs (each needs the friends; the browser console prints all three), Firefox and Safari, 1 ms per frame on the floor laptop.
+- Found on the way: with many drivers the lobby was taller than a small screen and "I'm ready" out of reach; it scrolls now.
 **Why:** from India, every car update now goes through Cloudflare's Paris data center and arrives about 1.2 s late (section 6.7). Sent straight from browser to browser, it should arrive in tens of milliseconds between friends in India (estimate, to be measured here).
 
 **Scope:**

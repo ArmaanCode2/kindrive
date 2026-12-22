@@ -226,6 +226,7 @@ class CountingConnection implements RoomConnection {
   }
 
   linkInfo(slot: number): LinkInfo | null { return this.inner.linkInfo?.(slot) ?? null; }
+  relayAgeMs(slot: number): number { return this.inner.relayAgeMs?.(slot) ?? 0; }
 }
 
 /** Lane (0..lanes-1, our side) whose centre is nearest to world (x, z). */

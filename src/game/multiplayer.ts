@@ -140,6 +140,8 @@ export const CRASH_RESEND_MS = 1000;
  * driving. The crashing page repeats its report every second; the way through the room can take 3 s.
  */
 export const CRASH_CONFIRM_MS = 8000;
+/** And in any case this long after, whatever that driver's connection does (longer than the room waits for a lost driver). */
+export const CRASH_CONFIRM_MAX_MS = 25_000;
 /** sessionStorage key prefix (plus the room code) of our crash in the current run. */
 export const CRASH_STORE_PREFIX = 'kindrive.crash.';
 
@@ -277,7 +279,7 @@ export class MultiplayerSession {
   /** Per slot: run time of that car's crash this run (NaN: none). Viewers draw the car until then. */
   private readonly crashAt: number[] = [];
   /** Crashes heard directly and not yet from the room, per car: the event we made of it, and since when. */
-  private readonly provisional: ({ msg: CrashMessage; since: number } | null)[] = new Array<null>(MAX_PLAYERS).fill(null);
+  private readonly provisional: ({ msg: CrashMessage; at: number; since: number } | null)[] = new Array<null>(MAX_PLAYERS).fill(null);
   /** Cars whose crash, as far as it has played, is to be taken back (the game's crash code empties this). */
   readonly undone: number[] = [];
   /** Traffic cars claimed in this run, as far as we know. */
@@ -723,7 +725,8 @@ export class MultiplayerSession {
       const host = this.opts.host;
       const runMs = this.runMs();
       if (runMs >= 0) host.syncRunTime(runMs / 1000);
-      if (conn.state === 'open' && this.schedule.due(now)) {
+      // Also while the room is away: the links to the others may stand (the connection knows), and they see us brake.
+      if (this.schedule.due(now)) {
         fillCarState(host.snapshot, this.state.you, this.record);
         conn.sendCarState(this.record);
       }
@@ -969,7 +972,8 @@ export class MultiplayerSession {
       t: 'event', kind: 'crash', car: c.car, at: run.t0 + c.runMs, runMs: c.runMs, state: pickCrashReport(c.state), ...motion(c.after),
       seed: ejectSeed(run.seed, c.car, c.runMs), occupants, seats,
     };
-    if (this.queueCrash(msg)) this.provisional[c.car] = { msg, since: this.localNow() };
+    const now = this.localNow();
+    if (this.queueCrash(msg)) this.provisional[c.car] = { msg, at: now, since: now };
   }
 
   /** Forget the crash of `car` as we have it. True if it had played already (then the game takes it back). */
@@ -986,11 +990,14 @@ export class MultiplayerSession {
       const heard = this.provisional[car];
       if (!heard) continue;
       const status = findPlayer(this.state.room, car)?.status;
-      if (this.conn?.state !== 'open' || status === 'paused') {
-        heard.since = now; // somebody's connection to the room is down: its word is still to come
-      } else if (status !== 'driving') {
-        this.provisional[car] = null; // out in the room's eyes too: what we saw stays
-      } else if (now - heard.since >= CRASH_CONFIRM_MS) {
+      if (this.conn?.state !== 'open') {
+        heard.at = heard.since = now; // our connection to the room is down: its word is still to come
+        continue;
+      }
+      if (status === 'paused') heard.since = now; // theirs may be
+      // (out in the room's eyes too: what we saw stays, unless the room's own version, still on its way, differs)
+      else if (status !== 'driving') continue;
+      if (now - heard.since >= CRASH_CONFIRM_MS || now - heard.at >= CRASH_CONFIRM_MAX_MS) {
         this.provisional[car] = null;
         this.takeBack(car);
       }
@@ -1032,6 +1039,7 @@ export class MultiplayerSession {
     if (!acceptSample(rec.runMs, present)) return; // a late frame from the previous run
     let tracker = this.trackers[id];
     if (!tracker) tracker = this.trackers[id] = (this.opts.createTracker ?? createRemoteCarTracker)();
+    tracker.fallbackAgeMs = conn.relayAgeMs?.(id) ?? 0;
     tracker.push(rec);
     const playback = this.playback;
     if (playback) {

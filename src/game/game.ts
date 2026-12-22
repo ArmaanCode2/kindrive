@@ -133,6 +133,8 @@ export class Game {
   readonly crash: CrashDirector;
   /** The crash menu is due (multiplayer): App opens the run menu with the crash wording. */
   onCrashMenu: (kind: 'driver' | 'rider') => void = () => {};
+  /** The crash of the car we ride in did not count after all: a crash menu that is open has to go. */
+  onRideUndone: () => void = () => {};
   /** Solo: show your result after your crash (null: hide it again). */
   onSoloResult: (result: RunResult | null) => void = () => {};
   /** Solo: the pause panel opens or closes (Esc, or a restart while paused). */
@@ -267,6 +269,7 @@ export class Game {
       ownCrash: (crash, seed) => this.onOwnCrash(crash, seed),
       remoteCrash: (car, state, seed) => this.onRemoteCrash(car, state, seed),
       ragdollOf: (id, playerId) => this.ragdolls.assign(id, playerId, slotColor(playerId)),
+      rideUndone: () => this.onRideUndone(),
     });
     this.dctx = {
       solo: true, you: 0, runSeed: 0, runActive: false, ownSeats: this.ownSeats, ownOccupants: this.ownOccupants,

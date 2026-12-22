@@ -320,7 +320,7 @@ describe('MultiplayerSession: own car state', () => {
     expect(conn.carStates[0].flags & CAR_FLAG.HANDBRAKE).toBeTruthy();
   });
 
-  it('sends nothing while not driving (lobby, out) or while the connection is down', () => {
+  it('sends nothing while not driving (lobby, out); with the room connection down only that we are paused (P5: over the links)', () => {
     session.connect();
     conn.setState('open');
     conn.message({ t: 'welcome', you: 1, room: lobbyRoom(), now: 0 });
@@ -329,8 +329,10 @@ describe('MultiplayerSession: own car state', () => {
     conn.message({ t: 'room', room: runRoom(1, serverNow + 3000) });
     conn.setState('reconnecting');
     frame();
-    expect(conn.carStates).toHaveLength(0);
+    expect(conn.carStates.length).toBeGreaterThan(0);
+    expect(conn.carStates.every((r) => (r.flags & CAR_FLAG.PAUSED) !== 0)).toBe(true);
     conn.setState('open');
+    conn.carStates.length = 0;
     conn.message({ t: 'room', room: runRoom(1, serverNow - 20_000, ['driving', 'out']) });
     localNow += 100;
     frame();

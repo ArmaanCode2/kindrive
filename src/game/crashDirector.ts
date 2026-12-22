@@ -36,6 +36,8 @@ export interface CrashFeedback {
   remoteCrash(car: number, state: CrashReport, seed: number): void;
   /** Ragdoll `id` is player `playerId`'s body (its colours). */
   ragdollOf(id: number, playerId: number): void;
+  /** The crash that threw us out of the car we rode in is taken back (P5): we sit in it again. */
+  rideUndone?(): void;
 }
 
 /** Per-frame facts from the game. Keep one object and update it (no allocation per frame). */
@@ -227,6 +229,7 @@ export class CrashDirector {
     this.wrecks.cancelPlayer(car);
     if (this.flow.source !== 'ride' || this.flow.car !== car) return;
     this.flow.cancel();
+    this.feedback.rideUndone?.();
     this.follow(-1);
   }
 

@@ -52,8 +52,14 @@ const LINK_FRESH_MS = 2500;
 /** Heads repeat every 2 s when still: the room's copies of a head are old news while direct ones come. */
 const HEAD_FRESH_MS = 2500;
 const ROOM_AT_ONCE = CAR_FLAG.PAUSED | CAR_FLAG.GHOST;
-/** A crash told directly must have happened near where we last saw that car, and about now (the room checks alike). */
+/** A crash told directly must have happened near where we last saw that car, about as fast, and about now (the room checks alike). */
 const CRASH_NEAR_M = 30;
+const CRASH_SPEED_MARGIN = 25;
+/** After the impact it may also move as fast as what hit it (traffic, m/s), and spin no faster than this (rad/s). */
+const TRAFFIC_TOP_SPEED = 40;
+const CRASH_SPIN_MAX = 15;
+/** The car's speed that counts for this: its highest over about the last half second (hitting something slows it). */
+const TOP_SPEED_MS = 500;
 const CRASH_AHEAD_MS = 2000;
 const CRASH_LATE_MS = 10_000;
 
@@ -107,8 +113,13 @@ class MeshConnection implements RoomConnection {
   /** Per slot: what we last told them about hearing them. */
   private readonly toldHears = new Uint8Array(MAX_PLAYERS);
   private runId = -1;
-  /** Per slot: where that car was last (world x, z; NaN: no position this run), and whether its crash was told directly. */
+  /** Per slot: where that car was last (world coordinates; NaN: no position this run), how fast, and whether its crash was told directly. */
   private readonly lastX = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+  private readonly lastY = new Float64Array(MAX_PLAYERS);
+  private readonly topSpeed = new Float64Array(MAX_PLAYERS);
+  private readonly topSpeedAt = new Float64Array(MAX_PLAYERS);
+  /** Per slot: age of the room's latest copy of a position as it came, ms (0: none yet). */
+  private readonly relayAge = new Float64Array(MAX_PLAYERS);
   private readonly lastZ = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly crashTold = new Uint8Array(MAX_PLAYERS);
   // Round trips through the room, per slot: number and time of the last echo sent (NaN: answered), the result.
@@ -210,9 +221,9 @@ class MeshConnection implements RoomConnection {
 
   private toRoom(rec: CarStateRecord, now: number): void {
     this.hasHeld = false;
+    this.roomFlags = rec.flags; // (also with the room away: the links go on, and only a change goes the sure way)
     if (this.room_.state !== 'open') return;
     this.roomAt = now;
-    this.roomFlags = rec.flags;
     this.room_.sendCarState(rec);
   }
 
@@ -274,7 +285,7 @@ class MeshConnection implements RoomConnection {
       if (view.byteLength !== LINK_CAR_BYTES || view.getUint16(4, true) !== (run.runId & 0xffff)) return;
       if (p.status !== 'driving' && p.status !== 'paused') return;
       const rec = this.rec;
-      if (!decodeCarState(new DataView(view.buffer, view.byteOffset + LINK_CAR_AT, CAR_STATE_BYTES), rec)) return;
+      if (!decodeCarState(view, rec, LINK_CAR_AT)) return;
       rec.playerId = slot;
       this.delays.seq(slot, view.getUint16(2, true));
       this.directCarAt[slot] = now;
@@ -285,7 +296,7 @@ class MeshConnection implements RoomConnection {
       if (p.status !== 'driving' && p.status !== 'paused' && p.status !== 'riding') return;
       const seq = view.getUint16(2, true);
       if (now - this.directHeadAt[slot] < HEAD_FRESH_MS && !seqAfter(seq, this.directHeadSeq[slot])) return; // overtaken
-      if (!decodeHeadState(new DataView(view.buffer, view.byteOffset + LINK_HEAD_AT, HEAD_STATE_BYTES), this.headRec)) return;
+      if (!decodeHeadState(view, this.headRec, LINK_HEAD_AT)) return;
       this.headRec.playerId = slot;
       this.directHeadAt[slot] = now;
       this.directHeadSeq[slot] = seq;
@@ -310,7 +321,11 @@ class MeshConnection implements RoomConnection {
     if (after !== undefined && !isBodyMotion(after)) return;
     const present = this.clock.now() - run.t0;
     if (!this.clock.synced || runMs > present + CRASH_AHEAD_MS || runMs < present - CRASH_LATE_MS) return;
-    if (!(Math.hypot(state.px - this.lastX[slot], state.pz - this.lastZ[slot]) <= CRASH_NEAR_M)) return;
+    if (!(Math.hypot(state.px - this.lastX[slot], state.pz - this.lastZ[slot]) <= CRASH_NEAR_M && Math.abs(state.py - this.lastY[slot]) <= CRASH_NEAR_M)) return;
+    const top = this.topSpeed[slot];
+    if (Math.hypot(state.vx, state.vy, state.vz) > top + CRASH_SPEED_MARGIN) return;
+    if (after !== undefined && (Math.hypot(after.vx, after.vz) > Math.max(TRAFFIC_TOP_SPEED, top) + CRASH_SPEED_MARGIN
+      || Math.abs(after.vy) > CRASH_SPEED_MARGIN || Math.abs(after.wy) > CRASH_SPIN_MAX)) return;
     this.crashTold[slot] = 1;
     this.ev.onDirectCrash?.({ car: slot, runMs, state: pickCrashReport(state), ...(after === undefined ? {} : { after: pickBodyMotion(after) }) });
   }
@@ -321,13 +336,23 @@ class MeshConnection implements RoomConnection {
     const run = this.room_.room?.run;
     // A page without a link id sends through the room only: its frames are in order as they come.
     if (slot === this.room_.you || !run || slot >= MAX_PLAYERS || this.player(slot)?.link === undefined) this.ev.onCarState(rec);
-    else this.arrived(rec, run, this.localNow(), false);
+    else {
+      const age = this.clock.now() - run.t0 - rec.runMs;
+      if (this.clock.synced && rec.runMs > 0 && age >= 0) this.relayAge[slot] = age;
+      this.arrived(rec, run, this.localNow(), false);
+    }
   }
 
   private arrived(rec: CarStateRecord, run: RunInfo, now: number, direct: boolean): void {
     if (!this.arrivals.accept(rec.playerId, rec.tick, rec.runMs, rec.flags, now)) return;
     this.lastX[rec.playerId] = rec.px;
+    this.lastY[rec.playerId] = rec.py;
     this.lastZ[rec.playerId] = rec.pz;
+    const speed = Math.sqrt(rec.vx * rec.vx + rec.vy * rec.vy + rec.vz * rec.vz);
+    if (speed >= this.topSpeed[rec.playerId] || now - this.topSpeedAt[rec.playerId] > TOP_SPEED_MS) {
+      this.topSpeed[rec.playerId] = speed;
+      this.topSpeedAt[rec.playerId] = now;
+    }
     if (this.clock.synced && rec.runMs > 0) this.delays.add(rec.playerId, this.clock.now() - run.t0 - rec.runMs, direct);
     this.ev.onCarState(rec);
   }
@@ -349,6 +374,7 @@ class MeshConnection implements RoomConnection {
       this.runId = runId;
       this.arrivals.resetAll();
       this.lastX.fill(Number.NaN);
+      this.topSpeed.fill(0);
       this.crashTold.fill(0);
       this.delays.reset();
       this.directCarAt.fill(Number.NEGATIVE_INFINITY);
@@ -362,6 +388,7 @@ class MeshConnection implements RoomConnection {
       this.page[slot] = link;
       this.arrivals.reset(slot);
       this.lastX[slot] = Number.NaN;
+      this.topSpeed[slot] = this.relayAge[slot] = 0;
       this.directCarAt[slot] = this.directHeadAt[slot] = Number.NEGATIVE_INFINITY;
     }
   }
@@ -398,6 +425,10 @@ class MeshConnection implements RoomConnection {
     if (phase === 'open') return { path: 'direct', delayMs: this.mesh!.rttMs(slot) / 2 };
     if ((phase === 'idle' || phase === 'connecting') && this.mesh!.failures(slot) === 0) return { path: 'connecting', delayMs: Number.NaN };
     return { path: 'relayed', delayMs: this.echoLink[slot] === p.link ? this.echoRtt[slot] / 2 : Number.NaN };
+  }
+
+  relayAgeMs(slot: number): number {
+    return this.relayAge[slot] ?? 0;
   }
 
   private beat(): void {

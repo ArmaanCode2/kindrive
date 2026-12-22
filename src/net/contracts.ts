@@ -67,6 +67,11 @@ export interface RemoteCarTracker {
    * What is drawn stays under the per-frame cap; snaps are not counted.
    */
   readonly largestCorrectionM?: number;
+  /**
+   * How old positions are that come the other way, ms (P5: through the room, while a direct link brings them sooner).
+   * If the newest one is overdue, the next will come that way: until then the car keeps its speed (1 s at most).
+   */
+  fallbackAgeMs?: number;
   reset(): void;
 }
 
@@ -149,6 +154,8 @@ export interface RoomConnection {
   sendHeadState(rec: HeadStateRecord): void;
   /** P5 (createMeshConnection): how the player in `slot` is reached; null for yourself and an empty slot. */
   linkInfo?(slot: number): LinkInfo | null;
+  /** P5: how old the room's latest copy of `slot`'s position was when it came, ms (0: not known). */
+  relayAgeMs?(slot: number): number;
 }
 
 /** How another player is reached (P5). */

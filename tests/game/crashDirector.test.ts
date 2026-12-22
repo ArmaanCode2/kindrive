@@ -87,6 +87,7 @@ const fb: CrashFeedback = {
   ownCrash: (_c, seed) => feedback.push(`own crash ${seed}`),
   remoteCrash: (car, _s, seed) => feedback.push(`remote crash ${car} ${seed}`),
   ragdollOf: (id, player) => feedback.push(`ragdoll ${id} is ${player}`),
+  rideUndone: () => feedback.push('ride undone'),
 };
 
 const SEED = 4242;
@@ -318,6 +319,7 @@ describe('a crash taken back (P5: the direct copy the room changed or never conf
     undone.push(0);
     director.frame(516, 8016, ctx({ you: 1 }));
     expect(director.flow.crashed).toBe(false);
+    expect(feedback).toContain('ride undone'); // (the game closes a crash menu that is open)
     expect(sim.log.at(-1)).toBe('follow -1');
     expect(director.frame(500 + CRASH_MENU_DELAY_MS, 11_000, ctx({ you: 1 }))).toBe('none');
   });

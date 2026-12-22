@@ -407,6 +407,84 @@ describe('links: what another player sends is not trusted', () => {
     expect(a.mesh.phase(1)).toBe('open');
   });
 
+  it('a flood of offers makes only a few connections and answers, and an honest one still gets through', async () => {
+    const [a, b] = [w.add(0), w.add(1)];
+    w.lose = () => true;
+    w.announce();
+    await w.timers.advance(200);
+    const sdp = w.signals.find((s) => s.d.k === 'offer')!.d as { sdp: string };
+    const before = w.rtc.peers.size;
+    w.signals.length = 0;
+    for (let i = 0; i < 200; i++) {
+      b.mesh.onSignal(0, a.link, { k: 'offer', n: 10 + i, sdp: sdp.sdp });
+      await w.timers.advance(50);
+    }
+    expect(w.rtc.peers.size - before).toBeLessThanOrEqual(8); // 10 s of it
+    expect(w.signals.filter((s) => s.from === 1).length).toBeLessThanOrEqual(24);
+    w.lose = () => false;
+    w.remove(a);
+    w.add(0);
+    w.announce();
+    await w.timers.advance(45_000);
+    expect(allOpen(w)).toBe(true);
+  });
+
+  it('a player who comes back as a new page again and again costs us only a few connections', async () => {
+    w.add(0);
+    for (let i = 0; i < 60; i++) {
+      const b = w.add(1);
+      w.announce();
+      await w.timers.advance(200);
+      w.remove(b);
+    }
+    expect(w.offers()).toBeLessThanOrEqual(9); // 12 s of it
+    w.add(1);
+    w.announce();
+    await w.timers.advance(12_000);
+    expect(allOpen(w)).toBe(true);
+  });
+
+  it('candidates beyond the limit are ignored, before and after the description', async () => {
+    const [a, b] = [w.add(0), w.add(1)];
+    w.rtc.blocked = true;
+    w.announce();
+    await w.timers.advance(1500);
+    expect(b.mesh.phase(0)).toBe('connecting');
+    const pc = [...w.rtc.peers.values()].at(-1)!;
+    const n = (w.signals.find((s) => s.d.k === 'offer')!.d as { n: number }).n;
+    for (let i = 0; i < 40; i++) b.mesh.onSignal(0, a.link, { k: 'ice', n, c: Array.from({ length: 8 }, (_, k) => ({ s: `candidate:${i}${k} 1 udp 1 host.local 1 typ host`, mid: '0', line: 0 })) });
+    await w.timers.advance(10);
+    expect(pc.candidates.length).toBeGreaterThan(8);
+    expect(pc.candidates.length).toBeLessThanOrEqual(32);
+  });
+
+  it.each(['state', 'sure', 'text'])('one message far over any real size closes the link for good (%s)', async (how) => {
+    const [a, b] = [w.add(0), w.add(1)];
+    w.announce();
+    await w.timers.advance(3000);
+    if (how === 'text') b.mesh.sendText(0, 'x'.repeat(3000));
+    else b.mesh[how === 'state' ? 'sendState' : 'sendSure'](0, new ArrayBuffer(3000));
+    await w.timers.advance(20);
+    expect(a.mesh.phase(1)).toBe('blocked');
+    expect(a.frames).toEqual([]);
+    expect(a.texts).toEqual([]);
+  });
+
+  it('what must arrive is not lost among positions that piled up while this page hung', async () => {
+    const [a, b] = [w.add(0), w.add(1)];
+    w.announce();
+    await w.timers.advance(3000);
+    for (let i = 0; i < 2 * MAX_LINK_MESSAGES; i++) b.mesh.sendState(0, new Uint8Array([200]).buffer);
+    b.mesh.sendText(0, 'crash');
+    b.mesh.sendSure(0, new Uint8Array([201]).buffer);
+    await w.timers.advance(20);
+    expect(a.texts.map((t) => t.text)).toEqual(['crash']);
+    expect(a.frames.some((f) => f.bytes[0] === 201)).toBe(true);
+    for (let i = 0; i < 100; i++) b.mesh.sendText(0, 'more');
+    await w.timers.advance(20);
+    expect(a.texts.length).toBeLessThan(15); // (but no way around the limit either)
+  });
+
   it('a long text is dropped', async () => {
     const [a, b] = [w.add(0), w.add(1)];
     w.announce();

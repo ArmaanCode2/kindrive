@@ -105,26 +105,26 @@ export function encodeCarState(rec: CarStateRecord, view: DataView): void {
  * untouched) if the frame has the wrong length or type byte. The run time is read as a signed 32-bit
  * value, so samples sent during the countdown (before t0) come back negative.
  */
-export function decodeCarState(view: DataView, out: CarStateRecord): boolean {
-  if (view.byteLength !== CAR_STATE_BYTES || view.getUint8(0) !== CAR_STATE_TYPE) return false;
-  out.runMs = view.getInt32(1, true);
-  out.playerId = view.getUint8(5);
-  out.flags = view.getUint8(6);
-  out.tick = view.getUint16(7, true);
-  out.px = view.getInt32(9, true) / 100;
-  out.pz = view.getInt32(13, true) / 100;
-  out.py = view.getInt16(17, true) / 100;
-  unpackQuaternion(view, 19, out);
-  out.vx = view.getInt16(23, true) / 100;
-  out.vy = view.getInt16(25, true) / 100;
-  out.vz = view.getInt16(27, true) / 100;
-  out.wx = view.getInt16(29, true) / 1000;
-  out.wy = view.getInt16(31, true) / 1000;
-  out.wz = view.getInt16(33, true) / 1000;
-  const steer = view.getInt8(35) / 127;
+export function decodeCarState(view: DataView, out: CarStateRecord, at = 0): boolean {
+  if (view.byteLength - at !== CAR_STATE_BYTES || view.getUint8(at) !== CAR_STATE_TYPE) return false;
+  out.runMs = view.getInt32(at + 1, true);
+  out.playerId = view.getUint8(at + 5);
+  out.flags = view.getUint8(at + 6);
+  out.tick = view.getUint16(at + 7, true);
+  out.px = view.getInt32(at + 9, true) / 100;
+  out.pz = view.getInt32(at + 13, true) / 100;
+  out.py = view.getInt16(at + 17, true) / 100;
+  unpackQuaternion(view, at + 19, out);
+  out.vx = view.getInt16(at + 23, true) / 100;
+  out.vy = view.getInt16(at + 25, true) / 100;
+  out.vz = view.getInt16(at + 27, true) / 100;
+  out.wx = view.getInt16(at + 29, true) / 1000;
+  out.wy = view.getInt16(at + 31, true) / 1000;
+  out.wz = view.getInt16(at + 33, true) / 1000;
+  const steer = view.getInt8(at + 35) / 127;
   out.steer = steer < -1 ? -1 : steer;
-  out.throttle = view.getUint8(36) / 255;
-  out.brake = view.getUint8(37) / 255;
+  out.throttle = view.getUint8(at + 36) / 255;
+  out.brake = view.getUint8(at + 37) / 255;
   return true;
 }
 

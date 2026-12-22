@@ -14,8 +14,8 @@ The game is being built in phases. Each phase ends with something you can play.
 | 2 | Friends online, each in their own car: rooms, lobby, shared start, restart rule | Done |
 | 3 | Passenger seats, spectating, and a settings dialog (graphics, controls, camera, audio) | Done |
 | 4 | Crashes: drivers and passengers thrown out as ragdolls, run rules | Done |
-| 5 | Direct connections between players, for the lowest lag | Next |
-| 6 | Realistic driving physics and better ragdolls | Planned |
+| 5 | Direct connections between players, for the lowest lag | Done |
+| 6 | Realistic driving physics and better ragdolls | Next |
 | 7 | Graphics and weather: rain, fog, night, wet roads | Planned |
 | 8 | Sound, launch, and opening the game to strangers | Planned |
 
@@ -112,7 +112,7 @@ Options can be combined, for example `?solo&tier=low&traffic=dense`.
 
 ## Testing with bots
 
-`npm run bots` joins headless players to a real room server, so you can test 8-player rooms without 8 people. The bots run the same network code and simulation as the game. Half of them get an artificially bad connection: 150 ms of delay, jitter and a 200 ms stall every 5 seconds.
+`npm run bots` joins headless players to a real room server, so you can test 8-player rooms without 8 people. The bots run the same network code and simulation as the game. Half of them get an artificially bad connection: 150 ms of delay, jitter and a 200 ms stall every 5 seconds. The bots connect to each other directly over real WebRTC (the `werift` package, used for testing only), and those connections lose 1 to 3% of their messages.
 
 The scenario checks, among other things:
 
@@ -122,7 +122,8 @@ The scenario checks, among other things:
 - one bot renders at 15 fps;
 - a restart only happens once the last player presses;
 - no other player's car ever jumps more than 1 m on screen beyond its own movement;
-- bots crash on purpose into the median barrier and into traffic, every bot gets the same crash and throws the same ragdolls the same way, crashed bots ride with others, and every bot gets the same results.
+- bots crash on purpose into the median barrier and into traffic, every bot gets the same crash and throws the same ragdolls the same way, crashed bots ride with others, and every bot gets the same results;
+- every pair of bots connects directly, and each crash reaches the others directly before the server tells of it and plays exactly once.
 
 Start `npm run server:dev` first. Settings come from environment variables:
 
@@ -131,6 +132,7 @@ Start `npm run server:dev` first. Settings come from environment variables:
 | `KINDRIVE_URL` | `http://127.0.0.1:8787` | Room server to test against |
 | `BOTS` | `7` | Number of bots (at least 3) |
 | `SECONDS` | `60` | How long the run lasts |
+| `LINKS` | `1` | `0` switches the direct connections off, so everything goes through the room server |
 
 ## Deploying to Cloudflare
 
@@ -144,17 +146,18 @@ The game is then live at `https://kindrive.<your-subdomain>.workers.dev`, and ro
 
 Each production build gets its own version id (the git commit), so players on an old version are told to reload. Deploy when nobody is playing, because open rooms restart on the new code.
 
-On the free plan, going over a daily limit does not cost money. Extra requests fail until the limits reset at 00:00 UTC. In phase 2 every car's position goes through the server 20 times a second, so the free daily quota covers roughly 3.5 hours of one full 8-player room. Phase 5 moves car positions to direct connections between players, which removes most of that load and the lag below.
+On the free plan, going over a daily limit does not cost money. Extra requests fail until the limits reset at 00:00 UTC. When a room has to send every car position through the server, 20 times a second per player, the free daily quota covers roughly 3.5 hours of one full 8-player room. When all players are connected directly, each driver only sends the server 5 positions a second, which stretches the quota to roughly 13 hours. Both numbers are calculated from the published limits, not load-tested.
 
 ## How it works
 
 - **Driving.** Each player's own car is simulated in their browser with the Rapier physics engine at a fixed 60 steps a second. The renderer, three.js, only reads a plain snapshot of the simulation, never the physics objects.
 - **Traffic.** Traffic is not sent over the network. Every car's position is a function of the run's seed and the time since the run started, so every player computes the same traffic. Only the cars near you get physics bodies.
 - **Shared clock.** Each player's clock is synced to the server's clock, NTP-style, so everyone's run time matches.
-- **Other players' cars.** Each player sends their car's position 20 times a second in a 38-byte message. The room server passes it on to everyone else in the room. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
+- **Direct connections.** The room server introduces the players' browsers to each other, then they connect directly with WebRTC. Two free public STUN servers (Cloudflare and Google) help them find a way through home routers. There is no paid relay (TURN): two players who cannot connect directly use the room server for each other, and everyone else stays direct.
+- **Other players' cars.** Each player sends their car's position 20 times a second in a 38-byte message, straight to every player they have a direct connection to. The room server gets a copy, passes it on to everyone, and judges the run by it. Whichever copy arrives first counts, so players without a direct connection still see every car. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
 - **Riding and watching.** Passengers and spectators have no controls, so they see the world slightly late, between real positions instead of predicted ones. The delay is 0.1 to 0.2 seconds on a good connection and grows up to 3 seconds on a bad one. If the car you watch stops sending for a moment, the view waits for it.
 - **Room server.** One Cloudflare Durable Object per room keeps the lobby, the ready and restart state and the timers. It uses the WebSocket Hibernation API, so an idle room uses almost no server time. The server checks every message from players: a malformed message closes that player's connection, and a player who sends too often has the extra messages dropped.
-- **Crashes.** Your browser watches how fast your car's speed changes on impact. A change of 9 m/s or more within 0.1 s is a crash; 4 to 9 m/s is a hard hit. The room server checks the crash against the car's last positions it relayed, then sends it to everyone with a seed, so every player throws the same ragdolls in the same directions. When someone hits a traffic car, the first report to reach the server wins and everyone else turns that car into a wreck.
+- **Crashes.** Your browser watches how fast your car's speed changes on impact. A change of 9 m/s or more within 0.1 s is a crash; 4 to 9 m/s is a hard hit. Players with a direct connection hear of it at once and see it happen. The room server checks the crash against the car's last positions, then sends it to everyone with a seed, so every player throws the same ragdolls in the same directions. If the server changes the crash or never confirms it, the version already on screen is taken back. When someone hits a traffic car, the first report to reach the server wins and everyone else turns that car into a wreck.
 - **Long drives.** The world recenters every 1000 m so positions stay precise however far you drive.
 
 ## Known limits
@@ -165,7 +168,8 @@ On the free plan, going over a daily limit does not cost money. Extra requests f
 - Other players see a crashed car stop close to where it really stopped, not in the exact same spot: usually within about 10 m, in rare crashes 30 m or more.
 - If the room server restarts in the middle of a run, it forgets which traffic cars were already hit. Someone who joins or reloads after that sees those cars driving normally.
 - In bot tests on a bad connection, another player's car can very rarely jump just over 1 m in one frame. In one of the older test runs, passengers briefly saw their own car up to 18 m out of place. The most likely cause, a short stall in the connection, is fixed, but it was never caught in the act.
-- From some Indian internet providers, Cloudflare's free plan routes the game through its Paris data center. Drivers then see the other cars about a second late, faded or sliding into place; passengers and spectators see everything smoothly, only later. Phase 5 fixes this with direct connections between players.
+- Some networks, often mobile ones, do not allow direct connections. Such a pair of players sees each other through the room server (yellow light). From some Indian internet providers, Cloudflare's free plan routes the server through Europe, so these two see each other's cars about a second late, faded or sliding into place.
+- If a direct connection breaks in the middle of a run, or a friend reloads the page, the positions sent through the server are still on their way at that moment. Drivers see that car fade and drive on at its last speed for up to a second; for a passenger or spectator of that car, the picture stands still for about as long as the way through the server takes.
 
 ## Project layout
 
