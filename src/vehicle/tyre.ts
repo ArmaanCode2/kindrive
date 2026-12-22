@@ -63,7 +63,10 @@ export class Wheel {
   inertia = 1.2;
   /** The share of the car's mass this contact has to stop, kg. */
   mass = 300;
-  /** Share of that mass a force along and across the wheel really has to move (it also turns the car). */
+  /**
+   * Share of that mass a force along and across the wheel really has to move (it also turns the car). Only for holding
+   * still: a rolling tyre is capped by the whole mass, or it would grip less than its curve up to 45 km/h.
+   */
   giveX = 1;
   giveY = 1;
   /** ABS and traction control: the wheel may not slip past the best grip under the brake / the engine. */
@@ -142,11 +145,11 @@ export class Wheel {
     // Never more than stops the motion within this step, and near standstill exactly that much.
     const speed = Math.sqrt(this.vx * this.vx + this.vy * this.vy);
     const t = (speed - HOLD_BELOW) / (HOLD_GONE - HOLD_BELOW), follow = t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t);
-    const stopY = -this.mass * ((this.giveY * this.vy) / dt + this.gy);
-    fy = stopY + (within(fy, stopY) - stopY) * follow;
+    const holdY = -this.mass * ((this.giveY * this.vy) / dt + this.gy);
+    fy = holdY + (within(fy, -this.mass * (this.vy / dt + this.gy)) - holdY) * follow;
     if (locked) {
-      const stopX = -this.mass * ((this.giveX * this.vx) / dt + this.gx);
-      fx = stopX + (within(fx, stopX) - stopX) * follow;
+      const holdX = -this.mass * ((this.giveX * this.vx) / dt + this.gx);
+      fx = holdX + (within(fx, -this.mass * (this.vx / dt + this.gx)) - holdX) * follow;
     }
     const top = this.friction * this.load, f = Math.sqrt(fx * fx + fy * fy);
     const k = f > top ? top / f : 1;

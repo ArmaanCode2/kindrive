@@ -337,6 +337,18 @@ describe('sending our crash and claims', () => {
     expect(host.log[0]).toBe('start 502 1 sports');
   });
 
+  it('a damaged or older note of the car is ignored: the chosen car starts', () => {
+    for (const note of ['{', 'null', '7', '{"runId":1}', '{"runId":1,"car":5}', '{"runId":9,"car":"sports"}']) {
+      tabStore = new Map([['kindrive.car.ABC234', note]]);
+      host = new FakeHost();
+      host.chosen = 'sedan';
+      session = makeSession();
+      join(running([player(0), player(1)]));
+      frame();
+      expect(host.log[0]).toBe('start 501 1 sedan');
+    }
+  });
+
   it('the saved crash belongs to its run only: the next run starts as usual', () => {
     join(running([player(0), player(1)]));
     session.reportCrash(9_000, report(), AFTER);

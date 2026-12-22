@@ -6,7 +6,7 @@ import { fillCarState } from '../src/game/carState';
 import { BODY_ORIGIN_HEIGHT, Simulation, type SimInput } from '../src/game/simulation';
 import { newCarStateRecord } from '../src/net/index';
 import { fillRemoteWheels } from '../src/render/playerCarView';
-import { FULL_LOCK, shownSteer, steerLock } from '../src/vehicle/handling';
+import { shownSteer, steerFromWire, steerLock } from '../src/vehicle/handling';
 import { initPhysics } from '../src/physics/physics';
 import { CARS } from '../src/vehicle/cars';
 import { ROAD } from '../src/world/road';
@@ -126,6 +126,39 @@ describe('gear presses', () => {
   });
 });
 
+describe('settings changed while driving', () => {
+  /** The largest change of speed in one step while `change` happens and for a second after, m/s. */
+  const jolt = (sim: Simulation, input: SimInput, change: () => void): number => {
+    let v = sim.car.speed, most = 0;
+    change();
+    for (let i = 0; i < 60; i++) { steps(sim, 1, input); most = Math.max(most, Math.abs(sim.car.speed - v)); v = sim.car.speed; }
+    return most;
+  };
+
+  it('from manual at the limiter in first gear to automatic: it shifts up and pulls on', () => {
+    const sim = started();
+    placed(sim, 5);
+    sim.car.drivetrain.manual = true;
+    steps(sim, 300, idle({ throttle: 1 }));
+    expect(sim.snapshot.gear).toBe(1);
+    const v = sim.car.speed;
+    expect(jolt(sim, idle({ throttle: 1 }), () => { sim.car.drivetrain.manual = false; })).toBeLessThan(0.2); // (1.2 g)
+    expect(sim.snapshot.gear).toBeGreaterThan(1);
+    expect(sim.car.speed).toBeGreaterThan(v + 1);
+    sim.dispose();
+  });
+
+  it('from automatic to manual at 130 km/h: it stays in its gear', () => {
+    const sim = started();
+    placed(sim, 36);
+    steps(sim, 60, idle({ throttle: 0.5 }));
+    const gear = sim.snapshot.gear;
+    expect(jolt(sim, idle({ throttle: 0.5 }), () => { sim.car.drivetrain.manual = true; })).toBeLessThan(0.1);
+    expect(sim.snapshot.gear).toBe(gear);
+    sim.dispose();
+  });
+});
+
 describe('what others see', () => {
   it('the front wheels in the car state are the real ones, also when the steering help turns them less than asked', () => {
     const sim = started();
@@ -133,8 +166,8 @@ describe('what others see', () => {
     const rec = newCarStateRecord();
     steps(sim, 40, idle({ throttle: 0.5, steer: 1 }));
     fillCarState(sim.snapshot, 0, rec);
-    expect(rec.steer * FULL_LOCK).toBeGreaterThan(0.05);
-    expect(rec.steer * FULL_LOCK).toBeLessThan(0.95 * steerLock(sim.snapshot.speed));
+    expect(steerFromWire(rec.steer)).toBeGreaterThan(0.05);
+    expect(steerFromWire(rec.steer)).toBeLessThan(0.95 * steerLock(sim.snapshot.speed));
     expect(sim.snapshot.wheels[0].steer).toBeCloseTo(sim.car.steerAngle, 9);
     expect(sim.snapshot.wheels[2].steer).toBe(0);
     sim.dispose();

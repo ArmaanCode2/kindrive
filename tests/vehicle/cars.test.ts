@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { smoothSteer } from '../../src/input/steering';
 import { GROUP, groups, initPhysics, PhysicsWorld, RAPIER } from '../../src/physics/physics';
-import { CAR_IDS, CARS, type CarId } from '../../src/vehicle/cars';
+import { CAR_IDS, carNamed, CARS, type CarId } from '../../src/vehicle/cars';
 import { PlayerCar } from '../../src/vehicle/playerCar';
 
 const DT = 1 / 60, KMH = 3.6;
@@ -143,6 +143,11 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
   });
 });
 
+it('a car stored by name: only the ones there are', () => {
+  expect(carNamed('sports')).toBe('sports');
+  for (const name of ['truck', '', '__proto__', null, undefined]) expect(carNamed(name)).toBeUndefined();
+});
+
 describe('assists off', () => {
   it('the same lane change at 150 km/h can throw the car into a slide', () => {
     const t = new Track('sedan', false).at(150);
@@ -196,6 +201,22 @@ describe('assists off', () => {
     };
     expect(spin(true)).toBeLessThan(1.5);
     expect(spin(false)).toBeGreaterThan(3);
+  });
+});
+
+describe('aids switched while driving', () => {
+  it.each(CAR_IDS)('%s, off and on again at 130 km/h: no jolt on the throttle, on the brake or in a bend', (id) => {
+    for (const keys of [{ throttle: 1 }, { brake: 0.5 }, { throttle: 0.5, steer: 0.4 }, { throttle: 0.5, steer: 1 }]) {
+      const t = new Track(id).at(130);
+      t.keys(keys, 0.5);
+      for (const on of [false, true]) {
+        Object.assign(t.car.assists, { abs: on, traction: on, stability: on, steering: on });
+        let v = t.v, x = v.x, z = v.z, most = 0;
+        t.keys(keys, 0.7, () => { v = t.v; most = Math.max(most, Math.hypot(v.x - x, v.z - z) * 60); x = v.x; z = v.z; });
+        expect(most).toBeLessThan(1.6 * 9.81); // (no more than the tyres can do)
+      }
+      t.done();
+    }
   });
 });
 
@@ -268,7 +289,7 @@ describe('a car out of control', () => {
 });
 
 describe('the ground rules', () => {
-  it.each(CAR_IDS)('%s: a small push sideways or along dies out, it never swings back', (id) => {
+  it.each(CAR_IDS)('%s: a small push sideways or along dies out within a second, with hardly a swing back', (id) => {
     for (const [x, z] of [[0.3, 0], [0, 0.3], [0.2, -0.2]]) {
       const t = new Track(id);
       t.keys({}, 2);
@@ -315,7 +336,8 @@ describe('the ground rules', () => {
       t.car.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
       t.keys({}, 2);
       const z = t.z, x = t.x;
-      t.keys({}, 20); // (Rapier's own rounding moves a car by 1 to 3 mm a second on such a slope)
+      t.keys({}, 20); // (it creeps by 1 to 3 mm a second here, far steeper than any road in the game:
+      // the springs push at the start of a step, the tyres all through it, so the body never reads as quite still)
       expect(Math.hypot(t.z - z, t.x - x)).toBeLessThan(0.08);
       expect(Math.hypot(t.v.x, t.v.z)).toBeLessThan(0.01);
       t.done();

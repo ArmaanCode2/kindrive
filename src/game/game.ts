@@ -24,8 +24,8 @@
 // hostRagdolls, after the view origin moves) and step only them. When the run on screen ends, the crash
 // scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
-import { CAR_IDS, type CarId } from '../vehicle/cars';
-import { FULL_LOCK, shownSteer } from '../vehicle/handling';
+import { carNamed, type CarId } from '../vehicle/cars';
+import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
 import { InputManager } from '../input/input';
@@ -330,7 +330,7 @@ export class Game {
     this.runHost = {
       snapshot: sim.snapshot,
       startRun: (seed, slot, car) => {
-        this.startRun(seed, slot, CAR_IDS.find((id) => id === car));
+        this.startRun(seed, slot, carNamed(car));
         return sim.car.spec.id;
       },
       setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
@@ -1051,7 +1051,7 @@ export class Game {
     // Forward speed along the car's +Z axis.
     const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
     this.focusSpeed = p.vx * fx + p.vy * fy + p.vz * fz;
-    this.focusSteer = shownSteer(p.steer * FULL_LOCK, this.focusSpeed);
+    this.focusSteer = shownSteer(steerFromWire(p.steer), this.focusSpeed);
     this.focusWorldZ = p.pz;
     return true;
   }

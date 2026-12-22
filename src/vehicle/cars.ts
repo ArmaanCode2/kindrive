@@ -5,6 +5,9 @@ import type { EngineSpec } from './drivetrain';
 
 export type CarId = 'hatchback' | 'sedan' | 'sports';
 export const CAR_IDS: readonly CarId[] = ['hatchback', 'sedan', 'sports'];
+/** The car of that name (from storage), if there is one. */
+export const carNamed = (name: string | null | undefined): CarId | undefined => CAR_IDS.find((id) => id === name);
+
 export const DEFAULT_CAR: CarId = 'sedan';
 
 export interface CarSpec {

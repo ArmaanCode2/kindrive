@@ -31,6 +31,17 @@ export function steerLock(speed: number): number {
   return Math.min(FULL_LOCK, Math.atan((WHEEL_BASE * LOCK_GRIP) / (v * v)) + LOCK_SLIP);
 }
 
+/**
+ * The front wheels' angle for the car state (-1..1, sent in 127 steps) and back. The square root makes the steps fine
+ * around straight ahead, where the wheels stand at speed, and coarse near the stop.
+ */
+export function steerToWire(angle: number): number {
+  return Math.sign(angle) * Math.sqrt(Math.min(1, Math.abs(angle) / FULL_LOCK));
+}
+export function steerFromWire(steer: number): number {
+  return steer * Math.abs(steer) * FULL_LOCK;
+}
+
 /** How far the steering wheel in the cockpit is turned (-1..1) with the front wheels at `angle`. */
 export function shownSteer(angle: number, speed: number): number {
   return Math.max(-1, Math.min(1, angle / steerLock(speed)));

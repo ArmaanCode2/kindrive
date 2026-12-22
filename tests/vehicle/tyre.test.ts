@@ -116,4 +116,17 @@ describe('a wheel on the road', () => {
       expect([w.omega, w.fx, w.fy, w.spin].every(Number.isFinite)).toBe(true);
     }
   });
+
+  it('a rolling tyre grips by its slip alone, however easily a push there turns the car', () => {
+    for (const vx of [5, 8, 12, 30]) for (const angle of [0.02, 0.05, 0.1]) {
+      const force = (give: number) => {
+        const w = new Wheel(0.34);
+        w.load = 3000; w.mass = 300; w.vx = vx; w.vy = vx * Math.tan(angle); w.giveX = w.giveY = give;
+        w.roll(vx);
+        w.solve(1 / 60);
+        return w.fy;
+      };
+      expect(force(0.4)).toBeCloseTo(force(1), 6);
+    }
+  });
 });

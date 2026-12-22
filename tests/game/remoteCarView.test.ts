@@ -3,13 +3,13 @@ import { fillRemoteWheels } from '../../src/render/playerCarView';
 import { SLOT_COLORS, slotColor, slotCss } from '../../src/render/playerColors';
 import type { WheelState } from '../../src/game/snapshot';
 import { MAX_PLAYERS } from '../../src/net/protocol';
-import { FULL_LOCK } from '../../src/vehicle/handling';
+import { FULL_LOCK, steerFromWire } from '../../src/vehicle/handling';
 import { CAR_DIMENSIONS } from '../../src/vehicle/playerCar';
 
 const wheels = (): WheelState[] => [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0 }));
 
 describe('remote car wheels', () => {
-  it('puts the wheels at the car layout, front wheels steered as a share of the furthest they turn', () => {
+  it('puts the wheels at the car layout, front wheels at the angle the car state carries', () => {
     const w = wheels();
     fillRemoteWheels(w, 0.5, 20, 1 / 60);
     expect(w[0].x).toBe(CAR_DIMENSIONS.trackHalf);
@@ -17,7 +17,8 @@ describe('remote car wheels', () => {
     expect(w[0].z).toBe(CAR_DIMENSIONS.wheelBaseHalf);
     expect(w[3].z).toBe(-CAR_DIMENSIONS.wheelBaseHalf);
     expect(w[0].y).toBeLessThan(0);
-    expect(w[0].steer).toBeCloseTo(0.5 * FULL_LOCK, 12);
+    expect(w[0].steer).toBeCloseTo(steerFromWire(0.5), 12);
+    expect(steerFromWire(1)).toBe(FULL_LOCK);
     expect(w[2].steer).toBe(0);
   });
 

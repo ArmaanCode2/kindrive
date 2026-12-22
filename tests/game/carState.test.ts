@@ -1,9 +1,10 @@
-import { FULL_LOCK } from '../../src/vehicle/handling';
+import { FULL_LOCK, steerFromWire } from '../../src/vehicle/handling';
 import { describe, expect, it } from 'vitest';
 import { acceptSample, carFlags, countdownLabel, fillCarState, SendSchedule } from '../../src/game/carState';
 import { createSnapshot } from '../../src/game/snapshot';
 import { newCarStateRecord } from '../../src/net/index';
-import { CAR_FLAG, CAR_STATE_HZ, MAX_CAR_STATES_PER_SECOND } from '../../src/net/protocol';
+import { decodeCarState, encodeCarState } from '../../src/net/codec';
+import { CAR_FLAG, CAR_STATE_BYTES, CAR_STATE_HZ, MAX_CAR_STATES_PER_SECOND } from '../../src/net/protocol';
 
 function snap() {
   return createSnapshot(new Set());
@@ -31,12 +32,24 @@ describe('fillCarState', () => {
     expect(rec.qy).toBeCloseTo(Math.sin(0.1), 12);
     expect(rec.qw).toBeCloseTo(Math.cos(0.1), 12);
     expect(rec.vz).toBe(31);
-    expect(rec.steer).toBeCloseTo(-0.4, 9);
+    expect(steerFromWire(rec.steer)).toBeCloseTo(-0.4 * FULL_LOCK, 9);
     expect(rec.throttle).toBe(1);
     expect(rec.brake).toBe(0);
     expect(rec.wx).toBe(0);
     expect(rec.wy).toBe(0);
     expect(rec.wz).toBe(0);
+  });
+
+  it('the angle of the front wheels arrives in fine steps where they stand at speed: under 0.1 degrees around 2', () => {
+    const s = snap(), rec = newCarStateRecord(), got = newCarStateRecord(), deg = Math.PI / 180;
+    const buf = new DataView(new ArrayBuffer(CAR_STATE_BYTES));
+    for (const angle of [0, 0.1, 0.5, 1, 2, 4, 8, 20, 35]) for (const side of [1, -1]) {
+      s.wheels[0].steer = side * angle * deg;
+      fillCarState(s, 0, rec);
+      encodeCarState(rec, buf);
+      expect(decodeCarState(buf, got)).toBeTruthy();
+      expect(Math.abs(steerFromWire(got.steer) - side * angle * deg)).toBeLessThan((0.02 + 0.05 * Math.sqrt(angle)) * deg);
+    }
   });
 
   it('sends the angular velocity and clamps steering from the snapshot', () => {
@@ -53,6 +66,13 @@ describe('fillCarState', () => {
 });
 
 describe('carFlags', () => {
+  it('brakes, not reverses, while the car slides sideways: slow along itself, but not in reverse gear', () => {
+    const s = snap();
+    s.brake = 1; s.speed = 0.5; s.velocity.x = 20; s.gear = 2;
+    expect(carFlags(s) & CAR_FLAG.BRAKING).toBeTruthy();
+    expect(carFlags(s) & CAR_FLAG.REVERSING).toBe(0);
+  });
+
   it('maps paused and ghost from the snapshot', () => {
     const s = snap();
     s.paused = true;
@@ -66,10 +86,10 @@ describe('carFlags', () => {
 
   it('brakes when the brake is pressed while moving, reverses when pressed nearly stopped', () => {
     const s = snap();
-    s.brake = 1; s.throttle = 0; s.speed = 20;
+    s.brake = 1; s.throttle = 0; s.speed = 20; s.gear = 3;
     expect(carFlags(s) & CAR_FLAG.BRAKING).toBeTruthy();
     expect(carFlags(s) & CAR_FLAG.REVERSING).toBe(0);
-    s.speed = 0.2;
+    s.speed = 0.2; s.gear = -1;
     expect(carFlags(s) & CAR_FLAG.BRAKING).toBe(0);
     expect(carFlags(s) & CAR_FLAG.REVERSING).toBeTruthy();
     s.brake = 0;
