@@ -749,23 +749,43 @@ Each phase ships something people can play. Effort assumes one person working pa
 
 **Left out on purpose:** different car bodies and friends seeing which car you drive (P7, with the new models), engine and tyre sounds (P8), tyre smoke and skid marks (P7), damage that changes the handling, a clutch pedal, steering-wheel hardware.
 
-### P7: Graphics and weather (6-10 weeks, mostly art)
-**Goal:** a highway with the mood and atmosphere of games like Quickdrive: changing weather and light, busy traffic, wet roads at night. The art and look are KinDrive's own; Quickdrive is a reference for mood and features, not something to copy.
+### P7: Graphics and weather (7A weather and light, 7B models)
+**Goal:** a highway with mood: changing weather and light, busy traffic, wet roads at night. The look is KinDrive's own; other games are references for mood and features, not something to copy.
 
-**Scope:**
-- Weather: clear, overcast, rain, heavy rain, fog. Chosen per run from the seed, so everyone in a room sees the same weather; it can change during a run.
-- Time of day: morning, day, dusk and night, with headlights, tail lights and streetlights.
-- Wet roads: darker surface, spray behind cars, reflections of lights on Mid and High.
-- Rain on the windshield in the cockpit, with wipers.
-- Better lighting: baked ambient occlusion on road chunks, light probes for cars, bloom for lights on Mid and High.
-- New original car, cockpit and roadside models within the asset budget.
-- Wet weather lowers tyre grip through the P6 tyre model.
-- Every effect has a Low version that keeps the floor laptop at 30 fps.
+**Decisions of the owner (2026-12-22):** weather and time are random, or picked (solo: in the menu; in a room: by the leader). Models: free ready-made ones (CC0), checked, improved and optimised before they go into the game. One deploy, at the very end. Settings that run on a normal PC, and a High that is smooth with friends on a PC with a graphics card.
 
-**Exit check:**
-- Each weather and time of day holds the tier frame targets on both reference laptops (UHD 620 at 30 fps, Iris Xe at 60 fps).
-- Every client in a room shows the same weather at the same run time.
-- First load stays at or under 20 MB.
+**Measured before (dense traffic, 1080p; median GPU time chase / cockpit):** AMD Radeon in the processor: Low 0.7 / 1.1 ms, Mid 1.2 / 1.9 ms. RTX 3050 Laptop: Mid 2.3 / 3.4, High 2.5 / 3.5. CPU 1.1 to 1.5 ms. 29 to 73 draw calls. Tool: `temp/tools/p7perf.mjs`.
+
+**Budgets, worst weather (heavy rain at night), dense traffic, cockpit, p90 of GPU and of CPU time:**
+| Level | For | Target | On this PC |
+|---|---|---|---|
+| Low | weak laptop (UHD 620 class) | 30 fps, 720 rows | AMD at most 5 ms (a UHD 620 is about 3.5 times slower) |
+| Mid | normal PC, graphics in the processor | 60 fps, 1080 rows | AMD at most 11 ms |
+| High | PC with a graphics card | 60 fps, up to the screen's rate | RTX 3050 at most 9 ms alone, 11 ms with 8 players |
+CPU at most 5 ms everywhere. First download at most 20 MB. No stutter when the weather changes: nothing is compiled or built during a drive.
+
+#### 7A: weather and light (code only)
+1. **Plan and measuring tool** (this section, `p7perf.mjs`).
+2. **Conditions:** `src/world/conditions.ts`, a pure function of (run seed, choice, run time): cloud, rain, fog, wetness, hour. Same on every screen, any run time can be asked for (riders see the past). Random runs change weather every few minutes with slow blends, the clock moves; a picked weather or time stays. The room keeps the leader's choice (`sky`) and copies it into the run; protocol 6. Also in protocol 6: every player's car, for 7B. Pickers in menu and lobby.
+3. **Light and sky:** sky dome shader (gradient, sun, moon, stars, clouds), sun, sky light and fog colours from the conditions, one tone curve on every level. Streetlights and headlights are worked out in the shader of road, roadside and cars (no light objects, no recompiles): lamps repeat every 50 m, so any number costs the same. Glows for lamps, head and tail lights; brake lights.
+4. **Picture:** Mid and High draw into an HDR target with anti-aliasing, then glow (bloom) and tone curve in one last pass. Low draws straight to the screen.
+5. **Rain and wet road:** falling rain, spray behind cars, dark shiny road with puddles, light reflections (Mid: stretched lights; High: a mirrored picture of cars, lamps and sky), lightning in heavy rain. Wet grip through the tyre model (own car only; same for everyone in a run).
+6. **Cockpit:** drops on the windshield, wipers that clear them, night interior with lit gauges.
+7. **Skids:** tyre smoke and skid marks, own car and friends.
+8. **Settings:** what Low, Mid and High mean in words, switches for reflections, glow, anti-aliasing and rain amount; frame rate up to the screen's. The start-up test measures the new worst case.
+
+#### 7B: models
+1. **Get and check** the free models: licence of each file, triangles, materials, size, faults. Written down in the repo.
+2. **Improve and bake:** a script turns them into one small file per model: right size for our physics, wheels, glass and lights apart, smoothed and rounded where it shows, paint that takes the player's colour, fewer triangles further away, unseen parts removed. A test fails when a model breaks its budget.
+3. **Traffic** cars, trucks and buses; then the **three player cars** with their own bodies, also as wrecks. Friends see which one you drive.
+4. **Cockpit**, new. 5. **Roadside:** trees, bushes, signs, gantries, bridges, buildings far off.
+6. **Rounds of improvement:** look at other three.js driving games, compare pictures side by side, fix the weakest thing first, measure again.
+
+**Must not break:** same traffic, crash and seat positions as before (physics boxes and wheel positions stay); no allocation per frame; other players' names never as HTML; crash effects compiled ahead; old settings still load.
+
+**Exit check:** budgets held on both chips; two browsers in one room show the same weather at the same run time; bots pass with and without links; first load at most 20 MB. Not checkable here: a real UHD 620 or Iris Xe laptop, Firefox, Safari.
+
+**Left out on purpose:** snow, seasons, sound of rain (P8), damage you can see on the bodywork, traffic that slows down in rain (its positions are a formula of time that every client shares).
 
 ### P8: Sound, launch and opening to strangers (4-6 weeks)
 **Scope:**
