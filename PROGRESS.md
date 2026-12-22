@@ -1,18 +1,25 @@
-# Progress: Phase 5, direct connections between players
+# Progress: Phase 6, real driving physics and better ragdolls
 
 ## Status
 Resuming? Read the armaan-think skill's references/phase.md first, then this block.
-- Updated: 2026-12-22, all 9 steps done and deployed
-- Asked for: Phase 5 from start to finish (steps 1-9), then stop. Do not start Phase 6
-- Plan: temp/handoff-phase-5.md (steps 1-9, traps, decisions) and temp/kindrive-plan.md section P5
-- Done: Phase 5, all 9 steps (review and second deploy included; introductions; links; link light; first deploy; positions and heads over the links; crashes over the links; bots with real links; cost per frame). The user was told how to test with friends (room, wait 30 s, screenshots of the lights); no answer yet
-- Next: the owner tests with friends on other networks and sends the `[links]` lines of the browser console (share of direct pairs, delay p95, clock difference). Phase 6 only when the owner asks
-- Code: branch main, one commit per step; not committed: nothing
-- Last checks, all on the final code: suite 1730 of 1730; typecheck ok; 7 bots on a quiet PC: LINKS=1 PASS (83 checks, largest jump 0.57 m at 15 fps, 0.26 m at 60 fps), LINKS=0 PASS (76 checks, 0.90 m and 0.51 m); Brave: lobby, relayed pair, a link that dies while driving (largest correction 0.46 m), a crash (friend 27 ms, passenger 116 ms, room 1020 ms), a crash taken back, cost with 7 linked bots 0.07 ms a frame (p99 0.66, one frame of 2.5 ms). An earlier bot run failed 21 checks while another program used 8 cores; it was repeated on a quiet PC. Review: 12 findings, 11 fixed, the viewers' half of finding 2 is a known limit in the README; recheck: 4 low points, all closed. Live now: build 1d449cc254, Cloudflare version 43d5c810-8a1b-445d-8a43-82596d1b4f8f (before it: 0feb083458, version 2c952d6c-35a4-44f3-928f-bac441d91037). Live check in Brave: 3 players direct after 0.12 s, again 0.3 s after a reload; a crash at a friend after 13 ms, room 157-213 ms; driving, then the link dies: 5 then 20 positions a second to the room, largest correction 0.43 m, no console errors; clock difference between two windows up to 27 ms (target 20)
+- Updated: 2026-12-22, step 1 done
+- Asked for: look at the Phase 6 plan, improve it, then build Phase 6 safely
+- Plan: temp/kindrive-plan.md section P6 (7 steps, targets, what must not break)
+- Done: step 1, measuring tool (`npx vitest run --config temp/tools/p6car.config.ts`) and the numbers of the old car (in the plan)
+- Next: step 2, tyres, engine and gearbox as plain functions with tests
+- Code: branch main, one commit per step; the owner pushes
+- Last checks: none for Phase 6 yet; Phase 5 is live (build 1d449cc254, Cloudflare version 43d5c810-8a1b-445d-8a43-82596d1b4f8f)
 - Subagents running: none
-- Answers from the user (2026-12-22): commit after each step (handoff files in the first); two deploys approved: one after step 4 (USED 2026-12-22), one at the end, only when the checks pass; werift approved as a dev tool for the bots; never push; max 2 subagents; Brave only; nothing that costs money, no TURN; no new packages for players without asking. At step 4 tell the user in simple words what to test with friends, then go on without waiting. End with a short report with tables, then stop
-- Open: how many friends can connect directly is unknown (handoff, "What was measured"); at 15 fps a car on a faulty link can move about 1 m too far in one frame (bots: 1.03 m, limit 1 m; known since Phase 4); no Intel Iris Xe or UHD 620, Firefox, Safari or second network was ever tested
-- Left for later: Phases 6-8
+- Rules that stay: never push; deploy only when the owner approves it (not asked yet for this phase); max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses; check the PC's load before a bot run
+- Open from Phase 5: the test with friends on other networks (lights, `[links]` console lines), Firefox, Safari, the weak laptop
+- Left for later: Phases 7-8
+
+## Design decisions of Phase 6
+| Topic | Decision |
+|---|---|
+| Physics engine | Stays Rapier. Its vehicle controller keeps the suspension rays; its own grip is switched off and the tyre forces are ours |
+| No fallback mode | The old driving model is not kept beside the new one. A bad release is undone with `npx wrangler rollback` |
+| Protocol | Unchanged (version 5): the choice of car is local |
 
 ## Design decisions of Phase 5 (made before step 1)
 | Topic | Decision |

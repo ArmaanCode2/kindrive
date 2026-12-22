@@ -700,21 +700,52 @@ Each phase ships something people can play. Effort assumes one person working pa
 ### P6: Real driving physics and better ragdolls (4-6 weeks)
 **Goal:** handling with the depth of a driving simulator at highway speed, the feel players know from traffic-weaving servers such as No Hesi, while staying drivable on a keyboard.
 
+**Plan reviewed 2026-12-22, before building.** Added: measured starting point, targets per car, build order, what must not break, what is left out.
+
+**Starting point (measured, `temp/tools/p6car.ts`, flat road):** 0-100 km/h in 5.1 s, top 187 km/h, braking 100-0 in 32 m, full lock at 100 km/h gives 1.10 g with a slide angle of 0.6 degrees, handbrake plus steering for 1 s at 80 km/h turns the car 28 degrees with 1 degree of slide. So the car runs on rails: grip never runs out, whatever the player does.
+
 **Scope:**
-- Tyre model with slip-based grip curves and load sensitivity, replacing the arcade grip layer.
-- Weight transfer under braking, acceleration and cornering; suspension tuned per car.
-- Drivetrain: gears with an automatic and a manual mode, rev limiter, engine braking, drift and handbrake behaviour that follows from the tyre model.
-- Aerodynamic drag and downforce at speed.
-- 2-3 car classes with different tuning (for example hatchback, sedan, sports car).
-- Assists for keyboard players (steering smoothing, traction control, ABS), each switchable in the settings dialog.
-- Ragdolls: joint limits per body part, stiffer joints that go loose on impact, believable tumbling and sliding, ragdolls that collide with traffic and the road edge.
-- Re-tune the P4 crash thresholds to the new physics using the P4 probe tests.
+- Tyre model per wheel: grip from slip (sideways and lengthwise together), a peak and a fall behind it, less grip per kilo on a heavily loaded wheel. It replaces the grip of Rapier's vehicle controller; the controller keeps the suspension. A grip factor per step is built in for the wet roads of P7.
+- Weight transfer under braking, acceleration and cornering, from forces that act at the road and a centre of mass at a real height; suspension tuned per car.
+- Drivetrain: engine torque curve, gears (automatic by default, manual in the settings), rev limiter, engine braking; wheels that can spin and lock. Handbrake and drifts follow from the tyres, not from special rules.
+- Air drag and downforce that grow with speed.
+- Three cars with the same body: hatchback, sedan (default), sports car. Mass stays close to 1,200 kg, so a hit against traffic costs about the same speed as today.
+- Assists, all on by default, each with a switch in the settings: ABS, traction control, stability control, steering help (the front wheels never turn further than the tyres can use, and follow the slide).
+- Gear and revs in the HUD and on the cockpit's rev counter (today that one is made up from the speed).
+- Ragdolls: body tension that goes limp on impact and fades, less stiff tumbling in the air, sliding with a believable stopping distance, no visible gaps in the joints at speed. (Joint limits and collisions with traffic and the road edge exist since P4.)
+
+**Targets per car** (assists on, flat dry road; the tests hold these ranges):
+
+| | Hatchback | Sedan | Sports car |
+|---|---|---|---|
+| 0-100 km/h | 7.5-9.5 s | 5.5-7 s | 3.8-5 s |
+| Top speed | 180-200 km/h | 205-225 km/h | 230-245 km/h |
+| 100-0 km/h, ABS on | 36-44 m | 34-42 m | 31-39 m |
+| Sideways grip at 100 km/h | 0.85-1.05 g | 0.9-1.1 g | 1.0-1.25 g |
+
+**Steps:**
+1. Measuring tool and the numbers of today's car (done, above).
+2. Tyres, engine and gearbox as plain functions, tested without a physics world.
+3. The new car on top of them, with the three cars and the four assists.
+4. Everything around it: crash thresholds, pause, ghost, reload in the middle of a run, reverse, wrecks, viewers; the bots drive the new car.
+5. Settings, keys for the manual gearbox, HUD and cockpit.
+6. Ragdolls.
+7. Cost, checks in Brave, README, one review, fixes. Deploy only with the owner's approval.
+
+**What must not break:**
+- A new player on a keyboard, assists on, has it no harder than today: a lane change at 130, 150 and 200 km/h ends straight and in the next lane or two; holding full lock slides wide but does not spin.
+- Low speed: the car stands still on a slope, does not creep or shake, and reverses with S.
+- The crash rules of P4: 29 km/h into a wall is a hard hit, 54 km/h an ejection, a 15 degree scrape at 108 km/h nothing. Hard braking, kerbs and drifts never count as a crash.
+- Rooms: no change to the protocol or the server. The choice of car is the player's own setting and applies from the next run; other players see the same car body as today.
+- No allocation per step in the car code; the car costs at most 50 microseconds a step on the development PC (today 7).
 
 **Exit check:**
-- Physics stays at or under 4 ms median and 8 ms p99 on the floor laptop in the benchmark scene.
-- Scripted tests: braking distance from 100 km/h, top speed and 0-100 km/h per class within their targets; a lane change at 150 km/h does not spin the car with assists on.
-- The P4 crash probe tests still pass.
-- Keyboard, gamepad and steering-wheel-free play all feel controllable in a 10-minute test drive.
+- The targets above, as tests, plus a lane change at 150 km/h with assists on that does not spin the car, and one with all assists off that can.
+- The P4 crash tests and the 7-bot scenario pass, with and without direct links.
+- Physics stays at or under 4 ms median and 8 ms p99 on the floor laptop in the benchmark scene (owner's laptop; on the development PC the step is measured before and after).
+- Keyboard and gamepad feel controllable in a 10-minute test drive (owner).
+
+**Left out on purpose:** different car bodies and friends seeing which car you drive (P7, with the new models), engine and tyre sounds (P8), tyre smoke and skid marks (P7), damage that changes the handling, a clutch pedal, steering-wheel hardware.
 
 ### P7: Graphics and weather (6-10 weeks, mostly art)
 **Goal:** a highway with the mood and atmosphere of games like Quickdrive: changing weather and light, busy traffic, wet roads at night. The art and look are KinDrive's own; Quickdrive is a reference for mood and features, not something to copy.
