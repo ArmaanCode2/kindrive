@@ -516,10 +516,10 @@ export class Simulation {
     this.snapshot.crash = null;
     this.snapshot.hardHit = 0;
     this.controls.steer = 0;
-    const p = this.road.levelAt(worldZ, offset), t = this.road.tangent(worldZ), yaw = Math.atan2(t.x, t.z), n = Math.hypot(t.x, t.y, t.z) || 1;
+    const p = this.road.levelAt(worldZ, offset), t = this.road.tangent(worldZ), yaw = Math.atan2(t.x, t.z), climb = (this.road.elevation(worldZ + 1) - this.road.elevation(worldZ - 1)) / 2;
     this.restoreCar({
       px: p.x, py: p.y + BODY_ORIGIN_HEIGHT + 0.02, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
-      vx: (speed * t.x) / n, vy: (speed * t.y) / n, vz: (speed * t.z) / n, wx: 0, wy: 0, wz: 0,
+      vx: speed * t.x, vy: speed * t.z * climb, vz: speed * t.z, wx: 0, wy: 0, wz: 0,
     });
     this.paused = true;
     this.pausedSteps = 0;

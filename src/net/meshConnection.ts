@@ -432,7 +432,7 @@ class MeshConnection implements RoomConnection {
     if (after !== undefined && (Math.hypot(after.vx, after.vz) > Math.max(TRAFFIC_TOP_SPEED, top) + CRASH_SPEED_MARGIN
       || Math.abs(after.vy) > CRASH_SPEED_MARGIN || Math.abs(after.wy) > CRASH_SPIN_MAX)) return;
     this.crashTold[slot] = life + 1;
-    this.ev.onDirectCrash?.({ car: slot, life, runMs, state: pickCrashReport(state), ...(after === undefined ? {} : { after: pickBodyMotion(after) }) });
+    this.ev.onDirectCrash?.({ car: slot, ...(life > 0 ? { life } : {}), runMs, state: pickCrashReport(state), ...(after === undefined ? {} : { after: pickBodyMotion(after) }) });
   }
 
   /** The player in `slot` says that their car touched ours. */

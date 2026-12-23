@@ -77,7 +77,7 @@ import { BestDrive, type DriveOutcome } from './best';
 import { ClosePasses } from './closePass';
 import { ModeHud } from '../ui/modeHud';
 import { ModeView, type Ground } from './modeView';
-import { CRUISE, gateZ, modeOf, ordinal, trafficOf, type RaceChoice } from './race';
+import { CRUISE, gateZ, ordinal, trafficOf, type RaceChoice } from './race';
 import { RaceRun } from './raceRun';
 import { gamepadShake, onGrooves, truckAir, type Felt } from '../vehicle/rumble';
 import { Slipstream } from '../vehicle/slipstream';

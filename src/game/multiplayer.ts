@@ -1404,7 +1404,7 @@ export class MultiplayerSession {
   private onDirectCrash(c: DirectCrash): void {
     const room = this.state.room;
     const run = room?.phase === 'running' ? room.run : null;
-    if (!room || !run || c.car === this.state.you || !hasCar(findPlayer(room, c.car)) || this.lives.knows(c.car, c.life)) return;
+    if (!room || !run || c.car === this.state.you || !hasCar(findPlayer(room, c.car)) || this.lives.knows(c.car, c.life ?? 0)) return;
     const occupants = [c.car], seats = [0];
     for (let seat = 1; seat <= PASSENGER_SEATS; seat++) {
       for (const p of room.players) {
@@ -1415,7 +1415,7 @@ export class MultiplayerSession {
     }
     const msg: CrashMessage = {
       t: 'event', kind: 'crash', car: c.car, at: run.t0 + c.runMs, runMs: c.runMs, state: pickCrashReport(c.state), ...motion(c.after),
-      seed: ejectSeed(run.seed, c.car, c.runMs), occupants, seats, ...(c.life > 0 ? { life: c.life } : {}),
+      seed: ejectSeed(run.seed, c.car, c.runMs), occupants, seats, ...(c.life ? { life: c.life } : {}),
     };
     const now = this.localNow();
     if (this.queueCrash(msg)) this.provisional[c.car] = { msg, at: now, since: now };

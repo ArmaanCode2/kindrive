@@ -208,11 +208,11 @@ export class ModeView {
     }
     shown.note = !g.viewing && session.farBehind ? 'R: back to the chase' : runners > 0 && ends < CHASE_NOTE_MS ? `The chase ends in ${Math.ceil(ends / 1000)} s` : '';
     this.stage.race(shown);
-    this.warnings(session, players, c, g, police, through, run);
+    this.warnings(session, players, g, police, through, run);
   }
 
   /** The big sign: the police behind a runner, the runner in front of the police, or the start that is still to come. */
-  private warnings(session: MultiplayerSession, players: readonly PlayerInfo[], c: Readonly<ChaseState>, g: Readonly<Ground>, police: boolean, through: boolean, run: number): void {
+  private warnings(session: MultiplayerSession, players: readonly PlayerInfo[], g: Readonly<Ground>, police: boolean, through: boolean, run: number): void {
     const { stage } = this, me = g.viewing ? g.watched : session.you, sight = session.sight;
     const held = g.viewing ? 0 : session.heldMs();
     if (me < 0 || g.crashed) { this.behindMs = 0; return stage.alarm(''); }

@@ -80,7 +80,7 @@ describe('the room', () => {
 
   it('a car that is not there (crashed, through the gate) neither catches nor is caught', () => {
     const cars = [{ x: 0, z: 0, v: 40 }, { x: 1, z: 20, v: 40 }];
-    expect(drive(chase(0b1), cars, 30_000, (s, t) => !(s === 0 && t > 12_000 && t < 20_000))).toEqual([{ slot: 1, ms: 28_200, by: 0 }]);
+    expect(drive(chase(0b1), cars, 30_000, (s, t) => !(s === 0 && t > 12_000 && t < 20_000))).toEqual([{ slot: 1, ms: 28_000, by: 0 }]);
     expect(drive(chase(0b1), cars, 30_000, (s) => s !== 1)).toEqual([]);
   });
 

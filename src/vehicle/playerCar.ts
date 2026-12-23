@@ -7,7 +7,7 @@
 //
 // Wheel speeds, gear and revs are state of their own: whoever sets the body's velocity calls syncWheels() after it.
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
-import { CARS, DEFAULT_CAR, type CarId, type CarSpec } from './cars';
+import { CARS, DEFAULT_CAR, specOf, type CarId, type CarSpec, type Tune } from './cars';
 import { Drivetrain } from './drivetrain';
 import { ASSISTS_ON, fastness, FEEL, feel, FULL_LOCK, MAX_REVERSE_SPEED, steerLimit, steerLock, type Assists } from './handling';
 import { DRAFT } from './slipstream';
