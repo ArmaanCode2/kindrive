@@ -29,5 +29,6 @@ Lines marked **(new)** are my additions. Strike out any you don't want.
 - **Repairs:** what you and your friends notice while playing.
 
 ## How
+- This is the short version. Every detail stands in `temp/plan-modes.md`, phases 3 to 5, and how the modes are built in `temp/design-modes.md`.
 - After each part: tests and test players in the cloud, a review by Claude, two players in Brave, a check on Low. No new packages, no costs, no push. Going live needs your yes each time.
 - To start, say for example "start Co-pilot".
