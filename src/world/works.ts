@@ -1,5 +1,5 @@
 // Tunnels and high bridges: where they stand, and how far inside a tunnel a place is. Every pass through the mountains has
-// one of each, now and then a canyon has a short tunnel. A pure function of the road's seed and the distance along it, so
+// one of each (two bridges where a race gate leaves no room for the tunnel), now and then a canyon has a short tunnel. A pure function of the road's seed and the distance along it, so
 // everybody drives through the same ones: whole-number hashes and + - * / only. They take whole chunks (100 m), far enough
 // from the ends of their country that no other one is mixed into the land there.
 import { hashInts, unit } from '../core/prng';

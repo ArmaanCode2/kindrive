@@ -115,6 +115,13 @@ describe('ghostWreckPose', () => {
     expect(out.vy).toBe(0);
   });
 
+  it('falls on beside a high bridge: one that is already below the road does not hang at its height, nor go back between its rails', () => {
+    const out = newBodyState(), s = state({ px: 20, py: -6, pz: 1000, vx: 2, vy: -10, vz: 20 });
+    ghostWreckPose(s, 1.5, flat, out, PLAYER_REST_HEIGHT, () => 0);
+    expect(out.py).toBeCloseTo(-6 - 15 - 0.5 * 9.81 * 2.25, 1);
+    expect(out.px).toBeGreaterThan(20);
+  });
+
   it('never sinks a low start into the road, and eases it up to its rest height', () => {
     const out = newBodyState();
     const s = state({ py: 0.2, vz: 5 }); // sunk below its 0.57 m rest height (rolled, squashed)

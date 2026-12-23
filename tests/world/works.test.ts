@@ -13,7 +13,7 @@ import { CANYON, intoPass, kindOf, MOUNTAIN, passOf, regionAt, regionEnd, region
 import { Road, ROAD, roadSeedOf } from '../../src/world/road';
 import { houseAt } from '../../src/world/town';
 import { BRIDGE, chunkKind, coverAt, firstWorks, inTunnel, MOUTH, OPEN, TUNNEL, workNear, worksAround } from '../../src/world/works';
-import { createWorksBuffers, DECK, PORTAL, VAULT_HEIGHT, writeWorks } from '../../src/world/worksGeometry';
+import { createWorksBuffers, DECK, PORTAL, vaultAt, VAULT_HEIGHT, writeWorks } from '../../src/world/worksGeometry';
 
 const SEEDS = Array.from({ length: 40 }, (_, i) => roadSeedOf((i + 1) * 7717)), FAR = 40000;
 const radius = (r: Road, z: number): number => Math.pow(1 + r.lateralSlope(z) ** 2, 1.5) / Math.max(1e-9, Math.abs(r.lateralBend(z)));
@@ -271,4 +271,9 @@ describe('what is drawn there', () => {
     }
     expect(closed).toBeGreaterThan(5);
   });
+});
+
+it('the vault is highest in the middle and comes down to the walls on both sides', () => {
+  expect(vaultAt(0)).toBeCloseTo(VAULT_HEIGHT, 9); expect(vaultAt(ROAD.outerEdge + 1)).toBe(0);
+  for (let x = 0.1; x < ROAD.outerEdge + 0.2; x += 0.1) { expect(vaultAt(x)).toBeLessThanOrEqual(vaultAt(x - 0.1) + 1e-9); expect(vaultAt(-x)).toBeCloseTo(vaultAt(x), 12); expect(vaultAt(x)).toBeGreaterThan(3.5); }
 });

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import type { WheelState } from '../game/snapshot';
 import { MAX_PLAYERS } from '../net/protocol';
+import { coverAt } from '../world/works';
 import type { Road } from '../world/road';
 import type { DrawnCar } from './carModel';
 import { Puffs } from './puffs';
@@ -37,20 +38,23 @@ export class RoadEffects {
     this.sparks = new Sparks(scene);
   }
 
+  /** `wet`: of the open road; in a tunnel it is dry (at each car's own place). */
   begin(dt: number, wet: number, originZ: number): void {
     this.dt = Math.min(dt, 0.1);
     this.wet = wet;
     this.originZ = originZ;
   }
 
+  private wetAt(z: number): number { return this.wet > 0 ? this.wet * (1 - coverAt(this.road.seed, z)) : 0; }
+
   /** The wheels of player car `slot`: body pose in render coordinates, its velocity, and how much each wheel slides. */
   wheels(slot: number, pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, wheels: readonly WheelState[]): void {
     for (let i = 0; i < 4; i++) {
       const w = wheels[i], slide = w.slide, track = slot * 4 + i;
       if (slide <= 0.02) { this.marks.mark(track, 0, 0, 0, 0); continue; }
-      const p = this.p.set(w.x, w.y, w.z).applyQuaternion(rot).add(pos), z = p.z + this.originZ, y = this.road.elevation(z);
-      this.marks.mark(track, p.x, y + 0.02, z, Math.min(0.5, slide * 0.6) * (1 - 0.75 * this.wet));
-      const smoke = slide * slide * (1 - 0.9 * this.wet);
+      const p = this.p.set(w.x, w.y, w.z).applyQuaternion(rot).add(pos), z = p.z + this.originZ, y = this.road.elevation(z), wet = this.wetAt(z);
+      this.marks.mark(track, p.x, y + 0.02, z, Math.min(0.5, slide * 0.6) * (1 - 0.75 * wet));
+      const smoke = slide * slide * (1 - 0.9 * wet);
       if (smoke > 0.05 && Math.random() < SMOKE_RATE * smoke * this.dt) {
         this.puffs.add(p.x, y + 0.24, p.z, vel.x * 0.25 + (Math.random() - 0.5) * 1.5, 1.25, vel.z * 0.25 + (Math.random() - 0.5) * 1.5, 0.9 + Math.random() * 0.9, 0.24, 1 + Math.random() * 0.9, (0.14 + 0.16 * Math.random()) * smoke, 0.8);
       }
@@ -67,7 +71,7 @@ export class RoadEffects {
       const off = this.road.offsetAt(p.x, z), out = Math.abs(off), side = Math.sign(off) || 1, rail = out > RAIL - TOUCH && out < RAIL + 0.6;
       if (!rail && out > CONCRETE + TOUCH) continue;
       rubs = Math.min(1, speed / 28);
-      const count = SPARK_RATE * this.dt * Math.min(1, speed / 28) * (1 - 0.5 * this.wet), n = Math.floor(count + Math.random()), away = rail ? -side : side, floor = this.road.elevation(z);
+      const count = SPARK_RATE * this.dt * Math.min(1, speed / 28) * (1 - 0.5 * this.wetAt(z)), n = Math.floor(count + Math.random()), away = rail ? -side : side, floor = this.road.elevation(z);
       for (let k = 0; k < n; k++) this.sparks.add(p.x + away * 0.03, p.y, p.z, vel.x * 0.55 + away * (0.6 + Math.random() * 3.2), 0.6 + Math.random() * 3.4, vel.z * (0.35 + 0.45 * Math.random()), 0.2 + Math.random() * 0.45, floor);
     }
     return rubs;
@@ -77,7 +81,9 @@ export class RoadEffects {
   spray(s: DrawnCar, pos: THREE.Vector3, rot: THREE.Quaternion, velocity: number, far: number): void {
     const speed = Math.abs(velocity);
     if (this.wet < 0.3 || speed < 9 || far > SPRAY_RANGE) return;
-    const strength = this.wet * Math.min(1, (speed - 9) / 20) * (1 - far / SPRAY_RANGE) * (s.length > 6 ? 1.6 : 1);
+    const wet = this.wetAt(pos.z + this.originZ);
+    if (wet < 0.3) return;
+    const strength = wet * Math.min(1, (speed - 9) / 20) * (1 - far / SPRAY_RANGE) * (s.length > 6 ? 1.6 : 1);
     if (Math.random() >= SPRAY_RATE * strength * this.dt) return;
     const side = Math.random() < 0.5 ? -1 : 1, back = -Math.sign(velocity) * (s.length / 2 - 0.3);
     const p = this.p.set(side * s.width * 0.36, 0.22, back).applyQuaternion(rot).add(pos);
