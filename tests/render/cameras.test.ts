@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CameraRig, SHAKE_DECAY_S, SHAKE_MAX, shakeAmplitude, shakeEnvelope, shakeOffset, type ShakeOffset,
 } from '../../src/render/cameras';
+import { CRASH_SHOTS } from '../../src/render/crashCamera';
 
 const DT = 1 / 60;
 const newOffset = (): ShakeOffset => ({ x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 });
@@ -119,34 +120,42 @@ describe('ragdoll camera', () => {
     expect(rig.mode).toBe('wide');
   });
 
-  it('starts from where the camera was (no jump) and settles behind and above the moving pelvis', () => {
-    const rig = new CameraRig(1, 500);
-    drive(rig, 60); // chase camera behind a car going +Z, now near z = 20
-    const before = rig.camera.position.clone();
-    rig.followRagdoll();
-    const pelvis = new THREE.Vector3(0, 1.5, 21);
-    const pos = new THREE.Vector3(0, 0.57, 20), rot = new THREE.Quaternion(), vel = new THREE.Vector3();
-    rig.setRagdollTarget(pelvis.x, pelvis.y, pelvis.z);
-    rig.update(pos, rot, vel, 0, DT);
-    expect(rig.camera.position.distanceTo(before)).toBeLessThan(0.5);
-    // The ragdoll flies off along +X at 8 m/s (sideways to where the car was going) and lands.
-    for (let i = 0; i < 180; i++) {
-      pelvis.x += 8 * DT;
-      pelvis.y = Math.max(0.15, pelvis.y - 0.02);
-      rig.setRagdollTarget(pelvis.x, pelvis.y, pelvis.z);
-      rig.update(pos, rot, vel, 0, DT);
+  /** A crash seen from `mode`: the body leaves the car at 25 m/s and comes to rest on the road. Calls `each` every frame. */
+  const crash = (mode: 'chase' | 'cockpit' | 'wide', seed: number, each: (rig: CameraRig, body: THREE.Vector3, i: number) => void, around: CameraRig['crash']['around'] = null) => {
+    const rig = new CameraRig(16 / 9, 500); rig.steady = true; rig.crash.around = around; rig.setMode(mode);
+    const pos = new THREE.Vector3(0, 0.57, 0), rot = new THREE.Quaternion(), vel = new THREE.Vector3(0, 0, 25), body = new THREE.Vector3();
+    for (let i = 0; i < 60; i++) { pos.z += 25 * DT; rig.update(pos, rot, vel, 25, DT); }
+    rig.followRagdoll(seed, vel); body.set(0.37, 0.75, pos.z - 0.32); const out = new THREE.Vector3(1.5, 3, 24);
+    for (let i = 0; i < 420; i++) {
+      out.y -= 9.8 * DT; body.addScaledVector(out, DT); if (body.y < 0.15) { body.y = 0.15; out.y = Math.max(0, -out.y * 0.2); const k = Math.max(0, 1 - 9 * DT / Math.max(0.01, Math.hypot(out.x, out.z))); out.x *= k; out.z *= k; }
+      rig.setRagdollTarget(body.x, body.y, body.z); rig.update(pos, rot, vel, 0, DT); each(rig, body, i);
     }
-    const cam = rig.camera.position;
-    expect(cam.x).toBeLessThan(pelvis.x - 2); // behind the motion
-    expect(cam.y).toBeGreaterThan(pelvis.y + 1); // above
-    const d = cam.distanceTo(pelvis);
-    expect(d).toBeGreaterThan(3);
-    expect(d).toBeLessThan(8);
-    // Looking at the pelvis.
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(rig.camera.quaternion);
-    const to = pelvis.clone().sub(cam).normalize();
-    expect(fwd.dot(to)).toBeGreaterThan(0.95);
+    return rig;
+  };
+
+  it('goes on from every view without a cut, comes close to the body, stays there and looks at it', () => {
+    for (const mode of ['chase', 'cockpit', 'wide'] as const) for (let seed = 0; seed < 2 * CRASH_SHOTS; seed++) {
+      const last = new THREE.Vector3(), look = new THREE.Quaternion(); let fov = 0, step = 0, turn = 0, wide = 0;
+      crash(mode, seed, (rig, body, i) => {
+        const c = rig.camera;
+        if (i > 0) { step = Math.max(step, c.position.distanceTo(last)); turn = Math.max(turn, look.angleTo(c.quaternion)); wide = Math.max(wide, Math.abs(c.fov - fov)); }
+        last.copy(c.position); look.copy(c.quaternion); fov = c.fov;
+        if (i > 110) { const d = c.position.distanceTo(body); expect(d, `${mode} ${seed} at ${i}`).toBeGreaterThan(0.9); expect(d).toBeLessThan(3.8); expect(new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion).dot(body.clone().sub(c.position).normalize())).toBeGreaterThan(0.94); }
+        expect(c.position.y).toBeGreaterThan(0.3);
+      });
+      expect(step, `${mode} ${seed}: jumps`).toBeLessThan(1.35); // (the body itself moves 0.4 m in a frame)
+      expect(turn, `${mode} ${seed}: turns`).toBeLessThan(0.25); expect(wide).toBeLessThan(2.5);
+    }
   });
+  it('shows it from five sides, left and right, as the crash decides', () => {
+    const seen = new Set<string>(); for (let seed = 0; seed < 40; seed++) { let at = ''; const rig = crash('chase', seed, (r, body, i) => { if (i === 60) at = `${Math.sign(r.camera.position.x - body.x)}`; }); seen.add(`${rig.crash.shot} ${at}`); }
+    expect(new Set([...seen].map((x) => x[0])).size).toBe(CRASH_SHOTS); expect(seen.size).toBeGreaterThanOrEqual(8);
+  });
+  it('comes closer when something stands in the way, takes another side when one is walled up, and stays over the ground', () => {
+    const wall = { clear: (a: THREE.Vector3, b: THREE.Vector3) => (b.x < -1 && a.x > b.x ? (a.x + 1) / (a.x - b.x) : 1), floor: () => 0.5 };
+    for (let seed = 0; seed < 10; seed++) crash('chase', seed, (rig, _b, i) => { if (i > 60) { expect(rig.camera.position.x).toBeGreaterThan(-1.05); expect(rig.camera.position.y).toBeGreaterThan(0.8); } }, wall);
+  });
+  it('knows when the body has come to rest', () => { let first = -1; crash('chase', 3, (rig, _b, i) => { if (first < 0 && !rig.crash.moving) first = i; }); expect(first).toBeGreaterThan(150); expect(first).toBeLessThan(300); });
 
   it('is smooth: a jittery pelvis moves the camera far less than the jitter', () => {
     const rig = new CameraRig(1, 500);
@@ -161,7 +170,7 @@ describe('ragdoll camera', () => {
     let maxStep = 0;
     const last = settled.clone();
     for (let i = 0; i < 60; i++) {
-      const j = i % 2 === 0 ? 0.3 : -0.3;
+      const j = i % 2 === 0 ? 0.08 : -0.08; // 0.28 m to and fro every frame
       rig.setRagdollTarget(j, 0.3 + j, 12 + j);
       rig.update(pos, rot, vel, 0, DT);
       maxStep = Math.max(maxStep, rig.camera.position.distanceTo(last));
@@ -200,6 +209,6 @@ describe('ragdoll camera', () => {
     const pos = new THREE.Vector3(5, 0.57, 40), rot = new THREE.Quaternion(), vel = new THREE.Vector3();
     for (let i = 0; i < 200; i++) rig.update(pos, rot, vel, 0, DT);
     expect(rig.camera.position.distanceTo(pos)).toBeLessThan(8);
-    expect(rig.camera.position.y).toBeGreaterThan(pos.y + 1);
+    expect(rig.camera.position.y).toBeGreaterThan(pos.y);
   });
 });

@@ -3,34 +3,32 @@
 import * as THREE from 'three';
 import { hashInts } from '../core/prng';
 import type { CarId } from '../vehicle/cars';
-import { buildCar, withWheels, type CarModelName, type CarSizeWanted, type Lamps } from './carBuild';
-import { HERO_WHEEL, heroBody, heroLamps, heroWheel, heroWhole, type HeroBody, type HeroId } from './heroCars';
+import { HERO_WHEEL, heroBody, heroLamps, heroWheel, heroWhole, heroWreck, type HeroBody, type HeroId, type HeroLamps } from './heroCars';
+import { asTaxi, vehicle, type VehicleName } from './vehicles';
 
 /** Traffic as drawn. The first six sit in the order of MODELS (traffic/conveyor.ts); the others are varieties of them. */
-export const LOOKS = ['hatch', 'sedan', 'suv', 'van', 'truck', 'bus', 'roadster', 'taxi', 'pickup'] as const;
+export const LOOKS = ['hatch', 'sedan', 'suv', 'van', 'truck', 'bus', 'roadster', 'taxi', 'pickup', 'crossover'] as const;
 export type Look = (typeof LOOKS)[number];
 
-/** Outer sizes as in MODELS: a variety keeps the length and width of its slot. */
-const SIZES: Record<Look, CarSizeWanted & { tyre: number }> = {
-  hatch: { length: 3.9, width: 1.72, roof: 1.43, wheelRadius: 0.31, tyre: 0.23 },
-  sedan: { length: 4.6, width: 1.8, roof: 1.42, wheelRadius: 0.33, tyre: 0.24 },
-  suv: { length: 4.7, width: 1.9, roof: 1.76, wheelRadius: 0.37, tyre: 0.26 },
-  van: { length: 5.0, width: 1.95, roof: 2.17, wheelRadius: 0.35, tyre: 0.25 },
-  truck: { length: 8.5, width: 2.45, roof: 3.5, wheelRadius: 0.46, tyre: 0.34 },
-  bus: { length: 11.5, width: 2.5, roof: 3.35, wheelRadius: 0.48, tyre: 0.34 },
-  roadster: { length: 4.6, width: 1.84, roof: 1.27, wheelRadius: 0.34, tyre: 0.27 },
-  taxi: { length: 4.6, width: 1.8, roof: 1.42, wheelRadius: 0.33, tyre: 0.24 },
-  pickup: { length: 4.7, width: 1.9, roof: 1.74, wheelRadius: 0.38, tyre: 0.27 },
+/** Outer sizes as in MODELS (a variety keeps the length and width of its slot), and which detailed car it is, so much taller. The others: vehicles.ts. */
+const SHAPES: Record<Look, { length: number; width: number; hero?: HeroId; height?: number; own?: VehicleName }> = {
+  hatch: { length: 3.9, width: 1.72, hero: 'hatchback', height: 1.06 },
+  sedan: { length: 4.6, width: 1.8, hero: 'sedan', height: 1.08 },
+  suv: { length: 4.7, width: 1.9, own: 'suv' },
+  van: { length: 5.0, width: 1.95, own: 'van' },
+  truck: { length: 8.5, width: 2.45, own: 'truck' },
+  bus: { length: 11.5, width: 2.5, own: 'bus' },
+  roadster: { length: 4.6, width: 1.84, hero: 'sports', height: 1.02 },
+  taxi: { length: 4.6, width: 1.8, hero: 'sedan', height: 1.08 },
+  pickup: { length: 4.7, width: 1.9, own: 'pickup' },
+  crossover: { length: 4.7, width: 1.9, hero: 'hatchback', height: 1.22 },
 };
-
-/** Looks whose model has another name in the data. */
-const MODEL: Partial<Record<Look, CarModelName>> = { roadster: 'sports' };
 
 /** Eight kinds of each slot, so a share of 1 in 8 is the smallest. */
 const VARIETIES: readonly (readonly Look[])[] = [
   ['hatch'],
   ['sedan', 'sedan', 'sedan', 'sedan', 'sedan', 'roadster', 'roadster', 'taxi'],
-  ['suv', 'suv', 'suv', 'suv', 'suv', 'pickup', 'pickup', 'pickup'],
+  ['suv', 'suv', 'suv', 'crossover', 'crossover', 'crossover', 'pickup', 'pickup'],
   ['van'], ['truck'], ['bus'],
 ];
 
@@ -41,22 +39,21 @@ export function lookOf(model: number, id: number): number {
 }
 
 /** What lights and spray need to know about a car. */
-export interface DrawnCar { length: number; width: number; lamps: Lamps; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number } }
+export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number } }
 
 export interface TrafficCarMesh extends DrawnCar { near: THREE.BufferGeometry; far: THREE.BufferGeometry }
-/** Looks that are drawn with a detailed car (heroCars.ts), and how much taller than that one they are. */
-const HERO_LOOK: Partial<Record<Look, { car: HeroId; height: number }>> = { hatch: { car: 'hatchback', height: 1.06 }, sedan: { car: 'sedan', height: 1.08 }, roadster: { car: 'sports', height: 1.02 } };
 const traffic = new Map<Look, TrafficCarMesh>();
 export function trafficCar(look: Look): TrafficCarMesh {
   let c = traffic.get(look);
   if (!c) {
-    const s = SIZES[look], hero = HERO_LOOK[look];
+    const { length, width, hero, height = 1, own } = SHAPES[look], both = <T>(make: (far: boolean) => T) => ({ near: make(false), far: make(true) });
     if (hero) {
-      const size = { length: s.length, width: s.width, height: hero.height };
-      c = { length: s.length, width: s.width, lamps: heroLamps(hero.car, size), near: heroWhole(hero.car, 2, size), far: heroWhole(hero.car, 3, size) };
+      const size = { length, width, height }, made = both((far) => heroWhole(hero, far ? 3 : 2, size));
+      if (look === 'taxi') { made.near.computeBoundingBox(); const roof = made.near.boundingBox!.max.y; Object.assign(made, both((far) => asTaxi(far ? made.far : made.near, roof, width, far))); }
+      c = { length, width, lamps: heroLamps(hero, size), ...made };
     } else {
-      const model = MODEL[look] ?? (look as CarModelName), near = buildCar(model, s);
-      c = { length: s.length, width: s.width, lamps: near.lamps, near: withWheels(near, s.wheelRadius, s.tyre, false), far: withWheels(buildCar(model, s, { far: true }), s.wheelRadius, s.tyre, true) };
+      const { near, far } = both((f) => vehicle(own!, f));
+      c = { length, width, lamps: near.lamps, near: near.mesh, far: far.mesh };
     }
     traffic.set(look, c);
   }
@@ -74,7 +71,7 @@ export function playerCar(id: CarId, level = 1): PlayerCarMesh {
   let c = players.get(key);
   if (!c) {
     const lamps = heroLamps(id);
-    c = { ...heroBody(id, level), lamps, length: PLAYER_SIZE.length, width: PLAYER_SIZE.width, thirdLight: { y: lamps.tailY, z: lamps.tailZ }, whole: heroWhole(id, 2, undefined, false) };
+    c = { ...heroBody(id, level), lamps, length: PLAYER_SIZE.length, width: PLAYER_SIZE.width, thirdLight: { y: lamps.tailY, z: lamps.tailZ }, whole: heroWreck(id) };
     players.set(key, c);
   }
   return c;

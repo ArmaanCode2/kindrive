@@ -1,33 +1,19 @@
-// Low-poly people for the seats (P3): 11 body parts (head, torso, pelvis, upper arms, forearms, thighs,
-// shins) as boxes between joints, plus hair and a nose on the head so its direction reads from outside.
-// AVATAR_PARTS is the shared definition P4's ragdolls reuse (one rigid body per part).
+// The people in the seats (P3, P7C): one smooth body (person.ts) and a head that turns the way each player looks. The joints
+// are those of AVATAR_PARTS, which the ragdolls share (one rigid body per part).
 //
 // Seat space: origin at the seat's hip point, car axes (+Z forward, +X left, +Y up), metres. Seats are
 // given in car-local coordinates relative to the physics body origin, as in the cockpit model; seat 0 is
 // the driver's (left-hand drive: +X side), 1 the front passenger's, 2 rear left, 3 rear right.
 //
 // Drawing: all avatars of a pass share one InstancedMesh for bodies and one for heads (heads turn with
-// the player's head direction), so 1 or 8 players cost the same draw calls. Shirts take the player's
-// car colour (per-instance colour over white vertex colours); trousers are a dark shade of it; heads take
-// a skin tone. Placement reuses scratch objects: no allocation per frame.
+// the player's head direction), so 1 or 8 players cost the same draw calls. Suits take the player's
+// car colour (per-instance colour over the shades of person.ts); heads take a skin tone. Placement reuses scratch
+// objects: no allocation per frame.
 import * as THREE from 'three';
-import { merge } from './carModel';
-
 import { AVATAR_PARTS, EYE_FROM_HIP_J, NECK_J, SEAT_HIP_POINTS, type AvatarPart, type V3 } from '../game/body';
+import { personPart } from './person';
 
 export { AVATAR_PARTS, type AvatarPart };
-
-/** A box on the head that is not a body part of its own (seat space, like AVATAR_PARTS). */
-export interface AvatarDecor { name: string; w: number; h: number; a: V3; b: V3; pad: number; shade: number }
-
-/** Hair and nose: decoration boxes on the head (they move with it; ragdolls draw them too). */
-export const AVATAR_DECOR: readonly AvatarDecor[] = [
-  // Hair: a cap over the top and back of the head.
-  { name: 'hair', w: 0.18, h: 0.2, a: [0, 0.66, 0.09], b: [0, 0.75, 0.115], pad: 0, shade: 0.22 },
-  // Nose: shows which way the head points.
-  { name: 'nose', w: 0.035, h: 0.045, a: [0, 0.6, 0.2], b: [0, 0.6, 0.24], pad: 0, shade: 0.85 },
-];
-export const AVATAR_DECOR_BOXES = AVATAR_DECOR.length;
 
 /**
  * The frame of a box spanning joints a..b: origin at the midpoint, +Z along a->b, +X the space's X axis
@@ -81,29 +67,6 @@ export function skinColor(playerId: number): number {
 
 const LIGHT = new THREE.Vector3(0.25, 0.9, 0.35).normalize();
 
-/** A box from a to b (cross section w x h) with baked shading, in the space `a`/`b` are given in. */
-function partBox(a: V3, b: V3, w: number, h: number, pad: number, shade: number, offset?: THREE.Vector3): THREE.BufferGeometry {
-  const m = boxFrame(a, b, new THREE.Matrix4());
-  if (offset) m.premultiply(new THREE.Matrix4().makeTranslation(-offset.x, -offset.y, -offset.z));
-  return shadeBox(new THREE.BoxGeometry(w, h, boxLength(a, b, pad)).applyMatrix4(m), shade);
-}
-
-/** Non-indexed copy of a box with baked shading (shade x fake directional light) as vertex colours. */
-export function shadeBox(box: THREE.BufferGeometry, shade: number): THREE.BufferGeometry {
-  const g = box.toNonIndexed();
-  g.deleteAttribute('uv');
-  const nrm = g.getAttribute('normal');
-  const cols = new Float32Array(nrm.count * 3);
-  const n = new THREE.Vector3();
-  for (let i = 0; i < nrm.count; i++) {
-    n.set(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
-    const k = shade * (0.62 + 0.38 * Math.max(0, n.dot(LIGHT)));
-    cols[i * 3] = cols[i * 3 + 1] = cols[i * 3 + 2] = k;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
-
 export interface AvatarGeometries {
   /** Pelvis, torso and legs (seat space). */
   torsoLegs: THREE.BufferGeometry;
@@ -111,7 +74,7 @@ export interface AvatarGeometries {
   arms: THREE.BufferGeometry;
   /** Everything but the head. */
   full: THREE.BufferGeometry;
-  /** Head with hair and nose, around the neck pivot (origin = NECK). */
+  /** Head and neck, around the neck pivot (origin = NECK). */
   head: THREE.BufferGeometry;
 }
 
@@ -119,16 +82,12 @@ let shared: AvatarGeometries | null = null;
 
 export function buildAvatarGeometries(): AvatarGeometries {
   if (shared) return shared;
-  const of = (kind: AvatarPart['kind']) =>
-    AVATAR_PARTS.filter((p) => p.kind === kind).map((p) => partBox(p.a, p.b, p.w, p.h, p.pad, p.shade));
-  const body = of('body');
-  const arms = of('arm');
-  const h = AVATAR_PARTS.find((p) => p.kind === 'head')!;
-  const head = merge([
-    partBox(h.a, h.b, h.w, h.h, h.pad, h.shade, NECK),
-    ...AVATAR_DECOR.map((d) => partBox(d.a, d.b, d.w, d.h, d.pad, d.shade, NECK)),
-  ]);
-  shared = { torsoLegs: merge(body), arms: merge(arms), full: merge([...body, ...arms]), head };
+  shared = {
+    torsoLegs: personPart((i, m) => !m.skin[i] && !m.arm[i], [0, 0, 0], LIGHT),
+    arms: personPart((i, m) => m.arm[i] === 1, [0, 0, 0], LIGHT),
+    full: personPart((i, m) => !m.skin[i], [0, 0, 0], LIGHT),
+    head: personPart((i, m) => m.skin[i] === 1, NECK_J, LIGHT),
+  };
   return shared;
 }
 

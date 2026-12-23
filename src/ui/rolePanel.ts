@@ -122,6 +122,7 @@ export class RolePanel {
     if (kind === this.crash) return;
     this.crash = kind;
     this.titleEl.textContent = kind ? 'You crashed' : 'Run menu';
+    this.panel.classList.toggle('low', kind !== null);
     if (this.openNow) this.refresh();
   }
 

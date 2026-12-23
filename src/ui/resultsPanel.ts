@@ -77,6 +77,7 @@ export class ResultsPanel {
     this.lastResults = results;
     this.lastKey = key;
     this.shown = 'room';
+    this.panel.classList.remove('low');
     this.titleEl.textContent = 'Run results';
     this.detailEl.textContent = results.length === 1 ? 'One car on the road this run.' : `${results.length} cars on the road this run.`;
     this.fill(results, you, units);
@@ -90,6 +91,7 @@ export class ResultsPanel {
   /** Solo: your result after your crash. */
   showSolo(result: RunResult, units: SpeedUnits): void {
     this.shown = 'solo';
+    this.panel.classList.add('low');
     this.lastResults = null;
     this.titleEl.textContent = 'You crashed';
     this.detailEl.textContent = 'Your run:';

@@ -23,15 +23,18 @@ for (const gpu of gpus) {
       p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (e) => { if (e.type() === 'error') errors.push(e.text()); });
       await p.goto(`${base}/?solo&traffic=dense&tier=${tier}${query.includes('seed=') ? '' : '&seed=1'}${query}`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 30000 });
       await p.waitForTimeout(1200); if (process.env.EVAL) await p.evaluate(process.env.EVAL); if (uncapped) await p.evaluate(() => { __game.pacer.shouldRender = () => true; __game.governor.sample = () => false; }); await p.keyboard.down('w');
-      for (const view of (process.env.VIEWS ?? 'chase,cockpit').split(',')) {
-        await p.evaluate((v) => __game.rig.setMode(v), view); await p.waitForTimeout(view === 'chase' ? 6000 : 1500);
+      // AT=1100,4850: measured at these metres along the road instead of wherever the car has come to.
+      const put = (z) => p.evaluate((z) => { const g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2, q = r.pointAt(z, -7.05); g.sim.restoreCar({ px: q.x, py: r.elevation(z) + 0.6, pz: q.z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: 25 * Math.sin(2 * turn), vy: 0, vz: 25 * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); g.sim.takeShift(); g.chunks.rebase(); g.rig.reset(); }, z);
+      for (const at of (process.env.AT ?? '0').split(',').map(Number)) for (const view0 of (process.env.VIEWS ?? 'chase,cockpit').split(',')) {
+        const view = at ? `${view0}@${at}` : view0;
+        await p.evaluate((v) => __game.rig.setMode(v), view0); if (at) { await put(at); await p.waitForTimeout(1200); } else await p.waitForTimeout(view === 'chase' ? 6000 : 1500);
         const r = await p.evaluate((s) => new Promise((done) => {
           const g = __game, gpuMs = [], cpu = [], gaps = []; let last = 0, end = performance.now() + s * 1000; const frame = g.frame.bind(g); let drew = false;
           g.frame = (t) => { const c = g.frameCalls, a = performance.now(); g.frameCalls = -1; frame(t); drew = g.frameCalls !== -1; if (!drew) { g.frameCalls = c; return; } const b = performance.now(); cpu.push(b - a); if (last) gaps.push(a - last); last = a; gpuMs.push(g.gpuTimer.lastMs); if (b > end) { delete g.frame; const q = (v, f) => { v.sort((x, y) => x - y); return v[Math.min(v.length - 1, Math.floor(v.length * f))] ?? -1; }; done({ fps: 1000 * gaps.length / gaps.reduce((x, y) => x + y, 0), gap99: q(gaps, 0.99), gpu50: q(gpuMs, 0.5), gpu90: q(gpuMs, 0.9), cpu50: q(cpu, 0.5), cpu90: q(cpu, 0.9), calls: g.frameCalls, tris: g.frameTris, scale: g.governor.scale, size: `${g.renderer.domElement.width}x${g.renderer.domElement.height}`, tier: g.tier.name, name: g.gpuName, kmh: Math.round(g.sim.snapshot.speed * 3.6) }); } };
         }), seconds);
         if (process.env.SHOTS !== '0') await p.screenshot({ path: `${out}/${gpu}-${tier}-${view}.jpg`, type: 'jpeg', quality: 88 });
         rows.push({ gpu, tier, view, ...r, errors: errors.length });
-        console.log(`${gpu.padEnd(6)} ${tier.padEnd(4)} ${view.padEnd(7)} ${r.fps.toFixed(0).padStart(3)} fps (${(1000 / r.fps).toFixed(1)} ms), worst 1%: ${r.gap99.toFixed(0)} ms | GPU ${r.gpu50.toFixed(1)} / ${r.gpu90.toFixed(1)} ms | CPU ${r.cpu50.toFixed(1)} / ${r.cpu90.toFixed(1)} ms | ${r.calls} draws, ${(r.tris / 1000).toFixed(0)}k triangles | ${r.size} (${r.scale.toFixed(2)}) ${r.tier !== tier ? 'NOW ' + r.tier : ''} ${r.kmh} km/h${errors.length ? ' ERRORS ' + errors[0].slice(0, 200) : ''}`);
+        console.log(`${gpu.padEnd(6)} ${tier.padEnd(4)} ${view.padEnd(12)} ${r.fps.toFixed(0).padStart(3)} fps (${(1000 / r.fps).toFixed(1)} ms), worst 1%: ${r.gap99.toFixed(0)} ms | GPU ${r.gpu50.toFixed(1)} / ${r.gpu90.toFixed(1)} ms | CPU ${r.cpu50.toFixed(1)} / ${r.cpu90.toFixed(1)} ms | ${r.calls} draws, ${(r.tris / 1000).toFixed(0)}k triangles | ${r.size} (${r.scale.toFixed(2)}) ${r.tier !== tier ? 'NOW ' + r.tier : ''} ${r.kmh} km/h${errors.length ? ' ERRORS ' + errors[0].slice(0, 200) : ''}`);
       }
       if (tier === tiers[0]) console.log('       ', rows.at(-1).name);
       await p.context().close();

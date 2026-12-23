@@ -11,6 +11,7 @@ import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { BodyMotion } from './bodyMotion';
 import { playerCar, playerWheel, wheelPlace } from './carModel';
+import { dented } from './worldShading';
 
 export { BODY_ORIGIN_HEIGHT };
 
@@ -57,6 +58,7 @@ export class PlayerCarView {
   private readonly paint = new THREE.Color();
   private place = wheelPlace(DEFAULT_CAR);
   private color = -1;
+  private dent = 0;
   private faded = false;
   /** Level of detail of the quality tier (0: High), and the one drawn now: further away it is one less. */
   private detail = 1;
@@ -154,7 +156,19 @@ export class PlayerCarView {
   setBodyColor(color: number): void {
     if (color === this.color) return;
     this.color = color;
-    this.body.setColorAt(0, this.paint.set(color));
+    this.coat();
+  }
+
+  /** How far the front is pushed in, 0..1 (worldShading.ts, dented). */
+  setDent(front: number): void {
+    if (front === this.dent) return;
+    this.dent = front;
+    this.coat();
+  }
+
+  private coat(): void {
+    this.paint.set(this.color);
+    this.body.setColorAt(0, this.paint.setRGB(dented(this.paint.r, this.dent), this.paint.g, this.paint.b));
     this.body.instanceColor!.needsUpdate = true;
   }
 

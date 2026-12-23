@@ -287,7 +287,7 @@ describe('GhostWreckView', () => {
     expect(view.meshes).toHaveLength(LOOKS.length + CAR_IDS.length);
     expect(parent.children).toHaveLength(LOOKS.length + CAR_IDS.length);
     const mat = view.meshes[0].material as THREE.Material;
-    expect(mat.transparent).toBe(true);
+    expect(mat.transparent).toBe(false); // see-through by leaving pixels out: the inside does not shine through
     expect(mat.opacity).toBe(GHOST_OPACITY);
     view.begin();
     view.end();
@@ -316,9 +316,13 @@ describe('GhostWreckView', () => {
     expect(truck.count).toBe(1);
     expect(sports.count).toBe(2);
     const c = new THREE.Color();
+    /** The colour without the dent it carries (worldShading.ts, dented), and the dent: 1-7 the front, 8-56 the rear. */
+    const paint = () => { const dent = Math.floor(c.r / 2); c.r -= 2 * dent; return dent; };
     truck.getColorAt(0, c);
+    expect(paint()).toBeGreaterThan(7); // somebody drove into its rear
     expect(c.getHex()).toBe(PALETTE[3]);
     sports.getColorAt(1, c);
+    expect(paint()).toBe(7);
     expect(c.getHex()).toBe(0x11aa55);
     const m = new THREE.Matrix4();
     truck.getMatrixAt(0, m);

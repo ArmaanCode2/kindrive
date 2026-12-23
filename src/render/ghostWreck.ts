@@ -19,6 +19,7 @@ import { BARRIER_WALLS } from '../world/chunkGeometry';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { LOOKS, lookOf, playerCar, trafficCar } from './carModel';
+import { dented } from './worldShading';
 
 /**
  * Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to 68 simulated player wrecks (wheels locked: 10-12
@@ -235,8 +236,8 @@ export function crashWreckStart(crash: CrashReport, out: BodyState, after: BodyM
 
 // ---------------------------------------------------------------- view
 
-/** Ghost wrecks are drawn at this opacity (the same as faded player cars). */
-export const GHOST_OPACITY = 0.35;
+/** Ghost wrecks, and player cars nobody can hit, show this share of their pixels (worldShading.ts, KD_FADE). */
+export const GHOST_OPACITY = 0.7;
 
 /** Render pose of a BodyState: world z minus the floating origin; rotation normalised. */
 export function bodyStateToRender(s: BodyState, originZ: number, pos: THREE.Vector3, rot: THREE.Quaternion): void {
@@ -245,7 +246,7 @@ export function bodyStateToRender(s: BodyState, originZ: number, pos: THREE.Vect
 }
 
 /** The slot of MODELS each of LOOKS belongs to (a roadster and a taxi drive in a sedan's slot, a pickup in an SUV's). */
-const SLOT_OF_LOOK = LOOKS.map((look, i) => (look === 'roadster' || look === 'taxi' ? 1 : look === 'pickup' ? 2 : i));
+const SLOT_OF_LOOK = LOOKS.map((look, i) => (look === 'roadster' || look === 'taxi' ? 1 : look === 'pickup' || look === 'crossover' ? 2 : i));
 
 /** A whole car with its origin `originUp` above the road, where physics has it. */
 function lowered(car: THREE.BufferGeometry, originUp: number): THREE.BufferGeometry {
@@ -266,9 +267,10 @@ export class GhostWreckView {
   private readonly m = new THREE.Matrix4();
   private readonly one = new THREE.Vector3(1, 1, 1);
   private readonly c = new THREE.Color();
+  private readonly dentC = new THREE.Color();
 
   constructor(parent: THREE.Object3D, capacityPerKind = 8, material: THREE.Material = new THREE.MeshLambertMaterial({
-    vertexColors: true, transparent: true, opacity: GHOST_OPACITY, depthWrite: false,
+    vertexColors: true, opacity: GHOST_OPACITY,
   })) {
     const geos = LOOKS.map((look, i) => lowered(trafficCar(look).near, trafficRestHeight(SLOT_OF_LOOK[i])));
     for (const id of CAR_IDS) geos.push(lowered(playerCar(id).whole, PLAYER_REST_HEIGHT));
@@ -297,12 +299,16 @@ export class GhostWreckView {
   addTraffic(model: number, id: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion): boolean {
     if (model < 0 || model >= MODELS.length) return false;
     const n = this.palette.length;
-    return this.put(lookOf(model, id), pos, rot, this.palette[((colorIndex % n) + n) % n]);
+    return this.put(lookOf(model, id), pos, rot, this.dent(this.palette[((colorIndex % n) + n) % n], 0, 0.8));
   }
 
-  /** A player's car: its body origin and rotation (render coordinates), body colour. False if full. */
+  /** A player's car, its front pushed in: its body origin and rotation (render coordinates), body colour. False if full. */
   addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number, car: CarId = DEFAULT_CAR): boolean {
-    return this.put(LOOKS.length + CAR_IDS.indexOf(car), pos, rot, this.c.set(color));
+    return this.put(LOOKS.length + CAR_IDS.indexOf(car), pos, rot, this.dent(this.c.set(color), 1, 0));
+  }
+
+  private dent(from: THREE.Color, front: number, rear: number): THREE.Color {
+    return this.dentC.setRGB(dented(from.r, front, rear), from.g, from.b);
   }
 
   end(): void {

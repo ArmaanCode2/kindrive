@@ -49,6 +49,8 @@ export interface DirectorContext {
   runSeed: number;
   /** The run is still going (multiplayer: the room's phase is running). */
   runActive: boolean;
+  /** Our body has not come to rest yet: menu and result wait for it. */
+  bodyMoving?: boolean;
   /** Occupied seats of our car, driver (0) first, then passengers in seat order. */
   ownSeats: number[];
   /** Who sits in each of ownSeats (player ids, same order). */
@@ -135,7 +137,7 @@ export class CrashDirector {
     if (this.ownersPending > 0) this.resolveOwners();
     const id = this.flow.cameraOnRagdoll ? this.flow.resolveRagdoll(this.sim) : -1;
     this.follow(id);
-    return this.flow.update(nowMs, ctx.runActive);
+    return this.flow.update(nowMs, ctx.runActive, ctx.bodyMoving ?? false);
   }
 
   /** The player left the ragdoll camera (closed the menu, took a seat, chose to spectate). */

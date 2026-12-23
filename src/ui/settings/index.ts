@@ -14,6 +14,7 @@
 import './settings.css';
 import type { GameSettings, SettingsStore } from '../../game/settings';
 import {
+  CREDITS,
   formatSlider, gearPath, SECTIONS, sliderToValue, sliderValueText, valueToSlider,
   type ChoiceSpec, type KeyListSpec, type SectionSpec, type SliderSpec, type ToggleSpec,
 } from './model';
@@ -131,6 +132,17 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
     panels.push(panel);
     body.append(panel);
   });
+
+  const credits = el('p', 'settings-credits');
+  for (const c of CREDITS) {
+    if (typeof c === 'string') { credits.append(c); continue; }
+    const link = el('a', '', c.text);
+    link.href = c.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    credits.append(link);
+  }
+  body.append(credits);
 
   tabList.addEventListener('keydown', (e) => {
     const n = tabs.length;

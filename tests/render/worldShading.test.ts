@@ -5,7 +5,7 @@ import { Glows } from '../../src/render/glows';
 import { RoadLights } from '../../src/render/roadLights';
 import { trafficCar } from '../../src/render/carModel';
 import { REBASE_DISTANCE } from '../../src/game/simulation';
-import { GROUND_SCALES, LAMP, patchSurface, SWAY_PER_METRE, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { dented, GROUND_SCALES, LAMP, patchSurface, SWAY_PER_METRE, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 import { conditionsAt, newConditions } from '../../src/world/conditions';
 import { Road, roadLineAt } from '../../src/world/road';
 
@@ -25,12 +25,22 @@ describe('patchSurface', () => {
     expect(shader.uniforms.kdWet).toBe(WORLD.kdWet);
   });
   it('gives every kind of surface its own program', () => {
-    const keys = (['road', 'decor', 'prop', 'paint', 'traffic'] as const).map((k) => compile(k).m.customProgramCacheKey());
-    expect(new Set(keys).size).toBe(5);
+    const keys = (['road', 'decor', 'prop', 'paint', 'traffic', 'glass', 'screen', 'faded'] as const).map((k) => compile(k).m.customProgramCacheKey());
+    expect(new Set(keys).size).toBe(8);
+  });
+  it('dents travel with the colour: front and rear come back out of it, and the paint stays what it was', () => {
+    for (const red of [0, 0.004, 0.37, 1]) for (const front of [0, 0.3, 1]) for (const rear of [0, 0.8, 1]) {
+      const v = Math.fround(dented(red, front, rear)), dent = Math.floor(v * 0.5); // as the shader takes it apart
+      expect(dent % 8).toBe(Math.round(front * 7)); expect(Math.floor(dent / 8)).toBe(Math.round(rear * 7)); expect(v - 2 * dent).toBeCloseTo(red, 4);
+    }
+    expect(dented(0.5, 0)).toBe(0.5); // a whole car keeps its colour as it is
+  });
+  it('leaves out pixels of a car one can drive through, and breaks only the windscreen', () => {
+    expect(compile('faded').m.defines).toHaveProperty('KD_FADE'); expect(compile('screen').m.defines).toHaveProperty('KD_SCREEN'); for (const k of ['paint', 'traffic', 'glass'] as const) { expect(compile(k).m.defines).not.toHaveProperty('KD_FADE'); expect(compile(k).m.defines).not.toHaveProperty('KD_SCREEN'); }
   });
   it('paints only the paint of a car, lights its lamps, and turns the wheels of traffic', () => {
     const paint = compile('paint').shader, traffic = compile('traffic').shader;
-    for (const s of [paint, traffic]) { expect(s.vertexShader).toContain('mix( vec3( 1.0 ), instanceColor.rgb, surface.w )'); expect(s.vertexShader).not.toContain('#include <color_vertex>'); expect(s.fragmentShader).toContain('vKdSurface.y * max( kdCarLights, 0.42 )'); }
+    for (const s of [paint, traffic]) { expect(s.vertexShader).toContain('mix( vec3( 1.0 ), vec3( mod( instanceColor.r, 2.0 ), instanceColor.gb ), surface.w )'); expect(s.vertexShader).not.toContain('#include <color_vertex>'); expect(s.fragmentShader).toContain('vKdSurface.y * max( kdCarLights, 0.42 )'); }
     expect(traffic.vertexShader).toContain('kdRim'); expect(traffic.vertexShader).toContain('kdTurn');
   });
 });

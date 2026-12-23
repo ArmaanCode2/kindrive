@@ -3,6 +3,7 @@
 // on Low instead of shadow maps, on Mid and High the dark that keeps a car on the ground without sun.
 import * as THREE from 'three';
 import { LOOKS, lookOf, trafficCar } from '../render/carModel';
+import { dented } from '../render/worldShading';
 import { MAX_PLAYERS } from '../net/protocol';
 import { MODELS } from './conveyor';
 
@@ -72,15 +73,16 @@ export class TrafficRenderer {
     this.blobCount = 0;
   }
 
-  /** Add one car (`id` decides its look). Position is the road-level origin of the model; yaw-only rotation for scheduled cars. */
-  add(model: number, id: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion, distance: number): void {
+  /** Add one car (`id` decides its look). Position is the road-level origin of the model; yaw-only rotation for scheduled cars. `hit`: somebody ran into it, its rear is pushed in. */
+  add(model: number, id: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion, distance: number, hit = false): void {
     const lod = distance < this.detail ? 0 : 1, look = lookOf(model, id);
     const i = this.counts[look][lod];
     if (i >= this.capacity) return;
     this.counts[look][lod] = i + 1;
     const im = this.meshes[look][lod];
     im.setMatrixAt(i, this.m.compose(pos, rot, this.s));
-    im.setColorAt(i, this.palette[colorIndex % this.palette.length]);
+    const c = this.palette[colorIndex % this.palette.length];
+    im.setColorAt(i, hit ? this.color.setRGB(dented(c.r, 0, 0.8), c.g, c.b) : c);
     const spec = MODELS[model];
     this.addBlob(pos, rot, spec.length, spec.width);
   }

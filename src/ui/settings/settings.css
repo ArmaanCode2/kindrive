@@ -170,6 +170,20 @@ dialog.settings:focus {
   outline-offset: 2px;
 }
 
+.settings-credits {
+  max-width: 68ch;
+  margin: 20px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid #2a323d;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #97a3b2;
+}
+
+.settings-credits a {
+  color: inherit;
+}
+
 .settings-foot {
   display: flex;
   flex-wrap: wrap;

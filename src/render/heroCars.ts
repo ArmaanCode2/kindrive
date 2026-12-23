@@ -177,6 +177,8 @@ export interface HeroBody {
   /** All windows, and the windscreen alone (with `uv`: 0..1 across toward the driver's side, 0..1 up). */
   glass: THREE.BufferGeometry;
   screen: THREE.BufferGeometry;
+  /** The windows without the windscreen. */
+  windows: THREE.BufferGeometry;
   /** Corners of the windscreen: bottom right, bottom left, top left, top right (as seen from the driver's seat). */
   windscreen: THREE.Vector3[];
 }
@@ -202,9 +204,9 @@ export function heroBody(id: HeroId, level: number): HeroBody {
     const raw = unpack(HERO_CARS[id].body[level]), panes = unpack(HERO_CARS[id].glass[level]), leather = UPHOLSTERY[id];
     const screen = geometry(part(panes, (m) => m === MAT.screen)), windscreen = screenUv(screen), base = windscreen[0].z - 0.45;
     const hood = geometry(part(raw, (_, x, y, z, up) => (z > base && y > 0.6 && up > 0.12) || (Math.abs(x) > 0.93 && y > 0.8 && z > 0)), leather);
-    const body = join([geometry(raw, leather), ...arches(id), ...inside(id, level)]), glass = geometry(panes);
+    const body = join([geometry(raw, leather), ...arches(id), ...inside(id, level)]), glass = geometry(panes), windows = geometry(part(panes, (m) => m !== MAT.screen));
     glass.computeBoundingSphere(); screen.computeBoundingSphere(); hood.computeBoundingSphere();
-    return { body, hood, glass, screen, windscreen };
+    return { body, hood, glass, screen, windows, windscreen };
   });
 }
 
@@ -223,6 +225,15 @@ export function heroWhole(id: HeroId, level: number, size?: { length: number; wi
       if (turning) { const a = g.getAttribute('axle'); for (let i = 0; i < a.count; i++) a.setXYZ(i, r, z, 1 / r); }
       parts.push(g);
     }
+    return join(parts);
+  });
+}
+
+/** A player's wrecked car in one mesh: with its inside, dark side windows, and nothing where the windscreen was (glass.ts draws what is left of it). */
+export function heroWreck(id: HeroId): THREE.BufferGeometry {
+  return once(`wreck ${id}`, () => {
+    const h = heroBody(id, 1), w = HERO_WHEEL[id], parts = [h.body.clone(), h.windows.clone()];
+    for (const z of [1.36, -1.36]) for (const s of [1, -1]) { const g = heroWheel(id, 1).clone(); if (s < 0) g.rotateY(Math.PI); parts.push(g.translate(s * w.x, w.radius, z)); }
     return join(parts);
   });
 }

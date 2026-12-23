@@ -31,15 +31,17 @@ import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
 import { InputManager } from '../input/input';
 import { MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type RoomSnapshot, type RunResult } from '../net/protocol';
-import { PHYSICS_DT } from '../physics/physics';
+import { hashInts } from '../core/prng';
+import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
 import { seatEye } from '../render/avatar';
-import { ghostWreckPose, GhostWreckView, trafficRestHeight } from '../render/ghostWreck';
+import { GHOST_OPACITY, ghostWreckPose, GhostWreckView, trafficRestHeight } from '../render/ghostWreck';
 import {
-  CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, SHATTERED, warmCrashEffects, WindshieldDecals, type WindshieldState,
+  CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, SHATTERED, hitShift, warmCrashEffects, WindshieldDecals, type WindshieldState,
 } from '../render/glass';
 import { RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView } from '../render/ragdollView';
 import { CabinRenderer, hazardLit } from '../render/cabins';
 import { CameraRig, type CameraMode, COCKPIT_RAISE } from '../render/cameras';
+import type { CrashSurroundings } from '../render/crashCamera';
 import { Cockpit } from '../render/cockpit';
 import { Governor, percentile, raisedTier } from '../render/governor';
 import { GpuTimer } from '../render/gpuTimer';
@@ -84,6 +86,8 @@ import { benchmarkP90, benchmarkRestartsScene } from './benchmark';
 import { drawableViewport, viewportPixels } from './viewport';
 import type { WreckModel } from './wrecks';
 import { Landmarks } from '../world/landmarks';
+import { terrainHeight } from '../world/chunkGeometry';
+import { ROAD } from '../world/road';
 import { Sea } from '../world/sea';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
@@ -104,7 +108,6 @@ const GHOST_SLOTS_PER_KIND = 24;
 /** A car's last drawn pose still counts as "where we drew it" for the wreck blend this long, ms. */
 const DRAWN_POSE_MS = 500;
 /** Faded other-player cars: stale connection or ghost. */
-const FADED_OPACITY = 0.35;
 /** Our car has to stand this long before a change that can freeze the picture for a moment. */
 const STANDING_MS = 1500;
 const ENERGY_HINT = 'The browser is limiting the frame rate (Energy Saver or battery saver). Plug in or turn it off for smoother play.';
@@ -272,8 +275,10 @@ export class Game {
   private sceneRunId = -1;
   /** Our own car's windshield (a decal on our car; the cockpit's while we sit in it). */
   private windshield: WindshieldState = INTACT;
-  /** What the cockpit shows: the windshield of the car the camera sits in. */
-  private cockpitGlass: WindshieldState = INTACT;
+  /** Seconds since it broke, and where it (and that of every other crashed car) was hit (glass.ts, hitShift). */
+  private windshieldAge = 0;
+  private windshieldHit = 0;
+  private readonly wreckHit = new Float32Array(MAX_PLAYERS);
   /** Our crash's glass burst, played after the frame's origin shift (a rebase on the crash step would move it twice). */
   private readonly pendingBurst = newCrashReport();
   private pendingBurstSeed = 0;
@@ -366,9 +371,7 @@ export class Game {
     this.chunks.setAhead(this.tier.drawDistance);
 
     this.carMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'paint');
-    this.fadedMaterial = patchSurface(new THREE.MeshLambertMaterial({
-      vertexColors: true, transparent: true, opacity: FADED_OPACITY, depthWrite: false,
-    }), 'paint');
+    this.fadedMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, opacity: GHOST_OPACITY }), 'faded');
     this.carView = new PlayerCarView(this.carMaterial, shadows, slotColor(0), this.fadedMaterial);
     this.ctx.scene.add(this.carView.root);
     this.hood = new THREE.InstancedMesh(playerCar(DEFAULT_CAR).hood, this.carMaterial, 1);
@@ -397,6 +400,7 @@ export class Game {
     this.applyCrashTier();
 
     this.rig = new CameraRig(1, this.tier.drawDistance + 60);
+    this.rig.crash.around = this.surroundings();
     this.rig.camera.layers.enable(DECOR_LAYER);
     this.mirror = new RearMirror(this.tier);
     this.cockpit = new Cockpit(this.mirror.texture);
@@ -813,7 +817,6 @@ export class Game {
     this.crash.resetRun();
     this.leaveRagdollCamera();
     this.setWindshield(INTACT);
-    this.setCockpitGlass(INTACT);
     this.shards.clear();
     this.effects.newRun(this.sim.worldZ());
     this.cockpit.rainGlass.clock.reset();
@@ -923,7 +926,7 @@ export class Game {
     }
     if (this.burstPending) {
       this.burstPending = false;
-      this.burstGlass(this.pendingBurst, this.pendingBurstSeed, sim.car.spec.id);
+      this.burstGlass(this.pendingBurst, this.pendingBurstSeed, sim.car.spec.id, this.windshieldHit);
     }
     // Render time: between the last two physics states, like the car (traffic and remote cars use it).
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
@@ -981,6 +984,7 @@ export class Game {
     const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
     if (paused) this.crash.flow.postpone(intervalMs);
     const c = this.conditions;
+    this.dctx.bodyMoving = this.ragdollCamOn && this.rig.crash.moving;
     const crashEvent = benchmarking || paused ? 'none' : this.crash.frame(now, timelineMs, this.dctx);
     // Player wrecks far behind the camera or long at rest are gone (ours too).
     this.crash.wrecks.despawnPlayers(timelineMs, this.rig.camera.position.z + this.originZ);
@@ -989,10 +993,10 @@ export class Game {
       this.soloResultShown = true;
       this.onSoloResult(soloResult(this.crash.soloDistance, flow.runMs));
     }
-    // The ragdoll camera (E's): from the crash until you take a seat or spectate. It follows the car until
-    // your ragdoll is listed, then the ragdoll's pelvis. Your steering arms go with you out of the car.
+    // The crash camera: from the crash until you take a seat or spectate. It follows the car until your ragdoll is
+    // listed, then the ragdoll, from a side the crash itself picks. Your steering arms go with you out of the car.
     if (flow.cameraOnRagdoll && !this.ragdollCamOn) {
-      this.rig.followRagdoll();
+      this.rig.followRagdoll(hashInts(Math.round(flow.runMs) | 0, flow.seat, 71), this.crashVelocity(viewing));
       this.ragdollCamOn = true;
     } else if (!flow.cameraOnRagdoll) {
       this.leaveRagdollCamera();
@@ -1007,12 +1011,14 @@ export class Game {
     this.ownBrake = si.brake > 0.05 || si.handbrake || (paused && !viewing) ? 1 : 0;
     this.watchedNow = viewing && session ? session.watchedCar : -1;
     const worldZ = this.focusWorldZ;
-    const cockpitView = this.rig.mode === 'cockpit' && !this.ragdollCamOn;
+    const cockpitView = (this.rig.mode === 'cockpit' && !this.ragdollCamOn) || this.stillInCar();
     const watched = session ? session.watchedCar : -1;
     // The cockpit is the car the camera sits in: ours (our glass, no arms once we were thrown out), or the
     // watched one (shattered and empty if it is a wreck, intact otherwise).
     const watchedWrecked = viewing && watched >= 0 && this.crash.wrecks.hasPlayer(watched);
-    this.setCockpitGlass(viewing ? (watchedWrecked ? SHATTERED : INTACT) : this.windshield);
+    this.windshieldAge += worldSeconds;
+    if (!viewing) this.cockpit.setWindshield(this.windshield, this.windshieldAge, this.windshieldHit);
+    else this.cockpit.setWindshield(watchedWrecked ? SHATTERED : INTACT, watchedWrecked ? this.crash.wrecks.secondsSince(watched, timelineMs) : 0, watchedWrecked ? this.wreckHit[watched] : 0);
     this.setArmsHidden(viewing ? watchedWrecked : flow.source === 'drive' || flow.source === 'solo');
 
     this.chunks.update(worldZ, this.lookingBack);
@@ -1032,7 +1038,7 @@ export class Game {
     this.effects.begin(worldSeconds, this.conditions.wet, this.originZ);
     this.ghosts.begin();
     this.decals.begin();
-    if (ownCarDrawn) this.decals.add(this.carView.bodyPos, this.carView.bodyRot, this.windshield, this.carView.carId);
+    if (ownCarDrawn) this.decals.add(this.carView.bodyPos, this.carView.bodyRot, this.windshield, this.carView.carId, this.windshieldAge, this.windshieldHit);
     this.updateRemoteCars(frameSeconds, viewing && cockpitView ? watched : -1, viewing, timelineMs, now);
     const ragdollCount = this.crashSim.ragdollCount();
     this.ragdolls.begin();
@@ -1197,7 +1203,6 @@ export class Game {
     followWithSun(this.ctx, this.pos, l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
-    this.decals.setLight(Math.min(1, 0.12 + 0.5 * l.ambient * l.above[1] + 0.2 * l.sunPower));
     // The beam of the car the camera is with.
     const w = WORLD;
     w.kdHead.value = 5.5 * l.carLights * Math.max(l.lamps, 0.12);
@@ -1365,7 +1370,7 @@ export class Game {
         this.rRot.set(w.qx, w.qy, w.qz, w.qw).normalize();
         const wreckCar = session!.carOf(slot);
         this.ghosts.addPlayer(this.rPos, this.rRot, slotColor(slot), wreckCar);
-        this.decals.add(this.rPos, this.rRot, SHATTERED, wreckCar);
+        this.decals.add(this.rPos, this.rRot, SHATTERED, wreckCar, wrecks.secondsSince(slot, timelineMs), this.wreckHit[slot]);
         drawn.px = w.px; drawn.py = w.py; drawn.pz = w.pz;
         drawn.qx = this.rRot.x; drawn.qy = this.rRot.y; drawn.qz = this.rRot.z; drawn.qw = this.rRot.w;
         this.drawnValid[slot] = true;
@@ -1403,6 +1408,7 @@ export class Game {
           this.remoteSpeed[slot] = speed;
         }
         view.setFaded(r!.faded);
+        this.decals.add(view.bodyPos, view.bodyRot, INTACT, view.carId);
         drawn.px = p.px; drawn.py = p.py; drawn.pz = p.pz;
       }
       const q = this.rRot;
@@ -1481,6 +1487,34 @@ export class Game {
     return null;
   }
 
+  /** How our car moved just before it crashed: the crash camera starts at that speed. */
+  private crashVelocity(viewing: boolean): THREE.Vector3 {
+    const c = viewing ? null : this.sim.snapshot.crash;
+    return c ? this.burstVel.set(c.vx, c.vy, c.vz) : this.burstVel.copy(this.vel);
+  }
+
+  /** The crash camera began behind the steering wheel and has not left the car yet: the inside is drawn until it is through the windscreen. */
+  private stillInCar(): boolean {
+    if (!this.ragdollCamOn || !this.rig.fromInside || this.rig.crash.seconds > 0.75) return false;
+    const p = this.rPos.copy(this.rig.camera.position).sub(this.seenPos).applyQuaternion(this.rRot.copy(this.seenRot).invert());
+    return p.z < 0.95 && Math.abs(p.x) < 0.8 && p.y > -0.4 && p.y < 0.72;
+  }
+
+  /** What the crash camera has to know of the world: walls, cars and the ground (crashCamera.ts). */
+  private surroundings(): CrashSurroundings {
+    const { sim } = this, ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), solid = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TRAFFIC), all = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TRAFFIC | GROUP.CAR);
+    return {
+      clear: (a, b, cars) => {
+        const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, l = Math.hypot(dx, dy, dz);
+        if (!(l > 0.01)) return 1;
+        ray.origin.x = a.x; ray.origin.y = a.y; ray.origin.z = a.z; ray.dir.x = dx / l; ray.dir.y = dy / l; ray.dir.z = dz / l;
+        const hit = sim.physics.world.castRay(ray, l, false, undefined, cars ? all : solid);
+        return hit ? hit.timeOfImpact / l : 1;
+      },
+      floor: (x, z) => { const at = z + this.originZ, off = sim.road.offsetAt(x, at); return Math.abs(off) > ROAD.outerEdge ? terrainHeight(sim.road, at, off) : sim.road.elevation(at); },
+    };
+  }
+
   /** Back from the ragdoll camera to the player's camera mode. */
   private leaveRagdollCamera(): void {
     if (!this.ragdollCamOn) return;
@@ -1490,18 +1524,16 @@ export class Game {
 
   /**
    * Our own car's windshield (the decal on our car, and the cockpit while we sit in it; see the frame's
-   * setCockpitGlass). Damage only grows within a run.
+   * cockpit's setWindshield). Damage only grows within a run. `seed`: where it is hit.
    */
-  private setWindshield(state: WindshieldState): void {
+  private setWindshield(state: WindshieldState, seed = 0): void {
     if (state === this.windshield || (state !== INTACT && state < this.windshield)) return;
+    // What cracked before breaks round the same place.
+    if (this.windshield === INTACT) this.windshieldHit = hitShift(seed);
     this.windshield = state;
-  }
-
-  /** The cockpit's windshield: that of the car the camera sits in (set only when it changes). */
-  private setCockpitGlass(state: WindshieldState): void {
-    if (state === this.cockpitGlass) return;
-    this.cockpitGlass = state;
-    this.cockpit.setWindshield(state);
+    this.windshieldAge = 0;
+    this.carView.setDent(state === INTACT ? 0 : state === CRACKED ? 0.3 : 1);
+    if (state === SHATTERED && this.session && this.session.you >= 0) this.wreckHit[this.session.you] = this.windshieldHit;
   }
 
   /**
@@ -1519,7 +1551,7 @@ export class Game {
   /** Our car took a hard hit: shake, cracked windshield, a thud. */
   private onHardHit(dv: number): void {
     this.rig.shake(dv);
-    this.setWindshield(CRACKED);
+    this.setWindshield(CRACKED, hashInts(Math.round(this.sim.snapshot.runTime * 1000), 3, 71));
     this.impact.play(dv, false);
   }
 
@@ -1527,7 +1559,7 @@ export class Game {
   private onOwnCrash(crash: SimCrash, seed: number): void {
     this.carDirty = true;
     this.rig.shake(CRASH_SHAKE_DV);
-    this.setWindshield(SHATTERED);
+    this.setWindshield(SHATTERED, seed);
     // Inside the step loop: burst after the frame's takeShift, or a rebase on this step would move it twice.
     copyCrashReport(crash, this.pendingBurst);
     this.pendingBurstSeed = seed;
@@ -1536,17 +1568,18 @@ export class Game {
   }
 
   /** A windshield bursts into chips at a crash (world-coordinate state, pre-impact velocity). */
-  private burstGlass(state: CrashReport, seed: number, car: CarId): void {
+  private burstGlass(state: CrashReport, seed: number, car: CarId, hit: number): void {
     this.burstPos.set(state.px, state.py, state.pz - this.originZ);
     this.burstRot.set(state.qx, state.qy, state.qz, state.qw).normalize();
     this.burstVel.set(state.vx, state.vy, state.vz);
-    this.shards.burst(this.burstPos, this.burstRot, this.burstVel, seed, undefined, car);
+    this.shards.burst(this.burstPos, this.burstRot, this.burstVel, seed, undefined, car, hit);
   }
 
   /** Another car crashed on our timeline: its glass bursts, and the bang, quieter with distance. */
   private onRemoteCrash(car: number, state: CrashReport, seed: number): void {
     const session = this.session;
-    this.burstGlass(state, seed, session ? session.carOf(car) : DEFAULT_CAR);
+    this.wreckHit[car] = hitShift(seed);
+    this.burstGlass(state, seed, session ? session.carOf(car) : DEFAULT_CAR, this.wreckHit[car]);
     let distance = Number.POSITIVE_INFINITY;
     if (session && session.viewing && car === session.watchedCar) distance = 0; // our camera is on that car
     else if (this.drawnValid[car]) {
@@ -1762,7 +1795,7 @@ export class Game {
           w.prev.y + (w.curr.y - w.prev.y) * alpha,
           w.prev.z + (w.curr.z - w.prev.z) * alpha,
         ).add(this.boxOffset);
-        view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam));
+        view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
       }
       // Player car blob shadow (shown only when shadow maps are off).
       this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));
@@ -1790,7 +1823,7 @@ export class Game {
       this.tRot.set(g.qx, g.qy, g.qz, g.qw).normalize();
       if (this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.tPos, this.tRot) || drawn >= this.tier.maxTraffic) continue;
       this.tPos.add(this.boxOffset.set(0, -trafficRestHeight(w.model), 0).applyQuaternion(this.tRot));
-      view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam));
+      view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
       drawn++;
     }
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {

@@ -1,12 +1,7 @@
 # Car models
 
-From the "Free Low Poly Vehicles Pack" by Rgsdev, https://opengameart.org/content/free-low-poly-vehicles-pack
-(downloaded 2026-12-22, licence shown there and in the pack: CC0, public domain, free for any use, credit not required).
-
-The files are unchanged; `Truck.fbx` is the pack's `Truck with trailer.fbx`. They are not part of the game:
-`node tools/models/bakeCars.mjs` turns them into `src/render/models/carData.ts`.
-
-# Detailed cars (the players' three, and hatchbacks, sedans and coupes in the traffic)
+The players' three cars, and the hatchbacks, sedans, coupes, crossovers and taxis in the traffic. (Vans, trucks, buses, off-roaders and pickups are
+shaped in code: `src/render/vehicles.ts`.)
 
 These files are not in the repository (40 MB). `node tools/models/bakeHeroes.mjs <folder> <meshoptimizer/index.js>` turns them into
 `src/render/models/heroData.ts`: fitted to the game's size, sorted into materials, simplified (meshoptimizer 1.x, `npm i meshoptimizer`

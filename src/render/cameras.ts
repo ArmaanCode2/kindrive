@@ -6,10 +6,10 @@
 //   nothing in SHAKE_DECAY_S. Applied to the finished camera each frame, never to the smoothing state,
 //   so the path afterwards is the same as without it. The cockpit pass copies the camera, so it shakes too.
 // - The ragdoll camera: followRagdoll() makes update() follow a ragdoll's pelvis (setRagdollTarget each
-//   frame) from behind and above, smoothed, instead of the car. Meanwhile `mode` reads 'chase' (so the
-//   game draws the car's exterior and no cockpit pass), the camera key does nothing, and a mode change
-//   is kept for endRagdoll(), which gives the player's own view back.
+//   frame) close by (crashCamera.ts) instead of the car. Meanwhile `mode` reads 'chase', the camera key does
+//   nothing, and a mode change is kept for endRagdoll(), which gives the player's own view back.
 import * as THREE from 'three';
+import { CrashCamera } from './crashCamera';
 
 export type CameraMode = 'cockpit' | 'chase' | 'wide';
 export const CAMERA_ORDER: CameraMode[] = ['chase', 'cockpit', 'wide'];
@@ -92,18 +92,6 @@ export function shakeOffset(amplitude: number, age: number, out: ShakeOffset): S
   return out;
 }
 
-/** Ragdoll camera: horizontal distance behind and height above the pelvis, metres; field of view. */
-const RAGDOLL_DISTANCE = 4.2;
-const RAGDOLL_HEIGHT = 2.8; // steep enough to look over a car roof between camera and body
-const RAGDOLL_LOOK_HEIGHT = 0.3;
-const RAGDOLL_FOV = 62;
-/** Smoothing rates (1/s): pelvis target, camera position, swing round behind the motion. */
-const RAGDOLL_TARGET_RATE = 10;
-const RAGDOLL_CAMERA_RATE = 5;
-const RAGDOLL_SWING_RATE = 1.5;
-/** The camera swings round behind the pelvis's motion only above this horizontal speed, m/s. */
-const RAGDOLL_SWING_SPEED = 2;
-
 /** An angle, the short way round. */
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -153,17 +141,11 @@ export class CameraRig {
   private readonly shakeQ = new THREE.Quaternion();
   // Ragdoll camera.
   private ragdoll = false;
-  private ragdollStarted = false;
   private hasRagdollTarget = false;
   private savedMode: CameraMode = 'chase';
-  private readonly rRaw = new THREE.Vector3();
-  private readonly rTarget = new THREE.Vector3();
-  private readonly rPrev = new THREE.Vector3();
-  private readonly rVel = new THREE.Vector3();
-  private readonly rPos = new THREE.Vector3();
-  /** Unit horizontal direction from the pelvis toward the camera. */
-  private readonly rBack = new THREE.Vector3(0, 0, -1);
-  /** The followed car's horizontal heading at the last car-mode update (the ragdoll camera's first "behind"). */
+  /** What follows the body after a crash; the game tells it what stands around. */
+  readonly crash = new CrashCamera();
+  /** The followed car's horizontal heading at the last car-mode update. */
   private readonly heading = new THREE.Vector3(0, 0, 1);
 
   constructor(aspect: number, far: number) {
@@ -183,10 +165,7 @@ export class CameraRig {
   /** Follow a floating-origin shift: the camera and what the ragdoll camera remembers. */
   shiftZ(dz: number): void {
     this.camera.position.z += dz;
-    this.rRaw.z += dz;
-    this.rTarget.z += dz;
-    this.rPrev.z += dz;
-    this.rPos.z += dz;
+    this.crash.shiftZ(dz);
   }
 
   next(): void {
@@ -222,22 +201,27 @@ export class CameraRig {
   /**
    * Ragdoll camera on: update() follows the pelvis given by setRagdollTarget (until the first target,
    * the car position it is passed), starting from the current camera position. `mode` reads 'chase'
-   * meanwhile; endRagdoll() (or reset()) restores the player's mode.
+   * meanwhile; endRagdoll() (or reset()) restores the player's mode. `seed`: which side it is shown from; `vel`: how the car moved.
    */
-  followRagdoll(): void {
+  followRagdoll(seed = 0, vel: THREE.Vector3 = this.tmpV.copy(this.heading)): void {
     if (!this.ragdoll) {
       this.savedMode = this.mode;
       this.mode = 'chase';
     }
     this.ragdoll = true;
-    this.ragdollStarted = false;
     this.hasRagdollTarget = false;
+    this.crash.begin(this.camera, seed, vel, this.savedMode === 'cockpit');
+  }
+
+  /** The view the player had before the crash: from inside the car. */
+  get fromInside(): boolean {
+    return this.ragdoll && this.savedMode === 'cockpit';
   }
 
   /** The followed pelvis this frame (render coordinates), e.g. from ragdollPelvis(). */
   setRagdollTarget(x: number, y: number, z: number): void {
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
-    this.rRaw.set(x, y, z);
+    this.crash.setTarget(x, y, z, !this.hasRagdollTarget);
     this.hasRagdollTarget = true;
   }
 
@@ -275,8 +259,8 @@ export class CameraRig {
    */
   update(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, speed: number, dt: number): void {
     if (this.ragdoll) {
-      if (!this.hasRagdollTarget) this.rRaw.copy(pos);
-      this.updateRagdoll(dt);
+      if (!this.hasRagdollTarget) this.crash.setTarget(pos.x, pos.y, pos.z);
+      this.crash.update(this.camera, this.lookYaw, this.lookPitch, dt, this.fovOffset);
     } else {
       this.updateCar(pos, rot, vel, speed, dt);
     }
@@ -354,51 +338,6 @@ export class CameraRig {
     cam.position.x += a * (0.6 * Math.sin(t * 61) + 0.4 * Math.sin(t * 97 + 1));
     cam.position.y += a * (0.6 * Math.sin(t * 73 + 2) + 0.4 * Math.sin(t * 111 + 3));
     cam.quaternion.multiply(this.shakeQ.setFromEuler(this.shakeEuler.set(0.05 * a * Math.sin(t * 67), 0, 0.08 * a * Math.sin(t * 53 + 1))));
-  }
-
-  /** Behind and above the (smoothed) pelvis, swinging round behind its motion; free-look orbits. */
-  private updateRagdoll(dt: number): void {
-    const cam = this.camera;
-    if (!this.ragdollStarted) {
-      this.ragdollStarted = true;
-      this.rTarget.copy(this.rRaw);
-      this.rPrev.copy(this.rRaw);
-      this.rVel.set(0, 0, 0);
-      this.rPos.copy(cam.position);
-      // Keep the camera on the side it already is (chase: behind the car), else behind the car's heading.
-      this.tmpV.copy(cam.position).sub(this.rRaw);
-      this.tmpV.y = 0;
-      if (this.tmpV.lengthSq() > 1) this.rBack.copy(this.tmpV).normalize();
-      else this.rBack.copy(this.heading).negate();
-    }
-    // Paused (dt 0): nothing moves on, not even by the smallest step.
-    if (dt > 0) this.smoothRagdoll(dt);
-    cam.position.copy(this.rPos);
-    this.tmpTarget.copy(this.rTarget);
-    this.tmpTarget.y += RAGDOLL_LOOK_HEIGHT;
-    if (this.tmpTarget.distanceToSquared(cam.position) > 1e-6) cam.lookAt(this.tmpTarget);
-    cam.fov = RAGDOLL_FOV + this.fovOffset;
-    cam.updateProjectionMatrix();
-  }
-
-  /** One step of the ragdoll camera's smoothing: target, travel direction and position. */
-  private smoothRagdoll(step: number): void {
-    this.rTarget.lerp(this.rRaw, 1 - Math.exp(-RAGDOLL_TARGET_RATE * step));
-    this.tmpV.copy(this.rTarget).sub(this.rPrev).divideScalar(step);
-    this.rPrev.copy(this.rTarget);
-    this.rVel.lerp(this.tmpV, 1 - Math.exp(-4 * step));
-    const hx = this.rVel.x, hz = this.rVel.z;
-    const hs = Math.hypot(hx, hz);
-    if (hs > RAGDOLL_SWING_SPEED) {
-      this.tmpV.set(-hx / hs, 0, -hz / hs);
-      this.tmpF.copy(this.rBack).lerp(this.tmpV, 1 - Math.exp(-RAGDOLL_SWING_RATE * step));
-      if (this.tmpF.lengthSq() > 1e-6) this.rBack.copy(this.tmpF).normalize();
-    }
-    this.tmpF.copy(this.rBack).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.lookYaw);
-    const desired = this.tmpV.copy(this.rTarget)
-      .addScaledVector(this.tmpF, RAGDOLL_DISTANCE)
-      .add(this.tmpTarget.set(0, RAGDOLL_HEIGHT - this.lookPitch * 3, 0));
-    this.rPos.lerp(desired, 1 - Math.exp(-RAGDOLL_CAMERA_RATE * step));
   }
 
   /** Add the shake to the finished camera (not to the smoothing state). */

@@ -1,9 +1,6 @@
-// Ragdolls (P4, plan 5.5): the people thrown out of a crashed car, drawn from the simulation's ragdoll
-// part poses. Every part of every ragdoll, plus the hair and nose boxes on each head, is one instance
-// of a single unit-box InstancedMesh: 8 ragdolls x 13 boxes cost one draw call (plus one in the shadow
-// pass on tiers with shadow maps). The material is the avatars' (Lambert with vertex colours), so no
-// new shader is compiled at the moment of a crash. Colours match the seated avatar: shirt in the
-// player's colour, trousers a dark shade of it, head in a skin tone.
+// Ragdolls (P4, P7C): the people thrown out of a crashed car, drawn from the simulation's ragdoll part poses. Each is one
+// smooth body (person.ts) on a skeleton of its eleven parts: one draw call per person (plus one in the shadow pass on
+// tiers with shadow maps). The bodies are made once at load, their colours painted when a ragdoll gets its player.
 //
 // Part frame (the contract with the physics side): ragdoll part i is AVATAR_PARTS[i]; its pose is the
 // rigid body's, whose frame is the part box's own: origin at the box centre (midpoint of joints a and
@@ -14,7 +11,8 @@
 // Poses are render coordinates (the physics floating origin, like the car's). No allocation per frame.
 import * as THREE from 'three';
 import type { Pose } from '../game/snapshot';
-import { AVATAR_DECOR, AVATAR_PARTS, boxFrame, boxLength, SEAT_HIPS, shadeBox, skinColor } from './avatar';
+import { AVATAR_PARTS, boxFrame, SEAT_HIPS, skinColor } from './avatar';
+import { paintPerson, skinnedPerson } from './person';
 
 /** One ragdoll as the simulation's snapshot lists it (snapshot.ragdolls, first snapshot.ragdollCount). */
 export interface RagdollPoses {
@@ -30,42 +28,21 @@ export interface RagdollPoses {
 /** Most ragdolls drawn at once, and the Low tier's cap (the simulation keeps the same caps). */
 export const RAGDOLL_CAP = 8;
 export const RAGDOLL_CAP_LOW = 4;
-/** Boxes per ragdoll: the body parts plus the head's decoration boxes. */
-export const RAGDOLL_BOXES = AVATAR_PARTS.length + AVATAR_DECOR.length;
 /** A neutral shirt for a ragdoll nobody was assigned to. */
 const UNASSIGNED_SHIRT = 0x8a8f96;
 /** How many ragdoll -> player assignments are remembered (oldest forgotten first). */
 const ASSIGN_SLOTS = 16;
 
-const HEAD_PART = AVATAR_PARTS.findIndex((p) => p.kind === 'head');
-
-// Rest frames of the parts in seat space, and each box's local transform (scale, and for the decor
-// boxes their place on the head) relative to the frame it moves with. Built once at load.
+// Rest frames of the parts in seat space, and what takes a point of the seated body into them. Built once at load.
 const REST_POS: THREE.Vector3[] = [];
 const REST_ROT: THREE.Quaternion[] = [];
-/** Instance matrix = moving frame x BOX_LOCAL[k], for k < RAGDOLL_BOXES. */
-const BOX_LOCAL: THREE.Matrix4[] = [];
-/** The part whose frame box k moves with. */
-const BOX_PART: number[] = [];
-{
-  const m = new THREE.Matrix4(), s = new THREE.Vector3();
-  for (const p of AVATAR_PARTS) {
-    boxFrame(p.a, p.b, m);
-    const pos = new THREE.Vector3(), rot = new THREE.Quaternion();
-    m.decompose(pos, rot, s);
-    REST_POS.push(pos);
-    REST_ROT.push(rot);
-    BOX_LOCAL.push(new THREE.Matrix4().makeScale(p.w, p.h, boxLength(p.a, p.b, p.pad)));
-    BOX_PART.push(BOX_LOCAL.length - 1);
-  }
-  const head = AVATAR_PARTS[HEAD_PART];
-  const headInv = boxFrame(head.a, head.b, new THREE.Matrix4()).invert();
-  for (const d of AVATAR_DECOR) {
-    const local = boxFrame(d.a, d.b, new THREE.Matrix4()).premultiply(headInv)
-      .multiply(new THREE.Matrix4().makeScale(d.w, d.h, boxLength(d.a, d.b, d.pad)));
-    BOX_LOCAL.push(local);
-    BOX_PART.push(HEAD_PART);
-  }
+const INTO_PART: THREE.Matrix4[] = [];
+for (const p of AVATAR_PARTS) {
+  const m = boxFrame(p.a, p.b, new THREE.Matrix4()), pos = new THREE.Vector3(), rot = new THREE.Quaternion();
+  m.decompose(pos, rot, new THREE.Vector3());
+  REST_POS.push(pos);
+  REST_ROT.push(rot);
+  INTO_PART.push(m.clone().invert());
 }
 
 /** Part `i`'s body frame for a person seated in a seat, in seat space (origin at the seat's hip point). */
@@ -116,9 +93,12 @@ export function ragdollPelvis(r: RagdollPoses, alpha: number, out: { x: number; 
 const finitePose = (p: Pose | undefined) =>
   !!p && Number.isFinite(p.x + p.y + p.z + p.qx + p.qy + p.qz + p.qw);
 
+/** One body: its mesh, and its bones, which stand in render coordinates by themselves. */
+interface Figure { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; /** Whose colours it wears: ragdoll id, shirt, skin. */ id: number; shirt: number; skin: number }
+
 export class RagdollView {
-  readonly mesh: THREE.InstancedMesh;
   readonly capacity: number;
+  private readonly figures: Figure[] = [];
   private cap: number;
   private n = 0;
   private readonly ids = new Int32Array(ASSIGN_SLOTS).fill(-1);
@@ -126,31 +106,32 @@ export class RagdollView {
   private readonly shirts = new Int32Array(ASSIGN_SLOTS);
   private nextSlot = 0;
   // Scratch.
-  private readonly frames: THREE.Matrix4[] = AVATAR_PARTS.map(() => new THREE.Matrix4());
-  private readonly m = new THREE.Matrix4();
   private readonly pos = new THREE.Vector3();
   private readonly rot = new THREE.Quaternion();
   private readonly qa = new THREE.Quaternion();
   private readonly one = new THREE.Vector3(1, 1, 1);
   private readonly shirt = new THREE.Color();
   private readonly skin = new THREE.Color();
-  private readonly c = new THREE.Color();
 
-  /**
-   * `material`: share the avatars' (MeshLambertMaterial with vertexColors) so no new shader is compiled
-   * at the first crash; a new one of the same kind by default.
-   */
+  /** `material`: the avatars' (vertex colours, lit by the world); its variant for a skeleton is prepared at load (glass.ts). */
   constructor(parent: THREE.Object3D, material: THREE.Material = new THREE.MeshLambertMaterial({ vertexColors: true }), ragdolls = RAGDOLL_CAP) {
     this.capacity = ragdolls;
     this.cap = ragdolls;
-    this.mesh = new THREE.InstancedMesh(shadeBox(new THREE.BoxGeometry(1, 1, 1), 1), material, ragdolls * RAGDOLL_BOXES);
-    this.mesh.count = 0;
-    this.mesh.visible = false;
-    this.mesh.frustumCulled = false;
-    this.mesh.castShadow = false;
-    this.mesh.receiveShadow = false;
-    this.mesh.setColorAt(0, this.c.set(0xffffff)); // creates the colour buffer once
-    parent.add(this.mesh);
+    for (let i = 0; i < ragdolls; i++) {
+      const mesh = new THREE.SkinnedMesh(skinnedPerson(), material), bones = AVATAR_PARTS.map(() => new THREE.Bone());
+      for (const b of bones) b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false;
+      mesh.bind(new THREE.Skeleton(bones, INTO_PART.map((m) => m.clone())), new THREE.Matrix4());
+      mesh.frustumCulled = false; // its box is that of the seated body
+      mesh.visible = false;
+      mesh.userData.warm = true;
+      parent.add(mesh);
+      this.figures.push({ mesh, bones, id: -1, shirt: -1, skin: -1 });
+    }
+  }
+
+  /** The bodies' meshes; the first drawn of them are visible. */
+  get meshes(): readonly THREE.SkinnedMesh[] {
+    return this.figures.map((f) => f.mesh);
   }
 
   /** Most ragdolls drawn (RAGDOLL_CAP_LOW on the Low tier); never above the capacity. */
@@ -160,7 +141,7 @@ export class RagdollView {
 
   /** Cast into the shadow map (tiers with shadow maps; one more draw call in the shadow pass). */
   setShadows(cast: boolean): void {
-    this.mesh.castShadow = cast;
+    for (const f of this.figures) f.mesh.castShadow = cast;
   }
 
   /** Whose body a ragdoll is (call with the ids sim.ejectOccupants returns): skin tone and shirt colour. */
@@ -197,7 +178,7 @@ export class RagdollView {
     for (let i = 0; i < AVATAR_PARTS.length; i++) {
       if (!finitePose(parts[i]) || (prev && !finitePose(prev[i]))) return false;
     }
-    const a = alpha > 0 ? alpha : 0;
+    const a = alpha > 0 ? alpha : 0, f = this.figures[this.n];
     for (let i = 0; i < AVATAR_PARTS.length; i++) {
       const c = parts[i];
       this.rot.set(c.qx, c.qy, c.qz, c.qw);
@@ -209,31 +190,21 @@ export class RagdollView {
       } else {
         this.pos.set(c.x, c.y, c.z);
       }
-      this.rot.normalize();
-      this.frames[i].compose(this.pos, this.rot, this.one);
+      f.bones[i].matrixWorld.compose(this.pos, this.rot.normalize(), this.one);
     }
-    const slot = this.slotOf(r.id);
-    const playerId = slot >= 0 ? this.players[slot] : r.id;
-    this.shirt.set(slot >= 0 ? this.shirts[slot] : UNASSIGNED_SHIRT);
-    this.skin.set(skinColor(playerId));
-    const base = this.n * RAGDOLL_BOXES;
-    for (let k = 0; k < RAGDOLL_BOXES; k++) {
-      this.m.multiplyMatrices(this.frames[BOX_PART[k]], BOX_LOCAL[k]);
-      this.mesh.setMatrixAt(base + k, this.m);
-      this.mesh.setColorAt(base + k, this.boxColor(k));
+    const slot = this.slotOf(r.id), skin = skinColor(slot >= 0 ? this.players[slot] : r.id), shirt = slot >= 0 ? this.shirts[slot] : UNASSIGNED_SHIRT;
+    if (f.shirt !== shirt || f.skin !== skin) {
+      f.shirt = shirt;
+      f.skin = skin;
+      paintPerson(f.mesh.geometry, this.shirt.set(shirt), this.skin.set(skin));
     }
+    f.id = r.id;
     this.n++;
     return true;
   }
 
   end(): void {
-    const count = this.n * RAGDOLL_BOXES;
-    this.mesh.count = count;
-    this.mesh.visible = count > 0;
-    if (count > 0) {
-      this.mesh.instanceMatrix.needsUpdate = true;
-      if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
-    }
+    for (let i = 0; i < this.figures.length; i++) this.figures[i].mesh.visible = i < this.n;
   }
 
   /** begin, add the first `count` of `list`, end. Returns how many were drawn. */
@@ -253,12 +224,5 @@ export class RagdollView {
   private slotOf(id: number): number {
     for (let i = 0; i < ASSIGN_SLOTS; i++) if (this.ids[i] === id) return i;
     return -1;
-  }
-
-  private boxColor(k: number): THREE.Color {
-    if (k >= AVATAR_PARTS.length) return this.c.copy(this.skin).multiplyScalar(AVATAR_DECOR[k - AVATAR_PARTS.length].shade);
-    const p = AVATAR_PARTS[k];
-    if (p.kind === 'head') return this.c.copy(this.skin).multiplyScalar(p.shade);
-    return this.c.copy(this.shirt).multiplyScalar(p.shade);
   }
 }

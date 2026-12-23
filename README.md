@@ -247,4 +247,14 @@ MIT. See [LICENSE](LICENSE).
 
 ## Credits
 
-The car models come from the "Free Low Poly Vehicles Pack" by Rgsdev (CC0, https://opengameart.org/content/free-low-poly-vehicles-pack), reworked for the game (`assets-src/cars/SOURCE.md`). Everything else in the picture, from the sky to the trees, is made by the game's own code.
+The cars are made from these models, changed for the game: size, proportions, materials, fewer triangles, names and logos left out (`assets-src/cars/SOURCE.md` has the details).
+
+| Model | By | Licence |
+|---|---|---|
+| [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) (sports car) | Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, after "Concept Car 004" by Unity Fan | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Concept Car 002](https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581) (sedan) | Unity Fan | CC BY 4.0 |
+| [Concept Car 040](https://sketchfab.com/3d-models/9363e93183274ea1bad403ea6fe3ee79) (hatchback) | Unity Fan | CC BY 4.0 |
+| [Car Seat Complete V1](https://sketchfab.com/3d-models/a1c78603995e4aa7b858bbceb4e0f3a1) | MBanzhoff | CC BY 4.0 |
+| [Steering Wheel Highpoly](https://sketchfab.com/3d-models/ea72d397b4f840dca46c14adb5399a3f) | bhaskar.baachi | CC BY 4.0 |
+
+Everything else in the picture, from the sky and the trees to the people, vans, trucks and buses, is made by the game's own code.

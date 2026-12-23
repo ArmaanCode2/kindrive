@@ -24,6 +24,9 @@ try {
     const sky = (w, t) => `(() => { const g = __game; g.debugSky = { weather: '${w}', time: '${t}' }; g.sim.sky = g.debugSky; })()`;
     await p.keyboard.down('w');
     for (const [w, t] of [['rain', 'day'], ['storm', 'night'], ['fog', 'evening'], ['clear', 'night'], ['cloudy', 'morning']]) for (const v of ['chase', 'cockpit']) await step(`${w}-${t} ${v}`, sky(w, t) + `; __game.rig.setMode('${v}')`, 700);
+    // Every country along the road (P7C).
+    const put = (z) => `(() => { const z = ${z}, g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2, q = r.pointAt(z, -7.05); g.sim.restoreCar({ px: q.x, py: r.elevation(z) + 0.6, pz: q.z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: 25 * Math.sin(2 * turn), vy: 0, vz: 25 * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); g.sim.takeShift(); g.chunks.rebase(); g.rig.reset(); })()`;
+    for (const z of [1000, 2200, 3400, 4700]) await step(`country at ${z}`, put(z), 1200);
     await p.keyboard.down(' '); await p.keyboard.down('a'); await step('handbrake slide', `__game.rig.setMode('chase')`, 1500); await p.keyboard.up(' '); await p.keyboard.up('a');
     // A slow PC: the game lowers the level by itself in the middle of the drive.
     for (const next of { low: [], mid: ['low'], high: ['mid', 'low'] }[tier]) await step(`level down to ${next}`, `__game.applyTierWith('${next}', 'auto', false, true)`, 900);

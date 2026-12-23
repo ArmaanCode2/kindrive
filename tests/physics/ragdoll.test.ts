@@ -89,20 +89,20 @@ describe('ragdoll rig', () => {
     }
   });
 
-  it('spawned at rest in zero gravity, the seated pose holds (joint frames and limits agree with it)', () => {
+  it('spawned at rest in zero gravity, nothing snaps: joint frames and limits agree with the seated pose, and the muscles move it gently from there', () => {
     const { physics, pool, step } = setup(0, false);
-    const zero = newLaunchVector();
-    const id = pool.spawnOne(crashAt(10, 0.3), 1, zero);
+    const id = pool.spawnOne(crashAt(10, 0.3), 1, newLaunchVector());
     expect(id).toBeGreaterThan(0);
-    const start = pool.bodies(id)!.map((b) => ({ ...b.translation(), q: b.rotation() }));
-    for (let i = 0; i < 30; i++) step();
-    pool.bodies(id)!.forEach((b, i) => {
-      const t = b.translation();
-      expect(Math.hypot(t.x - start[i].x, t.y - start[i].y, t.z - start[i].z)).toBeLessThan(1e-3);
-      const q = b.rotation(), q0 = start[i].q;
-      expect(Math.abs(q.x * q0.x + q.y * q0.y + q.z * q0.z + q.w * q0.w)).toBeGreaterThan(0.99999);
-    });
+    const start = pool.bodies(id)!.map((b) => ({ ...b.translation(), q: b.rotation() })), moved = () => Math.max(...pool.bodies(id)!.map((b, i) => { const t = b.translation(); return Math.hypot(t.x - start[i].x, t.y - start[i].y, t.z - start[i].z); }));
+    step(); expect(moved()).toBeLessThan(0.02);
+    let fastest = 0; for (let i = 0; i < 50; i++) { const before = moved(); step(); fastest = Math.max(fastest, Math.abs(moved() - before)); }
+    expect(fastest).toBeLessThan(0.05); expect(pool.tension(id)).toBe('tense');
+    // The arms have come up before the head.
+    const hand = pool.bodies(id)![5].translation(), head = pool.bodies(id)![2].translation(); expect(hand.y).toBeGreaterThan(head.y - 0.45);
     physics.dispose();
+  });
+  it('never whirls: the trunk stays under 8 rad/s, the limbs under 13, however hard it lands', () => {
+    for (const speed of [25, 50]) { const { physics, pool, step } = setup(), [id] = pool.eject(crashAt(0, 0, speed), 5 + speed, [0], []), b = pool.bodies(id)!; for (let s = 0; s < 240; s++) { step(); b.forEach((x, i) => { const w = x.angvel(); expect(Math.hypot(w.x, w.y, w.z)).toBeLessThan(i < 3 ? 8.01 : 13.01); }); } physics.dispose(); }
   });
 
   it('spawns in the seat of the car at the crash pose (physics coordinates: world z minus the origin)', () => {

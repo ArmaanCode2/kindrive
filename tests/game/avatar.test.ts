@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { PASSENGER_SEATS } from '../../src/net/protocol';
 import {
-  AVATAR_DECOR_BOXES, AVATAR_PARTS, AvatarInstances, buildAvatarGeometries, EYE_FROM_HIP, NECK, SEAT_HIPS, seatEye, skinColor,
+  AVATAR_PARTS, AvatarInstances, buildAvatarGeometries, EYE_FROM_HIP, NECK, SEAT_HIPS, seatEye, skinColor,
 } from '../../src/render/avatar';
 import { DRIVER_EYE } from '../../src/render/cameras';
 
@@ -23,14 +23,12 @@ function corners(p: (typeof AVATAR_PARTS)[number]): THREE.Vector3[] {
 }
 
 describe('avatar parts', () => {
-  it('has head, torso and arms in 10-14 boxes', () => {
+  it('has a head, a torso and arms, in eleven parts', () => {
     const names = AVATAR_PARTS.map((p) => p.name);
     expect(names).toContain('head');
     expect(names).toContain('torso');
     expect(names.filter((n) => n.includes('Arm') || n.includes('forearm'))).toHaveLength(4);
-    const boxes = AVATAR_PARTS.length + AVATAR_DECOR_BOXES;
-    expect(boxes).toBeGreaterThanOrEqual(10);
-    expect(boxes).toBeLessThanOrEqual(14);
+    expect(names).toHaveLength(11);
   });
 
   it('puts the eye inside the head (the cockpit camera sits there with the own avatar hidden)', () => {
@@ -74,7 +72,8 @@ describe('avatar parts', () => {
     expect(verts(g.full)).toBe(verts(g.torsoLegs) + verts(g.arms));
     expect(g.head.getAttribute('color')).toBeTruthy();
     g.head.computeBoundingBox();
-    expect(g.head.boundingBox!.min.y).toBeGreaterThan(-0.05); // above the pivot
+    expect(g.head.boundingBox!.min.y).toBeGreaterThan(-0.06); // the neck begins inside the collar
+    expect(g.head.boundingBox!.max.y).toBeLessThan(0.3);
   });
 
   it('gives every slot a skin tone', () => {

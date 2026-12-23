@@ -3,56 +3,47 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  CRACK_H, CRACK_IMPACT_U, CRACK_IMPACT_V, CRACK_W, CRACKED, drawCrackMask, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards,
-  glassTextures, INTACT, SHARD_LIFE_S, SHARD_STRIDE, SHATTERED, stepShards, WindshieldDecals, windscreenOf,
+  CRACK_H, CRACK_IMPACT_U, CRACK_IMPACT_V, CRACK_W, CRACKED, crackTexture, drawCracks, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, hitShift, HOLE,
+  INTACT, SHARD_LIFE_S, SHARD_STRIDE, SHATTERED, stepShards, WindshieldDecals, windscreenOf,
 } from '../../src/render/glass';
 import { PLAYER_REST_HEIGHT } from '../../src/render/ghostWreck';
 import { CAR_IDS, DEFAULT_CAR } from '../../src/vehicle/cars';
 
-const coverage = (m: Uint8Array) => m.reduce((n, a) => n + (a > 0 ? 1 : 0), 0) / m.length;
-const at = (m: Uint8Array, u: number, v: number) => m[Math.floor(v * (CRACK_H - 1)) * CRACK_W + Math.floor(u * (CRACK_W - 1))];
+describe('the web of cracks', () => {
+  const W = 512, H = 256, web = drawCracks(7, W, H);
+  /** Channel `k` (0 few cracks, 1 all cracks, 2 number of the piece, 3 distance from the hit) at u, v. */
+  const at = (u: number, v: number, k: number) => web[(Math.floor(v * (H - 1)) * W + Math.floor(u * (W - 1))) * 4 + k];
+  const share = (k: number, over: number) => { let n = 0; for (let i = k; i < web.length; i += 4) if (web[i] > over) n++; return n / (W * H); };
 
-describe('crack masks', () => {
-  const cracked = drawCrackMask(CRACKED, 7, CRACK_W, CRACK_H, new Uint8Array(CRACK_W * CRACK_H));
-  const shattered = drawCrackMask(SHATTERED, 7, CRACK_W, CRACK_H, new Uint8Array(CRACK_W * CRACK_H));
-
-  it('is deterministic for a seed and differs between seeds', () => {
-    const again = drawCrackMask(CRACKED, 7, CRACK_W, CRACK_H, new Uint8Array(CRACK_W * CRACK_H));
-    expect(again).toEqual(cracked);
-    const other = drawCrackMask(CRACKED, 8, CRACK_W, CRACK_H, new Uint8Array(CRACK_W * CRACK_H));
-    expect(other).not.toEqual(cracked);
+  it('is the same for a seed and differs between seeds', () => {
+    expect(drawCracks(7, 128, 64)).toEqual(drawCracks(7, 128, 64));
+    expect(drawCracks(8, 128, 64)).not.toEqual(drawCracks(7, 128, 64));
   });
 
-  it('crack: a star round an opaque impact point on the driver side, clear glass far from it', () => {
+  it('a hard hit: a star before the driver, clear glass at the other side', () => {
     expect(CRACK_IMPACT_U).toBeGreaterThan(0.5); // u grows toward the car's +X (left, the driver's side)
-    expect(at(cracked, CRACK_IMPACT_U, CRACK_IMPACT_V)).toBeGreaterThan(200);
-    const c = coverage(cracked);
-    expect(c).toBeGreaterThan(0.01);
-    expect(c).toBeLessThan(0.12);
-    for (const [u, v] of [[0.02, 0.05], [0.02, 0.95], [0.15, 0.5]]) expect(at(cracked, u, v)).toBe(0);
+    expect(at(CRACK_IMPACT_U, CRACK_IMPACT_V, 0)).toBeGreaterThan(200);
+    expect(share(0, 100)).toBeGreaterThan(0.004); expect(share(0, 100)).toBeLessThan(0.1);
+    for (const [u, v] of [[0.02, 0.05], [0.02, 0.95], [0.1, 0.5]]) expect(at(u, v, 0)).toBe(0);
   });
 
-  it('shatter: denser cracks over a milky haze across the whole pane', () => {
-    expect(coverage(shattered)).toBeGreaterThan(0.95);
-    let strong = 0, strongCracked = 0;
-    for (let i = 0; i < shattered.length; i++) {
-      if (shattered[i] > 120) strong++;
-      if (cracked[i] > 120) strongCracked++;
-    }
-    expect(strong).toBeGreaterThan(strongCracked * 2);
-    expect(at(shattered, CRACK_IMPACT_U, CRACK_IMPACT_V)).toBeGreaterThan(200);
+  it('a crash: many more cracks, to every edge, between many pieces', () => {
+    expect(share(1, 100)).toBeGreaterThan(share(0, 100) * 2); expect(share(1, 100)).toBeLessThan(0.4);
+    for (const u of [0.02, 0.3, 0.6, 0.98]) { let some = false; for (let v = 0; v < 1; v += 0.01) if (at(u, v, 1) > 100) some = true; expect(some, `cracks at ${u}`).toBe(true); }
+    const numbers = new Set<number>(); for (let i = 2; i < web.length; i += 4) numbers.add(web[i]); expect(numbers.size).toBeGreaterThan(80);
   });
 
-  it('builds the two textures once and shares them', () => {
-    const a = glassTextures(), b = glassTextures();
-    expect(a).toBe(b);
-    expect(a.cracked).toBeInstanceOf(THREE.DataTexture);
-    expect(a.cracked.image.width).toBe(CRACK_W);
-    expect(a.shattered.image.height).toBe(CRACK_H);
-    // RGBA: alpha carries the mask.
-    const data = a.cracked.image.data as Uint8Array;
-    const i = (Math.floor(CRACK_IMPACT_V * (CRACK_H - 1)) * CRACK_W + Math.floor(CRACK_IMPACT_U * (CRACK_W - 1))) * 4;
-    expect(data[i + 3]).toBeGreaterThan(200);
+  it('the pieces round the hit are gone: a hole for a body, with glass left all round it', () => {
+    let hole = 0, left = 0, right = 0, x0 = W, x1 = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const gone = web[(y * W + x) * 4 + 3] / 255 < HOLE; if (gone) { hole++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); } else if (x < CRACK_IMPACT_U * W) left++; else right++; }
+    expect(hole / (W * H)).toBeGreaterThan(0.1); expect(hole / (W * H)).toBeLessThan(0.45); expect((x1 - x0) / W).toBeGreaterThan(0.3); expect((x1 - x0) / W).toBeLessThan(0.75); expect(left).toBeGreaterThan(0.2 * W * H); expect(right).toBeGreaterThan(0.02 * W * H);
+  });
+
+  it('is made once and shared', () => {
+    const t = crackTexture(); expect(crackTexture()).toBe(t); expect(t).toBeInstanceOf(THREE.DataTexture); expect(t.image.width).toBe(CRACK_W); expect(t.image.height).toBe(CRACK_H); expect(t.generateMipmaps).toBe(true);
+  });
+
+  it('is hit a little elsewhere each time, before whoever sat there', () => {
+    const at = new Set<number>(); for (let s = 0; s < 400; s++) { const u = CRACK_IMPACT_U + hitShift(s * 97); at.add(u); expect(u).toBeGreaterThan(0.6); expect(u).toBeLessThan(0.85); expect(CRACK_IMPACT_U + hitShift(s * 97, 1)).toBeLessThan(0.4); } expect(at.size).toBeGreaterThan(20);
   });
 });
 
@@ -66,24 +57,15 @@ describe('windshield overlays (exterior)', () => {
     }
   });
 
-  it('draws cracked and shattered cars in one instanced mesh each per kind of car, nothing when intact', () => {
-    const parent = new THREE.Group();
-    const decals = new WindshieldDecals(parent, 8);
-    expect(parent.children).toHaveLength(2 * CAR_IDS.length);
-    const pos = new THREE.Vector3(1, 0.57, 2), rot = new THREE.Quaternion();
-    decals.begin();
-    decals.add(pos, rot, INTACT);
-    decals.add(pos, rot, CRACKED);
-    decals.add(pos, rot, SHATTERED);
-    decals.add(pos, rot, SHATTERED);
-    decals.end();
-    const [crackedMesh, shatteredMesh] = parent.children.slice(2 * CAR_IDS.indexOf(DEFAULT_CAR)) as THREE.InstancedMesh[];
-    expect(crackedMesh.count).toBe(1);
-    expect(shatteredMesh.count).toBe(2);
-    decals.begin();
-    decals.end();
-    expect(crackedMesh.visible).toBe(false);
-    expect(shatteredMesh.visible).toBe(false);
+  it('draws the windscreens of all cars, whole or broken, in one instanced mesh per kind of car', () => {
+    const parent = new THREE.Group(), decals = new WindshieldDecals(parent, 8); expect(parent.children).toHaveLength(CAR_IDS.length);
+    const pos = new THREE.Vector3(1, 0.57, 2), rot = new THREE.Quaternion(), mesh = parent.children[CAR_IDS.indexOf(DEFAULT_CAR)] as THREE.InstancedMesh;
+    decals.begin(); decals.add(pos, rot, INTACT); decals.add(pos, rot, CRACKED, DEFAULT_CAR, 0.05, 0.03); decals.add(pos, rot, SHATTERED, DEFAULT_CAR, 2, -0.04); decals.end();
+    expect(mesh.count).toBe(3); expect(mesh.visible).toBe(true);
+    const d = mesh.geometry.getAttribute('damage'); expect([d.getX(0), d.getX(1), d.getX(2)]).toEqual([INTACT, CRACKED, SHATTERED]); expect(d.getY(1)).toBeCloseTo(0.05, 6); expect(d.getZ(2)).toBeCloseTo(-0.04, 6);
+    expect(mesh.geometry.getAttribute('uv')).toBeTruthy();
+    for (let i = 0; i < 12; i++) decals.add(pos, rot, INTACT); // more than fit
+    decals.begin(); decals.end(); expect(mesh.visible).toBe(false);
   });
 });
 

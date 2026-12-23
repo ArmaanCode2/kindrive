@@ -42,6 +42,8 @@ export const WORLD = {
   kdHeadPos: v3(), kdHeadDir: v3(), kdHead: { value: 0 },
   /** Height of the sea near by (sea.ts), far below everything where there is none. */
   kdSea: { value: -1e5 },
+  /** The web of cracks in a windscreen (glass.ts). */
+  kdCracks: { value: null as THREE.Texture | null },
   kdNoise: { value: null as THREE.Texture | null },
   /** The mirrored picture, the camera it was drawn with, and whether there is one this frame (reflection.ts). */
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 },
@@ -72,6 +74,11 @@ varying vec4 vKdLeaf;
 #ifdef KD_TOWN
 varying vec3 vKdWall, vKdFace;
 varying float vKdHouse;
+#endif
+#ifdef KD_SCREEN
+uniform sampler2D kdCracks;
+varying vec3 vKdDamage;
+varying vec2 vKdPane;
 #endif
 
 /** Colour of the sky in direction d, without clouds and disc. */
@@ -151,12 +158,17 @@ varying vec3 vKdWall, vKdFace;
 varying float vKdHouse;
 #endif
 #ifdef KD_PAINT
-// Gloss, headlamp, tail lamp, share of the car's own colour (carBuild.ts). Without the attribute: all of it, no gloss.
+// Gloss, headlamp, tail lamp, share of the car's own colour (heroCars.ts). Without the attribute: all of it, no gloss.
 attribute vec4 surface;
 // Metal, roughness, how much of the sky is hidden (heroCars.ts); without the attribute: none.
 attribute vec4 finish;
 varying vec3 vKdSurface;
 varying vec3 vKdFinish;
+#endif
+#ifdef KD_SCREEN
+attribute vec3 damage; // state, seconds since the hit, where along u
+varying vec3 vKdDamage;
+varying vec2 vKdPane;
 #endif
 #ifdef KD_SWAY
 uniform float kdTime, kdRain;
@@ -176,6 +188,9 @@ const VERTEX = /* glsl */`
 	#ifdef KD_DECOR
 	vKdGround = ground;
 	#endif
+	#ifdef KD_SCREEN
+	vKdDamage = damage; vKdPane = uv;
+	#endif
 	#ifdef KD_LEAF
 	vKdLeaf = vec4( position * length( instanceMatrix[ 0 ].xyz ), leaf );
 	#endif
@@ -190,6 +205,21 @@ const VERTEX = /* glsl */`
 	#else
 	vKdLane = vec2( vKdWorld.x - kdRoadX( vKdWorld.z ), vKdWorld.z );
 	#endif
+`;
+
+/**
+ * What a broken windscreen looks like at a point: kdCrack on a crack, kdBroken where it is broken to pieces, kdPiece a
+ * number for the piece. Pieces round the hit are gone after a crash. Shared with the inside view (cockpit.ts). The cracks
+ * run outward from the hit.
+ */
+export const CRACKS = /* glsl */`
+		vec4 kdWeb = texture2D( kdCracks, vec2( clamp( vKdPane.x - vKdDamage.z, 0.0, 1.0 ), vKdPane.y ) );
+		float kdRun = smoothstep( 0.0, 0.12, vKdDamage.y * 7.0 - kdWeb.a );
+		if ( vKdDamage.x > 1.5 ) {
+			if ( kdWeb.a < 0.27 && vKdDamage.y > 0.03 ) discard;
+			kdBroken = kdRun; kdCrack = kdWeb.g * kdRun;
+		} else kdCrack = kdWeb.r * kdRun;
+		kdPiece = kdWeb.b;
 `;
 
 /** Before the light is added up: water darkens the asphalt. */
@@ -248,6 +278,19 @@ const FRAGMENT_COLOR = /* glsl */`
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.17, 0.1 ), 0.5 * smoothstep( 0.62, 0.75, kdRust.r * 0.6 + kdZinc.r * 0.4 ) );
 	}
 	diffuseColor.rgb *= 1.0 - kdWet * 0.22;
+	#endif
+	#ifdef KD_FADE
+	{ // the usual 4 x 4 pattern
+		ivec2 kdAt = ivec2( gl_FragCoord.xy ) & 3; int kdX = kdAt.x ^ kdAt.y, kdStep = ( ( kdX & 1 ) << 3 ) | ( ( kdAt.y & 1 ) << 2 ) | ( kdX & 2 ) | ( ( kdAt.y & 2 ) >> 1 );
+		if ( float( kdStep ) + 0.5 > opacity * 16.0 ) discard;
+	}
+	#endif
+	#ifdef KD_SCREEN
+	float kdCrack = 0.0, kdBroken = 0.0, kdPiece = 0.0;
+	if ( vKdDamage.x > 0.5 ) {
+		${CRACKS}
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.55, 0.6, 0.62 ), 0.35 * kdBroken );
+	}
 	#endif
 	#ifdef KD_LEAF
 	float kdFlat = 1.0;
@@ -343,6 +386,10 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#ifdef KD_PAINT
 	{
 		vec3 kdR = reflect( -kdV, kdN );
+		#ifdef KD_SCREEN
+		// Every piece has come to lie a little askew.
+		kdN = normalize( kdN + ( fract( kdPiece * vec3( 7.13, 13.7, 29.3 ) ) - 0.5 ) * ( 0.5 * kdBroken ) );
+		#endif
 		float kdCoat = vKdSurface.x, kdMetal = vKdFinish.x, kdRough = vKdFinish.y, kdOpen = 1.0 - vKdFinish.z;
 		float kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 ), kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
 		vec3 kdLampSeen = kdLampColor * ( 1.3 * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
@@ -362,6 +409,13 @@ const FRAGMENT_LIGHT = /* glsl */`
 		#ifdef KD_GLASS
 		// Window glass: dark, and the more of a mirror the flatter one looks at it.
 		diffuseColor.a = clamp( opacity + kdShare * 1.25 + 0.6 * pow( kdSpec, 300.0 ) * kdDisc, 0.0, 1.0 );
+		#ifdef KD_SCREEN
+		// A crack catches the light; broken glass is milky.
+		vec3 kdGlint = kdSkyLow * 0.55 + kdSkyTop * 0.25 + kdSun * ( 0.12 * kdDisc ) + kdLocal * 0.5;
+		outgoingLight = mix( outgoingLight, outgoingLight * 0.6 + kdGlint * ( 0.25 + 0.35 * fract( kdPiece * 17.3 ) ), kdBroken * 0.8 );
+		outgoingLight = mix( outgoingLight, kdGlint * 1.5, kdCrack );
+		diffuseColor.a = max( diffuseColor.a, max( kdCrack * 0.95, kdBroken * 0.62 ) );
+		#endif
 		#endif
 	}
 	#endif
@@ -380,6 +434,31 @@ const FRAGMENT_NORMAL = /* glsl */`
 `;
 
 /** Cars: only the paint takes the car's own colour; and wheels turn by the way their car has come along the road. */
+/**
+ * How far a car's front or rear is pushed in travels with its colour, so no car needs a shape of its own: `red` plus this.
+ * `front` and `rear` 0..1.
+ */
+export function dented(red: number, front: number, rear = 0): number {
+  const step = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 7);
+  return red + 2 * (step(front) + 8 * step(rear));
+}
+
+/** The sheet metal gives way: a function of the place alone, so the pieces of the body stay together. */
+const DENT = /* glsl */`
+	#ifdef USE_INSTANCING_COLOR
+	float kdDent = floor( instanceColor.r * 0.5 );
+	if ( kdDent > 0.5 ) {
+		float kdRear = floor( kdDent / 8.0 ), kdFront = kdDent - 8.0 * kdRear, kdEnd = transformed.z > 0.0 ? kdFront / 7.0 : kdRear / 7.0;
+		float kdIn = kdEnd * smoothstep( 0.95, 2.15, abs( transformed.z ) );
+		vec3 kdWave = sin( transformed.yxz * vec3( 7.3, 9.1, 11.7 ) + transformed.xyx * vec3( 3.1, 2.3, 4.9 ) + vec3( 0.4, 1.9, 3.3 ) );
+		float kdFold = kdEnd * smoothstep( 0.8, 1.25, abs( transformed.z ) ) * ( 1.0 - smoothstep( 1.45, 2.0, abs( transformed.z ) ) );
+		transformed += vec3( 0.07 * kdWave.z * kdIn, kdFold * ( 0.075 + 0.05 * kdWave.y ) + 0.05 * kdIn * kdWave.x, - sign( transformed.z ) * kdIn * ( 0.4 + 0.15 * kdWave.x + 0.09 * kdWave.y ) );
+		#ifndef FLAT_SHADED
+		vNormal = normalize( vNormal + normalMatrix * mat3( instanceMatrix ) * ( kdWave.zxy * ( 0.75 * kdIn + 0.4 * kdFold ) ) );
+		#endif
+	}
+	#endif
+`;
 const PAINT_COLOR = /* glsl */`
 	#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
 	vColor = vec4( 1.0 );
@@ -388,7 +467,7 @@ const PAINT_COLOR = /* glsl */`
 	vColor.rgb *= color;
 	#endif
 	#ifdef USE_INSTANCING_COLOR
-	vColor.rgb *= mix( vec3( 1.0 ), instanceColor.rgb, surface.w );
+	vColor.rgb *= mix( vec3( 1.0 ), vec3( mod( instanceColor.r, 2.0 ), instanceColor.gb ), surface.w );
 	#endif
 	vKdSurface = surface.xyz;
 	vKdFinish = finish.xyz;
@@ -421,18 +500,21 @@ const SWAY = /* glsl */`
 	transformed.z += kdSway * 0.7 * sin( kdBeat * 143.0 + kdPhase + 1.3 );
 `;
 
-/** 'traffic': paint, with wheels the shader turns. 'glass': paint one can look through. 'plant': a prop that sways; 'leaf': one near by, with its leaves cut out. 'town': houses. */
-export type SurfaceKind = 'road' | 'decor' | 'prop' | 'plant' | 'leaf' | 'town' | 'paint' | 'traffic' | 'glass';
+/** 'traffic': paint, with wheels the shader turns. 'glass': paint one can look through; 'screen': the same, and it can break; 'faded': a car one can drive through, drawn with a share of its pixels left out, so that
+ * only its outside shows. 'plant': a prop that sways; 'leaf': one near by, with its leaves cut out. 'town': houses. */
+export type SurfaceKind = 'road' | 'decor' | 'prop' | 'plant' | 'leaf' | 'town' | 'paint' | 'traffic' | 'glass' | 'screen' | 'faded';
 
 /** Give a Lambert material the world's lamps, headlights and water. */
 export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, kind: SurfaceKind): T {
   const defines: Record<string, string> = {};
-  const paint = kind === 'paint' || kind === 'traffic' || kind === 'glass';
+  const paint = kind === 'paint' || kind === 'traffic' || kind === 'glass' || kind === 'screen' || kind === 'faded';
   if (paint) defines.KD_PAINT = '';
   else if (kind === 'prop' || kind === 'plant' || kind === 'leaf' || kind === 'town') defines.KD_PROP = '';
   else defines[`KD_${kind.toUpperCase()}`] = '';
   if (kind === 'traffic') defines.KD_SPIN = '';
-  if (kind === 'glass') defines.KD_GLASS = '';
+  if (kind === 'faded') defines.KD_FADE = '';
+  if (kind === 'glass' || kind === 'screen') defines.KD_GLASS = '';
+  if (kind === 'screen') defines.KD_SCREEN = '';
   if (kind === 'plant' || kind === 'leaf') defines.KD_SWAY = '';
   if (kind === 'leaf') defines.KD_LEAF = '';
   if (kind === 'town') defines.KD_TOWN = '';
@@ -449,7 +531,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
       shader.vertexShader = shader.vertexShader
         .replace('#include <color_vertex>', PAINT_COLOR)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SPIN_NORMAL}`)
-        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SPIN_POSITION}`);
+        .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SPIN_POSITION}${DENT}`);
     }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}`)

@@ -12,8 +12,8 @@ export const EJECT_KICK_MAX = 7;
 export const EJECT_CONE = 0.6;
 /** Added to the kick direction's up component before normalising (nobody is launched into the road). */
 export const EJECT_UP_BIAS = 0.45;
-/** Largest spin on each axis, rad/s. */
-export const EJECT_SPIN_MAX = 6;
+/** Largest spin on each axis, rad/s: a slow turn in the air. (At 6 the owner found it extreme.) */
+export const EJECT_SPIN_MAX = 2.4;
 /** Ragdolls ignore their own car for this long after the ejection. */
 export const EJECT_IGNORE_CAR_MS = 300;
 

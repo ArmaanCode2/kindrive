@@ -10,12 +10,29 @@ import { cabinOf, DISPLAY, MIRROR_SIZE, WHEEL } from './cabinKit';
 import { DRIVER_EYE } from './cameras';
 import { DashDisplay, type DashState } from './cockpitTextures';
 import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
-import { CRACKED, glassTextures, INTACT, SHATTERED, type WindshieldState } from './glass';
+import { crackTexture, INTACT, type WindshieldState } from './glass';
 import { INSIDE, interiorMaterial } from './interior';
 import { Windshield } from './windshield';
-import { WORLD } from './worldShading';
+import { CRACKS, WORLD } from './worldShading';
 
 const SKIN = 0xc99a7c;
+
+/** The broken windscreen seen from inside (glass.ts has the picture): bright lines, milky pieces, and a hole. */
+const CRACK_VERTEX = /* glsl */`
+varying vec2 vKdPane;
+void main() { vKdPane = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 ); }`;
+const CRACK_FRAGMENT = /* glsl */`
+uniform sampler2D kdCracks;
+uniform vec3 vKdDamage, uLight; // state, seconds since the hit, where along u
+varying vec2 vKdPane;
+void main() {
+	float kdCrack = 0.0, kdBroken = 0.0, kdPiece = 0.0;
+	${CRACKS}
+	float kdMilk = kdBroken * ( 0.16 + 0.34 * fract( kdPiece * 17.3 ) );
+	gl_FragColor = vec4( uLight * mix( 0.62 + 0.3 * fract( kdPiece * 7.13 ), 1.15, kdCrack ), max( kdCrack * 0.92, kdMilk ) );
+	#include <tonemapping_fragment>
+	#include <colorspace_fragment>
+}`;
 
 /** Radius of the steering wheel, and where the hands hold it (quarter to three; wheel-space +X is the car's left). */
 const RIM = WHEEL.radius;
@@ -85,9 +102,9 @@ export class Cockpit {
   private readonly screenMat: THREE.MeshBasicMaterial;
   private readonly mirrorMat: THREE.MeshBasicMaterial;
   private mirrorLive = false;
-  /** Crack overlay on the windshield (P4): hidden while intact. */
+  /** What is broken of the windscreen (P4, P7C): hidden while intact. */
   private readonly crack: THREE.Mesh;
-  private readonly crackMat: THREE.MeshBasicMaterial;
+  private readonly damage = { kdCracks: WORLD.kdCracks, vKdDamage: { value: new THREE.Vector3() }, uLight: { value: new THREE.Color() } };
   private windshieldState: WindshieldState = INTACT;
   /** Drops and wipers (P7). */
   readonly rainGlass: Windshield;
@@ -160,8 +177,9 @@ export class Cockpit {
     this.root.add(this.armL, this.armR);
 
     // ---- cracks on the windscreen, drops and wipers, and the mirror
-    this.crackMat = new THREE.MeshBasicMaterial({ map: glassTextures().cracked, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
-    this.crack = new THREE.Mesh(empty, this.crackMat);
+    crackTexture();
+    this.crack = new THREE.Mesh(empty, new THREE.ShaderMaterial({ vertexShader: CRACK_VERTEX, fragmentShader: CRACK_FRAGMENT, uniforms: this.damage, transparent: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }));
+    this.crack.userData.warm = true;
     this.crack.renderOrder = 3;
     this.crack.visible = false;
     this.crack.frustumCulled = false;
@@ -262,7 +280,7 @@ export class Cockpit {
   setAmbient(color: THREE.Color, lights: number, sky: readonly [number, number, number]): void {
     for (const m of this.materials) m.color.copy(color);
     INSIDE.uInside.value.set(color.r, color.g, color.b);
-    this.crackMat.color.copy(color);
+    this.damage.uLight.value.copy(color);
     this.screenMat.color.setScalar(Math.max(0.95 * color.g, 0.5 * lights + 0.12));
     this.stripMat.color.set(STRIP[this.car ?? DEFAULT_CAR]).multiplyScalar(0.35 + 1.5 * lights);
     INSIDE.uGlow.value.set(this.stripMat.color.r, this.stripMat.color.g, this.stripMat.color.b).multiplyScalar(0.05 * lights);
@@ -271,15 +289,13 @@ export class Cockpit {
   }
 
   /**
-   * The windshield of the car the camera sits in: INTACT, CRACKED (after a hard hit) or SHATTERED (crash).
-   * Swaps a texture; nothing is built. One more draw call while damaged.
+   * The windscreen of the car the camera sits in: INTACT, CRACKED (after a hard hit) or SHATTERED (crash), `age` seconds
+   * after the hit at `shift` (glass.ts, hitShift). Nothing is built. One more draw call while damaged.
    */
-  setWindshield(state: WindshieldState): void {
-    if (state === this.windshieldState) return;
+  setWindshield(state: WindshieldState, age = 1, shift = 0): void {
     this.windshieldState = state;
-    const t = glassTextures();
-    this.crack.visible = state === CRACKED || state === SHATTERED;
-    this.crackMat.map = state === SHATTERED ? t.shattered : t.cracked;
+    this.crack.visible = state !== INTACT;
+    this.damage.vKdDamage.value.set(state, age, shift);
   }
 
   get windshield(): WindshieldState {

@@ -21,6 +21,8 @@ export interface RagdollList {
 }
 
 const MAX_IDS = PASSENGER_SEATS + 1;
+/** Menu and result wait this much longer while the body has not come to rest. */
+const LONGER = 2.2;
 
 export class CrashFlow {
   phase: CrashPhase = 'none';
@@ -77,11 +79,12 @@ export class CrashFlow {
 
   /**
    * Once a frame. `runActive`: the run is still going (a crash that ended the run gets no menu: the results
-   * follow instead). Returns what to do now; each event fires once.
+   * follow instead). `moving`: your body still rolls; menu and result wait for it, up to twice their time. Returns what to
+   * do now; each event fires once.
    */
-  update(nowMs: number, runActive: boolean): CrashFlowEvent {
+  update(nowMs: number, runActive: boolean, moving = false): CrashFlowEvent {
     if (this.phase !== 'ragdoll') return 'none';
-    const elapsed = nowMs - this.startedAt;
+    const elapsed = (nowMs - this.startedAt) / (moving ? LONGER : 1);
     if (this.source === 'solo') {
       if (elapsed < RESULTS_DELAY_MS) return 'none';
       this.phase = 'results';

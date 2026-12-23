@@ -136,6 +136,13 @@ body {
   width: min(380px, calc(100vw - 32px));
 }
 
+/* After a crash: low, so the picture of it stays in view. */
+#ui:has(> .panel.low:not([hidden])) {
+  top: auto;
+  bottom: 24px;
+  transform: translateX(-50%);
+}
+
 .panel {
   background: #101419;
   border: 1px solid #2a323d;

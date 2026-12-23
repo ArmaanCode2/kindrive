@@ -154,6 +154,12 @@ export class GhostWrecks {
     return !!this.players[slot]?.active;
   }
 
+  /** How long ago player car `slot` crashed, seconds; long ago for a wreck whose crash we did not see. */
+  secondsSince(slot: number, timelineMs: number): number {
+    const w = this.players[slot];
+    return w && w.active && !w.frozen && timelineMs > w.runMs ? (timelineMs - w.runMs) / 1000 : 10;
+  }
+
   /** The wreck of player car `slot` at `timelineMs` (local time `nowMs` for the blend). False if none. */
   playerPose(slot: number, timelineMs: number, nowMs: number, model: WreckModel, out: WorldPose): boolean {
     const w = this.players[slot];

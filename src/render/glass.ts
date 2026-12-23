@@ -1,20 +1,22 @@
-// Windshield damage (P4, plan 5.5): a cracked windshield after a hard hit, a shattered one and a burst
-// of glass shards on a crash. Cheap on every tier:
-// - Two crack textures (512 x 256 RGBA, alpha = the crack mask) drawn once at load from a fixed seed,
-//   shared by the cockpit overlay and the exterior overlays. Nothing is built at the moment of a hit.
-// - Exterior: one instanced quad mesh per state on the front of the cabin glass (cracked, shattered),
-//   drawn only while some car has that state: 0-2 draw calls.
-// - Shards: one instanced mesh of small glass chips for every burst (ring buffer, Low bursts 24 chips,
-//   others 64), simulated with a few lines of ballistic maths over a preallocated Float32Array. The
-//   chips use the traffic material's shader (Lambert, vertex and instance colours): no new shader.
-// - warmCrashEffects() compiles the overlay shaders and uploads the textures at load, so the first
-//   crash doesn't stall a frame.
+// The windscreen and how it breaks (P4, P7C): intact, cracked by a hard hit, shattered in a crash.
+// - One picture (CRACK_W x CRACK_H), drawn once at load from a fixed seed, holds a web of broken pieces round the point of
+//   the hit: where the cracks run (a few, and all of them), a number for each piece, and how far from the hit it lies. The
+//   shaders do the rest: the web spreads from the hit in a tenth of a second, every piece is tilted a little and mirrors
+//   something else, and in a crash the pieces round the hit are gone: a hole the size of whoever went through.
+// - Outside: the windscreens of all player cars, on the real glass of each (one instanced mesh per kind of car). The hit
+//   lies before the driver or the passenger, and a little elsewhere each time (`shift`).
+// - Inside: the same picture on the same glass, in the cockpit's own pass (cockpit.ts).
+// - Shards: one instanced mesh of small glass chips for every burst (ring buffer, Low bursts 24 chips, others 120),
+//   simulated with a few lines of ballistic maths over a preallocated Float32Array. The chips use the traffic material's
+//   shader: no new shader.
+// - warmCrashEffects() compiles the shaders and uploads the picture at load, so the first crash doesn't stall a frame.
 // Texture u runs across the car toward +X (its left, the driver's side), v from bottom to top.
 // No allocation per frame.
 import * as THREE from 'three';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { playerCar } from './carModel';
 import { PLAYER_REST_HEIGHT } from './ghostWreck';
+import { patchSurface, WORLD } from './worldShading';
 
 /** Windshield states: intact, cracked (hard hit), shattered (crash). */
 export const INTACT = 0;
@@ -22,17 +24,21 @@ export const CRACKED = 1;
 export const SHATTERED = 2;
 export type WindshieldState = typeof INTACT | typeof CRACKED | typeof SHATTERED;
 
-/** Crack texture size, and the impact point in texture space (in front of the driver). */
-export const CRACK_W = 512;
-export const CRACK_H = 256;
+/** Size of the picture, and the point of the hit in it (before the driver). */
+export const CRACK_W = 1024;
+export const CRACK_H = 512;
 export const CRACK_IMPACT_U = 0.72;
-export const CRACK_IMPACT_V = 0.5;
-/** Seed of the shared crack textures (any; fixed so the look never changes between loads). */
+export const CRACK_IMPACT_V = 0.52;
+/** All windows, looked at squarely; the flatter the view, the more they mirror (worldShading.ts, KD_GLASS). */
+export const GLASS_OPACITY = 0.5;
+/** Pieces nearer to the hit than this (share of the picture's width) fall out in a crash. */
+export const HOLE = 0.27;
+/** Seconds until the cracks have run to the edge. */
+export const CRACK_SECONDS = 0.14;
+/** Seed of the shared picture (any; fixed so the look never changes between loads). */
 const CRACK_SEED = 20261212;
 
-// ---------------------------------------------------------------- crack masks (pure)
-
-/** mulberry32 over a module-level state: no allocation (crack drawing and shard bursts). */
+/** mulberry32 over a module-level state: no allocation (the picture and shard bursts). */
 let rngState = 0;
 function seedRng(seed: number): void {
   rngState = seed >>> 0;
@@ -46,139 +52,69 @@ function rand(): number {
 }
 const range = (lo: number, hi: number) => lo + (hi - lo) * rand();
 
-let maskW = 0, maskH = 0;
-let mask: Uint8Array = new Uint8Array(0);
-
-function plot(x: number, y: number, a: number): void {
-  const xi = Math.round(x), yi = Math.round(y);
-  if (xi < 0 || yi < 0 || xi >= maskW || yi >= maskH) return;
-  const i = yi * maskW + xi;
-  if (mask[i] < a) mask[i] = a;
-}
-
-/** A straight crack segment, `width` 1 or 2 pixels. */
-function line(x0: number, y0: number, x1: number, y1: number, a: number, width: number): void {
-  const len = Math.hypot(x1 - x0, y1 - y0);
-  const steps = Math.max(1, Math.ceil(len * 2));
-  for (let s = 0; s <= steps; s++) {
-    const x = x0 + ((x1 - x0) * s) / steps, y = y0 + ((y1 - y0) * s) / steps;
-    plot(x, y, a);
-    if (width > 1) {
-      plot(x + 1, y, a);
-      plot(x, y + 1, a);
-    }
-  }
-}
-
-/** A jagged crack from (x, y) heading `angle` for `length` pixels; may branch. */
-function crack(x: number, y: number, angle: number, length: number, a0: number, wide: number, branches: number): void {
-  let done = 0;
-  while (done < length) {
-    const seg = Math.min(length - done, range(7, 15));
-    angle += range(-0.3, 0.3);
-    const nx = x + Math.cos(angle) * seg, ny = y + Math.sin(angle) * seg;
-    const a = Math.round(a0 * (1 - 0.4 * (done / length)));
-    line(x, y, nx, ny, a, done < wide ? 2 : 1);
-    if (branches > 0 && rand() < 0.22) {
-      crack(nx, ny, angle + (rand() < 0.5 ? -1 : 1) * range(0.4, 0.9), (length - done) * range(0.25, 0.5), a * 0.85, 0, branches - 1);
-    }
-    x = nx;
-    y = ny;
-    done += seg;
-  }
-}
-
-/** A broken ring of short jagged segments round (cx, cy). */
-function ring(cx: number, cy: number, r: number, a: number, gaps: number): void {
-  const n = Math.max(8, Math.round(r / 5));
-  let px = 0, py = 0;
-  for (let i = 0; i <= n; i++) {
-    const ang = (i / n) * Math.PI * 2;
-    const rr = r * range(0.85, 1.15);
-    const x = cx + Math.cos(ang) * rr, y = cy + Math.sin(ang) * rr;
-    if (i > 0 && rand() > gaps) line(px, py, x, y, a, 1);
-    px = x;
-    py = y;
-  }
-}
-
-function star(cx: number, cy: number, radius: number, a: number): void {
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      if (dx * dx + dy * dy <= radius * radius) plot(cx + dx, cy + dy, a);
-    }
-  }
-}
-
 /**
- * Draw a crack mask (alpha 0..255 per pixel, row 0 = bottom) into `out` (w * h): CRACKED is a star of
- * cracks round the impact point with clear glass elsewhere; SHATTERED is a dense web reaching the edges
- * over a milky haze. Deterministic for a seed. Called at load only.
+ * The web of cracks, RGBA per pixel (row 0 = bottom): R the few cracks of a hard hit, G all cracks of a crash, B a number
+ * of its own for each piece of glass, A how far the piece lies from the hit (share of the width). Rays run out from the
+ * hit, crooked, more of them further out; rings cross them, a little off in every sector: so there are pieces with edges.
  */
-export function drawCrackMask(kind: typeof CRACKED | typeof SHATTERED, seed: number, w: number, h: number, out: Uint8Array): Uint8Array {
-  maskW = w;
-  maskH = h;
-  mask = out;
-  out.fill(0);
+export function drawCracks(seed: number, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h * 4), cx = CRACK_IMPACT_U * (w - 1), cy = CRACK_IMPACT_V * (h - 1), k = w / 1024, far = Math.ceil(Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy))) + 2, TAU = Math.PI * 2;
   seedRng(seed);
-  const cx = CRACK_IMPACT_U * (w - 1), cy = CRACK_IMPACT_V * (h - 1);
-  const scale = w / CRACK_W;
-  if (kind === SHATTERED) {
-    for (let i = 0; i < out.length; i++) out[i] = 22 + Math.floor(rand() * 18);
-    const n = 18;
-    for (let i = 0; i < n; i++) {
-      crack(cx, cy, (i / n) * Math.PI * 2 + range(-0.12, 0.12), range(260, 420) * scale, 235, 60 * scale, 3);
+  const rays = 34, base = new Float32Array(rays), from = new Float32Array(rays), to = new Float32Array(rays), angle = new Float32Array(rays * far);
+  for (let i = 0; i < rays; i++) {
+    base[i] = ((i + range(-0.3, 0.3)) / rays) * TAU;
+    from[i] = (i % 2 === 0 ? 0 : i % 4 === 1 ? range(34, 80) : range(110, 220)) * k; // the web grows finer outward
+    to[i] = i % 4 === 0 ? range(90, 300) * k * (rand() < 0.3 ? 2.2 : 1) : 0; // how long it is after a hard hit only
+    const f1 = range(0.012, 0.03) / k, f2 = range(0.05, 0.09) / k, p1 = range(0, TAU), p2 = range(0, TAU);
+    for (let r = 0; r < far; r++) angle[i * far + r] = base[i] + (TAU / rays) * (0.17 * Math.sin(r * f1 + p1) + 0.06 * Math.sin(r * f2 + p2)) * Math.min(1, r / (40 * k));
+  }
+  const rings: number[] = [];
+  for (let r = 13 * k; r < far; r *= range(1.32, 1.6)) rings.push(r);
+  const off = new Float32Array(rays * (rings.length + 1)), lean = new Float32Array(off.length), id = new Uint8Array(off.length + rays), gone = new Uint8Array(off.length);
+  for (let i = 0; i < off.length; i++) { off[i] = range(0.86, 1.14); lean[i] = range(-0.16, 0.16); id[i] = Math.floor(rand() * 255); gone[i] = rand() < 0.16 ? 1 : 0; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dx = x - cx, dy = y - cy, r = Math.hypot(dx, dy), ri = Math.min(far - 1, Math.round(r)), o = (y * w + x) * 4;
+    let a = Math.atan2(dy, dx); if (a < 0) a += TAU;
+    // The sector: the last ray before this angle and the first after it, of those that have begun by here.
+    let lo = -1, hi = -1, da = TAU, db = TAU, few = 0;
+    for (let i = 0; i < rays; i++) {
+      if (r < from[i]) continue;
+      let d = a - angle[i * far + ri]; d -= Math.floor(d / TAU) * TAU;
+      if (d < da) { da = d; lo = i; }
+      if (TAU - d < db) { db = TAU - d; hi = i; }
+      if (r < to[i]) few = Math.max(few, (1.75 - Math.min(d, TAU - d) * r / k) * (1 - 0.45 * (r / to[i])));
     }
-    for (const r of [10, 22, 38, 58, 84, 118]) ring(cx, cy, r * scale, 200, 0.15);
-    // A second, smaller impact on the passenger side.
-    const sx = 0.3 * (w - 1), sy = 0.42 * (h - 1);
-    for (let i = 0; i < 10; i++) crack(sx, sy, (i / 10) * Math.PI * 2 + range(-0.2, 0.2), range(60, 160) * scale, 215, 20 * scale, 2);
-    for (const r of [8, 20, 36]) ring(sx, sy, r * scale, 185, 0.25);
-    // Crazing: short random cracks round the main impact.
-    for (let i = 0; i < 90; i++) {
-      const ang = rand() * Math.PI * 2, d = range(4, 70) * scale;
-      const x = cx + Math.cos(ang) * d, y = cy + Math.sin(ang) * d;
-      line(x, y, x + range(-6, 6) * scale, y + range(-6, 6) * scale, 190, 1);
-    }
-    star(cx, cy, Math.round(7 * scale), 240);
-    star(sx, sy, Math.round(4 * scale), 230);
-  } else {
-    const n = 11;
-    for (let i = 0; i < n; i++) {
-      crack(cx, cy, (i / n) * Math.PI * 2 + range(-0.2, 0.2), range(55, 150) * scale, 230, 25 * scale, 2);
-    }
-    for (const r of [12, 26]) ring(cx, cy, r * scale, 200, 0.3);
-    star(cx, cy, Math.round(4 * scale), 240);
+    if (lo < 0) { lo = hi = 0; da = db = 1; }
+    const across = da / Math.max(1e-4, da + db), near = Math.min(da, db) * r;
+    let ring = 0, edge = 99;
+    for (let j = 0; j < rings.length; j++) { const n = lo * (rings.length + 1) + j, at = rings[j] * (off[n] + lean[n] * (across - 0.5)); if (!gone[n]) edge = Math.min(edge, Math.abs(r - at)); if (r > at && !gone[n]) ring = j + 1; }
+    const n = lo * (rings.length + 1) + ring, inner = ring ? rings[ring - 1] : 0, line = Math.max(1.7 - near / k, 1.55 - edge / k);
+    if (r < 60 * k) few = Math.max(few, 1.4 - edge / k);
+    if (r < 9 * k) few = 1;
+    out[o] = 255 * Math.min(1, Math.max(0, few));
+    out[o + 1] = 255 * Math.min(1, Math.max(0, line));
+    out[o + 2] = id[n];
+    out[o + 3] = Math.min(255, 255 * Math.min(1, (inner / w) * 1.25 + (id[n] / 255 - 0.5) * 0.07 + 0.035));
+    void hi;
   }
   return out;
 }
 
-export interface GlassTextures { cracked: THREE.DataTexture; shattered: THREE.DataTexture }
-let textures: GlassTextures | null = null;
-
-function maskTexture(kind: typeof CRACKED | typeof SHATTERED): THREE.DataTexture {
-  const m = drawCrackMask(kind, CRACK_SEED, CRACK_W, CRACK_H, new Uint8Array(CRACK_W * CRACK_H));
-  const data = new Uint8Array(CRACK_W * CRACK_H * 4);
-  for (let i = 0; i < m.length; i++) {
-    data[i * 4] = 236;
-    data[i * 4 + 1] = 243;
-    data[i * 4 + 2] = 247;
-    data[i * 4 + 3] = m[i];
-  }
-  const tex = new THREE.DataTexture(data, CRACK_W, CRACK_H, THREE.RGBAFormat);
-  tex.colorSpace = THREE.SRGBColorSpace;
+let cracks: THREE.DataTexture | null = null;
+/** The picture of the cracks, made on first use and shared. */
+export function crackTexture(): THREE.DataTexture {
+  if (cracks) return cracks;
+  const tex = new THREE.DataTexture(drawCracks(CRACK_SEED, CRACK_W, CRACK_H), CRACK_W, CRACK_H, THREE.RGBAFormat);
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.generateMipmaps = true;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
-  return tex;
+  WORLD.kdCracks.value = tex;
+  return (cracks = tex);
 }
-
-/** The two crack textures, built on first use and shared (cockpit and exterior). */
-export function glassTextures(): GlassTextures {
-  if (!textures) textures = { cracked: maskTexture(CRACKED), shattered: maskTexture(SHATTERED) };
-  return textures;
-}
+/** Where the glass is hit this time: `shift` moves the picture along u. By the seat and the crash. */
+export const hitShift = (seed: number, seat = 0): number => (seat % 2 === 1 ? -0.44 : 0) + (((seed >>> 3) % 101) / 100 - 0.5) * 0.12;
 
 /**
  * At load: upload the crack textures, then draw each pass once into a tiny offscreen target with every
@@ -191,9 +127,7 @@ export function glassTextures(): GlassTextures {
  * compiled for the one that will be used.
  */
 export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: readonly (readonly [THREE.Object3D, THREE.Camera])[], hdr = false): void {
-  const t = glassTextures();
-  renderer.initTexture(t.cracked);
-  renderer.initTexture(t.shattered);
+  renderer.initTexture(crackTexture());
   const target = new THREE.WebGLRenderTarget(16, 16);
   const before = renderer.getRenderTarget();
   const shown: THREE.InstancedMesh[] = [];
@@ -238,63 +172,47 @@ export function windscreenOf(car: CarId): readonly THREE.Vector3[] {
   return c;
 }
 
-/** A two-sided quad (seen from outside, and through the cabin glass from behind). */
-function windshieldQuad(car: CarId): THREE.BufferGeometry {
-  const [br, bl, tl, tr] = windscreenOf(car);
-  const g = new THREE.BufferGeometry();
-  // u grows toward +X (the car's left, the driver's side); v from bottom to top.
-  g.setAttribute('position', new THREE.Float32BufferAttribute([br, bl, tl, br, tl, tr].flatMap((p) => p.toArray()), 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2));
-  g.computeVertexNormals();
-  return g;
-}
-
 /**
- * Cracked and shattered windshields of player cars in the world pass (the car the camera sits in shows
- * its own through Cockpit.setWindshield). Fill per frame: begin, add per damaged car, end.
+ * The windscreens of the player cars in the world pass, whole or broken (the car the camera sits in shows its own through
+ * Cockpit.setWindshield). Fill per frame: begin, add per car, end.
  */
 export class WindshieldDecals {
-  /** Cracked and shattered, for each car of CAR_IDS. */
+  /** One per kind of car, in the order of CAR_IDS. */
   private readonly meshes: THREE.InstancedMesh[];
-  private readonly materials: THREE.MeshBasicMaterial[];
+  /** Per car: state, seconds since the hit, where it was hit. */
+  private readonly damage: THREE.InstancedBufferAttribute[] = [];
   private readonly counts: number[] = [];
   private readonly m = new THREE.Matrix4();
   private readonly one = new THREE.Vector3(1, 1, 1);
 
   constructor(parent: THREE.Object3D, capacity: number) {
-    const t = glassTextures();
-    // Unlit, so the cracks read the same from the front and through the cabin from behind (chase view).
-    const mats = [t.cracked, t.shattered].map((map) => new THREE.MeshBasicMaterial({ map, color: 0xd5dde2, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
-    this.materials = mats;
-    this.meshes = CAR_IDS.flatMap((car) => mats.map((mat) => ({ car, mat }))).map(({ car, mat }) => {
-      const im = new THREE.InstancedMesh(windshieldQuad(car), mat, capacity);
+    crackTexture();
+    const mat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: GLASS_OPACITY, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), 'screen');
+    this.meshes = CAR_IDS.map((car) => {
+      const g = playerCar(car).screen.clone().translate(0, -PLAYER_REST_HEIGHT, 0), damage = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3), im = new THREE.InstancedMesh(g, mat, capacity);
+      g.setAttribute('damage', damage);
+      this.damage.push(damage);
       this.counts.push(0);
       im.count = 0;
       im.visible = false;
       im.frustumCulled = false;
       im.castShadow = false;
       im.receiveShadow = false;
-      im.renderOrder = 2; // after the cabin glass (1)
+      im.renderOrder = 2; // after the other windows (1)
       parent.add(im);
       return im;
     });
-  }
-
-  /** The cracks are unlit: give them the light of the moment (1: full daylight). */
-  setLight(k: number): void {
-    for (const m of this.materials) m.color.setHex(0xd5dde2).multiplyScalar(k);
   }
 
   begin(): void {
     this.counts.fill(0);
   }
 
-  /** A car (body-origin pose, render coordinates) whose windshield is in `state` (INTACT adds nothing). */
-  add(pos: THREE.Vector3, rot: THREE.Quaternion, state: WindshieldState, car: CarId = DEFAULT_CAR): void {
-    if (state !== CRACKED && state !== SHATTERED) return;
-    const k = CAR_IDS.indexOf(car) * 2 + state - 1;
-    const im = this.meshes[k];
+  /** The windscreen of a car (body-origin pose, render coordinates) in `state`, `age` seconds after the hit at `shift` (hitShift). */
+  add(pos: THREE.Vector3, rot: THREE.Quaternion, state: WindshieldState, car: CarId = DEFAULT_CAR, age = 1, shift = 0): void {
+    const k = CAR_IDS.indexOf(car), im = this.meshes[k];
     if (this.counts[k] >= im.instanceMatrix.count) return;
+    this.damage[k].setXYZ(this.counts[k], state, Math.max(0, age), shift);
     im.setMatrixAt(this.counts[k]++, this.m.compose(pos, rot, this.one));
   }
 
@@ -303,7 +221,7 @@ export class WindshieldDecals {
       const im = this.meshes[k];
       im.count = this.counts[k];
       im.visible = this.counts[k] > 0;
-      if (im.visible) im.instanceMatrix.needsUpdate = true;
+      if (im.visible) im.instanceMatrix.needsUpdate = this.damage[k].needsUpdate = true;
     }
   }
 }
@@ -312,9 +230,9 @@ export class WindshieldDecals {
 
 /** Chips per burst: Low tier, other tiers. */
 export const GLASS_SHARDS_LOW = 24;
-export const GLASS_SHARDS = 64;
+export const GLASS_SHARDS = 120;
 /** Chips in the pool (bursts overwrite the oldest). */
-export const GLASS_SHARDS_MAX = 96;
+export const GLASS_SHARDS_MAX = 240;
 /** A chip lies on the road this long after its burst (shrinking away over the last SHARD_FADE_S), seconds. */
 export const SHARD_LIFE_S = 4.5;
 const SHARD_FADE_S = 0.6;
@@ -373,6 +291,8 @@ function chipGeometry(): THREE.BufferGeometry {
   const g = new THREE.TetrahedronGeometry(0.5).scale(1, 0.35, 1.2);
   const n = g.getAttribute('position').count;
   g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(1), 3));
+  // Polished: it mirrors the sky and flashes in the sun as it turns (worldShading.ts, KD_PAINT).
+  g.setAttribute('surface', new THREE.BufferAttribute(new Float32Array(n * 4).map((_, i) => (i % 4 === 0 || i % 4 === 3 ? 1 : 0)), 4));
   g.deleteAttribute('uv');
   return g;
 }
@@ -385,6 +305,7 @@ export class GlassShards {
   private readonly mesh: THREE.InstancedMesh;
   private readonly s: Float32Array;
   private perBurst = GLASS_SHARDS;
+  private shift = 0;
   private next = 0;
   private used = 0;
   private alive = 0;
@@ -424,7 +345,8 @@ export class GlassShards {
    * pre-impact velocity): chips leave the windshield carried by the car's speed, thrown forward and up,
    * and settle on a floor at `floorY` (default: the road under a car on its wheels). Same seed, same burst.
    */
-  burst(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, seed: number, floorY = pos.y - PLAYER_REST_HEIGHT, car: CarId = DEFAULT_CAR): void {
+  burst(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, seed: number, floorY = pos.y - PLAYER_REST_HEIGHT, car: CarId = DEFAULT_CAR, shift = 0): void {
+    this.shift = shift;
     const [br, bl, tl, tr] = windscreenOf(car);
     seedRng(seed);
     this.fwd.set(0, 0, 1).applyQuaternion(rot);
@@ -436,7 +358,8 @@ export class GlassShards {
       this.next = (this.next + 1) % this.capacity;
       if (this.used < this.capacity) this.used++;
       const o = i * SHARD_STRIDE;
-      const across = range(0.05, 0.95), up = range(0, 1);
+      // Most come from round the hole, some from everywhere.
+      const wide = rand() < 0.3, across = wide ? range(0.05, 0.95) : Math.min(0.97, Math.max(0.03, CRACK_IMPACT_U + this.shift + range(-0.2, 0.2))), up = range(0, 1);
       this.p.lerpVectors(br, bl, across).lerp(this.axis.lerpVectors(tr, tl, across), up).applyQuaternion(rot).add(pos);
       s[o] = this.p.x; s[o + 1] = this.p.y; s[o + 2] = this.p.z;
       this.v.copy(vel).multiplyScalar(range(0.7, 1))
@@ -451,7 +374,7 @@ export class GlassShards {
       s[o + 9] = range(0, Math.PI * 2);
       s[o + 10] = range(6, 22);
       s[o + 11] = Math.min(floorY, this.p.y);
-      s[o + 12] = range(0.025, 0.06);
+      s[o + 12] = rand() < 0.35 ? range(0.045, 0.085) : range(0.014, 0.036);
       s[o + 13] = 0;
       this.mesh.setColorAt(i, this.c.copy(GLASS_TINT).multiplyScalar(range(0.75, 1.25)));
     }

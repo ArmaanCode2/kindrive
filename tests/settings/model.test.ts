@@ -2,7 +2,7 @@
 // exactly (ranges, steps, choices), so what the dialog shows is what the game applies.
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, SettingsStore, type GameSettings } from '../../src/game/settings';
-import {
+import { CREDITS,
   formatSlider, gearPath, SECTIONS, sliderToValue, sliderValueText, valueToSlider,
   type ChoiceSpec, type ControlSpec, type SliderSpec, type ToggleSpec,
 } from '../../src/ui/settings/model';
@@ -103,5 +103,13 @@ describe('settings dialog model', () => {
     expect(d.endsWith('Z')).toBe(true);
     expect(d).not.toContain('NaN');
     expect(d.match(/A/g)).toHaveLength(8);
+  });
+});
+
+describe('credits', () => {
+  it('name every maker whose car model the game uses, with the licence and that it was changed', () => {
+    const text = CREDITS.map((c) => (typeof c === 'string' ? c : c.text)).join('');
+    for (const name of ['Unity Fan', 'Eric Chadwick', 'Darmstadt Graphics Group', 'MBanzhoff', 'bhaskar.baachi', 'CC BY 4.0', 'changed for this game']) expect(text).toContain(name);
+    for (const c of CREDITS) if (typeof c !== 'string') expect(c.href).toMatch(/^https:\/\/(sketchfab\.com|github\.com\/KhronosGroup|creativecommons\.org)\//);
   });
 });
