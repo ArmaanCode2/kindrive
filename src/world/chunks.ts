@@ -117,6 +117,7 @@ export class ChunkManager {
     ];
     for (const im of this.props) {
       im.layers.set(DECOR_LAYER); // skipped by the rear-view mirror camera
+      if (im === this.houses) im.layers.enable(0); // (but a town belongs in it)
       im.frustumCulled = false; // instances span the whole streamed range
       im.count = im.instanceMatrix.count;
       this.hideAll(im);

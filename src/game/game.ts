@@ -399,7 +399,7 @@ export class Game {
     this.ragdolls = new RagdollView(this.ctx.scene, this.cabins.avatars.body.material as THREE.Material);
     this.decals = new WindshieldDecals(this.ctx.scene, MAX_PLAYERS);
     this.shards = new GlassShards(this.ctx.scene, trafficMaterial);
-    this.trafficView.setDetail(this.tier.carDetail);
+    this.trafficView.setDetail(this.tier.carDetail, this.tier.name === 'high' ? 26 : this.tier.name === 'mid' ? 13 : 0);
     this.setHeroDetail();
     this.ghosts = new GhostWreckView(this.ctx.scene, GHOST_SLOTS_PER_KIND, this.fadedMaterial);
     this.applyCrashTier();
@@ -643,7 +643,7 @@ export class Game {
     }
     this.rig.camera.far = this.tier.drawDistance + 60;
     this.applyCrashTier();
-    this.trafficView.setDetail(this.tier.carDetail);
+    this.trafficView.setDetail(this.tier.carDetail, this.tier.name === 'high' ? 26 : this.tier.name === 'mid' ? 13 : 0);
     this.setHeroDetail();
     this.mirror.setTier(this.tier);
     this.cockpit.setMirrorTexture(this.mirror.texture, this.mirror.live);
@@ -1113,6 +1113,7 @@ export class Game {
     this.frameCalls = this.renderer.info.render.calls;
     this.frameTris = this.renderer.info.render.triangles;
     this.hud.update(now, this.focusSpeed, this.rig.mode, distanceKm);
+    this.hud.setAside(this.ragdollCamOn);
     this.hud.engine(viewing ? 0 : sim.snapshot.gear, sim.snapshot.rpm / sim.snapshot.redline);
 
     const cpuMs = performance.now() - cpuStart;
@@ -1524,6 +1525,18 @@ export class Game {
     if (rush.z < 0.0005 || dt === 0) rush.z = length;
   }
 
+  /** Whether a traffic car (road level under its middle) stands between the camera behind our car and that car. */
+  private inTheWay(pos: THREE.Vector3, rot: THREE.Quaternion, model: number): boolean {
+    if (this.rig.mode === 'cockpit' || this.ragdollCamOn) return false;
+    const { length, width, height } = MODELS[model], cam = this.rig.camera.position;
+    this.rRot.copy(rot).invert();
+    for (let t = 0; t < 0.7; t += 0.3) {
+      const p = this.boxOffset.lerpVectors(cam, this.pos, t).sub(pos).applyQuaternion(this.rRot);
+      if (Math.abs(p.x) < width / 2 + 0.25 && Math.abs(p.z) < length / 2 + 0.4 && p.y < height + 0.3) return true;
+    }
+    return false;
+  }
+
   /** What the crash camera has to know of the world: walls, cars and the ground (crashCamera.ts). */
   private surroundings(): CrashSurroundings {
     const { sim } = this, ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), solid = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TRAFFIC), all = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TRAFFIC | GROUP.CAR);
@@ -1800,7 +1813,8 @@ export class Game {
       this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);
       carHeading(road, car, this.tTan, this.tRot);
       const far = this.tPos.distanceTo(cam);
-      view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, far);
+      // One that comes between the camera and our car is seen through.
+      if (far > 14 || !this.inTheWay(this.tPos, this.tRot, car.model) || !this.ghosts.addTraffic(car.model, car.id, car.colorIndex, this.rPos.copy(this.tPos).addScaledVector(THREE.Object3D.DEFAULT_UP, trafficRestHeight(car.model)), this.tRot, false)) view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, far);
       const shape = this.looks[lookOf(car.model, car.id)];
       this.roadLights.car(shape, this.tPos, this.tRot, far, 0);
       // On and off a little faster than twice in three seconds, each car in its own time.
@@ -1822,7 +1836,7 @@ export class Game {
           w.prev.y + (w.curr.y - w.prev.y) * alpha,
           w.prev.z + (w.curr.z - w.prev.z) * alpha,
         ).add(this.boxOffset);
-        view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
+        if (!this.inTheWay(this.tPos, this.tRot, w.model) || !this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.rPos.set(0, trafficRestHeight(w.model), 0).applyQuaternion(this.tRot).add(this.tPos), this.tRot)) view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
       }
       // Player car blob shadow (shown only when shadow maps are off).
       this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));

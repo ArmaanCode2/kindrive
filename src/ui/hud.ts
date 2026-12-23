@@ -42,6 +42,11 @@ export class Hud {
     this.revsEl = root.querySelector<HTMLElement>('.hud-engine i i')!;
   }
 
+  /** While the crash is on screen the speed of the wreck is of no use to anybody. */
+  setAside(aside: boolean): void {
+    this.panelEl.classList.toggle('aside', aside);
+  }
+
   update(now: number, speedMs: number, mode: string, distanceKm: number): void {
     if (now - this.lastUpdate < 100) return;
     this.lastUpdate = now;

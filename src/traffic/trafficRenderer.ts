@@ -9,6 +9,9 @@ import { MODELS } from './conveyor';
 
 export const PALETTE = [0xd9d9d9, 0x23262b, 0x8f969e, 0x2f4f86, 0x9b2420, 0xe8e3d3, 0x2c5e3a, 0xb8862d, 0x5c6f82, 0x6b2a4a];
 
+/** So many of one look are drawn in full at once. */
+const CLOSE_CARS = 8;
+
 export class TrafficRenderer {
   private readonly meshes: THREE.InstancedMesh[][] = [];
   private readonly counts: number[][] = [];
@@ -20,12 +23,14 @@ export class TrafficRenderer {
   private readonly palette = PALETTE.map((c) => new THREE.Color(c));
   /** Cars nearer than this are drawn in full, metres. */
   private detail = 80;
+  /** And nearer than this with every edge the player's car has. */
+  private close = 0;
 
   constructor(scene: THREE.Scene, material: THREE.Material, readonly capacity: number, shadows: boolean) {
     for (const look of LOOKS) {
       const car = trafficCar(look);
-      const lods = [car.near, car.far].map((geometry) => {
-        const im = new THREE.InstancedMesh(geometry, material, capacity);
+      const lods = [car.near, car.far, ...(car.close ? [car.close] : [])].map((geometry, lod) => {
+        const im = new THREE.InstancedMesh(geometry, material, lod === 2 ? CLOSE_CARS : capacity);
         im.count = 0;
         im.visible = false;
         im.frustumCulled = false;
@@ -35,7 +40,7 @@ export class TrafficRenderer {
         return im;
       });
       this.meshes.push(lods);
-      this.counts.push([0, 0]);
+      this.counts.push([0, 0, 0]);
     }
     const blobMat = new THREE.MeshBasicMaterial({
       map: blobTexture(), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, fog: true,
@@ -61,21 +66,22 @@ export class TrafficRenderer {
 
   /** Shadow maps on: traffic casts real shadows too. */
   setShadows(shadows: boolean): void {
-    for (const lods of this.meshes) lods[0].castShadow = shadows; // the far ones are outside the shadow map
+    for (const lods of this.meshes) { lods[0].castShadow = shadows; if (lods[2]) lods[2].castShadow = shadows; } // the far ones are outside the shadow map
   }
 
-  setDetail(metres: number): void {
+  setDetail(metres: number, close = 0): void {
     this.detail = metres;
+    this.close = close;
   }
 
   begin(): void {
-    for (const c of this.counts) c[0] = c[1] = 0;
+    for (const c of this.counts) c[0] = c[1] = c[2] = 0;
     this.blobCount = 0;
   }
 
   /** Add one car (`id` decides its look). Position is the road-level origin of the model; yaw-only rotation for scheduled cars. `hit`: somebody ran into it, its rear is pushed in. */
   add(model: number, id: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion, distance: number, hit = false): void {
-    const lod = distance < this.detail ? 0 : 1, look = lookOf(model, id);
+    const look = lookOf(model, id), lod = distance < this.close && this.meshes[look].length > 2 && this.counts[look][2] < CLOSE_CARS ? 2 : distance < this.detail ? 0 : 1;
     const i = this.counts[look][lod];
     if (i >= this.capacity) return;
     this.counts[look][lod] = i + 1;
@@ -98,7 +104,7 @@ export class TrafficRenderer {
 
   end(): void {
     for (let mi = 0; mi < this.meshes.length; mi++) {
-      for (const lod of [0, 1]) {
+      for (let lod = 0; lod < this.meshes[mi].length; lod++) {
         const im = this.meshes[mi][lod];
         im.count = this.counts[mi][lod];
         im.visible = im.count > 0;

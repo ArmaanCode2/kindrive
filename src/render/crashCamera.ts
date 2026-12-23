@@ -14,11 +14,11 @@ export interface CrashSurroundings {
 /** Where a shot stands: round the body from the way it flies (0 ahead of it, looking back), height above it as an angle, distance, how fast it goes round, and how far it leans. */
 interface Shot { round: number; up: number; far: number; turn: number; lean: number }
 const SHOTS: readonly Shot[] = [
-  { round: 1.5, up: 0.2, far: 2.6, turn: -0.14, lean: 0.06 }, // beside it, low over the road
-  { round: 0.4, up: 0.26, far: 3.1, turn: 0.18, lean: -0.05 }, // ahead: it comes flying at you, the wreck behind
-  { round: 2.65, up: 0.3, far: 2.8, turn: -0.12, lean: 0.03 }, // close behind, along its way
-  { round: 2.2, up: 0.92, far: 2.7, turn: -0.35, lean: 0.12 }, // from above
-  { round: 2.8, up: 0.36, far: 2.8, turn: -0.95, lean: 0 }, // once round it
+  { round: 1.5, up: 0.2, far: 3.1, turn: -0.14, lean: 0.06 }, // beside it, low over the road
+  { round: 0.4, up: 0.26, far: 3.5, turn: 0.18, lean: -0.05 }, // ahead: it comes flying at you, the wreck behind
+  { round: 2.65, up: 0.3, far: 3.3, turn: -0.12, lean: 0.03 }, // close behind, along its way
+  { round: 2.2, up: 0.92, far: 3.2, turn: -0.35, lean: 0.12 }, // from above
+  { round: 2.8, up: 0.36, far: 3.3, turn: -0.95, lean: 0 }, // once round it
 ];
 export const CRASH_SHOTS = SHOTS.length;
 
@@ -36,7 +36,7 @@ const LOOSE = 0.3;
 /** From the driver's seat it first goes along through the windscreen, seconds. */
 const THROUGH = 0.32;
 /** Nearest to the body, height over the ground, metres. */
-const NEAREST = 1.1, OVER_GROUND = 0.34;
+const NEAREST = 1.7, OVER_GROUND = 0.34;
 /** For so long the body's own car is not in the way: it is still coming out of it. */
 const LEAVES_CAR = 0.7;
 /** Slower than this it has come to rest, m/s, after so many seconds. */
@@ -152,7 +152,7 @@ export class CrashCamera {
     if (this.around) {
       const cars = this.age > LEAVES_CAR, far = this.v.length(), free = this.around.clear(t, this.place, cars), want = free < 1 ? Math.max(0.12, free * 0.9) : 1;
       this.free = want < this.free ? want : this.free + (want - this.free) * (1 - Math.exp(-2 * dt));
-      if (free < 0.8 && k >= 1 && dt > 0) {
+      if (free < 0.85 && k >= 1 && dt > 0) {
         const left = this.view(0.55, cars, lookYaw, lookPitch), right = this.view(-0.55, cars, lookYaw, lookPitch);
         if (Math.max(left, right) > free) this.turned += (left > right ? 1 : -1) * GO_ROUND * dt;
       }

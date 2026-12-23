@@ -9,18 +9,20 @@ const FAR = 3000;
 /** A wheel's strip gets a new piece after this many metres, and is broken off when it jumps further than MAX_PIECE. */
 const PIECE = 0.45;
 const MAX_PIECE = 4;
-const HALF_WIDTH = 0.1;
+const HALF_WIDTH = 0.12;
 
 const VERTEX = /* glsl */`
 attribute float dark;
 uniform float fogNear, fogFar;
-varying float vDark;
+varying float vDark, vAcross;
 void main() {
+	vAcross = gl_VertexID % 2 == 0 ? 1.0 : -1.0;
 	vec4 mv = modelViewMatrix * vec4( position, 1.0 );
 	vDark = dark * ( 1.0 - smoothstep( fogNear, fogFar, -mv.z ) );
 	gl_Position = projectionMatrix * mv;
 }`;
-const FRAGMENT = 'varying float vDark; void main() { gl_FragColor = vec4( vec3( 0.0 ), vDark ); }';
+/** Soft at both edges, lighter between them, where a tyre presses less. */
+const FRAGMENT = 'varying float vDark, vAcross; void main() { float e = abs( vAcross ); gl_FragColor = vec4( vec3( 0.012 ), vDark * smoothstep( 1.0, 0.7, e ) * ( 0.7 + 0.3 * smoothstep( 0.0, 0.6, e ) ) ); }';
 
 export class SkidMarks {
   readonly mesh: THREE.Mesh;

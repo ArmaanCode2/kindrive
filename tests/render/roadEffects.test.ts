@@ -32,7 +32,7 @@ describe('SkidMarks', () => {
     expect(m.count).toBe(5);
     const a = corners(m, 0), b = corners(m, 1);
     expect(b.slice(0, 6)).toEqual(a.slice(6)); // the second starts where the first ends
-    expect(Math.abs(a[0] - a[3])).toBeCloseTo(0.2);
+    expect(Math.abs(a[0] - a[3])).toBeCloseTo(0.24);
     expect(a[2]).toBeCloseTo(0); expect(a[8]).toBeCloseTo(1); // numbers stay small: relative to the start of the run
   });
 

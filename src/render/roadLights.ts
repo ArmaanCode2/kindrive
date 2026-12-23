@@ -28,7 +28,7 @@ export class RoadLights {
     for (let z = Math.ceil((from - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2; z <= to; z += LAMP.spacing) {
       for (let side = -1; side <= 1; side += 2) {
         road.pointAt(z, side * LAMP.arm, this.pt);
-        this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 1.15, 6 * power, 4 * power, 2.2 * power, 0, 1, 1);
+        this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 0.82, 6 * power, 4 * power, 2.2 * power, 0, 1, 1);
       }
     }
   }

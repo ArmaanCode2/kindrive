@@ -49,10 +49,10 @@ export class RoadEffects {
       const w = wheels[i], slide = w.slide, track = slot * 4 + i;
       if (slide <= 0.02) { this.marks.mark(track, 0, 0, 0, 0); continue; }
       const p = this.p.set(w.x, w.y, w.z).applyQuaternion(rot).add(pos), z = p.z + this.originZ, y = this.road.elevation(z);
-      this.marks.mark(track, p.x, y + 0.02, z, Math.min(0.62, slide * 0.75) * (1 - 0.75 * this.wet));
+      this.marks.mark(track, p.x, y + 0.02, z, Math.min(0.5, slide * 0.6) * (1 - 0.75 * this.wet));
       const smoke = slide * slide * (1 - 0.9 * this.wet);
       if (smoke > 0.05 && Math.random() < SMOKE_RATE * smoke * this.dt) {
-        this.puffs.add(p.x, y + 0.15, p.z, vel.x * 0.25 + (Math.random() - 0.5) * 1.5, 0.9, vel.z * 0.25 + (Math.random() - 0.5) * 1.5, 1.1 + Math.random() * 0.7, 0.3, 1.5, 0.34 * smoke, 0.95);
+        this.puffs.add(p.x, y + 0.24, p.z, vel.x * 0.25 + (Math.random() - 0.5) * 1.5, 1.25, vel.z * 0.25 + (Math.random() - 0.5) * 1.5, 1.1 + Math.random() * 0.7, 0.26, 1.2, 0.34 * smoke, 0.95);
       }
     }
   }

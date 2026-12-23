@@ -11,7 +11,7 @@ type P3 = readonly [number, number, number];
 /** Middle of the steering wheel, its radius, and how far it leans back. */
 export const WHEEL = { at: [0.37, 0.158, 0.35] as P3, radius: 0.18, tilt: -0.42 };
 /** The wide display on the dash: middle, size, and how it stands. */
-export const DISPLAY = { at: [0.17, 0.318, 0.6] as P3, width: 0.78, height: 0.128, tilt: -0.22 };
+export const DISPLAY = { at: [0.19, 0.302, 0.6] as P3, width: 0.68, height: 0.1116, tilt: -0.22 };
 /** The mirror on the windscreen. */
 export const MIRROR_SIZE = { width: 0.25, height: 0.062 };
 /** The glass of the door mirrors, and how far it is turned to the driver. */
@@ -143,7 +143,7 @@ function build(id: HeroId): Cabin {
   // ---- seats: in full where the driver sees them.
   SEAT_HIP_POINTS.forEach(([x, y, z], i) => parts.push(heroSeat(id, i === 1 ? 0 : 1).clone().translate(x, y, z)));
   // ---- the mirror hangs from the top of the glass.
-  const mirror = new THREE.Vector3(0, high.y - 0.055, Math.min(0.46, high.z + 0.2));
+  const slope = (low.z - high.z) / Math.max(0.1, high.y - low.y), mirror = new THREE.Vector3(0, high.y - 0.055, Math.min(0.46, high.z + 0.02 * slope - 0.03)); // (behind the glass where that is lowest)
   parts.push(block(MIRROR_SIZE.width + 0.022, MIRROR_SIZE.height + 0.02, 0.034, [0, mirror.y, mirror.z + 0.018], MAT.black, 1, [-0.05, 0, 0], 0.3), solid(new THREE.CylinderGeometry(0.009, 0.013, 0.09, 12).rotateX(0.5).translate(0, mirror.y + 0.045, mirror.z + 0.045), MAT.trim));
 
   // ---- the door mirrors: a rounded housing on a short arm.
@@ -169,7 +169,14 @@ function build(id: HeroId): Cabin {
   screen.setAttribute('onGlass', new THREE.BufferAttribute(on, 2));
   const frame = heroShell(id).clone().translate(0, -ORIGIN, 0);
   frame.computeBoundingBox();
-  return { fixed: join(parts.map((g) => tint(g, colour))), frame, rim: steering.rim.clone(), strips: lit, screen, low, up, mirror, doorMirror, roof: new THREE.Vector4(high.y + 0.02, 0.6, -1.15, high.z) };
+  return { fixed: join(parts.map((g) => tint(g, colour))), frame, rim: satin(steering.rim.clone()), strips: lit, screen, low, up, mirror, doorMirror, roof: new THREE.Vector4(high.y + 0.02, 0.6, -1.15, high.z) };
+}
+
+/** The bright metal of the steering wheel, dark instead: it stands right before the eyes. */
+function satin(g: THREE.BufferGeometry): THREE.BufferGeometry {
+  const c = g.getAttribute('color');
+  for (let i = 0; i < c.count; i++) if (Math.min(c.getX(i), c.getY(i), c.getZ(i)) > 0.2) c.setXYZ(i, c.getX(i) * 0.12, c.getY(i) * 0.125, c.getZ(i) * 0.135);
+  return g;
 }
 
 const RED = new THREE.Color(UPHOLSTERY.sports);

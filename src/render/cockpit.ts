@@ -16,7 +16,7 @@ import { Windshield } from './windshield';
 import { CRACKS, WORLD } from './worldShading';
 
 /** Gloves, as on everybody (person.ts). */
-const GLOVE = 0x17181c;
+const GLOVE = 0x34363d;
 
 /** The broken windscreen seen from inside (glass.ts has the picture): bright lines, milky pieces, and a hole. */
 const CRACK_VERTEX = /* glsl */`
@@ -30,7 +30,7 @@ void main() {
 	float kdCrack = 0.0, kdBroken = 0.0, kdPiece = 0.0;
 	${CRACKS}
 	float kdMilk = kdBroken * ( 0.16 + 0.34 * fract( kdPiece * 17.3 ) );
-	gl_FragColor = vec4( uLight * mix( 0.62 + 0.3 * fract( kdPiece * 7.13 ), 1.15, kdCrack ), max( kdCrack * 0.92, kdMilk ) );
+	gl_FragColor = vec4( uLight * mix( 0.62 + 0.3 * fract( kdPiece * 7.13 ), 1.15, kdCrack ), max( kdCrack * ( vKdDamage.x > 1.5 ? 0.92 : 0.55 ), kdMilk ) );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 }`;
@@ -167,8 +167,8 @@ export class Cockpit {
     this.root.add(this.wheel);
 
     // ---- arms (follow the hands on the rim)
-    const sleeve = shaded(new THREE.CylinderGeometry(0.034, 0.05, 0.84, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.42), 0xffffff);
-    const cuff = shaded(new THREE.CylinderGeometry(0.037, 0.037, 0.045, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.83), 0x6a6a6e);
+    const sleeve = shaded(new THREE.CylinderGeometry(0.031, 0.04, 0.84, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.42), 0xffffff);
+    const cuff = shaded(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.83), 0x6a6a6e);
     const wrist = shaded(new THREE.CylinderGeometry(0.023, 0.028, 0.18, 16, 1).rotateX(Math.PI / 2).translate(0, 0, 0.91), GLOVE);
     this.armGeo = mergeShaded([sleeve, cuff, wrist]);
     this.sleeveEnd = sleeve.getAttribute('position').count + cuff.getAttribute('position').count;

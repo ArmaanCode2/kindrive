@@ -294,12 +294,12 @@ export class GhostWreckView {
 
   /**
    * A traffic car: its physics box centre and rotation (render coordinates), model, number (for its look) and palette index.
-   * False if it was not added (that model's slots are full this frame, or no such model).
+   * `hit`: its rear is pushed in. False if it was not added (that model's slots are full this frame, or no such model).
    */
-  addTraffic(model: number, id: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion): boolean {
+  addTraffic(model: number, id: number, colorIndex: number, pos: THREE.Vector3, rot: THREE.Quaternion, hit = true): boolean {
     if (model < 0 || model >= MODELS.length) return false;
     const n = this.palette.length;
-    return this.put(lookOf(model, id), pos, rot, this.dent(this.palette[((colorIndex % n) + n) % n], 0, 0.8));
+    return this.put(lookOf(model, id), pos, rot, this.dent(this.palette[((colorIndex % n) + n) % n], 0, hit ? 0.8 : 0));
   }
 
   /** A player's car, its front pushed in: its body origin and rotation (render coordinates), body colour. False if full. */

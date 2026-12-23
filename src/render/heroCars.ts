@@ -279,7 +279,15 @@ export function heroWreck(id: HeroId): THREE.BufferGeometry {
 }
 
 export interface HeroLamps { headX: number; headY: number; headZ: number; tailX: number; tailY: number; tailZ: number }
+/** Where the lines of light in a tail lamp are, seen from behind: the box round those of the left lamp. */
+function tailBox(id: HeroId): { lo: number[]; hi: number[] } {
+  return once(`tail ${id}`, () => {
+    const r = unpack(HERO_CARS[id].body[1]), lo = [9, 9, 9], hi = [-9, -9, -9];
+    for (let i = 0; i < r.m.length; i++) { if (r.m[i] !== MAT.led || r.p[i * 3] < 0.3 || r.p[i * 3 + 1] < 0.6) continue; for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], r.p[i * 3 + k]); hi[k] = Math.max(hi[k], r.p[i * 3 + k]); } }
+    return lo[0] < 9 ? { lo, hi } : HERO_CARS[id].lamps.tail;
+  });
+}
 export function heroLamps(id: HeroId, size?: { length: number; width: number; height: number }): HeroLamps {
-  const { head, tail } = HERO_CARS[id].lamps, kx = size ? size.width / 1.8 : 1, ky = size ? size.height : 1, kz = size ? size.length / 4.4 : 1, mid = (b: { lo: number[]; hi: number[] }, k: number) => (b.lo[k] + b.hi[k]) / 2;
+  const head = HERO_CARS[id].lamps.head, tail = tailBox(id), kx = size ? size.width / 1.8 : 1, ky = size ? size.height : 1, kz = size ? size.length / 4.4 : 1, mid = (b: { lo: number[]; hi: number[] }, k: number) => (b.lo[k] + b.hi[k]) / 2;
   return { headX: Math.max(0.52, mid(head, 0)) * kx, headY: mid(head, 1) * ky, headZ: head.hi[2] * kz, tailX: Math.max(0.55, mid(tail, 0)) * kx, tailY: mid(tail, 1) * ky, tailZ: tail.lo[2] * kz };
 }

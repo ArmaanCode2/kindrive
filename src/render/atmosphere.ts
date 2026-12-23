@@ -110,6 +110,9 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   out.sunPower = mix(a.power, b.power, t) * (1 - 0.94 * cover) * (1 - 0.75 * c.fog);
   // The sun is gone, and the moon not yet there, when the direction changes from one to the other.
   out.disc = (1 - smooth(0.35, 0.8, c.cloud)) * (1 - smooth(0.1, 0.6, c.fog)) * (e > -5 ? smooth(-4.9, -2.5, e) : smooth(-5.1, -7.5, e));
+  // At night the clouds hold the light of the lamps and towns below them: a storm sky is dark blue-grey, not black.
+  const night = smooth(-4, -10, e) * cover;
+  for (let k = 0; k < 3; k++) { const glow = k === 0 ? 0.02 : k === 1 ? 0.025 : 0.035; out.skyTop[k] += glow * 0.55 * night; out.skyLow[k] += glow * 1.25 * night; }
   out.ambient = mix(a.ambient, b.ambient, t) * (1 + 0.12 * cover) * dark;
   out.stars = smooth(-3, -12, e) * (1 - smooth(0.2, 0.7, c.cloud)) * (1 - c.fog);
 

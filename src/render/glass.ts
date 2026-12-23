@@ -82,14 +82,14 @@ export function drawCracks(seed: number, w: number, h: number): Uint8Array {
       let d = a - angle[i * far + ri]; d -= Math.floor(d / TAU) * TAU;
       if (d < da) { da = d; lo = i; }
       if (TAU - d < db) { db = TAU - d; hi = i; }
-      if (r < to[i]) few = Math.max(few, (1.75 - Math.min(d, TAU - d) * r / k) * (1 - 0.45 * (r / to[i])));
+      if (r < to[i]) few = Math.max(few, (1.3 - Math.min(d, TAU - d) * r / k) * (1 - 0.7 * (r / to[i])));
     }
     if (lo < 0) { lo = hi = 0; da = db = 1; }
     const across = da / Math.max(1e-4, da + db), near = Math.min(da, db) * r;
     let ring = 0, edge = 99;
     for (let j = 0; j < rings.length; j++) { const n = lo * (rings.length + 1) + j, at = rings[j] * (off[n] + lean[n] * (across - 0.5)); if (!gone[n]) edge = Math.min(edge, Math.abs(r - at)); if (r > at && !gone[n]) ring = j + 1; }
     const n = lo * (rings.length + 1) + ring, inner = ring ? rings[ring - 1] : 0, line = Math.max(1.7 - near / k, 1.55 - edge / k);
-    if (r < 60 * k) few = Math.max(few, 1.4 - edge / k);
+    if (r < 46 * k) few = Math.max(few, 1.1 - edge / k);
     if (r < 9 * k) few = 1;
     out[o] = 255 * Math.min(1, Math.max(0, few));
     out[o + 1] = 255 * Math.min(1, Math.max(0, line));

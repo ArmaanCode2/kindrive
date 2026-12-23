@@ -44,10 +44,11 @@ export function plantAt(seed: number, z0: number, chunk: number, i: number, plac
     return lot < 0.75 && put(h(5) < 0.7 ? PINE : LEAFY, 22 + 150 * u * u, 0.8 + 0.7 * h(7));
   }
   if (kind === CANYON) {
-    if (lot < 0.34) { tint(0.92, 0.5, 0.31); return put(BOULDER, CLEAR + 0.4 + 7 * u * u, 0.45 + 2.1 * h(7) * h(6)); }
-    if (lot < 0.5) return put(CACTUS, CLEAR + 0.2 + 4.2 * u, 0.7 + 0.6 * h(7));
+    if (lot < 0.34) { tint(0.92, 0.5, 0.31); return put(BOULDER, CLEAR + 0.4 + 3.4 * u * u, 0.45 + 2.1 * h(7) * h(6)); }
+    if (lot < 0.5) { tint(0.95, 1, 0.8); return put(CACTUS, CLEAR + 0.2 + 3.6 * u, 0.55 + 0.8 * h(7) * h(7)); }
     if (lot < 0.66) { tint(1.5, 1.05, 0.75); return put(BUSH, CLEAR + 4.5 * u, 0.4 + 0.5 * h(7)); }
-    return lot < 0.8 && put(PINE, 28 + 160 * u, 0.6 + 0.6 * h(7));
+    tint(1.35, 1.05, 0.7);
+    return lot < 0.8 && put(BUSH, 30 + 150 * u, 0.7 + 0.9 * h(7)); // dry scrub up on the rim
   }
   if (kind === TOWN) {
     // Trees in a row along the road; little else.

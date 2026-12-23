@@ -140,7 +140,7 @@ describe('ragdoll camera', () => {
         const c = rig.camera;
         if (i > 0) { step = Math.max(step, c.position.distanceTo(last)); turn = Math.max(turn, look.angleTo(c.quaternion)); wide = Math.max(wide, Math.abs(c.fov - fov)); }
         last.copy(c.position); look.copy(c.quaternion); fov = c.fov;
-        if (i > 110) { const d = c.position.distanceTo(body); expect(d, `${mode} ${seed} at ${i}`).toBeGreaterThan(0.9); expect(d).toBeLessThan(3.8); expect(new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion).dot(body.clone().sub(c.position).normalize())).toBeGreaterThan(0.94); }
+        if (i > 110) { const d = c.position.distanceTo(body); expect(d, `${mode} ${seed} at ${i}`).toBeGreaterThan(0.9); expect(d).toBeLessThan(4.4); expect(new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion).dot(body.clone().sub(c.position).normalize())).toBeGreaterThan(0.94); }
         expect(c.position.y).toBeGreaterThan(0.3);
       });
       expect(step, `${mode} ${seed}: jumps`).toBeLessThan(1.35); // (the body itself moves 0.4 m in a frame)

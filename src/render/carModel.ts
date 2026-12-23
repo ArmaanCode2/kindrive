@@ -41,15 +41,15 @@ export function lookOf(model: number, id: number): number {
 /** What lights and spray need to know about a car. */
 export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number } }
 
-export interface TrafficCarMesh extends DrawnCar { near: THREE.BufferGeometry; far: THREE.BufferGeometry }
+export interface TrafficCarMesh extends DrawnCar { near: THREE.BufferGeometry; far: THREE.BufferGeometry; /** For the few right beside you; not every car has it. */ close?: THREE.BufferGeometry }
 const traffic = new Map<Look, TrafficCarMesh>();
 export function trafficCar(look: Look): TrafficCarMesh {
   let c = traffic.get(look);
   if (!c) {
     const { length, width, hero, height = 1, own } = SHAPES[look], both = <T>(make: (far: boolean) => T) => ({ near: make(false), far: make(true) });
     if (hero) {
-      const size = { length, width, height }, made = both((far) => heroWhole(hero, far ? 3 : 2, size));
-      if (look === 'taxi') { made.near.computeBoundingBox(); const roof = made.near.boundingBox!.max.y; Object.assign(made, both((far) => asTaxi(far ? made.far : made.near, roof, width, far))); }
+      const size = { length, width, height }, made: { near: THREE.BufferGeometry; far: THREE.BufferGeometry; close?: THREE.BufferGeometry } = { ...both((far) => heroWhole(hero, far ? 3 : 2, size)), close: heroWhole(hero, 1, size) };
+      if (look === 'taxi') { made.near.computeBoundingBox(); const roof = made.near.boundingBox!.max.y; Object.assign(made, both((far) => asTaxi(far ? made.far : made.near, roof, width, far)), { close: asTaxi(made.close!, roof, width, false) }); }
       c = { length, width, lamps: heroLamps(hero, size), ...made };
     } else {
       const { near, far } = both((f) => vehicle(own!, f));

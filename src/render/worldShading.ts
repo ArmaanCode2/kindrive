@@ -316,7 +316,7 @@ const FRAGMENT_COLOR = /* glsl */`
 		vec2 kdMask = smoothstep( kdLo - kdBlur, kdLo + kdBlur, kdAt ) * smoothstep( kdHi + kdBlur, kdHi - kdBlur, kdAt );
 		kdPane = kdMask.x * kdMask.y * smoothstep( 1.2, 0.35, max( kdBlur.x, kdBlur.y ) ) + 0.35 * smoothstep( 0.35, 1.2, max( kdBlur.x, kdBlur.y ) );
 		float kdDice = fract( sin( dot( kdId + floor( vKdHouse * 91.0 ) + ( abs( vKdFace.x ) > 0.5 ? vKdFace.x : 2.0 + vKdFace.z ) * 17.0, vec2( 12.99, 78.23 ) ) ) * 437.58 );
-		float kdOn = kdShop ? step( 0.25, kdDice ) : step( 0.52, kdDice );
+		float kdOn = kdShop ? step( 0.3, kdDice ) : step( 0.66, kdDice );
 		vec3 kdLamp = mix( vec3( 1.0, 0.68, 0.34 ), vec3( 0.75, 0.88, 1.0 ), step( 0.86, fract( kdDice * 13.7 ) ) );
 		if ( kdShop ) kdLamp = mix( kdLamp, 0.55 + 0.45 * cos( 6.28 * ( fract( kdDice * 5.1 ) + vec3( 0.0, 0.33, 0.67 ) ) ), 0.35 );
 		kdLit = kdLamp * ( kdPane * kdOn * ( kdShop ? 1.5 : 0.95 ) * ( 0.45 + 0.55 * fract( kdDice * 31.0 ) ) );
@@ -328,7 +328,9 @@ const FRAGMENT_COLOR = /* glsl */`
 		float kdLedge = ( smoothstep( 0.02, 0.05, kdAt.y ) - smoothstep( 0.1, 0.13, kdAt.y ) ) * kdNear;
 		vec3 kdWall = diffuseColor.rgb * ( 0.92 + 0.22 * kdLedge ) * ( 0.94 + 0.12 * texture2D( kdNoise, vec2( kdSide, kdUpWall ) * 0.11 ).r );
 		if ( kdShop ) kdWall = mix( kdWall, ( 0.3 + 0.3 * cos( 6.28 * ( kdDice * 3.0 + vec3( 0.0, 0.33, 0.67 ) ) ) ) * ( 0.6 + 0.4 * step( 0.5, fract( kdSide * 1.6 ) ) ), smoothstep( 0.8, 0.82, kdAt.y ) * smoothstep( 0.99, 0.97, kdAt.y ) );
-		diffuseColor.rgb = mix( kdWall, mix( vec3( 0.035, 0.045, 0.055 ), vec3( 0.42, 0.4, 0.36 ), kdBlind * 0.8 ), kdPane );
+		// Behind a shop window: a dark room with shelves of coloured things.
+		vec3 kdRoom = kdShop ? vec3( 0.03, 0.035, 0.04 ) + ( 0.12 + 0.12 * cos( 6.28 * ( fract( floor( kdSide * 2.3 ) * 0.37 + kdDice ) + vec3( 0.0, 0.33, 0.67 ) ) ) ) * step( 0.35, fract( kdUpWall * 1.7 ) ) * smoothstep( 0.75, 0.6, kdGlass.y ) * kdNear : vec3( 0.035, 0.045, 0.055 );
+		diffuseColor.rgb = mix( kdWall, mix( kdRoom, vec3( 0.42, 0.4, 0.36 ), kdBlind * 0.8 ), kdPane );
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.2, 0.21 ), kdFrame );
 		kdPane *= 1.0 - max( kdFrame, kdBlind * 0.85 );
 	} else diffuseColor.rgb *= 0.55;
@@ -369,7 +371,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 	if ( kdWet > 0.0 ) {
 		float far = length( cameraPosition - vKdWorld );
 		vec4 kdRip = texture2D( kdNoise, vKdLane * ${G.ripples} + vec2( kdTime * 0.31, -kdTime * 0.27 ) ) + texture2D( kdNoise, vKdLane * ${G.ripplesToo} - vec2( kdTime * 0.21, kdTime * 0.33 ) ) - 1.0;
-		vec2 kdWave = kdRip.gb * ( 0.012 + 0.03 * kdRain * kdPuddle ) * smoothstep( 90.0, 5.0, far ) + ( kdSoft.ga - 0.5 ) * 0.02 * ( 1.0 - kdPuddle );
+		vec2 kdWave = kdRip.gb * ( 0.006 + 0.022 * kdRain * kdPuddle ) * smoothstep( 60.0, 4.0, far ) + ( kdSoft.ga - 0.5 ) * 0.008 * ( 1.0 - kdPuddle );
 		vec3 kdNw = normalize( vec3( kdWave.x, 1.0, kdWave.y ) + kdN * 0.0001 );
 		vec3 kdR = reflect( -kdV, kdNw );
 		kdR.y = abs( kdR.y );
@@ -382,7 +384,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 			vec2 kdUv = kdM.xy / kdM.w * 0.5 + 0.5 + kdWave * vec2( 0.8, 0.6 );
 			float kdLong = mix( 0.05, 0.014, kdPuddle ) * ( 0.7 + 0.6 * kdSoft.a );
 			vec3 kdPic = texture2D( kdMirror, kdUv ).rgb * 0.34 + ( texture2D( kdMirror, kdUv + vec2( 0.0, kdLong ) ).rgb + texture2D( kdMirror, kdUv - vec2( 0.0, kdLong ) ).rgb ) * 0.22
-				+ ( texture2D( kdMirror, kdUv + vec2( 0.002, kdLong * 2.1 ) ).rgb + texture2D( kdMirror, kdUv - vec2( 0.002, kdLong * 2.1 ) ).rgb ) * 0.11;
+				+ ( texture2D( kdMirror, kdUv + vec2( 0.004, kdLong * 2.1 ) ).rgb + texture2D( kdMirror, kdUv - vec2( 0.004, kdLong * 2.1 ) ).rgb ) * 0.11;
 			vec2 kdRim = smoothstep( vec2( 0.0 ), vec2( 0.04 ), kdUv ) * smoothstep( vec2( 1.0 ), vec2( 0.96 ), kdUv );
 			kdSeen = mix( kdSeen, kdPic, kdRim.x * kdRim.y );
 		}
