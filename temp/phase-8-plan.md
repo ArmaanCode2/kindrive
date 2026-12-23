@@ -1,6 +1,6 @@
 # Phase 8: sound, and safe to share with everybody
 
-Prepared and built 2026-12-23, not live yet. It replaces the P8 part of `temp/kindrive-plan.md` where the two differ.
+Prepared, built and live 2026-12-23. It replaces the P8 part of `temp/kindrive-plan.md` where the two differ.
 
 ## What was built, and where it differs from this plan
 | Plan | Built | Why |

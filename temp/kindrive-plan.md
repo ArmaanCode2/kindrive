@@ -789,7 +789,7 @@ CPU at most 5 ms everywhere. First download at most 20 MB. No stutter when the w
 
 ### P8: Sound, launch and opening to strangers (4-6 weeks)
 
-**Status (2026-12-23):** built, not live. What was built and what is still open: `temp/phase-8-plan.md`.
+**Status (2026-12-23):** built and live. What was built and what is still open: `temp/phase-8-plan.md`.
 **Prepared 2026-12-23: `temp/phase-8-plan.md` replaces this part where the two differ,** and corrects the player numbers of section 6.2: a driver costs about 920 requests an hour, not 33.
 
 **Scope:**
