@@ -198,7 +198,7 @@ To show a picture beside your room links in chats, put your address into `.env.p
 
 Each production build gets its own version id (the git commit), so players on an old version are told to reload. Deploy when nobody is playing, because open rooms restart on the new code.
 
-On the free plan, going over a daily limit does not cost money. Extra requests fail until the limits reset at 00:00 UTC. When a room has to send every car position through the server, 20 times a second per player, the free daily quota covers roughly 3.5 hours of one full 8-player room. When all players are connected directly, each driver only sends the server 5 positions a second, which stretches the quota to roughly 13 hours. Both numbers are calculated from the published limits, not load-tested.
+On the free plan, going over a daily limit does not cost money. Extra requests fail until the limits reset at 00:00 UTC. When a room has to send every car position through the server, 20 times a second per player, and head turns 10 times a second, the free daily quota covers roughly 2.3 hours of one full 8-player room. When all players are connected directly, each driver only sends the server 5 positions a second, which stretches the quota to roughly 13 hours. Both numbers are calculated from the published limits, not load-tested.
 
 ## How it works
 
