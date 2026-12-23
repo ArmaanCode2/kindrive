@@ -1,0 +1,45 @@
+// Two players in Brave whose cars bump: Ben is put behind (or beside) Ann, a little faster; both pages film and note every frame. BASE= node temp/tools/bump.mjs [F=4] [side]
+import { pathToFileURL } from 'node:url';
+import { mkdirSync } from 'node:fs';
+const local = process.env.LOCALAPPDATA, out = 'temp/tools/out/p8', base = process.env.BASE ?? 'http://127.0.0.1:5173', m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m; mkdirSync(out, { recursive: true });
+const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion,WebRtcHideLocalIpsWithMdns', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+const errors = []; let bad = 0; const ok = (n, y, x = '') => { if (!y) bad++; console.log(`${y ? 'ok  ' : 'BAD '} ${n}: ${x}`); };
+const page = async (who) => { const p = await (await browser.newContext({ viewport: { width: 960, height: 540 } })).newPage(); p.on('pageerror', (e) => errors.push(`${who}: ${e.message}`)); p.on('console', (e) => { if (e.type() === 'error' || /THREE/.test(e.text())) errors.push(`${who}: ${e.text().slice(0, 200)}`); }); return p; };
+const at = (p, ms) => p.waitForFunction((ms) => __app.currentSession.runMs() > ms, ms, { timeout: 90000 });
+/** Every frame for `s` seconds: run time, own speed and place along and beside the road, where the friend is drawn, its stand-in; and `n` small pictures. */
+const film = (p, s, n) => p.evaluate(async ([s, n]) => {
+  const g = __game, r = g.sim.road, rows = [], shots = [], small = document.createElement('canvas'); small.width = 480; small.height = 270; const c = small.getContext('2d'), frame = g.frame.bind(g), t0 = performance.now();
+  await new Promise((ok) => { g.frame = (t) => { frame(t); const now = performance.now() - t0, b = g.sim.car.body, v = b.linvel(), q = g.pos, z = q.z + g.originZ, f = g.session.remotes.find((x) => x.visible), d = f?.pose, st = g.sim.bumps?.friends?.find((x) => x.mode !== 'off');
+    rows.push([Math.round(__app.currentSession.runMs()), Math.hypot(v.x, v.z), z, r.offsetAt(q.x, z), d ? d.pz : NaN, d ? r.offsetAt(d.px, d.pz) : NaN, st?.mode ?? 'off', !!g.sim.snapshot.crash]);
+    if (shots.length < n && now >= shots.length * (s * 1000 / n)) { c.drawImage(g.renderer.domElement, 0, 0, 480, 270); shots.push([Math.round(now), small.toDataURL('image/jpeg', 0.85)]); }
+    if (now > s * 1000) { g.frame = frame; ok(0); } }; });
+  return { rows, shots };
+}, [s, n]);
+try {
+  const [ann, ben] = await Promise.all(['Ann', 'Ben'].map(page)), q = '?tier=mid&sky=clear-day';
+  await ann.goto(`${base}/${q}`); await ann.getByPlaceholder('What friends call you').fill('Ann', { timeout: 40000 }); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//);
+  await ben.goto(ann.url() + q); await ben.locator('[data-act=join]:visible').waitFor({ timeout: 40000 }); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click(); await ben.locator('[data-act=ready]').waitFor({ timeout: 20000 });
+  ok('off by default', !(await ann.locator('[data-act=bumping]').isChecked())); await ann.locator('[data-act=bumping]').check(); await ben.waitForFunction(() => document.querySelector('[data-act=bumping]')?.checked, null, { timeout: 8000 });
+  ok('the other sees it and cannot change it', await ben.locator('[data-act=bumping]').isDisabled()); await ann.screenshot({ path: `${out}/bump-lobby.jpg`, type: 'jpeg', quality: 88 }); await ben.screenshot({ path: `${out}/bump-lobby2.jpg`, type: 'jpeg', quality: 88 });
+  await ann.waitForTimeout(2500); for (const p of [ann, ben]) await p.locator('[data-act=ready]').click(); await Promise.all([ann, ben].map((p) => at(p, 200)));
+  await Promise.all([ann.keyboard.down('w'), ben.keyboard.down('w')]); await at(ann, 6500);
+  const strips = [];
+  for (const [name, F, back, side] of JSON.parse(process.env.CASES ?? '[["rear 4",4,8,0],["rear 12",12,9,0],["rear 26",26,14,0]]')) {
+    // Both in the middle lane, straight along it, the wheel turned with the road from here on (nobody steers otherwise).
+    for (const [p, back0] of [[ann, 0], [ben, 25]]) await p.evaluate(([back0]) => { const g = __game, s = g.sim, r = s.road, z = s.car.body.translation().z + g.originZ - back0 * 0, t = r.tangent(z), a = r.pointAt(z, -7.05), h = Math.atan2(t.x, t.z), v = 40; g.runHost.restoreCar({ ...s.snapshot, px: a.x, py: r.elevation(z) + 0.6, pz: a.z, qx: 0, qy: Math.sin(h / 2), qz: 0, qw: Math.cos(h / 2), vx: t.x * v, vy: 0, vz: t.z * v, wx: 0, wy: 0, wz: 0 });
+      if (!g.__hold) { g.__hold = true; const step = s.step.bind(s); s.step = (input) => { const c = s.car.body.translation(), q = s.car.body.rotation(), zz = c.z + s.physics.originZ, to = r.pointAt(zz + 22, -7.05), h = Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y)); let e = Math.atan2(to.x - c.x, to.z - zz) - h; if (e > Math.PI) e -= 2 * Math.PI; if (e < -Math.PI) e += 2 * Math.PI; step({ ...input, steer: Math.max(-1, Math.min(1, e * 3)), analog: true }); }; } }, [back0]);
+    await ann.waitForTimeout(250); const both = Promise.all([film(ann, 2.4, 6), film(ben, 2.4, 6)]);
+    await ben.evaluate(([F, back, side]) => { const g = __game, p = g.session.remotes.find((r) => r.visible).pose, r = g.sim.road, up = p.py - r.elevation(p.pz), a = r.pointAt(p.pz - back, r.offsetAt(p.px, p.pz) + side), t = r.tangent(a.z), v = -2.2 * (side ? 1 : 0); g.runHost.restoreCar({ ...p, px: a.x, py: r.elevation(a.z) + up, pz: a.z, vx: p.vx + t.x * F + v * t.z, vz: p.vz + t.z * F - v * t.x, wx: 0, wy: 0, wz: 0 }); }, [F, back, side]);
+    const [A, B] = await both; strips.push([name, A.shots, B.shots]);
+    // Where each is drawn on the other's page against where it was on its own at that run time.
+    const place = (rows, t) => { let i = rows.findIndex((x) => x[0] >= t); if (i < 1) return null; const a = rows[i - 1], b = rows[i], k = (t - a[0]) / Math.max(1, b[0] - a[0]); return a[2] + (b[2] - a[2]) * k; };
+    const off = (seen, own) => Math.max(0, ...seen.map((x) => { const y = place(own, x[0]); return y === null || Number.isNaN(x[4]) ? 0 : Math.abs(x[4] - y); }));
+    const jump = (rows) => { let most = 0; for (let i = 14; i < rows.length; i++) { const g = (k) => rows[k][4] - rows[k][2]; most = Math.max(most, Math.abs(g(i) - 2 * g(i - 1) + g(i - 2))); } return most; }; // (how unevenly the gap between the two drawn cars changes from frame to frame)
+    const gap = (rows) => Math.min(...rows.filter((x) => Math.abs(x[3] - x[5]) < 1.6).map((x) => Math.abs(x[4] - x[2]))), modes = (rows) => [...new Set(rows.map((x) => x[6]))].join(','), ends = (rows) => `${rows[8][1].toFixed(1)} -> ${rows.at(-1)[1].toFixed(1)} m/s (least ${Math.min(...rows.map((x) => x[1])).toFixed(1)}, most ${Math.max(...rows.map((x) => x[1])).toFixed(1)})`;
+    console.log(`${name}\n  Ann ${ends(A.rows)}, stand-in ${modes(A.rows)}, closest ${gap(A.rows).toFixed(2)} m, jump ${jump(A.rows).toFixed(2)}, crash ${A.rows.at(-1)[7]}, ${A.rows.length} frames\n  Ben ${ends(B.rows)}, stand-in ${modes(B.rows)}, closest ${gap(B.rows).toFixed(2)} m, jump ${jump(B.rows).toFixed(2)}, crash ${B.rows.at(-1)[7]}\n  drawn off: Ben on Ann's page ${off(A.rows.slice(40), B.rows.slice(40)).toFixed(2)} m, Ann on Ben's ${off(B.rows.slice(40), A.rows).toFixed(2)} m`);
+    if (process.env.ROWS) for (const [who, rows, own] of [['Ann', A.rows, B.rows], ['Ben', B.rows, A.rows]]) { const i = rows.findIndex((x) => x[6] === 'free'); console.log(`  ${who}: run ms, own m/s, gap along, gap beside, friend drawn off its real place, stand-in`); for (const x of rows.slice(Math.max(0, i - 24), i + 60).filter((_, k) => k % 4 === 0)) { const y = place(own, x[0]); console.log(`   ${x[0]} ${x[1].toFixed(2)} ${(x[4] - x[2]).toFixed(2)} ${(x[5] - x[3]).toFixed(2)} ${y === null ? '-' : (x[4] - y).toFixed(2)} ${x[6]}`); } }
+    if (A.rows.at(-1)[7] || B.rows.at(-1)[7]) break; await ann.waitForTimeout(1200);
+  }
+  const sheet = await ann.context().newPage(); await sheet.setViewportSize({ width: 1950, height: 200 });
+  await sheet.setContent(`<body style="margin:2px;background:#111;color:#eee;font:13px sans-serif">${strips.map(([n, a, b]) => [['Ann', a], ['Ben', b]].map(([who, s]) => `<div>${n}, ${who}</div><div style="display:grid;grid-template-columns:repeat(6,320px);gap:3px">${s.map(([t, d]) => `<img src="${d}" style="width:320px">`).join('')}</div>`).join('')).join('')}</body>`); await sheet.screenshot({ path: `${out}/bump-film.jpg`, type: 'jpeg', quality: 86, fullPage: true });
+} catch (e) { bad++; console.log('ERROR', String(e?.stack ?? e).slice(0, 700)); } finally { console.log(errors.length ? [...new Set(errors)].slice(0, 6).join('\n') : 'no errors', bad ? `${bad} BAD` : 'all ok'); await browser.close(); }
