@@ -24,6 +24,8 @@ export class SoundFrame {
   inside = false;
   /** The listener: place, the way to the right (x, z), and how it moves. */
   x = 0; y = 0; z = 0; rightX = 1; rightZ = 0; vx = 0; vz = 0;
+  /** Whose car it is: our own (-1), or the slot of the one we ride in or watch. */
+  seat = -1;
   /** The car we drive or ride in. `engine` false: it does not run (a wreck, or there is none). */
   engine = false; car: CarId = 'hatchback'; rpm = 900; gas = 0; gear = 1;
   speed = 0; slide = 0; airborne = false; scrape = 0;
@@ -68,8 +70,8 @@ export function assignVoices(cars: readonly HeardCar[], ids: Int32Array, order: 
   }
 }
 
-/** A voice that changes to another car first goes quiet for this long, s, and stays so for this many frames: cut at full volume it would click. */
-const CUT = 0.05, CUT_FRAMES = 4;
+/** A voice that changes to another car first goes quiet for this long, s: cut at full volume it would click. */
+const CUT = 0.05;
 
 /** A control of the sound card that is only touched when its value has changed enough to be heard. */
 class Dial {
@@ -97,27 +99,31 @@ class Loop {
   private source: AudioBufferSourceNode | null = null;
   /** In the mix; a loop that has been silent for a while is taken out of it and costs nothing. */
   private inMix = false; private idle = 0;
-  private hold = 0;
+  /** Quiet until then (sound card's time), and the sound before this one ends then. */
+  private quietUntil = 0; private endsAt = 0;
   constructor(private readonly ctx: BaseAudioContext, to: AudioNode, sided = false, private readonly soft = 0.06) {
     this.out = ctx.createGain(); this.out.gain.value = 0;
     this.gain = new Dial(ctx, this.out.gain, soft, 0.002);
     if (sided && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); this.side = new Dial(ctx, p.pan, 0.08, 0.02); this.out.connect(p); p.connect(to); } else this.out.connect(to);
   }
   play(buffer: AudioBuffer): void {
-    const old = this.source, later = old && this.inMix ? CUT : 0;
-    if (old) { if (later) { this.gain.cut(); this.hold = CUT_FRAMES; old.onended = () => old.disconnect(); } else old.disconnect(); old.stop(this.ctx.currentTime + later); }
+    const old = this.source, now = this.ctx.currentTime;
+    if (old) { if (this.inMix) { this.hush(); this.endsAt = this.quietUntil; old.onended = () => old.disconnect(); old.stop(this.endsAt); } else { old.stop(); old.disconnect(); } }
     const s = this.source = this.ctx.createBufferSource();
-    s.buffer = buffer; s.loop = true; this.inMix = false; s.start(this.ctx.currentTime + later, Math.random() * buffer.duration);
+    s.buffer = buffer; s.loop = true; this.inMix = false; s.start(Math.max(now, this.endsAt), Math.random() * buffer.duration);
     this.rate = new Dial(this.ctx, s.playbackRate, this.soft, 0.0015);
   }
   /** `fresh`: this is another car now, so out of silence. */
   volume(k: number, fresh = false): void {
     if (k > 0.002) { this.idle = 0; if (!this.inMix && this.source) { this.source.connect(this.out); this.inMix = true; } } else if (this.inMix && ++this.idle > 60) { this.source!.disconnect(); this.inMix = false; }
-    if (fresh) { this.gain.cut(); this.hold = CUT_FRAMES; }
-    if (this.hold > 0) this.hold--; else this.gain.to(k > 0.002 ? k : 0);
+    if (fresh) this.hush();
+    if (!this.hushed) this.gain.to(k > 0.002 ? k : 0);
   }
-  pitch(rate: number): void { this.rate?.to(rate); }
-  pan(side: number): void { this.side?.to(side); }
+  // (Pitch and side of the other car come after the silence as well.)
+  pitch(rate: number): void { if (!this.hushed) this.rate?.to(rate); }
+  pan(side: number): void { if (!this.hushed) this.side?.to(side); }
+  private get hushed(): boolean { return this.ctx.currentTime < this.quietUntil; }
+  private hush(): void { this.gain.cut(); this.quietUntil = this.ctx.currentTime + CUT; }
 }
 
 /** The loops of one engine; `count`: how many of the 2 x BANDS are there. */
@@ -132,8 +138,8 @@ class EngineVoice {
     this.gas = Array.from({ length: BANDS }, () => new Loop(ctx, to, sided, 0.03));
     this.off = whole ? Array.from({ length: BANDS }, () => new Loop(ctx, to, sided, 0.03)) : [];
   }
-  /** Loudness `k`; `bend`: pitch of something that moves; `side` -1..1. */
-  set(sounds: EngineSounds | undefined, car: CarId, rpm: number, gas: number, k: number, bend = 1, side = 0): void {
+  /** Loudness `k`; `bend`: pitch of something that moves; `side` -1..1; `fresh`: another car than a moment ago. */
+  set(sounds: EngineSounds | undefined, car: CarId, rpm: number, gas: number, k: number, bend = 1, side = 0, fresh = false): void {
     if (!sounds || sounds.count < BANDS * 2) { this.silent(); return; }
     if (car !== this.car) {
       this.car = car;
@@ -143,8 +149,8 @@ class EngineVoice {
     const loud = k * engineGain(car, rpm, gas), open = this.off.length ? Math.sqrt(Math.min(1, Math.max(0, gas))) : 1, shut = Math.sqrt(1 - Math.min(1, Math.max(0, gas)));
     for (let i = 0; i < BANDS; i++) {
       const rate = loopRate(rpm, sounds.made[i]) * bend, s = this.share[i] * loud;
-      this.gas[i].volume(s * open); this.gas[i].pitch(rate); this.gas[i].pan(side);
-      if (this.off.length) { this.off[i].volume(s * shut); this.off[i].pitch(rate); }
+      this.gas[i].volume(s * open, fresh); this.gas[i].pitch(rate); this.gas[i].pan(side);
+      if (this.off.length) { this.off[i].volume(s * shut, fresh); this.off[i].pitch(rate); }
     }
   }
   silent(): void { for (let i = 0; i < BANDS; i++) { this.gas[i].volume(0); this.off[i]?.volume(0); } }
@@ -208,7 +214,7 @@ export class SoundSystem {
   private readonly engines = new Map<CarId, EngineSounds>();
   private readonly asked = new Set<CarId>();
   private volumes: Volumes = { master: 1, engine: 0.8, effects: 0.8, ui: 0.6 };
-  private lastGear = 1; private lastGas = 0; private airTime = 0; private lit = false; private flashed = Number.NaN; private flashAge = 10; private pops = 0;
+  private lastGear = 1; private lastGas = 0; private airTime = 0; private lit = false; private flashed = Number.NaN; private pops = 0; private lastSeat = -1;
   private readonly trafficIds = new Int32Array(NEAR_TRAFFIC).fill(-1); private readonly trafficOrder = new Int8Array(NEAR_TRAFFIC);
   private readonly friendIds = new Int32Array(NEAR_FRIENDS).fill(-1); private readonly friendOrder = new Int8Array(NEAR_FRIENDS);
 
@@ -241,16 +247,23 @@ export class SoundSystem {
         this.mixer = new Mixer(this.ctx);
         this.setVolumes(this.volumes);
         this.worker = this.makeWorker();
-        this.worker.onmessage = ({ data }: MessageEvent<SoundMade>) => this.take(data);
-        this.worker.onerror = () => {}; // no worker in this browser: the game stays silent
+        this.worker.onmessage = ({ data }: MessageEvent<SoundMade>) => { try { this.take(data); } catch { this.giveUp(); } };
+        this.worker.onerror = () => { this.worker?.terminate(); this.worker = null; }; // no worker in this browser: the game stays silent
         // What is needed first: the click that woke us, then the engine, then the rest.
         this.ask({ sounds: SOUNDS.slice(0, UI_SOUNDS) }); this.wantEngine(this.frame.car); this.ask({ sounds: SOUNDS.slice(UI_SOUNDS) });
       }
-      if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume().catch(() => {});
+      // ("interrupted" on Apple's browsers: a call, or another app that plays)
+      if (this.ctx.state !== 'running' && this.ctx.state !== 'closed' && !document.hidden) void this.ctx.resume().catch(() => {});
     } catch {
       this.giveUp();
     }
   }
+
+  /** For good: the picture has stopped, and nothing would turn the loops down any more. */
+  stop(): void { this.giveUp(); }
+
+  /** Another run begins: nothing of the last one is heard (a landing, the gas let go). */
+  newRun(): void { this.airTime = this.lastGas = 0; }
 
   /** No sound in this browser: not tried again with every key. */
   private giveUp(): void {
@@ -343,6 +356,7 @@ export class SoundSystem {
     const v = Math.abs(f.speed), fast = Math.min(1, v / 65), l = m.loops, soak = 1 - 0.75 * f.wet;
 
     // ---- our car
+    if (f.seat !== this.lastSeat) { this.lastSeat = f.seat; this.lastGear = f.gear; this.newRun(); }
     this.wantEngine(f.car);
     if (f.engine) m.own.set(this.engines.get(f.car), f.car, f.rpm, f.gas, f.inside ? 0.62 : 0.55); else m.own.silent();
     if (f.engine && f.gear !== this.lastGear && v > 2) this.play('knock', 'engine', f.inside ? 0.3 : 0.16);
@@ -367,9 +381,8 @@ export class SoundSystem {
 
     // ---- weather
     l.rain.volume(f.rain * (f.inside ? 0.16 : 0.42)); l.roof.volume(f.inside ? 0.45 * f.rain : 0); l.roof.pitch(0.95 + 0.1 * fast);
-    this.flashAge += dt;
-    if (f.flash > 0.25 && (f.strike !== this.flashed || this.flashAge > 1.5)) {
-      this.flashed = f.strike; this.flashAge = 0;
+    if (f.flash > 0.25 && f.strike !== this.flashed) {
+      this.flashed = f.strike;
       const far = strikeDistance(f.strike), near = far < 900, odd = Math.floor(f.strike * 1000) % 2 === 0;
       this.play(near ? (odd ? 'near1' : 'near2') : odd ? 'far1' : 'far2', 'effects', f.storm * (near ? 1 : 0.85 - far / 6500), (f.strike - 0.5) * 0.8, thunderDelay(far), 0.92 + 0.16 * f.strike);
     }
@@ -380,9 +393,10 @@ export class SoundSystem {
     for (let i = 0; i < NEAR_FRIENDS; i++) {
       if (this.friendOrder[i] < 0) { m.friends[i].silent(); this.friendIds[i] = -1; continue; }
       const c = f.friends[this.friendOrder[i]];
+      const fresh = this.friendIds[i] !== c.id;
       this.friendIds[i] = c.id; this.wantEngine(c.car);
       const d = Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z), side = this.sideOf(c.x, c.z), k = 0.6 * farGain(d, 5, 14);
-      m.friends[i].set(this.engines.get(c.car), c.car, c.rpm, c.gas, k, doppler(this.parting(c, d)), side);
+      m.friends[i].set(this.engines.get(c.car), c.car, c.rpm, c.gas, k, doppler(this.parting(c, d)), side, fresh);
       if (c.slide * k > loudest) { loudest = c.slide * k; squealSide = side; }
     }
     m.friendSqueal.volume(0.8 * loudest * soak); m.friendSqueal.pan(squealSide);

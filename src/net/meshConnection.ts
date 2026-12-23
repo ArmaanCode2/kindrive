@@ -60,6 +60,8 @@ export const SLOW_ROOM_MS = 300;
  */
 export const RELAY_EVERY_MS = 50;
 export const RELAY_THRIFT_MS = 100;
+/** The room's copies are never taken for older than this. */
+const RELAY_AGE_MAX_MS = 2500;
 /** Somebody whose own car has sent no position for this long (a passenger) sends the head by itself. */
 const NO_CAR_MS = 300;
 /** A heartbeat saying "I hear you directly" counts this long (they come twice a second, from a hidden tab once). */
@@ -233,13 +235,15 @@ class MeshConnection implements RoomConnection {
     const atOnce = ((rec.flags ^ this.roomFlags) & ROOM_AT_ONCE) !== 0;
     this.toLinks(rec, atOnce && (rec.flags & CAR_FLAG.PAUSED) !== 0);
     const direct = this.everybodyHears(now);
+    if (direct) this.hasHead = false; // nobody needs the room's copy of it any more
     // (a little early is on time: frames come every 50 ms, give or take)
     if (atOnce || !direct || now - this.packedAt >= ROOM_GAP_MS - 10) this.packCar(rec, now);
     else {
       Object.assign(this.held, rec);
       this.hasHeld = true;
     }
-    if (atOnce || this.packed === MAX_BUNDLE_CARS || now - this.roomAt >= this.pace(direct) - 10) {
+    // Whoever needs the room's copies gets every position as it comes: at 30 fps they come 33 and 67 ms apart, and one that waited would be late.
+    if (atOnce || this.packed === MAX_BUNDLE_CARS || (!direct && !this.room_.room?.thrift) || now - this.roomAt >= this.pace(direct) - 10) {
       this.packHeld(); // the newest there is
       this.toRoom(now);
     }
@@ -334,6 +338,7 @@ class MeshConnection implements RoomConnection {
   private tellHears(slot: number): void {
     const h = this.hears(slot) ? 1 : 0;
     if (h === this.toldHears[slot]) return;
+    if (h === 0 && this.room_.state !== 'open') return; // said when the room is back (the heartbeats say it too, if they arrive)
     this.toldHears[slot] = h;
     this.mesh!.heartbeat(slot);
     const link = this.player(slot)?.link;
@@ -404,9 +409,11 @@ class MeshConnection implements RoomConnection {
     if (slot === this.room_.you || !run || slot >= MAX_PLAYERS || this.player(slot)?.link === undefined) this.ev.onCarState(rec);
     else {
       // How old the copy before this one had become. (They come several at a time, so not just how old one is as it comes.)
-      const before = this.relayRun[slot], age = this.clock.now() - run.t0 - before;
+      // A car that paused says nothing for a while: that is no wait for a message.
+      const before = this.relayRun[slot], age = Math.min(RELAY_AGE_MAX_MS, this.clock.now() - run.t0 - before);
       if (this.clock.synced && before > 0 && rec.runMs > before && age >= 0) this.relayAge[slot] += (age - this.relayAge[slot]) * (age > this.relayAge[slot] ? 1 : 0.05);
-      this.relayRun[slot] = rec.runMs;
+      if ((rec.flags & CAR_FLAG.PAUSED) !== 0) this.relayRun[slot] = 0;
+      else if (rec.runMs > before) this.relayRun[slot] = rec.runMs;
       this.arrived(rec, run, this.localNow(), false);
     }
   }
@@ -444,6 +451,7 @@ class MeshConnection implements RoomConnection {
       this.lastX.fill(Number.NaN);
       this.topSpeed.fill(0);
       this.relayRun.fill(0);
+      this.relayAge.fill(0);
       this.crashTold.fill(0);
       this.delays.reset();
       this.directCarAt.fill(Number.NEGATIVE_INFINITY);
@@ -456,6 +464,9 @@ class MeshConnection implements RoomConnection {
       for (let i = 0; i < room.players.length; i++) if (room.players[i].id === slot) link = room.players[i].link ?? Number.NaN;
       if (Object.is(link, this.page[slot])) continue;
       this.page[slot] = link;
+      this.toldHears[slot] = 0;
+      // Whoever has only just come takes the oldest position they get for the delay of the way: so no old ones, only the newest.
+      if (link === link && slot !== this.room_.you) this.packed = 0;
       this.arrivals.reset(slot);
       this.lastX[slot] = Number.NaN;
       this.topSpeed[slot] = this.relayAge[slot] = this.relayRun[slot] = 0;

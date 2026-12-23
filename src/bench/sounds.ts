@@ -19,7 +19,7 @@ const check = (label: string, on: boolean, to: HTMLElement): HTMLInputElement =>
 
 el('h2', 'Engine');
 const cars = el('p'); let car: CarId = 'sports';
-for (const id of CAR_IDS) el('button', CARS[id].label, cars).addEventListener('click', () => { car = id; });
+for (const id of CAR_IDS) el('button', CARS[id].label, cars).addEventListener('click', () => { car = id; gear = 1; });
 const engineBox = el('section'), rpm = slider('Revs', 8400, 900, engineBox), gas = slider('Gas', 1, 0, engineBox), row = el('p', '', engineBox), running = check('Engine runs', true, row), inside = check('From the seats', false, row);
 
 el('h2', 'Road and weather');

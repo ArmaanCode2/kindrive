@@ -115,6 +115,8 @@ async function boot(): Promise<void> {
   const choice = store.get().graphics.tier;
   const game = new Game(renderer, ROAD_SEED, forced ?? (choice === 'auto' ? hintTier : choice), gpuName);
   game.tierSource = forced || choice !== 'auto' ? 'manual' : 'auto';
+  // Without pictures nothing would turn the engine down any more.
+  renderer.domElement.addEventListener('webglcontextlost', () => game.sound.stop());
   game.denseTraffic = dense;
   game.best = new BestDrive(storage);
   const [weather, time] = (params.get('sky') ?? '').split('-');

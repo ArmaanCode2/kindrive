@@ -74,6 +74,40 @@ describe('SoundSystem', () => {
     vi.restoreAllMocks(); expect(s.running).toBe(false);
   });
 
+  it('a voice that takes another car is quiet for 50 ms first, however fast the screen is', () => {
+    const s = start(), heard = (id: number): number => {
+      s.frame.begin(); Object.assign(s.frame, { quiet: false, speed: 0 });
+      Object.assign(s.frame.take('traffic', id, 5)!, { x: 3, y: 0, z: 0, vx: 0, vz: 30 }); s.update(1 / 240);
+      const loops = ctx.sources.filter((x) => x.loop && x.to.size > 0); expect(loops).toHaveLength(1);
+      return ([...loops[0].to][0] as unknown as { gain: FakeParam }).gain.value;
+    };
+    heard(1); ctx.currentTime += 0.06; expect(heard(1)).toBeGreaterThan(0.1);
+    for (let i = 0; i < 9; i++) { expect(heard(2)).toBe(0); ctx.currentTime += 0.005; }
+    ctx.currentTime += 0.01; expect(heard(2)).toBeGreaterThan(0.1);
+  });
+
+  it('one bolt thunders once, and changing from driving to watching knocks no gearbox', () => {
+    const s = start(), played = vi.spyOn(s, 'play'), at = (over: object): void => { drive(s); Object.assign(s.frame, { storm: 1, flash: 0, gear: 4, seat: -1 }, over); s.update(1); };
+    at({}); played.mockClear();
+    at({ flash: 0.9, strike: 0.3 }); at({ flash: 0.9, strike: 0.3 }); for (let i = 0; i < 5; i++) at({}); at({ flash: 0.9, strike: 0.3 });
+    expect(played.mock.calls.map((c) => c[0]).filter((n) => /near|far/.test(n))).toHaveLength(1);
+    at({ flash: 0.9, strike: 0.7 }); expect(played.mock.calls.map((c) => c[0]).filter((n) => /near|far/.test(n))).toHaveLength(2);
+    at({ seat: 2, gear: 1 }); expect(played.mock.calls.map((c) => c[0])).not.toContain('knock');
+    at({ seat: 2, gear: 2 }); expect(played.mock.calls.map((c) => c[0])).toContain('knock');
+  });
+
+  it('comes back after a call interrupted it, and stays silent for good once the picture is gone', () => {
+    const s = start(), resume = vi.spyOn(ctx, 'resume');
+    ctx.state = 'interrupted'; listeners.get('keydown')!(); expect(resume).toHaveBeenCalledTimes(1);
+    s.stop(); listeners.get('keydown')!(); drive(s); expect(() => s.update(1 / 60)).not.toThrow(); expect(s.running).toBe(false); expect(s.context).toBeNull();
+  });
+
+  it('a sound that cannot be stored ends the sound, not the game', () => {
+    const s = new SoundSystem(() => worker as unknown as Worker); listeners.get('keydown')!();
+    ctx.createBuffer = () => { throw new Error('out of memory'); };
+    expect(() => { for (const name of SOUNDS) worker.onmessage!({ data: { sound: short, name } }); }).not.toThrow(); expect(s.running).toBe(false);
+  });
+
   it('in the menu the loops of the last drive leave the mix', () => {
     const s = start(); for (let b = 0; b < BANDS; b++) { loop(b, true); loop(b, false); }
     for (let i = 0; i < 5; i++) { drive(s); s.update(1 / 60); }

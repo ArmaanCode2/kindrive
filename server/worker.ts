@@ -16,7 +16,7 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   API_CREATE_ROOM, API_STATUS, CLOSE_CODES, ROOM_CODE_ALPHABET, ROOM_CODE_LENGTH, ROOM_CODE_PATTERN, WS_PATH_PREFIX, type ErrorCode,
 } from '../src/net/protocol';
-import { Gate, isDayOver, NO_PLAYERS, NO_ROOMS, OPEN, THRIFT, Usage, type GateState, type Level } from './gate';
+import { dayOf, Gate, isDayOver, NO_PLAYERS, NO_ROOMS, OPEN, THRIFT, Usage, type GateState, type Level } from './gate';
 import {
   AlarmPlan, RECONNECT_CLOSE_CODE, Room, type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport,
 } from './room';
@@ -150,7 +150,13 @@ export class RoomDO extends DurableObject<Env> {
   /** Tell the gate what was used, now and then; it answers how the day stands. `last`: nobody is left here. */
   private settleUp(last = false): void {
     const used = this.usage.due(last);
-    if (used > 0) this.ctx.waitUntil(this.env.ROOMS.get(this.env.ROOMS.idFromName(GATE_NAME)).gateReport(used).then((level) => this.heed(level), (err: unknown) => logError('gate', err)));
+    if (used === 0) return;
+    const asked = dayOf(Date.now());
+    this.ctx.waitUntil(this.env.ROOMS.get(this.env.ROOMS.idFromName(GATE_NAME)).gateReport(used).then((level) => {
+      if (dayOf(Date.now()) !== asked) return undefined; // an answer about yesterday
+      this.heed(level);
+      return this.syncAlarm();
+    }).catch((err: unknown) => logError('gate', err)));
   }
 
   private heed(level: Level): void {
@@ -253,10 +259,13 @@ function know(level: Level): Level {
 /** How the day stands, asked at most once a minute. If nobody can say, it is open. */
 async function dayLevel(env: Env): Promise<Level> {
   if (Date.now() - day.at < LEVEL_FRESH_MS && unheard < TELL_AFTER) return day.level;
+  day.at = Date.now(); // whoever comes while this one asks goes by the last answer
+  const sent = sentToRooms();
   try {
-    return know(await gate(env).gateLevel(sentToRooms()));
+    return know(await gate(env).gateLevel(sent));
   } catch (err) {
     if (!isDayOver(err)) logError('gate', err);
+    unheard += sent;
     return know(isDayOver(err) ? NO_PLAYERS : OPEN);
   }
 }
@@ -333,7 +342,10 @@ export default {
       }
       return fail(404, 'Not found.');
     } catch (err) {
-      if (isDayOver(err)) return dayFull();
+      if (isDayOver(err)) {
+        know(NO_PLAYERS);
+        return dayFull();
+      }
       logError('worker', err);
       return fail(500, 'Internal error.');
     }

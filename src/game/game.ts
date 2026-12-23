@@ -576,6 +576,7 @@ export class Game {
     this.sim.setPaused(false);
     this.runHud.render(null);
     this.runHud.setViewer('');
+    this.counted = '';
     this.viewerRoom = null;
     if (this.denseTraffic && !this.benchmark) setTrafficDensityOverride(DENSEST_SKIP);
   }
@@ -927,6 +928,7 @@ export class Game {
     this.chunks.update(this.focusWorldZ);
     this.stepper.reset();
     this.rig.reset();
+    this.sound.newRun();
   }
 
   /** One animation-frame callback. `now` is the rAF timestamp in ms. */
@@ -1245,8 +1247,9 @@ export class Game {
   /** What there is to hear in this frame: the car we are in, the camera as the ears, the weather. The other cars are in the list already. */
   private listen(session: MultiplayerSession | null, viewing: boolean, inside: boolean, wrecked: boolean, lit: boolean, dt: number, quiet: boolean): void {
     const f = this.sound.frame, s = this.sim.snapshot, c = this.conditions, cam = this.rig.camera, m = cam.matrixWorld.elements;
+    cam.updateMatrixWorld(); // (it was placed in this frame)
     const slot = viewing ? this.watchedNow : session ? session.you : -1;
-    f.quiet = quiet; f.inside = inside;
+    f.quiet = quiet; f.inside = inside; f.seat = viewing ? slot : -1;
     f.x = cam.position.x; f.y = cam.position.y; f.z = cam.position.z; f.vx = this.vel.x; f.vz = this.vel.z;
     const across = Math.hypot(m[0], m[2]) || 1; f.rightX = m[0] / across; f.rightZ = m[2] / across;
     f.speed = this.focusSpeed; f.scrape = this.rubs;
@@ -1262,7 +1265,7 @@ export class Game {
       const q = this.rot, lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
       f.slide = Math.min(1, Math.max(0, (Math.abs(this.vel.x * lx + this.vel.z * lz) - 1.6) / 4)); // as fillRemoteWheels
     }
-    f.wet = c.wet; f.rain = c.rain; f.storm = c.storm; f.flash = c.flash; f.strike = c.strike;
+    f.wet = c.wet; f.rain = c.rain; f.storm = c.storm; f.flash = this.bolt; f.strike = c.strike;
     f.hazards = session !== null && slot >= 0 && session.carHazards(slot); f.hazardLit = lit;
     this.sound.update(dt);
   }
@@ -1324,12 +1327,16 @@ export class Game {
   private runSeconds = 0;
   private windSeconds = 0;
 
+  /** The lightning of this frame as it is, for the thunder. */
+  private bolt = 0;
+
   /** Someone who asked their system for less motion gets lightning without the flash. */
   private readonly fewFlashes = window.matchMedia?.('(prefers-reduced-motion: reduce)') ?? null;
 
   /** Light for this frame from its sky: scene, road shader, cockpit, last pass, and the lamps along the road. */
   private lightScene(cockpitView: boolean, worldSeconds: number): void {
     this.windSeconds += worldSeconds;
+    this.bolt = this.conditions.flash;
     if (this.fewFlashes?.matches) this.conditions.flash *= 0.12;
     const c = this.conditions, l = lightOf(c, this.light), camera = this.rig.camera, road = this.sim.road;
     const camZ = camera.position.z + this.originZ;
@@ -1418,6 +1425,7 @@ export class Game {
   /** Render coordinates moved by `dz` (a floating-origin shift): the camera and the flying glass chips. */
   private shiftView(dz: number): void {
     this.rig.shiftZ(dz);
+    this.sound.frame.z += dz;
     this.shards.shiftZ(dz);
     this.effects.puffs.shiftZ(dz);
     this.effects.sparks.shiftZ(dz);
@@ -1835,11 +1843,10 @@ export class Game {
     this.burstGlass(state, seed, session ? session.carOf(car) : DEFAULT_CAR, this.wreckHit[car]);
     let distance = Number.POSITIVE_INFINITY, side = 0;
     if (session && session.viewing && car === session.watchedCar) distance = 0; // our camera is on that car
-    else if (this.drawnValid[car]) {
-      const d = this.drawnPoses[car];
+    else {
       const cam = this.rig.camera.position;
-      distance = Math.hypot(d.px - cam.x, d.py - cam.y, d.pz - this.originZ - cam.z);
-      side = this.sound.sideOf(d.px, d.pz - this.originZ);
+      distance = Math.hypot(state.px - cam.x, state.py - cam.y, state.pz - this.originZ - cam.z);
+      side = this.sound.sideOf(state.px, state.pz - this.originZ);
     }
     this.sound.crash(distance, side);
   }

@@ -114,6 +114,20 @@ describe('the Worker', () => {
     expect(await (await w.fetch('/api/status')).json()).toEqual({ open: false, rooms: false });
   });
 
+  it('the first to hear it is somebody who wants a room: the menu of everybody else knows it at once', async () => {
+    await create(w);
+    w.broken = new Error('Exceeded allowed volume of requests in Durable Objects free tier.');
+    expect(await (await create(w)).json()).toMatchObject({ code: 'DAY_FULL' });
+    expect(await (await w.fetch('/api/status')).json()).toEqual({ open: false, rooms: false });
+  });
+
+  it('many who come at the same moment ask the gate once', async () => {
+    await w.fetch('/api/status'); later(61_000);
+    const before = w.objects.get('gate')!.calls;
+    await Promise.all(Array.from({ length: 20 }, () => w.fetch('/api/status')));
+    expect(w.objects.get('gate')!.calls - before).toBe(1);
+  });
+
   it('nobody can pretend how the day stands', async () => {
     const { code } = await (await create(w)).json() as { code: string };
     await w.fetch(`/ws/${code}`, { ws: true, level: '3' });

@@ -278,6 +278,50 @@ describe('positions over the links', () => {
     expect(newestZ(mine[0].data as ArrayBuffer)).toBeCloseTo(d.rec.pz, 1);
   });
 
+  it('at 30 fps, where positions come 33 and 67 ms apart, whoever needs the room gets each as it comes', async () => {
+    await start(3, (i) => i !== 2);
+    await drive(2000);
+    w.sent.length = 0;
+    const waits: number[] = [];
+    for (let t = 0; t < 3000; t += 100) for (const step of [67, 33]) {
+      const before = messages(w, 'p0');
+      for (const d of drivers) d.send();
+      waits.push(messages(w, 'p0') - before);
+      await w.advance(step);
+    }
+    expect(waits.every((n) => n === 1)).toBe(true);
+    expect(binaries(w, 'p0')).toBe(messages(w, 'p0'));
+  });
+
+  it('somebody who joins in the middle gets our newest position first, not all that waited for the next message', async () => {
+    w.roomMs = 40;
+    const [a] = await start(2);
+    for (const more of [2000, 2350, 2700]) { // (at any moment of the second a message is filled)
+      await drive(more);
+      const n = a.conn.room!.players.length, late = client(w, `late${n}`);
+      let known = -1;
+      await drive(1500, () => { if (known < 0 && a.conn.room!.players.length > n) known = w.sent.length; });
+      expect(known).toBeGreaterThan(0);
+      const after = w.sent.slice(known).filter((s) => s.name === 'p0' && typeof s.data !== 'string');
+      expect((after[0].data as ArrayBuffer).byteLength).toBeLessThan(2 * 38);
+      late.conn.close();
+      await drive(1500);
+    }
+  });
+
+  it('a friend who had the tab hidden for a while is not taken for one with a slow way', async () => {
+    w.roomMs = 40;
+    const [a] = await start(2);
+    await drive(3000);
+    const usual = a.conn.relayAgeMs!(1);
+    const b = drivers[1];
+    b.flags = CAR_FLAG.PAUSED; b.send(); b.on = false;
+    await drive(6000);
+    b.flags = 0; b.on = true;
+    await drive(3000);
+    expect(a.conn.relayAgeMs!(1)).toBeLessThan(usual + 300);
+  });
+
   it('through the room the head rides along with the positions, and a day that is half used up halves the messages', async () => {
     const [a, , c] = await start(3, (i) => i !== 2);
     await drive(3000);
