@@ -229,6 +229,17 @@ export class ChunkManager {
     return rebuilt;
   }
 
+  /** Another road: everything along the old one goes, and the next update builds the new one at once. */
+  clear(): void {
+    for (const c of this.chunks) {
+      if (!c.active) continue;
+      c.active = false;
+      c.roadMesh.visible = c.decorMesh.visible = false;
+      this.hideProps(c);
+    }
+    this.lastZ = Number.NaN;
+  }
+
   /** Re-place everything after the physics origin moved. */
   rebase(): void {
     let shift = 0;

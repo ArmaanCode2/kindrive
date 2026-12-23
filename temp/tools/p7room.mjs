@@ -28,9 +28,9 @@ try {
   for (const p of [ann, ben]) await p.waitForFunction(() => __app.currentSession?.driving && __app.currentSession.runMs() > 300, null, { timeout: 20000 });
   for (const p of [ann, ben]) await p.keyboard.down('w');
   await ann.waitForTimeout(4500);
-  const state = (p) => p.evaluate(() => { const g = __game, s = __app.currentSession; return { sky: g.sim.sky, seed: g.sim.trafficSeed, ms: s.runMs(), c: { ...g.conditions }, car: g.sim.car.spec.id, others: [0, 1, 2, 3].map((i) => s.carOf(i)) }; });
+  const state = (p) => p.evaluate(() => { const g = __game, s = __app.currentSession; return { sky: g.sim.sky, seed: g.sim.trafficSeed, road: [g.sim.road.seed, ...[500, 1500, 4000].map((z) => +g.sim.road.lateral(z).toFixed(4))], ms: s.runMs(), c: { ...g.conditions }, car: g.sim.car.spec.id, others: [0, 1, 2, 3].map((i) => s.carOf(i)) }; });
   const [a, b] = await Promise.all([state(ann), state(ben)]); await Promise.all([shot(ann, 'drive-leader'), shot(ben, 'drive-friend')]);
   ok('both have the sky the leader picked', JSON.stringify(a.sky) === JSON.stringify(b.sky) && a.sky.weather === weather && a.sky.time === time, JSON.stringify([a.sky, b.sky]));
-  ok('same seed', a.seed === b.seed); ok('same rain and wetness', Math.abs(a.c.rain - b.c.rain) < 0.02 && Math.abs(a.c.wet - b.c.wet) < 0.02, `${a.c.rain.toFixed(3)} ${b.c.rain.toFixed(3)}, wet ${a.c.wet.toFixed(3)} ${b.c.wet.toFixed(3)}`);
+  ok('same seed', a.seed === b.seed); ok('the same road, and the run\'s own', JSON.stringify(a.road) === JSON.stringify(b.road), JSON.stringify(a.road)); ok('same rain and wetness', Math.abs(a.c.rain - b.c.rain) < 0.02 && Math.abs(a.c.wet - b.c.wet) < 0.02, `${a.c.rain.toFixed(3)} ${b.c.rain.toFixed(3)}, wet ${a.c.wet.toFixed(3)} ${b.c.wet.toFixed(3)}`);
   ok('each knows the other\'s car', a.others.includes('sports') && b.car === 'sports' && JSON.stringify(a.others) === JSON.stringify(b.others), JSON.stringify([a.car, b.car, a.others]));
 } catch (e) { bad++; console.log('ERROR', String(e?.stack ?? e).slice(0, 700)); } finally { console.log('errors:', errors.length ? errors.slice(0, 5) : 'none', bad ? `${bad} BAD` : 'all ok'); await browser.close(); }

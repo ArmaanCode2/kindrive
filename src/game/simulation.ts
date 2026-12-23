@@ -28,7 +28,7 @@ import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { CAR_DIMENSIONS, PlayerCar, type DriveControls } from '../vehicle/playerCar';
 import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
-import { Road, ROAD } from '../world/road';
+import { roadSeedOf, Road, ROAD } from '../world/road';
 import { copyPose, createSnapshot, newBodyState, newPose, type CrashState, type SimSnapshot } from './snapshot';
 
 /** Rebase the floating origin whenever the car is this far from it. */
@@ -392,10 +392,24 @@ export class Simulation {
     return s;
   }
 
-  /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. */
-  restart(): void {
+  /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. `newRoad`: on a road of its own, too; returns whether the road is another one now. */
+  restart(newRoad = false): boolean {
     this.runCount++;
-    this.restartRun(this.soloSeed ? hashInts(this.seed, this.runCount, this.soloSeed) : hashInts(this.seed, this.runCount), 0);
+    const seed = this.soloSeed ? hashInts(this.seed, this.runCount, this.soloSeed) : hashInts(this.seed, this.runCount), changed = newRoad && this.takeRoad(seed);
+    this.restartRun(seed, 0);
+    return changed;
+  }
+
+  /**
+   * Lay the road of the run with this seed, right before restartRun puts the car on it. Everybody in a room does so with the
+   * room's seed: game, riders, spectators and bots. Returns whether it is another road than before (the renderer clears its own chunks then).
+   */
+  takeRoad(runSeed: number): boolean {
+    const seed = roadSeedOf(runSeed);
+    if (seed === this.road.seed) return false;
+    this.road.reseed(seed);
+    this.colliders.clear();
+    return true;
   }
 
   /**

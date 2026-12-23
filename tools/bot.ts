@@ -855,6 +855,7 @@ export class Bot {
 
   private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice): void {
     const run = this.session?.state.room?.run;
+    this.sim.takeRoad(seed);
     this.sim.restartRun(seed, slot, car, sky);
     this.stepper.reset();
     this.driver.reset(spawnSlot(slot).lane);

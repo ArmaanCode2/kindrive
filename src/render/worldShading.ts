@@ -564,7 +564,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
 }
 
 let lineFrom = Number.NaN;
-let lineOf: Road | null = null;
+let lineOf = Number.NaN;
 
 /** Update the shared uniforms for this frame. `clock`: seconds that stop in a pause, for what moves; `runSeconds`: the run's, so everyone has the same clouds. `z`: the camera's distance along the road, `originZ`: the floating origin. */
 export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock: number, runSeconds: number, road: Road, z: number, originZ: number): void {
@@ -587,9 +587,9 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
   w.kdNoise.value ??= noiseTexture();
   const from = roadLineFrom(z);
   w.kdRoadFrom.value = from - originZ;
-  if (from !== lineFrom || road !== lineOf) {
+  if (from !== lineFrom || road.seed !== lineOf) {
     lineFrom = from;
-    lineOf = road;
+    lineOf = road.seed;
     for (let i = 0; i < ROAD_LINE.points; i++) w.kdRoadAt.value[i] = road.lateral(from + i * ROAD_LINE.step);
   }
 }

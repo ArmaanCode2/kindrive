@@ -74,6 +74,11 @@ export class ChunkCollider {
     this.body.setTranslation({ x: 0, y: 0, z: this.physics.localZ(worldZ0) }, false);
   }
 
+  /** Out of the way until the next rebuild: the road it was made for is gone. */
+  hide(): void {
+    this.body.setTranslation({ x: 0, y: -10000, z: 0 }, false);
+  }
+
   dispose(): void {
     this.physics.world.removeRigidBody(this.body);
   }

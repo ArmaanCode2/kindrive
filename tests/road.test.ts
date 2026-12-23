@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROAD_SEED } from '../src/net/protocol';
-import { Road, ROAD, ROAD_LINE, roadLineAt, roadLineFrom } from '../src/world/road';
+import { Road, ROAD, ROAD_LINE, roadLineAt, roadLineFrom, roadSeedOf } from '../src/world/road';
 
 describe('Road shape', () => {
   it('is identical for the same seed and different for another seed', () => {
@@ -48,11 +48,22 @@ describe('Road shape', () => {
     }
   });
 
-  it('has a first bend within 400 m of the start, on the road everybody drives', () => {
-    const r = new Road(ROAD_SEED); let first = Infinity;
-    for (let z = 20; z < 400; z += 5) if (radius(r, z) < 600) { first = z; break; }
-    expect(first).toBeLessThan(400);
-    expect(Math.abs(r.lateralSlope(20))).toBeLessThan(0.35);
+  it('every run has a road of its own, fit to drive: a bend soon, some to the left and some to the right first, no steep hill at the start', () => {
+    let soon = 0, left = 0; const places = new Set<string>(), RUNS = 300;
+    for (let run = 1; run <= RUNS; run++) {
+      const r = new Road(roadSeedOf(run * 104729)); let first = Infinity;
+      for (let z = 20; z < 800; z += 5) if (radius(r, z) < 700) { first = z; break; }
+      if (first < 400) soon++; if (r.lateralBend(first) > 0) left++;
+      places.add(`${r.lateral(1000).toFixed(1)} ${r.elevation(1000).toFixed(1)}`);
+      for (let z = -400; z < 6000; z += 20) { expect(radius(r, z)).toBeGreaterThan(300); expect(Math.abs(r.elevationSlope(z))).toBeLessThan(0.07); expect(Math.abs(r.lateralSlope(z))).toBeLessThan(0.6); }
+    }
+    expect(places.size).toBe(RUNS); expect(soon / RUNS).toBeGreaterThan(0.7); expect(left / RUNS).toBeGreaterThan(0.35); expect(left / RUNS).toBeLessThan(0.65);
+  });
+
+  it('a road that gets another number is the same as a new one with it', () => {
+    const a = new Road(5), b = new Road(6); for (const z of [0, 500, 1234]) a.lateral(z);
+    a.reseed(6); expect(a.seed).toBe(6);
+    for (const z of [-300, 0, 499, 500, 1234, 9000]) expect([a.lateral(z), a.lateralSlope(z), a.lateralBend(z), a.elevation(z), a.elevationSlope(z)]).toEqual([b.lateral(z), b.lateralSlope(z), b.lateralBend(z), b.elevation(z), b.elevationSlope(z)]);
   });
 
   it('keeps grades under 7%, and has real hills', () => {

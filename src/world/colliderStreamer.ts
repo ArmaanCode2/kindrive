@@ -66,6 +66,11 @@ export class ColliderStreamer {
     return null;
   }
 
+  /** Another road: nothing of the old one is left standing. The next update builds the new one. */
+  clear(): void {
+    for (const s of this.slots) { s.active = false; s.collider.hide(); }
+  }
+
   rebase(): void {
     for (const s of this.slots) if (s.active) s.collider.place(s.z0);
   }

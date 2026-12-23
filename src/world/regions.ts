@@ -9,28 +9,26 @@ export const KINDS = 5;
 /** The first region ends here; from then on each is this long, and turns into the next over `blend` metres. */
 export const REGION = { first: 650, length: 1200, blend: 170 } as const;
 
-/** The first drive shows them all, in this order. */
-const FIRST: readonly number[] = [MEADOW, FOREST, COAST, CANYON, TOWN];
-
 const order = new Uint8Array(KINDS);
 let orderSeed = Number.NaN, orderBlock = Number.NaN;
 function shuffled(seed: number, block: number, out: Uint8Array): void {
   for (let i = 0; i < KINDS; i++) out[i] = i;
   for (let i = KINDS - 1; i > 0; i--) { const j = Math.floor(unit(hashInts(seed, 801, block, i)) * (i + 1)), t = out[i]; out[i] = out[j]; out[j] = t; }
+  // A run starts in open country: the first region reaches back behind the start for good, and neither a coast nor a town does.
+  if (block === 0 && (out[0] === COAST || out[0] === TOWN)) { const i = out[1] === COAST || out[1] === TOWN ? 2 : 1, t = out[0]; out[0] = out[i]; out[i] = t; }
 }
 const before = new Uint8Array(KINDS);
 
-/** Which country region `n` is. */
+/** Which country region `n` is. Five in a row show all five, in an order of each road's own. */
 export function kindOf(seed: number, n: number): number {
-  if (n < KINDS) return FIRST[Math.max(0, n)];
+  if (n < 0) n = 0;
   const block = Math.floor(n / KINDS);
   if (block !== orderBlock || seed !== orderSeed) {
     orderSeed = seed; orderBlock = block;
     shuffled(seed, block, order);
     // Never the same twice in a row. (The swap leaves the last one of the block alone, so the next block needs no more than this one's own order.)
-    let last = FIRST[KINDS - 1];
-    if (block > 1) { shuffled(seed, block - 1, before); last = before[KINDS - 1]; }
-    if (order[0] === last) { const t = order[0]; order[0] = order[1]; order[1] = t; }
+    if (block > 0) shuffled(seed, block - 1, before);
+    if (block > 0 && order[0] === before[KINDS - 1]) { const t = order[0]; order[0] = order[1]; order[1] = t; }
   }
   return order[n - block * KINDS];
 }
@@ -60,8 +58,8 @@ export function shareOf(seed: number, z: number, kind: number): number {
   return (here.a === kind ? 1 - here.t : 0) + (here.b === kind && here.nb !== here.na ? here.t : 0);
 }
 
-/** On which side of the road the sea lies in coast region `n`: -1 is our own side, the right. */
-export const seaSide = (seed: number, n: number): number => (n === COAST || unit(hashInts(seed, 805, n)) < 0.65 ? -1 : 1);
+/** On which side of the road the sea lies in coast region `n`: -1 is our own side, the right. The first coast of a road is always there. */
+export const seaSide = (seed: number, n: number): number => (n < KINDS || unit(hashInts(seed, 805, n)) < 0.65 ? -1 : 1);
 
 /** The sea lies this far below the lowest place of the road along it, metres. */
 const BELOW_ROAD = 6.5;

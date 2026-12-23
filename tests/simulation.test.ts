@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { initPhysics } from '../src/physics/physics';
+import { GROUP, groups, initPhysics, RAPIER } from '../src/physics/physics';
 import { Simulation } from '../src/game/simulation';
-import { ROAD } from '../src/world/road';
+import { Road, ROAD, roadSeedOf } from '../src/world/road';
 
 beforeAll(async () => {
   await initPhysics();
@@ -21,6 +21,24 @@ function laneKeepSteer(sim: Simulation, lane: number): number {
 }
 
 describe('Simulation', () => {
+  it('lays the road of the run: the car stands on it, nothing of the old one is left, and everybody with the run\'s number gets the same', () => {
+    const sim = new Simulation(42), old = new Road(42), coast = { throttle: 0, brake: 1, steer: 0, handbrake: true }, solid = groups(GROUP.CAR, GROUP.WORLD);
+    const ground = (x: number, z: number) => { const ray = new RAPIER.Ray({ x, y: 200, z: sim.physics.localZ(z) }, { x: 0, y: -1, z: 0 }), hit = sim.physics.world.castRay(ray, 400, true, undefined, solid); return hit ? 200 - hit.timeOfImpact : Number.NaN; };
+    expect(sim.takeRoad(5)).toBe(true); expect(sim.road.seed).toBe(roadSeedOf(5)); expect(sim.takeRoad(5)).toBe(false);
+    sim.restartRun(5, 0); for (let i = 0; i < 90; i++) sim.step(coast);
+    const own = new Road(roadSeedOf(5)), c = sim.snapshot.carCurr; let apart = 0;
+    expect(Math.abs(own.offsetAt(c.x, c.z + sim.snapshot.originZ))).toBeLessThan(ROAD.outerEdge); expect(c.y - own.elevation(c.z)).toBeGreaterThan(0.4); expect(c.y - own.elevation(c.z)).toBeLessThan(0.8);
+    for (let z = -150; z < 300; z += 25) {
+      expect(Math.abs(ground(own.lateral(z) - 6, z) - own.elevation(z)), `new road at ${z}`).toBeLessThan(0.3);
+      apart = Math.max(apart, Math.abs(own.elevation(z) - old.elevation(z)));
+    }
+    expect(apart).toBeGreaterThan(1); // (or the check above would say nothing)
+    const other = new Simulation(7); other.takeRoad(5); expect(other.road.lateral(2345)).toBe(own.lateral(2345)); expect(other.road.elevation(2345)).toBe(own.elevation(2345));
+    // Solo: another road with every restart, only when asked for one.
+    const before = sim.road.seed; expect(sim.restart()).toBe(false); expect(sim.road.seed).toBe(before); expect(sim.restart(true)).toBe(true); expect(sim.road.seed).toBe(roadSeedOf(sim.trafficSeed));
+    sim.dispose(); other.dispose();
+  });
+
   it('advances the run clock by one fixed step per call', () => {
     const sim = new Simulation(42);
     for (let i = 0; i < 60; i++) sim.step({ throttle: 0, brake: 0, steer: 0, handbrake: false });

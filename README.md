@@ -97,7 +97,7 @@ At night the street lamps and all headlights are on. Rain and fog switch the hea
 
 ## The road
 
-Three lanes each way, with long bends and hills, a concrete barrier in the middle and steel guardrails outside. The road runs through meadows, forest, along a coast, through a red canyon and past towns; the order is different in every run, and the same for everyone in a room. Traffic changes lanes by itself and signals first, so watch the indicators: a car may move over in front of you.
+Three lanes each way, with long bends and hills, a concrete barrier in the middle and steel guardrails outside. The road runs through meadows, forest, along a coast, through a red canyon and past towns; every run has a road of its own, with other bends, hills and another order of landscapes, and it is the same for everyone in a room. Traffic changes lanes by itself and signals first, so watch the indicators: a car may move over in front of you.
 
 ## Graphics settings
 

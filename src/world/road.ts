@@ -56,7 +56,7 @@ function control(seed: number, w: Wave, k: number): number {
   const u = unit(hashInts(seed, w.id, k));
   if (!w.swing) return (u * 2 - 1) * w.amplitude;
   const { least, calm } = w.swing, size = u < calm ? 0.1 : least + ((1 - least) * (u - calm)) / (1 - calm);
-  return (k & 1 ? -1 : 1) * size * w.amplitude;
+  return ((k + hashInts(seed, w.id, 7919)) & 1 ? -1 : 1) * size * w.amplitude; // (whether a road starts with a left or a right bend is its own)
 }
 
 /** One wave with the four control values around the last place asked for: neighbours along the road share them. */
@@ -64,8 +64,13 @@ class Spline {
   private k = Number.NaN;
   private a = 0; private b = 0; private c = 0; private d = 0;
   private readonly shift: number;
-  constructor(private readonly seed: number, private readonly w: Wave) {
+  constructor(private seed: number, private readonly w: Wave) {
     this.shift = w.shift ?? 0;
+  }
+
+  reseed(seed: number): void {
+    this.seed = seed;
+    this.k = Number.NaN;
   }
 
   private at(z: number): number {
@@ -100,13 +105,28 @@ export const ROAD_LINE = { points: 22, step: 100, behind: 800 } as const;
 /** Beyond the first distance from the median the land is no longer laid out square to the road, from the second on straight across. */
 const SQUARE_TO = 60, ACROSS_FROM = 260;
 
+/** Every run has a road of its own. It follows from the run's number, which everybody in a room has: the same bends, hills and countries on every screen. */
+export const roadSeedOf = (runSeed: number): number => hashInts(runSeed | 0, 4243) >>> 0;
+
 export class Road {
   private readonly side: Spline[];
   private readonly height: Spline[];
 
-  constructor(readonly seed: number) {
+  private own: number;
+
+  constructor(seed: number) {
+    this.own = seed;
     this.side = LATERAL.map((w) => new Spline(seed, w));
     this.height = ELEVATION.map((w) => new Spline(seed, w));
+  }
+
+  get seed(): number { return this.own; }
+
+  /** Another road from now on, for everybody who holds this one. What was built along the old one (chunks, colliders, landmarks) has to be cleared: Simulation.takeRoad, Game.newRoad. */
+  reseed(seed: number): void {
+    this.own = seed;
+    for (const s of this.side) s.reseed(seed);
+    for (const s of this.height) s.reseed(seed);
   }
 
   lateral(z: number): number {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ASPHALT_INNER, CHUNK, createChunkBuffers, writeChunk, writeChunkCollider, terrainHeight, woodland, TERRAIN_FROM, TERRAIN_OFFSETS } from '../src/world/chunkGeometry';
 import { CANYON, COAST, kindOf, REGION, regionAt, regionEnd, regionStart, seaLevel, seaSide, shareOf } from '../src/world/regions';
-import { Road, ROAD } from '../src/world/road';
+import { Road, ROAD, roadSeedOf } from '../src/world/road';
 
 /** How far (x, z) lies to the left of the median, square to the road at z0. */
 function across(road: Road, z0: number, x: number, z: number): number {
@@ -162,6 +162,19 @@ describe('the land beside the road', () => {
       if (kind === COAST) { const side = seaSide(road.seed, k), sea = seaLevel(road, k) - road.elevation(z); expect(sea).toBeLessThan(-6); expect(h(z, side, 60)).toBeLessThan(sea - 1); expect(h(z, side, 200)).toBeLessThan(sea - 1); expect(h(z, side, 4)).toBeGreaterThan(sea + 4); }
     }
     expect(wall / n).toBeGreaterThan(0.9);
+  });
+  it('on every road the sea stays under the road and in its place, and the land beside the road is level', () => {
+    for (let run = 1; run <= 40; run++) {
+      const r = new Road(roadSeedOf(run * 7717)), at = (z: number, side: number, d: number) => terrainHeight(r, z, side * (ROAD.outerEdge + 0.2 + d)) - r.elevation(z); let near = 0;
+      for (let z = -200; z < 6000; z += 40) {
+        const k = regionAt(z), kind = kindOf(r.seed, k), inside = Math.min(z - regionStart(k), regionEnd(k) - z) > 100;
+        for (const side of [-1, 1]) near = Math.max(near, Math.abs(at(z, side, 3)));
+        if (kind !== COAST || !inside) continue;
+        const side = seaSide(r.seed, k), sea = seaLevel(r, k) - r.elevation(z);
+        expect(sea, `run ${run} at ${z}`).toBeLessThan(-6); expect(at(z, side, 60), `run ${run} at ${z}`).toBeLessThan(sea - 1); expect(at(z, side, 4)).toBeGreaterThan(sea + 4);
+      }
+      expect(near, `run ${run}`).toBeLessThan(0.75);
+    }
   });
   it('has woods and open land', () => {
     let wood = 0, open = 0, n = 0;

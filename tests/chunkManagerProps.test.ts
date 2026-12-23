@@ -11,13 +11,15 @@ import { Road, ROAD } from '../src/world/road';
 import { WORLD } from '../src/render/worldShading';
 import { Sea } from '../src/world/sea';
 
+/** A road that goes through meadow, forest, coast, canyon and town in this order. */
+const SHOWS_ALL = 9;
 let origin = 0;
 const fakePhysics = { localZ: (z: number) => z - origin } as unknown as PhysicsWorld;
 
 function setup() {
   origin = 0;
   const scene = new THREE.Scene(), mat = () => new THREE.MeshBasicMaterial();
-  const mgr = new ChunkManager(new Road(7), fakePhysics, scene, mat(), mat(), mat(), mat(), mat(), mat(), false);
+  const mgr = new ChunkManager(new Road(SHOWS_ALL), fakePhysics, scene, mat(), mat(), mat(), mat(), mat(), mat(), false);
   const { plants: kinds, lamps, markers, railPosts, houses } = mgr.shown;
   return { mgr, scene, kinds, tufts: kinds[TUFT][0], plants: kinds.filter((_, k) => k !== TUFT).flat(), lamps, markers, railPosts, houses };
 }
@@ -78,12 +80,12 @@ describe('ChunkManager props when the view distance shrinks', () => {
     const many = allPlants(plants).length;
     mgr.setPlants(40); const few = allPlants(plants).length;
     expect(few).toBeGreaterThan(20); expect(few).toBeLessThan(many / 2);
-    const road = new Road(7);
+    const road = new Road(SHOWS_ALL);
     for (const im of plants) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const e = m.elements; if (e[0] === 0 && e[8] === 0) continue; expect(Math.abs(road.offsetAt(e[12], e[14]))).toBeGreaterThan(ROAD.outerEdge + 4); }
   });
 
   it('lets tall grass grow behind the rails, never on the road, less on a lower level', () => {
-    const { mgr, tufts } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(0);
+    const { mgr, tufts } = setup(), road = new Road(SHOWS_ALL); mgr.setAhead(600); mgr.update(0);
     const many = shown(tufts).length; expect(many).toBeGreaterThan(300);
     for (let i = 0; i < tufts.count; i++) { tufts.getMatrixAt(i, m); const e = m.elements; expect(Math.abs(road.offsetAt(e[12], e[14]))).toBeGreaterThan(ROAD.outerEdge + 0.4); }
     mgr.setPlants(40); expect(shown(tufts).length).toBeLessThan(many / 2); expect(shown(tufts).length).toBeGreaterThan(20);
@@ -132,7 +134,7 @@ describe('what stands beside the road, on the graphics card', () => {
 describe('trees near and far', () => {
   const triangles = (im: THREE.InstancedMesh) => im.geometry.getAttribute('position').count / 3;
   it('have much detail by the road ahead, less further off, little in the distance', () => {
-    const { mgr, kinds } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(1100); let close = 0, distant = 0; // in the forest
+    const { mgr, kinds } = setup(), road = new Road(SHOWS_ALL); mgr.setAhead(600); mgr.update(1100); let close = 0, distant = 0; // in the forest
     for (const k of [PINE, LEAFY]) {
       const [near, middle, far] = kinds[k]; expect(triangles(near)).toBeGreaterThan(5 * triangles(middle)); expect(triangles(near)).toBeLessThan(1400); expect(triangles(middle)).toBeLessThan(110); expect(triangles(far)).toBeLessThan(32);
       close += near.count; distant += far.count;
@@ -149,6 +151,15 @@ describe('trees near and far', () => {
   });
 });
 
+describe('another road', () => {
+  it('after a change nothing of the old one stands: all is as if it had been built along the new one from the start', () => {
+    const list = (mgr: ChunkManager) => mgr.props.map((im) => Array.from({ length: im.count }, (_, i) => { im.getMatrixAt(i, m); return m.elements.map((x) => x.toFixed(3)).join(' '); }).filter((x) => !x.startsWith('0.000 0.000 0.000 0.000 0.000 0.000')).sort());
+    const build = (road: Road) => { origin = 0; const mat = () => new THREE.MeshBasicMaterial(), mgr = new ChunkManager(road, fakePhysics, new THREE.Scene(), mat(), mat(), mat(), mat(), mat(), mat(), false); mgr.setAhead(600); return mgr; };
+    const road = new Road(9), mgr = build(road); mgr.update(20); road.reseed(77); mgr.clear(); mgr.update(20);
+    const fresh = build(new Road(77)); fresh.update(20); expect(list(mgr)).toEqual(list(fresh));
+  });
+});
+
 describe('what belongs to a country', () => {
   it('every tree stands in the same place on every quality level: a lower one leaves some out', () => {
     const { mgr, plants } = setup(), places = () => new Set(plants.flatMap((im) => Array.from({ length: im.count }, (_, i) => { im.getMatrixAt(i, m); const e = m.elements; return `${e[12].toFixed(2)} ${e[14].toFixed(2)}`; })));
@@ -156,7 +167,7 @@ describe('what belongs to a country', () => {
     expect(few.size).toBeGreaterThan(100); expect(few.size).toBeLessThan(many.size / 2); expect([...few].filter((x) => !many.has(x))).toEqual([]);
   });
   it('the posts of the guardrail stand behind it, on both sides', () => {
-    const { mgr, railPosts } = setup(), road = new Road(7), p = railPosts.geometry.getAttribute('position'), v = new THREE.Vector3(); mgr.setAhead(600); mgr.update(3000); let sides = 0;
+    const { mgr, railPosts } = setup(), road = new Road(SHOWS_ALL), p = railPosts.geometry.getAttribute('position'), v = new THREE.Vector3(); mgr.setAhead(600); mgr.update(3000); let sides = 0;
     for (let i = 0; i < railPosts.count; i += 7) { railPosts.getMatrixAt(i, m); for (let k = 0; k < p.count; k += 5) { v.fromBufferAttribute(p, k).applyMatrix4(m); const off = road.offsetAt(v.x, v.z); expect(Math.abs(off)).toBeGreaterThan(ROAD.outerEdge + 0.2); sides |= off > 0 ? 1 : 2; } }
     expect(sides).toBe(3);
   });
@@ -169,33 +180,33 @@ describe('what belongs to a country', () => {
       expect(WORLD.kdShore.value.x, `run ${s}, coast ${n + 2}`).toBeCloseTo(from, 3);
     }
     expect(pairs).toBeGreaterThan(10);
-    const sea = new Sea(new Road(7), new THREE.Scene()); sea.update(regionEnd(2) + 600, 0); // (no other coast near by: the first run through all five)
+    const sea = new Sea(new Road(SHOWS_ALL), new THREE.Scene()); sea.update(regionEnd(2) + 600, 0); // (no other coast near by: the first run through all five)
     expect(sea.mesh.visible).toBe(true); expect(WORLD.kdShore.value.y).toBeCloseTo(regionEnd(2) + 130, 3);
   });
   it('only the beach is wet: the shore reaches from end to end of the coast, on the side of the sea', () => {
-    const road = new Road(7), sea = new Sea(road, new THREE.Scene());
-    sea.update(regionStart(2) - 800, 0); expect(WORLD.kdShore.value.x).toBeGreaterThan(regionStart(2) - 200); expect(WORLD.kdShore.value.y).toBeLessThan(regionEnd(2) + 200); expect(WORLD.kdShore.value.z).toBe(seaSide(7, 2));
+    const road = new Road(SHOWS_ALL), sea = new Sea(road, new THREE.Scene());
+    sea.update(regionStart(2) - 800, 0); expect(WORLD.kdShore.value.x).toBeGreaterThan(regionStart(2) - 200); expect(WORLD.kdShore.value.y).toBeLessThan(regionEnd(2) + 200); expect(WORLD.kdShore.value.z).toBe(seaSide(SHOWS_ALL, 2));
     sea.update(regionStart(2) + 100, 2000); expect(WORLD.kdShore.value.x).toBeGreaterThan(regionStart(2) - 2200); expect(WORLD.kdShore.value.x).toBeLessThan(regionStart(2) - 2000);
   });
   it('palms grow along the sea, and no tree stands in the water', () => {
-    const { mgr, kinds } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(regionStart(2) + 400);
+    const { mgr, kinds } = setup(), road = new Road(SHOWS_ALL); mgr.setAhead(600); mgr.update(regionStart(2) + 400);
     expect(kinds[PALM][0].count + kinds[PALM][1].count).toBeGreaterThan(20);
-    const side = seaSide(7, 2), sea = seaLevel(road, 2);
+    const side = seaSide(SHOWS_ALL, 2), sea = seaLevel(road, 2);
     for (const k of [PINE, LEAFY, PALM]) for (const im of kinds[k]) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const e = m.elements; if (e[14] < regionStart(2) + 100 || road.offsetAt(e[12], e[14]) * side < 0) continue; expect(e[13]).toBeGreaterThan(sea + 1); }
   });
   it('houses stand in the town only, clear of the road', () => {
-    const { mgr, houses } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(900); expect(shown(houses)).toHaveLength(0);
-    expect(kindOf(7, 4)).toBe(TOWN); mgr.update(regionStart(4) + 300); expect(shown(houses).length).toBeGreaterThan(60);
+    const { mgr, houses } = setup(), road = new Road(SHOWS_ALL); mgr.setAhead(600); mgr.update(900); expect(shown(houses)).toHaveLength(0);
+    expect(kindOf(SHOWS_ALL, 4)).toBe(TOWN); mgr.update(regionStart(4) + 300); expect(shown(houses).length).toBeGreaterThan(60);
     for (let i = 0; i < houses.count; i++) { houses.getMatrixAt(i, m); const e = m.elements; if (e[0] === 0 && e[2] === 0) continue; const deep = Math.hypot(e[0], e[1], e[2]), off = Math.abs(road.offsetAt(e[12], e[14])); expect(off - deep / 2).toBeGreaterThan(ROAD.outerEdge + 8); }
   });
-  it('no bridge ends in the sea', () => { for (let n = 1; n < 200; n++) { const l = landmarkAt(7, n); if (l?.kind === 'bridge') for (let k = 0; k < 60; k++) if (kindOf(7, k) === COAST) expect(l.z > regionStart(k) && l.z < regionStart(k + 1)).toBe(false); } });
+  it('no bridge ends in the sea', () => { for (let n = 1; n < 200; n++) { const l = landmarkAt(SHOWS_ALL, n); if (l?.kind === 'bridge') for (let k = 0; k < 60; k++) if (kindOf(SHOWS_ALL, k) === COAST) expect(l.z > regionStart(k) && l.z < regionStart(k + 1)).toBe(false); } });
 });
 
 describe('plants and bridges', () => {
   it('no tree grows through a bridge', () => {
-    const { mgr, plants } = setup(), road = new Road(7); mgr.setAhead(600); let bridges = 0;
+    const { mgr, plants } = setup(), road = new Road(SHOWS_ALL); mgr.setAhead(600); let bridges = 0;
     for (let n = 1; n < 40; n++) {
-      const l = landmarkAt(7, n); if (l?.kind !== 'bridge') continue;
+      const l = landmarkAt(SHOWS_ALL, n); if (l?.kind !== 'bridge') continue;
       bridges++; mgr.update(l.z);
       const turn = Math.atan(road.lateralSlope(l.z)), c = Math.cos(turn), s = Math.sin(turn), x0 = road.lateral(l.z); // the bridge stands square to the road
       for (const im of plants) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const e = m.elements; const dx = e[12] - x0, dz = e[14] - l.z; if (Math.abs(dx * s + dz * c) < 7 && Math.abs(dx * c - dz * s) < ROAD.outerEdge + 45) throw new Error(`a plant under the bridge at ${l.z} m`); }

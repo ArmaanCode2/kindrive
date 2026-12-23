@@ -179,6 +179,11 @@ export class Landmarks {
     this.board.emissiveIntensity = 0.45 * on;
   }
 
+  /** Another road: the next update puts up what stands along it. */
+  clear(): void {
+    this.from = Number.NaN;
+  }
+
   /** Show what stands between two distances along the road. Does nothing until another stretch comes into view. */
   update(from: number, to: number): void {
     const a = Math.floor(from / STRETCH), b = Math.floor(to / STRETCH), origin = this.physics.localZ(0);

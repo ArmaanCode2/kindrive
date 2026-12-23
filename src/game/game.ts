@@ -513,6 +513,7 @@ export class Game {
 
   /** Start a shared run on a spawn slot (multiplayer): like restartRun, with the room's seed, weather and car. */
   startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car?: CarId): void {
+    if (this.sim.takeRoad(seed)) this.newRoad();
     this.sim.restartRun(seed, slot, car, sky);
     this.carView.setBodyColor(slotColor(slot));
     this.afterRestart();
@@ -810,7 +811,7 @@ export class Game {
   /** Solo: start a new run: new traffic seed, car back at the start, clock at zero until the player drives. */
   restartRun(): void {
     const wasPaused = this.pause.menu;
-    this.sim.restart();
+    if (this.sim.restart(true)) this.newRoad();
     this.pause.newRun(this.modeName);
     this.sim.setClockFrozen(this.pause.waiting);
     this.carView.setBodyColor(slotColor(0));
@@ -836,6 +837,12 @@ export class Game {
       this.soloResultShown = false;
       this.onSoloResult(null);
     }
+  }
+
+  /** The run is on another road: nothing drawn along the old one stays (afterRestart builds the new one). */
+  private newRoad(): void {
+    this.chunks.clear();
+    this.landmarks.clear();
   }
 
   /** The renderer's side of a new run (or a restored car): world chunks, physics stepper and camera smoothing. */
