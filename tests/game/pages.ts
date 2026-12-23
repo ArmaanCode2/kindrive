@@ -112,8 +112,8 @@ export class Page {
     input.throttle = Math.min(1, Math.max(0, 0.25 + 0.4 * off));
     input.brake = off < -1 || this.speed === 0 ? Math.min(1, -0.2 * off) : 0;
     if (this.director.flow.crashed) input.throttle = input.brake = input.steer = 0;
-    input.handbrake = this.session.heldMs() > 0;
-    if (input.handbrake) input.throttle = input.brake = 0;
+    input.handbrake = false;
+    if (this.session.heldMs() > 0) { input.throttle = 0; input.brake = v > 2 ? 1 : 0; input.handbrake = v <= 2; }
   }
 
   get z(): number { return this.sim.worldZ(); }

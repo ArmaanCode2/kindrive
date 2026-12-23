@@ -138,6 +138,13 @@ describe('PoliceCars', () => {
   const here = new THREE.Vector3(), straight = new THREE.Quaternion();
   const scene = new THREE.Scene(), glows = new Glows(new THREE.Scene(), 2), police = new PoliceCars(scene, material, new THREE.MeshLambertMaterial(), 8), all = Array.from({ length: SLOTS }, (_, i) => view(i, i * 12));
   const red = (v: PlayerCarView): number => (v.root.children[0] as THREE.InstancedMesh).instanceColor!.getX(0);
+  it('flash once as they turn into police, not every time their lights go on', () => {
+    const p = new PoliceCars(new THREE.Scene(), material, new THREE.MeshLambertMaterial(), 8), flash = (p as unknown as { flash: Float32Array }).flash;
+    p.prepare();
+    const step = (mask: number, lights: number): number => { p.begin(mask, lights, false, 100, 1, 1, BEACONS); return flash[2]; }; // (a second each: a flash is over by then)
+    expect([step(0b100, 0b100), step(0b100, 0b100), step(0b100, 0), step(0b100, 0b100)]).toEqual([1, 0, 0, 0]);
+    expect([step(0, 0), step(0b100, 0b100)]).toEqual([0, 1]);
+  });
   /** One picture with these police cars. */
   const picture = (mask: number, lights = mask, bars: number = BEACONS): boolean => {
     glows.begin(); if (!police.begin(mask, lights, false, 100 + FLASH.hold / 2, 1 / 60, 1, bars)) return false;

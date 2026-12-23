@@ -99,9 +99,9 @@ export class PoliceCars {
     const before = this.mask;
     if (mask === 0 && before === 0) return false;
     if (mask !== 0 && !this.ready) { this.step(renderer); if (!this.ready) return false; }
-    // Whoever turns into police while the lights are on does it in a flash.
+    // Whoever turns into police with the lights on does it in a flash. (Not every time the lights go on: that would be too much of it.)
     for (let i = 0; i < SLOTS; i++) {
-      const now = (mask & lights) >> i & 1, old = (before & this.lights) >> i & 1;
+      const now = (mask & lights) >> i & 1, old = before >> i & 1;
       this.flash[i] = now && !old && !calm ? 1 : Math.max(0, this.flash[i] - dt / FLASH_S);
     }
     this.mask = mask; this.lights = lights; this.calm = calm; this.seconds = clock; this.dt = dt; this.night = night; this.range = Math.min(BEACONS, bars);

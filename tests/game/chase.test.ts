@@ -1,6 +1,6 @@
 // The rules of the police chase (game/chase.ts): who is police when, what counts as right behind somebody, and the clock.
 import { describe, expect, it } from 'vitest';
-import { behind, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, type ChaseState } from '../../src/game/chase';
+import { behind, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../../src/game/chase';
 import { choiceOf, compareResults, winnersOf } from '../../src/game/race';
 import { CARS, specOf } from '../../src/vehicle/cars';
 
@@ -12,6 +12,7 @@ describe('who is police', () => {
   it('from the start, or from the moment they joined', () => {
     const c = chase(0b10, { slot: 3, ms: 30_000, by: 1 });
     expect([isPolice(c, 1, -3000), isPolice(c, 3, 29_999), isPolice(c, 3, 30_000), isPolice(c, 0, 99_999)]).toEqual([true, false, true, false]);
+    expect([catchesFrom(chase(0, { slot: 2, ms: 1000, by: TOOK_OVER }), 2), catchesFrom(chase(0, { slot: 2, ms: 40_000, by: TOOK_OVER }), 2)]).toEqual([HEAD_START_MS + FRESH_MS, 40_000 + FRESH_MS]);
     expect([catchesFrom(c, 1), catchesFrom(c, 3), catchesFrom(c, 0)]).toEqual([HEAD_START_MS, 30_000 + FRESH_MS, Infinity]);
   });
 });
@@ -61,6 +62,30 @@ function drive(chaseNow: ChaseState, cars: { x: number; z: number; v: number; la
   }
   return caught;
 }
+
+describe('a car that crashes and comes back', () => {
+  it('counts where it was before until the crash, and never on the way between the two places', () => {
+    const track = new ChaseTrack(), now = chase(0b1), out: number[] = [], gone = HEAD_START_MS + 5000, again = gone + 4000;
+    for (let t = HEAD_START_MS - 1000; t <= again + CATCH_MS + 400 && out.length === 0; t += 200) {
+      if (t === gone) track.leave(0, gone, again);
+      track.note(1, t, 0, 0.04 * t, 0, 40);
+      if (t < gone || t >= again) track.note(0, t, 0, 0.04 * t - 20, 0, 40);
+      while (track.look(now, 0, t, () => true) > 0) { for (const c of track.caught) out.push(c.ms); break; }
+    }
+    // Five seconds before the crash do not count together with what comes after it.
+    expect(out).toEqual([again + CATCH_MS]);
+  });
+
+  it('a catch just before the crash is known although the room looks at it later', () => {
+    const track = new ChaseTrack(), now = chase(0b1), end = HEAD_START_MS + CATCH_MS + 200;
+    track.look(now, 0, HEAD_START_MS - 200, () => true);
+    for (let t = HEAD_START_MS - 200; t < end - 1000; t += 200) { track.note(1, t, 0, 0.04 * t, 0, 40); track.note(0, t, 0, 0.04 * t - 20, 0, 40); expect(track.look(now, 0b11, t, () => true)).toBe(0); }
+    for (let t = end - 1000; t < end; t += 200) { track.note(1, t, 0, 0.04 * t, 0, 40); track.note(0, t, 0, 0.04 * t - 20, 0, 40); }
+    track.leave(0, end, end + 4000);
+    expect(track.look(now, 0b10, end, () => true)).toBe(1);
+    expect(track.caught).toEqual([{ slot: 1, ms: HEAD_START_MS + CATCH_MS, by: 0 }]);
+  });
+});
 
 describe('the room', () => {
   it('catches a runner after eight seconds, not a moment before, and the first police not in their head start', () => {

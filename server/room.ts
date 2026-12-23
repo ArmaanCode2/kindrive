@@ -355,6 +355,7 @@ export interface SocketAttachment {
   sky?: SkyChoice;
   race?: RaceChoice;
   bumping?: boolean;
+  bumpedBefore?: boolean;
   /** Room-level: the build the room is on (a new one is a coalesced save). */
   build?: string;
   /** Room-level: the id of the last run that ended (its return to the lobby is a coalesced save). */
@@ -561,7 +562,7 @@ function readAttachment(a: unknown): SocketAttachment | null {
     ready: bool(o.ready), readyAt: o.readyAt === null ? null : num(o.readyAt), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
     role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat,
-    away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, car: pickCar(o.car), sky: pickSky(o.sky) ?? undefined, race: pickRace(o.race) ?? undefined, bumping: bool(o.bumping), build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
+    away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, car: pickCar(o.car), sky: pickSky(o.sky) ?? undefined, race: pickRace(o.race) ?? undefined, bumping: bool(o.bumping), bumpedBefore: bool(o.bumpedBefore), build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
   };
 }
 
@@ -1150,7 +1151,7 @@ export class Room<S> {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
       ready: p.ready, readyAt: p.readyAt ?? null, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
       role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat),
-      away: p.away, link: p.link, car: p.car, sky: this.state?.sky, race: this.state?.race, bumping: this.state?.bumping, build: this.state?.build ?? undefined, ended: this.endedRun,
+      away: p.away, link: p.link, car: p.car, sky: this.state?.sky, race: this.state?.race, bumping: this.state?.bumping, bumpedBefore: this.state?.bumpedBefore, build: this.state?.build ?? undefined, ended: this.endedRun,
     });
   }
 
@@ -1256,6 +1257,7 @@ export class Room<S> {
     if (a.sky !== undefined && this.state !== null) this.state.sky = a.sky; // every live socket has the newest
     if (a.race !== undefined && this.state !== null) this.state.race = a.race; // (so has it of this)
     if (a.bumping !== undefined && this.state !== null) this.state.bumping = a.bumping; // (and of this)
+    if (a.bumpedBefore !== undefined && this.state !== null) this.state.bumpedBefore = a.bumpedBefore;
     // A role change not yet saved (P3). Seats are checked against the others in finishRestore().
     if (a.role !== undefined) {
       p.role = a.role;
@@ -1805,21 +1807,33 @@ export class Room<S> {
       const p = st.players[i];
       if (p !== null && p.status === 'driving' && p.connected && !(p.back !== undefined && now < p.back.ms + 500)) here |= 1 << i;
     }
-    while (this.track.look(chase, here, now, this.chased) > 0) {
-      for (const c of this.track.caught) {
-        if (isPolice(chase, c.slot, c.ms)) continue;
-        st.outcomes[c.slot] = null; // (through the gate since, but it was too late by then)
-        this.join(st, c.slot, c.ms, c.by);
-      }
-      this.settle();
-      if (st.play?.chase !== chase) return;
-    }
+    if (this.takeCatches(st, run, chase, here)) this.settle();
   }
 
-  /** Whether the car of `slot` takes part in the chase at run time `t`: on the road, not crashed, not through the gate. */
+  /** Whoever is caught by now joins the police. `here`: the cars whose places are waited for, a bit per slot (0: the run is over, what is known has to do). */
+  private takeCatches(st: RoomState, run: RunInfo, chase: ChaseState, here: number): boolean {
+    let any = false;
+    while (this.track.look(chase, here, this.now - run.t0, this.chased) > 0) {
+      for (const c of this.track.caught) {
+        const p = st.players[c.slot], out = st.outcomes[c.slot];
+        if (p === null || everPolice(chase, c.slot)) continue;
+        this.join(st, c.slot, c.ms, c.by);
+        // (Through the gate since, or out of the car, but it was too late by then.)
+        st.outcomes[c.slot] = out === null || onRoad(p) ? null
+          : chaseResult(chase, { id: c.slot, nickname: out.nickname, distance: Math.min(out.distance, run.race.km * 1000 - 10), timeMs: out.timeMs, outcome: 'caught' });
+        const by = c.by < 0 ? null : st.outcomes[c.by];
+        if (by !== null) chaseResult(chase, by); // (who caught them has left the car since: one more for them)
+        any = true;
+      }
+    }
+    return any;
+  }
+
+  /** Whether the car of `slot` took part in the chase at run time `t`: on the road, not crashed, not through the gate. */
   private readonly chased = (slot: number, t: number): boolean => {
-    const st = this.state!, p = st.players[slot];
-    if (p === null || !onRoad(p) || t >= (st.outcomes[slot]?.timeMs ?? Infinity)) return false;
+    const st = this.state!, p = st.players[slot], out = st.outcomes[slot];
+    if (p === null || (out?.outcome === 'finished' && t >= out.timeMs)) return false;
+    if (!onRoad(p) && !(p.status === 'out' && t < this.lasted[slot])) return false; // (they left the car a moment ago)
     return p.back === undefined || t >= p.back.ms || t < this.crashedMs[slot];
   };
 
@@ -1835,7 +1849,7 @@ export class Room<S> {
   /** Police chase: all police have left the run, and there are still two runners or more: the one furthest back takes over. */
   private newPolice(st: RoomState, run: RunInfo, chase: ChaseState): void {
     const now = this.now - run.t0;
-    let runners = 0, last = -1, least = Infinity;
+    let runners = 0, last = -1, least = Infinity, lastHere = false;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
       if (p === null || !onRoad(p)) continue;
@@ -1843,9 +1857,12 @@ export class Room<S> {
       if (st.outcomes[i] !== null) continue;
       runners++;
       const z = this.raceZ[i] === this.raceZ[i] ? this.raceZ[i] : p.back?.z ?? startZ(i);
-      if (z < least) { least = z; last = i; }
+      // (Whoever is away right now, or has their tab hidden, is asked last: nobody would be chased.)
+      const isHere = p.connected && p.status === 'driving';
+      if (last < 0 || (isHere === lastHere ? z < least : isHere)) { least = z; last = i; lastHere = isHere; }
     }
-    if (runners >= 2) this.join(st, last, Math.max(0, Math.round(now)), TOOK_OVER);
+    // (Unless they caught somebody just before they left.)
+    if (runners >= 2 && !this.takeCatches(st, run, chase, 0)) this.join(st, last, Math.max(0, Math.round(now)), TOOK_OVER);
   }
 
   /** Police chase: a runner is police from run time `ms` on, caught by `by` or (-1) after a crash. */
@@ -1867,8 +1884,8 @@ export class Room<S> {
     if (last === Infinity || !(this.raceZ[c.slot] < last - FAR_BEHIND_M + CATCH_UP_SLACK_M)) return;
     this.caughtUpAt[c.slot] = this.now;
     this.crashedMs[c.slot] = now;
-    this.track.forget(c.slot);
     this.down(run, c.slot, p, now - COME_BACK_MS + CATCH_UP_MS);
+    this.track.leave(c.slot, now, p.back!.ms);
     this.active(c, p);
   }
 
@@ -2061,9 +2078,9 @@ export class Room<S> {
     if (had === null && this.comesBack(st)) {
       const chase = st.play?.chase;
       this.crashedMs[c.slot] = ms;
-      this.track.forget(c.slot);
       if (chase !== undefined && !isPolice(chase, c.slot, ms)) this.join(st, c.slot, ms, -1);
       this.down(run, c.slot, p, ms);
+      this.track.leave(c.slot, ms, p.back!.ms);
       this.active(c, p);
       this.settle();
       return;
@@ -2374,7 +2391,7 @@ export class Room<S> {
         role: 'driver', seat: null, standRole: 'driver', standSeat: null, lastZ: null, car: DEFAULT_CAR,
       };
       // Police chase: a newcomer's turn as police comes as if they had been here all evening.
-      const turns = Math.min(...st.players.map((q, i) => (q === null || i === slot ? Infinity : q.policed ?? 0)));
+      const turns = Math.min(...st.players.map((q, i) => (q === null || i === slot || q.standRole !== 'driver' ? Infinity : q.policed ?? 0)));
       if (turns > 0 && turns < Infinity) st.players[slot]!.policed = turns;
     }
     st.build = msg.build; // saved with the connection below; the attachment has it too
@@ -2766,6 +2783,7 @@ export class Room<S> {
   }
 
   private startRun(st: RoomState): void {
+    this.lastCatches(st);
     // (A rematch while the last ones roll out: it was won all the same.)
     if (st.run !== null && st.play?.chase !== undefined && this.chaseOver(st, st.play.chase)) {
       for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -2878,6 +2896,7 @@ export class Room<S> {
    * is back on their standing (lobby) role and seat.
    */
   private toLobby(st: RoomState): void {
+    this.lastCatches(st);
     st.results = this.buildResults(st);
     st.raced = st.results !== null && st.run !== null ? { ...st.run.race } : null;
     if (st.run !== null) this.countWins(st, st.run, st.results); // (saved with the results)
@@ -2886,6 +2905,11 @@ export class Room<S> {
     // With results: saved at once, so a wake while everyone reads them keeps them (one write per run
     // end, at most one per RUN_GAP_MS). Without (nobody drove): coalesced as before.
     this.touch(st.results !== null ? SAVE_NOW : SAVE_SOON);
+  }
+
+  /** Police chase, the run ends now: a catch in its last second is not known yet, since the room waits for everybody's places. */
+  private lastCatches(st: RoomState): void {
+    if (st.phase === 'running' && st.run !== null && st.play?.chase !== undefined) this.takeCatches(st, st.run, st.play.chase, 0);
   }
 
   /** The score of the evening. */

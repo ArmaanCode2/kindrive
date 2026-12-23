@@ -45,10 +45,20 @@ export function isPolice(c: Readonly<ChaseState>, slot: number, t: number): bool
 /** Whether that driver is police by now, or is about to be (a crash can be a moment ahead of the room's clock). */
 export const everPolice = (c: Readonly<ChaseState>, slot: number): boolean => ((c.first >> slot) & 1) === 1 || c.joined.some((j) => j.slot === slot);
 
+/** Whether that driver gives the others a head start: police from the start, or in place of them. */
+export function waits(c: Readonly<ChaseState>, slot: number): boolean {
+  if (((c.first >> slot) & 1) === 1) return true;
+  for (let i = 0; i < c.joined.length; i++) if (c.joined[i].slot === slot) return c.joined[i].by === TOOK_OVER;
+  return false;
+}
+
 /** From when on that driver can catch somebody (Infinity: a runner). */
 export function catchesFrom(c: Readonly<ChaseState>, slot: number): number {
   if (((c.first >> slot) & 1) === 1) return HEAD_START_MS;
-  for (let i = 0; i < c.joined.length; i++) if (c.joined[i].slot === slot) return c.joined[i].ms + FRESH_MS;
+  for (let i = 0; i < c.joined.length; i++) {
+    const { slot: s, ms, by } = c.joined[i];
+    if (s === slot) return (by === TOOK_OVER ? Math.max(ms, HEAD_START_MS) : ms) + FRESH_MS;
+  }
   return Infinity;
 }
 
@@ -127,6 +137,10 @@ export class ChaseTrack {
   private readonly n = new Int32Array(MAX_PLAYERS);
   private readonly next = new Int32Array(MAX_PLAYERS);
   private readonly newest = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
+  /** Per slot: the car was off the road from `gone` to `again`, and on it before that from `since` on. */
+  private readonly since = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
+  private readonly gone = new Float64Array(MAX_PLAYERS).fill(Number.POSITIVE_INFINITY);
+  private readonly again = new Float64Array(MAX_PLAYERS).fill(Number.POSITIVE_INFINITY);
   private readonly clocks = new CatchClocks();
   /** The moment looked at last (NaN: none yet). */
   private seen = Number.NaN;
@@ -139,15 +153,22 @@ export class ChaseTrack {
     this.n.fill(0);
     this.next.fill(0);
     this.newest.fill(Number.NEGATIVE_INFINITY);
+    this.since.fill(Number.NEGATIVE_INFINITY);
+    this.gone.fill(Number.POSITIVE_INFINITY);
+    this.again.fill(Number.POSITIVE_INFINITY);
     this.clocks.clear();
     this.seen = Number.NaN;
     this.caught.length = 0;
   }
 
-  /** The car is off the road for a while: its next place is somewhere else. */
-  forget(slot: number): void {
-    this.n[slot] = this.next[slot] = 0;
-    this.newest[slot] = Number.NEGATIVE_INFINITY;
+  /**
+   * The car is off the road from run time `gone` to `again`, and then somewhere else. Where it was before still counts for
+   * the moments before: the room looks at them a little later, and a catch just before a crash is a catch.
+   */
+  leave(slot: number, gone: number, again: number): void {
+    if (this.again[slot] < Infinity) this.since[slot] = this.again[slot];
+    this.gone[slot] = gone;
+    this.again[slot] = again;
   }
 
   /** The car of `slot` was here at run time `t`, ms. */
@@ -200,10 +221,15 @@ export class ChaseTrack {
 
   /** Where the car was at `t`; false: nothing is known of it from around then. */
   private at(slot: number, t: number, out: { x: number; z: number; vx: number; vz: number }): boolean {
-    const n = this.n[slot], base = slot * KEPT;
+    const n = this.n[slot], base = slot * KEPT, back = t >= this.again[slot];
+    if (!back && t >= this.gone[slot]) return false;
+    // (Only places of the same life say where it was.)
+    const from = back ? this.again[slot] : this.since[slot], to = back ? Infinity : this.gone[slot];
     let after = -1;
     for (let k = 1; k <= n; k++) {
       const i = base + ((this.next[slot] - k + KEPT) % KEPT);
+      if (this.t[i] >= to) continue;
+      if (this.t[i] < from) return false;
       if (this.t[i] > t) { after = i; continue; }
       out.vx = this.vx[i]; out.vz = this.vz[i];
       if (after >= 0) {

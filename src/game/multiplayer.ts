@@ -51,7 +51,7 @@ import { acceptSample, fillCarState, SendSchedule } from './carState';
 import type { BumpCars } from './bumpCars';
 import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
-import { COME_BACK_BEHIND_M, FAR_BEHIND_M, HEAD_START_MS, isPolice, type ChaseState } from './chase';
+import { COME_BACK_BEHIND_M, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, waits, type ChaseState } from './chase';
 import { CRUISE, sameRace, startZ, type RaceChoice } from './race';
 import { Lives } from './lives';
 import { smoothAngle, type HeadAngles } from './look';
@@ -216,6 +216,8 @@ interface Epilogue {
   mode: ViewMode;
   watched: number;
   seat: number;
+  /** Police chase: who was police in the end, a bit per slot. */
+  police: number;
 }
 
 const newPose = (): RemotePose => ({
@@ -1033,18 +1035,19 @@ export class MultiplayerSession {
     return c !== null && isPolice(c, slot, this.timelineMs());
   }
 
-  /** The same as bits, for whoever draws the cars. */
+  /** The same as bits, for whoever draws the cars; also in the seconds after the run. */
   get policeMask(): number {
     const c = this.chase;
+    if (!c) return this.epilogue?.police ?? 0;
     let mask = 0;
-    if (c) for (let i = 0; i < MAX_PLAYERS; i++) if (isPolice(c, i, this.timelineMs())) mask |= 1 << i;
+    for (let i = 0; i < MAX_PLAYERS; i++) if (isPolice(c, i, this.timelineMs())) mask |= 1 << i;
     return mask;
   }
 
-  /** Police from the start stand still at first: until then, ms (0: we drive). */
+  /** Police from the start (or in place of them) stand still at first: until then, ms (0: we drive). */
   heldMs(): number {
     const c = this.chase;
-    return c !== null && this.driving && ((c.first >> this.state.you) & 1) === 1 ? Math.max(0, HEAD_START_MS - this.runMs()) : 0;
+    return c !== null && this.driving && waits(c, this.state.you) ? Math.max(0, HEAD_START_MS - this.runMs()) : 0;
   }
 
   /** The runner furthest back that we see on the road, us excluded; -1: none. */
@@ -1086,7 +1089,10 @@ export class MultiplayerSession {
   /** Police chase: our clocks, and near a catch our place goes out faster, so that the room knows it in time. */
   private watchChase(now: number): void {
     const c = this.chase, room = this.state.room;
-    if (!c || !room) return this.sight.clear();
+    if (!c || !room) {
+      if (!this.epilogue?.police) this.sight.clear(); // (lamps and sirens go on until the results are there)
+      return;
+    }
     // (Not our own car while it lies there as a wreck.)
     const own = this.viewing || this.crashedIn(this.appliedRunId, this.livedLife) ? -1 : this.state.you;
     this.sight.look(c, room.players, this.remotes, own, this.opts.host.snapshot, this.timelineMs());
@@ -1291,7 +1297,9 @@ export class MultiplayerSession {
         const seat = prevMode === 'ride' ? findPlayer(prev.room, prev.you)?.seat ?? null : null;
         const watched = seat ? seat.car : prevMode === 'drive' ? prev.you : this.target.target;
         // Viewers see the run's end later than it happened, by their playback delay.
-        this.epilogue = { run, until: this.localNow() + RESULTS_DELAY_MS + this.viewLagMs, mode: prevMode, watched, seat: seat ? seat.seat : 0 };
+        this.epilogue = { run, until: this.localNow() + RESULTS_DELAY_MS + this.viewLagMs, mode: prevMode, watched, seat: seat ? seat.seat : 0, police: 0 };
+        const chase = prev.room?.play?.chase;
+        if (chase) for (let i = 0; i < MAX_PLAYERS; i++) if (everPolice(chase, i)) this.epilogue.police |= 1 << i;
       }
     }
     if (next.failure || next.room?.phase === 'running') this.epilogue = null;

@@ -1153,7 +1153,10 @@ export class Game {
       si.handbrake = inp.handbrake;
       si.analog = si.stick = inp.analog;
       if (inp.shift !== 0) si.shift = inp.shift; // kept until a step takes it: many frames run none
-      if (session && session.heldMs() > 0) { si.throttle = si.brake = 0; si.handbrake = true; } // (the police give the others a head start)
+      if (session && session.heldMs() > 0) { // (the police give the others a head start; whoever takes their place is rolling already)
+        const rolls = this.sim.snapshot.speed > 2;
+        si.throttle = 0; si.brake = rolls ? 1 : 0; si.handbrake = !rolls;
+      }
     } else {
       si.shift = 0;
       si.throttle = si.brake = si.steer = 0;

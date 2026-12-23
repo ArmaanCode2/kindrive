@@ -54,6 +54,19 @@ describe('police chase, whole pages', () => {
     expect(far.session.policeMask).toBe((1 << you) | (1 << cop.session.you));
   }, 60_000);
 
+  it('police cars stay police cars until the results are there', async () => {
+    const { cop, runners: [r] } = await chase(['Ann', 'Ben'], 28);
+    await p.go(13_000, undefined, 3);
+    r.wall();
+    let after = 0;
+    await p.go(30_000, () => {
+      for (const x of p.pages) if (x.session.inEpilogue) { after++; expect(x.session.policeMask).toBe(0b11); }
+    }, 3);
+    expect(after).toBeGreaterThan(20);
+    for (const x of p.pages) expect([x.room.phase, x.session.inEpilogue, x.session.policeMask]).toEqual(['lobby', false, 0]);
+    expect(cop.me.wins).toBe(1);
+  }, 60_000);
+
   it('left far behind, R brings the police back to the others; pressed twice it is no vote for a restart', async () => {
     const { cop, runners: [r] } = await chase(['Ann', 'Ben'], 32);
     await p.go(11_000, undefined, 3);
