@@ -43,7 +43,7 @@ describe('patchSurface', () => {
   });
   it('paints only the paint of a car, lights its lamps, and turns the wheels of traffic', () => {
     const paint = compile('paint').shader, traffic = compile('traffic').shader;
-    for (const s of [paint, traffic]) { expect(s.vertexShader).toContain('mix( vec3( 1.0 ), vec3( mod( instanceColor.r, 2.0 ), instanceColor.gb ), surface.w )'); expect(s.vertexShader).not.toContain('#include <color_vertex>'); expect(s.fragmentShader).toContain('vKdSurface.y * max( kdCarLights, 0.42 )'); }
+    for (const s of [paint, traffic]) { expect(s.vertexShader).toContain('mix( vec3( 1.0 ), mod( instanceColor, 2.0 ), surface.w )'); expect(s.vertexShader).not.toContain('#include <color_vertex>'); expect(s.fragmentShader).toContain('vKdSurface.y * max( kdCarLights, 0.42 )'); }
     expect(traffic.vertexShader).toContain('kdRim'); expect(traffic.vertexShader).toContain('kdTurn');
   });
 });

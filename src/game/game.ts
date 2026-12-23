@@ -1472,7 +1472,7 @@ export class Game {
     this.cockpit.setShirt(slotColor(slot));
   }
 
-  /** Make what police cars need now (some tens of milliseconds), for a room that will need it: else the first one brings it. */
+  /** Make what police cars need now (0.2 s), for a room that will need it: else the first one brings it, some pictures late. */
   preparePolice(): void { this.police.prepare(this.renderer); this.sound.wantSirens(); }
 
   /** Whoever is police looks and sounds like it: after every car has its place in this picture, before the lights are handed over. */
@@ -1480,9 +1480,11 @@ export class Game {
     const p = this.police, low = this.tier.name === 'low', calm = this.calmLights || (this.fewFlashes?.matches ?? false);
     if (!p.begin(this.policeMask, this.policeLights, calm, this.frameNow / 1000, dt, this.light.carLights * (1 - 0.4 * this.cover), low ? 2 : 4, this.renderer)) return;
     const me = session && session.you >= 0 ? session.you : 0, seat = !cockpitView ? -1 : viewing ? this.watchedNow : me, eye = this.rig.camera;
+    p.dress(me, this.carView);
     if (!viewing && (this.carView.seen || cockpitView)) p.car(me, this.carView, cockpitView, this.glows, eye);
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const v = this.remoteViews[slot];
+      if (v) p.dress(slot, v);
       if (this.wreckDrawn[slot]) {
         const d = this.drawnPoses[slot];
         p.wreck(slot, session!.carOf(slot), this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), false, this.glows, eye);
