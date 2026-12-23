@@ -152,7 +152,7 @@ export class PoliceCars {
   /** The glows over its lamps: bigger the further off, so that a light bar is seen from the end of the road; and those behind the camera, which only a mirror shows, with its few pixels. */
   private shine(kit: PoliceKit, pos: THREE.Vector3, rot: THREE.Quaternion, far: number, burst: number, glows: Glows, behind: boolean): void {
     const p = this.p, q = this.q.copy(rot), fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
-    const one = far > 110, size = (0.34 + Math.min(4.5, far * 0.0145)) * (behind ? 3 : 1), strength = (1.1 + 0.9 * this.night) * Math.min(1.6, (this.range > 2 ? 0.55 : 0.3) + far * 0.012);
+    const one = far > 110, size = (0.34 + Math.min(4.5, far * 0.0145)) * (behind ? 3 : 1), strength = (1.1 + 0.9 * this.night) * Math.min(1.6, (this.range > 2 ? 0.55 : 0.3) + far * 0.012) * (behind ? 1.7 : 1);
     for (let i = 0; i < kit.lamps.length; i++) {
       const lamp = kit.lamps[i];
       // Far away a side is one light.
