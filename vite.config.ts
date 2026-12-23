@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { loadEnv, type Plugin } from 'vite';
+import { tooBig } from './tools/sizeLimits.ts';
 import { defineConfig } from 'vitest/config';
 
 // fileURLToPath decodes the path, so the build also works from folders with spaces or non-ASCII names.
@@ -53,6 +54,9 @@ function rapierWasmFile(): Plugin {
   };
 }
 
+/** The files that load before the menu, as the page names them. */
+const firstVisit = new Set<string>();
+
 /**
  * The page itself: the loading screen learns how much there is to load (index.html, FILES), the wasm starts to load at
  * once, and the stylesheet stands at the end of the body, or nothing would show before it has come. KINDRIVE_ORIGIN (kept
@@ -73,6 +77,7 @@ function wholePage(origin: string): Plugin {
           if (name !== wasm && !html.includes(`/${name}"`)) continue;
           files[`/${name}`] = gzipSync(f.type === 'chunk' ? f.code : f.source).length;
         }
+        for (const name of Object.keys(files)) firstVisit.add(name.slice(1));
         const sheets = html.match(/\s*<link rel="stylesheet"[^>]*>/g) ?? [];
         for (const s of sheets) html = html.replace(s, '');
         const picture = origin ? `\n    <meta property="og:image" content="${origin}/preview.jpg" />\n    <meta name="twitter:card" content="summary_large_image" />` : '';
@@ -84,12 +89,27 @@ function wholePage(origin: string): Plugin {
   };
 }
 
+/** Stops the build when a file for players has grown too big (tools/sizeLimits.ts). */
+function sizeLimits(): Plugin {
+  return {
+    name: 'kindrive-size-limits',
+    apply: 'build',
+    writeBundle(_options, bundle) {
+      const files: Record<string, number> = {};
+      for (const [name, f] of Object.entries(bundle)) if (/\.(js|css|wasm|woff2|html)$/.test(name)) files[name] = gzipSync(f.type === 'chunk' ? f.code : f.source).length;
+      const over = tooBig(files, [...firstVisit]);
+      if (over.length > 0) throw new Error(`Too big for players (tools/sizeLimits.ts):\n  ${over.join('\n  ')}`);
+      console.info(`first visit: ${Math.round([...firstVisit].reduce((n, name) => n + (files[name] ?? 0), 0) / 1000)} kB`);
+    },
+  };
+}
+
 // (An object, not a function: vitest.bots.config.ts builds on it.)
 export default defineConfig({
   define: {
     __KINDRIVE_BUILD__: JSON.stringify(BUILD),
   },
-  plugins: [rapierWasmFile(), wholePage((loadEnv('production', process.cwd(), 'KINDRIVE_').KINDRIVE_ORIGIN ?? '').replace(/\/+$/, '')), {
+  plugins: [rapierWasmFile(), sizeLimits(), wholePage((loadEnv('production', process.cwd(), 'KINDRIVE_').KINDRIVE_ORIGIN ?? '').replace(/\/+$/, '')), {
     // dist/build-id.txt: lets headless bots join a deployed room with the matching build.
     name: 'kindrive-build-id',
     apply: 'build',
