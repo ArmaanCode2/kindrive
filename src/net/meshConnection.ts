@@ -139,6 +139,8 @@ class MeshConnection implements RoomConnection {
   private readonly topSpeedAt = new Float64Array(MAX_PLAYERS);
   /** Per slot: how old the room's copies of a position get before newer ones come, ms (0: none yet). */
   private readonly relayAge = new Float64Array(MAX_PLAYERS);
+  /** Per slot: run time of the room's latest copy. */
+  private readonly relayRun = new Float64Array(MAX_PLAYERS);
   private readonly lastZ = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly crashTold = new Uint8Array(MAX_PLAYERS);
   // Round trips through the room, per slot: number and time of the last echo sent (NaN: answered), the result.
@@ -387,9 +389,10 @@ class MeshConnection implements RoomConnection {
     // A page without a link id sends through the room only: its frames are in order as they come.
     if (slot === this.room_.you || !run || slot >= MAX_PLAYERS || this.player(slot)?.link === undefined) this.ev.onCarState(rec);
     else {
-      const age = this.clock.now() - run.t0 - rec.runMs;
-      // (positions come several at a time: how old the first of them is says how long the wait for the next message can be)
-      if (this.clock.synced && rec.runMs > 0 && age >= 0) this.relayAge[slot] = age > this.relayAge[slot] ? age : this.relayAge[slot] + (age - this.relayAge[slot]) * 0.05;
+      // How old the copy before this one had become. (They come several at a time, so not just how old one is as it comes.)
+      const before = this.relayRun[slot], age = this.clock.now() - run.t0 - before;
+      if (this.clock.synced && before > 0 && rec.runMs > before && age >= 0) this.relayAge[slot] += (age - this.relayAge[slot]) * (age > this.relayAge[slot] ? 1 : 0.05);
+      this.relayRun[slot] = rec.runMs;
       this.arrived(rec, run, this.localNow(), false);
     }
   }
@@ -426,6 +429,7 @@ class MeshConnection implements RoomConnection {
       this.arrivals.resetAll();
       this.lastX.fill(Number.NaN);
       this.topSpeed.fill(0);
+      this.relayRun.fill(0);
       this.crashTold.fill(0);
       this.delays.reset();
       this.directCarAt.fill(Number.NEGATIVE_INFINITY);
@@ -440,7 +444,7 @@ class MeshConnection implements RoomConnection {
       this.page[slot] = link;
       this.arrivals.reset(slot);
       this.lastX[slot] = Number.NaN;
-      this.topSpeed[slot] = this.relayAge[slot] = 0;
+      this.topSpeed[slot] = this.relayAge[slot] = this.relayRun[slot] = 0;
       this.directCarAt[slot] = this.directHeadAt[slot] = Number.NEGATIVE_INFINITY;
     }
   }
