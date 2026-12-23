@@ -7,7 +7,7 @@ import type { SoundJob, SoundMade } from '../../src/sound/worker';
 
 const made = { nodes: 0 };
 class FakeNode { to = new Set<FakeNode>(); constructor() { made.nodes++; } connect(n: FakeNode) { this.to.add(n); return n; } disconnect() { this.to.clear(); } }
-class FakeParam { value = 0; setTargetAtTime(v: number) { this.value = v; } setValueAtTime(v: number) { this.value = v; } cancelScheduledValues() {} }
+class FakeParam { value = 0; how = ''; setTargetAtTime(v: number) { this.value = v; this.how = 'glide'; } setValueAtTime(v: number) { this.value = v; this.how = 'jump'; } cancelScheduledValues() {} }
 class FakeSource extends FakeNode { buffer: { duration: number } | null = null; loop = false; playbackRate = new FakeParam(); onended: (() => void) | null = null; started = 0; start() { void this.buffer!.duration; this.started++; } stop() {} }
 class FakeContext {
   state = 'running'; currentTime = 1; destination = new FakeNode(); sources: FakeSource[] = [];
@@ -84,6 +84,23 @@ describe('SoundSystem', () => {
     heard(1); ctx.currentTime += 0.06; expect(heard(1)).toBeGreaterThan(0.1);
     for (let i = 0; i < 9; i++) { expect(heard(2)).toBe(0); ctx.currentTime += 0.005; }
     ctx.currentTime += 0.01; expect(heard(2)).toBeGreaterThan(0.1);
+  });
+
+  it('a voice that takes another car has its pitch and side at once, and glides only from then on', () => {
+    const s = start(), at = (id: number, x: number, vz: number): { pan: FakeParam; rate: FakeParam } => {
+      s.frame.begin(); Object.assign(s.frame, { quiet: false, speed: 0, x: 0, y: 0, z: 0, vx: 0, vz: 0, rightX: 1, rightZ: 0 });
+      Object.assign(s.frame.take('traffic', id, 5)!, { x, y: 0, z: 4, vx: 0, vz }); s.update(1 / 60);
+      const loop = ctx.sources.filter((q) => q.loop && q.to.size > 0)[0], panner = [...([...loop.to][0] as FakeNode).to][0] as unknown as { pan: FakeParam };
+      return { pan: panner.pan, rate: loop.playbackRate };
+    };
+    at(1, 3, 30); ctx.currentTime += 0.06;
+    let v = at(1, 3, 30); expect([v.pan.how, v.rate.how]).toEqual(['jump', 'jump']);
+    const side = v.pan.value, pitch = v.rate.value; expect(Math.abs(side)).toBeGreaterThan(0.1);
+    ctx.currentTime += 0.02; v = at(1, 1, 10); expect([v.pan.how, v.rate.how]).toEqual(['glide', 'glide']);
+    v = at(2, -3, -30); const before = [v.pan.value, v.rate.value]; // the old car's, while it goes quiet
+    ctx.currentTime += 0.03; v = at(2, -3, -30); expect([v.pan.value, v.rate.value]).toEqual(before);
+    ctx.currentTime += 0.03; v = at(2, -3, -30); expect([v.pan.how, v.rate.how]).toEqual(['jump', 'jump']);
+    expect(v.pan.value).toBeCloseTo(-side, 5); expect(v.rate.value).toBeGreaterThan(pitch);
   });
 
   it('one bolt thunders once, and changing from driving to watching knocks no gearbox', () => {

@@ -82,6 +82,13 @@ class Dial {
     this.last = value;
     this.param.setTargetAtTime(value, this.ctx.currentTime, this.soft);
   }
+  /** At once: for a sound nobody hears yet. */
+  jump(value: number): void {
+    if (!Number.isFinite(value)) return;
+    this.last = value;
+    this.param.cancelScheduledValues(this.ctx.currentTime);
+    this.param.setValueAtTime(value, this.ctx.currentTime);
+  }
   /** To silence within CUT seconds. */
   cut(): void {
     this.last = 0;
@@ -101,6 +108,8 @@ class Loop {
   private inMix = false; private idle = 0;
   /** Quiet until then (sound card's time), and the sound before this one ends then. */
   private quietUntil = 0; private endsAt = 0;
+  /** Another sound or car than before: its first pitch and side are not glided to. */
+  private newPitch = true; private newSide = true;
   constructor(private readonly ctx: BaseAudioContext, to: AudioNode, sided = false, private readonly soft = 0.06) {
     this.out = ctx.createGain(); this.out.gain.value = 0;
     this.gain = new Dial(ctx, this.out.gain, soft, 0.002);
@@ -111,7 +120,7 @@ class Loop {
     if (old) { if (this.inMix) { this.hush(); this.endsAt = this.quietUntil; old.onended = () => old.disconnect(); old.stop(this.endsAt); } else { old.stop(); old.disconnect(); } }
     const s = this.source = this.ctx.createBufferSource();
     s.buffer = buffer; s.loop = true; this.inMix = false; s.start(Math.max(now, this.endsAt), Math.random() * buffer.duration);
-    this.rate = new Dial(this.ctx, s.playbackRate, this.soft, 0.0015);
+    this.rate = new Dial(this.ctx, s.playbackRate, this.soft, 0.0015); this.newPitch = true;
   }
   /** `fresh`: this is another car now, so out of silence. */
   volume(k: number, fresh = false): void {
@@ -119,11 +128,11 @@ class Loop {
     if (fresh) this.hush();
     if (!this.hushed) this.gain.to(k > 0.002 ? k : 0);
   }
-  // (Pitch and side of the other car come after the silence as well.)
-  pitch(rate: number): void { if (!this.hushed) this.rate?.to(rate); }
-  pan(side: number): void { if (!this.hushed) this.side?.to(side); }
+  // (Pitch and side of the other car come when the silence is over, and at once: a glide would be heard as the sound comes up.)
+  pitch(rate: number): void { if (this.hushed) return; if (this.newPitch) { this.newPitch = false; this.rate?.jump(rate); } else this.rate?.to(rate); }
+  pan(side: number): void { if (this.hushed) return; if (this.newSide) { this.newSide = false; this.side?.jump(side); } else this.side?.to(side); }
   private get hushed(): boolean { return this.ctx.currentTime < this.quietUntil; }
-  private hush(): void { this.gain.cut(); this.quietUntil = this.ctx.currentTime + CUT; }
+  private hush(): void { this.gain.cut(); this.quietUntil = this.ctx.currentTime + CUT; this.newPitch = this.newSide = true; }
 }
 
 /** The loops of one engine; `count`: how many of the 2 x BANDS are there. */
