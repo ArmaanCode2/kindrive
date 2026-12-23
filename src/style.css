@@ -618,7 +618,7 @@ body {
 /* A race: place, way left and time, at the top like a sign over the road. */
 .run-race {
   position: fixed;
-  left: 50%;
+  left: min(50%, calc(100vw - 566px)); /* (never under the settings button, beside the list of players) */
   top: 16px;
   transform: translateX(-50%);
   padding: 8px 18px 9px;
