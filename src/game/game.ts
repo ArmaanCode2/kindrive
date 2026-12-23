@@ -116,6 +116,11 @@ const DRAWN_POSE_MS = 500;
 /** Faded other-player cars: stale connection or ghost. */
 /** Our car has to stand this long before a change that can freeze the picture for a moment. */
 const STANDING_MS = 1500;
+/**
+ * How far ahead the road is built. The road that carries the wheels is built when the car passes a multiple of 100 m; the drawn
+ * one never at the same moment, or both fall on one frame (a small jerk every 100 m).
+ */
+const roadAhead = (drawDistance: number): number => (Math.abs(drawDistance % 100 - 50) > 30 ? Math.floor(drawDistance / 100 + 0.3) * 100 + 50 : drawDistance);
 /** Lines that only list the keys: they go after a while. */
 const KEY_HINTS = new Set<string>([...HINTS, ...MULTI_HINTS, RIDE_HINT, WATCH_HINT]);
 /** The lane of the camera that shows the car, and this much to either side, stays empty, metres. */
@@ -402,7 +407,7 @@ export class Game {
     this.chunks.setPlants(this.tier.plants);
     this.chunks.setNearDetail(this.tier.name !== 'low');
     this.landmarks = new Landmarks(this.sim.road, this.sim.physics, this.ctx.scene, propMat, (map) => patchSurface(new THREE.MeshLambertMaterial({ map }), 'prop'), DECOR_LAYER);
-    this.chunks.setAhead(this.tier.drawDistance);
+    this.chunks.setAhead(roadAhead(this.tier.drawDistance));
 
     this.carMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'paint');
     this.fadedMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, opacity: GHOST_OPACITY }), 'faded');
@@ -662,7 +667,7 @@ export class Game {
     const shadows = this.tier.shadowMapSize > 0;
     this.picture.setOptions(this.tier);
     applyTierToScene(this.ctx, this.tier);
-    this.chunks.setAhead(this.tier.drawDistance);
+    this.chunks.setAhead(roadAhead(this.tier.drawDistance));
     this.chunks.setPlants(this.tier.plants);
     this.chunks.setNearDetail(this.tier.name !== 'low');
     this.chunks.update(this.focusWorldZ, this.lookingBack);

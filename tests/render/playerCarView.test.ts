@@ -1,0 +1,69 @@
+// A player's car as it is drawn: two meshes, the wheels where the physics has them, and out of the picture not at all.
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { wheelPlace } from '../../src/render/carModel';
+import { PlayerCarView } from '../../src/render/playerCarView';
+import { applyLight, type RenderContext } from '../../src/render/scene';
+import { lightOf, newLight } from '../../src/render/atmosphere';
+import { newConditions } from '../../src/world/conditions';
+
+const wheels = [0, 1, 2, 3].map((i) => ({ x: i % 2 === 0 ? 0.78 : -0.78, y: -0.2 - i * 0.01, z: i < 2 ? 1.36 : -1.36, spin: 0.3 * i, steer: i < 2 ? 0.2 : 0, slide: 0 }));
+const none = new THREE.Vector3();
+
+describe('PlayerCarView', () => {
+  it('draws a car as two meshes, each wheel at its place with its outside out', () => {
+    const v = new PlayerCarView(new THREE.MeshLambertMaterial(), true, 0x2244ff);
+    const pos = new THREE.Vector3(3, 1, 40), rot = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, 0.4);
+    v.update(pos, rot, wheels, none, 1 / 60);
+    const meshes = v.root.children as THREE.InstancedMesh[];
+    expect(meshes).toHaveLength(2);
+    expect(meshes.every((m) => m.isInstancedMesh && m.castShadow)).toBe(true);
+    v.root.updateMatrixWorld(true);
+    const drawn = meshes[1], m = new THREE.Matrix4(), place = wheelPlace('sedan');
+    expect(drawn.count).toBe(4);
+    wheels.forEach((w, i) => {
+      const side = i % 2 === 0 ? 1 : -1;
+      drawn.getMatrixAt(i, m);
+      m.premultiply(drawn.matrixWorld);
+      const at = new THREE.Vector3().setFromMatrixPosition(m);
+      const want = new THREE.Vector3(w.x + side * place.out, w.y + place.up, w.z).applyQuaternion(rot).add(pos);
+      expect(at.distanceTo(want), `wheel ${i}`).toBeLessThan(1e-5);
+      const out = new THREE.Vector3(1, 0, 0).transformDirection(m), left = new THREE.Vector3(side, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, w.steer).applyQuaternion(rot);
+      expect(out.dot(left)).toBeCloseTo(1, 5);
+    });
+  });
+
+  it('leaves out a car behind the camera, never one in the picture', () => {
+    const v = new PlayerCarView(new THREE.MeshLambertMaterial(), true), cam = new THREE.PerspectiveCamera(60, 1.7, 0.5, 600);
+    cam.lookAt(0, 0, 10); // along +Z
+    cam.updateMatrixWorld();
+    const f = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
+    const seen = (x: number, z: number) => {
+      v.update(new THREE.Vector3(x, 0, z), new THREE.Quaternion(), wheels, none, 1 / 60);
+      v.root.updateMatrixWorld(true);
+      return v.root.children.map((m) => f.intersectsObject(m));
+    };
+    expect(seen(0, 12)).toEqual([true, true]);
+    expect(seen(0, 1)).toEqual([true, true]); // partly behind the lens
+    expect(seen(0, -20)).toEqual([false, false]);
+  });
+});
+
+describe('shadows', () => {
+  it('are drawn only while somebody can see them', () => {
+    const ctx = { scene: new THREE.Scene(), sun: new THREE.DirectionalLight(), ambient: new THREE.HemisphereLight(), sky: { update: () => {} }, renderer: {} } as unknown as RenderContext;
+    ctx.scene.background = new THREE.Color();
+    ctx.scene.fog = new THREE.Fog(0, 1, 2);
+    ctx.sun.shadow.map = {} as THREE.WebGLRenderTarget; // drawn before
+    const at = (over: Partial<ReturnType<typeof newConditions>>) => {
+      const c = { ...newConditions(), ...over };
+      applyLight(ctx, lightOf(c, newLight()), c, 600, true);
+      return ctx.sun.shadow;
+    };
+    expect(at({ hour: 13 })).toMatchObject({ autoUpdate: true, intensity: 1 });
+    expect(at({ hour: 13, cloud: 1, storm: 0 }).autoUpdate).toBe(true); // an overcast day keeps them
+    expect(at({ hour: 0, cloud: 1, storm: 1, rain: 1 })).toMatchObject({ autoUpdate: false, intensity: 0 });
+    ctx.sun.shadow.map = null; // never drawn yet: once, so that there is one
+    expect(at({ hour: 0, cloud: 1, storm: 1, rain: 1 }).autoUpdate).toBe(true);
+  });
+});

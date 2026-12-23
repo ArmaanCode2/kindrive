@@ -17,6 +17,9 @@ export { BODY_ORIGIN_HEIGHT };
 
 export const PLAYER_RED = 0xc8302c;
 /** Wheel centre below the body origin at rest: ride height minus the wheel radius. */
+const WHITE = new THREE.Color(1, 1, 1), ONE = new THREE.Vector3(1, 1, 1);
+/** No part of a car is further than this from its middle, metres. */
+const REACH = 3;
 const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
 
 /**
@@ -49,7 +52,11 @@ export class PlayerCarView {
   /** One instance: its instance colour paints the shared mesh. */
   private readonly body: THREE.InstancedMesh;
   private car: CarId = DEFAULT_CAR;
-  private readonly wheels: THREE.Mesh[] = [];
+  /** All four in one draw. */
+  private readonly wheels: THREE.InstancedMesh;
+  private readonly wheelPos = new THREE.Vector3();
+  private readonly wheelRot = new THREE.Quaternion();
+  private readonly wheelAt = new THREE.Matrix4();
   private readonly spinQ = new THREE.Quaternion();
   private readonly steerQ = new THREE.Quaternion();
   private readonly axisX = new THREE.Vector3(1, 0, 0);
@@ -74,17 +81,19 @@ export class PlayerCarView {
     // The glass is drawn by CabinRenderer (see-through, shared by every player car).
     this.body = new THREE.InstancedMesh(playerCar(this.car, this.drawn).body, material, 1);
     this.body.setMatrixAt(0, new THREE.Matrix4());
-    this.body.frustumCulled = false;
+    // Out of the picture it is not drawn: without this three.js would measure the one instance once and never again.
+    this.body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, BODY_ORIGIN_HEIGHT, 0), REACH);
     this.setBodyColor(color);
     this.body.position.y = -BODY_ORIGIN_HEIGHT;
     this.body.castShadow = shadows;
     this.root.add(this.body);
-    for (let i = 0; i < 4; i++) {
-      const w = new THREE.Mesh(playerWheel(this.car, this.drawn), material);
-      w.castShadow = shadows;
-      this.wheels.push(w);
-      this.root.add(w);
-    }
+    this.wheels = new THREE.InstancedMesh(playerWheel(this.car, this.drawn), material, 4);
+    // Instances with a colour like the body: the same shader. White is a wheel as it is.
+    for (let i = 0; i < 4; i++) this.wheels.setColorAt(i, WHITE);
+    this.wheels.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.wheels.boundingSphere = new THREE.Sphere(new THREE.Vector3(), REACH);
+    this.wheels.castShadow = shadows;
+    this.root.add(this.wheels);
   }
 
   /** Copy the interpolated pose and the wheel states from the simulation snapshot; `vel` and `dt` move the body on its springs. */
@@ -99,13 +108,14 @@ export class PlayerCarView {
     const place = this.place;
     for (let i = 0; i < 4; i++) {
       const s = wheels[i];
-      const w = this.wheels[i];
-      w.position.set(s.x + (i % 2 === 0 ? place.out : -place.out), s.y + place.up, s.z);
+      this.wheelPos.set(s.x + (i % 2 === 0 ? place.out : -place.out), s.y + place.up, s.z);
       this.spinQ.setFromAxisAngle(this.axisX, s.spin);
       this.steerQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, s.steer);
-      w.quaternion.copy(this.steerQ).multiply(this.spinQ);
-      if (i % 2 === 1) w.quaternion.multiply(this.turned); // the right ones: outside out
+      this.wheelRot.copy(this.steerQ).multiply(this.spinQ);
+      if (i % 2 === 1) this.wheelRot.multiply(this.turned); // the right ones: outside out
+      this.wheels.setMatrixAt(i, this.wheelAt.compose(this.wheelPos, this.wheelRot, ONE));
     }
+    this.wheels.instanceMatrix.needsUpdate = true;
   }
 
   /** Another player's car: pose from its tracker, wheels made up from steering and speed. */
@@ -145,7 +155,7 @@ export class PlayerCarView {
   /** The meshes are shared: nothing to dispose of. */
   private dress(): void {
     this.body.geometry = playerCar(this.car, this.drawn).body;
-    for (const w of this.wheels) w.geometry = playerWheel(this.car, this.drawn);
+    this.wheels.geometry = playerWheel(this.car, this.drawn);
   }
 
   get carId(): CarId {
@@ -177,7 +187,7 @@ export class PlayerCarView {
     this.faded = faded;
     const m = faded ? this.fadedMaterial : this.material;
     this.body.material = m;
-    for (const w of this.wheels) w.material = m;
+    this.wheels.material = m;
   }
 
   setShadows(cast: boolean): void {

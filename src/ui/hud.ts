@@ -39,7 +39,7 @@ export class Hud {
   private hintStays = false;
   private hintsShown = true;
   private hintUntil = 0;
-  private shown = true;
+  private shown = false;
 
   constructor(private readonly root: HTMLElement) {
     root.innerHTML = `
@@ -49,6 +49,7 @@ export class Hud {
       </div>
       <div class="hud-hint"></div>
       <div class="hud-toast" hidden><b></b><span></span></div>`;
+    root.hidden = true; // until somebody drives (setShown)
     this.panelEl = root.querySelector<HTMLDivElement>('.hud-panel')!;
     this.speedEl = root.querySelector<HTMLDivElement>('.hud-speed span')!;
     this.unitEl = root.querySelector<HTMLElement>('.hud-speed small')!;

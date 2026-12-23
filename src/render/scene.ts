@@ -61,13 +61,18 @@ export function createScene(renderer: THREE.WebGLRenderer, tier: Tier): RenderCo
 const SUN_DISTANCE = 90;
 const SHADOW_LOW = 0.1;
 const SHADOW_FULL = 0.28;
+/** Light weaker than FAINT (a storm at night has 0.03) throws no shadow anybody sees; from CLEAR on it is full. */
+const FAINT = 0.05, CLEAR = 0.12;
 
 /** Light the scene for this frame: sun or moon, sky, fog. `drawDistance`: the tier's. */
 export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<Conditions>, drawDistance: number, hdr: boolean): void {
   const { scene, sun, ambient } = ctx;
   sun.color.setRGB(l.sun[0], l.sun[1], l.sun[2], THREE.LinearSRGBColorSpace);
   sun.intensity = l.sunPower;
-  sun.shadow.intensity = Math.min(1, Math.max(0, (l.dirY - SHADOW_LOW) / (SHADOW_FULL - SHADOW_LOW)));
+  const high = (l.dirY - SHADOW_LOW) / (SHADOW_FULL - SHADOW_LOW), strong = (l.sunPower - FAINT) / (CLEAR - FAINT);
+  sun.shadow.intensity = Math.min(1, Math.max(0, high)) * Math.min(1, Math.max(0, strong));
+  // Shadows nobody can see are not drawn: a whole pass over cars and trees less, at night under clouds and with a low sun.
+  sun.shadow.autoUpdate = sun.shadow.intensity > 0 || sun.shadow.map === null;
   ambient.color.setRGB(l.above[0], l.above[1], l.above[2], THREE.LinearSRGBColorSpace);
   ambient.groundColor.setRGB(l.below[0], l.below[1], l.below[2], THREE.LinearSRGBColorSpace);
   ambient.intensity = l.ambient;
