@@ -80,7 +80,7 @@ import { acceptSample } from '../src/game/carState';
 import { CrashDirector, type CrashFeedback, type DirectorContext } from '../src/game/crashDirector';
 import { SimulationCrashApi } from '../src/game/crashPorts';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
-import { CRUISE, trafficOf } from '../src/game/race';
+import { CRUISE, trafficOf, type RaceChoice } from '../src/game/race';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
 import type { SimSnapshot } from '../src/game/snapshot';
 import type {
@@ -233,6 +233,7 @@ class CountingConnection implements RoomConnection {
   linkInfo(slot: number): LinkInfo | null { return this.inner.linkInfo?.(slot) ?? null; }
   relayAgeMs(slot: number): number { return this.inner.relayAgeMs?.(slot) ?? 0; }
   bothDirect(slot: number): boolean { return this.inner.bothDirect?.(slot) ?? false; }
+  flush(): void { this.inner.flush?.(); }
   sendBump(bump: Readonly<BumpMessage>): void { this.inner.sendBump?.(bump); }
 }
 
@@ -448,6 +449,11 @@ export class Bot {
   }
 
   /** Run time on the session clock, s (NaN without an applied run or a synced clock). */
+  /** Where our car is along the road, m. */
+  get worldZ(): number {
+    return this.sim.worldZ();
+  }
+
   runTimeSec(): number {
     return (this.session?.runMs() ?? Number.NaN) / 1000;
   }
@@ -497,6 +503,10 @@ export class Bot {
   // ---------------------------------------------------------------------------------- bumping
 
   /** Turn bumping on or off for the next run (only the room's leader's word counts). */
+  chooseRace(race: RaceChoice): void {
+    this.conn?.sendControl({ t: 'race', race });
+  }
+
   chooseBumping(on: boolean): void {
     this.conn?.sendControl({ t: 'bumping', bumping: on });
   }
