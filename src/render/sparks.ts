@@ -78,7 +78,7 @@ export class Sparks {
       const left = 1 - s[o + 6] / s[o + 7], speed = Math.hypot(s[o + 3], s[o + 4], s[o + 5]);
       this.v.set(s[o + 3], s[o + 4], s[o + 5]).divideScalar(Math.max(0.01, speed));
       this.q.setFromUnitVectors(this.ahead, this.v);
-      this.size.set(0.011, 0.011, Math.min(0.5, 0.03 + speed * 0.014));
+      this.size.set(0.011, 0.011, Math.min(0.28, 0.03 + speed * 0.01));
       this.mesh.setMatrixAt(n, this.m.compose(this.p.set(s[o], s[o + 1], s[o + 2]), this.q, this.size));
       this.mesh.setColorAt(n++, this.c.setRGB(6 * left, 6 * left * left * 0.75, 6 * left * left * left * 0.4));
     }

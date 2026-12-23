@@ -223,7 +223,7 @@ describe('BotDriver deliberate crashes (Phase 4)', () => {
       const r = crashRun(seed, slot, 'median', 8);
       expect(r.maxDvBefore, `seed ${seed}: ordinary driving`).toBeLessThan(3);
       expect(r.speedAtStart, `seed ${seed}`).toBeGreaterThan(25);
-      expect(r.crashAt, `seed ${seed}`).toBeLessThan(16);
+      expect(r.crashAt, `seed ${seed}`).toBeLessThan(20); // (17.1 s at most since the cars are stronger: more speed to brake off first)
       expect(r.firstDv, `seed ${seed} slot ${slot}: Δv of the first contact`).toBeGreaterThan(CRASH_DV);
       expect(r.peak, `seed ${seed} slot ${slot}: the impact's peak Δv`).toBeGreaterThan(1.35 * CRASH_DV);
       expect(r.driver.scrapes, `seed ${seed} slot ${slot}: no scrape`).toBe(0);

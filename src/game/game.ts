@@ -1525,16 +1525,16 @@ export class Game {
     if (rush.z < 0.0005 || dt === 0) rush.z = length;
   }
 
-  /** Whether a traffic car (road level under its middle) stands between the camera behind our car and that car. */
-  private inTheWay(pos: THREE.Vector3, rot: THREE.Quaternion, model: number): boolean {
-    if (this.rig.mode === 'cockpit' || this.ragdollCamOn) return false;
+  /** Whether a traffic car (road level under its middle) stands between the camera behind our car and that car: 1, or 2 when the camera is inside it. */
+  private inTheWay(pos: THREE.Vector3, rot: THREE.Quaternion, model: number): 0 | 1 | 2 {
+    if (this.rig.mode === 'cockpit' || this.ragdollCamOn) return 0;
     const { length, width, height } = MODELS[model], cam = this.rig.camera.position;
     this.rRot.copy(rot).invert();
     for (let t = 0; t < 0.7; t += 0.3) {
       const p = this.boxOffset.lerpVectors(cam, this.pos, t).sub(pos).applyQuaternion(this.rRot);
-      if (Math.abs(p.x) < width / 2 + 0.25 && Math.abs(p.z) < length / 2 + 0.4 && p.y < height + 0.3) return true;
+      if (Math.abs(p.x) < width / 2 + 0.25 && Math.abs(p.z) < length / 2 + 0.4 && p.y < height + 0.3) return t === 0 ? 2 : 1;
     }
-    return false;
+    return 0;
   }
 
   /** What the crash camera has to know of the world: walls, cars and the ground (crashCamera.ts). */
@@ -1813,8 +1813,9 @@ export class Game {
       this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);
       carHeading(road, car, this.tTan, this.tRot);
       const far = this.tPos.distanceTo(cam);
-      // One that comes between the camera and our car is seen through.
-      if (far > 14 || !this.inTheWay(this.tPos, this.tRot, car.model) || !this.ghosts.addTraffic(car.model, car.id, car.colorIndex, this.rPos.copy(this.tPos).addScaledVector(THREE.Object3D.DEFAULT_UP, trafficRestHeight(car.model)), this.tRot, false)) view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, far);
+      // One that comes between the camera and our car is seen through; one round the camera is not drawn.
+      const way = far > 14 ? 0 : this.inTheWay(this.tPos, this.tRot, car.model);
+      if (way === 0 || (way === 1 && !this.ghosts.addTraffic(car.model, car.id, car.colorIndex, this.rPos.copy(this.tPos).addScaledVector(THREE.Object3D.DEFAULT_UP, trafficRestHeight(car.model)), this.tRot, false))) view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, far);
       const shape = this.looks[lookOf(car.model, car.id)];
       this.roadLights.car(shape, this.tPos, this.tRot, far, 0);
       // On and off a little faster than twice in three seconds, each car in its own time.
@@ -1836,7 +1837,8 @@ export class Game {
           w.prev.y + (w.curr.y - w.prev.y) * alpha,
           w.prev.z + (w.curr.z - w.prev.z) * alpha,
         ).add(this.boxOffset);
-        if (!this.inTheWay(this.tPos, this.tRot, w.model) || !this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.rPos.set(0, trafficRestHeight(w.model), 0).applyQuaternion(this.tRot).add(this.tPos), this.tRot)) view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
+        const way = this.inTheWay(this.tPos, this.tRot, w.model);
+        if (way === 0 || (way === 1 && !this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.rPos.set(0, trafficRestHeight(w.model), 0).applyQuaternion(this.tRot).add(this.tPos), this.tRot))) view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
       }
       // Player car blob shadow (shown only when shadow maps are off).
       this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));

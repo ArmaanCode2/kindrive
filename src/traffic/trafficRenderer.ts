@@ -124,13 +124,15 @@ export class TrafficRenderer {
 }
 
 function blobTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 64;
-  const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(32, 32, 4, 32, 32, 32);
-  grad.addColorStop(0, 'rgba(0,0,0,0.55)');
-  grad.addColorStop(1, 'rgba(0,0,0,0)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
+  // In the shape of a car, darkest right under it, soft all round. (The sheet is wider than the car, see addBlob.)
+  const n = 64, c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d')!, picture = g.createImageData(n, n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const u = Math.abs((x + 0.5) / n * 2 - 1) - 0.52, v = Math.abs((y + 0.5) / n * 2 - 1) - 0.62;
+    const out = Math.hypot(Math.max(u, 0), Math.max(v, 0)) + Math.min(0, Math.max(u, v)), k = Math.min(1, Math.max(0, (0.38 - out) / 0.44));
+    picture.data[(y * n + x) * 4 + 3] = 255 * 0.78 * k * k * (3 - 2 * k);
+  }
+  g.putImageData(picture, 0, 0);
   return new THREE.CanvasTexture(c);
 }
