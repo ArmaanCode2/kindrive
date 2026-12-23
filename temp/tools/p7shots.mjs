@@ -20,7 +20,7 @@ try {
   await p.keyboard.down('w'); await p.waitForTimeout(Number(process.env.T ?? 6) * 1000);
   // AT=2900,1350: also puts the car at these metres along the road, one round of pictures for each.
   const places = (process.env.AT ?? '').split(',').filter(Boolean).map(Number), shots = [];
-  const put = (z) => p.evaluate((z) => { const g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2; g.sim.restoreCar({ px: r.pointAt(z, -6.2).x, py: r.elevation(z) + 0.6, pz: r.pointAt(z, -6.2).z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: 25 * Math.sin(2 * turn), vy: 0, vz: 25 * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); }, z);
+  const put = (z) => p.evaluate((z) => { const g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2; g.sim.restoreCar({ px: r.pointAt(z, -7.05).x, py: r.elevation(z) + 0.6, pz: r.pointAt(z, -7.05).z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: 25 * Math.sin(2 * turn), vy: 0, vz: 25 * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); g.sim.takeShift(); g.chunks.rebase(); g.rig.reset(); }, z);
   for (const at of places.length ? places : [null]) for (const sky of skies) for (const view of views) {
     if (at !== null) await put(at);
     const [weather, time] = sky.split('-');

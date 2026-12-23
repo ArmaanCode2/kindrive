@@ -3,13 +3,13 @@
 // range (geometry and props). Collision is streamed
 // separately by the simulation (ColliderStreamer), so rendering and physics stay independent.
 import * as THREE from 'three';
-import { hashInts, unit } from '../core/prng';
 import type { PhysicsWorld } from '../physics/physics';
 import { DECOR_LAYER } from '../render/scene';
-import { CHUNK, createChunkBuffers, terrainHeight, woodland, writeChunk, type ChunkBuffers } from './chunkGeometry';
-import { underBridge } from './landmarks';
-import { bush, leafyTree, pine, tuft } from './plants';
+import { CHUNK, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
+import { BOULDER, newPlant, plantAt, tuftAt } from './planting';
+import { boulder, bushes, cactus, leafyTrees, palms, pines, tuft } from './plants';
 import { ROAD, type Road } from './road';
+import { HOUSE_BOXES, houseAt, houseGeometry, HOUSES, type House } from './town';
 
 /** Places tried for a tree or bush in every chunk: the most a quality level can ask for. */
 const MAX_WOODS = 150;
@@ -18,12 +18,20 @@ const TUFTS_PER_PLACE = 1.6;
 /** Slots of a chunk: woods first, then tufts. */
 export const MAX_PLANTS = MAX_WOODS * (1 + TUFTS_PER_PLACE);
 /** Things that stand in every chunk, at fixed distances along the road. */
-const LAMPS_PER_CHUNK = 2, MARKERS_PER_CHUNK = 4, RAIL_POSTS_PER_CHUNK = 50;
+const LAMPS_PER_CHUNK = 2, MARKERS_PER_CHUNK = 4, RAIL_POSTS_PER_CHUNK = 100;
 const MAX_CHUNKS = 10;
+/** Shadows of so many trees at once, per kind. */
+const SHADE = 90;
 /** Chunks built per update while the view turns round (a whole new range in one frame would drop frames). */
 const TURN_CHUNKS_PER_UPDATE = 2;
 
-const NONE = 255, TUFT = 3;
+const NONE = 255;
+/** Levels of detail of each kind of plant (planting.ts), nearest first. */
+const LEVELS: readonly number[] = [3, 3, 2, 1, 1, 2, 1];
+/** Trees this near to the rail, and to the camera ahead of it and behind, are drawn in full; the second level reaches this far. */
+const NEAR = { out: 48, ahead: 115, behind: 45 }, MIDDLE = 260;
+/** The levels are chosen again after this many metres. */
+const CHOOSE_EVERY = 18;
 const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
 
 interface Chunk {
@@ -37,8 +45,19 @@ interface Chunk {
 
 export class ChunkManager {
   private readonly chunks: Chunk[] = [];
-  /** Pines, leafy trees, bushes, tufts of grass. Every place has a slot (matrix, colour, kind); the meshes get only what stands, packed. */
+  /** One mesh per kind of plant and level of detail. Every place has a slot (matrix, colour, kind, distance from the rail); the meshes get only what stands, packed. */
   private readonly plants: THREE.InstancedMesh[];
+  /** Where the levels of a kind begin in `plants`. */
+  private readonly firstLevel: number[] = [];
+  /** Draws nothing but the shadows of the trees near by, from their second level. */
+  private readonly shade: THREE.InstancedMesh[];
+  private readonly plantOut = new Float32Array(MAX_CHUNKS * MAX_PLANTS);
+  private readonly plant = newPlant();
+  private near = true;
+  private shadows = false;
+  private eyeZ = 0;
+  private chosenAt = Number.NaN;
+  private readonly counts: number[];
   private readonly plantAt = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 16);
   private readonly plantColor = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 3);
   /** Index in `plants`; NONE: nothing stands there. */
@@ -48,6 +67,9 @@ export class ChunkManager {
   /** Posts with reflectors every 50 m, and the posts that carry the guardrails. */
   private readonly markers: THREE.InstancedMesh;
   private readonly railPosts: THREE.InstancedMesh;
+  /** The houses of a town, with what stands on their roofs. */
+  private readonly houses: THREE.InstancedMesh;
+  private readonly house: House = { z: 0, offset: 0, long: 1, high: 1, deep: 1, r: 1, g: 1, b: 1 };
   private readonly all: { mesh: THREE.InstancedMesh; per: number }[];
   private readonly tint = new THREE.Color();
   /** Plants tried per chunk at this quality level. */
@@ -71,17 +93,27 @@ export class ChunkManager {
     decorMaterial: THREE.Material,
     propMaterial: THREE.Material,
     plantMaterial: THREE.Material,
+    leafMaterial: THREE.Material,
+    townMaterial: THREE.Material,
     shadows: boolean,
   ) {
     const make = (geometry: THREE.BufferGeometry, material: THREE.Material, per: number) => new THREE.InstancedMesh(geometry, material, MAX_CHUNKS * per);
-    this.plants = [pine(), leafyTree(), bush(), tuft()].map((g) => make(g, plantMaterial, MAX_PLANTS));
+    const shapes = [pines(), leafyTrees(), bushes(), [tuft()], [boulder()], palms(), [cactus()]];
+    this.plants = [];
+    shapes.forEach((levels, kind) => { this.firstLevel.push(this.plants.length); levels.forEach((g, level) => this.plants.push(make(g, levels.length > 1 && level === 0 ? leafMaterial : plantMaterial, MAX_PLANTS))); if (levels.length !== LEVELS[kind]) throw new Error('levels of detail'); });
     for (const im of this.plants) im.setColorAt(0, this.tint.set(0xffffff));
+    this.counts = this.plants.map(() => 0);
+    const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    this.shade = [0, 1, 5].map((kind) => { const im = new THREE.InstancedMesh(shapes[kind][1], unseen, SHADE); im.castShadow = true; im.frustumCulled = false; im.count = 0; im.visible = false; im.userData.kind = kind; scene.add(im); return im; });
+    this.houses = make(houseGeometry(), townMaterial, HOUSE_BOXES);
+    this.houses.setColorAt(0, this.tint.set(0xffffff));
+    this.shadows = shadows;
     this.lamps = make(makeLampGeometry(), propMaterial, LAMPS_PER_CHUNK);
     this.markers = make(makeMarkerGeometry(), propMaterial, MARKERS_PER_CHUNK);
-    this.railPosts = make(colorGeometry(new THREE.BoxGeometry(0.07, 0.78, 0.13).translate(0, 0.36, 0).toNonIndexed(), new THREE.Color(0x8d9298)), propMaterial, RAIL_POSTS_PER_CHUNK);
+    this.railPosts = make(makeRailPostGeometry(), propMaterial, RAIL_POSTS_PER_CHUNK);
     this.all = [
       { mesh: this.lamps, per: LAMPS_PER_CHUNK },
-      { mesh: this.markers, per: MARKERS_PER_CHUNK }, { mesh: this.railPosts, per: RAIL_POSTS_PER_CHUNK },
+      { mesh: this.markers, per: MARKERS_PER_CHUNK }, { mesh: this.railPosts, per: RAIL_POSTS_PER_CHUNK }, { mesh: this.houses, per: HOUSE_BOXES },
     ];
     for (const im of this.props) {
       im.layers.set(DECOR_LAYER); // skipped by the rear-view mirror camera
@@ -103,6 +135,7 @@ export class ChunkManager {
       decorGeo.setAttribute('normal', new THREE.BufferAttribute(buffers.decor.normals, 3));
       decorGeo.setAttribute('color', new THREE.BufferAttribute(buffers.decor.colors, 3));
       decorGeo.setAttribute('roadX', new THREE.BufferAttribute(buffers.decor.roadX, 1));
+      decorGeo.setAttribute('ground', new THREE.BufferAttribute(buffers.decor.ground, 1));
       decorGeo.setIndex(new THREE.BufferAttribute(buffers.decor.indices, 1));
       const roadMesh = new THREE.Mesh(roadGeo, roadMaterial);
       const decorMesh = new THREE.Mesh(decorGeo, decorMaterial);
@@ -114,7 +147,12 @@ export class ChunkManager {
     }
   }
 
-  /** Plants, lamp posts, markers and rail posts. */
+  /** The meshes by what they show: one list per kind of plant (planting.ts), nearest level first; and what stands at fixed places. */
+  get shown(): { plants: readonly (readonly THREE.InstancedMesh[])[]; lamps: THREE.InstancedMesh; markers: THREE.InstancedMesh; railPosts: THREE.InstancedMesh; houses: THREE.InstancedMesh } {
+    return { plants: LEVELS.map((n, k) => this.plants.slice(this.firstLevel[k], this.firstLevel[k] + n)), lamps: this.lamps, markers: this.markers, railPosts: this.railPosts, houses: this.houses };
+  }
+
+  /** Plants, lamp posts, markers, rail posts and houses. */
   get props(): readonly THREE.InstancedMesh[] {
     return [...this.plants, ...this.all.map((a) => a.mesh)];
   }
@@ -128,7 +166,18 @@ export class ChunkManager {
     this.packPlants();
   }
 
+  /** Trees near the road in full, or not (Low). */
+  setNearDetail(on: boolean): void {
+    if (on === this.near) return;
+    this.near = on;
+    this.plantsChanged = true;
+    this.packPlants();
+  }
+
   setShadows(receive: boolean): void {
+    this.shadows = receive;
+    this.plantsChanged = true;
+    this.packPlants();
     for (const c of this.chunks) c.roadMesh.receiveShadow = c.decorMesh.receiveShadow = receive;
   }
 
@@ -147,6 +196,8 @@ export class ChunkManager {
     else if (back !== this.back) this.turning = true;
     this.back = back;
     this.lastZ = playerWorldZ;
+    this.eyeZ = playerWorldZ;
+    if (!(Math.abs(playerWorldZ - this.chosenAt) < CHOOSE_EVERY)) this.plantsChanged = true;
     const here = Math.floor(playerWorldZ / CHUNK.length);
     const first = back ? Math.floor((playerWorldZ - this.ahead) / CHUNK.length) : here - 2;
     const last = back ? here + 2 : Math.floor((playerWorldZ + this.ahead) / CHUNK.length);
@@ -221,26 +272,40 @@ export class ChunkManager {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  /** Copy the plants that stand into their meshes, after a change. */
+  /** Copy the plants that stand into the meshes of their kinds and levels, after a change or when the camera has come further. */
   private packPlants(): void {
     if (!this.plantsChanged) return;
     this.plantsChanged = false;
-    for (let k = 0; k < this.plants.length; k++) {
-      const mesh = this.plants[k], at = mesh.instanceMatrix.array, color = mesh.instanceColor!.array;
-      let n = 0;
-      for (let i = 0; i < this.plantKind.length; i++) {
-        if (this.plantKind[i] !== k) continue;
-        for (let j = 0; j < 16; j++) at[n * 16 + j] = this.plantAt[i * 16 + j];
-        for (let j = 0; j < 3; j++) color[n * 3 + j] = this.plantColor[i * 3 + j];
-        n++;
-      }
-      mesh.count = n;
+    this.chosenAt = this.eyeZ;
+    const n = this.counts, eye = this.physics.localZ(this.eyeZ), first = this.firstLevel, from = this.plantAt, tint = this.plantColor, ahead = this.back ? NEAR.behind : NEAR.ahead, behind = this.back ? NEAR.ahead : NEAR.behind;
+    n.fill(0);
+    for (const im of this.shade) im.count = 0;
+    for (let i = 0; i < this.plantKind.length; i++) {
+      const kind = this.plantKind[i];
+      if (kind === NONE) continue;
+      const dz = from[i * 16 + 14] - eye, out = this.plantOut[i], levels = LEVELS[kind];
+      const close = out < NEAR.out && dz > -behind && dz < ahead, level = levels === 1 ? 0 : close && this.near ? 0 : levels === 2 || Math.abs(dz) < MIDDLE ? 1 : 2;
+      const m = first[kind] + level, mesh = this.plants[m], at = mesh.instanceMatrix.array, color = mesh.instanceColor!.array, k = n[m]++;
+      for (let j = 0; j < 16; j++) at[k * 16 + j] = from[i * 16 + j];
+      for (let j = 0; j < 3; j++) color[k * 3 + j] = tint[i * 3 + j];
+      if (this.shadows && out < 26 && dz > -48 && dz < 66) for (const im of this.shade) if (im.userData.kind === kind && im.count < SHADE) { const a = im.instanceMatrix.array, c = im.count++; for (let j = 0; j < 16; j++) a[c * 16 + j] = from[i * 16 + j]; }
+    }
+    for (let m = 0; m < this.plants.length; m++) {
+      const mesh = this.plants[m];
+      mesh.count = n[m];
+      mesh.visible = n[m] > 0;
       mesh.instanceMatrix.clearUpdateRanges();
-      mesh.instanceMatrix.addUpdateRange(0, n * 16);
+      mesh.instanceMatrix.addUpdateRange(0, n[m] * 16);
       mesh.instanceMatrix.needsUpdate = true;
       mesh.instanceColor!.clearUpdateRanges();
-      mesh.instanceColor!.addUpdateRange(0, n * 3);
+      mesh.instanceColor!.addUpdateRange(0, n[m] * 3);
       mesh.instanceColor!.needsUpdate = true;
+    }
+    for (const im of this.shade) {
+      im.visible = im.count > 0;
+      im.instanceMatrix.clearUpdateRanges();
+      im.instanceMatrix.addUpdateRange(0, im.count * 16);
+      im.instanceMatrix.needsUpdate = true;
     }
   }
 
@@ -256,50 +321,46 @@ export class ChunkManager {
     const edge = ROAD.outerEdge;
     for (let i = 0; i < LAMPS_PER_CHUNK; i++) this.stand(this.lamps, c.slot * LAMPS_PER_CHUNK + i, c.z0 + (i + 0.5) * (CHUNK.length / LAMPS_PER_CHUNK), 0);
     for (let i = 0; i < MARKERS_PER_CHUNK; i++) this.stand(this.markers, c.slot * MARKERS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 50 + 10, (i % 2 ? 1 : -1) * (edge + 0.75));
-    for (let i = 0; i < RAIL_POSTS_PER_CHUNK; i++) this.stand(this.railPosts, c.slot * RAIL_POSTS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 4 + 2, (i % 2 ? 1 : -1) * (edge + 0.27));
+    for (let i = 0; i < RAIL_POSTS_PER_CHUNK; i++) this.stand(this.railPosts, c.slot * RAIL_POSTS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 2 + 1, (i % 2 ? 1 : -1) * (edge + 0.2));
+    this.writeHouses(c);
     for (const { mesh, per } of this.all) this.upload(mesh, c, per);
     this.writePlants(c);
   }
 
-  /**
-   * Woods and open land (chunkGeometry.ts woodland): trees stand close where it is dense, with a few bushes between;
-   * open land has a bush or a lone tree here and there. Pines keep to their own regions.
-   */
+  private writeHouses(c: Chunk): void {
+    const chunkIdx = Math.round(c.z0 / CHUNK.length), h = this.house, color = this.houses.instanceColor!;
+    for (let i = 0; i < HOUSES; i++) {
+      const at = c.slot * HOUSE_BOXES + i * 2;
+      if (!houseAt(this.road.seed, c.z0, chunkIdx, i, h)) { this.houses.setMatrixAt(at, NOWHERE); this.houses.setMatrixAt(at + 1, NOWHERE); continue; }
+      const side = h.offset < 0 ? -1 : 1, ground = terrainHeight(this.road, h.z, h.offset);
+      this.road.landAt(h.z, h.offset, this.pt);
+      // Its long side along the road; local +X looks at the road.
+      this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan(this.road.lateralSlope(h.z)) + (side > 0 ? Math.PI : 0));
+      this.p.set(this.pt.x, ground - 1, this.physics.localZ(this.pt.z));
+      this.houses.setMatrixAt(at, this.m.compose(this.p, this.q, this.s.set(h.deep, h.high + 1, h.long)));
+      this.p.y = ground + h.high - 0.2;
+      this.houses.setMatrixAt(at + 1, this.m.compose(this.p, this.q, this.s.set(h.deep * 0.45, 2.6, h.long * 0.4)));
+      color.setXYZ(at, h.r, h.g, h.b);
+      color.setXYZ(at + 1, h.r * 0.7, h.g * 0.7, h.b * 0.7);
+    }
+    color.addUpdateRange(c.slot * HOUSE_BOXES * 3, HOUSE_BOXES * 3);
+    color.needsUpdate = true;
+  }
+
+  /** Everything that grows or lies there (planting.ts), set on the ground. */
   private writePlants(c: Chunk): void {
-    const seed = this.road.seed, chunkIdx = Math.round(c.z0 / CHUNK.length);
+    const seed = this.road.seed, chunkIdx = Math.round(c.z0 / CHUNK.length), p = this.plant;
     for (let i = 0; i < MAX_PLANTS; i++) {
-      const at = c.slot * MAX_PLANTS + i, h = (k: number) => unit(hashInts(seed, 501, chunkIdx, i, k));
-      let kind = -1, size = 1;
-      if (i >= MAX_WOODS) {
-        // Tall grass: thick right behind the rail, thinner further out, in drifts.
-        if (i - MAX_WOODS < this.planting * TUFTS_PER_PLACE) {
-          const side = h(0) < 0.5 ? -1 : 1, u = h(1), offset = side * (ROAD.outerEdge + 0.75 + 11 * u * u), z = c.z0 + h(2) * CHUNK.length;
-          if (h(3) < 0.35 + woodland(seed + 2, z * 3, offset * 3)) {
-            kind = TUFT;
-            size = 0.7 + 0.8 * h(7);
-            this.road.pointAt(z, offset, this.pt);
-            this.p.set(this.pt.x, terrainHeight(this.road, z, offset) - 0.03, this.physics.localZ(this.pt.z));
-            this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, h(4) * Math.PI * 2);
-            this.tint.setScalar(0.75 + 0.4 * h(8));
-          }
-        }
-      } else if (i < this.planting) {
-        const side = h(0) < 0.5 ? -1 : 1, u = h(1), d = 9 + 260 * u * Math.sqrt(u), offset = side * (ROAD.outerEdge + d), z = c.z0 + h(2) * CHUNK.length;
-        const wood = woodland(seed, z, offset), lot = h(3);
-        if (lot < 0.1 + 0.9 * wood && !underBridge(seed, z, offset)) {
-          kind = d < 14 || h(5) < 0.62 - 0.5 * wood ? 2 : woodland(seed + 1, z * 0.5, offset * 0.5) > 0.4 + 0.3 * (h(6) - 0.5) ? 0 : 1;
-          size = (kind === 2 ? 0.7 : 0.85) + h(7) * (kind === 2 ? 1 : 0.75);
-          this.road.landAt(z, offset, this.pt);
-          this.p.set(this.pt.x, terrainHeight(this.road, z, offset) - 0.15, this.physics.localZ(this.pt.z));
-          this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, h(4) * Math.PI * 2);
-          const l = 0.82 + 0.36 * h(8), warm = h(9); // no two quite the same green
-          this.tint.setRGB(l * (0.92 + 0.22 * warm), l, l * (1.05 - 0.2 * warm));
-        }
-      }
-      this.plantKind[at] = kind < 0 ? NONE : kind;
-      if (kind < 0) continue;
-      this.m.compose(this.p, this.q, this.s.set(size, size * (0.9 + 0.25 * h(10)), size)).toArray(this.plantAt, at * 16);
-      this.tint.toArray(this.plantColor, at * 3);
+      const at = c.slot * MAX_PLANTS + i, grass = i >= MAX_WOODS;
+      const stands = grass ? i - MAX_WOODS < this.planting * TUFTS_PER_PLACE && tuftAt(seed, c.z0, chunkIdx, i, p) : i < this.planting && plantAt(seed, c.z0, chunkIdx, i, this.planting, p);
+      this.plantKind[at] = stands ? p.kind : NONE;
+      if (!stands) continue;
+      if (grass) this.road.pointAt(p.z, p.offset, this.pt); else this.road.landAt(p.z, p.offset, this.pt);
+      this.p.set(this.pt.x, terrainHeight(this.road, p.z, p.offset) - (grass ? 0.03 : p.kind === BOULDER ? 0.1 * p.size : 0.15), this.physics.localZ(this.pt.z));
+      this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, p.turn);
+      this.m.compose(this.p, this.q, this.s.set(p.size, p.size * (0.92 + 0.2 * (p.turn / 6.2832)), p.size)).toArray(this.plantAt, at * 16);
+      this.plantColor[at * 3] = p.r; this.plantColor[at * 3 + 1] = p.g; this.plantColor[at * 3 + 2] = p.b;
+      this.plantOut[at] = p.out;
     }
     this.plantsChanged = true;
   }
@@ -355,6 +416,13 @@ function makeMarkerGeometry(): THREE.BufferGeometry {
   const post = (h: number, y: number, c: number) => colorGeometry(new THREE.BoxGeometry(0.11, h, 0.07).translate(0, y, 0), new THREE.Color(c));
   const light = (z: number) => colorGeometry(new THREE.BoxGeometry(0.07, 0.17, 0.01).translate(0, 0.72, z), new THREE.Color(0xf2efe6).multiplyScalar(REFLECTS));
   return mergeSimple([post(1.3, -0.05, 0xe9e8e2), post(0.22, 0.71, 0x1b1c1e).scale(1.03, 1, 1.03), light(0.038), light(-0.038)]);
+}
+
+/** What carries the beam: an I of steel driven into the ground, a block between it and the beam, and bolts. +X or -X is the road: the same from both sides. */
+function makeRailPostGeometry(): THREE.BufferGeometry {
+  const steel = (w: number, h: number, d: number, x: number, y: number, z: number, c = 0x8b9096) => colorGeometry(new THREE.BoxGeometry(w, h, d).translate(x, y, z), new THREE.Color(c)), parts: THREE.BufferGeometry[] = [];
+  for (const s of [-1, 1]) parts.push(steel(0.012, 0.86, 0.1, s * 0.19, 0.31, 0), steel(0.012, 0.86, 0.1, s * 0.31, 0.31, 0), steel(0.12, 0.86, 0.014, s * 0.25, 0.31, 0, 0x767b81), steel(0.1, 0.2, 0.11, s * 0.13, 0.585, 0, 0x6d6257));
+  return mergeSimple(parts);
 }
 
 /** A median lamp post with two arms. */

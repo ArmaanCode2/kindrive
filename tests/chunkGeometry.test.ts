@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ASPHALT_INNER, CHUNK, createChunkBuffers, writeChunk, writeChunkCollider, terrainHeight, woodland } from '../src/world/chunkGeometry';
+import { ASPHALT_INNER, CHUNK, createChunkBuffers, writeChunk, writeChunkCollider, terrainHeight, woodland, TERRAIN_FROM, TERRAIN_OFFSETS } from '../src/world/chunkGeometry';
+import { CANYON, COAST, kindOf, REGION, regionAt, regionEnd, regionStart, seaLevel, seaSide, shareOf } from '../src/world/regions';
 import { Road, ROAD } from '../src/world/road';
 
 /** How far (x, z) lies to the left of the median, square to the road at z0. */
@@ -75,9 +76,9 @@ describe('chunk geometry', () => {
     const buf = createChunkBuffers();
     writeChunk(road, 0, buf);
     const used = new Set(buf.collider.indices);
-    // Row 0 vertices 14 and 15 are the far terrain points on each side.
-    expect(used.has(14)).toBe(true);
-    expect(used.has(15)).toBe(true);
+    // The last point of each side in the first row: 100 m outside the rail.
+    const perRow = buf.collider.vertices.length / 3 / CHUNK.rows, side = (perRow - 4) / 2;
+    for (const v of [3 + side, 3 + 2 * side]) { expect(used.has(v)).toBe(true); expect(Math.abs(buf.collider.vertices[v * 3] - road.lateral(0))).toBeGreaterThan(100); }
   });
 
   it('starts the terrain exactly at the asphalt edge on both sides (no sky gap)', () => {
@@ -94,8 +95,7 @@ describe('chunk geometry', () => {
 
   it('winds every visible triangle to face the same way as its lighting normal (nothing back-face culled)', () => {
     const buf = createChunkBuffers();
-    writeChunk(road, 0, buf);
-    for (const mesh of [buf.road, buf.decor]) {
+    for (const z0 of [0, 600, 1300, 2300, 3000, 3700, 4800]) { writeChunk(road, z0, buf); for (const mesh of [buf.road, buf.decor]) {
       const p = mesh.positions, n = mesh.normals, idx = mesh.indices;
       let wrong = 0;
       for (let t = 0; t < idx.length; t += 3) {
@@ -107,7 +107,7 @@ describe('chunk geometry', () => {
         if (dot <= 0) wrong++;
       }
       expect(wrong).toBe(0);
-    }
+    } }
   });
 
   it('writes the same collider vertices on the collision-only path as the full path', () => {
@@ -128,30 +128,40 @@ describe('chunk geometry', () => {
 
 describe('the land beside the road', () => {
   const road = new Road(11);
-  it('falls gently beside the road, and has hills beyond', () => {
+  /** Height of the ground against the road, `d` metres outside the rail. */
+  const h = (z: number, side: number, d: number) => terrainHeight(road, z, side * (ROAD.outerEdge + 0.2 + d)) - road.elevation(z);
+  it('is level right beside the road in every country, and has hills beyond', () => {
     let near = 0, lo = Infinity, hi = -Infinity;
-    for (let z = 0; z < 6000; z += 45) for (const side of [-1, 1]) {
-      near = Math.max(near, Math.abs(terrainHeight(road, z, side * (ROAD.outerEdge + 10)) - road.elevation(z)));
-      const far = terrainHeight(road, z, side * (ROAD.outerEdge + 160)) - road.elevation(z); lo = Math.min(lo, far); hi = Math.max(hi, far);
-    }
-    expect(near).toBeLessThan(1.3); expect(hi - lo).toBeGreaterThan(12); expect(lo).toBeGreaterThan(-6);
+    for (let z = 0; z < 12000; z += 15) for (const side of [-1, 1]) { near = Math.max(near, Math.abs(h(z, side, 3))); if (z < 500) { const far = h(z, side, 160); lo = Math.min(lo, far); hi = Math.max(hi, far); } }
+    expect(near).toBeLessThan(0.75); expect(hi - lo).toBeGreaterThan(6); expect(lo).toBeGreaterThan(-6);
   });
-  it('lies where a thrown body comes to rest: the ground on screen is the ground of physics, as far as anyone flies', () => {
-    const buf = createChunkBuffers(); let worst = 0;
-    for (const z0 of [0, 700, 5300]) {
+  it('is the same ground on screen and in physics, as far as anyone flies', () => {
+    const buf = createChunkBuffers(); let checked = 0;
+    for (const z0 of [0, 600, 1200, 2300, 3700, 4800]) {
       writeChunk(road, z0, buf);
-      const v = buf.collider.vertices, perRow = v.length / 3 / CHUNK.rows;
-      for (let r = 0; r < CHUNK.rows; r++) for (const [side, near, far] of [[-1, 12, 14], [1, 13, 15]]) {
-        const h = (k: number) => v[(r * perRow + k) * 3 + 1], z = z0 + r * CHUNK.step;
-        for (let d = 1; d <= 34; d += 0.5) worst = Math.max(worst, Math.abs(terrainHeight(road, z, side * (ROAD.outerEdge + 0.2 + d)) - (h(near) + ((h(far) - h(near)) * (d - 1)) / 129)));
+      const v = buf.collider.vertices, perRow = v.length / 3 / CHUNK.rows, points = (perRow - 4) / 2, d = buf.decor.positions, seen = TERRAIN_OFFSETS.length;
+      for (let row = 0; row < CHUNK.rows; row++) for (const side of [0, 1]) for (let i = 1; i <= points; i++) {
+        const a = (row * perRow + 4 + side * points + i - 1) * 3, b = (row * CHUNK.decorVertsPerRow + TERRAIN_FROM + side * seen + i) * 3;
+        for (let k = 0; k < 3; k++) if (Math.abs(v[a + k] - d[b + k]) > 1e-3) throw new Error(`apart at ${z0} row ${row} point ${i}`);
+        checked++;
       }
     }
-    expect(worst).toBeLessThan(0.06);
+    expect(checked).toBeGreaterThan(2000);
   });
-  it('has slopes, not steps: neighbouring rows differ little', () => {
-    let worst = 0;
-    for (let z = 0; z < 4000; z += 5) worst = Math.max(worst, Math.abs(terrainHeight(road, z + 5, 200) - terrainHeight(road, z, 200)));
-    expect(worst).toBeLessThan(1.6);
+  it('has slopes, not steps: neighbouring rows differ little, but for the rock', () => {
+    let worst = 0, rock = 0;
+    for (let z = 0; z < 12000; z += 5) for (const side of [-1, 1]) { const step = Math.abs(h(z + 5, side, 187) - h(z, side, 187)); if (shareOf(road.seed, z, CANYON) + shareOf(road.seed, z, COAST) > 0) rock = Math.max(rock, step); else worst = Math.max(worst, step); }
+    expect(worst).toBeLessThan(2); expect(rock).toBeLessThan(5);
+  });
+  it('is another country every kilometre: rock walls in the canyon, the sea along the coast', () => {
+    let wall = 0, n = 0;
+    for (let z = REGION.first; z < 30000; z += 10) {
+      const k = regionAt(z), kind = kindOf(road.seed, k), inside = Math.min(z - regionStart(k), regionEnd(k) - z) > 100;
+      if (!inside) continue;
+      if (kind === CANYON) { n++; if (Math.min(h(z, -1, 17), h(z, 1, 17)) > 6) wall++; }
+      if (kind === COAST) { const side = seaSide(road.seed, k), sea = seaLevel(road, k) - road.elevation(z); expect(sea).toBeLessThan(-6); expect(h(z, side, 60)).toBeLessThan(sea - 1); expect(h(z, side, 200)).toBeLessThan(sea - 1); expect(h(z, side, 4)).toBeGreaterThan(sea + 4); }
+    }
+    expect(wall / n).toBeGreaterThan(0.9);
   });
   it('has woods and open land', () => {
     let wood = 0, open = 0, n = 0;

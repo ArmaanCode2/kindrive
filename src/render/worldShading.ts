@@ -40,6 +40,8 @@ export const WORLD = {
   /** The road's centre line around the camera, for everything that stands beside it (road.ts roadLineAt). */
   kdRoadAt: { value: new Float32Array(ROAD_LINE.points) }, kdRoadFrom: { value: 0 },
   kdHeadPos: v3(), kdHeadDir: v3(), kdHead: { value: 0 },
+  /** Height of the sea near by (sea.ts), far below everything where there is none. */
+  kdSea: { value: -1e5 },
   kdNoise: { value: null as THREE.Texture | null },
   /** The mirrored picture, the camera it was drawn with, and whether there is one this frame (reflection.ts). */
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 },
@@ -48,7 +50,7 @@ export const WORLD = {
 /** The world's light as shader functions: kdSkyAt, kdLampAt, kdHeadAt. */
 export const PARS = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir;
-uniform float kdDisc, kdWet, kdRain, kdTime, kdHead, kdCarLights;
+uniform float kdDisc, kdWet, kdRain, kdTime, kdHead, kdCarLights, kdSea;
 uniform sampler2D kdNoise;
 #ifdef KD_ROAD
 uniform sampler2D kdMirror;
@@ -60,6 +62,16 @@ varying vec2 vKdLane;
 #ifdef KD_PAINT
 varying vec3 vKdSurface;
 varying vec3 vKdFinish;
+#endif
+#ifdef KD_DECOR
+varying float vKdGround;
+#endif
+#ifdef KD_LEAF
+varying vec4 vKdLeaf;
+#endif
+#ifdef KD_TOWN
+varying vec3 vKdWall, vKdFace;
+varying float vKdHouse;
 #endif
 
 /** Colour of the sky in direction d, without clouds and disc. */
@@ -126,6 +138,18 @@ varying vec2 vKdLane;
 #if defined( KD_DECOR ) || defined( KD_ROAD )
 attribute float roadX;
 #endif
+#ifdef KD_DECOR
+attribute float ground; // 0 grass, 1 rock, -1 sand (chunkGeometry.ts)
+varying float vKdGround;
+#endif
+#ifdef KD_LEAF
+attribute float leaf; // 0 wood, 1 leaves, 2 a frond
+varying vec4 vKdLeaf;
+#endif
+#ifdef KD_TOWN
+varying vec3 vKdWall, vKdFace;
+varying float vKdHouse;
+#endif
 #ifdef KD_PAINT
 // Gloss, headlamp, tail lamp, share of the car's own colour (carBuild.ts). Without the attribute: all of it, no gloss.
 attribute vec4 surface;
@@ -149,6 +173,18 @@ const VERTEX = /* glsl */`
 	kdPlace = instanceMatrix * kdPlace;
 	#endif
 	vKdWorld = ( modelMatrix * kdPlace ).xyz;
+	#ifdef KD_DECOR
+	vKdGround = ground;
+	#endif
+	#ifdef KD_LEAF
+	vKdLeaf = vec4( position * length( instanceMatrix[ 0 ].xyz ), leaf );
+	#endif
+	#ifdef KD_TOWN
+	// Metres along the walls, and a number of its own for each house that stays when the origin moves.
+	vKdWall = position * vec3( length( instanceMatrix[ 0 ].xyz ), length( instanceMatrix[ 1 ].xyz ), length( instanceMatrix[ 2 ].xyz ) );
+	vKdFace = normal;
+	vKdHouse = fract( instanceMatrix[ 3 ].x * 0.731 + mod( instanceMatrix[ 3 ].z, 1000.0 ) * 0.137 );
+	#endif
 	#if defined( KD_DECOR ) || defined( KD_ROAD )
 	vKdLane = vec2( roadX, vKdWorld.z );
 	#else
@@ -171,17 +207,78 @@ const FRAGMENT_COLOR = /* glsl */`
 	diffuseColor.rgb *= 1.0 - kdWet * ( 0.42 + 0.25 * kdPuddle );
 	#endif
 	#ifdef KD_DECOR
-	// Grass: dry and lush patches, tufts near by, and beyond the rail also shade in the hollows of the noise.
+	float kdRock = 0.0, kdSteel = 0.0;
+	// (Outside the branches: every pixel has to work them out. Held in bounds: at the edge of a surface seen edge-on they grow without end.)
+	vec3 kdDx = clamp( dFdx( vViewPosition ), -20.0, 20.0 ), kdDy = clamp( dFdy( vViewPosition ), -20.0, 20.0 );
 	if ( abs( vKdLane.x ) > ${(ROAD.outerEdge + 0.5).toFixed(2)} ) {
 		vec2 kdG = vKdLane;
-		float kdFar = length( cameraPosition - vKdWorld );
+		float kdFar = length( cameraPosition - vKdWorld ), kdSand = clamp( - vKdGround, 0.0, 1.0 ), kdBare = 1.0 - max( kdSand, clamp( vKdGround, 0.0, 1.0 ) );
 		vec3 kdBig = texture2D( kdNoise, kdG * ${G.grassBig} ).rgb, kdMid = texture2D( kdNoise, kdG * ${G.grassMid} + 0.4 ).rgb, kdFine = texture2D( kdNoise, kdG * ${G.grassFine} ).rgb;
+		// Grass: dry and lush patches, tufts near by, and beyond the rail also shade in the hollows of the noise.
 		float kdDry = smoothstep( 0.42, 0.68, kdBig.r * 0.7 + kdMid.g * 0.3 );
-		diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.42, 1.08, 0.9 ), kdDry );
-		diffuseColor.rgb *= 0.72 + 0.56 * kdMid.r;
-		diffuseColor.rgb *= 1.0 + ( kdFine.b - 0.5 ) * 1.1 * smoothstep( 110.0, 6.0, kdFar );
+		diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * vec3( 1.42, 1.08, 0.9 ), kdDry * kdBare );
+		diffuseColor.rgb *= mix( 0.86 + 0.28 * kdMid.r, 0.72 + 0.56 * kdMid.r, kdBare );
+		diffuseColor.rgb *= 1.0 + ( kdFine.b - 0.5 ) * mix( 0.5, 1.1, kdBare ) * smoothstep( 110.0, 6.0, kdFar );
+		kdRock = clamp( vKdGround, 0.0, 1.0 );
+		if ( kdRock > 0.01 ) {
+			// Rock lies in layers, some harder and lighter, with a dark seam under each, and is split from top to bottom.
+			vec3 kdFold = texture2D( kdNoise, vec2( kdG.y * 0.009 + kdG.x * 0.013, vKdWorld.y * 0.021 ) ).rgb, kdSplit = texture2D( kdNoise, vec2( kdG.y * 0.061 + kdG.x * 0.05, vKdWorld.y * 0.012 ) ).rgb, kdGrain = texture2D( kdNoise, vec2( ( kdG.y + kdG.x ) * 0.24, vKdWorld.y * 0.2 ) ).rgb;
+			float kdStep = vKdWorld.y * 0.42 + kdFold.r * 4.0, kdIn = fract( kdStep ), kdTone = fract( sin( floor( kdStep ) * 12.9 ) * 437.6 );
+			float kdLayer = ( 0.72 + 0.55 * kdTone ) * ( 0.62 + 0.38 * smoothstep( 0.0, 0.16, kdIn ) ) * ( 1.0 - 0.45 * smoothstep( 0.035, 0.0, abs( kdSplit.g - 0.5 ) ) ) * ( 0.76 + 0.48 * kdGrain.b );
+			diffuseColor.rgb *= mix( 1.0, kdLayer, kdRock );
+			diffuseColor.rgb *= mix( vec3( 1.0 ), mix( vec3( 1.06, 0.97, 0.9 ), vec3( 0.95, 1.05, 1.12 ), kdFold.g ), kdRock );
+		}
+		// The sea runs up the beach: wet sand, and a line of foam that comes and goes.
+		float kdUp = vKdWorld.y - kdSea - 0.22 * sin( 6.2831853 * ( kdTime * 0.127 + kdG.y * 0.01 ) ) - 0.5 * ( kdMid.r - 0.5 );
+		if ( kdUp < 1.6 ) {
+			diffuseColor.rgb *= mix( 0.62, 1.0, smoothstep( 0.15, 1.3, kdUp ) );
+			diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.9, 0.9 ), smoothstep( 0.3, 0.12, abs( kdUp - 0.1 ) ) * smoothstep( 0.35, 0.6, kdFine.r + 0.2 ) );
+		}
+	} else if ( abs( vKdLane.x ) < 1.0 ) {
+		// Concrete, cast in lengths of 6 m: a joint between them, streaks where the rain runs down, black where tyres rubbed.
+		vec3 kdCast = texture2D( kdNoise, vec2( vKdLane.y * 0.11, vKdWorld.y * 0.03 ) ).rgb, kdWide = texture2D( kdNoise, vec2( vKdLane.y * 0.017, 0.37 ) ).rgb;
+		float kdJoint = abs( mod( vKdLane.y, 6.25 ) - 3.125 );
+		diffuseColor.rgb *= ( 0.74 + 0.42 * kdCast.r ) * ( 0.88 + 0.24 * kdWide.g ) * mix( 0.45, 1.0, smoothstep( 0.012, 0.03, kdJoint + 0.0004 * length( cameraPosition - vKdWorld ) ) );
+	} else {
+		// A steel beam: lengths of 4 m lapped over each other, dull zinc in the hollows, scraped here and there.
+		vec3 kdZinc = texture2D( kdNoise, vec2( vKdLane.y * 0.19, vKdWorld.y * 0.4 ) ).rgb, kdRust = texture2D( kdNoise, vec2( vKdLane.y * 0.023, 0.71 ) ).rgb;
+		float kdLap = mod( vKdLane.y, 4.0 );
+		kdSteel = 1.0;
+		diffuseColor.rgb *= ( 0.78 + 0.4 * kdZinc.g ) * mix( 0.55, 1.0, smoothstep( 0.0, 0.035, abs( kdLap - 0.2 ) ) );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.3, 0.17, 0.1 ), 0.5 * smoothstep( 0.62, 0.75, kdRust.r * 0.6 + kdZinc.r * 0.4 ) );
 	}
 	diffuseColor.rgb *= 1.0 - kdWet * 0.22;
+	#endif
+	#ifdef KD_LEAF
+	float kdFlat = 1.0;
+	if ( vKdLeaf.w > 0.5 ) {
+		// Leaves: light and shade of many small ones, and holes between them, most at the edge of a clump.
+		vec3 kdL = vKdLeaf.xyz, kdA = texture2D( kdNoise, vec2( kdL.x + kdL.z * 0.7, kdL.y * 1.1 ) * 0.42 ).rgb, kdB = texture2D( kdNoise, vec2( kdL.z - kdL.x * 0.6, kdL.y + kdL.x * 0.3 ) * 0.83 + 0.3 ).rgb;
+		float kdLeaves = kdA.b * 0.55 + kdB.b * 0.45;
+		vec3 kdEye = normalize( cameraPosition - vKdWorld );
+		kdFlat = vKdLeaf.w > 1.5 ? 0.62 : abs( dot( normalize( cross( dFdx( vKdWorld ), dFdy( vKdWorld ) ) ), kdEye ) );
+		if ( kdLeaves < 0.6 - 0.62 * kdFlat ) discard;
+		diffuseColor.rgb *= 0.36 + 1.35 * smoothstep( 0.25, 0.75, kdLeaves );
+	}
+	#endif
+	#ifdef KD_TOWN
+	// A wall of windows: glass, frames, and the plaster between them. The ground floor is shops.
+	vec3 kdLit = vec3( 0.0 );
+	float kdPane = 0.0;
+	if ( abs( vKdFace.y ) < 0.5 && vKdWall.y > 1.0 ) {
+		float kdUpWall = vKdWall.y - 1.0, kdSide = abs( vKdFace.x ) > 0.5 ? vKdWall.z : vKdWall.x;
+		bool kdShop = kdUpWall < 3.6;
+		vec2 kdCell = kdShop ? vec2( 4.6, 3.6 ) : vec2( 2.1 + floor( vKdHouse * 3.0 ) * 0.65, 3.3 ), kdIn = vec2( kdSide, kdShop ? kdUpWall : kdUpWall - 3.6 ) / kdCell, kdId = floor( kdIn ), kdAt = fract( kdIn );
+		vec2 kdBlur = max( fwidth( kdIn ), vec2( 0.012 ) ), kdLo = kdShop ? vec2( 0.06, 0.08 ) : vec2( 0.2 - 0.14 * step( 0.6, fract( vKdHouse * 7.3 ) ), 0.24 ), kdHi = kdShop ? vec2( 0.94, 0.8 ) : vec2( 1.0 - kdLo.x, 0.84 );
+		vec2 kdMask = smoothstep( kdLo - kdBlur, kdLo + kdBlur, kdAt ) * smoothstep( kdHi + kdBlur, kdHi - kdBlur, kdAt );
+		kdPane = kdMask.x * kdMask.y * smoothstep( 1.2, 0.35, max( kdBlur.x, kdBlur.y ) ) + 0.35 * smoothstep( 0.35, 1.2, max( kdBlur.x, kdBlur.y ) );
+		float kdDice = fract( sin( dot( kdId + floor( vKdHouse * 91.0 ) + ( abs( vKdFace.x ) > 0.5 ? vKdFace.x : 2.0 + vKdFace.z ) * 17.0, vec2( 12.99, 78.23 ) ) ) * 437.58 );
+		float kdOn = kdShop ? step( 0.25, kdDice ) : step( 0.52, kdDice );
+		vec3 kdLamp = mix( vec3( 1.0, 0.68, 0.34 ), vec3( 0.75, 0.88, 1.0 ), step( 0.86, fract( kdDice * 13.7 ) ) );
+		if ( kdShop ) kdLamp = mix( kdLamp, 0.55 + 0.45 * cos( 6.28 * ( fract( kdDice * 5.1 ) + vec3( 0.0, 0.33, 0.67 ) ) ), 0.35 );
+		kdLit = kdLamp * ( kdPane * kdOn * ( kdShop ? 1.5 : 0.95 ) * ( 0.45 + 0.55 * fract( kdDice * 31.0 ) ) );
+		diffuseColor.rgb = mix( diffuseColor.rgb * ( 0.9 + 0.1 * smoothstep( 0.0, 0.03, abs( kdAt.y - 0.02 ) ) ), vec3( 0.035, 0.045, 0.055 ), kdPane );
+	} else diffuseColor.rgb *= 0.55;
 	#endif
 	#ifdef KD_PROP
 	// A reflector throws the headlights straight back (its colour is stored four times too bright, chunks.ts).
@@ -200,6 +297,21 @@ const FRAGMENT_LIGHT = /* glsl */`
 	kdLocal += kdReflect * kdHead * 9.0 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) );
 	#endif
 	outgoingLight += diffuseColor.rgb * kdLocal;
+	#ifdef KD_DECOR
+	if ( kdSteel > 0.5 ) {
+		// Zinc has a soft shine: the sky in the upper wave of the beam, the road in the lower.
+		vec3 kdRail = reflect( - kdV, kdN );
+		outgoingLight += diffuseColor.rgb * kdSkyAt( normalize( kdRail + vec3( 0.0, 0.15, 0.0 ) ) ) * 0.55 + kdSun * ( 0.16 * kdDisc * pow( max( dot( kdRail, kdSunDir ), 0.0 ), 14.0 ) );
+	}
+	#endif
+	#ifdef KD_LEAF
+	// The sun shines through leaves from behind.
+	if ( vKdLeaf.w > 0.5 ) outgoingLight += diffuseColor.rgb * kdSun * ( vec3( 0.2, 0.2, 0.08 ) * ( kdDisc * pow( max( - dot( kdV, kdSunDir ), 0.0 ), 3.0 ) ) );
+	#endif
+	#ifdef KD_TOWN
+	outgoingLight += kdLit * ( 1.25 * kdCarLights );
+	if ( kdPane > 0.0 ) outgoingLight = mix( outgoingLight, kdSkyAt( reflect( - kdV, kdN ) ), kdPane * ( 0.12 + 0.6 * pow( 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ), 3.0 ) ) );
+	#endif
 	#ifdef KD_ROAD
 	if ( kdWet > 0.0 ) {
 		float far = length( cameraPosition - vKdWorld );
@@ -255,6 +367,18 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#endif
 `;
 
+/** Rock shows its faces, not smooth hills: each triangle its own direction, roughened by the noise. */
+const FRAGMENT_NORMAL = /* glsl */`
+	#ifdef KD_DECOR
+	if ( kdRock > 0.01 ) {
+		vec3 kdFace = normalize( cross( kdDx, kdDy ) + normal * 1e-7 );
+		kdFace *= sign( dot( kdFace, normal ) + 0.0001 );
+		vec3 kdRough = texture2D( kdNoise, vec2( ( vKdLane.y + vKdLane.x ) * 0.11, vKdWorld.y * 0.13 ) ).gbr - 0.5;
+		normal = normalize( mix( normal, kdFace, 0.8 * kdRock ) + kdRough * ( 0.75 * kdRock ) );
+	}
+	#endif
+`;
+
 /** Cars: only the paint takes the car's own colour; and wheels turn by the way their car has come along the road. */
 const PAINT_COLOR = /* glsl */`
 	#if defined( USE_COLOR ) || defined( USE_INSTANCING_COLOR )
@@ -297,19 +421,21 @@ const SWAY = /* glsl */`
 	transformed.z += kdSway * 0.7 * sin( kdBeat * 143.0 + kdPhase + 1.3 );
 `;
 
-/** 'traffic': paint, with wheels the shader turns. 'glass': paint one can look through. 'plant': a prop that sways. */
-export type SurfaceKind = 'road' | 'decor' | 'prop' | 'plant' | 'paint' | 'traffic' | 'glass';
+/** 'traffic': paint, with wheels the shader turns. 'glass': paint one can look through. 'plant': a prop that sways; 'leaf': one near by, with its leaves cut out. 'town': houses. */
+export type SurfaceKind = 'road' | 'decor' | 'prop' | 'plant' | 'leaf' | 'town' | 'paint' | 'traffic' | 'glass';
 
 /** Give a Lambert material the world's lamps, headlights and water. */
 export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, kind: SurfaceKind): T {
   const defines: Record<string, string> = {};
   const paint = kind === 'paint' || kind === 'traffic' || kind === 'glass';
   if (paint) defines.KD_PAINT = '';
-  else if (kind === 'prop' || kind === 'plant') defines.KD_PROP = '';
+  else if (kind === 'prop' || kind === 'plant' || kind === 'leaf' || kind === 'town') defines.KD_PROP = '';
   else defines[`KD_${kind.toUpperCase()}`] = '';
   if (kind === 'traffic') defines.KD_SPIN = '';
   if (kind === 'glass') defines.KD_GLASS = '';
-  if (kind === 'plant') defines.KD_SWAY = '';
+  if (kind === 'plant' || kind === 'leaf') defines.KD_SWAY = '';
+  if (kind === 'leaf') defines.KD_LEAF = '';
+  if (kind === 'town') defines.KD_TOWN = '';
   // Height over the road, for the distance to the lamps: exact enough for cars and rails, zero on the road itself.
   defines.KD_HEIGHT = kind === 'road' ? '0.0' : paint ? '1.0' : 'clamp( vKdWorld.y - cameraPosition.y + 1.6, 0.0, 8.0 )';
   material.defines = { ...(material.defines ?? {}), ...defines };
@@ -318,7 +444,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX}`);
-    if (kind === 'plant') shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY}`);
+    if (kind === 'plant' || kind === 'leaf') shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY}`);
     if (paint) {
       shader.vertexShader = shader.vertexShader
         .replace('#include <color_vertex>', PAINT_COLOR)
@@ -328,6 +454,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\n${PARS}`)
       .replace('#include <normal_fragment_begin>', `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
       .replace('#include <opaque_fragment>', `${FRAGMENT_LIGHT}\n#include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => `kd-${kind}`;

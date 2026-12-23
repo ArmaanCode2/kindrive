@@ -84,6 +84,7 @@ import { benchmarkP90, benchmarkRestartsScene } from './benchmark';
 import { drawableViewport, viewportPixels } from './viewport';
 import type { WreckModel } from './wrecks';
 import { Landmarks } from '../world/landmarks';
+import { Sea } from '../world/sea';
 
 const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
 /** The same hint for an automatic and for a manual gearbox. */
@@ -161,6 +162,7 @@ export class Game {
   private readonly hoodColor = new THREE.Color();
   /** Bridges and sign gantries. */
   readonly landmarks: Landmarks;
+  readonly sea: Sea;
   private readonly camAhead = new THREE.Vector3();
   private readonly camVel = new THREE.Vector3();
   /** Colours and strengths of this frame's light. */
@@ -354,8 +356,12 @@ export class Game {
     const decorMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'decor');
     const propMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'prop');
     const plantMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'plant');
-    this.chunks = new ChunkManager(this.sim.road, this.sim.physics, this.ctx.scene, roadMat, decorMat, propMat, plantMat, shadows);
+    const leafMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'leaf');
+    const townMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'town');
+    this.chunks = new ChunkManager(this.sim.road, this.sim.physics, this.ctx.scene, roadMat, decorMat, propMat, plantMat, leafMat, townMat, shadows);
+    this.sea = new Sea(this.sim.road, this.ctx.scene);
     this.chunks.setPlants(this.tier.plants);
+    this.chunks.setNearDetail(this.tier.name !== 'low');
     this.landmarks = new Landmarks(this.sim.road, this.sim.physics, this.ctx.scene, propMat, (map) => patchSurface(new THREE.MeshLambertMaterial({ map }), 'prop'), DECOR_LAYER);
     this.chunks.setAhead(this.tier.drawDistance);
 
@@ -616,6 +622,7 @@ export class Game {
     applyTierToScene(this.ctx, this.tier);
     this.chunks.setAhead(this.tier.drawDistance);
     this.chunks.setPlants(this.tier.plants);
+    this.chunks.setNearDetail(this.tier.name !== 'low');
     this.chunks.update(this.focusWorldZ, this.lookingBack);
     this.chunks.setShadows(shadows);
     this.carView.setShadows(shadows);
@@ -1182,6 +1189,7 @@ export class Game {
     applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
     updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);
     this.landmarks.setLamps(l.lamps);
+    this.sea.update(this.rig.camera.position.z + this.originZ, this.originZ);
     // Where the sun draws real shadows the soft one under a car only adds the dark right beneath it.
     this.trafficView.setGrounding(this.tier.shadowMapSize > 0 ? 1 - 0.45 * Math.min(1, l.sunPower / 2) * this.ctx.sun.shadow.intensity : 1);
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));

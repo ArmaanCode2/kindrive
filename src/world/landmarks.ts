@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { hashInts, unit } from '../core/prng';
 import type { PhysicsWorld } from '../physics/physics';
+import { COAST, kindOf, regionAt } from './regions';
 import { ROAD, type Road } from './road';
 
 /** One place for a landmark in every stretch of this length, metres; the first stretch stays free. */
@@ -17,7 +18,10 @@ export function landmarkAt(seed: number, n: number): Landmark | null {
   const lot = h(0);
   if (lot > 0.82) return null;
   // Between two street lamps (they stand at 25 m, 75 m, ... ), so nothing cuts through a lamp post.
-  return { kind: lot < 0.36 ? 'bridge' : 'signs', z: n * STRETCH + Math.floor(h(1) * 6) * 50, variety: Math.floor(h(2) * SIGNS.length) };
+  const z = n * STRETCH + Math.floor(h(1) * 6) * 50;
+  // (No bridge out into the sea.)
+  const coast = kindOf(seed, regionAt(z - 150)) === COAST || kindOf(seed, regionAt(z + 150)) === COAST;
+  return { kind: lot < 0.36 && !coast ? 'bridge' : 'signs', z, variety: Math.floor(h(2) * SIGNS.length) };
 }
 
 /** How far a bridge's deck reaches from the median, and the bank of earth it ends on: how far the slopes run out, and how deep it goes. */

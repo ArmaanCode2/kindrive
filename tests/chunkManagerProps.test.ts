@@ -5,6 +5,8 @@ import { describe, expect, it } from 'vitest';
 import type { PhysicsWorld } from '../src/physics/physics';
 import { ChunkManager } from '../src/world/chunks';
 import { landmarkAt } from '../src/world/landmarks';
+import { LEAFY, PALM, PINE, TUFT } from '../src/world/planting';
+import { COAST, regionStart, seaLevel, seaSide, TOWN, kindOf } from '../src/world/regions';
 import { Road, ROAD } from '../src/world/road';
 
 let origin = 0;
@@ -13,9 +15,9 @@ const fakePhysics = { localZ: (z: number) => z - origin } as unknown as PhysicsW
 function setup() {
   origin = 0;
   const scene = new THREE.Scene(), mat = () => new THREE.MeshBasicMaterial();
-  const mgr = new ChunkManager(new Road(7), fakePhysics, scene, mat(), mat(), mat(), mat(), false);
-  const [pines, leafy, bushes, tufts, lamps, markers, railPosts] = mgr.props;
-  return { mgr, scene, tufts, plants: [pines, leafy, bushes], lamps, markers, railPosts };
+  const mgr = new ChunkManager(new Road(7), fakePhysics, scene, mat(), mat(), mat(), mat(), mat(), mat(), false);
+  const { plants: kinds, lamps, markers, railPosts, houses } = mgr.shown;
+  return { mgr, scene, kinds, tufts: kinds[TUFT][0], plants: kinds.filter((_, k) => k !== TUFT).flat(), lamps, markers, railPosts, houses };
 }
 
 const m = new THREE.Matrix4();
@@ -41,16 +43,16 @@ describe('ChunkManager props when the view distance shrinks', () => {
     const { mgr, plants, lamps, markers, railPosts } = setup();
     mgr.setAhead(600);
     mgr.update(0); // chunks -2..6
-    expect(shown(lamps)).toHaveLength(9 * 2); expect(shown(markers)).toHaveLength(9 * 4); expect(shown(railPosts)).toHaveLength(9 * 50);
+    expect(shown(lamps)).toHaveLength(9 * 2); expect(shown(markers)).toHaveLength(9 * 4); expect(shown(railPosts)).toHaveLength(9 * 100);
     expect(allPlants(plants).length).toBeGreaterThan(200);
     const versions = mgr.props.map((p) => p.instanceMatrix.version);
 
     mgr.setAhead(250);
     mgr.update(0); // chunks -2..2 stay, 3..6 go
-    expect(shown(lamps)).toHaveLength(5 * 2); expect(shown(markers)).toHaveLength(5 * 4); expect(shown(railPosts)).toHaveLength(5 * 50);
+    expect(shown(lamps)).toHaveLength(5 * 2); expect(shown(markers)).toHaveLength(5 * 4); expect(shown(railPosts)).toHaveLength(5 * 100);
     // Posts beside a bend stand up to a metre before or after their distance along the road; plants far off a little more.
-    for (const p of mgr.props) for (const z of shown(p)) { expect(z).toBeGreaterThanOrEqual(-225); expect(z).toBeLessThan(325); }
-    mgr.props.forEach((p, i) => expect(p.instanceMatrix.version).toBeGreaterThan(versions[i])); // the cleared slots reach the GPU
+    for (const p of mgr.props) for (const z of shown(p)) { expect(z).toBeGreaterThanOrEqual(-235); expect(z).toBeLessThan(335); }
+    mgr.props.forEach((p, i) => { if (p.count) expect(p.instanceMatrix.version).toBeGreaterThan(versions[i]); }); // the cleared slots reach the GPU
   });
 
   it('brings them back when the distance grows again, and recycles slots while driving', () => {
@@ -75,13 +77,13 @@ describe('ChunkManager props when the view distance shrinks', () => {
     mgr.setPlants(40); const few = allPlants(plants).length;
     expect(few).toBeGreaterThan(20); expect(few).toBeLessThan(many / 2);
     const road = new Road(7);
-    for (const im of plants) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const e = m.elements; if (e[0] === 0 && e[8] === 0) continue; expect(Math.abs(e[12] - road.lateral(e[14]))).toBeGreaterThan(ROAD.outerEdge + 5); }
+    for (const im of plants) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const e = m.elements; if (e[0] === 0 && e[8] === 0) continue; expect(Math.abs(road.offsetAt(e[12], e[14]))).toBeGreaterThan(ROAD.outerEdge + 4); }
   });
 
   it('lets tall grass grow behind the rails, never on the road, less on a lower level', () => {
     const { mgr, tufts } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(0);
     const many = shown(tufts).length; expect(many).toBeGreaterThan(300);
-    for (let i = 0; i < tufts.count; i++) { tufts.getMatrixAt(i, m); const e = m.elements; expect(Math.abs(e[12] - road.lateral(e[14]))).toBeGreaterThan(ROAD.outerEdge + 0.4); }
+    for (let i = 0; i < tufts.count; i++) { tufts.getMatrixAt(i, m); const e = m.elements; expect(Math.abs(road.offsetAt(e[12], e[14]))).toBeGreaterThan(ROAD.outerEdge + 0.4); }
     mgr.setPlants(40); expect(shown(tufts).length).toBeLessThan(many / 2); expect(shown(tufts).length).toBeGreaterThan(20);
   });
 
@@ -123,6 +125,41 @@ describe('what stands beside the road, on the graphics card', () => {
       for (const p of mgr.props) if (card.wrong(p)) throw new Error(`${card.wrong(p)} numbers of a mesh are old at ${z} m`);
     }
   });
+});
+
+describe('trees near and far', () => {
+  const triangles = (im: THREE.InstancedMesh) => im.geometry.getAttribute('position').count / 3;
+  it('have much detail by the road ahead, less further off, little in the distance', () => {
+    const { mgr, kinds } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(1100); let close = 0, distant = 0; // in the forest
+    for (const k of [PINE, LEAFY]) {
+      const [near, middle, far] = kinds[k]; expect(triangles(near)).toBeGreaterThan(5 * triangles(middle)); expect(triangles(near)).toBeLessThan(1400); expect(triangles(middle)).toBeLessThan(110); expect(triangles(far)).toBeLessThan(32);
+      close += near.count; distant += far.count;
+      for (let i = 0; i < near.count; i++) { near.getMatrixAt(i, m); const e = m.elements; expect(e[14]).toBeGreaterThan(1050); expect(e[14]).toBeLessThan(1220); expect(Math.abs(road.offsetAt(e[12], e[14]))).toBeLessThan(ROAD.outerEdge + 50); }
+      for (const z of shown(far)) expect(Math.abs(z - 1100)).toBeGreaterThan(255);
+    }
+    expect(close).toBeGreaterThan(10); expect(distant).toBeGreaterThan(20);
+    mgr.setNearDetail(false); expect(kinds[PINE][0].count).toBe(0); expect(kinds[LEAFY][0].count).toBe(0); // Low
+  });
+  it('stand once each: driving on moves them from mesh to mesh, none is lost or doubled', () => {
+    const { mgr, plants } = setup(); mgr.setAhead(600); mgr.update(1105);
+    const all = allPlants(plants).map((z) => z.toFixed(3)).sort(); for (let z = 1105; z < 1195; z += 6) mgr.update(z);
+    expect(allPlants(plants).map((z) => z.toFixed(3)).sort()).toEqual(all); expect(new Set(all).size).toBeGreaterThan(all.length * 0.98);
+  });
+});
+
+describe('what belongs to a country', () => {
+  it('palms grow along the sea, and no tree stands in the water', () => {
+    const { mgr, kinds } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(regionStart(2) + 400);
+    expect(kinds[PALM][0].count + kinds[PALM][1].count).toBeGreaterThan(20);
+    const side = seaSide(7, 2), sea = seaLevel(road, 2);
+    for (const k of [PINE, LEAFY, PALM]) for (const im of kinds[k]) for (let i = 0; i < im.count; i++) { im.getMatrixAt(i, m); const e = m.elements; if (e[14] < regionStart(2) + 100 || road.offsetAt(e[12], e[14]) * side < 0) continue; expect(e[13]).toBeGreaterThan(sea + 1); }
+  });
+  it('houses stand in the town only, clear of the road', () => {
+    const { mgr, houses } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(900); expect(shown(houses)).toHaveLength(0);
+    expect(kindOf(7, 4)).toBe(TOWN); mgr.update(regionStart(4) + 300); expect(shown(houses).length).toBeGreaterThan(60);
+    for (let i = 0; i < houses.count; i++) { houses.getMatrixAt(i, m); const e = m.elements; if (e[0] === 0 && e[2] === 0) continue; const deep = Math.hypot(e[0], e[1], e[2]), off = Math.abs(road.offsetAt(e[12], e[14])); expect(off - deep / 2).toBeGreaterThan(ROAD.outerEdge + 8); }
+  });
+  it('no bridge ends in the sea', () => { for (let n = 1; n < 200; n++) { const l = landmarkAt(7, n); if (l?.kind === 'bridge') for (let k = 0; k < 60; k++) if (kindOf(7, k) === COAST) expect(l.z > regionStart(k) && l.z < regionStart(k + 1)).toBe(false); } });
 });
 
 describe('plants and bridges', () => {

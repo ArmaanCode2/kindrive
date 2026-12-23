@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { CHUNK, createChunkBuffers, terrainHeight, writeChunk } from '../src/world/chunkGeometry';
+import { CHUNK, createChunkBuffers, TERRAIN_FROM, TERRAIN_OFFSETS, terrainHeight, writeChunk } from '../src/world/chunkGeometry';
 import { laneQuaternion } from '../src/traffic/lanePose';
-import { Road } from '../src/world/road';
+import { Road, ROAD } from '../src/world/road';
 
 function rotate(q: { x: number; y: number; z: number; w: number }, v: [number, number, number]): [number, number, number] {
   // v' = q v q*
@@ -13,21 +13,13 @@ function rotate(q: { x: number; y: number; z: number; w: number }, v: [number, n
 
 describe('terrainHeight', () => {
   it('matches the terrain mesh at every vertex of a row (trees sit on the ground)', () => {
-    const road = new Road(42);
-    const buf = createChunkBuffers();
-    const z0 = 3000;
-    writeChunk(road, z0, buf);
-    const row = 7;
-    const z = z0 + row * CHUNK.step;
-    const base = row * CHUNK.decorVertsPerRow;
-    // Terrain vertices are the last 2 * N of the row: first the right side, then the left side.
-    const n = (CHUNK.decorVertsPerRow - 14) / 2;
-    for (let k = 0; k < 2 * n; k++) {
-      const vi = base + 14 + k;
-      const x = buf.decor.positions[vi * 3];
-      const y = buf.decor.positions[vi * 3 + 1];
-      const offset = x - road.lateral(z); // the road runs almost straight here, so offset ~ x - centre
-      expect(terrainHeight(road, z, offset)).toBeCloseTo(y, 0);
+    const road = new Road(42), buf = createChunkBuffers(), n = TERRAIN_OFFSETS.length;
+    for (const z0 of [200, 1500, 2300, 3700, 5000]) {
+      writeChunk(road, z0, buf);
+      for (const row of [0, 7, 20]) for (const side of [0, 1]) for (let i = 0; i < n; i++) {
+        const y = buf.decor.positions[(row * CHUNK.decorVertsPerRow + TERRAIN_FROM + side * n + i) * 3 + 1];
+        expect(terrainHeight(road, z0 + row * CHUNK.step, (side * 2 - 1) * (ROAD.outerEdge + 0.2 + TERRAIN_OFFSETS[i])), `${z0} ${row} ${i}`).toBeCloseTo(y, 2);
+      }
     }
   });
 });
