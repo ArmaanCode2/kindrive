@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { speedBlur } from '../../src/render/fullscreen';
 import { Picture } from '../../src/render/picture';
 import { TIERS } from '../../src/render/quality';
 
@@ -50,5 +51,12 @@ describe('Picture', () => {
   it('falls back to the canvas in a browser that cannot draw into HDR colour', () => {
     const f = fakeRenderer(false); const p = new Picture(f.renderer); p.setOptions(TIERS.high); p.setSize(HD);
     expect(p.hdr).toBe(false); p.beginWorld(); expect(f.target()).toBeNull();
+  });
+
+  it('streaks of speed: none in town traffic, longer the faster, never without end; from inside only the world has them', () => {
+    expect(speedBlur(0)).toBe(0); expect(speedBlur(8)).toBe(0); expect(speedBlur(28)).toBeGreaterThan(0.015); expect(speedBlur(60)).toBeGreaterThan(speedBlur(28)); expect(speedBlur(-28)).toBe(speedBlur(28)); expect(speedBlur(500)).toBe(0.075);
+    const f = fakeRenderer(); const p = new Picture(f.renderer); p.setOptions(TIERS.high); p.setSize(HD); p.rush.set(0.5, 0.6, 0.03);
+    const blur = () => (p as unknown as { material: THREE.ShaderMaterial }).material.uniforms.uBlur.value as THREE.Vector4;
+    p.finish(false); expect(blur().toArray()).toEqual([0.5, 0.6, 0.03, 1]); p.finish(true); expect(blur().z).toBe(0);
   });
 });

@@ -250,7 +250,7 @@ function groundColor(kind: number, i: number, wood: number, steep: number, lift:
     c[0] += (0.62 - c[0]) * sand; c[1] += (0.52 - c[1]) * sand; c[2] += (0.36 - c[2]) * sand;
     ground = bare * (1 - sand) - sand;
   } else if (kind === FOREST) {
-    c[0] = 0.15 + 0.17 * dry; c[1] = 0.19 + 0.12 * dry; c[2] = 0.075 + 0.075 * dry; // moss and needles
+    c[0] = 0.115 + 0.1 * dry; c[1] = 0.135 + 0.085 * dry; c[2] = 0.05 + 0.045 * dry; // moss and needles
   } else if (kind === TOWN) {
     const paved = i > 3 && i < 9 ? 0.75 : 0;
     c[0] = 0.23 + 0.1 * dry; c[1] = 0.31; c[2] = 0.12 + 0.04 * dry;

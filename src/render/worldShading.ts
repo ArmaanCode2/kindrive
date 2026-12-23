@@ -320,7 +320,17 @@ const FRAGMENT_COLOR = /* glsl */`
 		vec3 kdLamp = mix( vec3( 1.0, 0.68, 0.34 ), vec3( 0.75, 0.88, 1.0 ), step( 0.86, fract( kdDice * 13.7 ) ) );
 		if ( kdShop ) kdLamp = mix( kdLamp, 0.55 + 0.45 * cos( 6.28 * ( fract( kdDice * 5.1 ) + vec3( 0.0, 0.33, 0.67 ) ) ), 0.35 );
 		kdLit = kdLamp * ( kdPane * kdOn * ( kdShop ? 1.5 : 0.95 ) * ( 0.45 + 0.55 * fract( kdDice * 31.0 ) ) );
-		diffuseColor.rgb = mix( diffuseColor.rgb * ( 0.9 + 0.1 * smoothstep( 0.0, 0.03, abs( kdAt.y - 0.02 ) ) ), vec3( 0.035, 0.045, 0.055 ), kdPane );
+		// Up close: frames and a bar in every window, a blind half down in some, a ledge under each floor, awnings over the shops.
+		float kdNear = smoothstep( 0.09, 0.03, kdBlur.x );
+		vec2 kdGlass = ( kdAt - kdLo ) / ( kdHi - kdLo );
+		float kdFrame = kdPane * ( 1.0 - smoothstep( 0.03, 0.05, min( min( kdGlass.x, 1.0 - kdGlass.x ), min( kdGlass.y, 1.0 - kdGlass.y ) ) ) * smoothstep( 0.012, 0.03, abs( kdGlass.x - ( kdShop ? 0.72 : 0.5 ) ) ) ) * kdNear;
+		float kdBlind = kdShop ? 0.0 : kdPane * step( 0.45, fract( kdDice * 7.9 ) ) * smoothstep( -0.01, 0.01, kdGlass.y - 1.0 + 0.75 * fract( kdDice * 23.0 ) );
+		float kdLedge = ( smoothstep( 0.02, 0.05, kdAt.y ) - smoothstep( 0.1, 0.13, kdAt.y ) ) * kdNear;
+		vec3 kdWall = diffuseColor.rgb * ( 0.92 + 0.22 * kdLedge ) * ( 0.94 + 0.12 * texture2D( kdNoise, vec2( kdSide, kdUpWall ) * 0.11 ).r );
+		if ( kdShop ) kdWall = mix( kdWall, ( 0.3 + 0.3 * cos( 6.28 * ( kdDice * 3.0 + vec3( 0.0, 0.33, 0.67 ) ) ) ) * ( 0.6 + 0.4 * step( 0.5, fract( kdSide * 1.6 ) ) ), smoothstep( 0.8, 0.82, kdAt.y ) * smoothstep( 0.99, 0.97, kdAt.y ) );
+		diffuseColor.rgb = mix( kdWall, mix( vec3( 0.035, 0.045, 0.055 ), vec3( 0.42, 0.4, 0.36 ), kdBlind * 0.8 ), kdPane );
+		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.2, 0.21 ), kdFrame );
+		kdPane *= 1.0 - max( kdFrame, kdBlind * 0.85 );
 	} else diffuseColor.rgb *= 0.55;
 	#endif
 	#ifdef KD_PROP
@@ -353,7 +363,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#endif
 	#ifdef KD_TOWN
 	outgoingLight += kdLit * ( 1.25 * kdCarLights );
-	if ( kdPane > 0.0 ) outgoingLight = mix( outgoingLight, kdSkyAt( reflect( - kdV, kdN ) ), kdPane * ( 0.12 + 0.6 * pow( 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ), 3.0 ) ) );
+	if ( kdPane > 0.0 ) outgoingLight = mix( outgoingLight, kdSkyAt( reflect( - kdV, kdN ) ), kdPane * ( 0.3 + 0.55 * pow( 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ), 3.0 ) ) );
 	#endif
 	#ifdef KD_ROAD
 	if ( kdWet > 0.0 ) {

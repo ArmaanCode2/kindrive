@@ -6,16 +6,17 @@ import { PASSENGER_SEATS } from '../net/protocol';
 import { CAR_IDS, CARS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import type { Road } from '../world/road';
 import { AvatarInstances } from './avatar';
-import { cabinOf, DISPLAY, MIRROR_SIZE, WHEEL } from './cabinKit';
+import { cabinOf, DISPLAY, DOOR_MIRROR, MIRROR_SIZE, WHEEL } from './cabinKit';
 import { DRIVER_EYE } from './cameras';
 import { DashDisplay, type DashState } from './cockpitTextures';
-import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
+import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import { crackTexture, INTACT, type WindshieldState } from './glass';
 import { INSIDE, interiorMaterial } from './interior';
 import { Windshield } from './windshield';
 import { CRACKS, WORLD } from './worldShading';
 
-const SKIN = 0xc99a7c;
+/** Gloves, as on everybody (person.ts). */
+const GLOVE = 0x17181c;
 
 /** The broken windscreen seen from inside (glass.ts has the picture): bright lines, milky pieces, and a hole. */
 const CRACK_VERTEX = /* glsl */`
@@ -61,7 +62,7 @@ function hand(angle: number): THREE.BufferGeometry[] {
   const parts: THREE.BufferGeometry[] = [new THREE.SphereGeometry(1, 14, 10).scale(0.034, 0.041, 0.021).translate(0.018, 0, -0.02)];
   for (let i = 0; i < 4; i++) parts.push(new THREE.CapsuleGeometry(0.0095, 0.03, 4, 8).rotateZ(Math.PI / 2).rotateY(0.25).translate(-0.012, -0.029 + i * 0.0195, -0.021));
   parts.push(new THREE.CapsuleGeometry(0.0105, 0.034, 4, 8).rotateZ(angle < Math.PI / 2 ? 0.5 : -0.5).translate(-0.006, angle < Math.PI / 2 ? 0.044 : -0.044, -0.018));
-  return parts.map((g) => shaded(g.applyMatrix4(place), SKIN));
+  return parts.map((g) => shaded(g.applyMatrix4(place), GLOVE));
 }
 
 export interface CockpitState {
@@ -112,8 +113,8 @@ export class Cockpit {
   private readonly backdrop: THREE.Mesh;
   private readonly backdropMat = new THREE.ShaderMaterial({
     vertexShader: FULLSCREEN_VERTEX, depthTest: false, depthWrite: false, toneMapped: false,
-    fragmentShader: 'uniform sampler2D tWorld; uniform vec2 uUsed; varying vec2 vUv; void main() { gl_FragColor = vec4( texture2D( tWorld, vUv * uUsed ).rgb, 1.0 ); }',
-    uniforms: { tWorld: { value: null }, uUsed: { value: new THREE.Vector2(1, 1) } },
+    fragmentShader: `uniform sampler2D tWorld; uniform vec2 uUsed; varying vec2 vUv;\n${SPEED_BLUR}\nvoid main() { gl_FragColor = vec4( kdRushing( tWorld, vUv, uUsed, uUsed ), 1.0 ); }`,
+    uniforms: { tWorld: { value: null }, uUsed: { value: new THREE.Vector2(1, 1) }, uBlur: { value: new THREE.Vector4() } },
   });
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
@@ -167,8 +168,8 @@ export class Cockpit {
 
     // ---- arms (follow the hands on the rim)
     const sleeve = shaded(new THREE.CylinderGeometry(0.034, 0.05, 0.84, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.42), 0xffffff);
-    const cuff = shaded(new THREE.CylinderGeometry(0.037, 0.037, 0.045, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.83), 0xd9d9d9);
-    const wrist = shaded(new THREE.CylinderGeometry(0.023, 0.028, 0.18, 16, 1).rotateX(Math.PI / 2).translate(0, 0, 0.91), SKIN);
+    const cuff = shaded(new THREE.CylinderGeometry(0.037, 0.037, 0.045, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.83), 0x6a6a6e);
+    const wrist = shaded(new THREE.CylinderGeometry(0.023, 0.028, 0.18, 16, 1).rotateX(Math.PI / 2).translate(0, 0, 0.91), GLOVE);
     this.armGeo = mergeShaded([sleeve, cuff, wrist]);
     this.sleeveEnd = sleeve.getAttribute('position').count + cuff.getAttribute('position').count;
     this.setShirt(0x2e4a6b);
@@ -191,6 +192,14 @@ export class Cockpit {
     for (let i = 0; i < muv.count; i++) muv.setX(i, 1 - muv.getX(i));
     this.mirrorSurfaces.push(new THREE.Mesh(mirrorGeo, (this.mirrorMat = new THREE.MeshBasicMaterial({ fog: false, map: mirrorTexture }))));
     this.root.add(this.mirrorSurfaces[0]);
+    // The door mirrors show their side of the same picture.
+    for (const s of [1, -1]) {
+      const g = new THREE.PlaneGeometry(DOOR_MIRROR.width, DOOR_MIRROR.height).rotateY(Math.PI), uv = g.getAttribute('uv'), p = g.getAttribute('position');
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + s * 0.27 - (p.getX(i) / DOOR_MIRROR.width) * -0.4, 0.12 + 0.8 * uv.getY(i));
+      const m = new THREE.Mesh(g.rotateY(s * -DOOR_MIRROR.turn), this.mirrorMat);
+      this.mirrorSurfaces.push(m);
+      this.root.add(m);
+    }
     for (const id of CAR_IDS) cabinOf(id); // made while the game loads, not when somebody changes cars
     this.setCar(DEFAULT_CAR);
   }
@@ -207,6 +216,7 @@ export class Cockpit {
     this.crack.geometry = c.screen;
     this.rainGlass.setGlass(c.screen, c.low, c.up);
     this.mirrorSurfaces[0].position.copy(c.mirror);
+    for (const [i, s] of [[1, 1], [2, -1]]) this.mirrorSurfaces[i].position.set(s * (c.doorMirror.x - Math.sin(DOOR_MIRROR.turn) * 0.006), c.doorMirror.y, c.doorMirror.z - Math.cos(DOOR_MIRROR.turn) * 0.006);
     INSIDE.uRoof.value.copy(c.roof);
     this.dash.redline = CARS[car].engine.redline;
   }
@@ -303,12 +313,13 @@ export class Cockpit {
   }
 
   /** Draw the interior over the world: onto the same canvas, or into its own target with the world as background. */
-  render(renderer: THREE.WebGLRenderer, picture: { worldTexture: THREE.Texture | null; used: THREE.Vector2 } | null): void {
+  render(renderer: THREE.WebGLRenderer, picture: { worldTexture: THREE.Texture | null; used: THREE.Vector2; rush: THREE.Vector3 } | null): void {
     this.backdrop.visible = picture !== null;
     this.rainGlass.setWorld(picture ? picture.worldTexture : null, picture ? picture.used : NOT_USED);
     if (picture) {
       this.backdropMat.uniforms.tWorld.value = picture.worldTexture;
       this.backdropMat.uniforms.uUsed.value.copy(picture.used);
+      this.backdropMat.uniforms.uBlur.value.set(picture.rush.x, picture.rush.y, picture.rush.z * 0.8, 0);
       renderer.render(this.scene, this.camera);
       return;
     }

@@ -10,7 +10,7 @@
 // used (the viewport), so the governor's small steps cost nothing.
 import * as THREE from 'three';
 import { Bloom } from './bloom';
-import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
+import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import './tone';
 
 /** What a quality level asks of the picture. */
@@ -42,10 +42,11 @@ uniform float uVignette;
 varying vec2 vUv;
 #include <common>
 #include <dithering_pars_fragment>
+${SPEED_BLUR}
 void main() {
 	vec2 limit = uUsed - uTexel * 0.5;
 	vec2 uv = min( vUv * uUsed, limit );
-	vec3 c = texture2D( tScene, uv ).rgb;
+	vec3 c = uBlur.z > 0.0 ? kdRushing( tScene, vUv, uUsed, limit ) : texture2D( tScene, uv ).rgb;
 	if ( uSharpen > 0.0 ) {
 	// Drawn smaller than the canvas: take back some of the softness of the enlargement.
 	vec3 blur = ( texture2D( tScene, min( uv + vec2( uTexel.x, 0.0 ), limit ) ).rgb + texture2D( tScene, uv - vec2( uTexel.x, 0.0 ) ).rgb
@@ -70,6 +71,8 @@ export class Picture {
   /** Strength of the glow and the darker corners; the light of the moment sets them (environment.ts). */
   bloomStrength = 0.6;
   vignette = 0.25;
+  /** Streaks of speed (fullscreen.ts): the point one drives at, 0..1, and their length. From inside the car the cockpit draws them, so that it stays sharp. */
+  readonly rush = new THREE.Vector3(0.5, 0.55, 0);
   private world: THREE.WebGLRenderTarget | null = null;
   private cabin: THREE.WebGLRenderTarget | null = null;
   private options: PictureOptions = { hdr: false, samples: 0, bloom: false };
@@ -88,7 +91,7 @@ export class Picture {
       vertexShader: FULLSCREEN_VERTEX, fragmentShader: FINAL_FRAGMENT, depthTest: false, depthWrite: false,
       uniforms: {
         tScene: { value: null }, tBloom: { value: null }, uUsed: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() },
-        uBloom: { value: 0 }, uSharpen: { value: 0 }, uVignette: { value: 0 },
+        uBloom: { value: 0 }, uSharpen: { value: 0 }, uVignette: { value: 0 }, uBlur: { value: new THREE.Vector4() },
       },
     });
     const mesh = new THREE.Mesh(fullscreenTriangle(), this.material);
@@ -163,6 +166,7 @@ export class Picture {
     u.tScene.value = picture.texture;
     u.uUsed.value.copy(this.used);
     u.uVignette.value = this.vignette;
+    u.uBlur.value.set(this.rush.x, this.rush.y, cabin ? 0 : this.rush.z, 1);
     if (this.options.bloom) {
       u.tBloom.value = this.bloom.render(picture.texture, this.used);
       u.uBloom.value = this.bloomStrength;

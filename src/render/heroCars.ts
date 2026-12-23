@@ -164,7 +164,7 @@ function inside(id: HeroId, level: number): THREE.BufferGeometry[] {
 export function heroShell(id: HeroId): THREE.BufferGeometry {
   return once(`shell ${id}`, () => {
     const g = geometry(unpack(HERO_CARS[id].shell)), c = g.getAttribute('color'), f = g.getAttribute('finish');
-    for (let i = 0; i < c.count; i++) { c.setXYZ(i, 0.1, 0.1, 0.105); f.setZ(i, 0.08); }
+    for (let i = 0; i < c.count; i++) { c.setXYZ(i, 0.04, 0.041, 0.045); f.setZ(i, 0.08); }
     return g;
   });
 }
@@ -172,7 +172,7 @@ export function heroShell(id: HeroId): THREE.BufferGeometry {
 export interface HeroBody {
   /** Body with the inside, without glass and wheels. */
   body: THREE.BufferGeometry;
-  /** What the driver sees of the body over the dash: the bonnet, and the mirrors. */
+  /** What the driver sees of the body over the dash: its front end (the door mirrors are the cabin's: cabinKit.ts). */
   hood: THREE.BufferGeometry;
   /** All windows, and the windscreen alone (with `uv`: 0..1 across toward the driver's side, 0..1 up). */
   glass: THREE.BufferGeometry;
@@ -199,11 +199,51 @@ function screenUv(g: THREE.BufferGeometry): THREE.Vector3[] {
   return [new THREE.Vector3(-wide * 0.94, lowY, low), new THREE.Vector3(wide * 0.94, lowY, low), new THREE.Vector3(top, highY, z0), new THREE.Vector3(-top, highY, z0)];
 }
 
+/** The door mirrors stand out from the body. */
+const ofMirror = (x: number, y: number, z: number): boolean => Math.abs(x) > 0.93 && y > 0.8 && z > 0;
+/** The middle of the left one. */
+export function heroMirror(id: HeroId): THREE.Vector3 {
+  const m = part(unpack(HERO_CARS[id].body[1]), (_, x, y, z) => x > 0 && ofMirror(x, y, z)), at = new THREE.Box3().setFromArray(m.p);
+  return at.isEmpty() ? new THREE.Vector3(1, 0.95, 0.6) : at.getCenter(new THREE.Vector3());
+}
+
+/**
+ * The front of the car as one smooth sheet: the highest paint over each place between `from` and the nose, below `cap`. The
+ * driver looks at it from a hand's breadth away, where the real one with its cuts for wipers and mirrors looks torn.
+ */
+function bonnet(r: Raw, from: number, cap: number): Raw {
+  const nx = 61, nz = 49, x0 = -0.96, dx = 1.92 / (nx - 1), dz = (2.2 - from) / (nz - 1); let h = new Float32Array(nx * nz).fill(NaN);
+  for (let i = 0; i < r.t.length; i += 3) {
+    const [a, b, c] = [r.t[i] * 3, r.t[i + 1] * 3, r.t[i + 2] * 3], p = r.p, up = Math.max(p[a + 1], p[b + 1], p[c + 1]);
+    if (r.m[r.t[i]] !== MAT.paint || up > cap || up < 0.55) continue;
+    const den = (p[b + 2] - p[c + 2]) * (p[a] - p[c]) + (p[c] - p[b]) * (p[a + 2] - p[c + 2]); if (Math.abs(den) < 1e-7) continue;
+    const lox = Math.max(0, Math.ceil((Math.min(p[a], p[b], p[c]) - x0) / dx)), hix = Math.min(nx - 1, Math.floor((Math.max(p[a], p[b], p[c]) - x0) / dx)), loz = Math.max(0, Math.ceil((Math.min(p[a + 2], p[b + 2], p[c + 2]) - from) / dz)), hiz = Math.min(nz - 1, Math.floor((Math.max(p[a + 2], p[b + 2], p[c + 2]) - from) / dz));
+    for (let k = loz; k <= hiz; k++) for (let j = lox; j <= hix; j++) {
+      const x = x0 + j * dx, z = from + k * dz, u = ((p[b + 2] - p[c + 2]) * (x - p[c]) + (p[c] - p[b]) * (z - p[c + 2])) / den, v = ((p[c + 2] - p[a + 2]) * (x - p[c]) + (p[a] - p[c]) * (z - p[c + 2])) / den;
+      if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue;
+      const y = u * p[a + 1] + v * p[b + 1] + (1 - u - v) * p[c + 1], q = k * nx + j; if (!(h[q] >= y)) h[q] = y;
+    }
+  }
+  // Gaps between the panels: across from side to side; then along, where a row is missing.
+  const fill = (start: number, step: number, n: number, most: number): void => { let last = -1; for (let i = 0; i < n; i++) { const q = start + i * step; if (Number.isNaN(h[q])) continue; if (last >= 0 && i - last > 1 && i - last <= most) for (let j = last + 1; j < i; j++) h[start + j * step] = h[start + last * step] + ((h[q] - h[start + last * step]) * (j - last)) / (i - last); last = i; } };
+  for (let k = 0; k < nz; k++) fill(k * nx, 1, nx, nx);
+  for (let j = 0; j < nx; j++) fill(j, nx, nz, 12);
+  for (let pass = 0; pass < 3; pass++) { const s = h.slice(); for (let k = 0; k < nz; k++) for (let j = 0; j < nx; j++) { const q = k * nx + j; if (Number.isNaN(h[q])) continue; let sum = h[q] * 2, n = 2; for (const [dj, dk] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const J = j + dj, K = k + dk; if (J < 0 || K < 0 || J >= nx || K >= nz || Number.isNaN(h[K * nx + J])) continue; sum += h[K * nx + J]; n++; } s[q] = sum / n; } h = s; }
+  const at = new Int32Array(nx * nz).fill(-1), P: number[] = [], N: number[] = [], T: number[] = [];
+  for (let k = 0; k < nz; k++) for (let j = 0; j < nx; j++) {
+    const q = k * nx + j; if (Number.isNaN(h[q])) continue;
+    const near = (J: number, K: number) => (J < 0 || K < 0 || J >= nx || K >= nz || Number.isNaN(h[K * nx + J]) ? h[q] : h[K * nx + J]), gx = -(near(j + 1, k) - near(j - 1, k)) / (2 * dx), gz = -(near(j, k + 1) - near(j, k - 1)) / (2 * dz), l = 127 / Math.hypot(gx, 1, gz);
+    at[q] = P.length / 3; P.push(x0 + j * dx, h[q], from + k * dz); N.push(gx * l, l, gz * l);
+  }
+  for (let k = 0; k + 1 < nz; k++) for (let j = 0; j + 1 < nx; j++) { const [a, b, c, d] = [at[k * nx + j], at[k * nx + j + 1], at[(k + 1) * nx + j], at[(k + 1) * nx + j + 1]]; if (a < 0 || b < 0 || c < 0 || d < 0) continue; T.push(a, c, b, b, c, d); }
+  return { p: Float32Array.from(P), n: Int8Array.from(N, Math.round), m: new Uint8Array(P.length / 3).fill(MAT.paint), a: new Uint8Array(P.length / 3).fill(235), t: Uint16Array.from(T) };
+}
+
 export function heroBody(id: HeroId, level: number): HeroBody {
   return once(`body ${id} ${level}`, () => {
     const raw = unpack(HERO_CARS[id].body[level]), panes = unpack(HERO_CARS[id].glass[level]), leather = UPHOLSTERY[id];
     const screen = geometry(part(panes, (m) => m === MAT.screen)), windscreen = screenUv(screen), base = windscreen[0].z - 0.45;
-    const hood = geometry(part(raw, (_, x, y, z, up) => (z > base && y > 0.6 && up > 0.12) || (Math.abs(x) > 0.93 && y > 0.8 && z > 0)), leather);
+    const hood = geometry(bonnet(raw, base - 0.2, windscreen[0].y + 0.05));
     const body = join([geometry(raw, leather), ...arches(id), ...inside(id, level)]), glass = geometry(panes), windows = geometry(part(panes, (m) => m !== MAT.screen));
     glass.computeBoundingSphere(); screen.computeBoundingSphere(); hood.computeBoundingSphere();
     return { body, hood, glass, screen, windows, windscreen };

@@ -1,5 +1,5 @@
 // What tyres do to the road and the air (P7): marks and smoke when they slide, spray when it is wet. Decides where and
-// how much; skids.ts and puffs.ts draw it. Own car and friends alike; traffic only sprays. Allocates nothing per frame.
+// how much; skids.ts and puffs.ts draw it. Also sparks (sparks.ts) where a car rubs along a rail or the concrete. Own car and friends alike; traffic only sprays. Allocates nothing per frame.
 import * as THREE from 'three';
 import type { WheelState } from '../game/snapshot';
 import { MAX_PLAYERS } from '../net/protocol';
@@ -7,16 +7,24 @@ import type { Road } from '../world/road';
 import type { DrawnCar } from './carModel';
 import { Puffs } from './puffs';
 import { SkidMarks } from './skids';
+import { Sparks } from './sparks';
+import { BARRIER_WALLS } from '../world/chunkGeometry';
+import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 
 /** Cars this near throw spray that is worth drawing, metres. */
 const SPRAY_RANGE = 120;
 /** Puffs a second of one car at speed in a downpour, right in front of the camera. */
 const SPRAY_RATE = 55;
 const SMOKE_RATE = 26;
+/** Sparks a second of one corner of a car pressed against a wall at speed. */
+const SPARK_RATE = 170;
+/** The faces of the concrete and of the rails, metres from the middle of the road; a corner this near to one touches it. */
+const CONCRETE = BARRIER_WALLS[0].halfWidth, RAIL = BARRIER_WALLS[2].offset - BARRIER_WALLS[2].halfWidth, TOUCH = 0.07;
 
 export class RoadEffects {
   readonly marks: SkidMarks;
   readonly puffs: Puffs;
+  readonly sparks: Sparks;
   private readonly p = new THREE.Vector3();
   private readonly v = new THREE.Vector3();
   private dt = 0;
@@ -26,6 +34,7 @@ export class RoadEffects {
   constructor(scene: THREE.Scene, private readonly road: Road) {
     this.marks = new SkidMarks(scene, MAX_PLAYERS * 4);
     this.puffs = new Puffs(scene);
+    this.sparks = new Sparks(scene);
   }
 
   begin(dt: number, wet: number, originZ: number): void {
@@ -48,6 +57,19 @@ export class RoadEffects {
     }
   }
 
+  /** Sparks from the corners of a player's car that rub along a wall: body pose in render coordinates and its velocity. */
+  scrape(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3): void {
+    const speed = Math.hypot(vel.x, vel.z);
+    if (speed < 6 || this.dt <= 0) return;
+    for (let i = 0; i < 4; i++) {
+      const p = this.p.set(i % 2 ? -CAR_DIMENSIONS.halfWidth : CAR_DIMENSIONS.halfWidth, -0.08 + 0.12 * Math.random(), i < 2 ? CAR_DIMENSIONS.halfLength * 0.94 : -CAR_DIMENSIONS.halfLength * 0.94).applyQuaternion(rot).add(pos), z = p.z + this.originZ;
+      const off = this.road.offsetAt(p.x, z), out = Math.abs(off), side = Math.sign(off) || 1, rail = out > RAIL - TOUCH && out < RAIL + 0.6;
+      if (!rail && out > CONCRETE + TOUCH) continue;
+      const count = SPARK_RATE * this.dt * Math.min(1, speed / 28) * (1 - 0.5 * this.wet), n = Math.floor(count + Math.random()), away = rail ? -side : side, floor = this.road.elevation(z);
+      for (let k = 0; k < n; k++) this.sparks.add(p.x + away * 0.03, p.y, p.z, vel.x * 0.55 + away * (0.6 + Math.random() * 3.2), 0.6 + Math.random() * 3.4, vel.z * (0.35 + 0.45 * Math.random()), 0.2 + Math.random() * 0.45, floor);
+    }
+  }
+
   /** Spray behind a car. `pos`: road level under its middle, `velocity`: signed speed along its +Z, m/s. */
   spray(s: DrawnCar, pos: THREE.Vector3, rot: THREE.Quaternion, velocity: number, far: number): void {
     const speed = Math.abs(velocity);
@@ -63,5 +85,6 @@ export class RoadEffects {
   newRun(worldZ: number): void {
     this.marks.clear(worldZ);
     this.puffs.clear();
+    this.sparks.clear();
   }
 }

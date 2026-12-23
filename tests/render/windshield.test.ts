@@ -55,7 +55,7 @@ describe('the cabin of each car', () => {
       for (const x of [-0.25, 0, 0.1]) for (const y of [-0.075, -0.03, 0.05]) expect(free(new THREE.Vector3(x, y, 1)), `${id} ${x} ${y}`).toBe(true);
       // The display's middle, from the eye: neither the rim nor the levers stand in the way.
       const to = new THREE.Vector3(...DISPLAY.at).sub(eye), k = (WHEEL.at[2] - eye.z) / to.z; expect(eye.y + to.y * k).toBeGreaterThan(WHEEL.at[1] + WHEEL.radius * Math.cos(WHEEL.tilt));
-      expect(c.fixed.index!.count / 3).toBeLessThan(26000); expect(c.up.z).toBeLessThan(-0.5); expect(c.screen.getAttribute('onGlass').count).toBe(c.screen.getAttribute('position').count);
+      expect(c.fixed.index!.count / 3).toBeLessThan(28000); expect(c.up.z).toBeLessThan(-0.5); expect(c.screen.getAttribute('onGlass').count).toBe(c.screen.getAttribute('position').count);
     }
   });
 });

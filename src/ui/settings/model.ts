@@ -282,6 +282,12 @@ export const SECTIONS: readonly SectionSpec[] = [
         get: (s) => s.camera.fovOffset,
         patch: (v) => ({ camera: { fovOffset: v } }),
       },
+      {
+        kind: 'toggle', id: 'speed-blur', label: 'Speed blur',
+        hint: 'What rushes past at the edges of the picture blurs. On Medium and High graphics; never when your system asks for less motion.',
+        get: (s) => s.camera.speedBlur,
+        patch: (v) => ({ camera: { speedBlur: v } }),
+      },
       percent(
         'look-speed', 'Look sensitivity',
         'Free-look speed when you hold the right mouse button.',

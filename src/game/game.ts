@@ -56,8 +56,10 @@ import { lightOf, newLight } from '../render/atmosphere';
 import { Glows } from '../render/glows';
 import { Rain } from '../render/rain';
 import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
+import { speedBlur } from '../render/fullscreen';
 import { RoadEffects } from '../render/roadEffects';
 import { RoadLights } from '../render/roadLights';
+import { SPARKS } from '../render/sparks';
 import { LOOKS, lookOf, playerCar, trafficCar } from '../render/carModel';
 import { patchSurface, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar } from '../traffic/conveyor';
@@ -275,6 +277,9 @@ export class Game {
   private sceneRunId = -1;
   /** Our own car's windshield (a decal on our car; the cockpit's while we sit in it). */
   private windshield: WindshieldState = INTACT;
+  private speedBlur = true;
+  private readonly rTrail = new THREE.Vector3();
+  private readonly rushPoint = new THREE.Vector3();
   /** Seconds since it broke, and where it (and that of every other crashed car) was hit (glass.ts, hitShift). */
   private windshieldAge = 0;
   private windshieldHit = 0;
@@ -664,6 +669,7 @@ export class Game {
     this.ragdolls.setCap(low ? RAGDOLL_CAP_LOW : RAGDOLL_CAP);
     this.ragdolls.setShadows(this.tier.shadowMapSize > 0);
     this.effects.puffs.setLimit(this.tier.puffs);
+    this.effects.sparks.setLimit(low ? 80 : SPARKS);
     this.reflection.setLevel(this.tier.reflection);
     this.shards.setPerBurst(low ? GLASS_SHARDS_LOW : GLASS_SHARDS);
   }
@@ -766,6 +772,7 @@ export class Game {
   /** Driving, camera and display settings (graphics go through the four setters above). Applied at once. */
   applySettings(s: Readonly<GameSettings>): void {
     this.rig.fovOffset = s.camera.fovOffset;
+    this.speedBlur = s.camera.speedBlur;
     this.mouseSensitivity = s.camera.mouseSensitivity;
     this.invertLook = s.controls.invertLook;
     if (s.camera.defaultView !== this.defaultView) {
@@ -1055,6 +1062,7 @@ export class Game {
     this.rig.steady = this.fewFlashes?.matches ?? false;
     this.rig.update(this.seenPos, this.seenRot, this.vel, this.focusSpeed, worldSeconds);
     this.updateLookBack();
+    this.aimRush(worldSeconds);
     this.lookAtSky(session, viewing, tRender);
     this.lightScene(cockpitView, worldSeconds);
     if (viewing) this.drawHood(cockpitView, watched, session!.carOf(watched));
@@ -1237,6 +1245,7 @@ export class Game {
     const c = this.conditions, l = this.light, fog = this.ctx.scene.fog as THREE.Fog, camera = this.rig.camera;
     const k = l.ambient * 0.42;
     this.effects.marks.update(this.originZ, fog);
+    this.effects.sparks.update(seconds);
     this.effects.puffs.update(seconds, l.above[0] * k + l.sun[0] * l.sunPower * 0.08, l.above[1] * k + l.sun[1] * l.sunPower * 0.08, l.above[2] * k + l.sun[2] * l.sunPower * 0.08, fog);
     this.camAhead.set(0, 0, -1).applyQuaternion(camera.quaternion);
     this.camVel.copy(this.vel); // the camera travels with the car
@@ -1278,6 +1287,7 @@ export class Game {
     this.rig.shiftZ(dz);
     this.shards.shiftZ(dz);
     this.effects.puffs.shiftZ(dz);
+    this.effects.sparks.shiftZ(dz);
   }
 
   /**
@@ -1401,6 +1411,7 @@ export class Game {
         const lx = 1 - 2 * (q.y * q.y + q.z * q.z), ly = 2 * (q.x * q.y + q.w * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
         view.updateRemote(this.rPos, this.rRot, p.steer, speed, this.burstVel.set(p.vx, p.vy, p.vz), dt, p.vx * lx + p.vy * ly + p.vz * lz);
         this.effects.wheels(slot, this.rPos, this.rRot, this.burstVel.set(p.vx, p.vy, p.vz), view.wheelStates);
+        this.effects.scrape(this.rPos, this.rRot, this.burstVel);
         if (dt > 0) {
           const slowing = (this.remoteSpeed[slot] - speed) / dt; // backwards counts as well: reversing brakes going forward
           const target = Math.abs(speed) > 0.3 ? Math.min(1, Math.max(0, slowing / BRAKE_LIGHTS_AT)) : 1;
@@ -1500,6 +1511,19 @@ export class Game {
     return p.z < 0.95 && Math.abs(p.x) < 0.8 && p.y > -0.4 && p.y < 0.72;
   }
 
+  /** Streaks of speed: away from the point the car drives at, as long as the car is fast; none looking back or after a crash. */
+  private aimRush(dt: number): void {
+    const rush = this.picture.rush, cam = this.rig.camera, v = this.vel.length();
+    let length = 0;
+    if (this.speedBlur && !this.rig.steady && !this.ragdollCamOn && !this.lookingBack && v > 5 && dt > 0) {
+      cam.updateMatrixWorld();
+      const p = this.rushPoint.copy(this.vel).multiplyScalar(200 / v).add(cam.position).project(cam);
+      if (p.z < 1 && Math.abs(p.x) < 1.6 && Math.abs(p.y) < 1.6) { rush.x = p.x * 0.5 + 0.5; rush.y = p.y * 0.5 + 0.5; length = speedBlur(v); }
+    }
+    rush.z += (length - rush.z) * (1 - Math.exp(-6 * dt));
+    if (rush.z < 0.0005 || dt === 0) rush.z = length;
+  }
+
   /** What the crash camera has to know of the world: walls, cars and the ground (crashCamera.ts). */
   private surroundings(): CrashSurroundings {
     const { sim } = this, ray = new RAPIER.Ray({ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }), solid = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TRAFFIC), all = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TRAFFIC | GROUP.CAR);
@@ -1573,6 +1597,9 @@ export class Game {
     this.burstRot.set(state.qx, state.qy, state.qz, state.qw).normalize();
     this.burstVel.set(state.vx, state.vy, state.vz);
     this.shards.burst(this.burstPos, this.burstRot, this.burstVel, seed, undefined, car, hit);
+    // Metal on metal, at the end that was hit.
+    this.rPos.set(state.dx, state.dy, state.dz).multiplyScalar(1.9).add(this.burstPos);
+    this.effects.sparks.burst(this.rPos, this.rTrail.set(state.vx, 0, state.vz).multiplyScalar(0.45), 46, 15, this.sim.road.elevation(state.pz));
   }
 
   /** Another car crashed on our timeline: its glass bursts, and the bang, quieter with distance. */
@@ -1808,6 +1835,7 @@ export class Game {
         this.effects.spray(own, this.tPos, this.rot, this.focusSpeed, this.tPos.distanceTo(cam));
       }
       this.effects.wheels(this.session && this.session.you >= 0 ? this.session.you : 0, this.pos, this.rot, this.vel, snap.wheels);
+      this.effects.scrape(this.pos, this.rot, this.vel);
     }
     // Claimed traffic cars: ghost wrecks coasting from the claim state on our timeline (the claim state is
     // the physics box centre, which E's ghost view takes as the body origin). Ours only once we no longer

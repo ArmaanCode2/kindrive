@@ -87,7 +87,7 @@ export class Sky {
   update(cloud: number, stars: number, fog: number, flash: number, strike: number): void {
     this.uniforms.uFlash.value = flash;
     this.uniforms.uStrike.value = strike;
-    this.uniforms.uCloud.value = Math.max(cloud, 0.3); // a clear day has a few small clouds as well
+    this.uniforms.uCloud.value = Math.max(cloud, 0.43); // a clear day has its white clouds as well
     this.uniforms.uStars.value = stars;
     this.uniforms.uHaze.value = 0.1 + 0.9 * fog;
   }

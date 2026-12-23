@@ -3,7 +3,7 @@
 // materials are those of the cars outside (heroCars.ts); how they are lit in here stands in interior.ts.
 import * as THREE from 'three';
 import { SEAT_HIP_POINTS } from '../game/body';
-import { geometry, heroBody, heroSeat, heroShell, heroSteering, join, MAT, UPHOLSTERY, type HeroId, type Raw } from './heroCars';
+import { geometry, heroBody, heroMirror, heroSeat, heroShell, heroSteering, join, MAT, UPHOLSTERY, type HeroId, type Raw } from './heroCars';
 
 const ORIGIN = 0.57;
 type P3 = readonly [number, number, number];
@@ -14,6 +14,8 @@ export const WHEEL = { at: [0.37, 0.158, 0.35] as P3, radius: 0.18, tilt: -0.42 
 export const DISPLAY = { at: [0.17, 0.318, 0.6] as P3, width: 0.78, height: 0.128, tilt: -0.22 };
 /** The mirror on the windscreen. */
 export const MIRROR_SIZE = { width: 0.25, height: 0.062 };
+/** The glass of the door mirrors, and how far it is turned to the driver. */
+export const DOOR_MIRROR = { width: 0.165, height: 0.098, turn: 0.34 };
 
 /**
  * A surface through `rows` x `cols` points, one material between each two columns, smooth but for the columns in `hard`.
@@ -73,6 +75,8 @@ export interface Cabin {
   low: THREE.Vector3;
   up: THREE.Vector3;
   mirror: THREE.Vector3;
+  /** Middle of the left door mirror's glass; the right one mirrors it. */
+  doorMirror: THREE.Vector3;
   /** Roof for the sun's shadow: height, half width, rear and front end. */
   roof: THREE.Vector4;
 }
@@ -142,6 +146,17 @@ function build(id: HeroId): Cabin {
   const mirror = new THREE.Vector3(0, high.y - 0.055, Math.min(0.46, high.z + 0.2));
   parts.push(block(MIRROR_SIZE.width + 0.022, MIRROR_SIZE.height + 0.02, 0.034, [0, mirror.y, mirror.z + 0.018], MAT.black, 1, [-0.05, 0, 0], 0.3), solid(new THREE.CylinderGeometry(0.009, 0.013, 0.09, 12).rotateX(0.5).translate(0, mirror.y + 0.045, mirror.z + 0.045), MAT.trim));
 
+  // ---- the door mirrors: a rounded housing on a short arm.
+  const doorMirror = heroMirror(id).add(new THREE.Vector3(0, -ORIGIN, 0));
+  doorMirror.x = Math.min(1.0, Math.max(0.93, doorMirror.x));
+  doorMirror.y = Math.max(0.42, doorMirror.y);
+  for (const s of [1, -1]) {
+    const shell = new THREE.SphereGeometry(1, 20, 12), p = shell.getAttribute('position');
+    for (let i = 0; i < p.count; i++) { const z = p.getZ(i), soft = (v: number, k: number) => Math.sign(v) * Math.pow(Math.abs(v), k); p.setXYZ(i, soft(p.getX(i), 0.72) * (DOOR_MIRROR.width / 2 + 0.014), soft(p.getY(i), 0.72) * (DOOR_MIRROR.height / 2 + 0.013), z > 0 ? z * 0.075 : z * 0.004); }
+    shell.computeVertexNormals();
+    parts.push(solid(shell.rotateY(s * -DOOR_MIRROR.turn).translate(s * doorMirror.x, doorMirror.y, doorMirror.z), MAT.black), block(0.2, 0.024, 0.05, [s * (doorMirror.x - 0.12), doorMirror.y - 0.05, doorMirror.z + 0.02], MAT.black, 1, [0, 0, s * 0.25], 0.4));
+  }
+
   // ---- lines of light.
   const strip = (from: number, to: number, at: (t: number) => P3): THREE.BufferGeometry => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 14 }, (_, i) => new THREE.Vector3(...at(from + ((to - from) * i) / 13)))), 40, 0.0026, 5);
   const strips = [strip(-0.76, 0.76, (x) => [x, 0.199, 0.62 - wrap(x)]), ...[1, -1].map((s) => strip(0.8, -0.86, (z) => [s * 0.757, 0.196 - 0.012 * Math.max(0, z - 0.4), z]))].map((g) => { const o = g.toNonIndexed(); o.deleteAttribute('uv'); return o; });
@@ -154,7 +169,7 @@ function build(id: HeroId): Cabin {
   screen.setAttribute('onGlass', new THREE.BufferAttribute(on, 2));
   const frame = heroShell(id).clone().translate(0, -ORIGIN, 0);
   frame.computeBoundingBox();
-  return { fixed: join(parts.map((g) => tint(g, colour))), frame, rim: steering.rim.clone(), strips: lit, screen, low, up, mirror, roof: new THREE.Vector4(high.y + 0.02, 0.6, -1.15, high.z) };
+  return { fixed: join(parts.map((g) => tint(g, colour))), frame, rim: steering.rim.clone(), strips: lit, screen, low, up, mirror, doorMirror, roof: new THREE.Vector4(high.y + 0.02, 0.6, -1.15, high.z) };
 }
 
 const RED = new THREE.Color(UPHOLSTERY.sports);

@@ -50,6 +50,8 @@ export interface GameSettings {
     defaultView: CameraMode;
     /** Degrees added to every camera's field of view, -10..+15. */
     fovOffset: number;
+    /** Streaks at the edges of the picture at speed (Mid and High). */
+    speedBlur: boolean;
     /** Multiplier on mouse free-look, 0.25..3. */
     mouseSensitivity: number;
   };
@@ -67,7 +69,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   driving: { car: DEFAULT_CAR, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
   sky: { ...RANDOM_SKY },
   controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, invertLook: false },
-  camera: { defaultView: 'chase', fovOffset: 0, mouseSensitivity: 1 },
+  camera: { defaultView: 'chase', fovOffset: 0, speedBlur: true, mouseSensitivity: 1 },
   display: { units: 'kmh', showHud: true, showHints: true },
   audio: { master: 1, engine: 0.8, effects: 0.8, ui: 0.6 },
 };
@@ -136,6 +138,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     camera: {
       defaultView: pick(cam.defaultView, ['cockpit', 'chase', 'wide'] as const, D.camera.defaultView),
       fovOffset: num(cam.fovOffset, -10, 15, D.camera.fovOffset),
+      speedBlur: bool(cam.speedBlur, D.camera.speedBlur),
       mouseSensitivity: num(cam.mouseSensitivity, 0.25, 3, D.camera.mouseSensitivity),
     },
     display: {
