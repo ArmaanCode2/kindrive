@@ -1,7 +1,7 @@
 // The sky dome (P7): gradient, sun or moon, stars and drifting clouds in one shader, one draw. Close to the horizon it
 // turns into the fog's colour, so the road ends in the sky without an edge.
 import * as THREE from 'three';
-import { WORLD } from './worldShading';
+import { SUN_GLOW, WORLD } from './worldShading';
 
 const VERTEX = /* glsl */`
 varying vec3 vDir;
@@ -18,6 +18,7 @@ uniform float kdDisc, uCloud, uStars, uHaze, uFlash, uStrike;
 uniform sampler2D kdNoise;
 varying vec3 vDir;
 #include <common>
+${SUN_GLOW}
 float cover( vec2 p ) { return texture2D( kdNoise, p ).r * 0.62 + texture2D( kdNoise, p * 2.7 + 0.31 ).g * 0.38; }
 void main() {
 	vec3 d = normalize( vDir );
@@ -49,7 +50,9 @@ void main() {
 		bolt += 0.4 * smoothstep( 0.32, 0.26, y ) * smoothstep( 0.08, 0.14, y ) * 0.0007 / ( abs( x - bend - side * step( 0.0, 0.3 - y ) ) + 0.0007 );
 		c += vec3( 0.75, 0.82, 1.0 ) * ( uFlash * smoothstep( 0.62, 0.5, y ) * ( 9.0 * bolt * bolt + 0.25 * bolt ) );
 	}
-	c = mix( kdFog, c, smoothstep( 0.0, 0.05 + uHaze, d.y ) );
+	// The air toward the sun glows, over the land (kdInAir) as over the sky, so the two still meet without an edge.
+	vec3 glow = kdGlow( d );
+	c = mix( kdFog + glow, c, smoothstep( 0.0, 0.05 + uHaze, d.y ) );
 	// Three ridges of far hills, each paler than the one before it. The nearest has the colour the land fades to
 	// (scene.fog), so the last trees melt into it; fog and rain swallow them all.
 	if ( d.y < 0.11 ) {
@@ -57,7 +60,7 @@ void main() {
 		for ( int i = 0; i < 3; i++ ) {
 			float k = float( i );
 			float ridge = 0.012 + 0.018 * k + ( 0.055 + 0.012 * k ) * ( texture2D( kdNoise, vec2( az * ( 3.0 - 0.0 * k ) + 0.37 * k, 0.21 + 0.31 * k ) ).r - 0.32 ) + 0.006 * texture2D( kdNoise, vec2( az * 9.0, 0.7 + 0.1 * k ) ).b;
-			vec3 tone = mix( kdHaze, kdFog, 0.36 * k );
+			vec3 tone = mix( kdHaze, kdFog, 0.36 * k ) + glow;
 			if ( i == 0 ) hills = vec4( tone, 0.0 );
 			float inside = smoothstep( ridge + 0.0012, ridge - 0.0012, d.y );
 			hills = i == 0 ? vec4( tone, inside ) : mix( vec4( tone, inside ), hills, hills.a );

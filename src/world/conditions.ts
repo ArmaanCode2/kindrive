@@ -60,7 +60,7 @@ const KINDS: Record<Weather, Kind> = {
 /** How often each comes up in a random run, in WEATHERS order. */
 const CHANCE = [0.4, 0.22, 0.17, 0.11, 0.1];
 
-const HOURS: Record<DayTime, number> = { morning: 7, day: 13, evening: 19.1, night: 23 };
+const HOURS: Record<DayTime, number> = { morning: 7, day: 13, evening: 18.9, night: 23 };
 /** Where the clock of a random run can start; about a third of the runs are dark. */
 const START_HOURS = [5.8, 7, 8.5, 11, 13, 15.5, 17.4, 18.6, 19.4, 22, 2];
 const HOURS_PER_SECOND = 20 / 3600;

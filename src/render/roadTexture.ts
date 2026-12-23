@@ -18,13 +18,13 @@ export function createRoadTexture(anisotropy: number): THREE.CanvasTexture {
   const px = (metresFromOuter: number) => (metresFromOuter / width) * W;
   const py = (metresAlong: number) => (metresAlong / CHUNK.textureRepeat) * H;
 
-  g.fillStyle = '#47494d';
+  g.fillStyle = '#5c5b59';
   g.fillRect(0, 0, W, H);
   // Grain: small stones a little lighter or darker than the tar.
   const rng = new Rng(1234);
   for (let i = 0; i < 26000; i++) {
-    const l = 60 + Math.floor(rng.next() * 26);
-    g.fillStyle = `rgb(${l},${l + 1},${l + 4})`;
+    const l = 78 + Math.floor(rng.next() * 30);
+    g.fillStyle = `rgb(${l},${l},${l - 1})`;
     g.fillRect(rng.next() * W, rng.next() * H, 1 + rng.next(), 1 + rng.next());
   }
   // Two soft darker tracks a lane, where the wheels run.

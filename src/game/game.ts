@@ -691,6 +691,7 @@ export class Game {
     this.tierSource = source;
     const shadows = this.tier.shadowMapSize > 0;
     this.picture.setOptions(this.tier);
+    WORLD.kdFine.value = this.tier.name === 'low' ? 0 : 1;
     applyTierToScene(this.ctx, this.tier);
     this.chunks.setAhead(roadAhead(this.tier.drawDistance));
     this.chunks.setPlants(this.tier.plants);

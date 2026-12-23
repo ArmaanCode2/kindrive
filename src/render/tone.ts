@@ -20,7 +20,11 @@ vec3 CustomToneMapping( vec3 color ) {
 // match the sky. It is done before it here. `fogColor` must therefore hold linear light in every case (see fogUniform).
 THREE.ShaderChunk.opaque_fragment += /* glsl */`
 #ifdef USE_FOG
+	#ifdef KD_AIR
+	gl_FragColor.rgb = kdInAir( vKdWorld, gl_FragColor.rgb, fogColor, smoothstep( fogNear, fogFar, vFogDepth ) ); // (worldShading.ts)
+	#else
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, smoothstep( fogNear, fogFar, vFogDepth ) );
+	#endif
 #endif
 `;
 THREE.ShaderChunk.fog_fragment = '';
