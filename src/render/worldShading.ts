@@ -15,6 +15,7 @@ import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
 import { noiseTexture } from './noise';
+import { BEACON_LIGHT, BEACONS, POLICE_COLOR, POLICE_VERTEX } from './policeGlsl';
 import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
 
 /** Distance between street lamps, their height, and how far the arms reach from the median, metres. */
@@ -67,6 +68,8 @@ export const WORLD = {
   /** The mirrored picture, the camera it was drawn with, and whether there is one this frame (reflection.ts). */
   /** Tunnels and high bridges near by (updateWorks, worksGlsl.ts): how far one sees in the first (0: none), whether there is one of the others, and the two nearest of each. */
   kdTubes: { value: 0 }, kdDecks: { value: 0 }, kdTube: { value: Array.from({ length: NEAR_WORKS }, () => new THREE.Vector4()) }, kdDeck: { value: Array.from({ length: NEAR_WORKS }, () => new THREE.Vector4()) }, kdTubeColor: v3(),
+  /** Police (policeGlsl.ts): the paint of their cars, how many light bars are near (0: none is worked out), where each is and how far it reaches (one over the square of it), and its light in this moment. */
+  kdLivery: { value: null as THREE.Texture | null }, kdBeacons: { value: 0 }, kdBeaconAt: { value: Array.from({ length: BEACONS }, () => new THREE.Vector4()) }, kdBeaconLit: { value: Array.from({ length: BEACONS }, () => new THREE.Vector3()) },
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 },
 };
 
@@ -88,7 +91,7 @@ vec3 kdGlow( vec3 d ) {
 export const AIR_LIGHT = /* glsl */`
 uniform vec4 kdPosts[ ${LIT_POSTS} ];
 uniform float kdAirLit;
-float kdLampAir( vec4 lamp, vec3 r, float t ) {
+${BEACON_LIGHT}float kdLampAir( vec4 lamp, vec3 r, float t ) {
 	vec3 q = cameraPosition - lamp.xyz;
 	float from = 0.0, to = t;
 	if ( q.y > 0.0 ) { if ( r.y > -0.0001 ) return 0.0; from = - q.y / r.y; }
@@ -108,7 +111,9 @@ float kdBeamAir( vec3 r, float t ) {
 }
 vec3 kdAirLight( vec3 r, float t ) {
 	float lamps = ${Array.from({ length: LIT_POSTS }, (_, i) => `kdLampAir( kdPosts[ ${i} ], r, t )`).join(' + ')};
-	return kdAirLit * ( kdLampColor * lamps + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * 0.16 * kdBeamAir( r, t ) ) );
+	vec3 sum = kdLampColor * lamps + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * 0.16 * kdBeamAir( r, t ) );
+	if ( kdBeacons > 0.0 ) sum += kdBeaconAir( r, t ) * 0.07;
+	return kdAirLit * sum;
 }
 `;
 
@@ -131,6 +136,10 @@ varying vec2 vKdLane;
 #ifdef KD_PAINT
 varying vec3 vKdSurface;
 varying vec3 vKdFinish;
+#endif
+#ifdef KD_STILL
+uniform sampler2D kdLivery;
+varying vec4 vKdPolice;
 #endif
 #ifdef KD_DECOR
 varying float vKdGround;
@@ -322,6 +331,9 @@ uniform float kdTime, kdRain;
 #if defined( KD_SPIN ) || defined( KD_STILL )
 attribute vec3 axle; // y, z, 1 / radius; 0: not a wheel; -1: on a wheel, but standing still
 #endif
+#ifdef KD_STILL
+varying vec4 vKdPolice;
+#endif
 #ifdef KD_SPIN
 uniform float kdOriginZ;
 #endif
@@ -383,6 +395,7 @@ const FRAGMENT_COLOR = /* glsl */`
 	float kdDamp = kdWet * ( 1.0 - kdCover );
 	#define kdWet kdDamp
 	${WORKS_COLOR}
+	${POLICE_COLOR}
 	#ifdef KD_ROAD
 	vec4 kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) );
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
@@ -565,6 +578,10 @@ const FRAGMENT_LIGHT = /* glsl */`
 	vec3 kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) );
 	if ( kdCover > 0.0 ) kdLocal = mix( kdLocal, kdTubeLamps( kdN ), kdCover ); // (a tunnel has lamps of its own)
 	if ( kdHead > 0.0 ) kdLocal += vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdHeadAt( vKdWorld, kdN ) );
+	if ( kdBeacons > 0.0 ) kdLocal += kdBeaconLight( vKdWorld, kdN );
+	#ifdef KD_STILL
+	if ( kdFoil > 0.0 ) kdLocal += kdFoil * kdHead * 0.9 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) ); // (police lettering is foil that throws light back)
+	#endif
 	#ifdef KD_PROP
 	kdLocal += kdReflect * kdHead * 9.0 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) );
 	#endif
@@ -638,6 +655,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 			kdSeen = mix( kdSeen, kdPic, kdRim.x * kdRim.y );
 		}
 		// The mirrored picture already shows the lamps; what is left is their long smear on the rough asphalt.
+		if ( kdBeacons > 0.0 ) kdSeen += kdBeaconMirror( vKdWorld, kdR, 1.6, 14.0 ) * mix( 1.0, 0.3, kdMirrorOn );
 		kdSeen += kdLampColor * ( mix( 1.5, 0.5, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
 		float kdShare = clamp( kdFresnel * kdGloss * 1.25, 0.0, 0.92 );
 		outgoingLight = outgoingLight * ( 1.0 - kdShare ) + kdSeen * kdShare;
@@ -651,9 +669,15 @@ const FRAGMENT_LIGHT = /* glsl */`
 		// Every piece has come to lie a little askew.
 		kdN = normalize( kdN + ( fract( kdPiece * vec3( 7.13, 13.7, 29.3 ) ) - 0.5 ) * ( 0.5 * kdBroken ) );
 		#endif
-		float kdCoat = vKdSurface.x, kdMetal = vKdFinish.x, kdRough = vKdFinish.y, kdOpen = 1.0 - vKdFinish.z;
+		#ifdef KD_STILL
+		float kdFlakes = kdFoil > 0.0 || vKdPolice.w > 0.5 ? 0.0 : 1.0; // (police paint is plain)
+		#else
+		const float kdFlakes = 1.0;
+		#endif
+		float kdCoat = vKdSurface.x, kdMetal = vKdFinish.x * kdFlakes, kdRough = vKdFinish.y, kdOpen = 1.0 - vKdFinish.z;
 		float kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 ), kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
 		vec3 kdLampSeen = kdLampColor * ( 1.3 * ( 1.0 - kdCover ) * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
+		if ( kdBeacons > 0.0 ) kdLampSeen += kdBeaconMirror( vKdWorld, kdR, 5.0, 60.0 ) * 1.5;
 		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
 		if ( kdMetal > 0.0 ) {
 			// The flakes lie flat: looked at from the side the colour is deeper.
@@ -667,6 +691,9 @@ const FRAGMENT_LIGHT = /* glsl */`
 		outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
 		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
 		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 2.7, 0.13, 0.07 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
+		#ifdef KD_STILL
+		if ( vKdPolice.w < - 0.5 ) outgoingLight += vKdPolice.rgb;
+		#endif
 		#ifdef KD_GLASS
 		// Window glass: dark, and the more of a mirror the flatter one looks at it.
 		diffuseColor.a = clamp( opacity + kdShare * 1.25 + 0.6 * pow( kdSpec, 300.0 ) * kdDisc, 0.0, 1.0 );
@@ -711,7 +738,7 @@ export function dented(red: number, front: number, rear = 0): number {
 /** The sheet metal gives way: a function of the place alone, so the pieces of the body stay together. */
 const DENT = /* glsl */`
 	#ifdef USE_INSTANCING_COLOR
-	float kdDent = floor( instanceColor.r * 0.5 );
+	float kdDent = floor( mod( instanceColor.r, 128.0 ) * 0.5 );
 	if ( kdDent > 0.5 ) {
 		float kdRear = floor( kdDent / 8.0 ), kdFront = kdDent - 8.0 * kdRear, kdEnd = transformed.z > 0.0 ? kdFront / 7.0 : kdRear / 7.0;
 		float kdIn = kdEnd * smoothstep( 0.95, 2.15, abs( transformed.z ) );
@@ -732,9 +759,9 @@ const PAINT_COLOR = /* glsl */`
 	vColor.rgb *= color;
 	#endif
 	#ifdef USE_INSTANCING_COLOR
-	vColor.rgb *= mix( vec3( 1.0 ), vec3( mod( instanceColor.r, 2.0 ), instanceColor.gb ), surface.w );
+	vColor.rgb *= mix( vec3( 1.0 ), mod( instanceColor, 2.0 ), surface.w );
 	#endif
-	vKdSurface = surface.xyz;
+	${POLICE_VERTEX}	vKdSurface = surface.xyz;
 	vKdFinish = finish.xyz;
 `;
 const SPIN_NORMAL = /* glsl */`

@@ -8,10 +8,11 @@ import { BODY_ORIGIN_HEIGHT } from '../game/simulation';
 import type { WheelState } from '../game/snapshot';
 import { steerFromWire } from '../vehicle/handling';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
-import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { BodyMotion } from './bodyMotion';
 import { playerCar, playerWheel, wheelPlace } from './carModel';
 import { SHADOW_LAYER } from './scene';
+import { policed } from './policeGlsl';
 import { dented } from './worldShading';
 
 export { BODY_ORIGIN_HEIGHT };
@@ -70,6 +71,8 @@ export class PlayerCarView {
   private place = wheelPlace(DEFAULT_CAR);
   private color = -1;
   private dent = 0;
+  /** A police car: with the number of this slot (-1: it is none). */
+  private police = -1;
   private faded = false;
   /** Level of detail of the quality tier (0: High), and the one drawn now: further away it is one less. */
   private detail = 1;
@@ -162,6 +165,7 @@ export class PlayerCarView {
     this.motion.setCar(car);
     this.place = wheelPlace(car);
     this.dress();
+    if (this.police >= 0) this.coat(); // (each car wears its own lettering)
   }
 
   /** Detail for the quality tier: 0 in full (High), 1 for the others. */
@@ -203,9 +207,21 @@ export class PlayerCarView {
     this.coat();
   }
 
+  /** A police car from now on, of player `slot`; or -1: an ordinary one. Its paint changes, nothing is made (policeGlsl.ts). */
+  setPolice(slot: number): void {
+    if (slot === this.police) return;
+    this.police = slot;
+    this.coat();
+  }
+
+  /** How far its front is pushed in, 0..1, and its colour as it is drawn. */
+  get dentIn(): number { return this.dent; }
+  get bodyColor(): number { return this.color; }
+
   private coat(): void {
     this.paint.set(this.color);
-    this.body.setColorAt(0, this.paint.setRGB(dented(this.paint.r, this.dent), this.paint.g, this.paint.b));
+    const red = dented(this.paint.r, this.dent);
+    this.body.setColorAt(0, this.paint.setRGB(this.police < 0 ? red : policed(red, CAR_IDS.indexOf(this.car), this.police), this.paint.g, this.paint.b));
     this.body.instanceColor!.needsUpdate = true;
   }
 
