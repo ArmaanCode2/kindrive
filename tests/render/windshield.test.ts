@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { cabinOf, DISPLAY, WHEEL } from '../../src/render/cabinKit';
+import { COCKPIT_RAISE, DRIVER_EYE } from '../../src/render/cameras';
 import { Windshield, WIPER, WiperClock } from '../../src/render/windshield';
 
 const run = (c: WiperClock, rain: number, seconds: number, each: () => void = () => {}) => { for (let t = 0; t < seconds; t += 1 / 60) { c.update(1 / 60, rain); each(); } };
@@ -41,6 +43,19 @@ describe('Windshield', () => {
   });
   it('the blades stay over the glass', () => {
     const tips = WIPER.pivots.flatMap((x) => [0, 0.5, 1].map((s) => WIPER.parked + s * WIPER.sweep).map((a) => [x - Math.cos(a) * WIPER.outer, WIPER.base + Math.sin(a) * WIPER.outer]));
-    for (const [x, y] of tips) { expect(Math.abs(x)).toBeLessThan(0.8); expect(y).toBeGreaterThan(-0.01); expect(y).toBeLessThan(0.754); }
+    for (const [x, y] of tips) { expect(Math.abs(x)).toBeLessThan(0.8); expect(y).toBeGreaterThan(-0.01); expect(y).toBeLessThan(0.8); }
+  });
+});
+
+describe('the cabin of each car', () => {
+  it('ends at its own windscreen, leaves the road in view over dash and display, and hides nothing behind the wheel', () => {
+    for (const id of ['hatchback', 'sedan', 'sports'] as const) {
+      const c = cabinOf(id), eye = new THREE.Vector3(DRIVER_EYE.x, DRIVER_EYE.y + (id === 'sports' ? 0.005 : COCKPIT_RAISE), DRIVER_EYE.z + 0.04), all = [c.fixed, c.frame].map((g) => new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })));
+      const free = (dir: THREE.Vector3) => new THREE.Raycaster(eye, dir.normalize(), 0.05).intersectObjects(all).length === 0;
+      for (const x of [-0.25, 0, 0.1]) for (const y of [-0.075, -0.03, 0.05]) expect(free(new THREE.Vector3(x, y, 1)), `${id} ${x} ${y}`).toBe(true);
+      // The display's middle, from the eye: neither the rim nor the levers stand in the way.
+      const to = new THREE.Vector3(...DISPLAY.at).sub(eye), k = (WHEEL.at[2] - eye.z) / to.z; expect(eye.y + to.y * k).toBeGreaterThan(WHEEL.at[1] + WHEEL.radius * Math.cos(WHEEL.tilt));
+      expect(c.fixed.index!.count / 3).toBeLessThan(26000); expect(c.up.z).toBeLessThan(-0.5); expect(c.screen.getAttribute('onGlass').count).toBe(c.screen.getAttribute('position').count);
+    }
   });
 });

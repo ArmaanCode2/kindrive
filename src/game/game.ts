@@ -39,7 +39,7 @@ import {
 } from '../render/glass';
 import { RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView } from '../render/ragdollView';
 import { CabinRenderer, hazardLit } from '../render/cabins';
-import { CameraRig, type CameraMode } from '../render/cameras';
+import { CameraRig, type CameraMode, COCKPIT_RAISE } from '../render/cameras';
 import { Cockpit } from '../render/cockpit';
 import { Governor, percentile, raisedTier } from '../render/governor';
 import { GpuTimer } from '../render/gpuTimer';
@@ -212,6 +212,7 @@ export class Game {
   private readonly remoteViews: (PlayerCarView | null)[] = [];
   private readonly carMaterial: THREE.Material;
   private heroLevel = 1;
+  private readonly dashFriends = Array.from({ length: MAX_PLAYERS }, () => ({ z: 0, color: 0 }));
   private readonly fadedMaterial: THREE.Material;
   private readonly rPos = new THREE.Vector3();
   private readonly rRot = new THREE.Quaternion();
@@ -389,7 +390,7 @@ export class Game {
     this.rig = new CameraRig(1, this.tier.drawDistance + 60);
     this.rig.camera.layers.enable(DECOR_LAYER);
     this.mirror = new RearMirror(this.tier);
-    this.cockpit = new Cockpit(this.tier.anisotropy, this.mirror.texture);
+    this.cockpit = new Cockpit(this.mirror.texture);
     this.cockpit.setMirrorTexture(this.mirror.texture, this.mirror.live);
 
     this.gpuTimer = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
@@ -1066,6 +1067,7 @@ export class Game {
         steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph',
         gear: viewing ? 0 : sim.snapshot.gear, rpm: sim.snapshot.rpm,
         hazardLit: lit && session !== null && inCar >= 0 && session.carHazards(inCar),
+        road: sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),
       });
       this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
@@ -1127,6 +1129,19 @@ export class Game {
     for (const v of this.remoteViews) v?.setDetail(this.heroLevel);
   }
 
+  /** The other players' cars for the map on the dash: how many of `dashFriends` are filled. */
+  private dashCount(): number {
+    let n = 0;
+    for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+      const v = this.remoteViews[slot];
+      if (!v || !v.root.visible) continue;
+      const f = this.dashFriends[n++];
+      f.z = v.root.position.z + this.originZ;
+      f.color = slotColor(slot);
+    }
+    return n;
+  }
+
   /** The bonnet the driver looks over: of the car, and in the colour of the driver, whose eyes the camera has. */
   private drawHood(cockpitView: boolean, slot: number, car: CarId): void {
     this.hood.visible = cockpitView;
@@ -1137,6 +1152,8 @@ export class Game {
     this.hood.instanceMatrix.needsUpdate = true;
     this.hood.setColorAt(0, this.hoodColor.set(slotColor(slot)));
     this.hood.instanceColor!.needsUpdate = true;
+    this.cockpit.setCar(car);
+    this.rig.eyeRaise = car === 'sports' ? 0.005 : COCKPIT_RAISE;
     this.cockpit.setShirt(slotColor(slot));
   }
 

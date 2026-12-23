@@ -14,6 +14,7 @@ try {
   const p = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
   p.on('pageerror', (e) => errors.add(e.message.slice(0, 400))); p.on('console', (e) => { if (e.type() === 'error' || /THREE|shader/i.test(e.text())) errors.add(e.text().slice(0, 900)); });
   await p.goto(`${base}/?solo&traffic=dense&tier=${tier}&seed=1&sky=${skies[0]}`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 30000 });
+  if (process.env.CAR) { await p.evaluate((car) => __store.update({ driving: { car } }), process.env.CAR); await p.keyboard.press('r'); await p.waitForTimeout(400); }
   if (process.env.EVAL) await p.evaluate(process.env.EVAL);
   await p.addStyleTag({ content: '#hud, .settings-gear { display: none !important }' });
   await p.keyboard.down('w'); await p.waitForTimeout(Number(process.env.T ?? 6) * 1000);

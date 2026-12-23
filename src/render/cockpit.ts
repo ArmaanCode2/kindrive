@@ -1,90 +1,42 @@
-// The car interior seen from the driver's seat, drawn in its own pass (near 0.03 m, far 5 m)
-// after the world, so nearby detail never forces a tiny near plane on the whole scene.
-// Coordinates are car-local relative to the physics body origin: +Z forward, +X left, +Y up.
-// The body origin sits 0.57 m above the road; the roof is at about +0.85.
+// The car's inside seen from a seat, drawn in its own pass (near 0.03 m, far 5 m) after the world, so nearby detail
+// never forces a tiny near plane on the whole scene. Coordinates are car-local relative to the physics body origin: +Z
+// forward, +X left, +Y up. Its shapes come from cabinKit.ts, its light from interior.ts.
 import * as THREE from 'three';
 import { PASSENGER_SEATS } from '../net/protocol';
+import { CAR_IDS, CARS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import type { Road } from '../world/road';
 import { AvatarInstances } from './avatar';
+import { cabinOf, DISPLAY, MIRROR_SIZE, WHEEL } from './cabinKit';
 import { DRIVER_EYE } from './cameras';
-import { ATLAS, createCockpitAtlas, createGaugeTexture, DashDisplay } from './cockpitTextures';
-import { merge } from './carModel';
+import { DashDisplay, type DashState } from './cockpitTextures';
 import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
 import { CRACKED, glassTextures, INTACT, SHATTERED, type WindshieldState } from './glass';
+import { INSIDE, interiorMaterial } from './interior';
 import { Windshield } from './windshield';
+import { WORLD } from './worldShading';
 
-type Region = readonly [number, number, number, number];
-
-const LIGHT_DIR = new THREE.Vector3(0.2, 0.9, 0.35).normalize();
-
-/** Give a part atlas UVs and baked shading: base colour x fake directional light x height-based occlusion. */
-function bake(geo: THREE.BufferGeometry, color: THREE.ColorRepresentation, region: Region): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo;
-  const pos = g.getAttribute('position');
-  const nrm = g.getAttribute('normal');
-  const uv = g.getAttribute('uv');
-  const base = new THREE.Color(color);
-  const cols = new Float32Array(pos.count * 3);
-  const n = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    n.set(nrm.getX(i), nrm.getY(i), nrm.getZ(i));
-    const light = 0.55 + 0.45 * Math.max(0, n.dot(LIGHT_DIR));
-    const y = pos.getY(i);
-    const occlusion = THREE.MathUtils.clamp(0.55 + (y + 0.3) * 0.5, 0.45, 1); // darker low in the footwell
-    const k = light * occlusion;
-    cols[i * 3] = base.r * k;
-    cols[i * 3 + 1] = base.g * k;
-    cols[i * 3 + 2] = base.b * k;
-    if (uv) uv.setXY(i, region[0] + uv.getX(i) * (region[2] - region[0]), region[1] + uv.getY(i) * (region[3] - region[1]));
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
-  return g;
-}
-
-function mergeUV(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const out = merge(parts);
-  const total = parts.reduce((s, p) => s + p.getAttribute('uv').array.length, 0);
-  const arr = new Float32Array(total);
-  let off = 0;
-  for (const p of parts) {
-    arr.set(p.getAttribute('uv').array as Float32Array, off);
-    off += p.getAttribute('uv').array.length;
-  }
-  out.setAttribute('uv', new THREE.BufferAttribute(arr, 2));
-  return out;
-}
-
-const box = (w: number, h: number, d: number, seg = 1) => new THREE.BoxGeometry(w, h, d, seg, seg, seg);
-
-/** A quad spanning four points (p0 bottom-left, p1 bottom-right, p2 top-right, p3 top-left). */
-function quad(p0: THREE.Vector3, p1: THREE.Vector3, p2: THREE.Vector3, p3: THREE.Vector3): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute([...p0.toArray(), ...p1.toArray(), ...p2.toArray(), ...p0.toArray(), ...p2.toArray(), ...p3.toArray()], 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1], 2));
-  g.computeVertexNormals();
-  return g;
-}
-
-/** A beam (rectangular strut) between two points. */
-function beam(a: THREE.Vector3, b: THREE.Vector3, w: number, h: number): THREE.BufferGeometry {
-  const len = a.distanceTo(b);
-  const g = box(w, h, len, 2);
-  const m = new THREE.Matrix4().lookAt(b, a, THREE.Object3D.DEFAULT_UP);
-  m.setPosition(a.clone().add(b).multiplyScalar(0.5));
-  return g.applyMatrix4(m);
-}
-
-const DASH_GREY = 0x464b53;
-const TRIM_GREY = 0x585e67;
-const SEAT = 0x5d626b;
-const HEADLINER = 0x9c9a94;
-const LEATHER = 0x33363b;
 const SKIN = 0xc99a7c;
 
-/** Radius of the steering wheel, and where the hands hold it (10 and 2 o'clock; wheel-space +X is the car's left). */
-const RIM = 0.2;
-const HANDS_AT: readonly [number, number] = [(32 * Math.PI) / 180, (148 * Math.PI) / 180];
-/** Height of the gauges: they show between rim and hub. */
-const GAUGE_Y = 0.394;
+/** Radius of the steering wheel, and where the hands hold it (quarter to three; wheel-space +X is the car's left). */
+const RIM = WHEEL.radius;
+const HANDS_AT: readonly [number, number] = [(12 * Math.PI) / 180, (168 * Math.PI) / 180];
+const LIGHT_DIR = new THREE.Vector3(0.2, 0.7, -0.6).normalize();
+/** Colour of the lines of light, per car. */
+const STRIP: Record<CarId, number> = { hatchback: 0x4fc3ff, sedan: 0xffb066, sports: 0xff4a3a };
+
+/** A part in one colour with a little baked light, for what is drawn unlit (hands and sleeves). */
+function shaded(g: THREE.BufferGeometry, color: THREE.ColorRepresentation): THREE.BufferGeometry {
+  const o = g.index ? g.toNonIndexed() : g, n = o.getAttribute('normal'), c = new THREE.Color(color), col = new Float32Array(n.count * 3), v = new THREE.Vector3();
+  for (let i = 0; i < n.count; i++) { const k = 0.5 + 0.5 * Math.max(0, v.set(n.getX(i), n.getY(i), n.getZ(i)).dot(LIGHT_DIR)); col[i * 3] = c.r * k; col[i * 3 + 1] = c.g * k; col[i * 3 + 2] = c.b * k; }
+  o.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  o.deleteAttribute('uv');
+  return o;
+}
+function mergeShaded(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'color']) out.setAttribute(name, new THREE.Float32BufferAttribute(parts.flatMap((p) => Array.from(p.getAttribute(name).array)), 3));
+  return out;
+}
 
 /** A hand on the rim at `angle`, in wheel space: its back toward the driver (-Z), fingers over the rim, the thumb along it. */
 function hand(angle: number): THREE.BufferGeometry[] {
@@ -92,7 +44,7 @@ function hand(angle: number): THREE.BufferGeometry[] {
   const parts: THREE.BufferGeometry[] = [new THREE.SphereGeometry(1, 14, 10).scale(0.034, 0.041, 0.021).translate(0.018, 0, -0.02)];
   for (let i = 0; i < 4; i++) parts.push(new THREE.CapsuleGeometry(0.0095, 0.03, 4, 8).rotateZ(Math.PI / 2).rotateY(0.25).translate(-0.012, -0.029 + i * 0.0195, -0.021));
   parts.push(new THREE.CapsuleGeometry(0.0105, 0.034, 4, 8).rotateZ(angle < Math.PI / 2 ? 0.5 : -0.5).translate(-0.006, angle < Math.PI / 2 ? 0.044 : -0.044, -0.018));
-  return parts.map((g) => bake(g.applyMatrix4(place), SKIN, ATLAS.plastic));
+  return parts.map((g) => shaded(g.applyMatrix4(place), SKIN));
 }
 
 export interface CockpitState {
@@ -103,9 +55,12 @@ export interface CockpitState {
   mph?: boolean;
   /** Hazard tell-tale lit this frame. */
   hazardLit?: boolean;
+  /** Where the car is: the road, world distance along it, metres from the median; and the friends on it (the first `others` of the list). */
+  road?: Road; z?: number; lane?: number; friends?: readonly { z: number; color: number }[]; others?: number;
 }
 
 const NOT_USED = new THREE.Vector2(1, 1);
+const NOBODY: readonly { z: number; color: number }[] = [];
 
 export class Cockpit {
   readonly scene = new THREE.Scene();
@@ -114,18 +69,20 @@ export class Cockpit {
   readonly mirrorSurfaces: THREE.Mesh[] = [];
   /** The other people in the car the camera is in, car-local (fill per frame: begin, add, end). */
   readonly occupants: AvatarInstances;
-  private readonly hazardLight: THREE.Mesh;
+  private car: CarId | null = null;
+  private readonly fixed: THREE.Mesh;
+  private readonly frame: THREE.Mesh;
+  private readonly rim: THREE.Mesh;
+  private readonly rimMat = interiorMaterial(THREE.FrontSide, true);
+  private readonly strips: THREE.Mesh;
+  private readonly stripMat: THREE.MeshBasicMaterial;
   private readonly wheel = new THREE.Group();
-  private readonly speedNeedle: THREE.Mesh;
-  private readonly revNeedle: THREE.Mesh;
   private readonly armL: THREE.Mesh;
   private readonly armR: THREE.Mesh;
   private readonly display = new DashDisplay();
+  private readonly dash: DashState = { speedKmh: 0, gear: 1, rpm: 0, redline: 7000, distanceKm: 0, mph: false, hazard: false, road: null, z: 0, others: NOBODY, count: 0 };
   private readonly materials: THREE.MeshBasicMaterial[] = [];
-  private readonly gaugeMat: THREE.MeshBasicMaterial;
   private readonly screenMat: THREE.MeshBasicMaterial;
-  private readonly needleMat: THREE.MeshBasicMaterial;
-  private readonly glassMat: THREE.MeshBasicMaterial;
   private readonly mirrorMat: THREE.MeshBasicMaterial;
   private mirrorLive = false;
   /** Crack overlay on the windshield (P4): hidden while intact. */
@@ -143,20 +100,18 @@ export class Cockpit {
   });
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
-  private readonly shoulderL = new THREE.Vector3(0.57, 0.42, -0.22);
-  private readonly shoulderR = new THREE.Vector3(0.17, 0.42, -0.22);
-  private readonly wheelCentre = new THREE.Vector3(0.37, 0.345, 0.36);
+  private readonly shoulderL = new THREE.Vector3(0.57, 0.27, -0.22);
+  private readonly shoulderR = new THREE.Vector3(0.17, 0.27, -0.22);
+  private readonly wheelCentre = new THREE.Vector3(...WHEEL.at);
   private readonly armGeo: THREE.BufferGeometry;
   /** The points of the arm before this one are cloth. */
   private readonly sleeveEnd: number;
   private shirt = -1;
-  private readonly wheelTilt = -0.42;
-  private readonly tiltEuler = new THREE.Euler(-0.42, 0, 0);
+  private readonly tiltEuler = new THREE.Euler(WHEEL.tilt, 0, 0);
   private readonly forwardZ = new THREE.Vector3(0, 0, 1);
-  /** Triangles in the cockpit (for the performance overlay). */
-  readonly triangles: number;
+  private readonly turnBack = new THREE.Quaternion();
 
-  constructor(anisotropy: number, mirrorTexture: THREE.Texture) {
+  constructor(mirrorTexture: THREE.Texture) {
     this.camera = new THREE.PerspectiveCamera(72, 1, 0.03, 5);
     this.scene.add(this.root);
     this.backdrop = new THREE.Mesh(fullscreenTriangle(), this.backdropMat);
@@ -164,178 +119,78 @@ export class Cockpit {
     this.backdrop.renderOrder = -10;
     this.backdrop.visible = false;
     this.scene.add(this.backdrop);
-    const atlas = createCockpitAtlas(anisotropy);
     const mat = (opts: THREE.MeshBasicMaterialParameters) => {
       const m = new THREE.MeshBasicMaterial({ fog: false, ...opts });
       this.materials.push(m);
       return m;
     };
-    const interiorMat = mat({ map: atlas, vertexColors: true });
-
-    // ---- static interior (one draw call)
-    const P = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    const parts: THREE.BufferGeometry[] = [];
-    const add = (g: THREE.BufferGeometry, color: THREE.ColorRepresentation, region: Region) => parts.push(bake(g, color, region));
-
-    // Dashboard: a stepped slab across the car with a rounded top edge.
-    add(box(1.62, 0.2, 0.42, 6).translate(0, 0.27, 0.72), DASH_GREY, ATLAS.plastic);
-    add(new THREE.CylinderGeometry(0.1, 0.1, 1.62, 24, 1).rotateZ(Math.PI / 2).translate(0, 0.37, 0.6), DASH_GREY, ATLAS.plastic);
-    add(box(1.62, 0.04, 0.32, 8).translate(0, 0.39, 0.82), DASH_GREY, ATLAS.plastic);
-    add(box(1.5, 0.22, 0.12, 6).translate(0, 0.07, 0.6), TRIM_GREY, ATLAS.plastic); // lower dash
-    // Instrument binnacle: a low hood over the gauges, its top well below eye height (eye at +0.62).
-    // It sits in front of the dash's rounded leading edge (which spans z 0.50-0.70) so the gauges show.
-    add(new THREE.TorusGeometry(0.15, 0.011, 10, 40, Math.PI).scale(1.38, 0.78, 4).translate(0.37, 0.4, 0.478), DASH_GREY, ATLAS.plastic);
-    add(new THREE.CircleGeometry(0.15, 32).scale(1.45, 0.72, 1).rotateY(Math.PI).translate(0.37, 0.41, 0.5), 0x111316, ATLAS.plastic);
-    // Air vents: rows of slats.
-    for (const vx of [-0.62, -0.12, 0.12, 0.62]) {
-      for (let s = 0; s < 6; s++) add(box(0.14, 0.008, 0.03).translate(vx, 0.26 + s * 0.014, 0.505), 0x15171a, ATLAS.plastic);
-      add(box(0.16, 0.1, 0.01).translate(vx, 0.3, 0.515), 0x0d0f11, ATLAS.plastic);
-    }
-    // The screen stands on the dash, turned a little to the driver; below it three knobs, and a bright strip across.
-    add(box(0.262, 0.142, 0.014, 2).rotateX(-0.2).rotateY(-0.18).translate(-0.02, 0.447, 0.484), 0x0d0e10, ATLAS.plastic);
-    for (const kx of [-0.075, 0, 0.075]) add(new THREE.CylinderGeometry(0.02, 0.023, 0.03, 20).rotateX(Math.PI / 2).translate(kx, 0.235, 0.5), 0x8d9299, ATLAS.plastic);
-    add(box(0.97, 0.014, 0.012, 2).translate(-0.315, 0.352, 0.499), 0xa9adb2, ATLAS.plastic);
-    add(box(0.22, 0.014, 0.012, 2).translate(0.69, 0.352, 0.499), 0xa9adb2, ATLAS.plastic);
-    // Centre console with buttons and gear lever.
-    add(box(0.3, 0.44, 0.9, 4).translate(0, -0.12, 0.12), TRIM_GREY, ATLAS.plastic);
-    add(box(0.26, 0.1, 0.3, 3).translate(0, 0.12, 0.45), TRIM_GREY, ATLAS.plastic);
-    for (let r = 0; r < 3; r++) {
-      for (let k = 0; k < 6; k++) add(box(0.03, 0.012, 0.02).translate(-0.09 + k * 0.036, 0.17 + r * 0.03, 0.5), 0x50555d, ATLAS.plastic);
-    }
-    add(new THREE.CylinderGeometry(0.012, 0.016, 0.16, 12).translate(0, 0.18, 0.05), 0x15171a, ATLAS.plastic);
-    add(new THREE.SphereGeometry(0.035, 18, 12).translate(0, 0.27, 0.05), LEATHER, ATLAS.leather);
-    // Steering column.
-    add(new THREE.CylinderGeometry(0.035, 0.05, 0.34, 16).rotateX(Math.PI / 2 - 0.42).translate(0.37, 0.27, 0.52), 0x1a1c20, ATLAS.plastic);
-    // Floor and footwell.
-    add(box(1.7, 0.04, 2.2, 6).translate(0, -0.3, -0.1), 0x1c1d20, ATLAS.fabric);
-    add(quad(P(0.85, -0.28, 0.95), P(-0.85, -0.28, 0.95), P(-0.85, 0.18, 0.66), P(0.85, 0.18, 0.66)), 0x18191c, ATLAS.plastic);
-    // Doors: inner panels, armrests, handles and window sills on both sides.
-    for (const side of [1, -1]) {
-      const x = side * 0.86;
-      add(box(0.06, 0.58, 1.95, 6).translate(x, 0.01, -0.12), TRIM_GREY, ATLAS.plastic);
-      add(box(0.08, 0.2, 0.9, 4).translate(x - side * 0.02, 0.05, -0.05), SEAT, ATLAS.leather);
-      add(box(0.1, 0.05, 0.3, 3).translate(x - side * 0.06, 0.16, -0.05), TRIM_GREY, ATLAS.plastic);
-      add(box(0.03, 0.03, 0.12, 2).translate(x - side * 0.05, 0.24, 0.25), 0x8a8f96, ATLAS.plastic);
-      add(box(0.1, 0.04, 1.95, 6).translate(x - side * 0.02, 0.32, -0.12), DASH_GREY, ATLAS.plastic);
-      add(new THREE.CylinderGeometry(0.04, 0.04, 0.12, 16).rotateZ(Math.PI / 2).translate(x - side * 0.03, -0.05, 0.3), 0x0e0f11, ATLAS.plastic); // speaker
-    }
-    // A-pillars, roof frame and B-pillars.
-    for (const side of [1, -1]) {
-      add(beam(P(side * 0.8, 0.38, 0.86), P(side * 0.72, 0.85, 0.27), 0.055, 0.06), HEADLINER, ATLAS.headliner);
-      add(beam(P(side * 0.8, 0.3, -0.55), P(side * 0.76, 0.86, -0.55), 0.1, 0.12), HEADLINER, ATLAS.headliner);
-      add(beam(P(side * 0.72, 0.86, 0.27), P(side * 0.74, 0.86, -1.3), 0.08, 0.06), HEADLINER, ATLAS.headliner);
-    }
-    add(box(1.5, 0.03, 1.6, 8).translate(0, 0.88, -0.5), HEADLINER, ATLAS.headliner); // roof liner
-    add(box(1.46, 0.06, 0.08, 4).translate(0, 0.86, 0.28), HEADLINER, ATLAS.headliner); // windshield header
-    for (const side of [1, -1]) add(box(0.18, 0.02, 0.1).translate(side * 0.35, 0.84, 0.18), 0x7a776f, ATLAS.headliner); // sun visors
-    // Seats: driver (mostly behind the camera) and passenger, with rounded cushions.
-    for (const sx of [0.37, -0.37]) {
-      const cushion = new THREE.SphereGeometry(0.28, 24, 12).scale(1, 0.25, 1).translate(sx, -0.08, -0.15);
-      add(cushion, SEAT, ATLAS.fabric);
-      const back = new THREE.SphereGeometry(0.28, 24, 16).scale(0.95, 1.15, 0.3).rotateX(-0.25).translate(sx, 0.28, -0.48);
-      add(back, SEAT, ATLAS.fabric);
-      add(new THREE.SphereGeometry(0.11, 16, 10).scale(1.2, 0.9, 0.6).translate(sx, 0.72, -0.58), SEAT, ATLAS.fabric);
-      for (const bx of [-0.25, 0.25]) add(box(0.06, 0.3, 0.45, 3).translate(sx + bx, 0.0, -0.2), SEAT, ATLAS.fabric); // bolsters
-    }
-    // Bonnet and side mirrors are the real car's, drawn with the world (game.ts, drawHood).
-    // Rear-view mirror housing: a rounded shell behind the glass.
-    add(new THREE.SphereGeometry(1, 20, 10).scale(0.13, 0.04, 0.026).translate(0, 0.76, 0.343), 0x15171a, ATLAS.plastic);
-    add(box(0.25, 0.073, 0.012, 3).translate(0, 0.76, 0.318), 0x15171a, ATLAS.plastic);
-    add(new THREE.CylinderGeometry(0.008, 0.012, 0.07, 10).translate(0, 0.82, 0.333), 0x15171a, ATLAS.plastic);
-    // Rear bench (passengers in seats 2 and 3, P3): cushion, backrest, headrests and the parcel shelf.
-    add(box(1.36, 0.14, 0.52, 4).translate(0, -0.06, -0.98), SEAT, ATLAS.fabric);
-    add(box(1.36, 0.56, 0.14, 4).rotateX(-0.18).translate(0, 0.24, -1.24), SEAT, ATLAS.fabric);
-    for (const sx of [0.37, -0.37]) add(new THREE.SphereGeometry(0.1, 14, 8).scale(1.2, 0.85, 0.6).translate(sx, 0.62, -1.32), SEAT, ATLAS.fabric);
-    add(box(1.4, 0.03, 0.3, 4).translate(0, 0.5, -1.45), TRIM_GREY, ATLAS.plastic);
-    // Backs of the front seats as seen from behind.
-    for (const sx of [0.37, -0.37]) add(box(0.46, 0.62, 0.05, 3).rotateX(-0.25).translate(sx, 0.3, -0.58), SEAT, ATLAS.fabric);
-
-    const staticGeo = mergeUV(parts);
-    this.root.add(new THREE.Mesh(staticGeo, interiorMat));
+    const empty = new THREE.BufferGeometry();
+    this.fixed = new THREE.Mesh(empty, interiorMaterial());
+    this.frame = new THREE.Mesh(empty, interiorMaterial(THREE.DoubleSide));
+    this.rim = new THREE.Mesh(empty, this.rimMat);
+    this.strips = new THREE.Mesh(empty, (this.stripMat = new THREE.MeshBasicMaterial({ fog: false })));
+    for (const m of [this.fixed, this.frame, this.rim, this.strips]) m.frustumCulled = false;
+    this.root.add(this.fixed, this.frame, this.strips);
 
     // ---- people in the other seats (P3): drawn in this pass so the interior and they share one depth range
     this.occupants = new AvatarInstances(this.root, mat({ vertexColors: true }), PASSENGER_SEATS + 1, true);
 
-    // ---- hazard-light tell-tale on the dash (blinks with the outside lights)
-    this.hazardLight = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.016, 0.04), mat({ color: 0xff9a1a }));
-    this.hazardLight.position.set(0, 0.418, 0.7);
-    this.hazardLight.visible = false;
-    this.root.add(this.hazardLight);
-
-    // ---- gauges, needles, dash screen
-    const gaugeTex = createGaugeTexture();
-    const gaugeMat = (this.gaugeMat = mat({ map: gaugeTex }));
-    for (const [gx, u0] of [[0.437, 0], [0.303, 0.5]] as const) {
-      const face = new THREE.CircleGeometry(0.061, 40);
-      const uv = face.getAttribute('uv');
-      for (let i = 0; i < uv.count; i++) uv.setXY(i, u0 + uv.getX(i) * 0.5, uv.getY(i));
-      const m = new THREE.Mesh(face.rotateY(Math.PI).rotateX(-0.2), gaugeMat);
-      m.position.set(gx, GAUGE_Y, 0.49);
-      this.root.add(m);
-    }
-    const needleGeo = new THREE.BoxGeometry(0.0045, 0.058, 0.002).translate(0, 0.025, 0);
-    const needleMat = (this.needleMat = mat({ color: 0xff5a3c }));
-    this.speedNeedle = new THREE.Mesh(needleGeo, needleMat);
-    this.revNeedle = new THREE.Mesh(needleGeo, needleMat);
-    for (const [n, gx] of [[this.speedNeedle, 0.437], [this.revNeedle, 0.303]] as const) {
-      n.position.set(gx, GAUGE_Y, 0.486);
-      n.rotation.set(-0.2, Math.PI, 0);
-      this.root.add(n);
-    }
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.248, 0.124).rotateY(Math.PI).rotateX(-0.2).rotateY(-0.18), (this.screenMat = mat({ map: this.display.texture })));
-    screen.position.set(-0.0185, 0.4485, 0.4755); // on its frame
+    // ---- the display (its picture faces the driver: -Z)
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(DISPLAY.width, DISPLAY.height).rotateY(Math.PI).rotateX(DISPLAY.tilt), (this.screenMat = new THREE.MeshBasicMaterial({ fog: false, map: this.display.texture })));
+    screen.position.set(...DISPLAY.at);
+    screen.position.z -= 0.0005;
     this.root.add(screen);
 
-    // ---- steering wheel (rotates with input)
-    const leatherMat = mat({ map: atlas, vertexColors: true });
-    const rim = bake(new THREE.TorusGeometry(RIM, 0.0175, 14, 64), LEATHER, ATLAS.leather);
-    const hub = bake(new THREE.CylinderGeometry(0.05, 0.062, 0.04, 28).rotateX(Math.PI / 2), 0x1a1c20, ATLAS.plastic);
-    const spokes = [0, Math.PI / 2 + Math.PI, Math.PI].map((a) =>
-      bake(box(RIM - 0.03, 0.026, 0.016).translate(RIM / 2 + 0.005, 0, 0).rotateZ(a), 0x3a3d42, ATLAS.plastic));
-    this.wheel.add(new THREE.Mesh(mergeUV([rim, hub, ...spokes]), leatherMat), new THREE.Mesh(mergeUV(HANDS_AT.flatMap(hand)), leatherMat));
+    // ---- the steering wheel turns, with the hands on it
+    const skin = mat({ vertexColors: true });
+    this.wheel.add(this.rim, new THREE.Mesh(mergeShaded(HANDS_AT.flatMap(hand)), skin));
+    this.rim.scale.setScalar(RIM);
     this.wheel.position.copy(this.wheelCentre);
     this.root.add(this.wheel);
 
     // ---- arms (follow the hands on the rim)
-    const sleeve = bake(new THREE.CylinderGeometry(0.036, 0.052, 0.86, 16, 1).rotateX(Math.PI / 2).translate(0, 0, 0.43), 0xffffff, ATLAS.headliner);
-    const cuff = bake(new THREE.CylinderGeometry(0.039, 0.039, 0.05, 16, 1).rotateX(Math.PI / 2).translate(0, 0, 0.84), 0xd9d9d9, ATLAS.headliner);
-    const wrist = bake(new THREE.CylinderGeometry(0.024, 0.029, 0.16, 12, 1).rotateX(Math.PI / 2).translate(0, 0, 0.92), SKIN, ATLAS.plastic);
-    this.armGeo = mergeUV([sleeve, cuff, wrist]);
+    const sleeve = shaded(new THREE.CylinderGeometry(0.034, 0.05, 0.84, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.42), 0xffffff);
+    const cuff = shaded(new THREE.CylinderGeometry(0.037, 0.037, 0.045, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.83), 0xd9d9d9);
+    const wrist = shaded(new THREE.CylinderGeometry(0.023, 0.028, 0.18, 16, 1).rotateX(Math.PI / 2).translate(0, 0, 0.91), SKIN);
+    this.armGeo = mergeShaded([sleeve, cuff, wrist]);
     this.sleeveEnd = sleeve.getAttribute('position').count + cuff.getAttribute('position').count;
     this.setShirt(0x2e4a6b);
-    const armMesh = () => new THREE.Mesh(this.armGeo, leatherMat);
-    this.armL = armMesh();
-    this.armR = armMesh();
+    this.armL = new THREE.Mesh(this.armGeo, skin);
+    this.armR = new THREE.Mesh(this.armGeo, skin);
     this.root.add(this.armL, this.armR);
 
-    // ---- windshield glass and mirror surfaces
-    const glass = new THREE.Mesh(
-      quad(P(-0.8, 0.38, 0.86), P(0.8, 0.38, 0.86), P(0.72, 0.85, 0.27), P(-0.72, 0.85, 0.27)),
-      (this.glassMat = mat({ color: 0x9fc2d8, transparent: true, opacity: 0.08, depthWrite: false, side: THREE.DoubleSide })),
-    );
-    glass.renderOrder = 2;
-    this.root.add(glass);
-    // Cracked or shattered glass (P4): the shared crack textures on the same quad, drawn over the glass.
-    // Its u runs toward +X (the driver's side), like the exterior overlay's.
-    this.crackMat = new THREE.MeshBasicMaterial({
-      map: glassTextures().cracked, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
-    });
-    this.crack = new THREE.Mesh(glass.geometry, this.crackMat);
+    // ---- cracks on the windscreen, drops and wipers, and the mirror
+    this.crackMat = new THREE.MeshBasicMaterial({ map: glassTextures().cracked, transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    this.crack = new THREE.Mesh(empty, this.crackMat);
     this.crack.renderOrder = 3;
     this.crack.visible = false;
+    this.crack.frustumCulled = false;
     this.root.add(this.crack);
     this.rainGlass = new Windshield(this.root);
-    const mirrorMat = (this.mirrorMat = mat({ map: mirrorTexture }));
     // Flip u so the picture is mirrored left-to-right, as a real mirror shows it.
-    const mirrorGeo = new THREE.PlaneGeometry(0.24, 0.065).rotateY(Math.PI).rotateX(-0.05);
+    const mirrorGeo = new THREE.PlaneGeometry(MIRROR_SIZE.width, MIRROR_SIZE.height).rotateY(Math.PI).rotateX(-0.05);
     const muv = mirrorGeo.getAttribute('uv');
     for (let i = 0; i < muv.count; i++) muv.setX(i, 1 - muv.getX(i));
-    const rearMirror = new THREE.Mesh(mirrorGeo, mirrorMat);
-    rearMirror.position.set(0, 0.76, 0.309);
-    this.mirrorSurfaces.push(rearMirror);
-    this.root.add(rearMirror);
+    this.mirrorSurfaces.push(new THREE.Mesh(mirrorGeo, (this.mirrorMat = new THREE.MeshBasicMaterial({ fog: false, map: mirrorTexture }))));
+    this.root.add(this.mirrorSurfaces[0]);
+    for (const id of CAR_IDS) cabinOf(id); // made while the game loads, not when somebody changes cars
+    this.setCar(DEFAULT_CAR);
+  }
 
-    this.triangles = this.countTriangles();
+  /** Whose inside it is. The shapes are made once per car. */
+  setCar(car: CarId): void {
+    if (car === this.car) return;
+    this.car = car;
+    const c = cabinOf(car);
+    this.fixed.geometry = c.fixed;
+    this.frame.geometry = c.frame;
+    this.rim.geometry = c.rim;
+    this.strips.geometry = c.strips;
+    this.crack.geometry = c.screen;
+    this.rainGlass.setGlass(c.screen, c.low, c.up);
+    this.mirrorSurfaces[0].position.copy(c.mirror);
+    INSIDE.uRoof.value.copy(c.roof);
+    this.dash.redline = CARS[car].engine.redline;
   }
 
   /** Place the interior at the car's interpolated pose and animate it. Camera: driver's eye plus look offsets. */
@@ -350,23 +205,35 @@ export class Cockpit {
 
     // Steering wheel: about 2.5 rad lock to lock per side, tilted toward the driver.
     const wheelAngle = -s.steer * 2.5;
-    this.wheel.rotation.set(this.wheelTilt, 0, 0);
+    this.wheel.rotation.set(WHEEL.tilt, 0, 0);
     this.wheel.rotateZ(wheelAngle);
     this.wheel.updateMatrix();
+    this.rim.updateMatrix();
+    this.rimMat.uniforms.uPart.value.multiplyMatrices(this.wheel.matrix, this.rim.matrix);
 
-    // Hands at 10 and 2 o'clock on the rim, rotating with it. Wheel-space +X is the car's left (+X),
-    // so the left hand sits at 30 degrees and the right hand at 150 degrees.
+    // The hands turn with the rim. Wheel-space +X is the car's left.
     this.placeArm(this.armL, this.shoulderL, HANDS_AT[0] + wheelAngle);
     this.placeArm(this.armR, this.shoulderR, HANDS_AT[1] + wheelAngle);
 
-    const kmh = Math.abs(s.speedKmh);
-    this.speedNeedle.rotation.z = -((-135 + Math.min(240, kmh) / 240 * 270) * Math.PI) / 180;
-    const known = !!s.gear && s.rpm !== undefined;
-    const gear = known ? s.gear! : Math.min(6, Math.floor(kmh / 38) + 1);
-    const rpm = known ? s.rpm! / 1000 : 0.9 + 5.2 * Math.min(1, (kmh - (gear - 1) * 38) / 38);
-    this.revNeedle.rotation.z = -((-135 + (rpm / 8) * 270) * Math.PI) / 180;
-    this.display.update(s.now, kmh, gear, s.distanceKm, s.mph ?? false);
-    this.hazardLight.visible = s.hazardLit ?? false;
+    // The world's light in the car's axes.
+    INSIDE.uTurn.value.setFromMatrix4(this.root.matrixWorld.makeRotationFromQuaternion(carRot));
+    this.turnBack.copy(carRot).invert();
+    INSIDE.uSunIn.value.copy(WORLD.kdSunDir.value).applyQuaternion(this.turnBack);
+    INSIDE.uEyeIn.value.copy(viewCamera.position).sub(carPos).applyQuaternion(this.turnBack);
+    INSIDE.uLane.value.set(s.lane ?? -6, (s.z ?? 0) % 1000);
+
+    const kmh = Math.abs(s.speedKmh), known = !!s.gear && s.rpm !== undefined, d = this.dash;
+    d.gear = known ? s.gear! : Math.min(6, Math.floor(kmh / 38) + 1);
+    d.rpm = known ? s.rpm! : 900 + 5200 * Math.min(1, (kmh - (d.gear - 1) * 38) / 38);
+    d.speedKmh = kmh;
+    d.distanceKm = s.distanceKm;
+    d.mph = s.mph ?? false;
+    d.hazard = s.hazardLit ?? false;
+    d.road = s.road ?? null;
+    d.z = s.z ?? 0;
+    d.others = s.friends ?? NOBODY;
+    d.count = s.others ?? 0;
+    this.display.update(s.now, d);
   }
 
   /** The driver's sleeves in their colour, like the shirts of the people outside. */
@@ -393,12 +260,12 @@ export class Cockpit {
    * painted mirror picture of the Low level.
    */
   setAmbient(color: THREE.Color, lights: number, sky: readonly [number, number, number]): void {
-    for (const m of this.materials) if (m.vertexColors) m.color.copy(color);
+    for (const m of this.materials) m.color.copy(color);
+    INSIDE.uInside.value.set(color.r, color.g, color.b);
     this.crackMat.color.copy(color);
-    this.glassMat.color.copy(color).multiplyScalar(0.7);
-    this.gaugeMat.color.setScalar(Math.max(0.9 * color.g, 0.34 * lights));
-    this.screenMat.color.setScalar(Math.max(0.9 * color.g, 0.42 * lights));
-    this.needleMat.color.set(0xff5a3c).multiplyScalar(Math.max(color.g, 0.6 * lights));
+    this.screenMat.color.setScalar(Math.max(0.95 * color.g, 0.5 * lights + 0.12));
+    this.stripMat.color.set(STRIP[this.car ?? DEFAULT_CAR]).multiplyScalar(0.35 + 1.5 * lights);
+    INSIDE.uGlow.value.set(this.stripMat.color.r, this.stripMat.color.g, this.stripMat.color.b).multiplyScalar(0.05 * lights);
     if (this.mirrorLive) this.mirrorMat.color.setScalar(1);
     else this.mirrorMat.color.setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace).multiplyScalar(1.6);
   }
@@ -443,17 +310,6 @@ export class Cockpit {
     arm.position.copy(shoulder);
     arm.quaternion.setFromUnitVectors(this.forwardZ, this.tmp2.divideScalar(len));
     arm.scale.set(1, 1, len);
-  }
-
-  private countTriangles(): number {
-    let n = 0;
-    this.root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const g = mesh.geometry;
-      n += (g.index ? g.index.count : g.getAttribute('position').count) / 3;
-    });
-    return n;
   }
 }
 

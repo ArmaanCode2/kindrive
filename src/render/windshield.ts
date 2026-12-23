@@ -6,15 +6,8 @@
 import * as THREE from 'three';
 import { WORLD } from './worldShading';
 
-/** The glass, car-local: its bottom and top edge. */
-const BOTTOM = { y: 0.38, z: 0.86 }, TOP = { y: 0.85, z: 0.27 };
-export const GLASS_HEIGHT = Math.hypot(TOP.y - BOTTOM.y, TOP.z - BOTTOM.z);
-
-/** The part of the glass between the pillars and the roof frame, as seen from inside: drops end there. */
-const CLEAR = { bottom: 0.765, top: 0.69, height: GLASS_HEIGHT * 0.925 };
-
 /** Pivots along the bottom edge (metres from the middle, + = the driver's side), blade reach, and how far it turns. */
-export const WIPER = { pivots: [0.66, 0.0] as const, base: -0.03, inner: 0.1, outer: 0.63, sweep: 1.72, parked: 0.06 };
+export const WIPER = { pivots: [0.6, -0.06] as const, base: 0.03, inner: 0.1, outer: 0.64, sweep: 1.72, parked: 0.06 };
 /** Seconds for a sweep there and back in a downpour and in light rain; light rain also waits between sweeps. */
 const FAST = 1.05, SLOW = 1.5, LONGEST_WAIT = 3.5;
 /** Seconds until water on the glass has gathered, and until it has dried off or blown away. */
@@ -184,14 +177,9 @@ export class Windshield {
     this.nothing = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     this.nothing.needsUpdate = true;
     this.uniforms.tWorld.value = this.nothing;
-    const up = new THREE.Vector3(0, TOP.y - BOTTOM.y, TOP.z - BOTTOM.z).normalize(), side = new THREE.Vector3(1, 0, 0);
-    this.plane.makeBasis(side, up, new THREE.Vector3().crossVectors(side, up)).setPosition(0, BOTTOM.y, BOTTOM.z);
-
     const g = new THREE.BufferGeometry();
-    const flat = [-CLEAR.bottom, 0, CLEAR.bottom, 0, CLEAR.top, CLEAR.height, -CLEAR.top, CLEAR.height];
-    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 1, 2, 3].flatMap((i) => [flat[i * 2], flat[i * 2 + 1], 0.002]), 3).applyMatrix4(this.plane));
-    g.setAttribute('onGlass', new THREE.Float32BufferAttribute(flat, 2));
-    g.setIndex([0, 1, 2, 0, 2, 3]);
+    g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0], 3));
+    g.setAttribute('onGlass', new THREE.Float32BufferAttribute([0, 0], 2));
     this.drops = new THREE.Mesh(g, new THREE.ShaderMaterial({
       vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: { ...WORLD, ...this.uniforms }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     }));
@@ -213,6 +201,14 @@ export class Windshield {
     this.blades.frustumCulled = false;
     root.add(this.blades);
     this.place(0);
+  }
+
+  /** The glass of another car (cabinKit.ts): its mesh with `onGlass`, the middle of its lower edge, and the direction up along it. */
+  setGlass(screen: THREE.BufferGeometry, low: THREE.Vector3, up: THREE.Vector3): void {
+    this.drops.geometry = screen;
+    const side = new THREE.Vector3(1, 0, 0);
+    this.plane.makeBasis(side, up, new THREE.Vector3().crossVectors(side, up)).setPosition(0, low.y, low.z);
+    this.place(this.clock.angle);
   }
 
   /** `dt`: seconds of the world; `light`: the light inside the car. */

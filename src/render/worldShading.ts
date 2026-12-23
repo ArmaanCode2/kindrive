@@ -45,7 +45,8 @@ export const WORLD = {
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 },
 };
 
-const PARS = /* glsl */`
+/** The world's light as shader functions: kdSkyAt, kdLampAt, kdHeadAt. */
+export const PARS = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir;
 uniform float kdDisc, kdWet, kdRain, kdTime, kdHead, kdCarLights;
 uniform sampler2D kdNoise;

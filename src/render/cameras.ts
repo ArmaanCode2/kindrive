@@ -24,6 +24,10 @@ const CHASE: Record<'chase' | 'wide', ChaseSetup> = {
 /** Driver's eye in car-local coordinates (left-hand drive: driver sits on the +X side). */
 export const DRIVER_EYE = new THREE.Vector3(0.37, 0.47, -0.12);
 
+/** In the car the camera sits a little higher than the eyes and looks a little down: more road, less dash. */
+export const COCKPIT_RAISE = 0.05;
+const COCKPIT_DOWN = 0.045;
+
 /** Shake lasts this long (envelope (1 - t / SHAKE_DECAY_S)^2), seconds. */
 export const SHAKE_DECAY_S = 0.4;
 /** Largest shake amplitude, metres (rotation: SHAKE_ROT_PER_M radians per metre of amplitude). */
@@ -85,6 +89,8 @@ export class CameraRig {
   readonly camera: THREE.PerspectiveCamera;
   /** Cockpit eye in car-local coordinates: the driver's, or a passenger seat's (P3). */
   readonly eye = DRIVER_EYE.clone();
+  /** How much higher than the eyes the camera in the car sits, metres: the coupe's roof leaves no room for it. */
+  eyeRaise = COCKPIT_RAISE;
   /** Degrees added to every view's field of view (settings). */
   fovOffset = 0;
   /**
@@ -252,7 +258,7 @@ export class CameraRig {
     this.tmpF.y = 0;
     if (this.tmpF.lengthSq() > 1e-6) this.heading.copy(this.tmpF).normalize();
     if (this.mode === 'cockpit') {
-      const pitch = THREE.MathUtils.clamp(this.basePitch + this.lookPitch, -1.4, 1.4);
+      const pitch = THREE.MathUtils.clamp(this.basePitch + this.lookPitch - COCKPIT_DOWN, -1.4, 1.4);
       this.euler.set(pitch, this.baseYaw + this.lookYaw, 0);
       this.lookQ.setFromEuler(this.euler);
       // Head sway from low-passed acceleration (small, comfort-limited).
@@ -261,7 +267,8 @@ export class CameraRig {
       const k = 1 - Math.exp(-4 * dt);
       this.tmpV.copy(this.accel).multiplyScalar(-0.0035).clampLength(0, 0.05);
       this.headSway.lerp(this.tmpV, k);
-      cam.position.copy(this.eye).applyQuaternion(rot).add(pos).add(this.headSway);
+      this.tmpV.set(this.eye.x, this.eye.y + this.eyeRaise, this.eye.z + 0.04);
+      cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).add(this.headSway);
       cam.quaternion.copy(rot).multiply(this.tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.PI)).multiply(this.lookQ);
       cam.fov = 72 + this.fovOffset;
       cam.updateProjectionMatrix();

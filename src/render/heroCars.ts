@@ -20,10 +20,10 @@ const LOOKS: readonly Look[] = [
   { color: 0xffffff, surface: [1, 0, 0, 1], metal: 0.7, rough: 0.3 }, // paint
   dull(0x1b1e22, 0.9, 0.5, 0.35), dull(0x0c0d0f, 0.1), dull(0x050607, 0.95, 0, 0.2), dull(0xc4c9d0, 0, 1, 0.1), dull(0x0a0e13, 1, 0, 0.1), dull(0x262b30, 1, 0, 0.1),
   { color: 0xdfe5ea, surface: [0.9, 1, 0, 0], metal: 0.6, rough: 0.2 }, { color: 0xa8120e, surface: [0.95, 0, 1, 0], metal: 0, rough: 0.2 },
-  dull(0x0d0d0e, 0.06, 0, 0.85), dull(0xa9aeb6, 0.35, 0.9, 0.28), dull(0x24272c, 0.5, 0.5, 0.35), dull(0x85898f, 0, 0.9, 0.45), dull(0x9c120d, 0.7), dull(0x17181b, 0.12, 0, 0.6), dull(0x7a1a14, 0.12, 0, 0.6), dull(0xb8620a, 0.95), dull(0xd9d8d0, 0.3), dull(0x111113, 0, 0, 0.95), dull(0x0a0e13, 1, 0, 0.1),
+  dull(0x0d0d0e, 0.06, 0, 0.85), dull(0xa9aeb6, 0.35, 0.9, 0.28), dull(0x24272c, 0.5, 0.5, 0.35), dull(0x85898f, 0, 0.9, 0.45), dull(0x9c120d, 0.7), dull(0x17181b, 0.12, 0, 0.6), dull(0x5e1410, 0.12, 0, 0.6), dull(0xb8620a, 0.95), dull(0xd9d8d0, 0.3), dull(0x111113, 0, 0, 0.95), dull(0x0a0e13, 1, 0, 0.1),
 ];
 /** The coloured leather of each car. */
-const UPHOLSTERY: Record<HeroId, number> = { sports: 0x7a1a14, sedan: 0x8a5a34, hatchback: 0x3c4a5c };
+export const UPHOLSTERY: Record<HeroId, number> = { sports: 0x5e1410, sedan: 0x7a4e2c, hatchback: 0x33414f };
 
 function bytes(b64: string): ArrayBuffer {
   const s = atob(b64), out = new Uint8Array(s.length);
@@ -36,12 +36,12 @@ function unpack(q: PackedPart): Raw {
   return { p: Float32Array.from(new Int16Array(bytes(q.p)), (x) => x / 10000), n: new Int8Array(bytes(q.n)), m: new Uint8Array(bytes(q.m)), a: new Uint8Array(bytes(q.a)), t: new Uint16Array(bytes(q.t)) };
 }
 
-/** Only the triangles `keep` wants (asked with the material and the middle of each), and only the points they use. */
-function part(r: Raw, keep: (mat: number, x: number, y: number, z: number) => boolean): Raw {
+/** Only the triangles `keep` wants (asked with the material and the middle of each, and how much it faces up), and only the points they use. */
+function part(r: Raw, keep: (mat: number, x: number, y: number, z: number, up: number) => boolean): Raw {
   const map = new Int32Array(r.m.length).fill(-1), used: number[] = [], t: number[] = [];
   for (let i = 0; i < r.t.length; i += 3) {
     const [a, b, c] = [r.t[i], r.t[i + 1], r.t[i + 2]], mid = (k: number) => (r.p[a * 3 + k] + r.p[b * 3 + k] + r.p[c * 3 + k]) / 3;
-    if (!keep(r.m[a], mid(0), mid(1), mid(2))) continue;
+    if (!keep(r.m[a], mid(0), mid(1), mid(2), (r.n[a * 3 + 1] + r.n[b * 3 + 1] + r.n[c * 3 + 1]) / 381)) continue;
     for (const v of [a, b, c]) { if (map[v] < 0) { map[v] = used.length; used.push(v); } t.push(map[v]); }
   }
   const out: Raw = { p: new Float32Array(used.length * 3), n: new Int8Array(used.length * 3), m: new Uint8Array(used.length), a: new Uint8Array(used.length), t: Uint16Array.from(t) };
@@ -50,7 +50,7 @@ function part(r: Raw, keep: (mat: number, x: number, y: number, z: number) => bo
 }
 
 /** A mesh with the attributes of the paint shader. `leather`: colour of the coloured leather. */
-function geometry(r: Raw, leather = LOOKS[MAT.colour].color): THREE.BufferGeometry {
+export function geometry(r: Raw, leather = LOOKS[MAT.colour].color): THREE.BufferGeometry {
   const n = r.m.length, nor = new Int8Array(n * 4), col = new Float32Array(n * 3), sur = new Uint8Array(n * 4), fin = new Uint8Array(n * 4), c = LOOKS.map((l, i) => new THREE.Color(i === MAT.colour ? leather : l.color));
   for (let i = 0; i < n; i++) {
     const l = LOOKS[r.m[i]], k = c[r.m[i]], open = r.a[i] / 255, lit = r.m[i] === MAT.head || r.m[i] === MAT.tail ? 1 : 0.3 + 0.7 * open;
@@ -159,6 +159,15 @@ function inside(id: HeroId, level: number): THREE.BufferGeometry[] {
   return out;
 }
 
+/** Pillars and roof, as seen from inside: grey cloth. */
+export function heroShell(id: HeroId): THREE.BufferGeometry {
+  return once(`shell ${id}`, () => {
+    const g = geometry(unpack(HERO_CARS[id].shell)), c = g.getAttribute('color'), f = g.getAttribute('finish');
+    for (let i = 0; i < c.count; i++) { c.setXYZ(i, 0.1, 0.1, 0.105); f.setZ(i, 0.08); }
+    return g;
+  });
+}
+
 export interface HeroBody {
   /** Body with the inside, without glass and wheels. */
   body: THREE.BufferGeometry;
@@ -191,7 +200,7 @@ export function heroBody(id: HeroId, level: number): HeroBody {
   return once(`body ${id} ${level}`, () => {
     const raw = unpack(HERO_CARS[id].body[level]), panes = unpack(HERO_CARS[id].glass[level]), leather = UPHOLSTERY[id];
     const screen = geometry(part(panes, (m) => m === MAT.screen)), windscreen = screenUv(screen), base = windscreen[0].z - 0.45;
-    const hood = geometry(part(raw, (_, x, y, z) => (z > base && y > 0.5) || (Math.abs(x) > 0.93 && y > 0.8 && z > 0)), leather);
+    const hood = geometry(part(raw, (_, x, y, z, up) => (z > base && y > 0.6 && up > 0.12) || (Math.abs(x) > 0.93 && y > 0.8 && z > 0)), leather);
     const body = join([geometry(raw, leather), ...arches(id), ...inside(id, level)]), glass = geometry(panes);
     glass.computeBoundingSphere(); screen.computeBoundingSphere(); hood.computeBoundingSphere();
     return { body, hood, glass, screen, windscreen };

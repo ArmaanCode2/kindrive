@@ -23,7 +23,7 @@ const nearWheel = (c, x) => Math.abs(c[0]) > x && Math.min(Math.abs(c[2] - AXLE)
 /** What each part is made of; `null`: left out. `c`: middle of the triangle in the game's place and size, `n`: its normal. */
 const CARS = {
   sports: {
-    file: '004k', width: 1.94, bodyHalf: 1.112, roof: 1.235, axles: [-1.314, 1.4855], ends: [-1.94, 2.417],
+    file: '004k', shell: (q, c) => /BodyPillars|BodyRoofPanel/.test(q.node) && c[1] > 0.93 && Math.abs(c[0]) < 0.84 && c[2] > -1.5, width: 1.94, bodyHalf: 1.112, roof: 1.235, axles: [-1.314, 1.4855], ends: [-1.94, 2.417],
     of(q, c) {
       const m = q.material, o = q.node;
       if (/^Interior(Seats|Steering|Pedal|Pillar|Dash|Floormats)/.test(o) || /Wheel(Front|Rear)|Axles|Engine/.test(o) || /Tire|Rim|Brake$|Disc/.test(m)) return null;
@@ -42,7 +42,7 @@ const CARS = {
     },
   },
   sedan: {
-    file: '002', width: 1.9, bodyHalf: 1.0, roof: 1.29, axles: [-1.3825, 1.1675], ends: [-2.116, 2.099],
+    file: '002', shell: (q, c) => q.material === 'plastic' && c[1] > 0.9 && Math.abs(c[0]) < 0.82 && c[2] > -1.75 && c[2] < 1.6, width: 1.9, bodyHalf: 1.0, roof: 1.29, axles: [-1.3825, 1.1675], ends: [-2.116, 2.099],
     of(q, c, n) {
       const m = q.material;
       if (m === 'rubber' || m === 'metal2') return Math.abs(c[0]) > 0.5 && Math.min(Math.abs(c[2] - AXLE), Math.abs(c[2] + AXLE)) < 0.6 ? null : MAT.trim;
@@ -58,7 +58,7 @@ const CARS = {
     },
   },
   hatchback: {
-    file: '040', width: 1.86, bodyHalf: 0.92, roof: 1.33, belt: [0.985, 0.925], // the edge of the bonnet, in the file and in the game: the driver looks over it
+    file: '040', shell: (q, c, n) => (q.material === 'plasticShiny' && n[1] > 0.93 && c[2] < 0.45) || (/body_color/.test(q.material) && c[1] > 1.0 && Math.abs(c[0]) < 0.72 && c[2] > -1.35 && c[2] < 1.0), width: 1.86, bodyHalf: 0.92, roof: 1.33, belt: [0.985, 0.925], // the edge of the bonnet, in the file and in the game: the driver looks over it
     axles: [-3.3695, -0.9535], ends: [-4.115, -0.158],
     of(q, c, n) {
       const m = q.material;
@@ -176,11 +176,13 @@ for (const [name, c] of Object.entries(CARS)) {
   const from = [c.ends[0], ...c.axles, c.ends[1]], to = [-LENGTH / 2, -AXLE, AXLE, LENGTH / 2], kx = c.width / 2 / c.bodyHalf, yFrom = c.belt ? [0, c.belt[0], top] : [0, top], yTo = c.belt ? [0, c.belt[1], c.roof] : [0, c.roof];
   const all = triangles(parts, ([x, y, z]) => [[x * kx, through(y, yFrom, yTo), through(z, from, to)], [kx, slope(y, yFrom, yTo), slope(z, from, to)]], c.of);
   const body = weld(all.filter((t) => !isGlass(t.mat))), glass = weld(all.filter((t) => isGlass(t.mat)));
+  // Pillars and roof apart, for the view from inside.
+  const seen = triangles(parts, ([x, y, z]) => [[x * kx, through(y, yFrom, yTo), through(z, from, to)], [kx, slope(y, yFrom, yTo), slope(z, from, to)]], (q, p, n) => (c.shell(q, p, n) ? MAT.trim : null)), shell = simplify(weld(seen), 2200, 0.3, 0.01);
   const blocker = simplify(body, 14000);
   const levels = [24000, 9000, 2600, 480].map((n, k) => { const s = simplify(body, n, k < 2 ? 0.5 : 0.25, k < 2 ? 0.02 : 0.2); s.ao = openness(s, [blocker]); return s; });
   const panes = [2600, 1200, 420, 90].map((n) => simplify(glass, n, 0.6));
   const lamps = {}; for (const k of ['head', 'tail']) { const b = boxOf(all.filter((t) => t.mat === MAT[k] && t.v[0][0] > 0.12)); lamps[k] = { lo: b.lo.map((x) => +x.toFixed(3)), hi: b.hi.map((x) => +x.toFixed(3)) }; }
-  out.cars[name] = { body: levels.map(pack), glass: panes.map(pack), lamps };
+  out.cars[name] = { body: levels.map(pack), glass: panes.map(pack), shell: pack(shell), lamps };
   say(name, 'from', body.i.length / 3, 'triangles to', levels.map((l) => `${l.i.length / 3} (${l.mat.length} points)`).join(', '), 'glass', panes.map((l) => l.i.length / 3).join(', '), JSON.stringify(lamps));
 }
 
@@ -239,6 +241,6 @@ function seatColours(file) {
   out.steering = [moves, stays].map((l, k) => { const s = simplify(weld(l), k ? 900 : 5200, 0.4, 0.02); s.ao = openness(s, [block]).map((x) => 0.4 + 0.6 * x); return pack(s); });
   say('steering wheel: rim', R.toFixed(3), 'thickness', best[0].toFixed(3), 'tilt', (best[1] * 57.3).toFixed(0), 'turning', moves.length, 'standing', stays.length, boxOf(moves), boxOf(stays));
 }
-const text = `// Made by tools/models/bakeHeroes.mjs: do not edit. Who made the models: assets-src/cars/SOURCE.md.\n// p: places in 1/10 mm, n: normals, m: material per point (heroCars.ts), a: how much sky it sees, t: triangles.\nexport interface PackedPart { p: string; n: string; m: string; a: string; t: string }\nexport interface HeroPack { body: PackedPart[]; glass: PackedPart[]; lamps: Record<'head' | 'tail', { lo: number[]; hi: number[] }> }\nexport const HERO_CARS: Record<'hatchback' | 'sedan' | 'sports', HeroPack> = ${JSON.stringify(out.cars)};\nexport const HERO_WHEELS: Record<'hatchback' | 'sedan' | 'sports', PackedPart[]> = ${JSON.stringify(out.wheels)};\n/** The seat, in three levels of detail; the steering wheel: what turns, and the column with its levers. */\nexport const HERO_SEAT: PackedPart[] = ${JSON.stringify(out.seat)};\nexport const HERO_STEERING: PackedPart[] = ${JSON.stringify(out.steering)};\n`;
+const text = `// Made by tools/models/bakeHeroes.mjs: do not edit. Who made the models: assets-src/cars/SOURCE.md.\n// p: places in 1/10 mm, n: normals, m: material per point (heroCars.ts), a: how much sky it sees, t: triangles.\nexport interface PackedPart { p: string; n: string; m: string; a: string; t: string }\nexport interface HeroPack { body: PackedPart[]; glass: PackedPart[]; /** Pillars and roof. */ shell: PackedPart; lamps: Record<'head' | 'tail', { lo: number[]; hi: number[] }> }\nexport const HERO_CARS: Record<'hatchback' | 'sedan' | 'sports', HeroPack> = ${JSON.stringify(out.cars)};\nexport const HERO_WHEELS: Record<'hatchback' | 'sedan' | 'sports', PackedPart[]> = ${JSON.stringify(out.wheels)};\n/** The seat, in three levels of detail; the steering wheel: what turns, and the column with its levers. */\nexport const HERO_SEAT: PackedPart[] = ${JSON.stringify(out.seat)};\nexport const HERO_STEERING: PackedPart[] = ${JSON.stringify(out.steering)};\n`;
 writeFileSync(new URL('../../src/render/models/heroData.ts', import.meta.url), text);
 say('heroData.ts', Math.round(text.length / 1024), 'KB');
