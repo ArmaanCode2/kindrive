@@ -1473,13 +1473,13 @@ export class Game {
   }
 
   /** Make what police cars need now (some tens of milliseconds), for a room that will need it: else the first one brings it. */
-  preparePolice(): void { this.police.prepare(this.renderer); }
+  preparePolice(): void { this.police.prepare(this.renderer); this.sound.wantSirens(); }
 
   /** Whoever is police looks and sounds like it: after every car has its place in this picture, before the lights are handed over. */
   private drawPolice(session: MultiplayerSession | null, viewing: boolean, cockpitView: boolean, dt: number): void {
     const p = this.police, low = this.tier.name === 'low', calm = this.calmLights || (this.fewFlashes?.matches ?? false);
-    if (!p.begin(this.policeMask, this.policeLights, calm, this.frameNow / 1000, dt, this.light.carLights, low ? 2 : 4, this.renderer)) return;
-    const me = session && session.you >= 0 ? session.you : 0, seat = !cockpitView ? -1 : viewing ? this.watchedNow : me, eye = this.rig.camera.position;
+    if (!p.begin(this.policeMask, this.policeLights, calm, this.frameNow / 1000, dt, this.light.carLights * (1 - 0.4 * this.cover), low ? 2 : 4, this.renderer)) return;
+    const me = session && session.you >= 0 ? session.you : 0, seat = !cockpitView ? -1 : viewing ? this.watchedNow : me, eye = this.rig.camera;
     if (!viewing && (this.carView.seen || cockpitView)) p.car(me, this.carView, cockpitView, this.glows, eye);
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const v = this.remoteViews[slot];
@@ -1489,8 +1489,8 @@ export class Game {
       } else if (v && v.root.visible) p.car(slot, v, slot === seat, this.glows, eye);
     }
     if (seat >= 0) p.hood(this.hood, seat, viewing ? session!.carOf(seat) : this.sim.car.spec.id);
-    p.hear(this.sound.frame);
-    p.end(seat);
+    p.hear(this.sound, viewing ? (this.rig.standing ? -1 : this.watchedNow) : me, this.originZ);
+    p.end(seat, this.glows, this.seenPos, this.seenRot, this.mirror.live ? null : this.cockpit.mirrorSurfaces);
   }
 
   /** The run's time on screen, and a clock for wind, rain and ripples that stands still in a pause. */
@@ -2205,7 +2205,7 @@ export class Game {
       const v = car >= 0 && car < MAX_PLAYERS ? this.remoteViews[car] : null;
       if (v && v.seen) { distance = v.root.position.distanceTo(this.rig.camera.position); side = this.sound.sideOf(v.root.position.x, v.root.position.z); }
     }
-    this.sound.horn(distance, side);
+    this.sound.horn(distance, side, (this.policeMask >> car & 1) === 1);
   }
 
   /** "Riding with Ann · Rear left seat" / "Watching Ben": rebuilt only when it changes. */

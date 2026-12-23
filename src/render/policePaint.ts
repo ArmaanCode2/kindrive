@@ -20,8 +20,24 @@ const cell = (m: BodyMap, u: number, v: number): number => { const x = Math.roun
 export const whatAt = (m: BodyMap, u: number, v: number): number => { const i = cell(m, u, v); return i < 0 ? 0 : m.what[i]; };
 export const outAt = (m: BodyMap, u: number, v: number): number => { const i = cell(m, u, v); return i < 0 ? Number.NaN : m.out[i]; };
 
-/** A word on the car: its middle and height, on which picture. `clear`: all of it lies on paint. */
-export interface Word { side: Side; u: number; v: number; high: number; clear: boolean }
+/** The bodywork of a map without its gaps, a little smoothed, anywhere between its places. `none`: where there is no car. */
+function smoothed(m: BodyMap, none: number): (u: number, v: number) => number {
+  const { nu, nv } = m; let h = m.out.slice();
+  for (let pass = 0; pass < 7; pass++) {
+    const s = h.slice();
+    for (let y = 0; y < nv; y++) for (let x = 0; x < nu; x++) {
+      const i = y * nu + x; if (pass < 5 && !Number.isNaN(h[i])) continue; // (first the gaps are closed from their rims, then all of it is smoothed)
+      let sum = 0, n = 0; for (let e = -1; e <= 1; e++) for (let f = -1; f <= 1; f++) { const X = x + e, Y = y + f; if (X < 0 || Y < 0 || X >= nu || Y >= nv) continue; const o = h[Y * nu + X]; if (!Number.isNaN(o)) { sum += o; n++; } }
+      if (n > 0) s[i] = sum / n;
+    }
+    h = s;
+  }
+  const at = (x: number, y: number): number => { const o = h[Math.min(nv - 1, Math.max(0, y)) * nu + Math.min(nu - 1, Math.max(0, x))]; return Number.isNaN(o) ? none : o; };
+  return (u, v) => { const x = (u - m.u0) / m.step, y = (v - m.v0) / m.step, i = Math.floor(x), j = Math.floor(y), a = x - i, b = y - j; return (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b; };
+}
+
+/** A word on the car: its middle and height, on which map. `sheet`: it is not painted on but lies on a sheet over the bodywork (policeKit.ts). */
+export interface Word { side: Side; u: number; v: number; high: number; sheet: boolean }
 /** Where things go on one car, metres. */
 export interface Places {
   /** The doors: from the rear wheel to the front one, lower edge of the paint, and the windows' lower edge. */
@@ -30,24 +46,24 @@ export interface Places {
 }
 
 /**
- * The biggest place for a word `wide` times as long as it is high, no higher than `most`, inside a window of the picture;
- * nearest to (u, v). `turned`: it runs along v (words across bonnet and boot, seen from above). `any`: not on paint alone, but not on
- * glass either: then it gets a sheet of its own (policeKit.ts). Gaps between two panels may cross it.
+ * The biggest place for a word `wide` times as long as it is high, no higher than `most`, inside a window of the map; nearest to
+ * (u, v), and nowhere where the body turns away. `any`: not on paint alone, but not on glass either: then it gets a sheet of its
+ * own (policeKit.ts). `gaps`: this share of the place may be something else, as where two panels meet.
  */
-function fit(m: BodyMap, from: P2, to: P2, wide: number, most: number, u: number, v: number, turned = false, any = false): Word {
+function fit(m: BodyMap, from: P2, to: P2, wide: number, most: number, u: number, v: number, any = false, gaps = 0.015): Word {
   const sum = new Int32Array((m.nu + 1) * (m.nv + 1)), w = m.nu + 1;
-  for (let y = 0; y < m.nv; y++) for (let x = 0, row = 0; x < m.nu; x++) { const k = m.what[y * m.nu + x]; row += k === PAINT || (any && k === OTHER) ? 0 : 1; sum[(y + 1) * w + x + 1] = sum[y * w + x + 1] + row; }
+  for (let y = 0; y < m.nv; y++) for (let x = 0, row = 0; x < m.nu; x++) { const i = y * m.nu + x, k = m.what[i], steep = Math.abs(m.out[i + 1] - m.out[i]) > STEEP * m.step || Math.abs(m.out[i + m.nu] - m.out[i]) > STEEP * m.step; row += (k === PAINT || (any && k === OTHER)) && !steep ? 0 : 1; sum[(y + 1) * w + x + 1] = sum[y * w + x + 1] + row; }
   const [x0, y0] = [Math.max(0, Math.ceil((from[0] - m.u0) / m.step)), Math.max(0, Math.ceil((from[1] - m.v0) / m.step))], [x1, y1] = [Math.min(m.nu, Math.floor((to[0] - m.u0) / m.step)), Math.min(m.nv, Math.floor((to[1] - m.v0) / m.step))];
   for (let high = most; high > 0.07; high -= 0.01) {
-    const a = Math.round((turned ? high : high * wide) / m.step), b = Math.round((turned ? high * wide : high) / m.step); let best = Number.POSITIVE_INFINITY, at: P2 | null = null;
+    const a = Math.round((high * wide) / m.step), b = Math.round(high / m.step); let best = Number.POSITIVE_INFINITY, at: P2 | null = null;
     for (let y = y0; y + b <= y1; y++) for (let x = x0; x + a <= x1; x++) {
-      if (sum[(y + b) * w + x + a] - sum[y * w + x + a] - sum[(y + b) * w + x] + sum[y * w + x] > a * b * 0.03) continue;
+      if (sum[(y + b) * w + x + a] - sum[y * w + x + a] - sum[(y + b) * w + x] + sum[y * w + x] > a * b * gaps) continue;
       const mu = m.u0 + (x + a / 2) * m.step, mv = m.v0 + (y + b / 2) * m.step, off = Math.hypot(mu - u, mv - v);
       if (off < best) { best = off; at = [mu, mv]; }
     }
-    if (at) return { side: m.side, u: at[0], v: at[1], high, clear: !any };
+    if (at) return { side: m.side, u: at[0], v: at[1], high, sheet: any };
   }
-  return { side: m.side, u, v, high: 0, clear: false };
+  return { side: m.side, u, v, high: 0, sheet: false };
 }
 
 /** Length of the word POLICE for one of height. */
@@ -61,17 +77,24 @@ export function placesOf(m: Maps): Places {
   let low = 0.5, belt = 0.6; while (low > 0.1 && whatAt(m.left, 0, low - 0.02) === PAINT) low -= 0.02; while (belt < 1.2 && whatAt(m.left, 0, belt + 0.02) === PAINT) belt += 0.02;
   const wide = wordLength(WORD), lean = LEAN;
   // Between the slanting ends of the white, over the band.
-  const side = fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2);
-  // Ahead of the windscreen and behind the cabin: in the middle, or not at all.
-  const middle = (map: BodyMap, from: number, to: number, most: number): Word => { const x = (wide * most) / 2 + 0.03; const on = fit(map, [from, -x], [to, x], wide, most, (from + to) / 2, 0, true); return on.high >= 0.75 * most ? on : [on, fit(map, [from, -x], [to, x], wide, most, (from + to) / 2, 0, true, true)].reduce((a, b) => (b.high > a.high * 1.2 ? b : a)); };
-  const bonnet = middle(m.top, 1.1, 2.15, 0.2), deck = middle(m.top, -2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.17, 0, 0.9);
+  const side = fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2, false, 0.04);
+  // Ahead of the windscreen and behind the cabin, seen from above (across the car, and along it): in the middle, or not at all.
+  const middle = (from: number, to: number, most: number): Word => {
+    const x = (wide * most) / 2 + 0.03, on = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.004);
+    if (on.high >= 0.7 * most) return on;
+    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03); return over.high > on.high * 1.2 ? over : on;
+  };
+  const bonnet = middle(1.1, 2.15, 0.25), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92);
   if (Math.abs(back.u) > 0.03) back.high = 0;
-  return { rear, front, low, belt, side, bonnet, boot: back.high >= deck.high * 0.7 ? back : deck };
+  deck.sheet = true; // (there can be a second deck under a wing: from above both would wear it)
+  return { rear, front, low, belt, side, bonnet, boot: back.high >= 0.1 ? back : deck };
 }
 
 /** The band in the player's colour, metres over the road; how far things lean back for each metre they rise. */
 const BAND: P2 = [0.39, 0.5];
 const LEAN = 0.42;
+/** Steeper than this against the way one looks, a word would be seen from its edge. */
+const STEEP = 0.75;
 
 // ---------------------------------------------------------------- shapes, as distances to their edges
 
@@ -149,16 +172,18 @@ export function drawLivery(cars: readonly { maps: Maps; places: Places }[]): { p
       s.own[i] = own; s.white[i] = Math.min(lineAt(front, z, y), -lineAt(rear, z, y), -own - 0.02);
     };
     for (const v of [L.left, L.right]) s.fill(x, v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i));
-    const deep = (m: BodyMap, u: number, v: number, none: number): number => { for (const d of [0, 0.03, -0.03, 0.06, -0.06, 0.1, -0.1]) for (const e of [0, 0.04, -0.04]) { const o = outAt(m, u + d, v + e); if (!Number.isNaN(o)) return o; } return none; };
-    s.fill(x, L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, deep(maps.top, b - L.x0, z, 0.8), i); });
-    for (const [u, m, none] of [[0, maps.front, 2.1], [L.rear, maps.rear, -2.1]] as const) s.fill(x + u, L.ends, L.wide, L.tall, (a, y, i) => paint(deep(m, a - L.x0, y, none), y, i));
+    const roof = smoothed(maps.top, 0.8), nose = smoothed(maps.front, 2.1), tail = smoothed(maps.rear, -2.1);
+    s.fill(x, L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, roof(b - L.x0, z), i); });
+    s.fill(x, L.ends, L.wide, L.tall, (a, y, i) => paint(nose(a - L.x0, y), y, i));
+    s.fill(x + L.rear, L.ends, L.wide, L.tall, (a, y, i) => paint(tail(a - L.x0, y), y, i));
     // The words. From the side the nose is on the left of one side and on the right of the other.
     const w = p.side; for (const [v, dir] of [[L.left, -1], [L.right, 1]] as const) s.word(WORD, x + w.u + L.z0, v + w.v, w.high, [dir, 0], [0, 1], s.white, true);
     // (Seen from above, u runs across the car; on the picture it runs along it.)
-    if (p.bonnet.high) s.word(WORD, x + p.bonnet.u + L.z0, L.top + p.bonnet.v + L.x0, p.bonnet.high, [0, 1], [-1, 0], s.white);
-    if (p.boot.high && p.boot.side === 'top') s.word(WORD, x + p.boot.u + L.z0, L.top + p.boot.v + L.x0, p.boot.high, [0, -1], [1, 0], s.white);
-    else if (p.boot.high) s.word(WORD, x + L.rear + p.boot.u + L.x0, L.ends + p.boot.v, p.boot.high, [-1, 0], [0, 1], s.white);
+    const white = (word: Word, wx: number, wy: number, right: P2, up: P2): void => { if (word.high > 0 && !word.sheet) { s.word(WORD, wx, wy, word.high, right, up, s.white); s.word(WORD, wx, wy, word.high, right, up, s.own, true, 0.03); } };
+    white(p.bonnet, x + p.bonnet.v + L.z0, L.top + p.bonnet.u + L.x0, [0, 1], [-1, 0]);
+    white(p.boot, x + L.rear + p.boot.u + L.x0, L.ends + p.boot.v, [-1, 0], [0, 1]);
   });
+  s.word(WORD, L.wordAt[0], L.wordAt[1], L.wordHigh, [1, 0], [0, 1], s.white);
   // Numbers: white with a dark line round them, on the player's colour.
   for (let n = 0; n < 8; n++) {
     const x = (n + 0.5) * L.digit, y = L.digits + L.digit / 2;

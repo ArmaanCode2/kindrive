@@ -50,11 +50,11 @@ function sheet(m: BodyMap, x0: number, z0: number, x1: number, z1: number, over:
   return g;
 }
 
-/** A word that found no paint big enough lies on a sheet of its own, in the same place of the picture. */
-function plate(m: Maps, w: Word): THREE.BufferGeometry | null {
-  if (w.clear || w.high <= 0 || w.side !== 'top') return null;
-  const x = (wordLength(WORD) * w.high) / 2 + 0.035, z = w.high / 2 + 0.03;
-  return sheet(m.top, w.v - x, w.u - z, w.v + x, w.u + z, 0.005, () => [0, 0, 0]);
+/** A word on a sheet of its own. `boot`: read from behind, else from ahead. */
+function plate(m: Maps, w: Word, boot: boolean): THREE.BufferGeometry | null {
+  if (!w.sheet || w.high <= 0) return null;
+  const x = (wordLength(WORD) * w.high) / 2 + 0.035, z = w.high / 2 + 0.03, k = LIVERY.wordHigh / w.high, [cx, cy] = LIVERY.wordAt, way = boot ? -1 : 1;
+  return sheet(m.top, w.u - x, w.v - z, w.u + x, w.v + z, 0.005, (s, t) => [KIT.word, cx + way * (s * 2 - 1) * x * k, cy - way * (t * 2 - 1) * z * k]);
 }
 
 export function buildKit(m: Maps, p: Places): PoliceKit {
@@ -113,6 +113,6 @@ export function buildKit(m: Maps, p: Places): PoliceKit {
   // ---- the number, to be read from behind and above, where friends see each other from.
   const zN = zBar - 0.5, wn = 0.29, dn = 0.24;
   parts.push(sheet(m.top, -wn, zN - dn, wn, zN + dn, 0.007, (s, t) => [KIT.number, (1 - s) * LIVERY.digit, LIVERY.digits + t * (LIVERY.digit - 0.02)]));
-  for (const w of [p.bonnet, p.boot]) { const g = plate(m, w); if (g) parts.push(g); }
+  for (const g of [plate(m, p.bonnet, false), plate(m, p.boot, true)]) if (g) parts.push(g);
   return { mesh: join(parts), lamps, bar: new THREE.Vector3(0, y, zBar) };
 }

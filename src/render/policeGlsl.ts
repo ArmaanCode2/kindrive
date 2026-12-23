@@ -6,13 +6,13 @@
 // - The nearest light bars are lights worked out per pixel, like the headlights. With none about it is one question to a number.
 
 /** The picture, metres: one column for each car, in it both sides, the top, front and rear; under the first the numbers 1 to 8. */
-export const LIVERY = { perMetre: 100, column: 4.76, height: 7.2, /** From here on along the car, and from here across it. */ z0: 2.35, x0: 1.05, long: 4.7, wide: 2.1, tall: 1.45, left: 0, right: 1.5, top: 3, ends: 5.16, rear: 2.16, digits: 6.68, digit: 0.52, /** The picture holds distances up to this far from an edge. */ ramp: 0.02 } as const;
+export const LIVERY = { perMetre: 100, column: 4.76, height: 7.2, /** From here on along the car, and from here across it. */ z0: 2.35, x0: 1.05, long: 4.7, wide: 2.1, tall: 1.45, left: 0, right: 1.5, top: 3, ends: 5.16, rear: 2.16, digits: 6.68, digit: 0.52, /** The word for places that need a sheet of their own: middle, height. */ wordAt: [6.2, 6.93], wordHigh: 0.36, /** The picture holds distances up to this far from an edge. */ ramp: 0.02 } as const;
 /** Physics has a car's middle this far above the road; wrecks are drawn from there (ghostWreck.ts). */
 const LOW = 0.57;
 /** Light bars worked out per pixel: the nearest. */
 export const BEACONS = 4;
-/** Codes in `axle.x` of what is mounted on a police car (policeKit.ts): 1 to 6 a lamp, by its group; then plain in the car's own colour; the number of the car. */
-export const KIT = { own: 7, number: 8 } as const;
+/** Codes in `axle.x` of what is mounted on a police car (policeKit.ts): 1 to 6 a lamp, by its group; then plain in the car's own colour; the number of the car; a word. The last two say in y and z where in the picture. */
+export const KIT = { own: 7, number: 8, word: 9 } as const;
 
 const f = (x: number, digits = 4): string => x.toFixed(digits);
 const times = (line: (i: number) => string): string => Array.from({ length: BEACONS }, (_, i) => line(i)).join('\n\t');
@@ -35,11 +35,12 @@ export const POLICE_VERTEX = /* glsl */`
 	#ifdef USE_INSTANCING_COLOR
 	float kdBadge = floor( instanceColor.r / 128.0 ) - 1.0;
 	if ( kdBadge > - 0.5 ) {
-		if ( axle.x > 7.5 ) vKdPolice = vec4( axle.y + ${f(LIVERY.digit)} * floor( kdBadge / 6.0 ), axle.z, 0.0, 5.0 );
+		if ( axle.x > 7.5 ) vKdPolice = vec4( axle.y + ( axle.x < 8.5 ? ${f(LIVERY.digit)} * floor( kdBadge / 6.0 ) : 0.0 ), axle.z, 0.0, 5.0 );
 		else if ( axle.x > 0.5 && axle.x < 6.5 ) {
 			float kdBits = floor( ( axle.x < 3.5 ? instanceColor.g : instanceColor.b ) * 0.5 ), kdWhich = mod( axle.x - 1.0, 3.0 );
 			vKdPolice = vec4( vColor.rgb * ( 26.0 / 7.0 * mod( floor( kdBits / ( kdWhich < 0.5 ? 1.0 : kdWhich < 1.5 ? 8.0 : 64.0 ) ), 8.0 ) ), - 1.0 );
 		} else if ( axle.x < 0.5 && surface.w > 0.5 ) vKdPolice = vec4( position.x, position.y + ${f(LOW)} * mod( floor( kdBadge / 3.0 ), 2.0 ), position.z, 1.0 + mod( kdBadge, 3.0 ) );
+		if ( vKdPolice.w > 0.5 && vKdPolice.w < 4.5 && normal.x * position.x < - 0.3 * abs( position.x ) ) vKdPolice.xyz = vec3( 0.0, 0.0, 2.3 ); // (the inside of the sheet metal, seen through the glass: dark)
 	}
 	#endif
 	#endif
@@ -54,7 +55,7 @@ export const POLICE_COLOR = /* glsl */`
 		vec3 kdOn = vKdPolice.xyz, kdFaces = abs( cross( kdPoliceX, kdPoliceY ) );
 		vec2 kdSpot = kdOn.xy, kdStepX = kdPoliceX.xy, kdStepY = kdPoliceY.xy;
 		if ( vKdPolice.w < 4.5 ) {
-			if ( kdFaces.y > 0.9 * max( kdFaces.x, kdFaces.z ) ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.x + ${f(LIVERY.x0 + LIVERY.top)} ); kdStepX = kdPoliceX.zx; kdStepY = kdPoliceY.zx; }
+			if ( kdFaces.y > 1.15 * max( kdFaces.x, kdFaces.z ) ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.x + ${f(LIVERY.x0 + LIVERY.top)} ); kdStepX = kdPoliceX.zx; kdStepY = kdPoliceY.zx; }
 			else if ( kdFaces.x > 0.8 * kdFaces.z ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.y + ( kdOn.x > 0.0 ? ${f(LIVERY.left)} : ${f(LIVERY.right)} ) ); kdStepX = kdPoliceX.zy; kdStepY = kdPoliceY.zy; }
 			else kdSpot = vec2( kdOn.x + ( kdOn.z > 0.0 ? ${f(LIVERY.x0)} : ${f(LIVERY.x0 + LIVERY.rear)} ), kdOn.y + ${f(LIVERY.ends)} );
 			kdSpot.x += ${f(LIVERY.column)} * floor( vKdPolice.w - 0.5 );

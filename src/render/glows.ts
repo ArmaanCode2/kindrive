@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { WORLD } from './worldShading';
 
 const MAX_GLOWS = 1100;
-const MAX_POOLS = 160;
+const MAX_POOLS = 190;
 const GLOW_FLOATS = 10;
 const POOL_FLOATS = 16;
 

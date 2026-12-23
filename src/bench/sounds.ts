@@ -24,8 +24,10 @@ const engineBox = el('section'), rpm = slider('Revs', 8400, 900, engineBox), gas
 
 el('h2', 'Road and weather');
 const world = el('section'), speed = slider('Speed, km/h', 270, 0, world), slide = slider('Tyres slide', 1, 0, world), wet = slider('Wet road', 1, 0, world), rain = slider('Rain', 1, 0, world), rub = slider('Scrape along the rail', 1, 0, world), strip = slider('Grooves beside the lane', 1, 0, world), calm = slider('Slipstream', 1, 0, world);
-const passBy = el('button', 'A car comes towards you', el('p', '', world)), friendBy = el('button', 'A friend passes', passBy.parentElement!);
-let passing = 9, friend = 9;
+const passBy = el('button', 'A car comes towards you', el('p', '', world)), friendBy = el('button', 'A friend passes', passBy.parentElement!), policeBy = el('button', 'A police car passes', passBy.parentElement!), siren = check('Our own siren', false, passBy.parentElement!);
+let passing = 9, friend = 9, police = 99;
+policeBy.addEventListener('click', () => { police = 0; sound.wantSirens(); }); siren.addEventListener('change', () => sound.wantSirens());
+el('button', 'whoop', passBy.parentElement!).addEventListener('click', () => { sound.wantSirens(); sound.play('whoop'); });
 passBy.addEventListener('click', () => { passing = 0; }); friendBy.addEventListener('click', () => { friend = 0; });
 
 el('h2', 'Single sounds');
@@ -51,6 +53,8 @@ function step(now: number): void {
   f.wet = Number(wet.value); f.rain = Number(rain.value); f.scrape = Number(rub.value); f.grooves = Number(strip.value); f.draft = Number(calm.value); f.x = f.y = f.z = 0; f.rightX = -1; f.rightZ = 0; f.vx = 0; f.vz = f.speed;
   if ((passing += dt) < 4) { const c = f.traffic[0]; c.on = true; c.id = 1; c.x = 3.5; c.y = 0; c.z = 70 - 45 * passing; c.vx = 0; c.vz = f.speed - 45; c.heavy = false; }
   if ((friend += dt) < 6) { const c = f.friends[0]; c.on = true; c.id = 1; c.x = -3.5; c.y = 0; c.z = 45 - 18 * friend; c.vx = 0; c.vz = f.speed - 18; c.car = 'sports'; c.rpm = 6200; c.gas = 0.9; c.slide = 0; }
+  if ((police += dt) < 16) { const c = f.sirens[0]; c.on = true; c.id = 1; c.x = -3.5; c.y = 1; c.z = -170 + 26 * police; c.vx = 0; c.vz = f.speed + 26; c.heavy = false; }
+  if (siren.checked) { const c = f.sirens[1]; c.on = true; c.id = 0; c.x = c.y = c.z = 0; c.vx = 0; c.vz = f.speed; c.heavy = true; }
   sound.update(dt);
   requestAnimationFrame(step);
 }

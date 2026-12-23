@@ -112,7 +112,7 @@ float kdBeamAir( vec3 r, float t ) {
 vec3 kdAirLight( vec3 r, float t ) {
 	float lamps = ${Array.from({ length: LIT_POSTS }, (_, i) => `kdLampAir( kdPosts[ ${i} ], r, t )`).join(' + ')};
 	vec3 sum = kdLampColor * lamps + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * 0.16 * kdBeamAir( r, t ) );
-	if ( kdBeacons > 0.0 ) sum += kdBeaconAir( r, t ) * 0.16;
+	if ( kdBeacons > 0.0 ) sum += kdBeaconAir( r, t ) * 0.07;
 	return kdAirLit * sum;
 }
 `;

@@ -4,6 +4,7 @@
 // A frame allocates nothing: every loop and its controls are made once.
 import { CARS, type CarId } from '../vehicle/cars';
 import { bandGains, doppler, engineGain, farGain, loopRate, sliderGain, strikeDistance, thunderDelay } from './mix';
+import { OWN_SIREN, sirenGain, SIRENS_AT_MOST, sirenTone, yelping, type SirenSound } from './siren';
 import { BANDS, RATE, SOUNDS, type Sound, type SoundName } from './synth';
 import type { SoundJob, SoundMade } from './worker';
 
@@ -11,6 +12,8 @@ import type { SoundJob, SoundMade } from './worker';
 const UI_SOUNDS = 8;
 /** Friends' engines and other cars heard at once: the nearest. */
 export const NEAR_FRIENDS = 3, NEAR_TRAFFIC = 4;
+/** Police sirens heard at once. */
+export const NEAR_SIRENS = 3;
 
 /** Somebody else's car: where, how it moves, and its engine. */
 export interface HeardCar { on: boolean; id: number; x: number; y: number; z: number; vx: number; vz: number; car: CarId; rpm: number; gas: number; slide: number; heavy: boolean }
@@ -40,17 +43,20 @@ export class SoundFrame {
   hazardLit = false; hazards = false;
   readonly friends: readonly HeardCar[] = Array.from({ length: NEAR_FRIENDS }, heardCar);
   readonly traffic: readonly HeardCar[] = Array.from({ length: NEAR_TRAFFIC }, heardCar);
-  private readonly far = { friends: new Float32Array(NEAR_FRIENDS), traffic: new Float32Array(NEAR_TRAFFIC) };
+  /** Police cars with their siren on; `heavy`: the one we sit in. */
+  readonly sirens: readonly HeardCar[] = Array.from({ length: NEAR_SIRENS }, heardCar);
+  private readonly far = { friends: new Float32Array(NEAR_FRIENDS), traffic: new Float32Array(NEAR_TRAFFIC), sirens: new Float32Array(NEAR_SIRENS) };
 
   begin(): void {
     this.quiet = true; this.cover = 0; this.inside = this.engine = this.airborne = this.hazards = this.hazardLit = false;
     this.speed = this.slide = this.scrape = this.gas = this.grooves = this.draft = this.scrub = this.gust = 0;
     for (const c of this.friends) c.on = false;
     for (const c of this.traffic) c.on = false;
+    for (const c of this.sirens) c.on = false;
   }
 
   /** A place in the list for a car `far` metres away: a free one, or that of the farthest if it is farther. Null: not needed. */
-  take(list: 'friends' | 'traffic', id: number, far: number): HeardCar | null {
+  take(list: 'friends' | 'traffic' | 'sirens', id: number, far: number): HeardCar | null {
     const cars = this[list], distances = this.far[list]; let at = -1, most = far;
     for (let i = 0; i < cars.length; i++) { if (!cars[i].on) { at = i; break; } if (distances[i] > most) { most = distances[i]; at = i; } }
     if (at < 0) return null;
@@ -64,7 +70,7 @@ export class SoundFrame {
  * Which car each voice plays: it keeps the one it has while that is in the list, and a voice whose car has gone takes one
  * nobody plays. `ids`: what each voice has (-1: nothing); `order`: afterwards the place in the list for each voice, or -1.
  */
-export function assignVoices(cars: readonly HeardCar[], ids: Int32Array, order: Int8Array): void {
+export function assignVoices(cars: readonly Pick<HeardCar, 'on' | 'id'>[], ids: Int32Array, order: Int8Array): void {
   for (let v = 0; v < ids.length; v++) {
     order[v] = -1;
     if (ids[v] >= 0) for (let i = 0; i < cars.length; i++) if (cars[i].on && cars[i].id === ids[v]) order[v] = i;
@@ -175,6 +181,23 @@ class EngineVoice {
   silent(): void { for (let i = 0; i < BANDS; i++) { this.gas[i].volume(0); this.off[i]?.volume(0); } }
 }
 
+/** One siren: its two sounds, of which one is heard, and the air between it and us. */
+class SirenVoice {
+  readonly wail: Loop; readonly yelp: Loop;
+  private readonly air: Dial;
+  constructor(ctx: BaseAudioContext, to: AudioNode) {
+    const air = ctx.createBiquadFilter(); air.type = 'lowpass'; air.frequency.value = 6000; air.Q.value = 0.5; air.connect(to);
+    this.air = new Dial(ctx, air.frequency, 0.1, 40);
+    this.wail = new Loop(ctx, air, true, 0.05); this.yelp = new Loop(ctx, air, true, 0.05);
+  }
+  set(k: number, quick: boolean, pitch: number, side: number, metres: number, fresh: boolean): void {
+    this.air.to(sirenTone(metres));
+    this.wail.volume(quick ? 0 : k, fresh); this.wail.pitch(pitch); this.wail.pan(side);
+    this.yelp.volume(quick ? k : 0, fresh); this.yelp.pitch(pitch); this.yelp.pan(side);
+  }
+  silent(): void { this.wail.volume(0); this.yelp.volume(0); }
+}
+
 /** The walls of a tunnel throw everything back: first after this long, s, then again and again, each time by this share of it, duller than it was. */
 const ECHO = { after: 0.083, again: 0.52, dull: 1900, loud: 0.5 } as const;
 
@@ -185,7 +208,7 @@ type WorldLoop = (typeof WORLD_LOOPS)[number];
 /** Everything between the loops and the loudspeaker. Made once there is a sound card to play on. */
 class Mixer {
   readonly engine: GainNode; readonly effects: GainNode; readonly ui: GainNode;
-  readonly own: EngineVoice; readonly friends: EngineVoice[]; readonly friendSqueal: Loop; readonly traffic: Loop[];
+  readonly own: EngineVoice; readonly friends: EngineVoice[]; readonly friendSqueal: Loop; readonly traffic: Loop[]; readonly sirens: SirenVoice[];
   readonly loops = {} as Record<WorldLoop, Loop>;
   readonly master: Dial; readonly engineVolume: Dial; readonly effectsVolume: Dial; readonly uiVolume: Dial;
   /** The world as a whole (off in the menu and in a pause), and how much the car's body keeps out. */
@@ -220,6 +243,7 @@ class Mixer {
     this.friends = Array.from({ length: NEAR_FRIENDS }, () => new EngineVoice(ctx, this.engine, false, true));
     this.traffic = Array.from({ length: NEAR_TRAFFIC }, () => new Loop(ctx, this.effects, true, 0.05));
     this.friendSqueal = new Loop(ctx, this.effects, true);
+    this.sirens = Array.from({ length: NEAR_SIRENS }, () => new SirenVoice(ctx, this.effects));
     for (const name of WORLD_LOOPS) this.loops[name] = new Loop(ctx, name === 'roof' ? roof : this.effects);
   }
   readonly roofVolume: Dial;
@@ -229,6 +253,7 @@ class Mixer {
     this.own.silent();
     for (const f of this.friends) f.silent();
     for (const t of this.traffic) t.volume(0);
+    for (const s of this.sirens) s.silent();
     for (const name of WORLD_LOOPS) this.loops[name].volume(0);
     this.friendSqueal.volume(0);
   }
@@ -243,7 +268,7 @@ export class SoundSystem {
   private mixer: Mixer | null = null;
   private worker: Worker | null = null;
   private broken = false;
-  private readonly sounds = new Map<SoundName, AudioBuffer>();
+  private readonly sounds = new Map<SoundName | SirenSound, AudioBuffer>();
   private readonly engines = new Map<CarId, EngineSounds>();
   private readonly asked = new Set<CarId>();
   private volumes: Volumes = { master: 1, engine: 0.8, effects: 0.8, ui: 0.6 };
@@ -251,6 +276,8 @@ export class SoundSystem {
   private readonly cracks: { s: AudioBufferSourceNode; at: number }[] = [];
   private readonly friendGas = new Float32Array(NEAR_FRIENDS); private readonly friendPops = new Float32Array(NEAR_FRIENDS);
   private readonly trafficIds = new Int32Array(NEAR_TRAFFIC).fill(-1); private readonly trafficOrder = new Int8Array(NEAR_TRAFFIC);
+  private readonly sirenIds = new Int32Array(NEAR_SIRENS).fill(-1); private readonly sirenOrder = new Int8Array(NEAR_SIRENS); private readonly sirenLoud = new Float32Array(NEAR_SIRENS);
+  private sirensAsked = false; private sirenClock = 0; private ownSiren = 0;
   private readonly friendIds = new Int32Array(NEAR_FRIENDS).fill(-1); private readonly friendOrder = new Int8Array(NEAR_FRIENDS);
 
   /** `workers`: how the sounds are made beside the page; tests hand in their own. */
@@ -319,6 +346,12 @@ export class SoundSystem {
     this.asked.add(car); this.ask({ engine: car });
   }
 
+  /** There will be police: their sirens are made now, beside the page. */
+  wantSirens(): void {
+    if (!this.worker || this.sirensAsked) return;
+    this.sirensAsked = true; this.ask({ sirens: true });
+  }
+
   private ask(job: SoundJob): void { this.worker?.postMessage(job); }
   private setHidden(hidden: boolean): void {
     if (!this.ctx) return;
@@ -331,6 +364,7 @@ export class SoundSystem {
     if ('name' in made) {
       this.sounds.set(made.name, buffer);
       if (made.name === 'passing') for (const t of m.traffic) t.play(buffer);
+      else if (made.name === 'wail' || made.name === 'yelp') for (const s of m.sirens) s[made.name].play(buffer);
       else if (made.name in m.loops) { m.loops[made.name as WorldLoop].play(buffer); if (made.name === 'squeal') m.friendSqueal.play(buffer); }
       return;
     }
@@ -343,12 +377,12 @@ export class SoundSystem {
   // ---------------------------------------------------------------- what happens once
 
   /** Play a sound now, or `after` seconds. `gain` 0..1, `side` -1..1. Silent until there is sound. */
-  play(name: SoundName, bus: Bus = 'effects', gain = 1, side = 0, after = 0, rate = 1): void {
+  play(name: SoundName | SirenSound, bus: Bus = 'effects', gain = 1, side = 0, after = 0, rate = 1): void {
     if (this.broken || !Number.isFinite(gain + side + after + rate)) return;
     try { this.once(name, bus, gain, side, after, rate); } catch { this.giveUp(); }
   }
   /** A crack in our own exhaust in `after` seconds, taken back when the gas comes on again before that. */
-  private crack(name: SoundName, gain: number, after: number, rate: number): void {
+  private crack(name: SoundName | SirenSound, gain: number, after: number, rate: number): void {
     const s = this.once(name, 'engine', gain, 0, after, rate);
     if (s) this.cracks.push({ s, at: this.ctx!.currentTime + after });
   }
@@ -357,7 +391,7 @@ export class SoundSystem {
     for (const c of this.cracks) if (c.at > now) c.s.stop();
     this.cracks.length = 0;
   }
-  private once(name: SoundName, bus: Bus, gain: number, side: number, after: number, rate: number): AudioBufferSourceNode | null {
+  private once(name: SoundName | SirenSound, bus: Bus, gain: number, side: number, after: number, rate: number): AudioBufferSourceNode | null {
     const ctx = this.ctx, m = this.mixer, buffer = this.sounds.get(name);
     if (!ctx || !m || !buffer || ctx.state !== 'running' || gain <= 0.003) return null;
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buffer; s.playbackRate.value = rate; g.gain.value = gain;
@@ -378,7 +412,8 @@ export class SoundSystem {
   hit(dv: number): void { this.play(Math.random() < 0.5 ? 'thud1' : 'thud2', 'effects', 0.4 + 0.5 * Math.min(1, Math.max(0, dv - 4) / 5), 0, 0, 0.9 + 0.2 * Math.random()); }
   /** A car crashed, `distance` metres from the listener. */
   crash(distance: number, side = 0): void { this.play(Math.random() < 0.5 ? 'crash1' : 'crash2', 'effects', farGain(distance, 8, 45), side, distance / 343, 0.94 + 0.12 * Math.random()); }
-  horn(distance: number, side = 0): void { this.play('horn', 'effects', 0.5 * farGain(distance), side); }
+  /** `police`: a police car's horn is a short whoop. */
+  horn(distance: number, side = 0, police = false): void { if (police && this.sounds.has('whoop')) this.play('whoop', 'effects', 0.5 * farGain(distance, 8, 45), side, 0, 0.97 + 0.06 * Math.random()); else this.play('horn', 'effects', 0.5 * farGain(distance), side); }
 
   // ---------------------------------------------------------------- every picture
 
@@ -434,6 +469,8 @@ export class SoundSystem {
       this.play(near ? (odd ? 'near1' : 'near2') : odd ? 'far1' : 'far2', 'effects', f.storm * (near ? 1 : 0.85 - far / 6500), (f.strike - 0.5) * 0.8, thunderDelay(far), 0.92 + 0.16 * f.strike);
     }
 
+    this.sirens(m, f, dt);
+
     // ---- others
     let loudest = 0, squealSide = 0;
     assignVoices(f.friends, this.friendIds, this.friendOrder);
@@ -461,6 +498,29 @@ export class SoundSystem {
       const d = Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z), own = Math.min(1, Math.hypot(c.vx, c.vz) / 24);
       if (this.trafficIds[i] !== c.id) { this.trafficIds[i] = c.id; fresh = true; }
       t.volume(own * (c.heavy ? 0.95 : 0.6) * farGain(d, 2.5, 5), fresh); t.pan(this.sideOf(c.x, c.z)); t.pitch(doppler(this.parting(c, d)) * (c.heavy ? 0.72 : 1));
+    }
+  }
+
+  /** The sirens near by. Together they stay under the rest of the game, however many come. */
+  private sirens(m: Mixer, f: SoundFrame, dt: number): void {
+    this.sirenClock += dt;
+    assignVoices(f.sirens, this.sirenIds, this.sirenOrder);
+    let all = 0, own = false;
+    for (let i = 0; i < NEAR_SIRENS; i++) {
+      const at = this.sirenOrder[i]; if (at < 0) continue;
+      const c = f.sirens[at]; if (c.heavy) own = true;
+      const loud = this.sirenLoud[i] = c.heavy ? (f.inside ? OWN_SIREN.inside : OWN_SIREN.outside) * (1 - (1 - OWN_SIREN.later) * Math.min(1, Math.max(0, this.ownSiren - OWN_SIREN.after) / 4)) : sirenGain(Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z));
+      all += loud * loud;
+    }
+    this.ownSiren = own ? this.ownSiren + dt : 0;
+    const share = Math.min(1, SIRENS_AT_MOST / Math.max(0.001, Math.sqrt(all)));
+    for (let i = 0; i < NEAR_SIRENS; i++) {
+      const v = m.sirens[i], at = this.sirenOrder[i];
+      if (at < 0) { v.silent(); this.sirenIds[i] = -1; continue; }
+      const c = f.sirens[at], d = c.heavy ? 0 : Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z), fresh = this.sirenIds[i] !== c.id;
+      this.sirenIds[i] = c.id;
+      // (Each a little higher or lower than the next: two alike would melt into one.)
+      v.set(this.sirenLoud[i] * share, yelping(this.sirenClock, c.id), (c.heavy ? 1 : doppler(this.parting(c, d))) * (0.985 + 0.0045 * c.id), c.heavy ? 0 : this.sideOf(c.x, c.z), d, fresh);
     }
   }
 
