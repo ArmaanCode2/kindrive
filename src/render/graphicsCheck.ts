@@ -6,7 +6,7 @@ import type { TierName } from './quality';
 
 export const CHECK_KEY = 'kindrive.graphicsCheck';
 /** Raise this when a picture costs clearly more or less than before: everybody is measured again. */
-const VERSION = 2;
+const VERSION = 3;
 const KEEP_MS = 7 * 24 * 3600 * 1000;
 const TIERS: readonly string[] = ['low', 'mid', 'high'];
 

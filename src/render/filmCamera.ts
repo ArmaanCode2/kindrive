@@ -203,7 +203,7 @@ export const TRACKSIDE = {
   beforeGate: 24, pastGate: 60,
 } as const;
 /** Heights over the road, m, in turn. Lower than the first the rail hides half the car. */
-const HEIGHTS = [1.1, 2.4, 1.5, 3, 1.9] as const, GATE_HEIGHT = 1.6;
+const HEIGHTS = [1.7, 2.6, 2, 3.2, 2.3] as const, GATE_HEIGHT = 1.8;
 /** From this far outside the paved edge on trees may stand in the way, m. */
 const TREES = 4.2;
 /** How high the picture is at the car, m (a car is 1.4 m high and 4.5 m long). */

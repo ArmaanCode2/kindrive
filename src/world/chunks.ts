@@ -4,7 +4,7 @@
 // separately by the simulation (ColliderStreamer), so rendering and physics stay independent.
 import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/physics';
-import { CONE, CROWN, LUMP, PALM_TOP, PlantShadows } from '../render/plantShadows';
+import { CONE, CROWN, LUMP, MAPPED, PALM_TOP, PlantShadows, shadowEnd } from '../render/plantShadows';
 import { DECOR_LAYER } from '../render/scene';
 import { sendPart } from '../render/uploads';
 import { CHUNK, CLOSED, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
@@ -75,11 +75,14 @@ export class ChunkManager {
   private readonly plantSize: { wide: number; high: number }[];
   private readonly plantSlope = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 2);
   private readonly plantOut = new Float32Array(MAX_CHUNKS * MAX_PLANTS);
+  /** The way from each plant to the road along x and z, and how far that way its shadow may lie. */
+  private readonly plantEnd = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 3);
   private readonly plant = newPlant();
   private near = true;
   private shadows = false;
   private eyeZ = 0;
   private chosenAt = Number.NaN;
+  private shadedAt = Number.NaN;
   private readonly counts: number[];
   private readonly plantAt = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 16);
   private readonly plantColor = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 3);
@@ -235,7 +238,7 @@ export class ChunkManager {
     this.back = back;
     this.lastZ = playerWorldZ;
     this.eyeZ = eyeZ;
-    if (!(Math.abs(eyeZ - this.chosenAt) < CHOOSE_EVERY)) this.plantsChanged = true;
+    if (!(Math.abs(eyeZ - this.chosenAt) < CHOOSE_EVERY && Math.abs(playerWorldZ - this.shadedAt) < CHOOSE_EVERY)) this.plantsChanged = true;
     const here = Math.floor(playerWorldZ / CHUNK.length);
     const first = back ? Math.floor((playerWorldZ - this.ahead) / CHUNK.length) : here - 2;
     const last = back ? here + 2 : Math.floor((playerWorldZ + this.ahead) / CHUNK.length);
@@ -352,10 +355,12 @@ export class ChunkManager {
     if (!this.plantsChanged) return;
     this.plantsChanged = false;
     this.chosenAt = this.eyeZ;
+    this.shadedAt = this.lastZ;
+    const car = this.physics.localZ(this.lastZ); // the sun's shadow map lies round the car, wherever the camera is
     const n = this.counts, eye = this.physics.localZ(this.eyeZ), first = this.firstLevel, from = this.plantAt, tint = this.plantColor, ahead = this.back ? NEAR.behind : NEAR.ahead, behind = this.back ? NEAR.ahead : NEAR.behind;
     n.fill(0);
     for (const im of this.shade) im.count = 0;
-    const sheets = this.plantShadows, slope = this.plantSlope;
+    const sheets = this.plantShadows, slope = this.plantSlope, end = this.plantEnd;
     sheets.begin();
     for (let i = 0; i < this.plantKind.length; i++) {
       const kind = this.plantKind[i];
@@ -365,8 +370,10 @@ export class ChunkManager {
       const m = first[kind] + level, mesh = this.plants[m], at = mesh.instanceMatrix.array, color = mesh.instanceColor!.array, k = n[m]++;
       for (let j = 0; j < 16; j++) at[k * 16 + j] = from[i * 16 + j];
       for (let j = 0; j < 3; j++) color[k * 3 + j] = tint[i * 3 + j];
-      if (this.near && SHADOWS[kind] !== NONE) { const size = this.plantSize[kind], o = i * 16, w = Math.hypot(from[o], from[o + 2]); sheets.add(from[o + 12], from[o + 13], from[o + 14], size.wide * w, size.high * from[o + 5], slope[i * 2], slope[i * 2 + 1], SHADOWS[kind]); }
-      if (this.shadows && out < 26 && dz > -48 && dz < 66) for (const im of this.shade) if (im.userData.kind === kind && im.count < SHADE) { const a = im.instanceMatrix.array, c = im.count++; for (let j = 0; j < 16; j++) a[c * 16 + j] = from[i * 16 + j]; }
+      let mapped = 0;
+      const by = from[i * 16 + 14] - car;
+      if (this.shadows && out < 26 && by > -48 && by < 66) for (const im of this.shade) if (im.userData.kind === kind && im.count < SHADE) { const a = im.instanceMatrix.array, c = im.count++; for (let j = 0; j < 16; j++) a[c * 16 + j] = from[i * 16 + j]; mapped = MAPPED; }
+      if (this.near && SHADOWS[kind] !== NONE) { const size = this.plantSize[kind], o = i * 16, w = Math.hypot(from[o], from[o + 2]); sheets.add(from[o + 12], from[o + 13], from[o + 14], size.wide * w, size.high * from[o + 5], slope[i * 2], slope[i * 2 + 1], SHADOWS[kind] + mapped, end[i * 3], end[i * 3 + 1], end[i * 3 + 2]); }
     }
     for (let m = 0; m < this.plants.length; m++) {
       const mesh = this.plants[m];
@@ -443,7 +450,10 @@ export class ChunkManager {
       this.plantOut[at] = p.out;
       if (!grass) {
         const across = (this.plantSlope[at * 2] = (terrainHeight(this.road, p.z, p.offset + 1.5) - terrainHeight(this.road, p.z, p.offset - 1.5)) / 3);
-        this.plantSlope[at * 2 + 1] = (terrainHeight(this.road, p.z + 1.5, p.offset) - terrainHeight(this.road, p.z - 1.5, p.offset)) / 3 - across * this.road.lateralSlope(p.z);
+        const bend = this.road.lateralSlope(p.z), way = p.offset > 0 ? -1 : 1;
+        this.plantSlope[at * 2 + 1] = (terrainHeight(this.road, p.z + 1.5, p.offset) - terrainHeight(this.road, p.z - 1.5, p.offset)) / 3 - across * bend;
+        this.plantEnd[at * 3] = way; this.plantEnd[at * 3 + 1] = -way * bend;
+        this.plantEnd[at * 3 + 2] = shadowEnd(this.p.y - this.road.elevation(p.z), across * way, p.out);
       }
     }
     this.plantsChanged = true;

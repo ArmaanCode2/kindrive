@@ -126,7 +126,7 @@ Open the settings (gear button, **Graphics**). **Auto** checks your graphics car
 | Quality | For | Frame rate | What it draws |
 |---|---|---|---|
 | Low | Laptops without a graphics card | 30 fps at 720 lines | Weather, lights and wet roads in a simple form, no shadows |
-| Mid | Most PCs | 60 fps at up to 1080 lines | Shadows, glow, smooth edges, lights mirrored in wet roads |
+| Mid | Most PCs | 60 fps at up to 1080 lines | Shadows, glow, shafts of sunlight, lamps that light up fog and rain, smooth edges, lights mirrored in wet roads |
 | High | A PC with a graphics card | 60 fps, or your screen's rate, at up to 1440 lines | Everything: cars and trees mirrored in wet roads, the farthest view, the most rain and trees |
 
 You can also change the level with F4 while driving, and the choice is remembered. Reflections, glow, smooth edges, shadows, the amount of rain and the view distance have their own switches. The game also lowers its resolution by itself before it gets slow.
