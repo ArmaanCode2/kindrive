@@ -265,7 +265,8 @@ The cars are made from these models, changed for the game: size, proportions, ma
 
 | Model | By | Licence |
 |---|---|---|
-| [Car Concept](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept) (sports car) | Eric Chadwick, © 2024 Darmstadt Graphics Group GmbH, after "Concept Car 004" by Unity Fan | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Afsona - Modern Electric Vehicle - Hyper Car](https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1) (sports car: body and rims) | gbarzu | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| [Fictional supercar - V12 Goblin](https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786) (sports car: door mirrors) | ollitei | CC BY 4.0 |
 | [Concept Car 002](https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581) (sedan) | Unity Fan | CC BY 4.0 |
 | [Concept Car 040](https://sketchfab.com/3d-models/9363e93183274ea1bad403ea6fe3ee79) (hatchback) | Unity Fan | CC BY 4.0 |
 | [Car Seat Complete V1](https://sketchfab.com/3d-models/a1c78603995e4aa7b858bbceb4e0f3a1) | MBanzhoff | CC BY 4.0 |

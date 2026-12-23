@@ -78,8 +78,8 @@ export function playerCar(id: CarId, wanted = 1): PlayerCarMesh {
   return c;
 }
 
-/** The wheel of a player's car, its outside toward +X, and how it stands: its middle this much higher and further out than physics has it. */
-export const playerWheel = (id: CarId, level = 1): THREE.BufferGeometry => heroWheel(id, level);
+/** The wheel of a player's car, its outside toward +X (`fast`: as seen at speed), and how it stands: its middle this much higher and further out than physics has it. */
+export const playerWheel = (id: CarId, level = 1, fast = false): THREE.BufferGeometry => heroWheel(id, level, fast);
 export const wheelPlace = (id: CarId): { up: number; out: number } => ({ up: HERO_WHEEL[id].radius - PLAYER_SIZE.wheelRadius, out: HERO_WHEEL[id].x - PLAYER_SIZE.track });
 
 /** Concatenate non-indexed geometries that all have position, normal and color. */

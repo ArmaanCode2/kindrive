@@ -20,6 +20,8 @@ export const PLAYER_RED = 0xc8302c;
 const WHITE = new THREE.Color(1, 1, 1), ONE = new THREE.Vector3(1, 1, 1);
 /** No part of a car is further than this from its middle, metres. */
 const REACH = 3;
+/** From this speed on (m/s; back again below the second) a wheel is seen as a blur, not spoke by spoke: at 60 pictures a second those would seem to stand or to turn backward. */
+const BLUR_FROM = 16, BLUR_UNTIL = 13;
 const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
 
 /**
@@ -70,6 +72,9 @@ export class PlayerCarView {
   /** Level of detail of the quality tier (0: High), and the one drawn now: further away it is one less. */
   private detail = 1;
   private drawn = 1;
+  /** The wheels turn too fast to see spokes. */
+  private fast = false;
+  private lastSpin = 0;
 
   /**
    * `fadedMaterial` (optional) is swapped in by setFaded(true); without it the car is never faded.
@@ -88,7 +93,8 @@ export class PlayerCarView {
     this.body.castShadow = shadows;
     this.root.add(this.body);
     this.wheels = new THREE.InstancedMesh(playerWheel(this.car, this.drawn), material, 4);
-    // Instances with a colour like the body: the same shader. White is a wheel as it is.
+    // Instances with a colour like the body: the same shader. White is a wheel as it is; the green of it says how far the
+    // wheel has turned, so that its caliper can stay behind (worldShading.ts, STILL).
     for (let i = 0; i < 4; i++) this.wheels.setColorAt(i, WHITE);
     this.wheels.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.wheels.boundingSphere = new THREE.Sphere(new THREE.Vector3(), REACH);
@@ -114,8 +120,14 @@ export class PlayerCarView {
       this.wheelRot.copy(this.steerQ).multiply(this.spinQ);
       if (i % 2 === 1) this.wheelRot.multiply(this.turned); // the right ones: outside out
       this.wheels.setMatrixAt(i, this.wheelAt.compose(this.wheelPos, this.wheelRot, ONE));
+      this.wheels.instanceColor!.setY(i, i % 2 === 1 ? s.spin + Math.PI : -s.spin);
     }
     this.wheels.instanceMatrix.needsUpdate = true;
+    this.wheels.instanceColor!.needsUpdate = true;
+    // (Wheels that are braked to a stop slide without turning.)
+    const spin = wheels[0].spin, fast = vel.lengthSq() > (this.fast ? BLUR_UNTIL * BLUR_UNTIL : BLUR_FROM * BLUR_FROM) && (dt <= 0 ? this.fast : Math.abs(spin - this.lastSpin) > 0.02);
+    this.lastSpin = spin;
+    if (fast !== this.fast) { this.fast = fast; this.wheels.geometry = playerWheel(this.car, this.drawn, fast); }
   }
 
   /** Another player's car: pose from its tracker, wheels made up from steering and speed. */
@@ -155,7 +167,8 @@ export class PlayerCarView {
   /** The meshes are shared: nothing to dispose of. */
   private dress(): void {
     this.body.geometry = playerCar(this.car, this.drawn).body;
-    this.wheels.geometry = playerWheel(this.car, this.drawn);
+    this.wheels.geometry = playerWheel(this.car, this.drawn, this.fast);
+    playerWheel(this.car, this.drawn, !this.fast); // made now, not in the middle of a drive
   }
 
   get carId(): CarId {

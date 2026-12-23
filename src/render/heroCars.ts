@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { SEAT_HIP_POINTS } from '../game/body';
 import { HERO_CARS, HERO_SEAT, HERO_STEERING, HERO_WHEELS, type PackedPart } from './models/heroData';
 import type { HERO_FINE } from './models/heroFine';
+import { blurredRim, tyre, well } from './tyres';
 
 /** The physics body's origin above the road (simulation.ts BODY_ORIGIN_HEIGHT; not imported: that would pull physics into every picture test). */
 const BODY_ORIGIN_HEIGHT = 0.57;
@@ -21,7 +22,7 @@ const LOOKS: readonly Look[] = [
   { color: 0xffffff, surface: [1, 0, 0, 1], metal: 0.62, rough: 0.5 }, // paint
   dull(0x1b1e22, 0.9, 0.5, 0.35), dull(0x0c0d0f, 0.1), dull(0x050607, 0.95, 0, 0.2), dull(0xc4c9d0, 0, 1, 0.1), dull(0x0a0e13, 1, 0, 0.1), dull(0x262b30, 1, 0, 0.1),
   { color: 0xdfe5ea, surface: [0.9, 1, 0, 0], metal: 0.6, rough: 0.2 }, { color: 0x6e0a08, surface: [0.95, 0, 0.3, 0], metal: 0, rough: 0.2 },
-  dull(0x0d0d0e, 0.06, 0, 0.85), dull(0xa9aeb6, 0.35, 0.9, 0.28), dull(0x24272c, 0.5, 0.5, 0.35), dull(0x85898f, 0, 0.9, 0.45), dull(0x9c120d, 0.7), dull(0x17181b, 0.12, 0, 0.6), dull(0x5e1410, 0.12, 0, 0.6), dull(0xb8620a, 0.95), dull(0xd9d8d0, 0.3), dull(0x111113, 0, 0, 0.95), dull(0x0a0e13, 1, 0, 0.1),
+  dull(0x28282a, 0.5, 0, 0.72), dull(0xb4b9c1, 0.35, 0.9, 0.24), dull(0x2c3036, 0.5, 0.7, 0.32), dull(0x85898f, 0, 0.9, 0.45), dull(0x9c120d, 0.7), dull(0x17181b, 0.12, 0, 0.6), dull(0x5e1410, 0.12, 0, 0.6), dull(0xb8620a, 0.95), dull(0xd9d8d0, 0.3), dull(0x313133, 0.3, 0, 0.9), dull(0x0a0e13, 1, 0, 0.1),
   { color: 0xd8180e, surface: [0.6, 0, 1, 0], metal: 0, rough: 0.2 }, // a line of light in a tail lamp
 ];
 /** The coloured leather of each car. */
@@ -118,18 +119,29 @@ function once<T>(key: string, make: () => T): T {
 }
 
 /** What the wheels of each car measure, as drawn: bigger than physics thinks, standing on the road all the same. */
-export const HERO_WHEEL: Record<HeroId, { radius: number; width: number; x: number }> = {
-  sports: { radius: 0.372, width: 0.27, x: 0.82 }, sedan: { radius: 0.42, width: 0.25, x: 0.822 }, hatchback: { radius: 0.39, width: 0.25, x: 0.8 },
+/** `rim`: its radius as a share of the tyre's (bakeHeroes.mjs says it). */
+export const HERO_WHEEL: Record<HeroId, { radius: number; width: number; x: number; rim: number }> = {
+  sports: { radius: 0.375, width: 0.29, x: 0.822, rim: 0.785 }, sedan: { radius: 0.42, width: 0.25, x: 0.822, rim: 0.81 }, hatchback: { radius: 0.39, width: 0.25, x: 0.8, rim: 0.78 },
 };
 
-/** One wheel around its middle, its outside toward +X. */
-export function heroWheel(id: HeroId, wanted: number): THREE.BufferGeometry {
+/** How bright a material is, 0..1. */
+const bright = (mat: number): number => { const c = new THREE.Color(LOOKS[mat].color); return Math.min(1, Math.max(c.r, c.g, c.b) * 1.9); };
+
+/** The rim as the eye sees it when it turns quickly: rings of more or less metal. */
+function fastRim(id: HeroId, level: number): THREE.BufferGeometry {
+  const { raw, share } = blurredRim(unpack(packed(id, 'wheel', Math.max(1, level))), HERO_WHEEL[id].rim, level, bright), g = geometry(raw), c = g.getAttribute('color'), f = g.getAttribute('finish'), ring = c.count / (share.length - 1);
+  for (let i = 0; i < c.count; i++) { const k = Math.floor(i / ring), s = 0.06 + 0.9 * share[k + (i % 2)]; c.setXYZ(i, c.getX(i) * s, c.getY(i) * s, c.getZ(i) * s); f.setY(i, 0.5); }
+  return g;
+}
+
+/** One wheel around its middle, its outside toward +X. `fast`: as seen at speed. What does not turn with it (the caliper) has `axle` z -1. */
+export function heroWheel(id: HeroId, wanted: number, fast = false): THREE.BufferGeometry {
   const level = drawable(wanted);
-  return once(`wheel ${id} ${level}`, () => {
-    const w = HERO_WHEEL[id], g = geometry(unpack(packed(id, 'wheel', level)));
-    g.applyMatrix4(new THREE.Matrix4().makeScale(w.width / 0.6, w.radius, w.radius));
-    g.computeBoundingSphere();
-    return g;
+  return once(`wheel ${id} ${level} ${fast}`, () => {
+    const w = HERO_WHEEL[id], raw = unpack(packed(id, 'wheel', level)), rim = fast && level < 2 ? fastRim(id, level) : geometry(raw);
+    rim.applyMatrix4(new THREE.Matrix4().makeScale(w.width / 0.6, w.radius, w.radius));
+    if (!(fast && level < 2)) { const a = rim.getAttribute('axle'); for (let i = 0; i < a.count; i++) if (raw.m[i] === MAT.caliper) a.setZ(i, -1); }
+    return join([rim, geometry(tyre(w, level, fast)), ...(level < 3 ? [geometry(well(w, level))] : [])]);
   });
 }
 
@@ -293,7 +305,7 @@ export function heroWhole(id: HeroId, level: number, size?: { length: number; wi
       if (size) g.applyMatrix4(new THREE.Matrix4().makeScale(1, size.height, size.height));
       if (s < 0) g.rotateY(Math.PI);
       g.translate(s * w.x * kx, r, z);
-      if (turning) { const a = g.getAttribute('axle'); for (let i = 0; i < a.count; i++) a.setXYZ(i, r, z, 1 / r); }
+      { const a = g.getAttribute('axle'); for (let i = 0; i < a.count; i++) if (turning && a.getZ(i) >= 0) a.setXYZ(i, r, z, 1 / r); else a.setXYZ(i, 0, 0, 0); }
       parts.push(g);
     }
     return join(parts);
@@ -304,7 +316,7 @@ export function heroWhole(id: HeroId, level: number, size?: { length: number; wi
 export function heroWreck(id: HeroId): THREE.BufferGeometry {
   return once(`wreck ${id}`, () => {
     const h = heroBody(id, 1), w = HERO_WHEEL[id], parts = [h.body.clone(), h.windows.clone()];
-    for (const z of [1.36, -1.36]) for (const s of [1, -1]) { const g = heroWheel(id, 1).clone(); if (s < 0) g.rotateY(Math.PI); parts.push(g.translate(s * w.x, w.radius, z)); }
+    for (const z of [1.36, -1.36]) for (const s of [1, -1]) { const g = heroWheel(id, 1).clone(); (g.getAttribute('axle').array as Float32Array).fill(0); if (s < 0) g.rotateY(Math.PI); parts.push(g.translate(s * w.x, w.radius, z)); }
     return join(parts);
   });
 }

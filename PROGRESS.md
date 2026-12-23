@@ -1,6 +1,14 @@
 # Progress: improvements after the big upgrade
 
 ## Status
+**Now (asked 2026-12-23): real tyres, refined car shadows, a new sports car from the best parts of popular free models.** On `main`, NOT live, no deploy approval.
+| Step | State |
+|---|---|
+| 1. New sports car: body, glass, rims of "Afsona" (gbarzu), mirrors of "V12 Goblin" (ollitei), slats and plate our own. `bakeHeroes.mjs <folder> <meshoptimizer> sports,wheels` makes only these | done |
+| 2. Wheels: tyres and rim wells made in code (`src/render/tyres.ts`), brakes stand still, rims blur from 16 m/s | done |
+| 3. Shadows: dark at the tyres in the shape of each car, lamps at night, softer sun shadows; tail lights close up | next |
+| 4. Full run in the cloud, report | open |
+
 Resuming? Read this block first.
 - Updated: 2026-12-23. Asked for: look at the whole game with fresh eyes and build what helps players most ("go all out"). Not Phase 8, and no deploy approval is left
 - Done and live: every run has a road of its own; the car on show in menu and lobby, friends' cars behind it; panels like road signs with the National Park letters (OFL); R works on the results; points for close passes and the best solo drive; first download 2.25 MB instead of 3.65, after an update 0.17 instead of 2.1; loading screen with progress and a way out; graphics check kept for a week and never in the middle of a run; fewer draws per car, no unseen shadows; a word for phones

@@ -12,7 +12,7 @@ function local(n) {
   return [(1 - 2 * (y * y + z * z)) * a, 2 * (x * y + z * w) * a, 2 * (x * z - y * w) * a, 0, 2 * (x * y - z * w) * b, (1 - 2 * (x * x + z * z)) * b, 2 * (y * z + x * w) * b, 0, 2 * (x * z + y * w) * c, 2 * (y * z - x * w) * c, (1 - 2 * (x * x + y * y)) * c, 0, p, q, r, 1];
 }
 
-/** [{ node, material, p: Float32Array (x y z), n: Float32Array, i: Uint32Array, c: colours or null }] */
+/** [{ node, path (names of the nodes above it), material, p: Float32Array (x y z), n: Float32Array, i: Uint32Array, c: colours or null }] */
 export function readGlb(file) {
   const buf = readFileSync(file), jsonLength = buf.readUInt32LE(12), j = JSON.parse(buf.subarray(20, 20 + jsonLength).toString('utf8'));
   const bin = buf.subarray(20 + jsonLength + 8), at = bin.byteOffset;
@@ -23,7 +23,7 @@ export function readGlb(file) {
     return out;
   };
   const parts = [];
-  const walk = (index, parent) => {
+  const walk = (index, parent, path = '') => {
     const n = j.nodes[index], m = times(parent, local(n));
     for (const q of n.mesh === undefined ? [] : j.meshes[n.mesh].primitives) {
       const p = Float32Array.from(read(q.attributes.POSITION)), nor = q.attributes.NORMAL === undefined ? new Float32Array(p.length) : Float32Array.from(read(q.attributes.NORMAL));
@@ -37,9 +37,9 @@ export function readGlb(file) {
       if (flip) for (let i = 0; i < idx.length; i += 3) { const t = idx[i]; idx[i] = idx[i + 1]; idx[i + 1] = t; }
       let c = null; // vertex colours as r g b a, 0..1
       if (q.attributes.COLOR_0 !== undefined) { const a = j.accessors[q.attributes.COLOR_0], raw = read(q.attributes.COLOR_0), k = SIZE[a.type], top = a.componentType === 5126 ? 1 : a.componentType === 5121 ? 255 : 65535; c = Float32Array.from({ length: a.count * 4 }, (_, i) => (i % 4 < k ? raw[(i >> 2) * k + (i % 4)] / top : 1)); }
-      parts.push({ node: n.name ?? '', material: j.materials?.[q.material]?.name ?? '', p, n: nor, i: idx, c });
+      parts.push({ node: n.name ?? '', path, material: j.materials?.[q.material]?.name ?? '', p, n: nor, i: idx, c });
     }
-    for (const c of n.children ?? []) walk(c, m);
+    for (const c of n.children ?? []) walk(c, m, `${path}/${n.name ?? ''}`);
   };
   for (const r of j.scenes[j.scene ?? 0].nodes) walk(r, [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   return parts;

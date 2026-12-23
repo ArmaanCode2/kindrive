@@ -355,7 +355,8 @@ export function gearPath(teeth = 8, outer = 10.5, inner = 7.6, cx = 12, cy = 12)
 export const CREDITS: readonly (string | { text: string; href: string })[] = [
   'Cars made from ', { text: 'Concept Car 002', href: 'https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581' }, ' and ',
   { text: '040', href: 'https://sketchfab.com/3d-models/9363e93183274ea1bad403ea6fe3ee79' }, ' by Unity Fan, ',
-  { text: 'Car Concept', href: 'https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept' }, ' by Eric Chadwick, \u00a9 2024 Darmstadt Graphics Group, after Unity Fan, ',
+  { text: 'Afsona Hyper Car', href: 'https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1' }, ' by gbarzu, ',
+  { text: 'V12 Goblin', href: 'https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786' }, ' by ollitei, ',
   { text: 'Car Seat', href: 'https://sketchfab.com/3d-models/a1c78603995e4aa7b858bbceb4e0f3a1' }, ' by MBanzhoff and ',
   { text: 'Steering Wheel', href: 'https://sketchfab.com/3d-models/ea72d397b4f840dca46c14adb5399a3f' }, ' by bhaskar.baachi, all ',
   { text: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/' }, ' and changed for this game. Letters: ',

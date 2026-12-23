@@ -176,8 +176,10 @@ varying vec2 vKdPane;
 #ifdef KD_SWAY
 uniform float kdTime, kdRain;
 #endif
+#if defined( KD_SPIN ) || defined( KD_STILL )
+attribute vec3 axle; // y, z, 1 / radius; 0: not a wheel; -1: on a wheel, but standing still
+#endif
 #ifdef KD_SPIN
-attribute vec3 axle; // y, z, 1 / radius; 0: not a wheel
 uniform float kdOriginZ;
 #endif
 `;
@@ -421,10 +423,10 @@ const FRAGMENT_LIGHT = /* glsl */`
 			outgoingLight *= 1.0 - 0.72 * kdMetal;
 			outgoingLight += kdBase * ( kdMetal * mix( 0.45, 1.0, kdOpen ) ) * ( kdAround( kdR, kdRough ) * 1.5 + kdLampSeen * ( 1.0 - kdRough ) + kdSun * ( kdDisc * ( 0.16 + 0.5 * ( 1.0 - kdRough ) ) * pow( kdSpec, mix( 180.0, 7.0, kdRough ) ) ) );
 		}
-		// The lacquer itself: a sharp mirror, weak from above and strong at a flat angle.
-		float kdShare = ( 0.045 + 0.7 * pow( 1.0 - kdFacing, 5.0 ) ) * kdCoat * mix( 0.25, 1.0, kdOpen );
-		outgoingLight = mix( outgoingLight, kdAround( kdR, 0.0 ) + kdLampSeen, min( kdShare, 0.6 ) );
-		outgoingLight += kdSun * ( kdDisc * kdCoat * kdOpen * ( 0.9 * pow( kdSpec, 900.0 ) + 0.1 * pow( kdSpec, 90.0 ) ) );
+		// The lacquer itself: a sharp mirror, weak from above and strong at a flat angle. Rubber and plastic have a dull one.
+		float kdShare = ( 0.045 + 0.7 * pow( 1.0 - kdFacing, 5.0 ) ) * kdCoat * mix( 0.25, 1.0, kdOpen ), kdDull = kdMetal > 0.0 ? 0.0 : kdRough;
+		outgoingLight = mix( outgoingLight, kdAround( kdR, kdDull ) + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, 0.6 ) );
+		outgoingLight += kdSun * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
 		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
 		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 1.7, 0.09, 0.05 ) * ( vKdSurface.z * max( kdCarLights, 0.34 ) );
 		#ifdef KD_GLASS
@@ -503,6 +505,14 @@ const SPIN_NORMAL = /* glsl */`
 		objectNormal.yz = vec2( kdC * objectNormal.y - kdS * objectNormal.z, kdS * objectNormal.y + kdC * objectNormal.z );
 	}
 	#endif
+	// The wheel of a player's car turns as a whole; what does not turn goes back by as much (playerCarView.ts).
+	#if defined( KD_STILL ) && defined( USE_INSTANCING_COLOR )
+	float kdC = 1.0, kdS = 0.0;
+	if ( axle.z < 0.0 ) {
+		kdC = cos( instanceColor.g ); kdS = sin( instanceColor.g );
+		objectNormal.yz = vec2( kdC * objectNormal.y - kdS * objectNormal.z, kdS * objectNormal.y + kdC * objectNormal.z );
+	}
+	#endif
 `;
 const SPIN_POSITION = /* glsl */`
 	#ifdef KD_SPIN
@@ -510,6 +520,9 @@ const SPIN_POSITION = /* glsl */`
 		vec2 kdRim = transformed.yz - axle.xy;
 		transformed.yz = axle.xy + vec2( kdC * kdRim.x - kdS * kdRim.y, kdS * kdRim.x + kdC * kdRim.y );
 	}
+	#endif
+	#if defined( KD_STILL ) && defined( USE_INSTANCING_COLOR )
+	if ( axle.z < 0.0 ) transformed.yz = vec2( kdC * transformed.y - kdS * transformed.z, kdS * transformed.y + kdC * transformed.z );
 	#endif
 `;
 
@@ -534,6 +547,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
   else if (kind === 'prop' || kind === 'plant' || kind === 'leaf' || kind === 'town') defines.KD_PROP = '';
   else defines[`KD_${kind.toUpperCase()}`] = '';
   if (kind === 'traffic') defines.KD_SPIN = '';
+  if (kind === 'paint' || kind === 'faded') defines.KD_STILL = '';
   if (kind === 'faded') defines.KD_FADE = '';
   if (kind === 'glass' || kind === 'screen') defines.KD_GLASS = '';
   if (kind === 'screen') defines.KD_SCREEN = '';

@@ -109,7 +109,7 @@ describe('settings dialog model', () => {
 describe('credits', () => {
   it('name every maker whose car model the game uses, with the licence and that it was changed', () => {
     const text = CREDITS.map((c) => (typeof c === 'string' ? c : c.text)).join('');
-    for (const name of ['Unity Fan', 'Eric Chadwick', 'Darmstadt Graphics Group', 'MBanzhoff', 'bhaskar.baachi', 'CC BY 4.0', 'changed for this game']) expect(text).toContain(name);
+    for (const name of ['Unity Fan', 'gbarzu', 'ollitei', 'MBanzhoff', 'bhaskar.baachi', 'CC BY 4.0', 'changed for this game']) expect(text).toContain(name);
     for (const c of CREDITS) if (typeof c !== 'string') expect(c.href).toMatch(/^https:\/\/(sketchfab\.com|github\.com\/(KhronosGroup|benhoepner)|creativecommons\.org|openfontlicense\.org)(\/|$)/);
   });
 });

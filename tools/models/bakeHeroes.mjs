@@ -5,11 +5,12 @@
 // For every car: fitted to the size and the axles physics uses, every surface sorted into one of the materials the
 // paint shader knows (heroCars.ts), simplified to several levels of detail, and shaded: how much sky each point sees,
 // counted from 72 directions. Then the wheels, a seat and the steering wheel, for all cars.
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { readGlb } from './glb.mjs';
 
-const [dir, meshopt] = process.argv.slice(2);
+const [dir, meshopt, only] = process.argv.slice(2); // only: names of cars to make anew, the others stay as they are in the files
+const wanted = (name) => !only || only.split(',').includes(name);
 const { MeshoptSimplifier: M } = await import(pathToFileURL(meshopt).href);
 await M.ready;
 
@@ -23,28 +24,37 @@ const nearWheel = (c, x) => Math.abs(c[0]) > x && Math.min(Math.abs(c[2] - AXLE)
 /** What each part is made of; `null`: left out. `c`: middle of the triangle in the game's place and size, `n`: its normal. */
 const CARS = {
   sports: {
-    rear({ piece, both, text, detail }) {
-      piece(0.78, -0.78, 0.6, 0.69, MAT.black, 0.005, 44, 4); // a dark band with a line of light, below the makers' own lamps
-      piece(0.75, -0.75, 0.652, 0.664, MAT.led, 0.009, 44, 1); both(0.75, 0.52, 0.618, 0.63, MAT.led, 0.009, 8, 1);
-      text('KINDRIVE', 0, 0.54, 0.01, MAT.chrome, 0.008); text('KIN 303', 0, 0.331, 0.0115, MAT.trim, 0.016);
-      if (detail < 2) both(0.735, 0.725, 0.36, 0.6, MAT.trim, 0.003, 1, 8);
+    // The body of one supercar with what another does better: door mirrors, and louvres over the engine.
+    rear({ piece, both, text, plate, detail }) {
+      plate(0.7, 'KIN 303', true); text('KINDRIVE', 0, 0.845, 0.0095, MAT.chrome, 0.012);
+      void piece; void both; void detail;
     },
-    file: '004k', shell: (q, c) => /BodyPillars|BodyRoofPanel/.test(q.node) && c[1] > 0.93 && Math.abs(c[0]) < 0.84 && c[2] > -1.5, width: 1.94, bodyHalf: 1.112, roof: 1.235, axles: [-1.314, 1.4855], ends: [-1.94, 2.417],
-    of(q, c) {
-      const m = q.material, o = q.node;
-      if (/^Interior(Seats|Steering|Pedal|Pillar|Dash|Floormats)/.test(o) || /Wheel(Front|Rear)|Axles|Engine/.test(o) || /Tire|Rim|Brake$|Disc/.test(m)) return null;
-      if (/WindshieldWipers$/.test(o)) return MAT.black;
-      if (m === 'Glass') return o === 'BodyWindshield' ? MAT.screen : MAT.glass;
-      if (/^Paint 1/.test(m)) return MAT.paint;
-      if (/^Paint 2/.test(m)) return MAT.accent;
-      if (m === 'Headlight') return MAT.head;
-      if (m === 'Brakelight') return MAT.tail;
-      if (m === 'Signallight') return MAT.amber;
-      if (m === 'Mirror') return MAT.chrome;
-      if (m === 'License') return MAT.plate;
-      if (/^Interior 3/.test(m)) return MAT.colour;
-      if (/^Interior (1|2)|Floormat|Panel Sides/.test(m)) return MAT.leather;
-      return MAT.trim;
+    // `from`: the box (in metres of that car) the pieces lie in; `to`: where they go.
+    extra: {
+      file: '0a20e49a', at: ([x, y, z]) => [x * 37.3 - 3.81, y * 37.3 + 13.2, -z * 37.3], parts: [
+        { from: [[0.7, 0.66, 0.5], [0.95, 0.82, 0.75]], mat: MAT.black, both: true, to: ([x, y, z]) => [(x - 0.75) * 1.35 + 0.8, (y - 0.67) * 1.35 + 0.845, (z - 0.65) * 1.35 + 0.62] },
+      ],
+    },
+    /** Over the engine: slats, and a lid under the gaps round its cover. `top(x, z)`: the body's highest point there. */
+    deck({ top, sheet }) {
+      sheet(12, 30, (u, v) => { const z = -0.55 - 1.38 * v, x = (u * 2 - 1) * (0.5 - 0.3 * v); return [x, top(x, z) - 0.03, z]; }, MAT.black);
+      for (let k = 0; k < 6; k++) {
+        const z = -0.98 - 0.135 * k, half = 0.262 - 0.024 * k, up = (x) => 0.03 * Math.sqrt(Math.max(0, 1 - (x / half) ** 4)), at = (x, back) => top(x, z - back) + 0.004;
+        sheet(10, 1, (u, v) => { const x = (u * 2 - 1) * half, back = 0.1 * v; return [x, at(x, back) + up(x) * v, z - back]; }, MAT.trim); // up toward the back
+        sheet(10, 1, (u, v) => { const x = (u * 2 - 1) * half; return [x, at(x, 0.1) + up(x) * (1 - v) - 0.004 * v, z - 0.1 - 0.004 * v]; }, MAT.trim); // and down behind
+      }
+    },
+    file: '9fa46080', inside: true, shell: (q, c) => /MainBody_10/.test(q.path) && /Roof/.test(q.material) && c[1] > 0.72 && c[2] > -1.35, width: 1.94, bodyHalf: 0.991, roof: 1.23, top: 1.047, axles: [-1.493, 1.313], ends: [-2.346, 2.371],
+    of(q, c, n) {
+      const m = q.material, o = q.path;
+      if (/Interior|_chairs|Cube0|Torus0|DoorInside|UZBFlag|Logo|Name.001|Tire|Rims|RimP|RimB|Brake|Camera|TopSensorCap|ChargeCapLight|HeadlightsGlass|WindscreenWashers/.test(o + ' ' + m)) return null;
+      if (m === 'WindowsGlass') return /HeadlightsWhite/.test(o) || c[2] < -0.75 ? MAT.black : n[2] > 0.13 && Math.abs(n[0]) < 0.8 && c[2] > 0.3 ? MAT.screen : MAT.glass;
+      if (m === 'HeadlightsWhite') return Math.abs(c[0]) < 0.1 ? MAT.trim : MAT.head;
+      if (/^RearLight[13s]/.test(m)) return MAT.led;
+      if (m === 'RearLight5') return MAT.tail;
+      if (m === 'CarBodyDarkBlue') return MAT.paint;
+      if (m === 'BlackMetallic') return MAT.accent;
+      return m === 'BlackTemperedGlassRoof' || m === 'BluLineLight' ? MAT.black : MAT.trim;
     },
   },
   sedan: {
@@ -138,12 +148,12 @@ function compact(m) {
 const DIRS = Array.from({ length: 72 }, (_, i) => { const y = 1 - (i + 0.5) / 72 * 1.35, r = Math.sqrt(1 - y * y), a = i * 2.399963; return [r * Math.cos(a), y, r * Math.sin(a)]; });
 const RES = 420;
 /** How much of the sky each point of `m` sees past the triangles of `blockers` (0..1), as if lit evenly. */
-function openness(m, blockers) {
+function openness(m, blockers, dirs = DIRS) {
   const seen = new Float64Array(m.mat.length), whole = new Float64Array(m.mat.length);
   let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
   for (const b of [...blockers, m]) for (let i = 0; i < b.p.length; i++) { lo[i % 3] = Math.min(lo[i % 3], b.p[i]); hi[i % 3] = Math.max(hi[i % 3], b.p[i]); }
   const mid = lo.map((x, k) => (x + hi[k]) / 2), radius = Math.hypot(...hi.map((x, k) => (x - lo[k]) / 2)), px = RES / (2 * radius);
-  for (const d of DIRS) {
+  for (const d of dirs) {
     const up = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
     let u = [up[1] * d[2] - up[2] * d[1], up[2] * d[0] - up[0] * d[2], up[0] * d[1] - up[1] * d[0]]; const l = Math.hypot(...u); u = u.map((x) => x / l);
     const v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
@@ -159,7 +169,7 @@ function openness(m, blockers) {
         const z = A[2] + w1 * (B[2] - A[2]) + w2 * (C[2] - A[2]); if (z > depth[y * RES + x]) depth[y * RES + x] = z;
       }
     }
-    const weight = d[1] < 0.05 ? 0.35 : 1; // what comes off the road is darker
+    const weight = dirs === DIRS && d[1] < 0.05 ? 0.35 : 1; // what comes off the road is darker
     for (let k = 0; k < m.mat.length; k++) {
       const c = m.n[k * 3] * d[0] + m.n[k * 3 + 1] * d[1] + m.n[k * 3 + 2] * d[2]; if (c <= 0) continue;
       const q = flat(m.p, k * 3), x = Math.min(RES - 1, Math.max(0, Math.floor(q[0]))), y = Math.min(RES - 1, Math.max(0, Math.floor(q[1])));
@@ -193,6 +203,19 @@ function triangles(parts, place, of) {
   }
   return out;
 }
+/** Files whose surfaces look the wrong way (drawn from both sides there): every part turned so that most of it faces away from the middle of the car. */
+function outward(parts) {
+  for (const q of parts) {
+    let sum = 0;
+    for (let t = 0; t < q.i.length; t += 3) {
+      const v = [0, 1, 2].map((k) => { const o = q.i[t + k] * 3; return [q.p[o], q.p[o + 1], q.p[o + 2]]; }), a = v[1].map((x, k) => x - v[0][k]), b = v[2].map((x, k) => x - v[0][k]), area = Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
+      const c = [0, 1, 2].map((k) => (v[0][k] + v[1][k] + v[2][k]) / 3), from = [c[0], c[1] - 0.5, c[2] - Math.min(1.2, Math.max(-1.2, c[2]))], o = q.i[t] * 3;
+      sum += area * (q.n[o] * from[0] + q.n[o + 1] * from[1] + q.n[o + 2] * from[2]);
+    }
+    if (sum < 0) for (let i = 0; i < q.n.length; i++) q.n[i] = -q.n[i];
+  }
+  return parts;
+}
 const boxOf = (tris) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const t of tris) for (const q of t.v) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); } return { lo, hi }; };
 
 // ---- what the makers left out at the back: lamps, bumper, number plate, boot line. Each piece lies on the body as it is in that level of detail.
@@ -211,7 +234,7 @@ function rearMap(m) {
 }
 const FONT = { K: '10001100101010011000101001001010001', I: '01110001000010000100001000010001110', N: '10001110011010110011100011000110001', D: '11110100011000110001100011000111110', R: '11110100011000111110101001001010001', V: '10001100011000110001010100101000100', E: '11111100001000011110100001000011111', 0: '01110100011001110101110011000101110', 1: '00100011000010000100001000010001110', 2: '01110100010000100110010001000011111', 3: '01110100010000100110000011000101110' };
 function rearKit(level, detail, kit) {
-  const at = rearMap(level), add = { p: [], n: [], mat: [], ao: [], i: [] };
+  let at = rearMap(level); const add = { p: [], n: [], mat: [], ao: [], i: [] };
   /** A piece from x0 (left, +) to x1, between two heights that may change along x; mirrored to the other side if asked. */
   const piece = (x0, x1, low, high, mat, lift, nx, ny, ao = 1) => {
     const base = add.mat.length, lo = typeof low === 'function' ? low : () => low, hi = typeof high === 'function' ? high : () => high, cols = Math.max(1, Math.round(nx / [1, 1.6, 3.2][detail])), rows = Math.max(1, Math.round(ny / [1, 1.5, 3][detail]));
@@ -224,44 +247,103 @@ function rearKit(level, detail, kit) {
   };
   const both = (x0, x1, ...rest) => { piece(x0, x1, ...rest); const [low, high, ...more] = rest, flip = (f) => (typeof f === 'function' ? (x) => f(-x) : f); piece(-x1, -x0, flip(low), flip(high), ...more); };
   const text = (word, x, y, size, mat, lift) => { if (detail > 1) return; size /= 1.6; const wide = [...word].reduce((s, c) => s + (c === ' ' ? 4 : c === 'I' ? 4 : 6), -1) * size; let cx = x + wide / 2; for (const c of word) { if (c === ' ') { cx -= 4 * size; continue; } const from = c === 'I' ? 1 : 0, to = c === 'I' ? 4 : 5, on = (r, k) => k >= from && k < to && FONT[c][r * 5 + k] === '1'; for (let r = 0; r < 7; r++) for (let k = from; k < to; k++) { if (!on(r, k) || on(r, k - 1)) continue; let e = k + 1; while (on(r, e)) e++; piece(cx - (k - from) * size, cx - (e - from) * size, y + (2.5 - r) * size * 1.25, y + (3.52 - r) * size * 1.25, mat, lift, 1, 1); } cx -= (to - from + 1) * size; } };
-  const plate = (y, word) => { const off = detail > 1 ? 0.022 : 0; /* a coarse body would come through */ piece(0.3, -0.3, y - 0.085, y + 0.085, MAT.black, 0.004 + off, 8, 3, 0.7); piece(0.25, -0.25, y - 0.056, y + 0.056, MAT.plate, 0.008 + 1.6 * off, 6, 2); text(word, 0, y, 0.0165, MAT.trim, 0.011); };
+  const plate = (y, word, flat = false) => {
+    const curved = at; if (flat) { const z = (h) => Math.min(...[-0.28, -0.2, -0.12, -0.06, 0, 0.06, 0.12, 0.2, 0.28].map((x) => curved(x, h))), low = z(y - 0.08), high = z(y + 0.08), line = (h) => low + ((high - low) * (h - y + 0.08)) / 0.16; let out = 0; for (let h = y - 0.08; h <= y + 0.08; h += 0.01) out = Math.min(out, z(h) - line(h)); at = (_x, h) => line(h) + out; }
+    const off = detail > 1 ? 0.022 : 0; /* a coarse body would come through */ piece(0.3, -0.3, y - 0.085, y + 0.085, MAT.black, 0.004 + off, 8, 3, 0.7); piece(0.25, -0.25, y - 0.056, y + 0.056, MAT.plate, 0.008 + 1.6 * off, 6, 2); text(word, 0, y, 0.0165, MAT.trim, 0.011);  at = curved; };
   kit({ piece, both, text, plate, detail });
   const off = level.mat.length;
   return compact({ p: Float32Array.from([...level.p, ...add.p]), n: Float32Array.from([...level.n, ...add.n]), mat: [...level.mat, ...add.mat], ao: [...level.ao, ...add.ao], i: Uint32Array.from([...level.i, ...add.i.map((k) => k + off)]) });
 }
 
+/** The highest surface over (x, z), every centimetre. */
+function topMap(tris) {
+  const W = 220, L = 460, S = 100, y = new Float32Array(W * L).fill(-9);
+  for (const { v } of tris) {
+    const [A, B, C] = v.map((q) => [(q[0] + 1.1) * S, (q[2] + 2.3) * S, q[1]]), area = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]); if (Math.abs(area) < 1e-9) continue;
+    for (let j = Math.max(0, Math.floor(Math.min(A[1], B[1], C[1]))); j <= Math.min(L - 1, Math.ceil(Math.max(A[1], B[1], C[1]))); j++) for (let i = Math.max(0, Math.floor(Math.min(A[0], B[0], C[0]))); i <= Math.min(W - 1, Math.ceil(Math.max(A[0], B[0], C[0]))); i++) {
+      const w1 = ((i - A[0]) * (C[1] - A[1]) - (j - A[1]) * (C[0] - A[0])) / area, w2 = ((B[0] - A[0]) * (j - A[1]) - (B[1] - A[1]) * (i - A[0])) / area; if (w1 < -0.01 || w2 < -0.01 || w1 + w2 > 1.01) continue;
+      const h = A[2] + w1 * (B[2] - A[2]) + w2 * (C[2] - A[2]); if (h > y[j * W + i]) y[j * W + i] = h;
+    }
+  }
+  // (Smoothed over 5 cm, and across the gaps between the panels.)
+  return (x, z) => { let sum = 0, n = 0; const i = Math.round((x + 1.1) * S), j = Math.round((z + 2.3) * S); let best = -9; for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) best = Math.max(best, y[(j + b) * W + i + a] ?? -9); for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) { const h = y[(j + b) * W + i + a]; if (h > best - 0.05) { sum += h; n++; } } return n ? sum / n : 0; };
+}
+
+/** Pieces of another model: every one that hangs together and lies in the box `from`, put where `to` says. */
+function pieces({ file, at, parts: wanted }) {
+  const found = [];
+  for (const q of readGlb(`${dir}/${file}.glb`)) {
+    const v = Array.from({ length: q.p.length / 3 }, (_, i) => at([q.p[i * 3], q.p[i * 3 + 1], q.p[i * 3 + 2]])), ids = new Map(), up = [], of = v.map((c) => { const k = c.map((x) => Math.round(x * 2000)).join(); if (!ids.has(k)) { ids.set(k, up.length); up.push(up.length); } return ids.get(k); });
+    const root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, groups = new Map();
+    for (let t = 0; t < q.i.length; t += 3) { up[root(of[q.i[t + 1]])] = root(of[q.i[t]]); up[root(of[q.i[t + 2]])] = root(of[q.i[t]]); }
+    for (let t = 0; t < q.i.length; t += 3) { const r = root(of[q.i[t]]); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(t); }
+    for (const { from: [lo, hi], to, mat, both } of wanted) for (const g of groups.values()) {
+      if (!g.every((t) => [0, 1, 2].every((k) => v[q.i[t + k]].every((x, j) => x >= lo[j] && x <= hi[j])))) continue;
+      for (const t of g) {
+        const p = [0, 1, 2].map((k) => to(v[q.i[t + k]])), n = [0, 1, 2].map((k) => { const o = q.i[t + k] * 3; return [q.n[o], q.n[o + 1], -q.n[o + 2]]; }), a = p[1].map((x, k) => x - p[0][k]), b = p[2].map((x, k) => x - p[0][k]), f = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        if (n.reduce((s, m) => s + m[0] * f[0] + m[1] * f[1] + m[2] * f[2], 0) < 0) { p.reverse(); n.reverse(); }
+        found.push({ v: p, n, mat });
+        if (both) found.push({ v: p.map(([x, y, z]) => [-x, y, z]).reverse(), n: n.map(([x, y, z]) => [-x, y, z]).reverse(), mat });
+      }
+    }
+  }
+  return found;
+}
+
 const out = { cars: {}, wheels: {} }, say = (...a) => console.log(...a);
 for (const [name, c] of Object.entries(CARS)) {
-  const parts = readGlb(`${dir}/${c.file}.glb`), top = Math.max(...parts.filter((q) => !/Tire|rubber/.test(q.material)).map((q) => q.p.reduce((a, x, i) => (i % 3 === 1 ? Math.max(a, x) : a), 0)));
+  if (!wanted(name)) continue;
+  const parts = (c.inside ? outward : (x) => x)(readGlb(`${dir}/${c.file}.glb`)), top = c.top ?? Math.max(...parts.filter((q) => !/Tire|rubber/.test(q.material)).map((q) => q.p.reduce((a, x, i) => (i % 3 === 1 ? Math.max(a, x) : a), 0)));
   const from = [c.ends[0], ...c.axles, c.ends[1]], to = [-LENGTH / 2, -AXLE, AXLE, LENGTH / 2], kx = c.width / 2 / c.bodyHalf, yFrom = c.belt ? [0, c.belt[0], top] : [0, top], yTo = c.belt ? [0, c.belt[1], c.roof] : [0, c.roof];
   const all = triangles(parts, ([x, y, z]) => [[x * kx, through(y, yFrom, yTo), through(z, from, to)], [kx, slope(y, yFrom, yTo), slope(z, from, to)]], c.of);
+  if (c.deck) {
+    const top = topMap(all);
+    c.deck({ top, sheet: (nu, nv, at, m) => {
+      const p = (i, k) => at(i / nu, k / nv), n = (i, k) => { const a = p(Math.min(nu, i + 1), k), b = p(Math.max(0, i - 1), k), c = p(i, Math.min(nv, k + 1)), d = p(i, Math.max(0, k - 1)), u = a.map((x, j) => x - b[j]), v = c.map((x, j) => x - d[j]), r = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...r) || 1; return r.map((x) => x / l); };
+      for (let i = 0; i < nu; i++) for (let k = 0; k < nv; k++) for (const q of [[[i, k], [i + 1, k], [i + 1, k + 1]], [[i, k], [i + 1, k + 1], [i, k + 1]]]) all.push({ v: q.map((x) => p(...x)), n: q.map((x) => n(...x)), mat: m });
+    } });
+  }
+  if (c.extra) { const more = pieces(c.extra); say(name, 'gets', more.length, 'triangles from another car'); all.push(...more); }
   const body = weld(all.filter((t) => !isGlass(t.mat))), glass = weld(all.filter((t) => isGlass(t.mat)));
   // Pillars and roof apart, for the view from inside.
   const seen = triangles(parts, ([x, y, z]) => [[x * kx, through(y, yFrom, yTo), through(z, from, to)], [kx, slope(y, yFrom, yTo), slope(z, from, to)]], (q, p, n) => (c.shell(q, p, n) ? MAT.trim : null)), shell = simplify(weld(seen), 2200, 0.3, 0.01);
   const blocker = simplify(body, 14000);
   const levels = [24000, 9000, 2600, 480].map((n, k) => { const s = simplify(body, n, k < 2 ? 0.5 : 0.25, k < 2 ? 0.02 : 0.2); s.ao = openness(s, [blocker]); return rearKit(s, Math.min(k, 2), c.rear); });
   const panes = [2600, 1200, 420, 90].map((n) => simplify(glass, n, 0.6));
-  const lamps = {}; for (const k of ['head', 'tail']) { const b = boxOf(all.filter((t) => t.mat === MAT[k] && t.v[0][0] > 0.12)); lamps[k] = { lo: b.lo.map((x) => +x.toFixed(3)), hi: b.hi.map((x) => +x.toFixed(3)) }; }
+  const lamps = {}; for (const k of ['head', 'tail']) { const b = boxOf(all.filter((t) => (t.mat === MAT[k] || (k === 'tail' && t.mat === MAT.led)) && t.v[0][0] > 0.12)); lamps[k] = { lo: b.lo.map((x) => +x.toFixed(3)), hi: b.hi.map((x) => +x.toFixed(3)) }; }
   if (c.tail) lamps.tail = c.tail;
   out.cars[name] = { body: levels.map(pack), glass: panes.map(pack), shell: pack(shell), lamps };
   say(name, 'from', body.i.length / 3, 'triangles to', levels.map((l) => `${l.i.length / 3} (${l.mat.length} points)`).join(', '), 'glass', panes.map((l) => l.i.length / 3).join(', '), JSON.stringify(lamps));
 }
 
-// ---- wheels: each around its own middle, outside toward +X, radius 1, half its width 1.
+// ---- wheels without their tyres (tyres.ts makes those): each around its own middle, outside toward +X, 1 = radius of the tyre, half its width 0.3.
+// What turns (rim, bolts, disc) and what stands still (the caliper) are told apart by their material.
 const WHEELS = {
-  sports: { file: '004k', pick: (q) => /WheelRearL/.test(q.node) || (/Tire/.test(q.material) && inBox(q, [0.5, 0, -1.8], [1.3, 0.9, -0.8])), of: (q) => (/Tiretread/.test(q.material) ? MAT.tread : /Tire/.test(q.material) ? MAT.rubber : /Rim2/.test(q.material) ? MAT.rim : /Rim1/.test(q.material) ? MAT.darkRim : /Disc/.test(q.material) ? MAT.disc : MAT.caliper) },
-  sedan: { file: '002', side: [0.55, 1.2], z: [0.6, 1.75], pick: (q) => /rubber|metal2|chrome/.test(q.material), of: (q) => (q.material === 'rubber' ? MAT.rubber : q.material === 'chrome' ? MAT.chrome : MAT.disc) },
+  sports: { file: '9fa46080', side: [0.6, 1.1], z: [-1.9, -1.08], pick: (q) => /001_[0-6]$/.test(q.path), of: (q) => (q.material === 'Tire' ? MAT.rubber : /Rims\.?\d*_\d+$/.test(q.path) ? null /* its well: tyres.ts */ : q.material === 'TireBrake' ? MAT.disc : /Caliper/.test(q.material) ? MAT.caliper : /RimPentagon/.test(q.path) ? MAT.rim : /RimBolts/.test(q.path) ? MAT.chrome : MAT.darkRim) },
+  sedan: { file: '002', side: [0.55, 1.2], z: [0.6, 1.75], cover: 0.8 / 0.912, /* one big cover: smaller, so that some tyre is left */ pick: (q) => /rubber|metal2|chrome/.test(q.material), of: (q) => (q.material === 'rubber' ? MAT.rubber : q.material === 'chrome' ? MAT.chrome : MAT.disc) },
   hatchback: { file: '040', side: [0.5, 1.0], z: [-1.42, -0.48], pick: (q) => /rims|tireProtector|rubber|brakeCalipers|metal_1/.test(q.material), of: (q) => (/tireProtector/.test(q.material) ? MAT.tread : /rubber/.test(q.material) ? MAT.rubber : /rims/.test(q.material) ? MAT.rim : /metal_1/.test(q.material) ? MAT.disc : MAT.caliper) },
 };
-function inBox(q, lo, hi) { for (let i = 0; i < q.p.length; i++) if (q.p[i] < lo[i % 3] || q.p[i] > hi[i % 3]) return false; return true; }
+/** Triangles for the rim, the disc and the caliper at each level of detail. */
+const WHEEL_LEVELS = [[4200, 500, 600], [1400, 200, 180], [260, 50, 20], [60, 0, 0]];
+/** A wheel turns: its shading must not know an up. Evenly from all around, but not from behind it. */
+const WHEEL_DIRS = Array.from({ length: 110 }, (_, i) => { const x = 1 - (i + 0.5) / 110 * 1.25, r = Math.sqrt(1 - x * x), a = i * 2.399963; return [x, r * Math.cos(a), r * Math.sin(a)]; });
 for (const [name, w] of Object.entries(WHEELS)) {
+  if (!wanted(name) && !wanted('wheels')) continue;
   const parts = readGlb(`${dir}/${w.file}.glb`).filter(w.pick);
   let tris = triangles(parts, (p) => [p, [1, 1, 1]], (q, c) => (w.side && !(c[0] > w.side[0] && c[0] < w.side[1] && c[2] > w.z[0] && c[2] < w.z[1] && c[1] < 0.95) ? null : w.of(q)));
-  const b = boxOf(tris.filter((t) => t.mat === MAT.rubber || t.mat === MAT.tread)), mid = b.lo.map((x, k) => (x + b.hi[k]) / 2), r = (b.hi[2] - b.lo[2]) / 2, half = (b.hi[0] - b.lo[0]) / 2;
+  const tyre = (t) => t.mat === MAT.rubber || t.mat === MAT.tread, b = boxOf(tris.filter(tyre)), mid = b.lo.map((x, k) => (x + b.hi[k]) / 2), r = (b.hi[2] - b.lo[2]) / 2, half = (b.hi[0] - b.lo[0]) / 2;
   tris = tris.map((t) => ({ mat: t.mat, v: t.v.map((q) => [(q[0] - mid[0]) / half * 0.3, (q[1] - mid[1]) / r, (q[2] - mid[2]) / r]), n: t.n })).filter((t) => t.v.every((q) => Math.hypot(q[1], q[2]) < 1.05 && Math.abs(q[0]) < 0.42));
-  const m = weld(tris), block = simplify(m, 5000, 0.4), levels = [6500, 2200, 520, 90].map((n, k) => { const s = simplify(m, n, k < 2 ? 0.4 : 0.15, k < 2 ? 0.02 : 0.3); s.ao = openness(s, [block]).map((x) => 0.35 + 0.65 * x); return s; });
+  // Where the tyre sits on the rim, for tyres.ts.
+  const far = (l) => Math.max(...l.map((t) => Math.max(...t.v.map((q) => Math.hypot(q[1], q[2]))))), inner = Math.min(...tris.filter(tyre).map((t) => Math.min(...t.v.map((q) => Math.hypot(q[1], q[2])))));
+  const groups = [[], [], []]; for (const t of tris) if (!tyre(t)) groups[t.mat === MAT.caliper ? 2 : t.mat === MAT.disc && !w.cover ? 1 : 0].push(w.cover ? { ...t, v: t.v.map((q) => [q[0], q[1] * w.cover, q[2] * w.cover]) } : t);
+  const block = simplify(weld(tris), 6000, 0.4), whole = groups.map((g) => (g.length ? weld(g) : null));
+  const levels = WHEEL_LEVELS.map((counts, k) => {
+    const all = { p: [], n: [], mat: [], i: [] };
+    whole.forEach((m, g) => { if (!m || !counts[g]) return; const s = simplify(m, counts[g], k < 2 ? 0.4 : 0.15, k < 2 ? 0.02 : 0.3), off = all.mat.length; all.p.push(...s.p); all.n.push(...s.n); all.mat.push(...s.mat); all.i.push(...s.i.map((x) => x + off)); });
+    const m = { p: Float32Array.from(all.p), n: Float32Array.from(all.n), mat: all.mat, i: Uint32Array.from(all.i) }; m.ao = openness(m, [block], WHEEL_DIRS).map((x) => 0.12 + 0.88 * x); return m;
+  });
   out.wheels[name] = levels.map(pack);
-  say('wheel', name, 'from', m.i.length / 3, 'to', levels.map((l) => l.i.length / 3).join(', '));
+  say('wheel', name, 'from', groups.map((g) => g.length).join('+'), 'to', levels.map((l) => l.i.length / 3).join(', '), 'tyre inside', inner.toFixed(3), 'rim', far(groups[0]).toFixed(3), 'across', boxOf(groups[0]).lo[0].toFixed(3), boxOf(groups[0]).hi[0].toFixed(3), 'width/radius', (half / r).toFixed(3));
 }
 
 // ---- a seat: hip point at the origin, facing +Z; and the steering wheel: middle of the rim at the origin, facing the driver (-Z), 1 = its radius.
@@ -303,7 +385,15 @@ function seatColours(file) {
   say('steering wheel: rim', R.toFixed(3), 'thickness', best[0].toFixed(3), 'tilt', (best[1] * 57.3).toFixed(0), 'turning', moves.length, 'standing', stays.length, boxOf(moves), boxOf(stays));
 }
 // Level 0 of bodies, glass and wheels is most of the data and only High draws it: in a file of its own, loaded after the menu.
-const ids = Object.keys(out.cars), made = '// Made by tools/models/bakeHeroes.mjs: do not edit. Who made the models: assets-src/cars/SOURCE.md.\n', who = "Record<'hatchback' | 'sedan' | 'sports', ";
+if (only) {
+  const old = (file, name) => JSON.parse(new RegExp(`export const ${name}: [^=]*= (.*);`).exec(readFileSync(new URL(`../../src/render/models/${file}.ts`, import.meta.url), 'utf8'))[1]);
+  const cars = old('heroData', 'HERO_CARS'), wheels = old('heroData', 'HERO_WHEELS'), fine = old('heroFine', 'HERO_FINE');
+  for (const id of Object.keys(CARS)) {
+    out.cars[id] ??= { ...cars[id], body: [fine[id].body, ...cars[id].body.slice(1)], glass: [fine[id].glass, ...cars[id].glass.slice(1)] };
+    out.wheels[id] ??= [fine[id].wheel, ...wheels[id].slice(1)];
+  }
+}
+const ids = Object.keys(CARS), made = '// Made by tools/models/bakeHeroes.mjs: do not edit. Who made the models: assets-src/cars/SOURCE.md.\n', who = "Record<'hatchback' | 'sedan' | 'sports', ";
 const fine = Object.fromEntries(ids.map((id) => [id, { body: out.cars[id].body[0], glass: out.cars[id].glass[0], wheel: out.wheels[id][0] }]));
 const cars = Object.fromEntries(ids.map((id) => [id, { ...out.cars[id], body: [null, ...out.cars[id].body.slice(1)], glass: [null, ...out.cars[id].glass.slice(1)] }]));
 const wheels = Object.fromEntries(ids.map((id) => [id, [null, ...out.wheels[id].slice(1)]]));
