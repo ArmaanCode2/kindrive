@@ -3,14 +3,15 @@
 ## Status
 Resuming? Read this block first.
 - Updated: 2026-12-23. Asked for: look at the whole game with fresh eyes and build what helps players most ("go all out"). Not Phase 8, and no deploy approval is left
-- Done, on `main`, not live: every run has a road of its own; the car on show in menu and lobby, friends' cars behind it; panels like road signs with the National Park letters (OFL); R works on the results; points for close passes and the best solo drive; first download 2.25 MB instead of 3.65, after an update 0.17 instead of 2.1; loading screen with progress and a way out; graphics check kept for a week and never in the middle of a run; fewer draws per car, no unseen shadows; a word for phones
-- Next: the owner looks at it and says whether it goes live. For the picture beside room links the build needs KINDRIVE_ORIGIN (in `.env.production.local`, not in git). After going live: is the .wasm file sent compressed (`content-encoding`)?
+- Done and live: every run has a road of its own; the car on show in menu and lobby, friends' cars behind it; panels like road signs with the National Park letters (OFL); R works on the results; points for close passes and the best solo drive; first download 2.25 MB instead of 3.65, after an update 0.17 instead of 2.1; loading screen with progress and a way out; graphics check kept for a week and never in the middle of a run; fewer draws per car, no unseen shadows; a word for phones
+- Next: whatever the owner picks from the list of things not built (sound is Phase 8, only when asked). For the picture beside room links a deploy needs KINDRIVE_ORIGIN in `.env.production.local` (not in git)
 - Tools for pictures: `node temp/tools/ui.mjs <name>` (every screen of a two-player walk), `lobby.mjs <name>` (menu with each car, lobby with friends), `solo.mjs` (close passes, results, best), `paths.mjs` (join and reload in the middle, a run that ends far away), `phone.mjs`, `loading.mjs` (the built game on 8787: slow line, missing file, second visit, driver reset), `preview.mjs` (makes public/preview.jpg), `fixes.mjs` (riding along, R in the crash menu, a lost connection), `edge.mjs` (land beside 40 random roads); they need the page on 5173 and the room server on 8787
 - Last checks: in the cloud on Node 24, full run on f75bd6d: type checks, build, 2083 of 2084 tests, bots 83 checks. Two repairs after it, both checked on 84546eb: the bots' start file, and the wreck test (now on five roads instead of one; its limit is the old one)
 - Noticed, not done: on other players' screens a wreck slides 7 to 9 m too far, always forward (before this work too): WRECK_SLIDE_FRICTION in ghostWreck.ts wants a new fit
 - A review of all of it found 11 points, all fixed (the largest: riders began a run under the ground for a moment, because roads now differ)
 - Checks run in the cloud (CLAUDE.md); pictures in Brave on the owner's PC
-- Live: build fa252e8088, Cloudflare version b1d66408-f06a-409b-860a-be7c5134f50d (`npx wrangler rollback` goes back)
+- Live since 2026-12-23: build 7b398b79ce, Cloudflare version 89923750-da85-4769-ac64-3a9a54ee6909. The approval for this one deploy is used up. Checked live: version, all files (the .wasm comes compressed, first visit 2.2 MB), the link picture, every screen with two players
+- Before it: build fa252e8088, Cloudflare version b1d66408-f06a-409b-860a-be7c5134f50d (`npx wrangler rollback` goes back)
 
 ## Design decisions of these improvements
 | Topic | Decision |
