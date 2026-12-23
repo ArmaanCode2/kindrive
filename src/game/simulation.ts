@@ -12,6 +12,8 @@
 // (ejectOccupants, releaseRagdoll, setRagdollCap, setFollowedRagdoll; snapshot.ragdolls), viewers hosting
 // ragdolls without a car (hostRagdolls, stepRagdolls), and traffic claims (snapshot.newHits, applyClaim).
 //
+// Off unless the room has it on: friends' cars one can bump into (setBumps, bumpCars.ts).
+//
 // Coordinates: snapshot poses (car, wrecks, ragdolls) are physics coordinates (world minus
 // snapshot.originZ); crash reports, hit states and ejectOccupants' crash are world coordinates.
 // The bodies remember the origin they were placed at: if something else moves physics.originZ (the
@@ -23,6 +25,7 @@ import { CRASH_DETECT_GRACE_MS, RESUME_GHOST_MS, RUN_START_Z, spawnSlot, type Bo
 import { PHYSICS_DT, PhysicsWorld, type RAPIER } from '../physics/physics';
 import { RagdollPool } from '../physics/ragdoll';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
+import { BumpCars, type BumpTuning } from './bumpCars';
 import { CrashDetector } from '../vehicle/crashDetector';
 import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { CAR_DIMENSIONS, PlayerCar, type DriveControls } from '../vehicle/playerCar';
@@ -89,6 +92,8 @@ export class Simulation {
   readonly traffic: TrafficPhysics;
   readonly ragdolls: RagdollPool;
   readonly snapshot: SimSnapshot;
+  /** Friends' cars as something solid; null: one drives through them (setBumps). */
+  bumps: BumpCars | null = null;
   private readonly colliders: ColliderStreamer;
   private readonly detector = new CrashDetector();
   private readonly crashState: CrashState = { ...newBodyState(), dx: 0, dy: 0, dz: 1, runMs: 0, after: { vx: 0, vy: 0, vz: 0, wy: 0 } };
@@ -99,6 +104,8 @@ export class Simulation {
   /** The floating origin the bodies are actually placed at (physics.originZ may have been moved since). */
   private bodiesOriginZ = 0;
   private readonly ejectIds: number[] = [];
+  /** Kept while the switch is off again. */
+  private madeBumps: BumpCars | null = null;
   private readonly sd = { x: 0, y: 0, z: 0 };
   /** Chassis contact-force events feed the crash detector (ragdoll contacts never count). */
   private readonly onChassisContact = (ev: RAPIER.TempContactForceEvent, other: number): void => {
@@ -229,6 +236,17 @@ export class Simulation {
   }
 
   /**
+   * Friends' cars can be bumped into, or not (off from the start: then nothing of it exists). The caller tells
+   * `bumps.friends` who drives where, takes `bumps.notes` after each step and gives in what comes back (`bumps.hear`).
+   * Turning it on makes the bodies, once: do it between runs.
+   */
+  setBumps(on: boolean, tuning?: Readonly<BumpTuning>): void {
+    if (!on) this.bumps?.clear();
+    this.bumps = on ? this.madeBumps ??= new BumpCars(this.physics, tuning, this.road) : null;
+    this.car.setBumps(on);
+  }
+
+  /**
    * Paused (tab hidden or connection lost): the car brakes to a stop whatever the input and is a ghost
    * to traffic. After resuming it stays a ghost for RESUME_GHOST_MS of physics steps, and until no
    * traffic is near.
@@ -303,14 +321,18 @@ export class Simulation {
       this.car.shiftZ(-shift);
       this.traffic.shiftZ(-shift);
       this.ragdolls.shiftZ(-shift);
+      this.bumps?.shiftZ(-shift);
       this.colliders.rebase();
       this.bodiesOriginZ = this.physics.originZ;
       this.lastShift = shift;
       this.snapshot.pendingShift += shift;
     }
     this.ragdolls.preStep();
+    // Not a ghost, not a wreck, not held: then friends drive through us on their page, too.
+    this.bumps?.preStep(this.car, tNext * 1000, PHYSICS_DT, !this.ghost && !this.paused && !this.crashed && !this.clockFrozen);
     this.physics.step();
     this.car.postPhysics();
+    this.bumps?.postStep(tNext * 1000);
     this.traffic.postStep(this.car.chassis, this.onChassisContact);
     this.ragdolls.postStep();
     this.runTime = tNext;
@@ -457,6 +479,7 @@ export class Simulation {
       this.traffic.shiftZ(-delta);
       this.ragdolls.shiftZ(-delta);
     }
+    this.bumps?.clear();
     this.traffic.resetBubble();
     this.physics.originZ = origin;
     this.bodiesOriginZ = origin;
@@ -494,6 +517,7 @@ export class Simulation {
   restartRun(trafficSeed: number, slot: number, car: CarId = this.chosenCar, sky: Readonly<SkyChoice> = this.chosenSky): void {
     this.leaveHosting();
     this.traffic.clear();
+    this.bumps?.clear();
     this.ragdolls.releaseAll();
     this.ragdolls.followed = -1;
     this.physics.originZ = 0;
@@ -577,6 +601,7 @@ export class Simulation {
     this.car.shiftZ(dz);
     this.traffic.shiftZ(dz);
     this.ragdolls.shiftZ(dz);
+    this.bumps?.shiftZ(dz);
     this.colliders.rebase();
     this.bodiesOriginZ = this.physics.originZ;
   }
@@ -593,6 +618,7 @@ export class Simulation {
     this.hostZ = this.worldZ();
     this.car.body.setEnabled(false);
     this.traffic.releaseBodies();
+    this.bumps?.clear();
   }
 
   private leaveHosting(): void {

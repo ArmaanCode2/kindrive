@@ -105,6 +105,8 @@ export class FakeHub {
   sky: SkyChoice = { ...RANDOM_SKY };
   /** Race or cruise of the next run, what the run in `results` was, and when the race ends (null: nobody at the gate yet). */
   race: RaceChoice = { ...CRUISE };
+  /** Whether the cars can bump into each other in the next run. */
+  bumping = false;
   raced: RaceChoice | null = null;
   raceEnds: number | null = null;
   /** Results of the run that ended last (null: none, or a run is under way). */
@@ -170,6 +172,7 @@ export class FakeHub {
       build: this.build,
       sky: { ...this.sky },
       race: { ...this.race },
+      ...(this.bumping ? { bumping: true } : {}),
       ...(this.raceEnds === null ? {} : { raceEnds: this.raceEnds }),
       ...(this.p4 ? { results: this.results ? this.results.map((r) => ({ ...r })) : null } : {}),
       ...(this.p4 && this.results && this.raced ? { raced: { ...this.raced } } : {}),
@@ -197,7 +200,7 @@ export class FakeHub {
    * their standing role; drivers drive, passengers of a driver ride, everyone else spectates.
    */
   startRun(): void {
-    this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS, sky: { ...this.sky }, cars: Array.from({ length: MAX_PLAYERS }, (_, i) => this.player(i)?.car ?? null), race: { ...this.race } };
+    this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS, sky: { ...this.sky }, cars: Array.from({ length: MAX_PLAYERS }, (_, i) => this.player(i)?.car ?? null), race: { ...this.race }, ...(this.bumping ? { bumping: true } : {}) };
     this.phase = 'running';
     this.lastCar.fill(null);
     this.results = null;
@@ -297,6 +300,9 @@ export class FakeHub {
         return;
       case 'race':
         if (p.leader) { this.race = { ...msg.race }; this.broadcast(); }
+        return;
+      case 'bumping':
+        if (p.leader) { this.bumping = msg.bumping; this.broadcast(); }
         return;
       case 'finish':
         if (!this.finish(p, msg.runMs)) return;

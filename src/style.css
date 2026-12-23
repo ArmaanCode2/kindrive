@@ -725,6 +725,24 @@ body {
   display: none;
 }
 
+.bump-picker {
+  margin-bottom: 12px;
+}
+
+.bump-picker[hidden] {
+  display: none;
+}
+
+.bump-picker .race-strict {
+  margin-top: 0;
+}
+
+.bump-help {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .run-panel {
   position: fixed;
   right: 20px;

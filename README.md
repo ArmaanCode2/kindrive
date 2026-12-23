@@ -74,9 +74,18 @@ In a room the leader can switch from **Cruise** to a **Race** of 5, 10 or 20 km.
 
 - At the top you see your place, the way left and the time. The list at the side is in the order of places, with the gap to each friend.
 - Whoever starts further back has a slightly longer way. The time that counts is worked out for the race's length, so the starting place does not matter.
-- A crash still puts you out. In a **strict** race a touch of another car does as well.
+- A crash still puts you out. In a **strict** race a touch of the traffic does as well.
 - The race ends when everybody is in or out, at the latest a minute after the winner. Those who came in rank by time, the others by how far they came.
 - **Rematch** on the results gets you ready for the same race on another road.
+
+## Bumping
+
+By default friends' cars pass through each other. In the lobby the leader can tick **Bumping**, for a cruise or a race: from the next run on your cars can touch. Everybody in the lobby sees the choice, and it stays until the leader changes it.
+
+- You can push, lean on each other and scrape along side by side. A touch counts like one with the traffic: a gentle bump does nothing to your car, a hard one cracks the windshield, a very hard one ends your run. Only your own browser decides that about your car.
+- Bump into people you trust: a friend with a changed game could still ram you, though not lift your car, or push it from afar.
+- Some friends you still drive through: in the first 5 seconds of a run, while they are paused or have just come back, and when the two of you have no direct connection (yellow light in the lobby). Through the server their position comes too late to bump into.
+- In a strict race a friend's car is no traffic: touching it does not put you out. Being pushed into the traffic does.
 
 ## Cars and driving aids
 
@@ -141,7 +150,7 @@ You can also change the level with F4 while driving, and the choice is remembere
 - The first player in the room is the leader, marked with a star. In the lobby the leader can remove a player, for example a friend who sits there but never gets ready. A removed player can join again with the link. If the leader is the one who does nothing for 60 seconds while somebody else is ready, the next player becomes the leader.
 - In the lobby, a light next to every other player shows how you two are connected: green "direct", yellow "relayed" (through the room server), or red "no connection", with the delay. The first try for a direct connection can take up to 20 seconds.
 - Direct connections mean that players in a room can find out each other's internet (IP) address, as in most games and calls without a server in between. Only join rooms of people you trust. The game never shows or logs addresses.
-- Players' cars pass through each other.
+- Players' cars pass through each other, unless the leader turns on [bumping](#bumping).
 - You can ride in a friend's car instead of driving: pick a free seat in the lobby or from the run menu (Esc). You can also just watch.
 - A hard crash, into a barrier or a traffic car, throws the driver and every passenger out of the car as ragdolls. A smaller hit only cracks the windshield, and a scrape along a barrier does nothing. A crashed player is out until the next run and can ride with another driver who has a free seat, or watch.
 - A traffic car you hit becomes a wreck on every player's screen, also for someone who joins or reloads later in the run.
@@ -187,7 +196,8 @@ The scenario checks, among other things:
 - a restart only happens once the last player presses;
 - no other player's car ever jumps more than 1 m on screen beyond its own movement;
 - bots crash on purpose into the median barrier and into traffic, every bot gets the same crash and throws the same ragdolls the same way, crashed bots ride with others, and every bot gets the same results;
-- every pair of bots connects directly, and each crash reaches the others directly before the server tells of it and plays exactly once.
+- every pair of bots connects directly, and each crash reaches the others directly before the server tells of it and plays exactly once;
+- in a room of their own with bumping on, two bots drive into each other and both feel it (only with `LINKS`).
 
 Start `npm run server:dev` first. Settings come from environment variables:
 
@@ -227,6 +237,7 @@ The game closes its door a little before the limit, so that whoever is driving c
 - **Shared clock.** Each player's clock is synced to the server's clock, NTP-style, so everyone's run time matches.
 - **Direct connections.** The room server introduces the players' browsers to each other, then they connect directly with WebRTC. Two free public STUN servers (Cloudflare and Google) help them find a way through home routers. Connected directly means that players in one room can find out each other's IP address, so share a room's link only with people you trust. There is no paid relay (TURN): two players who cannot connect directly use the room server for each other, and everyone else stays direct.
 - **Other players' cars.** Each player sends their car's position 20 times a second in a 38-byte message, straight to every player they have a direct connection to. The room server gets a copy, passes it on to everyone, and judges the run by it. Several positions go to it in one message, because every message counts the same however long it is. Whichever copy arrives first counts, so players without a direct connection still see every car. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
+- **Bumping.** Every browser moves its own car only. A friend's car nearby becomes a solid body with the real weight, held where the friend's last position, speed and pedals say it is right now. When the two touch, each browser works out the push on its own car. As both know nearly the same places and speeds, the two halves fit together. If only one side felt a graze, it tells the other over the direct connection, and that car gets the small push it missed.
 - **Riding and watching.** Passengers and spectators have no controls, so they see the world slightly late, between real positions instead of predicted ones. The delay is 0.1 to 0.2 seconds on a good connection and grows up to 3 seconds on a bad one. If the car you watch stops sending for a moment, the view waits for it.
 - **Room server.** One Cloudflare Durable Object per room keeps the lobby, the ready and restart state and the timers. It uses the WebSocket Hibernation API, so an idle room uses almost no server time. The server checks every message from players: a malformed message closes that player's connection, and a player who sends too often has the extra messages dropped. One more object counts for all rooms together how much of the day's free quota is used.
 - **Crashes.** Your browser watches how fast your car's speed changes on impact. A change of 9 m/s or more within 0.1 s is a crash; 4 to 9 m/s is a hard hit. Players with a direct connection hear of it at once and see it happen. The room server checks the crash against the car's last positions, then sends it to everyone with a seed, so every player throws the same ragdolls in the same directions. If the server changes the crash or never confirms it, the version already on screen is taken back. When someone hits a traffic car, the first report to reach the server wins and everyone else turns that car into a wreck.
@@ -240,6 +251,7 @@ The game closes its door a little before the limit, so that whoever is driving c
 - Other players see a crashed car stop close to where it really stopped, not in the exact same spot: usually within about 10 m, in rare crashes 30 m or more.
 - If the room server restarts in the middle of a run, it forgets which traffic cars were already hit. Someone who joins or reloads after that sees those cars driving normally.
 - In bot tests on a bad connection, another player's car can very rarely jump just over 1 m in one frame. In one of the older test runs, passengers briefly saw their own car up to 18 m out of place. The most likely cause, a short stall in the connection, is fixed, but it was never caught in the act.
+- With bumping on, the two sides of a bump differ a little, more so the longer the delay between the two. Up to about 100 ms you hardly see it; above that, cars that brake bumper to bumper can press into each other for a moment.
 - Some networks, often mobile ones, do not allow direct connections. Such a pair of players sees each other through the room server (yellow light). From some Indian internet providers, Cloudflare's free plan routes the server through Europe, so these two see each other's cars about a second late, faded or sliding into place.
 - If a direct connection breaks in the middle of a run, or a friend reloads the page, the positions sent through the server are still on their way at that moment. Drivers see that car fade and drive on at its last speed for up to a second; for a passenger or spectator of that car, the picture stands still for about as long as the way through the server takes.
 

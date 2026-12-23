@@ -14,6 +14,7 @@ import { LobbyScreen } from '../ui/lobbyScreen';
 import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, type LobbyState, type LobbyView } from '../ui/lobbyState';
 import type { SettingsStore } from './settings';
 import { carPicker } from '../ui/carPicker';
+import { bumpPicker } from '../ui/bumpPicker';
 import { racePicker } from '../ui/racePicker';
 import { skyPicker } from '../ui/skyPicker';
 import { RANDOM_SKY } from '../world/conditions';
@@ -81,7 +82,8 @@ export class App {
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
-    }, (code) => roomLink(location.origin, code), carPicker(store), skyPicker((sky) => this.session?.chooseSky(sky)), racePicker((race) => this.session?.chooseRace(race)));
+    }, (code) => roomLink(location.origin, code), carPicker(store), skyPicker((sky) => this.session?.chooseSky(sky)), racePicker((race) => this.session?.chooseRace(race)),
+      bumpPicker((on) => this.session?.chooseBumping(on)));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),
       leaveCar: () => this.session?.leaveCar(),
@@ -302,7 +304,7 @@ export class App {
     const showResults = session.resultsReady && results !== null && results.length > 0;
     this.soundOf(state, showResults);
     if (session.inEpilogue || showResults) this.lobby.hide();
-    else this.lobby.render(view, session.sky, session.race);
+    else this.lobby.render(view, session.sky, session.race, session.bumping);
     this.runMenu.render(view);
     this.game.runHud.render(view);
     if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced);

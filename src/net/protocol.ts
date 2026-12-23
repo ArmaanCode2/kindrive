@@ -14,8 +14,10 @@ import type { SkyChoice } from '../world/conditions';
  * 8: Phase 8 (several positions and a head in one message to the room, `deaf`, DAY_FULL, `thrift`).
  * 9: `wreck` (how a crashed car or a hit traffic car really moves on).
  * 10: Race mode (`race` of the room and its runs, `finish`, times at the gate, `raceEnds`, `raced`).
+ * 11: another road (tunnels, mountains, tighter bends).
+ * 12: Bumping (`bumping` of the room and its runs; between pages, the bump one of them may have missed: bumpMessage.ts).
  */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -178,6 +180,8 @@ export interface RunInfo {
   cars: (CarId | null)[];
   /** Race or cruise, and how long, as the leader had chosen when it started. */
   race: RaceChoice;
+  /** The players' cars can bump into each other in this run, as the leader had chosen when it started. Absent: no. */
+  bumping?: boolean;
 }
 
 export interface RoomSnapshot {
@@ -196,6 +200,8 @@ export interface RoomSnapshot {
   sky: SkyChoice;
   /** Race or cruise for the next run, chosen by the leader. */
   race: RaceChoice;
+  /** In the next run the players' cars can bump into each other, chosen by the leader. Absent: no. */
+  bumping?: boolean;
   /** What the run in `results` was (with `results`, and absent without). */
   raced?: RaceChoice;
   /** Race, once somebody is through the gate: the server clock at which the run ends at the latest. */
@@ -248,6 +254,8 @@ export type ClientMessage =
   | { t: 'sky'; sky: SkyChoice }
   /** Race or cruise from the next run on. Only the leader's counts. */
   | { t: 'race'; race: RaceChoice }
+  /** Whether the players' cars can bump into each other, from the next run on. Only the leader's counts. */
+  | { t: 'bumping'; bumping: boolean }
   /**
    * Race: the sender's car drove through the gate at run time `runMs`. Accepted once per run from a driver on the road
    * whose newest position in the room is at the gate (the page sends that position first).

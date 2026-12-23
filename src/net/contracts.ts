@@ -1,5 +1,6 @@
 // Interfaces of the client-side network layer (src/net). The game (src/game, src/ui) and the test
 // bots (tools/) program against these; src/net implements them behind the factories in ./index.ts.
+import type { BumpMessage } from './bumpMessage';
 import type { BodyMotion, ClientMessage, CrashReport, ErrorCode, RoomSnapshot, ServerMessage } from './protocol';
 
 /** One car-state sample, decoded. Units: metres, m/s, rad/s. Positions are world coordinates. */
@@ -72,7 +73,32 @@ export interface RemoteCarTracker {
    * If the newest one is overdue, the next will come that way: until then the car keeps its speed (1 s at most).
    */
   fallbackAgeMs?: number;
+  /**
+   * The car at run time nowRunMs as its newest sample says, for physics (game/bumpCars.ts): the same extrapolation as
+   * sample(), but the jump at a new sample is not smoothed. It leaves what sample() draws alone. How the car is driven
+   * comes along, to carry it on better than at the same speed. False: no sample yet.
+   */
+  predict?(nowRunMs: number, out: PredictedCar): boolean;
   reset(): void;
+}
+
+/** Where a remote car is by its newest sample, not smoothed (RemoteCarTracker.predict). World coordinates. */
+export interface PredictedCar {
+  /** Run time of that sample, ms. */
+  runMs: number;
+  px: number; py: number; pz: number;
+  qx: number; qy: number; qz: number; qw: number;
+  vx: number; vy: number; vz: number;
+  wx: number; wy: number; wz: number;
+  /**
+   * How its speed was changing, m/s2, as far as the last three samples agree: a bend or the brakes last longer than one
+   * gap between two samples, a hit does not and must not be carried on.
+   */
+  ax: number; ay: number; az: number;
+  /** The pedals and flags of that sample. */
+  throttle: number;
+  brake: number;
+  flags: number;
 }
 
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed';
@@ -110,6 +136,8 @@ export interface RoomConnectionEvents {
   correctionM?(slot: number): number;
   /** P5: a crash straight from the crashing player's page, at most one per car and run (checked for shape and place). */
   onDirectCrash?(crash: DirectCrash): void;
+  /** Bumping: the player in `from` says that their car touched ours (checked for shape, run and time; so many a second). */
+  onBump?(from: number, bump: BumpMessage): void;
 }
 
 export interface RoomConnectionOptions {
@@ -158,6 +186,10 @@ export interface RoomConnection {
   linkInfo?(slot: number): LinkInfo | null;
   /** P5: how old the room's copies of `slot`'s position get before newer ones come, ms (0: not known). */
   relayAgeMs?(slot: number): number;
+  /** Bumping (createMeshConnection): positions go both ways over the direct link with `slot` right now. No allocation. */
+  bothDirect?(slot: number): boolean;
+  /** Bumping: tell the player whose car ours touched (`bump.car`), over the direct link. Lost without one. */
+  sendBump?(bump: Readonly<BumpMessage>): void;
 }
 
 /** How another player is reached (P5). */

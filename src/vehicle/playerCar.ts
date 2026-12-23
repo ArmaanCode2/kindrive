@@ -47,20 +47,20 @@ const WHEELS: { x: number; z: number; front: boolean }[] = [
 
 const AIR_LEVEL_TORQUE = 6000;
 const AIR_LEVEL_DAMP = 2500;
-const GRAVITY = 9.81;
+export const GRAVITY = 9.81;
 /** Suspension length at rest: the same for every car, whatever its springs (BODY_ORIGIN_HEIGHT depends on it). */
 const REST_LENGTH = CAR_DIMENSIONS.suspensionRest - GRAVITY / (4 * 34);
 /** A heavily loaded tyre grips this much less per newton (share per standing load). */
-const LOAD_SENSITIVITY = 0.1;
+export const LOAD_SENSITIVITY = 0.1;
 /** Tyre load counts up to this many times the standing one (a hard landing is not endless grip). */
 const MAX_LOAD = 3;
 /** Resistance of a rolling tyre, share of its load. */
-const ROLLING = 0.012;
+export const ROLLING = 0.012;
 const PEAK_SLIP = 0.1;
 /** The rear tyres grip best at a smaller slip angle than the front ones: the tail follows sooner. */
 const REAR_STIFFER = 0.8;
 const WHEEL_INERTIA = 1.2;
-const HANDBRAKE_TORQUE = 2600;
+export const HANDBRAKE_TORQUE = 2600;
 /** A wreck's wheels: locked, whatever happens. */
 const WRECK_BRAKE = 20000;
 /** Most torque that ties the two driven wheels together, N m. */
@@ -84,6 +84,19 @@ const SPINNING = 5;
 
 const WHEEL_RAYS = groups(GROUP.CAR, GROUP.WORLD);
 const UP = { x: 0, y: 1, z: 0 };
+
+/** The box every car is to others (it has no weight of its own: weighCar). */
+export function carBox(): RAPIER.ColliderDesc {
+  const L = CAR_DIMENSIONS;
+  return RAPIER.ColliderDesc.cuboid(L.halfWidth, 0.36, L.halfLength).setTranslation(0, 0.22, 0).setDensity(0).setFriction(0.4);
+}
+
+/** Give a body the mass of a car. `inertia` takes its moments about the car's axes. */
+export function weighCar(body: RAPIER.RigidBody, spec: CarSpec, inertia: Vec3): void {
+  const m = spec.mass, w = 1.8, h = 1.2, l = 4.3;
+  inertia.x = (m / 12) * (h * h + l * l); inertia.y = (m / 12) * (w * w + l * l); inertia.z = (m / 12) * (w * w + h * h);
+  body.setAdditionalMassProperties(m, { x: 0, y: spec.comY, z: spec.comZ }, inertia, { x: 0, y: 0, z: 0, w: 1 }, true);
+}
 
 export class PlayerCar {
   readonly body: RAPIER.RigidBody;
@@ -132,6 +145,9 @@ export class PlayerCar {
   private readonly length = new Float64Array(4);
   private readonly contact = new Uint8Array(4);
   private readonly sq = { x: 0, y: 0, z: 0, w: 1 };
+  private ghost = false;
+  /** Friends' cars are solid for this one (game/bumpCars.ts); off: it drives through them. */
+  private bumps = false;
 
   constructor(private readonly physics: PhysicsWorld, spawn: Vec3, rotation: Quat = { x: 0, y: 0, z: 0, w: 1 }) {
     const L = CAR_DIMENSIONS;
@@ -143,10 +159,7 @@ export class PlayerCar {
       .setAngularDamping(0.1);
     this.body = physics.world.createRigidBody(desc);
     this.chassis = physics.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(L.halfWidth, 0.36, L.halfLength)
-        .setTranslation(0, 0.22, 0)
-        .setDensity(0)
-        .setFriction(0.4)
+      carBox()
         // Real impacts with traffic report through contact-force events above the threshold. Light grazes
         // don't, so a traffic car isn't wrecked on the driver's screen alone (riders and spectators draw
         // traffic from the schedule until P4 shares hits).
@@ -182,9 +195,7 @@ export class PlayerCar {
     const spec = CARS[id];
     this.spec = spec;
     this.drivetrain.spec = spec.engine;
-    const m = spec.mass, w = 1.8, h = 1.2, l = 4.3;
-    this.inertia.x = (m / 12) * (h * h + l * l); this.inertia.y = (m / 12) * (w * w + l * l); this.inertia.z = (m / 12) * (w * w + h * h);
-    this.body.setAdditionalMassProperties(m, { x: 0, y: spec.comY, z: spec.comZ }, this.inertia, { x: 0, y: 0, z: 0, w: 1 }, true);
+    weighCar(this.body, spec, this.inertia);
     for (let i = 0; i < 4; i++) {
       this.vehicle.setWheelSuspensionStiffness(i, spec.spring);
       this.vehicle.setWheelSuspensionCompression(i, spec.bump);
@@ -387,8 +398,19 @@ export class PlayerCar {
 
   /** Ghost: the chassis stops colliding with traffic (paused or just-resumed multiplayer drivers). */
   setGhost(ghost: boolean): void {
-    const filter = ghost ? GROUP.WORLD | GROUP.RAGDOLL : GROUP.WORLD | GROUP.TRAFFIC | GROUP.RAGDOLL;
-    this.chassis.setCollisionGroups(groups(GROUP.CAR, filter));
+    this.ghost = ghost;
+    this.setFilter();
+  }
+
+  /** Whether friends' cars can touch this one. A ghost they never touch. */
+  setBumps(on: boolean): void {
+    this.bumps = on;
+    this.setFilter();
+  }
+
+  private setFilter(): void {
+    const solid = this.ghost ? 0 : GROUP.TRAFFIC | (this.bumps ? GROUP.FRIEND : 0);
+    this.chassis.setCollisionGroups(groups(GROUP.CAR, GROUP.WORLD | GROUP.RAGDOLL | solid));
   }
 
   /** Record the new physics state for render interpolation. Call once after each physics step. */

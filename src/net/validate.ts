@@ -87,7 +87,8 @@ function parseRun(v: unknown): RunInfo | null {
   const sky = pickSky(v.sky);
   const race = pickRace(v.race);
   if (!sky || !race || !Array.isArray(cars) || cars.length !== MAX_PLAYERS || !cars.every((c) => c === null || oneOf(c, CAR_IDS))) return null;
-  return { runId, seed, t0, sky, cars: cars.slice() as RunInfo['cars'], race };
+  if (v.bumping !== undefined && typeof v.bumping !== 'boolean') return null;
+  return { runId, seed, t0, sky, cars: cars.slice() as RunInfo['cars'], race, ...(v.bumping === true ? { bumping: true } : {}) };
 }
 
 function parseRoom(v: unknown): RoomSnapshot | null {
@@ -123,6 +124,8 @@ function parseRoom(v: unknown): RoomSnapshot | null {
   const sky = pickSky(v.sky), race = pickRace(v.race);
   if (!sky || !race) return null;
   const snapshot: RoomSnapshot = { code, phase, players: list, run: runInfo, build, sky, race };
+  if (v.bumping !== undefined && typeof v.bumping !== 'boolean') return null;
+  if (v.bumping === true) snapshot.bumping = true;
   if (v.raced !== undefined) {
     const raced = pickRace(v.raced);
     if (!raced) return null;

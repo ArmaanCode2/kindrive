@@ -77,6 +77,19 @@ export class RoadEffects {
     return rubs;
   }
 
+  /**
+   * Two players' cars slide along each other: `pos` is the middle of ours, (x, y, z) of the other (render coordinates),
+   * `vel` our velocity, `slide` how fast they pass each other, m/s. By that, not by how fast they drive: two that lean on
+   * each other and go the same way hardly rub. Sparks between the two. Returns how hard it rubs, 0..1.
+   */
+  rub(pos: THREE.Vector3, x: number, y: number, z: number, vel: THREE.Vector3, slide: number): number {
+    if (slide < 0.7 || this.dt <= 0) return 0;
+    const rubs = Math.min(1, slide / 8), mx = (pos.x + x) / 2, my = (pos.y + y) / 2 - 0.05, mz = (pos.z + z) / 2, floor = this.road.elevation(mz + this.originZ);
+    const n = Math.floor(0.6 * SPARK_RATE * this.dt * rubs * (1 - 0.5 * this.wet) + Math.random());
+    for (let k = 0; k < n; k++) this.sparks.add(mx, my, mz, vel.x * 0.55 + (Math.random() - 0.5) * 4, 0.6 + Math.random() * 3, vel.z * (0.35 + 0.45 * Math.random()), 0.2 + Math.random() * 0.4, floor);
+    return rubs;
+  }
+
   /** Spray behind a car. `pos`: road level under its middle, `velocity`: signed speed along its +Z, m/s. */
   spray(s: DrawnCar, pos: THREE.Vector3, rot: THREE.Quaternion, velocity: number, far: number): void {
     const speed = Math.abs(velocity);
