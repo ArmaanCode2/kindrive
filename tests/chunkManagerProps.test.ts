@@ -160,6 +160,18 @@ describe('what belongs to a country', () => {
     for (let i = 0; i < railPosts.count; i += 7) { railPosts.getMatrixAt(i, m); for (let k = 0; k < p.count; k += 5) { v.fromBufferAttribute(p, k).applyMatrix4(m); const off = road.offsetAt(v.x, v.z); expect(Math.abs(off)).toBeGreaterThan(ROAD.outerEdge + 0.2); sides |= off > 0 ? 1 : 2; } }
     expect(sides).toBe(3);
   });
+  it('the next sea is there before it can be seen, and the last one stays for a look back', () => {
+    let pairs = 0;
+    for (let s = 1; s < 60; s++) for (let n = 3; n < 30; n++) {
+      if (kindOf(s, n) !== COAST || kindOf(s, n + 2) !== COAST) continue;
+      const from = regionStart(n + 2) - 130; pairs++;
+      new Sea(new Road(s), new THREE.Scene()).update(from - 640, 0);
+      expect(WORLD.kdShore.value.x, `run ${s}, coast ${n + 2}`).toBeCloseTo(from, 3);
+    }
+    expect(pairs).toBeGreaterThan(10);
+    const sea = new Sea(new Road(7), new THREE.Scene()); sea.update(regionEnd(2) + 600, 0); // (no other coast near by: the first run through all five)
+    expect(sea.mesh.visible).toBe(true); expect(WORLD.kdShore.value.y).toBeCloseTo(regionEnd(2) + 130, 3);
+  });
   it('only the beach is wet: the shore reaches from end to end of the coast, on the side of the sea', () => {
     const road = new Road(7), sea = new Sea(road, new THREE.Scene());
     sea.update(regionStart(2) - 800, 0); expect(WORLD.kdShore.value.x).toBeGreaterThan(regionStart(2) - 200); expect(WORLD.kdShore.value.y).toBeLessThan(regionEnd(2) + 200); expect(WORLD.kdShore.value.z).toBe(seaSide(7, 2));

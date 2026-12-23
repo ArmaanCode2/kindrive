@@ -7,6 +7,8 @@ import { COAST, kindOf, regionAt, regionEnd, regionStart, seaLevel, seaSide } fr
 import { ROAD, type Road } from './road';
 
 const BEHIND = 700, AHEAD = 900, STEPS = 40, OUT = 1500;
+/** A coast this far behind the camera gives way to the next one. */
+const PASSED = 400;
 /** The water reaches this far past the ends of its region: there the land has risen over it. */
 const PAST = 130;
 /** No sea: the water stands far below everything. */
@@ -80,7 +82,9 @@ export class Sea {
   /** The camera is at distance `z` along the road, the floating origin at `originZ`. */
   update(z: number, originZ: number): void {
     let coast = -1;
-    for (let n = Math.max(0, regionAt(z - BEHIND)); n <= regionAt(z + AHEAD); n++) if (kindOf(this.road.seed, n) === COAST && (coast < 0 || Math.abs(middle(n) - z) < Math.abs(middle(coast) - z))) coast = n;
+    for (let n = Math.max(0, regionAt(z - PASSED)); n <= regionAt(z + AHEAD); n++) if (kindOf(this.road.seed, n) === COAST && (coast < 0 || Math.abs(middle(n) - z) < Math.abs(middle(coast) - z))) coast = n;
+    // One further back is for a look over the shoulder, and only while no other comes up ahead: that one would appear too late.
+    if (coast < 0 && z > BEHIND && kindOf(this.road.seed, regionAt(z - BEHIND)) === COAST) coast = regionAt(z - BEHIND);
     this.mesh.visible = coast >= 0;
     WORLD.kdSea.value = coast < 0 ? NONE : seaLevel(this.road, coast);
     if (coast < 0) return;
