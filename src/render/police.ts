@@ -13,7 +13,7 @@ import type { PlayerCarView } from './playerCarView';
 import { lampLevel } from './policeFlash';
 import { BEACONS, lamps, policed } from './policeGlsl';
 import { buildKit, LAMP_GROUPS, type PoliceKit } from './policeKit';
-import { liveryTexture, policeBodies } from './policePaint';
+import { Livery, mapOf, placesOf, SIDES, type Maps } from './policePaint';
 import { dented, WORLD } from './worldShading';
 
 /** Physics' middle of a car over the road (simulation.ts, BODY_ORIGIN_HEIGHT). */
@@ -54,13 +54,25 @@ export class PoliceCars {
 
   constructor(private readonly scene: THREE.Scene, private readonly paint: THREE.Material, private readonly faded: THREE.Material, private readonly layers: number) {}
 
-  /** Paint, lettering and mountings of all three cars: some tens of milliseconds, once. */
-  prepare(renderer?: THREE.WebGLRenderer): void {
-    if (this.meshes.length > 0) return;
-    const bodies = policeBodies();
-    WORLD.kdLivery.value = liveryTexture(bodies);
+  /** Paint, lettering and mountings of all three cars, once: 0.2 s of work at one go. Without this the first police car waits for it, and it is done bit by bit over some pictures. */
+  prepare(renderer?: THREE.WebGLRenderer): void { while (!this.ready) this.step(renderer); }
+  get ready(): boolean { return this.meshes.length > 0; }
+  private work: Generator<void, void> | null = null;
+  private step(renderer?: THREE.WebGLRenderer): void { (this.work ??= this.make(renderer)).next(); }
+
+  private *make(renderer?: THREE.WebGLRenderer): Generator<void, void> {
+    const livery = new Livery(), kits: PoliceKit[] = [];
+    for (const [i, id] of CAR_IDS.entries()) {
+      const maps: Partial<Maps> = {};
+      for (const side of SIDES) { maps[side] = mapOf(id, side); yield; }
+      const places = placesOf(maps as Maps); yield;
+      kits.push(buildKit(maps as Maps, places)); yield;
+      livery.add(i, maps as Maps, places); yield;
+    }
+    livery.numbers(); yield;
+    WORLD.kdLivery.value = livery.texture(); yield;
     renderer?.initTexture(WORLD.kdLivery.value);
-    this.kits = bodies.map(({ maps, places }) => buildKit(maps, places));
+    this.kits = kits;
     for (const material of [this.paint, this.faded]) for (const kit of this.kits) {
       const im = new THREE.InstancedMesh(kit.mesh, material, SLOTS);
       im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = this.shadows; im.setColorAt(0, this.c.set(0xffffff));
@@ -82,7 +94,7 @@ export class PoliceCars {
   begin(mask: number, lights: number, calm: boolean, clock: number, dt: number, night: number, bars: number, renderer?: THREE.WebGLRenderer): boolean {
     const before = this.mask;
     if (mask === 0 && before === 0) return false;
-    if (mask !== 0) this.prepare(renderer);
+    if (mask !== 0 && !this.ready) { this.step(renderer); if (!this.ready) return false; }
     // Whoever turns into police while the lights are on does it in a flash.
     for (let i = 0; i < SLOTS; i++) {
       const now = (mask & lights) >> i & 1, old = (before & this.lights) >> i & 1;

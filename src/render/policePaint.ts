@@ -2,17 +2,18 @@
 // sides, bonnet and boot, and big numbers for the roof. Worked out in code, for each of the three cars from its own bodywork
 // (bodyMap.ts): between the wheels, under the windows, wherever a word fits. Nobody's real police wears it. Layout and use: policeGlsl.ts.
 import * as THREE from 'three';
-import { CAR_IDS, type CarId } from '../vehicle/cars';
+import type { CarId } from '../vehicle/cars';
 import { bodyMap, OTHER, PAINT, type BodyMap, type Side } from './bodyMap';
 import { heroBody } from './heroCars';
 import { LIVERY } from './policeGlsl';
 
 type P2 = readonly [number, number];
 export type Maps = Record<Side, BodyMap>;
-const SIDES: readonly Side[] = ['left', 'top', 'front', 'rear'];
-export function mapsOf(id: CarId): Maps {
+export const SIDES: readonly Side[] = ['left', 'top', 'front', 'rear'];
+/** A car from one side: some milliseconds. */
+export function mapOf(id: CarId, side: Side): BodyMap {
   const { body, glass } = heroBody(id, 1);
-  return Object.fromEntries(SIDES.map((s) => [s, bodyMap(body, glass, s)])) as Maps;
+  return bodyMap(body, glass, side);
 }
 
 /** What is at a place of a map; its height out of the picture there (NaN: nothing). */
@@ -160,11 +161,13 @@ class Sheet {
   }
 }
 
-/** The picture of all three cars. `cars`: maps and places in the order of CAR_IDS. */
-export function drawLivery(cars: readonly { maps: Maps; places: Places }[]): { pixels: Uint8Array; width: number; height: number } {
-  const s = new Sheet(), L = LIVERY, cos = 1 / Math.hypot(1, LEAN);
-  cars.forEach(({ maps, places: p }, car) => {
-    const x = car * L.column, lineAt = (z0: number, z: number, y: number): number => (z0 - LEAN * (y - 0.5) - z) * cos; // behind a line that leans back: more than 0
+/** The picture of all three cars, made car by car (each some milliseconds), then `numbers`, then `texture`. */
+export class Livery {
+  readonly sheet = new Sheet();
+
+  /** `car`: its place in CAR_IDS. */
+  add(car: number, maps: Maps, p: Places): void {
+    const s = this.sheet, L = LIVERY, cos = 1 / Math.hypot(1, LEAN), x = car * L.column, lineAt = (z0: number, z: number, y: number): number => (z0 - LEAN * (y - 0.5) - z) * cos; // behind a line that leans back: more than 0
     const front = p.front - 0.06, rear = p.rear + 0.05;
     /** The whole pattern as a function of the place alone, whatever the picture is seen from: so nothing breaks where bonnet or roof turns into the side. */
     const paint = (z: number, y: number, i: number): void => {
@@ -182,22 +185,23 @@ export function drawLivery(cars: readonly { maps: Maps; places: Places }[]): { p
     const white = (word: Word, wx: number, wy: number, right: P2, up: P2): void => { if (word.high > 0 && !word.sheet) { s.word(WORD, wx, wy, word.high, right, up, s.white); s.word(WORD, wx, wy, word.high, right, up, s.own, true, 0.03); } };
     white(p.bonnet, x + p.bonnet.v + L.z0, L.top + p.bonnet.u + L.x0, [0, 1], [-1, 0]);
     white(p.boot, x + L.rear + p.boot.u + L.x0, L.ends + p.boot.v, [-1, 0], [0, 1]);
-  });
-  s.word(WORD, L.wordAt[0], L.wordAt[1], L.wordHigh, [1, 0], [0, 1], s.white);
-  // Numbers: white with a dark line round them, on the player's colour.
-  for (let n = 0; n < 8; n++) {
-    const x = (n + 0.5) * L.digit, y = L.digits + L.digit / 2;
-    s.fill(n * L.digit, L.digits - 0.02, L.digit, L.digit, (_a, _b, i) => { s.own[i] = 1; });
-    s.word(String(n + 1), x, y, 0.4, [1, 0], [0, 1], s.white); s.word(String(n + 1), x, y, 0.4, [1, 0], [0, 1], s.own, true, 0.026);
   }
-  return { pixels: s.pixels(), width: s.w, height: s.h };
-}
 
-/** The same as a picture for the graphics card. */
-export function liveryTexture(cars: readonly { maps: Maps; places: Places }[]): THREE.DataTexture {
-  const { pixels, width, height } = drawLivery(cars), t = new THREE.DataTexture(pixels, width, height, THREE.RGFormat, THREE.UnsignedByteType);
-  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
-  return t;
+  /** The word for sheets, and the numbers: white with a dark line round them, on the player's colour. */
+  numbers(): void {
+    const s = this.sheet, L = LIVERY;
+    s.word(WORD, L.wordAt[0], L.wordAt[1], L.wordHigh, [1, 0], [0, 1], s.white);
+    for (let n = 0; n < 8; n++) {
+      const x = (n + 0.5) * L.digit, y = L.digits + L.digit / 2;
+      s.fill(n * L.digit, L.digits - 0.02, L.digit, L.digit, (_a, _b, i) => { s.own[i] = 1; });
+      s.word(String(n + 1), x, y, 0.4, [1, 0], [0, 1], s.white); s.word(String(n + 1), x, y, 0.4, [1, 0], [0, 1], s.own, true, 0.026);
+    }
+  }
+
+  /** The same as a picture for the graphics card. */
+  texture(): THREE.DataTexture {
+    const t = new THREE.DataTexture(this.sheet.pixels(), this.sheet.w, this.sheet.h, THREE.RGFormat, THREE.UnsignedByteType);
+    t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
+    return t;
+  }
 }
-/** Every car with its maps and places, in the order of CAR_IDS. */
-export const policeBodies = (): { maps: Maps; places: Places }[] => CAR_IDS.map((id) => { const maps = mapsOf(id); return { maps, places: placesOf(maps) }; });
