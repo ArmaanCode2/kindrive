@@ -1,24 +1,21 @@
-# Progress: Phase 7, graphics and weather
+# Progress: the big upgrade before Phase 8 (P7C)
 
 ## Status
 Resuming? Read this block first.
-- Updated: 2026-12-22, Phase 7 is done and live
-- Asked for: start and complete Phase 7, first 7A, then 7B; settings that run on a normal PC and a High that is smooth in multiplayer on a PC with a graphics card; after building, look at other three.js games and improve in rounds
-- Plan: temp/kindrive-plan.md section P7 (steps, budgets, what must not break)
-- Done 7A: picture pipeline (HDR, glow, anti-aliasing), weather and time of day in the run record (protocol 6), light and sky, rain, spray, wet road with a mirror, skid marks, smoke, brake lights, drops and wipers, settings, start-up check in the hardest weather
-- Done 7B step 1: car models (tools/models/bakeCars.mjs, src/render/carBuild.ts, carModel.ts)
-- Done 7B step 2 (cockpit), step 3 (hills, woods, posts, bridges, signs), round 1 (lightning bolts, soft shadows under cars, horizon), review (21 findings) and its recheck, all fixed, round 2 (bumpers and seams on the cars, third brake light, tall grass, tar seams, banks under the bridges, lights exactly on their lamps)
+- Updated: 2026-12-23, the upgrade is built, reviewed and checked
+- Asked for: cars and cabin that look real on Mid and High, a road with bends and three narrower lanes a side, real guardrails, trees detailed near and simple far, traffic that changes lanes, livelier driving, a stiffer body when crashing, a camera that follows it close up, glass that cracks, research into other browser racing games, several rounds of play and improve
+- Plan: temp/plan-p7c.md; research: temp/research-racing-games.md
+- Done: every step of the plan, three rounds of play and improve (two of them with an independent look at the pictures), a code review (8 findings) and its recheck, all fixed
 - Next: Phase 8 only when the owner asks. The owner pushes and test-drives
-- Tools: temp/tools/p7perf.mjs (speed), p7shots.mjs (sheet of skies and views), p7car.mjs (player cars from all sides), p7warm.mjs (nothing compiled mid-drive), p7room.mjs (two browsers, same sky and cars), p7crowd.mjs (one browser and 7 bots), p7auto.mjs (a new visitor's start), p7wreck.mjs (a friend's crash up close). The picture tools run without a window; SHOW=1 shows them
-- Measured on c74ceee in a storm at night, dense traffic, p90 of the GPU (chase / cockpit): AMD Low 2.0 / 4.4 ms (limit 5), AMD Mid 7.9 / 9.7 (limit 11), RTX High with 7 friends close by 5.4 / 6.9 (limit 11), CPU 4.0 / 4.8 (limit 5), all at their full frame rate
-- Code: branch main, one commit per step; the owner pushes. On 2026-12-22 the owner had the history rewritten (a private folder name taken out of old notes): every commit has a new number. Build numbers of live versions are the old ones: live build 322990194c is commit 5408a675b5 now
-- Last checks on c74ceee: suite 1991 tests, typecheck, p7warm, p7auto (Auto picks High on the RTX, Mid on the AMD chip), p7wreck; on 800fc5c: p7room, 7 bots with links (83 checks) and without (76)
-- Answers from the owner: weather random or picked (leader in a room); models free ready-made (CC0), improved and optimised first; one deploy at the very end, when all checks pass
-- Subagents running: none
-- Rules that stay: never push; max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses; check the PC's load before a bot run or a speed measurement (a covered window draws 1 fps)
-- Live since 2026-12-22: Phase 7, build 322990194c, Cloudflare version 85e95d5a-08e9-4036-97c8-3f283332332e (before it Phase 6: build 9b99f61a0c, version 1f4a156a-79c9-46fc-8251-02dddfbaf195; `npx wrangler rollback` goes back). Checked on the live site in Brave: start as a new visitor, solo, two players in a storm at night
-- Open: the owner's test drive (handbrake too harsh?), friends on other networks, Firefox, Safari, a real weak laptop
-- Left for later: Phase 8
+- Tests run in the cloud: see CLAUDE.md. Protocol is 7: old and new versions cannot share a room
+- Tools (temp/tools): p7perf.mjs (speed), p7shots.mjs (skies and views), p7crash.mjs (a crash as a strip in time), p7move.mjs (steering, braking, sliding), p7traffic.mjs (traffic cars), p7warm.mjs (nothing compiled mid-drive), p7room.mjs and p7wreck.mjs (two players), p7crowd.mjs (one browser and 7 bots), p7auto.mjs (a new visitor); feel.ts, wild.ts, rest.ts, rail.ts, stop.ts with feel.config.ts (PROBE=name): driving, bodies, barriers, braking in numbers
+- Cars are baked with tools/models/bakeHeroes.mjs (assets-src/cars/SOURCE.md)
+- Last checks on 2941db9: in the cloud on Node 24 the suite (2056 tests), type checks, build, 7 bots with links (83 checks); on the owner's PC p7warm, p7room, p7wreck
+- Measured on 2941db9, storm at night in the forest, dense traffic, p90 of the GPU (chase / cockpit): AMD Low 2.5 / 3.3 ms (limit 5), AMD Mid 7.3 / 8.0 (limit 11), RTX High 5.5 / 6.8 (limit 11), CPU at most 4.0 (limit 5), full frame rate everywhere; at 148 km/h AMD Mid 6.1, RTX High 5.7
+- Rules that stay: never push; max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses
+- Before it: Phase 7, live since 2026-12-22, build 322990194c, Cloudflare version 85e95d5a-08e9-4036-97c8-3f283332332e (`npx wrangler rollback` goes back)
+- Not checked: friends on other networks, Firefox, Safari, a real weak laptop, High with 7 friends close by since the upgrade
+- Left for later: Phase 8 (sound is a large part of feeling fast)
 
 ## Design decisions of the upgrade before Phase 8
 | Topic | Decision |
