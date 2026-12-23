@@ -85,10 +85,10 @@ export class ResultsPanel {
     this.lastKey = key;
     this.shown = 'room';
     this.panel.classList.remove('low');
-    this.titleEl.textContent = mode === 'race' ? 'Race results' : mode === 'last' ? 'Last one out' : 'Run results';
+    this.titleEl.textContent = mode === 'race' ? 'Race results' : mode === 'last' ? 'Last one out' : mode === 'chase' ? 'Police chase' : 'Run results';
     this.winsEl.textContent = wins;
     this.winsEl.hidden = wins === '';
-    this.detailEl.textContent = mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
+    this.detailEl.textContent = mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? 'Who got away, and how long the others lasted.' : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
       : results.length === 1 ? 'One car on the road this run.' : `${results.length} cars on the road this run.`;
     this.fill(results, you, units, points, race);
     this.readyBtn.textContent = ready ? 'Ready (waiting for the others)' : mode !== 'cruise' ? 'Rematch (R)' : 'Ready for the next run (R)';
@@ -134,7 +134,7 @@ export class ResultsPanel {
       swatch.style.background = slotCss(r.id);
       const name = el('span', 'result-name', r.mine && this.shown === 'room' ? `${r.nickname} (you)` : r.nickname);
       const distance = el('span', 'result-distance', r.distance);
-      const detail = el('span', 'result-detail', `${r.time} · ${r.outcome}${r.mine && points > 0 ? ` · ${formatPoints(points)} points` : ''}`);
+      const detail = el('span', 'result-detail', `${r.time ? `${r.time} · ` : ''}${r.outcome}${r.mine && points > 0 ? ` · ${formatPoints(points)} points` : ''}`);
       li.append(rank, swatch, name, distance, detail);
       items.push(li);
     }

@@ -3,7 +3,7 @@
 import { el } from './dom';
 
 /** What it is about: it gives the colour of the edges. */
-export type Alarm = '' | 'last';
+export type Alarm = '' | 'last' | 'police' | 'chase';
 
 export class ModeHud {
   private readonly edge = el('div', 'mode-edge');

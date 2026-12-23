@@ -63,3 +63,19 @@ export const CARS: Readonly<Record<CarId, CarSpec>> = {
     brakes: 9800, brakeFront: 0.62, drag: 0.5, downforce: 2.2, downFront: 0.42, lock: 35,
   },
 };
+
+/** What is under the bonnet: the car's own, or in a police chase the same for everybody (`runner`), and 5 % more for the police. */
+export type Tune = 'own' | 'runner' | 'police';
+const POLICE_MORE = 1.05;
+
+function chaseCar(id: CarId, more: number): CarSpec {
+  const as = CARS.sedan;
+  return { ...as, id, label: CARS[id].label, topSpeed: as.topSpeed * more, engine: { ...as.engine, torque: as.engine.torque * more } };
+}
+const CHASE_CARS: Readonly<Record<'runner' | 'police', Readonly<Record<CarId, CarSpec>>>> = {
+  runner: { hatchback: chaseCar('hatchback', 1), sedan: chaseCar('sedan', 1), sports: chaseCar('sports', 1) },
+  police: { hatchback: chaseCar('hatchback', POLICE_MORE), sedan: chaseCar('sedan', POLICE_MORE), sports: chaseCar('sports', POLICE_MORE) },
+};
+
+/** How a car drives. Always the same object for the same car. */
+export const specOf = (id: CarId, tune: Tune = 'own'): CarSpec => (tune === 'own' ? CARS[id] : CHASE_CARS[tune][id]);

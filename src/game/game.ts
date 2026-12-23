@@ -24,7 +24,7 @@
 // hostRagdolls, after the view origin moves) and step only them. When the run on screen ends, the crash
 // scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
-import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { DEFAULT_CAR, type CarId, type Tune } from '../vehicle/cars';
 import { conditionsAt, newConditions, RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
@@ -212,10 +212,10 @@ export class Game {
   readonly landmarks: Landmarks;
   private readonly gate: RaceGate;
   readonly race = new RaceRun();
-  private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '' };
+  private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '', place: '', of: '', tags: null };
   /** Modes with rules of their own: what they show and say. */
   private readonly modes: ModeView;
-  private readonly ground: Ground = { viewing: false, ownZ: 0, watched: -1 };
+  private readonly ground: Ground = { viewing: false, crashed: false, ownZ: 0, watched: -1 };
   /** When the room had our time at the gate, and whether our place was told. */
   private finishAt = Number.NaN;
   private placeTold = false;
@@ -514,13 +514,16 @@ export class Game {
       alarm: (alarm, hurry, big, small) => modeHud.show(alarm, hurry, big, small),
       tell: (big, small) => this.hud.tell(big, small),
       sound: (name) => { this.sound.play(name, 'ui'); },
+      far: (m) => formatDistance(m, this.units),
       vanish: (slot) => this.vanishCar(slot),
     }, this.race, this.raceShown);
     this.chunks.update(this.sim.worldZ());
     const sim = this.sim;
     this.runHost = {
       snapshot: sim.snapshot,
-      startRun: (seed, slot, car, sky, race) => this.startRun(seed, slot, sky, car, race),
+      startRun: (seed, slot, car, sky, race, tune) => this.startRun(seed, slot, sky, car, race, tune),
+      retune: (tune) => sim.retune(tune),
+      comeBack: (z, speed) => this.comeBack(z, speed),
       setBumps: (on) => {
         sim.setBumps(on);
         return sim.bumps;
@@ -616,14 +619,32 @@ export class Game {
   }
 
   /** Start a shared run on a spawn slot (multiplayer): like restartRun, with the room's seed, weather and car. */
-  startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car?: CarId, race: Readonly<RaceChoice> = CRUISE): void {
+  startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car?: CarId, race: Readonly<RaceChoice> = CRUISE, tune: Tune = 'own'): void {
     this.newRace(race);
     if (this.sim.takeRoad(seed)) this.newRoad();
-    this.sim.restartRun(seed, slot, car, sky, trafficOf(race));
+    this.sim.restartRun(seed, slot, car, sky, trafficOf(race), tune);
     this.carView.setBodyColor(slotColor(slot));
     this.afterRestart();
     this.resetCrashScene();
     this.settleTier();
+  }
+
+  /**
+   * Our car crashed, and the mode gives it back: on the road again near world z `z`. The picture jumps there; of our crash
+   * nothing stays, while the wrecks of others and the traffic we hit do.
+   */
+  private comeBack(z: number, speed: number): void {
+    const you = Math.max(0, this.session?.you ?? 0);
+    this.sim.comeBack(z, ROAD.laneOffset(you % ROAD.lanes, -1), speed);
+    this.afterRestart();
+    this.crash.comeBack(you);
+    this.leaveRagdollCamera();
+    this.setWindshield(INTACT);
+    this.shards.clear();
+    this.burstPending = false;
+    this.carDirty = false;
+    this.drawnValid[you] = false;
+    this.onRideUndone(); // (a crash menu that was opened by hand)
   }
 
   /** Another run: its gate, if it is a race, and nobody through it yet. */
@@ -665,9 +686,10 @@ export class Game {
   private showRace(session: MultiplayerSession | null, viewing: boolean, now: number): void {
     const g = this.ground;
     g.viewing = viewing; g.ownZ = this.focusWorldZ; g.watched = this.watchedNow;
+    g.crashed = this.crash.flow.crashed;
     if (this.modes.frame(session, g, now)) return;
     const race = session && session.timelineRunId >= 0 ? session.timelineRace : CRUISE, room = session?.state.room;
-    if (!session || modeOf(race) !== 'race' || room?.phase !== 'running') { this.runHud.race(null, this.units, now); return; }
+    if (!session || race.km === 0 || room?.phase !== 'running') { this.runHud.race(null, this.units, now); return; }
     const all = this.race, shown = this.raceShown;
     all.begin();
     for (const p of room.players) {
@@ -681,7 +703,8 @@ export class Game {
     shown.length = race.km * 1000;
     shown.timeMs = viewing ? session.playbackMs : session.runMs();
     shown.endsInMs = session.raceEndsInMs();
-    shown.left = shown.right = shown.note = '';
+    shown.left = shown.right = shown.note = shown.place = shown.of = '';
+    shown.tags = null;
     this.runHud.race(shown, this.units, now);
     // The room has our time: that is the moment to say it. The place a little later: who started further back has time
     // credited, and may come in behind us and still be ahead.
@@ -1116,6 +1139,7 @@ export class Game {
       si.handbrake = inp.handbrake;
       si.analog = si.stick = inp.analog;
       if (inp.shift !== 0) si.shift = inp.shift; // kept until a step takes it: many frames run none
+      if (session && session.heldMs() > 0) { si.throttle = si.brake = 0; si.handbrake = true; } // (the police give the others a head start)
     } else {
       si.shift = 0;
       si.throttle = si.brake = si.steer = 0;
@@ -1141,7 +1165,7 @@ export class Game {
     if (!viewing) {
       // Crash detection, hits and claims for our own car: solo, driving, or the wreck right after a crash.
       const ownCar = !benchmarking && (this.modeName === 'solo' || (session !== null && (session.driving || localCrash)));
-      const racing = ownCar && session !== null && session.driving && session.timelineRace.km > 0;
+      const racing = ownCar && session !== null && session.driving && session.timelineRace.km > 0 && !session.police(session.you);
       for (let i = 0; i < plan.steps; i++) {
         sim.step(si);
         session?.afterStep();
@@ -1921,6 +1945,7 @@ export class Game {
     c.you = session ? Math.max(0, session.you) : 0;
     c.runSeed = session ? (session.timelineRunId >= 0 ? session.timelineSeed : this.sim.trafficSeed) : this.sim.trafficSeed;
     c.runActive = session !== null && session.state.room?.phase === 'running';
+    c.comesBack = session !== null && session.chase !== null;
     // Our car's occupied seats and who sits there: us driving, then the passengers riding with us, in seat order.
     const seats = this.ownSeats;
     const occupants = this.ownOccupants;

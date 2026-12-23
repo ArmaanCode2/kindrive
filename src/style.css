@@ -685,6 +685,14 @@ body {
   --edge: rgb(214 38 28 / 75%);
 }
 
+.mode-edge[data-alarm='police'] {
+  --edge: rgb(30 92 230 / 80%);
+}
+
+.mode-edge[data-alarm='chase'] {
+  --edge: rgb(30 92 230 / 45%);
+}
+
 .mode-edge.hurry {
   opacity: 1;
   animation: mode-beat 1s ease-in-out infinite;

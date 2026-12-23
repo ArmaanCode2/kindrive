@@ -27,6 +27,8 @@ export const OUTCOME_TEXT: Record<RunOutcome, string> = {
   touched: 'Touched a car',
   cut: 'Cut in last place',
   won: 'The last one left',
+  caught: 'Caught',
+  police: 'Police',
 };
 
 const METRES_PER_MILE = 1609.344;
@@ -79,10 +81,22 @@ export function lastRows(results: readonly RunResult[], you: number, units: Spee
   }));
 }
 
+/** Rows of a police chase: who got away and in what time, how long the others lasted, and who caught how many. */
+export function chaseRows(results: readonly RunResult[], you: number, units: SpeedUnits): ResultRow[] {
+  return results.slice().sort((a, b) => compareResults('chase', a, b)).map((r, i) => {
+    const away = r.outcome === 'finished', first = r.outcome === 'police', caught = r.catches ? `caught ${r.catches}` : '';
+    const how = away ? 'Got away' : r.outcome === 'crashed' ? 'Crashed, then police' : r.outcome === 'late' ? 'Still running' : OUTCOME_TEXT[r.outcome] ?? '';
+    return {
+      id: r.id, rank: i + 1, nickname: r.nickname, distance: away ? formatRaceTime(r.raceMs ?? r.timeMs) : first ? caught || 'no catch' : formatRunTime(r.timeMs),
+      time: first ? '' : formatDistance(r.distance, units), outcome: first || !caught ? how : `${how}, ${caught}`, mine: r.id === you,
+    };
+  });
+}
+
 /** The rows of a run's results, whatever was played. */
 export function rowsOf(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
   const mode = modeOf(race);
-  return mode === 'last' ? lastRows(results, you, units) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
+  return mode === 'chase' ? chaseRows(results, you, units) : mode === 'last' ? lastRows(results, you, units) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
 }
 
 /** "Wins so far: Ann 3, Ben 1", or empty before the first one. */

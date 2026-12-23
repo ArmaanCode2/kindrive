@@ -1,11 +1,12 @@
 // What a mode with rules of its own shows and says while it is played: places, clocks, warnings, who went out. The room
 // decides all of it (RoomSnapshot.play); here it only becomes words, sounds and colours. One frame at a time, no DOM.
-import type { Play, PlayerInfo } from '../net/protocol';
+import { MAX_PLAYERS, type Play, type PlayerInfo } from '../net/protocol';
+import { HEAD_START_MS, isPolice, type ChaseState } from './chase';
+import { gateZ, modeOf } from './race';
 import { hasCar } from '../ui/lobbyState';
 import type { Alarm } from '../ui/modeHud';
 import type { RaceShown } from '../ui/runHud';
 import type { MultiplayerSession } from './multiplayer';
-import { modeOf } from './race';
 import type { RaceRun } from './raceRun';
 
 /** Nobody is warned before the cars have found their places, run time, ms. */
@@ -23,6 +24,8 @@ export interface ModeStage {
   /** A short message over the road. */
   tell(big: string, small: string): void;
   sound(name: 'count' | 'go' | 'over' | 'leave'): void;
+  /** Distances as the player reads them. */
+  far(metres: number): string;
   /** The car of this slot is taken off the road now. */
   vanish(slot: number): void;
 }
@@ -31,6 +34,8 @@ export interface ModeStage {
 export interface Ground {
   /** Riding, watching, or out: not our own car. */
   viewing: boolean;
+  /** Our own car lies there as a wreck. */
+  crashed: boolean;
   /** World z of the car the camera is with. */
   ownZ: number;
   watched: number;
@@ -39,6 +44,18 @@ export interface Ground {
 /** Words change this often, ms: nobody reads faster, and nothing is made in between. */
 const EVERY_MS = 100;
 
+/** Police chase: the sign comes after a moment (whoever only drives past is no danger), and is louder for the last seconds. */
+const SHOWN_FROM_MS = 400;
+const HURRY_S = 3;
+/** Shaken off is worth a word from here on. */
+const LOST_FROM_MS = 2000;
+/** Whoever comes in later than this into a run hears nothing of what was. */
+const JUST_MS = 3000;
+/** The end is announced this long before. */
+const CHASE_NOTE_MS = 60_000;
+const POLICE_TAG = 'P';
+
+const nameIn = (players: readonly PlayerInfo[], id: number): string => players.find((p) => p.id === id)?.nickname ?? 'Somebody';
 const metres = (m: number): string => `${Math.max(0, Math.round(m))} m`;
 
 export class ModeView {
@@ -48,13 +65,22 @@ export class ModeView {
   private duelTold = false;
   private beeped = -1;
   private next = 0;
+  // Police chase: joins and escapes told so far, how long the police were behind us, and where our car is.
+  private joined = 0;
+  private away = 0;
+  private behindMs = 0;
+  private over = false;
+  private toldStart = false;
+  private ownZ = 0;
+  private readonly tags: string[] = new Array<string>(MAX_PLAYERS).fill('');
 
   constructor(private readonly stage: ModeStage, private readonly places: RaceRun, private readonly shown: RaceShown) {}
 
   /** Every frame. False: no run in a room, or its mode has nothing of its own to show. */
   frame(session: MultiplayerSession | null, ground: Readonly<Ground>, now: number): boolean {
     const room = session?.state.room, run = room?.run;
-    if (!session || !room || !run || room.phase !== 'running' || modeOf(run.race) !== 'last') {
+    const mode = run ? modeOf(run.race) : 'cruise', chase = session?.chase ?? null;
+    if (!session || !room || !run || room.phase !== 'running' || (mode !== 'last' && !(mode === 'chase' && chase !== null))) {
       this.stage.alarm('');
       this.next = 0;
       this.runId = -1; // (another room counts its runs from 1 again)
@@ -63,6 +89,12 @@ export class ModeView {
     if (now < this.next) return true;
     this.next = now + EVERY_MS;
     const play = session.play;
+    if (chase) {
+      this.ownZ = ground.ownZ;
+      this.chaseNews(session, room.players, chase, run.runId);
+      this.chase(session, room.players, chase, ground, run.race.km);
+      return true;
+    }
     this.news(session, room.players, play, run.runId);
     this.lastOut(session, room.players, play, ground);
     return true;
@@ -93,7 +125,8 @@ export class ModeView {
       gap = at === n ? 1000 * (ahead.share - mine.share) : 1000 * (mine.share - last.share);
       shown.right = at === n ? `${metres(gap)} behind` : `${metres(gap)} safe`;
     } else shown.right = ' ';
-    shown.note = '';
+    shown.note = shown.place = shown.of = '';
+    shown.tags = null;
     this.stage.race(shown);
 
     const inDanger = clock && !g.viewing && at === n && runMs > WARN_FROM_MS && ahead !== null, seconds = Math.ceil(left / 1000);
@@ -137,5 +170,136 @@ export class ModeView {
       this.stage.tell(cut.won === session.you ? 'You win!' : `${nameOf(cut.won)} wins`, cut.won === session.you ? 'You are the last one left' : 'The last one left');
       this.stage.sound('go');
     }
+  }
+
+  // ---------------------------------------------------------------- police chase
+
+  private chase(session: MultiplayerSession, players: readonly PlayerInfo[], c: Readonly<ChaseState>, g: Readonly<Ground>, km: number): void {
+    const { places, shown, tags } = this, me = g.viewing ? g.watched : session.you, t = session.timelineMs();
+    const police = me >= 0 && isPolice(c, me, t);
+    let runners = 0, ahead = Infinity, near = Infinity;
+    places.begin();
+    for (const p of players) {
+      if (p.role !== 'driver' || !hasCar(p)) continue;
+      const own = p.id === session.you && !g.viewing, r = session.remotes[p.id], theirs = isPolice(c, p.id, t), z = own ? g.ownZ : r.visible ? r.pose.pz : Number.NaN;
+      places.addAt(p.id, z);
+      tags[p.id] = theirs ? POLICE_TAG : p.finish !== undefined ? 'OK' : '';
+      if (!theirs && p.finish === undefined) {
+        runners++;
+        if (p.id !== me && z >= g.ownZ && z - g.ownZ < ahead) ahead = z - g.ownZ;
+      } else if (theirs && p.id !== me && Math.abs(z - g.ownZ) < Math.abs(near)) near = z - g.ownZ;
+    }
+    places.end();
+    const through = players.some((p) => p.id === me && p.finish !== undefined), run = session.runMs(), left = gateZ(km) - g.ownZ, ends = session.raceEndsInMs();
+    shown.count = places.count;
+    shown.me = me;
+    shown.length = 1000;
+    shown.timeMs = g.viewing ? session.playbackMs : run;
+    shown.endsInMs = Number.NaN;
+    shown.tags = tags;
+    shown.place = police ? 'Police' : 'Runner';
+    shown.of = '';
+    if (police) {
+      shown.left = runners === 1 ? '1 runner left' : `${runners} runners left`;
+      shown.right = ahead < Infinity ? `next ${this.stage.far(ahead)} ahead` : ' ';
+    } else {
+      shown.left = through ? 'you got away' : `${this.stage.far(Math.max(0, left))} to the gate`;
+      shown.right = near < Infinity ? `police ${this.stage.far(Math.abs(near))} ${near < 0 ? 'behind' : 'ahead'}` : ' ';
+    }
+    shown.note = !g.viewing && session.farBehind ? 'R: back to the chase' : runners > 0 && ends < CHASE_NOTE_MS ? `The chase ends in ${Math.ceil(ends / 1000)} s` : '';
+    this.stage.race(shown);
+    this.warnings(session, players, c, g, police, through, run);
+  }
+
+  /** The big sign: the police behind a runner, the runner in front of the police, or the start that is still to come. */
+  private warnings(session: MultiplayerSession, players: readonly PlayerInfo[], c: Readonly<ChaseState>, g: Readonly<Ground>, police: boolean, through: boolean, run: number): void {
+    const { stage } = this, me = g.viewing ? g.watched : session.you, sight = session.sight;
+    const held = g.viewing ? 0 : session.heldMs();
+    if (me < 0 || g.crashed) { this.behindMs = 0; return stage.alarm(''); }
+    if (held > 0 && run > -HEAD_START_MS) {
+      const s = Math.ceil(held / 1000);
+      stage.alarm('police', false, 'You are the police', `They get a head start. You go in ${s}`);
+      if (s <= BEEP_ALL && s !== this.beeped && run > 0) { this.beeped = s; stage.sound('count'); }
+      return;
+    }
+    if (police) {
+      const at = sight.catching(me);
+      if (at < 0 || sight.clock(at) < SHOWN_FROM_MS) return stage.alarm('');
+      const s = sight.secondsLeft(at);
+      return stage.alarm('chase', s <= HURRY_S, `Stay behind ${nameIn(players, at)}: ${s}`, 'Then they are police too');
+    }
+    const ms = through ? 0 : sight.clock(me);
+    if (ms < SHOWN_FROM_MS) {
+      if (this.behindMs >= LOST_FROM_MS && !through && !g.viewing) { stage.tell('You lost them!', 'Keep going'); stage.sound('leave'); }
+      this.behindMs = 0;
+      return stage.alarm('');
+    }
+    this.behindMs = ms;
+    const s = sight.secondsLeft(me), hurry = s <= HURRY_S;
+    stage.alarm('police', hurry, hurry ? 'SHAKE THEM OFF!' : 'POLICE BEHIND YOU', g.viewing ? `${nameIn(players, me)} joins them in ${s}` : `You join them in ${s}`);
+    if (s !== this.beeped && !g.viewing) { this.beeped = s; stage.sound('count'); }
+  }
+
+  /** Who joined the police, who got away, how it ended: said once, when it happens on our timeline. */
+  private chaseNews(session: MultiplayerSession, players: readonly PlayerInfo[], c: Readonly<ChaseState>, runId: number): void {
+    const t = session.timelineMs(), you = session.you;
+    let away = 0;
+    for (const p of players) if (p.finish !== undefined) away++;
+    if (runId !== this.runId) {
+      this.runId = runId;
+      this.joined = 0;
+      // (Whoever comes into a chase under way hears only what is new.)
+      while (t > JUST_MS && this.joined < c.joined.length && c.joined[this.joined].ms <= t) this.joined++;
+      this.away = t > JUST_MS ? away : 0;
+      this.beeped = -1;
+      this.behindMs = 0;
+      this.over = false;
+      this.toldStart = t > JUST_MS;
+    }
+    if (!this.toldStart && t >= 0) {
+      this.toldStart = true;
+      const first = players.filter((p) => isPolice(c, p.id, 0));
+      if (!first.some((p) => p.id === you)) this.stage.tell('Run!', `${first.map((p) => p.nickname).join(' and ')} ${first.length === 1 ? 'is' : 'are'} the police`);
+    }
+    if (this.joined < c.joined.length && c.joined[this.joined].ms <= t) {
+      const j = c.joined[this.joined++], left = this.runnersLeft(players, c, t), rest = left === 0 ? 'Nobody is left to catch' : left === 1 ? '1 runner left' : `${left} runners left`;
+      if (j.slot === you) {
+        const next = this.nextRunner(session, players, c, t);
+        this.stage.tell('You are police now', left === 0 ? rest : next >= 0 ? `Catch ${nameIn(players, next)}!` : rest);
+        this.stage.sound('go');
+      } else {
+        this.stage.tell(j.by === you ? `You caught ${nameIn(players, j.slot)}!` : `${nameIn(players, j.slot)} joined the police`, j.by < 0 ? `After a crash. ${rest}` : rest);
+        this.stage.sound(j.by === you ? 'go' : 'leave');
+      }
+      return;
+    }
+    if (away > this.away) {
+      this.away = away;
+      const last = players.filter((p) => p.finish !== undefined).reduce((a, p) => ((p.finish ?? 0) > (a.finish ?? 0) ? p : a));
+      if (last.id === you) { this.stage.tell('You got away!', 'Through the gate'); this.stage.sound('go'); } else this.stage.tell(`${last.nickname} got away`, 'Through the gate');
+      return;
+    }
+    if (!this.over && this.joined === c.joined.length && this.runnersLeft(players, c, t) === 0) {
+      this.over = true;
+      if (away === 0) this.stage.tell('The police win', 'Nobody got away');
+    }
+  }
+
+  private runnersLeft(players: readonly PlayerInfo[], c: Readonly<ChaseState>, t: number): number {
+    let n = 0;
+    for (const p of players) if (p.role === 'driver' && hasCar(p) && p.finish === undefined && !isPolice(c, p.id, t)) n++;
+    return n;
+  }
+
+  /** The runner nearest to our car, whom a new police car goes after. */
+  private nextRunner(session: MultiplayerSession, players: readonly PlayerInfo[], c: Readonly<ChaseState>, t: number): number {
+    const own = this.shown.me;
+    let at = -1, least = Infinity;
+    for (const p of players) {
+      if (p.id === own || !hasCar(p) || p.finish !== undefined || isPolice(c, p.id, t) || !session.remotes[p.id].visible) continue;
+      const d = Math.abs(session.remotes[p.id].pose.pz - this.ownZ);
+      if (d < least) { least = d; at = p.id; }
+    }
+    return at;
   }
 }

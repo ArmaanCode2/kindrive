@@ -1,0 +1,68 @@
+// Police chase as one page sees it: how long a police car has been right behind each runner. The same rules as the room's
+// (chase.ts), on the cars as they are drawn here. Only to show it: the clock stands just before the end until the room has
+// decided. No allocation after construction.
+import type { RemoteCar } from './multiplayer';
+import type { PlayerInfo } from '../net/protocol';
+import { hasCar } from '../ui/lobbyState';
+import { behind, CATCH_MS, CatchClocks, catchesFrom, isPolice, type ChaseState } from './chase';
+import type { SimSnapshot } from './snapshot';
+
+/** From this much on the clock, the places of the two cars are wanted sooner. */
+const NEAR_MS = 6000;
+/** What the page shows at most before the room's word. */
+const MOST_MS = CATCH_MS - 1;
+
+export class ChaseSight {
+  private readonly clocks = new CatchClocks();
+
+  /** At time `t` of this page: `own` is our own car in the simulation (-1: we only watch), everybody else is where they are drawn. */
+  look(chase: Readonly<ChaseState>, players: readonly PlayerInfo[], remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>, t: number): void {
+    if (!(t >= 0)) return;
+    for (let i = 0; i < players.length; i++) {
+      const r = players[i];
+      if (!this.chased(r, remotes, own) || isPolice(chase, r.id, t)) continue;
+      let by = -1, least = Infinity;
+      for (let k = 0; k < players.length; k++) {
+        const p = players[k];
+        if (p.id === r.id || !(t >= catchesFrom(chase, p.id)) || !this.chased(p, remotes, own)) continue;
+        const d = this.apart(p.id, r.id, remotes, own, sim);
+        if (d >= 0 && d < least) { least = d; by = p.id; }
+      }
+      this.clocks.step(r.id, t, by);
+    }
+  }
+
+  /** How long somebody has been right behind the runner in `slot`, ms; 0: nobody is. */
+  clock(slot: number): number { return slot < 0 ? 0 : Math.min(MOST_MS, this.clocks.ms[slot]); }
+
+  /** Seconds until that runner is caught, at least 1. */
+  secondsLeft(slot: number): number { return Math.max(1, Math.ceil((CATCH_MS - this.clock(slot)) / 1000)); }
+
+  /** The runner police car `slot` is catching (the one it has been behind longest); -1: nobody. */
+  catching(slot: number): number {
+    let at = -1;
+    for (let i = 0; i < this.clocks.ms.length; i++) if (this.clocks.ms[i] > 0 && this.clocks.by[i] === slot && (at < 0 || this.clocks.ms[i] > this.clocks.ms[at])) at = i;
+    return at;
+  }
+
+  /** `slot` is about to be caught, or about to catch somebody. */
+  near(slot: number): boolean {
+    for (let i = 0; i < this.clocks.ms.length; i++) if (this.clocks.ms[i] >= NEAR_MS && (i === slot || this.clocks.by[i] === slot)) return true;
+    return false;
+  }
+
+  clear(): void { this.clocks.clear(); }
+
+  private chased(p: Readonly<PlayerInfo>, remotes: readonly RemoteCar[], own: number): boolean {
+    return hasCar(p) && p.finish === undefined && (p.id === own || remotes[p.id].visible);
+  }
+
+  private apart(police: number, runner: number, remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>): number {
+    const c = sim.carCurr, v = sim.velocity, z = c.z + sim.originZ;
+    if (police === own) { const r = remotes[runner].pose; return behind(c.x, z, v.x, v.z, r.px, r.pz, r.vx, r.vz); }
+    const p = remotes[police].pose;
+    if (runner === own) return behind(p.px, p.pz, p.vx, p.vz, c.x, z, v.x, v.z);
+    const r = remotes[runner].pose;
+    return behind(p.px, p.pz, p.vx, p.vz, r.px, r.pz, r.vx, r.vz);
+  }
+}

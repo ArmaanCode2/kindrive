@@ -16,7 +16,7 @@ function stage() {
   let alarm = '', shown: RaceShown | null = null;
   const s: ModeStage = {
     race: (r) => { shown = { ...r, order: r.order.map((p) => ({ ...p })) }; }, alarm: (a, hurry, big, small) => { alarm = a === '' ? '' : `${a}${hurry ? '!' : ''} ${big} | ${small}`; },
-    tell: (big, small) => { said.push(`${big} | ${small}`); }, sound: (n) => { sounds.push(n); }, vanish: (slot) => { gone.push(slot); },
+    tell: (big, small) => { said.push(`${big} | ${small}`); }, sound: (n) => { sounds.push(n); }, vanish: (slot) => { gone.push(slot); }, far: (m) => `${Math.round(m)} m`,
   };
   return { s, said, sounds, gone, get alarm() { return alarm; }, get shown() { return shown!; } };
 }
@@ -30,8 +30,8 @@ function room(you: number, places: number[], cut: Play['cut'], cutIn = 40_000, r
   };
   return { players, session: session as unknown as MultiplayerSession, set: (o: object) => Object.assign(session, o) };
 }
-const view = (s: ReturnType<typeof stage>) => new ModeView(s.s, new RaceRun(), { order: [], count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '' });
-const own = (z: number) => ({ viewing: false, ownZ: z, watched: -1 });
+const view = (s: ReturnType<typeof stage>) => new ModeView(s.s, new RaceRun(), { order: [], count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '', place: '', of: '', tags: null });
+const own = (z: number) => ({ viewing: false, crashed: false, ownZ: z, watched: -1 });
 
 describe('Last one out on the screen', () => {
   it('the place on the road, the clock, and how much room there is', () => {

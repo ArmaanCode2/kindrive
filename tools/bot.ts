@@ -72,7 +72,7 @@
 // Recorded: crashes told directly, and every time the game's crash code plays another car's crash.
 //
 // The bot owns no timers: whoever runs it calls advance(localNowMs) often.
-import type { CarId } from '../src/vehicle/cars';
+import type { CarId, Tune } from '../src/vehicle/cars';
 import type { SkyChoice } from '../src/world/conditions';
 import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
@@ -372,7 +372,9 @@ export class Bot {
     // The game's session restores a rejoining driver through RunHost.restoreCar.
     const host: RunHost & { restoreCar(rec: CarStateRecord): void } = {
       snapshot: sim.snapshot,
-      startRun: (seed, slot, car, sky) => this.startRun(seed, slot, car, sky),
+      startRun: (seed, slot, car, sky, _race, tune) => this.startRun(seed, slot, car, sky, tune),
+      retune: (tune) => sim.retune(tune),
+      comeBack: (z, speed) => this.comeBack(z, speed),
       setBumps: (on) => {
         sim.setBumps(on);
         return sim.bumps;
@@ -900,10 +902,24 @@ export class Bot {
     if (this.framesSinceResume < Infinity) this.framesSinceResume++;
   }
 
-  private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice): void {
+  /** Police chase: our car is on the road again after a crash, as in the game. */
+  private comeBack(z: number, speed: number): void {
+    const you = Math.max(0, this.you), lane = you % ROAD.lanes;
+    this.sim.comeBack(z, ROAD.laneOffset(lane, -1), speed);
+    this.stepper.reset();
+    this.director.comeBack(you);
+    this.driver.reset(lane);
+    this.history.clear();
+    this.crash = null;
+    this.pendingOwn = null;
+    this.detector.reset();
+    this.log(`back on the road at ${z.toFixed(0)} m`);
+  }
+
+  private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, tune: Tune = 'own'): void {
     const run = this.session?.state.room?.run;
     this.sim.takeRoad(seed);
-    this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE));
+    this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE), tune);
     this.stepper.reset();
     this.driver.reset(spawnSlot(slot).lane);
     this.history.clear();

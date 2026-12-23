@@ -1,6 +1,7 @@
 // Validation of server control messages: the server's text is untrusted input. Anything that does not
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
+import type { ChaseState } from '../game/chase';
 import { pickRace } from '../game/race';
 import { CAR_IDS } from '../vehicle/cars';
 import { pickRunSky, pickSky } from '../world/conditions';
@@ -42,6 +43,8 @@ function isBool(v: unknown): v is boolean {
 
 /** Nobody wins more often in one evening. */
 const MAX_WINS = 100_000;
+/** Nor does a car come back more often in one run. */
+const MAX_LIFE = 100_000;
 const isTime = (v: unknown): v is number => isNum(v) && v >= 0 && v <= 1e9;
 
 function oneOf<T extends string>(v: unknown, set: readonly T[]): v is T {
@@ -79,6 +82,11 @@ function parsePlayer(v: unknown): PlayerInfo | null {
     if (!isTime(v.finish)) return null;
     player.finish = v.finish;
   }
+  if (v.back !== undefined) {
+    const b = v.back;
+    if (!isObj(b) || !isInt(b.life, 1, MAX_LIFE) || !isTime(b.ms) || !isNum(b.z)) return null;
+    player.back = { life: b.life, ms: b.ms, z: b.z };
+  }
   if (v.wins !== undefined) {
     if (!isInt(v.wins, 0, MAX_WINS)) return null;
     player.wins = v.wins;
@@ -95,6 +103,15 @@ function parsePlay(v: unknown): Play | undefined {
     const { at, n, out, won } = v.cut;
     if ((at !== null && !isNum(at)) || !isInt(n, 0, MAX_PLAYERS) || !isInt(out, -1, MAX_PLAYERS - 1) || !isInt(won, -1, MAX_PLAYERS - 1)) return undefined;
     play.cut = { at, n, out, won };
+  }
+  if (v.chase !== undefined) {
+    if (!isObj(v.chase) || !isInt(v.chase.first, 0, (1 << MAX_PLAYERS) - 1) || !Array.isArray(v.chase.joined) || v.chase.joined.length > MAX_PLAYERS) return undefined;
+    const joined: ChaseState['joined'] = [];
+    for (const j of v.chase.joined as unknown[]) {
+      if (!isObj(j) || !isInt(j.slot, 0, MAX_PLAYERS - 1) || !isTime(j.ms) || !isInt(j.by, -1, MAX_PLAYERS - 1)) return undefined;
+      joined.push({ slot: j.slot, ms: j.ms, by: j.by });
+    }
+    play.chase = { first: v.chase.first, joined };
   }
   return play;
 }
@@ -164,7 +181,7 @@ function parseRoom(v: unknown): RoomSnapshot | null {
   return snapshot;
 }
 
-const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost', 'finished', 'late', 'touched', 'cut', 'won'];
+const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost', 'finished', 'late', 'touched', 'cut', 'won', 'caught', 'police'];
 
 function parseResult(v: unknown): RunResult | null {
   if (!isObj(v)) return null;
@@ -176,6 +193,10 @@ function parseResult(v: unknown): RunResult | null {
   if (outcome === 'finished') {
     if (!isTime(v.raceMs)) return null;
     result.raceMs = v.raceMs;
+  }
+  if (v.catches !== undefined) {
+    if (!isInt(v.catches, 0, MAX_PLAYERS)) return null;
+    result.catches = v.catches;
   }
   return result;
 }
@@ -218,13 +239,14 @@ export function parseServerMessage(text: string): ServerMessage | null {
       if (v.kind === 'crash') {
         if (!isInt(v.car, 0, MAX_PLAYERS - 1) || !isInt(v.runMs, 0, 1e9) || !isInt(v.seed, 0, 0xffffffff)) return null;
         if (!isCrashReport(v.state) || (v.after !== undefined && !isBodyMotion(v.after))) return null;
+        if (v.life !== undefined && !isInt(v.life, 1, MAX_LIFE)) return null;
         const occ = v.occupants, seats = v.seats;
         if (!Array.isArray(occ) || !Array.isArray(seats) || occ.length < 1 || occ.length > PASSENGER_SEATS + 1 || seats.length !== occ.length) return null;
         if (!occ.every((x) => isInt(x, 0, MAX_PLAYERS - 1)) || !seats.every((x) => isInt(x, 0, PASSENGER_SEATS))) return null;
         return {
           t: 'event', kind: 'crash', car: v.car, at: v.at, runMs: v.runMs, state: pickCrashReport(v.state),
           ...(v.after === undefined ? {} : { after: pickBodyMotion(v.after) }), seed: v.seed,
-          occupants: occ.slice() as number[], seats: seats.slice() as number[],
+          occupants: occ.slice() as number[], seats: seats.slice() as number[], ...(v.life === undefined ? {} : { life: v.life }),
         };
       }
       if (v.kind === 'claim') {

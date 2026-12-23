@@ -3,17 +3,18 @@
 import { choiceOf, LENGTHS, type Mode, modeOf, MODES, type RaceChoice } from '../game/race';
 import { el, isolateKeys } from './dom';
 
-export const MODE_NAMES: Record<Mode, string> = { cruise: 'Cruise', race: 'Race', last: 'Last one out' };
+export const MODE_NAMES: Record<Mode, string> = { cruise: 'Cruise', race: 'Race', last: 'Last one out', chase: 'Police chase' };
 
 /** How each mode goes, for somebody who has never played it. The first line is the goal. */
 export const MODE_CARDS: Record<Mode, readonly string[]> = {
   cruise: ['Drive as far as you can.', 'Everybody shares the same road and the same traffic.', 'A crash ends your run. You can ride along with a friend then.'],
   race: ['Be the first through the finish gate.', 'You see your place and the way left all the time.', 'A crash puts you out.'],
+  chase: ['Reach the gate before the police catch you.', 'Police right behind you for 8 seconds: you join them. Shake them off.', 'A crash makes you police too. All cars are equally fast, police a little faster.'],
   last: ['Be the last car still driving.', 'After a minute the car in last place goes out, then again and again.', 'Traffic and weather get worse. A crash puts you out too.'],
 };
 
 /** Drivers a mode needs before its own rules start (with fewer, everybody simply drives). */
-export const MODE_NEEDS: Partial<Record<Mode, number>> = { last: 2 };
+export const MODE_NEEDS: Partial<Record<Mode, number>> = { last: 2, chase: 2 };
 
 export interface ModePicker {
   readonly root: HTMLDivElement;
@@ -49,7 +50,7 @@ export function modePicker(onPick: (race: RaceChoice) => void): ModePicker {
 
   let filled: Mode | null = null, carded: Mode | null = null;
   const pick = () => onPick(choiceOf(mode.value as Mode, Number(length.value), strict.checked));
-  mode.addEventListener('change', pick);
+  mode.addEventListener('change', () => onPick(choiceOf(mode.value as Mode, 0, strict.checked))); // (each mode has its own usual gate)
   length.addEventListener('change', pick);
   strict.addEventListener('change', pick);
   return {

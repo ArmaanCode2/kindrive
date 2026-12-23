@@ -28,7 +28,7 @@ import { RagdollPool } from '../physics/ragdoll';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
 import { BumpCars, type BumpTuning } from './bumpCars';
 import { CrashDetector } from '../vehicle/crashDetector';
-import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { DEFAULT_CAR, specOf, type CarId, type Tune } from '../vehicle/cars';
 import { CAR_DIMENSIONS, PlayerCar, type DriveControls } from '../vehicle/playerCar';
 import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
@@ -497,6 +497,36 @@ export class Simulation {
     this.fillSnapshot();
   }
 
+  /** Police chase: our car has another engine from now on, and drives through everybody for a moment (as after a pause). */
+  retune(tune: Tune): void {
+    this.car.retune(tune);
+    if (this.crashed) return;
+    this.ghostSteps = Math.max(this.ghostSteps, RESUME_GHOST_STEPS);
+    this.updateGhost();
+  }
+
+  /**
+   * Our car is on the road again after a crash, in the middle of a run: whole, rolling at `speed` (m/s) along the line
+   * `offset` metres beside the middle of the road, and a ghost at first, as after a pause. The run's clock, the traffic we hit
+   * and the other wrecks stay as they are.
+   */
+  comeBack(worldZ: number, offset: number, speed: number): void {
+    this.crashed = false;
+    this.car.locked = false;
+    this.snapshot.crash = null;
+    this.snapshot.hardHit = 0;
+    this.controls.steer = 0;
+    const p = this.road.levelAt(worldZ, offset), t = this.road.tangent(worldZ), yaw = Math.atan2(t.x, t.z), n = Math.hypot(t.x, t.y, t.z) || 1;
+    this.restoreCar({
+      px: p.x, py: p.y + BODY_ORIGIN_HEIGHT + 0.02, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
+      vx: (speed * t.x) / n, vy: (speed * t.y) / n, vz: (speed * t.z) / n, wx: 0, wy: 0, wz: 0,
+    });
+    this.paused = true;
+    this.pausedSteps = 0;
+    this.setPaused(false);
+    this.fillSnapshot();
+  }
+
   /**
    * Stand the car on the hard shoulder at the start: the idle car behind the start menu, with traffic
    * flowing past. Call right after a restart (the run clock and traffic go on as they are).
@@ -515,7 +545,7 @@ export class Simulation {
    * Start a run with a given traffic seed from spawn slot 0..7 (multiplayer: from the server's run), in the chosen
    * car and weather, or in the ones the room wrote into the run.
    */
-  restartRun(trafficSeed: number, slot: number, car: CarId = this.chosenCar, sky: Readonly<SkyChoice> = this.chosenSky, amount: TrafficAmount = 'normal'): void {
+  restartRun(trafficSeed: number, slot: number, car: CarId = this.chosenCar, sky: Readonly<SkyChoice> = this.chosenSky, amount: TrafficAmount = 'normal', tune: Tune = 'own'): void {
     this.leaveHosting();
     setTrafficAmount(amount);
     this.traffic.clear();
@@ -527,7 +557,7 @@ export class Simulation {
     this.colliders.rebase();
     this.colliders.update(START_Z);
     const { pos, rot } = this.startPose(slot);
-    if (this.car.spec.id !== car) this.car.setCar(car);
+    if (this.car.spec !== specOf(car, tune)) this.car.setCar(car, tune);
     this.car.resetTo(pos, rot);
     this.controls.steer = 0;
     this.runTime = 0;

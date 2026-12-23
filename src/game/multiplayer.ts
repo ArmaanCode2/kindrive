@@ -28,7 +28,7 @@
 // here by the room's own rules. The room's copy then changes nothing if it says the same; if it differs, what played
 // is taken back (`undone`) and the room's version plays; if it never comes although the room still shows that car
 // driving, it is taken back too.
-import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { DEFAULT_CAR, type CarId, type Tune } from '../vehicle/cars';
 import { PHYSICS_DT } from '../physics/physics';
 import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import type {
@@ -50,7 +50,10 @@ import {
 import { acceptSample, fillCarState, SendSchedule } from './carState';
 import type { BumpCars } from './bumpCars';
 import { ejectSeed } from './eject';
-import { CRUISE, sameRace, type RaceChoice } from './race';
+import { ChaseSight } from './chaseSight';
+import { COME_BACK_BEHIND_M, FAR_BEHIND_M, HEAD_START_MS, isPolice, type ChaseState } from './chase';
+import { CRUISE, sameRace, startZ, type RaceChoice } from './race';
+import { Lives } from './lives';
 import { smoothAngle, type HeadAngles } from './look';
 import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, WRECK_EVENTS, type CrashEventRecord } from './runEvents';
 import type { SimSnapshot } from './snapshot';
@@ -65,7 +68,9 @@ export interface RunHost {
    * sim.restartRun plus the renderer's resets (chunks, stepper, cameras). Car, weather and time of day are what the room
    * wrote into the run, not what is chosen here now: a reload in the middle of a run brings the same ones back.
    */
-  startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, race: RaceChoice): void;
+  startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, race: RaceChoice, tune: Tune): void;
+  /** Police chase: our car is another one under the bonnet from now on (PlayerCar.retune), and a ghost for a moment. */
+  retune?(tune: Tune): void;
   /**
    * Whether friends' cars can be bumped into in the run that is about to start (Simulation.setBumps): called right before
    * startRun. What it returns is told who drives where, every frame. Optional: without it one drives through everybody.
@@ -80,6 +85,8 @@ export interface RunHost {
    * renderer's resets). Optional: without it a rejoining driver starts from the spawn slot.
    */
   restoreCar?(state: CarStateRecord): void;
+  /** Our car is on the road again after a crash, in the middle of the run (Simulation.comeBack plus the end of the crash scene): near world z `z`, rolling at `speed`, m/s. */
+  comeBack?(z: number, speed: number): void;
 }
 
 export interface SessionOptions {
@@ -164,8 +171,16 @@ export const CRASH_STORE_PREFIX = 'kindrive.crash.';
 const CAR_ASK_MS = 2000;
 
 /** Our own crash in a run, until the room has us out. */
+/** Our car comes back rolling at least, and at most, this fast, m/s. */
+const COME_BACK_SPEED = 22;
+const COME_BACK_FASTEST = 45;
+/** Police chase, near a catch: our place goes to the room this often, ms. */
+const PLACE_EVERY_MS = 200;
+
 interface OwnCrash {
   runId: number;
+  /** Which life of our car it ended. */
+  life: number;
   runMs: number;
   state: CrashReport;
   after?: BodyMotion;
@@ -318,8 +333,10 @@ export class MultiplayerSession {
   private cutTold = Number.NaN;
   /** "Drive next run" went out during this run: said again after a reconnect (the room may have missed it). */
   private driveNextSent = false;
-  /** Per slot: run time of that car's crash this run (NaN: none). Viewers draw the car until then. */
-  private readonly crashAt: number[] = [];
+  /** When the cars crashed and came back in this run. Viewers draw a car until its crash. */
+  private readonly lives = new Lives();
+  /** Per slot: run time of the newest position taken in (-1: none in this run). */
+  private readonly newestMs = new Float64Array(MAX_PLAYERS).fill(-1);
   /** Crashes heard directly and not yet from the room, per car: the event we made of it, and since when. */
   private readonly provisional: ({ msg: CrashMessage; at: number; since: number } | null)[] = new Array<null>(MAX_PLAYERS).fill(null);
   /** Cars whose crash, as far as it has played, is to be taken back (the game's crash code empties this). */
@@ -331,8 +348,15 @@ export class MultiplayerSession {
   /** Our own crash report, re-sent until the room has us out of the run. */
   private pendingCrash: OwnCrash | null = null;
   private crashSentAt = Number.NEGATIVE_INFINITY;
-  /** The run our car crashed in (here, or before a reload of this tab): never driven again. -1: none. */
+  /** The run our car crashed in (here, or before a reload of this tab), and which life that ended: never driven again in that one. -1: none. */
   private crashedRunId = -1;
+  private crashedLife = -1;
+  /** The life of our car the simulation has. */
+  private livedLife = 0;
+  /** Police chase: the clocks of the runners as this page sees them, and what our car has under the bonnet. */
+  readonly sight = new ChaseSight();
+  private tune: Tune = 'own';
+  private placeToldAt = Number.NEGATIVE_INFINITY;
   private epilogue: Epilogue | null = null;
 
   constructor(private readonly opts: SessionOptions) {
@@ -351,7 +375,6 @@ export class MultiplayerSession {
       this.drivers.push(-1);
       this.keptRecords.push(newCarStateRecord());
       this.keptRunIds.push(-1);
-      this.crashAt.push(Number.NaN);
     }
   }
 
@@ -634,7 +657,9 @@ export class MultiplayerSession {
     const me = findPlayer(s.room, s.you);
     if (!me || !this.conn || s.failure || s.room?.phase !== 'running') return;
     if (this.presentRunMs() < 0 || !this.takeTap()) return;
-    this.conn.sendControl({ t: 'restart', press: !me.restart });
+    // Police chase, left behind: the same key brings the car back to the others.
+    if (this.farBehind) this.conn.sendControl({ t: 'catchUp' });
+    else this.conn.sendControl({ t: 'restart', press: !me.restart });
   }
 
   /** The car this player wants from the next run on. The room is told until it has it (see syncCar). */
@@ -800,11 +825,12 @@ export class MultiplayerSession {
    */
   reportCrash(runMs: number, state: CrashReport, after?: BodyMotion): void {
     const run = this.state.room?.phase === 'running' ? this.state.room.run : null;
-    if (!run || !hasCar(findPlayer(this.state.room, this.state.you)) || this.crashedRunId === run.runId) return;
+    if (!run || !hasCar(findPlayer(this.state.room, this.state.you)) || this.crashedIn(run.runId, this.livedLife)) return;
     if (!Number.isFinite(runMs) || !isCrashReport(state)) return;
     // Whole milliseconds, as the room stamps it (ejectSeed rounds the same way, so the seeds match).
-    this.pendingCrash = { runId: run.runId, runMs: Math.max(0, Math.round(runMs)), state: pickCrashReport(state), ...motion(after) };
+    this.pendingCrash = { runId: run.runId, life: this.livedLife, runMs: Math.max(0, Math.round(runMs)), state: pickCrashReport(state), ...motion(after) };
     this.crashedRunId = run.runId;
+    this.crashedLife = this.livedLife;
     this.saveCrash(this.pendingCrash);
     this.resendCrash();
   }
@@ -840,15 +866,27 @@ export class MultiplayerSession {
     const conn = this.conn;
     const room = this.state.room;
     if (!c || !conn || !room) return; // (no room yet right after a reload: wait for it)
-    if (room.run?.runId !== c.runId || !hasCar(findPlayer(room, this.state.you))) {
-      this.pendingCrash = null; // the room has us out (or the run is over): nothing left to tell
+    if (this.crashTaken(room, c)) {
+      this.pendingCrash = null; // the room has us out, or in the next life (or the run is over): nothing left to tell
       return;
     }
     // Through the gate and then crashed, with the connection away in between: the room takes no finish from a car that is out.
     if (this.pendingFinish?.runId === c.runId) { this.finishSentAt = Number.NEGATIVE_INFINITY; this.syncFinish(this.localNow()); }
-    conn.sendControl({ t: 'crash', runMs: c.runMs, state: c.state, ...motion(c.after) });
+    conn.sendControl({ t: 'crash', runMs: c.runMs, state: c.state, ...motion(c.after), ...(c.life > 0 ? { life: c.life } : {}) });
     this.crashSentAt = this.localNow();
   }
+
+  /** The room knows of this crash of ours. */
+  private crashTaken(room: RoomSnapshot | null, c: Readonly<OwnCrash>): boolean {
+    const me = findPlayer(room, this.state.you);
+    return room?.run?.runId !== c.runId || !hasCar(me) || (me?.back?.life ?? 0) > c.life;
+  }
+
+  /** Our car crashed in this run in life `life` or a later one. */
+  private crashedIn(runId: number, life: number): boolean { return this.crashedRunId === runId && this.crashedLife >= life; }
+
+  /** The life the room has our car in. */
+  private get roomLife(): number { return findPlayer(this.state.room, this.state.you)?.back?.life ?? 0; }
 
   private crashKey(): string {
     return `${CRASH_STORE_PREFIX}${this.opts.code}`;
@@ -870,9 +908,9 @@ export class MultiplayerSession {
     }
     if (!raw) return null;
     try {
-      const v = JSON.parse(raw) as { runId?: unknown; runMs?: unknown; state?: unknown; after?: unknown };
+      const v = JSON.parse(raw) as { runId?: unknown; life?: unknown; runMs?: unknown; state?: unknown; after?: unknown };
       if (v.runId !== runId || typeof v.runMs !== 'number' || !Number.isFinite(v.runMs) || !isCrashReport(v.state)) return null;
-      return { runId, runMs: Math.max(0, Math.round(v.runMs)), state: pickCrashReport(v.state), ...motion(v.after) };
+      return { runId, life: typeof v.life === 'number' && v.life > 0 ? Math.floor(v.life) : 0, runMs: Math.max(0, Math.round(v.runMs)), state: pickCrashReport(v.state), ...motion(v.after) };
     } catch {
       return null;
     }
@@ -937,10 +975,12 @@ export class MultiplayerSession {
     const conn = this.conn;
     const run = runToStart(this.state, this.appliedRunId);
     // Not a run our car already crashed in (a reload before the room heard of it): no car back.
-    if (run && canStart && conn && conn.clock.synced && run.runId !== this.crashedRunId) {
+    if (run && canStart && conn && conn.clock.synced && !this.crashedIn(run.runId, this.roomLife)) {
       this.bumps = host.setBumps?.(run.bumping === true) ?? null;
-      host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky, run.race);
+      this.tune = this.tuneOf(this.state.you, 0);
+      host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky, run.race, this.tune);
       this.appliedRunId = run.runId;
+      this.livedLife = 0;
       this.schedule.reset();
       this.simPaused = false; // restartRun cleared the simulation's pause
       if (run.runId === this.restoreRunId) this.restoreDeadline = this.localNow() + RESTORE_WINDOW_MS;
@@ -956,10 +996,96 @@ export class MultiplayerSession {
       }
     }
     this.applyRestore();
+    this.comeBack();
+    this.retune();
     const driving = this.driving;
     host.setClockFrozen(driving && this.runMs() < 0);
     this.applyPaused();
     this.tellBumps();
+  }
+
+  /** Our car crashed and the room has given it another life: from its first moment on the simulation has it back on the road. */
+  private comeBack(): void {
+    const back = findPlayer(this.state.room, this.state.you)?.back;
+    if (!back || back.life <= this.livedLife || !this.driving || !(this.runMs() >= back.ms)) return;
+    this.livedLife = back.life;
+    // Police chase: behind the last runner, as fast as they are. Otherwise where the car crashed.
+    const last = this.chase ? this.lastRunner() : -1, z = last < 0 ? back.z : this.remotes[last].pose.pz - COME_BACK_BEHIND_M;
+    const speed = last < 0 ? COME_BACK_SPEED : Math.min(COME_BACK_FASTEST, Math.max(COME_BACK_SPEED, this.remotes[last].pose.vz));
+    this.opts.host.comeBack?.(Math.max(z, startZ(0)), speed);
+  }
+
+  /** Police chase: how it stands (null: no chase under way). */
+  get chase(): Readonly<ChaseState> | null { return this.state.room?.phase === 'running' ? this.play?.chase ?? null : null; }
+
+  /** Whether the driver of `slot` is police on our timeline. */
+  police(slot: number): boolean {
+    const c = this.chase;
+    return c !== null && isPolice(c, slot, this.timelineMs());
+  }
+
+  /** The same as bits, for whoever draws the cars. */
+  get policeMask(): number {
+    const c = this.chase;
+    let mask = 0;
+    if (c) for (let i = 0; i < MAX_PLAYERS; i++) if (isPolice(c, i, this.timelineMs())) mask |= 1 << i;
+    return mask;
+  }
+
+  /** Police from the start stand still at first: until then, ms (0: we drive). */
+  heldMs(): number {
+    const c = this.chase;
+    return c !== null && this.driving && ((c.first >> this.state.you) & 1) === 1 ? Math.max(0, HEAD_START_MS - this.runMs()) : 0;
+  }
+
+  /** The runner furthest back that we see on the road, us excluded; -1: none. */
+  lastRunner(): number {
+    const c = this.chase, players = this.state.room?.players, t = this.timelineMs();
+    let at = -1;
+    if (c && players) {
+      for (const p of players) {
+        if (p.id === this.state.you || !hasCar(p) || p.finish !== undefined || isPolice(c, p.id, t) || !this.remotes[p.id].visible) continue;
+        if (at < 0 || this.remotes[p.id].pose.pz < this.remotes[at].pose.pz) at = p.id;
+      }
+    }
+    return at;
+  }
+
+  /** Police chase: we are police, and so far behind that we may ask for another go. */
+  get farBehind(): boolean {
+    if (!this.driving || !this.police(this.state.you) || this.heldMs() > 0 || !(this.newestOwnBack() <= this.runMs())) return false;
+    const last = this.lastRunner(), s = this.opts.host.snapshot;
+    return last >= 0 && s.carCurr.z + s.originZ < this.remotes[last].pose.pz - FAR_BEHIND_M;
+  }
+
+  private newestOwnBack(): number { return findPlayer(this.state.room, this.state.you)?.back?.ms ?? 0; }
+
+  /** What the car of `slot` has under the bonnet at run time `t`. */
+  private tuneOf(slot: number, t: number): Tune {
+    const c = this.chase;
+    return c === null ? 'own' : isPolice(c, slot, t) ? 'police' : 'runner';
+  }
+
+  private retune(): void {
+    if (!this.driving) return;
+    const tune = this.tuneOf(this.state.you, this.runMs());
+    if (tune === this.tune || tune === 'own') return;
+    this.tune = tune;
+    this.opts.host.retune?.(tune);
+  }
+
+  /** Police chase: our clocks, and near a catch our place goes out faster, so that the room knows it in time. */
+  private watchChase(now: number): void {
+    const c = this.chase, room = this.state.room;
+    if (!c || !room) return this.sight.clear();
+    // (Not our own car while it lies there as a wreck.)
+    const own = this.viewing || this.crashedIn(this.appliedRunId, this.livedLife) ? -1 : this.state.you;
+    this.sight.look(c, room.players, this.remotes, own, this.opts.host.snapshot, this.timelineMs());
+    if (this.driving && this.sight.near(this.state.you) && now - this.placeToldAt >= PLACE_EVERY_MS) {
+      this.placeToldAt = now;
+      this.sendOwnState();
+      this.conn?.flush?.();
+    }
   }
 
   /** Bumping: which friends are on the road in our run and linked directly. All of them anew every frame; no allocation. */
@@ -977,11 +1103,12 @@ export class MultiplayerSession {
     for (let i = 0; i < room.players.length; i++) {
       const p = room.players[i];
       // (A crash we heard of may be taken back, so it is looked at every time.)
-      if (p.id === this.state.you || p.id < 0 || p.id >= MAX_PLAYERS || !hasCar(p) || runMs >= this.crashAt[p.id]) continue;
+      if (p.id === this.state.you || p.id < 0 || p.id >= MAX_PLAYERS || !hasCar(p) || !this.there(p.id, runMs)) continue;
       const f = bumps.friends[p.id].friend;
       f.inRun = true;
       f.direct = conn.bothDirect?.(p.id) ?? false;
       f.car = run.cars[p.id] ?? DEFAULT_CAR;
+      f.tune = this.tuneOf(p.id, runMs);
       f.tracker = this.trackers[p.id] ?? null;
     }
   }
@@ -1033,7 +1160,23 @@ export class MultiplayerSession {
     }
     this.sendHead(now);
     this.smoothHeads(frameMs / 1000);
+    this.endCrashes(this.timelineMs());
+    this.watchChase(now);
     this.events.drain(this.timelineMs(), this.playHorn);
+  }
+
+  /** Car `id`, whose driver is in the run, is on the road at run time `t`, and we know where in its present life. */
+  private there(id: number, t: number): boolean {
+    return !this.lives.gone(id, t) && !(this.newestMs[id] < this.lives.newestSince(id) && t >= this.lives.newestSince(id));
+  }
+
+  /** Cars that are back at our time: what is left of the crash (wreck, people, a rider's fall) goes. */
+  private endCrashes(t: number): void {
+    for (let car = 0; car < MAX_PLAYERS; car++) {
+      if (!this.lives.ended(car, t) || car === this.state.you) continue;
+      // (Not played at all, when our time leapt over both.)
+      if (!this.crashes.remove((r) => r.car === car && r.runMs <= t)) this.undone.push(car);
+    }
   }
 
   private wantPaused(): boolean {
@@ -1071,7 +1214,10 @@ export class MultiplayerSession {
     if (this.restorePending && host.restoreCar && this.driving) {
       // The run is applied, so the clock is synced: a frame from an earlier, longer run is dropped here.
       const present = this.presentRunMs();
-      if (acceptSample(this.restoreRecord.runMs, present)) {
+      const back = findPlayer(this.state.room, this.state.you)?.back;
+      // (Of a life that is over: comeBack puts the car on the road.)
+      if (acceptSample(this.restoreRecord.runMs, present) && this.restoreRecord.runMs >= (back?.ms ?? 0)) {
+        this.livedLife = back?.life ?? 0;
         host.restoreCar(this.restoreRecord);
         // Resume as a ghost, braking for the time the car was away (as after a hidden tab).
         host.setPaused(true);
@@ -1099,13 +1245,14 @@ export class MultiplayerSession {
     const nextRunId = runIdOf(next.room);
     // A new run resets the trackers and events. The end of one does not: the epilogue keeps watching it.
     if (nextRunId !== runIdOf(prev.room) && nextRunId >= 0) this.resetTrackers();
+    if (next.room !== prev.room && next.room?.phase === 'running') for (const p of next.room.players) if (p.back) this.lives.returns(p.id, p.back.life, p.back.ms);
     if (next.failure && !prev.failure) this.conn?.close();
     if (next.room !== prev.room) this.driverCount = next.room ? driverIds(next.room.players, this.drivers) : 0;
     const prevMode = this.mode;
     this.trackRunEnd(prev, next, prevMode);
     if (next.room && next.room.phase !== 'running') this.driveNextSent = false; // the lobby shows the real role
     this.mode = this.epilogue ? this.epilogue.mode : viewModeOf(next);
-    if (this.pendingCrash && !hasCar(findPlayer(next.room, next.you))) this.pendingCrash = null;
+    if (this.pendingCrash && this.crashTaken(next.room, this.pendingCrash)) this.pendingCrash = null;
     if (this.mode !== prevMode) this.forgetHeadSent();
     if (prevMode === 'ride' && this.mode === 'spectate') {
       // The host car went out: keep watching it (the 3 s hold), then the next driver.
@@ -1163,9 +1310,10 @@ export class MultiplayerSession {
     // New to this run: the crashes the room tells us now are over. (Back after a lost link: they are news.)
     if (run.runId !== runIdOf(this.state.room)) this.pastUntil = msg.now;
     if (run.runId === this.appliedRunId) return;
-    const saved = this.crashedRunId === run.runId ? this.pendingCrash : this.loadCrash(run.runId);
-    if (saved) {
+    const life = findPlayer(msg.room, msg.you)?.back?.life ?? 0, saved = this.crashedRunId === run.runId ? this.pendingCrash : this.loadCrash(run.runId);
+    if (saved && saved.life >= life) {
       this.crashedRunId = run.runId;
+      this.crashedLife = saved.life;
       this.pendingCrash = saved;
       this.crashSentAt = Number.NEGATIVE_INFINITY;
       return;
@@ -1214,8 +1362,8 @@ export class MultiplayerSession {
         const heard = this.provisional[msg.car];
         this.provisional[msg.car] = null;
         // The room's version counts. Often it is what we have already; if not, ours goes.
-        const again = heard !== null && !sameCrash(heard.msg, msg) && this.takeBack(msg.car);
-        if (!Number.isNaN(this.crashAt[msg.car])) return; // once per car per run
+        const again = heard !== null && !sameCrash(heard.msg, msg) && this.takeBack(heard.msg);
+        if (this.lives.knows(msg.car, msg.life ?? 0)) return; // once per life of a car
         const rec = this.queueCrash(msg);
         if (!rec) return;
         rec.past = msg.at <= this.pastUntil;
@@ -1245,7 +1393,7 @@ export class MultiplayerSession {
     const rec = this.crashes.push(msg.runMs);
     if (!rec) return null;
     copyCrashEvent(msg, rec);
-    this.crashAt[msg.car] = msg.runMs;
+    this.lives.crashed(msg.car, msg.life ?? 0, msg.runMs);
     return rec;
   }
 
@@ -1256,7 +1404,7 @@ export class MultiplayerSession {
   private onDirectCrash(c: DirectCrash): void {
     const room = this.state.room;
     const run = room?.phase === 'running' ? room.run : null;
-    if (!room || !run || c.car === this.state.you || !hasCar(findPlayer(room, c.car)) || !Number.isNaN(this.crashAt[c.car])) return;
+    if (!room || !run || c.car === this.state.you || !hasCar(findPlayer(room, c.car)) || this.lives.knows(c.car, c.life)) return;
     const occupants = [c.car], seats = [0];
     for (let seat = 1; seat <= PASSENGER_SEATS; seat++) {
       for (const p of room.players) {
@@ -1267,15 +1415,16 @@ export class MultiplayerSession {
     }
     const msg: CrashMessage = {
       t: 'event', kind: 'crash', car: c.car, at: run.t0 + c.runMs, runMs: c.runMs, state: pickCrashReport(c.state), ...motion(c.after),
-      seed: ejectSeed(run.seed, c.car, c.runMs), occupants, seats,
+      seed: ejectSeed(run.seed, c.car, c.runMs), occupants, seats, ...(c.life > 0 ? { life: c.life } : {}),
     };
     const now = this.localNow();
     if (this.queueCrash(msg)) this.provisional[c.car] = { msg, at: now, since: now };
   }
 
-  /** Forget the crash of `car` as we have it. True if it had played already (then the game takes it back). */
-  private takeBack(car: number): boolean {
-    this.crashAt[car] = Number.NaN;
+  /** Forget this crash as we have it. True if it had played already (then the game takes it back). */
+  private takeBack(msg: CrashMessage): boolean {
+    const car = msg.car;
+    this.lives.undo(car, msg.life ?? 0);
     if (this.crashes.remove((r) => r.car === car)) return false;
     this.undone.push(car);
     return true;
@@ -1296,7 +1445,7 @@ export class MultiplayerSession {
       else if (status !== 'driving') continue;
       if (now - heard.since >= CRASH_CONFIRM_MS || now - heard.at >= CRASH_CONFIRM_MAX_MS) {
         this.provisional[car] = null;
-        this.takeBack(car);
+        this.takeBack(heard.msg);
       }
     }
   }
@@ -1334,6 +1483,14 @@ export class MultiplayerSession {
     const me = findPlayer(room, s.you);
     if (!me || me.status === 'lobby') return;
     if (!acceptSample(rec.runMs, present)) return; // a late frame from the previous run
+    if (this.lives.gone(id, rec.runMs)) return; // of a car that has crashed and is not back
+    const since = this.lives.newestSince(id);
+    if (this.newestMs[id] < since && rec.runMs >= since) {
+      // Its first place in a new life: nothing leads there from where it crashed.
+      this.trackers[id]?.reset();
+      if (this.interps.length > 0) this.interps[id].reset();
+    }
+    if (rec.runMs > this.newestMs[id]) this.newestMs[id] = rec.runMs;
     let tracker = this.trackers[id];
     if (!tracker) tracker = this.trackers[id] = (this.opts.createTracker ?? createRemoteCarTracker)();
     tracker.fallbackAgeMs = conn.relayAgeMs?.(id) ?? 0;
@@ -1370,8 +1527,9 @@ export class MultiplayerSession {
     // Our own link is down: nothing can come, and what is sent meanwhile is lost.
     if (this.conn?.state !== 'open') return Infinity;
     if (!this.liveSeen || car < 0 || car >= MAX_PLAYERS || this.lastPaused[car]) return Infinity;
-    if (findPlayer(this.state.room, car)?.status !== 'driving' || !Number.isNaN(this.crashAt[car])) return Infinity;
+    if (findPlayer(this.state.room, car)?.status !== 'driving' || this.lives.down(car)) return Infinity;
     const newest = this.interps[car].lastRunMs;
+    if (newest < this.lives.newestSince(car)) return Infinity; // (it is on its way back)
     return newest >= 0 ? newest + EXTRAPOLATE_LIMIT_MS : Infinity;
   }
 
@@ -1446,9 +1604,11 @@ export class MultiplayerSession {
     this.wrecks.clear();
     this.claimSeen.clear();
     this.provisional.fill(null);
+    this.lives.clear();
+    this.sight.clear();
+    this.newestMs.fill(-1);
     this.undone.length = 0;
     for (let i = 0; i < MAX_PLAYERS; i++) {
-      this.crashAt[i] = Number.NaN;
       this.standIns[i].forget();
     }
     this.target.reset(); // a new run: watch its first driver
@@ -1464,7 +1624,7 @@ export class MultiplayerSession {
       const players = room.players;
       for (let i = 0; i < players.length; i++) {
         const p = players[i];
-        if (p.id === s.you || p.id < 0 || p.id >= MAX_PLAYERS || !hasCar(p) || t >= this.crashAt[p.id]) continue;
+        if (p.id === s.you || p.id < 0 || p.id >= MAX_PLAYERS || !hasCar(p) || !this.there(p.id, t)) continue;
         const tracker = this.trackers[p.id];
         if (!tracker || !tracker.sample(t, remotes[p.id].pose)) continue;
         this.markVisible(p.id);
@@ -1513,7 +1673,7 @@ export class MultiplayerSession {
       if (p.id === this.state.you || p.id < 0 || p.id >= MAX_PLAYERS) continue;
       // A crashed car is drawn until the playback reaches its crash (the room has its driver out already).
       // One that crashed on our timeline is a wreck, also while the room has not heard of it (P5).
-      if (p.id !== watched && (t >= this.crashAt[p.id] || !(hasCar(p) || t < this.crashAt[p.id]))) continue;
+      if (p.id !== watched ? !this.there(p.id, t) || !(hasCar(p) || this.lives.crashesAfter(p.id, t)) : p.back !== undefined && hasCar(p) && !this.there(p.id, t)) continue;
       if (waiting && !fallback) continue;
       const pose = remotes[p.id].pose;
       const at = fallback ? this.interps[p.id].lastRunMs : Math.max(0, t);

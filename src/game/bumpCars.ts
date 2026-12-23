@@ -31,7 +31,7 @@ import type { BumpMessage } from '../net/bumpMessage';
 import { MAX_BUMP_X, MAX_BUMP_Z } from '../net/bumpMessage';
 import { CAR_FLAG, MAX_PLAYERS } from '../net/protocol';
 import { RAPIER, GROUP, groups, type PhysicsWorld } from '../physics/physics';
-import { CARS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { CARS, DEFAULT_CAR, specOf, type CarId, type Tune } from '../vehicle/cars';
 import { Drivetrain } from '../vehicle/drivetrain';
 import { CAR_DIMENSIONS, carBox, GRAVITY, weighCar, type PlayerCar } from '../vehicle/playerCar';
 import { pullAlong } from '../vehicle/pull';
@@ -148,6 +148,8 @@ export interface Friend {
   /** Linked to us directly: through the room the news are too old. */
   direct: boolean;
   car: CarId;
+  /** What is under its bonnet (police chase). */
+  tune: Tune;
   tracker: RemoteCarTracker | null;
 }
 
@@ -174,7 +176,7 @@ const clamp = (v: number, most: number): number => (v > most ? most : v < -most 
 
 /** One friend's stand-in. */
 export class StandIn {
-  readonly friend: Friend = { inRun: false, direct: false, car: DEFAULT_CAR, tracker: null };
+  readonly friend: Friend = { inRun: false, direct: false, car: DEFAULT_CAR, tune: 'own', tracker: null };
   mode: BumpMode = 'off';
   /** Where the body was after the last two steps, physics coordinates, for drawing (like the own car's). */
   readonly prev: Pose = newPose();
@@ -328,7 +330,7 @@ export class BumpCars {
         f.given[f.givenNext] = tNextMs; f.given[f.givenNext + 1] = dx; f.given[f.givenNext + 2] = dz;
         f.givenNext = (f.givenNext + 3) % f.given.length;
         if (!f.told) {
-          const m = CARS[f.friend.car].mass, w = f.body.angvel(this.s);
+          const m = specOf(f.friend.car, f.friend.tune).mass, w = f.body.angvel(this.s);
           f.jx += m * dx; f.jz += m * dz;
           f.spin += f.inertia.y * (w.y - f.w.y);
         }
@@ -435,7 +437,7 @@ export class BumpCars {
 
   /** f.at, the newest state at the friend's old speed, carried on: pedals, bend, and what our car gave it since. */
   private carryOn(f: StandIn, tNextMs: number, dt: number): void {
-    const { at, engine, given } = f, T = this.tuning, spec = CARS[f.friend.car];
+    const { at, engine, given } = f, T = this.tuning, spec = specOf(f.friend.car, f.friend.tune);
     let fx = 2 * (at.qx * at.qz + at.qw * at.qy), fz = 1 - 2 * (at.qx * at.qx + at.qy * at.qy);
     const n = Math.sqrt(fx * fx + fz * fz) || 1;
     fx /= n; fz /= n;
@@ -489,7 +491,7 @@ export class BumpCars {
     }
     if (f.weighs !== f.friend.car) {
       f.weighs = f.friend.car;
-      weighCar(f.body, CARS[f.friend.car], f.inertia);
+      weighCar(f.body, specOf(f.friend.car, f.friend.tune), f.inertia);
     }
     f.body.setEnabled(true);
     f.mode = inside ? 'returning' : 'following';
@@ -617,7 +619,7 @@ export class BumpCars {
     const n = Math.sqrt(fx * fx + fz * fz) || 1;
     fx /= n; fz /= n;
     const v = f.body.linvel(this.s), ahead = v.x * fx + v.z * fz, left = v.x * fz - v.z * fx, speed = Math.abs(ahead);
-    let along = pullAlong(CARS[f.friend.car], ahead, at.brake, (at.flags & CAR_FLAG.HANDBRAKE) !== 0, f.engine.torque, this.grip) - f.climb;
+    let along = pullAlong(specOf(f.friend.car, f.friend.tune), ahead, at.brake, (at.flags & CAR_FLAG.HANDBRAKE) !== 0, f.engine.torque, this.grip) - f.climb;
     if (ahead * along < 0 && Math.abs(along) * dt > speed) along = -ahead / dt; // (stopped within this step)
     this.along = along;
     const slip = (left - f.sliding) / (BEST_SLIP * Math.max(speed, 5));
@@ -708,7 +710,7 @@ export class BumpCars {
   /** The touch as the friend's page should have felt it. */
   private tell(f: StandIn): void {
     f.told = true;
-    const j2 = f.jx * f.jx + f.jz * f.jz, spec = CARS[f.friend.car];
+    const j2 = f.jx * f.jx + f.jz * f.jz, spec = specOf(f.friend.car, f.friend.tune);
     if (!(Math.sqrt(j2) >= this.tuning.noteFrom * spec.mass) || this.noteCount >= this.notes.length) return;
     const n = this.notes[this.noteCount++], q = f.body.rotation(this.q);
     n.car = f.slot;
