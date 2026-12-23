@@ -23,7 +23,7 @@ export const LAMP = { spacing: 50, height: 9.8, arm: 2.1 };
  * only up to whole kilometres (the floating origin moves by those), so each is a whole number of turns per 1000 m:
  * then a pattern goes on across chunks and origin shifts, and comes back after a kilometre.
  */
-export const GROUND_SCALES = { puddles: 0.013, patches: 1 / 40, asphalt: 0.009, stones: 2.9, clouds: 0.002, fields: 0.008, grassBig: 0.004, grassMid: 0.029, grassFine: 0.31, ripples: 0.37, ripplesToo: 0.23 } as const;
+export const GROUND_SCALES = { puddles: 0.013, patches: 1 / 40, asphalt: 0.009, stonesA: 0.7, stonesB: 1.1, stonesC: 1.9, stonesD: 0.9, clouds: 0.002, fields: 0.008, grassBig: 0.004, grassMid: 0.029, grassFine: 0.31, ripples: 0.37, ripplesToo: 0.23 } as const;
 const G = Object.fromEntries(Object.entries(GROUND_SCALES).map(([k, v]) => [k, v.toFixed(4)])) as Record<keyof typeof GROUND_SCALES, string>;
 /** Plants beside each other sway in different phases: radians per metre along the road, whole turns per 1000 m. */
 /** The square round the car in which the sun throws shadows: half its side, and from where to where along the light, metres. */
@@ -31,6 +31,9 @@ export const SUN_BOX = { half: 22, near: 1, far: 200 } as const;
 /** Over this share of the square they fade out toward its rim. */
 export const SUN_RIM = 0.07;
 export const SWAY_PER_METRE = (33 * 2 * Math.PI) / 1000;
+
+/** So many posts of street lamps light the air in front of the camera. */
+export const LIT_POSTS = 4;
 
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
@@ -44,6 +47,8 @@ export const WORLD = {
   kdMist: v3(),
   /** 1 on Mid and High: detail that Low does without. A number, not a second set of shaders: a lower level can come in the middle of a drive. */
   kdFine: { value: 0 },
+  /** Light in the air, in rain and fog at night: how much of it (0: none is worked out); and the street lamps round the camera, x y z and how much each counts. */
+  kdAirLit: { value: 0 }, kdPosts: { value: Array.from({ length: LIT_POSTS }, () => new THREE.Vector4()) },
   /** Height of the road where the camera is. */
   kdRoadY: { value: 0 },
   kdDisc: { value: 1 }, kdWet: { value: 0 }, kdRain: { value: 0 }, kdTime: { value: 0 }, kdCarLights: { value: 0 },
@@ -68,6 +73,38 @@ vec3 kdGlow( vec3 d ) {
 	s *= s; s *= s;
 	float t = s * s;
 	return kdSun * ( kdDisc * ( 0.05 * s + 0.12 * t * t ) );
+}
+`;
+
+/**
+ * kdAirLight( r, t ): what rain and fog show of the lamps and of the own headlights, along the way from the camera in
+ * direction r as far as t metres. Nothing is stepped through for a lamp that shines down: the sum along a straight way has
+ * an exact answer. The beam takes a few samples, evenly spread as seen from the headlights, where the light is.
+ */
+export const AIR_LIGHT = /* glsl */`
+uniform vec4 kdPosts[ ${LIT_POSTS} ];
+uniform float kdAirLit;
+float kdLampAir( vec4 lamp, vec3 r, float t ) {
+	vec3 q = cameraPosition - lamp.xyz;
+	float from = 0.0, to = t;
+	if ( q.y > 0.0 ) { if ( r.y > -0.0001 ) return 0.0; from = - q.y / r.y; }
+	else if ( r.y > 0.0001 ) to = min( t, - q.y / r.y );
+	if ( to <= from || lamp.w <= 0.0 ) return 0.0;
+	float b = dot( q, r ), h = dot( q, q ) - b * b + 2.6, v = q.y - b * r.y, u0 = from + b, u1 = to + b;
+	return lamp.w * max( ( r.y - v * u1 / h ) * inversesqrt( u1 * u1 + h ) - ( r.y - v * u0 / h ) * inversesqrt( u0 * u0 + h ), 0.0 );
+}
+float kdBeamAir( vec3 r, float t ) {
+	vec3 q = kdHeadPos - cameraPosition;
+	float mid = dot( q, r ), off = max( sqrt( max( dot( q, q ) - mid * mid, 0.0 ) ), 0.35 ), a = atan( - mid / off ), b = atan( ( t - mid ) / off ), sum = 0.0;
+	for ( int i = 0; i < 5; i ++ ) {
+		vec3 u = normalize( r * ( mid + off * tan( mix( a, b, ( float( i ) + 0.5 ) * 0.2 ) ) ) - q );
+		sum += smoothstep( 0.86, 0.995, dot( u, kdHeadDir ) ) * smoothstep( 0.16, -0.02, u.y - kdHeadDir.y );
+	}
+	return sum * 0.2 * ( b - a ) / off;
+}
+vec3 kdAirLight( vec3 r, float t ) {
+	float lamps = ${Array.from({ length: LIT_POSTS }, (_, i) => `kdLampAir( kdPosts[ ${i} ], r, t )`).join(' + ')};
+	return kdAirLit * ( kdLampColor * lamps + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * 0.16 * kdBeamAir( r, t ) ) );
 }
 `;
 
@@ -105,7 +142,7 @@ varying vec3 vKdDamage;
 varying vec2 vKdPane;
 #endif
 
-${SUN_GLOW}
+${SUN_GLOW}${AIR_LIGHT}
 /** A colour c at the world point p as it looks from here: \`air\` in front of it, \`far\` 0..1 by the distance alone, and mist that lies on the low ground. */
 vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 	vec3 w = p - cameraPosition;
@@ -116,7 +153,11 @@ vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 		float thick = kdMist.x * exp( - clamp( ( cameraPosition.y - kdMist.z ) * kdMist.y, -2.0, 8.0 ) ) * t * ( abs( x ) > 0.001 ? ( 1.0 - exp( - x ) ) / x : 1.0 - 0.5 * x );
 		far = 1.0 - exp( - min( thick, 8.0 ) ) * ( 1.0 - far );
 	}
-	return mix( c, air + kdGlow( w / t ), far );
+	c = mix( c, air + kdGlow( w / t ), far );
+	#ifndef KD_GLASS
+	if ( kdAirLit > 0.0 ) c += kdAirLight( w / t, t );
+	#endif
+	return c;
 }
 /** Colour of the sky in direction d, without clouds and disc. */
 vec3 kdSkyAt( vec3 d ) {
@@ -327,8 +368,11 @@ const FRAGMENT_COLOR = /* glsl */`
 	float kdWorn = smoothstep( 0.6, 0.1, abs( abs( mod( ${(ROAD.outerEdge - ROAD.outerShoulder).toFixed(2)} - abs( vKdLane.x ), ${ROAD.laneWidth.toFixed(2)} ) - ${(ROAD.laneWidth / 2).toFixed(2)} ) - 0.85 ) );
 	vec3 kdStone = vec3( 0.0 );
 	if ( kdFine > 0.0 ) {
-		kdStone = ( texture2D( kdNoise, vKdLane * ${G.stones} ).gbr - 0.5 ) * smoothstep( 24.0, 3.0, length( cameraPosition - vKdWorld ) );
-		diffuseColor.rgb *= 1.0 + 0.7 * kdStone.y * ( 1.0 - 0.5 * kdWet );
+		// (Two layers, each turned its own way: one alone shows its tiles as a grid.)
+		vec2 kdOne = texture2D( kdNoise, vec2( vKdLane.x * 1.3 + vKdLane.y * ${G.stonesA}, vKdLane.y * ${G.stonesB} - vKdLane.x * 0.6 ) ).ba, kdTwo = texture2D( kdNoise, vec2( vKdLane.x * 0.8 - vKdLane.y * ${G.stonesC}, vKdLane.y * ${G.stonesD} + vKdLane.x * 1.7 ) ).ba;
+		kdStone = vec3( kdOne.x + kdTwo.y, kdOne.x + kdTwo.x, kdTwo.x + kdOne.y ) - 1.0;
+		kdStone *= smoothstep( 20.0, 2.0, length( cameraPosition - vKdWorld ) );
+		diffuseColor.rgb *= 1.0 + 0.55 * kdStone.y * ( 1.0 - 0.5 * kdWet );
 	}
 	#endif
 	#ifdef KD_DECOR
@@ -473,7 +517,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		// (Whatever stands in the sun cuts it: how much of the sun got here is in the light already added up.)
 		float kdFull = max( dot( normal, ( viewMatrix * vec4( kdSunDir, 0.0 ) ).xyz ), 0.0 ) * kdSun.g * diffuseColor.g * RECIPROCAL_PI, kdSunlit = kdFull > 0.0001 ? clamp( reflectedLight.directDiffuse.g / kdFull, 0.0, 1.0 ) : 0.0;
 		float kdGleam = max( dot( kdOff, kdSunDir ), 0.0 ); kdGleam *= kdGleam; kdGleam *= kdGleam * kdGleam * kdGleam;
-		outgoingLight += ( ( 1.0 - kdWet ) * kdFlatly * ( 0.09 + 0.09 * kdWorn + 0.25 * kdStone.x ) ) * ( ( kdFine > 0.0 ? kdSkyAt( kdOff ) : kdSkyLow ) + kdSun * ( kdDisc * 1.5 * kdGleam * kdSunlit ) );
+		outgoingLight += ( ( 1.0 - kdWet ) * kdFlatly * ( 0.09 + 0.09 * kdWorn + 0.08 * kdStone.x ) ) * ( ( kdFine > 0.0 ? kdSkyAt( kdOff ) : kdSkyLow ) + kdSun * ( kdDisc * 1.5 * kdGleam * kdSunlit ) );
 	}
 	#else
 	outgoingLight += diffuseColor.rgb * kdLocal;
@@ -575,7 +619,7 @@ const FRAGMENT_NORMAL = /* glsl */`
 	}
 	#endif
 	#ifdef KD_ROAD
-	normal = normalize( normal + ( viewMatrix * vec4( kdStone.x, 0.0, kdStone.z, 0.0 ) ).xyz * 0.5 );
+	normal = normalize( normal + ( viewMatrix * vec4( kdStone.x, 0.0, kdStone.z, 0.0 ) ).xyz * 0.22 );
 	#endif
 `;
 

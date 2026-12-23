@@ -25,6 +25,8 @@ export interface Light {
   stars: number;
   /** Mist lying on the low ground, share of the view lost a metre there; and how dark the shadows of clouds are, 0..1. */
   mist: number; shade: number;
+  /** Rain and fog in the light of lamps, 0..1. */
+  airLit: number;
   /** Street lamps, and the lights of cars (those also in rain and fog by day), 0..1. */
   lamps: number; carLights: number;
   exposure: number;
@@ -36,7 +38,7 @@ const rgb = (): Rgb => [0, 0, 0];
 export function newLight(): Light {
   return {
     dirX: 0, dirY: 1, dirZ: 0, elevation: 45, sun: rgb(), sunPower: 1, disc: 1, skyTop: rgb(), skyLow: rgb(), above: rgb(), below: rgb(), ambient: 1,
-    fog: rgb(), haze: rgb(), fogNear: 0.35, fogFar: 1, stars: 0, mist: 0, shade: 0, lamps: 0, carLights: 0, exposure: 1, bloom: 0.4, vignette: 0.2,
+    fog: rgb(), haze: rgb(), fogNear: 0.35, fogFar: 1, stars: 0, mist: 0, shade: 0, airLit: 0, lamps: 0, carLights: 0, exposure: 1, bloom: 0.4, vignette: 0.2,
   };
 }
 
@@ -133,6 +135,11 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   out.shade = 0.5 * out.disc * (e > 0 ? 1 : 0.4);
 
   out.lamps = smooth(4, -2, e);
+  // The lamps along the road light the fog around them, those too far off to be worked out one by one as well.
+  const lit = out.lamps * (0.05 * c.fog + 0.012 * c.rain);
+  out.fog[0] += lit; out.fog[1] += 0.7 * lit; out.fog[2] += 0.42 * lit;
+  out.haze[0] += lit; out.haze[1] += 0.7 * lit; out.haze[2] += 0.42 * lit;
+  out.airLit = out.lamps * Math.min(1, c.fog + 0.3 * c.rain);
   out.carLights = Math.max(out.lamps, smooth(0.15, 0.4, c.rain), smooth(0.4, 0.8, c.fog));
   out.exposure = mix(a.exposure, b.exposure, t) * (1 + 0.18 * c.storm);
   out.bloom = mix(0.35, 0.8, out.lamps) + 0.2 * c.fog;

@@ -1,7 +1,7 @@
 // From the scene to the screen (P7). On Mid and High the world is drawn into an HDR target with anti-aliasing, the
 // cockpit into a second one that starts with the finished world as its background (three.js drops the anti-aliased
 // buffer after every pass, so one target cannot take both; the raindrops on the windshield bend that background), and
-// one last pass puts the result on the canvas: glow, tone curve, vignette. Low draws straight to the canvas.
+// one last pass puts the result on the canvas: glow, sun shafts, tone curve, vignette. Low draws straight to the canvas.
 //
 // Both ways use the same tone curve (tone.ts).
 // Material shaders apply it when they draw to the canvas; into a target they write plain light and the last pass applies it.
@@ -11,6 +11,7 @@
 import * as THREE from 'three';
 import { Bloom } from './bloom';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
+import { Shafts } from './shafts';
 import './tone';
 
 /** What a quality level asks of the picture. */
@@ -34,9 +35,11 @@ export interface PictureSize {
 const FINAL_FRAGMENT = /* glsl */`
 uniform sampler2D tScene;
 uniform sampler2D tBloom;
+uniform sampler2D tShafts;
 uniform vec2 uUsed;
 uniform vec2 uTexel;
 uniform float uBloom;
+uniform float uShafts;
 uniform float uSharpen;
 uniform float uVignette;
 varying vec2 vUv;
@@ -55,6 +58,7 @@ void main() {
 	}
 	#ifdef BLOOM
 	c += texture2D( tBloom, vUv ).rgb * uBloom;
+	if ( uShafts > 0.0 ) c += texture2D( tShafts, vUv ).rgb * uShafts;
 	#endif
 	vec2 d = vUv - 0.5;
 	c *= 1.0 - uVignette * smoothstep( 0.15, 0.85, dot( d, d ) * 2.0 );
@@ -73,11 +77,14 @@ export class Picture {
   vignette = 0.25;
   /** Streaks of speed (fullscreen.ts): the point one drives at, 0..1, and their length. From inside the car the cockpit draws them, so that it stays sharp. */
   readonly rush = new THREE.Vector3(0.5, 0.55, 0);
+  /** Where the sun stands on the screen, 0..1, and how strong its shafts are (0: not worked out). They belong to the glow. */
+  readonly sun = new THREE.Vector3(0.5, 0.5, 0);
   private world: THREE.WebGLRenderTarget | null = null;
   private cabin: THREE.WebGLRenderTarget | null = null;
   private options: PictureOptions = { hdr: false, samples: 0, bloom: false };
   private size: PictureSize = { width: 1, height: 1, scale: 1 };
   private readonly bloom: Bloom;
+  private readonly shafts: Shafts;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
@@ -90,7 +97,7 @@ export class Picture {
     this.material = new THREE.ShaderMaterial({
       vertexShader: FULLSCREEN_VERTEX, fragmentShader: FINAL_FRAGMENT, depthTest: false, depthWrite: false,
       uniforms: {
-        tScene: { value: null }, tBloom: { value: null }, uUsed: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() },
+        tScene: { value: null }, tBloom: { value: null }, tShafts: { value: null }, uShafts: { value: 0 }, uUsed: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() },
         uBloom: { value: 0 }, uSharpen: { value: 0 }, uVignette: { value: 0 }, uBlur: { value: new THREE.Vector4() },
       },
     });
@@ -98,6 +105,7 @@ export class Picture {
     mesh.frustumCulled = false;
     this.scene.add(mesh);
     this.bloom = new Bloom(renderer);
+    this.shafts = new Shafts(renderer);
   }
 
   get hdr(): boolean {
@@ -126,7 +134,7 @@ export class Picture {
     if (next.bloom) d.BLOOM = ''; else delete d.BLOOM;
     this.material.needsUpdate = true;
     if (realloc) this.release();
-    else if (!next.bloom) this.bloom.release();
+    else if (!next.bloom) { this.bloom.release(); this.shafts.release(); }
     this.allocate();
   }
 
@@ -171,6 +179,9 @@ export class Picture {
     if (this.options.bloom) {
       u.tBloom.value = this.bloom.render(picture.texture, this.used);
       u.uBloom.value = this.bloomStrength;
+      const shafts = this.sun.z > 0.004 ? this.shafts.render(picture.texture, this.used, this.sun) : null;
+      u.tShafts.value = shafts ?? u.tBloom.value;
+      u.uShafts.value = shafts ? this.sun.z : 0;
     }
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.camera);
@@ -179,7 +190,7 @@ export class Picture {
   private allocate(): void {
     if (!this.options.hdr) return;
     const { width, height } = this.size;
-    if (this.options.bloom) this.bloom.setSize(width, height);
+    if (this.options.bloom) { this.bloom.setSize(width, height); this.shafts.setSize(width, height); }
     if (this.world) return;
     const target = () => new THREE.WebGLRenderTarget(width, height, {
       // 4 bytes a pixel instead of 8: half the memory traffic, which is what a chip without its own memory is short of.
@@ -196,5 +207,6 @@ export class Picture {
     this.cabin?.dispose();
     this.world = this.cabin = null;
     this.bloom.release();
+    this.shafts.release();
   }
 }
