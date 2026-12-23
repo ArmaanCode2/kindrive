@@ -18,6 +18,8 @@ const REST_OFF_M = 0.15;
 const REST_OFF_TURN = Math.cos((4 / 2) * (Math.PI / 180));
 /** Moved less than this between two looks: it lies still. */
 const STILL_M = 0.003;
+/** So many notes are kept for where it comes to rest: traffic may push it on, and it rests again. */
+const KEPT = 4;
 /** Our own car and the traffic cars we hit that are followed at the same time. */
 const FOLLOWED = 24;
 
@@ -57,8 +59,8 @@ export class WreckNotes {
       const d = w.still ? w.state : model(w.state, (runMs - w.toldMs) / 1000, w.model < 0 ? PLAYER_REST_HEIGHT : trafficRestHeight(w.model), this.drawn, w.model);
       const off = Math.hypot(d.px - real.px, d.py - real.py, d.pz - real.pz), turn = Math.abs(d.qx * real.qx + d.qy * real.qy + d.qz * real.qz + d.qw * real.qw);
       if (still ? off < REST_OFF_M && turn > REST_OFF_TURN : off < OFF_M && turn > OFF_TURN) continue;
-      // The last one is kept for where it comes to rest.
-      if ((w.notes > 0 && runMs - w.toldMs < GAP_MS) || (!still && w.notes >= MAX_WRECK_NOTES - 1)) continue;
+      // The last ones are kept for where it comes to rest.
+      if ((w.notes > 0 && runMs - w.toldMs < GAP_MS) || (!still && w.notes >= MAX_WRECK_NOTES - KEPT)) continue;
       if (still) real.vx = real.vy = real.vz = real.wx = real.wy = real.wz = 0;
       else sim.wreckMotion(w.id, real);
       if (!send(w.id, runMs, real)) continue;

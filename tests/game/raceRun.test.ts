@@ -27,6 +27,11 @@ describe('a touch in a strict race', () => {
     r.touch(9500); expect(r.touchDue(99_000)).toBe(false);
     r.reset(); r.touch(100); expect(r.touchDue(100 + TOUCH_MS)).toBe(true);
   });
+  it('counts at the gate even when it was only just now, and no more behind it', () => {
+    const r = new RaceRun(); r.touch(5000); expect(r.touchDue(Number.POSITIVE_INFINITY)).toBe(true); expect(r.touchDue(Number.POSITIVE_INFINITY)).toBe(false);
+    r.reset(); expect(r.touchDue(Number.POSITIVE_INFINITY)).toBe(false);
+    r.step(5, gateZ(5) - 1, 90_000); r.step(5, gateZ(5) + 1, 90_016); r.touch(6000); expect(r.touchDue(99_000)).toBe(false);
+  });
 });
 
 describe('places', () => {

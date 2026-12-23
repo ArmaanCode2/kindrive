@@ -178,6 +178,17 @@ describe('claimed traffic wrecks', () => {
     expect(rests).toEqual([trafficRestHeight(2)]); // the claim state is the box centre: its own rest height
   });
 
+  it('does not stop and leap when a note only says what was drawn already, and a small difference fades evenly', () => {
+    const w = new GhostWrecks(), out = newWorldPose();
+    w.addTraffic(77, state({ pz: 300, vz: 20 }), 4000, 2, 6);
+    w.correctTraffic(77, state({ pz: 320, vz: 20 }), 5000, 5000, 1000, coast);
+    for (let ms = 0; ms <= 300; ms += 50) { w.trafficPose(0, 5000 + ms, 1000 + ms, coast, out); expect(out.pz).toBeCloseTo(320 + 0.02 * ms, 6); }
+    w.correctTraffic(77, state({ pz: 327, vz: 20 }), 5300, 5300, 1300, coast); // 1 m ahead of what is drawn
+    let before = 326;
+    for (let ms = 25; ms <= 300; ms += 25) { w.trafficPose(0, 5300 + ms, 1300 + ms, coast, out); const step = out.pz - before; expect(step).toBeGreaterThan(0.49); expect(step).toBeLessThan(0.64); before = out.pz; }
+    expect(before).toBeCloseTo(333, 6);
+  });
+
   it('goes on from where its simulation says it is, eased over, and lies still as told', () => {
     const w = new GhostWrecks(), out = newWorldPose();
     w.addTraffic(77, state({ pz: 300, vz: 5 }), 4000, 2, 6);

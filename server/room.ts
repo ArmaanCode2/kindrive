@@ -162,7 +162,18 @@ export const CRASH_MAX_OFFSET_M = 30;
 /** Race: at the gate is a car whose newest frame is no further from it than this, m (between two frames it goes a few). */
 export const GATE_SLACK_M = 8;
 /** Race: a `finish` may say it was up to this long ago (the way here, a message sent again). Earlier than that is not believed. */
-export const FINISH_LATE_MS = 10_000;
+export const FINISH_LATE_MS = 16_000; // (longer than DRIVER_GRACE_MS: who comes back in time loses nothing)
+/**
+ * Race: how fast a car can really go, m/s (the fastest reaches 75, a little more in a slipstream downhill), and how far it may
+ * be ahead of the last place the room believed after frames were lost. A frame further on is not believed: who stands
+ * still and then claims to be at the gate is not there.
+ */
+export const RACE_TOP_SPEED = 90;
+export const RACE_BLIND_M = 1200;
+/** Race: nobody through the gate, and no car further than this many metres for so long: the race ends, with this much notice. */
+export const RACE_STILL_M = 10;
+export const RACE_STILL_MS = 60_000;
+export const RACE_STILL_CALL_MS = 30_000;
 /**
  * A reported speed (the car just before the impact) more than this (m/s) outside the range of the
  * car's frame speeds over the last CRASH_SPEED_FRAMES frames is replaced by the newest frame's
@@ -542,6 +553,8 @@ function clampAbs(v: number, lim: number): number {
   return v > lim ? lim : v < -lim ? -lim : v;
 }
 
+/** Race: somebody is through the gate. */
+const someoneIn = (st: RoomState): boolean => { for (let i = 0; i < st.outcomes.length; i++) if (st.outcomes[i]?.outcome === 'finished') return true; return false; };
 /** Has a car in the current run. */
 const onRoad = (p: PlayerRecord): boolean => p.status === 'driving' || p.status === 'paused';
 
@@ -686,7 +699,8 @@ export class AlarmPlan {
 // ---------------------------------------------------------------- the room
 
 /** A wreck somebody simulates: whose, since when (room's clock and run time), what was last said of it, and where that stands in `told`. */
-interface WreckTrack { slot: number; at: number; firstMs: number; lastMs: number; notes: number; x: number; z: number; told: number }
+/** `t0`: of its run, which may be over when the last notes come. */
+interface WreckTrack { slot: number; t0: number; firstMs: number; lastMs: number; notes: number; x: number; y: number; z: number; told: number }
 
 interface Conn<S> {
   sock: S;
@@ -762,6 +776,13 @@ export class Room<S> {
   private readonly lastCar = new Uint8Array(MAX_PLAYERS * CAR_STATE_BYTES);
   /** Per slot: 1 when lastCar holds a frame of the current run for a car still on the road. */
   private readonly hasLastCar = new Uint8Array(MAX_PLAYERS);
+  /** Race: how far each car is as far as the room believes it, metres (NaN: not known, after a wake); when that was; the way it may have come since; the run time in its last frame before the gate; the furthest it has been; and when any car last got further. */
+  private readonly raceZ = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+  private readonly raceAt = new Float64Array(MAX_PLAYERS);
+  private readonly raceWay = new Float64Array(MAX_PLAYERS);
+  private readonly raceNearMs = new Float64Array(MAX_PLAYERS);
+  private readonly raceBest = new Float64Array(MAX_PLAYERS);
+  private raceMovedAt = Number.NaN;
   /**
    * P4, per slot, in memory only: the speeds (m/s) of the car's last CRASH_SPEED_FRAMES relayed frames
    * (a ring, preallocated), for the crash plausibility check; reset with hasLastCar.
@@ -1588,10 +1609,45 @@ export class Room<S> {
     this.attachAll(st);
   }
 
+  /** Race: a car's new frame. How far it is, as far as that can be true, and whether the race still moves. No allocation. */
+  private followRace(st: RoomState, run: RunInfo, slot: number): void {
+    const z = this.frameZ(slot) / 100, was = this.raceZ[slot];
+    if (was === was) {
+      this.raceWay[slot] = Math.min(RACE_BLIND_M, this.raceWay[slot] + (RACE_TOP_SPEED * (this.now - this.raceAt[slot])) / 1000);
+      this.raceAt[slot] = this.now;
+      if (z - was > this.raceWay[slot]) return;
+      if (z > was) this.raceWay[slot] -= z - was;
+    } else {
+      this.raceAt[slot] = this.now;
+      this.raceBest[slot] = z;
+    }
+    this.raceZ[slot] = z;
+    if (z < gateZ(run.race.km)) this.raceNearMs[slot] = Math.min(this.frameRunMs(slot), this.runTimeMax(run));
+    if (this.now < run.t0) return;
+    if (!(this.raceMovedAt === this.raceMovedAt) || z > this.raceBest[slot] + RACE_STILL_M) {
+      this.raceMovedAt = this.now;
+      this.raceBest[slot] = Math.max(this.raceBest[slot], z);
+      // On the way again: the notice is taken back.
+      if (st.raceEndsAt !== null && !someoneIn(st)) { st.raceEndsAt = null; this.touch(SAVE_NOW); }
+    } else if (st.raceEndsAt === null && this.now - this.raceMovedAt > RACE_STILL_MS && !someoneIn(st)) {
+      st.raceEndsAt = this.now + RACE_STILL_CALL_MS;
+      this.touch(SAVE_NOW);
+    }
+  }
+
+  private forgetRace(): void {
+    this.raceMovedAt = Number.NaN;
+    this.raceNearMs.fill(0);
+    this.raceWay.fill(100);
+    this.raceAt.fill(this.now);
+    for (let i = 0; i < MAX_PLAYERS; i++) this.raceZ[i] = this.raceBest[i] = startZ(i);
+  }
+
   /**
    * Race: the sender's car drove through the gate. Taken once per run, from run time 0 on, from a driver on the road
-   * whose newest frame is there; anything else is a free no-op. The run time is held to what the room's clock allows
-   * (FINISH_LATE_MS back, as far ahead as a crash's), and nobody drives their way faster than MAX_RESULT_SPEED. The
+   * who is believed to be there (followRace); anything else is a free no-op. The run time is held to what the room's clock
+   * allows (FINISH_LATE_MS back, as far ahead as a crash's), is not before the car's last frame ahead of the gate, and
+   * nobody drives their way faster than MAX_RESULT_SPEED. In a strict race, who hit traffic on the way (a claim) is out. The
    * result stands from here on, whatever happens to the car: they roll on, the others get RACE_LAST_CALL_MS after the
    * first of them, and settle() ends the race sooner when nobody is left to wait for.
    */
@@ -1600,8 +1656,14 @@ export class Room<S> {
     if (st.phase !== 'running' || run === null || run.race.km === 0 || this.now < run.t0) return;
     if (p.role !== 'driver' || !onRoad(p) || st.outcomes[c.slot] !== null) return;
     const km = run.race.km, gate = gateZ(km);
-    if (this.hasLastCar[c.slot] === 0 || this.frameZ(c.slot) / 100 < gate - GATE_SLACK_M) return;
-    const timeMs = Math.round(Math.min(Math.max(reported, this.now - run.t0 - FINISH_LATE_MS, 0), this.runTimeMax(run)));
+    if (this.hasLastCar[c.slot] === 0 || !(this.raceZ[c.slot] >= gate - GATE_SLACK_M)) return;
+    if (run.race.strict && this.hitTraffic(c.slot)) {
+      this.goOut(st, c.slot, p, 'touched', this.now);
+      this.active(c, p);
+      this.settle();
+      return;
+    }
+    const timeMs = Math.round(Math.min(Math.max(reported, this.now - run.t0 - FINISH_LATE_MS, this.raceNearMs[c.slot] - 50, 0), this.runTimeMax(run)));
     if (gate - startZ(c.slot) > (timeMs / 1000) * MAX_RESULT_SPEED) return;
     st.outcomes[c.slot] = {
       id: c.slot, nickname: p.nickname, distance: km * 1000, timeMs, outcome: 'finished', raceMs: Math.round(officialMs(timeMs, c.slot, km)),
@@ -1615,6 +1677,11 @@ export class Room<S> {
     this.touch(SAVE_NOW);
     this.active(c, p);
     this.settle();
+  }
+
+  private hitTraffic(slot: number): boolean {
+    for (const [id, w] of this.wrecks) if (id >= 0 && w.slot === slot) return true;
+    return false;
   }
 
   /** Strict race: the sender's car touched the traffic. They go out as by leaveCar; behind the gate it no longer matters. */
@@ -1736,7 +1803,7 @@ export class Room<S> {
       after: after !== undefined && this.plausibleAfter(c.slot, after) ? after : undefined, seed: ejectSeed(run.seed, c.slot, ms),
       occupants, seats,
     }));
-    this.wrecks.set(-1 - c.slot, { slot: c.slot, at: this.now, firstMs: ms, lastMs: ms, notes: 0, x: state.px, z: state.pz, told: -1 });
+    this.wrecks.set(-1 - c.slot, { slot: c.slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz, told: -1 });
     this.goOut(st, c.slot, p, 'crashed', this.now);
     this.active(c, p);
     this.settle();
@@ -1822,7 +1889,7 @@ export class Room<S> {
     this.claimsBy[c.slot]++;
     // `state` is the parser's copy: exactly the BodyState fields.
     this.tell(JSON.stringify({ t: 'event', kind: 'claim', id, by: c.slot, at: this.now, runMs: ms, state }));
-    this.wrecks.set(id, { slot: c.slot, at: this.now, firstMs: ms, lastMs: ms, notes: 0, x: state.px, z: state.pz, told: -1 });
+    this.wrecks.set(id, { slot: c.slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz, told: -1 });
   }
 
   /**
@@ -1833,11 +1900,15 @@ export class Room<S> {
     if (c.wreck.take(this.now) !== TAKE_OK) return;
     const w = this.wrecks.get(id < 0 ? -1 - c.slot : id), ms = Math.round(reported) + 0;
     if (w === undefined || w.slot !== c.slot || w.notes >= MAX_WRECK_NOTES) return;
-    if (!(ms > w.lastMs) || ms - w.firstMs > Math.min(WRECK_NOTES_FOR_MS, this.now - w.at + RUN_TIME_LEAD_MS)) return;
-    if (Math.hypot(state.px - w.x, state.pz - w.z) > (WRECK_TOP_SPEED * (ms - w.lastMs)) / 1000 + 5) return;
+    if (!(ms > w.lastMs) || ms - w.firstMs > WRECK_NOTES_FOR_MS || ms > this.now - w.t0 + RUN_TIME_LEAD_MS) return;
+    // As far along the ground as a car can have slid, and not into the sky: roads climb 6 m in 100.
+    const slid = Math.hypot(state.px - w.x, state.pz - w.z);
+    if (slid > (WRECK_TOP_SPEED * (ms - w.lastMs)) / 1000 + 5 || Math.abs(state.py - w.y) > 6 + 0.15 * slid) return;
+    if (Math.hypot(state.vx, state.vy, state.vz) > WRECK_TOP_SPEED) return;
     w.lastMs = ms;
     w.notes++;
     w.x = state.px;
+    w.y = state.py;
     w.z = state.pz;
     const event = JSON.stringify({ t: 'event', kind: 'wreck', id, by: c.slot, at: this.now, runMs: ms, state });
     if (st.run !== null) {
@@ -1940,6 +2011,12 @@ export class Room<S> {
   private frameZ(slot: number): number {
     const b = this.lastCar;
     const o = slot * CAR_STATE_BYTES + CAR_Z_AT;
+    return b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24);
+  }
+
+  /** The run time in a car's newest frame, ms. */
+  private frameRunMs(slot: number): number {
+    const b = this.lastCar, o = slot * CAR_STATE_BYTES + 1;
     return b[o] | (b[o + 1] << 8) | (b[o + 2] << 16) | (b[o + 3] << 24);
   }
 
@@ -2075,6 +2152,8 @@ export class Room<S> {
     this.lastCar.set(bytes, c.slot * CAR_STATE_BYTES);
     this.hasLastCar[c.slot] = 1;
     this.recordSpeed(c.slot, bytes);
+    const st = this.state!;
+    if (st.run !== null && st.run.race.km > 0 && st.phase === 'running') this.followRace(st, st.run, c.slot);
     for (let i = 0; i < this.conns.length; i++) {
       const o = this.conns[i];
       if (o !== c && o.slot >= 0) this.deps.transport.send(o.sock, buf);
@@ -2257,6 +2336,8 @@ export class Room<S> {
     let anyDriver = false;
     /** Race: every driver on the road is through the gate. */
     let allIn = true;
+    /** Race: somebody on the road is away for a moment (a reload, a lost connection). A new run would wipe their race. */
+    let missing = false;
     /** Counted players who stand as drivers: a run (or a restart) needs at least one (P3). */
     let drivers = 0;
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -2272,7 +2353,10 @@ export class Room<S> {
       }
       if (onRoad(p)) {
         anyDriver = true;
-        if (st.outcomes[i]?.outcome !== 'finished') allIn = false;
+        if (st.outcomes[i]?.outcome !== 'finished') {
+          allIn = false;
+          if (!p.connected && st.run !== null && st.run.race.km > 0) missing = true;
+        }
       }
     }
     if (seats === 0) {
@@ -2297,7 +2381,7 @@ export class Room<S> {
     let wantStart = false;
     if (st.phase === 'lobby') {
       wantStart = counted > 0 && allReady && drivers > 0;
-    } else if (counted > 0 && allPressed && drivers > 0 && st.run !== null && this.now >= st.run.t0) {
+    } else if (counted > 0 && allPressed && drivers > 0 && !missing && st.run !== null && this.now >= st.run.t0) {
       wantStart = true;
     } else if (!anyDriver) {
       this.toLobby(st);
@@ -2382,6 +2466,7 @@ export class Room<S> {
     this.claimed.clear();
     this.claimsBy.fill(0);
     this.wrecks.clear();
+    this.forgetRace();
     this.told.length = 0;
     st.outcomes.fill(null); // (with them everybody's time at the gate)
     st.results = null;

@@ -126,6 +126,8 @@ const DRAWN_POSE_MS = 500;
 /** Faded other-player cars: stale connection or ghost. */
 /** Our car has to stand this long before a change that can freeze the picture for a moment. */
 const STANDING_MS = 1500;
+/** Race: our place is said so long after our time at the gate. */
+const PLACE_AFTER_MS = 1600;
 /**
  * How far ahead the road is built. The road that carries the wheels is built when the car passes a multiple of 100 m; the drawn
  * one never at the same moment, or both fall on one frame (a small jerk every 100 m).
@@ -202,7 +204,9 @@ export class Game {
   private readonly gate: RaceGate;
   readonly race = new RaceRun();
   private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN };
-  private finishTold = false;
+  /** When the room had our time at the gate, and whether our place was told. */
+  private finishAt = Number.NaN;
+  private placeTold = false;
   readonly sea: Sea;
   private readonly camAhead = new THREE.Vector3();
   private readonly camVel = new THREE.Vector3();
@@ -597,14 +601,24 @@ export class Game {
   private newRace(race: Readonly<RaceChoice>): void {
     this.race.reset();
     this.gate.setRace(race.km);
-    this.finishTold = false;
+    this.finishAt = Number.NaN;
+    this.placeTold = false;
   }
 
   /** After a physics step of our own car in a room: through the gate, or a touch of the traffic in a strict race. */
   private raceStep(session: MultiplayerSession, race: Readonly<RaceChoice>, now: number): void {
-    const snap = this.sim.snapshot, at = this.race.step(race.km, this.sim.worldZ(), snap.runTime * 1000);
-    if (at === at && !this.crash.flow.crashed) session.reportFinish(at);
+    const snap = this.sim.snapshot;
     if (race.strict && snap.newHitCount > 0) this.race.touch(now);
+    const at = this.race.step(race.km, this.sim.worldZ(), snap.runTime * 1000);
+    if (!(at === at) || this.crash.flow.crashed) return;
+    if (this.race.touchDue(Number.POSITIVE_INFINITY)) this.touchedOut(session); // touched on the last metres
+    else session.reportFinish(at);
+  }
+
+  private touchedOut(session: MultiplayerSession): void {
+    session.reportTouch();
+    this.hud.tell('Out', 'You touched another car');
+    this.sound.play('over', 'ui');
   }
 
   /** Places, way left and time of the race on our timeline, for the display. */
@@ -614,7 +628,7 @@ export class Game {
     const all = this.race, shown = this.raceShown;
     all.begin();
     for (const p of room.players) {
-      if (p.role !== 'driver' || (p.finish === undefined && !hasCar(p))) continue;
+      if (p.finish === undefined && (p.role !== 'driver' || !hasCar(p))) continue; // (who is through the gate keeps the place, whatever they do now)
       const own = p.id === session.you && !viewing, r = session.remotes[p.id];
       all.add(p.id, own ? this.focusWorldZ : r.visible ? r.pose.pz : Number.NaN, p.finish, race.km);
     }
@@ -625,12 +639,19 @@ export class Game {
     shown.timeMs = viewing ? session.playbackMs : session.runMs();
     shown.endsInMs = session.raceEndsInMs();
     this.runHud.race(shown, this.units, now);
-    // The room has our time: that is the moment to say it.
+    // The room has our time: that is the moment to say it. The place a little later: who started further back has time
+    // credited, and may come in behind us and still be ahead.
     const mine = session.you >= 0 ? findPlayer(room, session.you)?.finish : undefined;
-    if (mine === undefined || this.finishTold) return;
-    this.finishTold = true;
-    this.hud.tell(all.placeOf(session.you) === 1 ? 'You win!' : `${ordinal(all.placeOf(session.you))} place`, `Through the gate in ${formatRaceTime(mine)}`);
-    this.sound.play('go', 'ui');
+    if (mine === undefined) return;
+    if (Number.isNaN(this.finishAt)) {
+      this.finishAt = now;
+      this.hud.tell('Finished', `Through the gate in ${formatRaceTime(mine)}`);
+      this.sound.play('go', 'ui');
+    } else if (!this.placeTold && now - this.finishAt > PLACE_AFTER_MS) {
+      this.placeTold = true;
+      const place = all.placeOf(session.you);
+      if (place > 0) this.hud.tell(place === 1 ? 'You win!' : `${ordinal(place)} place`, `${formatRaceTime(mine)} for ${race.km} km`);
+    }
   }
 
   private leaveSession(): void {
@@ -1078,7 +1099,7 @@ export class Game {
         if (ownCar) this.crash.afterStep(now, this.dctx, sim.snapshot.runTime * 1000);
         if (racing) this.raceStep(session!, session!.timelineRace, now);
       }
-      if (racing && this.race.touchDue(now) && !flow.crashed) { session!.reportTouch(); this.hud.tell('Out', 'You touched another car'); this.sound.play('over', 'ui'); }
+      if (racing && !flow.crashed && this.race.touchDue(now)) this.touchedOut(session!);
       if (plan.steps === 0) sim.maintain();
     }
     const shift = sim.takeShift();
@@ -1347,7 +1368,8 @@ export class Game {
       e.step(f.car, this.focusSpeed, dt);
       f.engine = !wrecked; f.rpm = e.rpm; f.gas = e.gas; f.gear = 1;
       const q = this.rot, lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
-      f.slide = Math.min(1, Math.max(0, (Math.abs(this.vel.x * lx + this.vel.z * lz) - 1.6) / 4)); // as fillRemoteWheels
+      const locked = (session!.remotes[slot].pose.flags & CAR_FLAG.HANDBRAKE) !== 0; // the rear wheels stand, whichever way it goes
+      f.slide = Math.min(1, Math.max(0, ((locked ? this.focusSpeed : Math.abs(this.vel.x * lx + this.vel.z * lz)) - 1.6) / 4)); // as fillRemoteWheels
     }
     f.draft = viewing ? 0 : this.sim.car.draft; f.gust = Math.abs(this.shove);
     if (!quiet && !wrecked) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), CAR_DIMENSIONS.trackHalf);

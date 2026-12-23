@@ -133,8 +133,9 @@ varying float vKdGround;
 varying vec4 vKdLeaf;
 #endif
 #ifdef KD_TOWN
-varying vec3 vKdWall, vKdFace;
-varying float vKdHouse;
+varying vec3 vKdWall;
+flat varying vec3 vKdFace; // (the same all over a wall: a rounding edge would sparkle)
+flat varying float vKdHouse;
 #endif
 #ifdef KD_SCREEN
 uniform sampler2D kdCracks;
@@ -278,8 +279,9 @@ attribute float leaf; // 0 wood, 1 leaves, 2 a frond
 varying vec4 vKdLeaf;
 #endif
 #ifdef KD_TOWN
-varying vec3 vKdWall, vKdFace;
-varying float vKdHouse;
+varying vec3 vKdWall;
+flat varying vec3 vKdFace; // (the same all over a wall: a rounding edge would sparkle)
+flat varying float vKdHouse;
 #endif
 #ifdef KD_PAINT
 // Gloss, headlamp, tail lamp, share of the car's own colour (heroCars.ts). Without the attribute: all of it, no gloss.
@@ -458,7 +460,7 @@ const FRAGMENT_COLOR = /* glsl */`
 	#ifdef KD_TOWN
 	// A wall of windows: glass, frames, and the plaster between them. The ground floor is shops.
 	vec3 kdLit = vec3( 0.0 );
-	float kdPane = 0.0;
+	float kdPane = 0.0, kdDeep = 0.0;
 	vec3 kdWide = fwidth( vKdWall ); // out here: inside the condition it is undefined where the wall ends
 	if ( abs( vKdFace.y ) < 0.5 && vKdWall.y > 1.0 && vKdHouse >= 0.0 ) {
 		float kdUpWall = vKdWall.y - 1.0, kdSide = abs( vKdFace.x ) > 0.5 ? vKdWall.z : vKdWall.x;
@@ -482,11 +484,30 @@ const FRAGMENT_COLOR = /* glsl */`
 		if ( kdShop ) kdWall = mix( kdWall, ( 0.3 + 0.3 * cos( 6.28 * ( kdDice * 3.0 + vec3( 0.0, 0.33, 0.67 ) ) ) ) * ( 0.6 + 0.4 * step( 0.5, fract( kdSide * 1.6 ) ) ), smoothstep( 0.8, 0.82, kdAt.y ) * smoothstep( 0.99, 0.97, kdAt.y ) );
 		// Behind a shop window: a dark room with shelves of coloured things.
 		vec3 kdRoom = kdShop ? vec3( 0.03, 0.035, 0.04 ) + ( 0.12 + 0.12 * cos( 6.28 * ( fract( floor( kdSide * 2.3 ) * 0.37 + kdDice ) + vec3( 0.0, 0.33, 0.67 ) ) ) ) * step( 0.35, fract( kdUpWall * 1.7 ) ) * smoothstep( 0.75, 0.6, kdGlass.y ) * kdNear : vec3( 0.035, 0.045, 0.055 );
+		vec3 kdGlowing = vec3( 0.0 );
+		if ( kdFine > 0.0 && kdPane * kdNear > 0.0 ) {
+			// Up close a real room stands behind the glass: the look goes on until it meets a wall, the floor or the ceiling of a box.
+			vec3 kdOutward = inverseTransformDirection( normalize( vNormal ), viewMatrix ), kdLook = normalize( vKdWorld - cameraPosition );
+			vec3 kdAcross = abs( vKdFace.x ) > 0.5 ? cross( kdOutward * vKdFace.x, vec3( 0.0, 1.0, 0.0 ) ) : cross( vec3( 0.0, 1.0, 0.0 ), kdOutward * vKdFace.z );
+			vec3 kdGo = vec3( dot( kdLook, kdAcross ), kdLook.y, max( - dot( kdLook, kdOutward ), 0.02 ) ), kdBox = vec3( kdCell, kdShop ? 5.0 : 3.4 ), kdFrom = vec3( kdAt * kdCell, 0.0 );
+			kdGo.xy += vec2( 0.0001 );
+			vec3 kdWays = ( kdBox * step( vec3( 0.0 ), kdGo ) - kdFrom ) / kdGo;
+			float kdWay = min( min( kdWays.x, kdWays.y ), kdWays.z );
+			vec3 kdHit = kdFrom + kdGo * kdWay, kdPaper = mix( vec3( 0.56, 0.5, 0.41 ), vec3( 0.36, 0.43, 0.47 ), fract( kdDice * 19.1 ) ), kdSpot = kdHit - kdBox * vec3( 0.5, 0.88, 0.5 );
+			if ( kdWay == kdWays.y ) kdPaper = kdGo.y < 0.0 ? vec3( 0.3, 0.21, 0.14 ) : vec3( 0.62 );
+			else if ( kdWay == kdWays.x ) kdPaper *= 0.78;
+			else if ( kdShop ) kdPaper = mix( kdPaper * 0.5, 0.36 + 0.34 * cos( 6.28 * ( fract( floor( kdHit.x * 2.3 ) * 0.37 + floor( kdHit.y * 1.7 ) * 0.21 + kdDice ) + vec3( 0.0, 0.33, 0.67 ) ) ), step( 0.3, fract( kdHit.y * 1.7 ) ) * step( kdHit.y, 2.4 ) * step( 0.12, fract( kdHit.x * 2.3 ) ) );
+			else kdPaper *= 1.0 - 0.6 * step( abs( kdHit.x / kdBox.x - 0.2 - 0.6 * fract( kdDice * 5.3 ) ), 0.17 ) * step( kdHit.y, 2.1 ); // a door or a cupboard
+			kdDeep = kdNear;
+			kdRoom = mix( kdRoom, kdPaper * ( 0.34 / ( 1.0 + 0.9 * kdHit.z ) ), kdDeep );
+			kdGlowing = kdPaper * ( 2.6 / ( 1.0 + 0.35 * dot( kdSpot, kdSpot ) ) );
+		}
 		diffuseColor.rgb = mix( kdWall, mix( kdRoom, vec3( 0.42, 0.4, 0.36 ), kdBlind * 0.8 ), kdPane );
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.2, 0.21 ), kdFrame );
 		// At night the light in a room falls off toward the floor and the curtains; in a shop it stands on the shelves, under a bright sign.
 		float kdSides = smoothstep( 0.0, 0.2, min( kdGlass.x, 1.0 - kdGlass.x ) );
 		kdLit *= kdShop ? 0.22 + 0.5 * smoothstep( 0.1, 0.9, kdGlass.y ) + 0.9 * step( 0.9, kdGlass.y ) - 0.3 * step( 0.35, fract( kdUpWall * 1.7 ) ) * step( 0.3, fract( kdSide * 2.3 ) ) * step( kdGlass.y, 0.62 ) : ( 0.3 + 0.6 * smoothstep( 0.1, 1.0, kdGlass.y ) ) * ( 0.45 + 0.55 * kdSides ) * ( 1.0 - 0.7 * kdBlind );
+		kdLit = mix( kdLit, kdLamp * kdGlowing * ( kdPane * kdOn * ( 0.5 + 0.5 * fract( kdDice * 31.0 ) ) * ( 1.0 - 0.8 * kdBlind ) ), kdDeep );
 		kdLit *= 1.0 - kdFrame;
 		kdPane *= 1.0 - max( kdFrame, kdBlind * 0.85 );
 	} else diffuseColor.rgb *= 0.55;
@@ -539,7 +560,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#endif
 	#ifdef KD_TOWN
 	outgoingLight += kdLit * ( 1.25 * kdCarLights );
-	if ( kdPane > 0.0 ) outgoingLight = mix( outgoingLight, kdSkyAt( reflect( - kdV, kdN ) ), kdPane * ( 0.3 + 0.55 * pow( 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ), 3.0 ) ) );
+	if ( kdPane > 0.0 ) outgoingLight = mix( outgoingLight, kdSkyAt( reflect( - kdV, kdN ) ), kdPane * ( mix( 0.3, 0.16, kdDeep ) + 0.6 * pow( 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ), 3.0 ) ) );
 	#endif
 	#ifdef KD_ROAD
 	if ( kdWet > 0.0 ) {

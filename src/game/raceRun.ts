@@ -43,12 +43,12 @@ export class RaceRun {
     return from < gate && z - from < 5 && runMs > since ? since + ((runMs - since) * (gate - from)) / (z - from) : runMs;
   }
 
-  /** Our car touched the traffic (strict races). */
+  /** Our car touched the traffic (strict races). Behind the gate it no longer matters. */
   touch(nowMs: number): void {
-    if (Number.isNaN(this.touchedAt)) this.touchedAt = nowMs; // (the first one; none after it was told)
+    if (!this.through && Number.isNaN(this.touchedAt)) this.touchedAt = nowMs; // (the first one; none after it was told)
   }
 
-  /** True once, when a touch counts. */
+  /** True once, when a touch counts (`nowMs` infinite: any touch so far, at the gate). */
   touchDue(nowMs: number): boolean {
     if (!(nowMs - this.touchedAt >= TOUCH_MS)) return false;
     this.touchedAt = Number.POSITIVE_INFINITY; // not again in this run

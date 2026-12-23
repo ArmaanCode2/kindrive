@@ -52,9 +52,13 @@ function racing(strict = false): Sock {
   return b;
 }
 
-/** So many seconds on the road: both cars go on telling where they are. */
+/** So many seconds on the road, up to the gate for us: both cars go on telling where they are. */
 function drive(friend: Sock, seconds: number): void {
-  for (let i = 0; i < seconds; i++) { h.advance(1000); h.frameFrom(friend, still()); h.frameFrom(link.sock, still()); }
+  for (let i = 1; i <= seconds; i++) {
+    h.advance(1000); h.frameFrom(friend, still());
+    const f = still(); new DataView(f).setInt32(13, Math.round((20 + ((gateZ(5) - 20) * i) / seconds) * 100), true);
+    h.frameFrom(link.sock, f);
+  }
 }
 
 beforeEach(() => { h = new Harness(); races = []; });
