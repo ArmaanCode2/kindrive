@@ -6,6 +6,7 @@
 |---|---|
 | 8A sound | built (`src/sound/`: `synth.ts` makes every sound, `worker.ts`, `mix.ts`, `soundSystem.ts`; page to listen: `/sounds.html`). Checked in Brave with two players in a storm (`temp/tools/soundgame.mjs`) and measured (`temp/tools/sound.mjs`): 25 times faster than it plays with everything at once. Nobody has judged it by ear yet |
 | 8B cheaper rooms, limits, busy screens | built, protocol 8 (`meshConnection.ts` bundles, `server/gate.ts`, `server/visitors.ts`, `/api/status`); being checked. Instead of leaving relayed friends out past 50 % of the day, their messages come half as often (`thrift`) |
+| 8B measured | bots with everything through the room (LINKS=0), old and new twice each in the cloud: all pass; largest jump 0.40 m now, 0.38 m before; a rider with a bad connection sees the car 0.22 m off (p95) instead of 0.12 m; a third of the messages. A player with a slow way to the room (round trip over 300 ms) sends every 400 ms instead of every second, or a car would jump when a direct link breaks |
 | 8C size check in the build, last checks, review | size check built (`tools/sizeLimits.ts`); one message a second to the room measured in Brave with two linked players (`temp/tools/fullday.mjs`); checks and review open |
 
 Fixed on `main`, NOT live, no deploy approval: a new room starts with the weather and time picked in the menu (90518fe; cloud: type checks, build, all 2114 tests; tried in Brave with two players).

@@ -9,6 +9,7 @@ Prepared and built 2026-12-23, not live yet. It replaces the P8 part of `temp/ki
 | Each engine in two ways to compare | Only loops made once at the start, blended and pitched | A worklet costs more and is known to crackle; the loops are worked out 25 to 75 times faster than they play |
 | Recordings where code sounds poor | None | Nobody has heard them yet |
 | Past 50 % of the day no relayed friends in new runs | Relayed friends send half as many messages (`thrift`), nobody is left out | Costs the same, and is kinder |
+| All direct: one message a second | The same; every 400 ms for somebody whose way to the room is slow (round trip over 300 ms) | A test showed a friend's car jumping 40 m when a direct link broke with 0.6 s each way to the room |
 | A Durable Object class of its own for the gate | One more object of the class that exists | A new class needs a migration, and those can stand in the way of a quick way back |
 | The real numbers before 8B | Still open: only the owner and friends can get them | The limits work without them |
 | Asked again by itself, at most 3 times | The menu asks again when it is opened, at most once a minute | Simpler, and costs less |
