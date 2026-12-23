@@ -47,6 +47,9 @@ export function strikeDistance(strike: number): number {
 /** Seconds until its thunder is there. */
 export const thunderDelay = (metres: number): number => metres / SOUND;
 
+/** Revs of an engine in a gear with ratio `ratio`, at `v` m/s. */
+const revs = (v: number, ratio: number): number => (v / WHEEL_RADIUS) * ratio * (60 / (2 * Math.PI));
+
 /** A friend's engine. The network sends neither revs nor throttle to whoever draws the car: both are taken from its speed. */
 export class FarEngine {
   rpm = 900;
@@ -57,15 +60,15 @@ export class FarEngine {
   private pull = 0;
 
   step(id: CarId, speed: number, dt: number): void {
-    const e = CARS[id].engine, v = Math.abs(speed), revs = (gear: number): number => (v / WHEEL_RADIUS) * e.gears[gear - 1] * (60 / (2 * Math.PI));
-    if (id !== this.car || !(Math.abs(v - this.speed) < 15)) { this.car = id; this.gear = 1; this.speed = v; this.pull = 0; while (this.gear < e.gears.length && revs(this.gear) > 0.6 * e.redline) this.gear++; }
+    const e = CARS[id].engine, v = Math.abs(speed);
+    if (id !== this.car || !(Math.abs(v - this.speed) < 15)) { this.car = id; this.gear = 1; this.speed = v; this.pull = 0; while (this.gear < e.gears.length && revs(v, e.gears[this.gear - 1]) > 0.6 * e.redline) this.gear++; }
     if (dt <= 0) return;
     // Holding a speed takes some gas, more the faster it is.
     this.pull += ((v - this.speed) / dt - this.pull) * clamp(dt * 6); this.speed = v;
     const want = clamp(0.12 + 0.45 * (v / 70) + this.pull * 0.45); this.gas += (want - this.gas) * clamp(dt * 8);
     const up = (0.62 + 0.3 * this.gas) * e.redline, down = (0.3 + 0.18 * this.gas) * e.redline;
-    if (this.gear < e.gears.length && revs(this.gear) > up) this.gear++;
-    else if (this.gear > 1 && revs(this.gear - 1) < up * 0.9 && revs(this.gear) < down) this.gear--;
-    this.rpm += (clamp(revs(this.gear), e.idle, e.redline) - this.rpm) * clamp(dt * 9);
+    if (this.gear < e.gears.length && revs(v, e.gears[this.gear - 1]) > up) this.gear++;
+    else if (this.gear > 1 && revs(v, e.gears[this.gear - 2]) < up * 0.9 && revs(v, e.gears[this.gear - 1]) < down) this.gear--;
+    this.rpm += (clamp(revs(v, e.gears[this.gear - 1]), e.idle, e.redline) - this.rpm) * clamp(dt * 9);
   }
 }

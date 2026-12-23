@@ -50,6 +50,11 @@ describe('the gate', () => {
     expect(made).toBe(ROOMS_PER_MINUTE);
   });
 
+  it('counts what a Worker sent to rooms when it asks, and saves that', () => {
+    const w = gate(NOON); w.gate.level(); expect(w.saves).toBe(0);
+    w.gate.level(200); expect(w.stored!.used).toBe(202); w.gate.create(50); expect(w.stored!.used).toBe(253);
+  });
+
   it('a room reports rarely: 20 messages are one request', () => {
     const u = new Usage(); let reports = 0, sum = 0;
     for (let i = 0; i < 100_000; i++) { u.message(); const n = u.due(); if (n) { reports++; sum += n; } }
@@ -61,7 +66,8 @@ describe('the gate', () => {
   it('knows Cloudflare\'s words for a day that is used up', () => {
     expect(isDayOver(new Error('Exceeded allowed volume of requests in Durable Objects free tier.'))).toBe(true);
     expect(isDayOver(new Error('Exceeded allowed duration in Durable Objects free tier.'))).toBe(true);
-    expect(isDayOver(new Error('Network connection lost.'))).toBe(false); expect(isDayOver('x')).toBe(false);
+    for (const other of ['Network connection lost.', "Durable Object's isolate exceeded its memory limit and was reset.", 'Durable Object exceeded its CPU time limit and was reset.']) expect(isDayOver(new Error(other)), other).toBe(false);
+    expect(isDayOver('x')).toBe(false);
   });
 });
 
@@ -78,6 +84,13 @@ describe('one visitor', () => {
   it('a household counts once with IPv6, whatever address of it is used', async () => {
     expect(household('2001:db8:1:2:aaaa::1')).toBe(household('2001:0DB8:0001:0002::9')); expect(household('2001:db8:1:3::1')).not.toBe(household('2001:db8:1:2::1'));
     expect(household('::1')).toBe('0:0:0:0'); expect(household('2001:db8::')).toBe('2001:db8:0:0'); expect(household('198.51.100.4')).toBe('198.51.100.4');
+  });
+
+  it('one customer with many IPv6 networks makes rooms as one, and joins as many', async () => {
+    const v = new Visitors(() => NOON); let made = 0;
+    for (let i = 0; i < 200; i++) if (await v.allow(`2001:db8:7:${i.toString(16)}::1`, 'room')) made++;
+    expect(made).toBe(LIMITS.room.burst);
+    expect(await v.allow('2001:db8:7:5::1', 'join')).toBe(true); expect(await v.allow('2001:db8:8:1::1', 'room')).toBe(true);
   });
 
   it('a local test server is not limited', async () => { const v = new Visitors(() => NOON); for (let i = 0; i < 500; i++) expect(await v.allow(i % 2 ? '127.0.0.1' : null, 'room')).toBe(true); });

@@ -72,7 +72,8 @@ describe('the Worker', () => {
     await used(w, 10_000); later(61_000);
     const late = await enter('cy'); expect(JSON.parse(late.sent[0])).toMatchObject({ t: 'error', code: 'DAY_FULL' }); expect(late.closed).toBe(CLOSE_CODES.DAY_FULL);
     expect(JSON.parse((await enter('ben')).sent[0]).t).toBe('welcome');
-    later(12 * 3_600_000); expect((await create(w)).status).toBe(200);
+    later(12 * 3_600_000); expect(JSON.parse((await enter('dee')).sent[0]).t).toBe('welcome'); // the old room too, awake all the time
+    expect((await create(w)).status).toBe(200);
   });
 
   it('a visitor who makes room after room is refused before any object is asked, and others are not', async () => {
@@ -83,10 +84,26 @@ describe('the Worker', () => {
     expect((await create(w, '203.0.113.2')).status).toBe(200);
   });
 
-  it('a visitor who joins without end is told so in words the game understands', async () => {
+  it('a visitor who joins without end has to wait, but is not thrown out: the game tries again by itself', async () => {
     let last: FakeSocket | null = null;
     for (let i = 0; i < 125; i++) { await w.fetch('/ws/ABC234', { ws: true, ip: '203.0.113.9' }); last = w.pairs.at(-1)![1]; }
-    expect(JSON.parse(last!.sent[0])).toMatchObject({ code: 'RATE_LIMITED' }); expect(last!.closed).toBe(CLOSE_CODES.RATE_LIMITED);
+    expect(last!.sent).toEqual([]); expect(last!.closed).toBe(4000); expect(Object.values(CLOSE_CODES)).not.toContain(4000);
+    later(5000); await w.fetch('/ws/ABC234', { ws: true, ip: '203.0.113.9' }); expect(w.objects.get('ABC234')!.sockets.at(-1)!.closed).toBe(CLOSE_CODES.NOT_FOUND); // let through, to a room that is not there
+  });
+
+  it('joins to rooms that do not exist count as well: the gate hears of every request to a room', async () => {
+    await w.fetch('/api/status');
+    for (let i = 0; i < 100; i++) for (let k = 0; k < 10; k++) await w.fetch(`/ws/AAAA${'ABCDEFGHJK'[k]}${'ABCDEFGHJK'[i % 10]}`, { ws: true, ip: `198.51.${i}.${k}` });
+    later(61_000); await w.fetch('/api/status');
+    expect((w.objects.get('gate')!.store.get('gate') as { used: number }).used).toBeGreaterThanOrEqual(1000);
+  });
+
+  it('a gate that has a problem keeps nobody from playing, and a room that ran out of memory does not end the day', async () => {
+    const g = (await w.fetch('/api/status'), w.objects.get('gate')!.obj) as unknown as Record<string, unknown>;
+    g.gateCreate = () => { throw new Error('Durable Object reset because its code was updated.'); };
+    expect((await create(w)).status).toBe(200);
+    w.broken = new Error("Durable Object's isolate exceeded its memory limit and was reset."); await w.fetch('/ws/ABC234', { ws: true, ip: '203.0.113.3' });
+    w.broken = null; expect((await create(w)).status).toBe(200);
   });
 
   it('Cloudflare says the day is used up: full for today, everywhere, and no more questions for a minute', async () => {

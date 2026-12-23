@@ -181,13 +181,19 @@ export class App {
   private over = false;
 
   private closedAt = Number.NEGATIVE_INFINITY;
+  private closedWhy: string | null = null;
 
   /** The start menu; a line in it says so when no room can be made today (asked at most once a minute). */
   private showHome(): void {
     this.menu.showHome();
+    if (this.closedWhy) this.menu.setStatus(this.closedWhy);
     if (performance.now() - this.closedAt < 60_000) return;
     this.closedAt = performance.now();
-    void roomsClosed().then((why) => { if (why && this.menu.atHome) this.menu.setStatus(why); });
+    void roomsClosed().then((why) => {
+      const before = this.closedWhy;
+      this.closedWhy = why;
+      if (this.menu.atHome || (before && this.menu.status === before)) this.menu.setStatus(why);
+    });
   }
 
   private async create(nickname: string): Promise<void> {

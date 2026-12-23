@@ -99,6 +99,10 @@ export class StartMenu {
     return this.visible && !this.homeRow.hidden && !this.statusEl.textContent;
   }
 
+  get status(): string | null {
+    return this.statusEl.textContent || null;
+  }
+
   /** The best drive as it is now, in the units chosen now. */
   showBest(): void {
     const best = this.homeRow.hidden ? '' : this.actions.best();

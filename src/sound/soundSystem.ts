@@ -68,20 +68,23 @@ export function assignVoices(cars: readonly HeardCar[], ids: Int32Array, order: 
   }
 }
 
+/** A voice that changes to another car first goes quiet for this long, s, and stays so for this many frames: cut at full volume it would click. */
+const CUT = 0.05, CUT_FRAMES = 4;
+
 /** A control of the sound card that is only touched when its value has changed enough to be heard. */
 class Dial {
   private last = Number.NaN;
   constructor(private readonly ctx: BaseAudioContext, private readonly param: AudioParam, private readonly soft: number, private readonly least: number) {}
   to(value: number): void {
-    if (Math.abs(value - this.last) < this.least) return;
+    if (!Number.isFinite(value) || Math.abs(value - this.last) < this.least) return;
     this.last = value;
     this.param.setTargetAtTime(value, this.ctx.currentTime, this.soft);
   }
-  /** At once, without a glide (a voice that changes to another car). */
-  jump(value: number): void {
-    this.last = value;
+  /** To silence within CUT seconds. */
+  cut(): void {
+    this.last = 0;
     this.param.cancelScheduledValues(this.ctx.currentTime);
-    this.param.setValueAtTime(value, this.ctx.currentTime);
+    this.param.setTargetAtTime(0, this.ctx.currentTime, CUT / 5);
   }
 }
 
@@ -94,22 +97,24 @@ class Loop {
   private source: AudioBufferSourceNode | null = null;
   /** In the mix; a loop that has been silent for a while is taken out of it and costs nothing. */
   private inMix = false; private idle = 0;
+  private hold = 0;
   constructor(private readonly ctx: BaseAudioContext, to: AudioNode, sided = false, private readonly soft = 0.06) {
     this.out = ctx.createGain(); this.out.gain.value = 0;
     this.gain = new Dial(ctx, this.out.gain, soft, 0.002);
     if (sided && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); this.side = new Dial(ctx, p.pan, 0.08, 0.02); this.out.connect(p); p.connect(to); } else this.out.connect(to);
   }
   play(buffer: AudioBuffer): void {
-    this.source?.stop(); this.source?.disconnect();
+    const old = this.source, later = old && this.inMix ? CUT : 0;
+    if (old) { if (later) { this.gain.cut(); this.hold = CUT_FRAMES; old.onended = () => old.disconnect(); } else old.disconnect(); old.stop(this.ctx.currentTime + later); }
     const s = this.source = this.ctx.createBufferSource();
-    s.buffer = buffer; s.loop = true; this.inMix = false; s.start(0, Math.random() * buffer.duration);
+    s.buffer = buffer; s.loop = true; this.inMix = false; s.start(this.ctx.currentTime + later, Math.random() * buffer.duration);
     this.rate = new Dial(this.ctx, s.playbackRate, this.soft, 0.0015);
   }
-  /** `jump`: from silence, for a voice that takes another car. */
-  volume(k: number, jump = false): void {
+  /** `fresh`: this is another car now, so out of silence. */
+  volume(k: number, fresh = false): void {
     if (k > 0.002) { this.idle = 0; if (!this.inMix && this.source) { this.source.connect(this.out); this.inMix = true; } } else if (this.inMix && ++this.idle > 60) { this.source!.disconnect(); this.inMix = false; }
-    if (jump) this.gain.jump(0);
-    this.gain.to(k > 0.002 ? k : 0);
+    if (fresh) { this.gain.cut(); this.hold = CUT_FRAMES; }
+    if (this.hold > 0) this.hold--; else this.gain.to(k > 0.002 ? k : 0);
   }
   pitch(rate: number): void { this.rate?.to(rate); }
   pan(side: number): void { this.side?.to(side); }
@@ -179,6 +184,15 @@ class Mixer {
     for (const name of WORLD_LOOPS) this.loops[name] = new Loop(ctx, name === 'roof' ? roof : this.effects);
   }
   readonly roofVolume: Dial;
+
+  /** Every loop of the world fades out, and leaves the mix after a while. */
+  silent(): void {
+    this.own.silent();
+    for (const f of this.friends) f.silent();
+    for (const t of this.traffic) t.volume(0);
+    for (const name of WORLD_LOOPS) this.loops[name].volume(0);
+    this.friendSqueal.volume(0);
+  }
 }
 
 export interface Volumes { master: number; engine: number; effects: number; ui: number }
@@ -234,10 +248,15 @@ export class SoundSystem {
       }
       if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume().catch(() => {});
     } catch {
-      this.broken = true; // no sound in this browser: not tried again with every key
-      void this.ctx?.close?.().catch(() => {});
-      this.ctx = null; this.mixer = null;
+      this.giveUp();
     }
+  }
+
+  /** No sound in this browser: not tried again with every key. */
+  private giveUp(): void {
+    this.broken = true;
+    try { void this.ctx?.close?.().catch(() => {}); this.worker?.terminate(); } catch { /* gone either way */ }
+    this.ctx = null; this.mixer = null; this.worker = null;
   }
 
   setVolumes(v: Volumes): void {
@@ -277,6 +296,10 @@ export class SoundSystem {
 
   /** Play a sound now, or `after` seconds. `gain` 0..1, `side` -1..1. Silent until there is sound. */
   play(name: SoundName, bus: Bus = 'effects', gain = 1, side = 0, after = 0, rate = 1): void {
+    if (this.broken || !Number.isFinite(gain + side + after + rate)) return;
+    try { this.once(name, bus, gain, side, after, rate); } catch { this.giveUp(); }
+  }
+  private once(name: SoundName, bus: Bus, gain: number, side: number, after: number, rate: number): void {
     const ctx = this.ctx, m = this.mixer, buffer = this.sounds.get(name);
     if (!ctx || !m || !buffer || ctx.state !== 'running' || gain <= 0.003) return;
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buffer; s.playbackRate.value = rate; g.gain.value = gain;
@@ -300,11 +323,17 @@ export class SoundSystem {
 
   // ---------------------------------------------------------------- every picture
 
+  /** Never throws: a game without sound goes on. */
   update(dt: number): void {
+    if (this.broken) return;
+    try { this.mix(dt); } catch { this.giveUp(); }
+  }
+
+  private mix(dt: number): void {
     const m = this.mixer, f = this.frame, ctx = this.ctx;
     if (!m || !ctx) return;
     if (f.quiet) {
-      m.world.to(0); this.lastGas = 0; this.airTime = 0; this.lit = false;
+      m.silent(); m.world.to(0); this.lastGas = 0; this.airTime = 0; this.lit = false;
       this.wantEngine(f.car);
       return;
     }

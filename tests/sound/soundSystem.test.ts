@@ -65,6 +65,23 @@ describe('SoundSystem', () => {
     drive(s); expect(() => { s.update(1 / 60); s.horn(0); }).not.toThrow(); expect(tries).toBe(1);
   });
 
+  it('nothing that goes wrong with the sound reaches the game', () => {
+    const s = start(); for (let b = 0; b < BANDS; b++) { loop(b, true); loop(b, false); }
+    drive(s); s.update(1 / 60);
+    drive(s); s.frame.speed = s.frame.rpm = s.frame.slide = s.frame.rain = Number.NaN; expect(() => { s.update(1 / 60); s.crash(Number.NaN); s.hit(Number.NaN); }).not.toThrow();
+    vi.spyOn(FakeParam.prototype, 'setTargetAtTime').mockImplementation(() => { throw new Error('the sound card is gone'); });
+    drive(s); s.frame.rpm = 5000; expect(() => { s.update(1 / 60); s.update(1 / 60); s.horn(3); }).not.toThrow();
+    vi.restoreAllMocks(); expect(s.running).toBe(false);
+  });
+
+  it('in the menu the loops of the last drive leave the mix', () => {
+    const s = start(); for (let b = 0; b < BANDS; b++) { loop(b, true); loop(b, false); }
+    for (let i = 0; i < 5; i++) { drive(s); s.update(1 / 60); }
+    for (let i = 0; i < 90; i++) { s.frame.begin(); s.update(1 / 60); }
+    expect(ctx.sources.filter((x) => x.loop && x.to.size > 0)).toHaveLength(0);
+    drive(s); s.update(1 / 60); expect(ctx.sources.filter((x) => x.loop && x.to.size > 0).length).toBeGreaterThan(3);
+  });
+
   it('plays nothing in a hidden tab', () => {
     const s = start(); (document as unknown as { hidden: boolean }).hidden = true; listeners.get('visibilitychange')!();
     const before = ctx.sources.length; s.horn(0); expect(ctx.sources.length).toBe(before);

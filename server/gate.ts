@@ -8,9 +8,9 @@ export const DAY_REQUESTS = 100_000;
 /** From this share of them on: rooms that need the server send half as often; no new rooms; nobody new in the rooms there are. */
 export const THRIFT_AT = 0.5, ROOMS_AT = 0.85, PLAYERS_AT = 0.95;
 /** A room tells the gate each time it has used this many more. Every report is a request itself and one saved row. */
-export const REPORT_EVERY = 250;
+export const REPORT_EVERY = 100;
 /** New rooms from everybody together: this many at once, then this many a minute. */
-export const ROOMS_BURST = 60, ROOMS_PER_MINUTE = 20;
+export const ROOMS_BURST = 100, ROOMS_PER_MINUTE = 40;
 const DAY_MS = 86_400_000;
 
 /** 0: open; 1: half used; 2: no new rooms; 3: nobody new. */
@@ -37,23 +37,21 @@ export class Gate {
     this.state = deps.load() ?? { day: dayOf(this.roomsAt), used: 0 };
   }
 
-  /** Every question to the gate costs a request too. */
-  level(): Level {
-    this.count(1, false);
+  /** Every question to the gate costs a request too. `sent`: what the Worker that asks has sent to rooms since it last asked. */
+  level(sent = 0): Level {
+    this.count(1 + believable(sent), sent > 0);
     return levelFor(this.state.used);
   }
 
   /** A room has used `requests` more. */
   report(requests: number): Level {
-    // What comes from a room is ours, but a number that is none must not close the game for a day.
-    const n = Number.isFinite(requests) ? Math.min(Math.max(0, requests), 10 * REPORT_EVERY) : 0;
-    this.count(n + 1, true);
+    this.count(1 + believable(requests), true);
     return levelFor(this.state.used);
   }
 
   /** Somebody wants a new room: the level, and whether they may have it. */
-  create(): { level: Level; ok: boolean } {
-    const level = this.level(), now = this.deps.now();
+  create(sent = 0): { level: Level; ok: boolean } {
+    const level = this.level(sent), now = this.deps.now();
     this.rooms = Math.min(ROOMS_BURST, this.rooms + (Math.max(0, now - this.roomsAt) * ROOMS_PER_MINUTE) / 60_000);
     this.roomsAt = now;
     if (level >= NO_ROOMS || this.rooms < 1) return { level, ok: false };
@@ -69,7 +67,10 @@ export class Gate {
   }
 }
 
-/** What a room has used since it last told the gate. */
+/** What asks is ours, but a number that is none must not close the game for a day. */
+const believable = (n: number): number => (Number.isFinite(n) ? Math.min(Math.max(0, n), 25 * REPORT_EVERY) : 0);
+
+/** What a room has used since it last told the gate. (Players coming in and new rooms are counted by the Worker: a room nobody ever made could not.) */
 export class Usage {
   private messages = 0;
   private requests = 0;
@@ -84,5 +85,5 @@ export class Usage {
   }
 }
 
-/** Cloudflare's own words when the free requests are used up. */
-export const isDayOver = (err: unknown): boolean => /free tier|exceeded.*(allowed|daily|limit)/i.test(err instanceof Error ? err.message : String(err));
+/** Cloudflare's own words when the free requests or the free running time are used up. (Not just "exceeded": memory and processor limits are something else.) */
+export const isDayOver = (err: unknown): boolean => /free tier/i.test(err instanceof Error ? err.message : String(err));

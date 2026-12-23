@@ -1144,6 +1144,8 @@ export class Game {
     this.sound.frame.begin();
     this.rubs = 0;
     this.updateRemoteCars(frameSeconds, viewing && cockpitView ? watched : -1, viewing, timelineMs, now);
+    // The car we ride in is not drawn from inside, but it rubs along the wall all the same.
+    if (viewing && cockpitView && !watchedWrecked) this.rubs = this.effects.scrape(this.pos, this.rot, this.vel);
     const ragdollCount = this.crashSim.ragdollCount();
     this.ragdolls.begin();
     for (let i = 0; i < ragdollCount; i++) this.ragdolls.add(this.crashSim.ragdoll(i), a);

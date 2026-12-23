@@ -18,7 +18,7 @@ import {
 } from '../src/net/protocol';
 import { Gate, isDayOver, NO_PLAYERS, NO_ROOMS, OPEN, THRIFT, Usage, type GateState, type Level } from './gate';
 import {
-  AlarmPlan, Room, type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport,
+  AlarmPlan, RECONNECT_CLOSE_CODE, Room, type RestoredSocket, type RoomState, type RoomStorage, type RoomTransport,
 } from './room';
 import { Visitors } from './visitors';
 
@@ -141,8 +141,8 @@ export class RoomDO extends DurableObject<Env> {
     const kv = this.ctx.storage.kv;
     return (this.gate ??= new Gate({ now: () => Date.now(), load: () => kv.get<GateState>(GATE_KEY), save: (s) => kv.put(GATE_KEY, s) }));
   }
-  gateLevel(): Level { return this.theGate().level(); }
-  gateCreate(): { level: Level; ok: boolean } { return this.theGate().create(); }
+  gateLevel(sent: number): Level { return this.theGate().level(sent); }
+  gateCreate(sent: number): { level: Level; ok: boolean } { return this.theGate().create(sent); }
   gateReport(requests: number): Level { return this.theGate().report(requests); }
 
   // ---- a room
@@ -159,7 +159,6 @@ export class RoomDO extends DurableObject<Env> {
 
   /** RPC from the Worker: creates the room. False if this code is taken. */
   async init(code: string): Promise<boolean> {
-    this.usage.request();
     let ok = false;
     this.guard('init', () => {
       ok = this.room.create(code);
@@ -170,9 +169,7 @@ export class RoomDO extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     if (!isWebSocketUpgrade(request)) return fail(426, 'Expected a WebSocket upgrade.');
-    this.usage.request();
-    const level = Number(request.headers.get(LEVEL_HEADER));
-    if (level > OPEN) this.heed(level as Level);
+    this.heed(Number(request.headers.get(LEVEL_HEADER)) as Level); // (also when the day is open again)
     if (!this.room.canAccept()) return fail(503, 'Room busy.');
     const pair = new WebSocketPair();
     const client = pair[0];
@@ -235,6 +232,15 @@ export class RoomDO extends DurableObject<Env> {
 // What this Worker remembers between requests (each data centre may run several of them, each on its own).
 const visitors = new Visitors(() => Date.now());
 const day: { level: Level; at: number } = { level: OPEN, at: Number.NEGATIVE_INFINITY };
+/** Requests this Worker sent to rooms that the gate has not heard of. After so many it asks before its minute is over. */
+let unheard = 0;
+const TELL_AFTER = 200;
+
+function sentToRooms(): number {
+  const n = unheard;
+  unheard = 0;
+  return n;
+}
 
 const gate = (env: Env): DurableObjectStub<RoomDO> => env.ROOMS.get(env.ROOMS.idFromName(GATE_NAME));
 
@@ -246,9 +252,9 @@ function know(level: Level): Level {
 
 /** How the day stands, asked at most once a minute. If nobody can say, it is open. */
 async function dayLevel(env: Env): Promise<Level> {
-  if (Date.now() - day.at < LEVEL_FRESH_MS) return day.level;
+  if (Date.now() - day.at < LEVEL_FRESH_MS && unheard < TELL_AFTER) return day.level;
   try {
-    return know(await gate(env).gateLevel());
+    return know(await gate(env).gateLevel(sentToRooms()));
   } catch (err) {
     if (!isDayOver(err)) logError('gate', err);
     return know(isDayOver(err) ? NO_PLAYERS : OPEN);
@@ -262,30 +268,40 @@ async function createRoom(request: Request, env: Env): Promise<Response> {
   // First what costs nothing: a refused visitor, or a day known to be over, never reaches an object.
   if (!(await visitors.allow(visitor(request), 'room'))) return fail(429, 'Too many rooms.', undefined, 'RATE_LIMITED');
   if ((await dayLevel(env)) >= NO_ROOMS) return dayFull();
-  const answer = await gate(env).gateCreate();
+  let answer: { level: Level; ok: boolean };
+  try {
+    answer = await gate(env).gateCreate(sentToRooms());
+  } catch (err) {
+    if (isDayOver(err)) throw err;
+    logError('gate', err);
+    answer = { level: OPEN, ok: true }; // the gate has a problem: that is no reason not to play
+  }
   know(answer.level);
   if (!answer.ok) return answer.level >= NO_ROOMS ? dayFull() : fail(429, 'Too many rooms.', undefined, 'RATE_LIMITED');
   for (let i = 0; i < CREATE_ATTEMPTS; i++) {
     const code = newRoomCode();
+    unheard++;
     if (await env.ROOMS.get(env.ROOMS.idFromName(code)).init(code)) return json(200, { code });
   }
   return fail(503, 'Try again.');
 }
 
-/** Refuses a player in words the game understands: a browser hides why an upgrade failed. */
-function refuseSocket(code: ErrorCode, message: string): Response {
+/** Refuses a player in words the game understands: a browser hides why an upgrade failed. No `code`: come back in a moment. */
+function refuseSocket(code: ErrorCode | null, message: string): Response {
   const pair = new WebSocketPair();
   pair[1].accept();
-  pair[1].send(JSON.stringify({ t: 'error', code, message }));
-  pair[1].close(CLOSE_CODES[code], message);
+  if (code) pair[1].send(JSON.stringify({ t: 'error', code, message }));
+  pair[1].close(code ? CLOSE_CODES[code] : RECONNECT_CLOSE_CODE, message);
   return new Response(null, { status: 101, webSocket: pair[0] });
 }
 
 async function joinRoom(request: Request, env: Env, code: string): Promise<Response> {
-  if (!(await visitors.allow(visitor(request), 'join'))) return refuseSocket('RATE_LIMITED', 'Too many tries.');
+  // (Not for good: somebody in the middle of a run may share this address with whoever tries too often. The game tries again by itself.)
+  if (!(await visitors.allow(visitor(request), 'join'))) return refuseSocket(null, 'Too many tries.');
   // (The room itself refuses newcomers on a full day: only it knows who was in it before.)
   const forwarded = new Request(request);
   forwarded.headers.set(LEVEL_HEADER, String(await dayLevel(env)));
+  unheard++;
   try {
     return await env.ROOMS.get(env.ROOMS.idFromName(code)).fetch(forwarded);
   } catch (err) {
