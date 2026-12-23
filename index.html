@@ -26,18 +26,18 @@
     </style>
     <script>
       (function () {
-        var files = '__FILES__', all = 0, got = 0, seen = {}, over = false;
+        var files = '__FILES__', all = 0, got = 0, seen = {}, over = false, started = false;
         var at = function (id) { return document.getElementById(id); };
         var show = function (text, share) { if (over || !at('boot')) return; if (text) at('boot-text').textContent = text; if (share) at('boot-line').firstElementChild.style.transform = 'scaleX(' + share + ')'; };
         /** main.ts tells what it is at: share 0..1 of the whole start. */
-        window.__boot = show;
+        window.__boot = function (text, share) { started = true; show(text, share); };
         for (var k in typeof files === 'object' ? files : {}) all += files[k];
         if (all > 0 && window.PerformanceObserver) new PerformanceObserver(function (list) {
           list.getEntries().forEach(function (e) {
             var path = e.name.replace(/^https?:\/\/[^/]+/, '');
             if (!files[path] || seen[path]) return;
             seen[path] = 1; got += files[path];
-            show('Loading the game: ' + (got / 1048576).toFixed(1) + ' of ' + (all / 1048576).toFixed(1) + ' MB', 0.02 + 0.78 * got / all);
+            if (!started) show('Loading the game: ' + (got / 1048576).toFixed(1) + ' of ' + (all / 1048576).toFixed(1) + ' MB', 0.02 + 0.78 * got / all);
           });
         }).observe({ type: 'resource', buffered: true });
         // A file that does not come (a lost connection, or an old page after an update): once more by itself, then a button.
@@ -51,7 +51,7 @@
             if (Date.now() - last > 60000) { sessionStorage.setItem('kindrive.reloadedAt', String(Date.now())); location.reload(); return; }
           } catch (_) { /* no storage: the button */ }
           show('A part of the game did not load. Check your connection.');
-          if (at('boot')) { at('boot-again').hidden = false; at('boot-line').hidden = true; }
+          if (at('boot')) { at('boot-again').hidden = false; at('boot-line').hidden = at('boot-slow').hidden = true; }
           over = true;
         }, true);
         setTimeout(function () { if (at('boot') && !over && at('boot-again').hidden) at('boot-slow').hidden = false; }, 20000);

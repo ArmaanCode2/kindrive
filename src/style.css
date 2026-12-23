@@ -247,7 +247,7 @@ body {
   width: min(400px, calc(100vw - 32px));
 }
 
-/* In a narrow window the panel cannot stand beside the car: in the middle, and low after a crash, so the picture of it stays in view. */
+/* (These numbers and the 820px are in panelShare, render/cameras.ts, too.) In a narrow window the panel cannot stand beside the car: in the middle, and low after a crash, so the picture of it stays in view. */
 @media (max-width: 820px) {
   #ui {
     left: 50%;
@@ -476,7 +476,7 @@ body {
 
 .roster-row.offline,
 .run-player.offline {
-  color: #6c7888;
+  color: #8290a0;
 }
 
 .swatch {
@@ -817,7 +817,6 @@ body {
 .run-player .name.pick:hover,
 .run-player .name.pick:focus-visible {
   color: var(--amber);
-  outline: none;
 }
 
 /* ------------------------------------------------------------ P4: results panel, crash run menu */

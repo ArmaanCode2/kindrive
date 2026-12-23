@@ -312,11 +312,12 @@ const FRAGMENT_COLOR = /* glsl */`
 	// A wall of windows: glass, frames, and the plaster between them. The ground floor is shops.
 	vec3 kdLit = vec3( 0.0 );
 	float kdPane = 0.0;
+	vec3 kdWide = fwidth( vKdWall ); // out here: inside the condition it is undefined where the wall ends
 	if ( abs( vKdFace.y ) < 0.5 && vKdWall.y > 1.0 && vKdHouse >= 0.0 ) {
 		float kdUpWall = vKdWall.y - 1.0, kdSide = abs( vKdFace.x ) > 0.5 ? vKdWall.z : vKdWall.x;
 		bool kdShop = kdUpWall < 3.6;
 		vec2 kdCell = kdShop ? vec2( 4.6, 3.6 ) : vec2( 2.1 + floor( vKdHouse * 3.0 ) * 0.65, 3.3 ), kdIn = vec2( kdSide, kdShop ? kdUpWall : kdUpWall - 3.6 ) / kdCell, kdId = floor( kdIn ), kdAt = fract( kdIn );
-		vec2 kdBlur = max( fwidth( kdIn ), vec2( 0.012 ) ), kdLo = kdShop ? vec2( 0.06, 0.08 ) : vec2( 0.2 - 0.14 * step( 0.6, fract( vKdHouse * 7.3 ) ), 0.24 ), kdHi = kdShop ? vec2( 0.94, 0.8 ) : vec2( 1.0 - kdLo.x, 0.84 );
+		vec2 kdBlur = max( vec2( abs( vKdFace.x ) > 0.5 ? kdWide.z : kdWide.x, kdWide.y ) / kdCell, vec2( 0.012 ) ), kdLo = kdShop ? vec2( 0.06, 0.08 ) : vec2( 0.2 - 0.14 * step( 0.6, fract( vKdHouse * 7.3 ) ), 0.24 ), kdHi = kdShop ? vec2( 0.94, 0.8 ) : vec2( 1.0 - kdLo.x, 0.84 );
 		vec2 kdMask = smoothstep( kdLo - kdBlur, kdLo + kdBlur, kdAt ) * smoothstep( kdHi + kdBlur, kdHi - kdBlur, kdAt );
 		kdPane = kdMask.x * kdMask.y * smoothstep( 1.2, 0.35, max( kdBlur.x, kdBlur.y ) ) + 0.35 * smoothstep( 0.35, 1.2, max( kdBlur.x, kdBlur.y ) );
 		float kdDice = fract( sin( dot( kdId + floor( vKdHouse * 91.0 ) + ( abs( vKdFace.x ) > 0.5 ? vKdFace.x : 2.0 + vKdFace.z ) * 17.0, vec2( 12.99, 78.23 ) ) ) * 437.58 );
@@ -496,7 +497,8 @@ const SPIN_NORMAL = /* glsl */`
 	#ifdef KD_SPIN
 	float kdC = 1.0, kdS = 0.0;
 	if ( axle.z > 0.0 ) {
-		float kdTurn = mod( ( instanceMatrix[ 3 ].z + kdOriginZ ) * axle.z, 6.2831853 ) * sign( instanceMatrix[ 2 ].z );
+		// (Two parts: far down the road one number would be too coarse, and the wheels would jerk.)
+		float kdTurn = mod( instanceMatrix[ 3 ].z * axle.z + mod( kdOriginZ * axle.z, 6.2831853 ), 6.2831853 ) * sign( instanceMatrix[ 2 ].z );
 		kdC = cos( kdTurn ); kdS = sin( kdTurn );
 		objectNormal.yz = vec2( kdC * objectNormal.y - kdS * objectNormal.z, kdS * objectNormal.y + kdC * objectNormal.z );
 	}

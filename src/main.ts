@@ -34,9 +34,13 @@ function settingsStorage(): SettingsStorage | null {
   }
 }
 
+/** Closes the settings, once they are there. */
+let closeSettings = (): void => {};
+
 /** Show a message over the game; also takes down the loading screen so the message is visible. `again`: with a button to load the page anew. */
 function notice(text: string, again = false): HTMLDivElement {
   document.getElementById('boot')?.remove();
+  if (again) closeSettings(); // they lie over everything, and nothing under them can be clicked
   const el = document.createElement('div');
   el.className = 'notice';
   el.append(text);
@@ -137,6 +141,7 @@ async function boot(): Promise<void> {
     onOpenChange: (open) => game.setSettingsOpen(open),
     inRun: () => game.mode === 'multi' && game.controllingCar,
   });
+  closeSettings = settingsUi.close;
   document.getElementById('boot')?.remove();
   const debug = window as unknown as { __game: Game; __app: App; __settings: typeof settingsUi; __store: SettingsStore };
   debug.__game = game;
@@ -148,18 +153,23 @@ async function boot(): Promise<void> {
   // the menu already up. The game does it again when a tier change needs other shaders.
   const waiting = notice('Getting the road ready…');
   await painted();
-  await Promise.race([game.compileAhead(), new Promise((resolve) => setTimeout(resolve, COMPILE_MS))]);
-  game.warmCrashEffects();
+  try {
+    await Promise.race([game.compileAhead(), new Promise((resolve) => setTimeout(resolve, COMPILE_MS))]);
+    if (!renderer.getContext().isContextLost()) game.warmCrashEffects();
+  } catch (err) {
+    console.error(err); // only a head start: the game compiles what it needs when it needs it
+  }
   waiting.remove();
   if (renderer.getContext().isContextLost()) return; // its message is up
   renderer.setAnimationLoop((now) => game.frame(now));
   // Not for somebody who drives already (a reload in the middle of a run): it would hold their car.
   if (!forced && choice === 'auto' && !checked && game.mode === 'menu') {
     const checking = notice('Checking your graphics…');
-    const p90 = await game.runBenchmark(2.5);
+    const { p90, whole } = await game.runBenchmark(2.5);
     const tier = chooseTierFromBenchmark(hintTier, p90, game.gpuTimer.available);
     graphics.setAutoTier(tier);
-    if (Number.isFinite(p90)) saveTier(storage, where, tier, Date.now()); // not when the player was faster
+    // Not when the player was faster: half a check has not seen the car from inside, and would count for a week.
+    if (whole && Number.isFinite(p90)) saveTier(storage, where, tier, Date.now());
     checking.remove();
   }
 }

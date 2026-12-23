@@ -41,7 +41,7 @@ import {
 } from '../render/glass';
 import { RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView } from '../render/ragdollView';
 import { CabinRenderer, hazardLit } from '../render/cabins';
-import { CameraRig, type CameraMode, COCKPIT_RAISE } from '../render/cameras';
+import { CameraRig, type CameraMode, COCKPIT_RAISE, panelShare } from '../render/cameras';
 import type { CrashSurroundings } from '../render/crashCamera';
 import { Cockpit } from '../render/cockpit';
 import { Governor, percentile, raisedTier } from '../render/governor';
@@ -156,7 +156,7 @@ const STRAIGHT_AHEAD: HeadAngles = { yaw: 0, pitch: 0 };
 export type TierSource = 'auto' | 'manual';
 export type GameMode = 'menu' | 'solo' | 'multi';
 
-interface Benchmark { until: number; switchAt: number; works: number[]; intervals: number[]; resolve: (p90: number) => void }
+interface Benchmark { until: number; switchAt: number; works: number[]; intervals: number[]; resolve: (result: { p90: number; whole: boolean }) => void }
 
 export class Game {
   readonly sim: Simulation;
@@ -487,7 +487,7 @@ export class Game {
     // In a room the session applies the run itself (it waits for the benchmark to finish).
     if (benchmarkRestartsScene(this.modeName, early)) this.idleScene();
     this.rig.setMode(this.defaultView);
-    b.resolve(benchmarkP90(b.works, early ? null : b.intervals));
+    b.resolve({ p90: benchmarkP90(b.works, early ? null : b.intervals), whole: !early });
   }
 
   /** Solo drive: a fresh run from the first slot, held until the player drives off; R restarts at once. */
@@ -604,6 +604,7 @@ export class Game {
     const c = this.renderer.domElement;
     this.picture.setSize({ width: c.width, height: c.height, scale: ratio / canvas });
     this.rig.camera.aspect = w / h;
+    this.rig.panel = panelShare(width);
     this.rig.camera.updateProjectionMatrix();
   }
 
@@ -851,9 +852,9 @@ export class Game {
 
   /**
    * Render the real scene for `seconds` with the car idle (half chase view, half cockpit) and the
-   * densest traffic, then restart the run. Resolves with the p90 frame work in ms. Input is ignored.
+   * densest traffic, then restart the run. Resolves with the p90 frame work in ms, and whether it ran its whole time. Input is ignored.
    */
-  runBenchmark(seconds: number): Promise<number> {
+  runBenchmark(seconds: number): Promise<{ p90: number; whole: boolean }> {
     return new Promise((resolve) => {
       const now = performance.now();
       setTrafficDensityOverride(DENSEST_SKIP);
@@ -1482,7 +1483,9 @@ export class Game {
     const players = session.state.room?.players;
     if (!players) return false;
     const own = this.ownOnShow(session), me = findPlayer(session.state.room, session.you);
-    const ride = !own && me?.role === 'passenger' && me.seat ? me.seat.car : -1;
+    // (The seat stays theirs while the driver is away for a moment: another car stands in front then.)
+    const host = !own && me?.role === 'passenger' && me.seat ? findPlayer(session.state.room, me.seat.car) : null;
+    const ride = host?.connected && host.role === 'driver' ? host.id : -1;
     let place = own || ride >= 0 ? 0 : -1;
     for (const p of players) {
       if (p.id === session.you || !p.connected || p.role !== 'driver') continue;
@@ -2024,9 +2027,9 @@ export class Game {
         const way = this.inTheWay(this.tPos, this.tRot, w.model);
         if (way === 0 || (way === 1 && !this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.rPos.set(0, trafficRestHeight(w.model), 0).applyQuaternion(this.tRot).add(this.tPos), this.tRot))) view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
       }
-      // Player car blob shadow (shown only when shadow maps are off).
+      // Player car blob shadow (shown only when shadow maps are off). In the lobby only under a car that is there.
       this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));
-      view.addBlob(this.tPos, this.rot, 4.4, 1.8);
+      if (!this.rig.showing || this.carView.root.visible) view.addBlob(this.tPos, this.rot, 4.4, 1.8);
       if (this.carView.root.visible) {
         const own = playerCar(this.carView.carId);
         const v = this.carView; // the lamps lean with the body

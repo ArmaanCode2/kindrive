@@ -632,6 +632,11 @@ export class AlarmPlan {
     this.set(deadline);
   }
 
+  /** Storage did not take the alarm for `at`: the next event asks again. */
+  failed(at: number): void {
+    if (this.at === at) this.at = null;
+  }
+
   /** The alarm fired (call before handling it): nothing is scheduled any more. */
   fired(): void {
     this.at = null;
@@ -697,6 +702,10 @@ export class Room<S> {
   private wokeToLobby = false;
   /** The last roster or connection change that saved at once (see connSave). */
   private lastConnSaveAt = -Infinity;
+  /** The last disconnect that saved at once because of what it took along (see connSave). */
+  private lastLeaveSaveAt = Number.NEGATIVE_INFINITY;
+  /** 1: this player chose a role or a car that is not saved yet. */
+  private readonly chosen = new Uint8Array(MAX_PLAYERS);
   /** Per slot, in memory only (never saved; a wake forgets them): the car's hazard lights. */
   private readonly hazards: boolean[] = new Array<boolean>(MAX_PLAYERS).fill(false);
   /** Per slot, in memory only: the last relayed car-state frame (CAR_STATE_BYTES each), preallocated. */
@@ -896,6 +905,7 @@ export class Room<S> {
       this.saveNow = false;
       this.savePending = false;
       this.lastSaveAt = this.now;
+      this.chosen.fill(0);
       this.deps.storage.save(st);
     }
   }
@@ -1238,8 +1248,10 @@ export class Room<S> {
       p.pausedSince = this.now;
     }
     if (p.status === 'paused') this.keepZ(slot, p);
-    // The last socket leaving saves at once (no later event would flush it).
-    this.touch(this.conns.length === 0 ? SAVE_NOW : this.connSave());
+    // The last socket leaving saves at once (no later event would flush it). A role or car chosen since the last save, and
+    // how far a car came, were kept by this socket only.
+    const unsaved = this.chosen[slot] === 1 || p.status === 'paused';
+    this.touch(this.conns.length === 0 ? SAVE_NOW : this.connSave(unsaved));
   }
 
   /**
@@ -1247,11 +1259,16 @@ export class Room<S> {
    * CONNECTION_SAVE_WINDOW_MS window saves at once, later ones in the window are coalesced, so a
    * script reconnecting in a loop costs about two saves a window. A wake rebuilds what a lost save
    * held: a live socket's reconnect is accepted from its attachment, a disconnect is found again (its
-   * seat hold then restarts from the wake), a lost new record makes that socket reconnect.
+   * seat hold then restarts from the wake), a lost new record makes that socket reconnect. `unsaved`: somebody leaves
+   * whose changes a wake could not rebuild: one more save a window.
    */
-  private connSave(): number {
+  private connSave(unsaved = false): number {
     if (this.now - this.lastConnSaveAt >= CONNECTION_SAVE_WINDOW_MS) {
       this.lastConnSaveAt = this.now;
+      return SAVE_NOW;
+    }
+    if (unsaved && this.now - this.lastLeaveSaveAt >= CONNECTION_SAVE_WINDOW_MS) {
+      this.lastLeaveSaveAt = this.now;
       return SAVE_NOW;
     }
     return SAVE_SOON;
@@ -1439,6 +1456,7 @@ export class Room<S> {
       p.standSeat = copySeat(p.seat);
     }
     if (wasDriver && role !== 'driver') this.freePassengers(st, c.slot, !running);
+    this.chosen[c.slot] = 1;
     this.touch(SAVE_SOON); // coalesced: the attachment written by active() carries it over a wake
     this.active(c, p);
     this.settle();
@@ -1450,6 +1468,7 @@ export class Room<S> {
     if (!this.spend(c)) return;
     p.standRole = 'driver';
     p.standSeat = null;
+    this.chosen[c.slot] = 1;
     this.touch(SAVE_SOON); // not in the snapshot: no broadcast; the attachment carries it over a wake
     this.active(c, p);
     this.settle(); // everyone may have pressed restart already, waiting for a driver
@@ -1483,6 +1502,7 @@ export class Room<S> {
     if (p.car === car) return; // free
     if (!this.spend(c)) return;
     p.car = car;
+    this.chosen[c.slot] = 1;
     this.touch(SAVE_SOON);
     this.active(c, p);
   }
@@ -1779,7 +1799,6 @@ export class Room<S> {
       if (this.slotConn.some((o) => o !== null && st.players[o.slot]?.clientId !== msg.clientId)) {
         return this.reject(c, 'VERSION_MISMATCH');
       }
-      st.build = null; // taken from this hello below
     }
     let slot = st.players.findIndex((p) => p !== null && p.clientId === msg.clientId);
     if (slot >= 0) {
@@ -1802,7 +1821,7 @@ export class Room<S> {
         role: 'driver', seat: null, standRole: 'driver', standSeat: null, lastZ: null, car: DEFAULT_CAR,
       };
     }
-    if (st.build === null) st.build = msg.build; // saved with the connection below; the attachment has it too
+    st.build = msg.build; // saved with the connection below; the attachment has it too
     const p = st.players[slot] as PlayerRecord;
     p.nickname = msg.nickname;
     p.connected = true;
@@ -1985,7 +2004,10 @@ export class Room<S> {
     const now = this.now;
     for (let i = this.conns.length - 1; i >= 0; i--) {
       const c = this.conns[i];
-      if (c.slot < 0 && now >= c.openedAt + HELLO_TIMEOUT_MS) this.reject(c, 'BAD_MESSAGE');
+      if (c.slot >= 0 || now < c.openedAt + HELLO_TIMEOUT_MS) continue;
+      // Not an error: a page that was busy (compiling its shaders) says hello late, and tries again by itself.
+      this.removeConn(c);
+      this.deps.transport.close(c.sock, RECONNECT_CLOSE_CODE, 'reconnect');
     }
     const st = this.state;
     if (st === null) return;

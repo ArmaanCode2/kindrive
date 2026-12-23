@@ -48,6 +48,16 @@ describe('Picture', () => {
     p.setSize({ ...HD, height: 900 }); p.beginWorld(); expect(f.target()).not.toBe(before);
   });
 
+  it('takes memory for the glow only while the glow is on', () => {
+    const f = fakeRenderer(); const p = new Picture(f.renderer);
+    const levels = () => (p as unknown as { bloom: { levels: unknown[] } }).bloom.levels.length;
+    p.setOptions({ ...TIERS.high, bloom: false }); p.setSize(HD); expect(levels()).toBe(0);
+    p.setOptions({ ...TIERS.high, bloom: true }); expect(levels()).toBeGreaterThan(0);
+    p.finish(false); expect(f.passes.at(-1)).toBeNull();
+    p.setOptions({ ...TIERS.high, bloom: false }); expect(levels()).toBe(0);
+    p.setOptions({ ...TIERS.high, bloom: true }); p.setOptions(TIERS.low); expect(levels()).toBe(0);
+  });
+
   it('falls back to the canvas in a browser that cannot draw into HDR colour', () => {
     const f = fakeRenderer(false); const p = new Picture(f.renderer); p.setOptions(TIERS.high); p.setSize(HD);
     expect(p.hdr).toBe(false); p.beginWorld(); expect(f.target()).toBeNull();

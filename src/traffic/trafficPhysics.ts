@@ -153,8 +153,10 @@ export class TrafficPhysics {
       const vx0 = this.vel.x, vz0 = this.vel.z;
       e.vx = vx0; e.vz = vz0; e.offset = car.offset; e.blink = car.blink;
       if (e.mode === 'kinematic') {
-        e.body.setNextKinematicTranslation({ x: target.x, y: target.y, z: target.z });
-        e.body.setNextKinematicRotation({ x: target.qx, y: target.qy, z: target.qz, w: target.qw });
+        this.sv.x = target.x; this.sv.y = target.y; this.sv.z = target.z;
+        e.body.setNextKinematicTranslation(this.sv);
+        this.q.x = target.qx; this.q.y = target.qy; this.q.z = target.qz; this.q.w = target.qw;
+        e.body.setNextKinematicRotation(this.q);
         const ext = MODELS[e.model].length / 2 + playerHalfLength;
         if (promote && shouldPromote(target.x - playerPos.x, target.z - playerPos.z, vx0 - playerVel.x, vz0 - playerVel.z, ext)) {
           this.promote(e, vx0, vz0);
@@ -169,13 +171,16 @@ export class TrafficPhysics {
         // Height follows the road too. Keeping the solver's vertical velocity let road-mesh edge bumps
         // launch promoted cars into the air, where the player drove underneath them without a hit.
         const vy = Math.max(-MAX_LIFT_SPEED, Math.min(MAX_LIFT_SPEED, DRIVE_GAIN * (target.y - t.y)));
-        e.body.setLinvel({ x: vx, y: vy, z: vz }, true);
-        e.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        const dx = t.x - playerPos.x, dz = t.z - playerPos.z; // (`t` is used again right here)
+        this.sv.x = vx; this.sv.y = vy; this.sv.z = vz;
+        e.body.setLinvel(this.sv, true);
+        this.sv.x = this.sv.y = this.sv.z = 0;
+        e.body.setAngvel(this.sv, true);
         // The heading follows the lane as drawn: held from the promotion on, a bus's corner was 0.6 m off in a curve.
         this.q.x = target.qx; this.q.y = target.qy; this.q.z = target.qz; this.q.w = target.qw;
         e.body.setRotation(this.q, true);
         const ext = MODELS[e.model].length / 2 + playerHalfLength;
-        if (shouldDemote(t.x - playerPos.x, t.z - playerPos.z, vx - playerVel.x, vz - playerVel.z, ext)) {
+        if (shouldDemote(dx, dz, vx - playerVel.x, vz - playerVel.z, ext)) {
           this.demote(e, target);
         }
       }

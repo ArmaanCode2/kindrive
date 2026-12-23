@@ -109,7 +109,10 @@ export class RoomDO extends DurableObject<Env> {
     }
     this.room = new Room<WebSocket>({ now: () => Date.now(), randomU32, transport, storage }, restored);
     this.alarms = new AlarmPlan((at) => {
-      this.alarmOp = ctx.storage.setAlarm(at).catch((err: unknown) => logError('alarm', err));
+      this.alarmOp = ctx.storage.setAlarm(at).catch((err: unknown) => {
+        this.alarms.failed(at);
+        logError('alarm', err);
+      });
     });
     void ctx.blockConcurrencyWhile(async () => {
       this.alarms.restore(await ctx.storage.getAlarm());

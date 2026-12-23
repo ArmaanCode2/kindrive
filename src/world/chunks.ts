@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/physics';
 import { DECOR_LAYER } from '../render/scene';
+import { sendPart } from '../render/uploads';
 import { CHUNK, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
 import { BOULDER, newPlant, plantAt, tuftAt } from './planting';
 import { boulder, bushes, cactus, leafyTrees, palms, pines, tuft } from './plants';
@@ -104,7 +105,7 @@ export class ChunkManager {
     for (const im of this.plants) im.setColorAt(0, this.tint.set(0xffffff));
     this.counts = this.plants.map(() => 0);
     const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
-    this.shade = [0, 1, 5].map((kind) => { const im = new THREE.InstancedMesh(shapes[kind][1], unseen, SHADE); im.castShadow = true; im.frustumCulled = false; im.count = 0; im.visible = false; im.userData.kind = kind; scene.add(im); return im; });
+    this.shade = [0, 1, 5].map((kind) => { const im = new THREE.InstancedMesh(shapes[kind][1], unseen, SHADE); im.castShadow = true; im.layers.set(DECOR_LAYER); im.frustumCulled = false; im.count = 0; im.visible = false; im.userData.kind = kind; scene.add(im); return im; });
     this.houses = make(houseGeometry(), townMaterial, HOUSE_BOXES);
     this.houses.setColorAt(0, this.tint.set(0xffffff));
     this.shadows = shadows;
@@ -280,8 +281,7 @@ export class ChunkManager {
 
   /** Send the slots of one chunk to the graphics card. */
   private upload(mesh: THREE.InstancedMesh, c: Chunk, per: number): void {
-    mesh.instanceMatrix.addUpdateRange(c.slot * per * 16, per * 16);
-    mesh.instanceMatrix.needsUpdate = true;
+    sendPart(mesh.instanceMatrix, c.slot * per * 16, per * 16);
   }
 
   /** Copy the plants that stand into the meshes of their kinds and levels, after a change or when the camera has come further. */
@@ -355,8 +355,7 @@ export class ChunkManager {
       color.setXYZ(at, h.r, h.g, h.b);
       color.setXYZ(at + 1, h.r * 0.7, h.g * 0.7, h.b * 0.7);
     }
-    color.addUpdateRange(c.slot * HOUSE_BOXES * 3, HOUSE_BOXES * 3);
-    color.needsUpdate = true;
+    sendPart(color, c.slot * HOUSE_BOXES * 3, HOUSE_BOXES * 3);
   }
 
   /** Everything that grows or lies there (planting.ts), set on the ground. */

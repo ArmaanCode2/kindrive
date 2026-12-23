@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AlarmPlan,
   CONNECTION_SAVE_WINDOW_MS, DRIVER_SILENCE_MS, EMPTY_ROOM_TTL_MS, HELLO_TIMEOUT_MS, MAX_PENDING_SOCKETS, MAX_SOCKETS, RECONNECT_CLOSE_CODE, RUN_GAP_MS, Room,
   STATE_CHANGE_BURST, sanitizeNickname, utf8Length,
 } from '../../server/room';
@@ -445,6 +446,16 @@ describe('abuse: identity and errors', () => {
     }
   });
 
+  it('a page too busy to say hello in time is told to try again, not refused', () => {
+    const h = new Harness();
+    const s = h.connect('slow');
+    h.advance(HELLO_TIMEOUT_MS + 2000); // its shaders were compiling
+    h.hello(s);
+    expect(s.all('error')).toEqual([]);
+    expect(s.closed?.code).toBe(RECONNECT_CLOSE_CODE);
+    expect(h.join('slow').last('welcome')?.you).toBe(0);
+  });
+
   it('closes sockets that never send a hello within HELLO_TIMEOUT_MS', () => {
     const h = new Harness();
     const a = h.join('a');
@@ -458,7 +469,7 @@ describe('abuse: identity and errors', () => {
     expect(s.closed).toBeNull();
     h.advance(1);
     h.send(a, { t: 'ping', t1: 2 });
-    expectClosed(s, 'BAD_MESSAGE');
+    expect(s.closed?.code).toBe(RECONNECT_CLOSE_CODE);
   });
 
   it(`keeps at most ${MAX_PENDING_SOCKETS} sockets without a hello: a new one evicts the oldest (reconnect close)`, () => {
@@ -551,6 +562,53 @@ describe('join, slots and leader', () => {
     const d = h.join('d');
     expect(d.last('welcome')?.you).toBe(1);
     expect(h.room.snapshot()?.players.map((p) => p.nickname)).toEqual(['a', 'd', 'c']);
+  });
+
+  it('somebody with another version who finds the room full changes nothing in it', () => {
+    const h = new Harness();
+    const all = Array.from({ length: MAX_PLAYERS }, () => h.join());
+    for (const s of all) h.drop(s); // all seats are held, nobody is connected
+    expectClosed(h.join('late', { build: 'b2' }), 'ROOM_FULL');
+    expect(h.room.snapshot()?.build).toBe('b1');
+  });
+
+  it('a role chosen just before leaving is still there after a wake', () => {
+    const h = new Harness();
+    const a = h.join('a'), b = h.join('b');
+    h.advance(3000);
+    h.send(a, { t: 'role', role: 'spectator' });
+    h.advance(1000);
+    h.drop(a);
+    h.hibernate([b]);
+    expect(h.player(0)?.role).toBe('spectator');
+  });
+
+  it('but somebody who chooses and leaves over and over costs three saves a window, not one each time', () => {
+    const h = new Harness();
+    h.join('host');
+    h.advance(CONNECTION_SAVE_WINDOW_MS);
+    const before = h.writes;
+    for (let i = 0; i < 10; i++) {
+      const s = h.join('loop');
+      h.send(s, { t: 'role', role: i % 2 ? 'driver' : 'spectator' });
+      h.drop(s);
+      h.advance(CONNECTION_SAVE_WINDOW_MS / 10 - 1);
+    }
+    expect(h.writes - before).toBeLessThanOrEqual(3);
+  });
+
+  it('an alarm that storage did not take is asked for again', () => {
+    const asked: number[] = [];
+    const plan = new AlarmPlan((at) => { asked.push(at); });
+    plan.sync(500);
+    plan.sync(500);
+    expect(asked).toEqual([500]);
+    plan.failed(400); // an older one: nothing to do
+    plan.sync(500);
+    expect(asked).toEqual([500]);
+    plan.failed(500);
+    plan.sync(500);
+    expect(asked).toEqual([500, 500]);
   });
 
   it('rejects a ninth player with ROOM_FULL', () => {
@@ -1242,7 +1300,7 @@ describe('persistence and hibernation', () => {
     expect(s.closed).toBeNull();
     h.advance(1);
     h.send(a, { t: 'ping', t1: 2 });
-    expectClosed(s, 'BAD_MESSAGE');
+    expect(s.closed?.code).toBe(RECONNECT_CLOSE_CODE);
   });
 
   it('a woken room marks players whose sockets vanished as disconnected', () => {
@@ -1937,7 +1995,7 @@ describe('review round 2: stale attachments, zombie sockets, per-room write boun
     for (let i = 0; i < MAX_PENDING_SOCKETS; i++) silent.push(h.connect());
     h.advance(HELLO_TIMEOUT_MS);
     expect(h.room.canAccept()).toBe(true);
-    for (const s of silent) expectClosed(s, 'BAD_MESSAGE');
+    for (const s of silent) expect(s.closed?.code).toBe(RECONNECT_CLOSE_CODE);
     const s = h.join('late');
     expect(s.last('welcome')?.you).toBe(0);
   });

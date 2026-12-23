@@ -84,6 +84,12 @@ export class Bloom {
     }
   }
 
+  /** Switched off: gives the memory back (`setSize` takes it again). */
+  release(): void {
+    for (const l of this.levels) l.dispose();
+    this.levels.length = 0;
+  }
+
   /** The glow of `picture` (of which the share `used` is drawn), as a texture covering the whole canvas. */
   render(picture: THREE.Texture, used: THREE.Vector2): THREE.Texture {
     const r = this.renderer;

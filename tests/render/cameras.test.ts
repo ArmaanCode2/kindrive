@@ -2,8 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  CameraRig, SHOW, SHAKE_DECAY_S, SHAKE_MAX, shakeAmplitude, shakeEnvelope, shakeOffset, type ShakeOffset,
-} from '../../src/render/cameras';
+  CameraRig, SHOW, SHAKE_DECAY_S, SHAKE_MAX, shakeAmplitude, shakeEnvelope, shakeOffset, type ShakeOffset, panelShare } from '../../src/render/cameras';
 import { CRASH_SHOTS } from '../../src/render/crashCamera';
 
 const DT = 1 / 60;
@@ -158,6 +157,34 @@ describe('ragdoll camera', () => {
     for (let seed = 0; seed < 10; seed++) crash('chase', seed, (rig, _b, i) => { if (i > 60) { expect(rig.camera.position.x).toBeGreaterThan(-1.05); expect(rig.camera.position.y).toBeGreaterThan(0.8); } }, wall);
   });
   it('knows when the body has come to rest', () => { let first = -1; crash('chase', 3, (rig, _b, i) => { if (first < 0 && !rig.crash.moving) first = i; }); expect(first).toBeGreaterThan(150); expect(first).toBeLessThan(300); });
+
+  it('a body that is known only a while after the crash: the camera goes on from where it is, without a cut', () => {
+    const rig = new CameraRig(16 / 9, 500); rig.steady = true;
+    const pos = new THREE.Vector3(0, 0.57, 0), rot = new THREE.Quaternion(), vel = new THREE.Vector3(0, 0, 25);
+    for (let i = 0; i < 60; i++) { pos.z += 25 * DT; rig.update(pos, rot, vel, 25, DT); }
+    rig.followRagdoll(3, vel);
+    for (let i = 0; i < 40; i++) rig.update(pos, rot, vel, 0, DT); // it goes by the car
+    const at = rig.camera.position.clone(), look = rig.camera.quaternion.clone(), fov = rig.camera.fov;
+    rig.setRagdollTarget(0.5, 0.4, pos.z + 6); rig.update(pos, rot, vel, 0, DT);
+    expect(rig.camera.position.distanceTo(at)).toBeLessThan(0.02);
+    expect(rig.camera.quaternion.angleTo(look)).toBeLessThan(0.02);
+    expect(rig.camera.fov).toBeCloseTo(fov, 1);
+  });
+
+  it('the car on show stands beside the menu in half a screen too, and in the middle of a narrow window', () => {
+    const at = (width: number, height: number) => {
+      const rig = new CameraRig(width / height, 500); rig.steady = true; rig.panel = panelShare(width); rig.show(true, false);
+      const pos = new THREE.Vector3(0, 0.57, 0), rot = new THREE.Quaternion();
+      for (let i = 0; i < 5; i++) rig.update(pos, rot, new THREE.Vector3(), 0, DT);
+      rig.camera.updateMatrixWorld();
+      return (pos.clone().project(rig.camera).x + 1) / 2;
+    };
+    for (const [w, h] of [[960, 1000], [1280, 1360], [1280, 1024], [1920, 1080]]) {
+      expect(at(w, h)).toBeGreaterThan(panelShare(w) + 0.12);
+      expect(at(w, h)).toBeLessThan(0.85);
+    }
+    expect(at(600, 900)).toBeCloseTo(0.5, 1);
+  });
 
   it('is smooth: a jittery pelvis moves the camera far less than the jitter', () => {
     const rig = new CameraRig(1, 500);

@@ -2,6 +2,7 @@
 // the oldest mark goes when a new one needs its place. Marks lie in world coordinates (relative to where the last
 // clear() was), so the floating origin only moves the mesh.
 import * as THREE from 'three';
+import { sendPart } from './uploads';
 
 export const MAX_MARKS = 900;
 /** Beyond this from where the numbers count, metres, everything is moved: far out they get too coarse for 2 cm. */
@@ -63,6 +64,7 @@ export class SkidMarks {
     this.next = this.used = 0;
     this.open.fill(0);
     (this.dark.array as Float32Array).fill(0);
+    this.dark.clearUpdateRanges();
     this.dark.needsUpdate = true;
     this.mesh.visible = false;
   }
@@ -91,8 +93,8 @@ export class SkidMarks {
     a[i * 4] = a[i * 4 + 1] = t[o + 9]; a[i * 4 + 2] = a[i * 4 + 3] = dark;
     for (let k = 0; k < 6; k++) t[o + 3 + k] = p[v + 6 + k];
     t[o] = x; t[o + 1] = y; t[o + 2] = lz; t[o + 9] = dark;
-    this.position.addUpdateRange(v, 12); this.position.needsUpdate = true;
-    this.dark.addUpdateRange(i * 4, 4); this.dark.needsUpdate = true;
+    sendPart(this.position, v, 12);
+    sendPart(this.dark, i * 4, 4);
   }
 
   /** Count from another place; every mark stays where it is. */

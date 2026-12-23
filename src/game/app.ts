@@ -156,6 +156,7 @@ export class App {
 
   private route(): void {
     const code = roomCodeFromPath(location.pathname);
+    this.asked++;
     if (this.session && this.session.code === code) return;
     this.closeSession();
     this.lobby.hide();
@@ -171,14 +172,19 @@ export class App {
     this.game.startSolo();
   }
 
+  /** Counts what the player asked for: a new room that comes after they went elsewhere (the browser's Back) is not joined. */
+  private asked = 0;
+
   private async create(nickname: string): Promise<void> {
     this.nickname = nickname;
     saveNickname(this.local, nickname);
     this.menu.setBusy(true, 'Creating a room…');
+    const mine = ++this.asked;
     try {
       const code = await createRoom();
-      this.join(code, nickname);
+      if (mine === this.asked) this.join(code, nickname);
     } catch (err) {
+      if (mine !== this.asked) return;
       this.menu.setBusy(false);
       this.menu.setStatus(err instanceof Error ? err.message : String(err), true);
     }

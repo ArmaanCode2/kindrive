@@ -102,9 +102,10 @@ export function applyTierToScene(ctx: RenderContext, tier: Tier): void {
     cam.near = 1;
     cam.far = 200;
     cam.updateProjectionMatrix();
-    ctx.sun.shadow.map?.dispose();
-    ctx.sun.shadow.map = null;
   }
+  // Another size, or none at all: the old one's memory goes back.
+  ctx.sun.shadow.map?.dispose();
+  ctx.sun.shadow.map = null;
 }
 
 /** Keep the shadow camera centred on the car the camera follows (covers ~40 m), on the sun's side. */

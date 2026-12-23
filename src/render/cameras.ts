@@ -56,6 +56,9 @@ const COCKPIT_DOWN = 0.045;
 export const SHOW = { angle: 0.6, sway: 0.2, period: 26, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25 } as const;
 export const ROW = { angle: 0.52, sway: 0.05, distance: 10, height: 1.15, side: 0 } as const;
 
+/** Share of a window this wide (CSS px) that the menu takes on its left; 0: it stands in the middle (#ui in style.css). */
+export const panelShare = (width: number): number => (width > 820 ? (400 + Math.min(84, Math.max(16, width * 0.045))) / width : 0);
+
 /** Shake lasts this long (envelope (1 - t / SHAKE_DECAY_S)^2), seconds. */
 export const SHAKE_DECAY_S = 0.4;
 /** Largest shake amplitude, metres (rotation: SHAKE_ROT_PER_M radians per metre of amplitude). */
@@ -157,6 +160,8 @@ export class CameraRig {
   private ragdoll = false;
   private hasRagdollTarget = false;
   private savedMode: CameraMode = 'chase';
+  /** Share of the window's width under the menu (panelShare). */
+  panel = 0;
   /** What follows the body after a crash; the game tells it what stands around. */
   readonly crash = new CrashCamera();
   /** The followed car's horizontal heading at the last car-mode update. */
@@ -302,15 +307,17 @@ export class CameraRig {
     this.rowShare += (this.row - this.rowShare) * (this.steady ? 1 : 1 - Math.exp(-3 * dt));
     const k = this.rowShare, mix = THREE.MathUtils.lerp;
     const angle = mix(SHOW.angle, ROW.angle, k) + (this.steady ? 0 : mix(SHOW.sway, ROW.sway, k) * Math.sin((this.showTime * 2 * Math.PI) / SHOW.period));
-    // A narrow window (the panel over the picture): further away, in the middle.
-    const wide = cam.aspect >= SHOW.wide, far = mix(SHOW.distance, ROW.distance, k) * (wide ? 1 : 1.35 / Math.max(0.5, cam.aspect));
+    // A narrow window (the panel over the picture): further away, in the middle. Half a screen (the panel on the left, and
+    // little room beside it): further away, in the middle of what is left.
+    const wide = cam.aspect >= SHOW.wide, half = !wide && this.panel > 0;
+    const far = mix(SHOW.distance, ROW.distance, k) * (wide ? 1 : half ? ((SHOW.wide / cam.aspect) * 0.66) / (1 - this.panel) : 1.35 / Math.max(0.5, cam.aspect));
     const ahead = Math.cos(angle) * far, left = Math.sin(angle) * far; // left of the car is +X when it points along +Z
     cam.position.set(pos.x + this.tmpF.x * ahead + this.tmpF.z * left, pos.y + mix(SHOW.height, ROW.height, k), pos.z + this.tmpF.z * ahead - this.tmpF.x * left);
     cam.fov = SHOW.fov;
     this.tmpTarget.copy(pos);
-    this.tmpTarget.y += wide ? 0.02 : -0.5;
+    this.tmpTarget.y += wide || half ? 0.02 : -0.5;
     cam.lookAt(this.tmpTarget);
-    if (wide) cam.rotateY(Math.atan(mix(SHOW.side, ROW.side, k) * Math.tan((SHOW.fov * Math.PI) / 360) * cam.aspect));
+    if (wide || half) cam.rotateY(Math.atan((mix(SHOW.side, ROW.side, k) + (half ? this.panel - SHOW.side : 0)) * Math.tan((SHOW.fov * Math.PI) / 360) * cam.aspect));
     cam.updateProjectionMatrix();
   }
 

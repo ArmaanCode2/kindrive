@@ -37,8 +37,9 @@ export class ResultsPanel {
     this.panel = el('div', 'panel results');
     this.panel.hidden = true;
     this.panel.setAttribute('role', 'dialog');
-    this.panel.setAttribute('aria-label', 'Run results');
+    this.panel.setAttribute('aria-labelledby', 'results-title');
     this.titleEl = el('h2', 'sign-title');
+    this.titleEl.id = 'results-title';
     this.detailEl = el('p', 'sign-line');
     this.listEl = el('ol', 'results-list');
 

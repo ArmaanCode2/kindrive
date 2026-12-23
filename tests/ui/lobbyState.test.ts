@@ -216,6 +216,15 @@ describe('ready progress', () => {
     expect(readyText(q)).toBe('1 of 2 ready');
   });
 
+  it('does not ask for a driver when there is one: the room only waits out the gap after the last start', () => {
+    const p = readyProgress(room({ players: [player(0, { ready: true }), player(1, { ready: true, role: 'spectator' })] }))!;
+    expect(p.blocked).toBe(false);
+    expect(readyText(p)).toBe('2 of 2 ready');
+    // In a run the page cannot know who drives next: the text holds either way.
+    const all = restartProgress(running([player(0, { status: 'driving', restart: true }), player(1, { status: 'out', restart: true })]), 0)!;
+    expect(restartText(all)).toMatch(/if it does not start in a few seconds/i);
+  });
+
   it('is shown in the lobby only', () => {
     const s = apply(welcome(room({ players: [player(0, { ready: true }), player(1)] })));
     expect(lobbyView(s).ready).toEqual({ ready: 1, total: 2, waitingFor: ['P1'], blocked: false });

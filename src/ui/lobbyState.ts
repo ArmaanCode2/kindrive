@@ -132,8 +132,8 @@ export interface RestartProgress {
   /** Nicknames of connected players who haven't pressed. */
   waitingFor: string[];
   /**
-   * Everyone counted has pressed and the run still did not restart: no one is set to drive the next run
-   * (the room restarts at once when it can, so a snapshot like this means it can't).
+   * Everyone counted has pressed and the run has not restarted yet: no one is set to drive the next run, or the room
+   * waits a few seconds because the last start was only just before.
    */
   blocked: boolean;
 }
@@ -243,7 +243,8 @@ export function restartProgress(room: RoomSnapshot | null, you: number): Restart
 }
 
 export function restartText(p: RestartProgress): string {
-  if (p.blocked) return 'Everyone pressed restart, but someone has to drive next run (Esc: Drive next run)';
+  // (The room may only be waiting out the gap between two starts, and who drives next is not in the snapshot.)
+  if (p.blocked) return 'Everyone pressed restart. If it does not start in a few seconds, someone has to drive next run (Esc: Drive next run)';
   return `${p.pressed} of ${p.total} pressed restart`;
 }
 
@@ -254,8 +255,8 @@ export interface ReadyProgress {
   /** Nicknames of counted players who aren't ready. */
   waitingFor: string[];
   /**
-   * Everyone counted is ready and the run did not start: nobody picked "Drive my own car" (the room
-   * starts the run at once when it can, so a lobby snapshot like this means it can't).
+   * Everyone counted is ready, but nobody picked "Drive my own car": the run cannot start. (With a driver it starts by
+   * itself, a few seconds later if the last run began only just before.)
    */
   blocked: boolean;
 }
@@ -271,7 +272,8 @@ export function readyProgress(room: RoomSnapshot | null): ReadyProgress | null {
     if (p.ready) ready++;
     else waitingFor.push(p.nickname);
   }
-  return { ready, total, waitingFor, blocked: total > 0 && ready === total };
+  const driver = room.players.some((p) => counts(p) && p.role === 'driver');
+  return { ready, total, waitingFor, blocked: total > 0 && ready === total && !driver };
 }
 
 export function readyText(p: ReadyProgress): string {

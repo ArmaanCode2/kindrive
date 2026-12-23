@@ -661,12 +661,15 @@ export class MultiplayerSession {
     return true;
   }
 
-  /** Our crash out again, while the room shows us with a car in its run. */
+  /**
+   * Our crash out again, while the room shows us with a car in its run. Without the room too: the connection tells the
+   * friends it still reaches directly, and the room as soon as it is back.
+   */
   private resendCrash(): void {
     const c = this.pendingCrash;
     const conn = this.conn;
     const room = this.state.room;
-    if (!c || !conn || conn.state !== 'open' || !room) return; // (no room yet right after a reload: wait for it)
+    if (!c || !conn || !room) return; // (no room yet right after a reload: wait for it)
     if (room.run?.runId !== c.runId || !hasCar(findPlayer(room, this.state.you))) {
       this.pendingCrash = null; // the room has us out (or the run is over): nothing left to tell
       return;

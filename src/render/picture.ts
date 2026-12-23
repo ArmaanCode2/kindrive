@@ -126,6 +126,7 @@ export class Picture {
     if (next.bloom) d.BLOOM = ''; else delete d.BLOOM;
     this.material.needsUpdate = true;
     if (realloc) this.release();
+    else if (!next.bloom) this.bloom.release();
     this.allocate();
   }
 
@@ -176,8 +177,10 @@ export class Picture {
   }
 
   private allocate(): void {
-    if (!this.options.hdr || this.world) return;
+    if (!this.options.hdr) return;
     const { width, height } = this.size;
+    if (this.options.bloom) this.bloom.setSize(width, height);
+    if (this.world) return;
     const target = () => new THREE.WebGLRenderTarget(width, height, {
       // 4 bytes a pixel instead of 8: half the memory traffic, which is what a chip without its own memory is short of.
       format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, colorSpace: THREE.LinearSRGBColorSpace,
@@ -186,12 +189,12 @@ export class Picture {
     });
     this.world = target();
     this.cabin = target();
-    this.bloom.setSize(width, height);
   }
 
   private release(): void {
     this.world?.dispose();
     this.cabin?.dispose();
     this.world = this.cabin = null;
+    this.bloom.release();
   }
 }

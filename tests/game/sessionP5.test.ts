@@ -22,7 +22,8 @@ class FakeConnection implements RoomConnection {
   constructor(readonly opts: RoomConnectionOptions) {}
   connect(): void {}
   close(): void {}
-  sendControl(): void {}
+  sendControl(msg: { t: string }): void { this.controls.push(msg.t); }
+  readonly controls: string[] = [];
   sendCarState(r: CarStateRecord): void { this.sent.push({ ...r }); }
   readonly sent: CarStateRecord[] = [];
   sendHeadState(): void {}
@@ -260,6 +261,17 @@ describe('a crash that arrives directly', () => {
 });
 
 describe('the room connection is lost, the links are not', () => {
+  it('our own crash goes out while our way to the room is down: once a second, not with every frame', () => {
+    join([player(0), player(1)], 1);
+    frame();
+    conn.setState('reconnecting');
+    session.reportCrash(10_000, { ...STATE }, AFTER);
+    const crashes = () => conn.controls.filter((t) => t === 'crash').length;
+    expect(crashes()).toBe(1); // (net/meshConnection.ts tells the friends it still reaches)
+    for (let i = 0; i < 125; i++) frame(16);
+    expect(crashes()).toBe(2);
+  });
+
   it('our positions go on: the connection has other ways to send them', () => {
     join([player(0), player(1)], 1);
     for (let i = 0; i < 20; i++) frame();

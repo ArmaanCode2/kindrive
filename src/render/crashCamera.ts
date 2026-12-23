@@ -63,6 +63,9 @@ export class CrashCamera {
   private hold = 0;
   /** How far it is lifted where there is hardly any room beside the body, m. */
   private lift = 0;
+  /** When it leaves its place, and when it begins to turn, s after the crash. */
+  private leaveAt = 0;
+  private lookAt = 0;
   private arrive = ARRIVE;
   private turnTo = TURN_TO;
   private startAngle = 0;
@@ -119,15 +122,22 @@ export class CrashCamera {
     const t = this.target;
     if (!this.known) {
       this.known = true;
-      if (this.age > 0) this.start.copy(cam.position);
+      if (this.age > 0) {
+        // On from where the camera is and how it looks now, not from where it would be by this time.
+        this.start.copy(cam.position);
+        this.fromLook.copy(cam.quaternion);
+        this.startFov = cam.fov;
+      }
+      this.leaveAt = Math.max(this.hold, this.age);
+      this.lookAt = Math.max(this.hold * 0.35, this.age);
       t.copy(this.raw);
       this.from.subVectors(this.start, t);
       this.choose();
       const round = this.from.angleTo(this.spot(this.shot, this.side, 0, 0, this.w)) / Math.PI;
-      this.arrive = this.age + ARRIVE + ARRIVE_ROUND * round;
+      this.arrive = ARRIVE + ARRIVE_ROUND * round;
       this.v.set(0, 0, -1).applyQuaternion(this.fromLook);
       this.startAngle = -1;
-      this.turnTo = this.age + TURN_TO + TURN_ROUND * (this.v.angleTo(this.w.negate()) / Math.PI);
+      this.turnTo = TURN_TO + TURN_ROUND * (this.v.angleTo(this.w.negate()) / Math.PI);
     } else if (dt > 0) {
       // The target moves on at the body's speed; what is wrong with that corrects place and speed, each by its share. So
       // it keeps up with a body at any speed, and shakes little with it.
@@ -146,7 +156,7 @@ export class CrashCamera {
     }
     this.spot(this.shot, this.side, lookYaw, lookPitch, this.place);
     // From where the camera was: round the body, not through it.
-    const k = ease((this.age - this.hold) / this.arrive), r0 = Math.max(0.05, this.from.length()), r1 = this.place.length();
+    const k = ease((this.age - this.leaveAt) / this.arrive), r0 = Math.max(0.05, this.from.length()), r1 = this.place.length();
     this.v.copy(this.from).divideScalar(r0);
     this.w.copy(this.place).divideScalar(r1);
     if (this.v.dot(this.w) < -0.98) this.v.addScaledVector(this.v.y > 0.9 ? this.way : THREE.Object3D.DEFAULT_UP, 0.35).normalize();
@@ -176,9 +186,9 @@ export class CrashCamera {
       this.q.setFromRotationMatrix(this.m.lookAt(cam.position, this.w, THREE.Object3D.DEFAULT_UP));
       const lean = SHOTS[this.shot].lean * this.side * k;
       this.q.multiply(this.leanQ.setFromAxisAngle(this.axis, lean));
-      cam.quaternion.copy(this.fromLook).slerp(this.q, ease((this.age - this.hold * 0.35) / this.turnTo));
+      cam.quaternion.copy(this.fromLook).slerp(this.q, ease((this.age - this.lookAt) / this.turnTo));
       // However it turns, the body does not leave the picture on the way: it may be this far from the middle, less and less.
-      const soon = ease((this.age - this.hold * 0.35) / IN_SIGHT), off = cam.quaternion.angleTo(this.q);
+      const soon = ease((this.age - this.lookAt) / IN_SIGHT), off = cam.quaternion.angleTo(this.q);
       if (this.startAngle < 0) this.startAngle = Math.max(0.3, off);
       const most = this.startAngle * (1 - soon) + 0.3 * soon;
       if (off > most) cam.quaternion.slerp(this.q, 1 - most / off);

@@ -322,6 +322,16 @@ describe('a crash over the links', () => {
     expect(roomCrashes(a)[0]).toMatchObject({ car: 1, runMs: msg.runMs, state: msg.state, after });
   });
 
+  it('reaches a linked friend while the crashing player\'s way to the room is down', async () => {
+    const [a, b] = await run();
+    w.sockets.find((s) => s.sock.name === 'b')!.ws.cut();
+    await w.advance(20);
+    expect(b.conn.state).toBe('reconnecting');
+    b.conn.sendControl({ t: 'crash', runMs: Math.round(drivers[1].runMs()), state: crashOf(drivers[1]) });
+    await w.advance(20);
+    expect(a.crashes).toMatchObject([{ car: 1 }]);
+  });
+
   it('after our crash our positions no longer go to friends directly, but the room still gets them until it has us out', async () => {
     const [a, b] = await run();
     b.conn.sendControl({ t: 'crash', runMs: Math.round(drivers[1].runMs()), state: crashOf(drivers[1]) });

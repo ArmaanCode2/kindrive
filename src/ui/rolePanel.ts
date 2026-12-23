@@ -42,8 +42,9 @@ export class RolePanel {
     this.panel = el('div', 'panel run-menu');
     this.panel.hidden = true;
     this.panel.setAttribute('role', 'dialog');
-    this.panel.setAttribute('aria-label', 'Run menu');
+    this.panel.setAttribute('aria-labelledby', 'run-menu-title');
     const title = (this.titleEl = el('h2', 'sign-title', 'Run menu'));
+    this.titleEl.id = 'run-menu-title';
     this.detailEl = el('p', 'sign-line');
     this.pickerEl = el('div', 'role-picker');
 
