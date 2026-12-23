@@ -38,7 +38,7 @@ import {
   compareResults, CRUISE, gateZ, modeOf, officialMs, pickRace, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
   type Mode, type RaceChoice,
 } from '../src/game/race';
-import { CHASE_MS_PER_KM, ChaseTrack, FAR_BEHIND_M, HEAD_START_MS, isPolice, policeFor, type ChaseState } from '../src/game/chase';
+import { CHASE_MS_PER_KM, ChaseTrack, FAR_BEHIND_M, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../src/game/chase';
 import { CUT_WAIT_MS, cutEvery, CutPlaces, FIRST_CUT_MS } from '../src/game/lastOut';
 import { carNamed, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
 import { pickRunSky, pickSky, RANDOM_SKY, type SkyChoice } from '../src/world/conditions';
@@ -588,7 +588,7 @@ const CATCH_UP_SLACK_M = 60;
 /** A driver's result in a police chase: police from the start, or how long they lasted as a runner, and how many they caught. */
 function chaseResult(chase: Readonly<ChaseState>, r: RunResult): RunResult {
   const joined = chase.joined.find((j) => j.slot === r.id), catches = chase.joined.filter((j) => j.by === r.id).length;
-  if (((chase.first >> r.id) & 1) === 1) r.outcome = 'police';
+  if (((chase.first >> r.id) & 1) === 1 || joined?.by === TOOK_OVER) r.outcome = 'police';
   else if (joined !== undefined) {
     r.outcome = joined.by < 0 ? 'crashed' : 'caught';
     r.timeMs = Math.round(joined.ms);
@@ -1798,7 +1798,11 @@ export class Room<S> {
       if (p !== null && p.status === 'driving' && p.connected && !(p.back !== undefined && now < p.back.ms + 500)) here |= 1 << i;
     }
     while (this.track.look(chase, here, now, this.chased) > 0) {
-      for (const c of this.track.caught) if (!isPolice(chase, c.slot, c.ms)) this.join(st, c.slot, c.ms, c.by);
+      for (const c of this.track.caught) {
+        if (isPolice(chase, c.slot, c.ms)) continue;
+        st.outcomes[c.slot] = null; // (through the gate since, but it was too late by then)
+        this.join(st, c.slot, c.ms, c.by);
+      }
       this.settle();
       if (st.play?.chase !== chase) return;
     }
@@ -1807,9 +1811,25 @@ export class Room<S> {
   /** Whether the car of `slot` takes part in the chase at run time `t`: on the road, not crashed, not through the gate. */
   private readonly chased = (slot: number, t: number): boolean => {
     const st = this.state!, p = st.players[slot];
-    if (p === null || !onRoad(p) || st.outcomes[slot] !== null) return false;
+    if (p === null || !onRoad(p) || t >= (st.outcomes[slot]?.timeMs ?? Infinity)) return false;
     return p.back === undefined || t >= p.back.ms || t < this.crashedMs[slot];
   };
+
+  /** Police chase: all police have left the run, and there are still two runners or more: the one furthest back takes over. */
+  private newPolice(st: RoomState, run: RunInfo, chase: ChaseState): void {
+    const now = this.now - run.t0;
+    let runners = 0, last = -1, least = Infinity;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = st.players[i];
+      if (p === null || !onRoad(p)) continue;
+      if (isPolice(chase, i, now)) return;
+      if (st.outcomes[i] !== null) continue;
+      runners++;
+      const z = this.raceZ[i] === this.raceZ[i] ? this.raceZ[i] : p.back?.z ?? startZ(i);
+      if (z < least) { least = z; last = i; }
+    }
+    if (runners >= 2) this.join(st, last, Math.max(0, Math.round(now)), TOOK_OVER);
+  }
 
   /** Police chase: a runner is police from run time `ms` on, caught by `by` or (-1) after a crash. */
   private join(st: RoomState, slot: number, ms: number, by: number): void {
@@ -2334,6 +2354,9 @@ export class Room<S> {
         hidden: false, hiddenSince: null, pausedSince: null, outSince: null, activeAt: this.now, away: false,
         role: 'driver', seat: null, standRole: 'driver', standSeat: null, lastZ: null, car: DEFAULT_CAR,
       };
+      // Police chase: a newcomer's turn as police comes as if they had been here all evening.
+      const turns = Math.min(...st.players.map((q, i) => (q === null || i === slot ? Infinity : q.policed ?? 0)));
+      if (turns > 0 && turns < Infinity) st.players[slot]!.policed = turns;
     }
     st.build = msg.build; // saved with the connection below; the attachment has it too
     const p = st.players[slot] as PlayerRecord;
@@ -2668,6 +2691,7 @@ export class Room<S> {
       st.emptySince = null;
       this.touch(SAVE_NOW);
     }
+    if (st.phase === 'running' && st.run !== null && st.play?.chase !== undefined && this.now >= st.run.t0) this.newPolice(st, st.run, st.play.chase);
     const cut = st.phase === 'running' && st.run !== null ? st.play?.cut : undefined;
     if (cut !== undefined && cut.won < 0) {
       if (onRoadNow === 0) this.lastTwo(st);

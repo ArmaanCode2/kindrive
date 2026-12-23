@@ -77,7 +77,7 @@ export class Page {
     ctx.you = Math.max(0, session.you);
     ctx.runSeed = session.timelineSeed;
     ctx.runActive = session.state.room?.phase === 'running';
-    ctx.comesBack = session.chase !== null;
+    ctx.comesBack = session.comesBack;
     if (session.viewing) sim.hostRagdolls(20);
     else for (let i = 0; i < steps; i++) {
       this.drive();

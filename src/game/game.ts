@@ -1981,7 +1981,7 @@ export class Game {
     c.you = session ? Math.max(0, session.you) : 0;
     c.runSeed = session ? (session.timelineRunId >= 0 ? session.timelineSeed : this.sim.trafficSeed) : this.sim.trafficSeed;
     c.runActive = session !== null && session.state.room?.phase === 'running';
-    c.comesBack = session !== null && session.chase !== null;
+    c.comesBack = session !== null && session.comesBack;
     // Our car's occupied seats and who sits there: us driving, then the passengers riding with us, in seat order.
     const seats = this.ownSeats;
     const occupants = this.ownOccupants;

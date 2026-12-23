@@ -1,7 +1,7 @@
 // Validation of server control messages: the server's text is untrusted input. Anything that does not
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
-import type { ChaseState } from '../game/chase';
+import { TOOK_OVER, type ChaseState } from '../game/chase';
 import { pickRace } from '../game/race';
 import { CAR_IDS } from '../vehicle/cars';
 import { pickRunSky, pickSky } from '../world/conditions';
@@ -108,7 +108,7 @@ function parsePlay(v: unknown): Play | undefined {
     if (!isObj(v.chase) || !isInt(v.chase.first, 0, (1 << MAX_PLAYERS) - 1) || !Array.isArray(v.chase.joined) || v.chase.joined.length > MAX_PLAYERS) return undefined;
     const joined: ChaseState['joined'] = [];
     for (const j of v.chase.joined as unknown[]) {
-      if (!isObj(j) || !isInt(j.slot, 0, MAX_PLAYERS - 1) || !isTime(j.ms) || !isInt(j.by, -1, MAX_PLAYERS - 1)) return undefined;
+      if (!isObj(j) || !isInt(j.slot, 0, MAX_PLAYERS - 1) || !isTime(j.ms) || !isInt(j.by, TOOK_OVER, MAX_PLAYERS - 1)) return undefined;
       joined.push({ slot: j.slot, ms: j.ms, by: j.by });
     }
     play.chase = { first: v.chase.first, joined };

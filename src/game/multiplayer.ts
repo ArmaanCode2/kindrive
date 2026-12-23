@@ -176,6 +176,8 @@ const COME_BACK_SPEED = 22;
 const COME_BACK_FASTEST = 45;
 /** Police chase, near a catch: our place goes to the room this often, ms. */
 const PLACE_EVERY_MS = 200;
+/** After R brought us back to the chase, the key does nothing for so long. */
+const CATCH_UP_KEY_MS = 4000;
 
 interface OwnCrash {
   runId: number;
@@ -357,6 +359,7 @@ export class MultiplayerSession {
   readonly sight = new ChaseSight();
   private tune: Tune = 'own';
   private placeToldAt = Number.NEGATIVE_INFINITY;
+  private caughtUpAt = Number.NEGATIVE_INFINITY;
   private epilogue: Epilogue | null = null;
 
   constructor(private readonly opts: SessionOptions) {
@@ -652,14 +655,20 @@ export class MultiplayerSession {
    * R in multiplayer: press restart, or take the press back. The room decides; we only ask. Not during
    * the countdown (the room ignores presses then).
    */
+  /** Our car, or the one we ride in, comes back by itself after a crash. */
+  get comesBack(): boolean {
+    return this.chase !== null && findPlayer(this.state.room, this.myCar())?.finish === undefined;
+  }
+
   toggleRestart(): void {
     const s = this.state;
     const me = findPlayer(s.room, s.you);
     if (!me || !this.conn || s.failure || s.room?.phase !== 'running') return;
     if (this.presentRunMs() < 0 || !this.takeTap()) return;
-    // Police chase, left behind: the same key brings the car back to the others.
-    if (this.farBehind) this.conn.sendControl({ t: 'catchUp' });
-    else this.conn.sendControl({ t: 'restart', press: !me.restart });
+    // Police chase, left behind: the same key brings the car back to the others. (Pressed again on the way there, it is no vote.)
+    const now = this.localNow();
+    if (this.farBehind) { this.caughtUpAt = now; this.conn.sendControl({ t: 'catchUp' }); }
+    else if (now - this.caughtUpAt > CATCH_UP_KEY_MS) this.conn.sendControl({ t: 'restart', press: !me.restart });
   }
 
   /** The car this player wants from the next run on. The room is told until it has it (see syncCar). */

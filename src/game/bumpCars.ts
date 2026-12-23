@@ -31,7 +31,7 @@ import type { BumpMessage } from '../net/bumpMessage';
 import { MAX_BUMP_X, MAX_BUMP_Z } from '../net/bumpMessage';
 import { CAR_FLAG, MAX_PLAYERS } from '../net/protocol';
 import { RAPIER, GROUP, groups, type PhysicsWorld } from '../physics/physics';
-import { CARS, DEFAULT_CAR, specOf, type CarId, type Tune } from '../vehicle/cars';
+import { CARS, DEFAULT_CAR, specOf, type CarId, type CarSpec, type Tune } from '../vehicle/cars';
 import { Drivetrain } from '../vehicle/drivetrain';
 import { CAR_DIMENSIONS, carBox, GRAVITY, weighCar, type PlayerCar } from '../vehicle/playerCar';
 import { pullAlong } from '../vehicle/pull';
@@ -219,7 +219,7 @@ export class StandIn {
   readonly v = { x: 0, y: 0, z: 0 };
   readonly w = { x: 0, y: 0, z: 0 };
   /** Which car the body weighs as now. */
-  weighs: CarId | null = null;
+  weighs: CarSpec | null = null;
   readonly inertia = { x: 1, y: 1, z: 1 };
 
   constructor(readonly slot: number, readonly body: RAPIER.RigidBody, readonly collider: RAPIER.Collider) {}
@@ -489,9 +489,10 @@ export class BumpCars {
       f.mode = 'waiting';
       return;
     }
-    if (f.weighs !== f.friend.car) {
-      f.weighs = f.friend.car;
-      weighCar(f.body, specOf(f.friend.car, f.friend.tune), f.inertia);
+    const spec = specOf(f.friend.car, f.friend.tune);
+    if (f.weighs !== spec) {
+      f.weighs = spec;
+      weighCar(f.body, spec, f.inertia);
     }
     f.body.setEnabled(true);
     f.mode = inside ? 'returning' : 'following';

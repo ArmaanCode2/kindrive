@@ -1,7 +1,7 @@
 // What a mode with rules of its own shows and says while it is played: places, clocks, warnings, who went out. The room
 // decides all of it (RoomSnapshot.play); here it only becomes words, sounds and colours. One frame at a time, no DOM.
 import { MAX_PLAYERS, type Play, type PlayerInfo } from '../net/protocol';
-import { HEAD_START_MS, isPolice, type ChaseState } from './chase';
+import { HEAD_START_MS, isPolice, TOOK_OVER, type ChaseState } from './chase';
 import { gateZ, modeOf } from './race';
 import { hasCar } from '../ui/lobbyState';
 import type { Alarm } from '../ui/modeHud';
@@ -243,8 +243,9 @@ export class ModeView {
   /** Who joined the police, who got away, how it ended: said once, when it happens on our timeline. */
   private chaseNews(session: MultiplayerSession, players: readonly PlayerInfo[], c: Readonly<ChaseState>, runId: number): void {
     const t = session.timelineMs(), you = session.you;
-    let away = 0;
-    for (const p of players) if (p.finish !== undefined) away++;
+    if (!Number.isFinite(t)) return; // (a page just opened does not know yet how late it is)
+    let away = 0; // a bit per slot
+    for (const p of players) if (p.finish !== undefined) away |= 1 << p.id;
     if (runId !== this.runId) {
       this.runId = runId;
       this.joined = 0;
@@ -262,20 +263,22 @@ export class ModeView {
       if (!first.some((p) => p.id === you)) this.stage.tell('Run!', `${first.map((p) => p.nickname).join(' and ')} ${first.length === 1 ? 'is' : 'are'} the police`);
     }
     if (this.joined < c.joined.length && c.joined[this.joined].ms <= t) {
-      const j = c.joined[this.joined++], left = this.runnersLeft(players, c, t), rest = left === 0 ? 'Nobody is left to catch' : left === 1 ? '1 runner left' : `${left} runners left`;
+      const j = c.joined[this.joined++], took = j.by === TOOK_OVER, left = this.runnersLeft(players, c, t), rest = left === 0 ? 'Nobody is left to catch' : left === 1 ? '1 runner left' : `${left} runners left`;
       if (j.slot === you) {
         const next = this.nextRunner(session, players, c, t);
-        this.stage.tell('You are police now', left === 0 ? rest : next >= 0 ? `Catch ${nameIn(players, next)}!` : rest);
+        this.stage.tell('You are police now', took ? 'The police have left' : left === 0 ? rest : next >= 0 ? `Catch ${nameIn(players, next)}!` : rest);
         this.stage.sound('go');
       } else {
-        this.stage.tell(j.by === you ? `You caught ${nameIn(players, j.slot)}!` : `${nameIn(players, j.slot)} joined the police`, j.by < 0 ? `After a crash. ${rest}` : rest);
+        this.stage.tell(j.by === you ? `You caught ${nameIn(players, j.slot)}!` : `${nameIn(players, j.slot)} ${took ? 'is the police now' : 'joined the police'}`, took ? rest : j.by < 0 ? `After a crash. ${rest}` : rest);
         this.stage.sound(j.by === you ? 'go' : 'leave');
       }
       return;
     }
-    if (away > this.away) {
-      this.away = away;
-      const last = players.filter((p) => p.finish !== undefined).reduce((a, p) => ((p.finish ?? 0) > (a.finish ?? 0) ? p : a));
+    const news = away & ~this.away;
+    this.away &= away; // (caught just before the gate after all: known a moment later)
+    if (news !== 0) {
+      const last = players.find((p) => ((news >> p.id) & 1) === 1)!;
+      this.away |= 1 << last.id;
       if (last.id === you) { this.stage.tell('You got away!', 'Through the gate'); this.stage.sound('go'); } else this.stage.tell(`${last.nickname} got away`, 'Through the gate');
       return;
     }

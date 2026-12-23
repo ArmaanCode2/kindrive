@@ -21,11 +21,14 @@ export const CHASE_MS_PER_KM = 40_000;
 export const FAR_BEHIND_M = 400;
 export const COME_BACK_BEHIND_M = 200;
 
+/** In place of who caught them: see ChaseState. */
+export const TOOK_OVER = -2;
+
 /** How a chase stands. All of it is in the room's snapshot; every change has its run time, since viewers see the past. */
 export interface ChaseState {
   /** The police from the start: a bit per slot. */
   first: number;
-  /** Runners who joined the police, in their order: from when on, and who caught them (-1: they crashed). */
+  /** Runners who joined the police, in their order: from when on, who caught them (-1: they crashed; TOOK_OVER: the police had left, and they were the last of the runners). */
   joined: { slot: number; ms: number; by: number }[];
 }
 
@@ -83,6 +86,13 @@ export class CatchClocks {
       this.by[slot] = by; // (another car takes over the clock)
     } else if (!goesOn) this.ms[slot] = 0;
     return this.ms[slot];
+  }
+
+  /** The runner in `slot` is none any more. */
+  stop(slot: number): void {
+    this.ms[slot] = 0;
+    this.by[slot] = -1;
+    this.seenAt[slot] = Number.NEGATIVE_INFINITY;
   }
 
   clear(): void {

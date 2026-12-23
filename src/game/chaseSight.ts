@@ -26,7 +26,8 @@ export class ChaseSight {
     this.light(chase, players, remotes, own, sim, t);
     for (let i = 0; i < players.length; i++) {
       const r = players[i];
-      if (!this.chased(r, remotes, own) || isPolice(chase, r.id, t)) continue;
+      if (isPolice(chase, r.id, t) || r.finish !== undefined) { this.clocks.stop(r.id); continue; }
+      if (!this.chased(r, remotes, own)) continue;
       let by = -1, least = Infinity;
       for (let k = 0; k < players.length; k++) {
         const p = players[k];

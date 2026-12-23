@@ -18,7 +18,7 @@ try {
   await ps[0].locator('[data-act=mode]').selectOption('chase'); await ps[0].locator('[data-act=race-length]').selectOption('5'); await ps[1].waitForFunction(() => document.querySelector('[data-act=mode]')?.value === 'chase', null, { timeout: 8000 });
   ok('the card, and bumping is on by itself', /before the police catch you/.test(await text(ps[1], '.mode-card')) && await ps[0].evaluate(() => { const b = document.querySelector('[data-act=bumping]'); return b.checked && b.disabled; }), await text(ps[1], '.mode-card')); await ps[0].locator('.mode-picker').scrollIntoViewIfNeeded(); await shot(ps[0], 'lobby');
   for (const p of ps) await p.locator('[data-act=ready]').click(); await Promise.all(ps.map((p) => at(p, 100)));
-  const first = await ps[0].evaluate(() => Math.log2(__app.currentSession.chase.first)), cop = ps[first], [a, b] = [0, 1, 2].filter((i) => i !== first), ra = ps[a], rb = ps[b];
+  const first = await ps[0].evaluate(() => Math.log2(__app.currentSession.chase.first)), cop = ps[first], at0 = await Promise.all(ps.map((p) => p.evaluate(() => __game.sim.worldZ()))), [a, b] = [0, 1, 2].filter((i) => i !== first).sort((i, k) => at0[i] - at0[k]), ra = ps[a], rb = ps[b];
   await Promise.all([drive(ra, { v: 30, line: -12.4, follow: -1 }), drive(rb, { v: 36, line: -12.4, follow: -1 }), drive(cop, { v: 30, line: -12.4, follow: a, gap: 14 })]);
   await cop.waitForTimeout(2500); ok('the police wait', /You are the police/.test(await text(cop, '.mode-warn')) && await cop.evaluate(() => __game.focusSpeed < 1), await text(cop, '.mode-warn')); await shot(cop, 'held');
   const joined = (n) => `__app.currentSession.chase?.joined.length >= ${n}`;
