@@ -1,7 +1,7 @@
 # Progress: improvements after the big upgrade
 
 ## Status
-**Now (asked 2026-12-23): four new phases, one after the other, without waiting in between.** Plan: `temp/plan-next-phases.md`. All four are approved for building; pushing and going live are not (one yes per deploy). At most 2 helpers at a time, several cloud machines are fine. Gemini only when asked. Defaults taken: Race has a strict switch; phases 1 and 2 may go live separately, each after a yes.
+**Now (asked 2026-12-23): four new phases, one after the other, without waiting in between.** Plan: `temp/plan-next-phases.md`. All four are approved for building; pushing and going live are not (one yes per deploy). At most 2 helpers at a time, several cloud machines are fine. Gemini only when asked. **Ready to go live: 8236add (phases 1, 1B, 2 and 2B together), waits for a yes.** On it: types, 2298 tests and the build pass (first visit 2269 kB); the bots passed on 2f9ba7a, since then only drawing code changed; a race of two players in Brave passes. Protocol 9 -> 10: open pages must reload. Defaults taken: Race has a strict switch; phases 1 and 2 may go live separately, each after a yes.
 | Phase | State |
 |---|---|
 | 1 Repair round | built and reviewed: lamps on the bodywork of every car (`skin.ts`), friends' rear wheels under the handbrake, wrecks drawn where they really are (`wreckNotes.ts`, message `wreck`), half the wind, more crackle. The review (Claude, cloud) found 6 points, all repaired in e3d0f17: a wreck stopped and leapt at each note (the difference fades now, `apart`/`moveApart` in `wrecks.ts`), notes ran out after 15 s (now 24 in 60 s), notes refused when the crash itself came late, notes into the sky, riders did not hear locked wheels, a hidden tab lost the newest notes |
