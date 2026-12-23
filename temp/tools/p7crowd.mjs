@@ -1,6 +1,6 @@
 // Phase 7: is it smooth with friends? One player in Brave and 7 bots with direct links in one room, in a thunderstorm at night. The player keeps
 // its lane by itself, close behind the others. Needs the page (5173) and the room server (8787).
-// Usage: node temp/tools/p7crowd.mjs; TIER=high GPU=nvidia|amd SKY=storm-night BOTS=7 CAP=0|240 VIEWS=chase,cockpit
+// Usage: node temp/tools/p7crowd.mjs; TIER=high GPU=nvidia|amd SKY=storm-night BOTS=7 CAP=0|240 VIEWS=chase,cockpit POLICE=1
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
@@ -20,6 +20,8 @@ try {
   await p.waitForFunction(() => __app.currentSession?.driving && __app.currentSession.runMs() > 100, null, { timeout: 30000 });
   await p.evaluate(() => { const g = __game, held = {}; const key = (code, on) => { if (!!held[code] === on) return; held[code] = on; window.dispatchEvent(new KeyboardEvent(on ? 'keydown' : 'keyup', { code, bubbles: true })); }; let x0 = null, last = 0;
     window.__pilot = setInterval(() => { const z = g.sim.worldZ(), off = g.pos.x - g.sim.road.lateral(z); x0 ??= off; const e = x0 - off, v = (off - last) / 0.05; last = off; const want = e * 0.5 - v * 0.7; key('KeyA', want > 0.25); key('KeyD', want < -0.25); key('KeyW', g.sim.snapshot.speed < 27); }, 50); });
+  // POLICE=1: all of them as police cars, lamps and sirens on.
+  if (process.env.POLICE === '1') await p.evaluate(() => { const s = __app.currentSession; Object.defineProperty(s, 'policeMask', { get: () => 255 }); Object.defineProperty(s.sight, 'lit', { get: () => 255, set() {} }); });
   for (const view of (process.env.VIEWS ?? 'chase,cockpit').split(',')) {
     await p.evaluate((v) => __game.rig.setMode(v), view); await p.waitForTimeout(1500);
     const r = await p.evaluate((s) => new Promise((ok) => { const g = __game, gpu = [], cpu = [], gaps = []; let last = 0; const end = performance.now() + s * 1000, frame = g.frame.bind(g);

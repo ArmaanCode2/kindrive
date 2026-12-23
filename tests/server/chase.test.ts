@@ -196,7 +196,7 @@ describe('police chase', () => {
     d.cars[c].z = d.cars[r].z - 20;
     let through = false;
     for (let i = 0; i < 60 && d.room.phase === 'running' && d.chase.joined.length === 0; i++) {
-      d.pass(200, [far]);
+      d.pass(200, i > 20 ? [far] : []); // (silent for more than five seconds it would count as away, and nobody waits)
       if (!through && d.cars[r].z >= gate) { through = true; d.h.send(d.socks[r], { t: 'finish', runMs: d.runMs }); }
     }
     expect(through).toBe(true);

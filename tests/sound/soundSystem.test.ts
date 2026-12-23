@@ -39,7 +39,7 @@ describe('SoundSystem', () => {
     s.play('click', 'ui'); drive(s); s.update(1 / 60);
     expect(jobs).toEqual([]);
     listeners.get('keydown')!();
-    expect(jobs.map((j) => ('engine' in j ? j.engine : j.sounds[0]))).toEqual(['click', 'sedan', SOUNDS[8]]);
+    expect(jobs.map((j) => ('engine' in j ? j.engine : 'sounds' in j ? j.sounds[0] : 'sirens'))).toEqual(['click', 'sedan', SOUNDS[8]]);
   });
 
   it('starts an engine only when every one of its loops is there', () => {
