@@ -204,6 +204,48 @@ describe('police chase', () => {
     expect(d.room.players[r].finish).toBeUndefined();
   });
 
+  it('a rematch right after the end: the win of the police counts; one in the middle of a chase counts for nobody', () => {
+    const d = new Drive(2), [r] = d.runners, c = d.cop;
+    d.cars[r].v = 30;
+    d.pass(12_000);
+    for (const s of d.socks) d.h.send(s, { t: 'restart', press: true });
+    expect(d.room.players.map((p) => p.wins ?? 0)).toEqual([0, 0]);
+    d.h.toT0();
+    const [r2] = d.runners, c2 = d.cop;
+    expect(c2).toBe(r); // it is their turn
+    d.cars[r2] = { x: 0, z: 100, v: 30 }; d.cars[c2] = { x: 0, z: 20, v: 0 };
+    d.pass(12_000);
+    d.crash(r2);
+    for (const s of d.socks) d.h.send(s, { t: 'restart', press: true });
+    expect(d.room.phase).toBe('running');
+    expect(d.room.players[c2].wins).toBe(1);
+    expect(d.room.players[r2].wins).toBeUndefined();
+    expect(c).toBe(r2);
+  });
+
+  it('bumping is on when the chase is picked, can be switched off, and is afterwards as it was', () => {
+    const d = new Drive(2), [a] = d.socks;
+    for (const s of d.socks) d.h.send(s, { t: 'leaveCar' });
+    expect(d.room.bumping).toBe(true);
+    d.h.send(a, { t: 'race', race: choiceOf('race') });
+    expect(d.room.bumping).toBeUndefined();
+    d.h.send(a, { t: 'race', race: choiceOf('chase', 5) });
+    d.h.send(a, { t: 'bumping', bumping: false });
+    d.h.advance(20_000);
+    d.ready();
+    expect(d.room.run!.bumping).toBeUndefined();
+  });
+
+  it('a crash a little ahead of the clock of the room ends the chase as well', () => {
+    const d = new Drive(2), [r] = d.runners;
+    d.cars[r].v = 30;
+    d.pass(12_000);
+    const q = d.cars[r];
+    d.h.send(d.socks[r], { t: 'crash', runMs: d.runMs + 60, state: { px: q.x, py: 0.6, pz: q.z, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: q.v, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1 } });
+    d.pass(RACE_ROLL_OUT_MS + 600);
+    expect(d.room.phase).toBe('lobby');
+  });
+
   it('a crash a moment before the catch, told after it, does not make anybody police twice', () => {
     const d = new Drive(3), [r, far] = d.runners, c = d.cop;
     d.pass(HEAD_START_MS);

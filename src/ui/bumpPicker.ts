@@ -4,8 +4,8 @@ import { el } from './dom';
 
 export interface BumpPicker {
   readonly root: HTMLDivElement;
-  /** Show a choice. `editable` false: somebody else's (the leader's). `always`: the mode has it on anyway. */
-  show(on: boolean, editable: boolean, always?: boolean): void;
+  /** Show a choice. `editable` false: somebody else's (the leader's). */
+  show(on: boolean, editable: boolean): void;
 }
 
 export function bumpPicker(onPick: (on: boolean) => void): BumpPicker {
@@ -20,8 +20,8 @@ export function bumpPicker(onPick: (on: boolean) => void): BumpPicker {
   box.addEventListener('change', () => onPick(box.checked));
   return {
     root,
-    show(chosen, leads, always = false) {
-      const on = chosen || always, editable = leads && !always, title = always ? 'Always on in this mode' : leads ? '' : 'The room leader picks this';
+    show(on, editable) {
+      const title = editable ? '' : 'The room leader picks this';
       if (box.checked !== on) box.checked = on;
       if (box.disabled === editable) box.disabled = !editable;
       if (label.title !== title) label.title = title;

@@ -95,7 +95,8 @@ For 3 to 8 drivers (it works with 2). One of you is the police, two with five or
 - A police car that stays right behind you for 8 seconds, within 30 m and about one lane, turns you into police too. The sign on your screen counts the seconds. Shake them off for a second and the clock starts over. Another police car may take over the clock.
 - Whoever joins the police drives on from where they are, and can catch nobody for the first 3 seconds.
 - A crash is not the end here: runners join the police and come back behind the last runner after a few seconds, police cars come back too. A police car that is far behind may do the same with R.
-- Underneath all cars are the same, whatever they look like; the police are 5 % faster. Bumping is always on.
+- Underneath all cars are the same, whatever they look like; the police are 5 % faster. Bumping is on to begin with; the leader can switch it off.
+- If all police leave, the runner furthest back takes over.
 - It ends when nobody is left to catch, or when the time is up (40 seconds per kilometre). Everybody who got away wins; if nobody did, the police who began win.
 
 In the lobby a short card explains the mode that is picked. The room counts who wins how often, in every mode, for as long as a player stays.

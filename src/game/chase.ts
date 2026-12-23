@@ -42,6 +42,9 @@ export function isPolice(c: Readonly<ChaseState>, slot: number, t: number): bool
   return false;
 }
 
+/** Whether that driver is police by now, or is about to be (a crash can be a moment ahead of the room's clock). */
+export const everPolice = (c: Readonly<ChaseState>, slot: number): boolean => ((c.first >> slot) & 1) === 1 || c.joined.some((j) => j.slot === slot);
+
 /** From when on that driver can catch somebody (Infinity: a runner). */
 export function catchesFrom(c: Readonly<ChaseState>, slot: number): number {
   if (((c.first >> slot) & 1) === 1) return HEAD_START_MS;

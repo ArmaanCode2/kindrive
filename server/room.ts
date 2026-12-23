@@ -38,7 +38,7 @@ import {
   compareResults, CRUISE, gateZ, modeOf, officialMs, pickRace, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
   type Mode, type RaceChoice,
 } from '../src/game/race';
-import { CHASE_MS_PER_KM, ChaseTrack, FAR_BEHIND_M, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../src/game/chase';
+import { CHASE_MS_PER_KM, ChaseTrack, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../src/game/chase';
 import { CUT_WAIT_MS, cutEvery, CutPlaces, FIRST_CUT_MS } from '../src/game/lastOut';
 import { carNamed, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
 import { pickRunSky, pickSky, RANDOM_SKY, type SkyChoice } from '../src/world/conditions';
@@ -317,6 +317,8 @@ export interface RoomState {
   race: RaceChoice;
   /** Whether the players' cars can bump into each other from the next run on (the same). */
   bumping: boolean;
+  /** Police chase picked: whether bumping was on before. */
+  bumpedBefore?: boolean;
   /** What the run in `results` was (null exactly when `results` is). */
   raced: RaceChoice | null;
   /** Race, once somebody is through the gate: when the run ends at the latest (null otherwise). */
@@ -1673,6 +1675,12 @@ export class Room<S> {
   private setRace(c: Conn<S>, st: RoomState, p: PlayerRecord, race: RaceChoice): void {
     if (this.leaderOf(st) !== c.slot || sameRace(st.race, race)) return; // free
     if (!this.spend(c)) return;
+    // Police chase: bumping is on to begin with (the leader can switch it off), and afterwards as it was before.
+    const was = modeOf(st.race), is = modeOf(race);
+    if (is === 'chase' && was !== 'chase') {
+      st.bumpedBefore = st.bumping;
+      st.bumping = true;
+    } else if (was === 'chase' && is !== 'chase') st.bumping = st.bumpedBefore === true;
     st.race = race;
     this.touch(SAVE_SOON); // coalesced: the attachments carry it over a wake
     this.active(c, p);
@@ -1815,6 +1823,15 @@ export class Room<S> {
     return p.back === undefined || t >= p.back.ms || t < this.crashedMs[slot];
   };
 
+  /** Police chase: nobody is left to catch. */
+  private chaseOver(st: RoomState, chase: ChaseState): boolean {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = st.players[i];
+      if (p !== null && onRoad(p) && st.outcomes[i] === null && !everPolice(chase, i)) return false;
+    }
+    return true;
+  }
+
   /** Police chase: all police have left the run, and there are still two runners or more: the one furthest back takes over. */
   private newPolice(st: RoomState, run: RunInfo, chase: ChaseState): void {
     const now = this.now - run.t0;
@@ -1822,7 +1839,7 @@ export class Room<S> {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
       if (p === null || !onRoad(p)) continue;
-      if (isPolice(chase, i, now)) return;
+      if (everPolice(chase, i)) return;
       if (st.outcomes[i] !== null) continue;
       runners++;
       const z = this.raceZ[i] === this.raceZ[i] ? this.raceZ[i] : p.back?.z ?? startZ(i);
@@ -2668,7 +2685,7 @@ export class Room<S> {
         lastSeen = i;
         if (!isIn(st.outcomes[i])) {
           // (A chase is over when there is nobody left to catch.)
-          if (st.play?.chase === undefined || st.run === null || !isPolice(st.play.chase, i, this.now - st.run.t0)) allIn = false;
+          if (st.play?.chase === undefined || !everPolice(st.play.chase, i)) allIn = false;
           if (!p.connected && st.run !== null && modeOf(st.run.race) !== 'cruise') missing = true;
         }
       }
@@ -2750,13 +2767,19 @@ export class Room<S> {
 
   private startRun(st: RoomState): void {
     // (A rematch while the last ones roll out: it was won all the same.)
-    if (st.run !== null && someoneIn(st)) this.countWins(st, st.run, this.buildResults(st));
+    if (st.run !== null && st.play?.chase !== undefined && this.chaseOver(st, st.play.chase)) {
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const p = st.players[i];
+        if (p !== null && onRoad(p)) st.outcomes[i] ??= chaseResult(st.play.chase, this.outcomeOf(st.run, i, p, 'late', this.now));
+      }
+      this.countWins(st, st.run, this.buildResults(st));
+    } else if (st.run !== null && st.play?.chase === undefined && someoneIn(st)) this.countWins(st, st.run, this.buildResults(st));
     let seed = this.deps.randomU32() >>> 0;
     if (st.run !== null && seed === st.run.seed) seed = (seed + 1) >>> 0;
     st.runCount++;
     const mode = modeOf(st.race), sky = { ...st.sky };
     if (mode === 'last' && sky.weather === 'random') sky.weather = 'rising';
-    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky, cars: carsOf(st), race: { ...st.race }, ...(st.bumping || mode === 'chase' ? { bumping: true } : {}) };
+    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky, cars: carsOf(st), race: { ...st.race }, ...(st.bumping ? { bumping: true } : {}) };
     st.phase = 'running';
     st.lastStartAt = this.now;
     // Every run (a restart too) starts from the standing roles. Drivers first: a passenger rides only
@@ -2837,7 +2860,8 @@ export class Room<S> {
         for (let i = 0; i < MAX_PLAYERS; i++) {
           const p = st.players[i];
           if (p === null || !onRoad(p) || ((first >> i) & 1) === 1) continue;
-          const times = p.policed ?? 0, u = this.deps.randomU32();
+          // (Whose tab is hidden right now is asked last.)
+          const times = (p.policed ?? 0) + (p.status === 'driving' ? 0 : 1e6), u = this.deps.randomU32();
           if (times < least || (times === least && u > chance)) { pick = i; least = times; chance = u; }
         }
         first |= 1 << pick;

@@ -6,7 +6,6 @@
 import type { BumpPicker } from './bumpPicker';
 import type { ModePicker } from './modePicker';
 import type { SkyPicker } from './skyPicker';
-import { modeOf } from '../game/race';
 import type { LinkInfo } from '../net/contracts';
 import { MAX_PLAYERS, START_DELAY_MS } from '../net/protocol';
 import { slotCss } from '../render/playerColors';
@@ -180,7 +179,7 @@ export class LobbyScreen {
     this.sky.root.hidden = this.race.root.hidden = this.bumps.root.hidden = !(inRoom && v.room);
     if (race) this.race.show(race, v.me?.leader ?? false, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0));
     if (sky) this.sky.show(sky, v.me?.leader ?? false);
-    this.bumps.show(bumping, v.me?.leader ?? false, race !== undefined && modeOf(race) === 'chase');
+    this.bumps.show(bumping, v.me?.leader ?? false);
     if (showRoles && v.choices) {
       this.roleTitle.textContent = 'Your seat';
       renderRolePicker(this.roleEl, v.choices, this.actions, false);
