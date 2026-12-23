@@ -1875,16 +1875,18 @@ export class Room<S> {
     else this.bundle(c, buf);
   }
 
-  /** P8: several frames in one message. Everybody gets them one by one, as if they had come so. */
+  /** P8: several frames in one message. Everybody gets them one by one, as if they had come so. One broken frame, and none counts. */
   private bundle(c: Conn<S>, buf: ArrayBuffer): void {
     const bytes = new Uint8Array(buf);
-    for (let at = 0; at < bytes.length;) {
-      const car = bytes[at] === CAR_STATE_TYPE, n = car ? CAR_STATE_BYTES : HEAD_STATE_BYTES;
-      if ((!car && bytes[at] !== HEAD_STATE_TYPE) || at + n > bytes.length) return;
-      if (car) this.carState(c, buf.slice(at, at + n));
+    const size = (at: number): number => (bytes[at] === CAR_STATE_TYPE ? CAR_STATE_BYTES : bytes[at] === HEAD_STATE_TYPE ? HEAD_STATE_BYTES : Number.POSITIVE_INFINITY);
+    let end = 0;
+    while (end < bytes.length) end += size(end);
+    if (end !== bytes.length) return;
+    for (let at = 0, n = 0; at < end; at += n) {
+      n = size(at);
+      if (n === CAR_STATE_BYTES) this.carState(c, buf.slice(at, at + n));
       else this.headState(c, buf.slice(at, at + n));
       if (this.bySock.get(c.sock) !== c) return; // closed for a flood of heads
-      at += n;
     }
   }
 

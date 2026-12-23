@@ -35,11 +35,9 @@ describe('bundles', () => {
     expect(results.find((r) => r.id === 1)!.distance).toBeGreaterThan(0);
   });
 
-  it('what is broken in one is dropped, and what came before it counts', () => {
+  it('a broken one is dropped as a whole, and the connection stays', () => {
     h.frameFrom(b, join(at(20, 0), new Uint8Array([9, 9, 9, 9]).buffer));
     h.frameFrom(b, join(at(20, 0), at(21, 50).slice(0, 20)));
-    expect(a.binaries).toHaveLength(2);
-    a.clear();
     h.frameFrom(b, join(...Array.from({ length: MAX_BUNDLE_CARS + 1 }, () => at(20, 0)))); // too long
     h.frameFrom(b, new ArrayBuffer(0));
     h.frameFrom(b, new ArrayBuffer(100_000));

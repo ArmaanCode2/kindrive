@@ -96,7 +96,7 @@ export class StartMenu {
 
   /** The start menu is open and has nothing else to say. */
   get atHome(): boolean {
-    return this.visible && !this.homeRow.hidden && this.statusEl.hidden;
+    return this.visible && !this.homeRow.hidden && !this.statusEl.textContent;
   }
 
   /** The best drive as it is now, in the units chosen now. */
