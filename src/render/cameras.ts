@@ -22,7 +22,7 @@ const CHASE: Record<'chase' | 'wide', ChaseSetup> = {
 };
 
 /** Driver's eye in car-local coordinates (left-hand drive: driver sits on the +X side). */
-export const DRIVER_EYE = new THREE.Vector3(0.37, 0.62, -0.12);
+export const DRIVER_EYE = new THREE.Vector3(0.37, 0.47, -0.12);
 
 /** Shake lasts this long (envelope (1 - t / SHAKE_DECAY_S)^2), seconds. */
 export const SHAKE_DECAY_S = 0.4;

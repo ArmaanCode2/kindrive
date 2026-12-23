@@ -1,10 +1,10 @@
 // The cars of the game (P7): which model stands for which traffic slot and for which player car, at what size. Meshes are
 // built on first use and shared by everyone who draws that car (traffic, wrecks, players).
 import * as THREE from 'three';
-import { outermost, THIRD_LIGHT_Y } from './carDetail';
 import { hashInts } from '../core/prng';
 import type { CarId } from '../vehicle/cars';
-import { buildCar, buildWheel, withWheels, type CarBuild, type CarModelName, type CarSizeWanted, type Lamps } from './carBuild';
+import { buildCar, withWheels, type CarModelName, type CarSizeWanted, type Lamps } from './carBuild';
+import { HERO_WHEEL, heroBody, heroLamps, heroWheel, heroWhole, type HeroBody, type HeroId } from './heroCars';
 
 /** Traffic as drawn. The first six sit in the order of MODELS (traffic/conveyor.ts); the others are varieties of them. */
 export const LOOKS = ['hatch', 'sedan', 'suv', 'van', 'truck', 'bus', 'roadster', 'taxi', 'pickup'] as const;
@@ -44,42 +44,45 @@ export function lookOf(model: number, id: number): number {
 export interface DrawnCar { length: number; width: number; lamps: Lamps; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number } }
 
 export interface TrafficCarMesh extends DrawnCar { near: THREE.BufferGeometry; far: THREE.BufferGeometry }
+/** Looks that are drawn with a detailed car (heroCars.ts), and how much taller than that one they are. */
+const HERO_LOOK: Partial<Record<Look, { car: HeroId; height: number }>> = { hatch: { car: 'hatchback', height: 1.06 }, sedan: { car: 'sedan', height: 1.08 }, roadster: { car: 'sports', height: 1.02 } };
 const traffic = new Map<Look, TrafficCarMesh>();
 export function trafficCar(look: Look): TrafficCarMesh {
   let c = traffic.get(look);
   if (!c) {
-    const s = SIZES[look], model = MODEL[look] ?? (look as CarModelName), near = buildCar(model, s);
-    c = { length: s.length, width: s.width, lamps: near.lamps, near: withWheels(near, s.wheelRadius, s.tyre, false), far: withWheels(buildCar(model, s, { far: true }), s.wheelRadius, s.tyre, true) };
+    const s = SIZES[look], hero = HERO_LOOK[look];
+    if (hero) {
+      const size = { length: s.length, width: s.width, height: hero.height };
+      c = { length: s.length, width: s.width, lamps: heroLamps(hero.car, size), near: heroWhole(hero.car, 2, size), far: heroWhole(hero.car, 3, size) };
+    } else {
+      const model = MODEL[look] ?? (look as CarModelName), near = buildCar(model, s);
+      c = { length: s.length, width: s.width, lamps: near.lamps, near: withWheels(near, s.wheelRadius, s.tyre, false), far: withWheels(buildCar(model, s, { far: true }), s.wheelRadius, s.tyre, true) };
+    }
     traffic.set(look, c);
   }
   return c;
 }
 
-/** Physics decides the size and the axles of player cars (vehicle/playerCar.ts); only the roof is each car's own. */
+/** Physics decides the size and the axles of player cars (vehicle/playerCar.ts). */
 export const PLAYER_SIZE = { length: 4.4, width: 1.8, wheelRadius: 0.34, axle: 1.36, track: 0.78 };
-const PLAYER_ROOF: Record<CarId, number> = { hatchback: 1.47, sedan: 1.43, sports: 1.4 };
-const PLAYER_MODEL: Record<CarId, CarModelName> = { hatchback: 'hatch', sedan: 'sedan', sports: 'muscle' };
-const PLAYER_TYRE = 0.24;
 
-export interface PlayerCarMesh extends CarBuild, DrawnCar { whole: THREE.BufferGeometry }
-const players = new Map<CarId, PlayerCarMesh>();
-/** A player's car: body with an inside, its glass, and `whole` (solid, with wheels) for faded wrecks. */
-export function playerCar(id: CarId): PlayerCarMesh {
-  let c = players.get(id);
+export interface PlayerCarMesh extends HeroBody, DrawnCar { /** Solid, with wheels, for faded wrecks. */ whole: THREE.BufferGeometry }
+const players = new Map<string, PlayerCarMesh>();
+/** A player's car. `level`: 0 in full, 1 for Mid and Low, 2 for far away. Lights and glass are the same at every level. */
+export function playerCar(id: CarId, level = 1): PlayerCarMesh {
+  const key = `${id} ${level}`;
+  let c = players.get(key);
   if (!c) {
-    const size = { ...PLAYER_SIZE, roof: PLAYER_ROOF[id] };
-    c = { ...buildCar(PLAYER_MODEL[id], size, { seeThrough: true, details: true }), length: size.length, width: size.width, thirdLight: { y: THIRD_LIGHT_Y, z: 0 }, whole: withWheels(buildCar(PLAYER_MODEL[id], size, { details: true }), size.wheelRadius, PLAYER_TYRE, false) };
-    c.thirdLight!.z = outermost(c.body.getAttribute('position').array, 'rear', 0, THIRD_LIGHT_Y);
-    players.set(id, c);
+    const lamps = heroLamps(id);
+    c = { ...heroBody(id, level), lamps, length: PLAYER_SIZE.length, width: PLAYER_SIZE.width, thirdLight: { y: lamps.tailY, z: lamps.tailZ }, whole: heroWhole(id, 2, undefined, false) };
+    players.set(key, c);
   }
   return c;
 }
 
-let wheel: THREE.BufferGeometry | null = null;
-/** The wheel of every player car, its outside toward +X. */
-export function playerWheel(): THREE.BufferGeometry {
-  return (wheel ??= buildWheel(PLAYER_SIZE.wheelRadius, PLAYER_TYRE));
-}
+/** The wheel of a player's car, its outside toward +X, and how it stands: its middle this much higher and further out than physics has it. */
+export const playerWheel = (id: CarId, level = 1): THREE.BufferGeometry => heroWheel(id, level);
+export const wheelPlace = (id: CarId): { up: number; out: number } => ({ up: HERO_WHEEL[id].radius - PLAYER_SIZE.wheelRadius, out: HERO_WHEEL[id].x - PLAYER_SIZE.track });
 
 /** Concatenate non-indexed geometries that all have position, normal and color. */
 export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {

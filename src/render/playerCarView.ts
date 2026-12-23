@@ -9,7 +9,7 @@ import type { WheelState } from '../game/snapshot';
 import { steerFromWire } from '../vehicle/handling';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
-import { playerCar, playerWheel } from './carModel';
+import { playerCar, playerWheel, wheelPlace } from './carModel';
 
 export { BODY_ORIGIN_HEIGHT };
 
@@ -50,8 +50,12 @@ export class PlayerCarView {
   private readonly turned = new THREE.Quaternion(0, 1, 0, 0);
   private readonly remoteWheels: WheelState[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0 }));
   private readonly paint = new THREE.Color();
+  private place = wheelPlace(DEFAULT_CAR);
   private color = -1;
   private faded = false;
+  /** Level of detail of the quality tier (0: High), and the one drawn now: further away it is one less. */
+  private detail = 1;
+  private drawn = 1;
 
   /**
    * `fadedMaterial` (optional) is swapped in by setFaded(true); without it the car is never faded.
@@ -61,7 +65,7 @@ export class PlayerCarView {
     private readonly fadedMaterial: THREE.Material | null = null,
   ) {
     // The glass is drawn by CabinRenderer (see-through, shared by every player car).
-    this.body = new THREE.InstancedMesh(playerCar(this.car).body, material, 1);
+    this.body = new THREE.InstancedMesh(playerCar(this.car, this.drawn).body, material, 1);
     this.body.setMatrixAt(0, new THREE.Matrix4());
     this.body.frustumCulled = false;
     this.setBodyColor(color);
@@ -69,7 +73,7 @@ export class PlayerCarView {
     this.body.castShadow = shadows;
     this.root.add(this.body);
     for (let i = 0; i < 4; i++) {
-      const w = new THREE.Mesh(playerWheel(), material);
+      const w = new THREE.Mesh(playerWheel(this.car, this.drawn), material);
       w.castShadow = shadows;
       this.wheels.push(w);
       this.root.add(w);
@@ -80,10 +84,11 @@ export class PlayerCarView {
   update(pos: THREE.Vector3, rot: THREE.Quaternion, wheels: readonly WheelState[]): void {
     this.root.position.copy(pos);
     this.root.quaternion.copy(rot);
+    const place = this.place;
     for (let i = 0; i < 4; i++) {
       const s = wheels[i];
       const w = this.wheels[i];
-      w.position.set(s.x, s.y, s.z);
+      w.position.set(s.x + (i % 2 === 0 ? place.out : -place.out), s.y + place.up, s.z);
       this.spinQ.setFromAxisAngle(this.axisX, s.spin);
       this.steerQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, s.steer);
       w.quaternion.copy(this.steerQ).multiply(this.spinQ);
@@ -106,7 +111,28 @@ export class PlayerCarView {
   setCar(car: CarId): void {
     if (car === this.car) return;
     this.car = car;
-    this.body.geometry = playerCar(car).body; // shared: nothing to dispose of
+    this.place = wheelPlace(car);
+    this.dress();
+  }
+
+  /** Detail for the quality tier: 0 in full (High), 1 for the others. */
+  setDetail(level: number): void {
+    this.detail = level;
+    this.setDistance(0);
+  }
+
+  /** How far the camera is, metres: a car across the field needs fewer triangles. */
+  setDistance(far: number): void {
+    const level = far < 28 ? this.detail : far < 80 ? Math.max(1, this.detail) : 2;
+    if (level === this.drawn) return;
+    this.drawn = level;
+    this.dress();
+  }
+
+  /** The meshes are shared: nothing to dispose of. */
+  private dress(): void {
+    this.body.geometry = playerCar(this.car, this.drawn).body;
+    for (const w of this.wheels) w.geometry = playerWheel(this.car, this.drawn);
   }
 
   get carId(): CarId {

@@ -211,6 +211,7 @@ export class Game {
   /** Other players' cars by slot, created the first time a slot is seen. */
   private readonly remoteViews: (PlayerCarView | null)[] = [];
   private readonly carMaterial: THREE.Material;
+  private heroLevel = 1;
   private readonly fadedMaterial: THREE.Material;
   private readonly rPos = new THREE.Vector3();
   private readonly rRot = new THREE.Quaternion();
@@ -360,7 +361,7 @@ export class Game {
     }), 'paint');
     this.carView = new PlayerCarView(this.carMaterial, shadows, slotColor(0), this.fadedMaterial);
     this.ctx.scene.add(this.carView.root);
-    this.hood = new THREE.InstancedMesh(playerCar(DEFAULT_CAR).hood!, this.carMaterial, 1);
+    this.hood = new THREE.InstancedMesh(playerCar(DEFAULT_CAR).hood, this.carMaterial, 1);
     this.hood.setColorAt(0, this.hoodColor);
     this.hood.frustumCulled = false;
     this.hood.visible = false;
@@ -381,6 +382,7 @@ export class Game {
     this.decals = new WindshieldDecals(this.ctx.scene, MAX_PLAYERS);
     this.shards = new GlassShards(this.ctx.scene, trafficMaterial);
     this.trafficView.setDetail(this.tier.carDetail);
+    this.setHeroDetail();
     this.ghosts = new GhostWreckView(this.ctx.scene, GHOST_SLOTS_PER_KIND, this.fadedMaterial);
     this.applyCrashTier();
 
@@ -622,6 +624,7 @@ export class Game {
     this.rig.camera.far = this.tier.drawDistance + 60;
     this.applyCrashTier();
     this.trafficView.setDetail(this.tier.carDetail);
+    this.setHeroDetail();
     this.mirror.setTier(this.tier);
     this.cockpit.setMirrorTexture(this.mirror.texture, this.mirror.live);
     this.governor.setTier(this.tier, { keepScale: sameTier });
@@ -1117,11 +1120,18 @@ export class Game {
     else conditionsAt(sim.trafficSeed, sim.sky, this.runSeconds, this.conditions);
   }
 
+  /** The players' cars in full on High, with fewer triangles on the other tiers. */
+  private setHeroDetail(): void {
+    this.heroLevel = this.tier.name === 'high' ? 0 : 1;
+    this.carView.setDetail(this.heroLevel);
+    for (const v of this.remoteViews) v?.setDetail(this.heroLevel);
+  }
+
   /** The bonnet the driver looks over: of the car, and in the colour of the driver, whose eyes the camera has. */
   private drawHood(cockpitView: boolean, slot: number, car: CarId): void {
     this.hood.visible = cockpitView;
     if (!cockpitView) return;
-    this.hood.geometry = playerCar(car).hood!;
+    this.hood.geometry = playerCar(car, this.heroLevel).hood;
     this.hoodAt.makeRotationFromQuaternion(this.rot).setPosition(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot).add(this.pos));
     this.hood.setMatrixAt(0, this.hoodAt);
     this.hood.instanceMatrix.needsUpdate = true;
@@ -1336,12 +1346,14 @@ export class Game {
         view = new PlayerCarView(this.carMaterial, this.tier.shadowMapSize > 0, slotColor(slot), this.fadedMaterial);
         this.remoteViews[slot] = view;
         mirrored(view.root);
+        view.setDetail(this.heroLevel);
         this.ctx.scene.add(view.root);
       }
       view.setCar(session!.carOf(slot));
       {
         const p = r!.pose;
         this.rPos.set(p.px, p.py, p.pz - originZ);
+        view.setDistance(this.rPos.distanceTo(this.rig.camera.position));
         this.rRot.set(p.qx, p.qy, p.qz, p.qw).normalize();
         // Forward speed along the car's +Z axis, for the wheels.
         const q = this.rRot;

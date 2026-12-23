@@ -48,8 +48,8 @@ describe('avatar parts', () => {
       for (const p of AVATAR_PARTS) {
         for (const c of corners(p)) {
           const y = c.y + hip.y, x = c.x + hip.x, z = c.z + hip.z;
-          expect(y).toBeLessThan(0.86); // roof liner
-          expect(y).toBeGreaterThan(-0.3); // floor
+          expect(y).toBeLessThan(0.66); // (under the roof of every car: heroCars.test.ts)
+          expect(y).toBeGreaterThan(-0.45); // floor, 12 cm above the road
           expect(Math.abs(x)).toBeLessThan(0.83); // door panels
           expect(z).toBeGreaterThan(-1.25); // rear of the cabin
         }

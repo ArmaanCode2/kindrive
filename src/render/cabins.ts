@@ -12,8 +12,9 @@ import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { playerCar } from './carModel';
 import { patchSurface } from './worldShading';
 
-const GLASS_TINT = 0x2c3a4a;
-const GLASS_OPACITY = 0.38;
+const GLASS_TINT = 0xffffff; // (the glass has its own dark colour, heroCars.ts)
+/** Looked at squarely; the flatter the view, the more it mirrors (worldShading.ts, KD_GLASS). */
+const GLASS_OPACITY = 0.5;
 const HAZARD_ORANGE = 0xffa31a;
 /** Hazard lights blink this often (ms per on+off cycle). */
 export const HAZARD_PERIOD_MS = 760;
@@ -57,9 +58,9 @@ export class CabinRenderer {
   private readonly one = new THREE.Vector3(1, 1, 1);
 
   constructor(scene: THREE.Scene) {
-    const glassMat = patchSurface(new THREE.MeshLambertMaterial({ color: GLASS_TINT, transparent: true, opacity: GLASS_OPACITY, depthWrite: false }), 'paint');
+    const glassMat = patchSurface(new THREE.MeshLambertMaterial({ color: GLASS_TINT, vertexColors: true, transparent: true, opacity: GLASS_OPACITY, depthWrite: false }), 'glass');
     this.glass = CAR_IDS.map((id) => {
-      const im = instanced(scene, playerCar(id).glass!.clone().translate(0, -BODY_ORIGIN_HEIGHT, 0), glassMat, MAX_PLAYERS);
+      const im = instanced(scene, playerCar(id).glass.clone().translate(0, -BODY_ORIGIN_HEIGHT, 0), glassMat, MAX_PLAYERS);
       im.renderOrder = 1;
       return im;
     });

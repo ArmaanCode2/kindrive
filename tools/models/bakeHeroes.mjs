@@ -1,0 +1,244 @@
+// Turns detailed car models into the game's: src/render/models/heroData.ts. Run it as
+//   node tools/models/bakeHeroes.mjs <folder with the .glb files> <path of meshoptimizer/index.js>
+// The .glb files are not in this repository (40 MB): assets-src/cars/SOURCE.md says where they come from.
+//
+// For every car: fitted to the size and the axles physics uses, every surface sorted into one of the materials the
+// paint shader knows (heroCars.ts), simplified to several levels of detail, and shaded: how much sky each point sees,
+// counted from 72 directions. Then the wheels, a seat and the steering wheel, for all cars.
+import { writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
+import { readGlb } from './glb.mjs';
+
+const [dir, meshopt] = process.argv.slice(2);
+const { MeshoptSimplifier: M } = await import(pathToFileURL(meshopt).href);
+await M.ready;
+
+/** The numbers of heroCars.ts. */
+const MAT = { paint: 0, accent: 1, trim: 2, black: 3, chrome: 4, glass: 5, lens: 6, head: 7, tail: 8, rubber: 9, rim: 10, darkRim: 11, disc: 12, caliper: 13, leather: 14, colour: 15, amber: 16, plate: 17, tread: 18, screen: 19 };
+const isGlass = (m) => m === MAT.glass || m === MAT.screen;
+const LENGTH = 4.4, AXLE = 1.36;
+
+/** In front of or beside a wheel, further out than `x`: covers in the arches of the models. */
+const nearWheel = (c, x) => Math.abs(c[0]) > x && Math.min(Math.abs(c[2] - AXLE), Math.abs(c[2] + AXLE)) < 0.5;
+/** What each part is made of; `null`: left out. `c`: middle of the triangle in the game's place and size, `n`: its normal. */
+const CARS = {
+  sports: {
+    file: '004k', width: 1.94, bodyHalf: 1.112, roof: 1.235, axles: [-1.314, 1.4855], ends: [-1.94, 2.417],
+    of(q, c) {
+      const m = q.material, o = q.node;
+      if (/^Interior(Seats|Steering|Pedal|Pillar|Dash|Floormats)/.test(o) || /Wheel(Front|Rear)|Axles|Engine/.test(o) || /Tire|Rim|Brake$|Disc/.test(m)) return null;
+      if (/WindshieldWipers$/.test(o)) return MAT.black;
+      if (m === 'Glass') return o === 'BodyWindshield' ? MAT.screen : MAT.glass;
+      if (/^Paint 1/.test(m)) return MAT.paint;
+      if (/^Paint 2/.test(m)) return MAT.accent;
+      if (m === 'Headlight') return MAT.head;
+      if (m === 'Brakelight') return MAT.tail;
+      if (m === 'Signallight') return MAT.amber;
+      if (m === 'Mirror') return MAT.chrome;
+      if (m === 'License') return MAT.plate;
+      if (/^Interior 3/.test(m)) return MAT.colour;
+      if (/^Interior (1|2)|Floormat|Panel Sides/.test(m)) return MAT.leather;
+      return MAT.trim;
+    },
+  },
+  sedan: {
+    file: '002', width: 1.9, bodyHalf: 1.0, roof: 1.29, axles: [-1.3825, 1.1675], ends: [-2.116, 2.099],
+    of(q, c, n) {
+      const m = q.material;
+      if (m === 'rubber' || m === 'metal2') return Math.abs(c[0]) > 0.5 && Math.min(Math.abs(c[2] - AXLE), Math.abs(c[2] + AXLE)) < 0.6 ? null : MAT.trim;
+      if (m === 'chrome' && Math.abs(c[0]) > 0.6 && Math.min(Math.abs(c[2] - AXLE), Math.abs(c[2] + AXLE)) < 0.35) return null;
+      if (m === 'blocker') return c[1] > 0.78 || nearWheel(c, 0.62) ? null : MAT.trim;
+      if (m === 'glass1') return n[2] > 0.13 && Math.abs(n[0]) < 0.8 && c[2] > 0.3 ? MAT.screen : MAT.glass;
+      if (m === 'glass2') return MAT.lens;
+      if (m === 'glass3' || m === 'taillights') return MAT.tail;
+      if (m === 'chrome') return c[2] > 1.4 && c[1] > 0.5 ? MAT.head : MAT.chrome;
+      if (m === 'metal1') return MAT.chrome;
+      if (m === 'carpaint') return MAT.paint;
+      return MAT.black;
+    },
+  },
+  hatchback: {
+    file: '040', width: 1.86, bodyHalf: 0.92, roof: 1.33, belt: [0.985, 0.925], // the edge of the bonnet, in the file and in the game: the driver looks over it
+    axles: [-3.3695, -0.9535], ends: [-4.115, -0.158],
+    of(q, c, n) {
+      const m = q.material;
+      if (/rims|tireProtector|rubber|brakeCalipers|metal_1/.test(m)) return null;
+      if (m === 'blockers') return c[1] > 0.95 || nearWheel(c, 0.7) ? null : MAT.trim;
+      if (m === 'plasticShiny') return n[1] > 0.93 && c[2] < 0.45 ? MAT.black : n[2] > 0.13 && c[2] > 0 && Math.abs(n[0]) < 0.8 ? MAT.screen : MAT.glass;
+      if (m === 'headlightCovers') return MAT.lens;
+      if (m === 'Material.002') return MAT.tail;
+      if (m === 'chrome_StopLight') return MAT.tail;
+      if (m === 'chrome_turnlight') return MAT.amber;
+      if (m === 'chrome') return c[2] > 1.5 && c[1] > 0.55 && Math.abs(c[0]) > 0.3 ? MAT.head : MAT.chrome;
+      if (m === 'chrome.001') return null; // lettering
+      if (m === 'plasticBlur') return MAT.trim;
+      return MAT.paint;
+    },
+  },
+};
+
+/** Welded triangles: { p, n, mat, i }, points with the same place, normal and material once. */
+function weld(tris) {
+  const ids = new Map(), p = [], n = [], mat = [], i = [];
+  for (const t of tris) {
+    const at = t.v.map((q, k) => {
+      const key = [...q.map((x) => Math.round(x * 5000)), ...t.n[k].map((x) => Math.round(x * 40)), t.mat].join();
+      let id = ids.get(key);
+      if (id === undefined) { ids.set(key, (id = mat.length)); p.push(...q); n.push(...t.n[k]); mat.push(t.mat); }
+      return id;
+    });
+    if (at[0] !== at[1] && at[1] !== at[2] && at[0] !== at[2]) i.push(...at);
+  }
+  return { p: Float32Array.from(p), n: Float32Array.from(n), mat, i: Uint32Array.from(i) };
+}
+
+/** The mesh with about `count` triangles; only the points that are left. `soft`: how much bending the normals counts. */
+function simplify(m, count, soft = 0.5, error = 0.05) {
+  let index = m.i;
+  if (count * 3 < m.i.length) [index] = M.simplifyWithAttributes(m.i, m.p, 3, m.n, 3, [soft, soft, soft], null, count * 3, error, ['Prune', 'ErrorAbsolute']);
+  if (index.length > count * 3.4) [index] = M.simplifyWithAttributes(index, m.p, 3, m.n, 3, [soft * 0.2, soft * 0.2, soft * 0.2], null, count * 3, 1, ['Prune', 'Permissive']);
+  return compact({ ...m, i: index });
+}
+function compact(m) {
+  const map = new Map(), out = { p: [], n: [], mat: [], ao: m.ao ? [] : undefined, i: [] };
+  for (const k of m.i) {
+    let id = map.get(k);
+    if (id === undefined) { map.set(k, (id = out.mat.length)); out.p.push(m.p[k * 3], m.p[k * 3 + 1], m.p[k * 3 + 2]); out.n.push(m.n[k * 3], m.n[k * 3 + 1], m.n[k * 3 + 2]); out.mat.push(m.mat[k]); if (m.ao) out.ao.push(m.ao[k]); }
+    out.i.push(id);
+  }
+  return { p: Float32Array.from(out.p), n: Float32Array.from(out.n), mat: out.mat, ao: out.ao, i: Uint32Array.from(out.i) };
+}
+
+/** Directions spread evenly over the sphere's upper part (down to a little below the horizon: light comes off the road too). */
+const DIRS = Array.from({ length: 72 }, (_, i) => { const y = 1 - (i + 0.5) / 72 * 1.35, r = Math.sqrt(1 - y * y), a = i * 2.399963; return [r * Math.cos(a), y, r * Math.sin(a)]; });
+const RES = 420;
+/** How much of the sky each point of `m` sees past the triangles of `blockers` (0..1), as if lit evenly. */
+function openness(m, blockers) {
+  const seen = new Float64Array(m.mat.length), whole = new Float64Array(m.mat.length);
+  let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (const b of [...blockers, m]) for (let i = 0; i < b.p.length; i++) { lo[i % 3] = Math.min(lo[i % 3], b.p[i]); hi[i % 3] = Math.max(hi[i % 3], b.p[i]); }
+  const mid = lo.map((x, k) => (x + hi[k]) / 2), radius = Math.hypot(...hi.map((x, k) => (x - lo[k]) / 2)), px = RES / (2 * radius);
+  for (const d of DIRS) {
+    const up = Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0];
+    let u = [up[1] * d[2] - up[2] * d[1], up[2] * d[0] - up[0] * d[2], up[0] * d[1] - up[1] * d[0]]; const l = Math.hypot(...u); u = u.map((x) => x / l);
+    const v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+    const flat = (p, k) => { const x = p[k] - mid[0], y = p[k + 1] - mid[1], z = p[k + 2] - mid[2]; return [(x * u[0] + y * u[1] + z * u[2] + radius) * px, (x * v[0] + y * v[1] + z * v[2] + radius) * px, x * d[0] + y * d[1] + z * d[2]]; };
+    const depth = new Float32Array(RES * RES).fill(-1e9);
+    for (const b of blockers) for (let t = 0; t < b.i.length; t += 3) {
+      const A = flat(b.p, b.i[t] * 3), B = flat(b.p, b.i[t + 1] * 3), C = flat(b.p, b.i[t + 2] * 3);
+      const area = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]); if (Math.abs(area) < 1e-9) continue;
+      const x0 = Math.max(0, Math.floor(Math.min(A[0], B[0], C[0]))), x1 = Math.min(RES - 1, Math.ceil(Math.max(A[0], B[0], C[0]))), y0 = Math.max(0, Math.floor(Math.min(A[1], B[1], C[1]))), y1 = Math.min(RES - 1, Math.ceil(Math.max(A[1], B[1], C[1])));
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+        const cx = x + 0.5, cy = y + 0.5, w1 = ((cx - A[0]) * (C[1] - A[1]) - (cy - A[1]) * (C[0] - A[0])) / area, w2 = ((B[0] - A[0]) * (cy - A[1]) - (B[1] - A[1]) * (cx - A[0])) / area;
+        if (w1 < 0 || w2 < 0 || w1 + w2 > 1) continue;
+        const z = A[2] + w1 * (B[2] - A[2]) + w2 * (C[2] - A[2]); if (z > depth[y * RES + x]) depth[y * RES + x] = z;
+      }
+    }
+    const weight = d[1] < 0.05 ? 0.35 : 1; // what comes off the road is darker
+    for (let k = 0; k < m.mat.length; k++) {
+      const c = m.n[k * 3] * d[0] + m.n[k * 3 + 1] * d[1] + m.n[k * 3 + 2] * d[2]; if (c <= 0) continue;
+      const q = flat(m.p, k * 3), x = Math.min(RES - 1, Math.max(0, Math.floor(q[0]))), y = Math.min(RES - 1, Math.max(0, Math.floor(q[1])));
+      whole[k] += c; if (q[2] + 0.03 >= depth[y * RES + x]) seen[k] += c * weight;
+    }
+  }
+  return Array.from(seen, (s, k) => (whole[k] > 0 ? Math.min(1, (s / whole[k]) * 1.12) : 0.4));
+}
+
+const b64 = (typed) => Buffer.from(typed.buffer, typed.byteOffset, typed.byteLength).toString('base64');
+/** Places in tenths of a millimetre, normals in 1/127, material, sky seen in 1/255. */
+function pack(m) {
+  if (m.mat.length > 65535) throw new Error('too many points');
+  return { p: b64(Int16Array.from(m.p, (x) => Math.round(x * 10000))), n: b64(Int8Array.from(m.n, (x) => Math.round(x * 127))), m: b64(Uint8Array.from(m.mat)), a: b64(Uint8Array.from(m.ao ?? m.mat.map(() => 1), (x) => Math.round(x * 255))), t: b64(Uint16Array.from(m.i)) };
+}
+
+const through = (x, from, to) => { let i = 0; while (i < from.length - 2 && x > from[i + 1]) i++; return to[i] + ((x - from[i]) * (to[i + 1] - to[i])) / (from[i + 1] - from[i]); };
+const slope = (x, from, to) => { let i = 0; while (i < from.length - 2 && x > from[i + 1]) i++; return (to[i + 1] - to[i]) / (from[i + 1] - from[i]); };
+
+/** Every triangle of a file through `place` (point and scales of the normal) and `of` (material). */
+function triangles(parts, place, of) {
+  const out = [];
+  for (const q of parts) for (let t = 0; t < q.i.length; t += 3) {
+    const v = [], n = [];
+    for (let k = 0; k < 3; k++) { const o = q.i[t + k] * 3, [p, s] = place([q.p[o], q.p[o + 1], q.p[o + 2]]); v.push(p); const a = [q.n[o] / s[0], q.n[o + 1] / s[1], q.n[o + 2] / s[2]], l = Math.hypot(...a) || 1; n.push(a.map((x) => x / l)); }
+    // The files are drawn from both sides, the game only from the front: turn what is wound against its normals.
+    const a = v[1].map((x, k) => x - v[0][k]), b = v[2].map((x, k) => x - v[0][k]), f = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    if (n.reduce((s, m) => s + m[0] * f[0] + m[1] * f[1] + m[2] * f[2], 0) < 0) { v.reverse(); n.reverse(); }
+    const mat = of(q, [0, 1, 2].map((k) => (v[0][k] + v[1][k] + v[2][k]) / 3), [0, 1, 2].map((k) => (n[0][k] + n[1][k] + n[2][k]) / 3));
+    if (mat !== null) out.push({ v, n, mat });
+  }
+  return out;
+}
+const boxOf = (tris) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const t of tris) for (const q of t.v) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); } return { lo, hi }; };
+
+const out = { cars: {}, wheels: {} }, say = (...a) => console.log(...a);
+for (const [name, c] of Object.entries(CARS)) {
+  const parts = readGlb(`${dir}/${c.file}.glb`), top = Math.max(...parts.filter((q) => !/Tire|rubber/.test(q.material)).map((q) => q.p.reduce((a, x, i) => (i % 3 === 1 ? Math.max(a, x) : a), 0)));
+  const from = [c.ends[0], ...c.axles, c.ends[1]], to = [-LENGTH / 2, -AXLE, AXLE, LENGTH / 2], kx = c.width / 2 / c.bodyHalf, yFrom = c.belt ? [0, c.belt[0], top] : [0, top], yTo = c.belt ? [0, c.belt[1], c.roof] : [0, c.roof];
+  const all = triangles(parts, ([x, y, z]) => [[x * kx, through(y, yFrom, yTo), through(z, from, to)], [kx, slope(y, yFrom, yTo), slope(z, from, to)]], c.of);
+  const body = weld(all.filter((t) => !isGlass(t.mat))), glass = weld(all.filter((t) => isGlass(t.mat)));
+  const blocker = simplify(body, 14000);
+  const levels = [24000, 9000, 2600, 480].map((n, k) => { const s = simplify(body, n, k < 2 ? 0.5 : 0.25, k < 2 ? 0.02 : 0.2); s.ao = openness(s, [blocker]); return s; });
+  const panes = [2600, 1200, 420, 90].map((n) => simplify(glass, n, 0.6));
+  const lamps = {}; for (const k of ['head', 'tail']) { const b = boxOf(all.filter((t) => t.mat === MAT[k] && t.v[0][0] > 0.12)); lamps[k] = { lo: b.lo.map((x) => +x.toFixed(3)), hi: b.hi.map((x) => +x.toFixed(3)) }; }
+  out.cars[name] = { body: levels.map(pack), glass: panes.map(pack), lamps };
+  say(name, 'from', body.i.length / 3, 'triangles to', levels.map((l) => `${l.i.length / 3} (${l.mat.length} points)`).join(', '), 'glass', panes.map((l) => l.i.length / 3).join(', '), JSON.stringify(lamps));
+}
+
+// ---- wheels: each around its own middle, outside toward +X, radius 1, half its width 1.
+const WHEELS = {
+  sports: { file: '004k', pick: (q) => /WheelRearL/.test(q.node) || (/Tire/.test(q.material) && inBox(q, [0.5, 0, -1.8], [1.3, 0.9, -0.8])), of: (q) => (/Tiretread/.test(q.material) ? MAT.tread : /Tire/.test(q.material) ? MAT.rubber : /Rim2/.test(q.material) ? MAT.rim : /Rim1/.test(q.material) ? MAT.darkRim : /Disc/.test(q.material) ? MAT.disc : MAT.caliper) },
+  sedan: { file: '002', side: [0.55, 1.2], z: [0.6, 1.75], pick: (q) => /rubber|metal2|chrome/.test(q.material), of: (q) => (q.material === 'rubber' ? MAT.rubber : q.material === 'chrome' ? MAT.chrome : MAT.rim) },
+  hatchback: { file: '040', side: [0.5, 1.0], z: [-1.42, -0.48], pick: (q) => /rims|tireProtector|rubber|brakeCalipers|metal_1/.test(q.material), of: (q) => (/tireProtector/.test(q.material) ? MAT.tread : /rubber/.test(q.material) ? MAT.rubber : /rims/.test(q.material) ? MAT.rim : /metal_1/.test(q.material) ? MAT.disc : MAT.caliper) },
+};
+function inBox(q, lo, hi) { for (let i = 0; i < q.p.length; i++) if (q.p[i] < lo[i % 3] || q.p[i] > hi[i % 3]) return false; return true; }
+for (const [name, w] of Object.entries(WHEELS)) {
+  const parts = readGlb(`${dir}/${w.file}.glb`).filter(w.pick);
+  let tris = triangles(parts, (p) => [p, [1, 1, 1]], (q, c) => (w.side && !(c[0] > w.side[0] && c[0] < w.side[1] && c[2] > w.z[0] && c[2] < w.z[1] && c[1] < 0.95) ? null : w.of(q)));
+  const b = boxOf(tris.filter((t) => t.mat === MAT.rubber || t.mat === MAT.tread)), mid = b.lo.map((x, k) => (x + b.hi[k]) / 2), r = (b.hi[2] - b.lo[2]) / 2, half = (b.hi[0] - b.lo[0]) / 2;
+  tris = tris.map((t) => ({ mat: t.mat, v: t.v.map((q) => [(q[0] - mid[0]) / half * 0.3, (q[1] - mid[1]) / r, (q[2] - mid[2]) / r]), n: t.n })).filter((t) => t.v.every((q) => Math.hypot(q[1], q[2]) < 1.05 && Math.abs(q[0]) < 0.42));
+  const m = weld(tris), block = simplify(m, 5000, 0.4), levels = [6500, 2200, 520, 90].map((n, k) => { const s = simplify(m, n, k < 2 ? 0.4 : 0.15, k < 2 ? 0.02 : 0.3); s.ao = openness(s, [block]).map((x) => 0.35 + 0.65 * x); return s; });
+  out.wheels[name] = levels.map(pack);
+  say('wheel', name, 'from', m.i.length / 3, 'to', levels.map((l) => l.i.length / 3).join(', '));
+}
+
+// ---- a seat: hip point at the origin, facing +Z; and the steering wheel: middle of the rim at the origin, facing the driver (-Z), 1 = its radius.
+{
+  const parts = readGlb(`${dir}/seat.glb`), q = parts[0], colours = seatColours(`${dir}/seat.glb`);
+  let tris = [];
+  for (let t = 0; t < q.i.length; t += 3) { const k = [0, 1, 2].map((j) => q.i[t + j]), red = k.reduce((a, i) => a + colours[i], 0) / 3; tris.push({ v: k.map((i) => [q.p[i * 3], q.p[i * 3 + 1], q.p[i * 3 + 2]]), n: k.map((i) => [q.n[i * 3], q.n[i * 3 + 1], q.n[i * 3 + 2]]), mat: red > 0.5 ? MAT.colour : MAT.leather }); }
+  const b = boxOf(tris); say('seat box', b);
+  const turned = seatTurn(b);
+  tris = tris.map((t) => ({ mat: t.mat, v: t.v.map(turned.point), n: t.n.map(turned.normal) }));
+  const m = weld(tris), block = simplify(m, 6000), levels = [5200, 1500, 320].map((n) => { const s = simplify(m, n, 0.4, 0.02); s.ao = openness(s, [block]); return s; });
+  out.seat = levels.map(pack); say('seat from', m.i.length / 3, 'to', levels.map((l) => l.i.length / 3).join(', '), boxOf(tris));
+}
+/** The seat model stands with its length along X or Z; the game's faces +Z and is 0.9 m high. */
+function seatTurn(b) {
+  const size = b.hi.map((x, k) => x - b.lo[k]), k = 0.9 / size[1], alongX = size[0] > size[2], mid = b.lo.map((x, j) => (x + b.hi[j]) / 2);
+  const flip = process.env.SEAT_FLIP === '1' ? -1 : 1;
+  const point = ([x, y, z]) => { const a = alongX ? (x - mid[0]) * flip : (z - mid[2]) * flip, s = alongX ? -(z - mid[2]) * flip : (x - mid[0]) * flip; return [s * k, (y - b.lo[1]) * k, a * k]; };
+  const normal = ([x, y, z]) => (alongX ? [-z * flip, y, x * flip] : [x * flip, y, z * flip]);
+  return { point, normal };
+}
+/** 1 where the vertex colour of the file is red (the padding), 0 where grey. */
+function seatColours(file) {
+  const c = readGlb(file)[0].c;
+  return Array.from({ length: c.length / 4 }, (_, i) => (c[i * 4] > 1.3 * c[i * 4 + 1] ? 1 : 0));
+}
+{
+  const parts = readGlb(`${dir}/wheel.glb`), of = (q) => (/Perforated/.test(q.material) ? MAT.leather : /Leather/.test(q.material) ? MAT.colour : /Alu/.test(q.material) ? MAT.chrome : /Symbols/.test(q.material) ? MAT.plate : /Buttons/.test(q.material) ? MAT.black : MAT.trim);
+  // The rim's plane: the direction in which the leather of the rim is thinnest.
+  const rim = parts.filter((q) => /Leather/.test(q.material)).flatMap((q) => Array.from({ length: q.p.length / 3 }, (_, i) => [q.p[i * 3], q.p[i * 3 + 1], q.p[i * 3 + 2]])), b = [0, 1, 2].map((k) => { const v = rim.map((q) => q[k]); return [Math.min(...v), Math.max(...v)]; }), mid = b.map(([lo, hi]) => (lo + hi) / 2);
+  let best = [1e9, 0]; for (let a = 0; a < Math.PI; a += 0.002) { const d = rim.map((q) => (q[1] - mid[1]) * Math.sin(a) + (q[2] - mid[2]) * Math.cos(a)), w = Math.max(...d) - Math.min(...d); if (w < best[0]) best = [w, a]; }
+  // Its column goes one way: away from the driver, the game's +Z.
+  const column = parts.filter((q) => q.node === '_Plastic_0').flatMap((q) => Array.from({ length: q.p.length / 3 }, (_, i) => (q.p[i * 3 + 1] - mid[1]) * Math.sin(best[1]) + (q.p[i * 3 + 2] - mid[2]) * Math.cos(best[1]))), away = Math.sign(column.reduce((a, x) => a + x, 0)) || 1;
+  const sn = Math.sin(best[1]) * away, cs = Math.cos(best[1]) * away, R = (b[0][1] - b[0][0]) / 2, turn = ([x, y, z]) => { const d = y * sn + z * cs, up = y * cs - z * sn; return [x * (away > 0 ? 1 : -1), up, d]; };
+  const tris = triangles(parts, (p) => [p, [1, 1, 1]], (q) => of(q)).map((t, k) => ({ mat: t.mat, v: t.v.map((q) => turn(q.map((x, j) => (x - mid[j]) / R))), n: t.n.map(turn) }));
+  const moves = [], stays = []; { let k = 0; for (const q of parts) for (let t = 0; t < q.i.length; t += 3) (q.node.startsWith('_') ? stays : moves).push(tris[k++]); }
+  const m = weld(tris), block = simplify(m, 8000);
+  out.steering = [moves, stays].map((l, k) => { const s = simplify(weld(l), k ? 900 : 5200, 0.4, 0.02); s.ao = openness(s, [block]).map((x) => 0.4 + 0.6 * x); return pack(s); });
+  say('steering wheel: rim', R.toFixed(3), 'thickness', best[0].toFixed(3), 'tilt', (best[1] * 57.3).toFixed(0), 'turning', moves.length, 'standing', stays.length, boxOf(moves), boxOf(stays));
+}
+const text = `// Made by tools/models/bakeHeroes.mjs: do not edit. Who made the models: assets-src/cars/SOURCE.md.\n// p: places in 1/10 mm, n: normals, m: material per point (heroCars.ts), a: how much sky it sees, t: triangles.\nexport interface PackedPart { p: string; n: string; m: string; a: string; t: string }\nexport interface HeroPack { body: PackedPart[]; glass: PackedPart[]; lamps: Record<'head' | 'tail', { lo: number[]; hi: number[] }> }\nexport const HERO_CARS: Record<'hatchback' | 'sedan' | 'sports', HeroPack> = ${JSON.stringify(out.cars)};\nexport const HERO_WHEELS: Record<'hatchback' | 'sedan' | 'sports', PackedPart[]> = ${JSON.stringify(out.wheels)};\n/** The seat, in three levels of detail; the steering wheel: what turns, and the column with its levers. */\nexport const HERO_SEAT: PackedPart[] = ${JSON.stringify(out.seat)};\nexport const HERO_STEERING: PackedPart[] = ${JSON.stringify(out.steering)};\n`;
+writeFileSync(new URL('../../src/render/models/heroData.ts', import.meta.url), text);
+say('heroData.ts', Math.round(text.length / 1024), 'KB');

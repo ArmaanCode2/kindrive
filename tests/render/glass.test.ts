@@ -60,8 +60,8 @@ describe('windshield overlays (exterior)', () => {
   it('lies on the windscreen of each car, from the driver to the passenger side, leaning back', () => {
     for (const car of CAR_IDS) {
       const [br, bl, tl, tr] = windscreenOf(car);
-      expect(bl.x - br.x).toBeGreaterThan(1.1); expect(bl.x - br.x).toBeLessThan(1.75);
-      expect(tl.y - bl.y).toBeGreaterThan(0.3); expect(tr.y - br.y).toBeGreaterThan(0.3);
+      expect(bl.x - br.x).toBeGreaterThan(0.9); expect(bl.x - br.x).toBeLessThan(1.75);
+      expect(tl.y - bl.y).toBeGreaterThan(0.25); expect(tr.y - br.y).toBeGreaterThan(0.25);
       expect(tl.z).toBeLessThan(bl.z - 0.1); expect(bl.y).toBeGreaterThan(0.1);
     }
   });

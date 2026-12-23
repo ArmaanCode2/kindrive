@@ -58,6 +58,7 @@ varying vec3 vKdWorld;
 varying vec2 vKdLane;
 #ifdef KD_PAINT
 varying vec3 vKdSurface;
+varying vec3 vKdFinish;
 #endif
 
 /** Colour of the sky in direction d, without clouds and disc. */
@@ -66,6 +67,15 @@ vec3 kdSkyAt( vec3 d ) {
 	c += kdSun * kdDisc * ( 0.035 * pow( max( dot( d, kdSunDir ), 0.0 ), 6.0 ) );
 	return mix( kdBelow, c, smoothstep( -0.12, 0.02, d.y ) );
 }
+#ifdef KD_PAINT
+/** What stands around a car, as its paint shows it: sky, a dark line of trees and hills, the road; roughness blurs it. */
+vec3 kdAround( vec3 d, float rough ) {
+	float w = mix( 0.012, 0.45, rough );
+	vec3 up = kdSkyAt( vec3( d.x, max( d.y, 0.02 ), d.z ) ), road = kdBelow * 1.5 + kdSun * ( 0.085 * kdDisc * max( kdSunDir.y, 0.0 ) );
+	float band = ( d.y - 0.035 - 0.03 * sin( d.x * 9.0 + d.z * 5.0 ) ) / ( 0.06 + w );
+	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( 1.0 - 0.5 * ( 1.0 - rough ) * exp( - band * band ) );
+}
+#endif
 /** Street light at a place: x metres from the median, z along the road, h above it. */
 float kdLampAt( vec2 p, float h ) {
 	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 );
@@ -118,7 +128,10 @@ attribute float roadX;
 #ifdef KD_PAINT
 // Gloss, headlamp, tail lamp, share of the car's own colour (carBuild.ts). Without the attribute: all of it, no gloss.
 attribute vec4 surface;
+// Metal, roughness, how much of the sky is hidden (heroCars.ts); without the attribute: none.
+attribute vec4 finish;
 varying vec3 vKdSurface;
+varying vec3 vKdFinish;
 #endif
 #ifdef KD_SWAY
 uniform float kdTime, kdRain;
@@ -217,12 +230,25 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#ifdef KD_PAINT
 	{
 		vec3 kdR = reflect( -kdV, kdN );
-		float kdGloss = vKdSurface.x;
-		float kdFresnel = 0.045 + 0.09 * step( 0.95, kdGloss ) + 0.7 * pow( 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ), 5.0 );
-		vec3 kdSeen = kdSkyAt( kdR ) + kdLampColor * ( 1.3 * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
-		outgoingLight = mix( outgoingLight, kdSeen, kdFresnel * kdGloss );
-		outgoingLight += kdSun * ( kdDisc * kdGloss * 0.55 * pow( max( dot( kdR, kdSunDir ), 0.0 ), 220.0 ) );
-		outgoingLight += kdCarLights * ( vec3( 2.4, 2.25, 2.0 ) * vKdSurface.y + vec3( 0.8, 0.03, 0.02 ) * vKdSurface.z );
+		float kdCoat = vKdSurface.x, kdMetal = vKdFinish.x, kdRough = vKdFinish.y, kdOpen = 1.0 - vKdFinish.z;
+		float kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 ), kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
+		vec3 kdLampSeen = kdLampColor * ( 1.3 * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
+		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
+		if ( kdMetal > 0.0 ) {
+			vec3 kdBase = diffuseColor.rgb;
+			outgoingLight *= 1.0 - 0.72 * kdMetal;
+			outgoingLight += kdBase * ( kdMetal * mix( 0.45, 1.0, kdOpen ) ) * ( kdAround( kdR, kdRough ) * 1.5 + kdLampSeen * ( 1.0 - kdRough ) + kdSun * ( kdDisc * ( 0.16 + 0.5 * ( 1.0 - kdRough ) ) * pow( kdSpec, mix( 180.0, 7.0, kdRough ) ) ) );
+		}
+		// The lacquer itself: a sharp mirror, weak from above and strong at a flat angle.
+		float kdShare = ( 0.045 + 0.955 * pow( 1.0 - kdFacing, 5.0 ) ) * kdCoat * mix( 0.25, 1.0, kdOpen );
+		outgoingLight = mix( outgoingLight, kdAround( kdR, 0.0 ) + kdLampSeen, min( kdShare, 0.85 ) );
+		outgoingLight += kdSun * ( kdDisc * kdCoat * kdOpen * ( 0.9 * pow( kdSpec, 900.0 ) + 0.1 * pow( kdSpec, 90.0 ) ) );
+		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
+		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 0.8, 0.03, 0.02 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
+		#ifdef KD_GLASS
+		// Window glass: dark, and the more of a mirror the flatter one looks at it.
+		diffuseColor.a = clamp( opacity + kdShare * 1.25 + 0.6 * pow( kdSpec, 300.0 ) * kdDisc, 0.0, 1.0 );
+		#endif
 	}
 	#endif
 `;
@@ -239,6 +265,7 @@ const PAINT_COLOR = /* glsl */`
 	vColor.rgb *= mix( vec3( 1.0 ), instanceColor.rgb, surface.w );
 	#endif
 	vKdSurface = surface.xyz;
+	vKdFinish = finish.xyz;
 `;
 const SPIN_NORMAL = /* glsl */`
 	#ifdef KD_SPIN
@@ -268,17 +295,18 @@ const SWAY = /* glsl */`
 	transformed.z += kdSway * 0.7 * sin( kdBeat * 143.0 + kdPhase + 1.3 );
 `;
 
-/** 'traffic': paint, with wheels the shader turns. 'plant': a prop that sways. */
-export type SurfaceKind = 'road' | 'decor' | 'prop' | 'plant' | 'paint' | 'traffic';
+/** 'traffic': paint, with wheels the shader turns. 'glass': paint one can look through. 'plant': a prop that sways. */
+export type SurfaceKind = 'road' | 'decor' | 'prop' | 'plant' | 'paint' | 'traffic' | 'glass';
 
 /** Give a Lambert material the world's lamps, headlights and water. */
 export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, kind: SurfaceKind): T {
   const defines: Record<string, string> = {};
-  const paint = kind === 'paint' || kind === 'traffic';
+  const paint = kind === 'paint' || kind === 'traffic' || kind === 'glass';
   if (paint) defines.KD_PAINT = '';
   else if (kind === 'prop' || kind === 'plant') defines.KD_PROP = '';
   else defines[`KD_${kind.toUpperCase()}`] = '';
   if (kind === 'traffic') defines.KD_SPIN = '';
+  if (kind === 'glass') defines.KD_GLASS = '';
   if (kind === 'plant') defines.KD_SWAY = '';
   // Height over the road, for the distance to the lamps: exact enough for cars and rails, zero on the road itself.
   defines.KD_HEIGHT = kind === 'road' ? '0.0' : paint ? '1.0' : 'clamp( vKdWorld.y - cameraPosition.y + 1.6, 0.0, 8.0 )';

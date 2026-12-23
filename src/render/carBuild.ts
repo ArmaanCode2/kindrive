@@ -5,7 +5,6 @@
 //
 // Everything is built once at load. Cars face +Z, +X is their left; y = 0 is the road.
 import * as THREE from 'three';
-import { carDetails } from './carDetail';
 import { CAR_DATA, type CarModelName, type PackedMesh } from './models/carData';
 
 export type { CarModelName };
@@ -26,12 +25,8 @@ export interface CarSizeWanted {
 export interface Lamps { headX: number; headY: number; headZ: number; tailX: number; tailY: number; tailZ: number }
 
 export interface CarBuild {
-  /** Body with everything but the wheels. With `seeThrough` the windows are left out of it and an inside is added. */
+  /** Body with everything but the wheels. */
   body: THREE.BufferGeometry;
-  /** What the driver sees of the body: everything ahead of the windscreen, and the side mirrors (only with `seeThrough`). */
-  hood: THREE.BufferGeometry | null;
-  /** The windows alone (only with `seeThrough`). */
-  glass: THREE.BufferGeometry | null;
   /** Wheel centres: front left, front right, rear left, rear right. */
   wheels: [number, number, number][];
   lamps: Lamps;
@@ -150,29 +145,8 @@ export function withWheels(car: CarBuild, radius: number, width: number, far: bo
   return mergeCars(parts);
 }
 
-/** Seats, dash and a floor at the belt line: what shows through the windows of a player's car. */
-function inside(width: number, belt: number, rear: number, front: number): THREE.BufferGeometry[] {
-  const boxes: [number, number, number, number, number, number, number][] = [ // size, place, colour
-    [width * 0.84, 0.02, (front - rear) * 0.98, 0, belt - 0.03, (front + rear) / 2, 0x15161a],
-    [width * 0.82, 0.12, 0.26, 0, belt + 0.02, front - 0.2, 0x202227],
-  ];
-  // The hip points of the seats are 0.75 m apart (game/body.ts): backrests behind the people in them.
-  for (const [z, head] of [[-0.42, 0.33], [-1.1, 0.22]]) for (const side of [-1, 1]) { // the rear window comes down behind the back seat
-    if (z < rear + 0.05) continue;
-    boxes.push([0.46, 0.3, 0.1, side * 0.37, belt + 0.06, z, 0x3b3f46], [0.24, 0.11, 0.08, side * 0.37, belt + head, z, 0x3b3f46]);
-  }
-  return boxes.map(([w, h, d, x, y, z, c]) => {
-    const g = new THREE.BoxGeometry(w, h, d).toNonIndexed().translate(x, y, z), n = g.getAttribute('position').count, color = new THREE.Color(c);
-    g.deleteAttribute('uv');
-    g.setAttribute('color', new THREE.BufferAttribute(Float32Array.from({ length: n * 3 }, (_, i) => color.toArray()[i % 3]), 3));
-    g.setAttribute('surface', new THREE.BufferAttribute(new Uint8Array(n * 4), 4, true));
-    g.setAttribute('axle', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
-    return g;
-  });
-}
-
 /** Fit a model to a size and build its meshes. */
-export function buildCar(name: CarModelName, want: CarSizeWanted, opts: { far?: boolean; seeThrough?: boolean; details?: boolean } = {}): CarBuild {
+export function buildCar(name: CarModelName, want: CarSizeWanted, opts: { far?: boolean } = {}): CarBuild {
   const data = CAR_DATA[name], s = data.size, m = unpack(opts.far ? data.far : data.near);
   const kx = want.width / 2 / s.half, kLow = (want.wheelRadius / s.wheelR) * 0.98;
   const kz = want.length / (s.front - s.rear), middle = (s.front + s.rear) / 2;
@@ -220,18 +194,7 @@ export function buildCar(name: CarModelName, want: CarSizeWanted, opts: { far?: 
   const windscreen = [furthest(-1, -1), furthest(1, -1), furthest(1, 1), furthest(-1, 1)];
 
   const paint = new THREE.Color(OWN_PAINT[name] ?? 0xffffff), tint = OWN_PAINT[name] === undefined ? 1 : 0, shade = Math.min(0.75, yTo[1]);
-  let body = geometry(m, (i) => !opts.seeThrough || !ofCabin(i), shade, paint, tint), glass: THREE.BufferGeometry | null = null, hood: THREE.BufferGeometry | null = null;
-  if (opts.seeThrough) {
-    const base = (windscreen[0].z + windscreen[1].z) / 2 - 0.12;
-    hood = geometry(m, (i) => {
-      let z = 0, x = 0; // the mirrors stick out of the body
-      for (let k = 0; k < 3; k++) { z += m.p[m.t[i * 3 + k] * 3 + 2] / 3; x += Math.abs(m.p[m.t[i * 3 + k] * 3]) / 3; }
-      return !ofCabin(i) && (z > base || (x > half * 1.03 && z > 0));
-    }, shade, paint, tint);
-    glass = geometry(m, ofCabin, 0, paint, 0);
-    body = mergeCars([body, ...inside(want.width, yTo[1], glassRear, glassFront)]);
-  }
-  if (opts.details) body = mergeCars([body, carDetails(body, lamps.tailX, lamps.tailY)]);
+  const body = geometry(m, () => true, shade, paint, tint);
   body.computeBoundingSphere();
-  return { body, glass, hood, lamps, windscreen, wheels: [[wheelX, want.wheelRadius, axleFront], [-wheelX, want.wheelRadius, axleFront], [wheelX, want.wheelRadius, axleRear], [-wheelX, want.wheelRadius, axleRear]] };
+  return { body, lamps, windscreen, wheels: [[wheelX, want.wheelRadius, axleFront], [-wheelX, want.wheelRadius, axleFront], [wheelX, want.wheelRadius, axleRear], [-wheelX, want.wheelRadius, axleRear]] };
 }
