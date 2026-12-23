@@ -53,6 +53,13 @@ The trial: `tools/bumptrial.ts`, started by `tools/bumptrial.bots.ts` (how: at t
   cars for a step when they meet. If this is more than a few centimetres, read it before any other number.
 - Time of a physics step without friends, with one, with seven. Aim: seven friends within 40 m cost less than 0.3 ms.
 
+## Result (2026-12-23, after the repairs of the review; 2520 runs)
+- 50 and 100 ms with 1 % loss: every mark kept in every case but one. Cutting in at 200 km/h at 100 ms: a change of speed off by
+  1.02 m/s in more than one run of ten, the mark says 1.
+- 150 ms with 3 % loss: marks 6 and 7 kept (nobody flung, nobody out wrongly). Mark 4 missed when hit at a corner at 100 km/h
+  and when leaning at 200: a second later the friend is drawn up to 1 m off.
+- Both pages saw the touch in every run.
+
 ## If it fails
 1. The knobs in `src/game/bumpCars.ts` (`BUMP`), one at a time, with `TUNE=` (no new code needed).
 2. Softer bumps: less than the real push, never more. Friends can live with that.

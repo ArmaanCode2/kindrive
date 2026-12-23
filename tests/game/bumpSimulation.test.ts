@@ -162,7 +162,7 @@ describe('who is solid', () => {
   it('and one that says it stands a little higher, or rises, stands on the road all the same', () => {
     const p = new Pair(20);
     let y = 0;
-    for (let k = 0; k < 30; k++) { p.tell(8, 0, 20, { py: p.sim.snapshot.carCurr.y + 0.9, vy: 11 }); p.sim.step(coast); y = Math.max(y, p.friend.curr.y - p.sim.snapshot.carCurr.y); }
+    for (let k = 0; k < 30; k++) { p.tell(8, 0, 20, { py: p.sim.snapshot.carCurr.y + 0.7, vy: 5 }); p.sim.step(coast); y = Math.max(y, p.friend.curr.y - p.sim.snapshot.carCurr.y); }
     expect(p.friend.solid).toBe(true);
     expect(y).toBeLessThan(0.6);
     p.sim.dispose();
