@@ -36,7 +36,9 @@ function slideReach(s0: number, model: number): number {
  */
 export type WreckModel = (state: BodyState, tSeconds: number, restHeight: number, out: BodyState, model: number) => BodyState;
 
-/** What a wreck is drawn from: `state` at run time `stateMs`, eased in from `from`. `still`: it lies as `state` says, whatever the model makes of it. */
+/**
+ * What a wreck is drawn from: `state` at run time `stateMs`. `blend`: `from` is how far off it was drawn when that state
+ * came, and that fades; the wreck itself goes on moving meanwhile (easing over from a fixed place made it stop and leap). `still`: it lies as `state` says, whatever the model makes of it. */
 interface Drawn { state: BodyState; stateMs: number; still: boolean; blend: boolean; from: WorldPose; blendStart: number; blendMs: number }
 
 interface PlayerWreck extends Drawn {
@@ -112,7 +114,7 @@ export class GhostWrecks {
     w.restAt = runMs + ghostWreckRestTime(w.state) * 1000;
     w.lastZ = crash.pz;
     w.blend = from !== null;
-    if (from) copyPose(from, w.from);
+    if (from) apart(from, toPose(w.state, this.target), w.from);
     w.blendStart = nowMs;
     w.blendMs = WRECK_BLEND_MS;
   }
@@ -142,10 +144,11 @@ export class GhostWrecks {
 
   private correct(w: Drawn, state: BodyState, runMs: number, timelineMs: number, nowMs: number, model: WreckModel, rest: number, kind: number): void {
     this.poseOf(w, timelineMs, nowMs, model, rest, kind, this.seen);
-    copyPose(this.seen, w.from);
     copyBodyState(state, w.state);
     w.stateMs = runMs;
     w.still = Math.hypot(state.vx, state.vy, state.vz) < 0.01 && Math.abs(state.wy) < 0.01;
+    w.blend = false;
+    apart(this.seen, this.poseOf(w, timelineMs, nowMs, model, rest, kind, this.target), w.from);
     w.blend = true;
     w.blendStart = nowMs;
     w.blendMs = WRECK_CORRECT_MS;
@@ -156,7 +159,7 @@ export class GhostWrecks {
     if (w.blend) {
       const k = (nowMs - w.blendStart) / w.blendMs;
       if (k >= 1) w.blend = false;
-      else blendPose(w.from, out, k > 0 ? k : 0, this.target, out);
+      else moveApart(out, w.from, 1 - (k > 0 ? k : 0));
     }
     return out;
   }
@@ -271,26 +274,25 @@ export class GhostWrecks {
   }
 }
 
-/**
- * `out` = `a` blended toward `b` by k (0..1): positions linearly, rotations by normalised lerp along the
- * short way. `scratch` holds `b` so `out` may be `b`.
- */
-export function blendPose(a: WorldPose, b: WorldPose, k: number, scratch: WorldPose, out: WorldPose): WorldPose {
-  copyPose(b, scratch);
-  const s = 1 - k;
-  out.px = a.px * s + scratch.px * k;
-  out.py = a.py * s + scratch.py * k;
-  out.pz = a.pz * s + scratch.pz * k;
-  const dot = a.qx * scratch.qx + a.qy * scratch.qy + a.qz * scratch.qz + a.qw * scratch.qw;
-  const sa = dot < 0 ? -s : s;
-  let qx = a.qx * sa + scratch.qx * k;
-  let qy = a.qy * sa + scratch.qy * k;
-  let qz = a.qz * sa + scratch.qz * k;
-  let qw = a.qw * sa + scratch.qw * k;
-  const n = Math.hypot(qx, qy, qz, qw) || 1;
-  qx /= n; qy /= n; qz /= n; qw /= n;
-  out.qx = qx; out.qy = qy; out.qz = qz; out.qw = qw;
-  return out;
+/** What takes `base` to `pose`: metres, and a turn. */
+function apart(pose: WorldPose, base: WorldPose, out: WorldPose): void {
+  out.px = pose.px - base.px; out.py = pose.py - base.py; out.pz = pose.pz - base.pz;
+  // pose * conjugate(base), the short way round
+  const { qx: ax, qy: ay, qz: az, qw: aw } = pose, bx = -base.qx, by = -base.qy, bz = -base.qz, bw = base.qw;
+  const x = aw * bx + ax * bw + ay * bz - az * by, y = aw * by - ax * bz + ay * bw + az * bx, z = aw * bz + ax * by - ay * bx + az * bw, w = aw * bw - ax * bx - ay * by - az * bz;
+  const sign = w < 0 ? -1 : 1;
+  out.qx = x * sign; out.qy = y * sign; out.qz = z * sign; out.qw = w * sign;
+}
+
+/** Move `pose` by the share `s` of `d`. */
+function moveApart(pose: WorldPose, d: WorldPose, s: number): void {
+  pose.px += d.px * s; pose.py += d.py * s; pose.pz += d.pz * s;
+  let ax = d.qx * s, ay = d.qy * s, az = d.qz * s, aw = d.qw * s + (1 - s);
+  const n = Math.hypot(ax, ay, az, aw) || 1;
+  ax /= n; ay /= n; az /= n; aw /= n;
+  const { qx: bx, qy: by, qz: bz, qw: bw } = pose;
+  pose.qx = aw * bx + ax * bw + ay * bz - az * by; pose.qy = aw * by - ax * bz + ay * bw + az * bx;
+  pose.qz = aw * bz + ax * by - ay * bx + az * bw; pose.qw = aw * bw - ax * bx - ay * by - az * bz;
 }
 
 const LANE_SLOTS = 16777216; // conveyor ids: lane index * 2^24 + (slot & 0xffffff)

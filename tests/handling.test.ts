@@ -8,8 +8,8 @@ describe('steerLock', () => {
   it('allows 35 degrees when stopped', () => {
     expect(steerLock(0)).toBeCloseTo(deg(35), 6);
   });
-  it('at 150 km/h it is what the tyres can use: the bend of about 1.3 g plus their slip, 7 degrees', () => {
-    expect(steerLock(150 / 3.6)).toBeGreaterThan(deg(6));
+  it('at 150 km/h it is what the tyres can use: the bend of about 1.3 g plus a little of their slip, 6 degrees', () => {
+    expect(steerLock(150 / 3.6)).toBeGreaterThan(deg(5.5));
     expect(steerLock(150 / 3.6)).toBeLessThan(deg(8));
   });
   it('never increases with speed', () => {

@@ -12,7 +12,10 @@ vec3 kdFilm( vec3 x ) { return clamp( ( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43
 vec3 CustomToneMapping( vec3 color ) {
 	color *= toneMappingExposure * 0.72;
 	float peak = max( max( color.r, color.g ), max( color.b, 1e-5 ) );
-	return mix( kdFilm( color ), color / peak * kdFilm( vec3( peak ) ).r, 0.5 );
+	color = mix( kdFilm( color ), color / peak * kdFilm( vec3( peak ) ).r, 0.5 );
+	// And a light touch of colour: a little more of it, cooler shadows, warmer lights.
+	float grey = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
+	return clamp( mix( vec3( grey ), color, 1.09 ) * mix( vec3( 0.965, 0.995, 1.045 ), vec3( 1.025, 1.0, 0.965 ), smoothstep( 0.02, 0.5, grey ) ), 0.0, 1.0 );
 }`,
 );
 
@@ -20,7 +23,11 @@ vec3 CustomToneMapping( vec3 color ) {
 // match the sky. It is done before it here. `fogColor` must therefore hold linear light in every case (see fogUniform).
 THREE.ShaderChunk.opaque_fragment += /* glsl */`
 #ifdef USE_FOG
+	#ifdef KD_AIR
+	gl_FragColor.rgb = kdInAir( vKdWorld, gl_FragColor.rgb, fogColor, smoothstep( fogNear, fogFar, vFogDepth ) ); // (worldShading.ts)
+	#else
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, smoothstep( fogNear, fogFar, vFogDepth ) );
+	#endif
 #endif
 `;
 THREE.ShaderChunk.fog_fragment = '';

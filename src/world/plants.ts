@@ -65,12 +65,12 @@ const CROWN: readonly (readonly [number, number, number, number])[] = [[0, 4.6, 
 /** The near tree has the same crown, with smaller clumps standing out of it. */
 const TWIGS: readonly (readonly [number, number, number, number])[] = [[0.5, 5.75, 0.3, 0.85], [-0.8, 5.35, -0.5, 0.8], [1.45, 4.55, -0.55, 0.8], [-1.55, 4.35, 0.15, 0.8], [0.45, 4.4, 1.4, 0.85], [-0.55, 4.5, -1.55, 0.75], [1.9, 3.3, 0.75, 0.65], [-1.55, 3.1, 1.15, 0.65], [0.7, 3.0, -1.75, 0.65]];
 export function leafyTrees(): THREE.BufferGeometry[] {
-  const crown = (rng: Rng, list: typeof CROWN, fine: number) => list.map(([x, y, z, r]) => clump(rng, x, y, z, r, 0x23401c, 0x6d8f3f, 2.5, 3.9, fine));
+  const crown = (rng: Rng, list: typeof CROWN, fine: number) => list.map(([x, y, z, r]) => clump(rng, x, y, z, r, 0x1c381b, 0x5a7f3c, 2.5, 3.9, fine));
   const limb = (x: number, z: number, y0: number, y1: number, r: number) => { const g = new THREE.CylinderGeometry(r * 0.55, r, y1 - y0, 5, 1, true).translate(0, (y1 - y0) / 2, 0), p = g.getAttribute('position'); for (let i = 0; i < p.count; i++) { const t = p.getY(i) / (y1 - y0); p.setXYZ(i, p.getX(i) + x * t, p.getY(i) + y0, p.getZ(i) + z * t); } g.computeVertexNormals(); return part(g, bark(0x241d18, 0x40362c, 3.5), null); };
   return [
     join([limb(0.05, 0.05, 0, 3.6, 0.25), limb(1.1, 0.25, 1.9, 3.8, 0.12), limb(-0.95, 0.7, 1.7, 3.8, 0.12), limb(0.1, -1.05, 2.1, 3.7, 0.1), ...crown(new Rng(7), CROWN, 1), ...crown(new Rng(8), TWIGS, 1)], true),
     join([part(new THREE.CylinderGeometry(0.13, 0.24, 2.6, 5, 1, true).translate(0, 1.3, 0), bark(0x241d18, 0x40362c), null), ...crown(new Rng(7), CROWN, 0)]),
-    join([part(new THREE.CylinderGeometry(0.15, 0.24, 2.6, 3, 1, true).translate(0, 1.3, 0), bark(0x241d18, 0x40362c), null), clump(new Rng(5), 0, 4.2, 0, 2.05, 0x23401c, 0x6d8f3f, 2.5, 3.9, 0)]),
+    join([part(new THREE.CylinderGeometry(0.15, 0.24, 2.6, 3, 1, true).translate(0, 1.3, 0), bark(0x241d18, 0x40362c), null), clump(new Rng(5), 0, 4.2, 0, 2.05, 0x1c381b, 0x5a7f3c, 2.5, 3.9, 0)]),
   ];
 }
 

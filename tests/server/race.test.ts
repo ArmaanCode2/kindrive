@@ -1,7 +1,7 @@
 // Race mode in the room: the leader's choice, the gate, touches in a strict race, the end of the race, and its results.
 import { describe, expect, it } from 'vitest';
 import {
-  FINISH_LATE_MS, GATE_SLACK_M, MAX_RESULT_SPEED, parseClientMessage, RUN_GAP_MS, RUN_TIME_LEAD_MS, SAVE_COALESCE_MS,
+  FINISH_LATE_MS, GATE_SLACK_M, parseClientMessage, RACE_STILL_CALL_MS, RACE_STILL_MS, RACE_TOP_SPEED, RUN_GAP_MS, RUN_TIME_LEAD_MS, SAVE_COALESCE_MS,
 } from '../../server/room';
 import { CRUISE, gateZ, officialMs, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, startZ, type RaceChoice } from '../../src/game/race';
 import {
@@ -17,10 +17,11 @@ const GATE = gateZ(5);
 const V = 50;
 const LAP_MS = 100_000;
 
-function frameAt(z: number): ArrayBuffer {
+function frameAt(z: number, runMs = 0): ArrayBuffer {
   const b = new Uint8Array(CAR_STATE_BYTES);
   const dv = new DataView(b.buffer);
   b[0] = CAR_STATE_TYPE;
+  dv.setInt32(1, Math.round(runMs), true);
   dv.setInt32(9, 150, true);
   dv.setInt32(13, Math.round(z * 100), true);
   dv.setInt16(17, 60, true);
@@ -49,12 +50,18 @@ function start(h: Harness, socks: Sock[]): void {
   for (const s of socks) s.clear();
 }
 
-/** Time passes; every car stands at its z and says so once a second (one that says nothing for 5 s counts as dropped). */
+/** Where each car was last. */
+const last = new WeakMap<Sock, number>();
+
+/** Time passes; every car drives evenly to its z and says once a second where it is (one that says nothing for 5 s counts as dropped). */
 function pass(h: Harness, ms: number, cars: [Sock, number][]): void {
+  const from = cars.map(([s]) => last.get(s) ?? 20);
   for (let left = ms; left > 0; left -= 1000) {
     h.advance(Math.min(1000, left));
-    for (const [s, z] of cars) h.frameFrom(s, frameAt(z));
+    const done = Math.min(1, (ms - left + 1000) / ms);
+    cars.forEach(([s, z], i) => h.frameFrom(s, frameAt(from[i] + (z - from[i]) * done, runMs(h))));
   }
+  for (const [s, z] of cars) last.set(s, z);
 }
 
 /** The current run time on the room's clock, ms. */
@@ -62,7 +69,8 @@ const runMs = (h: Harness): number => h.t - (h.room.snapshot()?.run?.t0 ?? h.t);
 
 /** The page of a car at world z `z` says that it went through the gate at run time `at`. */
 function finish(h: Harness, s: Sock, at = runMs(h), z = GATE): void {
-  h.frameFrom(s, frameAt(z));
+  h.frameFrom(s, frameAt(z, runMs(h)));
+  last.set(s, z);
   h.send(s, { t: 'finish', runMs: at });
 }
 
@@ -144,7 +152,7 @@ describe('through the gate', () => {
   it('the back row and the front row at the same pace have the same time, and both drive on', () => {
     const { h, socks } = race(4);
     const cars = (z: number) => socks.map((s): [Sock, number] => [s, z]);
-    pass(h, LAP_MS, cars(3000));
+    pass(h, LAP_MS, cars(4500));
     finish(h, socks[0]);
     h.advance(((startZ(0) - startZ(3)) / V) * 1000); // the way that the back row has more
     finish(h, socks[3]);
@@ -155,7 +163,7 @@ describe('through the gate', () => {
 
   it('costs one save, one message to everybody and one alarm; the first one starts the last call for the others', () => {
     const { h, socks: [a, b, c] } = race(3);
-    pass(h, LAP_MS, [[a, GATE], [b, 3000], [c, 3000]]);
+    pass(h, LAP_MS, [[a, GATE], [b, 4500], [c, 3000]]);
     b.clear();
     const { writes, setAlarms } = h;
     h.send(a, { t: 'finish', runMs: LAP_MS });
@@ -166,6 +174,7 @@ describe('through the gate', () => {
     expect(h.stored).toMatchObject({ raceEndsAt: at, outcomes: [{ outcome: 'finished', distance: 5000, timeMs: LAP_MS, raceMs: LAP_MS }, null, null, null, null, null, null, null] });
     pass(h, 10_000, [[a, GATE + 500], [b, GATE], [c, 3000]]);
     finish(h, b);
+    expect(h.player(1)?.finish).toBeGreaterThan(0);
     expect(ends(h)).toBe(at);
   });
 
@@ -194,25 +203,24 @@ describe('through the gate', () => {
 
   it('a time that cannot be is held to the room\'s clock', () => {
     const { h, socks } = race(5);
-    pass(h, LAP_MS, socks.map((s): [Sock, number] => [s, GATE]));
+    pass(h, 60_000, socks.map((s): [Sock, number] => [s, GATE]));
+    pass(h, LAP_MS - 60_000, socks.map((s): [Sock, number] => [s, GATE + 100]));
     [LAP_MS - 1500.4, 0, -1e300, 1e300].forEach((at, i) => finish(h, socks[i], at));
     expect([0, 1, 2].map((i) => h.player(i)?.finish)).toEqual([LAP_MS - 1500, LAP_MS - FINISH_LATE_MS, LAP_MS - FINISH_LATE_MS]);
     expect(h.player(3)?.finish).toBe(Math.round(officialMs(LAP_MS + RUN_TIME_LEAD_MS, 3, 5)));
   });
 
-  it(`nobody gets there faster than ${MAX_RESULT_SPEED} m/s over their own way`, () => {
-    const { h, socks } = race(4);
+  it(`nobody gets there faster than ${RACE_TOP_SPEED} m/s, and who claimed it is believed again in time`, () => {
+    const { h, socks } = race(2);
     const all = socks.map((s): [Sock, number] => [s, GATE]);
     pass(h, 45_000, all);
     finish(h, socks[0], 1e300);
-    pass(h, 4900, all);
+    pass(h, 5000, all);
     finish(h, socks[0]);
     expect(h.player(0)?.finish).toBeUndefined();
-    pass(h, 100, all);
+    pass(h, 6000, all);
     finish(h, socks[0]);
-    finish(h, socks[3]); // 12 m more
-    expect(h.player(0)?.finish).toBe(50_000);
-    expect(h.player(3)?.finish).toBeUndefined();
+    expect(h.player(0)?.finish).toBe(56_000);
   });
 
   it('is said by a driver on the road, in a race, from run time 0 on; from anybody else it changes nothing', () => {
@@ -222,7 +230,8 @@ describe('through the gate', () => {
     h.send(c, { t: 'role', role: 'passenger', seat: { car: 0, seat: 1 } });
     h.send(d, { t: 'role', role: 'spectator' });
     for (const s of [a, b, c, d]) h.send(s, { t: 'ready', ready: true });
-    finish(h, a, 60_000); // in the countdown
+    h.frameFrom(a, frameAt(20));
+    h.send(a, { t: 'finish', runMs: 60_000 }); // in the countdown
     expect(h.player(0)?.finish).toBeUndefined();
     const late = h.join('late');
     h.toT0();
@@ -325,7 +334,7 @@ it('a newcomer has nothing of whoever had the slot before', () => {
   pass(h, 20_000, [[a, 1000], [b, 1000]]);
   h.send(b, { t: 'crash', runMs: runMs(h), state: crashAt(1000) });
   h.drop(b);
-  pass(h, LAP_MS - 20_000, [[a, 3000]]);
+  pass(h, LAP_MS - 20_000, [[a, 4500]]);
   const n = h.join('new');
   expect(n.last('welcome')?.you).toBe(1);
   finish(h, a);
@@ -340,7 +349,7 @@ it('a newcomer has nothing of whoever had the slot before', () => {
 describe('the end of the race', () => {
   it('comes a little after the last car on the road is in, and later news does not move it', () => {
     const { h, socks: [a, b] } = race(2);
-    pass(h, LAP_MS, [[a, GATE], [b, 3000]]);
+    pass(h, LAP_MS, [[a, GATE], [b, 4500]]);
     finish(h, a);
     pass(h, 10_000, [[a, GATE + 500], [b, GATE]]);
     finish(h, b);
@@ -577,4 +586,67 @@ it('a cruise is as it was: no gate, no end, the distance alone', () => {
     { id: 0, nickname: 'p0', distance: 5000, timeMs, outcome: 'left' },
     { id: 2, nickname: 'p2', distance: 2980, timeMs, outcome: 'left' },
   ]);
+});
+
+// ------------------------------------------------------------------ what the review found
+
+describe('a race that could go wrong', () => {
+  it('a moment without a connection does not let the others start a new run over it', () => {
+    const { h, socks: [a, b, c] } = race(3);
+    pass(h, LAP_MS, [[a, GATE], [b, GATE], [c, 4000]]);
+    finish(h, a); finish(h, b);
+    h.drop(c);
+    for (const s of [a, b]) h.send(s, { t: 'restart', press: true });
+    expect(h.room.snapshot()?.run?.runId).toBe(1);
+    pass(h, DRIVER_GRACE_MS + 6000, [[a, GATE], [b, GATE]]); // c does not come back: now it may
+    expect(h.room.snapshot()?.run?.runId === 2 || phase(h) === 'lobby').toBe(true);
+  });
+
+  it('ends when nobody moves any more, with notice, and not when somebody drives on', () => {
+    const { h, socks: [a, b] } = race(2);
+    pass(h, 30_000, [[a, 1000], [b, 900]]);
+    h.send(b, { t: 'leaveCar' });
+    pass(h, RACE_STILL_MS + 2000, [[a, 1000]]);
+    expect(ends(h)).toBeGreaterThan(h.t);
+    pass(h, 5000, [[a, 1100]]);
+    expect(ends(h)).toBeUndefined();
+    pass(h, RACE_STILL_MS + 2000, [[a, 1100]]);
+    pass(h, RACE_STILL_CALL_MS + 1000, [[a, 1100]]);
+    expect(phase(h)).toBe('lobby'); expect(outcomes(h)).toEqual([[0, 'late'], [1, 'left']]);
+  });
+
+  it('does not believe a car that stood still and is suddenly at the gate', () => {
+    const { h, socks: [a, b] } = race(2, LONG);
+    pass(h, 201_000, [[a, 20], [b, 12_000]]);
+    finish(h, a, runMs(h), gateZ(20));
+    expect(h.player(0)?.finish).toBeUndefined();
+    pass(h, 5000, [[a, gateZ(20)], [b, 12_300]]); // nor a little later
+    h.send(a, { t: 'finish', runMs: runMs(h) });
+    expect(h.player(0)?.finish).toBeUndefined();
+  });
+
+  it('believes one that was away for as long as a driver may be', () => {
+    const { h, socks: [a, b] } = race(2);
+    pass(h, 90_000, [[a, GATE - 1100], [b, 3000]]);
+    pass(h, DRIVER_GRACE_MS - 1000, [[b, 3100]]);
+    finish(h, a);
+    expect(h.player(0)?.finish).toBeGreaterThan(90_000);
+  });
+
+  it('takes no time from before the car was last seen ahead of the gate', () => {
+    const { h, socks: [a, b] } = race(2);
+    pass(h, LAP_MS - 1000, [[a, GATE - 50], [b, 3000]]);
+    h.advance(1000); finish(h, a, 0);
+    expect(h.player(0)?.finish).toBeGreaterThan(LAP_MS - 1200);
+  });
+
+  it('strict: who hit a traffic car on the way does not finish, whatever the page says', () => {
+    const { h, socks: [a, b] } = race(2, STRICT);
+    pass(h, 50_000, [[a, 2500], [b, 2400]]);
+    const { dx, dy, dz, ...state } = crashAt(2505); void dx; void dy; void dz;
+    h.send(a, { t: 'claim', id: 77, runMs: runMs(h), state });
+    pass(h, 50_000, [[a, GATE], [b, GATE]]);
+    finish(h, a); finish(h, b);
+    expect(h.player(0)?.status).toBe('out'); expect(h.player(0)?.finish).toBeUndefined(); expect(h.player(1)?.finish).toBeGreaterThan(0);
+  });
 });

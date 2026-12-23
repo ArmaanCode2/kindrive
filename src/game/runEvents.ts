@@ -126,6 +126,17 @@ export class TimelineQueue<T extends Timed> {
     return rec;
   }
 
+  /** As `push`, but when it is full the earliest record gives way (a hidden tab takes nothing out: what counts then is the newest). */
+  pushNewest(runMs: number): T | null {
+    if (this.free.length === 0 && this.count > 0) {
+      const old = this.items[0];
+      for (let i = 1; i < this.count; i++) this.items[i - 1] = this.items[i];
+      this.count--;
+      this.free.push(old);
+    }
+    return this.push(runMs);
+  }
+
   /** Hand every record at or before `timelineMs` to `take`, earliest first, and recycle it. NaN: none. */
   drain(timelineMs: number, take: (rec: T) => void): void {
     if (!(timelineMs >= this.peekRunMs())) return;

@@ -1130,7 +1130,7 @@ export class MultiplayerSession {
         return;
       }
       case 'wreck': {
-        const rec = this.wrecks.push(msg.runMs);
+        const rec = this.wrecks.pushNewest(msg.runMs);
         if (rec) copyClaimEvent(msg, rec);
         return;
       }

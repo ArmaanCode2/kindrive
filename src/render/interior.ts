@@ -86,7 +86,7 @@ void main() {
 /** `moves`: the part turns inside the car (the steering wheel): `uPart` takes it to the car's axes. */
 export function interiorMaterial(side: THREE.Side = THREE.FrontSide, moves = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    vertexShader: (moves ? 'uniform mat4 uPart;\n#define MOVES\n' : '') + VERTEX, fragmentShader: PARS.replace(/varying [^\n]*\n/g, '') + FRAGMENT,
+    vertexShader: (moves ? 'uniform mat4 uPart;\n#define MOVES\n' : '') + VERTEX, fragmentShader: PARS.replace(/(flat )?varying [^\n]*\n/g, '') + FRAGMENT,
     uniforms: { ...WORLD, ...INSIDE, ...(moves ? { uPart: { value: new THREE.Matrix4() } } : {}) }, side,
   });
 }

@@ -17,6 +17,13 @@ Each phase works on its own and starts only when you say so. Each ends with all 
 - **End:** when everybody has finished or is out, at the latest 60 seconds after the winner. Then a results table and a rematch.
 - **Fair:** the server checks each finish against the car's last positions.
 
+## Phase 2B: Graphics (your note of 2026-12-23)
+- **Procedural materials:** surfaces made in code instead of flat colours: worn asphalt with cracks, patches and tyre marks, concrete, rock, bark and leaves, car paint with flakes, dirt and wet spots.
+- **Light you can see in the air:** sun shafts through trees, bridges and clouds, beams of headlights and street lamps in fog and rain, mist in the valleys.
+- **Camera like in a film:** moves with weight, for the car on show, the start of a run, close passes, a crash, the finish and watching friends. The view while driving stays calm and exact.
+- **In rounds:** render, look, compare with the round before, improve, until a round brings nothing any more. Each on Low, Mid and High.
+- **Done when** it looks clearly better side by side, High still runs smoothly on your PC with friends, and Low is as fast as today.
+
 ## Phase 3: More kinds of road
 - **Tunnels:** lamps, echo, no rain inside. **High bridges:** over a valley or a river. **Mountains:** a new landscape with tighter bends.
 - The road keeps its 3 lanes, so traffic and race stay the same for everybody. Exits you can take are left out: traffic would need new rules.

@@ -165,7 +165,7 @@ export class GroundShadows {
   readonly mesh: THREE.Mesh;
   private readonly geometry = new THREE.InstancedBufferGeometry();
   private readonly data: THREE.InstancedInterleavedBuffer;
-  private readonly uniforms = {
+  readonly uniforms = {
     ...WORLD, uSun: { value: new THREE.Vector3() }, uSky: { value: new THREE.Vector3(1, 1, 1) }, uSunlight: { value: new THREE.Vector3() }, uMapped: { value: 0 }, uMap: { value: new THREE.Matrix4() }, uLamps: { value: 0 }, uScreen: { value: 0 }, fogNear: { value: 1 }, fogFar: { value: 100 },
   };
   private n = 0;

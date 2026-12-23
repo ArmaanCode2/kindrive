@@ -477,8 +477,8 @@ export const RUN_START_Z = 20;
 /** A traffic id is an unsigned 32-bit integer from the schedule. */
 export const MAX_TRAFFIC_ID = 0xffffffff;
 /** At most so many `wreck` messages about one wreck, and only for so long after its crash or claim. */
-export const MAX_WRECK_NOTES = 12;
-export const WRECK_NOTES_FOR_MS = 15_000;
+export const MAX_WRECK_NOTES = 24;
+export const WRECK_NOTES_FOR_MS = 60_000;
 /** The room keeps at most this many claims per run (later ones are ignored). */
 export const MAX_CLAIMS_PER_RUN = 256;
 /** Crash detection is off this long after run time 0 (spawn settling, countdown bumps). */

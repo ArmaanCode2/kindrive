@@ -65,8 +65,8 @@ export function createScene(renderer: THREE.WebGLRenderer, tier: Tier): RenderCo
 
 /** Shadows are cast around the car, this far from it: a sun lower than SHADOW_LOW would throw them out of that square. */
 const SUN_DISTANCE = 90;
-const SHADOW_LOW = 0.1;
-const SHADOW_FULL = 0.28;
+const SHADOW_LOW = 0.05;
+const SHADOW_FULL = 0.14;
 /** Light weaker than FAINT (a storm at night has 0.03) throws no shadow anybody sees; from CLEAR on it is full. */
 const FAINT = 0.05, CLEAR = 0.12;
 

@@ -6,7 +6,7 @@ import { createSnapshot } from '../../src/game/snapshot';
 import { encodeCarState } from '../../src/net/codec';
 import type { CarStateRecord, ConnectionState, RoomConnection, RoomConnectionOptions } from '../../src/net/contracts';
 import { BUILD_ID, CAR_STATE_BYTES, type ClientMessage } from '../../src/net/protocol';
-import { Harness, type Sock } from '../server/harness';
+import { frame as still, Harness, type Sock } from '../server/harness';
 
 let h: Harness, link: Link, me: MultiplayerSession, races: RaceChoice[];
 const snapshot = createSnapshot(new Set());
@@ -52,6 +52,15 @@ function racing(strict = false): Sock {
   return b;
 }
 
+/** So many seconds on the road, up to the gate for us: both cars go on telling where they are. */
+function drive(friend: Sock, seconds: number): void {
+  for (let i = 1; i <= seconds; i++) {
+    h.advance(1000); h.frameFrom(friend, still());
+    const f = still(); new DataView(f).setInt32(13, Math.round((20 + ((gateZ(5) - 20) * i) / seconds) * 100), true);
+    h.frameFrom(link.sock, f);
+  }
+}
+
 beforeEach(() => { h = new Harness(); races = []; });
 
 describe('a race through the session', () => {
@@ -61,8 +70,7 @@ describe('a race through the session', () => {
   });
 
   it('tells the time at the gate with the newest position first, again after a lost message, and no more once the room has it', () => {
-    racing();
-    h.advance(90_000); at(gateZ(5) + 1);
+    drive(racing(), 90); at(gateZ(5) + 1);
     link.deaf = true; me.reportFinish(snapshot.runTime * 1000 + 90_000);
     expect(told('finish')).toBe(1); expect(h.player(0)?.finish).toBeUndefined();
     link.deaf = false; frame(500); expect(told('finish')).toBe(1);
@@ -75,9 +83,9 @@ describe('a race through the session', () => {
   });
 
   it('through the gate and then a crash, with the connection away for both: the finish is told first and counts', () => {
-    racing(); h.advance(90_000); at(gateZ(5) + 1); link.deaf = true;
+    drive(racing(), 90); at(gateZ(5) + 1); link.deaf = true;
     me.reportFinish(snapshot.runTime * 1000 + 90_000); frame(100); at(gateZ(5) + 30);
-    const s = { px: 0, py: 0, pz: gateZ(5) + 30, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 20, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: -15 };
+    const s = { px: 0, py: 0, pz: gateZ(5) + 30, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 20, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: -1 };
     me.reportCrash(snapshot.runTime * 1000, s); link.deaf = false; frame(1200);
     expect(h.player(0)).toMatchObject({ status: 'out' }); expect(h.player(0)?.finish).toBeGreaterThan(80_000);
   });

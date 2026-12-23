@@ -4,6 +4,7 @@
 // separately by the simulation (ColliderStreamer), so rendering and physics stay independent.
 import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/physics';
+import { CONE, CROWN, LUMP, PALM_TOP, PlantShadows } from '../render/plantShadows';
 import { DECOR_LAYER } from '../render/scene';
 import { sendPart } from '../render/uploads';
 import { CHUNK, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
@@ -29,6 +30,8 @@ const TURN_CHUNKS_PER_UPDATE = 2;
 const NONE = 255;
 /** Levels of detail of each kind of plant (planting.ts), nearest first. */
 const LEVELS: readonly number[] = [3, 3, 2, 1, 1, 2, 1];
+/** The shape of each kind's shadow on the land (plantShadows.ts); tufts of grass throw none. */
+const SHADOWS: readonly number[] = [CONE, CROWN, LUMP, NONE, LUMP, PALM_TOP, CROWN];
 /** Trees this near to the rail, and to the camera ahead of it and behind, are drawn in full; the second level reaches this far. */
 const NEAR = { out: 48, ahead: 115, behind: 45 }, MIDDLE = 260;
 /** The levels are chosen again after this many metres. */
@@ -52,6 +55,11 @@ export class ChunkManager {
   private readonly firstLevel: number[] = [];
   /** Draws nothing but the shadows of the trees near by, from their second level. */
   private readonly shade: THREE.InstancedMesh[];
+  /** And the shadows of all of them on the land, as flat sheets (Mid, High). */
+  readonly plantShadows: PlantShadows;
+  /** Half the width and the height of each kind at size 1; the slope of the land under each plant, along x and z. */
+  private readonly plantSize: { wide: number; high: number }[];
+  private readonly plantSlope = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 2);
   private readonly plantOut = new Float32Array(MAX_CHUNKS * MAX_PLANTS);
   private readonly plant = newPlant();
   private near = true;
@@ -102,6 +110,9 @@ export class ChunkManager {
     const shapes = [pines(), leafyTrees(), bushes(), [tuft()], [boulder()], palms(), [cactus()]];
     this.plants = [];
     shapes.forEach((levels, kind) => { this.firstLevel.push(this.plants.length); levels.forEach((g, level) => this.plants.push(make(g, levels.length > 1 && level === 0 ? leafMaterial : plantMaterial, MAX_PLANTS))); if (levels.length !== LEVELS[kind]) throw new Error('levels of detail'); });
+    this.plantSize = shapes.map((levels) => { const g = levels[levels.length - 1]; g.computeBoundingBox(); const b = g.boundingBox!; return { wide: (b.max.x - b.min.x + b.max.z - b.min.z) / 4, high: b.max.y }; });
+    this.plantShadows = new PlantShadows(scene, MAX_CHUNKS * MAX_WOODS);
+    this.plantShadows.mesh.layers.set(DECOR_LAYER);
     for (const im of this.plants) im.setColorAt(0, this.tint.set(0xffffff));
     this.counts = this.plants.map(() => 0);
     const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
@@ -171,7 +182,7 @@ export class ChunkManager {
   /** Trees near the road in full, or not (Low). */
   setNearDetail(on: boolean): void {
     if (on === this.near) return;
-    this.near = on;
+    this.near = this.plantShadows.shown = on;
     this.plantsChanged = true;
     this.packPlants();
   }
@@ -293,6 +304,8 @@ export class ChunkManager {
     const n = this.counts, eye = this.physics.localZ(this.eyeZ), first = this.firstLevel, from = this.plantAt, tint = this.plantColor, ahead = this.back ? NEAR.behind : NEAR.ahead, behind = this.back ? NEAR.ahead : NEAR.behind;
     n.fill(0);
     for (const im of this.shade) im.count = 0;
+    const sheets = this.plantShadows, slope = this.plantSlope;
+    sheets.begin();
     for (let i = 0; i < this.plantKind.length; i++) {
       const kind = this.plantKind[i];
       if (kind === NONE) continue;
@@ -301,6 +314,7 @@ export class ChunkManager {
       const m = first[kind] + level, mesh = this.plants[m], at = mesh.instanceMatrix.array, color = mesh.instanceColor!.array, k = n[m]++;
       for (let j = 0; j < 16; j++) at[k * 16 + j] = from[i * 16 + j];
       for (let j = 0; j < 3; j++) color[k * 3 + j] = tint[i * 3 + j];
+      if (this.near && SHADOWS[kind] !== NONE) { const size = this.plantSize[kind], o = i * 16, w = Math.hypot(from[o], from[o + 2]); sheets.add(from[o + 12], from[o + 13], from[o + 14], size.wide * w, size.high * from[o + 5], slope[i * 2], slope[i * 2 + 1], SHADOWS[kind]); }
       if (this.shadows && out < 26 && dz > -48 && dz < 66) for (const im of this.shade) if (im.userData.kind === kind && im.count < SHADE) { const a = im.instanceMatrix.array, c = im.count++; for (let j = 0; j < 16; j++) a[c * 16 + j] = from[i * 16 + j]; }
     }
     for (let m = 0; m < this.plants.length; m++) {
@@ -314,6 +328,7 @@ export class ChunkManager {
       mesh.instanceColor!.addUpdateRange(0, n[m] * 3);
       mesh.instanceColor!.needsUpdate = true;
     }
+    sheets.end();
     for (const im of this.shade) {
       im.visible = im.count > 0;
       im.instanceMatrix.clearUpdateRanges();
@@ -373,6 +388,10 @@ export class ChunkManager {
       this.m.compose(this.p, this.q, this.s.set(p.size, p.size * (0.92 + 0.2 * (p.turn / 6.2832)), p.size)).toArray(this.plantAt, at * 16);
       this.plantColor[at * 3] = p.r; this.plantColor[at * 3 + 1] = p.g; this.plantColor[at * 3 + 2] = p.b;
       this.plantOut[at] = p.out;
+      if (!grass) {
+        const across = (this.plantSlope[at * 2] = (terrainHeight(this.road, p.z, p.offset + 1.5) - terrainHeight(this.road, p.z, p.offset - 1.5)) / 3);
+        this.plantSlope[at * 2 + 1] = (terrainHeight(this.road, p.z + 1.5, p.offset) - terrainHeight(this.road, p.z - 1.5, p.offset)) / 3 - across * this.road.lateralSlope(p.z);
+      }
     }
     this.plantsChanged = true;
   }

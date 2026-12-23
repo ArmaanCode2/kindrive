@@ -54,7 +54,8 @@ import { PlayerCarView } from '../render/playerCarView';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, type RenderContext } from '../render/scene';
-import { lightOf, newLight } from '../render/atmosphere';
+import { lightOf, newLight, type Light } from '../render/atmosphere';
+import { sunShown } from '../render/shafts';
 import { Glows } from '../render/glows';
 import { heroFineReady, loadHeroFine } from '../render/heroCars';
 import { Rain } from '../render/rain';
@@ -64,7 +65,7 @@ import { RoadEffects } from '../render/roadEffects';
 import { RoadLights } from '../render/roadLights';
 import { SPARKS } from '../render/sparks';
 import { LOOKS, lookOf, playerCar, trafficCar } from '../render/carModel';
-import { patchSurface, updateWorld, WORLD } from '../render/worldShading';
+import { LAMP, LIT_POSTS, patchSurface, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar } from '../traffic/conveyor';
 import { carHeading } from '../traffic/lanePose';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
@@ -126,6 +127,8 @@ const DRAWN_POSE_MS = 500;
 /** Faded other-player cars: stale connection or ghost. */
 /** Our car has to stand this long before a change that can freeze the picture for a moment. */
 const STANDING_MS = 1500;
+/** Race: our place is said so long after our time at the gate. */
+const PLACE_AFTER_MS = 1600;
 /**
  * How far ahead the road is built. The road that carries the wheels is built when the car passes a multiple of 100 m; the drawn
  * one never at the same moment, or both fall on one frame (a small jerk every 100 m).
@@ -202,7 +205,9 @@ export class Game {
   private readonly gate: RaceGate;
   readonly race = new RaceRun();
   private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN };
-  private finishTold = false;
+  /** When the room had our time at the gate, and whether our place was told. */
+  private finishAt = Number.NaN;
+  private placeTold = false;
   readonly sea: Sea;
   private readonly camAhead = new THREE.Vector3();
   /** Colours and strengths of this frame's light. */
@@ -336,6 +341,8 @@ export class Game {
   private speedBlur = true;
   private readonly rTrail = new THREE.Vector3();
   private readonly rushPoint = new THREE.Vector3();
+  private readonly sunward = new THREE.Vector3();
+  private readonly lampAt = { x: 0, y: 0, z: 0 };
   /** Seconds since it broke, and where it (and that of every other crashed car) was hit (glass.ts, hitShift). */
   private windshieldAge = 0;
   private windshieldHit = 0;
@@ -450,6 +457,7 @@ export class Game {
     for (let i = 0; i < MAX_PLAYERS; i++) this.remoteViews.push(null);
     const trafficMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), 'traffic');
     this.trafficView = new TrafficRenderer(this.ctx.scene, trafficMaterial, TIERS.high.maxTraffic, shadows);
+    this.chunks.plantShadows.share(this.trafficView.shadows.uniforms);
     this.cabins = new CabinRenderer(this.ctx.scene);
     this.glows = new Glows(this.ctx.scene, LIGHTS_LAYER);
     this.roadLights = new RoadLights(this.glows);
@@ -594,14 +602,24 @@ export class Game {
   private newRace(race: Readonly<RaceChoice>): void {
     this.race.reset();
     this.gate.setRace(race.km);
-    this.finishTold = false;
+    this.finishAt = Number.NaN;
+    this.placeTold = false;
   }
 
   /** After a physics step of our own car in a room: through the gate, or a touch of the traffic in a strict race. */
   private raceStep(session: MultiplayerSession, race: Readonly<RaceChoice>, now: number): void {
-    const snap = this.sim.snapshot, at = this.race.step(race.km, this.sim.worldZ(), snap.runTime * 1000);
-    if (at === at && !this.crash.flow.crashed) session.reportFinish(at);
+    const snap = this.sim.snapshot;
     if (race.strict && snap.newHitCount > 0) this.race.touch(now);
+    const at = this.race.step(race.km, this.sim.worldZ(), snap.runTime * 1000);
+    if (!(at === at) || this.crash.flow.crashed) return;
+    if (this.race.touchDue(Number.POSITIVE_INFINITY)) this.touchedOut(session); // touched on the last metres
+    else session.reportFinish(at);
+  }
+
+  private touchedOut(session: MultiplayerSession): void {
+    session.reportTouch();
+    this.hud.tell('Out', 'You touched another car');
+    this.sound.play('over', 'ui');
   }
 
   /** Places, way left and time of the race on our timeline, for the display. */
@@ -611,7 +629,7 @@ export class Game {
     const all = this.race, shown = this.raceShown;
     all.begin();
     for (const p of room.players) {
-      if (p.role !== 'driver' || (p.finish === undefined && !hasCar(p))) continue;
+      if (p.finish === undefined && (p.role !== 'driver' || !hasCar(p))) continue; // (who is through the gate keeps the place, whatever they do now)
       const own = p.id === session.you && !viewing, r = session.remotes[p.id];
       all.add(p.id, own ? this.focusWorldZ : r.visible ? r.pose.pz : Number.NaN, p.finish, race.km);
     }
@@ -622,12 +640,19 @@ export class Game {
     shown.timeMs = viewing ? session.playbackMs : session.runMs();
     shown.endsInMs = session.raceEndsInMs();
     this.runHud.race(shown, this.units, now);
-    // The room has our time: that is the moment to say it.
+    // The room has our time: that is the moment to say it. The place a little later: who started further back has time
+    // credited, and may come in behind us and still be ahead.
     const mine = session.you >= 0 ? findPlayer(room, session.you)?.finish : undefined;
-    if (mine === undefined || this.finishTold) return;
-    this.finishTold = true;
-    this.hud.tell(all.placeOf(session.you) === 1 ? 'You win!' : `${ordinal(all.placeOf(session.you))} place`, `Through the gate in ${formatRaceTime(mine)}`);
-    this.sound.play('go', 'ui');
+    if (mine === undefined) return;
+    if (Number.isNaN(this.finishAt)) {
+      this.finishAt = now;
+      this.hud.tell('Finished', `Through the gate in ${formatRaceTime(mine)}`);
+      this.sound.play('go', 'ui');
+    } else if (!this.placeTold && now - this.finishAt > PLACE_AFTER_MS) {
+      this.placeTold = true;
+      const place = all.placeOf(session.you);
+      if (place > 0) this.hud.tell(place === 1 ? 'You win!' : `${ordinal(place)} place`, `${formatRaceTime(mine)} for ${race.km} km`);
+    }
   }
 
   private leaveSession(): void {
@@ -1077,7 +1102,7 @@ export class Game {
         if (ownCar) this.crash.afterStep(now, this.dctx, sim.snapshot.runTime * 1000);
         if (racing) this.raceStep(session!, session!.timelineRace, now);
       }
-      if (racing && this.race.touchDue(now) && !flow.crashed) { session!.reportTouch(); this.hud.tell('Out', 'You touched another car'); this.sound.play('over', 'ui'); }
+      if (racing && !flow.crashed && this.race.touchDue(now)) this.touchedOut(session!);
       if (plan.steps === 0) sim.maintain();
     }
     const shift = sim.takeShift();
@@ -1277,7 +1302,10 @@ export class Game {
     } else if (cockpitView) {
       this.drawReflection();
       // Mirror first (render target), then the world, then the interior in its own depth range.
+      const air = WORLD.kdAirLit.value;
+      WORLD.kdAirLit.value = 0; // (worked out for the way ahead)
       this.mirror.update(this.renderer, this.ctx.scene, this.seenPos, this.seenRot);
+      WORLD.kdAirLit.value = air;
       const inCar = viewing ? watched : session ? session.you : -1;
       this.cockpit.update(this.seenPos, this.seenRot, this.rig.camera, {
         steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph',
@@ -1348,7 +1376,8 @@ export class Game {
       e.step(f.car, this.focusSpeed, dt);
       f.engine = !wrecked; f.rpm = e.rpm; f.gas = e.gas; f.gear = 1;
       const q = this.rot, lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
-      f.slide = Math.min(1, Math.max(0, (Math.abs(this.vel.x * lx + this.vel.z * lz) - 1.6) / 4)); // as fillRemoteWheels
+      const locked = (session!.remotes[slot].pose.flags & CAR_FLAG.HANDBRAKE) !== 0; // the rear wheels stand, whichever way it goes
+      f.slide = Math.min(1, Math.max(0, ((locked ? this.focusSpeed : Math.abs(this.vel.x * lx + this.vel.z * lz)) - 1.6) / 4)); // as fillRemoteWheels
     }
     f.draft = viewing ? 0 : this.sim.car.draft; f.gust = Math.abs(this.shove);
     if (!quiet && !wrecked && !away) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), CAR_DIMENSIONS.trackHalf);
@@ -1433,6 +1462,7 @@ export class Game {
     const camZ = camera.position.z + this.originZ;
     applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
     if (this.benchmark) this.ctx.sun.shadow.autoUpdate = true; // measured with the shadows a day in the rain has
+    WORLD.kdFine.value = this.tier.name === 'low' ? 0 : 1;
     updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);
     this.landmarks.setLamps(l.lamps);
     this.gate.setLamps(l.lamps);
@@ -1444,11 +1474,22 @@ export class Game {
     followWithSun(this.ctx, this.pos, l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
+    this.aimSun(l);
     // The beam of the car the camera is with.
     const w = WORLD;
     w.kdHead.value = 5.5 * l.carLights * Math.max(l.lamps, 0.12);
     w.kdHeadDir.value.set(0, -0.045, 1).applyQuaternion(this.rot).normalize();
     w.kdHeadPos.value.set(0, 0.08, 2.1).applyQuaternion(this.rot).add(this.pos);
+    // Light in the air: the posts next ahead (behind, in a look back). Each comes in and goes out by degrees.
+    w.kdAirLit.value = w.kdFine.value > 0 && l.airLit > 0.02 ? 0.19 * l.airLit : 0;
+    if (w.kdAirLit.value > 0) {
+      const way = this.lookingBack ? -1 : 1, first = Math.ceil((camZ * way - 20 - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2;
+      for (let i = 0; i < LIT_POSTS; i++) {
+        const past = first + i * LAMP.spacing - camZ * way, z = camZ + way * past;
+        road.pointAt(z, 0, this.lampAt);
+        w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, 2 * Math.min(1, (past + 20) / 12, Math.max(0, ((LIT_POSTS - 1) * LAMP.spacing + 30 - past) / 50)));
+      }
+    }
     this.glows.begin();
     this.roadLights.level = l.carLights;
     this.roadLights.wet = c.wet;
@@ -1470,7 +1511,10 @@ export class Game {
 
   private drawReflection(): void {
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
+    const lit = WORLD.kdAirLit.value;
+    WORLD.kdAirLit.value = 0; // the air is in front of the camera, not in the puddles
     this.reflection.update(this.renderer, this.ctx.scene, camera, road.elevation(z), road.elevationSlope(z), this.conditions.wet);
+    WORLD.kdAirLit.value = lit;
   }
 
   /** Marks, mist and rain of this frame, after everything that makes some was drawn. */
@@ -1852,6 +1896,18 @@ export class Game {
     }
     rush.z += (length - rush.z) * (1 - Math.exp(-6 * dt));
     if (rush.z < 0.0005 || dt === 0 || this.rig.standing) rush.z = length;
+  }
+
+  /** Shafts of sunlight: where the sun stands in the picture. More of them where mist lies. */
+  private aimSun(l: Readonly<Light>): void {
+    const cam = this.rig.camera, sun = this.picture.sun, p = this.rushPoint;
+    sun.z = 0;
+    if (l.disc < 0.02) return;
+    cam.updateMatrixWorld();
+    if (cam.getWorldDirection(p).dot(this.sunward.set(l.dirX, l.dirY, l.dirZ)) < 0.2) return;
+    p.copy(cam.position).addScaledVector(this.sunward, 500).project(cam);
+    sun.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, 0);
+    sun.z = sunShown(sun.x, sun.y) * l.disc * (0.5 + 250 * l.mist);
   }
 
   /** Whether a traffic car (road level under its middle) stands between the camera behind our car and that car: 1, or 2 when the camera is inside it. */

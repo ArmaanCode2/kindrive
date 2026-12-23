@@ -20,7 +20,7 @@ export function racePicker(onPick: (race: RaceChoice) => void): RacePicker {
   }
   isolateKeys(select); // arrow keys and letters pick an entry, they do not steer
   label.append(el('span', 'field-label', 'Mode'), select);
-  const strictLabel = el('label', 'race-strict'), strict = el('input');
+  const strictLabel = el('label', 'race-strict'), strict = el('input', 'race-box');
   strict.type = 'checkbox';
   strict.dataset.act = 'race-strict';
   strictLabel.append(strict, el('span', '', 'Strict: touch another car and you are out'));

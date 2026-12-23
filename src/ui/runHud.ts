@@ -107,7 +107,7 @@ export class RunHud {
       before = row.li;
       this.text(row.place, String(i + 1));
       const apart = mine ? (p.share - mine.share) * r.length : 0;
-      this.text(row.gap, p.ms !== null ? formatRaceTime(p.ms) : p.id === r.me || !mine || mine.ms !== null ? '' : `${apart >= 0 ? '+' : '-'}${Math.round(Math.abs(apart))} m`);
+      this.text(row.gap, p.ms !== null ? formatRaceTime(p.ms) : p.id === r.me || !mine || mine.ms !== null ? '' : `${apart >= 0 ? '+' : '-'}${Math.abs(apart) < 1000 ? `${Math.round(Math.abs(apart))} m` : formatDistance(Math.abs(apart), units)}`);
     }
   }
 
