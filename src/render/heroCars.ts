@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { SEAT_HIP_POINTS } from '../game/body';
 import { HERO_CARS, HERO_SEAT, HERO_STEERING, HERO_WHEELS, type PackedPart } from './models/heroData';
 import type { HERO_FINE } from './models/heroFine';
+import { skin } from './skin';
 import { blurredRim, tyre, well } from './tyres';
 
 /** The physics body's origin above the road (simulation.ts BODY_ORIGIN_HEIGHT; not imported: that would pull physics into every picture test). */
@@ -321,7 +322,14 @@ export function heroWreck(id: HeroId): THREE.BufferGeometry {
   });
 }
 
-export interface HeroLamps { headX: number; headY: number; headZ: number; tailX: number; tailY: number; tailZ: number }
+export interface HeroLamps {
+  headX: number; headY: number; headZ: number; tailX: number; tailY: number; tailZ: number;
+  /** Where the indicators are: this much further out than the lamps, and how far ahead and behind there (left out: as far as the lamps). */
+  headSideZ?: number; tailSideZ?: number;
+  /** The brake light in the middle. */
+  thirdZ?: number;
+}
+export const INDICATOR_OUT = { head: 0.12, tail: 0.08 } as const;
 /** Where the lines of light in a tail lamp are, seen from behind: the box round those of the left lamp. */
 function tailBox(id: HeroId): { lo: number[]; hi: number[] } {
   return once(`tail ${id}`, () => {
@@ -332,5 +340,17 @@ function tailBox(id: HeroId): { lo: number[]; hi: number[] } {
 }
 export function heroLamps(id: HeroId, size?: { length: number; width: number; height: number }): HeroLamps {
   const head = HERO_CARS[id].lamps.head, tail = tailBox(id), kx = size ? size.width / 1.8 : 1, ky = size ? size.height : 1, kz = size ? size.length / 4.4 : 1, mid = (b: { lo: number[]; hi: number[] }, k: number) => (b.lo[k] + b.hi[k]) / 2;
-  return { headX: Math.max(0.52, mid(head, 0)) * kx, headY: mid(head, 1) * ky, headZ: head.hi[2] * kz, tailX: Math.max(0.55, tail.hi[0] - 0.08) * kx, tailY: mid(tail, 1) * ky, tailZ: tail.lo[2] * kz };
+  const headX = Math.max(0.52, mid(head, 0)), headY = mid(head, 1), tailX = Math.max(0.55, tail.hi[0] - 0.08), tailY = mid(tail, 1);
+  const z = once(`lamps ${id}`, () => {
+    // On the bodywork. Some lamps lie in a hollow of it: there on the line across the hollow.
+    const r = unpack(packed(id, 'body', 1)), on = (dir: number, x: number, y: number): number => {
+      const [at, below, above] = skin(r.p, r.t, dir, [[x, y], [x, y - 0.04], [x, y + 0.04]]).map((v) => v * dir);
+      return dir * Math.max(at, (below + above) / 2);
+    };
+    return [on(1, headX, headY), on(1, headX + INDICATOR_OUT.head, headY), on(-1, tailX, tailY), on(-1, tailX + INDICATOR_OUT.tail, tailY), on(-1, 0.05, tailY)];
+  });
+  return {
+    headX: headX * kx, headY: headY * ky, headZ: z[0] * kz, tailX: tailX * kx, tailY: tailY * ky, tailZ: z[2] * kz,
+    headSideZ: z[1] * kz, tailSideZ: z[3] * kz, thirdZ: z[4] * kz,
+  };
 }

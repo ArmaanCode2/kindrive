@@ -1,7 +1,11 @@
 // The wreck other players see against the real one: the crash report carries how the car moved on after the
 // impact, and the ghost model coasts from there with friction fitted to the simulated wrecks.
 import { beforeAll, describe, expect, it } from 'vitest';
+import { newWorldPose } from '../src/game/crashPorts';
 import { Simulation } from '../src/game/simulation';
+import { WreckNotes } from '../src/game/wreckNotes';
+import { GhostWrecks, type WreckModel } from '../src/game/wrecks';
+import { MAX_WRECK_NOTES, type BodyState } from '../src/net/protocol';
 import { initPhysics } from '../src/physics/physics';
 import { crashWreckStart, ghostWreckPose, newBodyState } from '../src/render/ghostWreck';
 
@@ -12,7 +16,7 @@ beforeAll(async () => {
 const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
-const errors: number[] = [], before: number[] = [];
+const errors: number[] = [], before: number[] = [], told: number[] = [], notes: number[] = [];
 
 /** Crashes on one road: how far the drawn wreck is from the real one after six seconds, into `errors`; from the impact alone, into `before`. */
 function crashOn(road: number, crashes: number): void {
@@ -31,7 +35,21 @@ function crashOn(road: number, crashes: number): void {
     const v = sim.car.body.linvel();
     expect(Math.hypot(crash.after.vx - v.x, crash.after.vz - v.z)).toBeLessThan(0.01);
     const report = { ...crash, after: { ...crash.after } };
-    for (let i = 0; i < 60 * 6; i++) sim.step(idle);
+    // What the others see with the notes this page sends them, half a second under way: looked at ten times a second.
+    const others = new GhostWrecks(), follow = new WreckNotes(), wait: { at: number; ms: number; state: BodyState }[] = [], seen = newWorldPose(), start = newBodyState(), t0 = sim.snapshot.runTime * 1000;
+    const model: WreckModel = (from, t, rest, to, kind) => ghostWreckPose(from, t, (z) => sim.road.elevation(z), to, rest, (z) => sim.road.lateral(z), kind);
+    others.startPlayer(0, report, t0, t0, null, report.after); follow.follow(-1, -1, t0, crashWreckStart(report, start, report.after));
+    let sent = 0;
+    for (let i = 1; i <= 60 * 6; i++) {
+      sim.step(idle);
+      const now = sim.snapshot.runTime * 1000;
+      follow.look(now, sim, model, (_id, ms, state) => { sent++; wait.push({ at: now + 150, ms, state: { ...state } }); return true; });
+      while (wait.length > 0 && wait[0].at <= now) { const w = wait.shift()!; others.correctPlayer(0, w.state, w.ms, now, now, model); }
+      if (i % 6 !== 0) continue;
+      others.playerPose(0, now, now, model, seen);
+      told.push(Math.hypot(seen.px - sim.snapshot.carCurr.x, seen.pz - sim.worldZ()));
+    }
+    notes.push(sent);
     const real = { x: sim.snapshot.carCurr.x, z: sim.worldZ() };
     const err = (after: typeof report.after | null): number => {
       ghostWreckPose(crashWreckStart(report, newBodyState(), after), 6, null, out, undefined, (z) => sim.road.lateral(z));
@@ -53,7 +71,15 @@ describe('a crashed car on the other screens', () => {
   it('ends near the real wreck, crash after crash (it used to stop dead or roll back)', () => {
     console.log(`wreck error, ${errors.length} crashes: median ${median(errors).toFixed(1)} m, max ${Math.max(...errors).toFixed(1)} m; `
       + `estimated from the impact only: ${median(before).toFixed(1)} m, max ${Math.max(...before).toFixed(1)} m`);
-    expect(median(errors)).toBeLessThan(12);
+    expect(median(errors)).toBeLessThan(8);
     expect(median(errors)).toBeLessThan(median(before));
+  });
+
+  it('and with what its page tells the others it is drawn within a metre of it nearly all the time, for a few messages', () => {
+    const sorted = [...told].sort((a, b) => a - b), p95 = sorted[Math.floor(sorted.length * 0.95)];
+    console.log(`with notes: median ${median(told).toFixed(2)} m, 95 % ${p95.toFixed(2)} m, worst ${sorted.at(-1)!.toFixed(2)} m; ${median(notes)} messages for a crash, at most ${Math.max(...notes)}`);
+    expect(median(told)).toBeLessThan(0.6);
+    expect(p95).toBeLessThan(2);
+    expect(Math.max(...notes)).toBeLessThanOrEqual(MAX_WRECK_NOTES);
   });
 });

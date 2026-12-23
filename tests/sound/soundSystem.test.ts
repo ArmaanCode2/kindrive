@@ -8,7 +8,7 @@ import type { SoundJob, SoundMade } from '../../src/sound/worker';
 const made = { nodes: 0 };
 class FakeNode { to = new Set<FakeNode>(); constructor() { made.nodes++; } connect(n: FakeNode) { this.to.add(n); return n; } disconnect() { this.to.clear(); } }
 class FakeParam { value = 0; how = ''; setTargetAtTime(v: number) { this.value = v; this.how = 'glide'; } setValueAtTime(v: number) { this.value = v; this.how = 'jump'; } cancelScheduledValues() {} }
-class FakeSource extends FakeNode { buffer: { duration: number } | null = null; loop = false; playbackRate = new FakeParam(); onended: (() => void) | null = null; started = 0; start() { void this.buffer!.duration; this.started++; } stop() {} }
+class FakeSource extends FakeNode { buffer: { duration: number } | null = null; loop = false; playbackRate = new FakeParam(); onended: (() => void) | null = null; started = 0; stopped: number | undefined; start() { void this.buffer!.duration; this.started++; } stop() { this.stopped = 1; } }
 class FakeContext {
   state = 'running'; currentTime = 1; destination = new FakeNode(); sources: FakeSource[] = [];
   resume = async () => { this.state = 'running'; }; suspend = async () => { this.state = 'suspended'; };
@@ -84,6 +84,23 @@ describe('SoundSystem', () => {
     heard(1); ctx.currentTime += 0.06; expect(heard(1)).toBeGreaterThan(0.1);
     for (let i = 0; i < 9; i++) { expect(heard(2)).toBe(0); ctx.currentTime += 0.005; }
     ctx.currentTime += 0.01; expect(heard(2)).toBeGreaterThan(0.1);
+  });
+
+  it('crackles when the gas is let go at high revs: most in the sports car, none at low revs, over when the gas is back', () => {
+    const burst = (car: 'sports' | 'hatchback' | 'sedan', rpm: number, back = false): FakeSource[] => {
+      const s = start(); s.wantEngine(car); // (its loops need not be there for the cracks)
+      const step = (gas: number) => { drive(s); Object.assign(s.frame, { car, gas, rpm, gear: 3 }); s.update(1 / 60); };
+      for (let i = 0; i < 30; i++) step(1);
+      const before = ctx.sources.length; step(0); const cracks = ctx.sources.slice(before).filter((q) => !q.loop);
+      if (back) { ctx.currentTime += 0.2; step(1); }
+      return cracks;
+    };
+    const most = [0, 1, 2, 3, 4].map(() => burst('sports', 7000).length), some = [0, 1, 2, 3, 4].map(() => burst('hatchback', 6000).length), few = [0, 1, 2, 3, 4].map(() => burst('sedan', 5500).length);
+    const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+    expect(Math.min(...most)).toBeGreaterThanOrEqual(8); expect(sum(most)).toBeGreaterThan(sum(some)); expect(sum(some)).toBeGreaterThan(sum(few)); expect(sum(few)).toBeGreaterThan(0);
+    expect(burst('sports', 2000)).toHaveLength(0);
+    const cut = burst('sports', 7000, true), stopped = cut.filter((q) => q.stopped !== undefined);
+    expect(stopped.length).toBeGreaterThan(0); expect(stopped.length).toBeLessThan(cut.length);
   });
 
   it('a voice that takes another car has its pitch and side at once, and glides only from then on', () => {

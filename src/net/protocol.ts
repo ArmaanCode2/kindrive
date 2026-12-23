@@ -11,8 +11,9 @@ import type { SkyChoice } from '../world/conditions';
  * 6: Phase 7 (weather and time of day of the room and its runs; which car every player drives).
  * 7: another road (bends, three lanes a side), another start grid, traffic that changes lanes.
  * 8: Phase 8 (several positions and a head in one message to the room, `deaf`, DAY_FULL, `thrift`).
+ * 9: `wreck` (how a crashed car or a hit traffic car really moves on).
  */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -246,6 +247,11 @@ export type ClientMessage =
    */
   | { t: 'claim'; id: number; runMs: number; state: BodyState }
   /**
+   * How a wreck the sender simulates really moves on: traffic car `id` it claimed, or its own crashed car (-1). At most
+   * MAX_WRECK_NOTES for each, within WRECK_NOTES_FOR_MS of the crash; also after the run has ended with that crash.
+   */
+  | { t: 'wreck'; id: number; runMs: number; state: BodyState }
+  /**
    * P5: an introduction (WebRTC signalling) for the page with link id `link` in slot `to`. The room passes it on
    * as `signal` with the sender's slot and link id, if that page is still the one connected there. It must be
    * written with `t` first (SIGNAL_PREFIX): the room gives these messages their own size and rate limits.
@@ -357,6 +363,8 @@ export type ServerMessage =
       occupants: number[]; seats: number[] }
   /** P4: traffic car `id` was claimed by player `by` (the first claim for it this run). */
   | { t: 'event'; kind: 'claim'; id: number; by: number; at: number; runMs: number; state: BodyState }
+  /** Traffic car `id`, or (-1) the crashed car of player `by`, is here and moves like this at `runMs`. */
+  | { t: 'event'; kind: 'wreck'; id: number; by: number; at: number; runMs: number; state: BodyState }
   /** P5: an introduction from the page with link id `link` in slot `from` (both written by the room). */
   | { t: 'signal'; from: number; link: number; d: SignalData };
 
@@ -439,6 +447,9 @@ export const MAX_BINARY_PER_SECOND = 40;
 export const RUN_START_Z = 20;
 /** A traffic id is an unsigned 32-bit integer from the schedule. */
 export const MAX_TRAFFIC_ID = 0xffffffff;
+/** At most so many `wreck` messages about one wreck, and only for so long after its crash or claim. */
+export const MAX_WRECK_NOTES = 12;
+export const WRECK_NOTES_FOR_MS = 15_000;
 /** The room keeps at most this many claims per run (later ones are ignored). */
 export const MAX_CLAIMS_PER_RUN = 256;
 /** Crash detection is off this long after run time 0 (spawn settling, countdown bumps). */

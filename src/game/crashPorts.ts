@@ -55,6 +55,10 @@ export interface CrashSim {
   applyClaim(id: number): void;
   /** Traffic car `id` has left this simulation's schedule (we hit it, or its claim was applied). */
   isOffSchedule(id: number): boolean;
+  /** Where traffic car `id` we hit, or (-1) our own car, is now, in world coordinates; false: not in this simulation (any more). */
+  wreckPose(id: number, out: BodyState): boolean;
+  /** And how it moves: velocity and spin into `out`. */
+  wreckMotion(id: number, out: BodyState): void;
 }
 
 /** The real simulation behind CrashSim. */
@@ -77,6 +81,8 @@ export class SimulationCrashApi implements CrashSim {
   stepRagdolls(): void { this.sim.stepRagdolls(); }
   applyClaim(id: number): void { this.sim.applyClaim(id); }
   isOffSchedule(id: number): boolean { return this.sim.snapshot.removedIds.has(id); }
+  wreckPose(id: number, out: BodyState): boolean { return this.sim.wreckPose(id, out); }
+  wreckMotion(id: number, out: BodyState): void { this.sim.wreckMotion(id, out); }
 }
 
 /** A pose in world coordinates (z includes the floating origin). */

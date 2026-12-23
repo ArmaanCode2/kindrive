@@ -85,7 +85,7 @@ export function playerCar(id: CarId, wanted = 1): PlayerCarMesh {
   if (!c) {
     const lamps = heroLamps(id);
     const hero = heroBody(id, level);
-    c = { ...hero, lamps, stand: heroStand(id, hero.body, PLAYER_SIZE.length, PLAYER_SIZE.width), length: PLAYER_SIZE.length, width: PLAYER_SIZE.width, thirdLight: { y: lamps.tailY, z: lamps.tailZ }, whole: heroWreck(id) };
+    c = { ...hero, lamps, stand: heroStand(id, hero.body, PLAYER_SIZE.length, PLAYER_SIZE.width), length: PLAYER_SIZE.length, width: PLAYER_SIZE.width, thirdLight: { y: lamps.tailY, z: lamps.thirdZ ?? lamps.tailZ }, whole: heroWreck(id) };
     levels[level] = c;
   }
   return c;

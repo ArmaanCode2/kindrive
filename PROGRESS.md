@@ -4,7 +4,8 @@
 **Now (asked 2026-12-23): four new phases, one after the other, without waiting in between.** Plan: `temp/plan-next-phases.md`. All four are approved for building; pushing and going live are not (one yes per deploy). At most 2 helpers at a time, several cloud machines are fine. Gemini only when asked. Defaults taken: Race has a strict switch; phases 1 and 2 may go live separately, each after a yes.
 | Phase | State |
 |---|---|
-| 1 Repair round | started |
+| 1 Repair round | lamps on the bodywork of every car (`skin.ts`), friends' rear wheels under the handbrake, wrecks drawn where they really are (`wreckNotes.ts`, message `wreck`, protocol 9), a friend's car moves at most 0.7 m off its own motion in a frame: built. Wind and crackle (the owner's notes 2026-12-23): being built. The "slow test" was a false alarm: its limit is 180 s |
+| 1B Driving feel | next: the owner says good, but it can be better |
 | 2 Race mode | - |
 | 3 More kinds of road | - |
 | 4 Cars bump into each other | -; a trial first, stops and asks when it feels bad |

@@ -16,14 +16,18 @@ import { MAX_PLAYERS, PASSENGER_SEATS, RUN_START_Z, type BodyMotion, type BodySt
 import { CrashFlow, type CrashFlowEvent } from './crashFlow';
 import { newWorldPose, type CrashSim, type SimCrash, type WorldPose } from './crashPorts';
 import { ejectSeed } from './eject';
-import { ClaimSender, type ClaimEventRecord, type CrashEventRecord, type TimelineQueue } from './runEvents';
-import { GhostWrecks, scheduledCarLook } from './wrecks';
+import { ClaimSender, newBodyState, type ClaimEventRecord, type CrashEventRecord, type TimelineQueue } from './runEvents';
+import { crashWreckStart } from '../render/ghostWreck';
+import { WreckNotes } from './wreckNotes';
+import { GhostWrecks, scheduledCarLook, type WreckModel } from './wrecks';
 
 /** The room side (the session); null in solo. */
 export interface CrashNet {
   reportCrash(runMs: number, state: CrashReport, after: BodyMotion): void;
   /** False when the connection can't take it now (the claim stays pending); true once handled. */
   sendClaim(id: number, runMs: number, state: BodyState): boolean;
+  /** How a wreck we simulate moves on (-1: our own car). False when it can't go out now. */
+  sendWreck(id: number, runMs: number, state: BodyState): boolean;
 }
 
 /** What the player sees and hears (game.ts: E's shake, windshield and glass, the impact sound, ragdoll colours). */
@@ -57,7 +61,9 @@ export interface DirectorContext {
   ownOccupants: number[];
   net: CrashNet | null;
   /** The session's queues; null in solo. */
-  events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord>; undone: number[] } | null;
+  events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord>; wrecks: TimelineQueue<ClaimEventRecord>; undone: number[] } | null;
+  /** The formula wrecks are drawn with, along this run's road. */
+  wreckModel: WreckModel;
   /** Where we last drew player car `slot` (world coordinates); false if it was not drawn. */
   lastDrawnPose(slot: number, out: WorldPose): boolean;
 }
@@ -72,6 +78,8 @@ export class CrashDirector {
   /** Solo: distance from the start at the crash, metres (NaN before one). */
   soloDistance = Number.NaN;
   private readonly claims = new ClaimSender();
+  private readonly notes = new WreckNotes();
+  private readonly start = newBodyState();
   private followed = -1;
   private readonly from = newWorldPose();
   private readonly seats: number[] = [];
@@ -87,8 +95,16 @@ export class CrashDirector {
   // Bound once: the queue handlers and the claim sender's callback (no closures per frame).
   private ctx: DirectorContext | null = null;
   private now = 0;
+  private timeline = Number.NaN;
   private readonly onCrash = (rec: CrashEventRecord): void => this.remoteCrash(rec);
   private readonly onClaim = (rec: ClaimEventRecord): void => this.remoteClaim(rec);
+  private readonly onWreck = (rec: ClaimEventRecord): void => {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (rec.id < 0) this.wrecks.correctPlayer(rec.by, rec.state, rec.runMs, this.timeline, this.now, ctx.wreckModel);
+    else this.wrecks.correctTraffic(rec.id, rec.state, rec.runMs, this.timeline, this.now, ctx.wreckModel);
+  };
+  private readonly sendWreck = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendWreck(id, runMs, state) ?? false;
   private readonly sendClaim = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendClaim(id, runMs, state) ?? false;
 
   constructor(private readonly sim: CrashSim, private readonly feedback: CrashFeedback) {}
@@ -105,7 +121,7 @@ export class CrashDirector {
       const n = sim.newHitCount();
       for (let i = 0; i < n; i++) {
         const hit = sim.newHit(i);
-        this.claims.queue(hit.id, stepRunMs, hit.state);
+        if (this.claims.queue(hit.id, stepRunMs, hit.state) && scheduledCarLook(ctx.runSeed, hit.id, stepRunMs / 1000, this.look)) this.notes.follow(hit.id, this.look.model, stepRunMs, hit.state);
       }
       // On the crash step every waiting claim goes out first, window or not: the room takes no claims
       // from a car that crashed.
@@ -117,6 +133,7 @@ export class CrashDirector {
     } else if (dv > 0) {
       this.feedback.hardHit(dv);
     }
+    if (ctx.net && this.notes.following > 0) this.notes.look(stepRunMs, sim, ctx.wreckModel, this.sendWreck);
   }
 
   /**
@@ -126,12 +143,14 @@ export class CrashDirector {
   frame(nowMs: number, timelineMs: number, ctx: DirectorContext): CrashFlowEvent {
     this.ctx = ctx;
     this.now = nowMs;
+    this.timeline = timelineMs;
     const ev = ctx.events;
     if (ev) {
       for (let i = 0; i < ev.undone.length; i++) this.takeBack(ev.undone[i]);
       ev.undone.length = 0;
       ev.crashes.drain(timelineMs, this.onCrash);
       ev.claims.drain(timelineMs, this.onClaim);
+      ev.wrecks.drain(timelineMs, this.onWreck);
     }
     if (ctx.net) this.claims.flush(nowMs, this.sendClaim);
     if (this.ownersPending > 0) this.resolveOwners();
@@ -151,6 +170,7 @@ export class CrashDirector {
     this.flow.reset();
     this.wrecks.reset();
     this.claims.reset();
+    this.notes.reset();
     this.soloDistance = Number.NaN;
     this.followed = -1;
     this.sim.setFollowedRagdoll(-1);
@@ -178,7 +198,10 @@ export class CrashDirector {
     this.flow.start(ctx.solo ? 'solo' : 'drive', nowMs, 0, ids, runMs, ctx.you);
     if (ctx.solo) this.soloDistance = Math.max(0, crash.pz - RUN_START_Z);
     this.claims.dropPending(); // the room takes no claims from a car that is out
-    ctx.net?.reportCrash(runMs, crash, crash.after);
+    if (ctx.net) {
+      ctx.net.reportCrash(runMs, crash, crash.after);
+      this.notes.follow(-1, -1, runMs, crashWreckStart(crash, this.start, crash.after));
+    }
     this.feedback.ownCrash(crash, seed);
   }
 

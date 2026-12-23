@@ -19,7 +19,7 @@
 import { conditionsAt, FINE_DAY, newConditions, wetGrip, type SkyChoice } from '../world/conditions';
 import { hashInts } from '../core/prng';
 import { smoothSteer } from '../input/steering';
-import { CRASH_DETECT_GRACE_MS, RESUME_GHOST_MS, RUN_START_Z, spawnSlot, type CrashReport } from '../net/protocol';
+import { CRASH_DETECT_GRACE_MS, RESUME_GHOST_MS, RUN_START_Z, spawnSlot, type BodyState, type CrashReport } from '../net/protocol';
 import { PHYSICS_DT, PhysicsWorld, type RAPIER } from '../physics/physics';
 import { RagdollPool } from '../physics/ragdoll';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
@@ -149,6 +149,23 @@ export class Simulation {
   }
 
   /** Car's world z (physics z plus the floating origin its body is placed at). */
+  /** Traffic car `id` that was hit, or (-1) our own car, in world coordinates; false: it is not here. */
+  wreckPose(id: number, out: BodyState): boolean {
+    const e = id < 0 ? null : this.traffic.entries.get(id), p = id < 0 ? this.snapshot.carCurr : e && e.mode === 'hit' ? e.curr : null;
+    if (!p) return false;
+    out.px = p.x; out.py = p.y; out.pz = p.z + this.physics.originZ;
+    out.qx = p.qx; out.qy = p.qy; out.qz = p.qz; out.qw = p.qw;
+    return true;
+  }
+
+  wreckMotion(id: number, out: BodyState): void {
+    const body = id < 0 ? this.car.body : this.traffic.entries.get(id)?.body;
+    if (!body) return;
+    const v = body.linvel(), w = body.angvel();
+    out.vx = v.x; out.vy = v.y; out.vz = v.z;
+    out.wx = w.x; out.wy = w.y; out.wz = w.z;
+  }
+
   worldZ(): number {
     return this.car.currPos.z + this.bodiesOriginZ;
   }

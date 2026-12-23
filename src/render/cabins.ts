@@ -11,6 +11,7 @@ import { AvatarInstances } from './avatar';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { playerCar } from './carModel';
 import { GLASS_OPACITY } from './glass';
+import { skin } from './skin';
 import { patchSurface } from './worldShading';
 
 const GLASS_TINT = 0xffffff; // (the glass has its own dark colour, heroCars.ts)
@@ -26,27 +27,11 @@ export function hazardLit(nowMs: number): boolean {
 /** Hazard lights, metres: width, height, depth. */
 export const HAZARD = { wide: 0.2, high: 0.09, deep: 0.05 } as const;
 
-/** How far a car's bodywork reaches along z, to the front (`dir` 1) or the back (-1), at these places (x, y of the model). */
-function skin(body: THREE.BufferGeometry, dir: number, at: readonly (readonly [number, number])[]): number[] {
-  const p = body.getAttribute('position'), index = body.index, n = index ? index.count : p.count, found = at.map(() => -Infinity);
-  for (let i = 0; i < n; i += 3) {
-    const a = index ? index.getX(i) : i, b = index ? index.getX(i + 1) : i + 1, c = index ? index.getX(i + 2) : i + 2;
-    if (p.getZ(a) * dir < 1) continue; // the ends of the car only
-    const cx = p.getX(c), cy = p.getY(c), ax = p.getX(a) - cx, ay = p.getY(a) - cy, bx = p.getX(b) - cx, by = p.getY(b) - cy, area = ax * by - bx * ay;
-    if (Math.abs(area) < 1e-9) continue;
-    for (let k = 0; k < at.length; k++) {
-      const x = at[k][0] - cx, y = at[k][1] - cy, u = (x * by - bx * y) / area, v = (ax * y - x * ay) / area;
-      if (u >= 0 && v >= 0 && u + v <= 1) found[k] = Math.max(found[k], (u * p.getZ(a) + v * p.getZ(b) + (1 - u - v) * p.getZ(c)) * dir);
-    }
-  }
-  return found.map((z) => z * dir);
-}
-
 /** Corner lights, car-local (body origin), lying on the bodywork as it curves: front left, front right, rear left, rear right. */
 export function hazardCorners(car: CarId): THREE.Matrix4[] {
   const { lamps: l, body } = playerCar(car), out: THREE.Matrix4[] = [];
   for (const [dir, x, y] of [[1, Math.min(0.74, l.headX + 0.1), l.headY - 0.09], [-1, Math.min(0.66, l.tailX - 0.04), l.tailY - 0.09]]) {
-    const w = HAZARD.wide / 2, h = HAZARD.high / 2, [inner, outer, below, above] = skin(body, dir, [[x - w, y], [x + w, y], [x, y - h], [x, y + h]]);
+    const w = HAZARD.wide / 2, h = HAZARD.high / 2, [inner, outer, below, above] = skin(body.getAttribute('position').array, body.index?.array ?? null, dir, [[x - w, y], [x + w, y], [x, y - h], [x, y + h]]);
     const tilt = Math.min(1, Math.max(-1, (above - below) / HAZARD.high)), z = dir * Math.max(dir * (inner + outer) / 2, dir * (below + above) / 2);
     for (const side of [1, -1]) {
       const across = new THREE.Vector3(HAZARD.wide, 0, side * (outer - inner)).normalize(), ahead = across.clone().cross(new THREE.Vector3(0, 1, tilt)).normalize();

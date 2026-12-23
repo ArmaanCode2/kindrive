@@ -45,9 +45,10 @@ export const SNAP_AFTER_SILENCE_MS = 2000;
 /**
  * Hard cap per sample() call, whatever the frame interval: the drawn position never ends up further
  * than this from (previous drawn position + reported velocity x dt). Any correction beyond it stays in
- * the offset and is applied over the next frames (delayed, never lost). Snaps are exempt.
+ * the offset and is applied over the next frames (delayed, never lost). Snaps are exempt. (The session's clock
+ * may move by a few milliseconds in a frame as well, at 40 m/s another 0.25 m: together under a metre.)
  */
-export const MAX_FRAME_DEVIATION_M = 0.9;
+export const MAX_FRAME_DEVIATION_M = 0.7;
 /** This many consecutive samples with older ticks mean the sender's tick counter restarted. */
 export const TICK_RESTART_STREAK = 5;
 /** A gap between sample() calls longer than this drops the offset (a new run, or a stopped loop). */

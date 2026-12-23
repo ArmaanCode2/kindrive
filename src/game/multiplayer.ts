@@ -49,7 +49,7 @@ import {
 import { acceptSample, fillCarState, SendSchedule } from './carState';
 import { ejectSeed } from './eject';
 import { smoothAngle, type HeadAngles } from './look';
-import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, type CrashEventRecord } from './runEvents';
+import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, WRECK_EVENTS, type CrashEventRecord } from './runEvents';
 import type { SimSnapshot } from './snapshot';
 import { driverIds, SpectatorTarget } from './spectate';
 import { EventQueue, eventRunMs } from './timeline';
@@ -274,6 +274,8 @@ export class MultiplayerSession {
   readonly crashes = new TimelineQueue(CRASH_QUEUE, newCrashEvent);
   /** Other players' claims of this run waiting for this client's timeline (the game drains them). */
   readonly claims = new TimelineQueue(MAX_CLAIMS_PER_RUN, newClaimEvent);
+  /** How wrecks of this run really move on, waiting the same way. */
+  readonly wrecks = new TimelineQueue(WRECK_EVENTS, newClaimEvent);
   /**
    * Set by the game while you watch your own ragdoll right after your crash: the room already has you out
    * (spectating), but you keep seeing the present like a driver until you pick a seat or close the menu.
@@ -665,6 +667,15 @@ export class MultiplayerSession {
     return true;
   }
 
+  /** How a wreck we simulate moves on (-1: our own car), also after the run has ended with it. False while the connection is down. */
+  sendWreck(id: number, runMs: number, state: BodyState): boolean {
+    const conn = this.conn;
+    if (!conn || conn.state !== 'open') return false;
+    if (this.state.failure || !isBodyState(state)) return true;
+    conn.sendControl({ t: 'wreck', id, runMs: Math.max(0, Math.round(runMs)), state: pickBodyState(state) });
+    return true;
+  }
+
   /**
    * Our crash out again, while the room shows us with a car in its run. Without the room too: the connection tells the
    * friends it still reaches directly, and the room as soon as it is back.
@@ -1023,6 +1034,11 @@ export class MultiplayerSession {
         this.claimSeen.add(msg.id);
         return;
       }
+      case 'wreck': {
+        const rec = this.wrecks.push(msg.runMs);
+        if (rec) copyClaimEvent(msg, rec);
+        return;
+      }
     }
   }
 
@@ -1228,6 +1244,7 @@ export class MultiplayerSession {
     this.events.clear();
     this.crashes.clear();
     this.claims.clear();
+    this.wrecks.clear();
     this.claimSeen.clear();
     this.provisional.fill(null);
     this.undone.length = 0;

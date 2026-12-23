@@ -292,6 +292,9 @@ export class FakeHub {
       case 'claim':
         if (!this.p4) return c.deliver({ t: 'error', code: 'BAD_MESSAGE', message: 'Bad message.' });
         return this.claim(p, msg);
+      case 'wreck':
+        this.toAll({ t: 'event', kind: 'wreck', id: msg.id, by: p.id, at: this.time, runMs: msg.runMs, state: pickBodyState(msg.state) });
+        return;
       case 'horn': {
         if (this.p2Only || this.phase !== 'running') return;
         const car = inCar(p) ? p.id : p.status === 'riding' && p.seat ? p.seat.car : -1;

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { playerWheel, wheelPlace } from '../../src/render/carModel';
-import { PlayerCarView } from '../../src/render/playerCarView';
+import { fillRemoteWheels, PlayerCarView } from '../../src/render/playerCarView';
 import { applyLight, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { newConditions } from '../../src/world/conditions';
@@ -45,6 +45,16 @@ describe('PlayerCarView', () => {
     expect(drive(1, 0)).toBe(sharp);
     expect(drive(0, 1)).toBe(sharp);
     expect(drive(1, 1)).toBe(blur);
+  });
+
+  it('a friend\'s rear wheels stand still and slide under the handbrake, straight on too; the front ones roll', () => {
+    const w = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0 }));
+    fillRemoteWheels(w, 0, 20, 1 / 60, 0, true);
+    expect(w.map((x) => x.spin > 0)).toEqual([true, true, false, false]);
+    expect(w.map((x) => x.slide)).toEqual([0, 0, 1, 1]);
+    fillRemoteWheels(w, 0, 20, 1 / 60);
+    expect(w.map((x) => x.spin > 0)).toEqual([true, true, true, true]);
+    expect(w[2].slide).toBe(0);
   });
 
   it('with the camera in its seat it is there for the shadow map only, and comes back as it was', () => {

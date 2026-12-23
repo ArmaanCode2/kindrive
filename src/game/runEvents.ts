@@ -94,6 +94,9 @@ export function copyClaimEvent(msg: { id: number; by: number; at: number; runMs:
   copyBodyState(msg.state, out.state);
 }
 
+/** What is known to be waiting of these: a few for each crash, and they are taken at once (a viewer's a few seconds later). */
+export const WRECK_EVENTS = 96;
+
 /** Records waiting for the timeline, earliest first. */
 export class TimelineQueue<T extends Timed> {
   private readonly items: T[] = [];

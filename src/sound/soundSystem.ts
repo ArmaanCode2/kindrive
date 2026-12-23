@@ -70,6 +70,10 @@ export function assignVoices(cars: readonly HeardCar[], ids: Int32Array, order: 
   }
 }
 
+/** Cracks in the exhaust when the gas is let go: from this share of the red line on, how many, how loud. */
+const CRACKLE: Record<CarId, { from: number; least: number; most: number; loud: number }> = {
+  sports: { from: 0.4, least: 5, most: 13, loud: 0.55 }, hatchback: { from: 0.45, least: 3, most: 8, loud: 0.4 }, sedan: { from: 0.55, least: 1, most: 4, loud: 0.26 },
+};
 /** A voice that changes to another car first goes quiet for this long, s: cut at full volume it would click. */
 const CUT = 0.05;
 
@@ -224,6 +228,8 @@ export class SoundSystem {
   private readonly asked = new Set<CarId>();
   private volumes: Volumes = { master: 1, engine: 0.8, effects: 0.8, ui: 0.6 };
   private lastGear = 1; private lastGas = 0; private airTime = 0; private lit = false; private flashed = Number.NaN; private pops = 0; private lastSeat = -1;
+  private readonly cracks: { s: AudioBufferSourceNode; at: number }[] = [];
+  private readonly friendGas = new Float32Array(NEAR_FRIENDS); private readonly friendPops = new Float32Array(NEAR_FRIENDS);
   private readonly trafficIds = new Int32Array(NEAR_TRAFFIC).fill(-1); private readonly trafficOrder = new Int8Array(NEAR_TRAFFIC);
   private readonly friendIds = new Int32Array(NEAR_FRIENDS).fill(-1); private readonly friendOrder = new Int8Array(NEAR_FRIENDS);
 
@@ -321,14 +327,25 @@ export class SoundSystem {
     if (this.broken || !Number.isFinite(gain + side + after + rate)) return;
     try { this.once(name, bus, gain, side, after, rate); } catch { this.giveUp(); }
   }
-  private once(name: SoundName, bus: Bus, gain: number, side: number, after: number, rate: number): void {
+  /** A crack in our own exhaust in `after` seconds, taken back when the gas comes on again before that. */
+  private crack(name: SoundName, gain: number, after: number, rate: number): void {
+    const s = this.once(name, 'engine', gain, 0, after, rate);
+    if (s) this.cracks.push({ s, at: this.ctx!.currentTime + after });
+  }
+  private hushCracks(): void {
+    const now = this.ctx?.currentTime ?? 0;
+    for (const c of this.cracks) if (c.at > now) c.s.stop();
+    this.cracks.length = 0;
+  }
+  private once(name: SoundName, bus: Bus, gain: number, side: number, after: number, rate: number): AudioBufferSourceNode | null {
     const ctx = this.ctx, m = this.mixer, buffer = this.sounds.get(name);
-    if (!ctx || !m || !buffer || ctx.state !== 'running' || gain <= 0.003) return;
+    if (!ctx || !m || !buffer || ctx.state !== 'running' || gain <= 0.003) return null;
     const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buffer; s.playbackRate.value = rate; g.gain.value = gain;
     let last: AudioNode = g; s.connect(g);
     if (side !== 0 && ctx.createStereoPanner) { const p = ctx.createStereoPanner(); p.pan.value = Math.min(1, Math.max(-1, side)); g.connect(p); last = p; }
     last.connect(m[bus]); s.start(ctx.currentTime + after);
     s.onended = () => { s.disconnect(); g.disconnect(); last.disconnect(); };
+    return s;
   }
 
   /** Side a place is on, -1 left .. 1 right, for the listener of this frame; 0 for one that is very near. */
@@ -369,18 +386,16 @@ export class SoundSystem {
     this.wantEngine(f.car);
     if (f.engine) m.own.set(this.engines.get(f.car), f.car, f.rpm, f.gas, f.inside ? 0.62 : 0.55); else m.own.silent();
     if (f.engine && f.gear !== this.lastGear && v > 2) this.play('knock', 'engine', f.inside ? 0.3 : 0.16);
-    // Gas away at high revs: the rest burns in the exhaust. More of it in the sports car.
+    // Gas away at high revs: the rest burns in the exhaust.
     this.pops = Math.max(0, this.pops - dt);
-    const e = CARS[f.car].engine;
-    if (f.engine && this.lastGas > 0.6 && f.gas < 0.15 && f.rpm > 0.62 * e.redline && this.pops === 0 && f.car !== 'sedan') {
-      this.pops = 0.6; const n = f.car === 'sports' ? 3 : 1;
-      for (let i = 0; i < n; i++) this.play(i === 0 ? 'pop1' : i === 1 ? 'pop2' : 'pop3', 'engine', (f.car === 'sports' ? 0.42 : 0.2) * (1 - 0.25 * i), 0, 0.06 + i * 0.13 * (0.7 + 0.6 * Math.random()), 0.9 + 0.25 * Math.random());
-    }
+    if (this.cracks.length > 0 && (f.gas > 0.3 || !f.engine)) this.hushCracks();
+    if (f.engine && this.pops === 0 && this.lastGas > 0.45 && f.gas < 0.15) { this.cracks.length = 0; this.pops = this.crackle(f.car, f.rpm, 1, 0, true); }
     this.lastGear = f.gear; this.lastGas += (f.gas - this.lastGas) * Math.min(1, dt * 12);
 
-    l.wind.volume(0.62 * fast * fast * (f.inside ? 0.8 : 1)); l.wind.pitch(0.75 + 0.55 * fast);
+    // (Half as loud as it began, and it grows slower towards top speed: the engine leads.)
+    l.wind.volume(0.33 * fast * fast * (1 - 0.15 * fast) * (f.inside ? 0.8 : 1)); l.wind.pitch(0.75 + 0.45 * fast);
     const onRoad = f.airborne ? 0 : 1;
-    l.road.volume(onRoad * 0.42 * Math.min(1, v / 38) * (f.inside ? 1 : 0.6)); l.road.pitch(0.72 + 0.5 * fast);
+    l.road.volume(onRoad * 0.36 * Math.min(1, v / 38) * (f.inside ? 1 : 0.6)); l.road.pitch(0.72 + 0.5 * fast);
     l.squeal.volume(onRoad * 0.5 * Math.min(1, f.slide * 1.25) * soak * Math.min(1, v / 6)); l.squeal.pitch(0.86 + 0.16 * f.slide + 0.1 * fast);
     l.spray.volume(onRoad * f.wet * (0.34 * Math.min(1, v / 40) + 0.3 * f.slide)); l.spray.pitch(0.85 + 0.25 * fast);
     l.scrape.volume(0.6 * f.scrape); l.scrape.pitch(0.8 + 0.4 * fast);
@@ -405,6 +420,12 @@ export class SoundSystem {
       const fresh = this.friendIds[i] !== c.id;
       this.friendIds[i] = c.id; this.wantEngine(c.car);
       const d = Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z), side = this.sideOf(c.x, c.z), k = 0.6 * farGain(d, 5, 14);
+      // They crackle too.
+      // (How much gas they give is guessed from how they gain speed: a clear drop of it counts.)
+      if (fresh) this.friendGas[i] = 0;
+      this.friendPops[i] = Math.max(0, this.friendPops[i] - dt);
+      if (this.friendPops[i] === 0 && this.friendGas[i] > 0.4 && this.friendGas[i] - c.gas > 0.13 && k > 0.05) this.friendPops[i] = this.crackle(c.car, c.rpm, 1.1 * k, side);
+      this.friendGas[i] += (c.gas - this.friendGas[i]) * Math.min(1, dt * 3);
       m.friends[i].set(this.engines.get(c.car), c.car, c.rpm, c.gas, k, doppler(this.parting(c, d)), side, fresh);
       if (c.slide * k > loudest) { loudest = c.slide * k; squealSide = side; }
     }
@@ -418,6 +439,25 @@ export class SoundSystem {
       if (this.trafficIds[i] !== c.id) { this.trafficIds[i] = c.id; fresh = true; }
       t.volume(own * (c.heavy ? 0.95 : 0.6) * farGain(d, 2.5, 5), fresh); t.pan(this.sideOf(c.x, c.z)); t.pitch(doppler(this.parting(c, d)) * (c.heavy ? 0.72 : 1));
     }
+  }
+
+  /**
+   * The gas was let go at `rpm`: a burst of cracks, thick at first, then single ones as the revs fall. The higher the revs,
+   * the more and the louder; most of it in the sports car. Returns how long until the next burst may come, 0: none, revs too low.
+   */
+  private crackle(car: CarId, rpm: number, k: number, side: number, own = false): number {
+    const c = CRACKLE[car], high = Math.min(1, (rpm / CARS[car].engine.redline - c.from) / (1 - c.from));
+    if (!(high > 0)) return 0;
+    const n = Math.round(c.least + (c.most - c.least) * high + Math.random() * 2);
+    let at = 0.05 + 0.03 * Math.random();
+    for (let i = 0; i < n; i++) {
+      const left = 1 - i / n, which = Math.random();
+      const name = which < 0.4 ? 'pop1' : which < 0.75 ? 'pop2' : 'pop3', loud = k * c.loud * (0.45 + 0.55 * left) * (0.6 + 0.4 * high) * (0.65 + 0.35 * Math.random()), rate = 0.85 + 0.4 * Math.random();
+      if (own) this.crack(name, loud, at, rate); else this.play(name, 'engine', loud, side, at, rate);
+      // Every now and then two come almost together.
+      at += Math.random() < 0.3 ? 0.028 + 0.02 * Math.random() : (0.055 + 0.1 * Math.random()) * (1.5 - 0.5 * left);
+    }
+    return Math.max(0.35, at * 0.7);
   }
 
   /** How fast the distance to a car grows, m/s. */

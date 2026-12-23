@@ -8,6 +8,7 @@ import { MultiplayerSession } from '../../src/game/multiplayer';
 import { createSnapshot, type SimSnapshot } from '../../src/game/snapshot';
 import { createMeshConnection } from '../../src/net/index';
 import { START_DELAY_MS, type CrashReport } from '../../src/net/protocol';
+import { ghostWreckPose } from '../../src/render/ghostWreck';
 import { RoomWorld } from '../net/roomWorld';
 
 const SPEED = 30;
@@ -31,6 +32,7 @@ class Sim implements CrashSim {
   releaseRagdoll(id: number) { const i = this.ragdolls.findIndex((r) => r.id === id); if (i >= 0) this.ragdolls.splice(i, 1); }
   setRagdollCap() {} setFollowedRagdoll() {} hostRagdolls() {} stepRagdolls() {} applyClaim() {}
   isOffSchedule() { return false; }
+  wreckPose() { return false; } wreckMotion() {}
 }
 
 class Player {
@@ -47,7 +49,7 @@ class Player {
       host: { snapshot: this.snapshot, startRun() {}, setClockFrozen() {}, syncRunTime: (s) => { this.snapshot.runTime = s; }, setPaused() {}, restoreCar() {} },
       createConnection: (o) => createMeshConnection({ ...o, timers: w.timers, WebSocketImpl: w.socketImpl(name), createPeer: links ? w.rtc.create : null }),
     });
-    this.ctx = { solo: false, you: 0, runSeed: 0, runActive: true, ownSeats: [0], ownOccupants: [0], net: this.session, events: this.session, lastDrawnPose: () => false };
+    this.ctx = { solo: false, you: 0, runSeed: 0, runActive: true, ownSeats: [0], ownOccupants: [0], net: this.session, events: this.session, wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, null, out, rest, null, model), lastDrawnPose: () => false };
     this.session.connect();
   }
   get conn() { return (this.session as unknown as { conn: ReturnType<typeof createMeshConnection> }).conn; }

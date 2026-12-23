@@ -3,7 +3,7 @@
 // out with the crash when it is believable.
 import { describe, expect, it } from 'vitest';
 import type { BodyMotion, CrashReport } from '../../src/net/protocol';
-import { CAR_STATE_BYTES, CAR_STATE_TYPE } from '../../src/net/protocol';
+import { CAR_STATE_BYTES, CAR_STATE_TYPE, MAX_WRECK_NOTES } from '../../src/net/protocol';
 import { Harness, type Sock } from './harness';
 
 const V = 30;
@@ -55,6 +55,53 @@ describe('joining in the middle of a run', () => {
     const again = h.join('p1');
     expect(again.last('welcome')?.you).toBe(1);
     expect(events(again)).toEqual(told);
+  });
+
+  it('how wrecks move on reaches everybody; a newcomer hears the newest of each, after the crash itself', () => {
+    const { h, socks: [a, b], at } = run(3);
+    const slid = (dz: number) => ({ ...body(), pz: Z + dz });
+    h.send(a, { t: 'claim', id: 77, runMs: at - 100, state: body() });
+    h.send(a, { t: 'crash', runMs: at, state: state() });
+    h.advance(1000);
+    h.send(a, { t: 'wreck', id: -1, runMs: at + 500, state: slid(12) });
+    h.send(a, { t: 'wreck', id: 77, runMs: at + 600, state: slid(20) });
+    h.send(a, { t: 'wreck', id: -1, runMs: at + 900, state: slid(18) });
+    const told = events(b) as { kind: string; id?: number; by?: number; runMs?: number; state?: { pz: number } }[];
+    expect(told.map((e) => e.kind)).toEqual(['claim', 'crash', 'wreck', 'wreck', 'wreck']);
+    expect(told[2]).toMatchObject({ id: -1, by: 0, runMs: at + 500, state: slid(12) });
+    expect(events(h.join('late'))).toEqual([told[0], told[1], told[4], told[3]]);
+  });
+
+  it('nobody can move a wreck of somebody else, one that is not there, back in time, or too far', () => {
+    const { h, socks: [a, b, c], at } = run(3);
+    const note = (s: Sock, id: number, ms: number, dz = 5) => h.send(s, { t: 'wreck', id, runMs: ms, state: { ...body(), pz: Z + dz } });
+    note(a, -1, at + 10); // still driving
+    h.send(a, { t: 'claim', id: 77, runMs: at, state: body() });
+    h.send(a, { t: 'crash', runMs: at, state: state() });
+    h.advance(1000);
+    note(b, 77, at + 300); note(b, -1, at + 300); note(a, 78, at + 300);
+    note(a, 77, at); // not after the claim
+    note(a, 77, at + 300, 90); // 90 m in 0.3 s
+    note(a, 77, at + 9000); // in the future
+    expect(events(c).filter((e) => e.kind === 'wreck')).toEqual([]);
+    for (const bad of [{ id: -2 }, { id: 1.5 }, { runMs: 'x' }, { state: null }, { state: { ...body(), pz: Number.NaN } }]) h.send(b, { t: 'wreck', id: 77, runMs: at + 300, state: body(), ...bad });
+    expect(b.all('error').length + (b.closed ? 1 : 0)).toBeGreaterThan(0);
+    note(a, 77, at + 300);
+    expect(events(c).filter((e) => e.kind === 'wreck')).toHaveLength(1);
+    // At most so many for one wreck.
+    for (let i = 0; i < 30; i++) { h.advance(400); note(a, 77, at + 400 + i * 300, 5 + i * 0.1); }
+    expect(events(c).filter((e) => e.kind === 'wreck')).toHaveLength(MAX_WRECK_NOTES);
+    expect(a.closed).toBeNull();
+  });
+
+  it('the crash that ends the run: its wreck still moves on, until the next run', () => {
+    const { h, socks: [a, b], at } = run(2);
+    h.send(b, { t: 'crash', runMs: at, state: state() });
+    h.send(a, { t: 'crash', runMs: at, state: state() });
+    expect(h.room.snapshot()?.phase).toBe('lobby');
+    h.advance(800);
+    h.send(a, { t: 'wreck', id: -1, runMs: at + 600, state: { ...body(), pz: Z + 10 } });
+    expect(events(b).at(-1)).toMatchObject({ kind: 'wreck', id: -1, by: 0 });
   });
 
   it('horns are not told again, nor anything of an earlier run', () => {

@@ -19,9 +19,9 @@
 import {
   AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_SIGNAL_BYTES, SIGNAL_PREFIX, isLinkId, pickSignalData, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
-  MAX_BINARY_PER_SECOND, MAX_BUNDLE_BYTES, MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
+  MAX_BINARY_PER_SECOND, MAX_BUNDLE_BYTES, MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, MAX_WRECK_NOTES, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
   SEAT_HOLD_MS, START_DELAY_MS, isBodyMotion, isBodyState, isBuild, isClientId, isCrashReport, pickBodyMotion, pickBodyState, pickCrashReport,
-  sanitizeNickname, spawnSlot,
+  sanitizeNickname, spawnSlot, WRECK_NOTES_FOR_MS,
 } from '../src/net/protocol';
 import type {
   BodyMotion, BodyState, ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
@@ -132,6 +132,10 @@ export const MAX_EVENT_RUN_MS = 1e9;
 export const CLAIMS_PER_SECOND = 5;
 export const CLAIM_BURST = 5;
 const CLAIM_ABUSE_DROPS = 4;
+/** `wreck` messages, per socket (more are dropped); a wreck is never said to be further on than this speed would take it, m/s. */
+export const WRECK_NOTES_PER_SECOND = 6;
+export const WRECK_NOTE_BURST = 12;
+const WRECK_TOP_SPEED = 110;
 /** Accepted claims per driver per run: one player cannot use up the room's MAX_CLAIMS_PER_RUN. */
 export const MAX_CLAIMS_PER_DRIVER = 32;
 /** A claimed car's state must be this close (m, horizontally) to the claimer's last relayed frame. */
@@ -463,6 +467,10 @@ export function parseClientMessage(text: string): ParseResult {
       if (!isIntIn(o.id, 0, MAX_TRAFFIC_ID) || !isFiniteNumber(o.runMs) || !isBodyState(o.state)) return BAD;
       return { ok: true, msg: { t: 'claim', id: o.id, runMs: o.runMs, state: pickBodyState(o.state) } };
     }
+    case 'wreck': {
+      if (!isIntIn(o.id, -1, MAX_TRAFFIC_ID) || !isFiniteNumber(o.runMs) || !isBodyState(o.state)) return BAD;
+      return { ok: true, msg: { t: 'wreck', id: o.id, runMs: o.runMs, state: pickBodyState(o.state) } };
+    }
     case 'signal': {
       const d = pickSignalData(o.d);
       if (d === null || !isIntIn(o.to, 0, MAX_PLAYERS - 1) || !isLinkId(o.link)) return BAD;
@@ -646,6 +654,9 @@ export class AlarmPlan {
 
 // ---------------------------------------------------------------- the room
 
+/** A wreck somebody simulates: whose, since when (room's clock and run time), what was last said of it, and where that stands in `told`. */
+interface WreckTrack { slot: number; at: number; firstMs: number; lastMs: number; notes: number; x: number; z: number; told: number }
+
 interface Conn<S> {
   sock: S;
   /** -1 until a valid hello. */
@@ -661,6 +672,8 @@ interface Conn<S> {
   act: RateLimiter;
   /** Traffic claims (P4): dropped beyond CLAIMS_PER_SECOND; a sustained flood closes the socket. */
   claim: RateLimiter;
+  /** How wrecks move on: dropped beyond WRECK_NOTES_PER_SECOND. */
+  wreck: RateLimiter;
   /** Introductions (P5): dropped beyond SIGNALS_PER_SECOND; a sustained flood closes the socket. */
   sig: RateLimiter;
   /** Time of the last horn honk relayed from this socket. */
@@ -732,6 +745,11 @@ export class Room<S> {
    * forgets them, and a later claim for a forgotten id is relayed again.
    */
   private readonly claimed = new Set<number>();
+  /**
+   * Wrecks of this run and who simulates them, by traffic id, or -1 - slot for a player's own car. Kept past the run's
+   * end (the last crash ends it) until the next one starts. In memory only.
+   */
+  private readonly wrecks = new Map<number, WreckTrack>();
   /** P4, per slot: claims accepted from that driver this run (at most MAX_CLAIMS_PER_DRIVER). */
   private readonly claimsBy = new Uint8Array(MAX_PLAYERS);
   /**
@@ -1038,6 +1056,7 @@ export class Room<S> {
       head: new RateLimiter(MAX_HEAD_STATES_PER_SECOND, HEAD_STATE_BURST, this.now, true, HEAD_ABUSE_DROPS, Infinity),
       act: new RateLimiter(STATE_CHANGES_PER_SECOND, STATE_CHANGE_BURST, this.now, true, STATE_ABUSE_DROPS),
       claim: new RateLimiter(CLAIMS_PER_SECOND, CLAIM_BURST, this.now, true, CLAIM_ABUSE_DROPS),
+      wreck: new RateLimiter(WRECK_NOTES_PER_SECOND, WRECK_NOTE_BURST, this.now, false),
       sig: new RateLimiter(SIGNALS_PER_SECOND, SIGNAL_BURST, this.now),
       hornAt: -Infinity,
     };
@@ -1352,6 +1371,7 @@ export class Room<S> {
     if (msg.t === 'hazards') return this.setHazards(c, st, p, msg.on);
     if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state, msg.after);
     if (msg.t === 'claim') return this.claim(c, st, p, msg.id, msg.runMs, msg.state);
+    if (msg.t === 'wreck') return this.wreck(c, st, msg.id, msg.runMs, msg.state);
     // State-changing controls. A no-op costs nothing; anything else draws on the tight bucket.
     const running = st.phase === 'running';
     const counting = running && st.run !== null && this.now >= st.run.t0; // no restarts in the countdown
@@ -1626,6 +1646,7 @@ export class Room<S> {
       after: after !== undefined && this.plausibleAfter(c.slot, after) ? after : undefined, seed: ejectSeed(run.seed, c.slot, ms),
       occupants, seats,
     }));
+    this.wrecks.set(-1 - c.slot, { slot: c.slot, at: this.now, firstMs: ms, lastMs: ms, notes: 0, x: state.px, z: state.pz, told: -1 });
     this.goOut(st, c.slot, p, 'crashed', this.now);
     this.active(c, p);
     this.settle();
@@ -1711,6 +1732,29 @@ export class Room<S> {
     this.claimsBy[c.slot]++;
     // `state` is the parser's copy: exactly the BodyState fields.
     this.tell(JSON.stringify({ t: 'event', kind: 'claim', id, by: c.slot, at: this.now, runMs: ms, state }));
+    this.wrecks.set(id, { slot: c.slot, at: this.now, firstMs: ms, lastMs: ms, notes: 0, x: state.px, z: state.pz, told: -1 });
+  }
+
+  /**
+   * How a wreck the sender simulates moves on: its own crashed car (`id` -1) or a traffic car whose claim it won. Passed on
+   * to everyone; whoever is welcomed later gets the newest one after the crash or claim itself. Nothing is saved.
+   */
+  private wreck(c: Conn<S>, st: RoomState, id: number, reported: number, state: BodyState): void {
+    if (c.wreck.take(this.now) !== TAKE_OK) return;
+    const w = this.wrecks.get(id < 0 ? -1 - c.slot : id), ms = Math.round(reported) + 0;
+    if (w === undefined || w.slot !== c.slot || w.notes >= MAX_WRECK_NOTES) return;
+    if (!(ms > w.lastMs) || ms - w.firstMs > Math.min(WRECK_NOTES_FOR_MS, this.now - w.at + RUN_TIME_LEAD_MS)) return;
+    if (Math.hypot(state.px - w.x, state.pz - w.z) > (WRECK_TOP_SPEED * (ms - w.lastMs)) / 1000 + 5) return;
+    w.lastMs = ms;
+    w.notes++;
+    w.x = state.px;
+    w.z = state.pz;
+    const event = JSON.stringify({ t: 'event', kind: 'wreck', id, by: c.slot, at: this.now, runMs: ms, state });
+    if (st.run !== null) {
+      if (w.told < 0) w.told = this.told.push(event) - 1;
+      else this.told[w.told] = event;
+    }
+    this.broadcast(event);
   }
 
   /** Hazard lights of the car the sender is in: broadcast in the room snapshot, never saved. */
@@ -1761,6 +1805,8 @@ export class Room<S> {
     this.hasLastCar[slot] = 0;
     this.speedCount[slot] = 0;
     this.hazards[slot] = false;
+    // (Who takes the slot next has no say in the wrecks of whoever left it.)
+    if (forGood) for (const [id, w] of this.wrecks) if (w.slot === slot) this.wrecks.delete(id);
     this.freePassengers(st, slot, forGood);
   }
 
@@ -2206,6 +2252,7 @@ export class Room<S> {
     this.speedCount.fill(0);
     this.claimed.clear();
     this.claimsBy.fill(0);
+    this.wrecks.clear();
     this.told.length = 0;
     st.outcomes.fill(null);
     st.results = null;

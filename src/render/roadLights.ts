@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import type { Road } from '../world/road';
 import type { DrawnCar } from './carModel';
 import type { Glows } from './glows';
+import { INDICATOR_OUT } from './heroCars';
 import { LAMP } from './worldShading';
 
 /** Pools of light are drawn for cars this near, metres; from here on a car's two lights are one. */
@@ -40,9 +41,9 @@ export class RoadLights {
     up.set(0, 1, 0).applyQuaternion(rot);
     ahead.set(0, 0, 1).applyQuaternion(rot);
     const size = 0.34 + Math.min(0.5, far * 0.0035);
-    p.copy(pos).addScaledVector(right, side * (l.headX + 0.12)).addScaledVector(up, l.headY).addScaledVector(ahead, l.headZ);
+    p.copy(pos).addScaledVector(right, side * (l.headX + INDICATOR_OUT.head)).addScaledVector(up, l.headY).addScaledVector(ahead, (l.headSideZ ?? l.headZ) + 0.02);
     glows.add(p.x, p.y, p.z, size, 4.2, 1.75, 0.12, ahead.x + 0.5 * side * right.x, ahead.z + 0.5 * side * right.z);
-    p.copy(pos).addScaledVector(right, side * (l.tailX + 0.08)).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
+    p.copy(pos).addScaledVector(right, side * (l.tailX + INDICATOR_OUT.tail)).addScaledVector(up, l.tailY).addScaledVector(ahead, (l.tailSideZ ?? l.tailZ) - 0.02);
     glows.add(p.x, p.y, p.z, size, 4.2, 1.75, 0.12, -ahead.x + 0.5 * side * right.x, -ahead.z + 0.5 * side * right.z);
   }
 

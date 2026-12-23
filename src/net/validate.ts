@@ -182,6 +182,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
         if (!isInt(v.id, 0, MAX_TRAFFIC_ID) || !isInt(v.by, 0, MAX_PLAYERS - 1) || !isInt(v.runMs, 0, 1e9) || !isBodyState(v.state)) return null;
         return { t: 'event', kind: 'claim', id: v.id, by: v.by, at: v.at, runMs: v.runMs, state: pickBodyState(v.state) };
       }
+      if (v.kind === 'wreck') {
+        if (!isInt(v.id, -1, MAX_TRAFFIC_ID) || !isInt(v.by, 0, MAX_PLAYERS - 1) || !isInt(v.runMs, 0, 1e9) || !isBodyState(v.state)) return null;
+        return { t: 'event', kind: 'wreck', id: v.id, by: v.by, at: v.at, runMs: v.runMs, state: pickBodyState(v.state) };
+      }
       return null;
     case 'signal': {
       const d = pickSignalData(v.d);

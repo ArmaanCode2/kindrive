@@ -30,7 +30,7 @@ import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
 import { InputManager } from '../input/input';
-import { MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type RoomSnapshot, type RunResult } from '../net/protocol';
+import { CAR_FLAG, MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type RoomSnapshot, type RunResult } from '../net/protocol';
 import { hashInts } from '../core/prng';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
@@ -393,7 +393,7 @@ export class Game {
     });
     this.dctx = {
       solo: true, you: 0, runSeed: 0, runActive: false, ownSeats: this.ownSeats, ownOccupants: this.ownOccupants,
-      net: null, events: null, lastDrawnPose: (slot, out) => this.lastDrawnPose(slot, out),
+      net: null, events: null, wreckModel: this.wreckModel, lastDrawnPose: (slot, out) => this.lastDrawnPose(slot, out),
     };
     for (let i = 0; i < MAX_PLAYERS; i++) {
       this.drawnPoses.push(newWorldPose());
@@ -1627,7 +1627,7 @@ export class Game {
         const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
         const speed = p.vx * fx + p.vy * fy + p.vz * fz;
         const lx = 1 - 2 * (q.y * q.y + q.z * q.z), ly = 2 * (q.x * q.y + q.w * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
-        view.updateRemote(this.rPos, this.rRot, p.steer, speed, this.burstVel.set(p.vx, p.vy, p.vz), dt, p.vx * lx + p.vy * ly + p.vz * lz);
+        view.updateRemote(this.rPos, this.rRot, p.steer, speed, this.burstVel.set(p.vx, p.vy, p.vz), dt, p.vx * lx + p.vy * ly + p.vz * lz, (p.flags & CAR_FLAG.HANDBRAKE) !== 0);
         this.effects.wheels(slot, this.rPos, this.rRot, this.burstVel.set(p.vx, p.vy, p.vz), view.wheelStates);
         const rubs = this.effects.scrape(this.rPos, this.rRot, this.burstVel);
         if (slot === this.watchedNow) this.rubs = rubs;
@@ -2121,7 +2121,7 @@ export class Game {
     for (let i = 0; i < wn; i++) {
       const w = wrecks.trafficAt(i);
       if ((w.own && local) || !wrecks.trafficInRange(i, zMin, zMax)) continue;
-      const g = wrecks.trafficPose(i, timelineMs, this.wreckModel, this.ghostPose);
+      const g = wrecks.trafficPose(i, timelineMs, this.frameNow, this.wreckModel, this.ghostPose);
       if (g.pz < zMin || g.pz > zMax) continue;
       this.tPos.set(g.px, g.py, g.pz - originZ);
       this.tRot.set(g.qx, g.qy, g.qz, g.qw).normalize();

@@ -1,13 +1,14 @@
 # KinDrive: the next four phases
 
-Each phase works on its own and starts only when you say so. Each ends with all tests in the cloud, a code review and pictures in Brave. It goes live only after your yes.
+Each phase works on its own and starts only when you say so. Each ends with all tests in the cloud, a review by Claude (not Gemini) and pictures in Brave. It goes live only after your yes.
 
 ## Phase 1: Repair round
 - **Headlights:** the glow sits on the lamps of all three cars, measured on the bodywork like the hazard lights.
 - **Handbrake:** friends see your rear wheels stand still. The car message gets one more yes/no for it.
 - **Wrecks:** a crashed car stops in nearly the same place on every screen (now 7 to 9 m too far).
-- **Slow test:** the test that needs 27.5 of its 30 seconds gets split up.
-- **Your notes:** whatever you and your friends hear or see while playing gets repaired here too.
+- **Sound (your notes from driving):** wind about 50 % quieter, most of all at high speed. More crackle from the exhaust when you let go of the gas, also from friends' cars near you.
+- **Driving feel (1B, your note: good, but it can be better):** measured against how real cars and good racing games behave; then the largest gaps get repaired before Race mode is built on it.
+- **More notes:** whatever you and your friends still find goes in here too.
 
 ## Phase 2: Race mode
 - **Lobby:** the leader picks Cruise (as now) or Race, and a length of 5, 10 or 20 km.

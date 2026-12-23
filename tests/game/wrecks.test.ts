@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { newWorldPose, type WorldPose } from '../../src/game/crashPorts';
 import {
-  GhostWrecks, scheduledCarLook, WRECK_BLEND_MS, WRECK_DESPAWN_BEHIND, WRECK_DESPAWN_REST_MS, type WreckModel,
+  GhostWrecks, scheduledCarLook, WRECK_BLEND_MS, WRECK_CORRECT_MS, WRECK_DESPAWN_BEHIND, WRECK_DESPAWN_REST_MS, type WreckModel,
 } from '../../src/game/wrecks';
 import { ghostWreckRestTime, PLAYER_REST_HEIGHT, trafficRestHeight } from '../../src/render/ghostWreck';
 import { carsInRange, type TrafficCar } from '../../src/traffic/conveyor';
@@ -147,6 +147,21 @@ describe('player wreck despawn', () => {
   });
 });
 
+describe('a crashed car whose page says where it is', () => {
+  it('is drawn there, keeps the time of its crash, and one that is gone or frozen stays so', () => {
+    const w = new GhostWrecks(), out = newWorldPose();
+    w.correctPlayer(2, state({ pz: 100, vz: 10 }), 5500, 5500, 0, coast);
+    expect(w.hasPlayer(2)).toBe(false);
+    w.startPlayer(2, state({ pz: 100, vz: 10 }), 5000, 0, null);
+    w.correctPlayer(2, state({ pz: 120, vz: 4 }), 6000, 6000, 1000, coast);
+    w.playerPose(2, 7000, 1000 + WRECK_CORRECT_MS, coast, out); expect(out.pz).toBeCloseTo(124, 6);
+    expect(w.secondsSince(2, 7000)).toBeCloseTo(2, 6);
+    w.freezePlayer(1, pose({ pz: 50 }), 6000);
+    w.correctPlayer(1, state({ pz: 80 }), 6500, 6500, 1500, coast);
+    w.playerPose(1, 7000, 2000, coast, out); expect(out.pz).toBe(50);
+  });
+});
+
 describe('claimed traffic wrecks', () => {
   it('hides a claimed id and coasts its wreck from the claim state', () => {
     const w = new GhostWrecks();
@@ -158,9 +173,26 @@ describe('claimed traffic wrecks', () => {
     expect([t.id, t.model, t.colorIndex]).toEqual([77, 2, 6]);
     const out = newWorldPose();
     rests.length = 0;
-    w.trafficPose(0, 6000, coast, out);
+    w.trafficPose(0, 6000, 0, coast, out);
     expect(out.pz).toBeCloseTo(310, 9);
     expect(rests).toEqual([trafficRestHeight(2)]); // the claim state is the box centre: its own rest height
+  });
+
+  it('goes on from where its simulation says it is, eased over, and lies still as told', () => {
+    const w = new GhostWrecks(), out = newWorldPose();
+    w.addTraffic(77, state({ pz: 300, vz: 5 }), 4000, 2, 6);
+    w.correctTraffic(77, state({ pz: 312, vz: 3 }), 6000, 6200, 1000, coast); // drawn at 311 now, really at 312.6
+    w.trafficPose(0, 6200, 1000, coast, out); expect(out.pz).toBeCloseTo(311, 6);
+    w.trafficPose(0, 6200 + WRECK_CORRECT_MS / 2, 1000 + WRECK_CORRECT_MS / 2, coast, out); expect(out.pz).toBeGreaterThan(311.8); expect(out.pz).toBeLessThan(313);
+    w.trafficPose(0, 6200 + WRECK_CORRECT_MS, 1000 + WRECK_CORRECT_MS, coast, out); expect(out.pz).toBeCloseTo(312 + 3 * 0.5, 6);
+    w.correctTraffic(77, state({ pz: 200, vz: 9 }), 5000, 7000, 2000, coast); // an older one that came late
+    w.trafficPose(0, 7000, 2000, coast, out); expect(out.pz).toBeCloseTo(315, 6);
+    const asleep = state({ pz: 316, qx: Math.SQRT1_2, qy: 0, qz: 0, qw: Math.SQRT1_2, vz: 0 });
+    w.correctTraffic(77, asleep, 7000, 7000, 2000, coast);
+    w.trafficPose(0, 60_000, 60_000, coast, out); expect([out.pz, out.qx, out.qw]).toEqual([316, Math.SQRT1_2, Math.SQRT1_2]); // on its nose, as it lies
+    expect(w.trafficInRange(0, 315, 317)).toBe(true);
+    w.correctTraffic(99, asleep, 7000, 7000, 2000, coast); // of a car nobody claimed: nothing
+    expect(w.trafficCount).toBe(1);
   });
 
   it('marks our own claims (drawn as ghosts only once we stop simulating them)', () => {

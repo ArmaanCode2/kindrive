@@ -60,6 +60,10 @@ class FakeSim implements CrashSim {
   /** Traffic cars this simulation has hit itself. */
   readonly offSchedule = new Set<number>();
   isOffSchedule(id: number): boolean { return this.offSchedule.has(id); }
+  /** Where wrecks are now (id: traffic car, -1 our own). */
+  readonly wrecks = new Map<number, BodyState>();
+  wreckPose(id: number, out: BodyState): boolean { const w = this.wrecks.get(id); if (w) Object.assign(out, { ...w, vx: out.vx, vy: out.vy, vz: out.vz }); return !!w; }
+  wreckMotion(id: number, out: BodyState): void { const w = this.wrecks.get(id)!; out.vx = w.vx; out.vy = w.vy; out.vz = w.vz; }
 }
 
 let sim: FakeSim;
@@ -68,6 +72,7 @@ let feedback: string[];
 let crashes: TimelineQueue<ReturnType<typeof newCrashEvent>>;
 let claims: TimelineQueue<ReturnType<typeof newClaimEvent>>;
 let director: CrashDirector;
+let wreckNews: TimelineQueue<ReturnType<typeof newClaimEvent>>;
 let undone: number[];
 const drawn = new Map<number, WorldPose>();
 
@@ -81,6 +86,10 @@ const net: CrashNet = {
     sent.push(`claim ${id} ${runMs}`);
     return true;
   },
+  sendWreck: (id, runMs, state) => {
+    sent.push(`wreck ${id} ${runMs} ${state.pz.toFixed(1)}`);
+    return true;
+  },
 };
 const fb: CrashFeedback = {
   hardHit: (dv) => feedback.push(`hit ${dv}`),
@@ -92,7 +101,8 @@ const fb: CrashFeedback = {
 
 const SEED = 4242;
 const ctx = (over: Partial<DirectorContext> = {}): DirectorContext => ({
-  solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], ownOccupants: [1], net, events: { crashes, claims, undone },
+  solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], ownOccupants: [1], net, events: { crashes, claims, wrecks: wreckNews, undone },
+  wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, null, out, rest, null, model),
   lastDrawnPose: (slot, out) => {
     const p = drawn.get(slot);
     if (!p) return false;
@@ -118,6 +128,7 @@ beforeEach(() => {
   feedback = [];
   drawn.clear();
   crashes = new TimelineQueue(16, newCrashEvent);
+  wreckNews = new TimelineQueue(8, newClaimEvent);
   claims = new TimelineQueue(256, newClaimEvent);
   undone = [];
   director = new CrashDirector(sim, fb);
@@ -440,5 +451,22 @@ describe('ragdoll owners', () => {
     expect(feedback.filter((f) => f.startsWith('ragdoll'))).toEqual(['ragdoll 1 is 3', 'ragdoll 2 is 7']);
     director.frame(32, 8032, ctx());
     expect(feedback.filter((f) => f.startsWith('ragdoll'))).toHaveLength(2); // once each
+  });
+
+  it('tells the others where our wreck really is when their picture is off, and takes over what others tell', () => {
+    const c = ctx();
+    sim.crashState = { ...report(), runMs: 5000, after: AFTER };
+    sim.wrecks.set(-1, body({ pz: 900, vz: 5 }));
+    director.afterStep(0, c, 5000);
+    sim.crashState = null; sent.length = 0;
+    sim.wrecks.set(-1, body({ pz: 910, vz: 3 })); // the formula has it at about 901 by now
+    for (let ms = 5000; ms <= 5600; ms += 1000 / 60) director.afterStep(ms, c, ms);
+    expect(sent.filter((x) => x.startsWith('wreck'))).toEqual([expect.stringMatching(/^wreck -1 5\d\d\d(\.\d+)? 910\.0$/)]);
+    pushCrash(3, 6000, [3], [0]);
+    director.frame(100, 6000, c);
+    copyClaimEvent({ id: -1, by: 3, at: 0, runMs: 6500, state: body({ pz: 940, vz: 0 }) }, wreckNews.push(6500)!);
+    const out = newWorldPose();
+    director.frame(600, 6400, c); director.wrecks.playerPose(3, 6400, 600, c.wreckModel, out); expect(out.pz).toBeLessThan(935);
+    director.frame(700, 6500, c); director.wrecks.playerPose(3, 9000, 3200, c.wreckModel, out); expect(out.pz).toBe(940);
   });
 });

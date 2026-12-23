@@ -21,8 +21,9 @@ import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { LOOKS, lookOf, playerCar, trafficCar } from './carModel';
 import { dented } from './worldShading';
 
-/** Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to simulated ones (temp/tools/wreckfit.ts): a player's car, whose wheels lock, and a traffic car that was hit. */
-export const WRECK_SLIDE = { player: { friction: 8, drag: 0.1 }, traffic: { friction: 8, drag: 0.1 } };
+/** Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to simulated ones (temp/tools/wreckfit.ts): a player's car, whose wheels lock, and a traffic car that was hit.
+ * Half of them come to rest within 5 m of it, one in ten is 12 m off: what is left, the player who simulates the wreck tells (game/wreckNotes.ts). */
+export const WRECK_SLIDE = { player: { friction: 7, drag: 0.2 }, traffic: { friction: 7, drag: 0.1 } };
 /** `model`: traffic model, -1 a player car. */
 export const slideOf = (model: number): { friction: number; drag: number } => (model < 0 ? WRECK_SLIDE.player : WRECK_SLIDE.traffic);
 /** Same for the yaw spin (rad/s^2, 1/s). */
