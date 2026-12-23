@@ -132,6 +132,11 @@ describe('ragdoll camera', () => {
     return rig;
   };
 
+  it('stays inside a tunnel: the last word has who knows its walls', () => {
+    const room = { clear: () => 1, floor: () => 0, keep: (p: THREE.Vector3) => { p.x = Math.min(p.x, 1.2); p.y = Math.min(p.y, 2); } };
+    for (const mode of ['chase', 'cockpit', 'wide'] as const) for (let seed = 0; seed < 2 * CRASH_SHOTS; seed++) crash(mode, seed, (rig) => { expect(rig.camera.position.x).toBeLessThan(1.2 + 1e-6); expect(rig.camera.position.y).toBeLessThan(2 + 1e-6); }, room);
+  });
+
   it('goes on from every view without a cut, comes close to the body, stays there and looks at it', () => {
     // (In the game something always answers what stands in the way: `open`, nothing does.)
     const open = { clear: () => 1, floor: () => 0 };

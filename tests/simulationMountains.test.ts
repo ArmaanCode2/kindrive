@@ -5,7 +5,8 @@ import { BODY_ORIGIN_HEIGHT, Simulation, type SimInput } from '../src/game/simul
 import { initPhysics } from '../src/physics/physics';
 import { CAR_IDS, type CarId } from '../src/vehicle/cars';
 import { Road, ROAD } from '../src/world/road';
-import { firstWorks, inTunnel, workNear } from '../src/world/works';
+import { type Conditions, wetGrip } from '../src/world/conditions';
+import { coverAt, firstWorks, inTunnel, workNear } from '../src/world/works';
 import { steerToward } from '../tools/driver';
 
 beforeAll(async () => { await initPhysics(); });
@@ -82,6 +83,9 @@ describe('a car in a tunnel', () => {
     expect(sim.car.roadGrip).toBe(1);
     placed(sim, before, ROAD.laneOffset(1, -1), 20); for (let i = 0; i < 24; i++) step(sim, keys);
     expect(sim.car.roadGrip).toBeLessThan(0.9);
+    // Out of the mouth at 300 km/h: no step lags behind the place.
+    placed(sim, w.to - 40, ROAD.laneOffset(1, -1), 83);
+    for (let i = 0; i < 60; i++) { step(sim, keys); expect(sim.car.roadGrip).toBeCloseTo(wetGrip((sim as unknown as { conditions: Conditions }).conditions, sim.car.speed, coverAt(seed, sim.worldZ())), 1); }
     sim.dispose();
   });
 });

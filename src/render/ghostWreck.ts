@@ -133,7 +133,9 @@ export function ghostWreckPose(
   if (c0 > restHeight) c0 = restHeight;
   const floor = (roadY ? roadY(pz) : road0) + c0 + (restHeight - c0) * settle;
   const yb = state.py + state.vy * t - 0.5 * GRAVITY * t * t;
-  const airborne = yb > floor;
+  // Beside a high bridge it is already below the road: it goes on falling, there is no road under it and no rail beside it.
+  const fell = roadY !== null && roadY !== undefined && state.py < road0 - 1.5;
+  const airborne = fell || yb > floor;
 
   // Rotation: slerp(q0, upright(q0), settle), then the yaw turn premultiplied (world frame).
   let qx = state.qx, qy = state.qy, qz = state.qz, qw = state.qw;
@@ -170,7 +172,7 @@ export function ghostWreckPose(
     qx = nx; qy = ny; qz = nz; qw = nw;
   }
 
-  if (roadX) {
+  if (roadX && !fell) {
     // Between the barriers of the side it started on. How far it was into one at the start (a crash pose touches
     // it, or lies beyond) it may stay: no jump back.
     const box = MODELS[model] ?? PLAYER_BOX;

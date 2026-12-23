@@ -284,6 +284,7 @@ export class Simulation {
     const c = this.controls;
     this.snapshot.hardHit = 0;
     if (this.tick % WEATHER_STEPS === 0) this.feelWeather();
+    else if (this.conditions.wet > 0) this.feelRoad(); // (at a tunnel's mouth it changes within a few steps)
     if (this.crashed) {
       // Wreck: controls ignored, brakes locked (PlayerCar.locked), still dynamic.
       c.throttle = 0;
@@ -556,6 +557,10 @@ export class Simulation {
    */
   private feelWeather(): void {
     conditionsAt(this.trafficSeed, this.sky, this.runTime, this.conditions);
+    this.feelRoad();
+  }
+
+  private feelRoad(): void {
     this.car.roadGrip = this.crashed ? 1 : wetGrip(this.conditions, this.car.speed, coverAt(this.road.seed, this.car.currPos.z + this.physics.originZ));
   }
 

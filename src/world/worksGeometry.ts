@@ -17,6 +17,16 @@ const WALL = ROAD.outerEdge + 0.2;
 const OPENING: readonly (readonly [number, number])[] = [[WALL, 0.9], [WALL, 3.6], [WALL - 0.6, 5.25], [WALL - 2.15, 6.6], [WALL - 4.45, 7.45], [5.6, 8], [0, 8.2]];
 /** The highest point of the vault. */
 export const VAULT_HEIGHT = 8.2;
+/** How high the vault is `off` metres beside the middle of the road (0 beyond the wall). */
+export function vaultAt(off: number): number {
+  const x = Math.abs(off);
+  if (x > WALL) return 0;
+  for (let i = OPENING.length - 1; i > 1; i--) {
+    const [x1, y1] = OPENING[i], [x0, y0] = OPENING[i - 1];
+    if (x <= x0) return y1 + ((y0 - y1) * (x - x1)) / (x0 - x1);
+  }
+  return OPENING[1][1];
+}
 
 /** One strip of a cross-section, from a to b (metres to the left, up). It faces the left of the way from a to b, seen along the road. `soft`: which way it faces at both ends, where it goes over into the next strip. */
 interface Strip { ax: number; ay: number; bx: number; by: number; part: number; soft?: readonly [number, number, number, number] }

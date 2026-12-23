@@ -9,6 +9,8 @@ export interface CrashSurroundings {
   clear(a: THREE.Vector3, b: THREE.Vector3, cars: boolean): number;
   /** Height of the ground at a place. */
   floor(x: number, z: number): number;
+  /** Bring a place back between the walls of a tunnel and under its vault, if it lies in one. */
+  keep?(p: THREE.Vector3): void;
 }
 
 /** Where a shot stands: round the body from the way it flies (0 ahead of it, looking back), height above it as an angle, distance, how fast it goes round, and how far it leans. */
@@ -178,6 +180,7 @@ export class CrashCamera {
       this.place.y += this.lift;
       this.place.y = Math.max(this.place.y, this.around.floor(this.place.x, this.place.z) + OVER_GROUND);
     } else this.place.y = Math.max(this.place.y, OVER_GROUND);
+    this.around?.keep?.(this.place); // (last: a lift, or the first moment out of the car, may have put it behind the lining)
     cam.position.copy(this.place);
     // It turns to the body, a little ahead of it and above.
     this.w.copy(t).addScaledVector(this.speed, 0.02);

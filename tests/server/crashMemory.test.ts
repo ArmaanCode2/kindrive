@@ -94,6 +94,17 @@ describe('joining in the middle of a run', () => {
     expect(a.closed).toBeNull();
   });
 
+  it('a wreck may fall from a high bridge, but not faster than things fall, and not up', () => {
+    const { h, socks: [a, , c], at } = run(3);
+    h.send(a, { t: 'crash', runMs: at, state: state() });
+    h.advance(3000);
+    const note = (ms: number, dy: number) => h.send(a, { t: 'wreck', id: -1, runMs: at + ms, state: { ...body(), py: body().py + dy } }), told = () => events(c).filter((e) => e.kind === 'wreck').length;
+    note(1000, -30); expect(told()).toBe(1);
+    note(1200, -60); expect(told()).toBe(1); // 30 m in 0.2 s
+    note(1200, 0); expect(told()).toBe(1); // up again
+    note(1500, -44); expect(told()).toBe(2);
+  });
+
   it('the crash that ends the run: its wreck still moves on, until the next run', () => {
     const { h, socks: [a, b], at } = run(2);
     h.send(b, { t: 'crash', runMs: at, state: state() });
