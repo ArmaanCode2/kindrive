@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { steerLimit, steerLock } from '../src/vehicle/handling';
-import { smoothSteer } from '../src/input/steering';
+import { approach, smoothSteer, stickSteer } from '../src/input/steering';
 
 const deg = (d: number) => (d * Math.PI) / 180;
 
@@ -51,6 +51,12 @@ describe('smoothSteer', () => {
   it('never overshoots the target', () => {
     expect(smoothSteer(0.98, 1, 1)).toBe(1);
     expect(smoothSteer(-0.02, 0, 1)).toBe(0);
+  });
+  it('a stick is finer around the middle the faster the car, but full stick is always full steering', () => {
+    for (const v of [0, 14, 30, 60]) { expect(stickSteer(1, v)).toBeCloseTo(1, 9); expect(stickSteer(-1, v)).toBeCloseTo(-1, 9); expect(stickSteer(0, v)).toBeCloseTo(0, 9); }
+    expect(stickSteer(0.25, 0)).toBeCloseTo(0.25, 6); expect(stickSteer(0.25, 55)).toBeLessThan(0.08); expect(stickSteer(0.5, 28)).toBeLessThan(stickSteer(0.5, 10));
+    for (let x = 0.05; x <= 1; x += 0.05) expect(stickSteer(x, 55)).toBeGreaterThan(stickSteer(x - 0.05, 55));
+    expect(approach(0, 1, 0.1)).toBeCloseTo(0.1, 9); expect(approach(0.95, 1, 0.1)).toBe(1); expect(approach(0, -1, 0.1)).toBeCloseTo(-0.1, 9);
   });
   it('passes analog input through smoothly in both directions', () => {
     expect(smoothSteer(0, -0.5, 1)).toBe(-0.5);

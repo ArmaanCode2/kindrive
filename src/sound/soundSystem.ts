@@ -31,6 +31,8 @@ export class SoundFrame {
   speed = 0; slide = 0; airborne = false; scrape = 0;
   /** Tyres on the grooves beside the lines, and the calm air behind another car, 0..1. */
   grooves = 0; draft = 0;
+  /** Tyres working hard but not sliding, and the air of a truck we pass, 0..1. */
+  scrub = 0; gust = 0;
   wet = 0; rain = 0; storm = 0; flash = 0; strike = 0;
   /** Hazard lights of our car: on now, blinking at all. */
   hazardLit = false; hazards = false;
@@ -40,7 +42,7 @@ export class SoundFrame {
 
   begin(): void {
     this.quiet = true; this.inside = this.engine = this.airborne = this.hazards = this.hazardLit = false;
-    this.speed = this.slide = this.scrape = this.gas = this.grooves = this.draft = 0;
+    this.speed = this.slide = this.scrape = this.gas = this.grooves = this.draft = this.scrub = this.gust = 0;
     for (const c of this.friends) c.on = false;
     for (const c of this.traffic) c.on = false;
   }
@@ -395,11 +397,12 @@ export class SoundSystem {
     this.lastGear = f.gear; this.lastGas += (f.gas - this.lastGas) * Math.min(1, dt * 12);
 
     // (Half as loud as it began, and it grows slower towards top speed: the engine leads.)
-    l.wind.volume(0.33 * fast * fast * (1 - 0.15 * fast) * (f.inside ? 0.8 : 1) * (1 - 0.55 * f.draft)); l.wind.pitch((0.75 + 0.45 * fast) * (1 - 0.12 * f.draft));
+    l.wind.volume(0.33 * fast * fast * (1 - 0.15 * fast) * (f.inside ? 0.8 : 1) * (1 - 0.55 * f.draft) + 0.22 * f.gust); l.wind.pitch((0.75 + 0.45 * fast) * (1 - 0.12 * f.draft));
     const onRoad = f.airborne ? 0 : 1;
     l.road.volume(onRoad * 0.36 * Math.min(1, v / 38) * (f.inside ? 1 : 0.6)); l.road.pitch(0.72 + 0.5 * fast);
     l.grooves.volume(onRoad * 0.6 * f.grooves * Math.min(1, v / 14) * (f.inside ? 1.1 : 0.8)); l.grooves.pitch(Math.min(2.4, Math.max(0.15, v / 30)));
-    l.squeal.volume(onRoad * 0.5 * Math.min(1, f.slide * 1.25) * soak * Math.min(1, v / 6)); l.squeal.pitch(0.86 + 0.16 * f.slide + 0.1 * fast);
+    // Short of sliding they sing low and softly: one hears the grip run out before it does.
+    l.squeal.volume(onRoad * soak * Math.min(1, v / 6) * Math.max(0.5 * Math.min(1, f.slide * 1.25), 0.14 * f.scrub)); l.squeal.pitch(0.76 + 0.26 * Math.min(1, f.slide * 3) + 0.1 * fast);
     l.spray.volume(onRoad * f.wet * (0.34 * Math.min(1, v / 40) + 0.3 * f.slide)); l.spray.pitch(0.85 + 0.25 * fast);
     l.scrape.volume(0.6 * f.scrape); l.scrape.pitch(0.8 + 0.4 * fast);
     if (f.airborne) this.airTime += dt; else { if (this.airTime > 0.22) this.play('bump', 'effects', Math.min(1, 0.25 + this.airTime * 0.7)); this.airTime = 0; }

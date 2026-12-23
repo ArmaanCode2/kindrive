@@ -360,6 +360,7 @@ export class CameraRig {
       cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).add(this.headSway);
       cam.quaternion.copy(rot).multiply(this.tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.PI)).multiply(this.lookQ);
       cam.fov = 70 + this.fovOffset + 0.55 * widerAt(speed);
+      this.sway(dt);
       this.buffet(speed, BUFFET_INSIDE);
       cam.updateProjectionMatrix();
       return;
@@ -380,8 +381,19 @@ export class CameraRig {
     this.tmpTarget.set(pos.x + Math.sin(to) * setup.lookAhead, this.level + setup.lookHeight + this.slope * setup.lookAhead, pos.z + Math.cos(to) * setup.lookAhead);
     cam.lookAt(this.tmpTarget);
     cam.fov = setup.fov + this.fovOffset + widerAt(speed);
+    this.sway(dt);
     this.buffet(speed, BUFFET);
     cam.updateProjectionMatrix();
+  }
+
+  /** The air of a truck we pass moves the picture a little (`gust`, -1..1, to the left). */
+  gust = 0;
+  private felt = 0;
+  private sway(dt: number): void {
+    this.felt += ((this.steady ? 0 : this.gust) - this.felt) * (1 - Math.exp(-14 * Math.max(0, dt)));
+    if (Math.abs(this.felt) < 0.002) return;
+    this.camera.translateX(-0.03 * this.felt);
+    this.camera.rotateZ(0.005 * this.felt);
   }
 
   /** The trembling of a fast car, added to the finished camera. */

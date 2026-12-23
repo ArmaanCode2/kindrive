@@ -2,12 +2,15 @@
 // pulls, nods at every gear change and trembles over the road. Only drawn: physics, camera distance and what others are
 // sent know nothing of it. It is worked out from the car's velocity alone, so a friend's car moves just like your own.
 import * as THREE from 'three';
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 
 /** How far the body goes at 1 g, rad: outward in a bend, nose down when braking (the springs of the physics add 2 degrees). */
-const LEAN = 0.052, DIVE = 0.036;
+const STYLES: Record<CarId, { lean: number; dive: number; swing: number }> = {
+  hatchback: { lean: 0.06, dive: 0.04, swing: 10 }, sedan: { lean: 0.052, dive: 0.036, swing: 11 }, sports: { lean: 0.032, dive: 0.025, swing: 14 },
+};
 const MOST = 0.085;
-/** The body on its springs: how fast it swings (rad/s) and how much of a swing dies at once (1: no swing back). */
-const SWING = 11, DAMPING = 0.5;
+/** How much of a swing dies at once (1: no swing back). `swing`: how fast the body swings on its springs, rad/s. */
+const DAMPING = 0.5;
 /** How quickly a change of speed is felt, 1/s. */
 const FEEL = 16;
 /** A jump in speed no tyre can make, m/s in one frame: the car was put somewhere else, or crashed. */
@@ -27,6 +30,7 @@ export class BodyMotion {
   private pitchSpeed = 0;
   private travelled = 0;
   private started = false;
+  private style = STYLES[DEFAULT_CAR];
   private readonly felt = new THREE.Vector3();
   private readonly axis = new THREE.Vector3();
   private readonly euler = new THREE.Euler();
@@ -36,6 +40,11 @@ export class BodyMotion {
     this.roll = this.pitch = this.rollSpeed = this.pitchSpeed = 0;
     this.turn.identity();
     this.offset.set(0, 0, 0);
+  }
+
+  /** A small car rolls, a sports car hardly does. */
+  setCar(id: CarId): void {
+    this.style = STYLES[id];
   }
 
   /** One frame of `dt` seconds (0 in a pause) for a car standing at `rot` and moving with `vel`. */
@@ -50,11 +59,11 @@ export class BodyMotion {
     f.x += ax * k; f.y += ay * k; f.z += az * k;
     const left = this.axis.set(1, 0, 0).applyQuaternion(rot), side = (ax * left.x + ay * left.y + az * left.z) * felt;
     const ahead = this.axis.set(0, 0, 1).applyQuaternion(rot), pull = (ax * ahead.x + ay * ahead.y + az * ahead.z) * felt, speed = Math.abs(vel.x * ahead.x + vel.y * ahead.y + vel.z * ahead.z);
-    const roll = clamp(side * LEAN), pitch = clamp(-pull * DIVE);
+    const { lean, dive, swing } = this.style, roll = clamp(side * lean), pitch = clamp(-pull * dive);
     for (let left = Math.min(dt, 0.1); left > 1e-6;) {
       const h = Math.min(left, 1 / 120);
-      this.rollSpeed += (SWING * SWING * (roll - this.roll) - 2 * DAMPING * SWING * this.rollSpeed) * h;
-      this.pitchSpeed += (SWING * SWING * (pitch - this.pitch) - 2 * DAMPING * SWING * this.pitchSpeed) * h;
+      this.rollSpeed += (swing * swing * (roll - this.roll) - 2 * DAMPING * swing * this.rollSpeed) * h;
+      this.pitchSpeed += (swing * swing * (pitch - this.pitch) - 2 * DAMPING * swing * this.pitchSpeed) * h;
       this.roll += this.rollSpeed * h;
       this.pitch += this.pitchSpeed * h;
       left -= h;

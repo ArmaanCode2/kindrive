@@ -164,6 +164,13 @@ export class Wheel {
     return Math.min(1, (this.slip - 1.05) / 1.2) * Math.min(1, Math.max(0, (rub - 1) / 4));
   }
 
+  /** How hard it works short of sliding, 0..1: heard, but it leaves no marks. The aids hold a tyre at its best slip, so `slide` alone stays silent. */
+  get scrub(): number {
+    if (this.load <= 0) return 0;
+    const t = Math.min(1, Math.max(0, (this.slip - 0.6) / 0.4));
+    return t * t * Math.min(1, Math.abs(this.vx) / 12);
+  }
+
   /** The wheel rolls along at road speed `v` (after the car was put somewhere, or its speed was set). */
   roll(v: number): void {
     this.omega = v / this.radius;

@@ -159,6 +159,7 @@ export class PlayerCarView {
     if (car === this.car) return;
     this.car = car;
     this.motion.reset();
+    this.motion.setCar(car);
     this.place = wheelPlace(car);
     this.dress();
   }

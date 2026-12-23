@@ -40,6 +40,9 @@ export function torqueCurve(rpm: number, e: EngineSpec): number {
 const smooth = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
+/** A full brake pedal asks for as low a gear as this much throttle. */
+const BRAKE_GEARS = 0.7;
+
 export class Drivetrain {
   /** -1 reverse, 1.. forward. */
   gear = 1;
@@ -92,14 +95,16 @@ export class Drivetrain {
   /**
    * One step. `v`: road speed along the car; `wheels`: mean speed of the driven wheels, rad/s; `reverse`: the
    * player holds S at a standstill; `speed`: how fast the car moves in any direction (more than `v` when it slides
-   * sideways). Sets torque, inertia, gear and rpm.
+   * sideways); `brake`: the pedal. Sets torque, inertia, gear and rpm.
    */
-  step(throttle: number, reverse: boolean, v: number, wheels: number, dt: number, speed = Math.abs(v)): void {
+  step(throttle: number, reverse: boolean, v: number, wheels: number, dt: number, speed = Math.abs(v), brake = 0): void {
     const e = this.spec;
     this.sinceShift += dt;
     if (this.shifting > 0) this.shifting = Math.max(0, this.shifting - dt);
-    this.demand = throttle > this.demand ? Math.min(throttle, this.demand + dt / 0.1) : Math.max(throttle, this.demand - dt / KEEP_GEAR);
-    this.choose(reverse, v, speed);
+    // Hard braking asks for a low gear too: it is there when the car speeds up again.
+    const asked = Math.max(throttle, BRAKE_GEARS * brake);
+    this.demand = asked > this.demand ? Math.min(asked, this.demand + dt / 0.1) : Math.max(asked, this.demand - dt / KEEP_GEAR);
+    this.choose(reverse, v, speed, asked);
     this.request = 0;
 
     const ratio = this.ratio();
@@ -120,7 +125,7 @@ export class Drivetrain {
     this.rpm += (shown - this.rpm) * Math.min(1, dt * 18);
   }
 
-  private choose(reverse: boolean, v: number, speed: number): void {
+  private choose(reverse: boolean, v: number, speed: number, asked: number): void {
     const e = this.spec, top = e.gears.length;
     if (reverse) {
       this.gear = -1;
@@ -145,8 +150,11 @@ export class Drivetrain {
     if (this.sinceShift < SHIFT_GAP) return;
     // Up at these revs (early when gentle), down when the lower gear would still be well below them.
     const up = e.redline * (0.42 + 0.55 * this.demand);
-    if (this.gear < top && this.revsAt(this.gear, v) > up) this.change(this.gear + 1);
-    else if (this.gear > 1 && this.revsAt(this.gear - 1, v) < 0.8 * up) this.change(this.gear - 1);
+    if (this.gear < top && this.revsAt(this.gear, v) > up) return this.change(this.gear + 1);
+    if (asked > this.demand + 0.02) return; // the pedal is still going down: a tenth of a second, then once to the right gear
+    let gear = this.gear;
+    while (gear > 1 && this.revsAt(gear - 1, v) < 0.8 * up) gear--;
+    if (gear !== this.gear) this.change(gear);
   }
 
   private change(gear: number): void {

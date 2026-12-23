@@ -38,6 +38,24 @@ export function smoothSteer(current: number, target: number, dt: number, speed =
   return current + Math.sign(delta) * rate;
 }
 
+/** The stick moves the steering at most this fast, 1/s (full to one side in an eighth of a second). */
+export const STICK_RATE = 8;
+
+/**
+ * What a stick held at `x` (-1..1) steers at `speed`, m/s. The front wheels need very little angle on a fast road, so
+ * straight through, a quarter of the stick is already a hard bend and the rest does nothing. The faster, the finer
+ * around the middle; full stick is always full steering.
+ */
+export function stickSteer(x: number, speed: number): number {
+  const v = Math.abs(speed) / 14, a = Math.min(1, Math.abs(x)), fine = 0.18 + 0.82 / (1 + v * v);
+  return Math.sign(x) * a * (fine + (1 - fine) * a * a * a * a * a);
+}
+
+/** `from` moved towards `to` by at most `by`. */
+export function approach(from: number, to: number, by: number): number {
+  return from + Math.max(-by, Math.min(by, to - from));
+}
+
 /**
  * Stick dead zone: 0 inside it, then rescaled so the output starts from 0 at its edge (no jump) and
  * still reaches ±1 at full deflection. Applied per axis.

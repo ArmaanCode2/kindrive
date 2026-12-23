@@ -35,7 +35,7 @@ describe('driving in the rain', () => {
       sim.restartRun(seed, 0, 'sedan', random);
       sim.syncRunTime(400); // joined late
       for (let i = 0; i < 24; i++) sim.step(input());
-      expect(sim.car.roadGrip).toBeCloseTo(wetGrip(conditionsAt(seed, random, sim.runTime, c)), 2);
+      expect(sim.car.roadGrip).toBeCloseTo(wetGrip(conditionsAt(seed, random, sim.runTime, c), sim.car.speed), 2);
     }
   });
 

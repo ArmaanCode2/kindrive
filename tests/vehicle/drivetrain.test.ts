@@ -77,6 +77,22 @@ describe('automatic', () => {
   });
 });
 
+describe('the right gear at once', () => {
+  it('kicks down straight to it, in one change', () => {
+    const d = new Drivetrain(E, R);
+    d.settle(28); drive(d, 6, 0, () => 28);
+    const cruising = d.gear, seen = [cruising];
+    drive(d, 1.5, 1, () => 28, () => { if (seen.at(-1) !== d.gear) seen.push(d.gear); });
+    expect(cruising - d.gear).toBeGreaterThan(1); expect(seen).toHaveLength(2);
+  });
+  it('comes down through the gears under hard braking, never past the redline', () => {
+    const d = new Drivetrain(E, R); d.settle(55);
+    const coasting = new Drivetrain(E, R); coasting.settle(55);
+    for (let v = 55; v > 28; v -= 9 / 60) { d.step(0, false, v, v / R, 1 / 60, v, 1); coasting.step(0, false, v, v / R, 1 / 60); expect(d.rpm).toBeLessThan(E.redline); }
+    expect(d.gear).toBeLessThan(coasting.gear - 1);
+  });
+});
+
 describe('by hand', () => {
   it('one press is one gear, taken once; past the ends or into too many revs is refused', () => {
     const d = new Drivetrain(E, R);
