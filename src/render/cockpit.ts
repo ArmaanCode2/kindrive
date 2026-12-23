@@ -308,6 +308,11 @@ export class Cockpit {
     this.damage.vKdDamage.value.set(state, age, shift);
   }
 
+  /** Roof and pillars; not while the camera flies out past them after a crash. */
+  setRoof(on: boolean): void {
+    this.frame.visible = on;
+  }
+
   get windshield(): WindshieldState {
     return this.windshieldState;
   }

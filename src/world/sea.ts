@@ -53,6 +53,9 @@ void main() {
 	c3 += kdSun * ( kdDisc * ( 1.6 * pow( glint, 420.0 ) + 0.12 * pow( glint, 40.0 ) ) );
 	// White caps out on the water, more of them in a storm; foam runs up the beach (the sand's own shader draws the edge).
 	c3 += ( kdSkyLow * 0.6 + kdSun * 0.12 * light ) * ( smoothstep( 0.71 - 0.09 * kdRain, 0.8, a.r * 0.45 + b.r * 0.55 ) * 0.5 );
+	#ifdef USE_FOG
+	c3 = mix( c3, fogColor, smoothstep( fogNear, fogFar, vFogDepth ) ); // (before the tone curve: tone.ts)
+	#endif
 	gl_FragColor = vec4( c3, 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>

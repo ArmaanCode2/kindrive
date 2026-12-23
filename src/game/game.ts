@@ -32,6 +32,7 @@ import { FramePacer } from '../core/framePacer';
 import { InputManager } from '../input/input';
 import { MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type RoomSnapshot, type RunResult } from '../net/protocol';
 import { hashInts } from '../core/prng';
+import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
 import { seatEye } from '../render/avatar';
 import { GHOST_OPACITY, ghostWreckPose, GhostWreckView, trafficRestHeight } from '../render/ghostWreck';
@@ -1024,6 +1025,7 @@ export class Game {
     // watched one (shattered and empty if it is a wreck, intact otherwise).
     const watchedWrecked = viewing && watched >= 0 && this.crash.wrecks.hasPlayer(watched);
     this.windshieldAge += worldSeconds;
+    this.cockpit.setRoof(!this.ragdollCamOn);
     if (!viewing) this.cockpit.setWindshield(this.windshield, this.windshieldAge, this.windshieldHit);
     else this.cockpit.setWindshield(watchedWrecked ? SHATTERED : INTACT, watchedWrecked ? this.crash.wrecks.secondsSince(watched, timelineMs) : 0, watchedWrecked ? this.wreckHit[watched] : 0);
     this.setArmsHidden(viewing ? watchedWrecked : flow.source === 'drive' || flow.source === 'solo');
@@ -1611,7 +1613,9 @@ export class Game {
     this.burstVel.set(state.vx, state.vy, state.vz);
     this.shards.burst(this.burstPos, this.burstRot, this.burstVel, seed, undefined, car, hit);
     // Metal on metal, at the end that was hit.
-    this.rPos.set(state.dx, state.dy, state.dz).multiplyScalar(1.9).add(this.burstPos);
+    this.rPos.set(state.dx, 0, state.dz).applyQuaternion(this.rRot.copy(this.burstRot).invert()); // the way to it, in the car's axes
+    const reach = Math.min(CAR_DIMENSIONS.halfWidth / Math.max(0.01, Math.abs(this.rPos.x)), CAR_DIMENSIONS.halfLength / Math.max(0.01, Math.abs(this.rPos.z)));
+    this.rPos.set(state.dx * reach, 0, state.dz * reach).add(this.burstPos);
     this.effects.sparks.burst(this.rPos, this.rTrail.set(state.vx, 0, state.vz).multiplyScalar(0.45), 46, 15, this.sim.road.elevation(state.pz));
   }
 

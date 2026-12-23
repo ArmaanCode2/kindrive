@@ -46,18 +46,22 @@ export const RAGDOLL_FRESH_GROUPS = groups(GROUP.RAGDOLL, GROUP.WORLD | GROUP.TR
 export const RAGDOLL_FALL_LIMIT = 30;
 
 const LINEAR_DAMPING = 0.1;
-export type Tension = 'tense' | 'loose' | 'limp';
+/** A trunk slower than STILL_BELOW (m/s) for so many steps lies still; pushed faster than STIRRED it is limp again. */
+const STILL_STEPS = 24, STILL_BELOW = 0.4, STIRRED = 1.2;
+export type Tension = 'tense' | 'loose' | 'limp' | 'still';
 /** Joint motors per stage: pull toward the stage's pose (1/s2), against moving (1/s, critical); and the parts' angular damping. */
 const TENSION: Readonly<Record<Tension, { pull: number; damp: number; spin: number }>> = {
   tense: { pull: 160, damp: 25, spin: 0.5 },
   loose: { pull: 42, damp: 13, spin: 1.1 },
   limp: { pull: 12, damp: 7, spin: 1.6 },
+  // It lies there: the muscles let go, or an arm would push against the road for ever.
+  still: { pull: 0, damp: 9, spin: 4 },
 };
 /**
  * The poses, as turns of each joint from the seated one, rad (axes and signs as in RAGDOLL_JOINTS; z is for the left side,
  * mirrored on the right): arms before the head, then half stretched, then lying.
  */
-const POSE: Readonly<Record<Tension, Readonly<Record<string, readonly [x: number, z: number]>>>> = {
+const POSE: Readonly<Record<Exclude<Tension, 'still'>, Readonly<Record<string, readonly [x: number, z: number]>>>> = {
   tense: { waist: [-0.1, 0], neck: [0.15, 0], shoulder: [-1.25, 0.25], elbow: [-0.45, 0], hip: [0.35, 0.12], knee: [0.15, 0] },
   loose: { waist: [-0.12, 0], neck: [0.05, 0], shoulder: [-0.8, 0.5], elbow: [-0.1, 0], hip: [0.85, 0.15], knee: [-0.35, 0] },
   limp: { waist: [-0.1, 0], neck: [0, 0], shoulder: [-0.15, 0.55], elbow: [0.3, 0], hip: [1.25, 0.16], knee: [-0.85, 0] },
@@ -175,7 +179,7 @@ export const RAGDOLL_JOINTS: readonly RagdollJointSpec[] = [
 ];
 
 /** POSE for each joint of RAGDOLL_JOINTS: x, z, and its side (1 left, -1 right, 0 the trunk). */
-const POSES = Object.fromEntries((['tense', 'loose', 'limp'] as const).map((t) => [t, RAGDOLL_JOINTS.map((j) => { const side = j.name.endsWith('L') ? 1 : j.name.endsWith('R') ? -1 : 0, [x, z] = POSE[t][side ? j.name.slice(0, -1) : j.name]; return [x, z, side] as const; })])) as Record<Tension, (readonly [number, number, number])[]>;
+const POSES = Object.fromEntries((['tense', 'loose', 'limp'] as const).map((t) => [t, RAGDOLL_JOINTS.map((j) => { const side = j.name.endsWith('L') ? 1 : j.name.endsWith('R') ? -1 : 0, [x, z] = POSE[t][side ? j.name.slice(0, -1) : j.name]; return [x, z, side] as const; })])) as Record<Exclude<Tension, 'still'>, (readonly [number, number, number])[]>;
 
 interface Rig {
   readonly bodies: RAPIER.RigidBody[];
@@ -397,8 +401,20 @@ export class RagdollPool {
 
   /** Next stage of the body tension when its time has come or the body took a knock. */
   private relax(r: Rig): void {
-    if (r.tension === 'limp') return;
     const v = r.bodies[P.pelvis].linvel(this.sv), l = r.last;
+    if (r.tension === 'limp' || r.tension === 'still') {
+      const speed = v.x * v.x + v.y * v.y + v.z * v.z;
+      if (r.tension === 'still') {
+        if (speed > STIRRED * STIRRED) { this.setTension(r, 'limp'); r.nextStage = r.age + STILL_STEPS; }
+        else if (r.age >= r.nextStage) { // to sleep: an arm wedged under the body would tremble for ever. A car that touches it wakes it.
+          r.nextStage = r.age + STILL_STEPS;
+          for (const b of r.bodies) b.sleep();
+        }
+      }
+      else if (speed > STILL_BELOW * STILL_BELOW) r.nextStage = r.age + STILL_STEPS;
+      else if (r.age >= r.nextStage) { this.setTension(r, 'still'); r.nextStage = r.age + STILL_STEPS; }
+      return;
+    }
     const dx = v.x - l.x, dy = v.y - l.y, dz = v.z - l.z;
     l.x = v.x; l.y = v.y; l.z = v.z;
     const knocked = r.tension === 'tense' && dx * dx + dy * dy + dz * dz > KNOCK * KNOCK;
@@ -412,7 +428,7 @@ export class RagdollPool {
     const { pull, damp, spin } = TENSION[to];
     const world = this.physics.world;
     for (let i = 0; i < r.joints.length; i++) {
-      const [x, z, side] = POSES[to][i], own = (unit(hashInts(r.id, i, to.length)) - 0.5) * 2 * POSE_SPREAD, limits = RAGDOLL_JOINTS[i];
+      const [x, z, side] = POSES[to === 'still' ? 'limp' : to][i], own = (unit(hashInts(r.id, i, to.length)) - 0.5) * 2 * POSE_SPREAD, limits = RAGDOLL_JOINTS[i];
       const within = (v: number, [lo, hi]: Range) => Math.min(hi - 0.05, Math.max(lo + 0.05, v));
       // (A trunk hardly differs from body to body; arms and legs do.)
       setAngularMotor(world, r.joints[i], RAPIER.JointAxis.AngX, pull, damp, within(x + (side ? own : own * 0.2), limits.x));
@@ -420,7 +436,7 @@ export class RagdollPool {
       setAngularMotor(world, r.joints[i], RAPIER.JointAxis.AngY, pull, damp);
       setAngularMotor(world, r.joints[i], RAPIER.JointAxis.AngZ, pull, damp, within((side || 1) * z + own * 0.25, limits.z ?? [0, 0]));
     }
-    for (const b of r.bodies) b.setAngularDamping(spin);
+    for (const b of r.bodies) { b.setAngularDamping(spin); b.setLinearDamping(to === 'still' ? 1.5 : LINEAR_DAMPING); }
   }
 
   /** Take the whip out of a part that turns too fast. */

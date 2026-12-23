@@ -160,10 +160,23 @@ function inside(id: HeroId, level: number): THREE.BufferGeometry[] {
   return out;
 }
 
+/** Without the loose bits: only pieces that hang together and are longer than half a metre. */
+function largest(r: Raw): Raw {
+  const at = new Map<string, number>(), of = new Int32Array(r.m.length), up: number[] = [];
+  const root = (i: number): number => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+  for (let i = 0; i < r.m.length; i++) { const k = `${Math.round(r.p[i * 3] * 500)} ${Math.round(r.p[i * 3 + 1] * 500)} ${Math.round(r.p[i * 3 + 2] * 500)}`; let n = at.get(k); if (n === undefined) { at.set(k, (n = up.length)); up.push(n); } of[i] = n; }
+  for (let i = 0; i < r.t.length; i += 3) { up[root(of[r.t[i + 1]])] = root(of[r.t[i]]); up[root(of[r.t[i + 2]])] = root(of[r.t[i]]); }
+  const size = new Map<number, number>();
+  for (let i = 0; i < r.t.length; i += 3) { const k = root(of[r.t[i]]), [a, b, c] = [r.t[i] * 3, r.t[i + 1] * 3, r.t[i + 2] * 3], p = r.p; const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2], vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2]; size.set(k, (size.get(k) ?? 0) + Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2); }
+  const most = Math.max(...size.values()), t: number[] = [];
+  for (let i = 0; i < r.t.length; i += 3) if (size.get(root(of[r.t[i]]))! > most * 0.12) t.push(r.t[i], r.t[i + 1], r.t[i + 2]);
+  return { ...r, t: Uint16Array.from(t) };
+}
+
 /** Pillars and roof, as seen from inside: grey cloth. */
 export function heroShell(id: HeroId): THREE.BufferGeometry {
   return once(`shell ${id}`, () => {
-    const g = geometry(unpack(HERO_CARS[id].shell)), c = g.getAttribute('color'), f = g.getAttribute('finish');
+    const g = geometry(largest(unpack(HERO_CARS[id].shell))), c = g.getAttribute('color'), f = g.getAttribute('finish');
     for (let i = 0; i < c.count; i++) { c.setXYZ(i, 0.04, 0.041, 0.045); f.setZ(i, 0.08); }
     return g;
   });

@@ -282,7 +282,7 @@ describe('ragdoll rig', () => {
       return { straight: knee ? j.x[0] - angle : angle - j.x[1], bent: knee ? angle - j.x[1] : j.x[0] - angle };
     };
     let gapSum = 0, gapN = 0, wideGaps = 0, worstGap = 0, hinges = 0, hyper = 0;
-    for (let s = 0; s < 60 * 8; s++) {
+    for (let s = 0; s < 60 * 10; s++) {
       step();
       for (const id of ids) {
         const bodies = pool.bodies(id)!;
@@ -383,12 +383,22 @@ describe('ragdoll rig', () => {
     expect(mean(loose)).toBeGreaterThan(2 * mean(calm));
   });
 
+  it('comes to lie completely still, every one of them, and stirs again when something pushes it', () => {
+    for (let seed = 1; seed <= 6; seed++) {
+      const { physics, pool, step } = setup(), ids = pool.eject({ ...crashAt(0, 0, 30), py: 0.57 + 0.12 * seed }, seed * 31, [0, 1, 2, 3], []);
+      for (let i = 0; i < 60 * 9; i++) step();
+      for (const id of ids) { expect(pool.tension(id), `seed ${seed}`).toBe('still'); for (const b of pool.bodies(id)!) { const v = b.linvel(); expect(Math.hypot(v.x, v.y, v.z), `seed ${seed}`).toBeLessThan(0.12); } }
+      const b = pool.bodies(ids[0])!; for (const x of b) x.setLinvel({ x: 0, y: 1, z: 6 }, true); step(); expect(pool.tension(ids[0])).toBe('limp');
+      physics.dispose();
+    }
+  });
+
   it('a recycled one starts tense again', () => {
     const { physics, pool, step } = setup();
     const [a] = pool.eject(crashAt(0), 1, [0], []);
     expect(pool.tension(a)).toBe('tense');
-    for (let i = 0; i < 180; i++) step();
-    expect(pool.tension(a)).toBe('limp');
+    for (let i = 0; i < 150; i++) step();
+    expect(['limp', 'still']).toContain(pool.tension(a));
     pool.releaseAll();
     const [b] = pool.eject(crashAt(0), 2, [0], []);
     expect(pool.tension(b)).toBe('tense');

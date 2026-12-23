@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { hashInts, unit } from '../core/prng';
 import type { PhysicsWorld } from '../physics/physics';
-import { COAST, kindOf, regionAt } from './regions';
+import { CANYON, COAST, FOREST, kindOf, MEADOW, newPlace, placeAt, regionAt, TOWN } from './regions';
 import { ROAD, type Road } from './road';
 
 /** One place for a landmark in every stretch of this length, metres; the first stretch stays free. */
@@ -67,6 +67,10 @@ function boxes(list: readonly (readonly [number, number, number, number, number,
   return out;
 }
 
+/** Colour of the ground beside the road, by country (light, not screen values). */
+const GROUND: Record<number, readonly [number, number, number]> = { [MEADOW]: [0.2, 0.27, 0.1], [FOREST]: [0.125, 0.145, 0.055], [COAST]: [0.27, 0.31, 0.13], [CANYON]: [0.42, 0.25, 0.155], [TOWN]: [0.23, 0.28, 0.12] };
+/** Points in banks(): two banks of ten triangles. */
+const BANK_POINTS = 60;
 /** The banks a bridge's road comes up on, one at each side: level under the deck, sloping down to the front, the back and the far end. */
 function banks(): THREE.BufferGeometry {
   const pos: number[] = [], nor: number[] = [], col: number[] = [], a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), green = new THREE.Color(0x66803a);
@@ -137,6 +141,7 @@ export class Landmarks {
   private readonly gantries: THREE.Mesh[] = [];
   private readonly signs: THREE.Mesh[] = [];
   private readonly pt = { x: 0, y: 0, z: 0 };
+  private readonly at = newPlace();
   private readonly board: THREE.MeshLambertMaterial;
   private from = Number.NaN;
   private to = Number.NaN;
@@ -158,7 +163,7 @@ export class Landmarks {
       scene.add(mesh);
     };
     for (let i = 0; i < SAME_TIME; i++) {
-      add(this.bridges, bridge, prop);
+      add(this.bridges, bridge.clone(), prop); // its own colours: the banks are of the ground there
       add(this.gantries, gantry, prop);
       // Its own geometry: the corner of the picture it shows changes with the place.
       add(this.signs, new THREE.PlaneGeometry(6.6, 2.2).rotateY(Math.PI).translate(-HALF_ROAD * 0.5, 7.5, -0.52), board);
@@ -183,7 +188,7 @@ export class Landmarks {
     for (let n = a; n <= b; n++) {
       const l = landmarkAt(this.road.seed, n);
       if (!l) continue;
-      if (l.kind === 'bridge' && nb < SAME_TIME) this.place(this.bridges[nb++], l.z);
+      if (l.kind === 'bridge' && nb < SAME_TIME) { this.paintBanks(this.bridges[nb], l.z); this.place(this.bridges[nb++], l.z); }
       if (l.kind === 'signs' && ns < SAME_TIME) {
         this.place(this.gantries[ns], l.z);
         const s = this.signs[ns++], uv = s.geometry.getAttribute('uv'), col = l.variety % 2, row = 2 - Math.floor(l.variety / 2);
@@ -194,6 +199,13 @@ export class Landmarks {
     }
     for (let i = nb; i < SAME_TIME; i++) this.bridges[i].visible = false;
     for (let i = ns; i < SAME_TIME; i++) this.gantries[i].visible = this.signs[i].visible = false;
+  }
+
+  /** The points of the banks come first in a bridge. */
+  private paintBanks(mesh: THREE.Mesh, z: number): void {
+    const p = placeAt(this.road.seed, z, this.at), a = GROUND[p.a], b = GROUND[p.b], c = mesh.geometry.getAttribute('color'), y = mesh.geometry.getAttribute('position');
+    for (let i = 0; i < BANK_POINTS; i++) { const k = y.getY(i) > 0 ? 1 : 0.8; c.setXYZ(i, (a[0] + (b[0] - a[0]) * p.t) * k, (a[1] + (b[1] - a[1]) * p.t) * k, (a[2] + (b[2] - a[2]) * p.t) * k); }
+    c.needsUpdate = true;
   }
 
   private place(mesh: THREE.Mesh, z: number): void {

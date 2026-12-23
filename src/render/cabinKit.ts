@@ -134,7 +134,7 @@ function build(id: HeroId): Cabin {
     for (const z of [0.2, 0.15]) parts.push(block(0.03, 0.012, 0.035, [s * 0.665, 0.125, z], MAT.black, 1, [0, 0, 0], 0.4));
   }
   // ---- floor, pedals, steering column.
-  parts.push(solid(new THREE.BoxGeometry(1.5, 0.02, 2.4).translate(0, -0.42, -0.2), MAT.leather, 0.2));
+  parts.push(solid(new THREE.BoxGeometry(1.5, 0.02, 3).translate(0, -0.42, 0.1), MAT.leather, 0.2), solid(new THREE.BoxGeometry(1.5, 0.56, 0.02).translate(0, -0.15, 1.05), MAT.trim, 0.2));
   for (const [x, w] of [[0.3, 0.05], [0.42, 0.085]] as const) parts.push(block(w, 0.085, 0.012, [x, -0.25, 0.88], MAT.chrome, 0.4, [0.5, 0, 0], 0.3));
   const steering = heroSteering(id), place = new THREE.Matrix4().makeRotationX(WHEEL.tilt).scale(new THREE.Vector3(WHEEL.radius, WHEEL.radius, WHEEL.radius)).setPosition(...WHEEL.at);
   const levers = steering.column.clone().applyMatrix4(place), lp = levers.getAttribute('position');

@@ -199,6 +199,7 @@ const VERTEX = /* glsl */`
 	vKdWall = position * vec3( length( instanceMatrix[ 0 ].xyz ), length( instanceMatrix[ 1 ].xyz ), length( instanceMatrix[ 2 ].xyz ) );
 	vKdFace = normal;
 	vKdHouse = fract( instanceMatrix[ 3 ].x * 0.731 + mod( instanceMatrix[ 3 ].z, 1000.0 ) * 0.137 );
+	if ( length( instanceMatrix[ 1 ].xyz ) < 4.0 ) vKdHouse = -1.0; // what stands on a roof has no windows
 	#endif
 	#if defined( KD_DECOR ) || defined( KD_ROAD )
 	vKdLane = vec2( roadX, vKdWorld.z );
@@ -308,7 +309,7 @@ const FRAGMENT_COLOR = /* glsl */`
 	// A wall of windows: glass, frames, and the plaster between them. The ground floor is shops.
 	vec3 kdLit = vec3( 0.0 );
 	float kdPane = 0.0;
-	if ( abs( vKdFace.y ) < 0.5 && vKdWall.y > 1.0 ) {
+	if ( abs( vKdFace.y ) < 0.5 && vKdWall.y > 1.0 && vKdHouse >= 0.0 ) {
 		float kdUpWall = vKdWall.y - 1.0, kdSide = abs( vKdFace.x ) > 0.5 ? vKdWall.z : vKdWall.x;
 		bool kdShop = kdUpWall < 3.6;
 		vec2 kdCell = kdShop ? vec2( 4.6, 3.6 ) : vec2( 2.1 + floor( vKdHouse * 3.0 ) * 0.65, 3.3 ), kdIn = vec2( kdSide, kdShop ? kdUpWall : kdUpWall - 3.6 ) / kdCell, kdId = floor( kdIn ), kdAt = fract( kdIn );
@@ -332,6 +333,10 @@ const FRAGMENT_COLOR = /* glsl */`
 		vec3 kdRoom = kdShop ? vec3( 0.03, 0.035, 0.04 ) + ( 0.12 + 0.12 * cos( 6.28 * ( fract( floor( kdSide * 2.3 ) * 0.37 + kdDice ) + vec3( 0.0, 0.33, 0.67 ) ) ) ) * step( 0.35, fract( kdUpWall * 1.7 ) ) * smoothstep( 0.75, 0.6, kdGlass.y ) * kdNear : vec3( 0.035, 0.045, 0.055 );
 		diffuseColor.rgb = mix( kdWall, mix( kdRoom, vec3( 0.42, 0.4, 0.36 ), kdBlind * 0.8 ), kdPane );
 		diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.2, 0.2, 0.21 ), kdFrame );
+		// At night the light in a room falls off toward the floor and the curtains; in a shop it stands on the shelves, under a bright sign.
+		float kdSides = smoothstep( 0.0, 0.2, min( kdGlass.x, 1.0 - kdGlass.x ) );
+		kdLit *= kdShop ? 0.22 + 0.5 * smoothstep( 0.1, 0.9, kdGlass.y ) + 0.9 * step( 0.9, kdGlass.y ) - 0.3 * step( 0.35, fract( kdUpWall * 1.7 ) ) * step( 0.3, fract( kdSide * 2.3 ) ) * step( kdGlass.y, 0.62 ) : ( 0.3 + 0.6 * smoothstep( 0.1, 1.0, kdGlass.y ) ) * ( 0.45 + 0.55 * kdSides ) * ( 1.0 - 0.7 * kdBlind );
+		kdLit *= 1.0 - kdFrame;
 		kdPane *= 1.0 - max( kdFrame, kdBlind * 0.85 );
 	} else diffuseColor.rgb *= 0.55;
 	#endif

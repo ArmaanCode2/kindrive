@@ -15,7 +15,7 @@ import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 const SPRAY_RANGE = 120;
 /** Puffs a second of one car at speed in a downpour, right in front of the camera. */
 const SPRAY_RATE = 55;
-const SMOKE_RATE = 26;
+const SMOKE_RATE = 40;
 /** Sparks a second of one corner of a car pressed against a wall at speed. */
 const SPARK_RATE = 170;
 /** The faces of the concrete and of the rails, metres from the middle of the road; a corner this near to one touches it. */
@@ -52,7 +52,7 @@ export class RoadEffects {
       this.marks.mark(track, p.x, y + 0.02, z, Math.min(0.5, slide * 0.6) * (1 - 0.75 * this.wet));
       const smoke = slide * slide * (1 - 0.9 * this.wet);
       if (smoke > 0.05 && Math.random() < SMOKE_RATE * smoke * this.dt) {
-        this.puffs.add(p.x, y + 0.24, p.z, vel.x * 0.25 + (Math.random() - 0.5) * 1.5, 1.25, vel.z * 0.25 + (Math.random() - 0.5) * 1.5, 1.1 + Math.random() * 0.7, 0.26, 1.2, 0.34 * smoke, 0.95);
+        this.puffs.add(p.x, y + 0.24, p.z, vel.x * 0.25 + (Math.random() - 0.5) * 1.5, 1.25, vel.z * 0.25 + (Math.random() - 0.5) * 1.5, 0.9 + Math.random() * 0.9, 0.24, 1 + Math.random() * 0.9, (0.14 + 0.16 * Math.random()) * smoke, 0.8);
       }
     }
   }

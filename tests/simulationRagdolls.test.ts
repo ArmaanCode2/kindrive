@@ -251,11 +251,11 @@ describe('viewers host ragdolls (riders and spectators run no car physics)', () 
     // The game moves the view origin while watching, without touching the bodies.
     sim.physics.originZ = own + 1000;
     sim.hostRagdolls(crash.pz);
-    expect(partStates(sim, id)[0][2]).toBeCloseTo(ragWorld, 2);
+    expect(Math.abs(partStates(sim, id)[0][2] - ragWorld)).toBeLessThan(0.02); // (32-bit numbers, 2.6 km out)
     expect(sim.takeShift()).toBe(0); // the game already moved its view
     sim.stepRagdolls();
     const pel = sim.snapshot.ragdolls[0].parts[0];
-    expect(pel.z + sim.snapshot.originZ).toBeCloseTo(partStates(sim, id)[0][2], 2);
+    expect(Math.abs(pel.z + sim.snapshot.originZ - partStates(sim, id)[0][2])).toBeLessThan(0.02);
     // settleViewOrigin puts the old origin back; the next step moves the bodies back with it.
     sim.physics.originZ = own;
     sim.step(coast);

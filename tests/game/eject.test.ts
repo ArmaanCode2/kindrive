@@ -40,6 +40,14 @@ describe('ejectLaunch', () => {
     }
   });
 
+  it('a car that goes forward throws people out ahead, wherever it was hit; one that stands throws them where the hit came from', () => {
+    for (let seed = 1; seed < 200; seed++) {
+      const side = crash({ dx: 1, dy: 0, dz: 0 }), l = ejectLaunch(seed, 0, side, newLaunchVector()), k = Math.hypot(l.vx - side.vx, l.vy - side.vy, l.vz - side.vz);
+      expect((l.vz - side.vz) / k, 'ahead').toBeGreaterThan(0.25); expect(l.vz).toBeGreaterThan(side.vz + 0.9);
+      const slow = crash({ dx: 1, dy: 0, dz: 0, vx: 0, vy: 0, vz: 2 }), m = ejectLaunch(seed, 0, slow, newLaunchVector()); expect(m.vx - slow.vx).toBeGreaterThan(Math.abs(m.vz - slow.vz) * 0.6);
+    }
+  });
+
   it('never produces NaN, even for a degenerate impact direction', () => {
     const l = ejectLaunch(5, 1, crash({ dx: 0, dy: 1, dz: 0 }), newLaunchVector());
     for (const v of Object.values(l)) expect(Number.isFinite(v)).toBe(true);
