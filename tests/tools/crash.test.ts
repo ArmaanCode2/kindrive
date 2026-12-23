@@ -1,4 +1,4 @@
-import { NO_CARS, RANDOM_SKY } from '../protocol6';
+import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
 import { describe, expect, it } from 'vitest';
 import { ejectLaunch, ejectSeed, newLaunchVector } from '../../src/game/eject';
 import { isBodyState, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
@@ -57,7 +57,7 @@ const player = (id: number, status: PlayerInfo['status'], seat: PlayerInfo['seat
 
 describe('occupants and launches', () => {
   const room: RoomSnapshot = {
-    code: 'ABCDEF', phase: 'running', build: 'dev', sky: RANDOM_SKY, run: { runId: 1, seed: 99, t0: 0, sky: RANDOM_SKY, cars: NO_CARS },
+    code: 'ABCDEF', phase: 'running', build: 'dev', sky: RANDOM_SKY, race: CRUISE, run: { runId: 1, seed: 99, t0: 0, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE },
     players: [
       player(0, 'driving'), player(1, 'riding', { car: 0, seat: 3 }), player(2, 'riding', { car: 0, seat: 1 }),
       player(3, 'riding', { car: 4, seat: 2 }), player(4, 'driving'), player(5, 'spectating'),

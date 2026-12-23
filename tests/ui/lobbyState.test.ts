@@ -1,4 +1,4 @@
-import { NO_CARS, RANDOM_SKY } from '../protocol6';
+import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
 import { describe, expect, it } from 'vitest';
 import {
   initialLobbyState, isRunScreen, lobbyReducer, lobbyView, opensAgain, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
@@ -11,11 +11,11 @@ const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
 });
 
 const room = (over: Partial<RoomSnapshot> = {}): RoomSnapshot => ({
-  code: 'ABC234', phase: 'lobby', players: [player(0), player(1)], run: null, build: BUILD_ID, sky: RANDOM_SKY, ...over,
+  code: 'ABC234', phase: 'lobby', players: [player(0), player(1)], run: null, build: BUILD_ID, sky: RANDOM_SKY, race: CRUISE, ...over,
 });
 
 const running = (players: PlayerInfo[], runId = 1): RoomSnapshot =>
-  room({ phase: 'running', players, run: { runId, seed: 99, t0: 1_000_000, sky: RANDOM_SKY, cars: NO_CARS } });
+  room({ phase: 'running', players, run: { runId, seed: 99, t0: 1_000_000, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE } });
 
 function apply(...actions: LobbyAction[]): LobbyState {
   return actions.reduce(lobbyReducer, initialLobbyState('ABC234'));
@@ -266,7 +266,7 @@ describe('runToStart', () => {
 
   it('returns the run when the player drives in a run not applied yet', () => {
     const s = apply(welcome(running(players, 4)));
-    expect(runToStart(s, -1)).toEqual({ runId: 4, seed: 99, t0: 1_000_000, sky: RANDOM_SKY, cars: NO_CARS });
+    expect(runToStart(s, -1)).toEqual({ runId: 4, seed: 99, t0: 1_000_000, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE });
     expect(runToStart(s, 4)).toBeNull();
   });
 

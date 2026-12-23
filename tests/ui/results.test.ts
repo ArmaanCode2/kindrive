@@ -1,6 +1,6 @@
 // Run results (P4): sorted by distance, your row marked, distance and time formatted for the panel.
 import { describe, expect, it } from 'vitest';
-import { formatDistance, formatRunTime, OUTCOME_TEXT, resultRows, soloResult } from '../../src/ui/results';
+import { formatDistance, formatRaceTime, formatRunTime, OUTCOME_TEXT, raceRows, resultRows, soloResult } from '../../src/ui/results';
 import type { RunResult } from '../../src/net/protocol';
 
 const r = (id: number, distance: number, timeMs: number, outcome: RunResult['outcome'] = 'crashed'): RunResult =>
@@ -29,6 +29,22 @@ describe('resultRows', () => {
     const rows = resultRows([r(0, Number.NaN, Number.POSITIVE_INFINITY)], 0, 'kmh');
     expect(rows[0].distance).toBe('0 m');
     expect(rows[0].time).toBe('0:00.0');
+  });
+});
+
+describe('raceRows', () => {
+  const race = { km: 5, strict: false } as const;
+  it('the winner first, how far behind the others came in, and how far the rest got', () => {
+    const list = [r(0, 4100, 80_000), { ...r(1, 5000, 97_000, 'finished'), raceMs: 96_540 }, { ...r(2, 5000, 95_000, 'finished'), raceMs: 95_000 }, r(3, 4900, 140_000, 'late')];
+    const rows = raceRows(list, 1, 'kmh', race);
+    expect(rows.map((x) => x.id)).toEqual([2, 1, 3, 0]);
+    expect(rows[0]).toMatchObject({ distance: '1:35.00', time: '189 km/h on average', outcome: 'Finished' });
+    expect(rows[1]).toMatchObject({ rank: 2, distance: '1:36.54', time: '+1.54 s', mine: true });
+    expect(rows[2]).toMatchObject({ distance: '4.90 km', time: 'after 2:20.0', outcome: 'Still on the road' });
+    expect(raceRows([], 0, 'kmh', race)).toEqual([]);
+  });
+  it('writes a time to the hundredth', () => {
+    expect(formatRaceTime(61_005)).toBe('1:01.01'); expect(formatRaceTime(59_996)).toBe('1:00.00'); expect(formatRaceTime(Number.NaN)).toBe('0:00.00');
   });
 });
 

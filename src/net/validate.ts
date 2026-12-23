@@ -1,6 +1,7 @@
 // Validation of server control messages: the server's text is untrusted input. Anything that does not
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
+import { pickRace } from '../game/race';
 import { CAR_IDS } from '../vehicle/cars';
 import { pickSky } from '../world/conditions';
 import {
@@ -39,6 +40,8 @@ function isBool(v: unknown): v is boolean {
   return typeof v === 'boolean';
 }
 
+const isTime = (v: unknown): v is number => isNum(v) && v >= 0 && v <= 1e9;
+
 function oneOf<T extends string>(v: unknown, set: readonly T[]): v is T {
   return typeof v === 'string' && (set as readonly string[]).includes(v);
 }
@@ -70,6 +73,10 @@ function parsePlayer(v: unknown): PlayerInfo | null {
   if ((role === 'passenger') !== (seatRef !== null)) return null;
   const player: PlayerInfo = { id, nickname, connected, ready, restart, status, leader, away, role, seat: seatRef, hazards, car };
   if (link !== undefined) player.link = link;
+  if (v.finish !== undefined) {
+    if (!isTime(v.finish)) return null;
+    player.finish = v.finish;
+  }
   return player;
 }
 
@@ -78,8 +85,9 @@ function parseRun(v: unknown): RunInfo | null {
   const { runId, seed, t0, cars } = v;
   if (!isInt(runId, 0, Number.MAX_SAFE_INTEGER) || !isInt(seed, 0, 0xffffffff) || !isNum(t0)) return null;
   const sky = pickSky(v.sky);
-  if (!sky || !Array.isArray(cars) || cars.length !== MAX_PLAYERS || !cars.every((c) => c === null || oneOf(c, CAR_IDS))) return null;
-  return { runId, seed, t0, sky, cars: cars.slice() as RunInfo['cars'] };
+  const race = pickRace(v.race);
+  if (!sky || !race || !Array.isArray(cars) || cars.length !== MAX_PLAYERS || !cars.every((c) => c === null || oneOf(c, CAR_IDS))) return null;
+  return { runId, seed, t0, sky, cars: cars.slice() as RunInfo['cars'], race };
 }
 
 function parseRoom(v: unknown): RoomSnapshot | null {
@@ -112,15 +120,24 @@ function parseRoom(v: unknown): RoomSnapshot | null {
       resultList.push(parsed);
     }
   }
-  const sky = pickSky(v.sky);
-  if (!sky) return null;
-  const snapshot: RoomSnapshot = { code, phase, players: list, run: runInfo, build, sky };
+  const sky = pickSky(v.sky), race = pickRace(v.race);
+  if (!sky || !race) return null;
+  const snapshot: RoomSnapshot = { code, phase, players: list, run: runInfo, build, sky, race };
+  if (v.raced !== undefined) {
+    const raced = pickRace(v.raced);
+    if (!raced) return null;
+    snapshot.raced = raced;
+  }
+  if (v.raceEnds !== undefined) {
+    if (!isNum(v.raceEnds)) return null;
+    snapshot.raceEnds = v.raceEnds;
+  }
   if (results !== undefined) snapshot.results = resultList;
   if (v.thrift === true) snapshot.thrift = true;
   return snapshot;
 }
 
-const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost'];
+const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost', 'finished', 'late', 'touched'];
 
 function parseResult(v: unknown): RunResult | null {
   if (!isObj(v)) return null;
@@ -128,7 +145,12 @@ function parseResult(v: unknown): RunResult | null {
   if (!isInt(id, 0, MAX_PLAYERS - 1) || !oneOf(outcome, OUTCOMES)) return null;
   if (typeof nickname !== 'string' || nickname.length > 2 * MAX_NICKNAME || codePoints(nickname) > MAX_NICKNAME) return null;
   if (!isNum(distance) || distance < 0 || distance > 1e7 || !isNum(timeMs) || timeMs < 0 || timeMs > 1e9) return null;
-  return { id, nickname, distance, timeMs, outcome };
+  const result: RunResult = { id, nickname, distance, timeMs, outcome };
+  if (outcome === 'finished') {
+    if (!isTime(v.raceMs)) return null;
+    result.raceMs = v.raceMs;
+  }
+  return result;
 }
 
 /** Parse and validate one server text frame. Returns null for anything malformed. */

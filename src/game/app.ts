@@ -14,6 +14,7 @@ import { LobbyScreen } from '../ui/lobbyScreen';
 import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, type LobbyState, type LobbyView } from '../ui/lobbyState';
 import type { SettingsStore } from './settings';
 import { carPicker } from '../ui/carPicker';
+import { racePicker } from '../ui/racePicker';
 import { skyPicker } from '../ui/skyPicker';
 import { RANDOM_SKY } from '../world/conditions';
 import { StartMenu } from '../ui/menu';
@@ -23,6 +24,7 @@ import { ResultsPanel } from '../ui/resultsPanel';
 import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
 import { MultiplayerSession } from './multiplayer';
+import { CRUISE } from './race';
 import { createRoom, roomsClosed } from './roomApi';
 
 /** The room this tab is in (sessionStorage), so a reload rejoins it straight away. */
@@ -79,7 +81,7 @@ export class App {
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
-    }, (code) => roomLink(location.origin, code), carPicker(store), skyPicker((sky) => this.session?.chooseSky(sky)));
+    }, (code) => roomLink(location.origin, code), carPicker(store), skyPicker((sky) => this.session?.chooseSky(sky)), racePicker((race) => this.session?.chooseRace(race)));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),
       leaveCar: () => this.session?.leaveCar(),
@@ -300,10 +302,10 @@ export class App {
     const showResults = session.resultsReady && results !== null && results.length > 0;
     this.soundOf(state, showResults);
     if (session.inEpilogue || showResults) this.lobby.hide();
-    else this.lobby.render(view, session.sky);
+    else this.lobby.render(view, session.sky, session.race);
     this.runMenu.render(view);
     this.game.runHud.render(view);
-    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points);
+    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced);
     else if (this.results.mode === 'room') this.results.hide();
     // Out of the run, or joined one under way: open the run menu once with the choices (ride, watch,
     // drive next run); closing it leaves the player watching. After a crash it waits for the crash menu.
@@ -340,7 +342,7 @@ export class App {
       leader: id === 0, away: false, role: 'driver' as const, seat: null, hazards: false, car: 'sedan' as const, ...over,
     });
     const room: RoomSnapshot = {
-      code: 'DEBUG2', phase: 'running', build: BUILD_ID, run: { runId: 1, seed: 1, t0: 0, sky: RANDOM_SKY, cars: Array<null>(8).fill(null) }, sky: RANDOM_SKY,
+      code: 'DEBUG2', phase: 'running', build: BUILD_ID, run: { runId: 1, seed: 1, t0: 0, sky: RANDOM_SKY, cars: Array<null>(8).fill(null), race: CRUISE }, sky: RANDOM_SKY, race: CRUISE,
       players: [
         p(0, { status: 'out' }), p(1, {}), p(2, {}),
         p(3, { status: 'riding', role: 'passenger', seat: { car: 1, seat: 1 } }),

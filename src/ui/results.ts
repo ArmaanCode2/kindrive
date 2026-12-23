@@ -1,5 +1,6 @@
 // Run results as the results panel shows them (P4): the room's RunResult list sorted by distance (longest
 // first), your row marked, distance and time formatted. Pure; the panel (resultsPanel.ts) only renders rows.
+import { compareStandings, type RaceChoice } from '../game/race';
 import type { RunOutcome, RunResult } from '../net/protocol';
 import type { Best, DriveOutcome } from '../game/best';
 import type { SpeedUnits } from '../game/settings';
@@ -21,6 +22,9 @@ export const OUTCOME_TEXT: Record<RunOutcome, string> = {
   crashed: 'Crashed',
   left: 'Left the car',
   lost: 'Dropped out',
+  finished: 'Finished',
+  late: 'Still on the road',
+  touched: 'Touched a car',
 };
 
 const METRES_PER_MILE = 1609.344;
@@ -46,6 +50,24 @@ export function formatRunTime(ms: number): string {
   const rest = tenths - minutes * 600;
   const seconds = Math.floor(rest / 10);
   return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}.${rest % 10}`;
+}
+
+/** A race's time, "m:ss.hh". */
+export function formatRaceTime(ms: number): string {
+  const h = Math.round(finite(ms) / 10), minutes = Math.floor(h / 6000), rest = h - minutes * 6000, s = Math.floor(rest / 100), c = rest % 100;
+  return `${minutes}:${s < 10 ? '0' : ''}${s}.${c < 10 ? '0' : ''}${c}`;
+}
+
+/** Rows of a race, the winner first: the time of whoever came in, and how far behind the winner; how far the others came. */
+export function raceRows(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
+  const standing = (r: RunResult) => ({ id: r.id, ms: r.raceMs ?? null, share: finite(r.distance) }), sorted = results.slice().sort((a, b) => compareStandings(standing(a), standing(b)));
+  const best = sorted[0]?.raceMs;
+  return sorted.map((r, i) => {
+    const row = { id: r.id, rank: i + 1, nickname: r.nickname, outcome: OUTCOME_TEXT[r.outcome] ?? '', mine: r.id === you };
+    if (r.raceMs === undefined) return { ...row, distance: formatDistance(r.distance, units), time: `after ${formatRunTime(r.timeMs)}` };
+    const mean = (race.km * 1000) / Math.max(1, r.raceMs / 1000), kmh = Math.round(units === 'mph' ? (mean * 3600) / METRES_PER_MILE : mean * 3.6);
+    return { ...row, distance: formatRaceTime(r.raceMs), time: i === 0 || best === undefined ? `${kmh} ${units === 'mph' ? 'mph' : 'km/h'} on average` : `+${((r.raceMs - best) / 1000).toFixed(2)} s` };
+  });
 }
 
 /** Rows for the panel: longest distance first; ties go to the longer time, then the lower slot. */

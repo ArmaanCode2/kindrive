@@ -1,6 +1,7 @@
 // The KinDrive network protocol (Phase 2): the contract between the room server (server/) and the
 // game client (src/). Control messages are JSON text frames; car state is a fixed 38-byte binary frame.
 // Changing anything here is a protocol change: bump PROTOCOL_VERSION.
+import type { RaceChoice } from '../game/race';
 import type { CarId } from '../vehicle/cars';
 import type { SkyChoice } from '../world/conditions';
 
@@ -12,8 +13,9 @@ import type { SkyChoice } from '../world/conditions';
  * 7: another road (bends, three lanes a side), another start grid, traffic that changes lanes.
  * 8: Phase 8 (several positions and a head in one message to the room, `deaf`, DAY_FULL, `thrift`).
  * 9: `wreck` (how a crashed car or a hit traffic car really moves on).
+ * 10: Race mode (`race` of the room and its runs, `finish`, times at the gate, `raceEnds`, `raced`).
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -153,6 +155,11 @@ export interface PlayerInfo {
   link?: number;
   /** P7: the car this player chose, for the next run they drive in (what they drive now: RunInfo.cars). */
   car: CarId;
+  /**
+   * Race: their time at the gate in this run, ms: the one that counts (officialMs in game/race.ts). Absent: not there yet, or
+   * no race. They keep their car and drive on (status stays driving); a crash after the gate does not change the result.
+   */
+  finish?: number;
 }
 
 /** After this long hidden or out, a player stops counting toward the ready and restart tallies. */
@@ -169,6 +176,8 @@ export interface RunInfo {
   sky: SkyChoice;
   /** P7: the car of each slot in this run, chosen when it started (null: nobody was in that slot). */
   cars: (CarId | null)[];
+  /** Race or cruise, and how long, as the leader had chosen when it started. */
+  race: RaceChoice;
 }
 
 export interface RoomSnapshot {
@@ -185,22 +194,33 @@ export interface RoomSnapshot {
   results?: RunResult[] | null;
   /** P7: weather and time of day of the next run, chosen by the leader. */
   sky: SkyChoice;
+  /** Race or cruise for the next run, chosen by the leader. */
+  race: RaceChoice;
+  /** What the run in `results` was (with `results`, and absent without). */
+  raced?: RaceChoice;
+  /** Race, once somebody is through the gate: the server clock at which the run ends at the latest. */
+  raceEnds?: number;
   /** P8: half of today's free requests are used: whoever sends through the room does it half as often. Absent: no. */
   thrift?: boolean;
 }
 
-/** How a driver's run ended. */
-export type RunOutcome = 'crashed' | 'left' | 'lost';
+/** How a driver's run ended. `finished`: through the gate. `late`: still on the road when the race ended. `touched`: touched the traffic in a strict race. */
+export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched';
 
 export interface RunResult {
   /** Player id (slot). */
   id: number;
   nickname: string;
-  /** Distance driven, metres (world z of the last car state minus the spawn's z; never negative). */
+  /**
+   * Distance driven, metres (world z of the last car state minus the spawn's z; never negative). In a race: the share of
+   * their own way (raceShare in game/race.ts) times the race's length, so that it ranks them.
+   */
   distance: number;
   /** Time from run time 0 until the driver went out, ms. */
   timeMs: number;
   outcome: RunOutcome;
+  /** Race, only with `finished`: the time that counts, ms. The room sends the results of a race in the order of places. */
+  raceMs?: number;
 }
 
 // ---------------------------------------------------------------- control messages (JSON)
@@ -226,6 +246,15 @@ export type ClientMessage =
   | { t: 'remove'; id: number }
   /** P7: weather and time of day from the next run on. Only the leader's counts. */
   | { t: 'sky'; sky: SkyChoice }
+  /** Race or cruise from the next run on. Only the leader's counts. */
+  | { t: 'race'; race: RaceChoice }
+  /**
+   * Race: the sender's car drove through the gate at run time `runMs`. Accepted once per run from a driver on the road
+   * whose newest position in the room is at the gate (the page sends that position first).
+   */
+  | { t: 'finish'; runMs: number }
+  /** Strict race: the sender's car touched the traffic. Said a moment after, if that was not a crash. The driver goes out. */
+  | { t: 'touch' }
   /** P7: the car this player drives from the next run on. */
   | { t: 'car'; car: CarId }
   /** Sound the horn of the car you drive or ride in (one short honk; rate-limited by the server). */

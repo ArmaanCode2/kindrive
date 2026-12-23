@@ -1,6 +1,7 @@
 // The fake room's Phase 3 and Phase 4 rules (workstream A's, as the bots rely on them), checked directly.
 import { describe, expect, it } from 'vitest';
 import { ejectSeed } from '../../src/game/eject';
+import { gateZ, RACE_ROLL_OUT_MS } from '../../src/game/race';
 import type { CarStateRecord, HeadStateRecord, RoomConnection } from '../../src/net/contracts';
 import { newCarStateRecord } from '../../src/net/index';
 import {
@@ -352,6 +353,35 @@ describe('FakeHub Phase 4 rules (workstream A)', () => {
     env.advance(50);
     expect(env.hub.phase).toBe('running');
     expect(lastRoom(s).results).toBeNull();
+  });
+
+  it('race: the leader\'s choice, a finish at the gate, touches in a strict one, and the end a little after the last car is in', () => {
+    const env = new FakeEnv();
+    const [d, e, f] = ['d', 'e', 'f'].map((id) => join(env, id));
+    const race = { km: 5, strict: true } as const;
+    d.conn.sendControl({ t: 'race', race });
+    e.conn.sendControl({ t: 'race', race: { km: 20, strict: false } }); // not the leader
+    for (const c of [d, e, f]) c.conn.sendControl({ t: 'ready', ready: true });
+    env.advance(START_DELAY_MS + 60_000);
+    expect(env.hub.run!.race).toEqual(race);
+    d.conn.sendControl({ t: 'finish', runMs: 60_000 }); // not there yet
+    env.advance(50);
+    expect(me(env, d).finish).toBeUndefined();
+    d.conn.sendCarState(car(0, 60_000, gateZ(5)));
+    e.conn.sendCarState(car(1, 60_000, 1020));
+    d.conn.sendControl({ t: 'finish', runMs: 60_000 });
+    env.advance(50);
+    expect(me(env, d)).toMatchObject({ status: 'driving', finish: 60_000 });
+    expect(lastRoom(e).raceEnds).toBeGreaterThan(env.hub.time + RACE_ROLL_OUT_MS);
+    for (const c of [d, e, f]) c.conn.sendControl({ t: 'touch' }); // (d is through the gate: no matter)
+    env.advance(50);
+    expect([d, e, f].map((c) => me(env, c).status)).toEqual(['driving', 'out', 'out']);
+    expect(lastRoom(e).raceEnds).toBeLessThanOrEqual(env.hub.time + RACE_ROLL_OUT_MS);
+    env.advance(RACE_ROLL_OUT_MS + 50);
+    const room = lastRoom(e);
+    expect(room).toMatchObject({ phase: 'lobby', raced: race });
+    expect(room.raceEnds).toBeUndefined();
+    expect(room.results!.map((r) => [r.id, r.outcome, r.raceMs, Math.round(r.distance)])).toEqual([[0, 'finished', 60_000, 5000], [1, 'touched', undefined, 1000], [2, 'touched', undefined, 0]]);
   });
 
   it('p3Only: the server before Phase 4 answers crash and claim with BAD_MESSAGE, sends no events and no results', () => {

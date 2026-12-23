@@ -48,6 +48,13 @@ try {
     }
     await p.context().close();
   }
+  if (only.includes('road')) {
+    const p = await open('mid', 'clear-day', 'sports');
+    await shot(p, 'mid: from behind', null); await shot(p, 'the grooves, outer line', [160, 2.2, 5, -2.2, -0.4, 2]); await shot(p, 'inner line', [200, 2.2, 5, 4.5, -0.4, 2]);
+    await p.addStyleTag({ content: '#hud { display: block !important }' });
+    await p.evaluate(() => { const g = __game; g.slip.end = () => 1; }); await p.keyboard.down('w'); await p.waitForTimeout(2600); await shot(p, 'slipstream on the display', null); await p.keyboard.up('w');
+    await p.context().close();
+  }
   const s = await (await browser.newContext()).newPage(); await s.setViewportSize({ width: only === 'shadows' ? 2400 : 1920, height: 200 });
   await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:grid;grid-template-columns:repeat(${only === 'shadows' ? 5 : 4},474px);gap:4px">${shots.map(([t, f]) => `<figure style="margin:0"><img style="width:100%;display:block" src="data:image/jpeg;base64,${readFileSync(f).toString('base64')}"><figcaption>${t}</figcaption></figure>`).join('')}</body>`);
   await s.screenshot({ path: `${out}/sheet-${name}.jpg`, type: 'jpeg', quality: 88, fullPage: true }); console.log(`${out}/sheet-${name}.jpg`);

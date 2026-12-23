@@ -1,4 +1,4 @@
-import { NO_CARS, RANDOM_SKY } from '../protocol6';
+import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createRoomConnection, HANDSHAKE_TIMEOUT_MS, LIVENESS_TIMEOUT_MS, RETRY_HANDSHAKE_TIMEOUT_MS,
@@ -54,7 +54,7 @@ const SERVER_EPOCH = 1_700_000_000_000;
 
 function snapshot(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
-    code: 'ABC234', phase: 'lobby', run: null, build: BUILD_ID, sky: RANDOM_SKY,
+    code: 'ABC234', phase: 'lobby', run: null, build: BUILD_ID, sky: RANDOM_SKY, race: CRUISE,
     players: [{ id: 2, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const }],
     ...over,
   };
@@ -225,7 +225,7 @@ describe('RoomConnection', () => {
   it('passes room updates on and keeps the latest snapshot', () => {
     const s = setup();
     const ws = join(s);
-    const next = snapshot({ phase: 'running', run: { runId: 1, seed: 99, t0: SERVER_EPOCH + 3000, sky: RANDOM_SKY, cars: NO_CARS } });
+    const next = snapshot({ phase: 'running', run: { runId: 1, seed: 99, t0: SERVER_EPOCH + 3000, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE } });
     ws.serverJson({ t: 'room', room: next });
     expect(s.conn.room).toEqual(next);
     expect(s.log.messages.map((m) => m.t)).toEqual(['welcome', 'room']);

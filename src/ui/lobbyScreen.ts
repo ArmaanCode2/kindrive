@@ -3,6 +3,7 @@
 // (driving, riding, spectating, out or waiting) has the run screen instead: the run HUD and the Esc run
 // menu. Renders a LobbyView from lobbyState.ts and nothing else; re-rendered on state changes only.
 // Player text goes in with textContent only.
+import type { RacePicker } from './racePicker';
 import type { SkyPicker } from './skyPicker';
 import type { LinkInfo } from '../net/contracts';
 import { MAX_PLAYERS, START_DELAY_MS } from '../net/protocol';
@@ -59,7 +60,7 @@ export class LobbyScreen {
   private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; text: HTMLSpanElement }[] = [];
 
   constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string,
-    private readonly cars: HTMLElement, private readonly sky: SkyPicker) {
+    private readonly cars: HTMLElement, private readonly sky: SkyPicker, private readonly race: RacePicker) {
     this.panel = el('div', 'panel lobby');
     this.panel.hidden = true;
     this.titleEl = el('h2', 'sign-title');
@@ -109,7 +110,7 @@ export class LobbyScreen {
 
     this.panel.append(
       signHead(this.titleEl, this.detailEl), this.bannerEl, this.shareRow, this.trustEl, this.countEl, this.rosterEl,
-      cars, sky.root, this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
+      race.root, cars, sky.root, this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
     );
     root.append(this.panel);
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -152,8 +153,8 @@ export class LobbyScreen {
     blurInside(this.panel);
   }
 
-  /** `sky`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
-  render(v: LobbyView, sky = v.room?.sky): void {
+  /** `sky`, `race`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
+  render(v: LobbyView, sky = v.room?.sky, race = v.room?.race): void {
     if (isRunScreen(v.screen)) {
       this.hide();
       return;
@@ -174,7 +175,8 @@ export class LobbyScreen {
     const showRoles = inRoom && !!v.choices;
     this.roleSection.hidden = !showRoles;
     this.cars.hidden = !(showRoles && v.choices?.role === 'driver');
-    this.sky.root.hidden = !(inRoom && v.room);
+    this.sky.root.hidden = this.race.root.hidden = !(inRoom && v.room);
+    if (race) this.race.show(race, v.me?.leader ?? false);
     if (sky) this.sky.show(sky, v.me?.leader ?? false);
     if (showRoles && v.choices) {
       this.roleTitle.textContent = 'Your seat';

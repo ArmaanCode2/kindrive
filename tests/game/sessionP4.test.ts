@@ -4,7 +4,7 @@
 // the connection, the trackers and the playback clock.
 import type { CarId } from '../../src/vehicle/cars';
 import type { SkyChoice } from '../../src/world/conditions';
-import { NO_CARS, RANDOM_SKY } from '../protocol6';
+import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { CRASH_RESEND_MS, CRASH_STORE_PREFIX, MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
 import type { CrashEventRecord, ClaimEventRecord } from '../../src/game/runEvents';
@@ -110,10 +110,10 @@ const watcher = (id: number, over: Partial<PlayerInfo> = {}) => player(id, { sta
 
 const T0 = 1_000_000;
 const running = (players: PlayerInfo[], runId = 1, t0 = T0): RoomSnapshot => ({
-  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0, sky: RANDOM_SKY, cars: NO_CARS }, build: BUILD_ID, sky: RANDOM_SKY,
+  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE }, build: BUILD_ID, sky: RANDOM_SKY, race: CRUISE,
 });
 const lobby = (players: PlayerInfo[], results: RunResult[] | null = null): RoomSnapshot => ({
-  code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID, sky: RANDOM_SKY, results,
+  code: 'ABC234', phase: 'lobby', players, run: null, build: BUILD_ID, sky: RANDOM_SKY, race: CRUISE, results,
 });
 
 const body = (over: Partial<BodyState> = {}): BodyState => ({

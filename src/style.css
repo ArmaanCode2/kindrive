@@ -610,6 +610,121 @@ body {
   box-shadow: inset 0 0 0 5px var(--sign), inset 0 0 0 8px var(--text);
 }
 
+/* A race: place, way left and time, at the top like a sign over the road. */
+.run-race {
+  position: fixed;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  padding: 8px 18px 9px;
+  text-align: center;
+  background: var(--asphalt);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-race[hidden],
+.race-note[hidden] {
+  display: none;
+}
+
+.race-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.race-place {
+  min-width: 58px;
+  text-align: right;
+  font-size: 34px;
+  line-height: 1;
+  color: var(--amber);
+}
+
+.race-of {
+  color: var(--soft);
+}
+
+.race-left {
+  min-width: 104px;
+  margin-left: 12px;
+  font-size: 18px;
+}
+
+.race-time {
+  min-width: 66px;
+  text-align: right;
+  font-size: 18px;
+  color: var(--soft);
+}
+
+.race-note {
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--amber);
+}
+
+.run-player .place {
+  min-width: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--amber);
+}
+
+.run-player .place:empty,
+.run-player .gap:empty {
+  display: none;
+}
+
+.run-player .gap {
+  min-width: 52px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--soft);
+}
+
+.race-picker {
+  margin-bottom: 12px;
+}
+
+.race-picker[hidden] {
+  display: none;
+}
+
+.race-picker .field {
+  margin-bottom: 0;
+}
+
+.race-picker select {
+  color-scheme: dark;
+  width: 100%;
+  cursor: pointer;
+}
+
+.race-picker select:disabled {
+  opacity: 1;
+  color: var(--muted);
+  cursor: default;
+}
+
+.race-strict {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-top: 4px;
+  font-size: 14px;
+  color: var(--soft);
+  cursor: pointer;
+}
+
+.race-strict[hidden] {
+  display: none;
+}
+
 .run-panel {
   position: fixed;
   right: 20px;

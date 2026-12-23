@@ -69,14 +69,16 @@ import { carsInRange, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type Traf
 import { carHeading } from '../traffic/lanePose';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
-import { findPlayer, SEAT_NAMES } from '../ui/lobbyState';
+import { findPlayer, hasCar, SEAT_NAMES } from '../ui/lobbyState';
 import { PerfOverlay } from '../ui/perfOverlay';
-import { formatDistance, soloResult } from '../ui/results';
+import { formatDistance, formatRaceTime, soloResult } from '../ui/results';
 import { BestDrive, type DriveOutcome } from './best';
 import { ClosePasses } from './closePass';
+import { CRUISE, ordinal, type RaceChoice } from './race';
+import { RaceRun } from './raceRun';
 import { gamepadShake, onGrooves, truckAir, type Felt } from '../vehicle/rumble';
 import { Slipstream } from '../vehicle/slipstream';
-import { RunHud } from '../ui/runHud';
+import { RunHud, type RaceShown } from '../ui/runHud';
 import { RunKeys } from '../ui/runKeys';
 import { ChunkManager } from '../world/chunks';
 import { countdownLabel } from './carState';
@@ -95,6 +97,7 @@ import { benchmarkP90, benchmarkRestartsScene } from './benchmark';
 import { drawableViewport, viewportPixels } from './viewport';
 import type { WreckModel } from './wrecks';
 import { Landmarks } from '../world/landmarks';
+import { RaceGate } from '../world/raceGate';
 import { terrainHeight } from '../world/chunkGeometry';
 import { ROAD } from '../world/road';
 import { Sea } from '../world/sea';
@@ -196,6 +199,10 @@ export class Game {
   private readonly hoodColor = new THREE.Color();
   /** Bridges and sign gantries. */
   readonly landmarks: Landmarks;
+  private readonly gate: RaceGate;
+  readonly race = new RaceRun();
+  private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN };
+  private finishTold = false;
   readonly sea: Sea;
   private readonly camAhead = new THREE.Vector3();
   private readonly camVel = new THREE.Vector3();
@@ -430,6 +437,7 @@ export class Game {
     this.chunks.setPlants(this.tier.plants);
     this.chunks.setNearDetail(this.tier.name !== 'low');
     this.landmarks = new Landmarks(this.sim.road, this.sim.physics, this.ctx.scene, propMat, (map) => patchSurface(new THREE.MeshLambertMaterial({ map }), 'prop'), DECOR_LAYER);
+    this.gate = new RaceGate(this.sim.road, this.sim.physics, this.ctx.scene, propMat, (map) => patchSurface(new THREE.MeshLambertMaterial({ map }), 'prop'), DECOR_LAYER);
     this.chunks.setAhead(roadAhead(this.tier.drawDistance));
 
     // (Shadows from both sides of the sheet metal: a car has no floor, and light would come through the bonnet.)
@@ -453,7 +461,7 @@ export class Game {
     this.rain = new Rain(this.ctx.scene);
     this.reflection = new Reflection();
     this.ctx.sky.mesh.layers.enable(LIGHTS_LAYER);
-    for (const o of [...this.chunks.props, ...this.landmarks.meshes, ...this.trafficView.bodies, this.carView.root]) mirrored(o);
+    for (const o of [...this.chunks.props, ...this.landmarks.meshes, ...this.gate.meshes, ...this.trafficView.bodies, this.carView.root]) mirrored(o);
     // P4 crash pieces (E), sharing existing materials so a crash compiles no new shader.
     this.ragdolls = new RagdollView(this.ctx.scene, this.cabins.avatars.body.material as THREE.Material);
     this.decals = new WindshieldDecals(this.ctx.scene, MAX_PLAYERS);
@@ -483,7 +491,7 @@ export class Game {
     const sim = this.sim;
     this.runHost = {
       snapshot: sim.snapshot,
-      startRun: (seed, slot, car, sky) => this.startRun(seed, slot, sky, car),
+      startRun: (seed, slot, car, sky, race) => this.startRun(seed, slot, sky, car, race),
       setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
       syncRunTime: (seconds) => sim.syncRunTime(seconds),
       setPaused: (paused, pausedForSeconds) => sim.setPaused(paused, pausedForSeconds),
@@ -575,13 +583,54 @@ export class Game {
   }
 
   /** Start a shared run on a spawn slot (multiplayer): like restartRun, with the room's seed, weather and car. */
-  startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car?: CarId): void {
+  startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car?: CarId, race: Readonly<RaceChoice> = CRUISE): void {
+    this.newRace(race);
     if (this.sim.takeRoad(seed)) this.newRoad();
     this.sim.restartRun(seed, slot, car, sky);
     this.carView.setBodyColor(slotColor(slot));
     this.afterRestart();
     this.resetCrashScene();
     this.settleTier();
+  }
+
+  /** Another run: its gate, if it is a race, and nobody through it yet. */
+  private newRace(race: Readonly<RaceChoice>): void {
+    this.race.reset();
+    this.gate.setRace(race.km);
+    this.finishTold = false;
+  }
+
+  /** After a physics step of our own car in a room: through the gate, or a touch of the traffic in a strict race. */
+  private raceStep(session: MultiplayerSession, race: Readonly<RaceChoice>, now: number): void {
+    const snap = this.sim.snapshot, at = this.race.step(race.km, this.sim.worldZ(), snap.runTime * 1000);
+    if (at === at && !this.crash.flow.crashed) session.reportFinish(at);
+    if (race.strict && snap.newHitCount > 0) this.race.touch(now);
+  }
+
+  /** Places, way left and time of the race on our timeline, for the display. */
+  private showRace(session: MultiplayerSession | null, viewing: boolean, now: number): void {
+    const race = session && session.timelineRunId >= 0 ? session.timelineRace : CRUISE, room = session?.state.room;
+    if (!session || race.km === 0 || room?.phase !== 'running') { this.runHud.race(null, this.units, now); return; }
+    const all = this.race, shown = this.raceShown;
+    all.begin();
+    for (const p of room.players) {
+      if (p.role !== 'driver' || (p.finish === undefined && !hasCar(p))) continue;
+      const own = p.id === session.you && !viewing, r = session.remotes[p.id];
+      all.add(p.id, own ? this.focusWorldZ : r.visible ? r.pose.pz : Number.NaN, p.finish, race.km);
+    }
+    all.end();
+    shown.count = all.count;
+    shown.me = viewing ? this.watchedNow : session.you;
+    shown.length = race.km * 1000;
+    shown.timeMs = viewing ? session.playbackMs : session.runMs();
+    shown.endsInMs = session.raceEndsInMs();
+    this.runHud.race(shown, this.units, now);
+    // The room has our time: that is the moment to say it.
+    const mine = session.you >= 0 ? findPlayer(room, session.you)?.finish : undefined;
+    if (mine === undefined || this.finishTold) return;
+    this.finishTold = true;
+    this.hud.tell(all.placeOf(session.you) === 1 ? 'You win!' : `${ordinal(all.placeOf(session.you))} place`, `Through the gate in ${formatRaceTime(mine)}`);
+    this.sound.play('go', 'ui');
   }
 
   private leaveSession(): void {
@@ -591,6 +640,8 @@ export class Game {
     for (const v of this.remoteViews) v?.setVisible(false);
     this.sim.setClockFrozen(false);
     this.sim.setPaused(false);
+    this.newRace(CRUISE);
+    this.runHud.race(null, this.units, 0);
     this.runHud.render(null);
     this.runHud.setViewer('');
     this.counted = '';
@@ -1020,11 +1071,14 @@ export class Game {
     if (!viewing) {
       // Crash detection, hits and claims for our own car: solo, driving, or the wreck right after a crash.
       const ownCar = !benchmarking && (this.modeName === 'solo' || (session !== null && (session.driving || localCrash)));
+      const racing = ownCar && session !== null && session.driving && session.timelineRace.km > 0;
       for (let i = 0; i < plan.steps; i++) {
         sim.step(si);
         this.physicsTimes.push(sim.lastStepMs);
         if (ownCar) this.crash.afterStep(now, this.dctx, sim.snapshot.runTime * 1000);
+        if (racing) this.raceStep(session!, session!.timelineRace, now);
       }
+      if (racing && this.race.touchDue(now) && !flow.crashed) { session!.reportTouch(); this.hud.tell('Out', 'You touched another car'); this.sound.play('over', 'ui'); }
       if (plan.steps === 0) sim.maintain();
     }
     const shift = sim.takeShift();
@@ -1249,6 +1303,7 @@ export class Game {
     this.hud.setAside(this.ragdollCamOn || cockpitView);
     this.hud.engine(viewing ? 0 : sim.snapshot.gear, sim.snapshot.rpm / sim.snapshot.redline);
     this.hud.draft(sim.car.draft > 0.35);
+    this.showRace(session, viewing, now);
 
     const cpuMs = performance.now() - cpuStart;
     const workMs = Math.max(cpuMs, this.gpuTimer.lastMs);
@@ -1380,9 +1435,11 @@ export class Game {
     WORLD.kdFine.value = this.tier.name === 'low' ? 0 : 1;
     updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);
     this.landmarks.setLamps(l.lamps);
+    this.gate.setLamps(l.lamps);
     this.sea.update(this.rig.camera.position.z + this.originZ, this.originZ);
     this.trafficView.shadows.light(l, this.ctx.sun, this.tier.shadowMapSize > 0 ? this.ctx.sun.shadow.intensity : 0, this.picture.hdr, this.ctx.scene.fog as THREE.Fog);
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
+    this.gate.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
     followWithSun(this.ctx, this.pos, l);
     this.picture.bloomStrength = l.bloom;
@@ -1726,7 +1783,7 @@ export class Game {
     this.sceneRunId = id;
     if (id >= 0) this.passes.reset(); // not at the end of one: the results still show them
     if (sceneNeedsRestart(prev, id, session.appliedRunId)) {
-      this.startRun(id >= 0 ? session.timelineSeed : this.sim.trafficSeed, Math.max(0, session.you), session.timelineSky, session.carOf(Math.max(0, session.you)));
+      this.startRun(id >= 0 ? session.timelineSeed : this.sim.trafficSeed, Math.max(0, session.you), session.timelineSky, session.carOf(Math.max(0, session.you)), id >= 0 ? session.timelineRace : CRUISE);
     } else {
       this.resetCrashScene();
     }

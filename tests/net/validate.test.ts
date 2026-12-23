@@ -1,4 +1,4 @@
-import { NO_CARS, RANDOM_SKY } from '../protocol6';
+import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
 import { describe, expect, it } from 'vitest';
 import { MAX_SERVER_TEXT, parseServerMessage } from '../../src/net/validate';
 import type { PlayerInfo, RoomSnapshot } from '../../src/net/protocol';
@@ -8,7 +8,7 @@ function player(over: Partial<PlayerInfo> = {}): PlayerInfo {
 }
 
 function room(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
-  return { code: 'ABC234', phase: 'lobby', players: [player()], run: null, build: 'dev', sky: RANDOM_SKY, ...over };
+  return { code: 'ABC234', phase: 'lobby', players: [player()], run: null, build: 'dev', sky: RANDOM_SKY, race: CRUISE, ...over };
 }
 
 const parse = (v: unknown) => parseServerMessage(JSON.stringify(v));
@@ -17,7 +17,7 @@ describe('parseServerMessage', () => {
   it('accepts every valid message type and returns a clean copy', () => {
     const r = room({
       phase: 'running',
-      run: { runId: 3, seed: 4294967295, t0: 1_700_000_000_123.5, sky: RANDOM_SKY, cars: NO_CARS },
+      run: { runId: 3, seed: 4294967295, t0: 1_700_000_000_123.5, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE },
       players: [player(), player({ id: 7, nickname: 'Bo', leader: false, status: 'waiting', connected: false })],
     });
     const welcome = parse({ t: 'welcome', you: 7, room: r, now: 1_700_000_000_000, extra: 'ignored' });
@@ -80,15 +80,15 @@ describe('parseServerMessage', () => {
     ['room: leader not boolean', { t: 'room', room: room({ players: [player({ leader: 'yes' as any })] }) }],
     ['room: player null', { t: 'room', room: room({ players: [null as any] }) }],
     ['room: run not an object', { t: 'room', room: room({ run: 5 as any }) }],
-    ['room: seed too big', { t: 'room', room: room({ run: { runId: 1, seed: 2 ** 32, t0: 1, sky: RANDOM_SKY, cars: NO_CARS } }) }],
+    ['room: seed too big', { t: 'room', room: room({ run: { runId: 1, seed: 2 ** 32, t0: 1, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE } }) }],
     ['room: unknown weather', { t: 'room', room: room({ sky: { weather: 'snow', time: 'day' } as any }) }],
     ['room: no weather', { t: 'room', room: room({ sky: undefined }) }],
     ['player: unknown car', { t: 'room', room: room({ players: [player({ car: 'tank' as any })] }) }],
-    ['run: a car too few', { t: 'room', room: room({ run: { runId: 1, seed: 1, t0: 1, sky: RANDOM_SKY, cars: NO_CARS.slice(1) } }) }],
-    ['run: unknown car', { t: 'room', room: room({ run: { runId: 1, seed: 1, t0: 1, sky: RANDOM_SKY, cars: [...NO_CARS.slice(1), 'tank' as any] } }) }],
-    ['room: negative seed', { t: 'room', room: room({ run: { runId: 1, seed: -1, t0: 1, sky: RANDOM_SKY, cars: NO_CARS } }) }],
-    ['room: fractional runId', { t: 'room', room: room({ run: { runId: 1.5, seed: 1, t0: 1, sky: RANDOM_SKY, cars: NO_CARS } }) }],
-    ['room: t0 not a number', { t: 'room', room: room({ run: { runId: 1, seed: 1, t0: '1' as any, sky: RANDOM_SKY, cars: NO_CARS } }) }],
+    ['run: a car too few', { t: 'room', room: room({ run: { runId: 1, seed: 1, t0: 1, sky: RANDOM_SKY, cars: NO_CARS.slice(1), race: CRUISE } }) }],
+    ['run: unknown car', { t: 'room', room: room({ run: { runId: 1, seed: 1, t0: 1, sky: RANDOM_SKY, cars: [...NO_CARS.slice(1), 'tank' as any], race: CRUISE } }) }],
+    ['room: negative seed', { t: 'room', room: room({ run: { runId: 1, seed: -1, t0: 1, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE } }) }],
+    ['room: fractional runId', { t: 'room', room: room({ run: { runId: 1.5, seed: 1, t0: 1, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE } }) }],
+    ['room: t0 not a number', { t: 'room', room: room({ run: { runId: 1, seed: 1, t0: '1' as any, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE } }) }],
     ['room: build too long', { t: 'room', room: room({ build: 'x'.repeat(33) }) }],
     ['room: build missing', { t: 'room', room: { ...room(), build: undefined } }],
     ['pong: t2 missing', { t: 'pong', t1: 1 }],
@@ -151,11 +151,11 @@ describe('parseServerMessage: Phase 4 events and results', () => {
 
   it('parses run results in the room snapshot and rejects bad ones', () => {
     const room = (results: unknown) => ({
-      t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', sky: RANDOM_SKY, results },
+      t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', sky: RANDOM_SKY, race: CRUISE, results },
     });
     const good = [{ id: 0, nickname: 'Ann', distance: 1234.5, timeMs: 61_000, outcome: 'crashed' }];
-    expect(parse(room(good))).toEqual({ t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', sky: RANDOM_SKY, results: good } });
-    expect(parse(room(null))).toEqual({ t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', sky: RANDOM_SKY, results: null } });
+    expect(parse(room(good))).toEqual({ t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', sky: RANDOM_SKY, race: CRUISE, results: good } });
+    expect(parse(room(null))).toEqual({ t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', sky: RANDOM_SKY, race: CRUISE, results: null } });
     expect(parse(room([{ ...good[0], outcome: 'won' }]))).toBeNull();
     expect(parse(room([{ ...good[0], distance: -1 }]))).toBeNull();
     expect(parse(room([{ ...good[0], nickname: 'x'.repeat(40) }]))).toBeNull();

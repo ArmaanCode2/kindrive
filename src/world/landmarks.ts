@@ -106,7 +106,7 @@ export function bridgeGeometry(): THREE.BufferGeometry {
 }
 
 /** A gantry over our four lanes, from the median to outside the rail. */
-function gantryGeometry(): THREE.BufferGeometry {
+export function gantryGeometry(): THREE.BufferGeometry {
   const steel = 0x8d939a, x0 = 0, x1 = -HALF_ROAD - 1.1, mid = (x0 + x1) / 2, w = Math.abs(x1 - x0);
   return boxes([
     [0.3, 8.2, 0.3, x0, 4.1, 0, steel], [0.36, 8.8, 0.36, x1, 3.7, 0, steel],
@@ -116,7 +116,7 @@ function gantryGeometry(): THREE.BufferGeometry {
 }
 
 /** The letters of the panels (style.css), too. */
-const LETTERS = "'National Park', system-ui, sans-serif";
+export const LETTERS = "'National Park', system-ui, sans-serif";
 /** Six signs on one picture, two across: green, white frame, place and distance on the left, the exit on a small plate. */
 function signPicture(): THREE.CanvasTexture {
   const c = document.createElement('canvas'), W = 512, H = 170;

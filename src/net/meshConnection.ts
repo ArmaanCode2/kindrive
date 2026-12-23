@@ -217,8 +217,8 @@ class MeshConnection implements RoomConnection {
   }
 
   sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void {
-    if (msg.t === 'crash' || msg.t === 'leaveCar' || msg.t === 'claim') {
-      // The room takes the distance from our last frame, and checks a crash and a car we hit against it.
+    if (msg.t === 'crash' || msg.t === 'leaveCar' || msg.t === 'claim' || msg.t === 'finish' || msg.t === 'touch') {
+      // The room takes the distance from our last frame, and checks a crash, a car we hit and a finish against it.
       this.packHeld();
       this.toRoom(this.localNow());
       if (msg.t === 'crash' && this.running && this.crashedRun !== this.runId) {

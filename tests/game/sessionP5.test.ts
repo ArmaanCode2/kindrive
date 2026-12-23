@@ -1,7 +1,7 @@
 // MultiplayerSession, Phase 5: a crash that arrives directly from the crashing player's page, before the room has
 // judged it. It plays at once; the room's copy confirms it, changes it (then the room's version plays instead), or
 // never comes (then it is taken back). Whichever copy is first, every client plays the same crash once.
-import { NO_CARS, RANDOM_SKY } from '../protocol6';
+import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ejectSeed } from '../../src/game/eject';
 import { CRASH_CONFIRM_MAX_MS, CRASH_CONFIRM_MS, MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
@@ -38,7 +38,7 @@ const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
 });
 const rider = (id: number, car: number, seat: number) => player(id, { status: 'riding', role: 'passenger', seat: { car, seat } });
 const running = (players: PlayerInfo[], runId = 1): RoomSnapshot => ({
-  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0: T0, sky: RANDOM_SKY, cars: NO_CARS }, build: BUILD_ID, sky: RANDOM_SKY,
+  code: 'ABC234', phase: 'running', players, run: { runId, seed: 500 + runId, t0: T0, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE }, build: BUILD_ID, sky: RANDOM_SKY, race: CRUISE,
 });
 const STATE: CrashReport = { px: 1, py: 0.6, pz: 900, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 25, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1 };
 const AFTER = { vx: 1, vy: 0, vz: 12, wy: 0.5 };
@@ -231,7 +231,7 @@ describe('a crash that arrives directly', () => {
   it('a new run forgets it', () => {
     join([player(0), player(1)], 1);
     conn.direct(direct());
-    conn.message({ t: 'room', room: { ...running([player(0), player(1)], 2), run: { runId: 2, seed: 9, t0: T0 + 11_000, sky: RANDOM_SKY, cars: NO_CARS } } });
+    conn.message({ t: 'room', room: { ...running([player(0), player(1)], 2), run: { runId: 2, seed: 9, t0: T0 + 11_000, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE } } });
     expect(play(Infinity)).toEqual([]);
     for (let i = 0; i < 30; i++) frame(500);
     expect(undone()).toEqual([]);
