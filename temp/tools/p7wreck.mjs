@@ -11,7 +11,7 @@ const page = async (name) => { const p = await (await browser.newContext({ viewp
 try {
   for (const sky of (process.env.SKIES ?? 'storm-night,clear-day').split(',')) {
     const [weather, time] = sky.split('-'), ann = await page('Ann'), ben = await page('Ben');
-    await ann.goto(`${base}/?tier=low`); await ann.evaluate((car) => __store.update({ driving: { car } }), process.env.CAR ?? 'sports');
+    await ann.goto(`${base}/?tier=low`); await ann.waitForFunction(() => window.__store && window.__game, null, { timeout: 30000 }); await ann.evaluate((car) => __store.update({ driving: { car } }), process.env.CAR ?? 'sports');
     await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.getByRole('button', { name: 'Create room' }).click(); await ann.waitForURL(/\/r\//);
     await ann.locator('[data-act=sky-weather]:visible').selectOption(weather); await ann.locator('[data-act=sky-time]:visible').selectOption(time);
     await ben.goto(`${ann.url()}?tier=${tier}`); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click(); await ben.locator('[data-act=ready]').waitFor({ timeout: 20000 });

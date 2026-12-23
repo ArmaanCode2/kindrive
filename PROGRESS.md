@@ -7,8 +7,9 @@
 | 1. New sports car: body, glass, rims of "Afsona" (gbarzu), mirrors of "V12 Goblin" (ollitei), slats and plate our own. `bakeHeroes.mjs <folder> <meshoptimizer> sports,wheels` makes only these | done |
 | 2. Wheels: tyres and rim wells made in code (`src/render/tyres.ts`), brakes stand still, rims blur from 16 m/s | done |
 | 3. Shadows: `src/render/groundShadows.ts` works out under every car what it hides of the sky, of the two nearest street lamps and (without a shadow map) of the sun; the sun's own shadows (`SUN_SHADOW` in worldShading.ts) are sharp at the ground and softer further up, High has a map of 2048; tail lights close up are the strip of the model, no ball | done |
-| 4. Full run in the cloud, report | running |
+| 4. Full run in the cloud on 20b1fe5: type checks, build, bots (83 checks), 2111 of 2112 tests; the one that failed (roof over the back seats 9 mm too low) is repaired after it | done |
 
+Seen in Brave: day, evening, morning, clouds, night, rain; High, Mid, Low; driver's seat; menu and lobby; vans, bus, truck; a crash with two players. Graphics card (RTX 3050, High, Full HD): about 2 to 4 ms a frame, the shadows under the cars cannot be told apart from the noise (`temp/tools/gpucost.mjs`).
 Picture tools: `p7car.mjs` (AIM="x,y,z" where it looks, FAST=30 wheels at 30 m/s), `p7traffic.mjs` (other cars, now on the road). One at a time: two are starved by the processor limit.
 
 Resuming? Read this block first.

@@ -45,7 +45,7 @@ const CARS = {
       }
     },
     // Two more sit behind: the roof falls off later than on the real one.
-    raise: ([, y, z]) => { const s = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; return 0.055 * s(y, 0.9, 1.04) * s(z, -0.15, -0.8) * (1 - s(z, -1.0, -1.8)); },
+    raise: ([, y, z]) => { const s = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; return 0.07 * s(y, 0.9, 1.04) * s(z, -0.15, -0.8) * (1 - s(z, -1.0, -1.8)); },
     file: '9fa46080', inside: true, shell: (q, c) => /MainBody_10/.test(q.path) && /Roof/.test(q.material) && c[1] > 0.72 && c[2] > -1.35, width: 1.94, bodyHalf: 0.991, roof: 1.23, top: 1.047, axles: [-1.493, 1.313], ends: [-2.346, 2.371],
     of(q, c, n) {
       const m = q.material, o = q.path;
