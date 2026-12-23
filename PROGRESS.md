@@ -1,14 +1,14 @@
 # Progress: improvements after the big upgrade
 
 ## Status
-**Now (asked 2026-12-24): three new modes in five phases, one after the other.** Plan: `temp/plan-modes.md`, approved as it stands, my defaults for the open questions. Building is approved; pushing and going live are not (one yes per deploy). At most 2 helpers. Reviews by Claude.
+**Two new modes are built and in `main`: Last one out and Police chase (plan `temp/plan-modes.md`, design `temp/design-modes.md`).** On 2026-12-24 the owner stopped after the chase: Co-pilot, chase extras and party night wait in `temp/plan-modes-later.md` and start only when they ask. Not live, not pushed: the next deploy needs a new yes; after it everybody has to reload once (protocol 13), and every road is another one.
 | Phase | State |
 |---|---|
 | M1 Modes and Last one out | done: with 2, 3 and 8 bots every page names the same cars, always the ones really last (`PLAY=last2`, `last3`, `last8`; also with `LINKS=0`); reviewed, nine faults repaired. `mode` of a race choice (`modeOf`, never ask `km`), `play` in the room's state (what changes during a run), `lastOut.ts` (rules), `modeView.ts` + `modeHud.ts` (what it shows), `modePicker.ts` (card), wins of the evening; protocol 13, a gate can stand at 3 km (every road is another one again). Three players in Brave played a whole round (`temp/tools/last.mjs`) |
 | M2 Police chase | done: rules in `game/chase.ts` (room and pages share them; the room alone decides), roles in `play.chase`, a crashed car gets another life (`game/lives.ts`, `back` of a player: the way for any later mode in which a crash is not the end), matched cars (`specOf`), signs in `modeView.ts`, police cars in `render/police.ts`, siren in `sound/siren.ts`. Bots play it with 2, 3 and 8 and check every catch against the true places (`PLAY=chase2`, `chase3`, `chase8`; also `LINKS=0`); three players in Brave (`temp/tools/chase.mjs`); eight police cars on Low: 7.7 ms a picture on the graphics card. Reviewed, twelve faults repaired |
-| M3 Chase extras | |
-| M4 Co-pilot | |
-| M5 Party night | |
+| M3 Chase extras | later (`temp/plan-modes-later.md`) |
+| M4 Co-pilot | later |
+| M5 Party night | later |
 
 **All phases asked for on 2026-12-23 are built and in `main`: 1, 1B, 2, 2B, 3 and 4.** Plan: `temp/plan-next-phases.md`. **LIVE since 2026-12-23:** build 14f12a1ba5, Cloudflare version 9d82ed10-b851-4505-81a3-61326bd02879 (before: 429a4b9fbd, e57ac8ec-84b4-4810-b1f5-c8f8d469cd57). Two players on the live site: joined, drove and bumped, no errors. Not pushed: the owner does that. That yes is used up, the next deploy needs a new one. Checked on 57a5691 (since then only notes and a tool changed): types, 2425 tests, build, bots 83 of 83, without links 76 of 76. A whole race of two players with bumping on passes in Brave (`BUMPING=1 node temp/tools/race.mjs`). Loosened on purpose: the main script may be 225 kB (was 215); the bots' check of a car that comes back from a hidden tab allows for a wet road in dry weather, too (better: the car's real grip). The jumps of 1.2 to 1.5 m in the bumping part of the bots are the test itself, which sets one car behind the other in that moment. Protocol 9 -> 12: open pages must reload, and every seed is another road now. If something is wrong: `npx wrangler rollback`. Gemini only when asked. Left for the owner: a round with friends on three networks, listening to wind, crackle and the echo in tunnels, how bumping feels in the hands.
 | Phase | State |
