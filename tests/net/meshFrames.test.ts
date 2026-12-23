@@ -96,12 +96,44 @@ describe('positions over the links', () => {
     await drive(10_000);
     for (let i = 0; i < 3; i++) {
       expect(binaries(w, `p${i}`)).toBeGreaterThanOrEqual(45);
-      expect(binaries(w, `p${i}`)).toBeLessThanOrEqual(56);
-      expect(messages(w, `p${i}`)).toBeGreaterThanOrEqual(9);
-      expect(messages(w, `p${i}`)).toBeLessThanOrEqual(12);
+      expect(binaries(w, `p${i}`)).toBeLessThanOrEqual(76);
+      expect(messages(w, `p${i}`)).toBeLessThanOrEqual(27); // a slow way to the room: every 400 ms
       expect(w.hub.player(i)?.status).toBe('driving');
     }
     expect(all[0].conn.room?.phase).toBe('running');
+  });
+
+  it('with a quick way to the room one message a second is enough, 5 positions in each', async () => {
+    w.roomMs = 40;
+    await start(3);
+    await drive(2000);
+    w.sent.length = 0;
+    await drive(10_000);
+    for (let i = 0; i < 3; i++) {
+      expect(messages(w, `p${i}`)).toBeGreaterThanOrEqual(9);
+      expect(messages(w, `p${i}`)).toBeLessThanOrEqual(12);
+      expect(binaries(w, `p${i}`)).toBeGreaterThanOrEqual(45);
+      expect(w.hub.player(i)?.status).toBe('driving');
+    }
+  });
+
+  it('a link that dies with a quick way to the room: the car keeps its place although the room heard of it once a second', async () => {
+    w.roomMs = 40;
+    const [a] = await start(2);
+    await drive(4000);
+    const tracker = createRemoteCarTracker();
+    const pose = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, steer: 0, flags: 0, stale: false };
+    let seen = a.cars.length - 1, worst = 0;
+    const play = (ms: number) => drive(ms, () => {
+      tracker.fallbackAgeMs = a.conn.relayAgeMs!(1);
+      for (; seen < a.cars.length; seen++) tracker.push(a.cars[seen]);
+      const t = a.conn.clock.now() - a.conn.room!.run!.t0;
+      if (tracker.sample(t, pose)) worst = Math.max(worst, Math.abs(z(t) - pose.pz));
+    });
+    await play(1000);
+    w.rtc.dead = w.rtc.blocked = w.rtc.silentClose = true;
+    await play(5000);
+    expect(worst).toBeLessThan(4);
   });
 
   it('one player who needs the room\'s copies: everybody sends 20 a second there, and that player sees every car', async () => {
@@ -124,8 +156,8 @@ describe('positions over the links', () => {
     await drive(1000);
     w.sent.length = 0;
     await drive(4000);
-    expect(binaries(w, 'p0')).toBeLessThanOrEqual(24);
-    expect(messages(w, 'p0')).toBeLessThanOrEqual(5);
+    expect(binaries(w, 'p0')).toBeLessThanOrEqual(32);
+    expect(messages(w, 'p0')).toBeLessThanOrEqual(11);
     expect(w.hub.player(0)?.status).toBe('driving');
   });
 
@@ -141,7 +173,7 @@ describe('positions over the links', () => {
     w.sent.length = 0;
     await drive(2000);
     expect(late.conn.mesh!.phase(0)).toBe('open');
-    expect(binaries(w, 'p0')).toBeLessThanOrEqual(15);
+    expect(messages(w, 'p0')).toBeLessThanOrEqual(6);
   });
 
   it('loss and overtaking: still in order, no copy taken for news, and the viewing delay stays short', async () => {
@@ -221,7 +253,7 @@ describe('positions over the links', () => {
     expect(worst).toBeLessThan(10); // 20 m if it slowed down after a quarter of a second
   });
 
-  it('whoever stops hearing us says so through the room: 20 a second long before the last heartbeat would run out', async () => {
+  it('whoever stops hearing us says so through the room: 20 a second at the latest when the last heartbeat runs out', async () => {
     w.roomMs = 50;
     const [, b] = await start(2);
     await drive(4000);

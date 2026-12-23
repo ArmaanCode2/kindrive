@@ -9,7 +9,7 @@
 //   changes, and the newest one before `crash` and `leaveCar`. A hidden tab's PAUSED frame also goes over the
 //   reliable channel: nothing would repeat it.
 // - Every message to the room costs the same, however long (P8). So positions wait and go together: for a second
-//   while all is direct (ROOM_EVERY_MS), for two positions otherwise (RELAY_EVERY_MS), with the head's direction.
+//   while all is direct (ROOM_EVERY_MS; less with a slow way to the room), for two positions otherwise (RELAY_EVERY_MS), with the head's direction.
 // - "Depends on its copies" is what the others say in their heartbeats: each of them tells us whether our frames
 //   reach it directly right now. A player who does not say so, or has only just come, counts as depending. Whoever
 //   stops hearing us says it through the room too (`deaf`): the link is what broke.
@@ -47,13 +47,20 @@ const REPORT_EVERY_MS = 60_000;
 /** Our positions to the room while nobody depends on its copies: 5 a second (frames come every 50 ms), in one message. */
 export const ROOM_GAP_MS = 200;
 export const ROOM_EVERY_MS = 1000;
+/**
+ * The same for somebody with a slow way to the room (a round trip over SLOW_ROOM_MS). Should a direct link break, the
+ * friends draw our car from the room's copies until we send faster; what the way takes and what waiting takes add up,
+ * and after about a second and a half the car would fall behind and then jump.
+ */
+export const ROOM_EVERY_SLOW_MS = 400;
+export const SLOW_ROOM_MS = 300;
 /** A message to the room while somebody depends on its copies: this often, and when the day's free requests run low. */
 export const RELAY_EVERY_MS = 100;
 export const RELAY_THRIFT_MS = 200;
 /** Somebody whose own car has sent no position for this long (a passenger) sends the head by itself. */
 const NO_CAR_MS = 300;
 /** A heartbeat saying "I hear you directly" counts this long (they come twice a second, from a hidden tab once). */
-export const HEARS_FRESH_MS = 2000;
+export const HEARS_FRESH_MS = 1300;
 /** A driver's frames count as reaching us directly while the last one is no older than this. */
 export const DIRECT_FRESH_MS = 700;
 /** Somebody who sends no frames (not driving) is heard directly while anything came over the link this recently. */
@@ -229,12 +236,16 @@ class MeshConnection implements RoomConnection {
       Object.assign(this.held, rec);
       this.hasHeld = true;
     }
-    if (atOnce || this.packed === MAX_BUNDLE_CARS || now - this.roomAt >= this.pace(direct) - 10) this.toRoom(now);
+    if (atOnce || this.packed === MAX_BUNDLE_CARS || now - this.roomAt >= this.pace(direct) - 10) {
+      this.packHeld(); // the newest there is
+      this.toRoom(now);
+    }
   }
 
   /** How long a message to the room is filled. */
   private pace(direct: boolean): number {
-    return direct ? ROOM_EVERY_MS : this.room_.room?.thrift ? RELAY_THRIFT_MS : RELAY_EVERY_MS;
+    if (direct) return this.room_.clock.rttMs > SLOW_ROOM_MS ? ROOM_EVERY_SLOW_MS : ROOM_EVERY_MS;
+    return this.room_.room?.thrift ? RELAY_THRIFT_MS : RELAY_EVERY_MS;
   }
 
   sendHeadState(rec: HeadStateRecord): void {
@@ -254,7 +265,7 @@ class MeshConnection implements RoomConnection {
   }
 
   private packCar(rec: CarStateRecord, now: number): void {
-    if (this.packed === MAX_BUNDLE_CARS) this.toRoom(now);
+    if (this.packed === MAX_BUNDLE_CARS) this.toRoom(now); // (full: the older ones go first)
     this.hasHeld = false;
     this.packedAt = now;
     this.roomFlags = rec.flags; // (also with the room away: the links go on, and only a change goes the sure way)

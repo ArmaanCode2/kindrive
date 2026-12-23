@@ -319,19 +319,19 @@ describe('abuse: rate limits', () => {
     expect(b.binaries.length).toBeGreaterThanOrEqual(MAX_CAR_STATES_PER_SECOND + 10 * CAR_STATE_HZ - 1);
   });
 
-  it('only drops a sustained car-state flood, never closes the socket', () => {
+  it('drops what is too much of a sustained car-state flood, and closes the socket when it goes on: every message costs', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     for (let i = 0; i < 2000; i++) {
       h.room.message(a, frame());
+      if (i < 200) expect(a.closed).toBeNull(); // (a pile that was stuck does no harm)
       h.advance(5); // 200 frames per second for 10 s
     }
-    expect(a.closed).toBeNull();
-    expect(a.all('error')).toHaveLength(0);
-    expect(h.player(0)?.connected).toBe(true);
-    // Never more than the bucket allows: the burst plus the refill over 10 s.
+    expectClosed(a, 'RATE_LIMITED');
+    expect(b.closed).toBeNull();
+    // Never more than the bucket allows: the burst plus the refill until then.
     expect(b.binaries.length).toBeLessThanOrEqual(MAX_CAR_STATES_PER_SECOND * 11 + 1);
-    expect(b.binaries.length).toBeGreaterThanOrEqual(MAX_CAR_STATES_PER_SECOND * 10);
+    expect(b.binaries.length).toBeGreaterThanOrEqual(MAX_CAR_STATES_PER_SECOND);
   });
 
   it('only drops the burst a long TCP stall releases (over 600 frames at once)', () => {
