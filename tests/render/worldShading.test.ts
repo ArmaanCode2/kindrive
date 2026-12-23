@@ -7,7 +7,7 @@ import { trafficCar } from '../../src/render/carModel';
 import { REBASE_DISTANCE } from '../../src/game/simulation';
 import { GROUND_SCALES, LAMP, patchSurface, SWAY_PER_METRE, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 import { conditionsAt, newConditions } from '../../src/world/conditions';
-import { Road } from '../../src/world/road';
+import { Road, roadLineAt } from '../../src/world/road';
 
 /** What three hands to onBeforeCompile. */
 const compile = (kind: SurfaceKind) => {
@@ -60,10 +60,9 @@ describe('updateWorld', () => {
     let worst = 0;
     for (let z = 0; z < 6000; z += 97) {
       updateWorld(l, 1, 1, 0, 0, road, z, 0);
-      const r = WORLD.kdRoad.value;
-      for (let ahead = -20; ahead <= 160; ahead += 10) { const d = z + ahead - r.w; worst = Math.max(worst, Math.abs(r.x + r.y * d + r.z * d * d - road.lateral(z + ahead))); }
+      for (let ahead = -100; ahead <= 900; ahead += 50) worst = Math.max(worst, Math.abs(roadLineAt(WORLD.kdRoadAt.value, WORLD.kdRoadFrom.value, z + ahead) - road.lateral(z + ahead)));
     }
-    expect(worst).toBeLessThan(2);
+    expect(worst).toBeLessThan(0.6);
   });
 });
 

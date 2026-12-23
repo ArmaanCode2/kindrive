@@ -11,7 +11,7 @@
 //   picture of the lights or of the whole scene (reflection.ts).
 // - Paint and glass mirror sky and lamps the same way.
 import * as THREE from 'three';
-import { ROAD, type Road } from '../world/road';
+import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import type { Light } from './atmosphere';
 import { noiseTexture } from './noise';
 
@@ -37,8 +37,8 @@ export const WORLD = {
   /** How far the clouds have come, in turns of the noise. */
   kdDrift: { value: new THREE.Vector2() },
   kdDisc: { value: 1 }, kdWet: { value: 0 }, kdRain: { value: 0 }, kdTime: { value: 0 }, kdCarLights: { value: 0 },
-  /** Road centre x = r.x + r.y dz + r.z dz^2 with dz = z - r.w. */
-  kdRoad: { value: new THREE.Vector4() },
+  /** The road's centre line around the camera, for everything that stands beside it (road.ts roadLineAt). */
+  kdRoadAt: { value: new Float32Array(ROAD_LINE.points) }, kdRoadFrom: { value: 0 },
   kdHeadPos: v3(), kdHeadDir: v3(), kdHead: { value: 0 },
   kdNoise: { value: null as THREE.Texture | null },
   /** The mirrored picture, the camera it was drawn with, and whether there is one this frame (reflection.ts). */
@@ -48,7 +48,6 @@ export const WORLD = {
 const PARS = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir;
 uniform float kdDisc, kdWet, kdRain, kdTime, kdHead, kdCarLights;
-uniform vec4 kdRoad;
 uniform sampler2D kdNoise;
 #ifdef KD_ROAD
 uniform sampler2D kdMirror;
@@ -95,8 +94,22 @@ float kdHeadAt( vec3 p, vec3 n ) {
 }
 `;
 
+/** kdRoadX( z ): where the middle of the road is at z, for vertex shaders. */
+export const ROAD_LINE_GLSL = /* glsl */`
+uniform float kdRoadAt[ ${ROAD_LINE.points} ];
+uniform float kdRoadFrom;
+float kdRoadX( float z ) {
+	float x = clamp( ( z - kdRoadFrom ) * ${(1 / ROAD_LINE.step).toFixed(4)}, 1.0, ${(ROAD_LINE.points - 2.001).toFixed(3)} );
+	int k = int( x );
+	float t = x - float( k ), a = kdRoadAt[ k - 1 ], b = kdRoadAt[ k ], c = kdRoadAt[ k + 1 ], d = kdRoadAt[ k + 2 ];
+	return b + 0.5 * t * ( c - a + t * ( 2.0 * a - 5.0 * b + 4.0 * c - d + t * ( 3.0 * ( b - c ) + d - a ) ) );
+}
+`;
+
 const VERTEX_PARS = /* glsl */`
-uniform vec4 kdRoad;
+#if ! defined( KD_DECOR ) && ! defined( KD_ROAD )
+${ROAD_LINE_GLSL}
+#endif
 varying vec3 vKdWorld;
 varying vec2 vKdLane;
 #if defined( KD_DECOR ) || defined( KD_ROAD )
@@ -125,8 +138,7 @@ const VERTEX = /* glsl */`
 	#if defined( KD_DECOR ) || defined( KD_ROAD )
 	vKdLane = vec2( roadX, vKdWorld.z );
 	#else
-	float kdDz = vKdWorld.z - kdRoad.w;
-	vKdLane = vec2( vKdWorld.x - ( kdRoad.x + kdDz * ( kdRoad.y + kdDz * kdRoad.z ) ), vKdWorld.z );
+	vKdLane = vec2( vKdWorld.x - kdRoadX( vKdWorld.z ), vKdWorld.z );
 	#endif
 `;
 
@@ -136,7 +148,7 @@ const FRAGMENT_COLOR = /* glsl */`
 	vec4 kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) );
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
 	// Old and new asphalt: stretches and patches of another shade, so the road does not repeat every 12 m.
-	vec2 kdPatch = vec2( floor( vKdLane.x / 3.6 + 0.5 ), mod( floor( vKdLane.y * ${G.patches} ), 25.0 ) );
+	vec2 kdPatch = vec2( floor( vKdLane.x / ${ROAD.laneWidth.toFixed(2)} + 0.5 ), mod( floor( vKdLane.y * ${G.patches} ), 25.0 ) );
 	vec4 kdOld = texture2D( kdNoise, vKdLane.yx * vec2( ${G.asphalt}, 0.027 ) );
 	diffuseColor.rgb *= ( 0.82 + 0.4 * kdOld.g ) * ( 0.94 + 0.12 * fract( sin( dot( kdPatch, vec2( 12.99, 78.23 ) ) ) * 437.58 ) );
 	// Cracks filled with tar: thin lines where a slow noise passes its middle, on some stretches only, fading at their ends.
@@ -292,6 +304,9 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
   return material;
 }
 
+let lineFrom = Number.NaN;
+let lineOf: Road | null = null;
+
 /** Update the shared uniforms for this frame. `clock`: seconds that stop in a pause, for what moves; `runSeconds`: the run's, so everyone has the same clouds. `z`: the camera's distance along the road, `originZ`: the floating origin. */
 export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock: number, runSeconds: number, road: Road, z: number, originZ: number): void {
   const w = WORLD;
@@ -311,8 +326,11 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
   w.kdOriginZ.value = originZ;
   w.kdCarLights.value = l.carLights;
   w.kdNoise.value ??= noiseTexture();
-  // The road's centre line: a parabola through three points around the camera.
-  const a = road.lateral(z - 30), b = road.lateral(z + 60), c = road.lateral(z + 150), s = 90;
-  const curve = (a - 2 * b + c) / (2 * s * s), slope = (c - a) / (2 * s);
-  w.kdRoad.value.set(b, slope, curve, z + 60 - originZ);
+  const from = roadLineFrom(z);
+  w.kdRoadFrom.value = from - originZ;
+  if (from !== lineFrom || road !== lineOf) {
+    lineFrom = from;
+    lineOf = road;
+    for (let i = 0; i < ROAD_LINE.points; i++) w.kdRoadAt.value[i] = road.lateral(from + i * ROAD_LINE.step);
+  }
 }

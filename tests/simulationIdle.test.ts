@@ -3,6 +3,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Simulation, START_Z } from '../src/game/simulation';
 import { initPhysics } from '../src/physics/physics';
+import { ROAD_SEED } from '../src/net/protocol';
 import { ROAD } from '../src/world/road';
 
 beforeAll(async () => {
@@ -13,7 +14,7 @@ const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
 describe('a car parked on the shoulder', () => {
   it('stands there untouched for a minute of traffic, for several seeds', () => {
-    const sim = new Simulation(20261211);
+    const sim = new Simulation(ROAD_SEED);
     for (let s = 0; s < 3; s++) {
       sim.restartRun(1000 + s * 7, 0);
       sim.parkOnShoulder();
@@ -33,7 +34,7 @@ describe('a car parked on the shoulder', () => {
     sim.parkOnShoulder();
     for (let i = 0; i < 120; i++) sim.step(idle);
     const c = sim.snapshot.carCurr;
-    const offset = c.x - sim.road.lateral(sim.worldZ());
+    const offset = sim.road.offsetAt(c.x, sim.worldZ());
     expect(offset).toBeLessThan(ROAD.laneOffset(0, -1) - ROAD.laneWidth / 2 - 0.9);
     expect(offset).toBeGreaterThan(-ROAD.outerEdge + 0.9 - 0.1);
     sim.dispose();
@@ -42,7 +43,7 @@ describe('a car parked on the shoulder', () => {
 
 describe('a held start', () => {
   it('an idle player with the clock held is safe, and drives off into a clear road', () => {
-    const sim = new Simulation(20261211);
+    const sim = new Simulation(ROAD_SEED);
     for (let s = 0; s < 3; s++) {
       sim.restartRun(1000 + s * 7, 0);
       sim.setClockFrozen(true);

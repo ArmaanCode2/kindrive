@@ -9,15 +9,16 @@ import type { SkyChoice } from '../world/conditions';
  * 3: Phase 4 (crash and claim messages and events, run results).
  * 5: Phase 5 (link ids in the hello and the player list, `signal` messages between players).
  * 6: Phase 7 (weather and time of day of the room and its runs; which car every player drives).
+ * 7: another road (bends, three lanes a side), another start grid, traffic that changes lanes.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
 export const BUILD_ID: string = typeof __KINDRIVE_BUILD__ === 'string' ? __KINDRIVE_BUILD__ : 'dev';
 
 /** Seed of the shared road. Every client must build the same road (traffic seeds come per run). */
-export const ROAD_SEED = 20261211;
+export const ROAD_SEED = 20262201;
 export const MAX_PLAYERS = 8;
 /** 32 symbols without 0, O, 1 or I. */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -503,8 +504,8 @@ export const WS_PATH_PREFIX = '/ws/';
 /** Shareable link to a room: `${ROOM_LINK_PREFIX}${code}` (served by the single-page app). */
 export const ROOM_LINK_PREFIX = '/r/';
 
-/** Spawn layout for slot 0..7: lanes 1, 2, 0, 3, then a second row 14 m behind. */
+/** Spawn layout for slot 0..7: lanes 1, 2, 0, then the next rows, 12 m behind each other. */
 export function spawnSlot(slot: number): { lane: number; zOffset: number } {
-  const lanes = [1, 2, 0, 3];
-  return { lane: lanes[slot % 4], zOffset: -14 * Math.floor(slot / 4) };
+  const lanes = [1, 2, 0];
+  return { lane: lanes[slot % 3], zOffset: -12 * Math.floor(slot / 3) };
 }

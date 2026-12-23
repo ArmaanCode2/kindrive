@@ -79,7 +79,7 @@ describe('Bot (the game\'s MultiplayerSession and frame loop, headless)', () => 
       expect(b.metrics.runs).toEqual([{ runId: run.runId, seed: run.seed }]);
       expect(b.sim.trafficSeed).toBe(run.seed);
       const slot = spawnSlot(i);
-      const p = b.sim.road.pointAt(START_Z + slot.zOffset, ROAD.laneOffset(slot.lane, -1));
+      const p = b.sim.road.levelAt(START_Z + slot.zOffset, ROAD.laneOffset(slot.lane, -1));
       expect(b.sim.snapshot.carCurr.x).toBeCloseTo(p.x, 0);
       expect(b.sim.worldZ()).toBeCloseTo(p.z, 0);
     });

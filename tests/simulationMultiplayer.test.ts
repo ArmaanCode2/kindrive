@@ -20,7 +20,7 @@ describe('Simulation multiplayer hooks', () => {
     expect(sim.trafficSeed).toBe(123456);
     expect(sim.runTime).toBe(0);
     const slot = spawnSlot(5);
-    const expected = sim.road.pointAt(START_Z + slot.zOffset, ROAD.laneOffset(slot.lane, -1));
+    const expected = sim.road.levelAt(START_Z + slot.zOffset, ROAD.laneOffset(slot.lane, -1));
     const t = sim.car.body.translation();
     expect(t.x).toBeCloseTo(expected.x, 1);
     expect(t.z + sim.physics.originZ).toBeCloseTo(expected.z, 1);

@@ -233,7 +233,7 @@ class CountingConnection implements RoomConnection {
 
 /** Lane (0..lanes-1, our side) whose centre is nearest to world (x, z). */
 function nearestLane(sim: Simulation, x: number, z: number): number {
-  const off = x - sim.road.lateral(z);
+  const off = sim.road.offsetAt(x, z);
   let best = 0, bestD = Infinity;
   for (let l = 0; l < ROAD.lanes; l++) {
     const d = Math.abs(off - ROAD.laneOffset(l, -1));
@@ -903,7 +903,7 @@ export class Bot {
     const s = sim.snapshot;
     const x = s.carCurr.x, y = s.carCurr.y, z = s.carCurr.z + s.originZ;
     const slot = spawnSlot(Math.max(0, this.you));
-    const spawn = sim.road.pointAt(START_Z + slot.zOffset, ROAD.laneOffset(slot.lane, -1));
+    const spawn = sim.road.levelAt(START_Z + slot.zOffset, ROAD.laneOffset(slot.lane, -1));
     const before = this.positionBeforeDrop;
     const fromLastSent = before ? Math.hypot(x - before.x, y - before.y, z - before.z) : Number.NaN;
     const fromSpawn = Math.hypot(x - spawn.x, z - spawn.z);
@@ -1191,7 +1191,7 @@ export class Bot {
   private describeImpact(report: CrashReport): string {
     const sim = this.sim, s = sim.snapshot, c = s.carCurr;
     const z = c.z + s.originZ;
-    const off = c.x - sim.road.lateral(z);
+    const off = sim.road.offsetAt(c.x, z);
     let near = '', best = Infinity;
     for (const e of sim.traffic.entries.values()) {
       const d = Math.hypot(e.curr.x - c.x, e.curr.z - c.z);

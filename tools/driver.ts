@@ -77,10 +77,15 @@ export function scanTraffic(sim: Simulation, out: LaneGaps[]): void {
     if (e.mode !== 'hit') {
       const lane = LANES[e.laneIndex];
       if (lane.side !== -1) continue;
-      noteCar(out[lane.lane], dz, half, lane.velocity);
+      // Every lane it is in, and the one it signals for.
+      const at = e.offset + e.blink * 0.75 * ROAD.laneWidth;
+      for (let l = 0; l < LANE_COUNT; l++) {
+        const mid = ROAD.laneOffset(l, -1), reach = ROAD.laneWidth / 2 + 0.7;
+        if (Math.abs(e.offset - mid) < reach || Math.abs(at - mid) < reach) noteCar(out[l], dz, half, lane.velocity);
+      }
     } else {
       // A wreck blocks every lane it overlaps (it can lie across lanes); treat it as standing still.
-      const off = e.curr.x - sim.road.lateral(wz);
+      const off = sim.road.offsetAt(e.curr.x, wz);
       for (let l = 0; l < LANE_COUNT; l++) {
         if (Math.abs(off - ROAD.laneOffset(l, -1)) < ROAD.laneWidth / 2 + 1.5) noteCar(out[l], dz, half, 0);
       }
@@ -442,7 +447,7 @@ export class BotDriver {
       // turning into it all the way.
       const c = s.carCurr;
       const z = c.z + s.originZ;
-      const off = c.x - this.sim.road.lateral(z);
+      const off = this.sim.road.offsetAt(c.x, z);
       // Turn in from the shoulder at the crash speed (also from below: after a soft ram the car is slow).
       if (this.runUp && off <= -MEDIAN_RUN_UP && Math.abs(s.speed - this.crashSpeed) <= 1.5) this.runUp = false;
       if (this.runUp) {
@@ -565,8 +570,8 @@ export class BotDriver {
       // Into the target's lane first, as a lane change (cutting straight at it at speed can end on the
       // guardrail instead), then at the car itself.
       const z = c.z + s.originZ;
-      const laneOff = ROAD.laneOffset(LANES[target.laneIndex].lane, -1);
-      if (Math.abs(c.x - this.sim.road.lateral(z) - laneOff) > RAM_IN_LANE && target.curr.z - c.z > RAM_LANE_FIRST) {
+      const laneOff = target.offset;
+      if (Math.abs(this.sim.road.offsetAt(c.x, z) - laneOff) > RAM_IN_LANE && target.curr.z - c.z > RAM_LANE_FIRST) {
         const p = this.sim.road.pointAt(z + clamp(s.speed * 0.8, 12, 30), laneOff, this.pt);
         out.steer = steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, p.x, p.z - s.originZ, STEER_GAIN);
       } else {

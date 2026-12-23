@@ -3,7 +3,7 @@
 // points along the drop's speed as seen from the moving camera: standing still it falls, at speed it flies at you.
 import * as THREE from 'three';
 import { Rng } from '../core/prng';
-import { WORLD } from './worldShading';
+import { ROAD_LINE_GLSL, WORLD } from './worldShading';
 
 /** Most streaks ever drawn (High, in a downpour). */
 export const MAX_DROPS = 3600;
@@ -12,7 +12,7 @@ const VERTEX = /* glsl */`
 uniform vec3 kdSkyLow, kdLampColor, kdHeadPos, kdHeadDir;
 uniform float kdHead, kdTime, uShown, uPixel;
 uniform vec3 uCentre, uDrift;
-uniform vec4 kdRoad;
+${ROAD_LINE_GLSL}
 attribute vec4 seed;
 varying float vAcross;
 varying vec4 vColor;
@@ -28,7 +28,7 @@ void main() {
 	vec3 at = p + streak * position.y + side * ( position.x * width );
 	vAcross = position.x;
 	// Light on the drop: sky, street lamps, and the beam of the headlights, which makes it sparkle.
-	float dz = p.z - kdRoad.w, off = abs( abs( p.x - ( kdRoad.x + dz * ( kdRoad.y + dz * kdRoad.z ) ) ) - 2.1 );
+	float off = abs( abs( p.x - kdRoadX( p.z ) ) - 2.1 );
 	float lz = abs( mod( p.z, 50.0 ) - 25.0 ), drop = max( 9.8 - ( p.y - cameraPosition.y + 1.6 ), 0.6 );
 	float lamp = drop * inversesqrt( drop * drop + off * off * 0.5 + lz * lz * 0.6 );
 	vec3 v = p - kdHeadPos; float d = length( v );

@@ -33,6 +33,19 @@ export class RoadLights {
     }
   }
 
+  /** The indicator lights of one side (1: the driver's left), front and back. Seen by day too. */
+  indicator(s: DrawnCar, pos: THREE.Vector3, rot: THREE.Quaternion, far: number, side: number): void {
+    const { p, right, up, ahead, glows } = this, l = s.lamps;
+    right.set(1, 0, 0).applyQuaternion(rot);
+    up.set(0, 1, 0).applyQuaternion(rot);
+    ahead.set(0, 0, 1).applyQuaternion(rot);
+    const size = 0.34 + Math.min(0.5, far * 0.0035);
+    p.copy(pos).addScaledVector(right, side * (l.headX + 0.12)).addScaledVector(up, l.headY).addScaledVector(ahead, l.headZ);
+    glows.add(p.x, p.y, p.z, size, 4.2, 1.75, 0.12, ahead.x + 0.5 * side * right.x, ahead.z + 0.5 * side * right.z);
+    p.copy(pos).addScaledVector(right, side * (l.tailX + 0.08)).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
+    glows.add(p.x, p.y, p.z, size, 4.2, 1.75, 0.12, -ahead.x + 0.5 * side * right.x, -ahead.z + 0.5 * side * right.z);
+  }
+
   /**
    * The lights of one car. `pos`: road level under its middle; `far`: metres from the camera; `brake` 0..1.
    * `beam`: also its light on the road (not for the car whose beam the road shader draws).

@@ -18,7 +18,7 @@ try {
     for (const p of [ann, ben]) await p.locator('[data-act=ready]').click();
     for (const p of [ann, ben]) await p.waitForFunction(() => __app.currentSession?.driving && __app.currentSession.runMs() > 300, null, { timeout: 20000 });
     // Both in the same lane at 90 km/h, Ben 22 m behind.
-    const put = (p, ahead) => p.evaluate((ahead) => { const g = __game, r = g.sim.road, z = 400 + ahead, turn = Math.atan(r.lateralSlope(z)) / 2; g.sim.restoreCar({ px: r.lateral(z) - 7.5, py: r.elevation(z) + 0.6, pz: z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: 0, vy: 0, vz: 25, wx: 0, wy: 0, wz: 0 }); }, ahead);
+    const put = (p, ahead) => p.evaluate((ahead) => { const g = __game, r = g.sim.road, z = 400 + ahead, turn = Math.atan(r.lateralSlope(z)) / 2; g.sim.restoreCar({ px: r.pointAt(z, -6.2).x, py: r.elevation(z) + 0.6, pz: r.pointAt(z, -6.2).z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: 25 * Math.sin(2 * turn), vy: 0, vz: 25 * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); }, ahead);
     await Promise.all([put(ann, 22), put(ben, 0)]); for (const p of [ann, ben]) await p.keyboard.down('w'); await ann.waitForTimeout(1500);
     await ben.evaluate(() => { const g = __game; window.__before = new Set(g.renderer.info.programs.map((x) => x.cacheKey)); window.__long = 0; let last = performance.now(); const tick = (t) => { window.__long = Math.max(window.__long, t - last); last = t; requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
     await ann.evaluate(() => __game.debugCrash()); await ben.waitForFunction(() => __game.crash.wrecks.hasPlayer(0), null, { timeout: 6000 }); await ben.keyboard.up('w');

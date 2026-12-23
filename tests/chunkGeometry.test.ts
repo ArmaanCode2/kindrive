@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { ASPHALT_INNER, CHUNK, createChunkBuffers, writeChunk, writeChunkCollider, terrainHeight, woodland } from '../src/world/chunkGeometry';
 import { Road, ROAD } from '../src/world/road';
 
+/** How far (x, z) lies to the left of the median, square to the road at z0. */
+function across(road: Road, z0: number, x: number, z: number): number {
+  const t = road.tangent(z0);
+  return (x - road.lateral(z0)) * t.z - (z - 0) * t.x;
+}
+
 describe('chunk geometry', () => {
   const road = new Road(42);
 
@@ -50,7 +56,7 @@ describe('chunk geometry', () => {
     writeChunk(road, 0, buf);
     let minX = Infinity, maxX = -Infinity;
     for (let v = 0; v < CHUNK.roadVertsPerRow; v++) {
-      const x = buf.road.positions[v * 3] - road.lateral(0);
+      const x = across(road, 0, buf.road.positions[v * 3], buf.road.positions[v * 3 + 2]);
       minX = Math.min(minX, x);
       maxX = Math.max(maxX, x);
     }
@@ -61,7 +67,7 @@ describe('chunk geometry', () => {
   it('runs the asphalt right up to the median barrier foot (no see-through gap)', () => {
     const buf = createChunkBuffers();
     writeChunk(road, 0, buf);
-    const innerX = buf.road.positions[1 * 3] - road.lateral(0);
+    const innerX = across(road, 0, buf.road.positions[1 * 3], buf.road.positions[1 * 3 + 2]);
     expect(innerX).toBeCloseTo(-ASPHALT_INNER, 3);
   });
 

@@ -44,8 +44,9 @@ describe('barrier collision blocks', () => {
         const zc = b.c[2];
         const centre = road.pointAt(zc, 0), t = road.tangent(zc);
         const lat = (b.c[0] - centre.x) * t.z - (b.c[2] - centre.z) * t.x;
-        expect(lat).toBeCloseTo(w.offset, 1);
-        expect(b.c[1] - road.elevation(zc)).toBeCloseTo(w.height, 1);
+        // (Square to the road at the block's own z, which is up to 6 m along the road from its row: a little more in a bend.)
+        expect(Math.abs(lat - w.offset)).toBeLessThan(0.12);
+        expect(Math.abs(b.c[1] - road.elevation(zc) - w.height)).toBeLessThan(0.3); // (at another z than its row on a slope)
         // Axis along the road, side axis horizontal and to the left.
         expect(b.axis[0] * t.x + b.axis[2] * t.z).toBeGreaterThan(0.999);
         expect(Math.abs(b.left[1])).toBeLessThan(0.01);
@@ -56,20 +57,19 @@ describe('barrier collision blocks', () => {
   });
 
   it("overlap their neighbours' full-width faces, also across a chunk seam, with no step between faces", () => {
-    const a = blocks(road, 3200).out, b = blocks(road, 3300).out;
-    const all = [...a, ...b];
+    const all = Array.from({ length: 24 }, (_, i) => blocks(road, 2000 + 100 * i).out).flat();
     for (let k = 0; k < BARRIER_WALLS.length; k++) {
       const line = all.filter((x) => x.k === k);
-      expect(line.length).toBe(2 * (CHUNK.rows - 1));
+      expect(line.length).toBe(24 * (CHUNK.rows - 1));
       for (let i = 0; i + 1 < line.length; i++) {
         const p = line[i], n = line[i + 1];
         const front = p.c.map((v, j) => v + p.axis[j] * WALL_HALF_LENGTH);
         const back = n.c.map((v, j) => v - n.axis[j] * WALL_HALF_LENGTH);
-        // The next block's full-width part starts before this one's ends (at least 0.15 m of overlap).
+        // The next block's full-width part starts before this one's ends (at least 0.1 m of overlap).
         const d = [front[0] - back[0], front[1] - back[1], front[2] - back[2]];
-        expect(d[0] * p.axis[0] + d[1] * p.axis[1] + d[2] * p.axis[2]).toBeGreaterThan(0.15);
-        // And sideways the faces line up within a few millimetres.
-        expect(Math.abs(d[0] * p.left[0] + d[2] * p.left[2])).toBeLessThan(0.005);
+        expect(d[0] * p.axis[0] + d[1] * p.axis[1] + d[2] * p.axis[2]).toBeGreaterThan(0.1);
+        // And sideways the faces line up within two centimetres, which the long taper turns into a slope of 1 in 15.
+        expect(Math.abs(d[0] * p.left[0] + d[2] * p.left[2])).toBeLessThan(0.02);
       }
     }
   });

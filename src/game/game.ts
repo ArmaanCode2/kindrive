@@ -59,7 +59,7 @@ import { RoadLights } from '../render/roadLights';
 import { LOOKS, lookOf, playerCar, trafficCar } from '../render/carModel';
 import { patchSurface, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar } from '../traffic/conveyor';
-import { laneQuaternion } from '../traffic/lanePose';
+import { carHeading } from '../traffic/lanePose';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
 import { findPlayer, SEAT_NAMES } from '../ui/lobbyState';
@@ -1691,13 +1691,14 @@ export class Game {
       if (removed && snap.removedIds.has(car.id)) continue;
       if (wrecks.isClaimed(car.id)) continue; // a claimed car: drawn as a wreck below
       road.pointAt(car.z, car.offset, this.tPt);
-      road.tangent(car.z, this.tTan);
       this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);
-      laneQuaternion(this.tTan.x, this.tTan.z, road.elevationSlope(car.z), car.velocity < 0, this.tRot);
+      carHeading(road, car, this.tTan, this.tRot);
       const far = this.tPos.distanceTo(cam);
       view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, far);
       const shape = this.looks[lookOf(car.model, car.id)];
       this.roadLights.car(shape, this.tPos, this.tRot, far, 0);
+      // On and off a little faster than twice in three seconds, each car in its own time.
+      if (car.blink !== 0 && (t * 1.45 + (car.slot & 7) * 0.125) % 1 < 0.55) this.roadLights.indicator(shape, this.tPos, this.tRot, far, car.blink);
       this.effects.spray(shape, this.tPos, this.tRot, Math.abs(car.velocity), far);
       drawn++;
     }

@@ -7,8 +7,8 @@
 import type { BodyState } from '../net/protocol';
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
 import type { Road } from '../world/road';
-import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
-import { laneQuaternion } from './lanePose';
+import { carsInRange, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
+import { carHeading } from './lanePose';
 import { shouldDemote, shouldPromote } from './promotion';
 
 const BUBBLE_BEHIND = 60;
@@ -35,6 +35,12 @@ export interface TrafficEntry {
   mode: EntryMode;
   seen: boolean;
   restSeconds: number;
+  /** Speed the schedule gives it, along x and z. */
+  vx: number;
+  vz: number;
+  /** Lateral offset now, and its indicator (conveyor.ts). */
+  offset: number;
+  blink: number;
   prev: Pose;
   curr: Pose;
 }
@@ -75,7 +81,8 @@ export class TrafficPhysics {
   private readonly pool: RAPIER.RigidBody[] = [];
   private readonly cars: TrafficCar[] = [];
   private readonly pt = { x: 0, y: 0, z: 0 };
-  private readonly tan = { x: 0, z: 0 };
+  /** Speed of the car poseFor was last asked about. */
+  private readonly vel = { x: 0, z: 0 };
   // Reused every step so the 60 Hz loop does not allocate.
   private readonly target: Pose = newPose();
   private readonly scratch: TrafficEntry[] = [];
@@ -98,9 +105,7 @@ export class TrafficPhysics {
     if (e.mode === 'kinematic') {
       // Hit before the promotion rule saw it coming: it drives on at its own speed, it does not stop dead.
       // (The body can't say: Rapier reports no velocity for a position-driven one.)
-      const velocity = LANES[e.laneIndex].velocity;
-      this.road.tangent(e.curr.z + this.physics.originZ, this.tan);
-      this.promote(e, this.tan.x * velocity, this.tan.z * velocity);
+      this.promote(e, e.vx, e.vz);
     }
     e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.wreck));
     e.mode = 'hit';
@@ -145,22 +150,22 @@ export class TrafficPhysics {
       }
       e.seen = true;
       const target = this.poseFor(car);
+      const vx0 = this.vel.x, vz0 = this.vel.z;
+      e.vx = vx0; e.vz = vz0; e.offset = car.offset; e.blink = car.blink;
       if (e.mode === 'kinematic') {
         e.body.setNextKinematicTranslation({ x: target.x, y: target.y, z: target.z });
         e.body.setNextKinematicRotation({ x: target.qx, y: target.qy, z: target.qz, w: target.qw });
         const ext = MODELS[e.model].length / 2 + playerHalfLength;
-        const vx = this.tan.x * car.velocity, vz = this.tan.z * car.velocity;
-        if (promote && shouldPromote(target.x - playerPos.x, target.z - playerPos.z, vx - playerVel.x, vz - playerVel.z, ext)) {
-          this.promote(e, vx, vz);
+        if (promote && shouldPromote(target.x - playerPos.x, target.z - playerPos.z, vx0 - playerVel.x, vz0 - playerVel.z, ext)) {
+          this.promote(e, vx0, vz0);
         }
       } else if (e.mode === 'promoted') {
         // Keep driving along the lane with a velocity controller until something hits it.
         const t = e.body.translation(this.sv);
         // `target` is where the car must be after this step, so the step's own travel is not an error (it
         // would settle the car that far ahead of its picture).
-        const lx = this.tan.x * car.velocity, lz = this.tan.z * car.velocity;
-        const vx = lx + DRIVE_GAIN * (target.x - t.x - lx * dt);
-        const vz = lz + DRIVE_GAIN * (target.z - t.z - lz * dt);
+        const vx = vx0 + DRIVE_GAIN * (target.x - t.x - vx0 * dt);
+        const vz = vz0 + DRIVE_GAIN * (target.z - t.z - vz0 * dt);
         // Height follows the road too. Keeping the solver's vertical velocity let road-mesh edge bumps
         // launch promoted cars into the air, where the player drove underneath them without a hit.
         const vy = Math.max(-MAX_LIFT_SPEED, Math.min(MAX_LIFT_SPEED, DRIVE_GAIN * (target.y - t.y)));
@@ -336,7 +341,7 @@ export class TrafficPhysics {
     );
     const e: TrafficEntry = {
       id: car.id, model: car.model, colorIndex: car.colorIndex, laneIndex: car.laneIndex, body, collider,
-      mode: 'kinematic', seen: true, restSeconds: 0, prev: newPose(), curr: newPose(),
+      mode: 'kinematic', seen: true, restSeconds: 0, vx: this.vel.x, vz: this.vel.z, offset: car.offset, blink: car.blink, prev: newPose(), curr: newPose(),
     };
     readPose(body, e.curr);
     copyPose(e.curr, e.prev);
@@ -386,15 +391,14 @@ export class TrafficPhysics {
   }
 
   /**
-   * Physics pose of a scheduled car: on the road, yawed along the lane, box resting just above the
-   * surface. Writes into a shared object (valid until the next call) and leaves the lane direction in this.tan.
+   * Physics pose of a scheduled car: on the road, facing where it goes, box resting just above the
+   * surface. Writes into a shared object (valid until the next call) and leaves the car's speed in this.vel.
    */
   private poseFor(car: TrafficCar): Pose {
     const m = MODELS[car.model];
     this.road.pointAt(car.z, car.offset, this.pt);
-    this.road.tangent(car.z, this.tan);
-    // Yaw along the lane and pitch with the grade, so long vehicles do not dip into the road on slopes.
-    laneQuaternion(this.tan.x, this.tan.z, this.road.elevationSlope(car.z), car.velocity < 0, this.q);
+    // Pitch with the grade, so long vehicles do not dip into the road on slopes.
+    carHeading(this.road, car, this.vel, this.q);
     const p = this.target;
     p.x = this.pt.x;
     p.y = this.pt.y + m.height / 2 + RIDE_HEIGHT;

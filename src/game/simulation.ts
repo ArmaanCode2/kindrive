@@ -436,7 +436,7 @@ export class Simulation {
    * flowing past. Call right after a restart (the run clock and traffic go on as they are).
    */
   parkOnShoulder(): void {
-    const p = this.road.pointAt(START_Z, -(ROAD.outerEdge - ROAD.outerShoulder / 2));
+    const p = this.road.levelAt(START_Z, -(ROAD.outerEdge - ROAD.outerShoulder / 2));
     const t = this.road.tangent(START_Z);
     const yaw = Math.atan2(t.x, t.z);
     this.restoreCar({
@@ -649,7 +649,7 @@ export class Simulation {
   private startPose(slot: number): { pos: { x: number; y: number; z: number }; rot: { x: number; y: number; z: number; w: number } } {
     const { lane, zOffset } = slot === 0 ? { lane: START_LANE, zOffset: 0 } : spawnSlot(slot);
     const z = START_Z + zOffset;
-    const p = this.road.pointAt(z, ROAD.laneOffset(lane, -1));
+    const p = this.road.levelAt(z, ROAD.laneOffset(lane, -1));
     const t = this.road.tangent(z);
     const yaw = Math.atan2(t.x, t.z);
     return {

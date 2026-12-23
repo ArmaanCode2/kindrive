@@ -6,6 +6,7 @@ import { RESUME_GHOST_MS } from '../src/net/protocol';
 import { initPhysics, PHYSICS_DT } from '../src/physics/physics';
 import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from '../src/traffic/conveyor';
 import { ROAD } from '../src/world/road';
+import { steerToward } from '../tools/driver';
 
 beforeAll(async () => {
   await initPhysics();
@@ -20,6 +21,12 @@ function findBus(seed: number, t: number): TrafficCar {
   const n = carsInRange(seed, t, 2000, 20000, cars, OUR_LANE_INDEXES);
   for (let i = 0; i < n; i++) if (cars[i].model === BUS) return { ...cars[i] };
   throw new Error('no bus');
+}
+
+/** Steering that keeps the car on the line `offset` metres from the median, bend or not. */
+function keep(sim: Simulation, offset: number): number {
+  const c = sim.snapshot.carCurr, o = sim.snapshot.originZ, p = sim.road.pointAt(c.z + o + 14, offset);
+  return steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, p.x, p.z - o, 3);
 }
 
 describe('ghost clearance uses the traffic boxes', () => {
@@ -37,7 +44,7 @@ describe('ghost clearance uses the traffic boxes', () => {
     const yaw = Math.atan2(tg.x, tg.z);
     sim.restoreCar({
       px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
-      vx: tg.x * lane.velocity, vy: 0, vz: tg.z * lane.velocity, wx: 0, wy: 0, wz: 0,
+      vx: (tg.x / tg.z) * lane.velocity, vy: 0, vz: lane.velocity, wx: 0, wy: 0, wz: 0,
     });
     sim.setPaused(true);
     sim.setPaused(false); // resume: ghost for RESUME_GHOST_MS, then until clear
@@ -50,7 +57,7 @@ describe('ghost clearance uses the traffic boxes', () => {
     // Keep pace with the bus through the ghost time and a second more.
     for (let i = 0; i < GHOST_STEPS + 60; i++) {
       const g = busCentre() ? gap() : 7;
-      sim.step({ throttle: g < 7 ? 0 : 1, brake: g < 6.8 ? 0.3 : 0, steer: 0, handbrake: false });
+      sim.step({ throttle: g < 7 ? 0 : 1, brake: g < 6.8 ? 0.3 : 0, steer: keep(sim, lane.offset), handbrake: false });
       expect(busCentre()).toBeDefined();
       if (gap() < MODELS[BUS].length / 2 + 2.2) expect(sim.snapshot.ghost).toBe(true);
     }
@@ -59,7 +66,7 @@ describe('ghost clearance uses the traffic boxes', () => {
     // Drop back: the car turns solid once it is clear of the bus (and nothing else is near).
     let solidAt = -1;
     for (let i = 0; i < 60 * 6 && solidAt < 0; i++) {
-      sim.step({ throttle: 0, brake: 1, steer: 0, handbrake: false });
+      sim.step({ throttle: 0, brake: 1, steer: keep(sim, lane.offset), handbrake: false });
       if (!sim.snapshot.ghost) solidAt = gap();
     }
     expect(solidAt).toBeGreaterThan(MODELS[BUS].length / 2 + 2.2);
@@ -88,7 +95,7 @@ describe('ghost clearance uses the traffic boxes', () => {
     const yaw = Math.atan2(tg.x, tg.z);
     sim.restoreCar({
       px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
-      vx: tg.x * lane.velocity, vy: 0, vz: tg.z * lane.velocity, wx: 0, wy: 0, wz: 0,
+      vx: (tg.x / tg.z) * lane.velocity, vy: 0, vz: lane.velocity, wx: 0, wy: 0, wz: 0,
     });
     const others = sim.traffic.entries;
     sim.setPaused(true);
@@ -96,7 +103,7 @@ describe('ghost clearance uses the traffic boxes', () => {
     // Keep level with the bus (within the old 6 m circle, which kept the car a ghost forever here).
     const ahead = () => { const e = sim.traffic.entries.get(bus.id); return e ? e.curr.z - sim.car.currPos.z : 0; };
     for (let i = 0; i < GHOST_STEPS + 3; i++) {
-      sim.step({ throttle: ahead() > 0 ? 1 : 0, brake: ahead() < -0.5 ? 0.3 : 0, steer: 0, handbrake: false });
+      sim.step({ throttle: ahead() > 0 ? 1 : 0, brake: ahead() < -0.5 ? 0.3 : 0, steer: keep(sim, ROAD.laneOffset(otherLane, -1)), handbrake: false });
     }
     const b = sim.traffic.entries.get(bus.id)!.curr;
     expect(Math.hypot(b.x - sim.car.currPos.x, b.z - sim.car.currPos.z)).toBeLessThan(6);

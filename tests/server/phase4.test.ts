@@ -941,14 +941,14 @@ describe('results', () => {
     for (const s of [a, b, d, e, w]) expect(s.last('room')?.room.results).toEqual(results);
   });
 
-  it('distance counts from each slot\'s spawn: the second row starts 14 m back', () => {
+  it('distance counts from each slot\'s spawn: every row starts 12 m behind the one before', () => {
     const h = new Harness();
     const socks = h.startRun(5);
     h.toT0();
-    driveAt(h, 3000, socks.map((s, i): [Sock, number] => [s, [120, 220, 20, 15, 106][i]]));
+    driveAt(h, 3000, socks.map((s, i): [Sock, number] => [s, [120, 220, 20, 15, 108][i]]));
     for (const s of socks) h.send(s, { t: 'leaveCar' });
     expect(h.room.snapshot()?.results?.map((x) => [x.id, x.distance])).toEqual([
-      [1, 200], [0, 100], [4, 100], [2, 0], [3, 0],
+      [1, 200], [0, 100], [4, 100], [3, 7], [2, 0],
     ]);
   });
 

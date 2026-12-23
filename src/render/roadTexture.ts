@@ -29,7 +29,7 @@ export function createRoadTexture(anisotropy: number): THREE.CanvasTexture {
   // Two soft darker tracks a lane, where the wheels run.
   for (let lane = 0; lane < ROAD.lanes; lane++) {
     const laneStart = ROAD.outerShoulder + lane * ROAD.laneWidth;
-    for (const track of [0.9, 2.7]) {
+    for (const track of [ROAD.laneWidth / 2 - 0.85, ROAD.laneWidth / 2 + 0.85]) {
       const x0 = px(laneStart + track - 0.6), x1 = px(laneStart + track + 0.6), wear = g.createLinearGradient(x0, 0, x1, 0);
       wear.addColorStop(0, 'rgba(22,22,25,0)');
       wear.addColorStop(0.5, 'rgba(22,22,25,0.2)');

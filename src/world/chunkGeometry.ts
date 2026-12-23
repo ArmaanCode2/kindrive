@@ -2,7 +2,7 @@
 // Positions are relative to the chunk origin (0, 0, z0) so precision stays good far
 // from the start. No allocation happens in writeChunk, so recycled chunks cost no garbage.
 import { hashInts, unit } from '../core/prng';
-import { Road, ROAD } from './road';
+import { landSquare, Road, ROAD } from './road';
 
 const ROWS_STEP = 5;
 const LENGTH = 100;
@@ -67,7 +67,7 @@ const COLLIDER_VERTS_PER_ROW = 4 + 4 + 4 + 4;
  * overlap (also across chunk seams) and a scraping car slides along. A wall made of mesh triangles
  * snagged a scraping car on its internal edges, and plain overlapping boxes on their end faces (a car
  * pressed a few millimetres into one face meets the next box's end face edge-on): any glancing contact
- * read as a crash. So each block's full-width part runs WALL_OVERLAP past its segment at both ends and
+ * read as a crash. So each block's full-width part runs a little past its segment at both ends and
  * then tapers to a point over WALL_TAPER, hidden inside its neighbour: where a car passes from one block
  * to the next, the face it meets turns away from it by only atan(halfWidth / WALL_TAPER).
  * Offsets from the median centre (our side negative), heights above the road at the block centre.
@@ -78,12 +78,13 @@ export const BARRIER_WALLS: readonly { offset: number; height: number; halfWidth
   { offset: -(ROAD.outerEdge + RAIL_OFFSET + 0.15), height: RAIL_COLLIDER_TOP / 2, halfWidth: 0.15, halfHeight: RAIL_COLLIDER_TOP / 2 },
   { offset: ROAD.outerEdge + RAIL_OFFSET + 0.15, height: RAIL_COLLIDER_TOP / 2, halfWidth: 0.15, halfHeight: RAIL_COLLIDER_TOP / 2 },
 ];
-/** Extra full-width length at each end of a barrier block. */
-export const WALL_OVERLAP = 0.1;
-/** Half length of a block's full-width part (a row segment is 5 m long, a little more on curves and slopes). */
-export const WALL_HALF_LENGTH = ROWS_STEP / 2 + WALL_OVERLAP;
+/**
+ * Half length of a block's full-width part. A row is 5 m along z; where the road runs across that, on the outside of a
+ * bend, the rail between two rows is up to 6 m long.
+ */
+export const WALL_HALF_LENGTH = 3.1;
 /** Length of the taper past each end of the full-width part (stays inside the neighbour). */
-export const WALL_TAPER = 2.5;
+export const WALL_TAPER = 4.5;
 /** Barrier boxes per chunk. */
 export const WALL_BOXES = (ROWS - 1) * BARRIER_WALLS.length;
 /** Per box: centre x, y, z (relative to the chunk origin), rotation x, y, z, w (box +Z along the segment). */
@@ -239,9 +240,10 @@ export function writeChunkCollider(road: Road, z0: number, buf: ChunkBuffers): v
     const cx = road.lateral(z);
     let c = r * COLLIDER_VERTS_PER_ROW;
     for (let i = 0; i < COLLIDER_VERTS_PER_ROW; i++, c++) {
-      cv[c * 3] = cx + offs[i] * nx;
+      const k = landSquare(offs[i]);
+      cv[c * 3] = cx + offs[i] * (nx * k + 1 - k);
       cv[c * 3 + 1] = y0 + hs[i];
-      cv[c * 3 + 2] = z + offs[i] * nz - z0;
+      cv[c * 3 + 2] = z + offs[i] * nz * k - z0;
     }
   }
   writeBarrierWalls(road, z0, buf.walls);
@@ -315,9 +317,10 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
     let d = r * DECOR_VERTS_PER_ROW;
     const dp = buf.decor.positions, dn = buf.decor.normals, dc = buf.decor.colors;
     const at = (off: number, h: number) => {
-      tmp.x = cx + off * nx;
+      const k = landSquare(off);
+      tmp.x = cx + off * (nx * k + 1 - k);
       tmp.y = y0 + h;
-      tmp.z = z + off * nz - z0;
+      tmp.z = z + off * nz * k - z0;
       return tmp;
     };
     const vert = (off: number, h: number, nrmX: number, nrmY: number, nrmZ: number, c: [number, number, number]) => {

@@ -1,6 +1,8 @@
 // Orientation of a traffic car following its lane: yaw from the road direction and pitch from the
 // grade, built with sqrt half-angle formulas (no trig), so physics and rendering agree on every browser.
 
+import type { Road } from '../world/road';
+
 export interface QuatLike { x: number; y: number; z: number; w: number }
 
 /**
@@ -26,4 +28,11 @@ export function laneQuaternion(tx: number, tz: number, grade: number, reversed: 
   out.y = sy * cx;
   out.z = -sy * sx;
   return out;
+}
+
+/** Speed (x, z) of a scheduled car, and how it stands: it faces where it goes, also from lane to lane. */
+export function carHeading(road: Road, car: { z: number; offset: number; velocity: number; offsetSpeed: number }, vel: { x: number; z: number }, out: QuatLike): QuatLike {
+  road.laneVelocity(car.z, car.offset, car.velocity, car.offsetSpeed, vel);
+  const reversed = car.velocity < 0, n = (reversed ? -1 : 1) / Math.sqrt(vel.x * vel.x + vel.z * vel.z);
+  return laneQuaternion(vel.x * n, vel.z * n, road.elevationSlope(car.z), reversed, out);
 }

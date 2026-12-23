@@ -8,7 +8,7 @@ import { GROUP, groups, initPhysics, RAPIER } from '../src/physics/physics';
 import { carsInRange, type TrafficCar } from '../src/traffic/conveyor';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
 import { CRASH_DV, HARD_HIT_DV } from '../src/vehicle/crashDetector';
-import { ROAD } from '../src/world/road';
+import { Road, ROAD } from '../src/world/road';
 
 beforeAll(async () => {
   await initPhysics();
@@ -187,13 +187,13 @@ describe('crash probes (plan P4 exit check)', () => forEveryCar(() => {
   });
 
   it('hard braking from 180 km/h and a handbrake turn, all aids off, are no crash and no hard hit', () => {
-    const { sim } = movingCar(2600, 180 * KMH, 1);
+    const { sim } = movingCar(placeWhere(0, 2600), 180 * KMH, 1);
     Object.assign(sim.car.assists, { abs: false, traction: false, stability: false, steering: false });
     let hardHit = 0;
     const drive = (seconds: number, input: typeof coast) => { for (let i = 0; i < 60 * seconds; i++) { sim.step(input); hardHit = Math.max(hardHit, sim.snapshot.hardHit); } };
     drive(3, { ...coast, brake: 1 });
     sim.dispose();
-    const turn = movingCar(2600, 60 * KMH, 0).sim; // (from the outer lane: it comes 4 m closer to the median)
+    const turn = movingCar(placeWhere(0, 2600), 60 * KMH, 0).sim; // (from the outer lane: it comes 4 m closer to the median)
     Object.assign(turn.car.assists, { abs: false, traction: false, stability: false, steering: false });
     let slid = 0;
     for (let i = 0; i < 90; i++) {
@@ -219,7 +219,7 @@ const TOWARD: Record<Barrier, number> = { median: 1, guardrail: -1 };
  * it, at `kmh`; run for 2.5 s coasting. Measures the detector's view (crash, hard hits), the largest
  * horizontal velocity change over 6 steps (any cause), and how close the car body got to the barrier line.
  */
-function barrierProbe(barrier: Barrier, deg: number, kmh: number, z0: number) {
+function barrierProbe(barrier: Barrier, deg: number, kmh: number, z0: number, seconds = 2.5) {
   const sim = new Simulation(42);
   sim.restartRun(7, 0, which);
   sim.syncRunTime(10);
@@ -239,7 +239,7 @@ function barrierProbe(barrier: Barrier, deg: number, kmh: number, z0: number) {
   });
   const hv: [number, number][] = [];
   let crashed = false, maxHardHit = 0, maxDv = 0, closest = Infinity;
-  for (let i = 0; i < 150; i++) {
+  for (let i = 0; i < 60 * seconds; i++) {
     sim.step(coast);
     const vel = sim.snapshot.velocity;
     hv.push([vel.x, vel.z]);
@@ -250,8 +250,7 @@ function barrierProbe(barrier: Barrier, deg: number, kmh: number, z0: number) {
     if (sim.snapshot.crash) crashed = true;
     maxHardHit = Math.max(maxHardHit, sim.snapshot.hardHit);
     // Signed lateral offset of the car body from the median centre (left = +).
-    const wz = sim.worldZ(), c = sim.road.pointAt(wz, 0), tg = sim.road.tangent(wz);
-    const lat = (sim.car.currPos.x - c.x) * tg.z - (wz - c.z) * tg.x;
+    const lat = sim.road.offsetAt(sim.car.currPos.x, sim.worldZ());
     closest = Math.min(closest, Math.abs(lat - line));
   }
   const traffic = sim.traffic.hits;
@@ -259,13 +258,29 @@ function barrierProbe(barrier: Barrier, deg: number, kmh: number, z0: number) {
   return { crashed, maxHardHit, maxDv, closest, traffic };
 }
 
+/** Places on the road of these tests: straight for a while from about `from` on (`bend` 0), or a tight bend to one side (1 left, -1 right). */
+function placeWhere(bend: number, from: number): number {
+  const road = new Road(42);
+  for (let z = from; ; z += 5) {
+    let fits = true;
+    for (let d = 0; d <= 80; d += 10) { const k = road.lateralBend(z + d); if (bend === 0 ? Math.abs(k) > 0.0007 : k * bend < 0.0017) fits = false; }
+    if (fits) return z;
+  }
+}
+
 describe("the road's own barriers (median and guardrail, part of every road chunk)", () => forEveryCar(() => {
-  // Chunks are 100 m long: z0 3300 scrapes mid-chunk; 2620, 5178 and 5194 slide across a chunk seam
-  // (5178: a 3 degree contact starts ~20 m on, just before 5200; 5194: a 15 degree one ~4 m on).
+  // Chunks are 100 m long: over several straights the contact is in the middle of one, or slides across a seam.
+  const straights = [2300, 3300, 5100, 6200].map((z) => placeWhere(0, z));
+  it('scrapes in the tightest bends, both ways, do not eject either, also at 180 km/h', () => {
+    for (const barrier of ['median', 'guardrail'] as const) for (const bend of [1, -1]) for (const [deg, kmh] of [[3, 180], [6, 180], [10, 108], [15, 108]] as const) for (const from of [2300, 4300]) {
+      const z0 = placeWhere(bend, from), r = barrierProbe(barrier, deg, kmh, z0, 1); // (a second later it has crossed the road and hits the other barrier, for real)
+      expect([barrier, bend, deg, kmh, z0, r.traffic, r.crashed]).toEqual([barrier, bend, deg, kmh, z0, 0, false]);
+    }
+  });
   for (const barrier of ['median', 'guardrail'] as const) {
     for (const [deg, kmh] of [[15, 108], [10, 108], [3, 108], [15, 72], [15, 54]] as const) {
       it(`${barrier}: a ${deg} degree scrape at ${kmh} km/h does not eject`, () => {
-        for (const z0 of [2620, 3300, 5178, 5194]) {
+        for (const z0 of straights) {
           const r = barrierProbe(barrier, deg, kmh, z0);
           console.log(`${barrier} ${deg} deg ${kmh} km/h z0 ${z0}: dv ${r.maxDv.toFixed(2)} m/s, hardHit ${r.maxHardHit.toFixed(2)}, crash ${r.crashed}, closest ${r.closest.toFixed(2)} m`);
           expect(r.traffic).toBe(0);

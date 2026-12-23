@@ -1,7 +1,7 @@
 // Spray from wet roads and smoke from sliding tyres (P7): soft balls of mist that drift, grow and fade. A fixed pool,
 // one draw, nothing allocated per frame; when it is full the oldest puff makes room.
 import * as THREE from 'three';
-import { WORLD } from './worldShading';
+import { ROAD_LINE_GLSL, WORLD } from './worldShading';
 
 export const MAX_PUFFS = 520;
 /** x y z size alpha turn light */
@@ -9,7 +9,7 @@ const FLOATS = 7;
 
 const VERTEX = /* glsl */`
 uniform vec3 kdLampColor, kdHeadPos, kdHeadDir, uAmbient;
-uniform vec4 kdRoad;
+${ROAD_LINE_GLSL}
 uniform float kdHead, fogNear, fogFar;
 attribute vec4 puff;
 attribute vec3 look; // alpha, turn, brightness
@@ -20,7 +20,7 @@ void main() {
 	float far = -mv.z, c = cos( look.y ), s = sin( look.y );
 	mv.xy += mat2( c, s, -s, c ) * position.xy * puff.w;
 	vUv = position.xy;
-	float lz = abs( mod( puff.z, 50.0 ) - 25.0 ), dz = puff.z - kdRoad.w, off = max( abs( puff.x - ( kdRoad.x + dz * ( kdRoad.y + dz * kdRoad.z ) ) ) - 2.1, 0.0 );
+	float lz = abs( mod( puff.z, 50.0 ) - 25.0 ), off = max( abs( puff.x - kdRoadX( puff.z ) ) - 2.1, 0.0 );
 	float lamp = 9.0 * inversesqrt( 81.0 + lz * lz * 0.45 + off * off * 0.3 );
 	vec3 v = puff.xyz - kdHeadPos; float d = length( v );
 	float beam = smoothstep( 0.82, 0.98, dot( v / max( d, 0.1 ), kdHeadDir ) ) / ( 1.0 + d * d * 0.003 );

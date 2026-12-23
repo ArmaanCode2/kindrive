@@ -20,9 +20,11 @@ function started(): Simulation {
   sim.restartRun(5, 0);
   return sim;
 }
-/** In the second lane at z 2600, at this speed, on an empty road. */
+/** In the second lane at the start of a straight, at this speed, on an empty road. */
 function placed(sim: Simulation, speed: number): void {
-  const z = 2600, p = sim.road.pointAt(z, ROAD.laneOffset(1, -1)), t = sim.road.tangent(z), yaw = Math.atan2(t.x, t.z);
+  let z = 2600;
+  while ([0, 40, 80, 120].some((d) => Math.abs(sim.road.lateralBend(z + d)) > 0.0009)) z += 5;
+  const p = sim.road.pointAt(z, ROAD.laneOffset(1, -1)), t = sim.road.tangent(z), yaw = Math.atan2(t.x, t.z);
   sim.restoreCar({ px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2), vx: t.x * speed, vy: 0, vz: t.z * speed, wx: 0, wy: 0, wz: 0 });
 }
 function steps(sim: Simulation, n: number, input: SimInput): void {

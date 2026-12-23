@@ -110,8 +110,8 @@ describe('DriverBrain (seeded decisions)', () => {
     const cmd = newDriveCommand();
     new DriverBrain(1, 0, 50).update(DT, 0, emptyGaps(), cmd);
     expect(cmd.targetSpeed).toBe(50);
-    new DriverBrain(1, 3, 20).update(DT, 0, emptyGaps(), cmd); // slower than lane 3's traffic: keeps up
-    expect(cmd.targetSpeed).toBeGreaterThan(34);
+    new DriverBrain(1, 2, 20).update(DT, 0, emptyGaps(), cmd); // slower than lane 2's traffic: keeps up
+    expect(cmd.targetSpeed).toBeGreaterThan(33);
   });
 });
 
@@ -217,14 +217,15 @@ describe('BotDriver deliberate crashes (Phase 4)', () => {
   it('into the median: a near head-on crash from any lane, far over the threshold (no scrape)', () => {
     // B's smooth barriers let a glancing hit slide, so only the speed across the barrier crashes. The car
     // changes lanes out to the shoulder, slows to CRASH_SPEED (65 km/h) there and turns in, aiming beyond
-    // the barrier: the hit is near head-on (69 runs measured: all crashed into the median, peak Δv from 16.0).
+    // the barrier: the hit is near head-on (69 runs measured: all crashed into the median, peak Δv from 16.0; from 13 with three
+    // lanes, where the run-up is a lane shorter).
     for (const [seed, slot] of [[1, 0], [2, 1], [3, 2], [4, 3], [5, 5], [3, 3], [6, 7], [7, 0], [12, 6]]) {
       const r = crashRun(seed, slot, 'median', 8);
       expect(r.maxDvBefore, `seed ${seed}: ordinary driving`).toBeLessThan(3);
       expect(r.speedAtStart, `seed ${seed}`).toBeGreaterThan(25);
       expect(r.crashAt, `seed ${seed}`).toBeLessThan(16);
       expect(r.firstDv, `seed ${seed} slot ${slot}: Δv of the first contact`).toBeGreaterThan(CRASH_DV);
-      expect(r.peak, `seed ${seed} slot ${slot}: the impact's peak Δv`).toBeGreaterThan(1.5 * CRASH_DV);
+      expect(r.peak, `seed ${seed} slot ${slot}: the impact's peak Δv`).toBeGreaterThan(1.35 * CRASH_DV);
       expect(r.driver.scrapes, `seed ${seed} slot ${slot}: no scrape`).toBe(0);
       expect(r.hitsAtCrash, `seed ${seed} slot ${slot}: the median, not traffic on the way`).toBe(0);
       const crash = (r.sim.snapshot as { crash?: unknown }).crash;

@@ -289,7 +289,7 @@ export class ChunkManager {
         if (lot < 0.1 + 0.9 * wood && !underBridge(seed, z, offset)) {
           kind = d < 14 || h(5) < 0.62 - 0.5 * wood ? 2 : woodland(seed + 1, z * 0.5, offset * 0.5) > 0.4 + 0.3 * (h(6) - 0.5) ? 0 : 1;
           size = (kind === 2 ? 0.7 : 0.85) + h(7) * (kind === 2 ? 1 : 0.75);
-          this.road.pointAt(z, offset, this.pt);
+          this.road.landAt(z, offset, this.pt);
           this.p.set(this.pt.x, terrainHeight(this.road, z, offset) - 0.15, this.physics.localZ(this.pt.z));
           this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, h(4) * Math.PI * 2);
           const l = 0.82 + 0.36 * h(8), warm = h(9); // no two quite the same green

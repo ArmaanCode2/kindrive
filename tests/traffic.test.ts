@@ -4,6 +4,7 @@ import {
   type TrafficCar,
 } from '../src/traffic/conveyor';
 import { shouldDemote, shouldPromote } from '../src/traffic/promotion';
+import { Road, ROAD } from '../src/world/road';
 
 const collect = (seed: number, t: number, zMin: number, zMax: number): TrafficCar[] => {
   const out: TrafficCar[] = [];
@@ -109,9 +110,80 @@ describe('conveyor traffic', () => {
     expect(count()).toBe(normal);
   });
 
-  it('keeps sub-lane drift within half a metre', () => {
-    for (const c of collect(29, 77, 0, 5000)) {
-      expect(Math.abs(c.offset - LANES[c.laneIndex].offset)).toBeLessThanOrEqual(0.5);
+});
+
+describe('lane changes', () => {
+  /** How far a car is out of its own lane, in lanes. */
+  const out = (c: TrafficCar) => Math.abs(c.offset - LANES[c.laneIndex].offset) / ROAD.laneWidth;
+
+  it('happen often enough to be seen, and most cars keep their lane at any moment', () => {
+    // Seen from a car at 144 km/h, over several runs.
+    let moving = 0, away = 0, all = 0;
+    for (const seed of [29, 5, 77, 8, 1234, 99]) for (let t = 60; t < 240; t += 1) for (const c of collect(seed, t, 40 * t - 50, 40 * t + 250)) {
+      if (LANES[c.laneIndex].side !== -1) continue;
+      all++; if (out(c) > 0.8) away++; else if (out(c) > 0.2) moving++;
+    }
+    expect(moving / all).toBeGreaterThan(0.025); // at any moment one car in forty is halfway between two lanes
+    expect(away / all).toBeGreaterThan(0.08); expect(away / all).toBeLessThan(0.45);
+  });
+
+  it('never bring two cars together: 6 m between bumpers whenever they share a strip of road', () => {
+    for (const seed of [3, 29, 77]) for (const density of [null, DENSEST_SKIP]) {
+      setTrafficDensityOverride(density);
+      for (let t = 0; t < 200; t += 0.83) {
+        const cars = collect(seed, t, 25 * t - 300, 25 * t + 700).sort((a, b) => a.z - b.z);
+        for (let i = 0; i < cars.length; i++) for (let k = i + 1; k < cars.length && cars[k].z - cars[i].z < 25; k++) {
+          const a = cars[i], b = cars[k], A = MODELS[a.model], B = MODELS[b.model];
+          if (Math.abs(a.offset - b.offset) >= (A.width + B.width) / 2 + 0.15) continue;
+          const gap = b.z - a.z - (A.length + B.length) / 2;
+          if (gap < 6) throw new Error(`${gap.toFixed(1)} m between ${a.id} and ${b.id} at ${t} s, seed ${seed}`);
+        }
+      }
+    }
+    setTrafficDensityOverride(null);
+  });
+
+  it('are smooth, take about three seconds, and are announced by the indicator on the right side', () => {
+    let changes = 0;
+    const now: TrafficCar[] = [], next: TrafficCar[] = [], seen = new Map<number, { side: number; since: number }>();
+    for (let t = 40; t < 130; t += 0.1) {
+      const n = carsInRange(29, t, 1000, 3000, now), m = carsInRange(29, t + 0.01, 1000, 3000, next), later = new Map(next.slice(0, m).map((c) => [c.id, c.offset]));
+      for (let i = 0; i < n; i++) {
+        const c = now[i], o = later.get(c.id); if (o === undefined) continue;
+        const speed = (o - c.offset) / 0.01;
+        expect(Math.abs(speed - c.offsetSpeed)).toBeLessThan(0.05);
+        expect(Math.abs(speed)).toBeLessThan(2.2);
+        if (c.blink === 0) { seen.delete(c.id); expect(Math.abs(speed)).toBeLessThan(0.45); continue; }
+        const was = seen.get(c.id); if (!was || was.side !== c.blink) seen.set(c.id, { side: c.blink, since: t });
+        if (Math.abs(speed) < 0.6) continue;
+        // To the left of the way it drives: +X toward +Z, -X toward -Z.
+        expect(Math.sign(speed * LANES[c.laneIndex].velocity)).toBe(c.blink);
+        if (was && t - was.since > 1) changes++;
+      }
+    }
+    expect(changes).toBeGreaterThan(200);
+  });
+
+  it('are left to cars: trucks and buses keep their lane, and nobody leaves the carriageway', () => {
+    for (const t of [50, 90, 400]) for (const c of collect(17, t, 0, 9000)) {
+      const heavy = MODELS[c.model].name === 'truck' || MODELS[c.model].name === 'bus';
+      if (heavy) expect(out(c)).toBeLessThan(0.15);
+      expect(Math.abs(c.offset)).toBeGreaterThan(ROAD.innerEdge + 0.9); expect(Math.abs(c.offset)).toBeLessThan(ROAD.outerEdge - ROAD.outerShoulder - 0.9);
+    }
+  });
+
+  it('do not start before the first cars have left the start', () => {
+    for (let t = 0; t < 12; t += 0.5) for (const c of collect(8, t, -400, 600)) { expect(c.blink).toBe(0); expect(out(c)).toBeLessThan(0.15); }
+  });
+});
+
+describe('the heading of a car that changes lanes', () => {
+  it('is where it goes: along the lane, turned a little towards the other one', () => {
+    const road = new Road(5), v = { x: 0, z: 0 }, a = { x: 0, y: 0, z: 0 }, b = { x: 0, y: 0, z: 0 };
+    for (const [z, off, speed, side] of [[500, -5, 27, 1.2], [800, 6, -30, -1.5], [1230, -9, 25, 0]] as const) {
+      road.laneVelocity(z, off, speed, side, v);
+      road.pointAt(z - 0.001 * speed, off - 0.001 * side, a); road.pointAt(z + 0.001 * speed, off + 0.001 * side, b);
+      expect(v.x).toBeCloseTo((b.x - a.x) / 0.002, 3); expect(v.z).toBeCloseTo((b.z - a.z) / 0.002, 3);
     }
   });
 });
