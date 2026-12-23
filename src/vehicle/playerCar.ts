@@ -9,7 +9,7 @@
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
 import { CARS, DEFAULT_CAR, type CarId, type CarSpec } from './cars';
 import { Drivetrain } from './drivetrain';
-import { ASSISTS_ON, FULL_LOCK, MAX_REVERSE_SPEED, steerLimit, steerLock, type Assists } from './handling';
+import { ASSISTS_ON, fastness, FEEL, feel, FULL_LOCK, MAX_REVERSE_SPEED, steerLimit, steerLock, type Assists } from './handling';
 import { frictionAt, Wheel } from './tyre';
 
 export interface DriveControls {
@@ -68,8 +68,7 @@ const MAX_LOCK = 400;
 const YAW_HOLD = 26;
 const YAW_HOLD_MAX = 11;
 const YAW_ROOM = 0.012;
-/** And yaw that is still missing is helped along: the nose answers the key at once (1/s, rad/s2). */
-const YAW_HELP = 7;
+/** And yaw that is still missing is helped along (FEEL.help, 1/s), up to this much (rad/s2). */
 const YAW_HELP_MAX = 3.2;
 /** For this long after the handbrake the tail may stay out, s; and how far, rad (fading in over the second one). */
 const SLIDE_ALLOWED = 0.7;
@@ -125,6 +124,8 @@ export class PlayerCar {
   private readonly inertia = { x: 1, y: 1, z: 1 };
   /** Seconds since the handbrake was let go. */
   private sinceHandbrake = 10;
+  /** The turning the driver asks for, as it builds up, rad/s (stability control). */
+  private askedYaw = 0;
   private readonly length = new Float64Array(4);
   private readonly contact = new Uint8Array(4);
   private readonly sq = { x: 0, y: 0, z: 0, w: 1 };
@@ -194,6 +195,7 @@ export class PlayerCar {
 
   /** The body's velocity was set from outside: the wheels roll along at it, in a gear that fits. */
   syncWheels(): void {
+    this.askedYaw = 0;
     const v = this.body.linvel(this.sv), q = this.body.rotation(this.sq);
     const forward = v.x * 2 * (q.x * q.z + q.w * q.y) + v.y * 2 * (q.y * q.z - q.w * q.x) + v.z * (1 - 2 * (q.x * q.x + q.y * q.y));
     this.speed = forward;
@@ -347,22 +349,27 @@ export class PlayerCar {
       this.airborneSeconds = 0;
       if (as.stability && !locked && forward > 5 && this.sinceHandbrake <= SLIDE_ALLOWED) {
         // The handbrake has the tail out: that is what the player wants, up to here. Then the turning is held back.
+        this.askedYaw = yaw;
         const angle = Math.atan2(Math.abs(lateral), forward), t = Math.min(1, Math.max(0, (angle - SLIDE_ANGLE) / SLIDE_FADE));
         if (t > 0 && yaw * lateral < 0) {
           const hold = -Math.sign(yaw) * Math.min(2 * YAW_HOLD_MAX, YAW_HOLD * t * Math.abs(yaw)) * this.inertia.y;
           tx += ux * hold; ty += uy * hold; tz += uz * hold;
         }
-      } else if (as.stability && !locked && forward > 5) {
+      } else if (!(as.stability && !locked && forward > 5)) this.askedYaw = yaw;
+      else {
         // What the front wheels ask for, but not more than the grip allows at this speed.
         const most = (0.9 * this.roadGrip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
-        const asked = Math.max(-most, Math.min(most, (forward * steer) / (2 * CAR_DIMENSIONS.wheelBaseHalf)));
+        const wanted = Math.max(-most, Math.min(most, (forward * steer) / (2 * CAR_DIMENSIONS.wheelBaseHalf))), fast = fastness(forward);
+        const builds = wanted * this.askedYaw >= 0 && Math.abs(wanted) > Math.abs(this.askedYaw);
+        this.askedYaw += (wanted - this.askedYaw) * Math.min(1, dt / Math.max(dt, feel(builds ? FEEL.build : FEEL.fade, fast)));
+        const asked = this.askedYaw;
         const over = yaw - asked, extra = Math.abs(over) - YAW_ROOM;
         if (extra > 0 && (yaw * over > 0)) {
           const hold = -Math.sign(over) * Math.min(YAW_HOLD_MAX, YAW_HOLD * extra) * this.inertia.y;
           tx += ux * hold; ty += uy * hold; tz += uz * hold;
         } else if (over * asked < 0 && grounded > 2 && Math.abs(lateral) < 0.2 * forward) {
           // (Not while sliding, nor on two wheels: help there would be a spin.)
-          const help = Math.max(-YAW_HELP_MAX, Math.min(YAW_HELP_MAX, -YAW_HELP * over)) * this.roadGrip * this.inertia.y;
+          const help = Math.max(-YAW_HELP_MAX, Math.min(YAW_HELP_MAX, -feel(FEEL.help, fast) * over)) * this.roadGrip * this.inertia.y;
           tx += ux * help; ty += uy * help; tz += uz * help;
         }
       }

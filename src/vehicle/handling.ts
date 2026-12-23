@@ -23,12 +23,24 @@ export const FULL_LOCK = (35 * Math.PI) / 180;
 const WHEEL_BASE = 2.72;
 /** The bend a car can take at speed needs this much turning acceleration, m/s2, plus the tyres' own slip. */
 const LOCK_GRIP = 12.5;
-const LOCK_SLIP = 0.098;
+/**
+ * How a car turns in (temp/tools/steerfeel.ts measures it). In town it is on the key; the faster, the more it feels its
+ * weight: the front wheels turn less (`slip`, rad, slow and fast), and the turning the driver asks for builds up over
+ * `build` seconds and dies over `fade`, instead of being there at a tap. `help`: how hard missing turning is helped along.
+ */
+export const FEEL = { slip: [0.098, 0.098], build: [0, 0], fade: [0, 0], help: [7, 7], from: 16, to: 50 };
+
+/** 0 in town, 1 on a fast road. */
+export function fastness(speed: number): number {
+  const t = Math.min(1, Math.max(0, (Math.abs(speed) - FEEL.from) / (FEEL.to - FEEL.from)));
+  return t * t * (3 - 2 * t);
+}
+export const feel = (of: readonly number[], fast: number): number => of[0] + (of[1] - of[0]) * fast;
 
 /** Angle of the front wheels at full steering: 35 degrees when parking, at speed what the tyres can use. */
 export function steerLock(speed: number): number {
   const v = Math.max(1, Math.abs(speed));
-  return Math.min(FULL_LOCK, Math.atan((WHEEL_BASE * LOCK_GRIP) / (v * v)) + LOCK_SLIP);
+  return Math.min(FULL_LOCK, Math.atan((WHEEL_BASE * LOCK_GRIP) / (v * v)) + feel(FEEL.slip, fastness(v)));
 }
 
 /**
