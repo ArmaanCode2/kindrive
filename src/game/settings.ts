@@ -3,7 +3,7 @@
 // (src/ui/settings*) edits it through SettingsStore; the game and renderer read it and subscribe.
 //
 // Defaults reproduce the game's behaviour before settings existed, so a new player sees no change.
-import type { CameraMode } from '../render/cameras';
+import type { DriverView } from '../render/cameras';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { pickSky, RANDOM_SKY, type SkyChoice } from '../world/conditions';
 
@@ -49,11 +49,13 @@ export interface GameSettings {
     invertLook: boolean;
   };
   camera: {
-    defaultView: CameraMode;
+    defaultView: DriverView;
     /** Degrees added to every camera's field of view, -10..+15. */
     fovOffset: number;
     /** Streaks at the edges of the picture at speed (Mid and High). */
     speedBlur: boolean;
+    /** Shaking, leaning and swaying of the camera and the way round the car at the start, 0..1 (0: none of it). */
+    movement: number;
     /** Multiplier on mouse free-look, 0.25..3. */
     mouseSensitivity: number;
   };
@@ -71,7 +73,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   driving: { car: DEFAULT_CAR, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
   sky: { ...RANDOM_SKY },
   controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, gamepadRumble: true, invertLook: false },
-  camera: { defaultView: 'chase', fovOffset: 0, speedBlur: true, mouseSensitivity: 1 },
+  camera: { defaultView: 'chase', fovOffset: 0, speedBlur: true, movement: 1, mouseSensitivity: 1 },
   display: { units: 'kmh', showHud: true, showHints: true },
   audio: { master: 1, engine: 0.8, effects: 0.8, ui: 0.6 },
 };
@@ -142,6 +144,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
       defaultView: pick(cam.defaultView, ['cockpit', 'chase', 'wide'] as const, D.camera.defaultView),
       fovOffset: num(cam.fovOffset, -10, 15, D.camera.fovOffset),
       speedBlur: bool(cam.speedBlur, D.camera.speedBlur),
+      movement: num(cam.movement, 0, 1, D.camera.movement),
       mouseSensitivity: num(cam.mouseSensitivity, 0.25, 3, D.camera.mouseSensitivity),
     },
     display: {

@@ -43,6 +43,7 @@ import { RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView } from '../ren
 import { CabinRenderer, hazardLit } from '../render/cabins';
 import { CameraRig, type CameraMode, COCKPIT_RAISE, panelShare } from '../render/cameras';
 import type { CrashSurroundings } from '../render/crashCamera';
+import { startSeconds, type Roadside } from '../render/filmCamera';
 import { Cockpit } from '../render/cockpit';
 import { Governor, percentile, raisedTier } from '../render/governor';
 import { GpuTimer } from '../render/gpuTimer';
@@ -73,7 +74,7 @@ import { PerfOverlay } from '../ui/perfOverlay';
 import { formatDistance, formatRaceTime, soloResult } from '../ui/results';
 import { BestDrive, type DriveOutcome } from './best';
 import { ClosePasses } from './closePass';
-import { CRUISE, ordinal, type RaceChoice } from './race';
+import { CRUISE, gateZ, ordinal, type RaceChoice } from './race';
 import { RaceRun } from './raceRun';
 import { gamepadShake, onGrooves, truckAir, type Felt } from '../vehicle/rumble';
 import { Slipstream } from '../vehicle/slipstream';
@@ -204,7 +205,6 @@ export class Game {
   private finishTold = false;
   readonly sea: Sea;
   private readonly camAhead = new THREE.Vector3();
-  private readonly camVel = new THREE.Vector3();
   /** Colours and strengths of this frame's light. */
   readonly light = newLight();
   private readonly cabinLight = new THREE.Color();
@@ -470,6 +470,7 @@ export class Game {
 
     this.rig = new CameraRig(1, this.tier.drawDistance + 60);
     this.rig.crash.around = this.surroundings();
+    this.rig.trackside.beside = this.roadside(this.rig.crash.around);
     this.rig.camera.layers.enable(DECOR_LAYER);
     this.mirror = new RearMirror(this.tier);
     this.cockpit = new Cockpit(this.mirror.texture);
@@ -899,6 +900,7 @@ export class Game {
   applySettings(s: Readonly<GameSettings>): void {
     this.rig.fovOffset = s.camera.fovOffset;
     this.speedBlur = s.camera.speedBlur;
+    this.rig.movement = s.camera.movement;
     this.mouseSensitivity = s.camera.mouseSensitivity;
     this.invertLook = s.controls.invertLook;
     if (s.camera.defaultView !== this.defaultView) {
@@ -1029,6 +1031,7 @@ export class Game {
         if (keys.prevTarget) session.cycleTarget(-1);
         if (keys.nextTarget) session.cycleTarget(1);
       }
+      if (this.rig.arriving && (inp.throttle > 0.05 || inp.brake > 0.05 || Math.abs(inp.steer) > 0.05)) this.rig.hurry();
     } else if (now > this.benchmark!.switchAt && this.rig.mode !== 'cockpit') {
       this.rig.setMode('cockpit');
     }
@@ -1172,15 +1175,18 @@ export class Game {
     }
     this.ownBrake = si.brake > 0.05 || si.handbrake || (paused && !viewing) ? 1 : 0;
     this.watchedNow = viewing && session ? session.watchedCar : -1;
+    this.rig.watch(viewing && session !== null && session.viewMode === 'spectate');
+    this.rig.trackside.follow(this.watchedNow);
+    this.rig.trackside.wreck = this.watchedNow >= 0 && this.crash.wrecks.hasPlayer(this.watchedNow);
     const worldZ = this.focusWorldZ;
     // The menu and the lobby show the car itself, not the view from it.
     const ownShown = this.ownOnShow(session);
-    this.rig.show(!benchmarking && !this.ragdollCamOn && (this.modeName === 'menu' || (session !== null && this.inLobby(session))), session !== null && this.friendsParked(session) > (ownShown ? 0 : 1));
+    this.rig.show(!benchmarking && !this.ragdollCamOn && (this.modeName === 'menu' || (session !== null && this.inLobby(session))), session !== null && this.friendsParked(session) > (ownShown ? 0 : 1), this.startShot(session));
     if (this.rig.showing) {
       if (session && session.you >= 0) this.carView.setBodyColor(slotColor(session.you));
       this.parkedAt(0, this.pos, this.rot);
     }
-    const cockpitView = (this.rig.mode === 'cockpit' && !this.ragdollCamOn && !this.rig.showing) || this.stillInCar();
+    const cockpitView = (this.rig.seated && !this.ragdollCamOn && !this.rig.showing) || this.stillInCar();
     const watched = session ? session.watchedCar : -1;
     // The cockpit is the car the camera sits in: ours (our glass, no arms once we were thrown out), or the
     // watched one (shattered and empty if it is a wreck, intact otherwise).
@@ -1191,7 +1197,7 @@ export class Game {
     else this.cockpit.setWindshield(watchedWrecked ? SHATTERED : INTACT, watchedWrecked ? this.crash.wrecks.secondsSince(watched, timelineMs) : 0, watchedWrecked ? this.wreckHit[watched] : 0);
     this.setArmsHidden(viewing ? watchedWrecked : flow.source === 'drive' || flow.source === 'solo');
 
-    this.chunks.update(worldZ, this.lookingBack);
+    this.chunks.update(worldZ, this.lookingBack, this.eyeZ(worldZ));
     if (!viewing) {
       // On show: the car the player picked, at once (the simulation takes it with the next run).
       this.carView.setCar(this.rig.showing ? sim.nextCar : sim.car.spec.id);
@@ -1236,6 +1242,8 @@ export class Game {
     this.rig.gust = this.shove; // (last frame's: the traffic is drawn after the camera is placed)
     this.rig.update(this.seenPos, this.seenRot, this.vel, this.focusSpeed, worldSeconds);
     this.updateLookBack();
+    // The next camera beside the road looks the other way: the road there now, not over the next pictures.
+    if (this.rig.trackside.cut) for (let i = 0; i < 4 && this.chunks.update(worldZ, this.lookingBack, this.eyeZ(worldZ)) > 0; i++);
     if (this.rig.showing) this.showLane = this.sim.road.offsetAt(this.rig.camera.position.x, this.rig.camera.position.z + this.originZ);
     this.aimRush(worldSeconds);
     this.lookAtSky(session, viewing, tRender);
@@ -1321,21 +1329,21 @@ export class Game {
     this.setHint(this.hintFor(session));
   }
 
-  /** What there is to hear in this frame: the car we are in, the camera as the ears, the weather. The other cars are in the list already. */
+  /** What there is to hear in this frame: the car we are in, the camera as the ears, the weather. The other cars are in the list already (also the one we watch, from beside the road). */
   private listen(session: MultiplayerSession | null, viewing: boolean, inside: boolean, wrecked: boolean, lit: boolean, dt: number, quiet: boolean): void {
     const f = this.sound.frame, s = this.sim.snapshot, c = this.conditions, cam = this.rig.camera, m = cam.matrixWorld.elements;
     cam.updateMatrixWorld(); // (it was placed in this frame)
-    const slot = viewing ? this.watchedNow : session ? session.you : -1;
+    const slot = viewing ? this.watchedNow : session ? session.you : -1, away = this.rig.standing;
     f.quiet = quiet; f.inside = inside; f.seat = viewing ? slot : -1;
-    f.x = cam.position.x; f.y = cam.position.y; f.z = cam.position.z; f.vx = this.vel.x; f.vz = this.vel.z;
+    f.x = cam.position.x; f.y = cam.position.y; f.z = cam.position.z; f.vx = this.rig.velocity.x; f.vz = this.rig.velocity.z;
     const across = Math.hypot(m[0], m[2]) || 1; f.rightX = m[0] / across; f.rightZ = m[2] / across;
-    f.speed = this.focusSpeed; f.scrape = this.rubs;
+    f.speed = away ? 0 : this.focusSpeed; f.scrape = away ? 0 : this.rubs;
     if (!viewing) {
       f.car = this.rig.showing || this.modeName === 'menu' ? this.sim.nextCar : this.sim.car.spec.id;
       f.engine = !this.crash.flow.crashed; f.rpm = s.rpm; f.gear = s.gear; f.airborne = s.airborne;
       f.gas = s.gear < 0 ? s.brake : s.throttle;
       if (!s.airborne) for (const w of s.wheels) { f.slide = Math.max(f.slide, w.slide); f.scrub = Math.max(f.scrub, w.scrub ?? 0); }
-    } else if (slot >= 0) {
+    } else if (slot >= 0 && !away) {
       const e = this.farEngines[slot]; f.car = session!.carOf(slot);
       e.step(f.car, this.focusSpeed, dt);
       f.engine = !wrecked; f.rpm = e.rpm; f.gas = e.gas; f.gear = 1;
@@ -1343,13 +1351,13 @@ export class Game {
       f.slide = Math.min(1, Math.max(0, (Math.abs(this.vel.x * lx + this.vel.z * lz) - 1.6) / 4)); // as fillRemoteWheels
     }
     f.draft = viewing ? 0 : this.sim.car.draft; f.gust = Math.abs(this.shove);
-    if (!quiet && !wrecked) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), CAR_DIMENSIONS.trackHalf);
+    if (!quiet && !wrecked && !away) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), CAR_DIMENSIONS.trackHalf);
     if (!viewing && !quiet && f.engine) {
       const felt = this.felt; felt.grooves = f.grooves; felt.speed = f.speed; felt.slide = f.slide; felt.scrub = f.scrub; felt.shove = this.shove; felt.scrape = f.scrape; felt.airborne = f.airborne;
       gamepadShake(felt, this.shake); this.input.rumble(this.shake.strong, this.shake.weak, performance.now());
     }
     f.wet = c.wet; f.rain = c.rain; f.storm = c.storm; f.flash = this.bolt; f.strike = c.strike;
-    f.hazards = session !== null && slot >= 0 && session.carHazards(slot); f.hazardLit = lit;
+    f.hazards = session !== null && slot >= 0 && !away && session.carHazards(slot); f.hazardLit = lit;
     this.sound.update(dt);
   }
 
@@ -1394,6 +1402,7 @@ export class Game {
   /** The bonnet the driver looks over: of the car, and in the colour of the driver, whose eyes the camera has. */
   private drawHood(cockpitView: boolean, slot: number, car: CarId): void {
     this.hood.visible = cockpitView;
+    this.rig.eyeRaise = car === 'sports' ? 0.005 : COCKPIT_RAISE; // (also on the way into the seat)
     if (!cockpitView) return;
     this.hood.geometry = playerCar(car, this.heroLevel).hood;
     this.hoodAt.makeRotationFromQuaternion(this.seenRot).setPosition(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.seenRot).add(this.seenPos));
@@ -1402,7 +1411,6 @@ export class Game {
     this.hood.setColorAt(0, this.hoodColor.set(slotColor(slot)));
     this.hood.instanceColor!.needsUpdate = true;
     this.cockpit.setCar(car);
-    this.rig.eyeRaise = car === 'sports' ? 0.005 : COCKPIT_RAISE;
     this.cockpit.setShirt(slotColor(slot));
   }
 
@@ -1473,8 +1481,7 @@ export class Game {
     this.effects.sparks.update(seconds);
     this.effects.puffs.update(seconds, l.above[0] * k + l.sun[0] * l.sunPower * 0.08, l.above[1] * k + l.sun[1] * l.sunPower * 0.08, l.above[2] * k + l.sun[2] * l.sunPower * 0.08, fog);
     this.camAhead.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    this.camVel.copy(this.vel); // the camera travels with the car
-    this.rain.update(c.rain, this.tier.rainDrops, camera, this.camAhead, this.camVel, this.picture.rows);
+    this.rain.update(c.rain, this.tier.rainDrops, camera, this.camAhead, this.rig.velocity, this.picture.rows);
   }
 
   /**
@@ -1486,6 +1493,17 @@ export class Game {
     const fz = 2 * (q.x * q.x + q.y * q.y) - 1; // z of the camera's view direction (its local -Z)
     if (fz < -LOOK_BACK_Z) this.lookingBack = true;
     else if (fz > LOOK_BACK_Z) this.lookingBack = false;
+  }
+
+  /** World z of the camera where it does not go along with the car (beside the road); else of the car. */
+  private eyeZ(worldZ: number): number {
+    return this.rig.standing ? this.rig.trackside.post.z + this.originZ : worldZ;
+  }
+
+  /** How long the way from the car on show into the driver's view may take, s; 0: a cut (whoever watches, or a run that is under way). */
+  private startShot(session: MultiplayerSession | null): number {
+    if (this.benchmark || !this.controllingCar) return 0;
+    return startSeconds(session ? -session.countdownRunMs() / 1000 : null, this.rig.mode === 'cockpit');
   }
 
   private hintFor(session: MultiplayerSession | null): string {
@@ -1701,7 +1719,7 @@ export class Game {
       {
         const p = r!.pose;
         this.rPos.set(p.px, p.py, p.pz - originZ);
-        view.setDistance(this.rPos.distanceTo(this.rig.camera.position));
+        view.setDistance(this.rPos.distanceTo(this.rig.camera.position) * this.rig.lens);
         this.rRot.set(p.qx, p.qy, p.qz, p.qw).normalize();
         // Forward speed along the car's +Z axis, for the wheels.
         const q = this.rRot;
@@ -1712,7 +1730,7 @@ export class Game {
         this.effects.wheels(slot, this.rPos, this.rRot, this.burstVel.set(p.vx, p.vy, p.vz), view.wheelStates);
         const rubs = this.effects.scrape(this.rPos, this.rRot, this.burstVel);
         if (!r!.faded) { const size = playerCar(view.carId); this.slip.car(p.pz, this.sim.road.offsetAt(p.px, p.pz), p.vz, size.length, size.width, CAR_HEIGHT); }
-        if (slot === this.watchedNow) this.rubs = rubs;
+        if (slot === this.watchedNow && !this.rig.standing) this.rubs = rubs;
         else {
           const engine = this.farEngines[slot], far = this.rPos.distanceTo(this.rig.camera.position);
           engine.step(view.carId, speed, dt);
@@ -1825,20 +1843,20 @@ export class Game {
 
   /** Streaks of speed: away from the point the car drives at, as long as the car is fast; none looking back or after a crash. */
   private aimRush(dt: number): void {
-    const rush = this.picture.rush, cam = this.rig.camera, v = this.vel.length();
+    const rush = this.picture.rush, cam = this.rig.camera, way = this.rig.velocity, v = way.length();
     let length = 0;
     if (this.speedBlur && !this.rig.steady && !this.ragdollCamOn && !this.lookingBack && v > 5 && dt > 0) {
       cam.updateMatrixWorld();
-      const p = this.rushPoint.copy(this.vel).multiplyScalar(200 / v).add(cam.position).project(cam);
+      const p = this.rushPoint.copy(way).multiplyScalar(200 / v).add(cam.position).project(cam);
       if (p.z < 1 && Math.abs(p.x) < 1.6 && Math.abs(p.y) < 1.6) { rush.x = p.x * 0.5 + 0.5; rush.y = p.y * 0.5 + 0.5; length = speedBlur(v); }
     }
     rush.z += (length - rush.z) * (1 - Math.exp(-6 * dt));
-    if (rush.z < 0.0005 || dt === 0) rush.z = length;
+    if (rush.z < 0.0005 || dt === 0 || this.rig.standing) rush.z = length;
   }
 
   /** Whether a traffic car (road level under its middle) stands between the camera behind our car and that car: 1, or 2 when the camera is inside it. */
   private inTheWay(pos: THREE.Vector3, rot: THREE.Quaternion, model: number): 0 | 1 | 2 {
-    if (this.rig.mode === 'cockpit' || this.ragdollCamOn) return 0;
+    if (this.rig.seated || this.ragdollCamOn || this.rig.standing) return 0; // (from beside the road a truck may go through the picture)
     const { length, width, height } = MODELS[model], cam = this.rig.camera.position;
     this.rRot.copy(rot).invert();
     for (let t = 0; t < 0.7; t += 0.3) {
@@ -1860,6 +1878,14 @@ export class Game {
         return hit ? hit.timeOfImpact / l : 1;
       },
       floor: (x, z) => { const at = z + this.originZ, off = sim.road.offsetAt(x, at); return Math.abs(off) > ROAD.outerEdge ? terrainHeight(sim.road, at, off) : sim.road.elevation(at); },
+    };
+  }
+
+  /** What the camera beside the road has to know of the world (filmCamera.ts). */
+  private roadside(around: CrashSurroundings): Roadside {
+    return {
+      road: this.sim.road, clear: around.clear, originZ: () => this.originZ,
+      gate: () => { const km = this.session && this.session.timelineRunId >= 0 ? this.session.timelineRace.km : 0; return km > 0 ? gateZ(km) : Number.NaN; },
     };
   }
 
@@ -1937,7 +1963,7 @@ export class Game {
     this.wreckHit[car] = hitShift(seed);
     this.burstGlass(state, seed, session ? session.carOf(car) : DEFAULT_CAR, this.wreckHit[car]);
     let distance = Number.POSITIVE_INFINITY, side = 0;
-    if (session && session.viewing && car === session.watchedCar) distance = 0; // our camera is on that car
+    if (session && session.viewing && car === session.watchedCar && !this.rig.standing) distance = 0; // our camera is on that car
     else {
       const cam = this.rig.camera.position;
       distance = Math.hypot(state.px - cam.x, state.py - cam.y, state.pz - this.originZ - cam.z);
@@ -2014,7 +2040,7 @@ export class Game {
   private playHorn(car: number): void {
     const session = this.session;
     if (!session) return;
-    const inCar = session.viewing ? car === session.watchedCar : car === session.you;
+    const inCar = session.viewing ? car === session.watchedCar && !this.rig.standing : car === session.you;
     let distance = Number.POSITIVE_INFINITY, side = 0;
     if (inCar) distance = 0;
     else {
@@ -2114,6 +2140,7 @@ export class Game {
       if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) {
         this.hud.pass(passes.last, passes.times, passes.points);
         this.sound.play('points', 'ui', 1, 0, 0, 1 + 0.05 * Math.min(8, passes.times - 1)); // a row climbs
+        this.rig.nudge(car.offset - across);
       }
     }
     if (this.modeName !== 'solo' || this.pause.waiting) return;
@@ -2140,7 +2167,7 @@ export class Game {
     const originZ = this.originZ;
     view.begin(road, originZ);
     const camWorldZ = this.rig.camera.position.z + originZ;
-    const behind = this.mirror.live && this.rig.mode === 'cockpit' ? BEHIND_WITH_MIRROR : BEHIND_WITHOUT_MIRROR;
+    const behind = this.mirror.live && this.rig.seated ? BEHIND_WITH_MIRROR : BEHIND_WITHOUT_MIRROR;
     const zMin = camWorldZ - (this.lookingBack ? this.tier.drawDistance : behind);
     const zMax = camWorldZ + (this.lookingBack ? behind : this.tier.drawDistance);
     const n = Number.isFinite(t) ? carsInRange(seed, Math.max(0, t), zMin, zMax, this.trafficCars) : 0;
@@ -2158,8 +2185,8 @@ export class Game {
       carHeading(road, car, this.tTan, this.tRot);
       const far = this.tPos.distanceTo(cam);
       // One that comes between the camera and our car is seen through; one round the camera is not drawn.
-      const way = far > 14 ? 0 : this.inTheWay(this.tPos, this.tRot, car.model);
-      if (way === 0 || (way === 1 && !this.ghosts.addTraffic(car.model, car.id, car.colorIndex, this.rPos.copy(this.tPos).addScaledVector(THREE.Object3D.DEFAULT_UP, trafficRestHeight(car.model)), this.tRot, false))) view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, far, false, true);
+      const way = far > 14 ? 0 : this.inTheWay(this.tPos, this.tRot, car.model), near = far * this.rig.lens;
+      if (way === 0 || (way === 1 && !this.ghosts.addTraffic(car.model, car.id, car.colorIndex, this.rPos.copy(this.tPos).addScaledVector(THREE.Object3D.DEFAULT_UP, trafficRestHeight(car.model)), this.tRot, false))) view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, near, false, true);
       else if (way === 1) view.shadows.add(this.looks[lookOf(car.model, car.id)].stand, this.tPos, this.tRot, true);
       const shape = this.looks[lookOf(car.model, car.id)];
       this.roadLights.car(shape, this.tPos, this.tRot, far, 0);

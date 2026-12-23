@@ -285,6 +285,17 @@ describe('the car on show (menu and lobby)', () => {
     }
   });
 
+  it('moves slowly, eased at both ends, and nearly not at all from one picture to the next', () => {
+    const rig = new CameraRig(16 / 9, 500), last = new THREE.Vector3(); let step = 0, near = 99, far = 0;
+    rig.show(true);
+    for (let i = 0; i < 60 * SHOW.period; i++) {
+      rig.update(pos, rot, still, 0, DT);
+      if (i > 0) step = Math.max(step, rig.camera.position.distanceTo(last));
+      last.copy(rig.camera.position); near = Math.min(near, rig.camera.position.y - pos.y); far = Math.max(far, rig.camera.position.y - pos.y);
+    }
+    expect(step).toBeLessThan(0.01); expect(near).toBeGreaterThan(0.45); expect(far).toBeLessThan(1.1); expect(far - near).toBeGreaterThan(0.4);
+  });
+
   it('gives the view of the driver back, and the camera key does nothing meanwhile', () => {
     const rig = new CameraRig(16 / 9, 500);
     rig.setMode('wide');

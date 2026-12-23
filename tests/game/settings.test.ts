@@ -20,12 +20,14 @@ describe('settings', () => {
     const s = sanitizeSettings({
       graphics: { tier: 'ultra', renderScaleCap: 9, shadows: 'yes', fpsCap: 144, viewDistance: 'far' },
       controls: { steeringSensitivity: -3, gamepadDeadzone: NaN, invertLook: true },
-      camera: { defaultView: 'cockpit', fovOffset: 99, mouseSensitivity: 0 },
+      camera: { defaultView: 'cockpit', fovOffset: 99, movement: 7, mouseSensitivity: 0 },
       audio: { master: 2, engine: -1 },
     });
     expect(s.graphics).toEqual({ tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'far', fpsCap: 0, reflections: true, glow: true, smoothEdges: true, weather: 'full' });
     expect(s.controls).toEqual({ steeringSensitivity: 0.5, gamepadDeadzone: 0.12, gamepadRumble: true, invertLook: true });
-    expect(s.camera).toEqual({ defaultView: 'cockpit', fovOffset: 15, speedBlur: true, mouseSensitivity: 0.25 });
+    expect(s.camera).toEqual({ defaultView: 'cockpit', fovOffset: 15, speedBlur: true, movement: 1, mouseSensitivity: 0.25 });
+    expect(sanitizeSettings({ camera: { defaultView: 'trackside', movement: -1 } }).camera).toMatchObject({ defaultView: 'chase', movement: 0 }); // (that one is for watching only)
+    expect(sanitizeSettings({ camera: { movement: '0' } }).camera.movement).toBe(1);
     expect(s.audio.master).toBe(1);
     expect(s.audio.engine).toBe(0);
   });

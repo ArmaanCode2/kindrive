@@ -192,14 +192,15 @@ export class ChunkManager {
    * mirror does not show the road ending); with `back` (the camera looks toward -z), [playerZ - ahead,
    * playerZ + 2 chunks]. A change of direction fills its new range over a few calls, nearest first; anything
    * else (driving on, a jump, a new view distance) is built at once. Returns the number rebuilt.
+   * `eyeZ`: where the camera is, if that is not at the car: the plants near it are drawn in full.
    */
-  update(playerWorldZ: number, back = false): number {
+  update(playerWorldZ: number, back = false, eyeZ = playerWorldZ): number {
     if (Math.abs(playerWorldZ - this.lastZ) > CHUNK.length || Number.isNaN(this.lastZ)) this.turning = false;
     else if (back !== this.back) this.turning = true;
     this.back = back;
     this.lastZ = playerWorldZ;
-    this.eyeZ = playerWorldZ;
-    if (!(Math.abs(playerWorldZ - this.chosenAt) < CHOOSE_EVERY)) this.plantsChanged = true;
+    this.eyeZ = eyeZ;
+    if (!(Math.abs(eyeZ - this.chosenAt) < CHOOSE_EVERY)) this.plantsChanged = true;
     const here = Math.floor(playerWorldZ / CHUNK.length);
     const first = back ? Math.floor((playerWorldZ - this.ahead) / CHUNK.length) : here - 2;
     const last = back ? here + 2 : Math.floor((playerWorldZ + this.ahead) / CHUNK.length);

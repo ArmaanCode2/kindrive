@@ -274,7 +274,7 @@ export const SECTIONS: readonly SectionSpec[] = [
     controls: [
       {
         kind: 'choice', id: 'default-view', label: 'Default view',
-        hint: 'The view each run starts in. C switches views while driving.',
+        hint: 'The view each run starts in. C switches views while driving. While you watch friends it also goes to a camera beside the road.',
         options: [{ value: 'chase', label: 'Chase' }, { value: 'cockpit', label: 'Cockpit' }, { value: 'wide', label: 'Wide' }],
         get: (s) => s.camera.defaultView,
         patch: (v) => ({ camera: { defaultView: v as GameSettings['camera']['defaultView'] } }),
@@ -292,6 +292,11 @@ export const SECTIONS: readonly SectionSpec[] = [
         get: (s) => s.camera.speedBlur,
         patch: (v) => ({ camera: { speedBlur: v } }),
       },
+      percent(
+        'camera-movement', 'Camera movement',
+        'How much the camera shakes at speed and in a hit, leans into bends and sways like a hand-held one. At 0% it is still, and a run starts without the move around your car. Never when your system asks for less motion.',
+        0, 100, 5, (s) => s.camera.movement, (v) => ({ camera: { movement: v } }),
+      ),
       percent(
         'look-speed', 'Look sensitivity',
         'Free-look speed when you hold the right mouse button.',

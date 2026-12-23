@@ -1,5 +1,6 @@
-// Three camera modes: cockpit, close chase and wide chase. Cameras follow the interpolated car pose
-// (never the raw physics pose) so the view does not judder between physics steps.
+// Three camera modes: cockpit, close chase and wide chase; who watches has a fourth, beside the road. Cameras follow the
+// interpolated car pose (never the raw physics pose) so the view does not judder between physics steps. What moves like a
+// film camera (the car on show, the way into the driver's view, the posts beside the road) is in filmCamera.ts.
 //
 // P4 adds two things on top of the modes:
 // - Shake: shake(dv) after a hard hit or crash; amplitude from the speed change, decaying to exactly
@@ -10,9 +11,14 @@
 //   nothing, and a mode change is kept for endRagdoll(), which gives the player's own view back.
 import * as THREE from 'three';
 import { CrashCamera } from './crashCamera';
+import { dolly, hand, push, spring, StartShot, TracksideCamera, type Sprung } from './filmCamera';
 
-export type CameraMode = 'cockpit' | 'chase' | 'wide';
-export const CAMERA_ORDER: CameraMode[] = ['chase', 'cockpit', 'wide'];
+/** The views of who drives. */
+export type DriverView = 'cockpit' | 'chase' | 'wide';
+export type CameraMode = DriverView | 'trackside';
+export const CAMERA_ORDER: readonly CameraMode[] = ['chase', 'cockpit', 'wide'];
+/** What the camera key goes through while watching friends. */
+export const WATCH_ORDER: readonly CameraMode[] = [...CAMERA_ORDER, 'trackside'];
 
 interface ChaseSetup { distance: number; height: number; lookAhead: number; lookHeight: number; fov: number }
 
@@ -32,14 +38,23 @@ export function widerAt(speed: number): number {
 }
 /** The chase camera swings round behind the car this fast, 1/s: slow enough to see the car turn in. */
 const SWING_RATE = 6.5;
-/** It falls back when the car pulls away and closes in when it brakes: metres per m/s2, and at most. */
-const PULL = 0.055, PULL_MAX = 0.7;
+/** It falls back when the car pulls away and closes in when it brakes: metres per m/s2, at most, and how soon (s, half the way). */
+const PULL = 0.055, PULL_MAX = 0.7, PULL_HALF = 0.15;
 /** Up and down hill it follows the car's slope this much, and this fast. */
 const SLOPE_SHARE = 0.75, SLOPE_RATE = 5, HEIGHT_RATE = 14;
 /** In the car the head turns into the bend: radians per rad/s of turning, and at most. */
 const HEAD_TURN = 0.22, HEAD_TURN_MAX = 0.11;
-/** Wind and road shake a fast car's camera: metres at 250 km/h outside and inside, from this speed on. */
+/**
+ * Wind and road shake a fast car's camera: metres at 250 km/h outside and inside, from this speed on. At 4 to 8 Hz, as the
+ * shaking of a hit: at 30 pictures a second anything faster turns into jitter.
+ */
 const BUFFET = 0.011, BUFFET_INSIDE = 0.0022, BUFFET_FROM = 24, BUFFET_FULL = 70;
+/** It leans into a bend: radians in a bend that pulls with 0.8 g (0.6 degrees), half as much in the car, and how soon. */
+const LEAN = 0.0105, LEAN_FULL = 0.8 * 9.81, LEAN_HALF = 0.22;
+/** The air of a car passed closely nudges it away and lets it come back: metres, radians (0.25 degrees), and how soon. */
+const NUDGE = 0.02, NUDGE_TURN = 0.0044, NUDGE_HALF = 0.12;
+/** Nearest thing drawn, m; closer while the camera comes in through the window of the car. */
+const NEAR = 0.5, NEAR_WINDOW = 0.12;
 
 /** Driver's eye in car-local coordinates (left-hand drive: driver sits on the +X side). */
 export const DRIVER_EYE = new THREE.Vector3(0.37, 0.47, -0.12);
@@ -49,12 +64,26 @@ export const COCKPIT_RAISE = 0.05;
 const COCKPIT_DOWN = 0.045;
 
 /**
- * The car on show, behind the menu and in the lobby: seen from its front left, from the lane beside it, swaying slowly.
- * It stands in the right part of a wide picture (`side`: how far from the middle, 1 = the edge): the panel is on the left.
+ * The car on show, behind the menu and in the lobby: seen from its front left, from the lane beside it. The camera goes
+ * slowly between the two ends of `dolly`, from high in front with a long lens to low beside it with a wider one, and back
+ * in `period` seconds. The numbers before that are the one view of who wants no movement.
+ * The car stands in the right part of a wide picture (`side`: how far from the middle, 1 = the edge): the panel is on the left.
  * With friends in the lobby (`ROW`) from further away and with room on the right, where their cars stand in a line behind it.
  */
-export const SHOW = { angle: 0.6, sway: 0.2, period: 26, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25 } as const;
-export const ROW = { angle: 0.52, sway: 0.05, distance: 10, height: 1.15, side: 0 } as const;
+export const SHOW = {
+  angle: 0.6, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25, period: 36,
+  dolly: { angle: [0.48, 0.9], distance: [8.2, 7.6], height: [1.05, 0.48], fov: [31, 35.5] },
+} as const;
+export const ROW = {
+  angle: 0.52, distance: 10, height: 1.15, fov: 34, side: 0,
+  dolly: { angle: [0.46, 0.56], distance: [10.2, 10.1], height: [1.4, 1], fov: [33, 34.5] },
+} as const;
+/** A little life in it: metres, and radians. */
+const SHOW_HAND = 0.006, SHOW_HAND_TURN = 0.0017;
+/** Of a camera that goes from `way[0]` to `way[1]`, `s` 0..1 of it; `still` when it does not (s < 0). */
+const onWay = (still: number, way: readonly [number, number], s: number): number => (s < 0 ? still : way[0] + (way[1] - way[0]) * s);
+/** The camera on show stays so far above the ground, m. */
+const SHOW_OVER_GROUND = 0.4;
 
 /** Share of a window this wide (CSS px) that the menu takes on its left; 0: it stands in the middle (#ui in style.css). */
 export const panelShare = (width: number): number => (width > 820 ? (400 + Math.min(84, Math.max(16, width * 0.045))) / width : 0);
@@ -92,14 +121,14 @@ export function shakeOffset(amplitude: number, age: number, out: ShakeOffset): S
     out.x = out.y = out.z = out.pitch = out.yaw = out.roll = 0;
     return out;
   }
-  const t = age;
-  out.x = a * (0.6 * Math.sin(t * 71 + 0.4) + 0.4 * Math.sin(t * 113 + 2.1));
-  out.y = a * (0.6 * Math.sin(t * 83 + 1.7) + 0.4 * Math.sin(t * 127 + 0.2));
-  out.z = a * (0.6 * Math.sin(t * 67 + 2.9) + 0.4 * Math.sin(t * 101 + 1.0));
+  const t = age; // (4 to 8 Hz: 25 to 50 rad/s)
+  out.x = a * (0.6 * Math.sin(t * 29 + 0.4) + 0.4 * Math.sin(t * 45 + 2.1));
+  out.y = a * (0.6 * Math.sin(t * 34 + 1.7) + 0.4 * Math.sin(t * 50 + 0.2));
+  out.z = a * (0.6 * Math.sin(t * 27 + 2.9) + 0.4 * Math.sin(t * 41 + 1.0));
   const r = a * SHAKE_ROT_PER_M;
-  out.pitch = r * (0.6 * Math.sin(t * 59 + 1.3) + 0.4 * Math.sin(t * 97 + 0.7));
-  out.yaw = r * (0.6 * Math.sin(t * 53 + 0.9) + 0.4 * Math.sin(t * 89 + 2.5));
-  out.roll = r * (0.6 * Math.sin(t * 61 + 2.2) + 0.4 * Math.sin(t * 107 + 1.6));
+  out.pitch = r * (0.6 * Math.sin(t * 28 + 1.3) + 0.4 * Math.sin(t * 43 + 0.7));
+  out.yaw = r * (0.6 * Math.sin(t * 25 + 0.9) + 0.4 * Math.sin(t * 39 + 2.5));
+  out.roll = r * (0.6 * Math.sin(t * 31 + 2.2) + 0.4 * Math.sin(t * 47 + 1.6));
   return out;
 }
 
@@ -123,12 +152,18 @@ export class CameraRig {
   basePitch = 0;
   private lookYaw = 0;
   private lookPitch = 0;
-  /** No shaking by wind and road (for people whose system asks for less motion). */
+  /** No shaking by wind, road and hits, no way round the car, no hand: for people whose system asks for less motion. */
   steady = false;
+  /** How much of all that there is, 0..1 (settings). At 0 it is as steady. */
+  movement = 1;
+  /** How the camera itself moves along with what it shows, m/s: the rain and the streaks of speed go by it. */
+  readonly velocity = new THREE.Vector3();
   // The chase camera: which way it stands behind the car, its height, how far it fell back, the slope it follows.
   private swing = 0;
   private level = 0;
-  private pull = 0;
+  private readonly pull: Sprung = { x: 0, v: 0 };
+  private readonly lean: Sprung = { x: 0, v: 0 };
+  private readonly nudged: Sprung = { x: 0, v: 0 };
   private slope = 0;
   private lastSpeed = 0;
   private lastHeading = 0;
@@ -160,6 +195,13 @@ export class CameraRig {
   private ragdoll = false;
   private hasRagdollTarget = false;
   private savedMode: CameraMode = 'chase';
+  // Watching friends: the camera beside the road, whether it was the last one chosen, and the view to drive with again.
+  readonly trackside = new TracksideCamera();
+  private watching = false;
+  private likesTrackside = false;
+  private driverMode: CameraMode = 'chase';
+  /** The way from the car on show into the driver's view. */
+  private readonly start = new StartShot();
   /** Share of the window's width under the menu (panelShare). */
   panel = 0;
   /** What follows the body after a crash; the game tells it what stands around. */
@@ -168,8 +210,11 @@ export class CameraRig {
   private readonly heading = new THREE.Vector3(0, 0, 1);
 
   constructor(aspect: number, far: number) {
-    this.camera = new THREE.PerspectiveCamera(64, aspect, 0.5, far);
+    this.camera = new THREE.PerspectiveCamera(64, aspect, NEAR, far);
   }
+
+  /** How much of the shaking and swaying there is now. */
+  private get unrest(): number { return this.steady ? 0 : this.movement; }
 
   /** Forget smoothing state (new run), so the chase camera does not sweep across the map. Ends the ragdoll camera and any shake. */
   reset(): void {
@@ -179,32 +224,71 @@ export class CameraRig {
     this.prevVel.set(0, 0, 0);
     this.lookYaw = this.lookPitch = 0;
     this.shakeAmp = 0;
+    this.lean.x = this.lean.v = this.nudged.x = this.nudged.v = 0;
+    this.start.stop();
+    this.trackside.restart();
   }
 
   /** Follow a floating-origin shift: the camera and what the ragdoll camera remembers. */
   shiftZ(dz: number): void {
     this.camera.position.z += dz;
     this.crash.shiftZ(dz);
+    this.trackside.shiftZ(dz);
   }
 
   get showing(): boolean { return this.onShow; }
 
-  /** Show the car (menu, lobby; `friends`: whether others' cars stand behind it), or go back to the player's own view of it. */
-  show(on: boolean, friends = false): void {
+  /**
+   * Show the car (menu, lobby; `friends`: whether others' cars stand behind it), or go back to the player's own view of it:
+   * round the car in `seconds`, or at once (0).
+   */
+  show(on: boolean, friends = false, seconds = 0): void {
     this.row = friends ? 1 : 0;
     if (on === this.onShow) return;
     this.onShow = on;
     this.showTime = 0;
     this.rowShare = this.row;
     this.initialised = false;
+    if (!on && this.unrest > 0) this.start.begin(seconds, this.mode === 'cockpit');
+    else this.start.stop();
+  }
+
+  /** On its way from the car on show into the driver's view. */
+  get arriving(): boolean { return this.start.running; }
+  /** The player drives already: be there sooner. */
+  hurry(): void { this.start.hurry(); }
+
+  /** The camera is in the car (not while it is still on its way there). */
+  get seated(): boolean { return this.mode === 'cockpit' && !(this.start.running && this.start.outside); }
+
+  /** The camera stands beside the road in this picture. */
+  get standing(): boolean { return this.trackside.on; }
+
+  /** A long lens brings things near: distances count this much for how fine they are drawn. */
+  get lens(): number { return this.trackside.on ? Math.min(1, Math.tan((this.camera.fov * Math.PI) / 360) / 0.577) : 1; }
+
+  /**
+   * Watching friends, or not: only then the camera key also goes to the camera beside the road. It is remembered for the next
+   * time there is somebody to watch; whoever drives again gets the view they drove with.
+   */
+  watch(on: boolean): void {
+    if (on === this.watching) return;
+    this.watching = on;
+    const mode = this.ragdoll ? this.savedMode : this.mode;
+    if (on) {
+      this.driverMode = mode;
+      if (this.likesTrackside) this.setMode('trackside');
+    } else if (mode === 'trackside') this.setMode(this.driverMode);
   }
 
   next(): void {
     if (this.ragdoll || this.onShow) return;
-    this.setMode(CAMERA_ORDER[(CAMERA_ORDER.indexOf(this.mode) + 1) % CAMERA_ORDER.length]);
+    const order = this.watching ? WATCH_ORDER : CAMERA_ORDER;
+    this.setMode(order[(order.indexOf(this.mode) + 1) % order.length]);
   }
 
   setMode(mode: CameraMode): void {
+    if (this.watching) this.likesTrackside = mode === 'trackside';
     if (this.ragdoll) {
       this.savedMode = mode;
       return;
@@ -212,6 +296,13 @@ export class CameraRig {
     if (mode === this.mode) return;
     this.mode = mode;
     this.initialised = false;
+    this.start.stop();
+    this.trackside.restart();
+  }
+
+  /** A car passed closely, on the left (1) or right (-1): its air nudges the camera away. */
+  nudge(side: number): void {
+    push(this.nudged, -Math.sign(side), NUDGE_HALF);
   }
 
   /**
@@ -240,6 +331,7 @@ export class CameraRig {
       this.mode = 'chase';
     }
     this.ragdoll = true;
+    this.start.stop();
     this.hasRagdollTarget = false;
     this.crash.begin(this.camera, seed, vel, this.savedMode === 'cockpit');
   }
@@ -289,36 +381,57 @@ export class CameraRig {
    * pos/rot: interpolated car pose (render coordinates); vel: car velocity; dt: frame time.
    */
   update(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, speed: number, dt: number): void {
+    this.velocity.copy(vel);
+    this.camera.near = this.start.running && this.mode === 'cockpit' ? NEAR_WINDOW : NEAR;
     if (this.ragdoll) {
+      this.trackside.on = false;
       if (!this.hasRagdollTarget) this.crash.setTarget(pos.x, pos.y, pos.z);
       this.crash.update(this.camera, this.lookYaw, this.lookPitch, dt, this.fovOffset);
     } else if (this.onShow) {
+      this.trackside.on = false;
+      this.velocity.set(0, 0, 0);
       this.updateShow(pos, rot, dt);
+    } else if (this.mode === 'trackside' && this.trackside.update(this.camera, pos, vel, dt, this.unrest)) {
+      this.velocity.set(0, 0, 0);
+      this.initialised = false; // back to the car: behind it at once
     } else {
       this.updateCar(pos, rot, vel, speed, dt);
+      if (this.start.running) this.start.apply(this.camera, pos, Math.atan2(this.heading.x, this.heading.z), dt);
     }
     this.applyShake(dt);
   }
 
   private updateShow(pos: THREE.Vector3, rot: THREE.Quaternion, dt: number): void {
-    const cam = this.camera;
+    const cam = this.camera, unrest = this.unrest, still = unrest <= 0;
     this.showTime += dt;
     this.tmpF.set(0, 0, 1).applyQuaternion(rot).setY(0).normalize();
-    this.rowShare += (this.row - this.rowShare) * (this.steady ? 1 : 1 - Math.exp(-3 * dt));
-    const k = this.rowShare, mix = THREE.MathUtils.lerp;
-    const angle = mix(SHOW.angle, ROW.angle, k) + (this.steady ? 0 : mix(SHOW.sway, ROW.sway, k) * Math.sin((this.showTime * 2 * Math.PI) / SHOW.period));
+    this.rowShare += (this.row - this.rowShare) * (still ? 1 : 1 - Math.exp(-3 * dt));
+    const k = this.rowShare, mix = THREE.MathUtils.lerp, t = this.showTime, s = still ? -1 : dolly(t, SHOW.period), a = SHOW.dolly, b = ROW.dolly;
     // A narrow window (the panel over the picture): further away, in the middle. Half a screen (the panel on the left, and
     // little room beside it): further away, in the middle of what is left.
     const wide = cam.aspect >= SHOW.wide, half = !wide && this.panel > 0;
-    const far = mix(SHOW.distance, ROW.distance, k) * (wide ? 1 : half ? ((SHOW.wide / cam.aspect) * 0.77) / (1 - this.panel) : 1.35 / Math.max(0.5, cam.aspect));
+    // Little room beside the car: it is not shown so much from the side, or its ends leave the picture.
+    const turn = wide ? Math.min(1, Math.max(0.35, (cam.aspect - SHOW.wide) / 0.35)) : half ? 0.35 : 1, middle = mix(SHOW.angle, ROW.angle, k);
+    const angle = middle + (mix(onWay(SHOW.angle, a.angle, s), onWay(ROW.angle, b.angle, s), k) - middle) * turn;
+    const fov = mix(onWay(SHOW.fov, a.fov, s), onWay(ROW.fov, b.fov, s), k), height = mix(onWay(SHOW.height, a.height, s), onWay(ROW.height, b.height, s), k);
+    const far = mix(onWay(SHOW.distance, a.distance, s), onWay(ROW.distance, b.distance, s), k)
+      * (wide ? Math.max(1, 1.42 / cam.aspect) : half ? ((SHOW.wide / cam.aspect) * 0.8) / (1 - this.panel) : 1.35 / Math.max(0.5, cam.aspect));
     const ahead = Math.cos(angle) * far, left = Math.sin(angle) * far; // left of the car is +X when it points along +Z
-    cam.position.set(pos.x + this.tmpF.x * ahead + this.tmpF.z * left, pos.y + mix(SHOW.height, ROW.height, k), pos.z + this.tmpF.z * ahead - this.tmpF.x * left);
-    cam.fov = SHOW.fov;
+    const shift = SHOW_HAND * unrest;
+    cam.position.set(
+      pos.x + this.tmpF.x * ahead + this.tmpF.z * left + shift * hand(t, 1),
+      pos.y + height + shift * hand(t, 2),
+      pos.z + this.tmpF.z * ahead - this.tmpF.x * left + shift * hand(t, 3),
+    );
+    const around = this.crash.around;
+    if (around) cam.position.y = Math.max(cam.position.y, around.floor(cam.position.x, cam.position.z) + SHOW_OVER_GROUND);
+    cam.fov = fov;
     this.tmpTarget.copy(pos);
-    this.tmpTarget.y += wide || half ? 0.02 : -0.5;
+    this.tmpTarget.y += (wide || half ? 0.02 : -0.5) + SHOW_HAND_TURN * unrest * far * hand(t, 4);
     cam.lookAt(this.tmpTarget);
-    if (wide || half) cam.rotateY(Math.atan((mix(SHOW.side, ROW.side, k) + (half ? this.panel - SHOW.side : 0)) * Math.tan((SHOW.fov * Math.PI) / 360) * cam.aspect));
+    if (wide || half) cam.rotateY(Math.atan((mix(SHOW.side, ROW.side, k) + (half ? this.panel - SHOW.side : 0)) * Math.tan((fov * Math.PI) / 360) * cam.aspect) + SHOW_HAND_TURN * unrest * hand(t, 5));
     cam.updateProjectionMatrix();
+    this.start.remember(cam, pos, Math.atan2(this.tmpF.x, this.tmpF.z));
   }
 
   private updateCar(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, speed: number, dt: number): void {
@@ -332,15 +445,16 @@ export class CameraRig {
     if (!this.initialised) {
       this.swing = this.lastHeading = heading;
       this.level = pos.y;
-      this.pull = this.turning = this.slope = 0;
+      this.pull.x = this.pull.v = this.turning = this.slope = 0;
       this.lastSpeed = speed;
       this.initialised = true;
     }
     if (dt > 0) {
       const turning = wrap(heading - this.lastHeading) / dt;
       this.turning += (Math.max(-2, Math.min(2, turning)) - this.turning) * (1 - Math.exp(-5 * dt));
-      const push = Math.max(-PULL_MAX, Math.min(PULL_MAX, ((speed - this.lastSpeed) / dt) * PULL));
-      this.pull += (push - this.pull) * (1 - Math.exp(-3.5 * dt));
+      spring(this.pull, Math.max(-PULL_MAX, Math.min(PULL_MAX, ((speed - this.lastSpeed) / dt) * PULL)), PULL_HALF, dt);
+      spring(this.lean, Math.max(-1, Math.min(1, (this.turning * speed) / LEAN_FULL)), LEAN_HALF, dt);
+      spring(this.nudged, 0, NUDGE_HALF, dt);
       this.lastHeading = heading;
       this.lastSpeed = speed;
       this.buffetTime = (this.buffetTime + dt) % 1000;
@@ -362,11 +476,12 @@ export class CameraRig {
       cam.fov = 70 + this.fovOffset + 0.55 * widerAt(speed);
       this.sway(dt);
       this.buffet(speed, BUFFET_INSIDE);
+      this.tilt(0.5);
       cam.updateProjectionMatrix();
       return;
     }
 
-    const setup = CHASE[this.mode];
+    const setup = CHASE[this.mode === 'wide' ? 'wide' : 'chase']; // (watching from beside the road: a car that stands is shown from behind)
     // Behind the car, but swinging round a little later than it turns; it never falls behind along the road.
     if (dt > 0) {
       this.swing += wrap(heading - this.swing) * (1 - Math.exp(-SWING_RATE * dt));
@@ -375,7 +490,7 @@ export class CameraRig {
       this.slope += (this.tmpF.y * SLOPE_SHARE - this.slope) * (1 - Math.exp(-SLOPE_RATE * dt));
     }
     if (Math.abs(this.level - pos.y) > 1.5) this.level = pos.y; // it was put somewhere else
-    const back = setup.distance + this.pull, from = this.swing + this.lookYaw, to = heading + this.lookYaw;
+    const back = setup.distance + this.pull.x, from = this.swing + this.lookYaw, to = heading + this.lookYaw;
     cam.position.set(pos.x - Math.sin(from) * back, this.level + setup.height - this.slope * back - this.lookPitch * 3, pos.z - Math.cos(from) * back);
     // It looks where the car points: into the bend.
     this.tmpTarget.set(pos.x + Math.sin(to) * setup.lookAhead, this.level + setup.lookHeight + this.slope * setup.lookAhead, pos.z + Math.cos(to) * setup.lookAhead);
@@ -383,14 +498,22 @@ export class CameraRig {
     cam.fov = setup.fov + this.fovOffset + widerAt(speed);
     this.sway(dt);
     this.buffet(speed, BUFFET);
+    this.tilt(1);
     cam.updateProjectionMatrix();
+  }
+
+  /** The lean into a bend and the nudge of a close pass, added to the finished camera: where it looks stays as exact as it was. */
+  private tilt(share: number): void {
+    const unrest = this.unrest, n = Math.max(-1, Math.min(1, this.nudged.x)) * unrest * share, lean = this.lean.x * LEAN * unrest * share;
+    if (n !== 0) this.camera.translateX(-NUDGE * n); // (to the left is -x for a camera)
+    if (n !== 0 || lean !== 0) this.camera.rotateZ(lean + NUDGE_TURN * n);
   }
 
   /** The air of a truck we pass moves the picture a little (`gust`, -1..1, to the left). */
   gust = 0;
   private felt = 0;
   private sway(dt: number): void {
-    this.felt += ((this.steady ? 0 : this.gust) - this.felt) * (1 - Math.exp(-14 * Math.max(0, dt)));
+    this.felt += (this.gust * this.unrest - this.felt) * (1 - Math.exp(-14 * Math.max(0, dt)));
     if (Math.abs(this.felt) < 0.002) return;
     this.camera.translateX(-0.03 * this.felt);
     this.camera.rotateZ(0.005 * this.felt);
@@ -399,11 +522,11 @@ export class CameraRig {
   /** The trembling of a fast car, added to the finished camera. */
   private buffet(speed: number, most: number): void {
     const share = Math.min(1, Math.max(0, (Math.abs(speed) - BUFFET_FROM) / (BUFFET_FULL - BUFFET_FROM)));
-    if (share <= 0 || this.steady) return;
-    const t = this.buffetTime, a = most * share * (0.75 + 0.25 * Math.sin(t * 1.7)), cam = this.camera;
-    cam.position.x += a * (0.6 * Math.sin(t * 61) + 0.4 * Math.sin(t * 97 + 1));
-    cam.position.y += a * (0.6 * Math.sin(t * 73 + 2) + 0.4 * Math.sin(t * 111 + 3));
-    cam.quaternion.multiply(this.shakeQ.setFromEuler(this.shakeEuler.set(0.05 * a * Math.sin(t * 67), 0, 0.08 * a * Math.sin(t * 53 + 1))));
+    if (share <= 0 || this.unrest <= 0) return;
+    const t = this.buffetTime, a = most * share * this.unrest * (0.75 + 0.25 * Math.sin(t * 1.7)), cam = this.camera;
+    cam.position.x += a * (0.6 * Math.sin(t * 29) + 0.4 * Math.sin(t * 43 + 1));
+    cam.position.y += a * (0.6 * Math.sin(t * 34 + 2) + 0.4 * Math.sin(t * 49 + 3));
+    cam.quaternion.multiply(this.shakeQ.setFromEuler(this.shakeEuler.set(0.05 * a * Math.sin(t * 31), 0, 0.08 * a * Math.sin(t * 26 + 1))));
   }
 
   /** Add the shake to the finished camera (not to the smoothing state). */
@@ -415,7 +538,7 @@ export class CameraRig {
       this.shakeAmp = 0;
       return;
     }
-    const o = shakeOffset(this.shakeAmp, age, this.shakeOut);
+    const o = shakeOffset(this.shakeAmp * this.unrest, age, this.shakeOut);
     const cam = this.camera;
     cam.position.x += o.x;
     cam.position.y += o.y;

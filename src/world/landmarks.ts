@@ -7,7 +7,7 @@ import { CANYON, COAST, FOREST, kindOf, MEADOW, newPlace, placeAt, regionAt, TOW
 import { ROAD, type Road } from './road';
 
 /** One place for a landmark in every stretch of this length, metres; the first stretch stays free. */
-const STRETCH = 700;
+export const STRETCH = 700;
 export type LandmarkKind = 'bridge' | 'signs';
 export interface Landmark { kind: LandmarkKind; z: number; variety: number }
 
