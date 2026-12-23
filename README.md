@@ -78,9 +78,21 @@ In a room the leader can switch from **Cruise** to a **Race** of 5, 10 or 20 km.
 - The race ends when everybody is in or out, at the latest a minute after the winner. Those who came in rank by time, the others by how far they came.
 - **Rematch** on the results gets you ready for the same race on another road.
 
+## Last one out
+
+A mode for 3 to 8 drivers (it works with 2). After a minute the car in last place goes out, then another one every 30 seconds, or every 45 with four or three cars left. The last car still driving wins.
+
+- What you see on the road counts: whoever is furthest back is last. The clock at the top says when the next cut comes, and how much room you have.
+- When you are last, the edges of the picture turn red and a sign tells you whom to pass.
+- A crash puts you out too. A car that stands still, or whose driver has left, falls to last place and goes at the next cut.
+- The traffic gets dense much sooner than in a cruise, and the weather goes from clear to a storm, unless the leader picked one.
+- With two cars left there is a last half minute.
+
+In the lobby a short card explains the mode that is picked. The room counts who wins how often, in every mode, for as long as a player stays.
+
 ## Bumping
 
-By default friends' cars pass through each other. In the lobby the leader can tick **Bumping**, for a cruise or a race: from the next run on your cars can touch. Everybody in the lobby sees the choice, and it stays until the leader changes it.
+By default friends' cars pass through each other. In the lobby the leader can tick **Bumping**, for every mode: from the next run on your cars can touch. Everybody in the lobby sees the choice, and it stays until the leader changes it.
 
 - You can push, lean on each other and scrape along side by side. A touch counts like one with the traffic: a gentle bump does nothing to your car, a hard one cracks the windshield, a very hard one ends your run. Only your own browser decides that about your car.
 - Bump into people you trust: a friend with a changed game could still ram you, though not lift your car, or push it from afar.
@@ -197,7 +209,8 @@ The scenario checks, among other things:
 - no other player's car ever jumps more than 1 m on screen beyond its own movement;
 - bots crash on purpose into the median barrier and into traffic, every bot gets the same crash and throws the same ragdolls the same way, crashed bots ride with others, and every bot gets the same results;
 - every pair of bots connects directly, and each crash reaches the others directly before the server tells of it and plays exactly once;
-- in a room of their own with bumping on, two bots drive into each other and both feel it (only with `LINKS`).
+- in a room of their own with bumping on, two bots drive into each other and both feel it (only with `LINKS`);
+- three bots play **Last one out**: at the cut the car goes that was really last, for every page the same one (`tools/modes.bots.ts`).
 
 Start `npm run server:dev` first. Settings come from environment variables:
 

@@ -61,7 +61,7 @@ describe('Last one out', () => {
     d.until(FIRST_CUT_MS + 30_200);
     expect(status(d)).toEqual(['driving', 'out', 'out']);
     expect(d.cut).toEqual({ at: null, n: 2, out: 2, won: 0 });
-    expect(d.room.raceEnds).toBe(d.h.t + RACE_ROLL_OUT_MS);
+    expect(d.room.raceEnds).toBe(t0 + FIRST_CUT_MS + 30_000 + RACE_ROLL_OUT_MS);
     d.until(FIRST_CUT_MS + 30_200 + RACE_ROLL_OUT_MS + 400);
     const room = d.room;
     expect(room.phase).toBe('lobby');
@@ -170,8 +170,8 @@ describe('Last one out', () => {
     d.until(30_000);
     d.h.hibernate(d.socks);
     expect(d.cut).toMatchObject({ n: 0, won: -1 });
-    d.until(FIRST_CUT_MS + 400);
-    expect(d.cut).toMatchObject({ n: 1, out: 1 });
+    d.until(FIRST_CUT_MS + 200);
+    expect(d.cut).toMatchObject({ n: 1, out: 1 }); // (at once: it knows again which moment it waits for)
   });
 
   it('gets worse and worse weather when the leader left it to chance, and else what was picked', () => {

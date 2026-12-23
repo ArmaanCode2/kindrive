@@ -28,6 +28,7 @@ export class ModeHud {
       this.alarm = alarm;
       this.edge.hidden = this.warn.hidden = alarm === '';
       this.edge.dataset.alarm = this.warn.dataset.alarm = alarm;
+      document.body.classList.toggle('warned', alarm !== ''); // (the short messages over the road make room)
     }
     if (alarm === '') return;
     if (hurry !== this.hurry) {

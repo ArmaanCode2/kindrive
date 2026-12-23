@@ -850,6 +850,7 @@ export class Room<S> {
       st.raced = st.results === null ? null : pickRace(st.raced) ?? { ...CRUISE };
       st.raceEndsAt = st.run !== null && isFiniteNumber(st.raceEndsAt) ? st.raceEndsAt : null;
       st.play = st.run !== null ? (st.play ?? null) : null;
+      if (st.run !== null && st.play?.cut?.at != null) this.places.await(st.play.cut.at - st.run.t0);
       if (st.run !== null) {
         st.run.sky = pickRunSky(st.run.sky) ?? { ...RANDOM_SKY };
         st.run.race = pickRace(st.run.race) ?? { ...CRUISE };

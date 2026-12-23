@@ -42,7 +42,7 @@ export function modePicker(onPick: (race: RaceChoice) => void): ModePicker {
   strict.type = 'checkbox';
   strict.dataset.act = 'race-strict';
   strictLabel.append(strict, el('span', '', 'Strict: touch the traffic and you are out'));
-  const card = el('ul', 'mode-card'), lines = [0, 1, 2].map(() => el('li'));
+  const card = el('ul', 'mode-card'), lines = [0, 1, 2].map(() => el('li', ''));
   card.append(...lines);
   const need = el('p', 'mode-need');
   root.append(row, strictLabel, card, need);

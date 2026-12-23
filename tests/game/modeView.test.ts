@@ -37,7 +37,7 @@ describe('Last one out on the screen', () => {
   it('the place on the road, the clock, and how much room there is', () => {
     const s = stage(), r = room(0, [0, 900, 800], { at: 1, n: 0, out: -1, won: -1 }), v = view(s);
     expect(v.frame(r.session, own(1000), 1000)).toBe(true);
-    expect([s.shown.count, s.shown.me, s.shown.left, s.shown.right]).toEqual([3, 0, 'Next cut in 40 s', '200 m safe']);
+    expect([s.shown.count, s.shown.me, s.shown.left, s.shown.right]).toEqual([3, 0, 'Cut in 40 s', '200 m safe']);
     expect(s.alarm).toBe('');
   });
 
@@ -71,7 +71,6 @@ describe('Last one out on the screen', () => {
     for (const t of [1100, 1200, 1300]) v.frame(r.session, own(1000), t);
     expect(s.said).toEqual(['Cem is out | Final two: the next cut decides']);
     expect(s.gone).toEqual([2]);
-    expect(s.shown.note).toBe('Final two: the next cut decides');
     r.players[1].status = 'out';
     r.set({ play: { cut: { at: null, n: 2, out: 1, won: 0 } }, cutInMs: () => Number.NaN });
     for (const t of [1400, 1500]) v.frame(r.session, own(1000), t);

@@ -4,7 +4,7 @@
 **Now (asked 2026-12-24): three new modes in five phases, one after the other.** Plan: `temp/plan-modes.md`, approved as it stands, my defaults for the open questions. Building is approved; pushing and going live are not (one yes per deploy). At most 2 helpers. Reviews by Claude.
 | Phase | State |
 |---|---|
-| M1 Modes and Last one out | started |
+| M1 Modes and Last one out | built, in the checks: `mode` of a race choice (`modeOf`, never ask `km`), `play` in the room's state (what changes during a run), `lastOut.ts` (rules), `modeView.ts` + `modeHud.ts` (what it shows), `modePicker.ts` (card), wins of the evening; protocol 13, a gate can stand at 3 km (every road is another one again). Three players in Brave played a whole round (`temp/tools/last.mjs`) |
 | M2 Police chase | |
 | M3 Chase extras | |
 | M4 Co-pilot | |

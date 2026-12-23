@@ -84,15 +84,15 @@ export class ModeView {
     shown.endsInMs = Number.NaN;
     const at = places.placeOf(me), last = n >= 2 ? places.order[n - 1] : null, ahead = n >= 2 ? places.order[n - 2] : null;
     const clock = Number.isFinite(left) && last !== null;
-    shown.left = clock ? `Next cut in ${Math.ceil(left / 1000)} s` : play?.cut && play.cut.won < 0 ? '' : ' ';
+    shown.left = clock ? `Cut in ${Math.ceil(left / 1000)} s` : play?.cut && play.cut.won < 0 ? '' : ' ';
     const nameOf = (id: number): string => players.find((p) => p.id === id)?.nickname ?? '';
     let gap = 0;
     if (last && ahead && at > 0) {
       const mine = places.order[at - 1];
       gap = at === n ? 1000 * (ahead.share - mine.share) : 1000 * (mine.share - last.share);
-      shown.right = at === n ? `${metres(gap)} to ${nameOf(ahead.id)}` : `${metres(gap)} safe`;
+      shown.right = at === n ? `${metres(gap)} behind` : `${metres(gap)} safe`;
     } else shown.right = ' ';
-    shown.note = clock && n === 2 ? 'Final two: the next cut decides' : '';
+    shown.note = '';
     this.stage.race(shown);
 
     const inDanger = clock && !g.viewing && at === n && runMs > WARN_FROM_MS && ahead !== null, seconds = Math.ceil(left / 1000);

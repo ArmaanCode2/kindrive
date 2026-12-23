@@ -156,7 +156,7 @@ describe('parseServerMessage: Phase 4 events and results', () => {
     const good = [{ id: 0, nickname: 'Ann', distance: 1234.5, timeMs: 61_000, outcome: 'crashed' }];
     expect(parse(room(good))).toEqual({ t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', sky: RANDOM_SKY, race: CRUISE, results: good } });
     expect(parse(room(null))).toEqual({ t: 'room', room: { code: 'ABC234', phase: 'lobby', players: [], run: null, build: 'dev', sky: RANDOM_SKY, race: CRUISE, results: null } });
-    expect(parse(room([{ ...good[0], outcome: 'won' }]))).toBeNull();
+    expect(parse(room([{ ...good[0], outcome: 'flew' }]))).toBeNull();
     expect(parse(room([{ ...good[0], distance: -1 }]))).toBeNull();
     expect(parse(room([{ ...good[0], nickname: 'x'.repeat(40) }]))).toBeNull();
   });

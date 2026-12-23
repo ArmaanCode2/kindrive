@@ -159,7 +159,7 @@ body {
 .hud-toast {
   position: fixed;
   left: 50%;
-  top: 15%;
+  top: max(15%, 112px);
   transform: translateX(-50%);
   min-width: 132px;
   padding: 7px 18px 8px;
@@ -167,6 +167,11 @@ body {
   color: var(--amber-ink);
   background: var(--amber);
   border-radius: 10px;
+}
+
+/* Below the warning of a mode (ui/modeHud.ts). */
+.warned .hud-toast {
+  top: max(31%, 188px);
 }
 
 .hud-toast[hidden] {
@@ -693,7 +698,7 @@ body {
 .mode-warn {
   position: fixed;
   left: 50%;
-  top: 92px;
+  top: 100px;
   max-width: min(92vw, 560px);
   padding: 8px 20px 10px;
   text-align: center;
