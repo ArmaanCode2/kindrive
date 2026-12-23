@@ -4,9 +4,11 @@
 // A frame allocates nothing: every loop and its controls are made once.
 import { CARS, type CarId } from '../vehicle/cars';
 import { bandGains, doppler, engineGain, farGain, loopRate, sliderGain, strikeDistance, thunderDelay } from './mix';
-import { BANDS, RATE, type Sound, type SoundName } from './synth';
+import { BANDS, RATE, SOUNDS, type Sound, type SoundName } from './synth';
 import type { SoundJob, SoundMade } from './worker';
 
+/** The first of SOUNDS: those of the interface. */
+const UI_SOUNDS = 8;
 /** Friends' engines and other cars heard at once: the nearest. */
 export const NEAR_FRIENDS = 3, NEAR_TRAFFIC = 4;
 
@@ -85,11 +87,13 @@ class Dial {
 
 /** A loop that always runs, with its volume, and pitch and side where asked for. */
 class Loop {
-  readonly gain: Dial;
+  private readonly gain: Dial;
   private readonly out: GainNode;
   private rate: Dial | null = null;
   private side: Dial | null = null;
   private source: AudioBufferSourceNode | null = null;
+  /** In the mix; a loop that has been silent for a while is taken out of it and costs nothing. */
+  private inMix = false; private idle = 0;
   constructor(private readonly ctx: BaseAudioContext, to: AudioNode, sided = false, private readonly soft = 0.06) {
     this.out = ctx.createGain(); this.out.gain.value = 0;
     this.gain = new Dial(ctx, this.out.gain, soft, 0.002);
@@ -98,15 +102,21 @@ class Loop {
   play(buffer: AudioBuffer): void {
     this.source?.stop(); this.source?.disconnect();
     const s = this.source = this.ctx.createBufferSource();
-    s.buffer = buffer; s.loop = true; s.connect(this.out); s.start(0, Math.random() * buffer.duration);
+    s.buffer = buffer; s.loop = true; this.inMix = false; s.start(0, Math.random() * buffer.duration);
     this.rate = new Dial(this.ctx, s.playbackRate, this.soft, 0.0015);
+  }
+  /** `jump`: from silence, for a voice that takes another car. */
+  volume(k: number, jump = false): void {
+    if (k > 0.002) { this.idle = 0; if (!this.inMix && this.source) { this.source.connect(this.out); this.inMix = true; } } else if (this.inMix && ++this.idle > 60) { this.source!.disconnect(); this.inMix = false; }
+    if (jump) this.gain.jump(0);
+    this.gain.to(k > 0.002 ? k : 0);
   }
   pitch(rate: number): void { this.rate?.to(rate); }
   pan(side: number): void { this.side?.to(side); }
-  get ready(): boolean { return this.source !== null; }
 }
 
-interface EngineSounds { gas: (AudioBuffer | null)[]; off: (AudioBuffer | null)[]; made: number[] }
+/** The loops of one engine; `count`: how many of the 2 x BANDS are there. */
+interface EngineSounds { gas: AudioBuffer[]; off: AudioBuffer[]; made: number[]; count: number }
 
 /** One engine: a loop for each band of revs, with the throttle open and (for our own car) shut. */
 class EngineVoice {
@@ -119,20 +129,20 @@ class EngineVoice {
   }
   /** Loudness `k`; `bend`: pitch of something that moves; `side` -1..1. */
   set(sounds: EngineSounds | undefined, car: CarId, rpm: number, gas: number, k: number, bend = 1, side = 0): void {
-    if (!sounds || sounds.made.length < BANDS * 2) { this.silent(); return; }
+    if (!sounds || sounds.count < BANDS * 2) { this.silent(); return; }
     if (car !== this.car) {
       this.car = car;
-      for (let i = 0; i < BANDS; i++) { this.gas[i].play(sounds.gas[i]!); if (this.off.length) this.off[i].play(sounds.off[i]!); }
+      for (let i = 0; i < BANDS; i++) { this.gas[i].play(sounds.gas[i]); if (this.off.length) this.off[i].play(sounds.off[i]); }
     }
     bandGains(car, rpm, this.share);
     const loud = k * engineGain(car, rpm, gas), open = this.off.length ? Math.sqrt(Math.min(1, Math.max(0, gas))) : 1, shut = Math.sqrt(1 - Math.min(1, Math.max(0, gas)));
     for (let i = 0; i < BANDS; i++) {
       const rate = loopRate(rpm, sounds.made[i]) * bend, s = this.share[i] * loud;
-      this.gas[i].gain.to(s * open); this.gas[i].pitch(rate); this.gas[i].pan(side);
-      if (this.off.length) { this.off[i].gain.to(s * shut); this.off[i].pitch(rate); }
+      this.gas[i].volume(s * open); this.gas[i].pitch(rate); this.gas[i].pan(side);
+      if (this.off.length) { this.off[i].volume(s * shut); this.off[i].pitch(rate); }
     }
   }
-  silent(): void { for (let i = 0; i < BANDS; i++) { this.gas[i].gain.to(0); this.off[i]?.gain.to(0); } }
+  silent(): void { for (let i = 0; i < BANDS; i++) { this.gas[i].volume(0); this.off[i]?.volume(0); } }
 }
 
 /** Loops of the world, by the name of their sound. */
@@ -153,7 +163,7 @@ class Mixer {
     // Many loud things at once: held down, not cut off.
     const limit = ctx.createDynamicsCompressor();
     limit.threshold.value = -9; limit.knee.value = 6; limit.ratio.value = 14; limit.attack.value = 0.003; limit.release.value = 0.18;
-    limit.connect(ctx.destination);
+    limit.connect(gain(ctx.destination, 0.88)); // room for what slips past it
     const master = gain(limit, 0), world = gain(master, 0), walls = ctx.createBiquadFilter();
     walls.type = 'lowpass'; walls.frequency.value = 16000; walls.Q.value = 0.5; const body = gain(world); walls.connect(body);
     this.engine = gain(walls); this.effects = gain(walls); this.ui = gain(master);
@@ -199,7 +209,10 @@ export class SoundSystem {
 
   /** Is there sound now (for the checks). */
   get running(): boolean { return this.ctx?.state === 'running' && this.sounds.size > 0; }
-  /** The mixer's way out, for a page that measures it. */
+  /** For the checks: how many sounds are there, and whether this engine is. */
+  get count(): number { return this.sounds.size; }
+  engineReady(car: CarId): boolean { return this.engines.get(car)?.count === BANDS * 2; }
+  /** The sound card, for a page that measures it. */
   get context(): AudioContext | null { return this.ctx; }
 
   /** Start, or start again after the browser stopped us. Must run inside a key press or a click. */
@@ -214,8 +227,8 @@ export class SoundSystem {
         this.worker = this.makeWorker();
         this.worker.onmessage = ({ data }: MessageEvent<SoundMade>) => this.take(data);
         this.worker.onerror = () => {}; // no worker in this browser: the game stays silent
-        this.ask({ all: true });
-        this.wantEngine(this.frame.car);
+        // What is needed first: the click that woke us, then the engine, then the rest.
+        this.ask({ sounds: SOUNDS.slice(0, UI_SOUNDS) }); this.wantEngine(this.frame.car); this.ask({ sounds: SOUNDS.slice(UI_SOUNDS) });
       }
       if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume().catch(() => {});
     } catch {
@@ -251,9 +264,9 @@ export class SoundSystem {
       return;
     }
     let e = this.engines.get(made.engine);
-    if (!e) this.engines.set(made.engine, (e = { gas: [], off: [], made: [] }));
+    if (!e) this.engines.set(made.engine, (e = { gas: [], off: [], made: [], count: 0 }));
     e[made.gas ? 'gas' : 'off'][made.band] = buffer;
-    e.made[made.band] = made.sound.rpm!; e.made[made.band + BANDS] = made.sound.rpm!;
+    e.made[made.band] = made.sound.rpm!; e.count++;
   }
 
   // ---------------------------------------------------------------- what happens once
@@ -309,18 +322,18 @@ export class SoundSystem {
     }
     this.lastGear = f.gear; this.lastGas += (f.gas - this.lastGas) * Math.min(1, dt * 12);
 
-    l.wind.gain.to(0.62 * fast * fast * (f.inside ? 0.8 : 1)); l.wind.pitch(0.75 + 0.55 * fast);
+    l.wind.volume(0.62 * fast * fast * (f.inside ? 0.8 : 1)); l.wind.pitch(0.75 + 0.55 * fast);
     const onRoad = f.airborne ? 0 : 1;
-    l.road.gain.to(onRoad * 0.42 * Math.min(1, v / 38) * (f.inside ? 1.25 : 0.6)); l.road.pitch(0.72 + 0.5 * fast);
-    l.squeal.gain.to(onRoad * 0.5 * Math.min(1, f.slide * 1.25) * soak * Math.min(1, v / 6)); l.squeal.pitch(0.86 + 0.16 * f.slide + 0.1 * fast);
-    l.spray.gain.to(onRoad * f.wet * (0.34 * Math.min(1, v / 40) + 0.3 * f.slide)); l.spray.pitch(0.85 + 0.25 * fast);
-    l.scrape.gain.to(0.6 * f.scrape); l.scrape.pitch(0.8 + 0.4 * fast);
+    l.road.volume(onRoad * 0.42 * Math.min(1, v / 38) * (f.inside ? 1 : 0.6)); l.road.pitch(0.72 + 0.5 * fast);
+    l.squeal.volume(onRoad * 0.5 * Math.min(1, f.slide * 1.25) * soak * Math.min(1, v / 6)); l.squeal.pitch(0.86 + 0.16 * f.slide + 0.1 * fast);
+    l.spray.volume(onRoad * f.wet * (0.34 * Math.min(1, v / 40) + 0.3 * f.slide)); l.spray.pitch(0.85 + 0.25 * fast);
+    l.scrape.volume(0.6 * f.scrape); l.scrape.pitch(0.8 + 0.4 * fast);
     if (f.airborne) this.airTime += dt; else { if (this.airTime > 0.22) this.play('bump', 'effects', Math.min(1, 0.25 + this.airTime * 0.7)); this.airTime = 0; }
     if (f.hazards && f.hazardLit !== this.lit) this.play(f.hazardLit ? 'tick' : 'tock', 'effects', f.inside ? 0.5 : 0.18);
     this.lit = f.hazards && f.hazardLit;
 
     // ---- weather
-    l.rain.gain.to(f.rain * (f.inside ? 0.16 : 0.42)); l.roof.gain.to(f.inside ? 0.45 * f.rain : 0); l.roof.pitch(0.95 + 0.1 * fast);
+    l.rain.volume(f.rain * (f.inside ? 0.16 : 0.42)); l.roof.volume(f.inside ? 0.45 * f.rain : 0); l.roof.pitch(0.95 + 0.1 * fast);
     this.flashAge += dt;
     if (f.flash > 0.25 && (f.strike !== this.flashed || this.flashAge > 1.5)) {
       this.flashed = f.strike; this.flashAge = 0;
@@ -339,15 +352,15 @@ export class SoundSystem {
       m.friends[i].set(this.engines.get(c.car), c.car, c.rpm, c.gas, k, doppler(this.parting(c, d)), side);
       if (c.slide * k > loudest) { loudest = c.slide * k; squealSide = side; }
     }
-    m.friendSqueal.gain.to(0.8 * loudest * soak); m.friendSqueal.pan(squealSide);
+    m.friendSqueal.volume(0.8 * loudest * soak); m.friendSqueal.pan(squealSide);
     assignVoices(f.traffic, this.trafficIds, this.trafficOrder);
     for (let i = 0; i < NEAR_TRAFFIC; i++) {
       const t = m.traffic[i];
-      if (this.trafficOrder[i] < 0) { t.gain.to(0); this.trafficIds[i] = -1; continue; }
-      const c = f.traffic[this.trafficOrder[i]];
+      if (this.trafficOrder[i] < 0) { t.volume(0); this.trafficIds[i] = -1; continue; }
+      const c = f.traffic[this.trafficOrder[i]]; let fresh = false;
       const d = Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z), own = Math.min(1, Math.hypot(c.vx, c.vz) / 24);
-      if (this.trafficIds[i] !== c.id) { this.trafficIds[i] = c.id; t.gain.jump(0); }
-      t.gain.to(own * (c.heavy ? 0.95 : 0.6) * farGain(d, 2.5, 5)); t.pan(this.sideOf(c.x, c.z)); t.pitch(doppler(this.parting(c, d)) * (c.heavy ? 0.72 : 1));
+      if (this.trafficIds[i] !== c.id) { this.trafficIds[i] = c.id; fresh = true; }
+      t.volume(own * (c.heavy ? 0.95 : 0.6) * farGain(d, 2.5, 5), fresh); t.pan(this.sideOf(c.x, c.z)); t.pitch(doppler(this.parting(c, d)) * (c.heavy ? 0.72 : 1));
     }
   }
 

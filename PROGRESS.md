@@ -4,8 +4,8 @@
 **Now (asked 2026-12-23): build Phase 8, all of it.** Plan: `temp/phase-8-plan.md`. No deploy approval: the owner said not to put the weather fix live yet.
 | Step | State |
 |---|---|
-| 8A sound | built (`src/sound/`: `synth.ts` makes every sound, `worker.ts`, `mix.ts`, `soundSystem.ts`; page to listen: `/sounds.html`); being checked |
-| 8B cheaper rooms, limits, busy screens | open |
+| 8A sound | built (`src/sound/`: `synth.ts` makes every sound, `worker.ts`, `mix.ts`, `soundSystem.ts`; page to listen: `/sounds.html`). Checked in Brave with two players in a storm (`temp/tools/soundgame.mjs`) and measured (`temp/tools/sound.mjs`): 25 times faster than it plays with everything at once. Nobody has judged it by ear yet |
+| 8B cheaper rooms, limits, busy screens | started |
 | 8C size check in the build, last checks, review | open |
 
 Fixed on `main`, NOT live, no deploy approval: a new room starts with the weather and time picked in the menu (90518fe; cloud: type checks, build, all 2114 tests; tried in Brave with two players).

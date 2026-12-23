@@ -1,0 +1,67 @@
+// The sound system (P8) with a made-up sound card: an engine waits for all its loops, silence costs nothing, and a frame makes
+// nothing new.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SoundSystem } from '../../src/sound/soundSystem';
+import { BANDS, engineLoop, bandRpm, SOUNDS, type Sound } from '../../src/sound/synth';
+import type { SoundJob, SoundMade } from '../../src/sound/worker';
+
+const made = { nodes: 0 };
+class FakeNode { to = new Set<FakeNode>(); constructor() { made.nodes++; } connect(n: FakeNode) { this.to.add(n); return n; } disconnect() { this.to.clear(); } }
+class FakeParam { value = 0; setTargetAtTime(v: number) { this.value = v; } setValueAtTime(v: number) { this.value = v; } cancelScheduledValues() {} }
+class FakeSource extends FakeNode { buffer: { duration: number } | null = null; loop = false; playbackRate = new FakeParam(); onended: (() => void) | null = null; started = 0; start() { void this.buffer!.duration; this.started++; } stop() {} }
+class FakeContext {
+  state = 'running'; currentTime = 1; destination = new FakeNode(); sources: FakeSource[] = [];
+  resume = async () => { this.state = 'running'; }; suspend = async () => { this.state = 'suspended'; };
+  createGain() { return Object.assign(new FakeNode(), { gain: new FakeParam() }); }
+  createStereoPanner() { return Object.assign(new FakeNode(), { pan: new FakeParam() }); }
+  createBiquadFilter() { return Object.assign(new FakeNode(), { type: '', frequency: new FakeParam(), Q: new FakeParam() }); }
+  createDynamicsCompressor() { return Object.assign(new FakeNode(), { threshold: new FakeParam(), knee: new FakeParam(), ratio: new FakeParam(), attack: new FakeParam(), release: new FakeParam() }); }
+  createBufferSource() { const s = new FakeSource(); this.sources.push(s); return s; }
+  createBuffer(_c: number, n: number, rate: number) { return { duration: n / rate, copyToChannel() {} }; }
+}
+const short: Sound = { channels: [new Float32Array(100)], loop: true };
+
+describe('SoundSystem', () => {
+  let ctx: FakeContext, jobs: SoundJob[], worker: { onmessage: ((e: { data: SoundMade }) => void) | null; postMessage(j: SoundJob): void };
+  const listeners = new Map<string, () => void>();
+  beforeEach(() => {
+    ctx = new FakeContext(); jobs = []; worker = { onmessage: null, postMessage: (j) => { jobs.push(j); } }; listeners.clear();
+    const on = (name: string, f: () => void): void => { listeners.set(name, f); };
+    vi.stubGlobal('window', { addEventListener: on, AudioContext: function () { return ctx; } }); vi.stubGlobal('document', { addEventListener: on, hidden: false });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  const start = (): SoundSystem => { const s = new SoundSystem(() => worker as unknown as Worker); listeners.get('keydown')!(); for (const name of SOUNDS) worker.onmessage!({ data: { sound: short, name } }); return s; };
+  const loop = (s: number, gas: boolean): void => worker.onmessage!({ data: { sound: { ...short, rpm: bandRpm('sedan', s) }, engine: 'sedan', band: s, gas } });
+  const drive = (s: SoundSystem): void => { s.frame.begin(); Object.assign(s.frame, { quiet: false, engine: true, car: 'sedan', rpm: 3000, gas: 0.7, speed: 20 }); };
+
+  it('makes nothing before a key or a click, then asks for the clicks, the engine and the rest', () => {
+    const s = new SoundSystem(() => worker as unknown as Worker);
+    s.play('click', 'ui'); drive(s); s.update(1 / 60);
+    expect(jobs).toEqual([]);
+    listeners.get('keydown')!();
+    expect(jobs.map((j) => ('engine' in j ? j.engine : j.sounds[0]))).toEqual(['click', 'sedan', SOUNDS[8]]);
+  });
+
+  it('starts an engine only when every one of its loops is there', () => {
+    const s = start(); drive(s); s.update(1 / 60);
+    for (let b = 0; b < BANDS; b++) { loop(b, true); expect(() => s.update(1 / 60)).not.toThrow(); expect(s.engineReady('sedan')).toBe(false); loop(b, false); }
+    const before = ctx.sources.length; s.update(1 / 60);
+    expect(s.engineReady('sedan')).toBe(true); expect(ctx.sources.length - before).toBe(BANDS * 2);
+  });
+
+  it('makes nothing new from one frame to the next, and takes silent loops out of the mix', () => {
+    const s = start(); for (let b = 0; b < BANDS; b++) { loop(b, true); loop(b, false); }
+    drive(s); s.update(1 / 60);
+    const nodes = made.nodes; for (let i = 0; i < 100; i++) { drive(s); s.frame.rpm = 3000 + i; s.update(1 / 60); }
+    expect(made.nodes).toBe(nodes);
+    const heard = ctx.sources.filter((x) => x.loop && x.to.size > 0).length;
+    expect(heard).toBeGreaterThan(3); expect(heard).toBeLessThan(10); // two bands with and without gas, road and wind
+  });
+
+  it('plays nothing in a hidden tab', () => {
+    const s = start(); (document as unknown as { hidden: boolean }).hidden = true; listeners.get('visibilitychange')!();
+    const before = ctx.sources.length; s.horn(0); expect(ctx.sources.length).toBe(before);
+  });
+
+  it('gets engines that are the length and revs they say', () => { const l = engineLoop('sedan', 3000, true); expect(l.rpm).toBeGreaterThan(2950); expect(l.rpm).toBeLessThan(3050); expect(l.channels[0].length).toBeGreaterThan(30000); });
+});
