@@ -788,6 +788,8 @@ CPU at most 5 ms everywhere. First download at most 20 MB. No stutter when the w
 **Left out on purpose:** snow, seasons, sound of rain (P8), damage you can see on the bodywork, traffic that slows down in rain (its positions are a formula of time that every client shares).
 
 ### P8: Sound, launch and opening to strangers (4-6 weeks)
+**Prepared 2026-12-23: `temp/phase-8-plan.md` replaces this part where the two differ,** and corrects the player numbers of section 6.2: a driver costs about 920 requests an hour, not 33.
+
 **Scope:**
 - Audio: engine sound per car class (rev and load), tyres, wind, rain, crashes, horn, UI. The settings dialog's audio section goes live.
 - Final cockpit, car LODs, mirrors per tier.
