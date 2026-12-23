@@ -2,6 +2,7 @@
 // into the other, and each page works out its own half.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MultiplayerSession } from '../../src/game/multiplayer';
+import { trafficOf } from '../../src/game/race';
 import { BODY_ORIGIN_HEIGHT, Simulation, type SimInput } from '../../src/game/simulation';
 import type { RoomConnection } from '../../src/net/contracts';
 import { createMeshConnection } from '../../src/net/index';
@@ -48,7 +49,7 @@ class Page {
       code: 'ABC234', url: 'ws://room', nickname: name, clientId: `cid-${name}`, localNow: () => w.timers.now,
       host: {
         snapshot: sim.snapshot,
-        startRun: (seed, slot, car, sky) => sim.restartRun(seed, slot, car, sky),
+        startRun: (seed, slot, car, sky, race) => sim.restartRun(seed, slot, car, sky, trafficOf(race)),
         setBumps: (on) => { sim.setBumps(on); return sim.bumps; },
         setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
         syncRunTime: (s) => sim.syncRunTime(s),

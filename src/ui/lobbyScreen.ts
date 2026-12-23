@@ -4,7 +4,7 @@
 // menu. Renders a LobbyView from lobbyState.ts and nothing else; re-rendered on state changes only.
 // Player text goes in with textContent only.
 import type { BumpPicker } from './bumpPicker';
-import type { RacePicker } from './racePicker';
+import type { ModePicker } from './modePicker';
 import type { SkyPicker } from './skyPicker';
 import type { LinkInfo } from '../net/contracts';
 import { MAX_PLAYERS, START_DELAY_MS } from '../net/protocol';
@@ -61,7 +61,7 @@ export class LobbyScreen {
   private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; text: HTMLSpanElement }[] = [];
 
   constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string,
-    private readonly cars: HTMLElement, private readonly sky: SkyPicker, private readonly race: RacePicker, private readonly bumps: BumpPicker) {
+    private readonly cars: HTMLElement, private readonly sky: SkyPicker, private readonly race: ModePicker, private readonly bumps: BumpPicker) {
     this.panel = el('div', 'panel lobby');
     this.panel.hidden = true;
     this.titleEl = el('h2', 'sign-title');
@@ -177,7 +177,7 @@ export class LobbyScreen {
     this.roleSection.hidden = !showRoles;
     this.cars.hidden = !(showRoles && v.choices?.role === 'driver');
     this.sky.root.hidden = this.race.root.hidden = this.bumps.root.hidden = !(inRoom && v.room);
-    if (race) this.race.show(race, v.me?.leader ?? false);
+    if (race) this.race.show(race, v.me?.leader ?? false, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0));
     if (sky) this.sky.show(sky, v.me?.leader ?? false);
     this.bumps.show(bumping, v.me?.leader ?? false);
     if (showRoles && v.choices) {
@@ -240,6 +240,7 @@ export class LobbyScreen {
         lead.title = 'Room leader';
         line.append(lead);
       }
+      if (p.wins) line.append(el('span', 'wins', p.wins === 1 ? '1 win' : `${p.wins} wins`));
       if (!running) line.append(el('span', 'role', roleText(v.room, p)));
       const tag = playerTag(p, running ? 'run' : 'lobby');
       line.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));

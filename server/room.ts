@@ -31,15 +31,16 @@ import {
 } from '../src/net/protocol';
 import type {
   BodyMotion, BodyState, ClientMessage, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
-  RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef, SignalData,
+  Play, RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef, SignalData,
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
 import {
-  compareStandings, CRUISE, gateZ, officialMs, pickRace, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ,
-  type RaceChoice, type Standing,
+  compareResults, CRUISE, gateZ, modeOf, officialMs, pickRace, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
+  type Mode, type RaceChoice,
 } from '../src/game/race';
+import { CUT_WAIT_MS, cutEvery, CutPlaces, FIRST_CUT_MS } from '../src/game/lastOut';
 import { carNamed, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
-import { pickSky, RANDOM_SKY, type SkyChoice } from '../src/world/conditions';
+import { pickRunSky, pickSky, RANDOM_SKY, type SkyChoice } from '../src/world/conditions';
 
 // ---------------------------------------------------------------- server-side policy (not in the protocol)
 
@@ -276,6 +277,8 @@ export interface PlayerRecord {
   link?: number;
   /** P7: the car chosen for the next run. */
   car: CarId;
+  /** Runs won since they took this slot (absent: none). Changed and saved with the end of a run. */
+  wins?: number;
 }
 
 export interface RoomState {
@@ -313,6 +316,8 @@ export interface RoomState {
   raced: RaceChoice | null;
   /** Race, once somebody is through the gate: when the run ends at the latest (null otherwise). */
   raceEndsAt: number | null;
+  /** The run under way, in a mode with rules of its own (null in a cruise, a race and the lobby). */
+  play: Play | null;
 }
 
 /** Per-socket identity, kept with the socket across hibernation. slot -1: no hello yet. */
@@ -562,8 +567,10 @@ function clampAbs(v: number, lim: number): number {
   return v > lim ? lim : v < -lim ? -lim : v;
 }
 
+/** A result that stands while the car is still on the road: through the gate, or the last one left. */
+const isIn = (r: Readonly<RunResult> | null): boolean => r !== null && (r.outcome === 'finished' || r.outcome === 'won');
 /** Race: somebody is through the gate. */
-const someoneIn = (st: RoomState): boolean => { for (let i = 0; i < st.outcomes.length; i++) if (st.outcomes[i]?.outcome === 'finished') return true; return false; };
+const someoneIn = (st: RoomState): boolean => { for (let i = 0; i < st.outcomes.length; i++) if (isIn(st.outcomes[i])) return true; return false; };
 /** Has a car in the current run. */
 const onRoad = (p: PlayerRecord): boolean => p.status === 'driving' || p.status === 'paused';
 
@@ -793,6 +800,8 @@ export class Room<S> {
   private readonly raceNearMs = new Float64Array(MAX_PLAYERS);
   private readonly raceBest = new Float64Array(MAX_PLAYERS);
   private raceMovedAt = Number.NaN;
+  /** Last one out: where every car was at the cut. */
+  private readonly places = new CutPlaces();
   /**
    * P4, per slot, in memory only: the speeds (m/s) of the car's last CRASH_SPEED_FRAMES relayed frames
    * (a ring, preallocated), for the crash plausibility check; reset with hasLastCar.
@@ -840,8 +849,9 @@ export class Room<S> {
       st.bumping = st.bumping === true;
       st.raced = st.results === null ? null : pickRace(st.raced) ?? { ...CRUISE };
       st.raceEndsAt = st.run !== null && isFiniteNumber(st.raceEndsAt) ? st.raceEndsAt : null;
+      st.play = st.run !== null ? (st.play ?? null) : null;
       if (st.run !== null) {
-        st.run.sky = pickSky(st.run.sky) ?? { ...RANDOM_SKY };
+        st.run.sky = pickRunSky(st.run.sky) ?? { ...RANDOM_SKY };
         st.run.race = pickRace(st.run.race) ?? { ...CRUISE };
         if (!Array.isArray(st.run.cars) || st.run.cars.length !== MAX_PLAYERS) st.run.cars = carsOf(st);
       }
@@ -875,7 +885,7 @@ export class Room<S> {
         v: STATE_VERSION, code, createdAt: this.now, build: null, phase: 'lobby', run: null,
         runCount: 0, joinCount: 0, players: new Array<PlayerRecord | null>(MAX_PLAYERS).fill(null),
         emptySince: this.now, lastStartAt: null, outcomes: emptyOutcomes(), results: null, sky: { ...RANDOM_SKY },
-        race: { ...CRUISE }, bumping: false, raced: null, raceEndsAt: null,
+        race: { ...CRUISE }, bumping: false, raced: null, raceEndsAt: null, play: null,
       };
       this.touch(SAVE_NOW);
       ok = true;
@@ -1597,6 +1607,8 @@ export class Room<S> {
     if (st.phase !== 'running' || st.run === null || this.now < st.run.t0) return; // free
     if (p.status !== 'driving' && p.status !== 'paused') return; // free
     if (!this.spend(c)) return;
+    this.cutFirst(st);
+    if (!onRoad(p)) return; // (that was their cut)
     this.goOut(st, c.slot, p, 'left', this.now);
     this.active(c, p);
     this.settle();
@@ -1633,7 +1645,7 @@ export class Room<S> {
   }
 
   /** Race: a car's new frame. How far it is, as far as that can be true, and whether the race still moves. No allocation. */
-  private followRace(st: RoomState, run: RunInfo, slot: number): void {
+  private believe(slot: number): boolean {
     const z = this.frameZ(slot) / 100, was = this.raceZ[slot];
     if (was === was) {
       const way = this.raceWay[slot] + (RACE_TOP_SPEED * (this.now - this.raceAt[slot])) / 1000;
@@ -1641,13 +1653,20 @@ export class Room<S> {
       this.raceWay[slot] = this.raceLost[slot] === 1 ? way : Math.min(RACE_BLIND_M, way);
       this.raceAt[slot] = this.now;
       this.raceLost[slot] = z - was > this.raceWay[slot] ? 1 : 0;
-      if (this.raceLost[slot] === 1) return;
+      if (this.raceLost[slot] === 1) return false;
       if (z > was) this.raceWay[slot] -= z - was;
     } else {
       this.raceAt[slot] = this.now;
       this.raceBest[slot] = z;
     }
     this.raceZ[slot] = z;
+    return true;
+  }
+
+  /** Race: a car's newest place, if it is believed; and nobody moving any more ends it. */
+  private followRace(st: RoomState, run: RunInfo, slot: number): void {
+    if (!this.believe(slot)) return;
+    const z = this.raceZ[slot];
     if (z < gateZ(run.race.km)) this.raceNearMs[slot] = Math.min(this.frameRunMs(slot), this.runTimeMax(run));
     if (this.now < run.t0) return;
     if (!(this.raceMovedAt === this.raceMovedAt) || z > this.raceBest[slot] + RACE_STILL_M) {
@@ -1661,7 +1680,67 @@ export class Room<S> {
     }
   }
 
+  /** Last one out: where a car is, and the cut itself once every car's place from after it is here. */
+  private followCut(st: RoomState, run: RunInfo, slot: number): void {
+    if (!this.believe(slot)) return;
+    this.places.note(slot, this.frameRunMs(slot), this.raceZ[slot], this.frameSpeedZ(slot));
+    const at = st.play?.cut?.at ?? null;
+    if (at === null || this.now < at || this.frameRunMs(slot) < at - run.t0) return;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = st.players[i];
+      if (p !== null && p.status === 'driving' && p.connected && !this.places.knows(i)) return;
+    }
+    this.cut(st);
+  }
+
+  /**
+   * Last one out: the car that was last at the moment of the cut goes out, however long after it this is worked out. Two cars
+   * at the very same place: the higher slot. Then the clock for the next one, and settle() sees whether one is left.
+   */
+  private cut(st: RoomState): void {
+    const cut = st.play?.cut, run = st.run;
+    if (cut === undefined || cut.at === null || run === null) return;
+    const at = cut.at;
+    let last = -1, least = Infinity, left = 0;
+    for (let i = MAX_PLAYERS - 1; i >= 0; i--) {
+      const p = st.players[i];
+      if (p === null || !onRoad(p)) continue;
+      left++;
+      const place = this.places.at(i, p.status === 'paused'), z = Number.isNaN(place) ? startZ(i) : place;
+      if (z < least) { least = z; last = i; }
+    }
+    if (last < 0) return;
+    cut.n++;
+    cut.out = last;
+    left--;
+    // (Asleep for a while, a room does not make up for the cuts it missed.)
+    this.nextCut(st, Math.max(at, this.now - CUT_WAIT_MS) + cutEvery(left));
+    this.goOut(st, last, st.players[last]!, 'cut', at);
+    this.settle();
+  }
+
+  private nextCut(st: RoomState, at: number | null): void {
+    const cut = st.play?.cut;
+    if (cut === undefined || st.run === null) return;
+    cut.at = at;
+    this.places.await(at === null ? Infinity : at - st.run.t0);
+    this.touch(SAVE_NOW);
+  }
+
+  /** Last one out: what happens now comes after a cut that is not worked out yet, so that one is first. `runMs`: when it happened. */
+  private cutFirst(st: RoomState, runMs = Infinity): void {
+    const at = st.play?.cut?.at ?? null;
+    if (at !== null && st.run !== null && this.now >= at && runMs >= at - st.run.t0) this.cut(st);
+  }
+
+  /** The speed along z in a car's newest frame, m/s. */
+  private frameSpeedZ(slot: number): number {
+    const b = this.lastCar, o = slot * CAR_STATE_BYTES + CAR_V_AT + 4;
+    return (((b[o] | (b[o + 1] << 8)) << 16) >> 16) / 100;
+  }
+
   private forgetRace(): void {
+    this.places.clear();
     this.raceMovedAt = Number.NaN;
     this.raceNearMs.fill(0);
     this.raceLost.fill(0);
@@ -1806,9 +1885,11 @@ export class Room<S> {
     if (st.phase !== 'running' || run === null || this.now < run.t0) return;
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     const had = st.outcomes[c.slot];
-    if (had !== null && had.outcome !== 'finished') return; // went out this run already (through the gate is not out)
+    if (had !== null && !isIn(had)) return; // went out this run already (through the gate is not out)
     if (this.hasLastCar[c.slot] === 0) return; // nothing to check the report against (silence ends the car)
     const ms = Math.min(Math.max(Math.round(reported) + 0, 0), Math.max(this.runTimeMax(run), 0));
+    this.cutFirst(st, ms);
+    if (!onRoad(p)) return; // (cut before it crashed: that is what counts)
     this.plausibleCrash(c.slot, state);
     // The occupants before going out frees the passengers. Seats are unique (checkSeats, roleRequest).
     const occupants = [c.slot];
@@ -2180,11 +2261,13 @@ export class Room<S> {
     this.hasLastCar[c.slot] = 1;
     this.recordSpeed(c.slot, bytes);
     const st = this.state!;
-    if (st.run !== null && st.run.race.km > 0 && st.phase === 'running') this.followRace(st, st.run, c.slot);
     for (let i = 0; i < this.conns.length; i++) {
       const o = this.conns[i];
       if (o !== c && o.slot >= 0) this.deps.transport.send(o.sock, buf);
     }
+    if (st.run === null || st.phase !== 'running') return;
+    if (st.run.race.km > 0) this.followRace(st, st.run, c.slot);
+    else if (st.play?.cut !== undefined) this.followCut(st, st.run, c.slot);
   }
 
   /** P4: whether `state` is within `range` m (horizontally) of the slot's last relayed frame this run. */
@@ -2274,6 +2357,9 @@ export class Room<S> {
     if (this.startDue !== null) d = Math.min(d, this.startDue);
     let lazy = d;
     if (st !== null) {
+      // (Never an alarm of its own: whoever drives sends places all the time.)
+      const cut = st.play?.cut?.at ?? null;
+      if (cut !== null) lazy = Math.min(lazy, cut + CUT_WAIT_MS);
       for (const p of st.players) {
         const idle = p !== null ? this.idleDue(st, p) : Infinity;
         if (idle > this.now) lazy = Math.min(lazy, idle); // (once past, the snapshot shows it: nothing left to do)
@@ -2302,6 +2388,7 @@ export class Room<S> {
     const st = this.state;
     if (st === null) return;
     this.endRace(st); // first: a seat freed below takes along what its driver had reached
+    if (now >= (st.play?.cut?.at ?? Infinity) + CUT_WAIT_MS) this.cut(st);
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
       if (p === null) continue;
@@ -2360,8 +2447,8 @@ export class Room<S> {
     let counted = 0;
     let allReady = true;
     let allPressed = true;
-    let anyDriver = false;
-    /** Race: every driver on the road is through the gate. */
+    let anyDriver = false, onRoadNow = 0, lastSeen = -1;
+    /** Race: every driver on the road is through the gate (or the only one left). */
     let allIn = true;
     /** Race: somebody on the road is away for a moment (a reload, a lost connection). A new run would wipe their race. */
     let missing = false;
@@ -2380,9 +2467,11 @@ export class Room<S> {
       }
       if (onRoad(p)) {
         anyDriver = true;
-        if (st.outcomes[i]?.outcome !== 'finished') {
+        onRoadNow++;
+        lastSeen = i;
+        if (!isIn(st.outcomes[i])) {
           allIn = false;
-          if (!p.connected && st.run !== null && st.run.race.km > 0) missing = true;
+          if (!p.connected && st.run !== null && modeOf(st.run.race) !== 'cruise') missing = true;
         }
       }
     }
@@ -2397,6 +2486,7 @@ export class Room<S> {
         st.results = null;
         st.raced = null;
         st.raceEndsAt = null;
+        st.play = null;
         this.touch(SAVE_NOW);
       }
       return;
@@ -2404,6 +2494,17 @@ export class Room<S> {
     if (st.emptySince !== null) {
       st.emptySince = null;
       this.touch(SAVE_NOW);
+    }
+    const cut = st.phase === 'running' && st.run !== null ? st.play?.cut : undefined;
+    if (cut !== undefined && cut.won < 0) {
+      if (onRoadNow === 1) {
+        // The last one left. Whatever happens to their car now, they have won.
+        const p = st.players[lastSeen]!;
+        st.outcomes[lastSeen] = this.outcomeOf(st.run!, lastSeen, p, 'won', this.now);
+        cut.won = lastSeen;
+        allIn = true;
+        this.nextCut(st, null);
+      } else if (onRoadNow === 2 && cut.at !== null && cut.at - this.now > cutEvery(2)) this.nextCut(st, this.now + cutEvery(2)); // (somebody crashed: the duel)
     }
     let wantStart = false;
     if (st.phase === 'lobby') {
@@ -2442,7 +2543,9 @@ export class Room<S> {
     let seed = this.deps.randomU32() >>> 0;
     if (st.run !== null && seed === st.run.seed) seed = (seed + 1) >>> 0;
     st.runCount++;
-    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky: { ...st.sky }, cars: carsOf(st), race: { ...st.race }, ...(st.bumping ? { bumping: true } : {}) };
+    const mode = modeOf(st.race), sky = { ...st.sky };
+    if (mode === 'last' && sky.weather === 'random') sky.weather = 'rising';
+    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky, cars: carsOf(st), race: { ...st.race }, ...(st.bumping ? { bumping: true } : {}) };
     st.phase = 'running';
     st.lastStartAt = this.now;
     // Every run (a restart too) starts from the standing roles. Drivers first: a passenger rides only
@@ -2499,8 +2602,20 @@ export class Room<S> {
     st.results = null;
     st.raced = null;
     st.raceEndsAt = null;
+    this.startPlay(st, st.run, mode);
     this.attachAll(st);
     this.touch(SAVE_NOW);
+  }
+
+  /** What a mode with rules of its own starts with. With too few drivers for it, everybody simply drives. */
+  private startPlay(st: RoomState, run: RunInfo, mode: Mode): void {
+    st.play = null;
+    let drivers = 0;
+    for (const p of st.players) if (p !== null && onRoad(p)) drivers++;
+    if (mode === 'last' && drivers >= 2) {
+      st.play = { cut: { at: null, n: 0, out: -1, won: -1 } };
+      this.nextCut(st, run.t0 + FIRST_CUT_MS);
+    }
   }
 
   /**
@@ -2510,6 +2625,8 @@ export class Room<S> {
   private toLobby(st: RoomState): void {
     st.results = this.buildResults(st);
     st.raced = st.results !== null && st.run !== null ? { ...st.run.race } : null;
+    // The score of the evening. (Saved with the results.)
+    if (st.results !== null && st.run !== null) for (const id of winnersOf(modeOf(st.run.race), st.results)) { const p = st.players[id]; if (p !== null) p.wins = (p.wins ?? 0) + 1; }
     this.resetToLobby(st);
     this.attachAll(st); // carries the ended-run id: a coalesced save survives a wake
     // With results: saved at once, so a wake while everyone reads them keeps them (one write per run
@@ -2531,9 +2648,8 @@ export class Room<S> {
       const nickname = st.players[i]?.nickname ?? r.nickname;
       list.push({ ...r, id: i, nickname });
     }
-    // (In a cruise nobody has a time at the gate, and this is the distance alone.)
-    const standing = (r: RunResult): Standing => ({ id: r.id, ms: r.raceMs ?? null, share: r.distance });
-    list.sort((x, y) => compareStandings(standing(x), standing(y)));
+    const mode = st.run === null ? 'cruise' : modeOf(st.run.race);
+    list.sort((x, y) => compareResults(mode, x, y));
     return list.length > 0 ? list : null;
   }
 
@@ -2546,6 +2662,7 @@ export class Room<S> {
     st.phase = 'lobby';
     st.run = null;
     st.raceEndsAt = null;
+    st.play = null;
     this.hazards.fill(false);
     this.hasLastCar.fill(0);
     this.speedCount.fill(0);
@@ -2578,7 +2695,7 @@ export class Room<S> {
         status: p.status, leader: i === leader, away: p.away,
         role: p.role, seat: p.seat === null ? null : { car: p.seat.car, seat: p.seat.seat }, hazards: this.hazards[i],
         ...(p.link === undefined ? {} : { link: p.link }), car: p.car,
-        ...(finish === undefined ? {} : { finish }),
+        ...(finish === undefined ? {} : { finish }), ...(p.wins ? { wins: p.wins } : {}),
       });
     }
     const snap: RoomSnapshot = {
@@ -2591,6 +2708,7 @@ export class Room<S> {
       race: st.race,
       ...(st.bumping ? { bumping: true } : {}),
       ...(st.raceEndsAt === null ? {} : { raceEnds: st.raceEndsAt }),
+      ...(st.play === null ? {} : { play: st.play }),
       ...(this.thrift ? { thrift: true } : {}),
     };
     // P4: only while there are results (the protocol allows the field to be absent).

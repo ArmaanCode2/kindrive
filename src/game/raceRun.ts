@@ -73,6 +73,17 @@ export class RaceRun {
     p.left = ms !== undefined ? 0 : Math.max(0, gateZ(km) - (at === at ? at : 0));
   }
 
+  /** The same where the place on the road is all that counts (Last one out): `share` is then the world z in km. */
+  addAt(id: number, z: number): void {
+    if (this.count >= MAX_PLAYERS || id < 0 || id >= MAX_PLAYERS) return;
+    if (z === z) this.far[id] = z;
+    const p = this.order[this.count++];
+    p.id = id;
+    p.ms = null;
+    p.left = 0;
+    p.share = this.far[id] === this.far[id] ? this.far[id] / 1000 : 0;
+  }
+
   /** All are in: put them in order (a handful, nearly in order already). */
   end(): void {
     const a = this.order;

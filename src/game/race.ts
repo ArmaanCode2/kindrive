@@ -1,32 +1,54 @@
-// Race mode: what the leader can choose, and the one way progress is counted. The same functions give the place while
+// The modes a room can play, and race mode: what the leader can choose, and the one way progress is counted. The same functions give the place while
 // driving, the time that counts and the results, on every page and in the room, so they never disagree.
 //
 // Everybody drives to the same gate. The start has rows 12 m apart, so whoever stands further back has a longer way: all
 // progress is a share of the driver's own way, and the time that counts is the time for the race's length at the pace
 // they drove their own way. Pure: the room server uses it too.
 import { RUN_START_Z, spawnSlot } from '../net/protocol';
+import type { TrafficAmount } from '../traffic/conveyor';
 
-/** Lengths on offer, km. 0 is a cruise: no gate, no places. */
-export const RACE_LENGTHS = [0, 5, 10, 20] as const;
-export type RaceLength = (typeof RACE_LENGTHS)[number];
+/** What a room can play. In a cruise everybody drives as far as they get; the others have rules of their own (lastOut.ts). */
+export const MODES = ['cruise', 'race', 'last'] as const;
+export type Mode = (typeof MODES)[number];
+/** How far away the gate can be in each, km; the first one is there when the mode is picked. None: no gate. */
+export const LENGTHS: Record<Mode, readonly number[]> = { cruise: [], race: [5, 10, 20], last: [] };
+/** Every gate there can be: tunnels keep away from them (world/works.ts). Another one here is another road for every seed. */
+export const GATE_KMS = [3, 5, 10, 20] as const;
 
 export interface RaceChoice {
-  km: RaceLength;
+  /** The gate, km from the start. 0: none. */
+  km: number;
   /** Any touch of the traffic puts you out (a race only). */
   strict: boolean;
+  /** Absent: a race where there is a gate, a cruise where there is none. Never ask `km` for the mode: modeOf(). */
+  mode?: Exclude<Mode, 'cruise' | 'race'>;
 }
 
 export const CRUISE: Readonly<RaceChoice> = { km: 0, strict: false };
 
+/** How much traffic a run of this mode has. */
+export const trafficOf = (r: Readonly<RaceChoice>): TrafficAmount => (r.mode === 'last' ? 'rising' : 'normal');
+
+export const modeOf = (r: Readonly<RaceChoice>): Mode => r.mode ?? (r.km > 0 ? 'race' : 'cruise');
+
+/** This mode with this gate, or the usual one where it has none like that. */
+export function choiceOf(mode: Mode, km = 0, strict = false): RaceChoice {
+  const lengths = LENGTHS[mode], at = lengths.includes(km) ? km : lengths[0] ?? 0;
+  return mode === 'cruise' || mode === 'race' ? { km: at, strict: strict && mode === 'race' } : { km: at, strict: false, mode };
+}
+
 /** A fresh, well-formed choice, or null. */
 export function pickRace(v: unknown): RaceChoice | null {
   if (typeof v !== 'object' || v === null) return null;
-  const { km, strict } = v as Record<string, unknown>;
-  if (typeof strict !== 'boolean' || !RACE_LENGTHS.some((l) => l === km)) return null;
-  return { km: km as RaceLength, strict: strict && km !== 0 };
+  const { km, strict, mode } = v as Record<string, unknown>;
+  if (typeof strict !== 'boolean' || typeof km !== 'number') return null;
+  const m = mode === undefined ? (km !== 0 ? 'race' : 'cruise') : MODES.find((x) => x === mode);
+  if (m === undefined || (mode !== undefined && (m === 'cruise' || m === 'race'))) return null;
+  if (LENGTHS[m].length > 0 ? !LENGTHS[m].includes(km) : km !== 0) return null;
+  return choiceOf(m, km, strict);
 }
 
-export const sameRace = (a: Readonly<RaceChoice>, b: Readonly<RaceChoice>): boolean => a.km === b.km && a.strict === b.strict;
+export const sameRace = (a: Readonly<RaceChoice>, b: Readonly<RaceChoice>): boolean => a.km === b.km && a.strict === b.strict && a.mode === b.mode;
 
 /** The race ends this long after the winner at the latest, and this long after the last car on the road came in. */
 export const RACE_LAST_CALL_MS = 60_000;
@@ -56,6 +78,24 @@ export interface Standing { id: number; ms: number | null; share: number }
 export function compareStandings(a: Readonly<Standing>, b: Readonly<Standing>): number {
   if (a.ms !== null || b.ms !== null) return a.ms === null ? 1 : b.ms === null ? -1 : a.ms - b.ms || a.id - b.id;
   return b.share - a.share || a.id - b.id;
+}
+
+/** What the results of a run are ordered by. */
+interface Ended { id: number; distance: number; timeMs: number; outcome: string; raceMs?: number }
+
+/** The order of the results: whoever did best first. The room and every page use this one. */
+export function compareResults(mode: Mode, a: Readonly<Ended>, b: Readonly<Ended>): number {
+  // Last one out: the one who was left, then whoever went out latest.
+  if (mode === 'last') return Number(b.outcome === 'won') - Number(a.outcome === 'won') || b.timeMs - a.timeMs || b.distance - a.distance || a.id - b.id;
+  if (a.raceMs !== undefined || b.raceMs !== undefined) return a.raceMs === undefined ? 1 : b.raceMs === undefined ? -1 : a.raceMs - b.raceMs || a.id - b.id;
+  return b.distance - a.distance || a.id - b.id;
+}
+
+/** Who has won a run, for the score of the evening, from its results in their order. Nobody where one drove alone. */
+export function winnersOf(mode: Mode, results: readonly Readonly<Ended>[]): number[] {
+  if (results.length < 2) return [];
+  if (mode === 'last') return results.filter((r) => r.outcome === 'won').map((r) => r.id);
+  return results[0].distance > 0 || results[0].raceMs !== undefined ? [results[0].id] : [];
 }
 
 /** 1st, 2nd, 3rd, 4th ... */

@@ -99,13 +99,25 @@ export function setTrafficDensityOverride(skip: number | null): void {
 /** Skip probability at the far end of the density ramp (the densest normal traffic). */
 export const DENSEST_SKIP = 0.28;
 
+/**
+ * How much traffic a run has. It hangs on the run's mode alone, for the whole run: with anything that changes on the way cars
+ * would come and go in sight. `rising` (Last one out) is at its densest after 5 km, not 15.
+ */
+export type TrafficAmount = 'normal' | 'rising';
+const RAMPS: Record<TrafficAmount, number> = { normal: RAMP_DISTANCE, rising: 5000 };
+let ramp = RAMPS.normal;
+/** Before a run (Simulation.restartRun). All players' cars of one page drive in the same run, so there is one for the module. */
+export function setTrafficAmount(amount: TrafficAmount): void {
+  ramp = RAMPS[amount];
+}
+
 /** Probability that a slot is empty: thins out with distance along the conveyor so runs get harder. */
 function skipProbability(laneIndex: number, slot: number): number {
   const lane = LANES[laneIndex];
   if (lane.side === 1) return 0.55;
   if (densityOverride !== null) return densityOverride;
   const conveyorDistance = Math.abs(slot * lane.spacing);
-  return 0.7 - (0.7 - DENSEST_SKIP) * smoothstep(conveyorDistance / RAMP_DISTANCE);
+  return 0.7 - (0.7 - DENSEST_SKIP) * smoothstep(conveyorDistance / ramp);
 }
 
 /** Whether slot j is one of those kept empty for the start of the run. */

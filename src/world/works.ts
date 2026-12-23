@@ -3,7 +3,7 @@
 // everybody drives through the same ones: whole-number hashes and + - * / only. They take whole chunks (100 m), far enough
 // from the ends of their country that no other one is mixed into the land there.
 import { hashInts, unit } from '../core/prng';
-import { gateZ, RACE_LENGTHS } from '../game/race';
+import { GATE_KMS, gateZ } from '../game/race';
 import { CANYON, intoPass, kindOf, passOf, regionAt, regionStart, ROUND } from './regions';
 
 export const OPEN = 0, TUNNEL = 1, BRIDGE = 2;
@@ -22,7 +22,7 @@ export const TUBE_HALF = 14;
 
 /** A gate of a race (race.ts) and the signs before it need open sky: whether a tunnel from here to there leaves them that. */
 function clearOfGates(from: number, to: number): boolean {
-  for (const km of RACE_LENGTHS) if (km > 0) for (let before = 0; before <= 1000; before += 500) { const z = gateZ(km) - before; if (z > from - 40 && z < to + 40) return false; }
+  for (const km of GATE_KMS) for (let before = 0; before <= 1000; before += 500) { const z = gateZ(km) - before; if (z > from - 40 && z < to + 40) return false; }
   return true;
 }
 

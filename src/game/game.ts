@@ -75,7 +75,9 @@ import { PerfOverlay } from '../ui/perfOverlay';
 import { formatDistance, formatRaceTime, soloResult } from '../ui/results';
 import { BestDrive, type DriveOutcome } from './best';
 import { ClosePasses } from './closePass';
-import { CRUISE, gateZ, ordinal, type RaceChoice } from './race';
+import { ModeHud } from '../ui/modeHud';
+import { ModeView, type Ground } from './modeView';
+import { CRUISE, gateZ, modeOf, ordinal, trafficOf, type RaceChoice } from './race';
 import { RaceRun } from './raceRun';
 import { gamepadShake, onGrooves, truckAir, type Felt } from '../vehicle/rumble';
 import { Slipstream } from '../vehicle/slipstream';
@@ -210,7 +212,10 @@ export class Game {
   readonly landmarks: Landmarks;
   private readonly gate: RaceGate;
   readonly race = new RaceRun();
-  private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN };
+  private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '' };
+  /** Modes with rules of their own: what they show and say. */
+  private readonly modes: ModeView;
+  private readonly ground: Ground = { viewing: false, ownZ: 0, watched: -1 };
   /** When the room had our time at the gate, and whether our place was told. */
   private finishAt = Number.NaN;
   private placeTold = false;
@@ -503,6 +508,14 @@ export class Game {
     this.setHint(HINT);
     this.perf = new PerfOverlay(document.getElementById('overlay')!);
     this.runHud = new RunHud(document.getElementById('run')!);
+    const modeHud = new ModeHud(document.getElementById('run')!);
+    this.modes = new ModeView({
+      race: (shown) => this.runHud.race(shown, this.units, this.frameNow),
+      alarm: (alarm, hurry, big, small) => modeHud.show(alarm, hurry, big, small),
+      tell: (big, small) => this.hud.tell(big, small),
+      sound: (name) => { this.sound.play(name, 'ui'); },
+      vanish: (slot) => this.vanishCar(slot),
+    }, this.race, this.raceShown);
     this.chunks.update(this.sim.worldZ());
     const sim = this.sim;
     this.runHost = {
@@ -606,7 +619,7 @@ export class Game {
   startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car?: CarId, race: Readonly<RaceChoice> = CRUISE): void {
     this.newRace(race);
     if (this.sim.takeRoad(seed)) this.newRoad();
-    this.sim.restartRun(seed, slot, car, sky);
+    this.sim.restartRun(seed, slot, car, sky, trafficOf(race));
     this.carView.setBodyColor(slotColor(slot));
     this.afterRestart();
     this.resetCrashScene();
@@ -637,10 +650,24 @@ export class Game {
     this.sound.play('over', 'ui');
   }
 
+  /** A car is taken off the road (its driver is out): it goes in a cloud, not from one frame to the next. */
+  private vanishCar(slot: number): void {
+    const session = this.session, r = session && slot !== session.you ? session.remotes[slot] : null;
+    if (!r || !(Math.abs(r.pose.pz - this.focusWorldZ) < 250)) return;
+    const p = r.pose, z = p.pz - this.originZ;
+    for (let i = 0; i < 16; i++) {
+      const a = i * 2.4, d = 0.3 + 0.1 * i;
+      this.effects.puffs.add(p.px + d * Math.cos(a), p.py + 0.05 * i, z + 1.3 * d * Math.sin(a), 0.35 * p.vx + Math.cos(a), 0.8, 0.35 * p.vz + Math.sin(a), 0.9 + 0.05 * i, 0.9, 1.6, 0.34, 1);
+    }
+  }
+
   /** Places, way left and time of the race on our timeline, for the display. */
   private showRace(session: MultiplayerSession | null, viewing: boolean, now: number): void {
+    const g = this.ground;
+    g.viewing = viewing; g.ownZ = this.focusWorldZ; g.watched = this.watchedNow;
+    if (this.modes.frame(session, g, now)) return;
     const race = session && session.timelineRunId >= 0 ? session.timelineRace : CRUISE, room = session?.state.room;
-    if (!session || race.km === 0 || room?.phase !== 'running') { this.runHud.race(null, this.units, now); return; }
+    if (!session || modeOf(race) !== 'race' || room?.phase !== 'running') { this.runHud.race(null, this.units, now); return; }
     const all = this.race, shown = this.raceShown;
     all.begin();
     for (const p of room.players) {
@@ -654,6 +681,7 @@ export class Game {
     shown.length = race.km * 1000;
     shown.timeMs = viewing ? session.playbackMs : session.runMs();
     shown.endsInMs = session.raceEndsInMs();
+    shown.left = shown.right = shown.note = '';
     this.runHud.race(shown, this.units, now);
     // The room has our time: that is the moment to say it. The place a little later: who started further back has time
     // credited, and may come in behind us and still be ahead.
@@ -679,6 +707,7 @@ export class Game {
     this.sim.setPaused(false);
     this.sim.setBumps(false);
     this.newRace(CRUISE);
+    this.modes.frame(null, this.ground, 0);
     this.runHud.race(null, this.units, 0);
     this.runHud.render(null);
     this.runHud.setViewer('');

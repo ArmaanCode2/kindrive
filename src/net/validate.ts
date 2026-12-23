@@ -3,11 +3,11 @@
 // from the known fields only, so nothing unexpected reaches the game.
 import { pickRace } from '../game/race';
 import { CAR_IDS } from '../vehicle/cars';
-import { pickSky } from '../world/conditions';
+import { pickRunSky, pickSky } from '../world/conditions';
 import {
   isLinkId, pickSignalData, isBodyMotion, isBodyState, isCrashReport, MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
   pickCrashReport, ROOM_CODE_PATTERN, type RunOutcome, type RunResult,
-  type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type PlayerStatus, type RoomPhase,
+  type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type PlayerStatus, type Play, type RoomPhase,
   type RoomSnapshot, type RunInfo, type SeatRef, type ServerMessage,
 } from './protocol';
 
@@ -40,6 +40,8 @@ function isBool(v: unknown): v is boolean {
   return typeof v === 'boolean';
 }
 
+/** Nobody wins more often in one evening. */
+const MAX_WINS = 100_000;
 const isTime = (v: unknown): v is number => isNum(v) && v >= 0 && v <= 1e9;
 
 function oneOf<T extends string>(v: unknown, set: readonly T[]): v is T {
@@ -77,14 +79,31 @@ function parsePlayer(v: unknown): PlayerInfo | null {
     if (!isTime(v.finish)) return null;
     player.finish = v.finish;
   }
+  if (v.wins !== undefined) {
+    if (!isInt(v.wins, 0, MAX_WINS)) return null;
+    player.wins = v.wins;
+  }
   return player;
+}
+
+/** Only its own fields; undefined: malformed. */
+function parsePlay(v: unknown): Play | undefined {
+  if (!isObj(v)) return undefined;
+  const play: Play = {};
+  if (v.cut !== undefined) {
+    if (!isObj(v.cut)) return undefined;
+    const { at, n, out, won } = v.cut;
+    if ((at !== null && !isNum(at)) || !isInt(n, 0, MAX_PLAYERS) || !isInt(out, -1, MAX_PLAYERS - 1) || !isInt(won, -1, MAX_PLAYERS - 1)) return undefined;
+    play.cut = { at, n, out, won };
+  }
+  return play;
 }
 
 function parseRun(v: unknown): RunInfo | null {
   if (!isObj(v)) return null;
   const { runId, seed, t0, cars } = v;
   if (!isInt(runId, 0, Number.MAX_SAFE_INTEGER) || !isInt(seed, 0, 0xffffffff) || !isNum(t0)) return null;
-  const sky = pickSky(v.sky);
+  const sky = pickRunSky(v.sky);
   const race = pickRace(v.race);
   if (!sky || !race || !Array.isArray(cars) || cars.length !== MAX_PLAYERS || !cars.every((c) => c === null || oneOf(c, CAR_IDS))) return null;
   if (v.bumping !== undefined && typeof v.bumping !== 'boolean') return null;
@@ -126,6 +145,11 @@ function parseRoom(v: unknown): RoomSnapshot | null {
   const snapshot: RoomSnapshot = { code, phase, players: list, run: runInfo, build, sky, race };
   if (v.bumping !== undefined && typeof v.bumping !== 'boolean') return null;
   if (v.bumping === true) snapshot.bumping = true;
+  if (v.play !== undefined) {
+    const play = parsePlay(v.play);
+    if (!play) return null;
+    snapshot.play = play;
+  }
   if (v.raced !== undefined) {
     const raced = pickRace(v.raced);
     if (!raced) return null;
@@ -140,7 +164,7 @@ function parseRoom(v: unknown): RoomSnapshot | null {
   return snapshot;
 }
 
-const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost', 'finished', 'late', 'touched'];
+const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost', 'finished', 'late', 'touched', 'cut', 'won'];
 
 function parseResult(v: unknown): RunResult | null {
   if (!isObj(v)) return null;

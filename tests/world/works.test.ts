@@ -2,7 +2,7 @@
 // chunks meet without a gap, and that nothing stands in a tunnel or hangs beside a bridge.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { gateZ } from '../../src/game/race';
+import { GATE_KMS, gateZ } from '../../src/game/race';
 import type { PhysicsWorld } from '../../src/physics/physics';
 import { conditionsAt, newConditions, wetGrip } from '../../src/world/conditions';
 import { CHUNK, CLOSED, createChunkBuffers, MIDDLE_FROM, TERRAIN_FROM, TERRAIN_OFFSETS, terrainHeight, writeChunk } from '../../src/world/chunkGeometry';
@@ -111,7 +111,7 @@ describe('where tunnels and high bridges stand', () => {
   });
 
   it('leave the gates of a race and their signs under the open sky', () => {
-    for (const seed of SEEDS) for (const km of [5, 10, 20]) for (const before of [0, 500, 1000]) expect(inTunnel(seed, gateZ(km) - before, 40), `${seed} at ${km} km`).toBe(false);
+    for (const seed of SEEDS) for (const km of GATE_KMS) for (const before of [0, 500, 1000]) expect(inTunnel(seed, gateZ(km) - before, 40), `${seed} at ${km} km`).toBe(false);
   });
 
   it('hide the sky by degrees: 0 in the open and at the mouth, 1 from 25 m inside, without a jump; and it is dry there', () => {

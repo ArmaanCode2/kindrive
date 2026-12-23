@@ -41,7 +41,7 @@ import {
 import { EXTRAPOLATE_LIMIT_MS, MAX_HERMITE_GAP_MS } from '../net/interpolatedCars';
 import {
   BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyMotion, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
-  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyMotion, type BodyState, type CrashReport, type PlayerInfo, type PlayerRole, type RoomSnapshot,
+  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyMotion, type BodyState, type CrashReport, type Play, type PlayerInfo, type PlayerRole, type RoomSnapshot,
   type RunInfo, type SeatRef, type ServerMessage,
 } from '../net/protocol';
 import {
@@ -314,6 +314,8 @@ export class MultiplayerSession {
   /** The run we touched the traffic in (strict), told again until the room has us out. */
   private touchedRunId = -1;
   private touchSentAt = Number.NEGATIVE_INFINITY;
+  /** Last one out: the cut (its room time) our place was sent for. */
+  private cutTold = Number.NaN;
   /** "Drive next run" went out during this run: said again after a reconnect (the room may have missed it). */
   private driveNextSent = false;
   /** Per slot: run time of that car's crash this run (NaN: none). Viewers draw the car until then. */
@@ -399,6 +401,28 @@ export class MultiplayerSession {
   /** Race or cruise of the run on this client's timeline; in the lobby, of the next one. */
   get timelineRace(): Readonly<RaceChoice> {
     return this.timelineRun()?.race ?? this.state.room?.race ?? CRUISE;
+  }
+
+  /** Last one out: until the next cut, ms (NaN: there is none). */
+  cutInMs(): number {
+    const at = this.play?.cut?.at ?? null, conn = this.conn;
+    return at === null || !conn || !conn.clock.synced ? Number.NaN : Math.max(0, at - conn.clock.now());
+  }
+
+  /** How the run under way stands, in a mode with rules of its own; null otherwise. */
+  get play(): Readonly<Play> | null {
+    const room = this.state.room;
+    return room?.phase === 'running' ? room.play ?? null : null;
+  }
+
+  /** The moment of a cut has passed in our simulation: the room hears at once where our car is, not when its turn comes. */
+  private tellCut(): void {
+    const at = this.play?.cut?.at ?? null, run = this.state.room?.run;
+    if (at === null || !run || at === this.cutTold || !this.driving || this.appliedRunId !== run.runId) return;
+    if (this.opts.host.snapshot.runTime * 1000 < at - run.t0) return;
+    this.cutTold = at;
+    this.sendOwnState();
+    this.conn?.flush?.();
   }
 
   /** A race with somebody through the gate: ms until it ends at the latest; NaN otherwise. */
@@ -964,6 +988,7 @@ export class MultiplayerSession {
 
   /** After every single physics step: friends are told of a touch their page may have missed (the notes last one step). */
   afterStep(): void {
+    this.tellCut();
     const bumps = this.bumps;
     if (!bumps) return;
     for (let i = 0; i < bumps.noteCount; i++) this.conn?.sendBump?.(bumps.notes[i]);

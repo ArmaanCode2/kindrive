@@ -1,7 +1,7 @@
 // Run results as the results panel shows them (P4): the room's RunResult list sorted by distance (longest
 // first), your row marked, distance and time formatted. Pure; the panel (resultsPanel.ts) only renders rows.
-import { compareStandings, type RaceChoice } from '../game/race';
-import type { RunOutcome, RunResult } from '../net/protocol';
+import { compareResults, modeOf, type RaceChoice } from '../game/race';
+import type { PlayerInfo, RunOutcome, RunResult } from '../net/protocol';
 import type { Best, DriveOutcome } from '../game/best';
 import type { SpeedUnits } from '../game/settings';
 
@@ -25,6 +25,8 @@ export const OUTCOME_TEXT: Record<RunOutcome, string> = {
   finished: 'Finished',
   late: 'Still on the road',
   touched: 'Touched a car',
+  cut: 'Cut in last place',
+  won: 'The last one left',
 };
 
 const METRES_PER_MILE = 1609.344;
@@ -60,7 +62,7 @@ export function formatRaceTime(ms: number): string {
 
 /** Rows of a race, the winner first: the time of whoever came in, and how far behind the winner; how far the others came. */
 export function raceRows(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
-  const standing = (r: RunResult) => ({ id: r.id, ms: r.raceMs ?? null, share: finite(r.distance) }), sorted = results.slice().sort((a, b) => compareStandings(standing(a), standing(b)));
+  const sorted = results.slice().sort((a, b) => compareResults('race', a, b));
   const best = sorted[0]?.raceMs;
   return sorted.map((r, i) => {
     const row = { id: r.id, rank: i + 1, nickname: r.nickname, outcome: OUTCOME_TEXT[r.outcome] ?? '', mine: r.id === you };
@@ -68,6 +70,25 @@ export function raceRows(results: readonly RunResult[], you: number, units: Spee
     const mean = (race.km * 1000) / Math.max(1, r.raceMs / 1000), kmh = Math.round(units === 'mph' ? (mean * 3600) / METRES_PER_MILE : mean * 3.6);
     return { ...row, distance: formatRaceTime(r.raceMs), time: i === 0 || best === undefined ? `${kmh} ${units === 'mph' ? 'mph' : 'km/h'} on average` : `+${((r.raceMs - best) / 1000).toFixed(2)} s` };
   });
+}
+
+/** Rows of Last one out: who was left, then whoever went out latest; how long each of them lasted. */
+export function lastRows(results: readonly RunResult[], you: number, units: SpeedUnits): ResultRow[] {
+  return results.slice().sort((a, b) => compareResults('last', a, b)).map((r, i) => ({
+    id: r.id, rank: i + 1, nickname: r.nickname, distance: formatRunTime(r.timeMs), time: formatDistance(r.distance, units), outcome: OUTCOME_TEXT[r.outcome] ?? '', mine: r.id === you,
+  }));
+}
+
+/** The rows of a run's results, whatever was played. */
+export function rowsOf(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
+  const mode = modeOf(race);
+  return mode === 'last' ? lastRows(results, you, units) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
+}
+
+/** "Wins so far: Ann 3, Ben 1", or empty before the first one. */
+export function winsLine(players: readonly PlayerInfo[]): string {
+  const won = players.filter((p) => p.wins).sort((a, b) => b.wins! - a.wins! || a.id - b.id);
+  return won.length > 0 ? `Wins so far: ${won.map((p) => `${p.nickname} ${p.wins}`).join(', ')}` : '';
 }
 
 /** Rows for the panel: longest distance first; ties go to the longer time, then the lower slot. */

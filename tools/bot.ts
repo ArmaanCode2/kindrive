@@ -80,6 +80,7 @@ import { acceptSample } from '../src/game/carState';
 import { CrashDirector, type CrashFeedback, type DirectorContext } from '../src/game/crashDirector';
 import { SimulationCrashApi } from '../src/game/crashPorts';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
+import { CRUISE, trafficOf } from '../src/game/race';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
 import type { SimSnapshot } from '../src/game/snapshot';
 import type {
@@ -892,7 +893,7 @@ export class Bot {
   private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice): void {
     const run = this.session?.state.room?.run;
     this.sim.takeRoad(seed);
-    this.sim.restartRun(seed, slot, car, sky);
+    this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE));
     this.stepper.reset();
     this.driver.reset(spawnSlot(slot).lane);
     this.history.clear();

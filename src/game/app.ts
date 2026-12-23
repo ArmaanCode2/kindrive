@@ -15,12 +15,12 @@ import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, type LobbyState
 import type { SettingsStore } from './settings';
 import { carPicker } from '../ui/carPicker';
 import { bumpPicker } from '../ui/bumpPicker';
-import { racePicker } from '../ui/racePicker';
+import { modePicker } from '../ui/modePicker';
 import { skyPicker } from '../ui/skyPicker';
 import { RANDOM_SKY } from '../world/conditions';
 import { StartMenu } from '../ui/menu';
 import { PausePanel } from '../ui/pausePanel';
-import { bestLine } from '../ui/results';
+import { bestLine, winsLine } from '../ui/results';
 import { ResultsPanel } from '../ui/resultsPanel';
 import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
@@ -82,7 +82,7 @@ export class App {
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
-    }, (code) => roomLink(location.origin, code), carPicker(store), skyPicker((sky) => this.session?.chooseSky(sky)), racePicker((race) => this.session?.chooseRace(race)),
+    }, (code) => roomLink(location.origin, code), carPicker(store), skyPicker((sky) => this.session?.chooseSky(sky)), modePicker((race) => this.session?.chooseRace(race)),
       bumpPicker((on) => this.session?.chooseBumping(on)));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),
@@ -307,7 +307,7 @@ export class App {
     else this.lobby.render(view, session.sky, session.race, session.bumping);
     this.runMenu.render(view);
     this.game.runHud.render(view);
-    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced);
+    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced, winsLine(state.room?.players ?? []));
     else if (this.results.mode === 'room') this.results.hide();
     // Out of the run, or joined one under way: open the run menu once with the choices (ride, watch,
     // drive next run); closing it leaves the player watching. After a crash it waits for the crash menu.

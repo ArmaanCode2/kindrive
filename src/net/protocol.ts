@@ -16,8 +16,9 @@ import type { SkyChoice } from '../world/conditions';
  * 10: Race mode (`race` of the room and its runs, `finish`, times at the gate, `raceEnds`, `raced`).
  * 11: another road (tunnels, mountains, tighter bends).
  * 12: Bumping (`bumping` of the room and its runs; between pages, the bump one of them may have missed: bumpMessage.ts).
+ * 13: More modes (`mode` of a race choice, `play`, `wins`); another road (room for a gate at 3 km).
  */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -157,6 +158,8 @@ export interface PlayerInfo {
   link?: number;
   /** P7: the car this player chose, for the next run they drive in (what they drive now: RunInfo.cars). */
   car: CarId;
+  /** Runs won in this room since they came (winnersOf in game/race.ts). Absent: none. */
+  wins?: number;
   /**
    * Race: their time at the gate in this run, ms: the one that counts (officialMs in game/race.ts). Absent: not there yet, or
    * no race. They keep their car and drive on (status stays driving); a crash after the gate does not change the result.
@@ -184,6 +187,18 @@ export interface RunInfo {
   bumping?: boolean;
 }
 
+/**
+ * How a run of a mode with rules of its own stands: what changes while it goes on, all of it, so whoever comes in knows it at
+ * once. Only the room changes it. Nothing that runs on by itself is in here (every change goes to everybody).
+ */
+export interface Play {
+  /**
+   * Last one out (game/lastOut.ts). `at`: the server clock at the next cut (null: there is none any more), `n`: cuts so far,
+   * `out`: the slot that went at the last one, `won`: the slot of the last one left (-1: nobody yet).
+   */
+  cut?: { at: number | null; n: number; out: number; won: number };
+}
+
 export interface RoomSnapshot {
   code: string;
   phase: RoomPhase;
@@ -206,12 +221,17 @@ export interface RoomSnapshot {
   raced?: RaceChoice;
   /** Race, once somebody is through the gate: the server clock at which the run ends at the latest. */
   raceEnds?: number;
+  /** The run under way, in a mode with rules of its own. */
+  play?: Play;
   /** P8: half of today's free requests are used: whoever sends through the room does it half as often. Absent: no. */
   thrift?: boolean;
 }
 
-/** How a driver's run ended. `finished`: through the gate. `late`: still on the road when the race ended. `touched`: touched the traffic in a strict race. */
-export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched';
+/**
+ * How a driver's run ended. `finished`: through the gate. `late`: still on the road when the race ended. `touched`: touched
+ * the traffic in a strict race. Last one out: `cut`, in last place at a cut; `won`, the one who was left.
+ */
+export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won';
 
 export interface RunResult {
   /** Player id (slot). */

@@ -11,8 +11,8 @@ export type DayTime = 'morning' | 'day' | 'evening' | 'night';
 export const WEATHERS: readonly Weather[] = ['clear', 'cloudy', 'rain', 'storm', 'fog'];
 export const DAY_TIMES: readonly DayTime[] = ['morning', 'day', 'evening', 'night'];
 
-/** What was chosen for a run. */
-export interface SkyChoice { weather: Weather | 'random'; time: DayTime | 'random' }
+/** What was chosen for a run. `rising` is no choice of a player: the room writes it into a run of Last one out (see RISING). */
+export interface SkyChoice { weather: Weather | 'random' | 'rising'; time: DayTime | 'random' }
 export const RANDOM_SKY: Readonly<SkyChoice> = { weather: 'random', time: 'random' };
 
 /** Dry road, midday: what a simulation has when nobody chose anything. */
@@ -25,6 +25,13 @@ export function pickSky(v: unknown): SkyChoice | null {
   const w = weather === 'random' ? 'random' : WEATHERS.find((x) => x === weather);
   const t = time === 'random' ? 'random' : DAY_TIMES.find((x) => x === time);
   return w && t ? { weather: w, time: t } : null;
+}
+
+/** The same for the sky of a run. */
+export function pickRunSky(v: unknown): SkyChoice | null {
+  const rises = typeof v === 'object' && v !== null && (v as Record<string, unknown>).weather === 'rising';
+  const sky = pickSky(rises ? { ...v, weather: 'random' } : v);
+  return sky && rises ? { ...sky, weather: 'rising' } : sky;
 }
 
 /** The sky at one moment. Shares are 0..1. */
@@ -78,10 +85,19 @@ const LOOK_BACK = 4;
 const FLASH_WINDOW = 7;
 const FLASH_CHANCE = 0.55;
 
+/**
+ * Last one out: from a clear sky to a storm, the same for everybody. Only the room picks it, when the leader left the weather
+ * to chance. A stretch is as long as it takes to the first cut.
+ */
+const RISING: readonly Weather[] = ['clear', 'cloudy', 'rain', 'rain', 'storm'];
+const RISING_STRETCH = 60;
+const RISING_CHANGE = 30;
+
 const smoothstep = (x: number) => { const t = x < 0 ? 0 : x > 1 ? 1 : x; return t * t * (3 - 2 * t); };
 
 /** The weather of stretch `i`; before the start it is the first one's, so a run begins with a settled sky. */
 function kindOf(seed: number, choice: SkyChoice, i: number): Kind {
+  if (choice.weather === 'rising') return KINDS[RISING[i < 0 ? 0 : Math.min(i, RISING.length - 1)]];
   if (choice.weather !== 'random') return KINDS[choice.weather];
   let u = unit(hashInts(seed, 7001, i < 0 ? 0 : i));
   for (let k = 0; k < WEATHERS.length; k++) {
@@ -98,19 +114,20 @@ const approach = (from: number, to: number, t: number) => to + (from - to) * Mat
 export function conditionsAt(seed: number, choice: Readonly<SkyChoice>, seconds: number, out: Conditions): Conditions {
   const t = seconds > 0 && Number.isFinite(seconds) ? seconds : 0;
   // The first change comes at a different moment in every run.
-  const shifted = t + (0.2 + 0.5 * unit(hashInts(seed, 7002))) * STRETCH;
-  const i = Math.floor(shifted / STRETCH), into = shifted - i * STRETCH;
+  const rising = choice.weather === 'rising', stretch = rising ? RISING_STRETCH : STRETCH, change = rising ? RISING_CHANGE : CHANGE;
+  const shifted = t + (rising ? 0 : (0.2 + 0.5 * unit(hashInts(seed, 7002))) * stretch);
+  const i = Math.floor(shifted / stretch), into = shifted - i * stretch;
   const now = kindOf(seed, choice, i), before = kindOf(seed, choice, i - 1);
-  const k = smoothstep(into / CHANGE);
-  out.cloud = before.cloud + (now.cloud - before.cloud) * smoothstep(into / (CHANGE * 0.7)); // the clouds come first
+  const k = smoothstep(into / change);
+  out.cloud = before.cloud + (now.cloud - before.cloud) * smoothstep(into / (change * 0.7)); // the clouds come first
   out.rain = before.rain + (now.rain - before.rain) * k;
   out.fog = before.fog + (now.fog - before.fog) * k;
   out.storm = before.storm + (now.storm - before.storm) * k;
 
   // Water: follow the stretches from a few back to now. Each one's water starts to change with half of its change done.
   let wet = kindOf(seed, choice, i - LOOK_BACK).wet;
-  for (let j = i - LOOK_BACK + 1; j < i; j++) wet = approach(wet, kindOf(seed, choice, j).wet, STRETCH);
-  const lag = CHANGE / 2;
+  for (let j = i - LOOK_BACK + 1; j < i; j++) wet = approach(wet, kindOf(seed, choice, j).wet, stretch);
+  const lag = change / 2;
   if (into > lag) out.wet = approach(approach(wet, before.wet, lag), now.wet, into - lag);
   else out.wet = approach(wet, before.wet, into);
 

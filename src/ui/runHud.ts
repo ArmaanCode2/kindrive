@@ -20,6 +20,10 @@ export interface RaceShown {
   length: number;
   timeMs: number;
   endsInMs: number;
+  /** Another mode's own words instead of the way left and the time (empty: those of a race), and the line under them. */
+  left: string;
+  right: string;
+  note: string;
 }
 const RACE_EVERY_MS = 200;
 
@@ -93,10 +97,10 @@ export class RunHud {
     if (mine) {
       this.text(this.placeEl, ordinal(place));
       this.text(this.ofEl, `of ${r.count}`);
-      this.text(this.leftEl, mine.ms === null ? `${formatDistance(mine.left, units)} to go` : 'finished');
-      this.text(this.timeEl, mine.ms === null ? formatRunTime(r.timeMs) : formatRaceTime(mine.ms));
+      this.text(this.leftEl, r.left || (mine.ms === null ? `${formatDistance(mine.left, units)} to go` : 'finished'));
+      this.text(this.timeEl, r.right || (mine.ms === null ? formatRunTime(r.timeMs) : formatRaceTime(mine.ms)));
     }
-    const ends = Number.isFinite(r.endsInMs) ? `The race ends in ${Math.ceil(r.endsInMs / 1000)} s` : '';
+    const ends = r.note ? r.note : Number.isFinite(r.endsInMs) ? `The race ends in ${Math.ceil(r.endsInMs / 1000)} s` : '';
     this.text(this.noteEl, ends);
     if (this.noteEl.hidden !== (ends === '')) this.noteEl.hidden = ends === '';
     // The list in the order of places; whoever is out stays below.

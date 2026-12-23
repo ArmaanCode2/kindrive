@@ -178,6 +178,8 @@ export interface RoomConnection {
    * every linked page each time, and to the room less often while nobody depends on the room's copies.
    */
   sendCarState(rec: CarStateRecord): void;
+  /** P8 (createMeshConnection): the place sent last goes to the room now, not when its turn comes. */
+  flush?(): void;
   /** Encode and send own head direction (HEAD_STATE_BYTES). Dropped while not open. */
   sendHeadState(rec: HeadStateRecord): void;
   /** P8 (createRoomConnection): frames already encoded, one after the other, as one message to the room. Dropped while not open. */

@@ -266,6 +266,11 @@ class MeshConnection implements RoomConnection {
     }
   }
 
+  flush(): void {
+    this.packHeld();
+    this.toRoom(this.localNow());
+  }
+
   /** How long a message to the room is filled. */
   private pace(direct: boolean): number {
     if (direct) return this.room_.clock.rttMs > SLOW_ROOM_MS ? ROOM_EVERY_SLOW_MS : ROOM_EVERY_MS;
