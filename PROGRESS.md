@@ -11,10 +11,12 @@ Resuming? Read this block first.
 - Tools (temp/tools): p7perf.mjs (speed), p7shots.mjs (skies and views), p7crash.mjs (a crash as a strip in time), p7move.mjs (steering, braking, sliding), p7traffic.mjs (traffic cars), p7warm.mjs (nothing compiled mid-drive), p7room.mjs and p7wreck.mjs (two players), p7crowd.mjs (one browser and 7 bots), p7auto.mjs (a new visitor); feel.ts, wild.ts, rest.ts, rail.ts, stop.ts with feel.config.ts (PROBE=name): driving, bodies, barriers, braking in numbers
 - Cars are baked with tools/models/bakeHeroes.mjs (assets-src/cars/SOURCE.md)
 - Last checks on 2941db9: in the cloud on Node 24 the suite (2056 tests), type checks, build, 7 bots with links (83 checks); on the owner's PC p7warm, p7room, p7wreck
-- Measured on 2941db9, storm at night in the forest, dense traffic, p90 of the GPU (chase / cockpit): AMD Low 2.5 / 3.3 ms (limit 5), AMD Mid 7.3 / 8.0 (limit 11), RTX High 5.5 / 6.8 (limit 11), CPU at most 4.0 (limit 5), full frame rate everywhere; at 148 km/h AMD Mid 6.1, RTX High 5.7
+- Measured on the final version, storm at night, dense traffic, p90 of the GPU (chase / cockpit). Driving at about 150 km/h: AMD Low 2.3 / 4.0 ms (limit 5; the 4.0 at full clock, a resting chip shows more), AMD Mid 6.1 (limit 11), RTX High 5.7 (limit 11), full frame rate. Standing in the forest: AMD Mid 7.3 / 8.0, RTX High 5.5 / 6.8. RTX High with 7 friends close by: 7.1 / 9.1
+- A new visitor (p7auto): Auto picks High on the RTX and Mid on the AMD chip, 60 fps
+- Known limits: a car at 260 km/h and 40 degrees goes over the median, and one that slides into it sideways at 200 km/h can climb it by up to 1.6 m (temp/tools/rail.ts). The outer rail holds, but for 0.4 m in the first case. All of these are crashes. Long single frames were not measured on a quiet PC since the last changes
 - Rules that stay: never push; max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses
 - Before it: Phase 7, live since 2026-12-22, build 322990194c, Cloudflare version 85e95d5a-08e9-4036-97c8-3f283332332e (`npx wrangler rollback` goes back)
-- Not checked: friends on other networks, Firefox, Safari, a real weak laptop, High with 7 friends close by since the upgrade
+- Not checked: friends on other networks, Firefox, Safari, a real weak laptop
 - Left for later: Phase 8 (sound is a large part of feeling fast)
 
 ## Design decisions of the upgrade before Phase 8

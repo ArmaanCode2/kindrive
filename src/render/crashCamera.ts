@@ -37,6 +37,8 @@ const LOOSE = 0.3;
 const THROUGH = 0.32;
 /** Nearest to the body, height over the ground, metres. */
 const NEAREST = 1.7, OVER_GROUND = 0.34;
+/** How quickly it rises over the body then, per second: a hop in one frame would be a jolt. */
+const LIFT = 8;
 /** For so long the body's own car is not in the way: it is still coming out of it. */
 const LEAVES_CAR = 0.7;
 /** Slower than this it has come to rest, m/s, after so many seconds. */
@@ -59,6 +61,8 @@ export class CrashCamera {
   private turned = 0;
   private startFov = FOV;
   private hold = 0;
+  /** How far it is lifted where there is hardly any room beside the body, m. */
+  private lift = 0;
   private arrive = ARRIVE;
   private turnTo = TURN_TO;
   private startAngle = 0;
@@ -82,7 +86,7 @@ export class CrashCamera {
 
   /** From this camera, for a crash with this number; `vel`: how the car moved just before; `inside`: from a seat. */
   begin(cam: THREE.PerspectiveCamera, seed: number, vel: THREE.Vector3, inside = false): void {
-    this.age = this.stillFor = this.turned = 0;
+    this.age = this.stillFor = this.turned = this.lift = 0;
     this.hold = inside ? THROUGH : 0;
     this.free = 1;
     this.moving = true;
@@ -159,7 +163,9 @@ export class CrashCamera {
       this.place.copy(t).addScaledVector(this.v, this.age > 0.12 ? this.free : 1);
       // Hardly any room beside it: from above, then. (Only for what something takes away: on its way out of the car it is near by itself.)
       const near = far * this.free, room = Math.min(NEAREST, far);
-      if (this.age > 0.12 && near < room) this.place.y += Math.sqrt(room * room - near * near);
+      const up = this.age > 0.12 && near < room ? Math.sqrt(room * room - near * near) : 0;
+      this.lift += (up - this.lift) * (1 - Math.exp(-LIFT * dt));
+      this.place.y += this.lift;
       this.place.y = Math.max(this.place.y, this.around.floor(this.place.x, this.place.z) + OVER_GROUND);
     } else this.place.y = Math.max(this.place.y, OVER_GROUND);
     cam.position.copy(this.place);

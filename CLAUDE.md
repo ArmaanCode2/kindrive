@@ -20,5 +20,5 @@ Asked for on 2026-12-23.
 - List each check with pass or fail, counts and seconds, and say what was not run.
 
 ### On this computer
-- Tests may use at most 40 % of the processor, and less while other programs are busy: `node scripts/lib/capped.mjs <command>`. It uses `scripts/lib/cpuCap.ps1`, whose job name must stay as it is, because the owner's projects share one limit through it. Both files are on this computer only and kept out of git.
+- Tests may use at most 40 % of the processor, and less while other programs are busy: `node scripts/lib/capped.mjs <command>`. It uses `scripts/lib/cpuCap.ps1`, whose job name must stay as it is: runs side by side share one limit through it. Both files are on this computer only and kept out of git.
 - Stop any dev server you started when you are not using it.

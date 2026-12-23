@@ -130,11 +130,11 @@ function build(id: HeroId): Cabin {
       const z = from - (r / (m - 1)) * (from + 0.94), k = rest(z), fore = Math.max(0, (z - 0.7) / (from - 0.7)), wide = 1 - (1 - narrow) * fore * fore, drop = (0.36 - cowl - 0.03) * fore, pts: readonly (readonly [number, number])[] = [[0.86, 0.36], [0.79, 0.355], [0.765, 0.335], [0.76, 0.215], [0.758, 0.204], [0.748 - 0.09 * k, 0.12], [0.735 - 0.1 * k, 0.095], [0.742 - 0.09 * k, 0.06], [0.758, 0.02], [0.765, -0.14], [0.755, -0.42]];
       return [s * pts[c][0] * wide, pts[c][1] - 0.012 * Math.max(0, z - 0.4) - (c < 3 ? drop : 0), z];
     }, [MAT.leather, MAT.leather, MAT.leather, MAT.chrome, MAT.colour, MAT.leather, MAT.leather, MAT.colour, MAT.leather, MAT.trim], [3, 4], [0.9, 1, 1, 0.9, 0.9, 0.95, 0.9, 0.55, 0.5, 0.45, 0.2], s > 0));
-    parts.push(block(0.022, 0.022, 0.13, [s * 0.742, 0.23, 0.3], MAT.chrome, 0.9, [0, 0, 0], 0.5), solid(new THREE.CylinderGeometry(0.075, 0.075, 0.01, 28).rotateZ(Math.PI / 2).translate(s * 0.762, -0.12, 0.42), MAT.black, 0.5), solid(new THREE.TorusGeometry(0.078, 0.005, 8, 36).rotateY(Math.PI / 2).translate(s * 0.757, -0.12, 0.42), MAT.chrome, 0.8));
+    parts.push(block(0.022, 0.018, 0.13, [s * 0.742, 0.23, 0.3], MAT.black, 1, [0, 0, 0], 0.5), solid(new THREE.CylinderGeometry(0.075, 0.075, 0.01, 28).rotateZ(Math.PI / 2).translate(s * 0.762, -0.12, 0.42), MAT.black, 0.5), solid(new THREE.TorusGeometry(0.078, 0.005, 8, 36).rotateY(Math.PI / 2).translate(s * 0.757, -0.12, 0.42), MAT.chrome, 0.8));
     for (const z of [0.2, 0.15]) parts.push(block(0.03, 0.012, 0.035, [s * 0.665, 0.125, z], MAT.black, 1, [0, 0, 0], 0.4));
   }
   // ---- floor, pedals, steering column.
-  parts.push(solid(new THREE.BoxGeometry(1.5, 0.02, 3).translate(0, -0.42, 0.1), MAT.leather, 0.2), solid(new THREE.BoxGeometry(1.5, 0.56, 0.02).translate(0, -0.15, 1.05), MAT.trim, 0.2));
+  parts.push(solid(new THREE.BoxGeometry(1.5, 0.02, 3).translate(0, -0.42, 0.1), MAT.leather, 0.5), solid(new THREE.BoxGeometry(1.5, 0.56, 0.02).translate(0, -0.15, 1.05), MAT.trim, 0.6));
   for (const [x, w] of [[0.3, 0.05], [0.42, 0.085]] as const) parts.push(block(w, 0.085, 0.012, [x, -0.25, 0.88], MAT.chrome, 0.4, [0.5, 0, 0], 0.3));
   const steering = heroSteering(id), place = new THREE.Matrix4().makeRotationX(WHEEL.tilt).scale(new THREE.Vector3(WHEEL.radius, WHEEL.radius, WHEEL.radius)).setPosition(...WHEEL.at);
   const levers = steering.column.clone().applyMatrix4(place), lp = levers.getAttribute('position');

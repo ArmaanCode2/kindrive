@@ -42,6 +42,9 @@ const LIGHT_DIR = new THREE.Vector3(0.2, 0.7, -0.6).normalize();
 /** Colour of the lines of light, per car. */
 const STRIP: Record<CarId, number> = { hatchback: 0x4fc3ff, sedan: 0xffb066, sports: 0xff4a3a };
 
+/** Folds of a sleeve, -1..1: rings that run askew round the arm, closer together toward the wrist. */
+const fold = (x: number, y: number, z: number): number => Math.sin(z * (52 + 26 * z) + 34 * x + 21 * y) * (0.55 + 0.45 * Math.sin(z * 17 + 60 * y));
+
 /** A part in one colour with a little baked light, for what is drawn unlit (hands and sleeves). */
 function shaded(g: THREE.BufferGeometry, color: THREE.ColorRepresentation): THREE.BufferGeometry {
   const o = g.index ? g.toNonIndexed() : g, n = o.getAttribute('normal'), c = new THREE.Color(color), col = new Float32Array(n.count * 3), v = new THREE.Vector3();
@@ -167,7 +170,9 @@ export class Cockpit {
     this.root.add(this.wheel);
 
     // ---- arms (follow the hands on the rim)
-    const sleeve = shaded(new THREE.CylinderGeometry(0.031, 0.04, 0.84, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.42), 0xffffff);
+    const cloth = new THREE.CylinderGeometry(0.031, 0.04, 0.84, 20, 42).rotateX(Math.PI / 2).translate(0, 0, 0.42), at = cloth.getAttribute('position');
+    for (let i = 0; i < at.count; i++) { const k = 1 + 0.05 * fold(at.getX(i), at.getY(i), at.getZ(i)); at.setXY(i, at.getX(i) * k, at.getY(i) * k); }
+    const sleeve = shaded(cloth, 0xffffff);
     const cuff = shaded(new THREE.CylinderGeometry(0.035, 0.035, 0.05, 20, 1).rotateX(Math.PI / 2).translate(0, 0, 0.83), 0x6a6a6e);
     const wrist = shaded(new THREE.CylinderGeometry(0.023, 0.028, 0.18, 16, 1).rotateX(Math.PI / 2).translate(0, 0, 0.91), GLOVE);
     this.armGeo = mergeShaded([sleeve, cuff, wrist]);
@@ -268,8 +273,12 @@ export class Cockpit {
   setShirt(color: number): void {
     if (color === this.shirt) return;
     this.shirt = color;
-    const c = new THREE.Color(color).multiplyScalar(0.7), a = this.armGeo.getAttribute('color');
-    for (let i = 0; i < this.sleeveEnd; i++) a.setXYZ(i, c.r, c.g, c.b);
+    const c = new THREE.Color(color), a = this.armGeo.getAttribute('color'), p = this.armGeo.getAttribute('position'), n = this.armGeo.getAttribute('normal');
+    for (let i = 0; i < this.sleeveEnd; i++) {
+      // Light from above, darker underneath and in the folds.
+      const k = (0.3 + 0.36 * Math.max(0, n.getY(i) * 0.8 - n.getZ(i) * 0.3) + 0.08 * Math.max(0, -n.getX(i))) * (0.84 + 0.16 * fold(p.getX(i), p.getY(i), p.getZ(i)));
+      a.setXYZ(i, c.r * k, c.g * k, c.b * k);
+    }
     a.needsUpdate = true;
   }
 

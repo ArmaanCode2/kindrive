@@ -17,7 +17,7 @@ try {
     await p.keyboard.down('w'); await p.waitForTimeout(400); await p.keyboard.up('w');
     // Stop the game's clock at each moment, so a picture takes no time.
     const file = (i) => `${out}/${name}-${view}-${i}.jpg`;
-    await p.evaluate(([seed, real]) => { const g = __game; if (seed !== null) { const b = g.rig.crash.begin.bind(g.rig.crash); g.rig.crash.begin = (c, _s, vel) => b(c, seed, vel); } if (!real) g.debugCrash(); }, [process.env.SEED ? Number(process.env.SEED) : null, !!process.env.REAL]);
+    await p.evaluate(([seed, real]) => { const g = __game; if (seed !== null) { const b = g.rig.crash.begin.bind(g.rig.crash); g.rig.crash.begin = (c, _s, vel, inside) => b(c, seed, vel, inside); } if (!real) g.debugCrash(); }, [process.env.SEED ? Number(process.env.SEED) : null, !!process.env.REAL]);
     // A real one: full speed in the lane until something is in the way.
     if (process.env.REAL) { await p.keyboard.down('w'); await p.waitForFunction(() => __game.crash.flow.phase !== 'idle' && __game.crash.flow.phase !== 'none', null, { timeout: 15000, polling: 10 }).catch(() => errors.add('no crash')); await p.keyboard.up('w'); }
     const t0 = Date.now();
