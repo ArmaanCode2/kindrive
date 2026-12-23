@@ -5,7 +5,10 @@ import { Glows } from '../../src/render/glows';
 import { RoadLights } from '../../src/render/roadLights';
 import { trafficCar } from '../../src/render/carModel';
 import { REBASE_DISTANCE } from '../../src/game/simulation';
-import { dented, GROUND_SCALES, LAMP, patchSurface, SWAY_PER_METRE, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { dented, GROUND_SCALES, LAMP, PARS, patchSurface, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { TUBE_GLSL } from '../../src/render/worksGlsl';
+import { firstWorks, workNear } from '../../src/world/works';
+import { TUBE_LAMP } from '../../src/world/worksGeometry';
 import { conditionsAt, newConditions } from '../../src/world/conditions';
 import { Road, roadLineAt } from '../../src/world/road';
 
@@ -25,8 +28,8 @@ describe('patchSurface', () => {
     expect(shader.uniforms.kdWet).toBe(WORLD.kdWet);
   });
   it('gives every kind of surface its own program', () => {
-    const keys = (['road', 'decor', 'prop', 'paint', 'traffic', 'glass', 'screen', 'faded'] as const).map((k) => compile(k).m.customProgramCacheKey());
-    expect(new Set(keys).size).toBe(8);
+    const keys = (['road', 'decor', 'works', 'prop', 'paint', 'traffic', 'glass', 'screen', 'faded'] as const).map((k) => compile(k).m.customProgramCacheKey());
+    expect(new Set(keys).size).toBe(9);
   });
   it('dents travel with the colour: front and rear come back out of it, and the paint stays what it was', () => {
     for (const red of [0, 0.004, 0.37, 1]) for (const front of [0, 0.3, 1]) for (const rear of [0, 0.8, 1]) {
@@ -76,6 +79,26 @@ describe('updateWorld', () => {
   });
 });
 
+describe('tunnels and high bridges in the shaders', () => {
+  it('are told only where they are near: the two nearest, in the coordinates of the picture, with the way the road turns there', () => {
+    const road = new Road(4), { tunnel, bridge } = firstWorks(4), w = workNear(4, tunnel + 50, 0)!, { from, to } = w;
+    updateWorks(road, 500, 0, 250, 0); expect(WORLD.kdTubes.value).toBe(0); expect(WORLD.kdDecks.value).toBe(0);
+    updateWorks(road, tunnel - 200, 2000, 250, 0); expect(WORLD.kdTubes.value).toBe(250);
+    const t = WORLD.kdTube.value[0], s = road.lateralSlope(from); expect([t.x, t.y]).toEqual([from - 2000, to - 2000]); expect(t.z).toBeCloseTo(s / Math.hypot(1, s), 9);
+    // (The empty place: nothing lies between its ends.)
+    expect(WORLD.kdTube.value[1].x).toBeGreaterThan(WORLD.kdTube.value[1].y);
+    // A point beside the road lies as far inside as its distance along the road says, whichever way the mouth is turned.
+    for (const off of [-13, 0, 13]) for (const into of [4, 20]) { const p = road.pointAt(from + into, off); expect(Math.abs(p.z - 2000 - t.x + (p.x - road.lateral(p.z)) * t.z - into)).toBeLessThan(0.4 + 0.1 * into); }
+    updateWorks(road, bridge, 0, 250, 0); expect(WORLD.kdDecks.value).toBe(1);
+    const day = WORLD.kdTubeColor.value.x; updateWorks(road, bridge, 0, 250, 1); expect(WORLD.kdTubeColor.value.x).toBeGreaterThan(day);
+  });
+  it('every surface asks a uniform first, and what the sea takes from here knows no lane', () => {
+    for (const kind of ['road', 'decor', 'prop', 'paint', 'works'] as const) { const { fragmentShader } = compile(kind).shader; expect(fragmentShader).toContain('if ( kdTubes > 0.0 ) kdEnter('); expect(fragmentShader).toContain('reflectedLight.indirectDiffuse *= 1.0 - 0.97 * kdCover'); }
+    expect(PARS).toContain(TUBE_GLSL.trim()); expect(PARS.replace(/varying vec2 vKdLane;\n/, '')).not.toContain('vKdLane'); // (sea.ts takes that line out)
+    expect((REBASE_DISTANCE / TUBE_LAMP.spacing) % 1).toBe(0); // the lamps stay where they are when the origin moves
+  });
+});
+
 describe('RoadLights', () => {
   const setup = () => { const glows = new Glows(new THREE.Scene(), 2); glows.begin(); return { glows, lights: new RoadLights(glows) }; };
   const at = new THREE.Vector3(5, 0, 40), straight = new THREE.Quaternion();
@@ -83,6 +106,7 @@ describe('RoadLights', () => {
     const { glows, lights } = setup();
     lights.lamps(new Road(1), 0, 500, 0, 0); expect(glows.count).toBe(0);
     lights.lamps(new Road(1), 0, 500, 0, 1); expect(glows.count).toBe(2 * (500 / LAMP.spacing));
+    const { from, to } = workNear(4, firstWorks(4).tunnel + 50, 0)!, before = glows.count; lights.lamps(new Road(4), from - 100, to, 0, 1); expect(glows.count - before).toBe(4); // (none in a tunnel)
   });
   it('gives a near car four lights, a far one two, and by day only brake lights', () => {
     const { glows, lights } = setup(); lights.level = 1;

@@ -130,9 +130,13 @@ void main() {
 	// A shadow longer than the sheet (a bus under a low sun) runs out before its edge; the others end before that anyway.
 	float ends = smoothstep( 0.0, 1.4, min( min( vEdge.x, vEdge.y ), min( vEdge.z, vEdge.w ) ) );
 	// Colour by colour: what is left in a shadow has the colour of the lights that still reach it.
-	vec3 all_ = uSky, left = uSky * ( 1.0 - hidden );
+	// (In a tunnel its lamps are the sky, and no other light gets in.)
+	if ( kdTubes > 0.0 ) kdEnter( vKdLane, 0.0 );
+	float open_ = 1.0 - kdCover;
+	vec3 sky = uSky * open_ + kdTubeColor * ( 1.5 * kdCover ), sunlight = uSunlight * kdSunShare;
+	vec3 all_ = sky, left = sky * ( 1.0 - hidden );
 	if ( uLamps > 0.0 ) {
-		vec3 pa = kdLampColor * lampFrom( vLampZ.x ), pb = kdLampColor * lampFrom( vLampZ.y );
+		vec3 pa = kdLampColor * ( open_ * lampFrom( vLampZ.x ) ), pb = kdLampColor * ( open_ * lampFrom( vLampZ.y ) );
 		all_ += pa + pb;
 		left += pa + pb - ends * pa * shadow( ( vLamp.xy - vAt ) * ${(1 / LAMP.height).toFixed(5)}, softer ) - ends * pb * shadow( ( vLamp.zw - vAt ) * ${(1 / LAMP.height).toFixed(5)}, softer );
 	}
@@ -141,14 +145,14 @@ void main() {
 		all_ += beam;
 		left += beam * ( 1.0 - hidden );
 	}
-	if ( uSunlight.g > 0.0 ) {
+	if ( sunlight.g > 0.0 ) {
 		float hid = ends * shadow( vSunWay, 0.03 + 0.09 * out_ ), drawn = 0.0;
 		if ( uMapped > 0.0 ) { // the map lies round our own car only: beyond its rim (kdSunShadow fades out there) this one takes over
 			vec2 at = ( uMap * vec4( vKdWorld, 1.0 ) ).xy, rim = min( at, 1.0 - at );
 			drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 		}
-		all_ += uSunlight * ( 1.0 - hid * drawn );
-		left += uSunlight * ( 1.0 - hid );
+		all_ += sunlight * ( 1.0 - hid * drawn );
+		left += sunlight * ( 1.0 - hid );
 	}
 	left *= 1.0 - 0.75 * touch;
 	vec3 keep = clamp( left / max( all_, vec3( 1e-5 ) ), 0.0, 1.0 );

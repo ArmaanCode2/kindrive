@@ -4,7 +4,8 @@
 // away is worked out as below cars (groundShadows.ts), whose numbers it shares.
 import * as THREE from 'three';
 import { sendPart } from './uploads';
-import { SUN_RIM, WORLD } from './worldShading';
+import { TUBE_GLSL } from './worksGlsl';
+import { ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
 
 const FLOATS = 8;
 /** What the shadow looks like: a cone, a crown on a trunk, a crown high up on a thin trunk, a low lump. */
@@ -14,6 +15,8 @@ const VERTEX = /* glsl */`
 attribute vec4 spot; // where it stands, and how wide it is
 attribute vec4 rise; // its height, the slope of the land along x and z, its shape
 uniform vec3 uSun; // the way to the sun for each metre up; z: there is one
+${ROAD_LINE_GLSL}
+varying vec2 vLane;
 varying vec2 vAt;
 varying vec4 vBody; // length of the shadow, width, shape, a number of its own
 varying vec3 vWorld;
@@ -27,12 +30,15 @@ void main() {
 	vec2 d = ahead * vAt.x + side * vAt.y;
 	vWorld = spot.xyz + vec3( d.x, dot( d, slope ) + 0.16, d.y );
 	vBody = vec4( length_, spot.w, rise.w, fract( spot.x * 0.37 + rise.x * 1.7 ) );
+	vLane = vec2( vWorld.x - kdRoadX( vWorld.z ), vWorld.z );
 	vec4 mv = viewMatrix * vec4( vWorld, 1.0 );
 	vFar = - mv.z;
 	gl_Position = projectionMatrix * mv;
 }`;
 
 const FRAGMENT = /* glsl */`
+${TUBE_GLSL}
+varying vec2 vLane;
 uniform vec3 uSky, uSunlight, uSun;
 uniform float uMapped, fogNear, fogFar;
 uniform mat4 uMap;
@@ -42,6 +48,8 @@ varying vec4 vBody;
 varying vec3 vWorld;
 varying float vFar;
 void main() {
+	// The shadow of a tree on the mountain does not reach into the tunnel below it.
+	if ( kdTubes > 0.0 ) { vec2 d = kdDepths( vLane ); if ( min( d.x, d.y ) > 0.0 ) discard; }
 	float length_ = vBody.x, wide = vBody.y, u = vAt.x, v = abs( vAt.y ), shape = vBody.z;
 	float rag = texture2D( kdNoise, vAt * 0.21 + vBody.w ).g - 0.45, hid = 0.0;
 	if ( uSunlight.g > 0.0 && length_ > 0.1 ) {

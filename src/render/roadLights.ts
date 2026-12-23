@@ -2,6 +2,7 @@
 // glows of the frame (glows.ts); allocates nothing.
 import * as THREE from 'three';
 import type { Road } from '../world/road';
+import { inTunnel } from '../world/works';
 import type { DrawnCar } from './carModel';
 import type { Glows } from './glows';
 import { INDICATOR_OUT } from './heroCars';
@@ -23,10 +24,11 @@ export class RoadLights {
 
   constructor(private readonly glows: Glows) {}
 
-  /** Street lamps between two distances along the road. */
+  /** Street lamps between two distances along the road; none in a tunnel. */
   lamps(road: Road, from: number, to: number, originZ: number, power: number): void {
     if (power <= 0.01) return;
     for (let z = Math.ceil((from - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2; z <= to; z += LAMP.spacing) {
+      if (inTunnel(road.seed, z)) continue;
       for (let side = -1; side <= 1; side += 2) {
         road.pointAt(z, side * LAMP.arm, this.pt);
         this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 0.82, 6 * power, 4 * power, 2.2 * power, 0, 1, 1);

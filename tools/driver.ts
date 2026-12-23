@@ -18,6 +18,10 @@ const LANE_COUNT = ROAD.lanes;
 const MIN_CRUISE = 18;
 const PLAYER_HALF_LENGTH = 2.2;
 const STEER_GAIN = 3;
+/** The most a bend may ask of the bot's tyres, m/s2: in the mountains it slows down for that, everywhere else it need not. */
+const MAX_PULL = 8.1;
+/** It aims at a point ahead: in a bend no further than this share of its radius, or it would cut the corner. */
+const LOOK_IN_BEND = 0.1;
 
 /** Traffic speed of each of our lanes (0 = slow outside lane .. 3 = fast lane), m/s. */
 export const LANE_SPEEDS: readonly number[] = Array.from({ length: LANE_COUNT }, (_, lane) =>
@@ -506,12 +510,18 @@ export class BotDriver {
     }
     scanTraffic(this.sim, this.gaps);
     this.brain.update(dt, s.speed, this.gaps, this.cmd);
-    const look = clamp(s.speed * 0.8, 12, 30);
-    const p = this.sim.road.pointAt(s.carCurr.z + s.originZ + look, ROAD.laneOffset(this.cmd.lane, -1), this.pt);
+    const { road } = this.sim, at = s.carCurr.z + s.originZ;
+    const look = clamp(Math.min(s.speed * 0.8, LOOK_IN_BEND / Math.max(1e-5, Math.abs(road.lateralBend(at + 10)))), 12, 30);
+    const p = road.pointAt(at + look, ROAD.laneOffset(this.cmd.lane, -1), this.pt);
     const c = s.carCurr;
     out.steer = steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, p.x, p.z - s.originZ, STEER_GAIN);
     out.throttle = this.cmd.throttle;
     out.brake = this.cmd.brake;
+    // The sharpest it is within the next two and a half seconds.
+    let bend = 1e-5;
+    for (let t = 0; t <= 2.5; t += 0.5) bend = Math.max(bend, Math.abs(road.lateralBend(at + t * s.speed)));
+    const most = Math.sqrt(MAX_PULL / bend);
+    if (s.speed > most) { out.throttle = 0; out.brake = Math.max(out.brake, clamp((s.speed - most) * 0.12, 0, 0.4)); }
   }
 
   /**

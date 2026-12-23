@@ -7,11 +7,13 @@ import type { PhysicsWorld } from '../physics/physics';
 import { CONE, CROWN, LUMP, PALM_TOP, PlantShadows } from '../render/plantShadows';
 import { DECOR_LAYER } from '../render/scene';
 import { sendPart } from '../render/uploads';
-import { CHUNK, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
+import { CHUNK, CLOSED, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
 import { BOULDER, newPlant, plantAt, tuftAt } from './planting';
 import { boulder, bushes, cactus, leafyTrees, palms, pines, tuft } from './plants';
 import { ROAD, type Road } from './road';
 import { HOUSE_BOXES, houseAt, houseGeometry, HOUSES, type House } from './town';
+import { BRIDGE, OPEN, TUNNEL, workNear } from './works';
+import { createWorksBuffers, endWall, writeWorks, type WorksBuffers } from './worksGeometry';
 
 /** Places tried for a tree or bush in every chunk: the most a quality level can ask for. */
 const MAX_WOODS = 150;
@@ -44,8 +46,20 @@ interface Chunk {
   buffers: ChunkBuffers;
   roadMesh: THREE.Mesh;
   decorMesh: THREE.Mesh;
+  /** What is built there in a tunnel or on a high bridge; hidden in the open. */
+  worksMesh: THREE.Mesh;
+  works: WorksBuffers;
   slot: number;
 }
+
+const worksMeshOf = (b: Omit<WorksBuffers, 'count'>, material: THREE.Material): THREE.Mesh => {
+  const g = new THREE.BufferGeometry();
+  for (const [name, a, size] of [['position', b.positions, 3], ['normal', b.normals, 3], ['built', b.built, 3], ['roadX', b.roadX, 1]] as const) g.setAttribute(name, new THREE.BufferAttribute(a, size));
+  g.setIndex(new THREE.BufferAttribute(b.indices, 1));
+  const mesh = new THREE.Mesh(g, material);
+  mesh.visible = false;
+  return mesh;
+};
 
 export class ChunkManager {
   private readonly chunks: Chunk[] = [];
@@ -83,6 +97,11 @@ export class ChunkManager {
   private readonly tint = new THREE.Color();
   /** Plants tried per chunk at this quality level. */
   private planting = MAX_WOODS;
+  /** Triangles of the chunks in a tunnel or on a bridge (chunkGeometry.ts, CLOSED), shared. */
+  private readonly closed = { [TUNNEL]: new THREE.BufferAttribute(CLOSED.tunnel, 1), [BRIDGE]: new THREE.BufferAttribute(CLOSED.bridge, 1) } as Record<number, THREE.BufferAttribute>;
+  private readonly open: THREE.BufferAttribute[] = [];
+  /** Dark walls where the road built so far ends inside a tunnel: before the first chunk and behind the last. */
+  private readonly ends: THREE.Mesh[];
   private readonly m = new THREE.Matrix4();
   private readonly q = new THREE.Quaternion();
   private readonly s = new THREE.Vector3();
@@ -105,6 +124,7 @@ export class ChunkManager {
     leafMaterial: THREE.Material,
     townMaterial: THREE.Material,
     shadows: boolean,
+    worksMaterial: THREE.Material = decorMaterial,
   ) {
     const make = (geometry: THREE.BufferGeometry, material: THREE.Material, per: number) => new THREE.InstancedMesh(geometry, material, MAX_CHUNKS * per);
     const shapes = [pines(), leafyTrees(), bushes(), [tuft()], [boulder()], palms(), [cactus()]];
@@ -149,15 +169,19 @@ export class ChunkManager {
       decorGeo.setAttribute('color', new THREE.BufferAttribute(buffers.decor.colors, 3));
       decorGeo.setAttribute('roadX', new THREE.BufferAttribute(buffers.decor.roadX, 1));
       decorGeo.setAttribute('ground', new THREE.BufferAttribute(buffers.decor.ground, 1));
-      decorGeo.setIndex(new THREE.BufferAttribute(buffers.decor.indices, 1));
+      decorGeo.setIndex((this.open[i] = new THREE.BufferAttribute(buffers.decor.indices, 1)));
       const roadMesh = new THREE.Mesh(roadGeo, roadMaterial);
       const decorMesh = new THREE.Mesh(decorGeo, decorMaterial);
       roadMesh.receiveShadow = shadows;
       decorMesh.receiveShadow = shadows;
       roadMesh.visible = decorMesh.visible = false;
-      scene.add(roadMesh, decorMesh);
-      this.chunks.push({ z0: 0, active: false, buffers, roadMesh, decorMesh, slot: i });
+      const works = createWorksBuffers(), worksMesh = worksMeshOf(works, worksMaterial);
+      worksMesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 90);
+      scene.add(roadMesh, decorMesh, worksMesh);
+      this.chunks.push({ z0: 0, active: false, buffers, roadMesh, decorMesh, worksMesh, works, slot: i });
     }
+    this.ends = [endWall(), endWall()].map((b) => worksMeshOf(b, worksMaterial));
+    for (const mesh of this.ends) { mesh.userData.warm = true; scene.add(mesh); }
   }
 
   /** The meshes by what they show: one list per kind of plant (planting.ts), nearest level first; and what stands at fixed places. */
@@ -220,7 +244,7 @@ export class ChunkManager {
       const idx = Math.round(c.z0 / CHUNK.length);
       if (c.active && (idx < first || idx > last)) {
         c.active = false;
-        c.roadMesh.visible = c.decorMesh.visible = false;
+        c.roadMesh.visible = c.decorMesh.visible = c.worksMesh.visible = false;
         // Its trees and lamps live in the shared instanced meshes: hide them too, or they float past
         // the road's end when the view distance shrinks (a rebuilt chunk writes its slots again).
         this.hideProps(c);
@@ -239,7 +263,19 @@ export class ChunkManager {
     }
     if (rebuilt < budget) this.turning = false;
     this.packPlants();
+    this.closeEnd(this.ends[0], first * CHUNK.length);
+    this.closeEnd(this.ends[1], (last + 1) * CHUNK.length);
     return rebuilt;
+  }
+
+  /** The dark wall where the built road ends at `z`, if that is inside a tunnel. */
+  private closeEnd(mesh: THREE.Mesh, z: number): void {
+    const w = workNear(this.road.seed, z, 0);
+    mesh.visible = w !== null && w.kind === TUNNEL && z > w.from && z < w.to;
+    if (!mesh.visible) return;
+    this.road.pointAt(z, 0, this.pt);
+    mesh.position.set(this.pt.x, this.pt.y, this.physics.localZ(z));
+    mesh.rotation.y = Math.atan(this.road.lateralSlope(z));
   }
 
   /** Another road: everything along the old one goes, and the next update builds the new one at once. */
@@ -247,9 +283,10 @@ export class ChunkManager {
     for (const c of this.chunks) {
       if (!c.active) continue;
       c.active = false;
-      c.roadMesh.visible = c.decorMesh.visible = false;
+      c.roadMesh.visible = c.decorMesh.visible = c.worksMesh.visible = false;
       this.hideProps(c);
     }
+    for (const mesh of this.ends) mesh.visible = false;
     this.lastZ = Number.NaN;
   }
 
@@ -260,9 +297,10 @@ export class ChunkManager {
       if (!c.active) continue;
       const z = this.physics.localZ(c.z0);
       shift = z - c.roadMesh.position.z;
-      c.roadMesh.position.z = c.decorMesh.position.z = z;
+      c.roadMesh.position.z = c.decorMesh.position.z = c.worksMesh.position.z = z;
     }
     if (shift === 0) return;
+    for (const mesh of this.ends) mesh.position.z += shift;
     // Everything that stands moves by the same distance: no need to work out hundreds of places again.
     for (let i = 14; i < this.plantAt.length; i += 16) this.plantAt[i] += shift;
     this.plantsChanged = true;
@@ -281,6 +319,19 @@ export class ChunkManager {
     c.z0 = z0;
     c.active = true;
     writeChunk(this.road, z0, c.buffers);
+    const { kind } = c.buffers;
+    c.decorMesh.geometry.setIndex(kind === OPEN ? this.open[c.slot] : this.closed[kind]);
+    c.worksMesh.visible = kind !== OPEN;
+    if (kind !== OPEN) {
+      writeWorks(this.road, z0, c.works);
+      const g = c.worksMesh.geometry;
+      for (const name of Object.keys(g.attributes)) g.attributes[name].needsUpdate = true;
+      g.index!.needsUpdate = true;
+      g.setDrawRange(0, c.works.count);
+      const middle = z0 + CHUNK.length / 2;
+      g.boundingSphere!.center.set(this.road.lateral(middle), this.road.elevation(middle), CHUNK.length / 2);
+      c.worksMesh.position.z = this.physics.localZ(z0);
+    }
     for (const mesh of [c.roadMesh, c.decorMesh]) {
       const geo = mesh.geometry;
       for (const name of Object.keys(geo.attributes)) geo.attributes[name].needsUpdate = true;
@@ -347,6 +398,8 @@ export class ChunkManager {
 
   private writeProps(c: Chunk): void {
     const edge = ROAD.outerEdge;
+    // Nothing of what lines the road stands in a tunnel: its lamps hang from the vault, its walls are the rail.
+    if (c.buffers.kind === TUNNEL) { this.hideProps(c); this.writePlants(c); return; }
     for (let i = 0; i < LAMPS_PER_CHUNK; i++) this.stand(this.lamps, c.slot * LAMPS_PER_CHUNK + i, c.z0 + (i + 0.5) * (CHUNK.length / LAMPS_PER_CHUNK), 0);
     for (let i = 0; i < MARKERS_PER_CHUNK; i++) this.stand(this.markers, c.slot * MARKERS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 50 + 10, (i % 2 ? 1 : -1) * (edge + 0.75));
     for (let i = 0; i < RAIL_POSTS_PER_CHUNK; i++) this.stand(this.railPosts, c.slot * RAIL_POSTS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 2 + 1, (i % 2 ? 1 : -1) * (edge + 0.2), i % 2 ? 0 : Math.PI);

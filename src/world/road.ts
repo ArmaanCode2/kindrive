@@ -4,23 +4,30 @@
 // of two cubic B-splines over seeded control values, one with short waves and one with long ones. So any point can be
 // evaluated directly (no history) and identically on every client, and the sharpness of a bend changes without jumps.
 // The short sideways wave swings left and right by turns: that makes bends. Some of its values are small: straights.
+// In the mountains a third, shorter one draws each of those bends tighter: its control values are 0 everywhere else, so the
+// spline itself brings it in and takes it out, without a jump. There the long hills are high ones, and the road climbs to a pass.
 // Only + - * / and sqrt are used for shape, never trig.
 import { hashInts, unit } from '../core/prng';
+import { intoPass } from './regions';
 
 /** `swing`: values take turns in sign, and are at least this share of the amplitude (but `calm` of them nearly none). */
 /** `shift`: how far the values are moved back along the road, so the start lies between two bends. */
-interface Wave { id: number; spacing: number; amplitude: number; shift?: number; swing?: { least: number; calm: number } }
+/** `pass`: every other value is the first wave's at that place, for its bend; and only those this far inside the mountains count, the others are 0. `high`: between these shares of the amplitude lie the values inside them. */
+interface Wave { id: number; spacing: number; amplitude: number; shift?: number; swing?: { least: number; calm: number }; pass?: number; high?: readonly [number, number] }
 
 // A spline's slope is at most 1.25 a / L here (values taking turns), its bend at most 4 a / L^2.
 // Bends: 4 * 122 / 400^2 = 0.00305, with the long wave 0.0032 -> radius >= 312 m.
+// In the mountains 2 * 38 / 200^2 = 0.0019 more -> radius >= 196 m: 0.9 g at 150 km/h in the middle of the road, 1 g in the
+// lane furthest in. (A value counts for two spacings on both sides: 400 m inside, the wave ends with the mountains.)
 const LATERAL: Wave[] = [
   { id: 11, spacing: 400, amplitude: 122, shift: 180, swing: { least: 0.74, calm: 0.13 } },
   { id: 12, spacing: 2100, amplitude: 150 },
+  { id: 11, spacing: 200, amplitude: 38, shift: 180, pass: 400 },
 ];
 // Grade: at most 1.5 a / L each: 0.033 + 0.036.
 const ELEVATION: Wave[] = [
   { id: 13, spacing: 300, amplitude: 6.5 },
-  { id: 14, spacing: 1500, amplitude: 36 },
+  { id: 14, spacing: 1500, amplitude: 36, high: [0.9, 1.4] },
 ];
 
 /** Cross-section layout, in metres from the median centre. Negative = right of the median (our side). */
@@ -53,7 +60,10 @@ export interface Vec3Like { x: number; y: number; z: number }
 
 /** Control value k of a wave. */
 function control(seed: number, w: Wave, k: number): number {
+  const into = w.pass !== undefined || w.high !== undefined ? intoPass(seed, k * w.spacing - (w.shift ?? 0)) : 0;
+  if (w.pass !== undefined) return into < w.pass || (k & 1) !== 0 ? 0 : (control(seed, LATERAL[0], k / 2) * w.amplitude) / LATERAL[0].amplitude;
   const u = unit(hashInts(seed, w.id, k));
+  if (w.high !== undefined && into > 0) return (w.high[0] + (w.high[1] - w.high[0]) * u) * w.amplitude;
   if (!w.swing) return (u * 2 - 1) * w.amplitude;
   const { least, calm } = w.swing, size = u < calm ? 0.1 : least + ((1 - least) * (u - calm)) / (1 - calm);
   return ((k + hashInts(seed, w.id, 7919)) & 1 ? -1 : 1) * size * w.amplitude; // (whether a road starts with a left or a right bend is its own)
@@ -100,7 +110,7 @@ class Spline {
 }
 
 /** The centre line as the shaders know it: its place at this many points, so far apart, the first one behind the camera. */
-export const ROAD_LINE = { points: 22, step: 100, behind: 800 } as const;
+export const ROAD_LINE = { points: 43, step: 50, behind: 800 } as const;
 
 /** Beyond the first distance from the median the land is no longer laid out square to the road, from the second on straight across. */
 const SQUARE_TO = 60, ACROSS_FROM = 260;
@@ -130,16 +140,16 @@ export class Road {
   }
 
   lateral(z: number): number {
-    return this.side[0].value(z) + this.side[1].value(z);
+    return this.side[0].value(z) + this.side[1].value(z) + this.side[2].value(z);
   }
 
   lateralSlope(z: number): number {
-    return this.side[0].slope(z) + this.side[1].slope(z);
+    return this.side[0].slope(z) + this.side[1].slope(z) + this.side[2].slope(z);
   }
 
   /** How fast the slope changes: 1 / radius on a straight heading. */
   lateralBend(z: number): number {
-    return this.side[0].bend(z) + this.side[1].bend(z);
+    return this.side[0].bend(z) + this.side[1].bend(z) + this.side[2].bend(z);
   }
 
   elevation(z: number): number {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ROAD_SEED } from '../src/net/protocol';
+import { intoPass } from '../src/world/regions';
 import { Road, ROAD, ROAD_LINE, roadLineAt, roadLineFrom, roadSeedOf } from '../src/world/road';
 
 describe('Road shape', () => {
@@ -25,15 +26,15 @@ describe('Road shape', () => {
   /** Radius of the bend at z, from the slopes (exact enough: the road is a cubic spline). */
   const radius = (r: Road, z: number) => { const h = 0.5, s = r.lateralSlope(z), k = (r.lateralSlope(z + h) - r.lateralSlope(z - h)) / (2 * h); return Math.pow(1 + s * s, 1.5) / Math.max(1e-9, Math.abs(k)); };
 
-  it('really bends, both ways, but never tighter than 300 m and never far off its direction', () => {
+  it('really bends, both ways, but never tighter than 300 m (190 in the mountains) and never far off its direction', () => {
     for (const seed of [ROAD_SEED, 11, 12, 13]) {
-      const r = new Road(seed); let n = 0, tight = 0, left = 0, right = 0, straight = 0, min = Infinity, slope = 0;
+      const r = new Road(seed); let n = 0, tight = 0, left = 0, right = 0, straight = 0, min = Infinity, high = Infinity, slope = 0;
       for (let z = 0; z < 60000; z += 7) {
-        const R = radius(r, z); n++; min = Math.min(min, R); slope = Math.max(slope, Math.abs(r.lateralSlope(z)));
+        const R = radius(r, z); n++; if (intoPass(seed, z) > 0) high = Math.min(high, R); else min = Math.min(min, R); slope = Math.max(slope, Math.abs(r.lateralSlope(z)));
         if (R < 700) { tight++; if (r.lateralSlope(z + 1) > r.lateralSlope(z - 1)) left++; else right++; }
         if (R > 2000) straight++;
       }
-      expect(min).toBeGreaterThan(300); expect(slope).toBeLessThan(0.6);
+      expect(min).toBeGreaterThan(300); expect(high).toBeGreaterThan(190); expect(slope).toBeLessThan(0.6);
       expect(tight / n).toBeGreaterThan(0.3); expect(straight / n).toBeGreaterThan(0.08); expect(straight / n).toBeLessThan(0.4);
       expect(left / tight).toBeGreaterThan(0.35); expect(right / tight).toBeGreaterThan(0.35);
     }
@@ -55,7 +56,7 @@ describe('Road shape', () => {
       for (let z = 20; z < 800; z += 5) if (radius(r, z) < 700) { first = z; break; }
       if (first < 400) soon++; if (r.lateralBend(first) > 0) left++;
       places.add(`${r.lateral(1000).toFixed(1)} ${r.elevation(1000).toFixed(1)}`);
-      for (let z = -400; z < 6000; z += 20) { expect(radius(r, z)).toBeGreaterThan(300); expect(Math.abs(r.elevationSlope(z))).toBeLessThan(0.07); expect(Math.abs(r.lateralSlope(z))).toBeLessThan(0.6); }
+      for (let z = -400; z < 6000; z += 20) { expect(radius(r, z)).toBeGreaterThan(z < 1500 ? 300 : 190); expect(Math.abs(r.elevationSlope(z))).toBeLessThan(0.07); expect(Math.abs(r.lateralSlope(z))).toBeLessThan(0.6); }
     }
     expect(places.size).toBe(RUNS); expect(soon / RUNS).toBeGreaterThan(0.7); expect(left / RUNS).toBeGreaterThan(0.35); expect(left / RUNS).toBeLessThan(0.65);
   });

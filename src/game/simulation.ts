@@ -29,6 +29,7 @@ import { CAR_DIMENSIONS, PlayerCar, type DriveControls } from '../vehicle/player
 import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
 import { roadSeedOf, Road, ROAD } from '../world/road';
+import { coverAt, fallAt } from '../world/works';
 import { copyPose, createSnapshot, newBodyState, newPose, type CrashState, type SimSnapshot } from './snapshot';
 
 /** Rebase the floating origin whenever the car is this far from it. */
@@ -144,7 +145,8 @@ export class Simulation {
     this.colliders.update(START_Z);
     this.car = new PlayerCar(this.physics, pos, rot);
     this.traffic = new TrafficPhysics(this.physics, this.road);
-    this.ragdolls = new RagdollPool(this.physics, this.road);
+    // (How low a body can lie: beside a high bridge that is the floor of the valley.)
+    this.ragdolls = new RagdollPool(this.physics, { elevation: (z) => this.road.elevation(z) - fallAt(this.road.seed, z) });
     this.trafficSeed = hashInts(seed, 0);
     this.snapshot = createSnapshot(this.traffic.removedIds);
     this.fillSnapshot();
@@ -526,11 +528,11 @@ export class Simulation {
 
   /**
    * P7: rain takes grip from the tyres. Not from a wreck: the other players' screens work out where it slides with a
-   * formula made for a dry road (render/ghostWreck.ts), and both should come to rest in the same place.
+   * formula made for a dry road (render/ghostWreck.ts), and both should come to rest in the same place. In a tunnel it is dry.
    */
   private feelWeather(): void {
     conditionsAt(this.trafficSeed, this.sky, this.runTime, this.conditions);
-    this.car.roadGrip = this.crashed ? 1 : wetGrip(this.conditions, this.car.speed);
+    this.car.roadGrip = this.crashed ? 1 : wetGrip(this.conditions, this.car.speed, coverAt(this.road.seed, this.car.currPos.z + this.physics.originZ));
   }
 
   /** Crash detection after a step: feed the detector the car's state and act on its verdict. */

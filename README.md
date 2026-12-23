@@ -115,7 +115,9 @@ At night the street lamps and all headlights are on. Rain and fog switch the hea
 
 ## The road
 
-Three lanes each way, with long bends and hills, a concrete barrier in the middle and steel guardrails outside. The road runs through meadows, forest, along a coast, through a red canyon and past towns; every run has a road of its own, with other bends, hills and another order of landscapes, and it is the same for everyone in a room. Traffic changes lanes by itself and signals first, so watch the indicators: a car may move over in front of you.
+Three lanes each way, with long bends and hills, a concrete barrier in the middle and steel guardrails outside. The road runs through meadows, forest, along a coast, through a red canyon, past towns and over the mountains; every run has a road of its own, with other bends, hills and another order of landscapes, and it is the same for everyone in a room. Traffic changes lanes by itself and signals first, so watch the indicators: a car may move over in front of you.
+
+In the mountains the bends are tighter (the tightest have a radius of about 200 m; 150 km/h is still possible on a dry road), rock rises on one side while the land falls away on the other, and there is snow on the tops. Every pass has a tunnel (200 to 500 m) and a high bridge (200 to 400 m), and some canyons have a short tunnel. A tunnel has lamps of its own, it is dry inside even in a storm, the sound echoes, and your eyes need a moment to get used to the dark. The mountains start 1.8 to 5.5 km after the start, so the first kilometres of every road stay easy.
 
 ## Graphics settings
 

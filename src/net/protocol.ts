@@ -15,7 +15,7 @@ import type { SkyChoice } from '../world/conditions';
  * 9: `wreck` (how a crashed car or a hit traffic car really moves on).
  * 10: Race mode (`race` of the room and its runs, `finish`, times at the gate, `raceEnds`, `raced`).
  */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;

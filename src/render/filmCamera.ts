@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { terrainHeight } from '../world/chunkGeometry';
 import { landmarkAt, STRETCH, underBridge } from '../world/landmarks';
 import { ROAD, type Road } from '../world/road';
+import { TUNNEL, workNear } from '../world/works';
 
 const TAU = Math.PI * 2;
 const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
@@ -366,6 +367,9 @@ export class TracksideCamera {
     const { road } = b, seed = road.seed, off = side * (ROAD.outerEdge + TRACKSIDE.out), v = this.v;
     road.pointAt(at, off, this.pt);
     if (underBridge(seed, at, off) || underBridge(seed, this.pt.z, off)) return false; // (in a bend it stands some metres off that distance)
+    // From before the mouth of a tunnel to behind it there is rock between, and beside a bridge nothing to stand on.
+    const work = workNear(seed, at, TRACKSIDE.far);
+    if (work && (work.kind === TUNNEL ? z < work.to + 10 && at + past > work.from - 10 : at > work.from - 4 && at < work.to + 4)) return false;
     // The leg of a gantry a little before the post would stand in the picture for as long as the car is far off.
     const sign = landmarkAt(seed, Math.floor(at / STRETCH)), gate = b.gate();
     if (sign && sign.kind === 'signs' && inFront(sign.z, at)) return false;

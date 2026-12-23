@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { ASPHALT_INNER, CHUNK, createChunkBuffers, writeChunk, writeChunkCollider, terrainHeight, woodland, TERRAIN_FROM, TERRAIN_OFFSETS } from '../src/world/chunkGeometry';
-import { CANYON, COAST, kindOf, REGION, regionAt, regionEnd, regionStart, seaLevel, seaSide, shareOf } from '../src/world/regions';
+import { CANYON, COAST, kindOf, MOUNTAIN, REGION, regionAt, regionEnd, regionStart, seaLevel, seaSide, shareOf } from '../src/world/regions';
 import { Road, ROAD, roadSeedOf } from '../src/world/road';
+import { workNear } from '../src/world/works';
 
 /** How far (x, z) lies to the left of the median, square to the road at z0. */
 function across(road: Road, z0: number, x: number, z: number): number {
@@ -132,8 +133,8 @@ describe('the land beside the road', () => {
   const h = (z: number, side: number, d: number) => terrainHeight(road, z, side * (ROAD.outerEdge + 0.2 + d)) - road.elevation(z);
   it('is level right beside the road in every country, and has hills beyond', () => {
     let near = 0, lo = Infinity, hi = -Infinity;
-    for (let z = 0; z < 12000; z += 15) for (const side of [-1, 1]) { near = Math.max(near, Math.abs(h(z, side, 3))); if (z < 500) { const far = h(z, side, 160); lo = Math.min(lo, far); hi = Math.max(hi, far); } }
-    expect(near).toBeLessThan(0.75); expect(hi - lo).toBeGreaterThan(6); expect(lo).toBeGreaterThan(-6);
+    for (let z = 0; z < 12000; z += 15) for (const side of [-1, 1]) { if (!workNear(road.seed, z, 5)) near = Math.max(near, Math.abs(h(z, side, 3))); if (z < 500) { const far = h(z, side, 160); lo = Math.min(lo, far); hi = Math.max(hi, far); } }
+    expect(near).toBeLessThan(0.9); expect(hi - lo).toBeGreaterThan(6); expect(lo).toBeGreaterThan(-6);
   });
   it('is the same ground on screen and in physics, as far as anyone flies', () => {
     const buf = createChunkBuffers(); let checked = 0;
@@ -149,9 +150,9 @@ describe('the land beside the road', () => {
     expect(checked).toBeGreaterThan(2000);
   });
   it('has slopes, not steps: neighbouring rows differ little, but for the rock', () => {
-    let worst = 0, rock = 0;
-    for (let z = 0; z < 12000; z += 5) for (const side of [-1, 1]) { const step = Math.abs(h(z + 5, side, 187) - h(z, side, 187)); if (shareOf(road.seed, z, CANYON) + shareOf(road.seed, z, COAST) > 0) rock = Math.max(rock, step); else worst = Math.max(worst, step); }
-    expect(worst).toBeLessThan(2); expect(rock).toBeLessThan(5);
+    let worst = 0, rock = 0, peaks = 0;
+    for (let z = 0; z < 12000; z += 5) for (const side of [-1, 1]) { const step = Math.abs(h(z + 5, side, 187) - h(z, side, 187)); if (workNear(road.seed, z, 135)) continue; /* (a gorge) */ if (shareOf(road.seed, z, MOUNTAIN) > 0) peaks = Math.max(peaks, step); else if (shareOf(road.seed, z, CANYON) + shareOf(road.seed, z, COAST) > 0) rock = Math.max(rock, step); else worst = Math.max(worst, step); }
+    expect(worst).toBeLessThan(2); expect(rock).toBeLessThan(5); expect(peaks).toBeLessThan(8);
   });
   it('is another country every kilometre: rock walls in the canyon, the sea along the coast', () => {
     let wall = 0, n = 0;
@@ -168,7 +169,7 @@ describe('the land beside the road', () => {
       const r = new Road(roadSeedOf(run * 7717)), at = (z: number, side: number, d: number) => terrainHeight(r, z, side * (ROAD.outerEdge + 0.2 + d)) - r.elevation(z); let near = 0;
       for (let z = -200; z < 6000; z += 40) {
         const k = regionAt(z), kind = kindOf(r.seed, k), inside = Math.min(z - regionStart(k), regionEnd(k) - z) > 100;
-        for (const side of [-1, 1]) near = Math.max(near, Math.abs(at(z, side, 3)));
+        for (const side of [-1, 1]) if (!workNear(r.seed, z, 5)) near = Math.max(near, Math.abs(at(z, side, 3))); // (beside a high bridge there is nothing)
         if (kind !== COAST || !inside) continue;
         const side = seaSide(r.seed, k), sea = seaLevel(r, k) - r.elevation(z);
         expect(sea, `run ${run} at ${z}`).toBeLessThan(-6); expect(at(z, side, 60), `run ${run} at ${z}`).toBeLessThan(sea - 1); expect(at(z, side, 4)).toBeGreaterThan(sea + 4);
