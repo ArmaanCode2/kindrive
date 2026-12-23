@@ -17,12 +17,24 @@ function band(at: number, from: number, to: number): number {
   return Math.min(1, Math.max(0, Math.min(at + TYRE - from, to - (at - TYRE)) / (2 * TYRE)));
 }
 
-export interface Felt { grooves: number; speed: number; slide: number; scrape: number; gas: number; airborne: boolean }
+/**
+ * The air a truck or a bus pushes aside as you go by, -1..1 (positive: you are pushed to the left): away from it as your nose
+ * comes up to its tail, then in towards it alongside. `dz`, `dx`: its middle from yours, ahead and to the left, m;
+ * `halfLengths`, `halfWidths`: of both together; `faster`: how much faster than it you are, `speed`: yours, m/s.
+ */
+export function truckAir(dz: number, dx: number, halfLengths: number, halfWidths: number, faster: number, speed: number): number {
+  const p = dz / halfLengths, gap = Math.abs(dx) - halfWidths;
+  if (p > 1.6 || p < -1.2 || gap > 2.5 || gap < -0.2 || faster < 2) return 0;
+  const near = Math.min(1, 1 - gap / 2.5), fast = Math.min(1, Math.max(0, (speed - 20) / 35));
+  return -Math.sign(dx) * (Math.exp(-10 * (p - 0.9) * (p - 0.9)) - 0.7 * Math.exp(-10 * p * p)) * near * fast;
+}
+
+export interface Felt { grooves: number; speed: number; slide: number; scrub: number; scrape: number; shove: number; airborne: boolean }
 
 /** The two motors of a gamepad, 0..1: the big slow one and the small fast one. */
 export function gamepadShake(f: Readonly<Felt>, out: { strong: number; weak: number }): { strong: number; weak: number } {
   const v = Math.min(1, Math.abs(f.speed) / 30), down = f.airborne ? 0 : 1;
-  out.strong = Math.min(1, down * v * 0.45 * f.grooves + 0.55 * f.scrape * v);
-  out.weak = Math.min(1, down * v * (0.6 * f.grooves + 0.35 * Math.max(0, f.slide - 0.15)) + 0.4 * f.scrape * v);
+  out.strong = Math.min(1, down * v * 0.45 * f.grooves + 0.55 * f.scrape * v + 0.25 * Math.abs(f.shove));
+  out.weak = Math.min(1, down * v * (0.6 * f.grooves + 0.35 * Math.max(0, f.slide - 0.15) + 0.18 * f.scrub) + 0.4 * f.scrape * v);
   return out;
 }

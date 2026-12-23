@@ -18,7 +18,7 @@
 // game's view origin while watching), the next call here moves every body to match before using it.
 import { conditionsAt, FINE_DAY, newConditions, wetGrip, type SkyChoice } from '../world/conditions';
 import { hashInts } from '../core/prng';
-import { smoothSteer } from '../input/steering';
+import { approach, smoothSteer, STICK_RATE, stickSteer } from '../input/steering';
 import { CRASH_DETECT_GRACE_MS, RESUME_GHOST_MS, RUN_START_Z, spawnSlot, type BodyState, type CrashReport } from '../net/protocol';
 import { PHYSICS_DT, PhysicsWorld, type RAPIER } from '../physics/physics';
 import { RagdollPool } from '../physics/ragdoll';
@@ -75,6 +75,8 @@ export interface SimInput {
   steer: number;
   handbrake: boolean;
   analog?: boolean;
+  /** With `analog`: a player's gamepad stick, so finer around the middle the faster the car is (stickSteer). */
+  stick?: boolean;
   /** Manual gearbox: +1 or -1 for one press; the step that takes it up sets it back to 0 (P6). */
   shift?: number;
 }
@@ -280,7 +282,8 @@ export class Simulation {
       c.throttle = input.throttle;
       c.brake = input.brake;
       c.handbrake = input.handbrake;
-      c.steer = input.analog ? input.steer : smoothSteer(c.steer, input.steer, PHYSICS_DT, this.car.speed);
+      if (input.analog && input.stick) c.steer = approach(c.steer, stickSteer(input.steer, this.car.speed), STICK_RATE * PHYSICS_DT);
+      else c.steer = input.analog ? input.steer : smoothSteer(c.steer, input.steer, PHYSICS_DT, this.car.speed);
       if (input.shift) this.car.drivetrain.shift(input.shift);
     }
     if (input.shift) input.shift = 0;
@@ -527,7 +530,7 @@ export class Simulation {
    */
   private feelWeather(): void {
     conditionsAt(this.trafficSeed, this.sky, this.runTime, this.conditions);
-    this.car.roadGrip = this.crashed ? 1 : wetGrip(this.conditions);
+    this.car.roadGrip = this.crashed ? 1 : wetGrip(this.conditions, this.car.speed);
   }
 
   /** Crash detection after a step: feed the detector the car's state and act on its verdict. */
@@ -657,6 +660,7 @@ export class Simulation {
       }
       w.spin = car.wheels[i].spin;
       w.slide = car.wheels[i].slide;
+      w.scrub = car.wheels[i].scrub;
       w.steer = i < 2 ? car.steerAngle : 0;
     }
     let n = 0;

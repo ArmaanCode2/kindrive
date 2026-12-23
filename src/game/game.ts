@@ -73,7 +73,7 @@ import { PerfOverlay } from '../ui/perfOverlay';
 import { formatDistance, soloResult } from '../ui/results';
 import { BestDrive, type DriveOutcome } from './best';
 import { ClosePasses } from './closePass';
-import { gamepadShake, onGrooves, type Felt } from '../vehicle/rumble';
+import { gamepadShake, onGrooves, truckAir, type Felt } from '../vehicle/rumble';
 import { Slipstream } from '../vehicle/slipstream';
 import { RunHud } from '../ui/runHud';
 import { RunKeys } from '../ui/runKeys';
@@ -231,7 +231,9 @@ export class Game {
   private readonly slip = new Slipstream();
   private slipTold = false;
   private readonly shake = { strong: 0, weak: 0 };
-  private readonly felt: Felt = { grooves: 0, speed: 0, slide: 0, scrape: 0, gas: 0, airborne: false };
+  private readonly felt: Felt = { grooves: 0, speed: 0, slide: 0, scrub: 0, scrape: 0, shove: 0, airborne: false };
+  /** The air a truck beside us pushes, -1..1 (to the left: positive). */
+  private shove = 0;
   /** Your best solo drive on this computer. */
   best = new BestDrive(null);
   private bestTold = false;
@@ -342,7 +344,7 @@ export class Game {
   private soloResultShown = false;
 
   private readonly roadTexture: THREE.Texture;
-  private readonly simInput: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: false, shift: 0 };
+  private readonly simInput: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: false, stick: false, shift: 0 };
   private lastFrame = 0;
   private readonly pacer: FramePacer;
   private benchmark: Benchmark | null = null;
@@ -987,12 +989,12 @@ export class Game {
       si.brake = inp.brake;
       si.steer = inp.steer;
       si.handbrake = inp.handbrake;
-      si.analog = inp.analog;
+      si.analog = si.stick = inp.analog;
       if (inp.shift !== 0) si.shift = inp.shift; // kept until a step takes it: many frames run none
     } else {
       si.shift = 0;
       si.throttle = si.brake = si.steer = 0;
-      si.handbrake = si.analog = false;
+      si.handbrake = si.analog = si.stick = false;
     }
 
     const sim = this.sim;
@@ -1139,9 +1141,11 @@ export class Game {
     if (!viewing) {
       // On show: the car the player picked, at once (the simulation takes it with the next run).
       this.carView.setCar(this.rig.showing ? sim.nextCar : sim.car.spec.id);
+      this.carView.motion.setCar(this.carView.carId); // (it leaned like the car we watched, if we did)
       if (this.rig.showing) this.carView.updateRemote(this.pos, this.rot, 0, 0, this.vel.set(0, 0, 0), worldSeconds, 0);
       else this.carView.update(this.pos, this.rot, snap.wheels, this.vel, worldSeconds);
     } else {
+      if (watched >= 0) this.carView.motion.setCar(session!.carOf(watched));
       this.carView.motion.step(this.rot, this.vel, worldSeconds); // the car we ride in or watch from inside
     }
     // Seen from inside, the body moves half as much: enough to feel, not to get sick.
@@ -1175,6 +1179,7 @@ export class Game {
     scaleLook(inp.lookX, inp.lookY, this.mouseSensitivity, this.invertLook, this.look);
     this.rig.look(this.look.x, this.look.y, inp.looking && !benchmarking && !paused, worldSeconds);
     this.rig.steady = this.fewFlashes?.matches ?? false;
+    this.rig.gust = this.shove; // (last frame's: the traffic is drawn after the camera is placed)
     this.rig.update(this.seenPos, this.seenRot, this.vel, this.focusSpeed, worldSeconds);
     this.updateLookBack();
     if (this.rig.showing) this.showLane = this.sim.road.offsetAt(this.rig.camera.position.x, this.rig.camera.position.z + this.originZ);
@@ -1193,7 +1198,7 @@ export class Game {
     } else {
       this.drawTraffic(sim.trafficSeed, tRender, a, true, true, timelineMs);
     }
-    if (drafting) sim.car.draft = this.slip.end(worldSeconds); else { this.slip.reset(); sim.car.draft = 0; }
+    if (drafting) sim.car.draft = this.slip.end(worldSeconds); else { this.shove = 0; this.slip.reset(); sim.car.draft = 0; }
     if (sim.car.draft > 0.7 && !this.slipTold) { this.slipTold = true; this.hud.tell('Slipstream', 'Less wind behind another car: catch up, then pull out'); }
     this.drawWeather(worldSeconds);
     this.glows.end(Math.max(c.fog, c.rain * 0.4), this.ctx.scene.fog as THREE.Fog, this.picture.rows, this.rig.camera.fov);
@@ -1274,7 +1279,7 @@ export class Game {
       f.car = this.rig.showing || this.modeName === 'menu' ? this.sim.nextCar : this.sim.car.spec.id;
       f.engine = !this.crash.flow.crashed; f.rpm = s.rpm; f.gear = s.gear; f.airborne = s.airborne;
       f.gas = s.gear < 0 ? s.brake : s.throttle;
-      if (!s.airborne) for (const w of s.wheels) f.slide = Math.max(f.slide, w.slide);
+      if (!s.airborne) for (const w of s.wheels) { f.slide = Math.max(f.slide, w.slide); f.scrub = Math.max(f.scrub, w.scrub ?? 0); }
     } else if (slot >= 0) {
       const e = this.farEngines[slot]; f.car = session!.carOf(slot);
       e.step(f.car, this.focusSpeed, dt);
@@ -1282,10 +1287,10 @@ export class Game {
       const q = this.rot, lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
       f.slide = Math.min(1, Math.max(0, (Math.abs(this.vel.x * lx + this.vel.z * lz) - 1.6) / 4)); // as fillRemoteWheels
     }
-    f.draft = viewing ? 0 : this.sim.car.draft;
+    f.draft = viewing ? 0 : this.sim.car.draft; f.gust = Math.abs(this.shove);
     if (!quiet && !wrecked) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), CAR_DIMENSIONS.trackHalf);
     if (!viewing && !quiet && f.engine) {
-      const felt = this.felt; felt.grooves = f.grooves; felt.speed = f.speed; felt.slide = f.slide; felt.scrape = f.scrape; felt.gas = f.gas; felt.airborne = f.airborne;
+      const felt = this.felt; felt.grooves = f.grooves; felt.speed = f.speed; felt.slide = f.slide; felt.scrub = f.scrub; felt.shove = this.shove; felt.scrape = f.scrape; felt.airborne = f.airborne;
       gamepadShake(felt, this.shake); this.input.rumble(this.shake.strong, this.shake.weak, performance.now());
     }
     f.wet = c.wet; f.rain = c.rain; f.storm = c.storm; f.flash = this.bolt; f.strike = c.strike;
@@ -2040,12 +2045,15 @@ export class Game {
   /** Close passes of the first `n` traffic cars (drawTraffic's list) at run time `t`, and passing your own best distance. */
   private countPasses(t: number, n: number): void {
     const { passes, sim } = this, own = playerCar(sim.car.spec.id), z = this.pos.z + this.originZ;
-    passes.begin(t, z, sim.road.offsetAt(this.pos.x, z), own.length / 2, own.width / 2, this.focusSpeed);
+    const across = sim.road.offsetAt(this.pos.x, z);
+    this.shove = 0;
+    passes.begin(t, z, across, own.length / 2, own.width / 2, this.focusSpeed);
     for (let i = 0; i < n; i++) {
       const car = this.trafficCars[i];
       if (sim.snapshot.removedIds.has(car.id) || this.crash.wrecks.isClaimed(car.id)) continue;
       const model = MODELS[car.model];
       this.slip.car(car.z, car.offset, car.velocity, model.length, model.width, model.height);
+      if (model.height > 3) this.shove += truckAir(car.z - z, car.offset - across, (model.length + own.length) / 2, (model.width + own.width) / 2, this.focusSpeed - car.velocity, this.focusSpeed);
       if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) {
         this.hud.pass(passes.last, passes.times, passes.points);
         this.sound.play('points', 'ui', 1, 0, 0, 1 + 0.05 * Math.min(8, passes.times - 1)); // a row climbs

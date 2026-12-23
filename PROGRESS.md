@@ -5,7 +5,7 @@
 | Phase | State |
 |---|---|
 | 1 Repair round | lamps on the bodywork of every car (`skin.ts`), friends' rear wheels under the handbrake, wrecks drawn where they really are (`wreckNotes.ts`, message `wreck`, protocol 9), a friend's car moves at most 0.7 m off its own motion in a frame: built. Wind and crackle (the owner's notes 2026-12-23): being built. The "slow test" was a false alarm: its limit is 180 s |
-| 1B Driving feel | next: the owner says good, but it can be better |
+| 1B Driving feel | built: smoother turn-in at speed (`FEEL` in `handling.ts`, picked from 73 settings with `temp/tools/steerfeel.ts`: overshoot at 200 km/h 34 -> 14 %), slipstream (`slipstream.ts`), grooves beside the lanes and gamepad vibration (`rumble.ts`), the right gear at once and lower gears under braking, tyres heard before they slide (`Wheel.scrub`), stick curve by speed, lean per car, wet grip by speed, air of trucks. Bots pass on 3d73f03. Not built, for the owner to decide: gentle road-following for keyboards |
 | 2 Race mode | - |
 | 3 More kinds of road | - |
 | 4 Cars bump into each other | -; a trial first, stops and asks when it feels bad |

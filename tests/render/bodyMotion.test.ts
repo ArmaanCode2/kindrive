@@ -17,6 +17,10 @@ describe('the body on its springs', () => {
     expect(drive(0, -1, 1, 60).pitch).toBeGreaterThan(0.025); // nose down
     expect(drive(0, 0.6, 1, 60).pitch).toBeLessThan(-0.012);
   });
+  it('leans most in the small car and least in the sports car', () => {
+    const of = (id: 'hatchback' | 'sedan' | 'sports') => { const m = new BodyMotion(); m.setCar(id); return drive(1, 0, 1.2, 60, m).roll; };
+    expect(of('hatchback')).toBeGreaterThan(of('sedan')); expect(of('sports')).toBeLessThan(0.7 * of('sedan'));
+  });
   it('swings a little past its place, comes back, and never goes far', () => {
     let most = 0; const end = drive(1, 0, 1.5, 120, undefined, undefined, (m) => { most = Math.max(most, new THREE.Euler().setFromQuaternion(m.turn).z); });
     expect(most).toBeGreaterThan(end.roll * 1.04); expect(most).toBeLessThan(end.roll * 1.4);

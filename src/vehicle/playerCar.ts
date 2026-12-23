@@ -258,7 +258,7 @@ export class PlayerCar {
 
     const wheels = this.wheels, d0 = spec.driven === 'front' ? 0 : 2, d1 = d0 + 1, drive = this.drivetrain;
     const speed = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
-    drive.step(throttle, reverse, forward, (wheels[d0].omega + wheels[d1].omega) / 2, dt, speed);
+    drive.step(throttle, reverse, forward, (wheels[d0].omega + wheels[d1].omega) / 2, dt, speed, brake);
     const tie = Math.max(-MAX_LOCK, Math.min(MAX_LOCK, spec.lock * (wheels[d0].omega - wheels[d1].omega)));
 
     vc.updateVehicle(dt, undefined, WHEEL_RAYS);
