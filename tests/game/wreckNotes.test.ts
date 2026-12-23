@@ -16,7 +16,7 @@ function follow(at: (ms: number) => { z: number; v: number }) {
     wreckMotion: (_id, out: BodyState) => { out.vz = at(now).v; },
   };
   notes.follow(-1, -1, 0, { ...newBodyState(), pz: at(0).z, vz: at(0).v });
-  for (now = 1000 / 60; now < 16_000; now += 1000 / 60) notes.look(now, sim, coast, (_id, ms, s) => { sent.push({ ms, pz: s.pz, vz: s.vz }); return true; });
+  for (now = 1000 / 60; now < 61_000; now += 1000 / 60) notes.look(now, sim, coast, (_id, ms, s) => { sent.push({ ms, pz: s.pz, vz: s.vz }); return true; });
   return { sent, notes };
 }
 

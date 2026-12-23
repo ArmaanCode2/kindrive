@@ -33,7 +33,7 @@ export const SUN_RIM = 0.07;
 export const SWAY_PER_METRE = (33 * 2 * Math.PI) / 1000;
 
 /** So many posts of street lamps light the air in front of the camera. */
-export const LIT_POSTS = 4;
+export const LIT_POSTS = 3;
 
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
@@ -96,11 +96,11 @@ float kdLampAir( vec4 lamp, vec3 r, float t ) {
 float kdBeamAir( vec3 r, float t ) {
 	vec3 q = kdHeadPos - cameraPosition;
 	float mid = dot( q, r ), off = max( sqrt( max( dot( q, q ) - mid * mid, 0.0 ) ), 0.35 ), a = atan( - mid / off ), b = atan( ( t - mid ) / off ), sum = 0.0;
-	for ( int i = 0; i < 5; i ++ ) {
-		vec3 u = normalize( r * ( mid + off * tan( mix( a, b, ( float( i ) + 0.5 ) * 0.2 ) ) ) - q );
+	for ( int i = 0; i < 3; i ++ ) {
+		vec3 u = normalize( r * ( mid + off * tan( mix( a, b, ( float( i ) + 0.5 ) / 3.0 ) ) ) - q );
 		sum += smoothstep( 0.86, 0.995, dot( u, kdHeadDir ) ) * smoothstep( 0.16, -0.02, u.y - kdHeadDir.y );
 	}
-	return sum * 0.2 * ( b - a ) / off;
+	return sum * ( b - a ) / ( 3.0 * off );
 }
 vec3 kdAirLight( vec3 r, float t ) {
 	float lamps = ${Array.from({ length: LIT_POSTS }, (_, i) => `kdLampAir( kdPosts[ ${i} ], r, t )`).join(' + ')};

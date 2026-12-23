@@ -1479,7 +1479,7 @@ export class Game {
       for (let i = 0; i < LIT_POSTS; i++) {
         const past = first + i * LAMP.spacing - camZ * way, z = camZ + way * past;
         road.pointAt(z, 0, this.lampAt);
-        w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, 2 * Math.min(1, (past + 20) / 12, Math.max(0, (180 - past) / 50)));
+        w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, 2 * Math.min(1, (past + 20) / 12, Math.max(0, ((LIT_POSTS - 1) * LAMP.spacing + 30 - past) / 50)));
       }
     }
     this.glows.begin();

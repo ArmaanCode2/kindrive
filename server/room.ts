@@ -780,6 +780,7 @@ export class Room<S> {
   private readonly raceZ = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly raceAt = new Float64Array(MAX_PLAYERS);
   private readonly raceWay = new Float64Array(MAX_PLAYERS);
+  private readonly raceLost = new Uint8Array(MAX_PLAYERS);
   private readonly raceNearMs = new Float64Array(MAX_PLAYERS);
   private readonly raceBest = new Float64Array(MAX_PLAYERS);
   private raceMovedAt = Number.NaN;
@@ -1613,9 +1614,12 @@ export class Room<S> {
   private followRace(st: RoomState, run: RunInfo, slot: number): void {
     const z = this.frameZ(slot) / 100, was = this.raceZ[slot];
     if (was === was) {
-      this.raceWay[slot] = Math.min(RACE_BLIND_M, this.raceWay[slot] + (RACE_TOP_SPEED * (this.now - this.raceAt[slot])) / 1000);
+      const way = this.raceWay[slot] + (RACE_TOP_SPEED * (this.now - this.raceAt[slot])) / 1000;
+      // (Once not believed, there is no limit: in time every car can have come to where it says it is.)
+      this.raceWay[slot] = this.raceLost[slot] === 1 ? way : Math.min(RACE_BLIND_M, way);
       this.raceAt[slot] = this.now;
-      if (z - was > this.raceWay[slot]) return;
+      this.raceLost[slot] = z - was > this.raceWay[slot] ? 1 : 0;
+      if (this.raceLost[slot] === 1) return;
       if (z > was) this.raceWay[slot] -= z - was;
     } else {
       this.raceAt[slot] = this.now;
@@ -1638,6 +1642,7 @@ export class Room<S> {
   private forgetRace(): void {
     this.raceMovedAt = Number.NaN;
     this.raceNearMs.fill(0);
+    this.raceLost.fill(0);
     this.raceWay.fill(100);
     this.raceAt.fill(this.now);
     for (let i = 0; i < MAX_PLAYERS; i++) this.raceZ[i] = this.raceBest[i] = startZ(i);

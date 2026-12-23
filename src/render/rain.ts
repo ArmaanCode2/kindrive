@@ -10,7 +10,7 @@ export const MAX_DROPS = 3600;
 
 const VERTEX = /* glsl */`
 uniform vec3 kdSkyLow, kdLampColor, kdHeadPos, kdHeadDir;
-uniform float kdHead, kdTime, uShown, uPixel;
+uniform float kdHead, kdTime, uShown, uPixel, kdRoadY;
 uniform vec3 uCentre, uDrift;
 ${ROAD_LINE_GLSL}
 attribute vec4 seed;
@@ -29,7 +29,7 @@ void main() {
 	vAcross = position.x;
 	// Light on the drop: sky, street lamps, and the beam of the headlights, which makes it sparkle.
 	float off = abs( abs( p.x - kdRoadX( p.z ) ) - 2.1 );
-	float lz = abs( mod( p.z, 50.0 ) - 25.0 ), drop = max( 9.8 - ( p.y - cameraPosition.y + 1.6 ), 0.6 );
+	float lz = abs( mod( p.z, 50.0 ) - 25.0 ), drop = max( 9.8 - ( p.y - kdRoadY ), 0.6 );
 	float lamp = drop * inversesqrt( drop * drop + off * off * 0.5 + lz * lz * 0.6 );
 	vec3 v = p - kdHeadPos; float d = length( v );
 	float beam = smoothstep( 0.86, 0.99, dot( v / d, kdHeadDir ) ) / ( 1.0 + d * d * 0.006 );
