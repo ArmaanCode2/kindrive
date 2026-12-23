@@ -29,6 +29,7 @@
 // is taken back (`undone`) and the room's version plays; if it never comes although the room still shows that car
 // driving, it is taken back too.
 import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { PHYSICS_DT } from '../physics/physics';
 import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import type {
   CarStateRecord, DirectCrash, InterpolatedCarTracker, LinkInfo, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
@@ -47,12 +48,14 @@ import {
   findPlayer, hasCar, initialLobbyState, lobbyReducer, runToStart, viewModeOf, type LobbyAction, type LobbyState, type ViewMode,
 } from '../ui/lobbyState';
 import { acceptSample, fillCarState, SendSchedule } from './carState';
+import type { BumpCars } from './bumpCars';
 import { ejectSeed } from './eject';
 import { CRUISE, sameRace, type RaceChoice } from './race';
 import { smoothAngle, type HeadAngles } from './look';
 import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, WRECK_EVENTS, type CrashEventRecord } from './runEvents';
 import type { SimSnapshot } from './snapshot';
 import { driverIds, SpectatorTarget } from './spectate';
+import { StandInView } from './standInView';
 import { EventQueue, eventRunMs } from './timeline';
 
 /** What the session drives: the game's simulation plus the game-level resets of a new run. */
@@ -63,6 +66,11 @@ export interface RunHost {
    * wrote into the run, not what is chosen here now: a reload in the middle of a run brings the same ones back.
    */
   startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, race: RaceChoice): void;
+  /**
+   * Whether friends' cars can be bumped into in the run that is about to start (Simulation.setBumps): called right before
+   * startRun. What it returns is told who drives where, every frame. Optional: without it one drives through everybody.
+   */
+  setBumps?(on: boolean): BumpCars | null;
   setClockFrozen(frozen: boolean): void;
   syncRunTime(seconds: number): void;
   /** On resume, `pausedForSeconds` is how long the pause lasted in real time (see Simulation.setPaused). */
@@ -295,6 +303,11 @@ export class MultiplayerSession {
   private skyAskedAt = Number.NEGATIVE_INFINITY;
   private wantedRace: RaceChoice | null = null;
   private raceAskedAt = Number.NEGATIVE_INFINITY;
+  private wantedBumping: boolean | null = null;
+  private bumpingAskedAt = Number.NEGATIVE_INFINITY;
+  /** Friends' cars we can bump into in the run applied last (null: the room has it off), and where each is drawn then. */
+  private bumps: BumpCars | null = null;
+  private readonly standIns = Array.from({ length: MAX_PLAYERS }, () => new StandInView());
   /** Our time at the gate, told again until the room has it. */
   private pendingFinish: { runId: number; runMs: number } | null = null;
   private finishSentAt = Number.NEGATIVE_INFINITY;
@@ -478,6 +491,9 @@ export class MultiplayerSession {
           },
           onFatal: (code, message) => this.dispatch({ type: 'fatal', code, message }),
           onDirectCrash: (crash) => this.onDirectCrash(crash),
+          onBump: (from, bump) => {
+            if (this.driving && this.runMs() >= 0) this.bumps?.hear(from, bump);
+          },
           correctionM: (slot) => this.trackers[slot]?.largestCorrectionM ?? Number.NaN,
         },
       });
@@ -656,6 +672,32 @@ export class MultiplayerSession {
     if (!this.conn || this.conn.state !== 'open') return;
     this.raceAskedAt = now;
     this.conn.sendControl({ t: 'race', race: want });
+  }
+
+  /** The room's leader picks whether the cars can bump into each other: from the next run on. */
+  chooseBumping(on: boolean): void {
+    if (!findPlayer(this.state.room, this.state.you)?.leader) return;
+    this.wantedBumping = on;
+    this.bumpingAskedAt = Number.NEGATIVE_INFINITY;
+    this.syncBumping();
+  }
+
+  /** Whether the cars can bump into each other in the next run: the room's choice, or our own on its way there. */
+  get bumping(): boolean {
+    return this.wantedBumping ?? this.state.room?.bumping ?? false;
+  }
+
+  /** As syncSky. */
+  private syncBumping(): void {
+    const want = this.wantedBumping, room = this.state.room;
+    if (want === null || !room) return;
+    if (this.state.failure || !findPlayer(room, this.state.you)?.leader) { this.wantedBumping = null; return; }
+    const now = this.localNow();
+    if (now - this.bumpingAskedAt < CAR_ASK_MS) return;
+    if (Number.isFinite(this.bumpingAskedAt) && (room.bumping ?? false) === want) { this.wantedBumping = null; return; }
+    if (!this.conn || this.conn.state !== 'open') return;
+    this.bumpingAskedAt = now;
+    this.conn.sendControl({ t: 'bumping', bumping: want });
   }
 
   /** Our car went through the gate at run time `runMs`. The room is told until it has our time (or the run is over). */
@@ -872,6 +914,7 @@ export class MultiplayerSession {
     const run = runToStart(this.state, this.appliedRunId);
     // Not a run our car already crashed in (a reload before the room heard of it): no car back.
     if (run && canStart && conn && conn.clock.synced && run.runId !== this.crashedRunId) {
+      this.bumps = host.setBumps?.(run.bumping === true) ?? null;
       host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky, run.race);
       this.appliedRunId = run.runId;
       this.schedule.reset();
@@ -892,6 +935,38 @@ export class MultiplayerSession {
     const driving = this.driving;
     host.setClockFrozen(driving && this.runMs() < 0);
     this.applyPaused();
+    this.tellBumps();
+  }
+
+  /** Bumping: which friends are on the road in our run and linked directly. All of them anew every frame; no allocation. */
+  private tellBumps(): void {
+    const bumps = this.bumps;
+    if (!bumps) return;
+    for (let i = 0; i < bumps.friends.length; i++) {
+      const f = bumps.friends[i].friend;
+      f.inRun = f.direct = false;
+      f.tracker = null;
+    }
+    const room = this.state.room, conn = this.conn, run = room?.run;
+    if (!room || !run || !conn || !this.driving) return;
+    const runMs = this.runMs();
+    for (let i = 0; i < room.players.length; i++) {
+      const p = room.players[i];
+      // (A crash we heard of may be taken back, so it is looked at every time.)
+      if (p.id === this.state.you || p.id < 0 || p.id >= MAX_PLAYERS || !hasCar(p) || runMs >= this.crashAt[p.id]) continue;
+      const f = bumps.friends[p.id].friend;
+      f.inRun = true;
+      f.direct = conn.bothDirect?.(p.id) ?? false;
+      f.car = run.cars[p.id] ?? DEFAULT_CAR;
+      f.tracker = this.trackers[p.id] ?? null;
+    }
+  }
+
+  /** After every single physics step: friends are told of a touch their page may have missed (the notes last one step). */
+  afterStep(): void {
+    const bumps = this.bumps;
+    if (!bumps) return;
+    for (let i = 0; i < bumps.noteCount; i++) this.conn?.sendBump?.(bumps.notes[i]);
   }
 
   /** After the physics steps. `renderRunSeconds` is the run time the frame is drawn at (drivers). */
@@ -900,10 +975,13 @@ export class MultiplayerSession {
     const now = this.localNow();
     const frameMs = Number.isFinite(this.lastFrameAt) ? Math.max(0, now - this.lastFrameAt) : 0;
     this.lastFrameAt = now;
+    // How far this picture is between the last two physics steps (before the run time moves on with the shared clock).
+    const alpha = Math.min(1, Math.max(0, 1 + (renderRunSeconds - this.opts.host.snapshot.runTime) / PHYSICS_DT));
     if (this.pendingCrash && now - this.crashSentAt >= CRASH_RESEND_MS) this.resendCrash();
     this.syncCar();
     this.syncSky();
     this.syncRace();
+    this.syncBumping();
     this.syncFinish(now);
     this.syncTouch(now);
     if (conn && this.driving) {
@@ -926,7 +1004,7 @@ export class MultiplayerSession {
     else {
       this.playbackMs = Number.NaN;
       this.viewLagMs = 0;
-      this.sampleRemotes(renderRunSeconds * 1000);
+      this.sampleRemotes(renderRunSeconds * 1000, alpha);
     }
     this.sendHead(now);
     this.smoothHeads(frameMs / 1000);
@@ -1012,6 +1090,7 @@ export class MultiplayerSession {
     this.syncPause(false);
     this.syncCar();
     this.syncRace();
+    this.syncBumping();
     this.syncSky();
     this.onChange(next);
   }
@@ -1343,11 +1422,14 @@ export class MultiplayerSession {
     this.claimSeen.clear();
     this.provisional.fill(null);
     this.undone.length = 0;
-    for (let i = 0; i < MAX_PLAYERS; i++) this.crashAt[i] = Number.NaN;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      this.crashAt[i] = Number.NaN;
+      this.standIns[i].forget();
+    }
     this.target.reset(); // a new run: watch its first driver
   }
 
-  private sampleRemotes(nowRunMs: number): void {
+  private sampleRemotes(nowRunMs: number, alpha: number): void {
     const remotes = this.remotes;
     for (let i = 0; i < remotes.length; i++) remotes[i].visible = false;
     const s = this.state;
@@ -1359,16 +1441,23 @@ export class MultiplayerSession {
         const p = players[i];
         if (p.id === s.you || p.id < 0 || p.id >= MAX_PLAYERS || !hasCar(p) || t >= this.crashAt[p.id]) continue;
         const tracker = this.trackers[p.id];
-        if (tracker && tracker.sample(t, remotes[p.id].pose)) this.markVisible(p.id);
+        if (!tracker || !tracker.sample(t, remotes[p.id].pose)) continue;
+        this.markVisible(p.id);
+        // A car one can touch is drawn where one touches it.
+        if (this.bumps) this.standIns[p.id].place(remotes[p.id].pose, this.bumps.friends[p.id], alpha, this.opts.host.snapshot.originZ, this.localNow());
       }
     }
+    for (let i = 0; i < remotes.length; i++) if (!remotes[i].visible) this.standIns[i].forget();
     this.clearStale();
   }
 
   /** Riders and spectators: every car on the playback timeline (and the watched car while held). */
   private sampleForViewer(frameMs: number): void {
     const remotes = this.remotes;
-    for (let i = 0; i < remotes.length; i++) remotes[i].visible = false;
+    for (let i = 0; i < remotes.length; i++) {
+      remotes[i].visible = false;
+      this.standIns[i].forget();
+    }
     const playback = this.ensurePlayback();
     const present = this.presentRunMs();
     const room = this.state.room;

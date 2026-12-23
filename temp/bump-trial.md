@@ -34,6 +34,9 @@ The trial: `tools/bumptrial.ts`, started by `tools/bumptrial.bots.ts` (how: at t
 | 8 | Leaning and braking: hard knocks (own car's speed changes 0.5 m/s in one step) more than in the truth | 1 per second | 9 of 10 |
 
 - **50 ms and 100 ms with 1 % loss:** all marks.
+- **Flung (mark 6) compares the same steps on both sides,** from the earlier first touch to a second after the later one. At first each
+  side was measured from its own first touch. In 2 of 60 runs of braking the page touched 16 to 18 steps later, so its second held more
+  braking, and that alone looked like 5 m/s too much (over the same steps it was 0.2 to 0.4). The limit is still 3 m/s.
 - **Without a clock error.** Mark 4 is meant for two pages with the same clock, as the trial has it. A clock that is 10 ms off moves
   the friend by 0.3 m at 100 km/h and 0.58 m at 200, always the same way: nobody can see that, and both pages still agree on the hit.
 - **150 ms with 3 % loss:** marks 6 and 7. The others may be worse, and are written down.

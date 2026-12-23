@@ -9,6 +9,7 @@ import { CAR_FLAG } from '../../src/net/protocol';
 import { GROUP, groups, initPhysics, interacts } from '../../src/physics/physics';
 import { CRASH_DV, HARD_HIT_DV } from '../../src/vehicle/crashDetector';
 import { Road, ROAD } from '../../src/world/road';
+import { firstWorks } from '../../src/world/works';
 
 beforeAll(async () => {
   await initPhysics();
@@ -40,12 +41,12 @@ class Pair {
   private readonly from: number;
   private tick = 0;
 
-  constructor(speed: number, seconds = 10, z0 = straight(2600)) {
+  constructor(speed: number, seconds = 10, z0 = straight(2600), offset = ROAD.laneOffset(1, -1)) {
     const { sim } = this;
     sim.traffic.preStep = () => {}; // no traffic
     sim.restartRun(7, 0);
     sim.setBumps(true);
-    const p = sim.road.pointAt(z0, ROAD.laneOffset(1, -1)), t = sim.road.tangent(z0), yaw = Math.atan2(t.x, t.z);
+    const p = sim.road.pointAt(z0, offset), t = sim.road.tangent(z0), yaw = Math.atan2(t.x, t.z);
     sim.restoreCar({
       px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
       vx: t.x * speed, vy: 0, vz: t.z * speed, wx: 0, wy: 0, wz: 0,
@@ -62,9 +63,9 @@ class Pair {
   }
 
   /** The friend started `ahead` of our start and `left` of it and drives `speed` along the line; its state is from right now. */
-  tell(ahead: number, left: number, speed: number, over: Partial<CarStateRecord> = {}): void {
+  tell(ahead: number, left: number, speed: number, over: Partial<CarStateRecord> = {}, tracker = this.tracker): void {
     const { sim, fx, fz } = this, along = ahead + speed * (sim.runTime - this.from), yaw = Math.atan2(fx, fz);
-    this.tracker.push({
+    tracker.push({
       ...newCarStateRecord(), playerId: 1, tick: ++this.tick, runMs: Math.round(sim.runTime * 1000),
       px: this.x + fx * along + fz * left, py: sim.snapshot.carCurr.y, pz: this.z + fz * along - fx * left,
       qy: Math.sin(yaw / 2), qw: Math.cos(yaw / 2), vx: fx * speed, vz: fz * speed, ...over,
@@ -203,6 +204,66 @@ describe('what a bump does to us', () => {
     const r = hit(26);
     expect(r.crashed).toBe(true);
     expect(r.after).toBe(false);
+  });
+
+  /** Two seconds with friends who go where `tell` says (seconds since the start); the largest change of speed in a step, and how it ends. */
+  function squeezed(p: Pair, speed: number, tell: (t: number) => void) {
+    const { sim } = p, from = sim.runTime;
+    const height = () => { const c = sim.snapshot.carCurr; return c.y - sim.road.elevation(c.z + sim.snapshot.originZ); }; // (the road goes up and down)
+    const y = height();
+    let was = p.speed, knock = 0, hard = 0, high = 0;
+    for (let k = 0; k < 120; k++) {
+      tell(sim.runTime - from);
+      sim.step({ ...coast, throttle: 0.2 });
+      knock = Math.max(knock, Math.abs(p.speed - was));
+      was = p.speed;
+      hard = Math.max(hard, sim.snapshot.hardHit);
+      high = Math.max(high, Math.abs(height() - y));
+    }
+    const c = sim.snapshot.carCurr, off = sim.road.offsetAt(c.x, c.z + sim.snapshot.originZ);
+    return { knock, hard, high, off, speed: p.speed / speed, crashed: sim.snapshot.crash !== null };
+  }
+
+  it('two friends at once, one before us and one behind: pressed, not thrown, and nobody is out', () => {
+    const p = new Pair(20), other = createRemoteCarTracker(), back = p.sim.bumps!.friends[2];
+    Object.assign(back.friend, { inRun: true, direct: true, tracker: other });
+    const r = squeezed(p, 20, (t) => {
+      p.tell(4.9 - Math.min(0.7, t), 0, 20); // each wants to be 20 cm inside our car
+      p.tell(-4.9 + Math.min(0.7, t), 0, 20, {}, other);
+    });
+    expect(p.friend.touches).toBeGreaterThan(0);
+    expect(back.touches).toBeGreaterThan(0);
+    expect([r.crashed, r.hard]).toEqual([false, 0]);
+    expect(r.knock).toBeLessThan(1.5);
+    expect(r.high).toBeLessThan(0.4);
+    expect(r.speed).toBeGreaterThan(0.85);
+    expect(r.speed).toBeLessThan(1.15);
+    p.sim.dispose();
+  });
+
+  /** The friend is right beside us, `offset` from the middle of the road, and as fast as we are. */
+  function beside(p: Pair, offset: number): void {
+    const { sim } = p, { road } = sim, c = sim.snapshot.carCurr, z = c.z + sim.snapshot.originZ, v = p.speed;
+    const at = road.pointAt(z, offset), t = road.tangent(z), yaw = Math.atan2(t.x, t.z);
+    p.tell(0, 0, 0, { px: at.x, py: c.y, pz: at.z, qy: Math.sin(yaw / 2), qw: Math.cos(yaw / 2), vx: t.x * v, vz: t.z * v });
+  }
+
+  // Our side is a little less than half a metre from the wall, and the friend wants to push us a quarter of a metre into it.
+  it.each([
+    { wall: 'the barrier in the middle', face: 0.3, side: 1, z: () => straight(2600) },
+    { wall: 'the wall of a tunnel', face: ROAD.outerEdge + 0.2, side: -1, z: () => firstWorks(42).tunnel + 60 },
+  ])('between a friend and $wall: rubs along it, and is neither thrown nor out', ({ face, side, z }) => {
+    const z0 = z(), ours = side > 0 ? -(face + 1.35) : -(face - 1.35);
+    expect(z0).toBeGreaterThan(1000);
+    const p = new Pair(20, 10, z0, ours);
+    const r = squeezed(p, 20, (t) => beside(p, ours - side * Math.max(1.1, 2.3 - t)));
+    expect(p.friend.touches).toBeGreaterThan(0);
+    expect([r.crashed, r.hard]).toEqual([false, 0]);
+    expect(r.high).toBeLessThan(0.4);
+    expect(side * (-face - r.off)).toBeGreaterThan(0.6); // (its middle: it is still on the road's side of the wall)
+    expect(r.speed).toBeGreaterThan(0.4);
+    expect(r.speed).toBeLessThan(1.1);
+    p.sim.dispose();
   });
 
   it('the friend stays at our side when the floating origin moves', () => {

@@ -119,6 +119,15 @@ describe('race or cruise', () => {
     expect(h.room.snapshot()?.run).toMatchObject({ runId: 2, race: LONG });
   });
 
+  it('a push from behind gets nobody refused: faster than any car by itself for some seconds, and believed at the gate', () => {
+    const { h, socks: [a, b] } = race(2);
+    pass(h, 40_000, [[a, 3020], [b, 1000]]); // flat out, 75 m/s
+    pass(h, 3000, [[a, 3320], [b, 1100]]); // 100 m/s after a bump: far more than two cars can give each other
+    pass(h, 23_000, [[a, GATE], [b, 1800]]);
+    finish(h, a);
+    expect(h.player(0)?.finish).toBeGreaterThan(60_000);
+  });
+
   it('survives a room that slept before it was saved', () => {
     const h = new Harness(); const a = h.join(), b = h.join();
     h.advance(SAVE_COALESCE_MS); h.send(a, { t: 'ping', t1: 0 }); // the two are saved

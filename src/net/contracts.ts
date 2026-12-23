@@ -1,5 +1,6 @@
 // Interfaces of the client-side network layer (src/net). The game (src/game, src/ui) and the test
 // bots (tools/) program against these; src/net implements them behind the factories in ./index.ts.
+import type { BumpMessage } from './bumpMessage';
 import type { BodyMotion, ClientMessage, CrashReport, ErrorCode, RoomSnapshot, ServerMessage } from './protocol';
 
 /** One car-state sample, decoded. Units: metres, m/s, rad/s. Positions are world coordinates. */
@@ -135,6 +136,8 @@ export interface RoomConnectionEvents {
   correctionM?(slot: number): number;
   /** P5: a crash straight from the crashing player's page, at most one per car and run (checked for shape and place). */
   onDirectCrash?(crash: DirectCrash): void;
+  /** Bumping: the player in `from` says that their car touched ours (checked for shape, run and time; so many a second). */
+  onBump?(from: number, bump: BumpMessage): void;
 }
 
 export interface RoomConnectionOptions {
@@ -183,6 +186,10 @@ export interface RoomConnection {
   linkInfo?(slot: number): LinkInfo | null;
   /** P5: how old the room's copies of `slot`'s position get before newer ones come, ms (0: not known). */
   relayAgeMs?(slot: number): number;
+  /** Bumping (createMeshConnection): positions go both ways over the direct link with `slot` right now. No allocation. */
+  bothDirect?(slot: number): boolean;
+  /** Bumping: tell the player whose car ours touched (`bump.car`), over the direct link. Lost without one. */
+  sendBump?(bump: Readonly<BumpMessage>): void;
 }
 
 /** How another player is reached (P5). */

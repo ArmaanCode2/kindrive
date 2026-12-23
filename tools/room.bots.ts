@@ -13,6 +13,7 @@
 // Output goes to stdout directly: vitest hides console.log of passing tests.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../src/physics/physics';
+import { runBumpBots } from './bumpbots';
 import { botLinkFaults, weriftPeers } from './rtc';
 import { createRealEnv, resolveBuild, runScenario } from './scenario';
 import { realStallClock, StallWatch } from './stall';
@@ -45,5 +46,11 @@ describe('room bots', () => {
     write(watch.summary());
     write('');
     expect(result.failures).toEqual([]);
+  });
+
+  it.runIf(LINKS)('two bots with bumping on bump into each other, and both feel it', async () => {
+    const build = await resolveBuild(BASE_URL, process.env.KINDRIVE_BUILD, fetch, write);
+    const env = createRealEnv(BASE_URL, write, (i) => weriftPeers(botLinkFaults(i)));
+    expect(await runBumpBots(env, build)).toEqual([]);
   });
 });

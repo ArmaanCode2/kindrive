@@ -23,7 +23,7 @@ export function racePicker(onPick: (race: RaceChoice) => void): RacePicker {
   const strictLabel = el('label', 'race-strict'), strict = el('input', 'race-box');
   strict.type = 'checkbox';
   strict.dataset.act = 'race-strict';
-  strictLabel.append(strict, el('span', '', 'Strict: touch another car and you are out'));
+  strictLabel.append(strict, el('span', '', 'Strict: touch the traffic and you are out'));
   root.append(label, strictLabel);
   const pick = () => { const km = Number(select.value) as RaceLength; onPick({ km, strict: km !== 0 && strict.checked }); };
   select.addEventListener('change', pick);

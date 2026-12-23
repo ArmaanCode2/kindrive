@@ -567,13 +567,16 @@ export function judge(c: Case, seed: number, truth: Truth, pages: readonly [Page
       sum[0] += m[i] * (now[0] - then[0]);
       sum[1] += m[i] * (now[1] - then[1]);
       if (i === 0) turn = Math.abs(own.at(atNet + 9, WY) - t.at(atTrue + 9, WY));
-      // Flung: within a second of the touch, or without wheels on the road when the truth has them there.
+      // Flung: within a second of the touch, or without wheels on the road when the truth has them there. Both over the
+      // same steps, from the earlier touch to a second after the later one: cars that brake are changing speed all the
+      // time, and a touch some steps later would count more of that on one side.
+      const from = Math.min(atNet, atTrue) - BEFORE, last = Math.max(atNet, atTrue) + SECOND;
       let most = 0, mostTrue = 0, air = 0, airTrue = 0;
-      for (let k = 0; k <= SECOND; k++) {
-        most = Math.max(most, size(own.change(atNet - BEFORE, atNet + k)));
-        mostTrue = Math.max(mostTrue, size(t.change(atTrue - BEFORE, atTrue + k)));
-        air += own.at(atNet + k, AIR);
-        airTrue += t.at(atTrue + k, AIR);
+      for (let k = from; k <= last; k++) {
+        most = Math.max(most, size(own.change(from, k)));
+        mostTrue = Math.max(mostTrue, size(t.change(from, k)));
+        air += own.at(k, AIR);
+        airTrue += t.at(k, AIR);
       }
       if (most > mostTrue + MARKS.flung || air > airTrue + 5) flung = true;
       if (hold) {

@@ -12,7 +12,7 @@
 // (ejectOccupants, releaseRagdoll, setRagdollCap, setFollowedRagdoll; snapshot.ragdolls), viewers hosting
 // ragdolls without a car (hostRagdolls, stepRagdolls), and traffic claims (snapshot.newHits, applyClaim).
 //
-// On trial, off: friends' cars one can bump into (setBumps, bumpCars.ts).
+// Off unless the room has it on: friends' cars one can bump into (setBumps, bumpCars.ts).
 //
 // Coordinates: snapshot poses (car, wrecks, ragdolls) are physics coordinates (world minus
 // snapshot.originZ); crash reports, hit states and ejectOccupants' crash are world coordinates.

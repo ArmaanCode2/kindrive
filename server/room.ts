@@ -20,6 +20,8 @@
 // Race mode (rules shared with the pages: src/game/race.ts): the leader's choice, written into a run when it starts; the
 // moment a driver goes through the gate (that result stands, they drive on); touches in a strict race; and the end of the
 // race, a deadline of its own, because the last ones on the road may take for ever.
+// Bumping (the players' cars can touch) is only a choice here: the leader's, written into a run when it starts. What a
+// bump does is worked out by the pages, each for its own car.
 import {
   AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_SIGNAL_BYTES, SIGNAL_PREFIX, isLinkId, pickSignalData, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
@@ -92,7 +94,7 @@ const STATE_ABUSE_DROPS = 2;
  * away, emptiness, and (P4) a run end with results (players read them; at most one per RUN_GAP_MS). A script looping start -> everyone out costs 24 writes a minute with 2 drivers, 60 with 8
  * (friends crash far less often: a run of a few minutes costs about one per driver plus 2). Coalesced into at most one
  * save per SAVE_COALESCE_MS (flushed by a later event; held while a run start is scheduled, whose save
- * carries them): the leader's choices (weather, race), pauses and resumes from `pause` or driver silence,
+ * carries them): the leader's choices (weather, race, bumping), pauses and resumes from `pause` or driver silence,
  * away cleared, role and seat changes, a run end without results. Each coalesced change survives a
  * hibernation through the socket attachments (free, kept with the sockets): hidden + hiddenSince, the
  * last-heard time, away, role and seat, and the id of the last run that ended (a wake that finds that
@@ -303,6 +305,8 @@ export interface RoomState {
   sky: SkyChoice;
   /** Race or cruise from the next run on (the same). */
   race: RaceChoice;
+  /** Whether the players' cars can bump into each other from the next run on (the same). */
+  bumping: boolean;
   /** What the run in `results` was (null exactly when `results` is). */
   raced: RaceChoice | null;
   /** Race, once somebody is through the gate: when the run ends at the latest (null otherwise). */
@@ -332,10 +336,11 @@ export interface SocketAttachment {
   away?: boolean;
   /** P5: the page's link id (a reconnect's save may be coalesced). */
   link?: number;
-  /** P7: the chosen car, and (room-level) the sky and the race of the next run: all are coalesced saves. */
+  /** P7: the chosen car, and (room-level) the sky, the race and the bumping of the next run: all are coalesced saves. */
   car?: CarId;
   sky?: SkyChoice;
   race?: RaceChoice;
+  bumping?: boolean;
   /** Room-level: the build the room is on (a new one is a coalesced save). */
   build?: string;
   /** Room-level: the id of the last run that ended (its return to the lobby is a coalesced save). */
@@ -481,6 +486,8 @@ export function parseClientMessage(text: string): ParseResult {
       const race = pickRace(o.race);
       return race === null ? BAD : { ok: true, msg: { t: 'race', race } };
     }
+    case 'bumping':
+      return typeof o.bumping === 'boolean' ? { ok: true, msg: { t: 'bumping', bumping: o.bumping } } : BAD;
     case 'finish': // (its range is held to the run by the rule, as a crash's)
       return isFiniteNumber(o.runMs) ? { ok: true, msg: { t: 'finish', runMs: o.runMs } } : BAD;
     case 'touch':
@@ -536,7 +543,7 @@ function readAttachment(a: unknown): SocketAttachment | null {
     ready: bool(o.ready), readyAt: o.readyAt === null ? null : num(o.readyAt), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
     role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat,
-    away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, car: pickCar(o.car), sky: pickSky(o.sky) ?? undefined, race: pickRace(o.race) ?? undefined, build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
+    away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, car: pickCar(o.car), sky: pickSky(o.sky) ?? undefined, race: pickRace(o.race) ?? undefined, bumping: bool(o.bumping), build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
   };
 }
 
@@ -828,6 +835,7 @@ export class Room<S> {
       st.results ??= null;
       st.sky = pickSky(st.sky) ?? { ...RANDOM_SKY };
       st.race = pickRace(st.race) ?? { ...CRUISE };
+      st.bumping = st.bumping === true;
       st.raced = st.results === null ? null : pickRace(st.raced) ?? { ...CRUISE };
       st.raceEndsAt = st.run !== null && isFiniteNumber(st.raceEndsAt) ? st.raceEndsAt : null;
       if (st.run !== null) {
@@ -865,7 +873,7 @@ export class Room<S> {
         v: STATE_VERSION, code, createdAt: this.now, build: null, phase: 'lobby', run: null,
         runCount: 0, joinCount: 0, players: new Array<PlayerRecord | null>(MAX_PLAYERS).fill(null),
         emptySince: this.now, lastStartAt: null, outcomes: emptyOutcomes(), results: null, sky: { ...RANDOM_SKY },
-        race: { ...CRUISE }, raced: null, raceEndsAt: null,
+        race: { ...CRUISE }, bumping: false, raced: null, raceEndsAt: null,
       };
       this.touch(SAVE_NOW);
       ok = true;
@@ -1087,7 +1095,7 @@ export class Room<S> {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
       ready: p.ready, readyAt: p.readyAt ?? null, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
       role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat),
-      away: p.away, link: p.link, car: p.car, sky: this.state?.sky, race: this.state?.race, build: this.state?.build ?? undefined, ended: this.endedRun,
+      away: p.away, link: p.link, car: p.car, sky: this.state?.sky, race: this.state?.race, bumping: this.state?.bumping, build: this.state?.build ?? undefined, ended: this.endedRun,
     });
   }
 
@@ -1192,6 +1200,7 @@ export class Room<S> {
     if (a.car !== undefined) p.car = a.car;
     if (a.sky !== undefined && this.state !== null) this.state.sky = a.sky; // every live socket has the newest
     if (a.race !== undefined && this.state !== null) this.state.race = a.race; // (so has it of this)
+    if (a.bumping !== undefined && this.state !== null) this.state.bumping = a.bumping; // (and of this)
     // A role change not yet saved (P3). Seats are checked against the others in finishRestore().
     if (a.role !== undefined) {
       p.role = a.role;
@@ -1426,6 +1435,7 @@ export class Room<S> {
     if (msg.t === 'remove') return this.removePlayer(c, st, p, msg.id);
     if (msg.t === 'sky') return this.setSky(c, st, p, msg.sky);
     if (msg.t === 'race') return this.setRace(c, st, p, msg.race);
+    if (msg.t === 'bumping') return this.setBumping(c, st, p, msg.bumping);
     if (msg.t === 'finish') return this.finish(c, st, p, msg.runMs);
     if (msg.t === 'touch') return this.touched(c, st, p);
     if (msg.t === 'car') return this.setCar(c, p, msg.car);
@@ -1605,6 +1615,16 @@ export class Room<S> {
     if (this.leaderOf(st) !== c.slot || sameRace(st.race, race)) return; // free
     if (!this.spend(c)) return;
     st.race = race;
+    this.touch(SAVE_SOON); // coalesced: the attachments carry it over a wake
+    this.active(c, p);
+    this.attachAll(st);
+  }
+
+  /** Whether the players' cars can bump into each other, chosen by the leader the same way. */
+  private setBumping(c: Conn<S>, st: RoomState, p: PlayerRecord, bumping: boolean): void {
+    if (this.leaderOf(st) !== c.slot || st.bumping === bumping) return; // free
+    if (!this.spend(c)) return;
+    st.bumping = bumping;
     this.touch(SAVE_SOON); // coalesced: the attachments carry it over a wake
     this.active(c, p);
     this.attachAll(st);
@@ -2420,7 +2440,7 @@ export class Room<S> {
     let seed = this.deps.randomU32() >>> 0;
     if (st.run !== null && seed === st.run.seed) seed = (seed + 1) >>> 0;
     st.runCount++;
-    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky: { ...st.sky }, cars: carsOf(st), race: { ...st.race } };
+    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky: { ...st.sky }, cars: carsOf(st), race: { ...st.race }, ...(st.bumping ? { bumping: true } : {}) };
     st.phase = 'running';
     st.lastStartAt = this.now;
     // Every run (a restart too) starts from the standing roles. Drivers first: a passenger rides only
@@ -2563,10 +2583,11 @@ export class Room<S> {
       code: st.code,
       phase: st.phase,
       players,
-      run: st.run === null ? null : { runId: st.run.runId, seed: st.run.seed, t0: st.run.t0, sky: st.run.sky, cars: st.run.cars, race: st.run.race },
+      run: st.run === null ? null : { runId: st.run.runId, seed: st.run.seed, t0: st.run.t0, sky: st.run.sky, cars: st.run.cars, race: st.run.race, ...(st.run.bumping === true ? { bumping: true } : {}) },
       build: st.build ?? '',
       sky: st.sky,
       race: st.race,
+      ...(st.bumping ? { bumping: true } : {}),
       ...(st.raceEndsAt === null ? {} : { raceEnds: st.raceEndsAt }),
       ...(this.thrift ? { thrift: true } : {}),
     };

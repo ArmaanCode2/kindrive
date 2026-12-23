@@ -125,6 +125,8 @@ const CAR_HEIGHT = 1.35;
 const GHOST_SLOTS_PER_KIND = 24;
 /** A car's last drawn pose still counts as "where we drew it" for the wreck blend this long, ms. */
 const DRAWN_POSE_MS = 500;
+/** Bumping: two cars still rub this long after the last step they touched in, ms (rubbing cars touch on and off). */
+const RUB_MS = 100;
 /** Faded other-player cars: stale connection or ghost. */
 /** Our car has to stand this long before a change that can freeze the picture for a moment. */
 const STANDING_MS = 1500;
@@ -503,6 +505,10 @@ export class Game {
     this.runHost = {
       snapshot: sim.snapshot,
       startRun: (seed, slot, car, sky, race) => this.startRun(seed, slot, sky, car, race),
+      setBumps: (on) => {
+        sim.setBumps(on);
+        return sim.bumps;
+      },
       setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
       syncRunTime: (seconds) => sim.syncRunTime(seconds),
       setPaused: (paused, pausedForSeconds) => sim.setPaused(paused, pausedForSeconds),
@@ -624,7 +630,7 @@ export class Game {
 
   private touchedOut(session: MultiplayerSession): void {
     session.reportTouch();
-    this.hud.tell('Out', 'You touched another car');
+    this.hud.tell('Out', 'You touched the traffic');
     this.sound.play('over', 'ui');
   }
 
@@ -668,6 +674,7 @@ export class Game {
     for (const v of this.remoteViews) v?.setVisible(false);
     this.sim.setClockFrozen(false);
     this.sim.setPaused(false);
+    this.sim.setBumps(false);
     this.newRace(CRUISE);
     this.runHud.race(null, this.units, 0);
     this.runHud.render(null);
@@ -1105,6 +1112,7 @@ export class Game {
       const racing = ownCar && session !== null && session.driving && session.timelineRace.km > 0;
       for (let i = 0; i < plan.steps; i++) {
         sim.step(si);
+        session?.afterStep();
         this.physicsTimes.push(sim.lastStepMs);
         if (ownCar) this.crash.afterStep(now, this.dctx, sim.snapshot.runTime * 1000);
         if (racing) this.raceStep(session!, session!.timelineRace, now);
@@ -2012,6 +2020,19 @@ export class Game {
     if (c.armR) c.armR.visible = !hidden;
   }
 
+  /** How hard our car rubs along a friend's right now, 0..1, with sparks between the two (bumping only). */
+  private rubFriends(): number {
+    const bumps = this.sim.bumps;
+    if (!bumps) return 0;
+    const nowMs = this.sim.snapshot.runTime * 1000;
+    let rubs = 0;
+    for (let i = 0; i < bumps.friends.length; i++) {
+      const f = bumps.friends[i], c = f.curr;
+      if (f.solid && nowMs - f.lastMs < RUB_MS) rubs = Math.max(rubs, this.effects.rub(this.pos, c.x, c.y, c.z, this.vel, Math.hypot(this.vel.x - f.v.x, this.vel.z - f.v.z)));
+    }
+    return rubs;
+  }
+
   /** Our car took a hard hit: shake, cracked windshield, a thud. */
   private onHardHit(dv: number): void {
     this.passes.hit();
@@ -2316,7 +2337,7 @@ export class Game {
         this.effects.spray(own, this.tPos, this.rot, this.focusSpeed, this.tPos.distanceTo(cam));
       }
       this.effects.wheels(this.session && this.session.you >= 0 ? this.session.you : 0, this.pos, this.rot, this.vel, snap.wheels);
-      this.rubs = this.effects.scrape(this.pos, this.rot, this.vel);
+      this.rubs = Math.max(this.effects.scrape(this.pos, this.rot, this.vel), this.rubFriends());
     }
     // Claimed traffic cars: ghost wrecks coasting from the claim state on our timeline (the claim state is
     // the physics box centre, which E's ghost view takes as the body origin). Ours only once we no longer

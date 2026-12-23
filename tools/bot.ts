@@ -94,6 +94,7 @@ import {
   type BodyState, type ClientMessage, type CrashReport, type PlayerRole, type PlayerStatus, type RoomSnapshot, type RunInfo,
   type SeatRef, type ServerMessage,
 } from '../src/net/protocol';
+import type { BumpMessage } from '../src/net/bumpMessage';
 import { PHYSICS_DT } from '../src/physics/physics';
 import { ghostWreckPose } from '../src/render/ghostWreck';
 import { findPlayer, hasCar } from '../src/ui/lobbyState';
@@ -230,6 +231,8 @@ class CountingConnection implements RoomConnection {
 
   linkInfo(slot: number): LinkInfo | null { return this.inner.linkInfo?.(slot) ?? null; }
   relayAgeMs(slot: number): number { return this.inner.relayAgeMs?.(slot) ?? 0; }
+  bothDirect(slot: number): boolean { return this.inner.bothDirect?.(slot) ?? false; }
+  sendBump(bump: Readonly<BumpMessage>): void { this.inner.sendBump?.(bump); }
 }
 
 /** Lane (0..lanes-1, our side) whose centre is nearest to world (x, z). */
@@ -368,6 +371,10 @@ export class Bot {
     const host: RunHost & { restoreCar(rec: CarStateRecord): void } = {
       snapshot: sim.snapshot,
       startRun: (seed, slot, car, sky) => this.startRun(seed, slot, car, sky),
+      setBumps: (on) => {
+        sim.setBumps(on);
+        return sim.bumps;
+      },
       setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
       syncRunTime: (seconds) => this.syncRunTime(seconds),
       setPaused: (paused, pausedForSeconds) => sim.setPaused(paused, pausedForSeconds),
@@ -484,6 +491,29 @@ export class Bot {
       this.metrics.leaves.push({ runId: run.runId, lastZ: this.hasLastSent ? this.lastSent.pz : Number.NaN, runMs: this.session!.runMs() });
     }
     this.conn?.sendControl({ t: 'leaveCar' });
+  }
+
+  // ---------------------------------------------------------------------------------- bumping
+
+  /** Turn bumping on or off for the next run (only the room's leader's word counts). */
+  chooseBumping(on: boolean): void {
+    this.conn?.sendControl({ t: 'bumping', bumping: on });
+  }
+
+  /** Put our car `behind` metres behind `slot`'s and `faster` m/s faster. False: there is no such car to see right now. */
+  driveInto(slot: number, behind = 8, faster = 4): boolean {
+    const r = this.session?.remotes[slot];
+    if (!r || !r.visible || !this.driving) return false;
+    // (Along the road, at that car's height above it: uphill or downhill, eight metres back is higher or lower.)
+    const p = r.pose, { road } = this.sim, fx = 2 * (p.qx * p.qz + p.qw * p.qy), fz = 1 - 2 * (p.qx * p.qx + p.qy * p.qy);
+    const up = p.py - road.elevation(p.pz), at = road.pointAt(p.pz - behind, road.offsetAt(p.px, p.pz)), px = at.x, pz = at.z;
+    this.sim.restoreCar({ ...p, px, py: road.elevation(pz) + up, pz, vx: p.vx + fx * faster, vz: p.vz + fz * faster, wx: 0, wy: 0, wz: 0 });
+    return true;
+  }
+
+  /** How often our own page has felt `slot`'s car touch ours. */
+  touchesOf(slot: number): number {
+    return this.sim.bumps?.friends[slot]?.touches ?? 0;
   }
 
   // ---------------------------------------------------------------------------------- Phase 4
@@ -723,6 +753,9 @@ export class Bot {
         this.metrics.directCrashes.push({ runId: this.room?.run?.runId ?? -1, car: crash.car, runMs: crash.runMs, localAt: this.opts.localNow() });
         this.guarded('onDirectCrash', () => ev.onDirectCrash?.(crash));
       },
+      onBump: (from, bump) => {
+        if (current()) this.guarded('onBump', () => ev.onBump?.(from, bump));
+      },
     };
     const inner = this.deps.createConnection({ ...co, hello: { ...co.hello, build: this.build }, events, WebSocketImpl: this.opts.WebSocketImpl, createPeer: this.opts.createPeer ?? null });
     const conn = new CountingConnection(
@@ -820,6 +853,7 @@ export class Bot {
         input = this.input;
       }
       sim.step(input);
+      session.afterStep();
       this.metrics.steps++;
       if (drive) {
         this.p4Step(session, now); // the bot's own records first, so the game's sends below are attributed to them

@@ -1,7 +1,7 @@
 // "I felt your car touch mine": what a page tells the friend whose car it bumped, once per touch, reliably (temp/research-netcode.md,
 // hard case 2). Both pages work out every bump on their own, so mostly the friend already felt it and does nothing with
 // this. But a graze can happen on one page only, because each sees the other car a few centimetres off: then the
-// friend's page gives its own car the push it missed (game/bumpCars.ts). Not part of the protocol yet: a trial.
+// friend's page gives its own car the push it missed (game/bumpCars.ts). It goes over the direct link only, never to the room.
 import { MAX_PLAYERS } from './protocol';
 
 export interface BumpMessage {

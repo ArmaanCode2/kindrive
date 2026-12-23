@@ -1,4 +1,4 @@
-// Friends' cars one can bump into (Phase 4, on trial and off: Simulation.setBumps). Every player's page moves its own car
+// Friends' cars one can bump into (Phase 4; the room's leader turns it on, Simulation.setBumps). Every player's page moves its own car
 // only, and nobody ever takes over somebody else's. So on our page a friend's car is a stand-in: a body with the car's real
 // weight and shape that touches our car and nothing else, kept where the friend's newest state says it is right now
 // (RemoteCarTracker.predict). Both pages work out a bump on their own, each for its own car, and the two agree as well as
@@ -145,6 +145,8 @@ export class StandIn {
   /** Where the body was after the last two steps, physics coordinates, for drawing (like the own car's). */
   readonly prev: Pose = newPose();
   readonly curr: Pose = newPose();
+  /** How often the body was put on the road: with another number it need not be where it was a step ago. */
+  shows = 0;
   /** Where the friend's newest state says it is at the end of this step (z without the floating origin). */
   readonly at = newPredictedCar();
   /** Touches, and the run time of the first and last step of the newest one, ms. */
@@ -391,6 +393,7 @@ export class BumpCars {
     }
     f.body.setEnabled(true);
     f.mode = 'following';
+    f.shows++;
     const p = this.p;
     p.x = at.px - at.vx * dt; p.y = at.py - at.vy * dt; p.z = at.pz - at.vz * dt;
     f.body.setTranslation(p, true);
