@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { gateZ, startZ } from '../../src/game/race';
+import { RaceRun, TOUCH_MS } from '../../src/game/raceRun';
+
+describe('through the gate', () => {
+  it('is told once, to the millisecond between two steps', () => {
+    const r = new RaceRun(), told: number[] = [];
+    // 60 m/s; at the gate at exactly 90,005 ms.
+    for (let ms = 89_900; ms < 90_200; ms += 1000 / 60) { const at = r.step(5, gateZ(5) + 0.06 * (ms - 90_005), ms); if (at === at) told.push(at); }
+    expect(told).toHaveLength(1); expect(told[0]).toBeCloseTo(90_005, 6);
+  });
+  it('counts on the first step when the page was reloaded beyond it, and never in a cruise or before the start', () => {
+    expect(new RaceRun().step(5, gateZ(5) + 3, 70_000)).toBe(70_000);
+    expect(new RaceRun().step(0, 9e5, 70_000)).toBeNaN();
+    expect(new RaceRun().step(5, gateZ(5) + 3, -100)).toBeNaN();
+    const r = new RaceRun(); r.step(5, 100, 1000); expect(r.step(5, gateZ(5) + 1, 1016)).toBe(1016); // put there, not driven
+    r.reset(); expect(r.step(5, gateZ(5) + 1, 99_000)).toBe(99_000);
+  });
+});
+
+describe('a touch in a strict race', () => {
+  it('counts a moment later, once', () => {
+    const r = new RaceRun();
+    expect(r.touchDue(1e6)).toBe(false);
+    r.touch(1000); r.touch(1500);
+    expect(r.touchDue(1000 + TOUCH_MS - 1)).toBe(false); expect(r.touchDue(1000 + TOUCH_MS)).toBe(true); expect(r.touchDue(9000)).toBe(false);
+    r.touch(9500); expect(r.touchDue(99_000)).toBe(false);
+    r.reset(); r.touch(100); expect(r.touchDue(100 + TOUCH_MS)).toBe(true);
+  });
+});
+
+describe('places', () => {
+  it('finishers by time, then the rest by how much of their own way they have, wherever they started', () => {
+    const r = new RaceRun(); r.begin();
+    r.add(0, startZ(0) + 2000, undefined, 5); r.add(7, startZ(7) + 2005, undefined, 5); r.add(3, gateZ(5) + 80, 95_000, 5); r.add(4, gateZ(5) + 10, 94_000, 5); r.add(1, Number.NaN, undefined, 5);
+    r.end();
+    expect(r.order.slice(0, r.count).map((p) => p.id)).toEqual([4, 3, 0, 7, 1]); // 7 is 5 m further from its start, but had 24 m more to go
+    expect(r.placeOf(7)).toBe(4); expect(r.placeOf(5)).toBe(0); expect(r.order[0].left).toBe(0); expect(r.order[2].left).toBeCloseTo(3000, 6);
+  });
+  it('keeps the last place seen of a car that is not drawn for a moment', () => {
+    const r = new RaceRun(); r.begin(); r.add(0, startZ(0) + 1000, undefined, 5); r.end(); r.begin(); r.add(0, Number.NaN, undefined, 5); r.end();
+    expect(r.order[0].share).toBeCloseTo(0.2, 9);
+  });
+});

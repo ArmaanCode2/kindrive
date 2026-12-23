@@ -48,6 +48,7 @@ import {
 } from '../ui/lobbyState';
 import { acceptSample, fillCarState, SendSchedule } from './carState';
 import { ejectSeed } from './eject';
+import { CRUISE, sameRace, type RaceChoice } from './race';
 import { smoothAngle, type HeadAngles } from './look';
 import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, WRECK_EVENTS, type CrashEventRecord } from './runEvents';
 import type { SimSnapshot } from './snapshot';
@@ -61,7 +62,7 @@ export interface RunHost {
    * sim.restartRun plus the renderer's resets (chunks, stepper, cameras). Car, weather and time of day are what the room
    * wrote into the run, not what is chosen here now: a reload in the middle of a run brings the same ones back.
    */
-  startRun(seed: number, slot: number, car: CarId, sky: SkyChoice): void;
+  startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, race: RaceChoice): void;
   setClockFrozen(frozen: boolean): void;
   syncRunTime(seconds: number): void;
   /** On resume, `pausedForSeconds` is how long the pause lasted in real time (see Simulation.setPaused). */
@@ -292,6 +293,14 @@ export class MultiplayerSession {
   /** The leader's pick until the room has it. */
   private wantedSky: SkyChoice | null = null;
   private skyAskedAt = Number.NEGATIVE_INFINITY;
+  private wantedRace: RaceChoice | null = null;
+  private raceAskedAt = Number.NEGATIVE_INFINITY;
+  /** Our time at the gate, told again until the room has it. */
+  private pendingFinish: { runId: number; runMs: number } | null = null;
+  private finishSentAt = Number.NEGATIVE_INFINITY;
+  /** The run we touched the traffic in (strict), told again until the room has us out. */
+  private touchedRunId = -1;
+  private touchSentAt = Number.NEGATIVE_INFINITY;
   /** "Drive next run" went out during this run: said again after a reconnect (the room may have missed it). */
   private driveNextSent = false;
   /** Per slot: run time of that car's crash this run (NaN: none). Viewers draw the car until then. */
@@ -372,6 +381,17 @@ export class MultiplayerSession {
   /** Weather and time of day of the run on this client's timeline; in the lobby, of the next one. */
   get timelineSky(): Readonly<SkyChoice> {
     return this.timelineRun()?.sky ?? this.state.room?.sky ?? RANDOM_SKY;
+  }
+
+  /** Race or cruise of the run on this client's timeline; in the lobby, of the next one. */
+  get timelineRace(): Readonly<RaceChoice> {
+    return this.timelineRun()?.race ?? this.state.room?.race ?? CRUISE;
+  }
+
+  /** A race with somebody through the gate: ms until it ends at the latest; NaN otherwise. */
+  raceEndsInMs(): number {
+    const ends = this.state.room?.phase === 'running' ? this.state.room.raceEnds : undefined, conn = this.conn;
+    return ends === undefined || !conn || !conn.clock.synced ? Number.NaN : Math.max(0, ends - conn.clock.now());
   }
 
   /** The car player `slot` drives in the run on this client's timeline; in the lobby, the one they chose. */
@@ -612,6 +632,75 @@ export class MultiplayerSession {
     this.conn.sendControl({ t: 'sky', sky: want });
   }
 
+  /** The leader chooses race or cruise from the next run on. */
+  chooseRace(race: Readonly<RaceChoice>): void {
+    if (!findPlayer(this.state.room, this.state.you)?.leader) return;
+    this.wantedRace = { ...race };
+    this.raceAskedAt = Number.NEGATIVE_INFINITY;
+    this.syncRace();
+  }
+
+  /** Race or cruise for the next run: the room's, or our own pick on its way there. */
+  get race(): Readonly<RaceChoice> {
+    return this.wantedRace ?? this.state.room?.race ?? CRUISE;
+  }
+
+  /** As syncSky. */
+  private syncRace(): void {
+    const want = this.wantedRace, room = this.state.room;
+    if (!want || !room) return;
+    if (this.state.failure || !findPlayer(room, this.state.you)?.leader) { this.wantedRace = null; return; }
+    const now = this.localNow();
+    if (now - this.raceAskedAt < CAR_ASK_MS) return;
+    if (Number.isFinite(this.raceAskedAt) && sameRace(room.race, want)) { this.wantedRace = null; return; }
+    if (!this.conn || this.conn.state !== 'open') return;
+    this.raceAskedAt = now;
+    this.conn.sendControl({ t: 'race', race: want });
+  }
+
+  /** Our car went through the gate at run time `runMs`. The room is told until it has our time (or the run is over). */
+  reportFinish(runMs: number): void {
+    const run = this.state.room?.phase === 'running' ? this.state.room.run : null;
+    if (!run || run.race.km === 0 || !this.driving || !Number.isFinite(runMs) || this.pendingFinish?.runId === run.runId) return;
+    this.pendingFinish = { runId: run.runId, runMs: Math.max(0, Math.round(runMs)) };
+    this.finishSentAt = Number.NEGATIVE_INFINITY;
+    this.syncFinish(this.localNow());
+  }
+
+  /** Strict race: our car touched the traffic, and that was no crash. */
+  reportTouch(): void {
+    const run = this.state.room?.phase === 'running' ? this.state.room.run : null;
+    if (!run || !run.race.strict || !this.driving) return;
+    this.touchedRunId = run.runId;
+    this.touchSentAt = Number.NEGATIVE_INFINITY;
+    this.syncTouch(this.localNow());
+  }
+
+  private syncFinish(now: number): void {
+    const f = this.pendingFinish, conn = this.conn, room = this.state.room;
+    if (!f || !conn || conn.state !== 'open' || !room || now - this.finishSentAt < CRASH_RESEND_MS) return;
+    const me = findPlayer(room, this.state.you);
+    if (room.run?.runId !== f.runId || !hasCar(me) || me?.finish !== undefined) return; // (kept: it says that this run is done)
+    this.sendOwnState(); // the room checks the finish against our newest position
+    conn.sendControl({ t: 'finish', runMs: f.runMs });
+    this.finishSentAt = now;
+  }
+
+  private syncTouch(now: number): void {
+    const conn = this.conn, room = this.state.room;
+    if (this.touchedRunId < 0 || !conn || conn.state !== 'open' || !room || now - this.touchSentAt < CRASH_RESEND_MS) return;
+    const me = findPlayer(room, this.state.you);
+    if (room.run?.runId !== this.touchedRunId || !hasCar(me) || me?.finish !== undefined) { this.touchedRunId = -1; return; }
+    this.sendOwnState();
+    conn.sendControl({ t: 'touch' });
+    this.touchSentAt = now;
+  }
+
+  private sendOwnState(): void {
+    fillCarState(this.opts.host.snapshot, this.state.you, this.record);
+    this.conn?.sendCarState(this.record);
+  }
+
   /** Tell the room our car if it has another one: after joining, a change, or a message lost with the connection. */
   private syncCar(): void {
     const me = findPlayer(this.state.room, this.state.you);
@@ -781,7 +870,7 @@ export class MultiplayerSession {
     const run = runToStart(this.state, this.appliedRunId);
     // Not a run our car already crashed in (a reload before the room heard of it): no car back.
     if (run && canStart && conn && conn.clock.synced && run.runId !== this.crashedRunId) {
-      host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky);
+      host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky, run.race);
       this.appliedRunId = run.runId;
       this.schedule.reset();
       this.simPaused = false; // restartRun cleared the simulation's pause
@@ -812,6 +901,9 @@ export class MultiplayerSession {
     if (this.pendingCrash && now - this.crashSentAt >= CRASH_RESEND_MS) this.resendCrash();
     this.syncCar();
     this.syncSky();
+    this.syncRace();
+    this.syncFinish(now);
+    this.syncTouch(now);
     if (conn && this.driving) {
       const host = this.opts.host;
       const runMs = this.runMs();
@@ -917,6 +1009,7 @@ export class MultiplayerSession {
     }
     this.syncPause(false);
     this.syncCar();
+    this.syncRace();
     this.syncSky();
     this.onChange(next);
   }

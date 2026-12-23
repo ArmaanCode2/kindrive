@@ -3,9 +3,25 @@
 // frame but touches the DOM only when its text changes; the roster renders on room changes only.
 // P3: a line saying whose car you ride in or whom you watch, and, while spectating, the drivers' names
 // are buttons that switch the camera to them.
+import { ordinal } from '../game/race';
+import type { Placed } from '../game/raceRun';
+import type { SpeedUnits } from '../game/settings';
 import { slotCss } from '../render/playerColors';
 import { el } from './dom';
 import { hasCar, isRunScreen, playerTag, restartText, type LobbyView } from './lobbyState';
+import { formatDistance, formatRaceTime, formatRunTime } from './results';
+
+/** A race as it stands (raceRun.ts). `me`: whose place is shown, ours or that of the car we ride in or watch. */
+export interface RaceShown {
+  order: readonly Placed[];
+  count: number;
+  me: number;
+  /** The race's length, m, its time so far, ms, and how long it still goes on at the latest, ms (NaN: nobody is through the gate). */
+  length: number;
+  timeMs: number;
+  endsInMs: number;
+}
+const RACE_EVERY_MS = 200;
 
 export class RunHud {
   /** A spectator clicked a driver's name. */
@@ -16,6 +32,16 @@ export class RunHud {
   private readonly viewerEl: HTMLDivElement;
   private readonly rosterEl: HTMLUListElement;
   private readonly restartEl: HTMLDivElement;
+  private readonly raceEl: HTMLDivElement;
+  private readonly placeEl: HTMLElement;
+  private readonly ofEl: HTMLSpanElement;
+  private readonly leftEl: HTMLSpanElement;
+  private readonly timeEl: HTMLSpanElement;
+  private readonly noteEl: HTMLDivElement;
+  private raceNext = 0;
+  /** The rows of the roster by player, for places and gaps. */
+  private readonly rows = new Map<number, { li: HTMLLIElement; place: HTMLSpanElement; gap: HTMLSpanElement }>();
+  private readonly texts = new Map<HTMLElement, string>();
   private countdown = '';
   private viewer = '';
 
@@ -31,7 +57,17 @@ export class RunHud {
     this.rosterEl = el('ul', 'run-roster');
     this.restartEl = el('div', 'run-restart');
     this.panelEl.append(this.bannerEl, this.viewerEl, this.rosterEl, this.restartEl);
-    root.append(this.countdownEl, this.panelEl);
+    this.raceEl = el('div', 'run-race');
+    this.raceEl.hidden = true;
+    this.placeEl = el('b', 'race-place');
+    this.ofEl = el('span', 'race-of');
+    this.leftEl = el('span', 'race-left');
+    this.timeEl = el('span', 'race-time');
+    this.noteEl = el('div', 'race-note');
+    const line = el('div', 'race-line');
+    line.append(this.placeEl, this.ofEl, this.leftEl, this.timeEl);
+    this.raceEl.append(line, this.noteEl);
+    root.append(this.countdownEl, this.raceEl, this.panelEl);
   }
 
   /** "3", "2", "1", "Go!" or "" (hidden). */
@@ -40,6 +76,46 @@ export class RunHud {
     this.countdown = label;
     this.countdownEl.textContent = label;
     this.countdownEl.hidden = label === '';
+  }
+
+  /** The race five times a second: place, way left and time at the top, places and gaps in the list. Null: no race. */
+  race(r: RaceShown | null, units: SpeedUnits, now: number): void {
+    if (!r || this.panelEl.hidden) {
+      if (!this.raceEl.hidden) { this.raceEl.hidden = true; this.raceNext = 0; for (const row of this.rows.values()) this.text(row.place, ''), this.text(row.gap, ''); }
+      return;
+    }
+    if (now < this.raceNext) return;
+    this.raceNext = now + RACE_EVERY_MS;
+    let mine: Placed | null = null, place = 0;
+    for (let i = 0; i < r.count; i++) if (r.order[i].id === r.me) { mine = r.order[i]; place = i + 1; }
+    const shown = mine !== null && r.timeMs >= 0 && this.countdown === '';
+    if (this.raceEl.hidden === shown) this.raceEl.hidden = !shown;
+    if (mine) {
+      this.text(this.placeEl, ordinal(place));
+      this.text(this.ofEl, `of ${r.count}`);
+      this.text(this.leftEl, mine.ms === null ? `${formatDistance(mine.left, units)} to go` : 'finished');
+      this.text(this.timeEl, mine.ms === null ? formatRunTime(r.timeMs) : formatRaceTime(mine.ms));
+    }
+    const ends = Number.isFinite(r.endsInMs) ? `The race ends in ${Math.ceil(r.endsInMs / 1000)} s` : '';
+    this.text(this.noteEl, ends);
+    if (this.noteEl.hidden !== (ends === '')) this.noteEl.hidden = ends === '';
+    // The list in the order of places; whoever is out stays below.
+    for (let i = 0, before: Element | null = null; i < r.count; i++) {
+      const p = r.order[i], row = this.rows.get(p.id);
+      if (!row) continue;
+      if (this.rosterEl.children[i] !== row.li && !row.li.contains(document.activeElement)) this.rosterEl.insertBefore(row.li, before ? before.nextElementSibling : this.rosterEl.firstElementChild);
+      before = row.li;
+      this.text(row.place, String(i + 1));
+      const apart = mine ? (p.share - mine.share) * r.length : 0;
+      this.text(row.gap, p.ms !== null ? formatRaceTime(p.ms) : p.id === r.me || !mine || mine.ms !== null ? '' : `${apart >= 0 ? '+' : '-'}${Math.round(Math.abs(apart))} m`);
+    }
+  }
+
+  /** Only what changed touches the page. */
+  private text(at: HTMLElement, text: string): void {
+    if (this.texts.get(at) === text) return;
+    this.texts.set(at, text);
+    at.textContent = text;
   }
 
   /** "Riding with Ann · Front seat" / "Watching Ben", or "" (hidden). */
@@ -66,6 +142,9 @@ export class RunHud {
     const active = document.activeElement;
     const focusedId = active instanceof HTMLElement && this.rosterEl.contains(active) ? active.dataset.id : undefined;
     const rows: HTMLLIElement[] = [];
+    this.rows.clear();
+    this.texts.clear();
+    this.raceNext = 0;
     for (const p of view.players) {
       const li = el('li', p.connected ? 'run-player' : 'run-player offline');
       const swatch = el('span', 'swatch');
@@ -89,7 +168,9 @@ export class RunHud {
       }
       const tag = el('span', 'tag');
       tag.textContent = playerTag(p, 'hud') || (p.hazards && hasCar(p) ? 'hazards' : '');
-      li.append(swatch, name, tag);
+      const place = el('span', 'place'), gap = el('span', 'gap');
+      li.append(place, swatch, name, tag, gap);
+      this.rows.set(p.id, { li, place, gap });
       rows.push(li);
     }
     this.rosterEl.replaceChildren(...rows);

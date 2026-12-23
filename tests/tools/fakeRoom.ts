@@ -13,7 +13,9 @@
 //   crash event with ejectSeed and the occupants in seat order), `claim` (first claim per id per run
 //   wins, MAX_CLAIMS_PER_RUN, 5 a second per socket), and `results` in the snapshot when a run ends
 //   (cleared at the next start). `p3Only`: the server before Phase 4 workstream A, which answers crash
-//   and claim with error BAD_MESSAGE (parseClientMessage's default) and sends no results;
+//   and claim with error BAD_MESSAGE (parseClientMessage's default) and sends no results.
+//   Race mode: `race` (the leader's), `finish` at the gate, `touch` in a strict race, and the end of the race
+//   (part of the Phase 4 rules, because it is made of results);
 // - FakeConnection: RoomConnection over the hub, with optional delay, jitter and stalls per direction
 //   (kept in order, like TCP), delivering every car state (and head frame) in ONE reused record
 //   (catches bots that keep it);
@@ -32,6 +34,9 @@ import {
 } from '../../src/net/index';
 import { ejectSeed } from '../../src/game/eject';
 import {
+  compareStandings, CRUISE, gateZ, officialMs, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, type RaceChoice,
+} from '../../src/game/race';
+import {
   BUILD_ID, DRIVER_GRACE_MS, MAX_CLAIMS_PER_RUN, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS,
   PROTOCOL_VERSION, RUN_START_Z, SEAT_HOLD_MS, START_DELAY_MS, isBodyState, isCrashReport, pickBodyState, pickCrashReport, spawnSlot,
   type ClientMessage, type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type RoomPhase, type RoomSnapshot,
@@ -47,6 +52,8 @@ export const HORN_SPACING_MS = 300;
 export const CLAIMS_PER_SECOND = 5;
 /** A crash's run time may be this far ahead of the room's run clock (clock error), ms. */
 export const CRASH_AHEAD_MS = 2000;
+/** A finish counts from a car whose last position is this close to the gate, m. */
+export const GATE_SLACK_M = 8;
 
 /** A WebSocketImpl stand-in that only carries fault options; FakeConnection reads them. */
 export function fakeFaultSocket(faults: FaultOptions): typeof WebSocket {
@@ -76,8 +83,8 @@ interface FakePlayer extends PlayerInfo {
   claimWindow: number;
 }
 
-/** A driver of the current run: when and how they went out (outAt NaN: still in), for the results. */
-interface Drove { outAt: number; outcome: RunOutcome }
+/** A driver of the current run: when and how they went out or through the gate (outAt NaN: neither yet), for the results. */
+interface Drove { outAt: number; outcome: RunOutcome; raceMs?: number }
 
 /** Has a car in the current run. */
 const inCar = (p: PlayerInfo) => p.status === 'driving' || p.status === 'paused';
@@ -96,6 +103,10 @@ export class FakeHub {
   p3Only = false;
   /** Weather and time of day of the next run (protocol 6). */
   sky: SkyChoice = { ...RANDOM_SKY };
+  /** Race or cruise of the next run, what the run in `results` was, and when the race ends (null: nobody at the gate yet). */
+  race: RaceChoice = { ...CRUISE };
+  raced: RaceChoice | null = null;
+  raceEnds: number | null = null;
   /** Results of the run that ended last (null: none, or a run is under way). */
   results: RunResult[] | null = null;
   /** Every crash and claim event broadcast. */
@@ -153,11 +164,15 @@ export class FakeHub {
       players: this.players.map((p) => ({
         id: p.id, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart, status: p.status,
         leader: p.leader, away: p.away, role: p.role, seat: p.seat ? { ...p.seat } : null, hazards: p.hazards, car: p.car,
+        ...(p.finish === undefined ? {} : { finish: p.finish }),
       })),
       run: this.run ? { ...this.run } : null,
       build: this.build,
       sky: { ...this.sky },
+      race: { ...this.race },
+      ...(this.raceEnds === null ? {} : { raceEnds: this.raceEnds }),
       ...(this.p4 ? { results: this.results ? this.results.map((r) => ({ ...r })) : null } : {}),
+      ...(this.p4 && this.results && this.raced ? { raced: { ...this.raced } } : {}),
     };
   }
 
@@ -182,10 +197,12 @@ export class FakeHub {
    * their standing role; drivers drive, passengers of a driver ride, everyone else spectates.
    */
   startRun(): void {
-    this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS, sky: { ...this.sky }, cars: Array.from({ length: MAX_PLAYERS }, (_, i) => this.player(i)?.car ?? null) };
+    this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS, sky: { ...this.sky }, cars: Array.from({ length: MAX_PLAYERS }, (_, i) => this.player(i)?.car ?? null), race: { ...this.race } };
     this.phase = 'running';
     this.lastCar.fill(null);
     this.results = null;
+    this.raced = null;
+    this.raceEnds = null;
     this.drove.clear();
     this.claimed.clear();
     this.lastZ.fill(Number.NaN);
@@ -195,6 +212,7 @@ export class FakeHub {
     }
     for (const p of this.players) {
       p.restart = false;
+      p.finish = undefined;
       if (p.role === 'driver') {
         p.status = !p.connected ? 'out' : p.hidden ? 'paused' : 'driving';
         if (p.hidden) p.lostAt = this.time;
@@ -277,6 +295,17 @@ export class FakeHub {
       case 'sky':
         if (p.leader) { this.sky = { ...msg.sky }; this.broadcast(); }
         return;
+      case 'race':
+        if (p.leader) { this.race = { ...msg.race }; this.broadcast(); }
+        return;
+      case 'finish':
+        if (!this.finish(p, msg.runMs)) return;
+        break;
+      case 'touch':
+        if (!this.p4 || this.phase !== 'running' || !this.run?.race.strict || this.time < this.run.t0 || !inCar(p) || p.finish !== undefined) return;
+        p.status = 'out';
+        this.wentOut(p, 'touched');
+        break;
       case 'car':
         p.car = msg.car;
         this.broadcast();
@@ -315,7 +344,27 @@ export class FakeHub {
         return;
     }
     if (this.runOver()) return this.toLobby();
+    this.rollOut();
     this.broadcast();
+  }
+
+  /** Race: through the gate, once per run, from a car that is there; the result stands, the car drives on. False: ignored. */
+  private finish(p: FakePlayer, reported: number): boolean {
+    const run = this.run, d = this.drove.get(p.id);
+    if (!this.p4 || this.phase !== 'running' || !run || run.race.km === 0 || this.time < run.t0 || !Number.isFinite(reported)) return false;
+    if (!inCar(p) || !d || !Number.isNaN(d.outAt) || !(this.lastZ[p.id] >= gateZ(run.race.km) - GATE_SLACK_M)) return false;
+    const runMs = Math.round(Math.min(Math.max(reported, 0), this.time - run.t0 + CRASH_AHEAD_MS));
+    p.finish = Math.round(officialMs(runMs, p.id, run.race.km));
+    Object.assign(d, { outAt: run.t0 + runMs, outcome: 'finished', raceMs: p.finish } satisfies Drove);
+    this.raceEnds ??= this.time + RACE_LAST_CALL_MS;
+    return true;
+  }
+
+  /** Race: once every car on the road is through the gate, it ends a little later. */
+  private rollOut(): void {
+    const cars = this.players.filter(inCar);
+    if (cars.length === 0 || cars.some((p) => p.finish === undefined)) return;
+    this.raceEnds = Math.min(this.raceEnds ?? Infinity, this.time + RACE_ROLL_OUT_MS);
   }
 
   /**
@@ -341,6 +390,7 @@ export class FakeHub {
     this.crashEvents.push(event);
     this.toAll(event);
     if (this.runOver()) return this.toLobby();
+    this.rollOut();
     this.broadcast();
   }
 
@@ -374,17 +424,26 @@ export class FakeHub {
     if (this.p4 && run) {
       const results: RunResult[] = [];
       for (const [id, d] of [...this.drove].sort((a, b) => a[0] - b[0])) {
-        const z = this.lastZ[id];
+        const z = this.lastZ[id], km = run.race.km;
         results.push({
           id, nickname: this.player(id)?.nickname ?? '?',
-          distance: Number.isFinite(z) ? Math.max(0, z - (RUN_START_Z + spawnSlot(id).zOffset)) : 0,
+          distance: d.raceMs !== undefined ? km * 1000 : !Number.isFinite(z) ? 0
+            : km > 0 ? Math.min(km * 1000 - 1, raceShare(z, id, km) * km * 1000) : Math.max(0, z - (RUN_START_Z + spawnSlot(id).zOffset)),
           timeMs: Number.isFinite(d.outAt) ? d.outAt - run.t0 : this.time - run.t0, outcome: d.outcome,
+          ...(d.raceMs === undefined ? {} : { raceMs: d.raceMs }),
         });
       }
+      // (A cruise stays in the order of the slots.)
+      if (run.race.km > 0) {
+        const standing = (r: RunResult) => ({ id: r.id, ms: r.raceMs ?? null, share: r.distance });
+        results.sort((a, b) => compareStandings(standing(a), standing(b)));
+      }
       this.results = results;
+      this.raced = { ...run.race };
     }
     this.phase = 'lobby';
     this.run = null;
+    this.raceEnds = null;
     this.lastCar.fill(null);
     for (const p of this.players) {
       p.role = p.standingRole;
@@ -392,6 +451,7 @@ export class FakeHub {
       p.status = 'lobby';
       p.ready = false;
       p.restart = false;
+      p.finish = undefined;
     }
     this.broadcast();
   }
@@ -519,8 +579,19 @@ export class FakeHub {
         changed = true;
       }
     }
+    // The end of the race: whoever is still on the road goes out, late unless they are through the gate.
+    if (this.raceEnds !== null && this.time >= this.raceEnds) {
+      for (const p of this.players.filter(inCar)) {
+        p.status = 'out';
+        this.wentOut(p, 'late');
+      }
+      changed = true;
+    }
     if (changed && this.runOver()) return this.toLobby();
-    if (changed) this.broadcast();
+    if (changed) {
+      this.rollOut();
+      this.broadcast();
+    }
   }
 }
 
