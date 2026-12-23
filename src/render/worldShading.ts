@@ -256,6 +256,7 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	vec2 rim = min( c.xy, 1.0 - c.xy );
 	float shown = strength * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 	if ( shown <= 0.0 || c.z > 1.0 ) return 1.0;
+	if ( vKdWorld.y < kdRoadY - 14.0 ) return 1.0; // (the deck of a high bridge is not in the map: cars on it would throw their shadows into the valley)
 	c.z += bias - 0.02 * up;
 	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, found = 0.0, height = 0.0;
 	vec2 at;
