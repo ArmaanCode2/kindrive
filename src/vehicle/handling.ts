@@ -28,7 +28,7 @@ const LOCK_GRIP = 12.5;
  * weight: the front wheels turn less (`slip`, rad, slow and fast), and the turning the driver asks for builds up over
  * `build` seconds and dies over `fade`, instead of being there at a tap. `help`: how hard missing turning is helped along.
  */
-export const FEEL = { slip: [0.098, 0.098], build: [0, 0], fade: [0, 0], help: [7, 7], from: 16, to: 50 };
+export const FEEL = { slip: [0.098, 0.08], build: [0.02, 0.19], fade: [0.015, 0.06], help: [7, 5], from: 16, to: 50 };
 
 /** 0 in town, 1 on a fast road. */
 export function fastness(speed: number): number {

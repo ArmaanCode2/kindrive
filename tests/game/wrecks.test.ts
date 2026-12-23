@@ -184,7 +184,7 @@ describe('claimed traffic wrecks', () => {
     w.correctTraffic(77, state({ pz: 312, vz: 3 }), 6000, 6200, 1000, coast); // drawn at 311 now, really at 312.6
     w.trafficPose(0, 6200, 1000, coast, out); expect(out.pz).toBeCloseTo(311, 6);
     w.trafficPose(0, 6200 + WRECK_CORRECT_MS / 2, 1000 + WRECK_CORRECT_MS / 2, coast, out); expect(out.pz).toBeGreaterThan(311.8); expect(out.pz).toBeLessThan(313);
-    w.trafficPose(0, 6200 + WRECK_CORRECT_MS, 1000 + WRECK_CORRECT_MS, coast, out); expect(out.pz).toBeCloseTo(312 + 3 * 0.5, 6);
+    w.trafficPose(0, 6200 + WRECK_CORRECT_MS, 1000 + WRECK_CORRECT_MS, coast, out); expect(out.pz).toBeCloseTo(312 + 3 * (0.2 + WRECK_CORRECT_MS / 1000), 6);
     w.correctTraffic(77, state({ pz: 200, vz: 9 }), 5000, 7000, 2000, coast); // an older one that came late
     w.trafficPose(0, 7000, 2000, coast, out); expect(out.pz).toBeCloseTo(315, 6);
     const asleep = state({ pz: 316, qx: Math.SQRT1_2, qy: 0, qz: 0, qw: Math.SQRT1_2, vz: 0 });

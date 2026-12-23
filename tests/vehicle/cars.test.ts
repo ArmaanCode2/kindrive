@@ -150,12 +150,12 @@ it('a car stored by name: only the ones there are', () => {
 
 describe('the nose follows the key', () => {
   it.each(CAR_IDS)('%s: at once, without swinging far past the bend it settles into, and straight again as soon as the key is up', (id) => {
-    for (const kmh of [60, 100, 150]) {
+    for (const kmh of id === 'hatchback' ? [60, 100, 150] : [60, 100, 150, 200]) {
       const t = new Track(id).at(kmh), yaw: number[] = [];
       t.keys({ throttle: 0.6, steer: 1 }, 1.2, () => { yaw.push(t.car.body.angvel().y); });
       const steady = yaw.slice(50, 70).reduce((a, b) => a + b) / 20;
-      expect(yaw.findIndex((y) => y > 0.5 * steady) / 60, `${kmh}: half of it`).toBeLessThan(0.1);
-      expect(Math.max(...yaw) / steady, `${kmh}: too far`).toBeLessThan(1.3); // (it was 1.6 before the owner said the steering feels wrong)
+      expect(yaw.findIndex((y) => y > 0.5 * steady) / 60, `${kmh}: half of it`).toBeLessThan(0.12);
+      expect(Math.max(...yaw) / steady, `${kmh}: too far`).toBeLessThan(kmh < 150 ? 1.3 : 1.2); // (it was 1.6, then 1.34 at 200 km/h: the car twitched)
       t.keys({ throttle: 0.6 }, 0.25);
       expect(Math.abs(t.car.body.angvel().y), `${kmh}: straight again`).toBeLessThan(0.12 * steady);
       t.done();

@@ -17,6 +17,7 @@ const idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
 const errors: number[] = [], before: number[] = [], told: number[] = [], notes: number[] = [];
+const bySecond: number[][] = [[], [], [], [], [], []], turned: { off: number; dv: number }[] = [];
 
 /** Crashes on one road: how far the drawn wreck is from the real one after six seconds, into `errors`; from the impact alone, into `before`. */
 function crashOn(road: number, crashes: number): void {
@@ -40,6 +41,7 @@ function crashOn(road: number, crashes: number): void {
     const model: WreckModel = (from, t, rest, to, kind) => ghostWreckPose(from, t, (z) => sim.road.elevation(z), to, rest, (z) => sim.road.lateral(z), kind);
     others.startPlayer(0, report, t0, t0, null, report.after); follow.follow(-1, -1, t0, crashWreckStart(report, start, report.after));
     let sent = 0;
+    const past: { x: number; z: number }[] = [];
     for (let i = 1; i <= 60 * 6; i++) {
       sim.step(idle);
       const now = sim.snapshot.runTime * 1000;
@@ -47,7 +49,10 @@ function crashOn(road: number, crashes: number): void {
       while (wait.length > 0 && wait[0].at <= now) { const w = wait.shift()!; others.correctPlayer(0, w.state, w.ms, now, now, model); }
       if (i % 6 !== 0) continue;
       others.playerPose(0, now, now, model, seen);
-      told.push(Math.hypot(seen.px - sim.snapshot.carCurr.x, seen.pz - sim.worldZ()));
+      const off = Math.hypot(seen.px - sim.snapshot.carCurr.x, seen.pz - sim.worldZ()), m = sim.car.body.linvel();
+      told.push(off); bySecond[Math.floor((i - 1) / 60)].push(off);
+      past.push({ x: m.x, z: m.z }); // how much its motion changed in the last 0.4 s: what the others can't know yet
+      const p = past[Math.max(0, past.length - 5)]; turned.push({ off, dv: Math.hypot(m.x - p.x, m.z - p.z) });
     }
     notes.push(sent);
     const real = { x: sim.snapshot.carCurr.x, z: sim.worldZ() };
@@ -78,6 +83,9 @@ describe('a crashed car on the other screens', () => {
   it('and with what its page tells the others it is drawn within a metre of it nearly all the time, for a few messages', () => {
     const sorted = [...told].sort((a, b) => a - b), p95 = sorted[Math.floor(sorted.length * 0.95)];
     console.log(`with notes: median ${median(told).toFixed(2)} m, 95 % ${p95.toFixed(2)} m, worst ${sorted.at(-1)!.toFixed(2)} m; ${median(notes)} messages for a crash, at most ${Math.max(...notes)}`);
+    const at = (a: number[], q: number) => [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(a.length * q))] ?? 0;
+    console.log(`with notes, by second (half, 90 %, 95 %, worst): ${bySecond.map((a) => [0.5, 0.9, 0.95, 1].map((q) => at(a, q).toFixed(2)).join('/')).join('  ')}`);
+    for (const [lo, hi] of [[0, 2], [2, 5], [5, 9], [9, 99]]) { const a = turned.filter((x) => x.dv >= lo && x.dv < hi).map((x) => x.off); console.log(`with notes, motion changed by ${lo}-${hi} m/s in 0.4 s: ${a.length} looks, half ${at(a, 0.5).toFixed(2)}, 95 % ${at(a, 0.95).toFixed(2)}, worst ${at(a, 1).toFixed(2)}`); }
     expect(median(told)).toBeLessThan(0.6);
     expect(p95).toBeLessThan(2);
     expect(Math.max(...notes)).toBeLessThanOrEqual(MAX_WRECK_NOTES);
