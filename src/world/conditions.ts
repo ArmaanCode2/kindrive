@@ -87,11 +87,11 @@ const FLASH_CHANCE = 0.55;
 
 /**
  * Last one out: from a clear sky to a storm, the same for everybody. Only the room picks it, when the leader left the weather
- * to chance. A stretch is as long as it takes to the first cut.
+ * to chance. With two or three drivers it is over in rain, with more in the storm.
  */
-const RISING: readonly Weather[] = ['clear', 'cloudy', 'rain', 'rain', 'storm'];
-const RISING_STRETCH = 60;
-const RISING_CHANGE = 30;
+const RISING: readonly Weather[] = ['clear', 'cloudy', 'rain', 'storm'];
+const RISING_STRETCH = 35;
+const RISING_CHANGE = 20;
 
 const smoothstep = (x: number) => { const t = x < 0 ? 0 : x > 1 ? 1 : x; return t * t * (3 - 2 * t); };
 

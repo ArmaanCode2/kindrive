@@ -84,8 +84,8 @@ A mode for 3 to 8 drivers (it works with 2). After a minute the car in last plac
 
 - What you see on the road counts: whoever is furthest back is last. The clock at the top says when the next cut comes, and how much room you have.
 - When you are last, the edges of the picture turn red and a sign tells you whom to pass.
-- A crash puts you out too. A car that stands still, or whose driver has left, falls to last place and goes at the next cut.
-- The traffic gets dense much sooner than in a cruise, and the weather goes from clear to a storm, unless the leader picked one.
+- A crash puts you out too. A car that stands still, or whose driver lost the connection, is soon in last place. Of the last two, whoever is not connected at the cut loses.
+- The traffic gets dense much sooner than in a cruise, and the weather gets worse the longer it lasts, from a clear sky to rain and then a storm, unless the leader picked one.
 - With two cars left there is a last half minute.
 
 In the lobby a short card explains the mode that is picked. The room counts who wins how often, in every mode, for as long as a player stays.
@@ -210,7 +210,7 @@ The scenario checks, among other things:
 - bots crash on purpose into the median barrier and into traffic, every bot gets the same crash and throws the same ragdolls the same way, crashed bots ride with others, and every bot gets the same results;
 - every pair of bots connects directly, and each crash reaches the others directly before the server tells of it and plays exactly once;
 - in a room of their own with bumping on, two bots drive into each other and both feel it (only with `LINKS`);
-- three bots play **Last one out**: at the cut the car goes that was really last, for every page the same one (`tools/modes.bots.ts`).
+- two and three bots play **Last one out** (eight with `PLAY=last8`): at each cut the car goes that was really last, and every page names the same ones (`tools/modes.bots.ts`).
 
 Start `npm run server:dev` first. Settings come from environment variables:
 

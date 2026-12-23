@@ -1,5 +1,5 @@
 // The modes with rules of their own, played by bots against a running room server (npm run bots runs this file beside
-// room.bots.ts). MODE=last plays only that one. LINKS as in room.bots.ts.
+// room.bots.ts). PLAY=last8 plays only that one (last2, last3, last8). LINKS as in room.bots.ts. Not eight unless asked: it takes long.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../src/physics/physics';
 import { runLastBots } from './lastbots';
@@ -7,15 +7,21 @@ import { botLinkFaults, weriftPeers } from './rtc';
 import { createRealEnv, resolveBuild, type ScenarioEnv } from './scenario';
 
 const BASE_URL = (process.env.KINDRIVE_URL ?? 'http://127.0.0.1:8787').replace(/\/+$/, '');
-const LINKS = (process.env.LINKS ?? '1') !== '0', ONLY = process.env.MODE ?? '';
+const LINKS = (process.env.LINKS ?? '1') !== '0', ONLY = process.env.PLAY ?? '';
 const write = (line: string) => process.stdout.write(`${line}\n`);
 
 beforeAll(async () => { await initPhysics(); });
 
-const MODES: Record<string, (env: ScenarioEnv, build?: string) => Promise<string[]>> = { last: runLastBots };
+const MODES: Record<string, (env: ScenarioEnv, build?: string) => Promise<string[]>> = {
+  last2: (env, build) => runLastBots(env, build, 2),
+  last3: (env, build) => runLastBots(env, build, 3),
+  last8: (env, build) => runLastBots(env, build, 8),
+};
+/** Played only when asked for. */
+const LONG = new Set(['last8']);
 
 describe('bots play the modes', () => {
-  for (const [name, play] of Object.entries(MODES)) it.runIf(ONLY === '' || ONLY === name)(name, async () => {
+  for (const [name, play] of Object.entries(MODES)) it.runIf(ONLY === '' ? !LONG.has(name) : ONLY === name)(name, async () => {
     const build = await resolveBuild(BASE_URL, process.env.KINDRIVE_BUILD, fetch, write);
     console.info = write;
     expect(await play(createRealEnv(BASE_URL, write, LINKS ? (i) => weriftPeers(botLinkFaults(i)) : null), build)).toEqual([]);

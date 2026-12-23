@@ -120,6 +120,8 @@ describe('Last one out', () => {
     d.h.advance(300);
     d.crash(0, FIRST_CUT_MS - 50);
     expect(status(d)).toEqual(['out', 'driving']);
+    d.h.advance(CUT_WAIT_MS);
+    d.tell(1);
     expect(d.cut).toMatchObject({ at: null, n: 0, won: 1 });
   });
 
@@ -131,6 +133,8 @@ describe('Last one out', () => {
     d.until(20_000);
     expect(d.cut!.at! - d.room.run!.t0).toBe(40_000);
     d.crash(2);
+    expect(d.cut).toMatchObject({ at: null, won: -1 }); // (the other one may have crashed just before)
+    d.until(20_000 + CUT_WAIT_MS + 200);
     expect(d.cut).toMatchObject({ at: null, won: 0 });
     d.crash(0); // the winner may crash as well: it has won
     expect(d.room.results!.map((r) => [r.id, r.outcome])).toEqual([[0, 'won'], [2, 'crashed'], [1, 'crashed']]);
@@ -163,6 +167,81 @@ describe('Last one out', () => {
     d.tell(0);
     d.h.advance(CUT_WAIT_MS); d.tell(0);
     expect(d.cut).toMatchObject({ out: 1, won: 0 });
+  });
+
+  it('two crash nearly together: whoever lasted longer has won, whichever news come first', () => {
+    const d = new Drive([40, 35]);
+    d.until(20_000);
+    d.crash(0, d.runMs - 200);
+    d.h.advance(100);
+    d.crash(1, d.runMs - 400); // it crashed earlier, and is heard of later
+    expect(d.room.phase).toBe('lobby');
+    expect(d.room.results!.map((r) => [r.id, r.outcome])).toEqual([[0, 'won'], [1, 'crashed']]);
+    expect(d.room.players[0].wins).toBe(1);
+  });
+
+  it('two from the start have the whole first minute, whoever joins, votes or loses the connection', () => {
+    const d = new Drive([40, 35]), at = d.cut!.at;
+    d.until(5000);
+    d.h.join('late');
+    d.h.send(d.socks[1], { t: 'restart', restart: true });
+    d.until(6000);
+    expect(d.cut!.at).toBe(at);
+  });
+
+  it('the last two have their half minute, also when the third crashes just before a cut', () => {
+    const d = new Drive([40, 35, 38]);
+    d.until(FIRST_CUT_MS - 5000);
+    d.crash(2);
+    expect(d.cut!.at! - d.h.t).toBe(30_000);
+  });
+
+  it('a rematch while the winner rolls out: the win counts', () => {
+    const d = new Drive([40, 30]);
+    d.until(FIRST_CUT_MS + 1000);
+    expect(d.cut!.won).toBe(0);
+    for (const s of d.socks) d.h.send(s, { t: 'restart', restart: true });
+    expect(d.room.phase).toBe('running');
+    expect(d.cut!.won).toBe(-1);
+    expect(d.room.players[0].wins).toBe(1);
+  });
+
+  it('a room that wakes up over a cut asks where the cars are before it takes one', () => {
+    const d = new Drive([40, 30, 35]);
+    d.until(FIRST_CUT_MS - 1000);
+    d.h.advance(900);
+    d.h.hibernate(d.socks);
+    d.h.advance(200);
+    d.tell(1); d.tell(2); d.tell(0);
+    expect(d.cut!.n).toBe(0);
+    d.until(FIRST_CUT_MS + 6000);
+    expect(d.cut).toMatchObject({ n: 1, out: 1 });
+  });
+
+  it('of the last two, whoever is not there loses', () => {
+    const d = new Drive([40, 30]);
+    d.until(FIRST_CUT_MS - 1000);
+    d.h.drop(d.socks[0]); // the leader
+    while (d.runMs < FIRST_CUT_MS + 1000) { d.h.advance(200); d.tell(1); }
+    expect(d.cut).toMatchObject({ out: 0, won: 1 });
+  });
+
+  it('a page that claims a great speed is not carried far by it', () => {
+    const d = new Drive([40, 38]);
+    d.until(FIRST_CUT_MS - 1400);
+    d.h.frameFrom(d.socks[1], frameAt(d.z(1), d.runMs, 300));
+    d.until(FIRST_CUT_MS + CUT_WAIT_MS + 200, [1]);
+    expect(d.cut).toMatchObject({ out: 1, won: 0 });
+  });
+
+  it('a place from the run before does not count', () => {
+    const d = new Drive([40, 38]);
+    d.until(FIRST_CUT_MS + 5000);
+    for (const s of d.socks) d.h.send(s, { t: 'restart', restart: true });
+    d.h.toT0();
+    d.h.frameFrom(d.socks[0], frameAt(80, FIRST_CUT_MS + 4900, 0));
+    d.until(FIRST_CUT_MS + 400);
+    expect(d.cut).toMatchObject({ n: 1, out: 1, won: 0 });
   });
 
   it('goes on after the room was away for a moment', () => {

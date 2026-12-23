@@ -84,12 +84,12 @@ describe('harder and harder', () => {
   it('the sky goes from clear to a storm, the same for every seed', () => {
     const at = (t: number, seed = 1) => ({ ...conditionsAt(seed, { weather: 'rising', time: 'day' }, t, newConditions()) });
     expect(at(0).rain).toBe(0);
-    expect(at(55).cloud).toBeLessThan(0.3);
-    expect(at(110).cloud).toBeGreaterThan(0.7);
-    expect(at(110).rain).toBe(0);
-    expect(at(160).rain).toBeCloseTo(0.5, 2);
-    expect(at(160).wet).toBeGreaterThan(0.6);
-    expect(at(300).storm).toBe(1);
+    expect(at(34).cloud).toBeLessThan(0.3);
+    expect(at(60).cloud).toBeGreaterThan(0.7);
+    expect(at(69).rain).toBe(0);
+    expect(at(91).rain).toBeCloseTo(0.5, 2); // two or three drivers: it is over about here
+    expect(at(100).wet).toBeGreaterThan(0.4);
+    expect(at(130).storm).toBe(1);
     for (const t of [30, 90, 200, 400]) expect(at(t, 99).rain).toBe(at(t).rain);
     let was = at(0);
     for (let t = 0.5; t < 330; t += 0.5) { const c = at(t); expect(Math.abs(c.cloud - was.cloud) + Math.abs(c.wet - was.wet) + Math.abs(c.rain - was.rain)).toBeLessThan(0.12); was = c; }

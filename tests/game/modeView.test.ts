@@ -77,6 +77,14 @@ describe('Last one out on the screen', () => {
     expect(s.said.slice(1)).toEqual(['Ben is out | One car is left', 'You win! | You are the last one left']);
   });
 
+  it('nor of the run of another room that has the same number', () => {
+    const s = stage(), v = view(s);
+    v.frame(room(0, [0, 900], { at: null, n: 3, out: 1, won: 0 }).session, own(1000), 1000);
+    v.frame(null, own(0), 1100);
+    v.frame(room(0, [0, 900, 800], { at: 1, n: 0, out: -1, won: -1 }).session, own(1000), 1200);
+    expect(s.said).toEqual([]);
+  });
+
   it('tells nothing old to whoever comes in the middle, and has nothing to say in other modes', () => {
     const s = stage(), r = room(0, [0, 900], { at: 1, n: 3, out: 5, won: -1 }), v = view(s);
     v.frame(r.session, own(1000), 1000);

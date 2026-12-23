@@ -57,6 +57,7 @@ export class ModeView {
     if (!session || !room || !run || room.phase !== 'running' || modeOf(run.race) !== 'last') {
       this.stage.alarm('');
       this.next = 0;
+      this.runId = -1; // (another room counts its runs from 1 again)
       return false;
     }
     if (now < this.next) return true;
