@@ -133,5 +133,5 @@ export function conditionsAt(seed: number, choice: Readonly<SkyChoice>, seconds:
 /** Tyre grip on the road as a share of the dry road's, at `speed`, m/s (100 km/h): the faster, the less water the tread gets out of its way. */
 export function wetGrip(c: Readonly<Conditions>, speed = 28): number {
   const t = Math.min(1, Math.max(0, (Math.abs(speed) - 14) / 36));
-  return 1 - c.wet * (0.09 + 0.2 * t * t * (3 - 2 * t)) - 0.06 * c.rain;
+  return 1 - c.wet * (0.12 + 0.17 * t * t * (3 - 2 * t)) - 0.06 * c.rain;
 }
