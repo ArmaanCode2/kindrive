@@ -76,7 +76,10 @@ export class StartMenu {
     this.statusEl.hidden = true;
 
     this.sky = sky;
-    this.panel.append(sign, nickLabel, cars, sky, this.homeRow, this.bestEl, this.joinRow, this.statusEl);
+    // A room link is often opened on a phone first: say at once what is missing there.
+    const note = el('p', 'lobby-banner', 'Driving needs a keyboard or a gamepad. Open this page on a computer.');
+    note.hidden = !(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+    this.panel.append(sign, note, nickLabel, cars, sky, this.homeRow, this.bestEl, this.joinRow, this.statusEl);
     root.append(this.panel);
 
     for (const input of [this.nicknameInput, this.codeInput]) {
