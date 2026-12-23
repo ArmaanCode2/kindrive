@@ -49,18 +49,19 @@ export interface Places {
 /**
  * The biggest place for a word `wide` times as long as it is high, no higher than `most`, inside a window of the map; nearest to
  * (u, v), and nowhere where the body turns away. `any`: not on paint alone, but not on glass either: then it gets a sheet of its
- * own (policeKit.ts). `gaps`: this share of the place may be something else, as where two panels meet.
+ * own (policeKit.ts). `gaps`: this share of the place may be something else, as where two panels meet. `swing`: at
+ * most so far beside u.
  */
-function fit(m: BodyMap, from: P2, to: P2, wide: number, most: number, u: number, v: number, any = false, gaps = 0.015): Word {
-  const sum = new Int32Array((m.nu + 1) * (m.nv + 1)), w = m.nu + 1;
-  for (let y = 0; y < m.nv; y++) for (let x = 0, row = 0; x < m.nu; x++) { const i = y * m.nu + x, k = m.what[i], steep = Math.abs(m.out[i + 1] - m.out[i]) > STEEP * m.step || Math.abs(m.out[i + m.nu] - m.out[i]) > STEEP * m.step; row += (k === PAINT || (any && k === OTHER)) && !steep ? 0 : 1; sum[(y + 1) * w + x + 1] = sum[y * w + x + 1] + row; }
+function fit(m: BodyMap, from: P2, to: P2, wide: number, most: number, u: number, v: number, any = false, gaps = 0.015, swing = 9): Word {
+  const sum = new Int32Array((m.nu + 1) * (m.nv + 1)), w = m.nu + 1, o = m.out, smooth = !any && swing < 1, bent = (i: number, d: number): boolean => Math.abs(o[i + d] + o[i - d] - 2 * o[i]) > KINK;
+  for (let y = 0; y < m.nv; y++) for (let x = 0, row = 0; x < m.nu; x++) { const i = y * m.nu + x, k = m.what[i], steep = Math.abs(m.out[i + 1] - m.out[i]) > STEEP * m.step || Math.abs(m.out[i + m.nu] - m.out[i]) > STEEP * m.step; row += (k === PAINT || (any && k === OTHER)) && !steep && !(smooth && (bent(i, 2) || bent(i, 2 * m.nu))) ? 0 : 1; sum[(y + 1) * w + x + 1] = sum[y * w + x + 1] + row; }
   const [x0, y0] = [Math.max(0, Math.ceil((from[0] - m.u0) / m.step)), Math.max(0, Math.ceil((from[1] - m.v0) / m.step))], [x1, y1] = [Math.min(m.nu, Math.floor((to[0] - m.u0) / m.step)), Math.min(m.nv, Math.floor((to[1] - m.v0) / m.step))];
   for (let high = most; high > 0.07; high -= 0.01) {
     const a = Math.round((high * wide) / m.step), b = Math.round(high / m.step); let best = Number.POSITIVE_INFINITY, at: P2 | null = null;
     for (let y = y0; y + b <= y1; y++) for (let x = x0; x + a <= x1; x++) {
       if (sum[(y + b) * w + x + a] - sum[y * w + x + a] - sum[(y + b) * w + x] + sum[y * w + x] > a * b * gaps) continue;
       const mu = m.u0 + (x + a / 2) * m.step, mv = m.v0 + (y + b / 2) * m.step, off = Math.hypot(mu - u, mv - v);
-      if (off < best) { best = off; at = [mu, mv]; }
+      if (off < best && Math.abs(mu - u) <= swing) { best = off; at = [mu, mv]; }
     }
     if (at) return { side: m.side, u: at[0], v: at[1], high, sheet: any };
   }
@@ -81,14 +82,13 @@ export function placesOf(m: Maps): Places {
   const side = fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2, false, 0.04);
   // Ahead of the windscreen and behind the cabin, seen from above (across the car, and along it): in the middle, or not at all.
   const middle = (from: number, to: number, most: number): Word => {
-    const x = (wide * most) / 2 + 0.03, on = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.004);
+    const x = (wide * most) / 2 + 0.03, on = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.001, MIDDLE);
     if (on.high >= 0.7 * most) return on;
-    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03); return over.high > on.high * 1.2 ? over : on;
+    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03, MIDDLE); return over.high > on.high * 1.2 ? over : on;
   };
-  const bonnet = middle(1.1, 2.15, 0.25), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92);
-  if (Math.abs(back.u) > 0.03) back.high = 0;
+  const bonnet = middle(1.1, 2.15, 0.25), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92, false, 0.001, MIDDLE); // (not over the badge)
   deck.sheet = true; // (there can be a second deck under a wing: from above both would wear it)
-  return { rear, front, low, belt, side, bonnet, boot: back.high >= 0.1 ? back : deck };
+  return { rear, front, low, belt, side, bonnet, boot: back.high >= 0.13 ? back : deck };
 }
 
 /** The band in the player's colour, metres over the road; how far things lean back for each metre they rise. */
@@ -96,6 +96,10 @@ const BAND: P2 = [0.39, 0.5];
 const LEAN = 0.42;
 /** Steeper than this against the way one looks, a word would be seen from its edge. */
 const STEEP = 0.75;
+/** In the middle of the car: no further beside it than one step of the map. */
+const MIDDLE = 0.021;
+/** A word in the middle is painted on only where nothing sticks out or goes in by more than this within 4 cm: the edge of a scoop would cut a letter. */
+const KINK = 0.012;
 
 // ---------------------------------------------------------------- shapes, as distances to their edges
 

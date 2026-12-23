@@ -48,8 +48,8 @@ export class PoliceCars {
   private readonly still = new Uint8Array(SLOTS);
   private readonly cabin = new THREE.Vector3();
   private readonly ahead = new THREE.Vector3();
-  /** Straight ahead along the road. */
-  private readonly level_ = new THREE.Quaternion();
+  /** Not turned at all: along the road. */
+  private readonly straight = new THREE.Quaternion();
   private readonly m = new THREE.Matrix4(); private readonly p = new THREE.Vector3(); private readonly q = new THREE.Quaternion(); private readonly one = new THREE.Vector3(1, 1, 1); private readonly c = new THREE.Color();
 
   constructor(private readonly scene: THREE.Scene, private readonly paint: THREE.Material, private readonly faded: THREE.Material, private readonly layers: number) {}
@@ -108,11 +108,12 @@ export class PoliceCars {
   /** Is this slot's car one? */
   is(slot: number): boolean { return (this.mask >> slot & 1) === 1; }
 
-  /** A car that is drawn, or that the camera sits in (`inside`). Its paint follows. */
+  /** Its paint: for every car there is, also one that is not in the picture now, or it would come back in the wrong one. */
+  dress(slot: number, view: PlayerCarView): void { view.setPolice(this.is(slot) ? slot : -1); }
+
+  /** A car that is drawn, or that the camera sits in (`inside`). */
   car(slot: number, view: PlayerCarView, inside: boolean, glows: Glows, camera: THREE.Camera): void {
-    const on = this.is(slot);
-    view.setPolice(on ? slot : -1);
-    if (on) this.put(slot, view.carId, view.bodyPos, view.bodyRot, view.bodyColor, view.dentIn, view.isFaded, inside, view.dentIn >= 1, glows, camera);
+    if (this.is(slot)) this.put(slot, view.carId, view.bodyPos, view.bodyRot, view.bodyColor, view.dentIn, view.isFaded, inside, view.dentIn >= 1, glows, camera);
   }
 
   /** A wreck of the ghost view (its paint: GhostWreckView.addPlayer): its lights are half gone. */
@@ -152,7 +153,7 @@ export class PoliceCars {
   /** The glows over its lamps: bigger the further off, so that a light bar is seen from the end of the road; and those behind the camera, which only a mirror shows, with its few pixels. */
   private shine(kit: PoliceKit, pos: THREE.Vector3, rot: THREE.Quaternion, far: number, burst: number, glows: Glows, behind: boolean): void {
     const p = this.p, q = this.q.copy(rot), fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
-    const one = far > 110, size = (0.34 + Math.min(4.5, far * 0.0145)) * (behind ? 3 : 1), strength = (1.1 + 0.9 * this.night) * Math.min(1.6, (this.range > 2 ? 0.55 : 0.3) + far * 0.012);
+    const one = far > 110, size = (0.34 + Math.min(4.5, far * 0.0145)) * (behind ? 3 : 1), strength = (1.1 + 0.9 * this.night) * Math.min(1.6, (this.range > 2 ? 0.55 : 0.3) + far * 0.012) * (behind ? 1.7 : 1);
     for (let i = 0; i < kit.lamps.length; i++) {
       const lamp = kit.lamps[i];
       // Far away a side is one light.
@@ -209,7 +210,7 @@ export class PoliceCars {
       for (let i = 0; i < this.nNear; i++) if (this.nearSlot[i] === slot) done = true;
       if (done) continue;
       this.p.set(b[o], b[o + 1] - this.kits[0].bar.y - 0.1, b[o + 2]);
-      glows.addPool(this.p, this.level_, 13, 13, b[o + 3] * k, b[o + 4] * k, b[o + 5] * k); glows.addPool(this.p, this.level_, 13, -13, b[o + 3] * k, b[o + 4] * k, b[o + 5] * k);
+      glows.addPool(this.p, this.straight, 13, 13, b[o + 3] * k, b[o + 4] * k, b[o + 5] * k); glows.addPool(this.p, this.straight, 13, -13, b[o + 3] * k, b[o + 4] * k, b[o + 5] * k);
     }
     this.glass.show(inside >= 0 ? mirrors : null, b, this.far, inside, pos, rot);
     // In the own cabin: softly, and never as sudden as outside.

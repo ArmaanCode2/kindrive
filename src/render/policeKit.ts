@@ -39,6 +39,9 @@ function sheet(m: BodyMap, x0: number, z0: number, x1: number, z1: number, over:
   const nx = 14, nz = 10, y = new Float32Array(nx * nz), p: number[] = [], n: number[] = [], t: number[] = [], a: number[] = [], dx = (x1 - x0) / (nx - 1), dz = (z1 - z0) / (nz - 1);
   // The highest near each point, then smooth: over slats and gaps it lies like a board.
   for (let k = 0; k < nz; k++) for (let j = 0; j < nx; j++) { let top = -1; for (let e = -1; e <= 1; e++) for (let f = -1; f <= 1; f++) { const h = outAt(m, x0 + (j + e * 0.5) * dx, z0 + (k + f * 0.5) * dz); if (h > top) top = h; } y[k * nx + j] = top; }
+  // Past an edge of the bodywork there is only what lies far below: there it goes on as its neighbours do.
+  let peak = -1; for (const h of y) peak = Math.max(peak, h);
+  for (let pass = 0; pass < 6; pass++) { const s = y.slice(); for (let k = 0; k < nz; k++) for (let j = 0; j < nx; j++) { if (s[k * nx + j] > peak - 0.3) continue; let sum = 0, c = 0; for (const [e, f] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const J = j + e, K = k + f, h = J >= 0 && K >= 0 && J < nx && K < nz ? s[K * nx + J] : -1; if (h > peak - 0.3) { sum += h; c++; } } if (c > 0) y[k * nx + j] = sum / c; } }
   for (let pass = 0; pass < 2; pass++) { const s = y.slice(); for (let k = 0; k < nz; k++) for (let j = 0; j < nx; j++) { let sum = 0, c = 0; for (const [e, f] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const J = j + e, K = k + f; if (J >= 0 && K >= 0 && J < nx && K < nz) { sum += s[K * nx + J]; c++; } } y[k * nx + j] = Math.max(s[k * nx + j] - 0.002, sum / c); } }
   for (let k = 0; k < nz; k++) for (let j = 0; j < nx; j++) {
     const near = (J: number, K: number): number => y[Math.min(nz - 1, Math.max(0, K)) * nx + Math.min(nx - 1, Math.max(0, J))], gx = -(near(j + 1, k) - near(j - 1, k)) / (2 * dx), gz = -(near(j, k + 1) - near(j, k - 1)) / (2 * dz), l = 127 / Math.hypot(gx, 1, gz);
@@ -71,7 +74,7 @@ export function buildKit(m: Maps, p: Places): PoliceKit {
     for (const x of [0.082, 0.312, 0.548]) beam(body, on(s * (x - 0.006), y), on(s * (x + 0.006), y), 0.292, 0.082, MAT.trim, 0.02);
     beam(own, on(s * 0.552, y), on(s * (half + 0.018), y), 0.27, 0.07, MAT.paint, 0.022);
     // Feet down to the roof.
-    for (const d of [0.07, -0.07]) { const x = s * 0.4, r = outAt(m.top, x, back(x) + d); beam(body, [x, (Number.isNaN(r) ? top - 0.05 : r) - 0.01, back(x) + d], [x, y0, back(x) + d], 0.05, 0.05, MAT.trim); }
+    for (const d of [0.07, -0.07]) { const x = s * 0.4; let r = top - 0.12; for (const e of [0, 0.02, -0.02]) for (const f of [0, 0.02, -0.02]) { const h = outAt(m.top, x + e, back(x) + d + f); if (h > r) r = h; } beam(body, [x, r - 0.01, back(x) + d], [x, y0, back(x) + d], 0.05, 0.05, MAT.trim); }
     for (const [i, x0, x1] of [[1, 0.09, 0.304], [0, 0.32, 0.54]] as const) {
       const group = s > 0 ? i : 3 - i, mid = (x0 + x1) / 2;
       beam(lens[group], on(s * x0, y), on(s * x1, y), 0.27, 0.068, MAT.lens, 0.02);
@@ -83,7 +86,7 @@ export function buildKit(m: Maps, p: Places): PoliceKit {
 
   // ---- the push bar: two uprights before the nose, a bar across them, wings that follow the bumper round.
   const nose = (x: number, h: number): number => { let z = 0; for (const d of [0, 0.03, -0.03]) { const o = outAt(m.front, x + d, h); if (o > z) z = o; } return z; };
-  let far = 0; for (let h = 0.3; h < 0.75; h += 0.02) far = Math.max(far, nose(0.25, h));
+  let far = 0; for (let h = 0.3; h < 0.75; h += 0.02) for (const x of [0, 0.13, 0.25]) far = Math.max(far, nose(x, h));
   let high = 0.62; while (high < 0.84 && nose(0.25, high + 0.02) > far - 0.17) high += 0.02;
   const zp = far + 0.05, low = 0.3;
   for (const s of [1, -1]) {
