@@ -1483,7 +1483,7 @@ export class Game {
     // Light in the air: the posts next ahead (behind, in a look back). Each comes in and goes out by degrees.
     w.kdAirLit.value = w.kdFine.value > 0 && l.airLit > 0.02 ? 0.19 * l.airLit : 0;
     if (w.kdAirLit.value > 0) {
-      const way = this.lookingBack ? -1 : 1, first = Math.ceil((camZ * way - 20 - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2;
+      const way = camera.getWorldDirection(this.sunward).z < 0 ? -1 : 1, first = Math.ceil((camZ * way - 20 - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2;
       for (let i = 0; i < LIT_POSTS; i++) {
         const past = first + i * LAMP.spacing - camZ * way, z = camZ + way * past;
         road.pointAt(z, 0, this.lampAt);
