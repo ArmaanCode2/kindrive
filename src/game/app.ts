@@ -174,6 +174,8 @@ export class App {
 
   /** Counts what the player asked for: a new room that comes after they went elsewhere (the browser's Back) is not joined. */
   private asked = 0;
+  /** The room this page made, until we have been in it: it starts with the weather and time picked in the menu. */
+  private made = '';
 
   private async create(nickname: string): Promise<void> {
     this.nickname = nickname;
@@ -182,7 +184,9 @@ export class App {
     const mine = ++this.asked;
     try {
       const code = await createRoom();
-      if (mine === this.asked) this.join(code, nickname);
+      if (mine !== this.asked) return;
+      this.made = code;
+      this.join(code, nickname);
     } catch (err) {
       if (mine !== this.asked) return;
       this.menu.setBusy(false);
@@ -200,6 +204,7 @@ export class App {
     const session = new MultiplayerSession({
       code, url: wsUrl(location, code), nickname, clientId: getClientId(this.tab), host: this.game.runHost,
       store: this.tab, // our crash in the current run survives a reload of this tab
+      sky: code === this.made ? this.store.get().sky : undefined,
     });
     session.onChange = (state) => this.render(session, state);
     this.session = session;
@@ -267,6 +272,7 @@ export class App {
 
   private render(session: MultiplayerSession, state: LobbyState): void {
     if (session !== this.session) return;
+    if (state.room) this.made = ''; // from now on the room knows better
     const view = lobbyView(state);
     // A run just ended: everyone keeps watching it (the epilogue), then the results, then the lobby.
     const results = state.room?.results ?? null;

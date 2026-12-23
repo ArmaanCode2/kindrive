@@ -11,7 +11,9 @@ try {
   await ann.goto(`${base}/?tier=high`); await ann.locator('[data-act=car-sports]:visible').click({ timeout: 40000 }); await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.waitForTimeout(4000); await shot(ann, '1-menu');
   await ann.locator('[data-act=sky-weather]:visible').selectOption('clear'); await ann.locator('[data-act=sky-time]:visible').selectOption('night');
   await ann.getByRole('button', { name: 'Create room' }).click(); await ann.waitForURL(/\/r\//);
-  await ben.goto(`${ann.url()}?tier=mid`); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click(); await ben.locator('[data-act=ready]').waitFor({ timeout: 25000 }); await shot(ann, '2-lobby');
+  await ben.goto(`${ann.url()}?tier=mid`); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click(); await ben.locator('[data-act=ready]').waitFor({ timeout: 25000 }); await ben.waitForTimeout(800);
+  for (const [n, p] of [['Ann', ann], ['Ben', ben]]) console.log(n, 'sees in the lobby:', await p.locator('[data-act=sky-weather]:visible').inputValue(), await p.locator('[data-act=sky-time]:visible').inputValue()); // clear, night as picked in the menu
+  await shot(ann, '2-lobby');
   for (const p of [ann, ben]) await p.locator('[data-act=ready]').click();
   await ann.waitForTimeout(5000); await Promise.all([ann.keyboard.down('w'), ben.keyboard.down('w')]); await ann.waitForTimeout(6000); await Promise.all([shot(ann, '3-ann'), shot(ben, '4-ben')]);
   console.log('played');

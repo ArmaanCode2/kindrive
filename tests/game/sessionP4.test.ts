@@ -127,8 +127,9 @@ let session: MultiplayerSession;
 let interps: FakeTracker[];
 let changes: number;
 
-function makeSession(): MultiplayerSession {
+function makeSession(over: Partial<ConstructorParameters<typeof MultiplayerSession>[0]> = {}): MultiplayerSession {
   const s = new MultiplayerSession({
+    ...over,
     code: 'ABC234', url: 'ws://x/ws/ABC234', nickname: 'Ann', clientId: 'c-1', host,
     localNow: () => localNow,
     createConnection: (o) => (conn = new FakeConnection(o)),
@@ -388,6 +389,24 @@ describe('sending our crash and claims', () => {
     join(lobby([player(0, { leader: false }), player(1, { leader: true })])); session.chooseSky(storm);
     conn.message({ t: 'room', room: lobby([player(0, { leader: true }), player(1, { leader: false })]) });
     expect(session.sky).toEqual(session.state.room!.sky);
+  });
+
+  it('a room we made starts with the weather of the menu, until the leader picks another', () => {
+    const storm = { weather: 'storm', time: 'night' } as const, fog = { weather: 'fog', time: 'day' } as const, skies = () => conn.controls.filter((c) => c.t === 'sky');
+    const leader = (sky: SkyChoice) => ({ ...lobby([player(0, { leader: false }), player(1, { leader: true })]), sky });
+    session = makeSession({ sky: storm });
+    join(leader(RANDOM_SKY));
+    expect(skies()).toEqual([{ t: 'sky', sky: storm }]); expect(session.sky).toEqual(storm);
+    conn.message({ t: 'room', room: leader(storm) }); for (let i = 0; i < 40; i++) frame(100);
+    session.chooseSky(fog); conn.message({ t: 'room', room: leader(fog) }); for (let i = 0; i < 40; i++) frame(100);
+    expect(skies().at(-1)).toEqual({ t: 'sky', sky: fog }); expect(session.sky).toEqual(fog);
+  });
+
+  it('the weather of the menu changes nothing in a room somebody else leads', () => {
+    session = makeSession({ sky: { weather: 'storm', time: 'night' } });
+    join(lobby([player(0, { leader: true }), player(1, { leader: false })]));
+    for (let i = 0; i < 40; i++) frame(100);
+    expect(conn.controls.filter((c) => c.t === 'sky')).toEqual([]); expect(session.sky).toEqual(RANDOM_SKY);
   });
 
   it('only the leader sends a choice of weather', () => {

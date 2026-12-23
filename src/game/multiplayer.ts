@@ -91,6 +91,8 @@ export interface SessionOptions {
   onChange?: (state: LobbyState) => void;
   /** P4: this tab's storage (sessionStorage): our crash in the current run survives a reload. */
   store?: { getItem(key: string): string | null; setItem(key: string, value: string): void };
+  /** For a room this page just made: the weather and time it starts with. */
+  sky?: Readonly<SkyChoice>;
 }
 
 /** Another player's car as it should be drawn this frame. */
@@ -310,6 +312,8 @@ export class MultiplayerSession {
   constructor(private readonly opts: SessionOptions) {
     this.state = initialLobbyState(opts.code);
     this.onChange = opts.onChange ?? (() => {});
+    // (Random is what a new room has anyway.)
+    if (opts.sky && (opts.sky.weather !== RANDOM_SKY.weather || opts.sky.time !== RANDOM_SKY.time)) this.wantedSky = { ...opts.sky };
     this.localNow = opts.localNow ?? (() => performance.now());
     this.remotes = [];
     for (let i = 0; i < MAX_PLAYERS; i++) {
