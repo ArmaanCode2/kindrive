@@ -45,7 +45,7 @@ export class RaceRun {
 
   /** Our car touched the traffic (strict races). */
   touch(nowMs: number): void {
-    if (!(this.touchedAt <= nowMs)) this.touchedAt = nowMs;
+    if (Number.isNaN(this.touchedAt)) this.touchedAt = nowMs; // (the first one; none after it was told)
   }
 
   /** True once, when a touch counts. */
