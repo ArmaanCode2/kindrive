@@ -71,7 +71,7 @@ const COCKPIT_DOWN = 0.045;
  * With friends in the lobby (`ROW`) from further away and with room on the right, where their cars stand in a line behind it.
  */
 export const SHOW = {
-  angle: 0.6, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25, period: 36,
+  angle: 0.6, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25, period: 26,
   dolly: { angle: [0.48, 0.9], distance: [8.2, 7.6], height: [1.05, 0.48], fov: [31, 35.5] },
 } as const;
 export const ROW = {
@@ -406,7 +406,7 @@ export class CameraRig {
     this.showTime += dt;
     this.tmpF.set(0, 0, 1).applyQuaternion(rot).setY(0).normalize();
     this.rowShare += (this.row - this.rowShare) * (still ? 1 : 1 - Math.exp(-3 * dt));
-    const k = this.rowShare, mix = THREE.MathUtils.lerp, t = this.showTime, s = still ? -1 : dolly(t, SHOW.period), a = SHOW.dolly, b = ROW.dolly;
+    const k = this.rowShare, mix = THREE.MathUtils.lerp, t = this.showTime, s = still ? -1 : dolly(t + SHOW.period / 5, SHOW.period), a = SHOW.dolly, b = ROW.dolly;
     // A narrow window (the panel over the picture): further away, in the middle. Half a screen (the panel on the left, and
     // little room beside it): further away, in the middle of what is left.
     const wide = cam.aspect >= SHOW.wide, half = !wide && this.panel > 0;
