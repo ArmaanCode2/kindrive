@@ -3,9 +3,9 @@
 ## Status
 Resuming? Read this block first.
 - Updated: 2026-12-23. Asked for: look at the whole game with fresh eyes and build what helps players most ("go all out"). Not Phase 8, and no deploy approval is left
-- Done, on `main`, not live: every run has a road of its own; the car on show in menu and lobby, friends' cars behind it; panels like road signs with the National Park letters (OFL); R works on the results; points for close passes and the best solo drive
-- Next: faster and safer loading (graphics check only in the menu and not on every visit, loading screen with progress and a way out of a failed load, link preview), then the cheap savings per frame from the audit, then one full run of all checks in the cloud and the report
-- Tools for pictures: `node temp/tools/ui.mjs <name>` (every screen of a two-player walk), `node temp/tools/lobby.mjs <name>` (menu with each car, lobby with friends); both need the page on 5173 and the room server on 8787
+- Done, on `main`, not live: every run has a road of its own; the car on show in menu and lobby, friends' cars behind it; panels like road signs with the National Park letters (OFL); R works on the results; points for close passes and the best solo drive; first download 2.25 MB instead of 3.65, after an update 0.17 instead of 2.1; loading screen with progress and a way out; graphics check kept for a week and never in the middle of a run; fewer draws per car, no unseen shadows; a word for phones
+- Next: the owner looks at it and says whether it goes live. For the picture beside room links the build needs KINDRIVE_ORIGIN (in `.env.production.local`, not in git). After going live: is the .wasm file sent compressed (`content-encoding`)?
+- Tools for pictures: `node temp/tools/ui.mjs <name>` (every screen of a two-player walk), `lobby.mjs <name>` (menu with each car, lobby with friends), `solo.mjs` (close passes, results, best), `paths.mjs` (join and reload in the middle, a run that ends far away), `phone.mjs`, `loading.mjs` (the built game on 8787: slow line, missing file, second visit, driver reset), `preview.mjs` (makes public/preview.jpg); they need the page on 5173 and the room server on 8787
 - Checks run in the cloud (CLAUDE.md); pictures in Brave on the owner's PC
 - Live: build fa252e8088, Cloudflare version b1d66408-f06a-409b-860a-be7c5134f50d (`npx wrangler rollback` goes back)
 
@@ -17,6 +17,11 @@ Resuming? Read this block first.
 | Look | Green sign as the head of every panel, amber for what to press, dark asphalt below. The signs over the road use the same letters |
 | Close passes | Counted on each player's own page from the traffic it draws (`closePass.ts`), so nothing new on the network. Ranking a room by points would need the server to know them |
 | Best drive | In the browser's storage, apart from the settings. A drive given up with R or the menu counts too |
+| Physics file | The build takes Rapier's wasm out of its script (`vite.config.ts`, checked byte for byte against the package's own copy, or the build stops). Tests and `npm run dev` use the package as it is |
+| Finest cars | Level 0 is a file of its own (`heroFine.ts`), fetched when High wants it, unpacked while the car stands or is on show. Until then level 1 |
+| Start | Menu first, then the shaders beside the page (`compileAhead`), then the game loop. The menu can be used meanwhile |
+| Graphics check | Kept per card and screen for a week (`graphicsCheck.ts`); raise its VERSION when the picture gets clearly more or less costly |
+| Files with a long life in the browser | Not switched on: a missing file is answered with the page itself, and that answer would be kept for a year too. First make it a real 404 |
 
 # Before it: the big upgrade (P7C)
 

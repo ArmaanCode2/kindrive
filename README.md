@@ -194,6 +194,8 @@ The game and the room server run on Cloudflare Workers with Durable Objects, on 
 
 The game is then live at `https://kindrive.<your-subdomain>.workers.dev`, and room links look like `https://kindrive.<your-subdomain>.workers.dev/r/ABC234`.
 
+To show a picture beside your room links in chats, put your address into `.env.production.local` before you deploy: `KINDRIVE_ORIGIN=https://kindrive.<your-subdomain>.workers.dev`. Without it only the text shows.
+
 Each production build gets its own version id (the git commit), so players on an old version are told to reload. Deploy when nobody is playing, because open rooms restart on the new code.
 
 On the free plan, going over a daily limit does not cost money. Extra requests fail until the limits reset at 00:00 UTC. When a room has to send every car position through the server, 20 times a second per player, the free daily quota covers roughly 3.5 hours of one full 8-player room. When all players are connected directly, each driver only sends the server 5 positions a second, which stretches the quota to roughly 13 hours. Both numbers are calculated from the published limits, not load-tested.
@@ -204,6 +206,7 @@ On the free plan, going over a daily limit does not cost money. Extra requests f
 - **Traffic.** Traffic is not sent over the network. Every car's position is a function of the run's seed and the time since the run started, so every player computes the same traffic. Only the cars near you get physics bodies.
 - **Weather.** Rain, fog, lightning and the time of day are a function of the run's seed and time as well, so nothing is sent and everyone gets the same storm.
 - **Light.** Street lamps are a formula in the shaders and not light objects, so a road full of them costs no more than one. Every shader a drive can need is compiled while the game loads.
+- **Loading.** The first visit downloads about 2.3 MB. The finest version of the cars, another megabyte, comes after the menu and only on High. After an update of the game most of it is still in the browser.
 - **Shared clock.** Each player's clock is synced to the server's clock, NTP-style, so everyone's run time matches.
 - **Direct connections.** The room server introduces the players' browsers to each other, then they connect directly with WebRTC. Two free public STUN servers (Cloudflare and Google) help them find a way through home routers. There is no paid relay (TURN): two players who cannot connect directly use the room server for each other, and everyone else stays direct.
 - **Other players' cars.** Each player sends their car's position 20 times a second in a 38-byte message, straight to every player they have a direct connection to. The room server gets a copy, passes it on to everyone, and judges the run by it. Whichever copy arrives first counts, so players without a direct connection still see every car. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
