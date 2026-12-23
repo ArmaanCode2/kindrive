@@ -453,6 +453,7 @@ export class Game {
     for (let i = 0; i < MAX_PLAYERS; i++) this.remoteViews.push(null);
     const trafficMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), 'traffic');
     this.trafficView = new TrafficRenderer(this.ctx.scene, trafficMaterial, TIERS.high.maxTraffic, shadows);
+    this.chunks.plantShadows.share(this.trafficView.shadows.uniforms);
     this.cabins = new CabinRenderer(this.ctx.scene);
     this.glows = new Glows(this.ctx.scene, LIGHTS_LAYER);
     this.roadLights = new RoadLights(this.glows);
@@ -1272,10 +1273,10 @@ export class Game {
     } else if (cockpitView) {
       this.drawReflection();
       // Mirror first (render target), then the world, then the interior in its own depth range.
-      const lit = WORLD.kdAirLit.value;
+      const air = WORLD.kdAirLit.value;
       WORLD.kdAirLit.value = 0; // (worked out for the way ahead)
       this.mirror.update(this.renderer, this.ctx.scene, this.seenPos, this.seenRot);
-      WORLD.kdAirLit.value = lit;
+      WORLD.kdAirLit.value = air;
       const inCar = viewing ? watched : session ? session.you : -1;
       this.cockpit.update(this.seenPos, this.seenRot, this.rig.camera, {
         steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph',
