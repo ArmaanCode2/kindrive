@@ -14,7 +14,7 @@ const { MeshoptSimplifier: M } = await import(pathToFileURL(meshopt).href);
 await M.ready;
 
 /** The numbers of heroCars.ts. */
-const MAT = { paint: 0, accent: 1, trim: 2, black: 3, chrome: 4, glass: 5, lens: 6, head: 7, tail: 8, rubber: 9, rim: 10, darkRim: 11, disc: 12, caliper: 13, leather: 14, colour: 15, amber: 16, plate: 17, tread: 18, screen: 19 };
+const MAT = { paint: 0, accent: 1, trim: 2, black: 3, chrome: 4, glass: 5, lens: 6, head: 7, tail: 8, rubber: 9, rim: 10, darkRim: 11, disc: 12, caliper: 13, leather: 14, colour: 15, amber: 16, plate: 17, tread: 18, screen: 19, led: 20 };
 const isGlass = (m) => m === MAT.glass || m === MAT.screen;
 const LENGTH = 4.4, AXLE = 1.36;
 
@@ -23,6 +23,12 @@ const nearWheel = (c, x) => Math.abs(c[0]) > x && Math.min(Math.abs(c[2] - AXLE)
 /** What each part is made of; `null`: left out. `c`: middle of the triangle in the game's place and size, `n`: its normal. */
 const CARS = {
   sports: {
+    rear({ piece, both, text, detail }) {
+      piece(0.78, -0.78, 0.6, 0.69, MAT.black, 0.005, 44, 4); // a dark band with a line of light, below the makers' own lamps
+      piece(0.75, -0.75, 0.652, 0.664, MAT.led, 0.009, 44, 1); both(0.75, 0.52, 0.618, 0.63, MAT.led, 0.009, 8, 1);
+      text('KINDRIVE', 0, 0.54, 0.01, MAT.chrome, 0.008); text('KIN 303', 0, 0.331, 0.0115, MAT.trim, 0.016);
+      if (detail < 2) both(0.735, 0.725, 0.36, 0.6, MAT.trim, 0.003, 1, 8);
+    },
     file: '004k', shell: (q, c) => /BodyPillars|BodyRoofPanel/.test(q.node) && c[1] > 0.93 && Math.abs(c[0]) < 0.84 && c[2] > -1.5, width: 1.94, bodyHalf: 1.112, roof: 1.235, axles: [-1.314, 1.4855], ends: [-1.94, 2.417],
     of(q, c) {
       const m = q.material, o = q.node;
@@ -42,6 +48,17 @@ const CARS = {
     },
   },
   sedan: {
+    tail: { lo: [0.5, 0.7, -2.2], hi: [0.82, 0.8, -2.14] },
+    rear({ piece, both, text, plate, detail }) {
+      piece(0.9, -0.9, 0.09, (x) => 0.33 + 0.1 * Math.min(1, Math.max(0, (Math.abs(x) - 0.42) / 0.2)), MAT.trim, 0.004, 40, 8, 0.75); // the lower bumper, as a diffuser
+      if (detail < 2) for (const x of [-0.3, -0.1, 0.1, 0.3]) piece(x + 0.009, x - 0.009, 0.11, 0.27, MAT.black, 0.02, 1, 5, 0.6);
+      piece(0.86, -0.86, 0.685, 0.815, MAT.black, 0.005, 44, 5); // lamps: one dark band with a line of light through it
+      piece(0.83, -0.83, 0.744, 0.757, MAT.led, 0.009, 44, 1);
+      for (let k = 0; k < 3; k++) both(0.82 - k * 0.095, 0.755 - k * 0.095, 0.7, 0.8, MAT.led, 0.0095, 3, 3);
+      both(0.86, 0.74, 0.35, 0.372, MAT.tail, 0.008, 4, 1);
+      if (detail < 2) { both(0.745, 0.735, 0.47, 0.685, MAT.trim, 0.003, 1, 8); piece(0.745, -0.745, 0.462, 0.47, MAT.trim, 0.003, 30, 1); }
+      plate(0.55, 'KIN 202'); text('KINDRIVE', 0, 0.662, 0.0085, MAT.chrome, 0.008);
+    },
     file: '002', shell: (q, c) => q.material === 'plastic' && c[1] > 0.9 && Math.abs(c[0]) < 0.82 && c[2] > -1.75 && c[2] < 1.6, width: 1.9, bodyHalf: 1.0, roof: 1.29, axles: [-1.3825, 1.1675], ends: [-2.116, 2.099],
     of(q, c, n) {
       const m = q.material;
@@ -53,11 +70,19 @@ const CARS = {
       if (m === 'glass3' || m === 'taillights') return MAT.tail;
       if (m === 'chrome') return c[2] > 1.4 && c[1] > 0.5 ? MAT.head : MAT.chrome;
       if (m === 'metal1') return MAT.chrome;
-      if (m === 'carpaint') return MAT.paint;
+      if (m === 'carpaint') return c[2] < -1.75 && c[1] < (Math.abs(c[0]) < 0.42 ? 0.3 : Math.abs(c[0]) > 0.62 ? 0.4 : 0.35) && Math.abs(c[0]) < 0.88 ? MAT.trim : MAT.paint;
       return MAT.black;
     },
   },
   hatchback: {
+    rear({ piece, both, text, plate, detail }) {
+      both(0.8, 0.36, 0.7, 0.81, MAT.black, 0.006, 14, 4); // lamps: a C of light in dark glass on each side
+      both(0.775, 0.4, 0.787, 0.799, MAT.led, 0.01, 12, 1); both(0.775, 0.4, 0.711, 0.723, MAT.led, 0.01, 12, 1); both(0.775, 0.755, 0.711, 0.799, MAT.led, 0.0105, 1, 3);
+      both(0.7, 0.47, 0.738, 0.772, MAT.tail, 0.01, 8, 1);
+      both(0.8, 0.68, 0.36, 0.385, MAT.tail, 0.008, 4, 1);
+      if (detail < 2) { both(0.71, 0.7, 0.42, 0.695, MAT.trim, 0.003, 1, 8); piece(0.71, -0.71, 0.412, 0.42, MAT.trim, 0.003, 30, 1); for (const x of [-0.21, 0, 0.21]) piece(x + 0.009, x - 0.009, 0.13, 0.24, MAT.black, 0.02, 1, 4, 0.6); }
+      plate(0.545, 'KIN 101'); text('KINDRIVE', 0, 0.7, 0.01, MAT.chrome, 0.008);
+    },
     file: '040', shell: (q, c, n) => (q.material === 'plasticShiny' && n[1] > 0.93 && c[2] < 0.45) || (/body_color/.test(q.material) && c[1] > 1.0 && Math.abs(c[0]) < 0.72 && c[2] > -1.35 && c[2] < 1.0), width: 1.86, bodyHalf: 0.92, roof: 1.33, belt: [0.985, 0.925], // the edge of the bonnet, in the file and in the game: the driver looks over it
     axles: [-3.3695, -0.9535], ends: [-4.115, -0.158],
     of(q, c, n) {
@@ -170,6 +195,41 @@ function triangles(parts, place, of) {
 }
 const boxOf = (tris) => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const t of tris) for (const q of t.v) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], q[k]); hi[k] = Math.max(hi[k], q[k]); } return { lo, hi }; };
 
+// ---- what the makers left out at the back: lamps, bumper, number plate, boot line. Each piece lies on the body as it is in that level of detail.
+/** The rearmost surface over (x, y), every 4 mm. */
+function rearMap(m) {
+  const W = 520, H = 340, S = 250, z = new Float32Array(W * H).fill(9);
+  for (let t = 0; t < m.i.length; t += 3) {
+    const [A, B, C] = [0, 1, 2].map((k) => { const o = m.i[t + k] * 3; return [(m.p[o] + 1.04) * S, m.p[o + 1] * S, m.p[o + 2]]; }); if (A[2] > -0.9) continue;
+    const area = (B[0] - A[0]) * (C[1] - A[1]) - (B[1] - A[1]) * (C[0] - A[0]); if (Math.abs(area) < 1e-9) continue;
+    for (let y = Math.max(0, Math.floor(Math.min(A[1], B[1], C[1]))); y <= Math.min(H - 1, Math.ceil(Math.max(A[1], B[1], C[1]))); y++) for (let x = Math.max(0, Math.floor(Math.min(A[0], B[0], C[0]))); x <= Math.min(W - 1, Math.ceil(Math.max(A[0], B[0], C[0]))); x++) {
+      const w1 = ((x - A[0]) * (C[1] - A[1]) - (y - A[1]) * (C[0] - A[0])) / area, w2 = ((B[0] - A[0]) * (y - A[1]) - (B[1] - A[1]) * (x - A[0])) / area; if (w1 < -0.01 || w2 < -0.01 || w1 + w2 > 1.01) continue;
+      const d = A[2] + w1 * (B[2] - A[2]) + w2 * (C[2] - A[2]); if (d < z[y * W + x]) z[y * W + x] = d;
+    }
+  }
+  return (x, y) => { const px = Math.min(W - 2, Math.max(0, (x + 1.04) * S)), py = Math.min(H - 2, Math.max(0, y * S)), i = Math.floor(px), j = Math.floor(py), a = px - i, b = py - j, q = [z[j * W + i], z[j * W + i + 1], z[(j + 1) * W + i], z[(j + 1) * W + i + 1]]; return q.some((v) => v > 8) ? (Math.min(...q) > 8 ? 9 : Math.min(...q)) : (q[0] * (1 - a) + q[1] * a) * (1 - b) + (q[2] * (1 - a) + q[3] * a) * b; };
+}
+const FONT = { K: '10001100101010011000101001001010001', I: '01110001000010000100001000010001110', N: '10001110011010110011100011000110001', D: '11110100011000110001100011000111110', R: '11110100011000111110101001001010001', V: '10001100011000110001010100101000100', E: '11111100001000011110100001000011111', 0: '01110100011001110101110011000101110', 1: '00100011000010000100001000010001110', 2: '01110100010000100110010001000011111', 3: '01110100010000100110000011000101110' };
+function rearKit(level, detail, kit) {
+  const at = rearMap(level), add = { p: [], n: [], mat: [], ao: [], i: [] };
+  /** A piece from x0 (left, +) to x1, between two heights that may change along x; mirrored to the other side if asked. */
+  const piece = (x0, x1, low, high, mat, lift, nx, ny, ao = 1) => {
+    const base = add.mat.length, lo = typeof low === 'function' ? low : () => low, hi = typeof high === 'function' ? high : () => high, cols = Math.max(1, Math.round(nx / [1, 1.6, 3.2][detail])), rows = Math.max(1, Math.round(ny / [1, 1.5, 3][detail]));
+    for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++) {
+      const x = x0 + ((x1 - x0) * c) / cols, y0 = lo(x) + ((hi(x) - lo(x)) * r) / rows, y = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].map((k) => y0 + k * 0.008).find((y) => at(x, y) < -1) ?? y0, z = Math.min(at(x, y), 9), // (below its edge the body ends: from there up)
+        e = 0.016, a = at(x + e, y), b = at(x - e, y), u = at(x, y + e), d = at(x, y - e), gx = a > 8 || b > 8 || Math.abs(a - b) > 0.06 ? 0 : (a - b) / (2 * e), gy = u > 8 || d > 8 || Math.abs(u - d) > 0.06 ? 0 : (u - d) / (2 * e), l = Math.hypot(gx, gy, 1);
+      const n = [gx / l, gy / l, -1 / l]; add.p.push(x + n[0] * lift, y + n[1] * lift, z + n[2] * lift); add.n.push(...n); add.mat.push(mat); add.ao.push(ao);
+    }
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const k = base + r * (cols + 1) + c, q = [k, k + 1, k + cols + 1, k + cols + 2], zs = q.map((v) => add.p[v * 3 + 2]); if (Math.max(...zs) - Math.min(...zs) > 0.12 || Math.max(...zs) > -1) continue; add.i.push(q[0], q[1], q[3], q[0], q[3], q[2]); }
+  };
+  const both = (x0, x1, ...rest) => { piece(x0, x1, ...rest); const [low, high, ...more] = rest, flip = (f) => (typeof f === 'function' ? (x) => f(-x) : f); piece(-x1, -x0, flip(low), flip(high), ...more); };
+  const text = (word, x, y, size, mat, lift) => { if (detail > 1) return; size /= 1.6; const wide = [...word].reduce((s, c) => s + (c === ' ' ? 4 : c === 'I' ? 4 : 6), -1) * size; let cx = x + wide / 2; for (const c of word) { if (c === ' ') { cx -= 4 * size; continue; } const from = c === 'I' ? 1 : 0, to = c === 'I' ? 4 : 5, on = (r, k) => k >= from && k < to && FONT[c][r * 5 + k] === '1'; for (let r = 0; r < 7; r++) for (let k = from; k < to; k++) { if (!on(r, k) || on(r, k - 1)) continue; let e = k + 1; while (on(r, e)) e++; piece(cx - (k - from) * size, cx - (e - from) * size, y + (2.5 - r) * size * 1.25, y + (3.52 - r) * size * 1.25, mat, lift, 1, 1); } cx -= (to - from + 1) * size; } };
+  const plate = (y, word) => { piece(0.3, -0.3, y - 0.085, y + 0.085, MAT.black, 0.004, 8, 3, 0.7); piece(0.25, -0.25, y - 0.056, y + 0.056, MAT.plate, 0.008, 6, 2); text(word, 0, y, 0.0165, MAT.trim, 0.011); };
+  kit({ piece, both, text, plate, detail });
+  const off = level.mat.length;
+  return compact({ p: Float32Array.from([...level.p, ...add.p]), n: Float32Array.from([...level.n, ...add.n]), mat: [...level.mat, ...add.mat], ao: [...level.ao, ...add.ao], i: Uint32Array.from([...level.i, ...add.i.map((k) => k + off)]) });
+}
+
 const out = { cars: {}, wheels: {} }, say = (...a) => console.log(...a);
 for (const [name, c] of Object.entries(CARS)) {
   const parts = readGlb(`${dir}/${c.file}.glb`), top = Math.max(...parts.filter((q) => !/Tire|rubber/.test(q.material)).map((q) => q.p.reduce((a, x, i) => (i % 3 === 1 ? Math.max(a, x) : a), 0)));
@@ -179,9 +239,10 @@ for (const [name, c] of Object.entries(CARS)) {
   // Pillars and roof apart, for the view from inside.
   const seen = triangles(parts, ([x, y, z]) => [[x * kx, through(y, yFrom, yTo), through(z, from, to)], [kx, slope(y, yFrom, yTo), slope(z, from, to)]], (q, p, n) => (c.shell(q, p, n) ? MAT.trim : null)), shell = simplify(weld(seen), 2200, 0.3, 0.01);
   const blocker = simplify(body, 14000);
-  const levels = [24000, 9000, 2600, 480].map((n, k) => { const s = simplify(body, n, k < 2 ? 0.5 : 0.25, k < 2 ? 0.02 : 0.2); s.ao = openness(s, [blocker]); return s; });
+  const levels = [24000, 9000, 2600, 480].map((n, k) => { const s = simplify(body, n, k < 2 ? 0.5 : 0.25, k < 2 ? 0.02 : 0.2); s.ao = openness(s, [blocker]); return rearKit(s, Math.min(k, 2), c.rear); });
   const panes = [2600, 1200, 420, 90].map((n) => simplify(glass, n, 0.6));
   const lamps = {}; for (const k of ['head', 'tail']) { const b = boxOf(all.filter((t) => t.mat === MAT[k] && t.v[0][0] > 0.12)); lamps[k] = { lo: b.lo.map((x) => +x.toFixed(3)), hi: b.hi.map((x) => +x.toFixed(3)) }; }
+  if (c.tail) lamps.tail = c.tail;
   out.cars[name] = { body: levels.map(pack), glass: panes.map(pack), shell: pack(shell), lamps };
   say(name, 'from', body.i.length / 3, 'triangles to', levels.map((l) => `${l.i.length / 3} (${l.mat.length} points)`).join(', '), 'glass', panes.map((l) => l.i.length / 3).join(', '), JSON.stringify(lamps));
 }
@@ -189,7 +250,7 @@ for (const [name, c] of Object.entries(CARS)) {
 // ---- wheels: each around its own middle, outside toward +X, radius 1, half its width 1.
 const WHEELS = {
   sports: { file: '004k', pick: (q) => /WheelRearL/.test(q.node) || (/Tire/.test(q.material) && inBox(q, [0.5, 0, -1.8], [1.3, 0.9, -0.8])), of: (q) => (/Tiretread/.test(q.material) ? MAT.tread : /Tire/.test(q.material) ? MAT.rubber : /Rim2/.test(q.material) ? MAT.rim : /Rim1/.test(q.material) ? MAT.darkRim : /Disc/.test(q.material) ? MAT.disc : MAT.caliper) },
-  sedan: { file: '002', side: [0.55, 1.2], z: [0.6, 1.75], pick: (q) => /rubber|metal2|chrome/.test(q.material), of: (q) => (q.material === 'rubber' ? MAT.rubber : q.material === 'chrome' ? MAT.chrome : MAT.rim) },
+  sedan: { file: '002', side: [0.55, 1.2], z: [0.6, 1.75], pick: (q) => /rubber|metal2|chrome/.test(q.material), of: (q) => (q.material === 'rubber' ? MAT.rubber : q.material === 'chrome' ? MAT.chrome : MAT.disc) },
   hatchback: { file: '040', side: [0.5, 1.0], z: [-1.42, -0.48], pick: (q) => /rims|tireProtector|rubber|brakeCalipers|metal_1/.test(q.material), of: (q) => (/tireProtector/.test(q.material) ? MAT.tread : /rubber/.test(q.material) ? MAT.rubber : /rims/.test(q.material) ? MAT.rim : /metal_1/.test(q.material) ? MAT.disc : MAT.caliper) },
 };
 function inBox(q, lo, hi) { for (let i = 0; i < q.p.length; i++) if (q.p[i] < lo[i % 3] || q.p[i] > hi[i % 3]) return false; return true; }

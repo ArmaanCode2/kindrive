@@ -22,8 +22,8 @@ export const MAX_REVERSE_SPEED = 9;
 export const FULL_LOCK = (35 * Math.PI) / 180;
 const WHEEL_BASE = 2.72;
 /** The bend a car can take at speed needs this much turning acceleration, m/s2, plus the tyres' own slip. */
-const LOCK_GRIP = 11.5;
-const LOCK_SLIP = 0.125;
+const LOCK_GRIP = 12.5;
+const LOCK_SLIP = 0.098;
 
 /** Angle of the front wheels at full steering: 35 degrees when parking, at speed what the tyres can use. */
 export function steerLock(speed: number): number {

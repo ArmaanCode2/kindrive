@@ -12,15 +12,16 @@ const BODY_ORIGIN_HEIGHT = 0.57;
 export type HeroId = 'hatchback' | 'sedan' | 'sports';
 
 /** The numbers of tools/models/bakeHeroes.mjs. */
-export const MAT = { paint: 0, accent: 1, trim: 2, black: 3, chrome: 4, glass: 5, lens: 6, head: 7, tail: 8, rubber: 9, rim: 10, darkRim: 11, disc: 12, caliper: 13, leather: 14, colour: 15, amber: 16, plate: 17, tread: 18, screen: 19 } as const;
+export const MAT = { paint: 0, accent: 1, trim: 2, black: 3, chrome: 4, glass: 5, lens: 6, head: 7, tail: 8, rubber: 9, rim: 10, darkRim: 11, disc: 12, caliper: 13, leather: 14, colour: 15, amber: 16, plate: 17, tread: 18, screen: 19, led: 20 } as const;
 
 interface Look { color: number; /** Clear coat, headlamp, tail lamp, share of the car's own colour. */ surface: readonly [number, number, number, number]; metal: number; rough: number }
 const dull = (color: number, coat: number, metal = 0, rough = 0.7): Look => ({ color, surface: [coat, 0, 0, 0], metal, rough });
 const LOOKS: readonly Look[] = [
-  { color: 0xffffff, surface: [1, 0, 0, 1], metal: 0.7, rough: 0.3 }, // paint
+  { color: 0xffffff, surface: [1, 0, 0, 1], metal: 0.62, rough: 0.5 }, // paint
   dull(0x1b1e22, 0.9, 0.5, 0.35), dull(0x0c0d0f, 0.1), dull(0x050607, 0.95, 0, 0.2), dull(0xc4c9d0, 0, 1, 0.1), dull(0x0a0e13, 1, 0, 0.1), dull(0x262b30, 1, 0, 0.1),
-  { color: 0xdfe5ea, surface: [0.9, 1, 0, 0], metal: 0.6, rough: 0.2 }, { color: 0xa8120e, surface: [0.95, 0, 1, 0], metal: 0, rough: 0.2 },
+  { color: 0xdfe5ea, surface: [0.9, 1, 0, 0], metal: 0.6, rough: 0.2 }, { color: 0x6e0a08, surface: [0.95, 0, 0.3, 0], metal: 0, rough: 0.2 },
   dull(0x0d0d0e, 0.06, 0, 0.85), dull(0xa9aeb6, 0.35, 0.9, 0.28), dull(0x24272c, 0.5, 0.5, 0.35), dull(0x85898f, 0, 0.9, 0.45), dull(0x9c120d, 0.7), dull(0x17181b, 0.12, 0, 0.6), dull(0x5e1410, 0.12, 0, 0.6), dull(0xb8620a, 0.95), dull(0xd9d8d0, 0.3), dull(0x111113, 0, 0, 0.95), dull(0x0a0e13, 1, 0, 0.1),
+  { color: 0xd8180e, surface: [0.6, 0, 1, 0], metal: 0, rough: 0.2 }, // a line of light in a tail lamp
 ];
 /** The coloured leather of each car. */
 export const UPHOLSTERY: Record<HeroId, number> = { sports: 0x5e1410, sedan: 0x7a4e2c, hatchback: 0x33414f };
@@ -53,7 +54,7 @@ function part(r: Raw, keep: (mat: number, x: number, y: number, z: number, up: n
 export function geometry(r: Raw, leather = LOOKS[MAT.colour].color): THREE.BufferGeometry {
   const n = r.m.length, nor = new Int8Array(n * 4), col = new Float32Array(n * 3), sur = new Uint8Array(n * 4), fin = new Uint8Array(n * 4), c = LOOKS.map((l, i) => new THREE.Color(i === MAT.colour ? leather : l.color));
   for (let i = 0; i < n; i++) {
-    const l = LOOKS[r.m[i]], k = c[r.m[i]], open = r.a[i] / 255, lit = r.m[i] === MAT.head || r.m[i] === MAT.tail ? 1 : 0.3 + 0.7 * open;
+    const l = LOOKS[r.m[i]], k = c[r.m[i]], open = r.a[i] / 255, lit = r.m[i] === MAT.head || r.m[i] === MAT.tail || r.m[i] === MAT.led ? 1 : 0.3 + 0.7 * open;
     for (let j = 0; j < 3; j++) nor[i * 4 + j] = r.n[i * 3 + j];
     col[i * 3] = k.r * lit; col[i * 3 + 1] = k.g * lit; col[i * 3 + 2] = k.b * lit;
     for (let j = 0; j < 4; j++) sur[i * 4 + j] = l.surface[j] * 255;

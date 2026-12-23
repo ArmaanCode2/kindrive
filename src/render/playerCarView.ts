@@ -9,6 +9,7 @@ import type { WheelState } from '../game/snapshot';
 import { steerFromWire } from '../vehicle/handling';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { BodyMotion } from './bodyMotion';
 import { playerCar, playerWheel, wheelPlace } from './carModel';
 
 export { BODY_ORIGIN_HEIGHT };
@@ -40,6 +41,10 @@ export function fillRemoteWheels(wheels: WheelState[], steer: number, forwardSpe
 
 export class PlayerCarView {
   readonly root = new THREE.Group();
+  /** How the body leans and dives on its wheels, and where it is drawn because of it. */
+  readonly motion = new BodyMotion();
+  readonly bodyPos = new THREE.Vector3();
+  readonly bodyRot = new THREE.Quaternion();
   /** One instance: its instance colour paints the shared mesh. */
   private readonly body: THREE.InstancedMesh;
   private car: CarId = DEFAULT_CAR;
@@ -80,10 +85,15 @@ export class PlayerCarView {
     }
   }
 
-  /** Copy the interpolated pose and the wheel states from the simulation snapshot. */
-  update(pos: THREE.Vector3, rot: THREE.Quaternion, wheels: readonly WheelState[]): void {
+  /** Copy the interpolated pose and the wheel states from the simulation snapshot; `vel` and `dt` move the body on its springs. */
+  update(pos: THREE.Vector3, rot: THREE.Quaternion, wheels: readonly WheelState[], vel: THREE.Vector3, dt: number): void {
     this.root.position.copy(pos);
     this.root.quaternion.copy(rot);
+    const m = this.motion;
+    m.step(rot, vel, dt);
+    m.pose(pos, rot, this.bodyPos, this.bodyRot);
+    this.body.quaternion.copy(m.turn);
+    this.body.position.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(m.turn).add(m.offset);
     const place = this.place;
     for (let i = 0; i < 4; i++) {
       const s = wheels[i];
@@ -97,9 +107,9 @@ export class PlayerCarView {
   }
 
   /** Another player's car: pose from its tracker, wheels made up from steering and speed. */
-  updateRemote(pos: THREE.Vector3, rot: THREE.Quaternion, steer: number, forwardSpeed: number, dt: number, sideSpeed = 0): void {
+  updateRemote(pos: THREE.Vector3, rot: THREE.Quaternion, steer: number, forwardSpeed: number, vel: THREE.Vector3, dt: number, sideSpeed = 0): void {
     fillRemoteWheels(this.remoteWheels, steer, forwardSpeed, dt, sideSpeed);
-    this.update(pos, rot, this.remoteWheels);
+    this.update(pos, rot, this.remoteWheels, vel, dt);
   }
 
   /** The wheels last drawn for another player's car. */
@@ -111,6 +121,7 @@ export class PlayerCarView {
   setCar(car: CarId): void {
     if (car === this.car) return;
     this.car = car;
+    this.motion.reset();
     this.place = wheelPlace(car);
     this.dress();
   }

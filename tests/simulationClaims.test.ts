@@ -86,11 +86,11 @@ describe('traffic claims', () => {
 
   it('applyClaim on a car not near yet: it never spawns when the car gets there', () => {
     const run = (claim: number) => {
-      const sim = fastInSlowLane(3); // lane 3 (fast lane) at 30 m/s, 2.3 km from the start's cleared zone
+      const sim = fastInSlowLane(2); // lane 2 (fast lane) at 30 m/s, 2.3 km from the start's cleared zone
       if (claim >= 0) sim.applyClaim(claim);
       const firstSeen = new Map<number, number>();
       for (let i = 0; i < 60 * 8; i++) {
-        sim.step({ throttle: 0.5, brake: 0, steer: laneKeep(sim, 3), handbrake: false, analog: true });
+        sim.step({ throttle: 1, brake: 0, steer: laneKeep(sim, 2), handbrake: false, analog: true });
         for (const id of sim.traffic.entries.keys()) if (!firstSeen.has(id)) firstSeen.set(id, i);
       }
       const removed = sim.snapshot.removedIds.has(claim);

@@ -65,9 +65,12 @@ const WRECK_BRAKE = 20000;
 /** Most torque that ties the two driven wheels together, N m. */
 const MAX_LOCK = 400;
 /** Stability control: yaw above what the wheels ask for is held back this hard (1/s), up to this much (rad/s2). */
-const YAW_HOLD = 14;
-const YAW_HOLD_MAX = 6;
-const YAW_ROOM = 0.02;
+const YAW_HOLD = 26;
+const YAW_HOLD_MAX = 11;
+const YAW_ROOM = 0.012;
+/** And yaw that is still missing is helped along: the nose answers the key at once (1/s, rad/s2). */
+const YAW_HELP = 7;
+const YAW_HELP_MAX = 3.2;
 /** For this long after the handbrake the tail may stay out, s; and how far, rad (fading in over the second one). */
 const SLIDE_ALLOWED = 0.7;
 const SLIDE_ANGLE = 0.4;
@@ -351,12 +354,16 @@ export class PlayerCar {
         }
       } else if (as.stability && !locked && forward > 5) {
         // What the front wheels ask for, but not more than the grip allows at this speed.
-        const most = (this.roadGrip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
+        const most = (0.9 * this.roadGrip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
         const asked = Math.max(-most, Math.min(most, (forward * steer) / (2 * CAR_DIMENSIONS.wheelBaseHalf)));
         const over = yaw - asked, extra = Math.abs(over) - YAW_ROOM;
         if (extra > 0 && (yaw * over > 0)) {
           const hold = -Math.sign(over) * Math.min(YAW_HOLD_MAX, YAW_HOLD * extra) * this.inertia.y;
           tx += ux * hold; ty += uy * hold; tz += uz * hold;
+        } else if (over * asked < 0 && grounded > 2 && Math.abs(lateral) < 0.2 * forward) {
+          // (Not while sliding, nor on two wheels: help there would be a spin.)
+          const help = Math.max(-YAW_HELP_MAX, Math.min(YAW_HELP_MAX, -YAW_HELP * over)) * this.roadGrip * this.inertia.y;
+          tx += ux * help; ty += uy * help; tz += uz * help;
         }
       }
     }

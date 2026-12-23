@@ -302,6 +302,9 @@ export class Game {
   private readonly qa = new THREE.Quaternion();
   private readonly qb = new THREE.Quaternion();
   private readonly vel = new THREE.Vector3();
+  /** The car as the camera in it sees it: with some of the body's lean and dive. */
+  private readonly seenPos = new THREE.Vector3();
+  private readonly seenRot = new THREE.Quaternion();
   private readonly trafficCars: TrafficCar[] = [];
   private readonly tPos = new THREE.Vector3();
   private readonly tRot = new THREE.Quaternion();
@@ -1008,8 +1011,13 @@ export class Game {
     this.chunks.update(worldZ, this.lookingBack);
     if (!viewing) {
       this.carView.setCar(this.sim.car.spec.id);
-      this.carView.update(this.pos, this.rot, snap.wheels);
+      this.carView.update(this.pos, this.rot, snap.wheels, this.vel, worldSeconds);
+    } else {
+      this.carView.motion.step(this.rot, this.vel, worldSeconds); // the car we ride in or watch from inside
     }
+    // Seen from inside, the body moves half as much: enough to feel, not to get sick.
+    if (cockpitView) this.carView.motion.pose(this.pos, this.rot, this.seenPos, this.seenRot, 0.5);
+    else { this.seenPos.copy(this.pos); this.seenRot.copy(this.rot); }
     const ownCarDrawn = !viewing && !cockpitView;
     this.carView.setVisible(ownCarDrawn);
     // Own car drawn as a ghost while it is one in a run (paused, or just resumed); not while parked in a lobby.
@@ -1017,7 +1025,7 @@ export class Game {
     this.effects.begin(worldSeconds, this.conditions.wet, this.originZ);
     this.ghosts.begin();
     this.decals.begin();
-    if (ownCarDrawn) this.decals.add(this.pos, this.rot, this.windshield, this.carView.carId);
+    if (ownCarDrawn) this.decals.add(this.carView.bodyPos, this.carView.bodyRot, this.windshield, this.carView.carId);
     this.updateRemoteCars(frameSeconds, viewing && cockpitView ? watched : -1, viewing, timelineMs, now);
     const ragdollCount = this.crashSim.ragdollCount();
     this.ragdolls.begin();
@@ -1031,7 +1039,8 @@ export class Game {
     this.rig.basePitch = followHead ? session!.heads[watched].pitch : 0;
     scaleLook(inp.lookX, inp.lookY, this.mouseSensitivity, this.invertLook, this.look);
     this.rig.look(this.look.x, this.look.y, inp.looking && !benchmarking && !paused, worldSeconds);
-    this.rig.update(this.pos, this.rot, this.vel, this.focusSpeed, worldSeconds);
+    this.rig.steady = this.fewFlashes?.matches ?? false;
+    this.rig.update(this.seenPos, this.seenRot, this.vel, this.focusSpeed, worldSeconds);
     this.updateLookBack();
     this.lookAtSky(session, viewing, tRender);
     this.lightScene(cockpitView, worldSeconds);
@@ -1061,9 +1070,9 @@ export class Game {
     } else if (cockpitView) {
       this.drawReflection();
       // Mirror first (render target), then the world, then the interior in its own depth range.
-      this.mirror.update(this.renderer, this.ctx.scene, this.pos, this.rot);
+      this.mirror.update(this.renderer, this.ctx.scene, this.seenPos, this.seenRot);
       const inCar = viewing ? watched : session ? session.you : -1;
-      this.cockpit.update(this.pos, this.rot, this.rig.camera, {
+      this.cockpit.update(this.seenPos, this.seenRot, this.rig.camera, {
         steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph',
         gear: viewing ? 0 : sim.snapshot.gear, rpm: sim.snapshot.rpm,
         hazardLit: lit && session !== null && inCar >= 0 && session.carHazards(inCar),
@@ -1147,7 +1156,7 @@ export class Game {
     this.hood.visible = cockpitView;
     if (!cockpitView) return;
     this.hood.geometry = playerCar(car, this.heroLevel).hood;
-    this.hoodAt.makeRotationFromQuaternion(this.rot).setPosition(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot).add(this.pos));
+    this.hoodAt.makeRotationFromQuaternion(this.seenRot).setPosition(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.seenRot).add(this.seenPos));
     this.hood.setMatrixAt(0, this.hoodAt);
     this.hood.instanceMatrix.needsUpdate = true;
     this.hood.setColorAt(0, this.hoodColor.set(slotColor(slot)));
@@ -1377,7 +1386,7 @@ export class Game {
         const fx = 2 * (q.x * q.z + q.w * q.y), fy = 2 * (q.y * q.z - q.w * q.x), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
         const speed = p.vx * fx + p.vy * fy + p.vz * fz;
         const lx = 1 - 2 * (q.y * q.y + q.z * q.z), ly = 2 * (q.x * q.y + q.w * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
-        view.updateRemote(this.rPos, this.rRot, p.steer, speed, dt, p.vx * lx + p.vy * ly + p.vz * lz);
+        view.updateRemote(this.rPos, this.rRot, p.steer, speed, this.burstVel.set(p.vx, p.vy, p.vz), dt, p.vx * lx + p.vy * ly + p.vz * lz);
         this.effects.wheels(slot, this.rPos, this.rRot, this.burstVel.set(p.vx, p.vy, p.vz), view.wheelStates);
         if (dt > 0) {
           const slowing = (this.remoteSpeed[slot] - speed) / dt; // backwards counts as well: reversing brakes going forward
@@ -1553,7 +1562,7 @@ export class Game {
     const ownEjected = this.crash.flow.source === 'drive' || this.crash.flow.source === 'solo';
     if (!viewing && !cockpitView) {
       // Our own car (solo, menu, lobby, driving).
-      cab.setCar(this.pos, this.rot, this.carView.carId);
+      cab.setCar(this.carView.bodyPos, this.carView.bodyRot, this.carView.carId);
       cab.addGlass();
       if (!ownEjected) this.addPeople(room, me, me, -1, false);
       if (lit && session !== null && session.driving && session.carHazards(me)) cab.addHazards();
@@ -1561,7 +1570,7 @@ export class Game {
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const v = this.remoteViews[slot];
       if (!v || !v.root.visible) continue;
-      cab.setCar(v.root.position, v.root.quaternion, v.carId);
+      cab.setCar(v.bodyPos, v.bodyRot, v.carId);
       if (!v.isFaded) cab.addGlass();
       if (!this.crash.wrecks.hasPlayer(slot)) this.addPeople(room, slot, me, -1, false);
       if (lit && session !== null && session.carHazards(slot)) cab.addHazards();
@@ -1752,7 +1761,9 @@ export class Game {
       view.addBlob(this.tPos, this.rot, 4.4, 1.8);
       if (this.carView.root.visible) {
         const own = playerCar(this.carView.carId);
-        this.roadLights.car(own, this.tPos, this.rot, this.tPos.distanceTo(cam), this.ownBrake, false);
+        const v = this.carView; // the lamps lean with the body
+        this.rPos.copy(v.bodyPos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(v.bodyRot));
+        this.roadLights.car(own, this.rPos, v.bodyRot, this.tPos.distanceTo(cam), this.ownBrake, false);
         this.effects.spray(own, this.tPos, this.rot, this.focusSpeed, this.tPos.distanceTo(cam));
       }
       this.effects.wheels(this.session && this.session.you >= 0 ? this.session.you : 0, this.pos, this.rot, this.vel, snap.wheels);

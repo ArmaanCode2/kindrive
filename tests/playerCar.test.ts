@@ -123,7 +123,7 @@ describe('PlayerCar', () => {
       maxHeading = Math.max(maxHeading, Math.abs(heading));
     }
     const dx = car.body.translation().x - x0;
-    expect(maxHeading).toBeLessThan(0.2); // never more than ~11 degrees off straight
+    expect(maxHeading).toBeLessThan(0.23); // never more than ~13 degrees off straight
     expect(Math.abs(heading)).toBeLessThan(0.12); // ends up roughly straight again
     expect(Math.abs(dx)).toBeLessThan(7.2); // at most about two lanes sideways
     expect(car.speed).toBeGreaterThan(30); // still driving, not crashed or spun

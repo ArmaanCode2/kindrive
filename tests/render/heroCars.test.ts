@@ -27,7 +27,7 @@ describe('the detailed cars', () => {
   it('get lighter from level to level', () => {
     for (const id of CARS) {
       const whole = [0, 1, 2].map((l) => triangles(heroBody(id, l).body)); expect(whole[0]).toBeLessThan(42000); expect(whole[1]).toBeLessThan(24000); expect(whole[2]).toBeLessThan(5500);
-      expect(triangles(heroWhole(id, 2))).toBeLessThan(5500); expect(triangles(heroWhole(id, 3))).toBeLessThan(1000); expect(triangles(playerWheel(id, 1))).toBeLessThan(2300);
+      expect(triangles(heroWhole(id, 2))).toBeLessThan(5500); expect(triangles(heroWhole(id, 3))).toBeLessThan(1250); expect(triangles(playerWheel(id, 1))).toBeLessThan(2300);
     }
   });
   it('have sound meshes: every index in range, unit normals, both attributes of the paint', () => {

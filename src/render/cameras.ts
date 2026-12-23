@@ -14,12 +14,32 @@ import * as THREE from 'three';
 export type CameraMode = 'cockpit' | 'chase' | 'wide';
 export const CAMERA_ORDER: CameraMode[] = ['chase', 'cockpit', 'wide'];
 
-interface ChaseSetup { distance: number; height: number; lookAhead: number; lookHeight: number; fov: number; stiffness: number }
+interface ChaseSetup { distance: number; height: number; lookAhead: number; lookHeight: number; fov: number }
 
 const CHASE: Record<'chase' | 'wide', ChaseSetup> = {
-  chase: { distance: 6.2, height: 2.0, lookAhead: 4, lookHeight: 1.0, fov: 64, stiffness: 9 },
-  wide: { distance: 11.5, height: 4.4, lookAhead: 6, lookHeight: 1.0, fov: 68, stiffness: 6 },
+  chase: { distance: 5.3, height: 1.72, lookAhead: 7, lookHeight: 0.98, fov: 60 },
+  wide: { distance: 9.2, height: 3.3, lookAhead: 9, lookHeight: 0.9, fov: 62 },
 };
+
+/**
+ * The view widens with speed: by this many degrees at most, most of it between 60 and 160 km/h. That, and a camera low
+ * over the road, is what makes 100 km/h look like 100 km/h.
+ */
+const WIDER = 17, WIDER_SPEED = 38;
+export function widerAt(speed: number): number {
+  const x = Math.max(0, speed) / WIDER_SPEED;
+  return WIDER * (1 - Math.exp(-x * Math.sqrt(x)));
+}
+/** The chase camera swings round behind the car this fast, 1/s: slow enough to see the car turn in. */
+const SWING_RATE = 6.5;
+/** It falls back when the car pulls away and closes in when it brakes: metres per m/s2, and at most. */
+const PULL = 0.055, PULL_MAX = 0.7;
+/** Up and down hill it follows the car's slope this much, and this fast. */
+const SLOPE_SHARE = 0.75, SLOPE_RATE = 5, HEIGHT_RATE = 14;
+/** In the car the head turns into the bend: radians per rad/s of turning, and at most. */
+const HEAD_TURN = 0.22, HEAD_TURN_MAX = 0.11;
+/** Wind and road shake a fast car's camera: metres at 250 km/h outside and inside, from this speed on. */
+const BUFFET = 0.011, BUFFET_INSIDE = 0.0022, BUFFET_FROM = 24, BUFFET_FULL = 70;
 
 /** Driver's eye in car-local coordinates (left-hand drive: driver sits on the +X side). */
 export const DRIVER_EYE = new THREE.Vector3(0.37, 0.47, -0.12);
@@ -84,6 +104,9 @@ const RAGDOLL_SWING_RATE = 1.5;
 /** The camera swings round behind the pelvis's motion only above this horizontal speed, m/s. */
 const RAGDOLL_SWING_SPEED = 2;
 
+/** An angle, the short way round. */
+const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
 export class CameraRig {
   mode: CameraMode = 'chase';
   readonly camera: THREE.PerspectiveCamera;
@@ -101,7 +124,17 @@ export class CameraRig {
   basePitch = 0;
   private lookYaw = 0;
   private lookPitch = 0;
-  private readonly smoothed = new THREE.Vector3();
+  /** No shaking by wind and road (for people whose system asks for less motion). */
+  steady = false;
+  // The chase camera: which way it stands behind the car, its height, how far it fell back, the slope it follows.
+  private swing = 0;
+  private level = 0;
+  private pull = 0;
+  private slope = 0;
+  private lastSpeed = 0;
+  private lastHeading = 0;
+  private turning = 0;
+  private buffetTime = 0;
   private initialised = false;
   private readonly tmpV = new THREE.Vector3();
   private readonly tmpF = new THREE.Vector3();
@@ -147,9 +180,8 @@ export class CameraRig {
     this.shakeAmp = 0;
   }
 
-  /** Follow a floating-origin shift so the smoothed chase position does not lag across it. */
+  /** Follow a floating-origin shift: the camera and what the ragdoll camera remembers. */
   shiftZ(dz: number): void {
-    this.smoothed.z += dz;
     this.camera.position.z += dz;
     this.rRaw.z += dz;
     this.rTarget.z += dz;
@@ -257,9 +289,28 @@ export class CameraRig {
     this.tmpF.set(0, 0, 1).applyQuaternion(rot);
     this.tmpF.y = 0;
     if (this.tmpF.lengthSq() > 1e-6) this.heading.copy(this.tmpF).normalize();
+    // How fast it turns (for the head in the car), and which way it points.
+    const heading = Math.atan2(this.heading.x, this.heading.z);
+    if (!this.initialised) {
+      this.swing = this.lastHeading = heading;
+      this.level = pos.y;
+      this.pull = this.turning = this.slope = 0;
+      this.lastSpeed = speed;
+      this.initialised = true;
+    }
+    if (dt > 0) {
+      const turning = wrap(heading - this.lastHeading) / dt;
+      this.turning += (Math.max(-2, Math.min(2, turning)) - this.turning) * (1 - Math.exp(-5 * dt));
+      const push = Math.max(-PULL_MAX, Math.min(PULL_MAX, ((speed - this.lastSpeed) / dt) * PULL));
+      this.pull += (push - this.pull) * (1 - Math.exp(-3.5 * dt));
+      this.lastHeading = heading;
+      this.lastSpeed = speed;
+      this.buffetTime = (this.buffetTime + dt) % 1000;
+    }
     if (this.mode === 'cockpit') {
       const pitch = THREE.MathUtils.clamp(this.basePitch + this.lookPitch - COCKPIT_DOWN, -1.4, 1.4);
-      this.euler.set(pitch, this.baseYaw + this.lookYaw, 0);
+      const into = Math.max(-HEAD_TURN_MAX, Math.min(HEAD_TURN_MAX, this.turning * HEAD_TURN));
+      this.euler.set(pitch, this.baseYaw + this.lookYaw + into, 0);
       this.lookQ.setFromEuler(this.euler);
       // Head sway from low-passed acceleration (small, comfort-limited).
       this.accel.copy(vel).sub(this.prevVel).divideScalar(Math.max(dt, 1e-3));
@@ -270,32 +321,39 @@ export class CameraRig {
       this.tmpV.set(this.eye.x, this.eye.y + this.eyeRaise, this.eye.z + 0.04);
       cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).add(this.headSway);
       cam.quaternion.copy(rot).multiply(this.tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.PI)).multiply(this.lookQ);
-      cam.fov = 72 + this.fovOffset;
+      cam.fov = 70 + this.fovOffset + 0.55 * widerAt(speed);
+      this.buffet(speed, BUFFET_INSIDE);
       cam.updateProjectionMatrix();
       return;
     }
 
     const setup = CHASE[this.mode];
-    // Follow behind the car's horizontal heading, rotated by free-look around the car.
-    this.tmpF.set(0, 0, 1).applyQuaternion(rot);
-    this.tmpF.y = 0;
-    if (this.tmpF.lengthSq() < 1e-6) this.tmpF.set(0, 0, 1);
-    this.tmpF.normalize().applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.lookYaw);
-    const desired = this.tmpV.copy(pos)
-      .addScaledVector(this.tmpF, -setup.distance)
-      .add(this.tmpTarget.set(0, setup.height - this.lookPitch * 3, 0));
-    if (!this.initialised) {
-      this.smoothed.copy(desired);
-      this.initialised = true;
-    } else {
-      this.smoothed.lerp(desired, 1 - Math.exp(-setup.stiffness * dt));
+    // Behind the car, but swinging round a little later than it turns; it never falls behind along the road.
+    if (dt > 0) {
+      this.swing += wrap(heading - this.swing) * (1 - Math.exp(-SWING_RATE * dt));
+      this.level += (pos.y - this.level) * (1 - Math.exp(-HEIGHT_RATE * dt));
+      this.tmpF.set(0, 0, 1).applyQuaternion(rot);
+      this.slope += (this.tmpF.y * SLOPE_SHARE - this.slope) * (1 - Math.exp(-SLOPE_RATE * dt));
     }
-    cam.position.copy(this.smoothed);
-    this.tmpTarget.copy(pos).addScaledVector(this.tmpF, setup.lookAhead);
-    this.tmpTarget.y += setup.lookHeight;
+    if (Math.abs(this.level - pos.y) > 1.5) this.level = pos.y; // it was put somewhere else
+    const back = setup.distance + this.pull, from = this.swing + this.lookYaw, to = heading + this.lookYaw;
+    cam.position.set(pos.x - Math.sin(from) * back, this.level + setup.height - this.slope * back - this.lookPitch * 3, pos.z - Math.cos(from) * back);
+    // It looks where the car points: into the bend.
+    this.tmpTarget.set(pos.x + Math.sin(to) * setup.lookAhead, this.level + setup.lookHeight + this.slope * setup.lookAhead, pos.z + Math.cos(to) * setup.lookAhead);
     cam.lookAt(this.tmpTarget);
-    cam.fov = setup.fov + this.fovOffset + Math.min(12, Math.max(0, speed - 15) * 0.22);
+    cam.fov = setup.fov + this.fovOffset + widerAt(speed);
+    this.buffet(speed, BUFFET);
     cam.updateProjectionMatrix();
+  }
+
+  /** The trembling of a fast car, added to the finished camera. */
+  private buffet(speed: number, most: number): void {
+    const share = Math.min(1, Math.max(0, (Math.abs(speed) - BUFFET_FROM) / (BUFFET_FULL - BUFFET_FROM)));
+    if (share <= 0 || this.steady) return;
+    const t = this.buffetTime, a = most * share * (0.75 + 0.25 * Math.sin(t * 1.7)), cam = this.camera;
+    cam.position.x += a * (0.6 * Math.sin(t * 61) + 0.4 * Math.sin(t * 97 + 1));
+    cam.position.y += a * (0.6 * Math.sin(t * 73 + 2) + 0.4 * Math.sin(t * 111 + 3));
+    cam.quaternion.multiply(this.shakeQ.setFromEuler(this.shakeEuler.set(0.05 * a * Math.sin(t * 67), 0, 0.08 * a * Math.sin(t * 53 + 1))));
   }
 
   /** Behind and above the (smoothed) pelvis, swinging round behind its motion; free-look orbits. */

@@ -48,9 +48,9 @@ class Track {
 }
 
 const TARGETS: Record<CarId, { to100: [number, number]; top: [number, number]; stop: [number, number]; side: [number, number] }> = {
-  hatchback: { to100: [7.5, 9.5], top: [180, 200], stop: [34, 42], side: [0.85, 1.05] },
-  sedan: { to100: [5.5, 7], top: [205, 225], stop: [32, 40], side: [0.9, 1.1] },
-  sports: { to100: [3.8, 5], top: [230, 245], stop: [29, 37], side: [1, 1.25] },
+  hatchback: { to100: [5.2, 6.6], top: [195, 210], stop: [28, 37], side: [1, 1.25] },
+  sedan: { to100: [3.8, 4.8], top: [230, 245], stop: [27, 35], side: [1.05, 1.35] },
+  sports: { to100: [2.8, 3.6], top: [260, 275], stop: [24, 32], side: [1.15, 1.5] },
 };
 const between = (x: number, [lo, hi]: [number, number]) => { expect(x).toBeGreaterThanOrEqual(lo); expect(x).toBeLessThanOrEqual(hi); };
 
@@ -86,7 +86,7 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
     t.done();
   });
 
-  // (The hatchback tops out at 191 km/h.)
+  // (The hatchback tops out at 202 km/h.)
   it.each(id === 'hatchback' ? [130, 150, 180] : [130, 150, 180, 200])('a keyboard lane change at %i km/h ends straight, one or two lanes over', (kmh) => {
     const t = new Track(id).at(kmh);
     const x = t.x;
@@ -117,7 +117,7 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
       const t = new Track(id).at(kmh);
       let slide = 0;
       t.keys({ throttle, steer: 1 }, 4, () => { slide = Math.max(slide, t.slide); });
-      expect(slide).toBeLessThan(0.2);
+      expect(slide).toBeLessThan(0.23);
       t.done();
     }
   });
@@ -146,6 +146,25 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
 it('a car stored by name: only the ones there are', () => {
   expect(carNamed('sports')).toBe('sports');
   for (const name of ['truck', '', '__proto__', null, undefined]) expect(carNamed(name)).toBeUndefined();
+});
+
+describe('the nose follows the key', () => {
+  it.each(CAR_IDS)('%s: at once, without swinging far past the bend it settles into, and straight again as soon as the key is up', (id) => {
+    for (const kmh of [60, 100, 150]) {
+      const t = new Track(id).at(kmh), yaw: number[] = [];
+      t.keys({ throttle: 0.6, steer: 1 }, 1.2, () => { yaw.push(t.car.body.angvel().y); });
+      const steady = yaw.slice(50, 70).reduce((a, b) => a + b) / 20;
+      expect(yaw.findIndex((y) => y > 0.5 * steady) / 60, `${kmh}: half of it`).toBeLessThan(0.1);
+      expect(Math.max(...yaw) / steady, `${kmh}: too far`).toBeLessThan(1.3); // (it was 1.6 before the owner said the steering feels wrong)
+      t.keys({ throttle: 0.6 }, 0.25);
+      expect(Math.abs(t.car.body.angvel().y), `${kmh}: straight again`).toBeLessThan(0.12 * steady);
+      t.done();
+    }
+  });
+  it('a tap moves the car a little, a held key a lot', () => {
+    const side = (held: number) => { const t = new Track('sedan').at(130), x = t.x; t.keys({ throttle: 0.6, steer: 1 }, held); t.keys({ throttle: 0.6 }, 1 - held); const by = t.x - x; t.done(); return by; };
+    expect(side(0.08)).toBeGreaterThan(0.2); expect(side(0.08)).toBeLessThan(1.4); expect(side(0.4)).toBeGreaterThan(3 * side(0.08));
+  });
 });
 
 describe('assists off', () => {

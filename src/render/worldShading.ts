@@ -73,8 +73,8 @@ vec3 kdSkyAt( vec3 d ) {
 vec3 kdAround( vec3 d, float rough ) {
 	float w = mix( 0.012, 0.45, rough );
 	vec3 up = kdSkyAt( vec3( d.x, max( d.y, 0.02 ), d.z ) ), road = kdBelow * 1.5 + kdSun * ( 0.085 * kdDisc * max( kdSunDir.y, 0.0 ) );
-	float band = ( d.y - 0.035 - 0.03 * sin( d.x * 9.0 + d.z * 5.0 ) ) / ( 0.06 + w );
-	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( 1.0 - 0.5 * ( 1.0 - rough ) * exp( - band * band ) );
+	float band = ( d.y - 0.05 - 0.035 * sin( d.x * 9.0 + d.z * 5.0 ) - 0.015 * sin( d.x * 31.0 - d.z * 23.0 ) ) / ( 0.085 + w );
+	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( 1.0 - 0.72 * ( 1.0 - rough ) * exp( - band * band ) );
 }
 #endif
 /** Street light at a place: x metres from the median, z along the road, h above it. */
@@ -236,16 +236,17 @@ const FRAGMENT_LIGHT = /* glsl */`
 		vec3 kdLampSeen = kdLampColor * ( 1.3 * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
 		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
 		if ( kdMetal > 0.0 ) {
-			vec3 kdBase = diffuseColor.rgb;
+			// The flakes lie flat: looked at from the side the colour is deeper.
+			vec3 kdBase = diffuseColor.rgb * mix( 0.5, 1.0, kdFacing );
 			outgoingLight *= 1.0 - 0.72 * kdMetal;
 			outgoingLight += kdBase * ( kdMetal * mix( 0.45, 1.0, kdOpen ) ) * ( kdAround( kdR, kdRough ) * 1.5 + kdLampSeen * ( 1.0 - kdRough ) + kdSun * ( kdDisc * ( 0.16 + 0.5 * ( 1.0 - kdRough ) ) * pow( kdSpec, mix( 180.0, 7.0, kdRough ) ) ) );
 		}
 		// The lacquer itself: a sharp mirror, weak from above and strong at a flat angle.
-		float kdShare = ( 0.045 + 0.955 * pow( 1.0 - kdFacing, 5.0 ) ) * kdCoat * mix( 0.25, 1.0, kdOpen );
-		outgoingLight = mix( outgoingLight, kdAround( kdR, 0.0 ) + kdLampSeen, min( kdShare, 0.85 ) );
+		float kdShare = ( 0.045 + 0.7 * pow( 1.0 - kdFacing, 5.0 ) ) * kdCoat * mix( 0.25, 1.0, kdOpen );
+		outgoingLight = mix( outgoingLight, kdAround( kdR, 0.0 ) + kdLampSeen, min( kdShare, 0.6 ) );
 		outgoingLight += kdSun * ( kdDisc * kdCoat * kdOpen * ( 0.9 * pow( kdSpec, 900.0 ) + 0.1 * pow( kdSpec, 90.0 ) ) );
 		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
-		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 0.8, 0.03, 0.02 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
+		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 1.7, 0.09, 0.05 ) * ( vKdSurface.z * max( kdCarLights, 0.34 ) );
 		#ifdef KD_GLASS
 		// Window glass: dark, and the more of a mirror the flatter one looks at it.
 		diffuseColor.a = clamp( opacity + kdShare * 1.25 + 0.6 * pow( kdSpec, 300.0 ) * kdDisc, 0.0, 1.0 );
