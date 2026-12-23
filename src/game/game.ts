@@ -53,7 +53,8 @@ import { PlayerCarView } from '../render/playerCarView';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, type RenderContext } from '../render/scene';
-import { lightOf, newLight } from '../render/atmosphere';
+import { lightOf, newLight, type Light } from '../render/atmosphere';
+import { sunShown } from '../render/shafts';
 import { Glows } from '../render/glows';
 import { heroFineReady, loadHeroFine } from '../render/heroCars';
 import { Rain } from '../render/rain';
@@ -63,7 +64,7 @@ import { RoadEffects } from '../render/roadEffects';
 import { RoadLights } from '../render/roadLights';
 import { SPARKS } from '../render/sparks';
 import { LOOKS, lookOf, playerCar, trafficCar } from '../render/carModel';
-import { patchSurface, updateWorld, WORLD } from '../render/worldShading';
+import { LAMP, LIT_POSTS, patchSurface, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar } from '../traffic/conveyor';
 import { carHeading } from '../traffic/lanePose';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
@@ -336,6 +337,8 @@ export class Game {
   private speedBlur = true;
   private readonly rTrail = new THREE.Vector3();
   private readonly rushPoint = new THREE.Vector3();
+  private readonly sunward = new THREE.Vector3();
+  private readonly lampAt = { x: 0, y: 0, z: 0 };
   /** Seconds since it broke, and where it (and that of every other crashed car) was hit (glass.ts, hitShift). */
   private windshieldAge = 0;
   private windshieldHit = 0;
@@ -1269,7 +1272,10 @@ export class Game {
     } else if (cockpitView) {
       this.drawReflection();
       // Mirror first (render target), then the world, then the interior in its own depth range.
+      const lit = WORLD.kdAirLit.value;
+      WORLD.kdAirLit.value = 0; // (worked out for the way ahead)
       this.mirror.update(this.renderer, this.ctx.scene, this.seenPos, this.seenRot);
+      WORLD.kdAirLit.value = lit;
       const inCar = viewing ? watched : session ? session.you : -1;
       this.cockpit.update(this.seenPos, this.seenRot, this.rig.camera, {
         steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph',
@@ -1425,6 +1431,7 @@ export class Game {
     const camZ = camera.position.z + this.originZ;
     applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
     if (this.benchmark) this.ctx.sun.shadow.autoUpdate = true; // measured with the shadows a day in the rain has
+    WORLD.kdFine.value = this.tier.name === 'low' ? 0 : 1;
     updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);
     this.landmarks.setLamps(l.lamps);
     this.gate.setLamps(l.lamps);
@@ -1436,11 +1443,22 @@ export class Game {
     followWithSun(this.ctx, this.pos, l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
+    this.aimSun(l);
     // The beam of the car the camera is with.
     const w = WORLD;
     w.kdHead.value = 5.5 * l.carLights * Math.max(l.lamps, 0.12);
     w.kdHeadDir.value.set(0, -0.045, 1).applyQuaternion(this.rot).normalize();
     w.kdHeadPos.value.set(0, 0.08, 2.1).applyQuaternion(this.rot).add(this.pos);
+    // Light in the air: the posts next ahead (behind, in a look back). Each comes in and goes out by degrees.
+    w.kdAirLit.value = w.kdFine.value > 0 && l.airLit > 0.02 ? 0.19 * l.airLit : 0;
+    if (w.kdAirLit.value > 0) {
+      const way = this.lookingBack ? -1 : 1, first = Math.ceil((camZ * way - 20 - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2;
+      for (let i = 0; i < LIT_POSTS; i++) {
+        const past = first + i * LAMP.spacing - camZ * way, z = camZ + way * past;
+        road.pointAt(z, 0, this.lampAt);
+        w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, 2 * Math.min(1, (past + 20) / 12, Math.max(0, (180 - past) / 50)));
+      }
+    }
     this.glows.begin();
     this.roadLights.level = l.carLights;
     this.roadLights.wet = c.wet;
@@ -1462,7 +1480,10 @@ export class Game {
 
   private drawReflection(): void {
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
+    const lit = WORLD.kdAirLit.value;
+    WORLD.kdAirLit.value = 0; // the air is in front of the camera, not in the puddles
     this.reflection.update(this.renderer, this.ctx.scene, camera, road.elevation(z), road.elevationSlope(z), this.conditions.wet);
+    WORLD.kdAirLit.value = lit;
   }
 
   /** Marks, mist and rain of this frame, after everything that makes some was drawn. */
@@ -1834,6 +1855,18 @@ export class Game {
     }
     rush.z += (length - rush.z) * (1 - Math.exp(-6 * dt));
     if (rush.z < 0.0005 || dt === 0) rush.z = length;
+  }
+
+  /** Shafts of sunlight: where the sun stands in the picture. More of them where mist lies. */
+  private aimSun(l: Readonly<Light>): void {
+    const cam = this.rig.camera, sun = this.picture.sun, p = this.rushPoint;
+    sun.z = 0;
+    if (l.disc < 0.02) return;
+    cam.updateMatrixWorld();
+    if (cam.getWorldDirection(p).dot(this.sunward.set(l.dirX, l.dirY, l.dirZ)) < 0.2) return;
+    p.copy(cam.position).addScaledVector(this.sunward, 500).project(cam);
+    sun.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, 0);
+    sun.z = sunShown(sun.x, sun.y) * l.disc * (0.5 + 250 * l.mist);
   }
 
   /** Whether a traffic car (road level under its middle) stands between the camera behind our car and that car: 1, or 2 when the camera is inside it. */

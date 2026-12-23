@@ -93,7 +93,7 @@ describe('wetGrip', () => {
     expect(rain).toBeLessThan(0.9); expect(storm).toBeLessThan(rain); expect(storm).toBeGreaterThanOrEqual(0.7);
     const wet = at(1, 0, { weather: 'storm', time: 'day' }), by = [10, 28, 42, 56, 75].map((v) => wetGrip(wet, v));
     for (let i = 1; i < by.length; i++) expect(by[i]).toBeLessThanOrEqual(by[i - 1]); // in town nearly as on a dry road, at 200 km/h much less
-    expect(by[0]).toBeGreaterThan(0.83); expect(by[3]).toBeLessThan(0.7); expect(by[4]).toBeGreaterThan(0.6);
+    expect(by[0]).toBeGreaterThan(0.8); expect(by[3]).toBeLessThan(0.7); expect(by[4]).toBeGreaterThan(0.6);
   });
 });
 

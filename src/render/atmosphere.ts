@@ -1,8 +1,8 @@
 // From the weather and the hour (world/conditions.ts) to light: colours and strengths for sky, sun, fog, lamps and the
 // last pass. Plain numbers in linear light, no three.js objects and no allocation, worked out once a frame.
 //
-// The road runs toward +Z, +X is left. The sun rises ahead on the right, passes behind and sets ahead on the left, so
-// morning and evening runs drive into low light. At night the same light is the moon's.
+// The road runs toward +Z, +X is left. The sun rises ahead on the right, passes behind and sets ahead on the left, near
+// enough to the road to stand in the picture: morning and evening runs drive into low light. At night the same light is the moon's.
 import type { Conditions } from '../world/conditions';
 
 export type Rgb = [number, number, number];
@@ -23,6 +23,10 @@ export interface Light {
   /** Fog starts and closes at these shares of the draw distance. */
   fogNear: number; fogFar: number;
   stars: number;
+  /** Mist lying on the low ground, share of the view lost a metre there; and how dark the shadows of clouds are, 0..1. */
+  mist: number; shade: number;
+  /** Rain and fog in the light of lamps, 0..1. */
+  airLit: number;
   /** Street lamps, and the lights of cars (those also in rain and fog by day), 0..1. */
   lamps: number; carLights: number;
   exposure: number;
@@ -34,7 +38,7 @@ const rgb = (): Rgb => [0, 0, 0];
 export function newLight(): Light {
   return {
     dirX: 0, dirY: 1, dirZ: 0, elevation: 45, sun: rgb(), sunPower: 1, disc: 1, skyTop: rgb(), skyLow: rgb(), above: rgb(), below: rgb(), ambient: 1,
-    fog: rgb(), haze: rgb(), fogNear: 0.35, fogFar: 1, stars: 0, lamps: 0, carLights: 0, exposure: 1, bloom: 0.4, vignette: 0.2,
+    fog: rgb(), haze: rgb(), fogNear: 0.35, fogFar: 1, stars: 0, mist: 0, shade: 0, airLit: 0, lamps: 0, carLights: 0, exposure: 1, bloom: 0.4, vignette: 0.2,
   };
 }
 
@@ -83,7 +87,7 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   if (e > -5) {
     height = Math.max(e, 0.5);
     const h = c.hour < 12 && c.hour < SUNRISE ? SUNRISE : c.hour > SUNSET ? SUNSET : c.hour;
-    azimuth = h < 12.6 ? mix(-55, -110, (h - SUNRISE) / (12.6 - SUNRISE)) : mix(-110, -308, (h - 12.6) / (SUNSET - 12.6));
+    azimuth = h < 12.6 ? mix(-18, -110, (h - SUNRISE) / (12.6 - SUNRISE)) : mix(-110, -345, (h - 12.6) / (SUNSET - 12.6));
   } else {
     height = MOON.height;
     azimuth = MOON.azimuth;
@@ -125,8 +129,17 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   }
   out.fogNear = mix(0.35, 0.02, smooth(0, 0.9, c.fog));
   out.fogFar = mix(1, 0.34, smooth(0, 1, c.fog));
+  // Under a low sun mist lies in the hollows, more in the morning than in the evening.
+  const low = smooth(-6, 0, e) * (1 - smooth(8, 20, e));
+  out.mist = 0.0004 + low * (c.hour < 12 ? 0.0016 : 0.0008) + 0.002 * c.fog + 0.0008 * c.rain;
+  out.shade = 0.5 * out.disc * (e > 0 ? 1 : 0.4);
 
   out.lamps = smooth(4, -2, e);
+  // The lamps along the road light the fog around them, those too far off to be worked out one by one as well.
+  const lit = out.lamps * (0.05 * c.fog + 0.012 * c.rain);
+  out.fog[0] += lit; out.fog[1] += 0.7 * lit; out.fog[2] += 0.42 * lit;
+  out.haze[0] += lit; out.haze[1] += 0.7 * lit; out.haze[2] += 0.42 * lit;
+  out.airLit = out.lamps * Math.min(1, c.fog + 0.3 * c.rain);
   out.carLights = Math.max(out.lamps, smooth(0.15, 0.4, c.rain), smooth(0.4, 0.8, c.fog));
   out.exposure = mix(a.exposure, b.exposure, t) * (1 + 0.18 * c.storm);
   out.bloom = mix(0.35, 0.8, out.lamps) + 0.2 * c.fog;
