@@ -1,4 +1,4 @@
-# Review of Phases 1-4 (2026-12-22, commit 630b487)
+# Review of Phases 1-4 (2026-12-22, commit abc064a)
 
 Review only: no game code was changed. Two independent reviewers (Phase 1; Phases 2-3 server and netcode) plus my own
 Phase 4 review and Brave checks. "Mine" = I reproduced it myself; "reviewer" = reproduced by a reviewer's test, not

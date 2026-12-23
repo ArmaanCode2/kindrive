@@ -1,7 +1,7 @@
 # Handoff: Phase 5, direct connections between players
 
 Written 2026-12-22 for a new session that knows nothing about this project. Read this file first, then the files in
-"Read next". Line numbers are from commit `6849214`; search for the name if they have moved.
+"Read next". Line numbers are from commit `18c9716`; search for the name if they have moved.
 
 ## What we are building
 
