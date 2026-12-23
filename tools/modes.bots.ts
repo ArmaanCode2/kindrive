@@ -1,7 +1,8 @@
 // The modes with rules of their own, played by bots against a running room server (npm run bots runs this file beside
-// room.bots.ts). PLAY=last8 plays only that one (last2, last3, last8). LINKS as in room.bots.ts. Not eight unless asked: it takes long.
+// room.bots.ts). PLAY=last8 plays only that one (last2, last3, last8, chase2, chase3, chase8). LINKS as in room.bots.ts. Not eight unless asked: it takes long.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../src/physics/physics';
+import { runChaseBots } from './chasebots';
 import { runLastBots } from './lastbots';
 import { botLinkFaults, weriftPeers } from './rtc';
 import { createRealEnv, resolveBuild, type ScenarioEnv } from './scenario';
@@ -16,9 +17,12 @@ const MODES: Record<string, (env: ScenarioEnv, build?: string) => Promise<string
   last2: (env, build) => runLastBots(env, build, 2),
   last3: (env, build) => runLastBots(env, build, 3),
   last8: (env, build) => runLastBots(env, build, 8),
+  chase2: (env, build) => runChaseBots(env, build, 2),
+  chase3: (env, build) => runChaseBots(env, build, 3),
+  chase8: (env, build) => runChaseBots(env, build, 8),
 };
 /** Played only when asked for. */
-const LONG = new Set(['last8']);
+const LONG = new Set(['last8', 'chase8']);
 
 describe('bots play the modes', () => {
   for (const [name, play] of Object.entries(MODES)) it.runIf(ONLY === '' ? !LONG.has(name) : ONLY === name)(name, async () => {
