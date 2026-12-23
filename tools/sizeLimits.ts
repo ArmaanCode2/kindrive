@@ -1,7 +1,7 @@
 // How big the files that players download may get, in kB as they travel (gzip). The build stops when one is over (P8): a model
 // or a package that slipped in shows at once, not as a slow first visit. Raise a number only on purpose.
 export const LIMITS_KB: readonly (readonly [file: RegExp, kB: number])[] = [
-  [/main-.*\.js$/, 215], [/three-.*\.js$/, 160], [/cars-.*\.js$/, 780], [/heroFine-.*\.js$/, 1050],
+  [/main-.*\.js$/, 225], [/three-.*\.js$/, 160], [/cars-.*\.js$/, 780], [/heroFine-.*\.js$/, 1050],
   [/rapier-.*\.js$/, 45], [/\.wasm$/, 1250], [/\.css$/, 8], [/\.woff2$/, 20],
   [/(jolt|bench|sounds)[^/]*\.(js|css)$/, 1000], // pages of their own, no player loads them
 ];

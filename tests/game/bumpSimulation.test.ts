@@ -244,8 +244,8 @@ describe('what a bump does to us', () => {
   /** The friend is right beside us, `offset` from the middle of the road, and as fast as we are. */
   function beside(p: Pair, offset: number): void {
     const { sim } = p, { road } = sim, c = sim.snapshot.carCurr, z = c.z + sim.snapshot.originZ, v = p.speed;
-    const at = road.pointAt(z, offset), t = road.tangent(z), yaw = Math.atan2(t.x, t.z);
-    p.tell(0, 0, 0, { px: at.x, py: c.y, pz: at.z, qy: Math.sin(yaw / 2), qw: Math.cos(yaw / 2), vx: t.x * v, vz: t.z * v });
+    const t = road.tangent(z), yaw = Math.atan2(t.x, t.z), left = offset - road.offsetAt(c.x, z); // (square to the road, which may run far to the side here)
+    p.tell(0, 0, 0, { px: c.x + t.z * left, py: c.y, pz: z - t.x * left, qy: Math.sin(yaw / 2), qw: Math.cos(yaw / 2), vx: t.x * v, vz: t.z * v });
   }
 
   // Our side is a little less than half a metre from the wall, and the friend wants to push us a quarter of a metre into it.
