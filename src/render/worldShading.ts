@@ -12,8 +12,10 @@
 // - Paint and glass mirror sky and lamps the same way.
 import * as THREE from 'three';
 import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
+import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
 import { noiseTexture } from './noise';
+import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
 
 /** Distance between street lamps, their height, and how far the arms reach from the median, metres. */
 export const LAMP = { spacing: 50, height: 9.8, arm: 2.1 };
@@ -63,6 +65,8 @@ export const WORLD = {
   kdCracks: { value: null as THREE.Texture | null },
   kdNoise: { value: null as THREE.Texture | null },
   /** The mirrored picture, the camera it was drawn with, and whether there is one this frame (reflection.ts). */
+  /** Tunnels and high bridges near by (updateWorks, worksGlsl.ts): how far one sees in the first (0: none), whether there is one of the others, and the two nearest of each. */
+  kdTubes: { value: 0 }, kdDecks: { value: 0 }, kdTube: { value: Array.from({ length: NEAR_WORKS }, () => new THREE.Vector4()) }, kdDeck: { value: Array.from({ length: NEAR_WORKS }, () => new THREE.Vector4()) }, kdTubeColor: v3(),
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 },
 };
 
@@ -116,6 +120,8 @@ uniform vec3 kdShore;
 uniform vec2 kdDrift;
 uniform sampler2D kdNoise;
 #ifdef KD_ROAD
+uniform float kdDecks;
+uniform vec4 kdDeck[ 2 ];
 uniform sampler2D kdMirror;
 uniform mat4 kdMirrorView;
 uniform float kdMirrorOn;
@@ -128,6 +134,9 @@ varying vec3 vKdFinish;
 #endif
 #ifdef KD_DECOR
 varying float vKdGround;
+#endif
+#ifdef KD_WORKS
+varying vec3 vKdBuilt;
 #endif
 #ifdef KD_LEAF
 varying vec4 vKdLeaf;
@@ -143,14 +152,17 @@ varying vec3 vKdDamage;
 varying vec2 vKdPane;
 #endif
 
-${SUN_GLOW}${AIR_LIGHT}
+${SUN_GLOW}${AIR_LIGHT}${TUBE_LIGHT}
 /** A colour c at the world point p as it looks from here: \`air\` in front of it, \`far\` 0..1 by the distance alone, and mist that lies on the low ground. */
 vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 	vec3 w = p - cameraPosition;
 	float t = max( length( w ), 0.01 );
+	// In a tunnel the air is clear: what is far off there is dark, not hazy.
+	vec3 kdIndoors = kdCover > 0.0 ? mix( c, kdTubeColor * 0.3, smoothstep( 0.35 * kdTubes, kdTubes, t ) ) : c;
+	if ( kdCover >= 1.0 ) return kdIndoors;
 	if ( kdMist.x > 0.0 ) {
 		// Thinner with the height: how much of it lies along the way has an exact answer.
-		float x = clamp( w.y * kdMist.y, -8.0, 8.0 );
+		float x = clamp( w.y * kdMist.y, -1.2, 8.0 ); // (from 10 m down it gets no thicker: a deep valley is not full of it)
 		float thick = kdMist.x * exp( - clamp( ( cameraPosition.y - kdMist.z ) * kdMist.y, -2.0, 8.0 ) ) * t * ( abs( x ) > 0.001 ? ( 1.0 - exp( - x ) ) / x : 1.0 - 0.5 * x );
 		far = 1.0 - exp( - min( thick, 8.0 ) ) * ( 1.0 - far );
 	}
@@ -158,26 +170,28 @@ vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 	#ifndef KD_GLASS
 	if ( kdAirLit > 0.0 ) c += kdAirLight( w / t, t );
 	#endif
-	return c;
+	return kdCover > 0.0 ? mix( c, kdIndoors, kdCover ) : c;
 }
-/** Colour of the sky in direction d, without clouds and disc. */
+/** Colour of the sky in direction d, without clouds and disc; of the vault for a place in a tunnel. */
 vec3 kdSkyAt( vec3 d ) {
+	if ( kdCover >= 1.0 ) return kdTubeSeen( d );
 	vec3 c = mix( kdSkyLow, kdSkyTop, sqrt( clamp( d.y, 0.0, 1.0 ) ) );
 	c += kdSun * kdDisc * ( 0.035 * pow( max( dot( d, kdSunDir ), 0.0 ), 6.0 ) );
-	return mix( kdBelow, c, smoothstep( -0.12, 0.02, d.y ) );
+	c = mix( kdBelow, c, smoothstep( -0.12, 0.02, d.y ) );
+	return kdCover > 0.0 ? mix( c, kdTubeSeen( d ), kdCover ) : c;
 }
 #ifdef KD_PAINT
 /** What stands around a car, as its paint shows it: sky with its clouds, a dark line of trees and hills that slides by as the car drives, the road; roughness blurs it. */
 vec3 kdAround( vec3 d, float rough ) {
 	float w = mix( 0.012, 0.45, rough );
-	vec3 up = kdSkyAt( vec3( d.x, max( d.y, 0.02 ), d.z ) ), road = kdBelow * 1.5 + kdSun * ( 0.085 * kdDisc * max( kdSunDir.y, 0.0 ) );
+	vec3 up = kdSkyAt( vec3( d.x, max( d.y, 0.02 ), d.z ) ), road = ( kdBelow * 1.5 + kdSun * ( 0.085 * kdDisc * kdSunShare * max( kdSunDir.y, 0.0 ) ) ) * ( 1.0 - kdCover ) + kdTubeColor * ( 0.3 * kdCover );
 	float line = 0.035 * sin( d.x * 9.0 + d.z * 5.0 ) + 0.015 * sin( d.x * 31.0 - d.z * 23.0 );
 	if ( kdFine > 0.0 ) {
 		// As if it all stood 15 m beside the road.
 		float past = vKdWorld.z + clamp( d.z / max( abs( d.x ), 0.05 ), -6.0, 6.0 ) * 15.0;
 		line = 0.42 * ( textureLod( kdNoise, vec2( past * 0.011, d.x > 0.0 ? 0.2 : 0.7 ), 1.0 + 4.0 * rough ).g - 0.42 );
 		float cloud = textureLod( kdNoise, d.xz / ( max( d.y, 0.0 ) + 0.14 ) * 0.055 + kdDrift, 1.0 + 5.0 * rough ).r;
-		up = mix( up, kdSkyLow * 0.85 + kdSun * 0.09, 0.7 * smoothstep( 0.48, 0.66, cloud ) * smoothstep( 0.02, 0.25, d.y ) );
+		up = mix( up, kdSkyLow * 0.85 + kdSun * 0.09, 0.7 * ( 1.0 - kdCover ) * smoothstep( 0.48, 0.66, cloud ) * smoothstep( 0.02, 0.25, d.y ) );
 	}
 	float band = ( d.y - 0.05 - line ) / ( 0.085 + w );
 	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( 1.0 - 0.72 * ( 1.0 - rough ) * exp( - band * band ) );
@@ -188,6 +202,7 @@ float kdLampPart( float drop, float dx, float dz ) {
 	float a = drop * inversesqrt( drop * drop + dx * dx * 0.3 + dz * dz * 0.4 );
 	return a * a * a;
 }
+${TUBE_LAMPS}
 /** Street light at a place: x metres from the median, z along the road, h above it. */
 float kdLampAt( vec2 p, float h ) {
 	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 );
@@ -241,6 +256,7 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	vec2 rim = min( c.xy, 1.0 - c.xy );
 	float shown = strength * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 	if ( shown <= 0.0 || c.z > 1.0 ) return 1.0;
+	if ( vKdWorld.y < kdRoadY - 14.0 ) return 1.0; // (the deck of a high bridge is not in the map: cars on it would throw their shadows into the valley)
 	c.z += bias - 0.02 * up;
 	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, found = 0.0, height = 0.0;
 	vec2 at;
@@ -258,7 +274,7 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 `;
 
 const VERTEX_PARS = /* glsl */`
-#if ! defined( KD_DECOR ) && ! defined( KD_ROAD )
+#if ! defined( KD_DECOR ) && ! defined( KD_ROAD ) && ! defined( KD_WORKS )
 ${ROAD_LINE_GLSL}
 #endif
 varying vec3 vKdWorld;
@@ -267,12 +283,16 @@ varying float vKdSunny;
 uniform sampler2D kdNoise;
 uniform vec2 kdDrift;
 uniform float kdShade;
-#if defined( KD_DECOR ) || defined( KD_ROAD )
+#if defined( KD_DECOR ) || defined( KD_ROAD ) || defined( KD_WORKS )
 attribute float roadX;
 #endif
 #ifdef KD_DECOR
-attribute float ground; // 0 grass, 1 rock, -1 sand (chunkGeometry.ts)
+attribute float ground; // 0 grass, 1 rock, 2 snow, -1 sand, -2 a river (chunkGeometry.ts)
 varying float vKdGround;
+#endif
+#ifdef KD_WORKS
+attribute vec3 built; // metres along the section, above the road, and what it is made of (worksGeometry.ts)
+varying vec3 vKdBuilt;
 #endif
 #ifdef KD_LEAF
 attribute float leaf; // 0 wood, 1 leaves, 2 a frond
@@ -316,6 +336,9 @@ const VERTEX = /* glsl */`
 	#ifdef KD_DECOR
 	vKdGround = ground;
 	#endif
+	#ifdef KD_WORKS
+	vKdBuilt = built;
+	#endif
 	#ifdef KD_SCREEN
 	vKdDamage = damage; vKdPane = uv;
 	#endif
@@ -329,7 +352,7 @@ const VERTEX = /* glsl */`
 	vKdHouse = fract( instanceMatrix[ 3 ].x * 0.731 + mod( instanceMatrix[ 3 ].z, 1000.0 ) * 0.137 );
 	if ( length( instanceMatrix[ 1 ].xyz ) < 4.0 ) vKdHouse = -1.0; // what stands on a roof has no windows
 	#endif
-	#if defined( KD_DECOR ) || defined( KD_ROAD )
+	#if defined( KD_DECOR ) || defined( KD_ROAD ) || defined( KD_WORKS )
 	vKdLane = vec2( roadX, vKdWorld.z );
 	#else
 	vKdLane = vec2( vKdWorld.x - kdRoadX( vKdWorld.z ), vKdWorld.z );
@@ -355,6 +378,11 @@ export const CRACKS = /* glsl */`
 
 /** Before the light is added up: water darkens the asphalt. */
 const FRAGMENT_COLOR = /* glsl */`
+	// In a tunnel: how much of sun and sky gets here (worksGlsl.ts). It is dry there: from here on kdWet is what is left of the water.
+	if ( kdTubes > 0.0 ) kdEnter( vKdLane, KD_TUBE_HEIGHT );
+	float kdDamp = kdWet * ( 1.0 - kdCover );
+	#define kdWet kdDamp
+	${WORKS_COLOR}
 	#ifdef KD_ROAD
 	vec4 kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) );
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
@@ -376,9 +404,10 @@ const FRAGMENT_COLOR = /* glsl */`
 		kdStone *= smoothstep( 20.0, 2.0, length( cameraPosition - vKdWorld ) );
 		diffuseColor.rgb *= 1.0 + 0.55 * kdStone.y * ( 1.0 - 0.5 * kdWet );
 	}
+	${DECK_COLOR}
 	#endif
 	#ifdef KD_DECOR
-	float kdRock = 0.0, kdSteel = 0.0, kdGrass = 0.0;
+	float kdRock = 0.0, kdSteel = 0.0, kdGrass = 0.0, kdRiver = 0.0;
 	vec3 kdTilt = vec3( 0.0 );
 	// (Outside the branches: every pixel has to work them out. Held in bounds: at the edge of a surface seen edge-on they grow without end.)
 	vec3 kdDx = clamp( dFdx( vViewPosition ), -20.0, 20.0 ), kdDy = clamp( dFdy( vViewPosition ), -20.0, 20.0 );
@@ -402,7 +431,16 @@ const FRAGMENT_COLOR = /* glsl */`
 		}
 		kdGrass = kdBare;
 		kdTilt = vec3( kdMid.g - 0.5, 0.0, kdMid.b - 0.5 ) * ( 0.9 * kdFine ) + vec3( kdSmall.g - 0.5, 0.0, kdSmall.b - 0.5 ) * ( 0.8 * kdFine * smoothstep( 60.0, 8.0, kdFar ) );
+		// (Snow lies over the rock and hides it.)
 		kdRock = clamp( vKdGround, 0.0, 1.0 );
+		if ( vKdGround > 1.0 ) {
+			// Snow: whole high up, in patches with bare rock between them where it ends.
+			float kdHigh = clamp( vKdGround - 1.0, 0.0, 1.0 ), kdPatch = texture2D( kdNoise, kdG * ${G.grassMid} + 0.17 ).r * 0.65 + texture2D( kdNoise, kdG * ${G.grassFine} + 0.6 ).g * 0.35;
+			float kdSnow = smoothstep( 0.0, 0.14, kdHigh - 0.86 * smoothstep( 0.22, 0.72, kdPatch ) );
+			diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.27, 0.265, 0.26 ), vec3( 0.83, 0.87, 0.93 ), kdSnow ), smoothstep( 0.0, 0.25, kdHigh ) );
+			kdRock *= 1.0 - kdSnow;
+		}
+		kdRiver = clamp( - vKdGround - 1.0, 0.0, 1.0 );
 		if ( kdRock > 0.01 ) {
 			// Rock lies in layers, some harder and lighter, with a dark seam under each, and is split from top to bottom.
 			vec3 kdFold = texture2D( kdNoise, vec2( kdG.y * 0.009 + kdG.x * 0.013, vKdWorld.y * 0.021 ) ).rgb, kdSplit = texture2D( kdNoise, vec2( kdG.y * 0.061, vKdWorld.y * 0.012 ) ).rgb, kdGrain = texture2D( kdNoise, vec2( ( kdG.y + kdG.x ) * 0.24, vKdWorld.y * 0.2 ) ).rgb;
@@ -523,8 +561,9 @@ const FRAGMENT_LIGHT = /* glsl */`
 	vec3 kdN = inverseTransformDirection( normal, viewMatrix );
 	vec3 kdV = normalize( cameraPosition - vKdWorld );
 	float kdHeight = KD_HEIGHT;
-	vec3 kdSunHere = kdSun * vKdSunny;
+	vec3 kdSunHere = kdSun * ( vKdSunny * kdSunShare );
 	vec3 kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) );
+	if ( kdCover > 0.0 ) kdLocal = mix( kdLocal, kdTubeLamps( kdN ), kdCover ); // (a tunnel has lamps of its own)
 	if ( kdHead > 0.0 ) kdLocal += vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdHeadAt( vKdWorld, kdN ) );
 	#ifdef KD_PROP
 	kdLocal += kdReflect * kdHead * 9.0 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) );
@@ -538,12 +577,27 @@ const FRAGMENT_LIGHT = /* glsl */`
 		// (Whatever stands in the sun cuts it: how much of the sun got here is in the light already added up.)
 		float kdFull = max( dot( normal, ( viewMatrix * vec4( kdSunDir, 0.0 ) ).xyz ), 0.0 ) * kdSun.g * diffuseColor.g * RECIPROCAL_PI, kdSunlit = kdFull > 0.0001 ? clamp( reflectedLight.directDiffuse.g / kdFull, 0.0, 1.0 ) : 0.0;
 		float kdGleam = max( dot( kdOff, kdSunDir ), 0.0 ); kdGleam *= kdGleam; kdGleam *= kdGleam * kdGleam * kdGleam;
-		outgoingLight += ( ( 1.0 - kdWet ) * kdFlatly * ( 0.09 + 0.09 * kdWorn + 0.08 * kdStone.x ) ) * ( ( kdFine > 0.0 ? kdSkyAt( kdOff ) : kdSkyLow ) + kdSun * ( kdDisc * 1.5 * kdGleam * kdSunlit ) );
+		outgoingLight += ( ( 1.0 - kdWet ) * kdFlatly * ( 0.09 + 0.09 * kdWorn + 0.08 * kdStone.x ) ) * ( ( kdFine > 0.0 || kdCover > 0.0 ? kdSkyAt( kdOff ) : kdSkyLow ) + kdSun * ( kdDisc * 1.5 * kdGleam * kdSunlit ) );
 	}
 	#else
 	outgoingLight += diffuseColor.rgb * kdLocal;
 	#endif
+	#ifdef KD_WORKS
+	outgoingLight += kdBurns > 0.0 ? vec3( 3.2, 2.75, 2.1 ) * kdBurns : vec3( 0.25, 1.0, 0.5 ) * - kdBurns;
+	if ( vKdBuilt.z > 5.5 ) outgoingLight = kdTubeColor * 0.3; // (the end of the built road: as dark as what is far off in here)
+	#endif
 	#ifdef KD_DECOR
+	if ( kdRiver > 0.0 ) {
+		// The river under a bridge: it runs across, mirrors the sky at a flat angle and breaks white over stones.
+		vec2 kdRun = vKdWorld.xz * vec2( 0.05, 0.06 );
+		vec4 kdA = texture2D( kdNoise, kdRun + vec2( kdTime * 0.041, 0.0 ) ), kdB = texture2D( kdNoise, kdRun * 3.0 + vec2( kdTime * 0.097, 0.3 ) );
+		vec3 kdUp = normalize( vec3( kdA.g + kdB.g - 1.0, 5.0, kdA.b + kdB.b - 1.0 ) );
+		float kdFlat = 1.0 - clamp( dot( kdUp, kdV ), 0.0, 1.0 );
+		vec3 kdOver = reflect( - kdV, kdUp );
+		kdOver.y = abs( kdOver.y );
+		outgoingLight = mix( outgoingLight, kdSkyAt( kdOver ), kdRiver * ( 0.1 + 0.8 * kdFlat * kdFlat * kdFlat * kdFlat ) );
+		outgoingLight += ( kdSkyLow * 0.45 + kdSunHere * 0.1 ) * ( kdRiver * smoothstep( 0.6, 0.72, kdA.r * 0.5 + kdB.r * 0.5 ) );
+	}
 	if ( kdSteel > 0.5 ) {
 		// Zinc has a soft shine: the sky in the upper wave of the beam, the road in the lower.
 		vec3 kdRail = reflect( - kdV, kdN );
@@ -599,7 +653,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		#endif
 		float kdCoat = vKdSurface.x, kdMetal = vKdFinish.x, kdRough = vKdFinish.y, kdOpen = 1.0 - vKdFinish.z;
 		float kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 ), kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
-		vec3 kdLampSeen = kdLampColor * ( 1.3 * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
+		vec3 kdLampSeen = kdLampColor * ( 1.3 * ( 1.0 - kdCover ) * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
 		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
 		if ( kdMetal > 0.0 ) {
 			// The flakes lie flat: looked at from the side the colour is deeper.
@@ -724,8 +778,8 @@ const SWAY = /* glsl */`
 `;
 
 /** 'traffic': paint, with wheels the shader turns. 'glass': paint one can look through; 'screen': the same, and it can break; 'faded': a car one can drive through, drawn with a share of its pixels left out, so that
- * only its outside shows. 'plant': a prop that sways; 'leaf': one near by, with its leaves cut out. 'town': houses. */
-export type SurfaceKind = 'road' | 'decor' | 'prop' | 'plant' | 'leaf' | 'town' | 'paint' | 'traffic' | 'glass' | 'screen' | 'faded';
+ * only its outside shows. 'plant': a prop that sways; 'leaf': one near by, with its leaves cut out. 'town': houses. 'works': what is built in a tunnel or on a high bridge. */
+export type SurfaceKind = 'road' | 'decor' | 'works' | 'prop' | 'plant' | 'leaf' | 'town' | 'paint' | 'traffic' | 'glass' | 'screen' | 'faded';
 
 /** Give a Lambert material the world's lamps, headlights and water. */
 export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, kind: SurfaceKind): T {
@@ -744,7 +798,9 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
   if (kind === 'town') defines.KD_TOWN = '';
   defines.KD_AIR = '';
   // Height over the road, for the distance to the lamps: exact enough for cars and rails, zero on the road itself.
-  defines.KD_HEIGHT = kind === 'road' ? '0.0' : paint ? '1.0' : 'clamp( vKdWorld.y - kdRoadY, 0.0, 8.0 )';
+  defines.KD_HEIGHT = kind === 'road' ? '0.0' : paint ? '1.0' : kind === 'works' ? 'clamp( vKdBuilt.y, 0.0, 8.0 )' : 'clamp( vKdWorld.y - kdRoadY, 0.0, 8.0 )';
+  // The same for a tunnel's lamps, which hang low: the height of the road at the camera is not good enough there.
+  defines.KD_TUBE_HEIGHT = kind === 'road' ? '0.0' : kind === 'works' ? 'vKdBuilt.y' : '1.0';
   material.defines = { ...(material.defines ?? {}), ...defines };
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, WORLD);
@@ -760,7 +816,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
     }
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying float vKdSunny;\n${PARS}`)
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny;')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= 1.0 - 0.97 * kdCover;')
       .replace('#include <normal_fragment_begin>', `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
       .replace('#include <opaque_fragment>', `${FRAGMENT_LIGHT}\n#include <opaque_fragment>`);
@@ -802,4 +858,24 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
     lineOf = road.seed;
     for (let i = 0; i < ROAD_LINE.points; i++) w.kdRoadAt.value[i] = road.lateral(from + i * ROAD_LINE.step);
   }
+}
+
+/** Ends of the nearest tunnels or bridges, from works.ts. */
+const spans = new Float64Array(NEAR_WORKS * 2);
+function nearWorks(road: Road, kind: number, z: number, originZ: number, reach: number, out: readonly THREE.Vector4[]): number {
+  const n = worksAround(road.seed, kind, z, reach, spans);
+  for (let i = 0; i < NEAR_WORKS; i++) {
+    if (i >= n) { out[i].set(1e6, -1e6, 0, 0); continue; } // (nothing lies in it)
+    const from = spans[i * 2], to = spans[i * 2 + 1], a = road.lateralSlope(from), b = road.lateralSlope(to);
+    out[i].set(from - originZ, to - originZ, a / Math.sqrt(1 + a * a), b / Math.sqrt(1 + b * b));
+  }
+  return n;
+}
+
+/** Tell the shaders which tunnels and high bridges are near (after updateWorld). `far`: how far is drawn; `lamps` 0..1: how much of a night it is. By day a tunnel is lit less than the world outside, and the eyes have to get used to it (game.ts). */
+export function updateWorks(road: Road, z: number, originZ: number, far: number, lamps: number): void {
+  const w = WORLD;
+  w.kdTubes.value = nearWorks(road, TUNNEL, z, originZ, far + 100, w.kdTube.value) > 0 ? far : 0;
+  w.kdDecks.value = nearWorks(road, BRIDGE, z, originZ, far + 100, w.kdDeck.value) > 0 ? 1 : 0;
+  w.kdTubeColor.value.set(1, 0.86, 0.64).multiplyScalar(0.17 + 0.17 * lamps);
 }

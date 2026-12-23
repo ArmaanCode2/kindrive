@@ -12,7 +12,7 @@ import { MAPPED, shadowEnd } from '../src/render/plantShadows';
 import { WORLD } from '../src/render/worldShading';
 import { Sea } from '../src/world/sea';
 
-/** A road that goes through meadow, forest, coast, canyon and town in this order. */
+/** A road that goes through meadow, forest, coast, canyon, town and mountains in this order. */
 const SHOWS_ALL = 9;
 let origin = 0;
 const fakePhysics = { localZ: (z: number) => z - origin } as unknown as PhysicsWorld;
@@ -218,7 +218,8 @@ describe('plants and bridges', () => {
 
 /** World z of the start of every road chunk on screen, sorted. */
 function roads(scene: THREE.Scene): number[] {
-  return scene.children.filter((o) => !(o as THREE.InstancedMesh).isInstancedMesh && o.visible)
+  // (Not the wall that closes a tunnel where the built road ends in it.)
+  return scene.children.filter((o) => !(o as THREE.InstancedMesh).isInstancedMesh && o.visible && !(o as THREE.Mesh).geometry?.getAttribute('built'))
     .map((o) => o.position.z).filter((z, i, a) => a.indexOf(z) === i).sort((a, b) => a - b);
 }
 

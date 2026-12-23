@@ -3,6 +3,7 @@
 // points along the drop's speed as seen from the moving camera: standing still it falls, at speed it flies at you.
 import * as THREE from 'three';
 import { Rng } from '../core/prng';
+import { TUBE_GLSL } from './worksGlsl';
 import { ROAD_LINE_GLSL, WORLD } from './worldShading';
 
 /** Most streaks ever drawn (High, in a downpour). */
@@ -12,7 +13,7 @@ const VERTEX = /* glsl */`
 uniform vec3 kdSkyLow, kdLampColor, kdHeadPos, kdHeadDir;
 uniform float kdHead, kdTime, uShown, uPixel, kdRoadY;
 uniform vec3 uCentre, uDrift;
-${ROAD_LINE_GLSL}
+${ROAD_LINE_GLSL}${TUBE_GLSL}
 attribute vec4 seed;
 varying float vAcross;
 varying vec4 vColor;
@@ -37,6 +38,8 @@ void main() {
 	float share = clamp( 0.006 / width, 0.2, 1.0 );
 	vColor = vec4( light, 0.8 * share * smoothstep( 1.3, 3.2, far ) * smoothstep( 20.0, 9.0, far ) );
 	gl_Position = seed.w * ${MAX_DROPS.toFixed(1)} < uShown ? projectionMatrix * viewMatrix * vec4( at, 1.0 ) : vec4( 2.0, 2.0, 2.0, 1.0 );
+	// None falls in a tunnel.
+	if ( kdTubes > 0.0 ) { vec2 in_ = kdDepths( vec2( p.x - kdRoadX( p.z ), p.z ) ); if ( min( in_.x, in_.y ) > 0.0 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ); }
 }`;
 const FRAGMENT = /* glsl */`
 varying float vAcross;

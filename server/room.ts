@@ -144,6 +144,8 @@ const CLAIM_ABUSE_DROPS = 4;
 export const WRECK_NOTES_PER_SECOND = 6;
 export const WRECK_NOTE_BURST = 12;
 const WRECK_TOP_SPEED = 110;
+/** And how fast it can come down, falling from a high bridge, m/s. */
+const WRECK_FALL_SPEED = 35;
 /** Accepted claims per driver per run: one player cannot use up the room's MAX_CLAIMS_PER_RUN. */
 export const MAX_CLAIMS_PER_DRIVER = 32;
 /** A claimed car's state must be this close (m, horizontally) to the claimer's last relayed frame. */
@@ -1906,9 +1908,9 @@ export class Room<S> {
     const w = this.wrecks.get(id < 0 ? -1 - c.slot : id), ms = Math.round(reported) + 0;
     if (w === undefined || w.slot !== c.slot || w.notes >= MAX_WRECK_NOTES) return;
     if (!(ms > w.lastMs) || ms - w.firstMs > WRECK_NOTES_FOR_MS || ms > this.now - w.t0 + RUN_TIME_LEAD_MS) return;
-    // As far along the ground as a car can have slid, and not into the sky: roads climb 6 m in 100.
-    const slid = Math.hypot(state.px - w.x, state.pz - w.z);
-    if (slid > (WRECK_TOP_SPEED * (ms - w.lastMs)) / 1000 + 5 || Math.abs(state.py - w.y) > 6 + 0.15 * slid) return;
+    // As far along the ground as a car can have slid, and not into the sky: roads climb 6 m in 100. Down it may fall, from a high bridge.
+    const slid = Math.hypot(state.px - w.x, state.pz - w.z), rise = state.py - w.y, after = (ms - w.lastMs) / 1000;
+    if (slid > WRECK_TOP_SPEED * after + 5 || rise > 6 + 0.15 * slid || -rise > 6 + 0.15 * slid + WRECK_FALL_SPEED * after) return;
     if (Math.hypot(state.vx, state.vy, state.vz) > WRECK_TOP_SPEED) return;
     w.lastMs = ms;
     w.notes++;

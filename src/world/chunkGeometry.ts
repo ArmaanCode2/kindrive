@@ -2,8 +2,9 @@
 // Positions are relative to the chunk origin (0, 0, z0) so precision stays good far
 // from the start. No allocation happens in writeChunk, so recycled chunks cost no garbage.
 import { hashInts, unit } from '../core/prng';
-import { CANYON, COAST, FOREST, newPlace, placeAt, seaLevel, seaSide, TOWN, type Place } from './regions';
+import { CANYON, COAST, FOREST, MOUNTAIN, newPlace, passOf, placeAt, regionEnd, regionStart, seaLevel, seaSide, TOWN } from './regions';
 import { landSquare, Road, ROAD } from './road';
+import { BRIDGE, chunkKind, OPEN, TUNNEL, workNear } from './works';
 
 const ROWS_STEP = 5;
 const LENGTH = 100;
@@ -44,6 +45,28 @@ const LAND: Record<number, { base: readonly number[]; hills: readonly number[]; 
   [CANYON]: { base: [-0.02, -0.17, -0.1, 1.1, 7, 13.5, 17.5, 20, 23, 28, 34, 40, 44], hills: [0, 0, 0, 0.05, 0.2, 0.32, 0.36, 0.4, 0.5, 0.6, 0.8, 1, 1], rough: [0, 0, 0.15, 1.4, 2.6, 3, 2.6, 2.2, 2, 1.5, 0, 0, 0] },
   [TOWN]: { base: [-0.02, -0.15, -0.15, -0.15, -0.15, -0.15, -0.15, -0.15, -0.15, -0.1, 0, 2, 5], hills: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0.05, 0.3, 1, 1.6], rough: [] },
 };
+/**
+ * Mountains: a face of rock going up on one side while the land falls away on the other; which side is which changes along
+ * the road. Where they begin and end they are foothills on both sides, so no slope goes down below a sea next to them.
+ */
+/** (The last point is behind the ridge: seen from far down the road a mountain has two sides.) */
+const RISES = [-0.02, -0.17, -0.1, 2.2, 9, 17, 24, 31, 44, 64, 92, 116, 78] as const;
+const FALLS = [-0.02, -0.17, -0.45, -2.4, -5.5, -10, -16, -23, -36, -46, -44, -12, 45] as const;
+const FOOTHILL = [-0.02, -0.17, -0.2, 0.3, 1.2, 2.6, 4.5, 7, 12, 19, 28, 40, 50] as const;
+const PEAKS = { hills: [0, 0, 0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 0.8, 1.2, 1.7, 2.2], rough: [0, 0, 0.1, 0.8, 2, 2.6, 2.8, 2.8, 2.6, 2.4, 1.4, 1, 1] } as const;
+/** Before a tunnel the road runs into a cutting: these heights at its mouth, less the further away, and from there the mountain goes up over it. */
+const CUTTING = [-0.02, -0.17, -0.1, 11.6, 13.5, 17, 21, 26, 38, 55, 80, 102, 72] as const;
+const CUTTING_LONG = 90;
+/** What lies on top of a tunnel: over its edge (point 2 of the land), and in the middle. The vault inside is 8.2 m high. */
+const ROOF = { edge: 9.4, half: 10.4, middle: 11, rise: 0.5, most: 22 } as const;
+/** The valley under a high bridge: it goes down over this many metres from the bridge's ends, and further out it opens this much earlier. */
+const VALLEY_SLOPE = 60;
+const VALLEY_WIDER = [0, 0, 0, 2, 5, 8, 12, 18, 30, 55, 80, 100, 110] as const;
+/** Far out it turns: its floor goes up into the slope that closes it (from a bridge one would look out over the end of the land). A river is seen up to there. */
+const VALLEY_END = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 52] as const;
+const RIVER_POINTS = 11;
+/** Tunnels and bridges shape the land up to this far before them, m. */
+const WORK_REACH = 130;
 /** Toward the sea: how far each point has gone down from the road to the sea bed, this far under water. */
 const SHORE = [0, 0.012, 0.035, 0.11, 0.26, 0.48, 0.76, 0.97, 1, 1, 1, 1, 1] as const;
 const SEA_BED = 3.5;
@@ -52,7 +75,13 @@ const SEA_BED = 3.5;
 const RAIL_VERTS = BEAM.length * 2;
 /** Where the terrain's points begin in a row: first our side (offset < 0), then the other. */
 export const TERRAIN_FROM = 10 + 2 * RAIL_VERTS;
-const DECOR_VERTS_PER_ROW = TERRAIN_FROM + TERRAIN_OFFSETS.length * 2;
+/** The land goes on from one side of the road to the other over a tunnel and under a high bridge: from point 2 of our side to that of the other. */
+const EDGE = ROAD.outerEdge + RAIL_OFFSET + TERRAIN_OFFSETS[2];
+export const MIDDLE_OFFSETS = [-EDGE, -8, 0, 8, EDGE] as const;
+export const MIDDLE_FROM = TERRAIN_FROM + TERRAIN_OFFSETS.length * 2;
+/** `roadX` of these points is their offset and this: for the shader they lie far from the road, where the land is. */
+const MIDDLE_LANE = 40;
+const DECOR_VERTS_PER_ROW = MIDDLE_FROM + MIDDLE_OFFSETS.length;
 
 /** Asphalt spans from the barrier foot (|d| = BARRIER_HALF) to the outer edge; the texture maps u = 0..1 across it. */
 export const ASPHALT_INNER = BARRIER_HALF;
@@ -69,12 +98,16 @@ export const CHUNK = {
 
 /** `roadX`: signed distance of each vertex from the median centre (the street lamps' light depends on it). */
 export interface ChunkBuffers {
+  /** OPEN, TUNNEL or BRIDGE (works.ts). The last two are drawn, and collide, with the triangles of CLOSED. */
+  kind: number;
   road: { positions: Float32Array; normals: Float32Array; uvs: Float32Array; roadX: Float32Array; indices: Uint16Array };
-  /** `ground`: 0 grass, steel and concrete, 1 bare rock (the shader draws its layers), -1 sand. */
+  /** `ground`: 0 grass, steel and concrete, 1 bare rock (the shader draws its layers), 2 snow, -1 sand, -2 the water of a river. */
   decor: { positions: Float32Array; normals: Float32Array; colors: Float32Array; roadX: Float32Array; ground: Float32Array; indices: Uint16Array };
   collider: { vertices: Float32Array; indices: Uint32Array };
   /** Barrier boxes (see BARRIER_WALLS): WALL_FLOATS numbers per box, box (row segment r, wall k) at r * 3 + k. */
   walls: Float32Array;
+  /** The same for a tunnel: TUBE_WALLS, then the four jambs of its mouths (no rotation at all: not in this chunk). Only written in a tunnel. */
+  tube: Float32Array;
 }
 
 // Collider per row: 4 asphalt + the terrain of both sides, from just outside the rail. (Walls are the smooth blocks below: a car
@@ -106,6 +139,17 @@ export const WALL_HALF_LENGTH = 3.1;
 export const WALL_TAPER = 4.5;
 /** Barrier boxes per chunk. */
 export const WALL_BOXES = (ROWS - 1) * BARRIER_WALLS.length;
+/** In a tunnel, on top of those: walls from the height of the rail up, their faces on its line, and the vault as a flat ceiling. Nothing gets out. */
+export const TUBE_WALLS: readonly { offset: number; height: number; halfWidth: number; halfHeight: number }[] = [
+  { offset: -(ROAD.outerEdge + RAIL_OFFSET + 0.5), height: 4.8, halfWidth: 0.5, halfHeight: 3.9 },
+  { offset: ROAD.outerEdge + RAIL_OFFSET + 0.5, height: 4.8, halfWidth: 0.5, halfHeight: 3.9 },
+  { offset: 0, height: 8.5, halfWidth: ROAD.outerEdge + 1, halfHeight: 0.3 },
+];
+export const TUBE_BOXES = (ROWS - 1) * TUBE_WALLS.length;
+/** The stone at both sides of a mouth, from the wall out to the rock: who comes along beside the rail does not get behind the lining.
+ * Its edge lies 0.4 m inside the wall: flush with it, it stopped a car that slid along. Half its size. */
+export const JAMB = { x: 4.4, y: 6.4, z: 0.6, offset: ROAD.outerEdge + RAIL_OFFSET + 4.8, height: 6 } as const;
+export const JAMBS = 4;
 /** Per box: centre x, y, z (relative to the chunk origin), rotation x, y, z, w (box +Z along the segment). */
 export const WALL_FLOATS = 7;
 
@@ -139,22 +183,33 @@ export function createChunkBuffers(): ChunkBuffers {
   const land: [number, number][] = [];
   for (let i = 0; i < COLLIDER_POINTS; i++) land.push([4 + i, i === 0 ? 0 : 3 + i], [i === 0 ? 3 : 3 + COLLIDER_POINTS + i, 4 + COLLIDER_POINTS + i]);
   writeIndices(collider.indices, COLLIDER_VERTS_PER_ROW, [[0, 1], [2, 3], ...land]);
-  const walls = new Float32Array(WALL_BOXES * WALL_FLOATS);
-  return { road, decor, collider, walls };
+  const walls = new Float32Array(WALL_BOXES * WALL_FLOATS), tube = new Float32Array((TUBE_BOXES + JAMBS) * WALL_FLOATS);
+  return { kind: OPEN, road, decor, collider, walls, tube };
 }
+
+/** Triangles of the chunks where the land goes on over or under the road, the same in all of them: no strip next to the road, one across it; and no guardrail in a tunnel. */
+export const CLOSED: { readonly tunnel: Uint16Array<ArrayBuffer>; readonly bridge: Uint16Array<ArrayBuffer>; readonly collider: Uint32Array<ArrayBuffer> } = (() => {
+  const size = (pairs: readonly unknown[]): number => (ROWS - 1) * pairs.length * 6, inTube = decorQuadPairs(TUNNEL), onBridge = decorQuadPairs(BRIDGE);
+  const right = 4, left = 4 + COLLIDER_POINTS, ground: [number, number][] = [[0, 1], [2, 3], [right, 0], [3, left], [right + 1, left + 1]];
+  for (let i = 2; i < COLLIDER_POINTS; i++) ground.push([right + i, right + i - 1], [left + i - 1, left + i]);
+  const tunnel = new Uint16Array(size(inTube)), bridge = new Uint16Array(size(onBridge)), collider = new Uint32Array(size(ground));
+  writeIndices(tunnel, DECOR_VERTS_PER_ROW, inTube); writeIndices(bridge, DECOR_VERTS_PER_ROW, onBridge); writeIndices(collider, COLLIDER_VERTS_PER_ROW, ground);
+  return { tunnel, bridge, collider };
+})();
 
 // Column pairs are ordered so each quad's winding faces the same way as its vertex normal.
 // Vertices on the right-hand side (offset < 0) are written outward, i.e. toward -x, so their
 // pairs are reversed relative to the left-hand side.
-function decorQuadPairs(): [number, number][] {
+function decorQuadPairs(kind: number = OPEN): [number, number][] {
   const pairs: [number, number][] = [
     [0, 1], [1, 2], [2, 3], [4, 5], [6, 7], [7, 8], [8, 9], // median barrier: right side, top, left side
   ];
   const B = BEAM.length, r0 = 10, l0 = 10 + RAIL_VERTS;
-  for (let i = 0; i + 1 < B; i++) pairs.push([r0 + i + 1, r0 + i], [r0 + B + i, r0 + B + i + 1], [l0 + i, l0 + i + 1], [l0 + B + i + 1, l0 + B + i]); // guardrails: toward the road, and their backs
-  const n = TERRAIN_OFFSETS.length;
-  for (let i = 0; i < n - 1; i++) pairs.push([TERRAIN_FROM + i + 1, TERRAIN_FROM + i]); // right terrain
-  for (let i = 0; i < n - 1; i++) pairs.push([TERRAIN_FROM + n + i, TERRAIN_FROM + n + i + 1]); // left terrain
+  if (kind !== TUNNEL) for (let i = 0; i + 1 < B; i++) pairs.push([r0 + i + 1, r0 + i], [r0 + B + i, r0 + B + i + 1], [l0 + i, l0 + i + 1], [l0 + B + i + 1, l0 + B + i]); // guardrails: toward the road, and their backs
+  const n = TERRAIN_OFFSETS.length, first = kind === OPEN ? 0 : 2;
+  for (let i = first; i < n - 1; i++) pairs.push([TERRAIN_FROM + i + 1, TERRAIN_FROM + i]); // right terrain
+  for (let i = first; i < n - 1; i++) pairs.push([TERRAIN_FROM + n + i, TERRAIN_FROM + n + i + 1]); // left terrain
+  if (kind !== OPEN) for (let i = 0; i + 1 < MIDDLE_OFFSETS.length; i++) pairs.push([MIDDLE_FROM + i, MIDDLE_FROM + i + 1]); // and across
   return pairs;
 }
 
@@ -190,7 +245,10 @@ function put3(arr: Float32Array, i: number, x: number, y: number, z: number): vo
 const POINTS = TERRAIN_OFFSETS.length;
 /** Heights of both sides for a chunk's rows and one more at each end (the slope along the road needs them): row, side, point. */
 const heights = new Float64Array((ROWS + 2) * 2 * POINTS);
-const place: Place = newPlace();
+/** The same for the points across the road, where they are drawn. */
+const middles = new Float64Array((ROWS + 2) * MIDDLE_OFFSETS.length);
+/** What all points of a row share, for the row asked for last: height of the road, country, the tunnel or bridge near by, which side of the mountains goes up. */
+const at = { seed: Number.NaN, z: Number.NaN, y: 0, place: newPlace(), work: OPEN as number, from: 0, to: 0, floor: 0, river: 0, up: 0, foot: 0 };
 const COLOR: [number, number, number] = [0, 0, 0];
 const CONCRETE: [number, number, number] = [0.62, 0.62, 0.6];
 const METAL: [number, number, number] = [0.6, 0.62, 0.65];
@@ -210,31 +268,87 @@ function hills(seed: number, z: number, d: number, side: number): number {
   return wide * wide * 24 + small * 6 - 3;
 }
 
+function toRow(road: Road, z: number): void {
+  if (at.z === z && at.seed === road.seed) return;
+  const seed = (at.seed = road.seed), p = placeAt(seed, (at.z = z), at.place), w = workNear(seed, z, WORK_REACH);
+  at.y = road.elevation(z);
+  at.work = w === null ? OPEN : w.kind;
+  if (w !== null) {
+    const { from, to, depth, river } = w, middle = (from + to) / 2;
+    at.from = from; at.to = to;
+    if (w.kind === BRIDGE) { at.floor = road.elevation(middle) - depth; at.river = river ? 1 - smooth((Math.abs(z - middle) - 8) / 10) : 0; }
+  }
+  if (p.a !== MOUNTAIN && p.b !== MOUNTAIN) return;
+  const pass = passOf(seed, p.a === MOUNTAIN ? p.na : p.nb);
+  at.foot = 1 - smooth((Math.min(z - regionStart(pass), regionEnd(pass + 1) - z) - 100) / 260);
+  at.up = smooth((smoothNoise(seed, 861, z, 380) - 0.28) / 0.44);
+}
+
+/** How far the valley has opened at point `i` of the row (0: the land as it is, 1: the floor). */
+const valley = (i: number): number => smooth((Math.min(at.z - at.from, at.to - at.z) + VALLEY_WIDER[i]) / (VALLEY_SLOPE + 0.4 * VALLEY_WIDER[i]));
+/** How uneven rock is at a point of a row, -1..1. */
+const jagged = (seed: number, z: number, i: number, side: number): number => unit(hashInts(seed, 97, Math.round(z / ROWS_STEP), i, side)) + unit(hashInts(seed, 96, Math.floor(z / 15), i, side)) - 1;
+/** Height of what lies on a tunnel over its edge, inside its mouths: it goes on rising. */
+const roofRise = (): number => Math.min(ROOF.most, ROOF.rise * Math.max(0, Math.min(at.z - at.from, at.to - at.z)));
+
 /** Height of point `i` of one side's profile above the road, in country `kind` (region `n`). */
 function landHeight(road: Road, z: number, i: number, side: number, kind: number, n: number): number {
   if (kind === COAST && side === seaSide(road.seed, n)) {
     const drop = road.elevation(z) - seaLevel(road, n) + SEA_BED;
     return i < 2 ? -0.02 - 0.15 * i : -SHORE[i] * drop + (i < 7 ? (unit(hashInts(road.seed, 98, Math.round(z / ROWS_STEP), i)) - 0.5) * 0.5 * i * 0.2 : 0);
   }
+  if (kind === MOUNTAIN) {
+    const up = side < 0 ? at.up : 1 - at.up, h = FALLS[i] + (RISES[i] - FALLS[i]) * up;
+    return h + (FOOTHILL[i] - h) * at.foot + (i < 2 ? 0 : PEAKS.hills[i] * hills(road.seed, z, TERRAIN_OFFSETS[i], side) + PEAKS.rough[i] * (1 - 0.7 * at.foot) * jagged(road.seed, z, i, side));
+  }
   const l = LAND[kind], w = l.hills[i], rough = l.rough.length ? l.rough[i] : 0;
   let h = l.base[i];
   if (w > 0) h += w * hills(road.seed, z, TERRAIN_OFFSETS[i], side);
-  if (rough > 0) h += rough * (unit(hashInts(road.seed, 97, Math.round(z / ROWS_STEP), i, side)) + unit(hashInts(road.seed, 96, Math.floor(z / 15), i, side)) - 1);
+  if (rough > 0) h += rough * jagged(road.seed, z, i, side);
   // Rock walls come and go along the road: lower here, higher there.
   if ((kind === CANYON || kind === COAST) && i > 2) h *= 0.55 + 0.75 * smoothNoise(road.seed, 88 + side, z, 110);
   return h;
 }
 
-/** Height of one terrain profile point (index i on one side) at row z. */
-function profileHeight(road: Road, z: number, i: number, side: number): number {
-  const p = placeAt(road.seed, z, place), a = landHeight(road, z, i, side, p.a, p.na);
-  return road.elevation(z) + (p.t > 0 ? a + (landHeight(road, z, i, side, p.b, p.nb) - a) * p.t : a);
+/**
+ * Height of one terrain profile point (index i on one side) at row z. The same whichever chunk asks, so chunks meet without
+ * a gap; but for point 2 at the mouth of a tunnel, which lies beside the road before it and on the roof in it (`roofed`):
+ * the stone of the mouth stands in that gap.
+ */
+function profileHeight(road: Road, z: number, i: number, side: number, roofed: boolean): number {
+  toRow(road, z);
+  const p = at.place, a = landHeight(road, z, i, side, p.a, p.na);
+  const h = p.t > 0 ? a + (landHeight(road, z, i, side, p.b, p.nb) - a) * p.t : a;
+  if (at.work === OPEN || i < 2) return at.y + h;
+  if (at.work === TUNNEL) {
+    if (i === 2) return at.y + (roofed ? ROOF.edge + roofRise() : h);
+    const over = 1 - smooth(Math.max(at.from - z, z - at.to) / CUTTING_LONG);
+    return at.y + h + Math.max(0, CUTTING[i] + roofRise() + 0.7 * PEAKS.rough[i] * jagged(road.seed, z, i, side) - h) * over;
+  }
+  const v = valley(i);
+  if (v === 0) return at.y + h;
+  // (Where the valley closes, hills stand and no river runs: from the bridge that is the skyline.)
+  const end = i >= RIVER_POINTS, wet = end ? 0 : at.river;
+  const ground = (1 - wet) * (1.4 + 0.02 * TERRAIN_OFFSETS[i] + 0.3 * PEAKS.rough[i] * jagged(road.seed, z, i, side)) + (end ? 0.6 * PEAKS.hills[i] * hills(road.seed, z, TERRAIN_OFFSETS[i], side) : 0);
+  return at.y + h + (at.floor + VALLEY_END[i] + ground - at.y - h) * v;
 }
+
+/** Height of a point across the road at row z of a tunnel's or a bridge's chunk: the roof, or the floor of the valley. */
+function middleHeight(road: Road, z: number, j: number): number {
+  if (j === 0) return profileHeight(road, z, 2, -1, true);
+  if (j === MIDDLE_OFFSETS.length - 1) return profileHeight(road, z, 2, 1, true);
+  toRow(road, z);
+  if (at.work === TUNNEL) return at.y + (j === 2 ? ROOF.middle : ROOF.half) + roofRise() + 1.2 * unit(hashInts(road.seed, 97, Math.round(z / ROWS_STEP), j, 0));
+  const under = at.y - 1.5; // (at the ends of a bridge the earth comes up to its deck)
+  return under + (at.floor + (1 - at.river) * (1.4 + jagged(road.seed, z, j, 0)) - under) * valley(2);
+}
+/** Height of the ground under the middle of a bridge, for its piers. */
+export const underDeck = (road: Road, z: number): number => middleHeight(road, z, 2);
 
 const smooth = (x: number): number => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 /**
  * Colour of the ground in one country, into COLOR; returns what it is (ChunkBuffers `ground`). `steep`: rise per metre;
- * `above`: metres above the sea (coast).
+ * `above`: metres above the sea (coast), above the road (mountains).
  */
 function groundColor(kind: number, i: number, wood: number, steep: number, lift: number, above: number): number {
   const dry = i < 3 ? 1 : i === 3 ? 0.5 : 0, c = COLOR, bare = smooth((steep - 0.38) / 0.3);
@@ -249,6 +363,14 @@ function groundColor(kind: number, i: number, wood: number, steep: number, lift:
     c[0] += (0.36 - c[0]) * bare; c[1] += (0.33 - c[1]) * bare; c[2] += (0.29 - c[2]) * bare;
     c[0] += (0.62 - c[0]) * sand; c[1] += (0.52 - c[1]) * sand; c[2] += (0.36 - c[2]) * sand;
     ground = bare * (1 - sand) - sand;
+  } else if (kind === MOUNTAIN) {
+    // Thin grass and scree low down, grey rock where it is steep, snow high up wherever it can lie.
+    const rock = smooth((steep - 0.45) / 0.35), snow = smooth((above - 38 - (lift - 1) * 160) / 14) * (1 - 0.85 * smooth((steep - 1.15) / 0.7));
+    c[0] = 0.17 + 0.13 * dry; c[1] = 0.195 + 0.09 * dry; c[2] = 0.09 + 0.1 * dry;
+    c[0] += (0.33 - c[0]) * rock; c[1] += (0.325 - c[1]) * rock; c[2] += (0.32 - c[2]) * rock;
+    c[0] += (0.8 - c[0]) * snow; c[1] += (0.84 - c[1]) * snow; c[2] += (0.9 - c[2]) * snow;
+    ground = Math.max(rock, i > 3 ? 0.5 : 0);
+    ground += (2 - ground) * snow;
   } else if (kind === FOREST) {
     c[0] = 0.115 + 0.1 * dry; c[1] = 0.135 + 0.085 * dry; c[2] = 0.05 + 0.045 * dry; // moss and needles
   } else if (kind === TOWN) {
@@ -282,13 +404,14 @@ export function terrainHeight(road: Road, z: number, offset: number): number {
   while (i < last - 1 && d > TERRAIN_OFFSETS[i + 1]) i++;
   const t = Math.min(1, Math.max(0, (d - TERRAIN_OFFSETS[i]) / (TERRAIN_OFFSETS[i + 1] - TERRAIN_OFFSETS[i])));
   const z0 = Math.floor(z / ROWS_STEP) * ROWS_STEP;
-  const u = (z - z0) / ROWS_STEP;
-  const at = (zr: number) => profileHeight(road, zr, i, side) * (1 - t) + profileHeight(road, zr, i + 1, side) * t;
-  return at(z0) * (1 - u) + at(z0 + ROWS_STEP) * u;
+  const u = (z - z0) / ROWS_STEP, roofed = chunkKind(road.seed, Math.floor(z / LENGTH) * LENGTH) === TUNNEL;
+  const row = (zr: number) => profileHeight(road, zr, i, side, roofed) * (1 - t) + profileHeight(road, zr, i + 1, side, roofed) * t;
+  return row(z0) * (1 - u) + row(z0 + ROWS_STEP) * u;
 }
 
+
 /** The collider's points of the row at z: the asphalt, then the land of our side and of the other. `at`: height of point i on a side, against the road. */
-function writeColliderRow(road: Road, r: number, z0: number, cv: Float32Array): void {
+function writeColliderRow(road: Road, r: number, z0: number, cv: Float32Array, roofed: boolean): void {
   const z = z0 + r * ROWS_STEP, y0 = road.elevation(z), s = road.lateralSlope(z), inv = 1 / Math.sqrt(1 + s * s), nx = inv, nz = -s * inv, cx = road.lateral(z);
   let c = r * COLLIDER_VERTS_PER_ROW;
   const put = (off: number, y: number) => {
@@ -299,13 +422,15 @@ function writeColliderRow(road: Road, r: number, z0: number, cv: Float32Array): 
     c++;
   };
   put(-ROAD.outerEdge, y0); put(-BARRIER_HALF, y0); put(BARRIER_HALF, y0); put(ROAD.outerEdge, y0);
-  for (let side = -1; side <= 1; side += 2) for (let i = 1; i <= COLLIDER_POINTS; i++) put(side * (ROAD.outerEdge + RAIL_OFFSET + TERRAIN_OFFSETS[i]), profileHeight(road, z, i, side));
+  for (let side = -1; side <= 1; side += 2) for (let i = 1; i <= COLLIDER_POINTS; i++) put(side * (ROAD.outerEdge + RAIL_OFFSET + TERRAIN_OFFSETS[i]), profileHeight(road, z, i, side, roofed));
 }
 
 /** Fill only the collider (indices are fixed) for the chunk at z0: for the physics-side streamer that does not need render data. */
 export function writeChunkCollider(road: Road, z0: number, buf: ChunkBuffers): void {
-  for (let r = 0; r < ROWS; r++) writeColliderRow(road, r, z0, buf.collider.vertices);
+  buf.kind = chunkKind(road.seed, z0);
+  for (let r = 0; r < ROWS; r++) writeColliderRow(road, r, z0, buf.collider.vertices, buf.kind === TUNNEL);
   writeBarrierWalls(road, z0, buf.walls);
+  if (buf.kind === TUNNEL) writeTube(road, z0, buf.tube);
 }
 
 const wallA = { x: 0, y: 0, z: 0 };
@@ -322,17 +447,35 @@ function roadPoint(road: Road, z: number, off: number, h: number, z0: number, ou
 
 /** Fill the barrier box poses of the chunk at z0 (see BARRIER_WALLS). No allocation. */
 export function writeBarrierWalls(road: Road, z0: number, out: Float32Array): void {
+  writeBoxes(road, z0, BARRIER_WALLS, out);
+}
+
+/** The walls and the ceiling of a tunnel's chunk, and the jambs of the mouths that lie at its ends. */
+function writeTube(road: Road, z0: number, out: Float32Array): void {
+  writeBoxes(road, z0, TUBE_WALLS, out);
+  toRow(road, z0 + LENGTH / 2);
+  const first = at.from === z0, last = at.to === z0 + LENGTH;
+  for (let k = 0; k < JAMBS; k++) {
+    const o = (TUBE_BOXES + k) * WALL_FLOATS, end = k < 2 ? 0 : 1, here = end ? last : first, z = z0 + end * LENGTH, turn = Math.atan(road.lateralSlope(z)) / 2;
+    if (!here) { out[o + 3] = out[o + 4] = out[o + 5] = out[o + 6] = 0; continue; }
+    roadPoint(road, z, (k % 2 ? 1 : -1) * JAMB.offset, JAMB.height, z0, wallA);
+    out[o] = wallA.x; out[o + 1] = wallA.y; out[o + 2] = wallA.z + (end ? 1 : -1) * JAMB.z;
+    out[o + 3] = 0; out[o + 4] = Math.sin(turn); out[o + 5] = 0; out[o + 6] = Math.cos(turn);
+  }
+}
+
+function writeBoxes(road: Road, z0: number, list: readonly { offset: number; height: number }[], out: Float32Array): void {
   for (let r = 0; r < ROWS - 1; r++) {
     const za = z0 + r * ROWS_STEP, zb = za + ROWS_STEP;
-    for (let k = 0; k < BARRIER_WALLS.length; k++) {
-      const w = BARRIER_WALLS[k];
+    for (let k = 0; k < list.length; k++) {
+      const w = list[k];
       roadPoint(road, za, w.offset, w.height, z0, wallA);
       roadPoint(road, zb, w.offset, w.height, z0, wallB);
       const dx = wallB.x - wallA.x, dy = wallB.y - wallA.y, dz = wallB.z - wallA.z;
       const yaw = Math.atan2(dx, dz);
       const pitch = -Math.atan2(dy, Math.hypot(dx, dz)); // +X rotation tips +Z down
       const sy = Math.sin(yaw / 2), cy = Math.cos(yaw / 2), sp = Math.sin(pitch / 2), cp = Math.cos(pitch / 2);
-      const o = (r * BARRIER_WALLS.length + k) * WALL_FLOATS;
+      const o = (r * list.length + k) * WALL_FLOATS;
       out[o] = (wallA.x + wallB.x) / 2;
       out[o + 1] = (wallA.y + wallB.y) / 2;
       out[o + 2] = (wallA.z + wallB.z) / 2;
@@ -350,7 +493,11 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
   // Asphalt runs right up to the foot of the median barrier so no gap shows.
   const inner = BARRIER_HALF;
   const outer = ROAD.outerEdge;
-  for (let r = -1; r <= ROWS; r++) for (let k = 0; k < 2; k++) for (let i = 0; i < POINTS; i++) heights[((r + 1) * 2 + k) * POINTS + i] = profileHeight(road, z0 + r * ROWS_STEP, i, k * 2 - 1);
+  const kind = (buf.kind = chunkKind(road.seed, z0)), roofed = kind === TUNNEL, across_ = kind !== OPEN;
+  for (let r = -1; r <= ROWS; r++) {
+    for (let k = 0; k < 2; k++) for (let i = 0; i < POINTS; i++) heights[((r + 1) * 2 + k) * POINTS + i] = profileHeight(road, z0 + r * ROWS_STEP, i, k * 2 - 1, roofed);
+    if (across_) for (let j = 0; j < MIDDLE_OFFSETS.length; j++) middles[(r + 1) * MIDDLE_OFFSETS.length + j] = middleHeight(road, z0 + r * ROWS_STEP, j);
+  }
   for (let r = 0; r < ROWS; r++) {
     const z = z0 + r * ROWS_STEP;
     const y0 = road.elevation(z);
@@ -376,7 +523,7 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
     // --- decor
     let d = r * DECOR_VERTS_PER_ROW;
     const dp = buf.decor.positions, dn = buf.decor.normals, dc = buf.decor.colors;
-    const at = (off: number, h: number) => {
+    const point = (off: number, h: number) => {
       const k = landSquare(off);
       tmp.x = cx + off * (nx * k + 1 - k);
       tmp.y = y0 + h;
@@ -384,7 +531,7 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
       return tmp;
     };
     const vert = (off: number, h: number, nrmX: number, nrmY: number, nrmZ: number, c: [number, number, number]) => {
-      const p = at(off, h);
+      const p = point(off, h);
       put3(dp, d, p.x, p.y, p.z);
       put3(dn, d, nrmX, nrmY, nrmZ);
       put3(dc, d, c[0], c[1], c[2]);
@@ -402,28 +549,50 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
       vert(side * (outer + RAIL_OFFSET + BEAM[i][1] + 0.005 * back), BEAM[i][0], toRoad * nx, up, toRoad * nz, METAL);
     }
     // The land: heights and slopes of its profile, coloured by the country it is in.
-    const p = placeAt(road.seed, z, place);
+    toRow(road, z);
+    const p = at.place, water = kind === BRIDGE && at.river > 0.6;
     for (let k = 0; k < 2; k++) {
       const side = k * 2 - 1, row = ((r + 1) * 2 + k) * POINTS;
       for (let i = 0; i < POINTS; i++) {
         const off = side * (outer + RAIL_OFFSET + TERRAIN_OFFSETS[i]);
-        const lo = Math.max(0, i - 1), hi = Math.min(POINTS - 1, i + 1);
+        // (Next to a roof or a valley the point before lies beside the road, not on the same ground.)
+        const lo = across_ && i === 2 ? 2 : Math.max(0, i - 1), hi = Math.min(POINTS - 1, i + 1);
         const across = (side * (heights[row + hi] - heights[row + lo])) / (TERRAIN_OFFSETS[hi] - TERRAIN_OFFSETS[lo]); // rise per metre to the left
-        const along = i < 3 ? 0 : (heights[row + 2 * POINTS + i] - heights[row - 2 * POINTS + i]) / (2 * ROWS_STEP);
+        const along = i < (across_ ? 2 : 3) ? 0 : (heights[row + 2 * POINTS + i] - heights[row - 2 * POINTS + i]) / (2 * ROWS_STEP);
         const gx = -(across * nx + along * -nz), gz = -(across * nz + along * nx), len = Math.hypot(gx, 1, gz), steep = Math.hypot(across, along);
         const wood = woodland(road.seed, z, off), lift = 0.92 + 0.16 * smoothNoise(road.seed, 78 + side, z + TERRAIN_OFFSETS[i] * 2, 60);
-        const above = (kind: number, n: number) => (kind === COAST && side === seaSide(road.seed, n) ? heights[row + i] - seaLevel(road, n) : 100);
-        let ground = groundColor(p.a, i, wood, steep, lift, above(p.a, p.na));
+        const above = (kind: number, n: number) => (kind === MOUNTAIN ? heights[row + i] - y0 : kind === COAST && side === seaSide(road.seed, n) ? heights[row + i] - seaLevel(road, n) : 100);
+        // (No gravel on a roof or in a valley: there the points next to the road lie as far from it as the others.)
+        const like = across_ && (i === 2 || i === 3) && (roofed || valley(2) > 0.05) ? 5 : i;
+        let ground = groundColor(p.a, like, wood, steep, lift, above(p.a, p.na));
         if (p.t > 0) {
-          const c0 = COLOR[0], c1 = COLOR[1], c2 = COLOR[2], g = groundColor(p.b, i, wood, steep, lift, above(p.b, p.nb));
+          const c0 = COLOR[0], c1 = COLOR[1], c2 = COLOR[2], g = groundColor(p.b, like, wood, steep, lift, above(p.b, p.nb));
           COLOR[0] = c0 + (COLOR[0] - c0) * p.t; COLOR[1] = c1 + (COLOR[1] - c1) * p.t; COLOR[2] = c2 + (COLOR[2] - c2) * p.t;
           ground += (g - ground) * p.t;
         }
+        if (water && i > 1 && i < RIVER_POINTS && valley(i) > 0.9) ground = river();
         buf.decor.ground[d] = i === 0 ? 0 : ground;
         vert(off, heights[row + i] - y0, gx / len, 1 / len, gz / len, COLOR);
       }
     }
-    writeColliderRow(road, r, z0, buf.collider.vertices);
+    if (!across_) for (let j = 0; j < MIDDLE_OFFSETS.length; j++) put3(dp, d++, cx, y0, z - z0); // (not drawn: in the middle of the road, where they make nothing larger)
+    else for (let j = 0, M = MIDDLE_OFFSETS.length; j < M; j++) {
+      const m = (r + 1) * M + j, lo = Math.max(0, j - 1), hi = Math.min(M - 1, j + 1), off = MIDDLE_OFFSETS[j];
+      const across = (middles[m - j + hi] - middles[m - j + lo]) / (MIDDLE_OFFSETS[hi] - MIDDLE_OFFSETS[lo]), along = (middles[m + M] - middles[m - M]) / (2 * ROWS_STEP);
+      const gx = -(across * nx + along * -nz), gz = -(across * nz + along * nx), len = Math.hypot(gx, 1, gz);
+      const ground = water && valley(2) > 0.9 ? river() : groundColor(p.a, 5, 0, Math.hypot(across, along), 1, middles[m] - y0);
+      buf.decor.ground[d] = ground;
+      vert(off, middles[m] - y0, gx / len, 1 / len, gz / len, COLOR);
+      buf.decor.roadX[d - 1] = MIDDLE_LANE + off;
+    }
+    writeColliderRow(road, r, z0, buf.collider.vertices, roofed);
   }
   writeBarrierWalls(road, z0, buf.walls);
+  if (roofed) writeTube(road, z0, buf.tube);
+}
+
+/** The river in a valley: its colour, into COLOR; the shader makes water of it. */
+function river(): number {
+  COLOR[0] = 0.045; COLOR[1] = 0.12; COLOR[2] = 0.12;
+  return -2;
 }

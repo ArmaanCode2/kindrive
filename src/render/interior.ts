@@ -44,6 +44,8 @@ uniform vec2 uLane;
 varying vec3 vAt, vIn, vTint, vLook, vStuff, vFace;
 varying float vCoat;
 void main() {
+	// In a tunnel: its vault instead of the sky, no street lamps, and the sun only as far as it shines in (its own lamps are in uInside).
+	if ( kdTubes > 0.0 ) kdEnter( uLane + vAt.xz, 0.9 );
 	vec3 n = normalize( vIn );
 	if ( ! gl_FrontFacing ) n = -n;
 	// Leather and soft plastic have a grain, 3 mm across, and are not quite the same all over. Glass, chrome and lacquer are smooth.
@@ -70,10 +72,10 @@ void main() {
 		float ends = max( smoothstep( uRoof.w - 0.03, uRoof.w + 0.05, hit.z ), smoothstep( uRoof.z + 0.04, uRoof.z - 0.04, hit.z ) );
 		float door = 1.0;
 		if ( abs( uSunIn.x ) > 0.01 ) door = smoothstep( 0.36, 0.4, vAt.y + uSunIn.y * ( 0.78 * sign( uSunIn.x ) - vAt.x ) / uSunIn.x );
-		light += kdSun * ( 0.62 * kdDisc * s * max( ends * max( door, step( abs( hit.x ), 0.7 ) ), side * door ) * mix( 0.5, 1.0, open ) );
+		light += kdSun * ( 0.62 * kdDisc * kdSunShare * s * max( ends * max( door, step( abs( hit.x ), 0.7 ) ), side * door ) * mix( 0.5, 1.0, open ) );
 	}
 	// Street lamps go by overhead: their light comes in from the front, then from the sides, then is gone.
-	light += kdLampColor * ( kdLampAt( uLane + vAt.xz, 0.9 ) * ( 0.1 + 0.42 * max( n.y, 0.0 ) + 0.25 * max( n.z, 0.0 ) + 0.2 * abs( n.x ) ) * open * deep );
+	light += kdLampColor * ( ( 1.0 - kdCover ) * kdLampAt( uLane + vAt.xz, 0.9 ) * ( 0.1 + 0.42 * max( n.y, 0.0 ) + 0.25 * max( n.z, 0.0 ) + 0.2 * abs( n.x ) ) * open * deep );
 	// The lines of light, on what is right beside them.
 	float near = min( abs( vAt.y - 0.198 ), 0.4 );
 	light += uGlow * ( exp( -near * 16.0 ) * step( 0.25, max( vAt.z, abs( vAt.x ) - 0.4 ) ) );

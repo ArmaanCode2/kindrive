@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { hashInts, unit } from '../core/prng';
 import type { PhysicsWorld } from '../physics/physics';
-import { CANYON, COAST, FOREST, kindOf, MEADOW, newPlace, placeAt, regionAt, TOWN } from './regions';
+import { CANYON, COAST, FOREST, kindOf, MEADOW, MOUNTAIN, newPlace, placeAt, regionAt, TOWN } from './regions';
 import { ROAD, type Road } from './road';
+import { workNear } from './works';
 
 /** One place for a landmark in every stretch of this length, metres; the first stretch stays free. */
 export const STRETCH = 700;
@@ -19,9 +20,11 @@ export function landmarkAt(seed: number, n: number): Landmark | null {
   if (lot > 0.82) return null;
   // Between two street lamps (they stand at 25 m, 75 m, ... ), so nothing cuts through a lamp post.
   const z = n * STRETCH + Math.floor(h(1) * 6) * 50;
-  // (No bridge out into the sea.)
-  const coast = kindOf(seed, regionAt(z - 150)) === COAST || kindOf(seed, regionAt(z + 150)) === COAST;
-  return { kind: lot < 0.36 && !coast ? 'bridge' : 'signs', z, variety: Math.floor(h(2) * SIGNS.length) };
+  // (Tunnels and high bridges came first: nothing in, on or right before them.)
+  if (workNear(seed, z, 60) !== null) return null;
+  // (No bridge out into the sea, or from a mountain into the air.)
+  const a = kindOf(seed, regionAt(z - 150)), b = kindOf(seed, regionAt(z + 150)), level = a !== COAST && b !== COAST && a !== MOUNTAIN && b !== MOUNTAIN;
+  return { kind: lot < 0.36 && level ? 'bridge' : 'signs', z, variety: Math.floor(h(2) * SIGNS.length) };
 }
 
 /** How far a bridge's deck reaches from the median, and the bank of earth it ends on: how far the slopes run out, and how deep it goes. */
@@ -68,7 +71,7 @@ function boxes(list: readonly (readonly [number, number, number, number, number,
 }
 
 /** Colour of the ground beside the road, by country (light, not screen values). */
-const GROUND: Record<number, readonly [number, number, number]> = { [MEADOW]: [0.2, 0.27, 0.1], [FOREST]: [0.125, 0.145, 0.055], [COAST]: [0.27, 0.31, 0.13], [CANYON]: [0.42, 0.25, 0.155], [TOWN]: [0.23, 0.28, 0.12] };
+const GROUND: Record<number, readonly [number, number, number]> = { [MEADOW]: [0.2, 0.27, 0.1], [FOREST]: [0.125, 0.145, 0.055], [COAST]: [0.27, 0.31, 0.13], [CANYON]: [0.42, 0.25, 0.155], [TOWN]: [0.23, 0.28, 0.12], [MOUNTAIN]: [0.25, 0.25, 0.16] };
 /** Points in banks(): two banks of ten triangles. */
 const BANK_POINTS = 60;
 /** The banks a bridge's road comes up on, one at each side: level under the deck, sloping down to the front, the back and the far end. */

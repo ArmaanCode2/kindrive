@@ -34,6 +34,8 @@ export class SoundFrame {
   /** Tyres working hard but not sliding, and the air of a truck we pass, 0..1. */
   scrub = 0; gust = 0;
   wet = 0; rain = 0; storm = 0; flash = 0; strike = 0;
+  /** How far inside a tunnel the listener is, 0..1. */
+  cover = 0;
   /** Hazard lights of our car: on now, blinking at all. */
   hazardLit = false; hazards = false;
   readonly friends: readonly HeardCar[] = Array.from({ length: NEAR_FRIENDS }, heardCar);
@@ -41,7 +43,7 @@ export class SoundFrame {
   private readonly far = { friends: new Float32Array(NEAR_FRIENDS), traffic: new Float32Array(NEAR_TRAFFIC) };
 
   begin(): void {
-    this.quiet = true; this.inside = this.engine = this.airborne = this.hazards = this.hazardLit = false;
+    this.quiet = true; this.cover = 0; this.inside = this.engine = this.airborne = this.hazards = this.hazardLit = false;
     this.speed = this.slide = this.scrape = this.gas = this.grooves = this.draft = this.scrub = this.gust = 0;
     for (const c of this.friends) c.on = false;
     for (const c of this.traffic) c.on = false;
@@ -173,6 +175,9 @@ class EngineVoice {
   silent(): void { for (let i = 0; i < BANDS; i++) { this.gas[i].volume(0); this.off[i]?.volume(0); } }
 }
 
+/** The walls of a tunnel throw everything back: first after this long, s, then again and again, each time by this share of it, duller than it was. */
+const ECHO = { after: 0.083, again: 0.52, dull: 1900, loud: 0.5 } as const;
+
 /** Loops of the world, by the name of their sound. */
 const WORLD_LOOPS = ['squeal', 'spray', 'wind', 'road', 'grooves', 'scrape', 'rain', 'roof'] as const;
 type WorldLoop = (typeof WORLD_LOOPS)[number];
@@ -185,6 +190,8 @@ class Mixer {
   readonly master: Dial; readonly engineVolume: Dial; readonly effectsVolume: Dial; readonly uiVolume: Dial;
   /** The world as a whole (off in the menu and in a pause), and how much the car's body keeps out. */
   readonly world: Dial; readonly walls: Dial; readonly tone: Dial;
+  /** How much of a tunnel's echo is heard (none where the browser cannot make one). */
+  readonly echo: Dial | null = null;
 
   constructor(readonly ctx: BaseAudioContext) {
     const gain = (to: AudioNode, value = 1): GainNode => { const g = ctx.createGain(); g.gain.value = value; g.connect(to); return g; };
@@ -196,6 +203,15 @@ class Mixer {
     walls.type = 'lowpass'; walls.frequency.value = 16000; walls.Q.value = 0.5; const body = gain(world); walls.connect(body);
     this.engine = gain(walls); this.effects = gain(walls); this.ui = gain(master);
     const roof = gain(world); // the drops on the roof are not muffled by it
+    if (ctx.createDelay) {
+      // Engines, tyres and other cars go through it; the volume before the delay, so nothing is left of a tunnel in the open.
+      const send = ctx.createGain(), dull = ctx.createBiquadFilter(), late = ctx.createDelay(0.5), again = ctx.createGain();
+      send.gain.value = 0;
+      dull.type = 'lowpass'; dull.frequency.value = ECHO.dull; dull.Q.value = 0.4;
+      late.delayTime.value = ECHO.after; again.gain.value = ECHO.again;
+      this.engine.connect(send); this.effects.connect(send); send.connect(late); late.connect(dull); dull.connect(again); again.connect(late); dull.connect(walls);
+      this.echo = new Dial(ctx, send.gain, 0.15, 0.005);
+    }
     this.master = new Dial(ctx, master.gain, 0.03, 0.001); this.world = new Dial(ctx, world.gain, 0.12, 0.001);
     this.engineVolume = new Dial(ctx, this.engine.gain, 0.03, 0.001); this.effectsVolume = new Dial(ctx, this.effects.gain, 0.03, 0.001); this.uiVolume = new Dial(ctx, this.ui.gain, 0.03, 0.001);
     this.walls = new Dial(ctx, body.gain, 0.08, 0.005); this.tone = new Dial(ctx, walls.frequency, 0.08, 30);
@@ -383,6 +399,7 @@ export class SoundSystem {
     m.world.to(1);
     // Inside, the body takes the edge off everything; the engine's drone stays.
     m.walls.to(f.inside ? 0.8 : 1); m.tone.to(f.inside ? 1500 : 16000);
+    m.echo?.to(ECHO.loud * f.cover);
     const v = Math.abs(f.speed), fast = Math.min(1, v / 65), l = m.loops, soak = 1 - 0.75 * f.wet;
 
     // ---- our car
@@ -397,7 +414,7 @@ export class SoundSystem {
     this.lastGear = f.gear; this.lastGas += (f.gas - this.lastGas) * Math.min(1, dt * 12);
 
     // (Half as loud as it began, and it grows slower towards top speed: the engine leads.)
-    l.wind.volume(0.33 * fast * fast * (1 - 0.15 * fast) * (f.inside ? 0.8 : 1) * (1 - 0.55 * f.draft) + 0.22 * f.gust); l.wind.pitch((0.75 + 0.45 * fast) * (1 - 0.12 * f.draft));
+    l.wind.volume(0.33 * fast * fast * (1 - 0.15 * fast) * (f.inside ? 0.8 : 1) * (1 - 0.55 * f.draft) * (1 - 0.35 * f.cover) + 0.22 * f.gust); l.wind.pitch((0.75 + 0.45 * fast) * (1 - 0.12 * f.draft) * (1 - 0.14 * f.cover)); // (in a tunnel the air is pushed along: softer and deeper)
     const onRoad = f.airborne ? 0 : 1;
     l.road.volume(onRoad * 0.36 * Math.min(1, v / 38) * (f.inside ? 1 : 0.6)); l.road.pitch(0.72 + 0.5 * fast);
     l.grooves.volume(onRoad * 0.6 * f.grooves * Math.min(1, v / 14) * (f.inside ? 1.1 : 0.8)); l.grooves.pitch(Math.min(2.4, Math.max(0.15, v / 30)));

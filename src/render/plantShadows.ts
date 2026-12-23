@@ -4,7 +4,8 @@
 // away is worked out as below cars (groundShadows.ts), whose numbers it shares.
 import * as THREE from 'three';
 import { sendPart } from './uploads';
-import { SUN_RIM, WORLD } from './worldShading';
+import { TUBE_GLSL } from './worksGlsl';
+import { ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
 
 const FLOATS = 12;
 /** What the shadow looks like: a cone, a crown on a trunk, a crown high up on a thin trunk, a low lump. */
@@ -29,6 +30,8 @@ attribute vec4 spot; // where it stands, and how wide it is
 attribute vec4 rise; // its height, the slope of the land along x and z, its shape (MAPPED: and it is in the shadow map)
 attribute vec4 stop_; // the way to the road (x, z), and how far that way the shadow may go
 uniform vec3 uSun; // the way to the sun for each metre up; z: there is one
+${ROAD_LINE_GLSL}
+varying vec2 vLane;
 varying vec2 vAt;
 varying vec4 vBody; // length of the shadow, width, shape, a number of its own
 varying vec3 vWorld;
@@ -43,12 +46,15 @@ void main() {
 	vWorld = spot.xyz + vec3( d.x, dot( d, slope ) + 0.16, d.y );
 	float mapped = step( 3.5, rise.w );
 	vBody = vec4( length_, spot.w, rise.w - 4.0 * mapped, fract( spot.x * 0.37 + rise.x * 1.7 ) );
+	vLane = vec2( vWorld.x - kdRoadX( vWorld.z ), vWorld.z );
 	vec4 mv = viewMatrix * vec4( vWorld, 1.0 );
 	vFar = vec3( - mv.z, mapped, stop_.z - dot( d, stop_.xy ) );
 	gl_Position = projectionMatrix * mv;
 }`;
 
 const FRAGMENT = /* glsl */`
+${TUBE_GLSL}
+varying vec2 vLane;
 uniform vec3 uSky, uSunlight, uSun;
 uniform float uMapped, uScreen, fogNear, fogFar;
 uniform mat4 uMap;
@@ -59,6 +65,8 @@ varying vec3 vWorld;
 varying vec3 vFar;
 void main() {
 	if ( vFar.z < 0.0 ) discard;
+	// The shadow of a tree on the mountain does not reach into the tunnel below it.
+	if ( kdTubes > 0.0 ) { vec2 d = kdDepths( vLane ); if ( min( d.x, d.y ) > 0.0 ) discard; }
 	float length_ = vBody.x, wide = vBody.y, u = vAt.x, v = abs( vAt.y ), shape = vBody.z;
 	float rag = texture2D( kdNoise, vAt * 0.21 + vBody.w ).g - 0.45, hid = 0.0;
 	if ( uSunlight.g > 0.0 && length_ > 0.1 ) {
