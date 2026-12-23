@@ -38,6 +38,16 @@ try {
     await shot(p, `${car}: hazard lights, front`, [28, 1.1, 3.6]); await shot(p, 'side, front', [75, 1, 3.6]); await shot(p, 'back', [152, 1.1, 3.6]); await shot(p, 'side, back', [108, 1, 3.6]);
     await p.context().close();
   }
+  if (only.includes('lamps')) {
+    const p = await open('mid', 'clear-night', 'hatchback');
+    await p.evaluate(() => { const g = __game, car = g.roadLights.car.bind(g.roadLights); g.roadLights.car = (s, pos, rot, far, brake, beam) => { car(s, pos, rot, far, window.__brake ? 1 : brake, beam); if (window.__blink) { g.roadLights.indicator(s, pos, rot, far, 1); g.roadLights.indicator(s, pos, rot, far, -1); } }; });
+    for (const car of ['hatchback', 'sedan', 'sports']) {
+      await p.evaluate((car) => { __store.update({ driving: { car } }); __game.restartRun(); window.__brake = window.__blink = false; }, car); await p.waitForTimeout(500);
+      await shot(p, `${car}: night, front`, [28, 1.1, 4]); await shot(p, 'side, front', [82, 1, 4]);
+      await p.evaluate(() => { window.__brake = window.__blink = true; }); await shot(p, 'braking and indicators, back', [152, 1.1, 4]); await shot(p, 'side, back', [98, 1, 4]);
+    }
+    await p.context().close();
+  }
   const s = await (await browser.newContext()).newPage(); await s.setViewportSize({ width: only === 'shadows' ? 2400 : 1920, height: 200 });
   await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:grid;grid-template-columns:repeat(${only === 'shadows' ? 5 : 4},474px);gap:4px">${shots.map(([t, f]) => `<figure style="margin:0"><img style="width:100%;display:block" src="data:image/jpeg;base64,${readFileSync(f).toString('base64')}"><figcaption>${t}</figcaption></figure>`).join('')}</body>`);
   await s.screenshot({ path: `${out}/sheet-${name}.jpg`, type: 'jpeg', quality: 88, fullPage: true }); console.log(`${out}/sheet-${name}.jpg`);

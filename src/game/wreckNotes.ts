@@ -9,15 +9,15 @@ import { copyBodyState, newBodyState } from './runEvents';
 import type { WreckModel } from './wrecks';
 
 /** Looked at this often; told at most this often, when this far off (metres, and share of a turn's cosine). */
-const LOOK_MS = 100;
-const GAP_MS = 350;
+const LOOK_MS = 66;
+const GAP_MS = 250;
 const OFF_M = 0.6;
 const OFF_TURN = Math.cos((12 / 2) * (Math.PI / 180));
 /** Once it lies still, it is put right down to this. */
 const REST_OFF_M = 0.15;
 const REST_OFF_TURN = Math.cos((4 / 2) * (Math.PI / 180));
 /** Moved less than this between two looks: it lies still. */
-const STILL_M = 0.004;
+const STILL_M = 0.003;
 /** Our own car and the traffic cars we hit that are followed at the same time. */
 const FOLLOWED = 24;
 
@@ -55,11 +55,12 @@ export class WreckNotes {
       w.x = real.px; w.z = real.pz;
       const d = model(w.state, (runMs - w.toldMs) / 1000, w.model < 0 ? PLAYER_REST_HEIGHT : trafficRestHeight(w.model), this.drawn, w.model);
       const off = Math.hypot(d.px - real.px, d.py - real.py, d.pz - real.pz), turn = Math.abs(d.qx * real.qx + d.qy * real.qy + d.qz * real.qz + d.qw * real.qw);
-      // (Still, but the others' is still sliding: wait for it, it may come to rest at the right place.)
-      if (still ? off < REST_OFF_M && turn > REST_OFF_TURN : (off < OFF_M && turn > OFF_TURN) || runMs - w.toldMs < GAP_MS || w.notes >= MAX_WRECK_NOTES - 1) {
-        if (still && Math.hypot(d.vx, d.vz) < 0.01) this.drop(i);
+      if (still ? off < REST_OFF_M && turn > REST_OFF_TURN : off < OFF_M && turn > OFF_TURN) {
+        if (still && Math.hypot(d.vx, d.vz) < 0.01) this.drop(i); // both at rest, at the same place
         continue;
       }
+      // The last one is kept for where it comes to rest.
+      if ((w.notes > 0 && runMs - w.toldMs < GAP_MS) || (!still && w.notes >= MAX_WRECK_NOTES - 1)) continue;
       if (still) real.vx = real.vy = real.vz = real.wx = real.wy = real.wz = 0;
       else sim.wreckMotion(w.id, real);
       if (!send(w.id, runMs, real)) continue;

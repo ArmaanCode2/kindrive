@@ -18,7 +18,7 @@ import { copyBodyState, newBodyState } from './runEvents';
 /** The snap from the drawn pose to the crash pose takes this long (plan 5.5). */
 export const WRECK_BLEND_MS = 100;
 /** And from the wreck as drawn to where the player who simulates it says it is (GhostWrecks.correctPlayer), this long. */
-export const WRECK_CORRECT_MS = 300;
+export const WRECK_CORRECT_MS = 200;
 /** A player wreck this far behind the camera (world z) is gone for good. */
 export const WRECK_DESPAWN_BEHIND = 300;
 /** A player wreck at rest this long is gone for good, ms. */

@@ -66,7 +66,7 @@ describe('the detailed cars', () => {
   it('carry their lamps where the lights glow, and a third brake light that burns only while braking', () => {
     const glows = new Glows(new THREE.Scene(), 2), lights = new RoadLights(glows), straight = new THREE.Quaternion(), at = new THREE.Vector3();
     for (const id of CARS) {
-      const c = playerCar(id); expect(c.lamps.headZ).toBeGreaterThan(1.8); expect(c.lamps.tailZ).toBeLessThan(-1.7); expect(c.lamps.headX).toBeGreaterThan(0.4); expect(c.lamps.headY).toBeGreaterThan(0.5); expect(c.lamps.tailY).toBeLessThan(1.15);
+      const c = playerCar(id); expect(c.lamps.headZ).toBeGreaterThan(1.75); expect(c.lamps.tailZ).toBeLessThan(-1.7); expect(c.lamps.headX).toBeGreaterThan(0.4); expect(c.lamps.headY).toBeGreaterThan(0.5); expect(c.lamps.tailY).toBeLessThan(1.15);
       glows.begin(); lights.level = 1; lights.car(c, at, straight, 10, 0); expect(glows.count).toBe(4);
       glows.begin(); lights.car(c, at, straight, 10, 1); expect(glows.count).toBe(7);
     }

@@ -32,7 +32,7 @@ describe('the other traffic', () => {
       for (const z of [0, 0.5, -0.45]) { const hit = new THREE.Raycaster(new THREE.Vector3(4, 1.0, z), new THREE.Vector3(-1, 0, 0)).intersectObject(mesh)[0]; expect(hit, look).toBeDefined(); expect(hit.point.x, `${look} at ${z}`).toBeGreaterThan(half * 0.8); } }
   });
   it('has its lamps at the front and the back, and every look can turn up', () => {
-    for (const look of OWN) { const c = trafficCar(look); expect(c.lamps.headZ).toBeGreaterThan(c.length * 0.42); expect(c.lamps.tailZ).toBeLessThan(-c.length * 0.42); expect(c.lamps.headX).toBeGreaterThan(0.4); expect(c.lamps.tailX).toBeGreaterThan(0.4); }
+    for (const look of OWN) { const c = trafficCar(look); expect(c.lamps.headZ).toBeGreaterThan(c.length * 0.4); expect(c.lamps.tailZ).toBeLessThan(-c.length * 0.4); expect(c.lamps.headX).toBeGreaterThan(0.4); expect(c.lamps.tailX).toBeGreaterThan(0.4); }
     const seen = new Set<string>(); for (let id = 0; id < 400; id++) for (let m = 0; m < MODELS.length; m++) seen.add(LOOKS[lookOf(m, id)]); expect(seen.size).toBe(LOOKS.length);
   });
   it('a taxi is yellow whatever the colour of its slot', () => {

@@ -461,7 +461,9 @@ describe('ragdoll owners', () => {
     sim.crashState = null; sent.length = 0;
     sim.wrecks.set(-1, body({ pz: 910, vz: 3 })); // the formula has it at about 901 by now
     for (let ms = 5000; ms <= 5600; ms += 1000 / 60) director.afterStep(ms, c, ms);
-    expect(sent.filter((x) => x.startsWith('wreck'))).toEqual([expect.stringMatching(/^wreck -1 5\d\d\d(\.\d+)? 910\.0$/)]);
+    // At once where it is; and once more that it lies still there.
+    expect(sent.filter((x) => x.startsWith('wreck'))).toEqual([expect.stringMatching(/^wreck -1 50\d\d(\.\d+)? 910\.0$/), expect.stringMatching(/^wreck -1 53\d\d(\.\d+)? 910\.0$/)]);
+    expect(sent).toHaveLength(2);
     pushCrash(3, 6000, [3], [0]);
     director.frame(100, 6000, c);
     copyClaimEvent({ id: -1, by: 3, at: 0, runMs: 6500, state: body({ pz: 940, vz: 0 }) }, wreckNews.push(6500)!);

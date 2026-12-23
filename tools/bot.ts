@@ -95,6 +95,7 @@ import {
   type SeatRef, type ServerMessage,
 } from '../src/net/protocol';
 import { PHYSICS_DT } from '../src/physics/physics';
+import { ghostWreckPose } from '../src/render/ghostWreck';
 import { findPlayer, hasCar } from '../src/ui/lobbyState';
 import { ROAD } from '../src/world/road';
 import {
@@ -360,6 +361,7 @@ export class Bot {
     this.dctx = {
       solo: false, you: 0, runSeed: 0, runActive: false, ownSeats: this.ownSeats, ownOccupants: this.ownOccupants,
       net: null, events: null, lastDrawnPose: () => false,
+      wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, (z) => this.sim.road.elevation(z), out, rest, (z) => this.sim.road.lateral(z), model),
     };
     const sim = this.sim;
     // The game's session restores a rejoining driver through RunHost.restoreCar.

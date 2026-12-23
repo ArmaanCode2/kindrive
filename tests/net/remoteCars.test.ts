@@ -64,7 +64,7 @@ describe('RemoteCarTracker', () => {
     expect(out.stale).toBe(true);
     // Past the cap the velocity decays with GLIDE_TAU_MS: distance v * tau * (1 - e^(-t / tau)).
     const glide = (ms: number) => 40 * GLIDE_TAU_MS / 1000 * (1 - Math.exp(-ms / GLIDE_TAU_MS));
-    t.sample(1000 + MAX_EXTRAPOLATION_MS + 400, out);
+    for (let ms = 50; ms <= 400; ms += 50) t.sample(1000 + MAX_EXTRAPOLATION_MS + ms, out); // (in one frame of 0.4 s it would run into the cap)
     expect(out.pz).toBeCloseTo(50 + glide(400), 9);
     expect(out.vz).toBeCloseTo(40 * Math.exp(-400 / GLIDE_TAU_MS), 9);
     t.sample(9000, out);
