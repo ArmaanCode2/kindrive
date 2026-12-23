@@ -60,6 +60,12 @@ Then open http://127.0.0.1:5173, enter a nickname and pick **Create room**. Copy
 
 There are three cameras: cockpit, close chase and wide chase.
 
+## Points and records
+
+Pass another car with less than a metre between you, at 60 km/h or more and faster than it, and you get points: more the closer and the faster. The next close pass within six seconds counts double, the one after it three times, up to five times. A hard hit ends the row.
+
+Your furthest solo drive and your most points are kept in your browser, shown in the menu and after a crash. In a room everyone sees their own points; the results are ranked by distance.
+
 ## Cars and driving aids
 
 Pick your car in the start menu, in the lobby or in the settings (gear button, **Driving**). A new choice counts from the next run. Friends see which car you drive.

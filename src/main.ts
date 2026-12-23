@@ -1,4 +1,5 @@
 import { App } from './game/app';
+import { BestDrive } from './game/best';
 import { Game } from './game/game';
 import { SettingsStore, type SettingsStorage } from './game/settings';
 import { applyControlSettings, applyGraphicsSettings } from './game/settingsApply';
@@ -76,6 +77,7 @@ async function boot(): Promise<void> {
   const game = new Game(renderer, ROAD_SEED, forced ?? (choice === 'auto' ? hintTier : choice), gpuName);
   game.tierSource = forced || choice !== 'auto' ? 'manual' : 'auto';
   game.denseTraffic = dense;
+  game.best = new BestDrive(settingsStorage());
   const [weather, time] = (params.get('sky') ?? '').split('-');
   game.debugSky = pickSky({ weather, time });
   // Every visit drives through its own weather and traffic; ?seed=7 repeats one.

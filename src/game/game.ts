@@ -69,7 +69,9 @@ import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
 import { findPlayer, SEAT_NAMES } from '../ui/lobbyState';
 import { PerfOverlay } from '../ui/perfOverlay';
-import { soloResult } from '../ui/results';
+import { formatDistance, soloResult } from '../ui/results';
+import { BestDrive, type DriveOutcome } from './best';
+import { ClosePasses } from './closePass';
 import { RunHud } from '../ui/runHud';
 import { RunKeys } from '../ui/runKeys';
 import { ChunkManager } from '../world/chunks';
@@ -117,6 +119,8 @@ const STANDING_MS = 1500;
 const KEY_HINTS = new Set<string>([...HINTS, ...MULTI_HINTS, RIDE_HINT, WATCH_HINT]);
 /** The lane of the camera that shows the car, and this much to either side, stays empty, metres. */
 const SHOW_CLEAR = 3.1;
+/** A best distance shorter than this is not worth a word when you pass it, metres. */
+const TELL_BEST_FROM = 300;
 /** Friends' cars stand this far apart in the lobby, metres. */
 const PARKED_APART = 6.6;
 /** The menu shows a clear sunset unless the player picked something. */
@@ -202,7 +206,14 @@ export class Game {
   /** The crash of the car we ride in did not count after all: a crash menu that is open has to go. */
   onRideUndone: () => void = () => {};
   /** Solo: show your result after your crash (null: hide it again). */
-  onSoloResult: (result: RunResult | null) => void = () => {};
+  onSoloResult: (result: RunResult | null, outcome: DriveOutcome | null) => void = () => {};
+  /** Points for close passes in the run on screen (while you drive). */
+  readonly passes = new ClosePasses();
+  /** Your best solo drive on this computer. */
+  best = new BestDrive(null);
+  private bestTold = false;
+  /** Solo: how far this drive has come, metres; 0 once it has been counted. */
+  private soloReached = 0;
   /** Solo: the pause panel opens or closes (Esc, or a restart while paused). */
   onSoloPause: (paused: boolean) => void = () => {};
   /** Solo waits: held start, pause panel, settings dialog. */
@@ -830,6 +841,10 @@ export class Game {
   /** Solo: start a new run: new traffic seed, car back at the start, clock at zero until the player drives. */
   restartRun(): void {
     const wasPaused = this.pause.menu;
+    if (this.soloReached > 0) this.best.finish(this.soloReached, this.passes.points); // a drive given up counts too
+    this.soloReached = 0;
+    this.bestTold = false;
+    this.passes.reset();
     if (this.sim.restart(true)) this.newRoad();
     this.pause.newRun(this.modeName);
     this.sim.setClockFrozen(this.pause.waiting);
@@ -854,8 +869,9 @@ export class Game {
     for (let i = 0; i < MAX_PLAYERS; i++) this.drawnValid[i] = false;
     if (this.soloResultShown) {
       this.soloResultShown = false;
-      this.onSoloResult(null);
+      this.onSoloResult(null, null);
     }
+
   }
 
   /** The run is on another road: nothing drawn along the old one stays (afterRestart builds the new one). */
@@ -1025,7 +1041,8 @@ export class Game {
     if (crashEvent === 'openMenu') this.onCrashMenu(flow.source === 'ride' ? 'rider' : 'driver');
     else if (crashEvent === 'showResults') {
       this.soloResultShown = true;
-      this.onSoloResult(soloResult(this.crash.soloDistance, flow.runMs));
+      this.soloReached = 0;
+      this.onSoloResult(soloResult(this.crash.soloDistance, flow.runMs), this.best.finish(this.crash.soloDistance, this.passes.points));
     }
     // The crash camera: from the crash until you take a seat or spectate. It follows the car until your ragdoll is
     // listed, then the ragdoll, from a side the crash itself picks. Your steering arms go with you out of the car.
@@ -1151,7 +1168,7 @@ export class Game {
     this.frameTris = this.renderer.info.render.triangles;
     // Not behind the menu, and in the car its own display shows the speed.
     this.hud.setShown(!this.rig.showing);
-    this.hud.update(now, this.focusSpeed, distanceKm);
+    this.hud.update(now, this.focusSpeed, distanceKm, viewing ? 0 : this.passes.points);
     this.hud.setAside(this.ragdollCamOn || cockpitView);
     this.hud.engine(viewing ? 0 : sim.snapshot.gear, sim.snapshot.rpm / sim.snapshot.redline);
 
@@ -1534,6 +1551,7 @@ export class Game {
     const id = session.timelineRunId;
     if (id === prev) return;
     this.sceneRunId = id;
+    if (id >= 0) this.passes.reset(); // not at the end of one: the results still show them
     if (sceneNeedsRestart(prev, id, session.appliedRunId)) {
       this.startRun(id >= 0 ? session.timelineSeed : this.sim.trafficSeed, Math.max(0, session.you), session.timelineSky, session.carOf(Math.max(0, session.you)));
     } else {
@@ -1672,6 +1690,7 @@ export class Game {
 
   /** Our car took a hard hit: shake, cracked windshield, a thud. */
   private onHardHit(dv: number): void {
+    this.passes.hit();
     this.rig.shake(dv);
     this.setWindshield(CRACKED, hashInts(Math.round(this.sim.snapshot.runTime * 1000), 3, 71));
     this.impact.play(dv, false);
@@ -1870,6 +1889,24 @@ export class Game {
     });
   }
 
+  /** Close passes of the first `n` traffic cars (drawTraffic's list) at run time `t`, and passing your own best distance. */
+  private countPasses(t: number, n: number): void {
+    const { passes, sim } = this, own = playerCar(sim.car.spec.id), z = this.pos.z + this.originZ;
+    passes.begin(t, z, sim.road.offsetAt(this.pos.x, z), own.length / 2, own.width / 2, this.focusSpeed);
+    for (let i = 0; i < n; i++) {
+      const car = this.trafficCars[i];
+      if (sim.snapshot.removedIds.has(car.id) || this.crash.wrecks.isClaimed(car.id)) continue;
+      const model = MODELS[car.model];
+      if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) this.hud.pass(passes.last, passes.times);
+    }
+    if (this.modeName !== 'solo') return;
+    const best = this.best.value.distance;
+    this.soloReached = Math.max(this.soloReached, z - START_Z);
+    if (this.bestTold || best < TELL_BEST_FROM || this.soloReached <= best) return;
+    this.bestTold = true;
+    this.hud.tell('New record', `Further than your ${formatDistance(best, this.units)}`);
+  }
+
   /**
    * Draw scheduled traffic at time `t` (seconds): the interpolated render time for a driver (so it lines
    * up with the interpolated car), the playback time for riders and spectators. `local`: draw this
@@ -1892,6 +1929,7 @@ export class Game {
     const cam = this.rig.camera.position;
     const wrecks = this.crash.wrecks;
     let drawn = 0;
+    if (local && this.controllingCar && !snap.ghost && !this.benchmark) this.countPasses(t, n);
     for (let i = 0; i < n && drawn < this.tier.maxTraffic; i++) {
       const car = this.trafficCars[i];
       if (removed && snap.removedIds.has(car.id)) continue;

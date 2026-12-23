@@ -1,7 +1,25 @@
-# Progress: the big upgrade before Phase 8 (P7C)
+# Progress: improvements after the big upgrade
 
 ## Status
 Resuming? Read this block first.
+- Updated: 2026-12-23. Asked for: look at the whole game with fresh eyes and build what helps players most ("go all out"). Not Phase 8, and no deploy approval is left
+- Done, on `main`, not live: every run has a road of its own; the car on show in menu and lobby, friends' cars behind it; panels like road signs with the National Park letters (OFL); R works on the results; points for close passes and the best solo drive
+- Next: faster and safer loading (graphics check only in the menu and not on every visit, loading screen with progress and a way out of a failed load, link preview), then the cheap savings per frame from the audit, then one full run of all checks in the cloud and the report
+- Tools for pictures: `node temp/tools/ui.mjs <name>` (every screen of a two-player walk), `node temp/tools/lobby.mjs <name>` (menu with each car, lobby with friends); both need the page on 5173 and the room server on 8787
+- Checks run in the cloud (CLAUDE.md); pictures in Brave on the owner's PC
+- Live: build fa252e8088, Cloudflare version b1d66408-f06a-409b-860a-be7c5134f50d (`npx wrangler rollback` goes back)
+
+## Design decisions of these improvements
+| Topic | Decision |
+|---|---|
+| Road of a run | `roadSeedOf(run seed)`: the same for everybody in a room without a word on the network. The road object stays, its contents are made anew (`Road.reseed`) |
+| Car on show | Drawn from the car the player picked, not from the simulation, which takes the new car with the next run |
+| Look | Green sign as the head of every panel, amber for what to press, dark asphalt below. The signs over the road use the same letters |
+| Close passes | Counted on each player's own page from the traffic it draws (`closePass.ts`), so nothing new on the network. Ranking a room by points would need the server to know them |
+| Best drive | In the browser's storage, apart from the settings. A drive given up with R or the menu counts too |
+
+# Before it: the big upgrade (P7C)
+
 - Updated: 2026-12-23, the upgrade is done and live
 - Asked for: cars and cabin that look real on Mid and High, a road with bends and three narrower lanes a side, real guardrails, trees detailed near and simple far, traffic that changes lanes, livelier driving, a stiffer body when crashing, a camera that follows it close up, glass that cracks, research into other browser racing games, several rounds of play and improve
 - Plan: temp/plan-p7c.md; research: temp/research-racing-games.md

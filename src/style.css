@@ -141,6 +141,46 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.hud-points {
+  font-size: 14px;
+  color: var(--amber);
+}
+
+.hud-points[hidden] {
+  display: none;
+}
+
+/* Points and records: the yellow plate of an exit, over the far road. */
+.hud-toast {
+  position: fixed;
+  left: 50%;
+  top: 15%;
+  transform: translateX(-50%);
+  min-width: 132px;
+  padding: 7px 18px 8px;
+  text-align: center;
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-radius: 10px;
+}
+
+.hud-toast[hidden] {
+  display: none;
+}
+
+.hud-toast b {
+  display: block;
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-toast span {
+  font-size: 15px;
+  font-weight: 700;
+}
+
 .hud-hint {
   max-width: 460px;
   padding: 6px 12px;
@@ -819,6 +859,24 @@ body {
   line-height: 1.1;
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* A solo drive: what it was worth on the right, its best and details below the name. */
+.result-row.solo {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.result-row.solo .result-detail {
+  grid-column: 1 / span 2;
+}
+
+.menu-best {
+  margin: 10px 0 0;
+  color: var(--soft);
+}
+
+.menu-best[hidden] {
+  display: none;
 }
 
 .result-detail {

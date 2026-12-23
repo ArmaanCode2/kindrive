@@ -1,20 +1,32 @@
 // Minimal, opaque HUD. Updated at most 10 times a second to avoid layout work every frame.
 // Display settings: km/h or mph (and km or mi), HUD and hints shown or hidden.
 import type { SpeedUnits } from '../game/settings';
+import { formatPoints } from './results';
 
 const MPH = 0.621371;
 
 /** The line of keys goes after this long: whoever drives by then knows them (settings and Esc list them all). */
 const HINT_SECONDS = 25;
 
+/** A message in the middle stays this long. */
+const TOAST_SECONDS = 1.7;
+
 /** The bar at 0 to 100 percent, made once: it moves on most frames. */
 const REVS_SCALE = Array.from({ length: 101 }, (_, r) => `scaleX(${r / 100})`);
+
+const POP: Keyframe[] = [{ transform: 'translateX(-50%) scale(0.9)' }, { transform: 'translateX(-50%) scale(1)' }];
+const POP_TIME: KeyframeAnimationOptions = { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
 
 export class Hud {
   private readonly panelEl: HTMLDivElement;
   private readonly speedEl: HTMLDivElement;
   private readonly unitEl: HTMLElement;
   private readonly infoEl: HTMLDivElement;
+  private readonly pointsEl: HTMLDivElement;
+  private readonly toastEl: HTMLDivElement;
+  private toastUntil = 0;
+  private points = 0;
+  private hudOn = true;
   private readonly engineEl: HTMLDivElement;
   private readonly gearEl: HTMLElement;
   private readonly revsEl: HTMLElement;
@@ -32,14 +44,17 @@ export class Hud {
   constructor(private readonly root: HTMLElement) {
     root.innerHTML = `
       <div class="hud-panel">
-        <div class="hud-line"><div class="hud-info"></div><div class="hud-speed"><span>0</span><small>km/h</small></div></div>
+        <div class="hud-line"><div class="hud-info"><div></div><div class="hud-points" hidden></div></div><div class="hud-speed"><span>0</span><small>km/h</small></div></div>
         <div class="hud-engine"><b>1</b><i><i></i></i></div>
       </div>
-      <div class="hud-hint"></div>`;
+      <div class="hud-hint"></div>
+      <div class="hud-toast" hidden><b></b><span></span></div>`;
     this.panelEl = root.querySelector<HTMLDivElement>('.hud-panel')!;
     this.speedEl = root.querySelector<HTMLDivElement>('.hud-speed span')!;
     this.unitEl = root.querySelector<HTMLElement>('.hud-speed small')!;
-    this.infoEl = root.querySelector<HTMLDivElement>('.hud-info')!;
+    this.infoEl = root.querySelector<HTMLDivElement>('.hud-info > div')!;
+    this.pointsEl = root.querySelector<HTMLDivElement>('.hud-points')!;
+    this.toastEl = root.querySelector<HTMLDivElement>('.hud-toast')!;
     this.hintEl = root.querySelector<HTMLDivElement>('.hud-hint')!;
     this.engineEl = root.querySelector<HTMLDivElement>('.hud-engine')!;
     this.gearEl = root.querySelector<HTMLElement>('.hud-engine b')!;
@@ -51,7 +66,23 @@ export class Hud {
     if (on === this.shown) return;
     this.shown = on;
     this.root.hidden = !on;
+    this.toastEl.hidden = true;
     this.hintUntil = 0; // the keys are shown afresh at the start of a drive
+  }
+
+  /** You passed a car closely: `points` with the multiplier `times` in them. */
+  pass(points: number, times: number): void {
+    this.tell(`+${formatPoints(points)}`, times > 1 ? `Close pass ×${times}` : 'Close pass');
+  }
+
+  /** A short message over the road, big and small line. */
+  tell(big: string, small: string): void {
+    if (!this.hudOn) return;
+    this.toastEl.firstElementChild!.textContent = big;
+    this.toastEl.lastElementChild!.textContent = small;
+    this.toastEl.hidden = false;
+    this.toastUntil = -1; // from the next update on
+    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.toastEl.animate(POP, POP_TIME);
   }
 
   /** The speed is of no use while a crash is on screen, and in the car its own display shows it. */
@@ -59,12 +90,19 @@ export class Hud {
     this.panelEl.classList.toggle('aside', aside);
   }
 
-  update(now: number, speedMs: number, distanceKm: number): void {
+  update(now: number, speedMs: number, distanceKm: number, points: number): void {
     if (now - this.lastUpdate < 100) return;
     this.lastUpdate = now;
     const k = this.units === 'mph' ? MPH : 1;
     this.speedEl.textContent = String(Math.round(Math.abs(speedMs) * 3.6 * k));
     this.infoEl.textContent = `${(Math.max(0, distanceKm) * k).toFixed(1)} ${this.units === 'mph' ? 'mi' : 'km'}`;
+    if (points !== this.points) {
+      this.points = points;
+      this.pointsEl.textContent = `${formatPoints(points)} points`;
+      this.pointsEl.hidden = points === 0;
+    }
+    if (this.toastUntil < 0) this.toastUntil = now + TOAST_SECONDS * 1000;
+    else if (!this.toastEl.hidden && now > this.toastUntil) this.toastEl.hidden = true;
     if (this.hintUntil === 0) this.hintUntil = now + HINT_SECONDS * 1000;
     const hide = !this.hintsShown || this.hintText === '' || (!this.hintStays && now > this.hintUntil);
     if (this.hintEl.hidden !== hide) this.hintEl.hidden = hide;
@@ -92,6 +130,7 @@ export class Hud {
     this.units = units;
     this.unitEl.textContent = units === 'mph' ? 'mph' : 'km/h';
     this.panelEl.hidden = !showHud;
+    this.hudOn = showHud;
     this.hintsShown = showHints;
     this.hintUntil = 0;
     this.lastUpdate = 0;

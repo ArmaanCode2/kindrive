@@ -18,6 +18,7 @@ import { skyPicker } from '../ui/skyPicker';
 import { RANDOM_SKY } from '../world/conditions';
 import { StartMenu } from '../ui/menu';
 import { PausePanel } from '../ui/pausePanel';
+import { bestLine } from '../ui/results';
 import { ResultsPanel } from '../ui/resultsPanel';
 import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
@@ -68,6 +69,7 @@ export class App {
       solo: () => this.solo(),
       create: (nickname) => void this.create(nickname),
       join: (code, nickname) => this.join(code, nickname),
+      best: () => bestLine(game.best.value, game.speedUnits),
     }, this.nickname, carPicker(store), soloSky.root);
     this.lobby = new LobbyScreen(uiRoot, {
       toggleReady: () => this.session?.toggleReady(),
@@ -111,8 +113,8 @@ export class App {
     game.onSoloPause = (paused) => this.pausePanel.setOpen(paused);
     game.onCrashMenu = () => this.openCrashMenu();
     game.onRideUndone = () => { if (this.runMenu.isCrashMenu) this.runMenu.close(false); };
-    game.onSoloResult = (result) => {
-      if (result) this.results.showSolo(result, game.speedUnits);
+    game.onSoloResult = (result, outcome) => {
+      if (result && outcome) this.results.showSolo(result, game.speedUnits, game.passes, outcome);
       else if (this.results.mode === 'solo') this.results.hide();
     };
     game.runKeys.onEscape = () => {
@@ -266,7 +268,7 @@ export class App {
     else this.lobby.render(view, session.sky);
     this.runMenu.render(view);
     this.game.runHud.render(view);
-    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready);
+    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points);
     else if (this.results.mode === 'room') this.results.hide();
     // Out of the run, or joined one under way: open the run menu once with the choices (ride, watch,
     // drive next run); closing it leaves the player watching. After a crash it waits for the crash menu.

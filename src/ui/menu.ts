@@ -8,12 +8,15 @@ export interface MenuActions {
   solo(): void;
   create(nickname: string): void;
   join(code: string, nickname: string): void;
+  /** The best solo drive on this computer as a line of text; empty: none yet. */
+  best(): string;
 }
 
 export class StartMenu {
   private readonly panel: HTMLDivElement;
   private readonly nicknameInput: HTMLInputElement;
   private readonly homeRow: HTMLDivElement;
+  private readonly bestEl: HTMLParagraphElement;
   private readonly joinRow: HTMLDivElement;
   private readonly codeInput: HTMLInputElement;
   private readonly statusEl: HTMLParagraphElement;
@@ -45,6 +48,7 @@ export class StartMenu {
     create.dataset.act = 'create';
     const joinWithCode = this.button('Join with code', 'btn', () => this.showJoin());
     joinWithCode.dataset.act = 'join-code';
+    this.bestEl = el('p', 'menu-best');
     this.homeRow.append(solo, create, joinWithCode);
 
     this.joinRow = el('div', 'menu-join');
@@ -72,7 +76,7 @@ export class StartMenu {
     this.statusEl.hidden = true;
 
     this.sky = sky;
-    this.panel.append(sign, nickLabel, cars, sky, this.homeRow, this.joinRow, this.statusEl);
+    this.panel.append(sign, nickLabel, cars, sky, this.homeRow, this.bestEl, this.joinRow, this.statusEl);
     root.append(this.panel);
 
     for (const input of [this.nicknameInput, this.codeInput]) {
@@ -90,6 +94,9 @@ export class StartMenu {
   showHome(): void {
     this.panel.hidden = false;
     this.homeRow.hidden = false;
+    const best = this.actions.best();
+    this.bestEl.textContent = best;
+    this.bestEl.hidden = !best;
     this.joinRow.hidden = true;
     this.sky.hidden = false;
     this.taglineEl.textContent = 'An endless highway. Bring friends, each in their own car.';
@@ -101,6 +108,7 @@ export class StartMenu {
   showJoin(code = ''): void {
     this.panel.hidden = false;
     this.homeRow.hidden = true;
+    this.bestEl.hidden = true;
     this.joinRow.hidden = false;
     this.sky.hidden = true;
     this.taglineEl.textContent = code ? `Your friends are waiting in room ${code}.` : 'Drive with your friends: ask them for the code of their room.';
