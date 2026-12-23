@@ -28,6 +28,8 @@ const G = Object.fromEntries(Object.entries(GROUND_SCALES).map(([k, v]) => [k, v
 /** Plants beside each other sway in different phases: radians per metre along the road, whole turns per 1000 m. */
 /** The square round the car in which the sun throws shadows: half its side, and from where to where along the light, metres. */
 export const SUN_BOX = { half: 22, near: 1, far: 200 } as const;
+/** Over this share of the square they fade out toward its rim. */
+export const SUN_RIM = 0.07;
 export const SWAY_PER_METRE = (33 * 2 * Math.PI) / 1000;
 
 const v3 = () => ({ value: new THREE.Vector3() });
@@ -157,17 +159,16 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	const float across = ${(1 / (2 * SUN_BOX.half)).toFixed(6)}, up = ${(1 / (SUN_BOX.far - SUN_BOX.near)).toFixed(6)};
 	vec3 c = coord.xyz / coord.w;
 	vec2 rim = min( c.xy, 1.0 - c.xy );
-	float shown = strength * smoothstep( 0.0, 0.07, min( rim.x, rim.y ) );
+	float shown = strength * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 	if ( shown <= 0.0 || c.z > 1.0 ) return 1.0;
 	c.z += bias - 0.02 * up;
 	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, found = 0.0, height = 0.0;
 	vec2 at;
-	float any_;
+	${times(5, (i) => `found += 1.0 - textureLod( map, vec3( c.xy + vogelDiskSample( ${i}, 5, phi ) * ( 0.42 * across ), c.z ), 0.0 );`)}
+	if ( found <= 0.0 ) return 1.0; // most of the road
 	${times(5, (i) => `at = c.xy + vogelDiskSample( ${i}, 5, phi ) * ( 0.42 * across );
-any_ = 1.0 - textureLod( map, vec3( at, c.z ), 0.0 );
-	found += any_;
-	height += 0.2 * any_ + 0.9 * ( 1.0 - textureLod( map, vec3( at, c.z - 0.7 * up ), 0.0 ) ) + 4.0 * ( 1.0 - textureLod( map, vec3( at, c.z - 2.6 * up ), 0.0 ) );`)}
-	if ( found <= 0.0 ) return 1.0;
+	height += 0.9 * ( 1.0 - textureLod( map, vec3( at, c.z - 0.7 * up ), 0.0 ) ) + 4.0 * ( 1.0 - textureLod( map, vec3( at, c.z - 2.6 * up ), 0.0 ) );`)}
+	height += 0.2 * found;
 	float wide = max( min( 0.02 + 0.085 * height / found, 0.42 ) * across, 1.2 / size.x ), lit = 0.0;
 	${times(12, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${i}, 12, phi ) * wide, c.z ), 0.0 );`)}
 	return mix( 1.0, lit / 12.0, shown );

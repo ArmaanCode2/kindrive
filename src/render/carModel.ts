@@ -44,7 +44,7 @@ export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /**
 
 /** Wheels and cabins of the vehicles made in code (vehicles.ts). */
 const FEET: Record<VehicleName, { track: number; front: number; rear: number; rearHalf?: number; low: number; cabin: number }> = {
-  van: { track: 0.85, front: 1.62, rear: -1.5, low: 0.24, cabin: 0 }, suv: { track: 0.82, front: 1.45, rear: -1.42, low: 0.26, cabin: 0.37 }, pickup: { track: 0.81, front: 1.5, rear: -1.5, low: 0.3, cabin: 0.24 },
+  van: { track: 0.85, front: 1.62, rear: -1.5, low: 0.24, cabin: 0.77 }, suv: { track: 0.82, front: 1.45, rear: -1.42, low: 0.26, cabin: 0.68 }, pickup: { track: 0.81, front: 1.5, rear: -1.5, low: 0.3, cabin: 0.24 },
   truck: { track: 1.0, front: 3.3, rear: -2.75, rearHalf: 0.55, low: 0.5, cabin: 0 }, bus: { track: 1.07, front: 3.55, rear: -3.3, low: 0.3, cabin: 0 },
 };
 const roofOf = (g: THREE.BufferGeometry): number => { if (!g.boundingBox) g.computeBoundingBox(); return g.boundingBox!.max.y; };

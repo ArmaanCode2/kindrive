@@ -412,7 +412,8 @@ export class Game {
     this.landmarks = new Landmarks(this.sim.road, this.sim.physics, this.ctx.scene, propMat, (map) => patchSurface(new THREE.MeshLambertMaterial({ map }), 'prop'), DECOR_LAYER);
     this.chunks.setAhead(roadAhead(this.tier.drawDistance));
 
-    this.carMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'paint');
+    // (Shadows from both sides of the sheet metal: a car has no floor, and light would come through the bonnet.)
+    this.carMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), 'paint');
     this.fadedMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, opacity: GHOST_OPACITY }), 'faded');
     this.carView = new PlayerCarView(this.carMaterial, shadows, slotColor(0), this.fadedMaterial);
     this.ctx.scene.add(this.carView.root);
@@ -422,7 +423,7 @@ export class Game {
     this.hood.visible = false;
     this.ctx.scene.add(this.hood);
     for (let i = 0; i < MAX_PLAYERS; i++) this.remoteViews.push(null);
-    const trafficMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'traffic');
+    const trafficMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), 'traffic');
     this.trafficView = new TrafficRenderer(this.ctx.scene, trafficMaterial, TIERS.high.maxTraffic, shadows);
     this.cabins = new CabinRenderer(this.ctx.scene);
     this.glows = new Glows(this.ctx.scene, LIGHTS_LAYER);
@@ -1302,7 +1303,7 @@ export class Game {
     updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);
     this.landmarks.setLamps(l.lamps);
     this.sea.update(this.rig.camera.position.z + this.originZ, this.originZ);
-    this.trafficView.shadows.light(l, this.tier.shadowMapSize > 0 ? this.ctx.sun.shadow.intensity : 0, this.picture.hdr, this.ctx.scene.fog as THREE.Fog);
+    this.trafficView.shadows.light(l, this.ctx.sun, this.tier.shadowMapSize > 0 ? this.ctx.sun.shadow.intensity : 0, this.picture.hdr, this.ctx.scene.fog as THREE.Fog);
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
     followWithSun(this.ctx, this.pos, l);

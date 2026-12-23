@@ -22,7 +22,7 @@ const LOOKS: readonly Look[] = [
   { color: 0xffffff, surface: [1, 0, 0, 1], metal: 0.62, rough: 0.5 }, // paint
   dull(0x1b1e22, 0.9, 0.5, 0.35), dull(0x0c0d0f, 0.1), dull(0x050607, 0.95, 0, 0.2), dull(0xc4c9d0, 0, 1, 0.1), dull(0x0a0e13, 1, 0, 0.1), dull(0x262b30, 1, 0, 0.1),
   { color: 0xdfe5ea, surface: [0.9, 1, 0, 0], metal: 0.6, rough: 0.2 }, { color: 0x6e0a08, surface: [0.95, 0, 0.3, 0], metal: 0, rough: 0.2 },
-  dull(0x28282a, 0.5, 0, 0.72), dull(0xb4b9c1, 0.35, 0.9, 0.24), dull(0x2c3036, 0.5, 0.7, 0.32), dull(0x85898f, 0, 0.9, 0.45), dull(0x9c120d, 0.7), dull(0x17181b, 0.12, 0, 0.6), dull(0x5e1410, 0.12, 0, 0.6), dull(0xb8620a, 0.95), dull(0xd9d8d0, 0.3), dull(0x313133, 0.3, 0, 0.9), dull(0x0a0e13, 1, 0, 0.1),
+  dull(0x28282a, 0.5, 0, 0.72), dull(0xb4b9c1, 0.35, 0.9, 0.24), dull(0x2c3036, 0.5, 0.7, 0.32), dull(0x85898f, 0, 0.9, 0.45), dull(0x9c120d, 0.7), dull(0x17181b, 0.12, 0, 0.6), dull(0x5e1410, 0.12, 0, 0.6), dull(0xb8620a, 0.95), dull(0xd9d8d0, 0.3), dull(0x222224, 0.3, 0, 0.9), dull(0x0a0e13, 1, 0, 0.1),
   { color: 0xd8180e, surface: [0.6, 0, 1, 0], metal: 0, rough: 0.2 }, // a line of light in a tail lamp
 ];
 /** The coloured leather of each car. */

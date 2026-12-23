@@ -75,6 +75,8 @@ export class PlayerCarView {
   /** The wheels turn too fast to see spokes. */
   private fast = false;
   private lastSpin = 0;
+  /** Seconds since the wheels last turned: they do so with the physics steps, which a fast screen has pictures between. */
+  private stood = 0;
 
   /**
    * `fadedMaterial` (optional) is swapped in by setFaded(true); without it the car is never faded.
@@ -93,6 +95,7 @@ export class PlayerCarView {
     this.body.castShadow = shadows;
     this.root.add(this.body);
     this.wheels = new THREE.InstancedMesh(playerWheel(this.car, this.drawn), material, 4);
+    playerWheel(this.car, this.drawn, true); // as for dress()
     // Instances with a colour like the body: the same shader. White is a wheel as it is; the green of it says how far the
     // wheel has turned, so that its caliper can stay behind (worldShading.ts, STILL).
     for (let i = 0; i < 4; i++) this.wheels.setColorAt(i, WHITE);
@@ -125,7 +128,9 @@ export class PlayerCarView {
     this.wheels.instanceMatrix.needsUpdate = true;
     this.wheels.instanceColor!.needsUpdate = true;
     // (Wheels that are braked to a stop slide without turning.)
-    const spin = wheels[0].spin, fast = vel.lengthSq() > (this.fast ? BLUR_UNTIL * BLUR_UNTIL : BLUR_FROM * BLUR_FROM) && (dt <= 0 ? this.fast : Math.abs(spin - this.lastSpin) > 0.02);
+    const spin = wheels[0].spin;
+    this.stood = Math.abs(spin - this.lastSpin) > 0.02 ? 0 : this.stood + Math.max(0, dt);
+    const fast = vel.lengthSq() > (this.fast ? BLUR_UNTIL * BLUR_UNTIL : BLUR_FROM * BLUR_FROM) && this.stood < 0.1;
     this.lastSpin = spin;
     if (fast !== this.fast) { this.fast = fast; this.wheels.geometry = playerWheel(this.car, this.drawn, fast); }
   }
