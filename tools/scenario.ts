@@ -185,6 +185,8 @@ export const P4_FIRST = 0, P4_RIDER = 3, P4_RAMMER = 1, P4_RACERS = [4, 6] as co
 // physics time dropped under load (it owes 4 of the 5 steps a frame allows), gives up its car first.
 /** After a 5 s hide the car must come back slower than this (it would have braked to a stop)... */
 export const RESUME_MAX_SPEED = 2;
+/** What a paused car brakes with at least, on a wet road, m/s2 (MISSED_PAUSE_DECEL 8 times the grip in a storm). */
+const RESUME_WET_BRAKING = 5.2;
 /** ...and stay a ghost at least this long (the RESUME_GHOST_MS tail, less a little slack). */
 export const RESUME_MIN_GHOST_MS = RESUME_GHOST_MS * 0.8;
 
@@ -835,8 +837,10 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     const hidS = (resume.hiddenMs / 1000).toFixed(1);
     check(`${hider.name} comes back from a ${hidS} s hide as a ghost for the resume tail (>= ${RESUME_MIN_GHOST_MS} ms)`,
       resume.ghostMs >= RESUME_MIN_GHOST_MS, `ghost for ${resume.ghostMs.toFixed(0)} ms after coming back`);
-    check(`${hider.name} comes back from a ${hidS} s hide with its missed braking applied (< ${RESUME_MAX_SPEED} m/s)`,
-      resume.speedAfterResume < RESUME_MAX_SPEED && resume.speedAtHide > 10,
+    // (In rain it brakes with about two thirds: after 5 s from full speed it may still roll.)
+    const rolls = Math.max(RESUME_MAX_SPEED, resume.speedAtHide - (RESUME_WET_BRAKING * resume.hiddenMs) / 1000);
+    check(`${hider.name} comes back from a ${hidS} s hide with its missed braking applied (< ${rolls.toFixed(1)} m/s)`,
+      resume.speedAfterResume < rolls && resume.speedAtHide > 10,
       `${resume.speedAtHide.toFixed(1)} m/s when hidden, ${resume.speedAfterResume.toFixed(1)} m/s after the first frame back`);
 
     // 5. Silent for 20 s -> out (watched while the next steps run); it rejoins later.
