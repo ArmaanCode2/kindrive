@@ -1,7 +1,7 @@
 # Progress: improvements after the big upgrade
 
 ## Status
-**Now (asked 2026-12-23): real tyres, refined car shadows, a new sports car from the best parts of popular free models.** On `main`, NOT live, no deploy approval.
+**Now (asked 2026-12-23): real tyres, refined car shadows, a new sports car from the best parts of popular free models.** Live since 2026-12-23: build 8ead345ff9, Cloudflare version f2dcacdf-7410-4554-b0c8-7f1b6aaa48d1 (with the fixes of the two reviews); the approval for this one deploy is used up. Before it: build 7b398b79ce, version 89923750-da85-4769-ac64-3a9a54ee6909 (`npx wrangler rollback` goes back). Checked live: version, every file, a menu, a room and a drive with two players (`temp/tools/live.mjs`).
 | Step | State |
 |---|---|
 | 1. New sports car: body, glass, rims of "Afsona" (gbarzu), mirrors of "V12 Goblin" (ollitei), slats and plate our own. `bakeHeroes.mjs <folder> <meshoptimizer> sports,wheels` makes only these | done |
@@ -21,7 +21,7 @@ Resuming? Read this block first.
 - Last checks: in the cloud on Node 24, full run on f75bd6d: type checks, build, 2083 of 2084 tests, bots 83 checks. Two repairs after it, both checked on 84546eb: the bots' start file, and the wreck test (now on five roads instead of one; its limit is the old one)
 - Noticed, not done: on other players' screens a wreck slides 7 to 9 m too far, always forward (before this work too): WRECK_SLIDE_FRICTION in ghostWreck.ts wants a new fit
 - A review of all of it found 11 points, all fixed (the largest: riders began a run under the ground for a moment, because roads now differ)
-- Two full reviews of all the code after going live (Claude xhigh: 2 findings; Gemini Helium xhigh, on a copy of the committed code: 28): 27 fixed on `main`, NOT live. Left as they are, with the reason: (1) the page joins a room before its shaders are ready: later would take a reloading driver's car away sooner; (2) `ws.send` without try/catch: a browser does not throw there; (3) the stylesheet at the end of the page: played with a style 5 s late, the loading screen waits for it
+- Two full reviews of all the code after going live (Claude xhigh: 2 findings; Gemini Helium xhigh, on a copy of the committed code: 28): 27 fixed, live since 2026-12-23. Left as they are, with the reason: (1) the page joins a room before its shaders are ready: later would take a reloading driver's car away sooner; (2) `ws.send` without try/catch: a browser does not throw there; (3) the stylesheet at the end of the page: played with a style 5 s late, the loading screen waits for it
 - Checks of these fixes: in the cloud on 0c6264a type checks, build, all 2101 tests and the bots (83 checks) pass, and on 3b8f0af (two late edits) type checks, build and the tests of drawing and menus; `node temp/tools/review.mjs` plays the cases in Brave (style late, settings open when the driver is lost, Back while a room is made, half a graphics check, a page busy for 7 s while joining, half a screen, town at night)
 - Checks run in the cloud (CLAUDE.md); pictures in Brave on the owner's PC
 - Live since 2026-12-23: build 7b398b79ce, Cloudflare version 89923750-da85-4769-ac64-3a9a54ee6909. The approval for this one deploy is used up. Checked live: version, all files (the .wasm comes compressed, first visit 2.2 MB), the link picture, every screen with two players
