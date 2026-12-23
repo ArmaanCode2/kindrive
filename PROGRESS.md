@@ -1,6 +1,14 @@
 # Progress: improvements after the big upgrade
 
 ## Status
+**Now (asked 2026-12-23): four new phases, one after the other, without waiting in between.** Plan: `temp/plan-next-phases.md`. All four are approved for building; pushing and going live are not (one yes per deploy). At most 2 helpers at a time, several cloud machines are fine. Gemini only when asked. Defaults taken: Race has a strict switch; phases 1 and 2 may go live separately, each after a yes.
+| Phase | State |
+|---|---|
+| 1 Repair round | started |
+| 2 Race mode | - |
+| 3 More kinds of road | - |
+| 4 Cars bump into each other | -; a trial first, stops and asks when it feels bad |
+
 **Phase 8 (asked 2026-12-23) is LIVE since 2026-12-23** with the weather fix and the repairs of two reviews: build 429a4b9fbd, Cloudflare version e57ac8ec-84b4-4810-b1f5-c8f8d469cd57 (before: f2dcacdf-7410-4554-b0c8-7f1b6aaa48d1). Two players on the live site: same weather for both, sound, a drive, no errors. That approval is used up. Plan and differences: `temp/phase-8-plan.md`. Only the owner can do the rest: judge the sounds (`npm run dev`, then `/sounds.html`), a round with friends on 3 networks and then requests, duration and rows written in the Cloudflare dashboard, Firefox and a weak laptop through friends.
 | Step | State |
 |---|---|
