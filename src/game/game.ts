@@ -122,6 +122,8 @@ const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards �
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look · R vote to restart · Esc run menu';
 const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
+/** In a mode that gives the car back. */
+const BACK_HINT = 'You crashed · back on the road in a moment';
 /** Shake of your own crash (E: amplitude from Δv; a crash is at least the 9 m/s threshold). */
 const CRASH_SHAKE_DV = 12;
 /** A friend's car seen from behind, m: how big a slipstream it pulls. */
@@ -1659,7 +1661,7 @@ export class Game {
 
   private hintFor(session: MultiplayerSession | null): string {
     if (this.governor.energySaverHint) return ENERGY_HINT;
-    if (this.crash.flow.cameraOnRagdoll) return this.modeName === 'solo' ? SOLO_CRASH_HINT : MULTI_CRASH_HINT;
+    if (this.crash.flow.cameraOnRagdoll) return this.modeName === 'solo' ? SOLO_CRASH_HINT : this.dctx.comesBack ? BACK_HINT : MULTI_CRASH_HINT;
     if (this.pause.paused(this.modeName)) return PAUSE_HINT;
     const gears = this.sim.car.drivetrain.manual ? 1 : 0;
     if (this.modeName !== 'multi' || !session) return (this.pause.waiting ? WAIT_HINTS : HINTS)[gears];

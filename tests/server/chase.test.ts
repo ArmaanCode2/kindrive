@@ -101,7 +101,9 @@ describe('police chase', () => {
 
   it('a runner through the gate has got away and wins; the police cannot finish', () => {
     const d = new Drive(3), [a, b] = d.runners, c = d.cop;
+    d.cars[a].v = d.cars[b].v = 20;
     d.pass(60_000);
+    d.cars[a].v = 0;
     d.finish(c);
     expect(d.room.players[c].finish).toBeUndefined();
     d.finish(a);
@@ -162,15 +164,17 @@ describe('police chase', () => {
     expect(d.room.players[c].back).toMatchObject({ life: 1 });
     expect(d.room.players[c].back!.ms - d.runMs).toBeLessThan(2000);
     d.pass(3000);
-    d.h.send(d.socks[c], { t: 'catchUp' });
+    d.h.send(d.socks[c], { t: 'catchUp' }); // still far, but too soon
     expect(d.room.players[c].back!.life).toBe(1);
     d.h.send(d.socks[r], { t: 'catchUp' }); // a runner never
     expect(d.room.players[r].back).toBeUndefined();
     d.pass(9000);
-    d.cars[c].z = d.cars[r].z - 200;
-    d.tell(c);
+    d.h.send(d.socks[c], { t: 'catchUp' });
+    expect(d.room.players[c].back!.life).toBe(2);
+    d.cars[c] = { x: 0, z: d.cars[r].z - 200, v: 60 };
+    d.pass(12_000);
     d.h.send(d.socks[c], { t: 'catchUp' }); // near enough
-    expect(d.room.players[c].back!.life).toBe(1);
+    expect(d.room.players[c].back!.life).toBe(2);
   });
 
   it('when the time is up, whoever still runs has not got away', () => {
