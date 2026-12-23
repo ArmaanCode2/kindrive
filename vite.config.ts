@@ -125,6 +125,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],
+    alias: { 'cloudflare:workers': page('tests/server/cloudflareWorkers.ts') },
     testTimeout: 30000,
   },
 });

@@ -1,7 +1,7 @@
 import { NO_CARS, RANDOM_SKY } from '../protocol6';
 import { describe, expect, it } from 'vitest';
 import {
-  initialLobbyState, isRunScreen, lobbyReducer, lobbyView, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
+  initialLobbyState, isRunScreen, lobbyReducer, lobbyView, opensAgain, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
   roleText, runToStart, SEAT_NAMES, viewModeOf, type LobbyAction, type LobbyState,
 } from '../../src/ui/lobbyState';
 import { BUILD_ID, MAX_PLAYERS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
@@ -73,6 +73,14 @@ describe('lobby reducer', () => {
     expect(v.reconnecting).toBe(true);
     expect(v.screen).toBe('lobby');
     expect(lobbyView(lobbyReducer(s, { type: 'connection', state: 'open' })).reconnecting).toBe(false);
+  });
+
+  it('says when a full day is over, in the player\'s own time', () => {
+    const v = lobbyView(apply({ type: 'fatal', code: 'DAY_FULL', message: 'full' }));
+    expect(v.error?.title).toBe('KinDrive is full for today');
+    expect(v.error?.action).toBe('menu');
+    expect(opensAgain(Date.UTC(2027, 0, 5, 20, 30))).toMatch(/in 3 h 30 min\.$/);
+    expect(opensAgain(Date.UTC(2027, 0, 5, 23, 48))).toMatch(/in 12 min\.$/);
   });
 
   it('shows "lobby full" for ROOM_FULL, and a later close does not replace it', () => {

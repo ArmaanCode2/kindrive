@@ -19,7 +19,7 @@
 import {
   AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_SIGNAL_BYTES, SIGNAL_PREFIX, isLinkId, pickSignalData, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
-  MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
+  MAX_BINARY_PER_SECOND, MAX_BUNDLE_BYTES, MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
   SEAT_HOLD_MS, START_DELAY_MS, isBodyMotion, isBodyState, isBuild, isClientId, isCrashReport, pickBodyMotion, pickBodyState, pickCrashReport,
   sanitizeNickname, spawnSlot,
 } from '../src/net/protocol';
@@ -185,6 +185,7 @@ const ERROR_TEXT: Record<ErrorCode, string> = {
   NOT_FOUND: 'Room not found.',
   RATE_LIMITED: 'Too many messages.',
   REMOVED: 'The room leader removed you.',
+  DAY_FULL: 'KinDrive is full for today.',
 };
 const REPLACED_TEXT = 'Replaced by a newer connection.';
 
@@ -651,6 +652,8 @@ interface Conn<S> {
   slot: number;
   openedAt: number;
   ctl: RateLimiter;
+  /** Binary messages, whatever is in them (P8). */
+  binary: RateLimiter;
   car: RateLimiter;
   /** Head-direction frames (P3): dropped beyond the rate; a sustained flood closes the socket. */
   head: RateLimiter;
@@ -698,6 +701,9 @@ export class Room<S> {
   private startDue: number | null = null;
   /** The id of the last run that ended; written into every attachment. */
   private endedRun = 0;
+  /** P8, in memory only: see setDay. */
+  private thrift = false;
+  private closedToNew = false;
   /** The wake found a run end that storage did not have yet. */
   private wokeToLobby = false;
   /** The last roster or connection change that saved at once (see connSave). */
@@ -853,6 +859,19 @@ export class Room<S> {
   nextDeadline(): number | null {
     this.computeDeadlines();
     return this.alarmDeadline ?? null;
+  }
+
+  /**
+   * P8: what the gate says about today (gate.ts). `thrift`: players who send through the room do it half as often.
+   * `closed`: nobody new gets in; whoever is in the room stays, and may come back.
+   */
+  setDay(thrift: boolean, closed: boolean): void {
+    this.closedToNew = closed;
+    if (thrift === this.thrift) return;
+    this.thrift = thrift;
+    this.begin();
+    this.touch(SAVE_NONE);
+    this.end();
   }
 
   snapshot(): RoomSnapshot | null {
@@ -1012,6 +1031,8 @@ export class Room<S> {
       sock, slot, openedAt,
       ctl: new RateLimiter(MAX_CONTROLS_PER_SECOND, CONTROL_BURST, this.now),
       car: new RateLimiter(MAX_CAR_STATES_PER_SECOND, CAR_STATE_BURST, this.now, false),
+      // A connection that was stuck lets go of a pile once; a flood goes on.
+      binary: new RateLimiter(MAX_BINARY_PER_SECOND, 2 * MAX_BINARY_PER_SECOND, this.now, true, MAX_BINARY_PER_SECOND, Infinity),
       // Closes only on sustained abuse (over 3x the rate in ABUSE_STRIKES windows in a row), never on
       // the one-window burst a stalled connection releases.
       head: new RateLimiter(MAX_HEAD_STATES_PER_SECOND, HEAD_STATE_BURST, this.now, true, HEAD_ABUSE_DROPS, Infinity),
@@ -1812,6 +1833,7 @@ export class Room<S> {
     } else {
       slot = st.players.indexOf(null);
       if (slot < 0) return this.reject(c, 'ROOM_FULL');
+      if (this.closedToNew) return this.reject(c, 'DAY_FULL');
       st.joinCount++;
       st.outcomes[slot] = null; // a result of whoever held this slot earlier in the run is not theirs
       st.players[slot] = {
@@ -1841,11 +1863,29 @@ export class Room<S> {
     this.settle();
   }
 
-  /** Binary frames: HEAD_STATE_BYTES long is a head frame; anything else counts as car state. */
+  /** Binary messages: a head frame, a car state, or (P8) several of them one after the other. What has another shape is dropped. */
   private binary(c: Conn<S>, buf: ArrayBuffer): void {
     if (c.slot < 0) return this.reject(c, 'BAD_MESSAGE');
+    // (the frames themselves have their own limits; this one is for the messages, which are what costs)
+    const r = c.binary.take(this.now);
+    if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
+    if (r !== TAKE_OK) return;
     if (buf.byteLength === HEAD_STATE_BYTES) this.headState(c, buf);
-    else this.carState(c, buf);
+    else if (buf.byteLength <= CAR_STATE_BYTES || buf.byteLength > MAX_BUNDLE_BYTES) this.carState(c, buf);
+    else this.bundle(c, buf);
+  }
+
+  /** P8: several frames in one message. Everybody gets them one by one, as if they had come so. */
+  private bundle(c: Conn<S>, buf: ArrayBuffer): void {
+    const bytes = new Uint8Array(buf);
+    for (let at = 0; at < bytes.length;) {
+      const car = bytes[at] === CAR_STATE_TYPE, n = car ? CAR_STATE_BYTES : HEAD_STATE_BYTES;
+      if ((!car && bytes[at] !== HEAD_STATE_TYPE) || at + n > bytes.length) return;
+      if (car) this.carState(c, buf.slice(at, at + n));
+      else this.headState(c, buf.slice(at, at + n));
+      if (this.bySock.get(c.sock) !== c) return; // closed for a flood of heads
+      at += n;
+    }
   }
 
   /**
@@ -2250,6 +2290,7 @@ export class Room<S> {
       run: st.run === null ? null : { runId: st.run.runId, seed: st.run.seed, t0: st.run.t0, sky: st.run.sky, cars: st.run.cars },
       build: st.build ?? '',
       sky: st.sky,
+      ...(this.thrift ? { thrift: true } : {}),
     };
     // P4: only while there are results (the protocol allows the field to be absent).
     if (st.results !== null) {

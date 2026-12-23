@@ -36,6 +36,7 @@ export class LobbyScreen {
   private readonly shareRow: HTMLDivElement;
   private readonly linkInput: HTMLInputElement;
   private readonly copyBtn: HTMLButtonElement;
+  private readonly trustEl: HTMLParagraphElement;
   private readonly countEl: HTMLDivElement;
   private readonly rosterEl: HTMLUListElement;
   private readonly roleSection: HTMLDivElement;
@@ -74,6 +75,7 @@ export class LobbyScreen {
     this.copyBtn = button('Copy link', 'btn', () => this.copyLink());
     this.copyBtn.dataset.act = 'copy';
     this.shareRow.append(this.linkInput, this.copyBtn);
+    this.trustEl = el('p', 'lobby-count', 'Everybody in a room is connected directly, so give the link only to people you trust.');
 
     this.countEl = el('div', 'lobby-count');
     this.rosterEl = el('ul', 'roster');
@@ -106,7 +108,7 @@ export class LobbyScreen {
     actionsRow.append(this.readyBtn, this.retryBtn, this.reloadBtn, this.menuBtn, this.leaveBtn);
 
     this.panel.append(
-      signHead(this.titleEl, this.detailEl), this.bannerEl, this.shareRow, this.countEl, this.rosterEl,
+      signHead(this.titleEl, this.detailEl), this.bannerEl, this.shareRow, this.trustEl, this.countEl, this.rosterEl,
       cars, sky.root, this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
     );
     root.append(this.panel);
@@ -159,7 +161,7 @@ export class LobbyScreen {
     this.panel.hidden = false;
     const inRoom = v.screen === 'lobby';
     this.bannerEl.hidden = !v.reconnecting;
-    this.shareRow.hidden = !inRoom;
+    this.shareRow.hidden = this.trustEl.hidden = !inRoom;
     this.linkInput.value = this.linkFor(v.code);
     this.countEl.hidden = !inRoom;
     const ready = v.ready && !v.ready.blocked ? ` · ${readyText(v.ready)}` : '';

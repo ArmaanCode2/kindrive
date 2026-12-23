@@ -247,6 +247,12 @@ export class LinkMesh {
     return p && p.phase === 'open' ? p.hearsUsAt : Number.NEGATIVE_INFINITY;
   }
 
+  /** They said through the room that our frames do not reach them directly any more. */
+  deaf(slot: number): void {
+    const p = this.peers[slot];
+    if (p) p.hearsUsAt = Number.NEGATIVE_INFINITY;
+  }
+
   /** Lowest round trip of the last heartbeats, ms (NaN: none yet). */
   rttMs(slot: number): number {
     const p = this.peers[slot];

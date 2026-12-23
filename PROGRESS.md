@@ -5,7 +5,7 @@
 | Step | State |
 |---|---|
 | 8A sound | built (`src/sound/`: `synth.ts` makes every sound, `worker.ts`, `mix.ts`, `soundSystem.ts`; page to listen: `/sounds.html`). Checked in Brave with two players in a storm (`temp/tools/soundgame.mjs`) and measured (`temp/tools/sound.mjs`): 25 times faster than it plays with everything at once. Nobody has judged it by ear yet |
-| 8B cheaper rooms, limits, busy screens | started |
+| 8B cheaper rooms, limits, busy screens | built, protocol 8 (`meshConnection.ts` bundles, `server/gate.ts`, `server/visitors.ts`, `/api/status`); being checked. Instead of leaving relayed friends out past 50 % of the day, their messages come half as often (`thrift`) |
 | 8C size check in the build, last checks, review | open |
 
 Fixed on `main`, NOT live, no deploy approval: a new room starts with the weather and time picked in the menu (90518fe; cloud: type checks, build, all 2114 tests; tried in Brave with two players).

@@ -60,7 +60,7 @@ function wakeSources(): WakeSources {
   return { win, doc };
 }
 /** Error codes that end the session (also as close codes, along with the rest of CLOSE_CODES). */
-const FATAL_ERRORS: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND', 'REMOVED'];
+const FATAL_ERRORS: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND', 'REMOVED', 'DAY_FULL'];
 /** Pings remembered for matching pongs. */
 const PING_MEMORY = 16;
 const OPEN = 1;
@@ -167,6 +167,13 @@ class Connection implements RoomConnection {
     if ((ws.bufferedAmount ?? 0) > MAX_BUFFERED_BYTES) return;
     encodeHeadState(rec, this.headView);
     ws.send(this.headBuffer);
+  }
+
+  sendFrames(frames: Uint8Array): void {
+    const ws = this.ws;
+    if (this.stateValue !== 'open' || !ws || ws.readyState !== OPEN) return;
+    if ((ws.bufferedAmount ?? 0) > MAX_BUFFERED_BYTES) return;
+    ws.send(frames as Uint8Array<ArrayBuffer>);
   }
 
   // ------------------------------------------------------------- socket lifecycle

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createRoom } from '../../src/game/roomApi';
+import { createRoom, roomsClosed } from '../../src/game/roomApi';
 import { API_CREATE_ROOM } from '../../src/net/protocol';
 
 type FetchLike = Parameters<typeof createRoom>[0];
@@ -20,6 +20,11 @@ describe('createRoom', () => {
 
   it('fails with a readable message on an HTTP error', async () => {
     await expect(createRoom(respond(502, 'Bad Gateway'))).rejects.toThrow(/502/);
+    await expect(createRoom(respond(503, { error: 'x', code: 'DAY_FULL' }))).rejects.toThrow(/full for today.*opens again at.*alone/);
+    await expect(createRoom(respond(429, { error: 'x', code: 'RATE_LIMITED' }))).rejects.toThrow(/in a minute/);
+    await expect(roomsClosed(respond(200, { open: true, rooms: false }))).resolves.toMatch(/full for today/);
+    await expect(roomsClosed(respond(200, { open: true, rooms: true }))).resolves.toBeNull();
+    await expect(roomsClosed(respond(500, 'broken'))).resolves.toBeNull();
   });
 
   it('fails when the server answers with something that is not a room code', async () => {

@@ -10,8 +10,9 @@ import type { SkyChoice } from '../world/conditions';
  * 5: Phase 5 (link ids in the hello and the player list, `signal` messages between players).
  * 6: Phase 7 (weather and time of day of the room and its runs; which car every player drives).
  * 7: another road (bends, three lanes a side), another start grid, traffic that changes lanes.
+ * 8: Phase 8 (several positions and a head in one message to the room, `deaf`, DAY_FULL, `thrift`).
  */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -183,6 +184,8 @@ export interface RoomSnapshot {
   results?: RunResult[] | null;
   /** P7: weather and time of day of the next run, chosen by the leader. */
   sky: SkyChoice;
+  /** P8: half of today's free requests are used: whoever sends through the room does it half as often. Absent: no. */
+  thrift?: boolean;
 }
 
 /** How a driver's run ended. */
@@ -253,12 +256,13 @@ export type ClientMessage =
  * What two pages tell each other to connect. `n` numbers the attempt (the offering side counts up), so that what
  * is left of an earlier attempt is recognised.
  * - offer, answer: the session description; ice: network candidates (several per message);
- * - echo, back: the round trip through the room, for pairs that have no direct connection.
+ * - echo, back: the round trip through the room, for pairs that have no direct connection;
+ * - deaf: your frames no longer reach me directly (said through the room, because the link is what broke).
  */
 export type SignalData =
   | { k: 'offer' | 'answer'; n: number; sdp: string }
   | { k: 'ice'; n: number; c: SignalCandidate[] }
-  | { k: 'echo' | 'back'; n: number };
+  | { k: 'echo' | 'back' | 'deaf'; n: number };
 
 /** One ICE candidate: its line, and the media section it belongs to. */
 export interface SignalCandidate { s: string; mid: string | null; line: number | null }
@@ -312,13 +316,15 @@ export function pickSignalData(v: unknown): SignalData | null {
     }
     case 'echo':
     case 'back':
+    case 'deaf':
       return { k, n };
     default:
       return null;
   }
 }
 
-export type ErrorCode = 'ROOM_FULL' | 'VERSION_MISMATCH' | 'BAD_MESSAGE' | 'NOT_FOUND' | 'RATE_LIMITED' | 'REMOVED';
+/** DAY_FULL: the free plan's requests for today are nearly used up; nobody new is let in until midnight UTC. */
+export type ErrorCode = 'ROOM_FULL' | 'VERSION_MISMATCH' | 'BAD_MESSAGE' | 'NOT_FOUND' | 'RATE_LIMITED' | 'REMOVED' | 'DAY_FULL';
 
 /** Why a role request was refused. */
 export type DeniedReason = 'seat-taken' | 'no-such-car' | 'not-now';
@@ -362,6 +368,7 @@ export const CLOSE_CODES: Record<ErrorCode, number> = {
   NOT_FOUND: 4004,
   RATE_LIMITED: 4005,
   REMOVED: 4006,
+  DAY_FULL: 4007,
 };
 
 // ---------------------------------------------------------------- car state (binary, little-endian)
@@ -414,6 +421,17 @@ export const HEAD_STATE_HZ = 10;
  *  3  i8  pitch, radians * 127 / (PI / 2) (positive = up)
  * The server relays it to everyone else in the room, like car state. Malformed frames are dropped.
  */
+
+// ---------------------------------------------------------------- bundles (binary, client to server, P8)
+
+/**
+ * A binary message to the room is one or more of the frames above, one after the other: every message is billed the
+ * same, however long. At most this many positions, and a head. The room takes them apart and relays them one by one.
+ */
+export const MAX_BUNDLE_CARS = 5;
+export const MAX_BUNDLE_BYTES = MAX_BUNDLE_CARS * CAR_STATE_BYTES + HEAD_STATE_BYTES;
+/** Server closes a socket that keeps sending more binary messages than this a second (a client sends at most 10 to 20). */
+export const MAX_BINARY_PER_SECOND = 40;
 
 // ---------------------------------------------------------------- crashes, claims, results (P4)
 
@@ -497,6 +515,8 @@ export function pickCrashReport(v: CrashReport): CrashReport {
 
 // ---------------------------------------------------------------- HTTP API
 
+/** GET: { open, rooms }: whether players and new rooms are let in right now (kept for half a minute). */
+export const API_STATUS = '/api/status';
 /** POST: creates a room, returns { code }. */
 export const API_CREATE_ROOM = '/api/rooms';
 /** WebSocket endpoint for a room: `${WS_PATH_PREFIX}${code}`. */

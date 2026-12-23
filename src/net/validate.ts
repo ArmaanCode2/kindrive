@@ -19,7 +19,7 @@ const STATUSES: readonly PlayerStatus[] = ['lobby', 'driving', 'paused', 'out', 
 const ROLES: readonly PlayerRole[] = ['driver', 'passenger', 'spectator'];
 const DENIED: readonly DeniedReason[] = ['seat-taken', 'no-such-car', 'not-now'];
 const PHASES: readonly RoomPhase[] = ['lobby', 'running'];
-const ERROR_CODES: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'BAD_MESSAGE', 'NOT_FOUND', 'RATE_LIMITED', 'REMOVED'];
+const ERROR_CODES: readonly ErrorCode[] = ['ROOM_FULL', 'VERSION_MISMATCH', 'BAD_MESSAGE', 'NOT_FOUND', 'RATE_LIMITED', 'REMOVED', 'DAY_FULL'];
 
 type Obj = Record<string, unknown>;
 
@@ -116,6 +116,7 @@ function parseRoom(v: unknown): RoomSnapshot | null {
   if (!sky) return null;
   const snapshot: RoomSnapshot = { code, phase, players: list, run: runInfo, build, sky };
   if (results !== undefined) snapshot.results = resultList;
+  if (v.thrift === true) snapshot.thrift = true;
   return snapshot;
 }
 

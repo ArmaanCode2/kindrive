@@ -8,8 +8,11 @@
 //   drivers, crash checks, distances, late joiners). At once, whatever the pace: a frame in which PAUSED or GHOST
 //   changes, and the newest one before `crash` and `leaveCar`. A hidden tab's PAUSED frame also goes over the
 //   reliable channel: nothing would repeat it.
+// - Every message to the room costs the same, however long (P8). So positions wait and go together: for a second
+//   while all is direct (ROOM_EVERY_MS), for two positions otherwise (RELAY_EVERY_MS), with the head's direction.
 // - "Depends on its copies" is what the others say in their heartbeats: each of them tells us whether our frames
-//   reach it directly right now. A player who does not say so, or has only just come, counts as depending.
+//   reach it directly right now. A player who does not say so, or has only just come, counts as depending. Whoever
+//   stops hearing us says it through the room too (`deaf`): the link is what broke.
 // - The room keeps copying everything to everyone (what it sends is free), so when a link dies the copies are on
 //   their way already. Of a direct frame and its copy only the first counts (arrivals.ts).
 // - Our own crash goes to the others directly too, once, as a text on the reliable channel ({"k":"crash", run, runMs,
@@ -28,7 +31,7 @@ import { LINK_CAR, LINK_CAR_AT, LINK_CAR_BYTES, LINK_HEAD, LINK_HEAD_AT, LINK_HE
 import { linkLine, routeStats, runLine, type LinkRow } from './linkReport';
 import { ICE_SERVERS, LinkMesh } from './links';
 import {
-  CAR_FLAG, CAR_STATE_BYTES, HEAD_STATE_BYTES, MAX_PLAYERS, isBodyMotion, isCrashReport, pickBodyMotion, pickCrashReport, type ClientMessage, type PlayerInfo, type RoomSnapshot, type RunInfo, type ServerMessage,
+  CAR_FLAG, CAR_STATE_BYTES, HEAD_STATE_BYTES, MAX_BUNDLE_BYTES, MAX_BUNDLE_CARS, MAX_PLAYERS, isBodyMotion, isCrashReport, pickBodyMotion, pickCrashReport, type ClientMessage, type PlayerInfo, type RoomSnapshot, type RunInfo, type ServerMessage,
 } from './protocol';
 
 /** A pair without a direct link measures its round trip through the room this often. */
@@ -41,8 +44,14 @@ const ECHO_ANSWER_GAP_MS = 2000;
 const REPORT_AFTER_MS = 2500;
 const REPORT_EVERY_MS = 60_000;
 
-/** Our positions to the room while nobody depends on its copies: 5 a second (frames come every 50 ms). */
+/** Our positions to the room while nobody depends on its copies: 5 a second (frames come every 50 ms), in one message. */
 export const ROOM_GAP_MS = 200;
+export const ROOM_EVERY_MS = 1000;
+/** A message to the room while somebody depends on its copies: this often, and when the day's free requests run low. */
+export const RELAY_EVERY_MS = 100;
+export const RELAY_THRIFT_MS = 200;
+/** Somebody whose own car has sent no position for this long (a passenger) sends the head by itself. */
+const NO_CAR_MS = 300;
 /** A heartbeat saying "I hear you directly" counts this long (they come twice a second, from a hidden tab once). */
 export const HEARS_FRESH_MS = 2000;
 /** A driver's frames count as reaching us directly while the last one is no older than this. */
@@ -93,7 +102,17 @@ class MeshConnection implements RoomConnection {
   private readonly headBody = new DataView(this.headBuffer, LINK_HEAD_AT, HEAD_STATE_BYTES);
   private carSeq = 0;
   private headSeq = 0;
-  /** When a position last went to the room, its PAUSED and GHOST flags, and the newest one held back since. */
+  /** The message to the room being filled: `packed` positions, the newest of them from `packedAt`, and maybe a head. */
+  private readonly pack = new Uint8Array(MAX_BUNDLE_BYTES);
+  private readonly packCars = Array.from({ length: MAX_BUNDLE_CARS }, (_, i) => new DataView(this.pack.buffer, i * CAR_STATE_BYTES, CAR_STATE_BYTES));
+  /** The first so many bytes of it, for every length it can have: [positions][head or not]. */
+  private readonly packs = Array.from({ length: MAX_BUNDLE_CARS + 1 }, (_, n) => [0, HEAD_STATE_BYTES].map((head) => new Uint8Array(this.pack.buffer, 0, n * CAR_STATE_BYTES + head)));
+  private readonly packHead = new Uint8Array(HEAD_STATE_BYTES);
+  private readonly packHeadView = new DataView(this.packHead.buffer);
+  private packed = 0;
+  private hasHead = false;
+  private packedAt = Number.NEGATIVE_INFINITY;
+  /** When a message last went to the room, the PAUSED and GHOST flags it had, and the newest position held back since. */
   private roomAt = Number.NEGATIVE_INFINITY;
   private roomFlags = 0;
   private readonly held = newCarStateRecord();
@@ -118,7 +137,7 @@ class MeshConnection implements RoomConnection {
   private readonly lastY = new Float64Array(MAX_PLAYERS);
   private readonly topSpeed = new Float64Array(MAX_PLAYERS);
   private readonly topSpeedAt = new Float64Array(MAX_PLAYERS);
-  /** Per slot: age of the room's latest copy of a position as it came, ms (0: none yet). */
+  /** Per slot: how old the room's copies of a position get before newer ones come, ms (0: none yet). */
   private readonly relayAge = new Float64Array(MAX_PLAYERS);
   private readonly lastZ = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly crashTold = new Uint8Array(MAX_PLAYERS);
@@ -177,14 +196,17 @@ class MeshConnection implements RoomConnection {
   connect(): void { this.room_.connect(); }
 
   close(): void {
+    this.packHeld();
+    this.toRoom(this.localNow()); // how far we came counts to the last metre
     this.mesh?.close();
     this.room_.close();
   }
 
   sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void {
-    if (msg.t === 'crash' || msg.t === 'leaveCar') {
-      // The room takes the distance from our last frame, and checks a crash against it.
-      if (this.hasHeld) this.toRoom(this.held, this.localNow());
+    if (msg.t === 'crash' || msg.t === 'leaveCar' || msg.t === 'claim') {
+      // The room takes the distance from our last frame, and checks a crash and a car we hit against it.
+      this.packHeld();
+      this.toRoom(this.localNow());
       if (msg.t === 'crash' && this.running && this.crashedRun !== this.runId) {
         this.crashedRun = this.runId; // (the game repeats it to the room until the room has us out)
         const text = JSON.stringify({ k: 'crash', run: this.runId, runMs: msg.runMs, state: msg.state, after: msg.after });
@@ -198,13 +220,19 @@ class MeshConnection implements RoomConnection {
     const now = this.localNow();
     const atOnce = ((rec.flags ^ this.roomFlags) & ROOM_AT_ONCE) !== 0;
     this.toLinks(rec, atOnce && (rec.flags & CAR_FLAG.PAUSED) !== 0);
+    const direct = this.everybodyHears(now);
     // (a little early is on time: frames come every 50 ms, give or take)
-    if (atOnce || now - this.roomAt >= ROOM_GAP_MS - 10 || !this.everybodyHears(now)) {
-      this.toRoom(rec, now);
-      return;
+    if (atOnce || !direct || now - this.packedAt >= ROOM_GAP_MS - 10) this.packCar(rec, now);
+    else {
+      Object.assign(this.held, rec);
+      this.hasHeld = true;
     }
-    Object.assign(this.held, rec);
-    this.hasHeld = true;
+    if (atOnce || this.packed === MAX_BUNDLE_CARS || now - this.roomAt >= this.pace(direct) - 10) this.toRoom(now);
+  }
+
+  /** How long a message to the room is filled. */
+  private pace(direct: boolean): number {
+    return direct ? ROOM_EVERY_MS : this.room_.room?.thrift ? RELAY_THRIFT_MS : RELAY_EVERY_MS;
   }
 
   sendHeadState(rec: HeadStateRecord): void {
@@ -216,15 +244,35 @@ class MeshConnection implements RoomConnection {
       encodeHeadState(rec, this.headBody);
       for (let slot = 0; slot < MAX_PLAYERS; slot++) this.mesh.sendState(slot, this.headBuffer);
     }
-    if (!this.everybodyHears(this.localNow())) this.room_.sendHeadState(rec);
+    const now = this.localNow();
+    if (this.everybodyHears(now)) { this.hasHead = false; return; }
+    encodeHeadState(rec, this.packHeadView);
+    this.hasHead = true;
+    if (now - this.packedAt > NO_CAR_MS && now - this.roomAt >= this.pace(false) - 10) this.toRoom(now);
   }
 
-  private toRoom(rec: CarStateRecord, now: number): void {
+  private packCar(rec: CarStateRecord, now: number): void {
+    if (this.packed === MAX_BUNDLE_CARS) this.toRoom(now);
     this.hasHeld = false;
+    this.packedAt = now;
     this.roomFlags = rec.flags; // (also with the room away: the links go on, and only a change goes the sure way)
-    if (this.room_.state !== 'open') return;
+    encodeCarState(rec, this.packCars[this.packed++]);
+  }
+
+  /** The newest position goes along even if its turn had not come. */
+  private packHeld(): void {
+    if (this.hasHeld) this.packCar(this.held, this.localNow());
+  }
+
+  /** What is waiting goes to the room as one message. While the room is away it is dropped. */
+  private toRoom(now: number): void {
+    const n = this.packed, head = this.hasHead;
+    this.packed = 0;
+    this.hasHead = false;
+    if ((n === 0 && !head) || this.room_.state !== 'open') return;
     this.roomAt = now;
-    this.room_.sendCarState(rec);
+    if (head) this.pack.set(this.packHead, n * CAR_STATE_BYTES);
+    this.room_.sendFrames!(this.packs[n][head ? 1 : 0]);
   }
 
   private toLinks(rec: CarStateRecord, sure: boolean): void {
@@ -245,10 +293,10 @@ class MeshConnection implements RoomConnection {
   /** Whether nobody in the room depends on its copies of our frames. */
   private everybodyHears(now: number): boolean {
     const players = this.room_.room?.players;
-    if (!this.mesh || !players) return false;
+    if (!players) return false;
     for (let i = 0; i < players.length; i++) {
       const p = players[i];
-      if (p.connected && p.id !== this.room_.you && now - this.mesh.hearsUsAt(p.id) > HEARS_FRESH_MS) return false;
+      if (p.connected && p.id !== this.room_.you && (!this.mesh || now - this.mesh.hearsUsAt(p.id) > HEARS_FRESH_MS)) return false;
     }
     return true;
   }
@@ -272,6 +320,8 @@ class MeshConnection implements RoomConnection {
     if (h === this.toldHears[slot]) return;
     this.toldHears[slot] = h;
     this.mesh!.heartbeat(slot);
+    const link = this.player(slot)?.link;
+    if (h === 0 && link !== undefined) this.room_.sendControl({ t: 'signal', to: slot, link, d: { k: 'deaf', n: 0 } });
   }
 
   /** A binary frame over a link, from the player in `slot`. */
@@ -338,7 +388,8 @@ class MeshConnection implements RoomConnection {
     if (slot === this.room_.you || !run || slot >= MAX_PLAYERS || this.player(slot)?.link === undefined) this.ev.onCarState(rec);
     else {
       const age = this.clock.now() - run.t0 - rec.runMs;
-      if (this.clock.synced && rec.runMs > 0 && age >= 0) this.relayAge[slot] = age;
+      // (positions come several at a time: how old the first of them is says how long the wait for the next message can be)
+      if (this.clock.synced && rec.runMs > 0 && age >= 0) this.relayAge[slot] = age > this.relayAge[slot] ? age : this.relayAge[slot] + (age - this.relayAge[slot]) * 0.05;
       this.arrived(rec, run, this.localNow(), false);
     }
   }
@@ -378,8 +429,9 @@ class MeshConnection implements RoomConnection {
       this.crashTold.fill(0);
       this.delays.reset();
       this.directCarAt.fill(Number.NEGATIVE_INFINITY);
-      this.roomAt = Number.NEGATIVE_INFINITY;
-      this.hasHeld = false;
+      this.roomAt = this.packedAt = Number.NEGATIVE_INFINITY;
+      this.hasHeld = this.hasHead = false;
+      this.packed = 0;
     }
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       let link = Number.NaN;
@@ -395,7 +447,8 @@ class MeshConnection implements RoomConnection {
 
   private fromRoom(msg: ServerMessage, next: (msg: ServerMessage) => void): void {
     if (msg.t === 'signal') {
-      if (msg.d.k === 'echo' || msg.d.k === 'back') this.echo(msg.from, msg.link, msg.d.k, msg.d.n);
+      if (msg.d.k === 'deaf') { if (this.player(msg.from)?.link === msg.link) this.mesh?.deaf(msg.from); }
+      else if (msg.d.k === 'echo' || msg.d.k === 'back') this.echo(msg.from, msg.link, msg.d.k, msg.d.n);
       else this.mesh?.onSignal(msg.from, msg.link, msg.d);
       return;
     }

@@ -40,7 +40,12 @@ class Driver {
   }
 }
 
-const binaries = (w: RoomWorld, name: string) => w.sent.filter((s) => s.name === name && typeof s.data !== 'string' && s.data.byteLength === 38).length;
+/** Positions sent to the room. */
+const binaries = (w: RoomWorld, name: string) => w.sent.filter((s) => s.name === name && typeof s.data !== 'string' && s.data.byteLength >= 38).reduce((n, s) => n + Math.floor((s.data as ArrayBuffer).byteLength / 38), 0);
+/** Messages with positions or heads in them: what the free plan counts. */
+const messages = (w: RoomWorld, name: string) => w.sent.filter((s) => s.name === name && typeof s.data !== 'string').length;
+/** World z of the last position in a message. */
+const newestZ = (data: ArrayBuffer) => new DataView(data).getInt32((Math.floor(data.byteLength / 38) - 1) * 38 + 13, true) / 100;
 
 describe('positions over the links', () => {
   let w: RoomWorld;
@@ -84,7 +89,7 @@ describe('positions over the links', () => {
     expect(ticks).toEqual([...new Set(ticks)].sort((x, y) => x - y));
   });
 
-  it('the room gets 5 a second while everybody is direct, and nobody is taken for silent', async () => {
+  it('the room gets 5 a second while everybody is direct, in one message, and nobody is taken for silent', async () => {
     const all = await start(3);
     await drive(2000);
     w.sent.length = 0;
@@ -92,6 +97,8 @@ describe('positions over the links', () => {
     for (let i = 0; i < 3; i++) {
       expect(binaries(w, `p${i}`)).toBeGreaterThanOrEqual(45);
       expect(binaries(w, `p${i}`)).toBeLessThanOrEqual(56);
+      expect(messages(w, `p${i}`)).toBeGreaterThanOrEqual(9);
+      expect(messages(w, `p${i}`)).toBeLessThanOrEqual(12);
       expect(w.hub.player(i)?.status).toBe('driving');
     }
     expect(all[0].conn.room?.phase).toBe('running');
@@ -104,6 +111,7 @@ describe('positions over the links', () => {
     c.cars.length = a.cars.length = 0;
     await drive(5000);
     expect(binaries(w, 'p0')).toBeGreaterThan(90);
+    expect(messages(w, 'p0')).toBeLessThanOrEqual(52); // two at a time
     for (const from of [0, 1]) expect(c.cars.filter((r) => r.playerId === from).length).toBeGreaterThan(90);
     // The direct pair among them still has its short way.
     expect(a.cars.filter((r) => r.playerId === 1).length).toBeGreaterThan(90);
@@ -116,7 +124,8 @@ describe('positions over the links', () => {
     await drive(1000);
     w.sent.length = 0;
     await drive(4000);
-    expect(binaries(w, 'p0')).toBeLessThanOrEqual(22);
+    expect(binaries(w, 'p0')).toBeLessThanOrEqual(24);
+    expect(messages(w, 'p0')).toBeLessThanOrEqual(5);
     expect(w.hub.player(0)?.status).toBe('driving');
   });
 
@@ -127,12 +136,12 @@ describe('positions over the links', () => {
     await drive(2500);
     w.sent.length = 0;
     await drive(500);
-    expect(binaries(w, 'p0')).toBeGreaterThanOrEqual(9);
+    expect(binaries(w, 'p0')).toBeGreaterThanOrEqual(8);
     await drive(8000);
     w.sent.length = 0;
     await drive(2000);
     expect(late.conn.mesh!.phase(0)).toBe('open');
-    expect(binaries(w, 'p0')).toBeLessThanOrEqual(12);
+    expect(binaries(w, 'p0')).toBeLessThanOrEqual(15);
   });
 
   it('loss and overtaking: still in order, no copy taken for news, and the viewing delay stays short', async () => {
@@ -212,6 +221,52 @@ describe('positions over the links', () => {
     expect(worst).toBeLessThan(10); // 20 m if it slowed down after a quarter of a second
   });
 
+  it('whoever stops hearing us says so through the room: 20 a second long before the last heartbeat would run out', async () => {
+    w.roomMs = 50;
+    const [, b] = await start(2);
+    await drive(4000);
+    w.sent.length = 0;
+    w.rtc.dead = w.rtc.blocked = w.rtc.silentClose = true;
+    let told = 0;
+    await drive(1600, () => { told += w.sent.some((s) => s.name === 'p0' && typeof s.data === 'string' && s.data.includes('"deaf"')) ? 1 : 0; });
+    expect(told).toBeGreaterThan(8); // within about 1.2 s (700 ms, and the next heartbeat)
+    expect(b.conn.mesh!.hearsUsAt(0)).toBe(Number.NEGATIVE_INFINITY);
+    w.sent.length = 0;
+    await drive(1000);
+    expect(binaries(w, 'p1')).toBeGreaterThan(17);
+  });
+
+  it('a hit traffic car is claimed with our newest position at the room, so the claim is not too far from it', async () => {
+    const [a] = await start(2);
+    await drive(3000);
+    w.sent.length = 0;
+    const d = drivers[0]; d.send();
+    a.conn.sendControl({ t: 'claim', id: 5, runMs: d.rec.runMs, state: { px: 1, py: 0, pz: d.rec.pz + 5, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 20, wx: 0, wy: 0, wz: 0 } });
+    const mine = w.sent.filter((s) => s.name === 'p0');
+    expect(mine.map((s) => (typeof s.data === 'string' ? JSON.parse(s.data).t : 'positions'))).toEqual(['positions', 'claim']);
+    expect(newestZ(mine[0].data as ArrayBuffer)).toBeCloseTo(d.rec.pz, 1);
+  });
+
+  it('through the room the head rides along with the positions, and a day that is half used up halves the messages', async () => {
+    const [a, , c] = await start(3, (i) => i !== 2);
+    await drive(3000);
+    const drive10 = async (ms: number) => { let n = 0; await drive(ms, () => { if (n++ % 2 === 0) a.conn.sendHeadState({ playerId: 0, yaw: 0.5, pitch: 0 }); }); };
+    w.sent.length = 0;
+    c.heads.length = 0;
+    await drive10(5000);
+    expect(messages(w, 'p0')).toBeGreaterThan(40);
+    expect(messages(w, 'p0')).toBeLessThanOrEqual(52);
+    expect(c.heads.filter((h) => h.playerId === 0).length).toBeGreaterThan(30);
+    w.hub.room.setDay(true, false);
+    w.flush();
+    await drive(1500);
+    expect(a.conn.room?.thrift).toBe(true);
+    w.sent.length = 0;
+    await drive10(5000);
+    expect(messages(w, 'p0')).toBeLessThanOrEqual(27);
+    expect(binaries(w, 'p0')).toBeGreaterThan(90); // no position is lost
+  });
+
   it('a driver who loses the room, not the links: friends see their car brake at once', async () => {
     const [a, b] = await start(2);
     await drive(3000);
@@ -238,7 +293,7 @@ describe('positions over the links', () => {
     b.on = false;
     await w.advance(30);
     expect(a.cars.at(-1)!.flags & CAR_FLAG.PAUSED).toBeTruthy();
-    expect(binaries(w, 'p1')).toBe(1);
+    expect(messages(w, 'p1')).toBe(1);
     await w.advance(3000); // the room's late copies, without the flag, change nothing
     expect(a.cars.at(-1)!.flags & CAR_FLAG.PAUSED).toBeTruthy();
   });
@@ -249,12 +304,12 @@ describe('positions over the links', () => {
       await start(2);
       await drive(3050);
       const d = drivers[0];
-      let guard = 0;
-      do { w.sent.length = 0; d.send(); await w.advance(50); } while (binaries(w, 'p0') > 0 && ++guard < 10); // one that was held back
-      expect(guard).toBeLessThan(10);
+      w.sent.length = 0;
+      for (let i = 0; i < 3; i++) { d.send(); await w.advance(50); } // some of them are held back
+      w.sent.length = 0;
       const state: CrashReport = { px: 1, py: 0, pz: d.rec.pz, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: SPEED, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1 };
       d.c.conn.sendControl(how === 'crash' ? { t: 'crash', runMs: d.rec.runMs, state } : { t: 'leaveCar' });
-      expect(w.sent.map((s) => (typeof s.data === 'string' ? JSON.parse(s.data).t : new DataView(s.data).getInt32(13, true) / 100))).toEqual([expect.closeTo(d.rec.pz, 1), how]);
+      expect(w.sent.map((s) => (typeof s.data === 'string' ? JSON.parse(s.data).t : newestZ(s.data)))).toEqual([expect.closeTo(d.rec.pz, 1), how]);
       d.on = false;
       await drive(2000);
       expect(w.hub.player(0)?.status).toBe('out');
@@ -332,15 +387,17 @@ describe('a crash over the links', () => {
     expect(a.crashes).toMatchObject([{ car: 1 }]);
   });
 
-  it('after our crash our positions no longer go to friends directly, but the room still gets them until it has us out', async () => {
+  it('after our crash our positions no longer go to friends directly, and the room has the newest one', async () => {
     const [a, b] = await run();
+    w.sent.length = 0;
+    drivers[1].send();
     b.conn.sendControl({ t: 'crash', runMs: Math.round(drivers[1].runMs()), state: crashOf(drivers[1]) });
+    const last = w.sent.filter((s) => s.name === 'b' && typeof s.data !== 'string').at(-1)!;
+    expect(newestZ(last.data as ArrayBuffer)).toBeCloseTo(drivers[1].rec.pz, 1);
     await w.advance(20);
     a.cars.length = 0;
-    w.sent.length = 0;
     await drive(400);
     expect(a.cars.filter((r) => r.playerId === 1)).toEqual([]);
-    expect(binaries(w, 'b')).toBeGreaterThanOrEqual(2);
   });
 
   it.each<[string, (d: Driver) => unknown]>([

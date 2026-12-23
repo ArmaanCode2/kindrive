@@ -73,8 +73,8 @@ class RoomSocket {
       this.onopen?.();
     }, 2 * world.roomMs);
   }
-  send(data: string | ArrayBuffer): void {
-    const copy = typeof data === 'string' ? data : data.slice(0);
+  send(data: string | ArrayBuffer | Uint8Array): void {
+    const copy = typeof data === 'string' ? data : ArrayBuffer.isView(data) ? new Uint8Array(data).buffer : data.slice(0);
     this.world.sent.push({ name: this.name, data: copy });
     this.world.timers.set(() => {
       if (!this.sock || this.sock.closed || this.closing) return;

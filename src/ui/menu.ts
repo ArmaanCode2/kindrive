@@ -94,6 +94,11 @@ export class StartMenu {
     return !this.panel.hidden;
   }
 
+  /** The start menu is open and has nothing else to say. */
+  get atHome(): boolean {
+    return this.visible && !this.homeRow.hidden && this.statusEl.hidden;
+  }
+
   /** The best drive as it is now, in the units chosen now. */
   showBest(): void {
     const best = this.homeRow.hidden ? '' : this.actions.best();

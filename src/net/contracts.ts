@@ -152,9 +152,11 @@ export interface RoomConnection {
   sendCarState(rec: CarStateRecord): void;
   /** Encode and send own head direction (HEAD_STATE_BYTES). Dropped while not open. */
   sendHeadState(rec: HeadStateRecord): void;
+  /** P8 (createRoomConnection): frames already encoded, one after the other, as one message to the room. Dropped while not open. */
+  sendFrames?(frames: Uint8Array): void;
   /** P5 (createMeshConnection): how the player in `slot` is reached; null for yourself and an empty slot. */
   linkInfo?(slot: number): LinkInfo | null;
-  /** P5: how old the room's latest copy of `slot`'s position was when it came, ms (0: not known). */
+  /** P5: how old the room's copies of `slot`'s position get before newer ones come, ms (0: not known). */
   relayAgeMs?(slot: number): number;
 }
 

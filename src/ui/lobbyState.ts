@@ -46,7 +46,7 @@ export type LobbyAction =
  * than through onFatal. (BAD_MESSAGE and RATE_LIMITED can reject a single message; if the server closes
  * the socket over them, the connection reports that through onFatal.)
  */
-const FATAL_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND', 'REMOVED']);
+const FATAL_CODES: ReadonlySet<ErrorCode> = new Set<ErrorCode>(['ROOM_FULL', 'VERSION_MISMATCH', 'NOT_FOUND', 'REMOVED', 'DAY_FULL']);
 
 export function initialLobbyState(code: string): LobbyState {
   return {
@@ -302,6 +302,13 @@ export function playerTag(p: PlayerInfo, where: 'lobby' | 'run' | 'hud'): string
   return p.restart ? 'restart' : HUD_STATUS[p.status];
 }
 
+/** When the free server is there again: midnight UTC, in this player's time. */
+export function opensAgain(now = Date.now()): string {
+  const at = new Date((Math.floor(now / 86_400_000) + 1) * 86_400_000), left = Math.max(1, Math.round((at.getTime() - now) / 60_000));
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), wait = left < 60 ? `${left} min` : `${Math.floor(left / 60)} h ${left % 60} min`;
+  return `The free game server opens again at ${time}, in ${wait}.`;
+}
+
 function errorFor(kind: FailureKind, message: string, code: string): LobbyError {
   switch (kind) {
     case 'ROOM_FULL':
@@ -317,6 +324,8 @@ function errorFor(kind: FailureKind, message: string, code: string): LobbyError 
       return { title: 'Too many messages', detail: 'The room disconnected this game. Try again in a moment.', action: 'retry' };
     case 'REMOVED':
       return { title: 'You were removed from the room', detail: 'The room leader removed you. You can join again with the link, or start your own room.', action: 'menu' };
+    case 'DAY_FULL':
+      return { title: 'KinDrive is full for today', detail: `${opensAgain()} Until then you can drive alone from the menu.`, action: 'menu' };
     case 'CONNECTION_LOST':
       return { title: 'Connection lost', detail: "Couldn't reach the room again. Check your connection and try again.", action: 'retry' };
     case 'UNREACHABLE':

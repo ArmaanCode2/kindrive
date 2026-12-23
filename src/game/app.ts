@@ -23,7 +23,7 @@ import { ResultsPanel } from '../ui/resultsPanel';
 import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
 import { MultiplayerSession } from './multiplayer';
-import { createRoom } from './roomApi';
+import { createRoom, roomsClosed } from './roomApi';
 
 /** The room this tab is in (sessionStorage), so a reload rejoins it straight away. */
 const ACTIVE_ROOM_KEY = 'kindrive.activeRoom';
@@ -146,7 +146,7 @@ export class App {
     } else if (autoSolo) {
       this.solo();
     } else {
-      this.menu.showHome();
+      this.showHome();
     }
   }
 
@@ -162,7 +162,7 @@ export class App {
     this.lobby.hide();
     this.game.showMenu();
     if (code) this.menu.showJoin(code);
-    else this.menu.showHome();
+    else this.showHome();
   }
 
   private solo(): void {
@@ -179,6 +179,16 @@ export class App {
   /** How many were in the room, and whether the results were on screen, when we last looked: what changes is heard. */
   private here = 0;
   private over = false;
+
+  private closedAt = Number.NEGATIVE_INFINITY;
+
+  /** The start menu; a line in it says so when no room can be made today (asked at most once a minute). */
+  private showHome(): void {
+    this.menu.showHome();
+    if (performance.now() - this.closedAt < 60_000) return;
+    this.closedAt = performance.now();
+    void roomsClosed().then((why) => { if (why && this.menu.atHome) this.menu.setStatus(why); });
+  }
 
   private async create(nickname: string): Promise<void> {
     this.nickname = nickname;
@@ -230,13 +240,13 @@ export class App {
     history.replaceState(null, '', '/');
     this.lobby.hide();
     this.game.showMenu();
-    this.menu.showHome();
+    this.showHome();
   }
 
   /** Solo: back to the start menu (pause panel, crash result). */
   private mainMenu(): void {
     this.game.showMenu();
-    this.menu.showHome();
+    this.showHome();
   }
 
   /** Run menu choice: a seat or spectating also hands the camera back from your ragdoll. */
