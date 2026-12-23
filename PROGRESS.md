@@ -1,6 +1,15 @@
 # Progress: improvements after the big upgrade
 
 ## Status
+**Now (asked 2026-12-24): three new modes in five phases, one after the other.** Plan: `temp/plan-modes.md`, approved as it stands, my defaults for the open questions. Building is approved; pushing and going live are not (one yes per deploy). At most 2 helpers. Reviews by Claude.
+| Phase | State |
+|---|---|
+| M1 Modes and Last one out | started |
+| M2 Police chase | |
+| M3 Chase extras | |
+| M4 Co-pilot | |
+| M5 Party night | |
+
 **All phases asked for on 2026-12-23 are built and in `main`: 1, 1B, 2, 2B, 3 and 4.** Plan: `temp/plan-next-phases.md`. **LIVE since 2026-12-23:** build 14f12a1ba5, Cloudflare version 9d82ed10-b851-4505-81a3-61326bd02879 (before: 429a4b9fbd, e57ac8ec-84b4-4810-b1f5-c8f8d469cd57). Two players on the live site: joined, drove and bumped, no errors. Not pushed: the owner does that. That yes is used up, the next deploy needs a new one. Checked on 57a5691 (since then only notes and a tool changed): types, 2425 tests, build, bots 83 of 83, without links 76 of 76. A whole race of two players with bumping on passes in Brave (`BUMPING=1 node temp/tools/race.mjs`). Loosened on purpose: the main script may be 225 kB (was 215); the bots' check of a car that comes back from a hidden tab allows for a wet road in dry weather, too (better: the car's real grip). The jumps of 1.2 to 1.5 m in the bumping part of the bots are the test itself, which sets one car behind the other in that moment. Protocol 9 -> 12: open pages must reload, and every seed is another road now. If something is wrong: `npx wrangler rollback`. Gemini only when asked. Left for the owner: a round with friends on three networks, listening to wind, crackle and the echo in tunnels, how bumping feels in the hands.
 | Phase | State |
 |---|---|
