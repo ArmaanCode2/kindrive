@@ -21,12 +21,10 @@ import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { LOOKS, lookOf, playerCar, trafficCar } from './carModel';
 import { dented } from './worldShading';
 
-/**
- * Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to 68 simulated player wrecks (wheels locked: 10-12
- * m/s^2 at any speed) and 92 hit traffic cars (a little less): ~100 km/h slides ~40 m in ~3 s.
- */
-export const WRECK_SLIDE_FRICTION = 8;
-export const WRECK_SLIDE_DRAG = 0.1;
+/** Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to simulated ones (temp/tools/wreckfit.ts): a player's car, whose wheels lock, and a traffic car that was hit. */
+export const WRECK_SLIDE = { player: { friction: 8, drag: 0.1 }, traffic: { friction: 8, drag: 0.1 } };
+/** `model`: traffic model, -1 a player car. */
+export const slideOf = (model: number): { friction: number; drag: number } => (model < 0 ? WRECK_SLIDE.player : WRECK_SLIDE.traffic);
 /** Same for the yaw spin (rad/s^2, 1/s). */
 export const WRECK_SPIN_FRICTION = 2.5;
 export const WRECK_SPIN_DRAG = 0.8;
@@ -93,8 +91,8 @@ function stopTime(s0: number, a: number, k: number): number {
 const smoothstep = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 
 /** Seconds until the slide and the spin have stopped and the car is upright (a fall may add a little). */
-export function ghostWreckRestTime(state: BodyState): number {
-  const slide = stopTime(Math.hypot(state.vx, state.vz), WRECK_SLIDE_FRICTION, WRECK_SLIDE_DRAG);
+export function ghostWreckRestTime(state: BodyState, model = -1): number {
+  const on = slideOf(model), slide = stopTime(Math.hypot(state.vx, state.vz), on.friction, on.drag);
   const spin = stopTime(Math.abs(state.wy), WRECK_SPIN_FRICTION, WRECK_SPIN_DRAG);
   return Math.max(slide, spin, WRECK_SETTLE_S);
 }
@@ -115,7 +113,8 @@ export function ghostWreckPose(
   // Horizontal slide along the start direction.
   const s0 = Math.hypot(state.vx, state.vz);
   const ux = s0 > 1e-9 ? state.vx / s0 : 0, uz = s0 > 1e-9 ? state.vz / s0 : 0;
-  decayAt(s0, WRECK_SLIDE_FRICTION, WRECK_SLIDE_DRAG, t);
+  const on = slideOf(model);
+  decayAt(s0, on.friction, on.drag, t);
   let px = state.px + ux * decay.d;
   const pz = state.pz + uz * decay.d;
   const speed = decay.s;

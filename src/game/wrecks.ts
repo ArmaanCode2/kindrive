@@ -8,7 +8,7 @@
 // distance before running the model.
 // World coordinates throughout; pooled records, no allocation after construction.
 import {
-  crashWreckStart, ghostWreckRestTime, PLAYER_REST_HEIGHT, trafficRestHeight, WRECK_SLIDE_DRAG, WRECK_SLIDE_FRICTION,
+  crashWreckStart, ghostWreckRestTime, PLAYER_REST_HEIGHT, slideOf, trafficRestHeight,
 } from '../render/ghostWreck';
 import { LANES, carsInRange, type TrafficCar } from '../traffic/conveyor';
 import { MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyMotion, type BodyState, type CrashReport } from '../net/protocol';
@@ -23,8 +23,8 @@ export const WRECK_DESPAWN_BEHIND = 300;
 export const WRECK_DESPAWN_REST_MS = 60_000;
 
 /** Farthest E's model slides from speed `s0` (dv/dt = -A - k v), plus a metre of margin. */
-function slideReach(s0: number): number {
-  const a = WRECK_SLIDE_FRICTION, k = WRECK_SLIDE_DRAG;
+function slideReach(s0: number, model: number): number {
+  const { friction: a, drag: k } = slideOf(model);
   return (s0 > 0 ? s0 / k - (a / (k * k)) * Math.log(1 + (k * s0) / a) : 0) + 1;
 }
 
@@ -194,7 +194,7 @@ export class GhostWrecks {
     t.colorIndex = colorIndex;
     t.own = own;
     copyBodyState(state, t.state);
-    t.reach = slideReach(Math.hypot(state.vx, state.vz));
+    t.reach = slideReach(Math.hypot(state.vx, state.vz), model);
   }
 
   /** Whether traffic wreck `i` can be anywhere in world z [zMin, zMax] (no model run: cull first). */
