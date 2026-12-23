@@ -85,6 +85,7 @@ export class ClosePasses {
       this.ids[slot] = id;
       this.gaps[slot] = Number.POSITIVE_INFINITY;
     }
+    if (this.frame - this.seen[slot] > 1) this.gaps[slot] = Number.POSITIVE_INFINITY; // it was out of sight: a new approach
     this.seen[slot] = this.frame;
     if (Math.abs(ahead) < this.halfLength + length / 2) {
       const gap = Math.abs(offset - this.offset) - this.halfWidth - width / 2;

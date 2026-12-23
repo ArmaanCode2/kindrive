@@ -3,7 +3,7 @@
 // two-step button, never a blocking browser dialog: the run keeps going). Opening it does not pause the
 // run. A small opaque panel, rendered from LobbyView only; player text via textContent.
 import { DRIVER_GRACE_MS } from '../net/protocol';
-import { blurInside, button, el, ignoreHeldKeys, signHead } from './dom';
+import { blurInside, button, el, ignoreHeldKeys, letRThrough, signHead } from './dom';
 import { isRunScreen, type LobbyView } from './lobbyState';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
 
@@ -78,6 +78,7 @@ export class RolePanel {
     leaveRoom.dataset.act = 'leave';
     footer.append(this.backBtn, leaveRoom);
     this.panel.append(signHead(title, this.detailEl), this.pickerEl, this.leaveRow, this.confirmRow, this.deniedEl, footer);
+    letRThrough(this.panel); // the vote to restart, which the hint beside this panel offers
     ignoreHeldKeys(this.panel); // it opens by itself after a crash, maybe with the handbrake (Space) still held
     root.append(this.panel);
   }

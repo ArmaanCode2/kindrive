@@ -59,6 +59,16 @@ describe('a close pass', () => {
     expect(told).toBe(0);
   });
 
+  it('forgets how close a car was once it is out of sight', () => {
+    const p = new ClosePasses();
+    let told = 0;
+    // Level with it, closely, but not past; then it drives away and is caught up with a lane between.
+    for (let i = 0; i < 20; i++) { p.begin(i / 60, 0, -5, 2.3, 0.9, 40); if (p.car(4, 3 - i * 0.1, -2.8, 25, 4.6, 1.8)) told++; }
+    for (let i = 20; i < 30; i++) { p.begin(i / 60, 0, -5, 2.3, 0.9, 40); if (p.car(4, 60, -2.8, 25, 4.6, 1.8)) told++; }
+    for (let i = 30; i < 130; i++) { p.begin(i / 60, (i - 30) * 0.4, -5, 2.3, 0.9, 40); if (p.car(4, 20, 0.5, 25, 4.6, 1.8)) told++; }
+    expect(told).toBe(0);
+  });
+
   it('is worth more the closer and the faster it is', () => {
     expect(passPoints(0.1, 40)).toBeGreaterThan(passPoints(0.8, 40));
     expect(passPoints(0.4, 60)).toBeGreaterThan(passPoints(0.4, 30));

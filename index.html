@@ -44,6 +44,8 @@
         window.addEventListener('error', function (e) {
           var t = e.target, tag = t && t.tagName;
           if (tag !== 'SCRIPT' && !(tag === 'LINK' && t.rel === 'stylesheet')) return;
+          // Only the game's own files, and only while it starts: never away from somebody who drives.
+          if (over || !at('boot') || (t.src || t.href || '').indexOf(location.origin + '/') !== 0) return;
           try {
             var last = Number(sessionStorage.getItem('kindrive.reloadedAt')) || 0;
             if (Date.now() - last > 60000) { sessionStorage.setItem('kindrive.reloadedAt', String(Date.now())); location.reload(); return; }

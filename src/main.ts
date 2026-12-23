@@ -120,6 +120,7 @@ async function boot(): Promise<void> {
   if (internal > 0) game.fixedInternalHeight = internal;
   game.applySettings(store.get());
   store.subscribe((s) => game.applySettings(s));
+  window.addEventListener('pagehide', () => game.keepBest());
   const graphics = applyGraphicsSettings(game, store, { autoTier: hintTier, sessionTier: forced });
   applyControlSettings(game.input, store);
   game.onTierOverride = () => graphics.cycleTier();

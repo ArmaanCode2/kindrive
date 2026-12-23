@@ -71,9 +71,10 @@ export class Hud {
     this.hintUntil = 0; // the keys are shown afresh at the start of a drive
   }
 
-  /** You passed a car closely: `points` with the multiplier `times` in them. */
-  pass(points: number, times: number): void {
-    this.tell(`+${formatPoints(points)}`, times > 1 ? `Close pass ×${times}` : 'Close pass');
+  /** You passed a car closely: `points` with the multiplier `times` in them. In the car, where the panel is not shown, the sum stands here. */
+  pass(points: number, times: number, sum: number): void {
+    const inside = this.panelEl.classList.contains('aside') && sum > points ? `, ${formatPoints(sum)} in all` : '';
+    this.tell(`+${formatPoints(points)}`, `Close pass${times > 1 ? ` ×${times}` : ''}${inside}`);
   }
 
   /** A short message over the road, big and small line. */

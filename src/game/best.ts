@@ -14,15 +14,21 @@ export class BestDrive {
 
   /** `storage` null: blocked in this browser, the best lasts until the page is closed. */
   constructor(private readonly storage: SettingsStorage | null) {
+    this.read();
+  }
+
+  /** What the browser keeps may be better than what this page knows: another tab drives too. */
+  private read(): void {
     try {
-      const saved = JSON.parse(storage?.getItem(BEST_KEY) ?? 'null') as Partial<Best> | null;
-      this.best = { distance: amount(saved?.distance), points: Math.round(amount(saved?.points)) };
-    } catch { /* unreadable: start afresh */ }
+      const saved = JSON.parse(this.storage?.getItem(BEST_KEY) ?? 'null') as Partial<Best> | null;
+      this.best = { distance: Math.max(this.best.distance, amount(saved?.distance)), points: Math.max(this.best.points, Math.round(amount(saved?.points))) };
+    } catch { /* unreadable: what this page knows */ }
   }
 
   get value(): Readonly<Best> { return this.best; }
 
   finish(distance: number, points: number): DriveOutcome {
+    this.read();
     const before = this.best, drive = { distance: amount(distance), points: Math.round(amount(points)) };
     this.best = { distance: Math.max(before.distance, drive.distance), points: Math.max(before.points, drive.points) };
     try {

@@ -94,12 +94,17 @@ export class StartMenu {
     return !this.panel.hidden;
   }
 
+  /** The best drive as it is now, in the units chosen now. */
+  showBest(): void {
+    const best = this.homeRow.hidden ? '' : this.actions.best();
+    this.bestEl.textContent = best;
+    this.bestEl.hidden = !best;
+  }
+
   showHome(): void {
     this.panel.hidden = false;
     this.homeRow.hidden = false;
-    const best = this.actions.best();
-    this.bestEl.textContent = best;
-    this.bestEl.hidden = !best;
+    this.showBest();
     this.joinRow.hidden = true;
     this.sky.hidden = false;
     this.taglineEl.textContent = 'An endless highway. Bring friends, each in their own car.';

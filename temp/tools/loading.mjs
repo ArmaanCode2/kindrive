@@ -6,14 +6,15 @@ const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/n
 const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
 const shots = [], say = (...a) => console.log(...a);
 const open = async (ctx, who) => { const p = await ctx.newPage(); p.on('pageerror', (e) => say(who, 'ERROR', e.message)); p.on('console', (e) => { if (e.type() === 'error' || e.type() === 'warning') say(who, e.type(), e.text().slice(0, 160)); }); return p; };
-const shot = async (p, label) => { const f = `${out}/load-${shots.length}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 88 }); shots.push([label, f]); };
+let taken = 0; const shot = async (p, label) => { const f = `${out}/load-${taken++}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 88 }); shots.push([label, f]); };
 const view = { viewport: { width: 1200, height: 675 } };
 const slow = async () => {
   const ctx = await browser.newContext(view), p = await open(ctx, 'slow'), cdp = await ctx.newCDPSession(p);
   await cdp.send('Network.enable'); await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 60, downloadThroughput: 2.2e6, uploadThroughput: 1e6 });
   await p.goto(base, { waitUntil: 'commit' });
-  const texts = new Set(); for (let i = 0; i < 80; i++) { const t = await p.evaluate(() => document.getElementById('boot-text')?.textContent ?? null).catch(() => ''); if (t === null) break; if (t && !texts.has(t)) { texts.add(t); if (texts.size === 1 || texts.size === 4) await shot(p, `slow line: ${t}`); } await p.waitForTimeout(60); }
-  say('slow line said:', [...texts].join(' | ')); await shot(p, 'menu before the road is ready');
+  const texts = new Set(); for (let i = 0; i < 80; i++) { const t = await p.evaluate(() => document.getElementById('boot-text')?.textContent ?? null).catch(() => ''); if (t === null) { await shot(p, 'menu before the road is ready'); break; } if (t && !texts.has(t)) { texts.add(t); if (texts.size === 1 || texts.size === 4) await shot(p, `slow line: ${t}`); } await p.waitForTimeout(60); }
+  await p.locator('.notice', { hasText: 'Checking' }).waitFor({ timeout: 30000 }).then(() => p.waitForTimeout(700)).then(() => shot(p, 'first visit: the graphics check')).catch(() => say('no graphics check seen'));
+  say('slow line said:', [...texts].join(' | ')); 
   await p.waitForFunction(() => window.__game?.mode === 'menu' && !document.querySelector('.notice'), null, { timeout: 40000 }); await p.waitForTimeout(1500);
   say('kept check:', await p.evaluate(() => localStorage.getItem('kindrive.graphicsCheck')?.replace(/"where":"[^"]*"/, '"where":...'))); say('car level', await p.evaluate(() => [__game.tier.name, __game.heroLevel, __game.finerOwed]));
   await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });

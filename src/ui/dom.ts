@@ -27,6 +27,13 @@ export function blurInside(panel: HTMLElement): void {
   if (active instanceof HTMLElement && panel.contains(active)) active.blur();
 }
 
+/** R means "again" to the game, also while a button of this panel has the focus: hand the key on. */
+export function letRThrough(panel: HTMLElement): void {
+  panel.addEventListener('keydown', (e) => {
+    if (e.code === 'KeyR') blurInside(panel);
+  });
+}
+
 /**
  * For a panel that opens by itself over the game with a button focused: a key already held down (Space is
  * the handbrake) neither repeats into that button nor presses it when it is let go. Only a key pressed after

@@ -125,8 +125,11 @@ const roadAhead = (drawDistance: number): number => (Math.abs(drawDistance % 100
 const KEY_HINTS = new Set<string>([...HINTS, ...MULTI_HINTS, RIDE_HINT, WATCH_HINT]);
 /** The lane of the camera that shows the car, and this much to either side, stays empty, metres. */
 const SHOW_CLEAR = 3.1;
+/** Less than this is not a drive, metres. */
+const DRIVE_FROM = 5;
 /** A best distance shorter than this is not worth a word when you pass it, metres. */
 const TELL_BEST_FROM = 300;
+const ACROSS = new THREE.Vector3(1, 0, 0);
 /** Friends' cars stand this far apart in the lobby, metres. */
 const PARKED_APART = 6.6;
 /** The menu shows a clear sunset unless the player picked something. */
@@ -535,7 +538,8 @@ export class Game {
     this.finishBenchmark(true); // the room's traffic must match everyone's: no benchmark density from here
     this.leaveSession();
     // Nothing of a solo run (a wreck, its ragdoll, a held clock) follows us into the room.
-    const fresh = this.modeName !== 'solo' && !this.carDirty && !this.crash.flow.crashed;
+    // (Nor of the room before, after "Try again": its run may be kilometres down another road.)
+    const fresh = this.modeName === 'menu' && !this.carDirty && !this.crash.flow.crashed;
     this.modeName = 'menu';
     if (!fresh) this.idleScene();
     this.modeName = 'multi';
@@ -858,10 +862,15 @@ export class Game {
     });
   }
 
+  /** Solo: write down how far this drive has come, if it is the best (also when the page is closed in the middle of it). */
+  keepBest(): void {
+    if (this.soloReached >= DRIVE_FROM) this.best.finish(this.soloReached, this.passes.points);
+  }
+
   /** Solo: start a new run: new traffic seed, car back at the start, clock at zero until the player drives. */
   restartRun(): void {
     const wasPaused = this.pause.menu;
-    if (this.soloReached > 0) this.best.finish(this.soloReached, this.passes.points); // a drive given up counts too
+    this.keepBest(); // a drive given up counts too
     this.soloReached = 0;
     this.bestTold = false;
     this.passes.reset();
@@ -904,6 +913,10 @@ export class Game {
   private afterRestart(): void {
     this.simOriginZ = null; // the simulation set its own origin, matching its bodies
     this.focusWorldZ = this.sim.worldZ();
+    // The car's place on this road, also for who will watch: until there is a car to follow the camera stands here.
+    const p = this.sim.snapshot.carCurr;
+    this.pos.set(p.x, p.y, p.z);
+    this.rot.set(p.qx, p.qy, p.qz, p.qw);
     this.chunks.rebase();
     this.lookingBack = false; // the camera starts behind the car, wherever it looked before
     this.chunks.update(this.focusWorldZ);
@@ -1084,7 +1097,8 @@ export class Game {
     this.watchedNow = viewing && session ? session.watchedCar : -1;
     const worldZ = this.focusWorldZ;
     // The menu and the lobby show the car itself, not the view from it.
-    this.rig.show(!benchmarking && !this.ragdollCamOn && (this.modeName === 'menu' || (session !== null && this.inLobby(session))), session !== null && this.friendsParked(session));
+    const ownShown = this.ownOnShow(session);
+    this.rig.show(!benchmarking && !this.ragdollCamOn && (this.modeName === 'menu' || (session !== null && this.inLobby(session))), session !== null && this.friendsParked(session) > (ownShown ? 0 : 1));
     if (this.rig.showing) {
       if (session && session.you >= 0) this.carView.setBodyColor(slotColor(session.you));
       this.parkedAt(0, this.pos, this.rot);
@@ -1112,7 +1126,7 @@ export class Game {
     // Seen from inside, the body moves half as much: enough to feel, not to get sick.
     if (cockpitView) this.carView.motion.pose(this.pos, this.rot, this.seenPos, this.seenRot, 0.5);
     else { this.seenPos.copy(this.pos); this.seenRot.copy(this.rot); }
-    const ownCarDrawn = !viewing && !cockpitView;
+    const ownCarDrawn = !viewing && !cockpitView && (ownShown || !this.rig.showing);
     this.carView.setVisible(ownCarDrawn);
     // Own car drawn as a ghost while it is one in a run (paused, or just resumed); not while parked in a lobby.
     this.carView.setFaded(snap.ghost && session !== null && session.driving);
@@ -1188,7 +1202,7 @@ export class Game {
     this.frameCalls = this.renderer.info.render.calls;
     this.frameTris = this.renderer.info.render.triangles;
     // Not behind the menu, and in the car its own display shows the speed.
-    this.hud.setShown(!this.rig.showing);
+    this.hud.setShown(!this.rig.showing && this.modeName !== 'menu'); // (the graphics check drives behind the menu)
     this.hud.update(now, this.focusSpeed, distanceKm, viewing ? 0 : this.passes.points);
     this.hud.setAside(this.ragdollCamOn || cockpitView);
     this.hud.engine(viewing ? 0 : sim.snapshot.gear, sim.snapshot.rpm / sim.snapshot.redline);
@@ -1283,6 +1297,7 @@ export class Game {
     const c = this.conditions, l = lightOf(c, this.light), camera = this.rig.camera, road = this.sim.road;
     const camZ = camera.position.z + this.originZ;
     applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
+    if (this.benchmark) this.ctx.sun.shadow.autoUpdate = true; // measured with the shadows a day in the rain has
     updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);
     this.landmarks.setLamps(l.lamps);
     this.sea.update(this.rig.camera.position.z + this.originZ, this.originZ);
@@ -1441,24 +1456,41 @@ export class Game {
 
   /** In the room, between runs: nothing on the road but our car on the shoulder and the friends who came. */
   private inLobby(session: MultiplayerSession): boolean {
-    return !session.driving && !session.viewing && !session.inEpilogue && !session.localCrashView;
+    // The scene is set back to the start one frame after a run is over, and not at all when the connection is lost in one.
+    return this.sceneRunId < 0 && !session.driving && !session.viewing && !session.inEpilogue && !session.localCrashView;
   }
 
-  /** Somebody else in the lobby came with a car. */
-  private friendsParked(session: MultiplayerSession): boolean {
+  /** How many others in the lobby came with a car. */
+  private friendsParked(session: MultiplayerSession): number {
     const players = session.state.room?.players;
-    if (!players) return false;
-    for (const p of players) if (p.id !== session.you && p.connected && p.role === 'driver') return true;
-    return false;
+    let n = 0;
+    if (players) for (const p of players) if (p.id !== session.you && p.connected && p.role === 'driver') n++;
+    return n;
   }
 
-  /** Where the car of player `slot` stands while everybody is in the lobby: in a line behind ours, in the order of the list. False: no car (away, or riding along). */
+  /** Our own car is on show: not for who rides along or watches, unless there is no other. */
+  private ownOnShow(session: MultiplayerSession | null): boolean {
+    const me = session ? findPlayer(session.state.room, session.you) : null;
+    return !me || me.role === 'driver' || this.friendsParked(session!) === 0;
+  }
+
+  /**
+   * Where the car of player `slot` stands while everybody is in the lobby: in a line behind ours, in the order of the list.
+   * Who rides along sees that car in front instead of their own. False: no car (away, or riding along).
+   */
   private parkedPose(session: MultiplayerSession, slot: number, pos: THREE.Vector3, rot: THREE.Quaternion): boolean {
     const players = session.state.room?.players;
     if (!players) return false;
-    let place = 0;
+    const own = this.ownOnShow(session), me = findPlayer(session.state.room, session.you);
+    const ride = !own && me?.role === 'passenger' && me.seat ? me.seat.car : -1;
+    let place = own || ride >= 0 ? 0 : -1;
     for (const p of players) {
       if (p.id === session.you || !p.connected || p.role !== 'driver') continue;
+      if (p.id === ride) {
+        if (slot !== ride) continue;
+        this.parkedAt(0, pos, rot);
+        return true;
+      }
       place++;
       if (p.id !== slot) continue;
       this.parkedAt(place, pos, rot);
@@ -1473,6 +1505,7 @@ export class Game {
     road.levelAt(z, -(ROAD.outerEdge - ROAD.outerShoulder / 2), this.tPt);
     pos.set(this.tPt.x, this.tPt.y + BODY_ORIGIN_HEIGHT, this.tPt.z - this.originZ);
     rot.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan(road.lateralSlope(z)));
+    rot.multiply(this.qa.setFromAxisAngle(ACROSS, -Math.atan(road.elevationSlope(z)))); // as steep as the road
   }
 
   /**
@@ -1523,7 +1556,7 @@ export class Game {
         view.updateRemote(this.rPos, this.rRot, 0, 0, this.burstVel.set(0, 0, 0), dt, 0);
         view.setFaded(false);
         this.decals.add(view.bodyPos, view.bodyRot, INTACT, view.carId);
-        this.remoteBrake[slot] = 0;
+        this.remoteBrake[slot] = this.remoteSpeed[slot] = 0;
         view.setVisible(true);
         continue;
       }
@@ -1772,7 +1805,7 @@ export class Game {
     cab.begin();
     // Everyone in a crashed car was ejected: wrecks are empty.
     const ownEjected = this.crash.flow.source === 'drive' || this.crash.flow.source === 'solo';
-    if (!viewing && !cockpitView) {
+    if (!viewing && !cockpitView && this.carView.root.visible) {
       // Our own car (solo, menu, lobby, driving).
       cab.setCar(this.carView.bodyPos, this.carView.bodyRot, this.carView.carId);
       cab.addGlass();
@@ -1922,9 +1955,9 @@ export class Game {
       const car = this.trafficCars[i];
       if (sim.snapshot.removedIds.has(car.id) || this.crash.wrecks.isClaimed(car.id)) continue;
       const model = MODELS[car.model];
-      if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) this.hud.pass(passes.last, passes.times);
+      if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) this.hud.pass(passes.last, passes.times, passes.points);
     }
-    if (this.modeName !== 'solo') return;
+    if (this.modeName !== 'solo' || this.pause.waiting) return;
     const best = this.best.value.distance;
     this.soloReached = Math.max(this.soloReached, z - START_Z);
     if (this.bestTold || best < TELL_BEST_FROM || this.soloReached <= best) return;

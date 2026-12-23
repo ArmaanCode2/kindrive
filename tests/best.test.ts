@@ -17,6 +17,13 @@ describe('BestDrive', () => {
     expect(new BestDrive(s).value).toEqual({ distance: 2000, points: 800 });
   });
 
+  it('does not lose what another tab drove meanwhile', () => {
+    const s = storage(), here = new BestDrive(s), there = new BestDrive(s);
+    there.finish(10_000, 900);
+    expect(here.finish(2000, 100)).toEqual({ before: { distance: 10_000, points: 900 }, distance: false, points: false });
+    expect(new BestDrive(s).value).toEqual({ distance: 10_000, points: 900 });
+  });
+
   it('starts afresh from nonsense and works without storage', () => {
     for (const bad of ['', '{', 'null', '[]', '{"distance":"x","points":-4}', '{"distance":1e99}']) expect(new BestDrive(storage(bad)).value).toEqual({ distance: 0, points: 0 });
     const none = new BestDrive(null);

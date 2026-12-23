@@ -232,7 +232,7 @@ describe('ghostWreckPose between the barriers', () => {
     ghostWreckPose(at(500, -ROAD.outerEdge - 3, { vx: -2, vz: 10 }), 0, null, out, PLAYER_REST_HEIGHT, roadX);
     expect(offset(out)).toBeCloseTo(-ROAD.outerEdge - 3, 6);
     ghostWreckPose(at(500, -ROAD.outerEdge - 3, { vx: -2, vz: 10 }), 5, null, out, PLAYER_REST_HEIGHT, roadX);
-    expect(Math.abs(offset(out) + ROAD.outerEdge + 3)).toBeLessThan(0.4); // (it slides on along its own line while the road bends; pulled back would be 3 m)
+    expect(Math.abs(offset(out) + ROAD.outerEdge + 3)).toBeLessThan(0.25); // (it slides on for 12 m along its own line while the road bends; pulled back would be 3 m)
   });
 
   it('brakes like the real wreck does: 100 km/h to rest in about 40 m', () => {

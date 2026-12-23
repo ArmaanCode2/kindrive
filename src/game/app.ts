@@ -63,6 +63,7 @@ export class App {
     store.subscribe((s) => {
       soloSky.show(s.sky, true);
       this.session?.chooseCar(s.driving.car);
+      if (this.menu.visible) this.menu.showBest(); // in the units chosen now
     });
     soloSky.show(store.get().sky, true);
     this.menu = new StartMenu(uiRoot, {
