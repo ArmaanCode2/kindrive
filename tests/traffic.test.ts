@@ -175,6 +175,20 @@ describe('lane changes', () => {
   it('do not start before the first cars have left the start', () => {
     for (let t = 0; t < 12; t += 0.5) for (const c of collect(8, t, -400, 600)) { expect(c.blink).toBe(0); expect(out(c)).toBeLessThan(0.15); }
   });
+  it('no car ever jumps sideways, from the first visits of a run on, in any run', () => {
+    // (Lanes a whole 5 m/s apart: a visit can fall exactly on the first moment one is allowed. It flipped from frame to frame.)
+    const cars: TrafficCar[] = [], last = new Map<number, { t: number; offset: number }>();
+    for (const seed of [1788458060, ...Array.from({ length: 24 }, (_, i) => i * 7919 + 1)]) {
+      last.clear();
+      for (let f = 0; f <= 60 * 17; f++) {
+        const t = 13 + f / 60, n = carsInRange(seed, t, 0, 1500, cars);
+        for (let i = 0; i < n; i++) {
+          const c = cars[i], was = last.get(c.id);
+          if (was) { if (t - was.t < 0.02 && Math.abs(c.offset - was.offset) > 0.06) throw new Error(`run ${seed}: car ${c.id} jumps ${(c.offset - was.offset).toFixed(2)} m at ${t.toFixed(2)} s`); was.t = t; was.offset = c.offset; } else last.set(c.id, { t, offset: c.offset });
+        }
+      }
+    }
+  });
 });
 
 describe('the heading of a car that changes lanes', () => {

@@ -64,15 +64,15 @@ export function trafficCar(look: Look): TrafficCarMesh {
 export const PLAYER_SIZE = { length: 4.4, width: 1.8, wheelRadius: 0.34, axle: 1.36, track: 0.78 };
 
 export interface PlayerCarMesh extends HeroBody, DrawnCar { /** Solid, with wheels, for faded wrecks. */ whole: THREE.BufferGeometry }
-const players = new Map<string, PlayerCarMesh>();
+const players: Partial<Record<CarId, PlayerCarMesh[]>> = {};
 /** A player's car. `level`: 0 in full, 1 for Mid and Low, 2 for far away. Lights and glass are the same at every level. */
 export function playerCar(id: CarId, level = 1): PlayerCarMesh {
-  const key = `${id} ${level}`;
-  let c = players.get(key);
+  const levels = players[id] ?? (players[id] = []);
+  let c = levels[level];
   if (!c) {
     const lamps = heroLamps(id);
     c = { ...heroBody(id, level), lamps, length: PLAYER_SIZE.length, width: PLAYER_SIZE.width, thirdLight: { y: lamps.tailY, z: lamps.tailZ }, whole: heroWreck(id) };
-    players.set(key, c);
+    levels[level] = c;
   }
   return c;
 }

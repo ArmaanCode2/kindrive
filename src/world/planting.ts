@@ -14,8 +14,8 @@ const place = newPlace();
 /** No wood or stone nearer to the rail than this, metres: nothing hangs over the road. */
 const CLEAR = 4.4;
 
-/** The plant of slot `i` in the 100 m from `z0` on, or false: nothing stands there. `places`: slots the quality level fills. */
-export function plantAt(seed: number, z0: number, chunk: number, i: number, places: number, p: Plant): boolean {
+/** The plant of slot `i` in the 100 m from `z0` on, or false: nothing stands there. The same on every quality level: a lower one fills only the first slots. */
+export function plantAt(seed: number, z0: number, chunk: number, i: number, p: Plant): boolean {
   const h = (k: number) => unit(hashInts(seed, 501, chunk, i, k));
   const side = h(0) < 0.5 ? -1 : 1, u = h(1), z = (p.z = z0 + h(2) * 100), lot = h(3);
   const at = placeAt(seed, z, place), second = h(12) < at.t, kind = second ? at.b : at.a, n = second ? at.nb : at.na;
@@ -26,8 +26,8 @@ export function plantAt(seed: number, z0: number, chunk: number, i: number, plac
   const tint = (r: number, g: number, b: number): void => { p.r = l * r; p.g = l * g; p.b = l * b; };
 
   if (kind === FOREST) {
-    // Close on both sides, with colours of autumn here and there.
-    const out = CLEAR + 1.6 + (55 + 0.5 * places) * u * Math.sqrt(u);
+    // Close on both sides, with colours of autumn here and there; the slots only a higher level fills reach further back.
+    const out = CLEAR + 1.6 + Math.max(75, 45 + 0.75 * i) * u * Math.sqrt(u);
     if (out < CLEAR + 3.4 && h(5) < 0.55) return put(BUSH, out, 0.7 + h(7) * 0.9);
     const pine = woodland(seed + 1, z * 0.6, side * out * 2) > 0.42 + 0.35 * (h(6) - 0.5);
     if (!pine && woodland(seed + 5, z * 0.7, out * 2) > 0.45) { if (warm < 0.45) tint(2.3, 1.02, 0.5); else if (warm < 0.75) tint(2.4, 1.45, 0.55); else tint(1.9, 0.72, 0.5); }

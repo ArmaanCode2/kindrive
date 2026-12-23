@@ -95,7 +95,7 @@ class Spline {
 }
 
 /** The centre line as the shaders know it: its place at this many points, so far apart, the first one behind the camera. */
-export const ROAD_LINE = { points: 18, step: 100, behind: 400 } as const;
+export const ROAD_LINE = { points: 22, step: 100, behind: 800 } as const;
 
 /** Beyond the first distance from the median the land is no longer laid out square to the road, from the second on straight across. */
 const SQUARE_TO = 60, ACROSS_FROM = 260;

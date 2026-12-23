@@ -311,10 +311,10 @@ export class ChunkManager {
   }
 
   /** Stand on the road's surface at distance z, `offset` from its middle, turned with the road. */
-  private stand(mesh: THREE.InstancedMesh, index: number, z: number, offset: number): void {
+  private stand(mesh: THREE.InstancedMesh, index: number, z: number, offset: number, turn = 0): void {
     this.road.pointAt(z, offset, this.pt);
     this.p.set(this.pt.x, this.pt.y, this.physics.localZ(this.pt.z));
-    this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan(this.road.lateralSlope(z)));
+    this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan(this.road.lateralSlope(z)) + turn);
     mesh.setMatrixAt(index, this.m.compose(this.p, this.q, this.s.setScalar(1)));
   }
 
@@ -322,7 +322,7 @@ export class ChunkManager {
     const edge = ROAD.outerEdge;
     for (let i = 0; i < LAMPS_PER_CHUNK; i++) this.stand(this.lamps, c.slot * LAMPS_PER_CHUNK + i, c.z0 + (i + 0.5) * (CHUNK.length / LAMPS_PER_CHUNK), 0);
     for (let i = 0; i < MARKERS_PER_CHUNK; i++) this.stand(this.markers, c.slot * MARKERS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 50 + 10, (i % 2 ? 1 : -1) * (edge + 0.75));
-    for (let i = 0; i < RAIL_POSTS_PER_CHUNK; i++) this.stand(this.railPosts, c.slot * RAIL_POSTS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 2 + 1, (i % 2 ? 1 : -1) * (edge + 0.2));
+    for (let i = 0; i < RAIL_POSTS_PER_CHUNK; i++) this.stand(this.railPosts, c.slot * RAIL_POSTS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 2 + 1, (i % 2 ? 1 : -1) * (edge + 0.2), i % 2 ? 0 : Math.PI);
     this.writeHouses(c);
     for (const { mesh, per } of this.all) this.upload(mesh, c, per);
     this.writePlants(c);
@@ -353,7 +353,7 @@ export class ChunkManager {
     const seed = this.road.seed, chunkIdx = Math.round(c.z0 / CHUNK.length), p = this.plant;
     for (let i = 0; i < MAX_PLANTS; i++) {
       const at = c.slot * MAX_PLANTS + i, grass = i >= MAX_WOODS;
-      const stands = grass ? i - MAX_WOODS < this.planting * TUFTS_PER_PLACE && tuftAt(seed, c.z0, chunkIdx, i, p) : i < this.planting && plantAt(seed, c.z0, chunkIdx, i, this.planting, p);
+      const stands = grass ? i - MAX_WOODS < this.planting * TUFTS_PER_PLACE && tuftAt(seed, c.z0, chunkIdx, i, p) : i < this.planting && plantAt(seed, c.z0, chunkIdx, i, p);
       this.plantKind[at] = stands ? p.kind : NONE;
       if (!stands) continue;
       if (grass) this.road.pointAt(p.z, p.offset, this.pt); else this.road.landAt(p.z, p.offset, this.pt);
@@ -419,11 +419,10 @@ function makeMarkerGeometry(): THREE.BufferGeometry {
   return mergeSimple([post(1.3, -0.05, 0xe9e8e2), post(0.22, 0.71, 0x1b1c1e).scale(1.03, 1, 1.03), light(0.038), light(-0.038)]);
 }
 
-/** What carries the beam: an I of steel driven into the ground, a block between it and the beam, and bolts. +X or -X is the road: the same from both sides. */
+/** What carries the beam: an I of steel driven into the ground, a block between it and the beam. +X is away from the road. */
 function makeRailPostGeometry(): THREE.BufferGeometry {
-  const steel = (w: number, h: number, d: number, x: number, y: number, z: number, c = 0x8b9096) => colorGeometry(new THREE.BoxGeometry(w, h, d).translate(x, y, z), new THREE.Color(c)), parts: THREE.BufferGeometry[] = [];
-  for (const s of [-1, 1]) parts.push(steel(0.012, 0.86, 0.1, s * 0.19, 0.31, 0), steel(0.012, 0.86, 0.1, s * 0.31, 0.31, 0), steel(0.12, 0.86, 0.014, s * 0.25, 0.31, 0, 0x767b81), steel(0.1, 0.2, 0.11, s * 0.13, 0.585, 0, 0x6d6257));
-  return mergeSimple(parts);
+  const steel = (w: number, h: number, d: number, x: number, y: number, z: number, c = 0x8b9096) => colorGeometry(new THREE.BoxGeometry(w, h, d).translate(x, y, z), new THREE.Color(c));
+  return mergeSimple([steel(0.012, 0.86, 0.1, 0.19, 0.31, 0), steel(0.012, 0.86, 0.1, 0.31, 0.31, 0), steel(0.12, 0.86, 0.014, 0.25, 0.31, 0, 0x767b81), steel(0.1, 0.2, 0.11, 0.13, 0.585, 0, 0x6d6257)]);
 }
 
 /** A median lamp post with two arms. */

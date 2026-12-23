@@ -157,9 +157,9 @@ export class CrashCamera {
         if (Math.max(left, right) > free) this.turned += (left > right ? 1 : -1) * GO_ROUND * dt;
       }
       this.place.copy(t).addScaledVector(this.v, this.age > 0.12 ? this.free : 1);
-      // Hardly any room beside it: from above, then.
-      const near = far * this.free;
-      if (this.age > 0.12 && near < NEAREST) this.place.y += Math.sqrt(NEAREST * NEAREST - near * near);
+      // Hardly any room beside it: from above, then. (Only for what something takes away: on its way out of the car it is near by itself.)
+      const near = far * this.free, room = Math.min(NEAREST, far);
+      if (this.age > 0.12 && near < room) this.place.y += Math.sqrt(room * room - near * near);
       this.place.y = Math.max(this.place.y, this.around.floor(this.place.x, this.place.z) + OVER_GROUND);
     } else this.place.y = Math.max(this.place.y, OVER_GROUND);
     cam.position.copy(this.place);

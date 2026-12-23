@@ -146,11 +146,11 @@ describe('Road.landAt', () => {
 });
 
 describe('the line the shaders follow', () => {
-  it('is within 0.6 m of the road from 250 m behind the camera to 1100 m ahead', () => {
+  it('is within 0.6 m of the road from 600 m behind the camera to 1100 m ahead', () => {
     const r = new Road(ROAD_SEED); let worst = 0;
     for (let cam = 0; cam < 12000; cam += 137) {
       const from = roadLineFrom(cam), at = Float32Array.from({ length: ROAD_LINE.points }, (_, i) => r.lateral(from + i * ROAD_LINE.step));
-      for (let z = cam - 250; z < cam + 1100; z += 11) worst = Math.max(worst, Math.abs(roadLineAt(at, from, z) - r.lateral(z)));
+      for (let z = cam - 600; z < cam + 1100; z += 11) worst = Math.max(worst, Math.abs(roadLineAt(at, from, z) - r.lateral(z)));
     }
     expect(worst).toBeLessThan(0.6);
   });

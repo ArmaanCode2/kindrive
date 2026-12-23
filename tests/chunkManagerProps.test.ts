@@ -6,8 +6,10 @@ import type { PhysicsWorld } from '../src/physics/physics';
 import { ChunkManager } from '../src/world/chunks';
 import { landmarkAt } from '../src/world/landmarks';
 import { LEAFY, PALM, PINE, TUFT } from '../src/world/planting';
-import { COAST, regionStart, seaLevel, seaSide, TOWN, kindOf } from '../src/world/regions';
+import { COAST, regionEnd, regionStart, seaLevel, seaSide, TOWN, kindOf } from '../src/world/regions';
 import { Road, ROAD } from '../src/world/road';
+import { WORLD } from '../src/render/worldShading';
+import { Sea } from '../src/world/sea';
 
 let origin = 0;
 const fakePhysics = { localZ: (z: number) => z - origin } as unknown as PhysicsWorld;
@@ -148,6 +150,21 @@ describe('trees near and far', () => {
 });
 
 describe('what belongs to a country', () => {
+  it('every tree stands in the same place on every quality level: a lower one leaves some out', () => {
+    const { mgr, plants } = setup(), places = () => new Set(plants.flatMap((im) => Array.from({ length: im.count }, (_, i) => { im.getMatrixAt(i, m); const e = m.elements; return `${e[12].toFixed(2)} ${e[14].toFixed(2)}`; })));
+    mgr.setAhead(600); mgr.setPlants(150); mgr.update(1105); const many = places(); mgr.setPlants(40); const few = places();
+    expect(few.size).toBeGreaterThan(100); expect(few.size).toBeLessThan(many.size / 2); expect([...few].filter((x) => !many.has(x))).toEqual([]);
+  });
+  it('the posts of the guardrail stand behind it, on both sides', () => {
+    const { mgr, railPosts } = setup(), road = new Road(7), p = railPosts.geometry.getAttribute('position'), v = new THREE.Vector3(); mgr.setAhead(600); mgr.update(3000); let sides = 0;
+    for (let i = 0; i < railPosts.count; i += 7) { railPosts.getMatrixAt(i, m); for (let k = 0; k < p.count; k += 5) { v.fromBufferAttribute(p, k).applyMatrix4(m); const off = road.offsetAt(v.x, v.z); expect(Math.abs(off)).toBeGreaterThan(ROAD.outerEdge + 0.2); sides |= off > 0 ? 1 : 2; } }
+    expect(sides).toBe(3);
+  });
+  it('only the beach is wet: the shore reaches from end to end of the coast, on the side of the sea', () => {
+    const road = new Road(7), sea = new Sea(road, new THREE.Scene());
+    sea.update(regionStart(2) - 800, 0); expect(WORLD.kdShore.value.x).toBeGreaterThan(regionStart(2) - 200); expect(WORLD.kdShore.value.y).toBeLessThan(regionEnd(2) + 200); expect(WORLD.kdShore.value.z).toBe(seaSide(7, 2));
+    sea.update(regionStart(2) + 100, 2000); expect(WORLD.kdShore.value.x).toBeGreaterThan(regionStart(2) - 2200); expect(WORLD.kdShore.value.x).toBeLessThan(regionStart(2) - 2000);
+  });
   it('palms grow along the sea, and no tree stands in the water', () => {
     const { mgr, kinds } = setup(), road = new Road(7); mgr.setAhead(600); mgr.update(regionStart(2) + 400);
     expect(kinds[PALM][0].count + kinds[PALM][1].count).toBeGreaterThan(20);

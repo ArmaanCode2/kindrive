@@ -193,7 +193,9 @@ function changeLane(seed: number, li: number, j: number, t: number, car: Traffic
   // The indicator of the next visit comes first of all: nothing to do before that.
   const nextNear = toNext < half + lead, lastNear = sinceLast < half;
   if (!nextNear && !lastNear) return;
-  const goes = visits(seed, li, j, to, next, dir, t + toNext / pace), went = visits(seed, li, j, to, last, dir, t - sinceLast / pace);
+  // When it is level with a slot follows from the two numbers alone, never from the time now: worked out from that, a visit on
+  // the very first moment allowed (VISITS_FROM) came and went with the rounding of every frame.
+  const goes = visits(seed, li, j, to, next, dir, (next * other.spacing - j * lane.spacing) / closing), went = visits(seed, li, j, to, last, dir, (last * other.spacing - j * lane.spacing) / closing);
   let share = 0, rate = 0, blink = 0;
   if (goes && went) share = 1;
   else if (goes && nextNear) {

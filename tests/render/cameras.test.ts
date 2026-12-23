@@ -134,7 +134,9 @@ describe('ragdoll camera', () => {
   };
 
   it('goes on from every view without a cut, comes close to the body, stays there and looks at it', () => {
-    for (const mode of ['chase', 'cockpit', 'wide'] as const) for (let seed = 0; seed < 2 * CRASH_SHOTS; seed++) {
+    // (In the game something always answers what stands in the way: `open`, nothing does.)
+    const open = { clear: () => 1, floor: () => 0 };
+    for (const around of [null, open]) for (const mode of ['chase', 'cockpit', 'wide'] as const) for (let seed = 0; seed < 2 * CRASH_SHOTS; seed++) {
       const last = new THREE.Vector3(), look = new THREE.Quaternion(); let fov = 0, step = 0, turn = 0, wide = 0;
       crash(mode, seed, (rig, body, i) => {
         const c = rig.camera;
@@ -142,7 +144,7 @@ describe('ragdoll camera', () => {
         last.copy(c.position); look.copy(c.quaternion); fov = c.fov;
         if (i > 110) { const d = c.position.distanceTo(body); expect(d, `${mode} ${seed} at ${i}`).toBeGreaterThan(0.9); expect(d).toBeLessThan(4.4); expect(new THREE.Vector3(0, 0, -1).applyQuaternion(c.quaternion).dot(body.clone().sub(c.position).normalize())).toBeGreaterThan(0.94); }
         expect(c.position.y).toBeGreaterThan(0.3);
-      });
+      }, around);
       expect(step, `${mode} ${seed}: jumps`).toBeLessThan(1.35); // (the body itself moves 0.4 m in a frame)
       expect(turn, `${mode} ${seed}: turns`).toBeLessThan(0.25); expect(wide).toBeLessThan(2.5);
     }

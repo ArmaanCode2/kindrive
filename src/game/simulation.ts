@@ -367,6 +367,8 @@ export class Simulation {
       this.snapshot.pendingShift += shift;
     }
     this.colliders.update(worldZ, jump ? Infinity : 1);
+    // (Also for a frame without a physics step: the drawn bodies move with the origin.)
+    if (this.snapshot.originZ !== this.physics.originZ) this.snapshot.ragdollCount = this.ragdolls.fill(this.snapshot.ragdolls);
     this.snapshot.originZ = this.physics.originZ;
   }
 

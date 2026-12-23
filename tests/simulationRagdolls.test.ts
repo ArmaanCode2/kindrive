@@ -256,6 +256,10 @@ describe('viewers host ragdolls (riders and spectators run no car physics)', () 
     sim.stepRagdolls();
     const pel = sim.snapshot.ragdolls[0].parts[0];
     expect(Math.abs(pel.z + sim.snapshot.originZ - partStates(sim, id)[0][2])).toBeLessThan(0.02);
+    // A frame without a physics step after the origin moved: what is drawn has moved with it.
+    const shown = () => sim.snapshot.ragdolls[0].parts[0].z + sim.snapshot.originZ, was = shown(), at = sim.physics.originZ;
+    sim.hostRagdolls(at + 1000 + 5); expect(sim.physics.originZ).toBe(at + 1000); expect(Math.abs(shown() - was)).toBeLessThan(0.05);
+    sim.hostRagdolls(crash.pz); expect(Math.abs(shown() - was)).toBeLessThan(0.05); sim.takeShift();
     // settleViewOrigin puts the old origin back; the next step moves the bodies back with it.
     sim.physics.originZ = own;
     sim.step(coast);

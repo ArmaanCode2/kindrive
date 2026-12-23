@@ -42,6 +42,8 @@ export const WORLD = {
   kdHeadPos: v3(), kdHeadDir: v3(), kdHead: { value: 0 },
   /** Height of the sea near by (sea.ts), far below everything where there is none. */
   kdSea: { value: -1e5 },
+  /** The beach: from here to there along the road (floating origin), on this side of it. */
+  kdShore: { value: new THREE.Vector3(0, 0, 1) },
   /** The web of cracks in a windscreen (glass.ts). */
   kdCracks: { value: null as THREE.Texture | null },
   kdNoise: { value: null as THREE.Texture | null },
@@ -53,6 +55,7 @@ export const WORLD = {
 export const PARS = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir;
 uniform float kdDisc, kdWet, kdRain, kdTime, kdHead, kdCarLights, kdSea;
+uniform vec3 kdShore;
 uniform sampler2D kdNoise;
 #ifdef KD_ROAD
 uniform sampler2D kdMirror;
@@ -261,7 +264,7 @@ const FRAGMENT_COLOR = /* glsl */`
 		}
 		// The sea runs up the beach: wet sand, and a line of foam that comes and goes.
 		float kdUp = vKdWorld.y - kdSea - 0.22 * sin( 6.2831853 * ( kdTime * 0.127 + kdG.y * 0.01 ) ) - 0.5 * ( kdMid.r - 0.5 );
-		if ( kdUp < 1.6 ) {
+		if ( kdUp < 1.6 && vKdWorld.z > kdShore.x && vKdWorld.z < kdShore.y && vKdLane.x * kdShore.z > 0.0 ) {
 			diffuseColor.rgb *= mix( 0.62, 1.0, smoothstep( 0.15, 1.3, kdUp ) );
 			diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.86, 0.9, 0.9 ), smoothstep( 0.3, 0.12, abs( kdUp - 0.1 ) ) * smoothstep( 0.35, 0.6, kdFine.r + 0.2 ) );
 		}

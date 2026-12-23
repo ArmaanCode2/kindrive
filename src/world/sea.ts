@@ -6,7 +6,7 @@ import { PARS, ROAD_LINE_GLSL, WORLD } from '../render/worldShading';
 import { COAST, kindOf, regionAt, regionEnd, regionStart, seaLevel, seaSide } from './regions';
 import { ROAD, type Road } from './road';
 
-const BEHIND = 400, AHEAD = 900, STEPS = 32, OUT = 1500;
+const BEHIND = 700, AHEAD = 900, STEPS = 40, OUT = 1500;
 /** The water reaches this far past the ends of its region: there the land has risen over it. */
 const PAST = 130;
 /** No sea: the water stands far below everything. */
@@ -29,10 +29,9 @@ void main() {
 }`;
 const FRAGMENT = /* glsl */`
 varying float vOut;
-uniform vec2 uEnds;
 #include <fog_pars_fragment>
 void main() {
-	if ( vKdWorld.z < uEnds.x || vKdWorld.z > uEnds.y ) discard;
+	if ( vKdWorld.z < kdShore.x || vKdWorld.z > kdShore.y ) discard;
 	vec2 p = vKdWorld.xz;
 	float far = length( cameraPosition - vKdWorld );
 	// Swell and ripples: the noise drifts in whole turns per 1000 s, and repeats after a kilometre like all else here.
@@ -64,7 +63,7 @@ void main() {
 
 export class Sea {
   readonly mesh: THREE.Mesh;
-  private readonly uniforms = { uAt: { value: 0 }, uSide: { value: -1 }, uLevel: { value: 0 }, uEnds: { value: new THREE.Vector2() } };
+  private readonly uniforms = { uAt: { value: 0 }, uSide: { value: -1 }, uLevel: { value: 0 } };
 
   constructor(private readonly road: Road, scene: THREE.Scene) {
     const g = new THREE.PlaneGeometry(1, BEHIND + AHEAD, 7, STEPS).rotateX(-Math.PI / 2).translate(0.5, 0, (AHEAD - BEHIND) / 2);
@@ -90,7 +89,7 @@ export class Sea {
     u.uAt.value = Math.floor(z / 50) * 50 - originZ;
     u.uSide.value = seaSide(this.road.seed, coast);
     u.uLevel.value = WORLD.kdSea.value;
-    u.uEnds.value.set(regionStart(coast) - PAST - originZ, regionEnd(coast) + PAST - originZ);
+    WORLD.kdShore.value.set(regionStart(coast) - PAST - originZ, regionEnd(coast) + PAST - originZ, u.uSide.value);
   }
 }
 
