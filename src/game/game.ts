@@ -445,6 +445,7 @@ export class Game {
     for (let i = 0; i < MAX_PLAYERS; i++) this.remoteViews.push(null);
     const trafficMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), 'traffic');
     this.trafficView = new TrafficRenderer(this.ctx.scene, trafficMaterial, TIERS.high.maxTraffic, shadows);
+    this.chunks.plantShadows.share(this.trafficView.shadows.uniforms);
     this.cabins = new CabinRenderer(this.ctx.scene);
     this.glows = new Glows(this.ctx.scene, LIGHTS_LAYER);
     this.roadLights = new RoadLights(this.glows);
