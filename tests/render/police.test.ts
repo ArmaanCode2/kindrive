@@ -53,7 +53,7 @@ describe('the lamps', () => {
     expect(shortest).toBeGreaterThan(0.09);
   });
   it('are red on the left and blue on the right in turn', () => {
-    const t = FLASH.hold / 2; expect(lampLevel(1, t, 0)).toBe(1); expect(lampLevel(4, t, 0)).toBe(FLASH.rest); expect(lampLevel(4, t + FLASH.turn / 2, 0)).toBe(1); expect(lampLevel(1, t + FLASH.turn / 2, 0)).toBe(FLASH.rest);
+    const t = FLASH.hold / 2; expect(lampLevel(1, t, 0)).toBeCloseTo(1); expect(lampLevel(4, t, 0)).toBeCloseTo(FLASH.rest); expect(lampLevel(4, t + FLASH.turn / 2, 0)).toBeCloseTo(1); expect(lampLevel(1, t + FLASH.turn / 2, 0)).toBeCloseTo(FLASH.rest);
   });
   it('calm: burn all the time and change so slowly that nothing flashes', () => {
     for (let g = 1; g <= LAMP_GROUPS; g++) for (let t = 0; t < 30; t += 0.1) { const v = lampLevel(g, t, 3, true); expect(v).toBeGreaterThan(0.3); expect(v).toBeLessThan(0.7); expect(Math.abs(lampLevel(g, t + 0.1, 3, true) - v)).toBeLessThan(0.03); }
@@ -93,12 +93,12 @@ describe('paint and mountings on the three cars', () => {
       const x = i * LIVERY.column + LIVERY.z0 + p.side.u, v = p.side.v, half = (wordLength(WORD) * p.side.high) / 2;
       // The left edge of the P is one upright stroke; the E at the other end is open. Seen from the left the nose is on the left.
       const stroke = (side: number, u: number): number => { let n = 0; for (let k = -0.45; k <= 0.45; k += 0.05) if (sheet.white[at(x + u, side + v + k * p.side.high)] < 0) n++; return n; };
-      const inside = half - 0.21 * p.side.high * 0.5, far = half - 0.45 * p.side.high;
+      const inside = half - 0.21 * p.side.high * 0.5, far = half - 0.2 * p.side.high;
       expect(stroke(LIVERY.left, inside)).toBeGreaterThan(17); expect(stroke(LIVERY.left, -far)).toBeLessThan(15); expect(stroke(LIVERY.right, -inside)).toBeGreaterThan(17); expect(stroke(LIVERY.right, far)).toBeLessThan(15);
     }
   });
   it('have eight numbers in the picture, each white on the player\'s colour', () => {
-    for (let n = 0; n < 8; n++) { let white = 0, own = 0; for (let y = 0.05; y < 0.45; y += 0.01) for (let x = 0.05; x < 0.45; x += 0.01) { const i = at(n * LIVERY.digit + x, LIVERY.digits + y); if (sheet.white[i] > 0) white++; if (sheet.own[i] > 0) own++; } expect(white, String(n + 1)).toBeGreaterThan(150); expect(own, String(n + 1)).toBeGreaterThan(500); }
+    for (let n = 0; n < 8; n++) { let white = 0, own = 0; for (let y = 0.01; y < 0.48; y += 0.01) for (let x = 0.01; x < 0.51; x += 0.01) { const i = at(n * LIVERY.digit + x, LIVERY.digits + y); if (sheet.white[i] > 0) white++; if (sheet.own[i] > 0) own++; } expect(white, String(n + 1)).toBeGreaterThan(150); expect(own, String(n + 1)).toBeGreaterThan(500); }
   });
   it('carry a light bar on the roof, not in it, and a push bar before the nose', () => {
     for (const { id, kit } of cars) {

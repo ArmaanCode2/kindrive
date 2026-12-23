@@ -44,7 +44,7 @@ class FakeParam { value = 0; setTargetAtTime(v: number) { this.value = v; } setV
 class FakeSource extends FakeNode { buffer: unknown = null; loop = false; playbackRate = new FakeParam(); onended: (() => void) | null = null; start() {} stop() {} }
 
 describe('several sirens in the mix', () => {
-  const heard: FakeSource[] = []; let jobs: SoundJob[] = [];
+  const heard: FakeSource[] = []; let jobs: SoundJob[] = [], clock = { currentTime: 1 };
   const listeners = new Map<string, () => void>();
   beforeEach(() => {
     heard.length = 0; jobs = []; listeners.clear();
@@ -54,6 +54,7 @@ describe('several sirens in the mix', () => {
       createDynamicsCompressor: () => Object.assign(new FakeNode(), { threshold: new FakeParam(), knee: new FakeParam(), ratio: new FakeParam(), attack: new FakeParam(), release: new FakeParam() }),
       createBufferSource: () => { const s = new FakeSource(); heard.push(s); return s; }, createBuffer: (_c: number, n: number, rate: number) => ({ duration: n / rate, copyToChannel() {} }),
     };
+    clock = ctx;
     const on = (name: string, f: () => void): void => { listeners.set(name, f); };
     vi.stubGlobal('window', { addEventListener: on, AudioContext: function () { return ctx; } }); vi.stubGlobal('document', { addEventListener: on, hidden: false });
   });
@@ -64,9 +65,9 @@ describe('several sirens in the mix', () => {
     s.wantSirens(); s.wantSirens(); for (const name of [...SOUNDS, ...SIREN_SOUNDS]) worker.onmessage!({ data: { sound: short, name } });
     return s;
   };
-  /** How loud the sirens are, each. */
+  /** How loud the sirens are, each (after the moment of silence with which a voice takes another car). */
   const loud = (s: SoundSystem, put: (f: SoundFrame) => void): number[] => {
-    s.frame.begin(); Object.assign(s.frame, { quiet: false, x: 0, y: 0, z: 0, vx: 0, vz: 0 }); put(s.frame); s.update(1 / 60);
+    for (let i = 0; i < 2; i++) { s.frame.begin(); Object.assign(s.frame, { quiet: false, x: 0, y: 0, z: 0, vx: 0, vz: 0 }); put(s.frame); s.update(1 / 60); clock.currentTime += 0.06; }
     return heard.filter((x) => x.loop && x.to.size > 0).map((x) => ([...x.to][0] as unknown as { gain: FakeParam }).gain.value).filter((v) => v > 0);
   };
   const car = (f: SoundFrame, id: number, z: number, own = false): void => { const c = f.take('sirens', id, Math.abs(z)); if (c) Object.assign(c, { x: 3, y: 0, z, vx: 0, vz: 0, heavy: own }); };
