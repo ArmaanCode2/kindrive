@@ -55,8 +55,10 @@ export const MAX_FRAME_DEVIATION_M = 0.7;
 export const TICK_RESTART_STREAK = 5;
 /** A gap between sample() calls longer than this drops the offset (a new run, or a stopped loop). */
 const MAX_FRAME_GAP_MS = 1000;
-/** predict() with `accel`: tyres can do this much, m/s2; twice as much between two samples was a hit, not driving. */
-const MAX_ACCEL = 14;
+/** Tyres can do this much, m/s2, and so much more per (m/s)2 (the air presses the car down); far more than that was a hit. */
+const MAX_ACCEL = 15;
+const MAX_ACCEL_AIR = 0.003;
+const HIT_ACCEL = 1.5;
 /** Samples further apart than this say nothing about how the car is driven now, ms. */
 const MAX_ACCEL_GAP_MS = 250;
 
@@ -71,10 +73,9 @@ const POSE = 7;
 // Slots of the scalar scratch array: run time of this frame, time since the previous frame, age of
 // the basis sample, run time of the previous frame, velocity factor of the last extrapolation (1 at
 // full speed, less while gliding), silence (run time drawn since the last new sample, counting only
-// ordinary frames), the basis sample's speed, its full-speed horizon (ms of age), and how long the last
-// extrapolation ran at full speed, s.
-const NOW = 0, DT = 1, AGE = 2, LAST = 3, VK = 4, SILENCE = 5, SPEED = 6, FULL = 7, RAN = 8;
-const SCALARS = 9;
+// ordinary frames), the basis sample's speed, and its full-speed horizon (ms of age).
+const NOW = 0, DT = 1, AGE = 2, LAST = 3, VK = 4, SILENCE = 5, SPEED = 6, FULL = 7;
+const SCALARS = 8;
 
 class Tracker implements RemoteCarTracker {
   fallbackAgeMs = 0;
@@ -85,7 +86,8 @@ class Tracker implements RemoteCarTracker {
   private pendingGen = 0;
   private hasPending = false;
   private olderStreak = 0;
-  /** How the speed changed between the last two samples, m/s2 (predict). */
+  /** How the speed changed between the last two samples, and what of it the gap before them agrees with, m/s2 (predict). */
+  private readonly lastAccel = new Float64Array(3);
   private readonly accel = new Float64Array(3);
 
   /** Sample being drawn (switched to `pending` on the first sample() after a push). */
@@ -258,11 +260,11 @@ class Tracker implements RemoteCarTracker {
     return true;
   }
 
-  predict(nowRunMs: number, out: PredictedCar, accel = 0): boolean {
+  predict(nowRunMs: number, out: PredictedCar): boolean {
     if (!this.hasPending) return false;
     const p = this.pending, sc = this.scalars, pose = this.predicted;
     // sample() works with the same scalars, and carries some of them to the next frame: put them back afterwards.
-    const now = sc[NOW], age = sc[AGE], vk = sc[VK], full = sc[FULL], ran = sc[RAN];
+    const now = sc[NOW], age = sc[AGE], vk = sc[VK], full = sc[FULL];
     if (this.basisGen !== this.pendingGen) {
       const arrivedAge = Math.max(nowRunMs - p[RUN], this.fallbackAgeMs);
       sc[FULL] = arrivedAge < MAX_EXTRAPOLATION_MS ? MAX_EXTRAPOLATION_MS
@@ -270,20 +272,16 @@ class Tracker implements RemoteCarTracker {
     }
     sc[NOW] = nowRunMs;
     this.extrapolate(pose, p, this.pendingFlags);
-    const k = sc[VK], t = sc[RAN], a = this.accel;
+    const k = sc[VK], a = this.accel;
     out.runMs = p[RUN];
     out.px = pose[0]; out.py = pose[1]; out.pz = pose[2];
     out.qx = pose[3]; out.qy = pose[4]; out.qz = pose[5]; out.qw = pose[6];
     out.vx = p[VX] * k; out.vy = p[VY] * k; out.vz = p[VZ] * k;
-    if (accel > 0 && t > 0) {
-      const dv = accel * t * k, dp = 0.5 * accel * t * t;
-      out.px += a[0] * dp; out.py += a[1] * dp; out.pz += a[2] * dp;
-      out.vx += a[0] * dv; out.vy += a[1] * dv; out.vz += a[2] * dv;
-    }
+    out.ax = a[0]; out.ay = a[1]; out.az = a[2];
     out.wx = p[WX] * k; out.wy = p[WY] * k; out.wz = p[WZ] * k;
     out.throttle = p[THROTTLE]; out.brake = p[BRAKE];
     out.flags = this.pendingFlags;
-    sc[NOW] = now; sc[AGE] = age; sc[VK] = vk; sc[FULL] = full; sc[RAN] = ran;
+    sc[NOW] = now; sc[AGE] = age; sc[VK] = vk; sc[FULL] = full;
     return true;
   }
 
@@ -300,26 +298,33 @@ class Tracker implements RemoteCarTracker {
     this.olderStreak = 0;
     this.pendingGen = 0;
     this.basisGen = 0;
+    this.lastAccel.fill(0);
     this.accel.fill(0);
     this.clearOffset();
   }
 
   /** Before `s` replaces the newest sample: how the speed changed in between (0 where that was no driving). */
   private noteAccel(s: CarStateRecord): void {
-    const p = this.pending, a = this.accel, dt = s.runMs - p[RUN];
+    const p = this.pending, a = this.accel, b = this.lastAccel, dt = s.runMs - p[RUN];
     if (this.hasPending && dt === 0) return; // the same moment with other flags
-    a[0] = a[1] = a[2] = 0;
-    if (!this.hasPending || !(dt > 0) || dt > MAX_ACCEL_GAP_MS) return;
-    const ax = (s.vx - p[VX]) * 1000 / dt, ay = (s.vy - p[VY]) * 1000 / dt, az = (s.vz - p[VZ]) * 1000 / dt;
-    const size = Math.sqrt(ax * ax + ay * ay + az * az);
-    if (!(size < 2 * MAX_ACCEL)) return;
-    const k = size > MAX_ACCEL ? MAX_ACCEL / size : 1;
-    a[0] = ax * k; a[1] = ay * k; a[2] = az * k;
+    let x = 0, y = 0, z = 0;
+    if (this.hasPending && dt > 0 && dt <= MAX_ACCEL_GAP_MS) {
+      x = (s.vx - p[VX]) * 1000 / dt; y = (s.vy - p[VY]) * 1000 / dt; z = (s.vz - p[VZ]) * 1000 / dt;
+      const size = Math.sqrt(x * x + y * y + z * z), most = MAX_ACCEL + MAX_ACCEL_AIR * (s.vx * s.vx + s.vz * s.vz);
+      const k = size <= most ? 1 : size < HIT_ACCEL * most ? most / size : 0;
+      x *= k; y *= k; z *= k;
+    }
+    // The smaller of this gap and the one before it, and nothing if they point apart.
+    const agree = x * b[0] + y * b[1] + z * b[2] > 0, older = b[0] * b[0] + b[1] * b[1] + b[2] * b[2] < x * x + y * y + z * z;
+    a[0] = agree ? (older ? b[0] : x) : 0;
+    a[1] = agree ? (older ? b[1] : y) : 0;
+    a[2] = agree ? (older ? b[2] : z) : 0;
+    b[0] = x; b[1] = y; b[2] = z;
   }
 
   /**
    * Pose of sample `b` (the one being drawn) at run time scalars[NOW] (no offset) into `dst`. The sample's age goes to
-   * scalars[AGE], the velocity factor to scalars[VK] and the time at full speed to scalars[RAN].
+   * scalars[AGE] and the velocity factor to scalars[VK].
    */
   private extrapolate(dst: Float64Array, b = this.basis, flags = this.basisFlags): void {
     const age = this.scalars[NOW] - b[RUN];
@@ -327,7 +332,6 @@ class Tracker implements RemoteCarTracker {
     // Effective extrapolation time in ms: the integral of the velocity factor over the sample's age.
     let h: number;
     let vk = 1;
-    let ran = 0;
     if (age <= 0) {
       // A sample stamped slightly ahead of our clock: step back along its velocity (bounded).
       h = age < -MAX_EXTRAPOLATION_MS ? -MAX_EXTRAPOLATION_MS : age;
@@ -337,15 +341,13 @@ class Tracker implements RemoteCarTracker {
     } else {
       const full = this.scalars[FULL];
       if (age <= full) {
-        h = ran = age;
+        h = age;
       } else {
-        ran = full;
         vk = Math.exp(-(age - full) / GLIDE_TAU_MS);
         h = full + GLIDE_TAU_MS * (1 - vk);
       }
     }
     this.scalars[VK] = vk;
-    this.scalars[RAN] = ran / 1000;
     const sec = h / 1000;
     dst[0] = b[PX] + b[VX] * sec;
     dst[1] = b[PY] + b[VY] * sec;

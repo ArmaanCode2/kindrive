@@ -10,7 +10,8 @@
 // each with @100 or @200), `cost` for the time of a physics step, `all`.
 // LINKS=50/1,100/1,150/3 (one way ms / % lost; all twelve if left out), SEEDS=10, FROM=1 (first seed), ALL=1 (a row for every
 // link), TRACE=1 (every step around the hit), CLOCK=10 (page B's clock is so many ms ahead),
-// TUNE=accel=1,marginMs=50 (other values than in BUMP, src/game/bumpCars.ts).
+// TUNE=accel=0,marginMs=50 (other values than in BUMP, src/game/bumpCars.ts), QUICK=1 (a page tells of its brake pedal at once,
+// one more small message each time: the game does not do that yet).
 // It fails only if it breaks: missed marks are a result, not an error.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BUMP, type BumpTuning } from '../src/game/bumpCars';
@@ -52,7 +53,7 @@ describe.skipIf(WHAT.length === 0)('trial of bumping cars', () => {
     if (cases.length > 0) {
       const { runs } = runTrial({
         cases, links: links(process.env.LINKS ?? ''), seeds: Number(process.env.SEEDS ?? (SMOKE ? 1 : 10)), from: Number(process.env.FROM ?? 1),
-        tuning: tuning(tune), clockMs: Number(process.env.CLOCK ?? 0), all: process.env.ALL === '1', trace: process.env.TRACE === '1', log: write,
+        tuning: tuning(tune), clockMs: Number(process.env.CLOCK ?? 0), quick: process.env.QUICK === '1', all: process.env.ALL === '1', trace: process.env.TRACE === '1', log: write,
       });
       expect(runs.length).toBeGreaterThan(0);
       for (const { r } of runs) for (const v of [...r.off, r.apart, r.jump, r.deepest]) expect(Number.isFinite(v)).toBe(true);

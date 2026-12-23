@@ -47,20 +47,20 @@ const WHEELS: { x: number; z: number; front: boolean }[] = [
 
 const AIR_LEVEL_TORQUE = 6000;
 const AIR_LEVEL_DAMP = 2500;
-const GRAVITY = 9.81;
+export const GRAVITY = 9.81;
 /** Suspension length at rest: the same for every car, whatever its springs (BODY_ORIGIN_HEIGHT depends on it). */
 const REST_LENGTH = CAR_DIMENSIONS.suspensionRest - GRAVITY / (4 * 34);
 /** A heavily loaded tyre grips this much less per newton (share per standing load). */
-const LOAD_SENSITIVITY = 0.1;
+export const LOAD_SENSITIVITY = 0.1;
 /** Tyre load counts up to this many times the standing one (a hard landing is not endless grip). */
 const MAX_LOAD = 3;
 /** Resistance of a rolling tyre, share of its load. */
-const ROLLING = 0.012;
+export const ROLLING = 0.012;
 const PEAK_SLIP = 0.1;
 /** The rear tyres grip best at a smaller slip angle than the front ones: the tail follows sooner. */
 const REAR_STIFFER = 0.8;
 const WHEEL_INERTIA = 1.2;
-const HANDBRAKE_TORQUE = 2600;
+export const HANDBRAKE_TORQUE = 2600;
 /** A wreck's wheels: locked, whatever happens. */
 const WRECK_BRAKE = 20000;
 /** Most torque that ties the two driven wheels together, N m. */

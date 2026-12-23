@@ -34,6 +34,8 @@ The trial: `tools/bumptrial.ts`, started by `tools/bumptrial.bots.ts` (how: at t
 | 8 | Leaning and braking: hard knocks (own car's speed changes 0.5 m/s in one step) more than in the truth | 1 per second | 9 of 10 |
 
 - **50 ms and 100 ms with 1 % loss:** all marks.
+- **Without a clock error.** Mark 4 is meant for two pages with the same clock, as the trial has it. A clock that is 10 ms off moves
+  the friend by 0.3 m at 100 km/h and 0.58 m at 200, always the same way: nobody can see that, and both pages still agree on the hit.
 - **150 ms with 3 % loss:** marks 6 and 7. The others may be worse, and are written down.
 - 20 ms and the other losses are measured to see where it breaks.
 - Leaning and braking have no single hit. There marks 1 and 2 are taken over the whole contact: the largest difference

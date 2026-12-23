@@ -385,8 +385,10 @@ class Page {
   private readonly rec: CarStateRecord = newCarStateRecord();
   private readonly pose = newRemotePose();
   private readonly drawn: Pose = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
+  private toldBrake = 0;
 
-  constructor(readonly slot: 0 | 1, tuning: BumpTuning) {
+  /** `quick`: a brake pedal that is pressed or let go is told at once, not with the next state (up to 50 ms later). */
+  constructor(readonly slot: 0 | 1, tuning: BumpTuning, private readonly quick: boolean) {
     this.sim = emptyRoad('sedan');
     this.sim.setBumps(true, tuning);
     this.bumps = this.sim.bumps!;
@@ -400,7 +402,7 @@ class Page {
     this.own = new Path(steps);
     this.seen = new Path(steps);
     this.touch = this.crashedAt = -1;
-    this.stepMs = 0;
+    this.stepMs = this.toldBrake = 0;
     this.used = this.bumps.notesUsed;
     const f = this.friend.friend;
     f.inRun = f.direct = true;
@@ -434,7 +436,10 @@ class Page {
       this.crashedAt = k;
       link.sendNews(now, '"out"');
     }
-    if (k < first || !this.schedule.due(now)) return;
+    if (k < first) return;
+    const due = this.schedule.due(now), brake = sim.snapshot.brake;
+    if (!due && !(this.quick && Math.abs(brake - this.toldBrake) > 0.5)) return;
+    this.toldBrake = brake;
     fillCarState(sim.snapshot, this.slot, this.rec);
     const state = new ArrayBuffer(CAR_STATE_BYTES);
     encodeCarState(this.rec, new DataView(state));
@@ -464,8 +469,8 @@ export interface PageResult { own: Path; seen: Path; touch: number; crashed: boo
 export class TwoPages {
   private readonly pages: readonly [Page, Page];
 
-  constructor(tuning: BumpTuning = BUMP) {
-    this.pages = [new Page(0, tuning), new Page(1, tuning)];
+  constructor(tuning: BumpTuning = BUMP, quick = false) {
+    this.pages = [new Page(0, tuning, quick), new Page(1, tuning, quick)];
   }
 
   /** `clockMs`: how far page B's clock is ahead of page A's. `each`: after every step (for a trace). */
@@ -651,6 +656,8 @@ export interface TrialOptions {
   from: number;
   tuning: BumpTuning;
   clockMs: number;
+  /** The brake pedal is told at once (the game does not do that yet). */
+  quick: boolean;
   /** A row for every link, not only those that decide. */
   all: boolean;
   /** Print each step around the first touch. */
@@ -662,7 +669,7 @@ export interface TrialResult { runs: { c: Case; link: LinkSpec; r: Judged }[]; u
 
 /** Run the cases on the links and print the tables. `undecided`: rows of the links that decide which miss a mark. */
 export function runTrial(o: TrialOptions): TrialResult {
-  const one = new OneWorld(), two = new TwoPages(o.tuning), road = new Road(ROAD_SEED), runs: TrialResult['runs'] = [], ms: number[][] = [[], []];
+  const one = new OneWorld(), two = new TwoPages(o.tuning, o.quick), road = new Road(ROAD_SEED), runs: TrialResult['runs'] = [], ms: number[][] = [[], []];
   const undecided: string[] = [], rows: string[][] = [HEAD];
   for (const c of o.cases) {
     const began = performance.now(), kmh = Number(c.name.split('@')[1]), place = findPlace(road, ((kmh / 3.6 + 8) * c.seconds), c.bend);
@@ -686,7 +693,7 @@ export function runTrial(o: TrialOptions): TrialResult {
         if (failed.length) undecided.push(`${c.name} at ${linkName(link)}: ${failed.map((n) => `${n} (${MARK_NAMES[n]})`).join(', ')}`);
       }
     }
-    o.log(`${c.name}: place ${place}, ${o.seeds * o.links.length} runs in ${((performance.now() - began) / 1000).toFixed(1)} s, touched in the truth ${truths.filter((t) => t.touch >= 0).length} of ${truths.length}`);
+    o.log(`${c.name}: place ${place} (slope ${(100 * road.elevationSlope(place)).toFixed(1)} %), ${o.seeds * o.links.length} runs in ${((performance.now() - began) / 1000).toFixed(1)} s, touched in the truth ${truths.filter((t) => t.touch >= 0).length} of ${truths.length}`);
   }
   o.log(`\nPer case${o.all ? '' : ' (the links that decide)'}; m, m/s, ms, rad/s. "off": change of the car it fits worst, against the truth.\n${table(rows)}`);
   const share = [['link', ...MARK_NAMES.slice(1).map((n, i) => `${i + 1} ${n}`), 'both saw it', 'worst off', 'worst 1 s']];

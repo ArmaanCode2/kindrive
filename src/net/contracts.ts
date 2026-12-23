@@ -74,10 +74,10 @@ export interface RemoteCarTracker {
   fallbackAgeMs?: number;
   /**
    * The car at run time nowRunMs as its newest sample says, for physics (game/bumpCars.ts): the same extrapolation as
-   * sample(), but the jump at a new sample is not smoothed. It leaves what sample() draws alone. `accel`: 1 also carries
-   * on how the speed changed between the last two samples (braking, bends), 0 does not. False: no sample yet.
+   * sample(), but the jump at a new sample is not smoothed. It leaves what sample() draws alone. How the car is driven
+   * comes along, to carry it on better than at the same speed. False: no sample yet.
    */
-  predict?(nowRunMs: number, out: PredictedCar, accel?: number): boolean;
+  predict?(nowRunMs: number, out: PredictedCar): boolean;
   reset(): void;
 }
 
@@ -89,6 +89,11 @@ export interface PredictedCar {
   qx: number; qy: number; qz: number; qw: number;
   vx: number; vy: number; vz: number;
   wx: number; wy: number; wz: number;
+  /**
+   * How its speed was changing, m/s2, as far as the last three samples agree: a bend or the brakes last longer than one
+   * gap between two samples, a hit does not and must not be carried on.
+   */
+  ax: number; ay: number; az: number;
   /** The pedals and flags of that sample. */
   throttle: number;
   brake: number;

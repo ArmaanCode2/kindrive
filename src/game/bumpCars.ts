@@ -8,8 +8,13 @@
 //   is worked off by small moves, never by extra speed: that would be a harder bump than the friend drives.
 // - free: from the first touch on. The friend's states from before the touch know nothing of it and would drag the car back
 //   through ours like a wall. So it rolls on by itself, with a driver who goes on as before and tyres that grip.
-// - returning: the first state from after the touch is here (or none came for a while). Forces pull it there, blended in,
-//   never stronger than tyres are: as long as it leans on us it can push no harder than a real car.
+// - returning: the first state from after the touch is here (or none came for a while). It still does what the friend's
+//   pedals make a real car do (vehicle/pull.ts), whatever that is; on top of it forces pull it to its place, blended in, and
+//   only those are limited to what tyres can do: a mistake in its place must not push us harder than a real car could.
+//
+// Its place is the newest state carried on to now: pedals along the road, a bend as far as the last states agree on it, and
+// what our car gave it since that state was sent. The friend's page feels that push as well, but its news of it are still
+// on their way. Without it, two cars braking bumper to bumper would be shoved forward by a friend who seems to roll on.
 //
 // What a touch gives is read from the stand-in itself: nothing else changes its speed, so the difference between the speed
 // it got before the step and the one it has after it is the push, and our car took the opposite through the solver. The
@@ -23,7 +28,9 @@ import { MAX_BUMP_X, MAX_BUMP_Z } from '../net/bumpMessage';
 import { CAR_FLAG, MAX_PLAYERS } from '../net/protocol';
 import { RAPIER, GROUP, groups, type PhysicsWorld } from '../physics/physics';
 import { CARS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
-import { CAR_DIMENSIONS, carBox, weighCar, type PlayerCar } from '../vehicle/playerCar';
+import { Drivetrain } from '../vehicle/drivetrain';
+import { CAR_DIMENSIONS, carBox, GRAVITY, weighCar, type PlayerCar } from '../vehicle/playerCar';
+import { pullAlong } from '../vehicle/pull';
 import { newPose, type Pose } from './snapshot';
 
 /** What can be tuned (the trial tries other values). Metres, seconds unless said, and shares of one. */
@@ -40,15 +47,19 @@ export const BUMP = {
   /** Following: what it is off fades with this time constant, ms, and no faster than `correct` m/s. */
   settleMs: 60,
   correct: 8,
-  /** Following and returning: 1 also carries on how the friend's speed was changing (braking, bends), 0 does not. */
-  accel: 0,
+  /** The friend's place: 1 also carries on its pedals and bends, 0 only its speed. */
+  accel: 1,
+  /** A bend is trusted for about so long, ms: the older the state, the less it says about the steering now. */
+  fadeMs: 250,
+  /** 1: and what our car gave it since that state counts, too; 0: not. */
+  since: 1,
   /** A state counts as "after the touch" from so much later on, ms: the friend's page may see the touch a little later. */
   marginMs: 34,
   /** Free for at most so long, ms. */
   waitMs: 300,
   /** Then the pull comes in over so long, ms. */
   blendMs: 100,
-  /** How hard it pulls: 1/s (about 1 / this until it is there), up to `grip` m/s2 and `turn` rad/s2. */
+  /** How hard it pulls: 1/s (about 1 / this until it is there), up to `grip` m/s2 and `turn` rad/s2, beside what the car does by itself. */
   pull: 8,
   grip: 12,
   turn: 12,
@@ -84,17 +95,15 @@ const FREE_AGAIN_ROOM = 0.1;
 /** The springs: height and tilt are held at any time, 1/s, height by at most so many m/s. */
 const HOLD = 10;
 const HOLD_MOST = 3;
-/** The free car's driver: brakes at full pedal, engine per m/s of speed, air and rolling drag (cars.ts, roughly). */
-const BRAKES = 19;
-const PULL_AWAY = 8;
-const POWER = 200;
-const AIR = 0.00037;
-const ROLL = 0.12;
-/** And its tyres: they grip fully from this slip on (its tangent), and steady the turning, 1/s. */
+/** Pedals and bends are carried on for no longer than the tracker keeps the car at full speed, s. */
+const MAX_AGE = 0.25;
+/** The free car's tyres grip fully from this slip on (its tangent), and steady the turning, 1/s. */
 const BEST_SLIP = 0.095;
 const STEADY = 8;
 const HEARD = 8;
 const LOG = 4;
+/** Steps with a push that are kept: longer than any state is old (silentMs). */
+const GIVEN = 32;
 
 export type BumpMode = 'off' | 'waiting' | 'following' | 'free' | 'returning';
 
@@ -109,7 +118,8 @@ export interface Friend {
 }
 
 export const newPredictedCar = (): PredictedCar => ({
-  runMs: 0, px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, throttle: 0, brake: 0, flags: 0,
+  runMs: 0, px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, ax: 0, ay: 0, az: 0,
+  throttle: 0, brake: 0, flags: 0,
 });
 
 /**
@@ -151,6 +161,16 @@ export class StandIn {
   told = true;
   /** How far the pull is blended in, 0..1. */
   back = 0;
+  /** What our car gave it in the last steps it touched it: run time of the step's end, speed along x and z. */
+  readonly given = new Float64Array(3 * GIVEN).fill(-Infinity);
+  givenNext = 0;
+  /** The friend's engine and gears, run along with its pedal and speed. */
+  readonly engine = new Drivetrain(CARS[DEFAULT_CAR].engine, CAR_DIMENSIONS.wheelRadius);
+  /** What the slope takes from its speed, m/s2 (the body itself has no weight: it hangs on springs). */
+  climb = 0;
+  /** How the bend it drives changes its speed now, m/s2. */
+  sideX = 0;
+  sideZ = 0;
   /** Before the touch: how fast it turned, and slid sideways. */
   turning = 0;
   sliding = 0;
@@ -187,7 +207,10 @@ export class BumpCars {
   private oz = 0;
   private ofx = 0;
   private ofz = 1;
-  // What the free car's driver and tyres do.
+  /** Grip of the road (weather): the same for the friends. */
+  private grip = 1;
+  // What the free car's driver and tyres do: `along` its nose by the pedals, and all of it.
+  private along = 0;
   private ax = 0;
   private az = 0;
   private aw = 0;
@@ -218,11 +241,16 @@ export class BumpCars {
     this.oz = p.z + v.z * dt;
     const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y), n = Math.sqrt(fx * fx + fz * fz) || 1;
     this.ofx = fx / n; this.ofz = fz / n;
+    this.grip = car.roadGrip;
     const go = on && tNextMs >= this.tuning.fromMs;
     for (let i = 0; i < this.friends.length; i++) {
       const f = this.friends[i];
-      if (!go || !this.isNear(f, tNextMs)) this.hide(f);
-      else if (!f.solid) this.show(f, dt);
+      if (!go || !this.isNear(f, tNextMs)) {
+        this.hide(f);
+        continue;
+      }
+      this.carryOn(f, tNextMs, dt);
+      if (!f.solid) this.show(f, dt);
       else if (f.mode === 'following') this.follow(f, dt);
       else this.push(f, tNextMs, dt);
     }
@@ -245,6 +273,8 @@ export class BumpCars {
         if (hard) f.knockMs = tNextMs;
         f.lastMs = tNextMs;
         f.log[2 * (f.touches % LOG) + 1] = tNextMs;
+        f.given[f.givenNext] = tNextMs; f.given[f.givenNext + 1] = dx; f.given[f.givenNext + 2] = dz;
+        f.givenNext = (f.givenNext + 3) % f.given.length;
         if (!f.told) {
           const m = CARS[f.friend.car].mass, w = f.body.angvel(this.s);
           f.jx += m * dx; f.jz += m * dz;
@@ -287,6 +317,7 @@ export class BumpCars {
       this.hide(f);
       f.touchMs = f.lastMs = f.knockMs = -Infinity;
       f.log.fill(-Infinity);
+      f.given.fill(-Infinity);
       f.told = true;
     }
     for (const h of this.heard) h.from = -1;
@@ -297,11 +328,46 @@ export class BumpCars {
 
   private isNear(f: StandIn, tNextMs: number): boolean {
     const { friend, at } = f, T = this.tuning;
-    if (!friend.inRun || !friend.direct || !friend.tracker?.predict?.(tNextMs, at, T.accel)) return false;
+    if (!friend.inRun || !friend.direct || !friend.tracker?.predict?.(tNextMs, at)) return false;
     if ((at.flags & (CAR_FLAG.PAUSED | CAR_FLAG.GHOST)) !== 0 || tNextMs - at.runMs > T.silentMs) return false;
     at.pz -= this.physics.originZ;
     const dx = at.px - this.ox, dz = at.pz - this.oz, reach = f.solid ? T.far : T.near;
     return dx * dx + dz * dz < reach * reach;
+  }
+
+  /** f.at, the newest state at the friend's old speed, carried on: pedals, bend, and what our car gave it since. */
+  private carryOn(f: StandIn, tNextMs: number, dt: number): void {
+    const { at, engine, given } = f, T = this.tuning, spec = CARS[f.friend.car];
+    let fx = 2 * (at.qx * at.qz + at.qw * at.qy), fz = 1 - 2 * (at.qx * at.qx + at.qy * at.qy);
+    const n = Math.sqrt(fx * fx + fz * fz) || 1;
+    fx /= n; fz /= n;
+    const ahead = at.vx * fx + at.vz * fz, age = Math.min(MAX_AGE, Math.max(0, (tNextMs - at.runMs) / 1000));
+    // (While reversing, the brake pedal is the engine: as good as nothing for a tenth of a second.)
+    if ((at.flags & CAR_FLAG.REVERSING) !== 0) at.throttle = at.brake = 0;
+    engine.spec = spec.engine;
+    if (!f.solid) engine.settle(ahead);
+    engine.step(at.throttle * Math.min(1, Math.max(0, spec.topSpeed - ahead)), false, ahead, ahead / CAR_DIMENSIONS.wheelRadius, dt, Math.abs(ahead), at.brake);
+    f.climb = Math.abs(ahead) > 3 ? (GRAVITY * at.vy) / ahead : 0;
+    const a = T.accel * (pullAlong(spec, ahead, at.brake, (at.flags & CAR_FLAG.HANDBRAKE) !== 0, engine.torque, this.grip) - f.climb);
+    let v = a * age, x = 0.5 * a * age * age;
+    if (ahead * a < 0 && Math.abs(v) > Math.abs(ahead)) { // it stands by now: brakes do not turn a car round
+      v = -ahead;
+      x = (ahead * Math.abs(ahead)) / (2 * Math.abs(a)) - ahead * age;
+    }
+    if (T.since > 0 && f.lastMs > at.runMs) {
+      // Along the car only: sideways the friend's steering answers, and that we do not know.
+      for (let i = 0; i < given.length; i += 3) {
+        if (!(given[i] > at.runMs + 0.5)) continue; // (its page felt that one before it sent the state; half a ms for the rounding)
+        const push = given[i + 1] * fx + given[i + 2] * fz;
+        v += push;
+        x += (push * (tNextMs - given[i])) / 1000;
+      }
+    }
+    const fade = T.fadeMs / 1000, side = T.accel * (at.ax * fz - at.az * fx), left = Math.exp(-age / fade), held = fade * (1 - left);
+    const sv = side * held, sx = side * fade * (age - held);
+    f.sideX = side * left * fz; f.sideZ = -side * left * fx;
+    at.vx += fx * v + fz * sv; at.vz += fz * v - fx * sv;
+    at.px += fx * x + fz * sx; at.pz += fz * x - fx * sx;
   }
 
   private hide(f: StandIn): void {
@@ -403,12 +469,16 @@ export class BumpCars {
     }
     if (share >= 1) this.noteDriving(f); // (its states are from after the last touch: the next one starts from here)
     this.roll(f, dt); // (needs this.p no more)
-    const v = f.body.linvel(this.s), rest = 1 - share;
-    let ax = share * (k * k * ex + 2 * k * (at.vx - v.x)) + rest * this.ax, az = share * (k * k * ez + 2 * k * (at.vz - v.z)) + rest * this.az;
-    const a = Math.sqrt(ax * ax + az * az);
-    if (a > T.grip) { ax *= T.grip / a; az *= T.grip / a; }
-    const q = f.body.rotation(this.q), w = f.body.angvel(this.s);
-    const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+    const q = f.body.rotation(this.q), fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y), n = Math.sqrt(fx * fx + fz * fz) || 1;
+    // What the friend's car does by itself: that is no mistake to pull at, and has no limit but its own tyres.
+    const ownX = (this.along * fx) / n + f.sideX, ownZ = (this.along * fz) / n + f.sideZ;
+    // (Its speed is meant for the end of this step, so this step's own part of it is none either.)
+    const v = f.body.linvel(this.s);
+    let ax = k * k * ex + 2 * k * (at.vx - ownX * dt - v.x), az = k * k * ez + 2 * k * (at.vz - ownZ * dt - v.z);
+    const a = Math.sqrt(ax * ax + az * az), most = a > T.grip ? T.grip / a : 1, rest = 1 - share;
+    ax = share * (ax * most + ownX) + rest * this.ax;
+    az = share * (az * most + ownZ) + rest * this.az;
+    const w = f.body.angvel(this.s);
     const tx = 2 * (at.qx * at.qz + at.qw * at.qy), tz = 1 - 2 * (at.qx * at.qx + at.qy * at.qy);
     const angle = Math.atan2(tx * fz - tz * fx, tx * fx + tz * fz);
     this.move(f, ax, az, clamp(share * (k * k * angle + 2 * k * (at.wy - w.y)) + rest * this.aw, T.turn), dt);
@@ -416,7 +486,7 @@ export class BumpCars {
 
   /** What the car does by itself: its driver holds pedals and wheel as before the touch, its tyres grip. Into ax, az, aw. */
   private roll(f: StandIn, dt: number): void {
-    this.ax = this.az = this.aw = 0;
+    this.along = this.ax = this.az = this.aw = 0;
     const T = this.tuning, at = f.at;
     if (T.tyres <= 0) return;
     const q = f.body.rotation(this.q);
@@ -424,11 +494,9 @@ export class BumpCars {
     const n = Math.sqrt(fx * fx + fz * fz) || 1;
     fx /= n; fz /= n;
     const v = f.body.linvel(this.s), ahead = v.x * fx + v.z * fz, left = v.x * fz - v.z * fx, speed = Math.abs(ahead);
-    // (While reversing, the brake pedal is the engine: as good as nothing for a tenth of a second.)
-    const brake = (at.flags & CAR_FLAG.HANDBRAKE) !== 0 ? 1 : (at.flags & CAR_FLAG.REVERSING) !== 0 ? 0 : at.brake;
-    const hold = Math.min(speed / dt, ROLL + AIR * speed * speed + (brake > 0.05 ? Math.min(T.grip, BRAKES * brake) : 0)); // (brakes stop a car, they do not turn it round)
-    let along = ahead > 0 ? -hold : hold;
-    if (brake <= 0.05) along += at.throttle * Math.min(PULL_AWAY, POWER / Math.max(speed, 1));
+    let along = pullAlong(CARS[f.friend.car], ahead, at.brake, (at.flags & CAR_FLAG.HANDBRAKE) !== 0, f.engine.torque, this.grip) - f.climb;
+    if (ahead * along < 0 && Math.abs(along) * dt > speed) along = -ahead / dt; // (stopped within this step)
+    this.along = along;
     const slip = (left - f.sliding) / (BEST_SLIP * Math.max(speed, 5));
     const across = clamp(ahead * f.turning - T.grip * clamp(1.5 * slip, 1), T.grip);
     this.ax = along * fx + across * fz;

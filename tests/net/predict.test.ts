@@ -33,27 +33,39 @@ describe('predict', () => {
         const s = state(Math.round(ms) - 80, { px: Math.sin(ms / 300), vx: Math.cos(ms / 300) * 3 });
         asked.push(s);
         left.push(s);
-        asked.predict!(ms, at, 1);
+        asked.predict!(ms, at);
         expect(at.px).toBeCloseTo(s.px + s.vx * (ms - s.runMs) / 1000, 0);
       }
-      for (let i = 0; i < 3; i++) asked.predict!(ms - i * 16, at, i % 2);
+      for (let i = 0; i < 3; i++) asked.predict!(ms - i * 16, at);
       asked.sample(ms, a);
       left.sample(ms, b);
       expect(a).toEqual(b);
     }
   });
 
-  it('carries braking on only when asked, and never a hit', () => {
-    const t = createRemoteCarTracker(), plain = newPredictedCar(), braking = newPredictedCar();
-    t.push(state(1000, { vz: 40 }));
-    t.push(state(1050, { vz: 39.5, pz: 100 })); // 10 m/s2
-    t.predict!(1150, plain);
-    t.predict!(1150, braking, 1);
-    expect(plain.vz).toBeCloseTo(39.5, 9);
-    expect(braking.vz).toBeCloseTo(38.5, 9);
-    expect(plain.pz - braking.pz).toBeCloseTo(0.5 * 10 * 0.1 * 0.1, 9);
-    t.push(state(1100, { vz: 34, pz: 102 })); // 110 m/s2: it hit something
-    t.predict!(1200, braking, 1);
-    expect(braking.vz).toBeCloseTo(34, 9);
+  /** What it says after states 50 ms apart with these speeds (left, ahead). */
+  function changing(...speeds: [number, number][]): { ax: number; az: number; vz: number } {
+    const t = createRemoteCarTracker(), at = newPredictedCar();
+    speeds.forEach(([vx, vz], i) => t.push(state(1000 + 50 * i, { vx, vz })));
+    t.predict!(1000 + 50 * speeds.length, at);
+    return at;
+  }
+
+  it('says how the speed changes once two gaps agree on it, and leaves the speed as it was sent', () => {
+    expect(changing([0, 40], [0.5, 40])).toMatchObject({ ax: 0, az: 0 }); // the first gap: who knows
+    const bend = changing([0, 40], [0.5, 40], [0.9, 40]);
+    expect(bend.ax).toBeCloseTo(8, 9); // the smaller of the two
+    expect(bend.vz).toBe(40);
+    expect(changing([0, 40], [0, 39.1], [0, 38.2]).az).toBeCloseTo(-18, 9); // full brakes at 140 km/h: tyres can do that there
+    expect(changing([0, 40], [0.5, 40], [0.2, 40])).toMatchObject({ ax: 0, az: 0 }); // to and fro
+  });
+
+  it('does not carry a hit on', () => {
+    expect(changing([0, 40], [0, 40], [0, 37])).toMatchObject({ ax: 0, az: 0 }); // hard, in the newest gap
+    expect(changing([0, 40], [0, 37], [0, 37])).toMatchObject({ ax: 0, az: 0 }); // and in the one before
+    expect(changing([0, 40], [0, 40], [0.7, 40])).toMatchObject({ ax: 0, az: 0 }); // a gentle one looks like steering, but only once
+    const braking = changing([0, 40], [0, 39.4], [0.6, 38.8]); // pushed aside while it brakes
+    expect(braking.az).toBeCloseTo(-12, 9);
+    expect(braking.ax).toBeCloseTo(0, 9);
   });
 });

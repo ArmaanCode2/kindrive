@@ -8,7 +8,7 @@ import { createRemoteCarTracker, decodeCarState, encodeCarState, newCarStateReco
 import { CAR_STATE_BYTES } from '../../src/net/protocol';
 import { GROUP, groups, initPhysics, PHYSICS_DT, PhysicsWorld, RAPIER } from '../../src/physics/physics';
 import { CARS } from '../../src/vehicle/cars';
-import { PlayerCar } from '../../src/vehicle/playerCar';
+import { PlayerCar, type DriveControls } from '../../src/vehicle/playerCar';
 
 beforeAll(async () => {
   await initPhysics();
@@ -17,9 +17,19 @@ beforeAll(async () => {
 const DT = PHYSICS_DT;
 const MASS = CARS.sedan.mass;
 
+function flatWorld(): PhysicsWorld {
+  const physics = new PhysicsWorld();
+  physics.world.createCollider(
+    RAPIER.ColliderDesc.cuboid(100, 0.5, 2000).setTranslation(0, -0.5, 0).setFriction(1).setCollisionGroups(groups(GROUP.WORLD, 0xffff)),
+  );
+  return physics;
+}
+
+type Pedals = Pick<DriveControls, 'throttle' | 'brake'>;
+
 /** Our car driving straight on a flat road at `speed`, and the friend in slot 1. */
 class Flat {
-  readonly physics = new PhysicsWorld();
+  readonly physics = flatWorld();
   readonly car: PlayerCar;
   readonly bumps: BumpCars;
   readonly friend: StandIn;
@@ -33,9 +43,6 @@ class Flat {
   private readonly frame = new DataView(new ArrayBuffer(CAR_STATE_BYTES));
 
   constructor(readonly speed: number, tuning: BumpTuning = BUMP) {
-    this.physics.world.createCollider(
-      RAPIER.ColliderDesc.cuboid(100, 0.5, 2000).setTranslation(0, -0.5, 0).setFriction(1).setCollisionGroups(groups(GROUP.WORLD, 0xffff)),
-    );
     this.car = new PlayerCar(this.physics, { x: 0, y: 0.6, z: -900 });
     this.car.setBumps(true);
     this.bumps = new BumpCars(this.physics, tuning);
@@ -59,12 +66,12 @@ class Flat {
     this.tracker.push(out);
   }
 
-  /** One physics step; the car holds its speed. */
-  step(on = true): void {
+  /** One physics step; the car holds its speed, or does what the pedals say. */
+  step(pedals?: Pedals): void {
     this.ms += 1000 * DT;
     const throttle = this.speed > 1 ? Math.min(1, Math.max(0, 0.15 + 0.3 * (this.speed - this.car.speed))) : 0;
-    this.car.prePhysics({ throttle, brake: 0, steer: 0, handbrake: this.speed <= 1 }, DT);
-    this.bumps.preStep(this.car, this.ms, DT, on);
+    this.car.prePhysics({ throttle, brake: 0, steer: 0, handbrake: this.speed <= 1, ...pedals }, DT);
+    this.bumps.preStep(this.car, this.ms, DT, true);
     this.physics.step();
     this.car.postPhysics();
     this.bumps.postStep(this.ms);
@@ -96,7 +103,7 @@ describe('a stand-in nobody touches', () => {
     const w = new Flat(40), from = w.ms, z0 = w.car.currPos.z + 12;
     const at = (ms: number) => { // 1.5 m to each side in 6 s: a quick change of lanes
       const t = (ms - from) / 1000, s = 2 * Math.PI / 6;
-      return { px: 6 + 1.5 * Math.sin(s * t), vx: 1.5 * s * Math.cos(s * t), pz: z0 + 40 * t, vz: 40 };
+      return { px: 6 + 1.5 * Math.sin(s * t), vx: 1.5 * s * Math.cos(s * t), pz: z0 + 40 * t, vz: 40, throttle: 0.35 };
     };
     const late: { due: number; ms: number }[] = [];
     let worst = 0, seen = 0;
@@ -121,7 +128,7 @@ describe('a stand-in nobody touches', () => {
     let least = Infinity;
     for (let k = 0; k < 300; k++) {
       const ms = Math.round(w.ms) - 50;
-      if (k % 3 === 0) w.hear(ms, { px: 1.9, pz: z0 + 36 * (ms - from) / 1000, vz: 36 });
+      if (k % 3 === 0) w.hear(ms, { px: 1.9, pz: z0 + 36 * (ms - from) / 1000, vz: 36, throttle: 0.3 });
       w.step();
       if (w.friend.solid) least = Math.min(least, w.room);
     }
@@ -222,6 +229,57 @@ describe('a stand-in that hits our car', () => {
     expect(hardest).toBeLessThan(0.6); // the first touch, at 0.8 m/s, gives each half of it
     expect(fastest).toBeLessThan(2);
     expect(w.room).toBeGreaterThan(-0.05);
+    w.physics.dispose();
+  });
+});
+
+describe('bumper to bumper on the brakes', () => {
+  interface Moment { ours: number; z: number; v: number }
+
+  /** Two real cars on one road, the friend's `ahead` of ours: what a stand-in has to come up to. From step 12 on they press these pedals. */
+  function real(speed: number, ahead: number, ours: Pedals, friend: Pedals, steps: number): Moment[] {
+    const physics = flatWorld(), a = new PlayerCar(physics, { x: 0, y: 0.6, z: -900 }), b = new PlayerCar(physics, { x: 0, y: 0.6, z: -900 + ahead });
+    for (const car of [a, b]) car.chassis.setCollisionGroups(groups(GROUP.CAR, GROUP.WORLD | GROUP.CAR));
+    const step = (pa: Partial<DriveControls>, pb: Partial<DriveControls>) => {
+      a.prePhysics({ throttle: 0, brake: 0, steer: 0, handbrake: false, ...pa }, DT);
+      b.prePhysics({ throttle: 0, brake: 0, steer: 0, handbrake: false, ...pb }, DT);
+      physics.step();
+      a.postPhysics();
+      b.postPhysics();
+    };
+    for (let i = 0; i < 60; i++) step({ handbrake: true }, { handbrake: true });
+    for (const car of [a, b]) {
+      car.body.setLinvel({ x: 0, y: 0, z: speed }, true);
+      car.syncWheels();
+    }
+    const z0 = a.currPos.z, all: Moment[] = [];
+    for (let k = 0; k <= steps; k++) {
+      all.push({ ours: a.speed, z: b.currPos.z - z0, v: b.speed });
+      step(k < 12 ? {} : ours, k < 12 ? {} : friend);
+    }
+    physics.dispose();
+    return all;
+  }
+
+  const roll: Pedals = { throttle: 0, brake: 0 }, stop: Pedals = { throttle: 0, brake: 1 };
+  it.each([
+    ['the friend brakes in front of us', 28, 4.45, roll, stop], ['the friend brakes in front of us', 50, 4.45, roll, stop],
+    ['we brake, and the friend rolls into us', 28, -4.45, stop, roll], ['we brake, and the friend rolls into us', 50, -4.45, stop, roll],
+    ['both brake', 28, -4.45, stop, stop], ['both brake', 50, -4.45, stop, stop],
+  ] as const)('%s, from %i m/s: our car is slowed as by a real one', (_what, speed, ahead, ours, friend) => {
+    const steps = 84, truth = real(speed, ahead, ours, friend, steps), w = new Flat(speed, { ...BUMP, room: 0 }), z0 = w.car.currPos.z, start = w.ms; // (they start 5 cm apart)
+    let off = 0, away = 0;
+    for (let k = 0; k < steps; k++) {
+      const sent = k - 3; // 50 ms on the way, one state every 50 ms
+      if (sent >= 0 && sent % 3 === 0) w.hear(Math.round(start + sent * 1000 * DT), { pz: z0 + truth[sent].z, vz: truth[sent].v, ...(sent <= 12 ? roll : friend) });
+      w.step(k < 12 ? roll : ours);
+      off = Math.max(off, Math.abs(w.v.z - truth[k + 1].ours));
+      if (w.friend.solid) away = Math.max(away, Math.abs(w.friend.curr.z - z0 - truth[k + 1].z));
+    }
+    console.log(`${_what} from ${speed} m/s: speed off by ${off.toFixed(2)} m/s at most, the friend by ${away.toFixed(2)} m`);
+    expect(w.friend.touches).toBeGreaterThan(0);
+    expect(off).toBeLessThan(1.5);
+    expect(away).toBeLessThan(0.6);
     w.physics.dispose();
   });
 });
