@@ -96,7 +96,8 @@ export function chaseRows(results: readonly RunResult[], you: number, units: Spe
 /** The rows of a run's results, whatever was played. */
 export function rowsOf(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
   const mode = modeOf(race);
-  return mode === 'chase' ? chaseRows(results, you, units) : mode === 'last' ? lastRows(results, you, units) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
+  // (Who drove alone was in no chase: the way to the gate is what counts.)
+  return mode === 'chase' ? (results.length > 1 ? chaseRows(results, you, units) : raceRows(results, you, units, race)) : mode === 'last' ? lastRows(results, you, units) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
 }
 
 /** "Wins so far: Ann 3, Ben 1", or empty before the first one. */

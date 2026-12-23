@@ -204,6 +204,18 @@ describe('police chase', () => {
     expect(d.room.players[r].finish).toBeUndefined();
   });
 
+  it('a crash a moment before the catch, told after it, does not make anybody police twice', () => {
+    const d = new Drive(3), [r, far] = d.runners, c = d.cop;
+    d.pass(HEAD_START_MS);
+    d.cars[far] = { x: 0, z: 1100, v: 45 }; d.cars[r] = { x: 0, z: 1000, v: 40 }; d.cars[c] = { x: 1, z: 980, v: 40 };
+    d.pass(CATCH_MS + 1000);
+    expect(d.chase.joined.length).toBe(1);
+    const q = d.cars[r];
+    d.h.send(d.socks[r], { t: 'crash', runMs: d.chase.joined[0].ms - 60, state: { px: q.x, py: 0.6, pz: q.z, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: q.v, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1 } });
+    expect(d.chase.joined.length).toBe(1);
+    expect(d.room.players[r].back!.life).toBe(1);
+  });
+
   it('when the police leave, the runner furthest back takes over; a single runner is left alone', () => {
     const d = new Drive(4), c = d.cop, [a, b, e] = d.runners;
     d.cars[a].v = 30; d.cars[b].v = 20; d.cars[e].v = 40;

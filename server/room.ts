@@ -1833,7 +1833,9 @@ export class Room<S> {
 
   /** Police chase: a runner is police from run time `ms` on, caught by `by` or (-1) after a crash. */
   private join(st: RoomState, slot: number, ms: number, by: number): void {
-    st.play!.chase!.joined.push({ slot, ms, by });
+    const { joined } = st.play!.chase!;
+    if (joined.some((j) => j.slot === slot)) return; // (crashed a moment before the catch, and told after it)
+    joined.push({ slot, ms, by });
     this.touch(SAVE_NOW);
   }
 
