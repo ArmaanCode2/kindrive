@@ -6,8 +6,10 @@
 |---|---|
 | 1. New sports car: body, glass, rims of "Afsona" (gbarzu), mirrors of "V12 Goblin" (ollitei), slats and plate our own. `bakeHeroes.mjs <folder> <meshoptimizer> sports,wheels` makes only these | done |
 | 2. Wheels: tyres and rim wells made in code (`src/render/tyres.ts`), brakes stand still, rims blur from 16 m/s | done |
-| 3. Shadows: dark at the tyres in the shape of each car, lamps at night, softer sun shadows; tail lights close up | next |
-| 4. Full run in the cloud, report | open |
+| 3. Shadows: `src/render/groundShadows.ts` works out under every car what it hides of the sky, of the two nearest street lamps and (without a shadow map) of the sun; the sun's own shadows (`SUN_SHADOW` in worldShading.ts) are sharp at the ground and softer further up, High has a map of 2048; tail lights close up are the strip of the model, no ball | done |
+| 4. Full run in the cloud, report | running |
+
+Picture tools: `p7car.mjs` (AIM="x,y,z" where it looks, FAST=30 wheels at 30 m/s), `p7traffic.mjs` (other cars, now on the road). One at a time: two are starved by the processor limit.
 
 Resuming? Read this block first.
 - Updated: 2026-12-23. Asked for: look at the whole game with fresh eyes and build what helps players most ("go all out"). Not Phase 8, and no deploy approval is left

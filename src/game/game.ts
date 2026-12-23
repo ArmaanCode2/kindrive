@@ -1302,8 +1302,7 @@ export class Game {
     updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);
     this.landmarks.setLamps(l.lamps);
     this.sea.update(this.rig.camera.position.z + this.originZ, this.originZ);
-    // Where the sun draws real shadows the soft one under a car only adds the dark right beneath it.
-    this.trafficView.setGrounding(this.tier.shadowMapSize > 0 ? 1 - 0.45 * Math.min(1, l.sunPower / 2) * this.ctx.sun.shadow.intensity : 1);
+    this.trafficView.shadows.light(l, this.tier.shadowMapSize > 0 ? this.ctx.sun.shadow.intensity : 0, this.picture.hdr, this.ctx.scene.fog as THREE.Fog);
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
     followWithSun(this.ctx, this.pos, l);
@@ -1980,8 +1979,8 @@ export class Game {
     const snap = this.sim.snapshot;
     const road = this.sim.road;
     const view = this.trafficView;
-    view.begin();
     const originZ = this.originZ;
+    view.begin(road, originZ);
     const camWorldZ = this.rig.camera.position.z + originZ;
     const behind = this.mirror.live && this.rig.mode === 'cockpit' ? BEHIND_WITH_MIRROR : BEHIND_WITHOUT_MIRROR;
     const zMin = camWorldZ - (this.lookingBack ? this.tier.drawDistance : behind);
@@ -2002,7 +2001,7 @@ export class Game {
       const far = this.tPos.distanceTo(cam);
       // One that comes between the camera and our car is seen through; one round the camera is not drawn.
       const way = far > 14 ? 0 : this.inTheWay(this.tPos, this.tRot, car.model);
-      if (way === 0 || (way === 1 && !this.ghosts.addTraffic(car.model, car.id, car.colorIndex, this.rPos.copy(this.tPos).addScaledVector(THREE.Object3D.DEFAULT_UP, trafficRestHeight(car.model)), this.tRot, false))) view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, far);
+      if (way === 0 || (way === 1 && !this.ghosts.addTraffic(car.model, car.id, car.colorIndex, this.rPos.copy(this.tPos).addScaledVector(THREE.Object3D.DEFAULT_UP, trafficRestHeight(car.model)), this.tRot, false))) view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, far, false, true);
       const shape = this.looks[lookOf(car.model, car.id)];
       this.roadLights.car(shape, this.tPos, this.tRot, far, 0);
       // On and off a little faster than twice in three seconds, each car in its own time.
@@ -2027,9 +2026,9 @@ export class Game {
         const way = this.inTheWay(this.tPos, this.tRot, w.model);
         if (way === 0 || (way === 1 && !this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.rPos.set(0, trafficRestHeight(w.model), 0).applyQuaternion(this.tRot).add(this.tPos), this.tRot))) view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
       }
-      // Player car blob shadow (shown only when shadow maps are off). In the lobby only under a car that is there.
+      // The shadow under our car. In the lobby only under a car that is there.
       this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));
-      if (!this.rig.showing || this.carView.root.visible) view.addBlob(this.tPos, this.rot, 4.4, 1.8);
+      if (!this.rig.showing || this.carView.root.visible) view.shadows.add(playerCar(this.carView.carId).stand, this.tPos, this.rot);
       if (this.carView.root.visible) {
         const own = playerCar(this.carView.carId);
         const v = this.carView; // the lamps lean with the body
@@ -2052,8 +2051,10 @@ export class Game {
       if (g.pz < zMin || g.pz > zMax) continue;
       this.tPos.set(g.px, g.py, g.pz - originZ);
       this.tRot.set(g.qx, g.qy, g.qz, g.qw).normalize();
-      if (this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.tPos, this.tRot) || drawn >= this.tier.maxTraffic) continue;
+      const ghost = this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.tPos, this.tRot);
+      if (!ghost && drawn >= this.tier.maxTraffic) continue;
       this.tPos.add(this.boxOffset.set(0, -trafficRestHeight(w.model), 0).applyQuaternion(this.tRot));
+      if (ghost) { view.shadows.add(this.looks[lookOf(w.model, w.id)].stand, this.tPos, this.tRot); continue; }
       view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
       drawn++;
     }
@@ -2062,8 +2063,8 @@ export class Game {
       if (!r || !r.root.visible) continue;
       const q = r.root.quaternion;
       this.tPos.copy(r.root.position).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(q));
-      view.addBlob(this.tPos, q, 4.4, 1.8);
       const theirs = playerCar(r.carId);
+      view.shadows.add(theirs.stand, this.tPos, q);
       this.roadLights.car(theirs, this.tPos, q, this.tPos.distanceTo(cam), this.remoteBrake[slot], slot !== this.watchedNow);
       this.effects.spray(theirs, this.tPos, q, this.remoteSpeed[slot], this.tPos.distanceTo(cam));
     }

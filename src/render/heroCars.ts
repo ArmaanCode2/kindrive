@@ -332,5 +332,5 @@ function tailBox(id: HeroId): { lo: number[]; hi: number[] } {
 }
 export function heroLamps(id: HeroId, size?: { length: number; width: number; height: number }): HeroLamps {
   const head = HERO_CARS[id].lamps.head, tail = tailBox(id), kx = size ? size.width / 1.8 : 1, ky = size ? size.height : 1, kz = size ? size.length / 4.4 : 1, mid = (b: { lo: number[]; hi: number[] }, k: number) => (b.lo[k] + b.hi[k]) / 2;
-  return { headX: Math.max(0.52, mid(head, 0)) * kx, headY: mid(head, 1) * ky, headZ: head.hi[2] * kz, tailX: Math.max(0.55, mid(tail, 0)) * kx, tailY: mid(tail, 1) * ky, tailZ: tail.lo[2] * kz };
+  return { headX: Math.max(0.52, mid(head, 0)) * kx, headY: mid(head, 1) * ky, headZ: head.hi[2] * kz, tailX: Math.max(0.55, tail.hi[0] - 0.08) * kx, tailY: mid(tail, 1) * ky, tailZ: tail.lo[2] * kz };
 }

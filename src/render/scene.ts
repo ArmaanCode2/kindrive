@@ -5,6 +5,7 @@ import type { Light } from './atmosphere';
 import type { Tier } from './quality';
 import { Sky } from './sky';
 import { setFogColor } from './tone';
+import { SUN_BOX } from './worldShading';
 
 /** Trees, lamp posts and the sky dome: drawn by the main camera, skipped by the mirror camera. */
 export const DECOR_LAYER = 1;
@@ -95,12 +96,10 @@ export function applyTierToScene(ctx: RenderContext, tier: Tier): void {
   if (shadows) {
     ctx.sun.shadow.mapSize.set(tier.shadowMapSize, tier.shadowMapSize);
     const cam = ctx.sun.shadow.camera;
-    cam.left = -22;
-    cam.right = 22;
-    cam.top = 22;
-    cam.bottom = -22;
-    cam.near = 1;
-    cam.far = 200;
+    cam.left = cam.bottom = -SUN_BOX.half;
+    cam.right = cam.top = SUN_BOX.half;
+    cam.near = SUN_BOX.near;
+    cam.far = SUN_BOX.far;
     cam.updateProjectionMatrix();
   }
   // Another size, or none at all: the old one's memory goes back.

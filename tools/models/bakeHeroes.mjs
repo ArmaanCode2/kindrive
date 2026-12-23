@@ -44,6 +44,8 @@ const CARS = {
         sheet(10, 1, (u, v) => { const x = (u * 2 - 1) * half; return [x, at(x, 0.1) + up(x) * (1 - v) - 0.004 * v, z - 0.1 - 0.004 * v]; }, MAT.trim); // and down behind
       }
     },
+    // Two more sit behind: the roof falls off later than on the real one.
+    raise: ([, y, z]) => { const s = (x, a, b) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); }; return 0.055 * s(y, 0.9, 1.04) * s(z, -0.15, -0.8) * (1 - s(z, -1.0, -1.8)); },
     file: '9fa46080', inside: true, shell: (q, c) => /MainBody_10/.test(q.path) && /Roof/.test(q.material) && c[1] > 0.72 && c[2] > -1.35, width: 1.94, bodyHalf: 0.991, roof: 1.23, top: 1.047, axles: [-1.493, 1.313], ends: [-2.346, 2.371],
     of(q, c, n) {
       const m = q.material, o = q.path;
@@ -295,7 +297,8 @@ for (const [name, c] of Object.entries(CARS)) {
   if (!wanted(name)) continue;
   const parts = (c.inside ? outward : (x) => x)(readGlb(`${dir}/${c.file}.glb`)), top = c.top ?? Math.max(...parts.filter((q) => !/Tire|rubber/.test(q.material)).map((q) => q.p.reduce((a, x, i) => (i % 3 === 1 ? Math.max(a, x) : a), 0)));
   const from = [c.ends[0], ...c.axles, c.ends[1]], to = [-LENGTH / 2, -AXLE, AXLE, LENGTH / 2], kx = c.width / 2 / c.bodyHalf, yFrom = c.belt ? [0, c.belt[0], top] : [0, top], yTo = c.belt ? [0, c.belt[1], c.roof] : [0, c.roof];
-  const all = triangles(parts, ([x, y, z]) => [[x * kx, through(y, yFrom, yTo), through(z, from, to)], [kx, slope(y, yFrom, yTo), slope(z, from, to)]], c.of);
+  const place = (x, y, z) => { const p = [x * kx, through(y, yFrom, yTo), through(z, from, to)]; if (c.raise) p[1] += c.raise(p); return p; };
+  const all = triangles(parts, ([x, y, z]) => [place(x, y, z), [kx, slope(y, yFrom, yTo), slope(z, from, to)]], c.of);
   if (c.deck) {
     const top = topMap(all);
     c.deck({ top, sheet: (nu, nv, at, m) => {
@@ -306,7 +309,7 @@ for (const [name, c] of Object.entries(CARS)) {
   if (c.extra) { const more = pieces(c.extra); say(name, 'gets', more.length, 'triangles from another car'); all.push(...more); }
   const body = weld(all.filter((t) => !isGlass(t.mat))), glass = weld(all.filter((t) => isGlass(t.mat)));
   // Pillars and roof apart, for the view from inside.
-  const seen = triangles(parts, ([x, y, z]) => [[x * kx, through(y, yFrom, yTo), through(z, from, to)], [kx, slope(y, yFrom, yTo), slope(z, from, to)]], (q, p, n) => (c.shell(q, p, n) ? MAT.trim : null)), shell = simplify(weld(seen), 2200, 0.3, 0.01);
+  const seen = triangles(parts, ([x, y, z]) => [place(x, y, z), [kx, slope(y, yFrom, yTo), slope(z, from, to)]], (q, p, n) => (c.shell(q, p, n) ? MAT.trim : null)), shell = simplify(weld(seen), 2200, 0.3, 0.01);
   const blocker = simplify(body, 14000);
   const levels = [24000, 9000, 2600, 480].map((n, k) => { const s = simplify(body, n, k < 2 ? 0.5 : 0.25, k < 2 ? 0.02 : 0.2); s.ao = openness(s, [blocker]); return rearKit(s, Math.min(k, 2), c.rear); });
   const panes = [2600, 1200, 420, 90].map((n) => simplify(glass, n, 0.6));

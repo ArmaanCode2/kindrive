@@ -22,7 +22,7 @@ describe('the tyres', () => {
     for (const id of CARS) for (const level of LEVELS) for (const fast of [false, true]) {
       const w = HERO_WHEEL[id], r = tyre(w, level, fast); let far = 0, wide = 0;
       for (let i = 0; i < r.p.length; i += 3) { far = Math.max(far, Math.hypot(r.p[i + 1], r.p[i + 2])); wide = Math.max(wide, Math.abs(r.p[i])); }
-      expect(far).toBeLessThanOrEqual(w.radius + 1e-6); expect(far).toBeGreaterThan(w.radius - 0.002); expect(wide).toBeCloseTo(w.width / 2, 2);
+      expect(far).toBeLessThanOrEqual(w.radius + 1e-6); expect(far).toBeGreaterThan(w.radius - (level > 1 ? 0.01 : 0.002)); expect(wide).toBeCloseTo(w.width / 2, 2);
       expect(Math.max(...r.t)).toBeLessThan(r.m.length); expect(r.m.length).toBeLessThan(65536);
     }
   });

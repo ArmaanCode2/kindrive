@@ -115,7 +115,7 @@ export const SECTIONS: readonly SectionSpec[] = [
       ),
       {
         kind: 'toggle', id: 'shadows', label: 'Shadows',
-        hint: 'Sharp shadows under cars and trees. Low quality never draws them.',
+        hint: 'Shadows of the sun in their true shape, for cars and trees. Without them, and on Low, cars have a simpler one.',
         get: (s) => s.graphics.shadows,
         patch: (on) => ({ graphics: { shadows: on } }),
       },

@@ -1,0 +1,237 @@
+// The shadow under every car: how much of each light a car keeps from the road beside and below it. Nothing is baked: a
+// flat sheet lies round each car, and its shader works out from the car's size and the places of its wheels
+//   - the sky's light that body and tyres hide: darkest where the tyres stand, soft all round (every tier, any light);
+//   - the soft shadows of the two street lamps next to it, which swing round the car as it passes them;
+//   - the sun's (the moon's) where there is no shadow map for it.
+// Each only takes away its own light, so nothing gets darker twice. One draw for all cars; allocates nothing per frame.
+import * as THREE from 'three';
+import type { Road } from '../world/road';
+import type { Light } from './atmosphere';
+import { sendPart } from './uploads';
+import { LAMP, PARS, ROAD_LINE_GLSL, WORLD } from './worldShading';
+
+/** How a car stands on the road, metres. Its middle is the origin, +Z ahead. */
+export interface Stand {
+  length: number; width: number;
+  /** Lower edge of the body and top of the roof. */
+  low: number; tall: number;
+  /** Half the length of the cabin as a share of the car's; 0: as high all along (vans, buses). */
+  cabin: number;
+  /** Middle of the tyres to the side, and the axles ahead and behind; half the length two rear axles take. */
+  track: number; front: number; rear: number; rearHalf: number;
+}
+
+const FLOATS = 16;
+/** Higher than this over the road a car keeps no light from it that one would see. */
+const GONE = 5;
+
+const VERTEX = /* glsl */`
+attribute vec4 place; // on the road under the car's middle; how the road climbs along z
+attribute vec4 turn; // the car's way ahead (x, z), its lower edge and its top over the road
+attribute vec4 size; // half width, half length, share of the cabin, how firmly it stands on its wheels
+attribute vec4 feet; // wheels: to the side, front axle, rear axle, half length of the rear ones
+uniform vec4 uSun; // toward it, metres for each metre up; its light on the road
+uniform float uLamps;
+${ROAD_LINE_GLSL}
+varying vec2 vAt;
+varying vec3 vKdWorld;
+varying vec2 vKdLane;
+varying vec4 vBody, vSize, vFeet;
+varying vec4 vLamp; // both lamps from the car's middle, in its own directions
+varying vec2 vLampZ; // where they stand along the road
+varying vec2 vSunWay;
+varying float vFar;
+
+vec2 own( vec2 v ) { return vec2( v.x * turn.y - v.y * turn.x, v.x * turn.x + v.y * turn.y ); }
+
+void main() {
+	float mid = kdRoadX( place.z ), side = place.x < mid ? -${LAMP.arm.toFixed(1)} : ${LAMP.arm.toFixed(1)};
+	float z1 = ( floor( place.z / ${LAMP.spacing.toFixed(1)} ) + 0.5 ) * ${LAMP.spacing.toFixed(1)}, z2 = z1 + ( place.z > z1 ? ${LAMP.spacing.toFixed(1)} : -${LAMP.spacing.toFixed(1)} );
+	vec2 a = own( vec2( kdRoadX( z1 ) + side, z1 ) - place.xz ), b = own( vec2( kdRoadX( z2 ) + side, z2 ) - place.xz );
+	vLamp = vec4( a, b );
+	vLampZ = vec2( z1, z2 );
+	vSunWay = own( uSun.xy );
+	vBody = turn; vSize = size; vFeet = feet;
+	// The sheet reaches as far as the shadows do.
+	float top = min( turn.w, 4.0 ), reach = 1.45, over = top / ( ${LAMP.height.toFixed(1)} - top );
+	vec2 sa = - a * over * uLamps, sb = - b * over * uLamps, ss = - vSunWay * top * step( 0.0001, uSun.w );
+	vec2 lo = - size.xy - reach + max( vec2( -8.0 ), min( vec2( 0.0 ), min( ss, min( sa, sb ) ) ) ), hi = size.xy + reach + min( vec2( 8.0 ), max( vec2( 0.0 ), max( ss, max( sa, sb ) ) ) );
+	vAt = mix( lo, hi, position.xz );
+	vec3 w = vec3( place.x + vAt.x * turn.y + vAt.y * turn.x, 0.0, place.z - vAt.x * turn.x + vAt.y * turn.y );
+	w.y = place.y + place.w * ( w.z - place.z );
+	vKdWorld = w;
+	vKdLane = vec2( w.x - kdRoadX( w.z ), w.z );
+	w.y += 0.02;
+	vec4 mv = viewMatrix * vec4( w, 1.0 );
+	vFar = - mv.z;
+	gl_Position = projectionMatrix * mv;
+}`;
+
+const FRAGMENT = /* glsl */`
+${PARS}
+uniform vec4 uSun;
+uniform vec2 uSky; // light of the sky on the road; the share of the sun's shadow a shadow map draws
+uniform float uLamps, uScreen;
+uniform float fogNear, fogFar;
+varying vec2 vAt;
+varying vec4 vBody, vSize, vFeet;
+varying vec4 vLamp;
+varying vec2 vLampZ;
+varying vec2 vSunWay;
+varying float vFar;
+
+/** Metres from a rectangle with round corners; less than 0 inside. */
+float box( vec2 p, vec2 h, float r ) { vec2 q = abs( p ) - h + r; return min( max( q.x, q.y ), 0.0 ) + length( max( q, 0.0 ) ) - r; }
+float flat_( float d, float h ) { return d * inversesqrt( d * d + h * h + 1e-5 ); }
+
+/**
+ * How much of a light a block hides that stands from y0 to y1 over the road: seen from the ground the way to the light
+ * passes over the block's floor plan from a to b, and what counts is how far that line stays from it.
+ */
+float hides( vec2 toward, vec2 at, vec2 h, float y0, float y1, float soft ) {
+	vec2 a = at + toward * y0, b = at + toward * y1, d = b - a, k = max( h - 0.16, 0.05 );
+	vec2 s = max( min( a, b ) - k, - k - max( a, b ) );
+	float l = length( d ), n = l > 0.001 ? ( abs( a.x * d.y - a.y * d.x ) - k.x * abs( d.y ) - k.y * abs( d.x ) ) / l : -9.0;
+	float away = max( n, min( max( s.x, s.y ), 0.0 ) + length( max( s, 0.0 ) ) ) - 0.16;
+	return 1.0 - smoothstep( - soft, soft, away );
+}
+/** The same for a whole car: body, and cabin on top. */
+float shadow( vec2 toward, float soft ) {
+	bool cabin = vSize.z > 0.0;
+	float belt = cabin ? mix( vBody.z, vBody.w, 0.56 ) : vBody.w;
+	float k = hides( toward, vAt, vSize.xy * vec2( 0.95, 0.98 ), vBody.z, belt, soft );
+	if ( cabin ) k = max( k, hides( toward, vAt + vec2( 0.0, vSize.y * 0.08 ), vec2( vSize.x * 0.74, vSize.y * vSize.z ), belt, vBody.w, soft ) );
+	return k;
+}
+float lampFrom( float z ) {
+	float dx = max( abs( vKdLane.x ) - ${LAMP.arm.toFixed(1)}, 0.0 );
+	return kdLampPart( ${LAMP.height.toFixed(1)}, dx, vKdWorld.z - z );
+}
+
+void main() {
+	float low = vBody.z, top = vBody.w, d = box( vAt, vSize.xy * vec2( 0.95, 0.98 ), 0.3 ), out_ = max( d, 0.0 ), in_ = max( - d, 0.0 ), wide = vSize.x * 2.0;
+	// What the body hides of the sky, seen from beside it and from under it.
+	float body = d > 0.0 ? 0.5 * ( flat_( out_ + wide, low ) - flat_( out_, mix( low, top, 0.5 ) ) ) : 0.5 * ( flat_( in_, low ) + flat_( max( wide - in_, 0.1 ), low ) );
+	body *= 1.0 - smoothstep( 0.6, 1.4, out_ );
+	// And the tyres, black where they touch the road.
+	vec2 w = vec2( abs( vAt.x ) - vFeet.x, vAt.y );
+	float tyre = max( min( box( w - vec2( 0.0, vFeet.y ), vec2( 0.13, 0.1 ), 0.05 ), box( w - vec2( 0.0, vFeet.z ), vec2( 0.13, 0.1 + vFeet.w ), 0.05 ) ), 0.0 );
+	float touch = exp( - tyre * tyre * 260.0 ) * vSize.w, round_ = 0.5 * ( 1.0 - flat_( tyre, 0.26 ) ) * vSize.w;
+	float hidden = 1.0 - ( 1.0 - clamp( body, 0.0, 1.0 ) ) * ( 1.0 - round_ ) * ( 1.0 - 0.8 * touch );
+
+	float softer = 0.05 + 0.15 * out_, sky = uSky.x, all_ = sky, left = sky * ( 1.0 - hidden );
+	if ( uLamps > 0.0 ) {
+		vec3 lamp = kdLampColor;
+		float power = dot( lamp, vec3( 0.2126, 0.7152, 0.0722 ) ), pa = power * lampFrom( vLampZ.x ), pb = power * lampFrom( vLampZ.y );
+		all_ += pa + pb;
+		left += pa + pb - pa * shadow( ( vLamp.xy - vAt ) * ${(1 / LAMP.height).toFixed(5)}, softer ) - pb * shadow( ( vLamp.zw - vAt ) * ${(1 / LAMP.height).toFixed(5)}, softer );
+	}
+	if ( kdHead > 0.0 ) { // the beam of the car the camera is with: little of it gets below another car
+		float beam = 0.94 * kdHead * kdHeadAt( vKdWorld, vec3( 0.0, 1.0, 0.0 ) );
+		all_ += beam;
+		left += beam * ( 1.0 - hidden );
+	}
+	if ( uSun.w > 0.0 ) {
+		float hid = shadow( vSunWay, 0.03 + 0.09 * out_ );
+		all_ += uSun.w * ( 1.0 - hid * uSky.y );
+		left += uSun.w * ( 1.0 - hid );
+	}
+	left *= 1.0 - 0.75 * touch;
+	float keep = clamp( left / max( all_, 1e-5 ), 0.0, 1.0 );
+	// Drawn on screen values (Low) a share of light is another number than in the picture that is toned later.
+	keep = mix( keep, pow( keep, 0.4545 ), uScreen );
+	gl_FragColor = vec4( 0.0, 0.0, 0.0, ( 1.0 - keep ) * ( 1.0 - 0.3 * kdWet ) * ( 1.0 - smoothstep( fogNear, fogFar, vFar ) ) );
+}`;
+
+const LUMA = [0.2126, 0.7152, 0.0722] as const;
+const luma = (c: readonly number[]): number => c[0] * LUMA[0] + c[1] * LUMA[1] + c[2] * LUMA[2];
+
+export class GroundShadows {
+  readonly mesh: THREE.Mesh;
+  private readonly geometry = new THREE.InstancedBufferGeometry();
+  private readonly data: THREE.InstancedInterleavedBuffer;
+  private readonly uniforms = {
+    ...WORLD, uSun: { value: new THREE.Vector4() }, uSky: { value: new THREE.Vector2(1, 0) }, uLamps: { value: 0 }, uScreen: { value: 0 }, fogNear: { value: 1 }, fogFar: { value: 100 },
+  };
+  private n = 0;
+  private road: Road | null = null;
+  private originZ = 0;
+  private readonly right = new THREE.Vector3();
+  private readonly up = new THREE.Vector3();
+  private readonly ahead = new THREE.Vector3();
+
+  constructor(scene: THREE.Scene, private readonly capacity: number) {
+    this.data = new THREE.InstancedInterleavedBuffer(new Float32Array(capacity * FLOATS), FLOATS);
+    this.data.setUsage(THREE.DynamicDrawUsage);
+    const g = this.geometry;
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1]), 3));
+    g.setIndex([0, 2, 1, 0, 3, 2]);
+    (['place', 'turn', 'size', 'feet'] as const).forEach((name, i) => g.setAttribute(name, new THREE.InterleavedBufferAttribute(this.data, 4, i * 4)));
+    g.instanceCount = 0;
+    this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({
+      vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.uniforms, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }));
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+    this.mesh.visible = false;
+    this.mesh.userData.warm = true;
+    scene.add(this.mesh);
+  }
+
+  /** The light of this frame. `mapped`: how much of the sun's shadows a shadow map draws, 0..1; `hdr`: the picture is toned later. */
+  light(l: Readonly<Light>, mapped: number, hdr: boolean, fog: THREE.Fog): void {
+    const u = this.uniforms, up = Math.max(l.dirY, 0.02);
+    // (A Lambert surface sends a share of 1/pi of these to the eye, and of the lamps' all.)
+    u.uSky.value.set((luma(l.above) * l.ambient) / Math.PI, mapped);
+    const low = Math.min(1, Math.max(0, (l.dirY - 0.05) / 0.13)); // too low: longer than the sheet
+    u.uSun.value.set(l.dirX / up, l.dirZ / up, 0, (luma(l.sun) * l.sunPower * up * low) / Math.PI);
+    u.uLamps.value = l.lamps > 0.01 ? 1 : 0;
+    u.uScreen.value = hdr ? 0 : 1;
+    u.fogNear.value = fog.near;
+    u.fogFar.value = fog.far;
+  }
+
+  begin(road: Road, originZ: number): void {
+    this.n = 0;
+    this.road = road;
+    this.originZ = originZ;
+  }
+
+  /** `pos`: the middle of the car at the height of its tyres' lower edge. `onRoad`: that is the road's height for certain (scheduled traffic). */
+  add(s: Stand, pos: THREE.Vector3, rot: THREE.Quaternion, onRoad = false): void {
+    if (this.n >= this.capacity || !this.road) return;
+    const { right, up, ahead, road } = this, z = pos.z + this.originZ;
+    right.set(1, 0, 0).applyQuaternion(rot);
+    up.set(0, 1, 0).applyQuaternion(rot);
+    ahead.set(0, 0, 1).applyQuaternion(rot);
+    const climb = road.elevationSlope(z), ground = onRoad ? pos.y : road.elevation(z + road.offsetAt(pos.x, z) * road.lateralSlope(z));
+    // The way it points over the road; one that stands on its nose, the way its roof does.
+    let fx = ahead.x, fz = ahead.z, l = Math.hypot(fx, fz);
+    if (l < 0.35) { fx = -up.x; fz = -up.z; l = Math.hypot(fx, fz) || 1; }
+    fx /= l; fz /= l;
+    const hw = s.width / 2, hl = s.length / 2, ht = (s.tall - s.low) / 2, mid = (s.tall + s.low) / 2;
+    const over = (v: THREE.Vector3): number => v.y - climb * v.z;
+    // Its box as it lies now: half its height, width and length.
+    const high = Math.abs(over(right)) * hw + Math.abs(over(up)) * ht + Math.abs(over(ahead)) * hl;
+    const wide = Math.abs(right.x * fz - right.z * fx) * hw + Math.abs(up.x * fz - up.z * fx) * ht + Math.abs(ahead.x * fz - ahead.z * fx) * hl;
+    const long = Math.abs(right.x * fx + right.z * fz) * hw + Math.abs(up.x * fx + up.z * fz) * ht + Math.abs(ahead.x * fx + ahead.z * fz) * hl;
+    const x = pos.x + up.x * mid, y = pos.y + up.y * mid, zc = pos.z + up.z * mid, height = y - ground - climb * (zc - pos.z), low = Math.max(0.03, height - high);
+    if (low > GONE || height < -1) return;
+    const lift = pos.y - ground, stands = Math.min(1, Math.max(0, (over(up) - 0.93) / 0.06)) * Math.min(1, Math.max(0, 1 - (lift - 0.05) / 0.2));
+    const a = this.data.array as Float32Array, o = this.n++ * FLOATS;
+    a[o] = x; a[o + 1] = ground + climb * (zc - pos.z); a[o + 2] = zc; a[o + 3] = climb;
+    a[o + 4] = fx; a[o + 5] = fz; a[o + 6] = low; a[o + 7] = Math.max(low + 0.2, height + high);
+    a[o + 8] = wide; a[o + 9] = long; a[o + 10] = over(up) > 0.7 ? s.cabin : 0; a[o + 11] = stands;
+    a[o + 12] = s.track; a[o + 13] = s.front; a[o + 14] = s.rear; a[o + 15] = s.rearHalf;
+  }
+
+  end(): void {
+    this.geometry.instanceCount = this.n;
+    this.mesh.visible = this.n > 0;
+    if (this.n > 0) sendPart(this.data as unknown as THREE.BufferAttribute, 0, this.n * FLOATS);
+  }
+
+  /** Cars with a shadow now, and what the graphics card gets of one (for the checks). */
+  get count(): number { return this.n; }
+  of(i: number): readonly number[] { return Array.from((this.data.array as Float32Array).subarray(i * FLOATS, (i + 1) * FLOATS)); }
+}

@@ -57,7 +57,7 @@ class Rubber {
 
 /** One tyre round the origin, its outside toward +X, in metres. `level` 0..3 as for the cars; `fast`: as seen when it turns quickly. */
 export function tyre({ radius, width, rim }: TyreSize, level: number, fast = false): Raw {
-  const g = new Rubber(), half = width / 2, bead = rim * radius, high = radius - bead, steps = [64, 36, 18, 10][level];
+  const g = new Rubber(), half = width / 2, bead = rim * radius, high = radius - bead, steps = [64, 36, 18, 8][level];
   const side = level > 1 ? SIDE_FEW : SIDE, crown = (x: number) => radius - CROWN * (x / half) ** 2;
   // ---- the sidewalls: smooth, so each point has the mean direction of what is before and after it.
   // The wall toward the car is hardly seen.
@@ -70,9 +70,9 @@ export function tyre({ radius, width, rim }: TyreSize, level: number, fast = fal
   }
   const edge = [side[side.length - 1][0] * half, bead + side[side.length - 1][1] * high] as const, low = (x: number) => crown(x) - DEPTH;
   if (level > 1) {
-    // Far away: a plain tread, a little rounded.
+    // Far away: a plain tread, a little rounded, as dark as blocks and grooves are together.
     const xs = level === 2 ? [-edge[0], -0.55 * half, 0.55 * half, edge[0]] : [-edge[0], edge[0]];
-    for (let i = 0; i + 1 < xs.length; i++) g.band(steps, [xs[i], i ? crown(xs[i]) : edge[1], xs[i] < -0.8 * half ? -0.5 : 0, 1, 0.85], [xs[i + 1], i + 2 < xs.length ? crown(xs[i + 1]) : edge[1], xs[i + 1] > 0.8 * half ? 0.5 : 0, 1, 0.85], MAT.tread);
+    for (let i = 0; i + 1 < xs.length; i++) g.band(steps, [xs[i], i ? crown(xs[i]) : edge[1], xs[i] < -0.8 * half ? -0.5 : 0, 1, 0.45], [xs[i + 1], i + 2 < xs.length ? crown(xs[i + 1]) : edge[1], xs[i + 1] > 0.8 * half ? 0.5 : 0, 1, 0.45], MAT.tread);
     return g.raw();
   }
   // ---- the ground between the blocks, dark.
@@ -111,7 +111,7 @@ export function tyre({ radius, width, rim }: TyreSize, level: number, fast = fal
 
 /** The well of the rim, seen between the spokes, and its bright lip where the tyre begins. */
 export function well({ radius, width, rim }: TyreSize, level: number): Raw {
-  const g = new Rubber(), half = width / 2, r = rim * radius, steps = [64, 36, 18, 10][level];
+  const g = new Rubber(), half = width / 2, r = rim * radius, steps = [64, 36, 18, 8][level];
   g.band(steps, [0.93 * half, r * 0.955, -0.3, -1, 0.8], [-0.1 * half, r * 0.925, 0, -1, 0.45], MAT.darkRim);
   if (level > 1) return g.raw();
   g.band(steps, [-0.1 * half, r * 0.925, 0, -1, 0.45], [-0.85 * half, r * 0.95, 0, -1, 0.3], MAT.darkRim);

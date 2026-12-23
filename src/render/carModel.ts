@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { hashInts } from '../core/prng';
 import type { CarId } from '../vehicle/cars';
+import type { Stand } from './groundShadows';
 import { HERO_WHEEL, heroBody, heroLamps, heroWheel, heroWhole, heroWreck, type HeroBody, type HeroId, type HeroLamps, heroFineReady } from './heroCars';
 import { asTaxi, vehicle, type VehicleName } from './vehicles';
 
@@ -39,7 +40,18 @@ export function lookOf(model: number, id: number): number {
 }
 
 /** What lights and spray need to know about a car. */
-export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number } }
+export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /** How it stands on the road, for its shadow. */ stand: Stand; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number } }
+
+/** Wheels and cabins of the vehicles made in code (vehicles.ts). */
+const FEET: Record<VehicleName, { track: number; front: number; rear: number; rearHalf?: number; low: number; cabin: number }> = {
+  van: { track: 0.85, front: 1.62, rear: -1.5, low: 0.24, cabin: 0 }, suv: { track: 0.82, front: 1.45, rear: -1.42, low: 0.26, cabin: 0.37 }, pickup: { track: 0.81, front: 1.5, rear: -1.5, low: 0.3, cabin: 0.24 },
+  truck: { track: 1.0, front: 3.3, rear: -2.75, rearHalf: 0.55, low: 0.5, cabin: 0 }, bus: { track: 1.07, front: 3.55, rear: -3.3, low: 0.3, cabin: 0 },
+};
+const roofOf = (g: THREE.BufferGeometry): number => { if (!g.boundingBox) g.computeBoundingBox(); return g.boundingBox!.max.y; };
+/** How one of the detailed cars stands, in the size it is drawn. */
+const heroStand = (id: HeroId, body: THREE.BufferGeometry, length: number, width: number): Stand => ({
+  length, width, low: 0.17, tall: roofOf(body), cabin: id === 'hatchback' ? 0.34 : 0.3, track: (HERO_WHEEL[id].x * width) / 1.8, front: (1.36 * length) / 4.4, rear: (-1.36 * length) / 4.4, rearHalf: 0,
+});
 
 export interface TrafficCarMesh extends DrawnCar { near: THREE.BufferGeometry; far: THREE.BufferGeometry; /** For the few right beside you; not every car has it. */ close?: THREE.BufferGeometry }
 const traffic = new Map<Look, TrafficCarMesh>();
@@ -50,10 +62,10 @@ export function trafficCar(look: Look): TrafficCarMesh {
     if (hero) {
       const size = { length, width, height }, made: { near: THREE.BufferGeometry; far: THREE.BufferGeometry; close?: THREE.BufferGeometry } = { ...both((far) => heroWhole(hero, far ? 3 : 2, size)), close: heroWhole(hero, 1, size) };
       if (look === 'taxi') { made.near.computeBoundingBox(); const roof = made.near.boundingBox!.max.y; Object.assign(made, both((far) => asTaxi(far ? made.far : made.near, roof, width, far)), { close: asTaxi(made.close!, roof, width, false) }); }
-      c = { length, width, lamps: heroLamps(hero, size), ...made };
+      c = { length, width, lamps: heroLamps(hero, size), stand: heroStand(hero, made.near, length, width), ...made };
     } else {
       const { near, far } = both((f) => vehicle(own!, f));
-      c = { length, width, lamps: near.lamps, near: near.mesh, far: far.mesh };
+      c = { length, width, lamps: near.lamps, stand: { length, width, tall: roofOf(near.mesh), rearHalf: 0, ...FEET[own!] }, near: near.mesh, far: far.mesh };
     }
     traffic.set(look, c);
   }
@@ -72,7 +84,8 @@ export function playerCar(id: CarId, wanted = 1): PlayerCarMesh {
   let c = levels[level];
   if (!c) {
     const lamps = heroLamps(id);
-    c = { ...heroBody(id, level), lamps, length: PLAYER_SIZE.length, width: PLAYER_SIZE.width, thirdLight: { y: lamps.tailY, z: lamps.tailZ }, whole: heroWreck(id) };
+    const hero = heroBody(id, level);
+    c = { ...hero, lamps, stand: heroStand(id, hero.body, PLAYER_SIZE.length, PLAYER_SIZE.width), length: PLAYER_SIZE.length, width: PLAYER_SIZE.width, thirdLight: { y: lamps.tailY, z: lamps.tailZ }, whole: heroWreck(id) };
     levels[level] = c;
   }
   return c;

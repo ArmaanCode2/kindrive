@@ -26,6 +26,8 @@ export const LAMP = { spacing: 50, height: 9.8, arm: 2.1 };
 export const GROUND_SCALES = { puddles: 0.013, patches: 1 / 40, asphalt: 0.009, grassBig: 0.004, grassMid: 0.029, grassFine: 0.31, ripples: 0.37, ripplesToo: 0.23 } as const;
 const G = Object.fromEntries(Object.entries(GROUND_SCALES).map(([k, v]) => [k, v.toFixed(4)])) as Record<keyof typeof GROUND_SCALES, string>;
 /** Plants beside each other sway in different phases: radians per metre along the road, whole turns per 1000 m. */
+/** The square round the car in which the sun throws shadows: half its side, and from where to where along the light, metres. */
+export const SUN_BOX = { half: 22, near: 1, far: 200 } as const;
 export const SWAY_PER_METRE = (33 * 2 * Math.PI) / 1000;
 
 const v3 = () => ({ value: new THREE.Vector3() });
@@ -99,13 +101,16 @@ vec3 kdAround( vec3 d, float rough ) {
 	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( 1.0 - 0.72 * ( 1.0 - rough ) * exp( - band * band ) );
 }
 #endif
+/** Light of one lamp: drop metres below it, dx beside it and dz along the road from it. */
+float kdLampPart( float drop, float dx, float dz ) {
+	float a = drop * inversesqrt( drop * drop + dx * dx * 0.3 + dz * dz * 0.4 );
+	return a * a * a;
+}
 /** Street light at a place: x metres from the median, z along the road, h above it. */
 float kdLampAt( vec2 p, float h ) {
 	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 );
 	float dz = abs( mod( p.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)} ), dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 );
-	float side = drop * drop + dx * dx * 0.3;
-	float a = drop * inversesqrt( side + dz * dz * 0.4 ), b = drop * inversesqrt( side + ( ${LAMP.spacing.toFixed(1)} - dz ) * ( ${LAMP.spacing.toFixed(1)} - dz ) * 0.4 );
-	return a * a * a + b * b * b;
+	return kdLampPart( drop, dx, dz ) + kdLampPart( drop, dx, ${LAMP.spacing.toFixed(1)} - dz );
 }
 /** The lamps themselves as seen in a mirror at p looking along r, drawn long by \`rough\`. */
 float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
@@ -137,6 +142,38 @@ float kdRoadX( float z ) {
 	float t = x - float( k ), a = kdRoadAt[ k - 1 ], b = kdRoadAt[ k ], c = kdRoadAt[ k + 1 ], d = kdRoadAt[ k + 2 ];
 	return b + 0.5 * t * ( c - a + t * ( 2.0 * a - 5.0 * b + 4.0 * c - d + t * ( 3.0 * ( b - c ) + d - a ) ) );
 }
+`;
+
+/** Written out: some graphics drivers handle a loop that reads a picture badly. */
+const times = (n: number, line: (i: number) => string): string => Array.from({ length: n }, (_, i) => line(i)).join('\n\t');
+/**
+ * The sun's shadow on road and land, in place of three's own: sharp where a thing stands on the ground and softer the
+ * higher what throws it is, as shadows are. The map only answers whether something stands above a height, so that is
+ * asked for a few heights first. It fades out toward the edge of the map: no shadow appears all at once.
+ */
+const SUN_SHADOW = /* glsl */`
+#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF )
+float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, float unused, vec4 coord ) {
+	const float across = ${(1 / (2 * SUN_BOX.half)).toFixed(6)}, up = ${(1 / (SUN_BOX.far - SUN_BOX.near)).toFixed(6)};
+	vec3 c = coord.xyz / coord.w;
+	vec2 rim = min( c.xy, 1.0 - c.xy );
+	float shown = strength * smoothstep( 0.0, 0.07, min( rim.x, rim.y ) );
+	if ( shown <= 0.0 || c.z > 1.0 ) return 1.0;
+	c.z += bias - 0.02 * up;
+	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, found = 0.0, height = 0.0;
+	vec2 at;
+	float any_;
+	${times(5, (i) => `at = c.xy + vogelDiskSample( ${i}, 5, phi ) * ( 0.42 * across );
+any_ = 1.0 - textureLod( map, vec3( at, c.z ), 0.0 );
+	found += any_;
+	height += 0.2 * any_ + 0.9 * ( 1.0 - textureLod( map, vec3( at, c.z - 0.7 * up ), 0.0 ) ) + 4.0 * ( 1.0 - textureLod( map, vec3( at, c.z - 2.6 * up ), 0.0 ) );`)}
+	if ( found <= 0.0 ) return 1.0;
+	float wide = max( min( 0.02 + 0.085 * height / found, 0.42 ) * across, 1.2 / size.x ), lit = 0.0;
+	${times(12, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${i}, 12, phi ) * wide, c.z ), 0.0 );`)}
+	return mix( 1.0, lit / 12.0, shown );
+}
+#define getShadow kdSunShadow
+#endif
 `;
 
 const VERTEX_PARS = /* glsl */`
@@ -428,7 +465,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		outgoingLight = mix( outgoingLight, kdAround( kdR, kdDull ) + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, 0.6 ) );
 		outgoingLight += kdSun * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
 		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
-		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 1.7, 0.09, 0.05 ) * ( vKdSurface.z * max( kdCarLights, 0.34 ) );
+		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 2.7, 0.13, 0.07 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
 		#ifdef KD_GLASS
 		// Window glass: dark, and the more of a mirror the flatter one looks at it.
 		diffuseColor.a = clamp( opacity + kdShare * 1.25 + 0.6 * pow( kdSpec, 300.0 ) * kdDisc, 0.0, 1.0 );
@@ -574,6 +611,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
       .replace('#include <normal_fragment_begin>', `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
       .replace('#include <opaque_fragment>', `${FRAGMENT_LIGHT}\n#include <opaque_fragment>`);
+    if (kind === 'road' || kind === 'decor') shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SUN_SHADOW}`);
   };
   material.customProgramCacheKey = () => `kd-${kind}`;
   return material;

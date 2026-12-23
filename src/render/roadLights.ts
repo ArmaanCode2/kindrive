@@ -58,18 +58,19 @@ export class RoadLights {
     up.set(0, 1, 0).applyQuaternion(rot);
     ahead.set(0, 0, 1).applyQuaternion(rot);
     const l = s.lamps, half = s.length / 2;
-    const tail = 0.55 * on + 1.5 * brake;
+    // Close to the camera (the car on show, one passed closely, our own from behind) a lamp is the lamp on the model, not a ball
+    // of light: only a glow round it is left, more of it while braking.
+    const near = Math.min(1, 0.08 + (far * far) / 900), red_ = Math.min(1, 0.05 + (far * far) / 1500), tail = 0.55 * on * red_ + 1.5 * brake * Math.min(1, 0.3 + red_);
     const both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
     for (let i = 0; i < n; i++) {
       const side = both ? (i === 0 ? 1 : -1) : 0;
       if (on > 0.01) {
         p.copy(pos).addScaledVector(right, side * l.headX).addScaledVector(up, l.headY).addScaledVector(ahead, l.headZ + 0.03);
-        // Close to the camera (the car on show, one passed closely) a lamp is a lamp, not a white ball.
-        const near = Math.min(1, 0.08 + (far * far) / 900), bright = on * strength * near;
+        const bright = on * strength * near;
         glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, 5.2 * bright, 4.9 * bright, 4.2 * bright, ahead.x, ahead.z);
       }
       p.copy(pos).addScaledVector(right, side * l.tailX).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
-      glows.add(p.x, p.y, p.z, 0.46 + 0.08 * brake, 2.2 * tail * strength, 0.09 * tail * strength, 0.05 * tail * strength, -ahead.x, -ahead.z);
+      glows.add(p.x, p.y, p.z, 0.3 + 0.16 * red_ + 0.08 * brake, 2.2 * tail * strength, 0.09 * tail * strength, 0.05 * tail * strength, -ahead.x, -ahead.z);
     }
     if (s.thirdLight && brake > 0 && both) {
       p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);
