@@ -19,6 +19,7 @@ import { BARRIER_WALLS } from '../world/chunkGeometry';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { LOOKS, lookOf, playerCar, trafficCar } from './carModel';
+import { policed } from './policeGlsl';
 import { dented } from './worldShading';
 
 /** Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to simulated ones (temp/tools/wreckfit.ts): a player's car, whose wheels lock, and a traffic car that was hit.
@@ -309,9 +310,11 @@ export class GhostWreckView {
     return this.put(lookOf(model, id), pos, rot, this.dent(this.palette[((colorIndex % n) + n) % n], 0, hit ? 0.8 : 0));
   }
 
-  /** A player's car, its front pushed in: its body origin and rotation (render coordinates), body colour. False if full. */
-  addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number, car: CarId = DEFAULT_CAR): boolean {
-    return this.put(LOOKS.length + CAR_IDS.indexOf(car), pos, rot, this.dent(this.c.set(color), 1, 0));
+  /** A player's car, its front pushed in: its body origin and rotation (render coordinates), body colour; `police`: the slot of a police car, or -1. False if full. */
+  addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number, car: CarId = DEFAULT_CAR, police = -1): boolean {
+    const kind = CAR_IDS.indexOf(car), c = this.dent(this.c.set(color), 1, 0);
+    if (police >= 0) c.r = policed(c.r, kind, police, true);
+    return this.put(LOOKS.length + kind, pos, rot, c);
   }
 
   private dent(from: THREE.Color, front: number, rear: number): THREE.Color {

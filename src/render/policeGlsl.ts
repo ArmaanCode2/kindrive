@@ -1,0 +1,103 @@
+// Police cars in the shaders (worldShading.ts): their paint, the lamps on them, and the light those throw on everything around.
+// - The paint of a car (two tones, lettering, stripes) is one picture for all three cars (policePaint.ts), laid on from the side
+//   each place of the body faces. That a car wears it travels with its colour, as its dents do: no other mesh, no other shader,
+//   and a runner turns into police between two pictures without anything being made.
+// - A picture of distances to the edges, not of the edges: sharp up close, soft and still from far away, on every quality level.
+// - The nearest light bars are lights worked out per pixel, like the headlights. With none about it is one question to a number.
+
+/** The picture, metres: one column for each car, in it both sides, the top, front and rear; under the first the numbers 1 to 8. */
+export const LIVERY = { perMetre: 100, column: 4.76, height: 7.2, /** From here on along the car, and from here across it. */ z0: 2.35, x0: 1.05, long: 4.7, wide: 2.1, tall: 1.45, left: 0, right: 1.5, top: 3, ends: 5.16, rear: 2.16, digits: 6.68, digit: 0.52, /** The picture holds distances up to this far from an edge. */ ramp: 0.02 } as const;
+/** Physics has a car's middle this far above the road; wrecks are drawn from there (ghostWreck.ts). */
+const LOW = 0.57;
+/** Light bars worked out per pixel: the nearest. */
+export const BEACONS = 4;
+/** Codes in `axle.x` of what is mounted on a police car (policeKit.ts): 1 to 6 a lamp, by its group; then plain in the car's own colour; the number of the car. */
+export const KIT = { own: 7, number: 8 } as const;
+
+const f = (x: number, digits = 4): string => x.toFixed(digits);
+const times = (line: (i: number) => string): string => Array.from({ length: BEACONS }, (_, i) => line(i)).join('\n\t');
+
+/**
+ * What says that a car is a police car, on top of its red (after dented()): which car's paint (0 to 2, CAR_IDS), whose number,
+ * and whether it is drawn from physics' middle instead of from the road.
+ */
+export const policed = (red: number, car: number, slot: number, fromMiddle = false): number => red + 128 * (1 + car + (fromMiddle ? 3 : 0) + 6 * slot);
+/** Three lamps, 0..1 each, on top of a green or blue. Eight steps of brightness. */
+export function lamps(colour: number, a: number, b: number, c: number): number {
+  const s = (x: number): number => Math.round(Math.min(1, Math.max(0, x)) * 7);
+  return colour + 2 * (s(a) + 8 * s(b) + 64 * s(c));
+}
+
+/** Vertex: after the colour is worked out. xyz and w: place on the car and 1 + its column; or in the picture and 5; or light and -1; 0: nothing of it. */
+export const POLICE_VERTEX = /* glsl */`
+	#ifdef KD_STILL
+	vKdPolice = vec4( 0.0 );
+	#ifdef USE_INSTANCING_COLOR
+	float kdBadge = floor( instanceColor.r / 128.0 ) - 1.0;
+	if ( kdBadge > - 0.5 ) {
+		if ( axle.x > 7.5 ) vKdPolice = vec4( axle.y + ${f(LIVERY.digit)} * floor( kdBadge / 6.0 ), axle.z, 0.0, 5.0 );
+		else if ( axle.x > 0.5 && axle.x < 6.5 ) {
+			float kdBits = floor( ( axle.x < 3.5 ? instanceColor.g : instanceColor.b ) * 0.5 ), kdWhich = mod( axle.x - 1.0, 3.0 );
+			vKdPolice = vec4( vColor.rgb * ( 26.0 / 7.0 * mod( floor( kdBits / ( kdWhich < 0.5 ? 1.0 : kdWhich < 1.5 ? 8.0 : 64.0 ) ), 8.0 ) ), - 1.0 );
+		} else if ( axle.x < 0.5 && surface.w > 0.5 ) vKdPolice = vec4( position.x, position.y + ${f(LOW)} * mod( floor( kdBadge / 3.0 ), 2.0 ), position.z, 1.0 + mod( kdBadge, 3.0 ) );
+	}
+	#endif
+	#endif
+`;
+
+/** Fragment, before the light: the colour. (The ways the picture runs on are worked out for every pixel: inside the question they would not hold at its edge.) */
+export const POLICE_COLOR = /* glsl */`
+	#ifdef KD_STILL
+	float kdFoil = 0.0;
+	vec3 kdPoliceX = dFdx( vKdPolice.xyz ), kdPoliceY = dFdy( vKdPolice.xyz );
+	if ( vKdPolice.w > 0.5 ) {
+		vec3 kdOn = vKdPolice.xyz, kdFaces = abs( cross( kdPoliceX, kdPoliceY ) );
+		vec2 kdSpot = kdOn.xy, kdStepX = kdPoliceX.xy, kdStepY = kdPoliceY.xy;
+		if ( vKdPolice.w < 4.5 ) {
+			if ( kdFaces.y > 0.9 * max( kdFaces.x, kdFaces.z ) ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.x + ${f(LIVERY.x0 + LIVERY.top)} ); kdStepX = kdPoliceX.zx; kdStepY = kdPoliceY.zx; }
+			else if ( kdFaces.x > 0.8 * kdFaces.z ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.y + ( kdOn.x > 0.0 ? ${f(LIVERY.left)} : ${f(LIVERY.right)} ) ); kdStepX = kdPoliceX.zy; kdStepY = kdPoliceY.zy; }
+			else kdSpot = vec2( kdOn.x + ( kdOn.z > 0.0 ? ${f(LIVERY.x0)} : ${f(LIVERY.x0 + LIVERY.rear)} ), kdOn.y + ${f(LIVERY.ends)} );
+			kdSpot.x += ${f(LIVERY.column)} * floor( vKdPolice.w - 0.5 );
+		}
+		const vec2 kdWhole = vec2( ${f(1 / (LIVERY.column * 3), 7)}, ${f(1 / LIVERY.height, 7)} );
+		float kdSoft = clamp( ${f(0.35 / LIVERY.ramp, 2)} * ( length( kdStepX ) + length( kdStepY ) ), 0.04, 0.5 );
+		vec2 kdInk = smoothstep( 0.5 - kdSoft, 0.5 + kdSoft, textureGrad( kdLivery, kdSpot * kdWhole, kdStepX * kdWhole, kdStepY * kdWhole ).rg );
+		diffuseColor.rgb = mix( mix( vec3( 0.0075, 0.0095, 0.016 ), vec3( 0.74, 0.76, 0.78 ), kdInk.r ) * ( 1.0 - 0.7 * vKdFinish.z ), diffuseColor.rgb, kdInk.g );
+		kdFoil = max( kdInk.r * 0.6, kdInk.g );
+	}
+	#endif
+`;
+
+/** The light bars near by: kdBeaconLight on a place, kdBeaconAir in rain and fog. */
+export const BEACON_LIGHT = /* glsl */`
+uniform float kdBeacons;
+uniform vec4 kdBeaconAt[ ${BEACONS} ];
+uniform vec3 kdBeaconLit[ ${BEACONS} ];
+vec3 kdBeaconPart( vec4 at, vec3 lit, vec3 p, vec3 n ) {
+	vec3 v = at.xyz - p;
+	float d = dot( v, v ), out_ = max( 1.0 - d * at.w, 0.0 );
+	return lit * ( ( 0.2 + 0.8 * max( dot( n, v ) * inversesqrt( d + 0.01 ), 0.0 ) ) * out_ * out_ / ( 1.0 + 0.035 * d ) );
+}
+vec3 kdBeaconLight( vec3 p, vec3 n ) {
+	vec3 sum = vec3( 0.0 );
+	${times((i) => `if ( kdBeacons > ${f(i + 0.5, 1)} ) sum += kdBeaconPart( kdBeaconAt[ ${i} ], kdBeaconLit[ ${i} ], p, n );`)}
+	return sum;
+}
+/** Seen in something smooth: from p along r, drawn out up and down by \`tall\` (a small number: long). */
+vec3 kdBeaconMirror( vec3 p, vec3 r, float narrow, float tall ) {
+	vec3 sum = vec3( 0.0 ), v;
+	vec2 way = normalize( r.xz + vec2( 1e-5 ) );
+	float far, side, up;
+	${times((i) => `if ( kdBeacons > ${f(i + 0.5, 1)} ) {
+		v = kdBeaconAt[ ${i} ].xyz - p; far = length( v ); v /= far; side = way.x * v.z - way.y * v.x; up = r.y - v.y;
+		if ( dot( way, v.xz ) > 0.0 ) sum += kdBeaconLit[ ${i} ] * ( exp( - side * side * narrow * min( far, 40.0 ) - up * up * tall ) * max( 1.0 - far * far * kdBeaconAt[ ${i} ].w, 0.0 ) );
+	}`)}
+	return sum;
+}
+vec3 kdBeaconAir( vec3 r, float t ) {
+	vec3 sum = vec3( 0.0 ), q;
+	float m, h;
+	${times((i) => `if ( kdBeacons > ${f(i + 0.5, 1)} ) { q = kdBeaconAt[ ${i} ].xyz - cameraPosition; m = dot( q, r ); h = sqrt( max( dot( q, q ) - m * m, 0.0 ) + 0.5 ); sum += kdBeaconLit[ ${i} ] * ( ( atan( ( t - m ) / h ) + atan( m / h ) ) / h ); }`)}
+	return sum;
+}
+`;

@@ -50,6 +50,7 @@ import { GpuTimer } from '../render/gpuTimer';
 import { RearMirror } from '../render/mirror';
 import { Picture, canDrawHdr } from '../render/picture';
 import { slotColor } from '../render/playerColors';
+import { PoliceCars } from '../render/police';
 import { PlayerCarView } from '../render/playerCarView';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
@@ -196,6 +197,11 @@ export class Game {
   /** Lamps, head and tail lights, and their light on the road (P7). */
   readonly glows: Glows;
   private readonly roadLights: RoadLights;
+  /** Police (render/police.ts): bit i of `policeMask` says that the car of slot i is a police car, of `policeLights` that its lights and siren are on. `calmLights`: they do not flash. */
+  readonly police: PoliceCars;
+  policeMask = 0;
+  policeLights = 0;
+  calmLights = false;
   /** Skid marks, tyre smoke, spray (P7). */
   readonly effects: RoadEffects;
   readonly rain: Rain;
@@ -472,6 +478,8 @@ export class Game {
     this.cabins = new CabinRenderer(this.ctx.scene);
     this.glows = new Glows(this.ctx.scene, LIGHTS_LAYER);
     this.roadLights = new RoadLights(this.glows);
+    this.police = new PoliceCars(this.ctx.scene, this.carMaterial, this.fadedMaterial, 1 << MIRRORED_LAYER);
+    this.police.setShadows(shadows);
     this.effects = new RoadEffects(this.ctx.scene, this.sim.road);
     this.rain = new Rain(this.ctx.scene);
     this.reflection = new Reflection();
@@ -794,6 +802,7 @@ export class Game {
     for (const v of this.remoteViews) v?.setShadows(shadows);
     this.trafficView.setShadows(shadows);
     this.ghosts.setShadows(shadows);
+    this.police.setShadows(shadows);
     if (this.roadTexture.anisotropy !== this.tier.anisotropy) {
       this.roadTexture.anisotropy = this.tier.anisotropy;
       this.roadTexture.needsUpdate = true; // a texture re-upload: only when filtering actually changed
@@ -1306,6 +1315,7 @@ export class Game {
     }
     if (drafting) sim.car.draft = this.slip.end(worldSeconds); else { this.shove = 0; this.slip.reset(); sim.car.draft = 0; }
     if (sim.car.draft > 0.7 && !this.slipTold) { this.slipTold = true; this.hud.tell('Slipstream', 'Less wind behind another car: catch up, then pull out'); }
+    this.drawPolice(session, viewing, cockpitView, frameSeconds);
     this.drawWeather(worldSeconds);
     this.glows.end(Math.max(c.fog, c.rain * 0.4), this.ctx.scene.fog as THREE.Fog, this.picture.rows, this.rig.camera.fov);
     this.ghosts.end();
@@ -1460,6 +1470,27 @@ export class Game {
     this.hood.instanceColor!.needsUpdate = true;
     this.cockpit.setCar(car);
     this.cockpit.setShirt(slotColor(slot));
+  }
+
+  /** Make what police cars need now (some tens of milliseconds), for a room that will need it: else the first one brings it. */
+  preparePolice(): void { this.police.prepare(this.renderer); }
+
+  /** Whoever is police looks and sounds like it: after every car has its place in this picture, before the lights are handed over. */
+  private drawPolice(session: MultiplayerSession | null, viewing: boolean, cockpitView: boolean, dt: number): void {
+    const p = this.police, low = this.tier.name === 'low', calm = this.calmLights || (this.fewFlashes?.matches ?? false);
+    if (!p.begin(this.policeMask, this.policeLights, calm, this.frameNow / 1000, dt, this.light.carLights, low ? 2 : 4, this.renderer)) return;
+    const me = session && session.you >= 0 ? session.you : 0, seat = !cockpitView ? -1 : viewing ? this.watchedNow : me, eye = this.rig.camera.position;
+    if (!viewing && (this.carView.seen || cockpitView)) p.car(me, this.carView, cockpitView, this.glows, eye);
+    for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+      const v = this.remoteViews[slot];
+      if (this.wreckDrawn[slot]) {
+        const d = this.drawnPoses[slot];
+        p.wreck(slot, session!.carOf(slot), this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), false, this.glows, eye);
+      } else if (v && v.root.visible) p.car(slot, v, slot === seat, this.glows, eye);
+    }
+    if (seat >= 0) p.hood(this.hood, seat, viewing ? session!.carOf(seat) : this.sim.car.spec.id);
+    p.hear(this.sound.frame);
+    p.end(seat);
   }
 
   /** The run's time on screen, and a clock for wind, rain and ripples that stands still in a pause. */
@@ -1778,7 +1809,7 @@ export class Game {
         this.rPos.set(w.px, w.py, w.pz - originZ);
         this.rRot.set(w.qx, w.qy, w.qz, w.qw).normalize();
         const wreckCar = session!.carOf(slot);
-        this.ghosts.addPlayer(this.rPos, this.rRot, slotColor(slot), wreckCar);
+        this.ghosts.addPlayer(this.rPos, this.rRot, slotColor(slot), wreckCar, (this.policeMask >> slot & 1) === 1 ? slot : -1);
         this.decals.add(this.rPos, this.rRot, SHATTERED, wreckCar, wrecks.secondsSince(slot, timelineMs), this.wreckHit[slot]);
         drawn.px = w.px; drawn.py = w.py; drawn.pz = w.pz;
         drawn.qx = this.rRot.x; drawn.qy = this.rRot.y; drawn.qz = this.rRot.z; drawn.qw = this.rRot.w;
