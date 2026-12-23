@@ -74,6 +74,14 @@ describe('a race through the session', () => {
     me.reportFinish(99_000); expect(told('finish')).toBe(2);
   });
 
+  it('through the gate and then a crash, with the connection away for both: the finish is told first and counts', () => {
+    racing(); h.advance(90_000); at(gateZ(5) + 1); link.deaf = true;
+    me.reportFinish(snapshot.runTime * 1000 + 90_000); frame(100); at(gateZ(5) + 30);
+    const s = { px: 0, py: 0, pz: gateZ(5) + 30, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 20, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: -15 };
+    me.reportCrash(snapshot.runTime * 1000, s); link.deaf = false; frame(1200);
+    expect(h.player(0)).toMatchObject({ status: 'out' }); expect(h.player(0)?.finish).toBeGreaterThan(80_000);
+  });
+
   it('a touch puts us out in a strict race only', () => {
     racing(true); h.advance(5000); me.reportTouch();
     expect(told('touch')).toBe(1); expect(h.player(0)?.status).toBe('out');

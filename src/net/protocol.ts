@@ -204,8 +204,7 @@ export interface RoomSnapshot {
   thrift?: boolean;
 }
 
-/** How a driver's run ended. */
-/** `finished`: through the gate. `late`: still on the road when the race ended. `touched`: touched the traffic in a strict race. */
+/** How a driver's run ended. `finished`: through the gate. `late`: still on the road when the race ended. `touched`: touched the traffic in a strict race. */
 export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched';
 
 export interface RunResult {

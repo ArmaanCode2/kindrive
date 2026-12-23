@@ -428,7 +428,7 @@ export class FakeHub {
         results.push({
           id, nickname: this.player(id)?.nickname ?? '?',
           distance: d.raceMs !== undefined ? km * 1000 : !Number.isFinite(z) ? 0
-            : km > 0 ? Math.min(km * 1000 - 1, raceShare(z, id, km) * km * 1000) : Math.max(0, z - (RUN_START_Z + spawnSlot(id).zOffset)),
+            : km > 0 ? Math.min(km * 1000 - 10, raceShare(z, id, km) * km * 1000) : Math.max(0, z - (RUN_START_Z + spawnSlot(id).zOffset)),
           timeMs: Number.isFinite(d.outAt) ? d.outAt - run.t0 : this.time - run.t0, outcome: d.outcome,
           ...(d.raceMs === undefined ? {} : { raceMs: d.raceMs }),
         });

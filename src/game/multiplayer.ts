@@ -778,6 +778,8 @@ export class MultiplayerSession {
       this.pendingCrash = null; // the room has us out (or the run is over): nothing left to tell
       return;
     }
+    // Through the gate and then crashed, with the connection away in between: the room takes no finish from a car that is out.
+    if (this.pendingFinish?.runId === c.runId) { this.finishSentAt = Number.NEGATIVE_INFINITY; this.syncFinish(this.localNow()); }
     conn.sendControl({ t: 'crash', runMs: c.runMs, state: c.state, ...motion(c.after) });
     this.crashSentAt = this.localNow();
   }

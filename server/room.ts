@@ -162,7 +162,7 @@ export const CRASH_MAX_OFFSET_M = 30;
 /** Race: at the gate is a car whose newest frame is no further from it than this, m (between two frames it goes a few). */
 export const GATE_SLACK_M = 8;
 /** Race: a `finish` may say it was up to this long ago (the way here, a message sent again). Earlier than that is not believed. */
-export const FINISH_LATE_MS = 3000;
+export const FINISH_LATE_MS = 10_000;
 /**
  * A reported speed (the car just before the impact) more than this (m/s) outside the range of the
  * car's frame speeds over the last CRASH_SPEED_FRAMES frames is replaced by the newest frame's
@@ -1931,7 +1931,7 @@ export class Room<S> {
       const startCm = (RUN_START_Z + spawnSlot(slot).zOffset) * 100;
       distance = Math.min(MAX_RESULT_DISTANCE, (timeMs / 1000) * MAX_RESULT_SPEED, Math.max(0, zCm - startCm) / 100);
       const km = run.race.km;
-      if (km > 0) distance = Math.min(km * 1000 - 1, raceShare(startZ(slot) + distance, slot, km) * km * 1000);
+      if (km > 0) distance = Math.min(km * 1000 - 10, raceShare(startZ(slot) + distance, slot, km) * km * 1000);
     }
     return { id: slot, nickname: p.nickname, distance, timeMs, outcome };
   }
