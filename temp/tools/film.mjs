@@ -5,7 +5,7 @@ const local = process.env.LOCALAPPDATA, what = process.argv[2] ?? 'start', name 
 const b = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11'] });
 try {
   const p = await (await b.newContext({ viewport: { width: 960, height: 540 } })).newPage(); p.on('pageerror', (e) => console.log(e.message)); p.on('console', (e) => { if (e.type() === 'error' && !/502/.test(e.text())) console.log(e.text().slice(0, 600)); });
-  await p.goto(`http://127.0.0.1:5173/?tier=${process.env.TIER ?? 'mid'}&sky=${process.env.SKY ?? 'clear-evening'}${process.env.SEED ? `&seed=${process.env.SEED}` : ''}`); await p.waitForFunction(() => window.__game?.mode === 'menu', null, { timeout: 40000 }); await p.waitForTimeout(1500);
+  await p.goto(`${process.env.BASE ?? 'http://127.0.0.1:5173'}/?tier=${process.env.TIER ?? 'mid'}&sky=${process.env.SKY ?? 'clear-evening'}${process.env.SEED ? `&seed=${process.env.SEED}` : ''}`); await p.waitForFunction(() => window.__game?.mode === 'menu', null, { timeout: 40000 }); await p.waitForTimeout(1500);
   if (process.env.CAR || process.env.VIEW) await p.evaluate(([car, view]) => __store.update({ ...(car ? { driving: { car } } : {}), ...(view ? { camera: { defaultView: view } } : {}) }), [process.env.CAR, process.env.VIEW]);
   const n = Number(process.env.N ?? 16), every = Number(process.env.EVERY ?? 90);
   // Every picture is taken inside the page at its exact time: the canvas is copied right after a frame.
@@ -19,7 +19,7 @@ try {
   else if (what === 'show') { shots = await film(n, Number(process.env.EVERY ?? 1200)); }
   else {
     await p.evaluate(() => [...document.querySelectorAll('button')].find((x) => /Solo drive/.test(x.textContent)).click()); await p.waitForTimeout(1500); await p.keyboard.down('w'); await p.waitForTimeout(Number(process.env.T ?? 7000));
-    if (process.env.EVAL) await p.evaluate(process.env.EVAL); shots = await film(n, Number(process.env.EVERY ?? 400), "__game.rig.setMode('trackside')");
+    if (process.env.EVAL) await p.evaluate(process.env.EVAL); shots = await film(n, Number(process.env.EVERY ?? 400), what === 'drive' ? process.env.BEFORE : "__game.rig.setMode('trackside')");
   }
   const sheet = await p.context().newPage(); await sheet.setViewportSize({ width: 1940, height: 200 });
   await sheet.setContent(`<body style="margin:2px;background:#111;color:#eee;font:12px sans-serif;display:grid;grid-template-columns:repeat(4,480px);gap:3px">${shots.map(([t, d]) => `<div><img src="${d}" style="display:block"><span>${t} ms</span></div>`).join('')}</body>`); await sheet.screenshot({ path: `${out}/film-${name}.jpg`, type: 'jpeg', quality: 86, fullPage: true }); console.log(`${out}/film-${name}.jpg`, shots.length);
