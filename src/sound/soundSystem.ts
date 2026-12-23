@@ -189,6 +189,7 @@ export class SoundSystem {
   private ctx: AudioContext | null = null;
   private mixer: Mixer | null = null;
   private worker: Worker | null = null;
+  private broken = false;
   private readonly sounds = new Map<SoundName, AudioBuffer>();
   private readonly engines = new Map<CarId, EngineSounds>();
   private readonly asked = new Set<CarId>();
@@ -217,6 +218,7 @@ export class SoundSystem {
 
   /** Start, or start again after the browser stopped us. Must run inside a key press or a click. */
   unlock(): void {
+    if (this.broken) return;
     try {
       if (!this.ctx) {
         const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -232,7 +234,9 @@ export class SoundSystem {
       }
       if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume().catch(() => {});
     } catch {
-      this.ctx = null; this.mixer = null; // no sound in this browser
+      this.broken = true; // no sound in this browser: not tried again with every key
+      void this.ctx?.close?.().catch(() => {});
+      this.ctx = null; this.mixer = null;
     }
   }
 

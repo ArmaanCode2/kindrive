@@ -1,8 +1,19 @@
 # Phase 8: sound, and safe to share with everybody
 
-Prepared 2026-12-23. Nothing of it is built. It replaces the P8 part of `temp/kindrive-plan.md` where the two differ.
+Prepared and built 2026-12-23, not live yet. It replaces the P8 part of `temp/kindrive-plan.md` where the two differ.
 
-## What is there already
+## What was built, and where it differs from this plan
+| Plan | Built | Why |
+|---|---|---|
+| Listen first, then into the game | Both at once: the sounds are in the game, and `/sounds.html` plays each of them alone | The owner asked for the whole phase in one go. Every sound is a few lines in `src/sound/synth.ts` and easy to change |
+| Each engine in two ways to compare | Only loops made once at the start, blended and pitched | A worklet costs more and is known to crackle; the loops are worked out 25 to 75 times faster than they play |
+| Recordings where code sounds poor | None | Nobody has heard them yet |
+| Past 50 % of the day no relayed friends in new runs | Relayed friends send half as many messages (`thrift`), nobody is left out | Costs the same, and is kinder |
+| A Durable Object class of its own for the gate | One more object of the class that exists | A new class needs a migration, and those can stand in the way of a quick way back |
+| The real numbers before 8B | Still open: only the owner and friends can get them | The limits work without them |
+| Asked again by itself, at most 3 times | The menu asks again when it is opened, at most once a minute | Simpler, and costs less |
+
+## What was there before
 | Part of the old P8 list | State |
 |---|---|
 | Loading screen, graphics check on the first visit | Done in P7 and after |
@@ -19,8 +30,8 @@ Prepared 2026-12-23. Nothing of it is built. It replaces the P8 part of `temp/ki
 
    | For each player and hour of driving | Billed requests | Player-hours in a day (100,000) | One full room of 8 |
    |---|---|---|---|
-   | All connected directly, as it is now | about 920 | about 110 | about 13 hours |
-   | Through the room, as it is now (20 positions and 10 head turns a second) | up to 5,400 | about 18 | about 2.3 hours |
+   | All connected directly, before 8B | about 920 | about 110 | about 13 hours |
+   | Through the room, before 8B (20 positions and 10 head turns a second) | up to 5,400 | about 18 | about 2.3 hours |
    | All direct, after 8B | about 200 | about 500 | about 60 hours |
    | Through the room, after 8B | about 1,800 | about 55 | about 7 hours |
 

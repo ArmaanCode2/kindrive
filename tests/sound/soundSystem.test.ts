@@ -58,6 +58,13 @@ describe('SoundSystem', () => {
     expect(heard).toBeGreaterThan(3); expect(heard).toBeLessThan(10); // two bands with and without gas, road and wind
   });
 
+  it('a browser that cannot do it stays silent, is not asked again, and the game goes on', () => {
+    let tries = 0; vi.stubGlobal('window', { addEventListener: (n: string, f: () => void) => { listeners.set(n, f); }, AudioContext: function () { tries++; throw new Error('no'); } });
+    const s = new SoundSystem(() => worker as unknown as Worker);
+    for (let i = 0; i < 3; i++) expect(() => listeners.get('keydown')!()).not.toThrow();
+    drive(s); expect(() => { s.update(1 / 60); s.horn(0); }).not.toThrow(); expect(tries).toBe(1);
+  });
+
   it('plays nothing in a hidden tab', () => {
     const s = start(); (document as unknown as { hidden: boolean }).hidden = true; listeners.get('visibilitychange')!();
     const before = ctx.sources.length; s.horn(0); expect(ctx.sources.length).toBe(before);

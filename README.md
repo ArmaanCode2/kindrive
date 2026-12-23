@@ -18,7 +18,7 @@ The game is being built in phases. Each phase ends with something you can play.
 | 6 | Realistic driving physics, three cars, driving aids, and better ragdolls | Done |
 | 7 | Graphics and weather: day and night, rain, storms, fog, wet roads, real car models, a landscape | Done |
 | 7C | A big step in looks and feel: detailed cars and cabin, a road with bends, five landscapes, traffic that changes lanes, livelier driving, crashes worth watching | Done |
-| 8 | Sound, launch, and opening the game to strangers | Planned |
+| 8 | Sound for everything, rooms that cost far less of the free plan, and limits so that the link can be shared | Built, being tried out |
 
 ## Run it on your computer
 
