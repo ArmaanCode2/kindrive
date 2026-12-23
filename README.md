@@ -64,6 +64,8 @@ There are three cameras: cockpit, close chase and wide chase.
 
 Pass another car with less than a metre between you, at 60 km/h or more and faster than it, and you get points: more the closer and the faster. The next close pass within six seconds counts double, the one after it three times, up to five times. A hard hit ends the row.
 
+Stay close behind another car, best a truck or a friend, and you are in its slipstream: the speed turns light blue, there is less drag, and you gain on it. Pull out and pass before it fades. The grooves beside the lanes tell you by sound (and through a gamepad that vibrates) that you leave your lane, and tyres start to sing before they slide.
+
 Your furthest solo drive and your most points are kept in your browser, shown in the menu and after a crash. In a room everyone sees their own points; the results are ranked by distance.
 
 ## Cars and driving aids
