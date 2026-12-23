@@ -316,6 +316,12 @@ export const SECTIONS: readonly SectionSpec[] = [
         patch: (v) => ({ display: { units: v as GameSettings['display']['units'] } }),
       },
       {
+        kind: 'toggle', id: 'calm-lights', label: 'Calm police lights',
+        hint: 'The lamps of police cars shine without flashing. Always so when your system asks for less motion.',
+        get: (s) => s.display.calmLights,
+        patch: (on) => ({ display: { calmLights: on } }),
+      },
+      {
         kind: 'toggle', id: 'show-hud', label: 'Show HUD',
         hint: 'The speed and distance panel in the corner.',
         get: (s) => s.display.showHud,

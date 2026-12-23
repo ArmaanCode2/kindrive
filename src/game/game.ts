@@ -1008,6 +1008,7 @@ export class Game {
     this.rig.movement = s.camera.movement;
     this.mouseSensitivity = s.camera.mouseSensitivity;
     this.invertLook = s.controls.invertLook;
+    this.calmLights = s.display.calmLights;
     if (s.camera.defaultView !== this.defaultView) {
       this.defaultView = s.camera.defaultView;
       if (!this.benchmark) this.rig.setMode(this.defaultView);
@@ -1282,6 +1283,8 @@ export class Game {
     }
     this.ownBrake = si.brake > 0.05 || si.handbrake || (paused && !viewing) ? 1 : 0;
     this.watchedNow = viewing && session ? session.watchedCar : -1;
+    this.policeMask = session ? session.policeMask : 0;
+    this.policeLights = session ? this.policeMask & session.sight.lit : 0;
     this.rig.watch(viewing && session !== null && session.viewMode === 'spectate');
     this.rig.trackside.follow(this.watchedNow);
     this.rig.trackside.wreck = this.watchedNow >= 0 && this.crash.wrecks.hasPlayer(this.watchedNow);

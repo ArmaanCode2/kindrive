@@ -4,20 +4,26 @@
 import type { RemoteCar } from './multiplayer';
 import type { PlayerInfo } from '../net/protocol';
 import { hasCar } from '../ui/lobbyState';
-import { behind, CATCH_MS, CatchClocks, catchesFrom, isPolice, type ChaseState } from './chase';
+import { behind, CATCH_MS, CatchClocks, catchesFrom, FRESH_MS, isPolice, type ChaseState } from './chase';
 import type { SimSnapshot } from './snapshot';
 
 /** From this much on the clock, the places of the two cars are wanted sooner. */
 const NEAR_MS = 6000;
+/** Police switch on lamps and siren this near to a runner, and off again this far away, m. */
+const LIT_M = 350;
+const UNLIT_M = 450;
 /** What the page shows at most before the room's word. */
 const MOST_MS = CATCH_MS - 1;
 
 export class ChaseSight {
   private readonly clocks = new CatchClocks();
+  /** Police cars with lamps and siren on: a bit per slot. */
+  lit = 0;
 
   /** At time `t` of this page: `own` is our own car in the simulation (-1: we only watch), everybody else is where they are drawn. */
   look(chase: Readonly<ChaseState>, players: readonly PlayerInfo[], remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>, t: number): void {
     if (!(t >= 0)) return;
+    this.light(chase, players, remotes, own, sim, t);
     for (let i = 0; i < players.length; i++) {
       const r = players[i];
       if (!this.chased(r, remotes, own) || isPolice(chase, r.id, t)) continue;
@@ -51,7 +57,22 @@ export class ChaseSight {
     return false;
   }
 
-  clear(): void { this.clocks.clear(); }
+  clear(): void { this.clocks.clear(); this.lit = 0; }
+
+  /** Lamps and siren are for those who are after somebody: all day long they would only be noise. */
+  private light(chase: Readonly<ChaseState>, players: readonly PlayerInfo[], remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>, t: number): void {
+    let lit = 0;
+    for (const p of players) {
+      if (!(t >= catchesFrom(chase, p.id) - FRESH_MS) || !this.chased(p, remotes, own)) continue;
+      const within = ((this.lit >> p.id) & 1) === 1 ? UNLIT_M : LIT_M;
+      for (const r of players) if (!isPolice(chase, r.id, t) && this.chased(r, remotes, own) && Math.abs(this.z(r.id, remotes, own, sim) - this.z(p.id, remotes, own, sim)) < within) { lit |= 1 << p.id; break; }
+    }
+    this.lit = lit;
+  }
+
+  private z(id: number, remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>): number {
+    return id === own ? sim.carCurr.z + sim.originZ : remotes[id].pose.pz;
+  }
 
   private chased(p: Readonly<PlayerInfo>, remotes: readonly RemoteCar[], own: number): boolean {
     return hasCar(p) && p.finish === undefined && (p.id === own || remotes[p.id].visible);
