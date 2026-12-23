@@ -262,4 +262,6 @@ The cars are made from these models, changed for the game: size, proportions, ma
 | [Car Seat Complete V1](https://sketchfab.com/3d-models/a1c78603995e4aa7b858bbceb4e0f3a1) | MBanzhoff | CC BY 4.0 |
 | [Steering Wheel Highpoly](https://sketchfab.com/3d-models/ea72d397b4f840dca46c14adb5399a3f) | bhaskar.baachi | CC BY 4.0 |
 
+The letters of the menus and of the road signs are [National Park](https://github.com/benhoepner/National-Park) by The National Park Project Authors, under the [SIL Open Font License 1.1](src/fonts/OFL.txt), with only the letters the game needs.
+
 Everything else in the picture, from the sky and the trees to the people, vans, trucks and buses, is made by the game's own code.

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
-  CameraRig, SHAKE_DECAY_S, SHAKE_MAX, shakeAmplitude, shakeEnvelope, shakeOffset, type ShakeOffset,
+  CameraRig, SHOW, SHAKE_DECAY_S, SHAKE_MAX, shakeAmplitude, shakeEnvelope, shakeOffset, type ShakeOffset,
 } from '../../src/render/cameras';
 import { CRASH_SHOTS } from '../../src/render/crashCamera';
 
@@ -212,5 +212,42 @@ describe('ragdoll camera', () => {
     for (let i = 0; i < 200; i++) rig.update(pos, rot, vel, 0, DT);
     expect(rig.camera.position.distanceTo(pos)).toBeLessThan(8);
     expect(rig.camera.position.y).toBeGreaterThan(pos.y);
+  });
+});
+
+describe('the car on show (menu and lobby)', () => {
+  const pos = new THREE.Vector3(-7, 0.57, 20), rot = new THREE.Quaternion(), still = new THREE.Vector3();
+
+  it('stands ahead of the car, whole and beside the panel in a wide window, in the middle of a narrow one', () => {
+    for (const aspect of [16 / 9, 0.6]) {
+      const rig = new CameraRig(aspect, 500);
+      rig.show(true);
+      for (let i = 0; i < 60 * SHOW.period; i++) {
+        rig.update(pos, rot, still, 0, DT);
+        rig.camera.updateMatrixWorld();
+        expect(rig.camera.position.z).toBeGreaterThan(pos.z + 3);
+        for (const x of [-0.95, 0.95]) for (const y of [-0.5, 0.9]) for (const z of [-2.2, 2.2]) {
+          const p = new THREE.Vector3(pos.x + x, pos.y + y, pos.z + z).project(rig.camera);
+          expect(Math.abs(p.x), `${aspect} ${x} ${y} ${z}`).toBeLessThan(1);
+          expect(Math.abs(p.y)).toBeLessThan(1);
+          if (aspect > 1) expect(p.x).toBeGreaterThan(-0.45); // the panel ends there
+        }
+      }
+      const middle = pos.clone().project(rig.camera).x;
+      if (aspect > 1) expect(middle).toBeCloseTo(SHOW.side, 1);
+      else expect(middle).toBeCloseTo(0, 6);
+    }
+  });
+
+  it('gives the view of the driver back, and the camera key does nothing meanwhile', () => {
+    const rig = new CameraRig(16 / 9, 500);
+    rig.setMode('wide');
+    rig.show(true);
+    rig.next();
+    rig.update(pos, rot, still, 0, DT);
+    rig.show(false);
+    rig.update(pos, rot, still, 0, DT);
+    expect(rig.mode).toBe('wide');
+    expect(rig.camera.position.z).toBeLessThan(pos.z);
   });
 });

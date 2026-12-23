@@ -3,7 +3,7 @@
 // two-step button, never a blocking browser dialog: the run keeps going). Opening it does not pause the
 // run. A small opaque panel, rendered from LobbyView only; player text via textContent.
 import { DRIVER_GRACE_MS } from '../net/protocol';
-import { blurInside, button, el, ignoreHeldKeys } from './dom';
+import { blurInside, button, el, ignoreHeldKeys, signHead } from './dom';
 import { isRunScreen, type LobbyView } from './lobbyState';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
 
@@ -43,8 +43,8 @@ export class RolePanel {
     this.panel.hidden = true;
     this.panel.setAttribute('role', 'dialog');
     this.panel.setAttribute('aria-label', 'Run menu');
-    const title = (this.titleEl = el('h2', 'lobby-title', 'Run menu'));
-    this.detailEl = el('p', 'lobby-detail');
+    const title = (this.titleEl = el('h2', 'sign-title', 'Run menu'));
+    this.detailEl = el('p', 'sign-line');
     this.pickerEl = el('div', 'role-picker');
 
     this.leaveRow = el('div', 'run-menu-leave');
@@ -77,7 +77,7 @@ export class RolePanel {
     const leaveRoom = button('Leave room', 'btn', () => this.actions.leaveRoom());
     leaveRoom.dataset.act = 'leave';
     footer.append(this.backBtn, leaveRoom);
-    this.panel.append(title, this.detailEl, this.pickerEl, this.leaveRow, this.confirmRow, this.deniedEl, footer);
+    this.panel.append(signHead(title, this.detailEl), this.pickerEl, this.leaveRow, this.confirmRow, this.deniedEl, footer);
     ignoreHeldKeys(this.panel); // it opens by itself after a crash, maybe with the handbrake (Space) still held
     root.append(this.panel);
   }
@@ -156,6 +156,8 @@ export class RolePanel {
       : status === 'out' ? `You're out until the next run (you left your car, or it was away for more than ${DRIVER_GRACE_MS / 1000} s). Ride along or watch meanwhile.`
       : status === 'waiting' ? 'A run is under way. Ride along or watch until the next one.'
       : 'Watch any driver ([ and ] or click a name), ride along, or take your own car next run.';
+    // Who is out has no road to go back to.
+    this.backBtn.textContent = c.canLeaveCar ? 'Back to the road (Esc)' : status === 'riding' ? 'Keep riding (Esc)' : 'Keep watching (Esc)';
     this.pickerEl.hidden = c.canLeaveCar;
     if (c.canLeaveCar) this.pickerEl.replaceChildren();
     else renderRolePicker(this.pickerEl, c, this.actions, true);

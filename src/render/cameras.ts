@@ -48,6 +48,12 @@ export const DRIVER_EYE = new THREE.Vector3(0.37, 0.47, -0.12);
 export const COCKPIT_RAISE = 0.05;
 const COCKPIT_DOWN = 0.045;
 
+/**
+ * The car on show, behind the menu and in the lobby: seen from its front left, from the lane beside it, swaying slowly.
+ * It stands in the right part of a wide picture (`side`: how far from the middle, 1 = the edge): the panel is on the left.
+ */
+export const SHOW = { angle: 0.6, sway: 0.2, period: 26, distance: 6.7, height: 0.62, fov: 34, side: 0.33, wide: 1.25 } as const;
+
 /** Shake lasts this long (envelope (1 - t / SHAKE_DECAY_S)^2), seconds. */
 export const SHAKE_DECAY_S = 0.4;
 /** Largest shake amplitude, metres (rotation: SHAKE_ROT_PER_M radians per metre of amplitude). */
@@ -133,6 +139,9 @@ export class CameraRig {
   private readonly headSway = new THREE.Vector3();
   private readonly prevVel = new THREE.Vector3();
   private readonly accel = new THREE.Vector3();
+  /** The car is on show (menu, lobby) instead of driven: see SHOW. */
+  private onShow = false;
+  private showTime = 0;
   // Shake.
   private shakeAmp = 0;
   private shakeAge = 0;
@@ -168,8 +177,18 @@ export class CameraRig {
     this.crash.shiftZ(dz);
   }
 
+  get showing(): boolean { return this.onShow; }
+
+  /** Show the car (menu, lobby), or go back to the player's own view of it. */
+  show(on: boolean): void {
+    if (on === this.onShow) return;
+    this.onShow = on;
+    this.showTime = 0;
+    this.initialised = false;
+  }
+
   next(): void {
-    if (this.ragdoll) return;
+    if (this.ragdoll || this.onShow) return;
     this.setMode(CAMERA_ORDER[(CAMERA_ORDER.indexOf(this.mode) + 1) % CAMERA_ORDER.length]);
   }
 
@@ -261,10 +280,29 @@ export class CameraRig {
     if (this.ragdoll) {
       if (!this.hasRagdollTarget) this.crash.setTarget(pos.x, pos.y, pos.z);
       this.crash.update(this.camera, this.lookYaw, this.lookPitch, dt, this.fovOffset);
+    } else if (this.onShow) {
+      this.updateShow(pos, rot, dt);
     } else {
       this.updateCar(pos, rot, vel, speed, dt);
     }
     this.applyShake(dt);
+  }
+
+  private updateShow(pos: THREE.Vector3, rot: THREE.Quaternion, dt: number): void {
+    const cam = this.camera;
+    this.showTime += dt;
+    this.tmpF.set(0, 0, 1).applyQuaternion(rot).setY(0).normalize();
+    const angle = SHOW.angle + (this.steady ? 0 : SHOW.sway * Math.sin((this.showTime * 2 * Math.PI) / SHOW.period));
+    // A narrow window (the panel over the picture): further away, in the middle.
+    const wide = cam.aspect >= SHOW.wide, far = SHOW.distance * (wide ? 1 : 1.35 / Math.max(0.5, cam.aspect));
+    const ahead = Math.cos(angle) * far, left = Math.sin(angle) * far; // left of the car is +X when it points along +Z
+    cam.position.set(pos.x + this.tmpF.x * ahead + this.tmpF.z * left, pos.y + SHOW.height, pos.z + this.tmpF.z * ahead - this.tmpF.x * left);
+    cam.fov = SHOW.fov;
+    this.tmpTarget.copy(pos);
+    this.tmpTarget.y += wide ? 0.02 : -0.5;
+    cam.lookAt(this.tmpTarget);
+    if (wide) cam.rotateY(Math.atan(SHOW.side * Math.tan((SHOW.fov * Math.PI) / 360) * cam.aspect));
+    cam.updateProjectionMatrix();
   }
 
   private updateCar(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, speed: number, dt: number): void {

@@ -25,7 +25,7 @@
 // scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
 import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
-import { conditionsAt, newConditions, type SkyChoice } from '../world/conditions';
+import { conditionsAt, newConditions, RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
@@ -113,6 +113,14 @@ const DRAWN_POSE_MS = 500;
 /** Faded other-player cars: stale connection or ghost. */
 /** Our car has to stand this long before a change that can freeze the picture for a moment. */
 const STANDING_MS = 1500;
+/** Lines that only list the keys: they go after a while. */
+const KEY_HINTS = new Set<string>([...HINTS, ...MULTI_HINTS, RIDE_HINT, WATCH_HINT]);
+/** The lane of the camera that shows the car, and this much to either side, stays empty, metres. */
+const SHOW_CLEAR = 3.1;
+/** Friends' cars stand this far apart in the lobby, metres. */
+const PARKED_APART = 6.6;
+/** The menu shows a clear sunset unless the player picked something. */
+const menuSky = (sky: Readonly<SkyChoice>): SkyChoice => ({ weather: sky.weather === 'random' ? 'clear' : sky.weather, time: sky.time === 'random' ? 'evening' : sky.time });
 const ENERGY_HINT = 'The browser is limiting the frame rate (Energy Saver or battery saver). Plug in or turn it off for smoother play.';
 /** Traffic drawn behind the camera: enough for the live mirror on Mid/High, minimal otherwise. */
 const BEHIND_WITH_MIRROR = 200;
@@ -306,6 +314,12 @@ export class Game {
   private readonly canvasSize = new THREE.Vector2();
   /** The camera looks back along the road: road and traffic reach that way (see updateLookBack). */
   private lookingBack = false;
+  /** The weather and time of day the player chose for solo runs. */
+  private wantedSky: Readonly<SkyChoice> = RANDOM_SKY;
+  /** Where the camera that shows the car stands, metres from the middle of the road: no traffic there. */
+  private showLane = 0;
+  /** R between two runs of a room: true if it did something (the app: ready for the next one). */
+  onLobbyRestartKey: () => boolean = () => false;
   /** Best tier the governor stepped down from since the player or the benchmark chose one (null: none). */
   private droppedFrom: TierName | null = null;
   private tierRaises = 0;
@@ -459,6 +473,7 @@ export class Game {
     this.finishBenchmark(true); // the player is driving now: no dense traffic, camera switches or late restart
     this.leaveSession();
     this.modeName = 'solo';
+    this.sim.chooseSky(this.wantedSky);
     this.rig.setMode(this.defaultView);
     this.restartRun();
   }
@@ -472,8 +487,10 @@ export class Game {
 
   /** The scene behind the start menu (and a lobby reached from solo). */
   private idleScene(): void {
+    if (this.modeName === 'menu' && !this.benchmark) this.sim.chooseSky(menuSky(this.wantedSky));
     this.restartRun();
     this.parkIdleCar();
+    this.sim.chooseSky(this.wantedSky); // for the run that comes
   }
 
   private parkIdleCar(): void {
@@ -783,7 +800,9 @@ export class Game {
     }
     const d = s.driving, car = this.sim.car;
     this.sim.chooseCar(d.car);
-    this.sim.chooseSky(this.debugSky ?? s.sky, this.modeName === 'menu');
+    this.wantedSky = this.debugSky ?? s.sky;
+    if (this.modeName === 'menu') this.sim.chooseSky(menuSky(this.wantedSky), true);
+    else this.sim.chooseSky(this.wantedSky);
     car.assists.abs = d.abs;
     car.assists.traction = d.traction;
     car.assists.stability = d.stability;
@@ -878,7 +897,7 @@ export class Game {
     if (!benchmarking) {
       if (inp.restart) {
         if (this.modeName === 'solo') this.restartRun();
-        else if (session) session.toggleRestart();
+        else if (session && !this.onLobbyRestartKey()) session.toggleRestart();
       }
       if (inp.cameraNext) this.rig.next();
       if (inp.togglePerf) this.perf.toggle();
@@ -1026,7 +1045,10 @@ export class Game {
     this.ownBrake = si.brake > 0.05 || si.handbrake || (paused && !viewing) ? 1 : 0;
     this.watchedNow = viewing && session ? session.watchedCar : -1;
     const worldZ = this.focusWorldZ;
-    const cockpitView = (this.rig.mode === 'cockpit' && !this.ragdollCamOn) || this.stillInCar();
+    // The menu and the lobby show the car itself, not the view from it.
+    this.rig.show(!benchmarking && !this.ragdollCamOn && (this.modeName === 'menu' || (session !== null && this.inLobby(session))));
+    if (this.rig.showing && session && session.you >= 0) this.carView.setBodyColor(slotColor(session.you));
+    const cockpitView = (this.rig.mode === 'cockpit' && !this.ragdollCamOn && !this.rig.showing) || this.stillInCar();
     const watched = session ? session.watchedCar : -1;
     // The cockpit is the car the camera sits in: ours (our glass, no arms once we were thrown out), or the
     // watched one (shattered and empty if it is a wreck, intact otherwise).
@@ -1071,6 +1093,7 @@ export class Game {
     this.rig.steady = this.fewFlashes?.matches ?? false;
     this.rig.update(this.seenPos, this.seenRot, this.vel, this.focusSpeed, worldSeconds);
     this.updateLookBack();
+    if (this.rig.showing) this.showLane = this.sim.road.offsetAt(this.rig.camera.position.x, this.rig.camera.position.z + this.originZ);
     this.aimRush(worldSeconds);
     this.lookAtSky(session, viewing, tRender);
     this.lightScene(cockpitView, worldSeconds);
@@ -1121,8 +1144,10 @@ export class Game {
     this.gpuTimer.end();
     this.frameCalls = this.renderer.info.render.calls;
     this.frameTris = this.renderer.info.render.triangles;
-    this.hud.update(now, this.focusSpeed, this.rig.mode, distanceKm);
-    this.hud.setAside(this.ragdollCamOn);
+    // Not behind the menu, and in the car its own display shows the speed.
+    this.hud.setShown(!this.rig.showing);
+    this.hud.update(now, this.focusSpeed, distanceKm);
+    this.hud.setAside(this.ragdollCamOn || cockpitView);
     this.hud.engine(viewing ? 0 : sim.snapshot.gear, sim.snapshot.rpm / sim.snapshot.redline);
 
     const cpuMs = performance.now() - cpuStart;
@@ -1367,6 +1392,29 @@ export class Game {
     if (Math.abs(worldZ - this.originZ) > REBASE_DISTANCE) this.shiftViewOrigin(worldZ);
   }
 
+  /** In the room, between runs: nothing on the road but our car on the shoulder and the friends who came. */
+  private inLobby(session: MultiplayerSession): boolean {
+    return !session.driving && !session.viewing && !session.inEpilogue && !session.localCrashView;
+  }
+
+  /** Where the car of player `slot` stands while everybody is in the lobby: in a line behind ours, in the order of the list. False: no car (away, or riding along). */
+  private parkedPose(session: MultiplayerSession, slot: number, pos: THREE.Vector3, rot: THREE.Quaternion): boolean {
+    const players = session.state.room?.players;
+    if (!players) return false;
+    let place = 0;
+    for (const p of players) {
+      if (p.id === session.you || !p.connected || p.role !== 'driver') continue;
+      place++;
+      if (p.id !== slot) continue;
+      const road = this.sim.road, z = START_Z - place * PARKED_APART;
+      road.levelAt(z, -(ROAD.outerEdge - ROAD.outerShoulder / 2), this.tPt);
+      pos.set(this.tPt.x, this.tPt.y + BODY_ORIGIN_HEIGHT, this.tPt.z - this.originZ);
+      rot.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan(road.lateralSlope(z)));
+      return true;
+    }
+    return false;
+  }
+
   /**
    * Other players' cars from the session's remote poses (world z -> render z), or their ghost wrecks once
    * they crashed on our timeline (our own too, once we watch instead of driving it). No physics bodies.
@@ -1397,7 +1445,8 @@ export class Game {
         this.drawnAt[slot] = now;
         continue;
       }
-      if (!r || !r.visible || slot === hiddenSlot) {
+      const parked = this.rig.showing && session !== null && slot !== me && this.parkedPose(session, slot, this.rPos, this.rRot);
+      if (!parked && (!r || !r.visible || slot === hiddenSlot || this.rig.showing)) {
         if (view) view.setVisible(false);
         continue;
       }
@@ -1409,6 +1458,15 @@ export class Game {
         this.ctx.scene.add(view.root);
       }
       view.setCar(session!.carOf(slot));
+      if (parked) {
+        view.setDistance(this.rPos.distanceTo(this.rig.camera.position));
+        view.updateRemote(this.rPos, this.rRot, 0, 0, this.burstVel.set(0, 0, 0), dt, 0);
+        view.setFaded(false);
+        this.decals.add(view.bodyPos, view.bodyRot, INTACT, view.carId);
+        this.remoteBrake[slot] = 0;
+        view.setVisible(true);
+        continue;
+      }
       {
         const p = r!.pose;
         this.rPos.set(p.px, p.py, p.pz - originZ);
@@ -1751,7 +1809,7 @@ export class Game {
   private setHint(text: string): void {
     if (text === this.hintText) return;
     this.hintText = text;
-    this.hud.hint(text);
+    this.hud.hint(text, !KEY_HINTS.has(text));
   }
 
   private cycleTierOverride(): void {
@@ -1819,6 +1877,7 @@ export class Game {
     for (let i = 0; i < n && drawn < this.tier.maxTraffic; i++) {
       const car = this.trafficCars[i];
       if (removed && snap.removedIds.has(car.id)) continue;
+      if (this.rig.showing && Math.abs(car.offset - this.showLane) < SHOW_CLEAR) continue; // the camera stands in this lane
       if (wrecks.isClaimed(car.id)) continue; // a claimed car: drawn as a wreck below
       road.pointAt(car.z, car.offset, this.tPt);
       this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);

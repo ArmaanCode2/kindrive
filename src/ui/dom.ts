@@ -14,6 +14,13 @@ export function button(text: string, className: string, onClick: () => void): HT
   return b;
 }
 
+/** The head of a panel: a road sign with its title and a line below. */
+export function signHead(title: HTMLElement, line: HTMLElement): HTMLDivElement {
+  const sign = el('div', 'sign');
+  sign.append(title, line);
+  return sign;
+}
+
 /** Drop focus from a panel that is going away, so Enter can't press its buttons mid-drive. */
 export function blurInside(panel: HTMLElement): void {
   const active = document.activeElement;

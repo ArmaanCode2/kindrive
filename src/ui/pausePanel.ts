@@ -1,5 +1,5 @@
 // Solo pause panel (Esc): the world stands still behind it. Resume, restart, or back to the start menu.
-import { blurInside, button, el, ignoreHeldKeys } from './dom';
+import { blurInside, button, el, ignoreHeldKeys, signHead } from './dom';
 
 const DRIVING_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyR', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
@@ -26,7 +26,7 @@ export class PausePanel {
     menu.dataset.act = 'pause-menu';
     const row = el('div', 'lobby-actions');
     row.append(this.resumeBtn, restart, menu);
-    this.panel.append(el('h2', 'lobby-title', 'Paused'), el('p', 'lobby-detail', 'Traffic and the clock are stopped.'), row);
+    this.panel.append(signHead(el('h2', 'sign-title', 'Paused'), el('p', 'sign-line', 'Traffic and the clock are stopped.')), row);
     // Like the settings gear: a driving key takes the focus out of the panel, so it goes to the game. R restarts,
     // and W held while still paused drives as soon as the pause ends.
     this.panel.addEventListener('keydown', (e) => {

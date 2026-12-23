@@ -358,5 +358,6 @@ export const CREDITS: readonly (string | { text: string; href: string })[] = [
   { text: 'Car Concept', href: 'https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/CarConcept' }, ' by Eric Chadwick, \u00a9 2024 Darmstadt Graphics Group, after Unity Fan, ',
   { text: 'Car Seat', href: 'https://sketchfab.com/3d-models/a1c78603995e4aa7b858bbceb4e0f3a1' }, ' by MBanzhoff and ',
   { text: 'Steering Wheel', href: 'https://sketchfab.com/3d-models/ea72d397b4f840dca46c14adb5399a3f' }, ' by bhaskar.baachi, all ',
-  { text: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/' }, ' and changed for this game.',
+  { text: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/' }, ' and changed for this game. Letters: ',
+  { text: 'National Park', href: 'https://github.com/benhoepner/National-Park' }, ', ', { text: 'SIL Open Font License', href: 'https://openfontlicense.org' }, '.',
 ];

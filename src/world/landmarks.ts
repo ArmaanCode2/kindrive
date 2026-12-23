@@ -115,24 +115,28 @@ function gantryGeometry(): THREE.BufferGeometry {
   ]);
 }
 
+/** The letters of the panels (style.css), too. */
+const LETTERS = "'National Park', system-ui, sans-serif";
 /** Six signs on one picture, two across: green, white frame, place and distance on the left, the exit on a small plate. */
 function signPicture(): THREE.CanvasTexture {
   const c = document.createElement('canvas'), W = 512, H = 170;
   c.width = W * 2; c.height = H * 3;
-  const g = c.getContext('2d')!;
-  SIGNS.forEach((s, i) => {
+  const g = c.getContext('2d')!, paint = () => SIGNS.forEach((s, i) => {
     const x = (i % 2) * W, y = Math.floor(i / 2) * H;
     g.fillStyle = '#0e5a3a'; g.fillRect(x, y, W, H);
     g.strokeStyle = '#eef2ee'; g.lineWidth = 5; g.strokeRect(x + 7, y + 7, W - 14, H - 14);
     g.fillStyle = '#eef2ee'; g.textBaseline = 'middle';
-    g.font = '600 58px system-ui, sans-serif'; g.fillText(s.place, x + 28, y + 58, W - 56);
-    g.font = '500 46px system-ui, sans-serif'; g.fillText(s.far, x + 28, y + 122);
+    g.font = `700 58px ${LETTERS}`; g.fillText(s.place, x + 28, y + 58, W - 56);
+    g.font = `400 46px ${LETTERS}`; g.fillText(s.far, x + 28, y + 122);
     g.fillStyle = '#d9b23a'; g.fillRect(x + W - 178, y + 96, 150, 50);
-    g.fillStyle = '#16241c'; g.font = '700 34px system-ui, sans-serif'; g.fillText(s.exit, x + W - 162, y + 122, 124);
+    g.fillStyle = '#16241c'; g.font = `700 34px ${LETTERS}`; g.fillText(s.exit, x + W - 162, y + 122, 124);
   });
+  paint();
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 4;
+  // Painted again in the right letters once they have come.
+  void Promise.all([document.fonts?.load(`700 58px ${LETTERS}`), document.fonts?.load(`400 46px ${LETTERS}`)]).then(() => { paint(); t.needsUpdate = true; }, () => { /* the system's letters do */ });
   return t;
 }
 

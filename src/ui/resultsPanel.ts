@@ -5,7 +5,7 @@
 import type { RunResult } from '../net/protocol';
 import type { SpeedUnits } from '../game/settings';
 import { slotCss } from '../render/playerColors';
-import { blurInside, button, el, ignoreHeldKeys } from './dom';
+import { blurInside, button, el, ignoreHeldKeys, signHead } from './dom';
 import { resultRows } from './results';
 
 export interface ResultsActions {
@@ -37,8 +37,8 @@ export class ResultsPanel {
     this.panel.hidden = true;
     this.panel.setAttribute('role', 'dialog');
     this.panel.setAttribute('aria-label', 'Run results');
-    this.titleEl = el('h2', 'lobby-title');
-    this.detailEl = el('p', 'lobby-detail');
+    this.titleEl = el('h2', 'sign-title');
+    this.detailEl = el('p', 'sign-line');
     this.listEl = el('ol', 'results-list');
 
     this.roomRow = el('div', 'lobby-actions');
@@ -48,15 +48,14 @@ export class ResultsPanel {
     lobby.dataset.act = 'results-close';
     this.roomRow.append(this.readyBtn, lobby);
 
-    this.soloRow = el('div', 'results-solo');
-    const hint = el('p', 'results-hint', 'Press R to restart');
-    const restart = button('Restart', 'btn primary', () => actions.restart());
+    this.soloRow = el('div', 'lobby-actions');
+    const restart = button('Drive again (R)', 'btn primary', () => actions.restart());
     restart.dataset.act = 'results-restart';
     const menu = button('Main menu', 'btn', () => actions.mainMenu());
     menu.dataset.act = 'results-menu';
-    this.soloRow.append(hint, menu, restart);
+    this.soloRow.append(restart, menu);
 
-    this.panel.append(this.titleEl, this.detailEl, this.listEl, this.roomRow, this.soloRow);
+    this.panel.append(signHead(this.titleEl, this.detailEl), this.listEl, this.roomRow, this.soloRow);
     ignoreHeldKeys(this.panel); // it opens by itself with Ready focused, maybe with the handbrake (Space) still held
     root.append(this.panel);
   }
@@ -81,7 +80,7 @@ export class ResultsPanel {
     this.titleEl.textContent = 'Run results';
     this.detailEl.textContent = results.length === 1 ? 'One car on the road this run.' : `${results.length} cars on the road this run.`;
     this.fill(results, you, units);
-    this.readyBtn.textContent = ready ? 'Ready (waiting for the others)' : 'Ready for the next run';
+    this.readyBtn.textContent = ready ? 'Ready (waiting for the others)' : 'Ready for the next run (R)';
     this.roomRow.hidden = false;
     this.soloRow.hidden = true;
     this.panel.hidden = false;

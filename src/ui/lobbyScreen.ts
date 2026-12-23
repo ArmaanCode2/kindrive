@@ -7,7 +7,7 @@ import type { SkyPicker } from './skyPicker';
 import type { LinkInfo } from '../net/contracts';
 import { MAX_PLAYERS, START_DELAY_MS } from '../net/protocol';
 import { slotCss } from '../render/playerColors';
-import { blurInside, button, el, isolateKeys } from './dom';
+import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { isRunScreen, playerTag, readyText, roleText, type LobbyView } from './lobbyState';
 import { linkLight } from './linkLight';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
@@ -61,8 +61,8 @@ export class LobbyScreen {
     private readonly cars: HTMLElement, private readonly sky: SkyPicker) {
     this.panel = el('div', 'panel lobby');
     this.panel.hidden = true;
-    this.titleEl = el('h2', 'lobby-title');
-    this.detailEl = el('p', 'lobby-detail');
+    this.titleEl = el('h2', 'sign-title');
+    this.detailEl = el('p', 'sign-line');
     this.bannerEl = el('div', 'lobby-banner', 'Connection lost. Reconnecting…');
     this.bannerEl.setAttribute('role', 'status');
 
@@ -106,7 +106,7 @@ export class LobbyScreen {
     actionsRow.append(this.readyBtn, this.retryBtn, this.reloadBtn, this.menuBtn, this.leaveBtn);
 
     this.panel.append(
-      this.titleEl, this.detailEl, this.bannerEl, this.shareRow, this.countEl, this.rosterEl,
+      signHead(this.titleEl, this.detailEl), this.bannerEl, this.shareRow, this.countEl, this.rosterEl,
       cars, sky.root, this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
     );
     root.append(this.panel);

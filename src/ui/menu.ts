@@ -18,12 +18,16 @@ export class StartMenu {
   private readonly codeInput: HTMLInputElement;
   private readonly statusEl: HTMLParagraphElement;
   private readonly buttons: HTMLButtonElement[] = [];
+  private readonly taglineEl: HTMLParagraphElement;
+  /** Weather and time of day: for solo runs; in a room the leader picks them. */
+  private readonly sky: HTMLElement;
 
   constructor(root: HTMLElement, private readonly actions: MenuActions, nickname: string, cars: HTMLElement, sky: HTMLElement) {
     this.panel = el('div', 'panel menu');
     this.panel.hidden = true;
-    const title = el('h1', 'menu-title', 'KinDrive');
-    const tagline = el('p', 'menu-tagline', 'An endless highway. Bring friends, each in their own car.');
+    const sign = el('div', 'sign');
+    this.taglineEl = el('p', 'sign-line');
+    sign.append(el('h1', 'sign-title big', 'KinDrive'), this.taglineEl);
 
     const nickLabel = el('label', 'field');
     this.nicknameInput = el('input', 'input');
@@ -67,7 +71,8 @@ export class StartMenu {
     this.statusEl.setAttribute('role', 'status');
     this.statusEl.hidden = true;
 
-    this.panel.append(title, tagline, nickLabel, cars, sky, this.homeRow, this.joinRow, this.statusEl);
+    this.sky = sky;
+    this.panel.append(sign, nickLabel, cars, sky, this.homeRow, this.joinRow, this.statusEl);
     root.append(this.panel);
 
     for (const input of [this.nicknameInput, this.codeInput]) {
@@ -86,6 +91,8 @@ export class StartMenu {
     this.panel.hidden = false;
     this.homeRow.hidden = false;
     this.joinRow.hidden = true;
+    this.sky.hidden = false;
+    this.taglineEl.textContent = 'An endless highway. Bring friends, each in their own car.';
     this.setBusy(false);
     this.setStatus(null);
   }
@@ -95,6 +102,8 @@ export class StartMenu {
     this.panel.hidden = false;
     this.homeRow.hidden = true;
     this.joinRow.hidden = false;
+    this.sky.hidden = true;
+    this.taglineEl.textContent = code ? `Your friends are waiting in room ${code}.` : 'Drive with your friends: ask them for the code of their room.';
     this.setBusy(false);
     if (code) this.codeInput.value = code;
     this.setStatus(null);

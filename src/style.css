@@ -1,11 +1,49 @@
+/* The look comes from the road: green signs with a white line as the heads of the panels, dark asphalt below, and the
+   amber of the exit plates for what to press. National Park is drawn after the carved signs of American parks (src/fonts/OFL.txt). */
+@font-face {
+  font-family: 'National Park';
+  src: url('./fonts/NationalPark-Regular.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'National Park';
+  src: url('./fonts/NationalPark-Bold.woff2') format('woff2');
+  font-weight: 700;
+  font-display: swap;
+}
+
+:root {
+  --font: 'National Park', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --night: #0b0e0f;
+  --asphalt: #14181a;
+  --well: #0c0f10;
+  --line: #2f3739;
+  --line-soft: #252c2e;
+  --btn: #1f2628;
+  --btn-hover: #2a3335;
+  --btn-line: #3b4648;
+  --text: #eef2ee;
+  --soft: #c9d2cd;
+  --muted: #a3b0ab;
+  --sign: #0e5a3a;
+  --amber: #f2b233;
+  --amber-hi: #f6c14f;
+  --amber-ink: #17130a;
+  --note-bg: #3a2a10;
+  --note: #f6d48a;
+  --shadow: #050708;
+}
+
 html,
 body {
   margin: 0;
   height: 100%;
   overflow: hidden;
-  background: #0d1014;
-  color: #e8ecf1;
-  font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  background: var(--night);
+  color: var(--text);
+  font: 15px/1.45 var(--font);
 }
 
 #app,
@@ -20,36 +58,48 @@ body {
 /* HUD and overlays stay opaque and small: translucent full-screen layers cost GPU time on Intel iGPUs. */
 #hud {
   position: fixed;
-  right: 16px;
-  bottom: 16px;
+  right: 20px;
+  bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
   pointer-events: none;
 }
 
 .hud-panel {
-  background: #101419;
-  border: 1px solid #2a323d;
-  border-radius: 8px;
-  padding: 8px 14px;
-  text-align: right;
-  min-width: 110px;
+  box-sizing: border-box;
+  width: 236px;
+  padding: 8px 16px 12px;
+  background: var(--asphalt);
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 
 .hud-speed span {
-  font-size: 34px;
+  font-size: 54px;
   font-weight: 700;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
+}
+
+/* Distance on the left, speed on the right. */
+.hud-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
 }
 
 .hud-speed small {
   margin-left: 4px;
-  color: #93a1b3;
+  color: var(--muted);
 }
 
 .hud-engine {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 2px 0 4px;
+  gap: 10px;
+  margin-top: 4px;
 }
 
 .hud-engine[hidden] {
@@ -57,22 +107,27 @@ body {
 }
 
 .hud-engine b {
-  min-width: 12px;
-  font-size: 15px;
+  min-width: 26px;
+  font-size: 16px;
+  line-height: 22px;
+  text-align: center;
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-radius: 5px;
 }
 
 .hud-engine > i {
   flex: 1;
-  height: 5px;
-  border-radius: 3px;
-  background: #2a323d;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--line);
   overflow: hidden;
 }
 
 .hud-engine i i {
   display: block;
   height: 100%;
-  background: #7fd6ff;
+  background: var(--text);
   transform-origin: left;
 }
 
@@ -81,26 +136,26 @@ body {
 }
 
 .hud-info {
-  color: #93a1b3;
-  font-size: 12px;
+  color: var(--soft);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
 }
 
 .hud-hint {
-  margin-top: 8px;
-  font-size: 12px;
-  color: #c4ccd6;
-  background: #101419;
-  border: 1px solid #2a323d;
-  border-radius: 6px;
-  padding: 4px 8px;
-  max-width: 420px;
+  max-width: 460px;
+  padding: 6px 12px;
+  font-size: 14px;
+  color: var(--soft);
+  background: var(--asphalt);
+  border: 1px solid var(--line);
+  border-radius: 8px;
 }
 
 .perf {
   margin: 0;
   padding: 8px 10px;
-  background: #0b0e12;
-  border: 1px solid #2a323d;
+  background: var(--well);
+  border: 1px solid var(--line);
   border-radius: 6px;
   font: 12px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace;
   color: #cfd8e3;
@@ -109,8 +164,8 @@ body {
 .notice {
   max-width: 460px;
   padding: 14px 16px;
-  background: #101419;
-  border: 1px solid #2a323d;
+  background: var(--asphalt);
+  border: 1px solid var(--line);
   border-radius: 8px;
   pointer-events: auto;
 }
@@ -134,37 +189,68 @@ body {
 
 #ui {
   position: fixed;
-  left: 50%;
+  left: clamp(16px, 4.5vw, 84px);
   top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(380px, calc(100vw - 32px));
+  transform: translateY(-50%);
+  width: min(400px, calc(100vw - 32px));
 }
 
-/* After a crash: low, so the picture of it stays in view. */
-#ui:has(> .panel.low:not([hidden])) {
-  top: auto;
-  bottom: 24px;
-  transform: translateX(-50%);
+/* In a narrow window the panel cannot stand beside the car: in the middle, and low after a crash, so the picture of it stays in view. */
+@media (max-width: 820px) {
+  #ui {
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+
+  #ui:has(> .panel.low:not([hidden])) {
+    top: auto;
+    bottom: 24px;
+    transform: translateX(-50%);
+  }
 }
 
 .panel {
-  background: #101419;
-  border: 1px solid #2a323d;
-  border-radius: 10px;
-  padding: 20px 20px 18px;
-  box-shadow: 0 8px 24px #05070a;
+  box-sizing: border-box;
+  max-height: calc(100vh - 16px);
+  padding: 12px 20px 18px;
+  overflow-y: auto;
+  scrollbar-color: var(--btn-line) var(--asphalt);
+  background: var(--asphalt);
+  border-radius: 18px;
+  box-shadow: 0 10px 30px var(--shadow);
 }
 
-.menu-title {
+
+
+/* A road sign: green, with the white line all round a little in from the edge. */
+.sign {
+  margin: 0 -8px 16px;
+  padding: 16px 18px 15px;
+  color: var(--text);
+  background: var(--sign);
+  border-radius: 12px;
+  box-shadow: inset 0 0 0 4px var(--sign), inset 0 0 0 6px var(--text);
+}
+
+.sign-title {
   margin: 0;
   font-size: 26px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
+  font-weight: 700;
+  line-height: 1.15;
 }
 
-.menu-tagline {
-  margin: 4px 0 16px;
-  color: #93a1b3;
+.sign-title.big {
+  font-size: 46px;
+  line-height: 1;
+}
+
+.sign-line {
+  margin: 5px 0 0;
+  line-height: 1.35;
+}
+
+.sign-title.big + .sign-line {
+  margin-top: 8px;
 }
 
 .field {
@@ -174,24 +260,25 @@ body {
 
 .field-label {
   display: block;
-  margin-bottom: 4px;
-  font-size: 12px;
-  color: #93a1b3;
+  margin-bottom: 5px;
+  font-size: 14px;
+  color: var(--soft);
 }
 
 .input {
   box-sizing: border-box;
   width: 100%;
-  padding: 9px 10px;
+  min-height: 42px;
+  padding: 9px 12px;
   font: inherit;
-  color: #e8ecf1;
-  background: #0b0e12;
-  border: 1px solid #2a323d;
-  border-radius: 6px;
+  color: var(--text);
+  background: var(--well);
+  border: 1px solid var(--btn-line);
+  border-radius: 8px;
 }
 
 .input:focus {
-  outline: 2px solid #f2b233;
+  outline: 2px solid var(--amber);
   outline-offset: 1px;
 }
 
@@ -216,22 +303,27 @@ body {
 }
 
 .btn {
+  min-height: 42px;
   padding: 9px 14px;
-  font: 600 14px/1.2 inherit;
-  font-family: inherit;
-  color: #e8ecf1;
-  background: #1a2029;
-  border: 1px solid #333d4a;
-  border-radius: 6px;
+  font: 700 16px/1.2 var(--font);
+  color: var(--text);
+  background: var(--btn);
+  border: 1px solid var(--btn-line);
+  border-radius: 8px;
   cursor: pointer;
+  transition: scale 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .btn:hover:not(:disabled) {
-  background: #222a35;
+  background: var(--btn-hover);
+}
+
+.btn:active:not(:disabled) {
+  scale: 0.97;
 }
 
 .btn:focus-visible {
-  outline: 2px solid #f2b233;
+  outline: 2px solid var(--amber);
   outline-offset: 1px;
 }
 
@@ -241,63 +333,51 @@ body {
 }
 
 .btn.primary {
-  color: #17130a;
-  background: #f2b233;
-  border-color: #f2b233;
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-color: var(--amber);
 }
 
 .btn.primary:hover:not(:disabled) {
-  background: #f6c14f;
+  background: var(--amber-hi);
 }
 
 .btn.small {
-  padding: 3px 8px;
-  font-size: 12px;
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 13px;
+  border-radius: 6px;
 }
 
-/* Eight players with their seats are taller than a laptop screen: the lobby scrolls, its buttons stay in reach. */
-.panel.lobby {
-  box-sizing: border-box;
-  max-height: calc(100vh - 16px);
-  scrollbar-color: #3a4554 #101419;
-  overflow-y: auto;
-}
+/* Eight players with their seats are taller than a laptop screen: the panel scrolls, the lobby's buttons stay in reach. */
 
 .panel.lobby .lobby-actions {
   position: sticky;
   bottom: -18px;
   margin: 0 -20px -18px;
   padding: 10px 20px 18px;
-  background: #101419;
+  background: var(--asphalt);
 }
 
 .menu-status,
 .lobby-notice {
   margin: 12px 0 0;
   font-size: 13px;
-  color: #c4ccd6;
+  color: var(--soft);
 }
 
 .menu-status.error {
   color: #ff9a8a;
 }
 
-.lobby-title {
-  margin: 0 0 4px;
-  font-size: 20px;
-}
 
-.lobby-detail {
-  margin: 0 0 14px;
-  color: #93a1b3;
-}
 
 .lobby-banner {
   margin: 0 0 12px;
   padding: 7px 10px;
   border-radius: 6px;
-  background: #3a2a10;
-  color: #f6d48a;
+  background: var(--note-bg);
+  color: var(--note);
   font-size: 13px;
 }
 
@@ -315,8 +395,8 @@ body {
 
 .lobby-count {
   margin-bottom: 6px;
-  font-size: 12px;
-  color: #93a1b3;
+  font-size: 13px;
+  color: var(--muted);
 }
 
 .roster,
@@ -328,12 +408,12 @@ body {
 
 .roster {
   margin-bottom: 14px;
-  border-top: 1px solid #222a35;
+  border-top: 1px solid var(--line-soft);
 }
 
 .roster-row {
   padding: 7px 2px;
-  border-bottom: 1px solid #222a35;
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .roster-line {
@@ -355,7 +435,7 @@ body {
 }
 
 .roster-row .name {
-  font-weight: 600;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -363,15 +443,15 @@ body {
 
 .roster-row .you,
 .roster-row .leader {
-  font-size: 11px;
-  color: #93a1b3;
-  border: 1px solid #333d4a;
+  font-size: 12px;
+  color: var(--muted);
+  border: 1px solid var(--btn-line);
   border-radius: 4px;
   padding: 0 5px;
 }
 
 .roster-row .leader {
-  color: #f2b233;
+  color: var(--amber);
   border-color: #5a4518;
 }
 
@@ -380,8 +460,8 @@ body {
   align-items: center;
   gap: 4px;
   margin-left: 20px;
-  font-size: 12px;
-  color: #c4ccd6;
+  font-size: 13px;
+  color: var(--soft);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -410,13 +490,13 @@ body {
 }
 
 .link-light[data-color='grey'] .shape {
-  color: #93a1b3;
+  color: var(--muted);
 }
 
 .roster-row .tag {
   margin-left: auto;
-  font-size: 12px;
-  color: #93a1b3;
+  font-size: 13px;
+  color: var(--muted);
   white-space: nowrap;
 }
 
@@ -458,37 +538,39 @@ body {
 .run-countdown {
   position: fixed;
   left: 50%;
-  top: 18%;
+  top: 14%;
   transform: translateX(-50%);
-  min-width: 96px;
-  padding: 6px 18px;
+  min-width: 132px;
+  padding: 14px 26px 12px;
   text-align: center;
-  font-size: 56px;
-  font-weight: 800;
+  font-size: 76px;
+  font-weight: 700;
+  line-height: 1;
   font-variant-numeric: tabular-nums;
-  background: #101419;
-  border: 1px solid #2a323d;
-  border-radius: 10px;
+  background: var(--sign);
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 5px var(--sign), inset 0 0 0 8px var(--text);
 }
 
 .run-panel {
   position: fixed;
-  right: 16px;
+  right: 20px;
   top: 16px;
-  width: 210px;
-  padding: 8px 10px;
-  font-size: 12px;
-  background: #101419;
-  border: 1px solid #2a323d;
-  border-radius: 8px;
+  box-sizing: border-box;
+  width: 236px;
+  padding: 10px 14px;
+  font-size: 14px;
+  background: var(--asphalt);
+  border: 1px solid var(--line);
+  border-radius: 12px;
 }
 
 .run-banner {
   margin-bottom: 6px;
   padding: 4px 6px;
   border-radius: 4px;
-  background: #3a2a10;
-  color: #f6d48a;
+  background: var(--note-bg);
+  color: var(--note);
 }
 
 .run-player {
@@ -506,14 +588,14 @@ body {
 
 .run-player .tag {
   margin-left: auto;
-  color: #93a1b3;
+  color: var(--muted);
 }
 
 .run-restart {
   margin-top: 6px;
   padding-top: 6px;
-  border-top: 1px solid #222a35;
-  color: #c4ccd6;
+  border-top: 1px solid var(--line-soft);
+  color: var(--soft);
 }
 
 /* ------------------------------------------------------------ P3: roles, run menu, viewer line */
@@ -529,8 +611,8 @@ body {
 }
 
 .roster-row .role {
-  font-size: 12px;
-  color: #93a1b3;
+  font-size: 13px;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -574,14 +656,14 @@ body {
 
 .sky-picker select:disabled {
   opacity: 1;
-  color: #93a1b3;
+  color: var(--muted);
   cursor: default;
 }
 
 .role-title {
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: #93a1b3;
+  margin-bottom: 5px;
+  font-size: 14px;
+  color: var(--soft);
 }
 
 .role-picker {
@@ -592,13 +674,13 @@ body {
 
 .role-car {
   padding: 8px;
-  border: 1px solid #222a35;
+  border: 1px solid var(--line-soft);
   border-radius: 6px;
 }
 
 .role-car-title {
   margin-bottom: 6px;
-  font-weight: 600;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -613,23 +695,23 @@ body {
   flex: 1;
   min-width: 0;
   padding: 7px 6px;
-  font-size: 12px;
+  font-size: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .btn.role-choice.selected {
-  color: #17130a;
-  background: #f2b233;
-  border-color: #f2b233;
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-color: var(--amber);
 }
 
 .role-empty,
 .run-menu-ask {
   margin: 0;
   font-size: 13px;
-  color: #93a1b3;
+  color: var(--muted);
 }
 
 .role-denied {
@@ -642,8 +724,8 @@ body {
   margin: 0 0 12px;
   padding: 7px 10px;
   border-radius: 6px;
-  background: #3a2a10;
-  color: #f6d48a;
+  background: var(--note-bg);
+  color: var(--note);
   font-size: 13px;
 }
 
@@ -663,9 +745,9 @@ body {
 .run-viewer {
   margin-bottom: 6px;
   padding-bottom: 6px;
-  border-bottom: 1px solid #222a35;
-  color: #f2b233;
-  font-weight: 600;
+  border-bottom: 1px solid var(--line-soft);
+  color: var(--amber);
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -674,17 +756,17 @@ body {
 .run-player .name.pick {
   padding: 0;
   font: inherit;
-  color: #e8ecf1;
+  color: var(--text);
   background: none;
   border: 0;
-  border-bottom: 1px dotted #93a1b3;
+  border-bottom: 1px dotted var(--muted);
   cursor: pointer;
   text-align: left;
 }
 
 .run-player .name.pick:hover,
 .run-player .name.pick:focus-visible {
-  color: #f2b233;
+  color: var(--amber);
   outline: none;
 }
 
@@ -706,20 +788,20 @@ body {
   column-gap: 8px;
   align-items: center;
   padding: 6px 8px;
-  border: 1px solid #222a35;
+  border: 1px solid var(--line-soft);
   border-radius: 6px;
 }
 
 .result-row.mine {
   background: #2a2410;
-  border-color: #f2b233;
+  border-color: var(--amber);
 }
 
 .result-rank {
   grid-row: 1 / span 2;
-  font-weight: 800;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  color: #93a1b3;
+  color: var(--muted);
 }
 
 .result-row .swatch {
@@ -727,38 +809,38 @@ body {
 }
 
 .result-name {
-  font-weight: 600;
+  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .result-distance {
-  font-weight: 800;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
 
 .result-detail {
   grid-column: 3 / span 2;
-  font-size: 12px;
-  color: #93a1b3;
+  font-size: 13px;
+  color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
 
 .result-row.mine .result-rank,
 .result-row.mine .result-distance {
-  color: #f2b233;
+  color: var(--amber);
 }
 
-.results-solo {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
+@media (prefers-reduced-motion: reduce) {
+  .btn {
+    transition: none;
+  }
 
-.results-hint {
-  flex: 1;
-  margin: 0;
-  color: #c4ccd6;
+  .btn:active:not(:disabled) {
+    scale: none;
+  }
 }

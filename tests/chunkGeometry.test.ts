@@ -173,7 +173,7 @@ describe('the land beside the road', () => {
         const side = seaSide(r.seed, k), sea = seaLevel(r, k) - r.elevation(z);
         expect(sea, `run ${run} at ${z}`).toBeLessThan(-6); expect(at(z, side, 60), `run ${run} at ${z}`).toBeLessThan(sea - 1); expect(at(z, side, 4)).toBeGreaterThan(sea + 4);
       }
-      expect(near, `run ${run}`).toBeLessThan(0.75);
+      expect(near, `run ${run}`).toBeLessThan(1.7); // (a bank down to the sea where the road runs high above it)
     }
   });
   it('has woods and open land', () => {

@@ -86,12 +86,19 @@ export class App {
     this.runMenu.onClose = (byPlayer) => {
       if (byPlayer) game.leaveCrashCamera();
     };
+    const ready = (): void => {
+      const s = this.session;
+      if (s && !findPlayer(s.state.room, s.you)?.ready) s.toggleReady();
+      this.dismissResults();
+    };
+    // R means "again" everywhere: on the results it says you are ready.
+    game.onLobbyRestartKey = () => {
+      if (this.results.mode !== 'room') return false;
+      ready();
+      return true;
+    };
     this.results = new ResultsPanel(uiRoot, {
-      ready: () => {
-        const s = this.session;
-        if (s && !findPlayer(s.state.room, s.you)?.ready) s.toggleReady();
-        this.dismissResults();
-      },
+      ready,
       close: () => this.dismissResults(),
       restart: () => game.restartRun(),
       mainMenu: () => this.mainMenu(),

@@ -2,8 +2,10 @@
 // Display settings: km/h or mph (and km or mi), HUD and hints shown or hidden.
 import type { SpeedUnits } from '../game/settings';
 
-const MODE_LABEL: Record<string, string> = { cockpit: 'Cockpit', chase: 'Chase', wide: 'Wide' };
 const MPH = 0.621371;
+
+/** The line of keys goes after this long: whoever drives by then knows them (settings and Esc list them all). */
+const HINT_SECONDS = 25;
 
 /** The bar at 0 to 100 percent, made once: it moves on most frames. */
 const REVS_SCALE = Array.from({ length: 101 }, (_, r) => `scaleX(${r / 100})`);
@@ -22,14 +24,16 @@ export class Hud {
   private lastUpdate = 0;
   private units: SpeedUnits = 'kmh';
   private hintText = '';
+  private hintStays = false;
   private hintsShown = true;
+  private hintUntil = 0;
+  private shown = true;
 
-  constructor(root: HTMLElement) {
+  constructor(private readonly root: HTMLElement) {
     root.innerHTML = `
       <div class="hud-panel">
-        <div class="hud-speed"><span>0</span><small>km/h</small></div>
+        <div class="hud-line"><div class="hud-info"></div><div class="hud-speed"><span>0</span><small>km/h</small></div></div>
         <div class="hud-engine"><b>1</b><i><i></i></i></div>
-        <div class="hud-info"></div>
       </div>
       <div class="hud-hint"></div>`;
     this.panelEl = root.querySelector<HTMLDivElement>('.hud-panel')!;
@@ -42,17 +46,28 @@ export class Hud {
     this.revsEl = root.querySelector<HTMLElement>('.hud-engine i i')!;
   }
 
-  /** While the crash is on screen the speed of the wreck is of no use to anybody. */
+  /** Nothing of it behind the menu and the lobby. */
+  setShown(on: boolean): void {
+    if (on === this.shown) return;
+    this.shown = on;
+    this.root.hidden = !on;
+    this.hintUntil = 0; // the keys are shown afresh at the start of a drive
+  }
+
+  /** The speed is of no use while a crash is on screen, and in the car its own display shows it. */
   setAside(aside: boolean): void {
     this.panelEl.classList.toggle('aside', aside);
   }
 
-  update(now: number, speedMs: number, mode: string, distanceKm: number): void {
+  update(now: number, speedMs: number, distanceKm: number): void {
     if (now - this.lastUpdate < 100) return;
     this.lastUpdate = now;
     const k = this.units === 'mph' ? MPH : 1;
     this.speedEl.textContent = String(Math.round(Math.abs(speedMs) * 3.6 * k));
-    this.infoEl.textContent = `${MODE_LABEL[mode] ?? mode} · ${(distanceKm * k).toFixed(1)} ${this.units === 'mph' ? 'mi' : 'km'}`;
+    this.infoEl.textContent = `${(Math.max(0, distanceKm) * k).toFixed(1)} ${this.units === 'mph' ? 'mi' : 'km'}`;
+    if (this.hintUntil === 0) this.hintUntil = now + HINT_SECONDS * 1000;
+    const hide = !this.hintsShown || this.hintText === '' || (!this.hintStays && now > this.hintUntil);
+    if (this.hintEl.hidden !== hide) this.hintEl.hidden = hide;
   }
 
   /**
@@ -78,13 +93,16 @@ export class Hud {
     this.unitEl.textContent = units === 'mph' ? 'mph' : 'km/h';
     this.panelEl.hidden = !showHud;
     this.hintsShown = showHints;
-    this.hintEl.hidden = !showHints || this.hintText === '';
+    this.hintUntil = 0;
     this.lastUpdate = 0;
   }
 
-  hint(text: string): void {
+  /** `stays`: it says what to do now (press W, you crashed), not which keys there are. */
+  hint(text: string, stays: boolean): void {
     this.hintText = text;
+    this.hintStays = stays;
     this.hintEl.textContent = text;
-    this.hintEl.hidden = !this.hintsShown || text === '';
+    this.hintUntil = 0;
+    this.lastUpdate = 0;
   }
 }

@@ -11,9 +11,9 @@
   width: 40px;
   height: 40px;
   padding: 0;
-  color: #e8ecf1;
-  background: #101419;
-  border: 1px solid #2a323d;
+  color: var(--text);
+  background: var(--asphalt);
+  border: 1px solid var(--line);
   border-radius: 8px;
   cursor: pointer;
 }
@@ -21,15 +21,15 @@
 /* During a multiplayer run the run roster sits in the top-right corner (232 px wide with its padding):
    the gear moves to its left. */
 :root:has(.run-panel:not([hidden])) .settings-gear {
-  right: 256px;
+  right: 268px;
 }
 
 .settings-gear:hover {
-  background: #1a2029;
+  background: var(--btn);
 }
 
 .settings-gear:focus-visible {
-  outline: 2px solid #f2b233;
+  outline: 2px solid var(--amber);
   outline-offset: 1px;
 }
 
@@ -46,12 +46,12 @@ dialog.settings {
   max-height: none;
   margin: auto;
   padding: 0;
-  color: #e8ecf1;
-  background: #101419;
-  border: 1px solid #2a323d;
+  color: var(--text);
+  background: var(--asphalt);
+  border: 1px solid var(--line);
   border-radius: 10px;
-  box-shadow: 0 8px 24px #05070a;
-  font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  box-shadow: 0 8px 24px var(--shadow);
+  font: 15px/1.45 var(--font);
   color-scheme: dark;
 }
 
@@ -81,8 +81,8 @@ dialog.settings:focus {
   margin: 0 20px 8px;
   padding: 6px 10px;
   font-size: 13px;
-  color: #f6d48a;
-  background: #3a2a10;
+  color: var(--note);
+  background: var(--note-bg);
   border-radius: 6px;
 }
 
@@ -96,7 +96,7 @@ dialog.settings:focus {
 .settings-title {
   margin: 0;
   font-size: 20px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
 .settings-close {
@@ -107,7 +107,7 @@ dialog.settings:focus {
   font-size: 26px;
   font-weight: 400;
   line-height: 1;
-  color: #c4ccd6;
+  color: var(--soft);
   background: none;
   border: 1px solid transparent;
   border-radius: 6px;
@@ -115,13 +115,13 @@ dialog.settings:focus {
 }
 
 .settings-close:hover {
-  color: #e8ecf1;
-  background: #1a2029;
+  color: var(--text);
+  background: var(--btn);
 }
 
 .settings-close:focus-visible,
 .settings-tab:focus-visible {
-  outline: 2px solid #f2b233;
+  outline: 2px solid var(--amber);
   outline-offset: -2px;
 }
 
@@ -130,7 +130,7 @@ dialog.settings:focus {
   gap: 2px;
   padding: 0 14px;
   overflow-x: auto;
-  border-bottom: 1px solid #2a323d;
+  border-bottom: 1px solid var(--line);
   scrollbar-width: none;
 }
 
@@ -140,9 +140,9 @@ dialog.settings:focus {
   padding: 10px 10px 9px;
   font-family: inherit;
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.2;
-  color: #93a1b3;
+  color: var(--muted);
   background: none;
   border: 0;
   border-bottom: 2px solid transparent;
@@ -150,12 +150,12 @@ dialog.settings:focus {
 }
 
 .settings-tab:hover {
-  color: #e8ecf1;
+  color: var(--text);
 }
 
 .settings-tab[aria-selected='true'] {
-  color: #e8ecf1;
-  border-bottom-color: #f2b233;
+  color: var(--text);
+  border-bottom-color: var(--amber);
 }
 
 .settings-body {
@@ -166,7 +166,7 @@ dialog.settings:focus {
 }
 
 .settings-panel:focus-visible {
-  outline: 2px solid #f2b233;
+  outline: 2px solid var(--amber);
   outline-offset: 2px;
 }
 
@@ -174,10 +174,10 @@ dialog.settings:focus {
   max-width: 68ch;
   margin: 20px 0 0;
   padding-top: 10px;
-  border-top: 1px solid #2a323d;
+  border-top: 1px solid var(--line);
   font-size: 12px;
   line-height: 1.5;
-  color: #97a3b2;
+  color: var(--muted);
 }
 
 .settings-credits a {
@@ -190,14 +190,14 @@ dialog.settings:focus {
   align-items: center;
   gap: 8px;
   padding: 12px 20px 16px;
-  border-top: 1px solid #2a323d;
+  border-top: 1px solid var(--line);
 }
 
 .settings-status {
   flex: 1 1 160px;
   margin: 0;
   font-size: 13px;
-  color: #c4ccd6;
+  color: var(--soft);
 }
 
 /* Empty: takes no room (still rendered, so screen readers announce it when text arrives). */
@@ -217,19 +217,19 @@ dialog.settings:focus {
   align-items: center;
   gap: 8px 20px;
   padding: 12px 0;
-  border-bottom: 1px solid #222a35;
+  border-bottom: 1px solid var(--line-soft);
 }
 
 .set-label {
   display: block;
-  font-weight: 600;
-  color: #e8ecf1;
+  font-weight: 700;
+  color: var(--text);
 }
 
 .set-hint {
   margin: 2px 0 0;
   font-size: 12px;
-  color: #93a1b3;
+  color: var(--muted);
 }
 
 .set-control {
@@ -239,8 +239,8 @@ dialog.settings:focus {
 .set-note {
   margin: 12px 0 4px;
   padding: 8px 10px;
-  color: #f6d48a;
-  background: #3a2a10;
+  color: var(--note);
+  background: var(--note-bg);
   border-radius: 6px;
 }
 
@@ -260,7 +260,7 @@ dialog.settings:focus {
   flex: 1;
   min-width: 0;
   margin: 0;
-  accent-color: #f2b233;
+  accent-color: var(--amber);
   cursor: pointer;
 }
 
@@ -269,7 +269,7 @@ dialog.settings:focus {
 }
 
 .set-slider input[type='range']:focus-visible {
-  outline: 2px solid #f2b233;
+  outline: 2px solid var(--amber);
   outline-offset: 3px;
 }
 
@@ -278,15 +278,15 @@ dialog.settings:focus {
   min-width: 44px;
   text-align: right;
   font-variant-numeric: tabular-nums;
-  color: #c4ccd6;
+  color: var(--soft);
 }
 
 /* Segmented choice (radio group) */
 .seg {
   display: inline-flex;
   flex-wrap: wrap;
-  background: #0b0e12;
-  border: 1px solid #333d4a;
+  background: var(--well);
+  border: 1px solid var(--btn-line);
   border-radius: 6px;
 }
 
@@ -308,24 +308,24 @@ dialog.settings:focus {
 .seg-opt span {
   display: block;
   padding: 7px 11px;
-  font-weight: 600;
-  color: #c4ccd6;
+  font-weight: 700;
+  color: var(--soft);
   white-space: nowrap;
   border-radius: 5px;
 }
 
 .seg-opt:hover input:not(:checked) + span {
-  color: #e8ecf1;
-  background: #1a2029;
+  color: var(--text);
+  background: var(--btn);
 }
 
 .seg-opt input:checked + span {
-  color: #17130a;
-  background: #f2b233;
+  color: var(--amber-ink);
+  background: var(--amber);
 }
 
 .seg-opt input:focus-visible + span {
-  outline: 2px solid #e8ecf1;
+  outline: 2px solid var(--text);
   outline-offset: -2px;
 }
 
@@ -337,8 +337,8 @@ dialog.settings:focus {
   height: 24px;
   margin: 0;
   appearance: none;
-  background: #2a323d;
-  border: 1px solid #3a4553;
+  background: var(--line);
+  border: 1px solid var(--btn-line);
   border-radius: 12px;
   cursor: pointer;
 }
@@ -350,23 +350,23 @@ dialog.settings:focus {
   left: 3px;
   width: 16px;
   height: 16px;
-  background: #93a1b3;
+  background: var(--muted);
   border-radius: 50%;
   transition: transform 0.12s ease-out;
 }
 
 .switch:checked {
-  background: #f2b233;
-  border-color: #f2b233;
+  background: var(--amber);
+  border-color: var(--amber);
 }
 
 .switch:checked::before {
-  background: #17130a;
+  background: var(--amber-ink);
   transform: translateX(18px);
 }
 
 .switch:focus-visible {
-  outline: 2px solid #f2b233;
+  outline: 2px solid var(--amber);
   outline-offset: 2px;
 }
 
@@ -383,7 +383,7 @@ dialog.settings:focus {
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #93a1b3;
+  color: var(--muted);
 }
 
 .keys {
@@ -400,7 +400,7 @@ dialog.settings:focus {
 
 .keys dd {
   margin: 0;
-  color: #c4ccd6;
+  color: var(--soft);
 }
 
 .keys kbd {
@@ -409,9 +409,9 @@ dialog.settings:focus {
   padding: 0 6px;
   font: 600 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
   text-align: center;
-  color: #e8ecf1;
-  background: #1a2029;
-  border: 1px solid #333d4a;
+  color: var(--text);
+  background: var(--btn);
+  border: 1px solid var(--btn-line);
   border-bottom-width: 2px;
   border-radius: 4px;
 }
