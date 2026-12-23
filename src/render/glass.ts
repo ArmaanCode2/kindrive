@@ -126,36 +126,60 @@ export const hitShift = (seed: number, seat = 0): number => (seat % 2 === 1 ? -0
  * `hdr`: the frame is drawn into targets (picture.ts). Shaders differ between a target and the canvas, so they are
  * compiled for the one that will be used.
  */
-export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: readonly (readonly [THREE.Object3D, THREE.Camera])[], hdr = false): void {
+export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: Passes, hdr = false): void {
   renderer.initTexture(crackTexture());
   const target = new THREE.WebGLRenderTarget(16, 16);
   const before = renderer.getRenderTarget();
-  const shown: THREE.InstancedMesh[] = [];
-  const counts: number[] = [];
-  const effects: THREE.Mesh[] = [];
   for (const [scene, camera] of passes) {
-    scene.traverse((o) => {
-      const im = o as THREE.InstancedMesh;
-      if (o.userData.warm && !o.visible) { effects.push(o as THREE.Mesh); o.visible = true; return; }
-      if (!im.isInstancedMesh || im.visible) return;
-      shown.push(im);
-      counts.push(im.count);
-      im.visible = true;
-      if (im.count === 0) im.count = 1;
+    withAllShown(scene, () => {
+      renderer.setRenderTarget(hdr ? target : before);
+      renderer.compile(scene, camera);
+      renderer.setRenderTarget(target);
+      renderer.render(scene, camera);
     });
-    renderer.setRenderTarget(hdr ? target : before);
-    renderer.compile(scene, camera);
-    renderer.setRenderTarget(target);
-    renderer.render(scene, camera);
-    for (let i = 0; i < shown.length; i++) {
-      shown[i].visible = false;
-      shown[i].count = counts[i];
-    }
-    for (const e of effects) e.visible = false;
-    shown.length = counts.length = effects.length = 0;
   }
   renderer.setRenderTarget(before);
   target.dispose();
+}
+
+type Passes = readonly (readonly [THREE.Object3D, THREE.Camera])[];
+
+/** The first part of warmCrashEffects without holding up the page: resolves when the browser has compiled the shaders. */
+export async function compileAhead(renderer: THREE.WebGLRenderer, passes: Passes, hdr = false): Promise<void> {
+  const target = new THREE.WebGLRenderTarget(16, 16);
+  const before = renderer.getRenderTarget();
+  const done: Promise<unknown>[] = [];
+  for (const [scene, camera] of passes) {
+    withAllShown(scene, () => {
+      renderer.setRenderTarget(hdr ? target : before);
+      done.push(renderer.compileAsync(scene, camera));
+    });
+  }
+  renderer.setRenderTarget(before);
+  await Promise.all(done);
+  target.dispose();
+}
+
+/** Run `f` with every hidden instanced mesh and `userData.warm` effect of the scene shown, then hide them again. */
+function withAllShown(scene: THREE.Object3D, f: () => void): void {
+  const shown: THREE.InstancedMesh[] = [];
+  const counts: number[] = [];
+  const effects: THREE.Object3D[] = [];
+  scene.traverse((o) => {
+    const im = o as THREE.InstancedMesh;
+    if (o.userData.warm && !o.visible) { effects.push(o); o.visible = true; return; }
+    if (!im.isInstancedMesh || im.visible) return;
+    shown.push(im);
+    counts.push(im.count);
+    im.visible = true;
+    if (im.count === 0) im.count = 1;
+  });
+  f();
+  for (let i = 0; i < shown.length; i++) {
+    shown[i].visible = false;
+    shown[i].count = counts[i];
+  }
+  for (const e of effects) e.visible = false;
 }
 
 // ---------------------------------------------------------------- exterior overlays

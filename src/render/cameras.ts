@@ -54,7 +54,7 @@ const COCKPIT_DOWN = 0.045;
  * With friends in the lobby (`ROW`) from further away and with room on the right, where their cars stand in a line behind it.
  */
 export const SHOW = { angle: 0.6, sway: 0.2, period: 26, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25 } as const;
-export const ROW = { angle: 0.55, sway: 0.07, distance: 10, height: 1.15, side: 0 } as const;
+export const ROW = { angle: 0.52, sway: 0.05, distance: 10, height: 1.15, side: 0 } as const;
 
 /** Shake lasts this long (envelope (1 - t / SHAKE_DECAY_S)^2), seconds. */
 export const SHAKE_DECAY_S = 0.4;

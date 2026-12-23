@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { hashInts } from '../core/prng';
 import type { CarId } from '../vehicle/cars';
-import { HERO_WHEEL, heroBody, heroLamps, heroWheel, heroWhole, heroWreck, type HeroBody, type HeroId, type HeroLamps } from './heroCars';
+import { HERO_WHEEL, heroBody, heroLamps, heroWheel, heroWhole, heroWreck, type HeroBody, type HeroId, type HeroLamps, heroFineReady } from './heroCars';
 import { asTaxi, vehicle, type VehicleName } from './vehicles';
 
 /** Traffic as drawn. The first six sit in the order of MODELS (traffic/conveyor.ts); the others are varieties of them. */
@@ -66,7 +66,8 @@ export const PLAYER_SIZE = { length: 4.4, width: 1.8, wheelRadius: 0.34, axle: 1
 export interface PlayerCarMesh extends HeroBody, DrawnCar { /** Solid, with wheels, for faded wrecks. */ whole: THREE.BufferGeometry }
 const players: Partial<Record<CarId, PlayerCarMesh[]>> = {};
 /** A player's car. `level`: 0 in full, 1 for Mid and Low, 2 for far away. Lights and glass are the same at every level. */
-export function playerCar(id: CarId, level = 1): PlayerCarMesh {
+export function playerCar(id: CarId, wanted = 1): PlayerCarMesh {
+  const level = wanted === 0 && !heroFineReady() ? 1 : wanted;
   const levels = players[id] ?? (players[id] = []);
   let c = levels[level];
   if (!c) {

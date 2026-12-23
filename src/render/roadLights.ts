@@ -65,8 +65,8 @@ export class RoadLights {
       if (on > 0.01) {
         p.copy(pos).addScaledVector(right, side * l.headX).addScaledVector(up, l.headY).addScaledVector(ahead, l.headZ + 0.03);
         // Close to the camera (the car on show, one passed closely) a lamp is a lamp, not a white ball.
-        const near = Math.min(1, 0.14 + (far * far) / 900), bright = on * strength * near;
-        glows.add(p.x, p.y, p.z, 0.62, 5.2 * bright, 4.9 * bright, 4.2 * bright, ahead.x, ahead.z);
+        const near = Math.min(1, 0.08 + (far * far) / 900), bright = on * strength * near;
+        glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, 5.2 * bright, 4.9 * bright, 4.2 * bright, ahead.x, ahead.z);
       }
       p.copy(pos).addScaledVector(right, side * l.tailX).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
       glows.add(p.x, p.y, p.z, 0.46 + 0.08 * brake, 2.2 * tail * strength, 0.09 * tail * strength, 0.05 * tail * strength, -ahead.x, -ahead.z);

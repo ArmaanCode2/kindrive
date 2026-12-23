@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { SEAT_HIP_POINTS } from '../game/body';
 import { HERO_CARS, HERO_SEAT, HERO_STEERING, HERO_WHEELS, type PackedPart } from './models/heroData';
+import type { HERO_FINE } from './models/heroFine';
 
 /** The physics body's origin above the road (simulation.ts BODY_ORIGIN_HEIGHT; not imported: that would pull physics into every picture test). */
 const BODY_ORIGIN_HEIGHT = 0.57;
@@ -30,6 +31,21 @@ function bytes(b64: string): ArrayBuffer {
   const s = atob(b64), out = new Uint8Array(s.length);
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out.buffer;
+}
+
+/** Level 0 is most of the data, and only High draws it: it comes after the menu (loadHeroFine). Until then level 1 stands in. */
+let fine: typeof HERO_FINE | null = null;
+export const heroFineReady = (): boolean => fine !== null;
+export async function loadHeroFine(): Promise<void> {
+  fine ??= (await import('./models/heroFine')).HERO_FINE;
+}
+const drawable = (level: number): number => (level === 0 && !fine ? 1 : level);
+
+/** One part of a car or its wheel at a level drawable() allows. */
+function packed(id: HeroId, what: 'body' | 'glass' | 'wheel', level: number): PackedPart {
+  if (level === 0 && fine) return fine[id][what];
+  const all = what === 'wheel' ? HERO_WHEELS[id] : HERO_CARS[id][what];
+  return all[Math.min(Math.max(1, level), all.length - 1)]!;
 }
 
 export interface Raw { p: Float32Array; n: Int8Array; m: Uint8Array; a: Uint8Array; t: Uint16Array }
@@ -107,9 +123,10 @@ export const HERO_WHEEL: Record<HeroId, { radius: number; width: number; x: numb
 };
 
 /** One wheel around its middle, its outside toward +X. */
-export function heroWheel(id: HeroId, level: number): THREE.BufferGeometry {
+export function heroWheel(id: HeroId, wanted: number): THREE.BufferGeometry {
+  const level = drawable(wanted);
   return once(`wheel ${id} ${level}`, () => {
-    const w = HERO_WHEEL[id], g = geometry(unpack(HERO_WHEELS[id][Math.min(level, HERO_WHEELS[id].length - 1)]));
+    const w = HERO_WHEEL[id], g = geometry(unpack(packed(id, 'wheel', level)));
     g.applyMatrix4(new THREE.Matrix4().makeScale(w.width / 0.6, w.radius, w.radius));
     g.computeBoundingSphere();
     return g;
@@ -216,7 +233,7 @@ function screenUv(g: THREE.BufferGeometry): THREE.Vector3[] {
 const ofMirror = (x: number, y: number, z: number): boolean => Math.abs(x) > 0.93 && y > 0.8 && z > 0;
 /** The middle of the left one. */
 export function heroMirror(id: HeroId): THREE.Vector3 {
-  const m = part(unpack(HERO_CARS[id].body[1]), (_, x, y, z) => x > 0 && ofMirror(x, y, z)), at = new THREE.Box3().setFromArray(m.p);
+  const m = part(unpack(packed(id, 'body', 1)), (_, x, y, z) => x > 0 && ofMirror(x, y, z)), at = new THREE.Box3().setFromArray(m.p);
   return at.isEmpty() ? new THREE.Vector3(1, 0.95, 0.6) : at.getCenter(new THREE.Vector3());
 }
 
@@ -252,9 +269,10 @@ function bonnet(r: Raw, from: number, cap: number): Raw {
   return { p: Float32Array.from(P), n: Int8Array.from(N, Math.round), m: new Uint8Array(P.length / 3).fill(MAT.paint), a: new Uint8Array(P.length / 3).fill(235), t: Uint16Array.from(T) };
 }
 
-export function heroBody(id: HeroId, level: number): HeroBody {
+export function heroBody(id: HeroId, wanted: number): HeroBody {
+  const level = drawable(wanted);
   return once(`body ${id} ${level}`, () => {
-    const raw = unpack(HERO_CARS[id].body[level]), panes = unpack(HERO_CARS[id].glass[level]), leather = UPHOLSTERY[id];
+    const raw = unpack(packed(id, 'body', level)), panes = unpack(packed(id, 'glass', level)), leather = UPHOLSTERY[id];
     const screen = geometry(part(panes, (m) => m === MAT.screen)), windscreen = screenUv(screen), base = windscreen[0].z - 0.45;
     const hood = geometry(bonnet(raw, base - 0.2, windscreen[0].y + 0.05));
     const body = join([geometry(raw, leather), ...arches(id), ...inside(id, level)]), glass = geometry(panes), windows = geometry(part(panes, (m) => m !== MAT.screen));
@@ -266,7 +284,7 @@ export function heroBody(id: HeroId, level: number): HeroBody {
 /** The whole car in one mesh with dark windows, for traffic (2: near, 3: far) and faded wrecks, at `size` (length, width, roof). The wheels know their axle, so the shader can turn them. */
 export function heroWhole(id: HeroId, level: number, size?: { length: number; width: number; height: number }, turning = true): THREE.BufferGeometry {
   return once(`whole ${id} ${level} ${size ? `${size.length} ${size.width} ${size.height}` : ''} ${turning}`, () => {
-    const parts = [geometry(unpack(HERO_CARS[id].body[level])), geometry(unpack(HERO_CARS[id].glass[level]))], w = HERO_WHEEL[id];
+    const parts = [geometry(unpack(packed(id, 'body', level))), geometry(unpack(packed(id, 'glass', level)))], w = HERO_WHEEL[id];
     const k = size ? new THREE.Matrix4().makeScale(size.width / 1.8, size.height, size.length / 4.4) : new THREE.Matrix4();
     for (const g of parts) g.applyMatrix4(k);
     const kz = size ? size.length / 4.4 : 1, kx = size ? size.width / 1.8 : 1, r = w.radius * (size ? size.height : 1);
@@ -295,7 +313,7 @@ export interface HeroLamps { headX: number; headY: number; headZ: number; tailX:
 /** Where the lines of light in a tail lamp are, seen from behind: the box round those of the left lamp. */
 function tailBox(id: HeroId): { lo: number[]; hi: number[] } {
   return once(`tail ${id}`, () => {
-    const r = unpack(HERO_CARS[id].body[1]), lo = [9, 9, 9], hi = [-9, -9, -9];
+    const r = unpack(packed(id, 'body', 1)), lo = [9, 9, 9], hi = [-9, -9, -9];
     for (let i = 0; i < r.m.length; i++) { if (r.m[i] !== MAT.led || r.p[i * 3] < 0.3 || r.p[i * 3 + 1] < 0.6) continue; for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], r.p[i * 3 + k]); hi[k] = Math.max(hi[k], r.p[i * 3 + k]); } }
     return lo[0] < 9 ? { lo, hi } : HERO_CARS[id].lamps.tail;
   });

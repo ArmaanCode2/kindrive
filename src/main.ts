@@ -7,9 +7,11 @@ import { initPhysics } from './physics/physics';
 import { ROAD_SEED } from './net/protocol';
 import { pickSky } from './world/conditions';
 import type { TierName } from './render/quality';
+import { saveTier, savedTier } from './render/graphicsCheck';
 import { createRenderer } from './render/scene';
 import { chooseTierFromBenchmark, gpuTierHint, readGpuName } from './render/tierDetect';
 import { DENSEST_SKIP, setTrafficDensityOverride } from './traffic/conveyor';
+import { button } from './ui/dom';
 import { mountSettings } from './ui/settings/index';
 
 const TIER_NAMES: TierName[] = ['low', 'mid', 'high'];
@@ -32,14 +34,41 @@ function settingsStorage(): SettingsStorage | null {
   }
 }
 
-/** Show a message over the game; also takes down the loading screen so the message is visible. */
-function notice(html: string): HTMLDivElement {
+/** Show a message over the game; also takes down the loading screen so the message is visible. `again`: with a button to load the page anew. */
+function notice(text: string, again = false): HTMLDivElement {
   document.getElementById('boot')?.remove();
   const el = document.createElement('div');
   el.className = 'notice';
-  el.innerHTML = html;
+  el.append(text);
+  if (again) {
+    const b = button('Reload', 'btn primary', () => location.reload());
+    el.append(b);
+    b.focus();
+  }
   document.getElementById('overlay')!.appendChild(el);
   return el;
+}
+
+/** What the loading screen says and how far its line is (index.html). */
+const step = (text: string, share: number): void => (window as unknown as { __boot?: (text: string, share: number) => void }).__boot?.(text, share);
+
+/** The browser has drawn what is on the page now (or does not draw at all: a tab in the background). */
+const painted = (): Promise<void> => new Promise((resolve) => {
+  const late = setTimeout(resolve, 200);
+  requestAnimationFrame(() => setTimeout(() => { clearTimeout(late); resolve(); }, 0));
+});
+/** The shaders take this long at most before the game starts without waiting for them. */
+const COMPILE_MS = 10_000;
+
+/** Reload by itself, but never twice within a minute (index.html does the same for a file that did not come). */
+function reloadOnce(): void {
+  try {
+    if (Date.now() - (Number(sessionStorage.getItem('kindrive.reloadedAt')) || 0) < 60_000) return;
+    sessionStorage.setItem('kindrive.reloadedAt', String(Date.now()));
+  } catch {
+    return;
+  }
+  location.reload();
 }
 
 async function boot(): Promise<void> {
@@ -53,15 +82,19 @@ async function boot(): Promise<void> {
   renderer.domElement.addEventListener('webglcontextlost', (e) => {
     e.preventDefault();
     renderer.setAnimationLoop(null);
-    notice('The graphics driver reset. Reload the page to keep driving.');
+    notice('The graphics driver was reset. Reload to go on: in a room you get your car back if you are quick.', true);
   });
+  renderer.domElement.addEventListener('webglcontextrestored', reloadOnce);
+  step('Starting the engine…', 0.82);
   try {
     await initPhysics();
   } catch (err) {
-    notice('The physics engine could not start in this browser. Try an up-to-date Chrome, Edge or Firefox.');
+    notice('The physics did not load. Check your connection and reload; if it keeps happening, try an up-to-date Chrome, Edge or Firefox.', true);
     console.error(err);
     return;
   }
+  step('Building the road…', 0.88);
+  await painted();
 
   // Debug switches for the P1 exit check: ?traffic=dense and ?internal=720.
   const dense = params.get('traffic') === 'dense';
@@ -69,15 +102,17 @@ async function boot(): Promise<void> {
   const internal = Number(params.get('internal'));
 
   // Player settings (P3): one store, saved in localStorage; it migrates the old F4 tier key.
-  const store = new SettingsStore(settingsStorage());
   const gpuName = readGpuName(renderer.getContext() as WebGL2RenderingContext);
-  const hintTier = gpuTierHint(gpuName);
+  // The graphics check of an earlier visit, or a guess from the card's name.
+  const storage = settingsStorage(), where = `${gpuName} ${screen.width}x${screen.height}x${devicePixelRatio}`;
+  const checked = savedTier(storage, where, Date.now()), hintTier = checked ?? gpuTierHint(gpuName);
+  const store = new SettingsStore(storage);
   const forced = urlTier();
   const choice = store.get().graphics.tier;
   const game = new Game(renderer, ROAD_SEED, forced ?? (choice === 'auto' ? hintTier : choice), gpuName);
   game.tierSource = forced || choice !== 'auto' ? 'manual' : 'auto';
   game.denseTraffic = dense;
-  game.best = new BestDrive(settingsStorage());
+  game.best = new BestDrive(storage);
   const [weather, time] = (params.get('sky') ?? '').split('-');
   game.debugSky = pickSky({ weather, time });
   // Every visit drives through its own weather and traffic; ?seed=7 repeats one.
@@ -91,7 +126,6 @@ async function boot(): Promise<void> {
   const resize = () => game.resize(window.innerWidth, window.innerHeight);
   resize();
   window.addEventListener('resize', resize);
-  renderer.setAnimationLoop((now) => game.frame(now));
 
   // Start menu (or the join flow for /r/CODE). ?solo skips the menu and drives straight away.
   const app = new App(game, document.getElementById('ui')!, store);
@@ -109,19 +143,28 @@ async function boot(): Promise<void> {
   debug.__settings = settingsUi;
   debug.__store = store;
 
-  // Compile everything a drive can show (crash effects, rain, spray, lights) before the first frame that matters: the
-  // benchmark's, then the player's. The game does it again when a tier change needs other shaders.
+  // Compile everything a drive can show (crash effects, rain, spray, lights) before the first frame: beside the page, with
+  // the menu already up. The game does it again when a tier change needs other shaders.
+  const waiting = notice('Getting the road ready…');
+  await painted();
+  await Promise.race([game.compileAhead(), new Promise((resolve) => setTimeout(resolve, COMPILE_MS))]);
   game.warmCrashEffects();
-  if (!forced && choice === 'auto') {
+  waiting.remove();
+  if (renderer.getContext().isContextLost()) return; // its message is up
+  renderer.setAnimationLoop((now) => game.frame(now));
+  // Not for somebody who drives already (a reload in the middle of a run): it would hold their car.
+  if (!forced && choice === 'auto' && !checked && game.mode === 'menu') {
     const checking = notice('Checking your graphics…');
     const p90 = await game.runBenchmark(2.5);
-    graphics.setAutoTier(chooseTierFromBenchmark(hintTier, p90, game.gpuTimer.available));
+    const tier = chooseTierFromBenchmark(hintTier, p90, game.gpuTimer.available);
+    graphics.setAutoTier(tier);
+    if (Number.isFinite(p90)) saveTier(storage, where, tier, Date.now()); // not when the player was faster
     checking.remove();
   }
 }
 
 boot().catch((err: unknown) => {
   // Without this, a startup failure would leave the loading screen up forever.
-  notice('KinDrive could not start. Reload the page; if it keeps happening, try an up-to-date Chrome, Edge or Firefox.');
+  notice('KinDrive could not start. Reload the page; if it keeps happening, try an up-to-date Chrome, Edge or Firefox.', true);
   console.error(err);
 });

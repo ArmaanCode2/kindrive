@@ -1,11 +1,19 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { AVATAR_PARTS, SEAT_HIP_POINTS } from '../../src/game/body';
 import { DRIVER_EYE } from '../../src/render/cameras';
 import { playerCar, playerWheel, trafficCar, wheelPlace } from '../../src/render/carModel';
 import { Glows } from '../../src/render/glows';
-import { HERO_WHEEL, heroBody, heroSeat, heroSteering, heroWhole } from '../../src/render/heroCars';
+import { HERO_WHEEL, heroBody, heroFineReady, loadHeroFine, heroSeat, heroSteering, heroWhole } from '../../src/render/heroCars';
 import { RoadLights } from '../../src/render/roadLights';
+
+// Level 0 comes after the menu: until then level 1 stands in for it, and is not mistaken for it later.
+let before: THREE.BufferGeometry, wheelBefore: THREE.BufferGeometry;
+beforeAll(async () => {
+  expect(heroFineReady()).toBe(false);
+  before = playerCar('sports', 0).body; wheelBefore = playerWheel('sports', 0);
+  await loadHeroFine();
+});
 
 const CARS = ['hatchback', 'sedan', 'sports'] as const, ORIGIN = 0.57;
 const box = (g: THREE.BufferGeometry) => { g.computeBoundingBox(); return g.boundingBox!; };
@@ -49,6 +57,11 @@ describe('the detailed cars', () => {
       expect(hit, id).toBeDefined(); expect(hit.distance).toBeGreaterThan(0.5); expect(hit.distance).toBeLessThan(1.8); expect(hit.uv!.x).toBeGreaterThan(0.6);
       for (let i = 0; i < p.count; i++) { expect(uv.getX(i)).toBeGreaterThan(-0.01); expect(uv.getX(i)).toBeLessThan(1.01); if (p.getX(i) > 0.05) expect(uv.getX(i)).toBeGreaterThan(0.5); }
       expect(windscreen[2].y).toBeGreaterThan(windscreen[1].y + 0.2); }
+  });
+  it('are drawn in less detail until the finest level has come', () => {
+    expect(heroFineReady()).toBe(true);
+    expect(before).toBe(playerCar('sports', 1).body); expect(wheelBefore).toBe(playerWheel('sports', 1));
+    expect(triangles(playerCar('sports', 0).body)).toBeGreaterThan(triangles(before) * 1.4); expect(triangles(playerWheel('sports', 0))).toBeGreaterThan(triangles(wheelBefore));
   });
   it('carry their lamps where the lights glow, and a third brake light that burns only while braking', () => {
     const glows = new Glows(new THREE.Scene(), 2), lights = new RoadLights(glows), straight = new THREE.Quaternion(), at = new THREE.Vector3();

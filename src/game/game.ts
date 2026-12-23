@@ -37,7 +37,7 @@ import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
 import { seatEye } from '../render/avatar';
 import { GHOST_OPACITY, ghostWreckPose, GhostWreckView, trafficRestHeight } from '../render/ghostWreck';
 import {
-  CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, SHATTERED, hitShift, warmCrashEffects, WindshieldDecals, type WindshieldState,
+  compileAhead, CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, SHATTERED, hitShift, warmCrashEffects, WindshieldDecals, type WindshieldState,
 } from '../render/glass';
 import { RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView } from '../render/ragdollView';
 import { CabinRenderer, hazardLit } from '../render/cabins';
@@ -55,6 +55,7 @@ import { createRoadTexture } from '../render/roadTexture';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, type RenderContext } from '../render/scene';
 import { lightOf, newLight } from '../render/atmosphere';
 import { Glows } from '../render/glows';
+import { heroFineReady, loadHeroFine } from '../render/heroCars';
 import { Rain } from '../render/rain';
 import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
@@ -239,6 +240,8 @@ export class Game {
   private readonly remoteViews: (PlayerCarView | null)[] = [];
   private readonly carMaterial: THREE.Material;
   private heroLevel = 1;
+  /** The finest cars have come but are not drawn yet: unpacking them takes some milliseconds, so not while driving. */
+  private finerOwed = false;
   private readonly dashFriends = Array.from({ length: MAX_PLAYERS }, () => ({ z: 0, color: 0 }));
   private readonly fadedMaterial: THREE.Material;
   private readonly rPos = new THREE.Vector3();
@@ -705,12 +708,24 @@ export class Game {
   }
 
   /**
+   * Let the browser compile the shaders of a drive beside the page, so it stays usable: the menu is up meanwhile. Resolves
+   * when they are ready (at once where the browser cannot do that); warmCrashEffects then only has the rest to do.
+   */
+  compileAhead(): Promise<void> {
+    return compileAhead(this.renderer, this.passesToWarm(), this.picture.hdr);
+  }
+
+  private passesToWarm(): readonly (readonly [THREE.Object3D, THREE.Camera])[] {
+    return [[this.ctx.scene, this.rig.camera], [this.cockpit.scene, this.cockpit.camera]];
+  }
+
+  /**
    * Compile and upload the crash effects' shaders and buffers now (E's warmCrashEffects): unwarmed, the
    * first crash frame took 39-52 ms on Mid; warmed 2-7 ms. Called once the startup tier is final and after
    * any tier change that switches shadow maps.
    */
   warmCrashEffects(): void {
-    warmCrashEffects(this.renderer, [[this.ctx.scene, this.rig.camera], [this.cockpit.scene, this.cockpit.camera]], this.picture.hdr);
+    warmCrashEffects(this.renderer, this.passesToWarm(), this.picture.hdr);
     this.impact.prepare(); // the noise buffer too, if audio is unlocked already (else at the unlock)
   }
 
@@ -1033,6 +1048,7 @@ export class Game {
     // Our timeline: crashes and claims of other players take effect, the crash flow moves on.
     const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
     if (paused) this.crash.flow.postpone(intervalMs);
+    if (this.finerOwed && !benchmarking && (this.rig.showing || Math.abs(this.focusSpeed) < 0.3)) this.setHeroDetail();
     const c = this.conditions;
     this.dctx.bodyMoving = this.ragdollCamOn && this.rig.crash.moving;
     const crashEvent = benchmarking || paused ? 'none' : this.crash.frame(now, timelineMs, this.dctx);
@@ -1211,7 +1227,11 @@ export class Game {
 
   /** The players' cars in full on High, with fewer triangles on the other tiers. */
   private setHeroDetail(): void {
-    this.heroLevel = this.tier.name === 'high' ? 0 : 1;
+    const full = this.tier.name === 'high';
+    this.finerOwed = false;
+    // The finest cars are a file of their own, fetched when High wants them; without it (offline) they stay as they are.
+    if (full && !heroFineReady()) void loadHeroFine().then(() => { this.finerOwed = this.tier.name === 'high'; }, () => {});
+    this.heroLevel = full && heroFineReady() ? 0 : 1;
     this.carView.setDetail(this.heroLevel);
     for (const v of this.remoteViews) v?.setDetail(this.heroLevel);
   }

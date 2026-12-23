@@ -4,23 +4,66 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>KinDrive</title>
-    <link rel="icon" href="data:," />
+    <meta name="description" content="Drive an endless highway with up to seven friends, each in their own car. In the browser, free, without an account." />
+    <meta name="theme-color" content="#0e5a3a" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="KinDrive" />
+    <meta property="og:description" content="Drive an endless highway with up to seven friends, each in their own car. In the browser, free, without an account." />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e5a3a'/%3E%3Crect x='2.5' y='2.5' width='27' height='27' rx='5' fill='none' stroke='%23eef2ee' stroke-width='1.6'/%3E%3Cpath d='M12.6 7h6.8L25 25H7z' fill='%23eef2ee'/%3E%3Cpath d='M15.4 9h1.2l.3 3.4h-1.8zM15 14.6h2l.4 3.8h-2.8zM14.4 20.4h3.2l.4 4h-4z' fill='%230e5a3a'/%3E%3C/svg%3E" />
+    <!-- Shown until the menu is up (main.ts removes it). Styles and script stand here so that both work before any file has
+         arrived. The build writes the sizes of the files at FILES and puts the stylesheet behind this (vite.config.ts). -->
+    <style>
+      body { margin: 0; background: #0b0e0f; }
+      #boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: #0b0e0f;
+        color: #eef2ee; font: 16px/1.4 'National Park', system-ui, sans-serif; text-align: center; z-index: 100; }
+      #boot h1 { margin: 0; padding: 14px 34px 15px; font-size: 46px; line-height: 1; border-radius: 12px; background: #0e5a3a;
+        box-shadow: inset 0 0 0 4px #0e5a3a, inset 0 0 0 6px #eef2ee; }
+      #boot-line { width: 260px; height: 6px; border-radius: 3px; background: #2f3739; overflow: hidden; }
+      #boot-line i { display: block; height: 100%; background: #f2b233; transform: scaleX(0.02); transform-origin: left; transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1); }
+      #boot button { min-height: 42px; padding: 9px 18px; font: inherit; font-weight: 700; color: #17130a; background: #f2b233; border: 0; border-radius: 8px; cursor: pointer; }
+      #boot button:focus-visible { outline: 2px solid #eef2ee; outline-offset: 2px; }
+      #boot [hidden] { display: none; }
+    </style>
+    <script>
+      (function () {
+        var files = '__FILES__', all = 0, got = 0, seen = {}, over = false;
+        var at = function (id) { return document.getElementById(id); };
+        var show = function (text, share) { if (over || !at('boot')) return; if (text) at('boot-text').textContent = text; if (share) at('boot-line').firstElementChild.style.transform = 'scaleX(' + share + ')'; };
+        /** main.ts tells what it is at: share 0..1 of the whole start. */
+        window.__boot = show;
+        for (var k in typeof files === 'object' ? files : {}) all += files[k];
+        if (all > 0 && window.PerformanceObserver) new PerformanceObserver(function (list) {
+          list.getEntries().forEach(function (e) {
+            var path = e.name.replace(/^https?:\/\/[^/]+/, '');
+            if (!files[path] || seen[path]) return;
+            seen[path] = 1; got += files[path];
+            show('Loading the game: ' + (got / 1048576).toFixed(1) + ' of ' + (all / 1048576).toFixed(1) + ' MB', 0.02 + 0.78 * got / all);
+          });
+        }).observe({ type: 'resource', buffered: true });
+        // A file that does not come (a lost connection, or an old page after an update): once more by itself, then a button.
+        window.addEventListener('error', function (e) {
+          var t = e.target, tag = t && t.tagName;
+          if (tag !== 'SCRIPT' && !(tag === 'LINK' && t.rel === 'stylesheet')) return;
+          try {
+            var last = Number(sessionStorage.getItem('kindrive.reloadedAt')) || 0;
+            if (Date.now() - last > 60000) { sessionStorage.setItem('kindrive.reloadedAt', String(Date.now())); location.reload(); return; }
+          } catch (_) { /* no storage: the button */ }
+          show('A part of the game did not load. Check your connection.');
+          if (at('boot')) { at('boot-again').hidden = false; at('boot-line').hidden = true; }
+          over = true;
+        }, true);
+        setTimeout(function () { if (at('boot') && !over && at('boot-again').hidden) at('boot-slow').hidden = false; }, 20000);
+      })();
+    </script>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
   <body>
-    <!-- Shown until the game starts (main.ts removes it). Inline styles so it appears before any CSS or JS
-         arrives; the second line fades in after 20 s for slow connections. -->
-    <style>
-      #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
-        gap: 10px; background: #0d1014; color: #e8eaed; font: 15px/1.4 system-ui, sans-serif; text-align: center; z-index: 100; }
-      #boot b { font-size: 22px; }
-      #boot span { opacity: 0; max-width: 340px; color: #9aa3ad; animation: boot-slow 0.4s ease 20s forwards; }
-      @keyframes boot-slow { to { opacity: 1; } }
-    </style>
     <div id="boot">
-      <b>KinDrive</b>
-      <div>Loading the game (about 2 MB)…</div>
-      <span>Still loading. On a slow connection this can take a minute. If nothing changes, reload the page.</span>
+      <h1>KinDrive</h1>
+      <div id="boot-line"><i></i></div>
+      <div id="boot-text" role="status">Loading the game…</div>
+      <div id="boot-slow" hidden>Still loading. On a slow connection this can take a minute.</div>
+      <button id="boot-again" type="button" onclick="location.reload()" hidden>Try again</button>
     </div>
     <div id="app"></div>
     <div id="hud"></div>

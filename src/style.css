@@ -202,12 +202,24 @@ body {
 }
 
 .notice {
-  max-width: 460px;
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(460px, calc(100vw - 32px));
+  z-index: 30;
   padding: 14px 16px;
   background: var(--asphalt);
   border: 1px solid var(--line);
   border-radius: 8px;
   pointer-events: auto;
+}
+
+.notice .btn {
+  display: block;
+  margin-top: 10px;
 }
 
 #overlay {
