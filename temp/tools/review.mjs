@@ -22,7 +22,7 @@ const parts = {
     const [ann, ben, cleo] = await Promise.all(['Ann', 'Ben', 'Cleo'].map((n) => page(n)));
     await ann.goto(`${base}/?tier=low`); await name(ann, 'Ann'); await ready(ann); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//); const link = ann.url() + '?tier=low';
     await join(ben, link, 'Ben'); await join(cleo, link, 'Cleo'); await cleo.evaluate(() => __app.currentSession.chooseRole('passenger', { car: 1, seat: 1 })); await cleo.waitForTimeout(900);
-    const cars = () => cleo.evaluate(() => JSON.stringify([__game.carView.root.visible, ...__game.remoteViews.map((v, i) => (v?.root.visible ? [i, Math.round(v.root.position.z + __game.originZ)] : null)).filter(Boolean)]));
+    const cars = () => cleo.evaluate(() => JSON.stringify([__game.carView.seen, ...__game.remoteViews.map((v, i) => (v?.seen ? [i, Math.round(v.root.position.z + __game.originZ)] : null)).filter(Boolean)]));
     ok('riding with Ben: his car in front, Ann behind', await cars() === '[false,[0,13],[1,20]]', await cars()); await ben.context().close(); await cleo.waitForTimeout(1500);
     ok('Ben is away: Ann stands in front, nothing is empty', await cars() === '[false,[0,20]]', await cars()); await shot(cleo, 'Low: the driver Cleo rides with is away');
     // A page that is busy for 7 s right when it connects.

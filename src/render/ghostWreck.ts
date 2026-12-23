@@ -288,6 +288,11 @@ export class GhostWreckView {
     }
   }
 
+  /** Shadow maps on: they throw shadows like every other car. */
+  setShadows(cast: boolean): void {
+    for (const im of this.meshes) im.castShadow = cast;
+  }
+
   begin(): void {
     for (let i = 0; i < this.counts.length; i++) this.counts[i] = 0;
   }

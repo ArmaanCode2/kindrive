@@ -9,6 +9,8 @@ import { SUN_BOX } from './worldShading';
 
 /** Trees, lamp posts and the sky dome: drawn by the main camera, skipped by the mirror camera. */
 export const DECOR_LAYER = 1;
+/** What only the sun sees: a car whose seat the camera is in is not drawn, but throws its shadow. */
+export const SHADOW_LAYER = 4;
 
 export interface RenderContext {
   renderer: THREE.WebGLRenderer;
@@ -49,6 +51,9 @@ export function createScene(renderer: THREE.WebGLRenderer, tier: Tier): RenderCo
   // three.js lights only what a camera on the same layers sees: without this the wet road's mirror would be unlit.
   ambient.layers.enableAll();
   sun.layers.enableAll();
+  // The shadow map takes what the main camera sees, and those.
+  sun.shadow.camera.layers.enable(DECOR_LAYER);
+  sun.shadow.camera.layers.enable(SHADOW_LAYER);
   scene.add(ambient, sun, sun.target);
   const sky = new Sky();
   sky.mesh.layers.set(DECOR_LAYER);

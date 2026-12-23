@@ -11,6 +11,7 @@ import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { BodyMotion } from './bodyMotion';
 import { playerCar, playerWheel, wheelPlace } from './carModel';
+import { SHADOW_LAYER } from './scene';
 import { dented } from './worldShading';
 
 export { BODY_ORIGIN_HEIGHT };
@@ -74,8 +75,13 @@ export class PlayerCarView {
   private drawn = 1;
   /** The wheels turn too fast to see spokes. */
   private fast = false;
-  private lastSpin = 0;
-  /** Seconds since the wheels last turned: they do so with the physics steps, which a fast screen has pictures between. */
+  private lastFront = 0;
+  private lastRear = 0;
+  /** On screen (or else not at all, or for its shadow only). */
+  seen = true;
+  private shadowOnly = false;
+  private seenLayers = 1;
+  /** Seconds since front and rear wheels last turned both: they do so with the physics steps, which a fast screen has pictures between. */
   private stood = 0;
 
   /**
@@ -127,11 +133,12 @@ export class PlayerCarView {
     }
     this.wheels.instanceMatrix.needsUpdate = true;
     this.wheels.instanceColor!.needsUpdate = true;
-    // (Wheels that are braked to a stop slide without turning.)
-    const spin = wheels[0].spin;
-    this.stood = Math.abs(spin - this.lastSpin) > 0.02 ? 0 : this.stood + Math.max(0, dt);
+    // (Wheels that are braked to a stop slide without turning; the handbrake stops the rear ones only.)
+    const front = wheels[0].spin, rear = wheels[2].spin;
+    this.stood = Math.abs(front - this.lastFront) > 0.02 && Math.abs(rear - this.lastRear) > 0.02 ? 0 : this.stood + Math.max(0, dt);
     const fast = vel.lengthSq() > (this.fast ? BLUR_UNTIL * BLUR_UNTIL : BLUR_FROM * BLUR_FROM) && this.stood < 0.1;
-    this.lastSpin = spin;
+    this.lastFront = front;
+    this.lastRear = rear;
     if (fast !== this.fast) { this.fast = fast; this.wheels.geometry = playerWheel(this.car, this.drawn, fast); }
   }
 
@@ -214,8 +221,14 @@ export class PlayerCarView {
     });
   }
 
-  setVisible(v: boolean): void {
-    this.root.visible = v;
+  /** `shadowOnly`: the camera sits in it, so it is not drawn; the sun still sees it. */
+  setVisible(v: boolean, shadowOnly = false): void {
+    this.seen = v;
+    this.root.visible = v || shadowOnly;
+    if (shadowOnly === this.shadowOnly) return;
+    this.shadowOnly = shadowOnly;
+    if (shadowOnly) this.seenLayers = this.body.layers.mask;
+    this.body.layers.mask = this.wheels.layers.mask = shadowOnly ? 1 << SHADOW_LAYER : this.seenLayers;
   }
 
   get isFaded(): boolean {

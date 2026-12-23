@@ -35,7 +35,7 @@ import { hashInts } from '../core/prng';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
 import { seatEye } from '../render/avatar';
-import { GHOST_OPACITY, ghostWreckPose, GhostWreckView, trafficRestHeight } from '../render/ghostWreck';
+import { GHOST_OPACITY, ghostWreckPose, GhostWreckView, PLAYER_REST_HEIGHT, trafficRestHeight } from '../render/ghostWreck';
 import {
   compileAhead, CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, SHATTERED, hitShift, warmCrashEffects, WindshieldDecals, type WindshieldState,
 } from '../render/glass';
@@ -306,6 +306,8 @@ export class Game {
    */
   private readonly drawnPoses: WorldPose[] = [];
   private readonly drawnValid: boolean[] = [];
+  /** Friends' cars drawn as wrecks in this frame. */
+  private readonly wreckDrawn: boolean[] = Array.from({ length: MAX_PLAYERS }, () => false);
   private readonly drawnAt: number[] = [];
   private frameNow = 0;
   /** Our car crashed (it is a wreck until restartRun): it goes back to its spawn slot when the run is over. */
@@ -445,6 +447,7 @@ export class Game {
     this.trafficView.setDetail(this.tier.carDetail, this.tier.name === 'high' ? 26 : this.tier.name === 'mid' ? 13 : 0);
     this.setHeroDetail();
     this.ghosts = new GhostWreckView(this.ctx.scene, GHOST_SLOTS_PER_KIND, this.fadedMaterial);
+    this.ghosts.setShadows(shadows);
     this.applyCrashTier();
 
     this.rig = new CameraRig(1, this.tier.drawDistance + 60);
@@ -687,6 +690,7 @@ export class Game {
     this.carView.setShadows(shadows);
     for (const v of this.remoteViews) v?.setShadows(shadows);
     this.trafficView.setShadows(shadows);
+    this.ghosts.setShadows(shadows);
     if (this.roadTexture.anisotropy !== this.tier.anisotropy) {
       this.roadTexture.anisotropy = this.tier.anisotropy;
       this.roadTexture.needsUpdate = true; // a texture re-upload: only when filtering actually changed
@@ -1136,7 +1140,7 @@ export class Game {
     if (cockpitView) this.carView.motion.pose(this.pos, this.rot, this.seenPos, this.seenRot, 0.5);
     else { this.seenPos.copy(this.pos); this.seenRot.copy(this.rot); }
     const ownCarDrawn = !viewing && !cockpitView && (ownShown || !this.rig.showing);
-    this.carView.setVisible(ownCarDrawn);
+    this.carView.setVisible(ownCarDrawn, !viewing && cockpitView);
     // Own car drawn as a ghost while it is one in a run (paused, or just resumed); not while parked in a lobby.
     this.carView.setFaded(snap.ghost && session !== null && session.driving);
     this.effects.begin(worldSeconds, this.conditions.wet, this.originZ);
@@ -1300,7 +1304,7 @@ export class Game {
     let n = 0;
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const v = this.remoteViews[slot];
-      if (!v || !v.root.visible) continue;
+      if (!v || !v.seen) continue;
       const f = this.dashFriends[n++];
       f.z = v.root.position.z + this.originZ;
       f.color = slotColor(slot);
@@ -1568,6 +1572,7 @@ export class Game {
       const r = session ? session.remotes[slot] : null;
       const wreck = session !== null && (slot !== me || viewing) && wrecks.playerPose(slot, timelineMs, now, this.wreckModel, this.wreckPose);
       const drawn = this.drawnPoses[slot];
+      this.wreckDrawn[slot] = wreck && slot !== hiddenSlot;
       if (wreck) {
         // A ghost wreck (E's faded instanced cars) with a shattered windshield, unless the camera sits in it.
         if (view) view.setVisible(false);
@@ -1585,7 +1590,7 @@ export class Game {
         continue;
       }
       const parked = this.rig.showing && session !== null && slot !== me && this.parkedPose(session, slot, this.rPos, this.rRot);
-      if (!parked && (!r || !r.visible || slot === hiddenSlot || this.rig.showing)) {
+      if (!parked && (!r || !r.visible || this.rig.showing)) {
         if (view) view.setVisible(false);
         continue;
       }
@@ -1604,6 +1609,12 @@ export class Game {
         this.decals.add(view.bodyPos, view.bodyRot, INTACT, view.carId);
         this.remoteBrake[slot] = this.remoteSpeed[slot] = 0;
         view.setVisible(true);
+        continue;
+      }
+      if (slot === hiddenSlot) { // we sit in it: only its shadow is drawn
+        const p = r!.pose;
+        view.updateRemote(this.rPos.set(p.px, p.py, p.pz - originZ), this.rRot.set(p.qx, p.qy, p.qz, p.qw).normalize(), p.steer, 0, this.burstVel.set(p.vx, p.vy, p.vz), dt);
+        view.setVisible(false, true);
         continue;
       }
       {
@@ -1862,7 +1873,7 @@ export class Game {
     cab.begin();
     // Everyone in a crashed car was ejected: wrecks are empty.
     const ownEjected = this.crash.flow.source === 'drive' || this.crash.flow.source === 'solo';
-    if (!viewing && !cockpitView && this.carView.root.visible) {
+    if (!viewing && !cockpitView && this.carView.seen) {
       // Our own car (solo, menu, lobby, driving).
       cab.setCar(this.carView.bodyPos, this.carView.bodyRot, this.carView.carId);
       cab.addGlass();
@@ -1871,7 +1882,7 @@ export class Game {
     }
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const v = this.remoteViews[slot];
-      if (!v || !v.root.visible) continue;
+      if (!v || !v.seen) continue;
       cab.setCar(v.bodyPos, v.bodyRot, v.carId);
       if (!v.isFaded) cab.addGlass();
       if (!this.crash.wrecks.hasPlayer(slot)) this.addPeople(room, slot, me, -1, false);
@@ -1924,7 +1935,7 @@ export class Game {
     if (inCar) distance = 0;
     else {
       const v = car >= 0 && car < MAX_PLAYERS ? this.remoteViews[car] : null;
-      if (v && v.root.visible) { distance = v.root.position.distanceTo(this.rig.camera.position); side = this.sound.sideOf(v.root.position.x, v.root.position.z); }
+      if (v && v.seen) { distance = v.root.position.distanceTo(this.rig.camera.position); side = this.sound.sideOf(v.root.position.x, v.root.position.z); }
     }
     this.sound.horn(distance, side);
   }
@@ -2061,6 +2072,7 @@ export class Game {
       // One that comes between the camera and our car is seen through; one round the camera is not drawn.
       const way = far > 14 ? 0 : this.inTheWay(this.tPos, this.tRot, car.model);
       if (way === 0 || (way === 1 && !this.ghosts.addTraffic(car.model, car.id, car.colorIndex, this.rPos.copy(this.tPos).addScaledVector(THREE.Object3D.DEFAULT_UP, trafficRestHeight(car.model)), this.tRot, false))) view.add(car.model, car.id, car.colorIndex, this.tPos, this.tRot, far, false, true);
+      else if (way === 1) view.shadows.add(this.looks[lookOf(car.model, car.id)].stand, this.tPos, this.tRot, true);
       const shape = this.looks[lookOf(car.model, car.id)];
       this.roadLights.car(shape, this.tPos, this.tRot, far, 0);
       // On and off a little faster than twice in three seconds, each car in its own time.
@@ -2086,11 +2098,12 @@ export class Game {
         ).add(this.boxOffset);
         const way = this.inTheWay(this.tPos, this.tRot, w.model);
         if (way === 0 || (way === 1 && !this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.rPos.set(0, trafficRestHeight(w.model), 0).applyQuaternion(this.tRot).add(this.tPos), this.tRot))) view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
+        else if (way === 1) view.shadows.add(this.looks[lookOf(w.model, w.id)].stand, this.tPos, this.tRot);
       }
       // The shadow under our car. In the lobby only under a car that is there.
       this.tPos.copy(this.pos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.rot));
-      if (!this.rig.showing || this.carView.root.visible) view.shadows.add(playerCar(this.carView.carId).stand, this.tPos, this.rot);
-      if (this.carView.root.visible) {
+      if (!this.rig.showing || this.carView.seen) view.shadows.add(playerCar(this.carView.carId).stand, this.tPos, this.rot);
+      if (this.carView.seen) {
         const own = playerCar(this.carView.carId);
         const v = this.carView; // the lamps lean with the body
         this.rPos.copy(v.bodyPos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(v.bodyRot));
@@ -2121,11 +2134,19 @@ export class Game {
     }
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const r = this.remoteViews[slot];
+      if (this.wreckDrawn[slot]) {
+        const d = this.drawnPoses[slot];
+        this.tRot.set(d.qx, d.qy, d.qz, d.qw);
+        this.tPos.set(d.px, d.py, d.pz - originZ).add(this.boxOffset.set(0, -PLAYER_REST_HEIGHT, 0).applyQuaternion(this.tRot));
+        view.shadows.add(playerCar(this.session!.carOf(slot)).stand, this.tPos, this.tRot);
+        continue;
+      }
       if (!r || !r.root.visible) continue;
       const q = r.root.quaternion;
       this.tPos.copy(r.root.position).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(q));
       const theirs = playerCar(r.carId);
       view.shadows.add(theirs.stand, this.tPos, q);
+      if (!r.seen) continue; // we sit in it
       this.roadLights.car(theirs, this.tPos, q, this.tPos.distanceTo(cam), this.remoteBrake[slot], slot !== this.watchedNow);
       this.effects.spray(theirs, this.tPos, q, this.remoteSpeed[slot], this.tPos.distanceTo(cam));
     }

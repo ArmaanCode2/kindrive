@@ -1,9 +1,9 @@
 // A player's car as it is drawn: two meshes, the wheels where the physics has them, and out of the picture not at all.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { wheelPlace } from '../../src/render/carModel';
+import { playerWheel, wheelPlace } from '../../src/render/carModel';
 import { PlayerCarView } from '../../src/render/playerCarView';
-import { applyLight, type RenderContext } from '../../src/render/scene';
+import { applyLight, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { newConditions } from '../../src/world/conditions';
 
@@ -31,6 +31,34 @@ describe('PlayerCarView', () => {
       const out = new THREE.Vector3(1, 0, 0).transformDirection(m), left = new THREE.Vector3(side, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, w.steer).applyQuaternion(rot);
       expect(out.dot(left)).toBeCloseTo(1, 5);
     });
+  });
+
+  it('shows spokes as a blur only while front and rear wheels turn: the handbrake stops the rear ones', () => {
+    const v = new PlayerCarView(new THREE.MeshLambertMaterial(), true), fast = new THREE.Vector3(0, 0, 20), rot = new THREE.Quaternion(), at = wheels.map((w) => ({ ...w }));
+    const drive = (front: number, rear: number): THREE.BufferGeometry => {
+      for (let n = 0; n < 12; n++) { at.forEach((w, i) => { w.spin += i < 2 ? front : rear; }); v.update(none, rot, at, fast, 1 / 60); }
+      return (v.root.children[1] as THREE.InstancedMesh).geometry;
+    };
+    const blur = playerWheel(v.carId, 1, true), sharp = playerWheel(v.carId, 1);
+    expect(blur).not.toBe(sharp);
+    expect(drive(1, 1)).toBe(blur);
+    expect(drive(1, 0)).toBe(sharp);
+    expect(drive(0, 1)).toBe(sharp);
+    expect(drive(1, 1)).toBe(blur);
+  });
+
+  it('with the camera in its seat it is there for the shadow map only, and comes back as it was', () => {
+    const v = new PlayerCarView(new THREE.MeshLambertMaterial(), true), masks = () => v.root.children.map((m) => m.layers.mask);
+    v.root.traverse((o) => o.layers.enable(3));
+    const before = masks();
+    v.setVisible(false, true);
+    expect([v.seen, v.root.visible]).toEqual([false, true]);
+    expect(masks()).toEqual([1 << SHADOW_LAYER, 1 << SHADOW_LAYER]);
+    v.setVisible(false, true); v.setVisible(true);
+    expect([v.seen, v.root.visible]).toEqual([true, true]);
+    expect(masks()).toEqual(before);
+    v.setVisible(false);
+    expect([v.seen, v.root.visible]).toEqual([false, false]);
   });
 
   it('leaves out a car behind the camera, never one in the picture', () => {

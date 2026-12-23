@@ -41,6 +41,7 @@ varying vec4 vLamp; // both lamps from the car's middle, in its own directions
 varying vec2 vLampZ; // where they stand along the road
 varying vec2 vSunWay;
 varying float vFar;
+varying vec4 vEdge; // metres to the four edges of the sheet
 
 vec2 own( vec2 v ) { return vec2( v.x * turn.y - v.y * turn.x, v.x * turn.x + v.y * turn.y ); }
 
@@ -57,6 +58,7 @@ void main() {
 	vec2 sa = - a * over * uLamps, sb = - b * over * uLamps, ss = - vSunWay * top * uSun.z;
 	vec2 lo = - size.xy - reach + max( vec2( -8.0 ), min( vec2( 0.0 ), min( ss, min( sa, sb ) ) ) ), hi = size.xy + reach + min( vec2( 8.0 ), max( vec2( 0.0 ), max( ss, max( sa, sb ) ) ) );
 	vAt = mix( lo, hi, position.xz );
+	vEdge = vec4( vAt - lo, hi - vAt );
 	vec3 w = vec3( place.x + vAt.x * turn.y + vAt.y * turn.x, 0.0, place.z - vAt.x * turn.x + vAt.y * turn.y );
 	w.y = place.y + place.w * ( w.z - place.z );
 	vKdWorld = w;
@@ -80,6 +82,7 @@ varying vec4 vLamp;
 varying vec2 vLampZ;
 varying vec2 vSunWay;
 varying float vFar;
+varying vec4 vEdge;
 
 /** Metres from a rectangle with round corners; less than 0 inside. */
 float box( vec2 p, vec2 h, float r ) { vec2 q = abs( p ) - h + r; return min( max( q.x, q.y ), 0.0 ) + length( max( q, 0.0 ) ) - r; }
@@ -124,12 +127,14 @@ void main() {
 	float hidden = 1.0 - ( 1.0 - clamp( body, 0.0, 1.0 ) ) * ( 1.0 - round_ ) * ( 1.0 - 0.8 * touch );
 
 	float softer = 0.05 + 0.15 * out_;
+	// A shadow longer than the sheet (a bus under a low sun) runs out before its edge; the others end before that anyway.
+	float ends = smoothstep( 0.0, 1.4, min( min( vEdge.x, vEdge.y ), min( vEdge.z, vEdge.w ) ) );
 	// Colour by colour: what is left in a shadow has the colour of the lights that still reach it.
 	vec3 all_ = uSky, left = uSky * ( 1.0 - hidden );
 	if ( uLamps > 0.0 ) {
 		vec3 pa = kdLampColor * lampFrom( vLampZ.x ), pb = kdLampColor * lampFrom( vLampZ.y );
 		all_ += pa + pb;
-		left += pa + pb - pa * shadow( ( vLamp.xy - vAt ) * ${(1 / LAMP.height).toFixed(5)}, softer ) - pb * shadow( ( vLamp.zw - vAt ) * ${(1 / LAMP.height).toFixed(5)}, softer );
+		left += pa + pb - ends * pa * shadow( ( vLamp.xy - vAt ) * ${(1 / LAMP.height).toFixed(5)}, softer ) - ends * pb * shadow( ( vLamp.zw - vAt ) * ${(1 / LAMP.height).toFixed(5)}, softer );
 	}
 	if ( kdHead > 0.0 ) { // the beam of the car the camera is with: little of it gets below another car
 		vec3 beam = vec3( 1.0, 0.94, 0.82 ) * kdHead * kdHeadAt( vKdWorld, vec3( 0.0, 1.0, 0.0 ) );
@@ -137,7 +142,7 @@ void main() {
 		left += beam * ( 1.0 - hidden );
 	}
 	if ( uSunlight.g > 0.0 ) {
-		float hid = shadow( vSunWay, 0.03 + 0.09 * out_ ), drawn = 0.0;
+		float hid = ends * shadow( vSunWay, 0.03 + 0.09 * out_ ), drawn = 0.0;
 		if ( uMapped > 0.0 ) { // the map lies round our own car only: beyond its rim (kdSunShadow fades out there) this one takes over
 			vec2 at = ( uMap * vec4( vKdWorld, 1.0 ) ).xy, rim = min( at, 1.0 - at );
 			drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
