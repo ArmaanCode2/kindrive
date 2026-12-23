@@ -184,7 +184,7 @@ describe('Last one out', () => {
     const d = new Drive([40, 35]), at = d.cut!.at;
     d.until(5000);
     d.h.join('late');
-    d.h.send(d.socks[1], { t: 'restart', restart: true });
+    d.h.send(d.socks[1], { t: 'restart', press: true });
     d.until(6000);
     expect(d.cut!.at).toBe(at);
   });
@@ -200,7 +200,7 @@ describe('Last one out', () => {
     const d = new Drive([40, 30]);
     d.until(FIRST_CUT_MS + 1000);
     expect(d.cut!.won).toBe(0);
-    for (const s of d.socks) d.h.send(s, { t: 'restart', restart: true });
+    for (const s of d.socks) d.h.send(s, { t: 'restart', press: true });
     expect(d.room.phase).toBe('running');
     expect(d.cut!.won).toBe(-1);
     expect(d.room.players[0].wins).toBe(1);
@@ -237,7 +237,7 @@ describe('Last one out', () => {
   it('a place from the run before does not count', () => {
     const d = new Drive([40, 38]);
     d.until(FIRST_CUT_MS + 5000);
-    for (const s of d.socks) d.h.send(s, { t: 'restart', restart: true });
+    for (const s of d.socks) d.h.send(s, { t: 'restart', press: true });
     d.h.toT0();
     d.h.frameFrom(d.socks[0], frameAt(80, FIRST_CUT_MS + 4900, 0));
     d.until(FIRST_CUT_MS + 400);
