@@ -52,6 +52,9 @@ export class PoliceCars {
   private readonly straight = new THREE.Quaternion();
   private readonly m = new THREE.Matrix4(); private readonly p = new THREE.Vector3(); private readonly q = new THREE.Quaternion(); private readonly one = new THREE.Vector3(1, 1, 1); private readonly c = new THREE.Color();
 
+  /** The cabin of the car we sit in, and whether its mirrors are only painted (the game says it once there is one). */
+  cabinOf: { scene: THREE.Scene; camera: THREE.Camera; mirrors: readonly THREE.Mesh[]; painted: () => boolean } | null = null;
+
   constructor(private readonly scene: THREE.Scene, private readonly paint: THREE.Material, private readonly faded: THREE.Material, private readonly layers: number) {}
 
   /** Paint, lettering and mountings of all three cars, once: 0.2 s of work at one go. Without this the first police car waits for it, and it is done bit by bit over some pictures. */
@@ -72,6 +75,7 @@ export class PoliceCars {
     livery.numbers(); yield;
     WORLD.kdLivery.value = livery.texture(); yield;
     renderer?.initTexture(WORLD.kdLivery.value);
+    const c = this.cabinOf; if (renderer && c?.painted()) { yield; this.glass.ready(renderer, c.scene, c.camera, c.mirrors[0].parent!); }
     this.kits = kits;
     for (const material of [this.paint, this.faded]) for (const kit of this.kits) {
       const im = new THREE.InstancedMesh(kit.mesh, material, SLOTS);

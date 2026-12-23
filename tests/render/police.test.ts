@@ -41,6 +41,13 @@ describe('the lamps', () => {
   const starts = (f: (t: number) => number): number[] => { const out: number[] = []; let was = 1; for (let t = 0; t < 90; t += STEP) { const v = f(t); if (v >= 0.5 && was < 0.5) out.push(t); was = v; } return out; };
   const mostInASecond = (at: number[]): number => at.reduce((most, t, i) => { let n = 0; for (let k = i; k < at.length && at[k] < t + 1; k++) n++; return Math.max(most, n); }, 0);
 
+  it('of all police cars together come on at most three times in any second: their light meets on one road', () => {
+    const all = (t: number): number => { let most = 0; for (let slot = 0; slot < SLOTS; slot++) for (let g = 1; g <= LAMP_GROUPS; g++) most = Math.max(most, lampLevel(g, t, slot)); return most; };
+    const at = starts(all); expect(at.length).toBeGreaterThan(150); expect(mostInASecond(at)).toBeLessThanOrEqual(3);
+    // And in one colour alone, as red is the worst of them.
+    const red = (t: number): number => { let sum = 0; for (let slot = 0; slot < SLOTS; slot++) sum = Math.max(sum, lampLevel(1, t, slot), lampLevel(5, t, slot)); return sum; };
+    expect(mostInASecond(starts(red))).toBeLessThanOrEqual(3);
+  });
   it('never come on more than three times in any second, nor does the light bar as a whole', () => {
     for (let slot = 0; slot < SLOTS; slot++) {
       for (let g = 1; g <= LAMP_GROUPS; g++) { const at = starts((t) => lampLevel(g, t, slot)); expect(at.length, `lamp ${g}`).toBeGreaterThan(60); expect(mostInASecond(at), `lamp ${g} of ${slot}`).toBeLessThanOrEqual(3); }
@@ -51,6 +58,9 @@ describe('the lamps', () => {
   it('burn long enough each time for 30 pictures a second, and never leave the car dark', () => {
     let on = 0, shortest = 9; for (let t = 5; t < 40; t += STEP) { const v = lampLevel(1, t, 0); expect(v).toBeGreaterThanOrEqual(FLASH.rest); expect(v).toBeLessThanOrEqual(1); if (v >= 0.5) on += STEP; else { if (on > 0) shortest = Math.min(shortest, on); on = 0; } }
     expect(shortest).toBeGreaterThan(0.09);
+  });
+  it('do not all show the same: half of the cars begin with blue', () => {
+    const t = FLASH.hold / 2; expect(lampLevel(1, t, 2)).toBeCloseTo(1); expect(lampLevel(1, t, 1)).toBeCloseTo(FLASH.rest); expect(lampLevel(4, t, 1)).toBeCloseTo(1);
   });
   it('are red on the left and blue on the right in turn', () => {
     const t = FLASH.hold / 2; expect(lampLevel(1, t, 0)).toBeCloseTo(1); expect(lampLevel(4, t, 0)).toBeCloseTo(FLASH.rest); expect(lampLevel(4, t + FLASH.turn / 2, 0)).toBeCloseTo(1); expect(lampLevel(1, t + FLASH.turn / 2, 0)).toBeCloseTo(FLASH.rest);

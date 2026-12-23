@@ -11,6 +11,13 @@ export class MirrorLamps {
   private mesh: THREE.InstancedMesh | null = null;
   private readonly m = new THREE.Matrix4(); private readonly p = new THREE.Vector3(); private readonly q = new THREE.Quaternion(); private readonly s = new THREE.Vector3(); private readonly back = new THREE.Quaternion();
 
+  /** Made before it is needed, so that the first police car behind us does not hold up the picture. */
+  ready(renderer: THREE.WebGLRenderer, cabin: THREE.Scene, camera: THREE.Camera, parent: THREE.Object3D): void {
+    const mesh = (this.mesh ??= this.make(parent)); mesh.count = 1; mesh.visible = true;
+    renderer.compile(cabin, camera);
+    mesh.count = 0; mesh.visible = false;
+  }
+
   private make(parent: THREE.Object3D): THREE.InstancedMesh {
     const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1).rotateY(Math.PI), new THREE.ShaderMaterial({
       transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,

@@ -502,6 +502,7 @@ export class Game {
     this.mirror = new RearMirror(this.tier);
     this.cockpit = new Cockpit(this.mirror.texture);
     this.cockpit.setMirrorTexture(this.mirror.texture, this.mirror.live);
+    this.police.cabinOf = { scene: this.cockpit.scene, camera: this.cockpit.camera, mirrors: this.cockpit.mirrorSurfaces, painted: () => !this.mirror.live };
 
     this.gpuTimer = new GpuTimer(renderer.getContext() as WebGL2RenderingContext);
     this.governor = new Governor(this.tier, this.gpuTimer.available);
