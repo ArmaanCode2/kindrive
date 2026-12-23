@@ -1,0 +1,562 @@
+// Friends' cars one can bump into (Phase 4, on trial and off: Simulation.setBumps). Every player's page moves its own car
+// only, and nobody ever takes over somebody else's. So on our page a friend's car is a stand-in: a body with the car's real
+// weight and shape that touches our car and nothing else, kept where the friend's newest state says it is right now
+// (RemoteCarTracker.predict). Both pages work out a bump on their own, each for its own car, and the two agree as well as
+// the two predictions do (temp/research-netcode.md, hard case 2; marks: temp/bump-trial.md).
+//
+// - following: nobody touches it. It is put on its predicted place each step, with the friend's real speed. What it was off
+//   is worked off by small moves, never by extra speed: that would be a harder bump than the friend drives.
+// - free: from the first touch on. The friend's states from before the touch know nothing of it and would drag the car back
+//   through ours like a wall. So it rolls on by itself, with a driver who goes on as before and tyres that grip.
+// - returning: the first state from after the touch is here (or none came for a while). Forces pull it there, blended in,
+//   never stronger than tyres are: as long as it leans on us it can push no harder than a real car.
+//
+// What a touch gives is read from the stand-in itself: nothing else changes its speed, so the difference between the speed
+// it got before the step and the one it has after it is the push, and our car took the opposite through the solver. The
+// crash rules see it as they see a hit by traffic (contact events on our chassis, Simulation.step). The drawn car is this
+// body while there is one: what one sees is what one touches.
+//
+// A graze only one page saw: the other one is told (net/bumpMessage.ts) and gives its car the push it missed, softly.
+import type { PredictedCar, RemoteCarTracker } from '../net/contracts';
+import type { BumpMessage } from '../net/bumpMessage';
+import { MAX_BUMP_X, MAX_BUMP_Z } from '../net/bumpMessage';
+import { CAR_FLAG, MAX_PLAYERS } from '../net/protocol';
+import { RAPIER, GROUP, groups, type PhysicsWorld } from '../physics/physics';
+import { CARS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { CAR_DIMENSIONS, carBox, weighCar, type PlayerCar } from '../vehicle/playerCar';
+import { newPose, type Pose } from './snapshot';
+
+/** What can be tuned (the trial tries other values). Metres, seconds unless said, and shares of one. */
+export const BUMP = {
+  /** No bumping before this run time, ms: the cars start close together. */
+  fromMs: 5000,
+  /** A stand-in for friends nearer than this, until they are further than `far`. */
+  near: 40,
+  far: 45,
+  /** Nothing heard of the friend for so long: no stand-in, ms. */
+  silentMs: 500,
+  /** It only becomes solid with so much room between the cars. */
+  room: 0.1,
+  /** Following: what it is off fades with this time constant, ms, and no faster than `correct` m/s. */
+  settleMs: 60,
+  correct: 8,
+  /** Following and returning: 1 also carries on how the friend's speed was changing (braking, bends), 0 does not. */
+  accel: 0,
+  /** A state counts as "after the touch" from so much later on, ms: the friend's page may see the touch a little later. */
+  marginMs: 34,
+  /** Free for at most so long, ms. */
+  waitMs: 300,
+  /** Then the pull comes in over so long, ms. */
+  blendMs: 100,
+  /** How hard it pulls: 1/s (about 1 / this until it is there), up to `grip` m/s2 and `turn` rad/s2. */
+  pull: 8,
+  grip: 12,
+  turn: 12,
+  /** 1: Rapier looks ahead for the stand-in as for our own car, so that both are held up alike when they meet fast; 0: not. */
+  ccd: 1,
+  /** Free: 1 with tyres and a driver, 0 a sliding block. */
+  tyres: 1,
+  /** A push of so many m/s in one step, during a touch, is a new hit. */
+  hit: 0.5,
+  /** Messages: only touches of at least so much, m/s; they wait so long for a touch of our own, and are too old after `noteOldMs`. */
+  noteFrom: 0.3,
+  noteWaitMs: 150,
+  noteOldMs: 700,
+  /** What a message can do to our car at most, m/s, and over how many steps. */
+  noteMost: 3,
+  noteSteps: 3,
+};
+export type BumpTuning = { -readonly [K in keyof typeof BUMP]: number };
+
+/** Touches further apart than this are two, ms. */
+const NEW_TOUCH_MS = 150;
+/** A hit takes a step or three; another one within a touch comes later than this, ms. */
+const SAME_HIT_MS = 50;
+/** A touch is summed up for so long before the friend is told, ms. */
+const SUM_MS = 100;
+/** Speed changes under this are rounding, m/s. */
+const TOUCH_DV = 0.01;
+/** Off by more than this, the friend is somewhere else (put back on the road, a clock that jumped): start again there, m. */
+const LOST_M = 5;
+/** Untouched for so long, and with this much room at its place, it follows again. */
+const FREE_AGAIN_MS = 50;
+const FREE_AGAIN_ROOM = 0.1;
+/** The springs: height and tilt are held at any time, 1/s, height by at most so many m/s. */
+const HOLD = 10;
+const HOLD_MOST = 3;
+/** The free car's driver: brakes at full pedal, engine per m/s of speed, air and rolling drag (cars.ts, roughly). */
+const BRAKES = 19;
+const PULL_AWAY = 8;
+const POWER = 200;
+const AIR = 0.00037;
+const ROLL = 0.12;
+/** And its tyres: they grip fully from this slip on (its tangent), and steady the turning, 1/s. */
+const BEST_SLIP = 0.095;
+const STEADY = 8;
+const HEARD = 8;
+const LOG = 4;
+
+export type BumpMode = 'off' | 'waiting' | 'following' | 'free' | 'returning';
+
+/** What the session knows about a friend; it keeps this up to date. */
+export interface Friend {
+  /** Drives in this run (not out, not a passenger). */
+  inRun: boolean;
+  /** Linked to us directly: through the room the news are too old. */
+  direct: boolean;
+  car: CarId;
+  tracker: RemoteCarTracker | null;
+}
+
+export const newPredictedCar = (): PredictedCar => ({
+  runMs: 0, px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, throttle: 0, brake: 0, flags: 0,
+});
+
+/**
+ * Room between two cars seen from above, m: the widest gap along the sides of either (negative: so deep are they inside
+ * each other). (dx, dz) from one to the other; (ax, az) and (bx, bz) where they point, unit length.
+ */
+export function carGap(dx: number, dz: number, ax: number, az: number, bx: number, bz: number): number {
+  const L = CAR_DIMENSIONS.halfLength, W = CAR_DIMENSIONS.halfWidth;
+  const c = Math.abs(ax * bx + az * bz), s = Math.abs(ax * bz - az * bx);
+  const along = L + L * c + W * s, across = W + L * s + W * c;
+  return Math.max(
+    Math.abs(dx * ax + dz * az) - along, Math.abs(dx * az - dz * ax) - across,
+    Math.abs(dx * bx + dz * bz) - along, Math.abs(dx * bz - dz * bx) - across,
+  );
+}
+
+const clamp = (v: number, most: number): number => (v > most ? most : v < -most ? -most : v);
+
+/** One friend's stand-in. */
+export class StandIn {
+  readonly friend: Friend = { inRun: false, direct: false, car: DEFAULT_CAR, tracker: null };
+  mode: BumpMode = 'off';
+  /** Where the body was after the last two steps, physics coordinates, for drawing (like the own car's). */
+  readonly prev: Pose = newPose();
+  readonly curr: Pose = newPose();
+  /** Where the friend's newest state says it is at the end of this step (z without the floating origin). */
+  readonly at = newPredictedCar();
+  /** Touches, and the run time of the first and last step of the newest one, ms. */
+  touches = 0;
+  touchMs = -Infinity;
+  lastMs = -Infinity;
+  /** The last ones, start and end. */
+  readonly log = new Float64Array(2 * LOG).fill(-Infinity);
+  knockMs = -Infinity;
+  /** The push so far (N s) and its turning (N m s), and whether the friend was told. */
+  jx = 0;
+  jz = 0;
+  spin = 0;
+  told = true;
+  /** How far the pull is blended in, 0..1. */
+  back = 0;
+  /** Before the touch: how fast it turned, and slid sideways. */
+  turning = 0;
+  sliding = 0;
+  /** Speed given to it before the step. */
+  readonly v = { x: 0, y: 0, z: 0 };
+  readonly w = { x: 0, y: 0, z: 0 };
+  /** Which car the body weighs as now. */
+  weighs: CarId | null = null;
+  readonly inertia = { x: 1, y: 1, z: 1 };
+
+  constructor(readonly slot: number, readonly body: RAPIER.RigidBody, readonly collider: RAPIER.Collider) {}
+
+  /** There is a body one can touch (and that is what to draw). */
+  get solid(): boolean {
+    return this.mode === 'following' || this.mode === 'free' || this.mode === 'returning';
+  }
+}
+
+interface Heard { from: number; steps: number; runMs: number; jx: number; jy: number; jz: number; px: number; py: number; pz: number }
+
+const newNote = (): BumpMessage => ({ t: 'bump', car: 0, runMs: 0, jx: 0, jy: 0, jz: 0, px: 0, py: 0, pz: 0 });
+
+export class BumpCars {
+  /** By slot. All made at once: nothing is made while driving. */
+  readonly friends: readonly StandIn[];
+  /** To tell the friends after this step, entries 0..noteCount-1 (reused: send or copy them now). `car` is whom to tell. */
+  readonly notes: readonly BumpMessage[] = Array.from({ length: 2 * MAX_PLAYERS }, newNote);
+  noteCount = 0;
+  /** Messages that gave our car a push it had missed. */
+  notesUsed = 0;
+  private readonly heard: readonly Heard[] = Array.from({ length: HEARD }, () => ({ from: -1, steps: 0, runMs: 0, jx: 0, jy: 0, jz: 0, px: 0, py: 0, pz: 0 }));
+  // Our car at the end of this step, from above.
+  private ox = 0;
+  private oz = 0;
+  private ofx = 0;
+  private ofz = 1;
+  // What the free car's driver and tyres do.
+  private ax = 0;
+  private az = 0;
+  private aw = 0;
+  // Scratch objects for Rapier, so that a step does not allocate.
+  private readonly p = { x: 0, y: 0, z: 0 };
+  private readonly s = { x: 0, y: 0, z: 0 };
+  private readonly q = { x: 0, y: 0, z: 0, w: 1 };
+
+  constructor(private readonly physics: PhysicsWorld, readonly tuning: Readonly<BumpTuning> = BUMP) {
+    const list: StandIn[] = [];
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const body = physics.world.createRigidBody(
+        RAPIER.RigidBodyDesc.dynamic().setTranslation(0, -500 - 10 * i, 0).setGravityScale(0).setCcdEnabled(tuning.ccd > 0).setCanSleep(false).setEnabled(false),
+      );
+      list.push(new StandIn(i, body, physics.world.createCollider(carBox().setCollisionGroups(groups(GROUP.FRIEND, GROUP.CAR)), body)));
+    }
+    this.friends = list;
+  }
+
+  /**
+   * Before the physics step that ends at run time `tNextMs` (after the floating origin has moved): where each friend's car
+   * has to go. `on`: our car can be bumped at all (it is in the run, no ghost, not paused).
+   */
+  preStep(car: PlayerCar, tNextMs: number, dt: number, on: boolean): void {
+    this.noteCount = 0;
+    const p = car.body.translation(this.p), v = car.body.linvel(this.s), q = car.body.rotation(this.q);
+    this.ox = p.x + v.x * dt;
+    this.oz = p.z + v.z * dt;
+    const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y), n = Math.sqrt(fx * fx + fz * fz) || 1;
+    this.ofx = fx / n; this.ofz = fz / n;
+    const go = on && tNextMs >= this.tuning.fromMs;
+    for (let i = 0; i < this.friends.length; i++) {
+      const f = this.friends[i];
+      if (!go || !this.isNear(f, tNextMs)) this.hide(f);
+      else if (!f.solid) this.show(f, dt);
+      else if (f.mode === 'following') this.follow(f, dt);
+      else this.push(f, tNextMs, dt);
+    }
+    this.givePushes(car, tNextMs, go);
+  }
+
+  /** After the physics step: who was touched, and how hard. */
+  postStep(tNextMs: number): void {
+    const T = this.tuning;
+    for (let i = 0; i < this.friends.length; i++) {
+      const f = this.friends[i];
+      if (!f.solid) continue;
+      const a = f.prev, b = f.curr;
+      a.x = b.x; a.y = b.y; a.z = b.z; a.qx = b.qx; a.qy = b.qy; a.qz = b.qz; a.qw = b.qw;
+      this.readPose(f);
+      const v = f.body.linvel(this.s), dx = v.x - f.v.x, dz = v.z - f.v.z, dv = Math.sqrt(dx * dx + dz * dz);
+      if (dv > TOUCH_DV) {
+        const first = tNextMs - f.lastMs > NEW_TOUCH_MS, hard = dv >= T.hit;
+        if (first || (hard && tNextMs - f.knockMs > SAME_HIT_MS)) this.startTouch(f, tNextMs);
+        if (hard) f.knockMs = tNextMs;
+        f.lastMs = tNextMs;
+        f.log[2 * (f.touches % LOG) + 1] = tNextMs;
+        if (!f.told) {
+          const m = CARS[f.friend.car].mass, w = f.body.angvel(this.s);
+          f.jx += m * dx; f.jz += m * dz;
+          f.spin += f.inertia.y * (w.y - f.w.y);
+        }
+      }
+      if (!f.told && tNextMs - f.touchMs >= SUM_MS) this.tell(f);
+    }
+  }
+
+  /** The friend in slot `from` tells of a touch (net/bumpMessage.ts, checked). It is looked at once our own page would have seen it. */
+  hear(from: number, m: BumpMessage): void {
+    if (from < 0 || from >= this.friends.length) return;
+    for (let i = 0; i < HEARD; i++) {
+      const h = this.heard[i];
+      if (h.from >= 0) continue;
+      h.from = from; h.steps = 0; h.runMs = m.runMs;
+      h.jx = m.jx; h.jy = m.jy; h.jz = m.jz;
+      h.px = m.px; h.py = m.py; h.pz = m.pz;
+      return;
+    }
+  }
+
+  /** The floating origin moved. */
+  shiftZ(dz: number): void {
+    for (let i = 0; i < this.friends.length; i++) {
+      const f = this.friends[i];
+      if (!f.solid) continue;
+      const t = f.body.translation(this.p);
+      t.z += dz;
+      f.body.setTranslation(t, true);
+      f.prev.z += dz;
+      f.curr.z += dz;
+    }
+  }
+
+  /** A new run, or our car was put somewhere else: no friend is here until the next step looks, and nothing was touched. */
+  clear(): void {
+    for (const f of this.friends) {
+      this.hide(f);
+      f.touchMs = f.lastMs = f.knockMs = -Infinity;
+      f.log.fill(-Infinity);
+      f.told = true;
+    }
+    for (const h of this.heard) h.from = -1;
+    this.noteCount = 0;
+  }
+
+  // ------------------------------------------------------------- which friends
+
+  private isNear(f: StandIn, tNextMs: number): boolean {
+    const { friend, at } = f, T = this.tuning;
+    if (!friend.inRun || !friend.direct || !friend.tracker?.predict?.(tNextMs, at, T.accel)) return false;
+    if ((at.flags & (CAR_FLAG.PAUSED | CAR_FLAG.GHOST)) !== 0 || tNextMs - at.runMs > T.silentMs) return false;
+    at.pz -= this.physics.originZ;
+    const dx = at.px - this.ox, dz = at.pz - this.oz, reach = f.solid ? T.far : T.near;
+    return dx * dx + dz * dz < reach * reach;
+  }
+
+  private hide(f: StandIn): void {
+    if (f.solid) {
+      if (!f.told) this.tell(f);
+      f.body.setEnabled(false);
+    }
+    f.mode = 'off';
+  }
+
+  /** A friend came near: solid from now on, unless that would be inside our car. */
+  private show(f: StandIn, dt: number): void {
+    const at = f.at;
+    if (this.gapAt(at.px, at.pz, at.qx, at.qy, at.qz, at.qw) < this.tuning.room) {
+      f.mode = 'waiting';
+      return;
+    }
+    if (f.weighs !== f.friend.car) {
+      f.weighs = f.friend.car;
+      weighCar(f.body, CARS[f.friend.car], f.inertia);
+    }
+    f.body.setEnabled(true);
+    f.mode = 'following';
+    const p = this.p;
+    p.x = at.px - at.vx * dt; p.y = at.py - at.vy * dt; p.z = at.pz - at.vz * dt;
+    f.body.setTranslation(p, true);
+    this.turnedBack(at, dt);
+    f.body.setRotation(this.q, true);
+    this.giveSpeed(f);
+    this.readPose(f);
+    Object.assign(f.prev, f.curr);
+  }
+
+  // ------------------------------------------------------------- where it goes
+
+  /** Nobody touches it: on its place, with the friend's own speed. */
+  private follow(f: StandIn, dt: number): void {
+    const { at, body } = f, T = this.tuning, p = body.translation(this.p);
+    // Where it has to stand before the step to be at its place after it, and how far off it is.
+    const bx = at.px - at.vx * dt, by = at.py - at.vy * dt, bz = at.pz - at.vz * dt;
+    const ex = p.x - bx, ey = p.y - by, ez = p.z - bz, off = Math.sqrt(ex * ex + ey * ey + ez * ez);
+    if (off > LOST_M) {
+      this.hide(f);
+      return;
+    }
+    const share = 1 - Math.exp((-1000 * dt) / T.settleMs), keep = off > 1e-6 ? 1 - Math.min(share, (T.correct * dt) / off) : 0;
+    const x = bx + ex * keep, z = bz + ez * keep;
+    if (off > 1e-6) {
+      // Not into our car: there it is pulled with a car's strength, not put.
+      const after = this.gapAt(x + at.vx * dt, z + at.vz * dt, at.qx, at.qy, at.qz, at.qw);
+      if (after < 0.02 && after < this.gapAt(p.x + at.vx * dt, p.z + at.vz * dt, at.qx, at.qy, at.qz, at.qw)) {
+        f.mode = 'returning';
+        f.back = 1;
+        this.pull(f, 0, dt);
+        return;
+      }
+    }
+    const r = body.rotation(this.q), qx = r.x, qy = r.y, qz = r.z, qw = r.w;
+    p.x = x; p.y = by + ey * keep; p.z = z;
+    body.setTranslation(p, true);
+    this.turnedBack(at, dt);
+    const t = this.q, k = qx * t.x + qy * t.y + qz * t.z + qw * t.w < 0 ? -share : share, o = 1 - share;
+    const x1 = qx * o + t.x * k, y1 = qy * o + t.y * k, z1 = qz * o + t.z * k, w1 = qw * o + t.w * k;
+    const n = Math.sqrt(x1 * x1 + y1 * y1 + z1 * z1 + w1 * w1) || 1;
+    t.x = x1 / n; t.y = y1 / n; t.z = z1 / n; t.w = w1 / n;
+    body.setRotation(t, true);
+    this.giveSpeed(f);
+  }
+
+  /** Free or returning. */
+  private push(f: StandIn, tNextMs: number, dt: number): void {
+    const { at } = f, T = this.tuning;
+    if (f.mode === 'free') {
+      // (A millisecond for the rounding of the friend's clock.)
+      if (at.runMs + 1 < f.touchMs + T.marginMs && tNextMs - f.touchMs <= T.waitMs) {
+        this.roll(f, dt);
+        this.move(f, this.ax, this.az, this.aw, dt);
+        return;
+      }
+      f.mode = 'returning';
+      f.back = 0;
+    }
+    if (tNextMs - f.lastMs > FREE_AGAIN_MS && this.gapAt(at.px, at.pz, at.qx, at.qy, at.qz, at.qw) > FREE_AGAIN_ROOM) {
+      f.mode = 'following';
+      this.follow(f, dt);
+      return;
+    }
+    f.back = Math.min(1, f.back + (1000 * dt) / T.blendMs);
+    this.pull(f, f.back, dt);
+  }
+
+  /** Forces toward its place: `share` of them, the rest is the driver who goes on as before. */
+  private pull(f: StandIn, share: number, dt: number): void {
+    const { at } = f, T = this.tuning, k = T.pull;
+    const p = f.body.translation(this.p), ex = at.px - at.vx * dt - p.x, ez = at.pz - at.vz * dt - p.z;
+    if (ex * ex + ez * ez > LOST_M * LOST_M) {
+      this.hide(f);
+      return;
+    }
+    if (share >= 1) this.noteDriving(f); // (its states are from after the last touch: the next one starts from here)
+    this.roll(f, dt); // (needs this.p no more)
+    const v = f.body.linvel(this.s), rest = 1 - share;
+    let ax = share * (k * k * ex + 2 * k * (at.vx - v.x)) + rest * this.ax, az = share * (k * k * ez + 2 * k * (at.vz - v.z)) + rest * this.az;
+    const a = Math.sqrt(ax * ax + az * az);
+    if (a > T.grip) { ax *= T.grip / a; az *= T.grip / a; }
+    const q = f.body.rotation(this.q), w = f.body.angvel(this.s);
+    const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+    const tx = 2 * (at.qx * at.qz + at.qw * at.qy), tz = 1 - 2 * (at.qx * at.qx + at.qy * at.qy);
+    const angle = Math.atan2(tx * fz - tz * fx, tx * fx + tz * fz);
+    this.move(f, ax, az, clamp(share * (k * k * angle + 2 * k * (at.wy - w.y)) + rest * this.aw, T.turn), dt);
+  }
+
+  /** What the car does by itself: its driver holds pedals and wheel as before the touch, its tyres grip. Into ax, az, aw. */
+  private roll(f: StandIn, dt: number): void {
+    this.ax = this.az = this.aw = 0;
+    const T = this.tuning, at = f.at;
+    if (T.tyres <= 0) return;
+    const q = f.body.rotation(this.q);
+    let fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+    const n = Math.sqrt(fx * fx + fz * fz) || 1;
+    fx /= n; fz /= n;
+    const v = f.body.linvel(this.s), ahead = v.x * fx + v.z * fz, left = v.x * fz - v.z * fx, speed = Math.abs(ahead);
+    // (While reversing, the brake pedal is the engine: as good as nothing for a tenth of a second.)
+    const brake = (at.flags & CAR_FLAG.HANDBRAKE) !== 0 ? 1 : (at.flags & CAR_FLAG.REVERSING) !== 0 ? 0 : at.brake;
+    const hold = Math.min(speed / dt, ROLL + AIR * speed * speed + (brake > 0.05 ? Math.min(T.grip, BRAKES * brake) : 0)); // (brakes stop a car, they do not turn it round)
+    let along = ahead > 0 ? -hold : hold;
+    if (brake <= 0.05) along += at.throttle * Math.min(PULL_AWAY, POWER / Math.max(speed, 1));
+    const slip = (left - f.sliding) / (BEST_SLIP * Math.max(speed, 5));
+    const across = clamp(ahead * f.turning - T.grip * clamp(1.5 * slip, 1), T.grip);
+    this.ax = along * fx + across * fz;
+    this.az = along * fz - across * fx;
+    const w = f.body.angvel(this.s);
+    this.aw = -clamp(STEADY * (w.y - f.turning), T.turn);
+  }
+
+  /** Speed for this step: what it has, plus these accelerations; the springs hold height and tilt. */
+  private move(f: StandIn, ax: number, az: number, aw: number, dt: number): void {
+    const { at, body } = f, v = body.linvel(this.s);
+    f.v.x = v.x + ax * dt;
+    f.v.z = v.z + az * dt;
+    const p = body.translation(this.p);
+    f.v.y = at.vy + clamp(HOLD * (at.py - at.vy * dt - p.y), HOLD_MOST);
+    const w = body.angvel(this.s), q = body.rotation(this.q);
+    // From its own up to the friend's: the axis between them.
+    const ux = 2 * (q.x * q.y - q.w * q.z), uy = 1 - 2 * (q.x * q.x + q.z * q.z), uz = 2 * (q.y * q.z + q.w * q.x);
+    const tx = 2 * (at.qx * at.qy - at.qw * at.qz), ty = 1 - 2 * (at.qx * at.qx + at.qz * at.qz), tz = 2 * (at.qy * at.qz + at.qw * at.qx);
+    f.w.x = HOLD * (uy * tz - uz * ty);
+    f.w.y = w.y + aw * dt;
+    f.w.z = HOLD * (ux * ty - uy * tx);
+    body.setLinvel(f.v, true);
+    body.setAngvel(f.w, true);
+  }
+
+  /** The friend's own speed. How the car is driven is kept for when it is touched next. */
+  private giveSpeed(f: StandIn): void {
+    const { at, body } = f;
+    f.v.x = at.vx; f.v.y = at.vy; f.v.z = at.vz;
+    f.w.x = at.wx; f.w.y = at.wy; f.w.z = at.wz;
+    body.setLinvel(f.v, true);
+    body.setAngvel(f.w, true);
+    this.noteDriving(f);
+  }
+
+  private noteDriving(f: StandIn): void {
+    const at = f.at;
+    let fx = 2 * (at.qx * at.qz + at.qw * at.qy), fz = 1 - 2 * (at.qx * at.qx + at.qy * at.qy);
+    const n = Math.sqrt(fx * fx + fz * fz) || 1;
+    fx /= n; fz /= n;
+    f.turning = at.wy;
+    f.sliding = at.vx * fz - at.vz * fx;
+  }
+
+  /** The friend's rotation one step earlier, into this.q. */
+  private turnedBack(at: PredictedCar, dt: number): void {
+    const h = -0.5 * dt, x = at.wx * h, y = at.wy * h, z = at.wz * h, q = this.q;
+    const qx = at.qx + x * at.qw + y * at.qz - z * at.qy, qy = at.qy - x * at.qz + y * at.qw + z * at.qx;
+    const qz = at.qz + x * at.qy - y * at.qx + z * at.qw, qw = at.qw - x * at.qx - y * at.qy - z * at.qz;
+    const n = Math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw) || 1;
+    q.x = qx / n; q.y = qy / n; q.z = qz / n; q.w = qw / n;
+  }
+
+  /** Room between our car after this step and a car at (x, z). */
+  private gapAt(x: number, z: number, qx: number, qy: number, qz: number, qw: number): number {
+    const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), n = Math.sqrt(fx * fx + fz * fz) || 1;
+    return carGap(x - this.ox, z - this.oz, this.ofx, this.ofz, fx / n, fz / n);
+  }
+
+  private readPose(f: StandIn): void {
+    const t = f.body.translation(this.p), r = f.body.rotation(this.q), c = f.curr;
+    c.x = t.x; c.y = t.y; c.z = t.z;
+    c.qx = r.x; c.qy = r.y; c.qz = r.z; c.qw = r.w;
+  }
+
+  // ------------------------------------------------------------- touches
+
+  private startTouch(f: StandIn, tNextMs: number): void {
+    if (!f.told) this.tell(f);
+    f.touches++;
+    f.touchMs = f.knockMs = tNextMs; // (its full strength often comes a step later: still the same hit)
+    f.log[2 * (f.touches % LOG)] = tNextMs;
+    f.jx = f.jz = f.spin = 0;
+    f.told = false;
+    f.mode = 'free';
+  }
+
+  /** The touch as the friend's page should have felt it. */
+  private tell(f: StandIn): void {
+    f.told = true;
+    const j2 = f.jx * f.jx + f.jz * f.jz, spec = CARS[f.friend.car];
+    if (!(Math.sqrt(j2) >= this.tuning.noteFrom * spec.mass) || this.noteCount >= this.notes.length) return;
+    const n = this.notes[this.noteCount++], q = f.body.rotation(this.q);
+    n.car = f.slot;
+    n.runMs = Math.round(f.touchMs);
+    n.jx = f.jx; n.jy = 0; n.jz = f.jz; // (up and down the springs take it)
+    // A place that turns the car as much as the push did: beside its centre of mass, square to the push.
+    const rx = (-f.jz * f.spin) / j2, rz = (f.jx * f.spin) / j2;
+    let fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+    const u = Math.sqrt(fx * fx + fz * fz) || 1;
+    fx /= u; fz /= u;
+    n.px = clamp(rx * fz - rz * fx, MAX_BUMP_X);
+    n.py = spec.comY;
+    n.pz = clamp(rx * fx + rz * fz + spec.comZ, MAX_BUMP_Z);
+  }
+
+  /** Touches we were told of: if our own page saw none, our car gets the push now, over a few steps. */
+  private givePushes(car: PlayerCar, tNextMs: number, on: boolean): void {
+    const T = this.tuning;
+    for (let i = 0; i < HEARD; i++) {
+      const h = this.heard[i];
+      if (h.from < 0) continue;
+      if (h.steps === 0) {
+        if (tNextMs < h.runMs + T.noteWaitMs) continue; // our own touch may still come
+        const f = this.friends[h.from];
+        if (!on || !f.solid || tNextMs - h.runMs > T.noteOldMs || this.felt(f, h.runMs)) {
+          h.from = -1;
+          continue;
+        }
+        const size = Math.sqrt(h.jx * h.jx + h.jy * h.jy + h.jz * h.jz), k = Math.min(1, (T.noteMost * car.spec.mass) / size) / T.noteSteps;
+        h.jx *= k; h.jy *= k; h.jz *= k;
+        h.steps = T.noteSteps;
+        this.notesUsed++;
+      }
+      const p = car.body.translation(this.p), q = car.body.rotation(this.q), s = this.s;
+      p.x += (1 - 2 * (q.y * q.y + q.z * q.z)) * h.px + 2 * (q.x * q.y - q.w * q.z) * h.py + 2 * (q.x * q.z + q.w * q.y) * h.pz;
+      p.y += 2 * (q.x * q.y + q.w * q.z) * h.px + (1 - 2 * (q.x * q.x + q.z * q.z)) * h.py + 2 * (q.y * q.z - q.w * q.x) * h.pz;
+      p.z += 2 * (q.x * q.z - q.w * q.y) * h.px + 2 * (q.y * q.z + q.w * q.x) * h.py + (1 - 2 * (q.x * q.x + q.y * q.y)) * h.pz;
+      s.x = h.jx; s.y = h.jy; s.z = h.jz;
+      car.body.applyImpulseAtPoint(s, p, true);
+      if (--h.steps <= 0) h.from = -1;
+    }
+  }
+
+  private felt(f: StandIn, runMs: number): boolean {
+    const w = this.tuning.noteWaitMs;
+    for (let i = 0; i < 2 * LOG; i += 2) if (f.log[i + 1] >= runMs - w && f.log[i] <= runMs + w) return true;
+    return false;
+  }
+}

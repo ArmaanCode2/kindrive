@@ -17,9 +17,11 @@
 //   any, when sample() has not been called for over 1 s, and after reset().
 // - Duplicate and late samples are ignored by tick (u16, wrapping); a sample with the same tick and
 //   run time but different flags (the PAUSED frame a hiding tab sends in the same step) is taken.
+// - predict() is the same extrapolation for physics (friends' cars one can bump into): the newest sample at once,
+//   without the offset, and without touching what is drawn.
 //
 // All state lives in typed arrays and nothing is allocated per push() or sample().
-import type { CarStateRecord, RemoteCarTracker, RemotePose } from './contracts';
+import type { CarStateRecord, PredictedCar, RemoteCarTracker, RemotePose } from './contracts';
 import { CAR_FLAG } from './protocol';
 
 /** Full-speed extrapolation horizon; beyond it the car glides and is reported stale. */
@@ -53,11 +55,15 @@ export const MAX_FRAME_DEVIATION_M = 0.7;
 export const TICK_RESTART_STREAK = 5;
 /** A gap between sample() calls longer than this drops the offset (a new run, or a stopped loop). */
 const MAX_FRAME_GAP_MS = 1000;
+/** predict() with `accel`: tyres can do this much, m/s2; twice as much between two samples was a hit, not driving. */
+const MAX_ACCEL = 14;
+/** Samples further apart than this say nothing about how the car is driven now, ms. */
+const MAX_ACCEL_GAP_MS = 250;
 
 // Field offsets of one stored sample in a Float64Array.
 const RUN = 0, PX = 1, PY = 2, PZ = 3, QX = 4, QY = 5, QZ = 6, QW = 7;
-const VX = 8, VY = 9, VZ = 10, WX = 11, WY = 12, WZ = 13, STEER = 14;
-const FIELDS = 15;
+const VX = 8, VY = 9, VZ = 10, WX = 11, WY = 12, WZ = 13, STEER = 14, THROTTLE = 15, BRAKE = 16;
+const FIELDS = 17;
 
 // Field offsets of a pose (position + orientation) in a Float64Array.
 const POSE = 7;
@@ -65,9 +71,10 @@ const POSE = 7;
 // Slots of the scalar scratch array: run time of this frame, time since the previous frame, age of
 // the basis sample, run time of the previous frame, velocity factor of the last extrapolation (1 at
 // full speed, less while gliding), silence (run time drawn since the last new sample, counting only
-// ordinary frames), the basis sample's speed, and its full-speed horizon (ms of age).
-const NOW = 0, DT = 1, AGE = 2, LAST = 3, VK = 4, SILENCE = 5, SPEED = 6, FULL = 7;
-const SCALARS = 8;
+// ordinary frames), the basis sample's speed, its full-speed horizon (ms of age), and how long the last
+// extrapolation ran at full speed, s.
+const NOW = 0, DT = 1, AGE = 2, LAST = 3, VK = 4, SILENCE = 5, SPEED = 6, FULL = 7, RAN = 8;
+const SCALARS = 9;
 
 class Tracker implements RemoteCarTracker {
   fallbackAgeMs = 0;
@@ -78,6 +85,8 @@ class Tracker implements RemoteCarTracker {
   private pendingGen = 0;
   private hasPending = false;
   private olderStreak = 0;
+  /** How the speed changed between the last two samples, m/s2 (predict). */
+  private readonly accel = new Float64Array(3);
 
   /** Sample being drawn (switched to `pending` on the first sample() after a push). */
   private readonly basis = new Float64Array(FIELDS);
@@ -99,6 +108,7 @@ class Tracker implements RemoteCarTracker {
   /** Scratch poses. */
   private readonly before = new Float64Array(POSE);
   private readonly after = new Float64Array(POSE);
+  private readonly predicted = new Float64Array(POSE);
   /**
    * Scalars shared with the helpers (slots above). Passing a double into, or returning one from, a call
    * the JIT does not inline boxes it, so the helpers read and write them here instead.
@@ -126,12 +136,13 @@ class Tracker implements RemoteCarTracker {
     }
     this.olderStreak = 0;
     const p = this.pending;
+    this.noteAccel(s);
     p[RUN] = s.runMs;
     p[PX] = s.px; p[PY] = s.py; p[PZ] = s.pz;
     p[QX] = s.qx; p[QY] = s.qy; p[QZ] = s.qz; p[QW] = s.qw;
     p[VX] = s.vx; p[VY] = s.vy; p[VZ] = s.vz;
     p[WX] = s.wx; p[WY] = s.wy; p[WZ] = s.wz;
-    p[STEER] = s.steer;
+    p[STEER] = s.steer; p[THROTTLE] = s.throttle; p[BRAKE] = s.brake;
     this.pendingFlags = s.flags;
     this.pendingTick = s.tick & 0xffff;
     this.pendingGen++;
@@ -247,6 +258,35 @@ class Tracker implements RemoteCarTracker {
     return true;
   }
 
+  predict(nowRunMs: number, out: PredictedCar, accel = 0): boolean {
+    if (!this.hasPending) return false;
+    const p = this.pending, sc = this.scalars, pose = this.predicted;
+    // sample() works with the same scalars, and carries some of them to the next frame: put them back afterwards.
+    const now = sc[NOW], age = sc[AGE], vk = sc[VK], full = sc[FULL], ran = sc[RAN];
+    if (this.basisGen !== this.pendingGen) {
+      const arrivedAge = Math.max(nowRunMs - p[RUN], this.fallbackAgeMs);
+      sc[FULL] = arrivedAge < MAX_EXTRAPOLATION_MS ? MAX_EXTRAPOLATION_MS
+        : arrivedAge > MAX_FULL_SPEED_AGE_MS ? MAX_FULL_SPEED_AGE_MS : arrivedAge;
+    }
+    sc[NOW] = nowRunMs;
+    this.extrapolate(pose, p, this.pendingFlags);
+    const k = sc[VK], t = sc[RAN], a = this.accel;
+    out.runMs = p[RUN];
+    out.px = pose[0]; out.py = pose[1]; out.pz = pose[2];
+    out.qx = pose[3]; out.qy = pose[4]; out.qz = pose[5]; out.qw = pose[6];
+    out.vx = p[VX] * k; out.vy = p[VY] * k; out.vz = p[VZ] * k;
+    if (accel > 0 && t > 0) {
+      const dv = accel * t * k, dp = 0.5 * accel * t * t;
+      out.px += a[0] * dp; out.py += a[1] * dp; out.pz += a[2] * dp;
+      out.vx += a[0] * dv; out.vy += a[1] * dv; out.vz += a[2] * dv;
+    }
+    out.wx = p[WX] * k; out.wy = p[WY] * k; out.wz = p[WZ] * k;
+    out.throttle = p[THROTTLE]; out.brake = p[BRAKE];
+    out.flags = this.pendingFlags;
+    sc[NOW] = now; sc[AGE] = age; sc[VK] = vk; sc[FULL] = full; sc[RAN] = ran;
+    return true;
+  }
+
   get largestCorrectionM(): number {
     return this.largest;
   }
@@ -260,36 +300,52 @@ class Tracker implements RemoteCarTracker {
     this.olderStreak = 0;
     this.pendingGen = 0;
     this.basisGen = 0;
+    this.accel.fill(0);
     this.clearOffset();
   }
 
+  /** Before `s` replaces the newest sample: how the speed changed in between (0 where that was no driving). */
+  private noteAccel(s: CarStateRecord): void {
+    const p = this.pending, a = this.accel, dt = s.runMs - p[RUN];
+    if (this.hasPending && dt === 0) return; // the same moment with other flags
+    a[0] = a[1] = a[2] = 0;
+    if (!this.hasPending || !(dt > 0) || dt > MAX_ACCEL_GAP_MS) return;
+    const ax = (s.vx - p[VX]) * 1000 / dt, ay = (s.vy - p[VY]) * 1000 / dt, az = (s.vz - p[VZ]) * 1000 / dt;
+    const size = Math.sqrt(ax * ax + ay * ay + az * az);
+    if (!(size < 2 * MAX_ACCEL)) return;
+    const k = size > MAX_ACCEL ? MAX_ACCEL / size : 1;
+    a[0] = ax * k; a[1] = ay * k; a[2] = az * k;
+  }
+
   /**
-   * Basis pose at run time scalars[NOW] (no offset) into `dst`. The sample's age goes to scalars[AGE]
-   * and the velocity factor to scalars[VK].
+   * Pose of sample `b` (the one being drawn) at run time scalars[NOW] (no offset) into `dst`. The sample's age goes to
+   * scalars[AGE], the velocity factor to scalars[VK] and the time at full speed to scalars[RAN].
    */
-  private extrapolate(dst: Float64Array): void {
-    const b = this.basis;
+  private extrapolate(dst: Float64Array, b = this.basis, flags = this.basisFlags): void {
     const age = this.scalars[NOW] - b[RUN];
     this.scalars[AGE] = age;
     // Effective extrapolation time in ms: the integral of the velocity factor over the sample's age.
     let h: number;
     let vk = 1;
+    let ran = 0;
     if (age <= 0) {
       // A sample stamped slightly ahead of our clock: step back along its velocity (bounded).
       h = age < -MAX_EXTRAPOLATION_MS ? -MAX_EXTRAPOLATION_MS : age;
-    } else if ((this.basisFlags & CAR_FLAG.PAUSED) !== 0) {
+    } else if ((flags & CAR_FLAG.PAUSED) !== 0) {
       vk = Math.exp(-age / GLIDE_TAU_MS);
       h = GLIDE_TAU_MS * (1 - vk);
     } else {
       const full = this.scalars[FULL];
       if (age <= full) {
-        h = age;
+        h = ran = age;
       } else {
+        ran = full;
         vk = Math.exp(-(age - full) / GLIDE_TAU_MS);
         h = full + GLIDE_TAU_MS * (1 - vk);
       }
     }
     this.scalars[VK] = vk;
+    this.scalars[RAN] = ran / 1000;
     const sec = h / 1000;
     dst[0] = b[PX] + b[VX] * sec;
     dst[1] = b[PY] + b[VY] * sec;

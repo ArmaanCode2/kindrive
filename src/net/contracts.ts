@@ -72,7 +72,27 @@ export interface RemoteCarTracker {
    * If the newest one is overdue, the next will come that way: until then the car keeps its speed (1 s at most).
    */
   fallbackAgeMs?: number;
+  /**
+   * The car at run time nowRunMs as its newest sample says, for physics (game/bumpCars.ts): the same extrapolation as
+   * sample(), but the jump at a new sample is not smoothed. It leaves what sample() draws alone. `accel`: 1 also carries
+   * on how the speed changed between the last two samples (braking, bends), 0 does not. False: no sample yet.
+   */
+  predict?(nowRunMs: number, out: PredictedCar, accel?: number): boolean;
   reset(): void;
+}
+
+/** Where a remote car is by its newest sample, not smoothed (RemoteCarTracker.predict). World coordinates. */
+export interface PredictedCar {
+  /** Run time of that sample, ms. */
+  runMs: number;
+  px: number; py: number; pz: number;
+  qx: number; qy: number; qz: number; qw: number;
+  vx: number; vy: number; vz: number;
+  wx: number; wy: number; wz: number;
+  /** The pedals and flags of that sample. */
+  throttle: number;
+  brake: number;
+  flags: number;
 }
 
 export type ConnectionState = 'connecting' | 'open' | 'reconnecting' | 'closed';

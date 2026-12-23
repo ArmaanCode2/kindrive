@@ -10,6 +10,8 @@ export const GROUP = {
   CAR: 0x0002,
   TRAFFIC: 0x0004,
   RAGDOLL: 0x0008,
+  /** Stand-ins of friends' cars (game/bumpCars.ts): they touch our own car, nothing else. */
+  FRIEND: 0x0010,
 } as const;
 
 /** Rapier interaction groups: 16-bit membership in the high bits, 16-bit filter in the low bits. */
