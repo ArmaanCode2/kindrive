@@ -20,6 +20,23 @@ Resuming? Read this block first.
 - Open: the owner's test drive (handbrake too harsh?), friends on other networks, Firefox, Safari, a real weak laptop
 - Left for later: Phase 8
 
+## Design decisions of the upgrade before Phase 8
+| Topic | Decision |
+|---|---|
+| Road | Three lanes a side, narrower, with bends. Centreline and height are sums of smooth bumps made of plus, minus, times, divide and square roots only, so every browser gets the same road. Protocol 7: old and new versions cannot share a room |
+| Traffic | Lane changes are part of the schedule: a pure function of seed and time, no messages |
+| Countries | Meadow, forest, coast, red canyon, town: which one comes where is a pure function of the seed (world/regions.ts) |
+| Plants | Three levels of detail by distance from the rail and the camera; far ones are a few triangles |
+| Cars | Three CC BY models for the players' cars, baked by tools/models/bakeHeroes.mjs into points and triangles; vans, trucks, buses, off-roaders and pickups are shaped in code. Credits in the settings and the README |
+| Dents | Carried in the red channel of a car's instance colour, shaped in the vertex shader: no extra data per car |
+| Glass | One picture of the cracks for the windscreen seen from outside and inside. It cracks at a hard hit and has a hole where somebody went through |
+| Driving | More power, steering that answers at once, a body that leans and dives (drawn only: the physics does not know) |
+| Ragdoll | Tense in the air, loose at the first knock, limp on the ground, still in the end: then it sleeps, or an arm wedged under the body would tremble for ever |
+| Out through the front | A car that goes forward throws people out ahead, wherever it was hit; the room's seed decides the rest, so all screens agree |
+| Crash camera | Starts where the player's camera is, without a cut, follows the body at 3 to 3.5 m and goes round what stands in the way. No slow motion: a room has one clock |
+| See-through cars | Pixels left out in a 4x4 pattern, not blended: no sorting, and inside parts stay hidden |
+| Speed | A light blur at the edges of the picture only, off with "reduced motion" and with its own switch |
+
 ## Design decisions of Phase 7
 | Topic | Decision |
 |---|---|

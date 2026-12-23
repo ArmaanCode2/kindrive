@@ -17,6 +17,7 @@ The game is being built in phases. Each phase ends with something you can play.
 | 5 | Direct connections between players, for the lowest lag | Done |
 | 6 | Realistic driving physics, three cars, driving aids, and better ragdolls | Done |
 | 7 | Graphics and weather: day and night, rain, storms, fog, wet roads, real car models, a landscape | Done |
+| 7C | A big step in looks and feel: detailed cars and cabin, a road with bends, five landscapes, traffic that changes lanes, livelier driving, crashes worth watching | Done |
 | 8 | Sound, launch, and opening the game to strangers | Planned |
 
 ## Run it on your computer
@@ -65,9 +66,9 @@ Pick your car in the start menu, in the lobby or in the settings (gear button, *
 
 | Car | 0-100 km/h | Top speed | 100-0 km/h | Character |
 |---|---|---|---|---|
-| Hatchback | 8.8 s | 191 km/h | 38 m | Front-wheel drive, calm |
-| Sedan (default) | 6.1 s | 216 km/h | 34 m | Rear-wheel drive, balanced |
-| Sports car | 4.3 s | 237 km/h | 32 m | Rear-wheel drive, the most grip, quick to slide |
+| Hatchback | 5.9 s | 202 km/h | 32 m | Front-wheel drive, calm |
+| Sedan (default) | 4.2 s | 237 km/h | 29 m | Rear-wheel drive, balanced |
+| Sports car | 3.2 s | 268 km/h | 26 m | Rear-wheel drive, the most grip, quick to slide |
 
 Measured in the game on a flat road with all aids on.
 
@@ -93,6 +94,10 @@ Every run has its own weather and time of day. By default both are random: the w
 | Fog | You see about a third as far |
 
 At night the street lamps and all headlights are on. Rain and fog switch the headlights on by day too.
+
+## The road
+
+Three lanes each way, with long bends and hills, a concrete barrier in the middle and steel guardrails outside. The road runs through meadows, forest, along a coast, through a red canyon and past towns; the order is different in every run, and the same for everyone in a room. Traffic changes lanes by itself and signals first, so watch the indicators: a car may move over in front of you.
 
 ## Graphics settings
 
