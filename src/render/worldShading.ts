@@ -742,9 +742,16 @@ const DENT = /* glsl */`
 	if ( kdDent > 0.5 ) {
 		float kdRear = floor( kdDent / 8.0 ), kdFront = kdDent - 8.0 * kdRear, kdEnd = transformed.z > 0.0 ? kdFront / 7.0 : kdRear / 7.0;
 		float kdIn = kdEnd * smoothstep( 0.95, 2.15, abs( transformed.z ) );
-		vec3 kdWave = sin( transformed.yxz * vec3( 7.3, 9.1, 11.7 ) + transformed.xyx * vec3( 3.1, 2.3, 4.9 ) + vec3( 0.4, 1.9, 3.3 ) );
+		vec3 kdMetalAt = transformed;
+		#ifdef KD_STILL
+		if ( kdBadge > - 0.5 ) kdMetalAt.y += 0.57 * mod( floor( kdBadge / 3.0 ), 2.0 ); // (the wreck of a police car is drawn from its middle, what is mounted on it from the road: both have to give way alike)
+		#endif
+		vec3 kdWave = sin( kdMetalAt.yxz * vec3( 7.3, 9.1, 11.7 ) + kdMetalAt.xyx * vec3( 3.1, 2.3, 4.9 ) + vec3( 0.4, 1.9, 3.3 ) );
 		float kdFold = kdEnd * smoothstep( 0.8, 1.25, abs( transformed.z ) ) * ( 1.0 - smoothstep( 1.45, 2.0, abs( transformed.z ) ) );
 		transformed += vec3( 0.07 * kdWave.z * kdIn, kdFold * ( 0.075 + 0.05 * kdWave.y ) + 0.05 * kdIn * kdWave.x, - sign( transformed.z ) * kdIn * ( 0.4 + 0.15 * kdWave.x + 0.09 * kdWave.y ) );
+		#ifdef KD_STILL
+		if ( axle.x > 8.5 ) transformed.y += 0.035 * kdEnd * smoothstep( 0.8, 1.5, abs( transformed.z ) ); // (a word on a sheet stays over the folds)
+		#endif
 		#ifndef FLAT_SHADED
 		vNormal = normalize( vNormal + normalMatrix * mat3( instanceMatrix ) * ( kdWave.zxy * ( 0.75 * kdIn + 0.4 * kdFold ) ) );
 		#endif
