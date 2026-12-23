@@ -1,5 +1,5 @@
 // Race mode with two players in Brave: the leader picks a strict or an open race of 5 km, both drive, both go through the gate, results, rematch.
-// The cars are put before the gate once the run is old enough for the room to believe it (100 m/s). Needs 5173 and 8787. node temp/tools/race.mjs
+// The cars are put before the gate once the run is old enough for the room to believe it (100 m/s). Needs 5173 and 8787. [BUMPING=1] node temp/tools/race.mjs
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, out = 'temp/tools/out/p8', base = 'http://127.0.0.1:5173', m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m; mkdirSync(out, { recursive: true });
@@ -18,9 +18,11 @@ try {
   await ann.goto(`${base}/?tier=mid&sky=clear-day`); await ann.getByPlaceholder('What friends call you').fill('Ann', { timeout: 40000 }); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//); const link = ann.url() + '?tier=mid&sky=clear-day';
   await join(ben, link, 'Ben');
   await ann.locator('[data-act=race-length]').selectOption('5'); await ben.waitForFunction(() => document.querySelector('[data-act=race-length]')?.value === '5', null, { timeout: 8000 });
+  if (process.env.BUMPING) { await ann.locator('[data-act=bumping]').check(); await ben.waitForFunction(() => document.querySelector('[data-act=bumping]')?.checked, null, { timeout: 8000 }); }
   ok('only the leader can choose', await ben.locator('[data-act=race-length]').isDisabled() && !(await ann.locator('[data-act=race-length]').isDisabled())); await shot(ann, 'lobby');
   for (const p of [ann, ben]) await p.locator('[data-act=ready]').click(); await Promise.all([ann, ben].map((p) => at(p, 200)));
   await Promise.all([ann.keyboard.down('w'), ben.waitForTimeout(700).then(() => ben.keyboard.down('w'))]); await at(ann, 5000);
+  if (process.env.BUMPING) ok('bumping is on in this race', (await Promise.all([ann, ben].map((p) => p.evaluate(() => __game.sim.bumps !== null)))).every(Boolean));
   const early = [await text(ann, '.run-race'), await text(ben, '.run-race')]; ok('places while driving', /1st of 2/.test(early[0]) && /2nd of 2/.test(early[1]), early.join(' | ')); await shot(ben, 'driving');
   await Promise.all([ann.keyboard.up('w'), ben.keyboard.up('w')]); await Promise.all([glide(ann, 4900, 300), glide(ben, 4930, 380)]); await at(ann, 50500);
   await put(ann, 260, 30, 1); await ann.waitForTimeout(500); await shot(ann, 'gate-far'); await put(ann, 70, 32, 1); await ann.waitForTimeout(700); await shot(ann, 'gate'); await ann.waitForFunction(() => __app.currentSession.state.room.players[0].finish > 0, null, { timeout: 12000 });
