@@ -40,6 +40,7 @@ Type checks, the test suite, the bots and the build run on a Claude Code cloud m
    - You only run tests and report. Do not edit, commit, push or open pull requests.
    - The right commit. If the branch is missing: `git checkout -b <branch> <commit>`.
    - The machine is Linux with 4 processors and 15 GB, and has no Windows tools. Run `npm ci` first.
+   - Use Node 24 for every check (the machine starts with 22): `npx -y -p node@24 -c '<command>'`.
    - List each check with pass or fail, counts and seconds, and say what was not run.
 4. More work for the same session: `claude -p "<message>" --cloud <session id>`.
 5. Read the results with a tool for cloud sessions if there is one. Otherwise give me the link.
