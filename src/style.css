@@ -527,8 +527,9 @@ body {
   gap: 8px;
 }
 
+/* As wide as their words need: a label with its key stays on one line. */
 .lobby-actions .btn {
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 #run {
@@ -748,9 +749,6 @@ body {
   border-bottom: 1px solid var(--line-soft);
   color: var(--amber);
   font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .run-player .name.pick {

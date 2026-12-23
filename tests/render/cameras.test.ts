@@ -239,6 +239,25 @@ describe('the car on show (menu and lobby)', () => {
     }
   });
 
+  it('leaves room beside the car for the friends behind it', () => {
+    const rig = new CameraRig(16 / 9, 500);
+    rig.show(true);
+    rig.update(pos, rot, still, 0, DT);
+    rig.show(true, true); // a friend came
+    for (let i = 0; i < 60 * SHOW.period; i++) {
+      rig.update(pos, rot, still, 0, DT);
+      if (i < 300) continue;
+      rig.camera.updateMatrixWorld();
+      const at = (z: number, x = 0) => new THREE.Vector3(pos.x + x, pos.y, pos.z + z).project(rig.camera).x;
+      expect(at(2.2, -0.95)).toBeGreaterThan(-0.5);
+      const own = at(-2.2, 0.95);
+      for (const behind of [6.6, 13.2, 46]) {
+        expect(at(-behind + 2.2, 0.95), `${behind} m behind`).toBeGreaterThan(own); // seen beside ours
+        expect(at(-behind)).toBeLessThan(1);
+      }
+    }
+  });
+
   it('gives the view of the driver back, and the camera key does nothing meanwhile', () => {
     const rig = new CameraRig(16 / 9, 500);
     rig.setMode('wide');

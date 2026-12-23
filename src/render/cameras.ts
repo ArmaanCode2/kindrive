@@ -51,8 +51,10 @@ const COCKPIT_DOWN = 0.045;
 /**
  * The car on show, behind the menu and in the lobby: seen from its front left, from the lane beside it, swaying slowly.
  * It stands in the right part of a wide picture (`side`: how far from the middle, 1 = the edge): the panel is on the left.
+ * With friends in the lobby (`ROW`) from further away and with room on the right, where their cars stand in a line behind it.
  */
-export const SHOW = { angle: 0.6, sway: 0.2, period: 26, distance: 6.7, height: 0.62, fov: 34, side: 0.33, wide: 1.25 } as const;
+export const SHOW = { angle: 0.6, sway: 0.2, period: 26, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25 } as const;
+export const ROW = { angle: 0.55, sway: 0.07, distance: 10, height: 1.15, side: 0 } as const;
 
 /** Shake lasts this long (envelope (1 - t / SHAKE_DECAY_S)^2), seconds. */
 export const SHAKE_DECAY_S = 0.4;
@@ -142,6 +144,9 @@ export class CameraRig {
   /** The car is on show (menu, lobby) instead of driven: see SHOW. */
   private onShow = false;
   private showTime = 0;
+  /** 0 the car alone, 1 with the row of friends; `row` is where it goes. */
+  private rowShare = 0;
+  private row = 0;
   // Shake.
   private shakeAmp = 0;
   private shakeAge = 0;
@@ -179,11 +184,13 @@ export class CameraRig {
 
   get showing(): boolean { return this.onShow; }
 
-  /** Show the car (menu, lobby), or go back to the player's own view of it. */
-  show(on: boolean): void {
+  /** Show the car (menu, lobby; `friends`: whether others' cars stand behind it), or go back to the player's own view of it. */
+  show(on: boolean, friends = false): void {
+    this.row = friends ? 1 : 0;
     if (on === this.onShow) return;
     this.onShow = on;
     this.showTime = 0;
+    this.rowShare = this.row;
     this.initialised = false;
   }
 
@@ -292,16 +299,18 @@ export class CameraRig {
     const cam = this.camera;
     this.showTime += dt;
     this.tmpF.set(0, 0, 1).applyQuaternion(rot).setY(0).normalize();
-    const angle = SHOW.angle + (this.steady ? 0 : SHOW.sway * Math.sin((this.showTime * 2 * Math.PI) / SHOW.period));
+    this.rowShare += (this.row - this.rowShare) * (this.steady ? 1 : 1 - Math.exp(-3 * dt));
+    const k = this.rowShare, mix = THREE.MathUtils.lerp;
+    const angle = mix(SHOW.angle, ROW.angle, k) + (this.steady ? 0 : mix(SHOW.sway, ROW.sway, k) * Math.sin((this.showTime * 2 * Math.PI) / SHOW.period));
     // A narrow window (the panel over the picture): further away, in the middle.
-    const wide = cam.aspect >= SHOW.wide, far = SHOW.distance * (wide ? 1 : 1.35 / Math.max(0.5, cam.aspect));
+    const wide = cam.aspect >= SHOW.wide, far = mix(SHOW.distance, ROW.distance, k) * (wide ? 1 : 1.35 / Math.max(0.5, cam.aspect));
     const ahead = Math.cos(angle) * far, left = Math.sin(angle) * far; // left of the car is +X when it points along +Z
-    cam.position.set(pos.x + this.tmpF.x * ahead + this.tmpF.z * left, pos.y + SHOW.height, pos.z + this.tmpF.z * ahead - this.tmpF.x * left);
+    cam.position.set(pos.x + this.tmpF.x * ahead + this.tmpF.z * left, pos.y + mix(SHOW.height, ROW.height, k), pos.z + this.tmpF.z * ahead - this.tmpF.x * left);
     cam.fov = SHOW.fov;
     this.tmpTarget.copy(pos);
     this.tmpTarget.y += wide ? 0.02 : -0.5;
     cam.lookAt(this.tmpTarget);
-    if (wide) cam.rotateY(Math.atan(SHOW.side * Math.tan((SHOW.fov * Math.PI) / 360) * cam.aspect));
+    if (wide) cam.rotateY(Math.atan(mix(SHOW.side, ROW.side, k) * Math.tan((SHOW.fov * Math.PI) / 360) * cam.aspect));
     cam.updateProjectionMatrix();
   }
 

@@ -168,6 +168,9 @@ export class Simulation {
     this.chosenCar = id;
   }
 
+  /** The car the player picked: the one on show, and the one of the next run. */
+  get nextCar(): CarId { return this.chosenCar; }
+
   /** Solo: weather and time of day from the next run on, or `now` (nobody is driving). In a room the run has its own. */
   chooseSky(sky: Readonly<SkyChoice>, now = false): void {
     this.chosenSky = sky;

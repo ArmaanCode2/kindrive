@@ -1046,8 +1046,11 @@ export class Game {
     this.watchedNow = viewing && session ? session.watchedCar : -1;
     const worldZ = this.focusWorldZ;
     // The menu and the lobby show the car itself, not the view from it.
-    this.rig.show(!benchmarking && !this.ragdollCamOn && (this.modeName === 'menu' || (session !== null && this.inLobby(session))));
-    if (this.rig.showing && session && session.you >= 0) this.carView.setBodyColor(slotColor(session.you));
+    this.rig.show(!benchmarking && !this.ragdollCamOn && (this.modeName === 'menu' || (session !== null && this.inLobby(session))), session !== null && this.friendsParked(session));
+    if (this.rig.showing) {
+      if (session && session.you >= 0) this.carView.setBodyColor(slotColor(session.you));
+      this.parkedAt(0, this.pos, this.rot);
+    }
     const cockpitView = (this.rig.mode === 'cockpit' && !this.ragdollCamOn && !this.rig.showing) || this.stillInCar();
     const watched = session ? session.watchedCar : -1;
     // The cockpit is the car the camera sits in: ours (our glass, no arms once we were thrown out), or the
@@ -1061,8 +1064,10 @@ export class Game {
 
     this.chunks.update(worldZ, this.lookingBack);
     if (!viewing) {
-      this.carView.setCar(this.sim.car.spec.id);
-      this.carView.update(this.pos, this.rot, snap.wheels, this.vel, worldSeconds);
+      // On show: the car the player picked, at once (the simulation takes it with the next run).
+      this.carView.setCar(this.rig.showing ? sim.nextCar : sim.car.spec.id);
+      if (this.rig.showing) this.carView.updateRemote(this.pos, this.rot, 0, 0, this.vel.set(0, 0, 0), worldSeconds, 0);
+      else this.carView.update(this.pos, this.rot, snap.wheels, this.vel, worldSeconds);
     } else {
       this.carView.motion.step(this.rot, this.vel, worldSeconds); // the car we ride in or watch from inside
     }
@@ -1397,6 +1402,14 @@ export class Game {
     return !session.driving && !session.viewing && !session.inEpilogue && !session.localCrashView;
   }
 
+  /** Somebody else in the lobby came with a car. */
+  private friendsParked(session: MultiplayerSession): boolean {
+    const players = session.state.room?.players;
+    if (!players) return false;
+    for (const p of players) if (p.id !== session.you && p.connected && p.role === 'driver') return true;
+    return false;
+  }
+
   /** Where the car of player `slot` stands while everybody is in the lobby: in a line behind ours, in the order of the list. False: no car (away, or riding along). */
   private parkedPose(session: MultiplayerSession, slot: number, pos: THREE.Vector3, rot: THREE.Quaternion): boolean {
     const players = session.state.room?.players;
@@ -1406,13 +1419,18 @@ export class Game {
       if (p.id === session.you || !p.connected || p.role !== 'driver') continue;
       place++;
       if (p.id !== slot) continue;
-      const road = this.sim.road, z = START_Z - place * PARKED_APART;
-      road.levelAt(z, -(ROAD.outerEdge - ROAD.outerShoulder / 2), this.tPt);
-      pos.set(this.tPt.x, this.tPt.y + BODY_ORIGIN_HEIGHT, this.tPt.z - this.originZ);
-      rot.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan(road.lateralSlope(z)));
+      this.parkedAt(place, pos, rot);
       return true;
     }
     return false;
+  }
+
+  /** Place `n` of the row on the shoulder: ours is the first. */
+  private parkedAt(n: number, pos: THREE.Vector3, rot: THREE.Quaternion): void {
+    const road = this.sim.road, z = START_Z - n * PARKED_APART;
+    road.levelAt(z, -(ROAD.outerEdge - ROAD.outerShoulder / 2), this.tPt);
+    pos.set(this.tPt.x, this.tPt.y + BODY_ORIGIN_HEIGHT, this.tPt.z - this.originZ);
+    rot.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.atan(road.lateralSlope(z)));
   }
 
   /**

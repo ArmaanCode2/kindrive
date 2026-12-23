@@ -56,6 +56,10 @@ export class ResultsPanel {
     this.soloRow.append(restart, menu);
 
     this.panel.append(signHead(this.titleEl, this.detailEl), this.listEl, this.roomRow, this.soloRow);
+    // R goes to the game, which takes it for Ready or a restart, also while a button here has the focus.
+    this.panel.addEventListener('keydown', (e) => {
+      if (e.code === 'KeyR') blurInside(this.panel);
+    });
     ignoreHeldKeys(this.panel); // it opens by itself with Ready focused, maybe with the handbrake (Space) still held
     root.append(this.panel);
   }
