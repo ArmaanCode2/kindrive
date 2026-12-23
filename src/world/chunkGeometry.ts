@@ -49,12 +49,13 @@ const LAND: Record<number, { base: readonly number[]; hills: readonly number[]; 
  * Mountains: a face of rock going up on one side while the land falls away on the other; which side is which changes along
  * the road. Where they begin and end they are foothills on both sides, so no slope goes down below a sea next to them.
  */
-const RISES = [-0.02, -0.17, -0.1, 2.2, 9, 17, 24, 31, 44, 64, 88, 112, 128] as const;
+/** (The last point is behind the ridge: seen from far down the road a mountain has two sides.) */
+const RISES = [-0.02, -0.17, -0.1, 2.2, 9, 17, 24, 31, 44, 64, 92, 116, 78] as const;
 const FALLS = [-0.02, -0.17, -0.45, -2.4, -5.5, -10, -16, -23, -36, -46, -44, -12, 45] as const;
 const FOOTHILL = [-0.02, -0.17, -0.2, 0.3, 1.2, 2.6, 4.5, 7, 12, 19, 28, 40, 50] as const;
 const PEAKS = { hills: [0, 0, 0, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 0.8, 1.2, 1.7, 2.2], rough: [0, 0, 0.1, 0.8, 2, 2.6, 2.8, 2.8, 2.6, 2.4, 1.4, 1, 1] } as const;
 /** Before a tunnel the road runs into a cutting: these heights at its mouth, less the further away, and from there the mountain goes up over it. */
-const CUTTING = [-0.02, -0.17, -0.1, 11.6, 13.5, 17, 21, 26, 38, 55, 78, 100, 118] as const;
+const CUTTING = [-0.02, -0.17, -0.1, 11.6, 13.5, 17, 21, 26, 38, 55, 80, 102, 72] as const;
 const CUTTING_LONG = 90;
 /** What lies on top of a tunnel: over its edge (point 2 of the land), and in the middle. The vault inside is 8.2 m high. */
 const ROOF = { edge: 9.4, half: 10.4, middle: 11, rise: 0.5, most: 22 } as const;
@@ -145,8 +146,9 @@ export const TUBE_WALLS: readonly { offset: number; height: number; halfWidth: n
   { offset: 0, height: 8.5, halfWidth: ROAD.outerEdge + 1, halfHeight: 0.3 },
 ];
 export const TUBE_BOXES = (ROWS - 1) * TUBE_WALLS.length;
-/** The stone at both sides of a mouth, from the wall out to the rock: who comes along beside the rail does not get behind the lining. Half its size. */
-export const JAMB = { x: 4.4, y: 6.4, z: 0.6, offset: ROAD.outerEdge + RAIL_OFFSET + 4.4, height: 6 } as const;
+/** The stone at both sides of a mouth, from the wall out to the rock: who comes along beside the rail does not get behind the lining.
+ * Its edge lies 0.4 m inside the wall: flush with it, it stopped a car that slid along. Half its size. */
+export const JAMB = { x: 4.4, y: 6.4, z: 0.6, offset: ROAD.outerEdge + RAIL_OFFSET + 4.8, height: 6 } as const;
 export const JAMBS = 4;
 /** Per box: centre x, y, z (relative to the chunk origin), rotation x, y, z, w (box +Z along the segment). */
 export const WALL_FLOATS = 7;
@@ -325,7 +327,10 @@ function profileHeight(road: Road, z: number, i: number, side: number, roofed: b
   }
   const v = valley(i);
   if (v === 0) return at.y + h;
-  return at.y + h + (at.floor + VALLEY_END[i] + (1 - at.river) * (1.4 + 0.02 * TERRAIN_OFFSETS[i] + 0.3 * PEAKS.rough[i] * jagged(road.seed, z, i, side)) - at.y - h) * v;
+  // (Where the valley closes, hills stand and no river runs: from the bridge that is the skyline.)
+  const end = i >= RIVER_POINTS, wet = end ? 0 : at.river;
+  const ground = (1 - wet) * (1.4 + 0.02 * TERRAIN_OFFSETS[i] + 0.3 * PEAKS.rough[i] * jagged(road.seed, z, i, side)) + (end ? 0.6 * PEAKS.hills[i] * hills(road.seed, z, TERRAIN_OFFSETS[i], side) : 0);
+  return at.y + h + (at.floor + VALLEY_END[i] + ground - at.y - h) * v;
 }
 
 /** Height of a point across the road at row z of a tunnel's or a bridge's chunk: the roof, or the floor of the valley. */

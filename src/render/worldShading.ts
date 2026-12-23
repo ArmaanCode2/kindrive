@@ -162,7 +162,7 @@ vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 	if ( kdCover >= 1.0 ) return kdIndoors;
 	if ( kdMist.x > 0.0 ) {
 		// Thinner with the height: how much of it lies along the way has an exact answer.
-		float x = clamp( w.y * kdMist.y, -8.0, 8.0 );
+		float x = clamp( w.y * kdMist.y, -1.2, 8.0 ); // (from 10 m down it gets no thicker: a deep valley is not full of it)
 		float thick = kdMist.x * exp( - clamp( ( cameraPosition.y - kdMist.z ) * kdMist.y, -2.0, 8.0 ) ) * t * ( abs( x ) > 0.001 ? ( 1.0 - exp( - x ) ) / x : 1.0 - 0.5 * x );
 		far = 1.0 - exp( - min( thick, 8.0 ) ) * ( 1.0 - far );
 	}
@@ -431,7 +431,14 @@ const FRAGMENT_COLOR = /* glsl */`
 		kdGrass = kdBare;
 		kdTilt = vec3( kdMid.g - 0.5, 0.0, kdMid.b - 0.5 ) * ( 0.9 * kdFine ) + vec3( kdSmall.g - 0.5, 0.0, kdSmall.b - 0.5 ) * ( 0.8 * kdFine * smoothstep( 60.0, 8.0, kdFar ) );
 		// (Snow lies over the rock and hides it.)
-		kdRock = clamp( vKdGround, 0.0, 1.0 ) * ( 1.0 - clamp( vKdGround - 1.0, 0.0, 1.0 ) );
+		kdRock = clamp( vKdGround, 0.0, 1.0 );
+		if ( vKdGround > 1.0 ) {
+			// Snow: whole high up, in patches with bare rock between them where it ends.
+			float kdHigh = clamp( vKdGround - 1.0, 0.0, 1.0 ), kdPatch = texture2D( kdNoise, kdG * ${G.grassMid} + 0.17 ).r * 0.65 + texture2D( kdNoise, kdG * ${G.grassFine} + 0.6 ).g * 0.35;
+			float kdSnow = smoothstep( 0.0, 0.14, kdHigh - 0.86 * smoothstep( 0.22, 0.72, kdPatch ) );
+			diffuseColor.rgb = mix( diffuseColor.rgb, mix( vec3( 0.27, 0.265, 0.26 ), vec3( 0.83, 0.87, 0.93 ), kdSnow ), smoothstep( 0.0, 0.25, kdHigh ) );
+			kdRock *= 1.0 - kdSnow;
+		}
 		kdRiver = clamp( - vKdGround - 1.0, 0.0, 1.0 );
 		if ( kdRock > 0.01 ) {
 			// Rock lies in layers, some harder and lighter, with a dark seam under each, and is split from top to bottom.

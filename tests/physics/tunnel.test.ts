@@ -23,7 +23,7 @@ function built(from: number, to: number): { physics: PhysicsWorld; chunks: Chunk
 /** A box of 0.6 m at a place beside the road, thrown sideways (left positive), up and along it, m/s. It meets the road only, not the others. */
 function thrown(physics: PhysicsWorld, z: number, offset: number, up: number, side: number, rise: number, along: number): RAPIER.RigidBody {
   const p = road.pointAt(z, offset), t = road.tangent(z);
-  const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x, p.y + up, physics.localZ(p.z)).setLinvel(side * t.z + along * t.x, rise, -side * t.x + along * t.z));
+  const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setTranslation(p.x, p.y + up, physics.localZ(p.z)).setLinvel(side * t.z + along * t.x, rise, -side * t.x + along * t.z));
   physics.world.createCollider(RAPIER.ColliderDesc.cuboid(0.3, 0.3, 0.3).setCollisionGroups(groups(GROUP.CAR, GROUP.WORLD)), body);
   return body;
 }
