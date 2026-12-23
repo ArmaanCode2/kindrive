@@ -9,7 +9,7 @@
 //   changes, and the newest one before `crash` and `leaveCar`. A hidden tab's PAUSED frame also goes over the
 //   reliable channel: nothing would repeat it.
 // - Every message to the room costs the same, however long (P8). So positions wait and go together: for a second
-//   while all is direct (ROOM_EVERY_MS; less with a slow way to the room), for two positions otherwise (RELAY_EVERY_MS), with the head's direction.
+//   while all is direct (ROOM_EVERY_MS; less with a slow way to the room), for two positions when somebody needs the copies and the day runs low (RELAY_THRIFT_MS). The head's direction rides along.
 // - "Depends on its copies" is what the others say in their heartbeats: each of them tells us whether our frames
 //   reach it directly right now. A player who does not say so, or has only just come, counts as depending. Whoever
 //   stops hearing us says it through the room too (`deaf`): the link is what broke.
@@ -54,9 +54,12 @@ export const ROOM_EVERY_MS = 1000;
  */
 export const ROOM_EVERY_SLOW_MS = 400;
 export const SLOW_ROOM_MS = 300;
-/** A message to the room while somebody depends on its copies: this often, and when the day's free requests run low. */
-export const RELAY_EVERY_MS = 100;
-export const RELAY_THRIFT_MS = 200;
+/**
+ * A message to the room while somebody depends on its copies: every position at once, and in pairs when the day's free
+ * requests run low. (Pairs all the time cost half, but bots with a bad connection saw cars twice as far from their place.)
+ */
+export const RELAY_EVERY_MS = 50;
+export const RELAY_THRIFT_MS = 100;
 /** Somebody whose own car has sent no position for this long (a passenger) sends the head by itself. */
 const NO_CAR_MS = 300;
 /** A heartbeat saying "I hear you directly" counts this long (they come twice a second, from a hidden tab once). */

@@ -16,5 +16,6 @@ try {
   await shot(ann, '2-lobby');
   for (const p of [ann, ben]) await p.locator('[data-act=ready]').click();
   await ann.waitForTimeout(5000); await Promise.all([ann.keyboard.down('w'), ben.keyboard.down('w')]); await ann.waitForTimeout(6000); await Promise.all([shot(ann, '3-ann'), shot(ben, '4-ben')]);
+  for (const [n, p] of [['Ann', ann], ['Ben', ben]]) console.log(n, 'has sound:', await p.evaluate(() => { const g = window.__game?.sound; return g ? `${g.running}, ${g.count} sounds, engine at ${Math.round(g.frame.rpm)}` : 'not to be seen from outside in a finished build'; }));
   console.log('played');
 } catch (e) { console.log('ERROR', String(e).slice(0, 400)); } finally { console.log('errors:', errors.length ? errors.slice(0, 8).join('\n') : 'none'); await browser.close(); }

@@ -143,7 +143,6 @@ describe('positions over the links', () => {
     c.cars.length = a.cars.length = 0;
     await drive(5000);
     expect(binaries(w, 'p0')).toBeGreaterThan(90);
-    expect(messages(w, 'p0')).toBeLessThanOrEqual(52); // two at a time
     for (const from of [0, 1]) expect(c.cars.filter((r) => r.playerId === from).length).toBeGreaterThan(90);
     // The direct pair among them still has its short way.
     expect(a.cars.filter((r) => r.playerId === 1).length).toBeGreaterThan(90);
@@ -286,8 +285,8 @@ describe('positions over the links', () => {
     w.sent.length = 0;
     c.heads.length = 0;
     await drive10(5000);
-    expect(messages(w, 'p0')).toBeGreaterThan(40);
-    expect(messages(w, 'p0')).toBeLessThanOrEqual(52);
+    expect(messages(w, 'p0')).toBeGreaterThan(90);
+    expect(messages(w, 'p0')).toBeLessThanOrEqual(102); // (150 if the heads went by themselves)
     expect(c.heads.filter((h) => h.playerId === 0).length).toBeGreaterThan(30);
     w.hub.room.setDay(true, false);
     w.flush();
@@ -295,7 +294,7 @@ describe('positions over the links', () => {
     expect(a.conn.room?.thrift).toBe(true);
     w.sent.length = 0;
     await drive10(5000);
-    expect(messages(w, 'p0')).toBeLessThanOrEqual(27);
+    expect(messages(w, 'p0')).toBeLessThanOrEqual(52);
     expect(binaries(w, 'p0')).toBeGreaterThan(90); // no position is lost
   });
 

@@ -8,7 +8,9 @@ Prepared and built 2026-12-23, not live yet. It replaces the P8 part of `temp/ki
 | Listen first, then into the game | Both at once: the sounds are in the game, and `/sounds.html` plays each of them alone | The owner asked for the whole phase in one go. Every sound is a few lines in `src/sound/synth.ts` and easy to change |
 | Each engine in two ways to compare | Only loops made once at the start, blended and pitched | A worklet costs more and is known to crackle; the loops are worked out 25 to 75 times faster than they play |
 | Recordings where code sounds poor | None | Nobody has heard them yet |
-| Past 50 % of the day no relayed friends in new runs | Relayed friends send half as many messages (`thrift`), nobody is left out | Costs the same, and is kinder |
+| Through the room: positions always in pairs | Every position at once, with the head in the same message; pairs only past 50 % of the day (`thrift`) | With pairs all the time, bots with a bad connection saw cars twice as far from their place |
+| Past 50 % of the day no relayed friends in new runs | Nobody is left out; see the line above | Kinder |
+| The gate watches the day | It counts requests only, not running time and saved rows | Nobody has seen those two numbers yet; the dashboard shows them |
 | All direct: one message a second | The same; every 400 ms for somebody whose way to the room is slow (round trip over 300 ms) | A test showed a friend's car jumping 40 m when a direct link broke with 0.6 s each way to the room |
 | A Durable Object class of its own for the gate | One more object of the class that exists | A new class needs a migration, and those can stand in the way of a quick way back |
 | The real numbers before 8B | Still open: only the owner and friends can get them | The limits work without them |
@@ -33,8 +35,8 @@ Prepared and built 2026-12-23, not live yet. It replaces the P8 part of `temp/ki
    |---|---|---|---|
    | All connected directly, before 8B | about 920 | about 110 | about 13 hours |
    | Through the room, before 8B (20 positions and 10 head turns a second) | up to 5,400 | about 18 | about 2.3 hours |
-   | All direct, after 8B | about 200 | about 500 | about 60 hours |
-   | Through the room, after 8B | about 1,800 | about 55 | about 7 hours |
+   | All direct, after 8B | about 200 (slow way to the room: 470) | about 210 to 500 | about 27 to 60 hours |
+   | Through the room, after 8B | about 3,600, past half of the day 1,800 | about 40 | about 5 hours |
 
    One friend whose network allows no direct connection puts everybody they cannot reach on the expensive way, in the worst case the whole room. So the truth lies between the rows. This is worked out from the code and Cloudflare's price page; the dashboard shows the real number.
 2. **Running time is limited too:** 13,000 GB-s a day are about 28 hours of one room that is never idle. Whether a room with a few messages a second counts as idle in between is not said on Cloudflare's pages. The dashboard shows it after an evening of playing. If it counts as busy all the time, this is the tighter limit: 28 room-hours a day, whatever the number of players. Rows written have a limit as well (100,000 a day); the room saves rarely, but nobody has looked at the number.
