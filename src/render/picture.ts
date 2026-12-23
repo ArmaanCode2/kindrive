@@ -156,6 +156,14 @@ export class Picture {
     this.material.uniforms.uTexel.value.set(1 / size.width, 1 / size.height);
   }
 
+  /** Draw once, at load, what only some frames need: compiled in the middle of a drive the sun's shafts would hold up a frame. */
+  warm(): void {
+    if (!this.world || !this.options.bloom) return;
+    const before = this.renderer.getRenderTarget();
+    this.shafts.render(this.world.texture, this.used, new THREE.Vector3(0.5, 0.5, 1));
+    this.renderer.setRenderTarget(before);
+  }
+
   /** The world is drawn next: point the renderer at its target (or at the canvas). */
   beginWorld(): void {
     this.renderer.setRenderTarget(this.world);

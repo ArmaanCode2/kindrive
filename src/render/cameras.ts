@@ -71,7 +71,7 @@ const COCKPIT_DOWN = 0.045;
  * With friends in the lobby (`ROW`) from further away and with room on the right, where their cars stand in a line behind it.
  */
 export const SHOW = {
-  angle: 0.6, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25, period: 36,
+  angle: 0.6, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25, period: 26,
   dolly: { angle: [0.48, 0.9], distance: [8.2, 7.6], height: [1.05, 0.48], fov: [31, 35.5] },
 } as const;
 export const ROW = {
@@ -406,7 +406,7 @@ export class CameraRig {
     this.showTime += dt;
     this.tmpF.set(0, 0, 1).applyQuaternion(rot).setY(0).normalize();
     this.rowShare += (this.row - this.rowShare) * (still ? 1 : 1 - Math.exp(-3 * dt));
-    const k = this.rowShare, mix = THREE.MathUtils.lerp, t = this.showTime, s = still ? -1 : dolly(t, SHOW.period), a = SHOW.dolly, b = ROW.dolly;
+    const k = this.rowShare, mix = THREE.MathUtils.lerp, t = this.showTime, s = still ? -1 : dolly(t + SHOW.period / 5, SHOW.period), a = SHOW.dolly, b = ROW.dolly;
     // A narrow window (the panel over the picture): further away, in the middle. Half a screen (the panel on the left, and
     // little room beside it): further away, in the middle of what is left.
     const wide = cam.aspect >= SHOW.wide, half = !wide && this.panel > 0;
@@ -461,7 +461,7 @@ export class CameraRig {
     }
     if (this.mode === 'cockpit') {
       const pitch = THREE.MathUtils.clamp(this.basePitch + this.lookPitch - COCKPIT_DOWN, -1.4, 1.4);
-      const into = Math.max(-HEAD_TURN_MAX, Math.min(HEAD_TURN_MAX, this.turning * HEAD_TURN));
+      const into = Math.max(-HEAD_TURN_MAX, Math.min(HEAD_TURN_MAX, this.turning * HEAD_TURN)) * this.unrest;
       this.euler.set(pitch, this.baseYaw + this.lookYaw + into, 0);
       this.lookQ.setFromEuler(this.euler);
       // Head sway from low-passed acceleration (small, comfort-limited).
@@ -471,7 +471,7 @@ export class CameraRig {
       this.tmpV.copy(this.accel).multiplyScalar(-0.0035).clampLength(0, 0.05);
       this.headSway.lerp(this.tmpV, k);
       this.tmpV.set(this.eye.x, this.eye.y + this.eyeRaise, this.eye.z + 0.04);
-      cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).add(this.headSway);
+      cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).addScaledVector(this.headSway, this.unrest);
       cam.quaternion.copy(rot).multiply(this.tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.PI)).multiply(this.lookQ);
       cam.fov = 70 + this.fovOffset + 0.55 * widerAt(speed);
       this.sway(dt);

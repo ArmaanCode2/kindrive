@@ -8,7 +8,8 @@
 // with FIX_INTERNAL_EDGES so bodies sliding over the asphalt (wrecks, ragdolls) don't catch on its edges
 // either; that flag makes the mesh one-sided, and chunkGeometry writes every triangle facing up.
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
-import { BARRIER_WALLS, WALL_BOXES, WALL_FLOATS, WALL_HALF_LENGTH, WALL_TAPER, type ChunkBuffers } from './chunkGeometry';
+import { BARRIER_WALLS, CLOSED, JAMB, JAMBS, TUBE_BOXES, TUBE_WALLS, WALL_BOXES, WALL_FLOATS, WALL_HALF_LENGTH, WALL_TAPER, type ChunkBuffers } from './chunkGeometry';
+import { OPEN, TUNNEL } from './works';
 
 /** Friction of the barrier blocks (low: a scraping car slides along). */
 export const WALL_FRICTION = 0.3;
@@ -32,6 +33,9 @@ export class ChunkCollider {
   private collider: RAPIER.Collider | null = null;
   /** Block i is row segment floor(i / walls) of wall i % walls (BARRIER_WALLS order). */
   readonly walls: RAPIER.Collider[] = [];
+  /** The rest of a tunnel (TUBE_WALLS, then the jambs of its mouths): made when the first one comes, switched off in the open. */
+  readonly tube: RAPIER.Collider[] = [];
+  private closed = false;
   private readonly sv = { x: 0, y: 0, z: 0 };
   private readonly sq = { x: 0, y: 0, z: 0, w: 1 };
 
@@ -51,22 +55,46 @@ export class ChunkCollider {
     }
   }
 
+  /** Walls, vault and mouths of a tunnel, or none of them. */
+  private closeTube(poses: Float32Array | null): void {
+    if (!poses) {
+      if (this.closed) for (const c of this.tube) c.setEnabled(false);
+      this.closed = false;
+      return;
+    }
+    if (this.tube.length === 0) {
+      const shapes = TUBE_WALLS.map((w) => wallBlockPoints(w.halfWidth, w.halfHeight));
+      for (let i = 0; i < TUBE_BOXES + JAMBS; i++) {
+        const desc = i < TUBE_BOXES ? RAPIER.ColliderDesc.convexHull(shapes[i % TUBE_WALLS.length]) : RAPIER.ColliderDesc.cuboid(JAMB.x, JAMB.y, JAMB.z);
+        if (!desc) throw new Error('tunnel block hull failed');
+        this.tube.push(this.physics.world.createCollider(desc.setTranslation(0, -10000, 0).setFriction(WALL_FRICTION).setCollisionGroups(groups(GROUP.WORLD, 0xffff)), this.body));
+      }
+    }
+    this.closed = true;
+    for (let i = 0; i < this.tube.length; i++) {
+      const o = i * WALL_FLOATS, c = this.tube[i], here = poses[o + 3] !== 0 || poses[o + 4] !== 0 || poses[o + 5] !== 0 || poses[o + 6] !== 0;
+      c.setEnabled(here);
+      if (here) this.pose(c, poses, o);
+    }
+  }
+
+  private pose(c: RAPIER.Collider, b: Float32Array, o: number): void {
+    this.sv.x = b[o]; this.sv.y = b[o + 1]; this.sv.z = b[o + 2];
+    this.sq.x = b[o + 3]; this.sq.y = b[o + 4]; this.sq.z = b[o + 5]; this.sq.w = b[o + 6];
+    c.setTranslationWrtParent(this.sv);
+    c.setRotationWrtParent(this.sq);
+  }
+
   /** Rebuild the collider from freshly written buffers and place the body at the chunk origin. */
   rebuild(buffers: ChunkBuffers, worldZ0: number): void {
     if (this.collider) this.physics.world.removeCollider(this.collider, false);
     this.body.setTranslation({ x: 0, y: 0, z: this.physics.localZ(worldZ0) }, false);
-    const desc = RAPIER.ColliderDesc.trimesh(buffers.collider.vertices, buffers.collider.indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
+    const desc = RAPIER.ColliderDesc.trimesh(buffers.collider.vertices, buffers.kind === OPEN ? buffers.collider.indices : CLOSED.collider, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
       .setFriction(1.0)
       .setCollisionGroups(groups(GROUP.WORLD, 0xffff));
     this.collider = this.physics.world.createCollider(desc, this.body);
-    const b = buffers.walls;
-    for (let i = 0; i < WALL_BOXES; i++) {
-      const o = i * WALL_FLOATS;
-      this.sv.x = b[o]; this.sv.y = b[o + 1]; this.sv.z = b[o + 2];
-      this.sq.x = b[o + 3]; this.sq.y = b[o + 4]; this.sq.z = b[o + 5]; this.sq.w = b[o + 6];
-      this.walls[i].setTranslationWrtParent(this.sv);
-      this.walls[i].setRotationWrtParent(this.sq);
-    }
+    for (let i = 0; i < WALL_BOXES; i++) this.pose(this.walls[i], buffers.walls, i * WALL_FLOATS);
+    this.closeTube(buffers.kind === TUNNEL ? buffers.tube : null);
   }
 
   /** Move after a floating-origin shift. */

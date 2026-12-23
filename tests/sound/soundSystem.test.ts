@@ -49,6 +49,17 @@ describe('SoundSystem', () => {
     expect(s.engineReady('sedan')).toBe(true); expect(ctx.sources.length - before).toBe(BANDS * 2);
   });
 
+  it('a tunnel throws the sound back, the open road does not; a browser that cannot delay sound plays without', () => {
+    const late = Object.assign(new FakeNode(), { delayTime: new FakeParam() }), gains: (FakeNode & { gain: FakeParam })[] = [], plain = ctx.createGain.bind(ctx);
+    ctx.createGain = () => { const g = plain(); gains.push(g); return g; };
+    Object.assign(ctx, { createDelay: () => late });
+    const s = start(), into = gains.filter((g) => g.to.has(late)); // (what goes into the delay: the sounds, and its own echo again)
+    expect(into).toHaveLength(2); expect(late.delayTime.value).toBeGreaterThan(0.03); expect(Math.max(...into.map((g) => g.gain.value))).toBeLessThan(0.8); // (or it would never end)
+    const [send] = into; drive(s); s.update(1 / 60); expect(send.gain.value).toBe(0);
+    drive(s); s.frame.cover = 1; s.update(1 / 60); expect(send.gain.value).toBeGreaterThan(0.2);
+    drive(s); expect(s.frame.cover).toBe(0); s.update(1 / 60); expect(send.gain.value).toBe(0); // (every frame says it anew)
+  });
+
   it('makes nothing new from one frame to the next, and takes silent loops out of the mix', () => {
     const s = start(); for (let b = 0; b < BANDS; b++) { loop(b, true); loop(b, false); }
     drive(s); s.update(1 / 60);

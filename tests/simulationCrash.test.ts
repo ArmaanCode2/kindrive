@@ -165,7 +165,7 @@ describe('crash probes (plan P4 exit check)', () => forEveryCar(() => {
 
   it('a 15 cm curb across the road does nothing at 29, 54 or 108 km/h', () => {
     for (const kmh of [29, 54, 108]) {
-      const z0 = 4100;
+      const z0 = 1700; // (level road: at 29 km/h a car that rolls stops on a climb)
       const { sim, yaw } = movingCar(z0, kmh * KMH, 1);
       const zc = z0 + 10;
       const c = sim.road.pointAt(zc, ROAD.laneOffset(1, -1));

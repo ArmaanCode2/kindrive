@@ -3,8 +3,9 @@
 import { hashInts, unit } from '../core/prng';
 import { woodland } from './chunkGeometry';
 import { underBridge } from './landmarks';
-import { CANYON, COAST, FOREST, newPlace, placeAt, seaSide, TOWN } from './regions';
+import { CANYON, COAST, FOREST, MOUNTAIN, newPlace, placeAt, seaSide, TOWN } from './regions';
 import { ROAD } from './road';
+import { inTunnel, workNear, BRIDGE } from './works';
 
 export const PINE = 0, LEAFY = 1, BUSH = 2, TUFT = 3, BOULDER = 4, PALM = 5, CACTUS = 6;
 export interface Plant { kind: number; /** Metres along the road, from its middle, and outside the rail. */ z: number; offset: number; out: number; size: number; turn: number; r: number; g: number; b: number }
@@ -13,6 +14,18 @@ export const newPlant = (): Plant => ({ kind: PINE, z: 0, offset: 0, out: 0, siz
 const place = newPlace();
 /** No wood or stone nearer to the rail than this, metres: nothing hangs over the road. */
 const CLEAR = 4.4;
+/** The stone round the mouth of a tunnel reaches this far from the middle of the road, and nothing grows so near before it, metres. */
+const MOUTH_HALF = 27, MOUTH_CLEAR = 6;
+
+/** Whether nothing can stand here because of a tunnel's mouth or a river under a bridge. (Over a tunnel things stand on the mountain.) */
+function inTheWay(seed: number, z: number, offset: number): boolean {
+  const w = workNear(seed, z, 60);
+  if (w === null) return false;
+  const before = Math.max(w.from - z, z - w.to), far = Math.abs(offset);
+  if (w.kind === BRIDGE) return before < MOUTH_CLEAR && (far < ROAD.outerEdge + CLEAR || (w.river && Math.abs(z - (w.from + w.to) / 2) < 19));
+  // (The walls of the cutting before a mouth are too steep for anything.)
+  return (before > 0 && far < ROAD.outerEdge + 9) || (Math.abs(before) < MOUTH_CLEAR && far < MOUTH_HALF);
+}
 
 /** The plant of slot `i` in the 100 m from `z0` on, or false: nothing stands there. The same on every quality level: a lower one fills only the first slots. */
 export function plantAt(seed: number, z0: number, chunk: number, i: number, p: Plant): boolean {
@@ -22,7 +35,7 @@ export function plantAt(seed: number, z0: number, chunk: number, i: number, p: P
   const l = 0.82 + 0.36 * h(8), warm = h(9); // no two quite the same green
   p.turn = h(4) * Math.PI * 2;
   p.r = l * (0.92 + 0.22 * warm); p.g = l; p.b = l * (1.05 - 0.2 * warm);
-  const put = (what: number, out: number, size: number): boolean => { p.kind = what; p.out = out; p.offset = side * (ROAD.outerEdge + out); p.size = size; return !underBridge(seed, z, p.offset); };
+  const put = (what: number, out: number, size: number): boolean => { p.kind = what; p.out = out; p.offset = side * (ROAD.outerEdge + out); p.size = size; return !underBridge(seed, z, p.offset) && !inTheWay(seed, z, p.offset); };
   const tint = (r: number, g: number, b: number): void => { p.r = l * r; p.g = l * g; p.b = l * b; };
 
   if (kind === FOREST) {
@@ -50,6 +63,14 @@ export function plantAt(seed: number, z0: number, chunk: number, i: number, p: P
     tint(1.35, 1.05, 0.7);
     return lot < 0.8 && put(BUSH, 30 + 150 * u, 0.7 + 0.9 * h(7)); // dry scrub up on the rim
   }
+  if (kind === MOUNTAIN) {
+    // Pines low down, in woods; stones that came down the slope; further out only trees where the land falls away, for what goes up is bare.
+    if (lot < 0.24) { tint(0.62, 0.61, 0.6); return put(BOULDER, CLEAR + 0.4 + 26 * u * u, 0.5 + 2.6 * h(7) * h(6)); }
+    if (lot < 0.32) { tint(0.9, 0.95, 0.75); return put(BUSH, CLEAR + 12 * u, 0.4 + 0.6 * h(7)); }
+    const out = CLEAR + 2 + (i < 60 ? 46 : 120) * u * Math.sqrt(u);
+    tint(0.8, 0.92, 0.95);
+    return woodland(seed + 3, z, side * out) > 0.25 + 0.5 * h(5) && put(PINE, out, 0.75 + 0.75 * h(7));
+  }
   if (kind === TOWN) {
     // Trees in a row along the road; little else.
     if (i < 22) { p.z = z0 + (Math.floor(i / 2) + 0.25 + 0.2 * h(2)) * 9; p.kind = LEAFY; p.out = CLEAR + 1.3; p.offset = (i % 2 ? 1 : -1) * (ROAD.outerEdge + p.out); p.size = 0.75 + 0.25 * h(7); return lot < 0.85 && !underBridge(seed, p.z, p.offset); }
@@ -61,10 +82,11 @@ export function plantAt(seed: number, z0: number, chunk: number, i: number, p: P
   return put(what, out, (what === BUSH ? 0.7 : 0.85) + h(7) * (what === BUSH ? 1 : 0.75));
 }
 
-/** The tuft of tall grass of slot `i`: thick right behind the rail, thinner further out, in drifts; hardly any in canyon and town. */
+/** The tuft of tall grass of slot `i`: thick right behind the rail, thinner further out, in drifts; hardly any in canyon, town and mountains, none in a tunnel or beside a bridge. */
 export function tuftAt(seed: number, z0: number, chunk: number, i: number, p: Plant): boolean {
   const h = (k: number) => unit(hashInts(seed, 501, chunk, i, k)), side = h(0) < 0.5 ? -1 : 1, u = h(1), z = z0 + h(2) * 100, at = placeAt(seed, z, place), kind = h(12) < at.t ? at.b : at.a;
-  const out = 0.75 + (kind === FOREST || kind === COAST ? 6 : 11) * u * u, offset = side * (ROAD.outerEdge + out), few = kind === CANYON ? 0.12 : kind === TOWN ? 0.15 : 1;
+  const out = 0.75 + (kind === FOREST || kind === COAST ? 6 : 11) * u * u, offset = side * (ROAD.outerEdge + out), few = kind === CANYON ? 0.12 : kind === TOWN ? 0.15 : kind === MOUNTAIN ? 0.3 : 1;
+  if (inTunnel(seed, z) || (few < 1 && inTheWay(seed, z, offset))) return false; // (tunnels are in the mountains and the canyon only)
   if (h(3) >= few * (0.35 + woodland(seed + 2, z * 3, offset * 3))) return false;
   p.kind = TUFT; p.z = z; p.offset = offset; p.out = out; p.size = 0.7 + 0.8 * h(7); p.turn = h(4) * Math.PI * 2;
   p.r = p.g = p.b = 0.75 + 0.4 * h(8);

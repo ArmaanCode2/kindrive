@@ -8,10 +8,11 @@ import { landmarkAt } from '../src/world/landmarks';
 import { LEAFY, PALM, PINE, TUFT } from '../src/world/planting';
 import { COAST, regionEnd, regionStart, seaLevel, seaSide, TOWN, kindOf } from '../src/world/regions';
 import { Road, ROAD } from '../src/world/road';
+import { MAPPED, shadowEnd } from '../src/render/plantShadows';
 import { WORLD } from '../src/render/worldShading';
 import { Sea } from '../src/world/sea';
 
-/** A road that goes through meadow, forest, coast, canyon and town in this order. */
+/** A road that goes through meadow, forest, coast, canyon, town and mountains in this order. */
 const SHOWS_ALL = 9;
 let origin = 0;
 const fakePhysics = { localZ: (z: number) => z - origin } as unknown as PhysicsWorld;
@@ -217,7 +218,8 @@ describe('plants and bridges', () => {
 
 /** World z of the start of every road chunk on screen, sorted. */
 function roads(scene: THREE.Scene): number[] {
-  return scene.children.filter((o) => !(o as THREE.InstancedMesh).isInstancedMesh && o.visible)
+  // (Not the wall that closes a tunnel where the built road ends in it.)
+  return scene.children.filter((o) => !(o as THREE.InstancedMesh).isInstancedMesh && o.visible && !(o as THREE.Mesh).geometry?.getAttribute('built'))
     .map((o) => o.position.z).filter((z, i, a) => a.indexOf(z) === i).sort((a, b) => a - b);
 }
 
@@ -245,5 +247,32 @@ describe('ChunkManager when the camera looks back', () => {
     mgr.update(1050, true);
     mgr.update(90_050, true); // another car's view, far away, in the middle of a turn
     expect(roads(scene)).toHaveLength(9);
+  });
+});
+
+describe('the shadows of plants on the land', () => {
+  it('every plant has one: the sun\'s map draws those it holds, round the car and not round the camera, a sheet the others', () => {
+    origin = 0;
+    const scene = new THREE.Scene(), mat = () => new THREE.MeshBasicMaterial();
+    const mgr = new ChunkManager(new Road(SHOWS_ALL), fakePhysics, scene, mat(), mat(), mat(), mat(), mat(), mat(), true);
+    for (const eye of [0, 90]) for (const z of [700, 2200, 3300]) {
+      mgr.update(z, false, z + eye);
+      const g = mgr.plantShadows.mesh.geometry as THREE.InstancedBufferGeometry, rise = g.getAttribute('rise'), spot = g.getAttribute('spot');
+      const inMap = scene.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.userData.kind !== undefined).flatMap(shown);
+      const marked: number[] = [];
+      for (let i = 0; i < g.instanceCount; i++) if (rise.getW(i) >= MAPPED) marked.push(spot.getZ(i));
+      expect(marked.sort((a, b) => a - b)).toEqual(inMap.sort((a, b) => a - b));
+      for (const at of inMap) { expect(at).toBeGreaterThan(z - 49); expect(at).toBeLessThan(z + 67); }
+      // Driving on under a camera that stands still beside the road chooses anew.
+      if (inMap.length) { const before = marked.length; mgr.update(z + 60, false, z + eye); expect(before).toBeGreaterThan(0); for (let i = 0; i < g.instanceCount; i++) if (rise.getW(i) >= MAPPED) expect(spot.getZ(i)).toBeGreaterThan(z + 60 - 49); }
+    }
+  });
+
+  it('does not hang in the air over the lanes', () => {
+    expect(shadowEnd(3, -0.1, 10)).toBe(10); // from a bank, 2 m up at the rail: ends there
+    expect(shadowEnd(3, -0.4, 10)).toBeGreaterThan(1000); // the bank runs down to the road: the rest lies under it
+    expect(shadowEnd(-2, 0, 10)).toBeGreaterThan(1000);
+    const end = shadowEnd(-1, 0.1, 5); // land that rises toward the road: until it stands 0.3 m over it
+    expect(-1 + 0.1 * end).toBeCloseTo(0.3, 9);
   });
 });

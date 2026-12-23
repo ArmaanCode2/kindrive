@@ -23,9 +23,10 @@ export const INSIDE = {
 const VERTEX = /* glsl */`
 attribute vec4 surface, finish;
 attribute vec3 color;
-varying vec3 vAt, vIn, vTint, vLook;
+varying vec3 vAt, vIn, vTint, vLook, vStuff, vFace;
 varying float vCoat;
 void main() {
+	vStuff = position; vFace = abs( normal ); // (before it turns: the grain sits in the leather of the wheel)
 	vec4 at = vec4( position, 1.0 );
 	vec3 n = normal;
 	#ifdef MOVES
@@ -40,11 +41,23 @@ uniform vec3 uInside, uSunIn, uEyeIn, uGlow;
 uniform mat3 uTurn;
 uniform vec4 uRoof;
 uniform vec2 uLane;
-varying vec3 vAt, vIn, vTint, vLook;
+varying vec3 vAt, vIn, vTint, vLook, vStuff, vFace;
 varying float vCoat;
 void main() {
+	// In a tunnel: its vault instead of the sky, no street lamps, and the sun only as far as it shines in (its own lamps are in uInside).
+	if ( kdTubes > 0.0 ) kdEnter( uLane + vAt.xz, 0.9 );
 	vec3 n = normalize( vIn );
 	if ( ! gl_FrontFacing ) n = -n;
+	// Leather and soft plastic have a grain, 3 mm across, and are not quite the same all over. Glass, chrome and lacquer are smooth.
+	float grain = 1.0;
+	vec2 flat_ = vFace.y > max( vFace.x, vFace.z ) ? vStuff.xz : vFace.x > vFace.z ? vStuff.zy : vStuff.xy;
+	vec2 along = dFdx( vStuff.xz + vStuff.yy ), down = dFdy( vStuff.xz + vStuff.yy );
+	if ( kdFine > 0.0 ) {
+		float soft = ( 1.0 - vLook.x ) * ( 1.0 - vCoat * vCoat );
+		vec3 skin = textureGrad( kdNoise, flat_ * 13.0, along * 13.0, down * 13.0 ).rgb, worn = textureGrad( kdNoise, flat_ * 0.9 + 0.3, along, down ).rgb;
+		n = normalize( n + vec3( skin.b - 0.5, 0.6 * ( skin.g - 0.46 ), 0.5 * ( skin.g - skin.b ) ) * ( 0.42 * soft ) );
+		grain = mix( 1.0, ( 0.8 + 0.4 * skin.b ) * ( 0.88 + 0.26 * worn.g ), soft );
+	}
 	vec3 v = normalize( uEyeIn - vAt );
 	float open = 1.0 - vLook.z;
 	// The sky through the windscreen and the side windows; little reaches the footwells.
@@ -59,15 +72,15 @@ void main() {
 		float ends = max( smoothstep( uRoof.w - 0.03, uRoof.w + 0.05, hit.z ), smoothstep( uRoof.z + 0.04, uRoof.z - 0.04, hit.z ) );
 		float door = 1.0;
 		if ( abs( uSunIn.x ) > 0.01 ) door = smoothstep( 0.36, 0.4, vAt.y + uSunIn.y * ( 0.78 * sign( uSunIn.x ) - vAt.x ) / uSunIn.x );
-		light += kdSun * ( 0.62 * kdDisc * s * max( ends * max( door, step( abs( hit.x ), 0.7 ) ), side * door ) * mix( 0.5, 1.0, open ) );
+		light += kdSun * ( 0.62 * kdDisc * kdSunShare * s * max( ends * max( door, step( abs( hit.x ), 0.7 ) ), side * door ) * mix( 0.5, 1.0, open ) );
 	}
 	// Street lamps go by overhead: their light comes in from the front, then from the sides, then is gone.
-	light += kdLampColor * ( kdLampAt( uLane + vAt.xz, 0.9 ) * ( 0.1 + 0.42 * max( n.y, 0.0 ) + 0.25 * max( n.z, 0.0 ) + 0.2 * abs( n.x ) ) * open * deep );
+	light += kdLampColor * ( ( 1.0 - kdCover ) * kdLampAt( uLane + vAt.xz, 0.9 ) * ( 0.1 + 0.42 * max( n.y, 0.0 ) + 0.25 * max( n.z, 0.0 ) + 0.2 * abs( n.x ) ) * open * deep );
 	// The lines of light, on what is right beside them.
 	float near = min( abs( vAt.y - 0.198 ), 0.4 );
 	light += uGlow * ( exp( -near * 16.0 ) * step( 0.25, max( vAt.z, abs( vAt.x ) - 0.4 ) ) );
 	// (Cloth and leather in here are lighter than the same stuff in the dark of a car seen from outside.)
-	vec3 c = ( vTint * 1.5 + 0.012 * ( 1.0 - vLook.x ) ) * light * ( 1.0 - 0.6 * vLook.x );
+	vec3 c = ( vTint * ( 1.5 * grain ) + 0.012 * ( 1.0 - vLook.x ) ) * light * ( 1.0 - 0.6 * vLook.x );
 	// What shines mirrors the sky ahead and overhead, as far as it is seen from here.
 	vec3 r = reflect( -v, n );
 	float facing = clamp( dot( n, v ), 0.0, 1.0 ), fresnel = 0.04 + 0.96 * pow( 1.0 - facing, 5.0 );
