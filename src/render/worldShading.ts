@@ -393,12 +393,12 @@ const FRAGMENT_COLOR = /* glsl */`
 		diffuseColor.rgb *= 1.0 + ( kdSmall.b - 0.5 ) * mix( 0.5, 1.1, kdBare ) * smoothstep( 110.0, 6.0, kdFar );
 		// Fields away from the road: each its own green or straw, with a wavy edge, and the lines of the mower in some.
 		float kdField = kdBare * smoothstep( 26.0, 48.0, abs( kdG.x ) );
-		if ( kdField > 0.0 ) {
+		if ( kdField > 0.0 && kdFine > 0.0 ) {
 			vec2 kdPlot = floor( vec2( kdG.x * 0.0125, kdG.y * ${G.fields} ) + ( kdBig.rg - 0.5 ) * 0.7 );
 			float kdDie = fract( sin( dot( vec2( kdPlot.x, mod( kdPlot.y, 8.0 ) ), vec2( 12.99, 78.23 ) ) ) * 437.58 );
 			vec3 kdCrop = kdDie < 0.3 ? vec3( 1.3, 1.08, 0.72 ) : kdDie < 0.6 ? vec3( 0.74, 0.86, 0.8 ) : kdDie < 0.8 ? vec3( 1.12, 1.16, 0.9 ) : vec3( 1.0 );
 			float kdMown = kdDie < 0.45 ? 0.1 * sin( 6.2831853 * ( kdDie < 0.2 ? kdG.x * 0.16 : kdG.y * 0.16 ) ) * smoothstep( 170.0, 50.0, kdFar ) : 0.0;
-			diffuseColor.rgb *= mix( vec3( 1.0 ), kdCrop * ( 1.0 + kdMown ), kdField * kdFine );
+			diffuseColor.rgb *= mix( vec3( 1.0 ), kdCrop * ( 1.0 + kdMown ), kdField );
 		}
 		kdGrass = kdBare;
 		kdTilt = vec3( kdMid.g - 0.5, 0.0, kdMid.b - 0.5 ) * ( 0.9 * kdFine ) + vec3( kdSmall.g - 0.5, 0.0, kdSmall.b - 0.5 ) * ( 0.8 * kdFine * smoothstep( 60.0, 8.0, kdFar ) );

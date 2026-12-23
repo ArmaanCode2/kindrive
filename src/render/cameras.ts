@@ -461,7 +461,7 @@ export class CameraRig {
     }
     if (this.mode === 'cockpit') {
       const pitch = THREE.MathUtils.clamp(this.basePitch + this.lookPitch - COCKPIT_DOWN, -1.4, 1.4);
-      const into = Math.max(-HEAD_TURN_MAX, Math.min(HEAD_TURN_MAX, this.turning * HEAD_TURN));
+      const into = Math.max(-HEAD_TURN_MAX, Math.min(HEAD_TURN_MAX, this.turning * HEAD_TURN)) * this.unrest;
       this.euler.set(pitch, this.baseYaw + this.lookYaw + into, 0);
       this.lookQ.setFromEuler(this.euler);
       // Head sway from low-passed acceleration (small, comfort-limited).
@@ -471,7 +471,7 @@ export class CameraRig {
       this.tmpV.copy(this.accel).multiplyScalar(-0.0035).clampLength(0, 0.05);
       this.headSway.lerp(this.tmpV, k);
       this.tmpV.set(this.eye.x, this.eye.y + this.eyeRaise, this.eye.z + 0.04);
-      cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).add(this.headSway);
+      cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).addScaledVector(this.headSway, this.unrest);
       cam.quaternion.copy(rot).multiply(this.tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.PI)).multiply(this.lookQ);
       cam.fov = 70 + this.fovOffset + 0.55 * widerAt(speed);
       this.sway(dt);

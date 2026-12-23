@@ -834,6 +834,7 @@ export class Game {
    */
   warmCrashEffects(): void {
     warmCrashEffects(this.renderer, this.passesToWarm(), this.picture.hdr);
+    this.picture.warm();
   }
 
   /** Settings: shadow maps on (the tier's own; Low has none) or off. */
@@ -1902,7 +1903,7 @@ export class Game {
   private aimSun(l: Readonly<Light>): void {
     const cam = this.rig.camera, sun = this.picture.sun, p = this.rushPoint;
     sun.z = 0;
-    if (l.disc < 0.02) return;
+    if (l.disc < 0.02 || WORLD.kdFine.value === 0) return; // (a level lowered in the middle of a drive keeps its glow, not the shafts)
     cam.updateMatrixWorld();
     if (cam.getWorldDirection(p).dot(this.sunward.set(l.dirX, l.dirY, l.dirZ)) < 0.2) return;
     p.copy(cam.position).addScaledVector(this.sunward, 500).project(cam);

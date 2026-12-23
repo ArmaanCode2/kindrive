@@ -6,18 +6,33 @@ import * as THREE from 'three';
 import { sendPart } from './uploads';
 import { SUN_RIM, WORLD } from './worldShading';
 
-const FLOATS = 8;
+const FLOATS = 12;
 /** What the shadow looks like: a cone, a crown on a trunk, a crown high up on a thin trunk, a low lump. */
 export const CONE = 0, CROWN = 1, PALM_TOP = 2, LUMP = 3;
+/** Added to the shape of a plant that is in the sun's shadow map: where the map reaches, the map draws its shadow. */
+export const MAPPED = 4;
+/** A sheet may lie this far above the road, metres. */
+const HANGS = 0.3, NO_END = 1e4;
+
+/**
+ * How far toward the road the shadow of a plant may reach. Its sheet keeps the slope of the land it stands on: from a
+ * bank above the road it would hang in the air over the lanes, so it ends at the rail, or where it leaves the road.
+ * `above`: the plant's foot over the road beside it; `rises`: how much the land rises for each metre toward the road; `out`: metres to the rail.
+ */
+export function shadowEnd(above: number, rises: number, out: number): number {
+  const atRail = above + rises * out;
+  return atRail > HANGS ? out : rises > 0.001 ? out + (HANGS - atRail) / rises : NO_END;
+}
 
 const VERTEX = /* glsl */`
 attribute vec4 spot; // where it stands, and how wide it is
-attribute vec4 rise; // its height, the slope of the land along x and z, its shape
+attribute vec4 rise; // its height, the slope of the land along x and z, its shape (MAPPED: and it is in the shadow map)
+attribute vec4 stop_; // the way to the road (x, z), and how far that way the shadow may go
 uniform vec3 uSun; // the way to the sun for each metre up; z: there is one
 varying vec2 vAt;
 varying vec4 vBody; // length of the shadow, width, shape, a number of its own
 varying vec3 vWorld;
-varying float vFar;
+varying vec3 vFar; // how far away, whether the map has it, metres left to where it ends
 void main() {
 	vec2 slope = rise.yz, sun = uSun.xy * uSun.z;
 	vec2 way = - sun * ( rise.x / max( 1.0 - dot( slope, sun ), 0.3 ) );
@@ -26,22 +41,24 @@ void main() {
 	vAt = vec2( mix( - spot.w, max( length_, spot.w ), position.x ), position.z * spot.w * 1.08 );
 	vec2 d = ahead * vAt.x + side * vAt.y;
 	vWorld = spot.xyz + vec3( d.x, dot( d, slope ) + 0.16, d.y );
-	vBody = vec4( length_, spot.w, rise.w, fract( spot.x * 0.37 + rise.x * 1.7 ) );
+	float mapped = step( 3.5, rise.w );
+	vBody = vec4( length_, spot.w, rise.w - 4.0 * mapped, fract( spot.x * 0.37 + rise.x * 1.7 ) );
 	vec4 mv = viewMatrix * vec4( vWorld, 1.0 );
-	vFar = - mv.z;
+	vFar = vec3( - mv.z, mapped, stop_.z - dot( d, stop_.xy ) );
 	gl_Position = projectionMatrix * mv;
 }`;
 
 const FRAGMENT = /* glsl */`
 uniform vec3 uSky, uSunlight, uSun;
-uniform float uMapped, fogNear, fogFar;
+uniform float uMapped, uScreen, fogNear, fogFar;
 uniform mat4 uMap;
 uniform sampler2D kdNoise;
 varying vec2 vAt;
 varying vec4 vBody;
 varying vec3 vWorld;
-varying float vFar;
+varying vec3 vFar;
 void main() {
+	if ( vFar.z < 0.0 ) discard;
 	float length_ = vBody.x, wide = vBody.y, u = vAt.x, v = abs( vAt.y ), shape = vBody.z;
 	float rag = texture2D( kdNoise, vAt * 0.21 + vBody.w ).g - 0.45, hid = 0.0;
 	if ( uSunlight.g > 0.0 && length_ > 0.1 ) {
@@ -56,12 +73,14 @@ void main() {
 	}
 	// Close to the foot less of the sky gets in, sun or not.
 	float under = 0.5 * ( 1.0 - smoothstep( 0.1, 0.95, length( vAt ) / wide ) ), drawn = 0.0;
-	if ( uMapped > 0.0 && shape < 2.5 ) { // the map draws the trees next to our own car
+	if ( uMapped > 0.0 && vFar.y > 0.5 ) { // the map draws the trees next to our own car
 		vec2 at = ( uMap * vec4( vWorld, 1.0 ) ).xy, rim = min( at, 1.0 - at );
 		drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 	}
 	vec3 all_ = uSky + uSunlight * ( 1.0 - hid * drawn ), left = uSky * ( 1.0 - under ) + uSunlight * ( 1.0 - hid );
-	gl_FragColor = vec4( mix( vec3( 1.0 ), clamp( left / max( all_, vec3( 1e-5 ) ), 0.0, 1.0 ), 1.0 - smoothstep( fogNear, fogFar, vFar ) ), 1.0 );
+	vec3 keep = clamp( left / max( all_, vec3( 1e-5 ) ), 0.0, 1.0 );
+	keep = mix( keep, pow( keep, vec3( 0.4545 ) ), uScreen ); // (straight to the canvas: as below cars)
+	gl_FragColor = vec4( mix( vec3( 1.0 ), keep, 1.0 - smoothstep( fogNear, fogFar, vFar.x ) ), 1.0 );
 }`;
 
 export class PlantShadows {
@@ -82,6 +101,7 @@ export class PlantShadows {
     g.setIndex([0, 2, 1, 0, 3, 2]);
     g.setAttribute('spot', new THREE.InterleavedBufferAttribute(this.data, 4, 0));
     g.setAttribute('rise', new THREE.InterleavedBufferAttribute(this.data, 4, 4));
+    g.setAttribute('stop_', new THREE.InterleavedBufferAttribute(this.data, 4, 8));
     g.instanceCount = 0;
     this.material = new THREE.ShaderMaterial({
       vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide,
@@ -106,11 +126,13 @@ export class PlantShadows {
     this.n = 0;
   }
 
-  add(x: number, y: number, z: number, wide: number, high: number, slopeX: number, slopeZ: number, shape: number): void {
+  /** (`roadX`, `roadZ`): the way to the road; `end`: how far that way it may reach (shadowEnd). */
+  add(x: number, y: number, z: number, wide: number, high: number, slopeX: number, slopeZ: number, shape: number, roadX = 0, roadZ = 0, end = NO_END): void {
     if (this.n >= this.capacity) return;
     const a = this.data.array as Float32Array, o = this.n++ * FLOATS;
     a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = wide;
     a[o + 4] = high; a[o + 5] = slopeX; a[o + 6] = slopeZ; a[o + 7] = shape;
+    a[o + 8] = roadX; a[o + 9] = roadZ; a[o + 10] = end; a[o + 11] = 0;
   }
 
   end(): void {
