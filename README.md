@@ -68,6 +68,16 @@ Stay close behind another car, best a truck or a friend, and you are in its slip
 
 Your furthest solo drive and your most points are kept in your browser, shown in the menu and after a crash. In a room everyone sees their own points; the results are ranked by distance.
 
+## Race mode
+
+In a room the leader can switch from **Cruise** to a **Race** of 5, 10 or 20 km. Everybody drives to the same finish gate; signs stand 1 km and 500 m before it.
+
+- At the top you see your place, the way left and the time. The list at the side is in the order of places, with the gap to each friend.
+- Whoever starts further back has a slightly longer way. The time that counts is worked out for the race's length, so the starting place does not matter.
+- A crash still puts you out. In a **strict** race a touch of another car does as well.
+- The race ends when everybody is in or out, at the latest a minute after the winner. Those who came in rank by time, the others by how far they came.
+- **Rematch** on the results gets you ready for the same race on another road.
+
 ## Cars and driving aids
 
 Pick your car in the start menu, in the lobby or in the settings (gear button, **Driving**). A new choice counts from the next run. Friends see which car you drive.
