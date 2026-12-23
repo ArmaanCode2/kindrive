@@ -310,7 +310,7 @@ export class CameraRig {
     // A narrow window (the panel over the picture): further away, in the middle. Half a screen (the panel on the left, and
     // little room beside it): further away, in the middle of what is left.
     const wide = cam.aspect >= SHOW.wide, half = !wide && this.panel > 0;
-    const far = mix(SHOW.distance, ROW.distance, k) * (wide ? 1 : half ? ((SHOW.wide / cam.aspect) * 0.66) / (1 - this.panel) : 1.35 / Math.max(0.5, cam.aspect));
+    const far = mix(SHOW.distance, ROW.distance, k) * (wide ? 1 : half ? ((SHOW.wide / cam.aspect) * 0.77) / (1 - this.panel) : 1.35 / Math.max(0.5, cam.aspect));
     const ahead = Math.cos(angle) * far, left = Math.sin(angle) * far; // left of the car is +X when it points along +Z
     cam.position.set(pos.x + this.tmpF.x * ahead + this.tmpF.z * left, pos.y + mix(SHOW.height, ROW.height, k), pos.z + this.tmpF.z * ahead - this.tmpF.x * left);
     cam.fov = SHOW.fov;

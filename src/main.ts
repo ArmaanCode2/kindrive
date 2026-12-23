@@ -44,12 +44,12 @@ function notice(text: string, again = false): HTMLDivElement {
   const el = document.createElement('div');
   el.className = 'notice';
   el.append(text);
+  document.getElementById('overlay')!.appendChild(el);
   if (again) {
     const b = button('Reload', 'btn primary', () => location.reload());
     el.append(b);
-    b.focus();
+    b.focus(); // (only once it is on the page)
   }
-  document.getElementById('overlay')!.appendChild(el);
   return el;
 }
 
