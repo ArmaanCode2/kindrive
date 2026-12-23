@@ -1520,7 +1520,7 @@ export class Game {
       const dz = Math.abs((((camZ % 50) + 50) % 50) - 25), lamp = l.lamps * Math.max(0, 1 - dz / 14);
       const k = l.ambient * open, a = l.above, b = l.below, s = l.sunPower * 0.05 * open;
       // (A tunnel's lamps pass one after the other too, every 12.5 m.)
-      const tube = inside * (0.16 + 0.14 * Math.cos((camZ / 12.5) * 2 * Math.PI + Math.PI)), night = lamp * open;
+      const tube = inside * (0.38 + 0.26 * Math.cos((camZ / 12.5) * 2 * Math.PI + Math.PI)), night = lamp * open;
       this.cabinLight.setRGB(
         (a[0] * 0.8 + b[0] * 0.5) * k + l.sun[0] * s + night * 0.3 + tube + 0.03,
         (a[1] * 0.8 + b[1] * 0.5) * k + l.sun[1] * s + night * 0.21 + tube * 0.86 + 0.034,

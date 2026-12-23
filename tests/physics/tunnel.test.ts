@@ -2,7 +2,7 @@
 // bridge holds what the guardrail holds, and what falls beside a bridge lands in the valley.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GROUP, groups, initPhysics, PhysicsWorld, RAPIER } from '../../src/physics/physics';
-import { CHUNK, createChunkBuffers, terrainHeight, writeChunkCollider } from '../../src/world/chunkGeometry';
+import { CHUNK, createChunkBuffers, terrainHeight, underDeck, writeChunkCollider } from '../../src/world/chunkGeometry';
 import { ChunkCollider } from '../../src/world/chunkPhysics';
 import { Road, ROAD } from '../../src/world/road';
 import { BRIDGE, firstWorks, TUNNEL, workNear } from '../../src/world/works';
@@ -83,7 +83,8 @@ describe('a high bridge', () => {
     const { physics } = built(w.from, w.to), bodies = [-1, 1].flatMap((side) => [19, 30, 60].map((off) => thrown(physics, middle + 25, side * off, 0, 0, 0, 0)));
     for (let i = 0; i < 480; i++) physics.step();
     for (const b of bodies) {
-      const p = where(physics, b), ground = terrainHeight(road, p.along, p.off) - road.elevation(p.along);
+      const p = where(physics, b), under = Math.abs(p.off) < RAIL + 4; // (some roll under the bridge)
+      const ground = (under ? underDeck(road, p.along) : terrainHeight(road, p.along, p.off)) - road.elevation(p.along);
       expect(ground).toBeLessThan(-25); expect(p.up).toBeGreaterThan(ground - 0.6); expect(p.up).toBeLessThan(ground + 1.5);
     }
     physics.dispose();
