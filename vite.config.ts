@@ -84,11 +84,12 @@ function wholePage(origin: string): Plugin {
   };
 }
 
-export default defineConfig(({ mode }) => ({
+// (An object, not a function: vitest.bots.config.ts builds on it.)
+export default defineConfig({
   define: {
     __KINDRIVE_BUILD__: JSON.stringify(BUILD),
   },
-  plugins: [rapierWasmFile(), wholePage((loadEnv(mode, process.cwd(), 'KINDRIVE_').KINDRIVE_ORIGIN ?? '').replace(/\/+$/, '')), {
+  plugins: [rapierWasmFile(), wholePage((loadEnv('production', process.cwd(), 'KINDRIVE_').KINDRIVE_ORIGIN ?? '').replace(/\/+$/, '')), {
     // dist/build-id.txt: lets headless bots join a deployed room with the matching build.
     name: 'kindrive-build-id',
     apply: 'build',
@@ -125,4 +126,4 @@ export default defineConfig(({ mode }) => ({
     include: ['tests/**/*.test.ts'],
     testTimeout: 30000,
   },
-}));
+});
