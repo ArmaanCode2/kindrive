@@ -242,7 +242,7 @@ export class Simulation {
    */
   setBumps(on: boolean, tuning?: Readonly<BumpTuning>): void {
     if (!on) this.bumps?.clear();
-    this.bumps = on ? this.madeBumps ??= new BumpCars(this.physics, tuning) : null;
+    this.bumps = on ? this.madeBumps ??= new BumpCars(this.physics, tuning, this.road) : null;
     this.car.setBumps(on);
   }
 

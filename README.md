@@ -83,6 +83,7 @@ In a room the leader can switch from **Cruise** to a **Race** of 5, 10 or 20 km.
 By default friends' cars pass through each other. In the lobby the leader can tick **Bumping**, for a cruise or a race: from the next run on your cars can touch. Everybody in the lobby sees the choice, and it stays until the leader changes it.
 
 - You can push, lean on each other and scrape along side by side. A touch counts like one with the traffic: a gentle bump does nothing to your car, a hard one cracks the windshield, a very hard one ends your run. Only your own browser decides that about your car.
+- Bump into people you trust: a friend with a changed game could still ram you, though not lift your car, or push it from afar.
 - Some friends you still drive through: in the first 5 seconds of a run, while they are paused or have just come back, and when the two of you have no direct connection (yellow light in the lobby). Through the server their position comes too late to bump into.
 - In a strict race a friend's car is no traffic: touching it does not put you out. Being pushed into the traffic does.
 

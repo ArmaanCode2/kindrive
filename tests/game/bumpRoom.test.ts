@@ -38,6 +38,8 @@ class Page {
   on = true;
   slot = -1;
   private steers = false;
+  /** The line it keeps to, metres beside the middle of the road. */
+  lane = LANE;
 
   constructor(w: RoomWorld, readonly name: string, links = true) {
     const { sim } = this;
@@ -74,13 +76,14 @@ class Page {
   }
 
   private steer(): void {
-    const at = this.real(1), ahead = this.sim.road.pointAt(at.z + Math.max(10, 0.6 * this.speed), LANE), q = this.sim.snapshot.carCurr;
+    const at = this.real(1), ahead = this.sim.road.pointAt(at.z + Math.max(10, 0.6 * this.speed), this.lane), q = this.sim.snapshot.carCurr;
     this.input.steer = this.steers ? steerToward(at.x, at.z, q.qx, q.qy, q.qz, q.qw, ahead.x, ahead.z, 3) : 0;
   }
 
-  /** On the middle lane at world z, at this speed. */
-  place(z: number, speed: number): void {
-    const { road } = this.sim, p = road.pointAt(z, LANE), x = p.x, y = p.y, t = road.tangent(z), yaw = Math.atan2(t.x, t.z);
+  /** On the middle lane (or this line) at world z, at this speed. */
+  place(z: number, speed: number, lane = LANE): void {
+    this.lane = lane;
+    const { road } = this.sim, p = road.levelAt(z, lane), x = p.x, y = p.y, t = road.tangent(z), yaw = Math.atan2(t.x, t.z);
     this.sim.restoreCar({
       px: x, py: y + BODY_ORIGIN_HEIGHT, pz: z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
       vx: Math.sin(yaw) * speed, vy: 0, vz: Math.cos(yaw) * speed, wx: 0, wy: 0, wz: 0,
@@ -196,15 +199,36 @@ describe('two cars in a room', () => {
   it('a touch that only the friend felt: our car gets the push it missed', async () => {
     await start(true);
     const [a, b] = all;
-    a.place(Z0, 25); b.place(Z0 + 15, 25);
+    a.place(Z0, 25); b.place(Z0, 25, LANE - 2.3);
     await go(1200);
     expect(b.standIn(a).solid).toBe(true);
+    expect(b.standIn(a).touches).toBe(0);
     const ahead = b.real(1).z - a.real(1).z, runMs = Math.round(a.session.runMs());
     a.conn.sendBump!({ t: 'bump', car: b.slot, runMs, jx: 0, jy: 0, jz: 1.5 * b.sim.car.spec.mass, px: 0, py: 0, pz: 0 });
     await go(1000);
     expect(b.sim.bumps!.notesUsed).toBe(1);
     expect(b.real(1).z - a.real(1).z).toBeGreaterThan(ahead + 0.6);
     expect(a.sim.bumps!.notesUsed).toBe(0);
+  });
+
+  it('one pushes the other against the rail: on both pages the cars stand where they are, not inside each other or the rail', async () => {
+    await start(true);
+    const [a, b] = all, rail = -(ROAD.outerEdge + 0.2 - 0.9);
+    a.place(Z0, 25, rail + 0.4); b.place(Z0, 25, rail + 3);
+    await go(1200);
+    b.lane = rail - 1; // steers right into the other one
+    let deep = 0, longest = 0, off = 0;
+    await go(3000, () => {
+      const [p, q] = [a.real(1), b.real(1)], { road } = a.sim, gap = Math.abs(road.offsetAt(p.x, p.z) - road.offsetAt(q.x, q.z)) - 1.8;
+      deep = gap < -0.35 ? deep + STEP : 0;
+      longest = Math.max(longest, deep);
+      const seen = b.session.remotes[a.slot], real = a.real(0.5);
+      off = Math.max(off, Math.abs(road.offsetAt(seen.pose.px, seen.pose.pz) - road.offsetAt(real.x, real.z)));
+    });
+    expect(b.standIn(a).touches).toBeGreaterThan(0);
+    expect(longest).toBeLessThan(150);
+    expect(off).toBeLessThan(0.5);
+    expect(all.map((p) => p.sim.snapshot.crash)).toEqual([null, null]);
   });
 
   it('a friend who leans on us and is gone the next moment: no jolt, and nobody there any more', async () => {

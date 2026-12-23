@@ -284,6 +284,27 @@ describe('bumper to bumper on the brakes', () => {
   });
 });
 
+/** A friend half a metre beside us (or `behind`) who tells us of a touch `ago` ms ago, `times` over; `over`: with this in the message. */
+function told(jx: number, ago: number, { touchedToo = false, behind = 0, times = 1, over = {} }: { touchedToo?: boolean; behind?: number; times?: number; over?: Partial<BumpMessage> } = {}): { w: Flat; most: number; later: number; high: number } {
+  const w = new Flat(25);
+  const z = w.car.currPos.z, from = w.ms;
+  const step = () => { w.hear(Math.round(w.ms), { px: behind > 0 ? 0 : -2.3, pz: z - behind + 25 * (w.ms - from) / 1000, vz: 25 }); w.step(); };
+  for (let k = 0; k < 30; k++) step();
+  expect(w.friend.solid).toBe(true);
+  if (touchedToo) { w.friend.log[0] = w.ms - ago - 60; w.friend.log[1] = w.ms - ago - 40; }
+  const y = w.car.currPos.y;
+  for (let i = 0; i < times; i++) w.bumps.hear(1, { t: 'bump', car: 0, runMs: Math.round(w.ms - ago), jx, jy: 0, jz: 0, px: 0, py: -0.1, pz: 0.1, ...over });
+  let most = 0, later = Number.NaN, high = 0;
+  const start = w.ms;
+  for (let k = 0; k < 20; k++) {
+    step();
+    most = Math.max(most, Math.abs(w.v.x));
+    high = Math.max(high, w.car.currPos.y - y);
+    if (Number.isNaN(later) && Math.abs(w.v.x) > 0.1) later = w.ms - start;
+  }
+  return { w, most, later, high };
+}
+
 describe('a touch only one page saw', () => {
   it('is told with the push the friend should have felt', () => {
     const { w } = hitFromBehind(25, 8), before = 25;
@@ -299,25 +320,6 @@ describe('a touch only one page saw', () => {
     expect(Math.abs(n.px)).toBeLessThan(0.3);
     w.physics.dispose();
   });
-
-  /** A friend 10 m behind who tells us of a touch `ago` ms ago. */
-  function told(jx: number, ago: number, touchedToo = false): { w: Flat; most: number; later: number } {
-    const w = new Flat(25);
-    const z = w.car.currPos.z, from = w.ms;
-    const step = () => { w.hear(Math.round(w.ms), { pz: z - 10 + 25 * (w.ms - from) / 1000, vz: 25 }); w.step(); };
-    for (let k = 0; k < 30; k++) step();
-    expect(w.friend.solid).toBe(true);
-    if (touchedToo) { w.friend.log[0] = w.ms - ago - 60; w.friend.log[1] = w.ms - ago - 40; }
-    w.bumps.hear(1, { t: 'bump', car: 0, runMs: Math.round(w.ms - ago), jx, jy: 0, jz: 0, px: 0, py: -0.1, pz: 0.1 });
-    let most = 0, later = Number.NaN;
-    const start = w.ms;
-    for (let k = 0; k < 20; k++) {
-      step();
-      most = Math.max(most, Math.abs(w.v.x));
-      if (Number.isNaN(later) && Math.abs(w.v.x) > 0.1) later = w.ms - start;
-    }
-    return { w, most, later };
-  }
 
   it('gives our car the push it missed, a little later and over a few steps', () => {
     const { w, most, later } = told(1.2 * MASS, 100);
@@ -337,11 +339,35 @@ describe('a touch only one page saw', () => {
 
   it('is nothing new when our page felt it too, and nothing any more when it is long ago', () => {
     for (const [ago, too] of [[200, true], [900, false]] as const) {
-      const { w, most } = told(1.2 * MASS, ago, too);
+      const { w, most } = told(1.2 * MASS, ago, { touchedToo: too });
       expect(w.bumps.notesUsed).toBe(0);
       expect(most).toBeLessThan(0.02);
       w.physics.dispose();
     }
+  });
+});
+
+describe('a page that makes up touches', () => {
+  it('moves nobody from afar', () => {
+    const { w, most } = told(1.2 * MASS, 200, { behind: 10 });
+    expect(w.bumps.notesUsed).toBe(0);
+    expect(most).toBeLessThan(0.02);
+    w.physics.dispose();
+  });
+
+  it('lifts and rolls nobody', () => {
+    const { w, high } = told(0.5 * MASS, 200, { over: { jy: 15 * MASS, py: 1.5, pz: 3 } });
+    expect(high).toBeLessThan(0.05);
+    const q = w.car.body.rotation();
+    expect(1 - 2 * (q.x * q.x + q.z * q.z)).toBeGreaterThan(0.995);
+    w.physics.dispose();
+  });
+
+  it('gives one nudge, however often it says so', () => {
+    const { w, most } = told(3 * MASS, 200, { times: 8 });
+    expect(most).toBeGreaterThan(2);
+    expect(most).toBeLessThan(BUMP.noteMost + 0.4); // (and what comes back in the time)
+    w.physics.dispose();
   });
 });
 

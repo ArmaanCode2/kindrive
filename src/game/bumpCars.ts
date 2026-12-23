@@ -22,6 +22,10 @@
 // body while there is one: what one sees is what one touches.
 //
 // A graze only one page saw: the other one is told (net/bumpMessage.ts) and gives its car the push it missed, softly.
+//
+// What a friend's page says may be made up. So: no body for a car that cannot be there like that (believable), it stands
+// on the road and between its walls whatever its page says (onRoad), and a message counts only for a touch that can have
+// been one by our own books, level, and all of them together give no more than a nudge a second (givePushes).
 import type { PredictedCar, RemoteCarTracker } from '../net/contracts';
 import type { BumpMessage } from '../net/bumpMessage';
 import { MAX_BUMP_X, MAX_BUMP_Z } from '../net/bumpMessage';
@@ -31,6 +35,8 @@ import { CARS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { Drivetrain } from '../vehicle/drivetrain';
 import { CAR_DIMENSIONS, carBox, GRAVITY, weighCar, type PlayerCar } from '../vehicle/playerCar';
 import { pullAlong } from '../vehicle/pull';
+import { BARRIER_WALLS } from '../world/chunkGeometry';
+import type { Road } from '../world/road';
 import { newPose, type Pose } from './snapshot';
 
 /** What can be tuned (the trial tries other values). Metres, seconds unless said, and shares of one. */
@@ -76,6 +82,10 @@ export const BUMP = {
   /** What a message can do to our car at most, m/s, and over how many steps. */
   noteMost: 3,
   noteSteps: 3,
+  /** All messages together can give so much at once at most (noteMost), and from then on so much a second, m/s. */
+  noteRefill: 1,
+  /** A touch we are told of counts if the two cars were this near by our own books at the time, m. */
+  noteRoom: 0.8,
 };
 export type BumpTuning = { -readonly [K in keyof typeof BUMP]: number };
 
@@ -100,10 +110,34 @@ const MAX_AGE = 0.25;
 /** The free car's tyres grip fully from this slip on (its tangent), and steady the turning, 1/s. */
 const BEST_SLIP = 0.095;
 const STEADY = 8;
+/** No slope takes more from a car than this, m/s2. */
+const STEEPEST = 2;
 const HEARD = 8;
 const LOG = 4;
 /** Steps with a push that are kept: longer than any state is old (silentMs). */
 const GIVEN = 32;
+/** Steps of which the room between the cars is kept: longer than a message can be old (noteOldMs), and what it may be off. */
+const ROOMS = 64;
+/** The news stopped while they touched: so long, ms, and so deep inside each other, m, they still go on where they were. */
+const AGAIN_MS = 2000;
+const AGAIN_DEEP = 0.6;
+/** What no car on this road does: m/s along it, up or down, rad/s; how far it stands up; how high its middle is against a standing one, m. */
+const TOP_SPEED = 90;
+const TOP_RISE = 12;
+const TOP_TURN = 12;
+const UPRIGHT = 0.85;
+const SUNK = 0.8;
+const JUMP = 1;
+/** The middle of a standing car above the road (BODY_ORIGIN_HEIGHT in simulation.ts), and how far from there a stand-in is held at most, m. */
+const STANDS = 0.57;
+const LEVEL = 0.3;
+/** The same for its speed up and down against the slope of the road, m/s. */
+const LEVEL_SPEED = 1.5;
+/** The faces of the walls, from the middle of the road, m; who is deeper in than `THROUGH` is not between them any more. */
+const INNER = BARRIER_WALLS[0].halfWidth, OUTER = BARRIER_WALLS[2].offset - BARRIER_WALLS[2].halfWidth;
+const THROUGH = 1.5;
+/** Out of a wall it goes no faster than this, m/s. */
+const OUT_MOST = 1.5;
 
 export type BumpMode = 'off' | 'waiting' | 'following' | 'free' | 'returning';
 
@@ -166,6 +200,9 @@ export class StandIn {
   /** What our car gave it in the last steps it touched it: run time of the step's end, speed along x and z. */
   readonly given = new Float64Array(3 * GIVEN).fill(-Infinity);
   givenNext = 0;
+  /** Room between our car and its place in the last steps: run time, m. */
+  readonly rooms = new Float64Array(2 * ROOMS).fill(-Infinity);
+  roomNext = 0;
   /** The friend's engine and gears, run along with its pedal and speed. */
   readonly engine = new Drivetrain(CARS[DEFAULT_CAR].engine, CAR_DIMENSIONS.wheelRadius);
   /** What the slope takes from its speed, m/s2 (the body itself has no weight: it hangs on springs). */
@@ -209,6 +246,12 @@ export class BumpCars {
   private oz = 0;
   private ofx = 0;
   private ofz = 1;
+  /** What messages may still give our car now, m/s. */
+  private nudge: number;
+  // Of a place (locate): the wall nearest to a car there. How deep it is in it (below 0: so far from it), and the way out of it.
+  private deep = 0;
+  private outX = 0;
+  private outZ = 0;
   /** Grip of the road (weather): the same for the friends. */
   private grip = 1;
   // What the free car's driver and tyres do: `along` its nose by the pedals, and all of it.
@@ -221,7 +264,9 @@ export class BumpCars {
   private readonly s = { x: 0, y: 0, z: 0 };
   private readonly q = { x: 0, y: 0, z: 0, w: 1 };
 
-  constructor(private readonly physics: PhysicsWorld, readonly tuning: Readonly<BumpTuning> = BUMP) {
+  /** Without a `road` (tests on a flat plane) there are no walls, and no height is wrong. */
+  constructor(private readonly physics: PhysicsWorld, readonly tuning: Readonly<BumpTuning> = BUMP, private readonly road: Road | null = null) {
+    this.nudge = tuning.noteMost;
     const list: StandIn[] = [];
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const body = physics.world.createRigidBody(
@@ -252,10 +297,15 @@ export class BumpCars {
         continue;
       }
       this.carryOn(f, tNextMs, dt);
-      if (!f.solid) this.show(f, dt);
+      this.onRoad(f);
+      const at = f.at;
+      f.rooms[f.roomNext] = tNextMs; f.rooms[f.roomNext + 1] = this.gapAt(at.px, at.pz, at.qx, at.qy, at.qz, at.qw);
+      f.roomNext = (f.roomNext + 2) % f.rooms.length;
+      if (!f.solid) this.show(f, tNextMs, dt);
       else if (f.mode === 'following') this.follow(f, dt);
       else this.push(f, tNextMs, dt);
     }
+    this.nudge = Math.min(this.tuning.noteMost, this.nudge + this.tuning.noteRefill * dt);
     this.givePushes(car, tNextMs, go);
   }
 
@@ -320,6 +370,7 @@ export class BumpCars {
       f.touchMs = f.lastMs = f.knockMs = -Infinity;
       f.log.fill(-Infinity);
       f.given.fill(-Infinity);
+      f.rooms.fill(-Infinity);
       f.told = true;
     }
     for (const h of this.heard) h.from = -1;
@@ -334,7 +385,52 @@ export class BumpCars {
     if ((at.flags & (CAR_FLAG.PAUSED | CAR_FLAG.GHOST)) !== 0 || tNextMs - at.runMs > T.silentMs) return false;
     at.pz -= this.physics.originZ;
     const dx = at.px - this.ox, dz = at.pz - this.oz, reach = f.solid ? T.far : T.near;
-    return dx * dx + dz * dz < reach * reach;
+    return dx * dx + dz * dz < reach * reach && this.believable(at);
+  }
+
+  /** On its wheels or nearly, on the road or nearly, and no faster than cars are: anything else is made up, or a car that flies or falls. */
+  private believable(at: PredictedCar): boolean {
+    if (!(at.vx * at.vx + at.vz * at.vz <= TOP_SPEED * TOP_SPEED && Math.abs(at.vy) <= TOP_RISE && at.wx * at.wx + at.wy * at.wy + at.wz * at.wz <= TOP_TURN * TOP_TURN)) return false;
+    if (1 - 2 * (at.qx * at.qx + at.qz * at.qz) < UPRIGHT) return false;
+    if (!this.road) return true;
+    const high = at.py - this.road.elevation(this.beside(at.px, at.pz)) - STANDS;
+    return high > -SUNK && high < JUMP;
+  }
+
+  /** Where along the road (world z of its middle line) a place is, square to it. */
+  private beside(x: number, z: number): number {
+    const road = this.road!, zw = z + this.physics.originZ, s = road.lateralSlope(zw);
+    return zw + ((x - road.lateral(zw)) * s) / (1 + s * s);
+  }
+
+  /** f.at on the road: as high as a car there is, and not in a wall, where the friend's speed would carry it on to. */
+  private onRoad(f: StandIn): void {
+    const { at } = f, { road } = this;
+    if (!road) return;
+    const z = this.beside(at.px, at.pz), s = road.lateralSlope(z), rest = road.elevation(z) + STANDS;
+    at.py = rest + clamp(at.py - rest, LEVEL);
+    const climb = (road.elevationSlope(z) * (at.vx * s + at.vz)) / (1 + s * s);
+    at.vy = climb + clamp(at.vy - climb, LEVEL_SPEED);
+    this.locate(at.px, at.pz, at.qx, at.qy, at.qz, at.qw);
+    if (this.deep < 0) return;
+    at.px += this.outX * this.deep; at.pz += this.outZ * this.deep;
+    const out = at.vx * this.outX + at.vz * this.outZ;
+    if (out < 0) { at.vx -= out * this.outX; at.vz -= out * this.outZ; }
+  }
+
+  /** The nearest wall of a car at (x, z), turned like that: into deep, outX, outZ. */
+  private locate(x: number, z: number, qx: number, qy: number, qz: number, qw: number): void {
+    const road = this.road!, at = this.beside(x, z), s = road.lateralSlope(at), inv = 1 / Math.sqrt(1 + s * s);
+    const off = ((x - road.lateral(at)) - (z + this.physics.originZ - at) * s) * inv, side = off < 0 ? -1 : 1, a = off * side;
+    // How far the car reaches to the side: its length and width as they stand to the road.
+    let fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy);
+    const n = Math.sqrt(fx * fx + fz * fz) || 1;
+    fx /= n; fz /= n;
+    const reach = CAR_DIMENSIONS.halfWidth * Math.abs((fx * s + fz) * inv) + CAR_DIMENSIONS.halfLength * Math.abs((fx - fz * s) * inv);
+    const outer = a + reach - OUTER, inner = INNER + reach - a, way = outer > inner ? -side : side;
+    this.deep = Math.max(outer, inner);
+    if (this.deep > THROUGH) this.deep = -Infinity;
+    this.outX = way * inv; this.outZ = -way * s * inv;
   }
 
   /** f.at, the newest state at the friend's old speed, carried on: pedals, bend, and what our car gave it since. */
@@ -349,7 +445,7 @@ export class BumpCars {
     engine.spec = spec.engine;
     if (!f.solid) engine.settle(ahead);
     engine.step(at.throttle * Math.min(1, Math.max(0, spec.topSpeed - ahead)), false, ahead, ahead / CAR_DIMENSIONS.wheelRadius, dt, Math.abs(ahead), at.brake);
-    f.climb = Math.abs(ahead) > 3 ? (GRAVITY * at.vy) / ahead : 0;
+    f.climb = Math.abs(ahead) > 3 ? clamp((GRAVITY * at.vy) / ahead, STEEPEST) : 0;
     const a = T.accel * (pullAlong(spec, ahead, at.brake, (at.flags & CAR_FLAG.HANDBRAKE) !== 0, engine.torque, this.grip) - f.climb);
     let v = a * age, x = 0.5 * a * age * age;
     if (ahead * a < 0 && Math.abs(v) > Math.abs(ahead)) { // it stands by now: brakes do not turn a car round
@@ -380,10 +476,14 @@ export class BumpCars {
     f.mode = 'off';
   }
 
-  /** A friend came near: solid from now on, unless that would be inside our car. */
-  private show(f: StandIn, dt: number): void {
-    const at = f.at;
-    if (this.gapAt(at.px, at.pz, at.qx, at.qy, at.qz, at.qw) < this.tuning.room) {
+  /**
+   * A friend came near: solid from now on, unless that would be inside our car. Only if the two leaned on each other when
+   * its news stopped for a moment it comes back at once, beside our car, and is pulled to its place from there: the friend's
+   * page has felt our car all the time.
+   */
+  private show(f: StandIn, tNextMs: number, dt: number): void {
+    const at = f.at, room = this.gapAt(at.px, at.pz, at.qx, at.qy, at.qz, at.qw), inside = room < this.tuning.room;
+    if (inside && !(tNextMs - f.lastMs < AGAIN_MS && room > -AGAIN_DEEP)) {
       f.mode = 'waiting';
       return;
     }
@@ -392,16 +492,36 @@ export class BumpCars {
       weighCar(f.body, CARS[f.friend.car], f.inertia);
     }
     f.body.setEnabled(true);
-    f.mode = 'following';
+    f.mode = inside ? 'returning' : 'following';
+    f.back = 1;
     f.shows++;
     const p = this.p;
     p.x = at.px - at.vx * dt; p.y = at.py - at.vy * dt; p.z = at.pz - at.vz * dt;
+    if (inside) this.moveOut(at);
     f.body.setTranslation(p, true);
     this.turnedBack(at, dt);
     f.body.setRotation(this.q, true);
     this.giveSpeed(f);
     this.readPose(f);
     Object.assign(f.prev, f.curr);
+  }
+
+  /** this.p out of our car, along or across it, whichever is nearer. */
+  private moveOut(at: PredictedCar): void {
+    const L = CAR_DIMENSIONS.halfLength, W = CAR_DIMENSIONS.halfWidth, { ofx, ofz } = this;
+    let fx = 2 * (at.qx * at.qz + at.qw * at.qy), fz = 1 - 2 * (at.qx * at.qx + at.qy * at.qy);
+    const n = Math.sqrt(fx * fx + fz * fz) || 1;
+    fx /= n; fz /= n;
+    const c = Math.abs(ofx * fx + ofz * fz), s = Math.abs(ofx * fz - ofz * fx), dx = at.px - this.ox, dz = at.pz - this.oz;
+    const along = dx * ofx + dz * ofz, across = dx * ofz - dz * ofx;
+    const front = 0.02 + L + L * c + W * s - Math.abs(along), beside = 0.02 + W + L * s + W * c - Math.abs(across);
+    if (beside <= front) {
+      const m = Math.max(0, beside) * (across < 0 ? -1 : 1);
+      this.p.x += ofz * m; this.p.z -= ofx * m;
+    } else {
+      const m = Math.max(0, front) * (along < 0 ? -1 : 1);
+      this.p.x += ofx * m; this.p.z += ofz * m;
+    }
   }
 
   // ------------------------------------------------------------- where it goes
@@ -515,7 +635,14 @@ export class BumpCars {
     f.v.z = v.z + az * dt;
     const p = body.translation(this.p);
     f.v.y = at.vy + clamp(HOLD * (at.py - at.vy * dt - p.y), HOLD_MOST);
-    const w = body.angvel(this.s), q = body.rotation(this.q);
+    const q = body.rotation(this.q);
+    if (this.road) {
+      // The walls beside the road hold it as they hold the friend's own car: pushed against one, it goes no further.
+      this.locate(p.x, p.z, q.x, q.y, q.z, q.w);
+      const most = this.deep > 0 ? -Math.min(OUT_MOST, HOLD * this.deep) : -this.deep / dt, over = -(f.v.x * this.outX + f.v.z * this.outZ) - most;
+      if (over > 0) { f.v.x += over * this.outX; f.v.z += over * this.outZ; }
+    }
+    const w = body.angvel(this.s);
     // From its own up to the friend's: the axis between them.
     const ux = 2 * (q.x * q.y - q.w * q.z), uy = 1 - 2 * (q.x * q.x + q.z * q.z), uz = 2 * (q.y * q.z + q.w * q.x);
     const tx = 2 * (at.qx * at.qy - at.qw * at.qz), ty = 1 - 2 * (at.qx * at.qx + at.qz * at.qz), tz = 2 * (at.qy * at.qz + at.qw * at.qx);
@@ -597,7 +724,7 @@ export class BumpCars {
     n.pz = clamp(rx * fx + rz * fz + spec.comZ, MAX_BUMP_Z);
   }
 
-  /** Touches we were told of: if our own page saw none, our car gets the push now, over a few steps. */
+  /** Touches we were told of: if our own page saw none, though the two were close, our car gets the push now, over a few steps. */
   private givePushes(car: PlayerCar, tNextMs: number, on: boolean): void {
     const T = this.tuning;
     for (let i = 0; i < HEARD; i++) {
@@ -606,12 +733,16 @@ export class BumpCars {
       if (h.steps === 0) {
         if (tNextMs < h.runMs + T.noteWaitMs) continue; // our own touch may still come
         const f = this.friends[h.from];
-        if (!on || !f.solid || tNextMs - h.runMs > T.noteOldMs || this.felt(f, h.runMs)) {
+        const mass = car.spec.mass, asks = Math.sqrt(h.jx * h.jx + h.jz * h.jz) / mass, gets = Math.min(asks, this.nudge);
+        if (!on || f.mode === 'off' || tNextMs - h.runMs > T.noteOldMs || !(gets >= 0.02) || !this.wereClose(f, h.runMs) || this.felt(f, h.runMs)) {
           h.from = -1;
           continue;
         }
-        const size = Math.sqrt(h.jx * h.jx + h.jy * h.jy + h.jz * h.jz), k = Math.min(1, (T.noteMost * car.spec.mass) / size) / T.noteSteps;
-        h.jx *= k; h.jy *= k; h.jz *= k;
+        this.nudge -= gets;
+        const k = gets / asks / T.noteSteps;
+        // Level, and on the car: it cannot be lifted, rolled over or spun round from afar.
+        h.jx *= k; h.jy = 0; h.jz *= k;
+        h.px = clamp(h.px, CAR_DIMENSIONS.halfWidth); h.py = car.spec.comY; h.pz = clamp(h.pz, CAR_DIMENSIONS.halfLength);
         h.steps = T.noteSteps;
         this.notesUsed++;
       }
@@ -623,6 +754,13 @@ export class BumpCars {
       car.body.applyImpulseAtPoint(s, p, true);
       if (--h.steps <= 0) h.from = -1;
     }
+  }
+
+  /** By our own books the friend's car was that near then. */
+  private wereClose(f: StandIn, runMs: number): boolean {
+    const { noteWaitMs, noteRoom } = this.tuning;
+    for (let i = 0; i < f.rooms.length; i += 2) if (Math.abs(f.rooms[i] - runMs) <= noteWaitMs && f.rooms[i + 1] < noteRoom) return true;
+    return false;
   }
 
   private felt(f: StandIn, runMs: number): boolean {

@@ -143,6 +143,30 @@ describe('who is solid', () => {
     expect(solid(undefined, { ahead: 43 })).toBe(false);
     expect(solid(undefined, { ahead: 37 })).toBe(true);
   });
+  it('no car that cannot be there like that', () => {
+    const like = (over: (p: Pair) => Partial<CarStateRecord>): boolean => {
+      const p = new Pair(20);
+      for (let k = 0; k < 10; k++) { p.tell(8, 0, 20, over(p)); p.sim.step(coast); }
+      const is = p.friend.solid;
+      p.sim.dispose();
+      return is;
+    };
+    expect(like(() => ({}))).toBe(true);
+    expect(like(() => ({ vy: 20 }))).toBe(false);
+    expect(like(() => ({ vz: 200 }))).toBe(false);
+    expect(like(() => ({ wx: 14 }))).toBe(false);
+    expect(like((p) => ({ py: p.sim.snapshot.carCurr.y + 1.6 }))).toBe(false);
+    expect(like((p) => ({ py: p.sim.snapshot.carCurr.y - 1.4 }))).toBe(false);
+    expect(like(() => ({ qx: 0, qy: 0, qz: Math.SQRT1_2, qw: Math.SQRT1_2 }))).toBe(false);
+  });
+  it('and one that says it stands a little higher, or rises, stands on the road all the same', () => {
+    const p = new Pair(20);
+    let y = 0;
+    for (let k = 0; k < 30; k++) { p.tell(8, 0, 20, { py: p.sim.snapshot.carCurr.y + 0.9, vy: 11 }); p.sim.step(coast); y = Math.max(y, p.friend.curr.y - p.sim.snapshot.carCurr.y); }
+    expect(p.friend.solid).toBe(true);
+    expect(y).toBeLessThan(0.6);
+    p.sim.dispose();
+  });
   it('nobody while we are paused ourselves', () => expect(solid((p) => p.sim.setPaused(true))).toBe(false));
   it('nobody we have not heard of for half a second', () => {
     const p = new Pair(20);
@@ -264,6 +288,51 @@ describe('what a bump does to us', () => {
     expect(r.speed).toBeGreaterThan(0.4);
     expect(r.speed).toBeLessThan(1.1);
     p.sim.dispose();
+  });
+
+  // The friend drives along the wall, half a metre from it, and we steer into it: its own page has it at the wall, so ours must, too.
+  it.each([
+    { wall: 'the rail', face: ROAD.outerEdge + 0.2, side: -1, z: () => straight(2600) },
+    { wall: 'the barrier in the middle', face: 0.3, side: 1, z: () => straight(2600) },
+    { wall: 'the wall of a tunnel', face: ROAD.outerEdge + 0.2, side: -1, z: () => firstWorks(42).tunnel + 60 },
+  ])('we push the friend against $wall: it stays on the road, and we are held up there', ({ face, side, z }) => {
+    const wall = side > 0 ? -(face + 0.9) : -(face - 0.9), ours = wall - side * 2.6, p = new Pair(20, 10, z(), ours), { sim } = p;
+    let out = -Infinity, inside = 0;
+    for (let k = 0; k < 90; k++) {
+      beside(p, wall - side * 0.3);
+      // Sideways at 6 m/s until they touch: then it is up to the cars.
+      if (p.friend.touches === 0) {
+        const v = sim.car.body.linvel(), t = sim.road.tangent(sim.worldZ()), across = v.x * t.z - v.z * t.x, more = side * 6 - across;
+        sim.car.body.setLinvel({ x: v.x + t.z * more, y: v.y, z: v.z - t.x * more }, true);
+      }
+      sim.step({ ...coast, throttle: 0.2 });
+      const c = p.friend.curr, o = sim.snapshot.carCurr, zero = sim.snapshot.originZ;
+      if (p.friend.solid) out = Math.max(out, side * (sim.road.offsetAt(c.x, c.z + zero) - wall));
+      inside = Math.max(inside, side * (sim.road.offsetAt(o.x, o.z + zero) - (wall - side * 1.8)));
+    }
+    expect(p.friend.touches).toBeGreaterThan(0);
+    expect(out).toBeLessThan(0.2);
+    expect(inside).toBeLessThan(0.45);
+    expect(sim.snapshot.crash).toBeNull();
+    p.sim.dispose();
+  });
+
+  it('they lean on each other when the news stop for a moment: afterwards the friend is solid again at once', () => {
+    const p = new Pair(20), { sim } = p;
+    let k = 0;
+    const lean = (tell: boolean) => { if (tell) p.tell(0, 1.7, 20); sim.step({ ...coast, throttle: 0.15 }); k++; };
+    for (let d = 0; d < 40; d++) { p.tell(0, 2.2 - Math.min(0.5, d / 60), 20); sim.step({ ...coast, throttle: 0.15 }); }
+    expect(p.friend.touches).toBeGreaterThan(0);
+    while (k < 39) lean(false); // 650 ms
+    expect(p.friend.solid).toBe(false);
+    const was = p.speed;
+    for (let d = 0; d < 3; d++) lean(true);
+    expect(p.friend.solid).toBe(true);
+    let hard = 0;
+    for (let d = 0; d < 60; d++) { lean(true); hard = Math.max(hard, sim.snapshot.hardHit); }
+    expect(hard).toBe(0);
+    expect(Math.abs(p.speed - was)).toBeLessThan(1.5);
+    sim.dispose();
   });
 
   it('the friend stays at our side when the floating origin moves', () => {
