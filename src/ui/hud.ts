@@ -32,6 +32,7 @@ export class Hud {
   private readonly revsEl: HTMLElement;
   private gear = 1;
   private revs = -1;
+  private drafting = false;
   private readonly hintEl: HTMLDivElement;
   private lastUpdate = 0;
   private units: SpeedUnits = 'kmh';
@@ -125,6 +126,13 @@ export class Hud {
     if (r >= 92 !== this.revs >= 92) this.revsEl.className = r >= 92 ? 'red' : '';
     this.revs = r;
     this.revsEl.style.transform = REVS_SCALE[r];
+  }
+
+  /** You are in the calm air behind another car: the speed lights up. */
+  draft(on: boolean): void {
+    if (on === this.drafting) return;
+    this.drafting = on;
+    this.speedEl.classList.toggle('draft', on);
   }
 
   /** Display settings. Takes effect at the next update. */

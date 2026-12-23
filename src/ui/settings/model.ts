@@ -218,6 +218,12 @@ export const SECTIONS: readonly SectionSpec[] = [
         0, 30, 1, (s) => s.controls.gamepadDeadzone, (v) => ({ controls: { gamepadDeadzone: v } }),
       ),
       {
+        kind: 'toggle', id: 'rumble', label: 'Gamepad vibration',
+        hint: 'You feel the grooves beside the road, a slide, a rail and a hit.',
+        get: (s) => s.controls.gamepadRumble,
+        patch: (on) => ({ controls: { gamepadRumble: on } }),
+      },
+      {
         kind: 'toggle', id: 'invert-look', label: 'Invert vertical look',
         hint: 'Moving the mouse or right stick up looks down.',
         get: (s) => s.controls.invertLook,

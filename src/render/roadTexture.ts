@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { Rng } from '../core/prng';
 import { ASPHALT_INNER, CHUNK } from '../world/chunkGeometry';
+import { GROOVES } from '../vehicle/rumble';
 import { ROAD } from '../world/road';
 
 export function createRoadTexture(anisotropy: number): THREE.CanvasTexture {
@@ -37,6 +38,12 @@ export function createRoadTexture(anisotropy: number): THREE.CanvasTexture {
       g.fillStyle = wear;
       g.fillRect(x0, 0, x1 - x0, H);
     }
+  }
+  // Grooves milled into the shoulders just outside the lines: tyres sing on them (vehicle/rumble.ts).
+  const inner = ROAD.outerShoulder + ROAD.lanes * ROAD.laneWidth, pitch = 0.3, across = GROOVES.to - GROOVES.from;
+  for (const from of [ROAD.outerShoulder - GROOVES.to, inner + GROOVES.from]) for (let k = 0; k < Math.round(CHUNK.textureRepeat / pitch); k++) {
+    g.fillStyle = 'rgba(18,18,20,0.5)'; g.fillRect(px(from), py(k * pitch), px(across), py(0.15));
+    g.fillStyle = 'rgba(150,152,156,0.22)'; g.fillRect(px(from), py(k * pitch + 0.15), px(across), py(0.035));
   }
   const line = 0.15;
   g.fillStyle = '#e9e9e2';

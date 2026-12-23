@@ -111,19 +111,21 @@ export function applyGraphicsSettings(
 
 /** What applyControlSettings needs from InputManager. */
 export interface ControlsTarget {
-  setControls(c: { steeringSensitivity: number; gamepadDeadzone: number }): void;
+  setControls(c: { steeringSensitivity: number; gamepadDeadzone: number; gamepadRumble: boolean }): void;
 }
 
 /** Keep the input's steering sensitivity and stick dead zone in step with the store. Returns unsubscribe. */
 export function applyControlSettings(input: ControlsTarget, store: SettingsStore): () => void {
   let sensitivity = NaN;
   let deadzone = NaN;
+  let rumble: boolean | null = null;
   const sync = (s: Readonly<GameSettings>): void => {
     const c = s.controls;
-    if (c.steeringSensitivity === sensitivity && c.gamepadDeadzone === deadzone) return;
+    if (c.steeringSensitivity === sensitivity && c.gamepadDeadzone === deadzone && c.gamepadRumble === rumble) return;
     sensitivity = c.steeringSensitivity;
     deadzone = c.gamepadDeadzone;
-    input.setControls({ steeringSensitivity: sensitivity, gamepadDeadzone: deadzone });
+    rumble = c.gamepadRumble;
+    input.setControls({ steeringSensitivity: sensitivity, gamepadDeadzone: deadzone, gamepadRumble: rumble });
   };
   sync(store.get());
   return store.subscribe(sync);

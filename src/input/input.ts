@@ -36,6 +36,8 @@ export interface ControlOptions {
   steeringSensitivity: number;
   /** Stick dead zone 0..0.3. */
   gamepadDeadzone: number;
+  /** It may shake (default: yes). */
+  gamepadRumble?: boolean;
 }
 
 const DEFAULT_DEADZONE = 0.12;
@@ -86,6 +88,9 @@ function standardPad(): Gamepad | null {
   return null;
 }
 
+/** One shake lasts, and the next is asked for after, ms. A pad nobody has touched for this long lies on the table. */
+const SHAKE_MS = 140, SHAKE_EVERY_MS = 100, PAD_IDLE_MS = 8000;
+
 export class InputManager {
   private readonly keys = new Set<string>();
   private readonly pressed = new Set<string>();
@@ -96,6 +101,12 @@ export class InputManager {
   private deadzone = DEFAULT_DEADZONE;
   private sensitivity = 1;
   private blocked = false;
+  /** The gamepad shakes only for whoever drives with it: when it was last touched, ms. */
+  private padUsed = Number.NEGATIVE_INFINITY;
+  private rumbles = true;
+  private shaking = false;
+  private shakeNext = 0;
+  private readonly shake = { duration: SHAKE_MS, strongMagnitude: 0, weakMagnitude: 0 };
   /** Returned by every poll() (no per-frame allocation): read it before the next poll. */
   private readonly out: FrameInput = {
     throttle: 0, brake: 0, steer: 0, handbrake: false, lookX: 0, lookY: 0, looking: false, shift: 0,
@@ -137,6 +148,7 @@ export class InputManager {
     this.sensitivity = clamp(c.steeringSensitivity, 0.5, 1.5, 1);
     this.deadzone = clamp(c.gamepadDeadzone, 0, 0.3, DEFAULT_DEADZONE);
     setKeyboardSteerRate(this.sensitivity);
+    this.rumbles = c.gamepadRumble ?? true;
   }
 
   /**
@@ -205,6 +217,7 @@ export class InputManager {
         out.analog = true;
         out.steer = -sx;
       }
+      if (Math.abs(sx) > 0 || rt > 0.02 || lt > 0.02 || pad.buttons[0]?.pressed) this.padUsed = performance.now();
       out.throttle = Math.max(out.throttle, rt > 0.02 ? rt : 0);
       out.brake = Math.max(out.brake, lt > 0.02 ? lt : 0);
       out.handbrake ||= !!pad.buttons[0]?.pressed;
@@ -225,6 +238,37 @@ export class InputManager {
       out.restart ||= restart;
     }
     return out;
+  }
+
+  /**
+   * Shake the gamepad, 0..1 for its big and its small motor. For every frame: it is told ten times a second at most, each
+   * time for a little longer than until the next, so it stops by itself.
+   */
+  rumble(strong: number, weak: number, now: number): void {
+    const on = (strong > 0.02 || weak > 0.02) && this.rumbles && !this.blocked && now - this.padUsed < PAD_IDLE_MS;
+    if ((!on && !this.shaking) || now < this.shakeNext) return;
+    this.shaking = on;
+    this.shakeNext = now + SHAKE_EVERY_MS;
+    if (!on) return;
+    this.shakeFor(strong, weak, SHAKE_MS);
+  }
+
+  /** One jolt: a hard hit, a crash. */
+  jolt(strong: number, ms: number): void {
+    const now = performance.now();
+    if (!this.rumbles || now - this.padUsed >= PAD_IDLE_MS) return;
+    this.shakeNext = now + ms;
+    this.shakeFor(strong, strong, ms);
+  }
+
+  private shakeFor(strong: number, weak: number, ms: number): void {
+    const motor = standardPad()?.vibrationActuator;
+    if (typeof motor?.playEffect !== 'function') return;
+    const s = this.shake;
+    s.duration = ms;
+    s.strongMagnitude = Math.min(1, Math.max(0, strong));
+    s.weakMagnitude = Math.min(1, Math.max(0, weak));
+    motor.playEffect('dual-rumble', s).catch(() => {}); // (a pad without motors, or one that was just unplugged)
   }
 
   get element(): HTMLElement {

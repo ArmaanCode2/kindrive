@@ -73,6 +73,8 @@ import { PerfOverlay } from '../ui/perfOverlay';
 import { formatDistance, soloResult } from '../ui/results';
 import { BestDrive, type DriveOutcome } from './best';
 import { ClosePasses } from './closePass';
+import { gamepadShake, onGrooves, type Felt } from '../vehicle/rumble';
+import { Slipstream } from '../vehicle/slipstream';
 import { RunHud } from '../ui/runHud';
 import { RunKeys } from '../ui/runKeys';
 import { ChunkManager } from '../world/chunks';
@@ -111,6 +113,8 @@ const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
 /** Shake of your own crash (E: amplitude from Δv; a crash is at least the 9 m/s threshold). */
 const CRASH_SHAKE_DV = 12;
+/** A friend's car seen from behind, m: how big a slipstream it pulls. */
+const CAR_HEIGHT = 1.35;
 /** Ghost wrecks drawn per kind (each traffic model, player cars); past it a claimed car is drawn opaque. */
 const GHOST_SLOTS_PER_KIND = 24;
 /** A car's last drawn pose still counts as "where we drew it" for the wreck blend this long, ms. */
@@ -224,6 +228,10 @@ export class Game {
   onSoloResult: (result: RunResult | null, outcome: DriveOutcome | null) => void = () => {};
   /** Points for close passes in the run on screen (while you drive). */
   readonly passes = new ClosePasses();
+  private readonly slip = new Slipstream();
+  private slipTold = false;
+  private readonly shake = { strong: 0, weak: 0 };
+  private readonly felt: Felt = { grooves: 0, speed: 0, slide: 0, scrape: 0, gas: 0, airborne: false };
   /** Your best solo drive on this computer. */
   best = new BestDrive(null);
   private bestTold = false;
@@ -1149,6 +1157,8 @@ export class Game {
     if (ownCarDrawn) this.decals.add(this.carView.bodyPos, this.carView.bodyRot, this.windshield, this.carView.carId, this.windshieldAge, this.windshieldHit);
     this.sound.frame.begin();
     this.rubs = 0;
+    const drafting = !viewing && this.controllingCar && !snap.ghost && !benchmarking, ownSize = playerCar(sim.car.spec.id);
+    this.slip.begin(worldZ, sim.road.offsetAt(this.pos.x, worldZ), ownSize.length, ownSize.width, this.focusSpeed);
     this.updateRemoteCars(frameSeconds, viewing && cockpitView ? watched : -1, viewing, timelineMs, now);
     // The car we ride in is not drawn from inside, but it rubs along the wall all the same.
     if (viewing && cockpitView && !watchedWrecked) this.rubs = this.effects.scrape(this.pos, this.rot, this.vel);
@@ -1183,6 +1193,8 @@ export class Game {
     } else {
       this.drawTraffic(sim.trafficSeed, tRender, a, true, true, timelineMs);
     }
+    if (drafting) sim.car.draft = this.slip.end(worldSeconds); else { this.slip.reset(); sim.car.draft = 0; }
+    if (sim.car.draft > 0.7 && !this.slipTold) { this.slipTold = true; this.hud.tell('Slipstream', 'Less wind behind another car: catch up, then pull out'); }
     this.drawWeather(worldSeconds);
     this.glows.end(Math.max(c.fog, c.rain * 0.4), this.ctx.scene.fog as THREE.Fog, this.picture.rows, this.rig.camera.fov);
     this.ghosts.end();
@@ -1224,6 +1236,7 @@ export class Game {
     this.hud.update(now, this.focusSpeed, distanceKm, viewing ? 0 : this.passes.points);
     this.hud.setAside(this.ragdollCamOn || cockpitView);
     this.hud.engine(viewing ? 0 : sim.snapshot.gear, sim.snapshot.rpm / sim.snapshot.redline);
+    this.hud.draft(sim.car.draft > 0.35);
 
     const cpuMs = performance.now() - cpuStart;
     const workMs = Math.max(cpuMs, this.gpuTimer.lastMs);
@@ -1268,6 +1281,12 @@ export class Game {
       f.engine = !wrecked; f.rpm = e.rpm; f.gas = e.gas; f.gear = 1;
       const q = this.rot, lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
       f.slide = Math.min(1, Math.max(0, (Math.abs(this.vel.x * lx + this.vel.z * lz) - 1.6) / 4)); // as fillRemoteWheels
+    }
+    f.draft = viewing ? 0 : this.sim.car.draft;
+    if (!quiet && !wrecked) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), CAR_DIMENSIONS.trackHalf);
+    if (!viewing && !quiet && f.engine) {
+      const felt = this.felt; felt.grooves = f.grooves; felt.speed = f.speed; felt.slide = f.slide; felt.scrape = f.scrape; felt.gas = f.gas; felt.airborne = f.airborne;
+      gamepadShake(felt, this.shake); this.input.rumble(this.shake.strong, this.shake.weak, performance.now());
     }
     f.wet = c.wet; f.rain = c.rain; f.storm = c.storm; f.flash = this.bolt; f.strike = c.strike;
     f.hazards = session !== null && slot >= 0 && session.carHazards(slot); f.hazardLit = lit;
@@ -1630,6 +1649,7 @@ export class Game {
         view.updateRemote(this.rPos, this.rRot, p.steer, speed, this.burstVel.set(p.vx, p.vy, p.vz), dt, p.vx * lx + p.vy * ly + p.vz * lz, (p.flags & CAR_FLAG.HANDBRAKE) !== 0);
         this.effects.wheels(slot, this.rPos, this.rRot, this.burstVel.set(p.vx, p.vy, p.vz), view.wheelStates);
         const rubs = this.effects.scrape(this.rPos, this.rRot, this.burstVel);
+        if (!r!.faded) { const size = playerCar(view.carId); this.slip.car(p.pz, this.sim.road.offsetAt(p.px, p.pz), p.vz, size.length, size.width, CAR_HEIGHT); }
         if (slot === this.watchedNow) this.rubs = rubs;
         else {
           const engine = this.farEngines[slot], far = this.rPos.distanceTo(this.rig.camera.position);
@@ -1820,6 +1840,7 @@ export class Game {
     this.rig.shake(dv);
     this.setWindshield(CRACKED, hashInts(Math.round(this.sim.snapshot.runTime * 1000), 3, 71));
     this.sound.hit(dv);
+    this.input.jolt(Math.min(1, dv / 9), 220);
   }
 
   /** Our car crashed: a big shake, the windshield shatters into chips, the bang. */
@@ -1832,6 +1853,7 @@ export class Game {
     this.pendingBurstSeed = seed;
     this.burstPending = true;
     this.sound.crash(0);
+    this.input.jolt(1, 600);
   }
 
   /** A windshield bursts into chips at a crash (world-coordinate state, pre-impact velocity). */
@@ -2023,6 +2045,7 @@ export class Game {
       const car = this.trafficCars[i];
       if (sim.snapshot.removedIds.has(car.id) || this.crash.wrecks.isClaimed(car.id)) continue;
       const model = MODELS[car.model];
+      this.slip.car(car.z, car.offset, car.velocity, model.length, model.width, model.height);
       if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) {
         this.hud.pass(passes.last, passes.times, passes.points);
         this.sound.play('points', 'ui', 1, 0, 0, 1 + 0.05 * Math.min(8, passes.times - 1)); // a row climbs

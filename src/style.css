@@ -83,6 +83,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* In the calm air behind another car. */
+.hud-speed span.draft {
+  color: #8fd8ff;
+}
+
 /* Distance on the left, speed on the right. */
 .hud-line {
   display: flex;

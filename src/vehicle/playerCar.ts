@@ -10,6 +10,7 @@ import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
 import { CARS, DEFAULT_CAR, type CarId, type CarSpec } from './cars';
 import { Drivetrain } from './drivetrain';
 import { ASSISTS_ON, fastness, FEEL, feel, FULL_LOCK, MAX_REVERSE_SPEED, steerLimit, steerLock, type Assists } from './handling';
+import { DRAFT } from './slipstream';
 import { frictionAt, Wheel } from './tyre';
 
 export interface DriveControls {
@@ -124,6 +125,8 @@ export class PlayerCar {
   private readonly inertia = { x: 1, y: 1, z: 1 };
   /** Seconds since the handbrake was let go. */
   private sinceHandbrake = 10;
+  /** How much of the calm air behind another car we are in, 0..1 (slipstream.ts). */
+  draft = 0;
   /** The turning the driver asks for, as it builds up, rad/s (stability control). */
   private askedYaw = 0;
   private readonly length = new Float64Array(4);
@@ -243,7 +246,7 @@ export class PlayerCar {
           throttle = 0.55 * c.brake * Math.min(1, Math.max(0, forward + MAX_REVERSE_SPEED));
         }
       } else {
-        throttle = Math.min(1, Math.max(0, c.throttle)) * Math.min(1, Math.max(0, spec.topSpeed - forward));
+        throttle = Math.min(1, Math.max(0, c.throttle)) * Math.min(1, Math.max(0, spec.topSpeed + DRAFT.top * this.draft - forward));
         brake = Math.min(1, Math.max(0, c.brake));
       }
     }
@@ -334,8 +337,8 @@ export class PlayerCar {
     }
 
     // Air: drag against the motion, downforce on the axles.
-    const down = spec.downforce * forward * forward;
-    rx -= spec.drag * speed * v.x + ux * down; ry -= spec.drag * speed * v.y + uy * down; rz -= spec.drag * speed * v.z + uz * down;
+    const down = spec.downforce * forward * forward, drag = spec.drag * (1 - DRAFT.drag * this.draft) * speed;
+    rx -= drag * v.x + ux * down; ry -= drag * v.y + uy * down; rz -= drag * v.z + uz * down;
     // Its centre, ahead of the centre of mass by `lead`: torque = (f x lead) x (-u x down) = +l x lead x down.
     const lead = ((2 * spec.downFront - 1) * CAR_DIMENSIONS.wheelBaseHalf - spec.comZ) * down;
     tx += lx * lead; ty += ly * lead; tz += lz * lead;

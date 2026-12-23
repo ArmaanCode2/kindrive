@@ -27,10 +27,10 @@ export interface WreckSource {
   wreckMotion(id: number, out: BodyState): void;
 }
 
-interface Followed { id: number; model: number; firstMs: number; toldMs: number; lookedMs: number; notes: number; state: BodyState; x: number; z: number }
+interface Followed { id: number; model: number; firstMs: number; toldMs: number; lookedMs: number; notes: number; still: boolean; state: BodyState; x: number; z: number }
 
 export class WreckNotes {
-  private readonly all: Followed[] = Array.from({ length: FOLLOWED }, () => ({ id: 0, model: 0, firstMs: 0, toldMs: 0, lookedMs: 0, notes: 0, state: newBodyState(), x: 0, z: 0 }));
+  private readonly all: Followed[] = Array.from({ length: FOLLOWED }, () => ({ id: 0, model: 0, firstMs: 0, toldMs: 0, lookedMs: 0, notes: 0, still: false, state: newBodyState(), x: 0, z: 0 }));
   private n = 0;
   private readonly real = newBodyState();
   private readonly drawn = newBodyState();
@@ -39,7 +39,7 @@ export class WreckNotes {
   follow(id: number, model: number, runMs: number, state: BodyState): void {
     if (this.n >= FOLLOWED) return;
     const w = this.all[this.n++];
-    w.id = id; w.model = model; w.firstMs = w.toldMs = w.lookedMs = runMs; w.notes = 0;
+    w.id = id; w.model = model; w.firstMs = w.toldMs = w.lookedMs = runMs; w.notes = 0; w.still = false;
     copyBodyState(state, w.state);
     w.x = Number.NaN; w.z = Number.NaN;
   }
@@ -53,12 +53,10 @@ export class WreckNotes {
       if (runMs - w.firstMs > WRECK_NOTES_FOR_MS || w.notes >= MAX_WRECK_NOTES || !sim.wreckPose(w.id, real)) { this.drop(i); continue; }
       const still = Math.hypot(real.px - w.x, real.pz - w.z) < STILL_M;
       w.x = real.px; w.z = real.pz;
-      const d = model(w.state, (runMs - w.toldMs) / 1000, w.model < 0 ? PLAYER_REST_HEIGHT : trafficRestHeight(w.model), this.drawn, w.model);
+      // Told that it lies still, the others leave it there. It is watched all the same: a car may run into it and push it on.
+      const d = w.still ? w.state : model(w.state, (runMs - w.toldMs) / 1000, w.model < 0 ? PLAYER_REST_HEIGHT : trafficRestHeight(w.model), this.drawn, w.model);
       const off = Math.hypot(d.px - real.px, d.py - real.py, d.pz - real.pz), turn = Math.abs(d.qx * real.qx + d.qy * real.qy + d.qz * real.qz + d.qw * real.qw);
-      if (still ? off < REST_OFF_M && turn > REST_OFF_TURN : off < OFF_M && turn > OFF_TURN) {
-        if (still && Math.hypot(d.vx, d.vz) < 0.01) this.drop(i); // both at rest, at the same place
-        continue;
-      }
+      if (still ? off < REST_OFF_M && turn > REST_OFF_TURN : off < OFF_M && turn > OFF_TURN) continue;
       // The last one is kept for where it comes to rest.
       if ((w.notes > 0 && runMs - w.toldMs < GAP_MS) || (!still && w.notes >= MAX_WRECK_NOTES - 1)) continue;
       if (still) real.vx = real.vy = real.vz = real.wx = real.wy = real.wz = 0;
@@ -66,8 +64,8 @@ export class WreckNotes {
       if (!send(w.id, runMs, real)) continue;
       w.notes++;
       w.toldMs = runMs;
+      w.still = still;
       copyBodyState(real, w.state);
-      if (still) this.drop(i);
     }
   }
 

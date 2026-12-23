@@ -224,6 +224,14 @@ function road(): Sound {
   for (let i = 0; i < n; i++) x[i] *= 0.8 + 0.2 * grain[i];
   return { channels: level([x], 0.16), loop: true };
 }
+/** The grooves beside the lines: 100 knocks a second at the speed it is made for (30 m/s), through the whole body. */
+function grooves(): Sound {
+  const n = samples(1), random = dice(57), x = new Float32Array(n);
+  for (let k = 0; k < 100; k++) ring(x, Math.round((k / 100) * RATE), 72 + 9 * random(), 0.006, 0.9 + 0.2 * random(), true);
+  const buzz = filter(noise(n, random), 'band', 420, 0.8); for (let i = 0; i < n; i++) buzz[i] *= 0.25 + 0.75 * Math.max(0, Math.sin((2 * Math.PI * 100 * i) / RATE));
+  add(x, buzz, 0.5 * (loudness(x) / loudness(buzz)));
+  return { channels: level([x], 0.18), loop: true };
+}
 /** Another car going by: tyres and air, more in the middle than the road under us. */
 function passing(): Sound {
   const n = samples(2.4), random = dice(61), x = noise(n, random);
@@ -338,7 +346,7 @@ const LIST = {
   count: () => notes([[587, 0, 0.09]], 0.55), go: () => notes([[880, 0, 0.2], [1175, 0, 0.16]], 0.6), points: () => notes([[1175, 0, 0.05], [1568, 0.05, 0.07]], 0.3), over: () => notes([[523, 0, 0.14], [392, 0.16, 0.16], [330, 0.34, 0.24]], 0.45),
   horn, tick: () => tick(true), tock: () => tick(false), knock, pop1: () => pop(1), pop2: () => pop(2), pop3: () => pop(3),
   crash1: () => crash(101), crash2: () => crash(202), thud1: () => thud(11), thud2: () => thud(12), bump,
-  squeal, spray, wind, road, passing, scrape, rain, roof, near1: () => thunder(1, 7), near2: () => thunder(1, 19), far1: () => thunder(0, 23), far2: () => thunder(0, 37),
+  squeal, spray, wind, road, grooves, passing, scrape, rain, roof, near1: () => thunder(1, 7), near2: () => thunder(1, 19), far1: () => thunder(0, 23), far2: () => thunder(0, 37),
 } satisfies Record<string, () => Sound>;
 export type SoundName = keyof typeof LIST;
 /** All but the engines, what is needed first at the front. */

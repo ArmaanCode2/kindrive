@@ -161,6 +161,11 @@ describe('the nose follows the key', () => {
       t.done();
     }
   });
+  it.each(CAR_IDS)('%s: in the slipstream it gains speed faster, and has a higher top speed', (id) => {
+    const after = (draft: number, from: number, seconds: number) => { const t = new Track(id).at(from); t.car.draft = draft; t.keys({ throttle: 1 }, seconds); const v = t.car.speed * KMH; t.done(); return v; };
+    expect(after(1, 170, 3) - after(0, 170, 3)).toBeGreaterThan(3);
+    expect(after(1, 190, 25) - after(0, 190, 25)).toBeGreaterThan(10);
+  });
   it('a tap moves the car a little, a held key a lot', () => {
     const side = (held: number) => { const t = new Track('sedan').at(130), x = t.x; t.keys({ throttle: 0.6, steer: 1 }, held); t.keys({ throttle: 0.6 }, 1 - held); const by = t.x - x; t.done(); return by; };
     expect(side(0.08)).toBeGreaterThan(0.2); expect(side(0.08)).toBeLessThan(1.4); expect(side(0.4)).toBeGreaterThan(3 * side(0.08));

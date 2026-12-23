@@ -44,6 +44,8 @@ export interface GameSettings {
     steeringSensitivity: number;
     /** Gamepad stick dead zone, 0..0.3. */
     gamepadDeadzone: number;
+    /** The gamepad shakes on the grooves beside the road, along a rail, in a slide and at a hit. */
+    gamepadRumble: boolean;
     invertLook: boolean;
   };
   camera: {
@@ -68,7 +70,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   graphics: { tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'normal', fpsCap: 0, reflections: true, glow: true, smoothEdges: true, weather: 'full' },
   driving: { car: DEFAULT_CAR, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
   sky: { ...RANDOM_SKY },
-  controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, invertLook: false },
+  controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, gamepadRumble: true, invertLook: false },
   camera: { defaultView: 'chase', fovOffset: 0, speedBlur: true, mouseSensitivity: 1 },
   display: { units: 'kmh', showHud: true, showHints: true },
   audio: { master: 1, engine: 0.8, effects: 0.8, ui: 0.6 },
@@ -133,6 +135,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     controls: {
       steeringSensitivity: num(c.steeringSensitivity, 0.5, 1.5, D.controls.steeringSensitivity),
       gamepadDeadzone: num(c.gamepadDeadzone, 0, 0.3, D.controls.gamepadDeadzone),
+      gamepadRumble: bool(c.gamepadRumble, D.controls.gamepadRumble),
       invertLook: bool(c.invertLook, D.controls.invertLook),
     },
     camera: {

@@ -23,14 +23,14 @@ for (const id of CAR_IDS) el('button', CARS[id].label, cars).addEventListener('c
 const engineBox = el('section'), rpm = slider('Revs', 8400, 900, engineBox), gas = slider('Gas', 1, 0, engineBox), row = el('p', '', engineBox), running = check('Engine runs', true, row), inside = check('From the seats', false, row);
 
 el('h2', 'Road and weather');
-const world = el('section'), speed = slider('Speed, km/h', 270, 0, world), slide = slider('Tyres slide', 1, 0, world), wet = slider('Wet road', 1, 0, world), rain = slider('Rain', 1, 0, world), rub = slider('Scrape along the rail', 1, 0, world);
+const world = el('section'), speed = slider('Speed, km/h', 270, 0, world), slide = slider('Tyres slide', 1, 0, world), wet = slider('Wet road', 1, 0, world), rain = slider('Rain', 1, 0, world), rub = slider('Scrape along the rail', 1, 0, world), strip = slider('Grooves beside the lane', 1, 0, world), calm = slider('Slipstream', 1, 0, world);
 const passBy = el('button', 'A car comes towards you', el('p', '', world)), friendBy = el('button', 'A friend passes', passBy.parentElement!);
 let passing = 9, friend = 9;
 passBy.addEventListener('click', () => { passing = 0; }); friendBy.addEventListener('click', () => { friend = 0; });
 
 el('h2', 'Single sounds');
 const list = el('p');
-for (const name of SOUNDS) if (!['squeal', 'spray', 'wind', 'road', 'passing', 'scrape', 'rain', 'roof'].includes(name)) el('button', name, list).addEventListener('click', () => sound.play(name as SoundName, /^(click|ready|join|leave|count|go|points|over)$/.test(name) ? 'ui' : 'effects'));
+for (const name of SOUNDS) if (!['squeal', 'spray', 'wind', 'road', 'grooves', 'passing', 'scrape', 'rain', 'roof'].includes(name)) el('button', name, list).addEventListener('click', () => sound.play(name as SoundName, /^(click|ready|join|leave|count|go|points|over)$/.test(name) ? 'ui' : 'effects'));
 
 // W: the engine runs through its gears, as in the game.
 let held = false, gear = 1;
@@ -48,7 +48,7 @@ function step(now: number): void {
   f.begin();
   f.quiet = false; f.car = car; f.engine = running.checked; f.inside = inside.checked; f.gear = gear;
   f.rpm = Math.max(e.idle, Math.min(e.redline, Number(rpm.value))); f.gas = Number(gas.value); f.speed = Number(speed.value) / 3.6; f.slide = Number(slide.value);
-  f.wet = Number(wet.value); f.rain = Number(rain.value); f.scrape = Number(rub.value); f.x = f.y = f.z = 0; f.rightX = -1; f.rightZ = 0; f.vx = 0; f.vz = f.speed;
+  f.wet = Number(wet.value); f.rain = Number(rain.value); f.scrape = Number(rub.value); f.grooves = Number(strip.value); f.draft = Number(calm.value); f.x = f.y = f.z = 0; f.rightX = -1; f.rightZ = 0; f.vx = 0; f.vz = f.speed;
   if ((passing += dt) < 4) { const c = f.traffic[0]; c.on = true; c.id = 1; c.x = 3.5; c.y = 0; c.z = 70 - 45 * passing; c.vx = 0; c.vz = f.speed - 45; c.heavy = false; }
   if ((friend += dt) < 6) { const c = f.friends[0]; c.on = true; c.id = 1; c.x = -3.5; c.y = 0; c.z = 45 - 18 * friend; c.vx = 0; c.vz = f.speed - 18; c.car = 'sports'; c.rpm = 6200; c.gas = 0.9; c.slide = 0; }
   sound.update(dt);
