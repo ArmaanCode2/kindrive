@@ -139,8 +139,9 @@ class MeshConnection implements RoomConnection {
   private roomFlags = 0;
   private readonly held = newCarStateRecord();
   private hasHeld = false;
-  /** Our car crashed in this run: its frames no longer go to the others directly. */
+  /** Our car crashed in this run, in this life of it: its frames no longer go to the others directly until it has another one. */
   private crashedRun = -1;
+  private crashedLife = -1;
   // ---- theirs
   private readonly arrivals = new ArrivalFilter();
   private readonly delays = new DelayStats();
@@ -154,7 +155,7 @@ class MeshConnection implements RoomConnection {
   /** Per slot: what we last told them about hearing them. */
   private readonly toldHears = new Uint8Array(MAX_PLAYERS);
   private runId = -1;
-  /** Per slot: where that car was last (world coordinates; NaN: no position this run), how fast, and whether its crash was told directly. */
+  /** Per slot: where that car was last (world coordinates; NaN: no position this run), how fast, and up to which life its crash was told directly. */
   private readonly lastX = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly lastY = new Float64Array(MAX_PLAYERS);
   private readonly topSpeed = new Float64Array(MAX_PLAYERS);
@@ -164,7 +165,7 @@ class MeshConnection implements RoomConnection {
   /** Per slot: run time of the room's latest copy. */
   private readonly relayRun = new Float64Array(MAX_PLAYERS);
   private readonly lastZ = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
-  private readonly crashTold = new Uint8Array(MAX_PLAYERS);
+  private readonly crashTold = new Int32Array(MAX_PLAYERS);
   /** Per slot: touches told in the second that began at `bumpsAt`. */
   private readonly bumps = new Uint16Array(MAX_PLAYERS);
   private readonly bumpsAt = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
@@ -230,13 +231,15 @@ class MeshConnection implements RoomConnection {
   }
 
   sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void {
-    if (msg.t === 'crash' || msg.t === 'leaveCar' || msg.t === 'claim' || msg.t === 'finish' || msg.t === 'touch') {
+    if (msg.t === 'crash' || msg.t === 'leaveCar' || msg.t === 'claim' || msg.t === 'finish' || msg.t === 'touch' || msg.t === 'catchUp') {
       // The room takes the distance from our last frame, and checks a crash, a car we hit and a finish against it.
       this.packHeld();
       this.toRoom(this.localNow());
-      if (msg.t === 'crash' && this.running && this.crashedRun !== this.runId) {
-        this.crashedRun = this.runId; // (the game repeats it to the room until the room has us out)
-        const text = JSON.stringify({ k: 'crash', run: this.runId, runMs: msg.runMs, state: msg.state, after: msg.after });
+      const life = msg.t === 'crash' ? msg.life ?? 0 : 0;
+      if (msg.t === 'crash' && this.running && (this.crashedRun !== this.runId || this.crashedLife < life)) {
+        this.crashedRun = this.runId;
+        this.crashedLife = life; // (the game repeats it to the room until the room has us out)
+        const text = JSON.stringify({ k: 'crash', run: this.runId, runMs: msg.runMs, state: msg.state, after: msg.after, life: msg.life });
         for (let slot = 0; slot < MAX_PLAYERS; slot++) this.mesh?.sendText(slot, text);
       }
     }
@@ -319,7 +322,7 @@ class MeshConnection implements RoomConnection {
 
   private toLinks(rec: CarStateRecord, sure: boolean): void {
     const mesh = this.mesh;
-    if (!mesh || !this.running || this.crashedRun === this.runId) return;
+    if (!mesh || !this.running || (this.crashedRun === this.runId && (this.player(this.room_.you)?.back?.life ?? 0) <= this.crashedLife)) return;
     const h = this.carHeader;
     this.carSeq = (this.carSeq + 1) & 0xffff;
     h.setUint8(0, LINK_CAR);
@@ -415,7 +418,9 @@ class MeshConnection implements RoomConnection {
     }
     if (typeof v !== 'object' || v === null || v.run !== run.runId) return;
     if (v.k === 'bump') return this.bumped(slot, run, v);
-    if (v.k !== 'crash' || this.crashTold[slot]) return;
+    // (Of the life the room has that car in: another one is over, or a made-up one.)
+    const life = p.back?.life ?? 0;
+    if (v.k !== 'crash' || (v.life ?? 0) !== life || this.crashTold[slot] > life) return;
     const { runMs, state, after } = v;
     if (typeof runMs !== 'number' || !Number.isInteger(runMs) || runMs < 0 || !isCrashReport(state)) return;
     if (after !== undefined && !isBodyMotion(after)) return;
@@ -426,8 +431,8 @@ class MeshConnection implements RoomConnection {
     if (Math.hypot(state.vx, state.vy, state.vz) > top + CRASH_SPEED_MARGIN) return;
     if (after !== undefined && (Math.hypot(after.vx, after.vz) > Math.max(TRAFFIC_TOP_SPEED, top) + CRASH_SPEED_MARGIN
       || Math.abs(after.vy) > CRASH_SPEED_MARGIN || Math.abs(after.wy) > CRASH_SPIN_MAX)) return;
-    this.crashTold[slot] = 1;
-    this.ev.onDirectCrash?.({ car: slot, runMs, state: pickCrashReport(state), ...(after === undefined ? {} : { after: pickBodyMotion(after) }) });
+    this.crashTold[slot] = life + 1;
+    this.ev.onDirectCrash?.({ car: slot, ...(life > 0 ? { life } : {}), runMs, state: pickCrashReport(state), ...(after === undefined ? {} : { after: pickBodyMotion(after) }) });
   }
 
   /** The player in `slot` says that their car touched ours. */

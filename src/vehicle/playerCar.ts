@@ -7,7 +7,7 @@
 //
 // Wheel speeds, gear and revs are state of their own: whoever sets the body's velocity calls syncWheels() after it.
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
-import { CARS, DEFAULT_CAR, type CarId, type CarSpec } from './cars';
+import { CARS, DEFAULT_CAR, specOf, type CarId, type CarSpec, type Tune } from './cars';
 import { Drivetrain } from './drivetrain';
 import { ASSISTS_ON, fastness, FEEL, feel, FULL_LOCK, MAX_REVERSE_SPEED, steerLimit, steerLock, type Assists } from './handling';
 import { DRAFT } from './slipstream';
@@ -191,8 +191,8 @@ export class PlayerCar {
   }
 
   /** Turn this car into one of the others: the body, its colliders and its place stay. Call it between runs. */
-  setCar(id: CarId): void {
-    const spec = CARS[id];
+  setCar(id: CarId, tune: Tune = 'own'): void {
+    const spec = specOf(id, tune);
     this.spec = spec;
     this.drivetrain.spec = spec.engine;
     weighCar(this.body, spec, this.inertia);
@@ -205,6 +205,12 @@ export class PlayerCar {
       this.wheels[i].peakY = i < 2 ? spec.peakSide : spec.peakSide * REAR_STIFFER;
     }
     this.syncWheels();
+  }
+
+  /** Another engine in the car that is driven, also in the middle of a run (police chase: a runner joins the police). */
+  retune(tune: Tune): void {
+    this.spec = specOf(this.spec.id, tune);
+    this.drivetrain.spec = this.spec.engine;
   }
 
   /** The body's velocity was set from outside: the wheels roll along at it, in a gear that fits. */

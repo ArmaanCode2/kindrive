@@ -63,6 +63,8 @@ export interface GameSettings {
     units: SpeedUnits;
     showHud: boolean;
     showHints: boolean;
+    /** The lamps of police cars shine without flashing. */
+    calmLights: boolean;
   };
   /** Volumes 0..1. Sound arrives in P8; until then the dialog shows the section disabled. */
   audio: { master: number; engine: number; effects: number; ui: number };
@@ -74,7 +76,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   sky: { ...RANDOM_SKY },
   controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, gamepadRumble: true, invertLook: false },
   camera: { defaultView: 'chase', fovOffset: 0, speedBlur: true, movement: 1, mouseSensitivity: 1 },
-  display: { units: 'kmh', showHud: true, showHints: true },
+  display: { units: 'kmh', showHud: true, showHints: true, calmLights: false },
   audio: { master: 1, engine: 0.8, effects: 0.8, ui: 0.6 },
 };
 
@@ -151,6 +153,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
       units: pick(d.units, ['kmh', 'mph'] as const, D.display.units),
       showHud: bool(d.showHud, D.display.showHud),
       showHints: bool(d.showHints, D.display.showHints),
+      calmLights: bool(d.calmLights, D.display.calmLights),
     },
     audio: {
       master: num(a.master, 0, 1, D.audio.master),

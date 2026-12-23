@@ -8,10 +8,12 @@ import { RUN_START_Z, spawnSlot } from '../net/protocol';
 import type { TrafficAmount } from '../traffic/conveyor';
 
 /** What a room can play. In a cruise everybody drives as far as they get; the others have rules of their own (lastOut.ts). */
-export const MODES = ['cruise', 'race', 'last'] as const;
+export const MODES = ['cruise', 'race', 'last', 'chase'] as const;
 export type Mode = (typeof MODES)[number];
-/** How far away the gate can be in each, km; the first one is there when the mode is picked. None: no gate. */
-export const LENGTHS: Record<Mode, readonly number[]> = { cruise: [], race: [5, 10, 20], last: [] };
+/** How far away the gate can be in each, km. None: no gate. */
+export const LENGTHS: Record<Mode, readonly number[]> = { cruise: [], race: [5, 10, 20], last: [], chase: [5, 10, 20] };
+/** The usual gate, where it is not the first one of the list. */
+const USUAL: Partial<Record<Mode, number>> = { chase: 10 };
 /** Every gate there can be: tunnels keep away from them (world/works.ts). Another one here is another road for every seed. */
 export const GATE_KMS = [3, 5, 10, 20] as const;
 
@@ -33,7 +35,7 @@ export const modeOf = (r: Readonly<RaceChoice>): Mode => r.mode ?? (r.km > 0 ? '
 
 /** This mode with this gate, or the usual one where it has none like that. */
 export function choiceOf(mode: Mode, km = 0, strict = false): RaceChoice {
-  const lengths = LENGTHS[mode], at = lengths.includes(km) ? km : lengths[0] ?? 0;
+  const lengths = LENGTHS[mode], at = lengths.includes(km) ? km : USUAL[mode] ?? lengths[0] ?? 0;
   return mode === 'cruise' || mode === 'race' ? { km: at, strict: strict && mode === 'race' } : { km: at, strict: false, mode };
 }
 
@@ -81,12 +83,17 @@ export function compareStandings(a: Readonly<Standing>, b: Readonly<Standing>): 
 }
 
 /** What the results of a run are ordered by. */
-interface Ended { id: number; distance: number; timeMs: number; outcome: string; raceMs?: number }
+interface Ended { id: number; distance: number; timeMs: number; outcome: string; raceMs?: number; catches?: number }
 
 /** The order of the results: whoever did best first. The room and every page use this one. */
 export function compareResults(mode: Mode, a: Readonly<Ended>, b: Readonly<Ended>): number {
   // Last one out: the one who was left, then whoever went out latest.
   if (mode === 'last') return Number(b.outcome === 'won') - Number(a.outcome === 'won') || b.timeMs - a.timeMs || b.distance - a.distance || a.id - b.id;
+  // Police chase: whoever got away, by their time; the other runners by how long they lasted; the police from the start by whom they caught.
+  if (mode === 'chase' && a.raceMs === undefined && b.raceMs === undefined) {
+    const pa = a.outcome === 'police', pb = b.outcome === 'police';
+    return Number(pa) - Number(pb) || (pa ? (b.catches ?? 0) - (a.catches ?? 0) : b.timeMs - a.timeMs) || a.id - b.id;
+  }
   if (a.raceMs !== undefined || b.raceMs !== undefined) return a.raceMs === undefined ? 1 : b.raceMs === undefined ? -1 : a.raceMs - b.raceMs || a.id - b.id;
   return b.distance - a.distance || a.id - b.id;
 }
@@ -95,6 +102,11 @@ export function compareResults(mode: Mode, a: Readonly<Ended>, b: Readonly<Ended
 export function winnersOf(mode: Mode, results: readonly Readonly<Ended>[]): number[] {
   if (results.length < 2) return [];
   if (mode === 'last') return results.filter((r) => r.outcome === 'won').map((r) => r.id);
+  // Everybody who got away, or the police who were it from the start if nobody did.
+  if (mode === 'chase') {
+    const away = results.filter((r) => r.outcome === 'finished');
+    return (away.length > 0 ? away : results.filter((r) => r.outcome === 'police')).map((r) => r.id);
+  }
   return results[0].distance > 0 || results[0].raceMs !== undefined ? [results[0].id] : [];
 }
 

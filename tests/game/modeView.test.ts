@@ -16,7 +16,7 @@ function stage() {
   let alarm = '', shown: RaceShown | null = null;
   const s: ModeStage = {
     race: (r) => { shown = { ...r, order: r.order.map((p) => ({ ...p })) }; }, alarm: (a, hurry, big, small) => { alarm = a === '' ? '' : `${a}${hurry ? '!' : ''} ${big} | ${small}`; },
-    tell: (big, small) => { said.push(`${big} | ${small}`); }, sound: (n) => { sounds.push(n); }, vanish: (slot) => { gone.push(slot); },
+    tell: (big, small) => { said.push(`${big} | ${small}`); }, sound: (n) => { sounds.push(n); }, vanish: (slot) => { gone.push(slot); }, far: (m) => `${Math.round(m)} m`,
   };
   return { s, said, sounds, gone, get alarm() { return alarm; }, get shown() { return shown!; } };
 }
@@ -30,8 +30,8 @@ function room(you: number, places: number[], cut: Play['cut'], cutIn = 40_000, r
   };
   return { players, session: session as unknown as MultiplayerSession, set: (o: object) => Object.assign(session, o) };
 }
-const view = (s: ReturnType<typeof stage>) => new ModeView(s.s, new RaceRun(), { order: [], count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '' });
-const own = (z: number) => ({ viewing: false, ownZ: z, watched: -1 });
+const view = (s: ReturnType<typeof stage>) => new ModeView(s.s, new RaceRun(), { order: [], count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '', place: '', of: '', tags: null });
+const own = (z: number) => ({ viewing: false, crashed: false, ownZ: z, watched: -1 });
 
 describe('Last one out on the screen', () => {
   it('the place on the road, the clock, and how much room there is', () => {
@@ -92,5 +92,64 @@ describe('Last one out on the screen', () => {
     expect(v.frame(room(0, [0, 900], undefined, Number.NaN, { ...CRUISE }).session, own(1000), 2000)).toBe(false);
     expect(v.frame(null, own(0), 2100)).toBe(false);
     expect(s.alarm).toBe('');
+  });
+});
+
+/** A chase: Ann (0) and Ben (1) run, Cem (2) is the police; `clock`: how long somebody has been behind each, ms. */
+function chaseRoom(you: number, places: number[], t: number, more: { joined?: { slot: number; ms: number; by: number }[]; clock?: number[]; catching?: number; held?: number } = {}) {
+  const chase = { first: 0b100, joined: more.joined ?? [] };
+  const r = room(you, places, undefined, Number.NaN, choiceOf('chase', 5));
+  const at = { t };
+  r.set({
+    chase, timelineMs: () => at.t, runMs: () => at.t, heldMs: () => more.held ?? 0, raceEndsInMs: () => 100_000, farBehind: false,
+    sight: { clock: (i: number) => more.clock?.[i] ?? 0, secondsLeft: (i: number) => Math.max(1, Math.ceil((8000 - (more.clock?.[i] ?? 0)) / 1000)), catching: () => more.catching ?? -1 },
+  });
+  return { ...r, chase, at, more };
+}
+
+describe('the police chase on the screen', () => {
+  it('a runner sees how far the gate and the police are, and the clock when they are right behind', () => {
+    const s = stage(), r = chaseRoom(0, [0, 2100, 1900], 30_000), v = view(s);
+    v.frame(r.session, own(2000), 1000);
+    expect([s.shown.place, s.shown.left, s.shown.right, s.alarm]).toEqual(['Runner', '3020 m to the gate', 'police 100 m behind', '']);
+    r.more.clock = [2600];
+    v.frame(r.session, own(2000), 1200);
+    expect(s.alarm).toBe('police POLICE BEHIND YOU | You join them in 6');
+    r.more.clock = [5300];
+    v.frame(r.session, own(2000), 1400);
+    expect(s.alarm).toBe('police! SHAKE THEM OFF! | You join them in 3');
+    r.more.clock = [0];
+    v.frame(r.session, own(2000), 1600);
+    expect([s.alarm, s.said]).toEqual(['', ['You lost them! | Keep going']]);
+  });
+
+  it('the police wait first, then see whom to stay behind', () => {
+    const s = stage(), r = chaseRoom(2, [2100, 2300, 0], 3000, { held: 7000 }), v = view(s);
+    v.frame(r.session, own(20), 1000);
+    expect(s.alarm).toBe('police You are the police | They get a head start. You go in 7');
+    r.at.t = 30_000; r.more.held = 0; r.more.catching = 0; r.more.clock = [4100];
+    v.frame(r.session, own(2080), 1200);
+    expect(s.alarm).toBe('chase Stay behind Ann: 4 | Then they are police too');
+    expect([s.shown.place, s.shown.left, s.shown.right]).toEqual(['Police', '2 runners left', 'next 20 m ahead']);
+  });
+
+  it('says who joined, and who got away, each once; two at the same moment one after the other', () => {
+    const s = stage(), r = chaseRoom(2, [2100, 2300, 0], 30_000), v = view(s);
+    v.frame(r.session, own(2000), 1000);
+    r.players[0].finish = r.players[1].finish = 60_000;
+    for (const t of [1200, 1400, 1600]) v.frame(r.session, own(2000), t);
+    expect(s.said).toEqual(['Ann got away | Through the gate', 'Ben got away | Through the gate']);
+  });
+
+  it('a page opened again in the middle hears nothing of what was', () => {
+    const s = stage(), r = chaseRoom(0, [0, 2300, 1900], Number.NaN, { joined: [{ slot: 1, ms: 20_000, by: -1 }] }), v = view(s);
+    v.frame(r.session, own(20), 1000); // its clock is not known yet
+    r.at.t = 40_000;
+    for (const t of [1200, 1400]) v.frame(r.session, own(2000), t);
+    expect(s.said).toEqual([]);
+    r.chase.joined.push({ slot: 0, ms: 41_000, by: 2 });
+    r.at.t = 41_050;
+    v.frame(r.session, own(2000), 1600);
+    expect(s.said).toEqual(['You are police now | Nobody is left to catch']);
   });
 });

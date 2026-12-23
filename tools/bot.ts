@@ -72,7 +72,7 @@
 // Recorded: crashes told directly, and every time the game's crash code plays another car's crash.
 //
 // The bot owns no timers: whoever runs it calls advance(localNowMs) often.
-import type { CarId } from '../src/vehicle/cars';
+import type { CarId, Tune } from '../src/vehicle/cars';
 import type { SkyChoice } from '../src/world/conditions';
 import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
@@ -103,7 +103,7 @@ import { ROAD } from '../src/world/road';
 import {
   CRASH_DV, CrashDetector, clampBodyState, launchesFor, newCrashReport, occupantsOf, ownLaunches, type StepState,
 } from './crash';
-import { BotDriver, type CrashKind } from './driver';
+import { BotDriver, steerToward, type CrashKind } from './driver';
 import { HeadMotion } from './head';
 import {
   BotMetrics, PoseHistory, type ClaimEventRecord, type CrashEventRecord, type Doer, type OwnCrash, type ResumeStats,
@@ -160,6 +160,9 @@ export const netDeps: BotDeps = {
   createPlaybackClock,
   createInterpolatedTracker: createInterpolatedCarTracker,
 };
+
+/** Police chase: a bot stays so far behind whom it is after, m. */
+const TAIL_M = 13;
 
 export interface BotOptions {
   /** Nickname (at most MAX_NICKNAME characters). */
@@ -372,7 +375,9 @@ export class Bot {
     // The game's session restores a rejoining driver through RunHost.restoreCar.
     const host: RunHost & { restoreCar(rec: CarStateRecord): void } = {
       snapshot: sim.snapshot,
-      startRun: (seed, slot, car, sky) => this.startRun(seed, slot, car, sky),
+      startRun: (seed, slot, car, sky, _race, tune) => this.startRun(seed, slot, car, sky, tune),
+      retune: (tune) => sim.retune(tune),
+      comeBack: (z, speed) => this.comeBack(z, speed),
       setBumps: (on) => {
         sim.setBumps(on);
         return sim.bumps;
@@ -503,6 +508,10 @@ export class Bot {
   // ---------------------------------------------------------------------------------- bumping
 
   /** Turn bumping on or off for the next run (only the room's leader's word counts). */
+  /** Police chase: left behind, and may come back to the others; and R, which does it. */
+  get farBehind(): boolean { return this.session?.farBehind ?? false; }
+  catchUp(): void { this.session?.toggleRestart(); }
+
   chooseRace(race: RaceChoice): void {
     this.conn?.sendControl({ t: 'race', race });
   }
@@ -519,6 +528,30 @@ export class Bot {
     const p = r.pose, { road } = this.sim, fx = 2 * (p.qx * p.qz + p.qw * p.qy), fz = 1 - 2 * (p.qx * p.qx + p.qy * p.qy);
     const up = p.py - road.elevation(p.pz), at = road.pointAt(p.pz - behind, road.offsetAt(p.px, p.pz)), px = at.x, pz = at.z;
     this.sim.restoreCar({ ...p, px, py: road.elevation(pz) + up, pz, vx: p.vx + fx * faster, vz: p.vz + fz * faster, wx: 0, wy: 0, wz: 0 });
+    return true;
+  }
+
+  /** Police chase: go after the car of `slot`, on its line and a car's length or three behind it, whatever is in the way (-1: drive as usual). */
+  chase(slot: number): void { this.chasing = slot; }
+  private chasing = -1;
+
+  private goAfter(session: MultiplayerSession, slot: number): void {
+    const r = session.remotes[slot], { sim, input } = this;
+    if (!r.visible) return;
+    const q = sim.snapshot.carCurr, z = sim.worldZ(), v = Math.hypot(sim.snapshot.velocity.x, sim.snapshot.velocity.z), gap = r.pose.pz - z;
+    const line = sim.road.offsetAt(r.pose.px, r.pose.pz), at = sim.road.pointAt(z + Math.max(12, 0.7 * v), line);
+    input.steer = steerToward(q.x, z, q.qx, q.qy, q.qz, q.qw, at.x, at.z, 2.5);
+    const want = Math.max(5, Math.hypot(r.pose.vx, r.pose.vz) + 0.35 * (gap - TAIL_M)), off = want - v;
+    input.throttle = Math.min(1, Math.max(0, 0.25 + 0.4 * off));
+    input.brake = off < -1.5 ? Math.min(1, -0.15 * off) : 0;
+    input.handbrake = false;
+  }
+
+  /** Where our own car is now, by our own simulation, for whoever checks the room's decisions. */
+  ownPlace(out: { ms: number; x: number; z: number; vx: number; vz: number }): boolean {
+    const s = this.sim.snapshot;
+    if (!this.driving || this.session?.localCrashView || this.director.flow.crashed) return false;
+    out.ms = s.runTime * 1000; out.x = s.carCurr.x; out.z = s.carCurr.z + s.originZ; out.vx = s.velocity.x; out.vz = s.velocity.z;
     return true;
   }
 
@@ -861,6 +894,8 @@ export class Bot {
       let input = this.idle;
       if (drive && !sim.snapshot.frozen) {
         this.driver.control(PHYSICS_DT, this.input);
+        if (this.chasing >= 0) this.goAfter(session, this.chasing);
+        if (session.heldMs() > 0) { this.input.throttle = this.input.brake = 0; this.input.handbrake = true; }
         input = this.input;
       }
       sim.step(input);
@@ -900,10 +935,24 @@ export class Bot {
     if (this.framesSinceResume < Infinity) this.framesSinceResume++;
   }
 
-  private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice): void {
+  /** Police chase: our car is on the road again after a crash, as in the game. */
+  private comeBack(z: number, speed: number): void {
+    const you = Math.max(0, this.you), lane = you % ROAD.lanes;
+    this.sim.comeBack(z, ROAD.laneOffset(lane, -1), speed);
+    this.stepper.reset();
+    this.director.comeBack(you);
+    this.driver.reset(lane);
+    this.history.clear();
+    this.crash = null;
+    this.pendingOwn = null;
+    this.detector.reset();
+    this.log(`back on the road at ${z.toFixed(0)} m`);
+  }
+
+  private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, tune: Tune = 'own'): void {
     const run = this.session?.state.room?.run;
     this.sim.takeRoad(seed);
-    this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE));
+    this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE), tune);
     this.stepper.reset();
     this.driver.reset(spawnSlot(slot).lane);
     this.history.clear();

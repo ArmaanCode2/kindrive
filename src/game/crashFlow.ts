@@ -79,11 +79,11 @@ export class CrashFlow {
 
   /**
    * Once a frame. `runActive`: the run is still going (a crash that ended the run gets no menu: the results
-   * follow instead). `moving`: your body still rolls; menu and result wait for it, up to twice their time. Returns what to
+   * follow instead). `comesBack`: the car is on the road again in a moment, so no menu either. `moving`: your body still rolls; menu and result wait for it, up to twice their time. Returns what to
    * do now; each event fires once.
    */
-  update(nowMs: number, runActive: boolean, moving = false): CrashFlowEvent {
-    if (this.phase !== 'ragdoll') return 'none';
+  update(nowMs: number, runActive: boolean, moving = false, comesBack = false): CrashFlowEvent {
+    if (this.phase !== 'ragdoll' || (comesBack && runActive)) return 'none';
     const elapsed = (nowMs - this.startedAt) / (moving ? LONGER : 1);
     if (this.source === 'solo') {
       if (elapsed < RESULTS_DELAY_MS) return 'none';

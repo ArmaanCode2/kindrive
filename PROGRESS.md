@@ -5,7 +5,7 @@
 | Phase | State |
 |---|---|
 | M1 Modes and Last one out | done: with 2, 3 and 8 bots every page names the same cars, always the ones really last (`PLAY=last2`, `last3`, `last8`; also with `LINKS=0`); reviewed, nine faults repaired. `mode` of a race choice (`modeOf`, never ask `km`), `play` in the room's state (what changes during a run), `lastOut.ts` (rules), `modeView.ts` + `modeHud.ts` (what it shows), `modePicker.ts` (card), wins of the evening; protocol 13, a gate can stand at 3 km (every road is another one again). Three players in Brave played a whole round (`temp/tools/last.mjs`) |
-| M2 Police chase | |
+| M2 Police chase | done: rules in `game/chase.ts` (room and pages share them; the room alone decides), roles in `play.chase`, a crashed car gets another life (`game/lives.ts`, `back` of a player: the way for any later mode in which a crash is not the end), matched cars (`specOf`), signs in `modeView.ts`, police cars in `render/police.ts`, siren in `sound/siren.ts`. Bots play it with 2, 3 and 8 and check every catch against the true places (`PLAY=chase2`, `chase3`, `chase8`; also `LINKS=0`); three players in Brave (`temp/tools/chase.mjs`); eight police cars on Low: 7.7 ms a picture on the graphics card. Reviewed, twelve faults repaired |
 | M3 Chase extras | |
 | M4 Co-pilot | |
 | M5 Party night | |

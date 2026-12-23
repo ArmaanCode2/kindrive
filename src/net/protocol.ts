@@ -1,6 +1,7 @@
 // The KinDrive network protocol (Phase 2): the contract between the room server (server/) and the
 // game client (src/). Control messages are JSON text frames; car state is a fixed 38-byte binary frame.
 // Changing anything here is a protocol change: bump PROTOCOL_VERSION.
+import type { ChaseState } from '../game/chase';
 import type { RaceChoice } from '../game/race';
 import type { CarId } from '../vehicle/cars';
 import type { SkyChoice } from '../world/conditions';
@@ -165,7 +166,21 @@ export interface PlayerInfo {
    * no race. They keep their car and drive on (status stays driving); a crash after the gate does not change the result.
    */
   finish?: number;
+  /** A car that comes back after a crash (police chase, co-pilot): its newest life. Absent: it has not crashed in this run. */
+  back?: ComeBack;
 }
+
+/** Life `life` (1, 2, ...) of a car begins at run time `ms`; until then it is not on the road. The one before ended near world z `z`. */
+export interface ComeBack {
+  life: number;
+  ms: number;
+  z: number;
+}
+
+/** From a crash until the car is on the road again. Longer than viewers can lag behind (MAX_PLAYBACK_DELAY_MS): see game/lives.ts. */
+export const COME_BACK_MS = 4500;
+/** And at least this long after the room heard of the crash, so that everybody knows before the first new position. */
+export const COME_BACK_LEAD_MS = 700;
 
 /** After this long hidden or out, a player stops counting toward the ready and restart tallies. */
 export const AWAY_AFTER_MS = 60_000;
@@ -197,6 +212,8 @@ export interface Play {
    * `out`: the slot that went at the last one, `won`: the slot of the last one left (-1: nobody yet).
    */
   cut?: { at: number | null; n: number; out: number; won: number };
+  /** Police chase (game/chase.ts): who was police from the start, and who joined them since, when (run time) and by whom. */
+  chase?: ChaseState;
 }
 
 export interface RoomSnapshot {
@@ -230,8 +247,10 @@ export interface RoomSnapshot {
 /**
  * How a driver's run ended. `finished`: through the gate. `late`: still on the road when the race ended. `touched`: touched
  * the traffic in a strict race. Last one out: `cut`, in last place at a cut; `won`, the one who was left.
+ * Police chase: `finished`, through the gate as a runner; `caught`, and `crashed`, a runner who joined the police then (the
+ * time says when); `late`, a runner still on the way when the time was up; `police`, police from the start.
  */
-export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won';
+export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won' | 'caught' | 'police';
 
 export interface RunResult {
   /** Player id (slot). */
@@ -247,6 +266,8 @@ export interface RunResult {
   outcome: RunOutcome;
   /** Race, only with `finished`: the time that counts, ms. The room sends the results of a race in the order of places. */
   raceMs?: number;
+  /** Police chase: runners this driver caught (absent: none). */
+  catches?: number;
 }
 
 // ---------------------------------------------------------------- control messages (JSON)
@@ -255,6 +276,8 @@ export type ClientMessage =
   | { t: 'hello'; v: number; nickname: string; clientId: string; build: string; link?: number; car?: CarId }
   | { t: 'ready'; ready: boolean }
   | { t: 'restart'; press: boolean }
+  /** Police chase: far behind everybody, back to the chase (a new life of the car, without a crash). */
+  | { t: 'catchUp' }
   | { t: 'ping'; t1: number }
   | { t: 'pause'; paused: boolean }
   /**
@@ -295,7 +318,7 @@ export type ClientMessage =
    * passengers become spectators; everyone gets a `crash` event. `after`: how the car moved on right after the
    * impact (absent when not known), for the wreck on the other screens.
    */
-  | { t: 'crash'; runMs: number; state: CrashReport; after?: BodyMotion }
+  | { t: 'crash'; runMs: number; state: CrashReport; after?: BodyMotion; /** Which life of the car ended (absent: the first). */ life?: number }
   /**
    * P4: the sender's car hit scheduled traffic car `id` (from the traffic schedule). The first claim the
    * room receives for an id in a run wins; later ones are ignored. Everyone gets a `claim` event: the
@@ -417,7 +440,7 @@ export type ServerMessage =
    * gets this run's crash and claim events again, right after the welcome.
    */
   | { t: 'event'; kind: 'crash'; car: number; at: number; runMs: number; state: CrashReport; after?: BodyMotion; seed: number;
-      occupants: number[]; seats: number[] }
+      occupants: number[]; seats: number[]; life?: number }
   /** P4: traffic car `id` was claimed by player `by` (the first claim for it this run). */
   | { t: 'event'; kind: 'claim'; id: number; by: number; at: number; runMs: number; state: BodyState }
   /** Traffic car `id`, or (-1) the crashed car of player `by`, is here and moves like this at `runMs`. */

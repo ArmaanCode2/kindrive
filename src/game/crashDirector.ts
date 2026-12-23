@@ -53,6 +53,8 @@ export interface DirectorContext {
   runSeed: number;
   /** The run is still going (multiplayer: the room's phase is running). */
   runActive: boolean;
+  /** The car we crashed in, or ride in, comes back by itself: nothing to choose. */
+  comesBack?: boolean;
   /** Our body has not come to rest yet: menu and result wait for it. */
   bodyMoving?: boolean;
   /** Occupied seats of our car, driver (0) first, then passengers in seat order. */
@@ -156,7 +158,7 @@ export class CrashDirector {
     if (this.ownersPending > 0) this.resolveOwners();
     const id = this.flow.cameraOnRagdoll ? this.flow.resolveRagdoll(this.sim) : -1;
     this.follow(id);
-    return this.flow.update(nowMs, ctx.runActive, ctx.bodyMoving ?? false);
+    return this.flow.update(nowMs, ctx.runActive, ctx.bodyMoving ?? false, ctx.comesBack ?? false);
   }
 
   /** The player left the ragdoll camera (closed the menu, took a seat, chose to spectate). */
@@ -194,7 +196,7 @@ export class CrashDirector {
     }
     const seed = ejectSeed(ctx.runSeed, ctx.you, runMs);
     const ids = this.sim.ejectOccupants(crash, seed, seats, true);
-    this.expectOwners(ids);
+    this.throwOut(ctx.you, ids);
     this.flow.start(ctx.solo ? 'solo' : 'drive', nowMs, 0, ids, runMs, ctx.you);
     if (ctx.solo) this.soloDistance = Math.max(0, crash.pz - RUN_START_Z);
     this.claims.dropPending(); // the room takes no claims from a car that is out
@@ -230,18 +232,43 @@ export class CrashDirector {
     if (mySeat >= 0) seats.push(mySeat);
     for (let i = 0; i < rec.count; i++) if (rec.seats[i] !== mySeat) seats.push(rec.seats[i]);
     const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats, false); // a remote crash: no collisions with cars
-    const thrown = this.thrown[rec.car];
-    thrown.length = 0;
-    for (let i = 0; i < ids.length; i++) thrown.push(ids[i]);
-    this.expectOwners(ids);
+    this.throwOut(rec.car, ids);
     if (mySeat >= 0) this.flow.start('ride', this.now, mySeat, ids, rec.runMs, rec.car);
     if (!rec.again) this.feedback.remoteCrash(rec.car, rec.state, rec.seed);
   }
 
-  /** What has played of player car `car`'s crash did not happen: ragdolls, wreck and the rider's camera go. */
-  private takeBack(car: number): void {
+  /** These are the people of player car `car`. */
+  private throwOut(car: number, ids: readonly number[]): void {
     const thrown = this.thrown[car];
-    if (!thrown) return;
+    if (thrown) {
+      thrown.length = 0;
+      for (let i = 0; i < ids.length; i++) thrown.push(ids[i]);
+    }
+    this.expectOwners(ids);
+  }
+
+  /** Our own car is on the road again (Simulation.comeBack): what our crash left behind goes, everybody else's stays. */
+  comeBack(you: number): void {
+    this.clearPeople(you);
+    this.wrecks.cancelPlayer(you);
+    this.notes.forget(-1);
+    this.flow.reset();
+    this.follow(-1);
+  }
+
+  /** What has played of player car `car`'s crash did not happen, or is over since the car is back: ragdolls, wreck and the rider's camera go. */
+  private takeBack(car: number): void {
+    if (!this.thrown[car]) return;
+    this.clearPeople(car);
+    this.wrecks.cancelPlayer(car);
+    if (this.flow.source !== 'ride' || this.flow.car !== car) return;
+    this.flow.cancel();
+    this.feedback.rideUndone?.();
+    this.follow(-1);
+  }
+
+  private clearPeople(car: number): void {
+    const thrown = this.thrown[car];
     for (const id of thrown) {
       this.sim.releaseRagdoll(id);
       for (let k = 0; k < OWNER_SLOTS; k++) {
@@ -251,11 +278,6 @@ export class CrashDirector {
       }
     }
     thrown.length = 0;
-    this.wrecks.cancelPlayer(car);
-    if (this.flow.source !== 'ride' || this.flow.car !== car) return;
-    this.flow.cancel();
-    this.feedback.rideUndone?.();
-    this.follow(-1);
   }
 
   /** Remember whose ragdolls these will be (seat -> player of the crash just ejected); resolved by seat. */

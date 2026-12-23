@@ -113,6 +113,8 @@ export interface DirectCrash {
   runMs: number;
   state: CrashReport;
   after?: BodyMotion;
+  /** Which life of that car it ended (absent: the first). */
+  life?: number;
 }
 
 export interface RoomConnectionEvents {

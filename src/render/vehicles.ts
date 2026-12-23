@@ -24,7 +24,7 @@ function section(s: Station): XY[] {
 }
 
 /** Triangles, each corner with a place; normals come at the end, smooth within a group where the bend is slight. */
-class Shape {
+export class Shape {
   private readonly p: number[] = []; private readonly mat: number[] = []; private readonly group: number[] = [];
   private groups = 0;
   constructor(readonly far: boolean) {}

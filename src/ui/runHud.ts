@@ -24,6 +24,10 @@ export interface RaceShown {
   left: string;
   right: string;
   note: string;
+  /** And instead of the place ("2nd", "of 3"), and per slot of the number in the list (null: the places). */
+  place: string;
+  of: string;
+  tags: readonly string[] | null;
 }
 const RACE_EVERY_MS = 200;
 
@@ -95,8 +99,8 @@ export class RunHud {
     const shown = mine !== null && r.timeMs >= 0 && this.countdown === '';
     if (this.raceEl.hidden === shown) this.raceEl.hidden = !shown;
     if (mine) {
-      this.text(this.placeEl, ordinal(place));
-      this.text(this.ofEl, `of ${r.count}`);
+      this.text(this.placeEl, r.place || ordinal(place));
+      this.text(this.ofEl, r.place ? r.of : `of ${r.count}`);
       this.text(this.leftEl, r.left || (mine.ms === null ? `${formatDistance(mine.left, units)} to go` : 'finished'));
       this.text(this.timeEl, r.right || (mine.ms === null ? formatRunTime(r.timeMs) : formatRaceTime(mine.ms)));
     }
@@ -109,7 +113,7 @@ export class RunHud {
       if (!row) continue;
       if (this.rosterEl.children[i] !== row.li && !row.li.contains(document.activeElement)) this.rosterEl.insertBefore(row.li, before ? before.nextElementSibling : this.rosterEl.firstElementChild);
       before = row.li;
-      this.text(row.place, String(i + 1));
+      this.text(row.place, r.tags ? r.tags[p.id] : String(i + 1));
       const apart = mine ? (p.share - mine.share) * r.length : 0;
       this.text(row.gap, p.ms !== null ? formatRaceTime(p.ms) : p.id === r.me || !mine || mine.ms !== null ? '' : `${apart >= 0 ? '+' : '-'}${Math.abs(apart) < 1000 ? `${Math.round(Math.abs(apart))} m` : formatDistance(Math.abs(apart), units)}`);
     }

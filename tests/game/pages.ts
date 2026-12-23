@@ -1,13 +1,16 @@
 // Players' pages for tests of the modes: the real simulation, session, trackers and links in the real room, on made-up time,
 // without a picture. Everybody keeps to a line and a speed; there is no traffic.
 import { afterAll, vi } from 'vitest';
+import { CrashDirector, type DirectorContext } from '../../src/game/crashDirector';
+import { SimulationCrashApi } from '../../src/game/crashPorts';
 import { MultiplayerSession } from '../../src/game/multiplayer';
 import { trafficOf, type RaceChoice } from '../../src/game/race';
 import { Simulation, type SimInput } from '../../src/game/simulation';
 import type { RoomConnection } from '../../src/net/contracts';
 import { createMeshConnection } from '../../src/net/index';
 import { START_DELAY_MS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
-import { PHYSICS_DT } from '../../src/physics/physics';
+import { GROUP, groups, PHYSICS_DT, RAPIER } from '../../src/physics/physics';
+import { ghostWreckPose } from '../../src/render/ghostWreck';
 import { ROAD } from '../../src/world/road';
 import { steerToward } from '../../tools/driver';
 import { RoomWorld } from '../net/roomWorld';
@@ -26,43 +29,91 @@ export class Page {
   lane = MIDDLE;
   speed = 0;
 
-  constructor(readonly world: RoomWorld, readonly name: string, links = true) {
+  /** What this tab keeps over a reload. */
+  readonly tab: Map<string, string>;
+  /** Our own crash and those of the others, as the game plays them (without the picture). */
+  readonly director: CrashDirector;
+  /** Own crashes the simulation has reported. */
+  crashes = 0;
+  private readonly ctx: DirectorContext;
+
+  constructor(readonly world: RoomWorld, readonly name: string, readonly links = true, tab = new Map<string, string>()) {
     const { sim } = this;
+    this.tab = tab;
+    this.director = new CrashDirector(new SimulationCrashApi(sim), { hardHit: () => {}, ownCrash: () => { this.crashes++; }, remoteCrash: () => {}, ragdollOf: () => {} });
+    this.ctx = {
+      solo: false, you: 0, runSeed: 0, runActive: false, ownSeats: [0], ownOccupants: [0], net: null, events: null, lastDrawnPose: () => false,
+      wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, (z) => sim.road.elevation(z), out, rest, (z) => sim.road.lateral(z), model),
+    };
     sim.traffic.preStep = () => {};
     this.session = new MultiplayerSession({
       code: 'ABC234', url: 'ws://room', nickname: name, clientId: `cid-${name}`, localNow: () => world.timers.now,
       host: {
         snapshot: sim.snapshot,
-        startRun: (seed, slot, car, sky, race) => sim.restartRun(seed, slot, car, sky, trafficOf(race)),
+        startRun: (seed, slot, car, sky, race, tune) => { sim.restartRun(seed, slot, car, sky, trafficOf(race), tune); this.director.resetRun(); },
+        retune: (tune) => sim.retune(tune),
+        comeBack: (z, speed) => {
+          sim.comeBack(z, ROAD.laneOffset(this.session.you % ROAD.lanes, -1), speed);
+          this.director.comeBack(this.session.you);
+        },
         setBumps: (on) => { sim.setBumps(on); return sim.bumps; },
         setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
         syncRunTime: (s) => sim.syncRunTime(s),
         setPaused: (paused, s) => sim.setPaused(paused, s),
         restoreCar: (state) => sim.restoreCar(state),
       },
+      store: { getItem: (k) => tab.get(k) ?? null, setItem: (k, v) => { tab.set(k, v); } },
       createConnection: (o) => (this.conn = createMeshConnection({ ...o, timers: world.timers, WebSocketImpl: world.socketImpl(name), createPeer: links ? world.rtc.create : null })),
     });
     this.session.connect();
   }
 
   frame(steps: number): void {
-    const { session, sim } = this;
+    const { session, sim, director, ctx } = this, now = this.world.timers.now;
+    session.localCrashView = director.flow.source === 'drive' && director.flow.cameraOnRagdoll;
     session.beforeSteps(true);
+    ctx.net = session;
+    ctx.events = session;
+    ctx.you = Math.max(0, session.you);
+    ctx.runSeed = session.timelineSeed;
+    ctx.runActive = session.state.room?.phase === 'running';
+    ctx.comesBack = session.comesBack;
     if (session.viewing) sim.hostRagdolls(20);
     else for (let i = 0; i < steps; i++) {
       this.drive();
       sim.step(this.input);
       session.afterStep();
+      if (session.driving || session.localCrashView) director.afterStep(now, ctx, sim.snapshot.runTime * 1000);
     }
     sim.takeShift();
     session.afterSteps(sim.snapshot.runTime - PHYSICS_DT / 2);
+    director.frame(now, session.timelineMs(), ctx);
   }
+
+  /** A wall right in front of the car: it crashes as in the game, with everything a real impact does. */
+  wall(): void {
+    const q = this.sim.snapshot.carCurr, v = this.sim.snapshot.velocity, n = Math.hypot(v.x, v.z), x = v.x / n, z = v.z / n, a = Math.atan2(x, z) / 2;
+    const made = this.sim.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(5, 3, 0.5)
+      .setTranslation(q.x + 6 * x, q.y + 1, q.z + 6 * z).setRotation({ x: 0, y: Math.sin(a), z: 0, w: Math.cos(a) })
+      .setCollisionGroups(groups(GROUP.WORLD, 0xffff)));
+    this.walls.push(made);
+  }
+
+  /** Take the walls away again (the car may come back this way). */
+  clear(): void {
+    for (const w of this.walls.splice(0)) this.sim.physics.world.removeCollider(w, false);
+  }
+
+  private readonly walls: import('@dimforge/rapier3d-compat').Collider[] = [];
 
   private drive(): void {
     const { sim, input } = this, q = sim.snapshot.carCurr, z = this.z, v = this.v, ahead = sim.road.pointAt(z + Math.max(10, 0.6 * v), this.lane), off = this.speed - v;
     input.steer = steerToward(q.x, z, q.qx, q.qy, q.qz, q.qw, ahead.x, ahead.z, 3);
     input.throttle = Math.min(1, Math.max(0, 0.25 + 0.4 * off));
     input.brake = off < -1 || this.speed === 0 ? Math.min(1, -0.2 * off) : 0;
+    if (this.director.flow.crashed) input.throttle = input.brake = input.steer = 0;
+    input.handbrake = this.session.heldMs() > 0;
+    if (input.handbrake) input.throttle = input.brake = 0;
   }
 
   get z(): number { return this.sim.worldZ(); }
@@ -98,6 +149,16 @@ export class Party {
     await this.go(1000, undefined, 3);
     await this.again();
     return this.pages;
+  }
+
+  /** Player `name` opens the page again (in the same tab): the old one is gone at once. */
+  reload(name: string): Page {
+    const i = this.pages.findIndex((p) => p.name === name), old = this.pages[i];
+    for (const s of this.world.sockets) if (s.sock.name === name && !s.ws.closing) s.ws.cut();
+    old.on = false;
+    old.session.close();
+    old.sim.dispose();
+    return (this.pages[i] = new Page(this.world, name, old.links, old.tab));
   }
 
   /** Everybody ready in the lobby: the next run, at run time 0. */

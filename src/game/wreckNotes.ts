@@ -71,6 +71,11 @@ export class WreckNotes {
     }
   }
 
+  /** That wreck is no more. */
+  forget(id: number): void {
+    for (let i = this.n - 1; i >= 0; i--) if (this.all[i].id === id) this.drop(i);
+  }
+
   get following(): number { return this.n; }
 
   /** A new run. */
