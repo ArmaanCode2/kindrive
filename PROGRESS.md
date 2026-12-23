@@ -2,7 +2,7 @@
 
 ## Status
 Resuming? Read this block first.
-- Updated: 2026-12-23, the upgrade is built, reviewed and checked
+- Updated: 2026-12-23, the upgrade is done and live
 - Asked for: cars and cabin that look real on Mid and High, a road with bends and three narrower lanes a side, real guardrails, trees detailed near and simple far, traffic that changes lanes, livelier driving, a stiffer body when crashing, a camera that follows it close up, glass that cracks, research into other browser racing games, several rounds of play and improve
 - Plan: temp/plan-p7c.md; research: temp/research-racing-games.md
 - Done: every step of the plan, three rounds of play and improve (two of them with an independent look at the pictures), a code review (8 findings) and its recheck, all fixed
@@ -10,11 +10,12 @@ Resuming? Read this block first.
 - Tests run in the cloud: see CLAUDE.md. Protocol is 7: old and new versions cannot share a room
 - Tools (temp/tools): p7perf.mjs (speed), p7shots.mjs (skies and views), p7crash.mjs (a crash as a strip in time), p7move.mjs (steering, braking, sliding), p7traffic.mjs (traffic cars), p7warm.mjs (nothing compiled mid-drive), p7room.mjs and p7wreck.mjs (two players), p7crowd.mjs (one browser and 7 bots), p7auto.mjs (a new visitor); feel.ts, wild.ts, rest.ts, rail.ts, stop.ts with feel.config.ts (PROBE=name): driving, bodies, barriers, braking in numbers
 - Cars are baked with tools/models/bakeHeroes.mjs (assets-src/cars/SOURCE.md)
-- Last checks on 2941db9: in the cloud on Node 24 the suite (2056 tests), type checks, build, 7 bots with links (83 checks); on the owner's PC p7warm, p7room, p7wreck
+- Last checks on e64615f (the live build differs from it in this file only): in the cloud on Node 24 the suite (2056 tests), type checks, build, 7 bots with links (83 checks); on the owner's PC p7warm, p7room, p7wreck
 - Measured on the final version, storm at night, dense traffic, p90 of the GPU (chase / cockpit). Driving at about 150 km/h: AMD Low 2.3 / 4.0 ms (limit 5; the 4.0 at full clock, a resting chip shows more), AMD Mid 6.1 (limit 11), RTX High 5.7 (limit 11), full frame rate. Standing in the forest: AMD Mid 7.3 / 8.0, RTX High 5.5 / 6.8. RTX High with 7 friends close by, on a quiet PC: 6.5 / 8.6 at a steady 60 fps, CPU 4.5 / 5.9 ms (the limit of 5 is missed from the seat, with the seven bots on the same PC)
 - A new visitor (p7auto): Auto picks High on the RTX and Mid on the AMD chip, 60 fps
 - Known limits: a car at 260 km/h and 40 degrees goes over the median, and one that slides into it sideways at 200 km/h can climb it by up to 1.6 m (temp/tools/rail.ts). The outer rail holds, but for 0.4 m in the first case. All of these are crashes. The slowest 1 % of frames take 21 ms with 7 friends
 - Rules that stay: never push; max 2 subagents; Brave only; nothing that costs money; no new packages for players without asking; public repo, so no private paths, names or addresses
+- Live since 2026-12-23: build fa252e8088, Cloudflare version b1d66408-f06a-409b-860a-be7c5134f50d. The approval for this one deploy is used up
 - Before it: Phase 7, live since 2026-12-22, build 322990194c, Cloudflare version 85e95d5a-08e9-4036-97c8-3f283332332e (`npx wrangler rollback` goes back)
 - Not checked: friends on other networks, Firefox, Safari, a real weak laptop
 - Left for later: Phase 8 (sound is a large part of feeling fast)
