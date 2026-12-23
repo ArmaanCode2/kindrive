@@ -79,8 +79,8 @@ import { ChunkManager } from '../world/chunks';
 import { countdownLabel } from './carState';
 import { CrashDirector, type DirectorContext } from './crashDirector';
 import { newWorldPose, SimulationCrashApi, type RagdollState, type SimCrash, type WorldPose } from './crashPorts';
-import { HornAudio, hornGain } from './hornAudio';
-import { ImpactAudio } from './impactAudio';
+import { SoundSystem } from '../sound/soundSystem';
+import { FarEngine } from '../sound/mix';
 import { headFromLook, scaleLook, type HeadAngles } from './look';
 import type { MultiplayerSession, RunHost } from './multiplayer';
 import type { GameSettings, PictureChoices, SpeedUnits, ViewDistance } from './settings';
@@ -102,6 +102,8 @@ const withGears = (hint: string): readonly [string, string] => [hint, hint.repla
 const HINTS = withGears(HINT);
 const WAIT_HINTS = withGears(`Press W (or the right trigger) to start · ${HINT}`);
 const PAUSE_HINT = 'Paused · Esc to resume';
+/** How far off a friend's engine and another car are heard, m. */
+const FRIEND_HEARD = 130, TRAFFIC_HEARD = 34;
 const MULTI_HINTS = withGears('W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu');
 const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look · R vote to restart · Esc run menu';
@@ -204,8 +206,12 @@ export class Game {
   readonly governor: Governor;
   readonly gpuTimer: GpuTimer;
   readonly perf: PerfOverlay;
-  readonly horn = new HornAudio();
-  readonly impact = new ImpactAudio(() => this.horn.context);
+  readonly sound = new SoundSystem();
+  /** Engines of the other players' cars, as we hear them. */
+  private readonly farEngines = Array.from({ length: MAX_PLAYERS }, () => new FarEngine());
+  /** How hard the car we are in rubs along a wall, this frame. */
+  private rubs = 0;
+  private counted = '';
   /** B's crash, ragdoll and claim API on this simulation (adapter: crashPorts.ts). */
   readonly crashSim: SimulationCrashApi;
   /** P4: our crash, remote crashes and claims, the crash flow. */
@@ -376,7 +382,6 @@ export class Game {
     this.pacer = new FramePacer(this.tier.targetFps);
     this.sim = new Simulation(seed);
     this.crashSim = new SimulationCrashApi(this.sim);
-    this.horn.onUnlock = () => this.impact.prepare(); // the impact noise is built when audio unlocks
     this.crash = new CrashDirector(this.crashSim, {
       hardHit: (dv) => this.onHardHit(dv),
       ownCrash: (crash, seed) => this.onOwnCrash(crash, seed),
@@ -737,7 +742,6 @@ export class Game {
    */
   warmCrashEffects(): void {
     warmCrashEffects(this.renderer, this.passesToWarm(), this.picture.hdr);
-    this.impact.prepare(); // the noise buffer too, if audio is unlocked already (else at the unlock)
   }
 
   /** Settings: shadow maps on (the tier's own; Low has none) or off. */
@@ -847,8 +851,7 @@ export class Game {
     car.drivetrain.manual = d.gearbox === 'manual';
     this.units = s.display.units;
     this.hud.setDisplay(s.display.units, s.display.showHud, s.display.showHints);
-    this.horn.volume = s.audio.master * s.audio.effects;
-    this.impact.volume = s.audio.master * s.audio.effects;
+    this.sound.setVolumes(s.audio);
   }
 
   /**
@@ -1021,7 +1024,9 @@ export class Game {
       session.ownHead.yaw = this.ownHead.yaw;
       session.ownHead.pitch = this.ownHead.pitch;
       session.afterSteps(tRender);
-      this.runHud.setCountdown(countdownLabel(session.countdownRunMs()));
+      const count = countdownLabel(session.countdownRunMs());
+      this.runHud.setCountdown(count);
+      if (count !== this.counted) { this.counted = count; if (count !== '') this.sound.play(count.length > 1 ? 'go' : 'count', 'ui'); }
       this.updateViewerLine(session);
     }
 
@@ -1136,6 +1141,8 @@ export class Game {
     this.ghosts.begin();
     this.decals.begin();
     if (ownCarDrawn) this.decals.add(this.carView.bodyPos, this.carView.bodyRot, this.windshield, this.carView.carId, this.windshieldAge, this.windshieldHit);
+    this.sound.frame.begin();
+    this.rubs = 0;
     this.updateRemoteCars(frameSeconds, viewing && cockpitView ? watched : -1, viewing, timelineMs, now);
     const ragdollCount = this.crashSim.ragdollCount();
     this.ragdolls.begin();
@@ -1174,6 +1181,7 @@ export class Game {
     this.decals.end();
     const lit = hazardLit(now);
     this.drawCabins(session, viewing, cockpitView, watched, lit);
+    this.listen(session, viewing, cockpitView, watchedWrecked, lit, frameSeconds, paused || benchmarking || this.modeName === 'menu' || this.rig.showing);
 
     const distanceKm = (worldZ - START_Z) / 1000;
     this.gpuTimer.begin();
@@ -1230,6 +1238,31 @@ export class Game {
       this.droppedFrom = from;
     }
     this.setHint(this.hintFor(session));
+  }
+
+  /** What there is to hear in this frame: the car we are in, the camera as the ears, the weather. The other cars are in the list already. */
+  private listen(session: MultiplayerSession | null, viewing: boolean, inside: boolean, wrecked: boolean, lit: boolean, dt: number, quiet: boolean): void {
+    const f = this.sound.frame, s = this.sim.snapshot, c = this.conditions, cam = this.rig.camera, m = cam.matrixWorld.elements;
+    const slot = viewing ? this.watchedNow : session ? session.you : -1;
+    f.quiet = quiet; f.inside = inside;
+    f.x = cam.position.x; f.y = cam.position.y; f.z = cam.position.z; f.vx = this.vel.x; f.vz = this.vel.z;
+    const across = Math.hypot(m[0], m[2]) || 1; f.rightX = m[0] / across; f.rightZ = m[2] / across;
+    f.speed = this.focusSpeed; f.scrape = this.rubs;
+    if (!viewing) {
+      f.car = this.rig.showing || this.modeName === 'menu' ? this.sim.nextCar : this.sim.car.spec.id;
+      f.engine = !this.crash.flow.crashed; f.rpm = s.rpm; f.gear = s.gear; f.airborne = s.airborne;
+      f.gas = s.gear < 0 ? s.brake : s.throttle;
+      if (!s.airborne) for (const w of s.wheels) f.slide = Math.max(f.slide, w.slide);
+    } else if (slot >= 0) {
+      const e = this.farEngines[slot]; f.car = session!.carOf(slot);
+      e.step(f.car, this.focusSpeed, dt);
+      f.engine = !wrecked; f.rpm = e.rpm; f.gas = e.gas; f.gear = 1;
+      const q = this.rot, lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
+      f.slide = Math.min(1, Math.max(0, (Math.abs(this.vel.x * lx + this.vel.z * lz) - 1.6) / 4)); // as fillRemoteWheels
+    }
+    f.wet = c.wet; f.rain = c.rain; f.storm = c.storm; f.flash = c.flash; f.strike = c.strike;
+    f.hazards = session !== null && slot >= 0 && session.carHazards(slot); f.hazardLit = lit;
+    this.sound.update(dt);
   }
 
   /** The sky of this frame: of the run and the moment on screen, exactly as drawTraffic takes them. */
@@ -1575,7 +1608,18 @@ export class Game {
         const lx = 1 - 2 * (q.y * q.y + q.z * q.z), ly = 2 * (q.x * q.y + q.w * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
         view.updateRemote(this.rPos, this.rRot, p.steer, speed, this.burstVel.set(p.vx, p.vy, p.vz), dt, p.vx * lx + p.vy * ly + p.vz * lz);
         this.effects.wheels(slot, this.rPos, this.rRot, this.burstVel.set(p.vx, p.vy, p.vz), view.wheelStates);
-        this.effects.scrape(this.rPos, this.rRot, this.burstVel);
+        const rubs = this.effects.scrape(this.rPos, this.rRot, this.burstVel);
+        if (slot === this.watchedNow) this.rubs = rubs;
+        else {
+          const engine = this.farEngines[slot], far = this.rPos.distanceTo(this.rig.camera.position);
+          engine.step(view.carId, speed, dt);
+          const heard = far < FRIEND_HEARD ? this.sound.frame.take('friends', slot, far) : null;
+          if (heard) {
+            heard.x = this.rPos.x; heard.y = this.rPos.y; heard.z = this.rPos.z; heard.vx = p.vx; heard.vz = p.vz;
+            heard.car = view.carId; heard.rpm = engine.rpm; heard.gas = engine.gas;
+            for (const w of view.wheelStates) heard.slide = Math.max(heard.slide, w.slide);
+          }
+        }
         if (dt > 0) {
           const slowing = (this.remoteSpeed[slot] - speed) / dt; // backwards counts as well: reversing brakes going forward
           const target = Math.abs(speed) > 0.3 ? Math.min(1, Math.max(0, slowing / BRAKE_LIGHTS_AT)) : 1;
@@ -1754,7 +1798,7 @@ export class Game {
     this.passes.hit();
     this.rig.shake(dv);
     this.setWindshield(CRACKED, hashInts(Math.round(this.sim.snapshot.runTime * 1000), 3, 71));
-    this.impact.play(dv, false);
+    this.sound.hit(dv);
   }
 
   /** Our car crashed: a big shake, the windshield shatters into chips, the bang. */
@@ -1766,7 +1810,7 @@ export class Game {
     copyCrashReport(crash, this.pendingBurst);
     this.pendingBurstSeed = seed;
     this.burstPending = true;
-    this.impact.play(0, true);
+    this.sound.crash(0);
   }
 
   /** A windshield bursts into chips at a crash (world-coordinate state, pre-impact velocity). */
@@ -1787,14 +1831,15 @@ export class Game {
     const session = this.session;
     this.wreckHit[car] = hitShift(seed);
     this.burstGlass(state, seed, session ? session.carOf(car) : DEFAULT_CAR, this.wreckHit[car]);
-    let distance = Number.POSITIVE_INFINITY;
+    let distance = Number.POSITIVE_INFINITY, side = 0;
     if (session && session.viewing && car === session.watchedCar) distance = 0; // our camera is on that car
     else if (this.drawnValid[car]) {
       const d = this.drawnPoses[car];
       const cam = this.rig.camera.position;
       distance = Math.hypot(d.px - cam.x, d.py - cam.y, d.pz - this.originZ - cam.z);
+      side = this.sound.sideOf(d.px, d.pz - this.originZ);
     }
-    this.impact.play(0, true, hornGain(distance));
+    this.sound.crash(distance, side);
   }
 
   /**
@@ -1866,13 +1911,13 @@ export class Game {
     const session = this.session;
     if (!session) return;
     const inCar = session.viewing ? car === session.watchedCar : car === session.you;
-    let distance = Number.POSITIVE_INFINITY;
+    let distance = Number.POSITIVE_INFINITY, side = 0;
     if (inCar) distance = 0;
     else {
       const v = car >= 0 && car < MAX_PLAYERS ? this.remoteViews[car] : null;
-      if (v && v.root.visible) distance = v.root.position.distanceTo(this.rig.camera.position);
+      if (v && v.root.visible) { distance = v.root.position.distanceTo(this.rig.camera.position); side = this.sound.sideOf(v.root.position.x, v.root.position.z); }
     }
-    this.horn.play(hornGain(distance));
+    this.sound.horn(distance, side);
   }
 
   /** "Riding with Ann · Rear left seat" / "Watching Ben": rebuilt only when it changes. */
@@ -1958,13 +2003,17 @@ export class Game {
       const car = this.trafficCars[i];
       if (sim.snapshot.removedIds.has(car.id) || this.crash.wrecks.isClaimed(car.id)) continue;
       const model = MODELS[car.model];
-      if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) this.hud.pass(passes.last, passes.times, passes.points);
+      if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) {
+        this.hud.pass(passes.last, passes.times, passes.points);
+        this.sound.play('points', 'ui', 1, 0, 0, 1 + 0.05 * Math.min(8, passes.times - 1)); // a row climbs
+      }
     }
     if (this.modeName !== 'solo' || this.pause.waiting) return;
     const best = this.best.value.distance;
     this.soloReached = Math.max(this.soloReached, z - START_Z);
     if (this.bestTold || best < TELL_BEST_FROM || this.soloReached <= best) return;
     this.bestTold = true;
+    this.sound.play('ready', 'ui');
     this.hud.tell('New record', `Further than your ${formatDistance(best, this.units)}`);
   }
 
@@ -2008,6 +2057,8 @@ export class Game {
       // On and off a little faster than twice in three seconds, each car in its own time.
       if (car.blink !== 0 && (t * 1.45 + (car.slot & 7) * 0.125) % 1 < 0.55) this.roadLights.indicator(shape, this.tPos, this.tRot, far, car.blink);
       this.effects.spray(shape, this.tPos, this.tRot, Math.abs(car.velocity), far);
+      const heard = far < TRAFFIC_HEARD ? this.sound.frame.take('traffic', car.id, far) : null;
+      if (heard) { heard.x = this.tPos.x; heard.y = this.tPos.y; heard.z = this.tPos.z; heard.vx = this.tTan.x; heard.vz = this.tTan.z; heard.heavy = shape.length > 6; }
       drawn++;
     }
     if (local) {
@@ -2038,7 +2089,7 @@ export class Game {
         this.effects.spray(own, this.tPos, this.rot, this.focusSpeed, this.tPos.distanceTo(cam));
       }
       this.effects.wheels(this.session && this.session.you >= 0 ? this.session.you : 0, this.pos, this.rot, this.vel, snap.wheels);
-      this.effects.scrape(this.pos, this.rot, this.vel);
+      this.rubs = this.effects.scrape(this.pos, this.rot, this.vel);
     }
     // Claimed traffic cars: ghost wrecks coasting from the claim state on our timeline (the claim state is
     // the physics box centre, which E's ghost view takes as the body origin). Ours only once we no longer

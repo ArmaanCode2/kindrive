@@ -176,6 +176,9 @@ export class App {
   private asked = 0;
   /** The room this page made, until we have been in it: it starts with the weather and time picked in the menu. */
   private made = '';
+  /** How many were in the room, and whether the results were on screen, when we last looked: what changes is heard. */
+  private here = 0;
+  private over = false;
 
   private async create(nickname: string): Promise<void> {
     this.nickname = nickname;
@@ -266,6 +269,8 @@ export class App {
     const s = this.session;
     if (!s) return;
     this.session = null;
+    this.here = 0;
+    this.over = false;
     s.onChange = () => {};
     s.close();
   }
@@ -277,6 +282,7 @@ export class App {
     // A run just ended: everyone keeps watching it (the epilogue), then the results, then the lobby.
     const results = state.room?.results ?? null;
     const showResults = session.resultsReady && results !== null && results.length > 0;
+    this.soundOf(state, showResults);
     if (session.inEpilogue || showResults) this.lobby.hide();
     else this.lobby.render(view, session.sky);
     this.runMenu.render(view);
@@ -288,6 +294,17 @@ export class App {
     const arrived = (view.screen === 'out' || view.screen === 'waiting') && view.screen !== this.lastScreen;
     if (arrived && !this.game.crashCameraActive) this.runMenu.open(view);
     this.lastScreen = view.screen;
+  }
+
+  /** Friends coming and going, and the end of a run, can be heard. */
+  private soundOf(state: LobbyState, over: boolean): void {
+    if (!state.room) return;
+    let here = 0;
+    for (const p of state.room.players) if (p.connected) here++;
+    if (this.here > 0 && here !== this.here) this.game.sound.play(here > this.here ? 'join' : 'leave', 'ui');
+    this.here = here;
+    if (over && !this.over) this.game.sound.play('over', 'ui');
+    this.over = over;
   }
 
   // ---------------------------------------------------------------- browser checks (console only)

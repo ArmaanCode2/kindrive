@@ -1,7 +1,13 @@
 # Progress: improvements after the big upgrade
 
 ## Status
-**Next (asked 2026-12-23): Phase 8 is prepared, not started.** Plan, findings and proposals: `temp/phase-8-plan.md`. It waits for the owner's answers (engine sound made in code or recorded, who can join, order).
+**Now (asked 2026-12-23): build Phase 8, all of it.** Plan: `temp/phase-8-plan.md`. No deploy approval: the owner said not to put the weather fix live yet.
+| Step | State |
+|---|---|
+| 8A sound | built (`src/sound/`: `synth.ts` makes every sound, `worker.ts`, `mix.ts`, `soundSystem.ts`; page to listen: `/sounds.html`); being checked |
+| 8B cheaper rooms, limits, busy screens | open |
+| 8C size check in the build, last checks, review | open |
+
 Fixed on `main`, NOT live, no deploy approval: a new room starts with the weather and time picked in the menu (90518fe; cloud: type checks, build, all 2114 tests; tried in Brave with two players).
 
 **Now (asked 2026-12-23): real tyres, refined car shadows, a new sports car from the best parts of popular free models.** Live since 2026-12-23: build 8ead345ff9, Cloudflare version f2dcacdf-7410-4554-b0c8-7f1b6aaa48d1 (with the fixes of the two reviews); the approval for this one deploy is used up. Before it: build 7b398b79ce, version 89923750-da85-4769-ac64-3a9a54ee6909 (`npx wrangler rollback` goes back). Checked live: version, every file, a menu, a room and a drive with two players (`temp/tools/live.mjs`).

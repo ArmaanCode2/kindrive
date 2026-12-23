@@ -57,17 +57,20 @@ export class RoadEffects {
     }
   }
 
-  /** Sparks from the corners of a player's car that rub along a wall: body pose in render coordinates and its velocity. */
-  scrape(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3): void {
+  /** Sparks from the corners of a player's car that rub along a wall: body pose in render coordinates and its velocity. Returns how hard it rubs, 0..1. */
+  scrape(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3): number {
     const speed = Math.hypot(vel.x, vel.z);
-    if (speed < 6 || this.dt <= 0) return;
+    let rubs = 0;
+    if (speed < 6 || this.dt <= 0) return 0;
     for (let i = 0; i < 4; i++) {
       const p = this.p.set(i % 2 ? -CAR_DIMENSIONS.halfWidth : CAR_DIMENSIONS.halfWidth, -0.08 + 0.12 * Math.random(), i < 2 ? CAR_DIMENSIONS.halfLength * 0.94 : -CAR_DIMENSIONS.halfLength * 0.94).applyQuaternion(rot).add(pos), z = p.z + this.originZ;
       const off = this.road.offsetAt(p.x, z), out = Math.abs(off), side = Math.sign(off) || 1, rail = out > RAIL - TOUCH && out < RAIL + 0.6;
       if (!rail && out > CONCRETE + TOUCH) continue;
+      rubs = Math.min(1, speed / 28);
       const count = SPARK_RATE * this.dt * Math.min(1, speed / 28) * (1 - 0.5 * this.wet), n = Math.floor(count + Math.random()), away = rail ? -side : side, floor = this.road.elevation(z);
       for (let k = 0; k < n; k++) this.sparks.add(p.x + away * 0.03, p.y, p.z, vel.x * 0.55 + away * (0.6 + Math.random() * 3.2), 0.6 + Math.random() * 3.4, vel.z * (0.35 + 0.45 * Math.random()), 0.2 + Math.random() * 0.45, floor);
     }
+    return rubs;
   }
 
   /** Spray behind a car. `pos`: road level under its middle, `velocity`: signed speed along its +Z, m/s. */

@@ -111,6 +111,7 @@ export default defineConfig({
       input: {
         main: page('index.html'),
         bench: page('bench.html'),
+        sounds: page('sounds.html'),
       },
       output: {
         // What rarely changes stays in the browser's store when a new version of the game comes out.

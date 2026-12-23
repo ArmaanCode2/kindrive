@@ -88,10 +88,8 @@ const percent = (
   get: (s: S) => number, patch: (v: number) => SettingsPatch,
 ): SliderSpec => ({ kind: 'slider', id, label, hint, min, max, step, scale: 100, unit: 'percent', get, patch });
 
-const volume = (key: keyof GameSettings['audio'], label: string, hint: string, disabled = false): SliderSpec => ({
-  ...percent(`audio-${key}`, label, hint, 0, 100, 5, (s) => s.audio[key], (v) => ({ audio: { [key]: v } })),
-  disabled,
-});
+const volume = (key: keyof GameSettings['audio'], label: string, hint: string): SliderSpec =>
+  percent(`audio-${key}`, label, hint, 0, 100, 5, (s) => s.audio[key], (v) => ({ audio: { [key]: v } }));
 
 export const SECTIONS: readonly SectionSpec[] = [
   {
@@ -323,12 +321,11 @@ export const SECTIONS: readonly SectionSpec[] = [
   {
     id: 'audio',
     title: 'Audio',
-    note: 'Engine and interface sounds arrive in a later update.',
     controls: [
       volume('master', 'Master volume', 'Every sound in the game.'),
-      volume('effects', 'Effects', 'The horn, and more effects later.'),
-      volume('engine', 'Engine', '', true),
-      volume('ui', 'Interface', '', true),
+      volume('effects', 'Effects', 'Tyres, wind, rain, other cars, crashes and the horn.'),
+      volume('engine', 'Engine', 'Your engine and your friends\' engines.'),
+      volume('ui', 'Interface', 'Clicks, the countdown, points and friends joining.'),
     ],
   },
 ];
