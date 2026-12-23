@@ -78,7 +78,7 @@ import { BestDrive, type DriveOutcome } from './best';
 import { ClosePasses } from './closePass';
 import { ModeHud } from '../ui/modeHud';
 import { ModeView, type Ground } from './modeView';
-import { CRUISE, gateZ, ordinal, trafficOf, type RaceChoice } from './race';
+import { CRUISE, gateZ, modeOf, ordinal, trafficOf, type RaceChoice } from './race';
 import { RaceRun } from './raceRun';
 import { gamepadShake, onGrooves, truckAir, type Felt } from '../vehicle/rumble';
 import { Slipstream } from '../vehicle/slipstream';
@@ -205,6 +205,7 @@ export class Game {
   readonly police: PoliceCars;
   policeMask = 0;
   policeLights = 0;
+  private policeReady = false;
   calmLights = false;
   /** Skid marks, tyre smoke, spray (P7). */
   readonly effects: RoadEffects;
@@ -1285,6 +1286,10 @@ export class Game {
     this.ownBrake = si.brake > 0.05 || si.handbrake || (paused && !viewing) ? 1 : 0;
     this.watchedNow = viewing && session ? session.watchedCar : -1;
     this.policeMask = session ? session.policeMask : 0;
+    if (!this.policeReady && session?.state.room && modeOf(session.state.room.race) === 'chase') {
+      this.policeReady = true; // in the lobby, where a short halt does not matter
+      this.preparePolice();
+    }
     this.policeLights = session ? this.policeMask & session.sight.lit : 0;
     this.rig.watch(viewing && session !== null && session.viewMode === 'spectate');
     this.rig.trackside.follow(this.watchedNow);
