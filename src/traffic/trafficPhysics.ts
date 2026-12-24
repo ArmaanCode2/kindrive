@@ -7,7 +7,7 @@
 import type { BodyState } from '../net/protocol';
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
 import type { Road } from '../world/road';
-import { carsInRange, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
+import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
 import { carHeading } from './lanePose';
 import { shouldDemote, shouldPromote } from './promotion';
 
@@ -20,6 +20,11 @@ const MAX_LIFT_SPEED = 3;
 const DESPAWN_REST_SECONDS = 6;
 const DESPAWN_BEHIND = 150;
 const DRIVE_GAIN = 3;
+/** closingIn: the fastest and the longest car there is, how far beside us one still counts (m), and how many moments it looks at. */
+const FASTEST = Math.max(...OUR_LANE_INDEXES.map((i) => LANES[i].velocity));
+const LONGEST_HALF = Math.max(...MODELS.map((m) => m.length)) / 2;
+const CLOSING_MARGIN = 0.4;
+const CLOSING_LOOKS = 10;
 
 export type EntryMode = 'kinematic' | 'promoted' | 'hit';
 
@@ -302,6 +307,24 @@ export class TrafficPhysics {
         && !separated(dx, dz, elx, elz, a, b, ex, ez, elx, elz, halfLength, halfWidth, fx, fz, lx, lz)
         && !separated(dx, dz, fx, fz, a, b, ex, ez, elx, elz, halfLength, halfWidth, fx, fz, lx, lz)
         && !separated(dx, dz, lx, lz, a, b, ex, ez, elx, elz, halfLength, halfWidth, fx, fz, lx, lz)) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Whether a faster car of the schedule reaches a box within `seconds`, if the box goes on as it does. The box: centre at world z
+   * `worldZ`, `offset` metres beside the middle of the road, doing `speed` m/s along it. Looked up in the schedule, moment by moment,
+   * so a car that changes lanes on the way counts too. (The bodies begin 60 m behind: the fast lane covers that in less than two seconds.)
+   */
+  closingIn(seed: number, t: number, worldZ: number, offset: number, speed: number, halfLength: number, halfWidth: number, seconds: number): boolean {
+    const dt = seconds / CLOSING_LOOKS, back = halfLength + LONGEST_HALF + Math.max(0, FASTEST - speed) * dt;
+    for (let k = 1; k <= CLOSING_LOOKS; k++) {
+      const z = worldZ + speed * k * dt, n = carsInRange(seed, t + k * dt, z - back, z + halfLength + LONGEST_HALF, this.cars, OUR_LANE_INDEXES);
+      for (let i = 0; i < n; i++) {
+        const c = this.cars[i], m = MODELS[c.model], closing = c.velocity - speed, long = m.length / 2 + halfLength;
+        // Between the last look and this one it came through where we are.
+        if (closing > 0 && !this.removed.has(c.id) && c.z > z - long && c.z - closing * dt < z + long && Math.abs(c.offset - offset) < m.width / 2 + halfWidth + CLOSING_MARGIN) return true;
+      }
     }
     return false;
   }

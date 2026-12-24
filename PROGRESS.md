@@ -1,7 +1,13 @@
 # Progress: improvements after the big upgrade
 
 ## Status
-**Next: two more cars (Scorpio as a heavy car, M8 as a sports car) and more modes (Co-pilot, chase extras, party night). Plan `temp/plan-modes-later.md`, handoff `temp/handoff-modes.md`. Nothing of it is built; it starts when the owner says so.**
+**Under way since 2026-12-24: the owner said to complete every phase of `temp/plan-modes-later.md`, one by one.** Not live, not pushed: going live needs a new yes.
+| Phase | State |
+|---|---|
+| 1 Who comes back is not hit from behind | built: `closingIn` in `trafficPhysics.ts` looks up in the schedule who gets here within 2.5 s, `updateGhost` stays a ghost for it (3 s at least, 8 s at most); tests in `simulationGhost.test.ts`; cloud run still to come |
+| 1B Finish screen (the owner's idea) | being built |
+| 2 Scorpio and M8 | waits. First room for them: `temp/design-cars.md`, section 8 |
+| 3 Co-pilot, 4 Chase extras, 5 Party night | wait |
 
 **LIVE since 2026-12-24: four real cars and five characters, and with them Last one out and Police chase.** With the new engine sound: build d87f462f52, Cloudflare version 2fba56bc-0d83-4f63-93cb-c74ca0b5b316 (before: 75a5125575, fa5bf658-62fd-4b05-ab07-c54fb013b0e9, cars without that sound; 14f12a1ba5, 9d82ed10-b851-4505-81a3-61326bd02879, the version of 2026-12-23; back with `npx wrangler rollback`). Checked on the live site with two players (`temp/tools/live.mjs`): no errors. Plan and decisions: `temp/design-cars.md`. The new engine sound came after it, as a commit of its own (the owner had the files to listen to and said yes): `src/sound/engine.ts` and `tape.ts` (eight bands of revs laid out by the angle of the crank, so they run in step; exhaust with the gas on and off, inlet, gear wheels, turbo; seven bangs a car), cut in a gear change, limiter; friends' gas is guessed (`GUESS` in `soundSystem.ts`). Listen: `/sounds.html`; files before and after: `temp/tools/soundpull.mjs`; in a real drive: `temp/tools/sounddrive.mjs`. To make bangs softer or harder: `BANGS` in `engine.ts`, how many: `CRACKLE`.
 | Phase | State |

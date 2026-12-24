@@ -114,8 +114,16 @@ build stops at 2900, and the owner's limit is 3 MB. So the simple versions becom
 with the menu, the others in the background after it. Until one is here, a car of the same category stands in for it.
 - `playerModels.ts`: `PACKS` and `hasCar` (true for levels 2 and 3 of every car today), `readyLevel`, `drawable`. Whoever builds meshes for all
   `CAR_IDS` at once has to wait for them: `ghostWreck.ts`, `cabins.ts`, `glass.ts`, the police kits.
-- `vite.config.ts` (group `cars`) and `tools/sizeLimits.ts` name the cars.
+- `vite.config.ts` (group `cars`) and `tools/sizeLimits.ts` name the cars. The build's sum for the first visit counts only the files named in the page: add the
+  biggest simple car, which loads with the menu. New files of their own need a limit of their own, or they fall under the 25 kB for any other script.
+- A category can have one car only (the Swift): then any car that is here stands in.
 - Do this with the four cars there are, test it (also a download that fails, and joining late), and only then add a new one.
+
+### Police paint has room for four cars (found on 2026-12-24)
+`policed()` in `policeGlsl.ts` packs car + 4 x (from the middle) + 8 x slot into the red of a colour: a fifth car would be read as the first one's paint, 0.57 m
+too low. The shader takes it apart with `mod 4` and `/ 8`, and column 5 already means "a word". `LIVERY.cars` is 4: the picture is 1984 pixels wide, six cars in one row
+would be wider than the 2048 every graphics card can do, so they go into two rows. `tests/render/police.test.ts` counts to four by hand and would not notice.
+`police.ts` paints all cars of `CAR_IDS` at once: only those in the room are needed.
 
 ### Every place with an entry for each car
 The compiler finds these: `CARS`, `SHAPES`, `INSIDES`, `PACKS`, `FILES`, `VOICES`, `BANGS`, `CRACKLE`, `CHARACTER`. It does NOT find these:

@@ -2,7 +2,7 @@
 // A 6 m point-circle check let a car un-ghost 7 m behind a bus centre, still inside the bus (11.5 m long).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BODY_ORIGIN_HEIGHT, Simulation } from '../src/game/simulation';
-import { RESUME_GHOST_MS } from '../src/net/protocol';
+import { RESUME_GHOST_MOST_MS, RESUME_GHOST_MS } from '../src/net/protocol';
 import { initPhysics, PHYSICS_DT } from '../src/physics/physics';
 import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from '../src/traffic/conveyor';
 import { ROAD } from '../src/world/road';
@@ -13,7 +13,7 @@ beforeAll(async () => {
 });
 
 const BUS = MODELS.findIndex((m) => m.name === 'bus');
-const GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
+const GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT), MOST_STEPS = Math.round(RESUME_GHOST_MOST_MS / 1000 / PHYSICS_DT);
 
 /** A scheduled bus on our carriageway at run time t, at least 2 km down the road. */
 function findBus(seed: number, t: number): TrafficCar {
@@ -116,6 +116,56 @@ describe('ghost clearance uses the traffic boxes', () => {
     }
     expect(overlapping).toBe(false);
     expect(sim.snapshot.ghost).toBe(false);
+    sim.dispose();
+  });
+});
+
+describe('who comes back standing in the fast lane', () => {
+  const FAST = LANES.findIndex((l) => l.side === -1 && l.lane === 2), idle = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  /** The car stands in the fast lane at run time t0, 6 km down the road, and has just come back. */
+  function standing(seed: number, t0: number): Simulation {
+    const sim = new Simulation(42);
+    sim.restartRun(seed, 0);
+    sim.syncRunTime(t0);
+    const z = 6000, p = sim.road.levelAt(z, LANES[FAST].offset), tg = sim.road.tangent(z), yaw = Math.atan2(tg.x, tg.z);
+    sim.restoreCar({ px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2), vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0 });
+    sim.setPaused(true);
+    sim.setPaused(false);
+    return sim;
+  }
+
+  it('is solid only when nobody fast is close behind, after 8 s at the latest, and is not hit in the next two seconds', () => {
+    let longer = 0, early = 0;
+    for (let k = 0; k < 24; k++) {
+      const sim = standing(100 + k, 60 + k * 3.7);
+      let solid = 0;
+      for (let i = 1; i <= MOST_STEPS + 300 && solid === 0; i++) { sim.step(idle); if (!sim.snapshot.ghost) solid = i; }
+      expect(solid).toBeGreaterThanOrEqual(GHOST_STEPS - 1);
+      if (solid > GHOST_STEPS + 2) longer++;
+      if (solid < MOST_STEPS - 2) {
+        early++;
+        for (let i = 0; i < 120; i++) sim.step(idle);
+        expect(sim.traffic.hits, `run ${k}, solid after ${solid} steps`).toBe(0);
+      }
+      sim.dispose();
+    }
+    expect(longer).toBeGreaterThan(3); // (it is a common case, not a rare one)
+    expect(early).toBeGreaterThan(3);
+  });
+
+  it('asks who gets here first: not who is slower, beside us, far away or already hit', () => {
+    const sim = standing(7, 60), t = sim.runTime, cars: TrafficCar[] = [], n = carsInRange(7, t, 6000, 9000, cars, [FAST]);
+    expect(n).toBeGreaterThan(5);
+    // A car with nobody near it in the fast lane: only it can be the one.
+    const list = cars.slice(0, n).sort((a, b) => a.z - b.z), i = list.findIndex((c, k) => k > 0 && k < list.length - 1 && c.z - list[k - 1].z > 100 && list[k + 1].z - c.z > 100 && Math.abs(c.offset - LANES[FAST].offset) < 0.5), car = list[i];
+    expect(i).toBeGreaterThan(0);
+    const half = MODELS[car.model].length / 2, from = (metres: number, speed: number, offset = car.offset): boolean => sim.traffic.closingIn(7, t, car.z + half + 2 + metres, offset, speed, 2, 0.9, 2.5);
+    expect(from(60, 0)).toBe(true);
+    expect(from(60, 20)).toBe(false); // 13 m/s faster than we are: more than four seconds away
+    expect(from(20, 20)).toBe(true);
+    expect(from(20, car.velocity + 1)).toBe(false); // we get away
+    sim.applyClaim(car.id);
+    expect(from(60, 0)).toBe(false);
     sim.dispose();
   });
 });

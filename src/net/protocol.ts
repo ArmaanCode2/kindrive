@@ -43,6 +43,8 @@ export const DRIVER_GRACE_MS = 15000;
 export const SEAT_HOLD_MS = 60000;
 /** After a paused driver resumes, their car stays a ghost (no traffic collisions) this long. */
 export const RESUME_GHOST_MS = 3000;
+/** ...and at most this long while a faster car is close behind (Simulation.updateGhost). Inside another car it stays one for as long as it takes. */
+export const RESUME_GHOST_MOST_MS = 8000;
 
 export const CAR_STATE_HZ = 20;
 export const PING_BURST = 8;

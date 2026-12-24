@@ -22,7 +22,7 @@ import { setTrafficAmount, type TrafficAmount } from '../traffic/conveyor';
 import { conditionsAt, FINE_DAY, newConditions, wetGrip, type SkyChoice } from '../world/conditions';
 import { hashInts } from '../core/prng';
 import { approach, smoothSteer, STICK_RATE, stickSteer } from '../input/steering';
-import { CRASH_DETECT_GRACE_MS, RESUME_GHOST_MS, RUN_START_Z, spawnSlot, type BodyState, type CrashReport } from '../net/protocol';
+import { CRASH_DETECT_GRACE_MS, RESUME_GHOST_MOST_MS, RESUME_GHOST_MS, RUN_START_Z, spawnSlot, type BodyState, type CrashReport } from '../net/protocol';
 import { PHYSICS_DT, PhysicsWorld, type RAPIER } from '../physics/physics';
 import { RagdollPool } from '../physics/ragdoll';
 import { TrafficPhysics } from '../traffic/trafficPhysics';
@@ -66,6 +66,12 @@ const GHOST_MARGIN_LONG = 1.5;
 const GHOST_MARGIN_LAT = 0.5;
 /** Physics steps a resumed car stays a ghost (RESUME_GHOST_MS). Counted in steps, so clock snaps can't shorten it. */
 const RESUME_GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
+/**
+ * After that it stays a ghost while a faster car would reach it within CLOSING_SECONDS: traffic never brakes, and whoever comes
+ * back stands or rolls, often in the fast lane. Not for ever: at most GHOST_HOLD_STEPS more.
+ */
+const CLOSING_SECONDS = 2.5;
+const GHOST_HOLD_STEPS = Math.round((RESUME_GHOST_MOST_MS - RESUME_GHOST_MS) / 1000 / PHYSICS_DT);
 /** Braking applied on resume for paused time that was never simulated (hidden tab: no steps run). */
 const MISSED_PAUSE_DECEL = 8;
 /** The weather's effect on the road is worked out every so many steps (it changes over many seconds). */
@@ -137,6 +143,8 @@ export class Simulation {
   private ghost = false;
   /** Physics steps the car stays a ghost after resuming. */
   private ghostSteps = 0;
+  /** Physics steps it may stay one after those, while somebody faster is close behind. */
+  private ghostHold = 0;
   /** Physics steps run since the car was paused (paused time that was actually simulated). */
   private pausedSteps = 0;
   /** Run time right after the previous syncRunTime call (NaN: none since the run started). */
@@ -249,8 +257,8 @@ export class Simulation {
 
   /**
    * Paused (tab hidden or connection lost): the car brakes to a stop whatever the input and is a ghost
-   * to traffic. After resuming it stays a ghost for RESUME_GHOST_MS of physics steps, and until no
-   * traffic is near.
+   * to traffic. After resuming it stays a ghost for RESUME_GHOST_MS of physics steps, until no
+   * traffic is near and (up to RESUME_GHOST_MOST_MS) no faster car is close behind.
    *
    * `pausedForSeconds` (on resume): how long the pause lasted in real time. A hidden tab runs no steps,
    * so the braking it missed is applied now: the speed drops by MISSED_PAUSE_DECEL x the paused time
@@ -264,6 +272,7 @@ export class Simulation {
       this.pausedSteps = 0;
     } else {
       this.ghostSteps = RESUME_GHOST_STEPS;
+      this.ghostHold = GHOST_HOLD_STEPS;
       const missed = pausedForSeconds - this.pausedSteps * PHYSICS_DT;
       if (missed > MISSED_PAUSE_MIN) this.brakeInstantly(MISSED_PAUSE_DECEL * this.car.roadGrip * missed);
       this.detector.reset(); // the braking above is not an impact
@@ -502,6 +511,7 @@ export class Simulation {
     this.car.retune(tune);
     if (this.crashed) return;
     this.ghostSteps = Math.max(this.ghostSteps, RESUME_GHOST_STEPS);
+    this.ghostHold = GHOST_HOLD_STEPS;
     this.updateGhost();
   }
 
@@ -566,6 +576,7 @@ export class Simulation {
     this.sky = sky;
     this.paused = false;
     this.ghostSteps = 0;
+    this.ghostHold = 0;
     this.pausedSteps = 0;
     this.crashed = false;
     this.car.locked = false;
@@ -683,6 +694,11 @@ export class Simulation {
       const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
       ghost = this.traffic.overlapsBox(t.x, t.z, fx, fz, halfLength(this.car.id), halfWidth(this.car.id),
         GHOST_MARGIN_LONG, GHOST_MARGIN_LAT);
+      if (!ghost && this.ghostHold > 0) {
+        this.ghostHold--;
+        const z = t.z + this.bodiesOriginZ;
+        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, z, this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
+      }
     }
     if (ghost !== this.ghost) {
       this.ghost = ghost;

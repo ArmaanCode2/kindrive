@@ -1,56 +1,56 @@
-# KinDrive: two new cars and the next modes
+# KinDrive: two new cars and the next modes (updated plan)
 
-Last one out and Police chase are live. This is what is left. Lines marked **(new)** are my ideas, strike out any you don't want.
+Started on 2026-12-24: you said to complete every phase, one by one. Lines marked **(new)** were my ideas.
 
-## Phase 1: Small repair first (new)
-- After a lost connection you can come back standing still in the fast lane and get hit from behind. You stay untouchable until no fast car is close behind.
-- Co-pilot puts cars back on the road after a hard hit. They come back rolling, but the same rule protects them too.
+## What did not fit together, and what I do about it
+- **Police paint has room for only four cars.** No note said so. In a police chase the Scorpio would wear the Swift's paint, too low, and the M8 the Fortuner's. The test for it would not notice. I make room for eight cars before a new car goes in.
+- **Two speed targets.** The handoff allowed 10 % fewer pictures a second on High, you say nothing may get slower. Yours counts.
+- **Size of the first visit.** Once car files load later, the build no longer counts the car you chose, so its number would look too good. I make it count the biggest one. Honest result: about 2.3 MB instead of 2.76.
+- **Stand-in car.** The notes say a car of the same category stands in until a file has come. The Swift is alone in its category, so there any car that is already loaded stands in.
+- **Phase 1** had no time limit in the plan. It is now 8 seconds.
+- Both models match the notes: size, triangles, licence, steering wheel of the Scorpio on the right.
 
-## Phase 2: Two new cars (your idea)
-- **Scorpio** is a second heavy car, beside the Fortuner. **M8** is a third sports car, beside the BRZ and the Porsche.
-- **Same category, same driving:** the Scorpio drives exactly like the Fortuner, the M8 exactly like the BRZ and the Porsche. Only look, size, inside and sound differ.
-- **Choosing:** "Heavy car" gets a list like "Sports car" has. Who picked a car before keeps it.
-- **Look:** as with the other four: no logos, no brand names, our number plates, your player colour, own dashboard, four seats, police version, dents, High, Medium and Low.
-- **Scorpio inside:** the model has its steering wheel on the right. I mirror the inside, because everybody in our game drives on the left seat.
-- **Sound:** the Scorpio gets its own diesel, the M8 a deep V8. No extra power.
-- **First step, before any new car:** two more cars would make the first visit about 3.06 MB, over your 3 MB. So the simple versions load after the menu. I try that with the four cars we have, and only then add new ones.
-- **One car after the other:** the first is finished and tested before the second goes in. The game that is live is not touched until you say so.
-- **Done when** all tests pass, a review found nothing open, both cars look like their models from eight sides and from the seat, and the game is not slower than today.
+## Phase 1: Small repair (new)
+- After a lost connection you stay untouchable until no fast car is close behind, 8 seconds at most. The same goes for a car that comes back after a crash.
+
+## Phase 1B: Finish screen (your idea)
+- **Whenever you cross a finish line** the picture goes like the "Wasted" screen in GTA: super slow, but still moving, and more and more blurred and pale, with a big text over it.
+- **In every mode with a finish line:** Race, a runner who escapes in Police chase, and later Co-pilot (the whole car sees it).
+- **The text is a good one:** "FINISHED" with your place and time, "WINNER" for the first, "ESCAPED" in the chase. Own letters, own sound, nothing taken from GTA.
+- **Only your picture is slow.** The room's clock, the traffic and your friends' cars go on, so nobody else sees your car jump, and nobody loses time.
+- **After it** the picture becomes clear again and everything goes on as today: rolling out, watching friends, results. Any key skips it.
+- **On Low** without the costly blur, with the same feeling. With "Camera movement" at 0 % or reduced motion on your computer it is calmer.
+
+## Phase 2: Scorpio (heavy car) and M8 (sports car)
+1. **Groundwork with today's four cars.** The simple version of your car loads with the menu, the others after it. Police paint gets its room. Tested with a failed download, joining late and a police chase.
+2. **M8**, on a branch of its own: logos off, own dashboard, four seats, police version, dents, High, Medium and Low, a deep V8. It comes first because it is close to the BRZ.
+3. **Scorpio** the same way, only when the M8 is finished. Its inside is mirrored, and it gets its own diesel.
+4. **Each car joins the game** only after all tests and test players pass in the cloud, a review has nothing open, and I compared it with its model from eight sides and from the seat.
+- **Same category, same driving:** Scorpio like Fortuner, M8 like BRZ and Porsche, held by a test to the millimetre. Only its size differs, so a longer or wider car touches others sooner, as with BRZ and Porsche today.
+- **Not slower:** today's cars run as fast as in the live game, and a new car costs no more than the heaviest of today's four.
+- **On your computer:** making the cars from the models (they are not in git, so the cloud can't), pictures, and frame rate on your graphics cards. At most 40 % of the processor.
+- **Going live:** I suggest once, with both cars and phase 1, so everybody reloads only once. If we must go back, whoever picked a new car gets the BRZ. I test that.
 
 ## Phase 3: Co-pilot (your idea)
-- **The idea:** the driver can hardly see, and a friend in the front seat says where to go. For 2 to 8 players, in every car.
-- **First a trial:** a test driver gets its orders 0.5 to 1.5 seconds late. That decides top speed (130 km/h to begin with) and how light the traffic is. If it is no fun at any setting, I stop and tell you.
-- **Driver:** first person only, the view key does nothing. A cloth covers the eyes, with a thin strip free at the top and the bottom.
-- **Guide in the front seat:** sees everything and is the only one who can switch between all views.
-- **Third player:** in the back, first person only, without the cloth.
-- **Talking:** on your own Discord, no voice chat in the game.
-- **(new) Teams:** a "Make teams" button, nobody drives alone, and the seats move on after each round. If the guide leaves, the passenger moves up.
-- **(new) Finish** after 3, 5 or 10 km, several teams on the same road. A team that plays alone gets its best time saved.
-- **(new) Three hearts:** a hard hit costs one heart and 5 seconds, then the car is back on the road. No hearts left means out.
-- **(new) Help for the guide:** road notes ("Left bend, long, 250 m") and shoulder taps the driver hears and feels.
-- **(new) Cloth** thin, normal or thick, and one peek of 1.5 seconds per run that costs 5 seconds.
+- **Trial first:** a test driver gets its orders 0.5 to 1.5 seconds late. If it is no fun at any speed (130 km/h to begin with) or traffic, I stop and tell you.
+- **Driver:** first person only, a cloth over the eyes with a thin strip free at the top and bottom. **Guide** in front: sees everything, all views. **Third player:** in the back, first person, no cloth. You talk on Discord.
+- **(new)** "Make teams" button, nobody drives alone, and seats move on after each round. If the guide leaves, the passenger moves up.
+- **(new)** Finish after 3, 5 or 10 km with several teams. A team alone gets its best time saved.
+- **(new)** Three hearts: a hard hit costs one heart and 5 seconds.
+- **(new)** Road notes and shoulder taps from the guide. Cloth thin, normal or thick. One peek of 1.5 seconds that costs 5 seconds.
 
 ## Phase 4: Police chase extras (new)
-- **Boost for runners:** close passes fill a bar, and a full bar gives 3 seconds of extra power.
-- **Spike strip for police:** once a minute, across one lane 500 m ahead. Whoever drives over it has less grip and speed for 6 seconds.
-- **Helicopter** with a searchlight once half the runners are caught. All police see where the last runner is.
+- **Boost** for runners from close passes, 3 seconds. **Spike strip** for police once a minute, 6 seconds of less grip and speed.
+- **Helicopter** once half the runners are caught. **Last runner:** all police see where they are. Both only with two or more runners at the start, or a chase of two players would begin with them.
 - **Goal:** runners win about half of the chases.
 
 ## Phase 5: Party night (new)
-- **Mix:** the room plays all modes in turn, and the score of the evening goes on.
-- **Awards** after each round: closest pass, most catches, longest escape, best guide.
-- **Repairs:** what you and your friends notice while playing.
+- All modes in turn with one score, awards after each round, and repairs of what you notice. If Co-pilot fails its trial, party night goes without it and without "best guide".
+
+## Good to know
+- The M8 may never be used to earn money, like the Swift and the BRZ. The Scorpio is free with a credit.
+- Every rule in full stays in `temp/plan-modes.md`.
 
 ## How I check it
 - After each phase: tests and test players in the cloud, a review by Claude, two players in Brave, and a check on Low.
 - No costs, no new packages, no push. Going live needs your yes each time.
-
-## Details
-- Every rule in full: `temp/plan-modes.md` (its phases 3 to 5). How the modes are built: `temp/design-modes.md`.
-
-## Good to know
-- The M8 may never be used to earn money, like the Swift and the BRZ. The Scorpio is free with a credit.
-- The names of the parts in both files look as if they came out of other games. I can't prove it. Each car has its own files, so it can be taken out again.
-
-## Open questions
-- None. Say "start phase 1", "start the cars" (phases 1 and 2) or "start Co-pilot" (phases 1 and 3). The cars and the modes do not need each other, so the order is yours.

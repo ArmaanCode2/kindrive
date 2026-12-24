@@ -71,7 +71,7 @@ import { ejectSeed } from '../src/game/eject';
 import type { FaultOptions } from '../src/net/contracts';
 import { withFaults } from '../src/net/index';
 import {
-  API_CREATE_ROOM, BUILD_ID, DRIVER_GRACE_MS, HEAD_STATE_HZ, MAX_PLAYERS, RESUME_GHOST_MS, ROOM_CODE_PATTERN, RUN_START_Z,
+  API_CREATE_ROOM, BUILD_ID, DRIVER_GRACE_MS, HEAD_STATE_HZ, MAX_PLAYERS, RESUME_GHOST_MOST_MS, RESUME_GHOST_MS, ROOM_CODE_PATTERN, RUN_START_Z,
   START_DELAY_MS, WS_PATH_PREFIX, isBuild, spawnSlot,
   type PlayerStatus, type RoomSnapshot, type RunOutcome,
 } from '../src/net/protocol';
@@ -834,7 +834,7 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
     check(`others see ${hider.name} driving again after resuming`, await waitFor(
       () => others(hider).every((b) => b.statusOf(hider.you) === 'driving'), 3000));
     const resume = hider.metrics.resumes[0];
-    await waitFor(() => resume.done, RESUME_GHOST_MS + 3000);
+    await waitFor(() => resume.done, RESUME_GHOST_MOST_MS + 1000); // (as long as somebody faster is close behind)
     const hidS = (resume.hiddenMs / 1000).toFixed(1);
     check(`${hider.name} comes back from a ${hidS} s hide as a ghost for the resume tail (>= ${RESUME_MIN_GHOST_MS} ms)`,
       resume.ghostMs >= RESUME_MIN_GHOST_MS, `ghost for ${resume.ghostMs.toFixed(0)} ms after coming back`);
