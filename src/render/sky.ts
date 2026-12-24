@@ -34,11 +34,13 @@ void main() {
 	c += kdSun * kdDisc * ( 0.05 * pow( toSun, 6.0 ) + 0.16 * pow( toSun, 60.0 ) + 9.0 * smoothstep( 0.99935, 0.9997, toSun ) );
 	vec4 hills = vec4( 0.0 );
 	if ( uCloud > 0.02 && d.y > 0.0 ) {
+		// (Under a burning sky those further up are out of the fire: purple, not orange.)
+		float low = 0.8 - 0.6 * min( kdFire.r, 1.0 ) * sqrt( up );
 		vec2 p = d.xz / ( d.y + 0.14 ) * 0.055 + kdDrift;
 		float n = cover( p ), edge = 0.78 - 0.56 * uCloud;
 		float thick = smoothstep( edge, edge + 0.24, n );
 		float lit = clamp( 0.62 + ( n - cover( p + kdSunDir.xz * 0.014 ) ) * 3.2, 0.0, 1.0 );
-		vec3 bright = kdSkyLow * 0.8 + kdSkyTop * 0.25 + kdSun * ( 0.1 + 0.5 * pow( toSun, 8.0 ) * kdDisc ) + kdFire * ( ( 0.1 + 0.6 * toSun * toSun ) * exp( - 3.0 * up ) );
+		vec3 bright = kdSkyLow * low + kdSkyTop * 0.25 + kdSun * ( 0.1 + 0.5 * pow( toSun, 8.0 ) * kdDisc ) + kdFire * ( ( 0.1 + 0.6 * toSun * toSun ) * exp( - 3.0 * up ) );
 		vec3 shade = ( kdSkyLow * 0.25 + kdSkyMid * 0.4 + kdSkyTop * 0.2 ) * ( 1.0 - 0.3 * thick );
 		c = mix( c, mix( shade, bright, lit ), thick * 0.92 * smoothstep( 0.0, 0.2, d.y ) );
 	}
