@@ -222,6 +222,7 @@
   grid-row: 2;
   line-height: 1.35;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
 .fold-head::after {
@@ -380,7 +381,7 @@
     bottom: 0;
     box-sizing: border-box;
     width: min(860px, calc(100vw - clamp(16px, 4.5vw, 84px) - 436px));
-    max-height: calc(100vh - 8px - var(--under));
+    max-height: calc(100vh - 66px - var(--under)); /* (the settings button is up there) */
     margin: 0;
     padding: 12px 18px 6px;
     overflow-y: auto;
