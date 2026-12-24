@@ -1,9 +1,9 @@
 // How much traffic there is, in a real room in Brave: the leader picks the most, everybody has the same cars on the road: drivers, a watcher, whoever
 // comes late or reloads. Then the run menu: the next mode is picked during the run, R and the button vote for it, and the run after it has another level.
-// Needs the page and the room server. BASE= OUT= node temp/tools/traffic.mjs. About a minute.
+// Needs the page and the room server. BASE= OUT= node temp/tools/trafficroom.mjs. About a minute.
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
-const local = process.env.LOCALAPPDATA, out = process.env.OUT ?? 'temp/tools/out/traffic', base = process.env.BASE ?? 'http://127.0.0.1:5173', m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m; mkdirSync(out, { recursive: true });
+const local = process.env.LOCALAPPDATA, out = process.env.OUT ?? 'temp/tools/out/trafficroom', base = process.env.BASE ?? 'http://127.0.0.1:5173', m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m; mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion,WebRtcHideLocalIpsWithMdns', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
 const errors = []; let bad = 0; const ok = (n, y, x = '') => { if (!y) bad++; console.log(`${y ? 'ok  ' : 'BAD '} ${n}: ${x}`); };
 const page = async (who) => { const p = await (await browser.newContext({ viewport: { width: 1024, height: 640 } })).newPage(); p.setDefaultTimeout(120000); p.on('pageerror', (e) => errors.push(`${who}: ${e.message}`)); p.on('console', (e) => { if (e.type() === 'error' || /THREE/.test(e.text())) errors.push(`${who}: ${e.text().slice(0, 200)}`); }); return p; };
