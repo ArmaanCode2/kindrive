@@ -784,6 +784,7 @@ export class Game {
       this.slowAt = next;
       if (this.slow.show(next)) {
         const o = this.slow.own;
+        this.slow.friends[this.finisher].faded = false; // (whoever is through the gate is a ghost: not on this picture)
         this.pos.set(o.px, o.py, o.pz - this.originZ); this.rot.set(o.qx, o.qy, o.qz, o.qw); this.vel.set(o.vx, o.vy, o.vz);
         this.focusSpeed = o.speed; this.focusSteer = o.steer; this.focusWorldZ = o.pz;
       }

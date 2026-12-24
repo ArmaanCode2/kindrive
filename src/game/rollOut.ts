@@ -3,6 +3,7 @@
 // and behind. It is a ghost meanwhile (Simulation.coast), and drives through whoever is in the way. No allocation per frame.
 import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from '../traffic/conveyor';
 import { ROAD } from '../world/road';
+import { SHOWN_SECONDS } from './finishShow';
 import type { SimInput, Simulation } from './simulation';
 
 /** How hard it steers for each rad it points past the lane, and how quickly the wheel follows, 1/s. */
@@ -13,6 +14,7 @@ const SEES = 70, ROOM = 26, HURRY = 7, WAIT = 9;
 export class RollOut {
   private lane = LANES[OUR_LANE_INDEXES[0]];
   private steer = 0;
+  private since = 0;
   private readonly to = { x: 0, y: 0, z: 0 };
   private readonly cars: TrafficCar[] = [];
 
@@ -22,6 +24,7 @@ export class RollOut {
     this.lane = LANES[OUR_LANE_INDEXES[0]];
     for (const i of OUR_LANE_INDEXES) if (Math.abs(LANES[i].offset - off) < Math.abs(this.lane.offset - off)) this.lane = LANES[i];
     this.steer = sim.snapshot.steer;
+    this.since = 0;
   }
 
   drive(sim: Simulation, dt: number, out: SimInput): void {
@@ -32,7 +35,9 @@ export class RollOut {
     let off = Math.atan2(this.to.x - c.x, this.to.z - at) - Math.atan2(2 * (c.qx * c.qz + c.qw * c.qy), 1 - 2 * (c.qx * c.qx + c.qy * c.qy));
     if (off > Math.PI) off -= 2 * Math.PI; else if (off < -Math.PI) off += 2 * Math.PI;
     this.steer += (Math.max(-1, Math.min(1, off * GAIN)) - this.steer) * Math.min(1, dt * TURN);
-    const faster = this.lane.velocity + this.toGap(sim, at) - s.speed;
+    this.since += dt;
+    // (What it does first is what the picture shows: there it only rolls, no brake lights.)
+    const faster = this.since < SHOWN_SECONDS + 0.1 ? 0 : this.lane.velocity + this.toGap(sim, at) - s.speed;
     out.steer = this.steer;
     out.analog = true; // (as it is: not smoothed as keys are)
     out.stick = false;
