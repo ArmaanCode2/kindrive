@@ -201,6 +201,22 @@ body {
   border-radius: 8px;
 }
 
+/* A solo run waits for the first key. */
+.hud-start {
+  position: fixed;
+  left: 50%;
+  top: 14%;
+  transform: translateX(-50%);
+  padding: 14px 26px 13px;
+  font-size: 34px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  background: var(--sign);
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 5px var(--sign), inset 0 0 0 8px var(--text);
+}
+
 .perf {
   margin: 0;
   padding: 8px 10px;
@@ -230,6 +246,13 @@ body {
 .notice .btn {
   display: block;
   margin-top: 10px;
+}
+
+/* Beside the menu, not over its corner. */
+@media (min-width: 820px) {
+  .notice {
+    left: calc(50% + 120px);
+  }
 }
 
 #overlay {
@@ -313,6 +336,13 @@ body {
 
 .sign-title.big + .sign-line {
   margin-top: 8px;
+}
+
+/* A low window: the whole menu still fits. */
+@media (max-height: 680px) {
+  .sign-title.big {
+    font-size: 34px;
+  }
 }
 
 .field {
@@ -419,6 +449,16 @@ body {
   margin: 0 -20px -18px;
   padding: 10px 20px 18px;
   background: var(--asphalt);
+}
+
+.field-error {
+  margin: 6px 0 0;
+  font-size: 14px;
+  color: #ff9a8a;
+}
+
+.field-error:empty {
+  display: none;
 }
 
 .menu-status,
@@ -886,14 +926,10 @@ body {
   cursor: pointer;
 }
 
-.mode-picker select:disabled {
-  opacity: 1;
-  color: var(--muted);
-  cursor: default;
-}
 
 .mode-row {
   display: flex;
+  align-items: end;
   gap: 10px;
 }
 
@@ -928,7 +964,7 @@ body {
 }
 
 .results-wins {
-  margin: 10px 0 0;
+  margin: 10px 0 12px;
   font-size: 15px;
   color: var(--amber);
 }
@@ -1240,9 +1276,14 @@ body {
   cursor: pointer;
 }
 
-.sky-picker select:disabled {
+/* What the leader picks: words to read, not fields that do not work. */
+:is(.mode-picker, .sky-picker) select:disabled {
+  appearance: none;
+  padding-left: 0;
   opacity: 1;
-  color: var(--muted);
+  color: var(--text);
+  background: none;
+  border-color: transparent;
   cursor: default;
 }
 
@@ -1307,13 +1348,20 @@ body {
   color: #ff9a8a;
 }
 
-.lobby-blocked {
-  margin: 0 0 12px;
-  padding: 7px 10px;
-  border-radius: 6px;
-  background: var(--note-bg);
-  color: var(--note);
-  font-size: 13px;
+/* Who or what the start waits for: over the buttons, always in view. */
+.lobby-wait {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--amber);
+}
+
+.results .lobby-wait {
+  margin: 0 0 10px;
+}
+
+.role-next {
+  margin: 0;
+  color: var(--text);
 }
 
 .run-menu .lobby-actions {

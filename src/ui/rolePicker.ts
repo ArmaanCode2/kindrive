@@ -49,9 +49,12 @@ function buildRolePicker(container: HTMLElement, c: RoleChoices, actions: RolePi
   if (c.canDrive) {
     parts.push(choice('Drive my own car', c.role === 'driver', () => actions.chooseRole('driver'), 'role-drive'));
   } else if (c.canDriveNext) {
-    const b = choice(c.drivesNext ? 'Driving next run' : 'Drive next run', c.drivesNext, () => actions.chooseRole('driver'), 'role-drive-next');
-    b.title = 'Take your own car when the next run starts';
-    parts.push(b);
+    if (c.drivesNext) parts.push(el('p', 'role-next', 'You drive in the next run.'));
+    else {
+      const b = choice('Drive next run', false, () => actions.chooseRole('driver'), 'role-drive-next');
+      b.title = 'Take your own car when the next run starts';
+      parts.push(b);
+    }
   }
   if (c.canRide) {
     if (c.cars.length === 0) {
@@ -76,7 +79,8 @@ function buildRolePicker(container: HTMLElement, c: RoleChoices, actions: RolePi
       row.append(title, seats);
       parts.push(row);
     }
-    parts.push(choice('Spectate', c.role === 'spectator', () => actions.chooseRole('spectator'), 'role-spectate'));
+    // (During a run whoever has no seat watches anyway, and closes the menu for it.)
+    if (!running || c.role === 'passenger') parts.push(choice('Spectate', c.role === 'spectator', () => actions.chooseRole('spectator'), 'role-spectate'));
   }
   container.replaceChildren(...parts);
 }

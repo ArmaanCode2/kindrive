@@ -13,7 +13,8 @@ import { slotCss } from '../render/playerColors';
 import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { allGuided } from '../game/copilot';
-import { isRunScreen, playerTag, readyText, roleText, type LobbyView } from './lobbyState';
+import { modeOf } from '../game/race';
+import { isRunScreen, playerTag, readyText, roleText, waitLine, type LobbyView } from './lobbyState';
 import { linkLight } from './linkLight';
 import { portrait } from './lookPicker';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
@@ -49,7 +50,7 @@ export class LobbyScreen {
   private readonly roleTitle: HTMLDivElement;
   private readonly roleEl: HTMLDivElement;
   private readonly deniedEl: HTMLParagraphElement;
-  private readonly blockedEl: HTMLParagraphElement;
+  private readonly waitEl: HTMLParagraphElement;
   private readonly readyBtn: HTMLButtonElement;
   private readonly noticeEl: HTMLParagraphElement;
   private readonly leaveBtn: HTMLButtonElement;
@@ -61,6 +62,7 @@ export class LobbyScreen {
   private removing = -1;
   private removingAt = 0;
   private last: LobbyView | null = null;
+  private seatsFirst = false;
   /** The link light of each slot: one element for good, moved into every rebuilt row and changed in place. */
   private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; text: HTMLSpanElement }[] = [];
 
@@ -94,9 +96,9 @@ export class LobbyScreen {
     this.deniedEl = el('p', 'role-denied');
     this.deniedEl.setAttribute('role', 'status');
     this.roleSection.append(this.roleTitle, this.roleEl, this.deniedEl);
-    // Everyone ready but nobody drives: the run can't start (said plainly instead of "3 of 3 ready").
-    this.blockedEl = el('p', 'lobby-blocked');
-    this.blockedEl.setAttribute('role', 'status');
+    // Who or what the start waits for: over the buttons, which are always in view.
+    this.waitEl = el('p', 'lobby-wait');
+    this.waitEl.setAttribute('role', 'status');
 
     this.readyBtn = button('Ready', 'btn primary', () => actions.toggleReady());
     this.readyBtn.dataset.act = 'ready';
@@ -111,11 +113,11 @@ export class LobbyScreen {
     this.menuBtn.dataset.act = 'menu';
     this.leaveBtn = button('Leave room', 'btn', () => actions.leave());
     this.leaveBtn.dataset.act = 'leave';
-    actionsRow.append(this.readyBtn, this.retryBtn, this.reloadBtn, this.menuBtn, this.leaveBtn);
+    actionsRow.append(this.waitEl, this.readyBtn, this.retryBtn, this.reloadBtn, this.menuBtn, this.leaveBtn);
 
     this.panel.append(
       signHead(this.titleEl, this.detailEl), this.bannerEl, this.shareRow, this.trustEl, this.countEl, this.rosterEl,
-      race.root, bumps.root, cars, sky.root, this.roleSection, this.blockedEl, this.noticeEl, actionsRow,
+      race.root, bumps.root, cars, sky.root, this.roleSection, this.noticeEl, actionsRow,
     );
     root.append(this.panel);
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -173,8 +175,12 @@ export class LobbyScreen {
     this.countEl.hidden = !inRoom;
     const ready = v.ready && !v.ready.blocked ? ` · ${readyText(v.ready)}` : '';
     this.countEl.textContent = `Room ${v.code} · ${v.players.length}/${MAX_PLAYERS} players${ready}`;
-    this.blockedEl.hidden = !(inRoom && v.ready?.blocked);
-    this.blockedEl.textContent = inRoom && v.ready?.blocked ? readyText(v.ready) : '';
+    const here = v.players.reduce((n, p) => n + (p.connected ? 1 : 0), 0), alone = inRoom && here < 2, wait = inRoom ? waitLine(v.ready, v.me, here) : '';
+    this.waitEl.hidden = wait === '';
+    if (this.waitEl.textContent !== wait) this.waitEl.textContent = wait;
+    // In Co-pilot the seats are what one needs first.
+    const seatsFirst = race !== undefined && modeOf(race) === 'copilot';
+    if (seatsFirst !== this.seatsFirst) { this.seatsFirst = seatsFirst; (seatsFirst ? this.race.root : this.sky.root).after(this.roleSection); }
     this.rosterEl.hidden = !inRoom;
     if (inRoom) this.renderRoster(v);
     else this.rosterEl.replaceChildren();
@@ -200,7 +206,10 @@ export class LobbyScreen {
 
     this.readyBtn.hidden = v.screen !== 'lobby';
     if (v.me) {
-      this.readyBtn.textContent = v.me.ready ? 'Cancel ready' : "I'm ready";
+      this.readyBtn.textContent = v.me.ready ? 'Cancel ready' : alone ? 'Start alone' : "I'm ready";
+      // The brightest button is what one does next: call the friends, then say one is ready.
+      this.readyBtn.classList.toggle('primary', !v.me.ready && !alone);
+      this.copyBtn.classList.toggle('primary', alone && !v.me.ready);
       this.readyBtn.setAttribute('aria-pressed', String(v.me.ready));
     }
     this.retryBtn.hidden = v.error?.action !== 'retry';
@@ -217,7 +226,8 @@ export class LobbyScreen {
         break;
       case 'lobby':
         this.titleEl.textContent = 'Lobby';
-        this.detailEl.textContent = `Send friends the link. The run starts ${START_DELAY_MS / 1000} seconds after everyone is ready.`;
+        this.detailEl.textContent = v.me?.leader === false ? "The leader picks the game. Press I'm ready when you are."
+          : `Send friends the link. The run starts ${START_DELAY_MS / 1000} seconds after everyone is ready.`;
         break;
       case 'error':
         this.titleEl.textContent = v.error?.title ?? 'Something went wrong';

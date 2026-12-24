@@ -11,7 +11,7 @@
 import { BUILD_ID, ROOM_LINK_PREFIX, type PlayerRole, type RoomSnapshot, type RunResult, type SeatRef } from '../net/protocol';
 import { getClientId, loadNickname, roomCodeFromPath, roomLink, saveNickname, wsUrl, type KeyValueStore } from '../ui/identity';
 import { LobbyScreen } from '../ui/lobbyScreen';
-import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, type LobbyState, type LobbyView } from '../ui/lobbyState';
+import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, readyText, waitLine, type LobbyState, type LobbyView } from '../ui/lobbyState';
 import type { SettingsStore } from './settings';
 import { driverPickers } from '../ui/carPicker';
 import { DEFAULT_LOOK, type LookId } from './characters';
@@ -314,13 +314,21 @@ export class App {
     else this.lobby.render(view, session.sky, session.race, session.bumping);
     this.runMenu.render(view);
     this.game.runHud.render(view);
-    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced, winsLine(state.room?.players ?? []), (id) => this.faces.looks.get(id) ?? DEFAULT_LOOK, session.race.party ? MODE_NAMES[modeOf(session.race)] : '');
+    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced, winsLine(state.room?.players ?? []), (id) => this.faces.looks.get(id) ?? DEFAULT_LOOK, session.race.party ? MODE_NAMES[modeOf(session.race)] : '', this.resultsWait(view));
     else if (this.results.mode === 'room') this.results.hide();
     // Out of the run, or joined one under way: open the run menu once with the choices (ride, watch,
     // drive next run); closing it leaves the player watching. After a crash it waits for the crash menu.
     const arrived = (view.screen === 'out' || view.screen === 'waiting') && view.screen !== this.lastScreen;
     if (arrived && !this.game.crashCameraActive) this.runMenu.open(view);
     this.lastScreen = view.screen;
+  }
+
+  /** On the results: how many are ready, and who is not. */
+  private resultsWait(view: LobbyView): string {
+    const p = view.ready, here = view.players.reduce((n, q) => n + (q.connected ? 1 : 0), 0);
+    if (!p || here < 2 || p.ready === 0) return '';
+    const line = waitLine(p, view.me, here);
+    return p.blocked ? line : `${readyText(p)}. ${line}`.trim();
   }
 
   /** Friends coming and going, and the end of a run, can be heard. */

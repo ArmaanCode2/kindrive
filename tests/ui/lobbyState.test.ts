@@ -2,7 +2,7 @@ import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
 import { describe, expect, it } from 'vitest';
 import {
   initialLobbyState, isRunScreen, lobbyReducer, lobbyView, opensAgain, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
-  roleText, runToStart, SEAT_NAMES, viewModeOf, type LobbyAction, type LobbyState,
+  findPlayer, roleText, runToStart, SEAT_NAMES, viewModeOf, waitLine, type LobbyAction, type LobbyState,
 } from '../../src/ui/lobbyState';
 import { BUILD_ID, MAX_PLAYERS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
 
@@ -197,6 +197,20 @@ describe('restart progress', () => {
 });
 
 describe('ready progress', () => {
+  it('says in one line what the lobby waits for, to each player their own', () => {
+    const line = (players: PlayerInfo[], you: number) => { const r = room({ players }); return waitLine(readyProgress(r), findPlayer(r, you), players.filter((p) => p.connected).length); };
+    const ann = player(0, { nickname: 'Ann' }), bea = player(1, { nickname: 'Bea' }), on = { ready: true };
+    expect(line([ann], 0)).toBe('Nobody else is here yet. Send the link.'); expect(line([{ ...ann, ...on }], 0)).toBe(''); expect(line([ann, { ...bea, connected: false }], 0)).toBe('Nobody else is here yet. Send the link.');
+    expect(line([ann, bea], 0)).toBe(''); expect(line([{ ...ann, ...on }, bea], 0)).toBe('Waiting for Bea.'); expect(line([{ ...ann, ...on }, bea], 1)).toBe('Everybody waits for you.'); expect(line([{ ...ann, ...on }, { ...bea, ...on }], 0)).toBe('');
+    const five = [{ ...ann, ...on }, ...[1, 2, 3, 4].map((id) => player(id))]; expect(line(five, 0)).toBe('Waiting for 4 players.'); expect(line(five.slice(0, 4), 0)).toBe('Waiting for P1, P2, P3.');
+    expect(line([{ ...ann, ...on, role: 'spectator' }, { ...bea, ...on, role: 'spectator' }], 0)).toMatch(/someone has to drive/);
+  });
+
+  it('whoever comes in the middle of a run drives in the next one, without a word', () => {
+    const late = running([player(0, { status: 'driving' }), player(1, { status: 'waiting' })]);
+    expect(roleChoices(late, 1, null)!.drivesNext).toBe(true); expect(roleChoices(late, 1, 'spectator')!.drivesNext).toBe(false);
+  });
+
   it('counts connected players who are not away', () => {
     const r = room({
       players: [

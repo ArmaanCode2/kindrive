@@ -43,7 +43,8 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
   const night = el('option', '', `${PARTY_NAME}: all modes`);
   night.value = PARTY_ENTRY;
   mode.append(night);
-  modeLabel.append(el('span', 'field-label', 'Mode'), mode);
+  const modeName = el('span', 'field-label', 'Mode');
+  modeLabel.append(modeName, mode);
   const lengthLabel = el('label', 'field'), length = el('select', 'input');
   length.dataset.act = 'race-length';
   lengthLabel.append(el('span', 'field-label', 'Finish after'), length);
@@ -64,14 +65,14 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
     cloth.append(o);
   }
   isolateKeys(cloth);
-  clothLabel.append(el('span', 'field-label', 'Fog on the windows'), cloth);
+  clothLabel.append(el('span', 'field-label', 'Window fog'), cloth);
   row.append(clothLabel);
   const tapsLabel = el('label', 'race-strict'), taps = el('input', 'race-box');
   taps.type = 'checkbox';
   taps.checked = true; // (on, until the leader switches it off)
   taps.dataset.act = 'taps';
   tapsLabel.append(taps, el('span', '', 'The guide can tap the driver on the shoulder'));
-  const teams = el('button', 'btn small', 'Make teams');
+  const teams = el('button', 'btn', 'Make teams');
   teams.type = 'button';
   teams.dataset.act = 'make-teams';
   teams.addEventListener('click', onTeams);
@@ -83,7 +84,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
   const card = el('ul', 'mode-card'), lines = [0, 1, 2].map(() => el('li', ''));
   card.append(...lines);
   const need = el('p', 'mode-need');
-  root.append(row, strictLabel, tapsLabel, card, need, teams, skip);
+  root.append(row, strictLabel, tapsLabel, need, teams, card, skip);
 
   let filled = '', carded = '';
   const blind = () => ({ cloth: (cloth.value || undefined) as RaceChoice['cloth'], taps: taps.checked ? undefined : false as const });
@@ -119,7 +120,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
       if (strict.checked !== race.strict) strict.checked = race.strict;
       if (m === 'copilot') { cloth.value = race.cloth ?? ''; taps.checked = race.taps !== false; }
       if (mode.disabled === editable) mode.disabled = length.disabled = strict.disabled = cloth.disabled = taps.disabled = !editable;
-      if (root.title !== title) root.title = title;
+      if (root.title !== title) { root.title = title; modeName.textContent = editable ? 'Mode' : 'Mode (leader picks)'; }
       const wants = MODE_NEEDS[m] ?? 0, text = m === 'copilot' ? (people < 2 ? 'Needs two players: one drives, one guides. Alone you simply drive to the finish.' : guided ? '' : drivers === 1 ? 'Nobody guides yet: take a seat with the driver, or make teams.' : 'Take a seat with a friend, or make teams. Whoever drives alone gets a team when the run starts.')
         : drivers < wants ? `Needs ${wants} drivers. With fewer, everybody simply drives.` : '';
       const sorted = m !== 'copilot' || people < 2;

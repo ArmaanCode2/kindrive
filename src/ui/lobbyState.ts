@@ -283,6 +283,19 @@ export function readyText(p: ReadyProgress): string {
   return `${p.ready} of ${p.total} ready`;
 }
 
+/**
+ * What the lobby waits for, seen by `you`, in one line above its buttons; empty: for nothing that needs a word. `here`: how many
+ * are connected.
+ */
+export function waitLine(p: ReadyProgress | null, me: PlayerInfo | null, here: number): string {
+  if (!p || !me) return '';
+  if (p.blocked) return readyText(p);
+  if (here < 2) return me.ready ? '' : 'Nobody else is here yet. Send the link.';
+  if (!me.ready) return counts(me) && p.total - p.ready === 1 ? 'Everybody waits for you.' : '';
+  if (p.waitingFor.length === 0) return '';
+  return p.waitingFor.length > 3 ? `Waiting for ${p.waitingFor.length} players.` : `Waiting for ${p.waitingFor.join(', ')}.`;
+}
+
 const RUN_STATUS: Record<PlayerInfo['status'], string> = {
   lobby: 'in lobby', driving: 'driving', paused: 'paused', out: 'out', waiting: 'next run',
   riding: 'riding', spectating: 'watching',
@@ -397,7 +410,8 @@ export function roleChoices(room: RoomSnapshot | null, you: number, standingRole
   }
   return {
     role: me.role, canDrive: !running, canRide: !driving, canLeaveCar: driving, canDriveNext: running && !driving,
-    drivesNext: standingRole === 'driver', cars,
+    // (Who came in the middle of a run and has chosen nothing gets a car in the next one.)
+    drivesNext: standingRole === 'driver' || (standingRole === null && running && me.status === 'waiting'), cars,
   };
 }
 

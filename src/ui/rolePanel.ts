@@ -35,7 +35,11 @@ export class RolePanel {
   private readonly backBtn: HTMLButtonElement;
   private readonly deniedEl: HTMLParagraphElement;
   private openNow = false;
-  private confirming = false;
+  /** What asks for a second press now. */
+  private confirming: 'car' | 'room' | null = null;
+  private readonly askEl: HTMLParagraphElement;
+  private readonly yesBtn: HTMLButtonElement;
+  private readonly roomBtn: HTMLButtonElement;
   private last: LobbyView | null = null;
 
   constructor(root: HTMLElement, private readonly actions: RolePanelActions) {
@@ -49,35 +53,35 @@ export class RolePanel {
     this.pickerEl = el('div', 'role-picker');
 
     this.leaveRow = el('div', 'run-menu-leave');
-    this.leaveBtn = button('Leave car', 'btn', () => this.askLeave());
+    this.leaveBtn = button('Leave car', 'btn', () => this.askLeave('car'));
     this.leaveBtn.dataset.act = 'leave-car';
     this.leaveRow.append(this.leaveBtn);
 
     this.confirmRow = el('div', 'run-menu-confirm');
-    const ask = el('p', 'run-menu-ask', "Leave your car? You'll be out until the next run, and can ride with someone or watch meanwhile.");
-    const yes = button('Leave car', 'btn danger', () => {
+    this.askEl = el('p', 'run-menu-ask');
+    this.yesBtn = button('', 'btn danger', () => {
+      if (this.confirming === 'room') return this.actions.leaveRoom();
       this.actions.leaveCar();
       this.close();
     });
-    yes.dataset.act = 'leave-car-confirm';
-    this.keepBtn = button('Keep driving', 'btn', () => {
-      this.confirming = false;
+    this.keepBtn = button('', 'btn', () => {
+      const from = this.confirming === 'room' ? this.roomBtn : this.leaveBtn;
+      this.confirming = null;
       this.refresh();
-      this.leaveBtn.focus();
+      from.focus();
     });
-    this.keepBtn.dataset.act = 'leave-car-cancel';
     const confirmButtons = el('div', 'lobby-actions');
-    confirmButtons.append(yes, this.keepBtn);
-    this.confirmRow.append(ask, confirmButtons);
+    confirmButtons.append(this.yesBtn, this.keepBtn);
+    this.confirmRow.append(this.askEl, confirmButtons);
 
     this.deniedEl = el('p', 'role-denied');
     this.deniedEl.setAttribute('role', 'status');
     const footer = el('div', 'lobby-actions');
     this.backBtn = button('Back to the road (Esc)', 'btn primary', () => this.close());
     this.backBtn.dataset.act = 'close-menu';
-    const leaveRoom = button('Leave room', 'btn', () => this.actions.leaveRoom());
-    leaveRoom.dataset.act = 'leave';
-    footer.append(this.backBtn, leaveRoom);
+    this.roomBtn = button('Leave room', 'btn', () => this.askLeave('room'));
+    this.roomBtn.dataset.act = 'leave';
+    footer.append(this.backBtn, this.roomBtn);
     this.panel.append(signHead(title, this.detailEl), this.pickerEl, this.leaveRow, this.confirmRow, this.deniedEl, footer);
     letRThrough(this.panel); // the vote to restart, which the hint beside this panel offers
     ignoreHeldKeys(this.panel); // it opens by itself after a crash, maybe with the handbrake (Space) still held
@@ -98,7 +102,7 @@ export class RolePanel {
   open(view: LobbyView | null): void {
     if (this.openNow || !view || !isRunScreen(view.screen)) return;
     this.openNow = true;
-    this.confirming = false;
+    this.confirming = null;
     this.render(view);
     this.backBtn.focus();
   }
@@ -107,7 +111,7 @@ export class RolePanel {
   close(byPlayer = true): void {
     if (!this.openNow) return;
     this.openNow = false;
-    this.confirming = false;
+    this.confirming = null;
     this.setCrashed(null);
     blurInside(this.panel);
     this.panel.hidden = true;
@@ -139,8 +143,8 @@ export class RolePanel {
     this.refresh();
   }
 
-  private askLeave(): void {
-    this.confirming = true;
+  private askLeave(what: 'car' | 'room'): void {
+    this.confirming = what;
     this.refresh();
     this.keepBtn.focus(); // never the destructive button: Enter or Space must not leave the car by accident
   }
@@ -163,8 +167,16 @@ export class RolePanel {
     this.pickerEl.hidden = c.canLeaveCar;
     if (c.canLeaveCar) this.pickerEl.replaceChildren();
     else renderRolePicker(this.pickerEl, c, this.actions, true);
-    this.leaveRow.hidden = !c.canLeaveCar || this.confirming;
-    this.confirmRow.hidden = !c.canLeaveCar || !this.confirming;
+    if (this.confirming === 'car' && !c.canLeaveCar) this.confirming = null; // (it has none any more)
+    const room = this.confirming === 'room';
+    this.leaveRow.hidden = !c.canLeaveCar || this.confirming !== null;
+    this.confirmRow.hidden = this.confirming === null;
+    this.roomBtn.hidden = room;
+    this.askEl.textContent = room ? 'Leave the room? You need the link to come back.' : "Leave your car? You'll be out until the next run, and can ride with someone or watch meanwhile.";
+    this.yesBtn.textContent = room ? 'Leave room' : 'Leave car';
+    this.yesBtn.dataset.act = room ? 'leave-room-confirm' : 'leave-car-confirm';
+    this.keepBtn.textContent = room ? 'Stay' : 'Keep driving';
+    this.keepBtn.dataset.act = room ? 'leave-room-cancel' : 'leave-car-cancel';
     this.deniedEl.hidden = !v.denied;
     this.deniedEl.textContent = v.denied ?? '';
   }

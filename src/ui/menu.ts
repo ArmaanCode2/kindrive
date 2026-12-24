@@ -21,6 +21,10 @@ export class StartMenu {
   private readonly joinRow: HTMLDivElement;
   private readonly codeInput: HTMLInputElement;
   private readonly statusEl: HTMLParagraphElement;
+  /** What is wrong with the name, right under it. */
+  private readonly nameEl: HTMLParagraphElement;
+  private readonly codeLabel: HTMLLabelElement;
+  private readonly joinBtn: HTMLButtonElement;
   private readonly buttons: HTMLButtonElement[] = [];
   private readonly taglineEl: HTMLParagraphElement;
   /** Weather and time of day: for solo runs; in a room the leader picks them. */
@@ -40,7 +44,12 @@ export class StartMenu {
     this.nicknameInput.spellcheck = false;
     this.nicknameInput.placeholder = 'What friends call you';
     this.nicknameInput.value = nickname;
-    nickLabel.append(el('span', 'field-label', 'Nickname'), this.nicknameInput);
+    this.nameEl = el('p', 'field-error');
+    this.nameEl.id = 'name-error';
+    this.nameEl.setAttribute('role', 'status');
+    this.nicknameInput.setAttribute('aria-describedby', this.nameEl.id);
+    this.nicknameInput.addEventListener('input', () => { this.nameEl.textContent = ''; });
+    nickLabel.append(el('span', 'field-label', 'Nickname'), this.nicknameInput, this.nameEl);
 
     this.homeRow = el('div', 'menu-actions');
     const solo = this.button('Solo drive', 'btn primary', () => this.actions.solo());
@@ -50,11 +59,13 @@ export class StartMenu {
     const joinWithCode = this.button('Join with code', 'btn', () => this.showJoin());
     joinWithCode.dataset.act = 'join-code';
     this.bestEl = el('p', 'menu-best');
-    this.homeRow.append(solo, create, joinWithCode);
+    const rooms = el('div', 'menu-actions row');
+    rooms.append(create, joinWithCode);
+    this.homeRow.append(solo, rooms);
 
     this.joinRow = el('div', 'menu-join');
     this.joinRow.hidden = true;
-    const codeLabel = el('label', 'field');
+    this.codeLabel = el('label', 'field');
     this.codeInput = el('input', 'input code');
     this.codeInput.maxLength = ROOM_CODE_LENGTH + 2;
     this.codeInput.autocomplete = 'off';
@@ -63,14 +74,14 @@ export class StartMenu {
     this.codeInput.addEventListener('input', () => {
       this.codeInput.value = this.codeInput.value.toUpperCase();
     });
-    codeLabel.append(el('span', 'field-label', 'Room code'), this.codeInput);
+    this.codeLabel.append(el('span', 'field-label', 'Room code'), this.codeInput);
     const joinButtons = el('div', 'menu-actions row');
-    const join = this.button('Join', 'btn primary', () => this.submitJoin());
-    join.dataset.act = 'join';
+    this.joinBtn = this.button('Join', 'btn primary', () => this.submitJoin());
+    this.joinBtn.dataset.act = 'join';
     const back = this.button('Back', 'btn', () => this.showHome());
     back.dataset.act = 'back';
-    joinButtons.append(join, back);
-    this.joinRow.append(codeLabel, joinButtons);
+    joinButtons.append(this.joinBtn, back);
+    this.joinRow.append(this.codeLabel, joinButtons);
 
     this.statusEl = el('p', 'menu-status');
     this.statusEl.setAttribute('role', 'status');
@@ -86,7 +97,9 @@ export class StartMenu {
     for (const input of [this.nicknameInput, this.codeInput]) {
       isolateKeys(input);
       input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && !this.joinRow.hidden) this.submitJoin();
+        if (e.key !== 'Enter' || this.joinBtn.disabled) return; // (busy)
+        if (this.joinRow.hidden) this.submitCreate(); // (a name is for a room only)
+        else this.submitJoin();
       });
     }
   }
@@ -106,7 +119,7 @@ export class StartMenu {
 
   /** The best drive as it is now, in the units chosen now. */
   showBest(): void {
-    const best = this.homeRow.hidden ? '' : this.actions.best();
+    const best = this.homeRow.hidden ? '' : this.actions.best() || 'Drive with W A S D or a gamepad. Esc: menu.';
     this.bestEl.textContent = best;
     this.bestEl.hidden = !best;
   }
@@ -117,24 +130,25 @@ export class StartMenu {
     this.showBest();
     this.joinRow.hidden = true;
     this.sky.hidden = false;
-    this.taglineEl.textContent = 'An endless highway. Bring friends, each in their own car.';
+    this.taglineEl.textContent = 'An endless highway, alone or with friends.';
     this.setBusy(false);
     this.setStatus(null);
   }
 
-  /** The join panel, optionally with the code filled in (from a /r/CODE link). */
+  /** The join panel. With the code of a link (/r/CODE) there is only the name left to say. */
   showJoin(code = ''): void {
     this.panel.hidden = false;
     this.homeRow.hidden = true;
     this.bestEl.hidden = true;
     this.joinRow.hidden = false;
     this.sky.hidden = true;
-    this.taglineEl.textContent = code ? `Your friends are waiting in room ${code}.` : 'Drive with your friends: ask them for the code of their room.';
+    this.taglineEl.textContent = code ? `Join your friends in room ${code}.` : 'Drive with your friends: ask them for the code of their room.';
     this.setBusy(false);
+    this.codeLabel.hidden = code !== '';
     if (code) this.codeInput.value = code;
     this.setStatus(null);
     if (!this.nicknameInput.value) this.nicknameInput.focus();
-    else if (!code) this.codeInput.focus();
+    else (code ? this.joinBtn : this.codeInput).focus();
   }
 
   hide(): void {
@@ -159,7 +173,7 @@ export class StartMenu {
   private readNickname(): string | null {
     const nickname = cleanNickname(this.nicknameInput.value);
     if (!nickname) {
-      this.setStatus('Pick a nickname first, so friends know which car is yours.', true);
+      this.nameEl.textContent = 'Pick a nickname first, so friends know which car is yours.';
       this.nicknameInput.focus();
       return null;
     }

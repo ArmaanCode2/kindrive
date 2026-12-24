@@ -36,6 +36,7 @@ export class Hud {
   private readonly hintEl: HTMLDivElement;
   private lastUpdate = 0;
   private units: SpeedUnits = 'kmh';
+  private readonly startEl: HTMLDivElement;
   private hintText = '';
   private hintStays = false;
   private hintsShown = true;
@@ -49,6 +50,7 @@ export class Hud {
         <div class="hud-engine"><b>1</b><i><i></i></i></div>
       </div>
       <div class="hud-hint"></div>
+      <div class="hud-start" hidden>Press W to drive</div>
       <div class="hud-toast" hidden><b></b><span></span></div>`;
     root.hidden = true; // until somebody drives (setShown)
     this.panelEl = root.querySelector<HTMLDivElement>('.hud-panel')!;
@@ -58,6 +60,7 @@ export class Hud {
     this.pointsEl = root.querySelector<HTMLDivElement>('.hud-points')!;
     this.toastEl = root.querySelector<HTMLDivElement>('.hud-toast')!;
     this.hintEl = root.querySelector<HTMLDivElement>('.hud-hint')!;
+    this.startEl = root.querySelector<HTMLDivElement>('.hud-start')!;
     this.engineEl = root.querySelector<HTMLDivElement>('.hud-engine')!;
     this.gearEl = root.querySelector<HTMLElement>('.hud-engine b')!;
     this.revsEl = root.querySelector<HTMLElement>('.hud-engine i i')!;
@@ -146,7 +149,13 @@ export class Hud {
     this.lastUpdate = 0;
   }
 
-  /** `stays`: it says what to do now (press W, you crashed), not which keys there are. */
+  /** A solo run stands still until the player drives off: a sign over the road says how. */
+  wait(on: boolean): void {
+    const hide = !on || !this.hintsShown;
+    if (this.startEl.hidden !== hide) this.startEl.hidden = hide;
+  }
+
+  /** `stays`: it says what to do now (you crashed), not which keys there are. */
   hint(text: string, stays: boolean): void {
     this.hintText = text;
     this.hintStays = stays;

@@ -125,21 +125,20 @@ import { vaultAt } from '../world/worksGeometry';
 
 /** How far beside the middle of the road a camera may stand in a tunnel, m: 0.75 from the wall. */
 const TUBE_ROOM = ROAD.outerEdge - 0.55;
-const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · F3 stats · F4 quality';
+const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · Esc menu';
 /** The same hint for an automatic and for a manual gearbox. */
 const withGears = (hint: string): readonly [string, string] => [hint, hint.replace('Space handbrake', 'Q/E gears · Space handbrake')];
 const HINTS = withGears(HINT);
-const WAIT_HINTS = withGears(`Press W (or the right trigger) to start · ${HINT}`);
 const PAUSE_HINT = 'Paused · Esc to resume';
 /** How far off a friend's engine and another car are heard, m. */
 const FRIEND_HEARD = 130, TRAFFIC_HEARD = 34;
-const MULTI_HINTS = withGears('W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu');
-const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
+const MULTI_HINTS = withGears('W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · hold right mouse to look'); // (R and Esc stand under the list of players)
+const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards';
 /** Co-pilot: the driver behind fogged windows, the guide (taps switched on), and who may only see from their seat. */
-const BLIND_HINTS = withGears('W/S drive · A/D steer · Space handbrake · P wipe the glass · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu');
-const GUIDE_HINT = 'Arrow keys tap their shoulder · C camera · hold right mouse to look · H horn · R vote to restart · Esc run menu';
-const SEAT_HINT = 'Hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
-const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look · R vote to restart · Esc run menu';
+const BLIND_HINTS = withGears('W/S drive · A/D steer · Space handbrake · P wipe the glass · H horn · G hazards · hold right mouse to look');
+const GUIDE_HINT = 'Arrow keys tap their shoulder · C camera · hold right mouse to look · H horn';
+const SEAT_HINT = 'Hold right mouse to look · H horn · G hazards';
+const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look';
 const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
 /** In a mode that gives the car back. */
@@ -1701,6 +1700,7 @@ export class Game {
     this.hud.setShown(!this.rig.showing && this.modeName !== 'menu'); // (the graphics check drives behind the menu)
     this.hud.update(now, this.focusSpeed, distanceKm, viewing ? 0 : this.passes.points);
     this.hud.setAside(this.ragdollCamOn || cockpitView);
+    this.hud.wait(this.pause.waiting && this.modeName === 'solo' && !paused && !benchmarking);
     this.hud.engine(viewing ? 0 : sim.snapshot.gear, sim.snapshot.rpm / sim.snapshot.redline);
     this.hud.draft(sim.car.draft > 0.35);
     this.showRace(session, viewing, now);
@@ -2181,7 +2181,7 @@ export class Game {
     if (this.crash.flow.cameraOnRagdoll) return this.modeName === 'solo' ? SOLO_CRASH_HINT : this.dctx.comesBack ? BACK_HINT : MULTI_CRASH_HINT;
     if (this.pause.paused(this.modeName)) return PAUSE_HINT;
     const gears = this.sim.car.drivetrain.manual ? 1 : 0;
-    if (this.modeName !== 'multi' || !session) return (this.pause.waiting ? WAIT_HINTS : HINTS)[gears];
+    if (this.modeName !== 'multi' || !session) return HINTS[gears];
     const mode = session.viewMode;
     if (session.blindfold) return BLIND_HINTS[gears];
     if (session.guiding && session.state.room?.run?.race.taps !== false) return GUIDE_HINT;
@@ -2771,7 +2771,7 @@ export class Game {
     else if (mode === 'spectate') {
       const watching = car < 0 ? 'waiting for a driver' : hold ? `watching ${name} (out of the run)` : `watching ${name}`;
       const status = findPlayer(room, session.you)?.status;
-      const prefix = status === 'out' ? 'Out until the next run · ' : status === 'waiting' ? 'Next run soon · ' : '';
+      const prefix = status === 'out' ? 'Out until the next run · ' : status === 'waiting' ? 'You drive in the next run · ' : '';
       text = prefix ? prefix + watching : watching.charAt(0).toUpperCase() + watching.slice(1);
     }
     this.runHud.setViewer(text);
