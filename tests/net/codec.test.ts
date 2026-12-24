@@ -86,6 +86,35 @@ describe('car state codec', () => {
     expect(maxRot).toBeLessThan(0.005);
   });
 
+  it('with its last six bytes it is so exact that whoever sits in the car sees no step: under a tenth of a millimetre, 0.02 degrees and a hundredth of a millisecond', () => {
+    const v = view(), out = newCarStateRecord(), rng = new Rng(8), r = sampleRecord();
+    let place = 0, turn = 0, time = 0;
+    for (let i = 0; i < 20000; i++) {
+      r.runMs = rng.range(-3000, 3e6);
+      r.px = rng.range(-20000, 20000); r.py = rng.range(-300, 300); r.pz = rng.range(-1e6, 1e6);
+      setQuat(r, rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1));
+      encodeCarState(r, v);
+      decodeCarState(v, out);
+      place = Math.max(place, Math.abs(out.px - r.px), Math.abs(out.py - r.py), Math.abs(out.pz - r.pz));
+      turn = Math.max(turn, angleBetween(out, r));
+      time = Math.max(time, Math.abs(out.runMs - r.runMs));
+    }
+    expect(place).toBeLessThan(0.0001);
+    expect(turn).toBeLessThan(0.0004);
+    expect(time).toBeLessThan(0.01);
+  });
+
+  it('without them it reads as before, to the whole centimetre: the room only looks at those', () => {
+    const v = view(), out = newCarStateRecord(), r = sampleRecord();
+    r.runMs = 123456.4;
+    encodeCarState(r, v);
+    v.setUint16(38, 0x4210, true);
+    for (let i = 40; i < 44; i++) v.setInt8(i, 0);
+    decodeCarState(v, out);
+    expect([out.px, out.py, out.pz, out.runMs]).toEqual([12.35, -3.22, 98765.43, 123456]);
+    expect(angleBetween(out, r)).toBeLessThan(0.005);
+  });
+
   it('keeps the rotation error under 0.005 rad for adversarial and random orientations', () => {
     const v = view();
     const r = newCarStateRecord();
@@ -224,7 +253,7 @@ describe('car state codec', () => {
     encodeCarState(sampleRecord(), v);
     const out = newCarStateRecord();
     expect(decodeCarState(v, out)).toBe(true);
-    expect(out.pz).toBeCloseTo(98765.43, 6);
+    expect(out.pz).toBeCloseTo(98765.4321, 4);
   });
 
   it('does not allocate per encode or decode', () => {

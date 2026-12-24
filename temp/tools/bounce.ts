@@ -25,7 +25,7 @@ it('probe', async () => {
     const d = drive({ seed: 42, kmh: 110, seconds: SECONDS, page: page(hz, LIKE_A_LAPTOP) }), w = { page: LIKE_A_LAPTOP, way: GOOD };
     row(`driver ${hz}: before`, d, { ...w, before: true });
     row(`driver ${hz}: now`, d, w);
-    if (hz === 60 || hz === 144) for (const exact of ['turn', 'height', 'all'] as const) row(`driver ${hz}: ${exact} exact`, d, { ...w, exact });
+    if (hz === 60 || hz === 144) row(`driver ${hz}: exact`, d, { ...w, exact: true });
   }
   say('| beside: friend / me Hz | before cm: rms, p99 step | now cm: rms, p99 step |');
   for (const [a, b] of [[60, 60], [59, 60], [60, 59], [59.94, 59.94], [144, 60], [60, 144], [75, 75], [30, 60]]) {

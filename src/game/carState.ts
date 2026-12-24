@@ -40,7 +40,7 @@ export function fillCarState(s: SimSnapshot, slot: number, out: CarStateRecord):
   out.playerId = slot;
   out.flags = carFlags(s);
   out.tick = s.tick & 0xffff;
-  out.runMs = Math.max(0, Math.round(poseRunMs(s)));
+  out.runMs = Math.max(0, poseRunMs(s));
   out.px = c.x;
   out.py = c.y;
   out.pz = c.z + s.originZ;

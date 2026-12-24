@@ -27,10 +27,11 @@ import { steerToward } from '../../tools/driver';
 export const STEP_MS = PHYSICS_DT * 1000;
 
 /** A page on a display: pictures a second, and how long after the display's call the page reads its clock (ms: always, on average more, and now and then a lot more). */
-export interface PageTiming { hz: number; callMs: number; callJitterMs: number; hitchChance: number }
+export interface PageTiming { hz: number; callMs: number; callJitterMs: number; hitchChance: number; /** Every so often it stands still for a while (`[every, for]`, ms): another program, a big piece of road. */ stalls?: readonly [number, number] }
 export const EVEN: PageTiming = { hz: 60, callMs: 2, callJitterMs: 0, hitchChance: 0 };
 export const LIKE_A_LAPTOP: PageTiming = { hz: 60, callMs: 2, callJitterMs: 1.2, hitchChance: 0.02 };
 
+const stands = (t: PageTiming, ms: number): boolean => t.stalls !== undefined && ms > t.stalls[0] && ms % t.stalls[0] < t.stalls[1];
 const late = (t: PageTiming, rng: Rng): number => t.callMs - t.callJitterMs * Math.log(1 - rng.next()) + (rng.next() < t.hitchChance ? rng.range(4, 10) : 0);
 
 /** `clockMs`: what the run clock said, by which places were timed before. */
@@ -66,7 +67,7 @@ export function drive(o: DriveOptions): Drive {
   for (let n = 0; ; n++) {
     const v = (n * 1000) / o.page.hz;
     if (v > o.seconds * 1000) break;
-    if (!pacer.shouldRender(v)) continue;
+    if (stands(o.page, v) || !pacer.shouldRender(v)) continue;
     const plan = stepper.advance(last < 0 ? 0 : (v - last) / 1000), call = v + late(o.page, rng);
     last = v;
     if (!o.steady && v > laneAt) { laneAt = v + rng.range(2500, 6000); lane = lane === 1 ? (rng.next() < 0.5 ? 0 : 2) : 1; }
@@ -111,14 +112,22 @@ export function truthAt(d: Drive, ms: number, out: RemotePose): void {
   out.steer = 0; out.flags = 0; out.stale = false;
 }
 
+/** What arrives. `before`: as the frame was, without what its last six bytes say, and with the run clock's time. */
+function read(s: Sent, rec: CarStateRecord, before: boolean): void {
+  const v = new DataView(before ? s.bytes.slice(0) : s.bytes);
+  if (before) { v.setUint16(38, 0x4210, true); v.setInt32(40, 0); }
+  decodeCarState(v, rec);
+  if (before) rec.runMs = Math.round(s.clockMs);
+}
+
 export interface Way { delayMs: number; jitterMs: number; loss: number; /** Through the room only: in order, nothing lost, late in one go. */ room?: boolean }
 
 export interface WatchOptions {
   page: PageTiming; way: Way; view: CameraMode; seed: number;
-  /** As it was: places with the run clock's time, playback by the page's own clock. */
+  /** As it was: places with the run clock's time, in whole centimetres, milliseconds and sixths of a degree, playback by the page's own clock. */
   before?: boolean;
-  /** For finding causes: numbers as exact as the driver's own. */
-  exact?: 'turn' | 'height' | 'all';
+  /** Numbers as exact as the driver's own. */
+  exact?: boolean;
 }
 
 export const newPose = (): RemotePose => ({ px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, steer: 0, flags: 0, stale: false });
@@ -194,16 +203,13 @@ export function watch(d: Drive, o: WatchOptions): Watched {
   for (let k = 0; ; k++) {
     const v = (k * 1000) / o.page.hz;
     if (v > end) break;
-    if (!pacer.shouldRender(v)) continue;
+    if (stands(o.page, v) || !pacer.shouldRender(v)) continue;
     const call = v + late(o.page, rng), dt = lastV < 0 ? 0 : (v - lastV) / 1000, step = o.before ? (lastCall < 0 ? 0 : call - lastCall) : dt * 1000;
     lastV = v; lastCall = call;
     while (next < packets.length && packets[next].at <= call) {
       const p = packets[next++], x = p.sent.exact;
-      decodeCarState(new DataView(p.sent.bytes), rec);
-      if (o.before) rec.runMs = Math.round(p.sent.clockMs);
-      if (o.exact === 'turn' || o.exact === 'all') { rec.qx = x.qx; rec.qy = x.qy; rec.qz = x.qz; rec.qw = x.qw; }
-      if (o.exact === 'height' || o.exact === 'all') { rec.py = x.py; rec.vy = x.vy; }
-      if (o.exact === 'all') { rec.px = x.px; rec.pz = x.pz; rec.vx = x.vx; rec.vz = x.vz; if (!o.before) rec.runMs = x.runMs; }
+      read(p.sent, rec, o.before === true);
+      if (o.exact) { const { tick } = rec; Object.assign(rec, x, { tick }); }
       if (!filter.accept(0, rec.tick, rec.runMs, rec.flags, p.at)) continue;
       tracker.push(rec);
       clock.observe(rec.runMs, p.at);
@@ -243,8 +249,7 @@ export function beside(d: Drive, me: Drive, way: Way, seed: number, before = fal
     if (p.at > end - 100) break;
     for (; next < packets.length && packets[next].at <= p.call; next++) {
       const { sent, at } = packets[next];
-      decodeCarState(new DataView(sent.bytes), rec);
-      if (before) rec.runMs = Math.round(sent.clockMs);
+      read(sent, rec, before);
       if (filter.accept(0, rec.tick, rec.runMs, rec.flags, at)) tracker.push(rec);
     }
     if (!tracker.sample(Math.max(0, p.ms + (before ? 0 : p.shift)), pose)) continue;
