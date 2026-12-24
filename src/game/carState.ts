@@ -26,8 +26,13 @@ export function carFlags(s: SimSnapshot): number {
   return f;
 }
 
+/** The run time of the car's newest physics state (carCurr), ms: of its step, not of the picture (stepTime.ts). */
+export function poseRunMs(s: SimSnapshot): number {
+  return s.runTime * 1000 + s.poseShiftMs;
+}
+
 /**
- * Fill `out` with the car's newest physics state (carCurr, at snapshot run time) in world coordinates.
+ * Fill `out` with the car's newest physics state (carCurr, at poseRunMs) in world coordinates.
  * The game and the headless bots both send through this, so bots test exactly what players send.
  */
 export function fillCarState(s: SimSnapshot, slot: number, out: CarStateRecord): void {
@@ -35,7 +40,7 @@ export function fillCarState(s: SimSnapshot, slot: number, out: CarStateRecord):
   out.playerId = slot;
   out.flags = carFlags(s);
   out.tick = s.tick & 0xffff;
-  out.runMs = Math.max(0, Math.round(s.runTime * 1000));
+  out.runMs = Math.max(0, Math.round(poseRunMs(s)));
   out.px = c.x;
   out.py = c.y;
   out.pz = c.z + s.originZ;

@@ -38,6 +38,7 @@ import { coverAt, fallAt } from '../world/works';
 import { Boost, BOOST } from './boost';
 import { SPIKES, Tyres, type Spikes } from './spikes';
 import { copyPose, createSnapshot, newBodyState, newPose, type CrashState, type SimSnapshot } from './snapshot';
+import { StepTime } from './stepTime';
 
 /** Rebase the floating origin whenever the car is this far from it. */
 export const REBASE_DISTANCE = 1000;
@@ -162,6 +163,8 @@ export class Simulation {
   private pausedSteps = 0;
   /** Run time right after the previous syncRunTime call (NaN: none since the run started). */
   private lastSyncRunTime = Number.NaN;
+  /** The run time of the car's step, for others (snapshot.poseShiftMs). */
+  private readonly stepTime = new StepTime();
   private readonly controls: DriveControls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   // Scratch objects for Rapier getters, so the 60 Hz step does not allocate.
   private readonly sp = { x: 0, y: 0, z: 0 };
@@ -231,6 +234,7 @@ export class Simulation {
   setClockFrozen(frozen: boolean): void {
     this.clockFrozen = frozen;
     this.snapshot.frozen = frozen;
+    if (frozen) { this.stepTime.reset(); this.snapshot.poseShiftMs = 0; }
   }
 
   /**
@@ -262,6 +266,7 @@ export class Simulation {
     this.lastSyncRunTime = this.runTime;
     // Car state is stamped from the snapshot: it must not keep the pre-sync time until the next step.
     this.snapshot.runTime = this.runTime;
+    this.snapshot.poseShiftMs = this.stepTime.shift(this.runTime * 1000, this.tick);
   }
 
   /**
@@ -611,6 +616,8 @@ export class Simulation {
     this.controls.steer = 0;
     this.runTime = 0;
     this.lastSyncRunTime = Number.NaN;
+    this.stepTime.reset();
+    this.snapshot.poseShiftMs = 0;
     this.trafficSeed = trafficSeed >>> 0;
     this.sky = sky;
     this.paused = false;

@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { FixedStepper } from '../../src/core/fixedStep';
 import { FramePacer } from '../../src/core/framePacer';
 import { Rng } from '../../src/core/prng';
-import { fillCarState, SendSchedule } from '../../src/game/carState';
+import { fillCarState, poseRunMs, SendSchedule } from '../../src/game/carState';
 import { BODY_ORIGIN_HEIGHT, MAX_STEPS_PER_FRAME, Simulation, type SimInput } from '../../src/game/simulation';
 import { ArrivalFilter } from '../../src/net/arrivals';
 import { decodeCarState, encodeCarState, newCarStateRecord } from '../../src/net/codec';
@@ -16,6 +16,7 @@ import type { CarStateRecord, RemotePose } from '../../src/net/contracts';
 import { createInterpolatedCarTracker, EXTRAPOLATE_LIMIT_MS } from '../../src/net/interpolatedCars';
 import { createPlaybackClock } from '../../src/net/playbackClock';
 import { CAR_STATE_BYTES, CAR_STATE_HZ } from '../../src/net/protocol';
+import { createRemoteCarTracker } from '../../src/net/remoteCars';
 import { PHYSICS_DT } from '../../src/physics/physics';
 import { BodyMotion } from '../../src/render/bodyMotion';
 import { CameraRig, type CameraMode } from '../../src/render/cameras';
@@ -32,7 +33,8 @@ export const LIKE_A_LAPTOP: PageTiming = { hz: 60, callMs: 2, callJitterMs: 1.2,
 
 const late = (t: PageTiming, rng: Rng): number => t.callMs - t.callJitterMs * Math.log(1 - rng.next()) + (rng.next() < t.hitchChance ? rng.range(4, 10) : 0);
 
-export interface Sent { at: number; bytes: ArrayBuffer; exact: CarStateRecord }
+/** `clockMs`: what the run clock said, by which places were timed before. */
+export interface Sent { at: number; bytes: ArrayBuffer; exact: CarStateRecord; clockMs: number }
 export interface Drive {
   sent: Sent[];
   /** Per physics step: place, orientation, velocity (world coordinates), 10 numbers. */
@@ -42,6 +44,8 @@ export interface Drive {
   stampMs: number;
   stampError: number;
   carId: CarId;
+  /** Every picture of the driver's own page: when it is shown, when the page gets to it, the run time it shows, and what makes that the time of the car's pose. */
+  pictures: { at: number; call: number; ms: number; shift: number }[];
 }
 
 export interface DriveOptions { seed: number; kmh: number; seconds: number; car?: CarId; page: PageTiming; from?: number; steady?: boolean }
@@ -56,7 +60,7 @@ export function drive(o: DriveOptions): Drive {
   sim.restartRun(5, 0, car);
   const z0 = o.from ?? 900, fast = o.kmh / 3.6, start = sim.road.pointAt(z0, ROAD.laneOffset(1, -1)), t = sim.road.tangent(z0), yaw = Math.atan2(t.x, t.z);
   sim.restoreCar({ px: start.x, py: start.y + BODY_ORIGIN_HEIGHT, pz: start.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2), vx: t.x * fast, vy: 0, vz: t.z * fast, wx: 0, wy: 0, wz: 0 });
-  const total = Math.ceil(o.seconds * 60) + 200, truth = new Float64Array(total * F), sent: Sent[] = [], first = sim.snapshot.tick;
+  const total = Math.ceil(o.seconds * 60) + 200, truth = new Float64Array(total * F), sent: Sent[] = [], pictures: Drive['pictures'] = [], first = sim.snapshot.tick;
   const rec = newCarStateRecord();
   let last = -1, lane = 1, laneAt = 3000, speed = fast, speedAt = 5000, step = 0;
   for (let n = 0; ; n++) {
@@ -79,19 +83,20 @@ export function drive(o: DriveOptions): Drive {
       truth[k + 7] = s.velocity.x; truth[k + 8] = s.velocity.y; truth[k + 9] = s.velocity.z;
     }
     sim.takeShift();
+    pictures.push({ at: v, call, ms: sim.snapshot.runTime * 1000 + (plan.alpha - 1) * STEP_MS, shift: sim.snapshot.poseShiftMs });
     sim.syncRunTime(call / 1000);
     if (step > 0 && schedule.due(call)) {
       fillCarState(sim.snapshot, 0, rec);
       const bytes = new ArrayBuffer(CAR_STATE_BYTES);
       encodeCarState(rec, new DataView(bytes));
-      sent.push({ at: call, bytes, exact: { ...rec, tick: step } });
+      sent.push({ at: call, bytes, exact: { ...rec, tick: step, runMs: poseRunMs(sim.snapshot) }, clockMs: sim.snapshot.runTime * 1000 });
     }
   }
   sim.dispose();
   let sum = 0, n = 0, most = 0;
   for (const s of sent) if (s.at > 2000) { sum += s.exact.runMs - s.exact.tick * STEP_MS; n++; }
   for (const s of sent) if (s.at > 2000) most = Math.max(most, Math.abs(s.exact.runMs - s.exact.tick * STEP_MS - sum / n));
-  return { sent, truth, steps: step, stampMs: sum / n, stampError: most, carId: car };
+  return { sent, truth, steps: step, stampMs: sum / n, stampError: most, carId: car, pictures };
 }
 
 /** Where the car really was, `ms` after step 0: between two steps, along its velocity. */
@@ -110,8 +115,10 @@ export interface Way { delayMs: number; jitterMs: number; loss: number; /** Thro
 
 export interface WatchOptions {
   page: PageTiming; way: Way; view: CameraMode; seed: number;
-  /** What would be if (for finding the cause): samples with the time of their step, numbers as exact as the driver's, pictures timed by the display. */
-  steps?: boolean; exact?: 'turn' | 'height' | 'all'; even?: boolean;
+  /** As it was: places with the run clock's time, playback by the page's own clock. */
+  before?: boolean;
+  /** For finding causes: numbers as exact as the driver's own. */
+  exact?: 'turn' | 'height' | 'all';
 }
 
 export const newPose = (): RemotePose => ({ px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, steer: 0, flags: 0, stale: false });
@@ -188,20 +195,20 @@ export function watch(d: Drive, o: WatchOptions): Watched {
     const v = (k * 1000) / o.page.hz;
     if (v > end) break;
     if (!pacer.shouldRender(v)) continue;
-    const call = o.even ? v + o.page.callMs : v + late(o.page, rng), dt = lastV < 0 ? 0 : (v - lastV) / 1000, callDt = lastCall < 0 ? 0 : call - lastCall;
+    const call = v + late(o.page, rng), dt = lastV < 0 ? 0 : (v - lastV) / 1000, step = o.before ? (lastCall < 0 ? 0 : call - lastCall) : dt * 1000;
     lastV = v; lastCall = call;
     while (next < packets.length && packets[next].at <= call) {
       const p = packets[next++], x = p.sent.exact;
       decodeCarState(new DataView(p.sent.bytes), rec);
-      if (o.steps) rec.runMs = x.tick * STEP_MS + d.stampMs;
+      if (o.before) rec.runMs = Math.round(p.sent.clockMs);
       if (o.exact === 'turn' || o.exact === 'all') { rec.qx = x.qx; rec.qy = x.qy; rec.qz = x.qz; rec.qw = x.qw; }
       if (o.exact === 'height' || o.exact === 'all') { rec.py = x.py; rec.vy = x.vy; }
-      if (o.exact === 'all') { rec.px = x.px; rec.pz = x.pz; rec.vx = x.vx; rec.vz = x.vz; }
+      if (o.exact === 'all') { rec.px = x.px; rec.pz = x.pz; rec.vx = x.vx; rec.vz = x.vz; if (!o.before) rec.runMs = x.runMs; }
       if (!filter.accept(0, rec.tick, rec.runMs, rec.flags, p.at)) continue;
       tracker.push(rec);
       clock.observe(rec.runMs, p.at);
     }
-    const t = clock.advance(call, callDt, tracker.lastRunMs + EXTRAPOLATE_LIMIT_MS);
+    const t = clock.advance(call, step, tracker.lastRunMs + EXTRAPOLATE_LIMIT_MS);
     if (!tracker.sample(Math.max(0, t), pose)) continue;
     if (t > tracker.lastRunMs && v > 5000) starved++;
     at[n] = v; playback[n] = t; dts[n] = dt;
@@ -221,6 +228,30 @@ export function watch(d: Drive, o: WatchOptions): Watched {
     clean.show(pose, z0s[i], dts[i], real, i * PICTURE);
   }
   return { pictures: n, hz: ((n - 1) * 1000) / (at[n - 1] - at[0]), shown, real, at, playback, delayMs: delays / n, starved };
+}
+
+/**
+ * Somebody drives beside them: how far ahead of its place the friend's car is on each picture, metres, without what stays
+ * the same for a second or changes slowly. (The own car is drawn where it is; so this is how the friend's shakes beside it.)
+ */
+export function beside(d: Drive, me: Drive, way: Way, seed: number, before = false): Float64Array {
+  const rng = new Rng(seed * 13 + 1), filter = new ArrivalFilter(), tracker = createRemoteCarTracker(), rec = newCarStateRecord(), pose = newPose(), real = newPose(), off: number[] = [];
+  const packets = d.sent.filter(() => rng.next() >= way.loss).map((sent) => ({ at: sent.at + way.delayMs + rng.range(0, 1) * way.jitterMs, sent })).sort((a, b) => a.at - b.at);
+  const end = d.sent[d.sent.length - 1].at, clock = me.pictures.filter((p) => p.at > 3000), offset = clock.reduce((s, p) => s + p.ms - p.at, 0) / clock.length;
+  let next = 0;
+  for (const p of me.pictures) {
+    if (p.at > end - 100) break;
+    for (; next < packets.length && packets[next].at <= p.call; next++) {
+      const { sent, at } = packets[next];
+      decodeCarState(new DataView(sent.bytes), rec);
+      if (before) rec.runMs = Math.round(sent.clockMs);
+      if (filter.accept(0, rec.tick, rec.runMs, rec.flags, at)) tracker.push(rec);
+    }
+    if (!tracker.sample(Math.max(0, p.ms + (before ? 0 : p.shift)), pose)) continue;
+    truthAt(d, p.at + offset - d.stampMs, real);
+    if (p.at > 4000) off.push(pose.pz - real.pz);
+  }
+  return Float64Array.from(off, (x, i) => { const w = Math.min(30, i, off.length - 1 - i); let s = 0; for (let j = i - w; j <= i + w; j++) s += off[j]; return x - s / (2 * w + 1); });
 }
 
 /** One number of every picture: what was shown minus what was real, from second `from` on. */
