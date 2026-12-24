@@ -5,12 +5,13 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { bodyMap } from '../../src/render/bodyMap';
 import { GHOST_OPACITY } from '../../src/render/ghostWreck';
 import { capitals, closeUp, fitted, NAME, NARROW, NO_NAME, PLATE, PlatePicture, ROWS, runsLeft } from '../../src/render/platePicture';
+import { dentPoint, onBar, onFolds, type Lie } from '../../src/render/plateFolds';
 import { FAR, FRAME, hanging, PLACES, plateGeometry, plateMaterial, Plates, type PlatePlace } from '../../src/render/plates';
 import { PlayerCarView } from '../../src/render/playerCarView';
 import { loadCar, playerCar, type Level } from '../../src/render/playerModels';
 import { buildKit } from '../../src/render/policeKit';
 import { mapOf, placesOf, SIDES, type Maps } from '../../src/render/policePaint';
-import { dented, patchSurface } from '../../src/render/worldShading';
+import { DENT, patchSurface } from '../../src/render/worldShading';
 import { CAR_IDS } from '../../src/vehicle/cars';
 import { ORIGIN } from '../../src/vehicle/shapes';
 import { allCars } from '../allCars';
@@ -76,8 +77,7 @@ describe('the plate itself', () => {
   };
   it('is paint like the car it is on, with every addition in its place', () => {
     const m = plateMaterial(null), { vertexShader: v, fragmentShader: s, uniforms } = compiled(m);
-    // First where it is on the car, then the dents of the car, then where that is in the world.
-    const order = ['attribute vec4 platePlace', 'vKdAcross = normalMatrix', 'transformed.yz += platePlace.xy', 'kdDent =', '#include <project_vertex>'].map((x) => v.indexOf(x));
+    const order = ['attribute vec4 plateState', 'vKdAcross = normalMatrix', 'transformed.z += plateState.z', '#include <project_vertex>'].map((x) => v.indexOf(x));
     expect(order.every((x) => x > 0)).toBe(true); expect([...order].sort((a, b) => a - b)).toEqual(order);
     const steps = ['varying float vKdPart', 'textureGrad( map', '#include <normal_fragment_begin>', 'cross( normal, kdSide )', 'vec3 kdLocal =', 'float kdBeam = kdHead', '#include <opaque_fragment>'].map((x) => s.indexOf(x));
     expect(steps.every((x) => x > 0)).toBe(true); expect([...steps].sort((a, b) => a - b)).toEqual(steps);
@@ -90,10 +90,42 @@ describe('the plate itself', () => {
   });
 });
 
+describe('a pushed-in front', () => {
+  it('folds here as it does in the shader', () => {
+    for (const text of ['smoothstep( 0.95, 2.15, abs( transformed.z ) )', 'sin( kdMetalAt.yxz * vec3( 7.3, 9.1, 11.7 ) + kdMetalAt.xyx * vec3( 3.1, 2.3, 4.9 ) + vec3( 0.4, 1.9, 3.3 ) )', 'smoothstep( 0.8, 1.25, abs( transformed.z ) ) * ( 1.0 - smoothstep( 1.45, 2.0, abs( transformed.z ) ) )',
+      '0.07 * kdWave.z * kdIn, kdFold * ( 0.075 + 0.05 * kdWave.y ) + 0.05 * kdIn * kdWave.x, - sign( transformed.z ) * kdIn * ( 0.4 + 0.15 * kdWave.x + 0.09 * kdWave.y )']) expect(DENT).toContain(text); // (changed there? then plateFolds.ts, dentPoint, too)
+    const p = { x: 0.2, y: 0.5, z: 0.7 }; dentPoint(p, 1); expect(p).toEqual({ x: 0.2, y: 0.5, z: 0.7 }); // (nothing moves behind the front axle)
+    const q = { x: 0.2, y: 0.5, z: 2.3 }; dentPoint(q, 1); expect(q.z).toBeLessThan(2.2); expect(q.z).toBeGreaterThan(1.6);
+  });
+  it('carries its plate: nothing of the bodywork comes through it, and it is not far off either', () => {
+    for (const id of CAR_IDS) for (const level of [0, 1, 2] as const) for (const [front, hang, low] of [[0.3, 0, 0], [1, 0.27, 0], [1, -0.4, 0], [1, 0.38, ORIGIN]] as const) {
+      const o = PLACES[id].front, k = o.wide / PLATE.wide, wide = (PLATE.wide / 2 + FRAME.wide) * k, high = (PLATE.high / 2 + FRAME.wide) * k, screw = PLATE.screw * k, { body, glass } = playerCar(id, level);
+      const lie: Lie = onFolds(body, { x: 0, y: o.y, z: o.z[level] }, wide, high, front, low, hang, screw), at = `${id}, level ${level}, ${front} ${hang}`;
+      expect(Math.abs(lie.turn), at).toBeLessThan(0.42); expect(Math.abs(lie.lean), at).toBeLessThan(0.42); expect(lie.z, at).toBeLessThan(o.z[level] + 0.02); expect(lie.z, at).toBeGreaterThan(o.z[level] - 0.65);
+      // The same bodywork, folded point by point, seen from ahead.
+      const folded = body.clone(), p = folded.getAttribute('position').clone(), q = { x: 0, y: 0, z: 0 };
+      for (let i = 0; i < p.count; i++) if (p.getZ(i) > 0.8) { q.x = p.getX(i); q.y = p.getY(i); q.z = p.getZ(i); dentPoint(q, front, low); p.setXYZ(i, q.x, q.y, q.z); }
+      folded.setAttribute('position', p);
+      const m = bodyMap(folded, glass, 'front', 0.01), c = Math.cos(hang), h = Math.sin(hang), s = Math.sign(hang) * screw, gaps: number[] = [];
+      for (let j = 0; j < m.nv; j++) for (let i = 0; i < m.nu; i++) {
+        const x = m.u0 + i * m.step - lie.x, y = m.v0 + j * m.step - lie.y, z = m.out[j * m.nu + i], u = c * (x - s) + h * y + s, v = c * y - h * (x - s);
+        if (Math.abs(u) < wide && Math.abs(v) < high && z === z && z > 1) gaps.push(lie.z - Math.tan(lie.turn) * x - Math.tan(lie.lean) * y - z);
+      }
+      gaps.sort((a, b) => a - b); expect(gaps[0], at).toBeGreaterThan(-0.012); expect(gaps[Math.floor(gaps.length / 4)], at).toBeLessThan(hang === 0 ? 0.08 : 0.25); // (one that hangs is free of it below)
+    }
+  });
+  it('and so does a push bar', () => {
+    const lie = onBar({ x: 0, y: 0.47, z: 2.2 }, 1, 0.3); expect(lie.z).toBeLessThan(2.1); expect(Math.abs(lie.turn)).toBeLessThan(0.42);
+  });
+});
+
 describe('Plates', () => {
   const wheels = [0, 1, 2, 3].map((i) => ({ x: i % 2 ? -0.78 : 0.78, y: -0.2, z: i < 2 ? 1.36 : -1.36, spin: 0, steer: 0, slide: 0 })), turned = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, 0.5), pos = new THREE.Vector3(2, 1, 30);
   const view = (slot: number): PlayerCarView => { const v = new PlayerCarView(new THREE.MeshLambertMaterial(), false, 0xffffff, new THREE.MeshLambertMaterial()); v.setCar(CAR_IDS[slot % CAR_IDS.length]); v.update(pos, turned, wheels, new THREE.Vector3(), 1 / 60); return v; };
   const scene = new THREE.Scene(), plates = new Plates(scene), m = new THREE.Matrix4(), read = (name: string, i: number): number[] => { const a = plates.mesh.geometry.getAttribute(name); return [a.getX(i), a.getY(i), a.getZ(i), a.getW(i)]; };
+  /** Where a point of plate `i` is on the car (above the road), whose body is drawn at `at`, `rot`. */
+  const onCar = (i: number, x = 0, y = 0, z = 0, at: THREE.Vector3 = pos, rot: THREE.Quaternion = turned): THREE.Vector3 => { plates.mesh.getMatrixAt(i, m); const p = new THREE.Vector3(x, y, z).applyMatrix4(m).sub(at).applyQuaternion(rot.clone().invert()); p.y += ORIGIN; return p; };
+  const draw = (slot: number, v: PlayerCarView, brake = 0, since = 9): void => { plates.begin(); plates.car(slot, v, brake, since); plates.end(); };
 
   it('of eight cars are one draw, and none without a car', () => {
     plates.begin(); plates.end(); expect(plates.mesh.visible).toBe(false);
@@ -101,30 +133,34 @@ describe('Plates', () => {
     expect(scene.children).toEqual([plates.mesh]); expect(plates.mesh.visible).toBe(true); expect(plates.mesh.count).toBe(16);
     plates.begin(); for (let slot = 0; slot < 12; slot++) plates.car(slot, view(slot), 0, 0); plates.end(); expect(plates.mesh.count).toBe(16);
   });
-  it('are where the car is, each with its own row, front and rear', () => {
-    const v = view(2); v.motion.offset.set(0, 0, 0); plates.begin(); plates.car(5, v, 0.5, 0); plates.end();
-    plates.mesh.getMatrixAt(0, m); const at = new THREE.Vector3(0, ORIGIN, 0).applyMatrix4(m); expect(at.distanceTo(v.bodyPos)).toBeLessThan(1e-5);
-    const o = PLACES[v.carId]; expect(read('platePlace', 0)[1]).toBeCloseTo(o.front.z[v.level], 5); expect(read('platePlace', 1)[1]).toBeCloseTo(-o.rear.z[v.level], 5); expect(read('plateState', 0)).toEqual([5, 1, 0, 0.5]); expect(read('plateState', 1)).toEqual([5, 1, 0, 0.5]);
+  it('are where the car is, each with its own row, to be read from ahead and from behind', () => {
+    const v = view(2), o = PLACES[v.carId]; draw(5, v, 0.5); const on = (i: number, x = 0, y = 0, z = 0) => onCar(i, x, y, z, v.bodyPos, v.bodyRot);
+    expect(on(0).distanceTo(new THREE.Vector3(0, o.front.y, o.front.z[v.level]))).toBeLessThan(1e-5); expect(on(1).distanceTo(new THREE.Vector3(0, o.rear.y, -o.rear.z[v.level]))).toBeLessThan(1e-5);
+    // The end of the name is on the reader's right: ahead of the car that is its left side, behind it its right one. And the faces look outward, the one that leans back a little up.
+    expect(on(0, 0.2).x).toBeGreaterThan(0.1); expect(on(1, 0.2).x).toBeLessThan(-0.1); expect(on(0, 0, 0, 0.1).z).toBeGreaterThan(on(0).z); expect(on(1, 0, 0, 0.1).z).toBeLessThan(on(1).z); expect(on(1, 0, 0, 0.1).y).toBeGreaterThan(on(1).y + 0.02); expect(on(1, 0, 0.05).z).toBeGreaterThan(on(1).z);
+    expect(read('plateState', 0)).toEqual([5, 1, 0, -1]); expect(read('plateState', 1)).toEqual([5, 1, 0, 0.5]);
   });
-  it('fade with their car, and carry its dents', () => {
-    const v = view(1); v.setFaded(true); v.setDent(0.3); plates.begin(); plates.car(1, v, 0, 0); plates.end();
-    expect(read('plateState', 0)[1]).toBeCloseTo(GHOST_OPACITY); expect(plates.mesh.instanceColor!.getX(0)).toBe(dented(1, 0.3)); expect(read('plateState', 0)[2]).toBe(0); // (a crack does not cost a screw)
-    expect(read('platePlace', 0)[1]).toBeGreaterThan(PLACES[v.carId].front.z[v.level]); expect(read('platePlace', 1)[1]).toBeCloseTo(-PLACES[v.carId].rear.z[v.level], 5);
+  it('fade with their car, and give way with its front', () => {
+    const v = view(1), o = PLACES[v.carId]; v.setFaded(true); v.setDent(0.3); draw(1, v);
+    expect(read('plateState', 0)[1]).toBeCloseTo(GHOST_OPACITY); expect(read('plateState', 0)[2]).toBeCloseTo(0.3); expect(read('plateState', 1)[2]).toBe(0);
+    expect(onCar(0, 0, 0, 0, v.bodyPos, v.bodyRot).z).toBeLessThan(o.front.z[v.level] - 0.03); expect(onCar(1, 0, 0, 0, v.bodyPos, v.bodyRot).z).toBeCloseTo(-o.rear.z[v.level], 5);
+    const level = onCar(0, 0.2, 0, 0, v.bodyPos, v.bodyRot).y - onCar(0, -0.2, 0, 0, v.bodyPos, v.bodyRot).y; expect(Math.abs(level)).toBeLessThan(0.02); // (a crack does not cost a screw)
   });
   it('are bigger from far off, and as they are from near by', () => {
-    const v = view(2), size = (far: number): number => { v.setDistance(far); plates.begin(); plates.car(2, v, 0, 0); plates.end(); return read('platePlace', 1)[3] * PLATE.wide; }, own = PLACES[v.carId].rear.wide;
-    expect(size(0)).toBeCloseTo(own); expect(size(FAR.plate[0])).toBeCloseTo(own); expect(size(30)).toBeCloseTo(own * (1 + FAR.bigger)); expect(read('platePlace', 1)[1]).toBeCloseTo(-PLACES[v.carId].rear.z[v.level] - FAR.off, 4);
-    let last = 0; for (let far = 0; far < 40; far += 0.5) { const now = size(far); expect(now).toBeGreaterThanOrEqual(last); expect(now - last).toBeLessThan(last ? 0.012 : 1); last = now; } // (by degrees: nobody sees it grow)
+    const v = view(2), size = (far: number): number => { v.setDistance(far); draw(2, v); return onCar(1, PLATE.wide / 2).distanceTo(onCar(1, -PLATE.wide / 2)); }, own = PLACES[v.carId].rear.wide;
+    expect(size(0)).toBeCloseTo(own); expect(read('plateView', 1)).toEqual([0.5, 0.5, 1, 1]); expect(size(FAR.plate[0])).toBeCloseTo(own); expect(size(30)).toBeCloseTo(own * (1 + FAR.bigger));
+    let last = 0; for (let far = 0; far < 40; far += 0.5) { const now = size(far); expect(now).toBeGreaterThanOrEqual(last - 1e-6); expect(now - last).toBeLessThan(last ? 0.012 : 1); last = now; } // (by degrees: nobody sees it grow)
   });
   it('of a police car hang on the push bar', () => {
-    const v = view(0); v.setPolice(0); plates.begin(); plates.car(0, v, 0, 0); plates.end(); expect(read('platePlace', 0)[1]).toBeCloseTo(PLACES[v.carId].police.z[2], 5);
+    const v = view(0); v.setPolice(0); draw(0, v); expect(onCar(0, 0, 0, 0, v.bodyPos, v.bodyRot).z).toBeCloseTo(PLACES[v.carId].police.z[2], 5);
   });
-  it('of a wreck: the one in front hangs from a screw, and both fold as the wreck does, which is drawn from its middle', () => {
-    plates.begin(); plates.wreck(3, 'brz', pos, turned, 2, false, 9, 4); plates.wreck(4, 'brz', pos, turned, 2, true, 9, 4); plates.end();
-    expect(plates.mesh.count).toBe(4); expect(Math.abs(read('plateState', 0)[2])).toBeGreaterThan(0.2); expect(read('plateState', 1)[2]).toBe(0);
-    // In the world both are at the same height, whichever way it is worked out.
-    const high = (i: number): number => { plates.mesh.getMatrixAt(i, m); return new THREE.Vector3(0, read('platePlace', i)[0], 0).applyMatrix4(m).y; }; expect(high(1)).toBeCloseTo(high(3), 5);
-    expect(read('platePlace', 1)[0]).toBeCloseTo(PLACES.brz.rear.y - ORIGIN, 5); expect(read('platePlace', 3)[0]).toBeCloseTo(PLACES.brz.rear.y, 5);
+  it('of a wreck: the one in front hangs from one of its screws, the other one stays where it was', () => {
+    for (const [slot, police] of [[3, false], [2, false], [4, true]] as const) {
+      plates.begin(); plates.wreck(slot, 'brz', pos, turned, 2, police, 0, 4); plates.end(); const side = Math.sign(hanging(slot, 9)), k = PLACES.brz[police ? 'police' : 'front'].wide / PLATE.wide, before = [1, -1].map((s) => onCar(0, (side * s * PLATE.screw) / 1));
+      plates.begin(); plates.wreck(slot, 'brz', pos, turned, 2, police, 9, 4); plates.end(); const after = [1, -1].map((s) => onCar(0, (side * s * PLATE.screw) / 1));
+      expect(plates.mesh.count).toBe(2); expect(before[0].distanceTo(after[0])).toBeLessThan(1e-3); expect(before[1].y - after[1].y).toBeGreaterThan(0.08 * k); expect(after[1].y).toBeGreaterThan(0.08); // (not in the road)
+      expect(onCar(1).distanceTo(new THREE.Vector3(0, PLACES.brz.rear.y, -PLACES.brz.rear.z[2]))).toBeLessThan(1e-5);
+    }
   });
   it('falls from its screw, swings and comes to rest', () => {
     for (let slot = 0; slot < 8; slot++) {
