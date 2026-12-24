@@ -43,17 +43,19 @@ uniform float uBloom;
 uniform float uShafts;
 uniform float uSharpen;
 uniform float uVignette;
-uniform sampler2D tSoft[ ${SOFT_LEVELS} ];
-uniform vec4 uMood;
 varying vec2 vUv;
 #include <common>
 #include <dithering_pars_fragment>
 ${SPEED_BLUR}
+#ifdef MOOD
+uniform sampler2D tSoft[ ${SOFT_LEVELS} ];
+uniform vec4 uMood;
 /** A small picture enlarged without seeing its pixels. */
 vec3 kdSoft( sampler2D t, float size ) {
 	vec2 d = size * uTexel * 0.75;
 	return 0.25 * ( texture2D( t, vUv + d ).rgb + texture2D( t, vUv - d ).rgb + texture2D( t, vUv + vec2( d.x, - d.y ) ).rgb + texture2D( t, vUv + vec2( - d.x, d.y ) ).rgb );
 }
+#endif
 void main() {
 	vec2 limit = uUsed - uTexel * 0.5;
 	vec2 uv = min( vUv * uUsed, limit );
@@ -64,6 +66,7 @@ void main() {
 		+ texture2D( tScene, min( uv + vec2( 0.0, uTexel.y ), limit ) ).rgb + texture2D( tScene, uv - vec2( 0.0, uTexel.y ) ).rgb ) * 0.25;
 	c = max( c + ( c - blur ) * uSharpen, vec3( 0.0 ) );
 	}
+	#ifdef MOOD
 	// Out of focus (softFocus.ts): between two of the smaller pictures.
 	if ( uMood.x > 0.0 ) {
 		if ( uMood.x < 1.0 ) c = mix( c, kdSoft( tSoft[ 0 ], 2.0 ), uMood.x );
@@ -71,14 +74,17 @@ void main() {
 		else if ( uMood.x < 3.0 ) c = mix( kdSoft( tSoft[ 1 ], 4.0 ), kdSoft( tSoft[ 2 ], 8.0 ), uMood.x - 2.0 );
 		else c = mix( kdSoft( tSoft[ 2 ], 8.0 ), kdSoft( tSoft[ 3 ], 16.0 ), min( uMood.x - 3.0, 1.0 ) );
 	}
+	#endif
 	#ifdef BLOOM
 	c += texture2D( tBloom, vUv ).rgb * uBloom;
 	if ( uShafts > 0.0 ) c += texture2D( tShafts, vUv ).rgb * uShafts;
 	#endif
 	vec2 d = vUv - 0.5;
 	c *= 1.0 - uVignette * smoothstep( 0.15, 0.85, dot( d, d ) * 2.0 );
+	#ifdef MOOD
 	// Paler and darker, the corners most of all.
 	if ( uMood.y != 1.0 || uMood.z > 0.0 ) c = max( vec3( 0.0 ), mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, uMood.y ) ) * mix( vec3( 1.0 ), vec3( 1.13, 1.01, 0.8 ), uMood.w ) * ( 1.0 - uMood.z * ( 0.16 + 0.6 * smoothstep( 0.05, 0.75, dot( d, d ) * 2.0 ) ) );
+	#endif
 	gl_FragColor = vec4( c, 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
@@ -108,6 +114,10 @@ export class Picture {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
+  /** The same with the mood of a finish in it. A graphics card does part of that work even where a number says that there is none: 0.3 ms of every picture. */
+  private readonly moody: THREE.ShaderMaterial;
+  private readonly last: THREE.Mesh;
+  private readonly cut = new THREE.Vector4();
   /** HDR colour can be drawn into at all in this browser. */
   private readonly supported: boolean;
 
@@ -122,9 +132,10 @@ export class Picture {
         tSoft: { value: [] as (THREE.Texture | null)[] }, uMood: { value: new THREE.Vector4(0, 1, 0, 0) },
       },
     });
-    const mesh = new THREE.Mesh(fullscreenTriangle(), this.material);
-    mesh.frustumCulled = false;
-    this.scene.add(mesh);
+    this.moody = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader: FINAL_FRAGMENT, depthTest: false, depthWrite: false, uniforms: this.material.uniforms, defines: { MOOD: '' } });
+    this.last = new THREE.Mesh(fullscreenTriangle(), this.material);
+    this.last.frustumCulled = false;
+    this.scene.add(this.last);
     this.bloom = new Bloom(renderer);
     this.shafts = new Shafts(renderer);
     this.soft = new SoftFocus(renderer);
@@ -153,9 +164,11 @@ export class Picture {
     if (next.hdr === this.options.hdr && next.samples === this.options.samples && next.bloom === this.options.bloom) return;
     const realloc = next.hdr !== this.options.hdr || next.samples !== this.options.samples;
     this.options = next;
-    const d = this.material.defines as Record<string, string>;
-    if (next.bloom) d.BLOOM = ''; else delete d.BLOOM;
-    this.material.needsUpdate = true;
+    for (const m of [this.material, this.moody]) {
+      const d = m.defines as Record<string, string>;
+      if (next.bloom) d.BLOOM = ''; else delete d.BLOOM;
+      m.needsUpdate = true;
+    }
     if (realloc) this.release();
     else if (!next.bloom) { this.bloom.release(); this.shafts.release(); }
     this.allocate();
@@ -185,6 +198,14 @@ export class Picture {
     const before = this.renderer.getRenderTarget();
     this.soft.render(this.world.texture, this.used, this.size.width, this.size.height, SOFT_LEVELS);
     this.soft.release(); // (its shader stays)
+    // The last pass of a finish, on one pixel of the canvas.
+    const r = this.renderer, tested = r.getScissorTest();
+    r.setRenderTarget(null);
+    r.getScissor(this.cut); r.setScissor(0, 0, 1, 1); r.setScissorTest(true);
+    this.last.material = this.moody;
+    r.render(this.scene, this.camera);
+    this.last.material = this.material;
+    r.setScissor(this.cut); r.setScissorTest(tested);
     this.renderer.setRenderTarget(before);
     if (!this.options.bloom) return;
     this.shafts.render(this.world.texture, this.used, new THREE.Vector3(0.5, 0.5, 1));
@@ -227,6 +248,7 @@ export class Picture {
       this.soft.release();
       for (let i = 0; i < SOFT_LEVELS; i++) u.tSoft.value[i] = null;
     }
+    this.last.material = depth > 0 || this.mood.y !== 1 || this.mood.z > 0 ? this.moody : this.material;
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.camera);
   }

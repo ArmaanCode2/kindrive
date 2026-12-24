@@ -12,6 +12,7 @@ function fakeRenderer(hdr = true) {
     toneMapping: THREE.NoToneMapping, autoClear: true, extensions: { has: () => hdr },
     setRenderTarget: (t: THREE.WebGLRenderTarget | null) => { target = t; }, getRenderTarget: () => target,
     render: () => { passes.push(target); },
+    getScissor: (v: THREE.Vector4) => v, setScissor: () => {}, getScissorTest: () => false, setScissorTest: () => {},
   };
   return { renderer: r as unknown as THREE.WebGLRenderer, passes, target: () => target };
 }
@@ -73,6 +74,13 @@ describe('Picture', () => {
     p.setSize({ ...HD, height: 900 }); p.finish(false); expect(soft()[0].height).toBe(450);
     p.mood.set(0, 1, 0, 0); f.passes.length = 0; p.finish(false); expect(f.passes).toHaveLength(1); expect(soft()).toHaveLength(0); expect(u().tSoft.value).toEqual([null, null, null, null]);
     p.warm(); expect(soft()).toHaveLength(0); expect(f.target()).toBeNull();
+  });
+
+  it('the shader of an ordinary picture knows nothing of the finish: it would cost time in every picture', () => {
+    const f = fakeRenderer(); const p = new Picture(f.renderer); p.setOptions(TIERS.high); p.setSize(HD); const last = () => (p as unknown as { last: { material: THREE.ShaderMaterial } }).last.material, has = (name: string) => Object.hasOwn(last().defines, name);
+    p.finish(false); expect([has('MOOD'), has('BLOOM')]).toEqual([false, true]); for (const m of [[0.1, 1, 0], [0, 0.9, 0], [0, 1, 0.2]]) { p.mood.set(m[0], m[1], m[2], 0); p.finish(false); expect([has('MOOD'), has('BLOOM')]).toEqual([true, true]); }
+    p.mood.set(0, 1, 0, 0); p.warm(); expect(has('MOOD')).toBe(false); p.finish(true); expect(has('MOOD')).toBe(false);
+    const used = last().fragmentShader.replace(/#ifdef MOOD[\s\S]*?#endif/g, ''); expect(used).not.toMatch(/uMood|tSoft|kdSoft/);
   });
 
   it('streaks of speed: none in town traffic, longer the faster, never without end; from inside only the world has them', () => {
