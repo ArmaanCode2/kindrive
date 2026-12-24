@@ -2,7 +2,14 @@
 
 ## Status
 **All phases of `temp/plan-modes-later.md` are built, tested, reviewed and in `main` since 2026-12-24.** **Live since 2026-12-24: build 97e4cd8c72** (protocol 20; the one before was d87f462f52). Checked live: every file as built, two players in one room with both new cars, on Low and Medium. Not pushed. The next deploy needs a new yes.
-**After the owner had played (2026-12-24, in `main`, not live yet):** Co-pilot has fog in the driver's windows and mirrors instead of the cloth over the eyes (`render/mist.ts`: it lies between the picture of the world and the inside of the car, so every window of every car has it; loads with the mode). P wipes the glass for 1.5 s and costs 5 s. Guide and back seat see everything as before. On the wire the choice is still called `cloth`, so the protocol stays 20. Two reviews were asked for as well: collisions, and how easy the menu is.
+**After the owner had played (2026-12-24, in `main`, not live yet):** Co-pilot has fog in the driver's windows and mirrors instead of the cloth over the eyes (`render/mist.ts`: it lies between the picture of the world and the inside of the car, so every window of every car has it; loads with the mode). P wipes the glass for 1.5 s and costs 5 s. Guide and back seat see everything as before. On the wire the choice is still called `cloth`, so the protocol stays 20. Two reviews were asked for as well: collisions, and how easy the menu is. What followed, in `main` at f8d0311 (types, 2923 tests and build pass in the cloud; not live, not pushed):
+| Part | State |
+|---|---|
+| Close camera | done: the first view is low and close (`closeBehind` in `cameras.ts`, 2.6 m behind, just over the roof); C goes on to the one of before (`behind`), the driver's seat, and wide |
+| Menu, lobby, results | done after the review: a line says who the start waits for (`waitLine` in `lobbyState.ts`), the amber button is the next step, the menu fits 1024x640, "Press W to drive", leaving a room asks first |
+| Collisions | done after the review: a brush (under 1 m/s, `BRUSH` in `trafficPhysics.ts`) leaves a traffic car on its way and still counts as a touch; whoever pushes us from behind by 2.5 m/s in all brakes (`SHOVE`; without it a bus pushed us for 530 m); wrecks stand on the road and go only 40 m behind us; walls without a kick at the joints (`WALL_NARROWS`, `WALL_TIP`); after a jump of the clock we are a ghost only if a car really stands in us (`taken`). At 180 km/h along a wall there are as many small knocks as before |
+| Being built side by side | branches `traffic` and `option` (five levels of traffic), `moods`, `drops`, `plates`, `perf`; `check` only looks for faults |
+| After that | the lobby in order, with the seat and the weather folded away (asked for by the owner), the whole suite, build and test players once, then ask before going live |
 | Phase | State |
 |---|---|
 | 1 Who comes back is not hit from behind | built: `closingIn` in `trafficPhysics.ts` looks up in the schedule who gets here within 2.5 s, `updateGhost` stays a ghost for it (3 s at least, 8 s at most); tests in `simulationGhost.test.ts`; all tests pass in the cloud |
