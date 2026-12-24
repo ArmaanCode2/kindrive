@@ -33,6 +33,8 @@ const CHASE: Record<'behind' | 'wide', ChaseSetup> = {
 
 /** Low behind the car: so far off its tail and over its roof, just high enough to see the road ahead over it (metres; a tall car asks for a higher camera). */
 const CLOSE = { gap: 2.6, over: 0.15, lookAhead: 9, lookDown: 0.5, fov: 61 };
+/** Looking up takes the camera down, but never nearer to the road than this, m: from under it there is no road. */
+const LOWEST = 0.5;
 /** The low view of a car of this length and height, from the body's origin. */
 export function closeBehind(length: number, height: number, out: ChaseSetup): ChaseSetup {
   out.distance = length / 2 + CLOSE.gap;
@@ -519,9 +521,10 @@ export class CameraRig {
     }
     if (Math.abs(this.level - pos.y) > 1.5) this.level = pos.y; // it was put somewhere else
     const back = setup.distance + this.pull.x, from = this.swing + this.lookYaw, to = heading + this.lookYaw;
-    cam.position.set(pos.x - Math.sin(from) * back, this.level + setup.height - this.slope * back - this.lookPitch * 3, pos.z - Math.cos(from) * back);
-    // It looks where the car points: into the bend.
-    this.tmpTarget.set(pos.x + Math.sin(to) * setup.lookAhead, this.level + setup.lookHeight + this.slope * setup.lookAhead, pos.z + Math.cos(to) * setup.lookAhead);
+    const wanted = setup.height - this.lookPitch * 3, high = Math.max(LOWEST - ORIGIN, wanted);
+    cam.position.set(pos.x - Math.sin(from) * back, this.level + high - this.slope * back, pos.z - Math.cos(from) * back);
+    // It looks where the car points: into the bend. (Kept off the road it looks up as far as it would have from below.)
+    this.tmpTarget.set(pos.x + Math.sin(to) * setup.lookAhead, this.level + setup.lookHeight + high - wanted + this.slope * setup.lookAhead, pos.z + Math.cos(to) * setup.lookAhead);
     cam.lookAt(this.tmpTarget);
     cam.fov = setup.fov + this.fovOffset + widerAt(speed) - 11 * this.drama * this.unrest;
     this.sway(dt);

@@ -5,7 +5,7 @@
 // progress is a share of the driver's own way, and the time that counts is the time for the race's length at the pace
 // they drove their own way. Pure: the room server uses it too.
 import { RUN_START_Z, spawnSlot } from '../net/protocol';
-import type { TrafficAmount } from '../traffic/conveyor';
+import type { TrafficAmount, TrafficLevel } from '../traffic/conveyor'; // (types only: the road's works load this file early, without the traffic)
 
 /** What a room can play. In a cruise everybody drives as far as they get; the others have rules of their own (lastOut.ts). */
 export const MODES = ['cruise', 'race', 'last', 'chase', 'copilot'] as const;
@@ -38,6 +38,9 @@ export const CRUISE: Readonly<RaceChoice> = { km: 0, strict: false };
 
 /** How much traffic a run of this mode has. */
 export const trafficOf = (r: Readonly<RaceChoice>): TrafficAmount => (r.mode === 'last' ? 'rising' : r.mode === 'copilot' ? 'light' : 'normal');
+
+/** How full the road is in a run of this mode, of what was picked (nothing: DEFAULT_TRAFFIC). In Co-pilot the traffic is always light, so a pick counts for nothing there. */
+export const levelOf = (r: Readonly<RaceChoice>, picked: TrafficLevel = 'normal'): TrafficLevel => (r.mode === 'copilot' ? 'normal' : picked);
 
 export const modeOf = (r: Readonly<RaceChoice>): Mode => r.mode ?? (r.km > 0 ? 'race' : 'cruise');
 

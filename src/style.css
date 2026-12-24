@@ -343,6 +343,19 @@ body {
   .sign-title.big {
     font-size: 34px;
   }
+
+  .panel.menu {
+    padding-block: 10px 12px;
+  }
+
+  .menu .sign {
+    margin-bottom: 11px;
+    padding-block: 12px 11px;
+  }
+
+  .panel.menu > :is(.field, .sky-picker) {
+    margin-bottom: 10px;
+  }
 }
 
 .field {
@@ -1087,6 +1100,11 @@ body {
   color: var(--soft);
 }
 
+.run-next {
+  margin-bottom: 2px;
+  color: var(--amber);
+}
+
 /* ------------------------------------------------------------ P3: roles, run menu, viewer line */
 
 .btn.danger {
@@ -1254,10 +1272,11 @@ body {
   height: 36px;
 }
 
+/* Weather, time of day and traffic in one row, and under it what that traffic is like. */
 .sky-picker {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   margin-bottom: 12px;
 }
 
@@ -1266,14 +1285,50 @@ body {
 }
 
 .sky-picker .field {
+  flex: 1 1 0;
+  min-width: 0;
   margin-bottom: 0;
+}
+
+/* ("Thunderstorm" is the longest word of the three.) */
+.sky-picker .field:first-child {
+  flex-grow: 1.25;
 }
 
 .sky-picker select {
   color-scheme: dark;
   width: 100%;
   min-width: 0;
+  padding-inline: 8px 4px;
+  font-size: 15px;
+  text-overflow: ellipsis;
   cursor: pointer;
+}
+
+/* A phone: the three still stand in one row, in smaller letters. */
+@media (max-width: 420px) {
+  .sky-picker select {
+    padding-inline: 4px 0;
+    font-size: 13px;
+  }
+}
+
+.traffic-line {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* What the leader picks for the run after this one; a line above it where seats come first. */
+.role-picker:not([hidden]) + .run-menu-next {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.run-menu-next .mode-picker {
+  margin-bottom: 6px;
 }
 
 /* What the leader picks: words to read, not fields that do not work. */

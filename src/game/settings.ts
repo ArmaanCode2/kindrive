@@ -7,6 +7,7 @@ import type { DriverView } from '../render/cameras';
 import { DEFAULT_LOOK, lookNamed, type LookId } from './characters';
 import { carNamed, CARS, carsOf, CATEGORY_IDS, DEFAULT_CAR, type CarId, type Category } from '../vehicle/cars';
 import { pickSky, RANDOM_SKY, type SkyChoice } from '../world/conditions';
+import { DEFAULT_TRAFFIC, TRAFFIC_LEVELS, type TrafficLevel } from '../traffic/conveyor';
 
 export type TierChoice = 'auto' | 'low' | 'mid' | 'high';
 export type ViewDistance = 'near' | 'normal' | 'far';
@@ -42,6 +43,8 @@ export interface GameSettings {
   driving: { car: CarId; garage: Record<Category, CarId>; look: LookId; gearbox: 'auto' | 'manual'; abs: boolean; traction: boolean; stability: boolean; steering: boolean };
   /** P7: weather and time of day of solo runs, from the next one on (in a room the leader chooses). */
   sky: SkyChoice;
+  /** How full the road is in solo runs, from the next one on (in a room the leader chooses). */
+  traffic: TrafficLevel;
   controls: {
     /** Multiplier on keyboard and gamepad steering, 0.5..1.5. */
     steeringSensitivity: number;
@@ -77,6 +80,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   graphics: { tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'normal', fpsCap: 0, reflections: true, glow: true, smoothEdges: true, weather: 'full' },
   driving: { car: DEFAULT_CAR, garage: { hatchback: 'swift', heavy: 'fortuner', sports: 'brz' }, look: DEFAULT_LOOK, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
   sky: { ...RANDOM_SKY },
+  traffic: DEFAULT_TRAFFIC,
   controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, gamepadRumble: true, invertLook: false },
   camera: { defaultView: 'chase', fovOffset: 0, speedBlur: true, movement: 1, mouseSensitivity: 1 },
   display: { units: 'kmh', showHud: true, showHints: true, calmLights: false },
@@ -149,6 +153,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
       steering: bool(dr.steering, D.driving.steering),
     },
     sky: pickSky(r.sky) ?? { ...RANDOM_SKY },
+    traffic: pick(r.traffic, TRAFFIC_LEVELS, D.traffic),
     controls: {
       steeringSensitivity: num(c.steeringSensitivity, 0.5, 1.5, D.controls.steeringSensitivity),
       gamepadDeadzone: num(c.gamepadDeadzone, 0, 0.3, D.controls.gamepadDeadzone),
@@ -197,6 +202,7 @@ export class SettingsStore {
       graphics: { ...v.graphics, ...patch.graphics },
       driving: { ...v.driving, ...patch.driving },
       sky: { ...v.sky, ...patch.sky },
+      traffic: patch.traffic ?? v.traffic,
       controls: { ...v.controls, ...patch.controls },
       camera: { ...v.camera, ...patch.camera },
       display: { ...v.display, ...patch.display },

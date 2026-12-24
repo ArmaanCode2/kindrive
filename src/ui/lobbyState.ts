@@ -7,7 +7,7 @@ import {
   BUILD_ID, MAX_PLAYERS, PASSENGER_SEATS, type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole,
   type RoomSnapshot, type RunInfo, type ServerMessage,
 } from '../net/protocol';
-import { modeOf } from '../game/race';
+import { modeOf, sameRace, type RaceChoice } from '../game/race';
 
 export type FailureKind = ErrorCode | 'CONNECTION_LOST' | 'UNREACHABLE';
 
@@ -247,6 +247,11 @@ export function restartText(p: RestartProgress): string {
   // (The room may only be waiting out the gap between two starts, and who drives next is not in the snapshot.)
   if (p.blocked) return 'Everyone pressed restart. If it does not start in a few seconds, someone has to drive next run (Esc: Drive next run)';
   return `${p.pressed} of ${p.total} pressed restart`;
+}
+
+/** The leader has picked something else for the next run than what is being played (null: more of the same). */
+export function nextChoice(room: RoomSnapshot | null): Readonly<RaceChoice> | null {
+  return room?.phase === 'running' && room.run && !sameRace(room.race, room.run.race) ? room.race : null;
 }
 
 export interface ReadyProgress {

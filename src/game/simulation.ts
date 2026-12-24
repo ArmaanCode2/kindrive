@@ -472,11 +472,11 @@ export class Simulation {
     return s;
   }
 
-  /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. `newRoad`: on a road of its own, too; returns whether the road is another one now. */
-  restart(newRoad = false): boolean {
+  /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. `newRoad`: on a road of its own, too; returns whether the road is another one now. `level`: how full the road is. */
+  restart(newRoad = false, level: TrafficLevel = DEFAULT_TRAFFIC): boolean {
     this.runCount++;
     const seed = this.soloSeed ? hashInts(this.seed, this.runCount, this.soloSeed) : hashInts(this.seed, this.runCount), changed = newRoad && this.takeRoad(seed);
-    this.restartRun(seed, 0);
+    this.restartRun(seed, 0, undefined, undefined, undefined, undefined, level);
     return changed;
   }
 
