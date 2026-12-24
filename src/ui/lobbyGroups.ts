@@ -41,13 +41,15 @@ export function roadLine(sky: Readonly<SkyChoice>, traffic: TrafficLevel | null,
   return [...said, bumping ? 'bumping' : 'no bumping'].join(', ');
 }
 
-/** A question about the seat that only this player can answer, by name; '' none. `lost`: they had a seat, and it is gone without their doing. */
-export function seatAsks(v: Readonly<LobbyView>, mode: Mode, lost: boolean): string {
-  if (v.denied) return 'denied';
-  if (lost) return 'lost';
-  if (v.ready?.blocked) return 'nobody drives';
-  if (mode === 'copilot' && v.me?.role === 'driver' && hereIn(v) > 1 && !guideFor(v, v.me.id)) return 'no guide';
-  return '';
+/** The questions about the seat that only this player can answer. `lost`: they had one, and it is gone without their doing. */
+export type Question = 'denied' | 'lost' | 'nobody drives' | 'no guide';
+export function seatAsks(v: Readonly<LobbyView>, mode: Mode, lost: boolean): Question[] {
+  const all: Question[] = [];
+  if (v.denied) all.push('denied');
+  if (lost) all.push('lost');
+  if (v.ready?.blocked) all.push('nobody drives');
+  if (mode === 'copilot' && v.me?.role === 'driver' && hereIn(v) > 1 && !guideFor(v, v.me.id)) all.push('no guide');
+  return all;
 }
 
 /**
@@ -56,7 +58,7 @@ export function seatAsks(v: Readonly<LobbyView>, mode: Mode, lost: boolean): str
  */
 export class Fold {
   open = false;
-  private asked = '';
+  private asked: readonly Question[] = [];
   private point = false;
   /** Opened or closed by the player since the mode last changed. */
   private touched = false;
@@ -66,16 +68,14 @@ export class Fold {
     this.touched = true;
   }
 
-  /** After every change in the room. `asks`: the question in it now ('' none); `point`: the mode is about this group. */
-  look(asks: string, point: boolean): void {
+  /** After every change in the room. `asks`: the questions in it now; `point`: the mode is about this group. */
+  look(asks: readonly Question[], point: boolean): void {
     if (point !== this.point) {
       this.point = point;
       if (point) { this.open = true; this.touched = false; } else if (!this.touched) this.open = false;
     }
-    if (asks !== this.asked) {
-      this.asked = asks;
-      if (asks !== '') this.open = true;
-    }
+    if (asks.some((q) => !this.asked.includes(q))) this.open = true;
+    this.asked = asks;
   }
 }
 

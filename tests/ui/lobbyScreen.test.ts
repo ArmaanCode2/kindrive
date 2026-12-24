@@ -155,14 +155,14 @@ describe('an open group', () => {
     lobby.render(view([player(0), player(1)], 0, copilot));
     act('role-drive').focus();
     lobby.render(view([player(0), player(1)], 0));
-    expect(open('seat')).toBe(false); expect(Tag.focused).toBe(act('fold-seat'));
+    expect(open('seat')).toBe(false); expect(Tag.focused === act('fold-seat')).toBe(true);
   });
 
   it('opens once for a question, and for the next one again', () => {
     const f = new Fold();
-    f.look('no guide', false); expect(f.open).toBe(true);
-    f.toggle(); f.look('no guide', false); expect(f.open).toBe(false);
-    f.look('', false); f.look('no guide', false); expect(f.open).toBe(true);
+    f.look(['no guide'], false); expect(f.open).toBe(true);
+    f.toggle(); f.look(['no guide'], false); expect(f.open).toBe(false);
+    f.look([], false); f.look(['no guide'], false); expect(f.open).toBe(true);
   });
 });
 
@@ -172,7 +172,7 @@ describe('a redraw', () => {
     lobby.render(view(now)); act('fold-seat').click();
     const row = find('.roster-row'), seat = act('role-seat');
     lobby.render(view(now, 0, choiceOf('race', 5)));
-    expect(find('.roster-row')).toBe(row); expect(act('role-seat')).toBe(seat);
+    expect([find('.roster-row') === row, act('role-seat') === seat]).toEqual([true, true]);
   });
 
   it('keeps the focus on the same button, and scrolls nowhere', () => {
@@ -180,10 +180,10 @@ describe('a redraw', () => {
     const remove = (): Tag => find('[data-player="2"]'), seat = (): Tag => page.querySelectorAll('[data-act="role-seat"]').find((b) => b.dataset.car === '2' && b.dataset.seat === '3')!;
     remove().focus(); Tag.jumps = 0;
     lobby.render(view([player(0), player(1, ready), player(2)]));
-    expect(Tag.focused).toBe(remove()); expect(Tag.jumps).toBe(0);
+    expect(Tag.focused === remove()).toBe(true); expect(Tag.jumps).toBe(0);
     seat().focus(); Tag.jumps = 0;
     lobby.render(view([player(0), rides(1, 2, 1), player(2)]));
-    expect(Tag.focused).toBe(seat()); expect(Tag.jumps).toBe(0);
+    expect(Tag.focused === seat()).toBe(true); expect(Tag.jumps).toBe(0);
   });
 
   it('writes a name as text, whatever is in it', () => {

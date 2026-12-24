@@ -18,7 +18,7 @@ import { allGuided } from '../game/copilot';
 import { CRUISE, modeOf, type RaceChoice } from '../game/race';
 import { DEFAULT_TRAFFIC, type TrafficLevel } from '../traffic/conveyor';
 import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
-import { Fold, hereIn, nextStep, roadLine, seatAsks, seatLine, type Step } from './lobbyGroups';
+import { Fold, hereIn, nextStep, type Question, roadLine, seatAsks, seatLine, type Step } from './lobbyGroups';
 import { isRunScreen, playerTag, readyText, roleText, waitLine, type LobbyView } from './lobbyState';
 import { linkLight } from './linkLight';
 import { portrait } from './lookPicker';
@@ -66,7 +66,7 @@ class Group {
   }
 
   /** `asks` and `point`: see Fold. */
-  show(line: string, asks = '', point = false): void {
+  show(line: string, asks: readonly Question[] = [], point = false): void {
     if (this.line.textContent !== line) this.line.textContent = line;
     this.state.look(asks, point);
     this.draw();
