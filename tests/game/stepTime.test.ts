@@ -5,14 +5,14 @@ import { MOST_MS, StepTime } from '../../src/game/stepTime';
 const STEP = 1000 / 60;
 
 describe('StepTime', () => {
-  it('takes the saw out of the run clock: a clock that runs half a step ahead and back once a second moves it by less than a millisecond', () => {
+  it('takes the saw out of the run clock: a clock that runs half a step ahead and back once a second moves it by a fraction of a millisecond', () => {
     const t = new StepTime();
     let before = Number.NaN;
     for (let tick = 1; tick <= 1800; tick++) {
       const clock = tick * STEP + 500 + ((tick % 60) / 60) * STEP, at = clock + t.shift(clock, tick);
-      if (tick > 300) expect(Math.abs(at - before - STEP)).toBeLessThan(0.3);
+      if (tick > 300) expect(Math.abs(at - before - STEP)).toBeLessThan(0.03);
       before = at;
-      if (tick > 900) expect(Math.abs(at - tick * STEP - 500 - STEP / 2)).toBeLessThan(1);
+      if (tick > 900) expect(Math.abs(at - tick * STEP - 500 - STEP / 2)).toBeLessThan(0.6);
     }
   });
 

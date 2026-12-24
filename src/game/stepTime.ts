@@ -13,16 +13,17 @@
 import { PHYSICS_DT } from '../physics/physics';
 
 const STEP_MS = PHYSICS_DT * 1000;
-/** How soon it follows the run clock: long against the saw of a screen that is a little off 60 Hz. */
-const FOLLOW_MS = 2000;
-/** The run clock is up to half a step off the car's time in ordinary driving, and a little more. */
-export const MOST_MS = 12;
+/** How soon it follows the run clock, in two stages: slow against the saw of a screen that is a little off 60 Hz, and without a kink where the saw falls. */
+const FOLLOW_MS = 1200;
+/** In ordinary driving the run clock falls back by a step against the car at most: then it is that far off, for a moment. */
+export const MOST_MS = 17;
 /** The clock moved more than that against the steps since the last look: it jumped. */
 const JUMP_MS = 60;
 
 export class StepTime {
-  /** The run time of step 0 as it is used, ms, and as the run clock said last. */
+  /** The run time of step 0 as it is used, ms, after the first stage, and as the run clock said last. */
   private zero = Number.NaN;
+  private half = Number.NaN;
   private said = Number.NaN;
   /** Steps since the first look, and the simulation's counter then (it wraps at 2^16). */
   private count = 0;
@@ -37,12 +38,12 @@ export class StepTime {
     this.tick = tick;
     this.count += steps;
     const said = runMs - this.count * STEP_MS;
-    if (!(Math.abs(said - this.said) < JUMP_MS)) this.zero = said;
+    if (!(Math.abs(said - this.said) < JUMP_MS)) this.zero = this.half = said;
     // (Without a step since the last look it is the same place at the same time.)
     else if (steps > 0) {
-      this.zero += (said - this.zero) * (1 - Math.exp((-steps * STEP_MS) / FOLLOW_MS));
-      if (said - this.zero > MOST_MS) this.zero = said - MOST_MS;
-      else if (said - this.zero < -MOST_MS) this.zero = said + MOST_MS;
+      const k = 1 - Math.exp((-steps * STEP_MS) / FOLLOW_MS), lo = said - MOST_MS, hi = said + MOST_MS;
+      this.half = Math.min(hi, Math.max(lo, this.half + (said - this.half) * k));
+      this.zero = Math.min(hi, Math.max(lo, this.zero + (this.half - this.zero) * k));
     }
     this.said = said;
     return this.zero - said;

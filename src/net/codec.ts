@@ -42,6 +42,14 @@ function remainder(value: number, coarse: number): number {
   return r >= -0.51 && r <= 0.51 ? quantize(r, FINE, -128, 127) : 0;
 }
 
+/** The last four bytes, once the whole numbers are in. (Beside encodeCarState, for the same reason as packQuaternion.) */
+function packRest(view: DataView, rec: CarStateRecord): void {
+  view.setInt8(40, remainder(rec.px * 100, view.getInt32(9, true)));
+  view.setInt8(41, remainder(rec.pz * 100, view.getInt32(13, true)));
+  view.setInt8(42, remainder(rec.py * 100, view.getInt16(17, true)));
+  view.setInt8(43, remainder(rec.runMs, view.getInt32(1, true)));
+}
+
 /**
  * Smallest-three packing of rec's quaternion (normalised first; degenerate input packs as identity).
  * It takes the record and writes into the view itself, because passing doubles into, or a u32 out of,
@@ -97,15 +105,13 @@ export function encodeCarState(rec: CarStateRecord, view: DataView): void {
   view.setUint8(0, CAR_STATE_TYPE);
   // Modulo 2^32 (| 0 wraps, and maps NaN to 0): run times before t0 (the countdown) decode back as
   // negative. Written as int32: same bytes as the u32, and a u32 above 2^31 would be boxed.
-  const runMs = Math.round(rec.runMs);
-  view.setInt32(1, runMs | 0, true);
+  view.setInt32(1, Math.round(rec.runMs) | 0, true);
   view.setUint8(5, rec.playerId & 0xff);
   view.setUint8(6, rec.flags & 0xff);
   view.setUint16(7, rec.tick & 0xffff, true);
-  const x = quantize(rec.px, 100, I32_MIN, I32_MAX), z = quantize(rec.pz, 100, I32_MIN, I32_MAX), y = quantize(rec.py, 100, I16_MIN, I16_MAX);
-  view.setInt32(9, x, true);
-  view.setInt32(13, z, true);
-  view.setInt16(17, y, true);
+  view.setInt32(9, quantize(rec.px, 100, I32_MIN, I32_MAX), true);
+  view.setInt32(13, quantize(rec.pz, 100, I32_MIN, I32_MAX), true);
+  view.setInt16(17, quantize(rec.py, 100, I16_MIN, I16_MAX), true);
   packQuaternion(view, 19, 38, rec);
   view.setInt16(23, quantize(rec.vx, 100, I16_MIN, I16_MAX), true);
   view.setInt16(25, quantize(rec.vy, 100, I16_MIN, I16_MAX), true);
@@ -116,10 +122,7 @@ export function encodeCarState(rec: CarStateRecord, view: DataView): void {
   view.setInt8(35, quantize(rec.steer, 127, -127, 127));
   view.setUint8(36, quantize(rec.throttle, 255, 0, 255));
   view.setUint8(37, quantize(rec.brake, 255, 0, 255));
-  view.setInt8(40, remainder(rec.px * 100, x));
-  view.setInt8(41, remainder(rec.pz * 100, z));
-  view.setInt8(42, remainder(rec.py * 100, y));
-  view.setInt8(43, remainder(rec.runMs, runMs));
+  packRest(view, rec);
 }
 
 /**
