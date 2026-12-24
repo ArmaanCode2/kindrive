@@ -22,3 +22,8 @@ temp/tools/out/
 Thumbs.db
 desktop.ini
 .DS_Store
+
+# The models the cars are made from (big, and not ours to pass on): only our baked versions are in the repository
+car_models/
+assets-src/**/*.glb
+assets-src/**/*.zip
