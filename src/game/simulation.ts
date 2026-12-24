@@ -365,10 +365,11 @@ export class Simulation {
     }
     this.ragdolls.preStep();
     // Not a ghost, not a wreck, not held: then friends drive through us on their page, too.
-    this.bumps?.preStep(this.car, tNext * 1000, PHYSICS_DT, !this.ghost && !this.paused && !this.crashed && !this.clockFrozen);
+    const steady = tNext * 1000 + this.snapshot.poseShiftMs; // (friends' states carry the time of their step: asked at that of ours, their cars do not shake beside us)
+    this.bumps?.preStep(this.car, steady, PHYSICS_DT, !this.ghost && !this.paused && !this.crashed && !this.clockFrozen);
     this.physics.step();
     this.car.postPhysics();
-    this.bumps?.postStep(tNext * 1000);
+    this.bumps?.postStep(steady);
     this.traffic.postStep(this.car.chassis, this.onChassisContact);
     this.ragdolls.postStep();
     this.runTime = tNext;

@@ -7,14 +7,14 @@
 // car jump ahead and fall back, and its body nod at every jump.
 //
 // So a place gets the time of its step: steps are evenly spaced, and only the time of step 0 is learned from the run clock,
-// slowly. On average it is the run clock's time, never further from it than MOST_MS, and what moves the run clock for good
-// (steps left out on a slow computer, a jump, a pause) moves it as well. Traffic and everything that happens go by the run
+// slowly. On average it is the run clock's time, never further from it than MOST_MS (a step), and what moves the run clock for
+// good (steps left out on a slow computer, a jump, a pause) moves it as well. Traffic and everything that happens go by the run
 // clock as before. Nothing is allocated.
 import { PHYSICS_DT } from '../physics/physics';
 
 const STEP_MS = PHYSICS_DT * 1000;
 /** How soon it follows the run clock, in two stages: slow against the saw of a screen that is a little off 60 Hz, and without a kink where the saw falls. */
-const FOLLOW_MS = 1200;
+const FOLLOW_MS = 900;
 /** In ordinary driving the run clock falls back by a step against the car at most: then it is that far off, for a moment. */
 export const MOST_MS = 17;
 /** The clock moved more than that against the steps since the last look: it jumped. */

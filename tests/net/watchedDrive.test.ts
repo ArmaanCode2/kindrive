@@ -29,12 +29,12 @@ describe("a friend's car, for who rides in it or watches it", () => {
 
   it.each([59, 60, 61, 75, 120, 144, 30, 20])('goes as it is driven, whatever screen the driver has (%i Hz)', (hz) => {
     const now = look(by(page(hz)), { page: page(60), way: GOOD });
-    expect(now.seat).toBeLessThan(0.5); expect(now.car).toBeLessThan(0.8); expect(now.speed).toBeLessThan(0.6); expect(now.along).toBeLessThan(0.02);
+    expect(now.seat).toBeLessThan(0.35); expect(now.car).toBeLessThan(0.45); expect(now.speed).toBeLessThan(0.3); expect(now.along).toBeLessThan(0.012);
   });
 
   it.each([60, 75, 120, 144])('and whatever screen who watches has (%i Hz)', (hz) => {
     const now = look(by(page(60)), { page: page(hz), way: GOOD });
-    expect(now.seat).toBeLessThan(0.3); expect(now.car).toBeLessThan(0.5); expect(now.along).toBeLessThan(0.02);
+    expect(now.seat).toBeLessThan(0.15); expect(now.car).toBeLessThan(0.3); expect(now.along).toBeLessThan(0.012);
   });
 
   it.each([
@@ -55,11 +55,12 @@ describe("a friend's car, for who rides in it or watches it", () => {
     }
   });
 
+  // (After a stall the run clock catches up by a tenth, and the places after it a few milliseconds later.)
   it.each([['59 Hz', page(59)], ['60 Hz', page(60)], ['144 Hz', page(144)], ['30 pictures a second', page(30)], ['a page that stands still for 0.2 s every 7 s', page(60, { stalls: [7000, 200] })], ['12 pictures a second', page(12)]])(
     'its places keep to the run clock, so that it stands right against the traffic: %s', (_name, p) => {
       const off = by(p).sent.filter((s) => s.at > 1000).map((s) => s.exact.runMs - s.clockMs);
       for (const x of off) expect(Math.abs(x)).toBeLessThanOrEqual(17.001);
-      for (let i = 0; i + 100 <= off.length; i += 100) expect(Math.abs(off.slice(i, i + 100).reduce((a, b) => a + b, 0) / 100)).toBeLessThan(8);
-      expect(Math.abs(off.reduce((a, b) => a + b, 0) / off.length)).toBeLessThan(2.5);
+      for (let i = 0; i + 100 <= off.length; i += 100) expect(Math.abs(off.slice(i, i + 100).reduce((a, b) => a + b, 0) / 100)).toBeLessThan(p.stalls ? 11 : 6);
+      expect(Math.abs(off.reduce((a, b) => a + b, 0) / off.length)).toBeLessThan(p.stalls ? 8 : 1.5);
     });
 });
