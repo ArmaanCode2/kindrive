@@ -139,7 +139,7 @@ vec4 kdRunning( vec2 q, float way, float lengths, float share ) {
  *   the beads in their way.
  * - While it rains (High): where a drop strikes, a ring runs outward for a moment.
  * - The bend itself, as a bump map does it: from how the place runs on over the picture. kdOwn: the edge of a drop that is turned
- *   to a lamp of the car itself has its light.
+ *   to a lamp of the car itself has its light. (Nothing here may come out as no number: a normal of length 0, a share over 1 at the edge of a triangle.)
  */
 export const DROPS_BEND = /* glsl */`
 		vec3 kdFlat = kdN, kdDay = vec3( 0.0 );
@@ -203,8 +203,8 @@ export const DROPS_BEND = /* glsl */`
 					kdSlope *= kdBead / sqrt( max( 1.0 - dot( kdSlope, kdSlope ), 0.2 ) );
 					vec3 kdA = cross( kdSeeY, normal ), kdB = cross( normal, kdSeeX );
 					float kdDet = dot( kdSeeX, kdA );
-					vec3 kdBent = normalize( abs( kdDet ) * normal + sign( kdDet ) * ( dot( kdSlope, kdQx ) * kdA + dot( kdSlope, kdQy ) * kdB ) );
-					if ( vKdGone.y > 0.02 ) kdOwn = vKdGone.y * smoothstep( 0.08, 0.6, dot( kdBent - normal, normalize( sign( kdDet ) * ( kdNearer.x * kdA + kdNearer.y * kdB ) + normal * 1e-9 ) ) );
+					vec3 kdBent = normalize( ( abs( kdDet ) + 1e-10 ) * normal + sign( kdDet ) * ( dot( kdSlope, kdQx ) * kdA + dot( kdSlope, kdQy ) * kdB ) );
+					if ( vKdGone.y > 0.02 ) kdOwn = min( vKdGone.y, 1.0 ) * smoothstep( 0.08, 0.6, dot( kdBent - normal, normalize( sign( kdDet ) * ( kdNearer.x * kdA + kdNearer.y * kdB ) + normal * 1e-9 ) ) );
 					kdN = inverseTransformDirection( kdBent, viewMatrix );
 				}
 			}
