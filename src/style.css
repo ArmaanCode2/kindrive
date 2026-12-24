@@ -1100,6 +1100,11 @@ body {
   color: var(--soft);
 }
 
+.run-next {
+  margin-bottom: 2px;
+  color: var(--amber);
+}
+
 /* ------------------------------------------------------------ P3: roles, run menu, viewer line */
 
 .btn.danger {
@@ -1315,8 +1320,8 @@ body {
   color: var(--muted);
 }
 
-/* What the leader picks for the run after this one. */
-.run-menu-next {
+/* What the leader picks for the run after this one; a line above it where seats come first. */
+.role-picker:not([hidden]) + .run-menu-next {
   margin-top: 14px;
   padding-top: 12px;
   border-top: 1px solid var(--line-soft);

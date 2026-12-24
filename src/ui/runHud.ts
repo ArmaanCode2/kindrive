@@ -41,6 +41,8 @@ export class RunHud {
   private readonly viewerEl: HTMLDivElement;
   private readonly rosterEl: HTMLUListElement;
   private readonly restartEl: HTMLDivElement;
+  private readonly nextEl: HTMLDivElement;
+  private readonly voteEl: HTMLDivElement;
   private readonly raceEl: HTMLDivElement;
   private readonly placeEl: HTMLElement;
   private readonly ofEl: HTMLSpanElement;
@@ -65,6 +67,9 @@ export class RunHud {
     this.viewerEl.setAttribute('role', 'status');
     this.rosterEl = el('ul', 'run-roster');
     this.restartEl = el('div', 'run-restart');
+    this.nextEl = el('div', 'run-next');
+    this.voteEl = el('div', '');
+    this.restartEl.append(this.nextEl, this.voteEl);
     this.panelEl.append(this.bannerEl, this.viewerEl, this.rosterEl, this.restartEl);
     this.raceEl = el('div', 'run-race');
     this.raceEl.hidden = true;
@@ -185,8 +190,13 @@ export class RunHud {
     this.rosterEl.replaceChildren(...rows);
     if (focusedId !== undefined) this.rosterEl.querySelector<HTMLElement>(`[data-id="${focusedId}"]`)?.focus();
     const r = view.restart, next = nextChoice(view.room);
-    // (The leader has picked another mode for the next run: that is what the vote is about.)
-    this.restartEl.textContent = `${next ? `Next run: ${choiceName(next)}. ` : ''}${r && r.pressed > 0 ? `${restartText(r)}${r.youPressed ? ' · R to take back' : ' · R to join'}`
-      : next ? 'R: vote to start it · Esc: run menu' : 'R: vote to restart · Esc: run menu'}`;
+    // The leader has picked another mode for the next run: that is what the vote is about.
+    this.nextEl.hidden = next === null;
+    this.nextEl.textContent = next ? `Next run: ${choiceName(next)}` : '';
+    if (r && r.pressed > 0) {
+      this.voteEl.textContent = `${restartText(r)}${r.youPressed ? ' · R to take back' : ' · R to join'}`;
+    } else {
+      this.voteEl.textContent = `R: vote to ${next ? 'start it' : 'restart'} · Esc: run menu`;
+    }
   }
 }

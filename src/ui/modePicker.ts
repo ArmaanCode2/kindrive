@@ -47,7 +47,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
   const night = el('option', '', `${PARTY_NAME}: all modes`);
   night.value = PARTY_ENTRY;
   mode.append(night);
-  const modeName = el('span', 'field-label', 'Mode');
+  const modeName = el('span', 'field-label', onTeams ? 'Mode' : 'Next run');
   modeLabel.append(modeName, mode);
   const lengthLabel = el('label', 'field'), length = el('select', 'input');
   act(length, 'race-length');

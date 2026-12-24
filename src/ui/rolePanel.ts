@@ -67,7 +67,7 @@ export class RolePanel {
 
     this.nextEl = el('div', 'run-menu-next');
     this.nextLine = el('p', 'run-menu-ask');
-    this.nextEl.append(el('div', 'role-title', 'Next run'), next.root, this.nextLine);
+    this.nextEl.append(next.root, this.nextLine);
     this.letGo(this.nextEl);
 
     this.leaveRow = el('div', 'lobby-actions');
