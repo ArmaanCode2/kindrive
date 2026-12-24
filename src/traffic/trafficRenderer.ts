@@ -37,6 +37,7 @@ export class TrafficRenderer {
         im.visible = false;
         im.frustumCulled = false;
         im.receiveShadow = false;
+        if (lod !== 1) im.renderOrder = -1; // before the road: what near ones hide of it is then not worked out
         im.setColorAt(0, this.color.set(0xffffff));
         scene.add(moving(im));
         return im;

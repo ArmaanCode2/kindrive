@@ -541,6 +541,7 @@ export class Game {
     moving(this.hood);
     this.hood.frustumCulled = false;
     this.hood.visible = false;
+    this.hood.renderOrder = -2; // (as in playerCarView.ts)
     this.ctx.scene.add(this.hood);
     for (let i = 0; i < MAX_PLAYERS; i++) this.remoteViews.push(null);
     const trafficMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, shadowSide: THREE.DoubleSide }), 'traffic');

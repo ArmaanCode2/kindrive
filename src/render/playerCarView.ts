@@ -117,6 +117,7 @@ export class PlayerCarView {
     this.body.castShadow = shadows;
     this.root.add(this.body);
     this.wheels = new THREE.InstancedMesh(playerWheel(this.car, this.drawn), material, 4);
+    this.body.renderOrder = this.wheels.renderOrder = -2; // before the road: what they hide of it is then not worked out
     playerWheel(this.car, this.drawn, true); // as for dress()
     // Instances with a colour like the body: the same shader. White is a wheel as it is; the green of it says how far the
     // wheel has turned, so that its caliper can stay behind (worldShading.ts, STILL).
