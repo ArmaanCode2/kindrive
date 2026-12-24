@@ -1,0 +1,2 @@
+S="SIZE=960x540|SETTLE=1500|VIEWS=chase|TIMES=7,13,18.9,20.3,23|WEATHERS=clear,cloudy,rain,storm,fog"
+node ../turn.mjs node ../batch.mjs "!../nan2.mjs" "zhigh|$S|PLACES=meadow,forest,coast,3000,town,6400" "zlow|TIER=low|$S|TIMES=7,18.9,23|PLACES=meadow,3000,6400" "zmid|TIER=mid|$S|TIMES=7,18.9,23|PLACES=town" "zcock|SIZE=960x540|VIEWS=cockpit|TIMES=6.4,7,18.9,23|WEATHERS=clear,rain" > ../f2.log 2>&1
