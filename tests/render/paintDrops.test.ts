@@ -1,0 +1,73 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { BEADS, dropPixels, DROPS, PaintWater } from '../../src/render/paintDrops';
+import { patchSurface, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+
+const run = (w: PaintWater, seconds: number, rain: number, speed = 0): void => { for (let t = 0; t < seconds; t += 1 / 60) w.update(1 / 60, rain, speed); };
+
+describe('water on the cars', () => {
+  it('is there from the start in the rain, and gathers within two seconds when it begins', () => {
+    const w = new PaintWater(); w.update(1 / 60, 1, 0); expect(w.water).toBe(1);
+    w.reset(); w.update(1 / 60, 0, 0); expect(w.water).toBe(0);
+    run(w, 0.3, 1); expect(w.water).toBeGreaterThan(0.1); expect(w.water).toBeLessThan(0.3);
+    run(w, 1.7, 1); expect(w.water).toBe(1);
+  });
+  it('dries off in about ten seconds, the runs first, and is all gone then', () => {
+    const w = new PaintWater(); w.update(0, 1, 0); run(w, 4, 0);
+    expect(w.water).toBeGreaterThan(0.5); expect(w.runs).toBeLessThan(0.05);
+    run(w, 7, 0); expect(w.water).toBe(0); expect(w.runs).toBe(0);
+  });
+  it('is less in steady rain than in a downpour, and stands still in a pause', () => {
+    const w = new PaintWater(); w.update(0, 0.5, 0); expect(w.water).toBeGreaterThan(0.6); expect(w.water).toBeLessThan(1);
+    const before = w.water; w.update(0, 0, 0); expect(w.water).toBe(before);
+  });
+  it('is blown back at speed, whichever way the car goes', () => {
+    const w = new PaintWater(); w.update(0, 1, 0); expect(w.wind).toBe(0);
+    run(w, 5, 1, 40); expect(w.wind).toBeCloseTo(1, 2); w.reset(); w.update(0, 1, -40); expect(w.wind).toBe(1);
+  });
+  it('asks nothing of the shader in dry weather and on Low', () => {
+    const w = new PaintWater(); w.update(0, 0, 30); w.show(2); expect(DROPS.kdBeads.value.x).toBe(0);
+    w.reset(); w.update(0, 1, 0); w.show(0); expect(DROPS.kdBeads.value.x).toBe(0);
+    w.show(1); expect(DROPS.kdBeads.value.x).toBe(1); expect(DROPS.kdBeads.value.w).toBe(0); w.show(2); expect(DROPS.kdBeads.value.w).toBe(1);
+    expect(WORLD.kdBeads).toBe(DROPS.kdBeads); expect(DROPS.kdDrops.value).not.toBeNull();
+    w.reset(); w.update(0, 0, 0); w.show(0);
+  });
+});
+
+describe('the picture of the beads', () => {
+  const px = dropPixels(5), n = BEADS.size;
+  it('has room between them, leans outward in every one, and knows the number of a bead beyond its edge', () => {
+    let wet = 0, lean = 0;
+    for (let i = 0; i < n * n; i++) {
+      if (px[i * 4 + 2] === 0) continue;
+      wet++; lean += px[i * 4] - 127.5;
+      const x = i % n, y = (i - x) / n;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) expect(px[(((y + dy + n) % n) * n + ((x + dx + n) % n)) * 4 + 3]).toBeGreaterThan(0);
+    }
+    expect(wet / (n * n)).toBeGreaterThan(0.2); expect(wet / (n * n)).toBeLessThan(0.6);
+    expect(Math.abs(lean / wet)).toBeLessThan(3); // (no side is preferred: far away the paint is flat)
+  });
+  it('is the same every time', () => { expect(dropPixels(5)).toEqual(px); });
+});
+
+describe('the shader', () => {
+  const compile = (kind: SurfaceKind) => {
+    const m = patchSurface(new THREE.MeshLambertMaterial(), kind), shader = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+    m.onBeforeCompile(shader as never, null as never); return shader;
+  };
+  it('has the water on every kind of paint and glass, behind one question, and nowhere else', () => {
+    for (const kind of ['paint', 'faded', 'traffic', 'glass', 'screen'] as const) {
+      const { fragmentShader: f, vertexShader: v, uniforms } = compile(kind);
+      expect(f.split('if ( kdBeads.x > 0.0 ) {')).toHaveLength(2); expect(v).toContain('vKdGone = '); expect(uniforms.kdDrops).toBe(DROPS.kdDrops);
+      expect(f.indexOf('textureLod( kdDrops')).toBeGreaterThan(f.indexOf('if ( kdBeads.x > 0.0 )'));
+    }
+    for (const kind of ['road', 'decor', 'prop', 'works'] as const) expect(compile(kind).fragmentShader).not.toContain('kdBeads');
+  });
+  it('takes the place from the mesh as it was made, so dents and wrecks keep their beads', () => {
+    expect(compile('traffic').vertexShader).toContain('vKdOnCar = position;'); expect(compile('paint').vertexShader).toContain('vKdPolice.xyz = position;');
+  });
+  it('lets every pattern go on when the clock and the road start again after 1000', () => {
+    const f = compile('paint').fragmentShader, lengths = [...f.matchAll(/> 0\.0 \? ([\d.]+) : ([\d.]+), 0\.62/g)].flatMap((x) => [Number(x[1]), Number(x[2])]);
+    expect(lengths).toHaveLength(2); for (const x of lengths) expect(x % 1).toBe(0);
+  });
+});
