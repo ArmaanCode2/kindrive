@@ -23,6 +23,14 @@ const DESPAWN_RESTING_BEHIND = 40;
 const DESPAWN_BEHIND = 150;
 /** A touch that would change a car's speed by less than this in one step, m/s, is a brush: it stays on its way. */
 const BRUSH = 1;
+/** For a brush nobody weighs more than this, kg: by its own weight a bus could run into us at 10 m/s and call it one. */
+const BRUSH_MASS = 4000;
+/**
+ * Who runs into us from behind and has changed our speed by this much, m/s, brakes, however softly it came: on its way for good it
+ * would push us along, our brakes held down. SHOVE_FORGOTTEN of it is forgotten every second, m/s.
+ */
+const SHOVE = 2.5;
+const SHOVE_FORGOTTEN = 0.5;
 const DRIVE_GAIN = 3;
 /** closingIn: the fastest and the longest car there is, how far beside us one still counts (m), and how many moments it looks at. */
 const FASTEST = Math.max(...OUR_LANE_INDEXES.map((i) => LANES[i].velocity));
@@ -46,6 +54,8 @@ export interface TrafficEntry {
   mode: EntryMode;
   seen: boolean;
   restSeconds: number;
+  /** How much it has pushed us along from behind lately, m/s (SHOVE). */
+  shoved: number;
   /** Speed the schedule gives it, along x and z. */
   vx: number;
   vz: number;
@@ -101,6 +111,7 @@ export class TrafficPhysics {
   private readonly sv2 = { x: 0, y: 0, z: 0 };
   private readonly q = { x: 0, y: 0, z: 0, w: 1 };
   private chassisHandle = -1;
+  private chassis: RAPIER.Collider | null = null;
   private listener: ChassisContactListener | null = null;
   /** Cars hit during the last postStep, entries 0..newHitCount-1 (reused objects). */
   readonly newHits: TrafficHit[] = [newHit(), newHit(), newHit(), newHit()];
@@ -117,7 +128,15 @@ export class TrafficPhysics {
     const e = this.byCollider.get(other);
     if (!e || e.mode === 'hit') return;
     if (this.newTouchCount < this.newTouches.length) this.newTouches[this.newTouchCount++] = e.id;
-    if (ev.totalForceMagnitude() * PHYSICS_DT < MODELS[e.model].mass * BRUSH) return;
+    const { mass, length } = MODELS[e.model], own = this.chassis?.parent();
+    let push = ev.totalForceMagnitude() * PHYSICS_DT;
+    if (own) {
+      const weight = own.mass(), v = Math.hypot(e.vx, e.vz), p = own.translation(this.sv), ahead = (p.x - e.curr.x) * e.vx + (p.z - e.curr.z) * e.vz;
+      if (v > 0 && ahead > (length / 2) * v) { const f = ev.totalForce(this.sv2); e.shoved += (Math.abs(f.x * e.vx + f.z * e.vz) / v) * PHYSICS_DT / weight; }
+      // On its schedule it does not give way at all, and the blow is as hard as against a wall: only the share between two cars counts.
+      if (e.mode === 'kinematic') push *= mass / (mass + weight);
+    }
+    if (push < Math.min(mass, BRUSH_MASS) * BRUSH && e.shoved < SHOVE) return;
     if (e.mode === 'kinematic') {
       // Hit before the promotion rule saw it coming: it drives on at its own speed, it does not stop dead.
       // (The body can't say: Rapier reports no velocity for a position-driven one.)
@@ -229,8 +248,10 @@ export class TrafficPhysics {
     for (const e of this.entries.values()) {
       copyPose(e.curr, e.prev);
       readPose(e.body, e.curr);
+      e.shoved = Math.max(0, e.shoved - SHOVE_FORGOTTEN * PHYSICS_DT);
     }
     this.chassisHandle = playerChassis.handle;
+    this.chassis = playerChassis;
     this.newHitCount = this.newTouchCount = 0;
     this.listener = listener;
     this.physics.events.drainContactForceEvents(this.onContact);
@@ -343,12 +364,12 @@ export class TrafficPhysics {
     return false;
   }
 
-  /** Whether a car of the schedule stands in a box now (centre at world z `worldZ`, `offset` metres beside the middle of the road), asked before it has a body. */
-  taken(seed: number, t: number, worldZ: number, offset: number, halfLength: number, halfWidth: number): boolean {
-    const n = carsInRange(seed, t, worldZ - halfLength - LONGEST_HALF - TAKEN_MARGIN, worldZ + halfLength + LONGEST_HALF + TAKEN_MARGIN, this.cars, OUR_LANE_INDEXES);
+  /** Whether a car of the schedule stands in a box now (centre at `at` along the road, `offset` metres beside the middle of the road), asked before it has a body. */
+  taken(seed: number, t: number, at: number, offset: number, halfLength: number, halfWidth: number): boolean {
+    const n = carsInRange(seed, t, at - halfLength - LONGEST_HALF - TAKEN_MARGIN, at + halfLength + LONGEST_HALF + TAKEN_MARGIN, this.cars, OUR_LANE_INDEXES);
     for (let i = 0; i < n; i++) {
       const c = this.cars[i], m = MODELS[c.model];
-      if (!this.removed.has(c.id) && Math.abs(c.z - worldZ) < m.length / 2 + halfLength + TAKEN_MARGIN && Math.abs(c.offset - offset) < m.width / 2 + halfWidth) return true;
+      if (!this.removed.has(c.id) && Math.abs(c.z - at) < m.length / 2 + halfLength + TAKEN_MARGIN && Math.abs(c.offset - offset) < m.width / 2 + halfWidth) return true;
     }
     return false;
   }
@@ -393,7 +414,7 @@ export class TrafficPhysics {
     );
     const e: TrafficEntry = {
       id: car.id, model: car.model, colorIndex: car.colorIndex, laneIndex: car.laneIndex, body, collider,
-      mode: 'kinematic', seen: true, restSeconds: 0, vx: this.vel.x, vz: this.vel.z, offset: car.offset, blink: car.blink, prev: newPose(), curr: newPose(),
+      mode: 'kinematic', seen: true, restSeconds: 0, shoved: 0, vx: this.vel.x, vz: this.vel.z, offset: car.offset, blink: car.blink, prev: newPose(), curr: newPose(),
     };
     readPose(body, e.curr);
     copyPose(e.curr, e.prev);
