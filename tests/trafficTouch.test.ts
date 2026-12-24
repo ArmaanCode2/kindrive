@@ -74,6 +74,20 @@ describe('touching the traffic', () => {
     const r = meet('m8', 5, 'rear', 0.5, 3); expect(r.hits).toBe(0); expect(r.lost).toBeLessThan(3);
   });
 
+  it('who runs into us from behind brakes, and does not push us along with our brakes held down', () => {
+    for (const car of ['swift', 'm8'] as const) for (const model of [1, 4, 5]) for (const closing of [0.5, 2, 6]) {
+      const c = target(model), v = c.velocity / sim.road.tangent(c.z).z, what = `${car}, ${MODELS[model].name} from behind at ${closing}`;
+      alone(car, c); put(c.z + (MODELS[model].length + SHAPES[car].length) / 2 + closing * 0.12 + 0.01, c.offset, 0, v - closing);
+      let from = Number.NaN, hits = 0;
+      for (let i = 0; i < 60 * 9; i++) {
+        sim.step(Number.isNaN(from) ? hold(v - closing, c.offset) : { ...hold(0, c.offset), throttle: 0, brake: sim.snapshot.speed > 0.5 ? 1 : 0, handbrake: sim.snapshot.speed <= 0.5 });
+        hits += sim.snapshot.newHitCount; if (Number.isNaN(from) && sim.snapshot.touchCount > 0) from = sim.worldZ();
+      }
+      console.log(`${what}: ${(sim.worldZ() - from).toFixed(0)} m to a stop, ${sim.snapshot.speed.toFixed(1)} m/s in the end, ${hits} hit`);
+      expect(from, what).not.toBeNaN(); expect(hits, what).toBe(1); expect(Math.abs(sim.snapshot.speed), what).toBeLessThan(1); expect(sim.worldZ() - from, what).toBeLessThan(90);
+    }
+  }, 30_000);
+
   it('a hit from behind still makes a wreck, which stands on the road and does not vanish before our eyes', () => {
     const r = meet('fortuner', 1, 'rear', 8, 0.6); expect(r.hits).toBe(1); expect(r.touches).toBeGreaterThan(0); expect(sim.snapshot.removedIds.has(r.id)).toBe(true);
     for (let i = 0; i < 60 * 16; i++) { const slow = sim.snapshot.speed <= 1; sim.step({ throttle: 0, brake: slow ? 0 : 1, handbrake: slow, steer: 0 }); }
