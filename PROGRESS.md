@@ -10,6 +10,9 @@
 | Collisions | done after the review: a brush (under 1 m/s, `BRUSH` in `trafficPhysics.ts`) leaves a traffic car on its way and still counts as a touch; whoever pushes us from behind by 2.5 m/s in all brakes (`SHOVE`; without it a bus pushed us for 530 m); wrecks stand on the road and go only 40 m behind us; walls without a kick at the joints (`WALL_NARROWS`, `WALL_TIP`); after a jump of the clock we are a ghost only if a car really stands in us (`taken`). At 180 km/h along a wall there are as many small knocks as before |
 | Being built side by side | branches `traffic` and `option` (five levels of traffic), `moods`, `drops`, `plates`, `perf`; `check` only looks for faults |
 | After that | the lobby in order, with the seat and the weather folded away (asked for by the owner), the whole suite, build and test players once, then ask before going live |
+
+The phases of `temp/plan-modes-later.md`:
+
 | Phase | State |
 |---|---|
 | 1 Who comes back is not hit from behind | built: `closingIn` in `trafficPhysics.ts` looks up in the schedule who gets here within 2.5 s, `updateGhost` stays a ghost for it (3 s at least, 8 s at most); tests in `simulationGhost.test.ts`; all tests pass in the cloud |
