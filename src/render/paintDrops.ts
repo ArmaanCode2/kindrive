@@ -34,7 +34,7 @@ export class PaintWater {
   update(dt: number, rain: number, speed: number): void {
     const want = Math.min(1, rain * 1.7), run = Math.min(1, rain * 1.5), wind = Math.min(1, Math.max(0, (Math.abs(speed) - WIND[0]) / (WIND[1] - WIND[0])));
     if (!this.known) { this.known = true; this.water = want; this.runs = run; this.wind = wind; return; }
-    this.water = want > this.water ? Math.min(want, this.water + dt / GATHER) : Math.max(want, this.water - dt / DRY);
+    this.water = want > this.water ? Math.min(want, this.water + dt / GATHER) : Math.max(want, this.water - (dt / DRY) * (1 + this.wind)); // (at speed it is blown off, too)
     this.runs += (run - this.runs) * Math.min(1, dt / 1.2);
     if (run === 0 && this.runs < 0.01) this.runs = 0;
     this.wind += (wind - this.wind) * Math.min(1, dt / 0.7);
@@ -129,7 +129,7 @@ vec4 kdRunning( vec2 q, float way, float lengths, float share ) {
 /**
  * Fragment, at the start of the paint: kdN bends with the water. kdFlat: the paint under it; kdBead: how much water is here;
  * kdRim: how near the edge of a drop. In this order (written here, not in the text: that is sent to the players):
- * - kdHold: what holds water is smooth and open to the sky: paint, glass, glossy trim. No tyres, no rims, no lamp that is lit.
+ * - kdHold: what holds water is smooth and open to the sky: paint, glass, glossy trim. No tyres, no rims, no lamp that is lit, no lettering of the police.
  * - kdQ: the place in the plane this part faces: from above, from the side, from the ends; the second number grows the way water goes.
  * - kdMuch: most of it lies on what faces up, less on the sides, none underneath. In the wind it gathers where a surface bends down
  *   to the rear, and the beads on top are drawn out (kdLong), from the nose on.
@@ -150,7 +150,7 @@ export const DROPS_BEND = /* glsl */`
 			float kdPixel = sqrt( length( cross( kdSeeX, kdSeeY ) ) );
 			float kdHold = smoothstep( 0.72, 0.86, vKdSurface.x ) * smoothstep( 0.95, 0.6, vKdFinish.z ) * smoothstep( 0.5, 0.2, max( vKdSurface.y, vKdSurface.z ) ) * smoothstep( 0.017, 0.0095, kdPixel );
 			#ifdef KD_STILL
-			if ( vKdPolice.w < - 0.5 ) kdHold = 0.0;
+			if ( vKdPolice.w < - 0.5 || vKdPolice.w > 8.5 ) kdHold = 0.0;
 			#endif
 			if ( kdHold > 0.004 ) {
 				float kdUp = vKdSurface.w, kdEnd = abs( vKdFinish.w ), kdSide = sqrt( max( 1.0 - kdUp * kdUp - kdEnd * kdEnd, 0.0 ) );
@@ -225,7 +225,7 @@ export const DROPS_LENS = /* glsl */`
 
 /**
  * Fragment, on top of the paint: what shines in every drop. The sky; the street lamps, which run through it as the car passes
- * them (kdPost: the one ahead or behind, kdNext: the one after it); the headlights behind; the car's own lamps beside it. How bright each is comes from the world's own functions.
+ * them (kdPost: the one ahead or behind, kdNext: the one after it); the headlights behind; police lights; the car's own lamps beside it. How bright each is comes from the world's own functions.
  */
 export const dropsGlint = (lamp: { spacing: number; height: number; arm: number }): string => /* glsl */`
 		if ( kdBead > 0.0 ) {
@@ -235,6 +235,7 @@ export const dropsGlint = (lamp: { spacing: number; height: number; arm: number 
 				kdShine += kdLampColor * ( ( 1.0 - kdCover ) * ( kdLampPart( kdPost.y, kdPost.x, kdPost.z ) * pow( max( dot( kdN, normalize( normalize( kdPost ) + kdV ) ), 0.0 ), 80.0 ) + kdLampPart( kdNext.y, kdNext.x, kdNext.z ) * pow( max( dot( kdN, normalize( normalize( kdNext ) + kdV ) ), 0.0 ), 80.0 ) ) );
 			}
 			if ( kdHead > 0.0 ) kdShine += vec3( 1.0, 0.94, 0.82 ) * ( 0.5 * kdHead * kdHeadAt( vKdWorld, kdFlat ) * pow( max( dot( kdN, normalize( normalize( kdHeadPos - vKdWorld ) + kdV ) ), 0.0 ), 60.0 ) );
+			if ( kdBeacons > 0.0 ) kdShine += kdBeaconMirror( vKdWorld, kdR, 1.2, 9.0 ) * 1.5;
 			if ( kdOwn > 0.0 ) kdShine += ( KD_ON_CAR.z > 0.0 ? vec3( 1.9, 1.8, 1.6 ) : vec3( 2.4, 0.12, 0.06 ) ) * ( kdOwn * max( kdCarLights, 0.2 ) );
 			outgoingLight += kdShine * kdBead;
 		}
