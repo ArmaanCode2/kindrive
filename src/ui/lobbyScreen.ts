@@ -14,6 +14,7 @@ import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { allGuided } from '../game/copilot';
 import { modeOf } from '../game/race';
+import { DEFAULT_TRAFFIC } from '../traffic/conveyor';
 import { isRunScreen, playerTag, readyText, roleText, waitLine, type LobbyView } from './lobbyState';
 import { linkLight } from './linkLight';
 import { portrait } from './lookPicker';
@@ -161,8 +162,8 @@ export class LobbyScreen {
     blurInside(this.panel);
   }
 
-  /** `sky`, `race`, `bumping`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
-  render(v: LobbyView, sky = v.room?.sky, race = v.room?.race, bumping = v.room?.bumping ?? false): void {
+  /** `sky`, `race`, `bumping`, `traffic`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
+  render(v: LobbyView, sky = v.room?.sky, race = v.room?.race, bumping = v.room?.bumping ?? false, traffic = v.room?.traffic ?? DEFAULT_TRAFFIC): void {
     if (isRunScreen(v.screen)) {
       this.hide();
       return;
@@ -191,7 +192,7 @@ export class LobbyScreen {
     (this.cars.firstElementChild as HTMLElement).hidden = v.choices?.role !== 'driver';
     this.sky.root.hidden = this.race.root.hidden = this.bumps.root.hidden = !(inRoom && v.room);
     if (race) this.race.show(race, v.me?.leader ?? false, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players));
-    if (sky) this.sky.show(sky, v.me?.leader ?? false);
+    if (sky) this.sky.show(sky, seatsFirst ? null : traffic, v.me?.leader ?? false); // (Co-pilot has light traffic of its own)
     this.bumps.show(bumping, v.me?.leader ?? false);
     if (showRoles && v.choices) {
       this.roleTitle.textContent = 'Your seat';
