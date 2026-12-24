@@ -89,7 +89,8 @@ export class SlowView {
     if (this.count === 0) return false;
     let k = 0;
     while (k < this.count - 2 && this.rows[this.row(k + 1)] <= t) k++;
-    const r = this.rows, a = this.row(k), b = this.row(Math.min(this.count - 1, k + 1)), gap = r[b] - r[a], f = gap > 0 ? Math.min(1, Math.max(0, (t - r[a]) / gap)) : 0;
+    const r = this.rows, before = this.row(k), b = this.row(Math.min(this.count - 1, k + 1)), gap = r[b] - r[before], f = gap > 0 ? Math.min(1, Math.max(0, (t - r[before]) / gap)) : 0;
+    const a = f < 1 ? before : b; // (at the newest picture who is there, and who is gone, is as in that one)
     const o = this.own;
     o.px = this.mix(a + 1, b + 1, f); o.py = this.mix(a + 2, b + 2, f); o.pz = this.mix(a + 3, b + 3, f);
     o.vx = this.mix(a + 8, b + 8, f); o.vy = this.mix(a + 9, b + 9, f); o.vz = this.mix(a + 10, b + 10, f);
