@@ -69,6 +69,40 @@ describe('ChunkManager props when the view distance shrinks', () => {
     for (let z = 0; z <= 2000; z += 50) { mgr.update(z); expect(shown(lamps).length).toBe(9 * 2); }
   });
 
+  it('builds the next chunk a piece a picture, and nothing shows of it before the road gets there', () => {
+    const all = (m: ReturnType<typeof setup>) => ({ roads: roads(m.scene), plants: allPlants(m.plants).map((z) => z.toFixed(3)).sort() });
+    for (const [ahead, step] of [[600, 0.8], [700, 1.4], [250, 1]]) {
+      const driven = setup(); driven.mgr.setAhead(ahead); driven.mgr.update(1000);
+      for (let z = 1000; z < 1500; z += step) {
+        expect(driven.mgr.update(z), `a whole chunk at once at ${z} m, ${ahead} m ahead`).toBe(0);
+        if (z % 25 >= step) continue;
+        const fresh = setup(); fresh.mgr.setAhead(ahead); fresh.mgr.update(z);
+        const [a, b] = [all(driven), all(fresh)];
+        expect(a.roads).toEqual(b.roads); expect(a.plants).toEqual(b.plants);
+        // What lines the road may stand on the next hundred metres already, where nobody can see it yet.
+        const end = Math.max(...b.roads) + 100, near = (im: THREE.InstancedMesh) => shown(im).filter((at) => at < end - 1).map((at) => at.toFixed(3)).sort();
+        for (const k of ['lamps', 'markers', 'railPosts', 'houses'] as const) expect(near(driven[k])).toEqual(near(fresh[k]));
+      }
+    }
+  });
+
+  it('forgets the chunk on its way when the car is put somewhere else or the view turns round', () => {
+    const list = (m: ReturnType<typeof setup>) => [...allPlants(m.plants), ...[m.lamps, m.markers, m.railPosts, m.houses].flatMap(shown)].map((z) => z.toFixed(3)).sort();
+    const { mgr, ...rest } = setup(), m = { mgr, ...rest }; mgr.setAhead(600);
+    for (const [z, back] of [[1000, false], [1080, false], [1081, false], [1082, false], [5020, false], [5085, false], [5086, true], [5086, true], [5086, true], [5086, true], [5086, true], [5086, true], [5086, false], [5086, false], [5086, false], [5086, false], [5086, false], [5020, false]] as const) mgr.update(z, back);
+    const fresh = setup(); fresh.mgr.setAhead(600); fresh.mgr.update(5020);
+    expect(list(m)).toEqual(list(fresh));
+  });
+
+  it('a lower level takes plants away without planting the others again', () => {
+    const { mgr, plants, tufts } = setup(), kinds = () => [...allPlants(plants), ...shown(tufts)].map((z) => z.toFixed(3)).sort(); mgr.setAhead(600); mgr.update(1000);
+    for (const n of [40, 90, 150, 90, 40, 0, 150]) {
+      mgr.setPlants(n);
+      const fresh = setup(); fresh.mgr.setPlants(n); fresh.mgr.setAhead(600); fresh.mgr.update(1000);
+      expect(kinds()).toEqual([...allPlants(fresh.plants), ...shown(fresh.tufts)].map((z) => z.toFixed(3)).sort());
+    }
+  });
+
   it('plants the same places after a detour, whatever slot they get', () => {
     const { mgr, plants } = setup(); mgr.setAhead(600);
     mgr.update(5000); const first = allPlants(plants).sort((a, b) => a - b);
