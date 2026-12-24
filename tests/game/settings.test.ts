@@ -50,6 +50,19 @@ describe('settings', () => {
     expect(new SettingsStore(store).get()).toEqual(DEFAULT_SETTINGS);
   });
 
+  it('how much traffic: normal to begin with, one of the five, and any other setting leaves it alone', () => {
+    const store = memory(), a = new SettingsStore(store);
+    expect(a.get().traffic).toBe('normal');
+    a.update({ traffic: 'packed' });
+    a.update({ display: { units: 'mph' } });
+    a.update({ sky: { weather: 'fog' } });
+    expect(a.get()).toMatchObject({ traffic: 'packed', sky: { weather: 'fog', time: 'random' } });
+    expect(new SettingsStore(store).get().traffic).toBe('packed');
+    for (const bad of ['heavy', 3, null, {}]) expect(sanitizeSettings({ traffic: bad }).traffic).toBe('normal');
+    a.reset();
+    expect(a.get().traffic).toBe('normal');
+  });
+
   it('migrates the old F4 tier choice once', () => {
     expect(new SettingsStore(memory({ [LEGACY_TIER_KEY]: 'low' })).get().graphics.tier).toBe('low');
     expect(new SettingsStore(memory({ [LEGACY_TIER_KEY]: 'garbage' })).get().graphics.tier).toBe('auto');

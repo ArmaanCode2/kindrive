@@ -61,6 +61,17 @@ describe('shake math', () => {
   });
 });
 
+describe('looking up from behind the car', () => {
+  it('keeps the camera over the road with every car, and still looks up', () => {
+    for (const mode of ['chase', 'behind', 'wide'] as const) for (const id of CAR_IDS) {
+      const rig = new CameraRig(16 / 9, 500), at = new THREE.Vector3(0, 0, 1), up = (): number => at.set(0, 0, -1).applyQuaternion(rig.camera.quaternion).y;
+      rig.steady = true; rig.setMode(mode); rig.follow(SHAPES[id].length, SHAPES[id].height); drive(rig, 60); const before = up();
+      rig.look(0, -9, true, DT); drive(rig, 60, 20);
+      expect(rig.camera.position.y - 0.57 + ORIGIN, `${id}, ${mode}`).toBeGreaterThan(0.45); expect(up() - before, `${id}, ${mode}`).toBeGreaterThan(0.08);
+    }
+  });
+});
+
 describe('CameraRig shake', () => {
   for (const mode of ['chase', 'cockpit'] as const) {
     it(`shakes the ${mode} camera, then returns exactly to the unshaken path`, () => {

@@ -31,7 +31,7 @@ import { createRoom, roomsClosed } from './roomApi';
 
 /** The room this tab is in (sessionStorage), so a reload rejoins it straight away. */
 const ACTIVE_ROOM_KEY = 'kindrive.activeRoom';
-/** How often the lobby's link lights are brought up to date. */
+/** How often the lobby's link lights, and the vote in the run menu, are brought up to date. */
 const LINK_LIGHT_MS = 1000;
 
 /** Storage access can throw (blocked storage, sandboxed iframes); identity.ts catches per call. */
@@ -64,14 +64,14 @@ export class App {
 
   constructor(private readonly game: Game, uiRoot: HTMLElement, private readonly store: SettingsStore) {
     this.nickname = loadNickname(this.local);
-    const soloSky = skyPicker((sky) => store.update({ sky }));
+    const soloSky = skyPicker((sky) => store.update({ sky }), (traffic) => store.update({ traffic }));
     store.subscribe((s) => {
-      soloSky.show(s.sky, true);
+      soloSky.show(s.sky, s.traffic, true);
       this.session?.chooseCar(s.driving.car);
       this.session?.chooseLook(s.driving.look);
       if (this.menu.visible) this.menu.showBest(); // in the units chosen now
     });
-    soloSky.show(store.get().sky, true);
+    soloSky.show(store.get().sky, store.get().traffic, true);
     this.menu = new StartMenu(uiRoot, {
       solo: () => this.solo(),
       create: (nickname) => void this.create(nickname),
@@ -85,13 +85,16 @@ export class App {
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
-    }, (code) => roomLink(location.origin, code), driverPickers(store), skyPicker((sky) => this.session?.chooseSky(sky)), modePicker((race) => this.session?.chooseRace(race), () => this.session?.makeTeams()),
+    }, (code) => roomLink(location.origin, code), driverPickers(store), skyPicker((sky) => this.session?.chooseSky(sky), (traffic) => this.session?.chooseTraffic(traffic)), modePicker((race) => this.session?.chooseRace(race), () => this.session?.makeTeams()),
       bumpPicker((on) => this.session?.chooseBumping(on)));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),
       leaveCar: () => this.session?.leaveCar(),
       leaveRoom: () => this.leave(),
-    });
+      vote: () => this.session?.toggleRestart(),
+      voting: () => this.session?.voting ?? 'none',
+      nextRace: () => this.session?.race ?? null,
+    }, modePicker((race) => this.session?.chooseRace(race), null));
     // Closing the crash menu hands the camera back from your ragdoll (not when the run ending closed it).
     this.runMenu.onClose = (byPlayer) => {
       if (byPlayer) game.leaveCrashCamera();
@@ -140,7 +143,7 @@ export class App {
       window.addEventListener(type, active, { capture: true, passive: true });
     }
     window.addEventListener('popstate', () => this.route());
-    setInterval(() => this.lobby.updateLinks(), LINK_LIGHT_MS);
+    setInterval(() => { this.lobby.updateLinks(); this.runMenu.tick(); }, LINK_LIGHT_MS);
   }
 
   /** Show what the URL asks for. `autoSolo` (?solo) skips the menu, for quick checks. */
@@ -181,7 +184,7 @@ export class App {
 
   /** Counts what the player asked for: a new room that comes after they went elsewhere (the browser's Back) is not joined. */
   private asked = 0;
-  /** The room this page made, until we have been in it: it starts with the weather and time picked in the menu. */
+  /** The room this page made, until we have been in it: it starts with the weather, time and traffic picked in the menu. */
   private made = '';
   /** How many were in the room, and whether the results were on screen, when we last looked: what changes is heard. */
   private here = 0;
@@ -230,7 +233,7 @@ export class App {
     const session = new MultiplayerSession({
       code, url: wsUrl(location, code), nickname, clientId: getClientId(this.tab), host: this.game.runHost,
       store: this.tab, // our crash in the current run survives a reload of this tab
-      sky: code === this.made ? this.store.get().sky : undefined,
+      ...(code === this.made ? { sky: this.store.get().sky, traffic: this.store.get().traffic } : {}),
     });
     session.onChange = (state) => this.render(session, state);
     this.session = session;
@@ -311,7 +314,7 @@ export class App {
     if (results !== null && this.faces.looks.size === 0) for (const r of results) this.faces.looks.set(r.id, session.lookOf(r.id));
     this.soundOf(state, showResults);
     if (session.inEpilogue || showResults) this.lobby.hide();
-    else this.lobby.render(view, session.sky, session.race, session.bumping);
+    else this.lobby.render(view, session.sky, session.race, session.bumping, session.traffic);
     this.runMenu.render(view);
     this.game.runHud.render(view);
     if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced, winsLine(state.room?.players ?? []), (id) => this.faces.looks.get(id) ?? DEFAULT_LOOK, session.race.party ? MODE_NAMES[modeOf(session.race)] : '', this.resultsWait(view));
