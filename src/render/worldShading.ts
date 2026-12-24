@@ -578,6 +578,7 @@ const FRAGMENT_COLOR = /* glsl */`
 	#endif
 `;
 
+/** When the light is added up: lamps, mirrors, paint. At the edge of a triangle the numbers of its corners run on beyond them, over 1 and under 0, so paint holds them in bounds (kdLook): else a pixel there can come out as no number at all, and the glow makes a white spark of it. */
 const FRAGMENT_LIGHT = /* glsl */`
 	vec3 kdN = inverseTransformDirection( normal, viewMatrix );
 	vec3 kdV = normalize( cameraPosition - vKdWorld );
@@ -682,7 +683,8 @@ ${DROPS_BEND}		#ifdef KD_STILL
 		#else
 		const float kdFlakes = 1.0;
 		#endif
-		float kdCoat = vKdSurface.x, kdMetal = vKdFinish.x * kdFlakes, kdRough = vKdFinish.y, kdOpen = 1.0 - vKdFinish.z;
+		vec3 kdLook = clamp( vKdFinish.xyz, 0.0, 1.0 );
+		float kdCoat = clamp( vKdSurface.x, 0.0, 1.0 ), kdMetal = kdLook.x * kdFlakes, kdRough = kdLook.y, kdOpen = 1.0 - kdLook.z;
 		float kdFacing = clamp( dot( kdFlat, kdV ), 0.0, 1.0 ), kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
 		vec3 kdLampSeen = kdLampColor * ( 1.3 * ( 1.0 - kdCover ) * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
 		if ( kdBeacons > 0.0 ) kdLampSeen += kdBeaconMirror( vKdWorld, kdR, 5.0, 60.0 ) * 1.5;
@@ -699,6 +701,7 @@ ${DROPS_LENS}		// The lacquer itself: a sharp mirror, weak from above and strong
 		outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
 ${dropsGlint(LAMP)}		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
 		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 2.7, 0.13, 0.07 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
+		outgoingLight = max( outgoingLight, vec3( 0.0 ) );
 		#ifdef KD_STILL
 		if ( vKdPolice.w < - 0.5 ) outgoingLight += vKdPolice.rgb;
 		#endif
