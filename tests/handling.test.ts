@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { steerLimit, steerLock } from '../src/vehicle/handling';
+import { steerFor, steerLimit, steerLock } from '../src/vehicle/handling';
 import { approach, smoothSteer, stickSteer } from '../src/input/steering';
 
 const deg = (d: number) => (d * Math.PI) / 180;
@@ -22,6 +22,16 @@ describe('steerLock', () => {
   });
   it('treats reverse speed like forward speed', () => {
     expect(steerLock(-10)).toBeCloseTo(steerLock(10), 9);
+  });
+});
+
+describe('steerFor', () => {
+  it('turns the wheels for the bend a push needs, at any speed: far less than its share of the grip', () => {
+    for (const v of [15, 36, 60]) expect(Math.tan(steerFor(0.8, v) * steerLock(v)) * v * v / 2.72).toBeCloseTo(0.8, 6);
+    expect(steerFor(0.8, 36)).toBeLessThan(0.025); expect(steerFor(-2, 36)).toBeCloseTo(-steerFor(2, 36), 9);
+  });
+  it('is never more than full steering, and finite at a standstill', () => {
+    expect(steerFor(500, 20)).toBe(1); expect(steerFor(-500, 2)).toBe(-1); expect(Number.isFinite(steerFor(1, 0))).toBe(true);
   });
 });
 

@@ -37,12 +37,15 @@ The rules for players are in `plan-modes.md`. This is where they live in the cod
 - After a round that somebody finished or lost, the seats of every team move on by one, in the lobby, where everybody sees it and can change it. After "restart" they stay.
 
 **`play.blind`**, in every snapshot: per car `{ slot, hits, peek, alone, crew }`. `crew`: who began in it, for the wins and the results.
-- A hit that would end the run takes the way of the chase: `down()`, a new `life`, back on the road after 4.5 s (that is the time it costs). The third one is `goOut('crashed')`.
-- `peek`: the driver asks once, the room notes it, 5 s are added to their time at the gate.
-- The guide is away for more than 10 s, or has left the seat: the passenger moves up. Nobody there: result `alone` at once, the car may roll on (as `won` does in Last one out), the cloth is gone.
+- A hit that would end the run takes the way of the chase: `down()`, a new `life`, back on the road after 5 s in this mode (that is the time it costs; `COME_BACK_MS`, 4.5 s, stays the least). The third one is `goOut('crashed')`. `comesBack` in the room and in `multiplayer.ts` both ask for the chase alone today.
+- `peek`: the driver asks once, the room notes it, 5 s are added to their time at the gate. So the first car through may not have won: with a peek and another team still on the road the finish says "FINISHED" and the time, no place.
+- The others get 120 s after the first one is in, not 60: blind teams are further apart.
+- The guide is away for more than 10 s, or has left the seat: the passenger moves up. Nobody there: result `alone` at once, the car may roll on (as `won` does in Last one out: `isIn` takes both), the cloth is gone.
 - Pages decide nothing. "Blind" is a pure question to the snapshot: this car is in `play.blind`, is not `alone`, is not through the gate, and its guide is connected in seat 1.
 
-**The cloth** is one element over the picture and under the speed, so it covers the mirrors, every view and all three levels of detail. Thin: the picture behind it blurred. It falls at the finish and when the team is out, and lifts for a peek. The driver's page stays in the first person, their map is dark, and their view keys do nothing; the passenger stays in the first person too.
+**The cloth** is one element over the picture and under the speed, so it covers the mirrors, every view and all three levels of detail. Normal: a strip free at the top (sky, mirror, a little road) and one at the bottom (wheel, speed, a little bonnet). Thin: the picture behind it blurred. Thick: only the strip at the bottom. It falls at the finish and when the team is out, and lifts for a peek. The driver's page stays in the first person, their map is dark, and their view keys do nothing; the passenger stays in the first person too. Traffic beside the car and the grooves at the lane edge are louder for a blind driver.
+
+**Alone against the clock.** With one team in the run its best time for that length is kept on the driver's computer (best.ts), and the results say when it was beaten.
 
 **Guide.** Road notes from the road itself (pure: the next bend, its side, how sharp, how long, how far; tunnel; gate). Shoulder taps: the arrow keys (they do nothing for a passenger today) go straight to the driver's page as a small text over the direct link, or through the room without one; heard in that ear, felt on the gamepad, seen as a dent at that edge of the cloth. At most four a second.
 
