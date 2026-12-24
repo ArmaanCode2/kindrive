@@ -136,7 +136,7 @@ const FRAGMENT_PICTURE = /* glsl */`
 			vec2 kdOne = 1.3 / kdSize;
 			kdSlope = vec2( textureGrad( map, vMapUv + vec2( kdOne.x, 0.0 ), kdDx, kdDy ).g - textureGrad( map, vMapUv - vec2( kdOne.x, 0.0 ), kdDx, kdDy ).g, textureGrad( map, vMapUv + vec2( 0.0, kdOne.y ), kdDx, kdDy ).g - textureGrad( map, vMapUv - vec2( 0.0, kdOne.y ), kdDx, kdDy ).g ) * smoothstep( 3.5, 1.2, kdSmall );
 			float kdRim = kdSlope.y - 0.35 * kdSlope.x;
-			kdRead = kdRead * ( 1.0 + 0.4 * min( kdRim, 0.0 ) ) + 0.14 * max( kdRim, 0.0 );
+			kdRead = kdRead * ( 1.0 + 0.55 * min( kdRim, 0.0 ) ) + 0.24 * max( kdRim, 0.0 );
 		}
 		diffuseColor.rgb *= kdRead * 0.78;
 	}
@@ -157,9 +157,9 @@ const FRAGMENT_GLOW = /* glsl */`
 			vec3 kdLit = normalize( vec3( kdSlope, 1.0 ) ), kdA = vec3( vec2( ${f(LAMP.x)}, ${f(PLATE.high / 2 + 0.01)} ) - vKdPlate.xy, 0.045 ), kdB = vec3( vec2( ${f(-LAMP.x)}, ${f(PLATE.high / 2 + 0.01)} ) - vKdPlate.xy, 0.045 );
 			float kdNearA = dot( kdA, kdA ) + 0.0045, kdNearB = dot( kdB, kdB ) + 0.0045;
 			float kdOwn = max( dot( kdLit, kdA ), 0.0 ) * inversesqrt( kdNearA ) / kdNearA + max( dot( kdLit, kdB ), 0.0 ) * inversesqrt( kdNearB ) / kdNearB;
-			outgoingLight += diffuseColor.rgb * ( vec3( 1.0, 0.95, 0.85 ) * ( 0.0155 * kdCarLights * kdOwn ) + vec3( 1.0, 0.05, 0.025 ) * ( ( 0.1 * kdCarLights + 0.32 * vKdPlate.w ) * ( 0.35 + 0.65 * smoothstep( 0.05, 0.27, abs( vKdPlate.x ) ) ) ) );
+			outgoingLight += diffuseColor.rgb * ( vec3( 1.0, 0.95, 0.85 ) * ( 0.012 * kdCarLights * kdOwn ) + vec3( 1.0, 0.05, 0.025 ) * ( ( 0.1 * kdCarLights + 0.32 * vKdPlate.w ) * ( 0.35 + 0.65 * smoothstep( 0.05, 0.27, abs( vKdPlate.x ) ) ) ) );
 		}
-	} else if ( vKdPart < -0.5 ) outgoingLight += vec3( 2.2, 2.0, 1.65 ) * kdCarLights;
+	} else if ( vKdPart < -0.5 ) outgoingLight += vec3( 1.8, 1.64, 1.35 ) * kdCarLights;
 `;
 
 /** The paint of the cars, with all that above put into it at places that three.js itself names. */
