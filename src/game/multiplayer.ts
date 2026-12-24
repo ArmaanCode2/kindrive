@@ -181,7 +181,7 @@ const CHOICE_GAP_MS = 600;
 
 /** Our own crash in a run, until the room has us out. */
 /** Our car comes back rolling at least, and at most, this fast, m/s. */
-const COME_BACK_SPEED = 22;
+const COME_BACK_SPEED = 82 / 3.6; // (as fast as the slow lane: slower, and the traffic runs into it)
 const COME_BACK_FASTEST = 45;
 /** Police chase, near a catch: our place goes to the room this often, ms. */
 const PLACE_EVERY_MS = 200;

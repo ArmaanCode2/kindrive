@@ -66,9 +66,9 @@ const CLOCK_SLEW_SHARE = 0.1;
  */
 const GHOST_MARGIN_LONG = 1.5;
 const GHOST_MARGIN_LAT = 0.5;
-/** Physics steps a resumed car stays a ghost (RESUME_GHOST_MS). Counted in steps, so clock snaps can't shorten it. */
-/** After a jump of the clock: until the traffic has its bodies again. */
+/** After a jump of the clock it is one until the traffic has its bodies again. */
 const SNAP_GHOST_STEPS = 2;
+/** Physics steps a resumed car stays a ghost (RESUME_GHOST_MS). Counted in steps, so clock snaps can't shorten it. */
 const RESUME_GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
 /**
  * After that it stays a ghost while a faster car would reach it within CLOSING_SECONDS: traffic never brakes, and whoever comes
@@ -154,6 +154,8 @@ export class Simulation {
   private ghostSteps = 0;
   /** Physics steps it may stay one after those, while somebody faster is close behind. */
   private ghostHold = 0;
+  /** A ghost only because the clock jumped: solid as soon as nobody is in us, with no room to spare. */
+  private ghostJumped = false;
   /** The finish is on the picture (coast). */
   private coasting = false;
   /** Physics steps run since the car was paused (paused time that was actually simulated). */
@@ -245,8 +247,13 @@ export class Simulation {
       this.runTime = targetSeconds;
       this.traffic.resetBubble();
       this.clockSnaps++;
-      // The traffic is put somewhere else, maybe where we are: solid again once nobody is in us.
-      if (!this.crashed) { this.ghostSteps = Math.max(this.ghostSteps, SNAP_GHOST_STEPS); this.updateGhost(); }
+      // The traffic is put somewhere else. If that is where we are, we let it out of us before we are solid again; else nothing changes.
+      const p = this.car.currPos, z = p.z + this.bodiesOriginZ;
+      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, z, this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
+        this.ghostSteps = SNAP_GHOST_STEPS;
+        this.ghostJumped = true;
+        this.updateGhost();
+      }
     } else {
       const stepped = this.runTime - this.lastSyncRunTime; // NaN on the first call of a run
       const limit = stepped > 0 ? Math.max(CLOCK_SLEW_SECONDS, Math.min(CLOCK_SNAP_SECONDS, stepped) * CLOCK_SLEW_SHARE) : CLOCK_SLEW_SECONDS;
@@ -750,13 +757,14 @@ export class Simulation {
       const t = this.car.currPos, q = this.car.currRot;
       const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
       ghost = this.traffic.overlapsBox(t.x, t.z, fx, fz, halfLength(this.car.id), halfWidth(this.car.id),
-        GHOST_MARGIN_LONG, GHOST_MARGIN_LAT);
+        this.ghostJumped ? 0 : GHOST_MARGIN_LONG, this.ghostJumped ? 0 : GHOST_MARGIN_LAT);
       if (!ghost && this.ghostHold > 0) {
         this.ghostHold--;
         const z = t.z + this.bodiesOriginZ;
         ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, z, this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
       }
     }
+    if (this.paused || !ghost) this.ghostJumped = false;
     if (ghost !== this.ghost) {
       this.ghost = ghost;
       this.car.setGhost(ghost);

@@ -76,13 +76,13 @@ describe('promoted traffic follows the schedule', () => {
     expect(n).toBeGreaterThan(0);
     const target = { ...cars[0] };
     const spec = MODELS[target.model];
-    // A light, unhurried body grazing its side: slow enough relative to it that it is not promoted first.
+    // A body as heavy as a car that runs into its side. (A light brush would leave it on its way: trafficTouch.test.ts.)
     const lane = LANES[1];
     const p0 = road.pointAt(target.z, target.offset - spec.width / 2 - 0.25);
     const tan = road.tangent(target.z);
     const body = physics.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p0.x, p0.y + 1, p0.z).setGravityScale(0)
-      .setLinvel(tan.x * lane.velocity + tan.z * 1.5, 0, tan.z * lane.velocity - tan.x * 1.5));
-    const chassis = physics.world.createCollider(RAPIER.ColliderDesc.cuboid(0.2, 0.3, 1).setDensity(400)
+      .setLinvel(tan.x * lane.velocity + tan.z * 4, 0, tan.z * lane.velocity - tan.x * 4));
+    const chassis = physics.world.createCollider(RAPIER.ColliderDesc.cuboid(0.2, 0.3, 1).setDensity(3000)
       .setActiveEvents(RAPIER.ActiveEvents.CONTACT_FORCE_EVENTS).setContactForceEventThreshold(1)
       .setCollisionGroups(groups(GROUP.CAR, GROUP.TRAFFIC)), body);
     let after = Number.NaN;

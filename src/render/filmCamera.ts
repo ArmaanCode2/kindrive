@@ -64,6 +64,8 @@ export const dolly = (t: number, period: number): number => 0.5 - 0.5 * Math.cos
 const HURRY = 0.35;
 /** On its way round it rises first and then goes round: over the cars that stand beside ours at the start. */
 const RISE_BY = 0.35, OVER = 0.35;
+/** Half way round it is at least this high over the body's middle, also where the way ends lower: over the roof of a friend's car beside it, m. */
+const CLEAR = 1.72;
 /** Half the width and length of what counts as inside our car, m. */
 const INSIDE_X = 1, INSIDE_Z = 2.3;
 
@@ -147,7 +149,7 @@ export class StartShot {
       let a1 = Math.atan2(to.x, to.z);
       if (a1 * side < 0) a1 += side * TAU; // always on by the side it stands on
       const a = a0 + (a1 - a0) * k, r = r0 + (r1 - r0) * k, over = Math.sin(Math.PI * k);
-      place.set(Math.sin(a) * r, from.y + (to.y - from.y) * smooth(k / RISE_BY) + OVER * over * over, Math.cos(a) * r);
+      place.set(Math.sin(a) * r, from.y + (to.y - from.y) * smooth(k / RISE_BY) + (OVER + Math.max(0, CLEAR - to.y)) * over * over, Math.cos(a) * r);
       if (k <= 0) place.copy(from); else if (k >= 1) place.copy(to);
       // It keeps looking at the car; where both views do not look right at it, that part goes from the one to the other.
       this.lookAtCar(from, this.turnA).invert().multiply(this.fromLook);
