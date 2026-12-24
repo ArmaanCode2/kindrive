@@ -84,11 +84,19 @@ describe('touching the traffic', () => {
     }
   });
 
-  it('leaning on the front corner of a car beside us does not stop it', () => {
-    const c = target(1), v = c.velocity / sim.road.tangent(c.z).z; alone('swift', c); let touches = 0, hits = 0;
-    put(c.z + MODELS[1].length / 2 + 0.5, c.offset + (SHAPES.swift.width + MODELS[1].width) / 2 + 0.03, 0, v);
-    for (let i = 0; i < 150; i++) { const h = hold(v, c.offset); sim.step({ ...h, steer: Math.max(-0.05, Math.min(0.05, h.steer)) }); touches += sim.snapshot.touchCount; hits += sim.snapshot.newHitCount; }
-    console.log(`leaning: ${touches} touches, ${hits} hits`); expect(touches).toBeGreaterThan(0); expect(hits).toBe(0);
+  it('leaning on the front corner of a car beside us stops it only once we are turned across its nose', () => {
+    for (const [car, model] of [['swift', 0], ['swift', 1], ['m8', 1], ['fortuner', 2]] as const) for (const lean of [0.02, 0.05]) for (const before of [0.2, 0.5, 1]) {
+      const c = target(model), v = c.velocity / sim.road.tangent(c.z).z; alone(car, c); let touches = 0, at = Number.NaN, turned = 0;
+      put(c.z + MODELS[model].length / 2 + before, c.offset + (SHAPES[car].width + MODELS[model].width) / 2 + 0.03, 0, v);
+      for (let i = 0; i < 180 && Number.isNaN(at); i++) {
+        const h = hold(v, c.offset); sim.step({ ...h, steer: Math.max(-lean, Math.min(lean, h.steer)) }); touches += sim.snapshot.touchCount;
+        const q = sim.snapshot.carCurr, g = sim.road.tangent(sim.worldZ()); turned = Math.abs(Math.atan2(2 * (q.qx * q.qz + q.qw * q.qy), 1 - 2 * (q.qx * q.qx + q.qy * q.qy)) - Math.atan2(g.x, g.z));
+        if (sim.snapshot.newHitCount > 0) at = i / 60;
+      }
+      const what = `${car} leans on a ${MODELS[model].name}, ${before} m before its nose, steering ${lean}`;
+      console.log(`${what}: ${touches} touches, hit after ${at.toFixed(2)} s, turned ${((turned * 180) / Math.PI).toFixed(1)} degrees`);
+      expect(touches, what).toBeGreaterThan(0); if (!Number.isNaN(at)) expect(turned, what).toBeGreaterThan(0.1);
+    }
   });
 
   it('who runs into us from behind brakes, and does not push us along with our brakes held down', () => {
