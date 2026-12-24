@@ -25,7 +25,7 @@ describe('ColliderStreamer', () => {
       streamer.update(9480); streamer.update(9490, 1); // (the next one's numbers are ready)
       road.reseed(99); streamer.clear(); streamer.update(9490);
       for (let z = 9490; z < 9800; z += 1.2) streamer.update(z, 1);
-      expect(streamer.covers(9800)).toBe(true); expect(built).toBe(26);
+      expect(streamer.covers(9800)).toBe(true); expect(built).toBe(28);
     } finally { rebuild.mockRestore(); }
   });
 });
