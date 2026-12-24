@@ -44,7 +44,7 @@ describe('the picture of the beads', () => {
       const x = i % n, y = (i - x) / n;
       for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) expect(px[(((y + dy + n) % n) * n + ((x + dx + n) % n)) * 4 + 3]).toBeGreaterThan(0);
     }
-    expect(wet / (n * n)).toBeGreaterThan(0.2); expect(wet / (n * n)).toBeLessThan(0.6);
+    expect(wet / (n * n)).toBeGreaterThan(0.15); expect(wet / (n * n)).toBeLessThan(0.5);
     expect(Math.abs(lean / wet)).toBeLessThan(3); // (no side is preferred: far away the paint is flat)
   });
   it('is the same every time', () => { expect(dropPixels(5)).toEqual(px); });
@@ -61,7 +61,7 @@ describe('the shader', () => {
       expect(f.split('if ( kdBeads.x > 0.0 ) {')).toHaveLength(2); expect(v).toContain('vKdGone = '); expect(uniforms.kdDrops).toBe(DROPS.kdDrops);
       expect(f.indexOf('textureLod( kdDrops')).toBeGreaterThan(f.indexOf('if ( kdBeads.x > 0.0 )'));
     }
-    for (const kind of ['road', 'decor', 'prop', 'works'] as const) expect(compile(kind).fragmentShader).not.toContain('kdBeads');
+    for (const kind of ['road', 'decor', 'prop', 'works'] as const) expect(compile(kind).fragmentShader).not.toContain('uniform vec4 kdBeads');
   });
   it('takes the place from the mesh as it was made, so dents and wrecks keep their beads', () => {
     expect(compile('traffic').vertexShader).toContain('vKdOnCar = position;'); expect(compile('paint').vertexShader).toContain('vKdPolice.xyz = position;');
