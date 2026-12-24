@@ -30,6 +30,8 @@ export const MODE_NEEDS: Partial<Record<Mode, number>> = { last: 2, chase: 2 };
 
 export interface ModePicker {
   readonly root: HTMLDivElement;
+  /** Co-pilot: what is missing in the teams, and the button that makes them. It belongs beside the seats (lobbyScreen.ts puts it there). */
+  readonly teams: HTMLDivElement;
   /** Show a choice. `editable` false: somebody else's (the leader's). `drivers`: how many would drive now; `people`: how many are here; `guided`: every driver has somebody in front. */
   show(race: Readonly<RaceChoice>, editable: boolean, drivers: number, people: number, guided: boolean): void;
 }
@@ -47,8 +49,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
   const night = el('option', '', `${PARTY_NAME}: all modes`);
   night.value = PARTY_ENTRY;
   mode.append(night);
-  const modeName = el('span', 'field-label', onTeams ? 'Mode' : 'Next run');
-  modeLabel.append(modeName, mode);
+  modeLabel.append(el('span', 'field-label', onTeams ? 'Mode' : 'Next run'), mode);
   const lengthLabel = el('label', 'field'), length = el('select', 'input');
   act(length, 'race-length');
   lengthLabel.append(el('span', 'field-label', 'Finish after'), length);
@@ -87,8 +88,9 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
   skip.addEventListener('click', () => onPick(nextRound(now, here)));
   const card = el('ul', 'mode-card'), lines = [0, 1, 2].map(() => el('li', ''));
   card.append(...lines);
-  const need = el('p', 'mode-need');
-  root.append(row, strictLabel, tapsLabel, ...(onTeams ? [need, teams, card] : []), skip);
+  const need = el('p', 'mode-need'), unguided = el('p', 'mode-need'), teamsRoot = el('div', 'mode-teams');
+  teamsRoot.append(unguided, teams);
+  root.append(row, strictLabel, tapsLabel, ...(onTeams ? [need, card] : []), skip);
 
   let filled = '', carded = '';
   const blind = () => ({ cloth: (cloth.value || undefined) as RaceChoice['cloth'], taps: taps.checked ? undefined : false as const });
@@ -99,7 +101,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
   cloth.addEventListener('change', pick);
   taps.addEventListener('change', pick);
   return {
-    root,
+    root, teams: teamsRoot,
     show(race, editable, drivers, people, guided) {
       // (In a party night there is nothing to choose: every round is as it is.)
       const m = modeOf(race), party = race.party === true, entry = party ? PARTY_ENTRY : m, key = `${entry} ${m}`, lengths = LENGTHS[m], title = editable ? '' : 'The room leader picks this';
@@ -110,7 +112,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
         lengthLabel.hidden = party || lengths.length === 0;
         strictLabel.hidden = party || m !== 'race';
         clothLabel.hidden = tapsLabel.hidden = party || m !== 'copilot';
-        teams.hidden = m !== 'copilot';
+        teamsRoot.hidden = m !== 'copilot';
       }
       if (carded !== key) {
         carded = key;
@@ -124,13 +126,15 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
       if (strict.checked !== race.strict) strict.checked = race.strict;
       if (m === 'copilot') { cloth.value = race.cloth ?? ''; taps.checked = race.taps !== false; }
       if (mode.disabled === editable) mode.disabled = length.disabled = strict.disabled = cloth.disabled = taps.disabled = !editable;
-      if (root.title !== title) { root.title = title; modeName.textContent = editable ? 'Mode' : 'Mode (leader picks)'; }
+      if (root.title !== title) root.title = title; // (the sign over it says who picks)
       const wants = MODE_NEEDS[m] ?? 0, text = m === 'copilot' ? (people < 2 ? 'Needs two players: one drives, one guides. Alone you simply drive to the finish.' : guided ? '' : drivers === 1 ? 'Nobody guides yet: take a seat with the driver, or make teams.' : 'Take a seat with a friend, or make teams. Whoever drives alone gets a team when the run starts.')
         : drivers < wants ? `Needs ${wants} drivers. With fewer, everybody simply drives.` : '';
       const sorted = m !== 'copilot' || people < 2;
       if (teams.disabled !== sorted) teams.disabled = sorted;
-      if (need.textContent !== text) need.textContent = text;
-      need.hidden = text === '';
+      for (const [p, t] of [[need, m === 'copilot' && people > 1 ? '' : text], [unguided, m === 'copilot' && people > 1 ? text : '']] as const) {
+        if (p.textContent !== t) p.textContent = t;
+        p.hidden = t === '';
+      }
     },
   };
 }

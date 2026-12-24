@@ -15,7 +15,6 @@ import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, readyText, wait
 import type { SettingsStore } from './settings';
 import { driverPickers } from '../ui/carPicker';
 import { DEFAULT_LOOK, type LookId } from './characters';
-import { bumpPicker } from '../ui/bumpPicker';
 import { MODE_NAMES, modePicker } from '../ui/modePicker';
 import { skyPicker } from '../ui/skyPicker';
 import { RANDOM_SKY } from '../world/conditions';
@@ -85,8 +84,8 @@ export class App {
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
-    }, (code) => roomLink(location.origin, code), driverPickers(store), skyPicker((sky) => this.session?.chooseSky(sky), (traffic) => this.session?.chooseTraffic(traffic)), modePicker((race) => this.session?.chooseRace(race), () => this.session?.makeTeams()),
-      bumpPicker((on) => this.session?.chooseBumping(on)));
+      chooseBumping: (on) => this.session?.chooseBumping(on),
+    }, (code) => roomLink(location.origin, code), driverPickers(store), skyPicker((sky) => this.session?.chooseSky(sky), (traffic) => this.session?.chooseTraffic(traffic)), modePicker((race) => this.session?.chooseRace(race), () => this.session?.makeTeams()));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),
       leaveCar: () => this.session?.leaveCar(),
