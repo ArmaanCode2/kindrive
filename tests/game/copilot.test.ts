@@ -78,8 +78,8 @@ describe('the choice', () => {
     for (const bad of [{ km: 5, strict: false, mode: 'copilot', cloth: 'none' }, { km: 5, strict: false, mode: 'copilot', taps: true }, { km: 20, strict: false, mode: 'copilot' }, { km: 5, strict: false, cloth: 'thin' }, { km: 10, strict: false, mode: 'chase', taps: false }]) expect(pickRace(bad), JSON.stringify(bad)).toBeNull();
     expect(sameRace(choiceOf('copilot'), choiceOf('copilot', 5, false, { cloth: 'thin' }))).toBe(false); expect(sameRace(choiceOf('copilot'), choiceOf('copilot', 5, false, { taps: false }))).toBe(false);
   });
-  it('drives through light traffic, the same all the way, at no more than 130 km/h', () => {
-    expect(trafficOf(choiceOf('copilot'))).toBe('light'); expect(specOf('swift', 'blind').topSpeed * 3.6).toBeCloseTo(130); expect(specOf('porsche', 'blind')).toBe(specOf('fortuner', 'blind'));
+  it('drives through light traffic, the same all the way, at no more than 200 km/h', () => {
+    expect(trafficOf(choiceOf('copilot'))).toBe('light'); expect(specOf('swift', 'blind').topSpeed * 3.6).toBeCloseTo(200); expect(specOf('porsche', 'blind')).toBe(specOf('fortuner', 'blind'));
     const count = (amount: 'normal' | 'light', from: number): number => { setTrafficAmount(amount); let n = 0; for (const seed of [3, 9, 27, 81]) n += carsInRange(seed, 120, from, from + 1500, [], LANES.map((_, i) => i).filter((i) => LANES[i].side === -1)); return n; };
     try { const near = count('light', 4000), far = count('light', 14000); expect(near).toBeGreaterThan(20); expect(near).toBeLessThan(count('normal', 4000)); expect(far).toBeLessThan(count('normal', 14000) * 0.55); expect(Math.abs(far - near)).toBeLessThan(0.35 * near); } finally { setTrafficAmount('normal'); }
   });

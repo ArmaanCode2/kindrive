@@ -110,7 +110,7 @@ For 2 to 8 people who can talk to each other. The driver sits behind fogged wind
 
 - **Make teams** in the lobby seats everybody, and whoever would drive alone gets a team at the start. A third one sits in the back. After each round the seats move on by one, so everybody drives.
 - The guide has road notes (the next bends, how sharp, how far) and can look from any camera. The arrow keys (gamepad: the cross) tap the driver on the shoulder: left, right, faster, brake.
-- A hard hit costs one of three hearts and 5 seconds. No car is faster than 130 km/h, and the traffic is light.
+- A hard hit costs one of three hearts and 5 seconds. No car is faster than 200 km/h, and the traffic is light.
 - P (gamepad: Y) wipes the glass for a moment, once in a run, and costs 5 seconds.
 - If the guide leaves, whoever sits in the back moves up. With nobody left to guide the windows clear, and the run no longer counts.
 - The leader can pick thin fog (blurred shapes) or thick fog (not even light and dark), and switch the taps off. With one team alone your best time for each length is kept in your browser.

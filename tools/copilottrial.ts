@@ -125,7 +125,7 @@ export function ride(seed: number, team: Readonly<Team>, skip: number | null, km
   setTrafficDensityOverride(skip);
   const sim = new Simulation(seed), lane = 1, pair = new BlindTeam(sim, team, seed, lane), input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   try {
-    sim.restartRun(seed, 0, 'fortuner'); let hits = 0, lost = 0, steps = 0;
+    sim.restartRun(seed, 0, 'fortuner', undefined, 'normal', 'blind'); let hits = 0, lost = 0, steps = 0;
     for (; steps < 60 * 60 * 6; steps++) {
       pair.control(input); sim.step(input);
       const z = sim.worldZ(); if (z >= gateZ(km)) return { finished: true, hits, seconds: steps / 60 + lost, km, words: pair.words };
