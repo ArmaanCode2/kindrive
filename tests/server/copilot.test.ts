@@ -184,3 +184,28 @@ describe('the seats belong to Co-pilot', () => {
     expect(e.room.results![0].with!.map((w) => w.id)).toEqual([2, 1]); expect(awardsOf(e.room.results!, 'copilot').map((a) => [a.kind, a.id])).toEqual([['guide', 2]]);
   });
 });
+
+describe('what the second review found', () => {
+  const roles = (e: Evening) => e.room.players.map((q) => (q.seat ? `${q.role} ${q.seat.car}/${q.seat.seat}` : q.role));
+  const say = (e: Evening, i: number, msg: unknown) => { e.h.advance(1000); e.h.send(e.socks[i], msg); }, pick = (e: Evening, race: RaceChoice) => say(e, e.room.players.find((q) => q.leader)!.id, { t: 'race', race }), race = choiceOf('race', 5), copilot = choiceOf('copilot', 5);
+  it('a guide whose driver goes gets a team at the next start and does not only watch', () => {
+    const e = new Evening(4); say(e, 0, { t: 'teams' }); expect(roles(e)).toEqual(['driver', 'passenger 0/1', 'driver', 'passenger 2/1']); say(e, 0, { t: 'role', role: 'spectator' }); expect(roles(e)).toEqual(['spectator', 'driver', 'driver', 'passenger 2/1']);
+    e.start(); expect(e.blind.map((b) => b.crew)).toEqual([[2, 3, 1]]); const f = new Evening(2, race); f.sit(1, 0, 1); say(f, 0, { t: 'role', role: 'spectator' }); expect(roles(f)).toEqual(['spectator', 'spectator']); // (in the other modes as ever)
+    const g = new Evening(4); say(g, 0, { t: 'teams' }); g.h.drop(g.socks[0]); g.h.advance(61_000); g.h.sync(); expect(roles(g)).toEqual(['driver', 'driver', 'passenger 2/1']); // (closed the page)
+  });
+  it('nobody rides with a stranger who has the place of a friend who left', () => {
+    const e = new Evening(4, race); e.sit(2, 1, 1); pick(e, copilot); e.sit(2, 0, 1); expect(roles(e)).toEqual(['driver', 'driver', 'passenger 0/1', 'driver']); e.h.drop(e.socks[1]); e.h.advance(61_000); e.h.sync(); expect(e.room.players.length).toBe(3);
+    e.socks[1] = e.h.join('new'); expect(e.p(1).nickname).toBe('new'); pick(e, race); expect(roles(e)).toEqual(['driver', 'driver', 'driver', 'driver']);
+  });
+  it('what everybody had chosen outlives a room that sleeps before it has saved', () => {
+    const e = new Evening(3); e.h.advance(21_000); e.h.sync(); /* (who is here is saved, what follows is not) */ say(e, 0, { t: 'teams' }); expect(roles(e)).toEqual(['driver', 'passenger 0/1', 'passenger 0/2']); say(e, 2, { t: 'role', role: 'spectator' }); e.h.hibernate(e.socks); expect(roles(e)).toEqual(['driver', 'passenger 0/1', 'spectator']); pick(e, race); expect(roles(e)).toEqual(['driver', 'driver', 'spectator']);
+    e.h.hibernate(e.socks); pick(e, copilot); e.sit(2, 0, 1); e.h.hibernate(e.socks); pick(e, race); expect(roles(e)).toEqual(['driver', 'driver', 'spectator']);
+  });
+  it('whoever was away while the teams were made rides with their friend again afterwards', () => {
+    const e = new Evening(4, race); e.sit(2, 1, 1); const name = e.socks[2].name; e.h.drop(e.socks[2]); pick(e, copilot); say(e, 0, { t: 'teams' }); expect(roles(e)).toEqual(['driver', 'passenger 0/1', 'driver', 'passenger 0/2']);
+    e.socks[2] = e.h.join(name); pick(e, race); expect(roles(e)).toEqual(['driver', 'driver', 'passenger 1/1', 'driver']);
+  });
+  it('a watcher at the wheel who says that they want to drive drives on after Co-pilot', () => {
+    const e = new Evening(2, race); say(e, 0, { t: 'role', role: 'spectator' }); pick(e, copilot); say(e, 1, { t: 'teams' }); expect(roles(e)).toEqual(['driver', 'passenger 0/1']); say(e, 0, { t: 'role', role: 'driver' }); pick(e, race); expect(roles(e)).toEqual(['driver', 'driver']);
+  });
+});

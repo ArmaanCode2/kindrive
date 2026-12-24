@@ -365,6 +365,8 @@ export interface SocketAttachment {
   seat?: SeatRef | null;
   standRole?: PlayerRole;
   standSeat?: SeatRef | null;
+  /** Co-pilot: `before` of the player (null: there is none). */
+  before?: { role: PlayerRole; seat: SeatRef | null } | null;
   /** Away (cleared by activity with a coalesced save). */
   away?: boolean;
   /** P5: the page's link id (a reconnect's save may be coalesced). */
@@ -597,9 +599,17 @@ function readAttachment(a: unknown): SocketAttachment | null {
     slot, clientId: o.clientId, openedAt: o.openedAt, heardAt: num(o.heardAt),
     ready: bool(o.ready), readyAt: o.readyAt === null ? null : num(o.readyAt), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
-    role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat,
+    role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat, before: readBefore(o.before, slot),
     away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, car: pickCar(o.car), look: lookNamed(o.look), sky: pickSky(o.sky) ?? undefined, race: pickRace(o.race) ?? undefined, bumping: bool(o.bumping), bumpedBefore: bool(o.bumpedBefore), build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
   };
+}
+
+/** What a player had chosen before Co-pilot; null: nothing. Undefined: the attachment does not say. */
+function readBefore(v: unknown, slot: number): { role: PlayerRole; seat: SeatRef | null } | null | undefined {
+  if (v === null) return null;
+  if (typeof v !== 'object') return undefined;
+  const { role, seat } = v as Record<string, unknown>;
+  return readRolePair(role, seat, slot) ?? undefined;
 }
 
 /** A role and seat as a consistent pair (a seat exactly for a passenger, never in their own car), else null. */
@@ -932,6 +942,10 @@ export class Room<S> {
       st.raced = st.results === null ? null : pickRace(st.raced) ?? { ...CRUISE };
       st.raceEndsAt = st.run !== null && isFiniteNumber(st.raceEndsAt) ? st.raceEndsAt : null;
       st.play = st.run !== null ? (st.play ?? null) : null;
+      if (st.play?.chase && !isIntIn(st.play.chase.runners, 0, MAX_PLAYERS)) { // (saved before chases knew it: as many as there are now)
+        const { chase } = st.play;
+        chase.runners = st.players.filter((p, i) => p !== null && p.role === 'driver' && p.status !== 'waiting' && p.status !== 'lobby' && ((chase.first >> i) & 1) === 0).length;
+      }
       if (st.run !== null && st.play?.cut?.at != null) this.places.await(st.play.cut.at - st.run.t0);
       if (st.run !== null) {
         st.run.sky = pickRunSky(st.run.sky) ?? { ...RANDOM_SKY };
@@ -1190,7 +1204,7 @@ export class Room<S> {
     this.deps.transport.setAttachment(c.sock, {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
       ready: p.ready, readyAt: p.readyAt ?? null, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
-      role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat),
+      role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat), before: p.before === undefined ? null : { role: p.before.role, seat: copySeat(p.before.seat) },
       away: p.away, link: p.link, car: p.car, look: p.look, sky: this.state?.sky, race: this.state?.race, bumping: this.state?.bumping, bumpedBefore: this.state?.bumpedBefore, build: this.state?.build ?? undefined, ended: this.endedRun,
     });
   }
@@ -1312,6 +1326,7 @@ export class Room<S> {
       p.standSeat = a.standRole === 'passenger' ? (a.standSeat ?? null) : null;
       if (p.standRole === 'passenger' && p.standSeat === null) p.standRole = 'spectator';
     }
+    if (a.before === null) delete p.before; else if (a.before !== undefined) p.before = a.before;
     // A hide not yet saved: the driver is paused, its grace counted from the hide.
     if (p.hidden && p.status === 'driving' && this.state?.phase === 'running') {
       p.status = 'paused';
@@ -1651,6 +1666,7 @@ export class Room<S> {
     if (running && (p.status === 'driving' || p.status === 'paused')) return this.deny(c, 'not-now');
     const want: PlayerStatus = role === 'passenger' ? 'riding' : 'spectating';
     if (role === p.role && (!running || p.status === want) && (role !== 'passenger' || sameSeat(p.seat, seat))) {
+      if (!running && role !== 'passenger') this.ownNow(c, p);
       return; // already so: free
     }
     if (role === 'passenger') {
@@ -1690,9 +1706,17 @@ export class Room<S> {
     this.settle();
   }
 
+  /** They stand like this by their own choice now, not that of a team. */
+  private ownNow(c: Conn<S>, p: PlayerRecord): void {
+    if (p.before === undefined) return;
+    delete p.before;
+    this.touch(SAVE_SOON);
+    this.attach(c, p);
+  }
+
   /** Mid-run `role: 'driver'`: stand as a driver from the next run on. Nothing changes now. */
   private standAsDriver(c: Conn<S>, p: PlayerRecord): void {
-    delete p.before; // (their own choice now, not that of a team)
+    this.ownNow(c, p);
     if (p.standRole === 'driver') return; // already: free
     if (!this.spend(c)) return;
     p.standRole = 'driver';
@@ -1757,8 +1781,10 @@ export class Room<S> {
       if (p === null || own === undefined || (own.role === 'passenger') !== rides) continue;
       delete p.before;
       this.stand(i, p, own.role, own.seat, now);
+      const c = this.slotConn[i];
+      if (c !== null) this.attach(c, p); else this.touch(SAVE_NOW); // (also when nothing but `before` has changed)
     }
-    this.lostSeats(st, now);
+    this.lostSeats(st, now, false);
   }
 
   /** Party night: the round is played, the next mode comes. */
@@ -2233,13 +2259,14 @@ export class Room<S> {
     this.lostSeats(st, st.phase === 'lobby');
   }
 
-  /** A seat in a car that nobody drives any more, or that somebody who is here has now: its owner gets a team at the next start, like whoever drives alone. */
-  private lostSeats(st: RoomState, now: boolean): void {
+  /** A seat in a car that nobody drives any more, or that somebody who is here has now: its owner gets a team at the next start, like whoever drives alone. `keep`: what they had chosen themselves is remembered. */
+  private lostSeats(st: RoomState, now: boolean, keep = true): void {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i], s = p?.standRole === 'passenger' ? p.standSeat : null;
       if (p === null || s === null) continue;
       const taken = (!p.connected || p.away) && st.players.some((q, k) => k !== i && q !== null && q.standRole === 'passenger' && sameSeat(q.standSeat, s));
-      if (taken || st.players[s.car]?.standRole !== 'driver') this.stand(i, p, 'driver', null, now);
+      if (!taken && st.players[s.car]?.standRole === 'driver') continue;
+      if (keep) this.seat(i, p, null, now); else this.stand(i, p, 'driver', null, now);
     }
   }
 
@@ -2247,10 +2274,7 @@ export class Room<S> {
   private seat(slot: number, p: PlayerRecord, seat: Readonly<SeatRef> | null, now: boolean): void {
     const role: PlayerRole = seat === null ? 'driver' : 'passenger';
     if (p.standRole === role && sameSeat(p.standSeat, seat)) return;
-    if (p.before === undefined) {
-      p.before = { role: p.standRole, seat: copySeat(p.standSeat) };
-      this.touch(SAVE_NOW); // (no attachment carries it over a wake)
-    }
+    p.before ??= { role: p.standRole, seat: copySeat(p.standSeat) }; // (stand() saves it, too)
     this.stand(slot, p, role, seat, now);
   }
 
@@ -2518,14 +2542,16 @@ export class Room<S> {
       const q = st.players[i];
       if (q === null) continue;
       let freed = false;
+      // (Co-pilot: whoever has lost their team is at a wheel of their own until the next start finds them another one, or they would only watch.)
+      const then: PlayerRole = modeOf(st.race) === 'copilot' && q.before?.role !== 'spectator' ? 'driver' : 'spectator';
       if (q.role === 'passenger' && q.seat !== null && q.seat.car === car) {
-        q.role = 'spectator';
+        q.role = st.phase === 'lobby' && standing ? then : 'spectator';
         q.seat = null;
         if (st.phase === 'running') q.status = 'spectating';
         freed = true;
       }
       if (standing && q.standRole === 'passenger' && q.standSeat !== null && q.standSeat.car === car) {
-        q.standRole = 'spectator';
+        q.standRole = then;
         q.standSeat = null;
         freed = true;
       }
@@ -2550,6 +2576,13 @@ export class Room<S> {
     this.hazards[slot] = false;
     // (Who takes the slot next has no say in the wrecks of whoever left it.)
     if (forGood) for (const [id, w] of this.wrecks) if (w.slot === slot) this.wrecks.delete(id);
+    // (Nor does whoever rode with the one who has gone ride with the next one after Co-pilot.)
+    if (forGood) for (let i = 0; i < MAX_PLAYERS; i++) {
+      const q = st.players[i], qc = this.slotConn[i];
+      if (q?.before?.seat?.car !== slot) continue;
+      q.before = { role: 'driver', seat: null };
+      if (qc !== null) this.attach(qc, q); // (the callers save)
+    }
     this.freePassengers(st, slot, forGood);
   }
 

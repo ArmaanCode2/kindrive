@@ -427,6 +427,11 @@ describe('police chase', () => {
     expect(d.room.players[r].status).toBe('driving');
   });
 
+  it('knows how many runners began, also in a chase saved before the room kept that', () => {
+    expect([2, 3, 6].map((n) => new Drive(n).chase.runners)).toEqual([1, 2, 4]);
+    const d = new Drive(3); d.pass(5000); delete (d.h.stored!.play!.chase as unknown as Record<string, unknown>).runners; d.h.hibernate(d.socks); expect(d.chase.runners).toBe(2);
+  });
+
   it('a new run knows nothing of the lives of the last one', () => {
     const d = new Drive(2), c = d.cop;
     d.cars[c].v = 40;

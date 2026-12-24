@@ -155,7 +155,7 @@ describe('paint and mountings on every car', () => {
 
 describe('PoliceCars', () => {
   const material = new THREE.MeshLambertMaterial(), wheels = [0, 1, 2, 3].map((i) => ({ x: i % 2 ? -0.78 : 0.78, y: -0.2, z: i < 2 ? 1.36 : -1.36, spin: 0, steer: 0, slide: 0 }));
-  const view = (slot: number, z: number): PlayerCarView => { const v = new PlayerCarView(material, false, slotColor(slot)); v.setCar(CAR_IDS[slot % 4]); v.update(new THREE.Vector3(0, 0.57, z), new THREE.Quaternion(), wheels, new THREE.Vector3(), 1 / 60); return v; };
+  const view = (slot: number, z: number): PlayerCarView => { const v = new PlayerCarView(material, false, slotColor(slot)); v.setCar(CAR_IDS[slot % CAR_IDS.length]); v.update(new THREE.Vector3(0, 0.57, z), new THREE.Quaternion(), wheels, new THREE.Vector3(), 1 / 60); return v; };
   const camera = new THREE.PerspectiveCamera(); camera.position.set(0, 2, -8); camera.lookAt(0, 1, 20); camera.updateMatrixWorld();
   const here = new THREE.Vector3(), straight = new THREE.Quaternion();
   const scene = new THREE.Scene(), glows = new Glows(new THREE.Scene(), 2), police = new PoliceCars(scene, material, new THREE.MeshLambertMaterial(), 8), all = Array.from({ length: SLOTS }, (_, i) => view(i, i * 12));
@@ -180,9 +180,9 @@ describe('PoliceCars', () => {
     let pictures = 0; while (!picture(0b11) && pictures < 60) pictures++;
     expect(pictures).toBeGreaterThan(5); expect(pictures).toBeLessThan(50); expect(red(all[0])).toBeGreaterThan(128); expect(red(all[2])).toBeLessThan(2);
   });
-  it('draws eight police cars in four more draws, and lights the road with the nearest', () => {
+  it('draws eight police cars in one more draw for each kind of car, and lights the road with the nearest', () => {
     expect(picture(0xff)).toBe(true);
-    const drawn = scene.children.filter((m) => m.visible) as THREE.InstancedMesh[]; expect(drawn).toHaveLength(4); expect(drawn.reduce((n, m) => n + m.count, 0)).toBe(SLOTS);
+    const drawn = scene.children.filter((m) => m.visible) as THREE.InstancedMesh[]; expect(drawn).toHaveLength(CAR_IDS.length); expect(drawn.reduce((n, m) => n + m.count, 0)).toBe(SLOTS);
     expect(WORLD.kdBeacons.value).toBe(BEACONS); const z = WORLD.kdBeaconAt.value.map((v) => v.z); expect([...z].sort((a, b) => a - b)).toEqual(z); expect(z[0]).toBeLessThan(1); expect(glows.count).toBeGreaterThan(SLOTS * 2);
     picture(0xff, 0xff, 2); expect(WORLD.kdBeacons.value).toBe(2);
   });
