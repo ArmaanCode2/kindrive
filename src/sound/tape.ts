@@ -13,7 +13,7 @@ export const SOUNDS = [
   'click', 'ready', 'join', 'leave', 'count', 'go', 'points', 'over',
   'horn', 'tick', 'tock', 'knock', 'crash1', 'crash2', 'thud1', 'thud2', 'bump', 'whine', 'turbo',
   'squeal', 'spray', 'wind', 'road', 'grooves', 'passing', 'scrape', 'rain', 'roof', 'near1', 'near2', 'far1', 'far2',
-  'sink', 'finish', 'win', 'tap', 'cloth',
+  'sink', 'finish', 'win', 'tap', 'cloth', 'boost', 'flat',
 ] as const;
 export type SoundName = (typeof SOUNDS)[number];
 

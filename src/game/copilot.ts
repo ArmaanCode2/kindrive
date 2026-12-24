@@ -66,7 +66,7 @@ export const teamMs = (ms: number, car: Readonly<BlindCar> | null): number => ms
 // ---------------------------------------------------------------- who sits where
 
 /** Somebody who can be given a seat, as they stand for the next run. */
-export interface Sitter { id: number; role: 'driver' | 'passenger' | 'spectator'; seat: Readonly<SeatRef> | null }
+export interface Sitter { id: number; role: 'driver' | 'passenger' | 'spectator'; seat: Readonly<SeatRef> | null; /** How often they have driven blind this evening. */ turns?: number }
 /** `null`: drives. */
 export type Place = Readonly<SeatRef> | null;
 
@@ -88,8 +88,12 @@ export function teamsFor(people: readonly Sitter[], everybody: boolean): Map<num
     if (seated.has(p.id) || p.role === 'driver') continue;
     if (p.role === 'passenger' || everybody) free.push(p.id); // (a passenger whose driver is not there)
   }
-  free.sort((a, b) => a - b);
-  while (free.length >= 2) cars.push([free.shift()!, free.shift()!]);
+  const turns = new Map(people.map((p) => [p.id, p.turns ?? 0]));
+  free.sort((a, b) => turns.get(a)! - turns.get(b)! || a - b); // (whoever has driven blind least often is next)
+  // Neighbours go together. Once some have driven more often than others, those who have least drive, and the others guide them.
+  const half = free.length >> 1, even = half === 0 || turns.get(free[0]) === turns.get(free[free.length - 1]);
+  for (let i = 0; i < half; i++) cars.push(even ? [free[2 * i], free[2 * i + 1]] : [free[i], free[half + i]]);
+  free.splice(0, 2 * half);
   if (free.length === 1) {
     const last = free[0], small = cars.reduce<number[] | null>((least, c) => (least === null || c.length < least.length ? c : least), null);
     if (small === null) cars.push([last]);

@@ -40,6 +40,10 @@ describe('teams', () => {
     expect(teamsFor([drives(2)], true)).toEqual(new Map([[2, null]]));
     expect(teamsFor([drives(2), watches(5)], false)).toEqual(new Map([[2, null]])); expect(teamsFor([drives(2), watches(5)], true).get(5)).toEqual({ car: 2, seat: 1 });
   });
+  it('give the wheel to whoever has driven blind least often', () => {
+    const four = [0, 1, 2, 3].map((id) => ({ ...drives(id), turns: id === 0 || id === 2 ? 1 : 0 })), out = teamsFor(four, false); expect([1, 3].map((id) => out.get(id))).toEqual([null, null]); expect(out.get(0)).toEqual({ car: 1, seat: 1 }); expect(out.get(2)).toEqual({ car: 3, seat: 1 });
+    const three = [0, 1, 2].map((id) => ({ ...drives(id), turns: id === 0 ? 1 : 0 })), then = teamsFor(three, false); expect(then.get(1)).toBeNull(); expect(then.get(2)).toEqual({ car: 1, seat: 1 }); expect(then.get(0)).toEqual({ car: 1, seat: 2 });
+  });
   it('without a guide in front get one: somebody from the back moves up', () => {
     expect(teamsFor([drives(0), rides(1, 0, 3)], false).get(1)).toEqual({ car: 0, seat: 1 });
     expect(allGuided([drives(0), rides(1, 0, 3)])).toBe(false); expect(allGuided([drives(0), rides(1, 0, 1)])).toBe(true); expect(allGuided([drives(0), rides(1, 0, 1), drives(2)])).toBe(false); expect(allGuided([watches(1)])).toBe(false);

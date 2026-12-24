@@ -1,5 +1,6 @@
 // Run results as the results panel shows them (P4): the room's RunResult list sorted by distance (longest
 // first), your row marked, distance and time formatted. Pure; the panel (resultsPanel.ts) only renders rows.
+import { awardsOf, type AwardKind } from '../game/party';
 import { compareResults, modeOf, type RaceChoice } from '../game/race';
 import type { PlayerInfo, RunOutcome, RunResult } from '../net/protocol';
 import type { Best, DriveOutcome } from '../game/best';
@@ -107,6 +108,15 @@ export function rowsOf(results: readonly RunResult[], you: number, units: SpeedU
   const mode = modeOf(race);
   // (Who drove alone was in no chase: the way to the gate is what counts.)
   return mode === 'chase' ? (results.length > 1 ? chaseRows(results, you, units) : raceRows(results, you, units, race)) : mode === 'last' ? lastRows(results, you, units) : mode === 'copilot' ? teamRows(results, you, units, race) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
+}
+
+const AWARDS: Record<AwardKind, string> = { pass: 'Closest pass', catches: 'Most catches', escape: 'Longest escape', guide: 'Best guide' };
+/** What stands on the cards under the results: what for, who, and how much. */
+export function awardLines(results: readonly RunResult[], race: Readonly<RaceChoice>, units: SpeedUnits): { what: string; who: string; how: string }[] {
+  return awardsOf(results, modeOf(race)).map(({ kind, nickname, value }) => ({
+    what: AWARDS[kind], who: nickname,
+    how: kind === 'pass' ? (units === 'mph' ? `${(value / 2.54).toFixed(0)} in` : `${value} cm`) : kind === 'escape' ? formatRunTime(value) : kind === 'catches' ? `${value} caught` : value === 0 ? 'no heart lost' : value === 1 ? 'one heart lost' : `${value} hearts lost`,
+  }));
 }
 
 /** "Wins so far: Ann 3, Ben 1", or empty before the first one. */

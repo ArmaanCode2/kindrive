@@ -3,6 +3,7 @@
 // clock on its own picture, only to show it (CatchClocks). Pure, and light enough for the room server: which way the road
 // goes is taken from how the cars move, not from the road.
 import { MAX_PLAYERS } from '../net/protocol';
+import type { Spikes } from './spikes';
 
 /** The first police cars stand still so long, run time. */
 export const HEAD_START_MS = 10_000;
@@ -28,8 +29,12 @@ export const TOOK_OVER = -2;
 export interface ChaseState {
   /** The police from the start: a bit per slot. */
   first: number;
+  /** How many runners there were at the start. */
+  runners: number;
   /** Runners who joined the police, in their order: from when on, who caught them (-1: they crashed; TOOK_OVER: the police had left, and they were the last of the runners). */
   joined: { slot: number; ms: number; by: number }[];
+  /** The strip of spikes that was laid last. */
+  spikes?: Spikes;
 }
 
 /** How many of so many drivers start as police. */
@@ -44,6 +49,9 @@ export function isPolice(c: Readonly<ChaseState>, slot: number, t: number): bool
 
 /** Whether that driver is police by now, or is about to be (a crash can be a moment ahead of the room's clock). */
 export const everPolice = (c: Readonly<ChaseState>, slot: number): boolean => ((c.first >> slot) & 1) === 1 || c.joined.some((j) => j.slot === slot);
+
+/** From when on the helicopter helps the police, run time: when half of the runners are caught, if there were two or more. Infinity: it does not come. */
+export const helicopterFrom = (c: Readonly<ChaseState>): number => (c.runners < 2 ? Infinity : c.joined[Math.ceil(c.runners / 2) - 1]?.ms ?? Infinity);
 
 /** Whether that driver gives the others a head start: police from the start, or in place of them. */
 export function waits(c: Readonly<ChaseState>, slot: number): boolean {

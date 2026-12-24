@@ -16,7 +16,7 @@ import type { SettingsStore } from './settings';
 import { driverPickers } from '../ui/carPicker';
 import { DEFAULT_LOOK, type LookId } from './characters';
 import { bumpPicker } from '../ui/bumpPicker';
-import { modePicker } from '../ui/modePicker';
+import { MODE_NAMES, modePicker } from '../ui/modePicker';
 import { skyPicker } from '../ui/skyPicker';
 import { RANDOM_SKY } from '../world/conditions';
 import { StartMenu } from '../ui/menu';
@@ -26,7 +26,7 @@ import { ResultsPanel } from '../ui/resultsPanel';
 import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
 import { MultiplayerSession } from './multiplayer';
-import { CRUISE } from './race';
+import { CRUISE, modeOf } from './race';
 import { createRoom, roomsClosed } from './roomApi';
 
 /** The room this tab is in (sessionStorage), so a reload rejoins it straight away. */
@@ -314,7 +314,7 @@ export class App {
     else this.lobby.render(view, session.sky, session.race, session.bumping);
     this.runMenu.render(view);
     this.game.runHud.render(view);
-    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced, winsLine(state.room?.players ?? []), (id) => this.faces.looks.get(id) ?? DEFAULT_LOOK);
+    if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced, winsLine(state.room?.players ?? []), (id) => this.faces.looks.get(id) ?? DEFAULT_LOOK, session.race.party ? MODE_NAMES[modeOf(session.race)] : '');
     else if (this.results.mode === 'room') this.results.hide();
     // Out of the run, or joined one under way: open the run menu once with the choices (ride, watch,
     // drive next run); closing it leaves the player watching. After a crash it waits for the crash menu.

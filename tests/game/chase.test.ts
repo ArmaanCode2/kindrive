@@ -4,7 +4,7 @@ import { behind, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_
 import { choiceOf, compareResults, winnersOf } from '../../src/game/race';
 import { specOf, DRIVING } from '../../src/vehicle/cars';
 
-const chase = (first: number, ...joined: ChaseState['joined']): ChaseState => ({ first, joined });
+const chase = (first: number, ...joined: ChaseState['joined']): ChaseState => ({ first, runners: 2, joined });
 
 describe('who is police', () => {
   it('one of up to four, two of more', () => { expect([2, 4, 5, 8].map(policeFor)).toEqual([1, 1, 2, 2]); });

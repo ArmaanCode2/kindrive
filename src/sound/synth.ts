@@ -248,6 +248,23 @@ function cloth(): Sound {
   filter(x, 'high', 380, 0.7, 0, false);
   return { channels: peak([x], 0.32), loop: false };
 }
+/** Three seconds of all that the engine has: air that rushes in, and a note that climbs. */
+function boost(): Sound {
+  const n = samples(3.1), x = new Float32Array(n), random = dice(103); let low = 0, phase = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE, up = Math.min(1, t / 0.16), end = Math.min(1, (n - i) / samples(0.35)), rush = 0.5 + 0.5 * Math.min(1, t / 0.5);
+    low += (random() * 2 - 1 - low) * (0.12 + 0.2 * rush); phase += (TAU * (210 + 420 * Math.min(1, t / 1.1) ** 0.6)) / RATE;
+    x[i] = up * end * (1.5 * low * rush * Math.exp(-t * 0.35) + 0.12 * Math.sin(phase) + 0.05 * Math.sin(2 * phase));
+  }
+  burst(x, 0, 0.05, 0.9, random); ring(x, 0, 58, 0.09, 1);
+  return { channels: peak([filter(x, 'high', 45, 0.7, 0, false)], 0.55), loop: false };
+}
+/** Four tyres that burst, one just after the other. */
+function flat(): Sound {
+  const x = new Float32Array(samples(0.75)), random = dice(107);
+  [0, 0.045, 0.1, 0.15].forEach((t, i) => { const at = samples(t); burst(x, at, 0.028, 1 - 0.12 * i, random, 0.0004); ring(x, at, 150 - 14 * i, 0.03, 0.8, false, 0.6); burst(x, at, 0.2, 0.16, random, 0.004); });
+  return { channels: peak([filter(x, 'low', 3600, 0.7, 0, false)], 0.85), loop: false };
+}
 /** The springs at the end of their way: landing after a jump. */
 function bump(): Sound {
   const x = new Float32Array(samples(0.4)), random = dice(17);
@@ -315,6 +332,6 @@ const LIST = {
   horn, tick: () => tick(true), tock: () => tick(false), knock, whine, turbo,
   crash1: () => crash(101), crash2: () => crash(202), thud1: () => thud(11), thud2: () => thud(12), bump,
   squeal, spray, wind, road, grooves, passing, scrape, rain, roof, near1: () => thunder(1, 7), near2: () => thunder(1, 19), far1: () => thunder(0, 23), far2: () => thunder(0, 37),
-  sink, finish: () => blow(false), win: () => blow(true), tap, cloth,
+  sink, finish: () => blow(false), win: () => blow(true), tap, cloth, boost, flat,
 } satisfies Record<SoundName, () => Sound>;
 export const makeSound = (name: SoundName): Sound => LIST[name]();

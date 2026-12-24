@@ -10,7 +10,7 @@ import { slotCss } from '../render/playerColors';
 import { blurInside, button, el, ignoreHeldKeys, letRThrough, signHead } from './dom';
 import { CRUISE, modeOf, type RaceChoice } from '../game/race';
 import { portrait } from './lookPicker';
-import { formatPoints, rowsOf, soloLine, soloRows, type PassScore } from './results';
+import { awardLines, formatPoints, rowsOf, soloLine, soloRows, type PassScore } from './results';
 
 export interface ResultsActions {
   /** "Ready for the next run": ready up and close the panel (back to the lobby). */
@@ -30,6 +30,8 @@ export class ResultsPanel {
   private readonly listEl: HTMLOListElement;
   /** The score of the evening. */
   private readonly winsEl: HTMLParagraphElement;
+  /** The awards of the round. */
+  private readonly awardsEl: HTMLUListElement;
   private readonly roomRow: HTMLDivElement;
   private readonly readyBtn: HTMLButtonElement;
   private readonly soloRow: HTMLDivElement;
@@ -49,6 +51,8 @@ export class ResultsPanel {
     this.listEl = el('ol', 'results-list');
     this.winsEl = el('p', 'results-wins');
     this.winsEl.hidden = true;
+    this.awardsEl = el('ul', 'awards');
+    this.awardsEl.hidden = true;
 
     this.roomRow = el('div', 'lobby-actions');
     this.readyBtn = button('Ready for the next run', 'btn primary', () => actions.ready());
@@ -64,7 +68,7 @@ export class ResultsPanel {
     menu.dataset.act = 'results-menu';
     this.soloRow.append(restart, menu);
 
-    this.panel.append(signHead(this.titleEl, this.detailEl), this.listEl, this.winsEl, this.roomRow, this.soloRow);
+    this.panel.append(signHead(this.titleEl, this.detailEl), this.listEl, this.awardsEl, this.winsEl, this.roomRow, this.soloRow);
     letRThrough(this.panel); // Ready in a room, a restart in solo
     ignoreHeldKeys(this.panel); // it opens by itself with Ready focused, maybe with the handbrake (Space) still held
     root.append(this.panel);
@@ -79,8 +83,8 @@ export class ResultsPanel {
   }
 
   /** The room's results of the run that just ended. `ready`: you already are (the button then says so). */
-  showRoom(results: readonly RunResult[], you: number, units: SpeedUnits, ready: boolean, points = 0, race: Readonly<RaceChoice> = CRUISE, wins = '', lookOf: (id: number) => LookId = () => DEFAULT_LOOK): void {
-    const key = `${you}|${units}|${ready}|${points}|${wins}`, mode = modeOf(race);
+  showRoom(results: readonly RunResult[], you: number, units: SpeedUnits, ready: boolean, points = 0, race: Readonly<RaceChoice> = CRUISE, wins = '', lookOf: (id: number) => LookId = () => DEFAULT_LOOK, next = ''): void {
+    const key = `${you}|${units}|${ready}|${points}|${wins}|${next}`, mode = modeOf(race);
     const fresh = this.shown !== 'room';
     if (!fresh && results === this.lastResults && key === this.lastKey) return;
     this.lastResults = results;
@@ -90,10 +94,13 @@ export class ResultsPanel {
     this.titleEl.textContent = mode === 'race' ? 'Race results' : mode === 'last' ? 'Last one out' : mode === 'chase' ? 'Police chase' : mode === 'copilot' ? 'Co-pilot' : 'Run results';
     this.winsEl.textContent = wins;
     this.winsEl.hidden = wins === '';
-    this.detailEl.textContent = mode === 'copilot' ? (results.some((r) => r.with) ? 'The seats have moved on: the guide drives next.' : 'Nobody was there to guide.') : mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? 'Who got away, and how long the others lasted.' : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
+    this.detailEl.textContent = mode === 'copilot' ? (results.some((r) => r.with) ? (next !== '' ? 'Next time somebody else drives blind.' : 'The seats have moved on: the guide drives next.') : 'Nobody was there to guide.') : mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? 'Who got away, and how long the others lasted.' : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
       : results.length === 1 ? 'One car on the road this run.' : `${results.length} cars on the road this run.`;
     this.fill(results, you, units, points, race, lookOf);
-    this.readyBtn.textContent = ready ? 'Ready (waiting for the others)' : mode !== 'cruise' ? 'Rematch (R)' : 'Ready for the next run (R)';
+    const awards = awardLines(results, race, units);
+    this.awardsEl.hidden = awards.length === 0;
+    this.awardsEl.replaceChildren(...awards.map(({ what, who, how }) => { const li = el('li', ''); li.append(el('span', '', what), el('b', '', who), el('span', '', how)); return li; }));
+    this.readyBtn.textContent = ready ? 'Ready (waiting for the others)' : next !== '' ? `Next: ${next} (R)` : mode !== 'cruise' ? 'Rematch (R)' : 'Ready for the next run (R)';
     this.roomRow.hidden = false;
     this.soloRow.hidden = true;
     this.panel.hidden = false;
@@ -112,7 +119,7 @@ export class ResultsPanel {
       li.append(el('span', 'result-name', r.name), el('span', 'result-distance', r.value), el('span', 'result-detail', r.detail));
       return li;
     }));
-    this.roomRow.hidden = this.winsEl.hidden = true;
+    this.roomRow.hidden = this.winsEl.hidden = this.awardsEl.hidden = true;
     this.soloRow.hidden = false;
     this.panel.hidden = false;
     // No focus on Restart: Space is the handbrake key, and R already restarts.

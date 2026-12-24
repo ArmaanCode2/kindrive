@@ -1,6 +1,7 @@
 // The police chase in the room: who begins, catches, crashes, the gate, the end, results and turns.
 import { describe, expect, it } from 'vitest';
 import { CATCH_MS, CHASE_MS_PER_KM, FRESH_MS, HEAD_START_MS, TOOK_OVER } from '../../src/game/chase';
+import { SPIKES } from '../../src/game/spikes';
 import { choiceOf, gateZ, RACE_ROLL_OUT_MS, startZ } from '../../src/game/race';
 import { CAR_STATE_BYTES, CAR_STATE_TYPE, COME_BACK_MS, type CrashReport } from '../../src/net/protocol';
 import { Harness, type Sock } from './harness';
@@ -119,6 +120,16 @@ describe('police chase', () => {
     d.pass(RACE_ROLL_OUT_MS + 600);
     expect(d.room.results!.map((x) => [x.id, x.outcome])).toEqual([[a, 'finished'], [b, 'crashed'], [c, 'police']]);
     expect(d.room.players.map((p) => p.wins ?? 0)).toEqual([0, 1, 2].map((i) => (i === a ? 1 : 0)));
+  });
+
+  it('the police lay spikes ahead of the runner in front: not at the start, then once a minute, and not right before the gate', () => {
+    const d = new Drive(3), c = d.cop, [a, b] = d.runners, lay = (i: number, lane: unknown = 1) => d.h.send(d.socks[i], { t: 'spikes', lane });
+    d.cars[a].v = 34; d.cars[b].v = 30; d.cars[c].v = 25; d.pass(HEAD_START_MS + 5000); lay(c); expect(d.chase.spikes).toBeUndefined(); // too early
+    d.pass(SPIKES.first - HEAD_START_MS); lay(a); expect(d.chase.spikes).toBeUndefined(); // a runner
+    lay(c); const s = d.chase.spikes!; expect(s).toMatchObject({ lane: 1, by: c }); expect(Math.abs(s.z - d.cars[a].z - 500)).toBeLessThan(60); expect(Math.abs(s.ms - (d.h.t - d.room.run!.t0))).toBeLessThan(5);
+    d.pass(55_000); lay(c, 0); expect(d.chase.spikes).toEqual(s); d.pass(6000); lay(c, 0); expect(d.chase.spikes!.lane).toBe(0); expect(d.chase.spikes!.ms).toBeGreaterThan(s.ms + 60_000);
+    lay(c, 3); expect(d.socks[c].last('error')?.code).toBe('BAD_MESSAGE');
+    const e = new Drive(3); for (const r of e.runners) e.cars[r].v = 60; e.pass(74_000); expect(e.room.phase).toBe('running'); e.h.send(e.socks[e.cop], { t: 'spikes', lane: 1 }); expect(e.chase.spikes).toBeUndefined();
   });
 
   it('a crash gives another life: gone at first, back a few seconds later, places from before are refused', () => {

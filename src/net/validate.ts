@@ -2,7 +2,8 @@
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
 import { TOOK_OVER, type ChaseState } from '../game/chase';
-import { pickBlind, TAPS } from '../game/copilot';
+import { pickSpikes } from '../game/spikes';
+import { HEARTS, pickBlind, TAPS } from '../game/copilot';
 import { pickRace } from '../game/race';
 import { DEFAULT_LOOK, lookNamed } from '../game/characters';
 import { CAR_IDS } from '../vehicle/cars';
@@ -109,13 +110,18 @@ function parsePlay(v: unknown): Play | undefined {
     play.cut = { at, n, out, won };
   }
   if (v.chase !== undefined) {
-    if (!isObj(v.chase) || !isInt(v.chase.first, 0, (1 << MAX_PLAYERS) - 1) || !Array.isArray(v.chase.joined) || v.chase.joined.length > MAX_PLAYERS) return undefined;
+    if (!isObj(v.chase) || !isInt(v.chase.first, 0, (1 << MAX_PLAYERS) - 1) || !isInt(v.chase.runners, 0, MAX_PLAYERS) || !Array.isArray(v.chase.joined) || v.chase.joined.length > MAX_PLAYERS) return undefined;
     const joined: ChaseState['joined'] = [];
     for (const j of v.chase.joined as unknown[]) {
       if (!isObj(j) || !isInt(j.slot, 0, MAX_PLAYERS - 1) || !isTime(j.ms) || !isInt(j.by, TOOK_OVER, MAX_PLAYERS - 1)) return undefined;
       joined.push({ slot: j.slot, ms: j.ms, by: j.by });
     }
-    play.chase = { first: v.chase.first, joined };
+    play.chase = { first: v.chase.first, runners: v.chase.runners, joined };
+    if (v.chase.spikes !== undefined) {
+      const spikes = pickSpikes(v.chase.spikes);
+      if (spikes === null) return undefined;
+      play.chase.spikes = spikes;
+    }
   }
   if (v.blind !== undefined) {
     const blind = pickBlind(v.blind);
@@ -206,6 +212,14 @@ function parseResult(v: unknown): RunResult | null {
   if (v.catches !== undefined) {
     if (!isInt(v.catches, 0, MAX_PLAYERS)) return null;
     result.catches = v.catches;
+  }
+  if (v.hits !== undefined) {
+    if (!isInt(v.hits, 0, HEARTS)) return null;
+    result.hits = v.hits;
+  }
+  if (v.pass !== undefined) {
+    if (!isInt(v.pass, 0, 100)) return null;
+    result.pass = v.pass;
   }
   if (v.with !== undefined) {
     if (!Array.isArray(v.with) || v.with.length > PASSENGER_SEATS) return null;

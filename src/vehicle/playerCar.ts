@@ -131,6 +131,11 @@ export class PlayerCar {
   steerAngle = 0;
   /** Grip of the road, 1 = dry (P7: wet). */
   roadGrip = 1;
+  /** Police chase: the engine is this many times as strong and the car goes this much faster at the most (boost.ts); what the tyres still hold and how fast they still pull, m/s (spikes.ts). */
+  power = 1;
+  faster = 1;
+  tyreGrip = 1;
+  limp = Number.POSITIVE_INFINITY;
   // Scratch objects for Rapier getters, so the 60 Hz step does not allocate.
   private readonly sv = { x: 0, y: 0, z: 0 };
   private readonly sw = { x: 0, y: 0, z: 0 };
@@ -268,7 +273,7 @@ export class PlayerCar {
           throttle = 0.55 * c.brake * Math.min(1, Math.max(0, forward + MAX_REVERSE_SPEED));
         }
       } else {
-        throttle = Math.min(1, Math.max(0, c.throttle)) * Math.min(1, Math.max(0, spec.topSpeed + DRAFT.top * this.draft - forward));
+        throttle = Math.min(1, Math.max(0, c.throttle)) * Math.min(1, Math.max(0, Math.min(spec.topSpeed * this.faster + DRAFT.top * this.draft, this.limp) - forward));
         brake = Math.min(1, Math.max(0, c.brake));
       }
     }
@@ -281,6 +286,7 @@ export class PlayerCar {
     const wheels = this.wheels, d0 = spec.driven === 'front' ? 0 : 2, d1 = d0 + 1, drive = this.drivetrain;
     const speed = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     drive.step(throttle, reverse, forward, (wheels[d0].omega + wheels[d1].omega) / 2, dt, speed, brake);
+    const pull = drive.torque > 0 ? drive.torque * this.power : drive.torque, grip = this.roadGrip * this.tyreGrip;
     const tie = Math.max(-MAX_LOCK, Math.min(MAX_LOCK, spec.lock * (wheels[d0].omega - wheels[d1].omega)));
 
     vc.updateVehicle(dt, undefined, WHEEL_RAYS);
@@ -314,13 +320,13 @@ export class PlayerCar {
     const standing = (spec.mass * GRAVITY) / 4;
     for (let i = 0; i < 4; i++) {
       const wh = wheels[i], front = i < 2, driven = i === d0 || i === d1;
-      wh.drive = driven ? drive.torque / 2 + (i === d0 ? -tie : tie) : 0;
+      wh.drive = driven ? pull / 2 + (i === d0 ? -tie : tie) : 0;
       wh.inertia = WHEEL_INERTIA + (driven ? drive.inertia / 2 : 0);
       const pedal = (brake * spec.brakes * (front ? spec.brakeFront : 1 - spec.brakeFront)) / 2;
       wh.brake = (locked || park ? WRECK_BRAKE : pedal + (handbrake && !front ? HANDBRAKE_TORQUE : 0)) + ROLLING * wh.load * wh.radius;
       wh.abs = as.abs && !locked && !park && !(handbrake && !front);
       wh.traction = as.traction && !locked && !(handbrake && !front);
-      wh.friction = frictionAt(wh.load, standing, front ? spec.gripFront : spec.gripRear, LOAD_SENSITIVITY) * this.roadGrip;
+      wh.friction = frictionAt(wh.load, standing, front ? spec.gripFront : spec.gripRear, LOAD_SENSITIVITY) * grip;
       wh.mass = total > 0 ? (spec.mass * wh.load) / total : 0;
       if (!this.contact[i] || !(wh.load > 0)) {
         wh.load = wh.vx = wh.vy = wh.gx = wh.gy = 0;
@@ -383,7 +389,7 @@ export class PlayerCar {
       } else if (!(as.stability && !locked && forward > 5)) this.askedYaw = yaw;
       else {
         // What the front wheels ask for, but not more than the grip allows at this speed.
-        const most = (0.9 * this.roadGrip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
+        const most = (0.9 * grip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
         const wanted = Math.max(-most, Math.min(most, (forward * steer) / (2 * spec.axle))), fast = fastness(forward);
         const builds = wanted * this.askedYaw >= 0 && Math.abs(wanted) > Math.abs(this.askedYaw);
         this.askedYaw += (wanted - this.askedYaw) * Math.min(1, dt / Math.max(dt, feel(builds ? FEEL.build : FEEL.fade, fast)));
@@ -394,7 +400,7 @@ export class PlayerCar {
           tx += ux * hold; ty += uy * hold; tz += uz * hold;
         } else if (over * asked < 0 && grounded > 2 && Math.abs(lateral) < 0.2 * forward) {
           // (Not while sliding, nor on two wheels: help there would be a spin.)
-          const help = Math.max(-YAW_HELP_MAX, Math.min(YAW_HELP_MAX, -feel(FEEL.help, fast) * over)) * this.roadGrip * this.inertia.y;
+          const help = Math.max(-YAW_HELP_MAX, Math.min(YAW_HELP_MAX, -feel(FEEL.help, fast) * over)) * grip * this.inertia.y;
           tx += ux * help; ty += uy * help; tz += uz * help;
         }
       }

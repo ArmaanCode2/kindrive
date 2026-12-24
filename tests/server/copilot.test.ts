@@ -1,7 +1,8 @@
 // Co-pilot in the room: teams, hearts, the peek, taps, a guide who goes, the end, wins and the seats of the next round.
 import { describe, expect, it } from 'vitest';
 import { BLIND_BACK_MS, BLIND_LAST_CALL_MS, GUIDE_AWAY_MS, PEEK_COST_MS, type BlindCar } from '../../src/game/copilot';
-import { choiceOf, gateZ, officialMs, RACE_ROLL_OUT_MS, startZ, type RaceChoice } from '../../src/game/race';
+import { awardsOf, PARTY } from '../../src/game/party';
+import { choiceOf, gateZ, modeOf, officialMs, RACE_ROLL_OUT_MS, startZ, type RaceChoice } from '../../src/game/race';
 import { CAR_STATE_BYTES, CAR_STATE_TYPE, type CrashReport } from '../../src/net/protocol';
 import { Harness, type Sock } from './harness';
 
@@ -159,5 +160,27 @@ describe('after a round', () => {
   it('a room that slept in the middle of a run knows its teams, their hearts and the peek', () => {
     const e = new Evening(4); e.start(); e.v[0] = 30; e.pass(8000); e.h.send(e.socks[0], { t: 'peek', runMs: e.runMs }); e.crash(0); const was = JSON.stringify(e.blind); e.h.hibernate(e.socks); e.h.sync();
     e.pass(1000); expect(JSON.stringify(e.blind)).toBe(was);
+  });
+});
+
+describe('the seats belong to Co-pilot', () => {
+  const roles = (e: Evening) => e.room.players.map((q) => (q.seat ? `${q.role} ${q.seat.car}/${q.seat.seat}` : q.role));
+  it('after it everybody drives, rides or watches again as they had chosen, also those the teams needed', () => {
+    const e = new Evening(4, choiceOf('race', 5)), pick = (race: RaceChoice) => { e.h.advance(1000); e.h.send(e.socks[0], { t: 'race', race }); }; e.sit(2, 1, 1); e.h.advance(1000); e.h.send(e.socks[3], { t: 'role', role: 'spectator' });
+    const own = ['driver', 'driver', 'passenger 1/1', 'spectator']; expect(roles(e)).toEqual(own); pick(choiceOf('copilot', 5)); e.h.advance(1000); e.h.send(e.socks[0], { t: 'teams' }); expect(roles(e)).toEqual(['driver', 'driver', 'passenger 1/1', 'passenger 0/1']);
+    pick(choiceOf('race', 5)); expect(roles(e)).toEqual(own); pick(choiceOf('copilot', 5)); e.h.advance(1000); e.h.send(e.socks[0], { t: 'teams' }); e.start(); e.pass(2000); for (const i of [0, 1]) e.h.send(e.socks[i], { t: 'leaveCar' });
+    expect(e.room.phase).toBe('lobby'); expect(roles(e)).toEqual(['passenger 3/1', 'passenger 2/1', 'driver', 'driver']); pick(PARTY[0]); expect(roles(e)).toEqual(own);
+  });
+  it('also when the next mode is picked during the run, and a choice made meanwhile holds', () => {
+    const e = new Evening(2); e.start(); e.pass(2000); e.h.send(e.socks[0], { t: 'race', race: choiceOf('race', 5) }); e.h.send(e.socks[0], { t: 'leaveCar' }); expect(roles(e)).toEqual(['driver', 'driver']);
+    const f = new Evening(3); f.h.send(f.socks[0], { t: 'teams' }); expect(roles(f)).toEqual(['driver', 'passenger 0/1', 'passenger 0/2']); f.h.advance(1000); f.h.send(f.socks[2], { t: 'role', role: 'spectator' }); f.h.advance(1000); f.h.send(f.socks[0], { t: 'race', race: PARTY[0] }); expect(roles(f)).toEqual(['driver', 'driver', 'spectator']);
+  });
+  it('a party night goes on with whoever went out early and is still here, but needs two who drive', () => {
+    const e = new Evening(2, PARTY[0]); e.start(); e.v[0] = 30; e.pass(3000); e.h.send(e.socks[1], { t: 'leaveCar' }); e.pass(80_000); expect(e.p(1).away).toBe(true); e.h.send(e.socks[0], { t: 'leaveCar' }); expect(e.room.phase).toBe('lobby'); expect(modeOf(e.room.race)).toBe('last');
+    const w = new Evening(2, PARTY[0]); w.h.advance(1000); w.h.send(w.socks[1], { t: 'role', role: 'spectator' }); w.start(); w.pass(3000); w.h.send(w.socks[0], { t: 'leaveCar' }); expect(w.room.phase).toBe('lobby'); expect(modeOf(w.room.race)).toBe('race');
+  });
+  it('the award for the best guide goes to whoever guides at the gate', () => {
+    const e = new Evening(3); e.start(); expect(e.blind.map((b) => b.crew)).toEqual([[0, 1, 2]]); e.v[0] = 36; e.pass(5000); e.h.send(e.socks[1], { t: 'role', role: 'spectator' }); e.pass(131_000); e.finish(0); e.pass(RACE_ROLL_OUT_MS + 1000); expect(e.room.phase).toBe('lobby');
+    expect(e.room.results![0].with!.map((w) => w.id)).toEqual([2, 1]); expect(awardsOf(e.room.results!, 'copilot').map((a) => [a.kind, a.id])).toEqual([['guide', 2]]);
   });
 });

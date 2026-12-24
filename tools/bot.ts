@@ -83,6 +83,7 @@ import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import type { Tap } from '../src/game/copilot';
 import { CRUISE, trafficOf, type RaceChoice } from '../src/game/race';
 import { RaceRun } from '../src/game/raceRun';
+import { laneAt } from '../src/game/spikes';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
 import type { SimSnapshot } from '../src/game/snapshot';
 import type {
@@ -548,6 +549,11 @@ export class Bot {
   /** Taps on the shoulder felt so far, and one from us (as the guide). */
   readonly felt: Tap[] = [];
   tap(way: Tap): boolean { return this.session?.tap(way) ?? false; }
+  /** Police chase: a strip of spikes on the lane of the runner in front, as soon as one may be laid. */
+  laySpikes(): boolean {
+    const s = this.session, front = s && s.spikesInMs() === 0 ? s.frontRunner() : -1;
+    return front >= 0 && s!.laySpikes(laneAt(this.sim.road.offsetAt(s!.remotes[front].pose.px, s!.remotes[front].pose.pz)));
+  }
   peek(): boolean { return this.session?.peek() ?? false; }
   makeTeams(): void { this.conn?.sendControl({ t: 'teams' }); }
   get blindfold(): boolean { return this.session?.blindfold ?? false; }
@@ -913,6 +919,7 @@ export class Bot {
     this.frameDropMs = plan.droppedSeconds * 1000;
     this.metrics.droppedMs += this.frameDropMs;
     const drive = session.driving;
+    sim.spikes = drive ? session.chase?.spikes : undefined;
     for (let i = 0; i < plan.steps; i++) {
       let input = this.idle;
       if (drive && !sim.snapshot.frozen) {

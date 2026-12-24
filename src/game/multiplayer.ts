@@ -53,6 +53,7 @@ import type { BumpCars } from './bumpCars';
 import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
 import { COME_BACK_BEHIND_M, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, waits, type ChaseState } from './chase';
+import { spikesIn } from './spikes';
 import { CRUISE, sameRace, startZ, type RaceChoice } from './race';
 import { blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
 import { Lives } from './lives';
@@ -160,6 +161,7 @@ const HEAD_PITCH_STEPS = 127 / (Math.PI / 2);
 const CRASH_QUEUE = MAX_PLAYERS * 2;
 /** Our crash goes out again this often while the room still shows us with a car. */
 export const CRASH_RESEND_MS = 1000;
+/** The room hears of a closer pass no more often than this. */
 /**
  * A crash heard directly is taken back when the room has not told of it this long after, while it shows the driver
  * driving. The crashing page repeats its report every second; the way through the room can take 3 s.
@@ -1168,6 +1170,51 @@ export class MultiplayerSession {
     return last >= 0 && s.carCurr.z + s.originZ < this.remotes[last].pose.pz - FAR_BEHIND_M;
   }
 
+  /** Police chase: the runner in front, or the last one that is left, as we see them; -1: none. `last`: only if there is no other. */
+  frontRunner(last = false): number {
+    const c = this.chase, room = this.state.room, t = this.timelineMs();
+    const s = this.opts.host.snapshot;
+    let at = -1, most = Number.NEGATIVE_INFINITY, n = 0;
+    if (c && room) for (const p of room.players) {
+      if (p.role !== 'driver' || !hasCar(p) || p.finish !== undefined || isPolice(c, p.id, t)) continue;
+      n++;
+      const own = p.id === this.state.you && this.driving, r = this.remotes[p.id];
+      if (!own && !r.visible) continue;
+      const z = own ? s.carCurr.z + s.originZ : r.pose.pz;
+      if (z > most) { most = z; at = p.id; }
+    }
+    return last && n !== 1 ? -1 : at;
+  }
+
+  /** So long until we may lay spikes, ms (0: now); NaN: that is not our part. */
+  spikesInMs(): number {
+    const c = this.chase, t = this.runMs();
+    return !c || !this.driving || !isPolice(c, this.state.you, t) ? Number.NaN : spikesIn(c.spikes, t);
+  }
+
+  /** Our closest pass in this run, m: the room is told when it gets better, for the awards. */
+  closestPass(metres: number): void {
+    if (this.appliedRunId !== this.passRun) { this.passRun = this.appliedRunId; this.passTold = 101; }
+    this.passBest = Math.round(metres * 100);
+    this.syncPass(); // (at once, or as soon as there is a connection: after a crash it may be too late, and each one is closer than the last, so there are few)
+  }
+
+  private syncPass(): void {
+    if (this.passRun < 0 || this.passRun !== this.appliedRunId || this.passBest >= this.passTold || this.conn?.state !== 'open') return;
+    this.passTold = this.passBest;
+    this.conn.sendControl({ t: 'pass', cm: this.passBest });
+  }
+  private passRun = -1;
+  private passBest = 101;
+  private passTold = 101;
+
+  /** Ask for a strip on `lane`. The room lays it, or not. */
+  laySpikes(lane: number): boolean {
+    if (this.spikesInMs() !== 0 || !this.takeTap()) return false;
+    this.conn?.sendControl({ t: 'spikes', lane });
+    return true;
+  }
+
   private newestOwnBack(): number { return findPlayer(this.state.room, this.state.you)?.back?.ms ?? 0; }
 
   /** What the car of `slot` has under the bonnet now, for its sound and its displays. */
@@ -1251,6 +1298,7 @@ export class MultiplayerSession {
     this.syncBumping();
     this.syncFinish(now);
     this.syncPeek(now);
+    this.syncPass();
     this.syncTouch(now);
     if (conn && this.driving) {
       const host = this.opts.host;

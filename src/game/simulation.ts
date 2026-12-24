@@ -35,6 +35,8 @@ import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
 import { roadSeedOf, Road, ROAD } from '../world/road';
 import { coverAt, fallAt } from '../world/works';
+import { Boost, BOOST } from './boost';
+import { SPIKES, Tyres, type Spikes } from './spikes';
 import { copyPose, createSnapshot, newBodyState, newPose, type CrashState, type SimSnapshot } from './snapshot';
 
 /** Rebase the floating origin whenever the car is this far from it. */
@@ -141,6 +143,11 @@ export class Simulation {
   private clockFrozen = false;
   private paused = false;
   private ghost = false;
+  /** Police chase: a runner's boost; the strip of spikes on the road, our tyres, and how often they went over one. */
+  readonly boost = new Boost();
+  readonly tyres = new Tyres();
+  spikes: Readonly<Spikes> | undefined = undefined;
+  spiked = 0;
   /** Physics steps the car stays a ghost after resuming. */
   private ghostSteps = 0;
   /** Physics steps it may stay one after those, while somebody faster is close behind. */
@@ -325,6 +332,7 @@ export class Simulation {
     const p = this.car.body.translation(this.sp);
     const v = this.car.body.linvel(this.sv);
     this.traffic.preStep(this.trafficSeed, tNext, PHYSICS_DT, this.worldZ(), p, v, halfLength(this.car.id), !this.ghost);
+    this.feelChase(tNext * 1000);
     this.car.prePhysics(c, PHYSICS_DT);
     this.lastShift = 0;
     if (Math.abs(this.car.currPos.z) >= REBASE_DISTANCE) {
@@ -352,6 +360,7 @@ export class Simulation {
     if (this.paused) this.pausedSteps++;
     else if (this.ghostSteps > 0) this.ghostSteps--;
     this.updateGhost();
+    if (this.spikes !== undefined) this.overSpikes(this.spikes);
     this.detect();
     this.lastStepMs = performance.now() - t0;
     this.fillSnapshot();
@@ -536,6 +545,7 @@ export class Simulation {
   comeBack(worldZ: number, offset: number, speed: number): void {
     this.crashed = false;
     this.car.locked = false;
+    this.chaseClear();
     this.snapshot.crash = null;
     this.snapshot.hardHit = 0;
     this.controls.steer = 0;
@@ -598,6 +608,8 @@ export class Simulation {
     this.ghostHold = 0;
     this.pausedSteps = 0;
     this.crashed = false;
+    this.spikes = undefined;
+    this.chaseClear();
     this.car.locked = false;
     this.feelWeather();
     this.detector.reset();
@@ -620,6 +632,26 @@ export class Simulation {
   private feelWeather(): void {
     conditionsAt(this.trafficSeed, this.sky, this.runTime, this.conditions);
     this.feelRoad();
+  }
+
+  /** Police chase: what boost and flat tyres do to the car in this step. */
+  private feelChase(t: number): void {
+    const { car, boost } = this, on = boost.on, flat = this.tyres.flat(t);
+    if (!this.paused) boost.step(PHYSICS_DT);
+    car.power = on ? BOOST.power : 1;
+    car.faster = on ? BOOST.top : 1;
+    car.tyreGrip = flat && !this.crashed ? SPIKES.grip : 1; // (a wreck slides as on everybody's page: see feelWeather)
+    car.limp = flat ? SPIKES.top : Number.POSITIVE_INFINITY;
+  }
+
+  private overSpikes(s: Readonly<Spikes>): void {
+    const p = this.car.currPos, z = this.worldZ();
+    if (this.tyres.step(s, this.runTime * 1000, z, Math.abs(z - s.z) < 20 ? this.road.offsetAt(p.x, z) : 0, halfWidth(this.car.id), this.ghost || this.paused || this.crashed)) this.spiked++;
+  }
+
+  private chaseClear(): void {
+    this.boost.clear();
+    this.tyres.clear();
   }
 
   private feelRoad(): void {
@@ -650,6 +682,8 @@ export class Simulation {
       after.vx = vx; after.vy = vy; after.vz = vz; after.wy = wy;
       out.runMs = Math.round(this.runTime * 1000);
       this.crashed = true;
+      this.chaseClear();
+      car.tyreGrip = 1;
       car.roadGrip = 1; // see feelWeather, which only looks now and then
       car.locked = true;
       this.snapshot.crash = out;

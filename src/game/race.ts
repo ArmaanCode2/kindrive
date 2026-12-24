@@ -28,6 +28,8 @@ export interface RaceChoice {
   cloth?: 'thin' | 'thick';
   /** Co-pilot: the guide cannot tap the driver's shoulder. Absent: they can. */
   taps?: false;
+  /** Party night: after this round the room goes on to the next mode by itself (party.ts). */
+  party?: true;
 }
 /** What only Co-pilot has to choose. */
 export type BlindChoice = Pick<RaceChoice, 'cloth' | 'taps'>;
@@ -49,16 +51,17 @@ export function choiceOf(mode: Mode, km = 0, strict = false, blind: Readonly<Bli
 /** A fresh, well-formed choice, or null. */
 export function pickRace(v: unknown): RaceChoice | null {
   if (typeof v !== 'object' || v === null) return null;
-  const { km, strict, mode, cloth, taps } = v as Record<string, unknown>;
+  const { km, strict, mode, cloth, taps, party } = v as Record<string, unknown>;
   if (typeof strict !== 'boolean' || typeof km !== 'number') return null;
   const m = mode === undefined ? (km !== 0 ? 'race' : 'cruise') : MODES.find((x) => x === mode);
   if (m === undefined || (mode !== undefined && (m === 'cruise' || m === 'race'))) return null;
   if (LENGTHS[m].length > 0 ? !LENGTHS[m].includes(km) : km !== 0) return null;
   if ((cloth !== undefined && cloth !== 'thin' && cloth !== 'thick') || (taps !== undefined && taps !== false) || (m !== 'copilot' && (cloth !== undefined || taps !== undefined))) return null;
-  return choiceOf(m, km, strict, { cloth, taps });
+  if (party !== undefined && (party !== true || m === 'cruise')) return null;
+  return party ? { ...choiceOf(m, km, strict, { cloth, taps }), party } : choiceOf(m, km, strict, { cloth, taps });
 }
 
-export const sameRace = (a: Readonly<RaceChoice>, b: Readonly<RaceChoice>): boolean => a.km === b.km && a.strict === b.strict && a.mode === b.mode && a.cloth === b.cloth && a.taps === b.taps;
+export const sameRace = (a: Readonly<RaceChoice>, b: Readonly<RaceChoice>): boolean => a.km === b.km && a.strict === b.strict && a.mode === b.mode && a.cloth === b.cloth && a.taps === b.taps && a.party === b.party;
 
 /** The race ends this long after the winner at the latest, and this long after the last car on the road came in. */
 export const RACE_LAST_CALL_MS = 60_000;

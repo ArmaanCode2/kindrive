@@ -53,6 +53,8 @@ Then open http://127.0.0.1:5173, enter a nickname and pick **Create room**. Copy
 | Handbrake | Space | A |
 | Shift down or up (manual gearbox) | Q or E | Left or right shoulder button |
 | Change camera | C | Y |
+| Police chase: boost or spikes | F | X |
+| Co-pilot: peek (driver), taps (guide) | P, arrow keys | Y, cross |
 | Restart (solo) or vote to restart (room) | R | Back |
 | Look around | Hold the right mouse button and move | Right stick |
 | Performance stats | F3 | |
@@ -96,8 +98,26 @@ For 3 to 8 drivers (it works with 2). One of you is the police, two with five or
 - Whoever joins the police drives on from where they are, and can catch nobody for the first 3 seconds.
 - A crash is not the end here: runners join the police and come back behind the last runner after a few seconds, police cars come back too. A police car that is far behind may do the same with R.
 - Underneath all cars are the same, whatever they look like; the police are 5 % faster. Bumping is on to begin with; the leader can switch it off.
+- **Boost** for runners: every close pass fills a third of a bar, passes in a row more. When it is full, F (gamepad: X) gives 4 seconds of a much stronger engine.
+- **Spikes** for the police: from 45 seconds after the start on, once a minute, F lays a strip 500 m ahead of the runner in front, on their lane. Everybody is told where it lies. Whoever drives over it, police too, has less grip and no pull over 150 km/h for 4 seconds.
+- When half of the runners are caught, a **helicopter** follows whoever is in front. The **last runner** has their name over the car for all police, however far away they are. Both only with two or more runners at the start.
 - If all police leave, the runner furthest back takes over.
 - It ends when nobody is left to catch, or when the time is up (40 seconds per kilometre). Everybody who got away wins; if nobody did, the police who began win.
+
+## Co-pilot
+
+For 2 to 8 people who can talk to each other. The driver has a cloth over the eyes and sees only what is above and below it; the friend in the front seat sees everything and says where to go. First team at the gate after 3, 5 or 10 km wins.
+
+- **Make teams** in the lobby seats everybody, and whoever would drive alone gets a team at the start. A third one sits in the back. After each round the seats move on by one, so everybody drives.
+- The guide has road notes (the next bends, how sharp, how far) and can look from any camera. The arrow keys (gamepad: the cross) tap the driver on the shoulder: left, right, faster, brake.
+- A hard hit costs one of three hearts and 5 seconds. No car is faster than 130 km/h, and the traffic is light.
+- P (gamepad: Y) lifts the cloth for a moment, once in a run, and costs 5 seconds.
+- If the guide leaves, whoever sits in the back moves up. With nobody left to guide the cloth comes off, and the run no longer counts.
+- The leader can pick a thin cloth (blurred shapes) or a thick one (only the wheel), and switch the taps off. With one team alone your best time for each length is kept in your browser.
+
+## Party night
+
+All modes in turn: a race, Last one out, a police chase, Co-pilot, and again. The room goes on by itself after each round, the wins of the evening go on, and the leader can skip a mode. After every round, in every mode, there are awards: closest pass, most catches, longest escape, best guide.
 
 In the lobby a short card explains the mode that is picked. The room counts who wins how often, in every mode, for as long as a player stays.
 
@@ -221,7 +241,7 @@ The scenario checks, among other things:
 - bots crash on purpose into the median barrier and into traffic, every bot gets the same crash and throws the same ragdolls the same way, crashed bots ride with others, and every bot gets the same results;
 - every pair of bots connects directly, and each crash reaches the others directly before the server tells of it and plays exactly once;
 - in a room of their own with bumping on, two bots drive into each other and both feel it (only with `LINKS`);
-- two and three bots play **Last one out** (eight with `PLAY=last8`): at each cut the car goes that was really last, and every page names the same ones (`tools/modes.bots.ts`).
+- two and three bots play **Last one out** (eight with `PLAY=last8`): at each cut the car goes that was really last, and every page names the same ones (`tools/modes.bots.ts`). `PLAY=copilot2` and `PLAY=copilot5` play Co-pilot: drivers who only get late, rough orders, guides who tap.
 
 Start `npm run server:dev` first. Settings come from environment variables:
 

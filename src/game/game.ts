@@ -86,7 +86,11 @@ import { ModeView, type Ground } from './modeView';
 import { FINISH, finishWords, FinishShow, moodAt, newMood, paceAt, SHOWN_SECONDS } from './finishShow';
 import { RollOut } from './rollOut';
 import { SlowView, type Hits, type OwnView } from './slowView';
+import { helicopterFrom, isPolice } from './chase';
 import { blindCar, HEARTS, type Tap } from './copilot';
+import { laneAt, SPIKES } from './spikes';
+import type { ChaseScene } from '../render/chaseScene';
+import type { ChaseView } from '../ui/chaseView';
 import type { BlindShown, BlindView } from '../ui/blindView';
 import { CRUISE, gateZ, modeOf, ordinal, trafficOf, type RaceChoice } from './race';
 import { RaceRun } from './raceRun';
@@ -154,6 +158,9 @@ const RUB_MS = 100;
 const STANDING_MS = 1500;
 /** Race: our place is said so long after our time at the gate. */
 const PLACE_AFTER_MS = 1600;
+const CHASE_TEXT_MS = 120;
+/** While the boost pulls, the road rushes by as if one were so much faster, m/s. */
+const BOOST_RUSH = 25;
 /** Co-pilot: the cloth covers the road from so far over the horizon down to the bonnet, rad. */
 const COVER_FROM = 0.08, COVER_TO = -0.23;
 /** A tap on the shoulder: by the cross of the gamepad (InputManager), and on which side one hears it. */
@@ -225,7 +232,7 @@ export class Game {
   readonly police: PoliceCars;
   policeMask = 0;
   policeLights = 0;
-  private policeReady = false;
+  private chaseNext = 0;
   calmLights = false;
   /** Skid marks, tyre smoke, spray (P7). */
   readonly effects: RoadEffects;
@@ -339,6 +346,7 @@ export class Game {
   /** Other players' cars by slot, created the first time a slot is seen. */
   private readonly remoteViews: (PlayerCarView | null)[] = [];
   private readonly carMaterial: THREE.Material;
+  private readonly propMat: THREE.Material;
   /** Detail of the players' cars for the quality level: 0 High, 1 Medium, 2 Low. */
   private heroLevel: PersonLevel = 2;
   /** Which cars are in the room in that detail or on their way to it (bit: place in CAR_IDS), and what is still to be made of them, a piece a picture. */
@@ -507,7 +515,7 @@ export class Game {
     this.roadTexture = createRoadTexture(this.tier.anisotropy);
     const roadMat = patchSurface(new THREE.MeshLambertMaterial({ map: this.roadTexture }), 'road');
     const decorMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'decor');
-    const propMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'prop');
+    const propMat = this.propMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'prop');
     const plantMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'plant');
     const leafMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'leaf');
     const townMat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'town');
@@ -585,7 +593,7 @@ export class Game {
     this.runHost = {
       snapshot: sim.snapshot,
       startRun: (seed, slot, car, sky, race, tune) => this.startRun(seed, slot, sky, car, race, tune),
-      retune: (tune) => sim.retune(tune),
+      retune: (tune) => { sim.retune(tune); if (tune === 'police') sim.boost.clear(); },
       comeBack: (z, speed) => this.comeBack(z, speed),
       setBumps: (on) => {
         sim.setBumps(on);
@@ -1400,6 +1408,7 @@ export class Game {
         if (keys.hazards) session.toggleHazards();
         if (keys.prevTarget) session.cycleTarget(-1);
         if (keys.nextTarget) session.cycleTarget(1);
+        if (keys.extra || inp.padExtra) this.chaseKey(session);
         const way = keys.tap ?? CROSS[inp.padCross];
         if (way !== null && session.guiding && session.tap(way)) { this.blind?.tap(way); this.sound.play('tap', 'ui', 0.3, SIDES[way]); }
         if ((keys.peek || inp.padView) && this.blind && !this.crash.flow.crashed && session.peek()) { this.blind?.lift(); this.sound.play('cloth', 'ui', 0.8); }
@@ -1557,8 +1566,8 @@ export class Game {
     this.ownBrake = !past && (si.brake > 0.05 || si.handbrake || (paused && !viewing)) ? 1 : 0;
     this.watchedNow = viewing && session ? session.watchedCar : -1;
     this.policeMask = session ? session.policeMask : 0;
-    if (!this.policeReady && session?.state.room && modeOf(session.state.room.race) === 'chase') {
-      this.policeReady = true; // in the lobby, where a short halt does not matter
+    if ((!this.chaseScene || !this.chaseView) && this.frameNow >= this.chaseNext && session?.state.room && (modeOf(session.state.room.race) === 'chase' || session.chase !== null)) {
+      this.chaseNext = this.frameNow + 5000; // in the lobby, where a short halt does not matter (and asked again if something does not come)
       this.preparePolice();
     }
     this.policeLights = session ? this.policeMask & session.sight.lit : 0;
@@ -1661,6 +1670,7 @@ export class Game {
     if (drafting) sim.car.draft = this.slip.end(worldSeconds); else { this.shove = 0; this.slip.reset(); sim.car.draft = 0; }
     if (sim.car.draft > 0.7 && !this.slipTold) { this.slipTold = true; this.hud.tell('Slipstream', 'Less wind behind another car: catch up, then pull out'); }
     this.drawPolice(session, viewing, cockpitView, frameSeconds);
+    this.showChase(session, viewing, past ? viewSeconds : frameSeconds);
     this.drawWeather(viewSeconds);
     this.glows.end(Math.max(c.fog, c.rain * 0.4), this.ctx.scene.fog as THREE.Fog, this.picture.rows, this.rig.camera.fov);
     this.ghosts.end();
@@ -1758,9 +1768,13 @@ export class Game {
       const o = this.slow.own, k = 1 - 0.45 * this.mood.slow;
       f.slow = this.mood.slow; f.rpm = o.rpm * k; f.gear = o.gear; f.gas = 0.5; f.redline = 0; f.speed *= k; f.slide = f.scrub = f.scrape = 0;
     }
+    f.hunted = this.hunted;
+    f.rotor = this.rotorOn;
+    if (f.rotor) { const at = this.chaseScene!.at; f.rotorX = at.x; f.rotorY = at.y; f.rotorZ = at.z; }
     f.ears = session !== null && session.blindfold ? 1.7 : 1;
     f.draft = viewing ? 0 : this.sim.car.draft; f.gust = Math.abs(this.shove);
     if (!quiet && !wrecked && !away) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), SHAPES[f.car].front.x);
+    if (!viewing && !quiet && !wrecked && !this.finish.past && this.sim.tyres.flat(this.sim.snapshot.runTime * 1000)) f.grooves = Math.max(f.grooves, 0.75); // (flat tyres rumble, too)
     if (!viewing && !quiet && f.engine && !this.finish.past) {
       const felt = this.felt; felt.grooves = f.grooves; felt.speed = f.speed; felt.slide = f.slide; felt.scrub = f.scrub; felt.shove = this.shove; felt.scrape = f.scrape; felt.airborne = f.airborne;
       gamepadShake(felt, this.shake); this.input.rumble(this.shake.strong, this.shake.weak, performance.now());
@@ -1917,7 +1931,101 @@ export class Game {
   }
 
   /** Make what police cars need now (0.2 s), for a room that will need it: else the first one brings it, some pictures late. */
-  preparePolice(): void { this.police.prepare(this.renderer); this.sound.wantSirens(); }
+  preparePolice(): void {
+    this.police.prepare(this.renderer);
+    this.sound.wantSirens();
+    void import('../render/chaseScene').then((m) => {
+      if (this.chaseScene) return;
+      this.chaseScene = new m.ChaseScene(this.ctx.scene, this.sim.road, this.propMat, DECOR_LAYER);
+      void this.compileAhead();
+    }, () => {});
+    void import('../ui/chaseView').then((m) => { this.chaseView ??= new m.ChaseView(document.getElementById('run')!); }, () => {});
+  }
+
+  // ---------------------------------------------------------------- police chase: boost, spikes, helicopter
+
+  /** Our own car is a runner's, on its way. */
+  private runs(session: MultiplayerSession | null): boolean {
+    return session !== null && session.driving && session.chase !== null && !this.finish.past && !isPolice(session.chase, session.you, session.runMs());
+  }
+
+  private get extraKey(): string { return this.input.padInUse ? 'X' : 'F'; }
+
+  /** The one key of both sides: a runner's boost, or the spikes of the police. */
+  private chaseKey(session: MultiplayerSession): void {
+    if (!this.controllingCar || session.chase === null) return;
+    if (this.runs(session)) {
+      if (!this.sim.boost.use()) return;
+      this.sound.play('boost', 'effects', 0.9);
+      this.input.jolt(0.5, 260);
+    } else if (session.spikesInMs() === 0) {
+      const front = session.frontRunner(), road = this.sim.road;
+      if (front < 0) return;
+      const p = session.remotes[front].pose;
+      if (gateZ(session.timelineRace.km) - p.pz < SPIKES.gate) this.hud.tell('Too late for spikes', 'They are almost at the gate');
+      else session.laySpikes(laneAt(road.offsetAt(p.px, p.pz)));
+    }
+  }
+
+  /** The strip, the helicopter, the bar and the name over the last runner; and what our own tyres have just gone over. */
+  private showChase(session: MultiplayerSession | null, viewing: boolean, dt: number): void {
+    const chase = session?.chase ?? null, room = session?.state.room, sim = this.sim, scene = this.chaseScene, view = this.chaseView;
+    sim.spikes = session?.driving ? chase?.spikes : undefined;
+    this.rotorOn = false;
+    if ((viewing || !session) && sim.boost.on) sim.boost.clear(); // (its time runs with our car, and we have none)
+    if (!session || !chase || !room || this.modeName !== 'multi') {
+      if (this.chaseShown) { this.chaseShown = false; scene?.clear(); view?.show(-1, false, ''); view?.hunt('', '', 0, 0); }
+      return;
+    }
+    this.chaseShown = true;
+    if (sim.spiked !== this.spikesFelt) {
+      this.spikesFelt = sim.spiked;
+      this.hud.tell('Flat tyres!', `Little grip for ${SPIKES.flat / 1000} s`);
+      this.sound.play('flat', 'effects', 1);
+      this.input.jolt(1, 320);
+      this.rig.shake(6);
+    }
+    const t = this.finish.past ? this.slowAt * 1000 : session.timelineMs(), me = viewing ? session.watchedCar : session.you, police = me >= 0 && isPolice(chase, me, t);
+    const calm = this.calmLights || (this.fewFlashes?.matches ?? false), cam = this.rig.camera, from = cam.position.z + this.originZ;
+    // (Through the gate it stays with us to the end of the slow motion.)
+    const front = this.finish.past && !viewing && !police ? session.you : session.frontRunner(), last = chase.runners >= 2 ? session.frontRunner(true) : -1;
+    if (scene) {
+      scene.spikes(chase.spikes, t, this.originZ, from - 160, from + 900, this.glows, calm);
+      const up = front >= 0 && t >= helicopterFrom(chase), own = front === session.you && !viewing, p = up && !own ? session.remotes[front].pose : null;
+      const at = !up ? null : p === null ? this.seenPos : this.blindDir.set(p.px, p.py, p.pz - this.originZ);
+      this.rotorOn = scene.fly(at, at === null ? 0 : at.z + this.originZ, p === null ? this.vel.z : p.vz, t, this.originZ, this.light.carLights, calm, this.glows, cam.position, dt);
+      if (up && !this.rotorTold && t > 0) { this.rotorTold = true; this.hud.tell('A helicopter', police ? 'It shows you the runner in front' : 'It follows whoever is in front'); }
+      if (!up) this.rotorTold = false;
+    }
+    this.hunted = last >= 0 && last === me;
+    if (!view) return;
+    // The bar: what fills it is different for the two sides.
+    const wait = session.spikesInMs(), boost = sim.boost, fresh = this.frameNow >= this.chaseTextAt; // (its words are made some times a second, not for every picture)
+    if (fresh) this.chaseTextAt = this.frameNow + CHASE_TEXT_MS;
+    const aside = viewing || this.crash.flow.crashed || this.finish.past, lays = !aside && wait === wait, runs = !aside && !lays && this.runs(session);
+    if (fresh) this.chaseText = lays ? (wait === 0 ? `Spikes: press ${this.extraKey}` : `Spikes in ${Math.ceil(wait / 1000)} s`) : !runs ? '' : boost.on ? 'Boost' : boost.full ? `Boost: press ${this.extraKey}` : 'Close passes fill the boost';
+    view.show(lays ? 1 - Math.min(1, wait / SPIKES.every) : runs ? boost.shown : -1, lays ? wait === 0 : runs && boost.on, this.chaseText);
+    // The last runner, for the police: over the car, or at the edge of the picture on that side.
+    if (last < 0 || !police || last === me || !session.remotes[last].visible) { view.hunt('', '', 0, 0); return; }
+    const p = session.remotes[last].pose, v = this.blindDir.set(p.px, p.py + 2.1, p.pz - this.originZ), far = v.distanceTo(cam.position);
+    cam.updateMatrixWorld();
+    const behind = v.applyMatrix4(cam.matrixWorldInverse).z > 0;
+    v.applyMatrix4(cam.projectionMatrix);
+    const x = behind ? (v.x < 0 ? 1 : -1) : v.x, y = behind ? -0.2 : v.y;
+    if (fresh || this.lastName === '') { this.lastName = findPlayer(room, last)?.nickname ?? ''; this.lastFar = formatDistance(far, this.units); }
+    view.hunt(this.lastName, this.lastFar, Math.min(0.93, Math.max(0.07, 0.5 + 0.5 * x)), Math.min(0.86, Math.max(0.24, 0.5 - 0.5 * y)));
+  }
+  private chaseScene: ChaseScene | null = null;
+  private chaseView: ChaseView | null = null;
+  private chaseShown = false;
+  private spikesFelt = 0;
+  private chaseTextAt = 0;
+  private chaseText = '';
+  private lastName = '';
+  private lastFar = '';
+  private rotorOn = false;
+  private rotorTold = false;
+  private hunted = false;
 
   /** Whoever is police looks and sounds like it: after every car has its place in this picture, before the lights are handed over. */
   private drawPolice(session: MultiplayerSession | null, viewing: boolean, cockpitView: boolean, dt: number): void {
@@ -2427,7 +2535,7 @@ export class Game {
     if (this.speedBlur && !this.rig.steady && !this.ragdollCamOn && !this.lookingBack && v > 5 && dt > 0) {
       cam.updateMatrixWorld();
       const p = this.rushPoint.copy(way).multiplyScalar(200 / v).add(cam.position).project(cam);
-      if (p.z < 1 && Math.abs(p.x) < 1.6 && Math.abs(p.y) < 1.6) { rush.x = p.x * 0.5 + 0.5; rush.y = p.y * 0.5 + 0.5; length = speedBlur(v); }
+      if (p.z < 1 && Math.abs(p.x) < 1.6 && Math.abs(p.y) < 1.6) { rush.x = p.x * 0.5 + 0.5; rush.y = p.y * 0.5 + 0.5; length = speedBlur(v + (this.sim.boost.on ? BOOST_RUSH : 0)); }
     }
     rush.z += (length - rush.z) * (1 - Math.exp(-6 * dt));
     if (rush.z < 0.0005 || dt === 0 || this.rig.standing) rush.z = length;
@@ -2748,8 +2856,10 @@ export class Game {
       if (model.height > 3) this.shove += truckAir(car.z - z, car.offset - across, (model.length + own.length) / 2, (model.width + own.width) / 2, this.focusSpeed - car.velocity, this.focusSpeed);
       if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) {
         this.hud.pass(passes.last, passes.times, passes.points);
+        if (this.session?.driving) this.session.closestPass(passes.closest);
         this.sound.play('points', 'ui', 1, 0, 0, 1 + 0.05 * Math.min(8, passes.times - 1)); // a row climbs
         this.rig.nudge(car.offset - across);
+        if (this.runs(this.session) && this.sim.boost.pass(passes.times)) { this.hud.tell('Boost ready', `Press ${this.extraKey}`); this.sound.play('ready', 'ui'); }
       }
     }
     if (this.modeName !== 'solo' || this.pause.waiting) return;

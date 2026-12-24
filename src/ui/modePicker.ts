@@ -1,18 +1,26 @@
 // The mode of the room in the lobby: which one, how far, its switches, and in three lines how it goes. The room's leader
 // picks, everyone else sees what was picked. Built once; only values, texts and state change.
+import { nextRound, PARTY } from '../game/party';
 import { choiceOf, LENGTHS, type Mode, modeOf, MODES, type RaceChoice } from '../game/race';
 import { el, isolateKeys } from './dom';
 
 export const MODE_NAMES: Record<Mode, string> = { cruise: 'Cruise', race: 'Race', last: 'Last one out', chase: 'Police chase', copilot: 'Co-pilot' };
+
+/** (Not in a party night: the next round is another mode, and everybody has a car again.) */
+const SEATS_MOVE = ' After each round the seats move on.';
 
 /** How each mode goes, for somebody who has never played it. The first line is the goal. */
 export const MODE_CARDS: Record<Mode, readonly string[]> = {
   cruise: ['Drive as far as you can.', 'Everybody shares the same road and the same traffic.', 'A crash ends your run. You can ride along with a friend then.'],
   race: ['Be the first through the finish gate.', 'You see your place and the way left all the time.', 'A crash puts you out.'],
   chase: ['Reach the gate before the police catch you.', 'Police right behind you for 8 seconds: you join them. Shake them off.', 'A crash makes you police too. All cars are equally fast, police a little faster.'],
-  copilot: ['The driver has a cloth over the eyes, the friend in front sees the road.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', 'One short peek per run, and it costs 5 seconds. After each round the seats move on.'],
+  copilot: ['The driver has a cloth over the eyes, the friend in front sees the road.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', `One short peek per run, and it costs 5 seconds.${SEATS_MOVE}`],
   last: ['Be the last car still driving.', 'After a minute the car in last place goes out, then again and again.', 'Traffic and weather get worse. A crash puts you out too.'],
 };
+
+/** All modes in turn: an entry of its own in the list. */
+const PARTY_ENTRY = 'party';
+export const PARTY_NAME = 'Party night';
 
 /** Drivers a mode needs before its own rules start (with fewer, everybody simply drives). */
 export const MODE_NEEDS: Partial<Record<Mode, number>> = { last: 2, chase: 2 };
@@ -32,6 +40,9 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
     o.value = m;
     mode.append(o);
   }
+  const night = el('option', '', `${PARTY_NAME}: all modes`);
+  night.value = PARTY_ENTRY;
+  mode.append(night);
   modeLabel.append(el('span', 'field-label', 'Mode'), mode);
   const lengthLabel = el('label', 'field'), length = el('select', 'input');
   length.dataset.act = 'race-length';
@@ -64,15 +75,20 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
   teams.type = 'button';
   teams.dataset.act = 'make-teams';
   teams.addEventListener('click', onTeams);
+  const skip = el('button', 'btn small', 'Skip this mode');
+  skip.type = 'button';
+  skip.dataset.act = 'skip-mode';
+  let now: Readonly<RaceChoice> = PARTY[0], here = 1;
+  skip.addEventListener('click', () => onPick(nextRound(now, here)));
   const card = el('ul', 'mode-card'), lines = [0, 1, 2].map(() => el('li', ''));
   card.append(...lines);
   const need = el('p', 'mode-need');
-  root.append(row, strictLabel, tapsLabel, card, need, teams);
+  root.append(row, strictLabel, tapsLabel, card, need, teams, skip);
 
-  let filled: Mode | null = null, carded: Mode | null = null;
+  let filled = '', carded = '';
   const blind = () => ({ cloth: (cloth.value || undefined) as RaceChoice['cloth'], taps: taps.checked ? undefined : false as const });
   const pick = () => onPick(choiceOf(mode.value as Mode, Number(length.value), strict.checked, blind()));
-  mode.addEventListener('change', () => onPick(choiceOf(mode.value as Mode, 0, strict.checked, blind()))); // (each mode has its own usual gate)
+  mode.addEventListener('change', () => onPick(mode.value === PARTY_ENTRY ? { ...PARTY[0] } : choiceOf(mode.value as Mode, 0, strict.checked, blind()))); // (each mode has its own usual gate)
   length.addEventListener('change', pick);
   strict.addEventListener('change', pick);
   cloth.addEventListener('change', pick);
@@ -80,19 +96,25 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
   return {
     root,
     show(race, editable, drivers, people, guided) {
-      const m = modeOf(race), lengths = LENGTHS[m], title = editable ? '' : 'The room leader picks this';
-      if (filled !== m) {
-        filled = m;
+      // (In a party night there is nothing to choose: every round is as it is.)
+      const m = modeOf(race), party = race.party === true, entry = party ? PARTY_ENTRY : m, key = `${entry} ${m}`, lengths = LENGTHS[m], title = editable ? '' : 'The room leader picks this';
+      now = race; here = drivers;
+      if (filled !== key) {
+        filled = key;
         length.replaceChildren(...lengths.map((km) => { const o = el('option', '', `${km} km`); o.value = String(km); return o; }));
-        lengthLabel.hidden = lengths.length === 0;
-        strictLabel.hidden = m !== 'race';
-        clothLabel.hidden = tapsLabel.hidden = teams.hidden = m !== 'copilot';
+        lengthLabel.hidden = party || lengths.length === 0;
+        strictLabel.hidden = party || m !== 'race';
+        clothLabel.hidden = tapsLabel.hidden = party || m !== 'copilot';
+        teams.hidden = m !== 'copilot';
       }
-      if (carded !== m) {
-        carded = m;
-        MODE_CARDS[m].forEach((text, i) => { lines[i].textContent = text; });
+      if (carded !== key) {
+        carded = key;
+        (party ? [`Next: ${MODE_NAMES[m]}. ${MODE_CARDS[m][0]}`, ...MODE_CARDS[m].slice(1).map((l) => l.replace(SEATS_MOVE, ''))] : MODE_CARDS[m]).forEach((text, i) => { lines[i].textContent = text; });
       }
-      if (mode.value !== m) mode.value = m;
+      if (mode.value !== entry) mode.value = entry;
+      if (skip.disabled === editable) skip.disabled = !editable;
+      const stays = !party || modeOf(nextRound(race, drivers)) === m; // (alone there is only the race)
+      if (skip.hidden !== stays) skip.hidden = stays;
       if (length.value !== String(race.km)) length.value = String(race.km);
       if (strict.checked !== race.strict) strict.checked = race.strict;
       if (m === 'copilot') { cloth.value = race.cloth ?? ''; taps.checked = race.taps !== false; }

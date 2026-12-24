@@ -3,6 +3,7 @@
 import { MAX_PLAYERS, type Play, type PlayerInfo } from '../net/protocol';
 import { HEAD_START_MS, isPolice, TOOK_OVER, type ChaseState } from './chase';
 import { blindCar, guideOf, HEARTS, type BlindCar } from './copilot';
+import { lies } from './spikes';
 import { gateZ, modeOf } from './race';
 import { hasCar } from '../ui/lobbyState';
 import type { Alarm } from '../ui/modeHud';
@@ -55,6 +56,8 @@ const JUST_MS = 3000;
 /** The end is announced this long before. */
 const CHASE_NOTE_MS = 60_000;
 const POLICE_TAG = 'P';
+/** The lanes as one sees them, the outer one first. */
+const LANES = ['Right lane', 'Middle lane', 'Left lane'];
 
 const nameIn = (players: readonly PlayerInfo[], id: number): string => players.find((p) => p.id === id)?.nickname ?? 'Somebody';
 const metres = (m: number): string => `${Math.max(0, Math.round(m))} m`;
@@ -307,6 +310,7 @@ export class ModeView {
       this.behindMs = 0;
       this.over = false;
       this.toldStart = t > JUST_MS;
+      this.laid = c.spikes && c.spikes.ms <= t ? c.spikes.ms : -1;
     }
     if (!this.toldStart && t >= 0) {
       this.toldStart = true;
@@ -325,6 +329,15 @@ export class ModeView {
       }
       return;
     }
+    if (c.spikes && c.spikes.ms !== this.laid && c.spikes.ms <= t) {
+      this.laid = c.spikes.ms;
+      if (lies(c.spikes, t)) {
+        const mine = c.spikes.by === you, police = isPolice(c, this.shown.me, t), where = `${LANES[c.spikes.lane]}, ${this.stage.far(Math.max(0, c.spikes.z - this.ownZ))} ahead`;
+        this.stage.tell(mine ? 'Spikes are down' : police ? `${nameIn(players, c.spikes.by)} laid spikes` : 'Spikes on the road!', where);
+        this.stage.sound(police ? 'go' : 'over');
+        return;
+      }
+    }
     const news = away & ~this.away;
     this.away &= away; // (caught just before the gate after all: known a moment later)
     if (news !== 0) {
@@ -338,6 +351,9 @@ export class ModeView {
       if (away === 0) this.stage.tell('The police win', 'Nobody got away');
     }
   }
+
+  /** The strip of spikes that was told last: its run time. */
+  private laid = -1;
 
   private runnersLeft(players: readonly PlayerInfo[], c: Readonly<ChaseState>, t: number): number {
     let n = 0;

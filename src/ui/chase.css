@@ -1,0 +1,73 @@
+/* Police chase: the boost (or the spikes) and the name over the last runner (chaseView.ts). */
+.chase-extra {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  width: 212px;
+  padding: 7px 14px 10px;
+  text-align: center;
+  background: var(--asphalt);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.chase-extra[hidden],
+.chase-last[hidden] {
+  display: none;
+}
+
+.chase-text {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 15px;
+}
+
+.chase-bar {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 14%);
+  border-radius: 4px;
+}
+
+.chase-fill {
+  display: block;
+  height: 100%;
+  background: var(--soft);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.chase-extra.full .chase-fill,
+.chase-extra.on .chase-fill {
+  background: var(--amber);
+}
+
+.chase-extra.full .chase-text {
+  color: var(--amber);
+}
+
+.chase-last {
+  position: fixed;
+  left: 0;
+  top: 0;
+  padding: 4px 11px 5px;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--amber-ink);
+  background: var(--amber);
+  border-radius: 9px;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.chase-last b {
+  display: block;
+  font-size: 17px;
+  line-height: 1.15;
+}
+
+.chase-last span {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}

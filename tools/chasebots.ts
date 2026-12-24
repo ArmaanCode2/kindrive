@@ -1,7 +1,7 @@
 // Police chase against a running room server, with traffic: the police go after the nearest runner, whoever is caught joins
 // them, crashed cars come back. The room's catches are checked against where the cars really were (each bot's own simulation),
 // and all pages must have seen the same ones. Ends when everybody is caught or through the gate: at most the time limit.
-import { behind, CATCH_MS, CatchClocks, catchesFrom, isPolice, type ChaseState } from '../src/game/chase';
+import { behind, CATCH_MS, CatchClocks, catchesFrom, HEAD_START_MS, isPolice, type ChaseState } from '../src/game/chase';
 import { choiceOf } from '../src/game/race';
 import { START_DELAY_MS } from '../src/net/protocol';
 import { Bot } from './bot';
@@ -24,6 +24,7 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
   const places: Place[][] = Array.from({ length: drivers }, () => []);
   /** Per page, what it saw last of the chase. */
   const seen: (ChaseState | null)[] = Array.from({ length: drivers }, () => null);
+  let asked = 0;
   const at: Place = { ms: 0, x: 0, z: 0, vx: 0, vz: 0 };
   const stop = env.startTicker((now) => {
     bots.forEach((b, i) => {
@@ -44,6 +45,7 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
           if (d < least) { least = d; to = o.you; }
         }
         if (to >= 0 && b.farBehind) b.catchUp();
+        if (to >= 0 && t > HEAD_START_MS + 3000 && b.laySpikes()) asked++;
       }
       b.chase(to);
     });
@@ -73,6 +75,7 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
     if (!check('the chase ends', await waitFor(() => bots.every((b) => b.room?.phase === 'lobby'), limit + 25_000))) return failures;
     const told = seen.map((c) => JSON.stringify(c));
     check('every page saw the same police and the same catches', told.every((t) => t === told[0]), told[0]);
+    if (asked > 0) check('the spikes lie ahead of the runners, the same ones on every page', seen[0]!.spikes !== undefined, `${asked} asked for, ${bots.reduce((n, b) => n + b.sim.spiked, 0)} cars over one`);
     const c = seen[0]!, results = bots[0].room?.results ?? [];
     const all = bots.map((b) => JSON.stringify(b.room?.results?.map((r) => [r.id, r.outcome, r.catches ?? 0])));
     check('the same results for all', all.every((r) => r === all[0]) && results.length === drivers, all[0]);

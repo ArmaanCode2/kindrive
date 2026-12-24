@@ -33,6 +33,8 @@ export class ClosePasses {
   last = 0;
   /** Longest row of passes in this run. */
   longest = 0;
+  /** The least room of a pass that counted, m. */
+  closest = Number.POSITIVE_INFINITY;
   private row = 0;
   private lastAt = Number.NEGATIVE_INFINITY;
   private frame = 0;
@@ -52,6 +54,7 @@ export class ClosePasses {
   reset(): void {
     this.points = this.count = this.times = this.last = this.longest = this.row = 0;
     this.lastAt = Number.NEGATIVE_INFINITY;
+    this.closest = Number.POSITIVE_INFINITY;
     this.ids.fill(-1);
   }
 
@@ -103,6 +106,7 @@ export class ClosePasses {
     this.last = passPoints(gap, this.speed) * this.times;
     this.points += this.last;
     this.count++;
+    this.closest = Math.min(this.closest, Math.max(0, gap));
     return true;
   }
 

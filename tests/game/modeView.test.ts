@@ -97,7 +97,7 @@ describe('Last one out on the screen', () => {
 
 /** A chase: Ann (0) and Ben (1) run, Cem (2) is the police; `clock`: how long somebody has been behind each, ms. */
 function chaseRoom(you: number, places: number[], t: number, more: { joined?: { slot: number; ms: number; by: number }[]; clock?: number[]; catching?: number; held?: number } = {}) {
-  const chase = { first: 0b100, joined: more.joined ?? [] };
+  const chase = { first: 0b100, runners: 2, joined: more.joined ?? [] };
   const r = room(you, places, undefined, Number.NaN, choiceOf('chase', 5));
   const at = { t };
   r.set({

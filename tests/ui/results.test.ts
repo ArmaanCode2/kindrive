@@ -1,6 +1,6 @@
 // Run results (P4): sorted by distance, your row marked, distance and time formatted for the panel.
 import { describe, expect, it } from 'vitest';
-import { formatDistance, formatRaceTime, formatRunTime, OUTCOME_TEXT, raceRows, resultRows, rowsOf, soloResult } from '../../src/ui/results';
+import { awardLines, formatDistance, formatRaceTime, formatRunTime, OUTCOME_TEXT, raceRows, resultRows, rowsOf, soloResult } from '../../src/ui/results';
 import type { RunResult } from '../../src/net/protocol';
 
 const r = (id: number, distance: number, timeMs: number, outcome: RunResult['outcome'] = 'crashed'): RunResult =>
@@ -54,6 +54,14 @@ describe('rows of Co-pilot', () => {
       { id: 5, nickname: 'Fay', distance: 900, timeMs: 60_000, outcome: 'crashed' }] as const, rows = (you: number) => rowsOf(list as never, you, 'kmh', { km: 5, strict: false, mode: 'copilot' });
     expect(rows(3).map((r) => [r.rank, r.nickname, r.mine, r.outcome])).toEqual([[1, 'Cem + Dan (you) + Eve', true, 'Finished'], [2, 'Ann + Ben', false, 'Finished'], [3, 'Fay', false, 'Out of hearts']]);
     expect(rows(0)[1]).toMatchObject({ nickname: 'Ann (you) + Ben', mine: true, time: '+3.00 s' });
+  });
+});
+
+describe('the cards of the awards', () => {
+  it('say what for, who, and how much', () => {
+    const list = [{ id: 1, nickname: 'Ben', distance: 5000, timeMs: 161_000, outcome: 'finished', raceMs: 161_000, pass: 23 }, { id: 0, nickname: 'Ann', distance: 3000, timeMs: 1, outcome: 'police', catches: 2 }], race = { km: 5, strict: false, mode: 'chase' } as const;
+    expect(awardLines(list as never, race, 'kmh')).toEqual([{ what: 'Longest escape', who: 'Ben', how: '2:41.0' }, { what: 'Most catches', who: 'Ann', how: '2 caught' }, { what: 'Closest pass', who: 'Ben', how: '23 cm' }]); expect(awardLines(list as never, race, 'mph')[2].how).toBe('9 in');
+    const team = [{ id: 0, nickname: 'Ann', distance: 3000, timeMs: 1, outcome: 'finished', raceMs: 1, hits: 1, with: [{ id: 1, nickname: 'Ben' }] }]; expect(awardLines(team as never, { km: 3, strict: false, mode: 'copilot' }, 'kmh')).toEqual([{ what: 'Best guide', who: 'Ben', how: 'one heart lost' }]);
   });
 });
 

@@ -22,8 +22,10 @@ import type { SkyChoice } from '../world/conditions';
  * 13: More modes (`mode` of a race choice, `play`, `wins`); another road (room for a gate at 3 km).
  * 14: other cars (four, with new names and sizes of their own); characters (`look` of a player).
  * 16: Co-pilot (`mode` copilot with `cloth` and `taps`, `play.blind`, `teams`, `peek`, `tap`). (15 is the M8.)
+ * 17: Police chase with spikes (`spikes`, `play.chase.spikes`).
+ * 18: Party night (`party` of a race choice), awards (`pass`, `hits` of a result).
  */
-export const PROTOCOL_VERSION = 16;
+export const PROTOCOL_VERSION = 18;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -281,6 +283,10 @@ export interface RunResult {
   catches?: number;
   /** Co-pilot: who else was in the team, the guide first. */
   with?: { id: number; nickname: string }[];
+  /** Co-pilot: hearts lost (absent: none). */
+  hits?: number;
+  /** The closest pass of this driver, cm between the two cars (absent: none that counted). */
+  pass?: number;
 }
 
 // ---------------------------------------------------------------- control messages (JSON)
@@ -291,6 +297,10 @@ export type ClientMessage =
   | { t: 'restart'; press: boolean }
   /** Police chase: far behind everybody, back to the chase (a new life of the car, without a crash). */
   | { t: 'catchUp' }
+  /** Police chase: the police lay a strip of spikes ahead of the runner in front, on this lane (0: the outer one). */
+  | { t: 'spikes'; lane: number }
+  /** Our closest pass in this run so far, cm between the two cars: for the awards. */
+  | { t: 'pass'; cm: number }
   | { t: 'ping'; t1: number }
   | { t: 'pause'; paused: boolean }
   /**

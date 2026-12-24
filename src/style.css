@@ -903,6 +903,10 @@ body {
   display: none;
 }
 
+.mode-picker .btn {
+  margin-top: 10px;
+}
+
 .mode-card {
   margin: 10px 0 0;
   padding: 0;
@@ -927,6 +931,40 @@ body {
   margin: 10px 0 0;
   font-size: 15px;
   color: var(--amber);
+}
+
+/* The awards of a round: a card for each. */
+.awards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.awards[hidden] {
+  display: none;
+}
+
+.awards li {
+  flex: 1 1 120px;
+  padding: 7px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.awards b {
+  display: block;
+  overflow: hidden;
+  font-size: 17px;
+  text-overflow: ellipsis;
+  color: var(--amber);
+}
+
+.awards span {
+  font-size: 13px;
+  color: var(--soft);
 }
 
 .roster-row .wins {
