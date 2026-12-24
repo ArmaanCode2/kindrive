@@ -214,8 +214,8 @@ describe('probes', () => {
 
   probe('behind', () => {
     say('We are slower and hit from behind. s: our speed, m/s; side: beside its middle.');
-    for (const car of ['swift', 'fortuner', 'brz'] as const) for (const [model, lane] of [[1, 2], [3, 1], [5, 1]] as const) for (const s of [0, 10, 20]) for (const side of [0, 0.9, 1.6]) {
-      const t = 60, c0 = target(model, t, [lane]), M = MODELS[model].mass;
+    for (const car of ['swift', 'fortuner', 'brz'] as const) for (const [model, lane] of [[1, 2], [3, 0], [5, 0]] as const) for (const s of [0, 10, 20]) for (const side of [0, 0.9, 1.6]) {
+      const t = 60, c0 = target(model, t, lane === 2 ? [2] : [0, 1]), M = MODELS[model].mass;
       fresh(t, car); clearRoad(c0.z, c0.id);
       const v = c0.velocity / sim.road.tangent(c0.z).z, c = v - s;
       put(c0.z + (MODELS[model].length + SHAPES[car].length) / 2 + c * 0.6, c0.offset + side, 0, s);
@@ -254,7 +254,7 @@ describe('probes', () => {
     for (const model of [1, 4]) for (const d of [0.3, 0.42, 0.7]) {
       const row: string[] = [];
       for (const gap of [1, 3, 5, 7, 9, 11, 13, 16]) {
-        const t = 60, c0 = target(model, t, [1]);
+        const t = 60, c0 = target(model, t, [0, 1]);
         fresh(t, 'm8'); clearRoad(c0.z, c0.id);
         const v = c0.velocity / sim.road.tangent(c0.z).z, ch = new Changes();
         put(c0.z + (MODELS[model].length + SHAPES.m8.length) / 2 + gap, c0.offset, 0, v);
@@ -268,7 +268,7 @@ describe('probes', () => {
       say(`snap ${MODELS[model].name} d${d}: ${row.join(' | ')}`);
     }
     say('Among real traffic: we drive 126 km/h in the middle of a lane, 10 m or more free ahead and 2 m behind; then the clock jumps by d. Crashes and hard hits within 1 s.');
-    for (const d of [0, 0.3, 0.42, 0.7]) {
+    for (const [d, repaired] of [[0, false], [0.3, false], [0.42, false], [0.7, false], [0.3, true], [0.42, true], [0.7, true]] as const) {
       let crashes = 0, hards = 0, runs = 0, worst = 0, high = 0;
       for (let k = 0; runs < 240 && k < 4000; k++) {
         const t = 40 + (k * 7.31) % 200, z = 2500 + ((k * 997.3) % 24000), li = 1 + (k % 2), n = carsInRange(SEED + (k % 5), t, z - 60, z + 60, buf, OUR_LANE_INDEXES);
@@ -279,12 +279,13 @@ describe('probes', () => {
         fresh(t, 'm8', 'own', SEED + (k % 5)); put(z, LANES[li].offset, 0, 35);
         const ch = new Changes(); ch.start();
         if (d > 0) sim.syncRunTime(sim.runTime + d);
+        if (repaired) { const own = sim as unknown as { ghostSteps: number; updateGhost(): void }; own.ghostSteps = 2; own.updateGhost(); } // (a ghost until nobody is in its place)
         let hard = false;
         for (let i = 0; i < 60; i++) { sim.step(hold(35, LANES[li].offset)); ch.push(); if (sim.snapshot.hardHit > 0) hard = true; high = Math.max(high, heightNow()); }
         if (sim.snapshot.crash) crashes++; else if (hard) hards++;
         worst = Math.max(worst, ch.most);
       }
-      say(`snap traffic d${d}: ${runs} runs, ${crashes} crashes, ${hards} hard hits, largest dv ${f(worst)}, highest ${f(high, 2)}`);
+      say(`snap traffic d${d}${repaired ? ' with a ghost until it is clear' : ''}: ${runs} runs, ${crashes} crashes, ${hards} hard hits, largest dv ${f(worst)}, highest ${f(high, 2)}`);
     }
   });
 
@@ -362,21 +363,133 @@ describe('probes', () => {
 
   probe('back', () => {
     say('Back on the road after a crash as Co-pilot does it (22 m/s, lane by slot), light traffic, the driver holds 22 m/s and the lane for 14 s. Touches after it is solid.');
-    for (const lane of [0, 1, 2]) {
+    for (const lane of [0, 1, 2]) for (const speed of [22, LANES.find((l) => l.side === -1 && l.lane === lane)!.velocity]) {
       let hits = 0, crashes = 0, runs = 0, soon = 0, hard = 0; const when: string[] = [];
       for (let k = 0; k < 60; k++) {
         const seed = 100 + k, t = 40 + k * 3.7, z = straight(2500 + 300 * (k % 20));
-        sim.restartRun(seed, 0, 'm8', undefined, 'light', 'blind'); sim.syncRunTime(t); sim.comeBack(z, ROAD.laneOffset(lane, -1), 22);
+        sim.restartRun(seed, 0, 'm8', undefined, 'light', 'blind'); sim.syncRunTime(t); sim.comeBack(z, ROAD.laneOffset(lane, -1), speed);
         let solid = -1, h = 0, b = false; const before = sim.traffic.hits;
         for (let i = 0; i < 14 * 60; i++) {
-          sim.step(hold(22, ROAD.laneOffset(lane, -1)));
+          sim.step(hold(speed, ROAD.laneOffset(lane, -1)));
           if (solid < 0 && !sim.snapshot.ghost) solid = i;
           if (h === 0 && sim.traffic.hits > before) { h = i; if (h - solid < 120) soon++; when.push(f((h - solid) / 60)); }
           if (sim.snapshot.crash) b = true; if (sim.snapshot.hardHit > 0) hard++;
         }
         runs++; if (h > 0) hits++; if (b) crashes++;
       }
-      say(`back lane ${lane}: ${runs} runs, ${hits} touched (${soon} within 2 s of being solid), ${hard} hard hits, ${crashes} crashes; seconds after solid: ${when.slice(0, 16).join(' ')}`);
+      say(`back lane ${lane} at ${f(speed)} m/s: ${runs} runs, ${hits} touched (${soon} within 2 s of being solid), ${hard} hard hits, ${crashes} crashes; seconds after solid: ${when.slice(0, 16).join(' ')}`);
+    }
+  });
+  // ------------------------------------------------------------------ second round
+
+  /** Only touches that change the speed of the other car by `dv` m/s in a step make it a wreck (0: as it is). Walls are asked the same way, so this is for traffic only. */
+  const needs = (model: number, dv: number): void => { sim.car.chassis.setContactForceEventThreshold(dv > 0 ? MODELS[model].mass * dv * 60 : 2000); };
+
+  probe('light', () => {
+    say('What if only a push that changes the speed of the other car by 1 m/s in one step makes it a wreck, and lighter ones leave it on its way (it is driven along its lane as before the touch)? Straight on and from the side, 3 s. drift: how far it was pushed from its place at most, m. most: our largest change in 0.1 s, all: ours in 3 s, yaw: ours.');
+    for (const dv of [0, 1]) for (const car of ['swift', 'scorpio', 'm8'] as const) for (const model of [0, 1, 2, 5]) for (const how of ['rear', 'side'] as const) for (const c of how === 'rear' ? [0.5, 1, 2, 3, 5] : [0.5, 1, 2, 3.5]) {
+      const t = 60, c0 = target(model, t, [0, 1]), s = SHAPES[car];
+      fresh(t, car); clearRoad(c0.z, c0.id); needs(model, dv);
+      const v = c0.velocity / sim.road.tangent(c0.z).z, a = how === 'side' ? Math.atan(c / v) : 0;
+      const off = how === 'side' ? c0.offset + (s.width * Math.cos(a) + s.length * Math.sin(a) + MODELS[model].width) / 2 + 0.03 + c * 0.1 : c0.offset;
+      if (how === 'rear') put(c0.z - (MODELS[model].length + s.length) / 2 - c * 0.12 - 0.01, off, 0, v + c); else put(c0.z, off, -a, v);
+      const ch = new Changes(); ch.start();
+      let drift = 0, yaw = 0, hard = 0, crash = false, high = 0, knocks = 0; const v0 = flat(), later: TrafficCar[] = [];
+      for (let i = 0; i < 180; i++) {
+        // The driver keeps the throttle and holds the wheel straight for half a second, then goes back to the own line.
+        sim.step(how === 'rear' ? hold(v + c, off) : i < 30 ? { ...hold(v, off), steer: 0 } : hold(v, off + 0.3)); ch.push();
+        if (ch.step > 0.5) knocks++;
+        const e = sim.traffic.entries.get(c0.id);
+        if (e && e.mode !== 'hit') { const n = carsInRange(SEED, sim.runTime, sim.worldZ() - 40, sim.worldZ() + 40, later, [c0.laneIndex]), x = later.slice(0, n).find((q) => q.id === c0.id); if (x) { const p = sim.road.pointAt(x.z, x.offset); drift = Math.max(drift, Math.hypot(p.x - e.curr.x, p.z - (e.curr.z + sim.physics.originZ))); } }
+        yaw = Math.max(yaw, Math.abs(yawNow())); high = Math.max(high, heightNow());
+        if (sim.snapshot.hardHit > 0) hard++; if (sim.snapshot.crash) crash = true;
+      }
+      const e = sim.traffic.entries.get(c0.id), w = e?.mode === 'hit' ? e.body.linvel() : null;
+      say(`light ${dv > 0 ? 'from 1 m/s' : 'now'} ${car} ${MODELS[model].name} ${how} c${c}: ${e?.mode ?? 'gone'}${w ? ` it ${f(Math.hypot(w.x, w.z) - v)}` : ` drift ${f(drift, 2)}`} most ${f(ch.most)} all ${f(flat() - v0)} yaw ${f((yaw * 180) / Math.PI, 0)} knocks ${knocks} hard ${hard}${crash ? ' CRASH' : ''} up ${f(high, 2)}`);
+    }
+    sim.car.chassis.setContactForceEventThreshold(2000);
+  });
+
+  probe('press', () => {
+    say('A traffic car moves over into us while the rail or the median is on our other side (light: only pushes from 1 m/s on make it a wreck). Our car holds the line beside the wall.');
+    const now: TrafficCar[] = [], later: TrafficCar[] = [];
+    for (const dv of [0, 1]) {
+      let runs = 0, crashes = 0, hards = 0, wrecks = 0, worst = 0, high = 0, spun = 0; const seen = new Set<number>();
+      for (let t = 40; t < 200 && runs < 40; t += 0.5) {
+        const n = carsInRange(SEED, t, 1500, 9000, now, OUR_LANE_INDEXES);
+        for (let i = 0; i < n && runs < 40; i++) {
+          const c = { ...now[i] };
+          if (c.blink === 0 || seen.has(c.id)) continue;
+          seen.add(c.id);
+          const m = carsInRange(SEED, t + 5.5, c.z + c.velocity * 5.5 - 1, c.z + c.velocity * 5.5 + 1, later, [c.laneIndex]), then = later.slice(0, m).find((x) => x.id === c.id);
+          if (!then || Math.abs(then.offset - c.offset) < 2.5) continue;
+          const to = then.offset, lane2 = to > -5; if (!lane2 && to > -8.5) continue; // (only moves into the lane beside the median or the slow lane)
+          runs++;
+          const car = CAR_IDS[runs % CAR_IDS.length], s = SHAPES[car], off = lane2 ? -0.3 - s.width / 2 - 0.15 : -(ROAD.outerEdge + 0.2) + s.width / 2 + 0.15;
+          fresh(t, car); needs(c.model, dv); const line = lane2 ? off : Math.max(off, to - 1.2);
+          put(c.z, line, 0, c.velocity / sim.road.tangent(c.z).z); clearRoad(c.z, c.id);
+          const ch = new Changes(); ch.start(); let hard = false;
+          for (let k = 0; k < 420; k++) { const at = c.z + c.velocity * k / 60; sim.step({ ...hold(0, line), throttle: sim.worldZ() < at ? 0.7 : 0 }); ch.push(); if (sim.snapshot.hardHit > 0) hard = true; high = Math.max(high, heightNow()); }
+          if (sim.snapshot.crash) crashes++; else if (hard) hards++;
+          if (sim.traffic.entries.get(c.id)?.mode === 'hit' || sim.traffic.removedIds.has(c.id)) wrecks++;
+          worst = Math.max(worst, ch.most); if (Math.abs(yawNow()) > 0.6) spun++;
+        }
+      }
+      say(`press ${dv > 0 ? 'from 1 m/s' : 'now'}: ${runs} runs, traffic car became a wreck ${wrecks}, hard hits ${hards}, crashes ${crashes}, spun ${spun}, largest dv ${f(worst)}, highest ${f(high, 2)}`);
+    }
+    sim.car.chassis.setContactForceEventThreshold(2000);
+  });
+
+  /** Along a wall with the wheel held into it, from the third second on: how it trembles. */
+  function tremble(car: CarId, w: (typeof WALLS)[number], kmh: number, steer: number, change: () => void, z: number): string {
+    const v = kmh / 3.6, s = SHAPES[car], ch = new Changes(); Object.assign(sim.car.assists, { abs: true, traction: true, stability: true, steering: true }); sim.car.chassis.setFriction(0.4);
+    fresh(60, car); change(); clearRoad(z + 150); put(z, w.at - w.side * (s.width / 2 + 0.3), 0, v); ch.start();
+    let lo = 9, hi = -9, knocks = 0, turns = 0, sign = 0, inside = -9, off = 9, sum = 0, n = 0, worst = 0;
+    for (let i = 0; i < 240; i++) {
+      sim.step({ ...hold(v, 0), steer: w.side * steer }); ch.push();
+      if (i < 90) continue;
+      const y = (yawNow() * 180) / Math.PI * w.side, r = sim.snapshot.angularVelocity.y, d = deep(w);
+      lo = Math.min(lo, y); hi = Math.max(hi, y); inside = Math.max(inside, d); off = Math.min(off, d); if (ch.step > 0.5) knocks++; worst = Math.max(worst, ch.step); sum += r * r; n++;
+      if (Math.abs(r) > 0.15 && Math.sign(r) !== sign) { sign = Math.sign(r); turns++; }
+    }
+    Object.assign(sim.car.assists, { abs: true, traction: true, stability: true, steering: true }); sim.car.chassis.setFriction(0.4);
+    return `nose into it ${f(lo)}..${f(hi)} deg, turning ${f(Math.sqrt(sum / n), 2)} rad/s, back and forth ${f(turns / 2 / 2.5)} times/s, corner ${f(-inside, 3)}..${f(-off, 3)} m off, knocks ${knocks}, worst ${f(worst, 2)}`;
+  }
+  probe('tremble', () => {
+    say('Full (or half) steering into a wall for 4 s; from 1.5 s on.');
+    const z = straight(2300);
+    for (const car of ['swift', 'fortuner', 'brz', 'm8'] as const) for (const w of WALLS) for (const kmh of [60, 100, 130, 180]) for (const steer of [1, 0.4]) say(`tremble ${car} ${w.name} ${kmh} steer ${steer}: ${tremble(car, w, kmh, steer, () => {}, z)}`);
+    for (const w of WALLS) for (const [name, change] of [
+      ['no stability', () => { sim.car.assists.stability = false; }], ['no steering help', () => { sim.car.assists.steering = false; }], ['neither', () => { sim.car.assists.stability = sim.car.assists.steering = false; }], ['slippery car', () => { sim.car.chassis.setFriction(0); }],
+    ] as const) say(`tremble brz ${w.name} 130 steer 1 ${name}: ${tremble('brz', w, 130, 1, change, z)}`);
+    say('Step by step (brz, rail, 130 km/h, full steering): nose deg / turning rad/s / speed toward the wall m/s / corner off the wall cm');
+    const w = WALLS[1], s = SHAPES.brz, v = 130 / 3.6, row: string[] = []; fresh(60, 'brz'); clearRoad(z + 150); put(z, w.at - w.side * (s.width / 2 + 0.3), 0, v);
+    for (let i = 0; i < 170; i++) { sim.step({ ...hold(v, 0), steer: w.side }); if (i < 110) continue; const g = sim.road.tangent(sim.worldZ()), u = sim.snapshot.velocity; row.push(`${f((yawNow() * 180) / Math.PI * w.side)}/${f(sim.snapshot.angularVelocity.y * w.side)}/${f((u.x * g.z - u.z * g.x) * w.side)}/${f(-deep(w) * 100, 0)}`); }
+    for (let i = 0; i < row.length; i += 15) say(`  ${row.slice(i, i + 15).join('  ')}`);
+  });
+
+  probe('snag', () => {
+    say('Along the walls with the wheel held into them, 4 s each at 14 places: steps with a change of 1.5 m/s or more after the first half second. along: along the road (minus: held back), across: away from the wall, at: place within the 5 m of a block, normal: along the road, of the contact that pushes hardest.');
+    for (const car of ['swift', 'scorpio', 'porsche'] as const) for (const w of WALLS) for (const kmh of [100, 130, 180]) {
+      let count = 0, held = 0, runs = 0, hards = 0, crashes = 0; const some: string[] = [];
+      for (let k = 0; k < 14; k++) {
+        const z = 2300 + 613 * k, v = kmh / 3.6, s = SHAPES[car], ch = new Changes(); runs++;
+        fresh(60, car); clearRoad(z + 150); put(z, w.at - w.side * (s.width / 2 + 0.3), 0, v); ch.start();
+        let old = { ...sim.snapshot.velocity };
+        for (let i = 0; i < 240; i++) {
+          sim.step({ ...hold(v, 0), steer: w.side }); ch.push();
+          const u = sim.snapshot.velocity, g = sim.road.tangent(sim.worldZ()), dx = u.x - old.x, dz = u.z - old.z; old = { ...u };
+          if (sim.snapshot.hardHit > 0) hards++;
+          if (sim.snapshot.crash) { crashes++; break; }
+          if (i < 30 || ch.step < 1.5) continue;
+          count++; const along = dx * g.x + dz * g.z, across = -(dx * g.z - dz * g.x) * w.side; if (along < -1) held++;
+          let most = 0, nn = 0;
+          const others: Parameters<typeof sim.physics.world.contactPair>[1][] = []; sim.physics.world.contactPairsWith(sim.car.chassis, (other) => { others.push(other); });
+          for (const other of others) sim.physics.world.contactPair(sim.car.chassis, other, (m) => { let j = 0; for (let q = 0; q < m.numContacts(); q++) j += Math.abs(m.contactImpulse(q)); if (j > most) { most = j; const nv = m.normal(); nn = nv.x * g.x + nv.z * g.z; } });
+          if (some.length < 5) some.push(`z${z} step ${i}: along ${f(along)} across ${f(across)} at ${f(((sim.worldZ() % 5) + 5) % 5)} nose ${f((yawNow() * 180) / Math.PI * w.side)} bend ${f(sim.road.lateralBend(sim.worldZ()) * 1000)} normal ${f(nn, 2)}`);
+        }
+      }
+      say(`snag ${car} ${w.name} ${kmh}: ${runs} runs, ${count} steps, held back ${held}, hard hits ${hards}, crashes ${crashes}`); for (const l of some) say(`  ${l}`);
     }
   });
 });
