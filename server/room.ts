@@ -1710,6 +1710,7 @@ export class Room<S> {
   private ownNow(c: Conn<S>, p: PlayerRecord): void {
     if (p.before === undefined) return;
     delete p.before;
+    this.chosen[c.slot] = 1;
     this.touch(SAVE_SOON);
     this.attach(c, p);
   }
@@ -2989,8 +2990,9 @@ export class Room<S> {
     let allIn = true;
     /** Race: somebody on the road is away for a moment (a reload, a lost connection). A new run would wipe their race. */
     let missing = false;
-    /** Counted players who stand as drivers: a run (or a restart) needs at least one (P3). */
+    /** Counted players who stand as drivers: a run (or a restart) needs at least one (P3). Co-pilot: or one in a team, for the start seats the teams anew without whoever is away (seatTeams). */
     let drivers = 0;
+    const teams = modeOf(st.race) === 'copilot';
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
       if (p === null) continue;
@@ -3000,7 +3002,7 @@ export class Room<S> {
         counted++;
         if (!p.ready) allReady = false;
         if (!p.restart) allPressed = false;
-        if (p.standRole === 'driver') drivers++;
+        if (p.standRole === 'driver' || (teams && p.standRole === 'passenger')) drivers++;
       }
       if (onRoad(p)) {
         anyDriver = true;

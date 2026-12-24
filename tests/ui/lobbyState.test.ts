@@ -218,6 +218,11 @@ describe('ready progress', () => {
     const p = readyProgress(r)!;
     expect(p.blocked).toBe(true);
     expect(readyText(p)).toMatch(/has to drive/i);
+    // Co-pilot seats the teams anew at the start: one of those who are here drives. Only watchers start nothing there, either.
+    const team = [player(0, { away: true }), player(1, { ready: true, role: 'passenger', seat: { car: 0, seat: 1 } })];
+    expect(readyProgress(room({ players: team }))!.blocked).toBe(true);
+    expect(readyProgress(room({ players: team, race: { km: 5, strict: false, mode: 'copilot' } }))!.blocked).toBe(false);
+    expect(readyProgress(room({ players: [player(0, { ready: true, role: 'spectator' })], race: { km: 5, strict: false, mode: 'copilot' } }))!.blocked).toBe(true);
     // Someone not ready yet: the ordinary count.
     const q = readyProgress(room({ players: [player(0, { ready: true, role: 'spectator' }), player(1, { role: 'spectator' })] }))!;
     expect(q.blocked).toBe(false);

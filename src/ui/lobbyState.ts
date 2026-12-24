@@ -7,6 +7,7 @@ import {
   BUILD_ID, MAX_PLAYERS, PASSENGER_SEATS, type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole,
   type RoomSnapshot, type RunInfo, type ServerMessage,
 } from '../net/protocol';
+import { modeOf } from '../game/race';
 
 export type FailureKind = ErrorCode | 'CONNECTION_LOST' | 'UNREACHABLE';
 
@@ -272,7 +273,8 @@ export function readyProgress(room: RoomSnapshot | null): ReadyProgress | null {
     if (p.ready) ready++;
     else waitingFor.push(p.nickname);
   }
-  const driver = room.players.some((p) => counts(p) && p.role === 'driver');
+  const teams = modeOf(room.race) === 'copilot'; // (the driver of a team is away: the start gives the wheel to somebody who is here)
+  const driver = room.players.some((p) => counts(p) && (p.role === 'driver' || (teams && p.role === 'passenger')));
   return { ready, total, waitingFor, blocked: total > 0 && ready === total && !driver };
 }
 

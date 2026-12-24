@@ -59,6 +59,13 @@ describe('teams in the lobby', () => {
     const e = new Evening(4); e.sit(3, 1, 1); e.start();
     expect(e.blind.map((c) => c.crew)).toEqual([[0, 2], [1, 3]]); expect(e.p(2)).toMatchObject({ role: 'passenger', status: 'riding', seat: { car: 0, seat: 1 } }); expect(e.p(3).seat).toEqual({ car: 1, seat: 1 });
   });
+  it('whoever drives the team is away and all the others are ready: it starts, and the guide drives', () => {
+    const e = new Evening(3); e.sit(1, 0, 1); e.sit(2, 0, 2); e.h.drop(e.socks[0]); e.start();
+    expect([1, 2].map((i) => [e.p(i).role, e.p(i).seat])).toEqual([['driver', null], ['passenger', { car: 1, seat: 1 }]]); expect(e.blind.map((c) => [c.slot, c.crew])).toEqual([[1, [1, 2]]]);
+  });
+  it('those who only watch start nothing', () => {
+    const e = new Evening(2); for (const s of e.socks) { e.h.advance(1000); e.h.send(s, { t: 'role', role: 'spectator' }); } e.h.advance(11_000); for (const s of e.socks) e.h.send(s, { t: 'ready', ready: true }); expect(e.room.phase).toBe('lobby');
+  });
   it('a friend who is away at the start is nobody\'s guide', () => {
     const e = new Evening(3); e.sit(1, 0, 1); e.sit(2, 0, 2); e.h.drop(e.socks[1]); e.h.advance(1000); e.start();
     expect(e.blind).toEqual([{ slot: 0, hits: 0, crew: [0, 2] }]); expect(e.p(2).seat).toEqual({ car: 0, seat: 1 });
@@ -233,5 +240,10 @@ describe('what the second review found', () => {
       if (random(2) === 0) e.h.hibernate(e.socks);
       pick(e, race); expect(roles(e), `night ${night}`).toEqual(own);
     }
+  });
+  it('a watcher whom a team has put at the wheel says that they want to drive and leaves: that holds, also if the room sleeps then', () => {
+    const e = new Evening(2, race); say(e, 0, { t: 'role', role: 'spectator' }); pick(e, copilot); say(e, e.room.players.find((q) => q.leader)!.id, { t: 'teams' }); expect(roles(e)).toEqual(['driver', 'passenger 0/1']);
+    e.h.advance(21_000); e.h.sync(); e.h.advance(21_000); e.h.sync(); e.h.join(); say(e, 0, { t: 'role', role: 'driver' }); e.h.drop(e.socks[0]); e.h.hibernate([e.socks[1]]); e.h.advance(1000); e.h.join('p0');
+    pick(e, race); expect(e.p(0).role).toBe('driver');
   });
 });
