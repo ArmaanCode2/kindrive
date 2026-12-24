@@ -112,7 +112,7 @@ float shadow( vec2 toward, float soft ) {
 }
 float lampFrom( float z ) {
 	float dx = max( abs( vKdLane.x ) - ${LAMP.arm.toFixed(1)}, 0.0 );
-	return kdLampPart( ${LAMP.height.toFixed(1)}, dx, vKdWorld.z - z );
+	return kdLampPart( ${LAMP.height.toFixed(1)}, dx, ( vKdWorld.z - z ) * ${LAMP.along.toFixed(2)} );
 }
 
 void main() {
