@@ -208,4 +208,15 @@ describe('what the second review found', () => {
   it('a watcher at the wheel who says that they want to drive drives on after Co-pilot', () => {
     const e = new Evening(2, race); say(e, 0, { t: 'role', role: 'spectator' }); pick(e, copilot); say(e, 1, { t: 'teams' }); expect(roles(e)).toEqual(['driver', 'passenger 0/1']); say(e, 0, { t: 'role', role: 'driver' }); pick(e, race); expect(roles(e)).toEqual(['driver', 'driver']);
   });
+  it('nor does one who had only watched, and who took the seat themselves; and a rider is with their friend again afterwards', () => {
+    const e = new Evening(4, race); e.sit(1, 0, 1); say(e, 0, { t: 'role', role: 'spectator' }); expect(roles(e)).toEqual(['spectator', 'spectator', 'driver', 'driver']); pick(e, copilot); e.sit(1, 2, 1); say(e, 2, { t: 'role', role: 'spectator' }); expect(roles(e)).toEqual(['spectator', 'driver', 'spectator', 'driver']);
+    const f = new Evening(4, race); f.sit(2, 1, 1); pick(f, copilot); f.sit(1, 0, 1); expect(roles(f)).toEqual(['driver', 'passenger 0/1', 'driver', 'driver']); pick(f, race); expect(roles(f)).toEqual(['driver', 'driver', 'passenger 1/1', 'driver']);
+  });
+  it('somebody is left to drive when a guide goes and the room restarts right after the seats have changed', () => {
+    const e = new Evening(2); e.sit(0, 1, 1); e.h.advance(21_000); e.h.sync(); say(e, 1, { t: 'role', role: 'spectator' }); expect(roles(e)).toEqual(['driver', 'spectator']); e.sit(1, 0, 1); e.h.drop(e.socks[0]); e.h.hibernate([e.socks[1]]); expect(roles(e)).toEqual(['driver', 'passenger 0/1']);
+  });
+  it('never two people on one seat, also when a page asks for too much at once', () => {
+    const e = new Evening(4, race); e.sit(1, 0, 1); pick(e, copilot); e.sit(1, 3, 1); e.sit(2, 0, 1); e.start(); e.pass(2000); for (let i = 0; i < 8; i++) e.h.send(e.socks[1], { t: 'car', car: i % 2 ? 'swift' : 'brz' }); e.h.send(e.socks[1], { t: 'role', role: 'driver' });
+    e.h.send(e.socks[0], { t: 'race', race }); for (const i of [0, 3]) e.h.send(e.socks[i], { t: 'leaveCar' }); expect(e.room.phase).toBe('lobby'); const seats = e.room.players.filter((q) => q.seat).map((q) => `${q.seat!.car}/${q.seat!.seat}`); expect(new Set(seats).size).toBe(seats.length);
+  });
 });
