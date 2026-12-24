@@ -6,12 +6,14 @@ import { applyControlSettings, applyGraphicsSettings } from './game/settingsAppl
 import { initPhysics } from './physics/physics';
 import { ROAD_SEED } from './net/protocol';
 import { pickSky } from './world/conditions';
+import { loadCar, showCar } from './render/playerModels';
 import type { TierName } from './render/quality';
 import { saveTier, savedTier } from './render/graphicsCheck';
 import { createRenderer } from './render/scene';
 import { chooseTierFromBenchmark, gpuTierHint, readGpuName } from './render/tierDetect';
 import { DENSEST_SKIP, setTrafficDensityOverride } from './traffic/conveyor';
 import { button } from './ui/dom';
+import { CAR_IDS, type CarId } from './vehicle/cars';
 import { mountSettings } from './ui/settings/index';
 
 const TIER_NAMES: TierName[] = ['low', 'mid', 'high'];
@@ -75,6 +77,21 @@ function reloadOnce(): void {
   location.reload();
 }
 
+/** The car to begin with: `chosen`, or if its file does not come, any other. The rest come behind the menu (Game.otherCars). */
+async function firstCar(chosen: CarId): Promise<void> {
+  let why: unknown;
+  for (const id of [chosen, ...CAR_IDS.filter((other) => other !== chosen)]) {
+    try {
+      await loadCar(id, 2);
+      showCar(id);
+      return;
+    } catch (err) {
+      why = err;
+    }
+  }
+  throw why;
+}
+
 async function boot(): Promise<void> {
   const container = document.getElementById('app')!;
   const renderer = createRenderer(container);
@@ -89,12 +106,21 @@ async function boot(): Promise<void> {
     notice('The graphics driver was reset. Reload to go on: in a room you get your car back if you are quick.', true);
   });
   renderer.domElement.addEventListener('webglcontextrestored', reloadOnce);
+  // Player settings (P3): one store, saved in localStorage; it migrates the old F4 tier key.
+  const storage = settingsStorage(), store = new SettingsStore(storage);
+  const car = firstCar(store.get().driving.car).then(() => null, (err: unknown) => ({ err }));
   step('Starting the engine…', 0.82);
   try {
     await initPhysics();
   } catch (err) {
     notice('The physics did not load. Check your connection and reload; if it keeps happening, try an up-to-date Chrome, Edge or Firefox.', true);
     console.error(err);
+    return;
+  }
+  const noCar = await car;
+  if (noCar) {
+    notice('A part of the game did not load. Check your connection and reload.', true);
+    console.error(noCar.err);
     return;
   }
   step('Building the road…', 0.88);
@@ -105,12 +131,10 @@ async function boot(): Promise<void> {
   if (dense) setTrafficDensityOverride(DENSEST_SKIP);
   const internal = Number(params.get('internal'));
 
-  // Player settings (P3): one store, saved in localStorage; it migrates the old F4 tier key.
   const gpuName = readGpuName(renderer.getContext() as WebGL2RenderingContext);
   // The graphics check of an earlier visit, or a guess from the card's name.
-  const storage = settingsStorage(), where = `${gpuName} ${screen.width}x${screen.height}x${devicePixelRatio}`;
+  const where = `${gpuName} ${screen.width}x${screen.height}x${devicePixelRatio}`;
   const checked = savedTier(storage, where, Date.now()), hintTier = checked ?? gpuTierHint(gpuName);
-  const store = new SettingsStore(storage);
   const forced = urlTier();
   const choice = store.get().graphics.tier;
   const game = new Game(renderer, ROAD_SEED, forced ?? (choice === 'auto' ? hintTier : choice), gpuName);

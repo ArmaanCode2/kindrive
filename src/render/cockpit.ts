@@ -20,7 +20,7 @@ import { unpackMesh } from './models/pack';
 import { personPack } from './people';
 import { HAND } from './people/hand';
 import type { Sleeve } from './people/pack';
-import { readyLevel, steeringOf } from './playerModels';
+import { readyLevel, shownAs, steeringOf } from './playerModels';
 import { Windshield } from './windshield';
 import { CRACKS, WORLD } from './worldShading';
 
@@ -290,8 +290,9 @@ export class Cockpit {
     this.rainGlass.setGlass(c.screen, c.low, c.up, c.wide, INSIDES[car].wipers);
   }
 
-  /** Whose inside it is. The shapes are made once per car and level. */
-  setCar(car: CarId): void {
+  /** Whose inside it is (or that of the car that stands in for it). The shapes are made once per car and level. */
+  setCar(id: CarId): void {
+    const car = shownAs(id);
     if (car === this.car) return;
     this.car = car;
     this.shown = -1;

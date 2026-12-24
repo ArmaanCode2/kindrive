@@ -61,7 +61,7 @@ import { Glows } from '../render/glows';
 import { cabinSteps } from '../render/cabinKit';
 import { INSIDES } from '../render/cars';
 import { loadPerson, personShapes, type PersonLevel } from '../render/people';
-import { hasCar as isHere, loadCar, readyLevel, steps } from '../render/playerModels';
+import { hasCar as isHere, isShown, loadCar, readyLevel, showCar, shownAs, steps } from '../render/playerModels';
 import { Rain } from '../render/rain';
 import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
@@ -1212,7 +1212,7 @@ export class Game {
     }
     if (this.burstPending) {
       this.burstPending = false;
-      this.burstGlass(this.pendingBurst, this.pendingBurstSeed, sim.car.id, this.windshieldHit);
+      this.burstGlass(this.pendingBurst, this.pendingBurstSeed, shownAs(sim.car.id), this.windshieldHit);
     }
     // Render time: between the last two physics states, like the car (traffic and remote cars use it).
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
@@ -1364,7 +1364,7 @@ export class Game {
     this.ragdolls.end();
     this.shards.update(worldSeconds);
     // Camera: the seat's eye in cockpit view; a spectator's cockpit turns with the target driver's head.
-    seatEye(viewing && watched >= 0 ? session!.carOf(watched) : this.sim.car.id, viewing ? session!.watchedSeat : 0, this.rig.eye);
+    seatEye(shownAs(viewing && watched >= 0 ? session!.carOf(watched) : this.sim.car.id), viewing ? session!.watchedSeat : 0, this.rig.eye);
     const followHead = viewing && session!.viewMode === 'spectate' && watched >= 0;
     this.rig.baseYaw = followHead ? session!.heads[watched].yaw : 0;
     this.rig.basePitch = followHead ? session!.heads[watched].pitch : 0;
@@ -1381,8 +1381,8 @@ export class Game {
     this.aimRush(worldSeconds);
     this.lookAtSky(session, viewing, tRender);
     this.lightScene(cockpitView, worldSeconds);
-    if (viewing) this.drawHood(cockpitView, watched, session!.carOf(watched));
-    else this.drawHood(cockpitView, session && session.you >= 0 ? session.you : 0, sim.car.id);
+    if (viewing) this.drawHood(cockpitView, watched, shownAs(session!.carOf(watched)));
+    else this.drawHood(cockpitView, session && session.you >= 0 ? session.you : 0, shownAs(sim.car.id));
     if (viewing) {
       // The shared schedule at the playback time (no traffic bodies while watching). The epilogue keeps the
       // ended run's seed.
@@ -1532,17 +1532,50 @@ export class Game {
   }
 
   /**
+   * A car whose simple version is not here yet (all but the one chosen: playerModels.ts): its file is fetched, one after the other,
+   * first of those in use; then everything that belongs to it is made, a piece a picture; and only then it is shown.
+   */
+  private otherCars(session: MultiplayerSession | null): void {
+    let next: CarId | null = null, best = -1;
+    for (let i = 0; i < CAR_IDS.length; i++) {
+      const id = CAR_IDS[i];
+      if (isShown(id)) continue;
+      if (isHere(id, 2)) { this.toMake.push(...steps(id, 2), ...cabinSteps(id, 2), () => this.ghosts.prepare(id, 2), () => this.cabins.prepare(id), () => this.policeToo(id)); return; }
+      if (this.carsAsked >> i & 1) continue;
+      let wanted = id === this.sim.nextCar ? 2 : 0;
+      if (session) for (let slot = 0; slot < MAX_PLAYERS; slot++) if (wanted === 0 && this.remoteViews[slot]?.root.visible && session.carOf(slot) === id) wanted = 1;
+      if (wanted > best) { best = wanted; next = id; }
+    }
+    if (next === null || this.carComing) return;
+    const bit = 1 << CAR_IDS.indexOf(next);
+    this.carsAsked |= bit;
+    this.carComing = true;
+    void loadCar(next, 2).then(() => { this.carComing = false; }, () => { this.carComing = false; setTimeout(() => { this.carsAsked &= ~bit; }, ASK_AGAIN_MS); });
+  }
+  private carsAsked = 0;
+  private carComing = false;
+  /** The last pieces of a car that has come: where there are police cars it gets its paint and lights, then everybody sees it. */
+  private policeToo(id: CarId): void {
+    if (!this.police.add(id, this.renderer)) { this.toMake.unshift(() => this.policeToo(id)); return; }
+    showCar(id);
+    this.showDetail();
+  }
+
+  /**
    * The finer levels of a car are files of their own, fetched when somebody in the room has that car, and made ready in pieces of
    * a few milliseconds, one a picture, so that nobody notices. Until then (and offline) it is drawn as on Low.
    */
   private finerDetail(session: MultiplayerSession | null): void {
     const next = this.toMake.shift();
     if (next) { next(); return; }
+    this.otherCars(session);
+    if (this.toMake.length > 0) return;
     this.newPeople(session);
     if (this.heroLevel === 2) return;
     let want = 1 << CAR_IDS.indexOf(this.sim.nextCar) | 1 << CAR_IDS.indexOf(this.sim.car.id);
     if (session) for (let slot = 0; slot < MAX_PLAYERS; slot++) if (this.remoteViews[slot]?.root.visible) want |= 1 << CAR_IDS.indexOf(this.remoteViews[slot]!.carId);
     want &= ~this.finerCars;
+    for (let i = 0; i < CAR_IDS.length; i++) if (!isShown(CAR_IDS[i])) want &= ~(1 << i); // (first what everything of it stands on)
     if (want === 0) { if (this.heroLevel === 0 && session) this.middleDetail(); return; }
     const id = CAR_IDS[31 - Math.clz32(want)], level = this.heroLevel;
     this.finerCars |= 1 << CAR_IDS.indexOf(id);
@@ -1627,10 +1660,10 @@ export class Game {
       if (v) p.dress(slot, v);
       if (this.wreckDrawn[slot]) {
         const d = this.drawnPoses[slot];
-        p.wreck(slot, session!.carOf(slot), this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), false, this.glows, eye);
+        p.wreck(slot, shownAs(session!.carOf(slot)), this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), false, this.glows, eye);
       } else if (v && v.root.visible) p.car(slot, v, slot === seat, this.glows, eye);
     }
-    if (seat >= 0) p.hood(this.hood, seat, viewing ? session!.carOf(seat) : this.sim.car.id);
+    if (seat >= 0) p.hood(this.hood, seat, shownAs(viewing ? session!.carOf(seat) : this.sim.car.id));
     p.hear(this.sound, viewing ? (this.rig.standing ? -1 : this.watchedNow) : me, this.originZ);
     p.end(seat, this.glows, this.seenPos, this.seenRot, this.mirror.live ? null : this.cockpit.mirrorSurfaces);
   }
@@ -1950,7 +1983,7 @@ export class Game {
         const w = this.wreckPose;
         this.rPos.set(w.px, w.py, w.pz - originZ);
         this.rRot.set(w.qx, w.qy, w.qz, w.qw).normalize();
-        const wreckCar = session!.carOf(slot);
+        const wreckCar = shownAs(session!.carOf(slot));
         this.ghosts.addPlayer(this.rPos, this.rRot, slotColor(slot), wreckCar, (this.policeMask >> slot & 1) === 1 ? slot : -1);
         this.decals.add(this.rPos, this.rRot, SHATTERED, wreckCar, wrecks.secondsSince(slot, timelineMs), this.wreckHit[slot]);
         drawn.px = w.px; drawn.py = w.py; drawn.pz = w.pz;
@@ -2262,7 +2295,7 @@ export class Game {
   private onRemoteCrash(car: number, state: CrashReport, seed: number): void {
     const session = this.session;
     this.wreckHit[car] = hitShift(seed);
-    this.burstGlass(state, seed, session ? session.carOf(car) : DEFAULT_CAR, this.wreckHit[car]);
+    this.burstGlass(state, seed, shownAs(session ? session.carOf(car) : DEFAULT_CAR), this.wreckHit[car]);
     let distance = Number.POSITIVE_INFINITY, side = 0;
     if (session && session.viewing && car === session.watchedCar && !this.rig.standing) distance = 0; // our camera is on that car
     else {

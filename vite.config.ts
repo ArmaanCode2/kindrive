@@ -4,7 +4,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { loadEnv, type Plugin } from 'vite';
-import { tooBig } from './tools/sizeLimits.ts';
+import { CAR_IDS, DEFAULT_CAR } from './src/vehicle/cars.ts';
+import { firstVisitSize, tooBig } from './tools/sizeLimits.ts';
 import { defineConfig } from 'vitest/config';
 
 // fileURLToPath decodes the path, so the build also works from folders with spaces or non-ASCII names.
@@ -58,8 +59,8 @@ function rapierWasmFile(): Plugin {
 const firstVisit = new Set<string>();
 
 /**
- * The page itself: the loading screen learns how much there is to load (index.html, FILES), the wasm starts to load at
- * once, and the stylesheet stands at the end of the body, or nothing would show before it has come. KINDRIVE_ORIGIN (kept
+ * The page itself: the loading screen learns how much there is to load (index.html, FILES) and where the simple version of
+ * each car is (CARS: it loads the one that is chosen, or under '' that of a new player), the wasm starts to load at once, and the stylesheet stands at the end of the body, or nothing would show before it has come. KINDRIVE_ORIGIN (kept
  * out of git, .env.production.local) adds the picture that chat apps show beside a room link: they want a whole address.
  */
 function wholePage(origin: string): Plugin {
@@ -78,10 +79,17 @@ function wholePage(origin: string): Plugin {
           files[`/${name}`] = gzipSync(f.type === 'chunk' ? f.code : f.source).length;
         }
         for (const name of Object.keys(files)) firstVisit.add(name.slice(1));
+        const cars: Record<string, readonly [string, number]> = {};
+        for (const id of CAR_IDS) {
+          const chunk = Object.entries(ctx.bundle).find(([name, f]) => f.type === 'chunk' && new RegExp(`(^|/)${id}-[^/]*\\.js$`).test(name));
+          if (!chunk || chunk[1].type !== 'chunk') throw new Error(`no file for the simple version of the ${id} in the build`);
+          cars[id] = [`/${chunk[0]}`, gzipSync(chunk[1].code).length];
+        }
+        cars[''] = cars[DEFAULT_CAR];
         const sheets = html.match(/\s*<link rel="stylesheet"[^>]*>/g) ?? [];
         for (const s of sheets) html = html.replace(s, '');
         const picture = origin ? `\n    <meta property="og:image" content="${origin}/preview.jpg" />\n    <meta name="twitter:card" content="summary_large_image" />` : '';
-        return html.replace("'__FILES__'", JSON.stringify(files))
+        return html.replace("'__FILES__'", JSON.stringify(files)).replace("'__CARS__'", JSON.stringify(cars))
           .replace('</head>', `  <link rel="preload" as="fetch" type="application/wasm" crossorigin href="/${wasm}">${picture}\n  </head>`)
           .replace('</body>', `${sheets.map((s) => `  ${s.trim()}\n  `).join('')}</body>`);
       },
@@ -99,7 +107,7 @@ function sizeLimits(): Plugin {
       for (const [name, f] of Object.entries(bundle)) if (/\.(js|css|wasm|woff2|html)$/.test(name)) files[name] = gzipSync(f.type === 'chunk' ? f.code : f.source).length;
       const over = tooBig(files, [...firstVisit]);
       if (over.length > 0) throw new Error(`Too big for players (tools/sizeLimits.ts):\n  ${over.join('\n  ')}`);
-      console.info(`first visit: ${Math.round([...firstVisit].reduce((n, name) => n + (files[name] ?? 0), 0) / 1000)} kB`);
+      console.info(`first visit: ${Math.round(firstVisitSize(files, [...firstVisit]) / 1000)} kB, with the biggest car`);
     },
   };
 }
@@ -137,7 +145,7 @@ export default defineConfig({
         // What rarely changes stays in the browser's store when a new version of the game comes out.
         codeSplitting: { groups: [
           { name: 'three', test: /node_modules[\\/]three[\\/]/ },
-          { name: 'cars', test: /render[\\/]models[\\/](heroData|swift|fortuner|brz|porsche)\.ts/ },
+          { name: 'cars', test: /render[\\/]models[\\/]heroData\.ts/ }, // (the traffic's)
         ] },
       },
     },

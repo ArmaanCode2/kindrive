@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import type { CarId } from '../vehicle/cars';
 import { ORIGIN } from '../vehicle/shapes';
-import { cabinParts, drawable, insideSteps, playerCar, type Level } from './playerModels';
+import { cabinParts, drawable, insideSteps, known, playerCar, type Level } from './playerModels';
 
 export interface Cabin {
   /** Everything that stands still, but the frames. */
@@ -27,8 +27,8 @@ const USUAL = 0.72;
 
 const cabins = new Map<string, Cabin>();
 /** The inside of a car in the detail of a quality level (0 to 2), or of Low while that is not here. */
-export function cabinOf(id: CarId, wanted = 2): Cabin {
-  const level = Math.min(2, drawable(id, wanted)) as Level, key = `${id} ${level}`;
+export function cabinOf(car: CarId, wanted = 2): Cabin {
+  const id = known(car), level = Math.min(2, drawable(id, wanted)) as Level, key = `${id} ${level}`;
   let c = cabins.get(key);
   if (!c) cabins.set(key, (c = build(id, level)));
   return c;

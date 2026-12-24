@@ -10,23 +10,36 @@ import { PlayerCarView } from '../../src/render/playerCarView';
 import { slotColor } from '../../src/render/playerColors';
 import { PoliceCars } from '../../src/render/police';
 import { FLASH, lampLevel } from '../../src/render/policeFlash';
-import { BEACONS, KIT, lamps, LIVERY, policed } from '../../src/render/policeGlsl';
+import { BEACONS, KIT, lamps, LIVERY, POLICE_CARS, POLICE_COLOR, POLICE_VERTEX, policed } from '../../src/render/policeGlsl';
 import { buildKit, LAMP_GROUPS, type PoliceKit } from '../../src/render/policeKit';
-import { Livery, mapOf, placesOf, outAt, SIDES, whatAt, WORD, wordLength, type Maps, type Places } from '../../src/render/policePaint';
+import { fieldOf, Livery, mapOf, placesOf, outAt, SIDES, whatAt, WORD, wordLength, type Maps, type Places } from '../../src/render/policePaint';
 import { dented, WORLD } from '../../src/render/worldShading';
 import { CAR_IDS } from '../../src/vehicle/cars';
+import { allCars } from '../allCars';
+
+await allCars();
 
 const SLOTS = 8;
 
 describe('what says that a car is a police car', () => {
   /** As the shader takes the red apart (policeGlsl.ts, worldShading.ts), from the number the graphics card gets. */
-  const apart = (v: number) => { const red = Math.fround(v), badge = Math.floor(red / 128) - 1; return { badge, car: badge % 4, low: Math.floor(badge / 4) % 2, slot: Math.floor(badge / 8), dent: Math.floor((red % 128) * 0.5), red: red % 2 }; };
+  const apart = (v: number) => { const red = Math.fround(v), badge = Math.floor(red / 128) - 1; return { badge, car: badge % 8, low: Math.floor(badge / 8) % 2, slot: Math.floor(badge / 16), dent: Math.floor((red % 128) * 0.5), red: red % 2 }; };
   it('travels with its colour: which paint, whose number and the dents come back out of it, and the colour stays what it was', () => {
-    for (const red of [0, 0.004, 0.37, 1]) for (const front of [0, 0.3, 1]) for (let slot = 0; slot < SLOTS; slot++) for (let car = 0; car < 4; car++) for (const low of [false, true]) {
+    for (const red of [0, 0.004, 0.37, 1]) for (const front of [0, 0.3, 1]) for (let slot = 0; slot < SLOTS; slot++) for (let car = 0; car < POLICE_CARS; car++) for (const low of [false, true]) {
       const a = apart(policed(dented(red, front), car, slot, low));
       expect([a.car, a.low, a.slot, a.dent]).toEqual([car, low ? 1 : 0, slot, Math.round(front * 7)]); expect(a.red).toBeCloseTo(red, 2);
     }
     expect(apart(dented(0.6, 1)).badge).toBe(-1); // an ordinary car is none
+  });
+  it('has room for every car there is, in the number and in the picture', () => {
+    expect(CAR_IDS.length).toBeLessThanOrEqual(POLICE_CARS); expect(LIVERY.across * LIVERY.rows).toBeGreaterThanOrEqual(CAR_IDS.length);
+    // As big as every graphics card has to take.
+    expect(LIVERY.column * LIVERY.across * LIVERY.perMetre).toBeLessThanOrEqual(2048); expect(LIVERY.height * LIVERY.rows * LIVERY.perMetre).toBeLessThanOrEqual(2048);
+    // The shader takes it apart with the same numbers.
+    for (const s of ['kdBadge / 16.0', 'mod( kdBadge, 8.0 )', 'floor( kdBadge / 8.0 ), 2.0', '9.0 )']) expect(POLICE_VERTEX).toContain(s);
+    expect(POLICE_COLOR).toContain('vKdPolice.w < 8.5');
+    // No two cars share a field.
+    expect(new Set(CAR_IDS.map((_, i) => fieldOf(i).join())).size).toBe(CAR_IDS.length);
   });
   it('and its lamps with green and blue, in eight steps', () => {
     for (const [a, b, c] of [[0, 0, 0], [1, 0, 0.5], [0.14, 1, 1], [1, 1, 1]]) {
@@ -71,7 +84,7 @@ describe('the lamps', () => {
   });
 });
 
-describe('paint and mountings on the four cars', () => {
+describe('paint and mountings on every car', () => {
   const cars: { id: (typeof CAR_IDS)[number]; maps: Maps; places: Places; kit: PoliceKit }[] = [];
   let sheet: Livery['sheet'];
   beforeAll(() => {
@@ -94,14 +107,14 @@ describe('paint and mountings on the four cars', () => {
   });
   it('are white in the middle and dark at both ends, with a band in the player\'s colour all round', () => {
     cars.forEach(({ id }, i) => {
-      const x = i * LIVERY.column + LIVERY.z0;
-      for (const side of [LIVERY.left, LIVERY.right]) { expect(sheet.white[at(x, side + 0.6)] > 0 || sheet.white[at(x + 0.3, side + 0.33)] > 0, id).toBe(true); expect(sheet.white[at(x + 2, side + 0.7)], id).toBeLessThan(0); expect(sheet.white[at(x - 2, side + 0.7)], id).toBeLessThan(0); for (const z of [-2.1, 0, 2.1]) expect(sheet.own[at(x + z, side + 0.445)], id).toBeGreaterThan(0.03); }
-      for (const end of [LIVERY.x0, LIVERY.x0 + LIVERY.rear]) expect(sheet.own[at(i * LIVERY.column + end, LIVERY.ends + 0.445)], id).toBeGreaterThan(0.03);
+      const [x0, y0] = fieldOf(i), x = x0 + LIVERY.z0;
+      for (const side of [y0 + LIVERY.left, y0 + LIVERY.right]) { expect(sheet.white[at(x, side + 0.6)] > 0 || sheet.white[at(x + 0.3, side + 0.33)] > 0, id).toBe(true); expect(sheet.white[at(x + 2, side + 0.7)], id).toBeLessThan(0); expect(sheet.white[at(x - 2, side + 0.7)], id).toBeLessThan(0); for (const z of [-2.1, 0, 2.1]) expect(sheet.own[at(x + z, side + 0.445)], id).toBeGreaterThan(0.03); }
+      for (const end of [LIVERY.x0, LIVERY.x0 + LIVERY.rear]) expect(sheet.own[at(x0 + end, y0 + LIVERY.ends + 0.445)], id).toBeGreaterThan(0.03);
     });
   });
   it('read the right way on either side: one side is not the mirror picture of the other', () => {
     for (const [i, { places: p }] of cars.entries()) {
-      const x = i * LIVERY.column + LIVERY.z0 + p.side.u, v = p.side.v, half = (wordLength(WORD) * p.side.high) / 2;
+      const [x0, y0] = fieldOf(i), x = x0 + LIVERY.z0 + p.side.u, v = y0 + p.side.v, half = (wordLength(WORD) * p.side.high) / 2;
       // The left edge of the P is one upright stroke; the E at the other end is open. Seen from the left the nose is on the left.
       const stroke = (side: number, u: number): number => { let n = 0; for (let k = -0.45; k <= 0.45; k += 0.05) if (sheet.white[at(x + u, side + v + k * p.side.high)] < 0) n++; return n; };
       const inside = half - 0.21 * p.side.high * 0.5, far = half - 0.2 * p.side.high;

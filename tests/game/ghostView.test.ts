@@ -3,6 +3,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { GhostWreckView } from '../../src/render/ghostWreck';
+import { allCars } from '../allCars';
+
+await allCars();
 
 describe('GhostWreckView slots', () => {
   it('reports when a kind is full, per frame', () => {

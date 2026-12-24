@@ -40,7 +40,7 @@ function ours(paint: number, side: THREE.Side = THREE.FrontSide): THREE.Material
 const PAINTS: Record<CarId, number> = { swift: 0x0d3f8f, fortuner: 0xf2f2f0, brz: 0x123a86, porsche: 0xf2c20c };
 /** Our car at a level of detail: `game`, from outside with its glass and wheels; `inside`, what the driver sits in. */
 async function game(id: CarId, level: 0 | 1 | 2 | 3, paint = PAINTS[id]): Promise<number[]> {
-  if (level < 2) await loadCar(id, level);
+  await loadCar(id, 2); if (level < 2) await loadCar(id, level);
   const c = playerCar(id, level), o = new THREE.Group(), s = SHAPES[id], mat = ours(paint), glass = new THREE.MeshPhysicalMaterial({ color: 0x0a0e13, transparent: true, opacity: 0.55, roughness: 0.05, side: THREE.DoubleSide }), [wide, high] = rearWheel(id);
   o.add(new THREE.Mesh(c.body, mat), new THREE.Mesh(c.glass, glass));
   for (const [w, sx, sy] of [[s.front, 1, 1], [s.rear, wide, high]] as const) for (const side of [1, -1]) { const m = new THREE.Mesh(playerWheel(id, level), mat); m.scale.set(sx, sy, sy); if (side < 0) m.rotation.y = Math.PI; m.position.set(side * w.x, w.radius, w.z); o.add(m); }

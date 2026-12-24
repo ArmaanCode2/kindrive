@@ -10,6 +10,9 @@ import { playerCar } from '../../src/render/playerModels';
 import { partRestPose, RagdollView } from '../../src/render/ragdollView';
 import { CAR_IDS } from '../../src/vehicle/cars';
 import { ORIGIN, SHAPES } from '../../src/vehicle/shapes';
+import { allCars } from '../allCars';
+
+await allCars();
 
 const WHO = LOOK_IDS.filter(isCharacter) as CharacterId[], LEVELS = [0, 1, 2] as const, both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 beforeAll(async () => { expect(WHO.some((id) => hasPerson(id))).toBe(false); await Promise.all(WHO.map(loadPerson)); }, 60000);

@@ -1,7 +1,7 @@
 // What player cars show of their insides in the world pass (P3): see-through tinted glass, the people
 // in the seats (avatars, heads turned the way each player looks) and the blinking orange hazard lights.
 // Every player car shares one instanced mesh per kind, so this costs at most 7 draw calls (glass of
-// the four cars, bodies, heads, hazard lights) whether 1 or 8 players are in the room, and nothing for kinds with no
+// the kinds of car, bodies, heads, hazard lights) whether 1 or 8 players are in the room, and nothing for kinds with no
 // instance this frame. The car the camera sits in (cockpit view) is drawn by the cockpit pass instead.
 // No allocation per frame.
 import * as THREE from 'three';
@@ -11,7 +11,7 @@ import type { LookId } from '../game/characters';
 import { AvatarInstances } from './avatar';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { playerCar } from './carModel';
-import { readyLevel } from './playerModels';
+import { isShown, readyLevel } from './playerModels';
 import { GLASS_OPACITY } from './glass';
 import type { PersonLevel } from './people';
 import { skin } from './skin';
@@ -83,7 +83,7 @@ export class CabinRenderer {
   /** One per kind of car, in the order of CAR_IDS. */
   private readonly glass: THREE.InstancedMesh[];
   private readonly hazards: THREE.InstancedMesh;
-  private readonly corners = CAR_IDS.map(hazardCorners);
+  private readonly corners: (readonly THREE.Matrix4[] | null)[] = CAR_IDS.map((id) => (isShown(id) ? hazardCorners(id) : null));
   private readonly nGlass = CAR_IDS.map(() => 0);
   private kind = CAR_IDS.indexOf(DEFAULT_CAR);
   private nHazards = 0;
@@ -106,6 +106,12 @@ export class CabinRenderer {
   /** Windows in the detail of the quality level (0 High to 2 Low), as far as it is here. */
   setDetail(level: number): void {
     this.glass.forEach((im, i) => { im.geometry = windowsOf(CAR_IDS[i], readyLevel(CAR_IDS[i], level)); });
+  }
+
+  /** What a car that has just come needs here: some milliseconds, before it is shown. */
+  prepare(id: CarId): void {
+    this.corners[CAR_IDS.indexOf(id)] ??= hazardCorners(id);
+    windowsOf(id, 2);
   }
 
   begin(): void {
@@ -139,9 +145,11 @@ export class CabinRenderer {
 
   /** The four corner lights, lit this frame. */
   addHazards(): void {
+    const corners = this.corners[this.kind];
+    if (!corners) return;
     for (let i = 0; i < 4; i++) {
       if (this.nHazards >= this.hazards.instanceMatrix.count) return;
-      this.hazards.setMatrixAt(this.nHazards++, this.m.multiplyMatrices(this.car, this.corners[this.kind][i]));
+      this.hazards.setMatrixAt(this.nHazards++, this.m.multiplyMatrices(this.car, corners[i]));
     }
   }
 

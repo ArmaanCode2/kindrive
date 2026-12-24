@@ -4,6 +4,9 @@ import { playerWheel } from '../../src/render/carModel';
 import { geometry, HERO_WHEEL, heroWheel, heroWhole, MAT, type Raw } from '../../src/render/heroCars';
 import { tyre, well } from '../../src/render/tyres';
 import { CAR_IDS } from '../../src/vehicle/cars';
+import { allCars } from '../allCars';
+
+await allCars();
 
 const CARS = ['hatchback', 'sedan', 'sports'] as const, LEVELS = [0, 1, 2, 3];
 /** Every triangle looks the way its normals point. */

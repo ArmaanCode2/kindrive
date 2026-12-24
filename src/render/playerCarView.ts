@@ -11,7 +11,7 @@ import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { SHAPES } from '../vehicle/shapes';
 import { BodyMotion } from './bodyMotion';
-import { playerCar, playerWheel, readyLevel, rearWheel } from './playerModels';
+import { playerCar, playerWheel, readyLevel, rearWheel, shownAs } from './playerModels';
 import { SHADOW_LAYER } from './scene';
 import { policed } from './policeGlsl';
 import { dented } from './worldShading';
@@ -62,8 +62,8 @@ export class PlayerCarView {
   readonly bodyRot = new THREE.Quaternion();
   /** One instance: its instance colour paints the shared mesh. */
   private readonly body: THREE.InstancedMesh;
-  private car: CarId = DEFAULT_CAR;
-  private rear = rearWheel(DEFAULT_CAR);
+  private car: CarId = shownAs(DEFAULT_CAR);
+  private rear = rearWheel(this.car);
   /** All four in one draw. */
   private readonly wheels: THREE.InstancedMesh;
   private readonly wheelPos = new THREE.Vector3();
@@ -172,8 +172,9 @@ export class PlayerCarView {
     return this.remoteWheels;
   }
 
-  /** Which car it is. */
-  setCar(car: CarId): void {
+  /** Which car it is (`carId`: the one that is drawn, while its own model is on its way). */
+  setCar(id: CarId): void {
+    const car = shownAs(id);
     if (car === this.car) return;
     this.car = car;
     this.motion.reset();

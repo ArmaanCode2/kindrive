@@ -8,6 +8,9 @@ import {
 } from '../../src/render/glass';
 import { PLAYER_REST_HEIGHT } from '../../src/render/ghostWreck';
 import { CAR_IDS, DEFAULT_CAR } from '../../src/vehicle/cars';
+import { allCars } from '../allCars';
+
+await allCars();
 
 describe('the web of cracks', () => {
   const W = 512, H = 256, web = drawCracks(7, W, H);

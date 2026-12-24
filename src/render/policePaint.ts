@@ -1,5 +1,5 @@
 // What a police car is painted with: dark ends, white doors, a band in the player's own colour all round, lettering on both
-// sides, bonnet and boot, and big numbers for the roof. Worked out in code, for each of the four cars from its own bodywork
+// sides, bonnet and boot, and big numbers for the roof. Worked out in code, for each car from its own bodywork
 // (bodyMap.ts): between the wheels, under the windows, wherever a word fits. Nobody's real police wears it. Layout and use: policeGlsl.ts.
 import * as THREE from 'three';
 import type { CarId } from '../vehicle/cars';
@@ -126,7 +126,7 @@ const LETTERS: Record<string, Glyph> = {
 
 /** The picture while it is made: how far inside the white, and inside the player's colour, each place is, metres. */
 class Sheet {
-  readonly w = Math.round(LIVERY.column * LIVERY.cars * LIVERY.perMetre); readonly h = Math.round(LIVERY.height * LIVERY.perMetre);
+  readonly w = Math.round(LIVERY.column * LIVERY.across * LIVERY.perMetre); readonly h = Math.round(LIVERY.height * LIVERY.rows * LIVERY.perMetre);
   readonly white = new Float32Array(this.w * this.h).fill(-1); readonly own = new Float32Array(this.w * this.h).fill(-1);
 
   /** Each place of a rectangle anew. */
@@ -158,37 +158,48 @@ class Sheet {
       at += g.w + GAP;
     }
   }
-  pixels(): Uint8Array {
-    const px = new Uint8Array(this.w * this.h * 2), of = (d: number): number => Math.round(255 * Math.min(1, Math.max(0, 0.5 + (0.5 * d) / LIVERY.ramp)));
-    for (let i = 0; i < this.white.length; i++) { px[i * 2] = of(this.white[i]); px[i * 2 + 1] = of(this.own[i]); }
-    return px;
+  /** As bytes for the graphics card; made row by row (`pack`), as all at once it holds up a picture. */
+  readonly bytes = new Uint8Array(this.w * this.h * 2);
+  private packed = 0;
+  /** The next so many rows; true: that was all of it. */
+  pack(rows: number): boolean {
+    const to = Math.min(this.white.length, this.packed + rows * this.w), of = (d: number): number => Math.round(255 * Math.min(1, Math.max(0, 0.5 + (0.5 * d) / LIVERY.ramp)));
+    for (let i = this.packed; i < to; i++) { this.bytes[i * 2] = of(this.white[i]); this.bytes[i * 2 + 1] = of(this.own[i]); }
+    this.packed = to;
+    return to === this.white.length;
   }
+  /** Something changed: all of it anew. */
+  unpack(): void { this.packed = 0; }
 }
 
-/** The picture of all four cars, made car by car (each some milliseconds), then `numbers`, then `texture`. */
+/** Where the field of a car is on the picture (its place in CAR_IDS), metres. */
+export const fieldOf = (car: number): P2 => [(car % LIVERY.across) * LIVERY.column, Math.floor(car / LIVERY.across) * LIVERY.height];
+
+/** The picture of all cars, made car by car (each some milliseconds), then `numbers`, then `texture` (again, when a car was added later: `unpack` the sheet first). */
 export class Livery {
   readonly sheet = new Sheet();
+  private made: THREE.DataTexture | null = null;
 
   /** `car`: its place in CAR_IDS. */
   add(car: number, maps: Maps, p: Places): void {
-    const s = this.sheet, L = LIVERY, cos = 1 / Math.hypot(1, LEAN), x = car * L.column, lineAt = (z0: number, z: number, y: number): number => (z0 - LEAN * (y - 0.5) - z) * cos; // behind a line that leans back: more than 0
+    const s = this.sheet, L = LIVERY, cos = 1 / Math.hypot(1, LEAN), [x, y0] = fieldOf(car), lineAt = (z0: number, z: number, y: number): number => (z0 - LEAN * (y - 0.5) - z) * cos; // behind a line that leans back: more than 0
     const front = p.front - 0.06, rear = p.rear + 0.05;
     /** The whole pattern as a function of the place alone, whatever the picture is seen from: so nothing breaks where bonnet or roof turns into the side. */
     const paint = (z: number, y: number, i: number): void => {
       const band = Math.min(y - BAND[0], BAND[1] - y), sash = Math.min(lineAt(rear - 0.05, z, y), -lineAt(rear - 0.2, z, y)), own = Math.max(band, sash);
       s.own[i] = own; s.white[i] = Math.min(lineAt(front, z, y), -lineAt(rear, z, y), -own - 0.02);
     };
-    for (const v of [L.left, L.right]) s.fill(x, v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i));
+    for (const v of [L.left, L.right]) s.fill(x, y0 + v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i));
     const roof = smoothed(maps.top, 0.8), nose = smoothed(maps.front, 2.1), tail = smoothed(maps.rear, -2.1);
-    s.fill(x, L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, roof(b - L.x0, z), i); });
-    s.fill(x, L.ends, L.wide, L.tall, (a, y, i) => paint(nose(a - L.x0, y), y, i));
-    s.fill(x + L.rear, L.ends, L.wide, L.tall, (a, y, i) => paint(tail(a - L.x0, y), y, i));
+    s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, roof(b - L.x0, z), i); });
+    s.fill(x, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(nose(a - L.x0, y), y, i));
+    s.fill(x + L.rear, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(tail(a - L.x0, y), y, i));
     // The words. From the side the nose is on the left of one side and on the right of the other.
-    const w = p.side; for (const [v, dir] of [[L.left, -1], [L.right, 1]] as const) s.word(WORD, x + w.u + L.z0, v + w.v, w.high, [dir, 0], [0, 1], s.white, true);
+    const w = p.side; for (const [v, dir] of [[L.left, -1], [L.right, 1]] as const) s.word(WORD, x + w.u + L.z0, y0 + v + w.v, w.high, [dir, 0], [0, 1], s.white, true);
     // (Seen from above, u runs across the car; on the picture it runs along it.)
     const white = (word: Word, wx: number, wy: number, right: P2, up: P2): void => { if (word.high > 0 && !word.sheet) { s.word(WORD, wx, wy, word.high, right, up, s.white); s.word(WORD, wx, wy, word.high, right, up, s.own, true, 0.03); } };
-    white(p.bonnet, x + p.bonnet.v + L.z0, L.top + p.bonnet.u + L.x0, [0, 1], [-1, 0]);
-    white(p.boot, x + L.rear + p.boot.u + L.x0, L.ends + p.boot.v, [-1, 0], [0, 1]);
+    white(p.bonnet, x + p.bonnet.v + L.z0, y0 + L.top + p.bonnet.u + L.x0, [0, 1], [-1, 0]);
+    white(p.boot, x + L.rear + p.boot.u + L.x0, y0 + L.ends + p.boot.v, [-1, 0], [0, 1]);
   }
 
   /** The word for sheets, and the numbers: white with a dark line round them, on the player's colour. */
@@ -204,7 +215,9 @@ export class Livery {
 
   /** The same as a picture for the graphics card. */
   texture(): THREE.DataTexture {
-    const t = new THREE.DataTexture(this.sheet.pixels(), this.sheet.w, this.sheet.h, THREE.RGFormat, THREE.UnsignedByteType);
+    while (!this.sheet.pack(this.sheet.h));
+    if (this.made) { this.made.needsUpdate = true; return this.made; }
+    const t = this.made = new THREE.DataTexture(this.sheet.bytes, this.sheet.w, this.sheet.h, THREE.RGFormat, THREE.UnsignedByteType);
     t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true;
     return t;
   }

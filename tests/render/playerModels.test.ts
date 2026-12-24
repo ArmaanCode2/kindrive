@@ -9,6 +9,9 @@ import { cabinParts, drawable, hasCar, loadCar, playerCar, playerWheel, readyLev
 import { RoadLights } from '../../src/render/roadLights';
 import { CAR_IDS, type CarId } from '../../src/vehicle/cars';
 import { ORIGIN, SHAPES } from '../../src/vehicle/shapes';
+import { allCars } from '../allCars';
+
+await allCars();
 
 // Levels 0 and 1 are files of their own: until they are here level 2 stands in for them, and is not mistaken for them later.
 let before: THREE.BufferGeometry, wheelBefore: THREE.BufferGeometry;

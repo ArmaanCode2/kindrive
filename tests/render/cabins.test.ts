@@ -5,6 +5,9 @@ import { BODY_ORIGIN_HEIGHT } from '../../src/game/simulation';
 import { HAZARD, hazardCorners } from '../../src/render/cabins';
 import { playerCar } from '../../src/render/carModel';
 import { CAR_IDS } from '../../src/vehicle/cars';
+import { allCars } from '../allCars';
+
+await allCars();
 
 describe('hazard lights', () => {
   it.each(CAR_IDS)('lie on the bodywork of the %s', (id) => {

@@ -31,6 +31,16 @@
         var show = function (text, share) { if (over || !at('boot')) return; if (text) at('boot-text').textContent = text; if (share) at('boot-line').firstElementChild.style.transform = 'scaleX(' + share + ')'; };
         /** main.ts tells what it is at: share 0..1 of the whole start. */
         window.__boot = function (text, share) { started = true; show(text, share); };
+        // The car one has chosen (settings.ts) loads with the game; the others come behind the menu (playerModels.ts).
+        var cars = '__CARS__', chosen = '';
+        try { chosen = JSON.parse(localStorage.getItem('kindrive.settings')).driving.car; } catch (_) { /* a new player, or no storage */ }
+        var car = typeof cars === 'object' ? (Object.prototype.hasOwnProperty.call(cars, chosen) ? cars[chosen] : cars['']) : null;
+        if (car) {
+          files[car[0]] = car[1];
+          var early = document.createElement('link');
+          early.rel = 'modulepreload'; early.crossOrigin = ''; early.href = car[0];
+          document.head.appendChild(early);
+        }
         for (var k in typeof files === 'object' ? files : {}) all += files[k];
         if (all > 0 && window.PerformanceObserver) new PerformanceObserver(function (list) {
           list.getEntries().forEach(function (e) {

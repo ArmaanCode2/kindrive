@@ -8,6 +8,9 @@ import { MAX_DROPS, Rain } from '../../src/render/rain';
 import { RoadEffects } from '../../src/render/roadEffects';
 import { MAX_MARKS, SkidMarks } from '../../src/render/skids';
 import { Road } from '../../src/world/road';
+import { allCars } from '../allCars';
+
+await allCars();
 
 const CAR = playerCar('fortuner');
 const fog = new THREE.Fog(0, 100, 400);

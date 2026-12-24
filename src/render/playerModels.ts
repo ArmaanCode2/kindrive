@@ -1,28 +1,32 @@
-// The four cars players can choose, made from the models in models/<id>*.ts. Places and sizes are already the game's (y = 0: the
-// road, +Z ahead, +X left). Levels of detail: 0 for High, 1 for Medium, 2 for Low and from some way off, 3 for far away. Levels 2
-// and 3 of every car are there from the start; 1 and 0 are files of their own that come when somebody has that car (loadCar), and
-// until then level 2 stands in. How a material looks and is lit: heroCars.ts and worldShading.ts.
+// The cars players can choose, made from the models in models/<id>*.ts. Places and sizes are already the game's (y = 0: the road,
+// +Z ahead, +X left). Levels of detail: 0 for High, 1 for Medium, 2 for Low and from some way off, 3 for far away. Levels 2 and 3
+// of a car are one file: that of the car one has chosen loads with the menu, the others come behind it (Game.otherCars). Levels 1
+// and 0 are files of their own, too, that come when somebody has that car, and until then level 2 stands in. Until a car is here at
+// all another one stands in for it (shownAs). How a material looks and is lit: heroCars.ts and worldShading.ts.
 import * as THREE from 'three';
-import { CAR_IDS, type CarId } from '../vehicle/cars';
+import { CAR_IDS, CARS, type CarId } from '../vehicle/cars';
 import { SHAPES, type WheelShape } from '../vehicle/shapes';
 import type { Stand } from './groundShadows';
 import { bright, geometry, join, lampsAt, MAT, part, screenUv, slab, type HeroLamps, type Look } from './heroCars';
-import { PACK as brz } from './models/brz';
-import { PACK as fortuner } from './models/fortuner';
 import { OWN_LOOKS, unpackMesh, type CarPack, type CarParts, type Raw } from './models/pack';
-import { PACK as porsche } from './models/porsche';
-import { PACK as swift } from './models/swift';
 import { blurredRim, tyre, well } from './tyres';
 
 export type Level = 0 | 1 | 2 | 3;
-const PACKS: Readonly<Record<CarId, CarPack>> = { swift, fortuner, brz, porsche };
-/** The files of levels 0 and 1. */
-const FILES: Readonly<Record<CarId, readonly [() => Promise<{ PARTS: CarParts }>, () => Promise<{ PARTS: CarParts }>]>> = {
-  swift: [() => import('./models/swiftFine'), () => import('./models/swiftMid')],
-  fortuner: [() => import('./models/fortunerFine'), () => import('./models/fortunerMid')],
-  brz: [() => import('./models/brzFine'), () => import('./models/brzMid')],
-  porsche: [() => import('./models/porscheFine'), () => import('./models/porscheMid')],
+/** What is here of levels 2 and 3, with what holds for every level: lamps, rims, steering wheel. */
+const packs: Partial<Record<CarId, CarPack>> = {};
+type Parts = () => Promise<{ PARTS: CarParts }>;
+/** The files of levels 0 and 1, and that of 2 and 3. */
+const FILES: Readonly<Record<CarId, readonly [Parts, Parts, () => Promise<{ PACK: CarPack }>]>> = {
+  swift: [() => import('./models/swiftFine'), () => import('./models/swiftMid'), () => import('./models/swift')],
+  fortuner: [() => import('./models/fortunerFine'), () => import('./models/fortunerMid'), () => import('./models/fortuner')],
+  brz: [() => import('./models/brzFine'), () => import('./models/brzMid'), () => import('./models/brz')],
+  porsche: [() => import('./models/porscheFine'), () => import('./models/porscheMid'), () => import('./models/porsche')],
 };
+function packOf(id: CarId): CarPack {
+  const p = packs[id];
+  if (!p) throw new Error(`the model of the ${id} is not here (loadCar)`);
+  return p;
+}
 
 const cache = new Map<string, unknown>();
 function once<T>(key: string, make: () => T): T {
@@ -36,35 +40,60 @@ const loaded = new Map<string, CarParts>(), coming = new Map<string, Promise<voi
 const place = (id: CarId, level: Level): number => CAR_IDS.indexOf(id) * 4 + level;
 const here: boolean[] = [], ready: boolean[] = [];
 /** Has the file of this level of this car come? */
-export const hasCar = (id: CarId, level: Level): boolean => level >= 2 || here[place(id, level)] === true;
+export const hasCar = (id: CarId, level: Level): boolean => (level >= 2 ? packs[id] !== undefined : here[place(id, level)] === true);
+/** Which cars may be drawn, one bit each (their place in CAR_IDS): all that belongs to them is made. */
+let shown = 0;
+export const isShown = (id: CarId): boolean => (shown >> CAR_IDS.indexOf(id) & 1) === 1;
+/** From now on this car is drawn as itself. Its simple file has to be here. */
+export function showCar(id: CarId): void {
+  packOf(id);
+  shown |= 1 << CAR_IDS.indexOf(id);
+}
+/** The car to draw where `id` is meant: itself, or while it is on its way another one of its kind, or else any that is here. */
+export function shownAs(id: CarId): CarId {
+  if (isShown(id)) return id;
+  let any: CarId | null = null;
+  for (let i = 0; i < CAR_IDS.length; i++) {
+    const other = CAR_IDS[i];
+    if (!isShown(other)) continue;
+    if (CARS[other].category === CARS[id].category) return other;
+    any ??= other;
+  }
+  return any ?? id;
+}
+/** The car whose model is given out for `id`: every way in here goes through it, so nothing is ever kept under the wrong name. */
+export const known = (id: CarId): CarId => (packs[id] ? id : shownAs(id));
 /** The level to draw a car at when `wanted` is asked for: only one whose meshes are all made (`steps`), or the picture would stand still while they are. */
 export const readyLevel = (id: CarId, wanted: number): Level => (wanted >= 2 || ready[place(id, Math.max(0, wanted) as Level)] === true ? Math.min(3, Math.max(0, wanted)) as Level : 2);
-/** Fetch a level (0 or 1). Asked twice, it is fetched once; if it fails, it may be asked for again. */
-export function loadCar(id: CarId, level: Level): Promise<void> {
+/** Fetch a level (0, 1, or 2 with 3). Asked twice, it is fetched once; if it fails, it may be asked for again. */
+export function loadCar(id: CarId, level: 0 | 1 | 2): Promise<void> {
   const key = `${id} ${level}`;
   if (hasCar(id, level)) return Promise.resolve();
   let p = coming.get(key);
-  if (!p) coming.set(key, (p = FILES[id][level as 0 | 1]().then((m) => { loaded.set(key, m.PARTS); here[place(id, level)] = true; }).finally(() => coming.delete(key))));
+  if (!p) {
+    p = (level === 2 ? FILES[id][2]().then((m) => { packs[id] = m.PACK; }) : FILES[id][level]().then((m) => { loaded.set(key, m.PARTS); here[place(id, level)] = true; })).finally(() => coming.delete(key));
+    coming.set(key, p);
+  }
   return p;
 }
 /** The level that can be drawn when `wanted` is asked for. */
-export const drawable = (id: CarId, wanted: number): Level => { const l = Math.min(3, Math.max(0, wanted)) as Level; return hasCar(id, l) ? l : 2; };
+export const drawable = (id: CarId, wanted: number): Level => { const l = Math.min(3, Math.max(0, wanted)) as Level; return l >= 2 || hasCar(id, l) ? l : 2; };
 
 /** One part of a car at a level that is here; null: the car has no such part. */
 function raw(id: CarId, what: keyof CarParts, level: Level): Raw | null {
   return once(`raw ${id} ${what} ${level}`, () => {
-    const pack = PACKS[id], q = (level === 3 ? pack.far : level === 2 ? pack.low : loaded.get(`${id} ${level}`)!)[what];
+    const pack = packOf(id), q = (level === 3 ? pack.far : level === 2 ? pack.low : loaded.get(`${id} ${level}`)!)[what];
     return { r: q ? unpackMesh(q) : null };
   }).r;
 }
-const LOOKS_OF = (id: CarId): readonly Look[] => PACKS[id].looks as readonly Look[];
+const LOOKS_OF = (id: CarId): readonly Look[] => packOf(id).looks as readonly Look[];
 /** What a car's own materials (from OWN_LOOKS on) and the common ones look like. */
 const drawn = (id: CarId, r: Raw): THREE.BufferGeometry => geometry(r, LOOKS_OF(id));
 
 // ------------------------------------------------------------------ wheels
 
 /** How bright a material is, 0..1. */
-const shine = (id: CarId) => (mat: number): number => (mat < OWN_LOOKS ? bright(mat) : ((c) => Math.min(1, Math.max(c.r, c.g, c.b) * 1.9))(new THREE.Color(PACKS[id].looks[mat - OWN_LOOKS].color)));
+const shine = (id: CarId) => (mat: number): number => (mat < OWN_LOOKS ? bright(mat) : ((c) => Math.min(1, Math.max(c.r, c.g, c.b) * 1.9))(new THREE.Color(packOf(id).looks[mat - OWN_LOOKS].color)));
 
 /** Calipers in another colour than red. */
 const CALIPERS: Partial<Record<CarId, number>> = { brz: 0x26282c };
@@ -73,10 +102,10 @@ const CALIPERS: Partial<Record<CarId, number>> = { brz: 0x26282c };
  * One front wheel around its middle, its outside toward +X, with its tyre and the dark round it. `fast`: as seen at speed. What
  * does not turn with it (the caliper) has `axle` z -1. The rear ones are the same in their own size (rearWheel).
  */
-export function playerWheel(id: CarId, wanted = 2, fast = false): THREE.BufferGeometry {
-  const level = drawable(id, wanted);
+export function playerWheel(car: CarId, wanted = 2, fast = false): THREE.BufferGeometry {
+  const id = known(car), level = drawable(id, wanted);
   return once(`wheel ${id} ${level} ${fast}`, () => {
-    const w: WheelShape = SHAPES[id].front, size = { radius: w.radius, width: w.width, rim: PACKS[id].rim }, blur = fast && level < 3;
+    const w: WheelShape = SHAPES[id].front, size = { radius: w.radius, width: w.width, rim: packOf(id).rim }, blur = fast && level < 3;
     // (Level 2 is seen from near by on Low: it blurs too.)
     const r = raw(id, 'wheel', level) ?? raw(id, 'wheel', 2)!, rim = blur ? fastRim(id, Math.max(1, level)) : drawn(id, r), round = [64, 40, 28, 10][level];
     rim.applyMatrix4(new THREE.Matrix4().makeScale(w.width / 0.6, w.radius, w.radius));
@@ -89,7 +118,7 @@ export function playerWheel(id: CarId, wanted = 2, fast = false): THREE.BufferGe
 }
 /** The rim as the eye sees it when it turns quickly: rings of more or less metal. */
 function fastRim(id: CarId, wanted: number): THREE.BufferGeometry {
-  const level = drawable(id, wanted), { raw: q, share } = blurredRim(raw(id, 'wheel', level)!, PACKS[id].rim, Math.min(1, level), shine(id)), g = drawn(id, q), c = g.getAttribute('color'), f = g.getAttribute('finish'), ring = c.count / (share.length - 1);
+  const level = drawable(id, wanted), { raw: q, share } = blurredRim(raw(id, 'wheel', level)!, packOf(id).rim, Math.min(1, level), shine(id)), g = drawn(id, q), c = g.getAttribute('color'), f = g.getAttribute('finish'), ring = c.count / (share.length - 1);
   for (let i = 0; i < c.count; i++) { const k = Math.floor(i / ring), s = 0.06 + 0.9 * share[k + (i % 2)]; c.setXYZ(i, c.getX(i) * s, c.getY(i) * s, c.getZ(i) * s); f.setY(i, 0.5); }
   return g;
 }
@@ -119,7 +148,7 @@ function arches(id: CarId): THREE.BufferGeometry[] {
 // ------------------------------------------------------------------ the car
 
 /** The middle of the steering wheel's rim (heights above the road), how far it leans back, its radius. */
-export const steeringOf = (id: CarId): { at: readonly number[]; tilt: number; radius: number } => PACKS[id].steering;
+export const steeringOf = (id: CarId): { at: readonly number[]; tilt: number; radius: number } => packOf(known(id)).steering;
 /** From the steering wheel's own space (radius 1, facing -Z) to the car's, `low` metres lower than above the road. */
 export const steeringPlace = (id: CarId, low = 0): THREE.Matrix4 => { const { at, tilt, radius } = steeringOf(id); return new THREE.Matrix4().makeRotationX(tilt).scale(new THREE.Vector3(radius, radius, radius)).setPosition(at[0], at[1] - low, at[2]); };
 
@@ -183,7 +212,7 @@ export class PlayerModel {
 
   /** Where its lights are; the same at every level. */
   get lamps(): HeroLamps {
-    return this.lamps_ ??= once(`lamps ${this.id}`, () => { const r = raw(this.id, 'body', 2)!; return lampsAt(PACKS[this.id].lamps, r.p, r.t); });
+    return this.lamps_ ??= once(`lamps ${this.id}`, () => { const r = raw(this.id, 'body', 2)!; return lampsAt(packOf(this.id).lamps, r.p, r.t); });
   }
   get thirdLight(): { y: number; z: number } { return this.third_ ??= THIRD[this.id] ?? { y: this.lamps.tailY, z: this.lamps.thirdZ ?? this.lamps.tailZ }; }
   /** How it stands on the road, for its shadow. */
@@ -194,26 +223,26 @@ export class PlayerModel {
 const sphered = (g: THREE.BufferGeometry): THREE.BufferGeometry => { g.computeBoundingSphere(); return g; };
 
 const models: PlayerModel[] = [];
-/** A player's car at a level of detail (or at 2 while that one is not here). */
-export function playerCar(id: CarId, wanted = 2): PlayerModel {
-  const level = drawable(id, wanted);
+/** A player's car at a level of detail (or at 2 while that one is not here; or the car that stands in for it). */
+export function playerCar(car: CarId, wanted = 2): PlayerModel {
+  const id = known(car), level = drawable(id, wanted);
   return models[place(id, level)] ??= new PlayerModel(id, level);
 }
 
 /** Everything that has to be made before a car can be drawn at a level that is here, in pieces of a few milliseconds each. After the last one `readyLevel` knows it. */
-export function steps(id: CarId, level: Level): (() => void)[] {
-  const m = playerCar(id, level);
+export function steps(car: CarId, level: Level): (() => void)[] {
+  const m = playerCar(car, level), id = m.id;
   return [() => raw(id, 'body', m.level), () => void m.body, () => void m.hood, () => { void m.windows; void m.screen; }, () => void playerWheel(id, m.level), () => void playerWheel(id, m.level, true), () => void m.whole, () => { ready[place(id, m.level)] = true; }];
 }
 
 /** The same for the inside; the last piece is the cabin as the cockpit draws it (cabinKit.ts, cabinOf). */
-export const insideSteps = (id: CarId, level: Level): (() => void)[] => [() => raw(id, 'cabin', drawable(id, level)), () => void cabinParts(id, level)];
+export const insideSteps = (id: CarId, level: Level): (() => void)[] => [() => raw(known(id), 'cabin', drawable(known(id), level)), () => void cabinParts(id, level)];
 
 // ------------------------------------------------------------------ the inside, for whoever sits in it (cabinKit.ts)
 
 /** The parts of the inside at a level (2 while it is not here): what stands still, roof and pillars, the steering wheel (radius 1, facing -Z). Heights above the road. */
-export function cabinParts(id: CarId, wanted: number): { level: Level; cabin: THREE.BufferGeometry; shell: THREE.BufferGeometry | null; rim: THREE.BufferGeometry | null } {
-  const level = Math.min(2, drawable(id, wanted)) as Level;
+export function cabinParts(car: CarId, wanted: number): { level: Level; cabin: THREE.BufferGeometry; shell: THREE.BufferGeometry | null; rim: THREE.BufferGeometry | null } {
+  const id = known(car), level = Math.min(2, drawable(id, wanted)) as Level;
   return once(`inside ${id} ${level}`, () => {
     const of = (what: 'cabin' | 'shell' | 'steering'): THREE.BufferGeometry | null => { const r = raw(id, what, level); return r && drawn(id, r); };
     return { level, cabin: of('cabin') ?? slab(1.4, 0.03, 2.5, 0, 0.3, -0.2, MAT.leather, 0.3), shell: of('shell'), rim: of('steering') };

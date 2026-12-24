@@ -8,6 +8,9 @@ import { loadCar, playerCar, steps } from '../../src/render/playerModels';
 import { applyLight, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { newConditions } from '../../src/world/conditions';
+import { allCars } from '../allCars';
+
+await allCars();
 
 const wheels = [0, 1, 2, 3].map((i) => ({ x: i % 2 === 0 ? 0.78 : -0.78, y: -0.2 - i * 0.01, z: i < 2 ? 1.36 : -1.36, spin: 0.3 * i, steer: i < 2 ? 0.2 : 0, slide: 0 }));
 const none = new THREE.Vector3();

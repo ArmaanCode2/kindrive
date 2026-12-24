@@ -4,6 +4,9 @@ import { LOOKS, playerCar, trafficCar } from '../../src/render/carModel';
 import { GroundShadows } from '../../src/render/groundShadows';
 import { CAR_IDS } from '../../src/vehicle/cars';
 import { Road } from '../../src/world/road';
+import { allCars } from '../allCars';
+
+await allCars();
 
 const road = new Road(5), ORIGIN = 3000, scene = () => new THREE.Scene(), UP = new THREE.Vector3(0, 1, 0), ACROSS = new THREE.Vector3(1, 0, 0);
 /** A car standing on the road at z, turned with it. */

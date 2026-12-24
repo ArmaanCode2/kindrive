@@ -1,7 +1,7 @@
 // Police cars as they are seen and heard (the rules are not here): what is mounted on them, their lamps, the light those throw
 // about, and where their sirens are. The game says once a picture who is one and what burns (`begin`, then `car` or `wreck` for each,
 // then `end`). What it needs is made when the first police car comes, or before (`prepare`); without any it costs one question.
-// Draws: at most one for each of the three cars, however many there are. A frame allocates nothing.
+// Draws: at most one for each kind of car, however many there are. A frame allocates nothing.
 import * as THREE from 'three';
 import { CAR_IDS, type CarId } from '../vehicle/cars';
 import type { SoundSystem } from '../sound/soundSystem';
@@ -10,6 +10,7 @@ import { INSIDE } from './interior';
 import { MirrorLamps } from './policeMirror';
 import { slotColor } from './playerColors';
 import type { PlayerCarView } from './playerCarView';
+import { isShown } from './playerModels';
 import { lampLevel } from './policeFlash';
 import { BEACONS, lamps, policed } from './policeGlsl';
 import { buildKit, LAMP_GROUPS, type PoliceKit } from './policeKit';
@@ -29,9 +30,12 @@ const HEARD = 450;
 const FLASH_S = 0.7;
 
 export class PoliceCars {
-  private kits: PoliceKit[] = [];
+  /** By their place in CAR_IDS; none for a car that is not here yet. */
+  private readonly kits: (PoliceKit | null)[] = CAR_IDS.map(() => null);
   /** One for each car, solid, then one for each faded. */
-  private meshes: THREE.InstancedMesh[] = [];
+  private readonly meshes: (THREE.InstancedMesh | null)[] = [...CAR_IDS, ...CAR_IDS].map(() => null);
+  /** How high the light bars are, about. */
+  private barHeight = 1.5;
   private readonly counts = new Int32Array(CAR_IDS.length * 2);
   private mask = 0; private lights = 0; private calm = false; private seconds = 0; private dt = 0; private range = 0; private night = 0;
   private shadows = false;
@@ -57,38 +61,54 @@ export class PoliceCars {
 
   constructor(private readonly scene: THREE.Scene, private readonly paint: THREE.Material, private readonly faded: THREE.Material, private readonly layers: number) {}
 
-  /** Paint, lettering and mountings of all three cars, once: 0.2 s of work at one go. Without this the first police car waits for it, and it is done bit by bit over some pictures. */
+  /** Paint, lettering and mountings of all cars that are here, once: 0.2 s of work at one go. Without this the first police car waits for it, and it is done bit by bit over some pictures. */
   prepare(renderer?: THREE.WebGLRenderer): void { while (!this.ready) this.step(renderer); }
-  get ready(): boolean { return this.meshes.length > 0; }
+  /** There is all that police cars need, for every car that is shown. */
+  ready = false;
   private work: Generator<void, void> | null = null;
-  private step(renderer?: THREE.WebGLRenderer): void { (this.work ??= this.make(renderer)).next(); }
+  private step(renderer?: THREE.WebGLRenderer): void { if ((this.work ??= this.make(CAR_IDS.filter(isShown), renderer)).next().done) this.work = null; }
+  /**
+   * The same for a car whose model has just come, before it is shown for the first time: a piece at every call. True: nothing is
+   * left to be done, or there are no police cars yet (then it is made with all the others).
+   */
+  add(id: CarId, renderer?: THREE.WebGLRenderer): boolean {
+    if (this.work) { this.step(renderer); return false; }
+    if (!this.ready || this.kits[CAR_IDS.indexOf(id)]) return true;
+    this.work = this.make([id], renderer);
+    return false;
+  }
+  /** Kept until every car is on it. */
+  private livery: Livery | null = null;
 
-  private *make(renderer?: THREE.WebGLRenderer): Generator<void, void> {
-    const livery = new Livery(), kits: PoliceKit[] = [];
-    for (const [i, id] of CAR_IDS.entries()) {
+  private *make(ids: readonly CarId[], renderer?: THREE.WebGLRenderer): Generator<void, void> {
+    const livery = (this.livery ??= new Livery()), kits: PoliceKit[] = [];
+    for (const id of ids) {
       const maps: Partial<Maps> = {};
       for (const side of SIDES) { maps[side] = mapOf(id, side); yield; }
       const places = placesOf(maps as Maps); yield;
       kits.push(buildKit(maps as Maps, places)); yield;
-      livery.add(i, maps as Maps, places); yield;
+      livery.add(CAR_IDS.indexOf(id), maps as Maps, places); yield;
     }
-    livery.numbers(); yield;
+    if (!this.ready) { livery.numbers(); yield; }
+    livery.sheet.unpack(); while (!livery.sheet.pack(210)) yield;
     WORLD.kdLivery.value = livery.texture(); yield;
     renderer?.initTexture(WORLD.kdLivery.value);
-    const c = this.cabinOf; if (renderer && c?.painted()) { yield; this.glass.ready(renderer, c.scene, c.camera, c.mirrors[0].parent!); }
-    this.kits = kits;
-    for (const material of [this.paint, this.faded]) for (const kit of this.kits) {
+    const c = this.cabinOf; if (!this.ready && renderer && c?.painted()) { yield; this.glass.ready(renderer, c.scene, c.camera, c.mirrors[0].parent!); }
+    for (const [k, material] of [this.paint, this.faded].entries()) for (const [n, kit] of kits.entries()) {
+      const at = CAR_IDS.indexOf(ids[n]); this.kits[at] = kit; this.barHeight = kit.bar.y;
       const im = new THREE.InstancedMesh(kit.mesh, material, SLOTS);
       im.count = 0; im.visible = false; im.frustumCulled = false; im.castShadow = this.shadows; im.setColorAt(0, this.c.set(0xffffff));
       im.layers.mask |= this.layers;
       im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.instanceColor!.setUsage(THREE.DynamicDrawUsage);
-      this.scene.add(im); this.meshes.push(im);
+      this.scene.add(im); this.meshes[at + k * CAR_IDS.length] = im;
     }
+    this.ready = true;
+    if (this.kits.every((kit) => kit !== null)) this.livery = null;
   }
 
   setShadows(on: boolean): void {
     this.shadows = on;
-    for (const m of this.meshes) m.castShadow = on;
+    for (const m of this.meshes) if (m) m.castShadow = on;
   }
 
   /**
@@ -135,6 +155,7 @@ export class PoliceCars {
 
   private put(slot: number, id: CarId, pos: THREE.Vector3, rot: THREE.Quaternion, color: number, dent: number, faded: boolean, inside: boolean, broken: boolean, glows: Glows, camera: THREE.Camera): void {
     const kind = CAR_IDS.indexOf(id), kit = this.kits[kind], lit = (this.lights >> slot & 1) === 1, l = this.level, burst = this.flash[slot];
+    if (!kit) return; // (never: a car is shown when it has one)
     let red = 0, blue = 0;
     for (let g = 0; g < LAMP_GROUPS; g++) {
       let k = lit ? Math.max(lampLevel(g + 1, this.seconds, slot, this.calm), burst) : 0;
@@ -144,7 +165,7 @@ export class PoliceCars {
     }
     const far = pos.distanceTo(camera.position);
     if (!inside) {
-      const at = kind + (faded ? CAR_IDS.length : 0), im = this.meshes[at], n = this.counts[at]++;
+      const at = kind + (faded ? CAR_IDS.length : 0), im = this.meshes[at]!, n = this.counts[at]++;
       im.setMatrixAt(n, this.m.compose(this.p.set(0, -LOW, 0).applyQuaternion(rot).add(pos), rot, this.one));
       const c = this.c.set(color), a = im.instanceColor!.array as Float32Array;
       a[n * 3] = policed(dented(c.r, dent), kind, slot); a[n * 3 + 1] = lamps(c.g, l[0], l[1], l[2]); a[n * 3 + 2] = lamps(c.b, l[3], l[4], l[5]);
@@ -197,6 +218,7 @@ export class PoliceCars {
   end(inside: number, glows: Glows, pos: THREE.Vector3, rot: THREE.Quaternion, mirrors: readonly THREE.Mesh[] | null): void {
     for (let i = 0; i < this.meshes.length; i++) {
       const im = this.meshes[i], n = this.counts[i];
+      if (!im) continue;
       im.count = n; im.visible = n > 0;
       if (n > 0) im.instanceMatrix.needsUpdate = im.instanceColor!.needsUpdate = true;
     }
@@ -213,7 +235,7 @@ export class PoliceCars {
       const o = slot * 6, k = 0.05 * this.night * (1 - this.far[slot] / 170); let done = !(k > 0);
       for (let i = 0; i < this.nNear; i++) if (this.nearSlot[i] === slot) done = true;
       if (done) continue;
-      this.p.set(b[o], b[o + 1] - this.kits[0].bar.y - 0.1, b[o + 2]);
+      this.p.set(b[o], b[o + 1] - this.barHeight - 0.1, b[o + 2]);
       glows.addPool(this.p, this.straight, 13, 13, b[o + 3] * k, b[o + 4] * k, b[o + 5] * k); glows.addPool(this.p, this.straight, 13, -13, b[o + 3] * k, b[o + 4] * k, b[o + 5] * k);
     }
     this.glass.show(inside >= 0 ? mirrors : null, b, this.far, inside, pos, rot);

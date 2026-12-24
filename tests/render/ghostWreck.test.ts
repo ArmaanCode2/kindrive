@@ -15,6 +15,9 @@ import { BARRIER_WALLS } from '../../src/world/chunkGeometry';
 import { Road, ROAD } from '../../src/world/road';
 import { LOOKS } from '../../src/render/carModel';
 import { CAR_IDS } from '../../src/vehicle/cars';
+import { allCars } from '../allCars';
+
+await allCars();
 
 const state = (o: Partial<BodyState>): BodyState => ({ ...newBodyState(), ...o });
 const flat = () => 0;
