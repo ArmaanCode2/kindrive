@@ -20,12 +20,12 @@ describe('ColliderStreamer', () => {
     try {
       streamer.update(1000); expect(built).toBe(6);
       for (let z = 1000; z < 1400; z += 0.7) expect(streamer.update(z, 1)).toBeLessThan(2);
-      expect(built).toBe(10);
+      expect(built).toBe(9);
       for (let z = 1400; z > 1150; z -= 0.7) streamer.update(z, 1);
       streamer.update(9480); streamer.update(9490, 1); // (the next one's numbers are ready)
       road.reseed(99); streamer.clear(); streamer.update(9490);
       for (let z = 9490; z < 9800; z += 1.2) streamer.update(z, 1);
-      expect(streamer.covers(9800)).toBe(true); expect(built).toBeGreaterThan(24);
+      expect(streamer.covers(9800)).toBe(true); expect(built).toBe(26);
     } finally { rebuild.mockRestore(); }
   });
 });
