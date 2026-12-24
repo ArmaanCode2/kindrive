@@ -66,6 +66,13 @@ describe('the same traffic for everybody', () => {
       if (level === 'light') { p.reload('Ben'); await p.go(3000, undefined, 3); expect(p.pages[1].session.driving).toBe(true); same(level); }
       if (level === 'busy') { p.pages.push(new Page(p.world, 'Eve')); await p.go(3000, undefined, 3); expect(p.pages[4].session.viewMode).toBe('spectate'); same(level); }
     }
+    // The run is over: everybody still sees the end of it, also when the leader has already picked another level for the next one.
+    for (const x of p.pages) if (x.session.driving) x.session.leaveCar();
+    await p.go(400, undefined, 3);
+    ann.session.chooseTraffic('calm');
+    await p.go(400, undefined, 3);
+    expect(p.pages.map((x) => [x.session.inEpilogue, x.session.traffic])).toEqual(p.pages.map(() => [true, 'calm']));
+    same('packed');
   }, 120_000);
 
   it.each([['race', 5], ['last', 0], ['chase', 5]] as const)('in the mode %s too, and in Co-pilot it is as light as always', async (mode, km) => {

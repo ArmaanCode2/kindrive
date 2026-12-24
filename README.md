@@ -224,7 +224,7 @@ You can also change the level with F4 while driving, and the choice is remembere
 |---|---|
 | `?solo` | Skip the menu and drive alone |
 | `?tier=low`, `?tier=mid`, `?tier=high` | Force a quality tier |
-| `?traffic=dense` | The heaviest traffic the game produces |
+| `?traffic=dense` | The densest stretch of normal traffic from the start on, whatever level is picked |
 | `?sky=storm-night` | Weather and time of day, solo only: `clear`, `cloudy`, `rain`, `storm`, `fog` with `morning`, `day`, `evening`, `night` |
 | `?seed=7` | The same traffic and random weather on every visit, solo only |
 | `?internal=720` | Force the internal resolution in rows |

@@ -3,7 +3,7 @@
 // two-step button, never a blocking browser dialog: the run keeps going). Everybody can vote for a new run here as with R, and the
 // leader picks what it will be. Opening it does not pause the run. A small opaque panel, rendered from LobbyView only (and the
 // leader's own pick on its way to the room); player text via textContent.
-import { modeOf, type RaceChoice } from '../game/race';
+import { modeOf, sameRace, type RaceChoice } from '../game/race';
 import { DRIVER_GRACE_MS } from '../net/protocol';
 import { blurInside, button, el, ignoreHeldKeys, letRThrough, signHead } from './dom';
 import { isRunScreen, type LobbyView } from './lobbyState';
@@ -128,6 +128,8 @@ export class RolePanel {
       else if (!e.repeat) this.actions.vote();
     }, true);
     part.addEventListener('change', () => { if (!stepping) this.backBtn.focus(); });
+    // ("Skip this mode": Space, the handbrake, must not skip the next one as well.)
+    part.addEventListener('click', (e) => { if (e.target instanceof HTMLButtonElement) this.backBtn.focus(); });
   }
 
   get isOpen(): boolean {
@@ -230,8 +232,9 @@ export class RolePanel {
     this.nextEl.hidden = !v.me?.leader || !race || this.confirming !== null;
     if (race && v.me?.leader) {
       this.next.show(race, true, here, here, true);
-      // (The picker says "Party night"; which round of it comes is not in there.)
-      this.nextLine.textContent = `${race.party ? `Next is ${MODE_NAMES[modeOf(race)]}. ` : ''}Everybody presses R to start it.`;
+      // (The picker says only "Party night". R plays the same round again, unless the leader has picked or skipped to another one.)
+      const mode = MODE_NAMES[modeOf(race)], again = v.room?.run && sameRace(race, v.room.run.race);
+      this.nextLine.textContent = !race.party ? 'Everybody presses R to start it.' : again ? `Everybody presses R to play ${mode} again.` : `Next is ${mode}. Everybody presses R to start it.`;
     }
     this.confirmRow.hidden = this.confirming === null;
     this.roomBtn.hidden = room;
