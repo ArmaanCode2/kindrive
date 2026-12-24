@@ -43,7 +43,7 @@ export class RollOut {
     out.stick = false;
     out.handbrake = false;
     out.throttle = faster > 0 ? Math.min(0.85, 0.15 + faster * 0.2) : 0;
-    out.brake = faster < -1.5 ? Math.min(0.5, 0.05 - faster * 0.035) : 0;
+    out.brake = faster < -1.5 ? Math.min(0.8, 0.05 - faster * 0.05) : 0;
     out.shift = 0;
   }
 
