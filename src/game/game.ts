@@ -60,7 +60,8 @@ import { sunShown } from '../render/shafts';
 import { Glows } from '../render/glows';
 import { cabinSteps } from '../render/cabinKit';
 import { INSIDES } from '../render/cars';
-import { loadPerson, personShapes, type PersonLevel } from '../render/people';
+import { bringCar, bringPerson } from '../render/maker';
+import { personShapes, type PersonLevel } from '../render/people';
 import { hasCar as isHere, isShown, loadCar, readyLevel, showCar, shownAs, steps } from '../render/playerModels';
 import { Rain } from '../render/rain';
 import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
@@ -1838,8 +1839,9 @@ export class Game {
   }
 
   /**
-   * The finer levels of a car are files of their own, fetched when somebody in the room has that car, and made ready in pieces of
-   * a few milliseconds, one a picture, so that nobody notices. Until then (and offline) it is drawn as on Low.
+   * The finer levels of a car are files of their own, fetched when somebody in the room has that car, and made beside the page
+   * (maker.ts; or here in pieces of a few milliseconds, one a picture), so that nobody notices. Until then (and offline) it is
+   * drawn as on Low.
    */
   private finerDetail(session: MultiplayerSession | null): void {
     const next = this.toMake.shift();
@@ -1856,7 +1858,7 @@ export class Game {
     const id = CAR_IDS[31 - Math.clz32(want)], level = this.heroLevel;
     this.finerCars |= 1 << CAR_IDS.indexOf(id);
     const make = (): void => { if (this.heroLevel === level) this.toMake.push(...steps(id, level), ...cabinSteps(id, level), () => this.ghosts.prepare(id, level), () => this.showDetail()); };
-    if (isHere(id, level)) make(); else void loadCar(id, level).then(make, () => { setTimeout(() => { this.finerCars &= ~(1 << CAR_IDS.indexOf(id)); }, ASK_AGAIN_MS); });
+    if (isHere(id, level)) make(); else void bringCar(id, level).then(make, () => { setTimeout(() => { this.finerCars &= ~(1 << CAR_IDS.indexOf(id)); }, ASK_AGAIN_MS); });
   }
 
   /** On High friends further ahead are drawn with the model of Medium (playerCarView.ts): it comes once everything finer is here. */
@@ -1866,7 +1868,7 @@ export class Game {
       if (!v || bit === 0 || (this.middleCars & bit) !== 0) continue;
       const id = v.carId;
       this.middleCars |= bit;
-      void loadCar(id, 1).then(() => { if (this.heroLevel === 0) this.toMake.push(...steps(id, 1)); }, () => { setTimeout(() => { this.middleCars &= ~bit; }, ASK_AGAIN_MS); });
+      void bringCar(id, 1).then(() => { if (this.heroLevel === 0) this.toMake.push(...steps(id, 1)); }, () => { setTimeout(() => { this.middleCars &= ~bit; }, ASK_AGAIN_MS); });
       return;
     }
   }
@@ -1885,7 +1887,7 @@ export class Game {
     if (want === 0) return;
     const look = LOOK_IDS[31 - Math.clz32(want)] as CharacterId, level = this.heroLevel;
     this.peopleHere |= 1 << LOOK_IDS.indexOf(look);
-    void loadPerson(look).then(() => {
+    void bringPerson(look).then(() => {
       if (this.heroLevel !== level) return;
       for (let l = level; l <= 2; l++) { const at = l as PersonLevel; this.toMake.push(() => { personShapes(look, at); }, () => this.cabins.avatars.prepare(look, at)); }
       // (The simplest one too: it stands in when the quality changes, until the new one is made.)

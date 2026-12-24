@@ -280,7 +280,7 @@ export class GhostWreckView {
     vertexColors: true, opacity: GHOST_OPACITY,
   })) {
     const geos = LOOKS.map((look, i) => lowered(trafficCar(look).near, trafficRestHeight(SLOT_OF_LOOK[i])));
-    for (const id of CAR_IDS) geos.push(lowered(playerCar(id).whole, PLAYER_REST_HEIGHT));
+    for (const id of CAR_IDS) geos.push(this.copyOf(playerCar(id).whole)); // (all but one are not here yet: the same car stands in for them)
     for (const geo of geos) {
       const im = new THREE.InstancedMesh(geo, material, capacityPerKind);
       im.count = 0;

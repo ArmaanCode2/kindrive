@@ -125,6 +125,7 @@ export default defineConfig({
       this.emitFile({ type: 'asset', fileName: 'build-id.txt', source: BUILD });
     },
   }],
+  worker: { format: 'es' }, // (one that fetches files of its own: render/makerWorker.ts)
   server: {
     // In development the game (Vite, 5173) talks to the room server through the same origin.
     proxy: {

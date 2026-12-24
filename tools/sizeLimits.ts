@@ -9,6 +9,7 @@ export const LIMITS_KB: readonly (readonly [file: RegExp, kB: number])[] = [
   [/main-.*\.js$/, 300], [/three-.*\.js$/, 160], [/cars-.*\.js$/, 560], [SIMPLE, 175],
   [new RegExp(`(${anyCar})Fine-.*\\.js$`), 1000], [new RegExp(`(${anyCar})Mid-.*\\.js$`), 420], // one of them, when somebody has that car on High or Medium
   [/(jett|neon|iso|sage|gekko)-.*\.js$/, 320], [/hand-.*\.js$/, 30], // a character, when somebody in the room is one, and the hand they share
+  [/makerWorker-.*\.js$/, 80], // it makes those two beside the page (Medium and High)
   [/rapier-.*\.js$/, 45], [/\.wasm$/, 1250], [/\.css$/, 8], [/\.woff2$/, 20],
   [/(jolt|bench|sounds)[^/]*\.(js|css)$/, 1000], // pages of their own, no player loads them
 ];

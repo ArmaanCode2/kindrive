@@ -41,6 +41,14 @@ export function loadPerson(look: LookId): Promise<void> {
   return p;
 }
 
+/** A character that was made elsewhere (maker.ts), with its shapes at every level: its file does not have to come here. */
+export async function takePerson(look: CharacterId, pack: Pick<PersonPack, 'colors' | 'sleeve' | 'hand'>, shapes: PersonShapes[]): Promise<void> {
+  hand ??= (await import('./hand')).HAND;
+  if (here.has(look)) return;
+  made.set(look, shapes);
+  here.set(look, { ...pack, levels: [] as unknown as PersonPack['levels'] }); // (nobody unpacks them: all shapes are there)
+}
+
 const LIGHT = new THREE.Vector3(0.25, 0.9, 0.35).normalize();
 
 /** A character that is here, at a level; made once. */
