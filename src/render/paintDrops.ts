@@ -17,7 +17,7 @@ const GATHER = 1.6, DRY = 10;
 /** Speeds of the car, m/s, from which the wind begins to push the water back, and where it has it all. */
 const WIND = [5, 24] as const;
 /** The picture of the beads: pixels, and metres it covers; the second time it is laid on for the big ones, which are still there to see from behind the car. */
-export const BEADS = { size: 512, tile: 0.55, wide: 1.34 } as const;
+export const BEADS = { size: 512, tile: 0.52, wide: 1.13 } as const;
 
 /** kdBeads: water on the cars 0..1, how much of it runs, how far the wind blows it back, and how fine it is drawn (1: High). kdDrops: the picture. */
 export const DROPS = { kdBeads: { value: new THREE.Vector4() }, kdDrops: { value: null as THREE.Texture | null } };
@@ -133,9 +133,9 @@ export const DROPS_BEND = /* glsl */`
 		if ( kdBeads.x > 0.0 ) {
 			vec3 kdAtX = dFdx( KD_ON_CAR ), kdAtY = dFdy( KD_ON_CAR ), kdSeeX = dFdx( - vViewPosition ), kdSeeY = dFdy( - vViewPosition );
 			vec2 kdNearer = vec2( dFdx( vKdGone.y ), dFdy( vKdGone.y ) );
-			float kdPixel = sqrt( 0.5 * ( dot( kdSeeX, kdSeeX ) + dot( kdSeeY, kdSeeY ) ) );
+			float kdPixel = sqrt( length( cross( kdSeeX, kdSeeY ) ) );
 			// Smooth and open to the sky: paint, glass, chrome trim. No tyres, no rims, no lamp that is lit from inside.
-			float kdHold = smoothstep( 0.72, 0.86, vKdSurface.x ) * smoothstep( 0.95, 0.6, vKdFinish.z ) * smoothstep( 0.5, 0.2, max( vKdSurface.y, vKdSurface.z ) ) * smoothstep( 0.0125, 0.0075, kdPixel );
+			float kdHold = smoothstep( 0.72, 0.86, vKdSurface.x ) * smoothstep( 0.95, 0.6, vKdFinish.z ) * smoothstep( 0.5, 0.2, max( vKdSurface.y, vKdSurface.z ) ) * smoothstep( 0.017, 0.0095, kdPixel );
 			#ifdef KD_STILL
 			if ( vKdPolice.w < - 0.5 ) kdHold = 0.0;
 			#endif
@@ -154,12 +154,12 @@ export const DROPS_BEND = /* glsl */`
 				// The wind draws the beads on top out to the rear, from the nose on.
 				float kdLong = kdOnTop ? 1.0 - 0.38 * kdBlown : 1.0; vec2 kdLay = vec2( kdQ.x, ( kdQ.y + 2.7 ) * kdLong );
 				// Two sizes of the same picture, turned against each other: small beads between big ones up close; further off only the big ones, and more of them.
-				float kdSmall = smoothstep( 0.0058, 0.0034, kdPixel ), kdBig = kdMuch * mix( 1.15, 0.72, kdSmall );
-				vec4 kdDrop = textureLod( kdDrops, ( kdLay.yx + 0.31 ) * ${WIDE}, max( log2( kdPixel * ${(BEADS.size / BEADS.wide).toFixed(1)} ) - 0.3, 0.0 ) );
+				float kdSmall = smoothstep( 0.0078, 0.0042, kdPixel ), kdBig = kdMuch * mix( 1.35, 0.76, kdSmall );
+				vec4 kdDrop = textureLod( kdDrops, ( kdLay.yx + 0.31 ) * ${WIDE}, max( log2( kdPixel * ${(BEADS.size / BEADS.wide).toFixed(1)} ) - 0.6, 0.0 ) );
 				vec2 kdSlope = ( kdDrop.yx * 2.0 - 1.0 );
 				float kdGrown = clamp( ( kdBig - kdDrop.a ) * 5.0, 0.0, 1.0 ), kdHere = smoothstep( 0.0, 0.3, kdDrop.z - 1.0 + kdGrown ) * step( 0.004, kdGrown );
 				if ( kdSmall > 0.0 && kdHere < 0.9 ) {
-					vec4 kdTiny = textureLod( kdDrops, kdLay * ${PER_METRE}, max( log2( kdPixel * ${(BEADS.size / BEADS.tile).toFixed(1)} ) - 0.3, 0.0 ) );
+					vec4 kdTiny = textureLod( kdDrops, kdLay * ${PER_METRE}, max( log2( kdPixel * ${(BEADS.size / BEADS.tile).toFixed(1)} ) - 0.6, 0.0 ) );
 					kdGrown = clamp( ( kdMuch * 1.12 - kdTiny.a ) * 5.0, 0.0, 1.0 );
 					float kdToo = smoothstep( 0.0, 0.3, kdTiny.z - 1.0 + kdGrown ) * step( 0.004, kdGrown ) * kdSmall;
 					if ( kdToo > kdHere ) { kdHere = kdToo; kdDrop = kdTiny; kdSlope = kdTiny.xy * 2.0 - 1.0; }
@@ -219,14 +219,17 @@ export const DROPS_LENS = /* glsl */`
 		}
 `;
 
-/** Fragment, on top of the paint: what shines in every drop. The sky; the street lamps, which run through it as the car passes them; the headlights behind; the car's own lamps beside it. */
-export const DROPS_GLINT = /* glsl */`
+/**
+ * Fragment, on top of the paint: what shines in every drop. The sky; the street lamps, which run through it as the car passes
+ * them; the headlights behind; the car's own lamps beside it. How bright each is comes from the world's own functions.
+ */
+export const dropsGlint = (lamp: { spacing: number; height: number; arm: number }): string => /* glsl */`
 		if ( kdBead > 0.0 ) {
-			vec3 kdShine = ( kdSkyLow * 0.85 + kdSkyTop * 0.4 + kdSunHere * ( 0.4 * kdDisc ) ) * ( ( 1.0 - kdCover ) * pow( max( dot( kdN, normalize( kdDay + kdV ) ), 0.0 ), 70.0 ) );
+			vec3 kdShine = ( kdSkyAt( kdDay ) * 1.25 + kdSunHere * ( 0.4 * kdDisc ) ) * ( ( 1.0 - kdCover ) * pow( max( dot( kdN, normalize( kdDay + kdV ) ), 0.0 ), 70.0 ) );
 			if ( kdLampColor.r > 0.0 && kdCover < 1.0 ) {
-				vec3 kdPost = vec3( ( vKdLane.x > 0.0 ? 2.1 : - 2.1 ) - vKdLane.x, 8.8, 25.0 - mod( vKdLane.y, 50.0 ) ), kdNext = kdPost + vec3( 0.0, 0.0, kdPost.z > 0.0 ? - 50.0 : 50.0 );
-				float kdPostFar = dot( kdPost, kdPost ), kdNextFar = dot( kdNext, kdNext );
-				kdShine += kdLampColor * ( ( 1.0 - kdCover ) * ( pow( max( dot( kdN, normalize( kdPost * inversesqrt( kdPostFar ) + kdV ) ), 0.0 ), 80.0 ) * 120.0 / ( 60.0 + kdPostFar ) + pow( max( dot( kdN, normalize( kdNext * inversesqrt( kdNextFar ) + kdV ) ), 0.0 ), 80.0 ) * 120.0 / ( 60.0 + kdNextFar ) ) );
+				// The post ahead and the one behind.
+				vec3 kdPost = vec3( sign( vKdLane.x ) * ${lamp.arm.toFixed(1)} - vKdLane.x, ${lamp.height.toFixed(1)} - kdHeight, ${(lamp.spacing / 2).toFixed(1)} - mod( vKdLane.y, ${lamp.spacing.toFixed(1)} ) ), kdNext = kdPost + vec3( 0.0, 0.0, kdPost.z > 0.0 ? - ${lamp.spacing.toFixed(1)} : ${lamp.spacing.toFixed(1)} );
+				kdShine += kdLampColor * ( ( 1.0 - kdCover ) * ( kdLampPart( kdPost.y, kdPost.x, kdPost.z ) * pow( max( dot( kdN, normalize( normalize( kdPost ) + kdV ) ), 0.0 ), 80.0 ) + kdLampPart( kdNext.y, kdNext.x, kdNext.z ) * pow( max( dot( kdN, normalize( normalize( kdNext ) + kdV ) ), 0.0 ), 80.0 ) ) );
 			}
 			if ( kdHead > 0.0 ) kdShine += vec3( 1.0, 0.94, 0.82 ) * ( 0.5 * kdHead * kdHeadAt( vKdWorld, kdFlat ) * pow( max( dot( kdN, normalize( normalize( kdHeadPos - vKdWorld ) + kdV ) ), 0.0 ), 60.0 ) );
 			if ( kdOwn > 0.0 ) kdShine += ( KD_ON_CAR.z > 0.0 ? vec3( 1.9, 1.8, 1.6 ) : vec3( 2.4, 0.12, 0.06 ) ) * ( kdOwn * max( kdCarLights, 0.2 ) );
