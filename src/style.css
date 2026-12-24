@@ -766,7 +766,7 @@ body {
 
 .finish-big {
   display: block;
-  font-size: clamp(44px, min(13.5vh, 14vw), 168px);
+  font-size: clamp(44px, min(15vh, 14vw), 184px);
   line-height: 1;
   letter-spacing: 0.035em;
   text-transform: uppercase;
@@ -807,6 +807,7 @@ body {
 }
 
 .finishing #hud,
+.finishing .settings-gear,
 .finishing #run > :not(.finish):not(.finish-shade) {
   opacity: 0;
 }

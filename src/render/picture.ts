@@ -78,7 +78,7 @@ void main() {
 	vec2 d = vUv - 0.5;
 	c *= 1.0 - uVignette * smoothstep( 0.15, 0.85, dot( d, d ) * 2.0 );
 	// Paler and darker, the corners most of all.
-	if ( uMood.y != 1.0 || uMood.z > 0.0 ) c = max( vec3( 0.0 ), mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, uMood.y ) ) * mix( vec3( 1.0 ), vec3( 1.22, 1.03, 0.66 ), uMood.w ) * ( 1.0 - uMood.z * ( 0.16 + 0.6 * smoothstep( 0.05, 0.75, dot( d, d ) * 2.0 ) ) );
+	if ( uMood.y != 1.0 || uMood.z > 0.0 ) c = max( vec3( 0.0 ), mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, uMood.y ) ) * mix( vec3( 1.0 ), vec3( 1.13, 1.01, 0.8 ), uMood.w ) * ( 1.0 - uMood.z * ( 0.16 + 0.6 * smoothstep( 0.05, 0.75, dot( d, d ) * 2.0 ) ) );
 	gl_FragColor = vec4( c, 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>

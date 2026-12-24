@@ -741,7 +741,7 @@ export class Game {
     this.finishShown = false;
     this.finishScreen.hide(true);
     this.finishScreen.hush(false);
-    this.finishScreen.shadeTo(0);
+    this.finishScreen.soften(this.renderer.domElement, null);
     this.picture.mood.set(0, 1, 0, 0);
     this.rig.drama = 0;
     this.mood.slow = 0;
@@ -792,7 +792,7 @@ export class Game {
     if (!f.text) this.finishScreen.hide();
     const m = moodAt(f.ms, f.calm, this.finishWon, this.mood);
     this.picture.mood.set(m.blur, m.colour, m.dark, m.warm);
-    this.finishScreen.shadeTo(this.picture.hdr ? 0 : m.dark);
+    this.finishScreen.soften(this.renderer.domElement, this.picture.hdr ? null : m);
     this.rig.drama = f.past ? f.ms / FINISH.back : 0;
     return on;
   }

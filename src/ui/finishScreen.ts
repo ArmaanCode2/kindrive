@@ -1,5 +1,7 @@
 // The big text of a finish (game/finishShow.ts), over a dark band that leans a little. It comes at a stroke, then drifts almost
-// unnoticed. On Low the page also makes the picture pale and dark, as nothing else does there (picture.ts has no last pass then).
+// unnoticed. On Low the page also blurs the picture and makes it pale and dark: there is no last pass there to do it (picture.ts), and
+// the browser does it for less than can be measured, also on a weak graphics chip.
+import type { Mood } from '../game/finishShow';
 import { el } from './dom';
 
 export class FinishScreen {
@@ -10,7 +12,7 @@ export class FinishScreen {
   private shown = false;
   private during = false;
   private small = '';
-  private dark = 0;
+  private step = 0;
 
   /** `onKey`: a key, a click or a tap while the text is there. */
   constructor(parent: HTMLElement, onKey: () => void) {
@@ -52,12 +54,15 @@ export class FinishScreen {
     if (atOnce) this.root.hidden = true; else this.root.classList.add('going');
   }
 
-  /** Low: how dark the picture is, 0..1. */
-  shadeTo(dark: number): void {
-    const d = Math.round(dark * 40) / 40;
-    if (d === this.dark) return;
-    this.dark = d;
-    this.shade.hidden = d === 0;
-    this.shade.style.opacity = String(d);
+  /** Low: the picture on `canvas` as `mood` says (null: as it is). In steps too small to be seen: the page is not touched for every picture. */
+  soften(canvas: HTMLElement, mood: Readonly<Mood> | null): void {
+    const step = mood === null ? 0 : 1 + Math.round(mood.blur * 60) + 100 * Math.round(mood.dark * 40) + 10_000 * Math.round(mood.colour * 40) + 1_000_000 * Math.round(mood.warm * 20);
+    if (step === this.step) return;
+    this.step = step;
+    if (mood === null) { canvas.style.filter = ''; this.shade.hidden = true; return; }
+    const blur = (mood.blur * 0.95).toFixed(2); // (in hundredths of the window's height: as soft on every screen)
+    canvas.style.filter = `${mood.blur > 0.01 ? `blur(${blur}vh) ` : ''}saturate(${mood.colour.toFixed(2)})${mood.warm > 0 ? ` sepia(${(0.22 * mood.warm).toFixed(2)})` : ''}`;
+    this.shade.hidden = mood.dark === 0;
+    this.shade.style.opacity = mood.dark.toFixed(3);
   }
 }
