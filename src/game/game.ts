@@ -72,6 +72,7 @@ import { LOOKS, lookOf, playerCar, trafficCar } from '../render/carModel';
 import { LAMP, LIT_POSTS, patchSurface, updateWorks, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DEFAULT_TRAFFIC, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar, type TrafficLevel } from '../traffic/conveyor';
 import { carHeading } from '../traffic/lanePose';
+import { Nerves } from '../traffic/nerves';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
 import { findPlayer, hasCar, SEAT_NAMES } from '../ui/lobbyState';
@@ -308,6 +309,7 @@ export class Game {
   onSoloResult: (result: RunResult | null, outcome: DriveOutcome | null) => void = () => {};
   /** Points for close passes in the run on screen (while you drive). */
   readonly passes = new ClosePasses();
+  private readonly nerves = new Nerves();
   private readonly slip = new Slipstream();
   private slipTold = false;
   private readonly shake = { strong: 0, weak: 0 };
@@ -2847,6 +2849,9 @@ export class Game {
       const model = MODELS[car.model];
       this.slip.car(car.z, car.offset, car.velocity, model.length, model.width, model.height);
       if (model.height > 3) this.shove += truckAir(car.z - z, car.offset - across, (model.length + own.length) / 2, (model.width + own.width) / 2, this.focusSpeed - car.velocity, this.focusSpeed);
+      const mood = this.nerves.meets(t, car.id, z - car.z - (model.length + own.length) / 2, Math.abs(car.offset - across) - (model.width + own.width) / 2, car.velocity - this.focusSpeed);
+      if (mood > 0) car.brake = 1; // (drawn right after this)
+      if (mood === 2) this.sound.play('horn', 'effects', 0.35, 0, 0, 0.84 + 0.05 * (car.slot & 7)); // (none like a friend's)
       if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) {
         this.hud.pass(passes.last, passes.times, passes.points);
         if (this.session?.driving) this.session.closestPass(passes.closest);
@@ -2902,7 +2907,7 @@ export class Game {
       else if (way === 1) view.shadows.add(this.looks[lookOf(car.model, car.id)].stand, this.tPos, this.tRot, true);
       const shape = this.looks[lookOf(car.model, car.id)];
       this.roadLights.wet = this.wetAt(car.z);
-      this.roadLights.car(shape, this.tPos, this.tRot, far, 0);
+      this.roadLights.car(shape, this.tPos, this.tRot, far, car.brake);
       // On and off a little faster than twice in three seconds, each car in its own time.
       if (car.blink !== 0 && (t * 1.45 + (car.slot & 7) * 0.125) % 1 < 0.55) this.roadLights.indicator(shape, this.tPos, this.tRot, far, car.blink);
       this.effects.spray(shape, this.tPos, this.tRot, Math.abs(car.velocity), far);
