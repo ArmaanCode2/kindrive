@@ -21,6 +21,7 @@ import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { LOOKS, lookOf, playerCar, trafficCar } from './carModel';
 import { readyLevel } from './playerModels';
 import { policed } from './policeGlsl';
+import { moving, showInstances } from './uploads';
 import { dented } from './worldShading';
 
 /** Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to simulated ones (temp/tools/wreckfit.ts): a player's car, whose wheels lock, and a traffic car that was hit.
@@ -288,7 +289,7 @@ export class GhostWreckView {
       im.castShadow = false;
       im.receiveShadow = false;
       im.setColorAt(0, this.c.set(0xffffff));
-      parent.add(im);
+      parent.add(moving(im));
       this.meshes.push(im);
       this.counts.push(0);
     }
@@ -345,16 +346,7 @@ export class GhostWreckView {
   }
 
   end(): void {
-    for (let i = 0; i < this.meshes.length; i++) {
-      const im = this.meshes[i];
-      const n = this.counts[i];
-      im.count = n;
-      im.visible = n > 0;
-      if (n > 0) {
-        im.instanceMatrix.needsUpdate = true;
-        if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      }
-    }
+    for (let i = 0; i < this.meshes.length; i++) showInstances(this.meshes[i], this.counts[i]);
   }
 
   private put(kind: number, pos: THREE.Vector3, rot: THREE.Quaternion, color: THREE.Color): boolean {

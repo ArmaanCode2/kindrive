@@ -14,6 +14,7 @@ import { BodyMotion } from './bodyMotion';
 import { playerCar, playerWheel, readyLevel, rearWheel, shownAs } from './playerModels';
 import { SHADOW_LAYER } from './scene';
 import { policed } from './policeGlsl';
+import { moving } from './uploads';
 import { dented } from './worldShading';
 
 export { BODY_ORIGIN_HEIGHT };
@@ -120,7 +121,7 @@ export class PlayerCarView {
     // Instances with a colour like the body: the same shader. White is a wheel as it is; the green of it says how far the
     // wheel has turned, so that its caliper can stay behind (worldShading.ts, STILL).
     for (let i = 0; i < 4; i++) this.wheels.setColorAt(i, WHITE);
-    this.wheels.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    moving(this.wheels);
     this.wheels.boundingSphere = new THREE.Sphere(new THREE.Vector3(), REACH);
     this.wheels.castShadow = shadows;
     this.root.add(this.wheels);

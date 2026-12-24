@@ -17,6 +17,7 @@ import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { playerCar } from './carModel';
 import { isShown, known, readyLevel } from './playerModels';
 import { PLAYER_REST_HEIGHT } from './ghostWreck';
+import { moving, sendFirst, showInstances } from './uploads';
 import { patchSurface, WORLD } from './worldShading';
 
 /** Windshield states: intact, cracked (hard hit), shattered (crash). */
@@ -224,7 +225,7 @@ export class WindshieldDecals {
     const mat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: GLASS_OPACITY, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), 'screen');
     this.meshes = CAR_IDS.map((car) => {
       const g = isShown(car) ? screenOf(car, 2) : new THREE.BufferGeometry(), damage = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3), im = new THREE.InstancedMesh(g, mat, capacity);
-      g.setAttribute('damage', damage);
+      g.setAttribute('damage', damage.setUsage(THREE.DynamicDrawUsage));
       this.damage.push(damage);
       this.counts.push(0);
       im.count = 0;
@@ -233,7 +234,7 @@ export class WindshieldDecals {
       im.castShadow = false;
       im.receiveShadow = false;
       im.renderOrder = 2; // after the other windows (1)
-      parent.add(im);
+      parent.add(moving(im));
       return im;
     });
   }
@@ -263,10 +264,8 @@ export class WindshieldDecals {
 
   end(): void {
     for (let k = 0; k < this.meshes.length; k++) {
-      const im = this.meshes[k];
-      im.count = this.counts[k];
-      im.visible = this.counts[k] > 0;
-      if (im.visible) im.instanceMatrix.needsUpdate = this.damage[k].needsUpdate = true;
+      showInstances(this.meshes[k], this.counts[k]);
+      if (this.counts[k] > 0) sendFirst(this.damage[k], this.counts[k] * 3);
     }
   }
 }
@@ -377,7 +376,7 @@ export class GlassShards {
     this.mesh.castShadow = false;
     this.mesh.receiveShadow = false;
     this.mesh.setColorAt(0, this.c.set(0xffffff));
-    parent.add(this.mesh);
+    parent.add(moving(this.mesh));
   }
 
   /** Chips per burst: GLASS_SHARDS_LOW on the Low tier, GLASS_SHARDS otherwise. */
@@ -454,7 +453,7 @@ export class GlassShards {
     }
     this.mesh.count = this.used;
     this.mesh.visible = true;
-    this.mesh.instanceMatrix.needsUpdate = true;
+    sendFirst(this.mesh.instanceMatrix, this.used * 16);
   }
 
   /** Follow a floating-origin shift (render z of everything moves by dz). */

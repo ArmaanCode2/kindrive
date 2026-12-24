@@ -68,6 +68,7 @@ import { speedBlur } from '../render/fullscreen';
 import { RoadEffects } from '../render/roadEffects';
 import { RoadLights } from '../render/roadLights';
 import { SPARKS } from '../render/sparks';
+import { moving } from '../render/uploads';
 import { LOOKS, lookOf, playerCar, trafficCar } from '../render/carModel';
 import { LAMP, LIT_POSTS, patchSurface, updateWorks, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar } from '../traffic/conveyor';
@@ -532,6 +533,7 @@ export class Game {
     this.ctx.scene.add(this.carView.root);
     this.hood = new THREE.InstancedMesh(playerCar(DEFAULT_CAR).hood, this.carMaterial, 1);
     this.hood.setColorAt(0, this.hoodColor);
+    moving(this.hood);
     this.hood.frustumCulled = false;
     this.hood.visible = false;
     this.ctx.scene.add(this.hood);

@@ -15,6 +15,7 @@ import { isShown, readyLevel } from './playerModels';
 import { GLASS_OPACITY } from './glass';
 import type { PersonLevel } from './people';
 import { skin } from './skin';
+import { moving, showInstances } from './uploads';
 import { patchSurface } from './worldShading';
 
 const GLASS_TINT = 0xffffff; // (the glass has its own dark colour, heroCars.ts)
@@ -74,7 +75,7 @@ function instanced(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Mat
   im.frustumCulled = false;
   im.castShadow = false;
   im.receiveShadow = false;
-  scene.add(im);
+  scene.add(moving(im));
   return im;
 }
 
@@ -155,13 +156,7 @@ export class CabinRenderer {
 
   end(): void {
     this.avatars.end();
-    for (let i = 0; i < this.glass.length; i++) finish(this.glass[i], this.nGlass[i]);
-    finish(this.hazards, this.nHazards);
+    for (let i = 0; i < this.glass.length; i++) showInstances(this.glass[i], this.nGlass[i]);
+    showInstances(this.hazards, this.nHazards);
   }
-}
-
-function finish(im: THREE.InstancedMesh, n: number): void {
-  im.count = n;
-  im.visible = n > 0;
-  if (n > 0) im.instanceMatrix.needsUpdate = true;
 }
