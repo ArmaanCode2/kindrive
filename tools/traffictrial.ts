@@ -64,6 +64,8 @@ const ACTION = { lane: 0, pedal: 0, stuck: false };
 /** A real car answers late: it is in its old lane until the end of the change, and wants this much more room, m. */
 let late = false;
 const LATE_ROOM = 0.7;
+/** And whoever drives one goes over as soon as there is room, not at the last moment: so much a change costs more for every decision it is put off. */
+const SOON = 0.4;
 
 /** Plan from (z, v), in `lane` or on the way to `to` for `left` more steps, wanting `want` m/s. */
 function plan(z: number, v: number, lane: number, to: number, left: number, want: number): void {
@@ -85,7 +87,7 @@ function plan(z: number, v: number, lane: number, to: number, left: number, want
           // In the new lane from the start, in the old one until past the middle.
           if (blocked(goal, zm, tau + STEP / 2) || blocked(goal, z1, tau + STEP)) continue;
           if (moving && (late || rest >= CHANGE - 2) && (blocked(L, zm, tau + STEP / 2) || blocked(L, z1, tau + STEP))) continue;
-          const score = now.score[i] + (z1 - now.z[i]) - (turn !== 0 ? 3 : 0) - (p === 2 ? 1 : p === 3 ? 5 : 0);
+          const score = now.score[i] + (z1 - now.z[i]) - (turn !== 0 ? (late ? 3 + SOON * k : 3) : 0) - (p === 2 ? 1 : p === 3 ? 5 : 0);
           const key = (goal * 7 + (rest > 0 ? rest * 2 + (goal > L ? 1 : 0) : 0)) * 64 + Math.min(63, Math.round(v1));
           let slot = next.n;
           if (stamp[key] === round) { slot = best[key]; if (next.score[slot] >= score) continue; } else { if (next.n >= MOST) continue; stamp[key] = round; best[key] = slot; next.n++; }
@@ -224,11 +226,18 @@ export class RealDriver {
 export function driveCar(car: CarId, seed: number, want: number, km: number, level: TrafficLevel, weather: 'clear' | 'rain' = 'clear'): Drive & { touches: number; crashed: boolean } {
   const sim = new Simulation(1), input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
   sim.takeRoad(seed); sim.restartRun(seed, 0, car, { weather, time: 'day' }, 'normal', 'own', level);
-  const w = new RealDriver(sim, want), z0 = sim.worldZ(), brushed = new Set<number>();
+  const w = new RealDriver(sim, want), z0 = sim.worldZ(), brushed = new Set<number>(), thoughts: string[] = [];
   const d = { km: 0, seconds: 0, kmh: 0, slowest: 999, passes: 0, changes: 0, straight: 0, eased: 0, hard: 0, held: 0, heldFor: 0, under100: 0, hits: 0, rear: 0, trapped: 0, touches: 0, crashed: false };
   let up = -1, upZ = 0;
   for (let i = 0; sim.worldZ() - z0 < km * 1000 && i < km * 120 * 60 && !sim.snapshot.crash; i++) {
-    if (w.drive(1 / 60, input) && up >= 0 && !w.sees) d.trapped++;
+    if (w.drive(1 / 60, input)) {
+      if (up >= 0 && !w.sees) d.trapped++;
+      if (process.env.TELL) { // its last ten decisions, and who was before it in each lane
+        const c = sim.snapshot.carCurr, z = sim.road.alongAt(c.x, sim.worldZ()), near = ln.map((n, l) => `${l}: ${Array.from({ length: n }, (_, k) => lz[l][k] - z).filter((m) => m > -12 && m < 120).sort((a, b) => a - b).map((m) => m.toFixed(0)).join(' ')}`);
+        thoughts.push(`${sim.runTime.toFixed(1)} s ${z.toFixed(0)} m ${(sim.snapshot.speed * 3.6).toFixed(0)} km/h, across ${sim.road.offsetAt(c.x, sim.worldZ()).toFixed(1)}, lane ${w.w.lane} to ${w.w.to}, pedal ${w.w.pedal}, ${w.sees ? 'sees' : 'stuck'}; ${near.join('; ')}`);
+        if (thoughts.length > 10) thoughts.shift();
+      }
+    }
     sim.step(input);
     const s = sim.snapshot;
     for (let k = 0; k < s.touchCount; k++) {
@@ -236,7 +245,7 @@ export function driveCar(car: CarId, seed: number, want: number, km: number, lev
       if (!brushed.has(s.touches[k]) && e && e.curr.z < s.carCurr.z - 1.5) d.rear++;
       if (!brushed.has(s.touches[k])) {
         const z = sim.road.alongAt(s.carCurr.x, sim.worldZ()), at = sim.road.offsetAt(s.carCurr.x, sim.worldZ()), n = carsInRange(sim.trafficSeed, s.runTime, z - 15, z + 45, cars, OUR_LANE_INDEXES);
-        TOLD.push(`${car} touched ${s.touches[k]} in run ${seed} at ${s.runTime.toFixed(1)} s, ${z.toFixed(0)} m, ${(s.speed * 3.6).toFixed(0)} km/h, pedal ${w.w.pedal}, lane ${w.w.lane} to ${w.w.to} (${w.w.left} left), sees ${w.sees}, across ${at.toFixed(1)}; near: ${Array.from({ length: n }, (_, j) => cars[j]).map((c) => `${c.id} ${(c.z - z).toFixed(0)} m, across ${c.offset.toFixed(1)}, ${MODELS[c.model].name}, ${(c.velocity * 3.6).toFixed(0)} km/h, blink ${c.blink}`).join(' / ')}`);
+        TOLD.push(`${car} touched ${s.touches[k]} in run ${seed} at ${s.runTime.toFixed(1)} s, ${z.toFixed(0)} m, ${(s.speed * 3.6).toFixed(0)} km/h, pedal ${w.w.pedal}, lane ${w.w.lane} to ${w.w.to} (${w.w.left} left), sees ${w.sees}, across ${at.toFixed(1)}; near: ${Array.from({ length: n }, (_, j) => cars[j]).map((c) => `${c.id} ${(c.z - z).toFixed(0)} m, across ${c.offset.toFixed(1)}, ${MODELS[c.model].name}, ${(c.velocity * 3.6).toFixed(0)} km/h, blink ${c.blink}`).join(' / ')}`, ...thoughts);
       }
       brushed.add(s.touches[k]);
     }
