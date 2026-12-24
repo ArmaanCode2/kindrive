@@ -122,7 +122,7 @@ describe('ragdoll camera', () => {
   });
 
   /** A crash seen from `mode`: the body leaves the car at 25 m/s and comes to rest on the road. Calls `each` every frame. */
-  const crash = (mode: 'chase' | 'cockpit' | 'wide', seed: number, each: (rig: CameraRig, body: THREE.Vector3, i: number) => void, around: CameraRig['crash']['around'] = null) => {
+  const crash = (mode: 'chase' | 'behind' | 'cockpit' | 'wide', seed: number, each: (rig: CameraRig, body: THREE.Vector3, i: number) => void, around: CameraRig['crash']['around'] = null) => {
     const rig = new CameraRig(16 / 9, 500); rig.steady = true; rig.crash.around = around; rig.setMode(mode);
     const pos = new THREE.Vector3(0, 0.57, 0), rot = new THREE.Quaternion(), vel = new THREE.Vector3(0, 0, 25), body = new THREE.Vector3();
     for (let i = 0; i < 60; i++) { pos.z += 25 * DT; rig.update(pos, rot, vel, 25, DT); }

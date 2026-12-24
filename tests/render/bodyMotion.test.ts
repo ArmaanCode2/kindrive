@@ -46,7 +46,7 @@ describe('the chase camera', () => {
   };
   it('stays with the car: no further behind at 200 km/h than at 50, and at most 0.7 m further under full power', () => {
     expect(Math.abs(run(60, 2, () => 55, () => 0).last - run(60, 2, () => 14, () => 0).last)).toBeLessThan(0.01);
-    const pull = run(60, 3, (t) => 5 + 9 * t, () => 0); expect(pull.most - 5.3).toBeGreaterThan(0.25); expect(pull.most - 5.3).toBeLessThan(0.75);
+    const pull = run(60, 3, (t) => 5 + 9 * t, () => 0), still = run(60, 2, () => 14, () => 0).last; expect(pull.most - still).toBeGreaterThan(0.25); expect(pull.most - still).toBeLessThan(0.75);
   });
   it('is low, and widens with speed', () => {
     expect(run(60, 1, () => 30, () => 0).rig.camera.position.y).toBeLessThan(2.4);
