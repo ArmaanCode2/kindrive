@@ -1,7 +1,7 @@
 // What travels over a direct link (P5), next to the room's own formats in protocol.ts. All little-endian.
 //
 // `state` channel (binary, unordered, never re-sent):
-//   LINK_CAR   0 u8 type, 1 u8 zero, 2..3 u16 sequence, 4..5 u16 run id (low bits), 6..43 a car-state frame
+//   LINK_CAR   0 u8 type, 1 u8 zero, 2..3 u16 sequence, 4..5 u16 run id (low bits), 6..49 a car-state frame
 //   LINK_HEAD  0 u8 type, 1 u8 zero, 2..3 u16 sequence, 4..7 a head-state frame
 //   LINK_PING  0 u8 type, 1 u8 flags (HEARS_YOU), 2..3 u16 number
 //   LINK_PONG  0 u8 type, 1 u8 flags (HEARS_YOU), 2..3 u16 number, 4..11 f64 the answering side's session clock, ms
