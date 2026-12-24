@@ -49,6 +49,7 @@ export class Tag {
     this.parent.nodes = this.parent.nodes.filter((n) => n !== this);
     this.parent = null;
   }
+  remove(): void { this.leave(); }
   contains(other: Tag | null): boolean { for (let n = other; n; n = n.parent) if (n === this) return true; return false; }
   setAttribute(name: string, value: string): void { this.attributes.set(name, value); }
   getAttribute(name: string): string | null { return this.attributes.get(name) ?? null; }
