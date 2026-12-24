@@ -14,10 +14,10 @@ vec3 CustomToneMapping( vec3 color ) {
 	color *= toneMappingExposure * 0.72;
 	float peak = max( max( color.r, color.g ), max( color.b, 1e-5 ) );
 	color = mix( kdFilm( color ), color / peak * kdFilm( vec3( peak ) ).r, 0.5 );
-	// And a light touch of colour: a little more of it, cooler shadows, warmer lights. In rain things turn pale, all but what is vivid: tail lights, paint.
+	// And a light touch of colour: a little more of it, cooler shadows, warmer lights. In rain things turn pale, all but what is red: tail lights stand out.
 	float grey = dot( color, vec3( 0.2126, 0.7152, 0.0722 ) );
-	float vivid = max( color.r, max( color.g, color.b ) ) - min( color.r, min( color.g, color.b ) );
-	return clamp( mix( vec3( grey ), color, 1.09 - kdPale * smoothstep( 0.5, 0.2, vivid ) ) * mix( vec3( 0.965, 0.995, 1.045 ), vec3( 1.025, 1.0, 0.965 ), smoothstep( 0.02, 0.5, grey ) ), 0.0, 1.0 );
+	float red = ( color.r - max( color.g, color.b ) ) / max( color.r, 0.001 );
+	return clamp( mix( vec3( grey ), color, 1.09 - kdPale * smoothstep( 0.7, 0.35, red ) ) * mix( vec3( 0.965, 0.995, 1.045 ), vec3( 1.025, 1.0, 0.965 ), smoothstep( 0.02, 0.5, grey ) ), 0.0, 1.0 );
 }`,
 );
 

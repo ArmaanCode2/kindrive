@@ -139,8 +139,8 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   mixInto(out.above, a.above, b.above, t);
   mixInto(out.below, a.below, b.below, t);
 
-  // Clouds take the colour out of the sky and the sharpness out of the light; rain makes it cold and dark, a storm darker still.
-  const cover = smooth(0.3, 1, c.cloud), rain = smooth(0, 0.5, c.rain), dark = 1 - 0.28 * rain - 0.3 * c.storm;
+  // Clouds take the colour out of the sky and the sharpness out of the light; rain makes it cold and dark, a storm darker still (evening and night are dark as they are).
+  const cover = smooth(0.3, 1, c.cloud), rain = smooth(0, 0.5, c.rain), dark = 1 - (0.28 * rain + 0.26 * c.storm) * (1 - 0.7 * smooth(12, -7, e));
   const grey = (0.4 * luma(out.skyLow) + 0.3 * luma(out.skyMid) + 0.3 * luma(out.skyTop)) * dark;
   // (Under dry clouds some of the evening is left in the sky.)
   const over = mix(cover * 0.86, 1, rain), under = luma(out.above), ground = luma(out.below);
@@ -155,7 +155,7 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
     out.fire[k] *= (1 - 0.75 * cover) * (1 - 0.9 * rain) * (1 - 0.85 * c.fog);
     out.sun[k] = mix(out.sun[k], luma(out.sun) * tint, cover * rain);
   }
-  out.colour = mix(a.colour, b.colour, t) * (1 - 0.06 * cover - (0.4 - 0.2 * smooth(0, -8, e)) * rain) * (1 - 0.16 * c.fog); // (by lamplight there is little of it as it is)
+  out.colour = mix(a.colour, b.colour, t) * (1 - 0.06 * cover - (0.4 - 0.15 * smooth(0, -8, e)) * rain) * (1 - 0.16 * c.fog); // (by lamplight there is little of it as it is)
   const low = smooth(-6, 0, e) * (1 - smooth(8, 20, e));
   out.clouds = Math.max(c.cloud, 0.43 + 0.13 * low); // (a clear day has its white clouds as well; a low sun more of them, to light from below)
   out.sunPower = mix(a.power, b.power, t) * (1 - 0.94 * cover) * (1 - 0.75 * c.fog);
@@ -184,12 +184,13 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   // The lamps come on with the sunset and are what one sees by when the blue is gone. Cars have their lights on before.
   out.lamps = smooth(2, -9, e);
   // The lamps along the road light the fog around them, those too far off to be worked out one by one as well.
-  const lit = out.lamps * (0.035 * c.fog + 0.006 * c.rain);
+  const lit = out.lamps * (0.035 * c.fog * c.fog + 0.006 * c.rain);
   out.fog[0] += lit; out.fog[1] += 0.7 * lit; out.fog[2] += 0.42 * lit;
   out.haze[0] += lit; out.haze[1] += 0.7 * lit; out.haze[2] += 0.42 * lit;
-  out.airLit = out.lamps * Math.min(1, 0.85 * c.fog + 0.15 * c.rain);
+  // (Much of it in fog. In rain little: the night stays cold and dark beside the lamps.)
+  out.airLit = out.lamps * Math.min(1, 0.85 * c.fog * mix(0.3, 1, c.fog) + 0.15 * c.rain);
   out.carLights = Math.max(smooth(14, 6, e), smooth(0.15, 0.4, c.rain), smooth(0.4, 0.8, c.fog));
-  out.beam = Math.max(1.4 * out.lamps, 0.12 + 0.18 * low * (1 - 0.6 * dew) + 0.12 * rain + 0.1 * c.storm);
+  out.beam = Math.max(1.25 * out.lamps, 0.12 + 0.18 * low * (1 - 0.6 * dew) + 0.12 * rain + 0.1 * c.storm);
   out.exposure = mix(a.exposure, b.exposure, t) * (1 + 0.06 * c.storm);
   out.bloom = mix(0.35, 0.95, out.lamps) + 0.2 * c.fog;
   // Dark corners: with a low sun, in rain and at night.
