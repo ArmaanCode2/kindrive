@@ -1,6 +1,6 @@
 # KinDrive: two new cars and the next modes (updated plan)
 
-Started on 2026-12-24: you said to complete every phase, one by one. Lines marked **(new)** were my ideas.
+**Done on 2026-12-24: every phase is built, tested, reviewed and in `main`. Not live, not pushed.** Lines marked **(new)** were my ideas.
 
 ## What did not fit together, and what I do about it
 - **Police paint has room for only four cars.** No note said so. In a police chase the Scorpio would wear the Swift's paint, too low, and the M8 the Fortuner's. The test for it would not notice. I make room for eight cars before a new car goes in.
@@ -40,9 +40,9 @@ Started on 2026-12-24: you said to complete every phase, one by one. Lines marke
 - **(new)** Road notes and shoulder taps from the guide. Cloth thin, normal or thick. One peek of 1.5 seconds that costs 5 seconds.
 
 ## Phase 4: Police chase extras (new)
-- **Boost** for runners from close passes, 3 seconds. **Spike strip** for police once a minute, 6 seconds of less grip and speed.
+- **Boost** for runners from close passes, 4 seconds. **Spike strip** for police from 45 seconds on, once a minute: 4 seconds of less grip and speed.
 - **Helicopter** once half the runners are caught. **Last runner:** all police see where they are. Both only with two or more runners at the start, or a chase of two players would begin with them.
-- **Goal:** runners win about half of the chases.
+- **Goal was:** runners win about half of the chases. **Result in the trials:** 28 % get away, 33 % without boost and spikes (as live today). Test drivers are no people: tell me how it goes with friends.
 
 ## Phase 5: Party night (new)
 - All modes in turn with one score, awards after each round, and repairs of what you notice. If Co-pilot fails its trial, party night goes without it and without "best guide".
