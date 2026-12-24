@@ -24,7 +24,7 @@ float cover( vec2 p ) { return texture2D( kdNoise, p ).r * 0.62 + texture2D( kdN
 void main() {
 	vec3 d = normalize( vDir );
 	float up = clamp( d.y, 0.0, 1.0 ), toSun = max( dot( d, kdSunDir ), 0.0 );
-	vec3 c = mix( kdSkyLow, kdSkyTop, sqrt( up ) );
+	vec3 c = kdDome( d ) + kdFire * ( toSun * toSun * exp( - 5.0 * up ) );
 	if ( uStars > 0.0 ) {
 		vec3 g = d * 170.0; vec3 cell = floor( g );
 		float r = rand( cell.xy + cell.z * 1.7 );
@@ -38,8 +38,8 @@ void main() {
 		float n = cover( p ), edge = 0.78 - 0.56 * uCloud;
 		float thick = smoothstep( edge, edge + 0.24, n );
 		float lit = clamp( 0.62 + ( n - cover( p + kdSunDir.xz * 0.014 ) ) * 3.2, 0.0, 1.0 );
-		vec3 bright = kdSkyLow * 0.8 + kdSkyTop * 0.25 + kdSun * ( 0.1 + 0.5 * pow( toSun, 8.0 ) * kdDisc );
-		vec3 shade = ( kdSkyLow * 0.45 + kdSkyTop * 0.4 ) * ( 1.0 - 0.3 * thick );
+		vec3 bright = kdSkyLow * 0.8 + kdSkyTop * 0.25 + kdSun * ( 0.1 + 0.5 * pow( toSun, 8.0 ) * kdDisc ) + kdFire * ( ( 0.1 + 0.6 * toSun * toSun ) * exp( - 3.0 * up ) );
+		vec3 shade = ( kdSkyLow * 0.25 + kdSkyMid * 0.4 + kdSkyTop * 0.2 ) * ( 1.0 - 0.3 * thick );
 		c = mix( c, mix( shade, bright, lit ), thick * 0.92 * smoothstep( 0.0, 0.2, d.y ) );
 	}
 	if ( uFlash > 0.02 && d.y > 0.0 && d.z > 0.0 ) {
@@ -92,7 +92,7 @@ export class Sky {
   update(cloud: number, stars: number, fog: number, flash: number, strike: number): void {
     this.uniforms.uFlash.value = flash;
     this.uniforms.uStrike.value = strike;
-    this.uniforms.uCloud.value = Math.max(cloud, 0.43); // a clear day has its white clouds as well
+    this.uniforms.uCloud.value = cloud;
     this.uniforms.uStars.value = stars;
     this.uniforms.uHaze.value = 0.1 + 0.9 * fog;
   }
