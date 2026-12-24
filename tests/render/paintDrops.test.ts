@@ -67,7 +67,7 @@ describe('the shader', () => {
     expect(compile('traffic').vertexShader).toContain('vKdOnCar = position;'); expect(compile('paint').vertexShader).toContain('vKdPolice.xyz = position;');
   });
   it('lets every pattern go on when the clock and the road start again after 1000', () => {
-    const f = compile('paint').fragmentShader, lengths = [...f.matchAll(/> 0\.0 \? ([\d.]+) : ([\d.]+), 0\.62/g)].flatMap((x) => [Number(x[1]), Number(x[2])]);
+    const f = compile('paint').fragmentShader, lengths = [...f.matchAll(/\? ([\d.]+) : ([\d.]+), \( kdBack/g)].flatMap((x) => [Number(x[1]), Number(x[2])]);
     expect(lengths).toHaveLength(2); for (const x of lengths) expect(x % 1).toBe(0);
   });
 });
