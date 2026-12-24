@@ -8,8 +8,10 @@
 | Close camera | done: the first view is low and close (`closeBehind` in `cameras.ts`, 2.6 m behind, just over the roof); C goes on to the one of before (`behind`), the driver's seat, and wide |
 | Menu, lobby, results | done after the review: a line says who the start waits for (`waitLine` in `lobbyState.ts`), the amber button is the next step, the menu fits 1024x640, "Press W to drive", leaving a room asks first |
 | Collisions | done after the review: a brush (under 1 m/s, `BRUSH` in `trafficPhysics.ts`) leaves a traffic car on its way and still counts as a touch; whoever pushes us from behind by 2.5 m/s in all brakes (`SHOVE`; without it a bus pushed us for 530 m); wrecks stand on the road and go only 40 m behind us; walls without a kick at the joints (`WALL_NARROWS`, `WALL_TIP`); after a jump of the clock we are a ghost only if a car really stands in us (`taken`). At 180 km/h along a wall there are as many small knocks as before |
-| Being built side by side | branches `traffic` and `option` (five levels of traffic), `moods`, `drops`, `plates`, `perf`; `check` only looks for faults |
-| After that | the lobby in order, with the seat and the weather folded away (asked for by the owner), the whole suite, build and test players once, then ask before going live |
+| Traffic to pick | done (protocol 21): five levels, solo in the menu, in a room by its leader (`traffic` of the room and of its runs; `levelOf` in `race.ts` keeps Co-pilot out). The run carries the level, so riders, watchers, late ones and reloads have the same cars. Esc menu: the leader picks the next mode during a run, everybody has a button for the vote. Check: `temp/tools/trafficroom.mjs`. What each level does to the traffic is still being built (branch `traffic`) |
+| Co-pilot at 200 km/h | done, asked for by the owner: `BLIND` in `cars.ts`, the guide's notes fit that speed (`roadNotes.ts`). Trial with light traffic, 45 rounds each (`tools/copilottrial.ts`): at 130 km/h 45 at the gate, 0.6 hits, 162 s; at 160 33, 1.6 hits, 155 s; at 200 25, 2.1 hits, 150 s |
+| Being built side by side | branches `traffic`, `moods`, `drops`, `plates`, `perf`, `lobby` (its order, the seat and the weather folded away), `bounce` (a friend's car bounces for riders and watchers: reported by the owner from the live version); `check` only looks for faults |
+| After that | the whole suite, build and test players once, then ask before going live |
 
 The phases of `temp/plan-modes-later.md`:
 
