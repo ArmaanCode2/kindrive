@@ -21,11 +21,12 @@ import type { SkyChoice } from '../world/conditions';
  * 12: Bumping (`bumping` of the room and its runs; between pages, the bump one of them may have missed: bumpMessage.ts).
  * 13: More modes (`mode` of a race choice, `play`, `wins`); another road (room for a gate at 3 km).
  * 14: other cars (four, with new names and sizes of their own); characters (`look` of a player).
- * 16: Co-pilot (`mode` copilot with `cloth` and `taps`, `play.blind`, `teams`, `peek`, `tap`). (15 is the M8.)
+ * 16: Co-pilot (`mode` copilot with `cloth` and `taps`, `play.blind`, `teams`, `peek`, `tap`). (15 was never used.)
  * 17: Police chase with spikes (`spikes`, `play.chase.spikes`).
  * 18: Party night (`party` of a race choice), awards (`pass`, `hits` of a result).
+ * 19: another car (`m8`): an older page would refuse a room with somebody in it.
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;

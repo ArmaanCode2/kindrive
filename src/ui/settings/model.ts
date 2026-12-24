@@ -373,8 +373,9 @@ export function gearPath(teeth = 8, outer = 10.5, inner = 7.6, cx = 12, cy = 12)
 export const CREDITS: readonly (string | { text: string; href: string })[] = [
   'Your cars made from ', { text: '2020 Toyota Fortuner Legender', href: 'https://sketchfab.com/3d-models/3d9701bc2610466198f2cea996bd0fdc' }, ' by David_Holiday and ',
   { text: '2024 Porsche 992 GT3 R', href: 'https://sketchfab.com/3d-models/b76c9b2ae2d548c3869426eac4ab8a19' }, ' by Dave Love SketchFab, both CC BY 4.0, and from ',
-  { text: '2024 Suzuki Swift Hybrid Plus', href: 'https://sketchfab.com/3d-models/e044b2bf74c34dbbba73be7abfdd9593' }, ' and ', { text: '2024 Subaru BRZ tS', href: 'https://sketchfab.com/3d-models/7bccb635920343d9b03823bf09cb0f43' }, ' by Ddiaz Design, both ',
-  { text: 'CC BY-NC-SA 4.0', href: 'https://creativecommons.org/licenses/by-nc-sa/4.0/' }, ', as are our versions of these two. Traffic made from ', { text: 'Concept Car 002', href: 'https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581' }, ' and ',
+  { text: '2024 Suzuki Swift Hybrid Plus', href: 'https://sketchfab.com/3d-models/e044b2bf74c34dbbba73be7abfdd9593' }, ', ', { text: '2024 Subaru BRZ tS', href: 'https://sketchfab.com/3d-models/7bccb635920343d9b03823bf09cb0f43' }, ' and ',
+  { text: '2020 BMW M8 Competition Coupé', href: 'https://sketchfab.com/3d-models/f68a25584899494391c8f2ae28c03b2f' }, ' by Ddiaz Design, all ',
+  { text: 'CC BY-NC-SA 4.0', href: 'https://creativecommons.org/licenses/by-nc-sa/4.0/' }, ', as are our versions of these three. Traffic made from ', { text: 'Concept Car 002', href: 'https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581' }, ' and ',
   { text: '040', href: 'https://sketchfab.com/3d-models/9363e93183274ea1bad403ea6fe3ee79' }, ' by Unity Fan, ',
   { text: 'Afsona Hyper Car', href: 'https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1' }, ' by gbarzu and ',
   { text: 'V12 Goblin', href: 'https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786' }, ' by ollitei, all ',

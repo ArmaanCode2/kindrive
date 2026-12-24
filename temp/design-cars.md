@@ -90,7 +90,14 @@ Learned while making them:
 - Third brake lights: `THIRD` in `playerModels.ts`. Wipers further down the glass: `wipers` in `src/render/cars/<id>.ts`.
 - Pictures of a car: `studio.mjs` (beside its model), `seat.mjs` (from the seat), `p7car.mjs` (in the game; POLICE=1, BRAKE=1).
 
-## 8. The next two cars (asked for on 2026-12-24, not built)
+- (M8) Seats first: `seats` in `shapes.ts` decides the driver's eye, so measure the hip points before the inside is judged. `fit` of the people: 36 to 90 mm of room over every head.
+- (M8) From far away (level 3) the tool joins points of different materials and the paint fades to grey: make level 3 out of level 2, each material by itself
+  (`farBody` in `m8.mjs`). The wheels of levels 2 and 3 are made by hand there, too (`withOwn`), since thin polished lines tear to splinters.
+- (M8) A V8 with two pipes beats in odd waves (1, 3, 5, 7 in two turns), not in half of its eight: the test in `engine.test.ts` listens to those.
+- A car with the wheel on the right: `mirror(q)` in its recipe turns the inside round before `sort` sees it.
+- A second page server in a working copy with a linked `node_modules` rebuilds Vite's cache there for everybody: give it a `cacheDir` of its own.
+
+## 8. The next two cars (asked for on 2026-12-24; the M8 is built)
 
 | | `scorpio` | `m8` |
 |---|---|---|

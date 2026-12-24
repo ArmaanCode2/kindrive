@@ -55,6 +55,12 @@ const VOICES: Readonly<Record<CarId, Voice>> = {
     fire: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6], into: [0, 1, 0, 1, 0, 1], late: [0, 0.00045], share: [1, 0.82], even: 0.74, header: 0.8, tail: 1.5, body: [[230, 1.1, 2], [580, 1.3, 5], [1450, 1.1, 6]],
     push: 0.00038, steep: 0.0008, rough: 0.27, deep: 0.24, low: 3200, bright: 9800, dark: 2400, rasp: [2700, 11], knock: 0, loud: 0.95, inlet: [[380, 2.2, 7], [980, 2, 10]], breath: 0.5,
   },
+  // Eight big ones in a V. Each side blows into a pipe of its own, and never quite in turn (left, right, right, left, right, left, left,
+  // right): that is the deep beat of it. Two turbos take the edge off the top.
+  m8: {
+    fire: [0, 1 / 8, 2 / 8, 3 / 8, 4 / 8, 5 / 8, 6 / 8, 7 / 8], into: [0, 1, 1, 0, 1, 0, 0, 1], late: [0, 0.0008], share: [1, 0.72], even: 0.7, header: 0.9, tail: 2.5, body: [[105, 1.1, 5], [280, 1.2, 5], [820, 1.1, 5]],
+    push: 0.00044, steep: 0.0006, rough: 0.28, deep: 0.42, low: 1500, bright: 7200, dark: 1300, rasp: [1700, 11], knock: 0, loud: 1, inlet: [[190, 1.8, 7], [520, 1.9, 7]], breath: 0.5,
+  },
 };
 
 /** One push of gas, in lengths of it, 200 steps each: it shoots out when the valve opens; the piston pushes out the rest. */
@@ -181,6 +187,7 @@ export function inletTrack(id: CarId, band: number): Float32Array {
 const BANGS: Readonly<Record<CarId, { size: number; hard: number; top: number; thump: number }>> = {
   swift: { size: 0.00045, hard: 0.5, top: 7000, thump: 0.25 }, fortuner: { size: 0.0011, hard: 0.35, top: 3200, thump: 0.5 },
   brz: { size: 0.0006, hard: 0.6, top: 8500, thump: 0.45 }, porsche: { size: 0.0005, hard: 0.95, top: 12000, thump: 0.55 },
+  m8: { size: 0.0008, hard: 0.62, top: 7500, thump: 0.7 },
 };
 /** How many bangs each of the seven has, and which of them are big. */
 const ROW = [1, 1, 2, 1, 3, 2, 4], BIG = [1, 0.75, 0.85, 1.25, 0.7, 1.1, 0.6];

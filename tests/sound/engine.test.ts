@@ -17,7 +17,7 @@ const rateOf = (id: CarId, band: number): number => (TURN * bandRpm(id, band)) /
 /** Share of a track's loudness that lies over `hz`. */
 const over = (x: Float32Array, hz: number, rate: number): number => loudness(filter(x.slice(), 'high', hz, 0.707, 0, true, rate)) / loudness(x);
 const biggestStep = (x: Float32Array): number => { let m = 0; for (let i = 1; i < x.length; i++) m = Math.max(m, Math.abs(x[i] - x[i - 1])); return m; };
-const CYLINDERS: Record<CarId, number> = { swift: 4, fortuner: 4, brz: 4, porsche: 6 };
+const CYLINDERS: Record<CarId, number> = { swift: 4, fortuner: 4, brz: 4, porsche: 6, m8: 8 };
 
 describe('engines', () => {
   const gas = new Map(CAR_IDS.map((id) => [id, Array.from({ length: BANDS }, (_, b) => exhaustTrack(id, b, true))] as const));
@@ -62,6 +62,9 @@ describe('engines', () => {
     expect(uneven('brz')).toBeGreaterThan(2 * uneven('swift'));
     const sharp = CAR_IDS.map((id) => over(gas.get(id)![6], 1500, rateOf(id, 6))), [swift, fortuner, brz, porsche] = sharp;
     expect(Math.max(...sharp)).toBe(porsche); expect(Math.min(...sharp)).toBe(fortuner); expect(swift).not.toBeCloseTo(brz, 3);
+    // The V8 beats: its two sides do not blow in turn, which gives odd waves in two turns beside its eight. And more of it is deep than of any other sports car.
+    const beat = (id: CarId): number => { const x = gas.get(id)![4]; return (tone(x, 1) + tone(x, 3) + tone(x, 5) + tone(x, 7)) / tone(x, CYLINDERS[id]); }, deep = (id: CarId): number => 1 - over(gas.get(id)![4], 400, rateOf(id, 4));
+    expect(beat('m8')).toBeGreaterThan(0.3); expect(deep('m8')).toBeGreaterThan(Math.max(deep('brz'), deep('porsche')));
   });
 });
 

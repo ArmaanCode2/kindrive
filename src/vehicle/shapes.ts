@@ -47,6 +47,11 @@ export const SHAPES: Readonly<Record<CarId, CarShape>> = {
     front: { radius: 0.3405, width: 0.33, x: 0.832, z: 1.301 }, rear: { radius: 0.352, width: 0.35, x: 0.829, z: -1.215 },
     seats: seats(0.3, -0.17, -0.38, 0.3, -0.18, -1.02),
   },
+  m8: {
+    length: 4.866, width: 1.9, height: 1.386, low: 0.4, high: 1.15,
+    front: { radius: 0.35, width: 0.285, x: 0.809, z: 1.477 }, rear: { radius: 0.354, width: 0.295, x: 0.799, z: -1.349 },
+    seats: seats(0.39, -0.04, -0.36, 0.31, -0.03, -1),
+  },
 };
 
 /** Half the length and the width of a car, as others meet it. */

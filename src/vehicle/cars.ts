@@ -3,8 +3,9 @@
 // and how it sounds is its own (shapes.ts, render/, sound/). Targets of each category: tests/vehicle/cars.test.ts.
 import type { EngineSpec } from './drivetrain';
 
-export type CarId = 'swift' | 'fortuner' | 'brz' | 'porsche';
-export const CAR_IDS: readonly CarId[] = ['swift', 'fortuner', 'brz', 'porsche'];
+export type CarId = 'swift' | 'fortuner' | 'brz' | 'porsche' | 'm8';
+/** New ones go to the end: the place of a car in this list is a number in some places. */
+export const CAR_IDS: readonly CarId[] = ['swift', 'fortuner', 'brz', 'porsche', 'm8'];
 export type Category = 'hatchback' | 'heavy' | 'sports';
 export const CATEGORY_IDS: readonly Category[] = ['hatchback', 'heavy', 'sports'];
 /** What a category is called, and each car where there is more than one to choose from. */
@@ -16,6 +17,7 @@ export const CARS: Readonly<Record<CarId, CarInfo>> = {
   fortuner: { id: 'fortuner', category: 'heavy', name: 'Fortuner' },
   brz: { id: 'brz', category: 'sports', name: 'BRZ' },
   porsche: { id: 'porsche', category: 'sports', name: 'Porsche' },
+  m8: { id: 'm8', category: 'sports', name: 'M8' },
 };
 /** The cars of a category, in the order of CAR_IDS. */
 export const carsOf = (category: Category): readonly CarId[] => CAR_IDS.filter((id) => CARS[id].category === category);
