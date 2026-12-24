@@ -1,0 +1,42 @@
+// What the drops cost on the graphics card: one frozen moment in a downpour with 7 cars round ours, drawn over and over at full clock, with and without drops in turn, picture by picture, each timed by the card itself.
+// (BRAVE_AMD: see p7perf.mjs.) GPU=amd|nvidia TIERS=mid,high ; DRY=1: dry weather, this version against the one before it (its own page server, started and stopped here).
+import { pathToFileURL } from 'node:url'; import { spawn, spawnSync } from 'node:child_process';
+const E = process.env, local = E.LOCALAPPDATA, amd = E.GPU === 'amd', m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m;
+const exe = amd ? E.BRAVE_AMD : local + '/BraveSoftware/Brave-Browser/Application/brave.exe';
+let server; const stop = () => { if (server) spawnSync('taskkill', ['/PID', String(server.pid), '/F', '/T'], { stdio: 'ignore' }); server = null; }; process.on('exit', stop);
+if (E.DRY) { server = spawn(process.execPath, ['node_modules/vite/bin/vite.js', '--config', 'temp/tools/out/base/own.config.mjs', '--host', '127.0.0.1', '--port', '5399', '--strictPort'], { stdio: 'ignore' }); for (let i = 0; i < 100; i++) { try { if ((await fetch('http://127.0.0.1:5399/src/main.ts')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 500)); } }
+const b = await chromium.launch({ executablePath: exe, headless: true, args: ['--use-angle=d3d11', amd ? '--force_low_power_gpu' : '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-gpu-vsync', '--disable-frame-rate-limit', '--disable-features=CalculateNativeWinOcclusion', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+try {
+  for (const tier of (E.TIERS ?? 'mid,high').split(',')) {
+    const pages = [];
+    for (const port of E.DRY ? [5323, 5399] : [5323]) {
+      const p = await (await b.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); pages.push(p); p.on('pageerror', (e) => console.log('ERR', e.message.slice(0, 300)));
+      await p.goto(`http://127.0.0.1:${port}/?solo&tier=${tier}&seed=1&sky=${E.DRY ? 'clear-day' : E.SKY ?? 'storm-night'}&internal=1080`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 90000 }); await p.waitForFunction(() => !/Getting the road ready/.test(document.body.innerText), null, { timeout: 60000 }); await p.waitForTimeout(1500);
+      await p.evaluate((n) => {
+        const g = __game, C = g.carView.constructor, views = [], V = g.pos.constructor, cam = g.rig.camera;
+        for (let i = 0; i < n; i++) { const v = new C(g.carMaterial, true, [0xffffff, 0x2040c0, 0x111111, 0xd0d0d0, 0x208040, 0xe0b020, 0x808890][i], g.fadedMaterial); g.ctx.scene.add(v.root); v.setDetail(g.tier.name === 'high' ? 0 : 1); v.at = new V(((i % 3) - 1) * 2.6 + 0.4, 0, 5.2 + Math.floor(i / 3) * 5.4); if (i === 6) v.at.set(-3, 0, 0); views.push(v); }
+        const end = g.cabins.end.bind(g.cabins), p = new V(), zero = new V(); g.cabins.end = () => { for (const v of views) { p.copy(v.at).add(g.pos); v.updateRemote(p, g.rot, 0, 20, zero, 0.016); v.setDistance(p.distanceTo(cam.position)); g.cabins.setCar(p, g.rot, v.carId); g.cabins.addGlass(); } end(); };
+        const w = g.paintWater, show = w?.show.bind(w); window.__on = true; if (w) w.show = (f) => show(window.__on ? f : 0);
+        g.pacer.shouldRender = () => true; g.governor.sample = () => false;
+        const F = g.frame; let T = 0, live = true; g.frame = function (now) { if (live) { T = now; F.call(this, now); } };
+        const gl = g.renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); let tag = '', q = null; const waiting = [];
+        window.__freeze = () => { live = false; g.gpuTimer.begin = () => { q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); }; g.gpuTimer.end = () => { gl.endQuery(ext.TIME_ELAPSED_EXT); waiting.push([q, tag]); }; };
+        window.__run = async (n, tags) => {
+          const got = { on: [], off: [] }, read = () => { while (waiting.length && gl.getQueryParameter(waiting[0][0], gl.QUERY_RESULT_AVAILABLE)) { const [x, t] = waiting.shift(); if (t) got[t].push(gl.getQueryParameter(x, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(x); } };
+          for (let i = 0; i < n + 10; i++) { const t = tags[i % tags.length]; window.__on = t === 'on'; tag = i < 10 ? '' : t; F.call(g, T); gl.flush(); await new Promise((r) => setTimeout(r, 0)); read(); while (waiting.length > 3) { await new Promise((r) => setTimeout(r, 1)); read(); } }
+          while (waiting.length) { await new Promise((r) => setTimeout(r, 2)); read(); } return got;
+        };
+      }, Number(E.CARS ?? 7));
+      await p.waitForTimeout(2500); await p.evaluate(() => __freeze());
+    }
+    if (tier === (E.TIERS ?? 'mid,high').split(',')[0]) console.log(await pages[0].evaluate(() => { const gl = __game.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return gl.getParameter(x.UNMASKED_RENDERER_WEBGL); }));
+    const mid = (a) => { a.sort((x, y) => x - y); return a[a.length >> 1]; }, low = (a) => a[Math.floor(a.length * 0.2)], all = { on: [], off: [] };
+    for (let r = 0; r < Number(E.ROUNDS ?? 6); r++) {
+      if (E.DRY) for (const [p, t] of r % 2 ? [[pages[0], 'on'], [pages[1], 'off']] : [[pages[1], 'off'], [pages[0], 'on']]) all[t].push(...(await p.evaluate((t) => __run(30, [t]), t))[t]);
+      else { const g = await pages[0].evaluate(() => __run(80, ['on', 'off'])); all.on.push(...g.on); all.off.push(...g.off); }
+    }
+    const [a, c] = [mid(all.off), mid(all.on)]; console.log(E.DRY ? 'dry' : 'rain', tier, `without ${a.toFixed(3)} ms, with ${c.toFixed(3)} ms: +${(c - a).toFixed(3)} ms, ${((a / c - 1) * 100).toFixed(1)} % pictures a second; fifth best ${low(all.off).toFixed(3)} / ${low(all.on).toFixed(3)}, ${all.on.length} pictures each`);
+    if (E.SHOT) await pages[0].screenshot({ path: `temp/tools/out/drops/cost-${tier}-${E.GPU}.jpg`, type: 'jpeg', quality: 88 });
+    for (const p of pages) await p.context().close();
+  }
+} catch (e) { console.log('ERROR', String(e.stack).slice(0, 600)); } finally { await b.close(); stop(); }
