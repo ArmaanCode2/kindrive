@@ -120,8 +120,8 @@ const COLLIDER_VERTS_PER_ROW = 4 + 2 * COLLIDER_POINTS;
  * snagged a scraping car on its internal edges, and plain overlapping boxes on their end faces (a car
  * pressed a few millimetres into one face meets the next box's end face edge-on): any glancing contact
  * read as a crash. So each block's full-width part runs a little past its segment at both ends and
- * then tapers to a point over WALL_TAPER, hidden inside its neighbour: where a car passes from one block
- * to the next, the face it meets turns away from it by only atan(halfWidth / WALL_TAPER).
+ * then narrows by WALL_NARROWS over WALL_TAPER, hidden inside its neighbour, and closes there: where a car passes from one
+ * block to the next, the face it meets turns away from it by only atan(WALL_NARROWS / WALL_TAPER).
  * Offsets from the median centre (our side negative), heights above the road at the block centre.
  */
 export const BARRIER_WALLS: readonly { offset: number; height: number; halfWidth: number; halfHeight: number }[] = [
@@ -137,6 +137,13 @@ export const BARRIER_WALLS: readonly { offset: number; height: number; halfWidth
 export const WALL_HALF_LENGTH = 3.1;
 /** Length of the taper past each end of the full-width part (stays inside the neighbour). */
 export const WALL_TAPER = 4.5;
+/**
+ * And by how much each side of it comes in there, metres. In the tightest bend (radius 196 m, road.ts) two blocks stand 1.5 degrees
+ * askew, and this one's end would come out of its neighbour's face with less than 0.13.
+ */
+export const WALL_NARROWS = 0.14;
+/** From there it closes to an edge within this length. */
+export const WALL_TIP = 0.4;
 /** Barrier boxes per chunk. */
 export const WALL_BOXES = (ROWS - 1) * BARRIER_WALLS.length;
 /** In a tunnel, on top of those: walls from the height of the rail up, their faces on its line, and the vault as a flat ceiling. Nothing gets out. */

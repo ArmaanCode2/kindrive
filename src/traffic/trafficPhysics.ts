@@ -5,7 +5,7 @@
 // P4: each hit is also reported (newHits, world coordinates) so multiplayer can claim it, and a car someone
 // else claimed leaves this client's schedule too (claim).
 import type { BodyState } from '../net/protocol';
-import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
+import { GROUP, groups, PHYSICS_DT, RAPIER, type PhysicsWorld } from '../physics/physics';
 import type { Road } from '../world/road';
 import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
 import { carHeading } from './lanePose';
@@ -17,8 +17,12 @@ const MAX_BODIES = 40;
 const RIDE_HEIGHT = 0.08; // gap between box bottom and road while kinematic
 /** Fastest a promoted car may move up or down to stay on the road (m/s). */
 const MAX_LIFT_SPEED = 3;
+/** A wreck that lies still goes after this long, but only once we are so far past it: nothing vanishes before one's eyes. */
 const DESPAWN_REST_SECONDS = 6;
+const DESPAWN_RESTING_BEHIND = 40;
 const DESPAWN_BEHIND = 150;
+/** A touch that would change a car's speed by less than this in one step, m/s, is a brush: it stays on its way. */
+const BRUSH = 1;
 const DRIVE_GAIN = 3;
 /** closingIn: the fastest and the longest car there is, how far beside us one still counts (m), and how many moments it looks at. */
 const FASTEST = Math.max(...OUR_LANE_INDEXES.map((i) => LANES[i].velocity));
@@ -99,6 +103,9 @@ export class TrafficPhysics {
   /** Cars hit during the last postStep, entries 0..newHitCount-1 (reused objects). */
   readonly newHits: TrafficHit[] = [newHit(), newHit(), newHit(), newHit()];
   newHitCount = 0;
+  /** Cars touched during the last postStep, brushes as well as hits, entries 0..newTouchCount-1. */
+  readonly newTouches = new Float64Array(8);
+  newTouchCount = 0;
   /** An impact between the player's chassis and a scheduled car leaves it to physics as a hit. */
   private readonly onContact = (ev: RAPIER.TempContactForceEvent): void => {
     const a = ev.collider1(), b = ev.collider2();
@@ -107,12 +114,17 @@ export class TrafficPhysics {
     this.listener?.(ev, other);
     const e = this.byCollider.get(other);
     if (!e || e.mode === 'hit') return;
+    if (this.newTouchCount < this.newTouches.length) this.newTouches[this.newTouchCount++] = e.id;
+    if (ev.totalForceMagnitude() * PHYSICS_DT < MODELS[e.model].mass * BRUSH) return;
     if (e.mode === 'kinematic') {
       // Hit before the promotion rule saw it coming: it drives on at its own speed, it does not stop dead.
       // (The body can't say: Rapier reports no velocity for a position-driven one.)
       this.promote(e, e.vx, e.vz);
     }
     e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.wreck));
+    // On the road by itself from now on: its box goes down by the gap it drove with, or the drawn car would sink in by as much.
+    this.sv.x = this.sv.z = 0; this.sv.y = -RIDE_HEIGHT;
+    e.collider.setTranslationWrtParent(this.sv);
     e.mode = 'hit';
     e.restSeconds = 0;
     this.removed.add(e.id);
@@ -199,8 +211,8 @@ export class TrafficPhysics {
         const t = e.body.translation(this.sv);
         const lv = e.body.linvel(this.sv2);
         e.restSeconds = Math.hypot(lv.x, lv.y, lv.z) < 0.3 ? e.restSeconds + dt : 0;
-        const behind = playerWorldZ - (t.z + this.physics.originZ) > DESPAWN_BEHIND;
-        if (e.restSeconds > DESPAWN_REST_SECONDS || behind) this.release(e);
+        const past = playerWorldZ - (t.z + this.physics.originZ);
+        if (past > (e.restSeconds > DESPAWN_REST_SECONDS ? DESPAWN_RESTING_BEHIND : DESPAWN_BEHIND)) this.release(e);
       } else if (!e.seen) {
         this.release(e);
       }
@@ -217,7 +229,7 @@ export class TrafficPhysics {
       readPose(e.body, e.curr);
     }
     this.chassisHandle = playerChassis.handle;
-    this.newHitCount = 0;
+    this.newHitCount = this.newTouchCount = 0;
     this.listener = listener;
     this.physics.events.drainContactForceEvents(this.onContact);
     this.listener = null;
@@ -342,7 +354,7 @@ export class TrafficPhysics {
   clear(): void {
     this.releaseBodies();
     this.removed.clear();
-    this.newHitCount = 0;
+    this.newHitCount = this.newTouchCount = 0;
   }
 
   activeCount(): number {

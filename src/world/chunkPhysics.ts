@@ -8,22 +8,23 @@
 // with FIX_INTERNAL_EDGES so bodies sliding over the asphalt (wrecks, ragdolls) don't catch on its edges
 // either; that flag makes the mesh one-sided, and chunkGeometry writes every triangle facing up.
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
-import { BARRIER_WALLS, CLOSED, JAMB, JAMBS, TUBE_BOXES, TUBE_WALLS, WALL_BOXES, WALL_FLOATS, WALL_HALF_LENGTH, WALL_TAPER, type ChunkBuffers } from './chunkGeometry';
+import { BARRIER_WALLS, CLOSED, JAMB, JAMBS, TUBE_BOXES, TUBE_WALLS, WALL_BOXES, WALL_FLOATS, WALL_HALF_LENGTH, WALL_NARROWS, WALL_TAPER, WALL_TIP, type ChunkBuffers } from './chunkGeometry';
 import { OPEN, TUNNEL } from './works';
 
 /** Friction of the barrier blocks (low: a scraping car slides along). */
 export const WALL_FRICTION = 0.3;
 
 /**
- * A barrier block in its own frame: full width (2 hw) and height (2 hh) for |z| <= WALL_HALF_LENGTH, then
- * tapering to an edge on the centre line WALL_TAPER further on at both ends.
+ * A barrier block in its own frame: full width (2 hw) and height (2 hh) for |z| <= WALL_HALF_LENGTH, then a little
+ * narrower over WALL_TAPER, and closing to an edge on the centre line WALL_TIP further on, at both ends.
  */
 export function wallBlockPoints(hw: number, hh: number): Float32Array {
-  const L = WALL_HALF_LENGTH, T = L + WALL_TAPER;
+  const L = WALL_HALF_LENGTH, T = L + WALL_TAPER, end = T + WALL_TIP, narrow = hw - WALL_NARROWS;
   const pts: number[] = [];
   for (const y of [-hh, hh]) {
     for (const z of [-L, L]) pts.push(-hw, y, z, hw, y, z);
-    pts.push(0, y, -T, 0, y, T);
+    for (const z of [-T, T]) pts.push(-narrow, y, z, narrow, y, z);
+    pts.push(0, y, -end, 0, y, end);
   }
   return new Float32Array(pts);
 }

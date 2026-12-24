@@ -103,6 +103,9 @@ export interface SimSnapshot {
   /** P4: traffic cars this car hit on this step, entries 0..newHitCount-1 (claim them in multiplayer). */
   newHits: HitState[];
   newHitCount: number;
+  /** Traffic cars it touched on this step, brushes as well as hits: their ids, entries 0..touchCount-1. */
+  touches: Float64Array;
+  touchCount: number;
 }
 
 export const newPose = (): Pose => ({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
@@ -124,7 +127,7 @@ export function createSnapshot(removedIds: ReadonlySet<number>): SimSnapshot {
     wrecks: [], wreckCount: 0, removedIds,
     crash: null, hardHit: 0,
     ragdolls: Array.from({ length: MAX_RAGDOLLS }, newRagdollState), ragdollCount: 0,
-    newHits: Array.from({ length: 4 }, () => ({ id: 0, state: newBodyState() })), newHitCount: 0,
+    newHits: Array.from({ length: 4 }, () => ({ id: 0, state: newBodyState() })), newHitCount: 0, touches: new Float64Array(8), touchCount: 0,
   };
 }
 

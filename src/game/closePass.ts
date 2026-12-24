@@ -65,6 +65,12 @@ export class ClosePasses {
     this.ids.fill(-1);
   }
 
+  /** You touched that car: driving past it is no close pass any more. */
+  touch(id: number): void {
+    const slot = this.ids.indexOf(id);
+    if (slot >= 0) this.gaps[slot] = Number.NEGATIVE_INFINITY;
+  }
+
   /** Start of a frame: your car. `time`: run time, s; `offset`: from the middle of the road, m. */
   begin(time: number, z: number, offset: number, halfLength: number, halfWidth: number, speed: number): void {
     this.at = time;

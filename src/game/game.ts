@@ -705,7 +705,8 @@ export class Game {
    */
   private comeBack(z: number, speed: number): void {
     const you = Math.max(0, this.session?.you ?? 0);
-    this.sim.comeBack(z, ROAD.laneOffset(you % ROAD.lanes, -1), speed);
+    // (Who sees nothing comes back where the traffic is as slow as they are; whoever sees, in their own lane.)
+    this.sim.comeBack(z, ROAD.laneOffset(this.session?.blind ? 0 : you % ROAD.lanes, -1), speed);
     this.race.moved();
     this.afterRestart();
     this.crash.comeBack(you);
@@ -731,7 +732,7 @@ export class Game {
   /** After a physics step of our own car in a room: through the gate, or a touch of the traffic in a strict race. */
   private raceStep(session: MultiplayerSession, race: Readonly<RaceChoice>, now: number): void {
     const snap = this.sim.snapshot;
-    if (race.strict && snap.newHitCount > 0) this.race.touch(now);
+    if (race.strict && snap.touchCount > 0) this.race.touch(now);
     if (this.crash.flow.crashed) return; // (a wreck that slides through the gate has not finished; the car may come back)
     const at = this.race.step(race.km, this.sim.worldZ(), snap.runTime * 1000);
     if (!(at === at)) return;
@@ -1446,6 +1447,7 @@ export class Game {
         session?.afterStep();
         this.physicsTimes.push(sim.lastStepMs);
         if (ownCar) this.crash.afterStep(now, this.dctx, sim.snapshot.runTime * 1000);
+        for (let i = 0; i < sim.snapshot.touchCount; i++) this.passes.touch(sim.snapshot.touches[i]);
         if (racing) this.raceStep(session!, session!.timelineRace, now);
       }
       if (racing && !flow.crashed && this.race.touchDue(now)) this.touchedOut(session!);

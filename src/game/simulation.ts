@@ -67,6 +67,8 @@ const CLOCK_SLEW_SHARE = 0.1;
 const GHOST_MARGIN_LONG = 1.5;
 const GHOST_MARGIN_LAT = 0.5;
 /** Physics steps a resumed car stays a ghost (RESUME_GHOST_MS). Counted in steps, so clock snaps can't shorten it. */
+/** After a jump of the clock: until the traffic has its bodies again. */
+const SNAP_GHOST_STEPS = 2;
 const RESUME_GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
 /**
  * After that it stays a ghost while a faster car would reach it within CLOSING_SECONDS: traffic never brakes, and whoever comes
@@ -243,6 +245,8 @@ export class Simulation {
       this.runTime = targetSeconds;
       this.traffic.resetBubble();
       this.clockSnaps++;
+      // The traffic is put somewhere else, maybe where we are: solid again once nobody is in us.
+      if (!this.crashed) { this.ghostSteps = Math.max(this.ghostSteps, SNAP_GHOST_STEPS); this.updateGhost(); }
     } else {
       const stepped = this.runTime - this.lastSyncRunTime; // NaN on the first call of a run
       const limit = stepped > 0 ? Math.max(CLOCK_SLEW_SECONDS, Math.min(CLOCK_SNAP_SECONDS, stepped) * CLOCK_SLEW_SHARE) : CLOCK_SLEW_SECONDS;
@@ -817,6 +821,8 @@ export class Simulation {
       Object.assign(out.state, hits[i].state);
     }
     s.newHitCount = nh;
+    s.touchCount = this.traffic.newTouchCount;
+    for (let i = 0; i < s.touchCount; i++) s.touches[i] = this.traffic.newTouches[i];
     s.ragdollCount = this.ragdolls.fill(s.ragdolls);
   }
 
