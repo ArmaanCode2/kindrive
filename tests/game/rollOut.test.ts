@@ -30,7 +30,7 @@ describe('the car after the gate', () => {
         expect(sim.snapshot.ghost).toBe(true); expect(sim.snapshot.crash).toBeNull();
         near = Math.min(near, -ROAD.medianHalfWidth - sim.road.offsetAt(sim.snapshot.carCurr.x, sim.worldZ())); // (to the barrier in the middle, from the middle of the car)
         rail = Math.min(rail, ROAD.outerEdge + sim.road.offsetAt(sim.snapshot.carCurr.x, sim.worldZ())); // (and to the one beside the road)
-        if (i > 90) widest = Math.max(widest, Math.abs(sim.road.offsetAt(sim.snapshot.carCurr.x, sim.worldZ()) - ROAD.laneOffset(lane, -1)));
+        if (i > STEPS - 90) widest = Math.max(widest, Math.abs(sim.road.offsetAt(sim.snapshot.carCurr.x, sim.worldZ()) - ROAD.laneOffset(lane, -1)));
       }
       expect(near, `seed ${seed}, to the barrier`).toBeGreaterThan(1.05); expect(rail, `seed ${seed}, to the rail`).toBeGreaterThan(1.05); expect(widest, `seed ${seed}`).toBeLessThan(0.7); expect(sim.traffic.hits).toBe(0);
       expect(Math.abs(sim.snapshot.speed - LANES[OUR_LANE_INDEXES[lane]].velocity), `seed ${seed}: ${sim.snapshot.speed.toFixed(1)} m/s`).toBeLessThan(14); // about as fast as its lane

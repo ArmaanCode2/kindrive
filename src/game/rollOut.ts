@@ -11,7 +11,7 @@ import type { SimInput, Simulation } from './simulation';
  * It aims at the lane this many seconds ahead, no nearer and no further than so many metres; `gain`: how many times the turning that
  * takes it asks for (the car answers late); `turn`: how quickly the wheel follows, 1/s; `most`: it never steers harder. (temp/tools/rollout.ts measures it: further ahead it cuts the bends.)
  */
-export const AIM = { ahead: 0.6, near: 12, far: 60, gain: 3, turn: 12, most: 0.8 };
+export const AIM = { ahead: 0.45, near: 12, far: 60, gain: 4, turn: 12, most: 0.8 };
 /** So far it looks for traffic, m; so much room it wants before and behind, between the middles of the cars; and how much faster or slower than the lane it may be for that, m/s. */
 const SEES = 70, ROOM = 26, HURRY = 7, WAIT = 9;
 
