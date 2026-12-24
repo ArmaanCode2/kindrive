@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { SAVE_COALESCE_MS } from '../../server/room';
 import { PARTY } from '../../src/game/party';
-import { choiceOf, modeOf } from '../../src/game/race';
+import { choiceOf, levelOf, modeOf } from '../../src/game/race';
 import { parseServerMessage } from '../../src/net/validate';
 import { DEFAULT_TRAFFIC, TRAFFIC_LEVELS } from '../../src/traffic/conveyor';
 import { Harness, type Sock } from './harness';
@@ -14,6 +14,7 @@ describe('how much traffic', () => {
   it('is normal until the leader picks; everyone is told; the same choice again is free', () => {
     const h = new Harness(); const a = h.join(), b = h.join();
     expect(DEFAULT_TRAFFIC).toBe(TRAFFIC_LEVELS[2]); // (the one in the middle)
+    expect([levelOf(choiceOf('race')), levelOf(choiceOf('race'), 'busy'), levelOf(choiceOf('copilot'), 'busy')]).toEqual([DEFAULT_TRAFFIC, 'busy', DEFAULT_TRAFFIC]);
     expect(h.room.snapshot()).not.toHaveProperty('traffic');
     h.send(a, { t: 'traffic', traffic: 'packed' });
     expect(b.last('room')?.room.traffic).toBe('packed');
