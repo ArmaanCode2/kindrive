@@ -192,7 +192,7 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   out.carLights = Math.max(smooth(14, 6, e), smooth(0.15, 0.4, c.rain), smooth(0.4, 0.8, c.fog));
   out.beam = Math.max(1.25 * out.lamps, 0.12 + 0.18 * low * (1 - 0.6 * dew) + 0.12 * rain + 0.1 * c.storm);
   out.exposure = mix(a.exposure, b.exposure, t) * (1 + 0.06 * c.storm);
-  out.bloom = mix(0.35, 0.95, out.lamps) + 0.2 * c.fog;
+  out.bloom = mix(0.35 - 0.12 * low, 0.95, out.lamps) + 0.2 * c.fog;
   // Dark corners: with a low sun, in rain and at night.
   out.vignette = Math.max(0.16 + 0.24 * low, mix(0.16, 0.5, out.lamps), 0.42 * rain);
 
