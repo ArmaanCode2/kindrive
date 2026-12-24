@@ -249,7 +249,7 @@ export class Simulation {
       this.clockSnaps++;
       // The traffic is put somewhere else. If that is where we are, we let it out of us before we are solid again; else nothing changes.
       const p = this.car.currPos, z = p.z + this.bodiesOriginZ;
-      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, z, this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
+      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, this.road.alongAt(p.x, z), this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
         this.ghostSteps = SNAP_GHOST_STEPS;
         this.ghostJumped = true;
         this.updateGhost();
@@ -472,11 +472,11 @@ export class Simulation {
     return s;
   }
 
-  /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. `newRoad`: on a road of its own, too; returns whether the road is another one now. */
-  restart(newRoad = false): boolean {
+  /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. `newRoad`: on a road of its own, too; returns whether the road is another one now. `level`: how full the road is. */
+  restart(newRoad = false, level: TrafficLevel = DEFAULT_TRAFFIC): boolean {
     this.runCount++;
     const seed = this.soloSeed ? hashInts(this.seed, this.runCount, this.soloSeed) : hashInts(this.seed, this.runCount), changed = newRoad && this.takeRoad(seed);
-    this.restartRun(seed, 0);
+    this.restartRun(seed, 0, undefined, undefined, undefined, undefined, level);
     return changed;
   }
 
@@ -761,7 +761,7 @@ export class Simulation {
       if (!ghost && this.ghostHold > 0) {
         this.ghostHold--;
         const z = t.z + this.bodiesOriginZ;
-        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, z, this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
+        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, this.road.alongAt(t.x, z), this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
       }
     }
     if (this.paused || !ghost) this.ghostJumped = false;

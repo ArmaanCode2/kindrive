@@ -2,6 +2,7 @@
 // directly, one is put behind the other and a little faster, and both pages feel the touch, each on its own. About 15 s.
 // (Not part of the long scenario: its bots do not look out for each other, and a bump there would be an accident.)
 import { START_DELAY_MS } from '../src/net/protocol';
+import { trafficLevel } from '../src/traffic/conveyor';
 import { Bot } from './bot';
 import type { ScenarioEnv } from './scenario';
 
@@ -39,11 +40,13 @@ export async function runBumpBots(env: ScenarioEnv, build?: string): Promise<str
     }
     const [front, back] = bots;
     front.chooseBumping(true); // (the first one in leads the room)
-    check('both see that the leader turned bumping on', await waitFor(() => bots.every((b) => b.room?.bumping === true), 3000));
+    front.chooseTraffic('calm'); // (nearly nobody in the way of the two)
+    check('both see that the leader turned bumping on, and the traffic down', await waitFor(() => bots.every((b) => b.room?.bumping === true && b.room.traffic === 'calm'), 3000));
     if (!check('the two are linked directly', await waitFor(() => front.linkTo(back.you)?.path === 'direct' && back.linkTo(front.you)?.path === 'direct', 15_000))) return failures;
     for (const b of bots) b.setReady(true);
     if (!check('both drive', await waitFor(() => bots.every((b) => b.driving && b.runTimeSec() > FROM_S), START_DELAY_MS + 1000 * FROM_S + 10_000))) return failures;
     check('the run has bumping on', bots.every((b) => b.run?.bumping === true));
+    check('and the traffic that was picked', bots.every((b) => b.run?.traffic === 'calm') && trafficLevel() === 'calm', trafficLevel());
     front.driver.holdLane();
     const both = (): boolean => front.touchesOf(back.you) > 0 && back.touchesOf(front.you) > 0;
     let touched = false;

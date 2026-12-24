@@ -49,7 +49,7 @@ class Page {
       code: 'ABC234', url: 'ws://room', nickname: name, clientId: `cid-${name}`, localNow: () => w.timers.now,
       host: {
         snapshot: sim.snapshot,
-        startRun: (seed, slot, car, sky, race) => sim.restartRun(seed, slot, car, sky, trafficOf(race)),
+        startRun: (seed, slot, car, sky, race, tune, traffic) => sim.restartRun(seed, slot, car, sky, trafficOf(race), tune, traffic),
         setBumps: (on) => { sim.setBumps(on); return sim.bumps; },
         setClockFrozen: (frozen) => sim.setClockFrozen(frozen),
         syncRunTime: (s) => sim.syncRunTime(s),

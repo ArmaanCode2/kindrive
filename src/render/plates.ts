@@ -186,6 +186,7 @@ const HANGS = [0.27, -0.33, 0.38, -0.24, -0.4, 0.3, -0.29, 0.35] as const;
 /** From here to there, metres, the name grows over the whole plate, and the plate by so much; its holder no longer fits then, so it stands that far off the car. */
 export const FAR = { name: [5, 13], plate: [6, 26], bigger: 0.35, off: 0.045 } as const;
 const between = (x: number, [from, to]: readonly [number, number]): number => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
+
 /** How far a plate hangs, rad, `seconds` after it lost a screw: it falls, swings, and comes to rest. */
 export function hanging(slot: number, seconds: number): number {
   const t = Math.max(0, seconds);
@@ -251,11 +252,9 @@ export class Plates {
       this.p.z += (front ? 1 : -1) * grown * FAR.off;
       this.m.compose(this.p, this.q.setFromEuler(this.e), this.s.set(size, size, size));
       if (hang !== 0) {
-        // Round its screw, which stays where it was: the plate's middle moves instead.
-        const s = PLATE.screw * Math.sign(hang), c = this.m.elements, x = Math.cos(hang) * s, y = -Math.sin(hang) * s;
-        // (The screw in the plate's own axes, before it hung: there it is at s.)
-        const rx = c[0] * x + c[4] * y, ry = c[1] * x + c[5] * y, rz = c[2] * x + c[6] * y;
-        c[12] += rx - c[0] * s; c[13] += ry - c[1] * s; c[14] += rz - c[2] * s;
+        // It turns round its screw, not round its middle: that moves by as much as the screw would have.
+        const s = PLATE.screw * Math.sign(hang), c = this.m.elements, x = Math.cos(hang) * s, y = -Math.sin(hang) * s; // (x, y: where the screw was, in the axes of the plate as it hangs)
+        for (let k = 0; k < 3; k++) c[12 + k] += c[k] * (x - s) + c[4 + k] * y;
       }
       im.setMatrixAt(i, this.m.premultiply(this.pose));
       this.state.setXYZW(i, slot, share, front ? Math.min(1, dent) : 0, front ? -1 : brake);

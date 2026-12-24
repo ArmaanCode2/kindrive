@@ -75,9 +75,11 @@ describe('police chase, whole pages', () => {
     expect(r.z - cop.z).toBeGreaterThan(FAR_BEHIND_M);
     expect(cop.session.farBehind).toBe(true);
     expect(r.session.farBehind).toBe(false);
+    expect([cop.session.voting, r.session.voting]).toEqual(['none', 'now']); // (the run menu has no button for a vote then)
     cop.speed = 32;
     cop.session.toggleRestart();
     await p.go(300, undefined, 2);
+    expect(cop.session.voting).toBe('none'); // (on the way back)
     cop.session.toggleRestart();
     await p.go(2500, undefined, 2);
     expect(cop.me.restart).toBe(false);
@@ -85,5 +87,7 @@ describe('police chase, whole pages', () => {
     expect(r.z - cop.z).toBeLessThan(270);
     expect(r.session.remotes[cop.session.you].visible).toBe(true);
     expect(r.director.wrecks.hasPlayer(cop.session.you)).toBe(false);
+    await p.go(2000, undefined, 2);
+    expect(cop.session.voting).toBe('now');
   }, 60_000);
 });
