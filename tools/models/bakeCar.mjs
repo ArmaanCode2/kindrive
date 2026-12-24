@@ -10,6 +10,7 @@
 //              q: { m: material's name, o: names of its nodes, c: its middle, n: its normal, rgb: its colour, size: of the piece? }
 //              parts: 'body', 'glass', 'wheel' (one is enough: `wheel` says which), 'cabin', 'steering' (turns with the wheel), 'shell' (roof
 //              and pillars from inside; not drawn while the camera flies out of the car after a crash)
+//   mirror(q)  true: this triangle changes sides, before `sort` sees it (q: m, o, c as in the file). For the inside of a car with the wheel on the right
 //   looks      materials of its own: { name: { color, surface: [coat, headlamp, tail lamp, own colour], metal, rough } }; use them as LOOK.name
 //   wheel      { at: middle of the wheel taken, radius, width, side: 1 left or -1 right }, rim: radius of the rim as a share of the tyre's
 //   steering   { at, tilt, radius }: the middle of the rim, how far its top leans away from the driver (more than 0; temp/tools/cars/rim.mjs measures it), its radius
@@ -43,8 +44,10 @@ for (const q of parts) {
     // The files are drawn from both sides, the game only from the front: turn what is wound against its normals.
     const a = v[1].map((x, j) => x - v[0][j]), b = v[2].map((x, j) => x - v[0][j]), f = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     if (n.reduce((s, m) => s + m[0] * f[0] + m[1] * f[1] + m[2] * f[2], 0) < 0) { v.reverse(); n.reverse(); }
-    const mid = (l) => [0, 1, 2].map((j) => (l[0][j] + l[1][j] + l[2][j]) / 3), u = q.uv ? (k.reduce((s, i) => s + q.uv[i * 2], 0) / 3) : 0, w = q.uv ? (k.reduce((s, i) => s + q.uv[i * 2 + 1], 0) / 3) : 0;
-    const tri = { m: q.material, o: q.path, c: mid(v), n: mid(n), get rgb() { return colorAt(q, u, w); }, get box() { return piece ? piece(k[0]) : null; } };
+    const mid = (l) => [0, 1, 2].map((j) => (l[0][j] + l[1][j] + l[2][j]) / 3), over = car.mirror?.({ m: q.material, o: q.path, c: mid(v) }) === true;
+    if (over) { for (const x of [...v, ...n]) x[0] = -x[0]; v.reverse(); n.reverse(); }
+    const u = q.uv ? (k.reduce((s, i) => s + q.uv[i * 2], 0) / 3) : 0, w = q.uv ? (k.reduce((s, i) => s + q.uv[i * 2 + 1], 0) / 3) : 0;
+    const tri = { m: q.material, o: q.path, c: mid(v), n: mid(n), get rgb() { return colorAt(q, u, w); }, get box() { const b = piece ? piece(k[0]) : null; return b && over ? { lo: [-b.hi[0], b.lo[1], b.lo[2]], hi: [-b.lo[0], b.hi[1], b.hi[2]] } : b; } };
     const to = car.sort(tri); if (!to) { lost.set(q.material, (lost.get(q.material) ?? 0) + 1); continue; }
     for (const [part, mat] of Array.isArray(to[0]) ? to : [to]) { if (mat === undefined) throw new Error(`no such material: ${q.material}`); bins[part].push({ v, n, mat }); }
   }

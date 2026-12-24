@@ -14,9 +14,10 @@ Each came from its own page as a download (glTF) and lies in `car_models/raw/<id
 | `swift` | "2024 Suzuki Swift Hybrid Plus", https://sketchfab.com/3d-models/e044b2bf74c34dbbba73be7abfdd9593 | Ddiaz Design | CC BY-NC-SA 4.0 |
 | `brz` | "2024 Subaru BRZ tS", https://sketchfab.com/3d-models/7bccb635920343d9b03823bf09cb0f43 | Ddiaz Design | CC BY-NC-SA 4.0 |
 | `m8` | "2020 BMW M8 Competition Coupé", https://sketchfab.com/3d-models/f68a25584899494391c8f2ae28c03b2f | Ddiaz Design | CC BY-NC-SA 4.0 |
+| `scorpio` | "2022 Mahindra Scorpio-N", https://sketchfab.com/3d-models/538b10f2860f44e694dc3e9d3e223bf8 | BHP3D | CC BY 4.0 |
 
 Changed by us: badges, names, stickers and number plates taken off and closed with smooth paint; the body in the player's colour; materials; number of triangles, in
-four levels; displays, mirrors and lamps that work. The inside of the Fortuner is our own (its model has none), and so are the passenger seats of the Porsche.
+four levels; displays, mirrors and lamps that work. The inside of the Scorpio is mirrored (its model has the wheel on the right). The inside of the Fortuner is our own (its model has none), and so are the passenger seats of the Porsche.
 Our versions of the Swift, the BRZ and the M8 are under CC BY-NC-SA 4.0 like their models, not under the licence of the game.
 
 ## The cars in the traffic

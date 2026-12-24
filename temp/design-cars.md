@@ -97,7 +97,12 @@ Learned while making them:
 - A car with the wheel on the right: `mirror(q)` in its recipe turns the inside round before `sort` sees it.
 - A second page server in a working copy with a linked `node_modules` rebuilds Vite's cache there for everybody: give it a `cacheDir` of its own.
 
-## 8. The next two cars (asked for on 2026-12-24; the M8 is built)
+- (Scorpio) 1,354,000 triangles in the file: a bake takes 80 to 190 s. The names of its materials say nothing, those of the nodes do. On Low lenses, grille and bumper
+  lamps are sheets made by hand: at 6,500 triangles the real ones become splinters.
+- (Scorpio) A bright roof lining glows at night: darken it in `looks` and look at it by night.
+- Maker's signs hide on the hub of the steering wheel, in the wheel caps and behind side windows: look at each of these places at every level.
+
+## 8. The next two cars (asked for on 2026-12-24; both are built)
 
 | | `scorpio` | `m8` |
 |---|---|---|

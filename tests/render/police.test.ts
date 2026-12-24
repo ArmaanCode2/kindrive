@@ -177,8 +177,8 @@ describe('PoliceCars', () => {
     expect(picture(0)).toBe(false); expect(scene.children).toHaveLength(0); expect(WORLD.kdBeacons.value).toBe(0); expect(red(all[2])).toBeLessThan(2);
   });
   it('makes what it needs bit by bit when nobody asked for it before, then shows it', () => {
-    let pictures = 0; while (!picture(0b11) && pictures < 60) pictures++;
-    expect(pictures).toBeGreaterThan(5); expect(pictures).toBeLessThan(50); expect(red(all[0])).toBeGreaterThan(128); expect(red(all[2])).toBeLessThan(2);
+    const most = 12 + 7 * CAR_IDS.length; let pictures = 0; while (!picture(0b11) && pictures < 2 * most) pictures++; // (seven for each kind of car, and some for all)
+    expect(pictures).toBeGreaterThan(5); expect(pictures).toBeLessThan(most); expect(red(all[0])).toBeGreaterThan(128); expect(red(all[2])).toBeLessThan(2);
   });
   it('draws eight police cars in one more draw for each kind of car, and lights the road with the nearest', () => {
     expect(picture(0xff)).toBe(true);

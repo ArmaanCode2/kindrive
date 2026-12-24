@@ -17,7 +17,7 @@ const rateOf = (id: CarId, band: number): number => (TURN * bandRpm(id, band)) /
 /** Share of a track's loudness that lies over `hz`. */
 const over = (x: Float32Array, hz: number, rate: number): number => loudness(filter(x.slice(), 'high', hz, 0.707, 0, true, rate)) / loudness(x);
 const biggestStep = (x: Float32Array): number => { let m = 0; for (let i = 1; i < x.length; i++) m = Math.max(m, Math.abs(x[i] - x[i - 1])); return m; };
-const CYLINDERS: Record<CarId, number> = { swift: 4, fortuner: 4, brz: 4, porsche: 6, m8: 8 };
+const CYLINDERS: Record<CarId, number> = { swift: 4, fortuner: 4, brz: 4, porsche: 6, m8: 8, scorpio: 4 };
 
 describe('engines', () => {
   const gas = new Map(CAR_IDS.map((id) => [id, Array.from({ length: BANDS }, (_, b) => exhaustTrack(id, b, true))] as const));
@@ -47,7 +47,7 @@ describe('engines', () => {
   it('open up: brighter as the revs climb with the throttle open, and duller when it shuts', () => {
     for (const id of CAR_IDS) {
       const share = (band: number): number => over(gas.get(id)![band], 1500, rateOf(id, band));
-      if (id !== 'fortuner') expect(share(4), id).toBeGreaterThan(share(1) * 1.05); // (a diesel knocks hardest when it turns slowly)
+      if (id !== 'fortuner' && id !== 'scorpio') expect(share(4), id).toBeGreaterThan(share(1) * 1.05); // (a diesel knocks hardest when it turns slowly)
       expect(share(7), id).toBeGreaterThan(share(4) * 1.25);
       for (const band of [3, 6]) expect(over(exhaustTrack(id, band, false), 1500, rateOf(id, band)), id).toBeLessThan(share(band));
     }

@@ -334,7 +334,7 @@ MIT. See [LICENSE](LICENSE). Two things are not under it: the Swift, the BRZ and
 
 ## Credits
 
-The cars are made from these models, changed for the game: size, proportions, materials, fewer triangles, names and logos left out (`assets-src/cars/SOURCE.md` has the details). The first five are the cars players drive, the others the traffic.
+The cars are made from these models, changed for the game: size, proportions, materials, fewer triangles, names and logos left out (`assets-src/cars/SOURCE.md` has the details). The first six are the cars players drive, the others the traffic.
 
 | Model | By | Licence |
 |---|---|---|
@@ -343,6 +343,7 @@ The cars are made from these models, changed for the game: size, proportions, ma
 | [2024 Suzuki Swift Hybrid Plus](https://sketchfab.com/3d-models/e044b2bf74c34dbbba73be7abfdd9593) (Swift) | Ddiaz Design | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
 | [2024 Subaru BRZ tS](https://sketchfab.com/3d-models/7bccb635920343d9b03823bf09cb0f43) (BRZ) | Ddiaz Design | CC BY-NC-SA 4.0 |
 | [2020 BMW M8 Competition Coupé](https://sketchfab.com/3d-models/f68a25584899494391c8f2ae28c03b2f) (M8) | Ddiaz Design | CC BY-NC-SA 4.0 |
+| [2022 Mahindra Scorpio-N](https://sketchfab.com/3d-models/538b10f2860f44e694dc3e9d3e223bf8) (Scorpio) | BHP3D | CC BY 4.0 |
 | [Afsona - Modern Electric Vehicle - Hyper Car](https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1) (sports car: body and rims) | gbarzu | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Fictional supercar - V12 Goblin](https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786) (sports car: door mirrors) | ollitei | CC BY 4.0 |
 | [Concept Car 002](https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581) (sedan) | Unity Fan | CC BY 4.0 |

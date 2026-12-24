@@ -25,8 +25,9 @@ import type { SkyChoice } from '../world/conditions';
  * 17: Police chase with spikes (`spikes`, `play.chase.spikes`).
  * 18: Party night (`party` of a race choice), awards (`pass`, `hits` of a result).
  * 19: another car (`m8`): an older page would refuse a room with somebody in it.
+ * 20: another car (`scorpio`).
  */
-export const PROTOCOL_VERSION = 19;
+export const PROTOCOL_VERSION = 20;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;

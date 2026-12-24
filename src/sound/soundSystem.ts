@@ -95,7 +95,7 @@ export function assignVoices(cars: readonly Pick<HeardCar, 'on' | 'id'>[], ids: 
 const CRACKLE: Record<CarId, { from: number; least: number; most: number; loud: number }> = {
   swift: { from: 0.45, least: 5, most: 11, loud: 0.55 }, fortuner: { from: 0.7, least: 0, most: 2, loud: 0.25 },
   brz: { from: 0.42, least: 6, most: 14, loud: 0.66 }, porsche: { from: 0.36, least: 10, most: 22, loud: 0.74 },
-  m8: { from: 0.4, least: 5, most: 12, loud: 0.72 },
+  m8: { from: 0.4, least: 5, most: 12, loud: 0.72 }, scorpio: { from: 0.7, least: 0, most: 2, loud: 0.25 },
 };
 /**
  * When the gas counts as let go: it was over `from` (followed with `follow` a second) and is under `below`; and from `back` on
@@ -111,7 +111,7 @@ const PEDAL = { from: 0.45, below: 0.15, back: 0.3, follow: 12 } as const, GUESS
 const CHARACTER: Record<CarId, { bark: number; spit: number; whine: number; inlet: number; turbo: number; seats: number }> = {
   swift: { bark: 0.2, spit: 0, whine: 0.022, inlet: 0.26, turbo: 0, seats: 0.58 }, fortuner: { bark: 0.25, spit: 0, whine: 0.035, inlet: 0.22, turbo: 0.16, seats: 0.5 },
   brz: { bark: 0.35, spit: 0.3, whine: 0.024, inlet: 0.28, turbo: 0, seats: 0.54 }, porsche: { bark: 0.45, spit: 0.55, whine: 0.13, inlet: 0.32, turbo: 0, seats: 0.41 },
-  m8: { bark: 0.4, spit: 0.45, whine: 0.018, inlet: 0.24, turbo: 0.1, seats: 0.5 },
+  m8: { bark: 0.4, spit: 0.45, whine: 0.018, inlet: 0.24, turbo: 0.1, seats: 0.5 }, scorpio: { bark: 0.25, spit: 0, whine: 0.028, inlet: 0.22, turbo: 0.2, seats: 0.5 },
 };
 /** How much an engine's loudness wanders. */
 const BREATH = 0.25;

@@ -22,6 +22,7 @@ const FILES: Readonly<Record<CarId, readonly [Parts, Parts, () => Promise<{ PACK
   brz: [() => import('./models/brzFine'), () => import('./models/brzMid'), () => import('./models/brz')],
   porsche: [() => import('./models/porscheFine'), () => import('./models/porscheMid'), () => import('./models/porsche')],
   m8: [() => import('./models/m8Fine'), () => import('./models/m8Mid'), () => import('./models/m8')],
+  scorpio: [() => import('./models/scorpioFine'), () => import('./models/scorpioMid'), () => import('./models/scorpio')],
 };
 function packOf(id: CarId): CarPack {
   const p = packs[id];
@@ -97,7 +98,7 @@ const drawn = (id: CarId, r: Raw): THREE.BufferGeometry => geometry(r, LOOKS_OF(
 const shine = (id: CarId) => (mat: number): number => (mat < OWN_LOOKS ? bright(mat) : ((c) => Math.min(1, Math.max(c.r, c.g, c.b) * 1.9))(new THREE.Color(packOf(id).looks[mat - OWN_LOOKS].color)));
 
 /** Calipers in another colour than red. */
-const CALIPERS: Partial<Record<CarId, number>> = { brz: 0x26282c, m8: 0x2a2c30 };
+const CALIPERS: Partial<Record<CarId, number>> = { brz: 0x26282c, m8: 0x2a2c30, scorpio: 0xa01812 };
 
 /**
  * One front wheel around its middle, its outside toward +X, with its tyre and the dark round it. `fast`: as seen at speed. What
@@ -163,7 +164,7 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 }
 
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
-const THIRD: Partial<Record<CarId, { y: number; z: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 } };
+const THIRD: Partial<Record<CarId, { y: number; z: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 } };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
 export class PlayerModel {
