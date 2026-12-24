@@ -11,7 +11,7 @@ try {
     await p.goto(`http://127.0.0.1:${port}/?${env.MENU ? '' : 'solo&'}tier=${tier}&sky=${sky}&seed=${env.SEED ?? 1}`); const mode = env.MENU ? 'menu' : 'solo';
     await p.waitForFunction((m) => window.__game?.mode === m, mode, { timeout: 60000 });
     if (await p.evaluate(() => __store.get().driving.car) !== car) { await p.evaluate((c) => __store.update({ driving: { car: c } }), car); await p.waitForTimeout(300); await p.reload(); await p.waitForFunction((m) => window.__game?.mode === m, mode, { timeout: 60000 }); }
-    await p.waitForFunction((car) => __game.carView.carId === car, car, { timeout: 20000 }); await p.waitForTimeout(1500);
+    await p.waitForFunction((car) => __game.carView.carId === car, car, { timeout: 20000 }); await p.waitForFunction(() => !/Getting the road ready/.test(document.body.innerText), null, { timeout: 60000 }); await p.waitForTimeout(1500);
     await p.evaluate(() => { const g = __game, c = g.rig.camera, V = c.position.constructor, up = g.rig.update.bind(g.rig), fov = c.fov; g.rig.update = (...a) => { const r = up(...a), k = window.__dropsCam; if (k) { const [deg, h, d, x = 0, y = 0.6, z = 0, f = 38] = k, t = deg * Math.PI / 180, low = 0.57, at = new V(x, y - low, z).applyQuaternion(g.rot).add(g.pos); c.position.copy(new V(x + Math.sin(t) * d, h - low, z + Math.cos(t) * d).applyQuaternion(g.rot).add(g.pos)); c.lookAt(at); c.fov = f; c.updateProjectionMatrix(); c.updateMatrixWorld(); } return r; }; });
     if (env.SPEED) { await p.keyboard.down('w'); await p.waitForFunction((v) => __game.sim.snapshot.speed >= v, Number(env.SPEED), { timeout: 40000 }).catch(() => console.log('not that fast')); }
     await p.waitForTimeout(Number(env.SECONDS ?? 1) * 1000);

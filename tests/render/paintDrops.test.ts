@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { heroWhole } from '../../src/render/heroCars';
 import { BEADS, dropPixels, DROPS, PaintWater } from '../../src/render/paintDrops';
 import { patchSurface, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 
@@ -69,5 +70,15 @@ describe('the shader', () => {
   it('lets every pattern go on when the clock and the road start again after 1000', () => {
     const f = compile('paint').fragmentShader, lengths = [...f.matchAll(/\? ([\d.]+) : ([\d.]+), \( kdBack/g)].flatMap((x) => [Number(x[1]), Number(x[2])]);
     expect(lengths).toHaveLength(2); for (const x of lengths) expect(x % 1).toBe(0);
+  });
+  it('knows on every car how near its lamps are: all light at them, none on the roof, ahead and behind apart', () => {
+    for (const id of ['sedan', 'hatchback', 'sports'] as const) {
+      const g = heroWhole(id, 2), p = g.getAttribute('position'), f = g.getAttribute('finish'), s = g.getAttribute('surface'); let lamps = 0, roof = 0;
+      for (let i = 0; i < p.count; i++) {
+        if (s.getZ(i) > 0.9 && p.getZ(i) < 0 && Math.abs(p.getX(i)) > 0.31) { lamps++; expect(f.getW(i)).toBeGreaterThan(0.95); }
+        if (p.getY(i) > 1.2 && Math.abs(p.getZ(i)) < 0.5) { roof++; expect(f.getW(i)).toBeLessThan(0.1); }
+      }
+      expect(lamps + roof).toBeGreaterThan(roof);
+    }
   });
 });
