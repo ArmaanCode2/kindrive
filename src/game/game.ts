@@ -1487,7 +1487,7 @@ export class Game {
     if (session) {
       session.ownHead.yaw = this.ownHead.yaw;
       session.ownHead.pitch = this.ownHead.pitch;
-      session.afterSteps(tRender);
+      session.afterSteps(tRender, intervalMs);
       const count = countdownLabel(session.countdownRunMs());
       this.runHud.setCountdown(count);
       if (count !== this.counted) { this.counted = count; if (count !== '') this.sound.play(count.length > 1 ? 'go' : 'count', 'ui'); }

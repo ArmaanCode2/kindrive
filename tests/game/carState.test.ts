@@ -1,6 +1,6 @@
 import { FULL_LOCK, steerFromWire } from '../../src/vehicle/handling';
 import { describe, expect, it } from 'vitest';
-import { acceptSample, carFlags, countdownLabel, fillCarState, SendSchedule } from '../../src/game/carState';
+import { acceptSample, carFlags, countdownLabel, fillCarState, poseRunMs, SendSchedule } from '../../src/game/carState';
 import { createSnapshot } from '../../src/game/snapshot';
 import { newCarStateRecord } from '../../src/net/index';
 import { decodeCarState, encodeCarState } from '../../src/net/codec';
@@ -24,7 +24,7 @@ describe('fillCarState', () => {
     const rec = newCarStateRecord();
     fillCarState(s, 3, rec);
     expect(rec.playerId).toBe(3);
-    expect(rec.runMs).toBe(12346);
+    expect(rec.runMs).toBeCloseTo(12345.6, 6); // (not rounded: the frame has room for parts of a millisecond)
     expect(rec.tick).toBe(777);
     expect(rec.px).toBe(1.5);
     expect(rec.py).toBe(0.6);
@@ -38,6 +38,17 @@ describe('fillCarState', () => {
     expect(rec.wx).toBe(0);
     expect(rec.wy).toBe(0);
     expect(rec.wz).toBe(0);
+  });
+
+  it('sends the time of the physics step where the run clock was a little off it (stepTime.ts), never one before the start', () => {
+    const s = snap(), rec = newCarStateRecord();
+    s.runTime = 12.3456; s.poseShiftMs = -4.35;
+    expect(poseRunMs(s)).toBeCloseTo(12341.25, 6);
+    fillCarState(s, 0, rec);
+    expect(rec.runMs).toBeCloseTo(12341.25, 6);
+    s.runTime = 0.002;
+    fillCarState(s, 0, rec);
+    expect(rec.runMs).toBe(0);
   });
 
   it('the angle of the front wheels arrives in fine steps where they stand at speed: under 0.1 degrees around 2', () => {
