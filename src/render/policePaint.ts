@@ -1,10 +1,10 @@
 // What a police car is painted with: dark ends, white doors, a band in the player's own colour all round, lettering on both
-// sides, bonnet and boot, and big numbers for the roof. Worked out in code, for each of the three cars from its own bodywork
+// sides, bonnet and boot, and big numbers for the roof. Worked out in code, for each of the four cars from its own bodywork
 // (bodyMap.ts): between the wheels, under the windows, wherever a word fits. Nobody's real police wears it. Layout and use: policeGlsl.ts.
 import * as THREE from 'three';
 import type { CarId } from '../vehicle/cars';
 import { bodyMap, OTHER, PAINT, type BodyMap, type Side } from './bodyMap';
-import { heroBody } from './heroCars';
+import { playerCar } from './playerModels';
 import { LIVERY } from './policeGlsl';
 
 type P2 = readonly [number, number];
@@ -12,7 +12,7 @@ export type Maps = Record<Side, BodyMap>;
 export const SIDES: readonly Side[] = ['left', 'top', 'front', 'rear'];
 /** A car from one side: some milliseconds. */
 export function mapOf(id: CarId, side: Side): BodyMap {
-  const { body, glass } = heroBody(id, 1);
+  const { body, glass } = playerCar(id);
   return bodyMap(body, glass, side);
 }
 
@@ -126,7 +126,7 @@ const LETTERS: Record<string, Glyph> = {
 
 /** The picture while it is made: how far inside the white, and inside the player's colour, each place is, metres. */
 class Sheet {
-  readonly w = Math.round(LIVERY.column * 3 * LIVERY.perMetre); readonly h = Math.round(LIVERY.height * LIVERY.perMetre);
+  readonly w = Math.round(LIVERY.column * LIVERY.cars * LIVERY.perMetre); readonly h = Math.round(LIVERY.height * LIVERY.perMetre);
   readonly white = new Float32Array(this.w * this.h).fill(-1); readonly own = new Float32Array(this.w * this.h).fill(-1);
 
   /** Each place of a rectangle anew. */
@@ -165,7 +165,7 @@ class Sheet {
   }
 }
 
-/** The picture of all three cars, made car by car (each some milliseconds), then `numbers`, then `texture`. */
+/** The picture of all four cars, made car by car (each some milliseconds), then `numbers`, then `texture`. */
 export class Livery {
   readonly sheet = new Sheet();
 

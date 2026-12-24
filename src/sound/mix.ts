@@ -1,5 +1,5 @@
 // How loud, how high and from which side: the arithmetic behind the sounds (P8), without a sound card, so tests can read it.
-import { CARS, type CarId } from '../vehicle/cars';
+import { DEFAULT_CAR, specOf, type CarId, type Tune } from '../vehicle/cars';
 import { BANDS, bandRpm } from './synth';
 
 const clamp = (x: number, lo = 0, hi = 1): number => (x > lo ? (x < hi ? x : hi) : lo);
@@ -32,7 +32,7 @@ export const loopRate = (rpm: number, made: number): number => clamp(rpm / made,
 
 /** Loudness of an engine for its revs and throttle, 0..1. */
 export function engineGain(id: CarId, rpm: number, gas: number): number {
-  const turn = clamp((rpm - CARS[id].engine.idle) / (CARS[id].engine.redline - CARS[id].engine.idle));
+  const { idle, redline } = specOf(id).engine, turn = clamp((rpm - idle) / (redline - idle));
   return (0.38 + 0.62 * turn) * (0.55 + 0.45 * clamp(gas));
 }
 
@@ -50,17 +50,19 @@ export const thunderDelay = (metres: number): number => metres / SOUND;
 /** Revs of an engine in a gear with ratio `ratio`, at `v` m/s. */
 const revs = (v: number, ratio: number): number => (v / WHEEL_RADIUS) * ratio * (60 / (2 * Math.PI));
 
-/** A friend's engine. The network sends neither revs nor throttle to whoever draws the car: both are taken from its speed. */
+/** A friend's engine. The network sends neither gear nor revs nor throttle to whoever draws the car: all are taken from its speed. */
 export class FarEngine {
   rpm = 900;
   gas = 0;
-  private gear = 1;
-  private car: CarId = 'hatchback';
+  gear = 1;
+  redline = 7000;
+  private car: CarId = DEFAULT_CAR;
   private speed = Number.NaN;
   private pull = 0;
 
-  step(id: CarId, speed: number, dt: number): void {
-    const e = CARS[id].engine, v = Math.abs(speed);
+  step(id: CarId, speed: number, dt: number, tune: Tune = 'own'): void {
+    const e = specOf(id, tune).engine, v = Math.abs(speed);
+    this.redline = e.redline;
     if (id !== this.car || !(Math.abs(v - this.speed) < 15)) { this.car = id; this.gear = 1; this.speed = v; this.pull = 0; while (this.gear < e.gears.length && revs(v, e.gears[this.gear - 1]) > 0.6 * e.redline) this.gear++; }
     if (dt <= 0) return;
     // Holding a speed takes some gas, more the faster it is.

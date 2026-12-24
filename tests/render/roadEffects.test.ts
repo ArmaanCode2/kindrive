@@ -9,7 +9,7 @@ import { RoadEffects } from '../../src/render/roadEffects';
 import { MAX_MARKS, SkidMarks } from '../../src/render/skids';
 import { Road } from '../../src/world/road';
 
-const CAR = playerCar('sedan');
+const CAR = playerCar('fortuner');
 const fog = new THREE.Fog(0, 100, 400);
 const wheels = (slide: number): WheelState[] => [0, 1, 2, 3].map((i) => ({ x: i % 2 ? -0.78 : 0.78, y: -0.2, z: i < 2 ? 1.36 : -1.36, spin: 0, steer: 0, slide }));
 const straight = new THREE.Quaternion();

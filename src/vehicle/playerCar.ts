@@ -7,9 +7,10 @@
 //
 // Wheel speeds, gear and revs are state of their own: whoever sets the body's velocity calls syncWheels() after it.
 import { GROUP, groups, RAPIER, type PhysicsWorld } from '../physics/physics';
-import { CARS, DEFAULT_CAR, specOf, type CarId, type CarSpec, type Tune } from './cars';
+import { DEFAULT_CAR, specOf, type CarId, type CarSpec, type Tune } from './cars';
 import { Drivetrain } from './drivetrain';
 import { ASSISTS_ON, fastness, FEEL, feel, FULL_LOCK, MAX_REVERSE_SPEED, steerLimit, steerLock, type Assists } from './handling';
+import { ORIGIN, SHAPES } from './shapes';
 import { DRAFT } from './slipstream';
 import { frictionAt, Wheel } from './tyre';
 
@@ -26,24 +27,17 @@ export interface DriveControls {
 export interface Vec3 { x: number; y: number; z: number }
 export interface Quat { x: number; y: number; z: number; w: number }
 
-// Chassis-space layout.
+// What is the same for every car; how far its wheels stand apart belongs to its category (cars.ts), its size to the car (shapes.ts).
 export const CAR_DIMENSIONS = {
-  halfWidth: 0.9,
-  halfLength: 2.2,
-  wheelBaseHalf: 1.36,
-  trackHalf: 0.78,
+  /** Gears and springs are tuned for this one; a drawn wheel has its own size and turns as fast as that asks for. */
   wheelRadius: 0.34,
   suspensionRest: 0.3,
   /** Height of the body origin above the wheel contact patch at rest (approximate). */
   rideHeight: 0.58,
 };
 
-const WHEELS: { x: number; z: number; front: boolean }[] = [
-  { x: CAR_DIMENSIONS.trackHalf, z: CAR_DIMENSIONS.wheelBaseHalf, front: true }, // 0 front-left
-  { x: -CAR_DIMENSIONS.trackHalf, z: CAR_DIMENSIONS.wheelBaseHalf, front: true }, // 1 front-right
-  { x: CAR_DIMENSIONS.trackHalf, z: -CAR_DIMENSIONS.wheelBaseHalf, front: false }, // 2 rear-left
-  { x: -CAR_DIMENSIONS.trackHalf, z: -CAR_DIMENSIONS.wheelBaseHalf, front: false }, // 3 rear-right
-];
+/** Which way each wheel is from the middle: front left, front right, rear left, rear right. */
+const WHEELS: readonly { x: 1 | -1; z: 1 | -1 }[] = [{ x: 1, z: 1 }, { x: -1, z: 1 }, { x: 1, z: -1 }, { x: -1, z: -1 }];
 
 const AIR_LEVEL_TORQUE = 6000;
 const AIR_LEVEL_DAMP = 2500;
@@ -85,15 +79,22 @@ const SPINNING = 5;
 const WHEEL_RAYS = groups(GROUP.CAR, GROUP.WORLD);
 const UP = { x: 0, y: 1, z: 0 };
 
-/** The box every car is to others (it has no weight of its own: weighCar). */
-export function carBox(): RAPIER.ColliderDesc {
-  const L = CAR_DIMENSIONS;
-  return RAPIER.ColliderDesc.cuboid(L.halfWidth, 0.36, L.halfLength).setTranslation(0, 0.22, 0).setDensity(0).setFriction(0.4);
+/** The box a car is to others (it has no weight of its own: weighCar). */
+export function carBox(id: CarId): RAPIER.ColliderDesc {
+  const s = SHAPES[id];
+  return RAPIER.ColliderDesc.cuboid(s.width / 2, (s.high - s.low) / 2, s.length / 2).setTranslation(0, (s.high + s.low) / 2 - ORIGIN, 0).setDensity(0).setFriction(0.4);
+}
+
+/** That box becomes the one of another car. */
+export function reshape(box: RAPIER.Collider, id: CarId): void {
+  const s = SHAPES[id];
+  box.setHalfExtents({ x: s.width / 2, y: (s.high - s.low) / 2, z: s.length / 2 });
+  box.setTranslationWrtParent({ x: 0, y: (s.high + s.low) / 2 - ORIGIN, z: 0 });
 }
 
 /** Give a body the mass of a car. `inertia` takes its moments about the car's axes. */
 export function weighCar(body: RAPIER.RigidBody, spec: CarSpec, inertia: Vec3): void {
-  const m = spec.mass, w = 1.8, h = 1.2, l = 4.3;
+  const m = spec.mass, [l, w, h] = spec.bulk;
   inertia.x = (m / 12) * (h * h + l * l); inertia.y = (m / 12) * (w * w + l * l); inertia.z = (m / 12) * (w * w + h * h);
   body.setAdditionalMassProperties(m, { x: 0, y: spec.comY, z: spec.comZ }, inertia, { x: 0, y: 0, z: 0, w: 1 }, true);
 }
@@ -119,8 +120,9 @@ export class PlayerCar {
    * wreck spins freely. The body stays dynamic.
    */
   locked = false;
-  /** The car that is driven; changed with setCar. */
-  spec: CarSpec = CARS[DEFAULT_CAR];
+  /** The car that is driven and how it drives (its category's, or the one of a police chase); changed with setCar. */
+  id: CarId = DEFAULT_CAR;
+  spec: CarSpec = specOf(DEFAULT_CAR);
   readonly assists: Assists = { ...ASSISTS_ON };
   readonly drivetrain = new Drivetrain(this.spec.engine, CAR_DIMENSIONS.wheelRadius);
   /** Front left, front right, rear left, rear right. */
@@ -159,7 +161,7 @@ export class PlayerCar {
       .setAngularDamping(0.1);
     this.body = physics.world.createRigidBody(desc);
     this.chassis = physics.world.createCollider(
-      carBox()
+      carBox(this.id)
         // Real impacts with traffic report through contact-force events above the threshold. Light grazes
         // don't, so a traffic car isn't wrecked on the driver's screen alone (riders and spectators draw
         // traffic from the schedule until P4 shares hits).
@@ -173,7 +175,7 @@ export class PlayerCar {
     vc.indexUpAxis = 1;
     vc.setIndexForwardAxis = 2;
     for (const wh of WHEELS) {
-      vc.addWheel({ x: wh.x, y: 0, z: wh.z }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, L.suspensionRest, L.wheelRadius);
+      vc.addWheel({ x: wh.x * this.spec.track, y: 0, z: wh.z * this.spec.axle }, { x: 0, y: -1, z: 0 }, { x: -1, y: 0, z: 0 }, L.suspensionRest, L.wheelRadius);
     }
     for (let i = 0; i < WHEELS.length; i++) {
       vc.setWheelMaxSuspensionTravel(i, 0.25);
@@ -185,7 +187,7 @@ export class PlayerCar {
       vc.setWheelBrake(i, 0);
     }
     this.vehicle = vc;
-    this.setCar(this.spec.id);
+    this.setCar(this.id);
     this.snapshot();
     this.copyToPrev();
   }
@@ -193,10 +195,13 @@ export class PlayerCar {
   /** Turn this car into one of the others: the body, its colliders and its place stay. Call it between runs. */
   setCar(id: CarId, tune: Tune = 'own'): void {
     const spec = specOf(id, tune);
+    if (id !== this.id) reshape(this.chassis, id);
+    this.id = id;
     this.spec = spec;
     this.drivetrain.spec = spec.engine;
     weighCar(this.body, spec, this.inertia);
     for (let i = 0; i < 4; i++) {
+      this.vehicle.setWheelChassisConnectionPointCs(i, { x: WHEELS[i].x * spec.track, y: 0, z: WHEELS[i].z * spec.axle });
       this.vehicle.setWheelSuspensionStiffness(i, spec.spring);
       this.vehicle.setWheelSuspensionCompression(i, spec.bump);
       this.vehicle.setWheelSuspensionRelaxation(i, spec.rebound);
@@ -209,7 +214,7 @@ export class PlayerCar {
 
   /** Another engine in the car that is driven, also in the middle of a run (police chase: a runner joins the police). */
   retune(tune: Tune): void {
-    this.spec = specOf(this.spec.id, tune);
+    this.spec = specOf(this.id, tune);
     this.drivetrain.spec = this.spec.engine;
   }
 
@@ -242,7 +247,7 @@ export class PlayerCar {
 
     // Steering. With the help on, the wheels never turn further than the tyres can use, seen from where the front
     // of the car is really going: so in a slide they follow it (that is countersteering).
-    const a = CAR_DIMENSIONS.wheelBaseHalf - spec.comZ;
+    const a = spec.axle - spec.comZ;
     let steer = locked ? 0 : c.steer * steerLock(forward);
     if (as.steering && !locked && forward > HELP_FROM) {
       const slide = Math.atan2(lateral + yaw * a, forward), limit = steerLimit(forward, spec.peakSide);
@@ -300,7 +305,7 @@ export class PlayerCar {
         total += wheels[i].load;
       }
       // The bar pushes the body up at the more compressed side and down at the other: a torque about its length.
-      const roll = -bar * 2 * CAR_DIMENSIONS.trackHalf;
+      const roll = -bar * 2 * spec.track;
       tx -= roll * fx; ty -= roll * fy; tz -= roll * fz;
     }
 
@@ -323,8 +328,8 @@ export class PlayerCar {
         continue;
       }
       // The contact point, from the centre of mass, and how the body moves there.
-      const at = WHEELS[i], drop = this.length[i] + CAR_DIMENSIONS.wheelRadius;
-      const ox = p.x + lx * at.x + fx * at.z - ux * drop - cx, oy = p.y + ly * at.x + fy * at.z - uy * drop - cy, oz = p.z + lz * at.x + fz * at.z - uz * drop - cz;
+      const atX = WHEELS[i].x * spec.track, atZ = WHEELS[i].z * spec.axle, drop = this.length[i] + CAR_DIMENSIONS.wheelRadius;
+      const ox = p.x + lx * atX + fx * atZ - ux * drop - cx, oy = p.y + ly * atX + fy * atZ - uy * drop - cy, oz = p.z + lz * atX + fz * atZ - uz * drop - cz;
       const px = v.x + w.y * oz - w.z * oy, py = v.y + w.z * ox - w.x * oz, pz = v.z + w.x * oy - w.y * ox;
       // Along and across the wheel, in the plane of the road.
       const n = vc.wheelContactNormal(i, this.sn) ?? UP;
@@ -357,7 +362,7 @@ export class PlayerCar {
     const down = spec.downforce * forward * forward, drag = spec.drag * (1 - DRAFT.drag * this.draft) * speed;
     rx -= drag * v.x + ux * down; ry -= drag * v.y + uy * down; rz -= drag * v.z + uz * down;
     // Its centre, ahead of the centre of mass by `lead`: torque = (f x lead) x (-u x down) = +l x lead x down.
-    const lead = ((2 * spec.downFront - 1) * CAR_DIMENSIONS.wheelBaseHalf - spec.comZ) * down;
+    const lead = ((2 * spec.downFront - 1) * spec.axle - spec.comZ) * down;
     tx += lx * lead; ty += ly * lead; tz += lz * lead;
 
     if (grounded === 0) {
@@ -379,7 +384,7 @@ export class PlayerCar {
       else {
         // What the front wheels ask for, but not more than the grip allows at this speed.
         const most = (0.9 * this.roadGrip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
-        const wanted = Math.max(-most, Math.min(most, (forward * steer) / (2 * CAR_DIMENSIONS.wheelBaseHalf))), fast = fastness(forward);
+        const wanted = Math.max(-most, Math.min(most, (forward * steer) / (2 * spec.axle))), fast = fastness(forward);
         const builds = wanted * this.askedYaw >= 0 && Math.abs(wanted) > Math.abs(this.askedYaw);
         this.askedYaw += (wanted - this.askedYaw) * Math.min(1, dt / Math.max(dt, feel(builds ? FEEL.build : FEEL.fade, fast)));
         const asked = this.askedYaw;

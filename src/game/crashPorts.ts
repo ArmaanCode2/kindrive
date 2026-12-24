@@ -10,6 +10,7 @@
 //
 // No three.js and no DOM here.
 import type { BodyMotion, BodyState, CrashReport } from '../net/protocol';
+import type { CarId } from '../vehicle/cars';
 import type { Simulation } from './simulation';
 import type { Pose } from './snapshot';
 
@@ -46,7 +47,7 @@ export interface CrashSim {
    * World-coordinate crash; ids for a prefix of `seats` (reused array: copy it). `own`: our own car's crash
    * (only then may the ragdolls collide with cars; a remote crash's never do).
    */
-  ejectOccupants(crash: CrashReport, seed: number, seats: number[], own: boolean): readonly number[];
+  ejectOccupants(crash: CrashReport, seed: number, seats: number[], own: boolean, car: CarId): readonly number[];
   releaseRagdoll(id: number): void;
   setRagdollCap(n: number): void;
   setFollowedRagdoll(id: number): void;
@@ -71,8 +72,8 @@ export class SimulationCrashApi implements CrashSim {
   newHit(i: number): NewHit { return this.sim.snapshot.newHits[i]; }
   ragdollCount(): number { return this.sim.snapshot.ragdollCount; }
   ragdoll(i: number): RagdollState { return this.sim.snapshot.ragdolls[i]; }
-  ejectOccupants(crash: CrashReport, seed: number, seats: number[], own: boolean): readonly number[] {
-    return this.sim.ejectOccupants(crash, seed, seats, own);
+  ejectOccupants(crash: CrashReport, seed: number, seats: number[], own: boolean, car: CarId): readonly number[] {
+    return this.sim.ejectOccupants(crash, seed, seats, own, undefined, car);
   }
   releaseRagdoll(id: number): void { this.sim.releaseRagdoll(id); }
   setRagdollCap(n: number): void { this.sim.setRagdollCap(n); }

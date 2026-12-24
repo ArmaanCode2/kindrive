@@ -8,7 +8,7 @@ import type { Play, PlayerInfo, PlayerStatus } from '../../src/net/protocol';
 import type { RaceShown } from '../../src/ui/runHud';
 
 const player = (id: number, nickname: string, status: PlayerStatus = 'driving'): PlayerInfo => ({
-  id, nickname, connected: true, ready: false, restart: false, status, leader: id === 0, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan',
+  id, nickname, connected: true, ready: false, restart: false, status, leader: id === 0, away: false, role: 'driver', seat: null, hazards: false, car: 'fortuner',
 });
 
 function stage() {

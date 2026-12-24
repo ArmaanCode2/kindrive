@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { playerCar } from './carModel';
+import { readyLevel } from './playerModels';
 import { PLAYER_REST_HEIGHT } from './ghostWreck';
 import { patchSurface, WORLD } from './worldShading';
 
@@ -184,6 +185,15 @@ function withAllShown(scene: THREE.Object3D, f: () => void): void {
 
 // ---------------------------------------------------------------- exterior overlays
 
+const panes = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+/** A car's windscreen from its body's origin. */
+function screenOf(car: CarId, level: number): THREE.BufferGeometry {
+  const from = playerCar(car, level).screen;
+  let g = panes.get(from);
+  if (!g) panes.set(from, (g = from.clone().translate(0, -PLAYER_REST_HEIGHT, 0)));
+  return g;
+}
+
 const screens = new Map<CarId, THREE.Vector3[]>();
 /** A player car's windscreen, car-local (body origin), a finger's width in front of its glass: bottom right, bottom left, top left, top right. */
 export function windscreenOf(car: CarId): readonly THREE.Vector3[] {
@@ -213,7 +223,7 @@ export class WindshieldDecals {
     crackTexture();
     const mat = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, opacity: GLASS_OPACITY, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }), 'screen');
     this.meshes = CAR_IDS.map((car) => {
-      const g = playerCar(car).screen.clone().translate(0, -PLAYER_REST_HEIGHT, 0), damage = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3), im = new THREE.InstancedMesh(g, mat, capacity);
+      const g = screenOf(car, 2), damage = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3), im = new THREE.InstancedMesh(g, mat, capacity);
       g.setAttribute('damage', damage);
       this.damage.push(damage);
       this.counts.push(0);
@@ -225,6 +235,16 @@ export class WindshieldDecals {
       im.renderOrder = 2; // after the other windows (1)
       parent.add(im);
       return im;
+    });
+  }
+
+  /** The glass in the detail of the quality level (0 High to 2 Low), as far as it is here. */
+  setDetail(level: number): void {
+    this.meshes.forEach((im, i) => {
+      const g = screenOf(CAR_IDS[i], readyLevel(CAR_IDS[i], level));
+      if (im.geometry === g) return;
+      g.setAttribute('damage', this.damage[i]);
+      im.geometry = g;
     });
   }
 

@@ -1,7 +1,7 @@
 // On Low the mirrors of the cabin are painted pictures without cars (mirror.ts). A police car behind must be seen all the same: its
 // lamps are put on the glass as two spots of light, where a real mirror would show them. One draw, and only while there is one.
 import * as THREE from 'three';
-import { DOOR_MIRROR, MIRROR_SIZE } from './cabinKit';
+import type { Glass } from './cars/inside';
 
 /** The camera a real mirror picture is drawn with (mirror.ts): its place in the car, and half its height and width at 1 m. */
 const EYE = { x: 0, y: 0.72, z: 0.15 }, TALL = Math.tan((16 * Math.PI) / 180), WIDE = (TALL * 256) / 72;
@@ -56,8 +56,8 @@ export class MirrorLamps {
   private put(n: number, mirror: THREE.Mesh, k: number, u: number, v: number, power: number, side: number, deep: number): number {
     const door = k === 0 ? 0 : k === 1 ? 1 : -1, x = door === 0 ? u : (u / 2 - door * 0.27) / 0.2, y = door === 0 ? v : ((v / 2 + 0.5 - 0.12) / 0.8) * 2 - 1;
     if (Math.abs(x) > 0.97 || Math.abs(y) > 0.95) return n;
-    const mesh = (this.mesh ??= this.make(mirror.parent!)), size = door === 0 ? MIRROR_SIZE : DOOR_MIRROR, wide = Math.min(0.05, 0.02 + 0.25 / deep);
-    this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, door === 0 ? 0 : -door * DOOR_MIRROR.turn);
+    const mesh = (this.mesh ??= this.make(mirror.parent!)), size = mirror.userData.glass as Glass, wide = Math.min(0.05, 0.02 + 0.25 / deep);
+    this.q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, (door === 0 ? -1 : -door) * size.turn);
     this.p.set((x * size.width) / 2, (y * size.height) / 2, -0.0015).applyQuaternion(this.q).add(mirror.position);
     mesh.setMatrixAt(n, this.m.compose(this.p, this.q, this.s.set(wide, wide, 1)));
     const c = mesh.instanceColor!.array as Float32Array, o = n * 3;

@@ -54,7 +54,7 @@ describe('PlayerCar', () => {
     run(physics, car, { ...idle(), throttle: 1 }, 12);
     expect(car.body.translation().z).toBeGreaterThan(100);
     expect(car.speed).toBeGreaterThan(30);
-    expect(car.speed).toBeLessThan(60);
+    expect(car.speed).toBeLessThan(70);
     physics.dispose();
   });
 

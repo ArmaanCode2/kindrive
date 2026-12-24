@@ -2,6 +2,7 @@
 // claims, viewers drawing a crashed car until their playback reaches the crash, the run-end epilogue
 // (keep watching for RESULTS_DELAY_MS, then the results), and the local crash view. Fakes stand in for
 // the connection, the trackers and the playback clock.
+import { LOOK_IDS } from '../../src/game/characters';
 import type { CarId } from '../../src/vehicle/cars';
 import type { SkyChoice } from '../../src/world/conditions';
 import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
@@ -102,7 +103,7 @@ let tabStore: Map<string, string>;
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
   id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'driving', leader: id === 0, away: false,
-  role: 'driver', seat: null, hazards: false, car: 'sedan' as const, ...over,
+  role: 'driver', seat: null, hazards: false, car: 'fortuner' as const, ...over,
 });
 const rider = (id: number, car: number, seat: number, over: Partial<PlayerInfo> = {}) =>
   player(id, { status: 'riding', role: 'passenger', seat: { car, seat }, ...over });
@@ -322,51 +323,64 @@ describe('sending our crash and claims', () => {
 
   it('car and weather of a run are the ones the room wrote into it, whatever is chosen here now, also after a reload', () => {
     const room = (runId: number, mine: CarId, weather: 'rain' | 'fog', t0 = T0) => {
-      const r = running([player(0), player(1, { car: 'hatchback' })], runId, t0);
-      return { ...r, run: { ...r.run!, sky: { weather, time: 'day' as const }, cars: ['sedan', mine, null, null, null, null, null, null] as (CarId | null)[] } };
+      const r = running([player(0), player(1, { car: 'swift' })], runId, t0);
+      return { ...r, run: { ...r.run!, sky: { weather, time: 'day' as const }, cars: ['fortuner', mine, null, null, null, null, null, null] as (CarId | null)[] } };
     };
-    session.chooseCar('hatchback');
-    join(room(1, 'sports', 'rain'));
+    session.chooseCar('swift');
+    join(room(1, 'brz', 'rain'));
     frame();
     host = new FakeHost();
     session = makeSession();
-    session.chooseCar('hatchback');
-    join(room(1, 'sports', 'rain'));
+    session.chooseCar('swift');
+    join(room(1, 'brz', 'rain'));
     frame();
-    expect(host.runs).toEqual(['sports rain']);
-    expect(session.carOf(1)).toBe('sports');
+    expect(host.runs).toEqual(['brz rain']);
+    expect(session.carOf(1)).toBe('brz');
     expect(session.timelineSky.weather).toBe('rain');
-    conn.message({ t: 'room', room: room(2, 'hatchback', 'fog', serverNow + 3000) });
+    conn.message({ t: 'room', room: room(2, 'swift', 'fog', serverNow + 3000) });
     frame();
-    expect(host.runs.at(-1)).toBe('hatchback fog');
+    expect(host.runs.at(-1)).toBe('swift fog');
   });
 
   it('tells the room our car until it has it, and only then', () => {
-    session.chooseCar('sports');
+    session.chooseCar('brz');
     join(lobby([player(0), player(1)]));
     const asked = () => conn.controls.filter((c) => c.t === 'car');
-    expect(asked()).toEqual([{ t: 'car', car: 'sports' }]);
+    expect(asked()).toEqual([{ t: 'car', car: 'brz' }]);
     conn.message({ t: 'room', room: lobby([player(0, { ready: true }), player(1)]) }); // not yet
     expect(asked()).toHaveLength(1);
-    conn.message({ t: 'room', room: lobby([player(0), player(1, { car: 'sports' })]) });
-    session.chooseCar('sports');
+    conn.message({ t: 'room', room: lobby([player(0), player(1, { car: 'brz' })]) });
+    session.chooseCar('brz');
     expect(asked()).toHaveLength(1);
-    session.chooseCar('hatchback');
-    expect(asked().at(-1)).toEqual({ t: 'car', car: 'hatchback' });
+    session.chooseCar('swift');
+    frame(1000);
+    expect(asked().at(-1)).toEqual({ t: 'car', car: 'swift' });
+  });
+
+  it('clicking quickly through characters and cars sends few messages, and the last pick arrives', () => {
+    join(lobby([player(0), player(1)]));
+    const sent = () => conn.controls.filter((c) => c.t === 'car' || c.t === 'look'), looks = LOOK_IDS.slice(1);
+    // Five clicks a second for four seconds. The room throws out who sends every one of them (STATE_CHANGES_PER_SECOND).
+    for (let i = 0; i < 20; i++) { session.chooseLook(looks[i % looks.length]); if (i % 4 === 0) session.chooseCar(i % 8 ? 'swift' : 'porsche'); for (let k = 0; k < 10; k++) frame(20); }
+    expect(sent().length).toBeLessThanOrEqual(8);
+    session.chooseLook('sage'); session.chooseCar('swift'); // (not the one the room still says: that needs no message)
+    for (let k = 0; k < 100; k++) frame(20);
+    expect(sent().filter((c) => c.t === 'look').at(-1)).toEqual({ t: 'look', look: 'sage' });
+    expect(sent().filter((c) => c.t === 'car').at(-1)).toEqual({ t: 'car', car: 'swift' });
   });
 
   it('asks again for car and weather when the room did not take them, without anything else happening', () => {
     const storm = { weather: 'storm', time: 'night' } as const, rain = { weather: 'rain', time: 'day' } as const;
     const leader = (over = {}) => ({ ...lobby([player(0, { leader: false }), player(1, { leader: true, ...over })]) });
     const sent = (t: string) => conn.controls.filter((c) => c.t === t).length;
-    join(leader()); session.chooseCar('sports'); session.chooseSky(rain); session.chooseSky(storm);
+    join(leader()); session.chooseCar('brz'); session.chooseSky(rain); session.chooseSky(storm);
     expect(session.sky).toEqual(storm); // the picker shows the pick, not what the room still says
     const cars = sent('car'), skies = sent('sky');
     const wait = (ms: number) => { for (let t = 0; t < ms; t += 100) { serverNow += 100; localNow += 100; frame(); } };
     wait(3000);
     expect(sent('car')).toBeGreaterThan(cars); expect(sent('sky')).toBeGreaterThan(skies); expect(sent('sky')).toBeLessThan(skies + 4);
     expect(conn.controls.filter((c) => c.t === 'sky').at(-1)).toEqual({ t: 'sky', sky: storm });
-    conn.message({ t: 'room', room: { ...leader({ car: 'sports' }), sky: storm } });
+    conn.message({ t: 'room', room: { ...leader({ car: 'brz' }), sky: storm } });
     const done = conn.controls.length;
     wait(6000);
     expect(conn.controls.slice(done).filter((c) => c.t === 'car' || c.t === 'sky')).toEqual([]);

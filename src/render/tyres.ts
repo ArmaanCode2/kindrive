@@ -14,6 +14,9 @@ const RIBS: readonly (readonly [number, number, number])[] = [[0.62, 0.9, 1], [0
 /** Depth of the grooves, and how much the tread falls off to its edges, metres. */
 const DEPTH = 0.009, CROWN = 0.007;
 
+/** Corners of a wheel at each level. */
+const ROUND = [64, 36, 18, 8] as const;
+
 export interface TyreSize { radius: number; width: number; /** Radius of the rim as a share of the tyre's. */ rim: number }
 
 /** Points with normals, collected ring by ring. */
@@ -56,8 +59,8 @@ class Rubber {
 }
 
 /** One tyre round the origin, its outside toward +X, in metres. `level` 0..3 as for the cars; `fast`: as seen when it turns quickly. */
-export function tyre({ radius, width, rim }: TyreSize, level: number, fast = false): Raw {
-  const g = new Rubber(), half = width / 2, bead = rim * radius, high = radius - bead, steps = [64, 36, 18, 8][level];
+export function tyre({ radius, width, rim }: TyreSize, level: number, fast = false, steps: number = ROUND[level]): Raw {
+  const g = new Rubber(), half = width / 2, bead = rim * radius, high = radius - bead;
   const side = level > 1 ? SIDE_FEW : SIDE, crown = (x: number) => radius - CROWN * (x / half) ** 2;
   // ---- the sidewalls: smooth, so each point has the mean direction of what is before and after it.
   // The wall toward the car is hardly seen.
@@ -110,8 +113,8 @@ export function tyre({ radius, width, rim }: TyreSize, level: number, fast = fal
 }
 
 /** The well of the rim, seen between the spokes, and its bright lip where the tyre begins. */
-export function well({ radius, width, rim }: TyreSize, level: number): Raw {
-  const g = new Rubber(), half = width / 2, r = rim * radius, steps = [64, 36, 18, 8][level];
+export function well({ radius, width, rim }: TyreSize, level: number, steps: number = ROUND[level]): Raw {
+  const g = new Rubber(), half = width / 2, r = rim * radius;
   g.band(steps, [0.93 * half, r * 0.955, -0.3, -1, 0.8], [-0.1 * half, r * 0.925, 0, -1, 0.45], MAT.darkRim);
   if (level > 1) return g.raw();
   g.band(steps, [-0.1 * half, r * 0.925, 0, -1, 0.45], [-0.85 * half, r * 0.95, 0, -1, 0.3], MAT.darkRim);

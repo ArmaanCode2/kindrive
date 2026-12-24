@@ -49,11 +49,3 @@ export const AVATAR_PARTS: readonly AvatarPart[] = [
 
 /** Eye position from the hip point (seat space). */
 export const EYE_FROM_HIP_J: V3 = [0, 0.62, 0.2];
-
-/** Hip points of seats 0..3, car-local (physics body origin): low, as in a low car (eyes 1.04 m above the road). */
-export const SEAT_HIP_POINTS: readonly V3[] = [
-  [0.37, -0.15, -0.32],
-  [-0.37, -0.15, -0.32],
-  [0.37, -0.165, -1.02],
-  [-0.37, -0.165, -1.02],
-];

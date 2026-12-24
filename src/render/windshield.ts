@@ -203,11 +203,12 @@ export class Windshield {
     this.place(0);
   }
 
-  /** The glass of another car (cabinKit.ts): its mesh with `onGlass`, the middle of its lower edge, and the direction up along it. */
-  setGlass(screen: THREE.BufferGeometry, low: THREE.Vector3, up: THREE.Vector3): void {
+  /** The glass of another car (cabinKit.ts): its mesh with `onGlass`, the middle of its lower edge, the direction up along it, and how wide it is against the usual one: so much bigger the wipers are. */
+  /** `lower`: how much further down the glass than usual the wipers lie, m. */
+  setGlass(screen: THREE.BufferGeometry, low: THREE.Vector3, up: THREE.Vector3, wide = 1, lower = 0): void {
     this.drops.geometry = screen;
     const side = new THREE.Vector3(1, 0, 0);
-    this.plane.makeBasis(side, up, new THREE.Vector3().crossVectors(side, up)).setPosition(0, low.y, low.z);
+    this.plane.makeBasis(side, up, new THREE.Vector3().crossVectors(side, up)).scale(new THREE.Vector3(wide, wide, 1)).setPosition(0, low.y - up.y * lower, low.z - up.z * lower);
     this.place(this.clock.angle);
   }
 

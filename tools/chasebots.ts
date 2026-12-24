@@ -58,7 +58,7 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
   try {
     for (let i = 0; i < drivers; i++) {
       const bot = new Bot({
-        name: `chase${i}`, clientId: `kindrive-chase${drivers}-${code}-${i}`, code, url: env.wsUrl(code), driveSeed: 131 + i, cruise: SPEEDS[i], build,
+        car: i % 2 ? 'swift' : undefined, name: `chase${i}`, clientId: `kindrive-chase${drivers}-${code}-${i}`, code, url: env.wsUrl(code), driveSeed: 131 + i, cruise: SPEEDS[i], build,
         localNow: () => env.now(), deps: env.deps, createPeer: env.createPeer?.(i) ?? null, log: (line) => env.log(line),
       });
       bots.push(bot);

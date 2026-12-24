@@ -1,5 +1,6 @@
 // The settings dialog's model: every setting has one control, and every control maps to the store
 // exactly (ranges, steps, choices), so what the dialog shows is what the game applies.
+import { CHARACTERS_ON } from '../../src/game/characters';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, SettingsStore, type GameSettings } from '../../src/game/settings';
 import { CREDITS,
@@ -25,12 +26,12 @@ describe('settings dialog model', () => {
   it('has exactly one control for every setting', () => {
     const covered: string[] = [];
     for (const c of controls) {
-      const patch = c.kind === 'slider' ? c.patch(0) : c.kind === 'choice' ? c.patch(c.options[0].value) : c.kind === 'toggle' ? c.patch(true) : null;
+      const patch = c.kind === 'slider' ? c.patch(0) : c.kind === 'choice' ? c.patch(c.options[0].value) : c.kind === 'toggle' ? c.patch(true) : c.kind === 'car' ? { driving: { car: 'brz', garage: {} } } : c.kind === 'look' ? { driving: { look: 'driver' } } : null; // (the car buttons set both)
       if (!patch) continue;
       for (const [section, fields] of Object.entries(patch)) for (const key of Object.keys(fields!)) covered.push(`${section}.${key}`);
     }
     // Weather and time of day are picked in the start menu (ui/skyPicker.ts), next to the button that starts a solo drive.
-    const all = Object.entries(DEFAULT_SETTINGS).filter(([section]) => section !== 'sky').flatMap(([section, fields]) => Object.keys(fields).map((k) => `${section}.${k}`));
+    const all = Object.entries(DEFAULT_SETTINGS).filter(([section]) => section !== 'sky').flatMap(([section, fields]) => Object.keys(fields).map((k) => `${section}.${k}`)).filter((k) => CHARACTERS_ON || k !== 'driving.look');
     expect(covered.sort()).toEqual(all.sort());
   });
 
@@ -107,7 +108,7 @@ describe('settings dialog model', () => {
 describe('credits', () => {
   it('name every maker whose car model the game uses, with the licence and that it was changed', () => {
     const text = CREDITS.map((c) => (typeof c === 'string' ? c : c.text)).join('');
-    for (const name of ['Unity Fan', 'gbarzu', 'ollitei', 'MBanzhoff', 'bhaskar.baachi', 'CC BY 4.0', 'changed for this game']) expect(text).toContain(name);
+    for (const name of ['David_Holiday', 'Dave Love', 'Ddiaz Design', 'Unity Fan', 'gbarzu', 'ollitei', 'CC BY 4.0', 'CC BY-NC-SA 4.0', 'changed for this game', 'Riot Games has nothing to do with them']) expect(text).toContain(name);
     for (const c of CREDITS) if (typeof c !== 'string') expect(c.href).toMatch(/^https:\/\/(sketchfab\.com|github\.com\/(KhronosGroup|benhoepner)|creativecommons\.org|openfontlicense\.org)(\/|$)/);
   });
 });

@@ -6,12 +6,15 @@
 import type { BumpPicker } from './bumpPicker';
 import type { ModePicker } from './modePicker';
 import type { SkyPicker } from './skyPicker';
+import { DEFAULT_LOOK } from '../game/characters';
 import type { LinkInfo } from '../net/contracts';
 import { MAX_PLAYERS, START_DELAY_MS } from '../net/protocol';
 import { slotCss } from '../render/playerColors';
+import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { isRunScreen, playerTag, readyText, roleText, type LobbyView } from './lobbyState';
 import { linkLight } from './linkLight';
+import { portrait } from './lookPicker';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
 
 export interface LobbyActions extends RolePickerActions {
@@ -150,6 +153,7 @@ export class LobbyScreen {
 
   hide(): void {
     if (this.panel.hidden) return;
+    closeLists(this.panel);
     this.panel.hidden = true;
     blurInside(this.panel);
   }
@@ -175,7 +179,9 @@ export class LobbyScreen {
     else this.rosterEl.replaceChildren();
     const showRoles = inRoom && !!v.choices;
     this.roleSection.hidden = !showRoles;
-    this.cars.hidden = !(showRoles && v.choices?.role === 'driver');
+    // A car is for who drives; what one looks like, for everybody.
+    this.cars.hidden = !showRoles;
+    (this.cars.firstElementChild as HTMLElement).hidden = v.choices?.role !== 'driver';
     this.sky.root.hidden = this.race.root.hidden = this.bumps.root.hidden = !(inRoom && v.room);
     if (race) this.race.show(race, v.me?.leader ?? false, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0));
     if (sky) this.sky.show(sky, v.me?.leader ?? false);
@@ -233,7 +239,8 @@ export class LobbyScreen {
       const swatch = el('span', 'swatch');
       swatch.style.background = slotCss(p.id);
       const name = el('span', 'name', p.nickname);
-      line.append(swatch, name);
+      const face = portrait(p.look ?? DEFAULT_LOOK);
+      line.append(swatch, ...(face ? [face] : []), name);
       if (p.id === v.me?.id) line.append(el('span', 'you', 'you'));
       if (p.leader) {
         const lead = el('span', 'leader', '★ leader');

@@ -31,9 +31,10 @@ import type { BumpMessage } from '../net/bumpMessage';
 import { MAX_BUMP_X, MAX_BUMP_Z } from '../net/bumpMessage';
 import { CAR_FLAG, MAX_PLAYERS } from '../net/protocol';
 import { RAPIER, GROUP, groups, type PhysicsWorld } from '../physics/physics';
-import { CARS, DEFAULT_CAR, specOf, type CarId, type CarSpec, type Tune } from '../vehicle/cars';
+import { DEFAULT_CAR, specOf, type CarId, type CarSpec, type Tune } from '../vehicle/cars';
 import { Drivetrain } from '../vehicle/drivetrain';
-import { CAR_DIMENSIONS, carBox, GRAVITY, weighCar, type PlayerCar } from '../vehicle/playerCar';
+import { CAR_DIMENSIONS, carBox, GRAVITY, reshape, weighCar, type PlayerCar } from '../vehicle/playerCar';
+import { halfLength, halfWidth } from '../vehicle/shapes';
 import { pullAlong } from '../vehicle/pull';
 import { BARRIER_WALLS } from '../world/chunkGeometry';
 import type { Road } from '../world/road';
@@ -160,15 +161,15 @@ export const newPredictedCar = (): PredictedCar => ({
 
 /**
  * Room between two cars seen from above, m: the widest gap along the sides of either (negative: so deep are they inside
- * each other). (dx, dz) from one to the other; (ax, az) and (bx, bz) where they point, unit length.
+ * each other). (dx, dz) from one to the other; (ax, az) and (bx, bz) where they point, unit length; half the length and the width
+ * of the one, then of the other.
  */
-export function carGap(dx: number, dz: number, ax: number, az: number, bx: number, bz: number): number {
-  const L = CAR_DIMENSIONS.halfLength, W = CAR_DIMENSIONS.halfWidth;
+export function carGap(dx: number, dz: number, ax: number, az: number, bx: number, bz: number, La: number, Wa: number, Lb: number, Wb: number): number {
   const c = Math.abs(ax * bx + az * bz), s = Math.abs(ax * bz - az * bx);
-  const along = L + L * c + W * s, across = W + L * s + W * c;
+  const along = La + Lb * c + Wb * s, across = Wa + Lb * s + Wb * c, along2 = Lb + La * c + Wa * s, across2 = Wb + La * s + Wa * c;
   return Math.max(
     Math.abs(dx * ax + dz * az) - along, Math.abs(dx * az - dz * ax) - across,
-    Math.abs(dx * bx + dz * bz) - along, Math.abs(dx * bz - dz * bx) - across,
+    Math.abs(dx * bx + dz * bz) - along2, Math.abs(dx * bz - dz * bx) - across2,
   );
 }
 
@@ -206,7 +207,7 @@ export class StandIn {
   readonly rooms = new Float64Array(2 * ROOMS).fill(-Infinity);
   roomNext = 0;
   /** The friend's engine and gears, run along with its pedal and speed. */
-  readonly engine = new Drivetrain(CARS[DEFAULT_CAR].engine, CAR_DIMENSIONS.wheelRadius);
+  readonly engine = new Drivetrain(specOf(DEFAULT_CAR).engine, CAR_DIMENSIONS.wheelRadius);
   /** What the slope takes from its speed, m/s2 (the body itself has no weight: it hangs on springs). */
   climb = 0;
   /** How the bend it drives changes its speed now, m/s2. */
@@ -218,8 +219,9 @@ export class StandIn {
   /** Speed given to it before the step. */
   readonly v = { x: 0, y: 0, z: 0 };
   readonly w = { x: 0, y: 0, z: 0 };
-  /** Which car the body weighs as now. */
+  /** Which car the body weighs as now, and which it has the size of. */
   weighs: CarSpec | null = null;
+  shape: CarId = DEFAULT_CAR;
   readonly inertia = { x: 1, y: 1, z: 1 };
 
   constructor(readonly slot: number, readonly body: RAPIER.RigidBody, readonly collider: RAPIER.Collider) {}
@@ -247,6 +249,9 @@ export class BumpCars {
   private ox = 0;
   private oz = 0;
   private ofx = 0;
+  /** Half the length and the width of our car. */
+  private ownLong = 0;
+  private ownWide = 0;
   private ofz = 1;
   /** What messages may still give our car now, m/s. */
   private nudge: number;
@@ -274,7 +279,7 @@ export class BumpCars {
       const body = physics.world.createRigidBody(
         RAPIER.RigidBodyDesc.dynamic().setTranslation(0, -500 - 10 * i, 0).setGravityScale(0).setCcdEnabled(tuning.ccd > 0).setCanSleep(false).setEnabled(false),
       );
-      list.push(new StandIn(i, body, physics.world.createCollider(carBox().setCollisionGroups(groups(GROUP.FRIEND, GROUP.CAR)), body)));
+      list.push(new StandIn(i, body, physics.world.createCollider(carBox(DEFAULT_CAR).setCollisionGroups(groups(GROUP.FRIEND, GROUP.CAR)), body)));
     }
     this.friends = list;
   }
@@ -286,6 +291,7 @@ export class BumpCars {
   preStep(car: PlayerCar, tNextMs: number, dt: number, on: boolean): void {
     this.noteCount = 0;
     const p = car.body.translation(this.p), v = car.body.linvel(this.s), q = car.body.rotation(this.q);
+    this.ownLong = halfLength(car.id); this.ownWide = halfWidth(car.id);
     this.ox = p.x + v.x * dt;
     this.oz = p.z + v.z * dt;
     const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y), n = Math.sqrt(fx * fx + fz * fz) || 1;
@@ -301,7 +307,7 @@ export class BumpCars {
       this.carryOn(f, tNextMs, dt);
       this.onRoad(f);
       const at = f.at;
-      f.rooms[f.roomNext] = tNextMs; f.rooms[f.roomNext + 1] = this.gapAt(at.px, at.pz, at.qx, at.qy, at.qz, at.qw);
+      f.rooms[f.roomNext] = tNextMs; f.rooms[f.roomNext + 1] = this.gapAt(f.friend.car, at.px, at.pz, at.qx, at.qy, at.qz, at.qw);
       f.roomNext = (f.roomNext + 2) % f.rooms.length;
       if (!f.solid) this.show(f, tNextMs, dt);
       else if (f.mode === 'following') this.follow(f, dt);
@@ -413,7 +419,7 @@ export class BumpCars {
     at.py = rest + clamp(at.py - rest, LEVEL);
     const climb = (road.elevationSlope(z) * (at.vx * s + at.vz)) / (1 + s * s);
     at.vy = climb + clamp(at.vy - climb, LEVEL_SPEED);
-    this.locate(at.px, at.pz, at.qx, at.qy, at.qz, at.qw);
+    this.locate(f.friend.car, at.px, at.pz, at.qx, at.qy, at.qz, at.qw);
     if (this.deep < 0) return;
     at.px += this.outX * this.deep; at.pz += this.outZ * this.deep;
     const out = at.vx * this.outX + at.vz * this.outZ;
@@ -421,14 +427,14 @@ export class BumpCars {
   }
 
   /** The nearest wall of a car at (x, z), turned like that: into deep, outX, outZ. */
-  private locate(x: number, z: number, qx: number, qy: number, qz: number, qw: number): void {
+  private locate(car: CarId, x: number, z: number, qx: number, qy: number, qz: number, qw: number): void {
     const road = this.road!, at = this.beside(x, z), s = road.lateralSlope(at), inv = 1 / Math.sqrt(1 + s * s);
     const off = ((x - road.lateral(at)) - (z + this.physics.originZ - at) * s) * inv, side = off < 0 ? -1 : 1, a = off * side;
     // How far the car reaches to the side: its length and width as they stand to the road.
     let fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy);
     const n = Math.sqrt(fx * fx + fz * fz) || 1;
     fx /= n; fz /= n;
-    const reach = CAR_DIMENSIONS.halfWidth * Math.abs((fx * s + fz) * inv) + CAR_DIMENSIONS.halfLength * Math.abs((fx - fz * s) * inv);
+    const reach = halfWidth(car) * Math.abs((fx * s + fz) * inv) + halfLength(car) * Math.abs((fx - fz * s) * inv);
     const outer = a + reach - OUTER, inner = INNER + reach - a, way = outer > inner ? -side : side;
     this.deep = Math.max(outer, inner);
     if (this.deep > THROUGH) this.deep = -Infinity;
@@ -484,7 +490,7 @@ export class BumpCars {
    * page has felt our car all the time.
    */
   private show(f: StandIn, tNextMs: number, dt: number): void {
-    const at = f.at, room = this.gapAt(at.px, at.pz, at.qx, at.qy, at.qz, at.qw), inside = room < this.tuning.room;
+    const at = f.at, room = this.gapAt(f.friend.car, at.px, at.pz, at.qx, at.qy, at.qz, at.qw), inside = room < this.tuning.room;
     if (inside && !(tNextMs - f.lastMs < AGAIN_MS && room > -AGAIN_DEEP)) {
       f.mode = 'waiting';
       return;
@@ -494,13 +500,17 @@ export class BumpCars {
       f.weighs = spec;
       weighCar(f.body, spec, f.inertia);
     }
+    if (f.shape !== f.friend.car) {
+      f.shape = f.friend.car;
+      reshape(f.collider, f.shape);
+    }
     f.body.setEnabled(true);
     f.mode = inside ? 'returning' : 'following';
     f.back = 1;
     f.shows++;
     const p = this.p;
     p.x = at.px - at.vx * dt; p.y = at.py - at.vy * dt; p.z = at.pz - at.vz * dt;
-    if (inside) this.moveOut(at);
+    if (inside) this.moveOut(at, f.friend.car);
     f.body.setTranslation(p, true);
     this.turnedBack(at, dt);
     f.body.setRotation(this.q, true);
@@ -510,14 +520,14 @@ export class BumpCars {
   }
 
   /** this.p out of our car, along or across it, whichever is nearer. */
-  private moveOut(at: PredictedCar): void {
-    const L = CAR_DIMENSIONS.halfLength, W = CAR_DIMENSIONS.halfWidth, { ofx, ofz } = this;
+  private moveOut(at: PredictedCar, car: CarId): void {
+    const La = this.ownLong, Wa = this.ownWide, L = halfLength(car), W = halfWidth(car), { ofx, ofz } = this;
     let fx = 2 * (at.qx * at.qz + at.qw * at.qy), fz = 1 - 2 * (at.qx * at.qx + at.qy * at.qy);
     const n = Math.sqrt(fx * fx + fz * fz) || 1;
     fx /= n; fz /= n;
     const c = Math.abs(ofx * fx + ofz * fz), s = Math.abs(ofx * fz - ofz * fx), dx = at.px - this.ox, dz = at.pz - this.oz;
     const along = dx * ofx + dz * ofz, across = dx * ofz - dz * ofx;
-    const front = 0.02 + L + L * c + W * s - Math.abs(along), beside = 0.02 + W + L * s + W * c - Math.abs(across);
+    const front = 0.02 + La + L * c + W * s - Math.abs(along), beside = 0.02 + Wa + L * s + W * c - Math.abs(across);
     if (beside <= front) {
       const m = Math.max(0, beside) * (across < 0 ? -1 : 1);
       this.p.x += ofz * m; this.p.z -= ofx * m;
@@ -543,8 +553,8 @@ export class BumpCars {
     const x = bx + ex * keep, z = bz + ez * keep;
     if (off > 1e-6) {
       // Not into our car: there it is pulled with a car's strength, not put.
-      const after = this.gapAt(x + at.vx * dt, z + at.vz * dt, at.qx, at.qy, at.qz, at.qw);
-      if (after < 0.02 && after < this.gapAt(p.x + at.vx * dt, p.z + at.vz * dt, at.qx, at.qy, at.qz, at.qw)) {
+      const after = this.gapAt(f.friend.car, x + at.vx * dt, z + at.vz * dt, at.qx, at.qy, at.qz, at.qw);
+      if (after < 0.02 && after < this.gapAt(f.friend.car, p.x + at.vx * dt, p.z + at.vz * dt, at.qx, at.qy, at.qz, at.qw)) {
         f.mode = 'returning';
         f.back = 1;
         this.pull(f, 0, dt);
@@ -576,7 +586,7 @@ export class BumpCars {
       f.mode = 'returning';
       f.back = 0;
     }
-    if (tNextMs - f.lastMs > FREE_AGAIN_MS && this.gapAt(at.px, at.pz, at.qx, at.qy, at.qz, at.qw) > FREE_AGAIN_ROOM) {
+    if (tNextMs - f.lastMs > FREE_AGAIN_MS && this.gapAt(f.friend.car, at.px, at.pz, at.qx, at.qy, at.qz, at.qw) > FREE_AGAIN_ROOM) {
       f.mode = 'following';
       this.follow(f, dt);
       return;
@@ -641,7 +651,7 @@ export class BumpCars {
     const q = body.rotation(this.q);
     if (this.road) {
       // The walls beside the road hold it as they hold the friend's own car: pushed against one, it goes no further.
-      this.locate(p.x, p.z, q.x, q.y, q.z, q.w);
+      this.locate(f.friend.car, p.x, p.z, q.x, q.y, q.z, q.w);
       const most = this.deep > 0 ? -Math.min(OUT_MOST, HOLD * this.deep) : -this.deep / dt, over = -(f.v.x * this.outX + f.v.z * this.outZ) - most;
       if (over > 0) { f.v.x += over * this.outX; f.v.z += over * this.outZ; }
     }
@@ -685,9 +695,9 @@ export class BumpCars {
   }
 
   /** Room between our car after this step and a car at (x, z). */
-  private gapAt(x: number, z: number, qx: number, qy: number, qz: number, qw: number): number {
+  private gapAt(car: CarId, x: number, z: number, qx: number, qy: number, qz: number, qw: number): number {
     const fx = 2 * (qx * qz + qw * qy), fz = 1 - 2 * (qx * qx + qy * qy), n = Math.sqrt(fx * fx + fz * fz) || 1;
-    return carGap(x - this.ox, z - this.oz, this.ofx, this.ofz, fx / n, fz / n);
+    return carGap(x - this.ox, z - this.oz, this.ofx, this.ofz, fx / n, fz / n, this.ownLong, this.ownWide, halfLength(car), halfWidth(car));
   }
 
   private readPose(f: StandIn): void {
@@ -745,7 +755,7 @@ export class BumpCars {
         const k = gets / asks / T.noteSteps;
         // Level, and on the car: it cannot be lifted, rolled over or spun round from afar.
         h.jx *= k; h.jy = 0; h.jz *= k;
-        h.px = clamp(h.px, CAR_DIMENSIONS.halfWidth); h.py = car.spec.comY; h.pz = clamp(h.pz, CAR_DIMENSIONS.halfLength);
+        h.px = clamp(h.px, halfWidth(car.id)); h.py = car.spec.comY; h.pz = clamp(h.pz, halfLength(car.id));
         h.steps = T.noteSteps;
         this.notesUsed++;
       }

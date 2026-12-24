@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bandGains, doppler, engineGain, FarEngine, farGain, loopRate, sliderGain, strikeDistance, thunderDelay, WHEEL_RADIUS } from '../../src/sound/mix';
 import { BANDS, bandRpm } from '../../src/sound/synth';
 import { assignVoices, NEAR_TRAFFIC, SoundFrame } from '../../src/sound/soundSystem';
-import { CARS, CAR_IDS } from '../../src/vehicle/cars';
+import { CAR_IDS, DRIVING, specOf } from '../../src/vehicle/cars';
 import { CAR_DIMENSIONS } from '../../src/vehicle/playerCar';
 
 describe('mix', () => {
@@ -16,18 +16,18 @@ describe('mix', () => {
 
   it('blends two neighbouring loops, always equally loud together, each played near the speed it was made at', () => {
     const g = new Float32Array(BANDS);
-    for (const id of CAR_IDS) for (let rpm = CARS[id].engine.idle; rpm <= CARS[id].engine.redline; rpm += 37) {
+    for (const id of CAR_IDS) for (let rpm = specOf(id).engine.idle; rpm <= specOf(id).engine.redline; rpm += 37) {
       bandGains(id, rpm, g);
       let power = 0, used = 0;
       for (let i = 0; i < BANDS; i++) if (g[i] > 0.02) { used++; power += g[i] ** 2; const r = loopRate(rpm, bandRpm(id, i)); expect(r).toBeGreaterThan(0.6); expect(r).toBeLessThan(1.65); }
       expect(used).toBeLessThanOrEqual(2); expect(power).toBeCloseTo(1, 2);
     }
-    expect(bandGains('sports', 1, g)[0]).toBeCloseTo(1, 6); expect(bandGains('sports', 99999, g)[BANDS - 1]).toBeCloseTo(1, 6);
+    expect(bandGains('brz', 1, g)[0]).toBeCloseTo(1, 6); expect(bandGains('brz', 99999, g)[BANDS - 1]).toBeCloseTo(1, 6);
   });
 
   it('an engine is louder with revs and gas', () => {
-    expect(engineGain('sedan', 6000, 1)).toBeGreaterThan(engineGain('sedan', 2000, 1)); expect(engineGain('sedan', 3000, 1)).toBeGreaterThan(engineGain('sedan', 3000, 0));
-    expect(engineGain('sedan', 99999, 5)).toBeLessThanOrEqual(1);
+    expect(engineGain('fortuner', 6000, 1)).toBeGreaterThan(engineGain('fortuner', 2000, 1)); expect(engineGain('fortuner', 3000, 1)).toBeGreaterThan(engineGain('fortuner', 3000, 0));
+    expect(engineGain('fortuner', 99999, 5)).toBeLessThanOrEqual(1);
   });
 
   it('what comes closer sounds higher, what leaves lower; a slider at 0 is silent', () => { expect(doppler(-40)).toBeGreaterThan(1.1); expect(doppler(40)).toBeLessThan(0.91); expect(doppler(0)).toBe(1); expect(sliderGain(0)).toBe(0); expect(sliderGain(1)).toBe(1); });
@@ -40,10 +40,17 @@ describe('mix', () => {
 
   it("a friend's engine climbs through its gears and falls back to idle", () => {
     const e = new FarEngine(); let shifts = 0, last = 0;
-    for (let t = 0; t < 12; t += 1 / 60) { e.step('sports', t * 5, 1 / 60); if (e.rpm < last - 60) shifts++; last = e.rpm; expect(e.rpm).toBeLessThanOrEqual(CARS.sports.engine.redline); }
+    for (let t = 0; t < 12; t += 1 / 60) { e.step('brz', t * 5, 1 / 60); if (e.rpm < last - 60) shifts++; last = e.rpm; expect(e.rpm).toBeLessThanOrEqual(DRIVING.sports.engine.redline); }
     expect(shifts).toBeGreaterThan(2); expect(e.gas).toBeGreaterThan(0.6);
-    for (let t = 0; t < 8; t += 1 / 60) e.step('sports', Math.max(0, 60 - t * 9), 1 / 60);
+    for (let t = 0; t < 8; t += 1 / 60) e.step('brz', Math.max(0, 60 - t * 9), 1 / 60);
     expect(e.rpm).toBeLessThan(1100); expect(e.gas).toBeLessThan(0.2);
+  });
+  it('a friend\'s engine uses the gears their car has, in a police chase those of the chase', () => {
+    for (const tune of ['own', 'runner'] as const) for (const id of CAR_IDS) {
+      const e = new FarEngine(), spec = specOf(id, tune).engine; let most = 0;
+      for (let t = 0; t < 20; t += 1 / 60) { e.step(id, Math.min(specOf(id, tune).topSpeed, t * 5), 1 / 60, tune); most = Math.max(most, e.gear); expect(e.rpm).toBeLessThanOrEqual(spec.redline); }
+      expect(most, id).toBe(spec.gears.length); expect(e.redline, id).toBe(spec.redline);
+    }
   });
 });
 

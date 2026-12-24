@@ -55,7 +55,7 @@ const SERVER_EPOCH = 1_700_000_000_000;
 function snapshot(over: Partial<RoomSnapshot> = {}): RoomSnapshot {
   return {
     code: 'ABC234', phase: 'lobby', run: null, build: BUILD_ID, sky: RANDOM_SKY, race: CRUISE,
-    players: [{ id: 2, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const }],
+    players: [{ id: 2, nickname: 'Ana', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'fortuner' as const }],
     ...over,
   };
 }

@@ -5,7 +5,7 @@ import { initPhysics } from '../../src/physics/physics';
 import { ROAD } from '../../src/world/road';
 import { CRASH_DV, CrashDetector } from '../../tools/crash';
 import {
-  BotDriver, DriverBrain, LANE_SPEEDS, MAX_CRUISE, MIN_BOT_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type CrashKind,
+  BOT_CAR, BotDriver, DriverBrain, LANE_SPEEDS, MAX_CRUISE, MIN_BOT_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type CrashKind,
   type LaneGaps,
 } from '../../tools/driver';
 
@@ -123,7 +123,7 @@ function laneError(sim: Simulation, lane: number): number {
 
 function drive(seed: number, slot: number, seconds: number, cruise?: number) {
   const sim = new Simulation(ROAD_SEED);
-  sim.restartRun(seed, slot);
+  sim.restartRun(seed, slot, BOT_CAR);
   const driver = new BotDriver(sim, seed * 7 + slot, spawnSlot(slot).lane, cruise);
   const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
   let maxSpeed = 0, maxSteadyError = 0, minY = Infinity;
@@ -183,7 +183,7 @@ describe('BotDriver on a real simulation', () => {
 /** Drive normally for `before` seconds, then crash on purpose; Δv as the bot's fallback detector measures it. */
 function crashRun(seed: number, slot: number, kind: CrashKind, before: number) {
   const sim = new Simulation(ROAD_SEED);
-  sim.restartRun(seed, slot);
+  sim.restartRun(seed, slot, BOT_CAR);
   const driver = new BotDriver(sim, seed * 7 + slot, spawnSlot(slot).lane, 44);
   const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
   const detector = new CrashDetector();
@@ -248,7 +248,7 @@ describe('BotDriver deliberate crashes (Phase 4)', () => {
 
   it('a wreck brakes with no throttle or steering; reset() drives normally again', () => {
     const sim = new Simulation(ROAD_SEED);
-    sim.restartRun(1, 0);
+    sim.restartRun(1, 0, BOT_CAR);
     const driver = new BotDriver(sim, 1, 1);
     const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
     driver.crashInto('median');
@@ -268,7 +268,7 @@ describe('BotDriver deliberate crashes (Phase 4)', () => {
     // At 6 m/s the barrier is touched without a crash (as a glancing hit on B's smooth barrier would be),
     // turning in from the shoulder right after the start, where our carriageway is kept clear of traffic.
     const sim = new Simulation(ROAD_SEED);
-    sim.restartRun(3, 0);
+    sim.restartRun(3, 0, BOT_CAR);
     const driver = new BotDriver(sim, 3, spawnSlot(0).lane, 40);
     const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
     const z0 = sim.worldZ();
@@ -296,7 +296,7 @@ describe('BotDriver.holdLane (the seat host until its scripted crash)', () => {
   it('keeps its lane at the lane\'s traffic speed, between the lane\'s cars, and hits nothing', () => {
     for (const [seed, slot] of [[21, 0], [22, 1], [23, 3], [24, 2]]) {
       const sim = new Simulation(ROAD_SEED);
-      sim.restartRun(seed, slot);
+      sim.restartRun(seed, slot, BOT_CAR);
       const driver = new BotDriver(sim, seed, spawnSlot(slot).lane, 44);
       const input = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
       for (let i = 0; i < 12 * 60; i++) { driver.control(DT, input); sim.step(input); }

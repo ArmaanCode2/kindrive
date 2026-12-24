@@ -30,7 +30,7 @@ export async function runBumpBots(env: ScenarioEnv, build?: string): Promise<str
   try {
     for (let i = 0; i < 2; i++) {
       const bot = new Bot({
-        name: `bump${i}`, clientId: `kindrive-bump-${code}-${i}`, code, url: env.wsUrl(code), driveSeed: 77 + i, cruise: 32, build,
+        name: `bump${i}`, clientId: `kindrive-bump-${code}-${i}`, code, url: env.wsUrl(code), driveSeed: 77 + i, cruise: 32, build, car: i % 2 ? 'swift' : undefined,
         localNow: () => env.now(), deps: env.deps, createPeer: env.createPeer(i), log: (line) => env.log(line),
       });
       bots.push(bot);

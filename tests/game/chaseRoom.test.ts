@@ -31,8 +31,8 @@ describe('police chase, whole pages', () => {
     expect(cop.session.heldMs()).toBeGreaterThan(0);
     await p.go(9500, undefined, 3);
     expect(cop.z).toBeLessThan(40); // it waited
-    expect(r.sim.car.spec).toBe(specOf(r.sim.car.spec.id, 'runner'));
-    expect(cop.sim.car.spec).toBe(specOf(cop.sim.car.spec.id, 'police'));
+    expect(r.sim.car.spec).toBe(specOf(r.sim.car.id, 'runner'));
+    expect(cop.sim.car.spec).toBe(specOf(cop.sim.car.id, 'police'));
     r.speed = 12; far.speed = 34;
     let most = 0, least = 9, joinedAt = Number.NaN;
     await p.go(60_000, () => {
@@ -50,7 +50,7 @@ describe('police chase, whole pages', () => {
     for (const x of p.pages) expect(x.room.play!.chase!.joined).toEqual(joined);
     // From here on it is a police car: no clock runs for it, on no page, and nobody hurries.
     for (const x of p.pages) expect([x.session.sight.clock(you), x.session.sight.catching(cop.session.you), x.session.sight.near(cop.session.you)]).toEqual([0, -1, false]);
-    expect(r.sim.car.spec).toBe(specOf(r.sim.car.spec.id, 'police'));
+    expect(r.sim.car.spec).toBe(specOf(r.sim.car.id, 'police'));
     expect(far.session.policeMask).toBe((1 << you) | (1 << cop.session.you));
   }, 60_000);
 

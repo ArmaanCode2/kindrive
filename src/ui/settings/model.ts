@@ -3,8 +3,8 @@
 //
 // Sliders work in whole "slider units" (percent, or degrees) so the browser's step snapping never
 // meets floating-point fractions; scale converts to the stored value (0.85 <-> 85).
+import { CHARACTERS_ON } from '../../game/characters';
 import { SCREEN_RATE, type GameSettings, type SettingsPatch } from '../../game/settings';
-import { CAR_IDS, CARS } from '../../vehicle/cars';
 
 type S = Readonly<GameSettings>;
 
@@ -47,13 +47,19 @@ export interface ToggleSpec {
   patch(on: boolean): SettingsPatch;
 }
 
+/** The buttons of the start menu (ui/carPicker.ts). */
+export interface CarSpecRow { kind: 'car'; id: string; label: string; hint: string }
+
+/** Who drives (ui/lookPicker.ts). */
+export interface LookSpecRow { kind: 'look'; id: string; label: string; hint: string }
+
 export interface KeyListSpec {
   kind: 'keys';
   id: string;
   groups: readonly { title: string; rows: readonly { keys: readonly string[]; action: string }[] }[];
 }
 
-export type ControlSpec = SliderSpec | ChoiceSpec | ToggleSpec | KeyListSpec;
+export type ControlSpec = SliderSpec | ChoiceSpec | ToggleSpec | CarSpecRow | LookSpecRow | KeyListSpec;
 
 export interface SectionSpec {
   id: 'graphics' | 'driving' | 'controls' | 'camera' | 'display' | 'audio';
@@ -164,12 +170,10 @@ export const SECTIONS: readonly SectionSpec[] = [
     note: 'With every aid on, the car forgives mistakes. Switch them off one by one for more control and more risk.',
     controls: [
       {
-        kind: 'choice', id: 'car', label: 'Your car',
-        hint: 'From the next run on. The hatchback is calm, the sports car quick and nervous.',
-        options: CAR_IDS.map((id) => ({ value: id, label: CARS[id].label })),
-        get: (s) => s.driving.car,
-        patch: (v) => ({ driving: { car: v as GameSettings['driving']['car'] } }),
+        kind: 'car', id: 'car', label: 'Your car',
+        hint: 'From the next run on. The hatchback is calm, the heavy car starts slowly and pushes hard, the sports cars are quick and nervous. All cars of a kind drive the same.',
       },
+      ...(CHARACTERS_ON ? [{ kind: 'look' as const, id: 'look', label: 'Your driver', hint: 'Who sits at the wheel. Everybody in the room sees it.' }] : []),
       {
         kind: 'choice', id: 'gearbox', label: 'Gearbox',
         hint: 'Manual: E or RB shifts up, Q or LB shifts down.',
@@ -365,14 +369,15 @@ export function gearPath(teeth = 8, outer = 10.5, inner = 7.6, cx = 12, cy = 12)
   return `${d}Z`;
 }
 
-/** Whose models the cars are made from (their licence, CC BY 4.0, asks for this); shown under every section. */
+/** Whose models the cars are made from (their licences, CC BY 4.0 and CC BY-NC-SA 4.0, ask for this); shown under every section. */
 export const CREDITS: readonly (string | { text: string; href: string })[] = [
-  'Cars made from ', { text: 'Concept Car 002', href: 'https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581' }, ' and ',
+  'Your cars made from ', { text: '2020 Toyota Fortuner Legender', href: 'https://sketchfab.com/3d-models/3d9701bc2610466198f2cea996bd0fdc' }, ' by David_Holiday and ',
+  { text: '2024 Porsche 992 GT3 R', href: 'https://sketchfab.com/3d-models/b76c9b2ae2d548c3869426eac4ab8a19' }, ' by Dave Love SketchFab, both CC BY 4.0, and from ',
+  { text: '2024 Suzuki Swift Hybrid Plus', href: 'https://sketchfab.com/3d-models/e044b2bf74c34dbbba73be7abfdd9593' }, ' and ', { text: '2024 Subaru BRZ tS', href: 'https://sketchfab.com/3d-models/7bccb635920343d9b03823bf09cb0f43' }, ' by Ddiaz Design, both ',
+  { text: 'CC BY-NC-SA 4.0', href: 'https://creativecommons.org/licenses/by-nc-sa/4.0/' }, ', as are our versions of these two. Traffic made from ', { text: 'Concept Car 002', href: 'https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581' }, ' and ',
   { text: '040', href: 'https://sketchfab.com/3d-models/9363e93183274ea1bad403ea6fe3ee79' }, ' by Unity Fan, ',
-  { text: 'Afsona Hyper Car', href: 'https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1' }, ' by gbarzu, ',
-  { text: 'V12 Goblin', href: 'https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786' }, ' by ollitei, ',
-  { text: 'Car Seat', href: 'https://sketchfab.com/3d-models/a1c78603995e4aa7b858bbceb4e0f3a1' }, ' by MBanzhoff and ',
-  { text: 'Steering Wheel', href: 'https://sketchfab.com/3d-models/ea72d397b4f840dca46c14adb5399a3f' }, ' by bhaskar.baachi, all ',
-  { text: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/' }, ' and changed for this game. Letters: ',
+  { text: 'Afsona Hyper Car', href: 'https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1' }, ' by gbarzu and ',
+  { text: 'V12 Goblin', href: 'https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786' }, ' by ollitei, all ',
+  { text: 'CC BY 4.0', href: 'https://creativecommons.org/licenses/by/4.0/' }, '. All were changed for this game. The characters are models of our own, made by a fan of Valorant for friends; Riot Games has nothing to do with them. Letters: ',
   { text: 'National Park', href: 'https://github.com/benhoepner/National-Park' }, ', ', { text: 'SIL Open Font License', href: 'https://openfontlicense.org' }, '.',
 ];

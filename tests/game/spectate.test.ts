@@ -4,7 +4,7 @@ import type { PlayerInfo } from '../../src/net/protocol';
 
 const player = (id: number, status: PlayerInfo['status']): PlayerInfo => ({
   id, nickname: `P${id}`, connected: true, ready: false, restart: false, status, leader: false, away: false,
-  role: 'driver', seat: null, hazards: false, car: 'sedan' as const,
+  role: 'driver', seat: null, hazards: false, car: 'fortuner' as const,
 });
 
 describe('driverIds', () => {

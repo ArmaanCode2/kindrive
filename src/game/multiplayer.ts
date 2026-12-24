@@ -29,6 +29,7 @@
 // is taken back (`undone`) and the room's version plays; if it never comes although the room still shows that car
 // driving, it is taken back too.
 import { DEFAULT_CAR, type CarId, type Tune } from '../vehicle/cars';
+import { DEFAULT_LOOK, type LookId } from './characters';
 import { PHYSICS_DT } from '../physics/physics';
 import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import type {
@@ -169,6 +170,8 @@ export const CRASH_CONFIRM_MAX_MS = 25_000;
 export const CRASH_STORE_PREFIX = 'kindrive.crash.';
 /** The room is asked for our car again after this long without it. */
 const CAR_ASK_MS = 2000;
+/** Car and look: this long between two messages, whoever clicks through them quickly. (The room takes two a second and throws out who sends many more.) */
+const CHOICE_GAP_MS = 600;
 
 /** Our own crash in a run, until the room has us out. */
 /** Our car comes back rolling at least, and at most, this fast, m/s. */
@@ -315,6 +318,10 @@ export class MultiplayerSession {
   private dismissedRunId = -1;
   /** P7: the car this player chose, and what the room was last told. */
   private wantedCar: CarId | null = null;
+  private wantedLook: LookId | null = null;
+  private lookAskedAt = Number.NEGATIVE_INFINITY;
+  /** When the last choice of a car or a look went out. */
+  private choseAt = Number.NEGATIVE_INFINITY;
   private carAsked: CarId | null = null;
   private carAskedAt = Number.NEGATIVE_INFINITY;
   /** The leader's pick until the room has it. */
@@ -462,6 +469,11 @@ export class MultiplayerSession {
   /** The car player `slot` drives in the run on this client's timeline; in the lobby, the one they chose. */
   carOf(slot: number): CarId {
     return this.timelineRun()?.cars[slot] ?? findPlayer(this.state.room, slot)?.car ?? DEFAULT_CAR;
+  }
+
+  /** Who player `slot` is to look at. */
+  lookOf(slot: number): LookId {
+    return findPlayer(this.state.room, slot)?.look ?? DEFAULT_LOOK;
   }
 
   /** Traffic seed of the run on this client's timeline (the epilogue keeps the ended run's); 0 none. */
@@ -679,6 +691,13 @@ export class MultiplayerSession {
     this.syncCar();
   }
 
+  /** Who this player is to look at. The room is told until it has it, as with the car. */
+  chooseLook(look: LookId): void {
+    if (look !== this.wantedLook) this.lookAskedAt = Number.NEGATIVE_INFINITY;
+    this.wantedLook = look;
+    this.syncCar();
+  }
+
   /** The leader chooses weather and time of day from the next run on. */
   chooseSky(sky: Readonly<SkyChoice>): void {
     if (!findPlayer(this.state.room, this.state.you)?.leader) return;
@@ -803,16 +822,21 @@ export class MultiplayerSession {
     this.conn?.sendCarState(this.record);
   }
 
-  /** Tell the room our car if it has another one: after joining, a change, or a message lost with the connection. */
+  /** Tell the room our car, and who we look like, if it has another one: after joining, a change, or a message lost with the connection. */
   private syncCar(): void {
-    const me = findPlayer(this.state.room, this.state.you);
-    if (!this.wantedCar || !me || !this.conn || this.conn.state !== 'open' || this.state.failure) return;
-    if (me.car === this.wantedCar) { this.carAskedAt = Number.NEGATIVE_INFINITY; return; }
-    const now = this.localNow();
-    if (now - this.carAskedAt < CAR_ASK_MS && this.carAsked === this.wantedCar) return;
-    this.carAsked = this.wantedCar;
-    this.carAskedAt = now;
-    this.conn.sendControl({ t: 'car', car: this.wantedCar });
+    const me = findPlayer(this.state.room, this.state.you), now = this.localNow();
+    if (!me || !this.conn || this.conn.state !== 'open' || this.state.failure) return;
+    if (this.wantedCar && me.car === this.wantedCar) this.carAskedAt = Number.NEGATIVE_INFINITY;
+    if (this.wantedLook && (me.look ?? DEFAULT_LOOK) === this.wantedLook) this.lookAskedAt = Number.NEGATIVE_INFINITY;
+    if (now - this.choseAt < CHOICE_GAP_MS) return; // (asked again in every picture: the last pick always gets there)
+    if (this.wantedCar && me.car !== this.wantedCar && !(now - this.carAskedAt < CAR_ASK_MS && this.carAsked === this.wantedCar)) {
+      this.carAsked = this.wantedCar;
+      this.carAskedAt = this.choseAt = now;
+      this.conn.sendControl({ t: 'car', car: this.wantedCar });
+    } else if (this.wantedLook && (me.look ?? DEFAULT_LOOK) !== this.wantedLook && now - this.lookAskedAt >= CAR_ASK_MS) {
+      this.lookAskedAt = this.choseAt = now;
+      this.conn.sendControl({ t: 'look', look: this.wantedLook });
+    }
   }
 
   /** Ask for a role (P3): driver (lobby only), a seat in a driver's car, or spectator. The room may refuse. */
@@ -1072,7 +1096,9 @@ export class MultiplayerSession {
 
   private newestOwnBack(): number { return findPlayer(this.state.room, this.state.you)?.back?.ms ?? 0; }
 
-  /** What the car of `slot` has under the bonnet at run time `t`. */
+  /** What the car of `slot` has under the bonnet now, for its sound and its displays. */
+  tuneNow(slot: number): Tune { return this.tuneOf(slot, this.timelineMs()); }
+  /** And at run time `t`. */
   private tuneOf(slot: number, t: number): Tune {
     const c = this.chase;
     return c === null ? 'own' : isPolice(c, slot, t) ? 'police' : 'runner';

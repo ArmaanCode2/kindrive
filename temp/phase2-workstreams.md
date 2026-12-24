@@ -27,7 +27,7 @@ The contract is already committed. **Do not change these files** (if one is wron
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 - **Never** push, deploy, log in to Cloudflare, or install packages.
 - If your worktree has no `node_modules`, create a junction to the main checkout's instead of installing:
-  `cmd /c mklink /J node_modules E:\antigravity\kindrive\node_modules`
+  `cmd /c mklink /J node_modules <repo>\node_modules`
 - **Browser checks** (if any) use the user's Brave, never a downloaded Chrome. Use `temp/tools/browse.mjs`; it already points at Brave.
 - Report:
   - what you built (files);

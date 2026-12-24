@@ -19,7 +19,7 @@ Main already compiles with neutral defaults (role 'driver', seat null, empty hea
   No `innerHTML` with player text. Keep `npm run typecheck` and `npx vitest run` green on your branch.
 - Commit on your own branch in small slices, each message ending with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Never push, deploy, log in, or install anything. If `node_modules` is missing in your worktree:
-  `cmd /c mklink /J node_modules E:\antigravity\kindrive\node_modules`. Never delete that junction's contents.
+  `cmd /c mklink /J node_modules <repo>\node_modules`. Never delete that junction's contents.
 - Servers: never touch ports 8787 or 5173. If you need a local server, start your own on the port given to you
   and stop it when done. Browser checks use Brave via `temp/tools/browse.mjs` (see `temp/tools/README.md`); never
   download a browser.

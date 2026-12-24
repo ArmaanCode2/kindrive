@@ -18,6 +18,8 @@ const LANE_COUNT = ROAD.lanes;
 const MIN_CRUISE = 18;
 const PLAYER_HALF_LENGTH = 2.2;
 const STEER_GAIN = 3;
+/** The bots' car: a calm one. A sports car turns in twice as fast as they were taught to steer. */
+export const BOT_CAR = 'fortuner' as const;
 /** The most a bend may ask of the bot's tyres, m/s2: in the mountains it slows down for that, everywhere else it need not. */
 const MAX_PULL = 8.1;
 /** It aims at a point ahead: in a bend no further than this share of its radius, or it would cut the corner. */

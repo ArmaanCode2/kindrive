@@ -10,7 +10,8 @@ import { Puffs } from './puffs';
 import { SkidMarks } from './skids';
 import { Sparks } from './sparks';
 import { BARRIER_WALLS } from '../world/chunkGeometry';
-import { CAR_DIMENSIONS } from '../vehicle/playerCar';
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { SHAPES } from '../vehicle/shapes';
 
 /** Cars this near throw spray that is worth drawing, metres. */
 const SPRAY_RANGE = 120;
@@ -48,11 +49,11 @@ export class RoadEffects {
   private wetAt(z: number): number { return this.wet > 0 ? this.wet * (1 - coverAt(this.road.seed, z)) : 0; }
 
   /** The wheels of player car `slot`: body pose in render coordinates, its velocity, and how much each wheel slides. */
-  wheels(slot: number, pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, wheels: readonly WheelState[]): void {
+  wheels(slot: number, pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, wheels: readonly WheelState[], car: CarId = DEFAULT_CAR): void {
     for (let i = 0; i < 4; i++) {
-      const w = wheels[i], slide = w.slide, track = slot * 4 + i;
+      const w = wheels[i], at = i < 2 ? SHAPES[car].front : SHAPES[car].rear, slide = w.slide, track = slot * 4 + i;
       if (slide <= 0.02) { this.marks.mark(track, 0, 0, 0, 0); continue; }
-      const p = this.p.set(w.x, w.y, w.z).applyQuaternion(rot).add(pos), z = p.z + this.originZ, y = this.road.elevation(z), wet = this.wetAt(z);
+      const p = this.p.set(i % 2 ? -at.x : at.x, w.y, at.z).applyQuaternion(rot).add(pos), z = p.z + this.originZ, y = this.road.elevation(z), wet = this.wetAt(z);
       this.marks.mark(track, p.x, y + 0.02, z, Math.min(0.5, slide * 0.6) * (1 - 0.75 * wet));
       const smoke = slide * slide * (1 - 0.9 * wet);
       if (smoke > 0.05 && Math.random() < SMOKE_RATE * smoke * this.dt) {
@@ -62,12 +63,12 @@ export class RoadEffects {
   }
 
   /** Sparks from the corners of a player's car that rub along a wall: body pose in render coordinates and its velocity. Returns how hard it rubs, 0..1. */
-  scrape(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3): number {
-    const speed = Math.hypot(vel.x, vel.z);
+  scrape(pos: THREE.Vector3, rot: THREE.Quaternion, vel: THREE.Vector3, car: CarId = DEFAULT_CAR): number {
+    const speed = Math.hypot(vel.x, vel.z), wide = SHAPES[car].width / 2, long = (SHAPES[car].length / 2) * 0.94;
     let rubs = 0;
     if (speed < 6 || this.dt <= 0) return 0;
     for (let i = 0; i < 4; i++) {
-      const p = this.p.set(i % 2 ? -CAR_DIMENSIONS.halfWidth : CAR_DIMENSIONS.halfWidth, -0.08 + 0.12 * Math.random(), i < 2 ? CAR_DIMENSIONS.halfLength * 0.94 : -CAR_DIMENSIONS.halfLength * 0.94).applyQuaternion(rot).add(pos), z = p.z + this.originZ;
+      const p = this.p.set(i % 2 ? -wide : wide, -0.08 + 0.12 * Math.random(), i < 2 ? long : -long).applyQuaternion(rot).add(pos), z = p.z + this.originZ;
       const off = this.road.offsetAt(p.x, z), out = Math.abs(off), side = Math.sign(off) || 1, rail = out > RAIL - TOUCH && out < RAIL + 0.6;
       if (!rail && out > CONCRETE + TOUCH) continue;
       rubs = Math.min(1, speed / 28);

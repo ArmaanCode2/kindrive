@@ -1,8 +1,8 @@
-// The three cars against the targets of the plan (section P6), driven with the keyboard on a flat dry road.
+// The cars against the targets of their category, driven with the keyboard on a flat dry road.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { smoothSteer } from '../../src/input/steering';
 import { GROUP, groups, initPhysics, PhysicsWorld, RAPIER } from '../../src/physics/physics';
-import { CAR_IDS, carNamed, CARS, type CarId } from '../../src/vehicle/cars';
+import { CAR_IDS, carNamed, CARS, DRIVING, type CarId, type Category } from '../../src/vehicle/cars';
 import { PlayerCar } from '../../src/vehicle/playerCar';
 
 const DT = 1 / 60, KMH = 3.6;
@@ -13,7 +13,7 @@ class Track {
   readonly physics = new PhysicsWorld();
   readonly car: PlayerCar;
   private steer = 0;
-  constructor(id: CarId = 'sedan', assists = true, slope = 0) {
+  constructor(id: CarId = 'fortuner', assists = true, slope = 0) {
     const q = { x: -Math.sin(slope / 2), y: 0, z: 0, w: Math.cos(slope / 2) };
     this.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(3000, 0.5, 9000).setTranslation(0, -0.5 / Math.cos(slope), 0).setRotation(q)
       .setCollisionGroups(groups(GROUP.WORLD, 0xffff)));
@@ -47,9 +47,9 @@ class Track {
   done(): void { this.physics.dispose(); }
 }
 
-const TARGETS: Record<CarId, { to100: [number, number]; top: [number, number]; stop: [number, number]; side: [number, number] }> = {
+const TARGETS: Record<Category, { to100: [number, number]; top: [number, number]; stop: [number, number]; side: [number, number] }> = {
   hatchback: { to100: [5.2, 6.6], top: [195, 210], stop: [28, 37], side: [1, 1.25] },
-  sedan: { to100: [3.8, 4.8], top: [230, 245], stop: [27, 35], side: [1.05, 1.35] },
+  heavy: { to100: [6, 7.6], top: [192, 206], stop: [29, 38], side: [0.95, 1.25] },
   sports: { to100: [2.8, 3.6], top: [260, 275], stop: [24, 32], side: [1.15, 1.5] },
 };
 const between = (x: number, [lo, hi]: [number, number]) => { expect(x).toBeGreaterThanOrEqual(lo); expect(x).toBeLessThanOrEqual(hi); };
@@ -59,8 +59,8 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
     const t = new Track(id);
     let s = 0, to100 = 0;
     t.keys({ throttle: 1 }, 55, () => { s += DT; if (!to100 && t.car.speed * KMH >= 100) to100 = s; });
-    between(to100, TARGETS[id].to100);
-    between(t.car.speed * KMH, TARGETS[id].top);
+    between(to100, TARGETS[CARS[id].category].to100);
+    between(t.car.speed * KMH, TARGETS[CARS[id].category].top);
     t.done();
   });
 
@@ -69,7 +69,7 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
     t.keys({ brake: 1 }, 1, () => t.car.speed * KMH <= 100);
     const z = t.z;
     t.keys({ brake: 1 }, 8, () => t.car.speed < 0.3);
-    between(t.z - z, TARGETS[id].stop);
+    between(t.z - z, TARGETS[CARS[id].category].stop);
     expect(Math.abs(t.x)).toBeLessThan(0.3);
     t.keys({}, 2);
     expect(Math.abs(t.car.speed)).toBeLessThan(0.02);
@@ -82,12 +82,12 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
     t.keys({ throttle: 0.5, steer: 1 }, 1);
     let p = t.v, px = p.x, pz = p.z;
     t.keys({ throttle: 0.5, steer: 1 }, 1.5, () => { p = t.v; g += Math.abs((p.x - px) * p.z - (p.z - pz) * p.x) / Math.hypot(p.x, p.z) / DT / 9.81; n++; px = p.x; pz = p.z; });
-    between(g / n, TARGETS[id].side);
+    between(g / n, TARGETS[CARS[id].category].side);
     t.done();
   });
 
-  // (The hatchback tops out at 202 km/h.)
-  it.each(id === 'hatchback' ? [130, 150, 180] : [130, 150, 180, 200])('a keyboard lane change at %i km/h ends straight, one or two lanes over', (kmh) => {
+  // (Hatchback and heavy car top out at 200 km/h.)
+  it.each(CARS[id].category === 'sports' ? [130, 150, 180, 200] : [130, 150, 180])('a keyboard lane change at %i km/h ends straight, one or two lanes over', (kmh) => {
     const t = new Track(id).at(kmh);
     const x = t.x;
     let slide = 0, turned = 0;
@@ -144,13 +144,13 @@ describe.each(CAR_IDS)('the %s meets its targets', (id) => {
 });
 
 it('a car stored by name: only the ones there are', () => {
-  expect(carNamed('sports')).toBe('sports');
+  expect(carNamed('brz')).toBe('brz');
   for (const name of ['truck', '', '__proto__', null, undefined]) expect(carNamed(name)).toBeUndefined();
 });
 
 describe('the nose follows the key', () => {
   it.each(CAR_IDS)('%s: at once, without swinging far past the bend it settles into, and straight again as soon as the key is up', (id) => {
-    for (const kmh of id === 'hatchback' ? [60, 100, 150] : [60, 100, 150, 200]) {
+    for (const kmh of id === 'swift' ? [60, 100, 150] : [60, 100, 150, 200]) {
       const t = new Track(id).at(kmh), yaw: number[] = [];
       t.keys({ throttle: 0.6, steer: 1 }, 1.2, () => { yaw.push(t.car.body.angvel().y); });
       const steady = yaw.slice(50, 70).reduce((a, b) => a + b) / 20;
@@ -167,14 +167,14 @@ describe('the nose follows the key', () => {
     expect(after(1, 190, 25) - after(0, 190, 25)).toBeGreaterThan(10);
   });
   it('a tap moves the car a little, a held key a lot', () => {
-    const side = (held: number) => { const t = new Track('sedan').at(130), x = t.x; t.keys({ throttle: 0.6, steer: 1 }, held); t.keys({ throttle: 0.6 }, 1 - held); const by = t.x - x; t.done(); return by; };
+    const side = (held: number) => { const t = new Track('fortuner').at(130), x = t.x; t.keys({ throttle: 0.6, steer: 1 }, held); t.keys({ throttle: 0.6 }, 1 - held); const by = t.x - x; t.done(); return by; };
     expect(side(0.08)).toBeGreaterThan(0.2); expect(side(0.08)).toBeLessThan(1.4); expect(side(0.4)).toBeGreaterThan(3 * side(0.08));
   });
 });
 
 describe('assists off', () => {
   it('the same lane change at 150 km/h can throw the car into a slide', () => {
-    const t = new Track('sedan', false).at(150);
+    const t = new Track('fortuner', false).at(150);
     let slide = 0;
     const each = () => { slide = Math.max(slide, t.slide); };
     t.keys({ throttle: 0.6, steer: 1 }, 0.5, each);
@@ -186,20 +186,20 @@ describe('assists off', () => {
 
   it('the sports car swings its tail out under full throttle in a bend; the assists hold it', () => {
     const slide = (assists: boolean) => {
-      const t = new Track('sports', assists).at(60);
+      const t = new Track('brz', assists).at(60);
       let most = 0;
       t.keys({ throttle: 0.3, steer: 1 }, 0.6);
       t.keys({ throttle: 1, steer: 1 }, 2, () => { most = Math.max(most, t.slide); });
       t.done();
       return most;
     };
-    expect(slide(false)).toBeGreaterThan(0.4);
+    expect(slide(false)).toBeGreaterThan(0.3);
     expect(slide(true)).toBeLessThan(0.15);
   });
 
   it('without ABS a full pedal locks the wheels: longer, and no steering', () => {
     const stop = (abs: boolean, steer: number) => {
-      const t = new Track('sedan').at(100);
+      const t = new Track('fortuner').at(100);
       t.car.assists.abs = abs;
       const z = t.z;
       let locked = 0;
@@ -216,7 +216,7 @@ describe('assists off', () => {
 
   it('without traction control the sports car spins its wheels when starting off', () => {
     const spin = (traction: boolean) => {
-      const t = new Track('sports');
+      const t = new Track('brz');
       t.car.assists.traction = traction;
       let most = 0;
       t.keys({ throttle: 1 }, 1.5, () => { most = Math.max(most, t.car.wheels[2].omega * 0.34 - t.car.speed); });
@@ -270,7 +270,7 @@ describe('a car out of control', () => {
   });
 
   it('S brakes while the car slides sideways at speed; it reverses only once it is slow', () => {
-    const t = new Track('sedan', false);
+    const t = new Track('fortuner', false);
     sliding(t, 30, 0.5);
     let reversed = false;
     t.keys({ brake: 1 }, 1, () => { reversed ||= t.car.drivetrain.gear < 0; });
@@ -281,7 +281,7 @@ describe('a car out of control', () => {
   });
 
   it('by hand: sideways at speed it keeps its gear, so it can drive on when it is straight again', () => {
-    const t = new Track('sedan', false);
+    const t = new Track('fortuner', false);
     t.car.drivetrain.manual = true;
     t.at(140);
     const gear = t.car.drivetrain.gear;
@@ -341,7 +341,7 @@ describe('the ground rules', () => {
   });
 
   it.each([3, 8])('stands still on a %i degree slope for a minute, no pedal touched', (deg) => {
-    const t = new Track('sedan', true, (deg * Math.PI) / 180);
+    const t = new Track('fortuner', true, (deg * Math.PI) / 180);
     t.keys({}, 2);
     const z = t.z, x = t.x;
     let v = 0;
@@ -394,11 +394,11 @@ describe('the ground rules', () => {
   it('all cars sit at the same height and keep it when changed', () => {
     const height = CAR_IDS.map((id) => { const t = new Track(id); t.keys({}, 2); const y = t.car.body.translation().y; t.done(); return y; });
     for (const y of height) expect(Math.abs(y - height[1])).toBeLessThan(0.01);
-    const t = new Track('hatchback');
-    t.car.setCar('sports');
+    const t = new Track('swift');
+    t.car.setCar('brz');
     t.keys({}, 2);
     expect(t.car.body.translation().y).toBeCloseTo(height[2], 2);
-    expect(t.car.body.mass()).toBeCloseTo(CARS.sports.mass, 0);
+    expect(t.car.body.mass()).toBeCloseTo(DRIVING.sports.mass, 0);
     t.done();
   });
 

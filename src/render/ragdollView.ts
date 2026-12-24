@@ -10,8 +10,11 @@
 //
 // Poses are render coordinates (the physics floating origin, like the car's). No allocation per frame.
 import * as THREE from 'three';
+import type { LookId } from '../game/characters';
 import type { Pose } from '../game/snapshot';
-import { AVATAR_PARTS, boxFrame, SEAT_HIPS, skinColor } from './avatar';
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { AVATAR_PARTS, boxFrame, seatHip, skinColor } from './avatar';
+import { hasPerson, isCharacter, personShapes, type PersonLevel } from './people';
 import { paintPerson, skinnedPerson } from './person';
 
 /** One ragdoll as the simulation's snapshot lists it (snapshot.ragdolls, first snapshot.ragdollCount). */
@@ -61,11 +64,12 @@ const sV = new THREE.Vector3();
  * Poses of every part of a person sitting in `seat` of a car whose body origin is at `car` (the frame the
  * physics would spawn a ragdoll in). Writes into `out` (AVATAR_PARTS order) and returns it.
  */
-export function seatedPartPoses(car: Pose, seat: number, out: Pose[]): Pose[] {
-  const hip = SEAT_HIPS[seat] ?? SEAT_HIPS[0];
+export function seatedPartPoses(car: Pose, seat: number, out: Pose[], kind: CarId = DEFAULT_CAR): Pose[] {
+  const hip = seatHip(kind, seat);
   sQ.set(car.qx, car.qy, car.qz, car.qw);
   for (let i = 0; i < AVATAR_PARTS.length && i < out.length; i++) {
-    sV.copy(REST_POS[i]).add(hip).applyQuaternion(sQ);
+    sV.copy(REST_POS[i]); sV.x += hip[0]; sV.y += hip[1]; sV.z += hip[2];
+    sV.applyQuaternion(sQ);
     sQ2.copy(sQ).multiply(REST_ROT[i]);
     const o = out[i];
     o.x = car.x + sV.x; o.y = car.y + sV.y; o.z = car.z + sV.z;
@@ -94,7 +98,7 @@ const finitePose = (p: Pose | undefined) =>
   !!p && Number.isFinite(p.x + p.y + p.z + p.qx + p.qy + p.qz + p.qw);
 
 /** One body: its mesh, and its bones, which stand in render coordinates by themselves. */
-interface Figure { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; /** Whose colours it wears: ragdoll id, shirt, skin. */ id: number; shirt: number; skin: number }
+interface Figure { mesh: THREE.SkinnedMesh; bones: THREE.Bone[]; /** Its own body, the driver's. */ driver: THREE.BufferGeometry; /** Whose colours that wears: ragdoll id, shirt, skin. */ id: number; shirt: number; skin: number }
 
 export class RagdollView {
   readonly capacity: number;
@@ -104,6 +108,9 @@ export class RagdollView {
   private readonly ids = new Int32Array(ASSIGN_SLOTS).fill(-1);
   private readonly players = new Int32Array(ASSIGN_SLOTS);
   private readonly shirts = new Int32Array(ASSIGN_SLOTS);
+  private readonly looks = new Array<LookId>(ASSIGN_SLOTS).fill('driver');
+  /** Detail of the characters for the quality tier. */
+  level: PersonLevel = 2;
   private nextSlot = 0;
   // Scratch.
   private readonly pos = new THREE.Vector3();
@@ -118,14 +125,14 @@ export class RagdollView {
     this.capacity = ragdolls;
     this.cap = ragdolls;
     for (let i = 0; i < ragdolls; i++) {
-      const mesh = new THREE.SkinnedMesh(skinnedPerson(), material), bones = AVATAR_PARTS.map(() => new THREE.Bone());
+      const driver = skinnedPerson(), mesh = new THREE.SkinnedMesh(driver, material), bones = AVATAR_PARTS.map(() => new THREE.Bone());
       for (const b of bones) b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false;
       mesh.bind(new THREE.Skeleton(bones, INTO_PART.map((m) => m.clone())), new THREE.Matrix4());
       mesh.frustumCulled = false; // its box is that of the seated body
       mesh.visible = false;
       mesh.userData.warm = true;
       parent.add(mesh);
-      this.figures.push({ mesh, bones, id: -1, shirt: -1, skin: -1 });
+      this.figures.push({ mesh, bones, driver, id: -1, shirt: -1, skin: -1 });
     }
   }
 
@@ -144,8 +151,8 @@ export class RagdollView {
     for (const f of this.figures) f.mesh.castShadow = cast;
   }
 
-  /** Whose body a ragdoll is (call with the ids sim.ejectOccupants returns): skin tone and shirt colour. */
-  assign(ragdollId: number, playerId: number, shirtColor: number): void {
+  /** Whose body a ragdoll is (call with the ids sim.ejectOccupants returns): skin tone and shirt colour, or which character. */
+  assign(ragdollId: number, playerId: number, shirtColor: number, look: LookId = 'driver'): void {
     let slot = this.slotOf(ragdollId);
     if (slot < 0) {
       slot = this.nextSlot;
@@ -154,6 +161,7 @@ export class RagdollView {
     this.ids[slot] = ragdollId;
     this.players[slot] = playerId;
     this.shirts[slot] = shirtColor;
+    this.looks[slot] = look;
   }
 
   /** Forget an assignment (the ragdoll was released). */
@@ -192,11 +200,13 @@ export class RagdollView {
       }
       f.bones[i].matrixWorld.compose(this.pos, this.rot.normalize(), this.one);
     }
-    const slot = this.slotOf(r.id), skin = skinColor(slot >= 0 ? this.players[slot] : r.id), shirt = slot >= 0 ? this.shirts[slot] : UNASSIGNED_SHIRT;
-    if (f.shirt !== shirt || f.skin !== skin) {
+    const slot = this.slotOf(r.id), look = slot >= 0 ? this.looks[slot] : 'driver', character = isCharacter(look) && hasPerson(look);
+    f.mesh.geometry = character ? personShapes(look, this.level).skinned : f.driver;
+    const skin = skinColor(slot >= 0 ? this.players[slot] : r.id), shirt = slot >= 0 ? this.shirts[slot] : UNASSIGNED_SHIRT;
+    if (!character && (f.shirt !== shirt || f.skin !== skin)) {
       f.shirt = shirt;
       f.skin = skin;
-      paintPerson(f.mesh.geometry, this.shirt.set(shirt), this.skin.set(skin));
+      paintPerson(f.driver, this.shirt.set(shirt), this.skin.set(skin));
     }
     f.id = r.id;
     this.n++;

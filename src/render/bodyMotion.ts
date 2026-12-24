@@ -2,11 +2,11 @@
 // pulls, nods at every gear change and trembles over the road. Only drawn: physics, camera distance and what others are
 // sent know nothing of it. It is worked out from the car's velocity alone, so a friend's car moves just like your own.
 import * as THREE from 'three';
-import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { CARS, DEFAULT_CAR, type CarId, type Category } from '../vehicle/cars';
 
 /** How far the body goes at 1 g, rad: outward in a bend, nose down when braking (the springs of the physics add 2 degrees). */
-const STYLES: Record<CarId, { lean: number; dive: number; swing: number }> = {
-  hatchback: { lean: 0.06, dive: 0.04, swing: 10 }, sedan: { lean: 0.052, dive: 0.036, swing: 11 }, sports: { lean: 0.032, dive: 0.025, swing: 14 },
+const STYLES: Record<Category, { lean: number; dive: number; swing: number }> = {
+  hatchback: { lean: 0.055, dive: 0.038, swing: 11 }, heavy: { lean: 0.07, dive: 0.045, swing: 8.5 }, sports: { lean: 0.032, dive: 0.025, swing: 14 },
 };
 const MOST = 0.085;
 /** How much of a swing dies at once (1: no swing back). `swing`: how fast the body swings on its springs, rad/s. */
@@ -30,7 +30,7 @@ export class BodyMotion {
   private pitchSpeed = 0;
   private travelled = 0;
   private started = false;
-  private style = STYLES[DEFAULT_CAR];
+  private style = STYLES[CARS[DEFAULT_CAR].category];
   private readonly felt = new THREE.Vector3();
   private readonly axis = new THREE.Vector3();
   private readonly euler = new THREE.Euler();
@@ -42,9 +42,9 @@ export class BodyMotion {
     this.offset.set(0, 0, 0);
   }
 
-  /** A small car rolls, a sports car hardly does. */
+  /** A heavy car rolls, a sports car hardly does. */
   setCar(id: CarId): void {
-    this.style = STYLES[id];
+    this.style = STYLES[CARS[id].category];
   }
 
   /** One frame of `dt` seconds (0 in a pause) for a car standing at `rot` and moving with `vel`. */

@@ -4,10 +4,12 @@
 // opaque panel; rows come from results.ts; player text via textContent only.
 import type { RunResult } from '../net/protocol';
 import type { DriveOutcome } from '../game/best';
+import { DEFAULT_LOOK, type LookId } from '../game/characters';
 import type { SpeedUnits } from '../game/settings';
 import { slotCss } from '../render/playerColors';
 import { blurInside, button, el, ignoreHeldKeys, letRThrough, signHead } from './dom';
 import { CRUISE, modeOf, type RaceChoice } from '../game/race';
+import { portrait } from './lookPicker';
 import { formatPoints, rowsOf, soloLine, soloRows, type PassScore } from './results';
 
 export interface ResultsActions {
@@ -77,7 +79,7 @@ export class ResultsPanel {
   }
 
   /** The room's results of the run that just ended. `ready`: you already are (the button then says so). */
-  showRoom(results: readonly RunResult[], you: number, units: SpeedUnits, ready: boolean, points = 0, race: Readonly<RaceChoice> = CRUISE, wins = ''): void {
+  showRoom(results: readonly RunResult[], you: number, units: SpeedUnits, ready: boolean, points = 0, race: Readonly<RaceChoice> = CRUISE, wins = '', lookOf: (id: number) => LookId = () => DEFAULT_LOOK): void {
     const key = `${you}|${units}|${ready}|${points}|${wins}`, mode = modeOf(race);
     const fresh = this.shown !== 'room';
     if (!fresh && results === this.lastResults && key === this.lastKey) return;
@@ -90,7 +92,7 @@ export class ResultsPanel {
     this.winsEl.hidden = wins === '';
     this.detailEl.textContent = mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? 'Who got away, and how long the others lasted.' : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
       : results.length === 1 ? 'One car on the road this run.' : `${results.length} cars on the road this run.`;
-    this.fill(results, you, units, points, race);
+    this.fill(results, you, units, points, race, lookOf);
     this.readyBtn.textContent = ready ? 'Ready (waiting for the others)' : mode !== 'cruise' ? 'Rematch (R)' : 'Ready for the next run (R)';
     this.roomRow.hidden = false;
     this.soloRow.hidden = true;
@@ -125,7 +127,7 @@ export class ResultsPanel {
   }
 
   /** `points`: yours for close passes (each player's page counts its own). */
-  private fill(results: readonly RunResult[], you: number, units: SpeedUnits, points: number, race: Readonly<RaceChoice>): void {
+  private fill(results: readonly RunResult[], you: number, units: SpeedUnits, points: number, race: Readonly<RaceChoice>, lookOf: (id: number) => LookId): void {
     const items: HTMLLIElement[] = [];
     for (const r of rowsOf(results, you, units, race)) {
       const li = el('li', r.mine ? 'result-row mine' : 'result-row');
@@ -135,7 +137,9 @@ export class ResultsPanel {
       const name = el('span', 'result-name', r.mine && this.shown === 'room' ? `${r.nickname} (you)` : r.nickname);
       const distance = el('span', 'result-distance', r.distance);
       const detail = el('span', 'result-detail', `${r.time ? `${r.time} · ` : ''}${r.outcome}${r.mine && points > 0 ? ` · ${formatPoints(points)} points` : ''}`);
-      li.append(rank, swatch, name, distance, detail);
+      const face = portrait(lookOf(r.id));
+      if (face) li.classList.add('faced');
+      li.append(rank, swatch, ...(face ? [face] : []), name, distance, detail);
       items.push(li);
     }
     this.listEl.replaceChildren(...items);

@@ -1,6 +1,7 @@
 // Start menu: Solo drive, Create room, Join with code. A small opaque panel over the running scene.
 // Nicknames are only ever written with textContent / input values, never as HTML.
 import { MAX_NICKNAME, ROOM_CODE_LENGTH } from '../net/protocol';
+import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys } from './dom';
 import { cleanNickname, normalizeRoomCode } from './identity';
 
@@ -137,6 +138,7 @@ export class StartMenu {
   }
 
   hide(): void {
+    closeLists(this.panel);
     this.panel.hidden = true;
     this.setBusy(false);
     blurInside(this.panel);

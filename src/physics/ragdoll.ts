@@ -25,7 +25,9 @@
 //
 // Part frame (what the snapshot poses mean): origin at the box centre (midpoint of the part's joints a
 // and b), local +Z from a to b, +X the seat's X made perpendicular to Z, +Y = Z x X (avatar.ts partBox).
-import { AVATAR_PARTS, NECK_J, SEAT_HIP_POINTS, WAIST_J, type AvatarPart, type V3 } from '../game/body';
+import { AVATAR_PARTS, NECK_J, WAIST_J, type AvatarPart, type V3 } from '../game/body';
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { SHAPES } from '../vehicle/shapes';
 import { hashInts, unit } from '../core/prng';
 import { EJECT_IGNORE_CAR_MS, ejectLaunch, newLaunchVector, type LaunchVector } from '../game/eject';
 import { copyPose, MAX_RAGDOLLS, type Pose, type RagdollState } from '../game/snapshot';
@@ -280,16 +282,16 @@ export class RagdollPool {
    * unfollowed ragdoll from before this call is recycled; when none is left, the remaining occupants are
    * skipped, so `out` lists ids for a prefix of `seats` (out[i] is seats[i]'s ragdoll). Stops at an
    * invalid seat. `own`: the local player's car crashed (its occupants may touch cars later); false for a
-   * remote crash (never touches cars). Fills and returns `out`.
+   * remote crash (never touches cars). `car`: whose seats they are. Fills and returns `out`.
    */
-  eject(crash: CrashReport, seed: number, seats: readonly number[], out: number[], own = false): number[] {
+  eject(crash: CrashReport, seed: number, seats: readonly number[], out: number[], own = false, car: CarId = DEFAULT_CAR): number[] {
     out.length = 0;
     const firstId = this.nextId;
     for (let i = 0; i < seats.length; i++) {
       const seat = seats[i];
-      if (!Number.isInteger(seat) || seat < 0 || seat >= SEAT_HIP_POINTS.length) break;
+      if (!Number.isInteger(seat) || seat < 0 || seat >= SHAPES[car].seats.length) break;
       ejectLaunch(seed, seat, crash, this.launch);
-      const id = this.spawnOne(crash, seat, this.launch, firstId, own);
+      const id = this.spawnOne(crash, seat, this.launch, firstId, own, car);
       if (id < 0) break;
       out.push(id);
     }
@@ -302,7 +304,7 @@ export class RagdollPool {
    * Ragdolls with ids >= protectFrom are never recycled to make room. `own` as in eject(). Returns the
    * id, or -1 if no room.
    */
-  spawnOne(crash: CrashReport, seat: number, launch: LaunchVector, protectFrom = this.nextId, own = false): number {
+  spawnOne(crash: CrashReport, seat: number, launch: LaunchVector, protectFrom = this.nextId, own = false, car: CarId = DEFAULT_CAR): number {
     while (this.activeCount() >= this.capValue) {
       const victim = this.oldestUnfollowed(protectFrom);
       if (!victim) return -1;
@@ -315,7 +317,7 @@ export class RagdollPool {
     const n = Math.hypot(crash.qx, crash.qy, crash.qz, crash.qw) || 1;
     const cq = this.carQ;
     cq.x = crash.qx / n; cq.y = crash.qy / n; cq.z = crash.qz / n; cq.w = crash.qw / n;
-    const hip = SEAT_HIP_POINTS[seat];
+    const hip = SHAPES[car].seats[seat];
     const cz = crash.pz - this.physics.originZ;
     const pel = RAGDOLL_PARTS[P.pelvis];
     rotate(cq, hip[0] + pel.x, hip[1] + pel.y, hip[2] + pel.z, this.pelvisPt);

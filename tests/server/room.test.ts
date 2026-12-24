@@ -534,7 +534,7 @@ describe('join, slots and leader', () => {
         phase: 'lobby',
         run: null,
         build: 'b1',
-        players: [{ id: 0, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' }],
+        players: [{ id: 0, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'lobby', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'brz' }],
         sky: { weather: 'random', time: 'random' },
         race: { km: 0, strict: false },
       },

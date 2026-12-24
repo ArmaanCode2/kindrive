@@ -4,12 +4,10 @@
 // 16 m/s2 at 100 km/h and with 15 to 21 at 200, where the air presses the car down: no single number would do.
 import type { CarSpec } from './cars';
 import { CAR_DIMENSIONS, GRAVITY, HANDBRAKE_TORQUE, LOAD_SENSITIVITY, ROLLING } from './playerCar';
+import { ORIGIN } from './shapes';
 import { frictionAt, SLIDE_GRIP } from './tyre';
 
 const R = CAR_DIMENSIONS.wheelRadius;
-const BASE = 2 * CAR_DIMENSIONS.wheelBaseHalf;
-/** The body's origin above the road, m (BODY_ORIGIN_HEIGHT in game/simulation.ts). */
-const STANDS = 0.57;
 
 const clamp = (v: number, most: number): number => (v > most ? most : v < -most ? -most : v);
 
@@ -18,8 +16,8 @@ const clamp = (v: number, most: number): number => (v > most ? most : v < -most 
  * wheels (Drivetrain.torque), N m. `grip`: of the road, 1 = dry. (It may ask for more than stops the car within a step.)
  */
 export function pullAlong(spec: CarSpec, v: number, brake: number, handbrake: boolean, engine: number, grip: number): number {
-  const weight = spec.mass * GRAVITY, down = spec.downforce * v * v, way = v > 0 ? 1 : v < 0 ? -1 : 0;
-  const front0 = weight * (0.5 + spec.comZ / BASE) + down * spec.downFront, lift = (STANDS + spec.comY) / BASE;
+  const base = 2 * spec.axle, weight = spec.mass * GRAVITY, down = spec.downforce * v * v, way = v > 0 ? 1 : v < 0 ? -1 : 0;
+  const front0 = weight * (0.5 + spec.comZ / base) + down * spec.downFront, lift = (ORIGIN + spec.comY) / base;
   const pedal = brake * spec.brakes, inFront = spec.driven === 'front';
   let force = 0;
   for (let i = 0; i < 3; i++) {

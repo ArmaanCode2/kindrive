@@ -1,9 +1,28 @@
 # Car models
 
-The players' three cars, and the hatchbacks, sedans, coupes, crossovers and taxis in the traffic. (Vans, trucks, buses, off-roaders and pickups are
-shaped in code: `src/render/vehicles.ts`.)
+None of these files is in the repository: they are big, and not ours to pass on.
 
-These files are not in the repository (40 MB). `node tools/models/bakeHeroes.mjs <folder> <meshoptimizer/index.js>` turns them into
+## The cars players drive
+
+Each came from its own page as a download (glTF) and lies in `car_models/raw/<id>/`. `node tools/models/bakeCar.mjs <id>` turns it into `src/render/models/<id>.ts`,
+`<id>Mid.ts` and `<id>Fine.ts`; what becomes what stands in `tools/models/cars/<id>.mjs`.
+
+| id | Model | By | Licence |
+|---|---|---|---|
+| `fortuner` | "2020 Toyota Fortuner Legender", https://sketchfab.com/3d-models/3d9701bc2610466198f2cea996bd0fdc | David_Holiday | CC BY 4.0 |
+| `porsche` | "2024 Porsche 992 GT3 R", https://sketchfab.com/3d-models/b76c9b2ae2d548c3869426eac4ab8a19 | Dave Love SketchFab | CC BY 4.0 |
+| `swift` | "2024 Suzuki Swift Hybrid Plus", https://sketchfab.com/3d-models/e044b2bf74c34dbbba73be7abfdd9593 | Ddiaz Design | CC BY-NC-SA 4.0 |
+| `brz` | "2024 Subaru BRZ tS", https://sketchfab.com/3d-models/7bccb635920343d9b03823bf09cb0f43 | Ddiaz Design | CC BY-NC-SA 4.0 |
+
+Changed by us: badges, names, stickers and number plates taken off and closed with smooth paint; the body in the player's colour; materials; number of triangles, in
+four levels; displays, mirrors and lamps that work. The inside of the Fortuner is our own (its model has none), and so are the passenger seats of the Porsche.
+Our versions of the Swift and the BRZ are under CC BY-NC-SA 4.0 like their models, not under the licence of the game.
+
+## The cars in the traffic
+
+Hatchbacks, sedans, coupes, crossovers and taxis. (Vans, trucks, buses, off-roaders and pickups are shaped in code: `src/render/vehicles.ts`.)
+
+`node tools/models/bakeHeroes.mjs <folder> <meshoptimizer/index.js>` turns them into
 `src/render/models/heroData.ts`: fitted to the game's size, sorted into materials, simplified (meshoptimizer 1.x, `npm i meshoptimizer`
 anywhere; it is not part of the game) and shaded. Names and logos on the models are left out.
 
@@ -13,8 +32,6 @@ anywhere; it is not part of the game) and shaded. Names and logos on the models 
 | `0a20e49a.glb` (sports car: door mirrors) | "Fictional supercar - V12 Goblin", https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786 | ollitei | CC BY 4.0 |
 | `002.glb` (sedan) | "Concept Car 002 - public domain", https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581 | Unity Fan (unityfan777) | CC BY 4.0 |
 | `040.glb` (hatchback) | "Concept Car 040 - public domain", https://sketchfab.com/3d-models/9363e93183274ea1bad403ea6fe3ee79 | Unity Fan (unityfan777) | CC BY 4.0 |
-| `seat.glb` | "Car Seat Complete V1", https://sketchfab.com/3d-models/a1c78603995e4aa7b858bbceb4e0f3a1 | MBanzhoff | CC BY 4.0 |
-| `wheel.glb` | "Steering Wheel Highpoly", https://sketchfab.com/3d-models/ea72d397b4f840dca46c14adb5399a3f | bhaskar.baachi | CC BY 4.0 |
 
 These came through Objaverse (https://huggingface.co/datasets/allenai/objaverse), whose records give the licence.
 Changed by us: size and proportions, materials, number of triangles; parts left out (logos, flag, interiors, covers in the arches).

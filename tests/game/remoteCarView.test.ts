@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { fillRemoteWheels } from '../../src/render/playerCarView';
-import { SLOT_COLORS, slotColor, slotCss } from '../../src/render/playerColors';
+import { SLOT_COLORS, slotColor, slotCss, soloColor } from '../../src/render/playerColors';
 import type { WheelState } from '../../src/game/snapshot';
 import { MAX_PLAYERS } from '../../src/net/protocol';
 import { FULL_LOCK, steerFromWire } from '../../src/vehicle/handling';
 import { CAR_DIMENSIONS } from '../../src/vehicle/playerCar';
+import { SHAPES } from '../../src/vehicle/shapes';
 
 const wheels = (): WheelState[] => [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0 }));
 
@@ -12,10 +13,10 @@ describe('remote car wheels', () => {
   it('puts the wheels at the car layout, front wheels at the angle the car state carries', () => {
     const w = wheels();
     fillRemoteWheels(w, 0.5, 20, 1 / 60);
-    expect(w[0].x).toBe(CAR_DIMENSIONS.trackHalf);
-    expect(w[1].x).toBe(-CAR_DIMENSIONS.trackHalf);
-    expect(w[0].z).toBe(CAR_DIMENSIONS.wheelBaseHalf);
-    expect(w[3].z).toBe(-CAR_DIMENSIONS.wheelBaseHalf);
+    expect(w[0].x).toBe(SHAPES.brz.front.x);
+    expect(w[1].x).toBe(-SHAPES.brz.front.x);
+    expect(w[0].z).toBe(SHAPES.brz.front.z);
+    expect(w[3].z).toBe(SHAPES.brz.rear.z);
     expect(w[0].y).toBeLessThan(0);
     expect(w[0].steer).toBeCloseTo(steerFromWire(0.5), 12);
     expect(steerFromWire(1)).toBe(FULL_LOCK);
@@ -36,5 +37,6 @@ describe('player colours', () => {
     expect(new Set(SLOT_COLORS).size).toBe(MAX_PLAYERS);
     expect(slotColor(0)).toBe(0xc8302c);
     expect(slotCss(1)).toMatch(/^#[0-9a-f]{6}$/);
+    expect(soloColor('brz')).toBe(slotColor(0)); expect(soloColor('porsche')).not.toBe(slotColor(0)); // (alone the Porsche is yellow and black)
   });
 });

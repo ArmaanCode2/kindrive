@@ -1,3 +1,4 @@
+import { CHARACTERS_ON } from '../../src/game/characters';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SETTINGS, LEGACY_TIER_KEY, SETTINGS_KEY, sanitizeSettings, SettingsStore, type SettingsStorage,
@@ -64,15 +65,29 @@ describe('settings', () => {
 });
 
 describe('driving settings (P6)', () => {
-  it('a new player, or one with settings from before, drives the sedan with every aid on and an automatic', () => {
+  it('a new player, or one with settings from before, drives the BRZ with every aid on and an automatic', () => {
     const old = JSON.stringify({ controls: { steeringSensitivity: 1.2 } });
     const store = new SettingsStore({ getItem: (k) => (k === SETTINGS_KEY ? old : null), setItem: () => {} });
-    expect(store.get().driving).toEqual({ car: 'sedan', gearbox: 'auto', abs: true, traction: true, stability: true, steering: true });
+    expect(store.get().driving).toEqual({ car: 'brz', garage: { hatchback: 'swift', heavy: 'fortuner', sports: 'brz' }, look: 'driver', gearbox: 'auto', abs: true, traction: true, stability: true, steering: true });
     expect(store.get().controls.steeringSensitivity).toBe(1.2);
+  });
+
+  it('a choice from before the new cars still counts, and each kind of car remembers the one picked last', () => {
+    expect(sanitizeSettings({ driving: { car: 'sedan' } }).driving.car).toBe('fortuner');
+    const store = new SettingsStore({ getItem: () => null, setItem: () => {} });
+    store.update({ driving: { car: 'porsche' } }); store.update({ driving: { car: 'swift' } });
+    expect(store.get().driving.garage).toEqual({ hatchback: 'swift', heavy: 'fortuner', sports: 'porsche' });
+    expect(sanitizeSettings({ driving: { garage: { sports: 'swift', heavy: 7 } } }).driving.garage).toEqual({ hatchback: 'swift', heavy: 'fortuner', sports: 'brz' });
+  });
+
+  it.runIf(CHARACTERS_ON)('remembers who drives; somebody unknown is the driver', () => {
+    const store = new SettingsStore({ getItem: () => null, setItem: () => {} }); store.update({ driving: { look: 'jett' } });
+    expect(store.get().driving.look).toBe('jett'); expect(store.get().driving.car).toBe('brz');
+    expect(sanitizeSettings({ driving: { look: 'omen' } }).driving.look).toBe('driver');
   });
 
   it('nonsense in the saved settings falls back', () => {
     const s = sanitizeSettings({ driving: { car: '__proto__', gearbox: 3, abs: 'no', traction: false } });
-    expect(s.driving).toEqual({ car: 'sedan', gearbox: 'auto', abs: true, traction: false, stability: true, steering: true });
+    expect(s.driving).toEqual({ car: 'brz', garage: { hatchback: 'swift', heavy: 'fortuner', sports: 'brz' }, look: 'driver', gearbox: 'auto', abs: true, traction: false, stability: true, steering: true });
   });
 });

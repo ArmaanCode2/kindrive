@@ -34,7 +34,7 @@ class FakeConnection implements RoomConnection {
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
   id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'driving', leader: id === 0, away: false,
-  role: 'driver', seat: null, hazards: false, car: 'sedan' as const, ...over,
+  role: 'driver', seat: null, hazards: false, car: 'fortuner' as const, ...over,
 });
 const rider = (id: number, car: number, seat: number) => player(id, { status: 'riding', role: 'passenger', seat: { car, seat } });
 const running = (players: PlayerInfo[], runId = 1): RoomSnapshot => ({

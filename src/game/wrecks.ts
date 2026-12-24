@@ -47,6 +47,8 @@ interface PlayerWreck extends Drawn {
   gone: boolean;
   /** Your own wreck: drawn at `from`, no model. */
   frozen: boolean;
+  /** Which car (ghostWreck.ts, playerKind). */
+  kind: number;
   /** Run time of the crash. */
   runMs: number;
   /** Timeline time the wreck is at rest from (coasting: crash + rest time; frozen: first frozen), ms. */
@@ -91,7 +93,7 @@ export class GhostWrecks {
   constructor(readonly trafficCapacity = MAX_CLAIMS_PER_RUN) {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       this.players.push({
-        active: false, gone: false, frozen: false, runMs: 0, ...newDrawn(), restAt: 0, lastZ: 0,
+        active: false, gone: false, frozen: false, kind: -1, runMs: 0, ...newDrawn(), restAt: 0, lastZ: 0,
       });
     }
     for (let i = 0; i < trafficCapacity; i++) {
@@ -101,12 +103,13 @@ export class GhostWrecks {
 
   /**
    * A player car crashed at `runMs` (now on our timeline). `from`: where we last drew it, or null. `after`: how
-   * it moved on after the impact, or null when the crash came without it.
+   * it moved on after the impact, or null when the crash came without it. `kind`: which car (playerKind).
    */
-  startPlayer(slot: number, crash: CrashReport, runMs: number, nowMs: number, from: WorldPose | null, after: BodyMotion | null = null): void {
+  startPlayer(slot: number, crash: CrashReport, runMs: number, nowMs: number, from: WorldPose | null, after: BodyMotion | null = null, kind = -1): void {
     const w = this.players[slot];
     if (!w || w.active || w.gone) return;
     w.active = true;
+    w.kind = kind;
     w.frozen = false;
     w.runMs = w.stateMs = runMs;
     w.still = false;
@@ -126,7 +129,7 @@ export class GhostWrecks {
   correctPlayer(slot: number, state: BodyState, runMs: number, timelineMs: number, nowMs: number, model: WreckModel): void {
     const w = this.players[slot];
     if (!w || !w.active || w.frozen || runMs < w.stateMs) return;
-    this.correct(w, state, runMs, timelineMs, nowMs, model, PLAYER_REST_HEIGHT, -1);
+    this.correct(w, state, runMs, timelineMs, nowMs, model, PLAYER_REST_HEIGHT, w.kind);
     w.restAt = runMs + (w.still ? 0 : ghostWreckRestTime(state) * 1000);
   }
 
@@ -219,7 +222,7 @@ export class GhostWrecks {
       copyPose(w.from, out);
       return true;
     }
-    this.poseOf(w, timelineMs, nowMs, model, PLAYER_REST_HEIGHT, -1, out);
+    this.poseOf(w, timelineMs, nowMs, model, PLAYER_REST_HEIGHT, w.kind, out);
     w.lastZ = out.pz;
     return true;
   }

@@ -39,6 +39,8 @@ function sheet(m: BodyMap, x0: number, z0: number, x1: number, z1: number, over:
   const nx = 14, nz = 10, y = new Float32Array(nx * nz), p: number[] = [], n: number[] = [], t: number[] = [], a: number[] = [], dx = (x1 - x0) / (nx - 1), dz = (z1 - z0) / (nz - 1);
   // The highest near each point, then smooth: over slats and gaps it lies like a board.
   for (let k = 0; k < nz; k++) for (let j = 0; j < nx; j++) { let top = -1; for (let e = -1; e <= 1; e++) for (let f = -1; f <= 1; f++) { const h = outAt(m, x0 + (j + e * 0.5) * dx, z0 + (k + f * 0.5) * dz); if (h > top) top = h; } y[k * nx + j] = top; }
+  // An aerial is no bodywork: the sheet would climb up it like a tent. Row by row across the car, as a bonnet slopes along it.
+  for (let k = 0; k < nz; k++) { const row = y.subarray(k * nx, (k + 1) * nx), flat = row.slice().sort()[nx >> 1]; for (let j = 0; j < nx; j++) if (row[j] > flat + 0.05) row[j] = flat; }
   // Past an edge of the bodywork there is only what lies far below: there it goes on as its neighbours do.
   let peak = -1; for (const h of y) peak = Math.max(peak, h);
   for (let pass = 0; pass < 6; pass++) { const s = y.slice(); for (let k = 0; k < nz; k++) for (let j = 0; j < nx; j++) { if (s[k * nx + j] > peak - 0.3) continue; let sum = 0, c = 0; for (const [e, f] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const J = j + e, K = k + f, h = J >= 0 && K >= 0 && J < nx && K < nz ? s[K * nx + J] : -1; if (h > peak - 0.3) { sum += h; c++; } } if (c > 0) y[k * nx + j] = sum / c; } }
@@ -57,7 +59,7 @@ function sheet(m: BodyMap, x0: number, z0: number, x1: number, z1: number, over:
 function plate(m: Maps, w: Word, boot: boolean): THREE.BufferGeometry | null {
   if (!w.sheet || w.high <= 0) return null;
   const x = (wordLength(WORD) * w.high) / 2 + 0.035, z = w.high / 2 + 0.03, k = LIVERY.wordHigh / w.high, [cx, cy] = LIVERY.wordAt, way = boot ? -1 : 1;
-  return sheet(m.top, w.u - x, w.v - z, w.u + x, w.v + z, 0.005, (s, t) => [KIT.word, cx + way * (s * 2 - 1) * x * k, cy - way * (t * 2 - 1) * z * k]);
+  return sheet(m.top, w.u - x, w.v - z, w.u + x, w.v + z, 0.012, (s, t) => [KIT.word, cx + way * (s * 2 - 1) * x * k, cy - way * (t * 2 - 1) * z * k]);
 }
 
 export function buildKit(m: Maps, p: Places): PoliceKit {

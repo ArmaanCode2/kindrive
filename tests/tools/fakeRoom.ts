@@ -165,7 +165,7 @@ export class FakeHub {
       phase: this.phase,
       players: this.players.map((p) => ({
         id: p.id, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart, status: p.status,
-        leader: p.leader, away: p.away, role: p.role, seat: p.seat ? { ...p.seat } : null, hazards: p.hazards, car: p.car,
+        leader: p.leader, away: p.away, role: p.role, seat: p.seat ? { ...p.seat } : null, hazards: p.hazards, car: p.car, ...(p.look ? { look: p.look } : {}),
         ...(p.finish === undefined ? {} : { finish: p.finish }),
       })),
       run: this.run ? { ...this.run } : null,
@@ -249,7 +249,7 @@ export class FakeHub {
       p = {
         id: slot, nickname: h.nickname, clientId: h.clientId, connected: true, ready: false, restart: false,
         status: this.phase === 'running' ? 'waiting' : 'lobby', leader: !this.players.some((q) => q.leader), away: false,
-        role: 'driver', seat: null, hazards: false, car: 'sedan',
+        role: 'driver', seat: null, hazards: false, car: 'fortuner',
         conn: c, hidden: false, lostAt: 0, hornAt: -Infinity, headCount: 0, headWindow: -Infinity,
         standingRole: 'driver', standingSeat: null, claimCount: 0, claimWindow: -Infinity,
       };
@@ -314,6 +314,10 @@ export class FakeHub {
         break;
       case 'car':
         p.car = msg.car;
+        this.broadcast();
+        return;
+      case 'look':
+        p.look = msg.look;
         this.broadcast();
         return;
       case 'leaveCar':

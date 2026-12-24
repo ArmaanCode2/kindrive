@@ -3,9 +3,11 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { PASSENGER_SEATS } from '../../src/net/protocol';
 import {
-  AVATAR_PARTS, AvatarInstances, buildAvatarGeometries, EYE_FROM_HIP, NECK, SEAT_HIPS, seatEye, skinColor,
+  AVATAR_PARTS, AvatarInstances, buildAvatarGeometries, EYE_FROM_HIP, NECK, seatEye, seatHip, skinColor,
 } from '../../src/render/avatar';
 import { DRIVER_EYE } from '../../src/render/cameras';
+import { CAR_IDS } from '../../src/vehicle/cars';
+import { ORIGIN, SHAPES } from '../../src/vehicle/shapes';
 
 /** The box of a part as its eight corners in seat space. */
 function corners(p: (typeof AVATAR_PARTS)[number]): THREE.Vector3[] {
@@ -41,29 +43,29 @@ describe('avatar parts', () => {
   });
 
   it('fits every seat: head under the roof, feet above the floor, inside the doors', () => {
-    expect(SEAT_HIPS).toHaveLength(PASSENGER_SEATS + 1);
-    for (const hip of SEAT_HIPS) {
+    expect(SHAPES.brz.seats).toHaveLength(PASSENGER_SEATS + 1);
+    for (const id of CAR_IDS) for (const hip of SHAPES[id].seats) {
       for (const p of AVATAR_PARTS) {
         for (const c of corners(p)) {
-          const y = c.y + hip.y, x = c.x + hip.x, z = c.z + hip.z;
-          expect(y).toBeLessThan(0.66); // (under the roof of every car: heroCars.test.ts)
-          expect(y).toBeGreaterThan(-0.45); // floor, 12 cm above the road
+          const y = c.y + hip[1], x = c.x + hip[0], z = c.z + hip[2];
+          expect(y).toBeLessThan(SHAPES[id].height - ORIGIN + 0.01); // (under the roof itself: playerModels.test.ts)
+          expect(y).toBeGreaterThan(-0.48); // floor, 9 cm above the road
           expect(Math.abs(x)).toBeLessThan(0.83); // door panels
-          expect(z).toBeGreaterThan(-1.25); // rear of the cabin
+          expect(z).toBeGreaterThan(-1.4); // rear of the cabin
         }
       }
     }
   });
 
   it('seats the driver at the cockpit camera\'s eye', () => {
-    const eye = seatEye(0, new THREE.Vector3());
+    const eye = seatEye('brz', 0, new THREE.Vector3());
     expect(eye.distanceTo(DRIVER_EYE)).toBeLessThan(1e-9);
-    const rear = seatEye(3, new THREE.Vector3());
+    const rear = seatEye('brz', 3, new THREE.Vector3());
     expect(rear.x).toBeLessThan(0); // right side (+X is left)
     expect(rear.z).toBeLessThan(eye.z - 0.5);
     // Rear seats look between the front headrests (cockpit headrests at x = +-0.37, ~0.13 m half-width).
     expect(Math.abs(rear.x)).toBeLessThan(0.37 - 0.13);
-    expect(Math.abs(seatEye(2, new THREE.Vector3()).x)).toBeLessThan(0.37 - 0.13);
+    expect(Math.abs(seatEye('brz', 2, new THREE.Vector3()).x)).toBeLessThan(0.37 - 0.13);
   });
 
   it('builds the body with and without arms, and a head around the neck pivot', () => {
@@ -97,7 +99,7 @@ describe('avatar parts', () => {
     const m = new THREE.Matrix4();
     inst.body.getMatrixAt(0, m);
     const pos = new THREE.Vector3().setFromMatrixPosition(m);
-    expect(pos.x).toBeCloseTo(10 + SEAT_HIPS[0].x, 5); // float32 instance buffer
-    expect(pos.z).toBeCloseTo(20 + SEAT_HIPS[0].z, 5);
+    expect(pos.x).toBeCloseTo(10 + seatHip('brz', 0)[0], 5); // float32 instance buffer
+    expect(pos.z).toBeCloseTo(20 + seatHip('brz', 0)[2], 5);
   });
 });

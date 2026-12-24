@@ -1,7 +1,8 @@
 // P4 ragdolls in the simulation: ejection from a crash, the same launch on every client, viewers hosting
 // ragdolls with no car, origin changes, the Low cap, and the physics cost of 8 ragdolls.
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AVATAR_PARTS, SEAT_HIP_POINTS } from '../src/game/body';
+import { AVATAR_PARTS } from '../src/game/body';
+import { SHAPES } from '../src/vehicle/shapes';
 import { ejectSeed } from '../src/game/eject';
 import { BODY_ORIGIN_HEIGHT, Simulation } from '../src/game/simulation';
 import { MAX_RAGDOLLS, newPose } from '../src/game/snapshot';
@@ -87,7 +88,7 @@ describe('ejection from a crash', () => {
       expect(r.seat).toBe(k);
       expect(r.parts.length).toBe(RAGDOLL_PARTS.length);
       // Pelvis centre = crash pose * (seat hip + pelvis centre), physics coordinates.
-      const hip = SEAT_HIP_POINTS[k], f = RAGDOLL_PARTS[0];
+      const hip = SHAPES.brz.seats[k], f = RAGDOLL_PARTS[0];
       const q = { x: crash.qx, y: crash.qy, z: crash.qz, w: crash.qw };
       const lx = hip[0] + f.x, ly = hip[1] + f.y, lz = hip[2] + f.z;
       // Rotate (lx, ly, lz) by q.

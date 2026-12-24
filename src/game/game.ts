@@ -24,24 +24,24 @@
 // hostRagdolls, after the view origin moves) and step only them. When the run on screen ends, the crash
 // scene is cleared and a car that crashed goes back to its spawn slot for the lobby.
 import * as THREE from 'three';
-import { DEFAULT_CAR, type CarId, type Tune } from '../vehicle/cars';
+import { CAR_IDS, DEFAULT_CAR, type CarId, type Tune } from '../vehicle/cars';
+import { SHAPES } from '../vehicle/shapes';
 import { conditionsAt, newConditions, RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
 import { InputManager } from '../input/input';
-import { CAR_FLAG, MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type RoomSnapshot, type RunResult } from '../net/protocol';
+import { CAR_FLAG, MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult } from '../net/protocol';
 import { hashInts } from '../core/prng';
-import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
-import { seatEye } from '../render/avatar';
+import { personLevel, seatEye } from '../render/avatar';
 import { GHOST_OPACITY, ghostWreckPose, GhostWreckView, PLAYER_REST_HEIGHT, trafficRestHeight } from '../render/ghostWreck';
 import {
   compileAhead, CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, SHATTERED, hitShift, warmCrashEffects, WindshieldDecals, type WindshieldState,
 } from '../render/glass';
 import { RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView } from '../render/ragdollView';
 import { CabinRenderer, hazardLit } from '../render/cabins';
-import { CameraRig, type CameraMode, COCKPIT_RAISE, panelShare } from '../render/cameras';
+import { CameraRig, type CameraMode, panelShare } from '../render/cameras';
 import type { CrashSurroundings } from '../render/crashCamera';
 import { startSeconds, type Roadside } from '../render/filmCamera';
 import { Cockpit } from '../render/cockpit';
@@ -49,7 +49,7 @@ import { Governor, percentile, raisedTier } from '../render/governor';
 import { GpuTimer } from '../render/gpuTimer';
 import { RearMirror } from '../render/mirror';
 import { Picture, canDrawHdr } from '../render/picture';
-import { slotColor } from '../render/playerColors';
+import { slotColor, soloColor } from '../render/playerColors';
 import { PoliceCars } from '../render/police';
 import { PlayerCarView } from '../render/playerCarView';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
@@ -58,7 +58,10 @@ import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, 
 import { lightOf, newLight, type Light } from '../render/atmosphere';
 import { sunShown } from '../render/shafts';
 import { Glows } from '../render/glows';
-import { heroFineReady, loadHeroFine } from '../render/heroCars';
+import { cabinSteps } from '../render/cabinKit';
+import { INSIDES } from '../render/cars';
+import { loadPerson, personShapes, type PersonLevel } from '../render/people';
+import { hasCar as isHere, loadCar, readyLevel, steps } from '../render/playerModels';
 import { Rain } from '../render/rain';
 import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
@@ -75,6 +78,7 @@ import { findPlayer, hasCar, SEAT_NAMES } from '../ui/lobbyState';
 import { PerfOverlay } from '../ui/perfOverlay';
 import { formatDistance, formatRaceTime, soloResult } from '../ui/results';
 import { BestDrive, type DriveOutcome } from './best';
+import { DEFAULT_LOOK, LOOK_IDS, type CharacterId, type LookId } from './characters';
 import { ClosePasses } from './closePass';
 import { ModeHud } from '../ui/modeHud';
 import { ModeView, type Ground } from './modeView';
@@ -127,8 +131,8 @@ const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to r
 const BACK_HINT = 'You crashed · back on the road in a moment';
 /** Shake of your own crash (E: amplitude from Δv; a crash is at least the 9 m/s threshold). */
 const CRASH_SHAKE_DV = 12;
-/** A friend's car seen from behind, m: how big a slipstream it pulls. */
-const CAR_HEIGHT = 1.35;
+/** A car's or a character's file that did not come is asked for again after this long, ms. */
+const ASK_AGAIN_MS = 10_000;
 /** Ghost wrecks drawn per kind (each traffic model, player cars); past it a claimed car is drawn opaque. */
 const GHOST_SLOTS_PER_KIND = 24;
 /** A car's last drawn pose still counts as "where we drew it" for the wreck blend this long, ms. */
@@ -176,6 +180,7 @@ const BRAKE_LIGHTS_AT = 3;
 const mirrored = (o: THREE.Object3D): void => o.traverse((c) => c.layers.enable(MIRRORED_LAYER));
 const IDENTITY = new THREE.Matrix4();
 const STRAIGHT_AHEAD: HeadAngles = { yaw: 0, pitch: 0 };
+const NO_PLAYERS: readonly PlayerInfo[] = [];
 
 export type TierSource = 'auto' | 'manual';
 export type GameMode = 'menu' | 'solo' | 'multi';
@@ -295,9 +300,15 @@ export class Game {
   /** Other players' cars by slot, created the first time a slot is seen. */
   private readonly remoteViews: (PlayerCarView | null)[] = [];
   private readonly carMaterial: THREE.Material;
-  private heroLevel = 1;
-  /** The finest cars have come but are not drawn yet: unpacking them takes some milliseconds, so not while driving. */
-  private finerOwed = false;
+  /** Detail of the players' cars for the quality level: 0 High, 1 Medium, 2 Low. */
+  private heroLevel: PersonLevel = 2;
+  /** Which cars are in the room in that detail or on their way to it (bit: place in CAR_IDS), and what is still to be made of them, a piece a picture. */
+  private finerCars = 0;
+  private middleCars = 0;
+  private readonly toMake: (() => void)[] = [];
+  /** Who we are to look at, and which characters are here or on their way (one bit each, in the order of LOOK_IDS). */
+  private ownLook: LookId = DEFAULT_LOOK;
+  private peopleHere = 0;
   private readonly dashFriends = Array.from({ length: MAX_PLAYERS }, () => ({ z: 0, color: 0 }));
   private readonly fadedMaterial: THREE.Material;
   private readonly rPos = new THREE.Vector3();
@@ -437,12 +448,12 @@ export class Game {
       hardHit: (dv) => this.onHardHit(dv),
       ownCrash: (crash, seed) => this.onOwnCrash(crash, seed),
       remoteCrash: (car, state, seed) => this.onRemoteCrash(car, state, seed),
-      ragdollOf: (id, playerId) => this.ragdolls.assign(id, playerId, slotColor(playerId)),
+      ragdollOf: (id, playerId) => this.ragdolls.assign(id, playerId, slotColor(playerId), this.lookOf(playerId)),
       rideUndone: () => this.onRideUndone(),
     });
     this.dctx = {
       solo: true, you: 0, runSeed: 0, runActive: false, ownSeats: this.ownSeats, ownOccupants: this.ownOccupants,
-      net: null, events: null, wreckModel: this.wreckModel, lastDrawnPose: (slot, out) => this.lastDrawnPose(slot, out),
+      net: null, events: null, wreckModel: this.wreckModel, carOf: (slot) => (this.session ? this.session.carOf(slot) : this.sim.car.id), lastDrawnPose: (slot, out) => this.lastDrawnPose(slot, out),
     };
     for (let i = 0; i < MAX_PLAYERS; i++) {
       this.drawnPoses.push(newWorldPose());
@@ -1017,6 +1028,7 @@ export class Game {
     }
     const d = s.driving, car = this.sim.car;
     this.sim.chooseCar(d.car);
+    this.ownLook = d.look;
     this.wantedSky = this.debugSky ?? s.sky;
     if (this.modeName === 'menu') this.sim.chooseSky(menuSky(this.wantedSky), true);
     else this.sim.chooseSky(this.wantedSky);
@@ -1200,7 +1212,7 @@ export class Game {
     }
     if (this.burstPending) {
       this.burstPending = false;
-      this.burstGlass(this.pendingBurst, this.pendingBurstSeed, sim.car.spec.id, this.windshieldHit);
+      this.burstGlass(this.pendingBurst, this.pendingBurstSeed, sim.car.id, this.windshieldHit);
     }
     // Render time: between the last two physics states, like the car (traffic and remote cars use it).
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
@@ -1259,7 +1271,7 @@ export class Game {
     // Our timeline: crashes and claims of other players take effect, the crash flow moves on.
     const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
     if (paused) this.crash.flow.postpone(intervalMs);
-    if (this.finerOwed && !benchmarking && (this.rig.showing || Math.abs(this.focusSpeed) < 0.3)) this.setHeroDetail();
+    if (!benchmarking) this.finerDetail(session);
     const c = this.conditions;
     this.dctx.bodyMoving = this.ragdollCamOn && this.rig.crash.moving;
     const crashEvent = benchmarking || paused ? 'none' : this.crash.frame(now, timelineMs, this.dctx);
@@ -1301,6 +1313,7 @@ export class Game {
     // The menu and the lobby show the car itself, not the view from it.
     const ownShown = this.ownOnShow(session);
     this.rig.show(!benchmarking && !this.ragdollCamOn && (this.modeName === 'menu' || (session !== null && this.inLobby(session))), session !== null && this.friendsParked(session) > (ownShown ? 0 : 1), this.startShot(session));
+    if (!session) this.carView.setBodyColor(soloColor(this.carView.carId));
     if (this.rig.showing) {
       if (session && session.you >= 0) this.carView.setBodyColor(slotColor(session.you));
       this.parkedAt(0, this.pos, this.rot);
@@ -1319,7 +1332,7 @@ export class Game {
     this.chunks.update(worldZ, this.lookingBack, this.eyeZ(worldZ));
     if (!viewing) {
       // On show: the car the player picked, at once (the simulation takes it with the next run).
-      this.carView.setCar(this.rig.showing ? sim.nextCar : sim.car.spec.id);
+      this.carView.setCar(this.rig.showing ? sim.nextCar : sim.car.id);
       this.carView.motion.setCar(this.carView.carId); // (it leaned like the car we watched, if we did)
       if (this.rig.showing) this.carView.updateRemote(this.pos, this.rot, 0, 0, this.vel.set(0, 0, 0), worldSeconds, 0);
       else this.carView.update(this.pos, this.rot, snap.wheels, this.vel, worldSeconds);
@@ -1340,18 +1353,18 @@ export class Game {
     if (ownCarDrawn) this.decals.add(this.carView.bodyPos, this.carView.bodyRot, this.windshield, this.carView.carId, this.windshieldAge, this.windshieldHit);
     this.sound.frame.begin();
     this.rubs = 0;
-    const drafting = !viewing && this.controllingCar && !snap.ghost && !benchmarking, ownSize = playerCar(sim.car.spec.id);
+    const drafting = !viewing && this.controllingCar && !snap.ghost && !benchmarking, ownSize = playerCar(sim.car.id);
     this.slip.begin(worldZ, sim.road.offsetAt(this.pos.x, worldZ), ownSize.length, ownSize.width, this.focusSpeed);
     this.updateRemoteCars(frameSeconds, viewing && cockpitView ? watched : -1, viewing, timelineMs, now);
     // The car we ride in is not drawn from inside, but it rubs along the wall all the same.
-    if (viewing && cockpitView && !watchedWrecked) this.rubs = this.effects.scrape(this.pos, this.rot, this.vel);
+    if (viewing && cockpitView && !watchedWrecked) this.rubs = this.effects.scrape(this.pos, this.rot, this.vel, session!.carOf(watched));
     const ragdollCount = this.crashSim.ragdollCount();
     this.ragdolls.begin();
     for (let i = 0; i < ragdollCount; i++) this.ragdolls.add(this.crashSim.ragdoll(i), a);
     this.ragdolls.end();
     this.shards.update(worldSeconds);
     // Camera: the seat's eye in cockpit view; a spectator's cockpit turns with the target driver's head.
-    seatEye(viewing ? session!.watchedSeat : 0, this.rig.eye);
+    seatEye(viewing && watched >= 0 ? session!.carOf(watched) : this.sim.car.id, viewing ? session!.watchedSeat : 0, this.rig.eye);
     const followHead = viewing && session!.viewMode === 'spectate' && watched >= 0;
     this.rig.baseYaw = followHead ? session!.heads[watched].yaw : 0;
     this.rig.basePitch = followHead ? session!.heads[watched].pitch : 0;
@@ -1369,7 +1382,7 @@ export class Game {
     this.lookAtSky(session, viewing, tRender);
     this.lightScene(cockpitView, worldSeconds);
     if (viewing) this.drawHood(cockpitView, watched, session!.carOf(watched));
-    else this.drawHood(cockpitView, session && session.you >= 0 ? session.you : 0, sim.car.spec.id);
+    else this.drawHood(cockpitView, session && session.you >= 0 ? session.you : 0, sim.car.id);
     if (viewing) {
       // The shared schedule at the playback time (no traffic bodies while watching). The epilogue keeps the
       // ended run's seed.
@@ -1402,10 +1415,10 @@ export class Game {
       WORLD.kdAirLit.value = 0; // (worked out for the way ahead)
       this.mirror.update(this.renderer, this.ctx.scene, this.seenPos, this.seenRot);
       WORLD.kdAirLit.value = air;
-      const inCar = viewing ? watched : session ? session.you : -1;
+      const inCar = viewing ? watched : session ? session.you : -1, engine = viewing ? this.farEngines[Math.max(0, watched)] : sim.snapshot;
       this.cockpit.update(this.seenPos, this.seenRot, this.rig.camera, {
         steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph',
-        gear: viewing ? 0 : sim.snapshot.gear, rpm: sim.snapshot.rpm,
+        gear: engine.gear, rpm: engine.rpm, redline: engine.redline,
         hazardLit: lit && session !== null && inCar >= 0 && session.carHazards(inCar),
         road: sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),
       });
@@ -1463,20 +1476,20 @@ export class Game {
     const across = Math.hypot(m[0], m[2]) || 1; f.rightX = m[0] / across; f.rightZ = m[2] / across;
     f.speed = away ? 0 : this.focusSpeed; f.scrape = away ? 0 : this.rubs;
     if (!viewing) {
-      f.car = this.rig.showing || this.modeName === 'menu' ? this.sim.nextCar : this.sim.car.spec.id;
+      f.car = this.rig.showing || this.modeName === 'menu' ? this.sim.nextCar : this.sim.car.id;
       f.engine = !this.crash.flow.crashed; f.rpm = s.rpm; f.gear = s.gear; f.airborne = s.airborne;
       f.gas = s.gear < 0 ? s.brake : s.throttle;
       if (!s.airborne) for (const w of s.wheels) { f.slide = Math.max(f.slide, w.slide); f.scrub = Math.max(f.scrub, w.scrub ?? 0); }
     } else if (slot >= 0 && !away) {
       const e = this.farEngines[slot]; f.car = session!.carOf(slot);
-      e.step(f.car, this.focusSpeed, dt);
+      e.step(f.car, this.focusSpeed, dt, session!.tuneNow(slot));
       f.engine = !wrecked; f.rpm = e.rpm; f.gas = e.gas; f.gear = 1;
       const q = this.rot, lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
       const locked = (session!.remotes[slot].pose.flags & CAR_FLAG.HANDBRAKE) !== 0; // the rear wheels stand, whichever way it goes
       f.slide = Math.min(1, Math.max(0, ((locked ? this.focusSpeed : Math.abs(this.vel.x * lx + this.vel.z * lz)) - 1.6) / 4)); // as fillRemoteWheels
     }
     f.draft = viewing ? 0 : this.sim.car.draft; f.gust = Math.abs(this.shove);
-    if (!quiet && !wrecked && !away) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), CAR_DIMENSIONS.trackHalf);
+    if (!quiet && !wrecked && !away) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), SHAPES[f.car].front.x);
     if (!viewing && !quiet && f.engine) {
       const felt = this.felt; felt.grooves = f.grooves; felt.speed = f.speed; felt.slide = f.slide; felt.scrub = f.scrub; felt.shove = this.shove; felt.scrape = f.scrape; felt.airborne = f.airborne;
       gamepadShake(felt, this.shake); this.input.rumble(this.shake.strong, this.shake.weak, performance.now());
@@ -1502,13 +1515,73 @@ export class Game {
 
   /** The players' cars in full on High, with fewer triangles on the other tiers. */
   private setHeroDetail(): void {
-    const full = this.tier.name === 'high';
-    this.finerOwed = false;
-    // The finest cars are a file of their own, fetched when High wants them; without it (offline) they stay as they are.
-    if (full && !heroFineReady()) void loadHeroFine().then(() => { this.finerOwed = this.tier.name === 'high'; }, () => {});
-    this.heroLevel = full && heroFineReady() ? 0 : 1;
+    this.heroLevel = this.tier.name === 'high' ? 0 : this.tier.name === 'mid' ? 1 : 2;
+    this.finerCars = this.middleCars = 0;
+    this.toMake.length = 0;
+    this.peopleHere = 0;
+    this.showDetail();
+  }
+  private showDetail(): void {
     this.carView.setDetail(this.heroLevel);
     for (const v of this.remoteViews) v?.setDetail(this.heroLevel);
+    this.cabins.setDetail(this.heroLevel);
+    this.decals.setDetail(this.heroLevel);
+    if (this.ragdolls) this.ragdolls.level = this.heroLevel;
+    this.ghosts?.setDetail(this.heroLevel);
+    this.cockpit?.setDetail(this.heroLevel);
+  }
+
+  /**
+   * The finer levels of a car are files of their own, fetched when somebody in the room has that car, and made ready in pieces of
+   * a few milliseconds, one a picture, so that nobody notices. Until then (and offline) it is drawn as on Low.
+   */
+  private finerDetail(session: MultiplayerSession | null): void {
+    const next = this.toMake.shift();
+    if (next) { next(); return; }
+    this.newPeople(session);
+    if (this.heroLevel === 2) return;
+    let want = 1 << CAR_IDS.indexOf(this.sim.nextCar) | 1 << CAR_IDS.indexOf(this.sim.car.id);
+    if (session) for (let slot = 0; slot < MAX_PLAYERS; slot++) if (this.remoteViews[slot]?.root.visible) want |= 1 << CAR_IDS.indexOf(this.remoteViews[slot]!.carId);
+    want &= ~this.finerCars;
+    if (want === 0) { if (this.heroLevel === 0 && session) this.middleDetail(); return; }
+    const id = CAR_IDS[31 - Math.clz32(want)], level = this.heroLevel;
+    this.finerCars |= 1 << CAR_IDS.indexOf(id);
+    const make = (): void => { if (this.heroLevel === level) this.toMake.push(...steps(id, level), ...cabinSteps(id, level), () => this.ghosts.prepare(id, level), () => this.showDetail()); };
+    if (isHere(id, level)) make(); else void loadCar(id, level).then(make, () => { setTimeout(() => { this.finerCars &= ~(1 << CAR_IDS.indexOf(id)); }, ASK_AGAIN_MS); });
+  }
+
+  /** On High friends further ahead are drawn with the model of Medium (playerCarView.ts): it comes once everything finer is here. */
+  private middleDetail(): void {
+    for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+      const v = this.remoteViews[slot], bit = v?.root.visible ? 1 << CAR_IDS.indexOf(v.carId) : 0;
+      if (!v || bit === 0 || (this.middleCars & bit) !== 0) continue;
+      const id = v.carId;
+      this.middleCars |= bit;
+      void loadCar(id, 1).then(() => { if (this.heroLevel === 0) this.toMake.push(...steps(id, 1)); }, () => { setTimeout(() => { this.middleCars &= ~bit; }, ASK_AGAIN_MS); });
+      return;
+    }
+  }
+
+  /** Who player `slot` is to look at; without a room it is us. */
+  private lookOf(slot: number): LookId {
+    const s = this.session;
+    return !s || slot === s.you || s.you < 0 ? this.ownLook : s.lookOf(slot);
+  }
+
+  /** Characters come when somebody has picked them, and are made ready like the cars' finer levels, one piece a picture. */
+  private newPeople(session: MultiplayerSession | null): void {
+    let want = 1 << LOOK_IDS.indexOf(this.ownLook);
+    if (session) for (const p of session.state.room?.players ?? NO_PLAYERS) want |= 1 << LOOK_IDS.indexOf(p.look ?? DEFAULT_LOOK);
+    want &= ~this.peopleHere & ~1; // (the driver, the first in the list, needs nothing)
+    if (want === 0) return;
+    const look = LOOK_IDS[31 - Math.clz32(want)] as CharacterId, level = this.heroLevel;
+    this.peopleHere |= 1 << LOOK_IDS.indexOf(look);
+    void loadPerson(look).then(() => {
+      if (this.heroLevel !== level) return;
+      for (let l = level; l <= 2; l++) { const at = l as PersonLevel; this.toMake.push(() => { personShapes(look, at); }, () => this.cabins.avatars.prepare(look, at)); }
+      // (The simplest one too: it stands in when the quality changes, until the new one is made.)
+      this.toMake.push(() => this.cockpit.occupants.prepare(look, level)); if (level < 2) this.toMake.push(() => this.cockpit.occupants.prepare(look, 2));
+    }, () => { setTimeout(() => { this.peopleHere &= ~(1 << LOOK_IDS.indexOf(look)); }, ASK_AGAIN_MS); });
   }
 
   /** The other players' cars for the map on the dash: how many of `dashFriends` are filled. */
@@ -1527,16 +1600,16 @@ export class Game {
   /** The bonnet the driver looks over: of the car, and in the colour of the driver, whose eyes the camera has. */
   private drawHood(cockpitView: boolean, slot: number, car: CarId): void {
     this.hood.visible = cockpitView;
-    this.rig.eyeRaise = car === 'sports' ? 0.005 : COCKPIT_RAISE; // (also on the way into the seat)
+    this.rig.eyeRaise = INSIDES[car].raise; // (also on the way into the seat)
     if (!cockpitView) return;
-    this.hood.geometry = playerCar(car, this.heroLevel).hood;
+    this.hood.geometry = playerCar(car, readyLevel(car, this.heroLevel)).hood;
     this.hoodAt.makeRotationFromQuaternion(this.seenRot).setPosition(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.seenRot).add(this.seenPos));
     this.hood.setMatrixAt(0, this.hoodAt);
     this.hood.instanceMatrix.needsUpdate = true;
-    this.hood.setColorAt(0, this.hoodColor.set(slotColor(slot)));
+    this.hood.setColorAt(0, this.hoodColor.set(this.session ? slotColor(slot) : soloColor(car)));
     this.hood.instanceColor!.needsUpdate = true;
     this.cockpit.setCar(car);
-    this.cockpit.setShirt(slotColor(slot));
+    this.cockpit.setDriver(this.lookOf(slot), slotColor(slot));
   }
 
   /** Make what police cars need now (0.2 s), for a room that will need it: else the first one brings it, some pictures late. */
@@ -1557,7 +1630,7 @@ export class Game {
         p.wreck(slot, session!.carOf(slot), this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), false, this.glows, eye);
       } else if (v && v.root.visible) p.car(slot, v, slot === seat, this.glows, eye);
     }
-    if (seat >= 0) p.hood(this.hood, seat, viewing ? session!.carOf(seat) : this.sim.car.spec.id);
+    if (seat >= 0) p.hood(this.hood, seat, viewing ? session!.carOf(seat) : this.sim.car.id);
     p.hear(this.sound, viewing ? (this.rig.standing ? -1 : this.watchedNow) : me, this.originZ);
     p.end(seat, this.glows, this.seenPos, this.seenRot, this.mirror.live ? null : this.cockpit.mirrorSurfaces);
   }
@@ -1925,13 +1998,13 @@ export class Game {
         const speed = p.vx * fx + p.vy * fy + p.vz * fz;
         const lx = 1 - 2 * (q.y * q.y + q.z * q.z), ly = 2 * (q.x * q.y + q.w * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
         view.updateRemote(this.rPos, this.rRot, p.steer, speed, this.burstVel.set(p.vx, p.vy, p.vz), dt, p.vx * lx + p.vy * ly + p.vz * lz, (p.flags & CAR_FLAG.HANDBRAKE) !== 0);
-        this.effects.wheels(slot, this.rPos, this.rRot, this.burstVel.set(p.vx, p.vy, p.vz), view.wheelStates);
-        const rubs = this.effects.scrape(this.rPos, this.rRot, this.burstVel);
-        if (!r!.faded) { const size = playerCar(view.carId); this.slip.car(p.pz, this.sim.road.offsetAt(p.px, p.pz), p.vz, size.length, size.width, CAR_HEIGHT); }
+        this.effects.wheels(slot, this.rPos, this.rRot, this.burstVel.set(p.vx, p.vy, p.vz), view.wheelStates, view.carId);
+        const rubs = this.effects.scrape(this.rPos, this.rRot, this.burstVel, view.carId);
+        if (!r!.faded) { const size = SHAPES[view.carId]; this.slip.car(p.pz, this.sim.road.offsetAt(p.px, p.pz), p.vz, size.length, size.width, size.height); }
         if (slot === this.watchedNow && !this.rig.standing) this.rubs = rubs;
         else {
           const engine = this.farEngines[slot], far = this.rPos.distanceTo(this.rig.camera.position);
-          engine.step(view.carId, speed, dt);
+          engine.step(view.carId, speed, dt, session!.tuneNow(slot));
           const heard = far < FRIEND_HEARD ? this.sound.frame.take('friends', slot, far) : null;
           if (heard) {
             heard.x = this.rPos.x; heard.y = this.rPos.y; heard.z = this.rPos.z; heard.vx = p.vx; heard.vz = p.vz;
@@ -2180,7 +2253,7 @@ export class Game {
     this.shards.burst(this.burstPos, this.burstRot, this.burstVel, seed, undefined, car, hit);
     // Metal on metal, at the end that was hit.
     this.rPos.set(state.dx, 0, state.dz).applyQuaternion(this.rRot.copy(this.burstRot).invert()); // the way to it, in the car's axes
-    const reach = Math.min(CAR_DIMENSIONS.halfWidth / Math.max(0.01, Math.abs(this.rPos.x)), CAR_DIMENSIONS.halfLength / Math.max(0.01, Math.abs(this.rPos.z)));
+    const reach = Math.min(SHAPES[car].width / 2 / Math.max(0.01, Math.abs(this.rPos.x)), SHAPES[car].length / 2 / Math.max(0.01, Math.abs(this.rPos.z)));
     this.rPos.set(state.dx * reach, 0, state.dz * reach).add(this.burstPos);
     this.effects.sparks.burst(this.rPos, this.rTrail.set(state.vx, 0, state.vz).multiplyScalar(0.45), 46, 15, this.sim.road.elevation(state.pz));
   }
@@ -2260,8 +2333,9 @@ export class Game {
     if (seat === eyeSeat || id < 0 || id >= MAX_PLAYERS) return;
     const session = this.session;
     const head = id === me ? this.ownHead : session ? session.heads[id] : STRAIGHT_AHEAD;
-    if (cockpitPass) this.cockpit.occupants.add(IDENTITY, seat, id, head.yaw, head.pitch, seat !== 0, slotColor(id));
-    else this.cabins.addOccupant(seat, id, head.yaw, head.pitch, slotColor(id));
+    const look = this.lookOf(id);
+    if (cockpitPass) this.cockpit.occupants.add(IDENTITY, seat, id, head.yaw, head.pitch, seat !== 0, slotColor(id), this.cockpit.carId, look, this.heroLevel);
+    else this.cabins.addOccupant(seat, id, head.yaw, head.pitch, slotColor(id), look, personLevel(this.heroLevel, this.cabins.distance(this.rig.camera.position)));
   }
 
   /** A car honked: full volume inside the car the camera is in, quieter with distance otherwise. */
@@ -2355,7 +2429,7 @@ export class Game {
 
   /** Close passes of the first `n` traffic cars (drawTraffic's list) at run time `t`, and passing your own best distance. */
   private countPasses(t: number, n: number): void {
-    const { passes, sim } = this, own = playerCar(sim.car.spec.id), z = this.pos.z + this.originZ;
+    const { passes, sim } = this, own = playerCar(sim.car.id), z = this.pos.z + this.originZ;
     const across = sim.road.offsetAt(this.pos.x, z);
     this.shove = 0;
     passes.begin(t, z, across, own.length / 2, own.width / 2, this.focusSpeed);
@@ -2455,8 +2529,8 @@ export class Game {
         this.roadLights.car(own, this.rPos, v.bodyRot, this.tPos.distanceTo(cam), this.ownBrake, false);
         this.effects.spray(own, this.tPos, this.rot, this.focusSpeed, this.tPos.distanceTo(cam));
       }
-      this.effects.wheels(this.session && this.session.you >= 0 ? this.session.you : 0, this.pos, this.rot, this.vel, snap.wheels);
-      this.rubs = Math.max(this.effects.scrape(this.pos, this.rot, this.vel), this.rubFriends());
+      this.effects.wheels(this.session && this.session.you >= 0 ? this.session.you : 0, this.pos, this.rot, this.vel, snap.wheels, this.sim.car.id);
+      this.rubs = Math.max(this.effects.scrape(this.pos, this.rot, this.vel, this.sim.car.id), this.rubFriends());
     }
     // Claimed traffic cars: ghost wrecks coasting from the claim state on our timeline (the claim state is
     // the physics box centre, which E's ghost view takes as the body origin). Ours only once we no longer

@@ -17,7 +17,8 @@ import { CrashFlow, type CrashFlowEvent } from './crashFlow';
 import { newWorldPose, type CrashSim, type SimCrash, type WorldPose } from './crashPorts';
 import { ejectSeed } from './eject';
 import { ClaimSender, newBodyState, type ClaimEventRecord, type CrashEventRecord, type TimelineQueue } from './runEvents';
-import { crashWreckStart } from '../render/ghostWreck';
+import { crashWreckStart, playerKind } from '../render/ghostWreck';
+import type { CarId } from '../vehicle/cars';
 import { WreckNotes } from './wreckNotes';
 import { GhostWrecks, scheduledCarLook, type WreckModel } from './wrecks';
 
@@ -66,6 +67,8 @@ export interface DirectorContext {
   events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord>; wrecks: TimelineQueue<ClaimEventRecord>; undone: number[] } | null;
   /** The formula wrecks are drawn with, along this run's road. */
   wreckModel: WreckModel;
+  /** Which car player `slot` drives in this run. */
+  carOf(slot: number): CarId;
   /** Where we last drew player car `slot` (world coordinates); false if it was not drawn. */
   lastDrawnPose(slot: number, out: WorldPose): boolean;
 }
@@ -195,14 +198,14 @@ export class CrashDirector {
       this.seatPlayers[0] = ctx.you;
     }
     const seed = ejectSeed(ctx.runSeed, ctx.you, runMs);
-    const ids = this.sim.ejectOccupants(crash, seed, seats, true);
+    const ids = this.sim.ejectOccupants(crash, seed, seats, true, ctx.carOf(ctx.you));
     this.throwOut(ctx.you, ids);
     this.flow.start(ctx.solo ? 'solo' : 'drive', nowMs, 0, ids, runMs, ctx.you);
     if (ctx.solo) this.soloDistance = Math.max(0, crash.pz - RUN_START_Z);
     this.claims.dropPending(); // the room takes no claims from a car that is out
     if (ctx.net) {
       ctx.net.reportCrash(runMs, crash, crash.after);
-      this.notes.follow(-1, -1, runMs, crashWreckStart(crash, this.start, crash.after));
+      this.notes.follow(-1, playerKind(ctx.carOf(ctx.you)), runMs, crashWreckStart(crash, this.start, crash.after));
     }
     this.feedback.ownCrash(crash, seed);
   }
@@ -213,10 +216,10 @@ export class CrashDirector {
     const after = rec.hasAfter ? rec.after : null;
     if (rec.car === ctx.you) {
       // Our own: our simulation shows it already, unless this page was reloaded since.
-      if (!this.flow.crashed) this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, null, after);
+      if (!this.flow.crashed) this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, null, after, playerKind(ctx.carOf(rec.car)));
       return;
     }
-    this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, ctx.lastDrawnPose(rec.car, this.from) ? this.from : null, after);
+    this.wrecks.startPlayer(rec.car, rec.state, rec.runMs, this.now, ctx.lastDrawnPose(rec.car, this.from) ? this.from : null, after, playerKind(ctx.carOf(rec.car)));
     if (rec.past) return;
     const seats = this.seats;
     seats.length = 0;
@@ -231,7 +234,7 @@ export class CrashDirector {
     // ragdoll our camera follows must be in it. (Each launch depends on its seat only, not the order.)
     if (mySeat >= 0) seats.push(mySeat);
     for (let i = 0; i < rec.count; i++) if (rec.seats[i] !== mySeat) seats.push(rec.seats[i]);
-    const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats, false); // a remote crash: no collisions with cars
+    const ids = this.sim.ejectOccupants(rec.state, rec.seed, seats, false, ctx.carOf(rec.car)); // a remote crash: no collisions with cars
     this.throwOut(rec.car, ids);
     if (mySeat >= 0) this.flow.start('ride', this.now, mySeat, ids, rec.runMs, rec.car);
     if (!rec.again) this.feedback.remoteCrash(rec.car, rec.state, rec.seed);

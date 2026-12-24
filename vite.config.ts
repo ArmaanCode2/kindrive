@@ -137,7 +137,7 @@ export default defineConfig({
         // What rarely changes stays in the browser's store when a new version of the game comes out.
         codeSplitting: { groups: [
           { name: 'three', test: /node_modules[\\/]three[\\/]/ },
-          { name: 'cars', test: /render[\\/]models[\\/]heroData/ },
+          { name: 'cars', test: /render[\\/]models[\\/](heroData|swift|fortuner|brz|porsche)\.ts/ },
         ] },
       },
     },

@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { AVATAR_PARTS, SEAT_HIP_POINTS } from '../../src/game/body';
+import { AVATAR_PARTS } from '../../src/game/body';
+import { SHAPES } from '../../src/vehicle/shapes';
 import { ejectLaunch, newLaunchVector } from '../../src/game/eject';
 import { createSnapshot, MAX_RAGDOLLS } from '../../src/game/snapshot';
 import type { CrashReport } from '../../src/net/protocol';
@@ -113,7 +114,7 @@ describe('ragdoll rig', () => {
     const qCar = { x: crash.qx, y: crash.qy, z: crash.qz, w: crash.qw };
     pool.bodies(id)!.forEach((b, i) => {
       const f = RAGDOLL_PARTS[i];
-      const hip = SEAT_HIP_POINTS[2];
+      const hip = SHAPES.brz.seats[2];
       const off = rot(qCar, [hip[0] + f.x, hip[1] + f.y, hip[2] + f.z]);
       const t = b.translation();
       expect(t.x).toBeCloseTo(crash.px + off[0], 5);

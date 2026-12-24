@@ -3,6 +3,7 @@
 // Changing anything here is a protocol change: bump PROTOCOL_VERSION.
 import type { ChaseState } from '../game/chase';
 import type { RaceChoice } from '../game/race';
+import type { LookId } from '../game/characters';
 import type { CarId } from '../vehicle/cars';
 import type { SkyChoice } from '../world/conditions';
 
@@ -18,8 +19,9 @@ import type { SkyChoice } from '../world/conditions';
  * 11: another road (tunnels, mountains, tighter bends).
  * 12: Bumping (`bumping` of the room and its runs; between pages, the bump one of them may have missed: bumpMessage.ts).
  * 13: More modes (`mode` of a race choice, `play`, `wins`); another road (room for a gate at 3 km).
+ * 14: other cars (four, with new names and sizes of their own); characters (`look` of a player).
  */
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -159,6 +161,8 @@ export interface PlayerInfo {
   link?: number;
   /** P7: the car this player chose, for the next run they drive in (what they drive now: RunInfo.cars). */
   car: CarId;
+  /** Who this player is to look at, from now on. Absent: the driver. */
+  look?: LookId;
   /** Runs won in this room since they came (winnersOf in game/race.ts). Absent: none. */
   wins?: number;
   /**
@@ -308,6 +312,8 @@ export type ClientMessage =
   | { t: 'touch' }
   /** P7: the car this player drives from the next run on. */
   | { t: 'car'; car: CarId }
+  /** Who this player is to look at. */
+  | { t: 'look'; look: LookId }
   /** Sound the horn of the car you drive or ride in (one short honk; rate-limited by the server). */
   | { t: 'horn' }
   /** Hazard lights of the car you drive or ride in. */

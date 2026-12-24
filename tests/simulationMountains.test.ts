@@ -78,7 +78,7 @@ describe('a car in a tunnel', () => {
 
   it('has the grip of a dry road in a storm, and that of a wet one outside', () => {
     const seed = 4, w = workNear(seed, firstWorks(seed).tunnel + 50, 0)!, sim = new Simulation(seed), keys = input(), middle = (w.from + w.to) / 2, before = w.from - 150;
-    sim.restartRun(5, 0, 'sedan', { weather: 'storm', time: 'day' });
+    sim.restartRun(5, 0, 'fortuner', { weather: 'storm', time: 'day' });
     placed(sim, middle, ROAD.laneOffset(1, -1), 20); for (let i = 0; i < 24; i++) step(sim, keys);
     expect(sim.car.roadGrip).toBe(1);
     placed(sim, before, ROAD.laneOffset(1, -1), 20); for (let i = 0; i < 24; i++) step(sim, keys);

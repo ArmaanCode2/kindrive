@@ -446,3 +446,8 @@ dialog.settings:focus {
     margin-bottom: 8px;
   }
 }
+
+/* A control that needs the whole width stands under its text. */
+.set-wide {
+  grid-template-columns: minmax(0, 1fr);
+}

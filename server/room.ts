@@ -40,6 +40,7 @@ import {
 } from '../src/game/race';
 import { CHASE_MS_PER_KM, ChaseTrack, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../src/game/chase';
 import { CUT_WAIT_MS, cutEvery, CutPlaces, FIRST_CUT_MS } from '../src/game/lastOut';
+import { DEFAULT_LOOK, lookNamed, type LookId } from '../src/game/characters';
 import { carNamed, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
 import { pickRunSky, pickSky, RANDOM_SKY, type SkyChoice } from '../src/world/conditions';
 
@@ -278,6 +279,8 @@ export interface PlayerRecord {
   link?: number;
   /** P7: the car chosen for the next run. */
   car: CarId;
+  /** Who they are to look at. */
+  look: LookId;
   /** Modes in which a crashed car comes back: the newest life of this car in this run (absent: the first one). Saved with the crash. */
   back?: ComeBack;
   /** Police chase: how often they began as police (absent: never). Whoever did least often is next. */
@@ -352,6 +355,7 @@ export interface SocketAttachment {
   link?: number;
   /** P7: the chosen car, and (room-level) the sky, the race and the bumping of the next run: all are coalesced saves. */
   car?: CarId;
+  look?: LookId;
   sky?: SkyChoice;
   race?: RaceChoice;
   bumping?: boolean;
@@ -511,6 +515,10 @@ export function parseClientMessage(text: string): ParseResult {
       const car = pickCar(o.car);
       return car === undefined ? BAD : { ok: true, msg: { t: 'car', car } };
     }
+    case 'look': {
+      const look = lookNamed(o.look);
+      return look === undefined ? BAD : { ok: true, msg: { t: 'look', look } };
+    }
     case 'horn':
       return { ok: true, msg: { t: 'horn' } };
     case 'hazards':
@@ -562,7 +570,7 @@ function readAttachment(a: unknown): SocketAttachment | null {
     ready: bool(o.ready), readyAt: o.readyAt === null ? null : num(o.readyAt), restart: bool(o.restart), hidden: bool(o.hidden),
     hiddenSince: o.hiddenSince === null ? null : num(o.hiddenSince), activeAt: num(o.activeAt),
     role: cur?.role, seat: cur?.seat, standRole: stand?.role, standSeat: stand?.seat,
-    away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, car: pickCar(o.car), sky: pickSky(o.sky) ?? undefined, race: pickRace(o.race) ?? undefined, bumping: bool(o.bumping), bumpedBefore: bool(o.bumpedBefore), build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
+    away: bool(o.away), link: isLinkId(o.link) ? o.link : undefined, car: pickCar(o.car), look: lookNamed(o.look), sky: pickSky(o.sky) ?? undefined, race: pickRace(o.race) ?? undefined, bumping: bool(o.bumping), bumpedBefore: bool(o.bumpedBefore), build: isBuild(o.build) ? o.build : undefined, ended: isIntIn(o.ended, 0, Number.MAX_SAFE_INTEGER) ? o.ended : undefined,
   };
 }
 
@@ -642,6 +650,7 @@ function upgradePlayer(p: PlayerRecord): PlayerRecord {
   p.standSeat ??= null;
   if (typeof p.lastZ !== 'number' || !Number.isInteger(p.lastZ)) p.lastZ = null;
   p.car = pickCar(p.car) ?? DEFAULT_CAR;
+  p.look = lookNamed(p.look) ?? DEFAULT_LOOK;
   return p;
 }
 
@@ -898,6 +907,7 @@ export class Room<S> {
         st.run.sky = pickRunSky(st.run.sky) ?? { ...RANDOM_SKY };
         st.run.race = pickRace(st.run.race) ?? { ...CRUISE };
         if (!Array.isArray(st.run.cars) || st.run.cars.length !== MAX_PLAYERS) st.run.cars = carsOf(st);
+        else st.run.cars = st.run.cars.map((c) => (c === null ? null : pickCar(c) ?? DEFAULT_CAR)); // (its names may be older than this version)
       }
     }
     if (restored) {
@@ -1151,7 +1161,7 @@ export class Room<S> {
       slot: c.slot, clientId: p.clientId, openedAt: c.openedAt, heardAt: this.heardAt[c.slot],
       ready: p.ready, readyAt: p.readyAt ?? null, restart: p.restart, hidden: p.hidden, hiddenSince: p.hiddenSince, activeAt: p.activeAt,
       role: p.role, seat: copySeat(p.seat), standRole: p.standRole, standSeat: copySeat(p.standSeat),
-      away: p.away, link: p.link, car: p.car, sky: this.state?.sky, race: this.state?.race, bumping: this.state?.bumping, bumpedBefore: this.state?.bumpedBefore, build: this.state?.build ?? undefined, ended: this.endedRun,
+      away: p.away, link: p.link, car: p.car, look: p.look, sky: this.state?.sky, race: this.state?.race, bumping: this.state?.bumping, bumpedBefore: this.state?.bumpedBefore, build: this.state?.build ?? undefined, ended: this.endedRun,
     });
   }
 
@@ -1254,6 +1264,7 @@ export class Room<S> {
     if (a.away !== undefined) p.away = a.away;
     p.link = a.link;
     if (a.car !== undefined) p.car = a.car;
+    if (a.look !== undefined) p.look = a.look;
     if (a.sky !== undefined && this.state !== null) this.state.sky = a.sky; // every live socket has the newest
     if (a.race !== undefined && this.state !== null) this.state.race = a.race; // (so has it of this)
     if (a.bumping !== undefined && this.state !== null) this.state.bumping = a.bumping; // (and of this)
@@ -1499,6 +1510,7 @@ export class Room<S> {
     if (msg.t === 'finish') return this.finish(c, st, p, msg.runMs);
     if (msg.t === 'touch') return this.touched(c, st, p);
     if (msg.t === 'car') return this.setCar(c, p, msg.car);
+    if (msg.t === 'look') return this.setLook(c, p, msg.look);
     if (msg.t === 'horn') return this.horn(c, st, p);
     if (msg.t === 'hazards') return this.setHazards(c, st, p, msg.on);
     if (msg.t === 'catchUp') return this.catchUp(c, st, p);
@@ -1971,6 +1983,16 @@ export class Room<S> {
     this.active(c, p);
   }
 
+  /** Who a player is to look at, at once. */
+  private setLook(c: Conn<S>, p: PlayerRecord, look: LookId): void {
+    if (p.look === look) return; // free
+    if (!this.spend(c)) return;
+    p.look = look;
+    this.chosen[c.slot] = 1;
+    this.touch(SAVE_SOON);
+    this.active(c, p);
+  }
+
   /**
    * The leader removes a player from the lobby: told and closed, and the slot is free at once (no seat
    * hold). Works on an offline player's held seat too. Lobby only: a run ends by itself when nobody drives.
@@ -2388,7 +2410,7 @@ export class Room<S> {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
         disconnectedAt: null, ready: false, restart: false, status: st.phase === 'running' ? 'waiting' : 'lobby',
         hidden: false, hiddenSince: null, pausedSince: null, outSince: null, activeAt: this.now, away: false,
-        role: 'driver', seat: null, standRole: 'driver', standSeat: null, lastZ: null, car: DEFAULT_CAR,
+        role: 'driver', seat: null, standRole: 'driver', standSeat: null, lastZ: null, car: DEFAULT_CAR, look: DEFAULT_LOOK,
       };
       // Police chase: a newcomer's turn as police comes as if they had been here all evening.
       const turns = Math.min(...st.players.map((q, i) => (q === null || i === slot || q.standRole !== 'driver' ? Infinity : q.policed ?? 0)));
@@ -2982,7 +3004,7 @@ export class Room<S> {
         id: i, nickname: p.nickname, connected: p.connected, ready: p.ready, restart: p.restart,
         status: p.status, leader: i === leader, away: p.away,
         role: p.role, seat: p.seat === null ? null : { car: p.seat.car, seat: p.seat.seat }, hazards: this.hazards[i],
-        ...(p.link === undefined ? {} : { link: p.link }), car: p.car,
+        ...(p.link === undefined ? {} : { link: p.link }), car: p.car, ...(p.look === DEFAULT_LOOK ? {} : { look: p.look }),
         ...(finish === undefined ? {} : { finish }), ...(p.back === undefined ? {} : { back: p.back }), ...(p.wins ? { wins: p.wins } : {}),
       });
     }

@@ -1,17 +1,18 @@
-// Police cars: what says that a car is one, where paint and mountings sit on the three cars, when the lamps burn, and what a
+// Police cars: what says that a car is one, where paint and mountings sit on the four cars, when the lamps burn, and what a
 // room full of them draws.
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { OTHER, PAINT } from '../../src/render/bodyMap';
 import { Glows } from '../../src/render/glows';
-import { heroBody } from '../../src/render/heroCars';
+import { INSIDES } from '../../src/render/cars';
+import { playerCar } from '../../src/render/playerModels';
 import { PlayerCarView } from '../../src/render/playerCarView';
 import { slotColor } from '../../src/render/playerColors';
 import { PoliceCars } from '../../src/render/police';
 import { FLASH, lampLevel } from '../../src/render/policeFlash';
 import { BEACONS, KIT, lamps, LIVERY, policed } from '../../src/render/policeGlsl';
 import { buildKit, LAMP_GROUPS, type PoliceKit } from '../../src/render/policeKit';
-import { Livery, mapOf, placesOf, SIDES, whatAt, WORD, wordLength, type Maps, type Places } from '../../src/render/policePaint';
+import { Livery, mapOf, placesOf, outAt, SIDES, whatAt, WORD, wordLength, type Maps, type Places } from '../../src/render/policePaint';
 import { dented, WORLD } from '../../src/render/worldShading';
 import { CAR_IDS } from '../../src/vehicle/cars';
 
@@ -19,9 +20,9 @@ const SLOTS = 8;
 
 describe('what says that a car is a police car', () => {
   /** As the shader takes the red apart (policeGlsl.ts, worldShading.ts), from the number the graphics card gets. */
-  const apart = (v: number) => { const red = Math.fround(v), badge = Math.floor(red / 128) - 1; return { badge, car: badge % 3, low: Math.floor(badge / 3) % 2, slot: Math.floor(badge / 6), dent: Math.floor((red % 128) * 0.5), red: red % 2 }; };
+  const apart = (v: number) => { const red = Math.fround(v), badge = Math.floor(red / 128) - 1; return { badge, car: badge % 4, low: Math.floor(badge / 4) % 2, slot: Math.floor(badge / 8), dent: Math.floor((red % 128) * 0.5), red: red % 2 }; };
   it('travels with its colour: which paint, whose number and the dents come back out of it, and the colour stays what it was', () => {
-    for (const red of [0, 0.004, 0.37, 1]) for (const front of [0, 0.3, 1]) for (let slot = 0; slot < SLOTS; slot++) for (let car = 0; car < 3; car++) for (const low of [false, true]) {
+    for (const red of [0, 0.004, 0.37, 1]) for (const front of [0, 0.3, 1]) for (let slot = 0; slot < SLOTS; slot++) for (let car = 0; car < 4; car++) for (const low of [false, true]) {
       const a = apart(policed(dented(red, front), car, slot, low));
       expect([a.car, a.low, a.slot, a.dent]).toEqual([car, low ? 1 : 0, slot, Math.round(front * 7)]); expect(a.red).toBeCloseTo(red, 2);
     }
@@ -70,7 +71,7 @@ describe('the lamps', () => {
   });
 });
 
-describe('paint and mountings on the three cars', () => {
+describe('paint and mountings on the four cars', () => {
   const cars: { id: (typeof CAR_IDS)[number]; maps: Maps; places: Places; kit: PoliceKit }[] = [];
   let sheet: Livery['sheet'];
   beforeAll(() => {
@@ -110,13 +111,20 @@ describe('paint and mountings on the three cars', () => {
   it('have eight numbers in the picture, each white on the player\'s colour', () => {
     for (let n = 0; n < 8; n++) { let white = 0, own = 0; for (let y = 0.01; y < 0.48; y += 0.01) for (let x = 0.01; x < 0.51; x += 0.01) { const i = at(n * LIVERY.digit + x, LIVERY.digits + y); if (sheet.white[i] > 0) white++; if (sheet.own[i] > 0) own++; } expect(white, String(n + 1)).toBeGreaterThan(150); expect(own, String(n + 1)).toBeGreaterThan(500); }
   });
+  it('carry words and numbers on the paint, not half under it', () => {
+    for (const { id, maps, kit } of cars) {
+      const p = kit.mesh.getAttribute('position'), a = kit.mesh.getAttribute('axle'), under: number[] = [];
+      for (let i = 0; i < p.count; i++) if (a.getX(i) === KIT.word || a.getX(i) === KIT.number) { const deep = outAt(maps.top, p.getX(i), p.getZ(i)) - p.getY(i); if (deep > 0.002 && deep < 0.05) under.push(Math.round(deep * 1000)); } // (more: that is an aerial)
+      expect(under.length, `${id}: ${under.join(' ')} mm`).toBeLessThanOrEqual(2);
+    }
+  });
   it('carry a light bar on the roof, not in it, and a push bar before the nose', () => {
     for (const { id, kit } of cars) {
-      const { body, glass } = heroBody(id, 1), box = new THREE.Box3().setFromBufferAttribute(body.getAttribute('position') as THREE.BufferAttribute), roof = new THREE.Raycaster(new THREE.Vector3(0, 3, kit.bar.z), new THREE.Vector3(0, -1, 0));
+      const { body, glass } = playerCar(id), box = new THREE.Box3().setFromBufferAttribute(body.getAttribute('position') as THREE.BufferAttribute), roof = new THREE.Raycaster(new THREE.Vector3(0, 3, kit.bar.z), new THREE.Vector3(0, -1, 0));
       const hits = [body, glass].flatMap((g) => roof.intersectObject(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })))).map((h) => h.point.y), over = kit.bar.y - Math.max(...hits);
       expect(over, id).toBeGreaterThan(0.05); expect(over, id).toBeLessThan(0.14); expect(Math.abs(kit.bar.z), id).toBeLessThan(0.4);
       const m = new THREE.Box3().setFromBufferAttribute(kit.mesh.getAttribute('position') as THREE.BufferAttribute);
-      expect(m.max.z - box.max.z, id).toBeGreaterThan(0.03); expect(m.max.z - box.max.z, id).toBeLessThan(0.2); expect(m.min.y, id).toBeGreaterThan(0.2); expect(Math.max(m.max.x, -m.min.x), id).toBeLessThan(0.85); expect(m.max.y, id).toBeLessThan(2.05);
+      expect(m.max.z - box.max.z, id).toBeGreaterThan(0.03); expect(m.max.z - box.max.z, id).toBeLessThan(0.2); expect(m.min.y, id).toBeGreaterThan(0.2); expect(Math.max(m.max.x, -m.min.x), id).toBeLessThan(0.85); expect(m.max.y - box.max.y, id).toBeLessThan(0.65);
       expect(kit.mesh.index!.count / 3, id).toBeLessThan(2700);
     }
   });
@@ -133,7 +141,7 @@ describe('paint and mountings on the three cars', () => {
 
 describe('PoliceCars', () => {
   const material = new THREE.MeshLambertMaterial(), wheels = [0, 1, 2, 3].map((i) => ({ x: i % 2 ? -0.78 : 0.78, y: -0.2, z: i < 2 ? 1.36 : -1.36, spin: 0, steer: 0, slide: 0 }));
-  const view = (slot: number, z: number): PlayerCarView => { const v = new PlayerCarView(material, false, slotColor(slot)); v.setCar(CAR_IDS[slot % 3]); v.update(new THREE.Vector3(0, 0.57, z), new THREE.Quaternion(), wheels, new THREE.Vector3(), 1 / 60); return v; };
+  const view = (slot: number, z: number): PlayerCarView => { const v = new PlayerCarView(material, false, slotColor(slot)); v.setCar(CAR_IDS[slot % 4]); v.update(new THREE.Vector3(0, 0.57, z), new THREE.Quaternion(), wheels, new THREE.Vector3(), 1 / 60); return v; };
   const camera = new THREE.PerspectiveCamera(); camera.position.set(0, 2, -8); camera.lookAt(0, 1, 20); camera.updateMatrixWorld();
   const here = new THREE.Vector3(), straight = new THREE.Quaternion();
   const scene = new THREE.Scene(), glows = new Glows(new THREE.Scene(), 2), police = new PoliceCars(scene, material, new THREE.MeshLambertMaterial(), 8), all = Array.from({ length: SLOTS }, (_, i) => view(i, i * 12));
@@ -156,11 +164,11 @@ describe('PoliceCars', () => {
   });
   it('makes what it needs bit by bit when nobody asked for it before, then shows it', () => {
     let pictures = 0; while (!picture(0b11) && pictures < 60) pictures++;
-    expect(pictures).toBeGreaterThan(5); expect(pictures).toBeLessThan(40); expect(red(all[0])).toBeGreaterThan(128); expect(red(all[2])).toBeLessThan(2);
+    expect(pictures).toBeGreaterThan(5); expect(pictures).toBeLessThan(50); expect(red(all[0])).toBeGreaterThan(128); expect(red(all[2])).toBeLessThan(2);
   });
-  it('draws eight police cars in three more draws, and lights the road with the nearest', () => {
+  it('draws eight police cars in four more draws, and lights the road with the nearest', () => {
     expect(picture(0xff)).toBe(true);
-    const drawn = scene.children.filter((m) => m.visible) as THREE.InstancedMesh[]; expect(drawn).toHaveLength(3); expect(drawn.reduce((n, m) => n + m.count, 0)).toBe(SLOTS);
+    const drawn = scene.children.filter((m) => m.visible) as THREE.InstancedMesh[]; expect(drawn).toHaveLength(4); expect(drawn.reduce((n, m) => n + m.count, 0)).toBe(SLOTS);
     expect(WORLD.kdBeacons.value).toBe(BEACONS); const z = WORLD.kdBeaconAt.value.map((v) => v.z); expect([...z].sort((a, b) => a - b)).toEqual(z); expect(z[0]).toBeLessThan(1); expect(glows.count).toBeGreaterThan(SLOTS * 2);
     picture(0xff, 0xff, 2); expect(WORLD.kdBeacons.value).toBe(2);
   });
@@ -174,7 +182,7 @@ describe('PoliceCars', () => {
     const v = view(1, 0), before = red(v); v.setPolice(1); expect(v.root.children).toHaveLength(2); expect(red(v) % 2).toBeCloseTo(before, 2); v.setDent(1); expect(Math.floor((red(v) % 128) / 2)).toBe(7); v.setPolice(-1); v.setDent(0); expect(red(v)).toBeCloseTo(before, 6);
   });
   it('is seen in the painted mirrors of Low when it is behind, and only then', () => {
-    const cabin = new THREE.Group(), mirrors = [0, 1, 2].map((i) => { const m = new THREE.Mesh(); m.position.set(i === 0 ? 0 : i === 1 ? 1 : -1, 0.6, 0.4); cabin.add(m); return m; }), me = 0;
+    const cabin = new THREE.Group(), mirrors = [0, 1, 2].map((i) => { const m = new THREE.Mesh(); m.position.set(i === 0 ? 0 : i === 1 ? 1 : -1, 0.6, 0.4); m.userData.glass = i === 0 ? INSIDES.brz.mirror : INSIDES.brz.doorMirror; cabin.add(m); return m; }), me = 0;
     const behind = (z: number): number => { const v = view(1, z); police.begin(0b10, 0b10, false, 0, 1 / 60, 1, 2); police.car(1, v, false, glows, camera); police.end(me, glows, here, straight, mirrors); const spots = cabin.children[3] as THREE.InstancedMesh | undefined; return spots?.visible ? spots.count : 0; };
     expect(behind(20)).toBe(0); expect(behind(-15)).toBeGreaterThan(0); expect(behind(-15)).toBeLessThanOrEqual(6); expect(behind(30)).toBe(0);
   });

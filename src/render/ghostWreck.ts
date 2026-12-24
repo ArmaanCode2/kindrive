@@ -16,16 +16,19 @@ import type { BodyMotion, BodyState, CrashReport } from '../net/protocol';
 import { MODELS } from '../traffic/conveyor';
 import { PALETTE } from '../traffic/trafficRenderer';
 import { BARRIER_WALLS } from '../world/chunkGeometry';
-import { CAR_DIMENSIONS } from '../vehicle/playerCar';
+import { SHAPES } from '../vehicle/shapes';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { LOOKS, lookOf, playerCar, trafficCar } from './carModel';
+import { readyLevel } from './playerModels';
 import { policed } from './policeGlsl';
 import { dented } from './worldShading';
 
 /** Sliding friction (m/s^2) and drag (1/s) of a wreck, fitted to simulated ones (temp/tools/wreckfit.ts): a player's car, whose wheels lock, and a traffic car that was hit.
  * Half of them come to rest within 5 m of it, one in ten is 12 m off: what is left, the player who simulates the wreck tells (game/wreckNotes.ts). */
 export const WRECK_SLIDE = { player: { friction: 7, drag: 0.2 }, traffic: { friction: 7, drag: 0.1 } };
-/** `model`: traffic model, -1 a player car. */
+/** What `model` is for a player's car: less than 0 (a traffic model: 0 and more). */
+export const playerKind = (car: CarId): number => -1 - CAR_IDS.indexOf(car);
+/** `model`: traffic model, or a player's car (playerKind). */
 export const slideOf = (model: number): { friction: number; drag: number } => (model < 0 ? WRECK_SLIDE.player : WRECK_SLIDE.traffic);
 /** Same for the yaw spin (rad/s^2, 1/s). */
 export const WRECK_SPIN_FRICTION = 2.5;
@@ -45,8 +48,8 @@ const TRAFFIC_RIDE_HEIGHT = 0.08;
 /** Road-facing faces of the median and of the guardrails, metres from the median's centre line (their colliders). */
 const MEDIAN_FACE = BARRIER_WALLS[0].halfWidth;
 const RAIL_FACE = BARRIER_WALLS[2].offset - BARRIER_WALLS[2].halfWidth;
-/** Size of a player car, as MODELS has it for traffic. */
-const PLAYER_BOX = { width: 2 * CAR_DIMENSIONS.halfWidth, height: 0.72, length: 2 * CAR_DIMENSIONS.halfLength };
+/** Sizes of the players' cars, as MODELS has them for traffic. */
+const PLAYER_BOXES = CAR_IDS.map((id) => ({ width: SHAPES[id].width, height: SHAPES[id].high - SHAPES[id].low, length: SHAPES[id].length }));
 
 /** How far a box turned by q reaches from its centre across a road of sideways slope `slope`, metres along x. */
 function reachAcross(box: { width: number; height: number; length: number }, qx: number, qy: number, qz: number, qw: number, slope: number): number {
@@ -103,7 +106,7 @@ export function ghostWreckRestTime(state: BodyState, model = -1): number {
  * The wreck's state `tSeconds` after `state` (t < 0 counts as 0). `roadY(z)` is the road surface height
  * at world z (null: flat, at the start's rest height below the start). `restHeight`: the body origin's
  * height above the road when resting on its wheels (PLAYER_REST_HEIGHT, or trafficRestHeight(model)).
- * `roadX(z)`: x of the median's centre line; with it the whole car (`model`: traffic model, -1 a player car)
+ * `roadX(z)`: x of the median's centre line; with it the whole car (`model`: traffic model, or playerKind)
  * stays between the barriers of its carriageway, however it turns.
  * Writes position, rotation, velocity and spin into `out` and returns it.
  */
@@ -176,7 +179,7 @@ export function ghostWreckPose(
   if (roadX && !fell) {
     // Between the barriers of the side it started on. How far it was into one at the start (a crash pose touches
     // it, or lies beyond) it may stay: no jump back.
-    const box = MODELS[model] ?? PLAYER_BOX;
+    const box = MODELS[model] ?? PLAYER_BOXES[-1 - model] ?? PLAYER_BOXES[0];
     const n0 = Math.hypot(state.qx, state.qy, state.qz, state.qw) || 1;
     const slope0 = (roadX(state.pz + 1) - roadX(state.pz - 1)) / 2, slope = (roadX(pz + 1) - roadX(pz - 1)) / 2;
     const reach0 = reachAcross(box, state.qx / n0, state.qy / n0, state.qz / n0, state.qw / n0, slope0);
@@ -290,6 +293,26 @@ export class GhostWreckView {
       this.counts.push(0);
     }
   }
+
+  /** The players' cars in the detail of the quality level (0 High to 2 Low), as far as it is here. */
+  setDetail(level: number): void {
+    CAR_IDS.forEach((id, i) => {
+      const from = playerCar(id, readyLevel(id, level)).whole;
+      if (from === this.shown[i]) return;
+      this.shown[i] = from;
+      this.meshes[LOOKS.length + i].geometry = this.copyOf(from);
+    });
+  }
+  /** Makes a car that has just come ready to be shown as a wreck: some milliseconds, in a picture of their own. */
+  prepare(id: CarId, level: number): void { this.copyOf(playerCar(id, readyLevel(id, level)).whole); }
+  private copyOf(from: THREE.BufferGeometry): THREE.BufferGeometry {
+    let g = this.made.get(from);
+    if (!g) this.made.set(from, (g = lowered(from, PLAYER_REST_HEIGHT)));
+    return g;
+  }
+  private readonly shown: (THREE.BufferGeometry | null)[] = CAR_IDS.map(() => null);
+  /** Each made once, whatever is changed in the settings: the graphics card keeps them. */
+  private readonly made = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
 
   /** Shadow maps on: they throw shadows like every other car. */
   setShadows(cast: boolean): void {

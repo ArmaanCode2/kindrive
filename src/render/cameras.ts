@@ -10,6 +10,8 @@
 //   frame) close by (crashCamera.ts) instead of the car. Meanwhile `mode` reads 'chase', the camera key does
 //   nothing, and a mode change is kept for endRagdoll(), which gives the player's own view back.
 import * as THREE from 'three';
+import { DEFAULT_CAR } from '../vehicle/cars';
+import { seatEye } from './avatar';
 import { CrashCamera } from './crashCamera';
 import { dolly, hand, push, spring, StartShot, TracksideCamera, type Sprung } from './filmCamera';
 
@@ -56,11 +58,9 @@ const NUDGE = 0.02, NUDGE_TURN = 0.0044, NUDGE_HALF = 0.12;
 /** Nearest thing drawn, m; closer while the camera comes in through the window of the car. */
 const NEAR = 0.5, NEAR_WINDOW = 0.12;
 
-/** Driver's eye in car-local coordinates (left-hand drive: driver sits on the +X side). */
-export const DRIVER_EYE = new THREE.Vector3(0.37, 0.47, -0.12);
+/** Driver's eye in the car one starts with, car-local (left-hand drive: driver sits on the +X side); in the others: avatar.ts, seatEye. */
+export const DRIVER_EYE = seatEye(DEFAULT_CAR, 0, new THREE.Vector3());
 
-/** In the car the camera sits a little higher than the eyes and looks a little down: more road, less dash. */
-export const COCKPIT_RAISE = 0.05;
 const COCKPIT_DOWN = 0.045;
 
 /**
@@ -141,7 +141,7 @@ export class CameraRig {
   /** Cockpit eye in car-local coordinates: the driver's, or a passenger seat's (P3). */
   readonly eye = DRIVER_EYE.clone();
   /** How much higher than the eyes the camera in the car sits, metres: the coupe's roof leaves no room for it. */
-  eyeRaise = COCKPIT_RAISE;
+  eyeRaise = 0;
   /** Degrees added to every view's field of view (settings). */
   fovOffset = 0;
   /**

@@ -2,7 +2,7 @@
 // follows its cylinders and revs.
 import { describe, expect, it } from 'vitest';
 import { BANDS, bandRpm, engineLoop, loudness, makeSound, RATE, SOUNDS, type SoundName } from '../../src/sound/synth';
-import { CARS, CAR_IDS, type CarId } from '../../src/vehicle/cars';
+import { CAR_IDS, type CarId, specOf } from '../../src/vehicle/cars';
 
 /** Strength of one tone in `x` (Goertzel). */
 function tone(x: Float32Array, hz: number): number {
@@ -35,7 +35,7 @@ describe('sounds made in code', () => {
 });
 
 describe('engines', () => {
-  const cylinders: Record<CarId, number> = { hatchback: 4, sedan: 6, sports: 8 };
+  const cylinders: Record<CarId, number> = { swift: 4, fortuner: 4, brz: 4, porsche: 6 };
   it('sing the note their cylinders fire at, whatever the revs', () => {
     for (const id of CAR_IDS) for (const band of [1, 3, 5]) {
       const s = engineLoop(id, bandRpm(id, band), true), x = s.channels[0], fires = ((s.rpm! / 60) * cylinders[id]) / 2;
@@ -45,8 +45,8 @@ describe('engines', () => {
   });
   it('have loops from idle to past the redline, and close without a click', () => {
     for (const id of CAR_IDS) {
-      expect(bandRpm(id, 0)).toBeCloseTo(CARS[id].engine.idle, 6);
-      expect(bandRpm(id, BANDS - 1)).toBeGreaterThan(CARS[id].engine.redline);
+      expect(bandRpm(id, 0)).toBeCloseTo(specOf(id).engine.idle, 6);
+      expect(bandRpm(id, BANDS - 1)).toBeGreaterThan(specOf(id).engine.redline);
       const x = engineLoop(id, bandRpm(id, 2), false).channels[0];
       expect(Math.abs(x[0] - x[x.length - 1])).toBeLessThanOrEqual(biggestStep(x));
     }

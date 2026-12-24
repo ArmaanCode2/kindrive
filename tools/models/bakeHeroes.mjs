@@ -4,7 +4,7 @@
 //
 // For every car: fitted to the size and the axles physics uses, every surface sorted into one of the materials the
 // paint shader knows (heroCars.ts), simplified to several levels of detail, and shaded: how much sky each point sees,
-// counted from 72 directions. Then the wheels, a seat and the steering wheel, for all cars.
+// counted from 72 directions. Then the wheels. (The cars of the players: bakeCar.mjs.)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { readGlb } from './glb.mjs';
@@ -349,60 +349,19 @@ for (const [name, w] of Object.entries(WHEELS)) {
   say('wheel', name, 'from', groups.map((g) => g.length).join('+'), 'to', levels.map((l) => l.i.length / 3).join(', '), 'tyre inside', inner.toFixed(3), 'rim', far(groups[0]).toFixed(3), 'across', boxOf(groups[0]).lo[0].toFixed(3), boxOf(groups[0]).hi[0].toFixed(3), 'width/radius', (half / r).toFixed(3));
 }
 
-// ---- a seat: hip point at the origin, facing +Z; and the steering wheel: middle of the rim at the origin, facing the driver (-Z), 1 = its radius.
-{
-  const parts = readGlb(`${dir}/seat.glb`), q = parts[0], colours = seatColours(`${dir}/seat.glb`);
-  let tris = [];
-  for (let t = 0; t < q.i.length; t += 3) { const k = [0, 1, 2].map((j) => q.i[t + j]), red = k.reduce((a, i) => a + colours[i], 0) / 3; tris.push({ v: k.map((i) => [q.p[i * 3], q.p[i * 3 + 1], q.p[i * 3 + 2]]), n: k.map((i) => [q.n[i * 3], q.n[i * 3 + 1], q.n[i * 3 + 2]]), mat: red > 0.5 ? MAT.colour : MAT.leather }); }
-  const b = boxOf(tris); say('seat box', b);
-  const turned = seatTurn(b);
-  tris = tris.map((t) => ({ mat: t.mat, v: t.v.map(turned.point), n: t.n.map(turned.normal) }));
-  const m = weld(tris), block = simplify(m, 6000), levels = [5200, 1500, 320].map((n) => { const s = simplify(m, n, 0.4, 0.02); s.ao = openness(s, [block]); return s; });
-  out.seat = levels.map(pack); say('seat from', m.i.length / 3, 'to', levels.map((l) => l.i.length / 3).join(', '), boxOf(tris));
-}
-/** The seat model stands with its length along X or Z; the game's faces +Z and is 0.9 m high. */
-function seatTurn(b) {
-  const size = b.hi.map((x, k) => x - b.lo[k]), k = 0.9 / size[1], alongX = size[0] > size[2], mid = b.lo.map((x, j) => (x + b.hi[j]) / 2);
-  const flip = process.env.SEAT_FLIP === '1' ? -1 : 1;
-  const point = ([x, y, z]) => { const a = alongX ? (x - mid[0]) * flip : (z - mid[2]) * flip, s = alongX ? -(z - mid[2]) * flip : (x - mid[0]) * flip; return [s * k, (y - b.lo[1]) * k, a * k]; };
-  const normal = ([x, y, z]) => (alongX ? [-z * flip, y, x * flip] : [x * flip, y, z * flip]);
-  return { point, normal };
-}
-/** 1 where the vertex colour of the file is red (the padding), 0 where grey. */
-function seatColours(file) {
-  const c = readGlb(file)[0].c;
-  return Array.from({ length: c.length / 4 }, (_, i) => (c[i * 4] > 1.3 * c[i * 4 + 1] ? 1 : 0));
-}
-{
-  const parts = readGlb(`${dir}/wheel.glb`), of = (q) => (/Perforated/.test(q.material) ? MAT.leather : /Leather/.test(q.material) ? MAT.colour : /Alu/.test(q.material) ? MAT.chrome : /Symbols/.test(q.material) ? MAT.plate : /Buttons/.test(q.material) ? MAT.black : MAT.trim);
-  // The rim's plane: the direction in which the leather of the rim is thinnest.
-  const rim = parts.filter((q) => /Leather/.test(q.material)).flatMap((q) => Array.from({ length: q.p.length / 3 }, (_, i) => [q.p[i * 3], q.p[i * 3 + 1], q.p[i * 3 + 2]])), b = [0, 1, 2].map((k) => { const v = rim.map((q) => q[k]); return [Math.min(...v), Math.max(...v)]; }), mid = b.map(([lo, hi]) => (lo + hi) / 2);
-  let best = [1e9, 0]; for (let a = 0; a < Math.PI; a += 0.002) { const d = rim.map((q) => (q[1] - mid[1]) * Math.sin(a) + (q[2] - mid[2]) * Math.cos(a)), w = Math.max(...d) - Math.min(...d); if (w < best[0]) best = [w, a]; }
-  // Its column goes one way: away from the driver, the game's +Z.
-  const column = parts.filter((q) => q.node === '_Plastic_0').flatMap((q) => Array.from({ length: q.p.length / 3 }, (_, i) => (q.p[i * 3 + 1] - mid[1]) * Math.sin(best[1]) + (q.p[i * 3 + 2] - mid[2]) * Math.cos(best[1]))), away = Math.sign(column.reduce((a, x) => a + x, 0)) || 1;
-  const sn = Math.sin(best[1]) * away, cs = Math.cos(best[1]) * away, R = (b[0][1] - b[0][0]) / 2, turn = ([x, y, z]) => { const d = y * sn + z * cs, up = y * cs - z * sn; return [x * (away > 0 ? 1 : -1), up, d]; };
-  const tris = triangles(parts, (p) => [p, [1, 1, 1]], (q) => of(q)).map((t, k) => ({ mat: t.mat, v: t.v.map((q) => turn(q.map((x, j) => (x - mid[j]) / R))), n: t.n.map(turn) }));
-  const moves = [], stays = []; { let k = 0; for (const q of parts) for (let t = 0; t < q.i.length; t += 3) (q.node.startsWith('_') ? stays : moves).push(tris[k++]); }
-  const m = weld(tris), block = simplify(m, 8000);
-  out.steering = [moves, stays].map((l, k) => { const s = simplify(weld(l), k ? 900 : 5200, 0.4, 0.02); s.ao = openness(s, [block]).map((x) => 0.4 + 0.6 * x); return pack(s); });
-  say('steering wheel: rim', R.toFixed(3), 'thickness', best[0].toFixed(3), 'tilt', (best[1] * 57.3).toFixed(0), 'turning', moves.length, 'standing', stays.length, boxOf(moves), boxOf(stays));
-}
-// Level 0 of bodies, glass and wheels is most of the data and only High draws it: in a file of its own, loaded after the menu.
+// Levels 1 to 3 go into the game; roof and pillars are only needed for the shading.
 if (only) {
-  const old = (file, name) => JSON.parse(new RegExp(`export const ${name}: [^=]*= (.*);`).exec(readFileSync(new URL(`../../src/render/models/${file}.ts`, import.meta.url), 'utf8'))[1]);
-  const cars = old('heroData', 'HERO_CARS'), wheels = old('heroData', 'HERO_WHEELS'), fine = old('heroFine', 'HERO_FINE');
-  for (const id of Object.keys(CARS)) {
-    out.cars[id] ??= { ...cars[id], body: [fine[id].body, ...cars[id].body.slice(1)], glass: [fine[id].glass, ...cars[id].glass.slice(1)] };
-    out.wheels[id] ??= [fine[id].wheel, ...wheels[id].slice(1)];
-  }
+  const old = (name) => JSON.parse(new RegExp(`export const ${name}: [^=]*= (.*);`).exec(readFileSync(new URL('../../src/render/models/heroData.ts', import.meta.url), 'utf8'))[1]);
+  const cars = old('HERO_CARS'), wheels = old('HERO_WHEELS');
+  for (const id of Object.keys(CARS)) { out.cars[id] ??= cars[id]; out.wheels[id] ??= wheels[id]; }
 }
-const ids = Object.keys(CARS), made = '// Made by tools/models/bakeHeroes.mjs: do not edit. Who made the models: assets-src/cars/SOURCE.md.\n', who = "Record<'hatchback' | 'sedan' | 'sports', ";
-const fine = Object.fromEntries(ids.map((id) => [id, { body: out.cars[id].body[0], glass: out.cars[id].glass[0], wheel: out.wheels[id][0] }]));
-const cars = Object.fromEntries(ids.map((id) => [id, { ...out.cars[id], body: [null, ...out.cars[id].body.slice(1)], glass: [null, ...out.cars[id].glass.slice(1)] }]));
-const wheels = Object.fromEntries(ids.map((id) => [id, [null, ...out.wheels[id].slice(1)]]));
-const text = `${made}// p: places in 1/10 mm, n: normals, m: material per point (heroCars.ts), a: how much sky it sees, t: triangles.\n// Level 0 of body, glass and wheels is null here: it is in heroFine.ts.\nexport interface PackedPart { p: string; n: string; m: string; a: string; t: string }\nexport interface HeroPack { body: (PackedPart | null)[]; glass: (PackedPart | null)[]; /** Pillars and roof. */ shell: PackedPart; lamps: Record<'head' | 'tail', { lo: number[]; hi: number[] }> }\nexport const HERO_CARS: ${who}HeroPack> = ${JSON.stringify(cars)};\nexport const HERO_WHEELS: ${who}(PackedPart | null)[]> = ${JSON.stringify(wheels)};\n/** The seat, in three levels of detail; the steering wheel: what turns, and the column with its levers. */\nexport const HERO_SEAT: PackedPart[] = ${JSON.stringify(out.seat)};\nexport const HERO_STEERING: PackedPart[] = ${JSON.stringify(out.steering)};\n`;
-const textFine = `${made}// Level 0 of the players' cars, for High only.\nimport type { PackedPart } from './heroData';\nexport const HERO_FINE: ${who}{ body: PackedPart; glass: PackedPart; wheel: PackedPart }> = ${JSON.stringify(fine)};\n`;
-for (const [name, t] of [['heroData.ts', text], ['heroFine.ts', textFine]]) {
-  writeFileSync(new URL(`../../src/render/models/${name}`, import.meta.url), t);
-  say(name, Math.round(t.length / 1024), 'KB');
-}
+const ids = Object.keys(CARS), who = "Record<'hatchback' | 'sedan' | 'sports', ", cars = Object.fromEntries(ids.map((id) => [id, { body: [null, ...out.cars[id].body.slice(1)], glass: [null, ...out.cars[id].glass.slice(1)], lamps: out.cars[id].lamps }])), wheels = Object.fromEntries(ids.map((id) => [id, [null, ...out.wheels[id].slice(1)]]));
+const text = `// Made by tools/models/bakeHeroes.mjs: do not edit. Who made the models: assets-src/cars/SOURCE.md.
+// p: places in 1/10 mm, n: normals, m: material per point (heroCars.ts), a: how much sky it sees, t: triangles. There is no level 0.
+export interface PackedPart { p: string; n: string; m: string; a: string; t: string }
+export interface HeroPack { body: (PackedPart | null)[]; glass: (PackedPart | null)[]; lamps: Record<'head' | 'tail', { lo: number[]; hi: number[] }> }
+export const HERO_CARS: ${who}HeroPack> = ${JSON.stringify(cars)};
+export const HERO_WHEELS: ${who}(PackedPart | null)[]> = ${JSON.stringify(wheels)};
+`;
+writeFileSync(new URL('../../src/render/models/heroData.ts', import.meta.url), text);
+say('heroData.ts', Math.round(text.length / 1024), 'KB');

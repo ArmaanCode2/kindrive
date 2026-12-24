@@ -8,7 +8,7 @@ const clear: SkyChoice = { weather: 'clear', time: 'day' }, storm: SkyChoice = {
 
 function drive(sky: SkyChoice): Simulation {
   const sim = new Simulation(1);
-  sim.restartRun(5, 0, 'sedan', sky);
+  sim.restartRun(5, 0, 'fortuner', sky);
   for (let i = 0; i < 900 && sim.snapshot.speed < 27.8; i++) sim.step(input({ throttle: 1 }));
   return sim;
 }
@@ -32,7 +32,7 @@ describe('driving in the rain', () => {
     const sim = new Simulation(1);
     const random: SkyChoice = { weather: 'random', time: 'random' }, c = newConditions();
     for (let seed = 0; seed < 12; seed++) {
-      sim.restartRun(seed, 0, 'sedan', random);
+      sim.restartRun(seed, 0, 'fortuner', random);
       sim.syncRunTime(400); // joined late
       for (let i = 0; i < 24; i++) sim.step(input());
       expect(sim.car.roadGrip).toBeCloseTo(wetGrip(conditionsAt(seed, random, sim.runTime, c), sim.car.speed), 2);
@@ -45,7 +45,7 @@ describe('driving in the rain', () => {
   });
 
   it('leaves the traffic and the start as they are', () => {
-    const places = (sky: SkyChoice) => { const sim = new Simulation(1); sim.restartRun(9, 3, 'sedan', sky); for (let i = 0; i < 60; i++) sim.step(input()); const p = sim.snapshot.carCurr; return [p.x, p.z, sim.traffic.activeCount()]; };
+    const places = (sky: SkyChoice) => { const sim = new Simulation(1); sim.restartRun(9, 3, 'fortuner', sky); for (let i = 0; i < 60; i++) sim.step(input()); const p = sim.snapshot.carCurr; return [p.x, p.z, sim.traffic.activeCount()]; };
     const a = places(clear), b = places(storm);
     a.forEach((v, i) => expect(b[i]).toBeCloseTo(v, 2));
   });

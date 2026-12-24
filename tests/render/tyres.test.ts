@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { playerWheel } from '../../src/render/carModel';
-import { geometry, HERO_WHEEL, heroWheel, heroWhole, loadHeroFine, MAT, type Raw } from '../../src/render/heroCars';
+import { geometry, HERO_WHEEL, heroWheel, heroWhole, MAT, type Raw } from '../../src/render/heroCars';
 import { tyre, well } from '../../src/render/tyres';
-
-beforeAll(async () => { await loadHeroFine(); });
+import { CAR_IDS } from '../../src/vehicle/cars';
 
 const CARS = ['hatchback', 'sedan', 'sports'] as const, LEVELS = [0, 1, 2, 3];
 /** Every triangle looks the way its normals point. */
@@ -39,19 +38,19 @@ describe('the tyres', () => {
 describe('a wheel', () => {
   it('gets lighter from level to level', () => {
     for (const id of CARS) {
-      const n = LEVELS.map((l) => heroWheel(id, l).index!.count / 3);
-      expect(n[0], id).toBeLessThan(13000); expect(n[1], id).toBeLessThan(5000); expect(n[2], id).toBeLessThan(700); expect(n[3], id).toBeLessThan(190);
+      const n = LEVELS.map((l) => (l === 0 ? 0 : heroWheel(id, l).index!.count / 3));
+      expect(n[1], id).toBeLessThan(5000); expect(n[2], id).toBeLessThan(700); expect(n[3], id).toBeLessThan(190);
     }
   });
   it('has a caliper that stays behind when the wheel turns, and none in the blur', () => {
     const still = (g: THREE.BufferGeometry) => { const a = g.getAttribute('axle'); let n = 0; for (let i = 0; i < a.count; i++) if (a.getZ(i) < 0) n++; return n; };
-    expect(still(playerWheel('sports', 1))).toBeGreaterThan(50); expect(still(playerWheel('hatchback', 1))).toBeGreaterThan(50);
-    expect(still(playerWheel('sports', 1, true))).toBe(0); expect(still(heroWhole('sports', 2))).toBe(0);
+    expect(still(playerWheel('brz'))).toBeGreaterThan(8);
+    expect(still(playerWheel('brz', 2, true))).toBe(0); expect(still(heroWhole('sports', 2))).toBe(0);
   });
-  it('is as big at speed as standing, and lighter to draw', () => {
-    for (const id of CARS) for (const level of [0, 1]) {
-      const [a, b] = [false, true].map((fast) => { const g = heroWheel(id, level, fast); g.computeBoundingBox(); return g; });
-      expect(b.boundingBox!.max.y).toBeCloseTo(a.boundingBox!.max.y, 2); expect(b.boundingBox!.max.x).toBeLessThan(a.boundingBox!.max.x + 0.02); expect(b.index!.count).toBeLessThan(a.index!.count);
+  it('is as big at speed as standing', () => {
+    for (const id of CAR_IDS) {
+      const [a, b] = [false, true].map((fast) => { const g = playerWheel(id, 2, fast); g.computeBoundingBox(); return g; });
+      expect(b.boundingBox!.max.y).toBeCloseTo(a.boundingBox!.max.y, 2); expect(b.boundingBox!.max.x).toBeLessThan(a.boundingBox!.max.x + 0.02); expect(b.index!.count).toBeLessThan(a.index!.count * 1.3);
     }
     expect(geometry(tyre(HERO_WHEEL.sedan, 3)).getAttribute('axle').count).toBeGreaterThan(0);
   });

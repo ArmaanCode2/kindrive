@@ -9,8 +9,9 @@ import type { WheelState } from '../game/snapshot';
 import { steerFromWire } from '../vehicle/handling';
 import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { SHAPES } from '../vehicle/shapes';
 import { BodyMotion } from './bodyMotion';
-import { playerCar, playerWheel, wheelPlace } from './carModel';
+import { playerCar, playerWheel, readyLevel, rearWheel } from './playerModels';
 import { SHADOW_LAYER } from './scene';
 import { policed } from './policeGlsl';
 import { dented } from './worldShading';
@@ -24,6 +25,10 @@ const WHITE = new THREE.Color(1, 1, 1), ONE = new THREE.Vector3(1, 1, 1);
 const REACH = 3;
 /** From this speed on (m/s; back again below the second) a wheel is seen as a blur, not spoke by spoke: at 60 pictures a second those would seem to stand or to turn backward. */
 const BLUR_FROM = 16, BLUR_UNTIL = 13;
+/** Up to here a car is drawn in the detail of the quality level, and from here on with hardly any, metres. */
+const NEAR = [30, 34, 60] as const, FAR = 110;
+/** On High the finest model is for cars close by, m; from there to `MIDDLE` the one of Medium, once it is here. At every edge a car keeps the finer one a little longer than it takes to get it, or it would change all the time. */
+const CLOSE = 16, MIDDLE = 45, KEEP = 1.5;
 const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
 
 /**
@@ -31,13 +36,14 @@ const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
  * (`steer` as in the car state), spin integrated from forward speed, sliding as far as the car moves sideways
  * (`sideSpeed`, positive left). `handbrake`: the rear ones stand still and slide. Writes into `wheels`.
  */
-export function fillRemoteWheels(wheels: WheelState[], steer: number, forwardSpeed: number, dt: number, sideSpeed = 0, handbrake = false): void {
+export function fillRemoteWheels(wheels: WheelState[], steer: number, forwardSpeed: number, dt: number, sideSpeed = 0, handbrake = false, car: CarId = DEFAULT_CAR): void {
   const angle = steerFromWire(steer);
   const dSpin = (forwardSpeed * dt) / CAR_DIMENSIONS.wheelRadius;
   for (let i = 0; i < 4; i++) {
     const w = wheels[i];
-    w.x = i % 2 === 0 ? CAR_DIMENSIONS.trackHalf : -CAR_DIMENSIONS.trackHalf;
-    w.z = i < 2 ? CAR_DIMENSIONS.wheelBaseHalf : -CAR_DIMENSIONS.wheelBaseHalf;
+    const at = i < 2 ? SHAPES[car].front : SHAPES[car].rear;
+    w.x = i % 2 === 0 ? at.x : -at.x;
+    w.z = at.z;
     w.y = REST_WHEEL_Y;
     w.steer = i < 2 ? angle : 0;
     // Sideways over the road as the wheel stands: a countersteered front wheel rolls while the tail slides.
@@ -57,6 +63,7 @@ export class PlayerCarView {
   /** One instance: its instance colour paints the shared mesh. */
   private readonly body: THREE.InstancedMesh;
   private car: CarId = DEFAULT_CAR;
+  private rear = rearWheel(DEFAULT_CAR);
   /** All four in one draw. */
   private readonly wheels: THREE.InstancedMesh;
   private readonly wheelPos = new THREE.Vector3();
@@ -68,15 +75,19 @@ export class PlayerCarView {
   private readonly turned = new THREE.Quaternion(0, 1, 0, 0);
   private readonly remoteWheels: WheelState[] = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0 }));
   private readonly paint = new THREE.Color();
-  private place = wheelPlace(DEFAULT_CAR);
+  /** How far each wheel has turned, rad: physics turns wheels of one size, each car has its own. And where physics had them last. */
+  private readonly turnedBy = new Float64Array(4);
+  private readonly physicsSpin = new Float64Array(4);
+  private readonly wheelSize = new THREE.Vector3(1, 1, 1);
   private color = -1;
   private dent = 0;
   /** A police car: with the number of this slot (-1: it is none). */
   private police = -1;
   private faded = false;
   /** Level of detail of the quality tier (0: High), and the one drawn now: further away it is one less. */
-  private detail = 1;
-  private drawn = 1;
+  private detail = 2;
+  private drawn = 2;
+  private far = 0;
   /** The wheels turn too fast to see spokes. */
   private fast = false;
   private lastFront = 0;
@@ -124,16 +135,20 @@ export class PlayerCarView {
     m.pose(pos, rot, this.bodyPos, this.bodyRot);
     this.body.quaternion.copy(m.turn);
     this.body.position.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(m.turn).add(m.offset);
-    const place = this.place;
+    const shape = SHAPES[this.car], back = this.rear;
     for (let i = 0; i < 4; i++) {
-      const s = wheels[i];
-      this.wheelPos.set(s.x + (i % 2 === 0 ? place.out : -place.out), s.y + place.up, s.z);
-      this.spinQ.setFromAxisAngle(this.axisX, s.spin);
+      const s = wheels[i], at = i < 2 ? shape.front : shape.rear;
+      let by = (s.spin - this.physicsSpin[i]) % (2 * Math.PI);
+      if (by > Math.PI) by -= 2 * Math.PI; else if (by < -Math.PI) by += 2 * Math.PI;
+      this.physicsSpin[i] = s.spin;
+      const spin = (this.turnedBy[i] = (this.turnedBy[i] + (by * CAR_DIMENSIONS.wheelRadius) / at.radius) % (2 * Math.PI));
+      this.wheelPos.set(i % 2 === 0 ? at.x : -at.x, s.y + at.radius - CAR_DIMENSIONS.wheelRadius, at.z);
+      this.spinQ.setFromAxisAngle(this.axisX, spin);
       this.steerQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, s.steer);
       this.wheelRot.copy(this.steerQ).multiply(this.spinQ);
       if (i % 2 === 1) this.wheelRot.multiply(this.turned); // the right ones: outside out
-      this.wheels.setMatrixAt(i, this.wheelAt.compose(this.wheelPos, this.wheelRot, ONE));
-      this.wheels.instanceColor!.setY(i, i % 2 === 1 ? s.spin + Math.PI : -s.spin);
+      this.wheels.setMatrixAt(i, this.wheelAt.compose(this.wheelPos, this.wheelRot, i < 2 ? ONE : this.wheelSize.set(back[0], back[1], back[1])));
+      this.wheels.instanceColor!.setY(i, i % 2 === 1 ? spin + Math.PI : -spin);
     }
     this.wheels.instanceMatrix.needsUpdate = true;
     this.wheels.instanceColor!.needsUpdate = true;
@@ -148,7 +163,7 @@ export class PlayerCarView {
 
   /** Another player's car: pose from its tracker, wheels made up from steering and speed. */
   updateRemote(pos: THREE.Vector3, rot: THREE.Quaternion, steer: number, forwardSpeed: number, vel: THREE.Vector3, dt: number, sideSpeed = 0, handbrake = false): void {
-    fillRemoteWheels(this.remoteWheels, steer, forwardSpeed, dt, sideSpeed, handbrake);
+    fillRemoteWheels(this.remoteWheels, steer, forwardSpeed, dt, sideSpeed, handbrake, this.car);
     this.update(pos, rot, this.remoteWheels, vel, dt);
   }
 
@@ -157,18 +172,19 @@ export class PlayerCarView {
     return this.remoteWheels;
   }
 
-  /** Which car it is: hatchback, sedan or sports car. */
+  /** Which car it is. */
   setCar(car: CarId): void {
     if (car === this.car) return;
     this.car = car;
     this.motion.reset();
     this.motion.setCar(car);
-    this.place = wheelPlace(car);
+    this.rear = rearWheel(car);
+    this.setDistance(this.far);
     this.dress();
     if (this.police >= 0) this.coat(); // (each car wears its own lettering)
   }
 
-  /** Detail for the quality tier: 0 in full (High), 1 for the others. */
+  /** Detail for the quality tier: 0 in full (High), 1 (Medium), 2 (Low). Call it again when that level of this car has come. */
   setDetail(level: number): void {
     this.detail = level;
     this.setDistance(0);
@@ -176,10 +192,18 @@ export class PlayerCarView {
 
   /** How far the camera is, metres: a car across the field needs fewer triangles. */
   setDistance(far: number): void {
-    const level = far < 28 ? this.detail : far < 80 ? Math.max(1, this.detail) : 2;
+    this.far = far;
+    const middle = this.detail === 0 && readyLevel(this.car, 1) === 1, ready = readyLevel(this.car, this.detail);
+    const near = middle ? Math.min(ready, 1) : ready; // (while the finest is on its way: never simpler close by than further off)
+    const level = this.within(middle ? CLOSE : NEAR[this.detail], near) ? near : middle && this.within(MIDDLE, 1) ? 1 : this.within(FAR, 2) ? 2 : 3;
     if (level === this.drawn) return;
     this.drawn = level;
     this.dress();
+  }
+
+  /** Nearer than `edge`, up to which it is drawn with `level`. */
+  private within(edge: number, level: number): boolean {
+    return this.far < edge + (this.drawn <= level ? KEEP : 0);
   }
 
   /** The meshes are shared: nothing to dispose of. */

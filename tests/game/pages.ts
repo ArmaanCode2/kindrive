@@ -42,7 +42,7 @@ export class Page {
     this.tab = tab;
     this.director = new CrashDirector(new SimulationCrashApi(sim), { hardHit: () => {}, ownCrash: () => { this.crashes++; }, remoteCrash: () => {}, ragdollOf: () => {} });
     this.ctx = {
-      solo: false, you: 0, runSeed: 0, runActive: false, ownSeats: [0], ownOccupants: [0], net: null, events: null, lastDrawnPose: () => false,
+      solo: false, you: 0, runSeed: 0, runActive: false, ownSeats: [0], ownOccupants: [0], net: null, events: null, carOf: () => 'brz', lastDrawnPose: () => false,
       wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, (z) => sim.road.elevation(z), out, rest, (z) => sim.road.lateral(z), model),
     };
     sim.traffic.preStep = () => {};

@@ -37,8 +37,8 @@ describe('joining a run in progress with the real simulation', () => {
     const room: RoomSnapshot = {
       code: 'ABC234', phase: 'running', build: BUILD_ID, sky: RANDOM_SKY, race: CRUISE, run: { runId: 3, seed: 777, t0: serverNow - 60_000, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE },
       players: [
-        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const },
-        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const },
+        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'fortuner' as const },
+        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false, role: 'driver', seat: null, hazards: false, car: 'fortuner' as const },
       ],
     };
     events!.onStateChange('open');
@@ -81,8 +81,8 @@ describe('joining a run in progress with the real simulation', () => {
     const room: RoomSnapshot = {
       code: 'ABC234', phase: 'running', build: BUILD_ID, sky: RANDOM_SKY, race: CRUISE, run: { runId: 5, seed: 99, t0: serverNow - 90_000, sky: RANDOM_SKY, cars: NO_CARS, race: CRUISE },
       players: [
-        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const },
-        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false, role: 'driver', seat: null, hazards: false, car: 'sedan' as const },
+        { id: 0, nickname: 'Bea', connected: true, ready: false, restart: false, status: 'driving', leader: true, away: false, role: 'driver', seat: null, hazards: false, car: 'fortuner' as const },
+        { id: 1, nickname: 'Ann', connected: true, ready: false, restart: false, status: 'paused', leader: false, away: false, role: 'driver', seat: null, hazards: false, car: 'fortuner' as const },
       ],
     };
     events!.onStateChange('open');

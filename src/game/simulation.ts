@@ -29,7 +29,8 @@ import { TrafficPhysics } from '../traffic/trafficPhysics';
 import { BumpCars, type BumpTuning } from './bumpCars';
 import { CrashDetector } from '../vehicle/crashDetector';
 import { DEFAULT_CAR, specOf, type CarId, type Tune } from '../vehicle/cars';
-import { CAR_DIMENSIONS, PlayerCar, type DriveControls } from '../vehicle/playerCar';
+import { PlayerCar, type DriveControls } from '../vehicle/playerCar';
+import { halfLength, halfWidth } from '../vehicle/shapes';
 import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
 import { roadSeedOf, Road, ROAD } from '../world/road';
@@ -42,7 +43,6 @@ export const START_Z = RUN_START_Z;
 export const START_LANE = 1;
 /** Physics body origin height above the road at rest. */
 export const BODY_ORIGIN_HEIGHT = 0.57;
-const PLAYER_HALF_LENGTH = 2.2;
 /**
  * Physics steps the game may run in one frame to catch up. 5 keeps the run clock on the shared clock
  * down to 12 fps (a 30 fps laptop halved by Energy Saver is 15 fps); a step costs about 0.2-0.4 ms.
@@ -313,7 +313,7 @@ export class Simulation {
 
     const p = this.car.body.translation(this.sp);
     const v = this.car.body.linvel(this.sv);
-    this.traffic.preStep(this.trafficSeed, tNext, PHYSICS_DT, this.worldZ(), p, v, PLAYER_HALF_LENGTH, !this.ghost);
+    this.traffic.preStep(this.trafficSeed, tNext, PHYSICS_DT, this.worldZ(), p, v, halfLength(this.car.id), !this.ghost);
     this.car.prePhysics(c, PHYSICS_DT);
     this.lastShift = 0;
     if (Math.abs(this.car.currPos.z) >= REBASE_DISTANCE) {
@@ -355,12 +355,12 @@ export class Simulation {
    * prefix of `seats` (ids[i] is seats[i]'s ragdoll), in `out` if given, else in an array reused by the
    * next call (copy it to keep it). Allocates nothing in the physics world.
    * `own`: true only for this client's own car's crash; those ragdolls touch cars (the wreck) after
-   * EJECT_IGNORE_CAR_MS. A remote crash's ragdolls (own = false, the default) never touch a car.
+   * EJECT_IGNORE_CAR_MS. `car`: which car it was (ours, if left out). A remote crash's ragdolls (own = false, the default) never touch a car.
    */
-  ejectOccupants(crash: CrashReport, seed: number, seats: readonly number[], own = false, out: number[] = this.ejectIds): number[] {
+  ejectOccupants(crash: CrashReport, seed: number, seats: readonly number[], own = false, out: number[] = this.ejectIds, car: CarId = this.car.id): number[] {
     this.syncBodiesToOrigin();
     out.length = 0;
-    if (this.colliders.covers(crash.pz)) this.ragdolls.eject(crash, seed, seats, out, own);
+    if (this.colliders.covers(crash.pz)) this.ragdolls.eject(crash, seed, seats, out, own, car);
     this.snapshot.ragdollCount = this.ragdolls.fill(this.snapshot.ragdolls);
     return out;
   }
@@ -557,7 +557,7 @@ export class Simulation {
     this.colliders.rebase();
     this.colliders.update(START_Z);
     const { pos, rot } = this.startPose(slot);
-    if (this.car.spec !== specOf(car, tune)) this.car.setCar(car, tune);
+    if (this.car.id !== car || this.car.spec !== specOf(car, tune)) this.car.setCar(car, tune);
     this.car.resetTo(pos, rot);
     this.controls.steer = 0;
     this.runTime = 0;
@@ -681,7 +681,7 @@ export class Simulation {
       // Turning solid inside a traffic car would fling both apart: wait until the way is clear.
       const t = this.car.currPos, q = this.car.currRot;
       const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y);
-      ghost = this.traffic.overlapsBox(t.x, t.z, fx, fz, CAR_DIMENSIONS.halfLength, CAR_DIMENSIONS.halfWidth,
+      ghost = this.traffic.overlapsBox(t.x, t.z, fx, fz, halfLength(this.car.id), halfWidth(this.car.id),
         GHOST_MARGIN_LONG, GHOST_MARGIN_LAT);
     }
     if (ghost !== this.ghost) {

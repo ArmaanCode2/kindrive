@@ -2,7 +2,7 @@
 // sides of loops that run all the time, and plays what happens once (a crash, a click). The sounds themselves are made by a
 // worker (synth.ts) when the page may first make a noise: browsers allow that only after a key or a click.
 // A frame allocates nothing: every loop and its controls are made once.
-import { CARS, type CarId } from '../vehicle/cars';
+import { DEFAULT_CAR, specOf, type CarId } from '../vehicle/cars';
 import { bandGains, doppler, engineGain, farGain, loopRate, sliderGain, strikeDistance, thunderDelay } from './mix';
 import { OWN_SIREN, sirenGain, SIRENS_AT_MOST, sirenTone, yelping, type SirenSound } from './siren';
 import { BANDS, RATE, SOUNDS, type Sound, type SoundName } from './synth';
@@ -17,7 +17,7 @@ export const NEAR_SIRENS = 3;
 
 /** Somebody else's car: where, how it moves, and its engine. */
 export interface HeardCar { on: boolean; id: number; x: number; y: number; z: number; vx: number; vz: number; car: CarId; rpm: number; gas: number; slide: number; heavy: boolean }
-const heardCar = (): HeardCar => ({ on: false, id: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, car: 'hatchback', rpm: 900, gas: 0, slide: 0, heavy: false });
+const heardCar = (): HeardCar => ({ on: false, id: -1, x: 0, y: 0, z: 0, vx: 0, vz: 0, car: DEFAULT_CAR, rpm: 900, gas: 0, slide: 0, heavy: false });
 
 /** What there is to hear in this picture. One object, filled anew each time. */
 export class SoundFrame {
@@ -30,7 +30,7 @@ export class SoundFrame {
   /** Whose car it is: our own (-1), or the slot of the one we ride in or watch. */
   seat = -1;
   /** The car we drive or ride in. `engine` false: it does not run (a wreck, or there is none). */
-  engine = false; car: CarId = 'hatchback'; rpm = 900; gas = 0; gear = 1;
+  engine = false; car: CarId = DEFAULT_CAR; rpm = 900; gas = 0; gear = 1;
   speed = 0; slide = 0; airborne = false; scrape = 0;
   /** Tyres on the grooves beside the lines, and the calm air behind another car, 0..1. */
   grooves = 0; draft = 0;
@@ -84,7 +84,8 @@ export function assignVoices(cars: readonly Pick<HeardCar, 'on' | 'id'>[], ids: 
 
 /** Cracks in the exhaust when the gas is let go: from this share of the red line on, how many, how loud. */
 const CRACKLE: Record<CarId, { from: number; least: number; most: number; loud: number }> = {
-  sports: { from: 0.4, least: 5, most: 13, loud: 0.55 }, hatchback: { from: 0.45, least: 3, most: 8, loud: 0.4 }, sedan: { from: 0.55, least: 1, most: 4, loud: 0.26 },
+  swift: { from: 0.45, least: 3, most: 8, loud: 0.4 }, fortuner: { from: 0.7, least: 0, most: 2, loud: 0.2 },
+  brz: { from: 0.42, least: 4, most: 10, loud: 0.48 }, porsche: { from: 0.36, least: 7, most: 16, loud: 0.62 },
 };
 /** A voice that changes to another car first goes quiet for this long, s: cut at full volume it would click. */
 const CUT = 0.05;
@@ -529,7 +530,7 @@ export class SoundSystem {
    * the more and the louder; most of it in the sports car. Returns how long until the next burst may come, 0: none, revs too low.
    */
   private crackle(car: CarId, rpm: number, k: number, side: number, own = false): number {
-    const c = CRACKLE[car], high = Math.min(1, (rpm / CARS[car].engine.redline - c.from) / (1 - c.from));
+    const c = CRACKLE[car], high = Math.min(1, (rpm / specOf(car).engine.redline - c.from) / (1 - c.from));
     if (!(high > 0)) return 0;
     const n = Math.round(c.least + (c.most - c.least) * high + Math.random() * 2);
     let at = 0.05 + 0.03 * Math.random();

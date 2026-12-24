@@ -4,7 +4,8 @@
 //
 // Defaults reproduce the game's behaviour before settings existed, so a new player sees no change.
 import type { DriverView } from '../render/cameras';
-import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { DEFAULT_LOOK, lookNamed, type LookId } from './characters';
+import { carNamed, CARS, carsOf, CATEGORY_IDS, DEFAULT_CAR, type CarId, type Category } from '../vehicle/cars';
 import { pickSky, RANDOM_SKY, type SkyChoice } from '../world/conditions';
 
 export type TierChoice = 'auto' | 'low' | 'mid' | 'high';
@@ -36,7 +37,9 @@ export interface GameSettings {
     fpsCap: 0 | 30 | 60 | typeof SCREEN_RATE;
   };
   /** P6: the car from the next run on, the gearbox, and the driving aids (see Assists in vehicle/handling.ts). */
-  driving: { car: CarId; gearbox: 'auto' | 'manual'; abs: boolean; traction: boolean; stability: boolean; steering: boolean };
+  /** `garage`: of each kind of car the one picked last. */
+  /** `look`: who sits at the wheel. */
+  driving: { car: CarId; garage: Record<Category, CarId>; look: LookId; gearbox: 'auto' | 'manual'; abs: boolean; traction: boolean; stability: boolean; steering: boolean };
   /** P7: weather and time of day of solo runs, from the next one on (in a room the leader chooses). */
   sky: SkyChoice;
   controls: {
@@ -72,7 +75,7 @@ export interface GameSettings {
 
 export const DEFAULT_SETTINGS: GameSettings = {
   graphics: { tier: 'auto', renderScaleCap: 1, shadows: true, viewDistance: 'normal', fpsCap: 0, reflections: true, glow: true, smoothEdges: true, weather: 'full' },
-  driving: { car: DEFAULT_CAR, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
+  driving: { car: DEFAULT_CAR, garage: { hatchback: 'swift', heavy: 'fortuner', sports: 'brz' }, look: DEFAULT_LOOK, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
   sky: { ...RANDOM_SKY },
   controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, gamepadRumble: true, invertLook: false },
   camera: { defaultView: 'chase', fovOffset: 0, speedBlur: true, movement: 1, mouseSensitivity: 1 },
@@ -105,11 +108,19 @@ function pick<T extends string | number>(v: unknown, allowed: readonly T[], fall
   return (allowed as readonly unknown[]).includes(v) ? (v as T) : fallback;
 }
 
+/** Of each kind of car the one picked last; of the kind of `car` that is `car`. */
+function garageOf(v: unknown, car: CarId): Record<Category, CarId> {
+  const o = isObj(v) ? v : {}, out = { ...DEFAULT_SETTINGS.driving.garage };
+  for (const kind of CATEGORY_IDS) { const id = carNamed(o[kind]); if (id && carsOf(kind).includes(id)) out[kind] = id; }
+  out[CARS[car].category] = car;
+  return out;
+}
+
 /** Turn anything (parsed JSON, a patch merged onto settings) into valid settings. Never throws. */
 export function sanitizeSettings(raw: unknown): GameSettings {
   const r = isObj(raw) ? raw : {};
   const g = isObj(r.graphics) ? r.graphics : {};
-  const dr = isObj(r.driving) ? r.driving : {};
+  const dr = isObj(r.driving) ? r.driving : {}, car = carNamed(dr.car) ?? DEFAULT_CAR;
   const c = isObj(r.controls) ? r.controls : {};
   const cam = isObj(r.camera) ? r.camera : {};
   const d = isObj(r.display) ? r.display : {};
@@ -128,7 +139,9 @@ export function sanitizeSettings(raw: unknown): GameSettings {
       weather: pick(g.weather, ['full', 'less'] as const, D.graphics.weather),
     },
     driving: {
-      car: pick(dr.car, CAR_IDS, D.driving.car),
+      car,
+      garage: garageOf(dr.garage, car),
+      look: lookNamed(dr.look) ?? D.driving.look,
       gearbox: pick(dr.gearbox, ['auto', 'manual'] as const, D.driving.gearbox),
       abs: bool(dr.abs, D.driving.abs),
       traction: bool(dr.traction, D.driving.traction),

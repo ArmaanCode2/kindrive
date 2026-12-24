@@ -8,7 +8,7 @@ import { newCarStateRecord } from '../src/net/index';
 import { fillRemoteWheels } from '../src/render/playerCarView';
 import { shownSteer, steerFromWire, steerLock } from '../src/vehicle/handling';
 import { initPhysics } from '../src/physics/physics';
-import { CARS } from '../src/vehicle/cars';
+import { DRIVING } from '../src/vehicle/cars';
 import { ROAD } from '../src/world/road';
 
 beforeAll(async () => { await initPhysics(); });
@@ -82,7 +82,7 @@ describe('the car is put somewhere at speed', () => {
     sim.car.locked = true;
     steps(sim, 30, idle());
     sim.restartRun(6, 0);
-    expect([sim.snapshot.gear, Math.round(sim.snapshot.rpm)]).toEqual([1, CARS.sedan.engine.idle]);
+    expect([sim.snapshot.gear, Math.round(sim.snapshot.rpm)]).toEqual([1, DRIVING.sports.engine.idle]);
     steps(sim, 120, idle({ throttle: 1 }));
     expect(sim.snapshot.speed).toBeGreaterThan(8);
     sim.dispose();
@@ -92,22 +92,22 @@ describe('the car is put somewhere at speed', () => {
 describe('the choice of car', () => {
   it('counts from the next run on, never in the middle of one', () => {
     const sim = started();
-    sim.chooseCar('sports');
+    sim.chooseCar('fortuner');
     steps(sim, 10, idle({ throttle: 1 }));
-    expect(sim.car.spec.id).toBe('sedan');
+    expect(sim.car.id).toBe('brz');
     sim.restartRun(6, 0);
-    expect(sim.car.spec.id).toBe('sports');
+    expect(sim.car.id).toBe('fortuner');
     sim.dispose();
   });
 
   it('a reload in the middle of a run brings back the car of that run, the new choice comes with the next one', () => {
     const sim = started();
-    sim.chooseCar('sports');
-    sim.restartRun(5, 0, 'hatchback');
+    sim.chooseCar('brz');
+    sim.restartRun(5, 0, 'swift');
     placed(sim, 30);
-    expect(sim.car.spec.id).toBe('hatchback');
+    expect(sim.car.id).toBe('swift');
     sim.restartRun(6, 0);
-    expect(sim.car.spec.id).toBe('sports');
+    expect(sim.car.id).toBe('brz');
     sim.dispose();
   });
 });

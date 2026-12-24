@@ -13,6 +13,8 @@
 // render-scale change resizes the canvas). Settings saved in another tab are followed (sync.ts).
 import './settings.css';
 import type { GameSettings, SettingsStore } from '../../game/settings';
+import { carButtons, closeLists } from '../carPicker';
+import { lookButtons } from '../lookPicker';
 import {
   CREDITS,
   formatSlider, gearPath, SECTIONS, sliderToValue, sliderValueText, valueToSlider,
@@ -243,6 +245,7 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
   function close(): void {
     if (!openNow) return;
     openNow = false;
+    closeLists(dialog);
     if (dialog.open) dialog.close();
     gear.setAttribute('aria-expanded', 'false');
     gear.focus({ preventScroll: true });
@@ -266,6 +269,7 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
       if (c.kind === 'slider') panel.append(slider(c, noteId));
       else if (c.kind === 'choice') panel.append(choice(c));
       else if (c.kind === 'toggle') panel.append(toggle(c));
+      else if (c.kind === 'car' || c.kind === 'look') { const { row: r } = row(c.id, c.label, c.hint, null); r.classList.add('set-wide'); r.append((c.kind === 'car' ? carButtons : lookButtons)(store)); panel.append(r); }
       else panel.append(keyList(c));
     }
     return panel;

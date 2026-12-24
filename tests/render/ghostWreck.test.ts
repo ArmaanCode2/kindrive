@@ -5,11 +5,12 @@ import { describe, expect, it } from 'vitest';
 import type { BodyState, CrashReport } from '../../src/net/protocol';
 import {
   bodyStateToRender, crashWreckStart, GHOST_OPACITY, ghostWreckPose, ghostWreckRestTime, GhostWreckView, newBodyState,
-  PLAYER_REST_HEIGHT, trafficRestHeight, WRECK_SETTLE_S,
+  playerKind, PLAYER_REST_HEIGHT, trafficRestHeight, WRECK_SETTLE_S,
 } from '../../src/render/ghostWreck';
 import { PALETTE } from '../../src/traffic/trafficRenderer';
 import { BODY_ORIGIN_HEIGHT } from '../../src/game/simulation';
 import { MODELS } from '../../src/traffic/conveyor';
+import { SHAPES } from '../../src/vehicle/shapes';
 import { BARRIER_WALLS } from '../../src/world/chunkGeometry';
 import { Road, ROAD } from '../../src/world/road';
 import { LOOKS } from '../../src/render/carModel';
@@ -204,8 +205,8 @@ describe('ghostWreckPose between the barriers', () => {
     const out = newBodyState();
     const inner = BARRIER_WALLS[0].halfWidth, outer = BARRIER_WALLS[2].offset - BARRIER_WALLS[2].halfWidth;
     let worst = Infinity;
-    for (const model of [-1, 4, 5]) {
-      const m = model < 0 ? { width: 1.8, length: 4.4 } : MODELS[model];
+    for (const model of [...CAR_IDS.map(playerKind), 4, 5]) {
+      const m = model < 0 ? SHAPES[CAR_IDS[-1 - model]] : MODELS[model];
       const rest = model < 0 ? PLAYER_REST_HEIGHT : trafficRestHeight(model);
       for (const z of [800, 2300, 4100]) for (const side of [-1, 1]) for (const vx of [-14, 14]) for (const wy of [0, 2, -4]) {
         const s = at(z, side * 9, { vx, vz: side * -25, wy });
@@ -314,12 +315,12 @@ describe('GhostWreckView', () => {
     const pos = new THREE.Vector3(1, 2, 3), rot = new THREE.Quaternion();
     view.begin();
     view.addTraffic(4, 7, 3, pos, rot); // a truck: that slot has one look
-    view.addPlayer(pos, rot, 0x11aa55, 'sports');
-    view.addPlayer(pos, rot, 0x11aa55, 'sports');
-    view.addPlayer(pos, rot, 0x11aa55, 'sports'); // over capacity
+    view.addPlayer(pos, rot, 0x11aa55, 'brz');
+    view.addPlayer(pos, rot, 0x11aa55, 'brz');
+    view.addPlayer(pos, rot, 0x11aa55, 'brz'); // over capacity
     view.addTraffic(99, 7, 0, pos, rot); // unknown model: ignored
     view.end();
-    const truck = view.meshes[LOOKS.indexOf('truck')], sports = view.meshes[LOOKS.length + CAR_IDS.indexOf('sports')];
+    const truck = view.meshes[LOOKS.indexOf('truck')], sports = view.meshes[LOOKS.length + CAR_IDS.indexOf('brz')];
     expect(truck.count).toBe(1);
     expect(sports.count).toBe(2);
     const c = new THREE.Color();

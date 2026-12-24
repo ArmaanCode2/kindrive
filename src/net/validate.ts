@@ -3,6 +3,7 @@
 // from the known fields only, so nothing unexpected reaches the game.
 import { TOOK_OVER, type ChaseState } from '../game/chase';
 import { pickRace } from '../game/race';
+import { DEFAULT_LOOK, lookNamed } from '../game/characters';
 import { CAR_IDS } from '../vehicle/cars';
 import { pickRunSky, pickSky } from '../world/conditions';
 import {
@@ -78,6 +79,8 @@ function parsePlayer(v: unknown): PlayerInfo | null {
   if ((role === 'passenger') !== (seatRef !== null)) return null;
   const player: PlayerInfo = { id, nickname, connected, ready, restart, status, leader, away, role, seat: seatRef, hazards, car };
   if (link !== undefined) player.link = link;
+  const look = lookNamed(v.look); // (somebody unknown here is the driver)
+  if (look !== undefined && look !== DEFAULT_LOOK) player.look = look;
   if (v.finish !== undefined) {
     if (!isTime(v.finish)) return null;
     player.finish = v.finish;

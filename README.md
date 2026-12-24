@@ -310,21 +310,25 @@ temp/         the project plan, research notes and browser-check scripts
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Two things are not under it: the Swift and the BRZ (`src/render/models/swift*.ts` and `brz*.ts`), which are changed versions of models under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and stay under that licence (not for commercial use, and versions of them under the same licence), and the looks of the characters (`src/render/people`), see below.
 
 ## Credits
 
-The cars are made from these models, changed for the game: size, proportions, materials, fewer triangles, names and logos left out (`assets-src/cars/SOURCE.md` has the details).
+The cars are made from these models, changed for the game: size, proportions, materials, fewer triangles, names and logos left out (`assets-src/cars/SOURCE.md` has the details). The first four are the cars players drive, the others the traffic.
 
 | Model | By | Licence |
 |---|---|---|
+| [2020 Toyota Fortuner Legender](https://sketchfab.com/3d-models/3d9701bc2610466198f2cea996bd0fdc) (Fortuner; its inside is our own) | David_Holiday | CC BY 4.0 |
+| [2024 Porsche 992 GT3 R](https://sketchfab.com/3d-models/b76c9b2ae2d548c3869426eac4ab8a19) (Porsche) | Dave Love SketchFab | CC BY 4.0 |
+| [2024 Suzuki Swift Hybrid Plus](https://sketchfab.com/3d-models/e044b2bf74c34dbbba73be7abfdd9593) (Swift) | Ddiaz Design | [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) |
+| [2024 Subaru BRZ tS](https://sketchfab.com/3d-models/7bccb635920343d9b03823bf09cb0f43) (BRZ) | Ddiaz Design | CC BY-NC-SA 4.0 |
 | [Afsona - Modern Electric Vehicle - Hyper Car](https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1) (sports car: body and rims) | gbarzu | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Fictional supercar - V12 Goblin](https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786) (sports car: door mirrors) | ollitei | CC BY 4.0 |
 | [Concept Car 002](https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581) (sedan) | Unity Fan | CC BY 4.0 |
 | [Concept Car 040](https://sketchfab.com/3d-models/9363e93183274ea1bad403ea6fe3ee79) (hatchback) | Unity Fan | CC BY 4.0 |
-| [Car Seat Complete V1](https://sketchfab.com/3d-models/a1c78603995e4aa7b858bbceb4e0f3a1) | MBanzhoff | CC BY 4.0 |
-| [Steering Wheel Highpoly](https://sketchfab.com/3d-models/ea72d397b4f840dca46c14adb5399a3f) | bhaskar.baachi | CC BY 4.0 |
 
 The letters of the menus and of the road signs are [National Park](https://github.com/benhoepner/National-Park) by The National Park Project Authors, under the [SIL Open Font License 1.1](src/fonts/OFL.txt), with only the letters the game needs.
+
+The characters are a fan's own models of people from Valorant, built from nothing for a game among friends (`tools/models/people`). KinDrive is not made, approved or paid for by Riot Games, which owns Valorant and its characters. One switch in `src/game/characters.ts` takes them out.
 
 Everything else in the picture, from the sky and the trees to the people, vans, trucks and buses, is made by the game's own code.

@@ -1,7 +1,7 @@
 // pullAlong says what the pedals do to a friend's car (game/bumpCars.ts). It has to be what they do to a real one.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GROUP, groups, initPhysics, PHYSICS_DT, PhysicsWorld, RAPIER } from '../../src/physics/physics';
-import { CAR_IDS, CARS } from '../../src/vehicle/cars';
+import { CAR_IDS, specOf } from '../../src/vehicle/cars';
 import { PlayerCar } from '../../src/vehicle/playerCar';
 import { pullAlong } from '../../src/vehicle/pull';
 
@@ -33,7 +33,7 @@ describe.each(CAR_IDS)('%s on a flat road', (id) => {
     const from = car.speed;
     let said = 0;
     for (let i = 0; i < 30; i++) {
-      said -= pullAlong(CARS[id], car.speed, brake, false, car.drivetrain.torque, 1) * DT;
+      said -= pullAlong(specOf(id), car.speed, brake, false, car.drivetrain.torque, 1) * DT;
       step(brake);
     }
     const real = from - car.speed;
@@ -52,8 +52,8 @@ describe.each(CAR_IDS)('%s on a flat road', (id) => {
   });
 
   it('at rest and with no pedal it wants nothing, and the road decides how hard it brakes', () => {
-    expect(pullAlong(CARS[id], 0, 0, false, 0, 1)).toBeCloseTo(0, 9);
-    expect(pullAlong(CARS[id], 20, 1, false, 0, 0.6)).toBeGreaterThan(0.7 * pullAlong(CARS[id], 20, 1, false, 0, 1));
-    expect(pullAlong(CARS[id], -5, 1, false, 0, 1)).toBeGreaterThan(5); // rolling backwards, the brakes push forward
+    expect(pullAlong(specOf(id), 0, 0, false, 0, 1)).toBeCloseTo(0, 9);
+    expect(pullAlong(specOf(id), 20, 1, false, 0, 0.6)).toBeGreaterThan(0.7 * pullAlong(specOf(id), 20, 1, false, 0, 1));
+    expect(pullAlong(specOf(id), -5, 1, false, 0, 1)).toBeGreaterThan(5); // rolling backwards, the brakes push forward
   });
 });

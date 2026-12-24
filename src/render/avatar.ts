@@ -8,9 +8,13 @@
 // Drawing: all avatars of a pass share one InstancedMesh for bodies and one for heads (heads turn with
 // the player's head direction), so 1 or 8 players cost the same draw calls. Suits take the player's
 // car colour (per-instance colour over the shades of person.ts); heads take a skin tone. Placement reuses scratch
-// objects: no allocation per frame.
+// objects: no allocation per frame. Characters (people/) come with meshes and colours of their own and sit on the same joints.
 import * as THREE from 'three';
-import { AVATAR_PARTS, EYE_FROM_HIP_J, NECK_J, SEAT_HIP_POINTS, type AvatarPart, type V3 } from '../game/body';
+import { AVATAR_PARTS, EYE_FROM_HIP_J, NECK_J, type AvatarPart, type V3 } from '../game/body';
+import { LOOK_IDS, type CharacterId, type LookId } from '../game/characters';
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
+import { SHAPES } from '../vehicle/shapes';
+import { personShapes, type PersonLevel } from './people';
 import { personPart } from './person';
 
 export { AVATAR_PARTS, type AvatarPart };
@@ -37,8 +41,8 @@ export const NECK = new THREE.Vector3(...NECK_J);
 /** Eye position from the hip point; the driver's eye is the cockpit camera's DRIVER_EYE. */
 export const EYE_FROM_HIP = new THREE.Vector3(...EYE_FROM_HIP_J);
 
-/** Hip points of seats 0..3, car-local (body origin). */
-export const SEAT_HIPS: readonly THREE.Vector3[] = SEAT_HIP_POINTS.map((p) => new THREE.Vector3(...p));
+/** Hip point of a seat (0..3) of a car, car-local (body origin). */
+export const seatHip = (car: CarId, seat: number): V3 => SHAPES[car].seats[seat] ?? SHAPES[car].seats[0];
 
 /**
  * Rear seats: the camera leans this far toward the middle (and a little up) to look between the front
@@ -49,10 +53,10 @@ const REAR_LEAN_X = 0.2;
 const REAR_LEAN_Y = 0.03;
 
 /** Eye of a seat, car-local (the cockpit camera position for whoever sits there). */
-export function seatEye(seat: number, out: THREE.Vector3): THREE.Vector3 {
-  const s = Math.max(0, Math.min(SEAT_HIPS.length - 1, seat));
-  out.copy(SEAT_HIPS[s]).add(EYE_FROM_HIP);
-  if (s >= 2) {
+export function seatEye(car: CarId, seat: number, out: THREE.Vector3): THREE.Vector3 {
+  const hip = seatHip(car, seat);
+  out.set(hip[0], hip[1], hip[2]).add(EYE_FROM_HIP);
+  if (seat >= 2) {
     out.x -= Math.sign(out.x) * REAR_LEAN_X;
     out.y += REAR_LEAN_Y;
   }
@@ -91,75 +95,108 @@ export function buildAvatarGeometries(): AvatarGeometries {
   return shared;
 }
 
+/** What one kind of person is drawn with in one pass. */
+interface Set3 { body: THREE.InstancedMesh; arms: THREE.InstancedMesh | null; head: THREE.InstancedMesh; bodies: number; armed: number }
+
+/** Below this distance from the camera a character is drawn at the tier's own level, m; further away with fewer triangles. */
+const NEAR = 11, MIDDLE = 28;
+/** The level to draw a character with: `finest` is the tier's (0 High to 2 Low). */
+export const personLevel = (finest: number, distance: number): PersonLevel => Math.min(2, Math.max(finest, distance < NEAR ? 0 : distance < MIDDLE ? 1 : 2)) as PersonLevel;
+
 /**
  * All avatars of one pass. `splitArms`: arms in their own mesh, so the driver's can be left out in the
- * cockpit pass (the cockpit model's arms hold the wheel there).
+ * cockpit pass (the cockpit model's arms hold the wheel there). Characters (people/) have meshes of their own, made when the
+ * first one sits down; one that is not here yet is drawn as the driver.
  */
 export class AvatarInstances {
+  /** The drivers. */
   readonly body: THREE.InstancedMesh;
   readonly arms: THREE.InstancedMesh | null;
   readonly head: THREE.InstancedMesh;
-  private nBody = 0;
-  private nArms = 0;
+  /** What a character's own colours are taken times: beside us in the car there is less light than on the road. */
+  private readonly white: number;
+  private readonly drivers: Set3;
+  private readonly all: Set3[];
+  private readonly characters = new Map<string, Set3>();
   private readonly seatM = new THREE.Matrix4();
   private readonly headM = new THREE.Matrix4();
   private readonly rotM = new THREE.Matrix4();
   private readonly euler = new THREE.Euler(0, 0, 0, 'YXZ');
+  private readonly at = new THREE.Vector3();
   private readonly shirt = new THREE.Color();
   private readonly skin = new THREE.Color();
 
-  constructor(parent: THREE.Object3D, material: THREE.Material, readonly capacity: number, splitArms: boolean) {
+  constructor(private readonly parent: THREE.Object3D, private readonly material: THREE.Material, readonly capacity: number, private readonly splitArms: boolean) {
+    this.white = splitArms ? 0xc2c3c8 : 0xffffff;
     const g = buildAvatarGeometries();
-    const mesh = (geo: THREE.BufferGeometry) => {
-      const im = new THREE.InstancedMesh(geo, material, capacity);
+    this.drivers = this.set(splitArms ? g.torsoLegs : g.full, g.arms, g.head);
+    this.all = [this.drivers];
+    this.body = this.drivers.body; this.arms = this.drivers.arms; this.head = this.drivers.head;
+  }
+
+  private set(body: THREE.BufferGeometry, arms: THREE.BufferGeometry, head: THREE.BufferGeometry): Set3 {
+    const mesh = (geo: THREE.BufferGeometry): THREE.InstancedMesh => {
+      const im = new THREE.InstancedMesh(geo, this.material, this.capacity);
       im.count = 0;
       im.visible = false;
       im.frustumCulled = false;
       im.castShadow = false;
       im.receiveShadow = false;
       im.setColorAt(0, this.shirt.set(0xffffff)); // creates the colour buffer once
-      parent.add(im);
+      this.parent.add(im);
       return im;
     };
-    this.body = mesh(splitArms ? g.torsoLegs : g.full);
-    this.arms = splitArms ? mesh(g.arms) : null;
-    this.head = mesh(g.head);
+    return { body: mesh(body), arms: this.splitArms ? mesh(arms) : null, head: mesh(head), bodies: 0, armed: 0 };
+  }
+
+  /** The meshes of a character at a level, made ready before it is needed. */
+  prepare(look: CharacterId, level: PersonLevel): void {
+    const key = `${look} ${level}`;
+    if (this.characters.has(key)) return;
+    const g = personShapes(look, level), s = this.set(this.splitArms ? g.torsoLegs : g.full, g.arms, g.head);
+    this.characters.set(key, s);
+    this.all.push(s);
   }
 
   begin(): void {
-    this.nBody = this.nArms = 0;
+    for (const s of this.all) s.bodies = s.armed = 0;
   }
 
   /**
-   * One person in `seat` of a car whose car-local -> parent transform is `car`. Head yaw/pitch relative to
-   * the car (yaw positive = left, pitch positive = up). `withArms` only matters with split arms.
+   * One person in `seat` of a car (`kind`) whose car-local -> parent transform is `car`. Head yaw/pitch relative to
+   * the car (yaw positive = left, pitch positive = up). `withArms` only matters with split arms. `look`, `level`: who it is, and in
+   * how much detail (personLevel).
    */
-  add(car: THREE.Matrix4, seat: number, playerId: number, yaw: number, pitch: number, withArms: boolean, shirtColor: number): void {
-    const i = this.nBody;
+  add(car: THREE.Matrix4, seat: number, playerId: number, yaw: number, pitch: number, withArms: boolean, shirtColor: number, kind: CarId = DEFAULT_CAR, look: LookId = 'driver', level: PersonLevel = 2): void {
+    const character = look === 'driver' ? undefined : this.characters.get(KEYS[look][level]) ?? this.characters.get(KEYS[look][2]), s = character ?? this.drivers, i = s.bodies;
     if (i >= this.capacity) return;
-    this.nBody++;
-    const hip = SEAT_HIPS[seat] ?? SEAT_HIPS[0];
-    this.seatM.makeTranslation(hip.x, hip.y, hip.z).premultiply(car);
-    this.shirt.set(shirtColor);
-    this.body.setMatrixAt(i, this.seatM);
-    this.body.setColorAt(i, this.shirt);
-    if (this.arms && withArms) {
-      this.arms.setMatrixAt(this.nArms, this.seatM);
-      this.arms.setColorAt(this.nArms, this.shirt);
-      this.nArms++;
+    s.bodies++;
+    const hip = seatHip(kind, seat), size = seatSize(kind, seat);
+    this.seatM.makeScale(size, size, size).setPosition(hip[0], hip[1], hip[2]).premultiply(car);
+    this.shirt.set(character ? this.white : shirtColor); // (a character has its own colours)
+    s.body.setMatrixAt(i, this.seatM);
+    s.body.setColorAt(i, this.shirt);
+    if (s.arms && withArms) {
+      s.arms.setMatrixAt(s.armed, this.seatM);
+      s.arms.setColorAt(s.armed, this.shirt);
+      s.armed++;
     }
     // Pitch up turns the face toward +Y: a negative rotation about +X for a +Z-facing head.
     this.euler.set(-(Number.isFinite(pitch) ? pitch : 0), Number.isFinite(yaw) ? yaw : 0, 0);
-    this.rotM.makeRotationFromEuler(this.euler).setPosition(NECK);
+    this.rotM.makeRotationFromEuler(this.euler);
+    // (The driver's head is modelled round the neck, a character's in its place over the seat.)
+    if (character) this.rotM.setPosition(this.at.copy(NECK).negate().applyMatrix4(this.rotM).add(NECK)); else this.rotM.setPosition(NECK);
     this.headM.multiplyMatrices(this.seatM, this.rotM);
-    this.head.setMatrixAt(i, this.headM);
-    this.head.setColorAt(i, this.skin.set(skinColor(playerId)));
+    s.head.setMatrixAt(i, this.headM);
+    s.head.setColorAt(i, character ? this.shirt : this.skin.set(skinColor(playerId)));
   }
 
   end(): void {
-    this.finish(this.body, this.nBody);
-    this.finish(this.head, this.nBody);
-    if (this.arms) this.finish(this.arms, this.nArms);
+    for (const s of this.all) {
+      this.finish(s.body, s.bodies);
+      this.finish(s.head, s.bodies);
+      if (s.arms) this.finish(s.arms, s.armed);
+    }
   }
 
   private finish(im: THREE.InstancedMesh, n: number): void {
@@ -171,3 +208,10 @@ export class AvatarInstances {
     }
   }
 }
+
+/** The sports cars are low, most of all in the back: whoever sits there is drawn that much smaller (front, back), or the hair would come through the roof. */
+const SIZE: Partial<Record<CarId, readonly [number, number]>> = { brz: [0.96, 0.9], porsche: [0.96, 0.86] };
+export const seatSize = (kind: CarId, seat: number): number => SIZE[kind]?.[seat > 1 ? 1 : 0] ?? 1;
+
+/** The names of the levels of each character, so that no text is made in every picture. */
+const KEYS = Object.fromEntries(LOOK_IDS.map((id) => [id, [0, 1, 2].map((l) => `${id} ${l}`)])) as unknown as Readonly<Record<LookId, readonly string[]>>;

@@ -49,7 +49,7 @@ class Player {
       host: { snapshot: this.snapshot, startRun() {}, setClockFrozen() {}, syncRunTime: (s) => { this.snapshot.runTime = s; }, setPaused() {}, restoreCar() {} },
       createConnection: (o) => createMeshConnection({ ...o, timers: w.timers, WebSocketImpl: w.socketImpl(name), createPeer: links ? w.rtc.create : null }),
     });
-    this.ctx = { solo: false, you: 0, runSeed: 0, runActive: true, ownSeats: [0], ownOccupants: [0], net: this.session, events: this.session, wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, null, out, rest, null, model), lastDrawnPose: () => false };
+    this.ctx = { solo: false, you: 0, runSeed: 0, runActive: true, ownSeats: [0], ownOccupants: [0], net: this.session, events: this.session, wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, null, out, rest, null, model), carOf: () => 'brz', lastDrawnPose: () => false };
     this.session.connect();
   }
   get conn() { return (this.session as unknown as { conn: ReturnType<typeof createMeshConnection> }).conn; }

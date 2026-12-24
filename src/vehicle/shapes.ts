@@ -1,0 +1,54 @@
+// How big each car is, measured on the models they are made from. Plain numbers: physics, network code and drawing all read them.
+// Car-local: +Z ahead, +X left, z = 0 the middle of the car; heights above the road here, but for the seats: those are given
+// from the physics body's origin (ORIGIN above the road, the same for every car, so a place on the network means the same).
+import type { V3 } from '../game/body';
+import type { CarId } from './cars';
+
+/** The physics body's origin above the road, metres (simulation.ts, BODY_ORIGIN_HEIGHT). */
+export const ORIGIN = 0.57;
+
+/** A wheel as it is drawn: radius, width, how far out its middle is, and where along the car. */
+export interface WheelShape { radius: number; width: number; x: number; z: number }
+
+export interface CarShape {
+  /** Outer size; the width is without the mirrors. */
+  length: number;
+  width: number;
+  height: number;
+  /** The box others hit: its lower and upper edge. Its length and width are those of the car. */
+  low: number;
+  high: number;
+  front: WheelShape;
+  rear: WheelShape;
+  /** Hip points: driver, front passenger, behind the driver, behind the passenger. */
+  seats: readonly V3[];
+}
+
+const seats = (x: number, y: number, z: number, backX: number, backY: number, backZ: number): readonly V3[] => [[x, y, z], [-x, y, z], [backX, backY, backZ], [-backX, backY, backZ]];
+
+export const SHAPES: Readonly<Record<CarId, CarShape>> = {
+  swift: {
+    length: 3.86, width: 1.735, height: 1.495, low: 0.42, high: 1.25,
+    front: { radius: 0.299, width: 0.19, x: 0.764, z: 1.133 }, rear: { radius: 0.299, width: 0.19, x: 0.764, z: -1.317 },
+    seats: seats(0.335, 0.02, -0.39, 0.33, 0.04, -1.08),
+  },
+  fortuner: {
+    length: 4.795, width: 1.855, height: 1.835, low: 0.46, high: 1.6,
+    front: { radius: 0.383, width: 0.266, x: 0.753, z: 1.357 }, rear: { radius: 0.383, width: 0.266, x: 0.753, z: -1.365 },
+    seats: seats(0.38, 0.3, -0.3, 0.38, 0.34, -1.15),
+  },
+  brz: {
+    length: 4.265, width: 1.775, height: 1.31, low: 0.4, high: 1.1,
+    front: { radius: 0.316, width: 0.239, x: 0.766, z: 1.275 }, rear: { radius: 0.316, width: 0.244, x: 0.772, z: -1.296 },
+    seats: seats(0.357, -0.115, -0.4, 0.32, -0.14, -1.05),
+  },
+  porsche: {
+    length: 4.62, width: 2.03, height: 1.27, low: 0.4, high: 1.1,
+    front: { radius: 0.3405, width: 0.33, x: 0.832, z: 1.301 }, rear: { radius: 0.352, width: 0.35, x: 0.829, z: -1.215 },
+    seats: seats(0.3, -0.17, -0.38, 0.3, -0.18, -1.02),
+  },
+};
+
+/** Half the length and the width of a car, as others meet it. */
+export const halfLength = (id: CarId): number => SHAPES[id].length / 2;
+export const halfWidth = (id: CarId): number => SHAPES[id].width / 2;

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { CAR_IDS, CARS } from '../../src/vehicle/cars';
+import { CAR_IDS, DRIVING, specOf } from '../../src/vehicle/cars';
 import { Drivetrain, torqueCurve } from '../../src/vehicle/drivetrain';
 
-const DT = 1 / 60, R = 0.34, E = CARS.sedan.engine;
+const DT = 1 / 60, R = 0.34, E = DRIVING.heavy.engine;
 /** Runs at a road speed that `v(t)` gives, wheels rolling along. */
 function drive(d: Drivetrain, seconds: number, throttle: number | ((t: number) => number), v: (t: number) => number, each?: (t: number) => void): void {
   for (let i = 0; i < seconds * 60; i++) {
@@ -15,7 +15,7 @@ function drive(d: Drivetrain, seconds: number, throttle: number | ((t: number) =
 describe('engine', () => {
   it('pulls hardest in the middle of its revs, for every car', () => {
     for (const id of CAR_IDS) {
-      const e = CARS[id].engine;
+      const e = specOf(id).engine;
       expect(torqueCurve(0.6 * e.redline, e)).toBeCloseTo(1, 2);
       expect(torqueCurve(e.idle, e)).toBeLessThan(0.8);
       expect(torqueCurve(e.redline, e)).toBeLessThan(0.9);
@@ -47,9 +47,7 @@ describe('automatic', () => {
     const d = new Drivetrain(E, R);
     const gears: number[] = [];
     drive(d, 40, 1, (t) => Math.min(59, 1.7 * t), () => { if (gears.at(-1) !== d.gear) gears.push(d.gear); expect(d.rpm).toBeLessThanOrEqual(E.redline * 1.03); });
-    expect(gears).toEqual([1, 2, 3, 4, 5]); // the sixth is for cruising:
-    drive(d, 6, 0.2, () => 40);
-    expect(d.gear).toBe(6);
+    expect(gears).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   it('comes down again when the car slows, and does not hunt at any steady speed or throttle', () => {

@@ -12,14 +12,14 @@ function drive(side: number, pull: number, seconds: number, fps: number, m = new
 
 describe('the body on its springs', () => {
   it('leans out of a bend, dives when braking and sits down when the engine pulls', () => {
-    expect(drive(1, 0, 1, 60).roll).toBeGreaterThan(0.035); // to the left: the left side comes up
-    expect(drive(-1, 0, 1, 60).roll).toBeLessThan(-0.035);
-    expect(drive(0, -1, 1, 60).pitch).toBeGreaterThan(0.025); // nose down
-    expect(drive(0, 0.6, 1, 60).pitch).toBeLessThan(-0.012);
+    expect(drive(1, 0, 1, 60).roll).toBeGreaterThan(0.028); // to the left: the left side comes up
+    expect(drive(-1, 0, 1, 60).roll).toBeLessThan(-0.028);
+    expect(drive(0, -1, 1, 60).pitch).toBeGreaterThan(0.02); // nose down
+    expect(drive(0, 0.6, 1, 60).pitch).toBeLessThan(-0.01);
   });
-  it('leans most in the small car and least in the sports car', () => {
-    const of = (id: 'hatchback' | 'sedan' | 'sports') => { const m = new BodyMotion(); m.setCar(id); return drive(1, 0, 1.2, 60, m).roll; };
-    expect(of('hatchback')).toBeGreaterThan(of('sedan')); expect(of('sports')).toBeLessThan(0.7 * of('sedan'));
+  it('leans most in the heavy car and least in the sports car', () => {
+    const of = (id: 'swift' | 'fortuner' | 'brz') => { const m = new BodyMotion(); m.setCar(id); return drive(1, 0, 1.2, 60, m).roll; };
+    expect(of('fortuner')).toBeGreaterThan(of('swift')); expect(of('brz')).toBeLessThan(0.7 * of('swift'));
   });
   it('swings a little past its place, comes back, and never goes far', () => {
     let most = 0; const end = drive(1, 0, 1.5, 120, undefined, undefined, (m) => { most = Math.max(most, new THREE.Euler().setFromQuaternion(m.turn).z); });

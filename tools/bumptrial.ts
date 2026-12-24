@@ -16,7 +16,8 @@ import type { CarStateRecord, RemotePose } from '../src/net/contracts';
 import { createRemoteCarTracker, decodeCarState, encodeCarState, newCarStateRecord } from '../src/net/index';
 import { CAR_STATE_BYTES, CAR_STATE_HZ, ROAD_SEED } from '../src/net/protocol';
 import { GROUP, groups, PHYSICS_DT } from '../src/physics/physics';
-import { CARS, type CarId } from '../src/vehicle/cars';
+import { type CarId, specOf } from '../src/vehicle/cars';
+import { halfLength, halfWidth } from '../src/vehicle/shapes';
 import { CrashDetector } from '../src/vehicle/crashDetector';
 import { PlayerCar } from '../src/vehicle/playerCar';
 import { Road, ROAD } from '../src/world/road';
@@ -69,7 +70,11 @@ export interface Case {
 
 const LONG = 4.4, WIDE = 1.8;
 const smooth = (u: number): number => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
-const PAIR = ['sedan', 'sports'] as const;
+/** The heavy car and a light one: what the friend's weight does is part of what is tried. (PAIR=swift,fortuner for others.) */
+const PAIR = (process.env.PAIR?.split(',') ?? ['fortuner', 'brz']) as unknown as readonly [CarId, CarId];
+
+/** Half the length and the width of the car of page `own`, and of the other one. */
+const sizes = (c: Case, own: 0 | 1): [number, number, number, number] => { const a = c.cars[own], b = c.cars[1 - own]; return [halfLength(a), halfWidth(a), halfLength(b), halfWidth(b)]; };
 
 /** B runs into A from behind. */
 function rear(dv: number, kmh: number, beside = 0, name = `rear${dv}`): Case {
@@ -132,7 +137,7 @@ function lean(kmh: number, bend: boolean): Case {
 /** B pushes gently from behind, then both brake to a stop, bumper to bumper. (The front car brakes better.) */
 function brake(kmh: number): Case {
   return {
-    name: `brake@${kmh}`, seconds: 3 + kmh / 3.6 / 11, bend: false, holdUntil: 3 + kmh / 3.6 / 11, cars: ['sports', 'sedan'],
+    name: `brake@${kmh}`, seconds: 3 + kmh / 3.6 / 11, bend: false, holdUntil: 3 + kmh / 3.6 / 11, cars: ['brz', 'fortuner'],
     start(rng) {
       const v = kmh / 3.6, side = -6.2, own = side + rng.range(-0.2, 0.2), late = rng.range(0, 0.12);
       return [
@@ -244,7 +249,7 @@ function emptyRoad(car: CarId): Simulation {
 
 /** Put the simulation's car at its start, FROM_S into the run. */
 function begin(sim: Simulation, car: CarId, state: ReturnType<typeof startState>, lateS = 0): void {
-  if (sim.snapshot.crash || sim.car.spec.id !== car) sim.restartRun(1, 0, car);
+  if (sim.snapshot.crash || sim.car.id !== car) sim.restartRun(1, 0, car);
   sim.restoreCar(state);
   sim.syncRunTime(FROM_S + lateS); // (a jump: taken at once)
 }
@@ -260,7 +265,7 @@ export class OneWorld {
   private readonly inputs = [newInput(), newInput()];
 
   constructor() {
-    this.sim = emptyRoad('sedan');
+    this.sim = emptyRoad('fortuner');
     this.other = new PlayerCar(this.sim.physics, { x: 0, y: -100, z: 0 });
   }
 
@@ -269,7 +274,7 @@ export class OneWorld {
     const steps = Math.round(c.seconds / DT), a = new Path(steps), b = new Path(steps), pose: Pose = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
     begin(sim, c.cars[0], startState(road, place, sa));
     const s = startState(road, place, sb);
-    if (other.spec.id !== c.cars[1]) other.setCar(c.cars[1]);
+    if (other.id !== c.cars[1]) other.setCar(c.cars[1]);
     other.locked = false;
     other.resetTo({ x: s.px, y: s.py, z: s.pz - sim.physics.originZ }, { x: s.qx, y: s.qy, z: s.qz, w: s.qw });
     other.body.setLinvel({ x: s.vx, y: s.vy, z: s.vz }, true);
@@ -389,7 +394,7 @@ class Page {
 
   /** `quick`: a brake pedal that is pressed or let go is told at once, not with the next state (up to 50 ms later). */
   constructor(readonly slot: 0 | 1, tuning: BumpTuning, private readonly quick: boolean) {
-    this.sim = emptyRoad('sedan');
+    this.sim = emptyRoad('fortuner');
     this.sim.setBumps(true, tuning);
     this.bumps = this.sim.bumps!;
     this.friend = this.bumps.friends[1 - slot];
@@ -542,7 +547,7 @@ const size = (v: readonly [number, number]): number => Math.hypot(v[0], v[1]);
 export function judge(c: Case, seed: number, truth: Truth, pages: readonly [PageResult, PageResult]): Judged {
   const hold = c.holdUntil > 0, end = pages[0].own.n - 1, until = hold ? Math.min(end, Math.round(c.holdUntil / DT)) : end;
   const truths = [truth.a, truth.b], off: [number, number] = [0, 0], more: [number, number] = [0, 0], was: [number, number] = [0, 0];
-  const m = c.cars.map((id) => CARS[id].mass), sum = [0, 0];
+  const m = c.cars.map((id) => specOf(id).mass), sum = [0, 0];
   let deepMs = 0, deepest = 0, apart = 0, apartMost = 0, jump = 0, knocks = 0, slip = 0, flung = false, turn = 0;
   const strong = [false, false], far = [false, false];
   for (const i of [0, 1]) {
@@ -591,7 +596,7 @@ export function judge(c: Case, seed: number, truth: Truth, pages: readonly [Page
     for (let k = 1; k <= end; k++) {
       const s = me.seen;
       if (Number.isNaN(s.at(k - 1, X))) continue;
-      const gap = carGap(s.at(k, X) - own.at(k, X), s.at(k, Z) - own.at(k, Z), own.at(k, FX), own.at(k, FZ), s.at(k, FX), s.at(k, FZ));
+      const gap = carGap(s.at(k, X) - own.at(k, X), s.at(k, Z) - own.at(k, Z), own.at(k, FX), own.at(k, FZ), s.at(k, FX), s.at(k, FZ), ...sizes(c, i as 0 | 1));
       deepest = Math.max(deepest, -gap);
       if (-gap > MARKS.deep) deepHere += STEP_MS;
       const away = Math.hypot(s.at(k, X) - other.own.at(k, X), s.at(k, Z) - other.own.at(k, Z));
@@ -738,7 +743,7 @@ function trace(c: Case, link: LinkSpec, r: Judged, truth: Truth, pages: readonly
     };
     const room = (i: 0 | 1): string => {
       const s = pages[i].seen, o = pages[i].own;
-      return carGap(s.at(k, X) - o.at(k, X), s.at(k, Z) - o.at(k, Z), o.at(k, FX), o.at(k, FZ), s.at(k, FX), s.at(k, FZ)).toFixed(2);
+      return carGap(s.at(k, X) - o.at(k, X), s.at(k, Z) - o.at(k, Z), o.at(k, FX), o.at(k, FZ), s.at(k, FX), s.at(k, FZ), ...sizes(c, i)).toFixed(2);
     };
     out.push(`${lines[k] ?? k} | ${part(0)} | ${part(1)} | ${away(0)} ${away(1)} | ${room(0)} ${room(1)}`);
   }
@@ -751,9 +756,9 @@ function trace(c: Case, link: LinkSpec, r: Judged, truth: Truth, pages: readonly
 export function stepTimes(log: (line: string) => void): void {
   const rows = [['friends', 'mean ms', 'p50', 'p95']], road = new Road(ROAD_SEED), place = findPlace(road, 700, false), v = 100 / 3.6;
   for (const n of [-1, 0, 1, 7]) {
-    const sim = emptyRoad('sedan'), input = newInput(), own: Start = { along: 0, side: -6.2, speed: v, drift: 0, line: () => -6.2, want: () => v };
+    const sim = emptyRoad('fortuner'), input = newInput(), own: Start = { along: 0, side: -6.2, speed: v, drift: 0, line: () => -6.2, want: () => v };
     if (n >= 0) sim.setBumps(true);
-    begin(sim, 'sedan', startState(road, place, own));
+    begin(sim, 'fortuner', startState(road, place, own));
     const rec = newCarStateRecord(), times: number[] = [];
     for (let i = 1; i <= n; i++) {
       const f = sim.bumps!.friends[i].friend;

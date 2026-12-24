@@ -31,22 +31,22 @@ describe('SoundSystem', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
   const start = (): SoundSystem => { const s = new SoundSystem(() => worker as unknown as Worker); listeners.get('keydown')!(); for (const name of SOUNDS) worker.onmessage!({ data: { sound: short, name } }); return s; };
-  const loop = (s: number, gas: boolean): void => worker.onmessage!({ data: { sound: { ...short, rpm: bandRpm('sedan', s) }, engine: 'sedan', band: s, gas } });
-  const drive = (s: SoundSystem): void => { s.frame.begin(); Object.assign(s.frame, { quiet: false, engine: true, car: 'sedan', rpm: 3000, gas: 0.7, speed: 20 }); };
+  const loop = (s: number, gas: boolean): void => worker.onmessage!({ data: { sound: { ...short, rpm: bandRpm('fortuner', s) }, engine: 'fortuner', band: s, gas } });
+  const drive = (s: SoundSystem): void => { s.frame.begin(); Object.assign(s.frame, { quiet: false, engine: true, car: 'fortuner', rpm: 3000, gas: 0.7, speed: 20 }); };
 
   it('makes nothing before a key or a click, then asks for the clicks, the engine and the rest', () => {
     const s = new SoundSystem(() => worker as unknown as Worker);
     s.play('click', 'ui'); drive(s); s.update(1 / 60);
     expect(jobs).toEqual([]);
     listeners.get('keydown')!();
-    expect(jobs.map((j) => ('engine' in j ? j.engine : 'sounds' in j ? j.sounds[0] : 'sirens'))).toEqual(['click', 'sedan', SOUNDS[8]]);
+    expect(jobs.map((j) => ('engine' in j ? j.engine : 'sounds' in j ? j.sounds[0] : 'sirens'))).toEqual(['click', 'fortuner', SOUNDS[8]]);
   });
 
   it('starts an engine only when every one of its loops is there', () => {
     const s = start(); drive(s); s.update(1 / 60);
-    for (let b = 0; b < BANDS; b++) { loop(b, true); expect(() => s.update(1 / 60)).not.toThrow(); expect(s.engineReady('sedan')).toBe(false); loop(b, false); }
+    for (let b = 0; b < BANDS; b++) { loop(b, true); expect(() => s.update(1 / 60)).not.toThrow(); expect(s.engineReady('fortuner')).toBe(false); loop(b, false); }
     const before = ctx.sources.length; s.update(1 / 60);
-    expect(s.engineReady('sedan')).toBe(true); expect(ctx.sources.length - before).toBe(BANDS * 2);
+    expect(s.engineReady('fortuner')).toBe(true); expect(ctx.sources.length - before).toBe(BANDS * 2);
   });
 
   it('a tunnel throws the sound back, the open road does not; a browser that cannot delay sound plays without', () => {
@@ -98,7 +98,7 @@ describe('SoundSystem', () => {
   });
 
   it('crackles when the gas is let go at high revs: most in the sports car, none at low revs, over when the gas is back', () => {
-    const burst = (car: 'sports' | 'hatchback' | 'sedan', rpm: number, back = false): FakeSource[] => {
+    const burst = (car: 'brz' | 'swift' | 'fortuner', rpm: number, back = false): FakeSource[] => {
       const s = start(); s.wantEngine(car); // (its loops need not be there for the cracks)
       const step = (gas: number) => { drive(s); Object.assign(s.frame, { car, gas, rpm, gear: 3 }); s.update(1 / 60); };
       for (let i = 0; i < 30; i++) step(1);
@@ -106,11 +106,11 @@ describe('SoundSystem', () => {
       if (back) { ctx.currentTime += 0.2; step(1); }
       return cracks;
     };
-    const most = [0, 1, 2, 3, 4].map(() => burst('sports', 7000).length), some = [0, 1, 2, 3, 4].map(() => burst('hatchback', 6000).length), few = [0, 1, 2, 3, 4].map(() => burst('sedan', 5500).length);
+    const most = [0, 1, 2, 3, 4].map(() => burst('brz', 7000).length), some = [0, 1, 2, 3, 4].map(() => burst('swift', 6000).length), few = [0, 1, 2, 3, 4].map(() => burst('fortuner', 5500).length);
     const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
     expect(Math.min(...most)).toBeGreaterThanOrEqual(8); expect(sum(most)).toBeGreaterThan(sum(some)); expect(sum(some)).toBeGreaterThan(sum(few)); expect(sum(few)).toBeGreaterThan(0);
-    expect(burst('sports', 2000)).toHaveLength(0);
-    const cut = burst('sports', 7000, true), stopped = cut.filter((q) => q.stopped !== undefined);
+    expect(burst('brz', 2000)).toHaveLength(0);
+    const cut = burst('brz', 7000, true), stopped = cut.filter((q) => q.stopped !== undefined);
     expect(stopped.length).toBeGreaterThan(0); expect(stopped.length).toBeLessThan(cut.length);
   });
 
@@ -166,5 +166,5 @@ describe('SoundSystem', () => {
     const before = ctx.sources.length; s.horn(0); expect(ctx.sources.length).toBe(before);
   });
 
-  it('gets engines that are the length and revs they say', () => { const l = engineLoop('sedan', 3000, true); expect(l.rpm).toBeGreaterThan(2950); expect(l.rpm).toBeLessThan(3050); expect(l.channels[0].length).toBeGreaterThan(30000); });
+  it('gets engines that are the length and revs they say', () => { const l = engineLoop('fortuner', 3000, true); expect(l.rpm).toBeGreaterThan(2950); expect(l.rpm).toBeLessThan(3050); expect(l.channels[0].length).toBeGreaterThan(30000); });
 });

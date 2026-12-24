@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { newPose, type Pose } from '../../src/game/snapshot';
-import { AVATAR_PARTS, SEAT_HIPS, skinColor } from '../../src/render/avatar';
+import { AVATAR_PARTS, seatHip, skinColor } from '../../src/render/avatar';
 import { personMesh, SHADE } from '../../src/render/person';
 import { partRestPose, RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView, seatedPartPoses, type RagdollPoses } from '../../src/render/ragdollView';
 
@@ -59,13 +59,13 @@ describe('ragdoll part frames', () => {
       view.add(ragdoll(1, seat, car), 1);
       view.end();
       // The avatar: the seated body placed by car x T(hip) (AvatarInstances.add, head straight ahead).
-      const seatM = new THREE.Matrix4().makeTranslation(SEAT_HIPS[seat].x, SEAT_HIPS[seat].y, SEAT_HIPS[seat].z).premultiply(carM), p = personMesh().position;
+      const seatM = new THREE.Matrix4().makeTranslation(...seatHip('brz', seat)).premultiply(carM), p = personMesh().position;
       for (let i = 0; i < p.length / 3; i += 13) expect(placed(view.meshes[0], i).distanceTo(new THREE.Vector3(p[i * 3], p[i * 3 + 1], p[i * 3 + 2]).applyMatrix4(seatM))).toBeLessThan(1e-4);
     }
   });
 
   it('bends like skin: an elbow bent by a right angle opens nowhere and keeps its thickness', () => {
-    const view = new RagdollView(new THREE.Group()), r = ragdoll(1, 0, { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 }), k = AVATAR_PARTS.findIndex((p) => p.name === 'forearmL'), f = r.parts[k], elbow = new THREE.Vector3(...AVATAR_PARTS[k].a).add(SEAT_HIPS[0]);
+    const view = new RagdollView(new THREE.Group()), r = ragdoll(1, 0, { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 }), k = AVATAR_PARTS.findIndex((p) => p.name === 'forearmL'), f = r.parts[k], elbow = new THREE.Vector3(...AVATAR_PARTS[k].a).add(new THREE.Vector3(...seatHip('brz', 0)));
     const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -1.4), at = new THREE.Vector3(f.x, f.y, f.z).sub(elbow).applyQuaternion(turn).add(elbow), q = turn.multiply(new THREE.Quaternion(f.qx, f.qy, f.qz, f.qw));
     Object.assign(f, { x: at.x, y: at.y, z: at.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w });
     view.draw([r], 1, 1);

@@ -7,7 +7,8 @@ import type { CarStateRecord } from '../../src/net/contracts';
 import { createRemoteCarTracker, decodeCarState, encodeCarState, newCarStateRecord } from '../../src/net/index';
 import { CAR_STATE_BYTES } from '../../src/net/protocol';
 import { GROUP, groups, initPhysics, PHYSICS_DT, PhysicsWorld, RAPIER } from '../../src/physics/physics';
-import { CARS } from '../../src/vehicle/cars';
+import { halfLength, halfWidth } from '../../src/vehicle/shapes';
+import { DRIVING } from '../../src/vehicle/cars';
 import { PlayerCar, type DriveControls } from '../../src/vehicle/playerCar';
 
 beforeAll(async () => {
@@ -15,7 +16,9 @@ beforeAll(async () => {
 });
 
 const DT = PHYSICS_DT;
-const MASS = CARS.sedan.mass;
+const MASS = DRIVING.heavy.mass;
+/** Half the length and the width of our car and of the other one. */
+const SIZE = [2.2, 0.9, 2.2, 0.9] as const, HALF = [halfLength('fortuner'), halfWidth('fortuner')] as const, OURS = [...HALF, ...HALF] as const, LONG = 2 * HALF[0];
 
 function flatWorld(): PhysicsWorld {
   const physics = new PhysicsWorld();
@@ -44,10 +47,11 @@ class Flat {
 
   constructor(readonly speed: number, tuning: BumpTuning = BUMP) {
     this.car = new PlayerCar(this.physics, { x: 0, y: 0.6, z: -900 });
+    this.car.setCar('fortuner'); // (both weigh the same)
     this.car.setBumps(true);
     this.bumps = new BumpCars(this.physics, tuning);
     this.friend = this.bumps.friends[1];
-    Object.assign(this.friend.friend, { inRun: true, direct: true, car: 'sedan', tracker: this.tracker });
+    Object.assign(this.friend.friend, { inRun: true, direct: true, car: 'fortuner', tracker: this.tracker });
     for (let i = 0; i < 60; i++) {
       this.car.prePhysics({ throttle: 0, brake: 0, steer: 0, handbrake: true }, DT);
       this.physics.step();
@@ -83,13 +87,13 @@ class Flat {
   /** Room between our car and the stand-in, m. */
   get room(): number {
     const a = this.car.currPos, b = this.friend.curr;
-    return carGap(b.x - a.x, b.z - a.z, 0, 1, 0, 1);
+    return carGap(b.x - a.x, b.z - a.z, 0, 1, 0, 1, ...OURS);
   }
 }
 
 /** The friend comes from behind, `faster` than us, until our page feels it. Its page goes on as told by `after`. */
 function hitFromBehind(speed: number, faster: number, tuning: BumpTuning = BUMP): { w: Flat; startZ: number; startMs: number } {
-  const w = new Flat(speed, tuning), startMs = w.ms, startZ = w.car.currPos.z - 4.4 - 0.4 * faster;
+  const w = new Flat(speed, tuning), startMs = w.ms, startZ = w.car.currPos.z - LONG - 0.4 * faster;
   for (let k = 0; k < 60 && w.friend.touches === 0; k++) {
     if (k % 3 === 0) w.hear(Math.round(w.ms), { pz: startZ + (speed + faster) * (Math.round(w.ms) - startMs) / 1000, vz: speed + faster, throttle: 0.3 });
     w.step();
@@ -128,7 +132,7 @@ describe('a stand-in nobody touches', () => {
     let least = Infinity;
     for (let k = 0; k < 300; k++) {
       const ms = Math.round(w.ms) - 50;
-      if (k % 3 === 0) w.hear(ms, { px: 1.9, pz: z0 + 36 * (ms - from) / 1000, vz: 36, throttle: 0.3 });
+      if (k % 3 === 0) w.hear(ms, { px: 2 * HALF[1] + 0.1, pz: z0 + 36 * (ms - from) / 1000, vz: 36, throttle: 0.3 });
       w.step();
       if (w.friend.solid) least = Math.min(least, w.room);
     }
@@ -208,7 +212,7 @@ describe('a stand-in that hits our car', () => {
       w.step();
       expect(w.friend.mode).toBe('free');
     }
-    for (let k = 0; k < 4; k++) w.step();
+    for (let k = 0; k < 4 && w.friend.mode === 'free'; k++) w.step(); // (coming back, the cars may touch again)
     expect(w.friend.mode).not.toBe('free');
     w.physics.dispose();
   });
@@ -239,7 +243,7 @@ describe('bumper to bumper on the brakes', () => {
   /** Two real cars on one road, the friend's `ahead` of ours: what a stand-in has to come up to. From step 12 on they press these pedals. */
   function real(speed: number, ahead: number, ours: Pedals, friend: Pedals, steps: number): Moment[] {
     const physics = flatWorld(), a = new PlayerCar(physics, { x: 0, y: 0.6, z: -900 }), b = new PlayerCar(physics, { x: 0, y: 0.6, z: -900 + ahead });
-    for (const car of [a, b]) car.chassis.setCollisionGroups(groups(GROUP.CAR, GROUP.WORLD | GROUP.CAR));
+    for (const car of [a, b]) { car.setCar('fortuner'); car.chassis.setCollisionGroups(groups(GROUP.CAR, GROUP.WORLD | GROUP.CAR)); }
     const step = (pa: Partial<DriveControls>, pb: Partial<DriveControls>) => {
       a.prePhysics({ throttle: 0, brake: 0, steer: 0, handbrake: false, ...pa }, DT);
       b.prePhysics({ throttle: 0, brake: 0, steer: 0, handbrake: false, ...pb }, DT);
@@ -263,9 +267,9 @@ describe('bumper to bumper on the brakes', () => {
 
   const roll: Pedals = { throttle: 0, brake: 0 }, stop: Pedals = { throttle: 0, brake: 1 };
   it.each([
-    ['the friend brakes in front of us', 28, 4.45, roll, stop], ['the friend brakes in front of us', 50, 4.45, roll, stop],
-    ['we brake, and the friend rolls into us', 28, -4.45, stop, roll], ['we brake, and the friend rolls into us', 50, -4.45, stop, roll],
-    ['both brake', 28, -4.45, stop, stop], ['both brake', 50, -4.45, stop, stop],
+    ['the friend brakes in front of us', 28, LONG + 0.05, roll, stop], ['the friend brakes in front of us', 50, LONG + 0.05, roll, stop],
+    ['we brake, and the friend rolls into us', 28, -LONG - 0.05, stop, roll], ['we brake, and the friend rolls into us', 50, -LONG - 0.05, stop, roll],
+    ['both brake', 28, -LONG - 0.05, stop, stop], ['both brake', 50, -LONG - 0.05, stop, stop],
   ] as const)('%s, from %i m/s: our car is slowed as by a real one', (_what, speed, ahead, ours, friend) => {
     const steps = 84, truth = real(speed, ahead, ours, friend, steps), w = new Flat(speed, { ...BUMP, room: 0 }), z0 = w.car.currPos.z, start = w.ms; // (they start 5 cm apart)
     let off = 0, away = 0;
@@ -373,12 +377,12 @@ describe('a page that makes up touches', () => {
 
 describe('room between two cars', () => {
   it('is what one would measure', () => {
-    expect(carGap(0, 10, 0, 1, 0, 1)).toBeCloseTo(10 - 4.4, 9); // bumper to bumper
-    expect(carGap(1.9, 0, 0, 1, 0, 1)).toBeCloseTo(0.1, 9); // side to side
-    expect(carGap(1.5, 1, 0, 1, 0, 1)).toBeCloseTo(-0.3, 9); // 0.3 m inside
-    expect(carGap(0, 5, 0, 1, 1, 0)).toBeCloseTo(5 - 2.2 - 0.9, 9); // one stands across
+    expect(carGap(0, 10, 0, 1, 0, 1, ...SIZE)).toBeCloseTo(10 - 4.4, 9); // bumper to bumper
+    expect(carGap(1.9, 0, 0, 1, 0, 1, ...SIZE)).toBeCloseTo(0.1, 9); // side to side
+    expect(carGap(1.5, 1, 0, 1, 0, 1, ...SIZE)).toBeCloseTo(-0.3, 9); // 0.3 m inside
+    expect(carGap(0, 5, 0, 1, 1, 0, ...SIZE)).toBeCloseTo(5 - 2.2 - 0.9, 9); // one stands across
     const s = Math.SQRT1_2;
-    expect(carGap(4, 0, 0, 1, s, s)).toBeCloseTo(4 - 0.9 - (2.2 + 0.9) * s, 9);
-    expect(carGap(-3, 2, s, s, 0, 1)).toBeCloseTo(carGap(3, -2, 0, 1, s, s), 9); // whoever asks
+    expect(carGap(4, 0, 0, 1, s, s, ...SIZE)).toBeCloseTo(4 - 0.9 - (2.2 + 0.9) * s, 9);
+    expect(carGap(-3, 2, s, s, 0, 1, ...SIZE)).toBeCloseTo(carGap(3, -2, 0, 1, s, s, ...SIZE), 9); // whoever asks
   });
 });

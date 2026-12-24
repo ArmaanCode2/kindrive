@@ -58,3 +58,34 @@ Each car helper works in a copy of the project (a git worktree) on a branch `car
 3. Police versions, dents, glass, sounds, credits, traffic.
 4. Characters: base and Jett (me), then four helpers, three at most at once.
 5. Cloud checks, review, pictures, frame rate on the PC.
+
+## 6. The characters
+
+- Who there is: `src/game/characters.ts` (`LOOK_IDS`: the driver of before, Jett, Neon, Iso, Sage, Gekko). `CHARACTERS_ON = false`
+  brings today's drivers back everywhere. The look travels like the car: `look` in the player list and a message `look`; protocol 14
+  for both. An unknown name is the driver.
+- Made from nothing, from pictures only: `tools/models/people/<id>.mjs` describes a character as layers, each a distance field
+  (`sculpt.mjs`: balls, rods, boxes melted together, cut, wrinkled) or a band laid on one; `human.mjs` has head, body, hands and shoes,
+  `node tools/models/bakePerson.mjs <id>` turns them into triangles and writes `src/render/people/<id>.ts`. Nothing is
+  taken out of the game they come from, and none of its marks are on them.
+- Three levels (High about 30,000 triangles, Medium 13,500, Low 5,000), one file each of about 300 kB on the way, loaded only when somebody
+  in the room is that character. A character uses the eleven joints of `src/game/body.ts`: in a seat drawn as an instance, thrown out as
+  a skinned mesh whose points follow at most two neighbouring parts.
+- Which level: `personLevel(finest, distance)` in `src/render/avatar.ts`, one step simpler from 11 m, two from 28 m.
+- The back seats of the BRZ and the Porsche are low (`seatSize`): people there are drawn 10 to 14 % smaller.
+- First person: sleeves and gloves of the character (`sleeve`, `hand` in its file; `hand.mjs` for the grip on the wheel).
+
+Learned while making them:
+- What comes out of a field is one closed surface. Turning single triangles that seem to face the wrong way tears holes in it, and
+  thinning it out makes them large (bald heads on Medium and Low). It turns as a whole.
+- Hair is a thin cover over the head: with few triangles it has to grow 1 to 2.5 mm (`cover`), lips too (`swell`).
+
+## 7. What the four cars taught
+
+- `steering.tilt` is more than 0 (the top of the rim is further from the driver); `temp/tools/cars/rim.mjs` measures it. With the wrong sign all looks
+  right until one steers.
+- A finer car is drawn only when all its meshes are made (`readyLevel`), or the picture stands still while they are.
+- On High friends are drawn with the finest model up to 16 m, with the one of Medium up to 45 m, then as on Low.
+- Police paint: "inside of the door" (dark) is only asked for near the doors. At a bumper's edge the triangle ran through the whole picture.
+- Third brake lights: `THIRD` in `playerModels.ts`. Wipers further down the glass: `wipers` in `src/render/cars/<id>.ts`.
+- Pictures of a car: `studio.mjs` (beside its model), `seat.mjs` (from the seat), `p7car.mjs` (in the game; POLICE=1, BRAKE=1).

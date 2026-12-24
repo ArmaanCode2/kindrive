@@ -637,6 +637,7 @@ export async function runScenario(env: ScenarioEnv, cfg: ScenarioConfig): Promis
       code,
       url: env.wsUrl(code),
       driveSeed: hashInts(0x6b64, i),
+      car: i % 2 ? 'swift' : undefined, // (two sizes in one room)
       cruise: MAX_CRUISE - (i % 4) * 6,
       fps: fpsOf(i),
       build: cfg.build,

@@ -1,7 +1,7 @@
 // Every sound of the game (P8), worked out in code: nothing to download, no licence. Pure numbers in, samples out, so that it
 // runs in a worker (worker.ts) and the tests can measure it. A loop is made in a circle: what rings on past its end goes on
 // at its start, so it has no seam.
-import { CARS, type CarId } from '../vehicle/cars';
+import { specOf, type CarId } from '../vehicle/cars';
 
 /** Samples per second of everything here: enough for the hiss of rain and the ring of glass. */
 export const RATE = 32000;
@@ -113,18 +113,20 @@ interface Voice {
   bright: number; dark: number;
 }
 const VOICES: Readonly<Record<CarId, Voice>> = {
-  // Four cylinders in a row: a buzz with a raspy edge.
-  hatchback: { fire: [0, 0.25, 0.5, 0.75], even: 0.8, pipes: [2.3, 0.62], body: [[118, 1.6, 7], [310, 1.8, 5], [840, 1.4, 5]], push: 0.0006, rough: 0.34, inlet: 0.42, bright: 5200, dark: 1700 },
-  // Six in a V: smooth and round.
-  sedan: { fire: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6], even: 0.9, pipes: [3.1, 0.85], body: [[120, 1.2, 3], [345, 1.2, 7], [790, 1.1, 6]], push: 0.00085, rough: 0.2, inlet: 0.26, bright: 4200, dark: 1300 },
-  // Eight with a flat crank, short open pipes: a hard howl that climbs.
-  sports: { fire: [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875], even: 0.72, pipes: [1.7, 0.48], body: [[165, 1.5, 6], [430, 1.6, 6], [1250, 1.3, 6], [2600, 1.6, 4]], push: 0.00042, rough: 0.36, inlet: 0.45, bright: 7800, dark: 2300 },
+  // Four small cylinders in a row: a buzz with a raspy edge.
+  swift: { fire: [0, 0.25, 0.5, 0.75], even: 0.8, pipes: [2.3, 0.62], body: [[118, 1.6, 7], [310, 1.8, 5], [840, 1.4, 5]], push: 0.0006, rough: 0.34, inlet: 0.42, bright: 5200, dark: 1700 },
+  // Four big slow ones that burn diesel: a low, hard clatter through a long pipe.
+  fortuner: { fire: [0, 0.25, 0.5, 0.75], even: 0.62, pipes: [3.5, 0.95], body: [[86, 1.3, 7], [235, 1.4, 6], [640, 1.1, 5]], push: 0.0007, rough: 0.44, inlet: 0.34, bright: 3400, dark: 1150 },
+  // Four lying flat, their pipes of unequal length: an uneven, throaty burble.
+  brz: { fire: [0, 0.25, 0.5, 0.75], even: 0.42, pipes: [2.5, 0.7], body: [[128, 1.5, 7], [365, 1.6, 6], [980, 1.3, 5]], push: 0.00052, rough: 0.3, inlet: 0.44, bright: 6400, dark: 1900 },
+  // Six lying flat with short open pipes: high and rough, a racing car.
+  porsche: { fire: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6], even: 0.7, pipes: [1.35, 0.4], body: [[190, 1.5, 5], [520, 1.6, 7], [1480, 1.3, 7], [3100, 1.6, 5]], push: 0.00036, rough: 0.5, inlet: 0.55, bright: 9200, dark: 2800 },
 };
 /** Loops for each engine, from idle to a little over the redline, each this many times the revs of the one below. */
 export const BANDS = 6;
 const LOOP_SECONDS = 1.1;
 export function bandRpm(id: CarId, band: number): number {
-  const { idle, redline } = CARS[id].engine;
+  const { idle, redline } = specOf(id).engine;
   return idle * ((redline * 1.02) / idle) ** (band / (BANDS - 1));
 }
 

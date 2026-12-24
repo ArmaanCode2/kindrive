@@ -23,7 +23,7 @@ Contract (committed in 1703678; read it first, do not edit; report problems inst
   Keep `npm run typecheck` and `npx vitest run` green. Commit small slices on your branch, each message ending
   with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Never push, deploy, log in, or install anything without listing it (dev-only tools are allowed after a
-  licence check: say which). If `node_modules` is missing: `cmd /c mklink /J node_modules E:\antigravity\kindrive\node_modules`
+  licence check: say which). If `node_modules` is missing: `cmd /c mklink /J node_modules <repo>\node_modules`
   and never delete that junction's contents. Never touch ports 8787 or 5173; use your own port. Browser checks
   use Brave through `temp/tools/browse.mjs` or a Playwright script like `temp/tools/p3check.mjs`; never
   download a browser. CC0 assets only, if any (check the licence file).

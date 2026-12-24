@@ -17,7 +17,7 @@ export interface BodyMap {
 
 /** `glass` is drawn on top of `body`; paint is what takes the car's own colour. */
 export function bodyMap(body: THREE.BufferGeometry, glass: THREE.BufferGeometry, side: Side, step = 0.02): BodyMap {
-  const [au, av, ao, dir] = AXES[side], u0 = side === 'left' ? -2.4 : -1.3, nu = Math.round((-2 * u0) / step) + 1, v0 = side === 'top' ? -2.4 : 0, nv = Math.round((side === 'top' ? 4.8 : 1.6) / step) + 1;
+  const [au, av, ao, dir] = AXES[side], u0 = side === 'left' ? -2.5 : -1.3, nu = Math.round((-2 * u0) / step) + 1, v0 = side === 'top' ? -2.5 : 0, nv = Math.round((side === 'top' ? 5 : 1.96) / step) + 1;
   const out = new Float32Array(nu * nv).fill(Number.NaN), what = new Uint8Array(nu * nv);
   for (const g of [body, glass]) {
     const p = g.getAttribute('position').array, own = g.getAttribute('surface'), t = g.index!.array;

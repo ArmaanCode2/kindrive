@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { behind, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../../src/game/chase';
 import { choiceOf, compareResults, winnersOf } from '../../src/game/race';
-import { CARS, specOf } from '../../src/vehicle/cars';
+import { specOf, DRIVING } from '../../src/vehicle/cars';
 
 const chase = (first: number, ...joined: ChaseState['joined']): ChaseState => ({ first, joined });
 
@@ -118,12 +118,12 @@ describe('the room', () => {
 
 describe('cars and results', () => {
   it('all cars are the same underneath, the police a little faster', () => {
-    const a = specOf('hatchback', 'runner'), b = specOf('sports', 'runner'), c = specOf('hatchback', 'police');
+    const a = specOf('swift', 'runner'), b = specOf('brz', 'runner'), c = specOf('swift', 'police');
     expect([a.topSpeed, a.mass, a.engine.torque]).toEqual([b.topSpeed, b.mass, b.engine.torque]);
     expect(c.topSpeed / a.topSpeed).toBeCloseTo(1.05, 6);
-    expect(a.id).toBe('hatchback'); // (it still looks like one)
-    expect(specOf('sports')).toBe(CARS.sports);
-    expect(specOf('sports', 'runner')).toBe(b);
+    expect(a).toBe(b);
+    expect(specOf('brz')).toBe(DRIVING.sports);
+    expect(specOf('brz', 'runner')).toBe(b);
   });
 
   it('whoever got away first, then how long the others lasted, then the police by their catches', () => {

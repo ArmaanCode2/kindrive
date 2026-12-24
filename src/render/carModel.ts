@@ -2,9 +2,9 @@
 // built on first use and shared by everyone who draws that car (traffic, wrecks, players).
 import * as THREE from 'three';
 import { hashInts } from '../core/prng';
-import type { CarId } from '../vehicle/cars';
 import type { Stand } from './groundShadows';
-import { HERO_WHEEL, heroBody, heroLamps, heroWheel, heroWhole, heroWreck, type HeroBody, type HeroId, type HeroLamps, heroFineReady } from './heroCars';
+import { HERO_WHEEL, heroLamps, heroWhole, type HeroId, type HeroLamps } from './heroCars';
+import { playerCar, playerWheel, type PlayerModel } from './playerModels';
 import { asTaxi, vehicle, type VehicleName } from './vehicles';
 
 /** Traffic as drawn. The first six sit in the order of MODELS (traffic/conveyor.ts); the others are varieties of them. */
@@ -72,28 +72,8 @@ export function trafficCar(look: Look): TrafficCarMesh {
   return c;
 }
 
-/** Physics decides the size and the axles of player cars (vehicle/playerCar.ts). */
-export const PLAYER_SIZE = { length: 4.4, width: 1.8, wheelRadius: 0.34, axle: 1.36, track: 0.78 };
-
-export interface PlayerCarMesh extends HeroBody, DrawnCar { /** Solid, with wheels, for faded wrecks. */ whole: THREE.BufferGeometry }
-const players: Partial<Record<CarId, PlayerCarMesh[]>> = {};
-/** A player's car. `level`: 0 in full, 1 for Mid and Low, 2 for far away. Lights and glass are the same at every level. */
-export function playerCar(id: CarId, wanted = 1): PlayerCarMesh {
-  const level = wanted === 0 && !heroFineReady() ? 1 : wanted;
-  const levels = players[id] ?? (players[id] = []);
-  let c = levels[level];
-  if (!c) {
-    const lamps = heroLamps(id);
-    const hero = heroBody(id, level);
-    c = { ...hero, lamps, stand: heroStand(id, hero.body, PLAYER_SIZE.length, PLAYER_SIZE.width), length: PLAYER_SIZE.length, width: PLAYER_SIZE.width, thirdLight: { y: lamps.tailY, z: lamps.thirdZ ?? lamps.tailZ }, whole: heroWreck(id) };
-    levels[level] = c;
-  }
-  return c;
-}
-
-/** The wheel of a player's car, its outside toward +X (`fast`: as seen at speed), and how it stands: its middle this much higher and further out than physics has it. */
-export const playerWheel = (id: CarId, level = 1, fast = false): THREE.BufferGeometry => heroWheel(id, level, fast);
-export const wheelPlace = (id: CarId): { up: number; out: number } => ({ up: HERO_WHEEL[id].radius - PLAYER_SIZE.wheelRadius, out: HERO_WHEEL[id].x - PLAYER_SIZE.track });
+/** A player's car and its wheel: playerModels.ts. */
+export { playerCar, playerWheel, type PlayerModel };
 
 /** Concatenate non-indexed geometries that all have position, normal and color. */
 export function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {

@@ -103,7 +103,7 @@ import { ROAD } from '../src/world/road';
 import {
   CRASH_DV, CrashDetector, clampBodyState, launchesFor, newCrashReport, occupantsOf, ownLaunches, type StepState,
 } from './crash';
-import { BotDriver, steerToward, type CrashKind } from './driver';
+import { BOT_CAR, BotDriver, steerToward, type CrashKind } from './driver';
 import { HeadMotion } from './head';
 import {
   BotMetrics, PoseHistory, type ClaimEventRecord, type CrashEventRecord, type Doer, type OwnCrash, type ResumeStats,
@@ -192,6 +192,8 @@ export interface BotOptions {
   jumpLimit?: number;
   /** The recorded own pose of the driver in a slot (another bot), for the riders' near-miss metric. */
   truth?: (slot: number) => PoseHistory | null;
+  /** Its car (default BOT_CAR). */
+  car?: CarId;
   /** 'look' (default): glances and drift, as a player in the cockpit; 'still': straight ahead all the time. */
   head?: 'look' | 'still';
   /** Phase 4: called in the frame this bot's own crash is detected (before anyone else can see the impact). */
@@ -368,7 +370,7 @@ export class Bot {
     });
     this.dctx = {
       solo: false, you: 0, runSeed: 0, runActive: false, ownSeats: this.ownSeats, ownOccupants: this.ownOccupants,
-      net: null, events: null, lastDrawnPose: () => false,
+      net: null, events: null, carOf: () => 'brz', lastDrawnPose: () => false,
       wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, (z) => this.sim.road.elevation(z), out, rest, (z) => this.sim.road.lateral(z), model),
     };
     const sim = this.sim;
@@ -484,6 +486,7 @@ export class Bot {
   }
 
   setReady(ready: boolean): void {
+    this.conn?.sendControl({ t: 'car', car: this.opts.car ?? BOT_CAR }); // (in time for the run that starts when all are ready)
     this.conn?.sendControl({ t: 'ready', ready });
   }
 

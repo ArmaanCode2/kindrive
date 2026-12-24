@@ -1,8 +1,10 @@
 // A player's car as it is drawn: two meshes, the wheels where the physics has them, and out of the picture not at all.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { playerWheel, wheelPlace } from '../../src/render/carModel';
+import { playerWheel } from '../../src/render/carModel';
+import { SHAPES } from '../../src/vehicle/shapes';
 import { fillRemoteWheels, PlayerCarView } from '../../src/render/playerCarView';
+import { loadCar, playerCar, steps } from '../../src/render/playerModels';
 import { applyLight, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { newConditions } from '../../src/world/conditions';
@@ -19,14 +21,14 @@ describe('PlayerCarView', () => {
     expect(meshes).toHaveLength(2);
     expect(meshes.every((m) => m.isInstancedMesh && m.castShadow)).toBe(true);
     v.root.updateMatrixWorld(true);
-    const drawn = meshes[1], m = new THREE.Matrix4(), place = wheelPlace('sedan');
+    const drawn = meshes[1], m = new THREE.Matrix4(), shape = SHAPES.fortuner; v.setCar('fortuner'); v.update(pos, rot, wheels, none, 1 / 60);
     expect(drawn.count).toBe(4);
     wheels.forEach((w, i) => {
       const side = i % 2 === 0 ? 1 : -1;
       drawn.getMatrixAt(i, m);
       m.premultiply(drawn.matrixWorld);
       const at = new THREE.Vector3().setFromMatrixPosition(m);
-      const want = new THREE.Vector3(w.x + side * place.out, w.y + place.up, w.z).applyQuaternion(rot).add(pos);
+      const s = i < 2 ? shape.front : shape.rear, want = new THREE.Vector3(side * s.x, w.y + s.radius - 0.34, s.z).applyQuaternion(rot).add(pos);
       expect(at.distanceTo(want), `wheel ${i}`).toBeLessThan(1e-5);
       const out = new THREE.Vector3(1, 0, 0).transformDirection(m), left = new THREE.Vector3(side, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, w.steer).applyQuaternion(rot);
       expect(out.dot(left)).toBeCloseTo(1, 5);
@@ -39,7 +41,7 @@ describe('PlayerCarView', () => {
       for (let n = 0; n < 12; n++) { at.forEach((w, i) => { w.spin += i < 2 ? front : rear; }); v.update(none, rot, at, fast, 1 / 60); }
       return (v.root.children[1] as THREE.InstancedMesh).geometry;
     };
-    const blur = playerWheel(v.carId, 1, true), sharp = playerWheel(v.carId, 1);
+    const blur = playerWheel(v.carId, 2, true), sharp = playerWheel(v.carId, 2);
     expect(blur).not.toBe(sharp);
     expect(drive(1, 1)).toBe(blur);
     expect(drive(1, 0)).toBe(sharp);
@@ -69,6 +71,19 @@ describe('PlayerCarView', () => {
     expect(masks()).toEqual(before);
     v.setVisible(false);
     expect([v.seen, v.root.visible]).toEqual([false, false]);
+  });
+
+  it('is never simpler close by than further off while the finest model is on its way, and does not change all the time at an edge', async () => {
+    const id = 'brz', v = new PlayerCarView(new THREE.MeshLambertMaterial(), true); v.setCar(id);
+    const level = (): number => [3, 2, 1, 0].find((l) => playerCar(id, l).body === (v.root.children[0] as THREE.InstancedMesh).geometry) ?? -1; // (from the simplest on: it stands in for a finer one that is not here)
+    const at = (far: number): number => { v.setDistance(far); return level(); };
+    const changes = (edge: number): number => { let n = 0, last = at(edge - 0.1); for (let k = 0; k < 40; k++) { const now = at(edge + (k % 2 ? -0.1 : 0.1)); if (now !== last) n++; last = now; } return n; };
+    await loadCar(id, 1); for (const make of steps(id, 1)) make();
+    v.setDetail(0); expect([5, 15, 20, 40, 60, 120].map(at)).toEqual([1, 1, 1, 1, 2, 3]); // (only the one of Medium is here)
+    v.setDetail(1); for (const edge of [34, 110]) expect(changes(edge), `Medium, ${edge} m`).toBeLessThanOrEqual(1);
+    await loadCar(id, 0); for (const make of steps(id, 0)) make();
+    v.setDetail(0); expect([5, 15, 20, 40, 60, 120].map(at)).toEqual([0, 0, 1, 1, 2, 3]);
+    for (const edge of [16, 45, 110]) expect(changes(edge), `High, ${edge} m`).toBeLessThanOrEqual(1);
   });
 
   it('leaves out a car behind the camera, never one in the picture', () => {

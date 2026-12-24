@@ -52,7 +52,7 @@ describe('CrashDetector (the bot\'s fallback, plan 5.5 thresholds)', () => {
 
 const player = (id: number, status: PlayerInfo['status'], seat: PlayerInfo['seat'] = null): PlayerInfo => ({
   id, nickname: `p${id}`, connected: true, ready: true, restart: false, status, leader: id === 0, away: false,
-  role: seat ? 'passenger' : status === 'spectating' ? 'spectator' : 'driver', seat, hazards: false, car: 'sedan' as const,
+  role: seat ? 'passenger' : status === 'spectating' ? 'spectator' : 'driver', seat, hazards: false, car: 'fortuner' as const,
 });
 
 describe('occupants and launches', () => {

@@ -103,7 +103,7 @@ const SEED = 4242;
 const ctx = (over: Partial<DirectorContext> = {}): DirectorContext => ({
   solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], ownOccupants: [1], net, events: { crashes, claims, wrecks: wreckNews, undone },
   wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, null, out, rest, null, model),
-  lastDrawnPose: (slot, out) => {
+  carOf: () => 'brz', lastDrawnPose: (slot, out) => {
     const p = drawn.get(slot);
     if (!p) return false;
     Object.assign(out, p);

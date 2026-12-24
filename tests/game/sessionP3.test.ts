@@ -117,7 +117,7 @@ class FakeHost implements RunHost {
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
   id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'driving', leader: id === 0, away: false,
-  role: 'driver', seat: null, hazards: false, car: 'sedan' as const, ...over,
+  role: 'driver', seat: null, hazards: false, car: 'fortuner' as const, ...over,
 });
 
 const T0 = 1_000_000;
