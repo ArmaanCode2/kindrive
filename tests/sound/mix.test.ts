@@ -1,7 +1,7 @@
 // Loudness, pitch and side of the sounds (P8), and who gets a voice.
 import { describe, expect, it } from 'vitest';
-import { bandGains, doppler, engineGain, FarEngine, farGain, loopRate, sliderGain, strikeDistance, thunderDelay, WHEEL_RADIUS } from '../../src/sound/mix';
-import { BANDS, bandRpm } from '../../src/sound/synth';
+import { bandGains, doppler, engineGain, FarEngine, farGain, sliderGain, strikeDistance, thunderDelay, WHEEL_RADIUS } from '../../src/sound/mix';
+import { BANDS, bandRpm } from '../../src/sound/tape';
 import { assignVoices, NEAR_TRAFFIC, SoundFrame } from '../../src/sound/soundSystem';
 import { CAR_IDS, DRIVING, specOf } from '../../src/vehicle/cars';
 import { CAR_DIMENSIONS } from '../../src/vehicle/playerCar';
@@ -14,13 +14,14 @@ describe('mix', () => {
     expect(farGain(200)).toBeLessThan(farGain(100)); expect(farGain(Number.POSITIVE_INFINITY)).toBe(0);
   });
 
-  it('blends two neighbouring loops, always equally loud together, each played near the speed it was made at', () => {
+  it('blends two neighbouring bands that run in step: no hole and no bump between them, each played near the revs it was made for', () => {
     const g = new Float32Array(BANDS);
     for (const id of CAR_IDS) for (let rpm = specOf(id).engine.idle; rpm <= specOf(id).engine.redline; rpm += 37) {
       bandGains(id, rpm, g);
-      let power = 0, used = 0;
-      for (let i = 0; i < BANDS; i++) if (g[i] > 0.02) { used++; power += g[i] ** 2; const r = loopRate(rpm, bandRpm(id, i)); expect(r).toBeGreaterThan(0.6); expect(r).toBeLessThan(1.65); }
-      expect(used).toBeLessThanOrEqual(2); expect(power).toBeCloseTo(1, 2);
+      // What the two have in common adds up (`sum`), their noise does not (`power`): the one a little over 1, the other a little under it.
+      let power = 0, sum = 0, used = 0;
+      for (let i = 0; i < BANDS; i++) if (g[i] > 0.02) { used++; power += g[i] ** 2; sum += g[i]; const r = rpm / bandRpm(id, i); expect(r).toBeGreaterThan(0.7); expect(r).toBeLessThan(1.42); }
+      expect(used).toBeLessThanOrEqual(2); expect(power).toBeGreaterThan(0.8); expect(power).toBeLessThan(1.01); expect(sum).toBeGreaterThan(0.97); expect(sum).toBeLessThan(1.35);
     }
     expect(bandGains('brz', 1, g)[0]).toBeCloseTo(1, 6); expect(bandGains('brz', 99999, g)[BANDS - 1]).toBeCloseTo(1, 6);
   });

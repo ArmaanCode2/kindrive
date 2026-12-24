@@ -2,7 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeSiren, OWN_SIREN, SIREN_SOUNDS, sirenGain, SIRENS_AT_MOST, sirenTone, yelping } from '../../src/sound/siren';
 import { NEAR_SIRENS, SoundFrame, SoundSystem } from '../../src/sound/soundSystem';
-import { loudness, RATE, SOUNDS, type Sound } from '../../src/sound/synth';
+import { loudness } from '../../src/sound/synth';
+import { RATE, SOUNDS, type Sound } from '../../src/sound/tape';
 import type { SoundJob, SoundMade } from '../../src/sound/worker';
 
 /** The note at a moment, Hz: from how often the wave of the lowest tone goes up through zero. */
@@ -50,7 +51,7 @@ describe('several sirens in the mix', () => {
     heard.length = 0; jobs = []; listeners.clear();
     const ctx = {
       state: 'running', currentTime: 1, destination: new FakeNode(), resume: async () => {}, suspend: async () => {},
-      createGain: () => Object.assign(new FakeNode(), { gain: new FakeParam() }), createStereoPanner: () => Object.assign(new FakeNode(), { pan: new FakeParam() }), createBiquadFilter: () => Object.assign(new FakeNode(), { type: '', frequency: new FakeParam(), Q: new FakeParam() }),
+      createGain: () => Object.assign(new FakeNode(), { gain: new FakeParam() }), createChannelSplitter: () => new FakeNode(), createStereoPanner: () => Object.assign(new FakeNode(), { pan: new FakeParam() }), createBiquadFilter: () => Object.assign(new FakeNode(), { type: '', frequency: new FakeParam(), Q: new FakeParam() }),
       createDynamicsCompressor: () => Object.assign(new FakeNode(), { threshold: new FakeParam(), knee: new FakeParam(), ratio: new FakeParam(), attack: new FakeParam(), release: new FakeParam() }),
       createBufferSource: () => { const s = new FakeSource(); heard.push(s); return s; }, createBuffer: (_c: number, n: number, rate: number) => ({ duration: n / rate, copyToChannel() {} }),
     };

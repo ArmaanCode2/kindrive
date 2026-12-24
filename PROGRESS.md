@@ -1,7 +1,7 @@
 # Progress: improvements after the big upgrade
 
 ## Status
-**LIVE since 2026-12-24: four real cars and five characters, and with them Last one out and Police chase.** Build 75a5125575, Cloudflare version fa5bf658-62fd-4b05-ab07-c54fb013b0e9 (before: 14f12a1ba5, 9d82ed10-b851-4505-81a3-61326bd02879; back with `npx wrangler rollback`). Checked on the live site with two players (`temp/tools/live.mjs`): no errors. Plan and decisions: `temp/design-cars.md`. The new engine sound and the bangs wait on the branch `sound` until the owner has listened (apply `git diff --binary cars...sound` onto `main`, never merge the branches: their small commits are not for the public).
+**LIVE since 2026-12-24: four real cars and five characters, and with them Last one out and Police chase.** Build 75a5125575, Cloudflare version fa5bf658-62fd-4b05-ab07-c54fb013b0e9 (before: 14f12a1ba5, 9d82ed10-b851-4505-81a3-61326bd02879; back with `npx wrangler rollback`). Checked on the live site with two players (`temp/tools/live.mjs`): no errors. Plan and decisions: `temp/design-cars.md`. The new engine sound came after it, as a commit of its own (the owner had the files to listen to and said yes): `src/sound/engine.ts` and `tape.ts` (eight bands of revs laid out by the angle of the crank, so they run in step; exhaust with the gas on and off, inlet, gear wheels, turbo; seven bangs a car), cut in a gear change, limiter; friends' gas is guessed (`GUESS` in `soundSystem.ts`). Listen: `/sounds.html`; files before and after: `temp/tools/soundpull.mjs`; in a real drive: `temp/tools/sounddrive.mjs`. To make bangs softer or harder: `BANGS` in `engine.ts`, how many: `CRACKLE`.
 | Phase | State |
 |---|---|
 | 1 Every car its own size, one driving per category, dropdown | built |

@@ -1,6 +1,7 @@
 // The siren of a police car, worked out in code like every other sound (synth.ts): the long rise and fall, the quick one, and the
 // short "whoop" of its horn. And its arithmetic: when it changes from one to the other, and how loud several are together.
-import { filter, level, RATE, type Sound } from './synth';
+import { filter, level } from './synth';
+import { RATE, type Sound } from './tape';
 import { farGain } from './mix';
 
 export const SIREN_SOUNDS = ['wail', 'yelp', 'whoop'] as const;

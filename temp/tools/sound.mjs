@@ -10,7 +10,7 @@ try {
   // 1. As a player hears it: a real sound card (muted), started by a click.
   const p = await (await browser.newContext()).newPage(); p.on('pageerror', (e) => errors.push(String(e))); p.on('console', (c) => { if (c.type() === 'error') errors.push(c.text()); });
   await p.goto(`${base}/sounds.html`); const t0 = Date.now(); await p.locator('h1').click();
-  await p.waitForFunction(() => window.__sound.running && window.__sound.engineReady('sports'), null, { timeout: 30000 }); console.log('all of the car ready after', Date.now() - t0, 'ms; state', await p.evaluate(() => window.__sound.context.state));
+  await p.waitForFunction(() => window.__sound.running && window.__sound.engineReady('porsche'), null, { timeout: 30000 }); console.log('all of the car ready after', Date.now() - t0, 'ms; state', await p.evaluate(() => window.__sound.context.state));
   await p.waitForTimeout(3000); console.log('all sounds there:', await p.evaluate(() => window.__sound.count));
   await p.keyboard.down('w'); await p.waitForTimeout(2500); await p.keyboard.up('w'); await p.close();
   // 2. The same mixer, worked out as fast as it goes, instead of played.
@@ -19,11 +19,11 @@ try {
     const q = await (await browser.newContext()).newPage(); q.on('pageerror', (e) => errors.push(name + ': ' + e));
     await q.addInitScript(() => { const seconds = 6; window.AudioContext = function () { const c = new OfflineAudioContext(2, 48000 * seconds, 48000); Object.defineProperty(c, 'state', { get: () => 'running' }); c.resume = c.suspend = async () => {}; window.__off = c; return c; }; });
     await q.goto(`${base}/sounds.html`); await q.locator('h1').click();
-    await q.waitForFunction(() => window.__sound.engineReady('sports') && window.__sound.count >= 30, null, { timeout: 30000 });
+    await q.waitForFunction(() => window.__sound.engineReady('porsche') && window.__sound.count >= 30, null, { timeout: 30000 });
     const r = await q.evaluate(async (s) => {
       const f = window.__sound.frame, go = window.__sound; window.requestAnimationFrame = () => 0; await new Promise((r) => setTimeout(r, 50));
-      f.begin(); Object.assign(f, { quiet: false, engine: true, car: 'sports', gear: 3 }, s);
-      if (s.others) { f.friends.forEach((c, i) => Object.assign(c, { on: true, id: i, x: 3, z: 5 + i, car: 'sports', rpm: 7000, gas: 1, slide: 1 })); f.traffic.forEach((c, i) => Object.assign(c, { on: true, id: i, x: -3, z: i, vz: -40, heavy: true })); }
+      f.begin(); Object.assign(f, { quiet: false, engine: true, car: 'porsche', gear: 3 }, s);
+      if (s.others) { f.friends.forEach((c, i) => Object.assign(c, { on: true, id: i, x: 3, z: 5 + i, car: 'porsche', rpm: 7000, gas: 1, slide: 1 })); f.traffic.forEach((c, i) => Object.assign(c, { on: true, id: i, x: -3, z: i, vz: -40, heavy: true })); }
       go.setVolumes({ master: 1, engine: 1, effects: 1, ui: 1 }); go.update(1 / 60); if (s.crash) { go.crash(0); go.crash(5); go.play('near1'); }
       const u0 = performance.now(); for (let i = 0; i < 3000; i++) { f.rpm = s.rpm - 400 + (i % 80) * 10; f.x = Math.sin(i / 40); go.update(1 / 60); } const frame = (performance.now() - u0) / 3000;
       const t = performance.now(), b = await window.__off.startRendering(), ms = performance.now() - t, L = b.getChannelData(0), R = b.getChannelData(1); let top = 0, sum = 0, over = 0;

@@ -1477,13 +1477,13 @@ export class Game {
     f.speed = away ? 0 : this.focusSpeed; f.scrape = away ? 0 : this.rubs;
     if (!viewing) {
       f.car = this.rig.showing || this.modeName === 'menu' ? this.sim.nextCar : this.sim.car.id;
-      f.engine = !this.crash.flow.crashed; f.rpm = s.rpm; f.gear = s.gear; f.airborne = s.airborne;
+      f.engine = !this.crash.flow.crashed; f.rpm = s.rpm; f.redline = s.redline; f.shiftTime = this.sim.car.spec.engine.shiftTime; f.gear = s.gear; f.airborne = s.airborne;
       f.gas = s.gear < 0 ? s.brake : s.throttle;
       if (!s.airborne) for (const w of s.wheels) { f.slide = Math.max(f.slide, w.slide); f.scrub = Math.max(f.scrub, w.scrub ?? 0); }
     } else if (slot >= 0 && !away) {
       const e = this.farEngines[slot]; f.car = session!.carOf(slot);
       e.step(f.car, this.focusSpeed, dt, session!.tuneNow(slot));
-      f.engine = !wrecked; f.rpm = e.rpm; f.gas = e.gas; f.gear = 1;
+      f.engine = !wrecked; f.rpm = e.rpm; f.gas = e.gas; f.gear = e.gear; f.shiftTime = e.shiftTime;
       const q = this.rot, lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
       const locked = (session!.remotes[slot].pose.flags & CAR_FLAG.HANDBRAKE) !== 0; // the rear wheels stand, whichever way it goes
       f.slide = Math.min(1, Math.max(0, ((locked ? this.focusSpeed : Math.abs(this.vel.x * lx + this.vel.z * lz)) - 1.6) / 4)); // as fillRemoteWheels

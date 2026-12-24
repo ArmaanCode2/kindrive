@@ -1,6 +1,6 @@
 // How loud, how high and from which side: the arithmetic behind the sounds (P8), without a sound card, so tests can read it.
 import { DEFAULT_CAR, specOf, type CarId, type Tune } from '../vehicle/cars';
-import { BANDS, bandRpm } from './synth';
+import { BANDS, bandRpm } from './tape';
 
 const clamp = (x: number, lo = 0, hi = 1): number => (x > lo ? (x < hi ? x : hi) : lo);
 /** Speed of sound, m/s. */
@@ -14,21 +14,22 @@ export function farGain(distance: number, near = 8, half = 30): number {
   return 1 / (1 + Math.max(0, distance - near) / half);
 }
 
+/** See bandGains: 0.5 for sounds that have nothing in common, 1 for two that are the same. */
+const STEP = 0.62;
+
 /** The slider's 0..1 as a gain: the ear hears steps by their ratio. */
 export const sliderGain = (x: number): number => clamp(x) ** 1.7;
 
 /**
- * How much of each loop of an engine is heard at `rpm`: only the two next to it, together always equally loud. Writes
- * BANDS values into `out`.
+ * How much of each band of an engine is heard at `rpm`: only the two next to it. They run in step (tape.ts), so what they have
+ * in common adds up and only their noise does not: less than for two sounds that have nothing to do with each other (squares
+ * that make 1), more than for two that are the same (halves that make 1). Measured with a slow climb. Writes BANDS values into `out`.
  */
 export function bandGains(id: CarId, rpm: number, out: Float32Array): Float32Array {
-  const at = clamp(Math.log(Math.max(1, rpm) / bandRpm(id, 0)) / Math.log(bandRpm(id, 1) / bandRpm(id, 0)), 0, BANDS - 1), k = Math.min(BANDS - 2, Math.floor(at)), t = (at - k) * (Math.PI / 2);
-  out.fill(0); out[k] = Math.cos(t); out[k + 1] = Math.sin(t);
+  const at = clamp(Math.log(Math.max(1, rpm) / bandRpm(id, 0)) / Math.log(bandRpm(id, 1) / bandRpm(id, 0)), 0, BANDS - 1), k = Math.min(BANDS - 2, Math.floor(at)), t = at - k;
+  out.fill(0); out[k] = (1 - t) ** STEP; out[k + 1] = t ** STEP;
   return out;
 }
-
-/** How fast a loop made at `made` revs plays at `rpm`, within what still sounds like an engine. */
-export const loopRate = (rpm: number, made: number): number => clamp(rpm / made, 0.5, 2);
 
 /** Loudness of an engine for its revs and throttle, 0..1. */
 export function engineGain(id: CarId, rpm: number, gas: number): number {
@@ -56,13 +57,14 @@ export class FarEngine {
   gas = 0;
   gear = 1;
   redline = 7000;
+  shiftTime = 0;
   private car: CarId = DEFAULT_CAR;
   private speed = Number.NaN;
   private pull = 0;
 
   step(id: CarId, speed: number, dt: number, tune: Tune = 'own'): void {
     const e = specOf(id, tune).engine, v = Math.abs(speed);
-    this.redline = e.redline;
+    this.redline = e.redline; this.shiftTime = e.shiftTime;
     if (id !== this.car || !(Math.abs(v - this.speed) < 15)) { this.car = id; this.gear = 1; this.speed = v; this.pull = 0; while (this.gear < e.gears.length && revs(v, e.gears[this.gear - 1]) > 0.6 * e.redline) this.gear++; }
     if (dt <= 0) return;
     // Holding a speed takes some gas, more the faster it is.

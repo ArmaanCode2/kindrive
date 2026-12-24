@@ -1,14 +1,10 @@
 // Every sound of the game (P8), worked out in code: nothing to download, no licence. Pure numbers in, samples out, so that it
 // runs in a worker (worker.ts) and the tests can measure it. A loop is made in a circle: what rings on past its end goes on
 // at its start, so it has no seam.
-import { specOf, type CarId } from '../vehicle/cars';
+// The engines have a file of their own: engine.ts.
+import { RATE, type Sound, type SoundName } from './tape';
 
-/** Samples per second of everything here: enough for the hiss of rain and the ring of glass. */
-export const RATE = 32000;
 const TAU = 2 * Math.PI;
-
-/** One sound. `rpm`: the revs an engine loop was made at. */
-export interface Sound { channels: Float32Array[]; loop: boolean; rpm?: number }
 
 // ---------------------------------------------------------------- helpers
 
@@ -22,10 +18,10 @@ const samples = (seconds: number): number => Math.max(1, Math.round(seconds * RA
 export type FilterKind = 'low' | 'high' | 'band' | 'peak';
 /**
  * A resonant filter over the whole buffer, in place. `q`: how sharp; `gain` (peak): how much it lifts, dB. `round`: the
- * buffer is a loop, so the filter first runs through it once to be where it will be at the end.
+ * buffer is a loop, so the filter first runs through it once to be where it will be at the end. `rate`: samples per second.
  */
-export function filter(x: Float32Array, kind: FilterKind, frequency: number, q = 0.707, gain = 0, round = true): Float32Array {
-  const w = (TAU * Math.min(frequency, RATE * 0.45)) / RATE, c = Math.cos(w), a = Math.sin(w) / (2 * q), A = 10 ** (gain / 40);
+export function filter(x: Float32Array, kind: FilterKind, frequency: number, q = 0.707, gain = 0, round = true, rate = RATE): Float32Array {
+  const w = (TAU * Math.min(frequency, rate * 0.45)) / rate, c = Math.cos(w), a = Math.sin(w) / (2 * q), A = 10 ** (gain / 40);
   let b0: number, b1: number, b2: number, a0 = 1 + a, a1 = -2 * c, a2 = 1 - a;
   if (kind === 'low') { b1 = 1 - c; b0 = b2 = b1 / 2; } else if (kind === 'high') { b1 = -(1 + c); b0 = b2 = -b1 / 2; } else if (kind === 'band') { b0 = a; b1 = 0; b2 = -a; } else { b0 = 1 + a * A; b1 = -2 * c; b2 = 1 - a * A; a0 = 1 + a / A; a2 = 1 - a / A; }
   b0 /= a0; b1 /= a0; b2 /= a0; a1 /= a0; a2 /= a0;
@@ -33,19 +29,6 @@ export function filter(x: Float32Array, kind: FilterKind, frequency: number, q =
   for (let pass = round ? 0 : 1; pass < 2; pass++) for (let i = 0; i < x.length; i++) {
     const v = x[i], y = b0 * v + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
     x2 = x1; x1 = v; y2 = y1; y1 = y;
-    if (pass) x[i] = y;
-  }
-  return x;
-}
-
-/** A pipe: the wave comes back from its end after `seconds`, `back` times as strong (negative: from an open end), a little duller. */
-function pipe(x: Float32Array, seconds: number, back: number, dull = 0.35): Float32Array {
-  const d = Math.max(1, Math.round(seconds * RATE)), line = new Float32Array(d);
-  let at = 0, soft = 0;
-  for (let pass = 0; pass < 2; pass++) for (let i = 0; i < x.length; i++) {
-    soft += (line[at] - soft) * (1 - dull);
-    const y = x[i] + back * soft;
-    line[at] = y; at = at + 1 === d ? 0 : at + 1;
     if (pass) x[i] = y;
   }
   return x;
@@ -63,16 +46,16 @@ export function level(channels: Float32Array[], target: number, top = 0.95): Flo
   return channels;
 }
 /** The highest sample becomes `top` (for sounds that come once). */
-function peak(channels: Float32Array[], top: number): Float32Array[] {
+export function peak(channels: Float32Array[], top: number): Float32Array[] {
   let m = 1e-9; for (const c of channels) for (let i = 0; i < c.length; i++) m = Math.max(m, Math.abs(c[i]));
   for (const c of channels) for (let i = 0; i < c.length; i++) c[i] *= top / m;
   return channels;
 }
-function noise(n: number, random: () => number): Float32Array {
+export function noise(n: number, random: () => number): Float32Array {
   const x = new Float32Array(n); for (let i = 0; i < n; i++) x[i] = random() * 2 - 1;
   return x;
 }
-function add(to: Float32Array, from: Float32Array, k: number): Float32Array {
+export function add(to: Float32Array, from: Float32Array, k: number): Float32Array {
   for (let i = 0; i < to.length; i++) to[i] += from[i] * k;
   return to;
 }
@@ -97,94 +80,35 @@ function burst(x: Float32Array, at: number, decay: number, k: number, random: ()
   for (let i = 0; i < n; i++) { const t = i / RATE; x[at + i] += k * (random() * 2 - 1) * Math.exp(-t / decay) * Math.min(1, t / attack); }
 }
 
-// ---------------------------------------------------------------- engines
+// ---------------------------------------------------------------- gearbox, road, air, tyres
 
-/**
- * What makes an engine sound like itself. Each cylinder fires once in two turns; `fire`: when, as shares of those two turns;
- * `even`: how alike the cylinders are (short, equal pipes) from 0 to 1.
- */
-interface Voice {
-  fire: readonly number[]; even: number;
-  /** Lengths of the exhaust, metres, there and back; what its box and body ring at: [Hz, sharpness, dB]. */
-  pipes: readonly number[]; body: readonly (readonly [number, number, number])[];
-  /** How hard the pulses are (seconds of the push at 6000 revs), how rough, how much air the inlet draws in. */
-  push: number; rough: number; inlet: number;
-  /** Upper end of the tone with and without gas, Hz. */
-  bright: number; dark: number;
-}
-const VOICES: Readonly<Record<CarId, Voice>> = {
-  // Four small cylinders in a row: a buzz with a raspy edge.
-  swift: { fire: [0, 0.25, 0.5, 0.75], even: 0.8, pipes: [2.3, 0.62], body: [[118, 1.6, 7], [310, 1.8, 5], [840, 1.4, 5]], push: 0.0006, rough: 0.34, inlet: 0.42, bright: 5200, dark: 1700 },
-  // Four big slow ones that burn diesel: a low, hard clatter through a long pipe.
-  fortuner: { fire: [0, 0.25, 0.5, 0.75], even: 0.62, pipes: [3.5, 0.95], body: [[86, 1.3, 7], [235, 1.4, 6], [640, 1.1, 5]], push: 0.0007, rough: 0.44, inlet: 0.34, bright: 3400, dark: 1150 },
-  // Four lying flat, their pipes of unequal length: an uneven, throaty burble.
-  brz: { fire: [0, 0.25, 0.5, 0.75], even: 0.42, pipes: [2.5, 0.7], body: [[128, 1.5, 7], [365, 1.6, 6], [980, 1.3, 5]], push: 0.00052, rough: 0.3, inlet: 0.44, bright: 6400, dark: 1900 },
-  // Six lying flat with short open pipes: high and rough, a racing car.
-  porsche: { fire: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6], even: 0.7, pipes: [1.35, 0.4], body: [[190, 1.5, 5], [520, 1.6, 7], [1480, 1.3, 7], [3100, 1.6, 5]], push: 0.00036, rough: 0.5, inlet: 0.55, bright: 9200, dark: 2800 },
-};
-/** Loops for each engine, from idle to a little over the redline, each this many times the revs of the one below. */
-export const BANDS = 6;
-const LOOP_SECONDS = 1.1;
-export function bandRpm(id: CarId, band: number): number {
-  const { idle, redline } = specOf(id).engine;
-  return idle * ((redline * 1.02) / idle) ** (band / (BANDS - 1));
-}
-
-/** The engine turning steadily at `wanted` revs, with the throttle open (`gas`) or shut. */
-export function engineLoop(id: CarId, wanted: number, gas: boolean): Sound {
-  const v = VOICES[id], cylinders = v.fire.length, cycles = Math.max(4, Math.round((LOOP_SECONDS * wanted) / 120));
-  const n = Math.round((cycles * 120 * RATE) / wanted), rpm = (cycles * 120 * RATE) / n, cycle = n / cycles, random = dice(cylinders * 131 + Math.round(wanted) + (gas ? 7 : 0));
-  const own = v.fire.map(() => 1 + (1 - v.even) * (random() * 1.6 - 0.8)), late = v.fire.map(() => (1 - v.even) * 0.02 * (random() - 0.5));
-  const x = new Float32Array(n), air = new Float32Array(n);
-  // The push lasts longer at low revs, but not as much longer as the turn does.
-  const push = v.push * (6000 / rpm) ** 0.45 * (gas ? 1 : 1.7), long = Math.min(cycle * 0.9, Math.round(push * 7 * RATE)), unsteady = (gas ? 0.09 : 0.26) * (1 + v.rough) * (rpm < 1600 ? 1.5 : 1);
-  for (let c = 0; c < cycles; c++) for (let k = 0; k < cylinders; k++) {
-    const at = Math.round((c + v.fire[k] + late[k] + (random() - 0.5) * 0.004 * (1 + v.rough)) * cycle), strong = own[k] * (1 + unsteady * (random() * 2 - 1));
-    for (let i = 0; i < long; i++) {
-      const t = i / RATE / push, j = (((at + i) % n) + n) % n;
-      // The gas shoots out, then a hollow follows it; torn air rides on the push.
-      const p = t * Math.exp(1 - t) - 0.42 * Math.max(0, t - 1.2) * Math.exp(2.1 - t);
-      x[j] += strong * p; air[j] += strong * (random() * 2 - 1) * Math.exp(-t * 0.8) * Math.min(1, t * 3);
-    }
-  }
-  // What leaves the end of a pipe is the change of the flow, not the flow: the higher a tone, the better it gets out.
-  const flow = x.slice(), all = loudness(x); let before = flow[n - 1];
-  for (let i = 0; i < n; i++) { x[i] = flow[i] - before; before = flow[i]; }
-  const k = all / (loudness(x) || 1); for (let i = 0; i < n; i++) x[i] = x[i] * k + 0.42 * flow[i];
-  filter(air, 'band', gas ? 1500 : 800, 0.6);
-  add(x, air, (v.rough * loudness(x)) / (loudness(air) || 1) * (gas ? 0.55 : 0.6));
-  for (const m of v.pipes) pipe(x, m / 380, -0.52, gas ? 0.25 : 0.5); // sound in hot gas: faster than in air
-  for (const [f, q, db] of v.body) filter(x, 'peak', f, q, gas ? db : db * 0.7);
-  if (gas) {
-    // The inlet: air drawn in with every stroke, a breathy tone between the pulses.
-    const breath = noise(n, random); for (let i = 0; i < n; i++) breath[i] *= 0.35 + 0.65 * Math.max(0, Math.sin((TAU * i * cylinders) / cycle)) ** 2;
-    filter(breath, 'band', 420 + rpm * 0.16, 1.1); add(x, breath, (v.inlet * 0.75 * Math.min(1, rpm / 4500) * loudness(x)) / (loudness(breath) || 1));
-    // A loud pipe is not a clean one.
-    const drive = 1.5 / (loudness(x) * 2.6 || 1); for (let i = 0; i < n; i++) x[i] = Math.tanh(x[i] * drive + 0.12) - Math.tanh(0.12);
-  }
-  // Valves and chains: a fine ticking, more of it the faster it turns.
-  const ticks = new Float32Array(n), every = cycle / (cylinders * 2);
-  for (let i = 0; i < cycles * cylinders * 2; i++) { const at = Math.round((i + 0.3 * random()) * every); for (let k = 0; k < 26; k++) ticks[(at + k) % n] += (random() * 2 - 1) * Math.exp(-k / 7) * (0.6 + 0.4 * random()); }
-  filter(ticks, 'high', 2600); add(x, ticks, (loudness(x) / (loudness(ticks) || 1)) * (gas ? 0.05 : 0.09));
-  filter(x, 'low', gas ? v.bright * (0.55 + 0.45 * Math.min(1, rpm / 6000)) : v.dark * (0.7 + 0.6 * Math.min(1, rpm / 6000)), 0.7); filter(x, 'high', 38, 0.7);
-  return { channels: level([x], gas ? 0.2 : 0.15), loop: true, rpm };
-}
-
-/** A bang in the exhaust when the gas goes at high revs. */
-function pop(seed: number): Sound {
-  const x = new Float32Array(samples(0.32)), random = dice(seed);
-  for (let i = 0, at = 0; i < 2 + (seed % 3); i++) { burst(x, at, 0.012 + 0.012 * random(), 0.9 - 0.25 * i, random); ring(x, at, 130 + 60 * random(), 0.03, 0.8 - 0.2 * i); at += samples(0.035 + 0.05 * random()); }
-  filter(x, 'low', 2600, 0.8, 0, false); filter(x, 'peak', 480, 1.4, 7, false);
-  return { channels: peak([x], 0.7), loop: false };
-}
-/** The gearbox: a short knock. */
+/** The gearbox: teeth that catch, twice, and the push it gives the car. Blows, not tones: a tone this short sounds like a drop of water. */
 function knock(): Sound {
-  const x = new Float32Array(samples(0.14)), random = dice(5);
-  burst(x, 0, 0.004, 0.5, random); ring(x, 0, 190, 0.018, 0.9); ring(x, samples(0.03), 320, 0.01, 0.35);
-  return { channels: peak([filter(x, 'low', 1900, 0.7, 0, false)], 0.5), loop: false };
+  const x = new Float32Array(samples(0.16)), random = dice(5);
+  for (const [at, k] of [[0.001, 1], [0.017, 0.45]] as const) {
+    const from = samples(at), long = 0.0055 * RATE;
+    for (let i = 0; i < long * 5; i++) x[from + i] += k * (1 - i / long) * Math.exp((-1.2 * i) / long) * Math.min(1, i / 25);
+    burst(x, from, 0.0022, 0.9 * k, random, 0.0002); burst(x, from, 0.012, 0.16 * k, random, 0.001);
+  }
+  filter(x, 'low', 2400, 0.6, 0, false); filter(x, 'high', 55, 0.6, 0, false);
+  return { channels: peak([x], 0.6), loop: false };
 }
 
-// ---------------------------------------------------------------- road, air, tyres
+/** Straight teeth that run into each other, 1000 a second at its own speed. No wheel is quite round: that is the rough edge of the tone. */
+function whine(): Sound {
+  const n = samples(2), random = dice(6), x = new Float32Array(n), d = drift(n, 40, random);
+  for (let i = 0; i < n; i++) { const t = (TAU * i) / RATE, round = 0.5 * Math.sin(80 * t) + 0.3 * Math.sin(50 * t + 1), p = 1000 * t + 0.5 * round; x[i] = (0.75 + 0.25 * d[i]) * (1 + 0.3 * round) * (Math.sin(p) + 0.5 * Math.sin(2 * p + 0.6) + 0.22 * Math.sin(3 * p) + 0.1 * Math.sin(5 * p)); }
+  const grind = filter(noise(n, random), 'band', 1400, 0.8); add(x, grind, 0.5 * (loudness(x) / loudness(grind)));
+  return { channels: level([x], 0.15), loop: true };
+}
+/** A turbo at full spin: a thin whistle that never quite holds its note, in a rush of air. */
+function turbo(): Sound {
+  const n = samples(2.4), random = dice(8), x = noise(n, random), wander = drift(n, 50, random); let turns = 0;
+  const step = new Float32Array(n); for (let i = 0; i < n; i++) turns += step[i] = (4200 * (0.985 + 0.03 * wander[i])) / RATE;
+  filter(x, 'band', 3400, 0.7); const k = 0.55 * loudness(x), whole = Math.round(turns) / turns; let phase = 0;
+  for (let i = 0; i < n; i++) { phase += TAU * step[i] * whole; x[i] += k * (0.7 + 0.5 * wander[i]) * Math.sin(phase); }
+  return { channels: level([x], 0.15), loop: true };
+}
 
 /** Rubber that sticks and slips: a howl of a few hundred hertz that wanders and never quite holds its note. */
 function squeal(): Sound {
@@ -346,11 +270,8 @@ function notes(list: readonly (readonly [number, number, number])[], top = 0.5):
 const LIST = {
   click: () => notes([[660, 0, 0.018]], 0.32), ready: () => notes([[523, 0, 0.06], [784, 0.085, 0.09]]), join: () => notes([[587, 0, 0.07], [740, 0.1, 0.1]], 0.4), leave: () => notes([[587, 0, 0.07], [440, 0.1, 0.1]], 0.4),
   count: () => notes([[587, 0, 0.09]], 0.55), go: () => notes([[880, 0, 0.2], [1175, 0, 0.16]], 0.6), points: () => notes([[1175, 0, 0.05], [1568, 0.05, 0.07]], 0.3), over: () => notes([[523, 0, 0.14], [392, 0.16, 0.16], [330, 0.34, 0.24]], 0.45),
-  horn, tick: () => tick(true), tock: () => tick(false), knock, pop1: () => pop(1), pop2: () => pop(2), pop3: () => pop(3),
+  horn, tick: () => tick(true), tock: () => tick(false), knock, whine, turbo,
   crash1: () => crash(101), crash2: () => crash(202), thud1: () => thud(11), thud2: () => thud(12), bump,
   squeal, spray, wind, road, grooves, passing, scrape, rain, roof, near1: () => thunder(1, 7), near2: () => thunder(1, 19), far1: () => thunder(0, 23), far2: () => thunder(0, 37),
-} satisfies Record<string, () => Sound>;
-export type SoundName = keyof typeof LIST;
-/** All but the engines, what is needed first at the front. */
-export const SOUNDS = Object.keys(LIST) as SoundName[];
+} satisfies Record<SoundName, () => Sound>;
 export const makeSound = (name: SoundName): Sound => LIST[name]();
