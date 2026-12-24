@@ -190,7 +190,7 @@ export class Cockpit {
   /** The finished world behind the interior, when the interior has a target of its own (picture.ts). */
   private readonly backdrop: THREE.Mesh;
   private readonly backdropMat = new THREE.ShaderMaterial({
-    vertexShader: FULLSCREEN_VERTEX, depthTest: false, depthWrite: false, toneMapped: false,
+    vertexShader: FULLSCREEN_VERTEX, depthWrite: false, toneMapped: false,
     fragmentShader: `uniform sampler2D tWorld; uniform vec2 uUsed; varying vec2 vUv;\n${SPEED_BLUR}\nvoid main() { gl_FragColor = vec4( kdRushing( tWorld, vUv, uUsed, uUsed - 0.5 / vec2( textureSize( tWorld, 0 ) ) ), 1.0 ); }`,
     uniforms: { tWorld: { value: null }, uUsed: { value: new THREE.Vector2(1, 1) }, uBlur: { value: new THREE.Vector4() } },
   });
@@ -213,7 +213,7 @@ export class Cockpit {
     this.scene.add(this.root);
     this.backdrop = new THREE.Mesh(fullscreenTriangle(), this.backdropMat);
     this.backdrop.frustumCulled = false;
-    this.backdrop.renderOrder = -10;
+    this.backdrop.renderOrder = 10; // after all that hides it, and as far away as can be: only what one sees of it is worked out
     this.backdrop.visible = false;
     this.scene.add(this.backdrop);
     const mat = (opts: THREE.MeshBasicMaterialParameters) => {
