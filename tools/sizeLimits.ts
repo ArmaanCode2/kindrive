@@ -6,10 +6,11 @@ const anyCar = CAR_IDS.join('|');
 /** The simple version of a player's car: the one that is chosen loads with the menu, the others behind it. */
 const SIMPLE = new RegExp(`(^|/)(${anyCar})-[^/]*\\.js$`);
 export const LIMITS_KB: readonly (readonly [file: RegExp, kB: number])[] = [
-  [/main-.*\.js$/, 300], [/three-.*\.js$/, 160], [/cars-.*\.js$/, 560], [SIMPLE, 175],
+  [/main-.*\.js$/, 270], [/three-.*\.js$/, 160], [/cars-.*\.js$/, 560], [SIMPLE, 175],
   [new RegExp(`(${anyCar})Fine-.*\\.js$`), 1000], [new RegExp(`(${anyCar})Mid-.*\\.js$`), 420], // one of them, when somebody has that car on High or Medium
   [/(jett|neon|iso|sage|gekko)-.*\.js$/, 320], [/hand-.*\.js$/, 30], // a character, when somebody in the room is one, and the hand they share
   [/makerWorker-.*\.js$/, 80], // it makes those two beside the page (Medium and High)
+  [/multiplayer-.*\.js$/, 45], // what only rooms need: behind the menu, or at once with a room's link
   [/rapier-.*\.js$/, 45], [/\.wasm$/, 1250], [/\.css$/, 8], [/\.woff2$/, 20],
   [/(jolt|bench|sounds)[^/]*\.(js|css)$/, 1000], // pages of their own, no player loads them
 ];

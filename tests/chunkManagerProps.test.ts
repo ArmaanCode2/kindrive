@@ -79,8 +79,8 @@ describe('ChunkManager props when the view distance shrinks', () => {
         const fresh = setup(); fresh.mgr.setAhead(ahead); fresh.mgr.update(z);
         const [a, b] = [all(driven), all(fresh)];
         expect(a.roads).toEqual(b.roads); expect(a.plants).toEqual(b.plants);
-        // What lines the road may stand on the next hundred metres already, where nobody can see it yet.
-        const end = Math.max(...b.roads) + 100, near = (im: THREE.InstancedMesh) => shown(im).filter((at) => at < end - 1).map((at) => at.toFixed(3)).sort();
+        // What lines the road may stand on the next hundred metres already, where nobody can see it yet. (Beside a bend a house stands some metres before its piece of road.)
+        const end = Math.max(...b.roads) + 100, near = (im: THREE.InstancedMesh) => shown(im).filter((at) => at < end - 12).map((at) => at.toFixed(3)).sort();
         for (const k of ['lamps', 'markers', 'railPosts', 'houses'] as const) expect(near(driven[k])).toEqual(near(fresh[k]));
       }
     }
