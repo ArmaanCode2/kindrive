@@ -2080,7 +2080,7 @@ export class Game {
     this.aimSun(l);
     // The beam of the car the camera is with.
     const w = WORLD;
-    w.kdHead.value = 5.5 * l.carLights * Math.max(l.lamps, 0.12);
+    w.kdHead.value = 5.5 * l.carLights * l.beam;
     w.kdHeadDir.value.set(0, -0.045, 1).applyQuaternion(this.rot).normalize();
     w.kdHeadPos.value.set(0, 0.08, 2.1).applyQuaternion(this.rot).add(this.pos);
     // Light in the air: the posts next ahead (behind, in a look back). Each comes in and goes out by degrees.
