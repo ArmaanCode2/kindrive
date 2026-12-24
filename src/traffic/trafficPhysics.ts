@@ -29,6 +29,8 @@ const FASTEST = Math.max(...OUR_LANE_INDEXES.map((i) => LANES[i].velocity));
 const LONGEST_HALF = Math.max(...MODELS.map((m) => m.length)) / 2;
 const CLOSING_MARGIN = 0.4;
 const CLOSING_LOOKS = 10;
+/** taken: a car moves this far within a step, m. */
+const TAKEN_MARGIN = 0.6;
 
 export type EntryMode = 'kinematic' | 'promoted' | 'hit';
 
@@ -337,6 +339,16 @@ export class TrafficPhysics {
         // Between the last look and this one it came through where we are.
         if (closing > 0 && !this.removed.has(c.id) && c.z > z - long && c.z - closing * dt < z + long && Math.abs(c.offset - offset) < m.width / 2 + halfWidth + CLOSING_MARGIN) return true;
       }
+    }
+    return false;
+  }
+
+  /** Whether a car of the schedule stands in a box now (centre at world z `worldZ`, `offset` metres beside the middle of the road), asked before it has a body. */
+  taken(seed: number, t: number, worldZ: number, offset: number, halfLength: number, halfWidth: number): boolean {
+    const n = carsInRange(seed, t, worldZ - halfLength - LONGEST_HALF - TAKEN_MARGIN, worldZ + halfLength + LONGEST_HALF + TAKEN_MARGIN, this.cars, OUR_LANE_INDEXES);
+    for (let i = 0; i < n; i++) {
+      const c = this.cars[i], m = MODELS[c.model];
+      if (!this.removed.has(c.id) && Math.abs(c.z - worldZ) < m.length / 2 + halfLength + TAKEN_MARGIN && Math.abs(c.offset - offset) < m.width / 2 + halfWidth) return true;
     }
     return false;
   }
