@@ -119,7 +119,7 @@ export class LobbyScreen {
   private asked = false;
   private lost = false;
   /** The link light of each slot: one element for good, moved into every rebuilt row and changed in place. */
-  private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; text: HTMLSpanElement }[] = [];
+  private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; word: HTMLSpanElement; delay: HTMLSpanElement }[] = [];
 
   constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string,
     private readonly cars: HTMLElement, private readonly sky: SkyPicker, private readonly race: ModePicker) {
@@ -177,9 +177,9 @@ export class LobbyScreen {
     this.panel.append(signHead(this.titleEl, this.detailEl), this.bannerEl, this.peopleEl, this.gameEl, foot);
     root.append(this.panel);
     for (let i = 0; i < MAX_PLAYERS; i++) {
-      const light = { root: el('span', 'link-light'), shape: el('span', 'shape'), text: el('span', 'link-text') };
+      const light = { root: el('span', 'link-light'), shape: el('span', 'shape'), word: el('span', 'link-word'), delay: el('span', 'link-delay') };
       light.shape.setAttribute('aria-hidden', 'true');
-      light.root.append(light.shape, light.text);
+      light.root.append(light.shape, light.word, light.delay);
       this.lights.push(light);
     }
   }
@@ -199,7 +199,10 @@ export class LobbyScreen {
     light.root.hidden = !info;
     if (!info) return;
     const l = linkLight(info);
-    if (light.text.textContent !== l.text) light.text.textContent = l.text;
+    // (Two pieces: where there is little room, the word goes from the usual case, a direct link with its delay.)
+    const at = l.text.indexOf(', ') + 2, word = at > 1 ? l.text.slice(0, at) : l.text, delay = at > 1 ? l.text.slice(at) : '';
+    if (light.word.textContent !== word) light.word.textContent = word;
+    if (light.delay.textContent !== delay) light.delay.textContent = delay;
     if (light.root.dataset.color === l.color) return;
     light.root.dataset.color = l.color;
     light.shape.textContent = l.shape;
@@ -315,7 +318,8 @@ export class LobbyScreen {
       top.append(name);
       if (p.id === mine) top.append(el('span', 'you', 'you'));
       if (p.leader) {
-        const lead = el('span', 'leader', '★ leader');
+        const lead = el('span', 'leader', '★');
+        lead.append(el('span', 'leader-word', ' leader'));
         lead.title = 'Room leader';
         top.append(lead);
       }

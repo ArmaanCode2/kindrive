@@ -11,7 +11,7 @@ const SEATS_MOVE = ' After each round the seats move on.';
 
 /** How each mode goes, for somebody who has never played it. The first line is the goal. */
 export const MODE_CARDS: Record<Mode, readonly string[]> = {
-  cruise: ['Drive as far as you can.', 'Everybody shares the same road and the same traffic.', 'A crash ends your run. You can ride along with a friend then.'],
+  cruise: ['Drive as far as you can.', 'Everybody shares the same road and the same traffic.', 'A crash ends your run. Then you can ride with a friend.'],
   race: ['Be the first through the finish gate.', 'You see your place and the way left all the time.', 'A crash puts you out.'],
   chase: ['Reach the gate before the police catch you.', 'Police right behind you for 8 seconds: you join them. Shake them off.', 'A crash makes you police too. All cars are equally fast, police a little faster.'],
   copilot: ['The driver sees only fog in the windows, the friend in front sees the road.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', `Once per run the driver can wipe the glass for a moment: it costs 5 seconds.${SEATS_MOVE}`],
@@ -119,21 +119,21 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
         (party ? [`Next: ${MODE_NAMES[m]}. ${MODE_CARDS[m][0]}`, ...MODE_CARDS[m].slice(1).map((l) => l.replace(SEATS_MOVE, ''))] : MODE_CARDS[m]).forEach((text, i) => { lines[i].textContent = text; });
       }
       if (mode.value !== entry) mode.value = entry;
-      if (skip.disabled === editable) skip.disabled = !editable;
-      const stays = !party || modeOf(nextRound(race, drivers)) === m; // (alone there is only the race)
+      const stays = !editable || !party || modeOf(nextRound(race, drivers)) === m; // (alone there is only the race)
       if (skip.hidden !== stays) skip.hidden = stays;
       if (length.value !== String(race.km)) length.value = String(race.km);
       if (strict.checked !== race.strict) strict.checked = race.strict;
       if (m === 'copilot') { cloth.value = race.cloth ?? ''; taps.checked = race.taps !== false; }
       if (mode.disabled === editable) mode.disabled = length.disabled = strict.disabled = cloth.disabled = taps.disabled = !editable;
       if (root.title !== title) root.title = title; // (the sign over it says who picks)
-      const wants = MODE_NEEDS[m] ?? 0, text = m === 'copilot' ? (people < 2 ? 'Needs two players: one drives, one guides. Alone you simply drive to the finish.' : guided ? '' : drivers === 1 ? 'Nobody guides yet: take a seat with the driver, or make teams.' : 'Take a seat with a friend, or make teams. Whoever drives alone gets a team when the run starts.')
+      const wants = MODE_NEEDS[m] ?? 0, text = m === 'copilot' ? (people < 2 ? 'Needs two players: one drives, one guides. Alone you simply drive to the finish.' : guided ? 'Every driver has a guide.' : drivers === 1 ? 'Nobody guides yet: take a seat with the driver, or make teams.' : 'Take a seat with a friend, or make teams. Whoever drives alone gets a team when the run starts.')
         : drivers < wants ? `Needs ${wants} drivers. With fewer, everybody simply drives.` : '';
       const sorted = m !== 'copilot' || people < 2;
       if (teams.disabled !== sorted) teams.disabled = sorted;
       for (const [p, t] of [[need, m === 'copilot' && people > 1 ? '' : text], [unguided, m === 'copilot' && people > 1 ? text : '']] as const) {
         if (p.textContent !== t) p.textContent = t;
         p.hidden = t === '';
+        p.classList.toggle('calm', m === 'copilot' && guided);
       }
     },
   };

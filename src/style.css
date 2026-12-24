@@ -339,6 +339,13 @@ body {
   margin-top: 8px;
 }
 
+/* A phone: the settings button lies over the corner of the panel. */
+@media (max-width: 480px) {
+  .sign {
+    margin-right: 28px;
+  }
+}
+
 /* A low window: the whole menu still fits. */
 @media (max-height: 680px) {
   .sign-title.big {

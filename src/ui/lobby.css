@@ -131,15 +131,14 @@
 }
 
 .roster-row .link-light {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
+  white-space: pre;
   font-variant-numeric: tabular-nums;
 }
 
 .link-light .shape {
-  width: 1em;
+  display: inline-block;
+  width: 1.1em;
+  margin-right: 3px;
   font-size: 15px;
   line-height: 1;
   text-align: center;
@@ -291,6 +290,10 @@
   color: var(--note);
 }
 
+.mode-need.calm {
+  color: var(--soft);
+}
+
 .lobby .car-picker {
   margin-bottom: 10px;
 }
@@ -332,13 +335,25 @@
 }
 
 /* ------------------------------------------------------------ room beside the panel
-   The people stand on the empty road under the cars, level with the foot of the panel. Only the game scrolls in the panel. The 400px
-   and the clamp are those of #ui. */
+   The people stand on the empty road under the cars, level with the foot of the panel. Only the game scrolls in the panel. Its foot
+   stays where it is, however much is in it: the button one is about to press does not move when the leader picks another mode. The
+   400px and the clamp are those of #ui. */
 @media (min-width: 960px) {
+  :root {
+    --under: max(8px, 12vh - 78px);
+  }
+
+  #ui:has(> .lobby:not([hidden])) {
+    top: auto;
+    bottom: var(--under);
+    transform: none;
+  }
+
   .panel.lobby {
     position: relative;
     display: flex;
     flex-direction: column;
+    max-height: calc(100vh - 8px - var(--under));
     overflow: visible;
   }
 
@@ -365,7 +380,7 @@
     bottom: 0;
     box-sizing: border-box;
     width: min(860px, calc(100vw - clamp(16px, 4.5vw, 84px) - 436px));
-    max-height: calc(50vh + 50% - 8px);
+    max-height: calc(100vh - 8px - var(--under));
     margin: 0;
     padding: 12px 18px 6px;
     overflow-y: auto;
@@ -402,6 +417,58 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+}
+
+/* Two players side by side with little room: what goes without saying goes without a word. */
+@media (min-width: 960px) and (max-width: 1199px) {
+  .leader-word,
+  .link-light[data-color='green'] .link-word:has(+ :not(:empty)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .roster {
+    column-gap: 18px;
+  }
+
+  .roster-row {
+    column-gap: 10px;
+  }
+}
+
+/* A low window. */
+@media (max-height: 680px) {
+  .lobby .sign {
+    margin-bottom: 10px;
+    padding-block: 12px 11px;
+  }
+
+  .lobby .sign-line {
+    margin-top: 2px;
+  }
+
+  .lobby :is(.mode-picker, .car-picker) {
+    margin-bottom: 8px;
+  }
+
+  .lobby .mode-card {
+    margin-top: 6px;
+  }
+
+  .lobby .look-choice {
+    min-height: 0;
+  }
+
+  .lobby .look-picture {
+    max-width: 42px;
+  }
+
+  .lobby .lobby-actions {
+    padding-block: 8px 12px;
   }
 }
 
