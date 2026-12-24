@@ -1,0 +1,14 @@
+// Which page falls over in a lobby of three, and what the browser says about it. DEBUG=pw:browser for its own words.
+import { pathToFileURL } from 'node:url';
+const local = process.env.LOCALAPPDATA, base = 'http://127.0.0.1:5343', m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m;
+const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--enable-logging=stderr', '--log-level=2'] });
+const t0 = Date.now(), t = () => ((Date.now() - t0) / 1000).toFixed(1); const page = async (who, size) => { const p = await (await browser.newContext({ viewport: size })).newPage(); p.setDefaultTimeout(90000); p.on('crash', () => console.log(`${t()} s: the page of ${who} FELL OVER`)); p.on('pageerror', (e) => console.log(t(), who, e.stack?.slice(0, 300))); p.who = who; return p; };
+const mem = async (ps) => { for (const p of ps) console.log(`${t()} s ${p.who}`, await p.evaluate(() => { const i = __game.renderer?.info; return JSON.stringify({ heapMB: Math.round(performance.memory.usedJSHeapSize / 1e6), limit: Math.round(performance.memory.jsHeapSizeLimit / 1e6), textures: i?.memory.textures, geometries: i?.memory.geometries, tier: __game.tier?.name, mode: __app.currentSession?.state.room?.race }); }).catch((e) => String(e).slice(0, 80))); };
+const join = async (p, url, who) => { await p.goto(url); await p.locator('[data-act=join]:visible').waitFor(); await p.getByPlaceholder('What friends call you').fill(who); await p.locator('[data-act=join]').click(); await p.locator('[data-act=ready]').waitFor(); };
+try {
+  const ann = await page('Ann', { width: 960, height: 540 }), ben = await page('Ben', { width: 800, height: 450 }), cid = await page('Cid', { width: 640, height: 360 }), all = [ann, ben, cid];
+  await ann.goto(`${base}/?tier=mid&sky=rain-night`); await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//); console.log(t(), 'Ann in the lobby');
+  await join(ben, ann.url() + '?tier=mid', 'Ben'); console.log(t(), 'Ben in'); await join(cid, ann.url() + '?tier=low', 'Cid'); console.log(t(), 'Cid in'); await mem(all);
+  await ann.locator('[data-act=mode]').selectOption('copilot'); for (let i = 0; i < 5; i++) { await ann.waitForTimeout(1500); await mem(all); }
+  await cid.locator('[data-act=make-teams]').click({ timeout: 15000 }); await ann.waitForTimeout(1500); await mem(all);
+} catch (e) { console.log(t(), 'ERROR', String(e?.stack ?? e).slice(0, 300)); } finally { await browser.close(); }
