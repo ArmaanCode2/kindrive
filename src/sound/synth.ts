@@ -267,11 +267,41 @@ function notes(list: readonly (readonly [number, number, number])[], top = 0.5):
 
 // ---------------------------------------------------------------- the list
 
+// ---------------------------------------------------------------- the finish of a race (game/finishShow.ts)
+
+/** The world slows down: air that runs away downward, and a deep tone that stays under everything until the blow. */
+function sink(): Sound {
+  const n = samples(1.85), random = dice(61), x = new Float32Array(n), bed = 1.73; let low = 0, phase = 0, deep = 0;
+  for (let i = 0; i < n; i++) {
+    const t = i / RATE, away = Math.max(0, 1 - t / 0.8), up = Math.min(1, t / 0.02), end = Math.min(1, Math.max(0, (bed - t) / 0.06));
+    low += (random() * 2 - 1 - low) * (0.4 * away ** 2 + 0.01);
+    phase += (TAU * (58 + 240 * away ** 3)) / RATE; deep += (TAU * (41 + 6 * (t / bed))) / RATE;
+    x[i] = up * (1.7 * low * away ** 1.3 + 0.4 * Math.sin(phase) * away) + end * Math.min(1, t / 0.5) * (0.34 + 0.2 * (t / bed)) * (Math.sin(deep) + 0.3 * Math.sin(2 * deep));
+  }
+  return { channels: peak([x], 0.5), loop: false };
+}
+/** The text comes: one heavy blow far down, and a wide sound that hangs in the air. For who has won (`bright`) it opens upward. */
+function blow(bright: boolean): Sound {
+  const n = samples(3), over = bright ? [[196, 0.15], [294, 0.13], [392, 0.12], [494, 0.09], [784, 0.05]] : [[147, 0.16], [220, 0.13], [294, 0.09], [440, 0.04]];
+  const sides = [0, 1].map((side) => {
+    const x = new Float32Array(n), random = dice(71 + side);
+    burst(x, 0, 0.06, 1, random, 0.0004); burst(x, 0, 0.32, 0.22, random, 0.004);
+    filter(x, 'low', 1300, 0.6, 0, false);
+    ring(x, 0, 43, 0.42, 1.15, false, 1.5); ring(x, 0, 86, 0.2, 0.4, false, 0.8);
+    over.forEach(([f, k], i) => ring(x, samples(0.012 + (bright ? 0.045 * i : 0)), f * (1 + 0.0035 * (side - 0.5)), 0.42, k));
+    return x;
+  });
+  const last = samples(0.25);
+  for (const x of sides) for (let i = 0; i < last; i++) x[n - 1 - i] *= i / last;
+  return { channels: peak(sides, 0.85), loop: false };
+}
+
 const LIST = {
   click: () => notes([[660, 0, 0.018]], 0.32), ready: () => notes([[523, 0, 0.06], [784, 0.085, 0.09]]), join: () => notes([[587, 0, 0.07], [740, 0.1, 0.1]], 0.4), leave: () => notes([[587, 0, 0.07], [440, 0.1, 0.1]], 0.4),
   count: () => notes([[587, 0, 0.09]], 0.55), go: () => notes([[880, 0, 0.2], [1175, 0, 0.16]], 0.6), points: () => notes([[1175, 0, 0.05], [1568, 0.05, 0.07]], 0.3), over: () => notes([[523, 0, 0.14], [392, 0.16, 0.16], [330, 0.34, 0.24]], 0.45),
   horn, tick: () => tick(true), tock: () => tick(false), knock, whine, turbo,
   crash1: () => crash(101), crash2: () => crash(202), thud1: () => thud(11), thud2: () => thud(12), bump,
   squeal, spray, wind, road, grooves, passing, scrape, rain, roof, near1: () => thunder(1, 7), near2: () => thunder(1, 19), far1: () => thunder(0, 23), far2: () => thunder(0, 37),
+  sink, finish: () => blow(false), win: () => blow(true),
 } satisfies Record<SoundName, () => Sound>;
 export const makeSound = (name: SoundName): Sound => LIST[name]();

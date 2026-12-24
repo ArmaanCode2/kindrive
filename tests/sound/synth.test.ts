@@ -20,7 +20,7 @@ describe('sounds made in code', () => {
   });
 
   it('that come once end in silence', () => {
-    const silent: SoundName[] = ['crash1', 'crash2', 'near1', 'far1', 'horn', 'thud1', 'click'];
+    const silent: SoundName[] = ['crash1', 'crash2', 'near1', 'far1', 'horn', 'thud1', 'click', 'sink', 'finish', 'win'];
     for (const name of silent) { const c = all.get(name)!.channels[0]; expect(loudness(c.subarray(c.length - 20)), name).toBeLessThan(0.01); }
   });
 

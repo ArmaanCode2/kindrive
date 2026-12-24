@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { Bloom } from './bloom';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import { Shafts } from './shafts';
+import { SOFT_LEVELS, SoftFocus } from './softFocus';
 import './tone';
 
 /** What a quality level asks of the picture. */
@@ -42,10 +43,17 @@ uniform float uBloom;
 uniform float uShafts;
 uniform float uSharpen;
 uniform float uVignette;
+uniform sampler2D tSoft[ ${SOFT_LEVELS} ];
+uniform vec4 uMood;
 varying vec2 vUv;
 #include <common>
 #include <dithering_pars_fragment>
 ${SPEED_BLUR}
+/** A small picture enlarged without seeing its pixels. */
+vec3 kdSoft( sampler2D t, float size ) {
+	vec2 d = size * uTexel * 0.75;
+	return 0.25 * ( texture2D( t, vUv + d ).rgb + texture2D( t, vUv - d ).rgb + texture2D( t, vUv + vec2( d.x, - d.y ) ).rgb + texture2D( t, vUv + vec2( - d.x, d.y ) ).rgb );
+}
 void main() {
 	vec2 limit = uUsed - uTexel * 0.5;
 	vec2 uv = min( vUv * uUsed, limit );
@@ -56,12 +64,21 @@ void main() {
 		+ texture2D( tScene, min( uv + vec2( 0.0, uTexel.y ), limit ) ).rgb + texture2D( tScene, uv - vec2( 0.0, uTexel.y ) ).rgb ) * 0.25;
 	c = max( c + ( c - blur ) * uSharpen, vec3( 0.0 ) );
 	}
+	// Out of focus (softFocus.ts): between two of the smaller pictures.
+	if ( uMood.x > 0.0 ) {
+		if ( uMood.x < 1.0 ) c = mix( c, kdSoft( tSoft[ 0 ], 2.0 ), uMood.x );
+		else if ( uMood.x < 2.0 ) c = mix( kdSoft( tSoft[ 0 ], 2.0 ), kdSoft( tSoft[ 1 ], 4.0 ), uMood.x - 1.0 );
+		else if ( uMood.x < 3.0 ) c = mix( kdSoft( tSoft[ 1 ], 4.0 ), kdSoft( tSoft[ 2 ], 8.0 ), uMood.x - 2.0 );
+		else c = mix( kdSoft( tSoft[ 2 ], 8.0 ), kdSoft( tSoft[ 3 ], 16.0 ), min( uMood.x - 3.0, 1.0 ) );
+	}
 	#ifdef BLOOM
 	c += texture2D( tBloom, vUv ).rgb * uBloom;
 	if ( uShafts > 0.0 ) c += texture2D( tShafts, vUv ).rgb * uShafts;
 	#endif
 	vec2 d = vUv - 0.5;
 	c *= 1.0 - uVignette * smoothstep( 0.15, 0.85, dot( d, d ) * 2.0 );
+	// Paler and darker, the corners most of all.
+	if ( uMood.y != 1.0 || uMood.z > 0.0 ) c = max( vec3( 0.0 ), mix( vec3( dot( c, vec3( 0.2126, 0.7152, 0.0722 ) ) ), c, uMood.y ) ) * mix( vec3( 1.0 ), vec3( 1.22, 1.03, 0.66 ), uMood.w ) * ( 1.0 - uMood.z * ( 0.16 + 0.6 * smoothstep( 0.05, 0.75, dot( d, d ) * 2.0 ) ) );
 	gl_FragColor = vec4( c, 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
@@ -79,12 +96,15 @@ export class Picture {
   readonly rush = new THREE.Vector3(0.5, 0.55, 0);
   /** Where the sun stands on the screen, 0..1, and how strong its shafts are (0: not worked out). They belong to the glow. */
   readonly sun = new THREE.Vector3(0.5, 0.5, 0);
+  /** The finish (finishShow.ts): how far out of focus 0..1, how much colour 1..0, how dark 0..1, how golden 0..1. On Low, which has no last pass, the page does it (finishScreen.ts). */
+  readonly mood = new THREE.Vector4(0, 1, 0, 0);
   private world: THREE.WebGLRenderTarget | null = null;
   private cabin: THREE.WebGLRenderTarget | null = null;
   private options: PictureOptions = { hdr: false, samples: 0, bloom: false };
   private size: PictureSize = { width: 1, height: 1, scale: 1 };
   private readonly bloom: Bloom;
   private readonly shafts: Shafts;
+  private readonly soft: SoftFocus;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
@@ -99,6 +119,7 @@ export class Picture {
       uniforms: {
         tScene: { value: null }, tBloom: { value: null }, tShafts: { value: null }, uShafts: { value: 0 }, uUsed: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() },
         uBloom: { value: 0 }, uSharpen: { value: 0 }, uVignette: { value: 0 }, uBlur: { value: new THREE.Vector4() },
+        tSoft: { value: [] as (THREE.Texture | null)[] }, uMood: { value: new THREE.Vector4(0, 1, 0, 0) },
       },
     });
     const mesh = new THREE.Mesh(fullscreenTriangle(), this.material);
@@ -106,6 +127,8 @@ export class Picture {
     this.scene.add(mesh);
     this.bloom = new Bloom(renderer);
     this.shafts = new Shafts(renderer);
+    this.soft = new SoftFocus(renderer);
+    this.material.uniforms.tSoft.value = Array.from({ length: SOFT_LEVELS }, () => null);
   }
 
   get hdr(): boolean {
@@ -158,8 +181,12 @@ export class Picture {
 
   /** Draw once, at load, what only some frames need: compiled in the middle of a drive the sun's shafts would hold up a frame. */
   warm(): void {
-    if (!this.world || !this.options.bloom) return;
+    if (!this.world) return;
     const before = this.renderer.getRenderTarget();
+    this.soft.render(this.world.texture, this.used, this.size.width, this.size.height, SOFT_LEVELS);
+    this.soft.release(); // (its shader stays)
+    this.renderer.setRenderTarget(before);
+    if (!this.options.bloom) return;
     this.shafts.render(this.world.texture, this.used, new THREE.Vector3(0.5, 0.5, 1));
     this.renderer.setRenderTarget(before);
   }
@@ -191,6 +218,15 @@ export class Picture {
       u.tShafts.value = shafts ?? u.tBloom.value;
       u.uShafts.value = shafts ? this.sun.z : 0;
     }
+    const depth = this.mood.x * SOFT_LEVELS;
+    u.uMood.value.set(depth, this.mood.y, this.mood.z, this.mood.w);
+    if (depth > 0) {
+      this.soft.render(picture.texture, this.used, this.size.width, this.size.height, depth);
+      for (let i = 0; i < SOFT_LEVELS; i++) u.tSoft.value[i] = this.soft.levels[i].texture;
+    } else if (this.soft.levels.length > 0) {
+      this.soft.release();
+      for (let i = 0; i < SOFT_LEVELS; i++) u.tSoft.value[i] = null;
+    }
     this.renderer.setRenderTarget(null);
     this.renderer.render(this.scene, this.camera);
   }
@@ -216,5 +252,6 @@ export class Picture {
     this.world = this.cabin = null;
     this.bloom.release();
     this.shafts.release();
+    this.soft.release();
   }
 }

@@ -19,6 +19,8 @@ export class RaceRun {
   private lastZ = Number.NaN;
   private lastMs = Number.NaN;
   private through = false;
+  /** The gate was driven through just now, step by step (not: a page that begins beyond it, or a car put there). */
+  crossed = false;
   private touchedAt = Number.NaN;
 
   /** A new run. */
@@ -37,10 +39,12 @@ export class RaceRun {
     const gate = gateZ(km), from = this.lastZ, since = this.lastMs;
     this.lastZ = z;
     this.lastMs = runMs;
+    this.crossed = false;
     if (km <= 0 || this.through || !(z >= gate) || !(runMs >= 0)) return Number.NaN;
     this.through = true;
     // Between the two steps, so 60 steps a second do not round the time (nor a car put somewhere else: then it is now).
-    return from < gate && z - from < 5 && runMs > since ? since + ((runMs - since) * (gate - from)) / (z - from) : runMs;
+    this.crossed = from < gate && z - from < 5 && runMs > since;
+    return this.crossed ? since + ((runMs - since) * (gate - from)) / (z - from) : runMs;
   }
 
   /** Our car touched the traffic (strict races). Behind the gate it no longer matters. */

@@ -738,6 +738,101 @@ body {
   }
 }
 
+/* The finish of a race (finishScreen.ts): a big text on a dark band, and nothing else on the picture. */
+.finish {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 43%;
+  transform: translateY(-50%);
+  padding: 3.2vh 24px 3.4vh;
+  text-align: center;
+  color: var(--text);
+  text-shadow: 0 3px 0 rgba(5, 7, 8, 0.75), 0 0 28px rgba(5, 7, 8, 0.6);
+  animation: finish-come 0.15s cubic-bezier(0.2, 0.9, 0.3, 1) both, finish-drift 3.4s linear 0.15s both;
+}
+
+.finish.won {
+  color: var(--amber-hi);
+}
+
+.finish-band {
+  position: absolute;
+  z-index: -1;
+  inset: 0 -40px;
+  background: rgba(8, 11, 12, 0.52);
+  transform: skewY(-1.1deg);
+}
+
+.finish-big {
+  display: block;
+  font-size: clamp(44px, min(13.5vh, 14vw), 168px);
+  line-height: 1;
+  letter-spacing: 0.035em;
+  text-transform: uppercase;
+}
+
+.finish-small {
+  display: block;
+  min-height: 1.3em;
+  margin-top: 0.5em;
+  font-size: clamp(17px, 2.7vh, 34px);
+  line-height: 1.3;
+  color: var(--text);
+}
+
+.finish.going {
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+
+.finish.calm {
+  animation: finish-appear 0.2s both;
+}
+
+.finish-shade {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 46%, rgba(8, 11, 12, 0.3) 20%, rgba(8, 11, 12, 0.86) 95%);
+}
+
+.finish[hidden],
+.finish-shade[hidden] {
+  display: none;
+}
+
+#hud,
+#run > * {
+  transition: opacity 0.3s;
+}
+
+.finishing #hud,
+.finishing #run > :not(.finish):not(.finish-shade) {
+  opacity: 0;
+}
+
+@keyframes finish-come {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scale(1.3);
+  }
+}
+
+@keyframes finish-drift {
+  from {
+    transform: translateY(-50%) scale(1);
+  }
+  to {
+    transform: translateY(-50%) scale(1.045);
+  }
+}
+
+@keyframes finish-appear {
+  from {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .mode-edge.hurry {
     animation: none;

@@ -9,6 +9,13 @@ describe('through the gate', () => {
     for (let ms = 89_900; ms < 90_200; ms += 1000 / 60) { const at = r.step(5, gateZ(5) + 0.06 * (ms - 90_005), ms); if (at === at) told.push(at); }
     expect(told).toHaveLength(1); expect(told[0]).toBeCloseTo(90_005, 6);
   });
+  it('knows whether it was driven through, for the picture of it: only in the step that does it', () => {
+    const r = new RaceRun(); let seen = 0;
+    for (let ms = 89_900; ms < 90_200; ms += 1000 / 60) { r.step(5, gateZ(5) + 0.06 * (ms - 90_005), ms); if (r.crossed) seen++; }
+    expect(seen).toBe(1);
+    const late = new RaceRun(); late.step(5, gateZ(5) + 3, 70_000); expect(late.crossed).toBe(false); // the page was reloaded beyond it
+    const put = new RaceRun(); put.step(5, 100, 1000); put.step(5, gateZ(5) + 1, 1016); expect(put.crossed).toBe(false);
+  });
   it('counts on the first step when the page was reloaded beyond it, and never in a cruise or before the start', () => {
     expect(new RaceRun().step(5, gateZ(5) + 3, 70_000)).toBe(70_000);
     expect(new RaceRun().step(0, 9e5, 70_000)).toBeNaN();

@@ -6,7 +6,8 @@ import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
 
 const LEVELS = 5;
 
-const DOWN = /* glsl */`
+/** One step to half the size (softFocus.ts uses it, too: without FIRST it keeps everything). */
+export const DOWN = /* glsl */`
 uniform sampler2D tFrom;
 uniform vec2 uUsed;
 uniform vec2 uTexel;

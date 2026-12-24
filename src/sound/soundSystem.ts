@@ -42,6 +42,8 @@ export class SoundFrame {
   wet = 0; rain = 0; storm = 0; flash = 0; strike = 0;
   /** How far inside a tunnel the listener is, 0..1. */
   cover = 0;
+  /** The finish in slow motion (game/finishShow.ts), 0..1: the world sounds far away and deep. */
+  slow = 0;
   /** Hazard lights of our car: on now, blinking at all. */
   hazardLit = false; hazards = false;
   readonly friends: readonly HeardCar[] = Array.from({ length: NEAR_FRIENDS }, heardCar);
@@ -51,7 +53,7 @@ export class SoundFrame {
   private readonly far = { friends: new Float32Array(NEAR_FRIENDS), traffic: new Float32Array(NEAR_TRAFFIC), sirens: new Float32Array(NEAR_SIRENS) };
 
   begin(): void {
-    this.quiet = true; this.cover = 0; this.inside = this.engine = this.airborne = this.hazards = this.hazardLit = false;
+    this.quiet = true; this.cover = this.slow = 0; this.inside = this.engine = this.airborne = this.hazards = this.hazardLit = false;
     this.redline = this.shiftTime = this.speed = this.slide = this.scrape = this.gas = this.grooves = this.draft = this.scrub = this.gust = 0;
     for (const c of this.friends) c.on = false;
     for (const c of this.traffic) c.on = false;
@@ -111,6 +113,9 @@ const BREATH = 0.25;
 const SHIFT_CUT = 0.075;
 /** The limiter cuts the fuel so many times a second, from this share of the red line on (the automatic shifts before it). */
 const LIMITER = { hz: 10, from: 0.99 } as const;
+
+/** The upper end of what is heard, Hz, in slow motion (0..1). */
+const muffled = (hz: number, slow: number): number => (slow > 0 ? hz * (480 / hz) ** slow : hz);
 
 /** A voice that changes to another car first goes quiet for this long, s: cut at full volume it would click. */
 const CUT = 0.05;
@@ -516,7 +521,8 @@ export class SoundSystem {
     }
     m.world.to(1);
     // Inside, the body takes the edge off everything; the engine's drone stays.
-    m.walls.to(f.inside ? 0.8 : 1); m.tone.to(f.inside ? 1500 : 16000); m.bayTone.to(f.inside ? 3600 : 9000);
+    // (In slow motion everything is as if under water.)
+    m.walls.to((f.inside ? 0.8 : 1) * (1 - 0.3 * f.slow)); m.tone.to(muffled(f.inside ? 1500 : 16000, f.slow)); m.bayTone.to(muffled(f.inside ? 3600 : 9000, f.slow));
     m.echo?.to(ECHO.loud * f.cover);
     const v = Math.abs(f.speed), fast = Math.min(1, v / 65), l = m.loops, soak = 1 - 0.75 * f.wet;
 

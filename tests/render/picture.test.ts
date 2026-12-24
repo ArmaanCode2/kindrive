@@ -63,6 +63,18 @@ describe('Picture', () => {
     expect(p.hdr).toBe(false); p.beginWorld(); expect(f.target()).toBeNull();
   });
 
+  it('out of focus: the smaller pictures are made only while they are needed, as many as it takes, and their memory goes with the blur', () => {
+    const f = fakeRenderer(); const p = new Picture(f.renderer); p.setOptions({ ...TIERS.high, bloom: false }); p.setSize(HD);
+    const soft = () => (p as unknown as { soft: { levels: THREE.WebGLRenderTarget[] } }).soft.levels, u = () => (p as unknown as { material: THREE.ShaderMaterial }).material.uniforms;
+    p.finish(false); expect(f.passes).toHaveLength(1); expect(soft()).toHaveLength(0);
+    p.mood.set(0.2, 0.5, 1, 0); f.passes.length = 0; p.finish(false);
+    expect(f.passes).toHaveLength(2); expect(soft().map((t) => t.width)).toEqual([960, 480, 240, 120]); expect(u().uMood.value.toArray()).toEqual([0.8, 0.5, 1, 0]); expect(u().tSoft.value[3]).toBe(soft()[3].texture);
+    p.mood.x = 0.74; f.passes.length = 0; p.finish(true); expect(f.passes).toHaveLength(4); // three steps are enough for this
+    p.setSize({ ...HD, height: 900 }); p.finish(false); expect(soft()[0].height).toBe(450);
+    p.mood.set(0, 1, 0, 0); f.passes.length = 0; p.finish(false); expect(f.passes).toHaveLength(1); expect(soft()).toHaveLength(0); expect(u().tSoft.value).toEqual([null, null, null, null]);
+    p.warm(); expect(soft()).toHaveLength(0); expect(f.target()).toBeNull();
+  });
+
   it('streaks of speed: none in town traffic, longer the faster, never without end; from inside only the world has them', () => {
     expect(speedBlur(0)).toBe(0); expect(speedBlur(8)).toBe(0); expect(speedBlur(28)).toBeGreaterThan(0.015); expect(speedBlur(60)).toBeGreaterThan(speedBlur(28)); expect(speedBlur(-28)).toBe(speedBlur(28)); expect(speedBlur(500)).toBe(0.075);
     const f = fakeRenderer(); const p = new Picture(f.renderer); p.setOptions(TIERS.high); p.setSize(HD); p.rush.set(0.5, 0.6, 0.03);

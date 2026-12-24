@@ -93,6 +93,8 @@ export const SHAKE_DECAY_S = 0.4;
 /** Largest shake amplitude, metres (rotation: SHAKE_ROT_PER_M radians per metre of amplitude). */
 export const SHAKE_MAX = 0.2;
 const SHAKE_ROT_PER_M = 0.3;
+/** How far the camera leans at a finish, rad. */
+const DRAMA_LEAN = 0.05;
 /** Speed changes up to this (m/s) don't shake; each m/s above adds SHAKE_PER_MS metres. */
 const SHAKE_FLOOR = 2;
 const SHAKE_PER_MS = 0.02;
@@ -156,6 +158,8 @@ export class CameraRig {
   steady = false;
   /** How much of all that there is, 0..1 (settings). At 0 it is as steady. */
   movement = 1;
+  /** The finish of a race (finishShow.ts), 0..1: the picture closes in on the car and leans a little. */
+  drama = 0;
   /** How the camera itself moves along with what it shows, m/s: the rain and the streaks of speed go by it. */
   readonly velocity = new THREE.Vector3();
   // The chase camera: which way it stands behind the car, its height, how far it fell back, the slope it follows.
@@ -206,6 +210,12 @@ export class CameraRig {
   panel = 0;
   /** What follows the body after a crash; the game tells it what stands around. */
   readonly crash = new CrashCamera();
+  /** The car is somewhere else from this picture on: behind it at once, nothing swings there. */
+  cut(): void {
+    this.initialised = false;
+    this.headSway.set(0, 0, 0);
+    this.lean.x = this.lean.v = this.nudged.x = this.nudged.v = 0;
+  }
   /** The followed car's horizontal heading at the last car-mode update. */
   private readonly heading = new THREE.Vector3(0, 0, 1);
 
@@ -473,7 +483,7 @@ export class CameraRig {
       this.tmpV.set(this.eye.x, this.eye.y + this.eyeRaise, this.eye.z + 0.04);
       cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).addScaledVector(this.headSway, this.unrest);
       cam.quaternion.copy(rot).multiply(this.tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.PI)).multiply(this.lookQ);
-      cam.fov = 70 + this.fovOffset + 0.55 * widerAt(speed);
+      cam.fov = 70 + this.fovOffset + 0.55 * widerAt(speed) - 5 * this.drama * this.unrest;
       this.sway(dt);
       this.buffet(speed, BUFFET_INSIDE);
       this.tilt(0.5);
@@ -495,7 +505,7 @@ export class CameraRig {
     // It looks where the car points: into the bend.
     this.tmpTarget.set(pos.x + Math.sin(to) * setup.lookAhead, this.level + setup.lookHeight + this.slope * setup.lookAhead, pos.z + Math.cos(to) * setup.lookAhead);
     cam.lookAt(this.tmpTarget);
-    cam.fov = setup.fov + this.fovOffset + widerAt(speed);
+    cam.fov = setup.fov + this.fovOffset + widerAt(speed) - 11 * this.drama * this.unrest;
     this.sway(dt);
     this.buffet(speed, BUFFET);
     this.tilt(1);
@@ -504,7 +514,7 @@ export class CameraRig {
 
   /** The lean into a bend and the nudge of a close pass, added to the finished camera: where it looks stays as exact as it was. */
   private tilt(share: number): void {
-    const unrest = this.unrest, n = Math.max(-1, Math.min(1, this.nudged.x)) * unrest * share, lean = this.lean.x * LEAN * unrest * share;
+    const unrest = this.unrest, n = Math.max(-1, Math.min(1, this.nudged.x)) * unrest * share, lean = (this.lean.x * LEAN + DRAMA_LEAN * this.drama) * unrest * share;
     if (n !== 0) this.camera.translateX(-NUDGE * n); // (to the left is -x for a camera)
     if (n !== 0 || lean !== 0) this.camera.rotateZ(lean + NUDGE_TURN * n);
   }

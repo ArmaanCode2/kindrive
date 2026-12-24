@@ -145,6 +145,8 @@ export class Simulation {
   private ghostSteps = 0;
   /** Physics steps it may stay one after those, while somebody faster is close behind. */
   private ghostHold = 0;
+  /** The finish is on the picture (coast). */
+  private coasting = false;
   /** Physics steps run since the car was paused (paused time that was actually simulated). */
   private pausedSteps = 0;
   /** Run time right after the previous syncRunTime call (NaN: none since the run started). */
@@ -506,6 +508,17 @@ export class Simulation {
     this.fillSnapshot();
   }
 
+  /**
+   * The race is over for us and the picture shows the finish (game/finishShow.ts): nobody sees the road, so the car is a ghost. After
+   * it, it is solid once nobody is in its way and nobody faster close behind, as after a pause.
+   */
+  coast(on: boolean): void {
+    if (on === this.coasting) return;
+    this.coasting = on;
+    this.ghostHold = on ? 0 : GHOST_HOLD_STEPS;
+    this.updateGhost();
+  }
+
   /** Police chase: our car has another engine from now on, and drives through everybody for a moment (as after a pause). */
   retune(tune: Tune): void {
     this.car.retune(tune);
@@ -576,6 +589,7 @@ export class Simulation {
     this.sky = sky;
     this.paused = false;
     this.ghostSteps = 0;
+    this.coasting = false;
     this.ghostHold = 0;
     this.pausedSteps = 0;
     this.crashed = false;
@@ -687,7 +701,7 @@ export class Simulation {
   }
 
   private updateGhost(): void {
-    let ghost = this.paused || this.ghostSteps > 0;
+    let ghost = this.paused || this.coasting || this.ghostSteps > 0;
     if (!ghost && this.ghost) {
       // Turning solid inside a traffic car would fling both apart: wait until the way is clear.
       const t = this.car.currPos, q = this.car.currRot;
