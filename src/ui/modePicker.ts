@@ -36,9 +36,9 @@ export interface ModePicker {
 
 /** `onTeams` null: the small one in the run menu, without the card that explains the mode and without seats (they are taken in the lobby). */
 export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => void) | null): ModePicker {
-  const root = el('div', 'mode-picker');
+  const root = el('div', 'mode-picker'), act = (e: HTMLElement, name: string): void => { e.dataset.act = onTeams ? name : `next-${name}`; };
   const modeLabel = el('label', 'field'), mode = el('select', 'input');
-  mode.dataset.act = 'mode';
+  act(mode, 'mode');
   for (const m of MODES) {
     const o = el('option', '', MODE_NAMES[m]);
     o.value = m;
@@ -50,7 +50,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
   const modeName = el('span', 'field-label', 'Mode');
   modeLabel.append(modeName, mode);
   const lengthLabel = el('label', 'field'), length = el('select', 'input');
-  length.dataset.act = 'race-length';
+  act(length, 'race-length');
   lengthLabel.append(el('span', 'field-label', 'Finish after'), length);
   isolateKeys(mode); // arrow keys and letters pick an entry, they do not steer
   isolateKeys(length);
@@ -58,11 +58,11 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
   row.append(modeLabel, lengthLabel);
   const strictLabel = el('label', 'race-strict'), strict = el('input', 'race-box');
   strict.type = 'checkbox';
-  strict.dataset.act = 'race-strict';
+  act(strict, 'race-strict');
   strictLabel.append(strict, el('span', '', 'Strict: touch the traffic and you are out'));
   // Co-pilot: the fog in the driver's windows (`cloth`, as it was called at first), the taps on the shoulder, and seats for everybody.
   const clothLabel = el('label', 'field'), cloth = el('select', 'input');
-  cloth.dataset.act = 'cloth';
+  act(cloth, 'cloth');
   for (const [value, text] of [['', 'Normal'], ['thin', 'Thin: blurred shapes'], ['thick', 'Thick: no light at all']]) {
     const o = el('option', '', text);
     o.value = value;
@@ -74,7 +74,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
   const tapsLabel = el('label', 'race-strict'), taps = el('input', 'race-box');
   taps.type = 'checkbox';
   taps.checked = true; // (on, until the leader switches it off)
-  taps.dataset.act = 'taps';
+  act(taps, 'taps');
   tapsLabel.append(taps, el('span', '', 'The guide can tap the driver on the shoulder'));
   const teams = el('button', 'btn', 'Make teams');
   teams.type = 'button';
@@ -82,7 +82,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
   if (onTeams) teams.addEventListener('click', onTeams);
   const skip = el('button', 'btn small', 'Skip this mode');
   skip.type = 'button';
-  skip.dataset.act = 'skip-mode';
+  act(skip, 'skip-mode');
   let now: Readonly<RaceChoice> = PARTY[0], here = 1;
   skip.addEventListener('click', () => onPick(nextRound(now, here)));
   const card = el('ul', 'mode-card'), lines = [0, 1, 2].map(() => el('li', ''));

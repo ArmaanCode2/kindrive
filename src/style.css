@@ -343,6 +343,19 @@ body {
   .sign-title.big {
     font-size: 34px;
   }
+
+  .panel.menu {
+    padding-block: 10px 12px;
+  }
+
+  .menu .sign {
+    margin-bottom: 11px;
+    padding-block: 12px 11px;
+  }
+
+  .panel.menu > :is(.field, .sky-picker) {
+    margin-bottom: 10px;
+  }
 }
 
 .field {
@@ -1285,6 +1298,14 @@ body {
   font-size: 15px;
   text-overflow: ellipsis;
   cursor: pointer;
+}
+
+/* A phone: the three still stand in one row, in smaller letters. */
+@media (max-width: 420px) {
+  .sky-picker select {
+    padding-inline: 4px 0;
+    font-size: 13px;
+  }
 }
 
 .traffic-line {

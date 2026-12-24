@@ -1,10 +1,13 @@
 import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
 import { describe, expect, it } from 'vitest';
 import {
-  initialLobbyState, isRunScreen, lobbyReducer, lobbyView, opensAgain, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
+  initialLobbyState, isRunScreen, lobbyReducer, lobbyView, nextChoice, opensAgain, playerTag, readyProgress, readyText, restartProgress, restartText, roleChoices,
   findPlayer, roleText, runToStart, SEAT_NAMES, viewModeOf, waitLine, type LobbyAction, type LobbyState,
 } from '../../src/ui/lobbyState';
 import { BUILD_ID, MAX_PLAYERS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
+import { PARTY } from '../../src/game/party';
+import { choiceOf } from '../../src/game/race';
+import { choiceName } from '../../src/ui/modePicker';
 
 const player = (id: number, over: Partial<PlayerInfo> = {}): PlayerInfo => ({
   id, nickname: `P${id}`, connected: true, ready: false, restart: false, status: 'lobby', leader: id === 0, away: false, role: 'driver', seat: null, hazards: false, car: 'fortuner' as const, ...over,
@@ -23,6 +26,17 @@ function apply(...actions: LobbyAction[]): LobbyState {
 
 const welcome = (r: RoomSnapshot, you = 1): LobbyAction => ({ type: 'message', msg: { t: 'welcome', you, room: r, now: 0 } });
 const roomMsg = (r: RoomSnapshot): LobbyAction => ({ type: 'message', msg: { t: 'room', room: r } });
+
+describe('what the next run will be', () => {
+  it('is told during a run, once the leader has picked something else than what is played', () => {
+    const run = running([player(0, { status: 'driving' }), player(1, { status: 'driving' })]);
+    expect(nextChoice(run)).toBeNull();
+    expect(nextChoice({ ...run, race: choiceOf('race', 5) })).toEqual({ km: 5, strict: false });
+    expect(nextChoice(room({ race: choiceOf('race', 5) }))).toBeNull(); // (in the lobby everybody sees it anyway)
+    expect(nextChoice(null)).toBeNull();
+    expect([CRUISE, choiceOf('race', 20), choiceOf('last'), choiceOf('copilot'), PARTY[2]].map(choiceName)).toEqual(['Cruise', 'Race, 20 km', 'Last one out', 'Co-pilot, 5 km', 'Party night, Police chase, 5 km']);
+  });
+});
 
 describe('lobby reducer', () => {
   it('starts connecting, then shows the lobby after the welcome', () => {

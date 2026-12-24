@@ -776,7 +776,7 @@ export class MultiplayerSession {
   /** What R does now: a vote for another run, or one as soon as the countdown is over, or nothing of the kind (police far behind the others come back with it). */
   get voting(): 'now' | 'soon' | 'none' {
     if (this.state.failure || this.state.room?.phase !== 'running' || this.farBehind || this.localNow() - this.caughtUpAt <= CATCH_UP_KEY_MS) return 'none';
-    return this.presentRunMs() >= 0 ? 'now' : 'soon';
+    return this.presentRunMs() < 0 ? 'soon' : 'now';
   }
 
   /** The car this player wants from the next run on. The room is told until it has it (see syncCar). */

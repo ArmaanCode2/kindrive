@@ -165,6 +165,22 @@ Every run has its own weather and time of day. By default both are random: the w
 
 At night the street lamps and all headlights are on. Rain and fog switch the headlights on by day too.
 
+## How much traffic
+
+You pick how full the road is, right beside weather and time of day. The choice counts from the next run on, in solo also after R.
+
+| Level | What it is like |
+|---|---|
+| Very light | A nearly empty road, good to learn |
+| Light | Few cars, lots of room to pass |
+| Normal (default) | Some cars at first, more the further you drive |
+| Heavy | Many cars, look for the gaps |
+| Rush hour | As many cars as possible, for experts |
+
+- **Solo:** in the start menu. The game remembers it.
+- **In a room:** the leader picks it in the lobby and everybody sees it. All players have the same cars on the road, also those who join late, watch or reload the page.
+- It counts in Cruise, Race, Last one out, Police chase and in the rounds of a party night. **Co-pilot** always has light traffic of its own, so there is nothing to pick there.
+
 ## The road
 
 Three lanes each way, with long bends and hills, a concrete barrier in the middle and steel guardrails outside. The road runs through meadows, forest, along a coast, through a red canyon, past towns and over the mountains; every run has a road of its own, with other bends, hills and another order of landscapes, and it is the same for everyone in a room. Traffic changes lanes by itself and signals first, so watch the indicators: a car may move over in front of you.
@@ -188,6 +204,7 @@ You can also change the level with F4 while driving, and the choice is remembere
 - A room holds up to 8 players. Anyone with the 6-character code or the link can join. A ninth player sees "This lobby is full".
 - When every player in the lobby has pressed **I'm ready**, the run starts for everyone 3 seconds later, from the same start time and the same traffic. Each player gets their own starting spot.
 - To start a new run, every player still in the room has to press R. Until then nothing happens, and the screen shows how many have pressed, for example "3 of 4 pressed restart". There is no respawn.
+- The leader can pick another mode for the next run without sending everybody back to the lobby: Esc, **Next run**. Everybody then reads at the side what comes next, and the vote starts it. The run menu also has a button for the vote.
 - If you switch to another tab or window, your car brakes and turns into a ghost that traffic passes through. You can come back within 15 seconds and carry on. After 15 seconds you are out until the next run. A lost connection works the same way, and the game reconnects by itself.
 - A player whose tab has been hidden for more than 60 seconds, in the lobby or in a run, or who has been out for that long without touching the controls, is marked "away" and no longer has to press ready or restart. Coming back or pressing anything undoes it.
 - The first player in the room is the leader, marked with a star. In the lobby the leader can remove a player, for example a friend who sits there but never gets ready. A removed player can join again with the link. If the leader is the one who does nothing for 60 seconds while somebody else is ready, the next player becomes the leader.

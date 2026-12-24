@@ -11,7 +11,7 @@ const WEATHER_NAMES: Record<Weather | 'random', string> = {
 const TIME_NAMES: Record<DayTime | 'random', string> = { random: 'Random', morning: 'Morning', day: 'Midday', evening: 'Sunset', night: 'Night' };
 
 const TRAFFIC_NAMES: Record<TrafficLevel, string> = { calm: 'Very light', light: 'Light', normal: 'Normal', busy: 'Heavy', packed: 'Rush hour' };
-/** For somebody who has never played it. (The road fills up with the distance at every level.) */
+/** For somebody who has never played it. */
 export const TRAFFIC_LINES: Record<TrafficLevel, string> = {
   calm: 'Very light traffic: a nearly empty road, good to learn.',
   light: 'Light traffic: few cars, lots of room to pass.',
