@@ -365,7 +365,7 @@ function thread(seed: number, li: number, g: number, c: number): void {
   const half = pick('over', u(4)) / 2;
   // While the way is at the side, somebody stands in the middle lane beside it. They may move over, away from the way: there the lane has
   // room for them. (Never the other way round: whoever goes where they were would have them in their side.)
-  const from = turn[odd ? 2 : 1] + half, till = turn[odd ? 3 : 2] - half, moves = ((h >>> 1) & 255) < 256 * laid.movers, away = 2 - side, keep = pick('room', 0);
+  const from = turn[odd ? 2 : 1] + half, till = turn[odd ? 3 : 2] - half, moves = ((h >>> 1) & 255) < 256 * laid.movers, away = 2 - side, keep = pick('room', 0) + 1;
   filled = 0;
   let open = way[0] === x ? Number.NaN : start + rest + 9 * u(8 + x);
   for (let k = 1; k <= 4; k++) {
