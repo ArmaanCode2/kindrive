@@ -74,6 +74,23 @@ describe('touching the traffic', () => {
     const r = meet('m8', 5, 'rear', 0.5, 3); expect(r.hits).toBe(0); expect(r.lost).toBeLessThan(3);
   });
 
+  it('nudging a small car from behind leaves it on its way at every small difference of speed, not by chance', () => {
+    for (const [car, model] of [['swift', 0], ['swift', 1], ['fortuner', 0], ['fortuner', 1]] as const) {
+      for (const closing of [0.5, 0.8, 1, 1.2, 1.4]) {
+        const r = meet(car, model, 'rear', closing, 2), what = `${car} behind a ${MODELS[model].name}, ${closing} m/s faster`;
+        expect(r.touches, what).toBeGreaterThan(0); expect(r.hits, what).toBe(0); expect(r.lost, what).toBeLessThan(2.5);
+      }
+      expect(meet(car, model, 'rear', 4, 1).hits, `${car} into a ${MODELS[model].name}`).toBe(1);
+    }
+  });
+
+  it('leaning on the front corner of a car beside us does not stop it', () => {
+    const c = target(1), v = c.velocity / sim.road.tangent(c.z).z; alone('swift', c); let touches = 0, hits = 0;
+    put(c.z + MODELS[1].length / 2 + 0.5, c.offset + (SHAPES.swift.width + MODELS[1].width) / 2 + 0.03, 0, v);
+    for (let i = 0; i < 150; i++) { const h = hold(v, c.offset); sim.step({ ...h, steer: Math.max(-0.05, Math.min(0.05, h.steer)) }); touches += sim.snapshot.touchCount; hits += sim.snapshot.newHitCount; }
+    console.log(`leaning: ${touches} touches, ${hits} hits`); expect(touches).toBeGreaterThan(0); expect(hits).toBe(0);
+  });
+
   it('who runs into us from behind brakes, and does not push us along with our brakes held down', () => {
     for (const car of ['swift', 'm8'] as const) for (const model of [1, 4, 5]) for (const closing of [0.5, 2, 6]) {
       const c = target(model), v = c.velocity / sim.road.tangent(c.z).z, what = `${car}, ${MODELS[model].name} from behind at ${closing}`;
@@ -102,6 +119,21 @@ describe('touching the traffic', () => {
       return got;
     };
     expect(run(false)).toBe(true); expect(run(true)).toBe(false);
+  });
+
+  it('after a jump of the clock we find who stands in us also where the road runs at an angle', () => {
+    const cars: TrafficCar[] = []; let done = 0;
+    for (let from = 2000; from < 200_000 && done < 6; from += 1000) for (let i = 0, n = carsInRange(SEED, AT, from, from + 1000, cars, [0]); i < n && done < 6; i++) {
+      const c = { ...cars[i] }; if (Math.abs(sim.road.lateralSlope(c.z)) < 0.22) continue;
+      for (const side of [-1, 1]) {
+        for (const apart of [3, -1.4]) {
+          alone('swift', c); put(c.z + side * ((MODELS[c.model].length + SHAPES.swift.length) / 2 + apart), c.offset, 0, c.velocity);
+          sim.syncRunTime(AT + 3); sim.syncRunTime(AT); expect(sim.snapshot.ghost, `${MODELS[c.model].name} at ${c.z.toFixed(0)}, ${side * apart} m`).toBe(apart < 0);
+        }
+      }
+      done++;
+    }
+    expect(done).toBe(6);
   });
 
   it('after a jump of the clock we are solid again only when nobody is in us', () => {
