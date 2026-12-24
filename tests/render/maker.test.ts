@@ -13,7 +13,7 @@ async function side(): Promise<Side> {
 const workerOf = (there: Side, asked: string[]) => class {
   onmessage: ((e: { data: unknown }) => void) | null = null; onerror: (() => void) | null = null;
   postMessage({ n, order }: { n: number; order: import('../../src/render/carMaker').Order }): void {
-    asked.push(JSON.stringify(order));
+    asked.push('car' in order ? `${order.car} ${order.level}` : order.person);
     void there.work.make(order).then(({ parcel, hand }) => this.onmessage?.({ data: structuredClone({ n, parcel }, { transfer: hand }) }), (e: unknown) => this.onmessage?.({ data: { n, error: String(e) } }));
   }
   terminate(): void {}
@@ -40,7 +40,7 @@ describe('the maker', () => {
     for (const s of [page, direct]) { await s.cars.loadCar('brz', 2); s.cars.showCar('brz'); }
     await direct.cars.loadCar('brz', 1); for (const step of [...direct.cars.steps('brz', 1), ...direct.cabins.cabinSteps('brz', 1)]) step();
     expect(page.cars.readyLevel('brz', 1)).toBe(2);
-    expect(await page.maker.bringCar('brz', 1)).toBe(true); expect(asked).toEqual(['{"car":"brz","level":1}']);
+    expect(await page.maker.bringCar('brz', 1)).toBe(true); expect(asked).toEqual(['brz 1']);
     expect(page.cars.readyLevel('brz', 1)).toBe(1); expect(page.cars.hasCar('brz', 1)).toBe(true); expect(page.cars.steps('brz', 1)).toEqual([]); expect(page.cabins.cabinSteps('brz', 1)).toEqual([]);
     const a = page.cars.playerCar('brz', 1), b = direct.cars.playerCar('brz', 1);
     for (const k of ['body', 'hood', 'windows', 'screen', 'whole'] as const) same(a[k], b[k], k);

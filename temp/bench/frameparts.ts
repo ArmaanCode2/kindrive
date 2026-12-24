@@ -32,7 +32,7 @@ it('chunks of the road', () => {
     const m = new ChunkManager(new Road(9), physics, scene, mat(), mat(), mat(), mat(), mat(), mat(), tier.shadowMapSize > 0);
     m.setPlants(tier.plants); m.setNearDetail(name !== 'low'); m.setAhead(tier.drawDistance);
     for (let z = 0; z < 1500; z += 5) m.update(z); // (warm)
-    const c = clock(); for (const f of ['build', 'writeProps', 'writeHouses', 'writePlants', 'packPlants', 'hideProps']) c.wrap(m, f, f);
+    const c = clock(); for (const f of ['writeGround', 'writeProps', 'writeHouses', 'writePlants', 'packPlants', 'hideProps']) c.wrap(m, f, f);
     const all: number[] = []; for (let z = 1500; z < 9000; z += 0.8) { const t = performance.now(); m.update(z); all.push(performance.now() - t); }
     console.log(`== road of ${name}\n${line('update, every frame', all)}\n${line('update, frames over 0.5', all.filter((x) => x > 0.5))}\n${[...c.times].map(([k, l]) => line(k, l)).join('\n')}`);
   }

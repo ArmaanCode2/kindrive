@@ -6,9 +6,11 @@ import type { CarId } from '../vehicle/cars';
 import { cabinOf, cabinSteps } from './cabinKit';
 import { pack, type Parcel } from './parcel';
 import { loadPerson, personPack, personShapes, type PersonLevel } from './people';
-import { loadCar, madeOf, showCar, steps } from './playerModels';
+import type { CarPack } from './models/pack';
+import { loadCar, madeOf, showCar, steps, takePack } from './playerModels';
 
-export type Order = { car: CarId; level: 0 | 1 } | { person: CharacterId };
+/** `simple`: the file of levels 2 and 3, which the page has already: parts of it are in every level. */
+export type Order = { car: CarId; level: 0 | 1; simple: CarPack } | { person: CharacterId };
 
 export async function make(order: Order): Promise<{ parcel: Parcel; hand: ArrayBuffer[] }> {
   if ('person' in order) {
@@ -17,7 +19,7 @@ export async function make(order: Order): Promise<{ parcel: Parcel; hand: ArrayB
     return pack({ colors, sleeve, hand, shapes: ([0, 1, 2] as PersonLevel[]).map((l) => personShapes(order.person, l)) });
   }
   const { car, level } = order;
-  await loadCar(car, 2); // (parts of the simple one are in every level)
+  takePack(car, order.simple);
   showCar(car);
   await loadCar(car, level);
   for (const step of [...steps(car, level), ...cabinSteps(car, level)]) step();

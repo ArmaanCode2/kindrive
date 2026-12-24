@@ -7,7 +7,7 @@ import type { Order } from './carMaker';
 import { unpack, type Parcel } from './parcel';
 import { hasPerson, loadPerson, takePerson, type PersonShapes } from './people';
 import type { PersonPack } from './people/pack';
-import { hasCar, loadCar, takeMade } from './playerModels';
+import { hasCar, loadCar, packOf, takeMade } from './playerModels';
 
 /** The worker keeps some megabytes: with nothing to do for so long it is closed. */
 const IDLE_MS = 20_000;
@@ -63,7 +63,7 @@ function send(order: Order): Promise<unknown> {
 export async function bringCar(id: CarId, level: 0 | 1): Promise<boolean> {
   if (hasCar(id, level)) return false;
   try {
-    const { made, cabin } = await send({ car: id, level }) as { made: [string, unknown][]; cabin: Cabin };
+    const { made, cabin } = await send({ car: id, level, simple: packOf(id) }) as { made: [string, unknown][]; cabin: Cabin };
     if (hasCar(id, level)) return false;
     takeMade(id, level, made);
     takeCabin(id, level, cabin);

@@ -27,10 +27,10 @@ const LAMPS_PER_CHUNK = 2, MARKERS_PER_CHUNK = 4, RAIL_POSTS_PER_CHUNK = 100;
 const MAX_CHUNKS = 11;
 /** The farthest the road is built ahead, in chunks: two lie behind, and one is the next on its way. */
 const MOST_AHEAD = 7;
-/** The next chunk is begun this many metres before it is needed, and its plants are planted in this many pieces. */
-const BEGIN = 24, PLANT_PIECES = 3;
+/** The next chunk is begun this many metres before it is needed. Its plants are planted in pieces, from each of these places to the next: a tree takes longer to place than a tuft of grass. */
+const BEGIN = 28, PLANT_FROM: readonly number[] = [0, 45, 95, MAX_WOODS, MAX_WOODS + 0.5 * MAX_WOODS * TUFTS_PER_PLACE, MAX_PLANTS];
 /** Its road and land, then what stands there, then the plants. */
-const PIECES = 2 + PLANT_PIECES;
+const PIECES = 2 + PLANT_FROM.length - 1;
 /** Shadows of so many trees at once, per kind. */
 const SHADE = 90;
 /** Chunks built per update while the view turns round (a whole new range in one frame would drop frames). */
@@ -394,7 +394,7 @@ export class ChunkManager {
     c.done++;
     if (piece === 0) this.writeGround(c);
     else if (piece === 1) this.writeProps(c);
-    else this.writePlants(c, Math.floor((MAX_PLANTS * (piece - 2)) / PLANT_PIECES), Math.floor((MAX_PLANTS * (piece - 1)) / PLANT_PIECES));
+    else this.writePlants(c, PLANT_FROM[piece - 2], PLANT_FROM[piece - 1]);
   }
 
   private writeGround(c: Chunk): void {

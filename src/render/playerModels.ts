@@ -24,7 +24,9 @@ const FILES: Readonly<Record<CarId, readonly [Parts, Parts, () => Promise<{ PACK
   m8: [() => import('./models/m8Fine'), () => import('./models/m8Mid'), () => import('./models/m8')],
   scorpio: [() => import('./models/scorpioFine'), () => import('./models/scorpioMid'), () => import('./models/scorpio')],
 };
-function packOf(id: CarId): CarPack {
+/** The simple file of a car, which came another way (carMaker.ts). */
+export function takePack(id: CarId, pack: CarPack): void { packs[id] ??= pack; }
+export function packOf(id: CarId): CarPack {
   const p = packs[id];
   if (!p) throw new Error(`the model of the ${id} is not here (loadCar)`);
   return p;
