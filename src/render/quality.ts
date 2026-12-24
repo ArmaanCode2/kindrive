@@ -54,12 +54,12 @@ export const TIERS: Record<TierName, Tier> = {
   },
   mid: {
     name: 'mid', targetFps: 60, targetHeight: 1080, renderScale: 0.85, maxRenderScale: 1, minRenderScale: 0.6, maxPixelRatio: 1.5,
-    drawDistance: 420, shadowMapSize: 1024, anisotropy: 4, carDetail: 80, maxTraffic: 90, mirrorEveryNFrames: 3,
+    drawDistance: 420, shadowMapSize: 1024, anisotropy: 4, carDetail: 80, maxTraffic: 110, mirrorEveryNFrames: 3,
     hdr: true, samples: 2, bloom: true, reflection: 'lights', plants: 90, rainDrops: 1500, puffs: 240,
   },
   high: {
     name: 'high', targetFps: 60, targetHeight: 1440, renderScale: 1, maxRenderScale: 1, minRenderScale: 0.7, maxPixelRatio: 1.5,
-    drawDistance: 600, shadowMapSize: 2048, anisotropy: 8, carDetail: 130, maxTraffic: 120, mirrorEveryNFrames: 1,
+    drawDistance: 600, shadowMapSize: 2048, anisotropy: 8, carDetail: 130, maxTraffic: 140, mirrorEveryNFrames: 1,
     hdr: true, samples: 4, bloom: true, reflection: 'scene', plants: 150, rainDrops: 3600, puffs: 520,
   },
 };
