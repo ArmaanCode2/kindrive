@@ -73,6 +73,7 @@ import { LAMP, LIT_POSTS, patchSurface, updateWorks, updateWorld, WORLD } from '
 import { carsInRange, DEFAULT_TRAFFIC, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar, type TrafficLevel } from '../traffic/conveyor';
 import { carHeading } from '../traffic/lanePose';
 import { Nerves } from '../traffic/nerves';
+import type { Other, placeBack } from '../traffic/roomiest';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
 import { findPlayer, hasCar, SEAT_NAMES } from '../ui/lobbyState';
@@ -709,8 +710,9 @@ export class Game {
    */
   private comeBack(z: number, speed: number): void {
     const you = Math.max(0, this.session?.you ?? 0);
-    // (Who sees nothing comes back where the traffic is as slow as they are; whoever sees, in their own lane.)
-    this.sim.comeBack(z, ROAD.laneOffset(this.session?.blind ? 0 : you % ROAD.lanes, -1), speed);
+    // (Who sees nothing comes back where the traffic is as slow as they are; whoever sees, where there is room.)
+    const at = this.session?.blind || !this.findPlace ? { z, lane: this.session?.blind ? 0 : you % ROAD.lanes } : this.findPlace(this.sim.trafficSeed, this.sim.runTime, z, speed, you, this.inTheWayAt(z, you));
+    this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
     this.race.moved();
     this.afterRestart();
     this.crash.comeBack(you);
@@ -721,6 +723,16 @@ export class Game {
     this.carDirty = false;
     this.drawnValid[you] = false;
     this.onRideUndone(); // (a crash menu that was opened by hand)
+  }
+
+  /** The others' cars and the wrecks near world z `z`, for whoever comes back there. */
+  private inTheWayAt(z: number, you: number): Other[] {
+    const list: Other[] = [], { road, snapshot } = this.sim, wrecks = this.crash.wrecks, now = this.session!.timelineMs();
+    const add = (x: number, at: number, speed: number): void => { if (Math.abs(at - z) < 600) list.push({ z: road.alongAt(x, at), offset: road.offsetAt(x, at), speed }); };
+    for (let i = 0; i < MAX_PLAYERS; i++) if (i !== you && this.drawnValid[i]) add(this.drawnPoses[i].px, this.drawnPoses[i].pz, this.wreckDrawn[i] ? 0 : this.remoteSpeed[i]);
+    for (let i = 0; i < snapshot.wreckCount; i++) add(snapshot.wrecks[i].curr.x, snapshot.wrecks[i].curr.z + snapshot.originZ, 0);
+    for (let i = 0; i < wrecks.trafficCount; i++) if (!wrecks.trafficAt(i).own) { const g = wrecks.trafficPose(i, now, this.frameNow, this.wreckModel, this.ghostPose); add(g.px, g.pz, 0); }
+    return list;
   }
 
   /** Another run: its gate, if it is a race, and nobody through it yet. */
@@ -1929,6 +1941,7 @@ export class Game {
   preparePolice(): void {
     this.police.prepare(this.renderer);
     this.sound.wantSirens();
+    void import('../traffic/roomiest').then((m) => { this.findPlace = m.placeBack; }, () => {});
     void import('../render/chaseScene').then((m) => {
       if (this.chaseScene) return;
       this.chaseScene = new m.ChaseScene(this.ctx.scene, this.sim.road, this.propMat, DECOR_LAYER);
@@ -2011,6 +2024,7 @@ export class Game {
     view.hunt(this.lastName, this.lastFar, Math.min(0.93, Math.max(0.07, 0.5 + 0.5 * x)), Math.min(0.86, Math.max(0.24, 0.5 - 0.5 * y)));
   }
   private chaseScene: ChaseScene | null = null;
+  private findPlace: typeof placeBack | null = null;
   private chaseView: ChaseView | null = null;
   private chaseShown = false;
   private spikesFelt = 0;

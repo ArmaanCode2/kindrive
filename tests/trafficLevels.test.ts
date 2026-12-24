@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hashInts, unit } from '../src/core/prng';
 import { scheduledCarLook } from '../src/game/wrecks';
 import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, presence, scheduledCar, setTrafficAmount, START_CLEAR_SECONDS, START_CLEAR_Z, TRAFFIC_LEVELS, type TrafficAmount, type TrafficCar, type TrafficLevel } from '../src/traffic/conveyor';
-import { roomiest } from '../src/traffic/roomiest';
+import { placeBack } from '../src/traffic/roomiest';
 import { ROAD } from '../src/world/road';
 import { initPhysics } from '../src/physics/physics';
 import { closest, drive, driveCar, joinIn, perKm, together } from '../tools/traffictrial';
@@ -156,16 +156,37 @@ describe('the traffic is alive', () => {
 });
 
 describe('who comes back on the road', () => {
-  it('finds a lane with room in every kind of traffic, and keeps their own where that is as good', () => {
+  /** Room to the next bumper before and behind in that lane three seconds later, m from the middle of the car. */
+  const roomAt = (t: number, p: { z: number; lane: number }, speed: number): number => { const at = p.z + speed * 3 + 12; let room = 99; for (const c of collect(9, t + 3, at - 40, at + 40, OUR_LANE_INDEXES)) if (Math.abs(c.offset - ROAD.laneOffset(p.lane, -1)) < 2.5) room = Math.min(room, Math.abs(c.z - at) - MODELS[c.model].length / 2); return room; };
+
+  it('finds room in every kind of traffic, keeps their own lane where that is as good, and two at the same moment never get the same place', () => {
     for (const [level, amount] of RUNS) {
       setTrafficAmount(amount, level);
       let kept = 0;
       for (let k = 0; k < 90; k++) {
-        const t = 40 + k * 3.1, z = 1500 + k * 137, own = k % 3, lane = roomiest(9, t, z, 23, own), at = z + 23 * 3 + 12;
-        if (lane === own) kept++;
-        for (const c of collect(9, t + 3, at - 12, at + 12, OUR_LANE_INDEXES)) if (Math.abs(c.offset - ROAD.laneOffset(lane, -1)) < 2.5) expect(Math.abs(c.z - at) - MODELS[c.model].length / 2, `${level} at ${z}`).toBeGreaterThan(4);
+        const t = 40 + k * 3.1, z = 1500 + k * 137, places = Array.from({ length: 8 }, (_, slot) => placeBack(9, t, z, 23, slot));
+        for (let i = 0; i < 8; i++) {
+          if (places[i].lane === i % 3) kept++;
+          expect(z - places[i].z, level).toBeGreaterThanOrEqual(0); expect(z - places[i].z, level).toBeLessThan(400);
+          expect(roomAt(t, places[i], 23), `${level} at ${z}`).toBeGreaterThan(6);
+          for (let j = 0; j < i; j++) expect(Math.abs(places[i].z - places[j].z)).toBeGreaterThan(11);
+        }
       }
-      if (level !== 'busy' && level !== 'packed') expect(kept, level).toBeGreaterThan(45); // (on a full road only one lane has room: the way through)
+      if (level !== 'busy' && level !== 'packed') expect(kept, level).toBeGreaterThan(360); // (on a full road only one lane has room: the way through)
+    }
+  });
+
+  it('keeps clear of the other players beside and before them, and of a wreck that lies there', () => {
+    for (const level of ['calm', 'normal', 'packed'] as const) {
+      setTrafficAmount('normal', level);
+      for (let k = 0; k < 40; k++) {
+        const t = 40 + k * 5.3, z = 1500 + k * 211, free = placeBack(9, t, z, 23, 1);
+        for (const other of [{ z: free.z + 3, offset: ROAD.laneOffset(free.lane, -1), speed: 23 }, { z: free.z - 4, offset: ROAD.laneOffset(free.lane === 2 ? 1 : free.lane + 1, -1), speed: 25 }, { z: free.z + 81, offset: ROAD.laneOffset(free.lane, -1), speed: 0 }]) {
+          const p = placeBack(9, t, z, 23, 1, [other]), side = Math.abs(ROAD.laneOffset(p.lane, -1) - other.offset);
+          expect(Math.abs(p.z - other.z) > 8 || side > ROAD.laneWidth * 1.3, `${level} ${k}: beside`).toBe(true);
+          expect(side > 2.5 || Math.abs(other.z + other.speed * 3 - (p.z + 81)) > 6, `${level} ${k}: in it later`).toBe(true);
+        }
+      }
     }
   });
 });

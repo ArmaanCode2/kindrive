@@ -5,7 +5,7 @@
 import { AIM } from '../src/game/rollOut';
 import { Simulation, type SimInput } from '../src/game/simulation';
 import { carsInRange, MODELS, OUR_LANE_INDEXES, type TrafficCar, type TrafficLevel } from '../src/traffic/conveyor';
-import { roomiest } from '../src/traffic/roomiest';
+import { placeBack } from '../src/traffic/roomiest';
 import type { CarId } from '../src/vehicle/cars';
 import { steerFor } from '../src/vehicle/handling';
 import { ROAD } from '../src/world/road';
@@ -253,7 +253,7 @@ export function joinIn(car: CarId, seed: number, slot: number, level: TrafficLev
   const sim = new Simulation(1), input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
   sim.takeRoad(seed); sim.restartRun(seed, slot, car, { weather: 'clear', time: 'day' }, 'normal', 'own', level);
   let lane = [1, 2, 0][slot % 3];
-  if (stands === null) { sim.syncRunTime(at); lane = own ? slot % 3 : roomiest(sim.trafficSeed, at, z, 82 / 3.6, slot % 3); sim.comeBack(z, ROAD.laneOffset(lane, -1), 82 / 3.6); }
+  if (stands === null) { sim.syncRunTime(at); const place = own ? { z, lane: slot % 3 } : placeBack(sim.trafficSeed, at, z, 82 / 3.6, slot); z = place.z; lane = place.lane; sim.comeBack(z, ROAD.laneOffset(lane, -1), 82 / 3.6); }
   else for (let i = 0; i < stands * 60; i++) sim.step({ ...input, brake: 1 });
   const w = new RealDriver(sim, 150 / 3.6, lane);
   let ghost = 0, solid = 0, rear = false;
