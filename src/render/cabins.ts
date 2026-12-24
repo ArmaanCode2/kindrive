@@ -61,7 +61,7 @@ export function hazardCorners(car: CarId): THREE.Matrix4[] {
 
 const windows = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
 /** A car's windows but for the windscreen, from its body's origin. */
-function windowsOf(id: CarId, level: number): THREE.BufferGeometry {
+export function windowsOf(id: CarId, level: number): THREE.BufferGeometry {
   const from = playerCar(id, level).windows;
   let g = windows.get(from);
   if (!g) windows.set(from, (g = from.clone().translate(0, -BODY_ORIGIN_HEIGHT, 0)));

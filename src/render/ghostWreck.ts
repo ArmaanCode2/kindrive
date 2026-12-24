@@ -305,7 +305,7 @@ export class GhostWreckView {
     });
   }
   /** Makes a car that has just come ready to be shown as a wreck: some milliseconds, in a picture of their own. */
-  prepare(id: CarId, level: number): void { this.copyOf(playerCar(id, readyLevel(id, level)).whole); }
+  prepare(id: CarId, level: number): THREE.BufferGeometry { return this.copyOf(playerCar(id, readyLevel(id, level)).whole); }
   private copyOf(from: THREE.BufferGeometry): THREE.BufferGeometry {
     let g = this.made.get(from);
     if (!g) this.made.set(from, (g = lowered(from, PLAYER_REST_HEIGHT)));

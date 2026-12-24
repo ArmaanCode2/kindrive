@@ -50,3 +50,36 @@ export function showInstances(mesh: THREE.InstancedMesh, n: number): void {
   sendFirst(mesh.instanceMatrix, n * 16);
   if (mesh.instanceColor) sendFirst(mesh.instanceColor, n * 3);
 }
+
+/**
+ * Takes shapes to the graphics card before they are drawn for the first time. A car in full is some megabytes: all of it in the
+ * picture that first shows it would make that picture late, a part in each of the pictures before does not.
+ */
+export class Courier {
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.Camera();
+  private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
+  private readonly mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
+    vertexShader: 'void main() { gl_Position = vec4( position, 1.0 ); }', fragmentShader: 'void main() { gl_FragColor = vec4( 1.0 ); }', depthTest: false, depthWrite: false,
+  }));
+
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
+    this.mesh.frustumCulled = false;
+    this.scene.add(this.mesh);
+  }
+
+  /** None of it is drawn, but three.js sends all that belongs to what it draws. */
+  send(shape: THREE.BufferGeometry): void {
+    if (!shape.getAttribute('position')?.count) return;
+    const r = this.renderer, before = r.getRenderTarget(), { start, count } = shape.drawRange;
+    this.mesh.geometry = shape;
+    shape.setDrawRange(0, 0);
+    r.setRenderTarget(this.target);
+    r.render(this.scene, this.camera);
+    r.setRenderTarget(before);
+    shape.setDrawRange(start, count);
+  }
+
+  /** At load: its own small shader. */
+  warm(): void { this.send(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0], 3))); }
+}

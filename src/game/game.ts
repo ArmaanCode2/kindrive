@@ -37,10 +37,10 @@ import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
 import { personLevel, seatEye } from '../render/avatar';
 import { GHOST_OPACITY, ghostWreckPose, GhostWreckView, PLAYER_REST_HEIGHT, trafficRestHeight } from '../render/ghostWreck';
 import {
-  compileAhead, CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, SHATTERED, hitShift, warmCrashEffects, WindshieldDecals, type WindshieldState,
+  compileAhead, CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, screenOf, SHATTERED, hitShift, warmCrashEffects, WindshieldDecals, type WindshieldState,
 } from '../render/glass';
 import { RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView } from '../render/ragdollView';
-import { CabinRenderer, hazardLit } from '../render/cabins';
+import { CabinRenderer, hazardLit, windowsOf } from '../render/cabins';
 import { CameraRig, type CameraMode, panelShare } from '../render/cameras';
 import type { CrashSurroundings } from '../render/crashCamera';
 import { startSeconds, type Roadside } from '../render/filmCamera';
@@ -58,18 +58,18 @@ import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, 
 import { lightOf, newLight, type Light } from '../render/atmosphere';
 import { sunShown } from '../render/shafts';
 import { Glows } from '../render/glows';
-import { cabinSteps } from '../render/cabinKit';
+import { cabinOf, cabinSteps, type Cabin } from '../render/cabinKit';
 import { INSIDES } from '../render/cars';
 import { bringCar, bringPerson } from '../render/maker';
 import { personShapes, type PersonLevel } from '../render/people';
-import { hasCar as isHere, isShown, loadCar, readyLevel, showCar, shownAs, steps } from '../render/playerModels';
+import { hasCar as isHere, isShown, loadCar, playerWheel, readyLevel, showCar, shownAs, steps } from '../render/playerModels';
 import { Rain } from '../render/rain';
 import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
 import { RoadEffects } from '../render/roadEffects';
 import { RoadLights } from '../render/roadLights';
 import { SPARKS } from '../render/sparks';
-import { moving } from '../render/uploads';
+import { Courier, moving } from '../render/uploads';
 import { LOOKS, lookOf, playerCar, trafficCar } from '../render/carModel';
 import { LAMP, LIT_POSTS, patchSurface, updateWorks, updateWorld, WORLD } from '../render/worldShading';
 import { carsInRange, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar } from '../traffic/conveyor';
@@ -353,6 +353,7 @@ export class Game {
   private finerCars = 0;
   private middleCars = 0;
   private readonly toMake: (() => void)[] = [];
+  private readonly courier: Courier;
   /** Who we are to look at, and which characters are here or on their way (one bit each, in the order of LOOK_IDS). */
   private ownLook: LookId = DEFAULT_LOOK;
   private peopleHere = 0;
@@ -508,6 +509,7 @@ export class Game {
       this.drawnAt.push(Number.NEGATIVE_INFINITY);
     }
     this.picture = new Picture(renderer);
+    this.courier = new Courier(renderer);
     this.picture.setOptions(this.tier);
     this.ctx = createScene(renderer, this.tier);
     renderer.info.autoReset = false; // count draw calls across all passes (shadow, mirror, world, cockpit)
@@ -1171,6 +1173,7 @@ export class Game {
   warmCrashEffects(): void {
     warmCrashEffects(this.renderer, this.passesToWarm(), this.picture.hdr);
     this.picture.warm();
+    this.courier.warm();
   }
 
   /** Settings: shadow maps on (the tier's own; Low has none) or off. */
@@ -1857,8 +1860,15 @@ export class Game {
     if (want === 0) { if (this.heroLevel === 0 && session) this.middleDetail(); return; }
     const id = CAR_IDS[31 - Math.clz32(want)], level = this.heroLevel;
     this.finerCars |= 1 << CAR_IDS.indexOf(id);
-    const make = (): void => { if (this.heroLevel === level) this.toMake.push(...steps(id, level), ...cabinSteps(id, level), () => this.ghosts.prepare(id, level), () => this.showDetail()); };
+    const make = (): void => { if (this.heroLevel === level) this.toMake.push(...steps(id, level), ...cabinSteps(id, level), ...this.sendAhead(id, level), () => this.showDetail()); };
     if (isHere(id, level)) make(); else void bringCar(id, level).then(make, () => { setTimeout(() => { this.finerCars &= ~(1 << CAR_IDS.indexOf(id)); }, ASK_AGAIN_MS); });
+  }
+
+  /** All that is drawn of a car at a level goes to the graphics card, a shape a picture, before it is shown. */
+  private sendAhead(id: CarId, level: PersonLevel): (() => void)[] {
+    const c = this.courier, car = playerCar(id, level), cabin = (): Cabin => cabinOf(id, level); // (each shape is asked for when its turn comes: it may not be made yet)
+    return [() => c.send(car.body), () => c.send(playerWheel(id, level)), () => c.send(playerWheel(id, level, true)), () => c.send(windowsOf(id, level)), () => c.send(screenOf(id, level)), () => c.send(car.hood),
+      () => c.send(cabin().fixed), () => c.send(cabin().frame), () => { c.send(cabin().rim); c.send(cabin().screen); }, () => { this.ghosts.prepare(id, level); }];
   }
 
   /** On High friends further ahead are drawn with the model of Medium (playerCarView.ts): it comes once everything finer is here. */

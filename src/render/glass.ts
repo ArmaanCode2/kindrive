@@ -188,7 +188,7 @@ function withAllShown(scene: THREE.Object3D, f: () => void): void {
 
 const panes = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
 /** A car's windscreen from its body's origin. */
-function screenOf(car: CarId, level: number): THREE.BufferGeometry {
+export function screenOf(car: CarId, level: number): THREE.BufferGeometry {
   const from = playerCar(car, level).screen;
   let g = panes.get(from);
   if (!g) panes.set(from, (g = from.clone().translate(0, -PLAYER_REST_HEIGHT, 0)));
