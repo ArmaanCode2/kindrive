@@ -42,6 +42,18 @@ describe('the car after the gate', () => {
     }
     expect(times.filter((n) => n < 60).length, times.join()).toBeGreaterThanOrEqual(4); // of six
   });
+  it('through the gate sideways or backwards, it points along the road again before anybody has the wheel', () => {
+    for (const turned of [Math.PI, 2.6, -1.8, 1.3]) for (const speed of [15, 45]) {
+      const sim = new Simulation(11); sim.restartRun(11, 0, 'brz'); sim.syncRunTime(111);
+      const z = gateZ(5), p = sim.road.levelAt(z, ROAD.laneOffset(1, -1)), t = sim.road.tangent(z), way = Math.atan2(t.x, t.z), yaw = way + turned;
+      sim.restoreCar({ px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2), vx: speed * Math.sin(way), vy: 0, vz: speed * Math.cos(way), wx: 0, wy: 0, wz: 0 });
+      const roll = new RollOut(), input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false }; sim.coast(true); roll.begin(sim);
+      for (let i = 0; i < STEPS; i++) { roll.drive(sim, PHYSICS_DT, input); sim.step(input); }
+      const c = sim.snapshot.carCurr, road = sim.road.tangent(sim.worldZ()), along = 2 * (c.qx * c.qz + c.qw * c.qy) * road.x + (1 - 2 * (c.qx * c.qx + c.qy * c.qy)) * road.z;
+      expect(along, `turned by ${turned} at ${speed} m/s`).toBeGreaterThan(0.99); expect(sim.snapshot.speed).toBeGreaterThan(8); expect(sim.snapshot.crash).toBeNull(); expect(sim.worldZ()).toBeGreaterThan(z + 20);
+      expect(Math.abs(sim.road.offsetAt(c.x, sim.worldZ()))).toBeLessThan(ROAD.outerEdge); sim.dispose();
+    }
+  });
   it('a new run begins with an ordinary car', () => {
     const sim = new Simulation(5); sim.restartRun(5, 0); sim.coast(true); sim.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }); expect(sim.snapshot.ghost).toBe(true);
     sim.restartRun(6, 0); sim.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }); expect(sim.snapshot.ghost).toBe(false); sim.dispose();

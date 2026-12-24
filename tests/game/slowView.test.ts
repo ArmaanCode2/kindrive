@@ -24,6 +24,21 @@ describe('what the picture keeps', () => {
       }
     }
   });
+  it('shows the newest picture itself while the world still goes at its own pace, whatever the screen: no picture stands still or leaps', () => {
+    for (const fps of [60, 72, 75, 100, 144, 165, 240, 360]) {
+      const v = new SlowView(); let last = Number.NaN;
+      for (let k = 0; k < fps * 0.3; k++) { const t = 100 + k / fps; v.keep(t, own(t), wheels(t), friends(t, () => true)); v.show(t); expect(Math.abs(v.own.pz - own(t).pz), `${fps} a second, picture ${k}`).toBeLessThan(1e-6); if (k > 0) expect(v.own.pz - last).toBeCloseTo(50 / fps, 6); last = v.own.pz; }
+      expect(v.from).toBe(100);
+    }
+  });
+  it('keeps the traffic cars we hit, too, wherever they stand in the list, in world coordinates', () => {
+    const v = new SlowView(), pose = (z: number, a: number) => ({ x: 1, y: 0.8, z, ...yaw(a) }), hit = (id: number, z: number, a: number) => ({ id, model: 2, colorIndex: id % 5, prev: pose(z - 0.5, a), curr: pose(z, a) });
+    v.keep(1, own(1), null, friends(1, () => false), { wrecks: [hit(7, 10, 0), hit(9, 30, 0.4)], count: 2, alpha: 1, originZ: 5000 });
+    v.keep(1.1, own(1.1), null, friends(1.1, () => false), { wrecks: [hit(9, 32, 0.6), hit(7, 99, 0)], count: 1, alpha: 0.5, originZ: 5000 });
+    v.show(1.05); expect(v.hitCount).toBe(2); expect(v.hits[0].id).toBe(7); expect(v.hits[0].pz).toBeCloseTo(5010); // gone in the next row: it stays
+    expect(v.hits[1].id).toBe(9); expect(v.hits[1].pz).toBeCloseTo(5030 + 0.5 * 1.75); expect(v.hits[1].model).toBe(2); expect(2 * Math.asin(v.hits[1].qy)).toBeCloseTo(0.5, 3);
+    v.keep(1.2, own(1.2), null, friends(1.2, () => false)); v.show(1.2); expect(v.hitCount).toBe(0); v.clear(); expect(v.hitCount).toBe(0);
+  });
   it('holds at its ends, and keeps the newest when it is full', () => {
     const v = new SlowView(); for (let t = 10; t < 20; t += 1 / 60) v.keep(t, own(t), wheels(t), friends(t, () => true));
     v.show(5); expect(v.own.pz).toBeCloseTo(own(v.from).pz); v.show(99); expect(v.own.pz).toBeCloseTo(own(v.to).pz);

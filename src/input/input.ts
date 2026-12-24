@@ -28,6 +28,8 @@ export interface FrameInput {
   cycleTier: boolean;
   /** True if a gamepad supplied analog input this frame. */
   analog: boolean;
+  /** A button of the gamepad (any but the triggers) went down in this frame. */
+  padTap: boolean;
 }
 
 /** The settings InputManager uses (GameSettings.controls has them). */
@@ -78,6 +80,12 @@ function pageOwnsKey(e: KeyboardEvent): boolean {
 const clamp = (v: number, lo: number, hi: number, fallback: number) =>
   Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
 
+/** Whether any button but the two triggers (6 and 7) is down. */
+function anyButton(pad: Gamepad): boolean {
+  for (let i = 0; i < pad.buttons.length; i++) if (i !== 6 && i !== 7 && pad.buttons[i].pressed) return true;
+  return false;
+}
+
 function standardPad(): Gamepad | null {
   const pads = navigator.getGamepads?.();
   if (!pads) return null;
@@ -110,8 +118,9 @@ export class InputManager {
   /** Returned by every poll() (no per-frame allocation): read it before the next poll. */
   private readonly out: FrameInput = {
     throttle: 0, brake: 0, steer: 0, handbrake: false, lookX: 0, lookY: 0, looking: false, shift: 0,
-    cameraNext: false, restart: false, togglePerf: false, cycleTier: false, analog: false,
+    cameraNext: false, restart: false, togglePerf: false, cycleTier: false, analog: false, padTap: false,
   };
+  private padHeld = false;
 
   constructor(private readonly target: HTMLElement) {
     window.addEventListener('keydown', (e) => {
@@ -176,7 +185,7 @@ export class InputManager {
     const pad = standardPad();
     if (this.blocked) {
       out.throttle = out.brake = out.steer = out.lookX = out.lookY = out.shift = 0;
-      out.handbrake = out.looking = out.cameraNext = out.restart = out.togglePerf = out.cycleTier = out.analog = false;
+      out.handbrake = out.looking = out.cameraNext = out.restart = out.togglePerf = out.cycleTier = out.analog = out.padTap = false;
       pressed.clear();
       this.mouseDX = this.mouseDY = 0;
       // Keep the button history current, so a button held through the dialog is not a press after it.
@@ -185,6 +194,7 @@ export class InputManager {
         this.padEdge(pad, PAD_RESTART);
         this.padEdge(pad, PAD_DOWN);
         this.padEdge(pad, PAD_UP);
+        this.padHeld = anyButton(pad);
       }
       return out;
     }
@@ -201,7 +211,7 @@ export class InputManager {
     out.restart = pressed.has('KeyR');
     out.togglePerf = pressed.has('F3');
     out.cycleTier = pressed.has('F4');
-    out.analog = false;
+    out.analog = out.padTap = false;
     pressed.clear();
     this.mouseDX = 0;
     this.mouseDY = 0;
@@ -230,6 +240,9 @@ export class InputManager {
         out.lookY += ly * turn;
       }
       // Evaluate both edges (each updates its button's history).
+      const held = anyButton(pad);
+      out.padTap = held && !this.padHeld;
+      this.padHeld = held;
       const camera = this.padEdge(pad, PAD_CAMERA);
       const restart = this.padEdge(pad, PAD_RESTART);
       const up = this.padEdge(pad, PAD_UP), down = this.padEdge(pad, PAD_DOWN);

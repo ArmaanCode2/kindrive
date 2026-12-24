@@ -46,16 +46,16 @@ export function paceAt(ms: number): number {
 /** Seconds of the world that are shown from the line until `back`: so much has to be kept. */
 export const SHOWN_SECONDS = (() => { let s = 0; for (let ms = 0; ms < FINISH.back; ms++) s += paceAt(ms) / 1000; return s; })();
 
-/** The picture at `ms`. `calm`: whoever wants less motion gets no slow world and no blur, only paler colours behind the text. `won`: known when the text comes. */
+/** The picture at `ms`. `calm`: whoever wants less motion has only the text; the picture stays as it is, and so does the wheel in their hands. `won`: known when the text comes. */
 export function moodAt(ms: number, calm: boolean, won: boolean, out: Mood): Mood {
-  const over = 1 - smooth(FINISH.back, FINISH.end, ms), on = ms >= 0 && ms < FINISH.end;
+  const over = 1 - smooth(FINISH.back, FINISH.end, ms), on = !calm && ms >= 0 && ms < FINISH.end;
   // Blurred by degrees: a little at first, most of it while the text stands, so that one sees the car go through.
-  out.blur = !on || calm ? 0 : over * (0.26 * smooth(100, FINISH.text, ms) + 0.48 * smooth(FINISH.text - 200, FINISH.back - 300, ms));
+  out.blur = !on ? 0 : over * (0.26 * smooth(100, FINISH.text, ms) + 0.48 * smooth(FINISH.text - 200, FINISH.back - 300, ms));
   // Paler for everybody, and for the winner back into colour, and golden, with the text.
   out.warm = on && won ? over * smooth(FINISH.text, FINISH.text + 500, ms) : 0;
   out.colour = on ? 1 - 0.5 * over * smooth(50, 1300, ms) + 0.62 * out.warm : 1;
   out.dark = on ? over * (0.6 * smooth(100, FINISH.text, ms) + 0.4 * smooth(FINISH.text, FINISH.text + 400, ms)) : 0;
-  out.slow = !on || calm || ms >= FINISH.back ? 0 : 0.7 * smooth(0, FINISH.slowBy, ms) + 0.3 * smooth(FINISH.text, FINISH.text + FINISH.stopBy, ms);
+  out.slow = !on || ms >= FINISH.back ? 0 : 0.7 * smooth(0, FINISH.slowBy, ms) + 0.3 * smooth(FINISH.text, FINISH.text + FINISH.stopBy, ms);
   return out;
 }
 
@@ -79,10 +79,8 @@ export class FinishShow {
   calm = false;
 
   get on(): boolean { return this.ms >= 0; }
-  /** Until the present is back: our car rolls on by itself (rollOut.ts). */
-  get rolling(): boolean { return this.ms >= 0 && this.ms < FINISH.back; }
-  /** The picture shows what was, not what is. */
-  get past(): boolean { return this.rolling && !this.calm; }
+  /** The picture shows what was, not what is, and until it is back in the present our car rolls on by itself (rollOut.ts). */
+  get past(): boolean { return !this.calm && this.ms >= 0 && this.ms < FINISH.back; }
   get text(): boolean { return this.ms >= FINISH.text && this.ms < FINISH.back + 250; }
 
   start(kind: FinishKind, calm: boolean): void {
@@ -97,9 +95,9 @@ export class FinishShow {
     if (this.ms >= FINISH.end) this.ms = -1;
   }
 
-  /** A key: on to the end, if the text has been there long enough to be read. */
+  /** A key: on to the end, if the text has been there long enough to be read. (Not a calm one: there the keys drive the car.) */
   skip(): void {
-    if (this.ms < FINISH.skip || this.ms >= FINISH.back) return;
+    if (this.calm || this.ms < FINISH.skip || this.ms >= FINISH.back) return;
     this.ms = FINISH.back - 1; // (the next step crosses it)
   }
 

@@ -539,15 +539,20 @@ export class Simulation {
     this.snapshot.crash = null;
     this.snapshot.hardHit = 0;
     this.controls.steer = 0;
+    this.putOnRoad(worldZ, offset, speed);
+    this.paused = true;
+    this.pausedSteps = 0;
+    this.setPaused(false);
+    this.fillSnapshot();
+  }
+
+  /** Our car points along the road, `offset` metres beside its middle, and rolls at `speed`. All else about it stays. */
+  putOnRoad(worldZ: number, offset: number, speed: number): void {
     const p = this.road.levelAt(worldZ, offset), t = this.road.tangent(worldZ), yaw = Math.atan2(t.x, t.z), climb = (this.road.elevation(worldZ + 1) - this.road.elevation(worldZ - 1)) / 2;
     this.restoreCar({
       px: p.x, py: p.y + BODY_ORIGIN_HEIGHT + 0.02, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
       vx: speed * t.x, vy: speed * t.z * climb, vz: speed * t.z, wx: 0, wy: 0, wz: 0,
     });
-    this.paused = true;
-    this.pausedSteps = 0;
-    this.setPaused(false);
-    this.fillSnapshot();
   }
 
   /**

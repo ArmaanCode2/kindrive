@@ -736,7 +736,7 @@ export function dented(red: number, front: number, rear = 0): number {
 }
 
 /** The sheet metal gives way: a function of the place alone, so the pieces of the body stay together. */
-const DENT = /* glsl */`
+export const DENT = /* glsl */`
 	#ifdef USE_INSTANCING_COLOR
 	float kdDent = floor( mod( instanceColor.r, 128.0 ) * 0.5 );
 	if ( kdDent > 0.5 ) {
@@ -744,7 +744,7 @@ const DENT = /* glsl */`
 		float kdIn = kdEnd * smoothstep( 0.95, 2.15, abs( transformed.z ) );
 		vec3 kdMetalAt = transformed;
 		#ifdef KD_STILL
-		if ( kdBadge > - 0.5 ) kdMetalAt.y += 0.57 * mod( floor( kdBadge / 3.0 ), 2.0 ); // (the wreck of a police car is drawn from its middle, what is mounted on it from the road: both have to give way alike)
+		if ( kdBadge > - 0.5 ) kdMetalAt.y += 0.57 * mod( floor( kdBadge / 8.0 ), 2.0 ); // (the wreck of a police car is drawn from its middle, what is mounted on it from the road: both have to give way alike)
 		#endif
 		vec3 kdWave = sin( kdMetalAt.yxz * vec3( 7.3, 9.1, 11.7 ) + kdMetalAt.xyx * vec3( 3.1, 2.3, 4.9 ) + vec3( 0.4, 1.9, 3.3 ) );
 		float kdFold = kdEnd * smoothstep( 0.8, 1.25, abs( transformed.z ) ) * ( 1.0 - smoothstep( 1.45, 2.0, abs( transformed.z ) ) );

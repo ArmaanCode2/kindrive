@@ -13,7 +13,7 @@ import { FLASH, lampLevel } from '../../src/render/policeFlash';
 import { BEACONS, KIT, lamps, LIVERY, POLICE_CARS, POLICE_COLOR, POLICE_VERTEX, policed } from '../../src/render/policeGlsl';
 import { buildKit, LAMP_GROUPS, type PoliceKit } from '../../src/render/policeKit';
 import { fieldOf, Livery, mapOf, placesOf, outAt, SIDES, whatAt, WORD, wordLength, type Maps, type Places } from '../../src/render/policePaint';
-import { dented, WORLD } from '../../src/render/worldShading';
+import { DENT, dented, WORLD } from '../../src/render/worldShading';
 import { CAR_IDS } from '../../src/vehicle/cars';
 import { allCars } from '../allCars';
 
@@ -37,6 +37,7 @@ describe('what says that a car is a police car', () => {
     expect(LIVERY.column * LIVERY.across * LIVERY.perMetre).toBeLessThanOrEqual(2048); expect(LIVERY.height * LIVERY.rows * LIVERY.perMetre).toBeLessThanOrEqual(2048);
     // The shader takes it apart with the same numbers.
     for (const s of ['kdBadge / 16.0', 'mod( kdBadge, 8.0 )', 'floor( kdBadge / 8.0 ), 2.0', '9.0 )']) expect(POLICE_VERTEX).toContain(s);
+    expect(DENT).toContain('floor( kdBadge / 8.0 )'); // (and the shader that dents them all: else what is mounted on a wreck folds another way than its bodywork)
     expect(POLICE_COLOR).toContain('vKdPolice.w < 8.5');
     // No two cars share a field.
     expect(new Set(CAR_IDS.map((_, i) => fieldOf(i).join())).size).toBe(CAR_IDS.length);

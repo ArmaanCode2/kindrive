@@ -85,7 +85,7 @@ import { ModeHud } from '../ui/modeHud';
 import { ModeView, type Ground } from './modeView';
 import { FINISH, finishWords, FinishShow, moodAt, newMood, paceAt, SHOWN_SECONDS } from './finishShow';
 import { RollOut } from './rollOut';
-import { SlowView, type OwnView } from './slowView';
+import { SlowView, type Hits, type OwnView } from './slowView';
 import { CRUISE, gateZ, modeOf, ordinal, trafficOf, type RaceChoice } from './race';
 import { RaceRun } from './raceRun';
 import { gamepadShake, onGrooves, truckAir, type Felt } from '../vehicle/rumble';
@@ -252,6 +252,9 @@ export class Game {
   private readonly roll = new RollOut();
   private readonly mood = newMood();
   private readonly finishScreen: FinishScreen;
+  private readonly keptHits: Hits = { wrecks: [], count: 0, alpha: 0, originZ: 0 };
+  /** How far this picture is between the last two physics steps. */
+  private frameAlpha = 0;
   private readonly keptOwn: OwnView = { px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, speed: 0, steer: 0, gear: 1, rpm: 0 };
   /** Run time of the world on the picture while it is slow, s; when it began. Whose finish it is, and whether we ride with them. */
   private slowAt = Number.NaN;
@@ -702,6 +705,7 @@ export class Game {
     this.gate.setRace(race.km);
     this.finishAt = Number.NaN;
     this.placeTold = false;
+    this.drove.clear();
   }
 
   /** After a physics step of our own car in a room: through the gate, or a touch of the traffic in a strict race. */
@@ -724,11 +728,14 @@ export class Game {
     this.finisher = who;
     this.finishRide = ride;
     this.finishWon = false;
+    this.finishKm = session.timelineRace.km;
     this.saidPlace = -1;
     this.saidTime = Number.NaN;
     this.slow.clear();
     this.slowAt = this.slowFrom = Number.NaN;
-    if (!ride) { this.roll.begin(this.sim); this.sim.coast(true); }
+    this.finishMs = Number.NaN;
+    this.finishPlace = 0;
+    if (!ride && !calm) { this.roll.begin(this.sim); this.sim.coast(true); }
     if (!calm) this.sound.play('sink', 'ui', 0.9);
   }
 
@@ -747,12 +754,18 @@ export class Game {
     this.mood.slow = 0;
   }
   private finishShown = false;
+  /** The time and the place of whoever is on the picture, once the room has said them; and the length of the race. */
+  private finishMs = Number.NaN;
+  private finishPlace = 0;
+  private finishKm = 0;
+  /** Everybody seen driving in this run: whoever is out by now was a rival, too. */
+  private readonly drove = new Set<number>();
 
   /** Riding along: the car drives through the gate on our timeline, which is later than its driver's. */
   private rideThrough(session: MultiplayerSession): void {
     const car = session.watchedCar, run = session.timelineRunId, race = run >= 0 ? session.timelineRace : CRUISE, z = this.focusWorldZ, same = car === this.rodeIn && run === this.rodeRun, was = same ? this.rodeAt : Number.NaN;
     this.rodeIn = car; this.rodeRun = run; this.rodeAt = z;
-    if (race.km === 0 || car < 0 || session.viewMode !== 'ride' || session.police(car) || this.crash.flow.crashed || this.finish.on) return;
+    if (race.km === 0 || car < 0 || session.viewMode !== 'ride' || session.police(car) || this.crash.flow.cameraOnRagdoll || this.finish.on) return; // (whoever crashed before and rides along now sees it like everybody)
     const gate = gateZ(race.km);
     if (was < gate && z >= gate && z - was < 40) this.startFinish(session, car, true);
   }
@@ -766,14 +779,14 @@ export class Game {
     const f = this.finish;
     if (!f.on) { if (this.finishShown) this.endFinish(); return seconds; }
     // Whatever changes what there is to see ends it: a crash, a new seat, the lobby, or the police had us just before the gate.
-    if (!session || viewing !== this.finishRide || (viewing && session.watchedCar !== this.finisher) || this.crash.flow.crashed || this.inLobby(session) || (f.kind === 'escape' && session.police(this.finisher))) { this.endFinish(); return seconds; }
+    if (!session || viewing !== this.finishRide || (viewing && session.watchedCar !== this.finisher) || (viewing ? this.crash.flow.cameraOnRagdoll : this.crash.flow.crashed) || this.inLobby(session) || (f.kind === 'escape' && session.police(this.finisher))) { this.endFinish(); return seconds; }
     this.finishShown = true;
-    this.finishScreen.hush(true);
-    const pace = f.past ? paceAt(f.ms) : 1, was = f.rolling;
+    this.finishScreen.hush(!f.calm);
+    const pace = f.past ? paceAt(f.ms) : 1, was = f.past;
     f.step(seconds);
-    if (was && !f.rolling) { // back in the present, and the wheel is ours again
+    if (was && !f.past) { // back in the present, and the wheel is ours again
       this.sim.coast(false);
-      if (!f.calm) this.rig.cut();
+      this.rig.cut();
     }
     let on = seconds;
     if (f.past && Number.isFinite(t)) {
@@ -789,11 +802,14 @@ export class Game {
         this.focusSpeed = o.speed; this.focusSteer = o.steer; this.focusWorldZ = o.pz;
       }
     }
-    if (f.text) this.tellFinish(session);
+    // The room forgets both when the run ends, and that may be in the middle of this.
+    const mine = findPlayer(session.state.room, this.finisher)?.finish;
+    if (mine !== undefined) { this.finishMs = mine; this.finishPlace = this.race.placeOf(this.finisher); }
+    if (f.text) this.tellFinish();
     if (!f.text) this.finishScreen.hide();
     const m = moodAt(f.ms, f.calm, this.finishWon, this.mood);
     this.picture.mood.set(m.blur, m.colour, m.dark, m.warm);
-    this.finishScreen.soften(this.renderer.domElement, this.picture.hdr ? null : m);
+    this.finishScreen.soften(this.renderer.domElement, this.picture.hdr || f.calm ? null : m);
     this.rig.drama = f.past ? f.ms / FINISH.back : 0;
     return on;
   }
@@ -802,16 +818,18 @@ export class Game {
     const o = this.keptOwn, snap = this.sim.snapshot, engine = viewing ? this.farEngines[this.finisher] : snap;
     o.px = this.pos.x; o.py = this.pos.y; o.pz = this.pos.z + this.originZ; o.qx = this.rot.x; o.qy = this.rot.y; o.qz = this.rot.z; o.qw = this.rot.w;
     o.vx = this.vel.x; o.vy = this.vel.y; o.vz = this.vel.z; o.speed = this.focusSpeed; o.steer = this.focusSteer; o.gear = engine.gear; o.rpm = engine.rpm;
-    this.slow.keep(t, o, viewing ? null : snap.wheels, session.remotes);
+    const h = this.keptHits; h.wrecks = snap.wrecks; h.count = viewing ? 0 : snap.wreckCount; h.alpha = this.frameAlpha; h.originZ = this.originZ;
+    this.slow.keep(t, o, viewing ? null : snap.wheels, session.remotes, h);
   }
 
   /** What the big text says: the room has the time a moment after the gate, and by now the place is certain, too. */
-  private tellFinish(session: MultiplayerSession): void {
-    const mine = findPlayer(session.state.room, this.finisher)?.finish ?? Number.NaN, known = mine === mine, place = !known || this.finish.kind === 'escape' ? 0 : this.race.placeOf(this.finisher), first = this.saidPlace < 0;
+  private tellFinish(): void {
+    const mine = this.finishMs, known = mine === mine, place = this.finish.kind === 'escape' ? 0 : this.finishPlace, first = this.saidPlace < 0;
+    if (known && !this.finishRide) this.placeTold = true;
     if (place === this.saidPlace && Object.is(mine, this.saidTime)) return;
     this.saidPlace = place;
     this.saidTime = mine;
-    const w = finishWords(this.finish.kind, place, this.race.count, place > 0 ? ordinal(place) : '', known ? formatRaceTime(mine) : '', `${session.timelineRace.km} km`);
+    const w = finishWords(this.finish.kind, place, this.drove.size, place > 0 ? ordinal(place) : '', known ? formatRaceTime(mine) : '', `${this.finishKm} km`);
     if (first || w.won !== this.finishWon) { this.finishScreen.show(w.big, w.small, w.won, this.finish.calm); this.sound.play(w.won ? 'win' : 'finish', 'ui', 0.95); } else this.finishScreen.tell(w.small);
     this.finishWon = w.won;
   }
@@ -844,6 +862,7 @@ export class Game {
     const all = this.race, shown = this.raceShown;
     all.begin();
     for (const p of room.players) {
+      if (p.finish !== undefined || (p.role === 'driver' && hasCar(p))) this.drove.add(p.id);
       if (p.finish === undefined && (p.role !== 'driver' || !hasCar(p))) continue; // (who is through the gate keeps the place, whatever they do now)
       const own = p.id === session.you && !viewing, r = session.remotes[p.id];
       all.add(p.id, own ? this.focusWorldZ : r.visible ? r.pose.pz : Number.NaN, p.finish, race.km);
@@ -860,10 +879,10 @@ export class Game {
     // The room has our time: that is the moment to say it. The place a little later: who started further back has time
     // credited, and may come in behind us and still be ahead.
     const mine = session.you >= 0 ? findPlayer(room, session.you)?.finish : undefined;
-    if (mine === undefined) return;
+    if (mine === undefined || this.finish.on) return; // (the finish on the picture says so itself: tellFinish)
     if (Number.isNaN(this.finishAt)) {
       this.finishAt = now;
-      if (this.finish.on) { this.placeTold = true; return; } // (it says so itself)
+      if (this.placeTold) return;
       this.hud.tell('Finished', `Through the gate in ${formatRaceTime(mine)}`);
       this.sound.play('go', 'ui');
     } else if (!this.placeTold && now - this.finishAt > PLACE_AFTER_MS) {
@@ -1265,6 +1284,7 @@ export class Game {
     const session = this.session;
     // A gamepad sends no events, so its use shows here (keys and mouse: app.ts).
     if (session && (inp.analog || inp.looking || inp.throttle > 0 || inp.brake > 0 || inp.restart || inp.cameraNext)) session.noteActivity();
+    if (inp.padTap) this.finish.skip(); // (keys and clicks: finishScreen.ts)
     const si = this.simInput;
     if (!benchmarking) {
       if (inp.restart) {
@@ -1298,7 +1318,7 @@ export class Game {
         const rolls = this.sim.snapshot.speed > 2;
         si.throttle = 0; si.brake = rolls ? 1 : 0; si.handbrake = !rolls;
       }
-      if (this.finish.rolling && !this.finishRide) this.roll.drive(this.sim, frameSeconds, si); // (nobody sees the road now)
+      if (this.finish.past && !this.finishRide) this.roll.drive(this.sim, frameSeconds, si); // (nobody sees the road now)
     } else {
       si.shift = 0;
       si.throttle = si.brake = si.steer = 0;
@@ -1359,7 +1379,7 @@ export class Game {
     }
 
     const snap = sim.snapshot;
-    const a = plan.alpha;
+    const a = this.frameAlpha = plan.alpha;
     if (!viewing) {
       // Interpolate the car between the last two physics states (from the snapshot only).
       const p0 = snap.carPrev, p1 = snap.carCurr;
@@ -1401,7 +1421,7 @@ export class Game {
     // From here on the picture may be slower than the world: the finish of a race.
     const viewSeconds = this.showFinish(session, viewing, worldSeconds, viewing ? session!.playbackMs / 1000 : tRender), past = this.finish.past && this.slowAt === this.slowAt;
     // Our timeline: crashes and claims of other players take effect, the crash flow moves on.
-    const timelineMs = session ? session.timelineMs() : sim.snapshot.runTime * 1000;
+    const present = session ? session.timelineMs() : sim.snapshot.runTime * 1000, timelineMs = past ? Math.min(present, this.slowAt * 1000) : present;
     if (paused) this.crash.flow.postpone(intervalMs);
     if (!benchmarking) this.finerDetail(session);
     const c = this.conditions;
@@ -2672,19 +2692,21 @@ export class Game {
       drawn++;
     }
     if (local) {
-      for (let i = 0; i < snap.wreckCount; i++) {
-        const w = snap.wrecks[i];
+      const slowed = this.finish.past && this.slowAt === this.slowAt;
+      for (let i = 0, n = slowed ? this.slow.hitCount : snap.wreckCount; i < n; i++) {
+        const w = slowed ? this.slow.hits[i] : snap.wrecks[i];
         const spec = MODELS[w.model];
-        this.qa.set(w.prev.qx, w.prev.qy, w.prev.qz, w.prev.qw);
-        this.qb.set(w.curr.qx, w.curr.qy, w.curr.qz, w.curr.qw);
-        this.tRot.slerpQuaternions(this.qa, this.qb, alpha);
+        if ('prev' in w) {
+          this.qa.set(w.prev.qx, w.prev.qy, w.prev.qz, w.prev.qw);
+          this.qb.set(w.curr.qx, w.curr.qy, w.curr.qz, w.curr.qw);
+          this.tRot.slerpQuaternions(this.qa, this.qb, alpha);
+          this.tPos.set(w.prev.x + (w.curr.x - w.prev.x) * alpha, w.prev.y + (w.curr.y - w.prev.y) * alpha, w.prev.z + (w.curr.z - w.prev.z) * alpha);
+        } else {
+          this.tRot.set(w.qx, w.qy, w.qz, w.qw);
+          this.tPos.set(w.px, w.py, w.pz - originZ);
+        }
         // The physics box is centred above the road; the model's origin is at road level.
-        this.boxOffset.set(0, -(spec.height / 2 + 0.08), 0).applyQuaternion(this.tRot);
-        this.tPos.set(
-          w.prev.x + (w.curr.x - w.prev.x) * alpha,
-          w.prev.y + (w.curr.y - w.prev.y) * alpha,
-          w.prev.z + (w.curr.z - w.prev.z) * alpha,
-        ).add(this.boxOffset);
+        this.tPos.add(this.boxOffset.set(0, -(spec.height / 2 + 0.08), 0).applyQuaternion(this.tRot));
         const way = this.inTheWay(this.tPos, this.tRot, w.model);
         if (way === 0 || (way === 1 && !this.ghosts.addTraffic(w.model, w.id, w.colorIndex, this.rPos.set(0, trafficRestHeight(w.model), 0).applyQuaternion(this.tRot).add(this.tPos), this.tRot))) view.add(w.model, w.id, w.colorIndex, this.tPos, this.tRot, this.tPos.distanceTo(cam), true);
         else if (way === 1) view.shadows.add(this.looks[lookOf(w.model, w.id)].stand, this.tPos, this.tRot);

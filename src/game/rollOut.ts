@@ -25,6 +25,8 @@ export class RollOut {
   private lane = LANES[OUR_LANE_INDEXES[0]];
   private steer = 0;
   private since = 0;
+  /** Whether it has been looked at once the picture no longer shows it. */
+  private looked = false;
   private readonly to = { x: 0, y: 0, z: 0 };
   private readonly cars: TrafficCar[] = [];
 
@@ -36,10 +38,24 @@ export class RollOut {
     for (const i of OUR_LANE_INDEXES) if (Math.abs(LANES[i].offset - off) < Math.abs(this.lane.offset - off)) this.lane = LANES[i];
     this.steer = sim.snapshot.steer;
     this.since = 0;
+    this.looked = false;
   }
 
   drive(sim: Simulation, dt: number, out: SimInput): void {
     const s = sim.snapshot, c = s.carCurr, at = c.z + s.originZ;
+    // Through the gate sideways or backwards: it could not turn round in time, so it is, while nobody sees it.
+    if (!this.looked && this.since > SHOWN_SECONDS + 0.1) {
+      this.looked = true;
+      const turned = pointing(sim) - Math.atan(sim.road.lateralSlope(at));
+      if (Math.cos(turned) < 0.5) {
+        const off = sim.road.offsetAt(c.x, at);
+        sim.putOnRoad(at, Math.max(1.5 - ROAD.outerEdge, Math.min(-1.5 - ROAD.medianHalfWidth, off)), Math.min(this.lane.velocity, Math.max(8, Math.hypot(s.velocity.x, s.velocity.z))));
+        this.steer = out.steer = out.throttle = out.brake = out.shift = 0;
+        out.analog = true;
+        out.stick = out.handbrake = false;
+        return;
+      }
+    }
     const look = Math.min(AIM.far, Math.max(AIM.near, s.speed * AIM.ahead));
     sim.road.pointAt(at + look, this.lane.offset, this.to);
     let off = Math.atan2(this.to.x - c.x, this.to.z - at) - pointing(sim);

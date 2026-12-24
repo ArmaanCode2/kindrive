@@ -45,4 +45,12 @@ describe('gear presses', () => {
     input.setBlocked(false);
     expect(input.poll().shift).toBe(0);
   });
+
+  it('any button is a tap, once, but no trigger: with those one drives (it ends the text at the finish)', () => {
+    const input = make();
+    pad.buttons[7].pressed = true; expect(input.poll().padTap).toBe(false);
+    pad.buttons[1].pressed = true; expect(input.poll().padTap).toBe(true); expect(input.poll().padTap).toBe(false);
+    pad.buttons[1].pressed = false; input.poll(); input.setBlocked(true); pad.buttons[2].pressed = true; expect(input.poll().padTap).toBe(false);
+    input.setBlocked(false); expect(input.poll().padTap).toBe(false);
+  });
 });

@@ -26,18 +26,19 @@ describe('the finish in slow motion', () => {
     expect(lost.colour).toBeLessThan(0.6); expect(lost.warm).toBe(0); expect(won.colour).toBeGreaterThan(1); expect(won.warm).toBeCloseTo(1);
   });
 
-  it('without motion for whoever wants less of it', () => {
-    for (let ms = 0; ms < FINISH.end; ms += 50) { const m = at(ms, true); expect([m.blur, m.slow]).toEqual([0, 0]); }
-    expect(at(2500, true).dark).toBeGreaterThan(0.5); // the text can be read all the same
+  it('is only the text for whoever wants less motion: they see the road as it is, and go on driving', () => {
+    for (let ms = 0; ms < FINISH.end; ms += 50) expect(at(ms, true, true)).toEqual({ blur: 0, colour: 1, warm: 0, dark: 0, slow: 0 });
+    const f = new FinishShow(); f.start('race', true); expect(f.past).toBe(false); f.step(3); expect([f.on, f.past, f.text]).toEqual([true, false, true]);
+    f.skip(); expect(f.ms).toBe(3000); // (their keys drive the car)
+    f.step(30); expect(f.on).toBe(false);
   });
 
   it('goes through its parts and ends by itself, also when no picture comes for a while', () => {
-    const f = new FinishShow(); expect([f.on, f.past, f.rolling, f.text]).toEqual([false, false, false, false]);
-    f.start('race', false); expect([f.on, f.past, f.rolling, f.text]).toEqual([true, true, true, false]);
+    const f = new FinishShow(); expect([f.on, f.past, f.text]).toEqual([false, false, false]);
+    f.start('race', false); expect([f.on, f.past, f.text]).toEqual([true, true, false]);
     f.step(FINISH.text / 1000); expect(f.text).toBe(true);
-    f.step((FINISH.back - FINISH.text) / 1000); expect([f.on, f.past, f.rolling]).toEqual([true, false, false]);
+    f.step((FINISH.back - FINISH.text) / 1000); expect([f.on, f.past]).toEqual([true, false]);
     f.step(1); expect([f.on, f.text]).toEqual([false, false]);
-    f.start('race', true); expect([f.past, f.rolling]).toEqual([false, true]); f.step(30); expect(f.on).toBe(false);
     f.start('escape', false); f.stop(); expect(f.on).toBe(false); f.step(1); expect(f.on).toBe(false);
   });
 
