@@ -56,20 +56,21 @@ export function dropPixels(seed: number): Uint8Array {
   // Big ones first, then smaller ones into the room between them. The big ones come last and dry last.
   for (const [count, r0, r1, first, last] of [[60, 6.5, 10, 0.4, 0.95], [650, 3.4, 6, 0.15, 0.9], [4200, 1.7, 3, 0.02, 0.75]] as const) {
     for (let k = 0; k < count; k++) {
-      const r = r0 + (r1 - r0) * rng.next() ** 1.6, cx = rng.next() * n, cy = rng.next() * n, bend = rng.next() * 6.283, bend3 = rng.next() * 6.283, id = Math.round(255 * (first + (last - first) * rng.next()));
-      const reach = Math.ceil(r * 1.25 + 2);
-      let free = true;
-      for (let pass = 0; pass < 2 && free; pass++) {
-        for (let y = -reach; y <= reach && free; y++) for (let x = -reach; x <= reach; x++) {
-          const at = (((Math.floor(cy) + y + n) % n) * n + ((Math.floor(cx) + x + n) % n)) * 4, dx = Math.floor(cx) + x + 0.5 - cx, dy = Math.floor(cy) + y + 0.5 - cy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
-          const edge = r * (1 + 0.1 * Math.sin(2 * a + bend) + 0.05 * Math.sin(3 * a + bend3));
-          if (d > edge + 1.6) continue;
-          if (pass === 0) { if (px[at + 3] > 0) { free = false; break; } continue; }
-          px[at + 3] = Math.max(1, id);
-          const s = d / edge;
-          if (s >= 1) continue;
-          px[at] = Math.round(127.5 + 127.5 * 0.88 * (dx / edge)); px[at + 1] = Math.round(127.5 + 127.5 * 0.88 * (dy / edge)); px[at + 2] = Math.round(255 * (1 - s * s));
-        }
+      const u = rng.next(), r = r0 + (r1 - r0) * u * u, cx = rng.next() * n, cy = rng.next() * n, bend = rng.next() * 6.283, c2 = 0.13 * Math.cos(bend), s2 = 0.13 * Math.sin(bend), id = Math.max(1, Math.round(255 * (first + (last - first) * rng.next())));
+      const x0 = Math.floor(cx), y0 = Math.floor(cy), reach = Math.ceil(r * 1.13 + 2), wide = r * 1.13 + 1.6;
+      if (px[(y0 * n + x0) * 4 + 3] > 0) continue;
+      // First: is there room? Then it is drawn: a round one, a little longer one way than the other.
+      for (let pass = 0; pass < 2; pass++) for (let y = -reach; y <= reach; y++) for (let x = -reach; x <= reach; x++) {
+        const dx = x0 + x + 0.5 - cx, dy = y0 + y + 0.5 - cy, d2 = dx * dx + dy * dy;
+        if (d2 > wide * wide) continue;
+        const at = (((y0 + y + n) % n) * n + ((x0 + x + n) % n)) * 4;
+        if (pass === 0) { if (px[at + 3] === 0) continue; pass = 2; y = x = reach; continue; }
+        const edge = r * (1 + (c2 * (dx * dx - dy * dy) + s2 * 2 * dx * dy) / (d2 + 1e-6)), far = Math.sqrt(d2);
+        if (far > edge + 1.6) continue;
+        px[at + 3] = id;
+        const s = far / edge;
+        if (s >= 1) continue;
+        px[at] = Math.round(127.5 + 112.2 * (dx / edge)); px[at + 1] = Math.round(127.5 + 112.2 * (dy / edge)); px[at + 2] = Math.round(255 * (1 - s * s));
       }
     }
   }
