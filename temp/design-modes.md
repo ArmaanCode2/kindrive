@@ -61,7 +61,7 @@ One key for both sides, F (gamepad: X): boost for runners, spikes for the police
 
 **Size.** All that only this mode needs on a page (cloth, notes, taps) is a file of its own that loads when the mode is picked.
 
-**Trial.** `tools/copilottrial.ts`: a driver who only gets coarse orders, 0.5 to 1.5 s late, from a guide who thinks ahead or does not.
+**Trial, done on 2026-12-24: worth building.** `tools/copilottrial.ts`: a driver who only gets coarse orders, 0.5 to 1.5 s late, from a guide who thinks ahead or does not; 5 km, three hearts, five rounds each. 100 km/h: always at the gate, nearly no hits (dull). 130 km/h in light traffic: 45 of 45 at the gate, 0.5 hits a round. 130 km/h in race traffic: 44 of 45, 0.9 hits. 160 km/h: 14 to 13 of 15 in light traffic, 32 of 45 in race traffic, up to 2.6 hits. So 130 km/h and light traffic (78 % of the places empty) it is, as planned; people are worse than these teams.
 
 ## Score of the evening
 - `wins` per player in the room's record, shown in the lobby and the results. Gone when the player's seat is given up.
