@@ -44,7 +44,7 @@ describe('the traffic', () => {
     for (const level of env('LEVELS', 'normal,busy,packed').split(',') as TrafficLevel[]) for (const car of env('CARS', 'fortuner,brz').split(',') as CarId[]) for (const kmh of env('KMH', '120,150,180').split(',').map(Number)) {
       const list = Array.from({ length: SEEDS }, (_, s) => driveCar(car, 2000 + s * 7919, kmh / 3.6, KM, level, env('WEATHER', 'clear') as 'clear' | 'rain'));
       const d = together(list);
-      process.stdout.write(`${level}, ${car}, ${env('WEATHER', 'clear')}, wants ${kmh} | ${d.km.toFixed(0)} km | ${d.kmh.toFixed(0)} km/h, slowest ${d.slowest.toFixed(0)} | changes/min ${d.changes.toFixed(1)} | wrecks ${d.hits}, run into from behind ${d.rear}, no way seen ${d.trapped} | brushed ${list.reduce((n, x) => n + x.touches, 0)}, crashed ${list.filter((x) => x.crashed).length} of ${SEEDS}\n`);
+      process.stdout.write(`${level}, ${car}, ${env('WEATHER', 'clear')}, wants ${kmh} | ${d.km.toFixed(0)} km | ${d.kmh.toFixed(0)} km/h, slowest ${d.slowest.toFixed(0)} | changes/min ${d.changes.toFixed(1)} | wrecks ${d.hits}, run into from behind ${d.rear}, no way seen ${d.trapped} | brushed ${list.reduce((n, x) => n + x.touches, 0)}, crashed ${list.filter((x) => x.crashed).length} of ${SEEDS}\n${process.env.TELL ? TOLD.splice(0).map((s) => `   ${s} |\n`).join('') : ''}`);
     }
   });
   it.runIf(process.env.TRIAL === 'join')('who starts late or comes back is not run into', () => {

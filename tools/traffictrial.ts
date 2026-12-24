@@ -234,6 +234,10 @@ export function driveCar(car: CarId, seed: number, want: number, km: number, lev
     for (let k = 0; k < s.touchCount; k++) {
       const e = sim.traffic.entries.get(s.touches[k]);
       if (!brushed.has(s.touches[k]) && e && e.curr.z < s.carCurr.z - 1.5) d.rear++;
+      if (!brushed.has(s.touches[k])) {
+        const z = sim.road.alongAt(s.carCurr.x, sim.worldZ()), at = sim.road.offsetAt(s.carCurr.x, sim.worldZ()), n = carsInRange(sim.trafficSeed, s.runTime, z - 15, z + 45, cars, OUR_LANE_INDEXES);
+        TOLD.push(`${car} touched ${s.touches[k]} in run ${seed} at ${s.runTime.toFixed(1)} s, ${z.toFixed(0)} m, ${(s.speed * 3.6).toFixed(0)} km/h, pedal ${w.w.pedal}, lane ${w.w.lane} to ${w.w.to} (${w.w.left} left), sees ${w.sees}, across ${at.toFixed(1)}; near: ${Array.from({ length: n }, (_, j) => cars[j]).map((c) => `${c.id} ${(c.z - z).toFixed(0)} m, across ${c.offset.toFixed(1)}, ${MODELS[c.model].name}, ${(c.velocity * 3.6).toFixed(0)} km/h, blink ${c.blink}`).join(' / ')}`);
+      }
       brushed.add(s.touches[k]);
     }
     if (up < 0 && (s.speed > want * 0.93 || i > 25 * 60)) { up = i; upZ = sim.worldZ(); w.changes = 0; }
