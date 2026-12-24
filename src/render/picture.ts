@@ -14,6 +14,7 @@ import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen'
 import { Shafts } from './shafts';
 import { SOFT_LEVELS, SoftFocus } from './softFocus';
 import './tone';
+import { WORLD } from './worldShading';
 
 /** What a quality level asks of the picture. */
 export interface PictureOptions {
@@ -129,7 +130,7 @@ export class Picture {
       uniforms: {
         tScene: { value: null }, tBloom: { value: null }, tShafts: { value: null }, uShafts: { value: 0 }, uUsed: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() },
         uBloom: { value: 0 }, uSharpen: { value: 0 }, uVignette: { value: 0 }, uBlur: { value: new THREE.Vector4() },
-        tSoft: { value: [] as (THREE.Texture | null)[] }, uMood: { value: new THREE.Vector4(0, 1, 0, 0) },
+        tSoft: { value: [] as (THREE.Texture | null)[] }, uMood: { value: new THREE.Vector4(0, 1, 0, 0) }, kdPale: WORLD.kdPale,
       },
     });
     this.moody = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader: FINAL_FRAGMENT, depthTest: false, depthWrite: false, uniforms: this.material.uniforms, defines: { MOOD: '' } });
