@@ -2,16 +2,16 @@
 // by itself and joins the traffic in it: at its speed, in the middle of a gap. So whoever takes the wheel again has free road before
 // and behind. It is a ghost meanwhile (Simulation.coast), and drives through whoever is in the way. No allocation per frame.
 import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from '../traffic/conveyor';
-import { LOCK_GRIP } from '../vehicle/handling';
+import { steerFor } from '../vehicle/handling';
 import { ROAD } from '../world/road';
 import { SHOWN_SECONDS } from './finishShow';
 import type { SimInput, Simulation } from './simulation';
 
 /**
- * It aims at the lane this many seconds ahead, no nearer and no further than so many metres; `gain`: how much of the turning that
- * takes it asks for; `turn`: how quickly the wheel follows, 1/s; `most`: it never steers harder. (temp/tools/rollout.ts measures it: further ahead it cuts the bends.)
+ * It aims at the lane this many seconds ahead, no nearer and no further than so many metres; `gain`: how many times the turning that
+ * takes it asks for (the car answers late); `turn`: how quickly the wheel follows, 1/s; `most`: it never steers harder. (temp/tools/rollout.ts measures it: further ahead it cuts the bends.)
  */
-export const AIM = { ahead: 0.6, near: 12, far: 60, gain: 0.7, turn: 12, most: 0.8 };
+export const AIM = { ahead: 0.6, near: 12, far: 60, gain: 3, turn: 12, most: 0.8 };
 /** So far it looks for traffic, m; so much room it wants before and behind, between the middles of the cars; and how much faster or slower than the lane it may be for that, m/s. */
 const SEES = 70, ROOM = 26, HURRY = 7, WAIT = 9;
 
@@ -44,8 +44,8 @@ export class RollOut {
     sim.road.pointAt(at + look, this.lane.offset, this.to);
     let off = Math.atan2(this.to.x - c.x, this.to.z - at) - pointing(sim);
     if (off > Math.PI) off -= 2 * Math.PI; else if (off < -Math.PI) off += 2 * Math.PI;
-    // The bend that leads through that point, as the turning it takes at this speed: a share of what full steering gives.
-    const want = (AIM.gain * 2 * Math.sin(off) * s.speed * s.speed) / (look * LOCK_GRIP);
+    // The bend that leads through that point, and the push it takes at this speed.
+    const want = steerFor((AIM.gain * 2 * Math.sin(off) * s.speed * s.speed) / look, s.speed);
     this.steer += (Math.max(-AIM.most, Math.min(AIM.most, want)) - this.steer) * Math.min(1, dt * AIM.turn);
     this.since += dt;
     // (What it does first is what the picture shows: there it only rolls, no brake lights.)

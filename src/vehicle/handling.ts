@@ -22,7 +22,7 @@ export const MAX_REVERSE_SPEED = 9;
 export const FULL_LOCK = (35 * Math.PI) / 180;
 const WHEEL_BASE = 2.72;
 /** The bend a car can take at speed needs this much turning acceleration, m/s2, plus the tyres' own slip. */
-export const LOCK_GRIP = 12.5;
+const LOCK_GRIP = 12.5;
 /**
  * How a car turns in (temp/tools/steerfeel.ts measures it). In town it is on the key; the faster, the more it feels its
  * weight: the front wheels turn less (`slip`, rad, slow and fast), and the turning the driver asks for builds up over
@@ -41,6 +41,15 @@ export const feel = (of: readonly number[], fast: number): number => of[0] + (of
 export function steerLock(speed: number): number {
   const v = Math.max(1, Math.abs(speed));
   return Math.min(FULL_LOCK, Math.atan((WHEEL_BASE * LOCK_GRIP) / (v * v)) + feel(FEEL.slip, fastness(v)));
+}
+
+/**
+ * The share of full steering that pushes the car sideways with `push` m/s2 (positive: to the left), for whoever drives by numbers.
+ * Most of full steering at speed is the tyres' slip, which front and rear share, so a gentle bend needs far less than `push` / the most.
+ */
+export function steerFor(push: number, speed: number): number {
+  const v = Math.max(3, Math.abs(speed));
+  return Math.max(-1, Math.min(1, Math.atan((WHEEL_BASE * push) / (v * v)) / steerLock(v)));
 }
 
 /**

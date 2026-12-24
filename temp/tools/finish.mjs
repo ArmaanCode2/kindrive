@@ -27,7 +27,7 @@ try {
   for (const p of [ann, ben, cid]) await p.locator('[data-act=ready]').click({ timeout: 5000 }).catch(() => {}); await Promise.all([ann, ben].map((p) => at(p, 200)));
   await ann.evaluate((v) => __game.rig.setMode(v), view); await ben.evaluate((v) => __game.rig.setMode(v), process.env.VIEW2 ?? 'cockpit');
   await Promise.all([glide(ann, 4950, 300), glide(ben, 4990, 420)]); await at(ann, 51000);
-  await put(ben, 300, 20, 0); await Promise.all([ann, ben, cid].map(watch)); await put(ann, 45, 55, 1);
+  await put(ben, 300, 20, 0); await Promise.all([ann, ben, cid].map(watch)); await put(ann, 12, 55, 1);
   await ann.waitForFunction(() => __game.finish.on, null, { timeout: 8000 });
   for (const ms of [250, 900, 1500, 1900, 2600, 3600, 4600]) { await ann.waitForFunction((ms) => __game.finish.ms > ms || !__game.finish.on, ms, { timeout: 9000 }); await shot(ann, String(ms)); if (ms === 2600 || ms === 900) await shot(cid, `rider-${ms}`); }
   console.log('text', JSON.stringify(await ann.evaluate(() => { const e = document.querySelector('.finish'); return [e.hidden, e.className, e.innerText]; })), 'rider', JSON.stringify(await cid.evaluate(() => { const e = document.querySelector('.finish'); return [e.hidden, e.innerText, __game.finish.ms, __app.currentSession.viewMode]; })));
