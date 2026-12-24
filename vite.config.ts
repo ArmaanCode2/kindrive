@@ -135,6 +135,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 6000,
+    // Pictures stay files: written into the script (as text, a third bigger) the portraits would hold up the start of the game.
+    assetsInlineLimit: (file) => (file.endsWith('.webp') ? false : undefined),
     rolldownOptions: {
       input: {
         main: page('index.html'),

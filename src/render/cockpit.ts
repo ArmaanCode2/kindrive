@@ -17,8 +17,7 @@ import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen'
 import { crackTexture, INTACT, type WindshieldState } from './glass';
 import { INSIDE, interiorMaterial } from './interior';
 import { unpackMesh } from './models/pack';
-import { personPack } from './people';
-import { HAND } from './people/hand';
+import { personHand, personPack } from './people';
 import type { Sleeve } from './people/pack';
 import { readyLevel, shownAs, steeringOf } from './playerModels';
 import { Windshield } from './windshield';
@@ -85,7 +84,7 @@ function handsOf(id: CarId, look: LookId): THREE.BufferGeometry {
 
 /** A character's hand round the rim (made with the characters: people/hand.ts), in its three colours; the wrist bends toward where the arm comes from. */
 function grip(car: CarId, angle: number, r: number, colors: readonly number[]): THREE.BufferGeometry {
-  const m = unpackMesh(HAND), left = angle < Math.PI / 2, side = left ? 1 : -1, c = colors.map((x) => new THREE.Color(x)), g = new THREE.BufferGeometry(), n = m.p.length / 3, col = new Float32Array(n * 3), v = new THREE.Vector3();
+  const m = unpackMesh(personHand()), left = angle < Math.PI / 2, side = left ? 1 : -1, c = colors.map((x) => new THREE.Color(x)), g = new THREE.BufferGeometry(), n = m.p.length / 3, col = new Float32Array(n * 3), v = new THREE.Vector3();
   // (Modelled as the left hand; the right one is its mirror picture across the rim, so its triangles run the other way round.)
   const p = m.p.slice(), nn = Float32Array.from(m.n, (x) => x / 127), t = Array.from(m.t);
   if (!left) for (let i = 0; i < n; i++) { p[i * 3 + 1] *= -1; nn[i * 3 + 1] *= -1; }

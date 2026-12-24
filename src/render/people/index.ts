@@ -3,7 +3,7 @@
 // crash and a ragdoll treat them alike.
 import * as THREE from 'three';
 import { CHARACTERS_ON, type CharacterId, type LookId } from '../../game/characters';
-import { unpackMesh } from '../models/pack';
+import { unpackMesh, type PackedMesh } from '../models/pack';
 import { ARMS, HEAD, type PersonPack } from './pack';
 
 const FILES: Readonly<Record<CharacterId, () => Promise<{ PERSON: PersonPack }>>> = {
@@ -29,12 +29,15 @@ export const isCharacter = (look: LookId): look is CharacterId => look !== 'driv
 /** Is this one here to be drawn? (The driver always is.) */
 export const hasPerson = (look: LookId): boolean => !isCharacter(look) || here.has(look);
 export const personPack = (look: LookId): PersonPack | null => (isCharacter(look) ? here.get(look) ?? null : null);
+let hand: PackedMesh | null = null;
+/** The hand round the rim that all characters share (hand.ts): it is here as soon as one of them is. The driver has gloves of his own. */
+export const personHand = (): PackedMesh => hand!;
 
 /** Fetch a character. Asked twice, it is fetched once; if it fails, it may be asked for again. */
 export function loadPerson(look: LookId): Promise<void> {
   if (!CHARACTERS_ON || !isCharacter(look) || here.has(look)) return Promise.resolve();
   let p = coming.get(look);
-  if (!p) coming.set(look, (p = FILES[look]().then((m) => { here.set(look, m.PERSON); }).finally(() => coming.delete(look))));
+  if (!p) coming.set(look, (p = Promise.all([FILES[look](), import('./hand')]).then(([m, h]) => { hand = h.HAND; here.set(look, m.PERSON); }).finally(() => coming.delete(look))));
   return p;
 }
 
