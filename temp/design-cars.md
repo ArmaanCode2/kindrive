@@ -89,3 +89,40 @@ Learned while making them:
 - Police paint: "inside of the door" (dark) is only asked for near the doors. At a bumper's edge the triangle ran through the whole picture.
 - Third brake lights: `THIRD` in `playerModels.ts`. Wipers further down the glass: `wipers` in `src/render/cars/<id>.ts`.
 - Pictures of a car: `studio.mjs` (beside its model), `seat.mjs` (from the seat), `p7car.mjs` (in the game; POLICE=1, BRAKE=1).
+
+## 8. The next two cars (asked for on 2026-12-24, not built)
+
+| | `scorpio` | `m8` |
+|---|---|---|
+| Category, in the menu | `heavy`, "Heavy car: Scorpio" | `sports`, "Sports car: M8" |
+| Model, by, licence | "2022 Mahindra Scorpio-N", https://sketchfab.com/3d-models/538b10f2860f44e694dc3e9d3e223bf8, BHP3D, CC BY 4.0 | "2020 BMW M8 Competition Coupé", https://sketchfab.com/3d-models/f68a25584899494391c8f2ae28c03b2f, Ddiaz Design, CC BY-NC-SA 4.0 |
+| Size in the file | 4.67 long, 1.85 high, 2.18 wide with mirrors | 4.87 long, 1.39 high, 2.15 wide with mirrors |
+| `place` | `scale: 1, back: true` (it looks backward) | `scale: 100, back: false` |
+| Triangles | 1,354,000 in 186 pieces, 43 materials: three times the others, so baking takes longer | 235,000 in 1140 pieces, 22 materials |
+| Steering wheel | on the RIGHT: mirror the inside (x to -x, and turn every triangle round, or it is seen from behind) | on the left, as ours |
+| Inside | complete: dash, wheel, screen, door panels, three rows of seats (we use four), roof with a big glass | complete: dash, wheel, screen, four seats |
+| Take off | badge on grille, wheel, boot; "SCORPIO" and "4XPLOR" lettering, the small sign on the front wings; both number plates | badge on bonnet, boot, wheel, rims, brakes; "M8" lettering; number plate |
+| Keep | cream and orange inside, roof rails, side steps, red brakes | black carbon roof, black mirrors, dark rims, four exhausts |
+| Sound | a diesel of its own, lighter than the Fortuner's | a deep V8 with turbo |
+
+Width without mirrors, wheelbase, track, wheel radius and seats: measure on the model, for `SHAPES`. The files lie unpacked in
+`car_models/raw/scorpio` and `car_models/raw/m8` (not in git).
+
+### First: room in the first visit
+The simple version of a car (levels 2 and 3) weighs 135 to 166 kB and is in the first download for all cars. Two more: about 3060 kB; the
+build stops at 2900, and the owner's limit is 3 MB. So the simple versions become files of their own too: that of the chosen car
+with the menu, the others in the background after it. Until one is here, a car of the same category stands in for it.
+- `playerModels.ts`: `PACKS` and `hasCar` (true for levels 2 and 3 of every car today), `readyLevel`, `drawable`. Whoever builds meshes for all
+  `CAR_IDS` at once has to wait for them: `ghostWreck.ts`, `cabins.ts`, `glass.ts`, the police kits.
+- `vite.config.ts` (group `cars`) and `tools/sizeLimits.ts` name the cars.
+- Do this with the four cars there are, test it (also a download that fails, and joining late), and only then add a new one.
+
+### Every place with an entry for each car
+The compiler finds these: `CARS`, `SHAPES`, `INSIDES`, `PACKS`, `FILES`, `VOICES`, `BANGS`, `CRACKLE`, `CHARACTER`. It does NOT find these:
+`SIZE` in `avatar.ts` (people smaller, so that hair stays under a low roof: the M8 will need it), `THIRD` (third brake light) and
+`CALIPERS` in `playerModels.ts`, the names in `vite.config.ts` and `tools/sizeLimits.ts`, `CREDITS` in the settings, the README (credits and the
+sentence about what is not under MIT: the M8 belongs there) and `assets-src/cars/SOURCE.md`.
+- New ids go to the END of `CAR_IDS`: its order is a number in some places.
+- The protocol becomes 15: an older page does not know the new names and would refuse the room's message.
+- `garage` in the settings stays: Fortuner and BRZ are the first pick of their category. The list on a button comes by itself with the second car.
+- `tests/vehicle/categories.test.ts` already holds every car of a category to the same driving.
