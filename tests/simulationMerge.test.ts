@@ -39,14 +39,15 @@ describe('a car moves over into a player beside it', () => {
       sim.syncRunTime(t);
       const z = car.z + along, p = sim.road.pointAt(z, to), g = sim.road.tangent(z), yaw = Math.atan2(g.x, g.z), v = car.velocity / g.z;
       sim.restoreCar({ px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2), vx: g.x * v, vy: 0, vz: g.z * v, wx: 0, wy: 0, wz: 0 });
+      let touched = false;
       for (let i = 0; i < 7 / PHYSICS_DT; i++) {
         const c = sim.snapshot.carCurr, o = sim.snapshot.originZ, a = sim.road.pointAt(c.z + o + 18, to), at = z + car.velocity * i * PHYSICS_DT;
         for (const e of sim.traffic.entries.values()) if (e.id !== car.id && e.mode !== 'hit') sim.applyClaim(e.id); // (only this one)
         sim.step({ throttle: c.z + o < at ? 0.7 : 0, brake: 0, handbrake: false, steer: steerToward(c.x, c.z, c.qx, c.qy, c.qz, c.qw, a.x, a.z - o, 3) });
-        worst = Math.max(worst, sim.snapshot.hardHit);
+        worst = Math.max(worst, sim.snapshot.hardHit); touched ||= sim.snapshot.touchCount > 0; // (a brush counts: the other car goes on)
         expect(sim.snapshot.crash).toBeNull();
       }
-      if (sim.traffic.hits > 0) pushed++;
+      if (touched) pushed++;
       sim.dispose();
     }
     console.log(`merges into a player: ${pushed} of ${all.length * 3} touched, hardest hit ${worst.toFixed(1)} m/s`);
