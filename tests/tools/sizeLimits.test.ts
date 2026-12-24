@@ -11,7 +11,7 @@ describe('size limits of the build', () => {
     expect(tooBig({ ...today, 'assets/surprise-A.js': 300_000 }, []).join()).toMatch(/surprise/);
   });
   it('count the biggest car one can have chosen: it loads with the menu, but the page does not name it', () => {
-    expect(firstVisitSize(today, first)).toBe(278_000 + 140_000 + 512_000 + 1_176_000 + 166_000);
+    expect(firstVisitSize(today, first)).toBe(235_000 + 140_000 + 512_000 + 1_176_000 + 166_000);
   });
   it('and a first visit that adds up to too much, each file within its own limit', () => {
     expect(tooBig({ 'assets/main-A.js': 262_000, 'assets/three-A.js': 155_000, 'assets/cars-A.js': 550_000, 'assets/brz-A.js': 170_000, 'assets/x.wasm': 1_249_000, 'a.css': 7000, 'b.woff2': 19_000, 'c.woff2': 19_000, 'index.html': 120_000 }, ['assets/main-A.js', 'assets/three-A.js', 'assets/cars-A.js', 'assets/x.wasm', 'a.css', 'b.woff2', 'c.woff2', 'index.html'])).toEqual([`the first visit: 2551 kB, at most ${FIRST_VISIT_KB}`]);
