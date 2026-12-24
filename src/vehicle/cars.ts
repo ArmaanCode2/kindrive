@@ -85,8 +85,8 @@ export const DRIVING: Readonly<Record<Category, CarSpec>> = {
   },
 };
 
-/** What is under the bonnet: the car's own, or in a police chase the same for everybody (`runner`), and 5 % more for the police. */
-export type Tune = 'own' | 'runner' | 'police';
+/** What is under the bonnet: the car's own, or in a police chase the same for everybody (`runner`), and 5 % more for the police; `blind` (Co-pilot): the same car, no faster than 130 km/h. */
+export type Tune = 'own' | 'runner' | 'police' | 'blind';
 const POLICE_MORE = 1.05;
 /** A police chase: no category has the better car. */
 const RUNNER: CarSpec = {
@@ -97,5 +97,7 @@ const RUNNER: CarSpec = {
 };
 const POLICE: CarSpec = { ...RUNNER, topSpeed: RUNNER.topSpeed * POLICE_MORE, engine: { ...RUNNER.engine, torque: RUNNER.engine.torque * POLICE_MORE } };
 
+const BLIND: CarSpec = { ...RUNNER, topSpeed: 130 / 3.6 };
+
 /** How a car drives. Always the same object for the same category. */
-export const specOf = (id: CarId, tune: Tune = 'own'): CarSpec => (tune === 'own' ? DRIVING[CARS[id].category] : tune === 'police' ? POLICE : RUNNER);
+export const specOf = (id: CarId, tune: Tune = 'own'): CarSpec => (tune === 'own' ? DRIVING[CARS[id].category] : tune === 'police' ? POLICE : tune === 'blind' ? BLIND : RUNNER);

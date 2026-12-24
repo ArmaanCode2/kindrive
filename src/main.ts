@@ -1,5 +1,5 @@
 import { App } from './game/app';
-import { BestDrive } from './game/best';
+import { BestDrive, BestTeam } from './game/best';
 import { Game } from './game/game';
 import { SettingsStore, type SettingsStorage } from './game/settings';
 import { applyControlSettings, applyGraphicsSettings } from './game/settingsApply';
@@ -143,6 +143,7 @@ async function boot(): Promise<void> {
   renderer.domElement.addEventListener('webglcontextlost', () => game.sound.stop());
   game.denseTraffic = dense;
   game.best = new BestDrive(storage);
+  game.bestTeam = new BestTeam(storage);
   const [weather, time] = (params.get('sky') ?? '').split('-');
   game.debugSky = pickSky({ weather, time });
   // Every visit drives through its own weather and traffic; ?seed=7 repeats one.

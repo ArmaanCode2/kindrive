@@ -85,7 +85,7 @@ export class App {
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
-    }, (code) => roomLink(location.origin, code), driverPickers(store), skyPicker((sky) => this.session?.chooseSky(sky)), modePicker((race) => this.session?.chooseRace(race)),
+    }, (code) => roomLink(location.origin, code), driverPickers(store), skyPicker((sky) => this.session?.chooseSky(sky)), modePicker((race) => this.session?.chooseRace(race), () => this.session?.makeTeams()),
       bumpPicker((on) => this.session?.chooseBumping(on)));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),

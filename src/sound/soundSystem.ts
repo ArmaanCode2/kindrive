@@ -42,6 +42,8 @@ export class SoundFrame {
   wet = 0; rain = 0; storm = 0; flash = 0; strike = 0;
   /** How far inside a tunnel the listener is, 0..1. */
   cover = 0;
+  /** Co-pilot, a driver who sees nothing: the cars beside us and the grooves are this many times louder. */
+  ears = 1;
   /** The finish in slow motion (game/finishShow.ts), 0..1: the world sounds far away and deep. */
   slow = 0;
   /** Hazard lights of our car: on now, blinking at all. */
@@ -541,7 +543,7 @@ export class SoundSystem {
     l.wind.volume(0.33 * fast * fast * (1 - 0.15 * fast) * (f.inside ? 0.8 : 1) * (1 - 0.55 * f.draft) * (1 - 0.35 * f.cover) + 0.22 * f.gust); l.wind.pitch((0.75 + 0.45 * fast) * (1 - 0.12 * f.draft) * (1 - 0.14 * f.cover)); // (in a tunnel the air is pushed along: softer and deeper)
     const onRoad = f.airborne ? 0 : 1;
     l.road.volume(onRoad * 0.36 * Math.min(1, v / 38) * (f.inside ? 1 : 0.6)); l.road.pitch(0.72 + 0.5 * fast);
-    l.grooves.volume(onRoad * 0.6 * f.grooves * Math.min(1, v / 14) * (f.inside ? 1.1 : 0.8)); l.grooves.pitch(Math.min(2.4, Math.max(0.15, v / 30)));
+    l.grooves.volume(onRoad * 0.6 * f.ears * f.grooves * Math.min(1, v / 14) * (f.inside ? 1.1 : 0.8)); l.grooves.pitch(Math.min(2.4, Math.max(0.15, v / 30)));
     // Short of sliding they sing low and softly: one hears the grip run out before it does.
     l.squeal.volume(onRoad * soak * Math.min(1, v / 6) * Math.max(0.5 * Math.min(1, f.slide * 1.25), 0.14 * f.scrub)); l.squeal.pitch(0.76 + 0.26 * Math.min(1, f.slide * 3) + 0.1 * fast);
     l.spray.volume(onRoad * f.wet * (0.34 * Math.min(1, v / 40) + 0.3 * f.slide)); l.spray.pitch(0.85 + 0.25 * fast);
@@ -586,7 +588,7 @@ export class SoundSystem {
       const c = f.traffic[this.trafficOrder[i]]; let fresh = false;
       const d = Math.hypot(c.x - f.x, c.y - f.y, c.z - f.z), own = Math.min(1, Math.hypot(c.vx, c.vz) / 24);
       if (this.trafficIds[i] !== c.id) { this.trafficIds[i] = c.id; fresh = true; }
-      t.volume(own * (c.heavy ? 0.95 : 0.6) * farGain(d, 2.5, 5), fresh); t.pan(this.sideOf(c.x, c.z)); t.pitch(doppler(this.parting(c, d)) * (c.heavy ? 0.72 : 1));
+      t.volume(own * (c.heavy ? 0.95 : 0.6) * farGain(d, 2.5, 5) * f.ears, fresh); t.pan(this.sideOf(c.x, c.z)); t.pitch(doppler(this.parting(c, d)) * (c.heavy ? 0.72 : 1));
     }
   }
 

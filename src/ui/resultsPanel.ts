@@ -87,10 +87,10 @@ export class ResultsPanel {
     this.lastKey = key;
     this.shown = 'room';
     this.panel.classList.remove('low');
-    this.titleEl.textContent = mode === 'race' ? 'Race results' : mode === 'last' ? 'Last one out' : mode === 'chase' ? 'Police chase' : 'Run results';
+    this.titleEl.textContent = mode === 'race' ? 'Race results' : mode === 'last' ? 'Last one out' : mode === 'chase' ? 'Police chase' : mode === 'copilot' ? 'Co-pilot' : 'Run results';
     this.winsEl.textContent = wins;
     this.winsEl.hidden = wins === '';
-    this.detailEl.textContent = mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? 'Who got away, and how long the others lasted.' : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
+    this.detailEl.textContent = mode === 'copilot' ? (results.some((r) => r.with) ? 'The seats have moved on: the guide drives next.' : 'Nobody was there to guide.') : mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? 'Who got away, and how long the others lasted.' : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
       : results.length === 1 ? 'One car on the road this run.' : `${results.length} cars on the road this run.`;
     this.fill(results, you, units, points, race, lookOf);
     this.readyBtn.textContent = ready ? 'Ready (waiting for the others)' : mode !== 'cruise' ? 'Rematch (R)' : 'Ready for the next run (R)';
@@ -134,7 +134,7 @@ export class ResultsPanel {
       const rank = el('span', 'result-rank', String(r.rank));
       const swatch = el('span', 'swatch');
       swatch.style.background = slotCss(r.id);
-      const name = el('span', 'result-name', r.mine && this.shown === 'room' ? `${r.nickname} (you)` : r.nickname);
+      const name = el('span', 'result-name', r.mine && !r.team && this.shown === 'room' ? `${r.nickname} (you)` : r.nickname);
       const distance = el('span', 'result-distance', r.distance);
       const detail = el('span', 'result-detail', `${r.time ? `${r.time} · ` : ''}${r.outcome}${r.mine && points > 0 ? ` · ${formatPoints(points)} points` : ''}`);
       const face = portrait(lookOf(r.id));

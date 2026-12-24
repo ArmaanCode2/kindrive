@@ -1,0 +1,163 @@
+// Co-pilot in the room: teams, hearts, the peek, taps, a guide who goes, the end, wins and the seats of the next round.
+import { describe, expect, it } from 'vitest';
+import { BLIND_BACK_MS, BLIND_LAST_CALL_MS, GUIDE_AWAY_MS, PEEK_COST_MS, type BlindCar } from '../../src/game/copilot';
+import { choiceOf, gateZ, officialMs, RACE_ROLL_OUT_MS, startZ, type RaceChoice } from '../../src/game/race';
+import { CAR_STATE_BYTES, CAR_STATE_TYPE, type CrashReport } from '../../src/net/protocol';
+import { Harness, type Sock } from './harness';
+
+function frameAt(z: number, runMs: number, v: number): ArrayBuffer {
+  const b = new Uint8Array(CAR_STATE_BYTES), dv = new DataView(b.buffer);
+  b[0] = CAR_STATE_TYPE;
+  dv.setInt32(1, Math.round(runMs), true); dv.setInt32(13, Math.round(z * 100), true); dv.setInt16(17, 60, true); dv.setInt16(27, Math.round(v * 100), true);
+  return b.buffer;
+}
+
+/** `n` players; the mode is picked, nobody has a seat yet. */
+class Evening {
+  readonly h = new Harness();
+  readonly socks: Sock[];
+  readonly z: number[]; readonly v: number[];
+  constructor(n: number, race: RaceChoice = choiceOf('copilot', 5)) {
+    this.socks = Array.from({ length: n }, () => this.h.join());
+    this.z = this.socks.map((_, i) => startZ(i)); this.v = this.socks.map(() => 0);
+    this.h.send(this.socks[0], { t: 'race', race });
+  }
+  get room() { return this.h.room.snapshot()!; }
+  get blind(): BlindCar[] { return this.room.play!.blind!; }
+  get runMs(): number { return this.h.t - this.room.run!.t0; }
+  p(i: number) { return this.room.players.find((q) => q.id === i)!; }
+  sit(i: number, car: number, seat: number): void { this.h.advance(1000); this.h.send(this.socks[i], { t: 'role', role: 'passenger', seat: { car, seat } }); }
+  start(): void {
+    this.h.advance(11_000);
+    for (const s of this.socks) if (!s.closed) this.h.send(s, { t: 'ready', ready: true });
+    expect(this.room.phase).toBe('running'); this.h.toT0(); this.z.forEach((_, i) => { this.z[i] = startZ(i); });
+  }
+  /** Time goes on; every driver says where the car is. */
+  pass(ms: number): void {
+    for (let left = ms; left > 0 && this.room.phase === 'running'; left -= 200) {
+      const dt = Math.min(200, left); this.h.advance(dt);
+      for (const q of this.room.players) if (this.room.phase === 'running' && q.status === 'driving' && q.connected) { this.z[q.id] += (this.v[q.id] * dt) / 1000; this.h.frameFrom(this.socks[q.id], frameAt(this.z[q.id], this.runMs, this.v[q.id])); }
+      this.h.sync();
+    }
+  }
+  crash(i: number, life = 0): void {
+    const state: CrashReport = { px: 0, py: 0.6, pz: this.z[i], qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: this.v[i], wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1 };
+    this.h.send(this.socks[i], { t: 'crash', runMs: this.runMs, state, ...(life > 0 ? { life } : {}) });
+  }
+  finish(i: number): void { this.z[i] = gateZ(this.room.run!.race.km) + 1; this.h.frameFrom(this.socks[i], frameAt(this.z[i], this.runMs, 30)); this.h.send(this.socks[i], { t: 'finish', runMs: this.runMs }); }
+}
+
+describe('teams in the lobby', () => {
+  it('"Make teams" seats everybody, whoever presses it, only in this mode and only in the lobby', () => {
+    const e = new Evening(5); e.h.send(e.socks[4], { t: 'role', role: 'spectator' }); e.h.advance(1000);
+    e.h.send(e.socks[3], { t: 'teams' });
+    const seats = e.room.players.map((q) => (q.role === 'driver' ? 'D' : q.role === 'passenger' ? `${q.seat!.car}:${q.seat!.seat}` : 'S')); expect(seats).toEqual(['D', '0:1', 'D', '2:1', '0:2']);
+    const race = new Evening(3, choiceOf('race', 5)); race.h.send(race.socks[0], { t: 'teams' }); expect(race.room.players.every((q) => q.role === 'driver')).toBe(true);
+  });
+  it('whoever would drive alone gets a team when the run starts; those who have one keep it', () => {
+    const e = new Evening(4); e.sit(3, 1, 1); e.start();
+    expect(e.blind.map((c) => c.crew)).toEqual([[0, 2], [1, 3]]); expect(e.p(2)).toMatchObject({ role: 'passenger', status: 'riding', seat: { car: 0, seat: 1 } }); expect(e.p(3).seat).toEqual({ car: 1, seat: 1 });
+  });
+  it('a friend who is away at the start is nobody\'s guide', () => {
+    const e = new Evening(3); e.sit(1, 0, 1); e.sit(2, 0, 2); e.h.drop(e.socks[1]); e.h.advance(1000); e.start();
+    expect(e.blind).toEqual([{ slot: 0, hits: 0, crew: [0, 2] }]); expect(e.p(2).seat).toEqual({ car: 0, seat: 1 });
+  });
+  it('alone one simply drives to the gate', () => { const e = new Evening(1); e.start(); expect(e.room.play).toBeUndefined(); e.v[0] = 30; e.pass(3000); e.crash(0); expect(e.room.phase).toBe('lobby'); });
+});
+
+describe('hearts', () => {
+  it('a hard hit costs one and five seconds, the others stay in the car; with the third the team is out', () => {
+    const e = new Evening(4); e.start(); e.v[0] = e.v[2] = 30; e.pass(10_000);
+    for (const life of [0, 1]) {
+      const at = e.runMs; e.crash(0, life); expect(e.blind[0].hits).toBe(life + 1); expect(e.p(0).status).toBe('driving'); expect(e.p(0).back!.life).toBe(life + 1);
+      expect(e.p(0).back!.ms - at).toBeGreaterThanOrEqual(BLIND_BACK_MS); expect(e.p(0).back!.ms - at).toBeLessThan(BLIND_BACK_MS + 300); expect(e.p(1)).toMatchObject({ status: 'riding', seat: { car: 0, seat: 1 } });
+      e.crash(0, life); expect(e.blind[0].hits).toBe(life + 1); // told again: nothing
+      e.pass(9000);
+    }
+    e.crash(0, 2); expect(e.blind[0].hits).toBe(3); expect(e.p(0).status).toBe('out'); expect(e.p(1).status).toBe('spectating'); expect(e.room.phase).toBe('running');
+    e.finish(2); expect(e.p(2).finish).toBeUndefined(); // (5 km in half a minute: nobody believes that)
+  });
+});
+
+describe('the peek', () => {
+  it('counts once, only for who drives blind, and costs five seconds at the gate: a team that peeked may come in first and be second', () => {
+    const e = new Evening(4); e.start(); e.v[0] = e.v[2] = 36;
+    e.pass(5000); e.h.send(e.socks[1], { t: 'peek', runMs: e.runMs }); expect(e.blind[0].peek).toBeUndefined();
+    e.h.send(e.socks[0], { t: 'peek', runMs: e.runMs }); const at = e.blind[0].peek!; expect(at).toBeGreaterThan(4000); e.pass(2000); e.h.send(e.socks[0], { t: 'peek', runMs: e.runMs }); expect(e.blind[0].peek).toBe(at);
+    e.pass(130_000); e.v[0] = 0; const ms = e.runMs; e.finish(0); expect(e.p(0).finish).toBe(Math.round(officialMs(ms, 0, 5) + PEEK_COST_MS)); expect(e.room.raceEnds! - e.h.t).toBe(BLIND_LAST_CALL_MS);
+    e.pass(2000); e.finish(2); expect(e.p(2).finish!).toBeLessThan(e.p(0).finish!);
+    e.pass(RACE_ROLL_OUT_MS + 1000); expect(e.room.phase).toBe('lobby'); expect(e.room.results!.map((r) => [r.id, r.with])).toEqual([[2, [{ id: 3, nickname: 'p3' }]], [0, [{ id: 1, nickname: 'p1' }]]]);
+    expect(e.room.players.map((q) => q.wins ?? 0)).toEqual([0, 0, 1, 1]); // the whole team has won
+  });
+});
+
+describe('taps', () => {
+  it('go from the guide to the driver alone, at most four a second, and not at all when the leader has switched them off', () => {
+    const e = new Evening(5); e.sit(4, 0, 2); e.start(); e.pass(1000); for (const s of e.socks) s.clear();
+    const heard = (i: number) => e.socks[i].all('event').filter((m) => m.kind === 'tap').length;
+    const [, guide, back] = e.blind[0].crew; e.h.send(e.socks[back], { t: 'tap', way: 'left' }); expect(heard(0)).toBe(0); // from the back seat: no
+    for (let i = 0; i < 6; i++) { e.h.send(e.socks[guide], { t: 'tap', way: 'left' }); e.h.advance(110); }
+    expect(heard(0)).toBeGreaterThan(1); expect(heard(0)).toBeLessThan(4); expect(e.socks.map((_, i) => heard(i)).filter((n) => n > 0).length).toBe(1);
+    e.h.send(e.socks[guide], { t: 'tap', way: 'up' }); expect(e.socks[guide].last('error')?.code).toBe('BAD_MESSAGE');
+    const off = new Evening(2, choiceOf('copilot', 5, false, { taps: false })); off.start(); off.pass(1000); off.socks[0].clear(); off.h.send(off.socks[1], { t: 'tap', way: 'left' }); expect(off.socks[0].all('event').length).toBe(0);
+  });
+});
+
+describe('a guide who goes', () => {
+  it('is replaced from the back seat: at once when the seat is empty, after ten seconds without a connection', () => {
+    const e = new Evening(3); e.sit(1, 0, 1); e.sit(2, 0, 2); e.start(); e.v[0] = 20; e.pass(3000);
+    e.h.send(e.socks[1], { t: 'role', role: 'spectator' }); expect(e.p(2).seat).toEqual({ car: 0, seat: 1 }); expect(e.blind[0].alone).toBeUndefined();
+    const f = new Evening(3); f.sit(1, 0, 1); f.sit(2, 0, 2); f.start(); f.v[0] = 20; f.pass(3000); f.h.drop(f.socks[1]);
+    f.pass(GUIDE_AWAY_MS - 1000); expect(f.p(2).seat).toEqual({ car: 0, seat: 2 }); f.pass(1500); expect(f.p(2).seat).toEqual({ car: 0, seat: 1 }); expect(f.p(1).seat).toEqual({ car: 0, seat: 2 }); expect(f.blind[0].alone).toBeUndefined();
+  });
+  it('who comes back in time finds the seat as it was', () => {
+    const e = new Evening(2); e.start(); e.v[0] = 20; e.pass(3000); const name = e.socks[1].name; e.h.drop(e.socks[1]); e.pass(6000); e.socks[1] = e.h.join(name); e.pass(8000);
+    expect(e.blind[0].alone).toBeUndefined(); expect(e.p(1)).toMatchObject({ status: 'riding', seat: { car: 0, seat: 1 } });
+  });
+  it('with nobody in the back the team no longer counts: it drives on, has no place, and nobody waits for it', () => {
+    const e = new Evening(4); e.start(); e.v[0] = e.v[2] = 36; e.pass(5000); e.h.send(e.socks[1], { t: 'role', role: 'spectator' });
+    expect(e.blind[0].alone).toBe(true); expect(e.p(0).status).toBe('driving'); expect(e.room.raceEnds).toBeUndefined();
+    e.pass(131_000); e.finish(0); expect(e.p(0).finish).toBeUndefined(); e.finish(2); e.pass(RACE_ROLL_OUT_MS + 1000);
+    expect(e.room.results!.map((r) => [r.id, r.outcome])).toEqual([[2, 'finished'], [0, 'alone']]); expect(e.room.players.map((q) => q.wins ?? 0)).toEqual([0, 0, 1, 1]);
+    const two = new Evening(2); two.start(); two.pass(5000); two.h.send(two.socks[1], { t: 'role', role: 'spectator' }); two.pass(RACE_ROLL_OUT_MS + 1000); expect(two.room.phase).toBe('lobby'); expect(two.room.results![0].outcome).toBe('alone');
+  });
+});
+
+describe('what the review found', () => {
+  it('a guide who is away for a moment at the start sits this run out and guides again in the next one', () => {
+    const e = new Evening(2); e.sit(1, 0, 1); const name = e.socks[1].name; e.h.drop(e.socks[1]); e.h.advance(1000); e.start(); expect(e.room.play).toBeUndefined(); // Ann simply drives
+    e.socks[1] = e.h.join(name); e.pass(2000); e.h.send(e.socks[0], { t: 'leaveCar' }); expect(e.room.phase).toBe('lobby'); expect(e.p(1)).toMatchObject({ role: 'passenger', seat: { car: 0, seat: 1 } });
+    e.start(); expect(e.blind).toEqual([{ slot: 0, hits: 0, crew: [0, 1] }]);
+  });
+  it('and if somebody else has the seat by then, they still get a team', () => {
+    const e = new Evening(3); e.sit(1, 0, 1); const name = e.socks[1].name; e.h.drop(e.socks[1]); e.h.advance(1000); e.start();
+    expect(e.blind.map((b) => b.crew)).toEqual([[0, 2]]); expect(e.p(1)).toMatchObject({ role: 'driver', seat: null }); e.socks[1] = e.h.join(name); e.pass(2000); e.h.send(e.socks[0], { t: 'leaveCar' }); e.start(); expect(e.blind.map((b) => b.crew)).toEqual([[2, 0, 1]]);
+  });
+  it('a team without its guide decides nothing: cars that stand still end the run, and a restart gives nobody a win', () => {
+    const e = new Evening(4); e.start(); e.pass(5000); e.h.send(e.socks[1], { t: 'role', role: 'spectator' }); e.pass(6 * 60_000); expect(e.room.phase).toBe('lobby');
+    const f = new Evening(6); f.start(); f.v[2] = 30; f.pass(3000); f.h.send(f.socks[1], { t: 'role', role: 'spectator' }); for (const life of [0, 1, 2]) { f.crash(2, life); f.pass(9000); } expect(f.p(2).status).toBe('out'); expect(f.room.phase).toBe('running');
+    f.h.toRestartable(); for (const s of f.socks) f.h.send(s, { t: 'restart', press: true }); f.h.sync(); expect(f.room.run!.runId).toBe(2); expect(f.room.players.map((q) => q.wins ?? 0)).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+  it('no peek from a wreck', () => { const e = new Evening(4); e.start(); e.v[0] = 30; e.pass(5000); e.crash(0); e.h.send(e.socks[0], { t: 'peek', runMs: e.runMs }); expect(e.blind[0].peek).toBeUndefined(); e.pass(6000); e.h.send(e.socks[0], { t: 'peek', runMs: e.runMs }); expect(e.blind[0].peek).toBeGreaterThan(0); });
+});
+
+describe('after a round', () => {
+  it('the seats move on by one, and once more, until everybody has driven; a restart keeps them', () => {
+    const e = new Evening(3); e.sit(1, 0, 1); e.sit(2, 0, 2); const order: number[][] = [];
+    for (let round = 0; round < 3; round++) {
+      e.start(); const d = e.blind[0].slot; order.push(e.blind[0].crew); e.v.fill(0); e.pass(3000);
+      if (round === 0) { e.h.toRestartable(); for (const s of e.socks) e.h.send(s, { t: 'restart', press: true }); expect(e.blind[0].crew).toEqual([0, 1, 2]); e.h.toT0(); e.pass(1000); }
+      e.h.send(e.socks[d], { t: 'leaveCar' }); expect(e.room.phase).toBe('lobby');
+    }
+    expect(order).toEqual([[0, 1, 2], [1, 2, 0], [2, 0, 1]]);
+  });
+  it('somebody who has chosen another seat meanwhile keeps the choice', () => {
+    const e = new Evening(4); e.sit(1, 0, 1); e.sit(3, 2, 1); e.start(); e.pass(2000); e.h.send(e.socks[1], { t: 'role', role: 'driver' }); // (from the next run on)
+    e.h.send(e.socks[0], { t: 'leaveCar' }); e.h.send(e.socks[2], { t: 'leaveCar' });
+    expect(e.p(0).role).toBe('driver'); expect(e.p(1).role).toBe('driver'); expect(e.p(3).role).toBe('driver'); expect(e.p(2).seat).toEqual({ car: 3, seat: 1 });
+  });
+  it('a room that slept in the middle of a run knows its teams, their hearts and the peek', () => {
+    const e = new Evening(4); e.start(); e.v[0] = 30; e.pass(8000); e.h.send(e.socks[0], { t: 'peek', runMs: e.runMs }); e.crash(0); const was = JSON.stringify(e.blind); e.h.hibernate(e.socks); e.h.sync();
+    e.pass(1000); expect(JSON.stringify(e.blind)).toBe(was);
+  });
+});

@@ -2,6 +2,7 @@
 // match the protocol shapes exactly (types, ranges, lengths) is rejected, and what passes is rebuilt
 // from the known fields only, so nothing unexpected reaches the game.
 import { TOOK_OVER, type ChaseState } from '../game/chase';
+import { pickBlind, TAPS } from '../game/copilot';
 import { pickRace } from '../game/race';
 import { DEFAULT_LOOK, lookNamed } from '../game/characters';
 import { CAR_IDS } from '../vehicle/cars';
@@ -116,6 +117,11 @@ function parsePlay(v: unknown): Play | undefined {
     }
     play.chase = { first: v.chase.first, joined };
   }
+  if (v.blind !== undefined) {
+    const blind = pickBlind(v.blind);
+    if (!blind) return undefined;
+    play.blind = blind;
+  }
   return play;
 }
 
@@ -184,7 +190,7 @@ function parseRoom(v: unknown): RoomSnapshot | null {
   return snapshot;
 }
 
-const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost', 'finished', 'late', 'touched', 'cut', 'won', 'caught', 'police'];
+const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost', 'finished', 'late', 'touched', 'cut', 'won', 'caught', 'police', 'alone'];
 
 function parseResult(v: unknown): RunResult | null {
   if (!isObj(v)) return null;
@@ -200,6 +206,14 @@ function parseResult(v: unknown): RunResult | null {
   if (v.catches !== undefined) {
     if (!isInt(v.catches, 0, MAX_PLAYERS)) return null;
     result.catches = v.catches;
+  }
+  if (v.with !== undefined) {
+    if (!Array.isArray(v.with) || v.with.length > PASSENGER_SEATS) return null;
+    result.with = [];
+    for (const m of v.with as unknown[]) {
+      if (!isObj(m) || !isInt(m.id, 0, MAX_PLAYERS - 1) || typeof m.nickname !== 'string' || m.nickname.length > 2 * MAX_NICKNAME || codePoints(m.nickname) > MAX_NICKNAME) return null;
+      result.with.push({ id: m.id, nickname: m.nickname });
+    }
   }
   return result;
 }
@@ -238,6 +252,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
       if (v.kind === 'horn') {
         if (!isInt(v.car, 0, MAX_PLAYERS - 1) || !isInt(v.by, 0, MAX_PLAYERS - 1)) return null;
         return { t: 'event', kind: 'horn', car: v.car, by: v.by, at: v.at };
+      }
+      if (v.kind === 'tap') {
+        if (!isInt(v.car, 0, MAX_PLAYERS - 1) || !oneOf(v.way, TAPS)) return null;
+        return { t: 'event', kind: 'tap', car: v.car, way: v.way, at: v.at };
       }
       if (v.kind === 'crash') {
         if (!isInt(v.car, 0, MAX_PLAYERS - 1) || !isInt(v.runMs, 0, 1e9) || !isInt(v.seed, 0, 0xffffffff)) return null;

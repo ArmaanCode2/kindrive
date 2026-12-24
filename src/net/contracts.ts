@@ -1,5 +1,6 @@
 // Interfaces of the client-side network layer (src/net). The game (src/game, src/ui) and the test
 // bots (tools/) program against these; src/net implements them behind the factories in ./index.ts.
+import type { Tap } from '../game/copilot';
 import type { BumpMessage } from './bumpMessage';
 import type { BodyMotion, ClientMessage, CrashReport, ErrorCode, RoomSnapshot, ServerMessage } from './protocol';
 
@@ -140,6 +141,8 @@ export interface RoomConnectionEvents {
   onDirectCrash?(crash: DirectCrash): void;
   /** Bumping: the player in `from` says that their car touched ours (checked for shape, run and time; so many a second). */
   onBump?(from: number, bump: BumpMessage): void;
+  /** Co-pilot: the player in `from`, who rides in our car, taps our shoulder, straight from their page (checked for shape and rate). */
+  onTap?(from: number, way: Tap): void;
 }
 
 export interface RoomConnectionOptions {
@@ -192,6 +195,8 @@ export interface RoomConnection {
   relayAgeMs?(slot: number): number;
   /** Bumping (createMeshConnection): positions go both ways over the direct link with `slot` right now. No allocation. */
   bothDirect?(slot: number): boolean;
+  /** Co-pilot: tap the shoulder of the driver in `car` over the direct link. False: there is none, or it did not go out. */
+  sendTap?(car: number, way: Tap): boolean;
   /** Bumping: tell the player whose car ours touched (`bump.car`), over the direct link. Lost without one. */
   sendBump?(bump: Readonly<BumpMessage>): void;
 }

@@ -16,6 +16,8 @@ export interface ResultRow {
   time: string;
   outcome: string;
   mine: boolean;
+  /** (A team: who of them is you stands in the names already.) */
+  team?: true;
 }
 
 export const OUTCOME_TEXT: Record<RunOutcome, string> = {
@@ -29,6 +31,7 @@ export const OUTCOME_TEXT: Record<RunOutcome, string> = {
   won: 'The last one left',
   caught: 'Caught',
   police: 'Police',
+  alone: 'Lost their guide',
 };
 
 const METRES_PER_MILE = 1609.344;
@@ -74,6 +77,12 @@ export function raceRows(results: readonly RunResult[], you: number, units: Spee
   });
 }
 
+/** Rows of Co-pilot: a race of teams. */
+export function teamRows(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
+  const sorted = results.slice().sort((a, b) => compareResults('copilot', a, b)), rows = raceRows(sorted, you, units, race), at = new Map(rows.map((r) => [r.id, r]));
+  return sorted.map((r, i) => ({ ...at.get(r.id)!, rank: i + 1, team: true, mine: r.id === you || (r.with ?? []).some((m) => m.id === you), nickname: [r, ...(r.with ?? [])].map((m) => (m.id === you ? `${m.nickname} (you)` : m.nickname)).join(' + '), outcome: r.outcome === 'crashed' ? 'Out of hearts' : at.get(r.id)!.outcome }));
+}
+
 /** Rows of Last one out: who was left, then whoever went out latest; how long each of them lasted. */
 export function lastRows(results: readonly RunResult[], you: number, units: SpeedUnits): ResultRow[] {
   return results.slice().sort((a, b) => compareResults('last', a, b)).map((r, i) => ({
@@ -97,7 +106,7 @@ export function chaseRows(results: readonly RunResult[], you: number, units: Spe
 export function rowsOf(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
   const mode = modeOf(race);
   // (Who drove alone was in no chase: the way to the gate is what counts.)
-  return mode === 'chase' ? (results.length > 1 ? chaseRows(results, you, units) : raceRows(results, you, units, race)) : mode === 'last' ? lastRows(results, you, units) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
+  return mode === 'chase' ? (results.length > 1 ? chaseRows(results, you, units) : raceRows(results, you, units, race)) : mode === 'last' ? lastRows(results, you, units) : mode === 'copilot' ? teamRows(results, you, units, race) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
 }
 
 /** "Wins so far: Ann 3, Ben 1", or empty before the first one. */

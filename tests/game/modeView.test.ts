@@ -153,3 +153,28 @@ describe('the police chase on the screen', () => {
     expect(s.said).toEqual(['You are police now | Nobody is left to catch']);
   });
 });
+
+describe('co-pilot on the screen', () => {
+  /** Ann (0) drives, Ben (1) guides, Cem (2) sits in the back; Dan (3) and Eve (4) are another team. */
+  function teams(you: number) {
+    const seat = (i: number, name: string, car: number, n: number): PlayerInfo => ({ ...player(i, name, 'riding'), role: 'passenger', seat: { car, seat: n } });
+    const players = [player(0, 'Ann'), seat(1, 'Ben', 0, 1), seat(2, 'Cem', 0, 2), player(3, 'Dan'), seat(4, 'Eve', 3, 1)], at = { t: -2000 };
+    const blind = [{ slot: 0, hits: 0, crew: [0, 1, 2] }, { slot: 3, hits: 0, crew: [3, 4] }] as { slot: number; hits: number; crew: number[]; alone?: true }[];
+    const session = { you, blind, chase: null, timelineMs: () => at.t, myCar: () => (you < 3 ? 0 : 3), driving: you === 0 || you === 3, guiding: you === 1 || you === 4, state: { room: { phase: 'running', players, run: { runId: 1, race: choiceOf('copilot') } } } };
+    return { session: session as unknown as MultiplayerSession, players, blind, at };
+  }
+  it('tells everybody their part, and leaves places and time to the race', () => {
+    for (const [you, words] of [[0, 'You drive blind | Ben tells you where to go'], [1, 'You are the guide | Ann sees nothing. Say it early!'], [2, 'Ann drives blind | Ben says where to go']] as const) {
+      const s = stage(), r = teams(you), v = view(s); expect(v.frame(r.session, own(0), 1000)).toBe(false); expect(s.said).toEqual([words]); v.frame(r.session, own(0), 2000); expect(s.said.length).toBe(1);
+    }
+    const s = stage(), r = teams(0), v = view(s); r.at.t = 60_000; v.frame(r.session, own(0), 1000); expect(s.said).toEqual([]); // (a page opened in the middle of it)
+  });
+  it('says once who lost a heart, who is out, who guides now and who has nobody any more', () => {
+    const s = stage(), r = teams(0), v = view(s); r.at.t = 60_000; let now = 1000; const look = () => { now += 200; v.frame(r.session, own(0), now); v.frame(r.session, own(0), now + 100); now += 100; return s.said.splice(0); };
+    look(); r.blind[0].hits = 1; expect(look()).toEqual(['A heart is gone | 2 are left. Back on the road in a moment']); r.blind[1].hits = 1; expect(look()).toEqual(['Dan lost a heart | 2 left']);
+    r.blind[0].hits = 2; expect(look()).toEqual(['A heart is gone | One is left. Back on the road in a moment']);
+    r.players[1].status = 'spectating'; r.players[1].seat = null; r.players[2].seat = { car: 0, seat: 1 }; expect(look()).toEqual(['Cem guides now | Sees the road and says where to go']);
+    r.blind[1].alone = true; r.players[4].status = 'spectating'; expect(look()).toEqual(['Dan has no guide any more | Their run does not count']);
+    r.blind[0].hits = 3; r.players[0].status = 'out'; expect(look()).toEqual(['Out of hearts | That was the last one']); expect(look()).toEqual([]);
+  });
+});

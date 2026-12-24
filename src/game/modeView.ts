@@ -2,6 +2,7 @@
 // decides all of it (RoomSnapshot.play); here it only becomes words, sounds and colours. One frame at a time, no DOM.
 import { MAX_PLAYERS, type Play, type PlayerInfo } from '../net/protocol';
 import { HEAD_START_MS, isPolice, TOOK_OVER, type ChaseState } from './chase';
+import { blindCar, guideOf, HEARTS, type BlindCar } from './copilot';
 import { gateZ, modeOf } from './race';
 import { hasCar } from '../ui/lobbyState';
 import type { Alarm } from '../ui/modeHud';
@@ -80,6 +81,12 @@ export class ModeView {
   frame(session: MultiplayerSession | null, ground: Readonly<Ground>, now: number): boolean {
     const room = session?.state.room, run = room?.run;
     const mode = run ? modeOf(run.race) : 'cruise', chase = session?.chase ?? null;
+    if (session && room && run && session.blind) {
+      // (Places, way and time are those of a race.)
+      if (now >= this.next) { this.next = now + EVERY_MS; this.blindNews(session, room.players, session.blind, run.runId); }
+      this.stage.alarm('');
+      return false;
+    }
     if (!session || !room || !run || room.phase !== 'running' || (mode !== 'last' && !(mode === 'chase' && chase !== null))) {
       this.stage.alarm('');
       this.next = 0;
@@ -170,6 +177,50 @@ export class ModeView {
       this.stage.tell(cut.won === session.you ? 'You win!' : `${nameOf(cut.won)} wins`, cut.won === session.you ? 'You are the last one left' : 'The last one left');
       this.stage.sound('go');
     }
+  }
+
+  // ---------------------------------------------------------------- co-pilot
+
+  /** Per slot: hearts lost, who guides (-1: nobody), and whether the team is out of it, as told so far. */
+  private readonly hits = new Int8Array(MAX_PLAYERS);
+  private readonly guide = new Int8Array(MAX_PLAYERS).fill(-1);
+  private readonly ended = new Uint8Array(MAX_PLAYERS);
+
+  /** What happens to the teams, said once. */
+  private blindNews(session: MultiplayerSession, players: readonly PlayerInfo[], teams: readonly BlindCar[], runId: number): void {
+    const { stage } = this, mine = session.myCar(), t = session.timelineMs(), fresh = runId !== this.runId;
+    if (fresh) {
+      this.runId = runId;
+      this.toldStart = t > JUST_MS;
+      this.ended.fill(0);
+    }
+    for (const c of teams) {
+      const guide = guideOf(players, c.slot), at = guide?.id ?? -1, here = players.some((p) => p.id === c.slot && hasCar(p));
+      if (fresh) { this.hits[c.slot] = c.hits; this.guide[c.slot] = at; this.ended[c.slot] = c.alone || !here ? 1 : 0; continue; }
+      const names = nameIn(players, c.slot), ours = c.slot === mine;
+      if (c.hits > this.hits[c.slot]) {
+        this.hits[c.slot] = c.hits;
+        const left = HEARTS - c.hits;
+        if (left <= 0) { this.ended[c.slot] = 1; stage.tell(ours ? 'Out of hearts' : `${names} is out`, ours ? 'That was the last one' : 'No hearts left'); }
+        else stage.tell(ours ? 'A heart is gone' : `${names} lost a heart`, ours ? `${left === 1 ? 'One is left' : `${left} are left`}. Back on the road in a moment` : `${left} left`);
+        stage.sound(ours ? 'over' : 'leave');
+      }
+      if (this.ended[c.slot] === 1) continue;
+      if (c.alone || !here) {
+        this.ended[c.slot] = 1;
+        if (c.alone) stage.tell(ours ? 'Nobody is left to guide' : `${names} has no guide any more`, ours ? 'You can see again, but this run does not count' : 'Their run does not count');
+      } else if (at >= 0 && at !== this.guide[c.slot]) {
+        if (this.guide[c.slot] >= 0) stage.tell(at === session.you ? 'You guide now' : `${nameIn(players, at)} guides now`, ours ? 'Sees the road and says where to go' : names);
+        this.guide[c.slot] = at;
+      }
+    }
+    const team = blindCar(teams, mine);
+    if (this.toldStart || !(t >= -2500) || !team) return;
+    this.toldStart = true;
+    const guide = guideOf(players, mine), driver = nameIn(players, mine);
+    if (mine === session.you && session.driving) stage.tell('You drive blind', `${guide?.nickname ?? 'Your guide'} tells you where to go`);
+    else if (session.guiding) stage.tell('You are the guide', `${driver} sees nothing. Say it early!`);
+    else stage.tell(`${driver} drives blind`, `${guide?.nickname ?? 'The guide'} says where to go`);
   }
 
   // ---------------------------------------------------------------- police chase

@@ -12,6 +12,7 @@ import { MAX_PLAYERS, START_DELAY_MS } from '../net/protocol';
 import { slotCss } from '../render/playerColors';
 import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
+import { allGuided } from '../game/copilot';
 import { isRunScreen, playerTag, readyText, roleText, type LobbyView } from './lobbyState';
 import { linkLight } from './linkLight';
 import { portrait } from './lookPicker';
@@ -183,7 +184,7 @@ export class LobbyScreen {
     this.cars.hidden = !showRoles;
     (this.cars.firstElementChild as HTMLElement).hidden = v.choices?.role !== 'driver';
     this.sky.root.hidden = this.race.root.hidden = this.bumps.root.hidden = !(inRoom && v.room);
-    if (race) this.race.show(race, v.me?.leader ?? false, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0));
+    if (race) this.race.show(race, v.me?.leader ?? false, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players));
     if (sky) this.sky.show(sky, v.me?.leader ?? false);
     this.bumps.show(bumping, v.me?.leader ?? false);
     if (showRoles && v.choices) {

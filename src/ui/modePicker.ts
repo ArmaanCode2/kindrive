@@ -3,13 +3,14 @@
 import { choiceOf, LENGTHS, type Mode, modeOf, MODES, type RaceChoice } from '../game/race';
 import { el, isolateKeys } from './dom';
 
-export const MODE_NAMES: Record<Mode, string> = { cruise: 'Cruise', race: 'Race', last: 'Last one out', chase: 'Police chase' };
+export const MODE_NAMES: Record<Mode, string> = { cruise: 'Cruise', race: 'Race', last: 'Last one out', chase: 'Police chase', copilot: 'Co-pilot' };
 
 /** How each mode goes, for somebody who has never played it. The first line is the goal. */
 export const MODE_CARDS: Record<Mode, readonly string[]> = {
   cruise: ['Drive as far as you can.', 'Everybody shares the same road and the same traffic.', 'A crash ends your run. You can ride along with a friend then.'],
   race: ['Be the first through the finish gate.', 'You see your place and the way left all the time.', 'A crash puts you out.'],
   chase: ['Reach the gate before the police catch you.', 'Police right behind you for 8 seconds: you join them. Shake them off.', 'A crash makes you police too. All cars are equally fast, police a little faster.'],
+  copilot: ['The driver has a cloth over the eyes, the friend in front sees the road.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', 'One short peek per run, and it costs 5 seconds. After each round the seats move on.'],
   last: ['Be the last car still driving.', 'After a minute the car in last place goes out, then again and again.', 'Traffic and weather get worse. A crash puts you out too.'],
 };
 
@@ -18,11 +19,11 @@ export const MODE_NEEDS: Partial<Record<Mode, number>> = { last: 2, chase: 2 };
 
 export interface ModePicker {
   readonly root: HTMLDivElement;
-  /** Show a choice. `editable` false: somebody else's (the leader's). `drivers`: how many would drive now. */
-  show(race: Readonly<RaceChoice>, editable: boolean, drivers: number): void;
+  /** Show a choice. `editable` false: somebody else's (the leader's). `drivers`: how many would drive now; `people`: how many are here; `guided`: every driver has somebody in front. */
+  show(race: Readonly<RaceChoice>, editable: boolean, drivers: number, people: number, guided: boolean): void;
 }
 
-export function modePicker(onPick: (race: RaceChoice) => void): ModePicker {
+export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => void = () => {}): ModePicker {
   const root = el('div', 'mode-picker');
   const modeLabel = el('label', 'field'), mode = el('select', 'input');
   mode.dataset.act = 'mode';
@@ -43,25 +44,49 @@ export function modePicker(onPick: (race: RaceChoice) => void): ModePicker {
   strict.type = 'checkbox';
   strict.dataset.act = 'race-strict';
   strictLabel.append(strict, el('span', '', 'Strict: touch the traffic and you are out'));
+  // Co-pilot: the cloth, the taps on the shoulder, and seats for everybody.
+  const clothLabel = el('label', 'field'), cloth = el('select', 'input');
+  cloth.dataset.act = 'cloth';
+  for (const [value, text] of [['', 'Normal'], ['thin', 'Thin: blurred shapes'], ['thick', 'Thick: only the wheel']]) {
+    const o = el('option', '', text);
+    o.value = value;
+    cloth.append(o);
+  }
+  isolateKeys(cloth);
+  clothLabel.append(el('span', 'field-label', 'Cloth'), cloth);
+  row.append(clothLabel);
+  const tapsLabel = el('label', 'race-strict'), taps = el('input', 'race-box');
+  taps.type = 'checkbox';
+  taps.checked = true; // (on, until the leader switches it off)
+  taps.dataset.act = 'taps';
+  tapsLabel.append(taps, el('span', '', 'The guide can tap the driver on the shoulder'));
+  const teams = el('button', 'btn small', 'Make teams');
+  teams.type = 'button';
+  teams.dataset.act = 'make-teams';
+  teams.addEventListener('click', onTeams);
   const card = el('ul', 'mode-card'), lines = [0, 1, 2].map(() => el('li', ''));
   card.append(...lines);
   const need = el('p', 'mode-need');
-  root.append(row, strictLabel, card, need);
+  root.append(row, strictLabel, tapsLabel, card, need, teams);
 
   let filled: Mode | null = null, carded: Mode | null = null;
-  const pick = () => onPick(choiceOf(mode.value as Mode, Number(length.value), strict.checked));
-  mode.addEventListener('change', () => onPick(choiceOf(mode.value as Mode, 0, strict.checked))); // (each mode has its own usual gate)
+  const blind = () => ({ cloth: (cloth.value || undefined) as RaceChoice['cloth'], taps: taps.checked ? undefined : false as const });
+  const pick = () => onPick(choiceOf(mode.value as Mode, Number(length.value), strict.checked, blind()));
+  mode.addEventListener('change', () => onPick(choiceOf(mode.value as Mode, 0, strict.checked, blind()))); // (each mode has its own usual gate)
   length.addEventListener('change', pick);
   strict.addEventListener('change', pick);
+  cloth.addEventListener('change', pick);
+  taps.addEventListener('change', pick);
   return {
     root,
-    show(race, editable, drivers) {
+    show(race, editable, drivers, people, guided) {
       const m = modeOf(race), lengths = LENGTHS[m], title = editable ? '' : 'The room leader picks this';
       if (filled !== m) {
         filled = m;
         length.replaceChildren(...lengths.map((km) => { const o = el('option', '', `${km} km`); o.value = String(km); return o; }));
         lengthLabel.hidden = lengths.length === 0;
         strictLabel.hidden = m !== 'race';
+        clothLabel.hidden = tapsLabel.hidden = teams.hidden = m !== 'copilot';
       }
       if (carded !== m) {
         carded = m;
@@ -70,9 +95,13 @@ export function modePicker(onPick: (race: RaceChoice) => void): ModePicker {
       if (mode.value !== m) mode.value = m;
       if (length.value !== String(race.km)) length.value = String(race.km);
       if (strict.checked !== race.strict) strict.checked = race.strict;
-      if (mode.disabled === editable) mode.disabled = length.disabled = strict.disabled = !editable;
+      if (m === 'copilot') { cloth.value = race.cloth ?? ''; taps.checked = race.taps !== false; }
+      if (mode.disabled === editable) mode.disabled = length.disabled = strict.disabled = cloth.disabled = taps.disabled = !editable;
       if (root.title !== title) root.title = title;
-      const wants = MODE_NEEDS[m] ?? 0, text = drivers < wants ? `Needs ${wants} drivers. With fewer, everybody simply drives.` : '';
+      const wants = MODE_NEEDS[m] ?? 0, text = m === 'copilot' ? (people < 2 ? 'Needs two players: one drives, one guides. Alone you simply drive to the finish.' : guided ? '' : drivers === 1 ? 'Nobody guides yet: take a seat with the driver, or make teams.' : 'Take a seat with a friend, or make teams. Whoever drives alone gets a team when the run starts.')
+        : drivers < wants ? `Needs ${wants} drivers. With fewer, everybody simply drives.` : '';
+      const sorted = m !== 'copilot' || people < 2;
+      if (teams.disabled !== sorted) teams.disabled = sorted;
       if (need.textContent !== text) need.textContent = text;
       need.hidden = text === '';
     },

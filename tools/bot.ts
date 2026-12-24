@@ -80,7 +80,9 @@ import { acceptSample } from '../src/game/carState';
 import { CrashDirector, type CrashFeedback, type DirectorContext } from '../src/game/crashDirector';
 import { SimulationCrashApi } from '../src/game/crashPorts';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
+import type { Tap } from '../src/game/copilot';
 import { CRUISE, trafficOf, type RaceChoice } from '../src/game/race';
+import { RaceRun } from '../src/game/raceRun';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
 import type { SimSnapshot } from '../src/game/snapshot';
 import type {
@@ -103,6 +105,7 @@ import { ROAD } from '../src/world/road';
 import {
   CRASH_DV, CrashDetector, clampBodyState, launchesFor, newCrashReport, occupantsOf, ownLaunches, type StepState,
 } from './crash';
+import { BlindTeam } from './copilottrial';
 import { BOT_CAR, BotDriver, steerToward, type CrashKind } from './driver';
 import { HeadMotion } from './head';
 import {
@@ -240,6 +243,7 @@ class CountingConnection implements RoomConnection {
   bothDirect(slot: number): boolean { return this.inner.bothDirect?.(slot) ?? false; }
   flush(): void { this.inner.flush?.(); }
   sendBump(bump: Readonly<BumpMessage>): void { this.inner.sendBump?.(bump); }
+  sendTap(car: number, way: Tap): boolean { return this.inner.sendTap?.(car, way) ?? false; }
 }
 
 /** Lane (0..lanes-1, our side) whose centre is nearest to world (x, z). */
@@ -538,6 +542,18 @@ export class Bot {
   chase(slot: number): void { this.chasing = slot; }
   private chasing = -1;
 
+  /** Co-pilot, while our driver is blind: what a guide would say, a second late and roughly, is all this driver has (copilottrial.ts). */
+  private pair: BlindTeam | null = null;
+  private readonly gate = new RaceRun();
+  /** Taps on the shoulder felt so far, and one from us (as the guide). */
+  readonly felt: Tap[] = [];
+  tap(way: Tap): boolean { return this.session?.tap(way) ?? false; }
+  peek(): boolean { return this.session?.peek() ?? false; }
+  makeTeams(): void { this.conn?.sendControl({ t: 'teams' }); }
+  get blindfold(): boolean { return this.session?.blindfold ?? false; }
+  get guiding(): boolean { return this.session?.guiding ?? false; }
+
+
   private goAfter(session: MultiplayerSession, slot: number): void {
     const r = session.remotes[slot], { sim, input } = this;
     if (!r.visible) return;
@@ -700,6 +716,7 @@ export class Bot {
       createConnection: (co) => this.wrapConnection(co, () => this.session === session),
     });
     this.session = session;
+    session.onTap = (way) => { this.felt.push(way); };
     session.connect();
   }
 
@@ -800,6 +817,9 @@ export class Bot {
         this.metrics.directCrashes.push({ runId: this.room?.run?.runId ?? -1, car: crash.car, runMs: crash.runMs, localAt: this.opts.localNow() });
         this.guarded('onDirectCrash', () => ev.onDirectCrash?.(crash));
       },
+      onTap: (from, way) => {
+        if (current()) this.guarded('onTap', () => ev.onTap?.(from, way));
+      },
       onBump: (from, bump) => {
         if (current()) this.guarded('onBump', () => ev.onBump?.(from, bump));
       },
@@ -896,13 +916,18 @@ export class Bot {
     for (let i = 0; i < plan.steps; i++) {
       let input = this.idle;
       if (drive && !sim.snapshot.frozen) {
-        this.driver.control(PHYSICS_DT, this.input);
+        if (session.blindfold) (this.pair ??= new BlindTeam(sim, { late: 1, ahead: 0.6, top: 130 / 3.6 }, this.opts.driveSeed, Math.max(0, this.you) % ROAD.lanes)).control(this.input);
+        else this.driver.control(PHYSICS_DT, this.input);
         if (this.chasing >= 0) this.goAfter(session, this.chasing);
         if (session.heldMs() > 0) { this.input.throttle = this.input.brake = 0; this.input.handbrake = true; }
         input = this.input;
       }
       sim.step(input);
       session.afterStep();
+      if (drive && session.blind) { // (through the gate: as Game.raceStep)
+        const at = this.gate.step(session.timelineRace.km, sim.worldZ(), sim.snapshot.runTime * 1000);
+        if (at === at) session.reportFinish(at);
+      }
       this.metrics.steps++;
       if (drive) {
         this.p4Step(session, now); // the bot's own records first, so the game's sends below are attributed to them
@@ -945,6 +970,7 @@ export class Bot {
     this.stepper.reset();
     this.director.comeBack(you);
     this.driver.reset(lane);
+    this.pair?.again(lane);
     this.history.clear();
     this.crash = null;
     this.pendingOwn = null;
@@ -958,6 +984,8 @@ export class Bot {
     this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE), tune);
     this.stepper.reset();
     this.driver.reset(spawnSlot(slot).lane);
+    this.pair = null;
+    this.gate.reset();
     this.history.clear();
     this.startedThisFrame = true;
     if (this.crash && this.crash.runId !== run?.runId) this.crash = null; // (a crashed driver never gets its car back)

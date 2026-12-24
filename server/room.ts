@@ -20,6 +20,8 @@
 // Race mode (rules shared with the pages: src/game/race.ts): the leader's choice, written into a run when it starts; the
 // moment a driver goes through the gate (that result stands, they drive on); touches in a strict race; and the end of the
 // race, a deadline of its own, because the last ones on the road may take for ever.
+// Co-pilot (src/game/copilot.ts): who sits where, how many hearts a team has left, its one peek, taps on the driver's shoulder
+// passed on, and what becomes of a team whose guide has gone.
 // Bumping (the players' cars can touch) is only a choice here: the leader's, written into a run when it starts. What a
 // bump does is worked out by the pages, each for its own car.
 import {
@@ -39,6 +41,9 @@ import {
   type Mode, type RaceChoice,
 } from '../src/game/race';
 import { CHASE_MS_PER_KM, ChaseTrack, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../src/game/chase';
+import {
+  BLIND_BACK_MS, BLIND_LAST_CALL_MS, blindCar, GUIDE_AWAY_MS, GUIDE_SEAT, HEARTS, moveOn, TAPS, TAPS_A_SECOND, teamMs, teamsFor, type BlindCar, type Sitter, type Tap,
+} from '../src/game/copilot';
 import { CUT_WAIT_MS, cutEvery, CutPlaces, FIRST_CUT_MS } from '../src/game/lastOut';
 import { DEFAULT_LOOK, lookNamed, type LookId } from '../src/game/characters';
 import { carNamed, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
@@ -519,6 +524,14 @@ export function parseClientMessage(text: string): ParseResult {
       const look = lookNamed(o.look);
       return look === undefined ? BAD : { ok: true, msg: { t: 'look', look } };
     }
+    case 'teams':
+      return { ok: true, msg: { t: 'teams' } };
+    case 'peek': // (its range is held to the run by the rule)
+      return isFiniteNumber(o.runMs) ? { ok: true, msg: { t: 'peek', runMs: o.runMs } } : BAD;
+    case 'tap': {
+      const way = TAPS.find((x) => x === o.way);
+      return way === undefined ? BAD : { ok: true, msg: { t: 'tap', way } };
+    }
     case 'horn':
       return { ok: true, msg: { t: 'horn' } };
     case 'hazards':
@@ -588,7 +601,7 @@ function clampAbs(v: number, lim: number): number {
 }
 
 /** A result that stands while the car is still on the road: through the gate, or the last one left. */
-const isIn = (r: Readonly<RunResult> | null): boolean => r !== null && (r.outcome === 'finished' || r.outcome === 'won');
+const isIn = (r: Readonly<RunResult> | null): boolean => r !== null && (r.outcome === 'finished' || r.outcome === 'won' || r.outcome === 'alone');
 /** Race: somebody is through the gate. */
 /** Police chase: a police car can ask to come back to the others so often, and is there so long after it asked. The room and
     the page do not see the others at the very same place: so much nearer is near enough. */
@@ -612,7 +625,8 @@ function chaseResult(chase: Readonly<ChaseState>, r: RunResult): RunResult {
 const WAKE_CUT_MS = 4000;
 /** Last one out, the last two: a car whose driver is not connected counts as so far behind. */
 const AWAY_BEHIND_M = 1e6;
-const someoneIn = (st: RoomState): boolean => { for (let i = 0; i < st.outcomes.length; i++) if (isIn(st.outcomes[i])) return true; return false; };
+/** Somebody has reached what this run is about. (Not a team that lost its guide: it drives on, but nothing is decided by that.) */
+const someoneIn = (st: RoomState): boolean => { for (const r of st.outcomes) if (r?.outcome === 'finished' || r?.outcome === 'won') return true; return false; };
 /** Has a car in the current run. */
 const onRoad = (p: PlayerRecord): boolean => p.status === 'driving' || p.status === 'paused';
 
@@ -780,8 +794,9 @@ interface Conn<S> {
   wreck: RateLimiter;
   /** Introductions (P5): dropped beyond SIGNALS_PER_SECOND; a sustained flood closes the socket. */
   sig: RateLimiter;
-  /** Time of the last horn honk relayed from this socket. */
+  /** Time of the last horn honk relayed from this socket, and of the last tap on a shoulder. */
   hornAt: number;
+  tapAt: number;
 }
 
 const SAVE_NONE = 0;
@@ -1191,6 +1206,7 @@ export class Room<S> {
       wreck: new RateLimiter(WRECK_NOTES_PER_SECOND, WRECK_NOTE_BURST, this.now, false),
       sig: new RateLimiter(SIGNALS_PER_SECOND, SIGNAL_BURST, this.now),
       hornAt: -Infinity,
+      tapAt: -Infinity,
     };
     this.conns.push(c);
     this.bySock.set(sock, c);
@@ -1511,6 +1527,9 @@ export class Room<S> {
     if (msg.t === 'touch') return this.touched(c, st, p);
     if (msg.t === 'car') return this.setCar(c, p, msg.car);
     if (msg.t === 'look') return this.setLook(c, p, msg.look);
+    if (msg.t === 'teams') return this.makeTeams(c, st, p);
+    if (msg.t === 'peek') return this.peek(c, st, p, msg.runMs);
+    if (msg.t === 'tap') return this.tap(c, st, p, msg.way);
     if (msg.t === 'horn') return this.horn(c, st, p);
     if (msg.t === 'hazards') return this.setHazards(c, st, p, msg.on);
     if (msg.t === 'catchUp') return this.catchUp(c, st, p);
@@ -1945,9 +1964,9 @@ export class Room<S> {
     const timeMs = Math.round(Math.min(Math.max(reported, this.now - run.t0 - FINISH_LATE_MS, this.raceNearMs[c.slot] - 50, 0), this.runTimeMax(run)));
     if (gate - startZ(c.slot) > (timeMs / 1000) * MAX_RESULT_SPEED) return;
     st.outcomes[c.slot] = {
-      id: c.slot, nickname: p.nickname, distance: km * 1000, timeMs, outcome: 'finished', raceMs: Math.round(officialMs(timeMs, c.slot, km)),
+      id: c.slot, nickname: p.nickname, distance: km * 1000, timeMs, outcome: 'finished', raceMs: Math.round(teamMs(officialMs(timeMs, c.slot, km), blindCar(st.play?.blind, c.slot))),
     };
-    st.raceEndsAt ??= this.now + RACE_LAST_CALL_MS;
+    st.raceEndsAt ??= this.now + (st.play?.blind === undefined ? RACE_LAST_CALL_MS : BLIND_LAST_CALL_MS);
     // How far the others are rides on this save: the race may end after a wake, which has no frames.
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const q = st.players[i];
@@ -2097,6 +2116,16 @@ export class Room<S> {
     }));
     this.crashTold[c.slot] = this.told.length - 1;
     this.wrecks.set(-1 - c.slot, { slot: c.slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz, told: -1 });
+    const blind = blindCar(st.play?.blind, c.slot);
+    if (had === null && blind !== null) {
+      blind.hits++;
+      if (blind.hits < HEARTS) {
+        this.down(run, c.slot, p, ms, BLIND_BACK_MS);
+        this.active(c, p);
+        this.settle();
+        return;
+      }
+    }
     if (had === null && this.comesBack(st)) {
       const chase = st.play?.chase;
       this.crashedMs[c.slot] = ms;
@@ -2118,6 +2147,145 @@ export class Room<S> {
     this.settle();
   }
 
+  // ---------------------------------------------------------------- Co-pilot
+
+  /** Who is in the car of `slot`: the driver, then the others by their seats. */
+  private crewOf(st: RoomState, slot: number): number[] {
+    const crew = [slot];
+    for (let s = 1; s <= PASSENGER_SEATS; s++) for (let i = 0; i < MAX_PLAYERS; i++) {
+      const q = st.players[i];
+      if (q !== null && q.status === 'riding' && q.seat !== null && q.seat.car === slot && q.seat.seat === s) crew.push(i);
+    }
+    return crew;
+  }
+
+  /** Everybody who is here stands in a team for the next run (teamsFor). Whoever is away keeps their seat unless somebody else needs it; this run goes without them. */
+  private seatTeams(st: RoomState, everybody: boolean): void {
+    const people: Sitter[] = [];
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = st.players[i];
+      if (p === null) continue;
+      if (p.connected && !p.away) people.push({ id: i, role: p.standRole, seat: p.standSeat });
+    }
+    for (const [i, seat] of teamsFor(people, everybody)) this.stand(i, st.players[i]!, seat === null ? 'driver' : 'passenger', seat, st.phase === 'lobby');
+    this.lostSeats(st, st.phase === 'lobby');
+  }
+
+  /** A seat in a car that nobody drives any more, or that somebody who is here has now: its owner gets a team at the next start, like whoever drives alone. */
+  private lostSeats(st: RoomState, now: boolean): void {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = st.players[i], s = p?.standRole === 'passenger' ? p.standSeat : null;
+      if (p === null || s === null) continue;
+      const taken = (!p.connected || p.away) && st.players.some((q, k) => k !== i && q !== null && q.standRole === 'passenger' && sameSeat(q.standSeat, s));
+      if (taken || st.players[s.car]?.standRole !== 'driver') this.stand(i, p, 'driver', null, now);
+    }
+  }
+
+  /** What a player is from the next run on; `now`: in the lobby that is what they are. */
+  private stand(slot: number, p: PlayerRecord, role: PlayerRole, seat: Readonly<SeatRef> | null, now: boolean): void {
+    if (p.standRole === role && sameSeat(p.standSeat, seat)) return;
+    p.standRole = role;
+    p.standSeat = seat === null ? null : { car: seat.car, seat: seat.seat };
+    if (now) {
+      p.role = role;
+      p.seat = copySeat(p.standSeat);
+    }
+    const c = this.slotConn[slot];
+    if (c !== null) this.attach(c, p);
+    this.touch(c !== null ? SAVE_SOON : SAVE_NOW); // (no attachment to carry it over a wake)
+  }
+
+  /** The button in the lobby. */
+  private makeTeams(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
+    if (st.phase !== 'lobby' || modeOf(st.race) !== 'copilot' || !this.spend(c)) return;
+    this.seatTeams(st, true);
+    this.active(c, p);
+    this.settle();
+  }
+
+  /** The run is over: in every team everybody moves on by one seat, unless they have chosen another one for the next run meanwhile. */
+  private moveSeats(st: RoomState): void {
+    for (const car of st.play?.blind ?? []) {
+      const here = car.crew.filter((i) => {
+        const p = st.players[i];
+        return p !== null && (i === car.slot ? p.standRole === 'driver' : p.standRole === 'passenger' && p.standSeat?.car === car.slot);
+      });
+      if (here.length < 2 || here[0] !== car.slot) continue;
+      for (const [i, seat] of moveOn(here)) this.stand(i, st.players[i]!, seat === null ? 'driver' : 'passenger', seat, false);
+    }
+    if (st.play?.blind !== undefined) this.lostSeats(st, false);
+  }
+
+  /** The driver lifts the cloth: once in a run. */
+  private peek(c: Conn<S>, st: RoomState, p: PlayerRecord, reported: number): void {
+    const run = st.run, car = blindCar(st.play?.blind, c.slot);
+    if (st.phase !== 'running' || run === null || this.now < run.t0 || car === null || car.alone || car.peek !== undefined || !onRoad(p) || st.outcomes[c.slot] !== null) return;
+    if (p.back !== undefined && this.now - run.t0 < p.back.ms) return; // (it lies there as a wreck)
+    if (!this.spend(c)) return;
+    car.peek = Math.min(Math.max(Math.round(reported), 0), Math.max(0, Math.round(this.runTimeMax(run))));
+    this.touch(SAVE_NOW);
+    this.active(c, p);
+  }
+
+  /** The guide taps the driver's shoulder: passed on to the driver alone, and nothing is kept of it. */
+  private tap(c: Conn<S>, st: RoomState, p: PlayerRecord, way: Tap): void {
+    if (st.phase !== 'running' || p.status !== 'riding' || p.seat === null || p.seat.seat !== GUIDE_SEAT || st.run?.race.taps === false) return;
+    const car = p.seat.car, d = this.slotConn[car];
+    if (blindCar(st.play?.blind, car) === null || d === null || this.now - c.tapAt < 1000 / TAPS_A_SECOND - 20) return;
+    c.tapAt = this.now;
+    this.deps.transport.send(d.sock, JSON.stringify({ t: 'event', kind: 'tap', car, way, at: this.now }));
+  }
+
+  /** The guide of a team that still counts, and whoever could take their seat (-1: nobody). */
+  private guides(st: RoomState, slot: number): { guide: number; next: number } {
+    let guide = -1, next = -1, least = Infinity;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const q = st.players[i];
+      if (q === null || q.status !== 'riding' || q.seat === null || q.seat.car !== slot) continue;
+      if (q.seat.seat === GUIDE_SEAT) guide = i;
+      else if (q.connected && q.seat.seat < least) { next = i; least = q.seat.seat; }
+    }
+    return { guide, next };
+  }
+
+  /** When a guide who has lost the room has been away for too long (Infinity: all are here). */
+  private guideDue(st: RoomState): number {
+    let due = Infinity;
+    if (st.phase !== 'running') return due;
+    for (const car of st.play?.blind ?? []) {
+      const d = st.players[car.slot];
+      if (car.alone || d === null || !onRoad(d) || st.outcomes[car.slot] !== null) continue;
+      const { guide } = this.guides(st, car.slot), g = guide < 0 ? null : st.players[guide];
+      if (g !== null && !g.connected) due = Math.min(due, (g.disconnectedAt ?? this.now) + GUIDE_AWAY_MS);
+    }
+    return due;
+  }
+
+  /** A team without a guide: somebody from the back moves up, or it no longer counts (its driver sees again and may roll on). True: something changed. */
+  private watchGuides(st: RoomState, run: RunInfo): boolean {
+    let any = false;
+    for (const car of st.play?.blind ?? []) {
+      const d = st.players[car.slot];
+      if (car.alone || d === null || !onRoad(d) || st.outcomes[car.slot] !== null) continue;
+      const { guide, next } = this.guides(st, car.slot), g = guide < 0 ? null : st.players[guide];
+      if (g !== null && (g.connected || this.now < (g.disconnectedAt ?? this.now) + GUIDE_AWAY_MS)) continue;
+      const q = next < 0 ? null : st.players[next];
+      if (q !== null) {
+        const from = q.seat!.seat;
+        q.seat = { car: car.slot, seat: GUIDE_SEAT };
+        if (g !== null) g.seat = { car: car.slot, seat: from };
+        const qc = this.slotConn[next];
+        if (qc !== null) this.attach(qc, q);
+      } else {
+        st.outcomes[car.slot] = this.outcomeOf(run, car.slot, d, 'alone', this.now);
+        car.alone = true;
+      }
+      this.touch(SAVE_NOW);
+      any = true;
+    }
+    return any;
+  }
+
   /** In some modes a crash is not the end of the run for a driver. */
   private comesBack(st: RoomState): boolean {
     return st.play?.chase !== undefined;
@@ -2125,12 +2293,12 @@ export class Room<S> {
 
   /**
    * A crash that does not end the run for the driver: they keep their car and their passengers, and are on the road again
-   * COME_BACK_MS later, in the next life of the car. Until then places of it are refused (carState). Never by way of
+   * `away` ms later, in the next life of the car. Until then places of it are refused (carState). Never by way of
    * goOut(): that writes a result, frees the passengers and may end the run.
    */
-  private down(run: RunInfo, slot: number, p: PlayerRecord, crashMs: number): void {
+  private down(run: RunInfo, slot: number, p: PlayerRecord, crashMs: number, away = COME_BACK_MS): void {
     this.keepZ(slot, p); // (a run that ends meanwhile counts how far they came)
-    const ms = Math.ceil(Math.max(crashMs + COME_BACK_MS, this.now - run.t0 + COME_BACK_LEAD_MS));
+    const ms = Math.ceil(Math.max(crashMs + away, this.now - run.t0 + COME_BACK_LEAD_MS));
     p.back = { life: (p.back?.life ?? 0) + 1, ms, z: Math.round((p.lastZ ?? 0) / 100) };
     this.hasLastCar[slot] = 0;
     this.speedCount[slot] = 0;
@@ -2406,6 +2574,7 @@ export class Room<S> {
       if (this.closedToNew) return this.reject(c, 'DAY_FULL');
       st.joinCount++;
       st.outcomes[slot] = null; // a result of whoever held this slot earlier in the run is not theirs
+      for (const b of st.play?.blind ?? []) b.crew = b.crew.filter((i) => i !== slot); // (nor is what that team wins)
       st.players[slot] = {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
         disconnectedAt: null, ready: false, restart: false, status: st.phase === 'running' ? 'waiting' : 'lobby',
@@ -2613,6 +2782,7 @@ export class Room<S> {
       const cut = st.play?.cut?.at ?? null;
       if (cut !== null) lazy = Math.min(lazy, cut + CUT_WAIT_MS);
       if (this.duelUntil > this.now) lazy = Math.min(lazy, this.duelUntil);
+      lazy = Math.min(lazy, this.guideDue(st));
       for (const p of st.players) {
         const idle = p !== null ? this.idleDue(st, p) : Infinity;
         if (idle > this.now) lazy = Math.min(lazy, idle); // (once past, the snapshot shows it: nothing left to do)
@@ -2750,6 +2920,7 @@ export class Room<S> {
       this.touch(SAVE_NOW);
     }
     if (st.phase === 'running' && st.run !== null && st.play?.chase !== undefined && this.now >= st.run.t0) this.newPolice(st, st.run, st.play.chase);
+    if (st.phase === 'running' && st.run !== null && this.watchGuides(st, st.run)) return this.settle(); // (counted afresh: it changes nothing twice)
     const cut = st.phase === 'running' && st.run !== null ? st.play?.cut : undefined;
     if (cut !== undefined && cut.won < 0) {
       if (onRoadNow === 0) this.lastTwo(st);
@@ -2818,6 +2989,7 @@ export class Room<S> {
     if (st.run !== null && seed === st.run.seed) seed = (seed + 1) >>> 0;
     st.runCount++;
     const mode = modeOf(st.race), sky = { ...st.sky };
+    if (mode === 'copilot') this.seatTeams(st, false);
     if (mode === 'last' && sky.weather === 'random') sky.weather = 'rising';
     st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky, cars: carsOf(st), race: { ...st.race }, ...(st.bumping ? { bumping: true } : {}) };
     st.phase = 'running';
@@ -2854,7 +3026,8 @@ export class Room<S> {
       const s = p.role === 'passenger' ? p.seat : null;
       const d = s !== null ? st.players[s.car] : null;
       const bit = s !== null ? 1 << (s.car * PASSENGER_SEATS + s.seat - 1) : 0;
-      if (d !== null && s !== null && s.car !== i && (taken & bit) === 0 && d.role === 'driver'
+      // (Co-pilot: nobody is guided by somebody who is not here.)
+      if (d !== null && s !== null && s.car !== i && (taken & bit) === 0 && d.role === 'driver' && (mode !== 'copilot' || (p.connected && !p.away))
           && (d.status === 'driving' || d.status === 'paused')) {
         taken |= bit;
         p.status = 'riding';
@@ -2911,6 +3084,16 @@ export class Room<S> {
       st.play = { chase: { first, joined: [] } };
       st.raceEndsAt = run.t0 + run.race.km * CHASE_MS_PER_KM;
     }
+    if (mode === 'copilot') {
+      const blind: BlindCar[] = [];
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const d = st.players[i];
+        if (d === null || !onRoad(d)) continue;
+        const crew = this.crewOf(st, i);
+        if (st.players[crew[1]]?.seat?.seat === GUIDE_SEAT) blind.push({ slot: i, hits: 0, crew });
+      }
+      if (blind.length > 0) st.play = { blind };
+    }
   }
 
   /**
@@ -2922,6 +3105,7 @@ export class Room<S> {
     st.results = this.buildResults(st);
     st.raced = st.results !== null && st.run !== null ? { ...st.run.race } : null;
     if (st.run !== null) this.countWins(st, st.run, st.results); // (saved with the results)
+    if (st.results !== null) this.moveSeats(st);
     this.resetToLobby(st);
     this.attachAll(st); // carries the ended-run id: a coalesced save survives a wake
     // With results: saved at once, so a wake while everyone reads them keeps them (one write per run
@@ -2938,8 +3122,10 @@ export class Room<S> {
   private countWins(st: RoomState, run: RunInfo, results: RunResult[] | null): void {
     if (results === null) return;
     for (const id of winnersOf(modeOf(run.race), results)) {
-      const p = st.players[id];
-      if (p !== null) p.wins = (p.wins ?? 0) + 1;
+      for (const i of blindCar(st.play?.blind, id)?.crew ?? [id]) {
+        const p = st.players[i];
+        if (p !== null) p.wins = (p.wins ?? 0) + 1;
+      }
     }
   }
 
@@ -2955,7 +3141,8 @@ export class Room<S> {
       const r = st.outcomes[i];
       if (r === null) continue;
       const nickname = st.players[i]?.nickname ?? r.nickname;
-      list.push({ ...r, id: i, nickname });
+      const others = blindCar(st.play?.blind, i)?.crew.filter((k) => k !== i && st.players[k]).map((k) => ({ id: k, nickname: st.players[k]!.nickname })) ?? [];
+      list.push({ ...r, id: i, nickname, ...(others.length > 0 ? { with: others } : {}) });
     }
     const mode = st.run === null ? 'cruise' : modeOf(st.run.race);
     list.sort((x, y) => compareResults(mode, x, y));
@@ -3025,7 +3212,7 @@ export class Room<S> {
     if (st.results !== null) {
       snap.results = st.results.map((r) => ({
         id: r.id, nickname: r.nickname, distance: r.distance, timeMs: r.timeMs, outcome: r.outcome,
-        ...(r.raceMs === undefined ? {} : { raceMs: r.raceMs }), ...(r.catches === undefined ? {} : { catches: r.catches }),
+        ...(r.raceMs === undefined ? {} : { raceMs: r.raceMs }), ...(r.catches === undefined ? {} : { catches: r.catches }), ...(r.with === undefined ? {} : { with: r.with }),
       }));
       if (st.raced !== null) snap.raced = st.raced;
     }

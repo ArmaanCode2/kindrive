@@ -54,6 +54,7 @@ describe('the finish in slow motion', () => {
     expect(finishWords('race', 2, 3, '2nd', '2:31.40', '5 km')).toEqual({ big: 'Finished', small: '2nd place  ·  5 km in 2:31.40', won: false });
     expect(finishWords('race', 1, 1, '1st', '2:31.40', '5 km')).toEqual({ big: 'Finished', small: '5 km in 2:31.40', won: false }); // alone: nobody was beaten
     expect(finishWords('race', 0, 4, '', '', '5 km')).toEqual({ big: 'Finished', small: '', won: false }); // the room has not answered yet
+    expect(finishWords('race', 0, 2, '', '2:31.40', '5 km', ', 5 s of it for the peek').small).toBe('5 km in 2:31.40, 5 s of it for the peek');
     expect(finishWords('escape', 0, 0, '', '4:02.00', '10 km')).toEqual({ big: 'Escaped', small: '10 km in 4:02.00', won: true });
   });
 });

@@ -53,4 +53,9 @@ describe('places', () => {
     const r = new RaceRun(); r.begin(); r.add(0, startZ(0) + 1000, undefined, 5); r.end(); r.begin(); r.add(0, Number.NaN, undefined, 5); r.end();
     expect(r.order[0].share).toBeCloseTo(0.2, 9);
   });
+
+  it('a car that was put back on the road before the gate finishes when it drives through it, not before', () => {
+    const r = new RaceRun(), gate = gateZ(5); r.step(5, gate - 2, 100_000); r.moved(); expect(r.step(5, gate - 25, 105_000)).toBeNaN();
+    for (let z = gate - 24.5, t = 105_017; z < gate; z += 0.5, t += 17) expect(r.step(5, z, t)).toBeNaN(); expect(r.step(5, gate + 0.2, 106_000)).toBeGreaterThan(105_000); expect(r.crossed).toBe(true);
+  });
 });

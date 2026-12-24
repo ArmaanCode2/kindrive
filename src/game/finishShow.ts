@@ -61,10 +61,10 @@ export function moodAt(ms: number, calm: boolean, won: boolean, out: Mood): Mood
 
 export type FinishKind = 'race' | 'escape';
 
-/** What the two lines say. `place`: from 1, or 0 while it is not known; `of`: how many there are; `time` empty: not known yet. */
-export function finishWords(kind: FinishKind, place: number, of: number, placeText: string, time: string, km: string): { big: string; small: string; won: boolean } {
+/** What the two lines say. `note` comes after the time (Co-pilot: what the peek cost). `place`: from 1, or 0 while it is not known; `of`: how many there are; `time` empty: not known yet. */
+export function finishWords(kind: FinishKind, place: number, of: number, placeText: string, time: string, km: string, note = ''): { big: string; small: string; won: boolean } {
   if (kind === 'escape') return { big: 'Escaped', small: time ? `${km} in ${time}` : '', won: true };
-  const alone = of <= 1, won = !alone && place === 1, at = alone || place === 0 || won ? '' : `${placeText} place`, by = time ? `${km} in ${time}` : '';
+  const alone = of <= 1, won = !alone && place === 1, at = alone || place === 0 || won ? '' : `${placeText} place`, by = time ? `${km} in ${time}${note}` : '';
   return { big: won ? 'Winner' : 'Finished', small: [at, by].filter((s) => s !== '').join('  ·  '), won };
 }
 

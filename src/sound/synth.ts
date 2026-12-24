@@ -235,6 +235,19 @@ function thud(seed: number): Sound {
   for (let k = 0; k < 8; k++) { const at = samples(0.11 * random()); ring(x, at, 280 + 1100 * random(), 0.02 + 0.04 * random(), 0.2); }
   return { channels: peak([filter(x, 'low', 2300, 0.7, 0, false)], 0.9), loop: false };
 }
+/** A hand on a shoulder: two pats, close by. */
+function tap(): Sound {
+  const x = new Float32Array(samples(0.3)), random = dice(83);
+  for (const [t, k] of [[0, 1], [0.105, 0.8]] as const) { const at = samples(t); ring(x, at, 128, 0.032, 1.1 * k, false, 0.5); burst(x, at, 0.012, 0.55 * k, random); ring(x, at, 410, 0.012, 0.3 * k); }
+  return { channels: peak([filter(x, 'low', 1900, 0.7, 0, false)], 0.75), loop: false };
+}
+/** Cotton drawn over the ears. */
+function cloth(): Sound {
+  const n = samples(0.42), x = new Float32Array(n), random = dice(89); let low = 0;
+  for (let i = 0; i < n; i++) { const t = i / n; low += (random() * 2 - 1 - low) * (0.18 + 0.5 * t * (1 - t)); x[i] = low * Math.sin(Math.PI * t) ** 1.6 * (0.7 + 0.3 * Math.sin(41 * t)); }
+  filter(x, 'high', 380, 0.7, 0, false);
+  return { channels: peak([x], 0.32), loop: false };
+}
 /** The springs at the end of their way: landing after a jump. */
 function bump(): Sound {
   const x = new Float32Array(samples(0.4)), random = dice(17);
@@ -302,6 +315,6 @@ const LIST = {
   horn, tick: () => tick(true), tock: () => tick(false), knock, whine, turbo,
   crash1: () => crash(101), crash2: () => crash(202), thud1: () => thud(11), thud2: () => thud(12), bump,
   squeal, spray, wind, road, grooves, passing, scrape, rain, roof, near1: () => thunder(1, 7), near2: () => thunder(1, 19), far1: () => thunder(0, 23), far2: () => thunder(0, 37),
-  sink, finish: () => blow(false), win: () => blow(true),
+  sink, finish: () => blow(false), win: () => blow(true), tap, cloth,
 } satisfies Record<SoundName, () => Sound>;
 export const makeSound = (name: SoundName): Sound => LIST[name]();

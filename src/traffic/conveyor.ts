@@ -101,10 +101,13 @@ export const DENSEST_SKIP = 0.28;
 
 /**
  * How much traffic a run has. It hangs on the run's mode alone, for the whole run: with anything that changes on the way cars
- * would come and go in sight. `rising` (Last one out) is at its densest after 5 km, not 15.
+ * would come and go in sight. `rising` (Last one out) is at its densest after 5 km, not 15. `light`
+ * (Co-pilot) has the same few cars all the way: tools/copilottrial.ts found out how few.
  */
-export type TrafficAmount = 'normal' | 'rising';
-const RAMPS: Record<TrafficAmount, number> = { normal: RAMP_DISTANCE, rising: 5000 };
+export type TrafficAmount = 'normal' | 'rising' | 'light';
+const RAMPS: Record<TrafficAmount, number> = { normal: RAMP_DISTANCE, rising: 5000, light: Number.POSITIVE_INFINITY };
+/** Skip probability with light traffic. */
+export const LIGHT_SKIP = 0.78;
 let ramp = RAMPS.normal;
 /** Before a run (Simulation.restartRun). All players' cars of one page drive in the same run, so there is one for the module. */
 export function setTrafficAmount(amount: TrafficAmount): void {
@@ -116,6 +119,7 @@ function skipProbability(laneIndex: number, slot: number): number {
   const lane = LANES[laneIndex];
   if (lane.side === 1) return 0.55;
   if (densityOverride !== null) return densityOverride;
+  if (ramp === Number.POSITIVE_INFINITY) return LIGHT_SKIP;
   const conveyorDistance = Math.abs(slot * lane.spacing);
   return 0.7 - (0.7 - DENSEST_SKIP) * smoothstep(conveyorDistance / ramp);
 }

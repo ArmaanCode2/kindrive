@@ -8,12 +8,12 @@ import { RUN_START_Z, spawnSlot } from '../net/protocol';
 import type { TrafficAmount } from '../traffic/conveyor';
 
 /** What a room can play. In a cruise everybody drives as far as they get; the others have rules of their own (lastOut.ts). */
-export const MODES = ['cruise', 'race', 'last', 'chase'] as const;
+export const MODES = ['cruise', 'race', 'last', 'chase', 'copilot'] as const;
 export type Mode = (typeof MODES)[number];
 /** How far away the gate can be in each, km. None: no gate. */
-export const LENGTHS: Record<Mode, readonly number[]> = { cruise: [], race: [5, 10, 20], last: [], chase: [5, 10, 20] };
+export const LENGTHS: Record<Mode, readonly number[]> = { cruise: [], race: [5, 10, 20], last: [], chase: [5, 10, 20], copilot: [3, 5, 10] };
 /** The usual gate, where it is not the first one of the list. */
-const USUAL: Partial<Record<Mode, number>> = { chase: 10 };
+const USUAL: Partial<Record<Mode, number>> = { chase: 10, copilot: 5 };
 /** Every gate there can be: tunnels keep away from them (world/works.ts). Another one here is another road for every seed. */
 export const GATE_KMS = [3, 5, 10, 20] as const;
 
@@ -24,33 +24,41 @@ export interface RaceChoice {
   strict: boolean;
   /** Absent: a race where there is a gate, a cruise where there is none. Never ask `km` for the mode: modeOf(). */
   mode?: Exclude<Mode, 'cruise' | 'race'>;
+  /** Co-pilot: how much the driver sees through the cloth. Absent: only what is above and below it. */
+  cloth?: 'thin' | 'thick';
+  /** Co-pilot: the guide cannot tap the driver's shoulder. Absent: they can. */
+  taps?: false;
 }
+/** What only Co-pilot has to choose. */
+export type BlindChoice = Pick<RaceChoice, 'cloth' | 'taps'>;
 
 export const CRUISE: Readonly<RaceChoice> = { km: 0, strict: false };
 
 /** How much traffic a run of this mode has. */
-export const trafficOf = (r: Readonly<RaceChoice>): TrafficAmount => (r.mode === 'last' ? 'rising' : 'normal');
+export const trafficOf = (r: Readonly<RaceChoice>): TrafficAmount => (r.mode === 'last' ? 'rising' : r.mode === 'copilot' ? 'light' : 'normal');
 
 export const modeOf = (r: Readonly<RaceChoice>): Mode => r.mode ?? (r.km > 0 ? 'race' : 'cruise');
 
 /** This mode with this gate, or the usual one where it has none like that. */
-export function choiceOf(mode: Mode, km = 0, strict = false): RaceChoice {
+export function choiceOf(mode: Mode, km = 0, strict = false, blind: Readonly<BlindChoice> = {}): RaceChoice {
   const lengths = LENGTHS[mode], at = lengths.includes(km) ? km : USUAL[mode] ?? lengths[0] ?? 0;
+  if (mode === 'copilot') return { km: at, strict: false, mode, ...(blind.cloth ? { cloth: blind.cloth } : {}), ...(blind.taps === false ? { taps: false } : {}) };
   return mode === 'cruise' || mode === 'race' ? { km: at, strict: strict && mode === 'race' } : { km: at, strict: false, mode };
 }
 
 /** A fresh, well-formed choice, or null. */
 export function pickRace(v: unknown): RaceChoice | null {
   if (typeof v !== 'object' || v === null) return null;
-  const { km, strict, mode } = v as Record<string, unknown>;
+  const { km, strict, mode, cloth, taps } = v as Record<string, unknown>;
   if (typeof strict !== 'boolean' || typeof km !== 'number') return null;
   const m = mode === undefined ? (km !== 0 ? 'race' : 'cruise') : MODES.find((x) => x === mode);
   if (m === undefined || (mode !== undefined && (m === 'cruise' || m === 'race'))) return null;
   if (LENGTHS[m].length > 0 ? !LENGTHS[m].includes(km) : km !== 0) return null;
-  return choiceOf(m, km, strict);
+  if ((cloth !== undefined && cloth !== 'thin' && cloth !== 'thick') || (taps !== undefined && taps !== false) || (m !== 'copilot' && (cloth !== undefined || taps !== undefined))) return null;
+  return choiceOf(m, km, strict, { cloth, taps });
 }
 
-export const sameRace = (a: Readonly<RaceChoice>, b: Readonly<RaceChoice>): boolean => a.km === b.km && a.strict === b.strict && a.mode === b.mode;
+export const sameRace = (a: Readonly<RaceChoice>, b: Readonly<RaceChoice>): boolean => a.km === b.km && a.strict === b.strict && a.mode === b.mode && a.cloth === b.cloth && a.taps === b.taps;
 
 /** The race ends this long after the winner at the latest, and this long after the last car on the road came in. */
 export const RACE_LAST_CALL_MS = 60_000;
@@ -94,11 +102,13 @@ export function compareResults(mode: Mode, a: Readonly<Ended>, b: Readonly<Ended
     const pa = a.outcome === 'police', pb = b.outcome === 'police';
     return Number(pa) - Number(pb) || (pa ? (b.catches ?? 0) - (a.catches ?? 0) : b.timeMs - a.timeMs) || a.id - b.id;
   }
+  // Co-pilot: a team without a guide has no place.
+  if (mode === 'copilot' && (a.outcome === 'alone') !== (b.outcome === 'alone')) return a.outcome === 'alone' ? 1 : -1;
   if (a.raceMs !== undefined || b.raceMs !== undefined) return a.raceMs === undefined ? 1 : b.raceMs === undefined ? -1 : a.raceMs - b.raceMs || a.id - b.id;
   return b.distance - a.distance || a.id - b.id;
 }
 
-/** Who has won a run, for the score of the evening, from its results in their order. Nobody where one drove alone. */
+/** Who has won a run, for the score of the evening, from its results in their order (Co-pilot: whose team). Nobody where one drove alone. */
 export function winnersOf(mode: Mode, results: readonly Readonly<Ended>[]): number[] {
   if (results.length < 2) return [];
   if (mode === 'last') return results.filter((r) => r.outcome === 'won').map((r) => r.id);
@@ -107,6 +117,7 @@ export function winnersOf(mode: Mode, results: readonly Readonly<Ended>[]): numb
     const away = results.filter((r) => r.outcome === 'finished');
     return (away.length > 0 ? away : results.filter((r) => r.outcome === 'police')).map((r) => r.id);
   }
+  if (results[0].outcome === 'alone') return [];
   return results[0].distance > 0 || results[0].raceMs !== undefined ? [results[0].id] : [];
 }
 

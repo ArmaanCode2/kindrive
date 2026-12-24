@@ -2,6 +2,7 @@
 // game client (src/). Control messages are JSON text frames; car state is a fixed 38-byte binary frame.
 // Changing anything here is a protocol change: bump PROTOCOL_VERSION.
 import type { ChaseState } from '../game/chase';
+import type { BlindCar, Tap } from '../game/copilot';
 import type { RaceChoice } from '../game/race';
 import type { LookId } from '../game/characters';
 import type { CarId } from '../vehicle/cars';
@@ -20,8 +21,9 @@ import type { SkyChoice } from '../world/conditions';
  * 12: Bumping (`bumping` of the room and its runs; between pages, the bump one of them may have missed: bumpMessage.ts).
  * 13: More modes (`mode` of a race choice, `play`, `wins`); another road (room for a gate at 3 km).
  * 14: other cars (four, with new names and sizes of their own); characters (`look` of a player).
+ * 16: Co-pilot (`mode` copilot with `cloth` and `taps`, `play.blind`, `teams`, `peek`, `tap`). (15 is the M8.)
  */
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 16;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -220,6 +222,8 @@ export interface Play {
   cut?: { at: number | null; n: number; out: number; won: number };
   /** Police chase (game/chase.ts): who was police from the start, and who joined them since, when (run time) and by whom. */
   chase?: ChaseState;
+  /** Co-pilot (game/copilot.ts): the teams of this run. */
+  blind?: BlindCar[];
 }
 
 export interface RoomSnapshot {
@@ -255,8 +259,9 @@ export interface RoomSnapshot {
  * the traffic in a strict race. Last one out: `cut`, in last place at a cut; `won`, the one who was left.
  * Police chase: `finished`, through the gate as a runner; `caught`, and `crashed`, a runner who joined the police then (the
  * time says when); `late`, a runner still on the way when the time was up; `police`, police from the start.
+ * Co-pilot: `alone`, nobody was left to guide.
  */
-export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won' | 'caught' | 'police';
+export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won' | 'caught' | 'police' | 'alone';
 
 export interface RunResult {
   /** Player id (slot). */
@@ -274,6 +279,8 @@ export interface RunResult {
   raceMs?: number;
   /** Police chase: runners this driver caught (absent: none). */
   catches?: number;
+  /** Co-pilot: who else was in the team, the guide first. */
+  with?: { id: number; nickname: string }[];
 }
 
 // ---------------------------------------------------------------- control messages (JSON)
@@ -316,6 +323,12 @@ export type ClientMessage =
   | { t: 'car'; car: CarId }
   /** Who this player is to look at. */
   | { t: 'look'; look: LookId }
+  /** Co-pilot, in the lobby: everybody into teams, nobody alone (teamsFor in game/copilot.ts). Anybody may ask for it. */
+  | { t: 'teams' }
+  /** Co-pilot: the sender, who drives blind, lifts the cloth at run time `runMs`. Once in a run. */
+  | { t: 'peek'; runMs: number }
+  /** Co-pilot: the sender, who guides, taps the driver's shoulder (over the room where there is no direct link). */
+  | { t: 'tap'; way: Tap }
   /** Sound the horn of the car you drive or ride in (one short honk; rate-limited by the server). */
   | { t: 'horn' }
   /** Hazard lights of the car you drive or ride in. */
@@ -440,6 +453,8 @@ export type ServerMessage =
    * the matching moment. horn: the car of driver `car` honked (`by` = who pressed it).
    */
   | { t: 'event'; kind: 'horn'; car: number; by: number; at: number }
+  /** Co-pilot: the guide of car `car` taps the driver's shoulder. Only the driver gets it. */
+  | { t: 'event'; kind: 'tap'; car: number; way: Tap; at: number }
   /**
    * P4: driver `car` crashed at run time `runMs`. `seed` (u32, from the room) seeds every occupant's launch
    * (see src/game/eject.ts) so all clients start the ragdolls identically. `occupants`: player ids in the

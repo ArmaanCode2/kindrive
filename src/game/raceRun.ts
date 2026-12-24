@@ -47,6 +47,11 @@ export class RaceRun {
     return this.crossed ? since + ((runMs - since) * (gate - from)) / (z - from) : runMs;
   }
 
+  /** Our car is somewhere else now (back on the road after a crash): what comes next is no way driven. */
+  moved(): void {
+    this.lastZ = this.lastMs = Number.NaN;
+  }
+
   /** Our car touched the traffic (strict races). Behind the gate it no longer matters. */
   touch(nowMs: number): void {
     if (!this.through && Number.isNaN(this.touchedAt)) this.touchedAt = nowMs; // (the first one; none after it was told)

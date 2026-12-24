@@ -77,7 +77,7 @@ import { Hud } from '../ui/hud';
 import { findPlayer, hasCar, SEAT_NAMES } from '../ui/lobbyState';
 import { PerfOverlay } from '../ui/perfOverlay';
 import { formatDistance, formatRaceTime, soloResult } from '../ui/results';
-import { BestDrive, type DriveOutcome } from './best';
+import { BestDrive, BestTeam, type DriveOutcome } from './best';
 import { DEFAULT_LOOK, LOOK_IDS, type CharacterId, type LookId } from './characters';
 import { ClosePasses } from './closePass';
 import { FinishScreen } from '../ui/finishScreen';
@@ -86,6 +86,8 @@ import { ModeView, type Ground } from './modeView';
 import { FINISH, finishWords, FinishShow, moodAt, newMood, paceAt, SHOWN_SECONDS } from './finishShow';
 import { RollOut } from './rollOut';
 import { SlowView, type Hits, type OwnView } from './slowView';
+import { blindCar, HEARTS, type Tap } from './copilot';
+import type { BlindShown, BlindView } from '../ui/blindView';
 import { CRUISE, gateZ, modeOf, ordinal, trafficOf, type RaceChoice } from './race';
 import { RaceRun } from './raceRun';
 import { gamepadShake, onGrooves, truckAir, type Felt } from '../vehicle/rumble';
@@ -128,6 +130,10 @@ const PAUSE_HINT = 'Paused · Esc to resume';
 const FRIEND_HEARD = 130, TRAFFIC_HEARD = 34;
 const MULTI_HINTS = withGears('W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu');
 const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
+/** Co-pilot: the driver under the cloth, the guide (taps switched on), and who may only see from their seat. */
+const BLIND_HINTS = withGears('W/S drive · A/D steer · Space handbrake · P peek · H horn · G hazards · R vote to restart · Esc run menu');
+const GUIDE_HINT = 'Arrow keys tap their shoulder · C camera · hold right mouse to look · H horn · R vote to restart · Esc run menu';
+const SEAT_HINT = 'Hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look · R vote to restart · Esc run menu';
 const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
@@ -148,13 +154,18 @@ const RUB_MS = 100;
 const STANDING_MS = 1500;
 /** Race: our place is said so long after our time at the gate. */
 const PLACE_AFTER_MS = 1600;
+/** Co-pilot: the cloth covers the road from so far over the horizon down to the bonnet, rad. */
+const COVER_FROM = 0.08, COVER_TO = -0.23;
+/** A tap on the shoulder: by the cross of the gamepad (InputManager), and on which side one hears it. */
+const CROSS: readonly (Tap | null)[] = [null, 'faster', 'brake', 'left', 'right'];
+const SIDES: Readonly<Record<Tap, number>> = { left: -0.9, right: 0.9, faster: 0, brake: 0 };
 /**
  * How far ahead the road is built. The road that carries the wheels is built when the car passes a multiple of 100 m; the drawn
  * one never at the same moment, or both fall on one frame (a small jerk every 100 m).
  */
 const roadAhead = (drawDistance: number): number => (Math.abs(drawDistance % 100 - 50) > 30 ? Math.floor(drawDistance / 100 + 0.3) * 100 + 50 : drawDistance);
 /** Lines that only list the keys: they go after a while. */
-const KEY_HINTS = new Set<string>([...HINTS, ...MULTI_HINTS, RIDE_HINT, WATCH_HINT]);
+const KEY_HINTS = new Set<string>([...HINTS, ...MULTI_HINTS, RIDE_HINT, WATCH_HINT, ...BLIND_HINTS, GUIDE_HINT, SEAT_HINT]);
 /** The lane of the camera that shows the car, and this much to either side, stays empty, metres. */
 const SHOW_CLEAR = 3.1;
 /** Less than this is not a drive, metres. */
@@ -300,6 +311,7 @@ export class Game {
   private shove = 0;
   /** Your best solo drive on this computer. */
   best = new BestDrive(null);
+  bestTeam = new BestTeam(null);
   private bestTold = false;
   /** Solo: how far this drive has come, metres; 0 once it has been counted. */
   private soloReached = 0;
@@ -664,6 +676,7 @@ export class Game {
     this.session = session;
     this.sceneRunId = -1;
     session.onHorn = (car) => this.playHorn(car);
+    session.onTap = (way) => this.feelTap(way);
     this.rig.setMode(this.defaultView);
     // Shared traffic must match every other player's: no debug density override in a room.
     if (!this.benchmark) setTrafficDensityOverride(null);
@@ -687,6 +700,7 @@ export class Game {
   private comeBack(z: number, speed: number): void {
     const you = Math.max(0, this.session?.you ?? 0);
     this.sim.comeBack(z, ROAD.laneOffset(you % ROAD.lanes, -1), speed);
+    this.race.moved();
     this.afterRestart();
     this.crash.comeBack(you);
     this.leaveRagdollCamera();
@@ -712,12 +726,13 @@ export class Game {
   private raceStep(session: MultiplayerSession, race: Readonly<RaceChoice>, now: number): void {
     const snap = this.sim.snapshot;
     if (race.strict && snap.newHitCount > 0) this.race.touch(now);
+    if (this.crash.flow.crashed) return; // (a wreck that slides through the gate has not finished; the car may come back)
     const at = this.race.step(race.km, this.sim.worldZ(), snap.runTime * 1000);
-    if (!(at === at) || this.crash.flow.crashed) return;
+    if (!(at === at)) return;
     if (this.race.touchDue(Number.POSITIVE_INFINITY)) this.touchedOut(session); // touched on the last metres
     else {
       session.reportFinish(at);
-      if (this.race.crossed) this.startFinish(session, session.you, false);
+      if (this.race.crossed && !session.team?.alone) this.startFinish(session, session.you, false);
     }
   }
 
@@ -733,8 +748,9 @@ export class Game {
     this.saidTime = Number.NaN;
     this.slow.clear();
     this.slowAt = this.slowFrom = Number.NaN;
-    this.finishMs = Number.NaN;
+    this.finishMs = this.teamBefore = Number.NaN;
     this.finishPlace = 0;
+    this.finishPeeked = this.finishAlone = false;
     if (!ride && !calm) { this.roll.begin(this.sim); this.sim.coast(true); }
     if (!calm) this.sound.play('sink', 'ui', 0.9);
   }
@@ -758,6 +774,19 @@ export class Game {
   private finishMs = Number.NaN;
   private finishPlace = 0;
   private finishKm = 0;
+  /** Co-pilot: that team has peeked, it was alone on the road, and its best time before (NaN: not looked up yet). */
+  private finishPeeked = false;
+  private finishAlone = false;
+  private teamBefore = Number.NaN;
+  /** What only that mode shows: it comes when the mode is picked. */
+  private blind: BlindView | null = null;
+  private blindNext = 0;
+  private sightless = false;
+  private readonly blindDir = new THREE.Vector3();
+  private readonly blindShown: BlindShown = { part: null, covered: false, cloth: 'normal', top: Number.NaN, bottom: Number.NaN, sway: 0, hearts: HEARTS, line: '', road: null, z: 0, gate: Infinity, far: (m) => formatDistance(m, this.units) };
+  /** We see from our seat alone; and the view we had before. */
+  private seatOnly = false;
+  private freeView: CameraMode = 'chase';
   /** Everybody seen driving in this run: whoever is out by now was a rival, too. */
   private readonly drove = new Set<number>();
 
@@ -767,7 +796,7 @@ export class Game {
     this.rodeIn = car; this.rodeRun = run; this.rodeAt = z;
     if (race.km === 0 || car < 0 || session.viewMode !== 'ride' || session.police(car) || this.crash.flow.cameraOnRagdoll || this.finish.on) return; // (whoever crashed before and rides along now sees it like everybody)
     const gate = gateZ(race.km);
-    if (was < gate && z >= gate && z - was < 40) this.startFinish(session, car, true);
+    if (was < gate && z >= gate && z - was < 40 && !session.team?.alone) this.startFinish(session, car, true);
   }
 
   /**
@@ -804,7 +833,12 @@ export class Game {
     }
     // The room forgets both when the run ends, and that may be in the middle of this.
     const mine = findPlayer(session.state.room, this.finisher)?.finish;
-    if (mine !== undefined) { this.finishMs = mine; this.finishPlace = this.race.placeOf(this.finisher); }
+    if (mine !== undefined) {
+      this.finishMs = mine;
+      this.finishPlace = this.placeCertain(session, this.finisher) ? this.race.placeOf(this.finisher) : 0;
+      this.finishPeeked = blindCar(session.blind, this.finisher)?.peek !== undefined;
+      this.finishAlone = session.blind?.length === 1;
+    }
     if (f.text) this.tellFinish();
     if (!f.text) this.finishScreen.hide();
     const m = moodAt(f.ms, f.calm, this.finishWon, this.mood);
@@ -829,9 +863,74 @@ export class Game {
     if (place === this.saidPlace && Object.is(mine, this.saidTime)) return;
     this.saidPlace = place;
     this.saidTime = mine;
-    const w = finishWords(this.finish.kind, place, this.drove.size, place > 0 ? ordinal(place) : '', known ? formatRaceTime(mine) : '', `${this.finishKm} km`);
+    const w = finishWords(this.finish.kind, place, this.drove.size, place > 0 ? ordinal(place) : '', known ? formatRaceTime(mine) : '', `${this.finishKm} km`, known ? this.teamNote(mine) : '');
     if (first || w.won !== this.finishWon) { this.finishScreen.show(w.big, w.small, w.won, this.finish.calm); this.sound.play(w.won ? 'win' : 'finish', 'ui', 0.95); } else this.finishScreen.tell(w.small);
     this.finishWon = w.won;
+  }
+
+  // ---------------------------------------------------------------- Co-pilot
+
+  /** After a peek the first through the gate may not be the first: only when nobody is on the way any more is the place certain. */
+  private placeCertain(session: MultiplayerSession, slot: number): boolean {
+    const room = session.state.room, car = blindCar(session.blind, slot);
+    if (!room || car?.peek === undefined) return true;
+    for (const p of room.players) if (p.id !== slot && p.role === 'driver' && hasCar(p) && p.finish === undefined && !blindCar(session.blind, p.id)?.alone) return false;
+    return true;
+  }
+
+  /** What stands after the time of a team: the price of the peek, and alone on the road how it was before. */
+  private teamNote(ms: number): string {
+    if (this.finishAlone && Number.isNaN(this.teamBefore)) this.teamBefore = this.bestTeam.finish(this.finishKm, ms);
+    const before = this.finishAlone ? this.teamBefore : 0;
+    return `${this.finishPeeked ? ', 5 s of it for the peek' : ''}${before > 0 ? (ms < before ? `  \u00b7  New best! Before: ${formatRaceTime(before)}` : `  \u00b7  Best: ${formatRaceTime(before)}`) : ''}`;
+  }
+
+  /** Our guide taps our shoulder: heard on that side, felt in the gamepad, seen at that edge of the cloth. */
+  private feelTap(way: Tap): void {
+    this.blind?.tap(way);
+    this.sound.play('tap', 'ui', 1, SIDES[way], 0, way === 'faster' ? 1.3 : way === 'brake' ? 0.72 : 1);
+    if (way === 'brake') this.sound.play('tap', 'ui', 1, 0, 0.24, 0.72);
+    this.input.jolt(way === 'brake' ? 0.9 : 0.5, way === 'brake' ? 220 : 110);
+  }
+
+  /** The cloth over our eyes, the hearts, the guide's notes; and whoever may only see from their seat does. `blind`: our eyes are covered. */
+  private showBlind(session: MultiplayerSession | null, viewing: boolean, blind: boolean, now: number, dt: number): void {
+    const room = session?.state.room, team = session?.team ?? null, s = this.blindShown;
+    if (room && !this.blind && now >= this.blindNext && (modeOf(room.race) === 'copilot' || session?.blind)) {
+      this.blindNext = now + 5000; // (asked again if it does not come)
+      import('../ui/blindView').then((m) => { this.blind ??= new m.BlindView(document.getElementById('run')!); }, () => {});
+    }
+    // (Until the cloth is there, a plain one: nobody drives with open eyes.)
+    if (this.sightless !== (blind && !this.blind)) document.body.classList.toggle('sightless', (this.sightless = blind && !this.blind));
+    if (!this.blind) return;
+    s.part = session === null || team === null ? null : !viewing ? 'driver' : session.guiding ? 'guide' : session.viewMode === 'ride' ? 'rider' : null;
+    if (s.part !== null && team) {
+      const covered = blind && this.rig.seated && !this.ragdollCamOn && !this.finish.on, race = room!.run!.race;
+      if (covered !== s.covered) this.sound.play('cloth', 'ui', 0.7);
+      s.covered = covered;
+      s.cloth = race.cloth ?? 'normal';
+      s.hearts = HEARTS - team.hits;
+      s.road = this.sim.road; s.z = this.focusWorldZ; s.gate = gateZ(race.km);
+      s.line = s.part === 'guide' ? (race.taps === false ? 'You guide' : 'You guide. Arrow keys: a tap') : s.part === 'rider' ? 'You see it all, too'
+        : team.alone ? 'No guide: this run does not count' : !blind ? '' : team.peek === undefined ? 'P: peek, costs 5 s' : '';
+      if (covered) this.roadOnPicture(s, dt);
+    } else s.covered = false;
+    this.blind.show(s, now);
+  }
+
+  /** Where the road is in the picture from the seat: from a little over the horizon down to the bonnet. */
+  private roadOnPicture(s: BlindShown, dt: number): void {
+    const cam = this.rig.camera, high = Math.tan((cam.fov * Math.PI) / 360), back = this.qa.copy(cam.quaternion).invert(), k = Number.isFinite(s.top) ? 1 - Math.exp(-8 * dt) : 1;
+    const top = this.heightOf(COVER_FROM, back, high), bottom = this.heightOf(COVER_TO, back, high);
+    s.top = k === 1 ? top : s.top + (top - s.top) * k;
+    s.bottom = k === 1 ? bottom : s.bottom + (bottom - s.bottom) * k;
+    s.sway = Math.max(-1, Math.min(1, -this.focusSteer * Math.min(1, this.focusSpeed / 20)));
+  }
+
+  /** How far down in the picture that is, a share of its height, what lies `angle` rad over the car's nose. */
+  private heightOf(angle: number, back: THREE.Quaternion, high: number): number {
+    const v = this.blindDir.set(0, Math.sin(angle), Math.cos(angle)).applyQuaternion(this.seenRot).applyQuaternion(back);
+    return Math.min(1, Math.max(0, 0.5 + (0.5 * v.y) / (v.z * high)));
   }
 
   private touchedOut(session: MultiplayerSession): void {
@@ -875,6 +974,7 @@ export class Game {
     shown.endsInMs = session.raceEndsInMs();
     shown.left = shown.right = shown.note = shown.place = shown.of = '';
     shown.tags = null;
+    if (session.blind && findPlayer(room, shown.me)?.finish !== undefined && !this.placeCertain(session, shown.me)) { shown.place = '?'; shown.of = `of ${all.count}`; } // (their peek may still cost the place)
     this.runHud.race(shown, this.units, now);
     // The room has our time: that is the moment to say it. The place a little later: who started further back has time
     // credited, and may come in behind us and still be ahead.
@@ -885,7 +985,7 @@ export class Game {
       if (this.placeTold) return;
       this.hud.tell('Finished', `Through the gate in ${formatRaceTime(mine)}`);
       this.sound.play('go', 'ui');
-    } else if (!this.placeTold && now - this.finishAt > PLACE_AFTER_MS) {
+    } else if (!this.placeTold && now - this.finishAt > PLACE_AFTER_MS && this.placeCertain(session, session.you)) {
       this.placeTold = true;
       const place = all.placeOf(session.you);
       if (place > 0) this.hud.tell(place === 1 ? 'You win!' : `${ordinal(place)} place`, `${formatRaceTime(mine)} for ${race.km} km`);
@@ -895,6 +995,7 @@ export class Game {
   private leaveSession(): void {
     if (!this.session) return;
     this.session.onHorn = () => {};
+    this.session.onTap = () => {};
     this.session = null;
     for (const v of this.remoteViews) v?.setVisible(false);
     this.sim.setClockFrozen(false);
@@ -1291,7 +1392,7 @@ export class Game {
         if (this.modeName === 'solo') this.restartRun();
         else if (session && !this.onLobbyRestartKey()) session.toggleRestart();
       }
-      if (inp.cameraNext) this.rig.next();
+      if (inp.cameraNext && !this.seatOnly) this.rig.next();
       if (inp.togglePerf) this.perf.toggle();
       if (inp.cycleTier) this.cycleTierOverride();
       if (session) {
@@ -1299,6 +1400,9 @@ export class Game {
         if (keys.hazards) session.toggleHazards();
         if (keys.prevTarget) session.cycleTarget(-1);
         if (keys.nextTarget) session.cycleTarget(1);
+        const way = keys.tap ?? CROSS[inp.padCross];
+        if (way !== null && session.guiding && session.tap(way)) { this.blind?.tap(way); this.sound.play('tap', 'ui', 0.3, SIDES[way]); }
+        if ((keys.peek || inp.padView) && this.blind && !this.crash.flow.crashed && session.peek()) { this.blind?.lift(); this.sound.play('cloth', 'ui', 0.8); }
       }
       if (this.rig.arriving && (inp.throttle > 0.05 || inp.brake > 0.05 || Math.abs(inp.steer) > 0.05)) this.rig.hurry();
     } else if (now > this.benchmark!.switchAt && this.rig.mode !== 'cockpit') {
@@ -1458,7 +1562,13 @@ export class Game {
       this.preparePolice();
     }
     this.policeLights = session ? this.policeMask & session.sight.lit : 0;
+    // (Whoever may only see from their seat gets their own view back before the camera beside the road takes note of it.)
+    const seatOnly = session !== null && session.seatOnly;
+    if (!seatOnly && this.seatOnly) this.rig.setMode(this.freeView);
     this.rig.watch(viewing && session !== null && session.viewMode === 'spectate');
+    if (seatOnly && !this.seatOnly) this.freeView = this.rig.mode;
+    this.seatOnly = seatOnly;
+    if (seatOnly && this.rig.mode !== 'cockpit') this.rig.setMode('cockpit');
     this.rig.trackside.follow(this.watchedNow);
     this.rig.trackside.wreck = this.watchedNow >= 0 && this.crash.wrecks.hasPlayer(this.watchedNow);
     const worldZ = this.focusWorldZ;
@@ -1520,11 +1630,13 @@ export class Game {
     const followHead = viewing && session!.viewMode === 'spectate' && watched >= 0;
     this.rig.baseYaw = followHead ? session!.heads[watched].yaw : 0;
     this.rig.basePitch = followHead ? session!.heads[watched].pitch : 0;
+    const blind = session !== null && session.blindfold; // (nobody looks past the cloth)
     scaleLook(inp.lookX, inp.lookY, this.mouseSensitivity, this.invertLook, this.look);
-    this.rig.look(this.look.x, this.look.y, inp.looking && !benchmarking && !paused, worldSeconds);
+    this.rig.look(this.look.x, this.look.y, inp.looking && !blind && !benchmarking && !paused, worldSeconds);
     this.rig.steady = this.fewFlashes?.matches ?? false;
     this.rig.gust = this.shove; // (last frame's: the traffic is drawn after the camera is placed)
     this.rig.update(this.seenPos, this.seenRot, this.vel, this.focusSpeed, viewSeconds);
+    this.showBlind(session, viewing, blind, now, frameSeconds);
     if (!this.rig.seated && !this.rig.standing && !this.ragdollCamOn) this.keepInTunnel();
     this.updateLookBack();
     // The next camera beside the road looks the other way: the road there now, not over the next pictures.
@@ -1573,7 +1685,7 @@ export class Game {
         steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph',
         gear: shown.gear, rpm: shown.rpm, redline: engine.redline,
         hazardLit: lit && session !== null && inCar >= 0 && session.carHazards(inCar),
-        road: sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),
+        road: blind ? undefined : sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),
       });
       this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
@@ -1646,6 +1758,7 @@ export class Game {
       const o = this.slow.own, k = 1 - 0.45 * this.mood.slow;
       f.slow = this.mood.slow; f.rpm = o.rpm * k; f.gear = o.gear; f.gas = 0.5; f.redline = 0; f.speed *= k; f.slide = f.scrub = f.scrape = 0;
     }
+    f.ears = session !== null && session.blindfold ? 1.7 : 1;
     f.draft = viewing ? 0 : this.sim.car.draft; f.gust = Math.abs(this.shove);
     if (!quiet && !wrecked && !away) f.grooves = onGrooves(this.sim.road.offsetAt(this.pos.x, this.focusWorldZ), SHAPES[f.car].front.x);
     if (!viewing && !quiet && f.engine && !this.finish.past) {
@@ -1975,6 +2088,9 @@ export class Game {
     const gears = this.sim.car.drivetrain.manual ? 1 : 0;
     if (this.modeName !== 'multi' || !session) return (this.pause.waiting ? WAIT_HINTS : HINTS)[gears];
     const mode = session.viewMode;
+    if (session.blindfold) return BLIND_HINTS[gears];
+    if (session.guiding && session.state.room?.run?.race.taps !== false) return GUIDE_HINT;
+    if (session.seatOnly) return SEAT_HINT;
     return mode === 'ride' ? RIDE_HINT : mode === 'spectate' ? WATCH_HINT : MULTI_HINTS[gears];
   }
 

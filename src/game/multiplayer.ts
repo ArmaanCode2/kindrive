@@ -54,6 +54,7 @@ import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
 import { COME_BACK_BEHIND_M, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, waits, type ChaseState } from './chase';
 import { CRUISE, sameRace, startZ, type RaceChoice } from './race';
+import { blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
 import { Lives } from './lives';
 import { smoothAngle, type HeadAngles } from './look';
 import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, WRECK_EVENTS, type CrashEventRecord } from './runEvents';
@@ -233,6 +234,8 @@ export class MultiplayerSession {
   onChange: (state: LobbyState) => void;
   /** A car honked (player id of its driver): play the horn now. Own honks are played on the press. */
   onHorn: (car: number) => void = () => {};
+  /** Co-pilot: our guide taps our shoulder. */
+  onTap: (way: Tap) => void = () => {};
   /** Indexed by slot. Own slot and empty slots stay invisible. */
   readonly remotes: RemoteCar[];
   /** Every player's head direction as drawn (smoothed toward what they send), by slot. */
@@ -281,6 +284,9 @@ export class MultiplayerSession {
   private readonly events = new EventQueue();
   private readonly playHorn = (car: number): void => this.onHorn(car);
   private hornAt = -Infinity;
+  /** Co-pilot: when we tapped our driver's shoulder last, and the run in which we have lifted the cloth. */
+  private shoulderAt = -Infinity;
+  private peekedRun = -1;
   private readonly headTargets: HeadAngles[] = [];
   private readonly headRecord = newHeadStateRecord();
   /** Head direction last sent, in the frame's i8 steps (NaN: send at the next chance), and when. */
@@ -555,6 +561,7 @@ export class MultiplayerSession {
           },
           onFatal: (code, message) => this.dispatch({ type: 'fatal', code, message }),
           onDirectCrash: (crash) => this.onDirectCrash(crash),
+          onTap: (from, way) => this.tapped(from, way),
           onBump: (from, bump) => {
             if (this.driving && this.runMs() >= 0) this.bumps?.hear(from, bump);
           },
@@ -671,7 +678,74 @@ export class MultiplayerSession {
    */
   /** Our car, or the one we ride in, comes back by itself after a crash. */
   get comesBack(): boolean {
-    return this.chase !== null && findPlayer(this.state.room, this.myCar())?.finish === undefined;
+    const car = this.myCar(), p = findPlayer(this.state.room, car);
+    if (!p || p.finish !== undefined) return false;
+    const team = blindCar(this.blind, car);
+    // (With the last heart it does not. As soon as the room has taken that heart, it says when the car is back.)
+    // (A guide who goes while it is down does not keep it there.)
+    if (team) return (!team.alone && team.hits < HEARTS - 1) || (team.hits < HEARTS && (p.back?.ms ?? 0) > this.timelineMs());
+    return this.chase !== null;
+  }
+
+  // ---------------------------------------------------------------- Co-pilot
+
+  /** The teams of the run under way (null: it is no such run). */
+  get blind(): readonly BlindCar[] | null { return this.state.room?.phase === 'running' ? this.play?.blind ?? null : null; }
+
+  /** The team we drive, guide or ride in. */
+  get team(): Readonly<BlindCar> | null { return blindCar(this.blind, this.myCar()); }
+
+  /** We drive with the cloth over the eyes. */
+  get blindfold(): boolean { return this.driving && isBlind(this.state.room, this.state.you); }
+
+  /** The driver sees from their seat alone, and so does whoever sits in the back; only the guide may look from anywhere. Until the gate. */
+  get seatOnly(): boolean { return this.mode !== 'spectate' && counts(this.state.room, this.myCar()) && !this.guiding; }
+
+  /** We sit in the front seat and say where to go. */
+  get guiding(): boolean { return this.team !== null && guideOf(this.state.room?.players ?? [], this.myCar())?.id === this.state.you; }
+
+  /** Ask for teams for everybody (in the lobby). */
+  makeTeams(): void {
+    if (this.state.room?.phase === 'lobby' && this.takeTap()) this.conn?.sendControl({ t: 'teams' });
+  }
+
+  /** Lift the cloth: false if it was done already, or cannot be. */
+  peek(): boolean {
+    const team = this.team, ms = this.runMs();
+    if (!this.blindfold || !team || team.peek !== undefined || this.peekedRun === this.appliedRunId || !(ms >= 0) || this.conn?.state !== 'open') return false;
+    if (this.crashedIn(this.appliedRunId, this.livedLife) || ms < this.newestOwnBack()) return false; // (a wreck lies there: nothing to be seen)
+    this.peekedRun = this.appliedRunId;
+    this.peekedMs = Math.round(ms);
+    this.peekSentAt = Number.NEGATIVE_INFINITY;
+    this.syncPeek(this.localNow());
+    return true;
+  }
+
+  /** The room is told until it knows: the peek has its price, also when the connection goes just then. */
+  private syncPeek(now: number): void {
+    if (this.peekedRun < 0 || this.peekedRun !== this.appliedRunId || now - this.peekSentAt < CRASH_RESEND_MS || this.conn?.state !== 'open' || !this.driving) return;
+    const team = this.team;
+    if (!team || team.peek !== undefined || findPlayer(this.state.room, this.state.you)?.finish !== undefined) return;
+    this.conn.sendControl({ t: 'peek', runMs: this.peekedMs });
+    this.peekSentAt = now;
+  }
+  private peekedMs = 0;
+  private peekSentAt = Number.NEGATIVE_INFINITY;
+
+  /** Tap the driver's shoulder: straight to their page, or through the room. False: too soon, or not our part. */
+  tap(way: Tap): boolean {
+    const now = this.localNow(), conn = this.conn, car = this.myCar();
+    if (!conn || !this.guiding || this.state.room?.run?.race.taps === false || now - this.shoulderAt < 1000 / TAPS_A_SECOND) return false;
+    this.shoulderAt = now;
+    if (!conn.sendTap?.(car, way)) conn.sendControl({ t: 'tap', way });
+    return true;
+  }
+
+  /** From a page (`from`) or from the room (-1, which has looked who it is). */
+  private tapped(from: number, way: Tap): void {
+    const room = this.state.room;
+    if (!this.driving || !room || this.team === null || room.run?.race.taps === false || (from >= 0 && guideOf(room.players, this.state.you)?.id !== from)) return;
+    this.onTap(way);
   }
 
   toggleRestart(): void {
@@ -1101,7 +1175,7 @@ export class MultiplayerSession {
   /** And at run time `t`. */
   private tuneOf(slot: number, t: number): Tune {
     const c = this.chase;
-    return c === null ? 'own' : isPolice(c, slot, t) ? 'police' : 'runner';
+    return c === null ? (this.blind ? 'blind' : 'own') : isPolice(c, slot, t) ? 'police' : 'runner';
   }
 
   private retune(): void {
@@ -1176,6 +1250,7 @@ export class MultiplayerSession {
     this.syncRace();
     this.syncBumping();
     this.syncFinish(now);
+    this.syncPeek(now);
     this.syncTouch(now);
     if (conn && this.driving) {
       const host = this.opts.host;
@@ -1400,6 +1475,9 @@ export class MultiplayerSession {
         else this.events.push(at, msg.car);
         return;
       }
+      case 'tap':
+        if (msg.car === this.state.you) this.tapped(-1, msg.way);
+        return;
       case 'crash': {
         if (msg.car < 0 || msg.car >= MAX_PLAYERS) return;
         const heard = this.provisional[msg.car];

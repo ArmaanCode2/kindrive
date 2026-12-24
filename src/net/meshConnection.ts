@@ -21,6 +21,7 @@
 //   to that one player only. The room never hears of it.
 // - What the room would have filtered is filtered here: frames of another run, of somebody the room does not show
 //   in a car, or with the wrong shape. Who sent a direct frame is known from the link, never from the frame.
+import { GUIDE_SEAT, TAPS, TAPS_A_SECOND, type Tap } from '../game/copilot';
 import { ArrivalFilter } from './arrivals';
 import { pickBump, type BumpMessage } from './bumpMessage';
 import { decodeCarState, encodeCarState, newCarStateRecord } from './codec';
@@ -167,6 +168,8 @@ class MeshConnection implements RoomConnection {
   private readonly lastZ = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly crashTold = new Int32Array(MAX_PLAYERS);
   /** Per slot: touches told in the second that began at `bumpsAt`. */
+  /** When our guide last tapped our shoulder. */
+  private tappedAt = Number.NEGATIVE_INFINITY;
   private readonly bumps = new Uint16Array(MAX_PLAYERS);
   private readonly bumpsAt = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
   // Round trips through the room, per slot: number and time of the last echo sent (NaN: answered), the result.
@@ -248,6 +251,10 @@ class MeshConnection implements RoomConnection {
 
   sendBump(bump: Readonly<BumpMessage>): void {
     if (this.running) this.mesh?.sendText(bump.car, JSON.stringify({ k: 'bump', run: this.runId, ...bump }));
+  }
+
+  sendTap(car: number, way: Tap): boolean {
+    return this.running && this.mesh?.phase(car) === 'open' && this.mesh.sendText(car, JSON.stringify({ k: 'tap', run: this.runId, way }));
   }
 
   sendCarState(rec: CarStateRecord): void {
@@ -405,11 +412,11 @@ class MeshConnection implements RoomConnection {
     return mesh !== null && mesh.phase(slot) === 'open' && this.hears(slot) && this.localNow() - mesh.hearsUsAt(slot) <= LINK_FRESH_MS;
   }
 
-  /** A text over a link, from the player in `slot`: their crash, or that their car touched ours. */
+  /** A text over a link, from the player in `slot`: their crash, that their car touched ours, or a tap on our shoulder. */
   private linkText(slot: number, text: string): void {
     const run = this.room_.room?.run;
     const p = this.player(slot);
-    if (!run || !this.running || !p || (p.status !== 'driving' && p.status !== 'paused')) return;
+    if (!run || !this.running || !p || (p.status !== 'driving' && p.status !== 'paused' && p.status !== 'riding')) return;
     let v: Record<string, unknown>;
     try {
       v = JSON.parse(text) as Record<string, unknown>;
@@ -417,6 +424,12 @@ class MeshConnection implements RoomConnection {
       return;
     }
     if (typeof v !== 'object' || v === null || v.run !== run.runId) return;
+    if (p.status === 'riding') { // (only the front seat can: nobody else uses up the guide's taps)
+      const way = v.k === 'tap' ? TAPS.find((x) => x === v.way) : undefined, now = this.localNow();
+      if (way === undefined || p.seat?.car !== this.room_.you || p.seat.seat !== GUIDE_SEAT || now - this.tappedAt < 1000 / TAPS_A_SECOND / 2) return;
+      this.tappedAt = now;
+      return this.ev.onTap?.(slot, way);
+    }
     if (v.k === 'bump') return this.bumped(slot, run, v);
     // (Of the life the room has that car in: another one is over, or a made-up one.)
     const life = p.back?.life ?? 0;

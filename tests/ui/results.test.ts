@@ -1,6 +1,6 @@
 // Run results (P4): sorted by distance, your row marked, distance and time formatted for the panel.
 import { describe, expect, it } from 'vitest';
-import { formatDistance, formatRaceTime, formatRunTime, OUTCOME_TEXT, raceRows, resultRows, soloResult } from '../../src/ui/results';
+import { formatDistance, formatRaceTime, formatRunTime, OUTCOME_TEXT, raceRows, resultRows, rowsOf, soloResult } from '../../src/ui/results';
 import type { RunResult } from '../../src/net/protocol';
 
 const r = (id: number, distance: number, timeMs: number, outcome: RunResult['outcome'] = 'crashed'): RunResult =>
@@ -45,6 +45,15 @@ describe('raceRows', () => {
   });
   it('writes a time to the hundredth', () => {
     expect(formatRaceTime(61_005)).toBe('1:01.01'); expect(formatRaceTime(59_996)).toBe('1:00.00'); expect(formatRaceTime(Number.NaN)).toBe('0:00.00');
+  });
+});
+
+describe('rows of Co-pilot', () => {
+  it('a row for each team with everybody in it; the guide finds their own row, too', () => {
+    const list = [{ id: 0, nickname: 'Ann', distance: 5000, timeMs: 151_000, outcome: 'finished', raceMs: 155_000, with: [{ id: 1, nickname: 'Ben' }] }, { id: 2, nickname: 'Cem', distance: 5000, timeMs: 152_000, outcome: 'finished', raceMs: 152_000, with: [{ id: 3, nickname: 'Dan' }, { id: 4, nickname: 'Eve' }] },
+      { id: 5, nickname: 'Fay', distance: 900, timeMs: 60_000, outcome: 'crashed' }] as const, rows = (you: number) => rowsOf(list as never, you, 'kmh', { km: 5, strict: false, mode: 'copilot' });
+    expect(rows(3).map((r) => [r.rank, r.nickname, r.mine, r.outcome])).toEqual([[1, 'Cem + Dan (you) + Eve', true, 'Finished'], [2, 'Ann + Ben', false, 'Finished'], [3, 'Fay', false, 'Out of hearts']]);
+    expect(rows(0)[1]).toMatchObject({ nickname: 'Ann (you) + Ben', mine: true, time: '+3.00 s' });
   });
 });
 

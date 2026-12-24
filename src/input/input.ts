@@ -30,6 +30,10 @@ export interface FrameInput {
   analog: boolean;
   /** A button of the gamepad (any but the triggers) went down in this frame. */
   padTap: boolean;
+  /** The gamepad's camera button went down. */
+  padView: boolean;
+  /** Its cross, pressed in this frame: 1 up, 2 down, 3 left, 4 right; 0 none. */
+  padCross: number;
 }
 
 /** The settings InputManager uses (GameSettings.controls has them). */
@@ -118,7 +122,7 @@ export class InputManager {
   /** Returned by every poll() (no per-frame allocation): read it before the next poll. */
   private readonly out: FrameInput = {
     throttle: 0, brake: 0, steer: 0, handbrake: false, lookX: 0, lookY: 0, looking: false, shift: 0,
-    cameraNext: false, restart: false, togglePerf: false, cycleTier: false, analog: false, padTap: false,
+    cameraNext: false, restart: false, togglePerf: false, cycleTier: false, analog: false, padTap: false, padView: false, padCross: 0,
   };
   private padHeld = false;
 
@@ -185,7 +189,8 @@ export class InputManager {
     const pad = standardPad();
     if (this.blocked) {
       out.throttle = out.brake = out.steer = out.lookX = out.lookY = out.shift = 0;
-      out.handbrake = out.looking = out.cameraNext = out.restart = out.togglePerf = out.cycleTier = out.analog = out.padTap = false;
+      out.handbrake = out.looking = out.cameraNext = out.restart = out.togglePerf = out.cycleTier = out.analog = out.padTap = out.padView = false;
+      out.padCross = 0;
       pressed.clear();
       this.mouseDX = this.mouseDY = 0;
       // Keep the button history current, so a button held through the dialog is not a press after it.
@@ -194,6 +199,7 @@ export class InputManager {
         this.padEdge(pad, PAD_RESTART);
         this.padEdge(pad, PAD_DOWN);
         this.padEdge(pad, PAD_UP);
+        for (let i = 12; i <= 15; i++) this.padEdge(pad, i);
         this.padHeld = anyButton(pad);
       }
       return out;
@@ -211,7 +217,8 @@ export class InputManager {
     out.restart = pressed.has('KeyR');
     out.togglePerf = pressed.has('F3');
     out.cycleTier = pressed.has('F4');
-    out.analog = out.padTap = false;
+    out.analog = out.padTap = out.padView = false;
+    out.padCross = 0;
     pressed.clear();
     this.mouseDX = 0;
     this.mouseDY = 0;
@@ -247,6 +254,8 @@ export class InputManager {
       const restart = this.padEdge(pad, PAD_RESTART);
       const up = this.padEdge(pad, PAD_UP), down = this.padEdge(pad, PAD_DOWN);
       if (up !== down) out.shift = up ? 1 : -1;
+      out.padView = camera;
+      for (let i = 12; i <= 15; i++) if (this.padEdge(pad, i)) out.padCross = i - 11;
       out.cameraNext ||= camera;
       out.restart ||= restart;
     }
