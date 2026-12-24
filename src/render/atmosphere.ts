@@ -196,17 +196,17 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   // Dark corners: with a low sun, in rain and at night.
   out.vignette = Math.max(0.16 + 0.24 * low, mix(0.16, 0.5, out.lamps), 0.42 * rain);
 
-  // Lightning: the whole sky lights up for a moment.
+  // Lightning: the sky lights up for a moment, most of it low down (the bolt stands out against it), and shows the land.
   if (c.flash > 0) {
     for (let k = 0; k < 3; k++) {
       const f = c.flash * (k === 0 ? 0.75 : k === 1 ? 0.85 : 1);
-      out.skyTop[k] += f * 0.4;
-      out.skyMid[k] += f * 0.5;
-      out.skyLow[k] += f * 0.6;
-      out.fog[k] += f * 0.34;
-      out.haze[k] += f * 0.2;
+      out.skyTop[k] += f * 0.12;
+      out.skyMid[k] += f * 0.2;
+      out.skyLow[k] += f * 0.42;
+      out.fog[k] += f * 0.3;
+      out.haze[k] += f * 0.17;
       // (Added to what the sky gives already, whose strength is `ambient`: the land lies there as by day, without its colours.)
-      out.above[k] += (f * 2.2) / out.ambient;
+      out.above[k] += (f * 1.9) / out.ambient;
       out.below[k] += (f * 0.5) / out.ambient;
     }
   }
