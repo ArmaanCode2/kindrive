@@ -1,7 +1,7 @@
 # Progress: improvements after the big upgrade
 
 ## Status
-**All phases of `temp/plan-modes-later.md` are built, tested, reviewed and in `main` since 2026-12-24.** Not live, not pushed: going live needs a new yes. Protocol 20: after the deploy everybody reloads once. Live meanwhile: build d87f462f52.
+**All phases of `temp/plan-modes-later.md` are built, tested, reviewed and in `main` since 2026-12-24.** **Live since 2026-12-24: build 97e4cd8c72** (protocol 20; the one before was d87f462f52). Checked live: every file as built, two players in one room with both new cars, on Low and Medium. Not pushed. The next deploy needs a new yes.
 | Phase | State |
 |---|---|
 | 1 Who comes back is not hit from behind | built: `closingIn` in `trafficPhysics.ts` looks up in the schedule who gets here within 2.5 s, `updateGhost` stays a ghost for it (3 s at least, 8 s at most); tests in `simulationGhost.test.ts`; all tests pass in the cloud |

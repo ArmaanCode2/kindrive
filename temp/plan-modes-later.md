@@ -1,6 +1,6 @@
 # KinDrive: two new cars and the next modes (updated plan)
 
-**Done on 2026-12-24: every phase is built, tested, reviewed and in `main`. Not live, not pushed.** Lines marked **(new)** were my ideas.
+**Done on 2026-12-24: every phase is built, tested, reviewed, in `main` and live. Not pushed.** Lines marked **(new)** were my ideas.
 
 ## What did not fit together, and what I do about it
 - **Police paint has room for only four cars.** No note said so. In a police chase the Scorpio would wear the Swift's paint, too low, and the M8 the Fortuner's. The test for it would not notice. I make room for eight cars before a new car goes in.
