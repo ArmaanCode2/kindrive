@@ -83,6 +83,14 @@ describe('the levels of traffic', () => {
     expect(again.sort((a, b) => a.id - b.id)).toEqual(all);
   });
 
+  it('and it stays the same late in a long run, when queues look far ahead in the lanes that are being read', () => {
+    for (const level of ['light', 'normal'] as const) for (const seed of [3, 77, 1234, 99]) for (let t = 1300; t < 2800; t += 37) {
+      setTrafficAmount('normal', level);
+      const z = 28 * t, a = collect(seed, t, z - 200, z + 700);
+      expect(collect(seed, t, z - 200, z + 700)).toEqual(a);
+    }
+  });
+
   it.each(RUNS)('%s, %s: a car somebody claims keeps its model and colour, also in the middle of a lane change', (level, amount) => {
     setTrafficAmount(amount, level);
     const look = { model: -1, colorIndex: -1 }; let changing = 0;

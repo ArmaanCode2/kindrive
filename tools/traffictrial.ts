@@ -221,9 +221,9 @@ export class RealDriver {
 }
 
 /** Drive a real car, with its tyres and its weight, on the road of that run: `hits` are cars it wrecked, `rear` cars that touched it from behind, `touches` all it touched. */
-export function driveCar(car: CarId, seed: number, want: number, km: number, level: TrafficLevel): Drive & { touches: number; crashed: boolean } {
+export function driveCar(car: CarId, seed: number, want: number, km: number, level: TrafficLevel, weather: 'clear' | 'rain' = 'clear'): Drive & { touches: number; crashed: boolean } {
   const sim = new Simulation(1), input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
-  sim.takeRoad(seed); sim.restartRun(seed, 0, car, { weather: 'clear', time: 'day' }, 'normal', 'own', level);
+  sim.takeRoad(seed); sim.restartRun(seed, 0, car, { weather, time: 'day' }, 'normal', 'own', level);
   const w = new RealDriver(sim, want), z0 = sim.worldZ(), brushed = new Set<number>();
   const d = { km: 0, seconds: 0, kmh: 0, slowest: 999, passes: 0, changes: 0, straight: 0, eased: 0, hard: 0, held: 0, heldFor: 0, under100: 0, hits: 0, rear: 0, trapped: 0, touches: 0, crashed: false };
   let up = -1, upZ = 0;

@@ -61,7 +61,7 @@ export interface Thread {
   over: readonly number[];
   /** From car to car beside the way, bumper to bumper. */
   room: readonly number[];
-  /** Share of the cells in which somebody beside the way moves over, away from it, when a player comes near. */
+  /** Share of every other cell in which somebody beside the way moves over, away from it, when a player comes near: then one can drive straight on there. */
   movers: number;
 }
 
@@ -107,8 +107,8 @@ export const FLOWS: Record<TrafficLevel, Flow> = {
   calm: { from: 0.88, to: 0.72, oncoming: 0.78, visits: 1 },
   light: { from: 0.8, to: 0.54, oncoming: 0.66, visits: 1 },
   normal: { from: 0.7, to: DENSEST_SKIP, oncoming: 0.55, visits: 1 },
-  busy: { from: 0, to: 0, oncoming: 0.42, visits: 1, thread: { rest: [48, 20], lead: [24, 8], over: [34, 4], room: [20, 9], movers: 0.4 } },
-  packed: { from: 0, to: 0, oncoming: 0.3, visits: 1, thread: { rest: [36, 14], lead: [26, 6], over: [32, 4], room: [8.8, 4], movers: 0.2 } },
+  busy: { from: 0, to: 0, oncoming: 0.42, visits: 1, thread: { rest: [48, 20], lead: [24, 8], over: [35, 4], room: [20, 9], movers: 0.7 } },
+  packed: { from: 0, to: 0, oncoming: 0.3, visits: 1, thread: { rest: [36, 14], lead: [26, 6], over: [33, 4], room: [8.8, 4], movers: 0.4 } },
 };
 
 export const LANES: LaneSpec[] = [
@@ -211,7 +211,9 @@ function pickModel(seed: number, laneIndex: number, slot: number): number {
 // ---- Cells: where everybody stands -------------------------------------------------------------------------------------------------
 
 /** A car moves within so much of its spot, m, not counting what it goes to overtake: by itself (less in the columns of a full road), and with the wave. */
-const SWAY_OWN = 1.1, SWAY_COLUMN = 0.5, SWAY = 5;
+const SWAY_OWN = 1.1, SWAY_FULL = 0.5, SWAY = 5;
+/** And a column of a full road as a whole, m, once in so many seconds: it creeps ahead of the one beside it and falls back, by some km/h. (More than SWAY in all; only there.) */
+const COLUMN = 2.2, CREEPS = [15, 9], PAD = SWAY + COLUMN;
 /** Between two cells, bumper to bumper, half of it on either side of the border, m. */
 const BORDER = 10;
 /** Bumper to bumper in a platoon: how close its cars like to follow, and how they differ, m. */
@@ -237,18 +239,21 @@ const VISIT_GAP = 6.5, VISIT_ROOM = VISIT_GAP + 2.5 + 2 * SWAY;
 /** Lane changes begin so long after the last car that is kept from the start would have come by, s. */
 const VISITS_AFTER = 4;
 
-const MOST = THREADED, KEPT = 32, CARS = 2 * lanesPerSide * KEPT * MOST, CELLS = CARS / MOST;
+const MOST = THREADED, KEPT = 32, FAR = 2 * lanesPerSide, CELLS = 2 * FAR * KEPT, CARS = CELLS * MOST;
 // One entry for each car of a remembered cell: its spot (its place at run time 0; NaN: nobody), how late the wave gets to it, its own
 // swaying, when it goes to overtake and how far that takes it, whether it goes over to the next lane (and to which), where it likes to visit.
-const at = new Float64Array(CARS), lag = new Float64Array(CARS), period = new Float64Array(CARS), phase = new Float64Array(CARS), goFrom = new Float64Array(CARS), goFar = new Float64Array(CARS), goSpeed = new Float64Array(CARS);
+const at = new Float64Array(CARS), lag = new Float64Array(CARS), period = new Float64Array(CARS), phase = new Float64Array(CARS), goFrom = new Float64Array(CARS), goFar = new Float64Array(CARS), goSpeed = new Float64Array(CARS), creepEvery = new Float64Array(CARS), creepPhase = new Float64Array(CARS);
 const over = new Int8Array(CARS), turns = new Int8Array(CARS), modelOf = new Uint8Array(CARS), colorOf = new Uint8Array(CARS);
 // And for each cell: which one it is, its first and last bumper (whatever its cars do, only SWAY is not in it), its wave, and the hash of the hole behind its last one.
 const cellAt = new Float64Array(CELLS).fill(Number.NaN), cellSeed = new Float64Array(CELLS), cellEpoch = new Int32Array(CELLS), first = new Float64Array(CELLS), last = new Float64Array(CELLS);
 const waveEvery = new Float64Array(CELLS), waveSize = new Float64Array(CELLS), wavePhase = new Float64Array(CELLS), holes = new Uint32Array(CELLS);
 
-/** The entry of cell g of a lane, worked out if it is not remembered. It stays what it is while cells next to it are asked for. */
-function cell(seed: number, li: number, g: number): number {
-  const c = li * KEPT + (g & (KEPT - 1));
+/**
+ * The entry of cell g of a lane, worked out if it is not remembered. It stays what it is while cells next to it are asked for. `far` (FAR):
+ * for `queue`, which looks far along the road; those have entries of their own, or they would take the place of one that is being read.
+ */
+function cell(seed: number, li: number, g: number, far = 0): number {
+  const c = (far + li) * KEPT + (g & (KEPT - 1));
   if (cellAt[c] === g && cellSeed[c] === seed && cellEpoch[c] === epoch) return c;
   cellAt[c] = g; cellSeed[c] = seed; cellEpoch[c] = epoch;
   const lane = LANES[li], from = c * MOST;
@@ -264,7 +269,7 @@ function cell(seed: number, li: number, g: number): number {
 /** Stand slot j of a lane at `z`. */
 function put(seed: number, li: number, i: number, j: number, model: number, z: number): void {
   const h = hashInts(seed, 9003, li, j), lane = LANES[li].lane;
-  at[i] = z; modelOf[i] = model; lag[i] = 0;
+  at[i] = z; modelOf[i] = model; lag[i] = creepEvery[i] = 0;
   period[i] = 6 + (h % 7); phase[i] = (h >>> 8) / 16777216;
   goFrom[i] = Number.POSITIVE_INFINITY; over[i] = 0;
   turns[i] = lane === 0 ? 1 : lane === lanesPerSide - 1 ? -1 : hashInts(seed, 9007, li, j) & 1 ? 1 : -1;
@@ -335,7 +340,7 @@ function queue(seed: number, li: number, g: number, c: number, h: number): boole
   // The hole that comes by when a player does, or one near it.
   const middle = Math.floor((at[i] - faster * Math.max(START_CLEAR_SECONDS + 6, z / (between(PLAYER, ((h >>> 16) & 255) / 256) - lane.velocity) - 14)) / stride);
   for (let k = 0; k < 8; k++) {
-    const hole = middle + (k & 1 ? -(k + 1) / 2 : k / 2), kind = holes[cell(seed, to, hole)], back = last[cell(seed, to, hole)] + VISIT_ROOM + runs, spare = first[cell(seed, to, hole + 1)] - VISIT_ROOM - runs - back;
+    const hole = middle + (k & 1 ? -(k + 1) / 2 : k / 2), kind = holes[cell(seed, to, hole, FAR)], back = last[cell(seed, to, hole, FAR)] + VISIT_ROOM + runs, spare = first[cell(seed, to, hole + 1, FAR)] - VISIT_ROOM - runs - back;
     if ((kind & 7) >= OVERTAKERS || spare < 0) continue;
     const both = spare >= pair, when = (at[i] - (back + (both ? pair : 0) + (spare - (both ? pair : 0)) * ((kind >>> 8) & 255) / 256)) / faster - GO_RAMP / 2;
     if (when < START_CLEAR_SECONDS + VISITS_AFTER) continue;
@@ -365,7 +370,7 @@ function thread(seed: number, li: number, g: number, c: number): void {
   const half = pick('over', u(4)) / 2;
   // While the way is at the side, somebody stands in the middle lane beside it. They may move over, away from the way: there the lane has
   // room for them. (Never the other way round: whoever goes where they were would have them in their side.)
-  const from = turn[odd ? 2 : 1] + half, till = turn[odd ? 3 : 2] - half, moves = ((h >>> 1) & 255) < 256 * laid.movers, away = 2 - side, keep = pick('room', 0) + 1;
+  const from = turn[1] + half, till = turn[2] - half, moves = !odd && ((h >>> 1) & 255) < 256 * laid.movers, away = 2 - side, keep = pick('room', 0) + 1 + 2 * COLUMN;
   filled = 0;
   let open = way[0] === x ? Number.NaN : start + rest + 9 * u(8 + x);
   for (let k = 1; k <= 4; k++) {
@@ -383,7 +388,7 @@ function thread(seed: number, li: number, g: number, c: number): void {
 
 /** Cars one behind the other from `a` to `b`, as many as fit. `moves`: they go over to the lane beside them, at run time `when`. */
 function row(seed: number, li: number, g: number, c: number, a: number, b: number, moves: number, when = 0): void {
-  const from = c * MOST + filled;
+  const from = c * MOST + filled, w = hashInts(seed, 9026, li, g * THREADED + filled);
   let z = a, n = 0, end = a;
   for (; filled < MOST; filled++, n++) {
     const j = g * THREADED + filled;
@@ -394,6 +399,7 @@ function row(seed: number, li: number, g: number, c: number, a: number, b: numbe
     put(seed, li, from + n, j, m, z + long / 2);
     if (moves !== 0 && !HEAVY.has(m)) { over[from + n] = moves; goFrom[from + n] = when; goFar[from + n] = 0; }
     lag[from + n] = ((g + 1) * FULL.cell - z) * (REACTS / 25);
+    creepEvery[from + n] = between(CREEPS, (w & 255) / 256); creepPhase[from + n] = (w >>> 8) / 16777216;
     end = z + long;
     z = end + pick('room', unit(hashInts(seed, 9024, li, j)));
   }
@@ -421,8 +427,9 @@ const DRIFT_AMPLITUDE = 0.22;
 /** Move `car` (entry i of cell c, in its lane at its spot) along its lane as far as it is from there at time t. */
 function motion(i: number, c: number, t: number, car: TrafficCar): void {
   const slow = 3 * period[i], own = t / slow + phase[i] + 0.37;
-  const sway = threaded(LANES[car.laneIndex]) ? SWAY_COLUMN : SWAY_OWN;
+  const sway = creepEvery[i] > 0 ? SWAY_FULL : SWAY_OWN;
   let far = sway * drift(own), speed = (sway / slow) * driftSlope(own);
+  if (creepEvery[i] > 0) { const q = t / creepEvery[i] + creepPhase[i]; far += COLUMN * drift(q); speed += (COLUMN / creepEvery[i]) * driftSlope(q); }
   car.brake = 0;
   if (waveEvery[c] > 0) {
     const T = waveEvery[c], D = waveSize[c], f = (t - lag[i]) / T + wavePhase[c], x = (f - Math.floor(f)) * T, gain = (D * LOST) / T;
@@ -553,7 +560,7 @@ export function carsInRange(seed: number, t: number, zMin: number, zMax: number,
   const laneList = lanes ?? LANE_INDEXES;
   for (const li of laneList) {
     const lane = LANES[li], shift = lane.velocity * t, places = placesOf(lane), length = places * lane.spacing;
-    for (let g = Math.floor((zMin - SWAY - shift) / length), end = Math.floor((zMax + SWAY - shift) / length); g <= end; g++) {
+    for (let g = Math.floor((zMin - PAD - shift) / length), end = Math.floor((zMax + PAD - shift) / length); g <= end; g++) {
       const c = cell(seed, li, g);
       for (let k = 0; k < places; k++) {
         const car = out[n] ?? spare;

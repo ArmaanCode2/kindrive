@@ -42,8 +42,9 @@ describe('the traffic', () => {
   });
   it.runIf(process.env.TRIAL === 'realtraffic')('how a real car gets through it', () => {
     for (const level of env('LEVELS', 'normal,busy,packed').split(',') as TrafficLevel[]) for (const car of env('CARS', 'fortuner,brz').split(',') as CarId[]) for (const kmh of env('KMH', '120,150,180').split(',').map(Number)) {
-      const list = Array.from({ length: SEEDS }, (_, s) => driveCar(car, 2000 + s * 7919, kmh / 3.6, KM, level));
-      process.stdout.write(`${row(`${level}, ${car}, wants ${kmh}`, together(list))} | brushed ${list.reduce((n, d) => n + d.touches, 0)}, crashed ${list.filter((d) => d.crashed).length} of ${SEEDS}\n`);
+      const list = Array.from({ length: SEEDS }, (_, s) => driveCar(car, 2000 + s * 7919, kmh / 3.6, KM, level, env('WEATHER', 'clear') as 'clear' | 'rain'));
+      const d = together(list);
+      process.stdout.write(`${level}, ${car}, ${env('WEATHER', 'clear')}, wants ${kmh} | ${d.km.toFixed(0)} km | ${d.kmh.toFixed(0)} km/h, slowest ${d.slowest.toFixed(0)} | changes/min ${d.changes.toFixed(1)} | wrecks ${d.hits}, run into from behind ${d.rear}, no way seen ${d.trapped} | brushed ${list.reduce((n, x) => n + x.touches, 0)}, crashed ${list.filter((x) => x.crashed).length} of ${SEEDS}\n`);
     }
   });
   it.runIf(process.env.TRIAL === 'join')('who starts late or comes back is not run into', () => {
@@ -63,14 +64,15 @@ describe('the traffic', () => {
     for (const level of Object.keys(FLOWS) as TrafficLevel[]) {
       setTrafficAmount('normal', level);
       // A minute at 150 km/h as a page on High asks: the picture, two steps of the physics, now and then who comes from behind.
-      const each = new Float64Array(60 * 60); let seen = 0, most = 0, bodies = 0;
+      const each = new Float64Array(60 * 60), far = [0, 0, 0, 0, 0, 0], RANGES = [[80, 250], [80, 337], [200, 420], [200, 567], [200, 600], [200, 700]]; let seen = 0, most = 0, bodies = 0;
+      for (let s = 1; s <= 40; s++) for (let t = 60; t < 260; t += 5) RANGES.forEach(([behind, ahead], k) => { far[k] = Math.max(far[k], carsInRange(s, t, 41.7 * t - behind, 41.7 * t + ahead, list)); });
       for (let round = 0; round < 3; round++) for (let f = 0; f < each.length; f++) {
         const t = 60 + f / 60, z = 41.7 * t, a = performance.now(), n = carsInRange(5, t, z - 200, z + 600, list);
         const m = carsInRange(5, t, z - 60, z + 120, list, OUR_LANE_INDEXES); carsInRange(5, t + 1 / 60, z - 60, z + 120, list, OUR_LANE_INDEXES);
         each[f] = performance.now() - a; seen += n; most = Math.max(most, n); bodies = Math.max(bodies, m);
       }
       each.sort();
-      process.stdout.write(`${level} | cars from 200 m behind to 600 m ahead ${(seen / each.length / 3).toFixed(0)}, at most ${most} | bodies at most ${bodies} | a frame's look-ups ${(each[each.length >> 1] * 1000).toFixed(0)} us, one in a hundred ${(each[Math.floor(each.length * 0.99)] * 1000).toFixed(0)}, worst ${(each[each.length - 1] * 1000).toFixed(0)}\n`);
+      process.stdout.write(`${level} | cars from 200 m behind to 600 m ahead ${(seen / each.length / 3).toFixed(0)}, at most ${most} | bodies at most ${bodies} | a frame's look-ups ${(each[each.length >> 1] * 1000).toFixed(0)} us, one in a hundred ${(each[Math.floor(each.length * 0.99)] * 1000).toFixed(0)}, worst ${(each[each.length - 1] * 1000).toFixed(0)} | most cars on the picture: Low ${far[0]}, far view ${far[1]}; Mid ${far[2]}, ${far[3]}; High ${far[4]}, ${far[5]}\n`);
     }
     setTrafficAmount('normal');
   });

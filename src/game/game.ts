@@ -2839,8 +2839,8 @@ export class Game {
 
   /** Close passes of the first `n` traffic cars (drawTraffic's list) at run time `t`, and passing your own best distance. */
   private countPasses(t: number, n: number): void {
-    const { passes, sim } = this, own = playerCar(sim.car.id), z = this.pos.z + this.originZ;
-    const across = sim.road.offsetAt(this.pos.x, z);
+    const { passes, sim } = this, own = playerCar(sim.car.id), here = this.pos.z + this.originZ;
+    const z = sim.road.alongAt(this.pos.x, here), across = sim.road.offsetAt(this.pos.x, here); // (as the timetable counts)
     this.shove = 0;
     passes.begin(t, z, across, own.length / 2, own.width / 2, this.focusSpeed);
     for (let i = 0; i < n; i++) {
@@ -2862,7 +2862,7 @@ export class Game {
     }
     if (this.modeName !== 'solo' || this.pause.waiting) return;
     const best = this.best.value.distance;
-    this.soloReached = Math.max(this.soloReached, z - START_Z);
+    this.soloReached = Math.max(this.soloReached, here - START_Z);
     if (this.bestTold || best < TELL_BEST_FROM || this.soloReached <= best) return;
     this.bestTold = true;
     this.sound.play('ready', 'ui');
