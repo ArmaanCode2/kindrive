@@ -255,12 +255,8 @@ export function bodyStateToRender(s: BodyState, originZ: number, pos: THREE.Vect
 /** The slot of MODELS each of LOOKS belongs to (a roadster and a taxi drive in a sedan's slot, a pickup in an SUV's). */
 const SLOT_OF_LOOK = LOOKS.map((look, i) => (look === 'roadster' || look === 'taxi' ? 1 : look === 'pickup' || look === 'crossover' ? 2 : i));
 
-/** A whole car with its origin `originUp` above the road, where physics has it. */
-function lowered(car: THREE.BufferGeometry, originUp: number): THREE.BufferGeometry {
-  const g = car.clone().translate(0, -originUp, 0);
-  g.computeBoundingBox();
-  return g;
-}
+/** A car of the traffic with its origin `originUp` above the road, where physics has it. */
+const lowered = (car: THREE.BufferGeometry, originUp: number): THREE.BufferGeometry => car.clone().translate(0, -originUp, 0);
 
 /**
  * Faded wrecks: crashed players' cars and traffic cars claimed by someone else, at poses from
@@ -280,7 +276,7 @@ export class GhostWreckView {
     vertexColors: true, opacity: GHOST_OPACITY,
   })) {
     const geos = LOOKS.map((look, i) => lowered(trafficCar(look).near, trafficRestHeight(SLOT_OF_LOOK[i])));
-    for (const id of CAR_IDS) geos.push(this.copyOf(playerCar(id).whole)); // (all but one are not here yet: the same car stands in for them)
+    for (const id of CAR_IDS) geos.push(playerCar(id).whole);
     for (const geo of geos) {
       const im = new THREE.InstancedMesh(geo, material, capacityPerKind);
       im.count = 0;
@@ -298,22 +294,9 @@ export class GhostWreckView {
   /** The players' cars in the detail of the quality level (0 High to 2 Low), as far as it is here. */
   setDetail(level: number): void {
     CAR_IDS.forEach((id, i) => {
-      const from = playerCar(id, readyLevel(id, level)).whole;
-      if (from === this.shown[i]) return;
-      this.shown[i] = from;
-      this.meshes[LOOKS.length + i].geometry = this.copyOf(from);
+      this.meshes[LOOKS.length + i].geometry = playerCar(id, readyLevel(id, level)).whole;
     });
   }
-  /** Makes a car that has just come ready to be shown as a wreck: some milliseconds, in a picture of their own. */
-  prepare(id: CarId, level: number): THREE.BufferGeometry { return this.copyOf(playerCar(id, readyLevel(id, level)).whole); }
-  private copyOf(from: THREE.BufferGeometry): THREE.BufferGeometry {
-    let g = this.made.get(from);
-    if (!g) this.made.set(from, (g = lowered(from, PLAYER_REST_HEIGHT)));
-    return g;
-  }
-  private readonly shown: (THREE.BufferGeometry | null)[] = CAR_IDS.map(() => null);
-  /** Each made once, whatever is changed in the settings: the graphics card keeps them. */
-  private readonly made = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
 
   /** Shadow maps on: they throw shadows like every other car. */
   setShadows(cast: boolean): void {

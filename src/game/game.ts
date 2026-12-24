@@ -1824,7 +1824,7 @@ export class Game {
     for (let i = 0; i < CAR_IDS.length; i++) {
       const id = CAR_IDS[i];
       if (isShown(id)) continue;
-      if (isHere(id, 2)) { this.toMake.push(...steps(id, 2), ...cabinSteps(id, 2), () => this.ghosts.prepare(id, 2), () => this.cabins.prepare(id), () => this.policeToo(id)); return; }
+      if (isHere(id, 2)) { this.toMake.push(...steps(id, 2), ...cabinSteps(id, 2), () => this.cabins.prepare(id), () => this.policeToo(id)); return; }
       if (this.carsAsked >> i & 1) continue;
       let wanted = id === this.sim.nextCar ? 2 : 0;
       if (session) for (let slot = 0; slot < MAX_PLAYERS; slot++) if (wanted === 0 && this.remoteViews[slot]?.root.visible && session.carOf(slot) === id) wanted = 1;
@@ -1872,7 +1872,7 @@ export class Game {
   private sendAhead(id: CarId, level: PersonLevel): (() => void)[] {
     const c = this.courier, car = playerCar(id, level), cabin = (): Cabin => cabinOf(id, level); // (each shape is asked for when its turn comes: it may not be made yet)
     return [() => c.send(car.body), () => c.send(playerWheel(id, level)), () => c.send(playerWheel(id, level, true)), () => c.send(windowsOf(id, level)), () => c.send(screenOf(id, level)), () => c.send(car.hood),
-      () => c.send(cabin().fixed), () => c.send(cabin().frame), () => { c.send(cabin().rim); c.send(cabin().screen); }, () => { this.ghosts.prepare(id, level); }];
+      () => c.send(cabin().fixed), () => c.send(cabin().frame), () => { c.send(cabin().rim); c.send(cabin().screen); }, () => c.send(car.whole)];
   }
 
   /** On High friends further ahead are drawn with the model of Medium (playerCarView.ts): it comes once everything finer is here. */
@@ -1903,7 +1903,7 @@ export class Game {
     this.peopleHere |= 1 << LOOK_IDS.indexOf(look);
     void bringPerson(look).then(() => {
       if (this.heroLevel !== level) return;
-      for (let l = level; l <= 2; l++) { const at = l as PersonLevel; this.toMake.push(() => { personShapes(look, at); }, () => this.cabins.avatars.prepare(look, at)); }
+      for (let l = level; l <= 2; l++) { const at = l as PersonLevel; this.toMake.push(() => { personShapes(look, at); }, () => this.cabins.avatars.prepare(look, at), ...(['torsoLegs', 'arms', 'head', 'full', 'skinned'] as const).map((part) => () => this.courier.send(personShapes(look, at)[part]))); }
       // (The simplest one too: it stands in when the quality changes, until the new one is made.)
       this.toMake.push(() => this.cockpit.occupants.prepare(look, level)); if (level < 2) this.toMake.push(() => this.cockpit.occupants.prepare(look, 2));
     }, () => { setTimeout(() => { this.peopleHere &= ~(1 << LOOK_IDS.indexOf(look)); }, ASK_AGAIN_MS); });

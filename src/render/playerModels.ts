@@ -5,7 +5,7 @@
 // all another one stands in for it (shownAs). How a material looks and is lit: heroCars.ts and worldShading.ts.
 import * as THREE from 'three';
 import { CAR_IDS, CARS, type CarId } from '../vehicle/cars';
-import { SHAPES, type WheelShape } from '../vehicle/shapes';
+import { ORIGIN, SHAPES, type WheelShape } from '../vehicle/shapes';
 import type { Stand } from './groundShadows';
 import { bright, geometry, join, lampsAt, MAT, part, screenUv, slab, type HeroLamps, type Look } from './heroCars';
 import { OWN_LOOKS, unpackMesh, type CarPack, type CarParts, type Raw } from './models/pack';
@@ -209,7 +209,7 @@ export class PlayerModel {
     return this.one('screen', () => { const screen = drawn(this.id, part(this.panes, (m) => m === MAT.screen)), corners = screenUv(screen); return { screen: sphered(screen), corners }; });
   }
 
-  /** The whole car in one mesh with its wheels, dark side windows and nothing where the windscreen was: a wreck (glass.ts draws what is left of the glass). */
+  /** The whole car in one mesh with its wheels, dark side windows and nothing where the windscreen was: a wreck, its origin where physics has it (glass.ts draws what is left of the glass). */
   get whole(): THREE.BufferGeometry {
     return this.one('whole', () => {
       const s = SHAPES[this.id], [wide, high] = rearWheel(this.id), parts = [this.body.clone(), this.windows.clone()];
@@ -218,7 +218,7 @@ export class PlayerModel {
         g.applyMatrix4(new THREE.Matrix4().makeScale(sx, sy, sy)); if (side < 0) g.rotateY(Math.PI);
         parts.push(g.translate(side * w.x, w.radius, w.z));
       }
-      return join(parts);
+      return join(parts).translate(0, -ORIGIN, 0);
     });
   }
 

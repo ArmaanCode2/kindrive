@@ -59,8 +59,13 @@ export class Courier {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly target = new THREE.WebGLRenderTarget(1, 1, { depthBuffer: false });
-  private readonly mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
-    vertexShader: 'void main() { gl_Position = vec4( position, 1.0 ); }', fragmentShader: 'void main() { gl_FragColor = vec4( 1.0 ); }', depthTest: false, depthWrite: false,
+  /** Reads all that our shapes have (the browser keeps back what no shader has asked for), and draws where nobody can see it. */
+  private readonly mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.RawShaderMaterial({
+    glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
+    vertexShader: /* glsl */`
+in vec4 position, normal, color, surface, finish, axle, uv, skinIndex, skinWeight;
+void main() { gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ) + 1e-20 * ( position + normal + color + surface + finish + axle + uv + skinIndex + skinWeight ); }`,
+    fragmentShader: 'precision mediump float; out vec4 c; void main() { c = vec4( 1.0 ); }',
   }));
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
@@ -68,12 +73,12 @@ export class Courier {
     this.scene.add(this.mesh);
   }
 
-  /** None of it is drawn, but three.js sends all that belongs to what it draws. */
+  /** Of one triangle, out of sight: three.js and the browser send all that belongs to what they draw. */
   send(shape: THREE.BufferGeometry): void {
     if (!shape.getAttribute('position')?.count) return;
     const r = this.renderer, before = r.getRenderTarget(), { start, count } = shape.drawRange;
     this.mesh.geometry = shape;
-    shape.setDrawRange(0, 0);
+    shape.setDrawRange(0, 3);
     r.setRenderTarget(this.target);
     r.render(this.scene, this.camera);
     r.setRenderTarget(before);
