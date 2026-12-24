@@ -247,8 +247,13 @@ export class Simulation {
       this.runTime = targetSeconds;
       this.traffic.resetBubble();
       this.clockSnaps++;
-      // The traffic is put somewhere else, maybe where we are: solid again once nobody is in us.
-      if (!this.crashed && !this.ghost) { this.ghostSteps = SNAP_GHOST_STEPS; this.ghostJumped = true; this.updateGhost(); }
+      // The traffic is put somewhere else. If that is where we are, we let it out of us before we are solid again; else nothing changes.
+      const p = this.car.currPos, z = p.z + this.bodiesOriginZ;
+      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, z, this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
+        this.ghostSteps = SNAP_GHOST_STEPS;
+        this.ghostJumped = true;
+        this.updateGhost();
+      }
     } else {
       const stepped = this.runTime - this.lastSyncRunTime; // NaN on the first call of a run
       const limit = stepped > 0 ? Math.max(CLOCK_SLEW_SECONDS, Math.min(CLOCK_SNAP_SECONDS, stepped) * CLOCK_SLEW_SHARE) : CLOCK_SLEW_SECONDS;
