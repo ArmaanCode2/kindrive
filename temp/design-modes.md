@@ -63,6 +63,7 @@ One key for both sides, F (gamepad: X): boost for runners, spikes for the police
 **Size.** All that only this mode needs on a page (cloth, notes, taps) is a file of its own that loads when the mode is picked.
 
 **Trial, done on 2026-12-24: worth building.** `tools/copilottrial.ts`: a driver who only gets coarse orders, 0.5 to 1.5 s late, from a guide who thinks ahead or does not; 5 km, three hearts, five rounds each. 100 km/h: always at the gate, nearly no hits (dull). 130 km/h in light traffic: 45 of 45 at the gate, 0.5 hits a round. 130 km/h in race traffic: 44 of 45, 0.9 hits. 160 km/h: 14 to 13 of 15 in light traffic, 32 of 45 in race traffic, up to 2.6 hits. So 130 km/h and light traffic (78 % of the places empty) it is, as planned; people are worse than these teams.
+**Changed on 2026-12-24 by the owner: 200 km/h.** The same trial, light traffic, 45 rounds each: 130 km/h 45 at the gate with 0.6 hits, 160 km/h 33 with 1.6, 200 km/h 25 with 2.1. Always flat out saves only 12 s over 5 km, as hits cost time: how fast to go is now the team's own choice.
 
 ## Party night (built on 2026-12-24)
 - A mark on the race choice (`party: true`), no state of its own: so it is saved, sent and shown like every choice. `game/party.ts` has the rounds (race 5 km, last one out, chase 5 km, co-pilot 3 km) and `nextRound()`.
