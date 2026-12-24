@@ -1780,7 +1780,8 @@ export class Room<S> {
       const p = st.players[i], own = p?.before;
       if (p === null || own === undefined || (own.role === 'passenger') !== rides) continue;
       delete p.before;
-      const taken = own.role === 'passenger' && st.players.some((q, k) => k !== i && q !== null && q.standRole === 'passenger' && sameSeat(q.standSeat, own.seat));
+      // (Somebody may be on that seat for good. Whoever still has a `before` is only about to leave it.)
+      const taken = own.role === 'passenger' && st.players.some((q, k) => k !== i && q !== null && q.before === undefined && q.standRole === 'passenger' && sameSeat(q.standSeat, own.seat));
       if (taken) this.stand(i, p, 'driver', null, now); else this.stand(i, p, own.role, own.seat, now);
       const c = this.slotConn[i];
       this.chosen[i] = 1;

@@ -219,4 +219,19 @@ describe('what the second review found', () => {
     const e = new Evening(4, race); e.sit(1, 0, 1); pick(e, copilot); e.sit(1, 3, 1); e.sit(2, 0, 1); e.start(); e.pass(2000); for (let i = 0; i < 8; i++) e.h.send(e.socks[1], { t: 'car', car: i % 2 ? 'swift' : 'brz' }); e.h.send(e.socks[1], { t: 'role', role: 'driver' });
     e.h.send(e.socks[0], { t: 'race', race }); for (const i of [0, 3]) e.h.send(e.socks[i], { t: 'leaveCar' }); expect(e.room.phase).toBe('lobby'); const seats = e.room.players.filter((q) => q.seat).map((q) => `${q.seat!.car}/${q.seat!.seat}`); expect(new Set(seats).size).toBe(seats.length);
   });
+  it('two riders who have swapped their cars for Co-pilot are both back in their own afterwards', () => {
+    const e = new Evening(4, race); e.sit(1, 0, 1); e.sit(2, 3, 1); pick(e, copilot); e.sit(2, 0, 2); e.sit(1, 3, 1); e.sit(2, 0, 1); expect(roles(e)).toEqual(['driver', 'passenger 3/1', 'passenger 0/1', 'driver']); pick(e, race); expect(roles(e)).toEqual(['driver', 'passenger 0/1', 'passenger 3/1', 'driver']);
+  });
+  it('whatever happens in the seats during Co-pilot, everybody is at their own choice again after it, and never two on one seat', () => {
+    let seed = 7; const random = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+    for (let night = 0; night < 60; night++) {
+      const n = 3 + random(4), e = new Evening(n, race); e.h.advance(21_000); e.h.sync(); // (who is here is saved from now on: a room that sleeps before that lets them join again)
+      for (let k = 0; k < 4; k++) { const i = 1 + random(n - 1); if (random(4) === 0) say(e, i, { t: 'role', role: 'spectator' }); else e.sit(i, random(n), 1 + random(3)); }
+      const own = roles(e); pick(e, copilot);
+      // Seats alone: whoever says that they want to drive or watch has made a choice that holds.
+      for (let k = 0; k < 8; k++) { if (random(4) === 0) say(e, random(n), { t: 'teams' }); else e.sit(random(n), random(n), 1 + random(3)); const seats = e.room.players.filter((q) => q.seat).map((q) => `${q.seat!.car}/${q.seat!.seat}`); expect(new Set(seats).size).toBe(seats.length); for (const q of e.room.players) if (q.seat) expect(e.p(q.seat.car).role).toBe('driver'); }
+      if (random(2) === 0) e.h.hibernate(e.socks);
+      pick(e, race); expect(roles(e), `night ${night}`).toEqual(own);
+    }
+  });
 });
