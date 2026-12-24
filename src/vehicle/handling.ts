@@ -22,7 +22,7 @@ export const MAX_REVERSE_SPEED = 9;
 export const FULL_LOCK = (35 * Math.PI) / 180;
 const WHEEL_BASE = 2.72;
 /** The bend a car can take at speed needs this much turning acceleration, m/s2, plus the tyres' own slip. */
-const LOCK_GRIP = 12.5;
+export const LOCK_GRIP = 12.5;
 /**
  * How a car turns in (temp/tools/steerfeel.ts measures it). In town it is on the key; the faster, the more it feels its
  * weight: the front wheels turn less (`slip`, rad, slow and fast), and the turning the driver asks for builds up over

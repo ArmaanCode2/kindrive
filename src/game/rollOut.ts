@@ -2,14 +2,24 @@
 // by itself and joins the traffic in it: at its speed, in the middle of a gap. So whoever takes the wheel again has free road before
 // and behind. It is a ghost meanwhile (Simulation.coast), and drives through whoever is in the way. No allocation per frame.
 import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from '../traffic/conveyor';
+import { LOCK_GRIP } from '../vehicle/handling';
 import { ROAD } from '../world/road';
 import { SHOWN_SECONDS } from './finishShow';
 import type { SimInput, Simulation } from './simulation';
 
-/** How hard it steers for each rad it points past the lane, and how quickly the wheel follows, 1/s. */
-const GAIN = 2.6, TURN = 12;
+/**
+ * It aims at the lane this many seconds ahead, no nearer and no further than so many metres; `gain`: how much of the turning that
+ * takes it asks for; `turn`: how quickly the wheel follows, 1/s; `most`: it never steers harder. (temp/tools/rollout.ts measures it.)
+ */
+export const AIM = { ahead: 0.8, near: 12, far: 60, gain: 1, turn: 12, most: 0.8 };
 /** So far it looks for traffic, m; so much room it wants before and behind, between the middles of the cars; and how much faster or slower than the lane it may be for that, m/s. */
 const SEES = 70, ROOM = 26, HURRY = 7, WAIT = 9;
+
+/** Which way the car points, rad: 0 along +Z, more to the left. */
+function pointing(sim: Simulation): number {
+  const c = sim.snapshot.carCurr;
+  return Math.atan2(2 * (c.qx * c.qz + c.qw * c.qy), 1 - 2 * (c.qx * c.qx + c.qy * c.qy));
+}
 
 export class RollOut {
   private lane = LANES[OUR_LANE_INDEXES[0]];
@@ -20,7 +30,8 @@ export class RollOut {
 
   /** From where the car is: the lane it is in, or the one next to it. */
   begin(sim: Simulation): void {
-    const c = sim.snapshot.carCurr, off = sim.road.offsetAt(c.x, c.z + sim.snapshot.originZ);
+    // (Where it is going to be in a moment: whoever crosses the gate on their way to the next lane ends up there.)
+    const c = sim.snapshot.carCurr, z = c.z + sim.snapshot.originZ, off = sim.road.offsetAt(c.x, z) + Math.sin(pointing(sim) - Math.atan(sim.road.lateralSlope(z))) * sim.snapshot.speed * 0.5;
     this.lane = LANES[OUR_LANE_INDEXES[0]];
     for (const i of OUR_LANE_INDEXES) if (Math.abs(LANES[i].offset - off) < Math.abs(this.lane.offset - off)) this.lane = LANES[i];
     this.steer = sim.snapshot.steer;
@@ -29,12 +40,13 @@ export class RollOut {
 
   drive(sim: Simulation, dt: number, out: SimInput): void {
     const s = sim.snapshot, c = s.carCurr, at = c.z + s.originZ;
-    // A point of the lane as far ahead as in most of a second, nearer in a bend.
-    const look = Math.min(34, Math.max(12, Math.min(s.speed * 0.8, 0.1 / Math.max(1e-5, Math.abs(sim.road.lateralBend(at + 10))))));
+    const look = Math.min(AIM.far, Math.max(AIM.near, s.speed * AIM.ahead));
     sim.road.pointAt(at + look, this.lane.offset, this.to);
-    let off = Math.atan2(this.to.x - c.x, this.to.z - at) - Math.atan2(2 * (c.qx * c.qz + c.qw * c.qy), 1 - 2 * (c.qx * c.qx + c.qy * c.qy));
+    let off = Math.atan2(this.to.x - c.x, this.to.z - at) - pointing(sim);
     if (off > Math.PI) off -= 2 * Math.PI; else if (off < -Math.PI) off += 2 * Math.PI;
-    this.steer += (Math.max(-1, Math.min(1, off * GAIN)) - this.steer) * Math.min(1, dt * TURN);
+    // The bend that leads through that point, as the turning it takes at this speed: a share of what full steering gives.
+    const want = (AIM.gain * 2 * Math.sin(off) * s.speed * s.speed) / (look * LOCK_GRIP);
+    this.steer += (Math.max(-AIM.most, Math.min(AIM.most, want)) - this.steer) * Math.min(1, dt * AIM.turn);
     this.since += dt;
     // (What it does first is what the picture shows: there it only rolls, no brake lights.)
     const faster = this.since < SHOWN_SECONDS + 0.1 ? 0 : this.lane.velocity + this.toGap(sim, at) - s.speed;
