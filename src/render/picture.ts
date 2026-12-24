@@ -114,7 +114,7 @@ export class Picture {
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
-  /** The same with the mood of a finish in it. A graphics card does part of that work even where a number says that there is none: 0.3 ms of every picture. */
+  /** The same with the mood of a finish in it: a shader of its own, since a graphics card may do part of that work even where a number says that there is none. */
   private readonly moody: THREE.ShaderMaterial;
   private readonly last: THREE.Mesh;
   private readonly cut = new THREE.Vector4();
