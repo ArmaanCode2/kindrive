@@ -143,7 +143,7 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   const cover = smooth(0.3, 1, c.cloud), rain = smooth(0, 0.5, c.rain), dark = 1 - (0.28 * rain + 0.26 * c.storm) * (1 - 0.7 * smooth(12, -7, e));
   const grey = (0.4 * luma(out.skyLow) + 0.3 * luma(out.skyMid) + 0.3 * luma(out.skyTop)) * dark;
   // (Under dry clouds some of the evening is left in the sky.)
-  const over = mix(cover * 0.86, 1, rain), under = luma(out.above), ground = luma(out.below);
+  const over = mix(cover * 0.86, 1, rain), under = luma(out.above), ground = luma(out.below), shine = luma(out.sun);
   for (let k = 0; k < 3; k++) {
     const tint = mix(GREY[k], COLD[k], rain);
     out.skyTop[k] = mix(out.skyTop[k], grey * 0.6 * tint, over);
@@ -153,7 +153,7 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
     out.below[k] = mix(out.below[k], ground * tint, cover * mix(0.4, 0.95, rain));
     // What breaks through at the horizon under the clouds.
     out.fire[k] *= (1 - 0.75 * cover) * (1 - 0.9 * rain) * (1 - 0.85 * c.fog);
-    out.sun[k] = mix(out.sun[k], luma(out.sun) * tint, cover * rain);
+    out.sun[k] = mix(out.sun[k], shine * tint, cover * rain);
   }
   out.colour = mix(a.colour, b.colour, t) * (1 - 0.06 * cover - (0.4 - 0.15 * smooth(0, -8, e)) * rain) * (1 - 0.16 * c.fog); // (by lamplight there is little of it as it is)
   const low = smooth(-6, 0, e) * (1 - smooth(8, 20, e));
