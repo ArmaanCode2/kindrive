@@ -22,6 +22,9 @@ export const MODE_CARDS: Record<Mode, readonly string[]> = {
 const PARTY_ENTRY = 'party';
 export const PARTY_NAME = 'Party night';
 
+/** "Race, 5 km": a choice in a few words. */
+export const choiceName = (r: Readonly<RaceChoice>): string => `${r.party ? `${PARTY_NAME}, ` : ''}${MODE_NAMES[modeOf(r)]}${r.km > 0 ? `, ${r.km} km` : ''}`;
+
 /** Drivers a mode needs before its own rules start (with fewer, everybody simply drives). */
 export const MODE_NEEDS: Partial<Record<Mode, number>> = { last: 2, chase: 2 };
 
@@ -31,7 +34,8 @@ export interface ModePicker {
   show(race: Readonly<RaceChoice>, editable: boolean, drivers: number, people: number, guided: boolean): void;
 }
 
-export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => void = () => {}): ModePicker {
+/** `onTeams` null: the small one in the run menu, without the card that explains the mode and without seats (they are taken in the lobby). */
+export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => void) | null): ModePicker {
   const root = el('div', 'mode-picker');
   const modeLabel = el('label', 'field'), mode = el('select', 'input');
   mode.dataset.act = 'mode';
@@ -75,7 +79,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
   const teams = el('button', 'btn', 'Make teams');
   teams.type = 'button';
   teams.dataset.act = 'make-teams';
-  teams.addEventListener('click', onTeams);
+  if (onTeams) teams.addEventListener('click', onTeams);
   const skip = el('button', 'btn small', 'Skip this mode');
   skip.type = 'button';
   skip.dataset.act = 'skip-mode';
@@ -84,7 +88,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
   const card = el('ul', 'mode-card'), lines = [0, 1, 2].map(() => el('li', ''));
   card.append(...lines);
   const need = el('p', 'mode-need');
-  root.append(row, strictLabel, tapsLabel, need, teams, card, skip);
+  root.append(row, strictLabel, tapsLabel, ...(onTeams ? [need, teams, card] : []), skip);
 
   let filled = '', carded = '';
   const blind = () => ({ cloth: (cloth.value || undefined) as RaceChoice['cloth'], taps: taps.checked ? undefined : false as const });

@@ -8,7 +8,8 @@ import type { Placed } from '../game/raceRun';
 import type { SpeedUnits } from '../game/settings';
 import { slotCss } from '../render/playerColors';
 import { el } from './dom';
-import { hasCar, isRunScreen, playerTag, restartText, type LobbyView } from './lobbyState';
+import { hasCar, isRunScreen, nextChoice, playerTag, restartText, type LobbyView } from './lobbyState';
+import { choiceName } from './modePicker';
 import { formatDistance, formatRaceTime, formatRunTime } from './results';
 
 /** A race as it stands (raceRun.ts). `me`: whose place is shown, ours or that of the car we ride in or watch. */
@@ -183,11 +184,9 @@ export class RunHud {
     }
     this.rosterEl.replaceChildren(...rows);
     if (focusedId !== undefined) this.rosterEl.querySelector<HTMLElement>(`[data-id="${focusedId}"]`)?.focus();
-    const r = view.restart;
-    if (r && r.pressed > 0) {
-      this.restartEl.textContent = `${restartText(r)}${r.youPressed ? ' · R to take back' : ' · R to join'}`;
-    } else {
-      this.restartEl.textContent = 'R: vote to restart · Esc: run menu';
-    }
+    const r = view.restart, next = nextChoice(view.room);
+    // (The leader has picked another mode for the next run: that is what the vote is about.)
+    this.restartEl.textContent = `${next ? `Next run: ${choiceName(next)}. ` : ''}${r && r.pressed > 0 ? `${restartText(r)}${r.youPressed ? ' · R to take back' : ' · R to join'}`
+      : next ? 'R: vote to start it · Esc: run menu' : 'R: vote to restart · Esc: run menu'}`;
   }
 }

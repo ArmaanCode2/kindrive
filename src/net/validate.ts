@@ -6,6 +6,7 @@ import { pickSpikes } from '../game/spikes';
 import { HEARTS, pickBlind, TAPS } from '../game/copilot';
 import { pickRace } from '../game/race';
 import { DEFAULT_LOOK, lookNamed } from '../game/characters';
+import { isTrafficLevel } from '../traffic/conveyor';
 import { CAR_IDS } from '../vehicle/cars';
 import { pickRunSky, pickSky } from '../world/conditions';
 import {
@@ -139,7 +140,8 @@ function parseRun(v: unknown): RunInfo | null {
   const race = pickRace(v.race);
   if (!sky || !race || !Array.isArray(cars) || cars.length !== MAX_PLAYERS || !cars.every((c) => c === null || oneOf(c, CAR_IDS))) return null;
   if (v.bumping !== undefined && typeof v.bumping !== 'boolean') return null;
-  return { runId, seed, t0, sky, cars: cars.slice() as RunInfo['cars'], race, ...(v.bumping === true ? { bumping: true } : {}) };
+  if (v.traffic !== undefined && !isTrafficLevel(v.traffic)) return null;
+  return { runId, seed, t0, sky, cars: cars.slice() as RunInfo['cars'], race, ...(v.bumping === true ? { bumping: true } : {}), ...(v.traffic === undefined ? {} : { traffic: v.traffic }) };
 }
 
 function parseRoom(v: unknown): RoomSnapshot | null {
@@ -177,6 +179,10 @@ function parseRoom(v: unknown): RoomSnapshot | null {
   const snapshot: RoomSnapshot = { code, phase, players: list, run: runInfo, build, sky, race };
   if (v.bumping !== undefined && typeof v.bumping !== 'boolean') return null;
   if (v.bumping === true) snapshot.bumping = true;
+  if (v.traffic !== undefined) {
+    if (!isTrafficLevel(v.traffic)) return null;
+    snapshot.traffic = v.traffic;
+  }
   if (v.play !== undefined) {
     const play = parsePlay(v.play);
     if (!play) return null;
