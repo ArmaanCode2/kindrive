@@ -29,6 +29,16 @@ The rules for players are in `plan-modes.md`. This is where they live in the cod
 - `settle()` has an ending of its own for the chase: police never finish. `finish` from police is refused on the page and in the room.
 - Built and tested first: crash, back, a second crash, a reload in between.
 
+## Chase extras
+One key for both sides, F (gamepad: X): boost for runners, spikes for the police.
+
+- **Boost** is the page's own business: every close pass (`ClosePasses`, there today) fills the bar by a quarter, a pass in a row by more. Full: F gives 3 s of 1.5 times the power and 10 % more top speed. The bar stands beside the speed, only for runners. A crash or joining the police empties it. The others simply see a faster car, no message.
+- **Spikes**: a police page sends `{ t: 'spikes', lane }` (the lane of the leading runner as it sees it). The room takes it if the sender is police and past the head start, the last one was 60 s ago (one clock for all police), and the gate is more than 700 m from the leading runner. It writes `chase.spikes = { ms, z, lane, by }`, z 500 m ahead of the leading runner, and that travels in the snapshot, so whoever comes in late sees it, too. It lies there for 30 s.
+- Whose car goes over it is decided by its own page, step by step (`game/spikes.ts`, pure): between two steps past z, within the lane by half a car, not a ghost. Then 6 s of 0.65 times the grip and no pull over 36 m/s. Police cars, too. The traffic drives over it unharmed: it follows its plan.
+- **Helicopter**: from the moment half of the runners have joined, if there were two or more at the start. A pure function of the chase and the run time says when; every page draws it over the leading runner it sees. Shape and rotor made in code, no model. By night a cone of light and its spot on the road, by day a shadow; its sound comes from the worker like every other one.
+- **Last runner**: one left of two or more: their name and distance stand over them on every police page however far away they are, and the sirens carry further for them.
+- **Balance**: `tools/chasetrial.ts` lets cars of one simulation each play a chase with exact places, no network, many times: how often runners get away without the extras, with each of them, with all. The goal is about half. Numbers above are the start.
+
 ## Co-pilot
 **Choice.** `MODES` gets `copilot` (at the end), 3, 5 or 10 km, 5 to begin with. `RaceChoice` gets `cloth?: 'thin' | 'thick'` (absent: normal) and `taps?: false` (absent: on), both only in this mode. Traffic amount `light`, tune `blind` (the chase's one car, but 130 km/h at the most).
 
