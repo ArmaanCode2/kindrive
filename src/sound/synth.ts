@@ -241,7 +241,7 @@ function tap(): Sound {
   for (const [t, k] of [[0, 1], [0.105, 0.8]] as const) { const at = samples(t); ring(x, at, 128, 0.032, 1.1 * k, false, 0.5); burst(x, at, 0.012, 0.55 * k, random); ring(x, at, 410, 0.012, 0.3 * k); }
   return { channels: peak([filter(x, 'low', 1900, 0.7, 0, false)], 0.75), loop: false };
 }
-/** Cotton drawn over the ears. */
+/** A sleeve that wipes a window. */
 function cloth(): Sound {
   const n = samples(0.42), x = new Float32Array(n), random = dice(89); let low = 0;
   for (let i = 0; i < n; i++) { const t = i / n; low += (random() * 2 - 1 - low) * (0.18 + 0.5 * t * (1 - t)); x[i] = low * Math.sin(Math.PI * t) ** 1.6 * (0.7 + 0.3 * Math.sin(41 * t)); }

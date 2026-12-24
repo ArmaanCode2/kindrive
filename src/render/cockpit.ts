@@ -179,7 +179,7 @@ export class Cockpit {
   private readonly dash: DashState = { speedKmh: 0, gear: 1, rpm: 0, redline: 7000, distanceKm: 0, mph: false, hazard: false, road: null, z: 0, others: NOBODY, count: 0 };
   private readonly materials: THREE.MeshBasicMaterial[] = [];
   private readonly screenMat: THREE.MeshBasicMaterial;
-  private readonly mirrorMat: THREE.MeshBasicMaterial;
+  readonly mirrorMat: THREE.MeshBasicMaterial;
   private readonly glow = new THREE.Color();
   private mirrorLive = false;
   /** What is broken of the windscreen (P4, P7C): hidden while intact. */
@@ -403,11 +403,8 @@ export class Cockpit {
 
   setMirrorTexture(tex: THREE.Texture, live: boolean): void {
     this.mirrorLive = live;
-    for (const m of this.mirrorSurfaces) {
-      const mat = m.material as THREE.MeshBasicMaterial;
-      mat.map = tex;
-      mat.needsUpdate = true;
-    }
+    this.mirrorMat.map = tex;
+    this.mirrorMat.needsUpdate = true;
   }
 
   /**

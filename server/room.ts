@@ -2319,7 +2319,7 @@ export class Room<S> {
     if (st.play?.blind !== undefined) this.lostSeats(st, false);
   }
 
-  /** The driver lifts the cloth: once in a run. */
+  /** The driver wipes the glass: once in a run. */
   private peek(c: Conn<S>, st: RoomState, p: PlayerRecord, reported: number): void {
     const run = st.run, car = blindCar(st.play?.blind, c.slot);
     if (st.phase !== 'running' || run === null || this.now < run.t0 || car === null || car.alone || car.peek !== undefined || !onRoad(p) || st.outcomes[c.slot] !== null) return;

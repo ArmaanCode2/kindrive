@@ -231,6 +231,12 @@ export class Windshield {
     if (c.angle !== this.drawnAngle) this.place(c.angle);
   }
 
+  /** Nothing of it can be seen: the glass is fogged up inside (mist.ts). Ask again after every `update`. */
+  hide(on: boolean): void {
+    this.blades.visible = !on;
+    if (on) this.drops.visible = false;
+  }
+
   /** The picture of the world behind the glass (null: there is none), and the share of it in use. */
   setWorld(texture: THREE.Texture | null, used: THREE.Vector2): void {
     const u = this.uniforms;

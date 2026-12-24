@@ -1,4 +1,4 @@
-// Co-pilot: the driver has a cloth over the eyes, the friend in the front seat sees the road and tells them where to go. Here are the
+// Co-pilot: the driver's windows are fogged up, the friend in the front seat sees the road and tells them where to go. Here are the
 // rules: who sits where, when a driver is blind, what a hit, a peek and a missing guide cost. The room decides; every page asks the
 // same questions of its snapshot. Pure, and light enough for the room server.
 import { MAX_PLAYERS, PASSENGER_SEATS, type PlayerInfo, type RoomSnapshot, type SeatRef } from '../net/protocol';
@@ -7,7 +7,7 @@ import { MAX_PLAYERS, PASSENGER_SEATS, type PlayerInfo, type RoomSnapshot, type 
 export const HEARTS = 3;
 /** After a hit the car is back on the road so much later: this is what a heart costs besides. */
 export const BLIND_BACK_MS = 5000;
-/** The cloth is lifted for so long, once in a run, and so much is added to the time at the gate. */
+/** The glass is wiped for so long, once in a run, and so much is added to the time at the gate. */
 export const PEEK_MS = 1500;
 export const PEEK_COST_MS = 5000;
 /** A guide who is not here for so long is replaced, or the team no longer counts. */
@@ -29,7 +29,7 @@ export interface BlindCar {
   hits: number;
   /** Run time of the peek, ms (absent: not used yet). */
   peek?: number;
-  /** Nobody is left to guide: no cloth any more, and no place. */
+  /** Nobody is left to guide: no fog any more, and no place. */
   alone?: true;
   /** Who began in it, the driver first. */
   crew: number[];
@@ -46,7 +46,7 @@ export function guideOf(players: readonly PlayerInfo[], slot: number): PlayerInf
   return null;
 }
 
-/** Whether the driver of `slot` has the cloth over the eyes. Not at the gate any more, and not while nobody is there to say where to go. */
+/** Whether the windows of the driver of `slot` are fogged up. Not at the gate any more, and not while nobody is there to say where to go. */
 export function isBlind(room: Readonly<RoomSnapshot> | null, slot: number): boolean {
   return counts(room, slot) && guideOf(room!.players, slot)?.connected === true;
 }

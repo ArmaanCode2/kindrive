@@ -14,7 +14,7 @@ export const MODE_CARDS: Record<Mode, readonly string[]> = {
   cruise: ['Drive as far as you can.', 'Everybody shares the same road and the same traffic.', 'A crash ends your run. You can ride along with a friend then.'],
   race: ['Be the first through the finish gate.', 'You see your place and the way left all the time.', 'A crash puts you out.'],
   chase: ['Reach the gate before the police catch you.', 'Police right behind you for 8 seconds: you join them. Shake them off.', 'A crash makes you police too. All cars are equally fast, police a little faster.'],
-  copilot: ['The driver has a cloth over the eyes, the friend in front sees the road.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', `One short peek per run, and it costs 5 seconds.${SEATS_MOVE}`],
+  copilot: ['The driver sees only fog in the windows, the friend in front sees the road.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', `Once per run the driver can wipe the glass for a moment: it costs 5 seconds.${SEATS_MOVE}`],
   last: ['Be the last car still driving.', 'After a minute the car in last place goes out, then again and again.', 'Traffic and weather get worse. A crash puts you out too.'],
 };
 
@@ -55,16 +55,16 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: () => vo
   strict.type = 'checkbox';
   strict.dataset.act = 'race-strict';
   strictLabel.append(strict, el('span', '', 'Strict: touch the traffic and you are out'));
-  // Co-pilot: the cloth, the taps on the shoulder, and seats for everybody.
+  // Co-pilot: the fog in the driver's windows (`cloth`, as it was called at first), the taps on the shoulder, and seats for everybody.
   const clothLabel = el('label', 'field'), cloth = el('select', 'input');
   cloth.dataset.act = 'cloth';
-  for (const [value, text] of [['', 'Normal'], ['thin', 'Thin: blurred shapes'], ['thick', 'Thick: only the wheel']]) {
+  for (const [value, text] of [['', 'Normal'], ['thin', 'Thin: blurred shapes'], ['thick', 'Thick: no light at all']]) {
     const o = el('option', '', text);
     o.value = value;
     cloth.append(o);
   }
   isolateKeys(cloth);
-  clothLabel.append(el('span', 'field-label', 'Cloth'), cloth);
+  clothLabel.append(el('span', 'field-label', 'Fog on the windows'), cloth);
   row.append(clothLabel);
   const tapsLabel = el('label', 'race-strict'), taps = el('input', 'race-box');
   taps.type = 'checkbox';

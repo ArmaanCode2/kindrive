@@ -2,6 +2,7 @@
 
 ## Status
 **All phases of `temp/plan-modes-later.md` are built, tested, reviewed and in `main` since 2026-12-24.** **Live since 2026-12-24: build 97e4cd8c72** (protocol 20; the one before was d87f462f52). Checked live: every file as built, two players in one room with both new cars, on Low and Medium. Not pushed. The next deploy needs a new yes.
+**After the owner had played (2026-12-24, in `main`, not live yet):** Co-pilot has fog in the driver's windows and mirrors instead of the cloth over the eyes (`render/mist.ts`: it lies between the picture of the world and the inside of the car, so every window of every car has it; loads with the mode). P wipes the glass for 1.5 s and costs 5 s. Guide and back seat see everything as before. On the wire the choice is still called `cloth`, so the protocol stays 20. Two reviews were asked for as well: collisions, and how easy the menu is.
 | Phase | State |
 |---|---|
 | 1 Who comes back is not hit from behind | built: `closingIn` in `trafficPhysics.ts` looks up in the schedule who gets here within 2.5 s, `updateGhost` stays a ghost for it (3 s at least, 8 s at most); tests in `simulationGhost.test.ts`; all tests pass in the cloud |

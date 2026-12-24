@@ -1,4 +1,4 @@
-/* Co-pilot: the cloth over the driver's eyes, the hearts, the guide's notes and the taps (blindView.ts). */
+/* Co-pilot: the hearts, the guide's notes and the taps (blindView.ts). */
 .blind {
   position: fixed;
   inset: 0;
@@ -10,76 +10,6 @@
 .blind-notes[hidden],
 .blind-tap[hidden] {
   display: none;
-}
-
-/* Everything that is over the eyes moves as one. */
-.blind-cloth {
-  --edge: 34px;
-  position: absolute;
-  inset: 0 -30px;
-  transform: translate(var(--sway, 0), -130vh) rotate(-3deg);
-  visibility: hidden;
-  transition: transform 0.45s cubic-bezier(0.3, 0, 0.2, 1), visibility 0s 0.45s;
-}
-
-/* From where the road begins in the picture to where it ends; its edges are out of focus. */
-.blind-band {
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: calc(var(--top, 30%) - var(--edge));
-  bottom: calc(var(--bottom, 40%) - var(--edge));
-  background-size: 100% 100%;
-  mask-image: linear-gradient(transparent, #000 calc(var(--edge) * 1.1), #000 calc(100% - var(--edge) * 1.1), transparent);
-}
-
-/* The ends of it hang down before the side windows. (What is so far beside the middle depends on the height of the picture alone.) */
-.blind-end {
-  position: absolute;
-  top: calc(100% - var(--bottom, 40%) - 24px);
-  height: 27vh;
-  background-size: 260% 220%;
-  background-position: 0 100%;
-  mask-image: linear-gradient(to left, transparent, #000 34px), linear-gradient(to top, transparent, #000 44px);
-  mask-composite: intersect;
-}
-
-.blind-end.left {
-  left: 0;
-  width: calc(50% - 68vh);
-}
-
-.blind-end.right {
-  right: 0;
-  width: calc(50% - 98vh);
-  transform: scaleX(-1);
-}
-
-.blind-cloth.on {
-  visibility: visible;
-  transform: translate(var(--sway, 0), 0);
-  transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.3, 1), visibility 0s;
-}
-
-/* A peek: up over the forehead, and down again. */
-.blind-cloth.on.lifted {
-  transform: translate(0, -85vh) rotate(-2deg);
-  transition-duration: 0.16s, 0s;
-}
-
-/* Through the gate, or nobody is there to guide: it falls. */
-.blind-cloth.fallen {
-  transform: translate(4vw, 130vh) rotate(11deg);
-  transition: transform 0.9s cubic-bezier(0.55, 0, 0.9, 0.6), visibility 0s 0.9s;
-}
-
-.blind[data-cloth='thin'] :is(.blind-band, .blind-end) {
-  backdrop-filter: blur(15px) saturate(0.65) brightness(0.8);
-  background-image: linear-gradient(rgb(110 34 34 / 46%), rgb(74 20 22 / 58%)) !important;
-}
-
-.blind[data-cloth='thick'] .blind-band {
-  top: -60px;
 }
 
 .blind-team {
@@ -190,13 +120,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .blind-cloth,
-  .blind-cloth.on,
-  .blind-cloth.on.lifted,
-  .blind-cloth.fallen {
-    transition: none;
-  }
-
   .blind-tap.now,
   .blind-hearts svg.now {
     animation: none;

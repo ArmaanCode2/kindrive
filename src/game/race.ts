@@ -24,7 +24,7 @@ export interface RaceChoice {
   strict: boolean;
   /** Absent: a race where there is a gate, a cruise where there is none. Never ask `km` for the mode: modeOf(). */
   mode?: Exclude<Mode, 'cruise' | 'race'>;
-  /** Co-pilot: how much the driver sees through the cloth. Absent: only what is above and below it. */
+  /** Co-pilot: how much the driver sees through the fog in the windows (at first it was a cloth over the eyes). Absent: light and dark, no road. */
   cloth?: 'thin' | 'thick';
   /** Co-pilot: the guide cannot tap the driver's shoulder. Absent: they can. */
   taps?: false;

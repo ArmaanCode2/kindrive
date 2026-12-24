@@ -286,7 +286,7 @@ export class MultiplayerSession {
   private readonly events = new EventQueue();
   private readonly playHorn = (car: number): void => this.onHorn(car);
   private hornAt = -Infinity;
-  /** Co-pilot: when we tapped our driver's shoulder last, and the run in which we have lifted the cloth. */
+  /** Co-pilot: when we tapped our driver's shoulder last, and the run in which we have wiped the glass. */
   private shoulderAt = -Infinity;
   private peekedRun = -1;
   private readonly headTargets: HeadAngles[] = [];
@@ -697,7 +697,7 @@ export class MultiplayerSession {
   /** The team we drive, guide or ride in. */
   get team(): Readonly<BlindCar> | null { return blindCar(this.blind, this.myCar()); }
 
-  /** We drive with the cloth over the eyes. */
+  /** We drive, and our windows are fogged up. */
   get blindfold(): boolean { return this.driving && isBlind(this.state.room, this.state.you); }
 
   /** The driver sees from their seat alone, and so does whoever sits in the back; only the guide may look from anywhere. Until the gate. */
@@ -711,7 +711,7 @@ export class MultiplayerSession {
     if (this.state.room?.phase === 'lobby' && this.takeTap()) this.conn?.sendControl({ t: 'teams' });
   }
 
-  /** Lift the cloth: false if it was done already, or cannot be. */
+  /** Wipe the glass: false if it was done already, or cannot be. */
   peek(): boolean {
     const team = this.team, ms = this.runMs();
     if (!this.blindfold || !team || team.peek !== undefined || this.peekedRun === this.appliedRunId || !(ms >= 0) || this.conn?.state !== 'open') return false;

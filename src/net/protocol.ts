@@ -337,7 +337,7 @@ export type ClientMessage =
   | { t: 'look'; look: LookId }
   /** Co-pilot, in the lobby: everybody into teams, nobody alone (teamsFor in game/copilot.ts). Anybody may ask for it. */
   | { t: 'teams' }
-  /** Co-pilot: the sender, who drives blind, lifts the cloth at run time `runMs`. Once in a run. */
+  /** Co-pilot: the sender, who drives blind, wipes the glass at run time `runMs`. Once in a run. */
   | { t: 'peek'; runMs: number }
   /** Co-pilot: the sender, who guides, taps the driver's shoulder (over the room where there is no direct link). */
   | { t: 'tap'; way: Tap }

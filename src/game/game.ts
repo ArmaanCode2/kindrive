@@ -92,6 +92,7 @@ import { laneAt, SPIKES } from './spikes';
 import type { ChaseScene } from '../render/chaseScene';
 import type { ChaseView } from '../ui/chaseView';
 import type { BlindShown, BlindView } from '../ui/blindView';
+import type { Mist } from '../render/mist';
 import { CRUISE, gateZ, modeOf, ordinal, trafficOf, type RaceChoice } from './race';
 import { RaceRun } from './raceRun';
 import { gamepadShake, onGrooves, truckAir, type Felt } from '../vehicle/rumble';
@@ -134,8 +135,8 @@ const PAUSE_HINT = 'Paused · Esc to resume';
 const FRIEND_HEARD = 130, TRAFFIC_HEARD = 34;
 const MULTI_HINTS = withGears('W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu');
 const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
-/** Co-pilot: the driver under the cloth, the guide (taps switched on), and who may only see from their seat. */
-const BLIND_HINTS = withGears('W/S drive · A/D steer · Space handbrake · P peek · H horn · G hazards · R vote to restart · Esc run menu');
+/** Co-pilot: the driver behind fogged windows, the guide (taps switched on), and who may only see from their seat. */
+const BLIND_HINTS = withGears('W/S drive · A/D steer · Space handbrake · P wipe the glass · H horn · G hazards · R vote to restart · hold right mouse to look · Esc run menu');
 const GUIDE_HINT = 'Arrow keys tap their shoulder · C camera · hold right mouse to look · H horn · R vote to restart · Esc run menu';
 const SEAT_HINT = 'Hold right mouse to look · H horn · G hazards · R vote to restart · Esc run menu';
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look · R vote to restart · Esc run menu';
@@ -161,8 +162,6 @@ const PLACE_AFTER_MS = 1600;
 const CHASE_TEXT_MS = 120;
 /** While the boost pulls, the road rushes by as if one were so much faster, m/s. */
 const BOOST_RUSH = 25;
-/** Co-pilot: the cloth covers the road from so far over the horizon down to the bonnet, rad. */
-const COVER_FROM = 0.08, COVER_TO = -0.23;
 /** A tap on the shoulder: by the cross of the gamepad (InputManager), and on which side one hears it. */
 const CROSS: readonly (Tap | null)[] = [null, 'faster', 'brake', 'left', 'right'];
 const SIDES: Readonly<Record<Tap, number>> = { left: -0.9, right: 0.9, faster: 0, brake: 0 };
@@ -788,10 +787,11 @@ export class Game {
   private teamBefore = Number.NaN;
   /** What only that mode shows: it comes when the mode is picked. */
   private blind: BlindView | null = null;
+  private mist: Mist | null = null;
   private blindNext = 0;
   private sightless = false;
   private readonly blindDir = new THREE.Vector3();
-  private readonly blindShown: BlindShown = { part: null, covered: false, cloth: 'normal', top: Number.NaN, bottom: Number.NaN, sway: 0, hearts: HEARTS, line: '', road: null, z: 0, gate: Infinity, far: (m) => formatDistance(m, this.units) };
+  private readonly blindShown: BlindShown = { part: null, hearts: HEARTS, line: '', road: null, z: 0, gate: Infinity, far: (m) => formatDistance(m, this.units) };
   /** We see from our seat alone; and the view we had before. */
   private seatOnly = false;
   private freeView: CameraMode = 'chase';
@@ -890,10 +890,10 @@ export class Game {
   private teamNote(ms: number): string {
     if (this.finishAlone && Number.isNaN(this.teamBefore)) this.teamBefore = this.bestTeam.finish(this.finishKm, ms);
     const before = this.finishAlone ? this.teamBefore : 0;
-    return `${this.finishPeeked ? ', 5 s of it for the peek' : ''}${before > 0 ? (ms < before ? `  \u00b7  New best! Before: ${formatRaceTime(before)}` : `  \u00b7  Best: ${formatRaceTime(before)}`) : ''}`;
+    return `${this.finishPeeked ? ', 5 s of it for the wipe' : ''}${before > 0 ? (ms < before ? `  \u00b7  New best! Before: ${formatRaceTime(before)}` : `  \u00b7  Best: ${formatRaceTime(before)}`) : ''}`;
   }
 
-  /** Our guide taps our shoulder: heard on that side, felt in the gamepad, seen at that edge of the cloth. */
+  /** Our guide taps our shoulder: heard on that side, felt in the gamepad, seen at that edge of the picture. */
   private feelTap(way: Tap): void {
     this.blind?.tap(way);
     this.sound.play('tap', 'ui', 1, SIDES[way], 0, way === 'faster' ? 1.3 : way === 'brake' ? 0.72 : 1);
@@ -901,44 +901,27 @@ export class Game {
     this.input.jolt(way === 'brake' ? 0.9 : 0.5, way === 'brake' ? 220 : 110);
   }
 
-  /** The cloth over our eyes, the hearts, the guide's notes; and whoever may only see from their seat does. `blind`: our eyes are covered. */
-  private showBlind(session: MultiplayerSession | null, viewing: boolean, blind: boolean, now: number, dt: number): void {
+  /** The fog in our windows, the hearts, the guide's notes; and whoever may only see from their seat does. `blind`: we drive, and see nothing outside. */
+  private showBlind(session: MultiplayerSession | null, viewing: boolean, blind: boolean, now: number): void {
     const room = session?.state.room, team = session?.team ?? null, s = this.blindShown;
-    if (room && !this.blind && now >= this.blindNext && (modeOf(room.race) === 'copilot' || session?.blind)) {
+    if (room && !(this.blind && this.mist) && now >= this.blindNext && (modeOf(room.race) === 'copilot' || session?.blind)) {
       this.blindNext = now + 5000; // (asked again if it does not come)
       import('../ui/blindView').then((m) => { this.blind ??= new m.BlindView(document.getElementById('run')!); }, () => {});
+      import('../render/mist').then((m) => { if (this.mist) return; this.mist = new m.Mist(this.cockpit); void this.compileAhead(); }, () => {});
     }
-    // (Until the cloth is there, a plain one: nobody drives with open eyes.)
-    if (this.sightless !== (blind && !this.blind)) document.body.classList.toggle('sightless', (this.sightless = blind && !this.blind));
+    // (Until the fog is there, a plain cover: nobody drives with a clear view.)
+    if (this.sightless !== (blind && !this.mist)) document.body.classList.toggle('sightless', (this.sightless = blind && !this.mist));
+    this.mist?.update(blind && this.rig.seated && !this.ragdollCamOn && !this.finish.on, room?.run?.race.cloth ?? 'normal', now);
     if (!this.blind) return;
     s.part = session === null || team === null ? null : !viewing ? 'driver' : session.guiding ? 'guide' : session.viewMode === 'ride' ? 'rider' : null;
     if (s.part !== null && team) {
-      const covered = blind && this.rig.seated && !this.ragdollCamOn && !this.finish.on, race = room!.run!.race;
-      if (covered !== s.covered) this.sound.play('cloth', 'ui', 0.7);
-      s.covered = covered;
-      s.cloth = race.cloth ?? 'normal';
+      const race = room!.run!.race;
       s.hearts = HEARTS - team.hits;
       s.road = this.sim.road; s.z = this.focusWorldZ; s.gate = gateZ(race.km);
       s.line = s.part === 'guide' ? (race.taps === false ? 'You guide' : 'You guide. Arrow keys: a tap') : s.part === 'rider' ? 'You see it all, too'
-        : team.alone ? 'No guide: this run does not count' : !blind ? '' : team.peek === undefined ? 'P: peek, costs 5 s' : '';
-      if (covered) this.roadOnPicture(s, dt);
-    } else s.covered = false;
+        : team.alone ? 'No guide: this run does not count' : !blind ? '' : team.peek === undefined ? 'P: wipe the glass, costs 5 s' : '';
+    }
     this.blind.show(s, now);
-  }
-
-  /** Where the road is in the picture from the seat: from a little over the horizon down to the bonnet. */
-  private roadOnPicture(s: BlindShown, dt: number): void {
-    const cam = this.rig.camera, high = Math.tan((cam.fov * Math.PI) / 360), back = this.qa.copy(cam.quaternion).invert(), k = Number.isFinite(s.top) ? 1 - Math.exp(-8 * dt) : 1;
-    const top = this.heightOf(COVER_FROM, back, high), bottom = this.heightOf(COVER_TO, back, high);
-    s.top = k === 1 ? top : s.top + (top - s.top) * k;
-    s.bottom = k === 1 ? bottom : s.bottom + (bottom - s.bottom) * k;
-    s.sway = Math.max(-1, Math.min(1, -this.focusSteer * Math.min(1, this.focusSpeed / 20)));
-  }
-
-  /** How far down in the picture that is, a share of its height, what lies `angle` rad over the car's nose. */
-  private heightOf(angle: number, back: THREE.Quaternion, high: number): number {
-    const v = this.blindDir.set(0, Math.sin(angle), Math.cos(angle)).applyQuaternion(this.seenRot).applyQuaternion(back);
-    return Math.min(1, Math.max(0, 0.5 + (0.5 * v.y) / (v.z * high)));
   }
 
   private touchedOut(session: MultiplayerSession): void {
@@ -1412,7 +1395,7 @@ export class Game {
         if (keys.extra || inp.padExtra) this.chaseKey(session);
         const way = keys.tap ?? CROSS[inp.padCross];
         if (way !== null && session.guiding && session.tap(way)) { this.blind?.tap(way); this.sound.play('tap', 'ui', 0.3, SIDES[way]); }
-        if ((keys.peek || inp.padView) && this.blind && !this.crash.flow.crashed && session.peek()) { this.blind?.lift(); this.sound.play('cloth', 'ui', 0.8); }
+        if ((keys.peek || inp.padView) && this.mist && !this.crash.flow.crashed && session.peek()) { this.mist.wipe(now); this.sound.play('cloth', 'ui', 0.8); }
       }
       if (this.rig.arriving && (inp.throttle > 0.05 || inp.brake > 0.05 || Math.abs(inp.steer) > 0.05)) this.rig.hurry();
     } else if (now > this.benchmark!.switchAt && this.rig.mode !== 'cockpit') {
@@ -1640,13 +1623,13 @@ export class Game {
     const followHead = viewing && session!.viewMode === 'spectate' && watched >= 0;
     this.rig.baseYaw = followHead ? session!.heads[watched].yaw : 0;
     this.rig.basePitch = followHead ? session!.heads[watched].pitch : 0;
-    const blind = session !== null && session.blindfold; // (nobody looks past the cloth)
+    const blind = session !== null && session.blindfold;
     scaleLook(inp.lookX, inp.lookY, this.mouseSensitivity, this.invertLook, this.look);
-    this.rig.look(this.look.x, this.look.y, inp.looking && !blind && !benchmarking && !paused, worldSeconds);
+    this.rig.look(this.look.x, this.look.y, inp.looking && !benchmarking && !paused, worldSeconds);
     this.rig.steady = this.fewFlashes?.matches ?? false;
     this.rig.gust = this.shove; // (last frame's: the traffic is drawn after the camera is placed)
     this.rig.update(this.seenPos, this.seenRot, this.vel, this.focusSpeed, viewSeconds);
-    this.showBlind(session, viewing, blind, now, frameSeconds);
+    this.showBlind(session, viewing, blind, now);
     if (!this.rig.seated && !this.rig.standing && !this.ragdollCamOn) this.keepInTunnel();
     this.updateLookBack();
     // The next camera beside the road looks the other way: the road there now, not over the next pictures.
@@ -1689,7 +1672,7 @@ export class Game {
       // Mirror first (render target), then the world, then the interior in its own depth range.
       const air = WORLD.kdAirLit.value;
       WORLD.kdAirLit.value = 0; // (worked out for the way ahead)
-      this.mirror.update(this.renderer, this.ctx.scene, this.seenPos, this.seenRot);
+      if (!this.mist?.full) this.mirror.update(this.renderer, this.ctx.scene, this.seenPos, this.seenRot);
       WORLD.kdAirLit.value = air;
       const inCar = viewing ? watched : session ? session.you : -1, engine = viewing ? this.farEngines[Math.max(0, watched)] : sim.snapshot, shown = past ? this.slow.own : engine;
       this.cockpit.update(this.seenPos, this.seenRot, this.rig.camera, {
@@ -1700,6 +1683,7 @@ export class Game {
       });
       this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
+      this.mist?.lay(this.renderer, this.picture, this.rig.camera, this.seenRot);
       this.cockpit.render(this.renderer, this.picture.beginCabin() ? this.picture : null);
       this.picture.finish(true);
     } else {
@@ -2554,7 +2538,7 @@ export class Game {
     if (cam.getWorldDirection(p).dot(this.sunward.set(l.dirX, l.dirY, l.dirZ)) < 0.2) return;
     p.copy(cam.position).addScaledVector(this.sunward, 500).project(cam);
     sun.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, 0);
-    sun.z = sunShown(sun.x, sun.y) * l.disc * (0.5 + 250 * l.mist) * (1 - this.cover); // (in a tunnel the mountain is before it)
+    sun.z = sunShown(sun.x, sun.y) * l.disc * (0.5 + 250 * l.mist) * (1 - this.cover) * (1 - (this.mist?.amount ?? 0)); // (in a tunnel the mountain is before it)
   }
 
   /** Whether a traffic car (road level under its middle) stands between the camera behind our car and that car: 1, or 2 when the camera is inside it. */

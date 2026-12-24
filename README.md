@@ -54,7 +54,7 @@ Then open http://127.0.0.1:5173, enter a nickname and pick **Create room**. Copy
 | Shift down or up (manual gearbox) | Q or E | Left or right shoulder button |
 | Change camera | C | Y |
 | Police chase: boost or spikes | F | X |
-| Co-pilot: peek (driver), taps (guide) | P, arrow keys | Y, cross |
+| Co-pilot: wipe the glass (driver), taps (guide) | P, arrow keys | Y, cross |
 | Restart (solo) or vote to restart (room) | R | Back |
 | Look around | Hold the right mouse button and move | Right stick |
 | Performance stats | F3 | |
@@ -106,14 +106,14 @@ For 3 to 8 drivers (it works with 2). One of you is the police, two with five or
 
 ## Co-pilot
 
-For 2 to 8 people who can talk to each other. The driver has a cloth over the eyes and sees only what is above and below it; the friend in the front seat sees everything and says where to go. First team at the gate after 3, 5 or 10 km wins.
+For 2 to 8 people who can talk to each other. The driver sits behind fogged windows and mirrors and sees only the inside of the car; the friend in the front seat sees everything and says where to go. First team at the gate after 3, 5 or 10 km wins.
 
 - **Make teams** in the lobby seats everybody, and whoever would drive alone gets a team at the start. A third one sits in the back. After each round the seats move on by one, so everybody drives.
 - The guide has road notes (the next bends, how sharp, how far) and can look from any camera. The arrow keys (gamepad: the cross) tap the driver on the shoulder: left, right, faster, brake.
 - A hard hit costs one of three hearts and 5 seconds. No car is faster than 130 km/h, and the traffic is light.
-- P (gamepad: Y) lifts the cloth for a moment, once in a run, and costs 5 seconds.
-- If the guide leaves, whoever sits in the back moves up. With nobody left to guide the cloth comes off, and the run no longer counts.
-- The leader can pick a thin cloth (blurred shapes) or a thick one (only the wheel), and switch the taps off. With one team alone your best time for each length is kept in your browser.
+- P (gamepad: Y) wipes the glass for a moment, once in a run, and costs 5 seconds.
+- If the guide leaves, whoever sits in the back moves up. With nobody left to guide the windows clear, and the run no longer counts.
+- The leader can pick thin fog (blurred shapes) or thick fog (not even light and dark), and switch the taps off. With one team alone your best time for each length is kept in your browser.
 
 ## Party night
 
