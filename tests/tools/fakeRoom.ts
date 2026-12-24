@@ -34,7 +34,7 @@ import {
 } from '../../src/net/index';
 import { ejectSeed } from '../../src/game/eject';
 import {
-  compareStandings, CRUISE, gateZ, officialMs, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, type RaceChoice,
+  compareStandings, CRUISE, gateZ, levelOf, officialMs, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, type RaceChoice,
 } from '../../src/game/race';
 import {
   BUILD_ID, DRIVER_GRACE_MS, MAX_CLAIMS_PER_RUN, MAX_HEAD_STATES_PER_SECOND, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS,
@@ -42,6 +42,7 @@ import {
   type ClientMessage, type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type RoomPhase, type RoomSnapshot,
   type RunInfo, type RunOutcome, type RunResult, type SeatRef, type ServerMessage,
 } from '../../src/net/protocol';
+import { DEFAULT_TRAFFIC, type TrafficLevel } from '../../src/traffic/conveyor';
 import type { BotDeps } from '../../tools/bot';
 import type { ScenarioEnv } from '../../tools/scenario';
 
@@ -107,6 +108,8 @@ export class FakeHub {
   race: RaceChoice = { ...CRUISE };
   /** Whether the cars can bump into each other in the next run. */
   bumping = false;
+  /** How full the road is from the next run on. */
+  traffic: TrafficLevel = DEFAULT_TRAFFIC;
   raced: RaceChoice | null = null;
   raceEnds: number | null = null;
   /** Results of the run that ended last (null: none, or a run is under way). */
@@ -173,6 +176,7 @@ export class FakeHub {
       sky: { ...this.sky },
       race: { ...this.race },
       ...(this.bumping ? { bumping: true } : {}),
+      ...(this.traffic === DEFAULT_TRAFFIC ? {} : { traffic: this.traffic }),
       ...(this.raceEnds === null ? {} : { raceEnds: this.raceEnds }),
       ...(this.p4 ? { results: this.results ? this.results.map((r) => ({ ...r })) : null } : {}),
       ...(this.p4 && this.results && this.raced ? { raced: { ...this.raced } } : {}),
@@ -200,7 +204,8 @@ export class FakeHub {
    * their standing role; drivers drive, passengers of a driver ride, everyone else spectates.
    */
   startRun(): void {
-    this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS, sky: { ...this.sky }, cars: Array.from({ length: MAX_PLAYERS }, (_, i) => this.player(i)?.car ?? null), race: { ...this.race }, ...(this.bumping ? { bumping: true } : {}) };
+    const traffic = levelOf(this.race, this.traffic);
+    this.run = { runId: ++this.runCounter, seed: Math.floor(this.rng.next() * 4294967296) >>> 0, t0: this.time + START_DELAY_MS, sky: { ...this.sky }, cars: Array.from({ length: MAX_PLAYERS }, (_, i) => this.player(i)?.car ?? null), race: { ...this.race }, ...(this.bumping ? { bumping: true } : {}), ...(traffic === DEFAULT_TRAFFIC ? {} : { traffic }) };
     this.phase = 'running';
     this.lastCar.fill(null);
     this.results = null;
@@ -303,6 +308,9 @@ export class FakeHub {
         return;
       case 'bumping':
         if (p.leader) { this.bumping = msg.bumping; this.broadcast(); }
+        return;
+      case 'traffic':
+        if (p.leader) { this.traffic = msg.traffic; this.broadcast(); }
         return;
       case 'finish':
         if (!this.finish(p, msg.runMs)) return;

@@ -5,6 +5,7 @@ import { createInterpolatedCarTracker, newCarStateRecord } from '../../src/net/i
 import { MAX_PLAYBACK_DELAY_MS, MIN_PLAYBACK_DELAY_MS } from '../../src/net/phase3';
 import { CAR_FLAG, DRIVER_GRACE_MS, HEAD_STATE_HZ, START_DELAY_MS, spawnSlot } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
+import { trafficLevel } from '../../src/traffic/conveyor';
 import { ROAD } from '../../src/world/road';
 import { Bot, EXCLUDE_FRAMES } from '../../tools/bot';
 import { NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT } from '../../tools/metrics';
@@ -83,6 +84,23 @@ describe('Bot (the game\'s MultiplayerSession and frame loop, headless)', () => 
       expect(b.sim.snapshot.carCurr.x).toBeCloseTo(p.x, 0);
       expect(b.sim.worldZ()).toBeCloseTo(p.z, 0);
     });
+    dispose(bots);
+  });
+
+  it('has the traffic the leader picked, and in Co-pilot the usual one', () => {
+    const { env, bots } = setup(2);
+    startRun(env, bots, -3);
+    expect(trafficLevel()).toBe('normal');
+    bots[0].chooseTraffic('packed');
+    env.advance(500);
+    env.hub.startRun(); env.advance(500);
+    expect(bots.map((b) => b.run?.traffic)).toEqual(['packed', 'packed']);
+    expect(trafficLevel()).toBe('packed');
+    bots[0].chooseRace({ km: 5, strict: false, mode: 'copilot' });
+    env.advance(500);
+    env.hub.startRun(); env.advance(500);
+    expect(bots.map((b) => b.run?.traffic)).toEqual([undefined, undefined]);
+    expect(trafficLevel()).toBe('normal');
     dispose(bots);
   });
 

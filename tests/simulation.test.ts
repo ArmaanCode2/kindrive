@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GROUP, groups, initPhysics, RAPIER } from '../src/physics/physics';
 import { Simulation } from '../src/game/simulation';
+import { setTrafficAmount, trafficLevel } from '../src/traffic/conveyor';
 import { Road, ROAD, roadSeedOf } from '../src/world/road';
 
 beforeAll(async () => {
@@ -37,6 +38,16 @@ describe('Simulation', () => {
     // Solo: another road with every restart, only when asked for one.
     const before = sim.road.seed; expect(sim.restart()).toBe(false); expect(sim.road.seed).toBe(before); expect(sim.restart(true)).toBe(true); expect(sim.road.seed).toBe(roadSeedOf(sim.trafficSeed));
     sim.dispose(); other.dispose();
+  });
+
+  it('solo: a restart has the traffic it is asked for, and a run in a room never what was picked for solo', () => {
+    const sim = new Simulation(42);
+    try {
+      sim.restart(true, 'packed'); expect(trafficLevel()).toBe('packed');
+      sim.restart(true); expect(trafficLevel()).toBe('normal');
+      sim.restart(false, 'calm'); expect(trafficLevel()).toBe('calm');
+      sim.restartRun(5, 0); expect(trafficLevel()).toBe('normal');
+    } finally { sim.dispose(); setTrafficAmount('normal'); }
   });
 
   it('advances the run clock by one fixed step per call', () => {

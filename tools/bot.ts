@@ -82,6 +82,7 @@ import { SimulationCrashApi } from '../src/game/crashPorts';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import type { Tap } from '../src/game/copilot';
 import { CRUISE, trafficOf, type RaceChoice } from '../src/game/race';
+import type { TrafficLevel } from '../src/traffic/conveyor';
 import { RaceRun } from '../src/game/raceRun';
 import { laneAt } from '../src/game/spikes';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
@@ -382,7 +383,7 @@ export class Bot {
     // The game's session restores a rejoining driver through RunHost.restoreCar.
     const host: RunHost & { restoreCar(rec: CarStateRecord): void } = {
       snapshot: sim.snapshot,
-      startRun: (seed, slot, car, sky, _race, tune) => this.startRun(seed, slot, car, sky, tune),
+      startRun: (seed, slot, car, sky, _race, tune, traffic) => this.startRun(seed, slot, car, sky, tune, traffic),
       retune: (tune) => sim.retune(tune),
       comeBack: (z, speed) => this.comeBack(z, speed),
       setBumps: (on) => {
@@ -526,6 +527,11 @@ export class Bot {
 
   chooseBumping(on: boolean): void {
     this.conn?.sendControl({ t: 'bumping', bumping: on });
+  }
+
+  /** How full the road is from the next run on (the leader's word, too). */
+  chooseTraffic(traffic: TrafficLevel): void {
+    this.conn?.sendControl({ t: 'traffic', traffic });
   }
 
   /** Put our car `behind` metres behind `slot`'s and `faster` m/s faster. False: there is no such car to see right now. */
@@ -985,10 +991,10 @@ export class Bot {
     this.log(`back on the road at ${z.toFixed(0)} m`);
   }
 
-  private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, tune: Tune = 'own'): void {
+  private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, tune: Tune, traffic: TrafficLevel): void {
     const run = this.session?.state.room?.run;
     this.sim.takeRoad(seed);
-    this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE), tune);
+    this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE), tune, traffic);
     this.stepper.reset();
     this.driver.reset(spawnSlot(slot).lane);
     this.pair = null;
