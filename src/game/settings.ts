@@ -156,7 +156,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
       invertLook: bool(c.invertLook, D.controls.invertLook),
     },
     camera: {
-      defaultView: pick(cam.defaultView, ['cockpit', 'chase', 'wide'] as const, D.camera.defaultView),
+      defaultView: pick(cam.defaultView, ['cockpit', 'chase', 'behind', 'wide'] as const, D.camera.defaultView),
       fovOffset: num(cam.fovOffset, -10, 15, D.camera.fovOffset),
       speedBlur: bool(cam.speedBlur, D.camera.speedBlur),
       movement: num(cam.movement, 0, 1, D.camera.movement),

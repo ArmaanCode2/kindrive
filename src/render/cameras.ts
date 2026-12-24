@@ -1,4 +1,5 @@
-// Three camera modes: cockpit, close chase and wide chase; who watches has a fourth, beside the road. Cameras follow the
+// Four camera modes: low and close behind the car (chase), a little higher (behind), cockpit and wide; who watches has a
+// fifth, beside the road. Cameras follow the
 // interpolated car pose (never the raw physics pose) so the view does not judder between physics steps. What moves like a
 // film camera (the car on show, the way into the driver's view, the posts beside the road) is in filmCamera.ts.
 //
@@ -11,23 +12,36 @@
 //   nothing, and a mode change is kept for endRagdoll(), which gives the player's own view back.
 import * as THREE from 'three';
 import { DEFAULT_CAR } from '../vehicle/cars';
+import { ORIGIN } from '../vehicle/shapes';
 import { seatEye } from './avatar';
 import { CrashCamera } from './crashCamera';
 import { dolly, hand, push, spring, StartShot, TracksideCamera, type Sprung } from './filmCamera';
 
 /** The views of who drives. */
-export type DriverView = 'cockpit' | 'chase' | 'wide';
+export type DriverView = 'cockpit' | 'chase' | 'behind' | 'wide';
 export type CameraMode = DriverView | 'trackside';
-export const CAMERA_ORDER: readonly CameraMode[] = ['chase', 'cockpit', 'wide'];
+export const CAMERA_ORDER: readonly CameraMode[] = ['chase', 'behind', 'cockpit', 'wide'];
 /** What the camera key goes through while watching friends. */
 export const WATCH_ORDER: readonly CameraMode[] = [...CAMERA_ORDER, 'trackside'];
 
 interface ChaseSetup { distance: number; height: number; lookAhead: number; lookHeight: number; fov: number }
 
-const CHASE: Record<'chase' | 'wide', ChaseSetup> = {
-  chase: { distance: 5.3, height: 1.72, lookAhead: 7, lookHeight: 0.98, fov: 60 },
+const CHASE: Record<'behind' | 'wide', ChaseSetup> = {
+  behind: { distance: 5.3, height: 1.72, lookAhead: 7, lookHeight: 0.98, fov: 60 },
   wide: { distance: 9.2, height: 3.3, lookAhead: 9, lookHeight: 0.9, fov: 62 },
 };
+
+/** Low behind the car: so far off its tail and over its roof, just high enough to see the road ahead over it (metres; a tall car asks for a higher camera). */
+const CLOSE = { gap: 2.6, over: 0.15, lookAhead: 9, lookDown: 0.5, fov: 61 };
+/** The low view of a car of this length and height, from the body's origin. */
+export function closeBehind(length: number, height: number, out: ChaseSetup): ChaseSetup {
+  out.distance = length / 2 + CLOSE.gap;
+  out.height = height + CLOSE.over - ORIGIN;
+  out.lookHeight = out.height - CLOSE.lookDown;
+  out.lookAhead = CLOSE.lookAhead;
+  out.fov = CLOSE.fov;
+  return out;
+}
 
 /**
  * The view widens with speed: by this many degrees at most, most of it between 60 and 160 km/h. That, and a camera low
@@ -139,6 +153,7 @@ const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
 export class CameraRig {
   mode: CameraMode = 'chase';
+  private readonly close: ChaseSetup = closeBehind(4.3, 1.4, { ...CHASE.behind });
   readonly camera: THREE.PerspectiveCamera;
   /** Cockpit eye in car-local coordinates: the driver's, or a passenger seat's (P3). */
   readonly eye = DRIVER_EYE.clone();
@@ -290,6 +305,9 @@ export class CameraRig {
       if (this.likesTrackside) this.setMode('trackside');
     } else if (mode === 'trackside') this.setMode(this.driverMode);
   }
+
+  /** How long and how high the car is that it follows, metres. */
+  follow(length: number, height: number): void { closeBehind(length, height, this.close); }
 
   next(): void {
     if (this.ragdoll || this.onShow) return;
@@ -491,7 +509,7 @@ export class CameraRig {
       return;
     }
 
-    const setup = CHASE[this.mode === 'wide' ? 'wide' : 'chase']; // (watching from beside the road: a car that stands is shown from behind)
+    const setup = this.mode === 'wide' ? CHASE.wide : this.mode === 'behind' ? CHASE.behind : this.close; // (watching from beside the road: a car that stands is shown from behind)
     // Behind the car, but swinging round a little later than it turns; it never falls behind along the road.
     if (dt > 0) {
       this.swing += wrap(heading - this.swing) * (1 - Math.exp(-SWING_RATE * dt));

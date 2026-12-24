@@ -1619,7 +1619,9 @@ export class Game {
     this.ragdolls.end();
     this.shards.update(viewSeconds);
     // Camera: the seat's eye in cockpit view; a spectator's cockpit turns with the target driver's head.
-    seatEye(shownAs(viewing && watched >= 0 ? session!.carOf(watched) : this.sim.car.id), viewing ? session!.watchedSeat : 0, this.rig.eye);
+    const seenCar = shownAs(viewing && watched >= 0 ? session!.carOf(watched) : this.sim.car.id);
+    seatEye(seenCar, viewing ? session!.watchedSeat : 0, this.rig.eye);
+    this.rig.follow(SHAPES[seenCar].length, SHAPES[seenCar].height);
     const followHead = viewing && session!.viewMode === 'spectate' && watched >= 0;
     this.rig.baseYaw = followHead ? session!.heads[watched].yaw : 0;
     this.rig.basePitch = followHead ? session!.heads[watched].pitch : 0;

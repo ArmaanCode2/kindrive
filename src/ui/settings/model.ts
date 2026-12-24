@@ -279,7 +279,7 @@ export const SECTIONS: readonly SectionSpec[] = [
       {
         kind: 'choice', id: 'default-view', label: 'Default view',
         hint: 'The view each run starts in. C switches views while driving. While you watch friends it also goes to a camera beside the road.',
-        options: [{ value: 'chase', label: 'Chase' }, { value: 'cockpit', label: 'Cockpit' }, { value: 'wide', label: 'Wide' }],
+        options: [{ value: 'chase', label: 'Low and close' }, { value: 'behind', label: 'Chase' }, { value: 'cockpit', label: 'Cockpit' }, { value: 'wide', label: 'Wide' }],
         get: (s) => s.camera.defaultView,
         patch: (v) => ({ camera: { defaultView: v as GameSettings['camera']['defaultView'] } }),
       },

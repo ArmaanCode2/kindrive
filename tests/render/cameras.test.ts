@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import {
   CameraRig, SHOW, SHAKE_DECAY_S, SHAKE_MAX, shakeAmplitude, shakeEnvelope, shakeOffset, type ShakeOffset, panelShare } from '../../src/render/cameras';
 import { CRASH_SHOTS } from '../../src/render/crashCamera';
+import { CAR_IDS } from '../../src/vehicle/cars';
+import { ORIGIN, SHAPES } from '../../src/vehicle/shapes';
 
 const DT = 1 / 60;
 const newOffset = (): ShakeOffset => ({ x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 });
@@ -134,13 +136,13 @@ describe('ragdoll camera', () => {
 
   it('stays inside a tunnel: the last word has who knows its walls', () => {
     const room = { clear: () => 1, floor: () => 0, keep: (p: THREE.Vector3) => { p.x = Math.min(p.x, 1.2); p.y = Math.min(p.y, 2); } };
-    for (const mode of ['chase', 'cockpit', 'wide'] as const) for (let seed = 0; seed < 2 * CRASH_SHOTS; seed++) crash(mode, seed, (rig) => { expect(rig.camera.position.x).toBeLessThan(1.2 + 1e-6); expect(rig.camera.position.y).toBeLessThan(2 + 1e-6); }, room);
+    for (const mode of ['chase', 'behind', 'cockpit', 'wide'] as const) for (let seed = 0; seed < 2 * CRASH_SHOTS; seed++) crash(mode, seed, (rig) => { expect(rig.camera.position.x).toBeLessThan(1.2 + 1e-6); expect(rig.camera.position.y).toBeLessThan(2 + 1e-6); }, room);
   });
 
   it('goes on from every view without a cut, comes close to the body, stays there and looks at it', () => {
     // (In the game something always answers what stands in the way: `open`, nothing does.)
     const open = { clear: () => 1, floor: () => 0 };
-    for (const around of [null, open]) for (const mode of ['chase', 'cockpit', 'wide'] as const) for (let seed = 0; seed < 2 * CRASH_SHOTS; seed++) {
+    for (const around of [null, open]) for (const mode of ['chase', 'behind', 'cockpit', 'wide'] as const) for (let seed = 0; seed < 2 * CRASH_SHOTS; seed++) {
       const last = new THREE.Vector3(), look = new THREE.Quaternion(); let fov = 0, step = 0, turn = 0, wide = 0;
       crash(mode, seed, (rig, body, i) => {
         const c = rig.camera;
@@ -299,6 +301,15 @@ describe('the car on show (menu and lobby)', () => {
       last.copy(rig.camera.position); near = Math.min(near, rig.camera.position.y - pos.y); far = Math.max(far, rig.camera.position.y - pos.y);
     }
     expect(step).toBeLessThan(0.01); expect(near).toBeGreaterThan(0.45); expect(far).toBeLessThan(1.1); expect(far - near).toBeGreaterThan(0.4);
+  });
+
+  it('the low view stands behind any car just over its roof: the road ahead is seen past it', () => {
+    for (const id of CAR_IDS) {
+      const { length, height } = SHAPES[id], rig = new CameraRig(16 / 9, 500), at = new THREE.Vector3(0, ORIGIN, 100);
+      rig.follow(length, height); for (let i = 0; i < 120; i++) rig.update(at, rot, still, 0, DT);
+      const p = rig.camera.position; expect(p.y).toBeGreaterThan(height + 0.1); expect(p.y).toBeLessThan(height + 0.2); expect(100 - p.z - length / 2).toBeCloseTo(2.6, 2);
+      expect(rig.camera.getWorldDirection(new THREE.Vector3()).y).toBeGreaterThan(-0.08);
+    }
   });
 
   it('gives the view of the driver back, and the camera key does nothing meanwhile', () => {

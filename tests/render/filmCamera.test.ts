@@ -196,7 +196,7 @@ describe('beside the road', () => {
 
   it('is there for who watches only: C goes on to it, a driver gets the own view back, and it is remembered', () => {
     const rig = new CameraRig(16 / 9, 500); rig.setMode('cockpit');
-    for (const mode of ['wide', 'chase', 'cockpit'] as const) { rig.next(); expect(rig.mode).toBe(mode); }
+    for (const mode of ['wide', 'chase', 'behind', 'cockpit'] as const) { rig.next(); expect(rig.mode).toBe(mode); }
     rig.watch(true); expect(rig.mode).toBe('cockpit'); rig.next(); rig.next(); expect(rig.mode).toBe('trackside'); expect(rig.standing).toBe(false); // (no road yet)
     rig.watch(false); expect(rig.mode).toBe('cockpit'); rig.watch(true); expect(rig.mode).toBe('trackside');
     rig.next(); expect(rig.mode).toBe('chase'); rig.watch(false); expect(rig.mode).toBe('chase'); rig.watch(true); expect(rig.mode).toBe('chase');

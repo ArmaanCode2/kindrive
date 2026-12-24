@@ -60,7 +60,7 @@ Then open http://127.0.0.1:5173, enter a nickname and pick **Create room**. Copy
 | Performance stats | F3 | |
 | Change quality tier | F4 | |
 
-There are three cameras: cockpit, close chase and wide chase. While you watch friends, C also goes to a fourth: it stands beside the road ahead of the car, turns with it as it comes past, and waits at the next place. When the car stands still it is shown from behind. A run started from the menu or the lobby begins with a move from the car on show into your view; steer or press the gas and you are there at once. **Camera movement** in the settings sets how much the camera shakes, leans and sways, down to none.
+There are four cameras: low and close behind the car, chase, cockpit and wide. While you watch friends, C also goes to a fifth: it stands beside the road ahead of the car, turns with it as it comes past, and waits at the next place. When the car stands still it is shown from behind. A run started from the menu or the lobby begins with a move from the car on show into your view; steer or press the gas and you are there at once. **Camera movement** in the settings sets how much the camera shakes, leans and sways, down to none.
 
 ## Points and records
 
