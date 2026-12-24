@@ -150,6 +150,12 @@ export interface CockpitState {
 }
 
 const NOT_USED = new THREE.Vector2(1, 1);
+/** `renderSolid`: the layers it sorts everything into, and the share of the depth that is the cockpit's. */
+const SOLID = 0, SEEN_THROUGH = 1, NEAR_DEPTH = 0.1;
+const sortOut = (o: THREE.Object3D): void => {
+  const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+  if (m) o.layers.set(m.transparent ? SEEN_THROUGH : SOLID); else o.layers.enableAll();
+};
 const NOBODY: readonly { z: number; color: number }[] = [];
 
 export class Cockpit {
@@ -210,6 +216,7 @@ export class Cockpit {
 
   constructor(mirrorTexture: THREE.Texture) {
     this.camera = new THREE.PerspectiveCamera(72, 1, 0.03, 5);
+    this.camera.layers.enableAll();
     this.scene.add(this.root);
     this.backdrop = new THREE.Mesh(fullscreenTriangle(), this.backdropMat);
     this.backdrop.frustumCulled = false;
@@ -441,6 +448,24 @@ export class Cockpit {
     return this.windshieldState;
   }
 
+  /**
+   * Before the world, where both are drawn straight onto the canvas (Low): all that is solid in here, in a part of the depth nearer
+   * than everything outside. What it hides of the road is then not worked out at all, about a third of the picture. `render`
+   * adds what can be seen through. (Not with shadow maps: they are drawn together with the world and need all of the depth.)
+   */
+  renderSolid(renderer: THREE.WebGLRenderer): void {
+    this.backdrop.visible = false;
+    this.scene.traverse(sortOut);
+    renderer.autoClear = false;
+    renderer.clear();
+    renderer.getContext().depthRange(0, NEAR_DEPTH);
+    this.camera.layers.set(SOLID);
+    renderer.render(this.scene, this.camera);
+    renderer.getContext().depthRange(NEAR_DEPTH, 1);
+    this.solidDrawn = true;
+  }
+  private solidDrawn = false;
+
   /** Draw the interior over the world: onto the same canvas, or into its own target with the world as background. */
   render(renderer: THREE.WebGLRenderer, picture: { worldTexture: THREE.Texture | null; used: THREE.Vector2; rush: THREE.Vector3 } | null): void {
     this.backdrop.visible = picture !== null;
@@ -453,9 +478,16 @@ export class Cockpit {
       return;
     }
     renderer.autoClear = false;
-    renderer.clearDepth();
+    if (this.solidDrawn) {
+      renderer.getContext().depthRange(0, NEAR_DEPTH);
+      this.camera.layers.set(SEEN_THROUGH);
+    } else renderer.clearDepth();
     renderer.render(this.scene, this.camera);
     renderer.autoClear = true;
+    if (!this.solidDrawn) return;
+    this.solidDrawn = false;
+    renderer.getContext().depthRange(0, 1);
+    this.camera.layers.enableAll();
   }
 
   /** Point an arm (modelled along +Z, hand at z = 1) from the shoulder to a point on the rim, in car space. */

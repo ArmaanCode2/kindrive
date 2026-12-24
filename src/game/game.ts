@@ -1695,6 +1695,7 @@ export class Game {
         road: blind ? undefined : sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),
       });
       this.picture.beginWorld();
+      if (!this.picture.hdr && !this.renderer.shadowMap.enabled && !this.mist?.amount) this.cockpit.renderSolid(this.renderer); // (fog on the glass is made from the world alone)
       this.renderer.render(this.ctx.scene, this.rig.camera);
       this.mist?.lay(this.renderer, this.picture, this.rig.camera, this.seenRot);
       this.cockpit.render(this.renderer, this.picture.beginCabin() ? this.picture : null);
