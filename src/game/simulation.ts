@@ -18,7 +18,7 @@
 // snapshot.originZ); crash reports, hit states and ejectOccupants' crash are world coordinates.
 // The bodies remember the origin they were placed at: if something else moves physics.originZ (the
 // game's view origin while watching), the next call here moves every body to match before using it.
-import { setTrafficAmount, type TrafficAmount } from '../traffic/conveyor';
+import { DEFAULT_TRAFFIC, setTrafficAmount, type TrafficAmount, type TrafficLevel } from '../traffic/conveyor';
 import { conditionsAt, FINE_DAY, newConditions, wetGrip, type SkyChoice } from '../world/conditions';
 import { hashInts } from '../core/prng';
 import { approach, smoothSteer, STICK_RATE, stickSteer } from '../input/steering';
@@ -587,9 +587,9 @@ export class Simulation {
    * Start a run with a given traffic seed from spawn slot 0..7 (multiplayer: from the server's run), in the chosen
    * car and weather, or in the ones the room wrote into the run.
    */
-  restartRun(trafficSeed: number, slot: number, car: CarId = this.chosenCar, sky: Readonly<SkyChoice> = this.chosenSky, amount: TrafficAmount = 'normal', tune: Tune = 'own'): void {
+  restartRun(trafficSeed: number, slot: number, car: CarId = this.chosenCar, sky: Readonly<SkyChoice> = this.chosenSky, amount: TrafficAmount = 'normal', tune: Tune = 'own', level: TrafficLevel = DEFAULT_TRAFFIC): void {
     this.leaveHosting();
-    setTrafficAmount(amount);
+    setTrafficAmount(amount, level);
     this.traffic.clear();
     this.bumps?.clear();
     this.ragdolls.releaseAll();

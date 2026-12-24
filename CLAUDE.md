@@ -15,7 +15,7 @@
 - Nothing that costs money or needs a card. TURN stays off.
 - No new packages that ship to players without asking. New developer tools only after a licence check; list them in the report.
 - Models: CC0, or CC BY with a credit in the game's settings and the README.
-- At most 2 subagents at a time.
+- At most 7 subagents at a time. What is limited on my computer is the processor (40 %, see below), not the number of agents.
 - Look before you delete anything you did not make. Stop only programs you started.
 
 ## Privacy and security

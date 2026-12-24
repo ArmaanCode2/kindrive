@@ -109,10 +109,21 @@ const RAMPS: Record<TrafficAmount, number> = { normal: RAMP_DISTANCE, rising: 50
 /** Skip probability with light traffic. */
 export const LIGHT_SKIP = 0.78;
 let ramp = RAMPS.normal;
+/**
+ * How full the road is, picked by the player (solo) or the room's leader, on top of what the mode asks for. Everybody in a run has the
+ * same: the traffic is worked out from it.
+ */
+export const TRAFFIC_LEVELS = ['calm', 'light', 'normal', 'busy', 'packed'] as const;
+export type TrafficLevel = (typeof TRAFFIC_LEVELS)[number];
+export const DEFAULT_TRAFFIC: TrafficLevel = 'normal';
+export const isTrafficLevel = (v: unknown): v is TrafficLevel => TRAFFIC_LEVELS.includes(v as TrafficLevel);
+let level: TrafficLevel = DEFAULT_TRAFFIC;
 /** Before a run (Simulation.restartRun). All players' cars of one page drive in the same run, so there is one for the module. */
-export function setTrafficAmount(amount: TrafficAmount): void {
+export function setTrafficAmount(amount: TrafficAmount, full: TrafficLevel = DEFAULT_TRAFFIC): void {
   ramp = RAMPS[amount];
+  level = full;
 }
+export const trafficLevel = (): TrafficLevel => level;
 
 /** Probability that a slot is empty: thins out with distance along the conveyor so runs get harder. */
 function skipProbability(laneIndex: number, slot: number): number {
