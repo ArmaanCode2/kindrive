@@ -249,7 +249,7 @@ export class Simulation {
       this.clockSnaps++;
       // The traffic is put somewhere else. If that is where we are, we let it out of us before we are solid again; else nothing changes.
       const p = this.car.currPos, z = p.z + this.bodiesOriginZ;
-      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, z, this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
+      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, this.road.alongAt(p.x, z), this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
         this.ghostSteps = SNAP_GHOST_STEPS;
         this.ghostJumped = true;
         this.updateGhost();
@@ -761,7 +761,7 @@ export class Simulation {
       if (!ghost && this.ghostHold > 0) {
         this.ghostHold--;
         const z = t.z + this.bodiesOriginZ;
-        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, z, this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
+        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, this.road.alongAt(t.x, z), this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
       }
     }
     if (this.paused || !ghost) this.ghostJumped = false;

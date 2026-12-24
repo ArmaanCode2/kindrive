@@ -128,12 +128,15 @@ export class TrafficPhysics {
     const e = this.byCollider.get(other);
     if (!e || e.mode === 'hit') return;
     if (this.newTouchCount < this.newTouches.length) this.newTouches[this.newTouchCount++] = e.id;
-    const push = ev.totalForceMagnitude() * PHYSICS_DT, own = this.chassis?.parent();
+    const { mass, length } = MODELS[e.model], own = this.chassis?.parent();
+    let push = ev.totalForceMagnitude() * PHYSICS_DT;
     if (own) {
-      const p = own.translation(this.sv), ahead = (p.x - e.curr.x) * e.vx + (p.z - e.curr.z) * e.vz;
-      if (ahead > (MODELS[e.model].length / 2) * Math.hypot(e.vx, e.vz)) e.shoved += push / own.mass();
+      const weight = own.mass(), v = Math.hypot(e.vx, e.vz), p = own.translation(this.sv), ahead = (p.x - e.curr.x) * e.vx + (p.z - e.curr.z) * e.vz;
+      if (v > 0 && ahead > (length / 2) * v) { const f = ev.totalForce(this.sv2); e.shoved += (Math.abs(f.x * e.vx + f.z * e.vz) / v) * PHYSICS_DT / weight; }
+      // On its schedule it does not give way at all, and the blow is as hard as against a wall: only the share between two cars counts.
+      if (e.mode === 'kinematic') push *= mass / (mass + weight);
     }
-    if (push < Math.min(MODELS[e.model].mass, BRUSH_MASS) * BRUSH && e.shoved < SHOVE) return;
+    if (push < Math.min(mass, BRUSH_MASS) * BRUSH && e.shoved < SHOVE) return;
     if (e.mode === 'kinematic') {
       // Hit before the promotion rule saw it coming: it drives on at its own speed, it does not stop dead.
       // (The body can't say: Rapier reports no velocity for a position-driven one.)
@@ -361,12 +364,12 @@ export class TrafficPhysics {
     return false;
   }
 
-  /** Whether a car of the schedule stands in a box now (centre at world z `worldZ`, `offset` metres beside the middle of the road), asked before it has a body. */
-  taken(seed: number, t: number, worldZ: number, offset: number, halfLength: number, halfWidth: number): boolean {
-    const n = carsInRange(seed, t, worldZ - halfLength - LONGEST_HALF - TAKEN_MARGIN, worldZ + halfLength + LONGEST_HALF + TAKEN_MARGIN, this.cars, OUR_LANE_INDEXES);
+  /** Whether a car of the schedule stands in a box now (centre at `at` along the road, `offset` metres beside the middle of the road), asked before it has a body. */
+  taken(seed: number, t: number, at: number, offset: number, halfLength: number, halfWidth: number): boolean {
+    const n = carsInRange(seed, t, at - halfLength - LONGEST_HALF - TAKEN_MARGIN, at + halfLength + LONGEST_HALF + TAKEN_MARGIN, this.cars, OUR_LANE_INDEXES);
     for (let i = 0; i < n; i++) {
       const c = this.cars[i], m = MODELS[c.model];
-      if (!this.removed.has(c.id) && Math.abs(c.z - worldZ) < m.length / 2 + halfLength + TAKEN_MARGIN && Math.abs(c.offset - offset) < m.width / 2 + halfWidth) return true;
+      if (!this.removed.has(c.id) && Math.abs(c.z - at) < m.length / 2 + halfLength + TAKEN_MARGIN && Math.abs(c.offset - offset) < m.width / 2 + halfWidth) return true;
     }
     return false;
   }
