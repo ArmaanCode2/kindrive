@@ -25,7 +25,7 @@ void main() {
 	vec3 c = vec3( 0.0 );
 	if ( near > 0.0 ) c = ( tap( uv + uTexel * vec2( -1.0, -1.0 ) ) + tap( uv + uTexel * vec2( 1.0, -1.0 ) ) + tap( uv + uTexel * vec2( -1.0, 1.0 ) ) + tap( uv + uTexel ) ) * 0.25;
 	float bright = max( c.r, max( c.g, c.b ) ); // (one share for all three: a golden sky throws golden shafts, not red ones)
-	gl_FragColor = vec4( c * ( clamp( bright - 0.75, 0.0, 3.5 ) / max( bright, 0.0001 ) * near * near ), 1.0 );
+	gl_FragColor = vec4( c * ( 0.7 * clamp( bright - 0.75, 0.0, 3.5 ) / max( bright, 0.0001 ) * near * near ), 1.0 );
 }`;
 
 const DRAW_OUT = /* glsl */`
