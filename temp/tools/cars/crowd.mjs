@@ -1,5 +1,5 @@
 // How long the graphics card takes for eight players' cars together, without a room: solo, with seven more cars close ahead that drive along.
-// BASE=http://127.0.0.1:5173 TIER=high VIEWS=chase,cockpit SKY=clear-day GPU=nvidia|amd N=7 node temp/tools/cars/crowd.mjs
+// BASE=http://127.0.0.1:5173 TIER=high VIEWS=chase,cockpit SKY=clear-day GPU=nvidia|amd N=7 CAR=brz IDS=swift,brz (only these around us) node temp/tools/cars/crowd.mjs
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', out = 'temp/tools/out/cars', tiers = (process.env.TIER ?? 'high').split(','), n = Number(process.env.N ?? 7), amd = process.env.GPU === 'amd'; mkdirSync(out, { recursive: true });
@@ -10,10 +10,10 @@ const errors = new Set(), MEASURE = (s) => new Promise((ok) => { const g = __gam
 try {
   const p = await (await browser.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); p.on('pageerror', (e) => errors.add(String(e.stack).slice(0, 500)));
   for (const tier of tiers) {
-    await p.goto(`${base}/?tier=${tier}&seed=7&sky=${process.env.SKY ?? 'clear-day'}`); await p.waitForFunction(() => window.__game?.mode === 'menu', null, { timeout: 15000 }); await p.evaluate(() => __store.update({ graphics: { fpsCap: 0 } }));
+    await p.goto(`${base}/?tier=${tier}&seed=7&sky=${process.env.SKY ?? 'clear-day'}`); await p.waitForFunction(() => window.__game?.mode === 'menu', null, { timeout: 15000 }); await p.evaluate((car) => __store.update({ graphics: { fpsCap: 0 }, driving: { car } }), process.env.CAR ?? 'brz');
     await p.getByRole('button', { name: 'Solo drive' }).click(); await p.waitForFunction(() => __game.mode === 'solo');
-    await p.evaluate(async (n) => {
-      const g = __game, View = g.carView.constructor, ids = g.cockpit.toMake === undefined && !g.toMake ? ['hatchback', 'sedan', 'sports'] : (await import('/src/vehicle/cars.ts')).CAR_IDS, V = g.pos.constructor, Q = g.rot.constructor, views = [];
+    await p.evaluate(async ([n, only]) => {
+      const g = __game, View = g.carView.constructor, ids = g.cockpit.toMake === undefined && !g.toMake ? ['hatchback', 'sedan', 'sports'] : (await import('/src/vehicle/cars.ts')).CAR_IDS.filter((id) => !only || only.includes(id)), V = g.pos.constructor, Q = g.rot.constructor, views = [];
       for (let i = 0; i < n; i++) { const v = new View(g.carMaterial, g.tier.shadowMapSize > 0, [0x2f6fde, 0x2f9e58, 0xe0b021, 0x8a4fd0, 0xd86a1e, 0x23a6b5, 0xd9d9d9][i % 7], g.fadedMaterial); v.setCar(ids[i % ids.length]); g.ctx.scene.add(v.root); views.push(v); v.root.traverse((o) => { o.layers.mask |= g.carView.root.children[0].layers.mask; }); }
       const up = g.carView.update.bind(g.carView); g.carView.update = (pos, rot, w, vel, dt) => { up(pos, rot, w, vel, dt); views.forEach((v, i) => { const p = new V(((i % 3) - 1) * 3.4, 0, 7 + 7 * Math.floor(i / 3) + (i % 3)).applyQuaternion(rot).add(pos); v.setDistance(p.distanceTo(g.rig.camera.position)); v.updateRemote(p, rot, 0, 30, new V(0, 0, 30), dt); }); };
       if (g.toMake) { const m = await import('/src/render/playerModels.ts'); if (m.isShown) { while (!ids.every(m.isShown)) await new Promise((r) => setTimeout(r, 200)); views.forEach((v, i) => v.setCar(ids[i % ids.length])); } if (g.heroLevel < 2) await Promise.all(ids.map((id) => m.loadCar(id, g.heroLevel).then(() => { if (m.readyLevel) for (const make of m.steps(id, g.heroLevel)) make(); }))); if (g.heroLevel === 0 && m.readyLevel) for (const id of ids) { await m.loadCar(id, 1); for (const make of m.steps(id, 1)) make(); }; }
@@ -22,7 +22,7 @@ try {
       const cab = g.cabins, end = cab.end.bind(cab), who = ['jett', 'neon', 'iso', 'sage', 'gekko'], P = g.newPeople ? await import('/src/render/people/index.ts') : null, A = P ? await import('/src/render/avatar.ts') : null;
       if (P) { await Promise.all(who.map((w) => P.loadPerson(w))); for (const w of who) for (let l = g.heroLevel; l <= 2; l++) cab.avatars.prepare(w, l); g.ownLook = 'jett'; }
       cab.end = () => { views.forEach((v, i) => { if (!v.bodyPos) return; cab.setCar(v.bodyPos, v.bodyRot, v.carId); cab.addGlass(); if (P) cab.addOccupant(0, i + 1, 0, 0, 0xd86a1e, who[i % 5], A.personLevel(g.heroLevel, v.bodyPos.distanceTo(g.rig.camera.position))); else cab.addOccupant(0, i + 1, 0, 0, 0xd86a1e); }); end(); };
-    }, n);
+    }, [n, process.env.IDS?.split(',') ?? null]);
     await p.waitForTimeout(3500); await p.evaluate(() => { for (const v of __views) v.setDetail(__game.heroLevel); __game.setHeroDetail(); }); await p.waitForTimeout(600);
     for (const view of (process.env.VIEWS ?? 'chase,cockpit').split(',')) {
       await p.evaluate((v) => __game.rig.setMode(v), view); await p.waitForTimeout(900);
