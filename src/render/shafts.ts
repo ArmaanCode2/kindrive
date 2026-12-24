@@ -18,7 +18,8 @@ uniform sampler2D tFrom;
 uniform vec2 uUsed, uTexel, uSun;
 uniform float uAspect;
 varying vec2 vUv;
-vec3 tap( vec2 uv ) { return texture2D( tFrom, clamp( uv, uTexel, uUsed - uTexel ) ).rgb; }
+// (Clamped from below, too: a pixel that is no number counts as dark, or it would be drawn out over half the picture.)
+vec3 tap( vec2 uv ) { return clamp( texture2D( tFrom, clamp( uv, uTexel, uUsed - uTexel ) ).rgb, 0.0, 40.0 ); }
 void main() {
 	vec2 uv = vUv * uUsed, away = ( vUv - uSun ) * vec2( uAspect, 1.0 );
 	float near = 1.0 - smoothstep( 0.0, ${AROUND.toFixed(2)}, length( away ) );
