@@ -27,7 +27,7 @@ describe('fillCarState (shared with the game) on a real simulation', () => {
     expect(rec.playerId).toBe(2);
     expect(rec.pz).toBeCloseTo(sim.worldZ(), 9);
     expect(rec.px).toBe(s.carCurr.x);
-    expect(rec.runMs).toBe(Math.round(s.runTime * 1000));
+    expect(rec.runMs).toBeCloseTo(s.runTime * 1000, 6);
     expect(rec.tick).toBe(s.tick & 0xffff);
     expect(Math.hypot(rec.qx, rec.qy, rec.qz, rec.qw)).toBeCloseTo(1, 6);
     expect(rec.vz).toBe(s.velocity.z);

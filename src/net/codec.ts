@@ -1,4 +1,4 @@
-// Binary car-state codec: the 38-byte little-endian layout documented in protocol.ts.
+// Binary car-state codec: the 44-byte little-endian layout documented in protocol.ts.
 // Neither function allocates: values go straight between the record and the DataView.
 import type { CarStateRecord } from './contracts';
 import { CAR_STATE_BYTES, CAR_STATE_TYPE } from './protocol';
@@ -12,6 +12,9 @@ const I16_MAX = 32767;
 const Q_MAX = Math.SQRT1_2;
 const Q_STEPS = 1023;
 const Q_SCALE = Q_STEPS / (2 * Q_MAX);
+/** The rest of such a step goes along in 32nds (5 bits, 0 = -16), the rest of a centimetre or millisecond in 256ths (i8). */
+const Q_FINE = 32;
+const FINE = 256;
 
 /** Round and clamp to [lo, hi]; NaN becomes 0 (DataView would otherwise wrap or write garbage). */
 function quantize(value: number, scale: number, lo: number, hi: number): number {
@@ -24,8 +27,27 @@ function packComponent(c: number): number {
   return quantize(c + Q_MAX, Q_SCALE, 0, Q_STEPS);
 }
 
-function unpackComponent(bits: number): number {
-  return bits / Q_SCALE - Q_MAX;
+/** What packComponent left of it, 0..31. */
+function restComponent(c: number, bits: number): number {
+  return quantize((c + Q_MAX) * Q_SCALE - bits, Q_FINE, -Q_FINE / 2, Q_FINE / 2 - 1) + Q_FINE / 2;
+}
+
+function unpackComponent(bits: number, rest: number): number {
+  return (bits + (rest - Q_FINE / 2) / Q_FINE) / Q_SCALE - Q_MAX;
+}
+
+/** What `coarse`, the whole number that was sent for `value`, left of it, in 256ths. 0 for what had to be cut off, and for NaN. */
+function remainder(value: number, coarse: number): number {
+  const r = value - coarse;
+  return r >= -0.51 && r <= 0.51 ? quantize(r, FINE, -128, 127) : 0;
+}
+
+/** The last four bytes, once the whole numbers are in. (Beside encodeCarState, for the same reason as packQuaternion.) */
+function packRest(view: DataView, rec: CarStateRecord): void {
+  view.setInt8(40, remainder(rec.px * 100, view.getInt32(9, true)));
+  view.setInt8(41, remainder(rec.pz * 100, view.getInt32(13, true)));
+  view.setInt8(42, remainder(rec.py * 100, view.getInt16(17, true)));
+  view.setInt8(43, remainder(rec.runMs, view.getInt32(1, true)));
 }
 
 /**
@@ -33,7 +55,7 @@ function unpackComponent(bits: number): number {
  * It takes the record and writes into the view itself, because passing doubles into, or a u32 out of,
  * a call that the JIT does not inline boxes them (a heap allocation per call).
  */
-function packQuaternion(view: DataView, offset: number, rec: CarStateRecord): void {
+function packQuaternion(view: DataView, offset: number, fineAt: number, rec: CarStateRecord): void {
   let x = rec.qx, y = rec.qy, z = rec.qz, w = rec.qw;
   let n = Math.sqrt(x * x + y * y + z * z + w * w);
   if (!(n > 1e-9) || !Number.isFinite(n)) {
@@ -53,17 +75,19 @@ function packQuaternion(view: DataView, offset: number, rec: CarStateRecord): vo
   if (idx === 0) { a = y; b = z; c = w; }
   else if (idx === 1) { b = z; c = w; }
   else if (idx === 2) { c = w; }
-  const bits = (idx << 30) | (packComponent(a * k) << 20) | (packComponent(b * k) << 10) | packComponent(c * k);
+  a *= k; b *= k; c *= k;
+  const pa = packComponent(a), pb = packComponent(b), pc = packComponent(c);
   // Same bytes as setUint32(bits >>> 0), but an int32 never needs boxing.
-  view.setInt32(offset, bits, true);
+  view.setInt32(offset, (idx << 30) | (pa << 20) | (pb << 10) | pc, true);
+  view.setUint16(fineAt, (restComponent(a, pa) << 10) | (restComponent(b, pb) << 5) | restComponent(c, pc), true);
 }
 
-function unpackQuaternion(view: DataView, offset: number, out: CarStateRecord): void {
-  const bits = view.getUint32(offset, true);
+function unpackQuaternion(view: DataView, offset: number, fineAt: number, out: CarStateRecord): void {
+  const bits = view.getUint32(offset, true), fine = view.getUint16(fineAt, true);
   const idx = bits >>> 30;
-  const a = unpackComponent((bits >>> 20) & 1023);
-  const b = unpackComponent((bits >>> 10) & 1023);
-  const c = unpackComponent(bits & 1023);
+  const a = unpackComponent((bits >>> 20) & 1023, (fine >>> 10) & 31);
+  const b = unpackComponent((bits >>> 10) & 1023, (fine >>> 5) & 31);
+  const c = unpackComponent(bits & 1023, fine & 31);
   const rest = 1 - a * a - b * b - c * c;
   const d = rest > 0 ? Math.sqrt(rest) : 0;
   let x: number, y: number, z: number, w: number;
@@ -88,7 +112,7 @@ export function encodeCarState(rec: CarStateRecord, view: DataView): void {
   view.setInt32(9, quantize(rec.px, 100, I32_MIN, I32_MAX), true);
   view.setInt32(13, quantize(rec.pz, 100, I32_MIN, I32_MAX), true);
   view.setInt16(17, quantize(rec.py, 100, I16_MIN, I16_MAX), true);
-  packQuaternion(view, 19, rec);
+  packQuaternion(view, 19, 38, rec);
   view.setInt16(23, quantize(rec.vx, 100, I16_MIN, I16_MAX), true);
   view.setInt16(25, quantize(rec.vy, 100, I16_MIN, I16_MAX), true);
   view.setInt16(27, quantize(rec.vz, 100, I16_MIN, I16_MAX), true);
@@ -98,6 +122,7 @@ export function encodeCarState(rec: CarStateRecord, view: DataView): void {
   view.setInt8(35, quantize(rec.steer, 127, -127, 127));
   view.setUint8(36, quantize(rec.throttle, 255, 0, 255));
   view.setUint8(37, quantize(rec.brake, 255, 0, 255));
+  packRest(view, rec);
 }
 
 /**
@@ -107,14 +132,14 @@ export function encodeCarState(rec: CarStateRecord, view: DataView): void {
  */
 export function decodeCarState(view: DataView, out: CarStateRecord, at = 0): boolean {
   if (view.byteLength - at !== CAR_STATE_BYTES || view.getUint8(at) !== CAR_STATE_TYPE) return false;
-  out.runMs = view.getInt32(at + 1, true);
+  out.runMs = view.getInt32(at + 1, true) + view.getInt8(at + 43) / FINE;
   out.playerId = view.getUint8(at + 5);
   out.flags = view.getUint8(at + 6);
   out.tick = view.getUint16(at + 7, true);
-  out.px = view.getInt32(at + 9, true) / 100;
-  out.pz = view.getInt32(at + 13, true) / 100;
-  out.py = view.getInt16(at + 17, true) / 100;
-  unpackQuaternion(view, at + 19, out);
+  out.px = (view.getInt32(at + 9, true) + view.getInt8(at + 40) / FINE) / 100;
+  out.pz = (view.getInt32(at + 13, true) + view.getInt8(at + 41) / FINE) / 100;
+  out.py = (view.getInt16(at + 17, true) + view.getInt8(at + 42) / FINE) / 100;
+  unpackQuaternion(view, at + 19, at + 38, out);
   out.vx = view.getInt16(at + 23, true) / 100;
   out.vy = view.getInt16(at + 25, true) / 100;
   out.vz = view.getInt16(at + 27, true) / 100;
