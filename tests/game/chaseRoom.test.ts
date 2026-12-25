@@ -62,11 +62,13 @@ describe('police chase, whole pages', () => {
     for (let i = 0; i < 400 && !(r.session.sight.clock(you) > 5000); i++) await p.go(100, follow(cop, r), 2);
     const clock = r.session.sight.clock(you);
     expect(clock).toBeGreaterThan(5000); expect(joined()).toEqual([]);
-    r.wall(); await p.go(900, undefined, 1); r.clear();
+    const log: string[] = [], note = (): void => { log.push(`${Math.round(r.session.runMs())}: ${p.pages.map((x) => `${Math.round(x.session.sight.clock(you))}/${Math.round(x.session.sight.waits(you))}/${x.session.sight.behind(you)}/${x === r ? Math.round(r.z - cop.z) : Math.round(x.session.remotes[you].pose.pz - (x === cop ? cop.z : x.session.remotes[cop.session.you].pose.pz))}${x === r || x.session.remotes[you].visible ? '' : '-'}`).join(' ')}`); };
+    let k = 0; const each = (): void => { if (k++ % 6 === 0) note(); };
+    r.wall(); await p.go(900, each, 1); r.clear();
     expect(r.crashes).toBe(1);
     // It lies there, then it is back, and nobody is near.
     cop.speed = 0; r.speed = 25;
-    await p.go(COME_BACK_MS + 4500, undefined, 1); // (it comes back behind them and drives past: a moment more on the clock)
+    await p.go(COME_BACK_MS + 4500, each, 1); process.stdout.write(`runner ${r.name}, police ${cop.name}\n${log.join('\n')}\n`); // (it comes back behind them and drives past: a moment more on the clock)
     expect(r.director.flow.crashed).toBe(false);
     const stood = p.pages.map((x) => x.session.sight.clock(you));
     for (const [i, x] of p.pages.entries()) { expect(x.session.sight.waits(you), x.name).toBeGreaterThan(6000); expect(stood[i], x.name).toBeGreaterThan(clock - 500); expect(Math.abs(stood[i] - stood[0]), x.name).toBeLessThan(700); }
