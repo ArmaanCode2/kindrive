@@ -117,6 +117,14 @@ export class CrashDirector {
     const ctx = this.ctx;
     if (ctx && !this.wrecks.trafficAt(i).own) this.feedback.wreckGone?.(this.wrecks.trafficPose(i, this.timeline, this.now, ctx.wreckModel, this.from));
   };
+  /** Too many of one driver: the oldest wreck goes, and if we simulate it, out of our simulation as well. */
+  private readonly onOldest = (i: number): void => {
+    const { own, id } = this.wrecks.trafficAt(i);
+    this.onGone(i);
+    if (!own) return;
+    this.sim.applyClaim(id);
+    this.notes.forget(id);
+  };
   private readonly sendWreck = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendWreck(id, runMs, state) ?? false;
   private readonly sendClaim = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendClaim(id, runMs, state) ?? false;
 
@@ -336,7 +344,7 @@ export class CrashDirector {
     if (!own) this.sim.applyClaim(rec.id);
     const look = this.look;
     if (!scheduledCarLook(ctx.runSeed, rec.id, rec.runMs / 1000, look)) look.model = look.colorIndex = 0;
-    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex, own, rec.by);
+    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex, own, rec.by, this.onOldest);
   }
 
   private follow(id: number): void {
