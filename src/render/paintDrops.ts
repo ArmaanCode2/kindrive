@@ -94,7 +94,7 @@ const level = (tile: number): string => (Math.log2(BEADS.size / tile) - 0.6).toF
 
 /**
  * Fragment: the numbers and the runs. vKdGone: how far the car has come, in turns of 1000 m; how near a lamp of its own is; which
- * way the car points (x and z).
+ * way the car points (x and z). vKdSoak: how much water this place takes (DROPS_VERTEX).
  * kdRunning: water on its way over the sheet metal. q: across its way and along it, metres; way: turns of the clock or of the
  * road, and how many lengths of a lane it goes in one. xy: how the water leans, z: how much of it is here, w: how much it has
  * wiped off. A lane winds the same for every drop that takes it; the drop is ahead, its trail thins out behind it.
@@ -104,6 +104,7 @@ uniform vec4 kdBeads;
 uniform vec3 kdDay;
 uniform sampler2D kdDrops;
 varying vec4 vKdGone;
+varying float vKdSoak;
 #ifdef KD_STILL
 #define KD_ON_CAR vKdPolice.xyz
 #else
@@ -124,22 +125,46 @@ vec4 kdRunning( vec2 q, float way, float lengths, float share ) {
 `;
 
 /**
- * Fragment, at the start of the paint: kdN bends with the water. kdFlat: the paint under it; kdBead: how much water is here;
- * kdRim: how near the edge of a drop. In this order (written here, not in the text: that is sent to the players):
+ * Vertex: where on the car this is, how far it has come, and how much water stays here. What holds water is smooth and open to the
+ * sky: paint, glass, glossy trim. No tyres, no rims, no lamp that is lit, no lettering of the police. Most of it lies on what faces up,
+ * less on the sides, none underneath; in the wind it gathers where a surface bends down to the rear (kdRearward).
+ */
+export const DROPS_VERTEX = /* glsl */`
+	#ifdef USE_INSTANCING
+	vec4 kdCarAt = modelMatrix * instanceMatrix[ 3 ], kdCarTo = modelMatrix * instanceMatrix[ 2 ];
+	#else
+	vec4 kdCarAt = modelMatrix[ 3 ], kdCarTo = modelMatrix[ 2 ];
+	#endif
+	vKdGone = vec4( fract( kdCarAt.z * ( kdCarTo.z < 0.0 ? - 0.001 : 0.001 ) ), finish.w, kdCarTo.xz );
+	vKdSoak = 0.0;
+	if ( kdBeads.x > 0.0 ) {
+		float kdOver = clamp( normal.y * 2.0 - 0.4, 0.0, 1.0 ), kdRearward = position.z < 0.0 ? kdBeads.z : 0.0;
+		vKdSoak = clamp( normal.y * 1.6 + 0.85, 0.0, 1.0 ) * ( 0.62 + 0.38 * kdOver ) - 0.22 * ( kdBeads.z - kdRearward );
+		if ( normal.x * normal.x < 0.36 ) vKdSoak += kdRearward * kdOver * clamp( 7.5 - 7.7 * normal.y, 0.0, 0.4 );
+		vKdSoak *= kdBeads.x * clamp( surface.x * 7.0 - 5.0, 0.0, 1.0 ) * clamp( 2.7 - 2.85 * finish.z, 0.0, 1.0 ) * clamp( 1.7 - 3.4 * max( surface.y, surface.z ), 0.0, 1.0 );
+	}
+	#ifdef KD_STILL
+	if ( vKdPolice.w < - 0.5 || vKdPolice.w > 8.5 ) vKdSoak = 0.0;
+	if ( vKdPolice.w == 0.0 ) vKdPolice.xyz = position;
+	#else
+	vKdOnCar = position;
+	#endif
+`;
+
+/**
+ * Fragment, before the paint is lit: kdN bends with the water, and with it kdR, kdFacing and kdSpec: what the paint mirrors is worked
+ * out once, for the drop or for the paint. kdFlat: the paint under it; kdBead: how much water is here; kdRim: how near the edge of a drop. In this order (written here, not in the text: that is sent to the players):
  * - kdFar: how many metres a pixel is, as a power of 2: it says what is still to be seen, and which level of the picture to read.
- * - kdHold: what holds water is smooth and open to the sky: paint, glass, glossy trim. No tyres, no rims, no lamp that is lit, no
- *   lettering of the police.
  * - kdQ: the place in the plane this part faces: from above, from the side, from the ends; the second number grows the way water goes.
- *   kdTo: the way to the car's lamps in the same plane, near enough. kdA and kdB: where the two axes of the plane point in the world,
- *   as if the car stood upright.
- * - kdMuch: most of it lies on what faces up, less on the sides, none underneath. In the wind it gathers where a surface bends down
- *   to the rear, and the beads on top are drawn out (kdLong), from the nose on.
+ *   kdLay: in the wind the beads on top are drawn out to the rear, from the nose on.
  * - High has two sizes of the same picture, turned against each other: small beads between big ones up close; further off only the
  *   big ones, and more of them. Medium has one size between the two.
  * - Runs: down the sides and the ends; in the wind back over the top and along the sides (kdBack: 1 back, -1 down). They wipe off
  *   the beads in their way.
  * - While it rains, High and close by only: where a drop strikes, a ring runs outward for a moment.
- * - kdOwn: the edge of a drop that is turned to a lamp of the car itself has its light.
+ * - kdA and kdB: where the two axes of the plane point in the world, as if the car stood upright. kdLean: how the water leans along
+ *   them, and how high it stands.
+ * - kdOwn: the edge of a drop that is turned to a lamp of the car itself (kdTo: near enough) has its light.
  * (Nothing here may come out as no number: the share of a lamp is held under 1 at the edge of a triangle, and no way has length 0.)
  */
 export const DROPS_BEND = /* glsl */`
@@ -147,45 +172,34 @@ export const DROPS_BEND = /* glsl */`
 		float kdBead = 0.0, kdRim = 0.0, kdOwn = 0.0;
 		if ( kdBeads.x > 0.0 ) {
 			vec3 kdSeeX = dFdx( vViewPosition ), kdSeeY = dFdy( vViewPosition );
-			float kdFar = 0.25 * log2( dot( kdSeeX, kdSeeX ) * dot( kdSeeY, kdSeeY ) + 1e-20 );
-			float kdHold = clamp( ( - 5.88 - kdFar ) * 1.19, 0.0, 1.0 ) * clamp( vKdSurface.x * 7.0 - 5.0, 0.0, 1.0 ) * clamp( 2.7 - 2.85 * vKdFinish.z, 0.0, 1.0 ) * clamp( 1.7 - 3.4 * max( vKdSurface.y, vKdSurface.z ), 0.0, 1.0 );
-			#ifdef KD_STILL
-			if ( vKdPolice.w < - 0.5 || vKdPolice.w > 8.5 ) kdHold = 0.0;
-			#endif
-			if ( kdHold > 0.004 ) {
-				float kdUp = vKdSurface.w, kdTop = kdUp * abs( kdUp ), kdEnd = vKdFinish.w * vKdFinish.w, kdSide = 1.0 - abs( kdTop ) - kdEnd;
+			float kdFar = 0.25 * log2( dot( kdSeeX, kdSeeX ) * dot( kdSeeY, kdSeeY ) + 1e-20 ), kdHold = clamp( - 7.0 - 1.19 * kdFar, 0.0, 1.0 );
+			if ( vKdSoak * kdHold > 0.004 ) {
+				float kdTop = vKdSurface.w * abs( vKdSurface.w ), kdEnd = vKdFinish.w * vKdFinish.w, kdSide = 1.0 - abs( kdTop ) - kdEnd, kdBlown = kdBeads.z;
 				bool kdOnTop = kdTop > max( kdSide, kdEnd ), kdBeside = ! kdOnTop && kdSide > kdEnd;
-				vec3 kdP = KD_ON_CAR, kdLamp = vec3( kdP.x > 0.0 ? 0.66 : - 0.66, 0.88, kdP.z > 0.0 ? 2.1 : - 2.1 ) - kdP, kdA = vec3( vKdGone.w, 0.0, - vKdGone.z ), kdB = vec3( 0.0, - 1.0, 0.0 );
-				vec2 kdQ = vec2( kdP.x, - kdP.y ), kdTo = vec2( kdLamp.x, - kdLamp.y );
-				if ( kdOnTop ) { kdQ.y = - kdP.z; kdTo.y = - kdLamp.z; kdB = vec3( - vKdGone.z, 0.0, - vKdGone.w ); }
-				else if ( kdBeside ) { kdQ.x = kdP.z; kdTo.x = kdLamp.z; kdA = vec3( vKdGone.z, 0.0, vKdGone.w ); }
-				float kdBlown = kdBeads.z, kdRear = kdP.z < 0.0 ? kdBlown : 0.0, kdOver = clamp( kdUp * 2.0 - 0.4, 0.0, 1.0 );
-				float kdMuch = kdBeads.x * ( clamp( kdUp * 1.6 + 0.85, 0.0, 1.0 ) * ( 0.62 + 0.38 * kdOver ) - 0.22 * ( kdBlown - kdRear ) + ( kdSide < 0.36 ? kdRear * kdOver * clamp( 7.5 - 7.7 * kdUp, 0.0, 0.4 ) : 0.0 ) );
-				float kdLong = kdOnTop ? 1.0 - 0.38 * kdBlown : 1.0, kdSmall = clamp( ( - 7.0 - kdFar ) * 1.11, 0.0, 1.0 );
-				vec2 kdLay = vec2( kdQ.x, ( kdQ.y + 2.7 ) * kdLong ), kdSlope;
+				vec3 kdP = KD_ON_CAR;
+				vec2 kdQ = kdOnTop ? vec2( kdP.x, - kdP.z ) : vec2( kdBeside ? kdP.z : kdP.x, - kdP.y ), kdLay = vec2( kdQ.x, kdQ.y + 2.7 );
+				if ( kdOnTop ) kdLay.y *= 1.0 - 0.38 * kdBlown;
+				float kdSmall = clamp( - 7.77 - 1.11 * kdFar, 0.0, 1.0 ), kdHere;
 				vec4 kdDrop;
-				float kdHere;
 				if ( kdBeads.w > 0.0 ) {
-					kdDrop = textureLod( kdDrops, ( kdLay.yx + 0.31 ) * ${WIDE}, kdFar + ${level(BEADS.wide)} );
-					kdSlope = kdDrop.yx * 2.0 - 1.0;
-					kdHere = clamp( ( kdDrop.z - 1.0 + min( ( kdMuch * ( 1.35 - 0.59 * kdSmall ) - kdDrop.a ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
+					kdDrop = textureLod( kdDrops, ( kdLay.yx + 0.31 ) * ${WIDE}, kdFar + ${level(BEADS.wide)} ).yxzw;
+					kdHere = clamp( ( kdDrop.z - 1.0 + min( ( vKdSoak * ( 1.35 - 0.59 * kdSmall ) - kdDrop.w ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
 					if ( kdSmall > 0.0 ) {
 						vec4 kdTiny = textureLod( kdDrops, kdLay * ${SMALL}, kdFar + ${level(BEADS.tile)} );
-						float kdToo = kdSmall * clamp( ( kdTiny.z - 1.0 + min( ( kdMuch * 1.12 - kdTiny.a ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
-						if ( kdToo > kdHere ) { kdHere = kdToo; kdDrop.z = kdTiny.z; kdSlope = kdTiny.xy * 2.0 - 1.0; }
+						float kdToo = kdSmall * clamp( ( kdTiny.z - 1.0 + min( ( vKdSoak * 1.12 - kdTiny.w ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
+						if ( kdToo > kdHere ) { kdHere = kdToo; kdDrop = kdTiny; }
 					}
 				} else {
 					kdDrop = textureLod( kdDrops, kdLay * ${ONE}, kdFar + ${level(BEADS.one)} );
-					kdSlope = kdDrop.xy * 2.0 - 1.0;
-					kdHere = clamp( ( kdDrop.z - 1.0 + min( ( kdMuch * 1.25 - kdDrop.a ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
+					kdHere = clamp( ( kdDrop.z - 1.0 + min( ( vKdSoak * 1.25 - kdDrop.w ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
 				}
-				kdSlope.y *= kdLong;
+				vec3 kdLean = vec3( kdDrop.xy * 2.0 - 1.0, kdDrop.z );
 				float kdBack = kdOnTop ? kdBlown : kdBeside ? 2.0 * kdBlown - 1.0 : -1.0;
 				if ( kdBeads.y * abs( kdBack ) > 0.02 ) {
 					bool kdAlong = kdBeside && kdBack > 0.0;
 					vec4 kdRun = kdRunning( kdAlong ? vec2( kdQ.y, - kdQ.x ) : kdBeside ? vec2( kdQ.x + 0.7 * kdBlown * kdQ.y, kdQ.y ) : kdQ, kdBack > 0.0 ? vKdGone.x : kdTime * 0.001, kdBack > 0.0 ? 22.0 : 55.0, ( kdBack > 0.0 ? 0.95 : 0.62 ) * kdBeads.y * abs( kdBack ) );
 					kdHere *= 1.0 - kdRun.w;
-					if ( kdRun.z > kdHere ) { kdSlope = kdAlong ? vec2( - kdRun.y, kdRun.x ) : kdRun.xy; kdHere = kdRun.z; kdDrop.z = 1.0 - dot( kdSlope, kdSlope ); }
+					if ( kdRun.z > kdHere ) { kdHere = kdRun.z; kdLean = vec3( kdAlong ? vec2( - kdRun.y, kdRun.x ) : kdRun.xy, 1.0 - dot( kdRun.xy, kdRun.xy ) ); }
 				}
 				#ifndef KD_GLASS
 				if ( kdOnTop && kdSmall * kdBeads.w * kdBeads.y > 0.55 ) {
@@ -194,30 +208,32 @@ export const DROPS_BEND = /* glsl */`
 					if ( kdAge < 1.0 ) {
 						vec2 kdOut = kdQ - ( kdCell + 0.25 + 0.5 * fract( kdH.xy + mod( floor( kdLife ), 97.0 ) * vec2( 0.618, 0.7245 ) ) ) / 11.0;
 						float kdWide = length( kdOut ) + 1e-5, kdRing = kdWide - 0.004 - 0.017 * kdAge, kdHit = ( 1.0 - kdAge ) * clamp( 1.7 - 480.0 * abs( kdRing ), 0.0, 1.0 );
-						if ( kdHit > kdHere ) { kdHere = kdHit; kdSlope = kdOut * ( ( kdRing > 0.0 ? 0.75 : - 0.75 ) / kdWide ); kdDrop.z = 0.45; }
+						if ( kdHit > kdHere ) { kdHere = kdHit; kdLean = vec3( kdOut * ( ( kdRing > 0.0 ? 0.75 : - 0.75 ) / kdWide ), 0.45 ); }
 					}
 				}
 				#endif
 				kdBead = kdHere * kdHold;
-				kdRim = 1.0 - kdDrop.z;
-				if ( vKdGone.y > 0.02 ) kdOwn = min( vKdGone.y, 1.0 ) * clamp( 2.0 * dot( kdSlope, kdTo ) * inversesqrt( dot( kdTo, kdTo ) + 1e-6 ) - 0.2, 0.0, 1.0 );
-				kdSlope *= 1.45 * kdBead;
-				kdN = normalize( kdFlat + kdA * kdSlope.x + kdB * kdSlope.y );
+				if ( kdBead > 0.004 ) {
+					kdRim = 1.0 - kdLean.z;
+					vec3 kdA = vec3( vKdGone.w, 0.0, - vKdGone.z ), kdB = vec3( 0.0, - 1.0, 0.0 );
+					if ( kdOnTop ) kdB = vec3( - vKdGone.z, 0.0, - vKdGone.w ); else if ( kdBeside ) kdA = vec3( vKdGone.z, 0.0, vKdGone.w );
+					if ( vKdGone.y > 0.02 ) {
+						vec3 kdLamp = vec3( kdP.x > 0.0 ? 0.66 : - 0.66, 0.88, kdP.z > 0.0 ? 2.1 : - 2.1 ) - kdP;
+						vec2 kdTo = kdOnTop ? vec2( kdLamp.x, - kdLamp.z ) : vec2( kdBeside ? kdLamp.z : kdLamp.x, - kdLamp.y );
+						kdOwn = min( vKdGone.y, 1.0 ) * clamp( 2.0 * dot( kdLean.xy, kdTo ) * inversesqrt( dot( kdTo, kdTo ) + 1e-6 ) - 0.2, 0.0, 1.0 );
+					}
+					kdN = normalize( kdFlat + ( kdA * kdLean.x + kdB * kdLean.y ) * ( 1.45 * kdBead ) );
+					kdR = reflect( - kdV, kdN );
+					kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 );
+					kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
+				}
 			}
 		}
 `;
 
-/**
- * Fragment, when the paint under the water has its light: a drop is a lens. Light that comes in on the side toward it gathers on
- * the other. From here on kdR and kdFacing are those of the drop.
- */
+/** Fragment, when the paint under the water has its light: a drop is a lens. Light that comes in on the side toward it gathers on the other. */
 export const DROPS_LENS = /* glsl */`
-		if ( kdBead > 0.0 ) {
-			outgoingLight *= mix( 1.0, clamp( 0.96 - 1.5 * dot( kdN - kdFlat, kdDay ), 0.25, 2.2 ) * ( 1.0 - 0.45 * clamp( kdRim * 2.2 - 1.2, 0.0, 1.0 ) ), kdBead );
-			kdR = reflect( - kdV, kdN );
-			kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 );
-			kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
-		}
+		if ( kdBead > 0.0 ) outgoingLight *= mix( 1.0, clamp( 0.96 - 1.5 * dot( kdN - kdFlat, kdDay ), 0.25, 2.2 ) * ( 1.0 - 0.45 * clamp( kdRim * 2.2 - 1.2, 0.0, 1.0 ) ), kdBead );
 `;
 
 /** Fragment, before the lacquer: in one spot of every drop, where it mirrors the light of the day, it mirrors all of it. */

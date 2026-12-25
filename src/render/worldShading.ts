@@ -15,7 +15,7 @@ import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
 import { noiseTexture } from './noise';
-import { DROPS, DROPS_BEND, dropsGlint, DROPS_LENS, DROPS_PARS, DROPS_SHARE } from './paintDrops';
+import { DROPS, DROPS_BEND, dropsGlint, DROPS_LENS, DROPS_PARS, DROPS_SHARE, DROPS_VERTEX } from './paintDrops';
 import { BEACON_LIGHT, BEACONS, POLICE_COLOR, POLICE_VERTEX } from './policeGlsl';
 import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
 
@@ -324,6 +324,8 @@ attribute vec4 finish;
 varying vec4 vKdSurface;
 varying vec4 vKdFinish;
 varying vec4 vKdGone;
+varying float vKdSoak;
+uniform vec4 kdBeads;
 #ifndef KD_STILL
 varying vec3 vKdOnCar;
 #endif
@@ -680,17 +682,17 @@ const FRAGMENT_LIGHT = /* glsl */`
 		// Every piece has come to lie a little askew.
 		kdN = normalize( kdN + ( fract( kdPiece * vec3( 7.13, 13.7, 29.3 ) ) - 0.5 ) * ( 0.5 * kdBroken ) );
 		#endif
-${DROPS_BEND}		#ifdef KD_STILL
+		#ifdef KD_STILL
 		float kdFlakes = kdFoil > 0.0 || vKdPolice.w > 0.5 ? 0.0 : 1.0; // (police paint is plain)
 		#else
 		const float kdFlakes = 1.0;
 		#endif
 		vec3 kdLook = clamp( vKdFinish.xyz, 0.0, 1.0 );
 		float kdCoat = clamp( vKdSurface.x, 0.0, 1.0 ), kdMetal = kdLook.x * kdFlakes, kdRough = kdLook.y, kdOpen = 1.0 - kdLook.z;
-		float kdFacing = clamp( dot( kdFlat, kdV ), 0.0, 1.0 ), kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
+		float kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 ), kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
 		vec3 kdLampSeen = kdLampColor * ( 1.3 * ( 1.0 - kdCover ) * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
 		if ( kdBeacons > 0.0 ) kdLampSeen += kdBeaconMirror( vKdWorld, kdR, 5.0, 60.0 ) * 1.5;
-		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
+${DROPS_BEND}		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
 		if ( kdMetal > 0.0 ) {
 			// The flakes lie flat: looked at from the side the colour is deeper.
 			vec3 kdBase = diffuseColor.rgb * mix( 0.36, 1.0, kdFacing );
@@ -783,19 +785,7 @@ const PAINT_COLOR = /* glsl */`
 	#endif
 	${POLICE_VERTEX}	vKdSurface = vec4( surface.xyz, normal.y );
 	vKdFinish = vec4( finish.xyz, normal.z );
-	// Where on the car this is, for the rain on it; and how far the car has come (paintDrops.ts).
-	#ifdef KD_STILL
-	if ( vKdPolice.w == 0.0 ) vKdPolice.xyz = position;
-	#else
-	vKdOnCar = position;
-	#endif
-	#ifdef USE_INSTANCING
-	vec4 kdCarAt = modelMatrix * instanceMatrix[ 3 ], kdCarTo = modelMatrix * instanceMatrix[ 2 ];
-	#else
-	vec4 kdCarAt = modelMatrix[ 3 ], kdCarTo = modelMatrix[ 2 ];
-	#endif
-	vKdGone = vec4( fract( kdCarAt.z * ( kdCarTo.z < 0.0 ? - 0.001 : 0.001 ) ), finish.w, kdCarTo.xz );
-`;
+${DROPS_VERTEX}`;
 const SPIN_NORMAL = /* glsl */`
 	#ifdef KD_SPIN
 	float kdC = 1.0, kdS = 0.0;
