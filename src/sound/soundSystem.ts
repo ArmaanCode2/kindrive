@@ -115,7 +115,7 @@ const CHARACTER: Record<CarId, { bark: number; spit: number; whine: number; inle
   brz: { bark: 0.35, spit: 0.3, whine: 0.024, inlet: 0.28, turbo: 0, seats: 0.54 }, porsche: { bark: 0.45, spit: 0.55, whine: 0.13, inlet: 0.32, turbo: 0, seats: 0.41 },
   m8: { bark: 0.4, spit: 0.45, whine: 0.018, inlet: 0.24, turbo: 0.1, seats: 0.5 }, scorpio: { bark: 0.25, spit: 0, whine: 0.028, inlet: 0.22, turbo: 0.2, seats: 0.5 },
   alto: { bark: 0.18, spit: 0, whine: 0.034, inlet: 0.3, turbo: 0, seats: 0.6 },
-  wrangler: { bark: 0.3, spit: 0, whine: 0.045, inlet: 0.26, turbo: 0, seats: 0.52 },
+  wrangler: { bark: 0.3, spit: 0, whine: 0.055, inlet: 0.26, turbo: 0, seats: 0.52 },
 };
 /** How much an engine's loudness wanders. */
 const BREATH = 0.25;

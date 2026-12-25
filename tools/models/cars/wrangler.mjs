@@ -2,7 +2,7 @@
 // simpler. Its lamps, grille, arches and spare wheel are made by hand (wranglerParts.mjs), and so is all one sits in (wranglerInside.mjs).
 import { MAT, OWN } from '../materials.mjs';
 import { compact, openness, simplify, weld } from '../mesh.mjs';
-import { EDGE, fewer, inward, made, simpler, smooth, stage, wheelLevel, withOwn, within, farBand } from '../refine.mjs';
+import { EDGE, fewer, inward, made, plain, simpler, smooth, stage, wheelLevel, withOwn, within, farBand } from '../refine.mjs';
 import { craft, rounder } from './wranglerCraft.mjs';
 import { LOOKS } from './wranglerLooks.mjs';
 import { outside, wheel as wheelBy } from './wranglerParts.mjs';
@@ -93,7 +93,7 @@ const SHARES = [
   { mats: [L.clad], where: arch, counts: [4000, 760, 420, 0], errors: [0.0004, 0.0015, 0.006, 0], soft: 0.6 },
   { mats: null, counts: [10400, 2500, 1150, 200], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
 ];
-const by = (level) => { const bins = { body: [] }, k = craft(bins, level, [1, 0.44, 0.3, 0.17]); outside(k, L); if (level === 2) for (const { box, mat } of things.values()) { const mid = box.lo.map((x, i) => (x + box.hi[i]) / 2); k.block('body', (u, v, w) => [mid[0] + u, mid[1] + v, mid[2] + w], ...box.lo.map((x, i) => (box.hi[i] - x) * (mid[2] > 1.6 && mid[2] < 1.7 ? 0.62 : 0.9)), 0, mat); } return bins.body; };
+const by = (level) => { const bins = { body: [] }, k = craft(bins, level, [1, 0.44, 0.3, 0.17]); outside(k, L); if (level === 2) for (const { box, mat } of things.values()) { const mid = box.lo.map((x, i) => (x + box.hi[i]) / 2); k.block('body', (u, v, w) => [mid[0] + u, mid[1] + v, mid[2] + w], ...box.lo.map((x, i) => (box.hi[i] - x) * (mid[2] > 1.6 && mid[2] < 1.7 ? 0.62 : mat === L.hook ? 0.6 : 0.9)), 0, mat); } return bins.body; };
 /** The model's bodywork, rounder on High, simpler below, with what is made by hand for this level, and the sky each point sees. */
 function body(level) {
   const plainly = (t) => t.mat === L.under || t.mat === L.hole;
@@ -106,10 +106,12 @@ function body(level) {
 }
 /** From the car's space to the steering wheel's: middle of the rim at the origin, facing the driver, 1 = its radius. (As bakeCar.mjs does it with what it sorted itself.) */
 const facing = (() => { const { at, tilt, radius } = STEERING, c = Math.cos(tilt), s = Math.sin(tilt), back = ([x, y, z]) => [x, y * c + z * s, z * c - y * s]; return (t) => ({ mat: t.mat, v: t.v.map((p) => back(p.map((x, i) => (x - at[i]) / radius))), n: t.n.map(back) }); })();
+/** The housings of the door mirrors: so near to the driver that the picture of the world is cut off before them (its camera's near plane), so the cabin has them, too. */
+const mirrors = (level) => { const l = model.filter((t) => t.mat !== MAT.paint && t.mat !== L.mirror && t.v.every(([x, y, z]) => Math.abs(x) > 0.77 && y > 1.1 && y < 1.46 && z > 0.2 && z < 0.44)); return level ? plain(l, [0, 330, 110][level] ?? 0, [0.001, 0.003, 0.006, 0.012]) : l; };
 const rooms = [];
 /** The inside, made for this level. */
 function room(level, part) {
-  rooms[level] ??= (() => { const b = { cabin: [], shell: [], steering: [] }; inside(craft(b, level), L); b.steering = b.steering.map(facing); return b; })();
+  rooms[level] ??= (() => { const b = { cabin: [], shell: [], steering: [] }; inside(craft(b, level), L); b.steering = b.steering.map(facing); b.cabin.push(...mirrors(level)); return b; })();
   if (!rooms[level][part].length) return null;
   const m = weld(rooms[level][part]), s = { ...m, ao: part === 'cabin' ? openness(m, [simplify(m, 16000)], undefined, 0.02) : part === 'steering' ? openness(m, [simplify(m, 6000)], undefined, 0.05).map((x) => 0.4 + 0.6 * x) : m.mat.map(() => 1) };
   console.log(part, level, m.i.length / 3); return level > 1 && part !== 'steering' ? inward(compact(s), 0.7, 1.7, 0.01) : s;

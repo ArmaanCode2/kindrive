@@ -72,6 +72,7 @@ export function outside(k, L) {
   // ---- what is behind the seven slots: the dark, and a net of wire that follows the face of the grille.
   const face = curve([[0.725, 1.816], [0.82, 1.808], [0.92, 1.792], [1.0, 1.772], [1.075, 1.744]]), at = (y) => face((y - 0.725) / 0.35)[1] - 0.004;
   sheet(B, level > 1 ? 4 : 8, n(6, 2), (u, v) => { const y = mix(0.735, 1.075, v), x = mix(-0.35, 0.35, u); return [x, y, at(y) - 0.05]; }, L.hole, { face: [0, 0.9, 4] });
+  for (const s of [1, -1]) sheet(B, 1, n(6, 2), (u, v) => { const y = mix(0.735, 1.075, v); return [s * 0.349, y, at(y) - 0.052 + 0.062 * u]; }, L.hole, { face: [0, 0.9, 1.8] }); // (closed at both ends, or one looks through the last slot past it)
   for (const x of [-0.302, -0.202, -0.101, 0, 0.101, 0.202, 0.302]) {
     if (level > 2) continue;
     const rows = [30, 20, 9][level], cols = [4, 3, 0][level], wire = [0.0015, 0.0022, 0.0045][level], wide = 0.031;
@@ -79,6 +80,9 @@ export function outside(k, L) {
     for (let i = 0; i < rows; i++) { const y = mix(0.752, 1.066, i / (rows - 1)); strip([x - wide, y], [x + wide, y], false); }
     for (let i = 0; i < cols; i++) { const u = x + mix(-0.021, 0.021, i / (cols - 1)); for (let j = 0; j < n(5, 3); j++) { const m = n(5, 3); strip([u, mix(0.745, 1.07, j / m)], [u, mix(0.745, 1.07, (j + 1) / m)], true); } }
   }
+
+  // ---- a flat holder for the number plate under the bumper (render/plates.ts), the same on every level.
+  nub(B, ahead(0, 0.462, 1.9), 0.462, 0.116, 0.086, L.clad, 0.97);
 
   // ---- the vent in the cowl before the windscreen: black, with ribs across. (The model has strips there that sink into the paint.)
   upTo(2, () => { const Q = (u, v, w = 0) => { const z = 0.688 + v; return [u, 1.2812 - 0.066 * (z - 0.6) - 0.055 * u * u + w, z]; }, wide = 0.45; const line = []; for (const [v, d] of [[-0.052, 1], [0.052, -1]]) for (let i = 0; i <= 6; i++) line.push([d * (i / 6 - 0.5) * wide, v]);

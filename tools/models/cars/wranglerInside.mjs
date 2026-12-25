@@ -268,7 +268,7 @@ function cage(k) {
 const lining = (x, z) => curve([[1.742], [1.758], [1.766], [1.771], [1.776], [1.782], [1.784], [1.78], [1.768]])(clamp((0.29 - z) / 1.95))[0] - 0.045 * (Math.abs(x) / 0.7) ** 4;
 function roof(k) {
   const { L, sheet, plate, frame, block, tube, lathe, box, upTo, bolt, nub, both, n, level } = k, S = 'shell';
-  sheet(S, 1, 1, (u, v) => { const x = mix(-0.715, 0.715, u), z = mix(0.29, -1.665, v); return [x, lining(x, z), z]; }, L.lining, { face: MID, us: level > 1 ? [0, 0.15, 0.5, 0.85, 1] : [0, 0.04, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.96, 1], vs: even(n(14, 4)) });
+  sheet(S, 1, 1, (u, v) => { const x = mix(-0.715, 0.715, u), z = mix(0.29, -1.622, v); return [x, lining(x, z), z]; }, L.lining, { face: MID, us: level > 1 ? [0, 0.15, 0.5, 0.85, 1] : [0, 0.04, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.96, 1], vs: even(n(14, 4)) });
   const under = (x, z, w = 0) => on([x, lining(x, z) - 0.001 - w, z], { lean: -Math.PI / 2 }); // (u to the right, v behind, w down)
   // Two lids that come off: their edges, the knobs and the clamps that hold them.
   upTo(1, () => {
@@ -291,13 +291,13 @@ function roof(k) {
     const X = (y) => curve([[0.79], [0.785], [0.772], [0.757], [0.739]])(clamp((y - 1.29) / 0.37))[0], quarter = [[1.3, -0.62], [1.3, -0.9], [1.3, -1.2], [1.305, -1.47], [1.34, -1.505], [1.5, -1.496], [1.63, -1.482], [1.664, -1.45], [1.668, -1.2], [1.668, -0.9], [1.665, -0.63], [1.63, -0.588], [1.5, -0.586], [1.34, -0.588]].map(([y, z]) => [s * (X(y) - 0.006), y, z]); tube(S, curve(quarter, true), [0.026, 0.022], L.hard, { n: 32, around: 6, up: [s, 0, 0], closed: true });
     // The post between them, what is over both windows, the corner behind.
     sheet(S, n(6, 2), n(6, 2), (u, v) => { const y = mix(1.275, 1.72, v), t = Math.sin(Math.PI * u) ** 0.5; return [s * (paneX(y) + 0.006 - 0.022 * t), y, mix(-0.355, -0.605, u)]; }, L.lining, { face: MID });
-    sheet(S, n(12, 4), 2, (u, v) => { const z = mix(0.2, -1.665, u); return [s * mix(0.732, 0.69, v), mix(1.655, lining(0.69, z) + 0.03, v), z]; }, L.lining, { face: MID });
-    sheet(S, n(6, 2), n(6, 2), (u, v) => { const y = mix(1.19, 1.745, v), a = [X(clamp(y, 1.29, 1.66)) - 0.012, -1.488], b = [0.545, -1.7 + 0.075 * (y - 1.2)], c = [0.72, -1.655], w0 = (1 - u) ** 2, w1 = 2 * u * (1 - u), w2 = u * u; return [s * (a[0] * w0 + c[0] * w1 + b[0] * w2), y, a[1] * w0 + c[1] * w1 + b[1] * w2]; }, L.lining, { face: MID });
+    sheet(S, n(12, 4), 2, (u, v) => { const z = mix(0.2, -1.6, u); return [s * mix(0.732, 0.69, v), mix(1.655, lining(0.69, z) + 0.012, v), z]; }, L.lining, { face: MID });
+    sheet(S, n(6, 2), n(6, 2), (u, v) => { const y = mix(1.19, 1.745, v), a = [X(clamp(y, 1.29, 1.66)) - 0.012, -1.488], b = [0.545, -1.685 + 0.1 * (y - 1.2)], c = [0.72, -1.638], w0 = (1 - u) ** 2, w1 = 2 * u * (1 - u), w2 = u * u; return [s * (a[0] * w0 + c[0] * w1 + b[0] * w2), y, a[1] * w0 + c[1] * w1 + b[1] * w2]; }, L.lining, { face: MID });
     // A visor, folded up under the beam; the loop beside it.
     const V = on([s * 0.35, 1.7235, 0.2], { lean: -Math.PI / 2 + 0.34 }); plate(S, V, box(0.44, 0.13, 0.022), L.wrap, { d: 0.014, b: 0.006, n: 3 }); tube(S, (t) => V(mix(-0.17, 0.17, t), -0.062, 0.006), 0.0055, L.hard, { n: 1, around: 8, ends: false }); upTo(1, () => { frame(S, moved(V, 0, 0, 0.014), box(0.17, 0.066, 0.008), box(0.162, 0.058, 0.006), L.hard, { d: 0.0015, b: 0.0005, n: 1 }); const q = on([s * 0.47, 1.695, 0.29], { lean: -0.6 }); tube(S, (t) => { const a = t * Math.PI; return q(0.017 * Math.cos(a), -0.02 * Math.sin(a), 0.004); }, 0.0028, L.steel, { n: 10, around: 6, up: [0, 0, 1] }); });
   });
   // Over the rear window and beside it.
-  sheet(S, 4, n(4, 2), (u, v) => { const x = mix(0.72, -0.72, u); return [x, mix(1.655, lining(x, -1.66) + 0.003, v), -1.664 + 0.012 * v]; }, L.lining, { face: MID });
+  sheet(S, 4, n(4, 2), (u, v) => { const x = mix(0.72, -0.72, u); return [x, mix(1.655, lining(x, -1.62) + 0.012, v), mix(-1.648, -1.618, v)]; }, L.lining, { face: MID });
   frame(S, on([0, 1.436, -1.688], { turn: Math.PI, lean: 0.075 }), box(1.18, 0.53, 0.05), box(1.07, 0.445, 0.04), L.hard, { d: 0.014, b: 0.005, sides: false });
   // The mirror, on its foot at the glass.
   const M = on([0, 1.602, 0.262], { turn: 0.24, lean: -0.05 }); block(S, moved(M, 0, 0, -0.0185), 0.246, 0.072, 0.034, 0.019, L.hard, { nu: 2, round: 3 }); frame(S, M, box(0.244, 0.07, 0.028, 5), box(0.23, 0.058, 0.023, 5), L.dark, { d: 0.0045, b: 0.002 });
@@ -333,6 +333,6 @@ function afar(k) {
     sheet(S, 1, 2, (u, v) => { const y = mix(1.275, 1.72, v); return [s * (paneX(y) - 0.01), y, mix(-0.355, -0.6, u)]; }, L.lining, { face: MID });
     block(S, (u, v, w = 0) => [s * 0.385 + u, 1.675 + v, -0.53 + w], 0.2, 0.09, 0.1, 0, L.hard);
   });
-  sheet(S, 2, 3, (u, v) => { const x = mix(-0.7, 0.7, u), z = mix(0.29, -1.66, v); return [x, lining(x, z), z]; }, L.lining, { face: MID }); block(S, (u, v, w = 0) => [u, 1.6 + v, 0.27 + w], 0.246, 0.07, 0.03, 0, L.hard);
+  sheet(S, 2, 3, (u, v) => { const x = mix(-0.7, 0.7, u), z = mix(0.29, -1.6, v); return [x, lining(x, z) - 0.01, z]; }, L.lining, { face: MID }); block(S, (u, v, w = 0) => [u, 1.6 + v, 0.27 + w], 0.246, 0.07, 0.03, 0, L.hard);
   lathe(P, W, [[0.205, 0], [0.185, 0.015], [0.165, 0]], MAT.leather, { n: 60 }); lathe(P, W, [[0.07, 0], [0, 0.026]], L.soft, { n: 32 }); block(P, W, 0.35, 0.05, 0.012, 0, L.hard); block(P, moved(W, 0, -0.1), 0.09, 0.15, 0.012, 0, L.satin);
 }
