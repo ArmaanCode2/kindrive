@@ -125,7 +125,7 @@ In the lobby a short card explains the mode that is picked. The room counts who 
 
 ## Endless respawns
 
-Whoever crashes is back on the road after 3.5 seconds: 50 m behind the place, in the lane with the most room, at half the speed they had just before the crash (never slower than 82 km/h). What they hit is gone by then, for everybody, and for the first seconds they drive through the traffic.
+Whoever crashes is back on the road after 3.5 seconds (Co-pilot: 5): 50 m behind the place, in the lane with the most room, at half the speed they had just before the crash (never slower than 82 km/h). What they hit is gone by then, for everybody, and for the first seconds they drive through the traffic.
 
 - **In a room** the leader has a switch in the lobby. It is on in a **Police chase** and off in **Cruise**, **Race** and **Co-pilot** until somebody turns it on. **Last one out** and a strict race never have it, and in a party night every round is as its mode usually is.
 - **Solo:** a switch in the start menu. The way to your first crash is what counts for your record.
