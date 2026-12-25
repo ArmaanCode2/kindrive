@@ -1699,7 +1699,7 @@ describe('away players', () => {
       expect(h.room.snapshot()!.phase).toBe(back ? 'lobby' : 'running'); // (waited for, or not)
     }
     const h = new Harness(), [a] = h.startRun(1);
-    h.toT0(); h.send(a, { t: 'leaveCar', away: false }); expectClosed(a, 'BAD_MESSAGE');
+    h.toT0(); h.send(a, { t: 'leaveCar', away: false }); expect([a.last('error')?.code, h.player(0)!.status]).toEqual(['BAD_MESSAGE', 'driving']);
   });
 
   it('someone out who voted for a restart is not away, and drives in the next run', () => {

@@ -34,12 +34,8 @@ export interface Rules {
   keepMs?: number; runsOut?: boolean;
   /** Runners crash on purpose when their clock has run so long, ms (they need a moment to find something to crash into), and then stay behind the police, until the clock is at nought or for so long, s. */
   dodgeMs?: number; hideS?: number;
-  /** Police who have overtaken every runner may come back so far behind the last one, m, more than what counts as right behind. */
-  turnsM?: number;
-  /** Whoever was right behind a runner who crashed comes back with them, as in the game (WITH_M, or so far behind them, m). */
-  together?: boolean; withM?: number;
-  /** A crash with police behind puts the clock at least here, ms. */
-  jumpMs?: number;
+  /** Whoever was right behind a runner who crashed comes back with them, as with R in the game (WITH_M). */
+  together?: boolean;
   /** The police start so much later, s. Whoever of them is `far` m behind the last runner may come back `near` m behind them. */
   headS?: number; far?: number; near?: number;
   /** A crash: `joins`: a runner is police then, and comes back 200 m behind the last runner. Otherwise 50 m behind the place, half as fast as before; `ends`: a runner is out. */
@@ -192,7 +188,6 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
         const crash = c.sim.snapshot.crash, dodges = !c.police && rules.dodgeMs !== undefined && clocks.ms[c.slot] >= rules.dodgeMs && c.hot >= CRASHES_IN_MS;
         if ((crash || dodges) && c.until === 0) {
           if (c.police) out.policeCrashed++; else out.crashed++;
-          if (!c.police && rules.jumpMs !== undefined && clocks.ms[c.slot] > 0 && clocks.waits(c.slot, t) === 0) clocks.ms[c.slot] = Math.max(clocks.ms[c.slot], rules.jumpMs);
           if (dodges) { c.hides = t + (rules.hideS ?? 60) * 1000; c.hot = 0; }
           c.hit.z = crash?.pz ?? c.z; c.hit.v = crash ? Math.hypot(crash.vx, crash.vz) : Math.hypot(c.vx, c.vz);
           c.until = t + rules.backS * 1000;
@@ -205,9 +200,8 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
           c.until = 0;
           if (rules.crash === 'joins') c.put(seed, t, last.z - 200, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); else c.put(seed, t, c.hit.z - 50, Math.max(SLOWEST_BACK, c.hit.v / 2), cars);
         }
-        const with_ = rules.together && c.police && c.until === 0 ? clocks.lost(c.slot, t) : -1, r = with_ < 0 ? undefined : runs.find((x) => x.slot === with_ && x.until === 0);
-        if (r) { r.back = r.back.t === t ? { t, n: r.back.n + 1 } : { t, n: 0 }; clocks.takes(with_, c.slot, t); const at = placeWith(seed, t / 1000, r.z - (rules.withM ?? WITH_M), r.offset, r.back.n); c.stand(at.z, at.lane, Math.max(SLOWEST_BACK, r.vz)); }
-        if (rules.turnsM !== undefined && c.police && t > head && t / 1000 > c.again && runs.every((r) => r.z < c.z - 20) && t >= last.until) { c.again = t / 1000 + CATCH_UP_S; c.put(seed, t, last.z - within - rules.turnsM, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); }
+        const lost = rules.together && c.police && c.until === 0 ? clocks.lost(c.slot, t) : -1, r = lost < 0 ? undefined : runs.find((x) => x.slot === lost && x.until === 0);
+        if (r) { r.back = r.back.t === t ? { t, n: r.back.n + 1 } : { t, n: 0 }; clocks.takes(lost, c.slot, t); const at = placeWith(seed, t / 1000, r.z - WITH_M, r.offset, r.back.n); c.stand(at.z, at.lane, Math.max(SLOWEST_BACK, r.vz)); }
         if (!c.police && c.z >= gate) { c.done = true; out.away++; out.won = 1; clocks.stop(c.slot); }
         if (c.police && t > head + 5000 && t / 1000 > c.again && last.z - c.z > far) { c.again = t / 1000 + CATCH_UP_S; c.put(seed, t, last.z - near, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); }
       }
