@@ -1,7 +1,7 @@
 // Renderer, sky, fog and lights.
 import * as THREE from 'three';
 import type { Conditions } from '../world/conditions';
-import type { Light } from './atmosphere';
+import { fogEnds, type Light } from './atmosphere';
 import type { Tier } from './quality';
 import { Sky } from './sky';
 import { setFogColor } from './tone';
@@ -73,7 +73,7 @@ const FAINT = 0.08, CLEAR = 0.15;
 export const SHADOW_AHEAD = 10;
 
 /** Light the scene for this frame: sun or moon, sky, fog. `drawDistance`: the tier's. */
-export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<Conditions>, drawDistance: number, hdr: boolean): void {
+export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<Conditions>, drawDistance: number, hdr: boolean, plain = false): void {
   const { scene, sun, ambient } = ctx;
   sun.color.setRGB(l.sun[0], l.sun[1], l.sun[2], THREE.LinearSRGBColorSpace);
   sun.intensity = l.sunPower;
@@ -85,8 +85,7 @@ export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<C
   ambient.groundColor.setRGB(l.below[0], l.below[1], l.below[2], THREE.LinearSRGBColorSpace);
   ambient.intensity = l.ambient;
   const fog = scene.fog as THREE.Fog;
-  fog.near = drawDistance * l.fogNear;
-  fog.far = drawDistance * l.fogFar;
+  fogEnds(fog, l, c.fog, drawDistance, plain);
   setFogColor(fog, l.haze[0], l.haze[1], l.haze[2], hdr);
   // What the rear-view mirror sees above the road (it does not draw the dome).
   (scene.background as THREE.Color).setRGB(l.skyLow[0], l.skyLow[1], l.skyLow[2], THREE.LinearSRGBColorSpace);

@@ -58,7 +58,7 @@ import type { Plates } from '../render/plates';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, smallPlantsSeen, type RenderContext } from '../render/scene';
-import { lightOf, newLight, type Light } from '../render/atmosphere';
+import { fogOver, lightOf, newLight, type Light } from '../render/atmosphere';
 import { sunShown } from '../render/shafts';
 import { Glows } from '../render/glows';
 import { cabinOf, cabinSteps, type Cabin } from '../render/cabinKit';
@@ -2227,7 +2227,7 @@ export class Game {
     this.eyesAt = camZ;
     l.exposure *= 1 + 0.85 * this.eyes;
     l.carLights = Math.max(l.carLights, this.carCover);
-    applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
+    applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr, this.tier.name === 'low');
     this.chunks.setSmallSeen(smallPlantsSeen(l, this.tier.drawDistance));
     if (this.benchmark) this.ctx.sun.shadow.autoUpdate = true; // measured with the shadows a day in the rain has
     WORLD.kdFine.value = this.tier.name === 'low' ? 0 : 1;
@@ -2266,7 +2266,7 @@ export class Game {
       }
     }
     const way = camera.getWorldDirection(this.sunward).z < 0 ? -1 : 1;
-    this.air.begin(c.fog * open, w.kdAirLit.value, road.seed, this.runSeconds, this.originZ, this.tier.drawDistance, (road.elevation(camZ + 25 * way) - road.elevation(camZ)) / (25 * way));
+    this.air.begin(c.fog * open, w.kdAirLit.value, road.seed, this.runSeconds, this.originZ, fogOver(c.fog, this.tier.drawDistance), (road.elevation(camZ + 25 * way) - road.elevation(camZ)) / (25 * way));
     this.air.lamps(road, camZ, way, this.originZ);
     this.glows.begin();
     this.roadLights.level = l.carLights;
@@ -2276,7 +2276,7 @@ export class Game {
     this.roadLights.eye.set(camera.position.x, WORLD.kdRoadY.value, camera.position.z);
     this.roadLights.wet = c.wet * (1 - this.carCover);
     this.roadLights.follow(this.pos, this.rot);
-    const range = this.tier.drawDistance * l.fogFar;
+    const range = (this.ctx.scene.fog as THREE.Fog).far;
     this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
     const drops = c.rain * (1 - this.carCover);
     this.paintWater.update(worldSeconds, drops, this.focusSpeed);

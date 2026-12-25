@@ -19,8 +19,8 @@ import { AIR_LIGHT, LAMP, VOLUME, WORLD } from './worldShading';
 export const AIR_VOLUME = 1;
 /** How much thicker and thinner than usual the banks are; 0: the same everywhere. */
 export const BANKS = 1;
-/** The fog that the thickest bank adds on a way as long as the draw distance, and how much clearer the air is between them. */
-export const THICK = 100, THIN = 0.3;
+/** The fog that the thickest bank adds on a way as long as `over` (fogOver), and how much clearer the air is between them. */
+export const THICK = 100, THIN = 0.6;
 /** How much of the light of the cars' lamps hangs in the fog, of the cones under the street lamps and of the own beam; 0: none. And the wisps low over the road, between the wheels; 0: none. */
 export const CAR_AIR = 1, CONES = 12, BEAMS = 1.2, WISPS = 0.9;
 /** The cone of light under a street lamp in the fog, degrees from the middle to its edge. */
@@ -190,9 +190,9 @@ export class AirVolume {
 
   /**
    * The air of the next picture. `fog` 0..1: how much of a foggy day it is; `lit`: WORLD.kdAirLit; `seed`: the road's, `seconds`: the run's, so that everybody
-   * drives through the same banks at the same place; `originZ`: the floating origin; `slope`: how much the road rises before the camera, for each metre.
+   * drives through the same banks at the same place; `originZ`: the floating origin; `over`: what the fog's distances are a share of (fogOver); `slope`: how much the road rises before the camera, for each metre.
    */
-  begin(fog: number, lit: number, seed: number, seconds: number, originZ: number, drawDistance: number, slope = 0): void {
+  begin(fog: number, lit: number, seed: number, seconds: number, originZ: number, over: number, slope = 0): void {
     this.many = 0;
     this.on = AIR_VOLUME > 0 && this.level !== 'off' && this.works !== false && (fog > HAZE || lit > 0);
     if (!this.on) return;
@@ -200,7 +200,7 @@ export class AirVolume {
     const u = this.uniforms, z = originZ - 0.35 * seconds, x = 0.6 * seconds, own = (seed >>> 0) % 4096;
     const some = Math.min(1, Math.max(0, (fog - HAZE) / 0.12)), much = BANKS * Math.min(1, fog) ** 1.5 * some; // (it comes from nothing, so that nobody sees it switched on)
     this.lampsShow = lit > 0 ? 1 : some;
-    u.uBanks.value.set(Math.min(1, much), (THICK * much) / drawDistance, (0.8 * fog * fog) / drawDistance, 0);
+    u.uBanks.value.set(Math.min(1, much), (THICK * much) / over, (0.8 * fog * fog) / over, 0);
     WORLD.kdVolumeThin.value = THIN * much;
     const round = (v: number): number => v - Math.floor(v);
     u.uBankAt.value.set(round(x / BANK.broad + own * 0.0173), round(z / BANK.broad + own * 0.0311), round(z / BANK.fine + own * 0.0457), round((x * 1.4) / BANK.fine + own * 0.0229));
