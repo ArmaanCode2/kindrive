@@ -5,6 +5,7 @@ import { choiceOf } from '../../src/game/race';
 import { COME_BACK_MS } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { specOf } from '../../src/vehicle/cars';
+import { ROAD } from '../../src/world/road';
 import { Party, type Page } from './pages';
 
 beforeAll(async () => { await initPhysics(); });
@@ -76,6 +77,7 @@ describe('police chase, whole pages', () => {
     // The police let them pass and are behind them again: what was left of the clock is all they have.
     let from = Number.NaN;
     const hunt = follow(cop, r);
+    r.lane = ROAD.laneOffset(0, -1); // (cars can touch here)
     for (let i = 0; i < 400 && joined().length === 0; i++) { await p.go(100, () => { if (r.z < cop.z + 2) cop.speed = 8; else hunt(); }, 2); if (Number.isNaN(from) && r.session.sight.waits(you) === 0) from = r.session.runMs(); }
     expect(joined()).toEqual([{ slot: you, ms: expect.any(Number), by: cop.session.you }]);
     expect(joined()[0].ms - from).toBeLessThan(8000 - stood[p.pages.indexOf(r)] + 700);
