@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import type { CarId } from '../vehicle/cars';
 import { bodyMap, OTHER, PAINT, type BodyMap, type Side } from './bodyMap';
 import { playerCar } from './playerModels';
-import { LIVERY } from './policeGlsl';
+import { LIVERY, LIVERY_HIGH, LIVERY_WIDE } from './policeGlsl';
 
 type P2 = readonly [number, number];
 export type Maps = Record<Side, BodyMap>;
@@ -126,7 +126,7 @@ const LETTERS: Record<string, Glyph> = {
 
 /** The picture while it is made: how far inside the white, and inside the player's colour, each place is, metres. */
 class Sheet {
-  readonly w = Math.round(LIVERY.column * LIVERY.across * LIVERY.perMetre); readonly h = Math.round(LIVERY.height * LIVERY.rows * LIVERY.perMetre);
+  readonly w = LIVERY_WIDE; readonly h = LIVERY_HIGH;
   readonly white = new Float32Array(this.w * this.h).fill(-1); readonly own = new Float32Array(this.w * this.h).fill(-1);
 
   /** Each place of a rectangle anew. */

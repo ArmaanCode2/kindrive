@@ -5,7 +5,8 @@
 //
 // The same for every car: read, place, sort every triangle into a part and a material, take triangles away, work out how much sky
 // each point sees, pack. What is special about one car stands in tools/models/cars/<id>.mjs:
-//   place      from the file to the game (metres, y = 0 the road, +Z ahead, +X left, z = 0 the middle of the car)
+//   place      from the file to the game (metres, y = 0 the road, +Z ahead, +X left, z = 0 the middle of the car). `back`: its nose looks to -Z in the file; `quarter`: to -X
+//              `wide`: this many times as wide as in the file (where the model is not as wide as the car it shows)
 //   sort(q)    where a triangle goes and what it is made of: [part, material], several of them, or null to leave it out.
 //              q: { m: material's name, o: names of its nodes, c: its middle, n: its normal, rgb: its colour, size: of the piece? }
 //              parts: 'body', 'glass', 'wheel' (one is enough: `wheel` says which), 'cabin', 'steering' (turns with the wheel), 'shell' (roof
@@ -24,8 +25,10 @@ import { compact, openness, pack, simplify, weld, WHEEL_DIRS } from './mesh.mjs'
 
 const [id, folder = 'car_models/raw'] = process.argv.slice(2), car = (await import(`./cars/${id}.mjs`)).default, say = (...a) => console.log(...a), t0 = Date.now();
 const COUNTS = { body: [45000, 15000, 6500, 1600], glass: [3000, 1200, 420, 90], wheel: [5000, 1500, 400, 60], cabin: [60000, 22000, 6500, 1500], steering: [9000, 4000, 900, 100], shell: [8000, 3500, 1000, 250], ...car.counts };
-const { parts, colorAt } = readModel(`${folder}/${id}`), P = car.place, turn = P.back ? -1 : 1, bins = { body: [], glass: [], wheel: [], cabin: [], steering: [], shell: [] };
-const point = (p, o) => [turn * p[o] * P.scale + P.x, p[o + 1] * P.scale + P.y, turn * p[o + 2] * P.scale + P.z];
+const { parts, colorAt } = readModel(`${folder}/${id}`), P = car.place, turned = P.quarter ? (x, z) => [z, -x] : P.back ? (x, z) => [-x, -z] : (x, z) => [x, z], bins = { body: [], glass: [], wheel: [], cabin: [], steering: [], shell: [] };
+const wide = P.wide ?? 1, point = (p, o) => { const [x, z] = turned(p[o], p[o + 2]); return [x * P.scale * wide + P.x, p[o + 1] * P.scale + P.y, z * P.scale + P.z]; };
+/** (Where a shape is made wider its normals turn the other way.) */
+const normal = (p, o) => { const [x, z] = turned(p[o], p[o + 2]), n = [x / wide, p[o + 1], z], l = wide === 1 ? 1 : Math.hypot(...n) || 1; return n.map((v) => v / l); };
 
 // ---- which pieces hang together: some things are only told apart by their size or place as a whole.
 function pieces(q) {
@@ -40,7 +43,7 @@ const lost = new Map();
 for (const q of parts) {
   const piece = car.pieces === false ? null : pieces(q);
   for (let t = 0; t < q.i.length; t += 3) {
-    const k = [q.i[t], q.i[t + 1], q.i[t + 2]], v = k.map((i) => point(q.p, i * 3)), n = k.map((i) => [turn * q.n[i * 3], q.n[i * 3 + 1], turn * q.n[i * 3 + 2]]);
+    const k = [q.i[t], q.i[t + 1], q.i[t + 2]], v = k.map((i) => point(q.p, i * 3)), n = k.map((i) => normal(q.n, i * 3));
     // The files are drawn from both sides, the game only from the front: turn what is wound against its normals.
     const a = v[1].map((x, j) => x - v[0][j]), b = v[2].map((x, j) => x - v[0][j]), f = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
     if (n.reduce((s, m) => s + m[0] * f[0] + m[1] * f[1] + m[2] * f[2], 0) < 0) { v.reverse(); n.reverse(); }

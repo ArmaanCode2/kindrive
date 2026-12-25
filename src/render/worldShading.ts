@@ -18,7 +18,7 @@ import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
 import { noiseTexture } from './noise';
 import { DROPS, DROPS_BEND, dropsGlint, DROPS_LENS, DROPS_PARS, DROPS_SHARE, DROPS_STEPS, onCar } from './paintDrops';
-import { BEACON_LIGHT, BEACONS, POLICE_COLOR, POLICE_VERTEX } from './policeGlsl';
+import { BADGE_SETS, BEACON_LIGHT, BEACONS, POLICE_COLOR, POLICE_VERTEX } from './policeGlsl';
 import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
 
 /**
@@ -951,7 +951,7 @@ export const DENT = /* glsl */`
 		float kdIn = kdEnd * smoothstep( 0.95, 2.15, abs( transformed.z ) );
 		vec3 kdMetalAt = transformed;
 		#ifdef KD_STILL
-		if ( kdBadge > - 0.5 ) kdMetalAt.y += 0.57 * mod( floor( kdBadge / 8.0 ), 2.0 ); // (the wreck of a police car is drawn from its middle, what is mounted on it from the road: both have to give way alike)
+		if ( kdBadge > - 0.5 ) kdMetalAt.y += 0.57 * mod( ${BADGE_SETS}, 2.0 ); // (the wreck of a police car is drawn from its middle, what is mounted on it from the road: both have to give way alike)
 		#endif
 		vec3 kdWave = sin( kdMetalAt.yxz * vec3( 7.3, 9.1, 11.7 ) + kdMetalAt.xyx * vec3( 3.1, 2.3, 4.9 ) + vec3( 0.4, 1.9, 3.3 ) );
 		float kdFold = kdEnd * smoothstep( 0.8, 1.25, abs( transformed.z ) ) * ( 1.0 - smoothstep( 1.45, 2.0, abs( transformed.z ) ) );

@@ -17,10 +17,10 @@ const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(4, 8, 5)
 const things: Record<string, THREE.Object3D> = {}, mask = new THREE.MeshBasicMaterial({ color: 0, side: THREE.DoubleSide });
 
 /** Place a model in the game's space (metres, y = 0 the road, +Z ahead, +X left, z = 0 the middle of the car). */
-async function source(id: string, place: { scale: number; back: boolean; x: number; y: number; z: number }): Promise<string[]> {
+async function source(id: string, place: { scale: number; back?: boolean; quarter?: boolean; wide?: number; x: number; y: number; z: number }): Promise<string[]> {
   const g = await new GLTFLoader().loadAsync(`/car_models/raw/${id}/scene.gltf`), o = new THREE.Group(), names = new Set<string>();
   g.scene.traverse((m) => { const q = m as THREE.Mesh; if (q.isMesh) { const s = q.material as THREE.MeshStandardMaterial; s.side = THREE.DoubleSide; names.add(s.name); } else if ((m as THREE.Line).isLine) m.visible = false; });
-  o.add(g.scene); g.scene.scale.multiplyScalar(place.scale); if (place.back) g.scene.rotation.y += Math.PI; o.position.set(place.x, place.y, place.z);
+  o.add(g.scene); g.scene.scale.multiplyScalar(place.scale); if (place.back) g.scene.rotation.y += Math.PI; if (place.quarter) g.scene.rotation.y += Math.PI / 2; o.scale.x = place.wide ?? 1; o.position.set(place.x, place.y, place.z);
   things.source = o; scene.add(o); return [...names];
 }
 /** Show only some materials of the source (a pattern), or all of them; `paint`: give those a colour. */

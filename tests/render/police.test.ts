@@ -10,7 +10,7 @@ import { PlayerCarView } from '../../src/render/playerCarView';
 import { slotColor } from '../../src/render/playerColors';
 import { PoliceCars } from '../../src/render/police';
 import { FLASH, lampLevel } from '../../src/render/policeFlash';
-import { BEACONS, KIT, lamps, LIVERY, POLICE_CARS, POLICE_COLOR, POLICE_VERTEX, policed } from '../../src/render/policeGlsl';
+import { BADGE_SETS, BEACONS, KIT, lamps, LIVERY, LIVERY_HIGH, LIVERY_WIDE, POLICE_CARS, POLICE_COLOR, POLICE_VERTEX, policed } from '../../src/render/policeGlsl';
 import { buildKit, LAMP_GROUPS, type PoliceKit } from '../../src/render/policeKit';
 import { fieldOf, Livery, mapOf, placesOf, outAt, SIDES, whatAt, WORD, wordLength, type Maps, type Places } from '../../src/render/policePaint';
 import { DENT, dented, WORLD } from '../../src/render/worldShading';
@@ -23,7 +23,7 @@ const SLOTS = 8;
 
 describe('what says that a car is a police car', () => {
   /** As the shader takes the red apart (policeGlsl.ts, worldShading.ts), from the number the graphics card gets. */
-  const apart = (v: number) => { const red = Math.fround(v), badge = Math.floor(red / 128) - 1; return { badge, car: badge % 8, low: Math.floor(badge / 8) % 2, slot: Math.floor(badge / 16), dent: Math.floor((red % 128) * 0.5), red: red % 2 }; };
+  const apart = (v: number) => { const red = Math.fround(v), badge = Math.floor(red / 128) - 1, sets = Math.floor((badge + 0.5) * Math.fround(1 / POLICE_CARS)); return { badge, car: badge - POLICE_CARS * sets, low: sets % 2, slot: Math.floor(sets * 0.5), dent: Math.floor((red % 128) * 0.5), red: red % 2 }; };
   it('travels with its colour: which paint, whose number and the dents come back out of it, and the colour stays what it was', () => {
     for (const red of [0, 0.004, 0.37, 1]) for (const front of [0, 0.3, 1]) for (let slot = 0; slot < SLOTS; slot++) for (let car = 0; car < POLICE_CARS; car++) for (const low of [false, true]) {
       const a = apart(policed(dented(red, front), car, slot, low));
@@ -34,11 +34,11 @@ describe('what says that a car is a police car', () => {
   it('has room for every car there is, in the number and in the picture', () => {
     expect(CAR_IDS.length).toBeLessThanOrEqual(POLICE_CARS); expect(LIVERY.across * LIVERY.rows).toBeGreaterThanOrEqual(CAR_IDS.length);
     // As big as every graphics card has to take.
-    expect(LIVERY.column * LIVERY.across * LIVERY.perMetre).toBeLessThanOrEqual(2048); expect(LIVERY.height * LIVERY.rows * LIVERY.perMetre).toBeLessThanOrEqual(2048);
+    expect(LIVERY_WIDE).toBeLessThanOrEqual(2048); expect(LIVERY_HIGH).toBeLessThanOrEqual(2048); expect((LIVERY.digits + LIVERY.digit) * LIVERY.perMetre).toBeLessThan(LIVERY_HIGH);
     // The shader takes it apart with the same numbers.
-    for (const s of ['kdBadge / 16.0', 'mod( kdBadge, 8.0 )', 'floor( kdBadge / 8.0 ), 2.0', '9.0 )']) expect(POLICE_VERTEX).toContain(s);
-    expect(DENT).toContain('floor( kdBadge / 8.0 )'); // (and the shader that dents them all: else what is mounted on a wreck folds another way than its bodywork)
-    expect(POLICE_COLOR).toContain('vKdPolice.w < 8.5');
+    for (const s of [`kdSets = ${BADGE_SETS}`, 'floor( kdSets * 0.5 )', 'mod( kdSets, 2.0 )', `kdBadge - ${POLICE_CARS}.0 * kdSets`, `${POLICE_CARS + 1}.0 )`]) expect(POLICE_VERTEX).toContain(s);
+    expect(DENT).toContain(`mod( ${BADGE_SETS}, 2.0 )`); // (and the shader that dents them all: else what is mounted on a wreck folds another way than its bodywork)
+    expect(POLICE_COLOR).toContain(`vKdPolice.w < ${POLICE_CARS}.5`);
     // No two cars share a field.
     expect(new Set(CAR_IDS.map((_, i) => fieldOf(i).join())).size).toBe(CAR_IDS.length);
   });

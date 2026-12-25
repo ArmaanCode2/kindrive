@@ -1,11 +1,11 @@
 // Does every shader of the game compile, on every quality level? Types, tests and the build do not know: a shader that fails draws nothing, and nobody is told but the console.
 // Goes through High, Medium and Low, each with its shadows and without, by day, at dusk, at night, in clouds, rain, storm and fog, from outside and from the driver's seat, with a police car, a faded
 // car, a crash, the fog of Co-pilot and the change of level with F4. Fails (exit code 1) on any program that is not linked, any error of WebGL, and any error or warning of three.js or the page in the console.
-// BASE=http://127.0.0.1:5173 TIERS=high,mid,low node temp/tools/shaders.mjs. Needs only the page (npm run dev). About two minutes, one level 30 s.
+// BASE=http://127.0.0.1:5173 TIERS=high,mid,low node temp/tools/shaders.mjs. Needs only the page (npm run dev). The levels run side by side in one browser: about a minute.
 import { pathToFileURL } from 'node:url';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', tiers = (process.env.TIERS ?? 'high,mid,low').split(',');
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m;
-const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio'] });
+const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
 /** Every program the page makes, asked once whether it is whole. (Asked at once it would wait for the compiler each time.) */
 const listen = () => {
   const P = WebGL2RenderingContext.prototype, link = P.linkProgram, drop = P.deleteProgram, attach = P.attachShader, open = new Map(), parts = new WeakMap();
@@ -33,7 +33,7 @@ let bad = 0, programs = 0;
 const said = new Set(), tell = (where, what) => { bad++; if (!said.has(what)) console.log(`BAD  ${where}: ${what}`); said.add(what); };
 const began = Date.now();
 try {
-  for (const tier of tiers) {
+  await Promise.all(tiers.map(async (tier) => {
     const page = await (await browser.newContext({ viewport: { width: 960, height: 540 } })).newPage(); let where = `${tier}, load`;
     page.setDefaultTimeout(120000);
     page.on('pageerror', (e) => tell(where, e.message.slice(0, 300)));
@@ -43,7 +43,7 @@ try {
     await page.evaluate(() => { const g = __game, look = g.lookAtSky; g.governor.sample = () => false; g.lookAtSky = function (...a) { look.apply(this, a); if (window.__sky) Object.assign(this.conditions, window.__sky); }; });
     /** Some pictures of it, then every question. */
     const check = async (name, ms = 350) => {
-      where = `${tier}, ${name}`; await page.waitForTimeout(ms);
+      where = `${tier}, ${name}`; await page.waitForTimeout(ms); await page.waitForFunction((n) => __game.renderer.info.render.frame > n + 1, check.frames ?? -1, { timeout: 10000 }).catch(() => {});
       const r = await page.evaluate(() => { const p = __programs(), gl = __game.renderer.getContext(), e = []; for (let i = 0; i < 8; i++) { const c = gl.getError(); if (c === 0) break; e.push(c); } return { ...p, e, tier: __game.tier.name, frames: __game.renderer.info.render.frame }; });
       programs += r.n; for (const b of r.bad) tell(where, `a program is not linked: ${b}`); if (r.e.length) tell(where, `WebGL error ${[...new Set(r.e)].join(', ')}`);
       if (r.frames === check.frames) tell(where, 'no picture was drawn'); check.frames = r.frames;
@@ -73,7 +73,7 @@ try {
     if (tier === tiers[0]) for (let i = 0; i < 4; i++) { await page.keyboard.press('F4'); const r = await check(`F4, press ${i + 1}`, 900); where = `after F4 to ${r.tier}`; }
     console.log(`${tier}: ${programs} programs so far, ${bad} faults, ${Math.round((Date.now() - began) / 1000)} s`);
     await page.context().close();
-  }
+  }));
 } catch (e) { bad++; console.log('BAD ', String(e.stack ?? e).slice(0, 600)); } finally { await browser.close(); }
 console.log(bad === 0 ? `every shader compiles: ${programs} programs, no error, no warning` : `${bad} faults`);
 process.exit(bad === 0 ? 0 : 1);
