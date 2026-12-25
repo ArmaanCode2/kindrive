@@ -11,11 +11,12 @@
 //   frame) close by (crashCamera.ts) instead of the car. Meanwhile `mode` reads 'chase', the camera key does
 //   nothing, and a mode change is kept for endRagdoll(), which gives the player's own view back.
 import * as THREE from 'three';
-import { DEFAULT_CAR } from '../vehicle/cars';
+import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { ORIGIN } from '../vehicle/shapes';
 import { seatEye } from './avatar';
 import { CrashCamera } from './crashCamera';
 import { dolly, hand, push, spring, StartShot, TracksideCamera, type Sprung } from './filmCamera';
+import { newPosture, pitchLimit, posture, turnLimit } from './lookRound';
 
 /** The views of who drives. */
 export type DriverView = 'cockpit' | 'chase' | 'behind' | 'wide';
@@ -159,6 +160,10 @@ export class CameraRig {
   readonly camera: THREE.PerspectiveCamera;
   /** Cockpit eye in car-local coordinates: the driver's, or a passenger seat's (P3). */
   readonly eye = DRIVER_EYE.clone();
+  /** In which car and seat that is, and how one sits there who looks round. */
+  private car: CarId = DEFAULT_CAR;
+  private seat = 0;
+  private readonly posture = newPosture();
   /** How much higher than the eyes the camera in the car sits, metres: the coupe's roof leaves no room for it. */
   eyeRaise = 0;
   /** Degrees added to every view's field of view (settings). */
@@ -285,6 +290,13 @@ export class CameraRig {
   /** The player drives already: be there sooner. */
   hurry(): void { this.start.hurry(); }
 
+  /** The seat that the view from inside is from. */
+  sit(car: CarId, seat: number): void {
+    seatEye(car, seat, this.eye);
+    this.car = car;
+    this.seat = seat;
+  }
+
   /** The camera is in the car (not while it is still on its way there). */
   get seated(): boolean { return this.mode === 'cockpit' && !(this.start.running && this.start.outside); }
 
@@ -394,17 +406,20 @@ export class CameraRig {
   get yaw(): number { return this.lookYaw; }
   get pitch(): number { return this.lookPitch; }
 
-  /** Accumulate free-look; when not looking, ease back to straight ahead. */
+  /** Accumulate free-look; when not looking, ease back to straight ahead. In the car one turns as far as to who sits behind (lookRound.ts). */
   look(dx: number, dy: number, active: boolean, dt: number): void {
     if (active) {
-      this.lookYaw = THREE.MathUtils.clamp(this.lookYaw - dx, -2.6, 2.6);
-      this.lookPitch = THREE.MathUtils.clamp(this.lookPitch - dy, -0.9, 0.6);
+      const inside = this.mode === 'cockpit';
+      this.lookYaw = inside ? this.turned(this.lookYaw - dx) : THREE.MathUtils.clamp(this.lookYaw - dx, -2.6, 2.6);
+      this.lookPitch = THREE.MathUtils.clamp(this.lookPitch - dy, inside ? -pitchLimit(this.lookYaw, -1) : -0.9, inside ? pitchLimit(this.lookYaw, 1) : 0.6);
     } else {
       const k = 1 - Math.exp(-6 * dt);
       this.lookYaw += (0 - this.lookYaw) * k;
       this.lookPitch += (0 - this.lookPitch) * k;
     }
   }
+
+  private turned(yaw: number): number { return THREE.MathUtils.clamp(yaw, -turnLimit(this.car, this.seat, -1), turnLimit(this.car, this.seat, 1)); }
 
   /**
    * Place the camera for this frame.
@@ -492,7 +507,8 @@ export class CameraRig {
     if (this.mode === 'cockpit') {
       const pitch = THREE.MathUtils.clamp(this.basePitch + this.lookPitch - COCKPIT_DOWN, -1.4, 1.4);
       const into = Math.max(-HEAD_TURN_MAX, Math.min(HEAD_TURN_MAX, this.turning * HEAD_TURN)) * this.unrest;
-      this.euler.set(pitch, this.baseYaw + this.lookYaw + into, 0);
+      const yaw = this.turned(this.baseYaw + this.lookYaw), lean = posture(this.car, this.seat, yaw, this.posture);
+      this.euler.set(pitch, yaw + into, 0);
       this.lookQ.setFromEuler(this.euler);
       // Head sway from low-passed acceleration (small, comfort-limited).
       this.accel.copy(vel).sub(this.prevVel).divideScalar(Math.max(dt, 1e-3));
@@ -500,8 +516,9 @@ export class CameraRig {
       const k = 1 - Math.exp(-4 * dt);
       this.tmpV.copy(this.accel).multiplyScalar(-0.0035).clampLength(0, 0.05);
       this.headSway.lerp(this.tmpV, k);
-      this.tmpV.set(this.eye.x, this.eye.y + this.eyeRaise, this.eye.z + 0.04);
-      cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).addScaledVector(this.headSway, this.unrest);
+      this.tmpV.set(this.eye.x + lean.x, this.eye.y + this.eyeRaise, this.eye.z + 0.04 + lean.z);
+      // (Between the seats there is less room to sway.)
+      cam.position.copy(this.tmpV).applyQuaternion(rot).add(pos).addScaledVector(this.headSway, this.unrest * (1 - 0.6 * lean.share));
       cam.quaternion.copy(rot).multiply(this.tmpQ.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, Math.PI)).multiply(this.lookQ);
       cam.fov = 70 + this.fovOffset + 0.55 * widerAt(speed) - 5 * this.drama * this.unrest;
       this.sway(dt);

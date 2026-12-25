@@ -5,12 +5,12 @@ import { TRAFFIC_LEVELS, type TrafficLevel } from '../traffic/conveyor';
 import { DAY_TIMES, WEATHERS, type DayTime, type SkyChoice, type Weather } from '../world/conditions';
 import { el, isolateKeys } from './dom';
 
-const WEATHER_NAMES: Record<Weather | 'random', string> = {
+export const WEATHER_NAMES: Record<Weather | 'random', string> = {
   random: 'Random', clear: 'Clear', cloudy: 'Cloudy', rain: 'Rain', storm: 'Thunderstorm', fog: 'Fog',
 };
-const TIME_NAMES: Record<DayTime | 'random', string> = { random: 'Random', morning: 'Morning', day: 'Midday', evening: 'Sunset', night: 'Night' };
+export const TIME_NAMES: Record<DayTime | 'random', string> = { random: 'Random', morning: 'Morning', day: 'Midday', evening: 'Sunset', night: 'Night' };
 
-const TRAFFIC_NAMES: Record<TrafficLevel, string> = { calm: 'Very light', light: 'Light', normal: 'Normal', busy: 'Heavy', packed: 'Rush hour' };
+export const TRAFFIC_NAMES: Record<TrafficLevel, string> = { calm: 'Very light', light: 'Light', normal: 'Normal', busy: 'Heavy', packed: 'Rush hour' };
 /** For somebody who has never played it. */
 export const TRAFFIC_LINES: Record<TrafficLevel, string> = {
   calm: 'Very light traffic: a nearly empty road, good to learn.',

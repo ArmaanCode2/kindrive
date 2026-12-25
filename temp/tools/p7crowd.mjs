@@ -13,7 +13,7 @@ try {
   const p = await (await browser.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); p.on('pageerror', (e) => errors.push(e.message)); p.on('console', (e) => { if (e.type() === 'error') errors.push(e.text()); });
   await p.goto(`${base}/?tier=${tier}`); await p.evaluate((cap) => __store.update({ graphics: { fpsCap: cap } }), Number(process.env.CAP ?? 0));
   await p.getByPlaceholder('What friends call you').fill('Ann'); await p.getByRole('button', { name: 'Create room' }).click(); await p.waitForURL(/\/r\//);
-  await p.locator('[data-act=sky-weather]:visible').selectOption(weather); await p.locator('[data-act=sky-time]:visible').selectOption(time);
+  await p.locator('[data-act=fold-road]').click(); await p.locator('[data-act=sky-weather]:visible').selectOption(weather); await p.locator('[data-act=sky-time]:visible').selectOption(time);
   const code = p.url().match(/\/r\/([A-Z0-9]+)/)[1];
   bots = spawn('npx vitest run --config temp/tools/p5crowd.config.ts', { shell: true, env: { ...process.env, CODE: code, BOTS: nBots, SECONDS: '24' }, stdio: ['ignore', 'pipe', 'pipe'] }); let said = ''; bots.stdout.on('data', (d) => { said += d; }); const done = new Promise((r) => bots.on('exit', r));
   await p.waitForFunction((n) => __app.currentSession?.state.room.players.length === n + 1, Number(nBots), { timeout: 40000 }); await p.locator('[data-act=ready]').click();
