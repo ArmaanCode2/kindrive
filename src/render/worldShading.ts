@@ -276,7 +276,7 @@ float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
 	float t = ( ${LAMP.height.toFixed(1)} - h ) / r.y;
 	vec2 hit = p + r.xz * t;
 	float dz = abs( mod( hit.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)} ), dx = abs( abs( hit.x ) - ${LAMP.arm.toFixed(1)} );
-	float w = 0.45 + t * rough * 0.05, l = 0.6 + t * rough * 0.55;
+	float w = 0.45 + t * rough * 0.025, l = 0.6 + t * rough * 0.55; // (narrow and long: a streak, not a wash of light)
 	return kdBurnsAt( hit.y ) * exp( -dx * dx / ( w * w ) - dz * dz / ( l * l ) ) * smoothstep( 260.0, 60.0, t );
 }
 /** The beam of the headlights at world point p with normal n. */
@@ -650,7 +650,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		float kdGleam = max( dot( kdOff, kdSunDir ), 0.0 ); kdGleam *= kdGleam; kdGleam *= kdGleam * kdGleam * kdGleam;
 		outgoingLight += ( ( 1.0 - kdWet ) * kdFlatly * ( 0.09 + 0.09 * kdWorn + 0.08 * kdStone.x ) ) * ( min( kdFine > 0.0 || kdCover > 0.0 ? kdSkyAt( kdOff ) : kdSkyLow, vec3( 0.9 ) ) + kdSun * ( kdDisc * 1.5 * kdGleam * kdSunlit ) );
 		// At night the street lamps ahead stand in it as long soft streaks, most in the tracks the wheels have polished.
-		if ( kdLampColor.g > 0.0 ) outgoingLight += kdLampColor * ( ${AT_NIGHT.streaks.toFixed(2)} * ( 1.0 - kdWet ) * ( 1.0 - kdCover ) * kdFlatly * ( 0.035 + 0.075 * kdWorn + 0.05 * kdStone.x ) * kdLampMirror( vKdLane, 0.0, kdOff, 1.6 ) );
+		if ( kdLampColor.g > 0.0 ) outgoingLight += kdLampColor * ( ${AT_NIGHT.streaks.toFixed(2)} * ( 1.0 - kdWet ) * ( 1.0 - kdCover ) * kdFlatly * ( 0.06 + 0.12 * kdWorn + 0.06 * kdStone.x ) * kdLampMirror( vKdLane, 0.0, kdOff, 1.6 ) );
 	}
 	#else
 	outgoingLight += diffuseColor.rgb * kdLocal;
@@ -712,7 +712,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		}
 		// The mirrored picture already shows the lamps; what is left is their long smear on the rough asphalt.
 		if ( kdBeacons > 0.0 ) kdSeen += kdBeaconMirror( vKdWorld, kdR, 1.6, 14.0 ) * mix( 1.0, 0.3, kdMirrorOn );
-		if ( kdLampColor.g > 0.0 ) kdSeen += kdLampColor * ( mix( 1.5, 0.7, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
+		if ( kdLampColor.g > 0.0 ) kdSeen += kdLampColor * ( mix( 1.9, 1.0, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
 		float kdShare = clamp( kdFresnel * kdGloss * 1.25, 0.0, 0.92 );
 		outgoingLight = outgoingLight * ( 1.0 - kdShare ) + kdSeen * kdShare;
 		outgoingLight += kdSunHere * kdDisc * kdGloss * 0.5 * pow( max( dot( kdR, kdSunDir ), 0.0 ), mix( 60.0, 400.0, kdPuddle ) );
