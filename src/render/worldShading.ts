@@ -627,7 +627,12 @@ const FRAGMENT_LIGHT = /* glsl */`
 	float kdHeight = KD_HEIGHT;
 	vec3 kdSunHere = kdSun * ( vKdSunny * kdSunShare );
 	vec3 kdLocal = vec3( 0.0 );
-	if ( kdLampColor.g > 0.0 ) kdLocal = kdLampColor * kdLampOn( vKdLane, kdHeight, kdN ); // (by day none burns)
+	// (By day none burns. From where each lamp shines is worked out for cars alone, which one sees move through its light.)
+	#ifdef KD_PAINT
+	if ( kdLampColor.g > 0.0 ) kdLocal = kdLampColor * kdLampOn( vKdLane, kdHeight, kdN );
+	#else
+	if ( kdLampColor.g > 0.0 ) kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) );
+	#endif
 	if ( kdCover > 0.0 ) kdLocal = mix( kdLocal, kdTubeLamps( kdN ), kdCover ); // (a tunnel has lamps of its own)
 	if ( kdHead > 0.0 ) kdLocal += vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdHeadAt( vKdWorld, kdN ) );
 	if ( kdBeacons > 0.0 ) kdLocal += kdBeaconLight( vKdWorld, kdN );

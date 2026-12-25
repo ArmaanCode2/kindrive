@@ -70,7 +70,7 @@ describe('the sums of this test', () => {
   it('are those of the shaders', () => {
     expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43 * x + 0.59 ) + 0.14 )');
     expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('toneMappingExposure * 0.72');
-    expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('1.09 - kdPale * smoothstep( 0.7, 0.35, red )');
+    expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('much -= kdPale * smoothstep( 0.7, 0.35, ( color.r - max( color.g, color.b ) ) / max( color.r, 0.001 ) )');
     expect(PARS).toContain('drop * drop + dx * dx * 0.3 + dz * dz * 0.4');
     expect(PARS).toContain('return kdLampPart( drop, dx, d ) * max( 1.0 - q * q, 0.0 );');
     expect(PARS).toContain('smoothstep( 1.0, 17.0, d ) / ( 1.0 + d * d * 0.0008 )');
