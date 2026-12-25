@@ -118,6 +118,16 @@ describe('RoadLights', () => {
     lights.car(trafficCar('sedan'), at, straight, 30, 0); expect(glows.count).toBe(6);
     lights.car(trafficCar('sedan'), at, straight, 30, 1); expect(glows.count).toBe(8);
   });
+  it('tells a car that brakes from one that does not, also 150 m and more away: several times the red light', () => {
+    const red = (far: number, brake: number) => {
+      let sum = 0;
+      const lights = new RoadLights({ add: (_x: number, _y: number, _z: number, size: number, r: number, g: number) => { if (r > 4 * g) sum += r * size * size; }, addPool: () => {}, addStreak: () => {} } as unknown as Glows);
+      lights.level = 1;
+      lights.car(trafficCar('sedan'), at, straight, far, brake);
+      return sum;
+    };
+    for (const far of [40, 100, 150, 200, 300]) expect(red(far, 1) / red(far, 0), `${far} m`).toBeGreaterThan(8);
+  });
   it('never writes past its buffers', () => {
     const { glows, lights } = setup(); lights.level = 1;
     for (let i = 0; i < 2000; i++) lights.car(trafficCar('sedan'), at, straight, 30, 1);
