@@ -27,7 +27,7 @@ export interface Reach { readonly within: number; readonly gap: number; readonly
 const OPEN: Reach = { within: CATCH_BEHIND_M, gap: CATCH_GAP_MS, far: 400, near: 200 };
 /**
  * In heavy traffic and rush hour a faster car is worth little, and there is always somebody in between: police count from further away, and may
- * come back sooner and nearer. By trial (tools/chasetrial.ts) 51 and 40 % of runners as good as the police are caught then, instead of 31 and 14.
+ * come back sooner and nearer. By trial (tools/chasetrial.ts) 53 and 36 % of runners as good as the police are caught then; with the numbers of an open road 31 and 14 %.
  */
 const FULL: Reach = { within: 50, gap: 3000, far: 200, near: 80 };
 export const reachOf = (level: TrafficLevel): Reach => (level === 'packed' || level === 'busy' ? FULL : OPEN);

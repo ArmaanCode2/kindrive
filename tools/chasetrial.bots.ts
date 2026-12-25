@@ -20,7 +20,7 @@ const DRIVERS = (process.env.DRIVERS ?? '2,3,5,8').split(',').map(Number), LEVEL
 const NOW: Rules = { top: POLICE_MORE.top, power: POLICE_MORE.engine, grip: POLICE_MORE.grip, catchMs: CATCH_MS, crash: 'back', backS: 3.5, slip: true };
 /** Until 2026-12-25, what has been tried then, and what is in the game. */
 const RULES: [string, Rules][] = ([
-  ['before', { top: 1.05, power: 1.05, grip: 1, catchMs: 8000, crash: 'joins', backS: 4.5, keepMs: 0 }],
+  ['before', { top: 1.05, power: 1.05, grip: 1, catchMs: 8000, crash: 'joins', backS: 4.5, keepMs: 0, within: 30, gapMs: 1000, far: 400, near: 200 }],
   ['now', NOW],
   ['12 30', { ...NOW, top: 1.12, power: 1.3, grip: 1 }],
   ['18 50', { ...NOW, top: 1.18, power: 1.5 }],

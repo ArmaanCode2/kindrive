@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { reachOf } from '../../src/game/chase';
 import { choiceOf } from '../../src/game/race';
+import { COME_BACK_MS } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { specOf } from '../../src/vehicle/cars';
 import { Party, type Page } from './pages';
@@ -52,6 +53,31 @@ describe('police chase, whole pages', () => {
     for (const x of p.pages) expect([x.session.sight.clock(you), x.session.sight.catching(cop.session.you), x.session.sight.near(cop.session.you)]).toEqual([0, -1, false]);
     expect(r.sim.car.spec).toBe(specOf(r.sim.car.id, 'police'));
     expect(far.session.policeMask).toBe((1 << you) | (1 << cop.session.you));
+  }, 60_000);
+
+  it('a crash is no way out: the clock waits on every page, goes on when police are behind again, and all pages have the same catch', async () => {
+    const { cop, runners: [r, far] } = await chase(['Ann', 'Ben', 'Cem'], 25), you = r.session.you, joined = () => r.room.play!.chase!.joined;
+    await p.go(9500, undefined, 3);
+    r.speed = 12; far.speed = 34;
+    for (let i = 0; i < 400 && !(r.session.sight.clock(you) > 5000); i++) await p.go(100, follow(cop, r), 2);
+    const clock = r.session.sight.clock(you);
+    expect(clock).toBeGreaterThan(5000); expect(joined()).toEqual([]);
+    r.wall(); await p.go(900, undefined, 1); r.clear();
+    expect(r.crashes).toBe(1);
+    // It lies there, then it is back, and nobody is near.
+    cop.speed = 0; r.speed = 25;
+    await p.go(COME_BACK_MS + 4500, undefined, 1); // (it comes back behind them and drives past: a moment more on the clock)
+    expect(r.director.flow.crashed).toBe(false);
+    const stood = p.pages.map((x) => x.session.sight.clock(you));
+    for (const [i, x] of p.pages.entries()) { expect(x.session.sight.waits(you), x.name).toBeGreaterThan(6000); expect(stood[i], x.name).toBeGreaterThan(clock - 500); expect(Math.abs(stood[i] - stood[0]), x.name).toBeLessThan(700); }
+    // Police behind them again: what was left of the clock is all they have.
+    let from = Number.NaN;
+    r.speed = 12;
+    for (let i = 0; i < 120 && joined().length === 0; i++) { await p.go(100, follow(cop, r), 2); if (Number.isNaN(from) && r.session.sight.waits(you) === 0) from = r.session.runMs(); }
+    expect(joined()).toEqual([{ slot: you, ms: expect.any(Number), by: cop.session.you }]);
+    expect(joined()[0].ms - from).toBeLessThan(8000 - stood[p.pages.indexOf(r)] + 700);
+    await p.go(600, undefined, 2);
+    for (const x of p.pages) { expect(x.room.play!.chase!.joined).toEqual(joined()); expect(x.session.sight.waits(you)).toBe(0); }
   }, 60_000);
 
   it('police cars stay police cars until the results are there', async () => {
