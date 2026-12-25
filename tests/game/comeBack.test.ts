@@ -1,7 +1,7 @@
 // A crash that is not the end: the car comes back in the middle of the run (police chase), on the driver's page, on the
 // others', for riders and watchers who see the past, after a reload. Whole pages, real impacts, the real room.
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { choiceOf } from '../../src/game/race';
+import { choiceOf, CRUISE } from '../../src/game/race';
 import { COME_BACK_MS } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { Party, type Page } from './pages';
@@ -165,6 +165,39 @@ describe('a crashed car comes back', () => {
     expect(cem.director.flow.crashed).toBe(false);
     expect([sees(cem, ann), wreck(cem, ann)]).toEqual([true, false]);
     expect(Math.abs(cem.session.remotes[0].pose.pz - ann.z)).toBeLessThan(60);
+  }, 90_000);
+
+  it('in a cruise a crash is the end, and with the switch of the leader it is not, for one alone and for those who ride', async () => {
+    p = new Party();
+    await p.start(CRUISE, ['Ann', 'Ben']);
+    const [ann, ben] = p.pages;
+    expect([ann.session.endless, ann.session.comesBack]).toEqual([false, false]);
+    ben.session.chooseEndless(true); // (not theirs to pick)
+    ann.session.chooseEndless(true);
+    expect([ann.session.endless, ben.session.endless]).toEqual([true, false]);
+    await p.go(1500, undefined, 3);
+    expect(ben.session.endless).toBe(true);
+    expect(ann.session.comesBack).toBe(false); // (this run began without)
+    for (const x of p.pages) x.session.leaveCar();
+    await p.go(8000, undefined, 3);
+    ben.session.chooseRole('passenger', { car: 0, seat: 1 });
+    await p.go(600, undefined, 3);
+    await p.again();
+    expect(ann.room.run!.endless).toBe(true);
+    await p.go(12_000, undefined, 3);
+    for (let n = 1; n <= 2; n++) {
+      expect([ann.session.comesBack, ben.session.comesBack]).toEqual([true, true]);
+      await crash(ann);
+      expect(life(ben, ann)).toBe(n);
+      await p.go(COME_BACK_MS + 600, undefined, 2);
+      expect([ann.director.flow.crashed, ben.director.flow.crashed, ben.me.status]).toEqual([false, false, 'riding']);
+      expect(ann.v).toBeGreaterThan(15);
+      expect(ben.director.flow.phase).toBe('none'); // (no menu)
+      await p.go(4000, undefined, 2);
+    }
+    ann.session.leaveCar();
+    await p.go(5000, undefined, 3);
+    expect(ann.room.results!.map((r) => r.outcome)).toEqual(['left']);
   }, 90_000);
 
   it('whoever watches on a slow connection sees the crash first, then the car back, in this order', async () => {
