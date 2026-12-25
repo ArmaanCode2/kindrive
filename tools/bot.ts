@@ -97,7 +97,7 @@ import {
 } from '../src/net/index';
 import {
   BUILD_ID, CRASH_DETECT_GRACE_MS, MAX_PLAYERS, PASSENGER_SEATS, ROAD_SEED, pickBodyState, pickCrashReport, spawnSlot,
-  type BodyState, type ClientMessage, type CrashReport, type PlayerRole, type PlayerStatus, type RoomSnapshot, type RunInfo,
+  type BodyState, type ClientMessage, type ComeBack, type CrashReport, type PlayerRole, type PlayerStatus, type RoomSnapshot, type RunInfo,
   type SeatRef, type ServerMessage,
 } from '../src/net/protocol';
 import type { BumpMessage } from '../src/net/bumpMessage';
@@ -987,13 +987,18 @@ export class Bot {
   /** How our car came back: when it crashed (run time, ms; NaN: it was no crash), when it was back, how far behind that place, how fast it rolled and how fast it had been. */
   readonly backs: { crash: number; at: number; gap: number; speed: number; before: number }[] = [];
 
+  private get back(): ComeBack | undefined { return this.room?.players.find((p) => p.id === this.you)?.back; }
+
+  /** The room has our car off the road until its next life begins: from the crash on, or since we asked to go back to the others. */
+  get offRoad(): boolean { return this.runTimeSec() * 1000 < (this.back?.ms ?? Number.NEGATIVE_INFINITY); }
+
   /** Our car is on the road again after a crash, as in the game. */
   private comeBack(z: number, speed: number, beside = -1): void {
     const you = Math.max(0, this.you), { session, sim } = this, turn = session!.turnBack(), others: Other[] = [];
     for (let i = 0; i < session!.remotes.length; i++) { const r = session!.remotes[i], p = r.pose; if (i !== you && r.visible) others.push({ z: p.pz, offset: sim.road.offsetAt(p.px, p.pz), speed: p.vz }); }
     const p = beside >= 0 ? session!.remotes[beside].pose : null;
     const at = session!.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(sim.trafficSeed, sim.runTime, z, sim.road.offsetAt(p.px, p.pz), turn) : placeBack(sim.trafficSeed, sim.runTime, z, speed, you, others, turn), { lane } = at;
-    const c = this.crash;
+    const c = this.back?.far ? null : this.crash; // (back to the others: whatever happened to it on the way there never was)
     this.backs.push(c ? { crash: c.runMs, at: this.runTimeSec() * 1000, gap: c.state.pz - at.z, speed, before: Math.hypot(c.state.vx, c.state.vz) } : { crash: Number.NaN, at: this.runTimeSec() * 1000, gap: Number.NaN, speed, before: Number.NaN });
     this.sim.comeBack(at.z, ROAD.laneOffset(lane, -1), speed);
     this.stepper.reset();

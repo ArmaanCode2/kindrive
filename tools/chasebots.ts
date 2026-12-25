@@ -34,7 +34,7 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
       if (!c) return;
       seen[i] = c;
       const mine = places[i];
-      if (b.ownPlace(at) && at.ms > 0 && !(at.ms < (mine[mine.length - 1]?.ms ?? -100) + 100)) mine.push({ ...at });
+      if (!b.offRoad && b.ownPlace(at) && at.ms > 0 && !(at.ms < (mine[mine.length - 1]?.ms ?? -100) + 100)) mine.push({ ...at });
       // The police go after the nearest runner.
       const t = b.runTimeSec() * 1000;
       let to = -1;
@@ -95,9 +95,10 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
 /** Whoever crashed is back a little behind the place, at half the speed, and does not hit the same accident again. */
 export function checkBacks(bots: readonly Bot[], check: (name: string, ok: boolean, detail?: string) => boolean, away = COME_BACK_MS): void {
   const all = bots.flatMap((b) => b.backs.filter((x) => x.crash === x.crash)), wrong = all.filter((x) => x.gap < 40 || x.gap > 60 + 12 * bots.length + 96 * 3 || Math.abs(x.speed - speedBack(x.before)) > 0.5 || x.at - x.crash < away - 50 || x.at - x.crash > away + 1500);
-  const again = bots.flatMap((b) => b.backs.filter((x) => b.metrics.ownCrashes.some((c) => c.runMs > x.at && c.runMs - x.at < 6000)));
+  // (Also police who went back to the others without a crash: they come back among the traffic just the same.)
+  const every = bots.reduce((n, b) => n + b.backs.length, 0), again = bots.flatMap((b) => b.backs.filter((x) => b.metrics.ownCrashes.some((c) => c.runMs > x.at && c.runMs - x.at < 6000)));
   check('whoever crashed is back behind the place, half as fast', wrong.length === 0, `${all.length} times, ${all.map((x) => `${x.gap.toFixed(0)} m and ${(x.speed * 3.6).toFixed(0)} of ${(x.before * 3.6).toFixed(0)} km/h`).join(', ')}`);
-  check('and seldom crashes again right away', again.length <= Math.max(1, 0.2 * all.length), `${again.length} of ${all.length}`);
+  check('and seldom crashes again right away', again.length <= Math.max(1, 0.2 * every), `${again.length} of ${every}, ${all.length} of them after a crash`);
 }
 
 /** The room's catches against the same rules on the true places. */
