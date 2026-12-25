@@ -183,14 +183,15 @@ interface OutClaim {
 }
 
 /**
- * Outgoing claims (multiplayer drivers): one per traffic id per run, at most MAX_CLAIMS_PER_RUN, paced to
+ * Outgoing claims (multiplayer drivers): one per traffic id per run, at most MAX_CLAIMS_PER_RUN waiting, paced to
  * CLAIM_SEND_PER_SECOND (a sliding one-second window), the rest sent as soon as the window allows. A claim
  * the connection can't take now (send returns false) stays first in line and costs no window. States are
  * copied (the snapshot's newHits entries are reused) and checked with the room's own validator.
  */
 export class ClaimSender {
-  private readonly ids = new Float64Array(MAX_CLAIMS_PER_RUN);
-  private idCount = 0;
+  /** Every car claimed in this run: with endless respawns there is no end to them. */
+  private readonly ids = new Set<number>();
+  /** A ring: `head` and `tail` only go up. */
   private readonly waiting: OutClaim[] = [];
   private head = 0;
   private tail = 0;
@@ -206,13 +207,12 @@ export class ClaimSender {
     return this.tail - this.head;
   }
 
-  /** Queue a claim; false if it is a duplicate, invalid, or over the per-run cap. */
+  /** Queue a claim; false if it is a duplicate, invalid, or too many are waiting. */
   queue(id: number, runMs: number, state: BodyState): boolean {
     if (!Number.isInteger(id) || id < 0 || id > MAX_TRAFFIC_ID || !Number.isFinite(runMs) || !isBodyState(state)) return false;
-    if (this.idCount >= MAX_CLAIMS_PER_RUN) return false;
-    for (let i = 0; i < this.idCount; i++) if (this.ids[i] === id) return false;
-    this.ids[this.idCount++] = id;
-    const c = this.waiting[this.tail++];
+    if (this.pending >= MAX_CLAIMS_PER_RUN || this.ids.has(id)) return false;
+    this.ids.add(id);
+    const c = this.waiting[this.tail++ % MAX_CLAIMS_PER_RUN];
     c.id = id;
     c.runMs = runMs;
     copyBodyState(state, c.state);
@@ -227,7 +227,7 @@ export class ClaimSender {
     while (this.head < this.tail) {
       // Unless forced: the oldest of the last N sends must be a second old.
       if (!force && nowMs - this.sentAt[this.sentIndex] < 1000) return;
-      const c = this.waiting[this.head];
+      const c = this.waiting[this.head % MAX_CLAIMS_PER_RUN];
       if (!send(c.id, c.runMs, c.state)) return; // not now: keep it first in line
       this.head++;
       this.sentAt[this.sentIndex] = nowMs;
@@ -242,7 +242,7 @@ export class ClaimSender {
 
   /** A new run. */
   reset(): void {
-    this.idCount = 0;
+    this.ids.clear();
     this.head = this.tail = 0;
     this.sentAt.fill(Number.NEGATIVE_INFINITY);
     this.sentIndex = 0;

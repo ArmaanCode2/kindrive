@@ -729,6 +729,7 @@ export class Game {
   startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car: CarId | undefined, race: Readonly<RaceChoice>, tune: Tune, traffic: TrafficLevel): void {
     this.newRace(race);
     this.idleLives = 0;
+    this.steered = false;
     if (this.sim.takeRoad(seed)) this.newRoad();
     this.sim.restartRun(seed, slot, car, sky, trafficOf(race), tune, traffic);
     this.carView.setBodyColor(slotColor(slot));
@@ -2112,7 +2113,7 @@ export class Game {
     const behind = v.applyMatrix4(cam.matrixWorldInverse).z > 0;
     v.applyMatrix4(cam.projectionMatrix);
     const x = behind ? (v.x < 0 ? 1 : -1) : v.x, y = behind ? -0.2 : v.y;
-    if (fresh || this.lastName === '') { this.lastName = findPlayer(room, last)?.nickname ?? ''; this.lastFar = formatDistance(far, this.units); }
+    if (fresh || this.lastSlot !== last) { this.lastSlot = last; this.lastName = findPlayer(room, last)?.nickname ?? ''; this.lastFar = formatDistance(far, this.units); }
     view.hunt(this.lastName, this.lastFar, Math.min(0.93, Math.max(0.07, 0.5 + 0.5 * x)), Math.min(0.86, Math.max(0.24, 0.5 - 0.5 * y)));
   }
   private chaseScene: ChaseScene | null = null;
@@ -2121,6 +2122,7 @@ export class Game {
   private spikesFelt = 0;
   private chaseTextAt = 0;
   private chaseText = '';
+  private lastSlot = -1;
   private lastName = '';
   private lastFar = '';
   private rotorOn = false;

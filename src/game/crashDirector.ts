@@ -273,7 +273,7 @@ export class CrashDirector {
   /** What has played of player car `car`'s crash did not happen, or is over since the car is back: ragdolls, wreck and the rider's camera go. */
   private takeBack(car: number): void {
     if (!this.thrown[car]) return;
-    if (this.ctx && this.wrecks.hasPlayer(car) && this.ctx.events!.backSince(car) > Number.NEGATIVE_INFINITY && this.wrecks.playerPose(car, this.timeline, this.now, this.ctx.wreckModel, this.from)) this.feedback.wreckGone?.(this.from);
+    if (this.ctx && this.wrecks.hasPlayer(car) && this.timeline - this.ctx.events!.backSince(car) < 1000 * this.wrecks.secondsSince(car, this.timeline) && this.wrecks.playerPose(car, this.timeline, this.now, this.ctx.wreckModel, this.from)) this.feedback.wreckGone?.(this.from);
     this.clearPeople(car);
     this.wrecks.cancelPlayer(car);
     if (this.flow.source !== 'ride' || this.flow.car !== car) return;
