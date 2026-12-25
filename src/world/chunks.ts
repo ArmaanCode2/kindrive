@@ -284,10 +284,10 @@ export class ChunkManager {
     if (rebuilt < budget) this.turning = false;
     // The next one: where the road will end in a moment.
     const soon = (Math.floor((playerWorldZ + BEGIN + (back ? 0 : this.ahead)) / CHUNK.length) + (back ? 2 : 0)) * CHUNK.length;
-    if (soon <= last * CHUNK.length || this.turning) this.dropComing();
-    else if (this.coming?.z0 === soon) this.next(this.coming);
-    else if (rebuilt === 0) {
-      this.dropComing();
+    const wanted = soon > last * CHUNK.length && !this.turning;
+    if (this.coming && !(wanted && this.coming.z0 === soon)) this.dropComing();
+    if (this.coming) this.next(this.coming);
+    else if (wanted && rebuilt === 0) {
       const free = this.free();
       if (free) { this.begin(free, soon); this.coming = free; this.next(free); }
     }
