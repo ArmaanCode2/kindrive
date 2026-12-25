@@ -936,10 +936,12 @@ export class Game {
         if (this.mist || this.mistComing) return;
         this.mistComing = true;
         // Laid before its shaders are made it held the driver's picture for one to four seconds. (Until then: `sightless`.)
-        const mist = new m.Mist(this.cockpit), made = Promise.all([this.compileAhead(), mist.ready(this.renderer)]);
-        await Promise.race([made, new Promise((go) => setTimeout(go, MIST_WAIT_MS))]).catch(() => {});
-        this.mist = mist;
-      }, () => {});
+        try {
+          const mist = new m.Mist(this.cockpit), made = Promise.all([this.compileAhead(), mist.ready(this.renderer)]);
+          await Promise.race([made, new Promise((go) => setTimeout(go, MIST_WAIT_MS))]).catch(() => {});
+          this.mist = mist;
+        } finally { this.mistComing = false; } // (without it the next try after five seconds would not be made)
+      }).catch(() => {});
     }
     // (Until the fog is there, a plain cover: nobody drives with a clear view.)
     if (this.sightless !== (blind && !this.mist)) document.body.classList.toggle('sightless', (this.sightless = blind && !this.mist));
