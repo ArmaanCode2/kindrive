@@ -113,7 +113,7 @@ export class Picture {
   private world: THREE.WebGLRenderTarget | null = null;
   private cabin: THREE.WebGLRenderTarget | null = null;
   private options: PictureOptions = { hdr: false, samples: 0, bloom: false, depthShade: false };
-  /** How strong the shade from the depth is in the light of the moment, 0..1 (depthShade.ts); 0: not drawn, and the depth is not kept. */
+  /** How strong the shade from the depth is in the light of the moment, 0..1 (depthShade.ts); 0: not drawn. */
   shade = 0;
   private size: PictureSize = { width: 1, height: 1, scale: 1 };
   private readonly bloom: Bloom;
@@ -242,13 +242,12 @@ export class Picture {
 
   /** The world is drawn next: point the renderer at its target (or at the canvas). */
   beginWorld(): void {
-    if (this.world) this.world.resolveDepthBuffer = this.world.depthTexture !== null && this.shade >= 0.02;
     this.renderer.setRenderTarget(this.world);
   }
 
   /** The world is drawn: now the shade over it, before the cockpit is drawn over both. */
   endWorld(camera: THREE.PerspectiveCamera): void {
-    if (!this.world?.resolveDepthBuffer) return;
+    if (!this.world?.depthTexture || this.shade < 0.02) return;
     const { x, y } = this.drawn(this.cutTo);
     this.depthShade.render(this.world, this.used, x, y, camera, this.shade);
   }

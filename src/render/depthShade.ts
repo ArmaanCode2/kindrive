@@ -4,7 +4,8 @@
 // Small steps after the world is drawn: how far off everything is, at a quarter of the picture's size; from that how much of the
 // half room above each place is taken by what stands within a metre or so, with 8 looks; that made smooth, but not across
 // edges; and at full size the picture multiplied by it, before the cockpit is drawn over it. It takes away the sky's light only as far as one number
-// for the whole picture can say (`strength`): little in the sun, less among lamps at night, and nothing far off.
+// for the whole picture can say (`strength`): less in the sun, nothing far off, and at night and in fog, where nobody would see
+// it, it is not drawn. Nor is it where the picture shows trees and sky only: above a line a little over the horizon.
 import * as THREE from 'three';
 import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
 
@@ -13,6 +14,8 @@ export const DEPTH_SHADE = 1;
 /** Metres: how far a thing takes light away, and from where to where the shade fades out. */
 const REACH = 1.2, FADES = 28, GONE = 60;
 const SIZE = 4, LOOKS = 8;
+/** The line: so far above the horizon, as seen from the camera. */
+const ABOVE = (5 * Math.PI) / 180;
 
 const DEPTH = /* glsl */`
 uniform highp sampler2D tDepth;
@@ -70,7 +73,7 @@ const OVER = /* glsl */`
 ${DEPTH}
 uniform sampler2D tShade;
 uniform vec2 uCells; // pixels of the small picture
-uniform float uStrength;
+uniform float uStrength, uTop;
 varying vec2 vUv;
 void main() {
 	float z = metres( vUv );
@@ -82,11 +85,16 @@ void main() {
 	vec2 a = texelFetch( tShade, clamp( k, ivec2( 0 ), most ), 0 ).rg, b = texelFetch( tShade, clamp( k + ivec2( 1, 0 ), ivec2( 0 ), most ), 0 ).rg, c = texelFetch( tShade, clamp( k + ivec2( 0, 1 ), ivec2( 0 ), most ), 0 ).rg, d = texelFetch( tShade, clamp( k + 1, ivec2( 0 ), most ), 0 ).rg;
 	w *= max( 1.0 - abs( vec4( a.g, b.g, c.g, d.g ) - z ) * 3.0 / ( 0.6 + 0.1 * z ), 0.0 );
 	float all = w.x + w.y + w.z + w.w, left = all > 0.001 ? dot( w, vec4( a.r, b.r, c.r, d.r ) ) / all : 1.0;
-	gl_FragColor = vec4( vec3( 1.0 - uStrength * ( 1.0 - left ) ), 1.0 );
+	gl_FragColor = vec4( vec3( 1.0 - uStrength * ( 1.0 - left ) * smoothstep( uTop, uTop - 0.1, vUv.y ) ), 1.0 );
 }`;
 
-/** How strong it is in this light, 0..1: all of it under clouds; the sun and street lamps shine into corners too. */
-export const shadeStrength = (disc: number, lamps: number, fog: number): number => DEPTH_SHADE * 0.95 * (1 - 0.35 * disc) * (1 - 0.6 * lamps) * (1 - 0.6 * fog);
+/** How strong it is in this light, 0..1: all of it under clouds, less in the sun, which shines into corners too; none when the street lamps are on, and none in thick fog. */
+export const shadeStrength = (disc: number, lamps: number, fog: number): number => DEPTH_SHADE * 0.95 * (1 - 0.35 * disc) * (1 - lamps) * (1 - fog) ** 1.5;
+/** How much of the picture's height lies under the line, 0..1. */
+export function shadedPart(camera: THREE.PerspectiveCamera): number {
+  const up = ABOVE + Math.asin(Math.min(1, Math.max(-1, camera.matrixWorld.elements[9]))); // (it looks along its -z)
+  return up > 1.2 ? 1 : Math.min(1, Math.max(0.1, 0.5 + 0.5 * Math.tan(Math.max(up, -1.2)) * camera.projectionMatrix.elements[5]));
+}
 
 export class DepthShade {
   private flat: THREE.WebGLRenderTarget | null = null;
@@ -101,7 +109,7 @@ export class DepthShade {
   private readonly mesh = new THREE.Mesh(fullscreenTriangle());
   private readonly uniforms = {
     tDepth: { value: null as THREE.Texture | null }, tShade: { value: null as THREE.Texture | null }, tFlat: { value: null as THREE.Texture | null }, uUsed: { value: new THREE.Vector2(1, 1) }, uPlanes: { value: new THREE.Vector2(0.1, 1000) },
-    uTexel: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector2() }, uStep: { value: new THREE.Vector2() }, uCells: { value: new THREE.Vector2() }, uStrength: { value: 1 },
+    uTexel: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector2() }, uStep: { value: new THREE.Vector2() }, uCells: { value: new THREE.Vector2() }, uStrength: { value: 1 }, uTop: { value: 2 },
   };
   private readonly depth = this.pass(FLAT);
   private readonly shade = this.pass(SHADE);
@@ -124,13 +132,16 @@ export class DepthShade {
     return new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader, uniforms: this.uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false });
   }
 
-  /** Lay the shade over the finished world. `world` keeps its depth; `used`: the share of it in use; `width`, `height`: the pixels drawn. */
+  /** Lay the shade over the finished world. `world` has a texture for its depth; `used`: the share of it in use; `width`, `height`: the pixels drawn. */
   render(world: THREE.WebGLRenderTarget, used: THREE.Vector2, width: number, height: number, camera: THREE.PerspectiveCamera, strength: number): void {
     if (strength < 0.02 || !world.depthTexture) return;
     const u = this.uniforms, r = this.renderer, w = Math.max(1, Math.round(width / SIZE)), h = Math.max(1, Math.round(height / SIZE));
     if (!this.small || !this.smooth || this.small.width < w || this.small.height < h || this.of !== world.texture) this.allocate(world, w, h);
     if (!this.flat || !this.small || !this.smooth || !this.over) return;
-    const before = r.getRenderTarget(), e = camera.projectionMatrix.elements;
+    const before = r.getRenderTarget(), e = camera.projectionMatrix.elements, part = shadedPart(camera), rows = Math.min(height, Math.ceil(height * part)), low = Math.min(this.small.height, Math.ceil(this.small.height * part) + 2);
+    this.keepDepth(world, width, rows);
+    for (const t of [this.flat, this.small, this.smooth]) { t.scissorTest = true; t.scissor.set(0, 0, t.width, low); }
+    u.uTop.value = part < 1 ? part : 2;
     u.tDepth.value = world.depthTexture;
     u.uUsed.value.copy(used);
     u.uPlanes.value.set(camera.near, camera.far);
@@ -146,12 +157,28 @@ export class DepthShade {
     u.tShade.value = this.smooth.texture; u.uStep.value.set(0, 1 / this.small.height);
     this.draw(this.blur, this.small);
     u.tShade.value = this.small.texture;
-    this.over.viewport.copy(world.viewport); this.over.scissor.copy(world.scissor); this.over.scissorTest = world.scissorTest;
+    this.over.viewport.copy(world.viewport); this.over.scissor.set(0, 0, width, rows); this.over.scissorTest = true;
     const clears = r.autoClear;
     r.autoClear = false;
     this.draw(this.lay, this.over);
     r.autoClear = clears;
     r.setRenderTarget(before);
+  }
+
+  /**
+   * The world's depth, made one number a pixel from its many samples, for the lowest `rows`. three.js can do it for the whole picture only
+   * (resolveDepthBuffer), which takes nearly twice as long; this is the same step, on the two buffers three has made for the target.
+   */
+  private keepDepth(world: THREE.WebGLRenderTarget, width: number, rows: number): void {
+    if (world.samples === 0) return; // (drawn into the texture itself)
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, state = this.renderer.state, own = this.renderer.properties.get(world) as { __webglMultisampledFramebuffer?: WebGLFramebuffer; __webglFramebuffer?: WebGLFramebuffer };
+    if (!own.__webglMultisampledFramebuffer || !own.__webglFramebuffer) return;
+    state.bindFramebuffer(gl.READ_FRAMEBUFFER, own.__webglMultisampledFramebuffer);
+    state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, own.__webglFramebuffer);
+    state.setScissorTest(false);
+    gl.blitFramebuffer(0, 0, width, rows, 0, 0, width, rows, gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    state.bindFramebuffer(gl.READ_FRAMEBUFFER, null as unknown as WebGLFramebuffer);
+    state.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null as unknown as WebGLFramebuffer);
   }
 
   private draw(material: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget): void {

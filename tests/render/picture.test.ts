@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { speedBlur } from '../../src/render/fullscreen';
-import { shadeStrength } from '../../src/render/depthShade';
+import { shadedPart, shadeStrength } from '../../src/render/depthShade';
 import { Picture } from '../../src/render/picture';
 import { TIERS } from '../../src/render/quality';
 
@@ -54,19 +54,27 @@ describe('Picture', () => {
     p.setSize({ ...HD, height: 900 }); p.beginWorld(); expect(f.target()).not.toBe(before);
   });
 
-  it('keeps the depth of the world only for the shade in corners: on High, and only while that is strong enough to be seen', () => {
-    const f = fakeRenderer(); const p = new Picture(f.renderer); p.setOptions(TIERS.high); p.setSize(HD);
-    p.beginWorld(); const world = f.target()!;
-    expect(world.depthTexture).not.toBeNull(); expect(world.resolveDepthBuffer).toBe(false); // (0 so far)
-    p.shade = 0.6; p.beginWorld(); expect(world.resolveDepthBuffer).toBe(true);
-    p.shade = 0.01; p.beginWorld(); expect(world.resolveDepthBuffer).toBe(false);
-    p.setOptions(TIERS.mid); p.shade = 0.6; p.beginWorld(); expect(f.target()!.depthTexture).toBeNull(); expect(f.target()!.resolveDepthBuffer).toBe(false);
+  it('works out the shade in corners on High only, and only while it is strong enough to be seen', () => {
+    const f = fakeRenderer(); const p = new Picture(f.renderer), camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 600); p.setOptions(TIERS.high); p.setSize(HD);
+    const asked: number[] = []; (p as unknown as { depthShade: { render: (...a: unknown[]) => void } }).depthShade.render = (...a) => { asked.push(a[5] as number); };
+    p.beginWorld(); expect(f.target()!.depthTexture).not.toBeNull(); expect(f.target()!.resolveDepthBuffer).toBe(false); // (three would do all of it: depthShade.ts does what is needed)
+    p.endWorld(camera); p.shade = 0.01; p.endWorld(camera); expect(asked).toEqual([]);
+    p.shade = 0.6; p.endWorld(camera); expect(asked).toEqual([0.6]);
+    p.setOptions(TIERS.mid); p.beginWorld(); expect(f.target()!.depthTexture).toBeNull(); p.endWorld(camera); expect(asked).toHaveLength(1);
   });
 
-  it('shades corners most under clouds, less where the sun or lamps shine into them, least in fog', () => {
-    const clouds = shadeStrength(0.05, 0, 0), sun = shadeStrength(1, 0, 0), night = shadeStrength(0.8, 1, 0), fog = shadeStrength(0.05, 0, 1);
-    expect(clouds).toBeGreaterThan(sun); expect(sun).toBeGreaterThan(night); expect(clouds).toBeGreaterThan(fog);
-    for (const s of [clouds, sun, night, fog]) { expect(s).toBeGreaterThan(0.1); expect(s).toBeLessThanOrEqual(1); }
+  it('shades the picture up to a little over the horizon, whichever way the camera looks', () => {
+    const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 600), part = (degrees: number): number => { camera.rotation.set((degrees * Math.PI) / 180, Math.PI, 0, 'YXZ'); camera.updateMatrixWorld(); return shadedPart(camera); };
+    expect(part(0)).toBeGreaterThan(0.55); expect(part(0)).toBeLessThan(0.6);
+    expect(part(-10)).toBeGreaterThan(part(0)); expect(part(10)).toBeLessThan(part(0)); // (looking down there is more ground in it)
+    expect(part(-40)).toBe(1); expect(part(-89)).toBe(1); expect(part(80)).toBeCloseTo(0.1, 6);
+  });
+
+  it('shades corners most under clouds, less where the sun shines into them, a little in rain, not at night and not in thick fog', () => {
+    const clouds = shadeStrength(0.05, 0, 0), sun = shadeStrength(1, 0, 0), rain = shadeStrength(0, 0, 0.3);
+    expect(clouds).toBeGreaterThan(sun); expect(clouds).toBeGreaterThan(rain);
+    for (const s of [clouds, sun, rain]) { expect(s).toBeGreaterThan(0.4); expect(s).toBeLessThanOrEqual(1); }
+    expect(shadeStrength(0.8, 1, 0)).toBe(0); expect(shadeStrength(0.05, 0, 1)).toBe(0);
   });
 
   it('takes memory for the glow only while the glow is on', () => {
