@@ -381,6 +381,15 @@ describe('PlaybackClock', () => {
       expect(top - least).toBeLessThan(0.2 * ms); expect(least).toBeGreaterThan(ms - SEND_MS); expect(w.starved(from, 60_000)).toBeLessThan(0.01);
     });
 
+    it('nor where long and short ones take turns', () => {
+      for (const [sizes, every] of [[[1500, 600], 6000], [[2000, 500, 500], 4000]] as [number[], number][]) {
+        const stands: [number, number][] = []; for (let at = 10_000, i = 0; at < 80_000; at += every, i++) stands.push([at, sizes[i % sizes.length]]);
+        const w = watchLine(calm, stands, 80), from = 32_000, least = -most(w.seen, (x) => -x.late, from), top = most(w.seen, (x) => x.late, from);
+        console.log(`[${sizes.join(' and ')} ms every ${every} ms] ${least.toFixed(0)}-${top.toFixed(0)} ms late, starved ${(100 * w.starved(from, 80_000)).toFixed(1)}%`);
+        expect(top - least).toBeLessThan(300); expect(w.starved(from, 80_000)).toBeLessThan(0.01);
+      }
+    });
+
     it('a line that has become slow for good gets its long delay, and loses it soon after it is quick again', () => {
       const c = createPlaybackClock(), frame = 1000 / 60; let now = 10_000, t = 0, late = 0;
       const run = (ms: number, lag: number): void => { for (const end = now + ms; now < end;) { now += frame; c.observe(now - lag, now); t = c.advance(now, frame, now - lag + 100); late = now - t; } };

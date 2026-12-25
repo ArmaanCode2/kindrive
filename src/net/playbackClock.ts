@@ -12,8 +12,9 @@
 //   those of a line that stood still, and they arrive in one go. They are no news about the line afterwards, so
 //   they are kept out of the calm seconds: once places have come evenly for EVEN_MS, the delay is what it was
 //   before. A guide who sees the road seconds late warns too late. But a line that stands still again within
-//   AGAIN_MS will go on doing so: then the delay the two standstills had in common is kept until it has been
-//   quiet for that long, or it would go up and down with every one of them. A line that stays late for longer
+//   AGAIN_MS will go on doing so: then the delay that the longer of the last two needs is kept until it has
+//   been quiet for that long, or it would go up and down with every one of them (with the shorter one it did, where
+//   long and short ones take turns). A line that stays late for longer
 //   than the window has changed, and its places count as calm ones.
 // - Start: until the first sample is observed there is nothing to interpolate, so playback just trails
 //   the present by MAX_PLAYBACK_DELAY_MS; on the first advance() after a sample it starts at the delay
@@ -239,8 +240,8 @@ class Clock implements PlaybackClock {
     if (calm > -Infinity) {
       this.usual = calm;
       if (!this.standstill) {
-        const common = Math.min(this.peak, this.peakBefore);
-        hi = common > calm && now - this.lateAt < AGAIN_MS ? common : calm;
+        const longer = this.peakBefore > -Infinity ? Math.max(this.peak, this.peakBefore) : -Infinity;
+        hi = longer > calm && now - this.lateAt < AGAIN_MS ? longer : calm;
       }
     }
     const t = hi + PLAYBACK_LEAD_MS;
