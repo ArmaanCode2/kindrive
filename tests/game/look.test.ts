@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { headFromLook, scaleLook, smoothAngle, wrapAngle } from '../../src/game/look';
+import { HEAD_YAW_LIMIT, headFromLook, scaleLook, smoothAngle } from '../../src/game/look';
+import { decodeHeadState, encodeHeadState, newHeadStateRecord } from '../../src/net/headState';
+import { HEAD_STATE_BYTES } from '../../src/net/protocol';
+import { newPosture, posture } from '../../src/render/lookRound';
 
 describe('head direction from free-look', () => {
   const out = { yaw: 0, pitch: 0 };
@@ -19,27 +22,34 @@ describe('head direction from free-look', () => {
 
   it('clamps to what the head-direction frame can carry', () => {
     headFromLook('cockpit', 9, 3, out);
-    expect(out.yaw).toBeCloseTo(Math.PI, 9);
+    expect(out.yaw).toBe(HEAD_YAW_LIMIT);
+    expect(HEAD_YAW_LIMIT).toBeGreaterThan(Math.PI - 0.05);
     expect(out.pitch).toBeCloseTo(Math.PI / 2, 9);
     headFromLook('cockpit', Number.NaN, Number.NaN, out);
     expect(out).toEqual({ yaw: 0, pitch: 0 });
   });
 });
 
-describe('angle smoothing', () => {
-  it('wraps angles into (-PI, PI]', () => {
-    expect(wrapAngle(3 * Math.PI / 2)).toBeCloseTo(-Math.PI / 2, 9);
-    expect(wrapAngle(-3 * Math.PI / 2)).toBeCloseTo(Math.PI / 2, 9);
-    expect(wrapAngle(0.5)).toBeCloseTo(0.5, 9);
+describe('somebody who looks straight behind them', () => {
+  it('is seen over the shoulder they turned over, however long they look', () => {
+    const view = new DataView(new ArrayBuffer(HEAD_STATE_BYTES)), sent = newHeadStateRecord(), got = newHeadStateRecord();
+    for (const way of [1, -1]) for (const from of [0, way * 1.5, way * 3]) {
+      headFromLook('cockpit', way * 3.5, 0, sent); encodeHeadState(sent, view); expect(decodeHeadState(view, got)).toBe(true);
+      let yaw = from;
+      for (let i = 0; i < 1200; i++) { yaw = smoothAngle(yaw, got.yaw, 1 / 60); expect(Math.sign(yaw), `${from} to ${way * 3.5}, ${i}`).toBe(way); }
+      for (const seat of [0, 1]) { const p = posture('swift', seat, yaw, newPosture()); expect(p.share).toBe(1); expect(Math.sign(p.head)).toBe(way); expect(Math.sign(p.body)).toBe(way); }
+    }
   });
+});
 
-  it('approaches the received direction smoothly, the short way round', () => {
+describe('angle smoothing', () => {
+  it('approaches the received direction smoothly, from one shoulder to the other by way of the front', () => {
     const a = smoothAngle(0, 1, 1 / 60);
     expect(a).toBeGreaterThan(0);
     expect(a).toBeLessThan(1);
-    // From just left of behind to just right of behind: through PI, not through 0.
-    const b = smoothAngle(3.0, -3.0, 1 / 60);
-    expect(Math.abs(b)).toBeGreaterThan(3.0);
+    // From over the left shoulder to over the right one: a neck does not turn through the back.
+    let b = 3; for (let i = 0; i < 120; i++) { const next = smoothAngle(b, -3, 1 / 60); expect(next).toBeLessThan(b); expect(next).toBeGreaterThan(-3); b = next; }
+    expect(b).toBeCloseTo(-3, 3);
     // Converges.
     let c = 0;
     for (let i = 0; i < 120; i++) c = smoothAngle(c, 1, 1 / 60);
