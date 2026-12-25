@@ -49,6 +49,8 @@ import { Governor, percentile, raisedTier } from '../render/governor';
 import { GpuTimer } from '../render/gpuTimer';
 import { RearMirror } from '../render/mirror';
 import { Picture, canDrawHdr } from '../render/picture';
+import { AirVolume, volumeLevel } from '../render/airVolume';
+import { shadeStrength } from '../render/depthShade';
 import { slotColor, soloColor } from '../render/playerColors';
 import { PoliceCars } from '../render/police';
 import { PlayerCarView } from '../render/playerCarView';
@@ -228,6 +230,11 @@ export class Game {
   readonly ctx: RenderContext;
   /** Where the frame is drawn: HDR targets and the last pass, or straight to the canvas. */
   readonly picture: Picture;
+  /** Fog with banks in it that hold the light (Medium, High). */
+  private readonly air: AirVolume;
+  private readonly airPixels = new THREE.Vector2();
+  /** How far the shade from the depth has gone, 0..1. */
+  private shadeSpared = 0;
   readonly chunks: ChunkManager;
   readonly carView: PlayerCarView;
   readonly rig: CameraRig;
@@ -537,8 +544,11 @@ export class Game {
       this.drawnAt.push(Number.NEGATIVE_INFINITY);
     }
     this.picture = new Picture(renderer);
+    this.air = new AirVolume(renderer);
     this.courier = new Courier(renderer);
     this.picture.setOptions(this.tier);
+    this.air.setLevel(volumeLevel(this.tier));
+    WORLD.kdEdgeOn.value = this.tier.name === 'low' ? 0 : 1;
     this.ctx = createScene(renderer, this.tier);
     renderer.info.autoReset = false; // count draw calls across all passes (shadow, mirror, world, cockpit)
     const shadows = this.tier.shadowMapSize > 0;
@@ -575,7 +585,7 @@ export class Game {
     this.chunks.plantShadows.share(this.trafficView.shadows.uniforms);
     this.cabins = new CabinRenderer(this.ctx.scene);
     this.glows = new Glows(this.ctx.scene, LIGHTS_LAYER);
-    this.roadLights = new RoadLights(this.glows);
+    this.roadLights = new RoadLights(this.glows, this.air);
     this.police = new PoliceCars(this.ctx.scene, this.carMaterial, this.fadedMaterial, 1 << MIRRORED_LAYER);
     this.police.setShadows(shadows);
     this.effects = new RoadEffects(this.ctx.scene, this.sim.road);
@@ -1213,13 +1223,15 @@ export class Game {
   private applyTierWith(name: TierName, source: TierSource, optionOnly: boolean, underWay = false): void {
     const sameTier = optionOnly && name === this.tier.name;
     const shadowsBefore = this.tier.shadowMapSize > 0;
-    const hdrBefore = this.picture.hdr, glowBefore = this.tier.bloom;
+    const hdrBefore = this.picture.hdr, glowBefore = this.tier.bloom, shadeBefore = this.tier.depthShade;
     const full = this.tierFor(name);
     this.tier = underWay ? withShadersOf(full, this.tier) : full;
     this.tierOwesShaders = underWay;
     this.tierSource = source;
     const shadows = this.tier.shadowMapSize > 0;
     this.picture.setOptions(this.tier);
+    this.air.setLevel(volumeLevel(this.tier));
+    WORLD.kdEdgeOn.value = this.tier.name === 'low' ? 0 : 1;
     applyTierToScene(this.ctx, this.tier);
     this.chunks.setAhead(roadAhead(this.tier.drawDistance));
     this.chunks.setPlants(this.tier.plants);
@@ -1253,7 +1265,7 @@ export class Game {
     }
     // The recompile would otherwise land on the first crash frame.
     if (shadowsBefore !== shadows || hdrBefore !== this.picture.hdr) this.warmCrashEffects();
-    else if (glowBefore !== this.tier.bloom) this.picture.warm(); // (the finish's last pass, with or without the glow: else on its first frame)
+    else if (glowBefore !== this.tier.bloom || (this.tier.depthShade && !shadeBefore)) this.picture.warm(); // (the finish's last pass, with or without the glow, and the shade in corners: else on their first frame)
     this.resize(this.viewport.width, this.viewport.height);
   }
 
@@ -1289,6 +1301,7 @@ export class Game {
   warmCrashEffects(): void {
     warmCrashEffects(this.renderer, this.passesToWarm(), this.picture.hdr);
     this.picture.warm();
+    this.air.warm(this.rig.camera);
     this.courier.warm();
   }
 
@@ -1822,15 +1835,21 @@ export class Game {
         hazardLit: lit && session !== null && inCar >= 0 && session.carHazards(inCar),
         road: blind ? undefined : sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),
       });
+      this.drawAir();
       this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
+      this.air.end();
+      this.picture.endWorld(this.rig.camera);
       this.mist?.lay(this.renderer, this.picture, this.rig.camera, this.seenRot);
       this.cockpit.render(this.renderer, this.picture.beginCabin() ? this.picture : null);
       this.picture.finish(true);
     } else {
       this.drawReflection();
+      this.drawAir();
       this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
+      this.air.end();
+      this.picture.endWorld(this.rig.camera);
       this.picture.finish(false);
     }
     this.gpuTimer.end();
@@ -2224,12 +2243,18 @@ export class Game {
     followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
+    // (It goes and comes by degrees when the frame rate asks for it: nobody shall see it switched.)
+    this.shadeSpared += (this.governor.spared >= 1 ? 1 : -1) * 0.02;
+    this.shadeSpared = Math.min(1, Math.max(0, this.shadeSpared));
+    this.picture.shade = shadeStrength(l.disc, l.lamps, c.fog) * open * (1 - this.shadeSpared);
+    this.mirror.spare = this.governor.spared >= 2;
     this.aimSun(l);
     // The beam of the car the camera is with.
     const w = WORLD;
     w.kdHead.value = 5.5 * l.carLights * l.beam;
     w.kdHeadDir.value.set(0, -0.045, 1).applyQuaternion(this.rot).normalize();
     w.kdHeadPos.value.set(0, 0.08, 2.1).applyQuaternion(this.rot).add(this.pos);
+    w.kdPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, this.picture.rows);
     // Light in the air: the posts next ahead (behind, in a look back). Each comes in and goes out by degrees.
     w.kdAirLit.value = w.kdFine.value > 0 && l.airLit > 0.02 ? 0.19 * l.airLit * open : 0;
     if (w.kdAirLit.value > 0) {
@@ -2240,12 +2265,17 @@ export class Game {
         w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, lampOff(road.seed, Math.floor(z / LAMP.spacing)) || inTunnel(road.seed, z) ? 0 : 2 * Math.min(1, (past + 20) / 12, Math.max(0, ((LIT_POSTS - 1) * LAMP.spacing + 30 - past) / 50)));
       }
     }
+    const way = camera.getWorldDirection(this.sunward).z < 0 ? -1 : 1;
+    this.air.begin(c.fog * open, w.kdAirLit.value, road.seed, this.runSeconds, this.originZ, this.tier.drawDistance, (road.elevation(camZ + 25 * way) - road.elevation(camZ)) / (25 * way));
+    this.air.lamps(road, camZ, way, this.originZ);
     this.glows.begin();
     this.roadLights.level = l.carLights;
     this.roadLights.dark = l.lamps;
+    this.roadLights.hazy = Math.min(1, c.fog * c.fog + 0.1 * c.rain) * open;
     this.roadLights.hdr = this.picture.hdr;
     this.roadLights.eye.set(camera.position.x, WORLD.kdRoadY.value, camera.position.z);
     this.roadLights.wet = c.wet * (1 - this.carCover);
+    this.roadLights.follow(this.pos, this.rot);
     const range = this.tier.drawDistance * l.fogFar;
     this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
     const drops = c.rain * (1 - this.carCover);
@@ -2266,6 +2296,12 @@ export class Game {
       this.cockpit.setAmbient(this.cabinLight, l.carLights, l.skyLow);
       this.cockpit.rainGlass.update(worldSeconds, drops, this.focusSpeed, this.cabinLight);
     }
+  }
+
+  /** The light and the banks in the air before the camera, for the picture of the world that is drawn next. */
+  private drawAir(): void {
+    const at = this.picture.pixels(this.airPixels);
+    this.air.render(this.rig.camera, at.x, at.y);
   }
 
   private drawReflection(): void {

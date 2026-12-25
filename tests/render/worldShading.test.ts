@@ -5,7 +5,7 @@ import { Glows } from '../../src/render/glows';
 import { RoadLights } from '../../src/render/roadLights';
 import { trafficCar } from '../../src/render/carModel';
 import { REBASE_DISTANCE } from '../../src/game/simulation';
-import { dented, GROUND_SCALES, LAMP, PARS, patchSurface, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { dented, GROUND_SCALES, LAMP, PARS, patchSurface, REFLECTOR, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 import { TUBE_GLSL } from '../../src/render/worksGlsl';
 import { lampOff } from '../../src/world/lamps';
 import { firstWorks, workNear } from '../../src/world/works';
@@ -94,9 +94,32 @@ describe('tunnels and high bridges in the shaders', () => {
     const day = WORLD.kdTubeColor.value.x; updateWorks(road, bridge, 0, 250, 1); expect(WORLD.kdTubeColor.value.x).toBeGreaterThan(day);
   });
   it('every surface asks a uniform first, and what the sea takes from here knows no lane', () => {
-    for (const kind of ['road', 'decor', 'prop', 'paint', 'works'] as const) { const { fragmentShader } = compile(kind).shader; expect(fragmentShader).toContain('if ( kdTubes > 0.0 ) kdEnter('); expect(fragmentShader).toContain('reflectedLight.indirectDiffuse *= 1.0 - 0.97 * kdCover'); }
+    for (const kind of ['road', 'decor', 'prop', 'paint', 'works'] as const) { const { fragmentShader } = compile(kind).shader; expect(fragmentShader).toContain('if ( kdTubes > 0.0 ) kdEnter('); expect(fragmentShader).toContain('reflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky'); }
     expect(PARS).toContain(TUBE_GLSL.trim()); expect(PARS.replace(/varying vec2 vKdLane;\n/, '')).not.toContain('vKdLane'); // (sea.ts takes that line out)
     expect((REBASE_DISTANCE / TUBE_LAMP.spacing) % 1).toBe(0); // the lamps stay where they are when the origin moves
+  });
+});
+
+describe('the shared numbers', () => {
+  it('are not hidden by a name of the shader\'s own: it would read that instead, and nobody would be told', () => {
+    for (const kind of ['road', 'prop', 'plant', 'leaf', 'town', 'paint', 'traffic', 'glass', 'screen', 'faded', 'works'] as const) {
+      const { shader } = compile(kind), all = shader.vertexShader + shader.fragmentShader;
+      for (const name of Object.keys(WORLD).filter((n) => new RegExp(`^\\s*uniform [^;]*\\b${n}\\b`, 'm').test(all))) expect(all, `${kind}: ${name}`).not.toMatch(new RegExp(`^(?!\\s*uniform).*\\b(float|int|bool|vec[234])\\s+([^;()]*,\\s*)?${name}\\s*[=;,]`, 'm'));
+    }
+  });
+});
+
+describe('reflectors', () => {
+  it('are never drawn smaller than about a pixel, and as much weaker: far ones do not blink', () => {
+    const { shader } = compile('prop');
+    // The same least size in both shaders, and only one kind of surface pays for it.
+    expect(shader.vertexShader).toContain(`kdPixel * ${REFLECTOR.pixels.toFixed(1)} * distance(`); expect(shader.fragmentShader).toContain(`kdPixel * ${REFLECTOR.pixels.toFixed(1)} * distance(`);
+    for (const kind of ['plant', 'leaf', 'town', 'paint'] as const) expect(compile(kind).shader.vertexShader).not.toContain('kdLeast');
+    for (const rows of [720, 918, 1440]) for (const far of [5, 40, 100, 200, 400]) {
+      const least = ((2 * Math.tan(Math.PI / 6)) / rows) * far * REFLECTOR.pixels, wide = REFLECTOR.wide * Math.max(1, least / REFLECTOR.wide), high = REFLECTOR.high * Math.max(1, least / REFLECTOR.high), weaker = Math.min(1, REFLECTOR.wide / least) * Math.min(1, REFLECTOR.high / least);
+      expect(Math.min(wide, high) / (least / REFLECTOR.pixels)).toBeGreaterThan(1.99);
+      expect(wide * high * weaker).toBeCloseTo(REFLECTOR.wide * REFLECTOR.high, 8); // the same light in all
+    }
   });
 });
 
@@ -127,6 +150,18 @@ describe('RoadLights', () => {
       return sum;
     };
     for (const far of [40, 100, 150, 200, 300]) expect(red(far, 1) / red(far, 0), `${far} m`).toBeGreaterThan(8);
+  });
+  it('lets the headlights of who is behind us shine on our back at night: the nearer and straighter the more, not from beside, from the front or by day', () => {
+    const { lights } = setup(), own = new THREE.Vector3(0, 0.5, 100), back = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), p = new THREE.Vector3();
+    const from = (x: number, z: number, dark = 1, rot = straight): number => { lights.level = 1; lights.dark = dark; lights.follow(own, straight); lights.car(trafficCar('sedan'), p.set(x, 0, z), rot, 20, 0); return WORLD.kdBehind.value.w; };
+    expect(from(0, 88)).toBeGreaterThan(from(0, 80));
+    expect(from(0, 88)).toBeGreaterThan(from(3, 88));
+    for (const none of [from(0, 60), from(7, 90), from(0, 112), from(0, 88, 0), from(0, 88, 1, back)]) expect(none).toBe(0);
+    let last = 0; for (let z = 60; z < 95; z += 0.25) { const now = from(0.5, z); expect(Math.abs(now - last)).toBeLessThan(0.05); last = now; } // it comes by degrees
+    // The brightest of several; and in the next picture the search starts anew.
+    lights.follow(own, straight); lights.car(trafficCar('sedan'), p.set(0, 0, 80), straight, 20, 0); lights.car(trafficCar('sedan'), p.set(3.7, 0, 90), straight, 20, 0);
+    expect(WORLD.kdBehind.value.x).toBe(0); expect(WORLD.kdBehind.value.z).toBeGreaterThan(80);
+    lights.follow(own, straight); expect(WORLD.kdBehind.value.w).toBe(0);
   });
   it('never writes past its buffers', () => {
     const { glows, lights } = setup(); lights.level = 1;

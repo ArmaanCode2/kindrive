@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/physics';
 import { CONE, CROWN, LUMP, MAPPED, PALM_TOP, PlantShadows, shadowEnd } from '../render/plantShadows';
 import { DECOR_LAYER, SHADOW_AHEAD } from '../render/scene';
+import { REFLECTOR } from '../render/worldShading';
 import { sendPart } from '../render/uploads';
 import { CHUNK, CLOSED, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
 import { BOULDER, newPlant, plantAt, tuftAt } from './planting';
@@ -598,7 +599,7 @@ const REFLECTS = 4;
 /** A white post with a black band and a reflector on both sides. */
 function makeMarkerGeometry(): THREE.BufferGeometry {
   const post = (h: number, y: number, c: number) => colorGeometry(new THREE.BoxGeometry(0.11, h, 0.07).translate(0, y, 0), new THREE.Color(c));
-  const light = (z: number) => colorGeometry(new THREE.BoxGeometry(0.07, 0.17, 0.01).translate(0, 0.72, z), new THREE.Color(0xf2efe6).multiplyScalar(REFLECTS));
+  const light = (z: number) => colorGeometry(new THREE.BoxGeometry(REFLECTOR.wide, REFLECTOR.high, 0.01).translate(0, REFLECTOR.y, z), new THREE.Color(0xf2efe6).multiplyScalar(REFLECTS));
   return mergeSimple([post(1.3, -0.05, 0xe9e8e2), post(0.22, 0.71, 0x1b1c1e).scale(1.03, 1, 1.03), light(0.038), light(-0.038)]);
 }
 

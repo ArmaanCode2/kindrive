@@ -37,6 +37,8 @@ export interface Tier {
   samples: number;
   /** Glow around lights, with `hdr`. */
   bloom: boolean;
+  /** Shade in corners from the depth of the picture, with `hdr` (depthShade.ts). */
+  depthShade: boolean;
   /** What the wet road mirrors besides the sky: nothing, the lights, or the scene (reflection.ts). */
   reflection: ReflectionLevel;
   /** Places tried for a tree or bush in every 100 m of land. */
@@ -50,17 +52,17 @@ export const TIERS: Record<TierName, Tier> = {
   low: {
     name: 'low', targetFps: 30, targetHeight: 720, renderScale: 1, maxRenderScale: 1, minRenderScale: 0.75, maxPixelRatio: 1,
     drawDistance: 250, shadowMapSize: 0, anisotropy: 1, carDetail: 45, maxTraffic: 60, mirrorEveryNFrames: 0,
-    hdr: false, samples: 0, bloom: false, reflection: 'off', plants: 40, rainDrops: 500, puffs: 90,
+    hdr: false, samples: 0, bloom: false, depthShade: false, reflection: 'off', plants: 40, rainDrops: 500, puffs: 90,
   },
   mid: {
     name: 'mid', targetFps: 60, targetHeight: 1080, renderScale: 0.85, maxRenderScale: 1, minRenderScale: 0.6, maxPixelRatio: 1.5,
     drawDistance: 420, shadowMapSize: 1024, anisotropy: 4, carDetail: 80, maxTraffic: 110, mirrorEveryNFrames: 3,
-    hdr: true, samples: 2, bloom: true, reflection: 'lights', plants: 90, rainDrops: 1500, puffs: 240,
+    hdr: true, samples: 2, bloom: true, depthShade: false, reflection: 'lights', plants: 90, rainDrops: 1500, puffs: 240,
   },
   high: {
     name: 'high', targetFps: 60, targetHeight: 1440, renderScale: 1, maxRenderScale: 1, minRenderScale: 0.7, maxPixelRatio: 1.5,
     drawDistance: 600, shadowMapSize: 2048, anisotropy: 8, carDetail: 130, maxTraffic: 140, mirrorEveryNFrames: 1,
-    hdr: true, samples: 4, bloom: true, reflection: 'scene', plants: 150, rainDrops: 3600, puffs: 520,
+    hdr: true, samples: 4, bloom: true, depthShade: true, reflection: 'scene', plants: 150, rainDrops: 3600, puffs: 520,
   },
 };
 
@@ -104,7 +106,7 @@ export function withShadersOf(next: Tier, now: Tier): Tier {
 
 /** What a tier can show in a browser that cannot draw into HDR pictures: no mirrored picture in the road, a painted rear-view mirror. */
 export function withoutHdr(tier: Tier): Tier {
-  return { ...tier, hdr: false, samples: 0, bloom: false, reflection: 'off', mirrorEveryNFrames: 0 };
+  return { ...tier, hdr: false, samples: 0, bloom: false, depthShade: false, reflection: 'off', mirrorEveryNFrames: 0 };
 }
 
 /** Share of the rain, spray and smoke left by the setting 'less'. */

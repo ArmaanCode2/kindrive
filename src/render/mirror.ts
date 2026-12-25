@@ -13,6 +13,8 @@ export class RearMirror {
   private readonly camera = new THREE.PerspectiveCamera(32, 256 / 72, 0.5, 260);
   private frame = 0;
   private everyN = 0;
+  /** Drawn half as often: the frame rate needs it (governor.ts). */
+  spare = false;
 
   constructor(tier: Tier) {
     this.target.texture.colorSpace = THREE.SRGBColorSpace;
@@ -37,7 +39,7 @@ export class RearMirror {
   update(renderer: THREE.WebGLRenderer, scene: THREE.Scene, carPos: THREE.Vector3, carRot: THREE.Quaternion): boolean {
     if (!this.live) return false;
     this.frame++;
-    if (this.frame % this.everyN !== 0) return false;
+    if (this.frame % (this.spare ? 2 * this.everyN : this.everyN) !== 0) return false;
     // A camera looks down its -Z; the car faces +Z, so an unrotated camera in car space looks backward.
     this.camera.position.copy(EYE).applyQuaternion(carRot).add(carPos);
     this.camera.quaternion.copy(carRot);
