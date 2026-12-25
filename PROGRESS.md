@@ -2,7 +2,7 @@
 
 ## Status
 **All phases of `temp/plan-modes-later.md` are built, tested, reviewed and in `main` since 2026-12-24.** **Live since 2026-12-24: build 97e4cd8c72** (protocol 20; the one before was d87f462f52). Checked live: every file as built, two players in one room with both new cars, on Low and Medium. Not pushed. The next deploy needs a new yes.
-**After the owner had played (2026-12-24, in `main`, not live yet):** Co-pilot has fog in the driver's windows and mirrors instead of the cloth over the eyes (`render/mist.ts`: it lies between the picture of the world and the inside of the car, so every window of every car has it; loads with the mode). P wipes the glass for 1.5 s and costs 5 s. Guide and back seat see everything as before. On the wire the choice is still called `cloth`, so the protocol stays 20. Two reviews were asked for as well: collisions, and how easy the menu is. What followed, in `main` at f8d0311 (types, 2923 tests and build pass in the cloud; not live, not pushed):
+**After the owner had played (2026-12-24 and 25, live since 2026-12-25 as build fca2846d21):** Co-pilot has fog in the driver's windows and mirrors instead of the cloth over the eyes (`render/mist.ts`: it lies between the picture of the world and the inside of the car, so every window of every car has it; loads with the mode). P wipes the glass for 1.5 s and costs 5 s. Guide and back seat see everything as before. On the wire the choice is still called `cloth`, so the protocol stays 20. Two reviews were asked for as well: collisions, and how easy the menu is. What followed, in `main` at f8d0311 (types, 2923 tests and build pass in the cloud; not live, not pushed):
 | Part | State |
 |---|---|
 | Close camera | done: the first view is low and close (`closeBehind` in `cameras.ts`, 2.6 m behind, just over the roof); C goes on to the one of before (`behind`), the driver's seat, and wide |
@@ -34,7 +34,7 @@
 | What the round costs | the card's time per picture against the version before the graphics wishes, 8 cars, everybody's work: High on NVIDIA +6 % clear, -9 % fog at night, +7 % rain at night; Medium on AMD +4, -9, +8; Low on AMD +1 clear, +7 fog at night (0.1 to 0.3 ms, cause not found). Rush hour in rain at night 4.9 ms on NVIDIA High, 6 to 9 on AMD Medium. The first start on High takes 7.9 instead of 5.4 s with an empty shader store |
 | Computer players | all pass on `3d1250f` (room, last one out with 2, 3 and 8, chase 2 and 3, Co-pilot 2 and 5) and `d984204` (chase with 8), chases also over lines of 300 and 500 ms; at 1.4 s from page to page the police catch nobody |
 | A look at the finished build | done, on the built files in Brave: 301 shader programs without a fault on every level, the start of a drive in rain, fog at 200 km/h, Co-pilot with three players to the gate, Medium on the AMD chip. Found and repaired: the first start on Low stood still for 12 s (what the mirrors need was not made beside the page; now 1 s at most, `compileAhead` in `glass.ts`); whoever said "I'm ready" before their page had a road began with a dark screen (now the room hears of it when the road is there, `sayReady` in `app.ts`) |
-| Still to do before going live | a yes from the owner; then a clean commit, deploy, compare `/build-id.txt` |
+| Live | since 2026-12-25, build fca2846d21 (protocol 21; the one before was 97e4cd8c72): every file as built, two players in one room drove without an error |
 
 The phases of `temp/plan-modes-later.md`:
 
