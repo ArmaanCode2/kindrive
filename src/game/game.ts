@@ -2117,7 +2117,7 @@ export class Game {
     l.exposure *= 1 + 0.85 * this.eyes;
     l.carLights = Math.max(l.carLights, this.carCover);
     applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
-    this.chunks.setSeen(plantsSeen(l, c, this.tier.drawDistance), smallPlantsSeen(l));
+    this.chunks.setSeen(plantsSeen(l, c, this.tier.drawDistance), smallPlantsSeen(l, this.tier.drawDistance));
     if (this.benchmark) this.ctx.sun.shadow.autoUpdate = true; // measured with the shadows a day in the rain has
     WORLD.kdFine.value = this.tier.name === 'low' ? 0 : 1;
     updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);

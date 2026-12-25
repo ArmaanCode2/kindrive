@@ -19,9 +19,9 @@ describe('plantsSeen', () => {
   it('all of them stand there while lightning shows the land', () => { conditionsAt(1, { weather: 'storm', time: 'night' }, 0, c); c.flash = 0.02; expect(seen(420)).toBe(Infinity); });
 
   it('the smaller half: all of them by day, up to 200 m in the night, and in between it moves in from far away', () => {
-    conditionsAt(1, { weather: 'clear', time: 'day' }, 0, c); expect(smallPlantsSeen(lightOf(c, l))).toBe(Infinity);
-    let before = Infinity; for (c.hour = 18; c.hour < 23; c.hour += 0.02) { const now = smallPlantsSeen(lightOf(c, l)); expect(now).toBeLessThanOrEqual(before); if (before < 700) expect(before - now).toBeLessThan(120); before = now; }
-    expect(before).toBeCloseTo(200);
+    conditionsAt(1, { weather: 'clear', time: 'day' }, 0, c); expect(smallPlantsSeen(lightOf(c, l), 420)).toBe(Infinity);
+    let before = Infinity; for (c.hour = 18; c.hour < 23; c.hour += 0.02) { const now = smallPlantsSeen(lightOf(c, l), 420); expect(now).toBeLessThanOrEqual(before); if (before < 700) expect(before - now).toBeLessThan(120); before = now; }
+    expect(before).toBeCloseTo(200); expect(smallPlantsSeen(l, 250)).toBe(Infinity); // (Low)
   });
 
   it('never ends before the fog has closed, whatever the weather and the hour: what goes there is hidden already, however fast the weather changes', () => {

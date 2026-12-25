@@ -33,7 +33,7 @@ export function plantAt(seed: number, z0: number, chunk: number, i: number, p: P
   const side = h(0) < 0.5 ? -1 : 1, u = h(1), z = (p.z = z0 + h(2) * 100), lot = h(3);
   const at = placeAt(seed, z, place), second = h(12) < at.t, kind = second ? at.b : at.a, n = second ? at.nb : at.na;
   const l = 0.82 + 0.36 * h(8), warm = h(9); // no two quite the same green
-  p.turn = h(4) * Math.PI * 2; p.small = h(7) < 0.5; // (h(7) is what makes one bigger than another, in every kind)
+  p.turn = h(4) * Math.PI * 2; p.small = kind !== TOWN && kind !== COAST && h(7) < 0.5; // (h(7) is what makes one bigger than another; a gap in a row of street trees or palms would show)
   p.r = l * (0.92 + 0.22 * warm); p.g = l; p.b = l * (1.05 - 0.2 * warm);
   const put = (what: number, out: number, size: number): boolean => { p.kind = what; p.out = out; p.offset = side * (ROAD.outerEdge + out); p.size = size; return !underBridge(seed, z, p.offset) && !inTheWay(seed, z, p.offset); };
   const tint = (r: number, g: number, b: number): void => { p.r = l * r; p.g = l * g; p.b = l * b; };
