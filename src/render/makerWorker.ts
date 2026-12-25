@@ -4,5 +4,5 @@ import { make, type Order } from './carMaker';
 let last: Promise<unknown> = Promise.resolve();
 self.onmessage = (e: MessageEvent<{ n: number; order: Order }>) => {
   const { n, order } = e.data;
-  last = last.then(() => make(order)).then(({ parcel, hand }) => self.postMessage({ n, parcel }, { transfer: hand }), (err: unknown) => self.postMessage({ n, error: String(err) }));
+  last = last.then(() => make(order)).then(({ parcel, hand }) => self.postMessage({ n, parcel }, { transfer: hand })).catch((err: unknown) => self.postMessage({ n, error: String(err) })); // (every order is answered: the page waits for it)
 };

@@ -84,7 +84,7 @@ void main() {
 	if ( uMist.w > 0.0 ) {
 		// The hand goes from the middle of the car to the door, in a bow; its edge is ragged, and it leaves a little behind.
 		vec2 q = ( p - vec2( -0.06, 0.02 + 0.05 * cos( p.x * 2.6 ) ) ) / vec2( 0.68, 0.3 );
-		float open = smoothstep( 1.06, 0.9, pow( pow( abs( q.x ), 3.0 ) + pow( abs( q.y ), 3.0 ), 0.3333 ) + 0.16 * ( fine.g - 0.5 ) );
+		float open = smoothstep( 1.06, 0.9, pow( max( 1e-6, abs( q.x * q.x * q.x ) + abs( q.y * q.y * q.y ) ), 0.3333 ) + 0.16 * ( fine.g - 0.5 ) );
 		open *= smoothstep( 0.0, 0.2, uMist.w * 1.25 - 0.05 - ( q.x * 0.5 + 0.5 ) );
 		open *= 0.95 - 0.12 * smoothstep( 0.5, 0.8, textureLod( kdNoise, vec2( p.x * 0.12, ( p.y - 0.05 * cos( p.x * 2.6 ) ) * 1.9 ), 0.0 ).g );
 		there *= 1.0 - open * ( 1.0 - smoothstep( 0.0, 0.5, uBack * 1.5 - 0.6 * ( 1.0 - broad.g ) + 0.1 * uBack ) );
@@ -147,12 +147,13 @@ export class Mist {
     renderer.setRenderTarget(target);
     const made = renderer.compileAsync(this.scene, this.camera);
     renderer.setRenderTarget(before);
-    await made;
-    const now = renderer.getRenderTarget();
-    renderer.setRenderTarget(target);
-    renderer.render(this.scene, this.camera);
-    renderer.setRenderTarget(now);
-    target.dispose();
+    try {
+      await made;
+      const now = renderer.getRenderTarget();
+      renderer.setRenderTarget(target);
+      renderer.render(this.scene, this.camera);
+      renderer.setRenderTarget(now);
+    } finally { target.dispose(); }
   }
 
   /** Nothing outside can be made out: no mirror has to be drawn. */
@@ -168,18 +169,26 @@ export class Mist {
     this.kind = kind;
     this.amount = on ? Math.min(1, this.amount + dt / FOGS_IN) : Math.max(0, this.amount - dt / CLEARS_IN);
     if (!on) this.wipedSince = Number.NaN;
+    if (this.amount === 0 && this.glass.visible) this.off(); // (lay is only called from the driver's seat)
+  }
+
+  /** Clear windows, the mirrors and the rain on the glass as before, and its memory given back. */
+  private off(): void {
+    this.glass.visible = false;
+    for (const m of this.cockpit.mirrorSurfaces) m.material = this.cockpit.mirrorMat;
+    this.cockpit.rainGlass.hide(false);
+    this.release();
   }
 
   /** The world is drawn and the inside is next: shrink it, and lay the fog into the windows. `carRot`: how the car stands, `view`: the camera in it. */
   lay(renderer: THREE.WebGLRenderer, world: World, view: THREE.PerspectiveCamera, carRot: THREE.Quaternion): void {
     const on = this.amount > 0, u = this.uniforms;
-    if (this.glass.visible !== on) {
-      this.glass.visible = on;
-      for (const m of this.cockpit.mirrorSurfaces) m.material = on ? this.mirror : this.cockpit.mirrorMat;
-      if (!on) this.release();
-    }
-    this.cockpit.rainGlass.hide(on); // (drops bend the sharp picture, and the wipers are outside)
     if (!on) return;
+    if (!this.glass.visible) {
+      this.glass.visible = true;
+      for (const m of this.cockpit.mirrorSurfaces) m.material = this.mirror;
+    }
+    this.cockpit.rainGlass.hide(true); // (drops bend the sharp picture, and the wipers are outside)
     const canvas = renderer.domElement, from = world.worldTexture ?? this.copy(renderer, canvas.width, canvas.height), used = world.worldTexture ? world.used : this.whole;
     const { width, height } = from.image as { width: number; height: number }, w = Math.max(2, canvas.width >> 2), h = Math.max(2, canvas.height >> 2), hdr = world.worldTexture !== null;
     if (!this.small || this.small.width !== w || this.small.height !== h || (this.small.texture.type !== THREE.UnsignedByteType) !== hdr) {
