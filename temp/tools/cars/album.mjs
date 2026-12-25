@@ -33,8 +33,8 @@ const jobs = {
     async () => { const p = await solo('low', 'clear-day'); await views('game', 12, p, [F, R, S], 'Low, day'); await p.context().close(); },
   ],
   police: [
-    async () => { const p = await solo('high', 'clear-day'); await police(p); await p.waitForTimeout(1100); await views('police', 0, p, [F, R, S, [180, 1.9, 4.4, 0, 0.8, -0.6, 36, 'behind and above'], [0, 0.9, 3.8, 0, 0.6, 1, 36, 'the nose']], 'High'); await p.context().close(); },
-    async () => { const p = await solo('low', 'clear-night'); await police(p); await p.waitForTimeout(1100); await views('police', 5, p, [[150, 1.5, 5.4, 0, 0.7, 0, 36, 'from behind']], 'Low, night'); await p.context().close(); },
+    async () => { const p = await solo('high', 'clear-day'); await police(p); await p.waitForFunction(() => __game.police.ready); await p.waitForTimeout(1600); await views('police', 0, p, [F, R, S, [180, 1.9, 4.4, 0, 0.8, -0.6, 36, 'behind and above'], [0, 0.9, 3.8, 0, 0.6, 1, 36, 'the nose']], 'High'); await p.context().close(); },
+    async () => { const p = await solo('low', 'clear-night'); await police(p); await p.waitForFunction(() => __game.police.ready); await p.waitForTimeout(1600); await views('police', 5, p, [[150, 1.5, 5.4, 0, 0.7, 0, 36, 'from behind']], 'Low, night'); await p.context().close(); },
   ],
   wreck: [async () => {
     const p = await solo('high', 'clear-day'); await p.keyboard.down('KeyW'); await p.waitForFunction(() => __game.sim.runTime > 5.5); await p.evaluate(() => { __game.rig.setMode('chase'); __game.sim.car.body.setLinvel({ x: 26, y: 0.6, z: 32 }, true); }); await p.waitForFunction(() => __game.sim.snapshot.crash, null, { timeout: 12000 }).catch(() => errors.add('no crash')); await p.keyboard.up('KeyW');

@@ -68,23 +68,25 @@ export function buildKit(m: Maps, p: Places): PoliceKit {
   // ---- the light bar, across the highest part of the roof; its ends lean back.
   let top = 0, zBar = 0;
   for (let z = -0.35; z <= 0.3; z += 0.02) { const y = outAt(m.top, 0, z); if (y > top + 0.001) { top = y; zBar = z; } }
-  const y0 = top + 0.034, y = y0 + 0.052, half = 0.565, back = (x: number): number => zBar - 0.16 * x * x, on = (x: number, h: number): P3 => [x, h, back(x)];
+  // (No wider than the roof is there: up to 9 cm under its middle.)
+  let edge = 0.3; while (edge < 0.565 && outAt(m.top, edge + 0.01, zBar) > top - 0.09) edge += 0.01;
+  const y0 = top + 0.034, y = y0 + 0.052, half = Math.min(0.565, edge), wide = half / 0.565, back = (x: number): number => zBar - 0.16 * x * x, on = (x: number, h: number): P3 => [x, h, back(x)];
   for (const s of [1, -1]) {
-    beam(body, on(0, y0), on(s * 0.3, y0), 0.25, 0.03, MAT.trim, 0.008); beam(body, on(s * 0.3, y0), on(s * half, y0), 0.25, 0.03, MAT.trim, 0.008);
-    beam(body, on(s * 0.03, y + 0.043), on(s * 0.31, y + 0.043), 0.15, 0.014, MAT.black, 0.006); beam(body, on(s * 0.31, y + 0.043), on(s * (half - 0.03), y + 0.043), 0.15, 0.014, MAT.black, 0.006);
+    beam(body, on(0, y0), on(s * 0.3 * wide, y0), 0.25, 0.03, MAT.trim, 0.008); beam(body, on(s * 0.3 * wide, y0), on(s * half, y0), 0.25, 0.03, MAT.trim, 0.008);
+    beam(body, on(s * 0.03, y + 0.043), on(s * 0.31 * wide, y + 0.043), 0.15, 0.014, MAT.black, 0.006); beam(body, on(s * 0.31 * wide, y + 0.043), on(s * (half - 0.03), y + 0.043), 0.15, 0.014, MAT.black, 0.006);
     // What holds the lenses: dark ribs between them.
-    for (const x of [0.082, 0.312, 0.548]) beam(body, on(s * (x - 0.006), y), on(s * (x + 0.006), y), 0.292, 0.082, MAT.trim, 0.02);
-    beam(own, on(s * 0.552, y), on(s * (half + 0.018), y), 0.27, 0.07, MAT.paint, 0.022);
+    for (const x of [0.082 * wide, 0.312 * wide, 0.548 * wide]) beam(body, on(s * (x - 0.006), y), on(s * (x + 0.006), y), 0.292, 0.082, MAT.trim, 0.02);
+    beam(own, on(s * 0.552 * wide, y), on(s * (half + 0.018), y), 0.27, 0.07, MAT.paint, 0.022);
     // Feet down to the roof.
-    for (const d of [0.07, -0.07]) { const x = s * 0.4; let r = top - 0.12; for (const e of [0, 0.02, -0.02]) for (const f of [0, 0.02, -0.02]) { const h = outAt(m.top, x + e, back(x) + d + f); if (h > r) r = h; } beam(body, [x, r - 0.01, back(x) + d], [x, y0, back(x) + d], 0.05, 0.05, MAT.trim); }
-    for (const [i, x0, x1] of [[1, 0.09, 0.304], [0, 0.32, 0.54]] as const) {
-      const group = s > 0 ? i : 3 - i, mid = (x0 + x1) / 2;
+    for (const d of [0.07, -0.07]) { const x = s * 0.4 * wide; let r = top - 0.12; for (const e of [0, 0.02, -0.02]) for (const f of [0, 0.02, -0.02]) { const h = outAt(m.top, x + e, back(x) + d + f); if (h > r) r = h; } beam(body, [x, r - 0.01, back(x) + d], [x, y0, back(x) + d], 0.05, 0.05, MAT.trim); }
+    for (const [i, from, to] of [[1, 0.09, 0.304], [0, 0.32, 0.54]] as const) {
+      const x0 = from * wide, x1 = to * wide, group = s > 0 ? i : 3 - i, mid = (x0 + x1) / 2;
       beam(lens[group], on(s * x0, y), on(s * x1, y), 0.27, 0.068, MAT.lens, 0.02);
-      for (let k = 0; k < 3; k++) for (const face of [1, -1]) { const x = x0 + ((k + 0.5) / 3) * (x1 - x0), z = back(x) + face * 0.136; beam(leds[group], [s * (x - 0.027), y, z], [s * (x + 0.027), y, z], 0.008, 0.034, MAT.lens); }
+      for (let k = 0; k < 3; k++) for (const face of [1, -1]) { const x = x0 + ((k + 0.5) / 3) * (x1 - x0), z = back(x) + face * 0.136; beam(leds[group], [s * (x - 0.027 * wide), y, z], [s * (x + 0.027 * wide), y, z], 0.008, 0.034, MAT.lens); }
       lamps.push({ group: group + 1, x: s * mid, y, z: back(mid), ahead: false });
     }
   }
-  beam(own, on(-0.074, y), on(0.074, y), 0.26, 0.066, MAT.paint, 0.02);
+  beam(own, on(-0.074 * wide, y), on(0.074 * wide, y), 0.26, 0.066, MAT.paint, 0.02);
 
   // ---- the push bar: two uprights before the nose, a bar across them, wings that follow the bumper round.
   const nose = (x: number, h: number): number => { let z = 0; for (const d of [0, 0.03, -0.03]) { const o = outAt(m.front, x + d, h); if (o > z) z = o; } return z; };

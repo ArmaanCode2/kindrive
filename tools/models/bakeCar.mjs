@@ -12,6 +12,7 @@
 //              parts: 'body', 'glass', 'wheel' (one is enough: `wheel` says which), 'cabin', 'steering' (turns with the wheel), 'shell' (roof
 //              and pillars from inside; not drawn while the camera flies out of the car after a crash)
 //   mirror(q)  true: this triangle changes sides, before `sort` sees it (q: m, o, c as in the file). For the inside of a car with the wheel on the right
+//   only(path) false: a whole part of the model is left out before anything is worked out for it (most of a big model is an engine nobody sees)
 //   looks      materials of its own: { name: { color, surface: [coat, headlamp, tail lamp, own colour], metal, rough } }; use them as LOOK.name
 //   wheel      { at: middle of the wheel taken, radius, width, side: 1 left or -1 right }, rim: radius of the rim as a share of the tyre's
 //   steering   { at, tilt, radius }: the middle of the rim, how far its top leans away from the driver (more than 0; temp/tools/cars/rim.mjs measures it), its radius
@@ -41,6 +42,7 @@ function pieces(q) {
 }
 const lost = new Map();
 for (const q of parts) {
+  if (car.only && !car.only(q.path)) { lost.set(q.material, (lost.get(q.material) ?? 0) + q.i.length / 3); continue; }
   const piece = car.pieces === false ? null : pieces(q);
   for (let t = 0; t < q.i.length; t += 3) {
     const k = [q.i[t], q.i[t + 1], q.i[t + 2]], v = k.map((i) => point(q.p, i * 3)), n = k.map((i) => normal(q.n, i * 3));
