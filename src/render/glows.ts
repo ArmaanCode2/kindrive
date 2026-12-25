@@ -96,6 +96,7 @@ export class Glows {
   private readonly pools: THREE.InstancedMesh;
   private readonly uniforms = {
     uHaze: { value: 0 }, uPixel: { value: 0.0012 }, fogNear: { value: 1 }, fogFar: { value: 100 },
+    kdPale: WORLD.kdPale, // (on Low each material makes its own screen colours, tone.ts; else the last pass does)
   };
   private n = 0;
   private nPools = 0;
