@@ -5,7 +5,7 @@ import { Glows } from '../../src/render/glows';
 import { RoadLights } from '../../src/render/roadLights';
 import { trafficCar } from '../../src/render/carModel';
 import { REBASE_DISTANCE } from '../../src/game/simulation';
-import { dented, GROUND_SCALES, LAMP, PARS, patchSurface, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { dented, GROUND_SCALES, LAMP, PARS, patchSurface, REFLECTOR, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 import { TUBE_GLSL } from '../../src/render/worksGlsl';
 import { lampOff } from '../../src/world/lamps';
 import { firstWorks, workNear } from '../../src/world/works';
@@ -97,6 +97,20 @@ describe('tunnels and high bridges in the shaders', () => {
     for (const kind of ['road', 'decor', 'prop', 'paint', 'works'] as const) { const { fragmentShader } = compile(kind).shader; expect(fragmentShader).toContain('if ( kdTubes > 0.0 ) kdEnter('); expect(fragmentShader).toContain('reflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky'); }
     expect(PARS).toContain(TUBE_GLSL.trim()); expect(PARS.replace(/varying vec2 vKdLane;\n/, '')).not.toContain('vKdLane'); // (sea.ts takes that line out)
     expect((REBASE_DISTANCE / TUBE_LAMP.spacing) % 1).toBe(0); // the lamps stay where they are when the origin moves
+  });
+});
+
+describe('reflectors', () => {
+  it('are never drawn smaller than about a pixel, and as much weaker: far ones do not blink', () => {
+    const { shader } = compile('prop');
+    // The same least size in both shaders, and only one kind of surface pays for it.
+    expect(shader.vertexShader).toContain(`kdPixel * ${REFLECTOR.pixels.toFixed(1)} * distance(`); expect(shader.fragmentShader).toContain(`kdPixel * ${REFLECTOR.pixels.toFixed(1)} * distance(`);
+    for (const kind of ['plant', 'leaf', 'town', 'paint'] as const) expect(compile(kind).shader.vertexShader).not.toContain('kdLeast');
+    for (const rows of [720, 918, 1440]) for (const far of [5, 40, 100, 200, 400]) {
+      const least = ((2 * Math.tan(Math.PI / 6)) / rows) * far * REFLECTOR.pixels, wide = REFLECTOR.wide * Math.max(1, least / REFLECTOR.wide), high = REFLECTOR.high * Math.max(1, least / REFLECTOR.high), weaker = Math.min(1, REFLECTOR.wide / least) * Math.min(1, REFLECTOR.high / least);
+      expect(Math.min(wide, high) / (least / REFLECTOR.pixels)).toBeGreaterThan(1.99);
+      expect(wide * high * weaker).toBeCloseTo(REFLECTOR.wide * REFLECTOR.high, 8); // the same light in all
+    }
   });
 });
 

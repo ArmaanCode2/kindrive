@@ -2249,6 +2249,7 @@ export class Game {
     w.kdHead.value = 5.5 * l.carLights * l.beam;
     w.kdHeadDir.value.set(0, -0.045, 1).applyQuaternion(this.rot).normalize();
     w.kdHeadPos.value.set(0, 0.08, 2.1).applyQuaternion(this.rot).add(this.pos);
+    w.kdPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, this.picture.rows);
     // Light in the air: the posts next ahead (behind, in a look back). Each comes in and goes out by degrees.
     w.kdAirLit.value = w.kdFine.value > 0 && l.airLit > 0.02 ? 0.19 * l.airLit * open : 0;
     if (w.kdAirLit.value > 0) {

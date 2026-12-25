@@ -26,6 +26,9 @@ import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
  * reaches road and cars than before the moods (2.3 with the film curve of then; moods.test.ts). Some do not burn: world/lamps.ts.
  */
 export const LAMP = { spacing: 50, height: 9.8, arm: 2.1, light: 2.07 };
+/** A reflector: its height on its post, its size (chunks.ts), and how many pixels it is wide at least. */
+export const REFLECTOR = { y: 0.72, wide: 0.07, high: 0.17, pixels: 2.2 } as const;
+
 /**
  * The thin edge of light round a car: what its lacquer and rounded edges catch of the sky, of the moon and of a low sun behind it. `night`: by night, when a
  * dark car would else be lost against a dark road; `day`: hardly any, or white and yellow cars would glow; `sun`: before a low sun; `behind`: the headlights of
@@ -82,6 +85,8 @@ export const WORLD = {
   kdVolume: { value: null as THREE.Texture | null }, kdVolumeAt: { value: new THREE.Vector4() }, kdVolumeDeep: { value: 0 }, kdVolumeThin: { value: 0 },
   /** The headlights of the car behind ours: their place, and how strong they shine on our back, 0: nobody is there (roadLights.ts). */
   kdBehind: { value: new THREE.Vector4() },
+  /** How wide one pixel of the picture is, one metre away: a reflector is never drawn smaller than about that. */
+  kdPixel: { value: 0 },
   /** Height of the road where the camera is. */
   kdRoadY: { value: 0 },
   /** How pale the finished picture is (tone.ts). */
@@ -195,6 +200,7 @@ export const PARS = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir, kdMist;
 uniform float kdDisc, kdWet, kdRain, kdTime, kdHead, kdCarLights, kdSea, kdFine, kdRoadY;
 uniform vec4 kdBehind;
+uniform float kdPixel;
 uniform vec3 kdShore;
 uniform vec2 kdDrift;
 uniform sampler2D kdNoise;
@@ -416,6 +422,9 @@ varying vec3 vKdWorld;
 #ifndef KD_PAINT
 varying vec2 vKdLane;
 varying float vKdSunny;
+#endif
+#ifdef KD_PROP
+uniform float kdPixel;
 #endif
 uniform sampler2D kdNoise;
 uniform vec2 kdDrift;
@@ -732,7 +741,10 @@ const FRAGMENT_LIGHT = /* glsl */`
 	if ( kdFoil > 0.0 ) kdLocal += kdFoil * kdHead * 0.9 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) ); // (police lettering is foil that throws light back)
 	#endif
 	#ifdef KD_PROP
-	kdLocal += kdReflect * kdHead * 9.0 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) );
+	if ( kdReflect > 0.0 ) {
+		float kdLeast = max( kdPixel * ${REFLECTOR.pixels.toFixed(1)} * distance( cameraPosition, vKdWorld ), 0.0001 );
+		kdLocal += kdHead * 9.0 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) ) * min( ${REFLECTOR.wide.toFixed(2)} / kdLeast, 1.0 ) * min( ${REFLECTOR.high.toFixed(2)} / kdLeast, 1.0 );
+	}
 	#endif
 	#ifdef KD_ROAD
 	outgoingLight += diffuseColor.rgb * kdLocal * ( 0.72 + ${AT_NIGHT.beads.toFixed(2)} * smoothstep( 0.17, 0.34, diffuseColor.g ) ); // (glass beads in the lines throw the light of lamps and headlights back)
@@ -849,7 +861,8 @@ ${DROPS_SHARE}		// (Over metal flakes, where one looks straight at it, the lacqu
 		if ( kdSharp > 0.0 ) kdBroad = mix( kdBroad, kdAround( kdR, kdDull ), kdSharp );
 		outgoingLight = mix( outgoingLight, kdBroad + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.6 ) );
 		if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
-${dropsGlint(LAMP)}		#ifndef KD_GLASS
+${dropsGlint(LAMP)}
+		#ifndef KD_GLASS
 		{
 			// The edge of light: as thin as where the body turns away from us. Half of it in the car's own colour, so that one still tells whose car it is.
 			float kdEdge = 1.0 - kdFacing;
@@ -1027,6 +1040,17 @@ const SPIN_POSITION = /* glsl */`
 	#endif
 `;
 
+/** Far away it would be smaller than a pixel, and so bright that it blinked as it falls on one or between two. There it is drawn as large as a pixel, and as much weaker (FRAGMENT_LIGHT). */
+const REFLECT = /* glsl */`
+	#if defined( USE_COLOR ) && defined( USE_INSTANCING )
+	if ( color.r > 1.5 ) {
+		float kdLeast = kdPixel * ${REFLECTOR.pixels.toFixed(1)} * distance( cameraPosition, ( modelMatrix * instanceMatrix[ 3 ] ).xyz );
+		transformed.x *= max( kdLeast * ${(1 / REFLECTOR.wide).toFixed(4)}, 1.0 );
+		transformed.y = ${REFLECTOR.y.toFixed(2)} + ( transformed.y - ${REFLECTOR.y.toFixed(2)} ) * max( kdLeast * ${(1 / REFLECTOR.high).toFixed(4)}, 1.0 );
+	}
+	#endif
+`;
+
 /** Plants move in the wind, more at the top, each in its own time; a storm shakes them. */
 const SWAY = /* glsl */`
 	// Whole turns along the road and in time, so nothing twitches when the origin moves or the clock starts again.
@@ -1066,6 +1090,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX}`);
+    if (kind === 'prop') shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${REFLECT}`);
     if (kind === 'plant' || kind === 'leaf') shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY}`);
     if (paint) {
       shader.vertexShader = onCar(shader.vertexShader)
