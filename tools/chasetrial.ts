@@ -24,8 +24,8 @@ const SLOWEST_BACK = 82 / 3.6;
 
 /** What may change between two trials. */
 export interface Rules {
-  /** The police car against a runner's: top speed, engine. */
-  top: number; power: number;
+  /** The police car against a runner's: top speed, engine, and (with the brakes) grip. */
+  top: number; power: number; grip: number;
   /** So long right behind a runner, ms. */
   catchMs: number;
   /** A crash: `joins`: a runner is police then, and comes back 200 m behind the last runner. Otherwise 50 m behind the place, half as fast as before; `ends`: a runner is out. */
@@ -64,7 +64,7 @@ class Racer {
   private readonly near = { aheadGap: Infinity, aheadSpeed: 0 };
   private readonly rng: Rng;
   /** How much room they keep, 0..1; how often they look, ms; and until when they do not (nobody pays attention all the time). */
-  private calm = 0; private every = 0; private blind = 0; private skill = 0;
+  private calm = 0; private every = 0; private pace = 1; private blind = 0; private skill = 0;
   private next = 0;
   private scanned = 0;
   private sees = true; private strip = -1;
@@ -79,7 +79,7 @@ class Racer {
     this.lane = laneAt(this.offset); this.look();
   }
 
-  drives(skill: number): void { this.skill = skill; this.calm = 0.75 - 0.6 * skill + this.rng.range(-0.1, 0.1); this.every = 90 + 260 * (1 - skill); }
+  drives(skill: number): void { this.skill = skill; this.calm = 0.75 - 0.6 * skill + this.rng.range(-0.05, 0.05); this.every = 90 + 260 * (1 - skill); this.pace = 0.88 + 0.12 * skill; }
   get offset(): number { return this.sim.road.offsetAt(this.sim.snapshot.carCurr.x, this.sim.worldZ()); }
   look(): void { const s = this.sim.snapshot; this.z = this.sim.worldZ(); this.x = s.carCurr.x; this.vx = s.velocity.x; this.vz = s.velocity.z; }
 
@@ -90,7 +90,7 @@ class Racer {
     const near = prey !== null && prey.z - this.z < 70 && prey.z > this.z;
     if (t >= this.next) {
       this.next = t + this.every;
-      if (t > this.blind + 4000 && this.rng.next() < 0.012 * (1 - this.skill)) this.blind = t + 700;
+      if (t > this.blind + 4000 && this.rng.next() < 0.012 * (1 - this.skill)) this.blind = t + 600 + 900 * (1 - this.skill);
       if (t > this.blind) { scanTraffic(sim, gaps); this.scanned = t; }
       if (spikes && spikes.ms !== this.strip) { this.strip = spikes.ms; this.sees = this.rng.next() < 0.7; } // (not everybody notices it in time)
       const wall = spikes && this.sees && lies(spikes, t) && spikes.z > this.z && spikes.z - this.z < 260 ? spikes.lane : -1;
@@ -111,8 +111,8 @@ class Racer {
     g.aheadSpeed = seen.aheadSpeed; g.aheadGap = seen.aheadGap - Math.max(0, ((v - seen.aheadSpeed) * (t - this.scanned)) / 1000) * this.skill;
     input.steer = steerToward(q.x, this.z, q.qx, q.qy, q.qz, q.qw, at.x, at.z, 2.6);
     // As fast as a bend and the car in front allow (who drives badly brakes late); right behind a runner no faster than them, and slower when they are behind.
-    let want = Math.min(90, Math.sqrt((8.5 - 1.5 * this.calm) / Math.max(1e-4, Math.abs(sim.road.lateralBend(this.z + v)))));
-    if (g.aheadGap < 160) want = Math.min(want, g.aheadSpeed + Math.sqrt(2 * (9.5 - 4 * this.skill) * Math.max(0, g.aheadGap - 3 - 5 * this.calm)));
+    let want = this.pace * Math.min(90, Math.sqrt((8.5 * (this.police ? this.grip() : 1)) / Math.max(1e-4, Math.abs(sim.road.lateralBend(this.z + v)))));
+    if (g.aheadGap < 160) want = Math.min(want, g.aheadSpeed + Math.sqrt(2 * 7 * Math.max(0, g.aheadGap - 3 - 5 * this.calm)));
     if (prey !== null) {
       const ahead = prey.z - this.z, theirs = Math.hypot(prey.vx, prey.vz);
       if (ahead > 0 && ahead < 40) want = Math.min(want, theirs + 0.5 * (ahead - 11)); else if (ahead <= 0) want = Math.min(want, Math.max(12, theirs - 12));
@@ -126,6 +126,9 @@ class Racer {
     for (const e of sim.traffic.entries.values()) { if (e.mode === 'hit') continue; const m = MODELS[e.model]; if (p.car(e.id, e.curr.z + sim.physics.originZ, e.offset, e.vz, m.length, m.width) && this.rng.next() < CLOSE_SHARE) sim.boost.pass(Math.min(2, p.times)); }
   }
 
+  /** How much more the police car holds on in a bend. */
+  private grip(): number { return POLICE.gripFront / RUNNER.gripFront; }
+
   /** On the road again, or back near the others: where there is room. */
   put(seed: number, t: number, z: number, speed: number, others: readonly Racer[]): void {
     const at = placeBack(seed, t / 1000, z, speed, this.slot, others.filter((o) => o !== this && !o.done && t >= o.until).map((o) => ({ z: o.z, offset: o.offset, speed: o.vz })));
@@ -134,15 +137,15 @@ class Racer {
 }
 
 /** The police car of these rules, and as it is in the game again. */
-function tuned<T>(top: number, power: number, run: () => T): T {
-  const was = { topSpeed: POLICE.topSpeed, engine: POLICE.engine };
-  POLICE.topSpeed = RUNNER.topSpeed * top; POLICE.engine = { ...RUNNER.engine, torque: RUNNER.engine.torque * power };
+function tuned<T>({ top, power, grip }: Readonly<Rules>, run: () => T): T {
+  const { topSpeed, engine, gripFront, gripRear, brakes } = POLICE, was = { topSpeed, engine, gripFront, gripRear, brakes };
+  Object.assign(POLICE, { topSpeed: RUNNER.topSpeed * top, engine: { ...RUNNER.engine, torque: RUNNER.engine.torque * power }, gripFront: RUNNER.gripFront * grip, gripRear: RUNNER.gripRear * grip, brakes: RUNNER.brakes * grip });
   try { return run(); } finally { Object.assign(POLICE, was); }
 }
 
 /** One chase of `drivers` over `km`. */
 export function chase(seed: number, drivers: number, rules: Readonly<Rules>, skills: Readonly<Skills>, level: TrafficLevel = 'normal', km = 5, extras = true): Game {
-  return tuned(rules.top, rules.power, () => play(seed, drivers, rules, skills, level, km, extras));
+  return tuned(rules, () => play(seed, drivers, rules, skills, level, km, extras));
 }
 
 function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Readonly<Skills>, level: TrafficLevel, km: number, extras: boolean): Game {
@@ -200,7 +203,7 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
 
 /** An open road or a full one: how long a police car needs to come from `gap` m to right behind a runner who drives as well as it does, s (NaN: not within three minutes). */
 export function closing(seed: number, rules: Readonly<Rules>, skill: number, level: TrafficLevel, gap = 300): number {
-  return tuned(rules.top, rules.power, () => {
+  return tuned(rules, () => {
     const skills = { runners: skill, police: skill }, run = new Racer(seed, 0, false, skills, level), cop = new Racer(seed, 1, true, skills, level);
     try {
       // (Both rolling, some way down the road.)
