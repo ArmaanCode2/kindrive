@@ -888,6 +888,10 @@ body {
   margin-top: 6px;
 }
 
+.menu .switch-picker {
+  margin-bottom: 10px;
+}
+
 .switch-help {
   margin: 0 0 0 24px; /* (under the words, not under the box) */
   font-size: 13px;
@@ -1413,7 +1417,7 @@ body {
     max-width: 42px;
   }
 
-  /* With a switch under the weather the menu still fits: closer together, and the switch without its line. */
+  /* A switch under the weather: without its line, and with all closer together the menu still fits. */
   .menu .switch-help {
     display: none;
   }
@@ -1421,7 +1425,9 @@ body {
   .menu .switch-picker {
     margin: -4px 0 6px;
   }
+}
 
+@media (max-height: 740px) {
   .panel.menu:has(> .switch-picker) {
     padding-block: 8px;
   }
