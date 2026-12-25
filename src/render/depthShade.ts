@@ -1,9 +1,9 @@
 // Ambient occlusion from the depth of the picture (High only): less light of the sky gets into corners, under cars, behind
 // bushes and between rocks. What every level has (the foot of walls and rails, below cars and trees) is worked into the
 // materials and costs nothing (worldShading.ts, chunkGeometry.ts, groundShadows.ts); this adds what nobody can know beforehand.
-// Three small steps after the world is drawn: at a quarter of its size, how much of the half room above each place is taken by
-// what stands within a metre or so, from 8 looks at the depth; that made smooth, but not across edges; and at full size
-// the picture multiplied by it, before the cockpit is drawn over it. It takes away the sky's light only as far as one number
+// Small steps after the world is drawn: how far off everything is, at a quarter of the picture's size; from that how much of the
+// half room above each place is taken by what stands within a metre or so, with 8 looks; that made smooth, but not across
+// edges; and at full size the picture multiplied by it, before the cockpit is drawn over it. It takes away the sky's light only as far as one number
 // for the whole picture can say (`strength`): little in the sun, less among lamps at night, and nothing far off.
 import * as THREE from 'three';
 import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
@@ -19,8 +19,13 @@ uniform highp sampler2D tDepth;
 uniform vec2 uUsed, uPlanes; // the share of the pictures in use; near and far
 float metres( vec2 uv ) { return uPlanes.x * uPlanes.y / ( uPlanes.y - textureLod( tDepth, uv * uUsed, 0.0 ).r * ( uPlanes.y - uPlanes.x ) ); }
 `;
-const SHADE = /* glsl */`
+const FLAT = /* glsl */`
 ${DEPTH}
+varying vec2 vUv;
+void main() { gl_FragColor = vec4( metres( vUv ), 0.0, 0.0, 1.0 ); }`;
+const SHADE = /* glsl */`
+uniform highp sampler2D tFlat;
+float metres( vec2 uv ) { return textureLod( tFlat, uv, 0.0 ).r; }
 uniform vec2 uTexel, uLens; // one pixel of this picture; how wide the picture is at a metre
 varying vec2 vUv;
 vec3 place( vec2 uv ) { float z = metres( uv ); return vec3( ( uv * 2.0 - 1.0 ) * uLens * z, - z ); }
@@ -84,6 +89,7 @@ void main() {
 export const shadeStrength = (disc: number, lamps: number, fog: number): number => DEPTH_SHADE * 0.95 * (1 - 0.35 * disc) * (1 - 0.6 * lamps) * (1 - 0.6 * fog);
 
 export class DepthShade {
+  private flat: THREE.WebGLRenderTarget | null = null;
   private small: THREE.WebGLRenderTarget | null = null;
   private smooth: THREE.WebGLRenderTarget | null = null;
   /** The finished picture without its depth, to draw over: the renderer's own target would draw into the many samples, and be made one picture a second time. */
@@ -94,9 +100,10 @@ export class DepthShade {
   private readonly camera = new THREE.Camera();
   private readonly mesh = new THREE.Mesh(fullscreenTriangle());
   private readonly uniforms = {
-    tDepth: { value: null as THREE.Texture | null }, tShade: { value: null as THREE.Texture | null }, uUsed: { value: new THREE.Vector2(1, 1) }, uPlanes: { value: new THREE.Vector2(0.1, 1000) },
+    tDepth: { value: null as THREE.Texture | null }, tShade: { value: null as THREE.Texture | null }, tFlat: { value: null as THREE.Texture | null }, uUsed: { value: new THREE.Vector2(1, 1) }, uPlanes: { value: new THREE.Vector2(0.1, 1000) },
     uTexel: { value: new THREE.Vector2() }, uLens: { value: new THREE.Vector2() }, uStep: { value: new THREE.Vector2() }, uCells: { value: new THREE.Vector2() }, uStrength: { value: 1 },
   };
+  private readonly depth = this.pass(FLAT);
   private readonly shade = this.pass(SHADE);
   private readonly blur = this.pass(SMOOTH);
   private readonly lay = this.pass(OVER);
@@ -122,7 +129,7 @@ export class DepthShade {
     if (strength < 0.02 || !world.depthTexture) return;
     const u = this.uniforms, r = this.renderer, w = Math.max(1, Math.round(width / SIZE)), h = Math.max(1, Math.round(height / SIZE));
     if (!this.small || !this.smooth || this.small.width < w || this.small.height < h || this.of !== world.texture) this.allocate(world, w, h);
-    if (!this.small || !this.smooth || !this.over) return;
+    if (!this.flat || !this.small || !this.smooth || !this.over) return;
     const before = r.getRenderTarget(), e = camera.projectionMatrix.elements;
     u.tDepth.value = world.depthTexture;
     u.uUsed.value.copy(used);
@@ -131,6 +138,8 @@ export class DepthShade {
     u.uTexel.value.set(1 / this.small.width, 1 / this.small.height);
     u.uCells.value.set(this.small.width, this.small.height);
     u.uStrength.value = strength;
+    this.draw(this.depth, this.flat);
+    u.tFlat.value = this.flat.texture;
     this.draw(this.shade, this.small);
     u.tShade.value = this.small.texture; u.uStep.value.set(1 / this.small.width, 0);
     this.draw(this.blur, this.smooth);
@@ -155,12 +164,13 @@ export class DepthShade {
     this.release();
     const made = this.renderer.properties.get(world.texture) as { __webglTexture?: WebGLTexture };
     if (!made.__webglTexture) return; // (nothing was drawn into it yet)
-    const small = () => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, format: THREE.RGFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false });
+    const small = (type: THREE.TextureDataType = THREE.HalfFloatType, format: THREE.PixelFormat = THREE.RGFormat) => new THREE.WebGLRenderTarget(w, h, { type, format, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false, stencilBuffer: false });
+    this.flat = small(THREE.FloatType, THREE.RedFormat); // (half as fine, flat ground far off would have steps)
     this.small = small();
     this.smooth = small();
     const gl = this.renderer.getContext(), frame = (this.frame = gl.createFramebuffer()), before = this.renderer.getRenderTarget();
     this.over = new THREE.WebGLRenderTarget(world.width, world.height, { depthBuffer: false, stencilBuffer: false });
-    this.renderer.setRenderTargetFramebuffer(this.over, frame as WebGLFramebuffer);
+    (this.renderer as unknown as { setRenderTargetFramebuffer(target: THREE.WebGLRenderTarget, frame: WebGLFramebuffer | null): void }).setRenderTargetFramebuffer(this.over, frame); // (three has it, for headsets; its types do not)
     this.renderer.setRenderTarget(this.over);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, made.__webglTexture, 0);
     this.renderer.setRenderTarget(before);
@@ -169,10 +179,11 @@ export class DepthShade {
 
   /** Gives the memory back; the next picture takes it again. */
   release(): void {
+    this.flat?.dispose();
     this.small?.dispose();
     this.smooth?.dispose();
     if (this.frame) this.renderer.getContext().deleteFramebuffer(this.frame);
-    this.small = this.smooth = this.over = this.frame = this.of = null;
-    this.uniforms.tDepth.value = this.uniforms.tShade.value = null;
+    this.flat = this.small = this.smooth = this.over = this.frame = this.of = null;
+    this.uniforms.tDepth.value = this.uniforms.tShade.value = this.uniforms.tFlat.value = null;
   }
 }
