@@ -137,6 +137,16 @@ describe('shadows', () => {
     expect(at({ hour: 13 })).toMatchObject({ autoUpdate: true, intensity: 1 });
     expect(at({ hour: 13, cloud: 1, storm: 0 }).autoUpdate).toBe(true); // an overcast day keeps them
     expect(at({ hour: 0, cloud: 1, storm: 1, rain: 1 })).toMatchObject({ autoUpdate: false, intensity: 0 });
+    // They go by degrees while the light goes, and only then is the map no longer drawn: nobody sees them switched off. And back the same way.
+    let last = at({ hour: 0, cloud: 0.18 }).intensity;
+    expect(last).toBe(1); // (a clear night: the moon)
+    for (let fog = 0; fog <= 1.0001; fog += 0.01) {
+      const s = at({ hour: 0, cloud: 0.18 + 0.42 * fog, fog });
+      expect(last - s.intensity).toBeLessThan(0.12);
+      expect(s.autoUpdate).toBe(s.intensity > 0);
+      last = s.intensity;
+    }
+    expect(last).toBe(0); // fog at night: a whole pass over cars and trees less
     ctx.sun.shadow.map = null; // never drawn yet: once, so that there is one
     expect(at({ hour: 0, cloud: 1, storm: 1, rain: 1 }).autoUpdate).toBe(true);
   });
