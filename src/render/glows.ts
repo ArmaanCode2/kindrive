@@ -18,7 +18,7 @@ uniform float uHaze;
 uniform float uPixel;
 uniform float fogNear, fogFar;
 varying vec2 vAt;
-varying vec3 vTint;
+varying vec4 vTint;
 void main() {
 	vec4 mv = viewMatrix * vec4( glow.xyz, 1.0 );
 	float far = -mv.z;
@@ -27,7 +27,8 @@ void main() {
 	float size = glow.w * ( 1.0 + 1.5 * uHaze );
 	float least = far * uPixel;
 	float shown = max( size, least );
-	vTint = tint.rgb * front * ( size / shown ) * ( size / shown ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
+	vTint.rgb = tint.rgb * front * ( size / shown ) * ( size / shown ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
+	vTint.a = smoothstep( 4.0, 14.0, shown / least ); // (a light of a few pixels has no middle: far off a brake light stays red)
 	vAt = position.xy;
 	mv.xy += position.xy * shown;
 	// In front of the bodywork it sits on: only in depth, or it would slide off its lamp on the screen.
@@ -37,13 +38,13 @@ void main() {
 }`;
 const GLOW_FRAGMENT = /* glsl */`
 varying vec2 vAt;
-varying vec3 vTint;
+varying vec4 vTint;
 void main() {
 	float r = length( vAt );
 	if ( r > 1.0 ) discard;
 	float k = 1.0 - r, strong = max( vTint.r, max( vTint.g, vTint.b ) );
 	// The middle of a strong light is white-hot, whatever its colour: so a brake light is told from a tail light.
-	gl_FragColor = vec4( vTint * ( 0.2 * k * k * k * k + 0.05 * k * k + 1.6 * smoothstep( 0.24, 0.07, r ) ) + vec3( 0.9 * strong * smoothstep( 1.4, 4.0, strong ) * smoothstep( 0.2, 0.05, r ) ), 1.0 );
+	gl_FragColor = vec4( vTint.rgb * ( 0.2 * k * k * k * k + 0.05 * k * k + 1.6 * smoothstep( 0.24, 0.07, r ) ) + vec3( 0.9 * strong * vTint.a * smoothstep( 1.4, 4.0, strong ) * smoothstep( 0.2, 0.05, r ) ), 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 }`;
