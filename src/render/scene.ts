@@ -92,19 +92,6 @@ export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<C
   ctx.sky.update(c.cloud, l.stars, c.fog, c.flash, c.strike);
 }
 
-/** Up to this much fog the land keeps some of its own darkness in the distance (lightOf, `haze`); and what is added to where the fog closes, for a camera that looks across the road. */
-const SHAPES = 0.55, ACROSS = 0.15;
-/**
- * How far off a plant can still be told, metres: at night nothing is drawn of those beyond (chunks.setSeen). In thick fog and in a storm that is where
- * the fog closes. The clearer it is the further: under a clear sky a tree stands out against the lighter horizon to the end of the land, as it does when
- * lightning lights it up. By day all of them are drawn.
- */
-export function plantsSeen(l: Readonly<Light>, c: Readonly<Conditions>, drawDistance: number): number {
-  if (l.lamps === 0 || c.flash > 0) return Number.POSITIVE_INFINITY;
-  const t = Math.min(1, c.fog / SHAPES), stands = 1 - t * t * (3 - 2 * t);
-  return drawDistance * l.fogFar * (1 + ACROSS + stands) / l.lamps;
-}
-
 /** At night the smaller half of the trees and bushes ends from here on, metres: a wood keeps its outline, which the tall ones make, and gets lighter. */
 const SMALL_SEEN = 200;
 /** How far they are drawn. It comes in from far away while it gets dark, over some minutes of a run. (Where the land ends soon after that, on Low, it would save nothing.) */
