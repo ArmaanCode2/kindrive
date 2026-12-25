@@ -8,6 +8,7 @@ import { AMBER, WHITE } from './atmosphere';
 import type { DrawnCar } from './carModel';
 import type { Glows } from './glows';
 import { INDICATOR_OUT } from './heroCars';
+import type { LampCones } from './lampCones';
 import { LAMP } from './worldShading';
 
 /** Pools of light are drawn for cars this near, metres; streaks on the road for those up to here (a flat sheet does not follow the hills further); from there on a car's two lights are one. */
@@ -28,17 +29,23 @@ export class RoadLights {
   private readonly ahead = new THREE.Vector3();
   private readonly pt = { x: 0, y: 0, z: 0 };
 
-  constructor(private readonly glows: Glows) {}
+  constructor(private readonly glows: Glows, private readonly cones: LampCones | null = null) {}
 
-  /** Street lamps between two distances along the road; none in a tunnel. */
-  lamps(road: Road, from: number, to: number, originZ: number, power: number): void {
-    if (power <= 0.01) return;
+  /** Street lamps between two distances along the road; none in a tunnel. `air`: how much of a cone the air shows under them. */
+  lamps(road: Road, from: number, to: number, originZ: number, power: number, air = 0): void {
+    this.cones?.begin();
+    if (power > 0.01) this.posts(road, from, to, originZ, power, air);
+    this.cones?.end();
+  }
+
+  private posts(road: Road, from: number, to: number, originZ: number, power: number, air: number): void {
     for (let z = Math.ceil((from - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2; z <= to; z += LAMP.spacing) {
       if (inTunnel(road.seed, z)) continue;
       const town = shareOf(road.seed, z, TOWN), k = 5.6 * power, r = k * (AMBER[0] + (WHITE[0] - AMBER[0]) * town), g = k * (AMBER[1] + (WHITE[1] - AMBER[1]) * town), b = k * (AMBER[2] + (WHITE[2] - AMBER[2]) * town);
       for (let side = -1; side <= 1; side += 2) {
         road.pointAt(z, side * LAMP.arm, this.pt);
         this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 0.82, r, g, b, 0, 1, 1);
+        this.cones?.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, Math.hypot(this.pt.x - this.eye.x, this.pt.z - originZ - this.eye.z), air);
       }
     }
   }
