@@ -750,7 +750,6 @@ export class Game {
     // (Who sees nothing comes back where the traffic is as slow as they are, behind whoever is there; whoever sees, where there is room.)
     const at = session?.blind ? { z: z - APART * turn, lane: 0 } : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
     if (session?.blind) for (let k = 0; k < others.length; k++) if (Math.abs(others[k].z - at.z) < APART - 2 && Math.abs(others[k].offset - ROAD.laneOffset(0, -1)) < ROAD.laneWidth * 0.75) { at.z -= APART; k = -1; }
-    this.fogAtOnce = true;
     this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
     this.race.moved();
     this.afterRestart();
@@ -859,8 +858,8 @@ export class Game {
   /** Whether anybody has touched the pedals or the wheel since our car came back last, and how many lives in a row nobody did. */
   private steered = false;
   private idleLives = 0;
-  /** Our car has just come back on the road: the windows are fogged up from the first picture on. */
-  private fogAtOnce = false;
+  /** The fog lay in the windows in the last picture. */
+  private fogged = false;
   private sightless = false;
   private readonly blindDir = new THREE.Vector3();
   private readonly blindShown: BlindShown = { part: null, hearts: HEARTS, line: '', road: null, z: 0, gate: Infinity, far: (m) => formatDistance(m, this.units) };
@@ -994,7 +993,10 @@ export class Game {
     if (this.sightless !== (blind && !this.mist)) document.body.classList.toggle('sightless', (this.sightless = blind && !this.mist));
     const fog = blind && this.rig.seated && !this.ragdollCamOn && !this.finish.on;
     this.mist?.update(fog, room?.run?.race.cloth ?? 'normal', now);
-    if (fog && this.fogAtOnce) { this.fogAtOnce = false; if (this.mist) this.mist.amount = 1; }
+    // The windows fog up slowly only while the car still waits for the start. On the road the fog is there at once: when the car comes back after a
+    // crash, when it takes over from the cover, and on a page opened again.
+    if (fog && this.mist && !this.fogged && session!.runMs() >= 0) this.mist.amount = 1;
+    this.fogged = fog && this.mist !== null;
     if (!this.blind) return;
     s.part = session === null || team === null ? null : !viewing ? 'driver' : session.guiding ? 'guide' : session.viewMode === 'ride' ? 'rider' : null;
     if (s.part !== null && team) {

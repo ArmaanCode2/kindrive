@@ -43,7 +43,7 @@ export class BestDrive {
   }
 
   /** What the browser keeps may be better than what this page knows: another tab drives too. */
-  private read(): void {
+  read(): this {
     try {
       const saved = JSON.parse(this.storage?.getItem(BEST_KEY) ?? 'null') as (Partial<Best> & Partial<Record<TrafficLevel, Partial<Best>>>) | null;
       for (const level of TRAFFIC_LEVELS) {
@@ -51,6 +51,7 @@ export class BestDrive {
         this.best[level] = { distance: Math.max(known.distance, amount(kept?.distance)), points: Math.max(known.points, Math.round(amount(kept?.points))) };
       }
     } catch { /* unreadable: what this page knows */ }
+    return this;
   }
 
   /** The best on a road as full as this. */
