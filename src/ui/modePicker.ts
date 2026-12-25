@@ -13,7 +13,7 @@ const SEATS_MOVE = ' After each round the seats move on.';
 export const MODE_CARDS: Record<Mode, readonly string[]> = {
   cruise: ['Drive as far as you can.', 'Everybody shares the same road and the same traffic.', 'A crash ends your run. You can ride along with a friend then.'],
   race: ['Be the first through the finish gate.', 'You see your place and the way left all the time.', 'A crash puts you out.'],
-  chase: ['Reach the gate before the police catch you.', 'Police right behind you for 8 seconds: you join them. Shake them off.', 'A crash makes you police too. All cars are equally fast, police a little faster.'],
+  chase: ['Reach the gate before the police catch you.', 'Police right behind you for 8 seconds: you join them. Shake them off.', 'Police cars are faster than all others, whatever car you picked. A crash only costs you time.'],
   copilot: ['The driver sees only fog in the windows, the friend in front sees the road.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', `Once per run the driver can wipe the glass for a moment: it costs 5 seconds.${SEATS_MOVE}`],
   last: ['Be the last car still driving.', 'After a minute the car in last place goes out, then again and again.', 'Traffic and weather get worse. A crash puts you out too.'],
 };

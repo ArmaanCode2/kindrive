@@ -949,7 +949,7 @@ export class Room<S> {
   /** Where in `told` each car's crash stands (-1: nowhere): it is no news any more once the car is back. */
   private readonly crashTold = new Int32Array(MAX_PLAYERS).fill(-1);
   /** Claimed traffic cars whose wrecks are gone, since whoever hit them is back on the road: told to whoever comes later as a list. */
-  private readonly gone: number[] = [];
+  private readonly cleared: number[] = [];
 
   /**
    * Loads the room from storage. After a hibernation wake, pass the open sockets with their
@@ -1130,7 +1130,7 @@ export class Room<S> {
           if (st.phase === 'running') {
             this.sendLastCars(w);
             for (const event of this.told) if (event !== '') this.deps.transport.send(w.sock, event);
-            for (let i = 0; i < this.gone.length; i += MAX_GONE_IDS) this.deps.transport.send(w.sock, JSON.stringify({ t: 'event', kind: 'gone', ids: this.gone.slice(i, i + MAX_GONE_IDS), at: this.now }));
+            for (let i = 0; i < this.cleared.length; i += MAX_GONE_IDS) this.deps.transport.send(w.sock, JSON.stringify({ t: 'event', kind: 'gone', ids: this.cleared.slice(i, i + MAX_GONE_IDS), at: this.now }));
           }
         }
       }
@@ -2493,7 +2493,7 @@ export class Room<S> {
       if (t.claim >= 0) this.told[t.claim] = '';
       if (t.told >= 0) this.told[t.told] = '';
       this.wrecks.delete(id);
-      this.gone.push(id);
+      this.cleared.push(id);
     }
     this.claimsBy[slot] = 0;
   }
@@ -2572,7 +2572,7 @@ export class Room<S> {
     if (st.phase !== 'running' || run === null) return;
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     const ms = this.runTime(run, reported);
-    if (ms < 0 || this.claimed.size - this.gone.length >= MAX_CLAIMS_PER_RUN || this.claimed.size >= MAX_GONE || this.claimed.has(id)) return;
+    if (ms < 0 || this.claimed.size - this.cleared.length >= MAX_CLAIMS_PER_RUN || this.claimed.size >= MAX_GONE || this.claimed.has(id)) return;
     if (this.claimsBy[c.slot] >= MAX_CLAIMS_PER_DRIVER || !this.nearCar(c.slot, state, CLAIM_MAX_OFFSET_M)) return;
     this.claimed.add(id);
     this.claimsBy[c.slot]++;
@@ -3242,7 +3242,7 @@ export class Room<S> {
     this.claimsBy.fill(0);
     this.wrecks.clear();
     this.forgetRace();
-    this.told.length = this.gone.length = 0;
+    this.told.length = this.cleared.length = 0;
     this.crashTold.fill(-1);
     st.outcomes.fill(null); // (with them everybody's time at the gate)
     st.results = null;
@@ -3367,7 +3367,7 @@ export class Room<S> {
     this.speedCount.fill(0);
     this.claimed.clear();
     this.claimsBy.fill(0);
-    this.told.length = this.gone.length = 0;
+    this.told.length = this.cleared.length = 0;
     st.outcomes.fill(null);
     for (const p of st.players) {
       if (p === null) continue;

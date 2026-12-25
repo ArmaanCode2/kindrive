@@ -982,11 +982,16 @@ export class Bot {
     if (this.framesSinceResume < Infinity) this.framesSinceResume++;
   }
 
+  /** How our car came back: when it crashed (run time, ms; NaN: it was no crash), when it was back, how far behind that place, how fast it rolled and how fast it had been. */
+  readonly backs: { crash: number; at: number; gap: number; speed: number; before: number }[] = [];
+
   /** Our car is on the road again after a crash, as in the game. */
   private comeBack(z: number, speed: number): void {
     const you = Math.max(0, this.you), { session, sim } = this, turn = session!.turnBack(), others: Other[] = [];
     for (let i = 0; i < session!.remotes.length; i++) { const r = session!.remotes[i], p = r.pose; if (i !== you && r.visible) others.push({ z: p.pz, offset: sim.road.offsetAt(p.px, p.pz), speed: p.vz }); }
     const at = session!.blind ? { z: z - APART * turn, lane: 0 } : placeBack(sim.trafficSeed, sim.runTime, z, speed, you, others, turn), { lane } = at;
+    const c = this.crash;
+    this.backs.push(c ? { crash: c.runMs, at: this.runTimeSec() * 1000, gap: c.state.pz - at.z, speed, before: Math.hypot(c.state.vx, c.state.vz) } : { crash: Number.NaN, at: this.runTimeSec() * 1000, gap: Number.NaN, speed, before: Number.NaN });
     this.sim.comeBack(at.z, ROAD.laneOffset(lane, -1), speed);
     this.stepper.reset();
     this.director.comeBack(you);

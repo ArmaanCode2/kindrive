@@ -57,7 +57,7 @@ describe('police chase, whole pages', () => {
   it('police cars stay police cars until the results are there', async () => {
     const { cop, runners: [r] } = await chase(['Ann', 'Ben'], 28);
     await p.go(13_000, undefined, 3);
-    r.wall();
+    r.session.leaveCar();
     let after = 0;
     await p.go(30_000, () => {
       for (const x of p.pages) if (x.session.inEpilogue) { after++; expect(x.session.policeMask).toBe(0b11); }

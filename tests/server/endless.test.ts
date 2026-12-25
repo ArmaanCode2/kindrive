@@ -38,7 +38,7 @@ class Run {
   pass(ms: number): void {
     for (let left = ms; left > 0 && this.room.phase === 'running'; left -= 200) {
       const dt = Math.min(200, left); this.h.advance(dt);
-      for (const q of this.room.players) if (this.room.phase === 'running' && q.status === 'driving') { this.z[q.id] += (this.v[q.id] * dt) / 1000; this.h.frameFrom(this.socks[q.id], frameAt(this.z[q.id], this.runMs, this.v[q.id])); }
+      for (const q of this.room.players) if (this.room.phase === 'running' && (q.status === 'driving' || q.status === 'paused')) { this.z[q.id] += (this.v[q.id] * dt) / 1000; this.h.frameFrom(this.socks[q.id], frameAt(this.z[q.id], this.runMs, this.v[q.id])); }
     }
   }
   crash(i: number, life = this.p(i).back?.life ?? 0): void {
@@ -200,17 +200,18 @@ describe('what is saved and told', () => {
     r.pass(8000);
     r.claim(0, 11); r.claim(0, 12); r.claim(1, 21);
     r.crash(0);
-    const told = (s: Sock) => ({ claims: s.messages.flatMap((m) => (m.t === 'event' && m.kind === 'claim' ? [m.id] : [])), gone: s.messages.flatMap((m) => (m.t === 'event' && m.kind === 'gone' ? m.ids : [])), crashes: s.messages.filter((m) => m.t === 'event' && m.kind === 'crash').length });
-    expect(told(r.h.join('early'))).toEqual({ claims: [11, 12, 21], gone: [], crashes: 1 });
+    const told = (name: string) => { const s = r.h.join(name), all = heard(s); r.h.drop(s); return all; }; // (gone again: nobody waits for them)
+    const heard = (s: Sock) => ({ claims: s.messages.flatMap((m) => (m.t === 'event' && m.kind === 'claim' ? [m.id] : [])), gone: s.messages.flatMap((m) => (m.t === 'event' && m.kind === 'gone' ? m.ids : [])), crashes: s.messages.filter((m) => m.t === 'event' && m.kind === 'crash').length });
+    expect(told('early')).toEqual({ claims: [11, 12, 21], gone: [], crashes: 1 });
     r.back(0);
-    expect(told(r.h.join('late'))).toEqual({ claims: [21], gone: [11, 12], crashes: 0 });
+    expect(told('late')).toEqual({ claims: [21], gone: [11, 12], crashes: 0 });
     r.claim(1, 11); // (it has left the schedule for good)
-    expect(told(r.h.join('later')).claims).toEqual([21]);
+    expect(told('later').claims).toEqual([21]);
     r.h.advance(1000);
     for (const s of r.socks) r.h.send(s, { t: 'leaveCar' });
     r.start();
     r.pass(1000);
-    expect(told(r.h.join('next')).gone).toEqual([]);
+    expect(told('next').gone).toEqual([]);
   });
 
   it('every life has its own allowance of cars it may hit', () => {
