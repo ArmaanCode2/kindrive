@@ -63,8 +63,9 @@ export class RoadLights {
     const l = s.lamps, half = s.length / 2;
     // Close to the camera (the car on show, one passed closely, our own from behind) a lamp is the lamp on the model, not a ball
     // of light: only a glow round it is left, more of it while braking.
-    const near = Math.min(1, 0.08 + (far * far) / 900), red_ = Math.min(1, 0.05 + (far * far) / 1500), tail = 0.55 * on * red_ + 1.5 * brake * Math.min(1, 0.3 + red_);
-    const both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
+    const near = Math.min(1, 0.08 + (far * far) / 900), red_ = Math.min(1, 0.05 + (far * far) / 1500), tail = 0.42 * on * red_ + 2.4 * brake * Math.min(1, 0.4 + red_);
+    // (Who brakes must be told from who does not a good 150 m away: far off the light grows, as it does in the eye.)
+    const wide = brake * (0.12 + 0.36 * Math.min(1, far / 140)), both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
     for (let i = 0; i < n; i++) {
       const side = both ? (i === 0 ? 1 : -1) : 0;
       if (on > 0.01) {
@@ -73,11 +74,12 @@ export class RoadLights {
         glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, 5.2 * bright, 4.9 * bright, 4.2 * bright, ahead.x, ahead.z);
       }
       p.copy(pos).addScaledVector(right, side * l.tailX).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
-      glows.add(p.x, p.y, p.z, 0.3 + 0.16 * red_ + 0.08 * brake, 2.2 * tail * strength, 0.09 * tail * strength, 0.05 * tail * strength, -ahead.x, -ahead.z);
+      glows.add(p.x, p.y, p.z, 0.28 + 0.14 * red_ + wide, 2.2 * tail * strength, 0.05 * tail * strength, 0.06 * tail * strength, -ahead.x, -ahead.z);
     }
-    if (s.thirdLight && brake > 0 && both) {
+    if (s.thirdLight && brake > 0) {
       p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);
-      for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * 0.09, p.y + right.y * i * 0.09, p.z + right.z * i * 0.09, 0.09, 2.6 * brake, 0.1 * brake, 0.06 * brake, -ahead.x, -ahead.z);
+      if (far < 60) for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * 0.09, p.y + right.y * i * 0.09, p.z + right.z * i * 0.09, 0.09, 3.4 * brake, 0.08 * brake, 0.09 * brake, -ahead.x, -ahead.z);
+      else glows.add(p.x, p.y, p.z, 0.1 + 0.0022 * far, 4 * brake, 0.09 * brake, 0.11 * brake, -ahead.x, -ahead.z);
     }
     if (far > POOL_RANGE) return;
     const fade = 1 - far / POOL_RANGE;

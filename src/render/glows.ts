@@ -40,8 +40,9 @@ varying vec3 vTint;
 void main() {
 	float r = length( vAt );
 	if ( r > 1.0 ) discard;
-	float k = 1.0 - r;
-	gl_FragColor = vec4( vTint * ( 0.2 * k * k * k * k + 0.05 * k * k + 1.6 * smoothstep( 0.24, 0.07, r ) ), 1.0 );
+	float k = 1.0 - r, strong = max( vTint.r, max( vTint.g, vTint.b ) );
+	// The middle of a strong light is white-hot, whatever its colour: so a brake light is told from a tail light.
+	gl_FragColor = vec4( vTint * ( 0.2 * k * k * k * k + 0.05 * k * k + 1.6 * smoothstep( 0.24, 0.07, r ) ) + vec3( 0.9 * strong * smoothstep( 1.4, 4.0, strong ) * smoothstep( 0.2, 0.05, r ) ), 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 }`;
