@@ -186,7 +186,7 @@ export class PlayerModel {
   constructor(readonly id: CarId, readonly level: Level) {}
   private one<T>(what: string, make: () => T): T { return once(`${what} ${this.id} ${this.level}`, make); }
   // What is asked for in every picture.
-  private body_?: THREE.BufferGeometry; private hood_?: THREE.BufferGeometry; private windows_?: THREE.BufferGeometry; private lamps_?: HeroLamps; private third_?: { y: number; z: number }; private stand_?: Stand;
+  private body_?: THREE.BufferGeometry; private hood_?: THREE.BufferGeometry; private windows_?: THREE.BufferGeometry; private lamps_?: HeroLamps; private third_?: { y: number; z: number; half?: number }; private stand_?: Stand;
 
   get length(): number { return SHAPES[this.id].length; }
   get width(): number { return SHAPES[this.id].width; }

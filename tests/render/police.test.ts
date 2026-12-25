@@ -107,6 +107,9 @@ describe('paint and mountings on every car', () => {
       expect(p.boot.side === 'top' ? -p.boot.v : 2, id).toBeGreaterThan(1);
     }
   });
+  it('wear the word on the boot where that is flat, not up on the roof behind the number', () => {
+    expect(cars.filter((c) => c.places.boot.side === 'rear').map((c) => c.id)).toEqual(expect.arrayContaining(['brz', 'alto']));
+  });
   it('are white in the middle and dark at both ends, with a band in the player\'s colour all round', () => {
     cars.forEach(({ id }, i) => {
       const [x0, y0] = fieldOf(i), x = x0 + LIVERY.z0;
