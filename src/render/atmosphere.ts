@@ -32,6 +32,8 @@ export interface Light {
   airLit: number;
   /** Street lamps, and the lights of cars (those also in rain and fog by day), 0..1; and how much of a beam is left of the headlights against the daylight. */
   lamps: number; carLights: number; beam: number;
+  /** Colour of the street lamps' light here. */
+  lamp: Rgb;
   exposure: number;
   /** How much of their colour things keep in the finished picture (tone.ts): 1 as they are, less in rain. */
   colour: number;
@@ -43,7 +45,7 @@ const rgb = (): Rgb => [0, 0, 0];
 export function newLight(): Light {
   return {
     dirX: 0, dirY: 1, dirZ: 0, elevation: 45, sun: rgb(), sunPower: 1, disc: 1, skyTop: rgb(), skyMid: rgb(), skyLow: rgb(), fire: rgb(), clouds: 0.43, above: rgb(), below: rgb(), ambient: 1,
-    fog: rgb(), haze: rgb(), fogNear: 0.35, fogFar: 1, stars: 0, mist: 0, shade: 0, airLit: 0, lamps: 0, carLights: 0, beam: 0, exposure: 1, colour: 1, bloom: 0.4, vignette: 0.2,
+    fog: rgb(), haze: rgb(), fogNear: 0.35, fogFar: 1, stars: 0, mist: 0, shade: 0, airLit: 0, lamps: 0, carLights: 0, beam: 0, lamp: rgb(), exposure: 1, colour: 1, bloom: 0.4, vignette: 0.2,
   };
 }
 
@@ -87,6 +89,9 @@ const MORNING: readonly Key[] = [
 /** Share of the light that far wooded hills give back. */
 const LAND: Rgb = [0.2, 0.3, 0.27];
 
+/** Street lamps: amber along the country road, against the cold blue of the night; cool white in a town. Both as bright. */
+export const AMBER: Rgb = [1.18, 0.65, 0.24], WHITE: Rgb = [0.67, 0.76, 0.86];
+
 /** Rain takes the warmth out of the light. */
 const GREY: Rgb = [0.95, 1, 1.1], COLD: Rgb = [0.76, 0.99, 1.3];
 
@@ -109,8 +114,8 @@ export function sunHeight(hour: number): number {
   return -NIGHT_DEPTH * Math.sin((since / (24 - SUNSET + SUNRISE)) * Math.PI);
 }
 
-/** Write the light of `c` into `out` and return it. */
-export function lightOf(c: Readonly<Conditions>, out: Light): Light {
+/** Write the light of `c` into `out` and return it. `town` 0..1: how much of a town it is here. */
+export function lightOf(c: Readonly<Conditions>, out: Light, town = 0): Light {
   const e = (out.elevation = sunHeight(c.hour));
   const keys = c.hour < MIDDAY ? MORNING : EVENING;
   let i = 0;
@@ -185,8 +190,8 @@ export function lightOf(c: Readonly<Conditions>, out: Light): Light {
   out.lamps = smooth(2, -9, e);
   // The lamps along the road light the fog around them, those too far off to be worked out one by one as well.
   const lit = out.lamps * (0.035 * c.fog * c.fog + 0.006 * c.rain);
-  out.fog[0] += lit; out.fog[1] += 0.7 * lit; out.fog[2] += 0.42 * lit;
-  out.haze[0] += lit; out.haze[1] += 0.7 * lit; out.haze[2] += 0.42 * lit;
+  mixInto(out.lamp, AMBER, WHITE, town);
+  for (let k = 0; k < 3; k++) { out.fog[k] += lit * out.lamp[k]; out.haze[k] += lit * out.lamp[k]; }
   // (Much of it in fog. In rain little: the night stays cold and dark beside the lamps.)
   out.airLit = out.lamps * Math.min(1, 0.85 * c.fog * mix(0.3, 1, c.fog) + 0.15 * c.rain);
   out.carLights = Math.max(smooth(14, 6, e), smooth(0.15, 0.4, c.rain), smooth(0.4, 0.8, c.fog));

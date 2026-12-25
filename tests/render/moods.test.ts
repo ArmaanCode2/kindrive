@@ -3,8 +3,9 @@
 // brightness (CIE L*, 0 black to 100 white) or of colour (CIE Lab): 2 can just be told apart side by side, 10 at a glance.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { lightOf, newLight, type Light, type Rgb } from '../../src/render/atmosphere';
+import { AMBER, lightOf, newLight, WHITE, type Light, type Rgb } from '../../src/render/atmosphere';
 import '../../src/render/tone';
+import { SLOT_COLORS } from '../../src/render/playerColors';
 import { LAMP, PARS } from '../../src/render/worldShading';
 import { conditionsAt, newConditions, WEATHERS, type Conditions, type Weather } from '../../src/world/conditions';
 
@@ -34,7 +35,7 @@ const lampPart = (dx: number, dz: number) => (9.8 / Math.sqrt(9.8 ** 2 + 0.3 * d
 const lampAt = (dx: number, dz: number) => lampPart(dx, dz * LAMP.along) + lampPart(dx, (LAMP.spacing - dz) * LAMP.along);
 /** The headlights' beam `d` metres ahead, on something that looks up (0) or back at them (1). */
 const beam = (d: number, back: number) => (0.45 + 0.55 * (back + (1 - back) * (0.7 / d))) * smooth(1, 17, d) / (1 + d * d * 0.0008);
-const LAMPLIGHT: Rgb = [1, 0.7, 0.4], HEADLIGHT: Rgb = [1, 0.94, 0.82];
+const LAMPLIGHT: Rgb = AMBER, HEADLIGHT: Rgb = [1, 0.94, 0.82];
 
 /** Drawn how far, and whether mist lies on the land: High, and Low. */
 const LEVELS = [{ far: 600, mist: true }, { far: 250, mist: false }] as const;
@@ -125,6 +126,21 @@ describe('the moods', () => {
     const [l] = at('clear', 23);
     expect(l.skyLow[2]).toBeGreaterThan(3 * l.skyLow[0]); expect(chroma(l.skyMid, l)).toBeGreaterThan(12);
     expect(lampAt(0, BETWEEN.dz)).toBeLessThan(0.12 * lampAt(0, 0));
+  });
+  it('street lamps: amber and white are as bright, and under both the lines and the eight colours of the players stay apart', () => {
+    expect(lum(AMBER) / lum(WHITE)).toBeCloseTo(1, 1); expect(AMBER[0]).toBeGreaterThan(4 * AMBER[2]);
+    const c = conditionsAt(1, { weather: 'clear', time: 'night' }, 0, newConditions()), srgb = (h: number): Rgb => each((k) => { const v = ((h >> (16 - 8 * k)) & 255) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+    for (const town of [0, 1]) {
+      // Below a lamp, and half way to the next one, where our own headlights and the sky are left.
+      const l = lightOf(c, newLight(), town);
+      for (const lamp of [1.1, lampAt(4.1, 25)]) {
+        const under = (albedo: Rgb) => shown(each((k) => albedo[k] * ((l.above[k] * l.ambient) / Math.PI + (l.lamp[k] * 2.3 * lamp + HEADLIGHT[k] * 0.7) * 0.5)), l);
+        const paints = SLOT_COLORS.map((h) => under(srgb(h))), white = under(srgb(0xe9e9e2)), yellow = under(srgb(0xe6d36a));
+        const pairs = paints.flatMap((p, i) => paints.slice(i + 1).map((q) => apart(p, q)));
+        if (process.env.SHOW) console.log(town, lamp.toFixed(2), 'lines', apart(white, yellow).toFixed(0), 'closest players', Math.min(...pairs).toFixed(0), paints.map((p) => p.map(Math.round).join('/')).join(' '));
+        expect(apart(white, yellow)).toBeGreaterThan(12); expect(Math.min(...pairs)).toBeGreaterThan(12);
+      }
+    }
   });
   it('lightning shows the land at night nearly as by day', () => {
     const c = conditionsAt(1, { weather: 'storm', time: 'night' }, 0, newConditions());

@@ -2,7 +2,9 @@
 // glows of the frame (glows.ts); allocates nothing.
 import * as THREE from 'three';
 import type { Road } from '../world/road';
+import { shareOf, TOWN } from '../world/regions';
 import { inTunnel } from '../world/works';
+import { AMBER, WHITE } from './atmosphere';
 import type { DrawnCar } from './carModel';
 import type { Glows } from './glows';
 import { INDICATOR_OUT } from './heroCars';
@@ -33,9 +35,10 @@ export class RoadLights {
     if (power <= 0.01) return;
     for (let z = Math.ceil((from - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2; z <= to; z += LAMP.spacing) {
       if (inTunnel(road.seed, z)) continue;
+      const town = shareOf(road.seed, z, TOWN), k = 5.6 * power, r = k * (AMBER[0] + (WHITE[0] - AMBER[0]) * town), g = k * (AMBER[1] + (WHITE[1] - AMBER[1]) * town), b = k * (AMBER[2] + (WHITE[2] - AMBER[2]) * town);
       for (let side = -1; side <= 1; side += 2) {
         road.pointAt(z, side * LAMP.arm, this.pt);
-        this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 0.82, 6 * power, 4 * power, 2.2 * power, 0, 1, 1);
+        this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 0.82, r, g, b, 0, 1, 1);
       }
     }
   }

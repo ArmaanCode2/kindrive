@@ -895,7 +895,7 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
   w.kdSun.value.fromArray(l.sun).multiplyScalar(Math.max(l.sunPower, 0.25 * l.disc));
   w.kdSunDir.value.set(l.dirX, l.dirY, l.dirZ);
   w.kdBelow.value.fromArray(l.below).multiplyScalar(0.35 * l.ambient);
-  w.kdLampColor.value.set(1, 0.7, 0.4).multiplyScalar(2.3 * l.lamps);
+  w.kdLampColor.value.fromArray(l.lamp).multiplyScalar(2.3 * l.lamps);
   w.kdDisc.value = l.disc;
   w.kdWet.value = wet < 0.02 ? 0 : wet;
   w.kdRain.value = rain;

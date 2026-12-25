@@ -124,6 +124,7 @@ import { RaceGate } from '../world/raceGate';
 import { terrainHeight } from '../world/chunkGeometry';
 import { ROAD } from '../world/road';
 import { Sea } from '../world/sea';
+import { shareOf, TOWN } from '../world/regions';
 import { coverAt, inTunnel, TUNNEL, workNear } from '../world/works';
 import { vaultAt } from '../world/worksGeometry';
 
@@ -2087,8 +2088,8 @@ export class Game {
     this.windSeconds += worldSeconds;
     this.bolt = this.conditions.flash;
     if (this.fewFlashes?.matches) this.conditions.flash *= 0.12;
-    const c = this.conditions, l = lightOf(c, this.light), camera = this.rig.camera, road = this.sim.road;
-    const camZ = camera.position.z + this.originZ;
+    const camera = this.rig.camera, road = this.sim.road, camZ = camera.position.z + this.originZ;
+    const c = this.conditions, l = lightOf(c, this.light, shareOf(road.seed, camZ, TOWN));
     // In a tunnel the eyes open wider by day, within a second or so, and its mouth glares; out of it they need a moment again. Cars have their lights on in there.
     this.cover = coverAt(road.seed, camZ);
     this.carCover = coverAt(road.seed, this.focusWorldZ);
@@ -2145,9 +2146,9 @@ export class Game {
       // (A tunnel's lamps pass one after the other too, every 12.5 m.)
       const tube = inside * (0.38 + 0.26 * Math.cos((camZ / 12.5) * 2 * Math.PI + Math.PI)), night = lamp * open;
       this.cabinLight.setRGB(
-        (a[0] * 0.8 + b[0] * 0.5) * k + l.sun[0] * s + night * 0.3 + tube + 0.03,
-        (a[1] * 0.8 + b[1] * 0.5) * k + l.sun[1] * s + night * 0.21 + tube * 0.86 + 0.034,
-        (a[2] * 0.66 + b[2] * 0.5) * k + l.sun[2] * s + night * 0.12 + tube * 0.64 + 0.04, THREE.LinearSRGBColorSpace);
+        (a[0] * 0.8 + b[0] * 0.5) * k + l.sun[0] * s + night * 0.3 * l.lamp[0] + tube + 0.03,
+        (a[1] * 0.8 + b[1] * 0.5) * k + l.sun[1] * s + night * 0.3 * l.lamp[1] + tube * 0.86 + 0.034,
+        (a[2] * 0.66 + b[2] * 0.5) * k + l.sun[2] * s + night * 0.3 * l.lamp[2] + tube * 0.64 + 0.04, THREE.LinearSRGBColorSpace);
       if (inside > 0) for (let i = 0; i < 3; i++) l.skyLow[i] *= 1 - 0.93 * inside; // (what the dash mirrors; the world has its sky already)
       this.cockpit.setAmbient(this.cabinLight, l.carLights, l.skyLow);
       this.cockpit.rainGlass.update(worldSeconds, drops, this.focusSpeed, this.cabinLight);
