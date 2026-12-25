@@ -4,6 +4,7 @@
 import { behind, CATCH_MS, CatchClocks, catchesFrom, HEAD_START_MS, isPolice, type ChaseState } from '../src/game/chase';
 import { choiceOf } from '../src/game/race';
 import { speedBack } from '../src/game/lives';
+import { SPIKES } from '../src/game/spikes';
 import { COME_BACK_MS, START_DELAY_MS } from '../src/net/protocol';
 import { Bot } from './bot';
 import type { ScenarioEnv } from './scenario';
@@ -77,7 +78,9 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
     if (!check('the chase ends', await waitFor(() => bots.every((b) => b.room?.phase === 'lobby'), limit + 25_000))) return failures;
     const told = seen.map((c) => JSON.stringify(c));
     check('every page saw the same police and the same catches', told.every((t) => t === told[0]), told[0]);
-    if (asked > 0) check('the spikes lie ahead of the runners, the same ones on every page', seen[0]!.spikes !== undefined, `${asked} asked for, ${bots.reduce((n, b) => n + b.sim.spiked, 0)} cars over one`);
+    // (With the last runner caught before that there is nobody to lay them for: a page on a slow line still asks.)
+    const { joined, runners } = seen[0]!;
+    if (asked > 0 && (joined.length < runners || joined[joined.length - 1].ms > SPIKES.first + 2 * lagMs + 1000)) check('the spikes lie ahead of the runners, the same ones on every page', seen[0]!.spikes !== undefined, `${asked} asked for, ${bots.reduce((n, b) => n + b.sim.spiked, 0)} cars over one`);
     const c = seen[0]!, results = bots[0].room?.results ?? [];
     const all = bots.map((b) => JSON.stringify(b.room?.results?.map((r) => [r.id, r.outcome, r.catches ?? 0])));
     check('the same results for all', all.every((r) => r === all[0]) && results.length === drivers, all[0]);
