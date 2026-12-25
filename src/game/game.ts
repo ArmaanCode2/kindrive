@@ -148,6 +148,8 @@ const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
 /** In a mode that gives the car back. */
 const BACK_HINT = 'You crashed · back on the road in a moment';
+/** There so many lives in a row without a touch of the controls are the end of the run. */
+const IDLE_LIVES = 3;
 /** Shake of your own crash (E: amplitude from Δv; a crash is at least the 9 m/s threshold). */
 const CRASH_SHAKE_DV = 12;
 /** A car's or a character's file that did not come is asked for again after this long, ms. */
@@ -711,6 +713,7 @@ export class Game {
   /** Start a shared run on a spawn slot (multiplayer): like restartRun, with the room's seed, weather, traffic and car. */
   startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car: CarId | undefined, race: Readonly<RaceChoice>, tune: Tune, traffic: TrafficLevel): void {
     this.newRace(race);
+    this.idleLives = 0;
     if (this.sim.takeRoad(seed)) this.newRoad();
     this.sim.restartRun(seed, slot, car, sky, trafficOf(race), tune, traffic);
     this.carView.setBodyColor(slotColor(slot));
@@ -724,6 +727,10 @@ export class Game {
    * nor of the traffic we hit (we come back a little behind it), while the wrecks of others do.
    */
   private comeBack(z: number, speed: number): void {
+    // (Nobody at the wheel, life after life: the others would never get to another run.)
+    this.idleLives = this.steered ? 0 : this.idleLives + 1;
+    this.steered = false;
+    if (this.session && this.idleLives >= IDLE_LIVES) { this.session.leaveCar(); this.hud.tell('You are out', 'Nobody was at the wheel'); return; }
     const session = this.session, you = Math.max(0, session?.you ?? 0), turn = session?.turnBack() ?? 0, others = this.inTheWayAt(z, you);
     // (Who sees nothing comes back where the traffic is as slow as they are, behind whoever is there; whoever sees, where there is room.)
     const at = session?.blind ? { z: z - APART * turn, lane: 0 } : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
@@ -834,6 +841,9 @@ export class Game {
   private mist: Mist | null = null;
   private mistComing = false;
   private blindNext = 0;
+  /** Whether anybody has touched the pedals or the wheel since our car came back last, and how many lives in a row nobody did. */
+  private steered = false;
+  private idleLives = 0;
   /** Our car has just come back on the road: the windows are fogged up from the first picture on. */
   private fogAtOnce = false;
   private sightless = false;
@@ -1467,6 +1477,7 @@ export class Game {
     }
     // Controls reach the car in solo, and in multiplayer while we have a car in the run.
     const paused = this.pause.paused(this.modeName) && !benchmarking;
+    if (inp.throttle > 0 || inp.brake > 0 || inp.steer !== 0 || inp.restart) this.steered = true;
     if (!benchmarking && !paused && this.controllingCar) {
       if (this.pause.driveOff(inp.throttle, inp.brake)) this.sim.setClockFrozen(false);
       si.throttle = inp.throttle;
