@@ -184,9 +184,12 @@ export function plateMaterial(map: THREE.Texture | null): THREE.MeshLambertMater
 const HANGS_FROM = 0.8;
 /** How far it hangs in the end, by the place in the room: some to the left, some to the right. */
 const HANGS = [0.27, -0.33, 0.38, -0.24, -0.4, 0.3, -0.29, 0.35] as const;
-/** From here to there, metres, the name grows over the whole plate, and the plate by so much; its holder no longer fits then, so it stands that far off the car. */
-export const FAR = { name: [5, 13], plate: [6, 26], bigger: 0.35, off: 0.045 } as const;
+/** From here to there, metres, the name grows over the whole plate, and the plate by so much; it no longer fits into its hollow then, so it stands that far off the car. */
+export const FAR = { name: [5, 13], plate: [6, 26], bigger: 0.35, off: 0.07 } as const;
 const between = (x: number, [from, to]: readonly [number, number]): number => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
+/** How many times as big a plate is drawn from `far` metres, and how far it stands off then: all of it early, before its edge meets that of the hollow. */
+export const biggerFrom = (far: number): number => 1 + between(far, FAR.plate) * FAR.bigger;
+export const offFrom = (far: number): number => Math.min(1, 4 * between(far, FAR.plate)) * FAR.off;
 
 /** How far a plate hangs, rad, `seconds` after it lost a screw: it falls, swings, and comes to rest. */
 export function hanging(slot: number, seconds: number): number {
@@ -241,15 +244,15 @@ export class Plates {
   }
 
   private put(slot: number, id: CarId, pos: THREE.Vector3, rot: THREE.Quaternion, level: Level, police: boolean, dent: number, share: number, brake: number, since: number, low: number, far: number): void {
-    const at = PLACES[id], im = this.mesh, name = this.picture.nameAt(slot), t = between(far, FAR.name), grown = between(far, FAR.plate);
+    const at = PLACES[id], im = this.mesh, name = this.picture.nameAt(slot), t = between(far, FAR.name), grown = biggerFrom(far), off = offFrom(far);
     if (this.n + 2 > im.instanceMatrix.count) return;
     this.pose.compose(this.p.set(0, -ORIGIN, 0).applyQuaternion(rot).add(pos), rot, this.s.set(1, 1, 1));
     for (let end = 0; end < 2; end++) {
-      const front = end === 0, o = front ? (police ? at.police : at.front) : at.rear, i = this.n++, size = (o.wide / PLATE.wide) * (1 + grown * FAR.bigger);
+      const front = end === 0, o = front ? (police ? at.police : at.front) : at.rear, i = this.n++, size = (o.wide / PLATE.wide) * grown;
       const lie = front && dent > 0 ? this.lie(slot, id, o, level, police, dent, low) : null, hang = front && dent >= HANGS_FROM ? hanging(slot, since) : 0;
       this.e.set(-(lie ? lie.lean : o.lean), (lie ? lie.turn : 0) + (front ? 0 : Math.PI), hang);
       if (lie) this.p.set(lie.x, lie.y, lie.z); else this.p.set(0, o.y, front ? o.z[level] : -o.z[level]);
-      this.p.z += (front ? 1 : -1) * grown * FAR.off;
+      this.p.z += front ? off : -off;
       this.m.compose(this.p, this.q.setFromEuler(this.e), this.s.set(size, size, size));
       if (hang !== 0) {
         // It turns round its screw, not round its middle: that moves by as much as the screw would have.

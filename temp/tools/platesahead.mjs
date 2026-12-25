@@ -1,0 +1,32 @@
+// A friend's number plate ahead of us at night, in our own headlights, from the view one drives with; and how still it is: the friend moves a centimetre a picture.
+// PORT=5173 TIERS=high,low SKIES=clear-night,rain-night CARS=swift,scorpio node temp/tools/platesahead.mjs name
+import { pathToFileURL } from 'node:url';
+import { mkdirSync } from 'node:fs';
+const name = process.argv[2] ?? 'ahead', out = 'temp/tools/out/plates', local = process.env.LOCALAPPDATA, list = (k, d) => (process.env[k] ?? d).split(',');
+mkdirSync(out, { recursive: true });
+const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m;
+const b = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
+const errors = new Set();
+try {
+  for (const tier of list('TIERS', 'high')) for (const sky of list('SKIES', 'clear-night')) {
+    const p = await (await b.newContext({ viewport: { width: 1600, height: 900 } })).newPage(); p.setDefaultTimeout(150000); p.setDefaultNavigationTimeout(150000);
+    p.on('pageerror', (e) => errors.add(e.message.slice(0, 300))); p.on('console', (e) => { if (e.type() === 'error' || (e.type() === 'warning' && /THREE|GL|shader/i.test(e.text()))) errors.add(e.text().slice(0, 900)); });
+    await p.goto(`http://127.0.0.1:${process.env.PORT ?? 5173}/?solo&seed=1&tier=${tier}&sky=${sky}&internal=900`); const t0 = Date.now(); await p.waitForFunction(() => window.__game?.mode === 'solo');
+    await p.waitForFunction(() => !/Getting the road ready/.test(document.body.innerText)); const ready = Date.now(); await p.waitForFunction(() => __game.plates); console.log(`${tier} ${sky}: the game after ${ready - t0} ms, plates ${Date.now() - ready} ms later`);
+    await p.addStyleTag({ content: '#hud, .settings-gear, #ui, #run, #overlay { display: none !important }' });
+    await p.evaluate(([car, nick]) => {
+      const g = __game, V = g.pos.constructor, own = g.carView, v = new own.constructor(g.carMaterial, false, 0x2f6fd6, g.fadedMaterial), pl = g.plates, end = pl.end.bind(pl), pt = { x: 0, y: 0, z: 0 }, still = new V(), Q = g.rot.constructor;
+      v.setCar(car); v.setDetail(g.heroLevel); g.ctx.scene.add(v.root); pl.name(0, 'Player 1'); pl.name(1, nick); window.__friend = { d: 8, x: 0, v };
+      pl.end = () => { const f = window.__friend, road = g.sim.road, z = g.sim.worldZ() + 2 + f.d + 2.2, lane = road.offsetAt(g.pos.x, g.sim.worldZ()); road.pointAt(z, lane + f.x, pt); const at = new V(pt.x, pt.y + 0.57, pt.z - g.originZ), rot = new Q().setFromAxisAngle(new V(0, 1, 0), Math.atan(road.lateralSlope(z))); v.setDistance(at.distanceTo(g.rig.camera.position)); v.updateRemote(at, rot, 0, 0, still, 1 / 60, 0); v.setVisible(true); pl.car(1, v, f.brake ?? 0, 0); end(); };
+    }, [list('CARS', 'swift')[0], process.env.NAME ?? 'Friend 7']);
+    await p.evaluate(() => __game.rig.setMode(__game.defaultView));
+    for (const car of list('CARS', 'swift')) {
+      await p.evaluate((car) => __friend.v.setCar(car), car);
+      for (const d of list('AT', '4,8,15,30')) { await p.evaluate((d) => { __friend.d = d; }, Number(d)); await p.waitForTimeout(500); const f = `${out}/${name}-${tier}-${sky}-${car}-${d}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 93 }); console.log(f); }
+    }
+    if (process.env.STILL) { // the same plate, a centimetre further to the side each time
+      await p.evaluate(() => { __friend.d = 30; }); for (let i = 0; i < 10; i++) { await p.evaluate((x) => { __friend.x = x; }, i * 0.01); await p.waitForTimeout(180); await p.screenshot({ path: `${out}/${name}-${tier}-${sky}-still-${i}.png` }); }
+    }
+    await p.context().close();
+  }
+} catch (e) { console.log('ERROR', String(e.stack ?? e).slice(0, 700)); } finally { console.log(errors.size ? [...errors].slice(0, 6).join('\n') : 'no errors'); await b.close(); }

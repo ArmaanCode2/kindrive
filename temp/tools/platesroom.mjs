@@ -19,6 +19,7 @@ try {
   await ann.getByPlaceholder('What friends call you').fill(names[0]); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//);
   await Promise.all([ben, cem].map(async (p, i) => { await p.goto(`${ann.url()}?tier=low`); await pick(p); await p.locator('[data-act=join]:visible').waitFor(); await p.getByPlaceholder('What friends call you').fill(names[i + 1]); await p.locator('[data-act=join]').click(); await p.locator('[data-act=ready]').waitFor(); }));
   await ann.waitForFunction(() => __game.plates?.mesh.count >= 6); await ann.waitForTimeout(900); await shot(ann, 'lobby');
+  for (const [who, p] of [['Ben', ben], ['Cem', cem]]) console.log(who, 'has plates:', await p.evaluate(() => [!!__game.plates, __game.plates?.mesh.count]));
   console.log('names', JSON.stringify(await ann.evaluate(() => [__game.plates.picture.names.slice(0, 3), __game.plates.mesh.count])));
   await Promise.all([ann, ben, cem].map((p) => p.locator('[data-act=ready]').click())); await ann.waitForFunction(() => __app.currentSession.runMs() > 300);
   await Promise.all([ann, ben, cem].map((p) => p.keyboard.down('KeyW'))); await ann.waitForTimeout(3500); await shot(ann, 'drive');

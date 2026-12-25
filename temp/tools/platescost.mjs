@@ -5,7 +5,7 @@ const b = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-
 try {
   for (const tier of (process.env.TIERS ?? 'high,low').split(',')) {
     const p = await (await b.newContext({ viewport: { width: 1920, height: 1080 } })).newPage(); p.on('pageerror', (e) => console.log('ERR', e.message.slice(0, 300)));
-    await p.goto(`http://127.0.0.1:${process.env.PORT ?? 5173}/?solo&seed=1&tier=${tier}&sky=${process.env.SKY ?? 'clear-night'}`, { timeout: 90000 }); await p.waitForFunction(() => window.__game?.mode === 'solo' && __game.plates && !/Getting the road ready/.test(document.body.innerText), null, { timeout: 90000 }); await p.waitForTimeout(1500);
+    await p.goto(`http://127.0.0.1:${process.env.PORT ?? 5173}/?solo&seed=1&internal=1080&tier=${tier}&sky=${process.env.SKY ?? 'clear-night'}`, { timeout: 90000 }); await p.waitForFunction(() => window.__game?.mode === 'solo' && __game.plates && !/Getting the road ready/.test(document.body.innerText), null, { timeout: 90000 }); await p.waitForTimeout(1500);
     console.log(tier, JSON.stringify(await p.evaluate(async () => {
       const g = __game, pl = g.plates, end = pl.end.bind(pl), V = g.pos.constructor, frame = () => new Promise((r) => requestAnimationFrame(r)); let mode = 1;
       // `mode` 0: none, 1: those of our car, 2: of eight cars, side by side a few metres before the camera.
