@@ -52,6 +52,7 @@ import { Picture, canDrawHdr } from '../render/picture';
 import { slotColor, soloColor } from '../render/playerColors';
 import { PoliceCars } from '../render/police';
 import { PlayerCarView } from '../render/playerCarView';
+import type { Plates } from '../render/plates';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, type RenderContext } from '../render/scene';
@@ -78,6 +79,7 @@ import { Nerves } from '../traffic/nerves';
 import type { Other, placeBack } from '../traffic/roomiest';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
+import { loadNickname } from '../ui/identity';
 import { findPlayer, hasCar, SEAT_NAMES } from '../ui/lobbyState';
 import { PerfOverlay } from '../ui/perfOverlay';
 import { formatDistance, formatRaceTime, soloResult } from '../ui/results';
@@ -151,6 +153,8 @@ const BACK_HINT = 'You crashed · back on the road in a moment';
 const CRASH_SHAKE_DV = 12;
 /** A car's or a character's file that did not come is asked for again after this long, ms. */
 const ASK_AGAIN_MS = 10_000;
+/** The number plates wait this long at most for their shader. */
+const SHADERS_MS = 10_000;
 /** The fog of Co-pilot waits so long for its shaders, then it is laid without them. */
 const MIST_WAIT_MS = 8000;
 /** Ghost wrecks drawn per kind (each traffic model, player cars); past it a claimed car is drawn opaque. */
@@ -229,6 +233,8 @@ export class Game {
   readonly stepper = new FixedStepper(PHYSICS_DT, MAX_STEPS_PER_FRAME);
   readonly trafficView: TrafficRenderer;
   readonly cabins: CabinRenderer;
+  /** Number plates with the players' names (plates.ts): a file of its own, null until it is here with its shader. */
+  plates: Plates | null = null;
   /** Lamps, head and tail lights, and their light on the road (P7). */
   readonly glows: Glows;
   private readonly roadLights: RoadLights;
@@ -619,6 +625,13 @@ export class Game {
       },
     };
     this.parkIdleCar(); // the start menu is up: traffic must not ram the car behind it
+    void import('../render/plates').then(async (m) => {
+      const plates = new m.Plates(this.ctx.scene);
+      mirrored(plates.mesh);
+      // (Their shader first, or the picture would stand still for it. But they come in any case: a browser may never say that it is done.)
+      await Promise.race([this.compileAhead().catch(() => {}), new Promise((resolve) => setTimeout(resolve, SHADERS_MS))]);
+      this.plates = plates;
+    }, () => { /* (offline: cars without plates) */ });
   }
 
   get mode(): GameMode { return this.modeName; }
@@ -641,6 +654,7 @@ export class Game {
 
   /** Solo drive: a fresh run from the first slot, held until the player drives off; R restarts at once. */
   startSolo(): void {
+    this.namesOf = undefined; // (the name on our plates may be another one by now)
     this.finishBenchmark(true); // the player is driving now: no dense traffic, camera switches or late restart
     this.leaveSession();
     this.modeName = 'solo';
@@ -651,6 +665,7 @@ export class Game {
 
   /** Back to the start menu: the car stands on the shoulder at the start while traffic flows. */
   showMenu(): void {
+    this.namesOf = undefined;
     this.leaveSession();
     this.modeName = 'menu';
     this.idleScene();
@@ -1709,6 +1724,7 @@ export class Game {
     this.decals.end();
     const lit = hazardLit(now);
     this.drawCabins(session, viewing, cockpitView, watched, lit);
+    this.drawPlates(session, timelineMs);
     this.listen(session, viewing, cockpitView, watchedWrecked, lit, frameSeconds, paused || benchmarking || this.modeName === 'menu' || this.rig.showing);
 
     const distanceKm = (worldZ - START_Z) / 1000;
@@ -2769,6 +2785,30 @@ export class Game {
     }
     occ.end();
   }
+
+  /** The number plates of every car that is drawn, with the names of the room; alone on the road that of the last room, if there was one. */
+  private drawPlates(session: MultiplayerSession | null, timelineMs: number): void {
+    const p = this.plates, room = session?.state.room ?? null;
+    if (!p) return;
+    if (room !== this.namesOf) {
+      this.namesOf = room;
+      // (Whoever has left keeps their name: the wreck is still theirs.)
+      if (room) for (const { id, nickname } of room.players) p.name(id, nickname);
+      else p.name(0, loadNickname({ getItem: (key) => localStorage.getItem(key), setItem: () => {} }));
+    }
+    p.begin();
+    if (this.carView.seen) p.car(session && session.you >= 0 ? session.you : 0, this.carView, this.ownBrake, this.windshieldAge);
+    for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+      const v = this.remoteViews[slot];
+      if (this.wreckDrawn[slot]) {
+        const d = this.drawnPoses[slot], id = shownAs(session!.carOf(slot));
+        p.wreck(slot, id, this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), readyLevel(id, this.heroLevel), (this.policeMask >> slot & 1) === 1, this.crash.wrecks.secondsSince(slot, timelineMs), this.rPos.distanceTo(this.rig.camera.position) * this.rig.lens);
+      } else if (v?.seen) p.car(slot, v, this.remoteBrake[slot], 0);
+    }
+    p.end();
+  }
+  /** The room whose names are on the plates; undefined: nobody's yet. */
+  private namesOf: RoomSnapshot | null | undefined = undefined;
 
   /**
    * Everyone in driver `car`'s car: the driver in seat 0, passengers in their seats (in the lobby, the
