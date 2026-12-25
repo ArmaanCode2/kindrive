@@ -160,6 +160,7 @@ describe('touching the traffic', () => {
       alone('fortuner', c); put(c.z, mid, 0, v); done++;
       const r = beside(c.id, 8, () => hold(v, mid), what);
       console.log(`${what} moves over into us: ${r.off.toFixed(2)} m from its place, ${r.high.toFixed(2)} m in height, then ${r.mode}`);
+      expect(r.high, what).toBeLessThan(0.04);
     }
     expect(done).toBe(5);
   });
