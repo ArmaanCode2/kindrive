@@ -1,6 +1,6 @@
 // The police chase with whole pages: real cars, links and room. What each page shows and does when somebody is caught.
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { FAR_BEHIND_M } from '../../src/game/chase';
+import { reachOf } from '../../src/game/chase';
 import { choiceOf } from '../../src/game/race';
 import { initPhysics } from '../../src/physics/physics';
 import { specOf } from '../../src/vehicle/cars';
@@ -72,7 +72,7 @@ describe('police chase, whole pages', () => {
     await p.go(11_000, undefined, 3);
     cop.speed = 6;
     await p.go(9000, undefined, 3);
-    expect(r.z - cop.z).toBeGreaterThan(FAR_BEHIND_M);
+    expect(r.z - cop.z).toBeGreaterThan(reachOf('normal').far);
     expect(cop.session.farBehind).toBe(true);
     expect(r.session.farBehind).toBe(false);
     expect([cop.session.voting, r.session.voting]).toEqual(['none', 'now']); // (the run menu has no button for a vote then)

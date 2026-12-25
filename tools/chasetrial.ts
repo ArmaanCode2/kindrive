@@ -3,7 +3,7 @@
 // rules (another police car, another clock, what a crash costs). The drivers are no people: what counts is how the numbers change, and that
 // no side always wins.
 import { hashInts, Rng } from '../src/core/prng';
-import { behind, CatchClocks, CHASE_MS_PER_KM, FAR_BEHIND_M, FRESH_MS, HEAD_START_MS, policeFor } from '../src/game/chase';
+import { behind, CatchClocks, CHASE_MS_PER_KM, FRESH_MS, HEAD_START_MS, policeFor, reachOf } from '../src/game/chase';
 import { ClosePasses } from '../src/game/closePass';
 import { gateZ } from '../src/game/race';
 import { Simulation, type SimInput } from '../src/game/simulation';
@@ -26,8 +26,12 @@ const SLOWEST_BACK = 82 / 3.6;
 export interface Rules {
   /** The police car against a runner's: top speed, engine, and (with the brakes) grip. */
   top: number; power: number; grip: number;
-  /** So long right behind a runner, ms. */
-  catchMs: number;
+  /** So long right behind a runner, ms; how far behind counts, m; and what gap is forgiven, ms. (Without a number here and below: as in the game, reachOf.) */
+  catchMs: number; within?: number; gapMs?: number;
+  /** After a crash the clock waits so long for the police, ms (0: it begins afresh). */
+  keepMs?: number;
+  /** The police start so much later, s. Whoever of them is `far` m behind the last runner may come back `near` m behind them. */
+  headS?: number; far?: number; near?: number;
   /** A crash: `joins`: a runner is police then, and comes back 200 m behind the last runner. Otherwise 50 m behind the place, half as fast as before; `ends`: a runner is out. */
   crash: 'joins' | 'back' | 'ends';
   /** Back on the road after so long, s. */
@@ -70,10 +74,10 @@ class Racer {
   private sees = true; private strip = -1;
   private readonly input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
 
-  constructor(seed: number, readonly slot: number, police: boolean, skills: Readonly<Skills>, level: TrafficLevel) {
+  constructor(seed: number, readonly slot: number, police: boolean, skills: Readonly<Skills>, level: TrafficLevel, private readonly head = HEAD_START_MS) {
     this.sim = new Simulation(seed);
     this.sim.restartRun(seed, slot, 'brz', { weather: 'clear', time: 'day' }, 'normal', police ? 'police' : 'runner', level);
-    this.police = police; this.from = police ? HEAD_START_MS : Infinity;
+    this.police = police; this.from = police ? head : Infinity;
     this.rng = new Rng(hashInts(seed, 0xc4a5e, slot));
     this.drives(police ? skills.police : skills.runners);
     this.lane = laneAt(this.offset); this.look();
@@ -85,7 +89,7 @@ class Racer {
 
   step(t: number, prey: Racer | null, chased: boolean, spikes: Spikes | undefined, extras: boolean): void {
     const { sim, input, gaps } = this, v = Math.hypot(this.vx, this.vz), s = sim.snapshot, away = t < this.until;
-    if (away || (this.police && t < HEAD_START_MS)) { input.throttle = input.brake = 0; input.handbrake = true; sim.step(input); this.look(); return; }
+    if (away || (this.police && t < this.head)) { input.throttle = input.brake = 0; input.handbrake = true; sim.step(input); this.look(); return; }
     input.handbrake = false;
     const near = prey !== null && prey.z - this.z < 70 && prey.z > this.z;
     if (t >= this.next) {
@@ -149,8 +153,8 @@ export function chase(seed: number, drivers: number, rules: Readonly<Rules>, ski
 }
 
 function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Readonly<Skills>, level: TrafficLevel, km: number, extras: boolean): Game {
-  const rng = new Rng(hashInts(seed, 0x90)), police = policeFor(drivers), first = Math.floor(rng.next() * drivers), cars = Array.from({ length: drivers }, (_, i) => new Racer(seed, i, (i - first + drivers) % drivers < police, skills, level));
-  const clocks = new CatchClocks(), out: Game = { runners: drivers - police, away: 0, caught: 0, crashed: 0, policeCrashed: 0, out: 0, seconds: 0, first: Number.NaN, clocks: 0, slipped: 0, won: 0 }, gate = gateZ(km), was = new Float64Array(drivers);
+  const head = (rules.headS ?? HEAD_START_MS / 1000) * 1000, reach = reachOf(level), far = rules.far ?? reach.far, near = rules.near ?? reach.near, within = rules.within ?? reach.within, rng = new Rng(hashInts(seed, 0x90)), police = policeFor(drivers), first = Math.floor(rng.next() * drivers), cars = Array.from({ length: drivers }, (_, i) => new Racer(seed, i, (i - first + drivers) % drivers < police, skills, level, head));
+  const clocks = new CatchClocks(rules.gapMs ?? reach.gap, rules.keepMs), out: Game = { runners: drivers - police, away: 0, caught: 0, crashed: 0, policeCrashed: 0, out: 0, seconds: 0, first: Number.NaN, clocks: 0, slipped: 0, won: 0 }, gate = gateZ(km), was = new Float64Array(drivers), fell = new Uint8Array(drivers);
   let spikes: Spikes | undefined;
   const join = (r: Racer, t: number): void => { r.police = true; r.from = t + FRESH_MS; r.sim.retune('police'); r.sim.boost.clear(); r.drives(skills.police); clocks.stop(r.slot); was[r.slot] = 0; };
   try {
@@ -170,7 +174,7 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
           if (c.police) out.policeCrashed++; else out.crashed++;
           c.hit.z = crash.pz; c.hit.v = Math.hypot(crash.vx, crash.vz);
           c.until = t + rules.backS * 1000;
-          clocks.stop(c.slot);
+          if (rules.crash === 'joins') clocks.stop(c.slot);
           if (!c.police && rules.crash === 'joins') join(c, t);
           else if (!c.police && rules.crash === 'ends') { c.done = true; out.out++; }
           continue;
@@ -180,20 +184,22 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
           if (rules.crash === 'joins') c.put(seed, t, last.z - 200, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); else c.put(seed, t, c.hit.z - 50, Math.max(SLOWEST_BACK, c.hit.v / 2), cars);
         }
         if (!c.police && c.z >= gate) { c.done = true; out.away++; out.won = 1; clocks.stop(c.slot); }
-        if (c.police && t > HEAD_START_MS + 5000 && t / 1000 > c.again && last.z - c.z > FAR_BEHIND_M) { c.again = t / 1000 + CATCH_UP_S; c.put(seed, t, last.z - 200, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); }
+        if (c.police && t > head + 5000 && t / 1000 > c.again && last.z - c.z > far) { c.again = t / 1000 + CATCH_UP_S; c.put(seed, t, last.z - near, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); }
       }
       if (extras && i % 60 === 0 && spikesIn(spikes, t) === 0 && gate - front.z > SPIKES.gate && cars.some((c) => c.police && front.z - c.z < 700)) spikes = { ms: t, z: front.z + SPIKES.ahead, lane: laneAt(front.offset), by: 0 };
       if (i % 12 !== 0) continue;
       const more = cars.filter((c) => c.police).length - runs.length;
       if (rules.less) { const f = 1 - rules.less * Math.max(0, more); POLICE.topSpeed = RUNNER.topSpeed * (1 + (rules.top - 1) * f); POLICE.engine.torque = RUNNER.engine.torque * (1 + (rules.power - 1) * f); }
       for (const r of runs) {
-        if (r.police || r.done || r.until > t) continue;
+        if (r.police || r.done) continue;
+        if (r.until > t) { fell[r.slot] = 1; if (rules.keepMs !== 0) clocks.away(r.slot, t); else clocks.stop(r.slot); continue; }
         let by = -1, least = Infinity;
-        for (const p of cars) if (p.police && t >= p.from && p.until <= t) { const d = behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz); if (d >= 0 && d < least) { least = d; by = p.slot; } }
+        for (const p of cars) if (p.police && t >= p.from && p.until <= t) { const d = behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz, within); if (d >= 0 && d < least) { least = d; by = p.slot; } }
         const ms = clocks.step(r.slot, t, by), before = was[r.slot];
         was[r.slot] = ms;
         if (before < 1000 && ms >= 1000) out.clocks++;
-        if (ms < before && before >= SLIPPED_MS) { out.slipped++; if (rules.slip) r.sim.boost.level = 1; }
+        if (ms < before && before >= SLIPPED_MS && fell[r.slot] === 0) { out.slipped++; if (rules.slip) r.sim.boost.level = 1; } // (not by a crash)
+        if (ms === 0) fell[r.slot] = 0;
         if (ms >= rules.catchMs) { out.caught++; if (!(out.first < t / 1000)) out.first = t / 1000; join(r, t); }
       }
     }

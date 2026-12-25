@@ -18,7 +18,7 @@ async function chase(names = ['Ann', 'Ben'], links: (n: string) => boolean = () 
   await p.start(choiceOf('chase', 10), names, links);
   const cop = p.pages.find((x) => x.session.you === FIRST(x))!, run = p.pages.find((x) => x !== cop && x.me.role === 'driver')!;
   // (The police start ten seconds later: the others wait for them, not too near.)
-  for (const x of p.pages) x.speed = x === cop ? 32 : 14;
+  for (const x of p.pages) x.speed = x === cop ? 32 : 15;
   await p.go(20_000, undefined, 3);
   for (const x of p.pages) x.speed = 30;
   return { cop, run };
