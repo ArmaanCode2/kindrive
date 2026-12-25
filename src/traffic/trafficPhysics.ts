@@ -147,6 +147,7 @@ export class TrafficPhysics {
     // On the road by itself from now on: its box goes down by the gap it drove with, or the drawn car would sink in by as much.
     this.sv.x = this.sv.z = 0; this.sv.y = -RIDE_HEIGHT;
     e.collider.setTranslationWrtParent(this.sv);
+    e.body.setGravityScale(1, true);
     e.mode = 'hit';
     e.restSeconds = 0;
     this.removed.add(e.id);
@@ -431,6 +432,7 @@ export class TrafficPhysics {
     e.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.promoted));
     e.body.setLinvel({ x: vx, y: 0, z: vz }, true);
+    e.body.setGravityScale(0, true); // (its height is steered: with its weight it hung 5 cm too low, and stood that deep in the road as a wreck)
     e.mode = 'promoted';
     this.promotions++;
   }

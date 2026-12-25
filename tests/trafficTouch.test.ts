@@ -146,7 +146,7 @@ describe('touching the traffic', () => {
       const leant = beside(c.id, 4, () => { const h = hold(v, c.offset); return { ...h, steer: Math.max(-0.12, Math.min(0.12, h.steer)) }; }, what);
       const after = leant.mode === 'hit' ? leant : beside(c.id, 8, () => ({ ...hold(v - 8, off + 2.5), brake: sim.snapshot.speed > v - 8 ? 0.4 : 0 }), what);
       console.log(`${what}: ${leant.off.toFixed(2)} m from its place, ${leant.high.toFixed(2)} m in height, then ${after.mode}`);
-      most = Math.max(most, leant.off); if (leant.mode !== 'hit') expect(after.mode, what).toBe('kinematic');
+      most = Math.max(most, leant.off); if (leant.mode !== 'hit') { expect(after.mode, what).toBe('kinematic'); expect(leant.high, what).toBeLessThan(0.01); }
     }
     expect(most).toBeGreaterThan(0.3); // (else this shows nothing)
   });
@@ -162,6 +162,22 @@ describe('touching the traffic', () => {
       console.log(`${what} moves over into us: ${r.off.toFixed(2)} m from its place, ${r.high.toFixed(2)} m in height, then ${r.mode}`);
     }
     expect(done).toBe(5);
+  });
+
+  it('a car that is hit stands on the road from the first moment: it does not hop out of it', () => {
+    for (const [car, model, closing] of [['swift', 1, 4], ['m8', 1, 5], ['fortuner', 2, 5], ['fortuner', 0, 6]] as const) {
+      const c = target(model), v = c.velocity / sim.road.tangent(c.z).z, what = `${car} into a ${MODELS[model].name} at ${closing} m/s`;
+      alone(car, c); put(c.z - (MODELS[model].length + SHAPES[car].length) / 2 - closing * 0.6, c.offset, 0, v + closing);
+      let hit = -1, at = Number.NaN, up = -9, low = 9;
+      for (let i = 0; i < 150 && (hit < 0 || i < hit + 40); i++) {
+        sim.step(hold(v + closing, c.offset));
+        const e = sim.traffic.entries.get(c.id)!, z = e.curr.z + sim.physics.originZ, over = e.curr.y - sim.road.elevation(z) - MODELS[model].height / 2 - 0.08;
+        if (hit < 0 && e.mode === 'hit') { hit = i; at = over; }
+        if (hit >= 0) { up = Math.max(up, over); low = Math.min(low, over); }
+      }
+      console.log(`${what}: ${(at * 100).toFixed(1)} cm over its place when it is hit, then from ${(low * 100).toFixed(1)} to ${(up * 100).toFixed(1)} cm`);
+      expect(hit, what).toBeGreaterThan(0); expect(Math.abs(at), what).toBeLessThan(0.01); expect(up, what).toBeLessThan(0.04);
+    }
   });
 
   it('driving past a car one has touched is no close pass', () => {
