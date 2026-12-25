@@ -1528,6 +1528,7 @@ export class MultiplayerSession {
     if (nextRunId !== runIdOf(prev.room) && nextRunId >= 0) this.resetTrackers();
     if (next.room !== prev.room && next.room?.phase === 'running') for (const p of next.room.players) if (p.back) this.lives.returns(p.id, p.back.life, p.back.ms);
     if (next.failure && !prev.failure) this.conn?.close();
+    if (next.room !== prev.room) this.newHeads(prev.room, next.room);
     if (next.room !== prev.room) this.driverCount = next.room ? driverIds(next.room.players, this.drivers) : 0;
     const prevMode = this.mode;
     this.trackRunEnd(prev, next, prevMode);
@@ -2025,9 +2026,20 @@ export class MultiplayerSession {
     this.headSentAt = -Infinity;
   }
 
+  /** Whoever comes into a slot looks ahead, wherever the one before them looked last. */
+  private newHeads(before: RoomSnapshot | null, now: RoomSnapshot | null): void {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const a = findPlayer(before, i), b = findPlayer(now, i);
+      if (a !== null && b !== null && a.link === b.link && a.nickname === b.nickname) continue;
+      const h = this.heads[i], t = this.headTargets[i];
+      h.yaw = h.pitch = t.yaw = t.pitch = 0;
+    }
+  }
+
   private smoothHeads(dt: number): void {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const h = this.heads[i], t = this.headTargets[i];
+      if (this.mode === 'none') t.yaw = t.pitch = 0; // (in the lobby nobody says where they look, and whoever looked back at the end would sit like that)
       h.yaw = smoothAngle(h.yaw, t.yaw, dt);
       h.pitch = smoothAngle(h.pitch, t.pitch, dt);
     }

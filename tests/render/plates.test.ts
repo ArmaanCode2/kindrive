@@ -154,6 +154,10 @@ describe('Plates', () => {
     expect(size(0)).toBeCloseTo(own); expect(read('plateView', 1)).toEqual([0.5, 0.5, 1, 1]); expect(size(FAR.plate[0])).toBeCloseTo(own); expect(size(30)).toBeCloseTo(own * (1 + FAR.bigger));
     let last = 0; for (let far = 0; far < 40; far += 0.5) { const now = size(far); expect(now).toBeGreaterThanOrEqual(last - 1e-6); expect(now - last).toBeLessThan(last ? 0.012 : 1); last = now; } // (by degrees: nobody sees it grow)
   });
+  it('of our own car too, which is drawn in full from anywhere', () => {
+    const v = view(2), size = (far?: number): number => { plates.begin(); plates.car(2, v, 0, 0, far); plates.end(); return onCar(1, PLATE.wide / 2).distanceTo(onCar(1, -PLATE.wide / 2)); };
+    v.setDistance(0); const own = size(); expect(own).toBeCloseTo(PLACES[v.carId].rear.wide); expect(size(30)).toBeCloseTo(own * (1 + FAR.bigger)); expect(v.distance).toBe(0);
+  });
   it('of a police car hang on the push bar', () => {
     const v = view(0); v.setPolice(0); draw(0, v); expect(onCar(0, 0, 0, 0, v.bodyPos, v.bodyRot).z).toBeCloseTo(PLACES[v.carId].police.z[2], 5);
   });
@@ -219,5 +223,20 @@ describe('the name on it', () => {
     come(); await Promise.resolve(); await Promise.resolve();
     expect(texts()).toEqual(Array.from({ length: ROWS }, (_, i) => (i === 3 ? 'BEN' : NO_NAME))); expect(picture.texture!.version).toBeGreaterThan(version);
     picture.name(3, ''); expect(texts()).toEqual([NO_NAME]);
+  });
+  it('is that of everyone in the room, and alone on the road the one we have here, whatever this browser keeps', () => {
+    const { texts } = page(), plates = new Plates(new THREE.Scene()), room = { players: [{ id: 0, nickname: 'Ann' }, { id: 2, nickname: 'Ben' }] }; texts();
+    const kept = vi.fn(() => 'Another tab'); vi.stubGlobal('localStorage', { getItem: kept });
+    plates.names(null, 'Cem', []); expect(texts()).toEqual(['CEM']);
+    plates.names(room, 'Cem', []); expect(texts()).toEqual(['ANN', 'BEN']); plates.names(room, 'Cem', []); expect(texts()).toEqual([]);
+    plates.names(null, 'Cem', []); expect(texts()).toEqual(['CEM']); plates.names(null, 'Cem 2', []); expect(texts()).toEqual(['CEM 2']); plates.names(null, '', []); expect(texts()).toEqual([NO_NAME]);
+    expect(kept).not.toHaveBeenCalled();
+  });
+  it('stays on a wreck when its driver has left and somebody else has come into that place', () => {
+    const { texts } = page(), plates = new Plates(new THREE.Scene()), ann = { id: 0, nickname: 'Ann' }, ben = { id: 2, nickname: 'Ben' }, dan = { id: 2, nickname: 'Dan' }, wreck = [false, false, true]; texts();
+    plates.names({ players: [ann, ben] }, '', []); expect(texts()).toEqual(['ANN', 'BEN']);
+    for (const players of [[ann, ben], [ann], [ann, dan]]) { plates.names({ players }, '', wreck); expect(texts()).toEqual([]); }
+    plates.names({ players: [ann, dan] }, '', []); expect(texts()).toEqual(['DAN']); // (it is gone)
+    plates.names(null, '', []); texts(); plates.names({ players: [ann, ben] }, '', wreck); expect(texts()).toEqual(['ANN', 'BEN']); // (we come into a room where it lies there already)
   });
 });

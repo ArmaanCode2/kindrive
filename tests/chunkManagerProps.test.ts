@@ -186,6 +186,33 @@ describe('trees near and far', () => {
   });
 });
 
+describe('a wood in the dark', () => {
+  /** Every plant that is drawn, by its place: its height and how far it is from `eye` along the road. */
+  const standing = (plants: readonly THREE.InstancedMesh[], eye: number) => new Map(plants.flatMap((im) => Array.from({ length: im.count }, (_, i) => { im.getMatrixAt(i, m); const e = m.elements; return [`${e[12].toFixed(2)} ${e[14].toFixed(2)}`, { high: e[5], ahead: e[14] - eye, away: Math.abs(e[14] - eye) }] as const; })));
+
+  it('in the distance the smaller half goes, with its shadows and always the same ones; the tall ones, and all that are near, stay; by day all are back', () => {
+    const { mgr, kinds } = setup(), pines = kinds[PINE], sheets = mgr.plantShadows.mesh.geometry as THREE.InstancedBufferGeometry; mgr.setAhead(600); mgr.update(1100); const all = standing(pines, 1100), shadows = sheets.instanceCount;
+    mgr.setSmallSeen(200); expect(sheets.instanceCount).toBeLessThan(shadows - 40); const some = standing(pines, 1100), gone = [...all].filter(([k]) => !some.has(k)).map(([, p]) => p), left = [...some.values()].filter((p) => p.away > 320);
+    const far = [...all.values()].filter((p) => p.away > 320); expect(far.length).toBeGreaterThan(40);
+    expect(left.length / far.length).toBeGreaterThan(0.35); expect(left.length / far.length).toBeLessThan(0.65);
+    expect(Math.min(...gone.map((p) => p.away))).toBeGreaterThan(218);
+    expect(gone.reduce((a, p) => a + p.high, 0) / gone.length).toBeLessThan(left.reduce((a, p) => a + p.high, 0) / left.length - 0.15);
+    // The same ones after a detour.
+    mgr.update(4000); mgr.update(1100); expect([...standing(pines, 1100).keys()].sort()).toEqual([...some.keys()].sort());
+    mgr.setSmallSeen(Infinity); expect([...standing(pines, 1100).keys()].sort()).toEqual([...all.keys()].sort()); expect(sheets.instanceCount).toBe(shadows);
+  });
+
+  it('driving on they come in one here, one there, and none goes again', () => {
+    const { mgr, plants } = setup(); mgr.setAhead(600); mgr.update(1100); mgr.setSmallSeen(200); let before = standing(plants, 1100), most = 0, came = 0;
+    for (let z = 1101; z < 1190; z++) {
+      mgr.update(z); const now = standing(plants, z); let n = 0; for (const [k, p] of now) if (!before.has(k)) { n++; came++; expect(p.away).toBeGreaterThan(195); }
+      for (const [k, p] of before) if (p.ahead > 0) expect(now.has(k)).toBe(true); // (behind the car they may end)
+      most = Math.max(most, n); before = now;
+    }
+    expect(came).toBeGreaterThan(20); expect(most).toBeLessThan(30);
+  });
+});
+
 describe('another road', () => {
   it('after a change nothing of the old one stands: all is as if it had been built along the new one from the start', () => {
     const list = (mgr: ChunkManager) => mgr.props.map((im) => Array.from({ length: im.count }, (_, i) => { im.getMatrixAt(i, m); return m.elements.map((x) => x.toFixed(3)).join(' '); }).filter((x) => !x.startsWith('0.000 0.000 0.000 0.000 0.000 0.000')).sort());
