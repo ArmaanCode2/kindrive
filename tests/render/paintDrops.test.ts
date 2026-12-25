@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { BEADS, dropPixels, DROPS, PaintWater } from '../../src/render/paintDrops';
 import { patchSurface, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { MODELS } from '../../src/traffic/conveyor';
 
 const run = (w: PaintWater, seconds: number, rain: number, speed = 0): void => { for (let t = 0; t < seconds; t += 1 / 60) w.update(1 / 60, rain, speed); };
 
@@ -36,6 +37,18 @@ describe('water on the cars', () => {
   });
   it('runs back by the way the car has come, and goes on at the start of every kilometre', () => {
     const w = new PaintWater(); run(w, 40, 1, 30); expect(w.gone).toBeCloseTo(0.2, 2); w.update(0, 1, 30); const at = w.gone; w.update(0, 1, 60); expect(w.gone).toBe(at);
+  });
+  it('changes the size of the beads from the menu to the drive only while no water is drawn, and has it back soon', () => {
+    const w = new PaintWater(), b = DROPS.kdBeads.value, frame = (onShow: boolean, flying: boolean): void => { w.update(1 / 60, 1, 0); w.show(2, SUN, onShow, flying); };
+    frame(true, false); expect(b.w).toBe(2); expect(b.x).toBe(1); // the menu: at once
+    w.reset(); frame(false, true); expect(b.w).toBe(2); expect(b.x).toBe(1); // the first picture of the drive still has the menu's view
+    let last = b.w, changed = 0, full = 0;
+    for (let i = 1; i <= 120; i++) { frame(false, i < 90); if (b.w !== last) { changed++; expect(b.x).toBeLessThan(0.02); expect(b.y).toBeLessThan(0.02); last = b.w; } if (!full && changed && b.x === 1) full = i; }
+    expect(changed).toBe(1); expect(b.w).toBe(1); expect(full).toBeGreaterThan(0); expect(full).toBeLessThan(90);
+    frame(true, false); expect(b.w).toBe(2); expect(b.x).toBe(1); // back in the menu, with a cut: at once
+    frame(false, true); for (let i = 0; i < 5; i++) frame(false, true); frame(false, false); expect(b.w).toBe(2); expect(b.x).toBeLessThan(1); // whoever hurries does not see them jump either
+    for (let i = 0; i < 100; i++) frame(false, false); expect(b.w).toBe(1); expect(b.x).toBe(1);
+    const dry = new PaintWater(); dry.update(0, 0, 0); dry.show(2, SUN, true); dry.show(2, SUN, false, true); expect(b.w).toBe(1); // nothing to see: at once
   });
   it('knows where the daylight comes from: the sun, or from further up when clouds hide it', () => {
     const w = new PaintWater(), day = DROPS.kdDay.value; w.show(2, SUN); const high = day.y; expect(Math.hypot(day.x, day.y, day.z)).toBeCloseTo(1, 6); expect(day.x).toBeGreaterThan(0);
@@ -105,6 +118,10 @@ describe('the shader', () => {
     }
     expect(compile('road').fragmentShader).not.toContain('#define vViewPosition');
   });
+  it('has the light of its own lamps only on what is as wide as a car: lorries and buses have theirs elsewhere', () => {
+    const wide = Number(/kdOwn = step\( abs\( kdP\.x \), ([\d.]+) \)/.exec(compile('traffic').fragmentShader)![1]);
+    for (const m of MODELS) if (m.length > 6) expect(m.width / 2).toBeGreaterThan(wide); else expect(m.width / 2).toBeLessThan(wide);
+  });
   it('sparkles only under lamps that burn, and works out no glint of the sun when there is none', () => {
     const { fragmentShader: f } = compile('glass'), lit = f.indexOf('kdBurnsAt( vKdLane.y ) * kdLit'); expect(lit).toBeGreaterThan(f.indexOf('float kdBurnsAt(')); expect(f.indexOf('float kdBurnsAt(')).toBeGreaterThan(0);
     const paint = f.slice(f.indexOf('vec3 kdLook = clamp( vKdFinish')); // (from where the paint is lit)
@@ -119,12 +136,21 @@ describe('the shader', () => {
       for (const at of steps) if (/kdAt|kdSee/.test(lines[at])) expect(lines[at]).toContain('if ( kdBeads.x > 0.0 ) {'); // (in dry weather nobody asks)
     }
   });
-  it('has every running drop where it was when the way or the clock starts again, in every lane', () => {
-    const f = compile('paint').fragmentShader, rule = /if \( (fract\( lane \* .*?\)) > share \) return/.exec(f)![1], ring = /mod\( floor\( kdLife \), ([\d.]+) \)/.exec(f)!;
-    const fract = (x: number): number => x - Math.floor(x), mod = (x: number, y: number): number => x - y * Math.floor(x / y), told = new Function('fract', 'mod', 'floor', 'lane', 'row', 'lengths', `return ${rule};`) as (...a: unknown[]) => number;
-    for (const lengths of [22, 55]) for (let turns = 2; turns <= 5; turns++) for (let lane = -40; lane <= 40; lane++) for (let row = -12; row < 12; row++) expect(told(fract, mod, Math.floor, lane, row - lengths * turns, lengths)).toBe(told(fract, mod, Math.floor, lane, row, lengths));
-    const shares = new Set(Array.from({ length: 22 }, (_, row) => told(fract, mod, Math.floor, 3, row, 22).toFixed(4))); expect(shares.size).toBe(22); // (and the rows still differ)
-    expect(1000 % Number(ring[1])).toBe(0); // (the rings go by the seconds of the clock, which starts again after 1000)
+  it('has a running drop wherever one was when the way or the clock starts again, in every lane', () => {
+    // The first lines of kdRunning, as they stand in the shader, worked out here: is there a drop at this place of this lane?
+    const f = compile('paint').fragmentShader, code = f.slice(f.indexOf('vec4 kdRunning('), f.indexOf('float bend = abs(')), numbers = /vec3 h = fract\( lane \* vec3\( ([\d., ]+) \) \+ 0\.5 \)/.exec(code)![1].split(',').map(Number);
+    const rows = /float rows = (.*?), y = /.exec(code)![1], y = /, y = (.*?), row = floor\( y \);/.exec(code)![1], rule = /if \( (.*?) > share \) return/.exec(code)![1];
+    const fract = (x: number): number => x - Math.floor(x), mod = (x: number, by: number): number => x - by * Math.floor(x / by);
+    const there = new Function('fract', 'mod', 'floor', 'lane', 'h', 'q', 'way', 'lengths', 'share', `const rows = ${rows}, y = ${y}, row = floor(y); return !(${rule} > share);`) as (...a: unknown[]) => boolean;
+    for (const lengths of [22, 55]) for (const share of [0.3, 0.62, 0.95]) {
+      let wet = 0, dry = 0;
+      for (let lane = -45; lane <= 45; lane++) { const h = numbers.map((n) => fract(lane * n + 0.5)); for (let along = -2.6; along < 2.6; along += 0.13) {
+        const at = (way: number): boolean => there(fract, mod, Math.floor, lane, { x: h[0], y: h[1], z: h[2] }, { x: 0, y: along }, way, lengths, share);
+        expect(at(1), `lane ${lane}, ${along.toFixed(2)} m`).toBe(at(0)); if (at(0)) wet++; else dry++;
+      } }
+      expect(wet / (wet + dry)).toBeCloseTo(share, 1);
+    }
+    expect(1000 % Number(/mod\( floor\( kdLife \), ([\d.]+) \)/.exec(f)![1])).toBe(0); // (the rings go by the seconds of the clock, which starts again after 1000)
   });
   it('lets every pattern go on when the clock and the road start again after 1000', () => {
     const f = compile('paint').fragmentShader, lengths = [...f.matchAll(/\? ([\d.]+) : ([\d.]+), \( kdBack/g)].flatMap((x) => [Number(x[1]), Number(x[2])]);

@@ -30,10 +30,16 @@ export class PaintWater {
   /** How far the car has come, in turns of 1000 m. */
   gone = 0;
   private known = false;
+  /** Bigger beads are drawn, for a car on show; whether they are wanted; and how much of the water is drawn while that changes. */
+  private big = false;
+  private wantBig = false;
+  private drawn = 1;
 
   /** `rain` where the car is (none in a tunnel), its speed in m/s. The first call after a reset finds the cars as wet as the weather has them. */
   update(dt: number, rain: number, speed: number): void {
     this.gone = (this.gone + Math.abs(speed) * dt * 0.001) % 1;
+    this.drawn = this.wantBig === this.big ? Math.min(1, this.drawn + dt / 0.9) : Math.max(0, this.drawn - dt / 0.35);
+    if (this.drawn === 0) this.big = this.wantBig;
     const want = Math.min(1, rain * 1.7), run = Math.min(1, rain * 1.5), wind = Math.min(1, Math.max(0, (Math.abs(speed) - WIND[0]) / (WIND[1] - WIND[0])));
     if (!this.known) { this.known = true; this.water = want; this.runs = run; this.wind = wind; return; }
     this.water = want > this.water ? Math.min(want, this.water + dt / GATHER) : Math.max(want, this.water - (dt / DRY) * (1 + this.wind)); // (at speed it is blown off, too)
@@ -44,12 +50,16 @@ export class PaintWater {
 
   reset(): void { this.known = false; }
 
-  /** Tell the shaders. `fine`: 0 none is drawn (Low), 1 a simpler one (Medium), 2 all of it. `sun`: the way to it, and how much of its disc is seen: behind clouds more of the light comes from above. `onShow`: the car stands in the menu or the lobby, further off than in a drive: bigger beads. */
-  show(fine: number, sun: { dirX: number; dirY: number; dirZ: number; disc: number }, onShow = false): void {
+  /**
+   * Tell the shaders. `fine`: 0 none is drawn (Low), 1 a simpler one (Medium), 2 all of it. `sun`: the way to it, and how much of its disc is seen: behind clouds more of the light comes from above. `onShow`: the car stands in the menu or the lobby,
+   * further off than in a drive: bigger beads. `flying`: the camera is on its way from there, so everybody would see them change: then the water goes first, and gathers again in the other size. */
+  show(fine: number, sun: { dirX: number; dirY: number; dirZ: number; disc: number }, onShow = false, flying = false): void {
+    this.wantBig = onShow;
+    if (onShow !== this.big && (fine === 0 || this.water === 0 || (!flying && this.drawn === 1))) { this.big = onShow; this.drawn = 1; }
     const k = 0.35 + 0.65 * sun.disc;
     const x = sun.dirX * k, y = sun.dirY * k + 0.55, z = sun.dirZ * k, l = 1 / Math.hypot(x, y, z);
     DROPS.kdDay.value.set(x * l, y * l, z * l, this.gone);
-    DROPS.kdBeads.value.set(fine > 0 ? this.water : 0, this.runs, this.wind, fine > 1 ? (onShow ? 2 : 1) : onShow ? -1 : 0);
+    DROPS.kdBeads.value.set(fine > 0 ? this.water * this.drawn : 0, this.runs * this.drawn, this.wind, fine > 1 ? (this.big ? 2 : 1) : this.big ? -1 : 0);
     if (fine > 0) DROPS.kdDrops.value ??= dropTexture();
   }
 }
@@ -109,7 +119,7 @@ export const onCar = (vertexShader: string): string => vertexShader.replace('vVi
  * kdRunning: water on its way over the sheet metal. q: across its way and along it, metres; way: turns of the clock or of the
  * road, and how many lengths of a lane it goes in one. xy: how the water leans, z: how much of it is here, w: how much it has
  * wiped off. A lane winds the same for every drop that takes it; the drop is ahead, its trail thins out behind it. Which rows have a
- * drop repeats after so many as a turn has lengths: when clock or road start again, every drop is where it was. (Rings the same, by 100.)
+ * drop repeats after as many as pass in one turn: when clock or road start again, there is a drop where one was. (Rings the same, by 100.)
  */
 export const DROPS_PARS = /* glsl */`
 uniform vec4 kdBeads, kdDay;
@@ -118,8 +128,8 @@ vec2 kdPlane( vec3 v, bool top, bool side ) { return top ? vec2( v.x, - v.z ) : 
 vec4 kdRunning( vec2 q, float way, float lengths, float share ) {
 	float lane = floor( q.x * 21.7 );
 	vec3 h = fract( lane * vec3( 0.618, 0.7549, 0.5698 ) + 0.5 );
-	float y = q.y * 1.92 - way * lengths * ( 2.0 + floor( 4.0 * h.x ) ) + h.y * 9.0, row = floor( y );
-	if ( fract( lane * 0.7245 + floor( mod( row + 0.5, lengths ) ) * 0.5497 ) > share ) return vec4( 0.0 );
+	float rows = lengths * ( 2.0 + floor( 4.0 * h.x ) ), y = q.y * 1.92 - way * rows + h.y * 9.0, row = floor( y );
+	if ( fract( lane * 0.7245 + floor( mod( row + 0.5, rows ) ) * 0.5497 ) > share ) return vec4( 0.0 );
 	float bend = abs( fract( q.y * 3.1 + h.z ) * 2.0 - 1.0 ), x = q.x - ( lane + 0.5 ) * 0.04608 - 0.017 * ( bend * bend * ( 3.0 - 2.0 * bend ) - 0.5 );
 	float r = 0.0052 + 0.0034 * h.z, back = ( 0.86 - y + row ) * 0.52, old = clamp( back * 3.1, 0.0, 1.0 ), behind = back > 0.0 ? 1.0 - old : 0.0;
 	vec2 d = vec2( x, back * ( back > 0.0 ? 0.62 : 1.0 ) ) / r;
@@ -157,7 +167,8 @@ export const DROPS_STEPS = /* glsl */`
  *   the picture (kdA, kdB, kdDet).
  * - kdCalm: a glint fills a small part of its drop; where the drop itself is hardly more than a pixel, that pixel has only so much of
  *   it. Without this the car glitters like snow as it moves.
- * - kdOwn: the edge of a drop that is turned to a lamp of the car itself (kdLamp: near enough on every car) has its light.
+ * - kdOwn: the edge of a drop that is turned to a lamp of the car itself (kdLamp: near enough on every car) has its light. (Lorries and buses are
+ *   wider than 2.2 m and have their lamps further out: none on their sides.)
  * (Nothing here may come out as no number: the share of a lamp is held under 1 at the edge of a triangle, and no way has length 0.)
  */
 export const DROPS_BEND = /* glsl */`
@@ -217,7 +228,7 @@ export const DROPS_BEND = /* glsl */`
 					kdCalm = clamp( - 2.2 - 0.36 * kdFar, 0.12, 1.0 );
 					vec3 kdLamp = vec3( kdP.x > 0.0 ? 0.66 : - 0.66, 0.88, kdP.z > 0.0 ? 2.1 : - 2.1 ) - kdP;
 					vec2 kdTo = kdPlane( kdLamp, kdOnTop, kdBeside );
-					kdOwn = clamp( 1.25 - 1.6 * length( kdLamp ), 0.0, 1.0 ) * clamp( 2.0 * dot( kdLean.xy, kdTo ) * inversesqrt( dot( kdTo, kdTo ) + 1e-6 ) - 0.2, 0.0, 1.0 );
+					kdOwn = step( abs( kdP.x ), 1.1 ) * clamp( 1.25 - 1.6 * length( kdLamp ), 0.0, 1.0 ) * clamp( 2.0 * dot( kdLean.xy, kdTo ) * inversesqrt( dot( kdTo, kdTo ) + 1e-6 ) - 0.2, 0.0, 1.0 );
 					vec3 kdA = cross( kdSeeY, kdFlat ), kdB = cross( kdFlat, kdSeeX );
 					float kdDet = dot( kdSeeX, kdA ), kdTurn = ( kdDet < 0.0 ? - 1.45 : 1.45 ) * kdBead;
 					kdN = normalize( ( abs( kdDet ) + 1e-10 ) * kdFlat + ( dot( kdLean.xy, kdPlane( kdAtX, kdOnTop, kdBeside ) ) * kdA + dot( kdLean.xy, kdPlane( kdAtY, kdOnTop, kdBeside ) ) * kdB ) * kdTurn );
