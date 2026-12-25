@@ -122,6 +122,48 @@ describe('touching the traffic', () => {
     const over = e.curr.y - MODELS[1].height / 2 - sim.road.elevation(e.curr.z + sim.physics.originZ); expect(over).toBeGreaterThan(0.05); expect(over).toBeLessThan(0.11);
   });
 
+  /** Drive on for `seconds` beside car `id`: how far its body was from its place in the schedule at most, m, also in height; and that the picture stands where the body is, and never jumps. */
+  function beside(id: number, seconds: number, input: (i: number) => SimInput, what: string): { off: number; high: number; mode: string } {
+    let off = 0, high = 0, wasX = Number.NaN, wasZ = 0;
+    for (let i = 0; i < seconds * 60; i++) {
+      sim.step(input(i));
+      const e = sim.traffic.entries.get(id), s = sim.snapshot; if (!e || e.mode === 'hit') break;
+      const c = scheduledCar(SEED, id, s.runTime)!, at = sim.road.pointAt(c.z, c.offset), x = e.curr.x - at.x, z = e.curr.z + s.originZ - at.z;
+      let drawnX = 0, drawnZ = 0; // from its place in the schedule, as Game.drawTraffic has it
+      for (let k = 0; k < s.drivenCount; k++) if (s.driven[k].id === id) { drawnX = s.driven[k].curr.x - at.x; drawnZ = s.driven[k].curr.z + s.originZ - at.z; }
+      expect(Math.hypot(drawnX - x, drawnZ - z), `${what}, ${i / 60} s: picture and body`).toBeLessThan(0.05);
+      if (!Number.isNaN(wasX)) expect(Math.hypot(drawnX - wasX, drawnZ - wasZ), `${what}, ${i / 60} s: a jump`).toBeLessThan(0.2);
+      wasX = drawnX; wasZ = drawnZ; off = Math.max(off, Math.hypot(x, z)); high = Math.max(high, Math.abs(e.curr.y - at.y - MODELS[e.model].height / 2 - 0.08));
+    }
+    return { off, high, mode: sim.traffic.entries.get(id)?.mode ?? 'gone' };
+  }
+
+  it('whoever leans on a car sees it where they have pushed it to, and it goes back to its place without a jump', () => {
+    let most = 0;
+    for (const [car, model] of [['swift', 0], ['m8', 1], ['fortuner', 2], ['fortuner', 4]] as const) {
+      const c = target(model), v = c.velocity / sim.road.tangent(c.z).z, off = c.offset + (SHAPES[car].width + MODELS[model].width) / 2 + 0.05, what = `${car} leans on a ${MODELS[model].name}`;
+      alone(car, c); put(c.z, off, 0, v);
+      const leant = beside(c.id, 4, () => { const h = hold(v, c.offset); return { ...h, steer: Math.max(-0.12, Math.min(0.12, h.steer)) }; }, what);
+      const after = leant.mode === 'hit' ? leant : beside(c.id, 8, () => hold(v - 8, off + 2.5), what);
+      console.log(`${what}: ${leant.off.toFixed(2)} m from its place, ${leant.high.toFixed(2)} m in height, then ${after.mode}`);
+      most = Math.max(most, leant.off); if (leant.mode !== 'hit') expect(after.mode, what).toBe('kinematic');
+    }
+    expect(most).toBeGreaterThan(0.3); // (else this shows nothing)
+  });
+
+  it('nor is a car that moves over into our lane drawn in us', () => {
+    const cars: TrafficCar[] = []; let done = 0;
+    for (let from = 2000; from < 400_000 && done < 5; from += 1000) for (let i = 0, n = carsInRange(SEED, AT, from, from + 1000, cars, OUR_LANE_INDEXES); i < n && done < 5; i++) {
+      const c = { ...cars[i] }, over = scheduledCar(SEED, c.id, AT + 5)!.offset - c.offset;
+      if (Math.abs(over) < 3 || c.blink !== 0 || Math.abs(sim.road.lateralBend(c.z + 60)) > 0.001) continue;
+      const v = c.velocity / sim.road.tangent(c.z).z, mid = c.offset + Math.sign(over) * 3.6, what = `a ${MODELS[c.model].name} at ${c.z.toFixed(0)} m`;
+      alone('fortuner', c); put(c.z, mid, 0, v); done++;
+      const r = beside(c.id, 8, () => hold(v, mid), what);
+      console.log(`${what} moves over into us: ${r.off.toFixed(2)} m from its place, ${r.high.toFixed(2)} m in height, then ${r.mode}`);
+    }
+    expect(done).toBe(5);
+  });
+
   it('driving past a car one has touched is no close pass', () => {
     const run = (touch: boolean): boolean => {
       const p = new ClosePasses(); let got = false;

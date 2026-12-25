@@ -32,6 +32,8 @@ const BRUSH_MASS = 4000;
 const SHOVE = 2.5;
 const SHOVE_FORGOTTEN = 0.5;
 const DRIVE_GAIN = 3;
+/** A promoted car this near its place in the schedule is back in it, m. */
+const IN_PLACE = 0.05;
 /** closingIn: the longest car there is, how far beside us one still counts (m), and how many moments it looks at. */
 const LONGEST_HALF = Math.max(...MODELS.map((m) => m.length)) / 2;
 const CLOSING_MARGIN = 0.4;
@@ -207,7 +209,9 @@ export class TrafficPhysics {
         const vz = vz0 + DRIVE_GAIN * (target.z - t.z - vz0 * dt);
         // Height follows the road too. Keeping the solver's vertical velocity let road-mesh edge bumps
         // launch promoted cars into the air, where the player drove underneath them without a hit.
-        const vy = Math.max(-MAX_LIFT_SPEED, Math.min(MAX_LIFT_SPEED, DRIVE_GAIN * (target.y - t.y)));
+        // The road's own climb is no error: without it the box ran up to 0.4 m deep in the road uphill, and the road held it back.
+        const climb = this.road.elevationSlope(car.z) * car.velocity;
+        const vy = climb + Math.max(-MAX_LIFT_SPEED, Math.min(MAX_LIFT_SPEED, DRIVE_GAIN * (target.y - t.y - climb * dt)));
         const dx = t.x - playerPos.x, dz = t.z - playerPos.z; // (`t` is used again right here)
         this.sv.x = vx; this.sv.y = vy; this.sv.z = vz;
         e.body.setLinvel(this.sv, true);
@@ -217,7 +221,8 @@ export class TrafficPhysics {
         this.q.x = target.qx; this.q.y = target.qy; this.q.z = target.qz; this.q.w = target.qw;
         e.body.setRotation(this.q, true);
         const ext = MODELS[e.model].length / 2 + playerHalfLength;
-        if (shouldDemote(dx, dz, vx - playerVel.x, vz - playerVel.z, ext)) {
+        // (Back in its place first, if we have pushed it off: it would jump there before our eyes.)
+        if (Math.abs(vx - vx0) + Math.abs(vz - vz0) < DRIVE_GAIN * IN_PLACE && shouldDemote(dx, dz, vx - playerVel.x, vz - playerVel.z, ext)) {
           this.demote(e, target);
         }
       }

@@ -2905,7 +2905,8 @@ export class Game {
    * simulation's wrecks from their interpolated physics poses and the own car's blob shadow (while we
    * watch, its traffic bodies are gone: our own claims are drawn as ghosts instead). `removed`: hide the
    * cars this simulation took out of the schedule this run (our hits, others' claims; also while we watch
-   * a run we drove in). Everything comes from the simulation snapshot or the shared schedule.
+   * a run we drove in). Everything comes from the simulation snapshot or the shared schedule. A car we lean on stands where we have
+   * pushed its body to: drawn in its place in the schedule, we stood in it.
    */
   private drawTraffic(seed: number, t: number, alpha: number, local: boolean, removed: boolean, timelineMs: number): void {
     const snap = this.sim.snapshot;
@@ -2921,6 +2922,7 @@ export class Game {
     const cam = this.rig.camera.position;
     const wrecks = this.crash.wrecks;
     let drawn = 0;
+    const slowed = this.finish.past && this.slowAt === this.slowAt, driven = local && !slowed ? snap.drivenCount : 0;
     if (local && this.controllingCar && !snap.ghost && !this.benchmark) this.countPasses(t, n);
     for (let i = 0; i < n && drawn < this.tier.maxTraffic; i++) {
       const car = this.trafficCars[i];
@@ -2930,6 +2932,10 @@ export class Game {
       road.pointAt(car.z, car.offset, this.tPt);
       this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);
       carHeading(road, car, this.tTan, this.tRot);
+      for (let k = 0; k < driven; k++) {
+        const { id, prev, curr } = snap.driven[k];
+        if (id === car.id) { this.tPos.x = prev.x + (curr.x - prev.x) * alpha; this.tPos.z = prev.z + (curr.z - prev.z) * alpha; }
+      }
       const far = this.tPos.distanceTo(cam);
       // One that comes between the camera and our car is seen through; one round the camera is not drawn.
       const way = far > 14 ? 0 : this.inTheWay(this.tPos, this.tRot, car.model), near = far * this.rig.lens;
@@ -2946,7 +2952,6 @@ export class Game {
       drawn++;
     }
     if (local) {
-      const slowed = this.finish.past && this.slowAt === this.slowAt;
       for (let i = 0, n = slowed ? this.slow.hitCount : snap.wreckCount; i < n; i++) {
         const w = slowed ? this.slow.hits[i] : snap.wrecks[i];
         const spec = MODELS[w.model];

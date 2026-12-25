@@ -817,18 +817,18 @@ export class Simulation {
       w.scrub = car.wheels[i].scrub;
       w.steer = i < 2 ? car.steerAngle : 0;
     }
-    let n = 0;
+    let n = 0, d = 0;
     for (const e of this.traffic.entries.values()) {
-      if (e.mode !== 'hit') continue;
-      const out = s.wrecks[n] ?? (s.wrecks[n] = { id: 0, model: 0, colorIndex: 0, prev: newPose(), curr: newPose() });
+      if (e.mode === 'kinematic') continue; // (that one is where the schedule has it)
+      const list = e.mode === 'hit' ? s.wrecks : s.driven, k = e.mode === 'hit' ? n++ : d++;
+      const out = list[k] ?? (list[k] = { id: 0, model: 0, colorIndex: 0, prev: newPose(), curr: newPose() });
       out.id = e.id;
       out.model = e.model;
       out.colorIndex = e.colorIndex;
       copyPose(e.prev, out.prev);
       copyPose(e.curr, out.curr);
-      n++;
     }
-    s.wreckCount = n;
+    s.wreckCount = n; s.drivenCount = d;
     const hits = this.traffic.newHits;
     const nh = this.traffic.newHitCount;
     for (let i = 0; i < nh; i++) {
