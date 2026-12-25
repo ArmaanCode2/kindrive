@@ -892,7 +892,7 @@ export class Game {
   private fogged = false;
   private sightless = false;
   private readonly blindDir = new THREE.Vector3();
-  private readonly blindShown: BlindShown = { part: null, hearts: HEARTS, line: '', road: null, z: 0, gate: Infinity, far: (m) => formatDistance(m, this.units) };
+  private readonly blindShown: BlindShown = { part: null, hearts: HEARTS, line: '', late: 0, road: null, z: 0, gate: Infinity, far: (m) => formatDistance(m, this.units) };
   /** We see from our seat alone; and the view we had before. */
   private seatOnly = false;
   private freeView: CameraMode = 'chase';
@@ -1032,7 +1032,7 @@ export class Game {
     if (s.part !== null && team) {
       const race = room!.run!.race;
       s.hearts = room!.run!.endless ? HEARTS : HEARTS - team.hits; // (they do not run out)
-      s.road = this.sim.road; s.z = this.focusWorldZ; s.gate = gateZ(race.km);
+      s.road = this.sim.road; s.z = this.focusWorldZ; s.gate = gateZ(race.km); s.late = session!.pictureLateMs;
       s.line = s.part === 'guide' ? (race.taps === false ? 'You guide' : 'You guide. Arrow keys: a tap') : s.part === 'rider' ? 'You see it all, too'
         : team.alone ? 'No guide: this run does not count' : !blind ? '' : team.peek === undefined ? 'P: wipe the glass, costs 5 s' : '';
     }

@@ -285,6 +285,19 @@ describe('riding: the delayed playback timeline', () => {
     expect(playback!.observed).toEqual([[present - 1200, present]]);
   });
 
+  it('says how late its picture is, but not while it does not know yet: before a live sample, and in the first seconds of a run', () => {
+    join(running([player(0), rider(1, 0, 1)]));
+    frame();
+    expect(session.pictureLateMs).toBe(0);
+    conn.opts.events.onCarState(car(0, serverNow - T0 - 100));
+    frame();
+    expect(session.pictureLateMs).toBe(DELAY);
+    conn.message({ t: 'room', room: running([player(0), rider(1, 0, 1)], 2, serverNow - 1000) }); // the next run, a second old
+    conn.opts.events.onCarState(car(0, 900));
+    frame();
+    expect(session.pictureLateMs).toBe(0);
+  });
+
   it('holds the view a little past the newest sample of the car it watches, and only of that one', () => {
     join(running([player(0), rider(1, 0, 1), player(2)]));
     frame();
