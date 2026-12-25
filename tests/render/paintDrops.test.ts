@@ -87,7 +87,7 @@ describe('the shader', () => {
     };
     expect(numbers('road')).toBe(6); expect(numbers('paint')).toBe(10); expect(numbers('traffic')).toBe(9); expect(numbers('glass')).toBe(9);
     for (const kind of ['paint', 'traffic', 'glass', 'screen', 'faded'] as const) expect(compile(kind).vertexShader.replace(/#ifdef KD_TOWN[\s\S]*?#endif/g, '')).not.toMatch(/flat varying/); // (a geometry shader for every triangle, on Windows)
-    for (const kind of ['paint', 'traffic', 'glass'] as const) { const { vertexShader: v } = compile(kind); expect(v).not.toContain('- mvPosition.xyz'); expect(v).not.toContain('kdBeads'); }
+    for (const kind of ['paint', 'traffic', 'glass'] as const) { const { vertexShader: v } = compile(kind); expect(v).not.toContain('- mvPosition.xyz'); expect(v).not.toContain('kdBeads'); expect(v).not.toContain('<shadowmap_vertex>'); }
     expect(compile('road').vertexShader).toContain('- mvPosition.xyz');
   });
   it('lets every pattern go on when the clock and the road start again after 1000', () => {

@@ -794,11 +794,18 @@ const PAINT_COLOR = /* glsl */`
  * What the corners of a car tell its pixels, in as few numbers as it goes: a car has up to 200,000 of them, and each number more costs
  * about 1 % of the pictures a second on High. A lamp is a headlamp or a tail lamp, over 0 or under it. The place along the road is the
  * world's z; how much sun the clouds let through goes with the colour; the place on the car, or in the picture of the police paint, goes
- * in three's vViewPosition, which nothing here reads (onCar, paintDrops.ts); how far off it is follows from the place in the world. The
- * names stay what they were. Two traps, both measured or seen: the word flat (on Windows the browser then puts a geometry shader behind
+ * in three's vViewPosition, which nothing here reads (onCar, paintDrops.ts); how far off it is, and where in the map of the sun's shadows,
+ * follows from the place in the world. The names stay what they were. Two traps, both measured or seen: the word flat (on Windows the browser then puts a geometry shader behind
  * every triangle, and the picture takes half as long again), and several values packed into one number (some triangles of the simple cars
  * join two materials: what lies between two packed numbers is noise).
  */
+const SHADOW_AT = 'varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ];';
+if (!THREE.ShaderChunk.shadowmap_pars_fragment.includes(SHADOW_AT)) throw new Error('three.js changed its shadow chunk');
+const PAINT_SHADOW = /* glsl */`
+	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+	vDirectionalShadowCoord[ 0 ] = directionalShadowMatrix[ 0 ] * vec4( vKdWorld, 1.0 );
+	#endif
+`;
 const PAINT_PARS = /* glsl */`
 varying float vKdBeside, vKdBurn;
 varying vec4 vKdMade;
@@ -889,6 +896,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
     if (kind === 'plant' || kind === 'leaf') shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY}`);
     if (paint) {
       shader.vertexShader = onCar(shader.vertexShader)
+        .replace('#include <shadowmap_pars_vertex>', '').replace('#include <shadowmap_vertex>', '')
         .replace('#include <color_vertex>', PAINT_COLOR)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SPIN_NORMAL}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SPIN_POSITION}${DENT}`);
@@ -897,8 +905,9 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
       .replace('#include <common>', paint ? `#include <common>\n${PAINT_PARS}${PARS.replace('varying vec2 vKdLane;', '')}${DROPS_PARS}` : `#include <common>\nvarying float vKdSunny;\n${PARS}`)
       .replace('#include <color_fragment>', paint ? 'diffuseColor.rgb *= vColor.rgb;' : '#include <color_fragment>')
       .replace('#include <fog_pars_fragment>', paint ? '' : '#include <fog_pars_fragment>')
+      .replace('#include <shadowmap_pars_fragment>', paint ? THREE.ShaderChunk.shadowmap_pars_fragment.replace(SHADOW_AT, `uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n\t\t${SHADOW_AT.slice('varying '.length)}`) : '#include <shadowmap_pars_fragment>')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= 1.0 - 0.97 * kdCover;')
-      .replace('#include <normal_fragment_begin>', `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
+      .replace('#include <normal_fragment_begin>', `${paint ? PAINT_SHADOW : ''}${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
       .replace('#include <opaque_fragment>', `${FRAGMENT_LIGHT}\n#include <opaque_fragment>`);
     if (kind === 'road' || kind === 'decor') shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SUN_SHADOW}`);
