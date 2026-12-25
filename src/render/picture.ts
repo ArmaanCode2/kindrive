@@ -226,6 +226,7 @@ export class Picture {
     const before = this.renderer.getRenderTarget();
     this.soft.render(this.world.texture, this.used, this.size.width, this.size.height, SOFT_LEVELS);
     this.soft.release(); // (its shader stays)
+    if (this.world.depthTexture) this.depthShade.warm(this.world, this.used); // (a night run asks for it at dawn)
     // The last pass of a finish, on one pixel of the canvas.
     const r = this.renderer, tested = r.getScissorTest();
     r.setRenderTarget(null);

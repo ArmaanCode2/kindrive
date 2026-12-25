@@ -165,6 +165,13 @@ export class DepthShade {
     r.setRenderTarget(before);
   }
 
+  /** Compile its shaders at load: it draws a few pixels in a corner. */
+  warm(world: THREE.WebGLRenderTarget, used: THREE.Vector2): void {
+    this.renderer.setRenderTarget(world); // (three makes its buffers here, if nothing was drawn yet)
+    this.render(world, used, SIZE, SIZE, new THREE.PerspectiveCamera(), 1);
+    this.release();
+  }
+
   /**
    * The world's depth, made one number a pixel from its many samples, for the lowest `rows`. three.js can do it for the whole picture only
    * (resolveDepthBuffer), which takes nearly twice as long; this is the same step, on the two buffers three has made for the target.

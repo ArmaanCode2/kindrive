@@ -12,6 +12,7 @@ function fakeRenderer(hdr = true) {
   const r = {
     toneMapping: THREE.NoToneMapping, autoClear: true, extensions: { has: () => hdr },
     setRenderTarget: (t: THREE.WebGLRenderTarget | null) => { target = t; }, getRenderTarget: () => target,
+    properties: { get: () => ({}) }, // (no card: no texture behind any target)
     render: () => { passes.push(target); },
     getScissor: (v: THREE.Vector4) => v, setScissor: () => {}, getScissorTest: () => false, setScissorTest: () => {},
   };
