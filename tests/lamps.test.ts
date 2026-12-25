@@ -29,11 +29,10 @@ describe('street lamps that are off', () => {
     const road = new Road(5), light = lightOf(conditionsAt(1, { weather: 'clear', time: 'night' }, 0, newConditions()), newLight());
     for (const [z, origin] of [[30, 0], [999, 0], [1001, 0], [1001, 1000], [-420, 0], [52_340, 52_000], [52_990, 52_000], [53_010, 53_000]]) {
       updateWorld(light, 0, 0, 0, 0, road, z, origin);
-      const { x, y } = WORLD.kdDark.value;
-      // (As kdBurns does it: the post's number from the origin, its last six bits. 700 m is as far as anything is drawn.)
-      for (let post = Math.floor((z - 760) / LAMP.spacing); post <= (z + 960) / LAMP.spacing; post++) {
-        const i = (post - origin / LAMP.spacing) & 63;
-        expect([z, post, (((i < 32 ? x : y) >>> (i & 31)) & 1) === 1]).toEqual([z, post, lampOff(road.seed, post)]);
+      const bits = WORLD.kdDark.value;
+      // (As kdBurns does it: the post's number from the origin, its last five bits. 700 m is as far as anything is drawn.)
+      for (let post = Math.floor((z - 760) / LAMP.spacing); post <= (z + 740) / LAMP.spacing; post++) {
+        expect([z, post, ((bits >>> ((post - origin / LAMP.spacing) & 31)) & 1) === 1]).toEqual([z, post, lampOff(road.seed, post)]);
       }
     }
   });

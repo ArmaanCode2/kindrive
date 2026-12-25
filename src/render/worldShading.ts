@@ -57,7 +57,7 @@ export const LIT_POSTS = 3;
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
 export const WORLD = {
-  kdSkyTop: v3(), kdSkyMid: v3(), kdSkyLow: v3(), kdFire: v3(), kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(), kdDark: { value: new THREE.Vector2() },
+  kdSkyTop: v3(), kdSkyMid: v3(), kdSkyLow: v3(), kdFire: v3(), kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(), kdDark: { value: 0 },
   /** The floating origin along the road, for wheels that turn by the way travelled. */
   kdOriginZ: { value: 0 },
   /** How far the clouds have come, in turns of the noise, and how much of the sun they take from the land below. */
@@ -147,11 +147,8 @@ vec3 kdAirLight( vec3 r, float t ) {
 
 /** Which posts burn: kdBurns( number of the post, counted from the origin of the scene ); kdBurnsAt( z ): between two of them it goes over from one to the other. */
 export const BURNS_GLSL = /* glsl */`
-uniform uvec2 kdDark;
-float kdBurns( float n ) {
-	int i = int( n ) & 63;
-	return ( ( ( i < 32 ? kdDark.x : kdDark.y ) >> uint( i & 31 ) ) & 1u ) == 0u ? 1.0 : 0.0;
-}
+uniform uint kdDark; // (a bit for each post that is off; asked for every pixel, so there is one word of them)
+float kdBurns( float n ) { return 1.0 - float( ( kdDark >> ( uint( int( n ) ) & 31u ) ) & 1u ); }
 float kdBurnsAt( float z ) {
 	float n = floor( z * ${(1 / LAMP.spacing).toFixed(4)} ), past = z * ${(1 / LAMP.spacing).toFixed(4)} - n - 0.5;
 	return mix( kdBurns( n ), kdBurns( n + sign( past ) ), 4.0 * abs( past * past * past ) );
@@ -956,19 +953,15 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
     lineOf = road.seed;
     for (let i = 0; i < ROAD_LINE.points; i++) w.kdRoadAt.value[i] = road.lateral(from + i * ROAD_LINE.step);
   }
-  // Which lamps are off, for the 32 posts before us and behind us: one bit each, by their number counted from the origin.
+  // Which lamps are off, for the 16 posts before us and behind us (800 m; nothing is drawn further off than 700): one bit each, by their number counted from the origin.
   const post = Math.floor(z / LAMP.spacing);
   if (post !== darkAt || originZ !== darkFrom || road.seed !== darkOf) {
     darkAt = post;
     darkFrom = originZ;
     darkOf = road.seed;
-    let low = 0, high = 0;
-    for (let n = post - 32; n < post + 32; n++) {
-      if (!lampOff(road.seed, n)) continue;
-      const i = (n - Math.round(originZ / LAMP.spacing)) & 63;
-      if (i < 32) low |= 1 << i; else high |= 1 << (i - 32);
-    }
-    w.kdDark.value.set(low >>> 0, high >>> 0);
+    let bits = 0;
+    for (let n = post - 16; n < post + 16; n++) if (lampOff(road.seed, n)) bits |= 1 << ((n - Math.round(originZ / LAMP.spacing)) & 31);
+    w.kdDark.value = bits >>> 0;
   }
 }
 
