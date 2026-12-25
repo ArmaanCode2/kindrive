@@ -1,4 +1,6 @@
-/* The lobby (lobbyScreen.ts): the game in the panel on the left, the people beside it. It comes with its file, after style.css. */
+/* The lobby (lobbyScreen.ts): the game in the panel on the left, the people beside it. It comes with its file. In the built game
+   style.css stands behind it (at the end of the page, vite.config.ts), while one develops before it: a rule that changes one of
+   style.css must be more exact than that one, never only later. */
 
 /* ------------------------------------------------------------ the people */
 .share {
@@ -35,7 +37,7 @@
   line-height: 1.35;
 }
 
-.share-link {
+.share .share-link {
   flex: 1;
   min-width: 0;
   font-size: 13px;
@@ -162,20 +164,20 @@
 }
 
 /* Seldom needed, so it is quiet; easy to hit all the same. */
-.roster-row .btn {
+.roster-row .btn.small {
   position: relative;
   min-height: 24px;
   margin-left: auto;
   padding: 1px 8px;
 }
 
-.roster-row .btn:not(.danger) {
+.roster-row .btn.small:not(.danger) {
   font-weight: 400;
   color: var(--soft);
   background: none;
 }
 
-.roster-row .btn::after {
+.roster-row .btn.small::after {
   content: '';
   position: absolute;
   inset: -8px -6px;
@@ -307,7 +309,7 @@
   color: var(--soft);
 }
 
-.lobby .foot {
+.lobby .lobby-actions.foot {
   border-top: 1px solid var(--line-soft);
 }
 
@@ -357,7 +359,7 @@
     scrollbar-color: var(--btn-line) var(--asphalt);
   }
 
-  .lobby .foot {
+  .lobby .lobby-actions.foot {
     position: static;
     border-radius: 0 0 18px 18px; /* (nothing cuts it to the shape of the panel here) */
     box-shadow: none;
@@ -389,7 +391,7 @@
     margin-right: 8px;
   }
 
-  .share-link {
+  .share .share-link {
     margin-left: auto;
     max-width: 330px;
   }
@@ -453,7 +455,7 @@
     margin-top: 6px;
   }
 
-  .lobby .foot {
+  .lobby .lobby-actions.foot {
     padding-block: 8px 12px;
   }
 }
