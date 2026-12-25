@@ -42,7 +42,7 @@ describe('Picture', () => {
   it('takes targets as big as what is drawn, keeps them when less is drawn, and takes bigger ones only when more is', () => {
     const f = fakeRenderer(); const p = new Picture(f.renderer); p.setOptions(TIERS.mid); p.setSize({ ...HD, scale: 0.8 });
     p.beginWorld(); const before = f.target()!;
-    expect([before.width, before.height]).toEqual([1536, 864]); expect(p.used.toArray()).toEqual([1, 1]); expect(before.scissorTest).toBe(false);
+    expect([before.width, before.height]).toEqual([1536, 864]); expect(p.used.toArray()).toEqual([1, 1]); expect(p.whole.toArray()).toEqual([1.25, 1.25]); expect(before.scissorTest).toBe(false);
     p.setSize({ ...HD, scale: 0.6 }); p.beginWorld();
     expect(f.target()).toBe(before); expect(before.width).toBe(1536);
     expect([before.viewport.z, before.viewport.w]).toEqual([1152, 648]); expect(before.scissorTest).toBe(true);

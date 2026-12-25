@@ -156,6 +156,8 @@ export class Picture {
 
   /** Share of the targets in use, for shaders that read `worldTexture` by screen position. */
   readonly used = new THREE.Vector2(1, 1);
+  /** The canvas's size as a share of the targets': what is measured in whole canvases (how far a drop on the glass bends the world) is this much more of them. */
+  readonly whole = new THREE.Vector2(1, 1);
 
   /** Pixel rows the scene is drawn at. */
   get rows(): number {
@@ -187,6 +189,7 @@ export class Picture {
     this.allocate();
     const width = this.world?.width ?? size.width, height = this.world?.height ?? size.height;
     this.used.set(w / width, h / height);
+    this.whole.set(size.width / width, size.height / height);
     for (const t of [this.world, this.cabin]) {
       if (!t) continue;
       t.viewport.set(0, 0, w, h);

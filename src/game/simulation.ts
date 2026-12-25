@@ -252,8 +252,10 @@ export class Simulation {
       this.traffic.resetBubble();
       this.clockSnaps++;
       // The traffic is put somewhere else. If that is where we are, we let it out of us before we are solid again; else nothing changes.
-      const p = this.car.currPos, z = p.z + this.bodiesOriginZ;
-      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, this.road.alongAt(p.x, z), this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
+      const p = this.car.currPos, q = this.car.currRot, z = p.z + this.bodiesOriginZ, l = halfLength(this.car.id), w = halfWidth(this.car.id);
+      // (Askew it is wider across the road and shorter along it. `s`, `c`: which way it points against the road.)
+      const turn = 2 * Math.atan2(q.y, q.w) - Math.atan(this.road.lateralSlope(z)), s = Math.abs(Math.sin(turn)), c = Math.abs(Math.cos(turn));
+      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, this.road.alongAt(p.x, z), this.road.offsetAt(p.x, z), l * c + w * s, l * s + w * c)) {
         this.ghostSteps = SNAP_GHOST_STEPS;
         this.ghostJumped = true;
         this.updateGhost();

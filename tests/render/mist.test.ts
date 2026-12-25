@@ -34,7 +34,7 @@ describe('the fog', () => {
     for (; t < 1500; t += 16) { s.mist.update(true, 'normal', t); s.lay(); }
     expect(s.mist.full).toBe(true); expect(s.glass.visible).toBe(true); expect(s.seen.wipers).toBe(false); expect(s.mirrorSurfaces.every((m) => m.material !== s.mirrorMat)).toBe(true);
     expect(s.target()).toBe(null); // (the inside is drawn where it was to be drawn)
-    for (; t < 2600; t += 16) { s.mist.update(false, 'normal', t); s.lay(); }
+    for (; t < 2600; t += 16) s.mist.update(false, 'normal', t); // (out of the driver's seat nothing is laid any more)
     expect(s.mist.amount).toBe(0); expect(s.glass.visible).toBe(false); expect(s.seen.wipers).toBe(true); expect(s.mirrorSurfaces.every((m) => m.material === s.mirrorMat)).toBe(true);
   });
   it('works from the canvas on Low and from the picture elsewhere, in a target that fits, taken once', () => {
