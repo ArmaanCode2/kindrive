@@ -41,6 +41,9 @@ const CONFIRM_AFTER_MS = 500;
 /** ...and the question is taken back after this long. */
 const CONFIRM_FOR_MS = 6000;
 
+/** The room answers a wish for another role within this long. */
+const ANSWER_MS = 5000;
+
 /** What is said while the start waits for nobody in particular. */
 const START_LINE = `The run starts ${START_DELAY_MS / 1000} seconds after everyone is ready.`;
 const SEAT_LOST = 'Your seat is gone. Pick another one.';
@@ -65,6 +68,7 @@ class Group {
     this.body.id = `fold-${id}`;
     this.head.setAttribute('aria-controls', this.body.id);
     this.body.append(...parts);
+    for (const how of ['click', 'focusin']) this.body.addEventListener(how, () => this.state.use());
     this.root.append(this.head, this.body);
     this.draw();
   }
@@ -117,10 +121,10 @@ export class LobbyScreen {
   private last: LobbyView | null = null;
   /** The rows as they are on the page now. */
   private rows = '';
-  /** The room, and our part and seat in it, when we last looked; whether we had asked for the next one; whether a seat is gone without that. */
+  /** The room, and our part and seat in it, when we last looked; when we asked to only watch; whether a seat is gone without that. */
   private code = '';
   private part = '';
-  private asked = false;
+  private leftAt = Number.NEGATIVE_INFINITY;
   private lost = false;
   /** The link light of each slot: one element for good, moved into every rebuilt row and changed in place. */
   private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; word: HTMLSpanElement; delay: HTMLSpanElement }[] = [];
@@ -217,10 +221,17 @@ export class LobbyScreen {
     return !this.panel.hidden;
   }
 
+  /** For somebody who had the focus in what stood here before (lobbyDoor.ts): at the top, where nothing happens by a key. */
+  takeFocus(): void {
+    this.titleEl.tabIndex = -1;
+    this.titleEl.focus({ preventScroll: true });
+  }
+
   hide(): void {
     if (this.panel.hidden) return;
     closeLists(this.panel);
     this.panel.hidden = true;
+    this.removing = -1; // (a question from before must not be there for somebody else)
     this.lost = false; // (they have seen it)
     blurInside(this.panel);
   }
@@ -257,7 +268,9 @@ export class LobbyScreen {
     if (v.code !== this.code) { // (another room: nothing of the last one stays)
       this.code = v.code;
       this.part = '';
-      this.asked = this.lost = false;
+      this.leftAt = Number.NEGATIVE_INFINITY;
+      this.lost = false;
+      this.removing = -1;
       this.seat.state = new Fold();
       this.road.state = new Fold();
     }
@@ -267,7 +280,7 @@ export class LobbyScreen {
     this.linkInput.value = this.linkFor(v.code);
     this.renderRoster(v);
 
-    this.race.show(race, leads, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players));
+    this.race.show(race, leads, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players.filter((p) => p.connected)));
     // A car is for who drives; what one looks like, for everybody.
     (this.cars.firstElementChild as HTMLElement).hidden = v.me?.role !== 'driver';
     this.sky.show(sky, own, leads);
@@ -290,18 +303,18 @@ export class LobbyScreen {
   }
 
   private readonly seatActions: RolePickerActions = {
-    chooseRole: (role, seat) => { this.asked = true; this.lost = false; this.actions.chooseRole(role, seat); },
+    chooseRole: (role, seat) => { this.leftAt = role === 'spectator' ? performance.now() : Number.NEGATIVE_INFINITY; this.lost = false; this.actions.chooseRole(role, seat); },
   };
 
-  /** A seat one had and has not given up: the friend drives no more, or somebody else sits there now. */
+  /** A seat one had and has not given up: the friend drives no more, or somebody else sits there now. (A wish may never have gone out, or change nothing: it counts for a moment only.) */
   private watchSeat(v: LobbyView): void {
     const { role = '', seat = null } = v.me ?? {}, part = seat ? `${role} ${seat.car} ${seat.seat}` : role;
     if (part !== this.part) {
-      this.lost = this.part.startsWith('passenger') && role === 'spectator' && !this.asked;
-      this.asked = false;
+      this.lost = this.part.startsWith('passenger') && role === 'spectator' && performance.now() - this.leftAt > ANSWER_MS;
+      this.leftAt = Number.NEGATIVE_INFINITY;
       this.part = part;
     }
-    if (v.denied) this.asked = false;
+    if (v.denied) this.leftAt = Number.NEGATIVE_INFINITY;
   }
 
   private renderRoster(v: LobbyView): void {
@@ -319,16 +332,16 @@ export class LobbyScreen {
       name.title = p.nickname; // (a long one is cut off)
       const face = portrait(p.look ?? DEFAULT_LOOK), swatch = el('span', 'swatch'), top = el('div', 'roster-line'), below = el('div', 'roster-line more');
       (face ?? swatch).style.setProperty('--slot', slotCss(p.id)); // (the colour of their car)
-      top.append(name);
-      if (p.id === mine) top.append(el('span', 'you', 'you'));
+      // The first line is the name and whether they are ready: all else would cut long names short.
+      const tag = playerTag(p, 'lobby');
+      top.append(name, el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
+      if (p.id === mine) below.append(el('span', 'you', 'you'));
       if (p.leader) {
         const lead = el('span', 'leader', '★');
         lead.append(el('span', 'leader-word', ' leader'));
         lead.title = 'Room leader';
-        top.append(lead);
+        below.append(lead);
       }
-      const tag = playerTag(p, 'lobby');
-      top.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
       below.append(el('span', p.role === 'driver' ? 'role usual' : 'role', roleText(v.room, p)));
       if (p.wins) below.append(el('span', 'wins', p.wins === 1 ? '1 win' : `${p.wins} wins`));
       this.updateLight(p.id);
