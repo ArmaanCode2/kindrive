@@ -57,9 +57,15 @@ export function solid(g, mat, to = null) {
  * `list` with about `count` triangles: only its shape counts, no point moves more than the first of `errors` that is enough. Each corner then gets the
  * normal of all faces round it that look nearly the same way (`edge`: cosine), so that edges stay edges.
  */
-export function plain(list, count, errors, edge = 0.7) {
-  const m = weld(list.map((t) => ({ ...t, n: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] }))); let index = m.i;
-  for (const e of errors) if (index.length > count * 3.4) { const [less] = MeshoptSimplifier.simplify(index, m.p, 3, Math.floor(count) * 3, e, ['Prune', 'ErrorAbsolute']); if (less.length > count * 1.8) index = less; }
+export function plain(list, count, errors, edge = 0.7, hold = null) {
+  const m = weld(list.map((t) => ({ ...t, n: [[0, 0, 0], [0, 0, 0], [0, 0, 0]] }))); let index = m.i, still = null;
+  // `hold`: { where, count, error }: this place gets simpler by itself first, and then stays as it is while the rest does.
+  const less = (to, e, lock) => (lock ? MeshoptSimplifier.simplifyWithAttributes(index, m.p, 3, Float32Array.from(m.n), 3, [0, 0, 0], lock, to, e, ['Prune', 'ErrorAbsolute']) : MeshoptSimplifier.simplify(index, m.p, 3, to, e, ['Prune', 'ErrorAbsolute']))[0];
+  if (hold) {
+    still = Uint8Array.from({ length: m.p.length / 3 }, (_, i) => (hold.where([m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2]]) ? 1 : 0)); let mine = 0; for (let t = 0; t < index.length; t += 3) if (still[index[t]] || still[index[t + 1]] || still[index[t + 2]]) mine++;
+    index = less(index.length - Math.max(0, mine - hold.count) * 3, hold.error, still.map((x) => 1 - x));
+  }
+  for (const e of errors) if (index.length > count * 3.4) { const l = less(Math.floor(count) * 3, e, still); if (l.length > count * 1.8) index = l; }
   const sides = [], round = new Map(), of = (i) => [m.p[i * 3], m.p[i * 3 + 1], m.p[i * 3 + 2]];
   for (let t = 0; t < index.length; t += 3) {
     const k = [index[t], index[t + 1], index[t + 2]], v = k.map(of), n = cross(...v), d = Math.hypot(...n); if (d < 1e-10) continue;
@@ -124,7 +130,7 @@ export const withOwn = (counts, own) => Object.assign([...counts], { map(f) { le
 /**
  * A level out of `list`, each kind of material by itself (in one pot the many small edges of black plastic take all triangles, and the paint gets
  * dents; from far away it would fade to grey). `shares`, each takes its part of what the ones before left: { mats (null: all), where (a place on the car: there only), counts, errors (m), small (pieces under this size go, m), dull: only the shape
- * counts, soft: how much bending counts, edge }, by level; no count at a level: none of it there. `keep`: materials that stay as they are. `extra`: triangles beside them.
+ * counts, soft: how much bending counts, edge, hold: { where, counts, errors } (small things on a big face, like the handle on a door: see plain) }, by level; no count at a level: none of it there. `keep`: materials that stay as they are. `extra`: triangles beside them.
  */
 export function made(list, shares, level, { keep = [], extra = [], what = '' } = {}) {
   const out = { p: [], n: [], mat: [], i: [] }, said = []; let rest = list.filter((t) => !keep.includes(t.mat));
@@ -133,7 +139,7 @@ export function made(list, shares, level, { keep = [], extra = [], what = '' } =
     const aim = s.counts[level], error = s.errors[level], mine = (t) => (!s.mats || s.mats.includes(t.mat)) && (!s.where || s.where(t.v[0])); let l = rest.filter(mine); rest = rest.filter((t) => !mine(t));
     if (!aim) { said.push(0); continue; } if (s.small?.[level]) l = large(l, s.small[level]); if (!l.length) { said.push(0); continue; }
     // On High paint and lamps keep the normals of the model; on the simpler levels all is taken by its shape, which holds together much longer.
-    if (level || s.dull) { put(weld(plain(l, aim, [1, 1.7, 2.5, 4, 6, 9, 14].map((x) => x * error), s.edge ?? [0.7, 0.7, 0.55, 0.4][level]))); continue; }
+    if (level || s.dull) { put(weld(plain(l, aim, [1, 1.7, 2.5, 4, 6, 9, 14].map((x) => x * error), s.edge ?? [0.7, 0.7, 0.55, 0.4][level], s.hold?.counts[level] ? { where: s.hold.where, count: s.hold.counts[level], error: s.hold.errors[level] } : null))); continue; }
     const m = weld(l), soft = s.soft ?? 0.3; let index = m.i;
     for (const [share, times, how] of [[1, 1, ['Prune']], [0.3, 1, ['Prune', 'Permissive']], [0.1, 5, ['Permissive']]]) if (index.length > aim * 3.4) [index] = MeshoptSimplifier.simplifyWithAttributes(index, m.p, 3, m.n, 3, [soft * share, soft * share, soft * share], null, aim * 3, error * times, ['ErrorAbsolute', ...how]);
     put(compact({ ...m, i: index }));

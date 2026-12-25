@@ -203,7 +203,7 @@ const BANGS: Readonly<Record<CarId, { size: number; hard: number; top: number; t
   swift: { size: 0.00045, hard: 0.5, top: 7000, thump: 0.25 }, fortuner: { size: 0.0011, hard: 0.35, top: 3200, thump: 0.5 },
   brz: { size: 0.0006, hard: 0.6, top: 8500, thump: 0.45 }, porsche: { size: 0.0005, hard: 0.95, top: 12000, thump: 0.55 },
   m8: { size: 0.0008, hard: 0.62, top: 7500, thump: 0.7 }, scorpio: { size: 0.001, hard: 0.37, top: 3500, thump: 0.46 },
-  alto: { size: 0.0004, hard: 0.45, top: 6500, thump: 0.18 },
+  alto: { size: 0.0004, hard: 0.45, top: 8500, thump: 0.25 },
   ferrari: { size: 0.00048, hard: 0.72, top: 10000, thump: 0.4 },
 };
 /** How many bangs each of the seven has, and which of them are big. */

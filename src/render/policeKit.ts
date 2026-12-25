@@ -62,15 +62,14 @@ function plate(m: Maps, w: Word, boot: boolean): THREE.BufferGeometry | null {
   return sheet(m.top, w.u - x, w.v - z, w.u + x, w.v + z, 0.012, (s, t) => [KIT.word, cx + way * (s * 2 - 1) * x * k, cy - way * (t * 2 - 1) * z * k]);
 }
 
-export function buildKit(m: Maps, p: Places): PoliceKit {
+/** `width`: of the car, m. On a small one the light bar and the wings of the push bar are shorter; from 1.68 m on they are as long as they get. */
+export function buildKit(m: Maps, p: Places, width: number): PoliceKit {
   const parts: THREE.BufferGeometry[] = [], lamps: KitLamp[] = [], body = new Shape(false), own = new Shape(false), lens = Array.from({ length: LAMP_GROUPS }, () => new Shape(false)), leds = lens.map(() => new Shape(false));
 
   // ---- the light bar, across the highest part of the roof; its ends lean back.
   let top = 0, zBar = 0;
   for (let z = -0.35; z <= 0.3; z += 0.02) { const y = outAt(m.top, 0, z); if (y > top + 0.001) { top = y; zBar = z; } }
-  // (No wider than the roof is there: up to 9 cm under its middle.)
-  let edge = 0.3; while (edge < 0.565 && outAt(m.top, edge + 0.01, zBar) > top - 0.09) edge += 0.01;
-  const y0 = top + 0.034, y = y0 + 0.052, half = Math.min(0.565, edge), wide = half / 0.565, back = (x: number): number => zBar - 0.16 * x * x, on = (x: number, h: number): P3 => [x, h, back(x)];
+  const y0 = top + 0.034, y = y0 + 0.052, half = Math.min(0.565, 0.35 * width), wide = half / 0.565, back = (x: number): number => zBar - 0.16 * x * x, on = (x: number, h: number): P3 => [x, h, back(x)];
   for (const s of [1, -1]) {
     beam(body, on(0, y0), on(s * 0.3 * wide, y0), 0.25, 0.03, MAT.trim, 0.008); beam(body, on(s * 0.3 * wide, y0), on(s * half, y0), 0.25, 0.03, MAT.trim, 0.008);
     beam(body, on(s * 0.03, y + 0.043), on(s * 0.31 * wide, y + 0.043), 0.15, 0.014, MAT.black, 0.006); beam(body, on(s * 0.31 * wide, y + 0.043), on(s * (half - 0.03), y + 0.043), 0.15, 0.014, MAT.black, 0.006);
@@ -92,16 +91,16 @@ export function buildKit(m: Maps, p: Places): PoliceKit {
   const nose = (x: number, h: number): number => { let z = 0; for (const d of [0, 0.03, -0.03]) { const o = outAt(m.front, x + d, h); if (o > z) z = o; } return z; };
   let far = 0; for (let h = 0.3; h < 0.75; h += 0.02) for (const x of [0, 0.13, 0.25]) far = Math.max(far, nose(x, h));
   let high = 0.62; while (high < 0.84 && nose(0.25, high + 0.02) > far - 0.17) high += 0.02;
-  const zp = far + 0.05, low = 0.3;
+  const zp = far + 0.05, low = 0.3, reach = Math.min(0.74, width / 2 - 0.1), bend = Math.min(0.5, reach - 0.2);
   for (const s of [1, -1]) {
     const x = s * 0.25;
     beam(body, [x, low, zp - 0.03], [x, low + 0.12, zp], 0.05, 0.075, MAT.trim, 0.012); beam(body, [x, low + 0.11, zp], [x, high, zp], 0.05, 0.075, MAT.trim, 0.012);
     beam(body, [x, low + 0.16, zp + 0.038], [x, high - 0.05, zp + 0.038], 0.034, 0.016, MAT.rubber, 0.005);
     beam(body, [x, low + 0.05, zp - 0.02], [x, low + 0.05, zp - 0.16], 0.04, 0.05, MAT.trim); beam(body, [x, high - 0.08, zp - 0.02], [x, high - 0.08, nose(0.25, high - 0.08) - 0.03], 0.035, 0.045, MAT.trim);
     // Wings: round the corner in two steps.
-    const h = (low + high) / 2 + 0.02, z1 = Math.max(nose(0.5, h) + 0.045, zp - 0.12), z2 = nose(0.74, h) + 0.05;
-    for (const up of [0.055, -0.055]) { beam(body, [x, h + up, zp], [s * 0.5, h + up, z1], 0.036, 0.036, MAT.trim, 0.009); beam(body, [s * 0.5, h + up, z1], [s * 0.74, h + up * 0.6, z2], 0.036, 0.036, MAT.trim, 0.009); }
-    beam(body, [s * 0.735, h - 0.05, z2], [s * 0.735, h + 0.05, z2], 0.036, 0.036, MAT.trim, 0.009);
+    const h = (low + high) / 2 + 0.02, z1 = Math.max(nose(bend, h) + 0.045, zp - 0.12), z2 = nose(reach, h) + 0.05;
+    for (const up of [0.055, -0.055]) { beam(body, [x, h + up, zp], [s * bend, h + up, z1], 0.036, 0.036, MAT.trim, 0.009); beam(body, [s * bend, h + up, z1], [s * reach, h + up * 0.6, z2], 0.036, 0.036, MAT.trim, 0.009); }
+    beam(body, [s * (reach - 0.005), h - 0.05, z2], [s * (reach - 0.005), h + 0.05, z2], 0.036, 0.036, MAT.trim, 0.009);
     // A lamp each side of the middle.
     const group = s > 0 ? 4 : 5, y1 = high - 0.105;
     beam(body, [s * 0.045, y1, zp - 0.012], [s * 0.215, y1, zp - 0.012], 0.05, 0.07, MAT.trim, 0.012); beam(lens[group], [s * 0.055, y1, zp + 0.016], [s * 0.205, y1, zp + 0.016], 0.014, 0.044, MAT.lens, 0.004);

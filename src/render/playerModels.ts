@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { CAR_IDS, CARS, type CarId } from '../vehicle/cars';
 import { ORIGIN, SHAPES, type WheelShape } from '../vehicle/shapes';
 import type { Stand } from './groundShadows';
-import { bright, geometry, join, lampsAt, MAT, part, screenUv, slab, type HeroLamps, type Look } from './heroCars';
+import { bright, geometry, join, lampsAt, MAT, part, screenUv, slab, type HeroLamps, type LampPlaces, type Look } from './heroCars';
 import { OWN_LOOKS, unpackMesh, type CarPack, type CarParts, type Raw } from './models/pack';
 import { blurredRim, tyre, well } from './tyres';
 
@@ -139,13 +139,15 @@ function fastRim(id: CarId, wanted: number): THREE.BufferGeometry {
 /** The size of a rear wheel in front wheels: across, and up and along. */
 export const rearWheel = (id: CarId): readonly [number, number] => [SHAPES[id].rear.width / SHAPES[id].front.width, SHAPES[id].rear.radius / SHAPES[id].front.radius];
 
+/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high. */
+const ARCH: Partial<Record<CarId, number>> = { alto: 0.03 };
 /** The dark lining over a wheel, seen from below and from the side: half a tube, open where the wheel is. */
 function arches(id: CarId): THREE.BufferGeometry[] {
-  const s = SHAPES[id], out: THREE.BufferGeometry[] = [];
+  const s = SHAPES[id], out: THREE.BufferGeometry[] = [], under = ARCH[id] ?? 0.35;
   for (const [w, z] of [[s.front, s.front.z], [s.rear, s.rear.z]] as const) for (const side of [-1, 1]) {
     const r = w.radius + 0.03, inside = w.x - w.width / 2 - 0.08, edge = Math.min(w.x + w.width / 2 - 0.03, s.width / 2 - 0.05), p: number[] = [], n: number[] = [], t: number[] = [], steps = 12;
     for (let i = 0; i <= steps; i++) {
-      const a = -0.35 + (i / steps) * (Math.PI + 0.7), c = Math.cos(a), h = Math.sin(a);
+      const a = -under + (i / steps) * (Math.PI + 2 * under), c = Math.cos(a), h = Math.sin(a);
       for (const x of [inside, edge]) { p.push(side * x, w.radius + h * r, z + c * r); n.push(0, -h * 127, -c * 127); }
       if (i < steps) { const k = i * 2; t.push(...(side > 0 ? [k, k + 2, k + 1, k + 1, k + 2, k + 3] : [k, k + 1, k + 2, k + 1, k + 3, k + 2])); }
     }
@@ -176,7 +178,9 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 }
 
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
-const THIRD: Partial<Record<CarId, { y: number; z: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478 }, ferrari: { y: 1.09, z: -0.545 } };
+const THIRD: Partial<Record<CarId, { y: number; z: number; half?: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, ferrari: { y: 1.09, z: -0.545, half: 0.19 } };
+/** Where the lamps of a car shine from, if not from the middle of the box round them: x and y of headlamp, tail lamp and the indicators beside them. */
+const SHINE: Partial<Record<CarId, LampPlaces>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972], headSide: [0.618, 0.757], tailSide: [0.6, 0.882] } };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
 export class PlayerModel {
@@ -226,9 +230,9 @@ export class PlayerModel {
 
   /** Where its lights are; the same at every level. */
   get lamps(): HeroLamps {
-    return this.lamps_ ??= once(`lamps ${this.id}`, () => { const r = raw(this.id, 'body', 2)!; return lampsAt(packOf(this.id).lamps, r.p, r.t); });
+    return this.lamps_ ??= once(`lamps ${this.id}`, () => { const r = raw(this.id, 'body', 2)!; return lampsAt(packOf(this.id).lamps, r.p, r.t, SHINE[this.id]); });
   }
-  get thirdLight(): { y: number; z: number } { return this.third_ ??= THIRD[this.id] ?? { y: this.lamps.tailY, z: this.lamps.thirdZ ?? this.lamps.tailZ }; }
+  get thirdLight(): { y: number; z: number; half?: number } { return this.third_ ??= THIRD[this.id] ?? { y: this.lamps.tailY, z: this.lamps.thirdZ ?? this.lamps.tailZ }; }
   /** How it stands on the road, for its shadow. */
   get stand(): Stand {
     return this.stand_ ??= once(`stand ${this.id}`, () => { const s = SHAPES[this.id]; return { length: s.length, width: s.width, low: s.low - 0.23, tall: s.height, cabin: Math.min(0.34, s.length * 0.072), track: s.front.x, front: s.front.z, rear: s.rear.z, rearHalf: 0 }; });
