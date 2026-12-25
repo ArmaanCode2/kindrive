@@ -198,7 +198,7 @@ describe('plants that cannot be told in the dark', () => {
   });
 
   /** Every plant that is drawn, by its place: its height and how far it is from `eye` along the road. */
-  const standing = (plants: THREE.InstancedMesh[], eye: number) => new Map(plants.flatMap((im) => Array.from({ length: im.count }, (_, i) => { im.getMatrixAt(i, m); const e = m.elements; return [`${e[12].toFixed(2)} ${e[14].toFixed(2)}`, { high: e[5], ahead: e[14] - eye, away: Math.abs(e[14] - eye) }] as const; })));
+  const standing = (plants: readonly THREE.InstancedMesh[], eye: number) => new Map(plants.flatMap((im) => Array.from({ length: im.count }, (_, i) => { im.getMatrixAt(i, m); const e = m.elements; return [`${e[12].toFixed(2)} ${e[14].toFixed(2)}`, { high: e[5], ahead: e[14] - eye, away: Math.abs(e[14] - eye) }] as const; })));
 
   it('of a wood in the distance the smaller half goes, always the same ones; the tall ones, and all that are near, stay', () => {
     const { mgr, kinds } = setup(), pines = kinds[PINE]; mgr.setAhead(600); mgr.update(1100); const all = standing(pines, 1100);
