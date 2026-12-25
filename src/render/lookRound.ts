@@ -10,7 +10,7 @@ import { SHAPES } from '../vehicle/shapes';
 
 /** Where the eye goes from where it is looking ahead: in front toward the middle of the car and back, in the back only forward. */
 const LEAN: Readonly<Record<CarId, readonly [middle: number, back: number, forward: number]>> = {
-  swift: [0.2, 0.2, 0.2], fortuner: [0.27, 0.44, 0.1], brz: [0.21, 0.27, 0.08], porsche: [0.18, 0.28, 0.04], m8: [0.25, 0.21, 0.08], scorpio: [0.22, 0.21, 0.16], alto: [0.19, 0.2, 0.16],
+  swift: [0.2, 0.2, 0.2], fortuner: [0.27, 0.44, 0.1], brz: [0.21, 0.27, 0.08], porsche: [0.18, 0.28, 0.04], m8: [0.25, 0.21, 0.08], scorpio: [0.22, 0.21, 0.16], alto: [0.19, 0.2, 0.16], wrangler: [0.24, 0.24, 0.14],
 };
 /**
  * In front it begins at the first angle and is done at the second: first to the middle, then back, or the head would go through the

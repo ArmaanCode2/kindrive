@@ -23,7 +23,7 @@ try {
       }
     }
     return out;
-  }, (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto').split(','));
+  }, (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto,wrangler').split(','));
   const who = [...new Set(r.map((x) => x[2]))]; console.log('car seat'.padEnd(12), who.map((w) => w.padStart(14)).join(''));
   for (const k of new Set(r.map((x) => `${x[0]} ${x[1]}`))) console.log(k.padEnd(12), r.filter((x) => `${x[0]} ${x[1]}` === k).map((x) => `${(x[3] * 1000).toFixed(0)} mm @${x[4]}`.padStart(14)).join(''));
 } catch (e) { console.log('ERROR', String(e?.stack ?? e).slice(0, 500)); } finally { await browser.close(); }

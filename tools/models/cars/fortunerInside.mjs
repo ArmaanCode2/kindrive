@@ -174,6 +174,9 @@ export function kit(bins) {
   return { sheet, plate, frame, pad, block, tube, lathe, stitches, signs, tri, quad };
 }
 
+/** For the recipes of other cars that make things by hand. */
+export { circle, clamp, corners, curve, lying, mix, moved, on, rect, smooth };
+
 // ------------------------------------------------------------------ what the inside is made of
 /** Materials of the inside; the outside has its own before them (fortuner.mjs). */
 export const LOOKS = {
