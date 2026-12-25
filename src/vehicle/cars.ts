@@ -88,9 +88,8 @@ export const DRIVING: Readonly<Record<Category, CarSpec>> = {
   },
 };
 
-/** What is under the bonnet: the car's own, or in a police chase the same for everybody (`runner`), and 5 % more for the police; `blind` (Co-pilot): the same car, no faster than 200 km/h. */
+/** What is under the bonnet: the car's own, or in a police chase the same for everybody (`runner`), and a faster one for the police; `blind` (Co-pilot): the same car, no faster than 200 km/h. */
 export type Tune = 'own' | 'runner' | 'police' | 'blind';
-const POLICE_MORE = 1.05;
 /** A police chase: no category has the better car. */
 export const RUNNER: CarSpec = {
   category: 'chase', mass: 1200, axle: 1.36, track: 0.78, bulk: [4.3, 1.8, 1.2], comY: -0.13, comZ: 0.08, driven: 'rear',
@@ -98,7 +97,16 @@ export const RUNNER: CarSpec = {
   topSpeed: 66.5, gripFront: 1.29, gripRear: 1.32, peakSide: 0.095, spring: 34, bump: 2.8, rebound: 3.6, rollFront: 13000, rollRear: 10000,
   brakes: 7800, brakeFront: 0.66, drag: 0.44, downforce: 1.2, downFront: 0.44, lock: 25,
 };
-export const POLICE: CarSpec = { ...RUNNER, topSpeed: RUNNER.topSpeed * POLICE_MORE, engine: { ...RUNNER.engine, torque: RUNNER.engine.torque * POLICE_MORE } };
+/**
+ * The police car against it: 282 instead of 239 km/h, an engine like the sports car's, and the grip and brakes to use them. Found by trial
+ * (tools/chasetrial.ts, normal traffic): of runners as good as the police 58 % are caught (with 5 % more of everything, as it was, 29 %), of
+ * better ones 46 %; 300 m are made up in 83 s where there is little traffic.
+ */
+export const POLICE_MORE = { top: 1.18, engine: 1.5, grip: 1.08 } as const;
+export const POLICE: CarSpec = {
+  ...RUNNER, topSpeed: RUNNER.topSpeed * POLICE_MORE.top, engine: { ...RUNNER.engine, torque: RUNNER.engine.torque * POLICE_MORE.engine },
+  gripFront: RUNNER.gripFront * POLICE_MORE.grip, gripRear: RUNNER.gripRear * POLICE_MORE.grip, brakes: RUNNER.brakes * POLICE_MORE.grip,
+};
 
 const BLIND: CarSpec = { ...RUNNER, topSpeed: 200 / 3.6 };
 

@@ -117,10 +117,13 @@ describe('the room', () => {
 });
 
 describe('cars and results', () => {
-  it('all cars are the same underneath, the police a little faster', () => {
+  it('all cars are the same underneath, the police clearly faster, also than the fastest car there is', () => {
     const a = specOf('swift', 'runner'), b = specOf('brz', 'runner'), c = specOf('swift', 'police');
     expect([a.topSpeed, a.mass, a.engine.torque]).toEqual([b.topSpeed, b.mass, b.engine.torque]);
-    expect(c.topSpeed / a.topSpeed).toBeCloseTo(1.05, 6);
+    expect(c.topSpeed / a.topSpeed).toBeCloseTo(1.18, 6);
+    expect(c.engine.torque / a.engine.torque).toBeCloseTo(1.5, 6);
+    expect(c.topSpeed).toBeGreaterThan(Math.max(...Object.values(DRIVING).map((d) => d.topSpeed)));
+    expect(c.brakes).toBeGreaterThan(a.brakes);
     expect(a).toBe(b);
     expect(specOf('brz')).toBe(DRIVING.sports);
     expect(specOf('brz', 'runner')).toBe(b);
