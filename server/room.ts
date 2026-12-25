@@ -225,6 +225,8 @@ const CAR_V_AT = 23;
 const STATE_VERSION = 1;
 /** How often a driver's last-heard time is copied into its socket attachment (survives a wake). */
 const HEARD_ATTACH_EVERY_MS = 1000;
+/** Whoever is out watches the others without touching anything. If their last sign of life is no older than this when the run ends, they are here again. */
+const WATCHES_FOR_MS = 10 * 60_000;
 
 const ERROR_TEXT: Record<ErrorCode, string> = {
   ROOM_FULL: `This lobby is full (${MAX_PLAYERS}/${MAX_PLAYERS}).`,
@@ -3330,6 +3332,12 @@ export class Room<S> {
    */
   private toLobby(st: RoomState): void {
     this.lastCatches(st);
+    // Whoever only watched the end counts for the next start again: they have the results before them, and nobody would wait for them. (Not whose car fell silent: nobody was there.)
+    st.players.forEach((p, i) => {
+      if (p === null || !p.away || p.hidden || !p.connected || st.outcomes[i]?.outcome === 'lost' || this.now - Math.max(p.activeAt, p.outSince ?? 0) > WATCHES_FOR_MS) return;
+      p.away = false;
+      p.activeAt = this.now;
+    });
     st.results = this.buildResults(st);
     st.raced = st.results !== null && st.run !== null ? { ...st.run.race } : null;
     if (st.run !== null) this.countWins(st, st.run, st.results); // (saved with the results)

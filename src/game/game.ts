@@ -64,6 +64,7 @@ import { INSIDES } from '../render/cars';
 import { bringCar, bringPerson } from '../render/maker';
 import { personShapes, type PersonLevel } from '../render/people';
 import { hasCar as isHere, isShown, loadCar, playerWheel, readyLevel, showCar, shownAs, steps } from '../render/playerModels';
+import { PaintWater } from '../render/paintDrops';
 import { Rain } from '../render/rain';
 import { LIGHTS_LAYER, mirrored, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
@@ -254,6 +255,8 @@ export class Game {
   /** Skid marks, tyre smoke, spray (P7). */
   readonly effects: RoadEffects;
   readonly rain: Rain;
+  /** Rain on the cars themselves. */
+  readonly paintWater = new PaintWater();
   readonly reflection: Reflection;
   /** Size and lamps of each look of traffic (carModel.ts). */
   private readonly looks = LOOKS.map(trafficCar);
@@ -1445,6 +1448,7 @@ export class Game {
     this.shards.clear();
     this.effects.newRun(this.sim.worldZ());
     this.cockpit.rainGlass.clock.reset();
+    this.paintWater.reset();
     this.burstPending = false;
     this.setArmsHidden(false);
     this.carDirty = false;
@@ -2242,6 +2246,8 @@ export class Game {
     const range = this.tier.drawDistance * l.fogFar;
     this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
     const drops = c.rain * (1 - this.carCover);
+    this.paintWater.update(worldSeconds, drops, this.focusSpeed);
+    this.paintWater.show(this.tier.name === 'low' ? 0 : this.tier.name === 'mid' ? 1 : 2, l, this.rig.showing);
     if (!cockpitView) this.cockpit.rainGlass.update(worldSeconds, drops, this.focusSpeed, this.cabinLight); // the wipers go on, seen or not
     if (cockpitView) {
       // The interior is not lit by the scene's lights: its light is worked out here. Lamps sweep through as they pass.
@@ -2261,10 +2267,12 @@ export class Game {
 
   private drawReflection(): void {
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
-    const lit = WORLD.kdAirLit.value;
+    const lit = WORLD.kdAirLit.value, beads = WORLD.kdBeads.value, water = beads.x;
+    beads.x = 0; // (too small to be seen in the road)
     WORLD.kdAirLit.value = 0; // the air is in front of the camera, not in the puddles
     this.reflection.update(this.renderer, this.ctx.scene, camera, road.elevation(z), road.elevationSlope(z), this.conditions.wet * (1 - this.cover));
     WORLD.kdAirLit.value = lit;
+    beads.x = water;
   }
 
   /** Marks, mist and rain of this frame, after everything that makes some was drawn. */

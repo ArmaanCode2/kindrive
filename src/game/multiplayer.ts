@@ -56,7 +56,7 @@ import { ChaseSight } from './chaseSight';
 import { everPolice, HEAD_START_MS, isPolice, reachOf, waits, type ChaseState } from './chase';
 import { spikesIn } from './spikes';
 import { CRUISE, levelOf, modeOf, sameRace, startZ, type RaceChoice } from './race';
-import { blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
+import { allGuided, blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
 import { COME_BACK_M, COME_BACK_SLOWEST, Lives, speedBack } from './lives';
 import { smoothAngle, type HeadAngles } from './look';
 import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, WRECK_EVENTS, type CrashEventRecord } from './runEvents';
@@ -176,6 +176,8 @@ export const CRASH_CONFIRM_MAX_MS = 25_000;
 export const CRASH_STORE_PREFIX = 'kindrive.crash.';
 /** The room is asked for our car again after this long without it. */
 const CAR_ASK_MS = 2000;
+/** So long the leader's wish for teams is said again, ms. */
+const TEAMS_ASK_FOR_MS = 7000;
 /** Car and look: this long between two messages, whoever clicks through them quickly. (The room takes two a second and throws out who sends many more.) */
 const CHOICE_GAP_MS = 600;
 
@@ -739,8 +741,24 @@ export class MultiplayerSession {
 
   /** Ask for teams for everybody (in the lobby). */
   makeTeams(): void {
-    if (this.state.room?.phase === 'lobby' && this.takeTap()) this.conn?.sendControl({ t: 'teams' });
+    const now = this.localNow();
+    if (this.state.room?.phase !== 'lobby') return;
+    if (!(now < this.teamsUntil)) this.teamsAskedAt = Number.NEGATIVE_INFINITY;
+    this.teamsUntil = now + TEAMS_ASK_FOR_MS;
+    this.syncTeams();
   }
+
+  /** The leader wants teams: asked again until every driver has a guide. The room may not know yet that the mode is Co-pilot, or have heard too much at once. */
+  private syncTeams(): void {
+    const room = this.state.room, now = this.localNow();
+    if (!(now < this.teamsUntil)) return;
+    if (this.state.failure || room?.phase !== 'lobby' || modeOf(this.race) !== 'copilot' || (Number.isFinite(this.teamsAskedAt) && allGuided(room.players))) { this.teamsUntil = Number.NEGATIVE_INFINITY; return; }
+    if (modeOf(room.race) !== 'copilot' || now - this.teamsAskedAt < CAR_ASK_MS || this.conn?.state !== 'open') return;
+    this.teamsAskedAt = now;
+    this.conn.sendControl({ t: 'teams' });
+  }
+  private teamsUntil = Number.NEGATIVE_INFINITY;
+  private teamsAskedAt = Number.NEGATIVE_INFINITY;
 
   /** Wipe the glass: false if it was done already, or cannot be. */
   peek(): boolean {
@@ -1437,6 +1455,7 @@ export class MultiplayerSession {
     this.syncBumping();
     this.syncTraffic();
     this.syncEndless();
+    this.syncTeams();
     this.syncFinish(now);
     this.syncPeek(now);
     this.syncPass();
@@ -1584,6 +1603,7 @@ export class MultiplayerSession {
     this.syncBumping();
     this.syncTraffic();
     this.syncEndless();
+    this.syncTeams();
     this.syncSky();
     this.onChange(next);
   }
