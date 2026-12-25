@@ -1,16 +1,22 @@
 // What is special about the Wrangler when it is made from its model (bakeCar.mjs). The model is good from outside and has few triangles: its bodywork is made rounder here, not
 // simpler. Its lamps, grille, arches and spare wheel are made by hand (wranglerParts.mjs), and so is all one sits in (wranglerInside.mjs).
 import { MAT, OWN } from '../materials.mjs';
-import { openness, simplify, weld } from '../mesh.mjs';
-import { compact } from '../mesh.mjs';
-import { EDGE, fewer, inward, made, smooth, stage, wheelLevel, withOwn, within, farBand } from '../refine.mjs';
+import { compact, openness, simplify, weld } from '../mesh.mjs';
+import { EDGE, fewer, inward, made, simpler, smooth, stage, wheelLevel, withOwn, within, farBand } from '../refine.mjs';
 import { craft, rounder } from './wranglerCraft.mjs';
 import { LOOKS } from './wranglerLooks.mjs';
-import { outside, rims } from './wranglerParts.mjs';
+import { outside, wheel as wheelBy } from './wranglerParts.mjs';
 import { inside, STEERING } from './wranglerInside.mjs';
 
 const L = Object.fromEntries(Object.keys(LOOKS).map((k, i) => [k, OWN + i]));
+/** The driver's eyes. */
+const EYE = [0.385, 1.51, -0.13];
 export const WHEEL = { at: [0.7875, 0.408, 1.3855], radius: 0.408, width: 0.257 };
+
+/** Small things that stand on the bodywork: hinges and handle of the tailgate, handles of the doors, latches and stops of the bonnet, hooks. Made simple they fall to splinters, so on Low each is a plain box. */
+const SMALL = [[0.27, 0.65, 0.74, 1.12, -1.77, -1.71], [0.8, 0.86, 1.09, 1.16, -0.41, -0.17], [0.57, 0.68, 1.03, 1.16, 1.62, 1.69], [0.37, 0.4, 0.7, 0.78, 1.98, 2.05], [0.5, 0.63, 0.43, 0.51, -1.89, -1.76], [0.43, 0.5, 0.85, 1.09, -1.78, -1.7], [0.29, 0.34, 1.23, 1.28, 1.08, 1.13], [0, 0.07, 1.23, 1.26, 1.17, 1.21]];
+/** Marks on a material while the bodywork is sorted: such a small thing; the ribs of the roof, which must not be made rounder. */
+const THING = 1000, RIB = 2000, things = new Map();
 
 export default {
   licence: 'Changed from "2007 Jeep Wrangler Rubicon" by Ddiaz Design, CC BY-NC-SA 4.0; this version is under the same licence.',
@@ -30,11 +36,11 @@ export default {
     const what = o.split('/').at(-2), x = Math.abs(c[0]);
     // ---- wheels: the front left one stands for all, without its tyre (tyres.ts has it).
     if (m === 'llanta') return null;
-    if (m === 'WRANGrin') return what === 'Mesh19' ? ['wheel', MAT.rim] : null;
+    if (m === 'WRANGrin') return what === 'Mesh19' ? ['wheel', L.alloy] : null; // (the tool wants one; ours is made by hand: see `counts`)
 
     // ---- paint. The cover of the spare wheel is our own.
     if (m === 'WRANG') return box.hi[2] < -2 ? null : ['body', MAT.paint];
-    if (m === 'plastic') return ['body', c[1] > 1.06 ? L.top : L.clad];
+    if (m === 'plastic') return ['body', c[1] < 1.06 ? L.clad : box.lo[1] > 1.78 && box.hi[0] - box.lo[0] < 0.07 ? RIB + L.top : L.top];
     if (what === 'Mesh1') return ['body', L.clad];
 
     // ---- glass: only its outer side. The lamps are left open, so that one sees into them.
@@ -53,48 +59,62 @@ export default {
       if (within(box, 0.81, 0.83, 1.02, 1.07, -0.41, -0.36) || within(box, 0.44, 0.49, 0.8, 0.84, -1.74, -1.72)) return ['body', L.steel];
       return c[1] < 0.41 && box.hi[1] < 0.41 ? ['body', L.under] : null;
     }
-    if (m === 'WRANGbajo') return within(box, 0.38, 0.58, 0.88, 1.09, 1.6, 1.8) || c[1] > 1.2 && c[2] > 0.55 || c[1] > 1.7 && c[2] < -1.6 ? null : ['body', within(box, 0.69, 0.83, 0.5, 1.8, -0.5, 0.52) ? L.hole : L.under];
+    if (m === 'WRANGbajo') return within(box, 0.38, 0.58, 0.88, 1.09, 1.6, 1.8) || c[1] > 1.2 && c[2] > 0.55 ? null : ['body', within(box, 0.69, 0.83, 0.5, 1.8, -0.5, 0.52) || c[1] > 1.2 ? L.hole : L.under];
 
     // ---- black plastic. Off: the names (Mesh3), the round sign on the right wing, the number plate beside the spare wheel with its lamp, the rim of its cover.
     if (/^Mesh(3|4)$/.test(what)) return null;
     if (what === 'Mesh5') return box.hi[0] - box.lo[0] < 0.02 && box.hi[1] > 1.1 && x > 0.5 ? ['body', L.steel] : null;
     if (within(box, 0.76, 0.81, 1, 1.08, 0.6, 0.69) || c[0] > 0.55 && within(box, 0.55, 0.89, 0.69, 0.92, -1.8, -1.65) || within(box, 0, 0.42, 0.6, 1.43, -2.05, -1.77)) return null;
-    return ['body', L.clad];
+    if (SMALL.some((s) => within(box, ...s))) { const mat = SMALL.findIndex((s) => within(box, ...s)) in { 3: 1, 4: 1 } ? L.hook : L.clad; things.set(JSON.stringify(box), { box, mat }); return ['body', THING + mat]; }
+    // (From the seat the game's own wipers move over the glass: what looks to the driver's eyes of the model's pair goes.)
+    if (c[1] > 1.23 && c[2] > 0.52 && c[2] < 0.71 && [0, 1, 2].reduce((s, i) => s + n[i] * (EYE[i] - c[i]), 0) > 0) return null;
+    return ['body', within(box, 0.37, 0.56, 0.37, 0.5, -1.76, -1.44) ? L.pipe : L.clad];
   },
 
   extra({ bins }) {
-    for (const t of bins.body) if (t.v.some((p) => p[1] > 1.9)) t.mat = L.steel;
     smooth(bins.body, 0.94);
-    model = bins.body; rimsOf = bins.wheel;
+    ribs = bins.body.filter((t) => t.mat >= RIB).map((t) => ({ ...t, mat: t.mat - RIB })); small = bins.body.filter((t) => t.mat >= THING && t.mat < RIB).map((t) => ({ ...t, mat: t.mat - THING })); bins.body = bins.body.filter((t) => t.mat < THING);
+    model = bins.body;
     // (The tool wants to see something in each part; what it makes of it is not used: see `counts`.)
     const all = { cabin: [], shell: [], steering: [] }; inside(craft(all, 2), L); for (const k of Object.keys(all)) bins[k] = all[k];
-    stage({ model, rimsOf });
+    stage({ model });
   },
 };
 
 // ------------------------------------------------------------------ levels
-let model = [], rimsOf = [], block = null;
+let model = [], ribs = [], small = [], block = null;
+/** The face with the seven slots; the arches over the wheels. */
+const slots = ([, y, z]) => z > 1.744 && y > 0.68, arch = ([x, y, z]) => Math.abs(x) > 0.61 && y > 0.53 && y < 1.06 && (z > 0.68 && z < 1.9 || z < -0.41 && z > -1.58 && Math.abs(x) > 0.785);
 /** Triangles for each kind of material of the model on High, Medium, Low and from far away, how far a point may move, and below which size a piece goes (m). */
 const SHARES = [
-  { mats: [MAT.paint], counts: [22000, 4600, 2300, 640], errors: [0.0004, 0.003, 0.008, 0.05], small: [0, 0, 0.03, 0.2], soft: 0.6 },
-  { mats: [L.under, L.hole], counts: [2600, 1100, 420, 60], errors: [0.002, 0.006, 0.02, 0.06], small: [0, 0.05, 0.1, 0.5], dull: true },
-  { mats: null, counts: [15000, 5200, 2100, 460], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
+  { mats: [MAT.paint], where: slots, counts: [6000, 830, 460, 190], errors: [0.0004, 0.001, 0.004, 0.02], soft: 0.6 },
+  { mats: [MAT.paint], counts: [22000, 2800, 1650, 420], errors: [0.0004, 0.003, 0.008, 0.05], small: [0, 0, 0.03, 0.2], soft: 0.6 },
+  { mats: [L.under, L.hole], counts: [1800, 700, 260, 40], errors: [0.002, 0.006, 0.02, 0.06], small: [0, 0.05, 0.1, 0.5], dull: true },
+  { mats: [L.clad], where: arch, counts: [4000, 760, 420, 0], errors: [0.0004, 0.0015, 0.006, 0], soft: 0.6 },
+  { mats: null, counts: [10400, 2500, 1150, 200], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
 ];
-const by = (level) => { const bins = { body: [] }; outside(craft(bins, level), L); return bins.body; };
+const by = (level) => { const bins = { body: [] }, k = craft(bins, level, [1, 0.44, 0.3, 0.17]); outside(k, L); if (level === 2) for (const { box, mat } of things.values()) { const mid = box.lo.map((x, i) => (x + box.hi[i]) / 2); k.block('body', (u, v, w) => [mid[0] + u, mid[1] + v, mid[2] + w], ...box.lo.map((x, i) => (box.hi[i] - x) * (mid[2] > 1.6 && mid[2] < 1.7 ? 0.62 : 0.9)), 0, mat); } return bins.body; };
 /** The model's bodywork, rounder on High, simpler below, with what is made by hand for this level, and the sky each point sees. */
 function body(level) {
-  const list = level ? model : model.flatMap((t) => (t.mat === L.under || t.mat === L.hole ? [t] : [])).concat(rounder(model.filter((t) => t.mat !== L.under && t.mat !== L.hole)));
+  const plainly = (t) => t.mat === L.under || t.mat === L.hole;
+  // (From far away arches, bumpers and mirrors are made by hand, too: thin black plastic tears to splinters there.)
+  const list = level > 2 ? model.filter((t) => [MAT.paint, L.top, L.band].includes(t.mat)) : level ? [...model, ...(level < 2 ? [...ribs, ...small] : [])] : [...model.filter(plainly), ...ribs, ...rounder([...model.filter((t) => !plainly(t)), ...small])];
   block ??= simplify(weld([...model, ...by(1)]), 16000);
-  const m = made(list, SHARES, level, { what: 'body', extra: by(level) }), s = { ...m, ao: openness(m, [block]) };
+  // (The face with the slots keeps the normals of the model on Medium and Low: worked out anew they smear round its many edges.)
+  const seven = level === 1 || level === 2 ? model.filter((t) => t.mat === MAT.paint && slots(t.v[0])) : [], m = made(seven.length ? list.filter((t) => !seven.includes(t)) : list, SHARES, level, { what: 'body', extra: [...by(level), ...(level === 2 ? simpler(seven, 0.55, 0.004, 0.2) : seven)] }), s = { ...m, ao: openness(m, [block]) };
   return level ? fewer(s, EDGE[level]) : s;
 }
+/** From the car's space to the steering wheel's: middle of the rim at the origin, facing the driver, 1 = its radius. (As bakeCar.mjs does it with what it sorted itself.) */
+const facing = (() => { const { at, tilt, radius } = STEERING, c = Math.cos(tilt), s = Math.sin(tilt), back = ([x, y, z]) => [x, y * c + z * s, z * c - y * s]; return (t) => ({ mat: t.mat, v: t.v.map((p) => back(p.map((x, i) => (x - at[i]) / radius))), n: t.n.map(back) }); })();
 const rooms = [];
 /** The inside, made for this level. */
 function room(level, part) {
-  rooms[level] ??= (() => { const b = { cabin: [], shell: [], steering: [] }; inside(craft(b, level), L); return b; })();
+  rooms[level] ??= (() => { const b = { cabin: [], shell: [], steering: [] }; inside(craft(b, level), L); b.steering = b.steering.map(facing); return b; })();
   if (!rooms[level][part].length) return null;
   const m = weld(rooms[level][part]), s = { ...m, ao: part === 'cabin' ? openness(m, [simplify(m, 16000)], undefined, 0.02) : part === 'steering' ? openness(m, [simplify(m, 6000)], undefined, 0.05).map((x) => 0.4 + 0.6 * x) : m.mat.map(() => 1) };
   console.log(part, level, m.i.length / 3); return level > 1 && part !== 'steering' ? inward(compact(s), 0.7, 1.7, 0.01) : s;
 }
-const wheel = (level) => wheelLevel(level < 2 ? rimsOf : rimsOf, WHEEL, [[[MAT.rim], [4000, 1200, 340, 44][level], level > 1 ? -0.6 : -3]], level > 2 ? farBand(MAT.rubber) : []);
-void rims;
+function wheel(level) {
+  const own = { wheel: [] }; wheelBy(craft(own, Math.min(2, level)), L, WHEEL.at); if (level > 2) return wheelLevel(own.wheel, WHEEL, [[[L.alloy], 40, 0.6]], farBand(MAT.rubber));
+  return wheelLevel([], WHEEL, [], own.wheel.map((t) => ({ mat: t.mat, n: t.n, v: t.v.map((p) => [(p[0] - WHEEL.at[0]) / WHEEL.width * 0.6, (p[1] - WHEEL.at[1]) / WHEEL.radius, (p[2] - WHEEL.at[2]) / WHEEL.radius]) })));
+}
