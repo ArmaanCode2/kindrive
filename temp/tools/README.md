@@ -18,7 +18,8 @@ Since Phase 2, `/` opens the start menu; `?solo` skips it and drives straight aw
 `lobby-harness.html` shows the menu, the lobby, the run menu and the results with made-up rooms, without the game; `node lobby/panels.mjs <folder>` measures
 what fits in it and takes pictures. `lobby/play.mjs` plays a room with three pages through, `lobby/cars.mjs` shows the cars of up to eight players, `lobby/hold.mjs` clicks the folded groups with a real mouse, `lobby/door.mjs` blocks the file of the lobby.
 `lobby/look.mjs` run once on the finished game (BASE, BUILD: its build-id.txt) and once on the development page, then `lobby/compare.mjs`: every style that differs.
-`lobby/leader.mjs`: who leads a room when friends come as fast as they can. (A script must send the friends off when the maker's mode is open, not when the address has the code.)
+`lobby/leader.mjs`: who leads a room when friends come as fast as they can, and where the time of the maker goes (PROFILE=1). `lobby/address.mjs`: the address of a new
+room, Back, reload, a server that is not there. (The address has the code only when the maker is in: a script may send the friends off then.)
 
 Create the `out` folder first. Results land in `out/browse-result.json`, `out/gcprobe.json` and screenshots.
 If the npx cache path in the scripts no longer exists, `npx playwright --version` repopulates it (that is a download, so only when you want to).
