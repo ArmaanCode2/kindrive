@@ -13,15 +13,17 @@ import { slotCss } from '../render/playerColors';
 import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { allGuided } from '../game/copilot';
-import { modeOf } from '../game/race';
+import { modeOf, picksEndless } from '../game/race';
 import { DEFAULT_TRAFFIC } from '../traffic/conveyor';
 import { isRunScreen, playerTag, readyText, roleText, waitLine, type LobbyView } from './lobbyState';
 import { linkLight } from './linkLight';
 import { portrait } from './lookPicker';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
+import { switchPicker } from './switchPicker';
 
 export interface LobbyActions extends RolePickerActions {
   toggleReady(): void;
+  chooseEndless(on: boolean): void;
   /** The leader removes a player from the lobby. */
   removePlayer(id: number): void;
   leave(): void;
@@ -58,6 +60,7 @@ export class LobbyScreen {
   private readonly retryBtn: HTMLButtonElement;
   private readonly reloadBtn: HTMLButtonElement;
   private readonly menuBtn: HTMLButtonElement;
+  private readonly respawns = switchPicker('endless', 'Endless respawns', 'Whoever crashes is back on the road a moment later, as often as they like.', (on) => this.actions.chooseEndless(on));
   private copyTimer: ReturnType<typeof setTimeout> | null = null;
   /** Player whose Remove button was pressed once and asks for the second press; -1 none. */
   private removing = -1;
@@ -118,7 +121,7 @@ export class LobbyScreen {
 
     this.panel.append(
       signHead(this.titleEl, this.detailEl), this.bannerEl, this.shareRow, this.trustEl, this.countEl, this.rosterEl,
-      race.root, bumps.root, cars, sky.root, this.roleSection, this.noticeEl, actionsRow,
+      race.root, bumps.root, this.respawns.root, cars, sky.root, this.roleSection, this.noticeEl, actionsRow,
     );
     root.append(this.panel);
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -162,8 +165,8 @@ export class LobbyScreen {
     blurInside(this.panel);
   }
 
-  /** `sky`, `race`, `bumping`, `traffic`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
-  render(v: LobbyView, sky = v.room?.sky, race = v.room?.race, bumping = v.room?.bumping ?? false, traffic = v.room?.traffic ?? DEFAULT_TRAFFIC): void {
+  /** `sky`, `race`, `bumping`, `traffic`, `endless`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
+  render(v: LobbyView, sky = v.room?.sky, race = v.room?.race, bumping = v.room?.bumping ?? false, traffic = v.room?.traffic ?? DEFAULT_TRAFFIC, endless = v.room?.endless ?? false): void {
     if (isRunScreen(v.screen)) {
       this.hide();
       return;
@@ -194,6 +197,8 @@ export class LobbyScreen {
     if (race) this.race.show(race, v.me?.leader ?? false, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players));
     if (sky) this.sky.show(sky, seatsFirst ? null : traffic, v.me?.leader ?? false); // (Co-pilot has light traffic of its own)
     this.bumps.show(bumping, v.me?.leader ?? false);
+    this.respawns.show(endless, v.me?.leader ?? false);
+    this.respawns.root.hidden = this.bumps.root.hidden || !race || !picksEndless(race); // (the other modes live from crashes, or have what is usual)
     if (showRoles && v.choices) {
       this.roleTitle.textContent = 'Your seat';
       renderRolePicker(this.roleEl, v.choices, this.actions, false);

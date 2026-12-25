@@ -1548,3 +1548,22 @@ body {
     scale: none;
   }
 }
+
+/* A choice of yes or no in the start menu and the lobby (switchPicker.ts). */
+.switch-picker {
+  margin-bottom: 12px;
+}
+
+.switch-picker[hidden] {
+  display: none;
+}
+
+.switch-picker .race-strict {
+  margin-top: 0;
+}
+
+.switch-help {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}

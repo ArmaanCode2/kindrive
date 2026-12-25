@@ -18,6 +18,7 @@ import { DEFAULT_LOOK, type LookId } from './characters';
 import { bumpPicker } from '../ui/bumpPicker';
 import { MODE_NAMES, modePicker } from '../ui/modePicker';
 import { skyPicker } from '../ui/skyPicker';
+import { switchPicker } from '../ui/switchPicker';
 import { RANDOM_SKY } from '../world/conditions';
 import { StartMenu } from '../ui/menu';
 import { PausePanel } from '../ui/pausePanel';
@@ -69,25 +70,31 @@ export class App {
   constructor(private readonly game: Game, uiRoot: HTMLElement, private readonly store: SettingsStore) {
     this.nickname = loadNickname(this.local);
     const soloSky = skyPicker((sky) => store.update({ sky }), (traffic) => store.update({ traffic }));
+    const soloBack = switchPicker('solo-endless', 'Endless respawns', 'After a crash you are back on the road a moment later. The way to the first crash counts for your record.', (endless) => store.update({ endless }));
+    const soloRoad = document.createElement('div');
+    soloRoad.append(soloSky.root, soloBack.root);
     store.subscribe((s) => {
+      soloBack.show(s.endless, true);
       soloSky.show(s.sky, s.traffic, true);
       this.session?.chooseCar(s.driving.car);
       this.session?.chooseLook(s.driving.look);
       if (this.menu.visible) this.menu.showBest(); // in the units chosen now
     });
     soloSky.show(store.get().sky, store.get().traffic, true);
+    soloBack.show(store.get().endless, true);
     this.menu = new StartMenu(uiRoot, {
       solo: () => this.solo(),
       create: (nickname) => void this.create(nickname),
       join: (code, nickname) => this.join(code, nickname),
       best: () => bestLine(game.best.value, game.speedUnits),
-    }, this.nickname, driverPickers(store), soloSky.root);
+    }, this.nickname, driverPickers(store), soloRoad);
     this.lobby = new LobbyScreen(uiRoot, {
       toggleReady: () => this.session?.toggleReady(),
       removePlayer: (id) => this.session?.removePlayer(id),
       leave: () => this.leave(),
       retry: () => this.retry(),
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
+      chooseEndless: (on) => this.session?.chooseEndless(on),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
     }, (code) => roomLink(location.origin, code), driverPickers(store), skyPicker((sky) => this.session?.chooseSky(sky), (traffic) => this.session?.chooseTraffic(traffic)), modePicker((race) => this.session?.chooseRace(race), () => this.session?.makeTeams()),
       bumpPicker((on) => this.session?.chooseBumping(on)));
@@ -333,7 +340,7 @@ export class App {
     if (results !== null && this.faces.looks.size === 0) for (const r of results) this.faces.looks.set(r.id, session.lookOf(r.id));
     this.soundOf(state, showResults);
     if (session.inEpilogue || showResults) this.lobby.hide();
-    else this.lobby.render(view, session.sky, session.race, session.bumping, session.traffic);
+    else this.lobby.render(view, session.sky, session.race, session.bumping, session.traffic, session.endless);
     this.runMenu.render(view);
     this.game.runHud.render(view);
     if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced, winsLine(state.room?.players ?? []), (id) => this.faces.looks.get(id) ?? DEFAULT_LOOK, session.race.party ? MODE_NAMES[modeOf(session.race)] : '', this.resultsWait(view));
