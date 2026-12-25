@@ -51,6 +51,15 @@ export interface ControlOptions {
 const DEFAULT_DEADZONE = 0.12;
 /** Right stick at full deflection: free-look speed, radians a second (times the mouse sensitivity). */
 const PAD_LOOK_RATE = 3;
+/** The mouse is at the edge of the screen and cannot go on: the view turns on by itself, radians a second. */
+const EDGE_LOOK_RATE = 2.5;
+/** At which edge of the screen that is (-1 left, 1 right, 0: at neither); on a second screen beside it the mouse goes on. */
+const edgeOf = (x: number): number => {
+  const s = (globalThis as { screen?: Screen & { availLeft?: number } }).screen;
+  if (!s || !(s.width > 0) || !Number.isFinite(x)) return 0;
+  const at = x - (s.availLeft ?? 0);
+  return at >= 0 && at < 1 ? -1 : at >= s.width - 1.5 && at <= s.width ? 1 : 0;
+};
 /** Longest frame the stick look counts, seconds (a stall must not whip the camera round). */
 const MAX_LOOK_SECONDS = 0.1;
 /** Standard-mapping buttons with press edges: Y = camera, Back = restart, LB and RB = gears. */
@@ -112,6 +121,8 @@ export class InputManager {
   private mouseLook = false;
   private mouseDX = 0;
   private mouseDY = 0;
+  /** While it looks round: at which edge of the screen the mouse has stopped. */
+  private mouseEdge = 0;
   private readonly padPrev: boolean[] = [];
   private deadzone = DEFAULT_DEADZONE;
   private sensitivity = 1;
@@ -149,13 +160,14 @@ export class InputManager {
     });
     target.addEventListener('contextmenu', (e) => e.preventDefault());
     target.addEventListener('pointerdown', (e) => {
-      if (e.button === 2 && !this.blocked) this.mouseLook = true;
+      if (e.button === 2 && !this.blocked) { this.mouseLook = true; this.mouseEdge = 0; }
     });
     window.addEventListener('pointerup', (e) => {
       if (e.button === 2) this.mouseLook = false;
     });
     window.addEventListener('pointermove', (e) => {
       if (!this.mouseLook) return;
+      this.mouseEdge = edgeOf(e.screenX);
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
     });
@@ -218,6 +230,7 @@ export class InputManager {
     out.lookX = this.mouseDX * 0.004;
     out.lookY = this.mouseDY * 0.004;
     out.looking = this.mouseLook;
+    if (this.mouseLook) out.lookX += this.mouseEdge * EDGE_LOOK_RATE * Math.min(MAX_LOOK_SECONDS, Math.max(0, frameSeconds));
     out.shift = (pressed.has('KeyE') ? 1 : 0) - (pressed.has('KeyQ') ? 1 : 0);
     out.cameraNext = pressed.has('KeyC');
     out.restart = pressed.has('KeyR');
