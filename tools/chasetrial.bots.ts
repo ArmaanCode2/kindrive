@@ -22,9 +22,11 @@ const NOW: Rules = { top: POLICE_MORE.top, power: POLICE_MORE.engine, grip: POLI
 const RULES: [string, Rules][] = ([
   ['before', { top: 1.05, power: 1.05, grip: 1, catchMs: 8000, crash: 'joins', backS: 4.5, keepMs: 0, within: 30, gapMs: 1000, far: 400, near: 200 }],
   ['now', NOW],
-  // A runner who crashes on purpose at 6 s and stays behind the police: under which rule is that no way out?
+  // A runner who crashes on purpose at 6 s, and then stays behind the police or drives on: under which rule is that no way out?
   ['now, dodge', { ...NOW, dodgeMs: 6000 }],
-  ...[15, 25, 40].flatMap((s): [string, Rules][] => [[`keep ${s}`, { ...NOW, keepMs: s * 1000, runsOut: true }], [`keep ${s}, dodge`, { ...NOW, keepMs: s * 1000, runsOut: true, dodgeMs: 6000 }]]),
+  ['now, dodge and on', { ...NOW, dodgeMs: 6000, hideS: 0 }],
+  ['keep 40, dodge', { ...NOW, keepMs: 40_000, dodgeMs: 6000 }],
+  ['runs out, dodge', { ...NOW, runsOut: true, dodgeMs: 6000 }],
   ['12 30', { ...NOW, top: 1.12, power: 1.3, grip: 1 }],
   ['18 50', { ...NOW, top: 1.18, power: 1.5 }],
   ['now, 6 s', { ...NOW, catchMs: 6000 }],
