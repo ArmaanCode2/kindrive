@@ -150,11 +150,11 @@ export class CatchClocks {
   /** Police car `by` has left the road itself: it has its own way back. */
   leaves(by: number): void { for (let i = 0; i < MAX_PLAYERS; i++) this.near[i * MAX_PLAYERS + by] = Number.NEGATIVE_INFINITY; }
 
-  /** The runner police car `by` was right behind as they crashed, and may come back with at `t`; -1: there is none. */
-  lost(by: number, t: number): number {
+  /** The runner police car `by` was right behind as they crashed, and may come back with at `t`; -1: there is none. `may`: whether that runner still counts. */
+  lost(by: number, t: number, may?: (slot: number) => boolean): number {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const k = i * MAX_PLAYERS + by;
-      if (this.ms[i] > 0 && this.kept[i] > Number.NEGATIVE_INFINITY && this.near[k] >= this.fell[i] - this.gap && !(this.took[k] > this.fell[i]) && !(t > this.back[i] + WITH_MS)) return i;
+      if (this.ms[i] > 0 && (may === undefined || may(i)) && this.kept[i] > Number.NEGATIVE_INFINITY && this.near[k] >= this.fell[i] - this.gap && !(this.took[k] > this.fell[i]) && !(t > this.back[i] + WITH_MS)) return i;
     }
     return -1;
   }
@@ -267,7 +267,7 @@ export class ChaseTrack {
   unseen(slot: number): boolean { return this.gone[slot] < Infinity && !(this.seen >= this.gone[slot]); }
 
   /** As CatchClocks: the runner police car `by` may come back with now, as far as the room has looked. */
-  lost(by: number): number { return this.clocks.lost(by, this.seen); }
+  lost(by: number, may?: (slot: number) => boolean): number { return this.clocks.lost(by, this.seen, may); }
   takes(slot: number, by: number, t: number): void { this.clocks.takes(slot, by, t); }
 
   /** What the traffic of this run changes. */
@@ -304,7 +304,8 @@ export class ChaseTrack {
         const off = t >= this.gone[s] && t < this.again[s];
         if (isPolice(chase, s, t)) { if (off) this.clocks.leaves(s); continue; }
         if (off) { this.clocks.away(s, t); continue; }
-        if (!there(s, t) || !this.at(s, t, this.r)) continue;
+        if (!there(s, t)) continue;
+        if (!this.at(s, t, this.r)) { this.clocks.step(s, t, -1); continue; } // (back on the road, and no place of theirs is here: time passes all the same, and if their line is gone none will come)
         if (this.clocks.step(s, t, this.nearest(chase, s, t, there), this.any) >= CATCH_MS) this.caught.push({ slot: s, ms: t, by: this.clocks.by[s] });
       }
       if (this.caught.length > 0) break; // (from here on they are police)

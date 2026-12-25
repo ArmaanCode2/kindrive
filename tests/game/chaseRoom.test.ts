@@ -6,7 +6,7 @@ import { COME_BACK_MS } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { specOf } from '../../src/vehicle/cars';
 import { ROAD } from '../../src/world/road';
-import { Party, type Page } from './pages';
+import { LAG, Party, type Page } from './pages';
 
 beforeAll(async () => { await initPhysics(); });
 let p: Party;
@@ -92,11 +92,11 @@ describe('police chase, whole pages', () => {
     for (let i = 0; i < 400 && !(r.session.sight.clock(you) > 4000); i++) await p.go(100, follow(cop, r), 2);
     const clock = r.session.sight.clock(you);
     expect(clock).toBeGreaterThan(4000); expect(cop.session.lostRunner).toBe(-1);
-    r.wall(); await p.go(500, undefined, 1); r.clear();
+    r.wall(); await p.go(500, undefined, 1); r.clear(); await p.news(1);
     expect([cop.session.lostRunner, cop.session.voting, far.session.lostRunner]).toEqual([you, 'none', -1]);
     cop.speed = 34;
     cop.session.toggleRestart(); await p.go(300, undefined, 1); cop.session.toggleRestart();
-    await p.go(700, undefined, 1);
+    await p.go(700, undefined, 1); await p.news(2);
     expect(cop.me.back).toMatchObject({ with: you, far: true }); expect(cop.me.restart).toBe(false);
     r.speed = 25;
     let first = Number.NaN;
@@ -120,9 +120,9 @@ describe('police chase, whole pages', () => {
     expect(cop.session.lostRunner).toBe(you);
     cop.speed = 34;
     cop.session.toggleRestart();
-    while (!(cop.session.runMs() > (cop.me.back?.ms ?? Infinity))) await p.go(50, undefined, 1);
+    while (!(cop.session.runMs() > (cop.me.back?.ms ?? Infinity))) { if (crashes && cop.me.back) r.on = false; await p.go(50, undefined, 1); }
     expect(cop.me.back).toMatchObject({ with: you, far: true });
-    if (crashes) { r.on = false; cop.wall(); await p.go(600, undefined, 1); cop.clear(); expect(cop.crashes).toBe(1); r.on = true; await p.go(600, undefined, 1); }
+    if (crashes) { cop.wall(); await p.go(600, undefined, 1); cop.clear(); expect(cop.crashes).toBe(1); r.on = true; await p.go(600, undefined, 1); }
     r.speed = 25;
     await p.go(2500, () => { if (!cop.director.flow.crashed && cop.z < r.z) follow(cop, r)(); }, 1);
     expect(cop.director.flow.crashed).toBe(false);
@@ -132,6 +132,31 @@ describe('police chase, whole pages', () => {
     expect(joined()).toEqual([{ slot: you, ms: expect.any(Number), by: cop.session.you }]);
     // (Everybody sees the police car there, not where it was.)
     expect(Math.abs(far.session.remotes[cop.session.you].pose.pz - cop.z)).toBeLessThan(30);
+  }, 90_000);
+
+  it('police who come back to the others from far behind drive on until the leap, for a runner as for whoever sits in the car', async () => {
+    const { cop, runners } = await chase(['Ann', 'Ben', 'Cem', 'Dan'], 30), [r, far, rider] = runners, you = cop.session.you;
+    rider.session.leaveCar(); await p.go(1000 + 2 * LAG, undefined, 3);
+    rider.session.chooseRole('passenger', { car: you, seat: 1 });
+    r.speed = 32; far.speed = 36;
+    await p.go(10_000, undefined, 3);
+    expect([rider.session.viewMode, rider.session.watchedCar]).toEqual(['ride', you]);
+    cop.speed = 6;
+    for (let i = 0; i < 300 && !cop.session.farBehind; i++) await p.go(100, undefined, 3);
+    cop.speed = 32;
+    cop.session.toggleRestart();
+    const seen = [r, rider].map((x) => ({ x, hidden: 0, leaps: 0, last: Number.NaN, worst: 0 }));
+    await p.go(4500 + 4 * LAG, () => {
+      for (const s of seen) {
+        const q = s.x.session.remotes[you];
+        if (!q.visible) { s.hidden++; continue; }
+        const step = Math.abs(q.pose.pz - s.last);
+        if (step > 60) s.leaps++; else if (step > s.worst) s.worst = step;
+        s.last = q.pose.pz;
+      }
+    }, 1);
+    expect(cop.me.back).toMatchObject({ life: 1, far: true });
+    for (const s of seen) { expect([s.hidden, s.leaps], s.x.name).toEqual([0, 1]); expect(s.worst, s.x.name).toBeLessThan(3); expect(Math.abs(s.last - cop.z), s.x.name).toBeLessThan(15 + LAG / 10); }
   }, 90_000);
 
   it('police cars stay police cars until the results are there', async () => {

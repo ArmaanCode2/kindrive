@@ -20,6 +20,8 @@ export class Lives {
   /** When the life after it began, or will (NaN: not known, or never). */
   private readonly back = new Float64Array(MAX_PLAYERS * KEPT).fill(Number.NaN);
   private readonly over = new Uint8Array(MAX_PLAYERS * KEPT);
+  /** This life ended with no crash: police who go back to the others from far behind (ComeBack.far) drive on until they leap there. */
+  private readonly leap = new Uint8Array(MAX_PLAYERS * KEPT);
   /** When the newest life of each car began (-Infinity: the first one). */
   private readonly since = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
 
@@ -43,10 +45,11 @@ export class Lives {
     this.crash[i] = Number.NaN;
   }
 
-  /** The room says: life `life` (1 or later) of this car begins at `runMs`. Told again and again. */
-  returns(slot: number, life: number, runMs: number): void {
+  /** The room says: life `life` (1 or later) of this car begins at `runMs`. Told again and again. `far`: with a leap, not after a crash. */
+  returns(slot: number, life: number, runMs: number, far = false): void {
     const i = this.at(slot, life - 1);
     this.back[i] = runMs;
+    this.leap[i] = far ? 1 : 0;
     if (runMs > this.since[slot]) this.since[slot] = runMs;
   }
 
@@ -55,8 +58,14 @@ export class Lives {
     for (let i = slot * KEPT, end = i + KEPT; i < end; i++) {
       if (this.life[i] < 0) continue;
       const crash = this.crash[i], back = this.back[i];
-      if (crash === crash ? t >= crash && !(t >= back) : t < back) return true;
+      if (crash === crash ? t >= crash && !(t >= back) : t < back && this.leap[i] === 0) return true;
     }
+    return false;
+  }
+
+  /** The newest life of this car begins with a leap: until its first place there is known, the car is where it was before. */
+  leapt(slot: number): boolean {
+    for (let i = slot * KEPT, end = i + KEPT; i < end; i++) if (this.leap[i] === 1 && this.back[i] === this.since[slot]) return true;
     return false;
   }
 
@@ -92,6 +101,7 @@ export class Lives {
     this.crash.fill(Number.NaN);
     this.back.fill(Number.NaN);
     this.over.fill(0);
+    this.leap.fill(0);
     this.since.fill(Number.NEGATIVE_INFINITY);
   }
 
@@ -101,7 +111,7 @@ export class Lives {
     if (this.life[i] !== life) {
       this.life[i] = life;
       this.crash[i] = this.back[i] = Number.NaN;
-      this.over[i] = 0;
+      this.over[i] = this.leap[i] = 0;
     }
     return i;
   }

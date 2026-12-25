@@ -260,6 +260,11 @@ export interface InterpolatedCarTracker {
   push(sample: CarStateRecord): void;
   sample(playbackRunMs: number, out: RemotePose): boolean;
   readonly lastRunMs: number;
+  /**
+   * The car is somewhere else from run time `runMs` on (back after a crash, or a leap): nothing leads there from the samples
+   * before it, which stay for whoever has not got that far.
+   */
+  newLife(runMs: number): void;
   reset(): void;
 }
 

@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CARS_KNOWN } from '../src/game/runEvents';
 import { initPhysics, PhysicsWorld } from '../src/physics/physics';
 import { LANES, scheduledCar } from '../src/traffic/conveyor';
 import { TrafficPhysics } from '../src/traffic/trafficPhysics';
@@ -39,6 +40,12 @@ function laneKeep(road: Road, car: PlayerCar, worldZ: number, offset: number): n
 }
 
 describe('traffic physics', () => {
+  it('of the cars that have left the schedule it remembers the newest ones', () => {
+    const { road, physics } = setup(77), traffic = new TrafficPhysics(physics, road);
+    for (let id = 0; id < 3 * CARS_KNOWN; id++) traffic.claim(id);
+    expect([traffic.removedIds.size, traffic.removedIds.has(3 * CARS_KNOWN - 1)]).toEqual([CARS_KNOWN, true]);
+  });
+
   it('promotes every traffic car before the player rear-ends it, so hits are car-like, not wall-like', () => {
     const { road, physics } = setup(77);
     const lane0 = LANES.findIndex((l) => l.side === -1 && l.lane === 0);

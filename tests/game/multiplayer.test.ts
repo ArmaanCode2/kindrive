@@ -67,6 +67,7 @@ class FakeTracker implements RemoteCarTracker {
     out.steer = s.steer; out.flags = s.flags; out.stale = this.stale;
     return true;
   }
+  newLife(): void {}
   reset(): void { this.samples.length = 0; this.resets++; }
 }
 

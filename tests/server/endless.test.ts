@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { BLIND_BACK_MS } from '../../src/game/copilot';
 import { PARTY } from '../../src/game/party';
 import { choiceOf, CRUISE, endlessOf, gateZ, picksEndless, RACE_LAST_CALL_MS, startZ, type RaceChoice } from '../../src/game/race';
-import { CAR_STATE_BYTES, CAR_STATE_TYPE, COME_BACK_MS, MAX_CLAIMS_PER_DRIVER, type BodyState, type CrashReport } from '../../src/net/protocol';
+import { CAR_STATE_BYTES, CAR_STATE_TYPE, COME_BACK_MS, MAX_CLAIMS_PER_DRIVER, SEAT_HOLD_MS, type BodyState, type CrashReport } from '../../src/net/protocol';
 import { Harness, type Sock } from './harness';
 
 function frameAt(z: number, runMs: number, v: number): ArrayBuffer {
@@ -221,6 +221,20 @@ describe('what is saved and told', () => {
     expect(told('next').gone).toEqual([]);
   });
 
+  it('whoever leaves the room for good leaves nothing behind: their wrecks go, for those who are there as for whoever comes later', () => {
+    const r = new Run(3, { ...CRUISE }).start(), lists = r.h.room as unknown as { told: Map<string, string>; wrecks: Map<number, unknown>; claimsBy: Uint8Array };
+    r.pass(8000);
+    r.claim(1, 21); r.claim(0, 11); r.claim(0, 12); r.crash(0);
+    r.socks[1].clear();
+    r.h.drop(r.socks[0]);
+    for (let t = 0; t < SEAT_HOLD_MS + 1000; t += 200) { r.h.advance(200); for (const i of [1, 2]) { r.z[i] += 8; r.h.frameFrom(r.socks[i], frameAt(r.z[i], r.runMs, 40)); } }
+    expect(r.room.players.map((q) => q.id)).toEqual([1, 2]);
+    expect(r.socks[1].messages.flatMap((m) => (m.t === 'event' && m.kind === 'gone' ? m.ids : []))).toEqual([11, 12]);
+    expect([[...lists.told.keys()], [...lists.wrecks.keys()], lists.claimsBy[0]]).toEqual([['claim21'], [21], 0]);
+    const s = r.h.join('late');
+    expect(s.messages.flatMap((m) => (m.t === 'event' && m.kind === 'gone' ? m.ids : []))).toEqual([11, 12]);
+  });
+
   it('a driver may hit as many cars as they like: the oldest wrecks go, and a new life begins with none', () => {
     const r = new Run(1, { ...CRUISE }).start();
     r.pass(8000);
@@ -229,6 +243,7 @@ describe('what is saved and told', () => {
     const late = () => { const s = r.h.join('late'), m = s.messages, all = [m.flatMap((e) => (e.t === 'event' && e.kind === 'claim' ? [e.id] : [])), m.flatMap((e) => (e.t === 'event' && e.kind === 'gone' ? e.ids : []))]; r.h.drop(s); return all; };
     const ids = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i), n = MAX_CLAIMS_PER_DRIVER + 5;
     expect(hit(n)).toBe(n);
+    expect(r.socks[0].messages.flatMap((m) => (m.t === 'event' && m.kind === 'gone' ? m.ids : []))).toEqual(ids(100, 105)); // (everybody is told which: no page has to guess)
     expect(late()).toEqual([ids(105, 100 + n), ids(100, 105)]);
     r.claim(0, 102); // (let go is not back on the schedule)
     r.crash(0); r.back(0);

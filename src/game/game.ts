@@ -736,9 +736,9 @@ export class Game {
     this.hud.tell('You are out', 'Nobody was at the wheel', true);
   }
 
-  /** The car stands at the side of the road and nobody touches anything, while others are in the run: ask, and then leave it. */
+  /** The car stands at the side of the road and nobody touches anything: ask, and then leave it. */
   private watchWheel(session: MultiplayerSession): void {
-    const left = this.wheel.left(performance.now(), session.touchedAt, session.driving && Math.abs(this.sim.snapshot.speed) < 1 && session.othersInRun), s = Math.ceil(left / 1000);
+    const left = this.wheel.left(performance.now(), session.touchedAt, session.driving && Math.abs(this.sim.snapshot.speed) < 1, session.othersHere, session.online), s = Math.ceil(left / 1000);
     if (s === this.wheelTold) return;
     this.wheelTold = s;
     if (s === 0) this.leaveIdle(session);
@@ -774,7 +774,7 @@ export class Game {
     // (Nobody at the wheel, life after life: the others would never get to another run.)
     this.idleLives = this.steered ? 0 : this.idleLives + 1;
     this.steered = false;
-    if (this.session && this.idleLives >= IDLE_LIVES) return this.leaveIdle(this.session);
+    if (this.session?.online && this.idleLives >= IDLE_LIVES) return this.leaveIdle(this.session);
     const session = this.session, you = Math.max(0, session?.you ?? 0), turn = session?.turnBack() ?? 0, others = this.inTheWayAt(z, you);
     // (Who sees nothing comes back where the traffic is as slow as they are, behind whoever is there; whoever sees, where there is room.)
     const p = beside >= 0 ? session!.remotes[beside].pose : null;

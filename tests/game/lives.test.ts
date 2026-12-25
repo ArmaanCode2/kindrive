@@ -39,6 +39,16 @@ describe('the lives of a car', () => {
     expect([l.gone(3, 79_000), l.gone(3, 80_000), l.ended(3, 90_000)]).toEqual([true, false, -Infinity]);
   });
 
+  it('police who leap back to the others are on the road until then, whatever time one asks for; a crash after that is one like any other', () => {
+    const l = new Lives();
+    l.returns(0, 1, 23_800, true);
+    expect([l.gone(0, 19_000), l.gone(0, 23_799), l.gone(0, 23_800), l.leapt(0), l.newestSince(0), l.ended(0, 24_000)]).toEqual([false, false, false, true, 23_800, -Infinity]);
+    l.crashed(0, 1, 24_000); l.returns(0, 2, 27_500);
+    expect([l.gone(0, 21_000), l.gone(0, 23_900), l.gone(0, 25_000), l.gone(0, 27_500), l.leapt(0)]).toEqual([false, false, true, false, false]); // (whoever watches may be seconds behind)
+    l.clear(); l.returns(0, 1, 5000);
+    expect([l.gone(0, 4000), l.leapt(0)]).toEqual([true, false]);
+  });
+
   it('a crash that is taken back never was', () => {
     const l = new Lives();
     l.crashed(1, 0, 5000);

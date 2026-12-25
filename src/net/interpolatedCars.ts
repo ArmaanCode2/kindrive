@@ -75,6 +75,10 @@ class Tracker implements InterpolatedCarTracker {
   /** Tail at the previous sample(); `rewritten` when a sample drawn then has been replaced since. */
   private seenTail = 0;
   private rewritten = false;
+  /** newLife(): from when on the car is somewhere else, whether that has still to be drawn, and whether its first sample has still to come. */
+  private cut = Number.NEGATIVE_INFINITY;
+  private leaps = false;
+  private first = false;
 
   /** Visual error offset: position (x, y, z) and orientation error quaternion (x, y, z, w). */
   private readonly offset = new Float64Array(POSE);
@@ -108,7 +112,8 @@ class Tracker implements InterpolatedCarTracker {
       const run = b[((this.tail - 1) & MASK) * FIELDS + RUN];
       const newer = (diff !== 0 && diff < 0x8000)
         || (diff === 0 && (s.runMs > run || (s.runMs === run && s.flags !== this.newestFlags)));
-      if (!newer) {
+      // (The first one of a new life counts in any case: the page may have been opened again since, and its ticks begin anew.)
+      if (!newer && !this.first) {
         // Over a WebSocket samples never arrive out of order, so a run of "older" ticks means the
         // sender's counter restarted: start over from this sample.
         if (++this.olderStreak < TICK_RESTART_STREAK) return;
@@ -117,6 +122,7 @@ class Tracker implements InterpolatedCarTracker {
       }
     }
     this.olderStreak = 0;
+    this.first = false;
     // Run times stay strictly increasing: the new sample replaces any it does not come after.
     while (this.tail > this.head && b[((this.tail - 1) & MASK) * FIELDS + RUN] >= s.runMs) {
       this.tail--;
@@ -153,6 +159,11 @@ class Tracker implements InterpolatedCarTracker {
       } else if (dt > 0) {
         this.decayOffset();
       }
+    }
+    if (this.leaps && playbackRunMs >= this.cut && this.lastRunMs >= this.cut) {
+      this.leaps = false;
+      this.clearOffset();
+      snapped = true;
     }
 
     const pose = this.pose;
@@ -234,7 +245,14 @@ class Tracker implements InterpolatedCarTracker {
     return true;
   }
 
+  newLife(runMs: number): void {
+    this.cut = runMs;
+    this.leaps = this.first = true;
+  }
+
   reset(): void {
+    this.cut = Number.NEGATIVE_INFINITY;
+    this.leaps = this.first = false;
     this.head = 0;
     this.tail = 0;
     this.seenTail = 0;
@@ -271,6 +289,12 @@ class Tracker implements InterpolatedCarTracker {
     while (i > this.head && b[(i & MASK) * FIELDS + RUN] > now) i--;
     const o0 = (i & MASK) * FIELDS;
     const o1 = ((i + 1) & MASK) * FIELDS;
+    if (now >= this.cut && b[o0 + RUN] < this.cut) {
+      // A new life has begun, and its first sample is a moment later.
+      sc[AGE] = now - b[o1 + RUN];
+      this.backwards(i + 1, dst);
+      return;
+    }
     const h = b[o1 + RUN] - b[o0 + RUN];
     const hs = h / 1000;
     const gx = b[o1 + PX] - b[o0 + PX], gy = b[o1 + PY] - b[o0 + PY], gz = b[o1 + PZ] - b[o0 + PZ];

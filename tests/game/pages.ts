@@ -19,7 +19,7 @@ import { RoomWorld } from '../net/roomWorld';
 
 export const STEP = 1000 / 60;
 /** One way, ms, between the pages and to the room: `KINDRIVE_LAG_MS=300 vitest run tests/game/chaseRoom.test.ts` plays the same tests on a slow line. */
-const LAG = Number(process.env.KINDRIVE_LAG_MS ?? 0);
+export const LAG = Number(process.env.KINDRIVE_LAG_MS ?? 0);
 export const MIDDLE = ROAD.laneOffset(1, -1);
 
 export class Page {
@@ -149,6 +149,9 @@ export class Party {
       await this.world.advance(steps * STEP);
     }
   }
+
+  /** On a slow line only: so many ways, for what a test expects to have arrived by now. */
+  async news(ways: number): Promise<void> { if (LAG > 0) await this.go(ways * LAG); }
 
   /** They join, the first one picks the mode, all get ready: at run time 0. */
   async start(race: RaceChoice, names: string[], links: (name: string) => boolean = () => true): Promise<Page[]> {

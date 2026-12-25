@@ -55,6 +55,19 @@ describe('InterpolatedCarTracker', () => {
     expect(t.sample(0, newPose())).toBe(false);
   });
 
+  it.each([30, 500, -300])('somewhere else from a moment on (%i m): seen where it was until then, and at once where it is after it', (away) => {
+    const t = createInterpolatedCarTracker(), out = newPose(), there = (ms: number, tick: number) => { const s = straight(ms, tick); s.pz += away; return s; };
+    for (let k = 0; k <= 10; k++) t.push(straight(1000 + 50 * k, 500 + k));
+    t.sample(1200, out);
+    t.newLife(1520);
+    for (let k = 0; k <= 6; k++) t.push(there(1560 + 50 * k, 3 + k)); // (the page was opened again: its ticks begin anew)
+    for (let ms = 1216; ms < 1850; ms += 16) {
+      expect(t.sample(ms, out)).toBe(true);
+      expect(Math.abs(out.pz - straight(ms, 0).pz - (ms < 1520 ? 0 : away)), `${ms} ms`).toBeLessThan(0.05);
+      expect(out.stale).toBe(false);
+    }
+  });
+
   it('returns the sample itself at its run time', () => {
     const t = createInterpolatedCarTracker();
     t.push(straight(1000, 60));
