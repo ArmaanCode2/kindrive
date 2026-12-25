@@ -133,7 +133,7 @@ Whoever crashes is back on the road after 3.5 seconds (Co-pilot: 5): 50 m behind
 - **Solo:** a switch in the start menu. The way to your first crash is what counts for your record.
 - Friends in your car stay in their seats.
 - A car that nobody drives does not come back for ever: after three crashes in a row without a touch of the controls it is out, so that the run can end.
-- In a room, whoever stands still for a minute and a half without touching keys, mouse or gamepad while somebody else is in the run is asked **Still there?** Without an answer they leave the car 15 seconds later. A key now and then is enough to go on talking at the side of the road.
+- In a room, whoever stands still for a minute and a half without touching keys, mouse or gamepad while somebody else is in the room, driving or watching, is asked **Still there?** Without an answer they leave the car 15 seconds later. A key or button now and then is enough to go on talking at the side of the road. Alone in the room it takes ten minutes.
 
 ## Bumping
 

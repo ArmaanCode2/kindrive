@@ -556,6 +556,10 @@ export class Bot {
   /** Police chase: go after the car of `slot`, on its line and a car's length or three behind it, whatever is in the way (-1: drive as usual). */
   chase(slot: number): void { this.chasing = slot; }
   private chasing = -1;
+  private preySlot = -1;
+  private preyZ = 0;
+  private preyAt = 0;
+  private preySpeed = 0;
 
   /** Co-pilot, while our driver is blind: what a guide would say, a second late and roughly, is all this driver has (copilottrial.ts). */
   private pair: BlindTeam | null = null;
@@ -580,7 +584,11 @@ export class Bot {
     const q = sim.snapshot.carCurr, z = sim.worldZ(), v = Math.hypot(sim.snapshot.velocity.x, sim.snapshot.velocity.z), gap = r.pose.pz - z;
     const line = sim.road.offsetAt(r.pose.px, r.pose.pz), at = sim.road.pointAt(z + Math.max(12, 0.7 * v), line);
     input.steer = steerToward(q.x, z, q.qx, q.qy, q.qz, q.qw, at.x, at.z, 2.5);
-    const want = Math.max(5, Math.hypot(r.pose.vx, r.pose.vz) + 0.35 * (gap - TAIL_M)), off = want - v;
+    // (Drawn from places that come late, it rolls out between two of them and says that it is slower than it is: how fast it gets on counts.)
+    const now = session.runMs(), speed = slot === this.preySlot ? ((r.pose.pz - this.preyZ) * 1000) / (now - this.preyAt) : Number.NaN;
+    this.preySpeed = Math.abs(speed) < 100 ? this.preySpeed + (speed - this.preySpeed) * 0.05 : Math.hypot(r.pose.vx, r.pose.vz);
+    this.preySlot = slot; this.preyZ = r.pose.pz; this.preyAt = now;
+    const want = Math.max(5, Math.max(this.preySpeed, Math.hypot(r.pose.vx, r.pose.vz)) + 0.35 * (gap - TAIL_M)), off = want - v;
     input.throttle = Math.min(1, Math.max(0, 0.25 + 0.4 * off));
     input.brake = off < -1.5 ? Math.min(1, -0.15 * off) : 0;
     input.handbrake = false;
