@@ -197,14 +197,14 @@ vec3 kdSkyAt( vec3 d ) {
 vec3 kdAround( vec3 d, float rough ) {
 	float w = mix( 0.012, 0.45, rough );
 	vec3 up = kdSkyAt( vec3( d.x, max( d.y, 0.02 ), d.z ) ), road = ( kdBelow * 1.5 + kdSun * ( 0.085 * kdDisc * kdSunShare * max( kdSunDir.y, 0.0 ) ) ) * ( 1.0 - kdCover ) + kdTubeColor * ( 0.3 * kdCover );
-	float line = 0.035 * sin( d.x * 9.0 + d.z * 5.0 ) + 0.015 * sin( d.x * 31.0 - d.z * 23.0 );
+	float line;
 	if ( kdFine > 0.0 ) {
 		// As if it all stood 15 m beside the road.
 		float past = vKdWorld.z + clamp( d.z / max( abs( d.x ), 0.05 ), -6.0, 6.0 ) * 15.0;
 		line = 0.42 * ( textureLod( kdNoise, vec2( past * 0.011, d.x > 0.0 ? 0.2 : 0.7 ), 1.0 + 4.0 * rough ).g - 0.42 );
 		float cloud = textureLod( kdNoise, d.xz / ( max( d.y, 0.0 ) + 0.14 ) * 0.055 + kdDrift, 1.0 + 5.0 * rough ).r;
 		up = mix( up, kdSkyLow * 0.85 + kdSun * 0.09, 0.7 * ( 1.0 - kdCover ) * smoothstep( 0.48, 0.66, cloud ) * smoothstep( 0.02, 0.25, d.y ) );
-	}
+	} else line = 0.035 * sin( d.x * 9.0 + d.z * 5.0 ) + 0.015 * sin( d.x * 31.0 - d.z * 23.0 );
 	float band = ( d.y - 0.05 - line ) / ( 0.085 + w );
 	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( 1.0 - 0.72 * ( 1.0 - rough ) * exp( - band * band ) );
 }
@@ -690,18 +690,23 @@ const FRAGMENT_LIGHT = /* glsl */`
 		vec3 kdLook = clamp( vKdFinish.xyz, 0.0, 1.0 );
 		float kdCoat = clamp( vKdSurface.x, 0.0, 1.0 ), kdMetal = kdLook.x * kdFlakes, kdRough = kdLook.y, kdOpen = 1.0 - kdLook.z;
 		float kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 ), kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
-		vec3 kdLampSeen = kdLampColor * ( 1.3 * ( 1.0 - kdCover ) * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
+		vec3 kdLampSeen = vec3( 0.0 ), kdBroad = vec3( 0.0 );
+		if ( kdLampColor.g > 0.0 ) kdLampSeen = kdLampColor * ( 1.3 * ( 1.0 - kdCover ) * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
 		if ( kdBeacons > 0.0 ) kdLampSeen += kdBeaconMirror( vKdWorld, kdR, 5.0, 60.0 ) * 1.5;
 ${DROPS_BEND}		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
 		if ( kdMetal > 0.0 ) {
 			// The flakes lie flat: looked at from the side the colour is deeper.
 			vec3 kdBase = diffuseColor.rgb * mix( 0.36, 1.0, kdFacing );
 			outgoingLight *= 1.0 - 0.82 * kdMetal;
-			outgoingLight += kdBase * ( kdMetal * mix( 0.45, 1.0, kdOpen ) ) * ( kdAround( kdR, kdRough ) * 1.5 + kdLampSeen * ( 1.0 - kdRough ) + kdSunHere * ( kdDisc * ( 0.16 + 0.5 * ( 1.0 - kdRough ) ) * pow( kdSpec, mix( 180.0, 7.0, kdRough ) ) ) );
+			kdBroad = kdAround( kdR, kdRough );
+			outgoingLight += kdBase * ( kdMetal * mix( 0.45, 1.0, kdOpen ) ) * ( kdBroad * 1.5 + kdLampSeen * ( 1.0 - kdRough ) + kdSunHere * ( kdDisc * ( 0.16 + 0.5 * ( 1.0 - kdRough ) ) * pow( kdSpec, mix( 180.0, 7.0, kdRough ) ) ) );
 		}
 ${DROPS_LENS}		// The lacquer itself: a sharp mirror, weak from above and strong at a flat angle. Rubber and plastic have a dull one.
 		float kdShare = ( 0.045 + 0.7 * pow( 1.0 - kdFacing, 5.0 ) ) * kdCoat * mix( 0.25, 1.0, kdOpen ), kdDull = kdMetal > 0.0 ? 0.0 : kdRough;
-${DROPS_SHARE}		outgoingLight = mix( outgoingLight, kdAround( kdR, kdDull ) + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.6 ) );
+${DROPS_SHARE}		// (Over metal flakes, where one looks straight at it, the lacquer mirrors so little that their broad picture does for it, too. So it does in a drop.)
+		float kdSharp = kdMetal > 0.0 ? clamp( kdShare * 22.0 - 1.5, 0.0, 1.0 ) * ( 1.0 - kdBead ) : 1.0;
+		if ( kdSharp > 0.0 ) kdBroad = mix( kdBroad, kdAround( kdR, kdDull ), kdSharp );
+		outgoingLight = mix( outgoingLight, kdBroad + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.6 ) );
 		outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
 ${dropsGlint(LAMP)}		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
 		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 2.7, 0.13, 0.07 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );

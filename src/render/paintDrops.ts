@@ -164,15 +164,17 @@ export const DROPS_VERTEX = /* glsl */`
  * - While it rains, High and close by only: where a drop strikes, a ring runs outward for a moment.
  * - kdA and kdB: where the two axes of the plane point in the world, as if the car stood upright. kdLean: how the water leans along
  *   them, and how high it stands.
+ * - kdCalm: a glint fills a small part of its drop; where the drop itself is hardly more than a pixel, that pixel has only so much of
+ *   it. Without this the car glitters like snow as it moves.
  * - kdOwn: the edge of a drop that is turned to a lamp of the car itself (kdTo: near enough) has its light.
  * (Nothing here may come out as no number: the share of a lamp is held under 1 at the edge of a triangle, and no way has length 0.)
  */
 export const DROPS_BEND = /* glsl */`
 		vec3 kdFlat = kdN;
-		float kdBead = 0.0, kdRim = 0.0, kdOwn = 0.0;
+		float kdBead = 0.0, kdRim = 0.0, kdOwn = 0.0, kdCalm = 0.0;
 		if ( kdBeads.x > 0.0 ) {
 			vec3 kdSeeX = dFdx( vViewPosition ), kdSeeY = dFdy( vViewPosition );
-			float kdFar = 0.25 * log2( dot( kdSeeX, kdSeeX ) * dot( kdSeeY, kdSeeY ) + 1e-20 ), kdHold = clamp( - 7.0 - 1.19 * kdFar, 0.0, 1.0 );
+			float kdFar = 0.25 * log2( dot( kdSeeX, kdSeeX ) * dot( kdSeeY, kdSeeY ) + 1e-20 ), kdHold = clamp( - 7.7 - 1.19 * kdFar, 0.0, 1.0 );
 			if ( vKdSoak * kdHold > 0.004 ) {
 				float kdTop = vKdSurface.w * abs( vKdSurface.w ), kdEnd = vKdFinish.w * vKdFinish.w, kdSide = 1.0 - abs( kdTop ) - kdEnd, kdBlown = kdBeads.z;
 				bool kdOnTop = kdTop > max( kdSide, kdEnd ), kdBeside = ! kdOnTop && kdSide > kdEnd;
@@ -215,6 +217,7 @@ export const DROPS_BEND = /* glsl */`
 				kdBead = kdHere * kdHold;
 				if ( kdBead > 0.004 ) {
 					kdRim = 1.0 - kdLean.z;
+					kdCalm = clamp( - 2.2 - 0.36 * kdFar, 0.12, 1.0 );
 					vec3 kdA = vec3( vKdGone.w, 0.0, - vKdGone.z ), kdB = vec3( 0.0, - 1.0, 0.0 );
 					if ( kdOnTop ) kdB = vec3( - vKdGone.z, 0.0, - vKdGone.w ); else if ( kdBeside ) kdA = vec3( vKdGone.z, 0.0, vKdGone.w );
 					if ( vKdGone.y > 0.02 ) {
@@ -238,7 +241,7 @@ export const DROPS_LENS = /* glsl */`
 
 /** Fragment, before the lacquer: in one spot of every drop, where it mirrors the light of the day, it mirrors all of it. */
 export const DROPS_SHARE = /* glsl */`
-		if ( kdBead > 0.0 ) { float kdSpot = max( dot( kdR, kdDay ), 0.0 ); kdSpot *= kdSpot; kdSpot *= kdSpot; kdSpot *= kdSpot; kdShare += kdSpot * kdSpot * kdBead; }
+		if ( kdBead > 0.0 ) { float kdSpot = max( dot( kdR, kdDay ), 0.0 ); kdSpot *= kdSpot; kdSpot *= kdSpot; kdSpot *= kdSpot; kdShare += kdSpot * kdSpot * kdBead * kdCalm; }
 `;
 
 /**
@@ -254,9 +257,9 @@ export const dropsGlint = (lamp: { spacing: number; height: number; arm: number 
 				float kdLit = max( dot( kdR, kdPost ), 0.0 ) * inversesqrt( dot( kdPost, kdPost ) ); kdLit *= kdLit; kdLit *= kdLit; kdLit *= kdLit;
 				kdSpot += 1.5 * ( 1.0 - kdCover ) * kdLit * kdLit;
 			}
-			vec3 kdShine = kdLocal * kdSpot;
+			vec3 kdShine = kdLocal * ( kdSpot * kdCalm );
 			if ( kdBeacons > 0.0 ) kdShine += kdBeaconMirror( vKdWorld, kdR, 1.2, 9.0 ) * 1.5;
-			if ( kdOwn > 0.0 ) kdShine += ( KD_ON_CAR.z > 0.0 ? vec3( 1.9, 1.8, 1.6 ) : vec3( 2.4, 0.12, 0.06 ) ) * ( kdOwn * max( kdCarLights, 0.2 ) );
+			if ( kdOwn > 0.0 ) kdShine += ( KD_ON_CAR.z > 0.0 ? vec3( 1.9, 1.8, 1.6 ) : vec3( 2.4, 0.12, 0.06 ) ) * ( kdOwn * kdCalm * max( kdCarLights, 0.2 ) );
 			outgoingLight += kdShine * kdBead;
 		}
 `;
