@@ -21,6 +21,8 @@ const BEND = 1 / 1600;
 const GAP = 40;
 /** Radius of a sharp bend (at 200 km/h it pulls with 6.9 m/s2 and more), and of one that is not worth more than "easy" (3.1), m; and what counts as long, m. */
 const SHARP = 450, EASY = 1000, LONG = 340;
+/** At 200 km/h no tyre holds a bend that is tighter than about 245 m (in the wet it needs more): the guide has to say so. */
+const BRAKE = 290;
 
 export class RoadNotes {
   /** What comes next, the nearest first: `count` of them. */
@@ -65,6 +67,6 @@ export class RoadNotes {
 export function noteText(n: Readonly<Note>): string {
   if (n.kind === 'tunnel') return 'Tunnel';
   if (n.kind === 'gate') return 'Finish';
-  const how = n.radius < SHARP ? 'Sharp ' : n.radius > EASY ? 'Easy ' : '';
+  const how = n.radius < BRAKE ? 'Brake, sharp ' : n.radius < SHARP ? 'Sharp ' : n.radius > EASY ? 'Easy ' : '';
   return `${how}${how ? n.kind : n.kind === 'left' ? 'Left' : 'Right'} bend${n.length > LONG ? ', long' : ''}`;
 }

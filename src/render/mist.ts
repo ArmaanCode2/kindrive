@@ -141,6 +141,20 @@ export class Mist {
     this.scene.add(all);
   }
 
+  /** The shader that shrinks the picture (it is in no scene that the game makes ready): made and used once, into a target as in lay(). */
+  async ready(renderer: THREE.WebGLRenderer): Promise<void> {
+    const target = new THREE.WebGLRenderTarget(4, 4), before = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    const made = renderer.compileAsync(this.scene, this.camera);
+    renderer.setRenderTarget(before);
+    await made;
+    const now = renderer.getRenderTarget();
+    renderer.setRenderTarget(target);
+    renderer.render(this.scene, this.camera);
+    renderer.setRenderTarget(now);
+    target.dispose();
+  }
+
   /** Nothing outside can be made out: no mirror has to be drawn. */
   get full(): boolean { return this.amount >= 1; }
 
