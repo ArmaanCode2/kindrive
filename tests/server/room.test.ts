@@ -1671,6 +1671,20 @@ describe('away players', () => {
     expect(h.player(2)?.away).toBe(true);
   });
 
+  it('whoever only watched the end of a run is waited for again; a hidden tab, or somebody who has not been seen for ten minutes, is not', () => {
+    for (const [how, seconds, waited] of [['watches', 80, true], ['hidden', 80, false], ['long gone', 660, false]] as const) {
+      const h = new Harness(), [a, b, c] = h.startRun(3);
+      h.toT0(); h.drive(1000, [a, b, c]); h.send(c, { t: 'leaveCar' });
+      if (how === 'hidden') h.send(c, { t: 'pause', paused: true });
+      h.drive(seconds * 1000, [a, b]); expect(h.player(2), how).toMatchObject({ status: 'out', away: true });
+      for (const s of [a, b]) h.send(s, { t: 'leaveCar' });
+      expect(h.room.snapshot()!.phase, how).toBe('lobby'); expect(h.player(2)!.away, how).toBe(!waited);
+      for (const s of [a, b]) h.send(s, { t: 'ready', ready: true });
+      expect(h.room.snapshot()!.phase, how).toBe(waited ? 'lobby' : 'running');
+      if (waited) { h.send(c, { t: 'ready', ready: true }); expect(h.room.snapshot()!.phase, how).toBe('running'); expect(h.player(2)!.status).toBe('driving'); }
+    }
+  });
+
   it('someone out who voted for a restart is not away, and drives in the next run', () => {
     const h = new Harness();
     const [a, b, c] = h.startRun(3);
