@@ -1,7 +1,7 @@
 // Does every shader of the game compile, on every quality level? Types, tests and the build do not know: a shader that fails draws nothing, and nobody is told but the console.
 // Goes through High, Medium and Low, each with its shadows and without, by day, at dusk, at night, in clouds, rain, storm and fog, from outside and from the driver's seat, with a police car, a faded
 // car, a crash, the fog of Co-pilot and the change of level with F4. Fails (exit code 1) on any program that is not linked, any error of WebGL, and any error or warning of three.js or the page in the console.
-// BASE=http://127.0.0.1:5173 TIERS=high,mid,low node temp/tools/shaders.mjs. Needs only the page (npm run dev). About a minute.
+// BASE=http://127.0.0.1:5173 TIERS=high,mid,low node temp/tools/shaders.mjs. Needs only the page (npm run dev). About two minutes, one level 30 s.
 import { pathToFileURL } from 'node:url';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', tiers = (process.env.TIERS ?? 'high,mid,low').split(',');
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m;

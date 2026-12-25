@@ -71,8 +71,8 @@ describe('every shader', () => {
       const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
       m.onBeforeCompile(shader as never, null as never);
       for (const [light, lit] of [['shadows', SHADOWS], ['no shadows', NO_SHADOWS]] as const) for (const [number, many] of [['one', {}], ['many', { USE_INSTANCING: '', USE_INSTANCING_COLOR: '' }]] as const) {
-        const map = (m as THREE.MeshLambertMaterial).map ? { USE_MAP: '', USE_UV: '', MAP_UV: 'uv' } : {};
-        const defines = { ...LIT, ...lit, ...many, ...map, ...(m.defines as Record<string, string>) };
+        const map: Record<string, string> = (m as THREE.MeshLambertMaterial).map ? { USE_MAP: '', USE_UV: '', MAP_UV: 'uv' } : {};
+        const defines: Record<string, string> = { ...LIT, ...lit, ...many, ...map, ...(m.defines as Record<string, string>) };
         for (const text of [shader.vertexShader, TONE + shader.fragmentShader]) expect([kind, light, number, undeclared(active(text, defines))]).toEqual([kind, light, number, []]);
       }
     }

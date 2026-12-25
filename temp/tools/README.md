@@ -22,7 +22,7 @@ what fits in it and takes pictures. `lobby/play.mjs` plays a room with three pag
 room, Back, reload, a server that is not there. (The address has the code only when the maker is in: a script may send the friends off then.)
 
 `node temp/tools/shaders.mjs` (from the root of the project): does every shader compile? High, Medium and Low, with shadows and without, every weather, the driver's seat, police, a crash,
-Co-pilot's fog. Run it after any change to a shader: the tests and the build do not compile them. About a minute; TIERS=low for one level.
+Co-pilot's fog. Run it after any change to a shader: the tests and the build do not compile them. About two minutes; TIERS=low for one level.
 
 Create the `out` folder first. Results land in `out/browse-result.json`, `out/gcprobe.json` and screenshots.
 If the npx cache path in the scripts no longer exists, `npx playwright --version` repopulates it (that is a download, so only when you want to).
