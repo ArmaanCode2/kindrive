@@ -116,12 +116,12 @@ varying float vKdPart;
 varying vec3 vKdAcross;
 `;
 const FRAGMENT_PICTURE = /* glsl */`
+	// (Out here, and before any pixel is left out: elsewhere the steps from pixel to pixel would not hold in every browser.)
+	vec2 kdDx = dFdx( vMapUv ), kdDy = dFdy( vMapUv ), kdSlope = vec2( 0.0 );
 	if ( vKdPlate.z < 1.0 ) { // the same pixels are left out as of the car it is on (worldShading.ts, KD_FADE)
 		ivec2 kdAt = ivec2( gl_FragCoord.xy ) & 3; int kdX = kdAt.x ^ kdAt.y, kdStep = ( ( kdX & 1 ) << 3 ) | ( ( kdAt.y & 1 ) << 2 ) | ( kdX & 2 ) | ( ( kdAt.y & 2 ) >> 1 );
 		if ( float( kdStep ) + 0.5 > vKdPlate.z * 16.0 ) discard;
 	}
-	// (Out here: inside a condition the steps from pixel to pixel would not hold at its edge.)
-	vec2 kdDx = dFdx( vMapUv ), kdDy = dFdy( vMapUv ), kdSlope = vec2( 0.0 );
 	if ( vKdPart > 0.5 ) {
 		// Four places in every pixel, each in a picture twice as fine as usual: sharp, and still when it moves. (Where a letter is a pixel or two: as usual, or it would flicker.)
 		vec2 kdSize = vec2( ${PLATE.pixels[0].toFixed(1)}, ${(PLATE.pixels[1] * ROWS).toFixed(1)} );

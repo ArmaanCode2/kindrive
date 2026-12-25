@@ -90,6 +90,8 @@ describe('the plate itself', () => {
   it('leaves out the very pixels that its car leaves out when one can drive through it', () => {
     const car = compiled(patchSurface(new THREE.MeshLambertMaterial(), 'faded')).fragmentShader, own = compiled(plateMaterial(null)).fragmentShader, pattern = /kdStep = (\( \( kdX[^;]*);/;
     expect(pattern.exec(own)![1]).toBe(pattern.exec(car)![1]); expect(car).toContain('+ 0.5 > opacity * 16.0'); expect(own).toContain('+ 0.5 > vKdPlate.z * 16.0');
+    // (After that the steps from pixel to pixel are undefined.)
+    const steps = own.indexOf('dFdx( vMapUv ), kdDy = dFdy( vMapUv )'); expect(steps).toBeGreaterThan(0); expect(steps).toBeLessThan(own.indexOf('vKdPlate.z < 1.0'));
   });
 });
 
