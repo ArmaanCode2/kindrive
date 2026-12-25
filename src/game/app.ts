@@ -80,6 +80,7 @@ export class App {
       solo: () => this.solo(),
       create: (nickname) => void this.create(nickname),
       join: (code, nickname) => this.join(code, nickname),
+      named: (nickname) => { saveNickname(this.local, (this.nickname = nickname)); game.plates?.name(0, nickname); }, // (kept, or a solo drive would not know it)
       best: () => bestLine(game.best.value, game.speedUnits),
     }, this.nickname, driverPickers(store), soloSky.root);
     this.lobby = new LobbyScreen(uiRoot, {

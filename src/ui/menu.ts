@@ -9,6 +9,8 @@ export interface MenuActions {
   solo(): void;
   create(nickname: string): void;
   join(code: string, nickname: string): void;
+  /** The name is being typed: it stands on the car already. */
+  named(nickname: string): void;
   /** The best solo drive on this computer as a line of text; empty: none yet. */
   best(): string;
 }
@@ -48,7 +50,7 @@ export class StartMenu {
     this.nameEl.id = 'name-error';
     this.nameEl.setAttribute('role', 'status');
     this.nicknameInput.setAttribute('aria-describedby', this.nameEl.id);
-    this.nicknameInput.addEventListener('input', () => { this.nameEl.textContent = ''; });
+    this.nicknameInput.addEventListener('input', () => { this.nameEl.textContent = ''; this.actions.named(cleanNickname(this.nicknameInput.value)); });
     nickLabel.append(el('span', 'field-label', 'Nickname'), this.nicknameInput, this.nameEl);
 
     this.homeRow = el('div', 'menu-actions');
