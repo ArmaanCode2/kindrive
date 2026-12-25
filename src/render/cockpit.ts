@@ -7,7 +7,7 @@ import { DEFAULT_CAR, specOf, type CarId } from '../vehicle/cars';
 import { ORIGIN, SHAPES } from '../vehicle/shapes';
 import type { Road } from '../world/road';
 import type { LookId } from '../game/characters';
-import { AvatarInstances } from './avatar';
+import { AvatarInstances, seated, seatSize } from './avatar';
 import { cabinOf } from './cabinKit';
 import { DRIVER_EYE } from './cameras';
 import { INSIDES } from './cars';
@@ -16,6 +16,7 @@ import { DashDisplay, type DashState } from './cockpitTextures';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import { crackTexture, INTACT, type WindshieldState } from './glass';
 import { INSIDE, interiorMaterial } from './interior';
+import { newPosture, posture } from './lookRound';
 import { unpackMesh } from './models/pack';
 import { personHand, personPack } from './people';
 import type { Sleeve } from './people/pack';
@@ -141,6 +142,8 @@ export interface CockpitState {
   steer: number; speedKmh: number; distanceKm: number; now: number;
   /** Gear (-1 reverse), revs, and where the red begins for what is under the bonnet now: in a police chase not the car's own engine. */
   gear: number; rpm: number; redline: number;
+  /** How far whoever drives has turned their head, rad: their arms go along. */
+  turned?: number;
   /** Dash display in miles (settings). */
   mph?: boolean;
   /** Hazard tell-tale lit this frame. */
@@ -202,8 +205,9 @@ export class Cockpit {
   });
   private readonly tmp = new THREE.Vector3();
   private readonly tmp2 = new THREE.Vector3();
-  private readonly shoulderL = new THREE.Vector3();
-  private readonly shoulderR = new THREE.Vector3();
+  private readonly shoulder = new THREE.Vector3();
+  private readonly posture = newPosture();
+  private readonly body = new THREE.Matrix4();
   private readonly wheelCentre = new THREE.Vector3();
   private reach = 0.2;
   private readonly armGeo: THREE.BufferGeometry;
@@ -303,15 +307,13 @@ export class Cockpit {
     this.car = car;
     this.shown = -1;
     this.shape(car);
-    const o = (this.inside = INSIDES[car]), w = steeringOf(car), hip = SHAPES[car].seats[0];
+    const o = (this.inside = INSIDES[car]), w = steeringOf(car);
     this.wheelCentre.set(w.at[0], w.at[1] - ORIGIN, w.at[2]);
     this.tiltEuler.set(w.tilt, 0, 0);
     this.reach = w.radius * o.grip;
     this.rim.scale.setScalar(w.radius);
     this.wheel.position.copy(this.wheelCentre);
     this.hands.geometry = handsOf(car, this.look);
-    this.shoulderL.set(hip[0] + SHOULDER.x, hip[1] + SHOULDER.y, hip[2] + SHOULDER.z);
-    this.shoulderR.set(hip[0] - SHOULDER.x, hip[1] + SHOULDER.y, hip[2] + SHOULDER.z);
     // Displays: each a flat piece of the one picture, facing the driver (-Z).
     this.display.setCar(o);
     for (const s of this.screens) { this.root.remove(s); s.geometry.dispose(); }
@@ -358,8 +360,9 @@ export class Cockpit {
     this.rimMat.uniforms.uPart.value.multiplyMatrices(this.wheel.matrix, this.rim.matrix);
 
     // The hands turn with the rim. Wheel-space +X is the car's left.
-    this.placeArm(this.armL, this.shoulderL, left + wheelAngle);
-    this.placeArm(this.armR, this.shoulderR, right + wheelAngle);
+    seated(this.carId, 0, posture(this.carId, 0, s.turned ?? 0, this.posture), this.body);
+    this.placeArm(this.armL, 1, left + wheelAngle);
+    this.placeArm(this.armR, -1, right + wheelAngle);
 
     // The world's light in the car's axes.
     INSIDE.uTurn.value.setFromMatrix4(this.root.matrixWorld.makeRotationFromQuaternion(carRot));
@@ -490,8 +493,10 @@ export class Cockpit {
     this.camera.layers.enableAll();
   }
 
-  /** Point an arm (modelled along +Z, hand at z = 1) from the shoulder to a point on the rim, in car space. */
-  private placeArm(arm: THREE.Mesh, shoulder: THREE.Vector3, rimAngle: number): void {
+  /** Point an arm (modelled along +Z, hand at z = 1) from the left (1) or right (-1) shoulder to a point on the rim, in car space. */
+  private placeArm(arm: THREE.Mesh, side: number, rimAngle: number): void {
+    // (It goes along with the body; that may be drawn a little smaller, the arms are not.)
+    const from = this.tmp.set(side * SHOULDER.x, SHOULDER.y, SHOULDER.z), shoulder = this.shoulder.copy(from).applyMatrix4(this.body).addScaledVector(from, 1 - seatSize(this.carId, 0));
     this.tmp.set(Math.cos(rimAngle) * (this.reach + 0.02), Math.sin(rimAngle) * (this.reach + 0.02), -0.02).applyEuler(this.tiltEuler).add(this.wheelCentre);
     this.tmp2.copy(this.tmp).sub(shoulder);
     const len = this.tmp2.length();

@@ -34,7 +34,7 @@ import { InputManager } from '../input/input';
 import { CAR_FLAG, MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult } from '../net/protocol';
 import { hashInts } from '../core/prng';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
-import { personLevel, seatEye } from '../render/avatar';
+import { personLevel } from '../render/avatar';
 import { GHOST_OPACITY, ghostWreckPose, GhostWreckView, PLAYER_REST_HEIGHT, trafficRestHeight } from '../render/ghostWreck';
 import {
   compileAhead, CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, screenOf, SHATTERED, hitShift, warmCrashEffects, WindshieldDecals, type WindshieldState,
@@ -1646,7 +1646,7 @@ export class Game {
     this.shards.update(viewSeconds);
     // Camera: the seat's eye in cockpit view; a spectator's cockpit turns with the target driver's head.
     const seenCar = shownAs(viewing && watched >= 0 ? session!.carOf(watched) : this.sim.car.id);
-    seatEye(seenCar, viewing ? session!.watchedSeat : 0, this.rig.eye);
+    this.rig.sit(seenCar, viewing ? session!.watchedSeat : 0);
     this.rig.follow(SHAPES[seenCar].length, SHAPES[seenCar].height);
     const followHead = viewing && session!.viewMode === 'spectate' && watched >= 0;
     this.rig.baseYaw = followHead ? session!.heads[watched].yaw : 0;
@@ -1704,7 +1704,7 @@ export class Game {
       WORLD.kdAirLit.value = air;
       const inCar = viewing ? watched : session ? session.you : -1, engine = viewing ? this.farEngines[Math.max(0, watched)] : sim.snapshot, shown = past ? this.slow.own : engine;
       this.cockpit.update(this.seenPos, this.seenRot, this.rig.camera, {
-        steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph',
+        steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph', turned: !viewing ? this.ownHead.yaw : watched >= 0 ? session!.heads[watched].yaw : 0,
         gear: shown.gear, rpm: shown.rpm, redline: engine.redline,
         hazardLit: lit && session !== null && inCar >= 0 && session.carHazards(inCar),
         road: blind ? undefined : sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),
