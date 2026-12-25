@@ -45,7 +45,7 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
           const d = Math.abs(o.worldZ - b.worldZ);
           if (d < least) { least = d; to = o.you; }
         }
-        if (to >= 0 && b.farBehind) b.catchUp();
+        if ((to >= 0 && b.farBehind) || b.lostRunner >= 0) b.catchUp();
         if (to >= 0 && t > HEAD_START_MS + 3000 && b.laySpikes()) asked++;
       }
       b.chase(to);

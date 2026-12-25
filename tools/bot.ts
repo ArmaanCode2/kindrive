@@ -520,6 +520,8 @@ export class Bot {
   /** Turn bumping on or off for the next run (only the room's leader's word counts). */
   /** Police chase: left behind, and may come back to the others; and R, which does it. */
   get farBehind(): boolean { return this.session?.farBehind ?? false; }
+  /** Police: the runner we were behind as they crashed (-1: none). */
+  get lostRunner(): number { return this.session?.lostRunner ?? -1; }
   catchUp(): void { this.session?.toggleRestart(); }
 
   chooseRace(race: RaceChoice): void {

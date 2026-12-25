@@ -88,8 +88,8 @@ function parsePlayer(v: unknown): PlayerInfo | null {
   }
   if (v.back !== undefined) {
     const b = v.back;
-    if (!isObj(b) || !isInt(b.life, 1, MAX_LIFE) || !isTime(b.ms) || !isNum(b.z) || (b.far !== undefined && b.far !== true)) return null;
-    player.back = { life: b.life, ms: b.ms, z: b.z, ...(b.far ? { far: true } : {}) };
+    if (!isObj(b) || !isInt(b.life, 1, MAX_LIFE) || !isTime(b.ms) || !isNum(b.z) || (b.far !== undefined && b.far !== true) || (b.with !== undefined && !isInt(b.with, 0, MAX_PLAYERS - 1))) return null;
+    player.back = { life: b.life, ms: b.ms, z: b.z, ...(b.far ? { far: true } : {}), ...(b.with === undefined ? {} : { with: b.with }) };
   }
   if (v.wins !== undefined) {
     if (!isInt(v.wins, 0, MAX_WINS)) return null;

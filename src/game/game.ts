@@ -269,7 +269,7 @@ export class Game {
   private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '', place: '', of: '', tags: null };
   /** Modes with rules of their own: what they show and say. */
   private readonly modes: ModeView;
-  private readonly ground: Ground = { viewing: false, crashed: false, ownZ: 0, watched: -1 };
+  private readonly ground: Ground = { viewing: false, crashed: false, ownZ: 0, watched: -1, key: 'R' };
   /** When the room had our time at the gate, and whether our place was told. */
   private finishAt = Number.NaN;
   private placeTold = false;
@@ -1062,6 +1062,7 @@ export class Game {
     const g = this.ground;
     g.viewing = viewing; g.ownZ = this.focusWorldZ; g.watched = this.watchedNow;
     g.crashed = this.crash.flow.crashed;
+    g.key = this.input.padInUse ? 'Back' : 'R';
     if (this.modes.frame(session, g, now)) return;
     const race = session && session.timelineRunId >= 0 ? session.timelineRace : CRUISE, room = session?.state.room;
     if (!session || race.km === 0 || room?.phase !== 'running') { this.runHud.race(null, this.units, now); return; }

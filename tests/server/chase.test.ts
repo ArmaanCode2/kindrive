@@ -402,6 +402,50 @@ describe('police chase', () => {
     expect(result.outcome).toBe('crashed'); expect(Math.abs(result.timeMs - at)).toBeLessThan(5);
   });
 
+  /** The police car 20 m behind a runner for five seconds, then the runner crashes. */
+  const behind = (): { d: Drive; r: number; c: number } => {
+    const d = new Drive(3), [r, far] = d.runners, c = d.cop;
+    d.pass(HEAD_START_MS);
+    d.cars[far] = { x: 0, z: 2000, v: 40 }; d.cars[r] = { x: 0, z: 1000, v: 40 }; d.cars[c] = { x: 1, z: 980, v: 40 };
+    d.pass(CATCH_MS - 3000);
+    d.crash(r);
+    return { d, r, c };
+  };
+
+  it('police who were right behind a runner as they crashed come back with them, and the clock goes on where it was', () => {
+    const { d, r, c } = behind(), back = (i: number) => d.room.players[i].back;
+    d.pass(400);
+    for (let i = 0; i < 3; i++) d.h.send(d.socks[c], { t: 'catchUp' }); // (told again does no harm)
+    expect(back(c)).toEqual({ life: 1, ms: back(r)!.ms + 300, z: expect.any(Number), far: true, with: r });
+    d.pass(back(r)!.ms - d.runMs + 100, [c, r]);
+    d.cars[r] = { x: 0, z: 1200, v: 25 }; d.tell(r);
+    d.pass(300, [c]);
+    d.cars[c] = { x: 1, z: d.cars[r].z - 20, v: 25 }; d.tell(c);
+    expect(d.believed(c)).toBeCloseTo(d.cars[c].z, 1);
+    const from = d.runMs;
+    d.h.send(d.socks[c], { t: 'catchUp' });
+    expect(back(c)!.life).toBe(1); // (and not again for the same crash)
+    d.pass(5000);
+    expect(d.chase.joined).toEqual([{ slot: r, ms: expect.any(Number), by: c }]);
+    expect(Math.abs(d.chase.joined[0].ms - from - 3200)).toBeLessThan(600);
+  });
+
+  it('but not police who were behind nobody, nor much later, nor the one who crashed', () => {
+    const { d, r, c } = behind(), lives = (i: number) => d.room.players[i].back?.life ?? 0;
+    d.h.send(d.socks[r], { t: 'catchUp' });
+    expect(lives(r)).toBe(1); // (their crash)
+    d.cars[c].v = 20; d.cars[r].z -= 50;
+    d.pass(COME_BACK_MS + 5600);
+    d.h.send(d.socks[c], { t: 'catchUp' });
+    expect(lives(c)).toBe(0);
+    const o = new Drive(3), [a, far] = o.runners;
+    o.pass(HEAD_START_MS);
+    o.cars[far] = { x: 0, z: 2000, v: 40 }; o.cars[a] = { x: 0, z: 1000, v: 40 }; o.cars[o.cop] = { x: 1, z: 900, v: 40 };
+    o.pass(5000); o.crash(a); o.pass(400);
+    o.h.send(o.socks[o.cop], { t: 'catchUp' });
+    expect(o.room.players[o.cop].back).toBeUndefined();
+  });
+
   it.each([['right away', 0], ['only after the clock has waited long enough', CATCH_KEPT_MS]] as const)('a crash is no way out: police behind them again %s', (_, later) => {
     const d = new Drive(3), [r, far] = d.runners, c = d.cop;
     d.pass(HEAD_START_MS);

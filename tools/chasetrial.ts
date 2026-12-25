@@ -3,7 +3,7 @@
 // rules (another police car, another clock, what a crash costs). The drivers are no people: what counts is how the numbers change, and that
 // no side always wins.
 import { hashInts, Rng } from '../src/core/prng';
-import { behind, CatchClocks, CHASE_MS_PER_KM, FRESH_MS, HEAD_START_MS, policeFor, reachOf } from '../src/game/chase';
+import { behind, CatchClocks, CHASE_MS_PER_KM, FRESH_MS, HEAD_START_MS, policeFor, reachOf, WITH_M } from '../src/game/chase';
 import { ClosePasses } from '../src/game/closePass';
 import { gateZ } from '../src/game/race';
 import { Simulation, type SimInput } from '../src/game/simulation';
@@ -36,8 +36,8 @@ export interface Rules {
   dodgeMs?: number; hideS?: number;
   /** Police who have overtaken every runner may come back so far behind the last one, m, more than what counts as right behind. */
   turnsM?: number;
-  /** Whoever was right behind a runner who crashed may come back with them, so far behind them, m. */
-  withM?: number;
+  /** Whoever was right behind a runner who crashed comes back with them, as in the game (WITH_M). */
+  together?: boolean;
   /** A crash with police behind puts the clock at least here, ms. */
   jumpMs?: number;
   /** The police start so much later, s. Whoever of them is `far` m behind the last runner may come back `near` m behind them. */
@@ -72,8 +72,8 @@ class Racer {
   done = false; until = 0; again = 0;
   /** Stays behind the police until then, ms; and how long police have been right behind them without a break, ms. */
   hides = 0; hot = 0;
-  /** Has crashed, and the police who were behind them have not come back with them yet. */
-  lost = false;
+  /** How many police came back with them last, and when. */
+  back = { t: -1, n: 0 };
   /** Where and how fast it was when it crashed. */
   readonly hit = { z: 0, v: 0 };
   lane: number;
@@ -193,7 +193,7 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
           if (!c.police && rules.jumpMs !== undefined && clocks.ms[c.slot] > 0 && clocks.waits(c.slot, t) === 0) clocks.ms[c.slot] = Math.max(clocks.ms[c.slot], rules.jumpMs);
           if (dodges) { c.hides = t + (rules.hideS ?? 60) * 1000; c.hot = 0; }
           c.hit.z = crash?.pz ?? c.z; c.hit.v = crash ? Math.hypot(crash.vx, crash.vz) : Math.hypot(c.vx, c.vz);
-          c.until = t + rules.backS * 1000; c.lost = true;
+          c.until = t + rules.backS * 1000;
           if (rules.crash === 'joins') clocks.stop(c.slot);
           if (!c.police && rules.crash === 'joins') join(c, t);
           else if (!c.police && rules.crash === 'ends') { c.done = true; out.out++; }
@@ -203,7 +203,8 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
           c.until = 0;
           if (rules.crash === 'joins') c.put(seed, t, last.z - 200, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); else c.put(seed, t, c.hit.z - 50, Math.max(SLOWEST_BACK, c.hit.v / 2), cars);
         }
-        if (rules.withM !== undefined && c.police) for (const r of runs) if (r.until === 0 && t >= r.until && clocks.by[r.slot] === c.slot && r.lost && clocks.waits(r.slot, t) > 0) { r.lost = false; c.put(seed, t, r.z - rules.withM, Math.max(SLOWEST_BACK, r.vz), cars); }
+        const with_ = rules.together && c.police && c.until === 0 ? clocks.lost(c.slot, t) : -1, r = with_ < 0 ? undefined : runs.find((x) => x.slot === with_ && x.until === 0);
+        if (r) { r.back = r.back.t === t ? { t, n: r.back.n + 1 } : { t, n: 0 }; clocks.takes(with_, c.slot, t); c.put(seed, t, r.z - WITH_M - 12 * r.back.n, Math.max(SLOWEST_BACK, r.vz), cars); }
         if (rules.turnsM !== undefined && c.police && t > head && t / 1000 > c.again && runs.every((r) => r.z < c.z - 20) && t >= last.until) { c.again = t / 1000 + CATCH_UP_S; c.put(seed, t, last.z - within - rules.turnsM, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); }
         if (!c.police && c.z >= gate) { c.done = true; out.away++; out.won = 1; clocks.stop(c.slot); }
         if (c.police && t > head + 5000 && t / 1000 > c.again && last.z - c.z > far) { c.again = t / 1000 + CATCH_UP_S; c.put(seed, t, last.z - near, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); }
@@ -216,7 +217,7 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
         if (r.police || r.done) continue;
         if (r.until > t) { fell[r.slot] = 1; if (rules.keepMs !== 0) clocks.away(r.slot, t); else clocks.stop(r.slot); continue; }
         let by = -1, least = Infinity, any = rules.runsOut === true;
-        for (const p of cars) if (p.police && t >= p.from && p.until <= t) { if (p.z <= r.z) any = true; const d = behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz, within); if (d >= 0 && d < least) { least = d; by = p.slot; } }
+        for (const p of cars) if (p.police && t >= p.from && p.until <= t) { if (p.z <= r.z) any = true; const d = behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz, within); if (d >= 0) clocks.sees(r.slot, p.slot, t); if (d >= 0 && d < least) { least = d; by = p.slot; } }
         const ms = clocks.step(r.slot, t, by, any), before = was[r.slot];
         r.hot = by >= 0 ? r.hot + 200 : 0;
         was[r.slot] = ms;

@@ -1,6 +1,6 @@
 // The rules of the police chase (game/chase.ts): who is police when, what counts as right behind somebody, and the clock.
 import { describe, expect, it } from 'vitest';
-import { behind, CATCH_KEPT_MS, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, type ChaseState } from '../../src/game/chase';
+import { behind, CATCH_KEPT_MS, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, WITH_MS, type ChaseState } from '../../src/game/chase';
 import { ChaseSight } from '../../src/game/chaseSight';
 import type { RemoteCar } from '../../src/game/multiplayer';
 import { choiceOf, compareResults, winnersOf } from '../../src/game/race';
@@ -96,6 +96,41 @@ describe('a runner who stays back after a crash', () => {
     }
     expect(out.length).toBe(1);
     expect(Math.abs(out[0] - pass - 2000)).toBeLessThanOrEqual(400);
+  });
+});
+
+describe('police who were right behind a runner as they crashed', () => {
+  const at = HEAD_START_MS, clocks = (gap?: number): { c: CatchClocks; t: number } => {
+    // Police 0 and 2 behind runner 1 for 5 s, police 2 not in the last two; then the runner lies there.
+    const c = new CatchClocks(gap); let t = at;
+    for (; t <= at + 5000; t += 200) { c.sees(1, 0, t); if (t <= at + 3000) c.sees(1, 2, t); c.step(1, t, 0); }
+    for (; t < at + 8800; t += 200) c.away(1, t);
+    return { c, t };
+  };
+  it('may come back with them, all who were behind them at that moment and nobody else, once for each crash', () => {
+    const { c, t } = clocks();
+    expect([c.lost(0, t), c.lost(2, t), c.lost(3, t), clocks(3000).c.lost(2, t)]).toEqual([1, -1, -1, 1]);
+    c.takes(1, 0, t);
+    expect(c.lost(0, t)).toBe(-1);
+    // Found, and another crash.
+    for (let k = t; k <= t + 1400; k += 200) { c.sees(1, 0, k); c.step(1, k, 0); }
+    expect(c.lost(0, t + 1400)).toBe(-1);
+    c.away(1, t + 1600);
+    expect([c.lost(0, t + 1600), c.ms[1]]).toEqual([1, 6400]);
+  });
+
+  it('until five seconds after the runner is back, and not once they have found them by themselves', () => {
+    const { c, t } = clocks();
+    c.step(1, t, -1, false);
+    expect([c.lost(0, t + WITH_MS), c.lost(0, t + WITH_MS + 200)]).toEqual([1, -1]);
+    for (let k = t + 200; k <= t + 1400; k += 200) c.step(1, k, 0);
+    expect(c.lost(0, t + 1400)).toBe(-1);
+  });
+
+  it('nobody has a clock on a runner who has none', () => {
+    const c = new CatchClocks();
+    c.step(1, at, -1); c.away(1, at + 200);
+    expect(c.lost(0, at + 200)).toBe(-1);
   });
 });
 

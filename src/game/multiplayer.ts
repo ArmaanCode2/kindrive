@@ -53,7 +53,7 @@ import { acceptSample, fillCarState, poseRunMs, SendSchedule } from './carState'
 import type { BumpCars } from './bumpCars';
 import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
-import { everPolice, HEAD_START_MS, isPolice, reachOf, waits, type ChaseState } from './chase';
+import { everPolice, HEAD_START_MS, isPolice, reachOf, waits, WITH_M, type ChaseState } from './chase';
 import { spikesIn } from './spikes';
 import { CRUISE, levelOf, modeOf, sameRace, startZ, type RaceChoice } from './race';
 import { blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
@@ -188,6 +188,9 @@ const SAME_PLACE_M = 120;
 const PLACE_EVERY_MS = 200;
 /** After R brought us back to the chase, the key does nothing for so long. */
 const CATCH_UP_KEY_MS = 4000;
+/** Police who want to come back with a runner who crashed ask again so often, and wait so long for the first place of that car. */
+const ASK_BACK_MS = 500;
+const WITH_WAIT_MS = 1500;
 
 /** Our own crash in a run. */
 interface OwnCrash {
@@ -788,13 +791,24 @@ export class MultiplayerSession {
     if (this.presentRunMs() < 0 || !this.takeTap()) return;
     // Police chase, left behind: the same key brings the car back to the others. (Pressed again on the way there, it is no vote.)
     const now = this.localNow();
-    if (this.farBehind) { this.caughtUpAt = now; this.conn.sendControl({ t: 'catchUp' }); }
+    this.asksBack = this.lostRunner >= 0;
+    if (this.farBehind || this.asksBack) { this.caughtUpAt = now; this.conn.sendControl({ t: 'catchUp' }); }
     else if (now - this.caughtUpAt > CATCH_UP_KEY_MS) this.conn.sendControl({ t: 'restart', press: !me.restart });
   }
 
+  /** Said again until the room has it: the clock it goes by can be a second behind ours, and there is no time to press twice. */
+  private syncBack(now: number): void {
+    if (!this.asksBack || now - this.caughtUpAt < ASK_BACK_MS) return;
+    this.asksBack = this.lostRunner >= 0;
+    if (!this.asksBack || this.conn?.state !== 'open') return;
+    this.caughtUpAt = now;
+    this.conn.sendControl({ t: 'catchUp' });
+  }
+  private asksBack = false;
+
   /** What R does now: a vote for another run, or one as soon as the countdown is over, or nothing of the kind (police far behind the others come back with it). */
   get voting(): 'now' | 'soon' | 'none' {
-    if (this.state.failure || this.state.room?.phase !== 'running' || this.farBehind || this.localNow() - this.caughtUpAt <= CATCH_UP_KEY_MS) return 'none';
+    if (this.state.failure || this.state.room?.phase !== 'running' || this.farBehind || this.lostRunner >= 0 || this.localNow() - this.caughtUpAt <= CATCH_UP_KEY_MS) return 'none';
     return this.presentRunMs() < 0 ? 'soon' : 'now';
   }
 
@@ -1232,8 +1246,10 @@ export class MultiplayerSession {
     this.livedLife = back.life;
     // Police from far behind: near the last runner, as fast as they are. After a crash: a little behind it, at half the speed before it.
     // (Nobody but this page knows that speed exactly. If it is lost, too, the place the room has heard of last will do.)
-    const last = back.far ? this.lastRunner() : -1, c = this.ownCrash, hit = c !== null && c.runId === this.appliedRunId && c.life === back.life - 1 ? c.state : null;
-    const z = last >= 0 ? this.remotes[last].pose.pz - reachOf(this.timelineTraffic).near : back.far ? back.z : (hit?.pz ?? back.z) - COME_BACK_M;
+    const beside = back.with ?? -1, seen = beside >= 0 && this.remotes[beside].visible;
+    if (beside >= 0 && !seen && this.runMs() < back.ms + WITH_WAIT_MS) return;
+    const last = beside >= 0 ? (seen ? beside : -1) : back.far ? this.lastRunner() : -1, c = this.ownCrash, hit = c !== null && c.runId === this.appliedRunId && c.life === back.life - 1 ? c.state : null;
+    const z = last >= 0 ? this.remotes[last].pose.pz - (beside >= 0 ? WITH_M : reachOf(this.timelineTraffic).near) : back.far ? back.z : (hit?.pz ?? back.z) - COME_BACK_M;
     const speed = last >= 0 ? Math.min(CATCH_UP_FASTEST, Math.max(COME_BACK_SLOWEST, this.remotes[last].pose.vz)) : speedBack(hit === null ? 0 : Math.hypot(hit.vx, hit.vz));
     this.ownCrash = null;
     this.schedule.reset(); // (the first place of this life goes out at once)
@@ -1303,6 +1319,12 @@ export class MultiplayerSession {
     if (!this.driving || !this.police(this.state.you) || this.heldMs() > 0 || !(this.newestOwnBack() <= this.runMs())) return false;
     const last = this.lastRunner(), s = this.opts.host.snapshot;
     return last >= 0 && s.carCurr.z + s.originZ < this.remotes[last].pose.pz - reachOf(this.timelineTraffic).far;
+  }
+
+  /** Police chase: we are police and were right behind this runner as they crashed: we may come back with them. -1: there is none. */
+  get lostRunner(): number {
+    const you = this.state.you;
+    return !this.driving || !this.police(you) || this.heldMs() > 0 || this.crashedIn(this.appliedRunId, this.livedLife) || !(this.newestOwnBack() <= this.runMs()) ? -1 : this.sight.lost(you);
   }
 
   /** Police chase: the runner in front, or the last one that is left, as we see them; -1: none. `last`: only if there is no other. */
@@ -1442,6 +1464,7 @@ export class MultiplayerSession {
     this.syncPass();
     this.syncTouch(now);
     this.syncLeave(now);
+    this.syncBack(now);
     if (conn && this.driving) {
       const host = this.opts.host;
       const runMs = this.runMs();
