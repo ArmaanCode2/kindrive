@@ -67,7 +67,6 @@ import { Rain } from '../render/rain';
 import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
 import { RoadEffects } from '../render/roadEffects';
-import { LampCones } from '../render/lampCones';
 import { RoadLights } from '../render/roadLights';
 import { SPARKS } from '../render/sparks';
 import { Courier, moving } from '../render/uploads';
@@ -554,7 +553,7 @@ export class Game {
     this.chunks.plantShadows.share(this.trafficView.shadows.uniforms);
     this.cabins = new CabinRenderer(this.ctx.scene);
     this.glows = new Glows(this.ctx.scene, LIGHTS_LAYER);
-    this.roadLights = new RoadLights(this.glows, new LampCones(this.ctx.scene));
+    this.roadLights = new RoadLights(this.glows);
     this.police = new PoliceCars(this.ctx.scene, this.carMaterial, this.fadedMaterial, 1 << MIRRORED_LAYER);
     this.police.setShadows(shadows);
     this.effects = new RoadEffects(this.ctx.scene, this.sim.road);
@@ -2137,7 +2136,7 @@ export class Game {
     this.roadLights.eye.set(camera.position.x, WORLD.kdRoadY.value, camera.position.z);
     this.roadLights.wet = c.wet * (1 - this.carCover);
     const range = this.tier.drawDistance * l.fogFar;
-    this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps, w.kdAirLit.value > 0 ? 0 : 0.03 + 0.09 * Math.min(1, c.fog + 0.5 * c.rain));
+    this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
     const drops = c.rain * (1 - this.carCover);
     if (!cockpitView) this.cockpit.rainGlass.update(worldSeconds, drops, this.focusSpeed, this.cabinLight); // the wipers go on, seen or not
     if (cockpitView) {
