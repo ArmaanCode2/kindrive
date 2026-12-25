@@ -8,8 +8,8 @@ import { ROAD } from './road';
 import { inTunnel, workNear, BRIDGE } from './works';
 
 export const PINE = 0, LEAFY = 1, BUSH = 2, TUFT = 3, BOULDER = 4, PALM = 5, CACTUS = 6;
-export interface Plant { kind: number; /** Metres along the road, from its middle, and outside the rail. */ z: number; offset: number; out: number; size: number; turn: number; r: number; g: number; b: number }
-export const newPlant = (): Plant => ({ kind: PINE, z: 0, offset: 0, out: 0, size: 1, turn: 0, r: 1, g: 1, b: 1 });
+export interface Plant { kind: number; /** Metres along the road, from its middle, and outside the rail. */ z: number; offset: number; out: number; size: number; /** The smaller half of its kind: the first to be left out where little can be seen. */ small: boolean; turn: number; r: number; g: number; b: number }
+export const newPlant = (): Plant => ({ kind: PINE, z: 0, offset: 0, out: 0, size: 1, small: false, turn: 0, r: 1, g: 1, b: 1 });
 
 const place = newPlace();
 /** No wood or stone nearer to the rail than this, metres: nothing hangs over the road. */
@@ -33,7 +33,7 @@ export function plantAt(seed: number, z0: number, chunk: number, i: number, p: P
   const side = h(0) < 0.5 ? -1 : 1, u = h(1), z = (p.z = z0 + h(2) * 100), lot = h(3);
   const at = placeAt(seed, z, place), second = h(12) < at.t, kind = second ? at.b : at.a, n = second ? at.nb : at.na;
   const l = 0.82 + 0.36 * h(8), warm = h(9); // no two quite the same green
-  p.turn = h(4) * Math.PI * 2;
+  p.turn = h(4) * Math.PI * 2; p.small = kind !== TOWN && kind !== COAST && h(7) < 0.5; // (h(7) is what makes one bigger than another; a gap in a row of street trees or palms would show)
   p.r = l * (0.92 + 0.22 * warm); p.g = l; p.b = l * (1.05 - 0.2 * warm);
   const put = (what: number, out: number, size: number): boolean => { p.kind = what; p.out = out; p.offset = side * (ROAD.outerEdge + out); p.size = size; return !underBridge(seed, z, p.offset) && !inTheWay(seed, z, p.offset); };
   const tint = (r: number, g: number, b: number): void => { p.r = l * r; p.g = l * g; p.b = l * b; };
@@ -88,7 +88,7 @@ export function tuftAt(seed: number, z0: number, chunk: number, i: number, p: Pl
   const out = 0.75 + (kind === FOREST || kind === COAST ? 6 : 11) * u * u, offset = side * (ROAD.outerEdge + out), few = kind === CANYON ? 0.12 : kind === TOWN ? 0.15 : kind === MOUNTAIN ? 0.3 : 1;
   if (inTunnel(seed, z) || (few < 1 && inTheWay(seed, z, offset))) return false; // (tunnels are in the mountains and the canyon only)
   if (h(3) >= few * (0.35 + woodland(seed + 2, z * 3, offset * 3))) return false;
-  p.kind = TUFT; p.z = z; p.offset = offset; p.out = out; p.size = 0.7 + 0.8 * h(7); p.turn = h(4) * Math.PI * 2;
+  p.kind = TUFT; p.z = z; p.offset = offset; p.out = out; p.size = 0.7 + 0.8 * h(7); p.small = h(7) < 0.5; p.turn = h(4) * Math.PI * 2;
   p.r = p.g = p.b = 0.75 + 0.4 * h(8);
   if (kind === FOREST) { p.r *= 0.7; p.g *= 0.85; p.b *= 0.7; }
   return true;

@@ -711,6 +711,37 @@ describe('head direction', () => {
     expect(session.heads[0].pitch).toBeCloseTo(0.3, 3);
     expect(session.heads[1].yaw).toBe(0);
   });
+
+  it('whoever looked over their shoulder when the run ended looks ahead again in the lobby', () => {
+    const [ann, ben] = [player(0), player(1)];
+    join(running([ann, ben])); frame();
+    conn.opts.events.onHeadState({ playerId: 0, yaw: -3.1, pitch: -0.4 });
+    for (let i = 0; i < 60; i++) frame();
+    expect(session.heads[0].yaw).toBeCloseTo(-3.1, 3);
+    // In the last seconds of the run everybody still sees them as they were.
+    conn.message({ t: 'room', room: lobby([{ ...ann, status: 'lobby' }, { ...ben, status: 'lobby' }]) });
+    for (let i = 0; i < 30; i++) frame();
+    expect(session.inEpilogue).toBe(true); expect(session.heads[0].yaw).toBeCloseTo(-3.1, 3);
+    conn.opts.events.onHeadState({ playerId: 0, yaw: -3.1, pitch: -0.4 }); // (a late one)
+    for (let i = 0; i < 600; i++) frame();
+    expect(session.inEpilogue).toBe(false); expect(session.heads[0].yaw).toBeCloseTo(0, 6); expect(session.heads[0].pitch).toBeCloseTo(0, 6);
+    conn.opts.events.onHeadState({ playerId: 0, yaw: -3.1, pitch: 0 });
+    for (let i = 0; i < 60; i++) frame();
+    expect(session.heads[0].yaw).toBeCloseTo(0, 6);
+  });
+
+  it('whoever comes into a slot does not take over where the one before them looked', () => {
+    const turn = (id: number) => { conn.opts.events.onHeadState({ playerId: id, yaw: 2.9, pitch: 0.3 }); for (let i = 0; i < 60; i++) frame(); expect(session.heads[id].yaw).toBeCloseTo(2.9, 3); };
+    const straight = { yaw: 0, pitch: 0 }, cid = player(2, { nickname: 'Cid', link: 7 }), others = [player(0), player(1)];
+    join(running([...others, cid])); frame(); turn(2);
+    // News about the same one changes nothing.
+    conn.message({ t: 'room', room: running([...others, { ...cid, hazards: true, status: 'paused' }]) }); expect(session.heads[2].yaw).toBeCloseTo(2.9, 3);
+    // They leave, and somebody else comes; or both at once, with another name or only another page.
+    conn.message({ t: 'room', room: running(others) }); expect(session.heads[2]).toEqual(straight);
+    conn.message({ t: 'room', room: running([...others, { ...cid, nickname: 'Dee' }]) }); frame(); expect(session.heads[2]).toEqual(straight);
+    turn(2); conn.message({ t: 'room', room: running([...others, cid]) }); frame(); expect(session.heads[2]).toEqual(straight);
+    turn(2); conn.message({ t: 'room', room: running([...others, { ...cid, link: 8 }]) }); frame(); expect(session.heads[2]).toEqual(straight);
+  });
 });
 
 describe('rejoining a run as a driver', () => {

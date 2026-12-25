@@ -86,13 +86,14 @@ const COCKPIT_DOWN = 0.045;
  * in `period` seconds. The numbers before that are the one view of who wants no movement.
  * The car stands in the right part of a wide picture (`side`: how far from the middle, 1 = the edge): the panel is on the left.
  * With friends in the lobby (`ROW`) from further away and with room on the right, where their cars stand in a line behind it.
+ * `aim`: how far over the middle of the car the camera looks, m. Under it, and the car stands higher: over the panel with the players.
  */
 export const SHOW = {
-  angle: 0.6, distance: 7.3, height: 0.62, fov: 34, side: 0.33, wide: 1.25, period: 26,
+  angle: 0.6, distance: 7.3, height: 0.62, fov: 34, side: 0.33, aim: 0.02, wide: 1.25, period: 26,
   dolly: { angle: [0.48, 0.9], distance: [8.2, 7.6], height: [1.05, 0.48], fov: [31, 35.5] },
 } as const;
 export const ROW = {
-  angle: 0.52, distance: 10, height: 1.15, fov: 34, side: 0,
+  angle: 0.52, distance: 10, height: 1.15, fov: 34, side: 0, aim: -0.8,
   dolly: { angle: [0.46, 0.56], distance: [10.2, 10.1], height: [1.4, 1], fov: [33, 34.5] },
 } as const;
 /** A little life in it: metres, and radians. */
@@ -472,7 +473,7 @@ export class CameraRig {
     if (around) cam.position.y = Math.max(cam.position.y, around.floor(cam.position.x, cam.position.z) + SHOW_OVER_GROUND);
     cam.fov = fov;
     this.tmpTarget.copy(pos);
-    this.tmpTarget.y += (wide || half ? 0.02 : -0.5) + SHOW_HAND_TURN * unrest * far * hand(t, 4);
+    this.tmpTarget.y += (wide || half ? mix(SHOW.aim, ROW.aim, k) : -0.5) + SHOW_HAND_TURN * unrest * far * hand(t, 4);
     cam.lookAt(this.tmpTarget);
     if (wide || half) cam.rotateY(Math.atan((mix(SHOW.side, ROW.side, k) + (half ? this.panel - SHOW.side : 0)) * Math.tan((fov * Math.PI) / 360) * cam.aspect) + SHOW_HAND_TURN * unrest * hand(t, 5));
     cam.updateProjectionMatrix();

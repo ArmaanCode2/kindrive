@@ -45,6 +45,10 @@ const SHADOWS: readonly number[] = [CONE, CROWN, LUMP, NONE, LUMP, PALM_TOP, CRO
 const NEAR = { out: 48, ahead: 115, behind: 45 }, MIDDLE = 260;
 /** The levels are chosen again after this many metres. */
 const CHOOSE_EVERY = 18;
+/** In the dark the smaller half of the plants ends one by one over this share of the way there (setSmallSeen): driving on they come in one here, one there. A change is followed in steps of so many metres. */
+const SMALL_EDGE = 0.5, SMALL_STEP = 10;
+/** No land is ever drawn as far off as this, metres. */
+const NO_LAND = (MOST_AHEAD + 2) * CHUNK.length;
 const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
 
 interface Chunk {
@@ -84,10 +88,13 @@ export class ChunkManager {
   private readonly plantSize: { wide: number; high: number }[];
   private readonly plantSlope = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 2);
   private readonly plantOut = new Float32Array(MAX_CHUNKS * MAX_PLANTS);
+  private readonly plantSmall = new Uint8Array(MAX_CHUNKS * MAX_PLANTS);
   /** The way from each plant to the road along x and z, and how far that way its shadow may lie. */
   private readonly plantEnd = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 3);
   private readonly plant = newPlant();
   private near = true;
+  /** From here on, metres along the road from the camera, the smaller half of the plants is left out: more and more of them, then all. */
+  private smallSeen = Number.POSITIVE_INFINITY;
   private shadows = false;
   private eyeZ = 0;
   private chosenAt = Number.NaN;
@@ -225,6 +232,14 @@ export class ChunkManager {
   setNearDetail(on: boolean): void {
     if (on === this.near) return;
     this.near = this.plantShadows.shown = on;
+    this.plantsChanged = true;
+    this.packPlants();
+  }
+
+  /** How far the smaller half of the plants is drawn in this light, metres (smallPlantsSeen in scene.ts); asked in every picture, before it is drawn. */
+  setSmallSeen(metres: number): void {
+    if ((metres > NO_LAND && this.smallSeen > NO_LAND) || Math.abs(metres - this.smallSeen) < SMALL_STEP) return;
+    this.smallSeen = metres;
     this.plantsChanged = true;
     this.packPlants();
   }
@@ -435,12 +450,13 @@ export class ChunkManager {
     for (const im of this.shade) im.count = 0;
     const sheets = this.plantShadows, slope = this.plantSlope, end = this.plantEnd;
     sheets.begin();
-    const later = this.coming ? this.coming.slot * MAX_PLANTS : this.plantKind.length; // (its plants wait until it is all there)
+    const smallSeen = this.smallSeen, small = this.plantSmall, later = this.coming ? this.coming.slot * MAX_PLANTS : this.plantKind.length; // (its plants wait until it is all there)
     for (let i = 0; i < this.plantKind.length; i++) {
       if (i === later) i += MAX_PLANTS;
       const kind = this.plantKind[i];
       if (kind === NONE || kind === undefined) continue;
       const dz = from[i * 16 + 14] - eye, out = this.plantOut[i], levels = LEVELS[kind];
+      if (small[i] === 1 && Math.abs(dz) - CHOOSE_EVERY > smallSeen * (1 + SMALL_EDGE * ((i * 0.618034) % 1))) continue; // (by its own number: the same ones stand and are missing every time)
       const close = out < NEAR.out && dz > -behind && dz < ahead, level = levels === 1 ? 0 : close && this.near ? 0 : levels === 2 || Math.abs(dz) < MIDDLE ? 1 : 2;
       const m = first[kind] + level, mesh = this.plants[m], at = mesh.instanceMatrix.array, color = mesh.instanceColor!.array, k = n[m]++;
       for (let j = 0; j < 16; j++) at[k * 16 + j] = from[i * 16 + j];
@@ -522,6 +538,7 @@ export class ChunkManager {
       this.m.compose(this.p, this.q, this.s.set(p.size, p.size * (0.92 + 0.2 * (p.turn / 6.2832)), p.size)).toArray(this.plantAt, at * 16);
       this.plantColor[at * 3] = p.r; this.plantColor[at * 3 + 1] = p.g; this.plantColor[at * 3 + 2] = p.b;
       this.plantOut[at] = p.out;
+      this.plantSmall[at] = p.small ? 1 : 0;
       if (!grass) {
         const across = (this.plantSlope[at * 2] = (terrainHeight(this.road, p.z, p.offset + 1.5) - terrainHeight(this.road, p.z, p.offset - 1.5)) / 3);
         const bend = this.road.lateralSlope(p.z), way = p.offset > 0 ? -1 : 1;

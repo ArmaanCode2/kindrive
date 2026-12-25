@@ -40,7 +40,7 @@ beforeEach(() => {
   cars.append(new Tag('div'), new Tag('div'));
   const say = (what: string) => (): void => { did.push(what); };
   lobby = new LobbyScreen(page as unknown as HTMLElement, {
-    toggleReady: say('ready'), removePlayer: (id) => did.push(`remove ${id}`), chooseBumping: (on) => did.push(`bumping ${on}`), leave: say('leave'), retry: say('retry'), linkInfo: () => null, chooseRole: (role) => did.push(role),
+    toggleReady: say('ready'), removePlayer: (id) => did.push(`remove ${id}`), chooseBumping: (on) => did.push(`bumping ${on}`), chooseEndless: (on) => did.push(`endless ${on}`), leave: say('leave'), retry: say('retry'), linkInfo: () => null, chooseRole: (role) => did.push(role),
   }, (code) => `https://example.org/r/${code}`, cars as unknown as HTMLElement, skyPicker(say('sky'), say('traffic')), modePicker(say('mode'), say('teams')));
 });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -62,6 +62,7 @@ describe('the line of a closed group', () => {
     expect(seat([player(0), rides(1, 0, 1)], 1, copilot)).toBe('Guiding Ann, front seat');
     expect(seat([player(0), rides(1, 0, 1), rides(2, 0, 2)], 2, copilot)).toBe('Riding with Ann, rear left');
     expect(seatLine(view([player(0), rides(1, 0, 2)], 0, copilot), 'copilot')).toBe('Driving, nobody guides me yet'); // (from the back seat one does not guide)
+    expect(seat([player(0), { ...rides(1, 0, 1), connected: false }, player(2)], 0, copilot)).toBe('Driving, Ben is offline');
   });
 
   it('says what the road is like, in every mode', () => {
@@ -85,6 +86,14 @@ describe('the line of a closed group', () => {
 });
 
 describe('an open group', () => {
+  it('has the switch for endless respawns where a crash need not be the end, and says when it is on', () => {
+    const players = [player(0), player(1)], strict: RaceChoice = { ...choiceOf('race', 5), strict: true };
+    const shown = (race: RaceChoice, endless = true): [boolean, boolean] => { lobby.render(view(players, 0, race, undefined, { endless })); return [!act('endless').parent!.parent!.hidden, / endless respawns$/.test(line('road'))]; };
+    expect(shown(CRUISE, false)).toEqual([true, false]);
+    for (const race of [CRUISE, choiceOf('race', 5), choiceOf('chase', 5), copilot]) expect(shown(race), race.mode).toEqual([true, true]);
+    for (const race of [choiceOf('last'), strict, { ...PARTY[0] }]) expect(shown(race), race.mode).toEqual([false, false]);
+  });
+
   it('stays as the player left it while the room changes', () => {
     lobby.render(view([player(0), player(1)]));
     expect([open('seat'), open('road')]).toEqual([false, false]);
@@ -145,6 +154,38 @@ describe('an open group', () => {
     expect(find('.role-denied').hidden).toBe(true);
   });
 
+  it('says a seat is gone also after a click that changed nothing or never went out', () => {
+    let now = 1000;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const riding = view([player(0), rides(1, 0, 1)], 1), gone = view([watches(0), watches(1)], 1);
+    lobby.render(riding); act('fold-seat').click();
+    page.querySelectorAll('[data-act="role-seat"]').find((b) => b.dataset.seat === '1')!.click(); // the seat they have
+    lobby.render(gone); expect(find('.role-denied').textContent).toBe('Your seat is gone. Pick another one.');
+    lobby.render(riding); act('role-spectate').click(); // the line is down: no answer comes
+    now += 60_000; lobby.render(riding);
+    lobby.render(gone); expect(find('.role-denied').textContent).toBe('Your seat is gone. Pick another one.');
+    clock.mockRestore();
+  });
+
+  it('does not say so to somebody who had chosen to watch, when the room goes out of Co-pilot', () => {
+    lobby.render(view([player(0), watches(1)], 1)); lobby.render(view([player(0), rides(1, 0, 1)], 1, copilot)); // (Make teams)
+    lobby.render(view([player(0), watches(1)], 1, choiceOf('race', 5)));
+    expect(find('.role-denied').hidden).toBe(true); expect(line('seat')).toBe('Watching');
+    lobby.render(view([player(0), rides(1, 0, 1)], 1, choiceOf('race', 5))); lobby.render(view([watches(0), watches(1)], 1, choiceOf('race', 5))); // but afterwards a seat can be lost again
+    expect(find('.role-denied').textContent).toBe('Your seat is gone. Pick another one.');
+  });
+
+  it('opens and closes without its button moving away under the mouse, also where the panel is full and scrolls', () => {
+    lobby.render(view([player(0), player(1)]));
+    for (const [group, scrolls] of [['seat', '.lobby-people'], ['road', '.lobby-game']] as const) {
+      const head = act(`fold-${group}`), box = find(scrolls);
+      head.place = () => 500 + (open(group) ? 180 : 0) - box.scrollTop; // (the group is over it and pushes it down)
+      head.click(); expect([open(group), head.place()]).toEqual([true, 500]);
+      head.click(); expect([open(group), head.place()]).toEqual([false, 500]);
+    }
+    expect(did).toEqual([]);
+  });
+
   it('begins anew in another room', () => {
     lobby.render(view([player(0), player(1)]));
     act('fold-road').click(); act('fold-seat').click();
@@ -152,11 +193,36 @@ describe('an open group', () => {
     expect([open('seat'), open('road')]).toEqual([false, false]);
   });
 
-  it('closed by the room while one is in it, it keeps the keyboard', () => {
-    lobby.render(view([player(0), player(1)], 0, copilot));
+  it('is not closed by the room while one is in it, nor when one has opened it', () => {
+    const now = [player(0), player(1)];
+    lobby.render(view(now, 0, copilot));
     act('role-drive').focus();
-    lobby.render(view([player(0), player(1)], 0));
-    expect(open('seat')).toBe(false); expect(Tag.focused === act('fold-seat')).toBe(true);
+    lobby.render(view(now)); // the leader goes out of Co-pilot
+    expect(open('seat')).toBe(true); expect(Tag.focused === act('role-drive')).toBe(true);
+    act('fold-seat').click(); // (their own click still closes it)
+    lobby.render(view(now, 0, copilot)); lobby.render(view(now));
+    expect(open('seat')).toBe(false);
+    lobby.render(view(now, 0, copilot)); act('role-drive').click(); lobby.render(view(now)); // (a click does not focus a button in every browser)
+    expect(open('seat')).toBe(true);
+  });
+
+  it('stays open after Co-pilot when the player had opened it before', () => {
+    const now = [player(0), rides(1, 0, 1)];
+    lobby.render(view(now)); act('fold-seat').click();
+    lobby.render(view(now, 0, copilot)); lobby.render(view(now));
+    expect(open('seat')).toBe(true);
+  });
+
+  it('warns the driver whose guide has lost the connection, and moves nobody', () => {
+    const gone = { ...rides(1, 0, 1), connected: false };
+    lobby.render(view([player(0), rides(1, 0, 1), watches(2)], 0, copilot)); expect(page.textContent).toContain('Every driver has a guide.');
+    act('fold-seat').click();
+    lobby.render(view([player(0), gone, watches(2)], 0, copilot));
+    expect(open('seat')).toBe(true); expect(page.textContent).toContain('Nobody guides yet');
+    expect(did).toEqual([]);
+    act('fold-seat').click();
+    lobby.render(view([player(0), rides(1, 0, 1), watches(2, { connected: false })], 0, copilot)); // back again; that Cem is away is nothing to do for Ann
+    expect(open('seat')).toBe(false); expect(page.textContent).toContain('Every driver has a guide.');
   });
 
   it('opens once for a question, and for the next one again', () => {
@@ -201,6 +267,28 @@ describe('a redraw', () => {
     expect(find('.lobby-wait').textContent).toBe('The run starts 3 seconds after everyone is ready.');
     lobby.render(view([player(0, ready), player(1)]));
     expect(find('.lobby-wait').textContent).toBe('Waiting for Ben.');
+  });
+});
+
+describe('Remove', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  const both = [player(0), player(1)], remove = (): string => find('[data-player="1"]').textContent;
+
+  it('asks first, and takes the question back when the lobby goes or the room is another', () => {
+    lobby.render(view(both)); act('remove').click(); expect(remove()).toBe('Really remove?');
+    lobby.hide(); lobby.render(view(both)); expect(remove()).toBe('Remove');
+    act('remove').click(); lobby.render(view(both, 0, CRUISE, undefined, { code: 'XYZ789' })); expect(remove()).toBe('Remove');
+    expect(did).toEqual([]);
+  });
+});
+
+describe('a player', () => {
+  it('has the first line for the name and whether they are ready', () => {
+    lobby.render(view([player(0), player(1, { ...ready, wins: 3 })]));
+    const [ann, ben] = page.querySelectorAll('.roster-row').map((r) => r.querySelectorAll('.roster-line').map((l) => l.children.filter((c) => c.shown).map((c) => c.textContent)));
+    expect(ann).toEqual([['Ann', 'not ready'], ['you', '★ leader', 'drives']]);
+    expect(ben).toEqual([['Ben', 'ready'], ['drives', '3 wins', 'Remove']]);
   });
 });
 

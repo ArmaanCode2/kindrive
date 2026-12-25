@@ -164,7 +164,7 @@ describe('who comes back on the road', () => {
       setTrafficAmount(amount, level);
       let kept = 0;
       for (let k = 0; k < 90; k++) {
-        const t = 40 + k * 3.1, z = 1500 + k * 137, places = Array.from({ length: 8 }, (_, slot) => placeBack(9, t, z, 23, slot));
+        const t = 40 + k * 3.1, z = 1500 + k * 137, places = Array.from({ length: 8 }, (_, slot) => placeBack(9, t, z, 23, slot, [], slot));
         for (let i = 0; i < 8; i++) {
           if (places[i].lane === i % 3) kept++;
           expect(z - places[i].z, level).toBeGreaterThanOrEqual(0); expect(z - places[i].z, level).toBeLessThan(400);

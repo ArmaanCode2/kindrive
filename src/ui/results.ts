@@ -95,7 +95,7 @@ export function lastRows(results: readonly RunResult[], you: number, units: Spee
 export function chaseRows(results: readonly RunResult[], you: number, units: SpeedUnits): ResultRow[] {
   return results.slice().sort((a, b) => compareResults('chase', a, b)).map((r, i) => {
     const away = r.outcome === 'finished', first = r.outcome === 'police', caught = r.catches ? `caught ${r.catches}` : '';
-    const how = away ? 'Got away' : r.outcome === 'crashed' ? 'Crashed, then police' : r.outcome === 'late' ? 'Still running' : OUTCOME_TEXT[r.outcome] ?? '';
+    const how = away ? 'Got away' : r.outcome === 'late' ? 'Still running' : OUTCOME_TEXT[r.outcome] ?? '';
     return {
       id: r.id, rank: i + 1, nickname: r.nickname, distance: away ? formatRaceTime(r.raceMs ?? r.timeMs) : first ? caught || 'no catch' : formatRunTime(r.timeMs),
       time: first ? '' : formatDistance(r.distance, units), outcome: first || !caught ? how : `${how}, ${caught}`, mine: r.id === you,

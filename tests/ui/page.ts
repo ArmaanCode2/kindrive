@@ -28,6 +28,10 @@ export class Tag {
   constructor(readonly tagName: string) {}
 
   get children(): Tag[] { return this.nodes.filter((n): n is Tag => typeof n !== 'string'); }
+  get parentElement(): Tag | null { return this.parent; }
+  /** Where its upper edge is: a test that needs a layout says so. */
+  place = (): number => 0;
+  getBoundingClientRect(): { top: number } { return { top: this.place() }; }
   get firstElementChild(): Tag | null { return this.children[0] ?? null; }
   get textContent(): string { return this.nodes.map((n) => (typeof n === 'string' ? n : n.textContent)).join(''); }
   set textContent(text: string) { this.replaceChildren(...(text === '' ? [] : [text])); }
@@ -58,8 +62,7 @@ export class Tag {
   click(): void { if (!this.disabled) this.dispatch('click'); }
   /** On the page and not in anything hidden. */
   get shown(): boolean { for (let n: Tag | null = this; n; n = n.parent) if (n.hidden) return false; return true; }
-  focus(o?: { preventScroll?: boolean }): void { if (!this.shown || this.disabled) return; Tag.focused = this; if (!o?.preventScroll) Tag.jumps++; }
-  scrollIntoView(): void { Tag.jumps++; }
+  focus(o?: { preventScroll?: boolean }): void { if (!this.shown || this.disabled) return; const had = Tag.focused; Tag.focused = this; if (!o?.preventScroll) Tag.jumps++; if (had !== this) this.dispatch('focusin'); }
   blur(): void { if (Tag.focused === this) Tag.focused = null; }
   /** `tag`, `.class` and `[data-name="value"]`, one of them; a state such as :popover-open is never there. */
   querySelectorAll(selector: string): Tag[] {

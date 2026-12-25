@@ -43,6 +43,8 @@ export interface CrashFeedback {
   ragdollOf(id: number, playerId: number): void;
   /** The crash that threw us out of the car we rode in is taken back (P5): we sit in it again. */
   rideUndone?(): void;
+  /** A wreck is taken off the road at `at` (world coordinates): whoever crashed there is back. */
+  wreckGone?(at: WorldPose): void;
 }
 
 /** Per-frame facts from the game. Keep one object and update it (no allocation per frame). */
@@ -64,7 +66,7 @@ export interface DirectorContext {
   ownOccupants: number[];
   net: CrashNet | null;
   /** The session's queues; null in solo. */
-  events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord>; wrecks: TimelineQueue<ClaimEventRecord>; undone: number[] } | null;
+  events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord>; wrecks: TimelineQueue<ClaimEventRecord>; undone: number[]; gone: readonly number[]; backSince(slot: number): number } | null;
   /** The formula wrecks are drawn with, along this run's road. */
   wreckModel: WreckModel;
   /** Which car player `slot` drives in this run. */
@@ -109,6 +111,12 @@ export class CrashDirector {
     if (rec.id < 0) this.wrecks.correctPlayer(rec.by, rec.state, rec.runMs, this.timeline, this.now, ctx.wreckModel);
     else this.wrecks.correctTraffic(rec.id, rec.state, rec.runMs, this.timeline, this.now, ctx.wreckModel);
   };
+  /** How many of the session's `gone` cars are off our schedule by now. */
+  private goneTaken = 0;
+  private readonly onGone = (i: number): void => {
+    const ctx = this.ctx;
+    if (ctx && !this.wrecks.trafficAt(i).own) this.feedback.wreckGone?.(this.wrecks.trafficPose(i, this.timeline, this.now, ctx.wreckModel, this.from));
+  };
   private readonly sendWreck = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendWreck(id, runMs, state) ?? false;
   private readonly sendClaim = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendClaim(id, runMs, state) ?? false;
 
@@ -122,7 +130,7 @@ export class CrashDirector {
     this.ctx = ctx;
     const crash = sim.crash();
     const crashing = crash !== null && !this.flow.crashed;
-    if (ctx.net) {
+    if (ctx.net && (crashing || !this.flow.crashed)) { // (what a wreck slides into is not ours to claim: Simulation.comeBack gives it back)
       const n = sim.newHitCount();
       for (let i = 0; i < n; i++) {
         const hit = sim.newHit(i);
@@ -156,6 +164,8 @@ export class CrashDirector {
       ev.crashes.drain(timelineMs, this.onCrash);
       ev.claims.drain(timelineMs, this.onClaim);
       ev.wrecks.drain(timelineMs, this.onWreck);
+      for (let slot = 0; slot < MAX_PLAYERS; slot++) this.wrecks.clearOf(slot, ev.backSince(slot), this.onGone);
+      for (; this.goneTaken < ev.gone.length; this.goneTaken++) { this.sim.applyClaim(ev.gone[this.goneTaken]); this.wrecks.hide(ev.gone[this.goneTaken]); }
     }
     if (ctx.net) this.claims.flush(nowMs, this.sendClaim);
     if (this.ownersPending > 0) this.resolveOwners();
@@ -176,6 +186,7 @@ export class CrashDirector {
     this.wrecks.reset();
     this.claims.reset();
     this.notes.reset();
+    this.goneTaken = 0;
     this.soloDistance = Number.NaN;
     this.followed = -1;
     this.sim.setFollowedRagdoll(-1);
@@ -262,6 +273,7 @@ export class CrashDirector {
   /** What has played of player car `car`'s crash did not happen, or is over since the car is back: ragdolls, wreck and the rider's camera go. */
   private takeBack(car: number): void {
     if (!this.thrown[car]) return;
+    if (this.ctx && this.wrecks.hasPlayer(car) && this.ctx.events!.backSince(car) > Number.NEGATIVE_INFINITY && this.wrecks.playerPose(car, this.timeline, this.now, this.ctx.wreckModel, this.from)) this.feedback.wreckGone?.(this.from);
     this.clearPeople(car);
     this.wrecks.cancelPlayer(car);
     if (this.flow.source !== 'ride' || this.flow.car !== car) return;
@@ -324,7 +336,7 @@ export class CrashDirector {
     if (!own) this.sim.applyClaim(rec.id);
     const look = this.look;
     if (!scheduledCarLook(ctx.runSeed, rec.id, rec.runMs / 1000, look)) look.model = look.colorIndex = 0;
-    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex, own);
+    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex, own, rec.by);
   }
 
   private follow(id: number): void {

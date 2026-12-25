@@ -24,7 +24,7 @@ The rules for players are in `plan-modes.md`. This is where they live in the cod
 - `play.police`: a bit for each slot. The room picks the first ones, whoever was police least often first.
 - One clock: the room alone measures the 8 seconds, from the run times in the places it hears (about five a second), with one pure function (game/chase.ts). Pages run the same function on their own picture, only to show it, hold at 1 until the room has decided, and send their places faster from 6 s on. No message says `caught`.
 - Every change carries its run time: whoever rides or watches sees the past, and sees the change when it happens there.
-- Everybody drives with the same car underneath (one spec), police with 5 % more.
+- Everybody drives with the same car underneath (one spec), police with 5 % more. (Since 2026-12-25: 18 % more top speed, 50 % more engine, 8 % more grip and brakes; a crash no longer makes anybody police. See README.)
 - Back after a crash, never by way of `out`: that writes a result, frees the passengers, opens the crash menu and may end the run. The driver stays on the road with a new `life` and `backAt`; until then the car is hidden and its places are refused. What holds once per run becomes once per life: on the page `crashedRunId`, the saved crash, `pendingCrash`, `crashAt`, `provisional`; on the links `crashedRun`; in the room the crash check, `told`, the last place, the speeds, the believed way, the silence clock; the trackers start afresh. The crash message says which life it was.
 - `settle()` has an ending of its own for the chase: police never finish. `finish` from police is refused on the page and in the room.
 - Built and tested first: crash, back, a second crash, a reload in between.
