@@ -18,7 +18,7 @@ const WIND = [5, 24] as const;
 /** The picture of the beads: pixels, and metres it covers; High lays it on a second time for the big ones, which are still there to see from behind the car; Medium once, in a size between them. */
 export const BEADS = { size: 512, tile: 0.52, wide: 1.13, one: 0.86 } as const;
 
-/** kdBeads: water on the cars 0..1, how much of it runs, how far the wind blows it back, and how fine it is drawn (1: High). kdDrops: the picture. kdDay: where most of the daylight comes from, for a drop; and how far our car has come, in turns of 1000 m: the water on all cars runs back by it, as if they all drove alike. */
+/** kdBeads: water on the cars 0..1, how much of it runs, how far the wind blows it back, and how fine it is drawn (1: High, 0: simpler; for a car on show 2 and -1). kdDrops: the picture. kdDay: where most of the daylight comes from, for a drop; and how far our car has come, in turns of 1000 m: the water on all cars runs back by it, as if they all drove alike. */
 export const DROPS = { kdBeads: { value: new THREE.Vector4() }, kdDrops: { value: null as THREE.Texture | null }, kdDay: { value: new THREE.Vector4(0, 1, 0, 0) } };
 
 /** How much water is on the cars; one for all of them, as the rain is. */
@@ -44,12 +44,12 @@ export class PaintWater {
 
   reset(): void { this.known = false; }
 
-  /** Tell the shaders. `fine`: 0 none is drawn (Low), 1 a simpler one (Medium), 2 all of it. `sun`: the way to it, and how much of its disc is seen: behind clouds more of the light comes from above. */
-  show(fine: number, sun: { dirX: number; dirY: number; dirZ: number; disc: number }): void {
+  /** Tell the shaders. `fine`: 0 none is drawn (Low), 1 a simpler one (Medium), 2 all of it. `sun`: the way to it, and how much of its disc is seen: behind clouds more of the light comes from above. `onShow`: the car stands in the menu or the lobby, further off than in a drive: bigger beads. */
+  show(fine: number, sun: { dirX: number; dirY: number; dirZ: number; disc: number }, onShow = false): void {
     const k = 0.35 + 0.65 * sun.disc;
     const x = sun.dirX * k, y = sun.dirY * k + 0.55, z = sun.dirZ * k, l = 1 / Math.hypot(x, y, z);
     DROPS.kdDay.value.set(x * l, y * l, z * l, this.gone);
-    DROPS.kdBeads.value.set(fine > 0 ? this.water : 0, this.runs, this.wind, fine > 1 ? 1 : 0);
+    DROPS.kdBeads.value.set(fine > 0 ? this.water : 0, this.runs, this.wind, fine > 1 ? (onShow ? 2 : 1) : onShow ? -1 : 0);
     if (fine > 0) DROPS.kdDrops.value ??= dropTexture();
   }
 }
@@ -135,6 +135,7 @@ vec4 kdRunning( vec2 q, float way, float lengths, float share ) {
  *   lamp that is lit. Most of it lies on what faces up, less on the sides, none underneath; in the wind it gathers where a surface
  *   bends down to the rear.
  * - kdQ: the place in the plane this part faces (kdFace). kdLay: in the wind the beads on top are drawn out to the rear, from the nose on.
+ * - kdBig: on a car on show the beads are bigger, and reach as far as if one stood nearer.
  * - High has two sizes of the same picture, turned against each other: small beads between big ones up close; further off only the
  *   big ones, and more of them. Medium has one size between the two.
  * - Runs: down the sides and the ends; in the wind back over the top and along the sides (kdBack: 1 back, -1 down). They wipe off
@@ -151,8 +152,9 @@ export const DROPS_BEND = /* glsl */`
 		vec3 kdFlat = kdN;
 		float kdBead = 0.0, kdRim = 0.0, kdOwn = 0.0, kdCalm = 0.0;
 		if ( kdBeads.x > 0.0 ) {
+			float kdBig = kdBeads.w > 1.0 || kdBeads.w < 0.0 ? 0.6 : 1.0;
 			vec3 kdP = vViewPosition, kdAtX = dFdx( kdP ), kdAtY = dFdy( kdP ), kdSeeX = dFdx( vKdWorld ), kdSeeY = dFdy( vKdWorld );
-			float kdFar = 0.25 * log2( dot( kdAtX, kdAtX ) * dot( kdAtY, kdAtY ) + 1e-20 ), kdHold = clamp( - 7.7 - 1.19 * kdFar, 0.0, 1.0 ), kdBlown = kdBeads.z;
+			float kdFar = 0.25 * log2( dot( kdAtX, kdAtX ) * dot( kdAtY, kdAtY ) + 1e-20 ) + ( kdBig < 1.0 ? - 0.74 : 0.0 ), kdHold = clamp( - 7.7 - 1.19 * kdFar, 0.0, 1.0 ), kdBlown = kdBeads.z;
 			float kdSoak = kdBeads.x * clamp( kdCoat * 7.0 - 5.0, 0.0, 1.0 ) * clamp( 2.7 - 2.85 * kdLook.z, 0.0, 1.0 ) * clamp( 1.7 - 3.4 * max( vKdSurface.y, vKdSurface.z ), 0.0, 1.0 );
 			#ifdef KD_STILL
 			if ( vKdPolice.w < - 0.5 ) kdSoak = 0.0;
@@ -162,7 +164,7 @@ export const DROPS_BEND = /* glsl */`
 				bool kdOnTop = kdFlat.y > 0.0 && kdFace.y > max( kdFace.x, kdFace.z ), kdBeside = ! kdOnTop && kdFace.x > kdFace.z;
 				float kdOver = clamp( kdFlat.y * 2.0 - 0.4, 0.0, 1.0 ), kdRear = kdP.z < 0.0 ? kdBlown : 0.0;
 				kdSoak *= clamp( kdFlat.y * 1.6 + 0.85, 0.0, 1.0 ) * ( 0.62 + 0.38 * kdOver ) - 0.22 * ( kdBlown - kdRear ) + ( kdBeside ? 0.0 : kdRear * kdOver * clamp( 7.5 - 7.7 * kdFlat.y, 0.0, 0.4 ) );
-				vec2 kdQ = kdPlane( kdP, kdOnTop, kdBeside ), kdLay = vec2( kdQ.x, kdQ.y + 2.7 );
+				vec2 kdQ = kdPlane( kdP, kdOnTop, kdBeside ), kdLay = vec2( kdQ.x, kdQ.y + 2.7 ) * kdBig;
 				if ( kdOnTop ) kdLay.y *= 1.0 - 0.38 * kdBlown;
 				float kdSmall = clamp( - 7.77 - 1.11 * kdFar, 0.0, 1.0 ), kdHere;
 				vec4 kdDrop;

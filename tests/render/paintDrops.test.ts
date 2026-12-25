@@ -30,6 +30,7 @@ describe('water on the cars', () => {
     const w = new PaintWater(); w.update(0, 0, 30); w.show(2, SUN); expect(DROPS.kdBeads.value.x).toBe(0);
     w.reset(); w.update(0, 1, 0); w.show(0, SUN); expect(DROPS.kdBeads.value.x).toBe(0);
     w.show(1, SUN); expect(DROPS.kdBeads.value.x).toBe(1); expect(DROPS.kdBeads.value.w).toBe(0); w.show(2, SUN); expect(DROPS.kdBeads.value.w).toBe(1);
+    w.show(2, SUN, true); expect(DROPS.kdBeads.value.w).toBe(2); w.show(1, SUN, true); expect(DROPS.kdBeads.value.w).toBe(-1); // (on show: bigger, and on Medium still the simpler ones)
     expect(WORLD.kdBeads).toBe(DROPS.kdBeads); expect(DROPS.kdDrops.value).not.toBeNull();
     w.reset(); w.update(0, 0, 0); w.show(0, SUN);
   });
