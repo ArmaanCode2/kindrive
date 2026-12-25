@@ -147,13 +147,13 @@ export interface SoloRow { name: string; value: string; detail: string; record: 
 /** Under the buttons of the menu; empty before the first drive. */
 export function bestLine(best: Readonly<Best>, units: SpeedUnits): string {
   if (best.distance <= 0) return '';
-  return `Your best solo drive: ${formatDistance(best.distance, units)}${best.points > 0 ? `, ${formatPoints(best.points)} points` : ''}`;
+  return `Your best in this traffic: ${formatDistance(best.distance, units)}${best.points > 0 ? `, ${formatPoints(best.points)} points` : ''}`;
 }
 
 /** The line under "You crashed": the record you set, or the one to beat. */
 export function soloLine(o: DriveOutcome, units: SpeedUnits): string {
   const { before } = o, far = formatDistance(before.distance, units), many = `${formatPoints(before.points)} points`;
-  if (before.distance <= 0) return 'Your first drive. Now there is something to beat.';
+  if (before.distance <= 0) return 'Your first drive in this traffic. Now there is something to beat.';
   if (o.distance && o.points) return `Two new records! Before: ${far} and ${many}.`;
   if (o.distance) return `New record! Your best was ${far}.`;
   if (o.points) return `New record! Your best was ${many}.`;
