@@ -183,7 +183,7 @@ export const DROPS_BEND = /* glsl */`
 				vec4 kdDrop;
 				if ( kdBeads.w > 0.0 ) {
 					kdDrop = textureLod( kdDrops, ( kdLay.yx + 0.31 ) * ${WIDE}, kdFar + ${level(BEADS.wide)} ).yxzw;
-					kdHere = clamp( ( kdDrop.z - 1.0 + min( ( vKdSoak * ( 1.35 - 0.59 * kdSmall ) - kdDrop.w ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
+					kdHere = clamp( ( kdDrop.z - 1.0 + min( ( vKdSoak * ( 1.18 - 0.42 * kdSmall ) - kdDrop.w ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
 					if ( kdSmall > 0.0 ) {
 						vec4 kdTiny = textureLod( kdDrops, kdLay * ${SMALL}, kdFar + ${level(BEADS.tile)} );
 						float kdToo = kdSmall * clamp( ( kdTiny.z - 1.0 + min( ( vKdSoak * 1.12 - kdTiny.w ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
@@ -191,7 +191,7 @@ export const DROPS_BEND = /* glsl */`
 					}
 				} else {
 					kdDrop = textureLod( kdDrops, kdLay * ${ONE}, kdFar + ${level(BEADS.one)} );
-					kdHere = clamp( ( kdDrop.z - 1.0 + min( ( vKdSoak * 1.25 - kdDrop.w ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
+					kdHere = clamp( ( kdDrop.z - 1.0 + min( ( vKdSoak * 1.14 - kdDrop.w ) * 5.0, 1.0 ) ) * 3.6, 0.0, 1.0 );
 				}
 				vec3 kdLean = vec3( kdDrop.xy * 2.0 - 1.0, kdDrop.z );
 				float kdBack = kdOnTop ? kdBlown : kdBeside ? 2.0 * kdBlown - 1.0 : -1.0;
