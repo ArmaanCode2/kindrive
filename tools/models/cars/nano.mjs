@@ -45,10 +45,10 @@ const looks = {
   hard: { color: 0x151517, surface: [0.16, 0, 0, 0], metal: 0, rough: 0.6 },
   gloss: { color: 0x08090a, surface: [0.75, 0, 0, 0], metal: 0, rough: 0.28 },
   dark: { color: 0x060607, surface: [0.05, 0, 0, 0], metal: 0, rough: 0.9 },
-  birch: { color: 0x8d8576, surface: [0.3, 0, 0, 0], metal: 0, rough: 0.5 },
-  panel: { color: 0x82817c, surface: [0.18, 0, 0, 0], metal: 0, rough: 0.6 },
-  white: { color: 0x9d9a91, surface: [0, 0, 0, 0], metal: 0, rough: 0.95 },
-  grey: { color: 0x5c5b57, surface: [0, 0, 0, 0], metal: 0, rough: 0.95 },
+  birch: { color: 0x7b7466, surface: [0.3, 0, 0, 0], metal: 0, rough: 0.5 },
+  panel: { color: 0x777671, surface: [0.18, 0, 0, 0], metal: 0, rough: 0.6 },
+  white: { color: 0x8e8b83, surface: [0, 0, 0, 0], metal: 0, rough: 0.95 },
+  grey: { color: 0x54534f, surface: [0, 0, 0, 0], metal: 0, rough: 0.95 },
   black: { color: 0x262625, surface: [0, 0, 0, 0], metal: 0, rough: 0.95 },
   /** What hangs from the roof. */
   lining: { color: 0x59584f, surface: [0.05, 0, 0, 0], metal: 0, rough: 0.8 },
@@ -65,7 +65,7 @@ const looks = {
   duck: { color: 0xc48a08, surface: [0.55, 0, 0, 0], metal: 0, rough: 0.4 },
   beak: { color: 0xc4430a, surface: [0.5, 0, 0, 0], metal: 0, rough: 0.4 },
   /** The player's colour inside: painted metal on doors and dash. */
-  coat: { color: 0xffffff, surface: [0.8, 0, 0, 1], metal: 0.1, rough: 0.4 },
+  coat: { color: 0xb4b4b4, surface: [0.7, 0, 0, 1], metal: 0.1, rough: 0.4 },
 };
 const L = Object.fromEntries(Object.keys(looks).map((k, i) => [k, OWN + i]));
 /** Marks on a material until `extra` has done its work: it goes back with a front seat; it goes with the steering column; cloth, that only stands in the way of light. TURN: a thin shell that looks the wrong way in the model (it is drawn from both sides there). */
@@ -85,7 +85,7 @@ export default {
   rim: 0.825,
   steering: RIM,
   looks,
-  counts: { wheel: withOwn([4800, 1500, 400, 60], (k) => wheel(k)), body: withOwn([44000, 15000, 6500, 1600], (k) => body(k)), glass: [2400, 1000, 420, 90], cabin: withOwn([50000, 16000, 4600, 1000], (k) => cabin(k)), steering: withOwn([8000, 3400, 900, 100], (k) => (k === 2 ? steering() : null)), shell: withOwn([6500, 3000, 900, 200], (k, s) => (k < 2 ? null : inward(s, 0.46, 1.4))) },
+  counts: { wheel: withOwn([4800, 1500, 400, 60], (k) => wheel(k)), body: withOwn([44000, 15000, 6500, 1600], (k) => body(k)), glass: [2400, 1000, 420, 90], cabin: withOwn([50000, 16000, 4600, 1000], (k) => cabin(k)), steering: withOwn([8000, 3400, 900, 100], (k) => (k === 2 ? steering() : null)), shell: withOwn([6500, 3000, 900, 200], (k, s) => (k < 2 ? null : inward(k > 2 ? s : madeLit(above, ABOVE, 2, { what: 'above' }, {}, 0.02), 0.46, 1.4))) },
   lamps: { head: { lo: [0.33, 0.7, 1.15], hi: [0.6, 0.9, 1.39] }, tail: { lo: [0.5, 0.86, -1.44], hi: [0.625, 1.33, -1.25] } },
 
   sort(q) { const to = put(q); return to && !Array.isArray(to[0]) && wrongWay(q) ? [to[0], TURN + to[1]] : to; },
@@ -118,6 +118,8 @@ export default {
     // (The game has wipers of its own that move: from the seat the one of the model is not to be seen.)
     bins.body = bins.body.filter((t) => !(t.mat === L.frame && wiper(t.v[0]) && EYES.slice(0, 7).some((e) => shows(t, e))));
     for (const t of bins.cabin) if (t.mat === MAT.paint) t.mat = L.coat;
+    // (The rubber round the windows is one thin sheet that looks out of the car: here its inner side is wanted. Low does without.)
+    simple = bins.cabin; bins.cabin = simple.map((t) => ((t.mat === L.seal || t.mat === L.coat) && !EYES.slice(0, 7).some((e) => shows(t, e)) ? flipped(t) : t)); above = bins.shell;
     all = bins.body; room = bins.cabin; rims = bins.wheel; hub = bins.steering.filter((t) => t.mat === L.hide || t.mat === L.birch); block.of = simplify(weld([...room, ...stuff]), 16000);
     stage({ all, room, rims });
     console.log('to the tool:', Object.entries(bins).map(([k, l]) => `${k} ${l.length}`).join(', '));
@@ -197,7 +199,7 @@ function wrongWay({ m, box }) {
 
 // ------------------------------------------------------------------
 
-let all = [], room = [], rims = [], cloth = [], doorBands = [], hub = []; const outside = {}, block = {};
+let all = [], room = [], simple = [], above = [], rims = [], cloth = [], doorBands = [], hub = []; const outside = {}, block = {};
 
 /** A three.js shape, turned (rad, about x, y, z) and put in its place. */
 const put3 = (g, mat, at, turn = [0, 0, 0], size = 1) => solid(g, mat, new THREE.Matrix4().compose(new THREE.Vector3(...at), new THREE.Quaternion().setFromEuler(new THREE.Euler(...turn)), Array.isArray(size) ? new THREE.Vector3(...size) : new THREE.Vector3(size, size, size)));
@@ -214,7 +216,7 @@ const pair = (l) => [...l, ...l.map(other)];
  * Things for the inside that the model does not have, for each level: knobs, slats, handbrake, stalks, pedals, belts, and who sits on the dash. On Low only what one makes out.
  */
 function handmade(level) {
-  const out = [], n = (x) => Math.max(5, Math.round(x * [1, 0.6, 0.4][level])), fine = [4, 2, 1][level];
+  const out = [], n = (x) => Math.max(5, Math.round(x * [1, 0.5, 0.3][level])), fine = [4, 2, 1][level];
   // Three knobs under the vents: a silver ring, a black cap with a ridge to hold, a white mark.
   for (const [x, y, z, ny, nz] of [[0, 1.004, 0.509, 0.861, -0.509], [0.0695, 0.983, 0.4795, 0.737, -0.677], [-0.0695, 0.983, 0.4795, 0.737, -0.677]]) {
     const lift = level > 1 ? 0.004 : 0, at = (d, up = 0) => [x, y + ny * (d + lift) - nz * up, z + nz * (d + lift) + ny * up], axis = [Math.atan2(ny, -nz) + Math.PI, 0, 0];
@@ -317,9 +319,9 @@ const clothAt = [null, null, null, null];
 /** The cloth at a level: what nobody can see of it is left out. On Low the check is twice as wide, and the small fields in the doors are plain; from far away all is one grey. */
 function checked(level) {
   if (clothAt[level]) return clothAt[level];
-  const calm = (q, count, error) => plainCloth({ ...q, i: MeshoptSimplifier.simplifyWithAttributes(q.i, q.p, 3, q.a, 5, [0.05, 0.05, 0.05, 0, 0], null, count * 3, error, ['ErrorAbsolute', 'Permissive'])[0] }).map((t) => ({ ...t, mat: L.grey }));
+  const calm = (q, count, error) => plainCloth({ ...q, i: MeshoptSimplifier.simplifyWithAttributes(q.i, q.p, 3, q.a, 5, [0.05, 0.05, 0.05, 0, 0], null, Math.min(q.i.length, count * 3), error, ['ErrorAbsolute', 'Permissive'])[0] }).map((t) => ({ ...t, mat: L.grey }));
   if (level > 2) return (clothAt[3] = cloth.filter((q) => q.i.length > 900).flatMap((q) => calm(q, 40, 0.05)));
-  const door = (q) => q.hi[0] - q.lo[0] < 0.05, rear = (q) => q.hi[2] < -0.5, list = cloth.flatMap((q) => (level > 1 && door(q) ? calm(q, 20, 0.01) : checks(q, rear(q) ? [0.0015, 0.005, 0.008][level] : [0.0018, 0.02, 0.04][level], level > 1 ? PERIOD * 2 : PERIOD))), sight = seen(list, room, around(level ? 24 : 40, level ? 0 : -0.2), level > 1 ? EYES.slice(0, 2) : EYES, 0.003);
+  const door = (q) => q.hi[0] - q.lo[0] < 0.05, rear = (q) => q.hi[2] < -0.5, list = cloth.flatMap((q) => (level > 1 && (door(q) || rear(q) && q.hi[1] < 0.8) ? calm(q, 20, 0.01) : checks(q, rear(q) ? [0.0015, 0.008, 0.012][level] : [0.0018, 0.022, 0.045][level], level > 1 ? PERIOD * 2 : PERIOD))), sight = seen(list, room, around(level ? 24 : 40, level ? 0 : -0.2), level > 1 ? EYES.slice(0, 2) : EYES, 0.003);
   const l = list.filter((_, i) => sight[i]); console.log('cloth', level, list.length, '->', l.length); return (clothAt[level] = l);
 }
 
@@ -356,20 +358,25 @@ const SHARES = [
 const body = (level) => madeLit(all.filter((t) => t.mat !== L.mirror), SHARES, level, { what: 'body', keep: level < 2 ? [L.hole] : [], extra: [...nets(level), ...panes(level), ...doorBands[level]] }, outside);
 const ROOM = [
   // (The dash first: on Low the driver looks at it all the time.)
-  { mats: [L.hard, L.gloss, L.hide, L.seal, L.frame], where: ([x, y, z]) => z > 0.4 && y > 0.6 && y < 1.33 && Math.abs(x) < 0.66, counts: [11500, 2700, 1050, 150], errors: [0.0005, 0.0012, 0.0024, 0.03], small: [0, 0.008, 0.03, 0.2], dull: true },
-  { mats: [L.birch], counts: [7000, 1900, 620, 120], errors: [0.0005, 0.001, 0.0016, 0.03] },
-  { mats: [L.coat, L.clad], where: ([x, y, z]) => Math.abs(x) > 0.67 && y > 0.88 && z > 0.49, counts: [1500, 420, 220, 0], errors: [0.0005, 0.0015, 0.0025, 0] }, // the door mirrors
-  { mats: [L.panel, L.coat], counts: [2600, 900, 360, 110], errors: [0.0005, 0.0015, 0.004, 0.03], small: [0, 0, 0.03, 0.2] },
+  { mats: [L.hard, L.gloss, L.hide, L.seal, L.frame], where: ([x, y, z]) => z > 0.4 && y > 0.6 && y < 1.33 && Math.abs(x) < 0.66, counts: [11500, 2600, 950, 150], errors: [0.0005, 0.0012, 0.0024, 0.03], small: [0, 0.008, 0.03, 0.2], dull: true },
+  { mats: [L.birch], counts: [7000, 1700, 560, 120], errors: [0.0005, 0.001, 0.0016, 0.03] },
+  { mats: [L.coat, L.clad], where: ([x, y, z]) => Math.abs(x) > 0.67 && y > 0.88 && z > 0.49, counts: [1500, 420, 260, 0], errors: [0.0005, 0.0012, 0.0014, 0] }, // the door mirrors
+  { mats: [L.coat], where: ([x, y, z]) => z > 0.6 && y > 0.98 && Math.abs(x) < 0.6, counts: [600, 300, 130, 30], errors: [0.0005, 0.0012, 0.002, 0.02] }, // round the pads on the dash
+  { mats: [L.panel, L.coat], counts: [2300, 750, 260, 90], errors: [0.0005, 0.0015, 0.004, 0.03], small: [0, 0, 0.03, 0.2] },
   { mats: [L.silver, L.red, L.mirror], counts: [2000, 600, 130, 0], errors: [0.0005, 0.0015, 0.003, 0], small: [0, 0, 0.018, 0] },
-  { mats: null, counts: [9800, 2100, 800, 300], errors: [0.0005, 0.002, 0.005, 0.03], small: [0, 0.01, 0.05, 0.2], dull: true },
+  { mats: null, counts: [9600, 1850, 530, 300], errors: [0.0005, 0.002, 0.005, 0.03], small: [0, 0.01, 0.05, 0.2], dull: true },
 ];
 /** The mirror in the middle, for Low: `inward` would pull that of the model down from round the game's glass. */
 const middle = (p) => Math.abs(p[0]) < 0.17 && p[1] > 1.37 && p[2] > 0.27;
 const middleMirror = () => [...cushion(0.268, 0.08, 0.034, 0.03, L.hard, [-0.0214, 1.4223, 0.3125], [-0.033, 0, 0], 2), ...rod([0, 1.44, 0.325], [0, 1.535, 0.3], 0.008, L.hard, 4)];
+/** The rubber along the front windows: so few triangles make splinters of it. */
+const sill = (p) => Math.abs(p[0]) > 0.63 && p[2] > 0.3 && p[1] < 1.3;
 /** The two round vents, which Low has by hand. */
 const vent = (p) => Math.abs(p[0]) < 0.1 && p[1] > 1.02 && p[1] < 1.115 && p[2] > 0.67;
+/** Roof and pillars for Low. */
+const ABOVE = [{ mats: [L.hard], counts: [0, 0, 560], errors: [0, 0, 0.0025], dull: true }, { mats: null, counts: [0, 0, 300], errors: [0, 0, 0.004] }];
 function cabin(level) {
-  const m = madeLit(level < 2 ? room : room.filter((t) => !middle(t.v[0]) && !(t.mat === L.gloss && vent(t.v[0]))), ROOM, level, { what: 'inside', extra: [...checked(level), ...(level < 3 ? handmade(level) : [])] }, block, 0.02);
+  const m = madeLit(level < 2 ? room : simple.filter((t) => !middle(t.v[0]) && !(t.mat === L.gloss && vent(t.v[0])) && !(t.mat === L.seal && sill(t.v[0]))), ROOM, level, { what: 'inside', extra: [...checked(level), ...(level < 3 ? handmade(level) : [])] }, block, 0.02);
   return level < 2 ? m : level < 3 ? and(inward(m, 0.46, 1.4), middleMirror(), 0.5) : inward(m, 0.46, 1.4);
 }
 /** The cap of the wheel, turned on a lathe: a dome with a dent in its middle, and a bright ring where it meets the steel. */
@@ -380,7 +387,7 @@ const cap = (level) => {
 /** (In the space of a packed wheel.) */
 const packed = (l) => l.map((t) => { const { at, radius, width } = WHEEL; return { mat: t.mat, v: t.v.map((p) => [(p[0] - at[0]) / width * 0.6, (p[1] - at[1]) / radius, (p[2] - at[2]) / radius]), n: t.n }; });
 /** For Medium and Low the steel is turned on a lathe, too, its sixteen holes are dark discs: taken from the model its many small edges glitter. */
-const DISH = [[0.0865, 0.7325], [0.095, 0.736], [0.105, 0.733], [0.1135, 0.7265], [0.1355, 0.7105], [0.1395, 0.7], [0.16, 0.712], [0.165, 0.709], [0.175, 0.719], [0.1825, 0.7215], [0.1965, 0.722], [0.199, 0.714]], [WX, WY, WZ] = WHEEL.at;
+const DISH = [[0.0865, 0.7325], [0.095, 0.736], [0.105, 0.733], [0.1135, 0.7265], [0.1355, 0.7105], [0.1395, 0.7], [0.16, 0.712], [0.165, 0.709], [0.175, 0.719], [0.1825, 0.7215], [0.1965, 0.722], [0.199, 0.714]], [, WY, WZ] = WHEEL.at;
 function steel(level) {
   const turned = (line, n) => solid(new THREE.LatheGeometry(line.map(([r, x]) => new THREE.Vector2(r, x)), n), L.steel, new THREE.Matrix4().makeRotationZ(-Math.PI / 2).setPosition(0, WY, WZ)), facing = (l, way) => l.map((t) => ((t.n[0][0] + t.n[1][0] + t.n[2][0]) * way < 0 ? flipped(t) : t)), out = facing(turned(level < 2 ? DISH : [0, 2, 4, 5, 8, 11].map((k) => DISH[k]), level < 2 ? 32 : 18), 1);
   const sides = level < 2 ? 8 : 5; for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, c = Math.cos(a), h = Math.sin(a), l = Math.hypot(1, 0.73), p = Array.from({ length: sides }, (_, k) => { const b = k / sides * 2 * Math.PI, u = 0.0095 * Math.cos(b), v = 0.0095 * Math.sin(b), rad = 0.1275 + u / l, x = 0.7178 - 0.73 * u / l; return [x, WY + rad * c - v * h, WZ + rad * h + v * c]; }); out.push(...face(p, [1 / l, 0.73 * c / l, 0.73 * h / l], L.hole)); }
@@ -388,7 +395,6 @@ function steel(level) {
   if (level < 2) out.push(...turned([[0.186, 0.592], [0.172, 0.64], [0.172, 0.7], [0.08, 0.7]], 24).map((t) => { const y = (t.v[0][1] + t.v[1][1] + t.v[2][1]) / 3 - WY, z = (t.v[0][2] + t.v[1][2] + t.v[2][2]) / 3 - WZ, n = [0, 1, 2].map((j) => t.n[0][j] + t.n[1][j] + t.n[2][j]); return n[1] * y + n[2] * z + n[0] * 0.1 > 0 ? flipped(t) : t; }));
   return out;
 }
-void WX;
 const wheel = (level) => wheelLevel(rims, WHEEL, [[[[L.steel], 3400]], [], [], [[[L.steel], 34, 0.6]]][level], [...packed(cap(level)), ...(level === 1 || level === 2 ? packed(steel(level)) : []), ...(level > 2 ? farBand(MAT.rubber) : [])]);
 /** The steering wheel for Low: hub and spokes of the model, and a ring round them. In its own space (bakeCar.mjs: its rim has the radius 1, and it looks to -Z). */
 function steering() {

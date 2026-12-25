@@ -51,7 +51,7 @@ export const PLACES: Readonly<Record<CarId, { front: PlatePlace; rear: PlatePlac
     front: { y: 0.573, lean: 0, wide: 0.46, z: [1.718, 1.718, 1.715, 1.708] }, rear: { y: 0.413, lean: 0.28, wide: 0.46, z: [1.688, 1.689, 1.688, 1.689] }, police: { y: 0.45, lean: 0, wide: 0.42, z: same(1.783) },
   },
   nano: {
-    front: { y: 0.487, lean: 0, wide: 0.46, z: [1.54, 1.54, 1.54, 1.54] }, rear: { y: 0.5, lean: 0, wide: 0.46, z: [1.54, 1.54, 1.54, 1.54] }, police: { y: 0.45, lean: 0, wide: 0.42, z: same(1.6) },
+    front: { y: 0.487, lean: 0, wide: 0.46, z: [1.541, 1.541, 1.541, 1.54] }, rear: { y: 0.5, lean: 0, wide: 0.46, z: [1.535, 1.535, 1.535, 1.529] }, police: { y: 0.45, lean: 0, wide: 0.42, z: same(1.608) },
   },
 };
 

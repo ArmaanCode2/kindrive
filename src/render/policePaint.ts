@@ -52,9 +52,9 @@ export interface Places {
  * own (policeKit.ts). `gaps`: this share of the place may be something else, as where two panels meet. `swing`: at
  * most so far beside u.
  */
-function fit(m: BodyMap, from: P2, to: P2, wide: number, most: number, u: number, v: number, any = false, gaps = 0.015, swing = 9): Word {
-  const sum = new Int32Array((m.nu + 1) * (m.nv + 1)), w = m.nu + 1, o = m.out, smooth = !any && swing < 1, bent = (i: number, d: number): boolean => Math.abs(o[i + d] + o[i - d] - 2 * o[i]) > KINK;
-  for (let y = 0; y < m.nv; y++) for (let x = 0, row = 0; x < m.nu; x++) { const i = y * m.nu + x, k = m.what[i], steep = Math.abs(m.out[i + 1] - m.out[i]) > STEEP * m.step || Math.abs(m.out[i + m.nu] - m.out[i]) > STEEP * m.step; row += (k === PAINT || (any && k === OTHER)) && !steep && !(smooth && (bent(i, 2) || bent(i, 2 * m.nu))) ? 0 : 1; sum[(y + 1) * w + x + 1] = sum[y * w + x + 1] + row; }
+function fit(m: BodyMap, from: P2, to: P2, wide: number, most: number, u: number, v: number, any = false, gaps = 0.015, swing = 9, slope = STEEP): Word {
+  const sum = new Int32Array((m.nu + 1) * (m.nv + 1)), w = m.nu + 1, o = m.out, smooth = !any && swing < 1, bent = (i: number, d: number): boolean => Math.abs(o[i + d] + o[i - d] - 2 * o[i]) > KINK * Math.hypot(1, slope) / Math.hypot(1, STEEP);
+  for (let y = 0; y < m.nv; y++) for (let x = 0, row = 0; x < m.nu; x++) { const i = y * m.nu + x, k = m.what[i], steep = Math.abs(m.out[i + 1] - m.out[i]) > slope * m.step || Math.abs(m.out[i + m.nu] - m.out[i]) > slope * m.step; row += (k === PAINT || (any && k === OTHER)) && !steep && !(smooth && (bent(i, 2) || bent(i, 2 * m.nu))) ? 0 : 1; sum[(y + 1) * w + x + 1] = sum[y * w + x + 1] + row; }
   const [x0, y0] = [Math.max(0, Math.ceil((from[0] - m.u0) / m.step)), Math.max(0, Math.ceil((from[1] - m.v0) / m.step))], [x1, y1] = [Math.min(m.nu, Math.floor((to[0] - m.u0) / m.step)), Math.min(m.nv, Math.floor((to[1] - m.v0) / m.step))];
   for (let high = most; high > 0.07; high -= 0.01) {
     const a = Math.round((high * wide) / m.step), b = Math.round(high / m.step); let best = Number.POSITIVE_INFINITY, at: P2 | null = null;
@@ -73,18 +73,22 @@ export const WORD = 'POLICE';
 export function wordLength(word: string): number { let n = -GAP; for (const c of word) n += (LETTERS[c]?.w ?? 0.4) + GAP; return n; }
 
 export function placesOf(m: Maps): Places {
-  const at = (z: number): number => whatAt(m.left, z, 0.55);
-  const run = (dir: 1 | -1): number => { let z = 0, miss = 0; while (Math.abs(z) < 2 && miss < 0.1) { z += dir * 0.02; miss = at(z) === PAINT ? 0 : miss + 0.02; } return z - dir * miss; };
-  const front = run(1), rear = run(-1);
+  const run = (dir: 1 | -1, y: number): number => { let z = 0, miss = 0; while (Math.abs(z) < 2 && miss < 0.1) { z += dir * 0.02; miss = whatAt(m.left, z, y) === PAINT ? 0 : miss + 0.02; } return z - dir * miss; };
+  // From wheel to wheel, over the middle of most of them; small ones end below that, and it would run on to the ends of the car.
+  const reach = (dir: 1 | -1): number => { const z = run(dir, 0.55); return Math.abs(z) > END ? run(dir, 0.44) : z; }, front = reach(1), rear = reach(-1);
   let low = 0.5, belt = 0.6; while (low > 0.1 && whatAt(m.left, 0, low - 0.02) === PAINT) low -= 0.02; while (belt < 1.2 && whatAt(m.left, 0, belt + 0.02) === PAINT) belt += 0.02;
   const wide = wordLength(WORD), lean = LEAN;
   // Between the slanting ends of the white, over the band.
-  const side = fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2, false, 0.04);
+  const beside = (gaps: number): Word => fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2, false, gaps);
+  // (With a door handle in it the I looks like a 1: if a little higher or lower there is none, it goes there.)
+  const near = beside(0.04), free = beside(0.012), side = free.high > near.high - 0.015 && Math.abs(free.u - near.u) < 0.03 ? free : near;
   // Ahead of the windscreen and behind the cabin, seen from above (across the car, and along it): in the middle, or not at all.
   const middle = (from: number, to: number, most: number): Word => {
     const x = (wide * most) / 2 + 0.03, on = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.001, MIDDLE);
     if (on.high >= 0.7 * most) return on;
-    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03, MIDDLE); return over.high > on.high * 1.2 ? over : on;
+    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03, MIDDLE); if (over.high > on.high * 1.2) return over;
+    // (A short car has a bonnet as steep as a windscreen: there it is read from ahead.)
+    return on.high > 0 ? on : fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.001, MIDDLE, STEEPER);
   };
   const bonnet = middle(1.1, 2.15, 0.25), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92, false, 0.001, MIDDLE); // (not over the badge)
   deck.sheet = true; // (there can be a second deck under a wing: from above both would wear it)
@@ -95,7 +99,9 @@ export function placesOf(m: Maps): Places {
 const BAND: P2 = [0.39, 0.5];
 const LEAN = 0.42;
 /** Steeper than this against the way one looks, a word would be seen from its edge. */
-const STEEP = 0.75;
+const STEEP = 0.75, STEEPER = 1.7;
+/** No wheel arch begins so far from the middle of a car, m. */
+const END = 1.45;
 /** In the middle of the car: no further beside it than one step of the map. */
 const MIDDLE = 0.021;
 /** A word in the middle is painted on only where nothing sticks out or goes in by more than this within 4 cm: the edge of a scoop would cut a letter. */
