@@ -11,7 +11,7 @@ const FONT = 'system-ui, sans-serif', INK = '#eef2f4', DIM = '#8b949b', AMBER = 
 
 const KMH: DialLook = { marks: ['0', '20', '40', '60', '80', '100', '120', '140', '160', '180', '200', '220'], between: 4, ink: INK, needle: '#ff3b2a', size: 0.15, font: '600', from: -1.95, to: 1.95 };
 const MPH: DialLook = { ...KMH, marks: ['0', '20', '40', '60', '80', '100', '120', '140'], size: 0.17 };
-const FULL = { kmh: 220, mph: 140 } as const, REV_BARS = 16;
+const FULL = { kmh: 220, mph: 140 } as const, REV_BARS = 14;
 
 /** What never changes on the dials, drawn once for each unit. */
 const plates: [HTMLCanvasElement | null, HTMLCanvasElement | null] = [null, null];
@@ -24,7 +24,7 @@ function plate(mph: boolean): HTMLCanvasElement {
   for (const s of [-1, 1]) {
     const shade = g.createLinearGradient(MID + s * 150, 0, MID + s * 360, 0); shade.addColorStop(0, '#14171a'); shade.addColorStop(1, '#08090a');
     g.fillStyle = shade; g.fillRect(s < 0 ? 26 : MID + 150, 130, 220, 190);
-    g.fillStyle = DIM; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `500 16px ${FONT}`; g.fillText(s < 0 ? 'x1000 rpm' : 'gear', MID + s * 262, 307);
+    g.fillStyle = DIM; g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `500 19px ${FONT}`; g.fillText(s < 0 ? 'x1000 rpm' : 'gear', MID + s * 262, 307);
   }
   const dish = g.createRadialGradient(MID, MIDDLE, R * 0.15, MID, MIDDLE, R + 8); dish.addColorStop(0, '#191d21'); dish.addColorStop(0.78, '#0c0e10'); dish.addColorStop(1, '#050607');
   g.fillStyle = dish; g.beginPath(); g.arc(MID, MIDDLE, R + 8, 0, Math.PI * 2); g.fill();
@@ -37,22 +37,23 @@ function plate(mph: boolean): HTMLCanvasElement {
   return c;
 }
 
-/** The colour screen: a dark line on top, the map as its big tile, and three small ones in the colours of the real one's menu. */
+/** The colour screen: a dark line on top, the map as its big tile, and three small ones in the colours of the real one's menu. The map is on the right: the driver's hand is before the left. */
 const TILES = [['Speed', '#c62f26'], ['Way', '#c78a12'], ['Friends', '#1f7a3c']] as const;
 function tile(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number): void { g.beginPath(); g.roundRect(x, y, w, h, 9); g.fill(); }
 function tablet(g: CanvasRenderingContext2D, s: DashState): void {
-  const [x, y, w, h] = TABLET, left = 420, side = x + 14 + left + 10, wide = w - left - 38, high = (h - 62) / 3 - 7;
+  const [x, y, w, h] = TABLET, left = 420, wide = w - left - 38, side = x + 14, big = side + wide + 10, high = (h - 62) / 3 - 7;
   g.fillStyle = '#05070a'; g.fillRect(x, y, w, h);
-  g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = INK; g.font = `600 22px ${FONT}`; g.fillText('Map', x + 20, y + 25);
-  g.textAlign = 'right'; g.fillStyle = DIM; g.font = `500 19px ${FONT}`; g.fillText(s.hazard ? 'Hazard lights on' : 'Everybody on the road', x + 14 + left, y + 25);
-  g.save(); g.beginPath(); g.roundRect(x + 14, y + 48, left, h - 62, 9); g.clip();
-  map(g, s, x + 14, y + 48, left, h - 62, '#10243f', '#6f8db0', '#1c3a60', '#ffb02e');
+  g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = INK; g.font = `600 22px ${FONT}`; g.fillText('Map', big + 6, y + 25);
+  g.textAlign = 'right'; g.fillStyle = DIM; g.font = `500 19px ${FONT}`; g.fillText(s.hazard ? 'Hazard lights on' : s.count > 0 ? 'Friends on the road' : 'The road ahead', big + left - 4, y + 25);
+  g.save(); g.beginPath(); g.roundRect(big, y + 48, left, h - 62, 9); g.clip();
+  map(g, s, big, y + 48, left, h - 62, '#10243f', '#6f8db0', '#1c3a60', '#ffb02e');
   g.restore();
   for (let i = 0; i < 3; i++) {
     const at = y + 48 + i * (high + 10);
     g.fillStyle = TILES[i][1]; tile(g, side, at, wide, high);
     g.textAlign = 'left'; g.fillStyle = 'rgba(255,255,255,0.78)'; g.font = `500 17px ${FONT}`; g.fillText(TILES[i][0], side + 14, at + 20);
-    g.fillStyle = '#ffffff'; g.font = `700 34px ${FONT}`; g.fillText(i === 0 ? String(Math.round(speedOf(s))) : i === 1 ? wayOf(s) : String(s.count), side + 14, at + high - 27);
+    const text = i === 0 ? String(Math.round(speedOf(s))) : i === 1 ? wayOf(s) : String(s.count);
+    g.fillStyle = '#ffffff'; g.font = `700 ${text.length > 8 ? 27 : 34}px ${FONT}`; g.fillText(text, side + 14, at + high - 27);
     if (i === 0) { g.textAlign = 'right'; g.font = `500 17px ${FONT}`; g.fillText(unitOf(s), side + wide - 14, at + high - 22); }
   }
 }
@@ -80,7 +81,7 @@ function draw(g: CanvasRenderingContext2D, s: DashState): void {
 }
 
 export const ALTO: CarInside = {
-  hands: [(14 * Math.PI) / 180, (166 * Math.PI) / 180], grip: 1, lock: 2.5,
+  hands: [(12 * Math.PI) / 180, (196 * Math.PI) / 180], grip: 1, lock: 2.5,
   picture: [WIDE, HIGH],
   screens: [
     { at: [0.2875, 0.9026, 0.5937], width: 0.262, height: 0.1155, lean: 0.445, shows: DIALS },

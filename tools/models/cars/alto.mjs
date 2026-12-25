@@ -1,16 +1,15 @@
 // What is special about the Alto when it is made from its model (bakeCar.mjs).
-import * as THREE from 'three';
 import { readModel } from '../gltf.mjs';
 import { MAT, OWN } from '../materials.mjs';
-import { and, face, faces, farBand, flatten, flipped, hidden, inward, madeLit, nodeOf, other, outermost, piecesIn, probe, sheet, stage, simpler, sizeOf, smooth, solid, thin, wheelLevel, within, withOwn, written } from '../refine.mjs';
+import { and, face, farBand, flatten, flipped, hidden, inward, madeLit, nodeOf, other, outermost, piecesIn, probe, sheet, stage, sizeOf, smooth, thin, wheelLevel, within, withOwn, written } from '../refine.mjs';
 
 const RIM = { at: [0.289, 0.9055, 0.289], tilt: 0.47, radius: 0.182 };
-const WHEEL = { at: [0.647, 0.255, 1.101], radius: 0.256, width: 0.152 }, REAR = [0.647, 0.255, -1.261], PLACE = { scale: 0.791, back: true, x: 0, y: 0, z: -0.213 };
+const WHEEL = { at: [0.647, 0.256, 1.101], radius: 0.256, width: 0.152 }, REAR = [0.647, 0.256, -1.261], PLACE = { scale: 0.791, back: true, x: 0, y: 0, z: -0.213 };
 /** Materials of its own. `surface`: clear coat, headlamp, tail lamp, the player's colour. */
 const looks = {
   // Outside: dull black plastic, the net under the number plate, black frames, what is behind gaps, the grey bar of the grille.
   clad: { color: 0x121315, surface: [0.15, 0, 0, 0], metal: 0, rough: 0.6 },
-  net: { color: 0x17181b, surface: [0.35, 0, 0, 0], metal: 0, rough: 0.48 },
+  net: { color: 0x26282c, surface: [0.45, 0, 0, 0], metal: 0, rough: 0.42 },
   frame: { color: 0x0a0b0c, surface: [0.45, 0, 0, 0], metal: 0, rough: 0.42 },
   seal: { color: 0x08090a, surface: [0.08, 0, 0, 0], metal: 0, rough: 0.8 },
   hole: { color: 0x050506, surface: [0, 0, 0, 0], metal: 0, rough: 0.95 },
@@ -18,18 +17,18 @@ const looks = {
   mirror: { color: 0x8b979d, surface: [0.6, 0, 0, 0], metal: 0.7, rough: 0.15 },
   // Wheels: a silver cover over a dark steel wheel.
   cover: { color: 0xa9adb1, surface: [0.35, 0, 0, 0], metal: 0.35, rough: 0.34 },
-  steel: { color: 0x131416, surface: [0.1, 0, 0, 0], metal: 0.3, rough: 0.6 },
+  steel: { color: 0x0a0b0c, surface: [0, 0, 0, 0], metal: 0.1, rough: 0.8 },
   // Headlamps: the housing, its black rim, bowls that mirror, their bulbs, the orange one.
-  house: { color: 0x3b3c40, surface: [0.75, 0, 0, 0], metal: 0.25, rough: 0.35 },
+  house: { color: 0x4c4e53, surface: [0.75, 0, 0, 0], metal: 0.3, rough: 0.34 },
   rim: { color: 0x0b0c0d, surface: [0.35, 0, 0, 0], metal: 0, rough: 0.45 },
   bowl: { color: 0xb4bdc3, surface: [0.9, 0.1, 0, 0], metal: 0.9, rough: 0.16 },
   socket: { color: 0x74797e, surface: [0.6, 0.04, 0, 0], metal: 0.6, rough: 0.3 },
   honey: { color: 0xd58a12, surface: [0.9, 0, 0, 0], metal: 0.35, rough: 0.24 },
   // Tail lamps: housing and bowls as they look through their cover, the bulbs in them.
-  wine: { color: 0x5e070b, surface: [0.6, 0, 0.05, 0], metal: 0, rough: 0.34 },
-  glow: { color: 0xc81410, surface: [0.95, 0, 0.72, 0], metal: 0.1, rough: 0.2 },
-  orange: { color: 0xcf7a10, surface: [0.95, 0, 0, 0], metal: 0.25, rough: 0.22 },
-  clear: { color: 0xc4cacd, surface: [0.95, 0, 0, 0], metal: 0.55, rough: 0.2 },
+  wine: { color: 0x5e070b, surface: [0.42, 0, 0.09, 0], metal: 0, rough: 0.42 },
+  glow: { color: 0xc81410, surface: [0.9, 0, 0.95, 0], metal: 0.1, rough: 0.2 },
+  orange: { color: 0xc0660c, surface: [0.95, 0, 0, 0], metal: 0.25, rough: 0.22 },
+  clear: { color: 0xb3adae, surface: [0.95, 0, 0, 0], metal: 0.55, rough: 0.2 },
   reflect: { color: 0x7d0a0d, surface: [0.95, 0, 0.12, 0], metal: 0, rough: 0.2 },
   // The inside: black plastic, its glossy one, cream plastic, cream and black cloth, the roof, carpet, belts, grey metal, signs.
   hard: { color: 0x151517, surface: [0.16, 0, 0, 0], metal: 0, rough: 0.6 },
@@ -93,7 +92,7 @@ export default {
     if (what === 'dore') {
       if (m === 'primary') return ['body', MAT.paint];
       if (m === 'dash.4' || m === 'chassis.2' || m === 'dore2.1' || m === 'chassis.3' && within(box, 0.26, 0.31, 0.87, 0.92, 0.57, 0.6)) return null;
-      return ['cabin', m === 'dash.2' ? L.silver : m === 'dash.5' && c[1] > 0.6 ? L.hard : L.hard];
+      return ['cabin', m === 'dash.2' ? L.silver : L.hard];
     }
 
     // ---- glass: only its outer side. The lamps are left open, so that one sees into them.
@@ -127,7 +126,7 @@ export default {
 
     // ---- the rest of the car: `chassis`.
     if (m === 'primary') return ['body', MAT.paint];
-    if (m === 'dash.4') return m === 'dash.4' && x > 0.1 && c[2] < 1 && c[2] > 0 && sizeOf(box) < 0.03 ? ['cabin', L.silver] : null; // (number plates, the screen)
+    if (m === 'dash.4') return x > 0.1 && c[2] < 1 && c[2] > 0 && sizeOf(box) < 0.03 ? ['cabin', L.silver] : null; // (number plates, the screen)
     if (m === 'chass.1') return null;
     if (m === 'third') return ['cabin', L.silver];
     if (m === 'mate.2') return ['body', L.rim];
@@ -152,7 +151,7 @@ export default {
     const body = bins.body;
     // Bowls, lenses and bulbs all face out of the car: some are open at the back and look that way.
     for (const t of body) if ([L.bowl, L.honey, L.glow, L.orange, L.clear].includes(t.mat)) { const ahead = t.v[0][2] > 0 ? 1 : -1; if ((t.n[0][2] + t.n[1][2] + t.n[2][2]) * ahead < -0.3) Object.assign(t, flipped(t)); }
-    bins.cabin = bins.cabin.map((t) => (t.mat < GUARD + OWN ? t : t.n[0][0] * t.v[0][0] > 0 ? { ...flipped(t), mat: t.mat - GUARD } : { ...t, mat: t.mat - GUARD }));
+    bins.cabin = bins.cabin.map((t) => (t.mat < GUARD + OWN ? t : (t.n[0][0] + t.n[1][0] + t.n[2][0]) * t.v[0][0] > 0 ? { ...flipped(t), mat: t.mat - GUARD } : { ...t, mat: t.mat - GUARD }));
     // (The red field that throws light back lies so near before its frame that a simpler one stands before it.)
     for (const t of body) if (t.mat === L.reflect && t.v[0][2] < -1.66) t.v = t.v.map(([x, y, z]) => [x, y, z - 0.0025]);
     // The grey bar of the grille was open behind its sign: it runs through.
@@ -207,7 +206,7 @@ const SHARES = [
 /** The honeycomb for Low: thin lines on a dark sheet, where the real one falls to splinters; from far away the sheet alone. */
 function net(level) {
   const near = all.filter((t) => t.mat === L.net), z = outermost(near, 1), out = [], half = (y) => 0.375 + 0.055 * Math.min(1, Math.max(0, (0.52 - y) / 0.15)), at = (x, y, over) => [x, y, (z(Math.max(-0.43, Math.min(0.43, x)), Math.max(0.32, Math.min(0.545, y))) ?? 1.69 - 0.24 * x * x) + over];
-  out.push(...sheet(level > 2 ? 4 : 8, level > 2 ? 1 : 3, (u, v) => { const y = 0.306 + 0.252 * v; return at((2 * u - 1) * half(y), y, -0.004); }, [0, 0, 1], L.net));
+  out.push(...sheet(level > 2 ? 4 : 8, level > 2 ? 1 : 3, (u, v) => { const y = 0.306 + 0.252 * v; return at((2 * u - 1) * half(y), y, -0.004); }, [0, 0, 1], L.hole));
   if (level > 2) return out;
   // Hexagons as wide as `A` from their middle to a corner, in columns, every other one half a step higher.
   const A = 0.057, H = 0.0595, line = 0.0036, edge = (a, b) => { if (![a, b].every(([x, y]) => Math.abs(x) < half(y) - 0.004 && y > 0.314 && y < 0.55)) return; const d = Math.hypot(b[0] - a[0], b[1] - a[1]), nx = -(b[1] - a[1]) / d * line, ny = (b[0] - a[0]) / d * line; out.push(...face([[a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny], [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]].map(([x, y]) => at(x, y, 0.003)), [0, 0.12, 0.99], L.net)); };
@@ -216,8 +215,13 @@ function net(level) {
 }
 /** The glass of the door mirrors for Low, a little behind the game's own: a simpler one of the model comes through it. */
 const panes = () => { const out = [], at = (u, v) => [0.792 + 0.966 * u + 0.013 * v, 0.9852 + 0.9987 * v, 0.4905 - 0.257 * u + 0.049 * v]; out.push(...face([[-0.06, -0.058], [0.05, -0.058], [0.07, -0.03], [0.07, 0.035], [0.05, 0.057], [-0.055, 0.057], [-0.071, 0.03], [-0.071, -0.035]].map(([u, v]) => at(u, v)), [-0.257, 0.051, -0.965], L.mirror)); return [...out, ...out.map(other)]; };
+/** For Low: the aerial, and a wall of paint behind the fields in the corners of the bumper, which have cracks round them when they are that simple. */
+const small = () => {
+  const stick = [[-0.508, 1.42, 0.04], [-0.504, 1.42, 0.034], [-0.502, 1.514, -0.092], [-0.505, 1.514, -0.087]], corner = sheet(3, 1, (u, v) => { const x = 0.455 + 0.2 * u, y = 0.44 + 0.105 * v; return [x, y, 1.625 - 0.9 * (x - 0.455) * (x - 0.36)]; }, [0.3, 0, 0.95], MAT.paint);
+  return [...face(stick, [1, 0, 0], L.frame), ...face(stick, [-1, 0, 0], L.frame), ...corner, ...corner.map(other)];
+};
 const back = (level) => (level > 1 ? all.filter((t) => t.mat !== L.mirror) : level ? all.map((t) => (t.mat === L.mirror ? { ...t, v: t.v.map(([x, y, z]) => [x, y, z + 0.004]) } : t)) : all);
-const body = (level) => madeLit(back(level), SHARES, level, { what: 'body', keep: [L.hole], extra: level > 1 ? [...net(level), ...panes()] : [] }, outside);
+const body = (level) => madeLit(back(level), SHARES, level, { what: 'body', keep: [L.hole], extra: level > 1 ? [...net(level), ...panes(), ...(level === 2 ? small() : [])] : [] }, outside);
 /** The same for the inside; High is made by the tool. */
 const ROOM = [
   // (The dash first: on Low the driver looks at it all the time, and in one pot with floor and doors its hood fell over the dials.)
@@ -225,17 +229,16 @@ const ROOM = [
   { mats: [L.hard], where: ([x, y, z]) => y > 1.2 && z > 0.12 && Math.abs(x) < 0.13, counts: [0, 520, 170, 0], errors: [0, 0.0012, 0.002, 0], dull: true }, // the mirror
   { mats: [L.cloth, L.linen], counts: [0, 4100, 1050, 330], errors: [0, 0.0025, 0.006, 0.03] },
   { mats: [L.cream], counts: [0, 3200, 760, 220], errors: [0, 0.002, 0.005, 0.03], small: [0, 0, 0.04, 0.2] },
-  { mats: [L.silver, L.gloss], counts: [0, 2200, 620, 100], errors: [0, 0.0015, 0.003, 0.02], small: [0, 0, 0.02, 0.15] },
+  { mats: [L.silver, L.gloss], counts: [0, 2200, 680, 100], errors: [0, 0.0015, 0.003, 0.02], small: [0, 0, 0.012, 0.15] },
   { mats: [L.hard, L.frame], where: ([x, y, z]) => Math.abs(x) > 0.5 && y > 0.45 && y < 1.02 && z > -0.42 && z < 0.66, counts: [0, 1500, 620, 60], errors: [0, 0.0015, 0.003, 0.03], small: [0, 0.014, 0.07, 0.45], dull: true }, // the doors in front
   { mats: [L.hard, L.dark, L.frame, L.clad, L.seal], counts: [0, 1500, 420, 170], errors: [0, 0.002, 0.008, 0.04], small: [0, 0.014, 0.2, 0.45], dull: true },
   { mats: null, counts: [0, 1500, 430, 110], errors: [0, 0.002, 0.006, 0.03], small: [0, 0, 0.04, 0.2] },
 ];
 function cabin(level, tool) {
   if (!level) return and(tool, letters[0]);
-  // Walls behind doors and dash, and a floor: what is made that simple has gaps, and one would see the road through them.
-  const walls = [1, -1].flatMap((s) => sheet(5, 2, (u, v) => [s * (0.632 - 0.012 * v), 0.32 + 0.6 * v, -1.15 + 1.78 * u], [-s, 0, 0], L.hard));
+  // Walls behind doors and dash, and a floor: what is made that simple has gaps, and one would see the road through them. And the button of the hazard lights.
+  const walls = level !== 2 ? [] : [...face([[-0.0275, 0.922, 0.4895], [-0.0055, 0.922, 0.4895], [-0.0165, 0.94, 0.4965]], [0, 0.35, -0.94], L.red), ...[1, -1].flatMap((s) => sheet(5, 2, (u, v) => [s * (0.632 - 0.012 * v), 0.32 + 0.6 * v, -1.15 + 1.78 * u], [-s, 0, 0], L.hard))];
   const list = level < 2 ? room : room.filter((t) => t.mat === L.carpet || t.v[0][1] > (t.v[0][2] < -0.45 ? 0.55 : 0.42)); // (what lies by the feet nobody makes out)
   const m = madeLit(list, ROOM, level, { what: 'inside', extra: level === 2 ? [...walls, ...sheet(3, 6, (u, v) => [-0.63 + 1.26 * u, 0.29, -1.3 + 2.1 * v], [0, 1, 0], L.carpet), ...sheet(3, 1, (u, v) => [-0.63 + 1.26 * u, 0.29 + 0.4 * v, 0.8], [0, 0, -1], L.hard)] : [] }, within_, 0.02); return level < 2 ? and(m, letters[1]) : inward(m, 0.46, 1.25);
 }
 const wheel = (level) => wheelLevel(rims, WHEEL, level === 2 ? [[[L.cover], 300], [[L.steel], 90, -0.6]] : [[[L.cover], 44, 0.6]], level === 2 ? [] : farBand(MAT.rubber));
-void [THREE, face, faces, other, sheet, simpler, solid];
