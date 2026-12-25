@@ -20,9 +20,9 @@ const ONE_LIGHT_FROM = 130;
 const BRAKE_GLOW = 2.4;
 const BRAKE_GROWS = 0.36;
 const RED_STREAKS = 1;
-/** Light of tail lamps and of other cars' headlights in the fog; 0: none. */
-const RED_AIR = 0.05;
-const WHITE_AIR = 0.06;
+/** Light of brake lamps and of other cars' headlights in the fog; 0: none. */
+const RED_AIR = 0.32;
+const WHITE_AIR = 2.5;
 
 export class RoadLights {
   /** 0..1: how much the cars' lights matter now, and how wet the road is (red light on it behind a car). */
@@ -116,12 +116,12 @@ export class RoadLights {
       if (far < 60) for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * 0.09, p.y + right.y * i * 0.09, p.z + right.z * i * 0.09, 0.09, 3.4 * brake, 0.08 * brake, 0.09 * brake, -ahead.x, -ahead.z);
       else glows.add(p.x, p.y, p.z, 0.1 + 0.0022 * far, 4 * brake, 0.09 * brake, 0.11 * brake, -ahead.x, -ahead.z);
     }
-    // Its lamps light the fog round it: red behind a car, white before one that comes toward us.
+    // Its lamps light the fog: a beam before one that comes toward us, red behind one that brakes. (By day next to nothing; and little of the car right before the camera, or the whole picture would be red.)
     if (this.air) {
-      const seen = (this.eye.x - pos.x) * ahead.x + (this.eye.z - pos.z) * ahead.z, behind = seen < 0, close = Math.min(1, (far * far) / 500), k = this.hazy * (behind ? RED_AIR * (0.3 * on * close + brake * (0.2 + 0.8 * close)) : WHITE_AIR * on * close); // (of the car before the camera little: it would dye the whole picture)
-      if (k > 0.01) {
-        p.copy(pos).addScaledVector(up, behind ? l.tailY : l.headY).addScaledVector(ahead, behind ? l.tailZ - 0.5 : l.headZ + 1.2);
-        if (behind) this.air.add(p.x, p.y, p.z, far, k, 0.03 * k, 0.03 * k); else this.air.add(p.x, p.y, p.z, far, k, 0.94 * k, 0.82 * k);
+      const behind = (this.eye.x - pos.x) * ahead.x + (this.eye.z - pos.z) * ahead.z < 0, close = Math.min(1, (far * far) / 400), k = this.hazy * (behind ? RED_AIR * brake * (0.15 + 0.85 * close) * (0.05 + 0.95 * this.dark) : WHITE_AIR * on * close * (0.2 + 0.8 * this.dark));
+      if (k > 0.004) {
+        p.copy(pos).addScaledVector(up, behind ? l.tailY : l.headY).addScaledVector(ahead, behind ? l.tailZ - 0.7 : l.headZ + 0.2);
+        if (behind) this.air.add(p.x, p.y, p.z, far, k, 0.02 * k, 0.025 * k); else this.air.add(p.x, p.y, p.z, far, k, 0.94 * k, 0.82 * k, ahead.x, ahead.z);
       }
     }
     if (far > POOL_RANGE) return;

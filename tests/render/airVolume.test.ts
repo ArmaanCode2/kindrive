@@ -1,7 +1,7 @@
 // Fog with a body: the same banks for everybody, never less to be seen than before, and the old fog where it cannot be drawn.
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { AirVolume, BANK, THICK, THIN, volumeLevel } from '../../src/render/airVolume';
+import { AirVolume, BANK, CONE_WIDE, THICK, THIN, volumeLevel } from '../../src/render/airVolume';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { noisePixels, NOISE_SIZE } from '../../src/render/noise';
 import { TIERS } from '../../src/render/quality';
@@ -40,6 +40,8 @@ describe('the fog\'s volume', () => {
     a.begin(1, 0.1, 1, 0, 0, 600); a.render(camera, 1600, 900);
     expect(drawn).toEqual(['1280x360', '1280x360']);
     expect(WORLD.kdVolumeDeep.value).toBe(32);
+    a.begin(1, 0, 1, 0, 0, 600); a.render(camera, 1600, 900); // by day, without lamps, coarser cells do
+    expect(drawn.splice(2)).toEqual(['768x162', '768x162']);
     a.end();
     expect(WORLD.kdVolumeDeep.value).toBe(0); // the mirror and the wet road have the fog of before
     a.setLevel('mid'); a.begin(0.3, 0.1, 1, 0, 0, 420); a.render(camera, 1600, 900);
@@ -60,6 +62,28 @@ describe('the fog\'s volume', () => {
       expect(WORLD.kdVolume.value).toBeNull();
     }
     expect(PARS).toContain('else if ( kdAirLit > 0.0 ) lit = kdAirLight( w / t, t );'); // the lamps' light in the air, as Medium and High had it
+  });
+
+  it('adds up exactly what a lamp leaves on the way: in one piece or in many, however one looks at it', () => {
+    // coneBit of the shader, and the same sum in small steps.
+    const edge = Math.cos((CONE_WIDE * Math.PI) / 180) ** 2;
+    const cone = (q: number[], axis: number[], r: number[], t0: number, t1: number, soft: number): number => {
+      const dot = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], b = dot(q, r), c = dot(axis, r), v = dot(axis, q) - b * c, h = Math.max(dot(q, q) - b * b, 0) + soft, a2 = c * c - edge, b2 = v * c;
+      let u0 = t0 + b, u1 = t1 + b, d = b2 * b2 - a2 * (v * v - edge * h);
+      if (a2 < 0) { if (d <= 0) return 0; d = Math.sqrt(d); u0 = Math.max(u0, (d - b2) / a2); u1 = Math.min(u1, (-d - b2) / a2); if (v + c * 0.5 * (u0 + u1) <= 0) return 0; } else { d = Math.sqrt(Math.max(d, 0)); if (c > 0) u0 = Math.max(u0, (d - b2) / a2); else u1 = Math.min(u1, (-d - b2) / a2); }
+      if (u1 <= u0) return 0;
+      const sum = (u: number): number => { const s = 1 / Math.sqrt(u * u + h), s3 = s * s * s; return (v ** 3 * u * (s3 + (2 * s) / h)) / (3 * h) - v * v * c * s3 + (v * c * c * u ** 3 * s3) / h + c ** 3 * ((h * s3) / 3 - s) - edge * ((v * u * s) / h - c * s); };
+      return Math.max(sum(u1) - sum(u0), 0);
+    };
+    const steps = (q: number[], axis: number[], r: number[], t0: number, t1: number, soft: number): number => { let s = 0; const n = 20000, dt = (t1 - t0) / n; for (let i = 0; i < n; i++) { const t = t0 + (i + 0.5) * dt, p = [0, 1, 2].map((k) => q[k] + r[k] * t), w = p[0] * axis[0] + p[1] * axis[1] + p[2] * axis[2], d = p[0] ** 2 + p[1] ** 2 + p[2] ** 2 + soft; if (w > 0) s += Math.max(w ** 3 / d ** 2.5 - (edge * w) / d ** 1.5, 0) * dt; } return s; };
+    const down = [0, -1, 0], norm = (v: number[]): number[] => v.map((x) => x / Math.hypot(...v));
+    for (const [q, r] of [[[4, -8, -30], [0, 0, 1]], [[4, -8, -30], [-0.12, 0.2, 1]], [[1, 2, -20], [0.1, -0.3, 1]], [[2, -8, -6], [0, 1, 0]], [[2, 6, -9], [0, -0.9, 0.5]], [[2, -9, 4], [0.1, 1, -0.4]], [[1, -7, -40], [0, 0.05, 1]]] as [number[], number[]][]) {
+      const way = norm(r), whole = cone(q, down, way, 0, 80, 1.2);
+      expect(whole).toBeCloseTo(steps(q, down, way, 0, 80, 1.2), 4);
+      let parts = 0; for (let t = 0; t < 80; t += 3.7) parts += cone(q, down, way, t, Math.min(80, t + 3.7), 1.2);
+      expect(parts).toBeCloseTo(whole, 6);
+    }
+    expect(cone([4, 5, -30], down, [0, 0, 1], 0, 80, 1.2)).toBe(0); // over the lamp there is no light
   });
 
   it('has the same banks at the same place for everybody in a race, wherever their floating origin is, and others on another road', () => {

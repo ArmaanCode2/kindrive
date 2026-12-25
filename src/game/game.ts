@@ -2249,8 +2249,9 @@ export class Game {
         w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, lampOff(road.seed, Math.floor(z / LAMP.spacing)) || inTunnel(road.seed, z) ? 0 : 2 * Math.min(1, (past + 20) / 12, Math.max(0, ((LIT_POSTS - 1) * LAMP.spacing + 30 - past) / 50)));
       }
     }
-    this.air.begin(c.fog * open, w.kdAirLit.value, road.seed, this.runSeconds, this.originZ, this.tier.drawDistance);
-    this.air.lamps(road, camZ, camera.getWorldDirection(this.sunward).z < 0 ? -1 : 1, this.originZ);
+    const way = camera.getWorldDirection(this.sunward).z < 0 ? -1 : 1;
+    this.air.begin(c.fog * open, w.kdAirLit.value, road.seed, this.runSeconds, this.originZ, this.tier.drawDistance, (road.elevation(camZ + 25 * way) - road.elevation(camZ)) / (25 * way));
+    this.air.lamps(road, camZ, way, this.originZ);
     this.glows.begin();
     this.roadLights.level = l.carLights;
     this.roadLights.dark = l.lamps;
