@@ -42,17 +42,17 @@ undamaged. The overview pictures are in `temp/tools/out/later/four-cars/four-<id
 | Licence (license.txt) | CC BY 4.0 | **CC BY-NC-SA 4.0**, like Swift, BRZ, M8 | CC BY 4.0 | CC BY 4.0 |
 | Page: sketchfab.com/3d-models/... | `2020-maruti-suzuki-alto-800-dad66ee4a05a4f51bd0b9bf64ba6d4ef` | `2007-jeep-wrangler-rubicon-693abb51754b46e28edd06c2c9b6b861` | `tata-nano-b40695a12723449dbdc5976700c8f1b6` | `ferrari-daytona-sp3-wwwvecarzcom-0e2db7979f52452f8705e3ae2068e99d` |
 | Triangles, pieces, materials | 634,000 / 107 / 32 | **33,900** / 24 / 13 | 170,000 / 28 / 23 | **2,208,000** / 524 / 66 |
-| `place`, measured | `scale: 0.791, back: true, x: 0, y: 0, z: -0.213` | `scale: 97, back: false, x: -0.641, y: 0, z: 1.015` | scale 1.257, `y: -0.045, z: -0.2`, **and a quarter turn** (section 5) | `scale: 1, back: false, x: 0, y: -0.007, z: 0.121` |
-| Then it is, metres (long, high, wide with mirrors) | 3.44, 1.52 with aerial, 1.76 | 4.12 with spare wheel, 1.88 with aerial, 1.89 | 3.10, 1.65, 1.99 | 4.69, 1.14, 2.38 |
-| Tyres: radius, from x to x | 0.256; 0.571 to 0.723 | 0.396; 0.631 to 0.881 | 0.242; 0.668 to 0.818 | front 0.344; 0.710 to 0.979, rear 0.362; 0.673 to 1.029 |
-| Axles at z | 1.101 / -1.261 | 1.344 / -1.015 | 1.057 / -1.210 | 1.196 / -1.451 |
+| `place` (scales fitted to the real size: check wheelbase, track and tyre radius) | `scale: 0.791, back: true, x: 0, y: 0, z: -0.213` | `scale: 100, back: false, x: -0.661, y: 0, z: 1.047` | scale 1.257, `y: -0.045, z: -0.2`, **and a quarter turn** (section 5) | `scale: 1, back: false, x: 0, y: -0.007, z: 0.121` |
+| Then it is, metres (long, high, wide with mirrors) | 3.44, 1.52 with aerial, 1.76 | 4.25 with spare wheel, 1.94 with aerial, 1.95 | 3.10, 1.65, 1.99 | 4.69, 1.14, 2.38 |
+| Tyres: radius, from x to x | 0.256; 0.571 to 0.723 | 0.408; 0.651 to 0.908 | 0.242; 0.668 to 0.818 | front 0.344; 0.710 to 0.979, rear 0.362; 0.673 to 1.029 |
+| Axles at z | 1.101 / -1.261 | 1.385 / -1.047 | 1.057 / -1.210 | 1.196 / -1.451 |
 | Steering wheel | on the RIGHT: `mirror` the inside | left | left | on the RIGHT: `mirror` the inside |
 | Real size, from memory (check) | 3.445 x 1.515 x 1.475, wheelbase 2.36 | about 4.16 with spare, 1.873 wide, 1.80 high, wheelbase 2.42 | 3.099 x 1.495 x 1.652, wheelbase 2.23 | 4.686 x 2.05 x 1.142, wheelbase 2.651 |
 
 What is special about each:
 - **Alto.** The names of its nodes tell what is what (`chassis`, `dash`, `door`, `LIGHT`, `wheel`, `steering`), as in the Scorpio by the same maker. Cream and black inside, a colour screen.
   Take off: the sign on grille, boot, steering wheel and all wheel caps, the "ALTO" plates front and rear, the lettering at the rear left, the stickers on the sun visors.
-- **Wrangler.** Tiny numbers in the file (hence the scale of 97) and very few triangles: from outside it is good, but dash, seats and lamps are coarse and dark, their detail is only in
+- **Wrangler.** Tiny numbers in the file (hence the scale of 100, as in the BRZ and the M8 by the same maker: with it wheelbase and tyres are those of the real one) and very few triangles: from outside it is good, but dash, seats and lamps are coarse and dark, their detail is only in
   small blurred textures. The game has no textures on cars, so most of the inside has to be made by hand, like the inside of the Fortuner (`tools/models/cars/fortunerInside.mjs`).
   There are two seats behind. Take off: "Jeep" on the grille and the steering wheel, "RUBICON" along the bonnet, signs in the wheels. The length counts the spare wheel: decide what others can hit.
 - **Nano.** Lies crosswise in its file: its nose looks to -X. The dials sit in the MIDDLE of the dash, checked cloth on seats and dash, an engine in the rear. At the tyres it is 1.64 m wide, the real one 1.50:
@@ -76,9 +76,9 @@ What is special about each:
 
 | What | Why | Where |
 |---|---|---|
-| **Police paint has room for 8 kinds of car, there will be 10** | `POLICE_CARS = 8`. A ninth car would be read as another car's paint. The shader has the 8 in numbers of its own: `kdBadge / 16.0` is 2 x 8, and `axle.x > 7.5` / `< 8.5` mean "in the picture" (field 9), which the ninth and tenth car would hit | `policeGlsl.ts`, `policeKit.ts`, `policePaint.ts`; test `tests/render/police.test.ts` |
+| **Police paint has room for 8 kinds of car, there will be 10** | `POLICE_CARS = 8`: it breaks with the third new car. A ninth car would be read as another car's paint. The shader has the 8 in numbers of its own: `kdBadge / 16.0` is 2 x 8, and `axle.x > 7.5` / `< 8.5` mean "in the picture" (field 9), which the ninth and tenth car would hit | `policeGlsl.ts`, `policeKit.ts`, `policePaint.ts`; test `tests/render/police.test.ts` |
 | The same: precision | The car's number rides on the red of a colour. With 12 kinds the largest value stays under 32,768 and red keeps 1/512; with 16 it would be 1/256 | `policed()` |
-| The same: the size of the picture | 3 fields in a row, 496 x 816 pixels each: ten cars would be 1488 x 3264, and only 2048 is sure on every card. Four in a row and three rows with fewer pixels for a metre fit (`perMetre` 80: 1587 x 1958), or fields only for the cars in the room | `LIVERY` |
+| The same: the size of the picture | It breaks with the FIRST new car: 3 fields in a row, 496 x 816 pixels each, so seven cars are 1488 x 2448 and ten 1488 x 3264, and only 2048 is sure on every card. Four in a row and three rows with fewer pixels for a metre fit (`perMetre` 80: 1587 x 1958), or fields only for the cars in the room | `LIVERY` |
 | A quarter turn when a model is placed | The Nano: new x = old z, new z = -old x, for places AND normals. `place` knows only `scale`, `back`, `x`, `y`, `z` | `point` and the normals in `tools/models/bakeCar.mjs`, `source()` in `temp/tools/cars/studio.ts` |
 | Raindrops sparkle where the lamps are | One place for all cars: 0.66 to the side, 0.88 high, 2.1 m ahead and behind. The Nano ends at 1.55 m, the Ferrari's lamps are low | `kdLamp` in `src/render/paintDrops.ts`. Only if it costs nothing measurable |
 
@@ -89,7 +89,7 @@ work. The head of `tools/models/bakeCar.mjs` explains every entry of a recipe. B
 
 | Step | What | Done when |
 |---|---|---|
-| 1 | Shape: size, wheels, hip points of the four seats | `SHAPES[<id>]`, measured on the model, not guessed. Seats before the inside is judged: they decide the driver's eye |
+| 1 | Shape: size, wheels, hip points of the four seats | `SHAPES[<id>]`, measured on the model, not guessed. Seats before the inside is judged: they decide the driver's eye. Then, with another car's model as a stand-in, let the cloud run the tests that drive and crash every car (`tests/vehicle/`, `tests/simulation*.test.ts`): whether a car of 3.1 m or one 1.14 m high passes them is better known before the modelling |
 | 2 | Recipe: outside on all four levels | beside its model from eight sides it looks the same; no holes, no logos, no splinters on Low |
 | 3 | Inside and what is alive | dash, steering wheel, doors, roof; displays in the car's own style (speed, revs, gear, way, map with friends); mirrors; hands on the wheel |
 | 4 | Everything round it | the table below |
