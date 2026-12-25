@@ -3304,7 +3304,8 @@ export class Room<S> {
     st.raced = st.results !== null && st.run !== null ? { ...st.run.race } : null;
     if (st.run !== null) this.countWins(st, st.run, st.results); // (saved with the results)
     if (st.results !== null) {
-      if (st.race.party && st.run !== null && modeOf(st.run.race) === modeOf(st.race)) this.nextMode(st);
+      // (A race that was no part of the party is none of its rounds: the party may have been picked during it.)
+      if (st.race.party && st.run?.race.party && modeOf(st.run.race) === modeOf(st.race)) this.nextMode(st);
       else this.moveSeats(st);
     }
     this.resetToLobby(st);
