@@ -54,7 +54,7 @@ soloSky.show(store.get().sky, store.get().traffic, true);
 const extra = switchPicker('respawns', 'Endless respawns', 'After a crash you drive on from the same place.', did('respawns'));
 const menu = new StartMenu(root, { solo: did('solo'), create: did('create'), join: did('join'), named: did('named'), best: () => 'Your best in this traffic: 12.4 km, 3,250 points' }, 'Ann', driverPickers(store), soloSky.root);
 const lobby = new LobbyScreen(root, {
-  toggleReady: did('ready'), removePlayer: did('remove'), chooseBumping: did('bumping'), leave: did('leave'), retry: did('retry'), chooseRole: did('role'),
+  toggleReady: did('ready'), removePlayer: did('remove'), chooseBumping: did('bumping'), chooseEndless: did('endless'), leave: did('leave'), retry: did('retry'), chooseRole: did('role'),
   linkInfo: (id): LinkInfo | null => (id === mine ? null : { path: PATHS[id], delayMs: 14 + id * 9 }),
 }, (code) => `https://kindrive.example.dev/r/${code}`, driverPickers(store), skyPicker(did('sky'), did('traffic')), modePicker(did('mode'), did('teams')));
 let next: RaceChoice = choiceOf('cruise');

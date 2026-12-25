@@ -2,8 +2,9 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { smoothSteer } from '../../src/input/steering';
 import { GROUP, groups, initPhysics, PhysicsWorld, RAPIER } from '../../src/physics/physics';
-import { CAR_IDS, carNamed, CARS, DRIVING, type CarId, type Category } from '../../src/vehicle/cars';
+import { CAR_IDS, carNamed, CARS, DRIVING, type CarId, type Category, type Tune } from '../../src/vehicle/cars';
 import { PlayerCar } from '../../src/vehicle/playerCar';
+import { conditionsAt, newConditions, wetGrip } from '../../src/world/conditions';
 
 const DT = 1 / 60, KMH = 3.6;
 beforeAll(async () => { await initPhysics(); });
@@ -411,5 +412,31 @@ describe('the ground rules', () => {
     expect(t.car.speed).toBeGreaterThan(8);
     expect(t.car.drivetrain.gear).toBeGreaterThan(0);
     t.done();
+  });
+});
+
+describe.each(['runner', 'police'] as const)('police chase: the car of the %s, with the keyboard', (tune: Tune) => {
+  const storm = conditionsAt(1, { weather: 'storm', time: 'day' }, 60, newConditions());
+  const car = (kmh: number, wet: boolean): { t: Track; keys: (k: Keys, seconds: number) => void; slide: () => number } => {
+    const t = new Track('brz'), grip = (): void => { t.car.roadGrip = wet ? wetGrip(storm, t.car.speed) : 1; }; let slide = 0;
+    t.car.setCar('brz', tune); grip(); t.keys({}, 1); if (kmh > 0) t.at(kmh);
+    return { t, keys: (k, seconds) => t.keys(k, seconds, () => { grip(); if (t.car.speed > 3) slide = Math.max(slide, t.slide); }), slide: () => slide };
+  };
+  it.each([['dry', false], ['in a storm', true]] as const)('full pedal out of a stand, %s: straight, and a swerve on the way is caught again', (_, wet) => {
+    const c = car(0, wet); c.keys({ throttle: 1 }, 4);
+    expect(Math.abs(c.t.x)).toBeLessThan(0.3); expect(c.t.car.speed * KMH).toBeGreaterThan(wet ? 60 : 80);
+    c.t.done();
+    const d = car(0, wet); d.keys({ throttle: 1, steer: 1 }, 0.4); d.keys({ throttle: 1, steer: -1 }, 0.4); d.keys({ throttle: 1 }, 3);
+    expect(d.slide()).toBeLessThan(0.26); expect(Math.abs(d.t.yaw)).toBeLessThan(0.08); // (the sports car: 0.24)
+    d.t.done();
+  });
+  it.each([130, 180, 220])('a lane change on the full pedal in a storm at %i km/h ends straight', (kmh) => {
+    const c = car(kmh, true), x = c.t.x;
+    c.keys({ throttle: 1, steer: 1 }, 0.5); c.keys({ throttle: 1, steer: -1 }, 0.5); c.keys({ throttle: 1 }, 1.5);
+    expect(c.t.x - x).toBeGreaterThan(2); expect(Math.abs(c.t.yaw)).toBeLessThan(0.05); expect(c.slide()).toBeLessThan(0.12);
+    c.t.done();
+  });
+  it.each([40, 80, 120, 200])('full steering held on the full pedal in a storm at %i km/h: it slides wide, it does not spin', (kmh) => {
+    const c = car(kmh, true); c.keys({ throttle: 1, steer: 1 }, 4); expect(c.slide()).toBeLessThan(0.23); c.t.done();
   });
 });

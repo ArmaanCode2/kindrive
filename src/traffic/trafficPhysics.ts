@@ -120,6 +120,12 @@ export class TrafficPhysics {
   /** Cars touched during the last postStep, brushes as well as hits, entries 0..newTouchCount-1. */
   readonly newTouches = new Float64Array(8);
   newTouchCount = 0;
+  /**
+   * The player's car is a wreck: what it hits now has left the schedule on this page alone (the room takes no claims from a wreck), so
+   * clearHits gives it back to the traffic.
+   */
+  sliding = false;
+  private readonly unclaimed: number[] = [];
   /** An impact between the player's chassis and a scheduled car leaves it to physics as a hit. */
   private readonly onContact = (ev: RAPIER.TempContactForceEvent): void => {
     const a = ev.collider1(), b = ev.collider2();
@@ -151,6 +157,7 @@ export class TrafficPhysics {
     e.mode = 'hit';
     e.restSeconds = 0;
     this.removed.add(e.id);
+    if (this.sliding) this.unclaimed.push(e.id);
     this.hits++;
     this.recordHit(e);
   };
@@ -269,6 +276,8 @@ export class TrafficPhysics {
    */
   claim(id: number): void {
     this.removed.add(id);
+    const at = this.unclaimed.indexOf(id);
+    if (at >= 0) this.unclaimed.splice(at, 1);
     const e = this.entries.get(id);
     if (e) this.release(e);
   }
@@ -281,6 +290,16 @@ export class TrafficPhysics {
     this.scratch.length = 0;
     for (const e of this.entries.values()) this.scratch.push(e);
     for (const e of this.scratch) this.release(e);
+  }
+
+  /** The player is back on the road: the wrecks of what they hit are gone, before they run into them again. The cars stay off the schedule. */
+  clearHits(): void {
+    this.scratch.length = 0;
+    for (const e of this.entries.values()) if (e.mode === 'hit') this.scratch.push(e);
+    for (const e of this.scratch) this.release(e);
+    for (const id of this.unclaimed) this.removed.delete(id);
+    this.unclaimed.length = 0;
+    this.sliding = false;
   }
 
   /**
@@ -355,15 +374,17 @@ export class TrafficPhysics {
    * Whether a faster car of the schedule reaches a box within `seconds`, if the box goes on as it does. The box: centre at world z
    * `worldZ`, `offset` metres beside the middle of the road, doing `speed` m/s along it. Looked up in the schedule, moment by moment,
    * so a car that changes lanes on the way counts too. (The bodies begin 60 m behind: the fast lane covers that in less than two seconds.)
+   * `ahead`: a slower car that the box reaches within so many seconds counts as well.
    */
-  closingIn(seed: number, t: number, worldZ: number, offset: number, speed: number, halfLength: number, halfWidth: number, seconds: number): boolean {
+  closingIn(seed: number, t: number, worldZ: number, offset: number, speed: number, halfLength: number, halfWidth: number, seconds: number, ahead = 0): boolean {
     const dt = seconds / CLOSING_LOOKS, back = halfLength + LONGEST_HALF + Math.max(0, fastest() - speed) * dt;
     for (let k = 1; k <= CLOSING_LOOKS; k++) {
       const z = worldZ + speed * k * dt, n = carsInRange(seed, t + k * dt, z - back, z + halfLength + LONGEST_HALF, this.cars, OUR_LANE_INDEXES);
       for (let i = 0; i < n; i++) {
         const c = this.cars[i], m = MODELS[c.model], closing = c.velocity - speed, long = m.length / 2 + halfLength;
         // Between the last look and this one it came through where we are.
-        if (closing > 0 && !this.removed.has(c.id) && c.z > z - long && c.z - closing * dt < z + long && Math.abs(c.offset - offset) < m.width / 2 + halfWidth + CLOSING_MARGIN) return true;
+        const reached = closing > 0 ? c.z > z - long && c.z - closing * dt < z + long : k * dt <= ahead && c.z < z + long && c.z - closing * dt > z - long;
+        if (reached && !this.removed.has(c.id) && Math.abs(c.offset - offset) < m.width / 2 + halfWidth + CLOSING_MARGIN) return true;
       }
     }
     return false;
@@ -392,6 +413,8 @@ export class TrafficPhysics {
   clear(): void {
     this.releaseBodies();
     this.removed.clear();
+    this.unclaimed.length = 0;
+    this.sliding = false;
     this.newHitCount = this.newTouchCount = 0;
   }
 

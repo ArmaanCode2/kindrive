@@ -14,7 +14,7 @@ import { slotCss } from '../render/playerColors';
 import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { allGuided } from '../game/copilot';
-import { CRUISE, modeOf, type RaceChoice } from '../game/race';
+import { CRUISE, modeOf, picksEndless, type RaceChoice } from '../game/race';
 import { DEFAULT_TRAFFIC, type TrafficLevel } from '../traffic/conveyor';
 import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import { Fold, hereIn, nextStep, type Question, roadLine, seatAsks, seatLine, type Step } from './lobbyGroups';
@@ -26,6 +26,7 @@ import { switchPicker } from './switchPicker';
 
 export interface LobbyActions extends RolePickerActions {
   toggleReady(): void;
+  chooseEndless(on: boolean): void;
   /** The leader removes a player from the lobby. */
   removePlayer(id: number): void;
   /** The leader picks whether the cars can touch. */
@@ -122,7 +123,8 @@ export class LobbyScreen {
   private readonly readyBtn: HTMLButtonElement;
   private readonly noticeEl: HTMLParagraphElement;
   private readonly leaveBtn: HTMLButtonElement;
-  private readonly bumps = switchPicker('bumping', 'Bumping: your cars can touch', 'A hard hit can end your run. You still drive through friends without a direct link.', (on) => this.actions.chooseBumping(on));
+  private readonly bumps = switchPicker('bumping', 'Bumping: your cars can touch', 'A hard hit can crash you. You still drive through friends without a direct link.', (on) => this.actions.chooseBumping(on));
+  private readonly respawns = switchPicker('endless', 'Endless respawns', 'Whoever crashes is back on the road a moment later, as often as they like.', (on) => this.actions.chooseEndless(on));
   private readonly seat: Group;
   private readonly road: Group;
   /** The buttons that can be the next step (the one with the seats is made anew all the time: see render). */
@@ -177,7 +179,7 @@ export class LobbyScreen {
     this.peopleEl.append(share, el('p', 'lobby-trust', 'Everybody in a room is connected directly, so give the link only to people you trust.'), this.rosterEl, this.seat.root);
 
     // The game.
-    this.road = new Group('road', 'Weather, time, traffic and bumping', [sky.root, this.bumps.root]);
+    this.road = new Group('road', 'Weather, traffic, bumping, respawns', [sky.root, this.bumps.root, this.respawns.root]);
     this.noticeEl = el('p', 'lobby-notice');
     this.gameEl = el('div', 'lobby-game');
     this.gameEl.append(race.root, cars, this.road.root, this.noticeEl);
@@ -251,8 +253,8 @@ export class LobbyScreen {
     blurInside(this.panel);
   }
 
-  /** `sky`, `race`, `bumping`, `traffic`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
-  render(v: LobbyView, sky = v.room?.sky ?? RANDOM_SKY, race = v.room?.race ?? CRUISE, bumping = v.room?.bumping ?? false, traffic = v.room?.traffic ?? DEFAULT_TRAFFIC): void {
+  /** `sky`, `race`, `bumping`, `traffic`, `endless`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
+  render(v: LobbyView, sky = v.room?.sky ?? RANDOM_SKY, race = v.room?.race ?? CRUISE, bumping = v.room?.bumping ?? false, traffic = v.room?.traffic ?? DEFAULT_TRAFFIC, endless = v.room?.endless ?? false): void {
     if (isRunScreen(v.screen)) {
       this.hide();
       return;
@@ -261,7 +263,7 @@ export class LobbyScreen {
     const inRoom = v.screen === 'lobby', leads = v.me?.leader ?? false;
     this.bannerEl.hidden = !v.reconnecting || v.screen === 'connecting';
     this.peopleEl.hidden = this.gameEl.hidden = this.waitEl.hidden = this.readyBtn.hidden = !inRoom;
-    if (inRoom) this.renderRoom(v, sky, race, bumping, traffic, leads);
+    if (inRoom) this.renderRoom(v, sky, race, bumping, traffic, endless, leads);
 
     const next = nextStep(v);
     for (const [step, b] of Object.entries(this.steps)) b.classList.toggle('primary', step === next);
@@ -279,7 +281,7 @@ export class LobbyScreen {
     this.detailEl.textContent = detail;
   }
 
-  private renderRoom(v: LobbyView, sky: Readonly<SkyChoice>, race: Readonly<RaceChoice>, bumping: boolean, traffic: TrafficLevel, leads: boolean): void {
+  private renderRoom(v: LobbyView, sky: Readonly<SkyChoice>, race: Readonly<RaceChoice>, bumping: boolean, traffic: TrafficLevel, endless: boolean, leads: boolean): void {
     if (v.code !== this.code) { // (another room: nothing of the last one stays)
       this.code = v.code;
       this.part = '';
@@ -300,7 +302,9 @@ export class LobbyScreen {
     (this.cars.firstElementChild as HTMLElement).hidden = v.me?.role !== 'driver';
     this.sky.show(sky, own, leads);
     this.bumps.show(bumping, leads);
-    this.road.show(roadLine(sky, own, bumping, mode));
+    this.respawns.show(endless, leads);
+    this.respawns.root.hidden = !picksEndless(race); // (the other modes live from crashes, or have what is usual)
+    this.road.show(roadLine(sky, own, bumping, mode, endless && picksEndless(race) ? ['endless respawns'] : []));
 
     this.watchSeat(v);
     if (v.choices) renderRolePicker(this.roleEl, v.choices, this.seatActions, false);

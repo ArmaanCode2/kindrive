@@ -613,7 +613,7 @@ body {
 .sightless #run::before {
   content: '';
   position: fixed;
-  inset: 0 0 38%;
+  inset: 0; /* (with the head up or to the side a window reaches down to the edge of the picture) */
   background: #9aa3a8;
 }
 
