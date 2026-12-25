@@ -133,8 +133,8 @@ export class Mist {
     this.glass.renderOrder = -5; // (before cracks and all else that can be seen through)
     this.glass.frustumCulled = false;
     this.mirror = make(true);
-    // (Never seen: with it the mirrors' shader is made together with the others.)
-    const unseen = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01), this.mirror);
+    // (Never seen: with it the mirrors' shader is made together with the others. Without normals, as their panes are: with them it is another shader to three.js.)
+    const unseen = new THREE.Mesh(new THREE.PlaneGeometry(0.01, 0.01).deleteAttribute('normal'), this.mirror);
     for (const m of [this.glass, unseen]) { m.visible = false; m.userData.warm = true; cockpit.root.add(m); }
     const all = new THREE.Mesh(fullscreenTriangle(), this.shrink);
     all.frustumCulled = false;
