@@ -33,7 +33,8 @@
 | Fog: seen in time to stop | done: a hit car or a wreck 96 m ahead (the way to stop from 150 km/h) keeps a contrast of at least 8 at the thickest place, on every level; before, the old fog ended after 85 m on Low, 143 on Medium and 204 on High, so the better card won a race in fog (`fogEnds` in `atmosphere.ts`, `VOLUME.ahead`; test over 12 roads) |
 | What the round costs | the card's time per picture against the version before the graphics wishes, 8 cars, everybody's work: High on NVIDIA +6 % clear, -9 % fog at night, +7 % rain at night; Medium on AMD +4, -9, +8; Low on AMD +1 clear, +7 fog at night (0.1 to 0.3 ms, cause not found). Rush hour in rain at night 4.9 ms on NVIDIA High, 6 to 9 on AMD Medium. The first start on High takes 7.9 instead of 5.4 s with an empty shader store |
 | Computer players | all pass on `3d1250f` (room, last one out with 2, 3 and 8, chase 2 and 3, Co-pilot 2 and 5) and `d984204` (chase with 8), chases also over lines of 300 and 500 ms; at 1.4 s from page to page the police catch nobody |
-| Still to do before going live | a look at a finished build, a yes from the owner |
+| A look at the finished build | done, on the built files in Brave: 301 shader programs without a fault on every level, the start of a drive in rain, fog at 200 km/h, Co-pilot with three players to the gate, Medium on the AMD chip. Found and repaired: the first start on Low stood still for 12 s (what the mirrors need was not made beside the page; now 1 s at most, `compileAhead` in `glass.ts`); whoever said "I'm ready" before their page had a road began with a dark screen (now the room hears of it when the road is there, `sayReady` in `app.ts`) |
+| Still to do before going live | a yes from the owner; then a clean commit, deploy, compare `/build-id.txt` |
 
 The phases of `temp/plan-modes-later.md`:
 
