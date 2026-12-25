@@ -85,6 +85,8 @@ export const WORLD = {
   kdVolume: { value: null as THREE.Texture | null }, kdVolumeAt: { value: new THREE.Vector4() }, kdVolumeDeep: { value: 0 }, kdVolumeThin: { value: 0 },
   /** The headlights of the car behind ours: their place, and how strong they shine on our back, 0: nobody is there (roadLights.ts). */
   kdBehind: { value: new THREE.Vector4() },
+  /** 1: cars have their edge of light (RIM); 0 on Low, which has no time for it. */
+  kdRim: { value: 1 },
   /** How wide one pixel of the picture is, one metre away: a reflector is never drawn smaller than about that. */
   kdPixel: { value: 0 },
   /** Height of the road where the camera is. */
@@ -200,6 +202,7 @@ export const PARS = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir, kdMist;
 uniform float kdDisc, kdWet, kdRain, kdTime, kdHead, kdCarLights, kdSea, kdFine, kdRoadY;
 uniform vec4 kdBehind;
+uniform float kdRim;
 uniform float kdPixel;
 uniform vec3 kdShore;
 uniform vec2 kdDrift;
@@ -544,7 +547,8 @@ const FRAGMENT_COLOR = /* glsl */`
 	{
 		// Beside the middle wall (0.8 m high) and under the rail outside.
 		vec2 kdOff = max( vec2( abs( vKdLane.x ) - ${ASPHALT_INNER.toFixed(2)}, ${(ROAD.outerEdge + 0.2).toFixed(2)} - abs( vKdLane.x ) ), 0.0 );
-		kdOpenSky -= ${CORNERS.toFixed(2)} * dot( vec2( 0.55, 0.3 ), 1.0 - kdOff * inversesqrt( kdOff * kdOff + vec2( 0.5, 0.3 ) ) );
+		kdOff = max( 1.0 - kdOff * vec2( 0.62, 0.75 ), 0.0 );
+		kdOpenSky -= ${CORNERS.toFixed(2)} * dot( vec2( 0.55, 0.3 ), kdOff * kdOff );
 	}
 	vec4 kdSoft = vec4( 0.5 );
 	if ( kdRained > 0.0 ) kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) ); // (asked of the uniform: a picture may only be read behind what is the same for all pixels)
@@ -863,7 +867,7 @@ ${DROPS_SHARE}		// (Over metal flakes, where one looks straight at it, the lacqu
 		if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
 ${dropsGlint(LAMP)}
 		#ifndef KD_GLASS
-		{
+		if ( kdRim > 0.0 ) {
 			// The edge of light: as thin as where the body turns away from us. Most of it in the car's own colour, so that one still tells whose car it is; and less where a lamp shines on it.
 			float kdEdge = 1.0 - kdFacing;
 			kdEdge *= kdEdge; kdEdge *= kdEdge * kdOpen * kdCoat * ( 1.0 - kdCover ); // (what is inside has no lacquer)

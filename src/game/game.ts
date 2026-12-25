@@ -548,6 +548,7 @@ export class Game {
     this.courier = new Courier(renderer);
     this.picture.setOptions(this.tier);
     this.air.setLevel(volumeLevel(this.tier));
+    WORLD.kdRim.value = this.tier.name === 'low' ? 0 : 1;
     this.ctx = createScene(renderer, this.tier);
     renderer.info.autoReset = false; // count draw calls across all passes (shadow, mirror, world, cockpit)
     const shadows = this.tier.shadowMapSize > 0;
@@ -1230,6 +1231,7 @@ export class Game {
     const shadows = this.tier.shadowMapSize > 0;
     this.picture.setOptions(this.tier);
     this.air.setLevel(volumeLevel(this.tier));
+    WORLD.kdRim.value = this.tier.name === 'low' ? 0 : 1;
     applyTierToScene(this.ctx, this.tier);
     this.chunks.setAhead(roadAhead(this.tier.drawDistance));
     this.chunks.setPlants(this.tier.plants);
