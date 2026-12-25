@@ -66,6 +66,13 @@ export function posture(car: CarId, seat: number, yaw: number, out: Posture): Po
   return out;
 }
 
+/**
+ * The models are open here and there low behind the seats, where only who leans round can see it. There the dark of a car's floor
+ * and flanks is to be seen, and not the road: a box round the cabin (cockpit.ts) with half this width and length, down to this height,
+ * and up to the body's origin; higher up it would stand before the windows of the low cars.
+ */
+export const tubOf = (car: CarId): { x: number; y: number; z: number } => ({ x: SHAPES[car].width / 2 - 0.03, y: -0.52, z: SHAPES[car].length / 2 - 0.2 });
+
 /** How far whoever sits there can turn to the left (`way` 1) or the right (-1), rad. */
 export const turnLimit = (car: CarId, seat: number, way: number): number => (seat > 1 ? LIMIT.rear : way * side(car, seat) > 0 ? LIMIT.window : LIMIT.middle);
 /** Up (`way` 1) and down (-1), rad: less of it behind oneself, where the others would only leave the picture. */

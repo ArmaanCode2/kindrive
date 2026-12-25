@@ -1704,7 +1704,7 @@ export class Game {
       WORLD.kdAirLit.value = air;
       const inCar = viewing ? watched : session ? session.you : -1, engine = viewing ? this.farEngines[Math.max(0, watched)] : sim.snapshot, shown = past ? this.slow.own : engine;
       this.cockpit.update(this.seenPos, this.seenRot, this.rig.camera, {
-        steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph', turned: !viewing ? this.ownHead.yaw : watched >= 0 ? session!.heads[watched].yaw : 0,
+        steer: this.focusSteer, speedKmh: this.focusSpeed * 3.6, distanceKm, now, mph: this.units === 'mph', turned: viewing && watched >= 0 && session!.watchedSeat > 0 ? session!.heads[watched].yaw : 0,
         gear: shown.gear, rpm: shown.rpm, redline: engine.redline,
         hazardLit: lit && session !== null && inCar >= 0 && session.carHazards(inCar),
         road: blind ? undefined : sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),

@@ -16,7 +16,7 @@ import { DashDisplay, type DashState } from './cockpitTextures';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import { crackTexture, INTACT, type WindshieldState } from './glass';
 import { INSIDE, interiorMaterial } from './interior';
-import { newPosture, posture } from './lookRound';
+import { newPosture, posture, tubOf } from './lookRound';
 import { unpackMesh } from './models/pack';
 import { personHand, personPack } from './people';
 import type { Sleeve } from './people/pack';
@@ -142,7 +142,7 @@ export interface CockpitState {
   steer: number; speedKmh: number; distanceKm: number; now: number;
   /** Gear (-1 reverse), revs, and where the red begins for what is under the bonnet now: in a police chase not the car's own engine. */
   gear: number; rpm: number; redline: number;
-  /** How far whoever drives has turned their head, rad: their arms go along. */
+  /** How far whoever drives has turned their head, rad: their arms go along. (0 for their own eyes: a shoulder would come into the picture.) */
   turned?: number;
   /** Dash display in miles (settings). */
   mph?: boolean;
@@ -178,6 +178,8 @@ export class Cockpit {
   private readonly frame: THREE.Mesh;
   private readonly rim: THREE.Mesh;
   private readonly rimMat = interiorMaterial(THREE.FrontSide, true);
+  /** The dark behind holes low in the model (lookRound.ts, tubOf): a box seen from inside, and so open to the eye above it. */
+  private readonly tub = new THREE.Mesh(new THREE.BoxGeometry(2, 1, 2).translate(0, -0.5, 0), new THREE.MeshBasicMaterial({ color: 0x040506, fog: false, side: THREE.BackSide }));
   private readonly screens: THREE.Mesh[] = [];
   private readonly hands: THREE.Mesh;
   private readonly wheel = new THREE.Group();
@@ -237,7 +239,7 @@ export class Cockpit {
     this.frame = new THREE.Mesh(empty, interiorMaterial(THREE.DoubleSide));
     this.rim = new THREE.Mesh(empty, this.rimMat);
     for (const m of [this.fixed, this.frame, this.rim]) m.frustumCulled = false;
-    this.root.add(this.fixed, this.frame);
+    this.root.add(this.fixed, this.frame, this.tub);
 
     // ---- people in the other seats (P3): drawn in this pass so the interior and they share one depth range
     this.occupants = new AvatarInstances(this.root, mat({ vertexColors: true }), PASSENGER_SEATS + 1, true);
@@ -308,6 +310,8 @@ export class Cockpit {
     this.shown = -1;
     this.shape(car);
     const o = (this.inside = INSIDES[car]), w = steeringOf(car);
+    const tub = tubOf(car);
+    this.tub.scale.set(tub.x, -tub.y, tub.z);
     this.wheelCentre.set(w.at[0], w.at[1] - ORIGIN, w.at[2]);
     this.tiltEuler.set(w.tilt, 0, 0);
     this.reach = w.radius * o.grip;
@@ -347,6 +351,11 @@ export class Cockpit {
     this.root.quaternion.copy(carRot);
     this.camera.position.copy(viewCamera.position);
     this.camera.quaternion.copy(viewCamera.quaternion);
+    this.turnBack.copy(carRot).invert();
+    // Who looks back leans over close beside the headrest (lookRound.ts).
+    const behind = this.tmp.set(0, 0, -1).applyQuaternion(viewCamera.quaternion).applyQuaternion(this.turnBack).z < 0;
+    this.tub.visible = behind && this.frame.visible;
+    this.camera.near = behind ? 0.02 : 0.03;
     this.camera.fov = viewCamera.fov;
     this.camera.aspect = viewCamera.aspect;
     this.camera.updateProjectionMatrix();
@@ -366,7 +375,6 @@ export class Cockpit {
 
     // The world's light in the car's axes.
     INSIDE.uTurn.value.setFromMatrix4(this.root.matrixWorld.makeRotationFromQuaternion(carRot));
-    this.turnBack.copy(carRot).invert();
     INSIDE.uSunIn.value.copy(WORLD.kdSunDir.value).applyQuaternion(this.turnBack);
     INSIDE.uEyeIn.value.copy(viewCamera.position).sub(carPos).applyQuaternion(this.turnBack);
     INSIDE.uLane.value.set(s.lane ?? -6, (s.z ?? 0) % 1000);

@@ -5,9 +5,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { NECK_J, type V3 } from '../../src/game/body';
 import { AvatarInstances, buildAvatarGeometries, seated, seatEye, seatHip, seatSize } from '../../src/render/avatar';
 import { cabinOf } from '../../src/render/cabinKit';
+import { windowsOf } from '../../src/render/cabins';
 import { CameraRig } from '../../src/render/cameras';
 import { INSIDES } from '../../src/render/cars';
-import { newPosture, pitchLimit, posture, turnLimit } from '../../src/render/lookRound';
+import { newPosture, pitchLimit, posture, tubOf, turnLimit } from '../../src/render/lookRound';
 import { loadCar } from '../../src/render/playerModels';
 import { CAR_IDS, type CarId } from '../../src/vehicle/cars';
 import { allCars } from '../allCars';
@@ -104,6 +105,25 @@ describe.each(CAR_IDS)('looking round in the %s', (car) => {
     }
     if (process.env.SEATS_TABLE) console.log(`${car}: nearest surface ${tight} of what it may be, neighbour ${mate}`);
     expect(tight).toBeGreaterThanOrEqual(1); expect(mate).toBeGreaterThan(0.05);
+  });
+  it('the dark round the cabin is seen only through holes in the model: never through a window, and not where it appears', () => {
+    // (All that a picture 16 to 9 shows. The box stands in cockpit.ts.)
+    const { x: w, y: low, z: l } = tubOf(car), windows = new THREE.Mesh(windowsOf(car, 0), both), all = things(car, 0, SEATS), th = Math.tan((37 * Math.PI) / 180), d = new THREE.Vector3(), share: string[] = [];
+    for (const seat of [0, 2]) for (const deg of [90, 100, 125, 145, 165]) for (const way of [1, -1]) {
+      const yaw = (way * deg * Math.PI) / 180, eye = eyeAt(car, seat, yaw); let holes = 0, outside = 0;
+      if (deg > turnLimit(car, seat, way) * 57.3) continue;
+      for (let i = 0; i < 24; i++) for (let j = 0; j < 14; j++) {
+        d.set(((i + 0.5) / 12 - 1) * th * 16 / 9, (1 - (j + 0.5) / 7) * th, 1).applyAxisAngle(UP, yaw).normalize();
+        const t = Math.min((Math.sign(d.x) * w - eye.x) / d.x, (Math.sign(d.z) * l - eye.z) / d.z, d.y < 0 ? (low - eye.y) / d.y : 9);
+        if (eye.y + d.y * t > 0) continue;
+        ray.set(eye, d); ray.near = 0.02; ray.far = t;
+        if (ray.intersectObjects(all, false).length > 0) continue;
+        holes++; if (ray.intersectObject(windows, false).length > 0) outside++;
+      }
+      if (holes > 0) share.push(`seat ${seat} at ${way * deg}: ${Math.round((1000 * holes) / 336) / 10} %, ${outside} through a window`);
+      expect(outside, `${car} ${seat} ${yaw}`).toBe(0); if (deg === 90) expect(holes, `${car} ${seat} ${yaw}`).toBe(0);
+    }
+    if (process.env.SEATS_TABLE) console.log(`${car}, holes: ${share.join('; ') || 'none'}`);
   });
 });
 

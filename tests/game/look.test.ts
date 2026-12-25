@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { headFromLook, scaleLook, smoothAngle, wrapAngle } from '../../src/game/look';
+import { HEAD_YAW_LIMIT, headFromLook, scaleLook, smoothAngle, wrapAngle } from '../../src/game/look';
+import { decodeHeadState, encodeHeadState, newHeadStateRecord } from '../../src/net/headState';
+import { HEAD_STATE_BYTES } from '../../src/net/protocol';
+import { newPosture, posture } from '../../src/render/lookRound';
 
 describe('head direction from free-look', () => {
   const out = { yaw: 0, pitch: 0 };
@@ -19,10 +22,23 @@ describe('head direction from free-look', () => {
 
   it('clamps to what the head-direction frame can carry', () => {
     headFromLook('cockpit', 9, 3, out);
-    expect(out.yaw).toBeCloseTo(Math.PI, 9);
+    expect(out.yaw).toBe(HEAD_YAW_LIMIT);
+    expect(HEAD_YAW_LIMIT).toBeGreaterThan(Math.PI - 0.05);
     expect(out.pitch).toBeCloseTo(Math.PI / 2, 9);
     headFromLook('cockpit', Number.NaN, Number.NaN, out);
     expect(out).toEqual({ yaw: 0, pitch: 0 });
+  });
+});
+
+describe('somebody who looks straight behind them', () => {
+  it('is seen over the shoulder they turned over, however long they look', () => {
+    const view = new DataView(new ArrayBuffer(HEAD_STATE_BYTES)), sent = newHeadStateRecord(), got = newHeadStateRecord();
+    for (const way of [1, -1]) for (const from of [0, way * 1.5, way * 3]) {
+      headFromLook('cockpit', way * 3.5, 0, sent); encodeHeadState(sent, view); expect(decodeHeadState(view, got)).toBe(true);
+      let yaw = from;
+      for (let i = 0; i < 1200; i++) { yaw = smoothAngle(yaw, got.yaw, 1 / 60); expect(Math.sign(yaw), `${from} to ${way * 3.5}, ${i}`).toBe(way); }
+      for (const seat of [0, 1]) { const p = posture('swift', seat, yaw, newPosture()); expect(p.share).toBe(1); expect(Math.sign(p.head)).toBe(way); expect(Math.sign(p.body)).toBe(way); }
+    }
   });
 });
 
