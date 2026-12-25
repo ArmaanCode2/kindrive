@@ -141,6 +141,8 @@ export interface WatchOptions {
   before?: boolean;
   /** Numbers as exact as the driver's own. */
   exact?: boolean;
+  /** The right picture is that of each picture's own playback time, not of a delay that changes smoothly over two seconds: while the delay is meant to change quickly. */
+  ownTime?: boolean;
 }
 
 export const newPose = (): RemotePose => ({ px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, steer: 0, flags: 0, stale: false });
@@ -241,7 +243,7 @@ export function watch(d: Drive, o: WatchOptions): Watched {
   const clean = new Picture(o.view, d.carId);
   let delays = 0;
   for (let i = 0; i < n; i++) {
-    const w = Math.min(60, i, n - 1 - i); let sum = 0;
+    const w = o.ownTime ? 0 : Math.min(60, i, n - 1 - i); let sum = 0;
     for (let j = i - w; j <= i + w; j++) sum += at[j] - playback[j];
     const delay = sum / (2 * w + 1);
     delays += delay;

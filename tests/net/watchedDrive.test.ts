@@ -47,9 +47,9 @@ describe("a friend's car, for who rides in it or watches it", () => {
   });
 
   it('does not shake while the picture catches up after a standstill of the line', () => {
-    const d = by(page(60)), o = { page: page(60), way: { ...GOOD, standstill: [8000, 1600] } as Way, seed: 3 }, back = 9.6;
+    const d = by(page(60)), o = { page: page(60), way: { ...GOOD, standstill: [8000, 1600] } as Way, seed: 3, ownTime: true }, back = 9.6;
     const seat = watch(d, { ...o, view: 'cockpit' }), low = watch(d, { ...o, view: 'chase' }), late = (s: number): number => { let i = 0; while (seat.at[i] < s * 1000) i++; return seat.at[i] - seat.playback[i]; };
-    // (From a little after it began again: that the car goes on at once is no shaking.)
+    // (From a little after it began again: that the car goes on at once is no shaking. How evenly the time goes on: playbackClock.test.ts.)
     const from = back + 1.2, to = back + 8, up = rms(errorOf(seat, 3, from, to)), car = rms(errorOf(low, 8, from, to));
     const steps = ([[seat, 3], [low, 8], [low, 9]] as const).map(([w, k]) => worst(change(errorOf(w, k, from, to)), 1)); // (from one picture to the next)
     console.log(`after a standstill of 1.6 s: ${late(back + 0.1).toFixed(0)} ms late, after 4 s ${late(back + 4).toFixed(0)}, after 6 s ${late(back + 6).toFixed(0)}; seat ${up.toFixed(2)} px, car on the picture ${car.toFixed(2)} px; from one picture to the next at most seat ${steps[0].toFixed(2)}, car ${steps[1].toFixed(2)} up and down, ${steps[2].toFixed(2)} across`);

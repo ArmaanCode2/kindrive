@@ -39,7 +39,8 @@
 //   and reset() when a new run starts (run time starts over; without a reset playback would hold
 //   still until the new run caught up with the old playback time).
 //
-// All state is numbers and typed arrays; observe() and advance() allocate nothing.
+// All state is numbers and typed arrays; observe() and advance() allocate nothing. They are kept small, and what does
+// the work takes and gives no numbers: the engine puts a number that is handed to or from a big function into an object.
 import type { PlaybackClock } from './contracts';
 import { CAR_STATE_HZ } from './protocol';
 
@@ -109,6 +110,11 @@ class Clock implements PlaybackClock {
   private pace = MAX_RATE_DEVIATION;
   /** resync() was called: the next advance() jumps to the target. */
   private jump = false;
+  /** What the call that is under way was given: present run time, the place's lateness, the picture's time, the limit. */
+  private now = 0;
+  private late = 0;
+  private step = 0;
+  private limit = Infinity;
 
   constructor() {
     this.bucketId.fill(-Infinity);
@@ -122,70 +128,84 @@ class Clock implements PlaybackClock {
     const late = presentRunMs - sampleRunMs;
     // Also rejects NaN.
     if (!(late >= -LATENESS_IGNORE_MS && late <= LATENESS_IGNORE_MS)) return;
-    const id = Math.floor(presentRunMs / BUCKET_MS);
-    const slot = ((id % BUCKETS) + BUCKETS) % BUCKETS;
+    this.now = presentRunMs;
+    this.late = late;
+    this.take();
+    this.updateTarget();
+  }
+
+  advance(presentRunMs: number, frameMs: number, limitRunMs = Infinity): number {
+    if (!Number.isFinite(presentRunMs)) return this.playback;
+    this.now = presentRunMs;
+    this.step = frameMs > 0 && frameMs < Infinity ? frameMs : 0;
+    this.limit = limitRunMs;
+    this.updateTarget();
+    this.move();
+    return this.playback;
+  }
+
+  /** A place has come: into the seconds of the window, and is it one of a standstill? */
+  private take(): void {
+    const { now, late } = this, id = Math.floor(now / BUCKET_MS), slot = ((id % BUCKETS) + BUCKETS) % BUCKETS;
+    this.observed = true;
     if (this.bucketId[slot] !== id) {
       this.bucketId[slot] = id;
       this.bucketMax[slot] = this.calmMax[slot] = -Infinity;
     }
     if (late > this.bucketMax[slot]) this.bucketMax[slot] = late;
-    if (late > this.usual + FAR_BEHIND_MS && !(this.standstill && presentRunMs - this.since > LATENESS_WINDOW_MS)) {
-      if (!this.standstill && presentRunMs - this.since > SAME_MS) {
-        this.peakBefore = presentRunMs - this.lateAt < AGAIN_MS ? this.peak : -Infinity;
+    if (late > this.usual + FAR_BEHIND_MS && !(this.standstill && now - this.since > LATENESS_WINDOW_MS)) {
+      if (!this.standstill && now - this.since > SAME_MS) {
+        this.peakBefore = now - this.lateAt < AGAIN_MS ? this.peak : -Infinity;
         this.peak = -Infinity;
-        this.since = presentRunMs;
+        this.since = now;
       }
       this.standstill = true;
-      this.lateAt = presentRunMs;
+      this.lateAt = now;
       if (late > this.peak) this.peak = late;
-    } else if (presentRunMs - this.lateAt > TAIL_MS) {
+    } else if (now - this.lateAt > TAIL_MS) {
       if (late > this.calmMax[slot]) this.calmMax[slot] = late;
-      if (presentRunMs - this.lateAt >= EVEN_MS) this.standstill = false;
+      if (now - this.lateAt >= EVEN_MS) this.standstill = false;
     }
-    this.observed = true;
-    this.updateTarget(presentRunMs);
   }
 
-  advance(presentRunMs: number, frameMs: number, limitRunMs = Infinity): number {
-    if (!Number.isFinite(presentRunMs)) return this.playback;
-    this.updateTarget(presentRunMs);
+  /** One picture further. */
+  private move(): void {
+    const { now, step } = this;
     if (!this.anchored) {
       // Trailing the present by the longest delay until a sample shows the delay the link needs;
       // the target only ever shortens it, so starting from it is a jump forward.
-      const p = presentRunMs - this.target;
+      const p = now - this.target;
       if (!this.started || p > this.playback) this.playback = p;
       this.started = true;
       this.anchored = this.observed;
-      return this.playback;
+      return;
     }
-    const step = frameMs > 0 && frameMs < Infinity ? frameMs : 0;
     let next = this.playback + step;
     // Positive: playback is further behind than the target, so it runs a little faster.
-    const err = presentRunMs - next - this.target;
+    const err = now - next - this.target;
     let corr = err * (1 - Math.exp(-step / DELAY_TAU_MS));
     // (It ends where the approach itself is as slow as the usual cap: no step in the speed there.)
     if (err > FAR_BEHIND_MS) this.hurry = true;
     else if (err < MAX_RATE_DEVIATION * DELAY_TAU_MS) this.hurry = false;
     if (this.hurry) {
-      const rate = presentRunMs - next > VERY_LATE_MS ? MAX_CATCH_UP_RATE : CATCH_UP_RATE, gain = CATCH_UP_GAIN * step;
+      const rate = now - next > VERY_LATE_MS ? MAX_CATCH_UP_RATE : CATCH_UP_RATE, gain = CATCH_UP_GAIN * step;
       this.pace = this.pace < rate ? Math.min(rate, this.pace + gain) : Math.max(rate, this.pace - gain);
     } else this.pace = MAX_RATE_DEVIATION;
     const cap = this.pace * step;
     if (corr > cap) corr = cap;
     else if (corr < -cap) corr = -cap;
     next += corr;
-    if (presentRunMs - next > this.target + RESYNC_MS) next = presentRunMs - this.target;
-    if (presentRunMs - next < MIN_PLAYBACK_DELAY_MS) next = presentRunMs - MIN_PLAYBACK_DELAY_MS;
+    if (now - next > this.target + RESYNC_MS) next = now - this.target;
+    if (now - next < MIN_PLAYBACK_DELAY_MS) next = now - MIN_PLAYBACK_DELAY_MS;
     if (this.jump) {
       this.jump = false;
-      next = Math.max(next, presentRunMs - this.target);
+      next = Math.max(next, now - this.target);
     }
-    if (next > limitRunMs) {
-      next = Math.max(limitRunMs, presentRunMs - MAX_PLAYBACK_DELAY_MS);
+    if (next > this.limit) {
+      next = Math.max(this.limit, now - MAX_PLAYBACK_DELAY_MS);
       this.pace = MAX_RATE_DEVIATION; // (after the wait it starts gently again)
     }
     if (next > this.playback) this.playback = next;
-    return this.playback;
   }
 
   resync(): void {
@@ -205,9 +225,9 @@ class Clock implements PlaybackClock {
     this.anchored = false;
   }
 
-  /** Target from the buckets within the window around presentRunMs; unchanged if there are none. */
-  private updateTarget(presentRunMs: number): void {
-    const cur = Math.floor(presentRunMs / BUCKET_MS);
+  /** Target from the buckets within the window around the present; unchanged if there are none. */
+  private updateTarget(): void {
+    const now = this.now, cur = Math.floor(now / BUCKET_MS);
     let hi = -Infinity, calm = -Infinity;
     for (let i = 0; i < BUCKETS; i++) {
       const age = cur - this.bucketId[i];
@@ -220,7 +240,7 @@ class Clock implements PlaybackClock {
       this.usual = calm;
       if (!this.standstill) {
         const common = Math.min(this.peak, this.peakBefore);
-        hi = common > calm && presentRunMs - this.lateAt < AGAIN_MS ? common : calm;
+        hi = common > calm && now - this.lateAt < AGAIN_MS ? common : calm;
       }
     }
     const t = hi + PLAYBACK_LEAD_MS;
