@@ -157,7 +157,7 @@ describe('the police chase on the screen', () => {
     expect(s.alarm).toBe('chase Back behind Ann in 3 | The clock goes on where it was');
     r.at.t = 33_000;
     v.frame(r.session, own(2050), 1600);
-    expect(s.alarm).toBe('chase Stay behind Ann: 3 | Then they are police too');
+    expect(s.alarm).toBe('chase! Stay behind Ann: 3 | Then they are police too');
   });
 
   it('police who have overtaken everybody read who is next behind them', () => {

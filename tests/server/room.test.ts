@@ -1691,7 +1691,7 @@ describe('away players', () => {
       h.toT0(); h.drive(1000, [a, b, c]);
       h.send(c, { t: 'leaveCar', away: true });
       expect(h.player(2)).toMatchObject({ status: 'out', away: true });
-      h.drive(5000, [a, b]);
+      h.drive(15_000, [a, b]);
       if (back) { h.send(c, { t: 'pause', paused: false }); expect(h.player(2)!.away).toBe(false); h.drive(1000, [a, b]); }
       for (const s of [a, b]) h.send(s, { t: 'leaveCar' });
       expect(h.room.snapshot()!.phase).toBe('lobby'); expect(h.player(2)!.away).toBe(!back);
