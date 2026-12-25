@@ -100,6 +100,56 @@ describe('tunnels and high bridges in the shaders', () => {
   });
 });
 
+/** What is left of a shader when the compiler has read its conditions: only the lines that count with these names defined. */
+function active(source: string, defines: Record<string, string>): string {
+  const names = new Map(Object.entries(defines)), out: string[] = [], open: { now: boolean; done: boolean; outer: boolean }[] = [];
+  const whole = (text: string): string => text.replace(/^[ \t]*#include +<([\w.]+)>/gm, (_, chunk: string) => whole((THREE.ShaderChunk as Record<string, string>)[chunk]));
+  const holds = (test: string): boolean => {
+    const js = test.replace(/\/\/.*/, '').replace(/defined\s*\(?\s*(\w+)\s*\)?/g, (_, n: string) => (names.has(n) ? '1' : '0')).replace(/\b[A-Za-z_]\w*\b/g, (n) => names.get(n) || '0');
+    return Boolean(new Function(`return (${js});`)());
+  };
+  for (const line of whole(source).split('\n')) {
+    const [, word, rest = ''] = /^\s*#\s*(ifdef|ifndef|if|elif|else|endif|define|undef)\b(.*)/.exec(line) ?? [], on = open.every((o) => o.now), last = open.at(-1);
+    if (word === 'ifdef' || word === 'ifndef' || word === 'if') { const now = on && (word === 'if' ? holds(rest) : names.has(rest.trim().split(/\s/)[0]) === (word === 'ifdef')); open.push({ now, done: now, outer: on }); }
+    else if (word === 'elif') { last!.now = last!.outer && !last!.done && holds(rest); last!.done ||= last!.now; }
+    else if (word === 'else') { last!.now = last!.outer && !last!.done; last!.done = true; }
+    else if (word === 'endif') open.pop();
+    else if (on) { if (word === 'define') { const [, name, value] = /^\s*(\w+)(?:\([^)]*\))?\s*(.*)/.exec(rest)!; names.set(name, value); } else if (word === 'undef') names.delete(rest.trim()); out.push(line.replace(/\/\/.*/, '')); }
+  }
+  expect(open).toHaveLength(0);
+  return out.join('\n').replace(/\/\*[\s\S]*?\*\//g, '');
+}
+/** Every name of ours a shader uses and nowhere declares: such a one does not compile, and what it draws is not there. */
+function undeclared(text: string): string[] {
+  const known = new Set([...text.matchAll(/#define\s+(\w+)/g)].map((m) => m[1]));
+  for (const m of text.matchAll(/\b(?:void|float|u?int|bool|[iub]?vec[234]|mat[234]|sampler\w+)\s+(?=\w)/g)) {
+    // From the type to the end of what it declares: each name after a comma that stands in no bracket is one of its.
+    let depth = 0, word = true;
+    for (let i = m.index + m[0].length; i < text.length; i++) {
+      const c = text[i];
+      if (word) { const name = /^\s*(\w+)/.exec(text.slice(i, i + 80)); if (name) known.add(name[1]); word = false; }
+      if (c === '(' || c === '[') depth++;
+      else if (c === ')' || c === ']') { if (--depth < 0) break; }
+      else if (c === ';' || c === '{') break;
+      else if (c === ',' && depth === 0) word = true;
+    }
+  }
+  return [...new Set([...text.matchAll(/\b(?:kd|vKd)[A-Z]\w*/g)].map((m) => m[0]))].filter((n) => !known.has(n));
+}
+
+describe('every shader', () => {
+  it('declares what it uses, with shadows and without (Low, or switched off in the settings)', () => {
+    const light = { NUM_DIR_LIGHTS: '1', NUM_SPOT_LIGHTS: '0', NUM_HEMI_LIGHTS: '1', USE_FOG: '', USE_COLOR: '', USE_INSTANCING: '', USE_INSTANCING_COLOR: '', TONE_MAPPING: '', RECIPROCAL_PI: '0.3183' };
+    const shadows = { USE_SHADOWMAP: '', SHADOWMAP_TYPE_PCF: '', NUM_DIR_LIGHT_SHADOWS: '1' };
+    for (const kind of ['road', 'decor', 'prop', 'plant', 'leaf', 'town', 'paint', 'traffic', 'glass', 'screen', 'faded', 'works'] as const) for (const more of [{ NUM_DIR_LIGHT_SHADOWS: '0' }, shadows]) {
+      const { m, shader } = compile(kind), defines = { ...light, ...more, ...(m.defines as Record<string, string>) }, tone = 'uniform float toneMappingExposure;\n#include <tonemapping_pars_fragment>\n';
+      for (const text of [shader.vertexShader, tone + shader.fragmentShader]) expect([kind, more === shadows, undeclared(active(text, defines))]).toEqual([kind, more === shadows, []]);
+    }
+    // (And it is told when one is missing.)
+    expect(undeclared(active('#ifdef A\nfloat kdOne = 1.0, kdTwo = max( 1.0, 2.0 ), kdThree;\n#endif\nfloat x = kdOne + kdTwo + kdThree;', {}))).toEqual(['kdOne', 'kdTwo', 'kdThree']);
+  });
+});
+
 describe('the shared numbers', () => {
   it('are not hidden by a name of the shader\'s own: it would read that instead, and nobody would be told', () => {
     for (const kind of ['road', 'prop', 'plant', 'leaf', 'town', 'paint', 'traffic', 'glass', 'screen', 'faded', 'works'] as const) {

@@ -546,13 +546,15 @@ const FRAGMENT_COLOR = /* glsl */`
 	float kdOpenSky = 1.0; // how much of the sky lights this place: less in a corner. (The sun and the lamps are not asked.)
 	${WORKS_COLOR}
 	${POLICE_COLOR}
-	#if defined( KD_ROAD ) && defined( USE_SHADOWMAP )
+	#ifdef KD_ROAD
+	#ifdef USE_SHADOWMAP
 	{
 		// Beside the middle wall (0.8 m high) and under the rail outside.
 		vec2 kdOff = max( vec2( abs( vKdLane.x ) - ${ASPHALT_INNER.toFixed(2)}, ${(ROAD.outerEdge + 0.2).toFixed(2)} - abs( vKdLane.x ) ), 0.0 );
 		kdOff = max( 1.0 - kdOff * vec2( 0.62, 0.75 ), 0.0 );
 		kdOpenSky -= ${CORNERS.toFixed(2)} * dot( vec2( 0.55, 0.3 ), kdOff * kdOff );
 	}
+	#endif
 	vec4 kdSoft = vec4( 0.5 );
 	if ( kdRained > 0.0 ) kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) ); // (asked of the uniform: a picture may only be read behind what is the same for all pixels)
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
