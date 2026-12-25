@@ -1685,6 +1685,23 @@ describe('away players', () => {
     }
   });
 
+  it('whose page left the car by itself is away at once and stays it when the run ends, until they touch something', () => {
+    for (const back of [false, true]) {
+      const h = new Harness(), [a, b, c] = h.startRun(3);
+      h.toT0(); h.drive(1000, [a, b, c]);
+      h.send(c, { t: 'leaveCar', away: true });
+      expect(h.player(2)).toMatchObject({ status: 'out', away: true });
+      h.drive(15_000, [a, b]);
+      if (back) { h.send(c, { t: 'pause', paused: false }); expect(h.player(2)!.away).toBe(false); h.drive(1000, [a, b]); }
+      for (const s of [a, b]) h.send(s, { t: 'leaveCar' });
+      expect(h.room.snapshot()!.phase).toBe('lobby'); expect(h.player(2)!.away).toBe(!back);
+      for (const s of [a, b]) h.send(s, { t: 'ready', ready: true });
+      expect(h.room.snapshot()!.phase).toBe(back ? 'lobby' : 'running'); // (waited for, or not)
+    }
+    const h = new Harness(), [a] = h.startRun(1);
+    h.toT0(); h.send(a, { t: 'leaveCar', away: false }); expect([a.last('error')?.code, h.player(0)!.status]).toEqual(['BAD_MESSAGE', 'driving']);
+  });
+
   it('someone out who voted for a restart is not away, and drives in the next run', () => {
     const h = new Harness();
     const [a, b, c] = h.startRun(3);

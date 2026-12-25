@@ -42,7 +42,7 @@ import {
   compareResults, CRUISE, endlessOf, gateZ, levelOf, modeOf, officialMs, pickRace, picksEndless, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
   type Mode, type RaceChoice,
 } from '../src/game/race';
-import { CHASE_MS_PER_KM, ChaseTrack, everPolice, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, type ChaseState } from '../src/game/chase';
+import { CHASE_MS_PER_KM, ChaseTrack, everPolice, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, WITH_M, type ChaseState } from '../src/game/chase';
 import { nextRound } from '../src/game/party';
 import { SPIKES, spikesIn } from '../src/game/spikes';
 import { ROAD } from '../src/world/road';
@@ -530,7 +530,8 @@ export function parseClientMessage(text: string): ParseResult {
       return seat === null ? BAD : { ok: true, msg: { t: 'role', role: 'passenger', seat } };
     }
     case 'leaveCar':
-      return { ok: true, msg: { t: 'leaveCar' } };
+      if (o.away !== undefined && o.away !== true) return BAD;
+      return { ok: true, msg: { t: 'leaveCar', ...(o.away ? { away: true } : {}) } };
     case 'remove':
       return isIntIn(o.id, 0, MAX_PLAYERS - 1) ? { ok: true, msg: { t: 'remove', id: o.id } } : BAD;
     case 'sky': {
@@ -630,8 +631,8 @@ function readAttachment(a: unknown): SocketAttachment | null {
 function readBack(v: unknown): ComeBack | null | undefined {
   if (v === null) return null;
   if (typeof v !== 'object') return undefined;
-  const { life, ms, z, far } = v as Record<string, unknown>;
-  return isIntIn(life, 1, MAX_LIFE) && isFiniteNumber(ms) && isFiniteNumber(z) ? { life, ms, z, ...(far === true ? { far } : {}) } : undefined;
+  const { life, ms, z, far, with: beside } = v as Record<string, unknown>;
+  return isIntIn(life, 1, MAX_LIFE) && isFiniteNumber(ms) && isFiniteNumber(z) ? { life, ms, z, ...(far === true ? { far } : {}), ...(isIntIn(beside, 0, MAX_PLAYERS - 1) ? { with: beside } : {}) } : undefined;
 }
 
 /** What a player had chosen before Co-pilot; null: nothing. Undefined: the attachment does not say. */
@@ -663,6 +664,8 @@ const isIn = (r: Readonly<RunResult> | null): boolean => r !== null && (r.outcom
 const CATCH_UP_EVERY_MS = 10_000;
 const CATCH_UP_MS = 1500;
 const CATCH_UP_SLACK_M = 60;
+/** Police who come back with a runner are there so long after them: their page has to know where. */
+const WITH_LATER_MS = 300;
 /** So long a runner is taken to have driven on as fast as their last place says. */
 const PLACE_KEEPS_MS = 1500;
 /** So long after a crash the room has heard from everybody what was before it. */
@@ -1594,7 +1597,7 @@ export class Room<S> {
       return;
     }
     if (msg.t === 'role') return this.roleRequest(c, st, p, msg.role, msg.seat ?? null);
-    if (msg.t === 'leaveCar') return this.leaveCar(c, st, p);
+    if (msg.t === 'leaveCar') return this.leaveCar(c, st, p, msg.away === true);
     if (msg.t === 'remove') return this.removePlayer(c, st, p, msg.id);
     if (msg.t === 'sky') return this.setSky(c, st, p, msg.sky);
     if (msg.t === 'race') return this.setRace(c, st, p, msg.race);
@@ -1780,7 +1783,7 @@ export class Room<S> {
    * A driver on the road gives up the car: out for this run, passengers become spectators. Not during
    * the countdown (like restart): a free no-op before run time 0.
    */
-  private leaveCar(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
+  private leaveCar(c: Conn<S>, st: RoomState, p: PlayerRecord, nobody: boolean): void {
     if (st.phase !== 'running' || st.run === null || this.now < st.run.t0) return; // free
     if (p.status !== 'driving' && p.status !== 'paused') return; // free
     if (!this.spend(c)) return;
@@ -1788,6 +1791,8 @@ export class Room<S> {
     if (!onRoad(p)) return; // (that was their cut)
     this.goOut(st, c.slot, p, 'left', this.now);
     this.active(c, p);
+    // (Their page left the car, not they: nobody waits for them until they touch something, not even once the run is over.)
+    if (nobody) { p.away = true; p.activeAt = p.outSince = 0; this.attach(c, p); }
     this.settle();
   }
 
@@ -1979,9 +1984,10 @@ export class Room<S> {
     const now = this.now - run.t0, b = this.lastCar, o = slot * CAR_STATE_BYTES, reach = reachOf(levelOf(run.race, run.traffic));
     this.track.on = reach;
     // Back from far behind: that far behind the last runner, and not right behind one.
-    if (st.players[slot]?.back?.far && this.raceZ[slot] !== this.raceZ[slot]) {
+    const back = st.players[slot]?.back;
+    if (back?.far && this.raceZ[slot] !== this.raceZ[slot]) {
       const last = this.lastRunner(st, chase, now);
-      this.raceZ[slot] = last < Infinity ? last - reach.near : st.players[slot]!.back!.z; // (nobody left to come back to: where it was)
+      this.raceZ[slot] = back.with !== undefined ? this.placeNow(back.with, now) - WITH_M : last < Infinity ? last - reach.near : back.z; // (nobody left to come back to: where it was)
       this.raceAt[slot] = this.now; this.raceWay[slot] = reach.near / 2; this.raceLost[slot] = 0;
     }
     if (this.frameRunMs(slot) > this.runTimeMax(run) || !this.believe(slot)) return;
@@ -2074,10 +2080,14 @@ export class Room<S> {
     let last = Infinity;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       if (st.players[i] === null || !this.chased(i, now) || isPolice(chase, i, now)) continue;
-      const since = this.hasLastCar[i] === 1 ? Math.max(0, Math.min(PLACE_KEEPS_MS, now - this.frameRunMs(i))) : 0;
-      last = Math.min(last, this.raceZ[i] + (this.frameSpeedZ(i) * since) / 1000);
+      last = Math.min(last, this.placeNow(i, now));
     }
     return last;
+  }
+
+  private placeNow(slot: number, now: number): number {
+    const since = this.hasLastCar[slot] === 1 ? Math.max(0, Math.min(PLACE_KEEPS_MS, now - this.frameRunMs(slot))) : 0;
+    return this.raceZ[slot] + (this.frameSpeedZ(slot) * since) / 1000;
   }
 
   /** Police chase: a runner is police from run time `ms` on, caught by `by` or in place of police who have left (TOOK_OVER). Never by a crash. */
@@ -2088,19 +2098,35 @@ export class Room<S> {
     this.touch(SAVE_NOW);
   }
 
-  /** Police chase: a police car that everybody has left behind asks for another go, nearer to them. */
+  /**
+   * Police chase: a police car that everybody has left behind asks for another go, nearer to them; or one that was right behind a runner as
+   * they crashed, by the clock of the room, wants to come back with them: once for each crash, however often it asks.
+   */
   private catchUp(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
     const run = st.run, chase = st.play?.chase;
     if (st.phase !== 'running' || run === null || chase === undefined || !onRoad(p) || this.hasLastCar[c.slot] === 0) return;
     const now = this.now - run.t0;
-    if (now < HEAD_START_MS || !isPolice(chase, c.slot, now) || this.now - this.caughtUpAt[c.slot] < CATCH_UP_EVERY_MS) return;
+    if (now < HEAD_START_MS || !isPolice(chase, c.slot, now)) return;
+    const lost = this.track.lost(c.slot), to = lost < 0 ? null : st.players[lost];
+    if (to !== null && onRoad(to) && to.back !== undefined && !everPolice(chase, lost)) {
+      this.goBack(c, run, p, now, to.back.ms + WITH_LATER_MS - now);
+      p.back!.with = lost;
+      this.track.takes(lost, c.slot, p.back!.ms);
+      this.active(c, p);
+      return;
+    }
+    if (this.now - this.caughtUpAt[c.slot] < CATCH_UP_EVERY_MS) return;
     const last = this.lastRunner(st, chase, now);
     if (last === Infinity || !(this.raceZ[c.slot] < last - reachOf(levelOf(run.race, run.traffic)).far + CATCH_UP_SLACK_M)) return;
     this.caughtUpAt[c.slot] = this.now;
-    this.crashedMs[c.slot] = now;
-    this.down(run, c.slot, p, now, CATCH_UP_MS, true);
-    this.track.leave(c.slot, now, p.back!.ms);
+    this.goBack(c, run, p, now, CATCH_UP_MS);
     this.active(c, p);
+  }
+
+  private goBack(c: Conn<S>, run: RunInfo, p: PlayerRecord, now: number, away: number): void {
+    this.crashedMs[c.slot] = now;
+    this.down(run, c.slot, p, now, away, true);
+    this.track.leave(c.slot, now, p.back!.ms);
   }
 
   /** Police chase: the police lay a strip of spikes ahead of the runner in front, on the lane they ask for. One clock for all of them. */

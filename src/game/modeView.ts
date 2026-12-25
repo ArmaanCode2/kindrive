@@ -5,7 +5,7 @@ import { CATCH_MS, HEAD_START_MS, isPolice, TOOK_OVER, type ChaseState } from '.
 import { blindCar, guideOf, HEARTS, type BlindCar } from './copilot';
 import { lies } from './spikes';
 import { gateZ, modeOf } from './race';
-import { hasCar } from '../ui/lobbyState';
+import { findPlayer, hasCar } from '../ui/lobbyState';
 import type { Alarm } from '../ui/modeHud';
 import type { RaceShown } from '../ui/runHud';
 import type { MultiplayerSession } from './multiplayer';
@@ -43,6 +43,8 @@ export interface Ground {
   /** World z of the car the camera is with. */
   ownZ: number;
   watched: number;
+  /** The key that brings police back to the chase. */
+  key: string;
 }
 
 /** Words change this often, ms: nobody reads faster, and nothing is made in between. */
@@ -271,7 +273,7 @@ export class ModeView {
       shown.right = near < Infinity ? `police ${this.stage.far(Math.abs(near))} ${near < 0 ? 'behind' : 'ahead'}` : ' ';
     }
     // (A police car that has overtaken everybody has nobody to stay behind.)
-    shown.note = !g.viewing && session.farBehind ? 'R: back to the chase' : police && ahead === Infinity && behind < Infinity && !g.crashed ? `${next} ${this.stage.far(behind)} behind you: let them pass` : runners > 0 && ends < CHASE_NOTE_MS ? `The chase ends in ${Math.ceil(ends / 1000)} s` : '';
+    shown.note = !g.viewing && session.farBehind ? `${g.key}: back to the chase` : police && ahead === Infinity && behind < Infinity && !g.crashed ? `${next} ${this.stage.far(behind)} behind you: let them pass` : runners > 0 && ends < CHASE_NOTE_MS ? `The chase ends in ${Math.ceil(ends / 1000)} s` : '';
     this.stage.race(shown);
     this.warnings(session, players, g, police, through, run);
   }
@@ -288,6 +290,9 @@ export class ModeView {
       return;
     }
     if (police) {
+      const own = g.viewing ? undefined : findPlayer(session.state.room, me)?.back, soon = own?.with === undefined ? 0 : own.ms - run, lost = g.viewing ? -1 : session.lostRunner;
+      if (soon > 0) return stage.alarm('chase', false, `Back behind ${nameIn(players, own!.with!)} in ${Math.ceil(soon / 1000)}`, 'The clock goes on where it was', sight.share(own!.with!));
+      if (lost >= 0) return stage.alarm('chase', false, `${nameIn(players, lost)}'s clock waits at ${sight.secondsLeft(lost)}`, `${g.key}: back behind them`, sight.share(lost));
       const at = sight.catching(me);
       if (at < 0 || sight.clock(at) < SHOWN_FROM_MS) {
         if (!g.viewing) this.radio(session, players, me, run);

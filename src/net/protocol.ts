@@ -187,13 +187,14 @@ export interface PlayerInfo {
 
 /**
  * Life `life` (1, 2, ...) of a car begins at run time `ms`; until then it is not on the road. The one before ended near world z `z`.
- * `far`: not with a crash: a police car that was far behind goes back to the others.
+ * `far`: not with a crash: a police car that was far behind goes back to the others; or, `with`, to the runner it was right behind as they crashed.
  */
 export interface ComeBack {
   life: number;
   ms: number;
   z: number;
   far?: true;
+  with?: number;
 }
 
 /** From a crash until the car is on the road again. Longer than viewers can lag behind (MAX_PLAYBACK_DELAY_MS): see game/lives.ts. */
@@ -328,8 +329,8 @@ export type ClientMessage =
    * `denied` reply and change nothing.
    */
   | { t: 'role'; role: PlayerRole; seat?: SeatRef }
-  /** A driver gives up the car mid-run: status becomes out; their passengers become spectators. */
-  | { t: 'leaveCar' }
+  /** A driver gives up the car mid-run: status becomes out; their passengers become spectators. `away`: the page does it by itself, since nobody is at the wheel. */
+  | { t: 'leaveCar'; away?: true }
   /**
    * The leader removes player `id` from the lobby (an idle friend must not block the start for ever).
    * Ignored from anyone else, during a run, and for the leader's own id. They may join again.

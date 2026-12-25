@@ -77,7 +77,7 @@ import { LAMP, LIT_POSTS, patchSurface, updateWorks, updateWorld, WORLD } from '
 import { carsInRange, DEFAULT_TRAFFIC, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar, type TrafficLevel } from '../traffic/conveyor';
 import { carHeading } from '../traffic/lanePose';
 import { Nerves } from '../traffic/nerves';
-import { APART, placeBack, type Other } from '../traffic/roomiest';
+import { APART, placeBack, placeWith, type Other } from '../traffic/roomiest';
 import { COME_BACK_M, speedBack } from './lives';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
@@ -271,7 +271,7 @@ export class Game {
   private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '', place: '', of: '', tags: null };
   /** Modes with rules of their own: what they show and say. */
   private readonly modes: ModeView;
-  private readonly ground: Ground = { viewing: false, crashed: false, ownZ: 0, watched: -1 };
+  private readonly ground: Ground = { viewing: false, crashed: false, ownZ: 0, watched: -1, key: 'R' };
   /** When the room had our time at the gate, and whether our place was told. */
   private finishAt = Number.NaN;
   private placeTold = false;
@@ -627,7 +627,7 @@ export class Game {
       snapshot: sim.snapshot,
       startRun: (seed, slot, car, sky, race, tune, traffic) => this.startRun(seed, slot, sky, car, race, tune, traffic),
       retune: (tune) => { sim.retune(tune); if (tune === 'police') sim.boost.clear(); },
-      comeBack: (z, speed) => this.comeBack(z, speed),
+      comeBack: (z, speed, beside) => this.comeBack(z, speed, beside),
       setBumps: (on) => {
         sim.setBumps(on);
         return sim.bumps;
@@ -732,7 +732,7 @@ export class Game {
 
   /** Nobody is at the wheel: the others would never get to another run. */
   private leaveIdle(session: MultiplayerSession): void {
-    session.leaveCar();
+    session.leaveCar(true);
     this.hud.tell('You are out', 'Nobody was at the wheel');
   }
 
@@ -770,14 +770,15 @@ export class Game {
    * Our car crashed, and the mode gives it back: on the road again near world z `z`. The picture jumps there; of our crash nothing stays,
    * nor of the traffic we hit (we come back a little behind it), while the wrecks of others do.
    */
-  private comeBack(z: number, speed: number): void {
+  private comeBack(z: number, speed: number, beside = -1): void {
     // (Nobody at the wheel, life after life: the others would never get to another run.)
     this.idleLives = this.steered ? 0 : this.idleLives + 1;
     this.steered = false;
     if (this.session && this.idleLives >= IDLE_LIVES) return this.leaveIdle(this.session);
     const session = this.session, you = Math.max(0, session?.you ?? 0), turn = session?.turnBack() ?? 0, others = this.inTheWayAt(z, you);
     // (Who sees nothing comes back where the traffic is as slow as they are, behind whoever is there; whoever sees, where there is room.)
-    const at = session?.blind ? { z: z - APART * turn, lane: 0 } : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
+    const p = beside >= 0 ? session!.remotes[beside].pose : null;
+    const at = session?.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(this.sim.trafficSeed, this.sim.runTime, z, this.sim.road.offsetAt(p.px, p.pz), turn) : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
     if (session?.blind) for (let k = 0; k < others.length; k++) if (Math.abs(others[k].z - at.z) < APART - 2 && Math.abs(others[k].offset - ROAD.laneOffset(0, -1)) < ROAD.laneWidth * 0.75) { at.z -= APART; k = -1; }
     this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
     this.race.moved();
@@ -1064,6 +1065,8 @@ export class Game {
     const g = this.ground;
     g.viewing = viewing; g.ownZ = this.focusWorldZ; g.watched = this.watchedNow;
     g.crashed = this.crash.flow.crashed;
+    g.key = this.input.padInUse ? 'Back' : 'R';
+    if (session) this.runHud.votes(session.state.room?.phase !== 'running' || session.voting !== 'none');
     if (this.modes.frame(session, g, now)) return;
     const race = session && session.timelineRunId >= 0 ? session.timelineRace : CRUISE, room = session?.state.room;
     if (!session || race.km === 0 || room?.phase !== 'running') { this.runHud.race(null, this.units, now); return; }

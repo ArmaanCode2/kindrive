@@ -135,6 +135,14 @@ describe('leaving the car', () => {
     expect(told('leaveCar')).toBe(4);
   });
 
+  it('by itself, the page says that nobody is there, and a touch says the opposite', () => {
+    racing(); frame(1000); me.leaveCar(true); frame(100);
+    expect(h.player(0)).toMatchObject({ status: 'out', away: true });
+    frame(5000); expect(h.player(0)!.away).toBe(true);
+    me.noteActivity(); frame(100);
+    expect(h.player(0)!.away).toBe(false);
+  });
+
   it('knows whether somebody waits for the end of the run', () => {
     const b = racing();
     expect(me.othersInRun).toBe(true);
