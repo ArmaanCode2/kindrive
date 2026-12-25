@@ -14,6 +14,7 @@ describe('road notes', () => {
     expect(n.list[1].kind).toBe('right'); expect(Math.abs(n.list[1].at - 600)).toBeLessThan(10); expect(noteText(n.list[1])).toBe('Easy right bend');
     n.look(bendy([400, 900, 1 / 500]), 100, Infinity); expect(noteText(n.list[0])).toBe('Left bend, long');
     n.look(bendy([400, 900, 1 / 500]), 500, Infinity); expect(n.list[0].at).toBe(0); // we are in it
+    n.look(bendy([400, 560, -1 / 220]), 100, Infinity); expect(noteText(n.list[0])).toBe('Brake, sharp right bend');
     n.look(bendy(), 100, Infinity); expect(n.count).toBe(0); n.look(bendy([400, 900, 1 / 3000]), 100, Infinity); expect(n.count).toBe(0);
   });
   it('take a short straight inside a bend as part of it, and an S as two', () => {
