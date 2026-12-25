@@ -70,7 +70,7 @@ const SHADOW_FULL = 0.14;
 /** Light weaker than FAINT (a storm at night has 0.03, fog at night 0.07) throws no shadow anybody sees; from there to CLEAR it comes by degrees. */
 const FAINT = 0.08, CLEAR = 0.15;
 /** The square with the shadows lies so far ahead of the car, metres: that is where one looks. 0: round the car. */
-const SHADOW_AHEAD = 10;
+export const SHADOW_AHEAD = 10;
 
 /** Light the scene for this frame: sun or moon, sky, fog. `drawDistance`: the tier's. */
 export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<Conditions>, drawDistance: number, hdr: boolean): void {
