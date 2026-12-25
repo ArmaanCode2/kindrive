@@ -1327,8 +1327,10 @@ export class MultiplayerSession {
     for (let i = 0; i < bumps.noteCount; i++) this.conn?.sendBump?.(bumps.notes[i]);
   }
 
-  /** After the physics steps. `renderRunSeconds` is the run time the frame is drawn at (drivers). */
-  /** `pictureMs`: how long after the last picture this one is shown (by the display's clock). */
+  /**
+   * After the physics steps. `renderRunSeconds` is the run time the frame is drawn at (drivers), `pictureMs` how long after
+   * the last picture this one is shown, by the display's clock (left out: as long as since the last call).
+   */
   afterSteps(renderRunSeconds: number, pictureMs = Number.NaN): void {
     const conn = this.conn;
     const now = this.localNow();
