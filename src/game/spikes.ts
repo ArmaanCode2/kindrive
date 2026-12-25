@@ -68,9 +68,15 @@ export class Tyres {
 
   flat(t: number): boolean { return t < this.until; }
 
-  /** A new run, or another car after a crash. */
-  clear(): void {
+  /** Whole tyres after a crash. The strip that had them once does not have them again a few metres later. */
+  fresh(): void {
     this.until = Number.NEGATIVE_INFINITY;
-    this.z = this.done = Number.NaN;
+    this.z = Number.NaN;
+  }
+
+  /** A new run. */
+  clear(): void {
+    this.fresh();
+    this.done = Number.NaN;
   }
 }

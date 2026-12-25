@@ -83,6 +83,7 @@ import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import type { Tap } from '../src/game/copilot';
 import { CRUISE, trafficOf, type RaceChoice } from '../src/game/race';
 import type { TrafficLevel } from '../src/traffic/conveyor';
+import { APART, placeBack, type Other } from '../src/traffic/roomiest';
 import { RaceRun } from '../src/game/raceRun';
 import { laneAt } from '../src/game/spikes';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
@@ -527,6 +528,11 @@ export class Bot {
 
   chooseBumping(on: boolean): void {
     this.conn?.sendControl({ t: 'bumping', bumping: on });
+  }
+
+  /** Endless respawns from the next run on (the leader's word, too). */
+  chooseEndless(on: boolean): void {
+    this.conn?.sendControl({ t: 'endless', endless: on });
   }
 
   /** How full the road is from the next run on (the leader's word, too). */
@@ -976,10 +982,12 @@ export class Bot {
     if (this.framesSinceResume < Infinity) this.framesSinceResume++;
   }
 
-  /** Police chase: our car is on the road again after a crash, as in the game. */
+  /** Our car is on the road again after a crash, as in the game. */
   private comeBack(z: number, speed: number): void {
-    const you = Math.max(0, this.you), lane = you % ROAD.lanes;
-    this.sim.comeBack(z, ROAD.laneOffset(lane, -1), speed);
+    const you = Math.max(0, this.you), { session, sim } = this, turn = session!.turnBack(), others: Other[] = [];
+    for (let i = 0; i < session!.remotes.length; i++) { const r = session!.remotes[i], p = r.pose; if (i !== you && r.visible) others.push({ z: p.pz, offset: sim.road.offsetAt(p.px, p.pz), speed: p.vz }); }
+    const at = session!.blind ? { z: z - APART * turn, lane: 0 } : placeBack(sim.trafficSeed, sim.runTime, z, speed, you, others, turn), { lane } = at;
+    this.sim.comeBack(at.z, ROAD.laneOffset(lane, -1), speed);
     this.stepper.reset();
     this.director.comeBack(you);
     this.driver.reset(lane);
@@ -988,7 +996,7 @@ export class Bot {
     this.crash = null;
     this.pendingOwn = null;
     this.detector.reset();
-    this.log(`back on the road at ${z.toFixed(0)} m`);
+    this.log(`back on the road at ${at.z.toFixed(0)} m, lane ${lane}, ${(speed * 3.6).toFixed(0)} km/h`);
   }
 
   private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, tune: Tune, traffic: TrafficLevel): void {

@@ -31,7 +31,7 @@ import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
 import { InputManager } from '../input/input';
-import { CAR_FLAG, MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult } from '../net/protocol';
+import { CAR_FLAG, COME_BACK_MS, MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult } from '../net/protocol';
 import { hashInts } from '../core/prng';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
 import { personLevel, seatEye } from '../render/avatar';
@@ -75,7 +75,8 @@ import { LAMP, LIT_POSTS, patchSurface, updateWorks, updateWorld, WORLD } from '
 import { carsInRange, DEFAULT_TRAFFIC, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar, type TrafficLevel } from '../traffic/conveyor';
 import { carHeading } from '../traffic/lanePose';
 import { Nerves } from '../traffic/nerves';
-import type { Other, placeBack } from '../traffic/roomiest';
+import { APART, placeBack, type Other } from '../traffic/roomiest';
+import { COME_BACK_M, speedBack } from './lives';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
 import { findPlayer, hasCar, SEAT_NAMES } from '../ui/lobbyState';
@@ -327,6 +328,8 @@ export class Game {
   private bestTold = false;
   /** Solo: how far this drive has come, metres; 0 once it has been counted. */
   private soloReached = 0;
+  /** Solo with endless respawns: the first crash has been, and what counts for the record is written down. */
+  private soloCounted = false;
   /** Solo: the pause panel opens or closes (Esc, or a restart while paused). */
   onSoloPause: (paused: boolean) => void = () => {};
   /** Solo waits: held start, pause panel, settings dialog. */
@@ -461,6 +464,8 @@ export class Game {
   private wantedSky: Readonly<SkyChoice> = RANDOM_SKY;
   /** And how full the road is then. Never in a room, where everybody has what the leader picked. */
   private wantedTraffic: TrafficLevel = DEFAULT_TRAFFIC;
+  /** Solo: a crash is not the end of the drive. */
+  private wantedEndless = false;
   /** Where the camera that shows the car stands, metres from the middle of the road: no traffic there. */
   private showLane = 0;
   /** R between two runs of a room: true if it did something (the app: ready for the next one). */
@@ -505,6 +510,7 @@ export class Game {
       remoteCrash: (car, state, seed) => this.onRemoteCrash(car, state, seed),
       ragdollOf: (id, playerId) => this.ragdolls.assign(id, playerId, slotColor(playerId), this.lookOf(playerId)),
       rideUndone: () => this.onRideUndone(),
+      wreckGone: (at) => { if (Math.abs(at.pz - this.focusWorldZ) < 250) this.cloud(at.px, at.py, at.pz - this.originZ, 0, 0); },
     });
     this.dctx = {
       solo: true, you: 0, runSeed: 0, runActive: false, ownSeats: this.ownSeats, ownOccupants: this.ownOccupants,
@@ -593,11 +599,12 @@ export class Game {
     this.finishScreen = new FinishScreen(document.getElementById('run')!, () => this.finish.skip());
     this.modes = new ModeView({
       race: (shown) => this.runHud.race(shown, this.units, this.frameNow),
-      alarm: (alarm, hurry, big, small) => modeHud.show(alarm, hurry, big, small),
+      alarm: (alarm, hurry, big, small, share) => modeHud.show(alarm, hurry, big, small, share),
       tell: (big, small) => this.hud.tell(big, small),
       sound: (name) => { if (!this.finish.on) this.sound.play(name, 'ui'); }, // (the finish has its own)
       far: (m) => formatDistance(m, this.units),
       vanish: (slot) => this.vanishCar(slot),
+      slipped: () => { this.sim.boost.level = 1; return `Boost ready: press ${this.extraKey}`; },
     }, this.race, this.raceShown);
     this.chunks.update(this.sim.worldZ());
     const sim = this.sim;
@@ -713,13 +720,15 @@ export class Game {
   }
 
   /**
-   * Our car crashed, and the mode gives it back: on the road again near world z `z`. The picture jumps there; of our crash
-   * nothing stays, while the wrecks of others and the traffic we hit do.
+   * Our car crashed, and the mode gives it back: on the road again near world z `z`. The picture jumps there; of our crash nothing stays,
+   * nor of the traffic we hit (we come back a little behind it), while the wrecks of others do.
    */
   private comeBack(z: number, speed: number): void {
-    const you = Math.max(0, this.session?.you ?? 0);
-    // (Who sees nothing comes back where the traffic is as slow as they are; whoever sees, where there is room.)
-    const at = this.session?.blind || !this.findPlace ? { z, lane: this.session?.blind ? 0 : you % ROAD.lanes } : this.findPlace(this.sim.trafficSeed, this.sim.runTime, z, speed, you, this.inTheWayAt(z, you));
+    const session = this.session, you = Math.max(0, session?.you ?? 0), turn = session?.turnBack() ?? 0, others = this.inTheWayAt(z, you);
+    // (Who sees nothing comes back where the traffic is as slow as they are, behind whoever is there; whoever sees, where there is room.)
+    const at = session?.blind ? { z: z - APART * turn, lane: 0 } : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
+    if (session?.blind) for (let k = 0; k < others.length; k++) if (Math.abs(others[k].z - at.z) < APART - 2 && Math.abs(others[k].offset - ROAD.laneOffset(0, -1)) < ROAD.laneWidth * 0.75) { at.z -= APART; k = -1; }
+    this.fogAtOnce = true;
     this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
     this.race.moved();
     this.afterRestart();
@@ -733,9 +742,21 @@ export class Game {
     this.onRideUndone(); // (a crash menu that was opened by hand)
   }
 
+  /** Solo with endless respawns, after a crash at run time `crashMs`: back on the road a moment later. The record is what we reached before the first one. */
+  private soloBack(crashMs: number): void {
+    const crash = this.sim.snapshot.crash;
+    if (!this.soloCounted) {
+      this.soloCounted = true;
+      this.soloReached = 0;
+      const far = this.crash.soloDistance, now = this.best.finish(far, this.passes.points);
+      this.hud.tell(now.distance ? 'New record' : `Crash after ${formatDistance(far, this.units)}`, now.distance ? `${formatDistance(far, this.units)}. From here on it is for fun` : 'This counts for your record. From here on it is for fun');
+    }
+    if (crash && this.sim.snapshot.runTime * 1000 >= crashMs + COME_BACK_MS) this.comeBack(Math.max(START_Z, crash.pz - COME_BACK_M), speedBack(Math.hypot(crash.vx, crash.vz)));
+  }
+
   /** The others' cars and the wrecks near world z `z`, for whoever comes back there. */
   private inTheWayAt(z: number, you: number): Other[] {
-    const list: Other[] = [], { road, snapshot } = this.sim, wrecks = this.crash.wrecks, now = this.session!.timelineMs();
+    const list: Other[] = [], { road, snapshot } = this.sim, wrecks = this.crash.wrecks, now = this.session?.timelineMs() ?? this.sim.snapshot.runTime * 1000;
     const add = (x: number, at: number, speed: number): void => { if (Math.abs(at - z) < 600) list.push({ z: road.alongAt(x, at), offset: road.offsetAt(x, at), speed }); };
     for (let i = 0; i < MAX_PLAYERS; i++) if (i !== you && this.drawnValid[i]) add(this.drawnPoses[i].px, this.drawnPoses[i].pz, this.wreckDrawn[i] ? 0 : this.remoteSpeed[i]);
     for (let i = 0; i < snapshot.wreckCount; i++) add(snapshot.wrecks[i].curr.x, snapshot.wrecks[i].curr.z + snapshot.originZ, 0);
@@ -814,6 +835,8 @@ export class Game {
   private mist: Mist | null = null;
   private mistComing = false;
   private blindNext = 0;
+  /** Our car has just come back on the road: the windows are fogged up from the first picture on. */
+  private fogAtOnce = false;
   private sightless = false;
   private readonly blindDir = new THREE.Vector3();
   private readonly blindShown: BlindShown = { part: null, hearts: HEARTS, line: '', road: null, z: 0, gate: Infinity, far: (m) => formatDistance(m, this.units) };
@@ -870,7 +893,7 @@ export class Game {
       this.finishMs = mine;
       this.finishPlace = this.placeCertain(session, this.finisher) ? this.race.placeOf(this.finisher) : 0;
       this.finishPeeked = blindCar(session.blind, this.finisher)?.peek !== undefined;
-      this.finishAlone = session.blind?.length === 1;
+      this.finishAlone = session.blind?.length === 1 && session.blind[0].hits < HEARTS; // (the best time is one with three hearts, also when they do not run out)
     }
     if (f.text) this.tellFinish();
     if (!f.text) this.finishScreen.hide();
@@ -943,12 +966,14 @@ export class Game {
     }
     // (Until the fog is there, a plain cover: nobody drives with a clear view.)
     if (this.sightless !== (blind && !this.mist)) document.body.classList.toggle('sightless', (this.sightless = blind && !this.mist));
-    this.mist?.update(blind && this.rig.seated && !this.ragdollCamOn && !this.finish.on, room?.run?.race.cloth ?? 'normal', now);
+    const fog = blind && this.rig.seated && !this.ragdollCamOn && !this.finish.on;
+    this.mist?.update(fog, room?.run?.race.cloth ?? 'normal', now);
+    if (fog && this.fogAtOnce) { this.fogAtOnce = false; if (this.mist) this.mist.amount = 1; }
     if (!this.blind) return;
     s.part = session === null || team === null ? null : !viewing ? 'driver' : session.guiding ? 'guide' : session.viewMode === 'ride' ? 'rider' : null;
     if (s.part !== null && team) {
       const race = room!.run!.race;
-      s.hearts = HEARTS - team.hits;
+      s.hearts = room!.run!.endless ? HEARTS : HEARTS - team.hits; // (they do not run out)
       s.road = this.sim.road; s.z = this.focusWorldZ; s.gate = gateZ(race.km);
       s.line = s.part === 'guide' ? (race.taps === false ? 'You guide' : 'You guide. Arrow keys: a tap') : s.part === 'rider' ? 'You see it all, too'
         : team.alone ? 'No guide: this run does not count' : !blind ? '' : team.peek === undefined ? 'P: wipe the glass, costs 5 s' : '';
@@ -966,10 +991,14 @@ export class Game {
   private vanishCar(slot: number): void {
     const session = this.session, r = session && slot !== session.you ? session.remotes[slot] : null;
     if (!r || !(Math.abs(r.pose.pz - this.focusWorldZ) < 250)) return;
-    const p = r.pose, z = p.pz - this.originZ;
+    this.cloud(r.pose.px, r.pose.py, r.pose.pz - this.originZ, r.pose.vx, r.pose.vz);
+  }
+
+  /** (Render coordinates; how fast it was.) */
+  private cloud(x: number, y: number, z: number, vx: number, vz: number): void {
     for (let i = 0; i < 16; i++) {
       const a = i * 2.4, d = 0.3 + 0.1 * i;
-      this.effects.puffs.add(p.px + d * Math.cos(a), p.py + 0.05 * i, z + 1.3 * d * Math.sin(a), 0.35 * p.vx + Math.cos(a), 0.8, 0.35 * p.vz + Math.sin(a), 0.9 + 0.05 * i, 0.9, 1.6, 0.34, 1);
+      this.effects.puffs.add(x + d * Math.cos(a), y + 0.05 * i, z + 1.3 * d * Math.sin(a), 0.35 * vx + Math.cos(a), 0.8, 0.35 * vz + Math.sin(a), 0.9 + 0.05 * i, 0.9, 1.6, 0.34, 1);
     }
   }
 
@@ -1307,6 +1336,7 @@ export class Game {
     if (this.modeName === 'menu') this.sim.chooseSky(menuSky(this.wantedSky), true);
     else this.sim.chooseSky(this.wantedSky);
     this.wantedTraffic = s.traffic;
+    this.wantedEndless = s.endless;
     car.assists.abs = d.abs;
     car.assists.traction = d.traction;
     car.assists.stability = d.stability;
@@ -1340,7 +1370,7 @@ export class Game {
     const wasPaused = this.pause.menu;
     this.keepBest(); // a drive given up counts too
     this.soloReached = 0;
-    this.bestTold = false;
+    this.bestTold = this.soloCounted = false;
     this.passes.reset();
     // (The scene behind the menu, and the check of the graphics card in it, always have the usual traffic.)
     if (this.sim.restart(true, this.modeName === 'solo' ? this.wantedTraffic : DEFAULT_TRAFFIC)) this.newRoad();
@@ -1562,6 +1592,7 @@ export class Game {
     const crashEvent = benchmarking || paused ? 'none' : this.crash.frame(now, timelineMs, this.dctx);
     // Player wrecks far behind the camera or long at rest are gone (ours too).
     this.crash.wrecks.despawnPlayers(timelineMs, this.rig.camera.position.z + this.originZ);
+    if (this.modeName === 'solo' && this.wantedEndless && flow.crashed && !paused) this.soloBack(flow.runMs);
     if (crashEvent === 'openMenu') this.onCrashMenu(flow.source === 'ride' ? 'rider' : 'driver');
     else if (crashEvent === 'showResults') {
       this.soloResultShown = true;
@@ -1967,7 +1998,6 @@ export class Game {
   preparePolice(): void {
     this.police.prepare(this.renderer);
     this.sound.wantSirens();
-    void import('../traffic/roomiest').then((m) => { this.findPlace = m.placeBack; }, () => {});
     void import('../render/chaseScene').then((m) => {
       if (this.chaseScene) return;
       this.chaseScene = new m.ChaseScene(this.ctx.scene, this.sim.road, this.propMat, DECOR_LAYER);
@@ -2001,7 +2031,7 @@ export class Game {
     }
   }
 
-  /** The strip, the helicopter, the bar and the name over the last runner; and what our own tyres have just gone over. */
+  /** The strip, the helicopter, the bar and the name over whom the police are after; and what our own tyres have just gone over. */
   private showChase(session: MultiplayerSession | null, viewing: boolean, dt: number): void {
     const chase = session?.chase ?? null, room = session?.state.room, sim = this.sim, scene = this.chaseScene, view = this.chaseView;
     sim.spikes = session?.driving ? chase?.spikes : undefined;
@@ -2022,7 +2052,7 @@ export class Game {
     const t = this.finish.past ? this.slowAt * 1000 : session.timelineMs(), me = viewing ? session.watchedCar : session.you, police = me >= 0 && isPolice(chase, me, t);
     const calm = this.calmLights || (this.fewFlashes?.matches ?? false), cam = this.rig.camera, from = cam.position.z + this.originZ;
     // (Through the gate it stays with us to the end of the slow motion.)
-    const front = this.finish.past && !viewing && !police ? session.you : session.frontRunner(), last = chase.runners >= 2 ? session.frontRunner(true) : -1;
+    const front = this.finish.past && !viewing && !police ? session.you : session.frontRunner(), last = police && !viewing ? session.prey() : chase.runners >= 2 ? session.frontRunner(true) : -1;
     if (scene) {
       scene.spikes(chase.spikes, t, this.originZ, from - 160, from + 900, this.glows, calm);
       const up = front >= 0 && t >= helicopterFrom(chase), own = front === session.you && !viewing, p = up && !own ? session.remotes[front].pose : null;
@@ -2039,7 +2069,7 @@ export class Game {
     const aside = viewing || this.crash.flow.crashed || this.finish.past, lays = !aside && wait === wait, runs = !aside && !lays && this.runs(session);
     if (fresh) this.chaseText = lays ? (wait === 0 ? `Spikes: press ${this.extraKey}` : `Spikes in ${Math.ceil(wait / 1000)} s`) : !runs ? '' : boost.on ? 'Boost' : boost.full ? `Boost: press ${this.extraKey}` : 'Close passes fill the boost';
     view.show(lays ? 1 - Math.min(1, wait / SPIKES.every) : runs ? boost.shown : -1, lays ? wait === 0 : runs && boost.on, this.chaseText);
-    // The last runner, for the police: over the car, or at the edge of the picture on that side.
+    // Whom the police are after (whoever rides or watches: the last runner): over the car, or at the edge of the picture on that side.
     if (last < 0 || !police || last === me || !session.remotes[last].visible) { view.hunt('', '', 0, 0); return; }
     const p = session.remotes[last].pose, v = this.blindDir.set(p.px, p.py + 2.1, p.pz - this.originZ), far = v.distanceTo(cam.position);
     cam.updateMatrixWorld();
@@ -2050,7 +2080,6 @@ export class Game {
     view.hunt(this.lastName, this.lastFar, Math.min(0.93, Math.max(0.07, 0.5 + 0.5 * x)), Math.min(0.86, Math.max(0.24, 0.5 - 0.5 * y)));
   }
   private chaseScene: ChaseScene | null = null;
-  private findPlace: typeof placeBack | null = null;
   private chaseView: ChaseView | null = null;
   private chaseShown = false;
   private spikesFelt = 0;
@@ -2226,7 +2255,7 @@ export class Game {
 
   private hintFor(session: MultiplayerSession | null): string {
     if (this.governor.energySaverHint) return ENERGY_HINT;
-    if (this.crash.flow.cameraOnRagdoll) return this.modeName === 'solo' ? SOLO_CRASH_HINT : this.dctx.comesBack ? BACK_HINT : MULTI_CRASH_HINT;
+    if (this.crash.flow.cameraOnRagdoll) return this.dctx.comesBack ? BACK_HINT : this.modeName === 'solo' ? SOLO_CRASH_HINT : MULTI_CRASH_HINT;
     if (this.pause.paused(this.modeName)) return PAUSE_HINT;
     const gears = this.sim.car.drivetrain.manual ? 1 : 0;
     if (this.modeName !== 'multi' || !session) return HINTS[gears];
@@ -2515,7 +2544,7 @@ export class Game {
     c.you = session ? Math.max(0, session.you) : 0;
     c.runSeed = session ? (session.timelineRunId >= 0 ? session.timelineSeed : this.sim.trafficSeed) : this.sim.trafficSeed;
     c.runActive = session !== null && session.state.room?.phase === 'running';
-    c.comesBack = session !== null && session.comesBack;
+    c.comesBack = session !== null ? session.comesBack : this.modeName === 'solo' && this.wantedEndless;
     // Our car's occupied seats and who sits there: us driving, then the passengers riding with us, in seat order.
     const seats = this.ownSeats;
     const occupants = this.ownOccupants;
@@ -2900,7 +2929,7 @@ export class Game {
         if (this.runs(this.session) && this.sim.boost.pass(passes.times)) { this.hud.tell('Boost ready', `Press ${this.extraKey}`); this.sound.play('ready', 'ui'); }
       }
     }
-    if (this.modeName !== 'solo' || this.pause.waiting) return;
+    if (this.modeName !== 'solo' || this.pause.waiting || this.soloCounted) return;
     const best = this.best.value.distance;
     this.soloReached = Math.max(this.soloReached, here - START_Z);
     if (this.bestTold || best < TELL_BEST_FROM || this.soloReached <= best) return;

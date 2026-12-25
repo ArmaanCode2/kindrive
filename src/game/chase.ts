@@ -1,5 +1,5 @@
-// Police chase: who is police when, and when a runner is caught. A police car that stays right behind a runner for eight
-// seconds turns them into police. The room alone decides, from the places it hears (ChaseTrack); every page runs the same
+// Police chase: who is police when, and when a runner is caught. A police car that stays right behind a runner for some
+// seconds turns them into police; nothing else does, no crash either. The room alone decides, from the places it hears (ChaseTrack); every page runs the same
 // clock on its own picture, only to show it (CatchClocks). Pure, and light enough for the room server: which way the road
 // goes is taken from how the cars move, not from the road.
 import { MAX_PLAYERS } from '../net/protocol';
@@ -31,7 +31,7 @@ export interface ChaseState {
   first: number;
   /** How many runners there were at the start. */
   runners: number;
-  /** Runners who joined the police, in their order: from when on, who caught them (-1: they crashed; TOOK_OVER: the police had left, and they were the last of the runners). */
+  /** Runners who joined the police, in their order: from when on, who caught them (TOOK_OVER: the police had left, and they were the last of the runners). */
   joined: { slot: number; ms: number; by: number }[];
   /** The strip of spikes that was laid last. */
   spikes?: Spikes;
@@ -47,7 +47,7 @@ export function isPolice(c: Readonly<ChaseState>, slot: number, t: number): bool
   return false;
 }
 
-/** Whether that driver is police by now, or is about to be (a crash can be a moment ahead of the room's clock). */
+/** Whether that driver is police by now, or is about to be (a catch is known a moment after it on a page that is ahead). */
 export const everPolice = (c: Readonly<ChaseState>, slot: number): boolean => ((c.first >> slot) & 1) === 1 || c.joined.some((j) => j.slot === slot);
 
 /** From when on the helicopter helps the police, run time: when half of the runners are caught, if there were two or more. Infinity: it does not come. */

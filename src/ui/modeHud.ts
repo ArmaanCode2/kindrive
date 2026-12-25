@@ -10,6 +10,9 @@ export class ModeHud {
   private readonly warn = el('div', 'mode-warn');
   private readonly bigEl = el('b', 'mode-big');
   private readonly smallEl = el('span', 'mode-small');
+  /** How much of the time has run off (police chase). */
+  private readonly bar = el('i', 'mode-share');
+  private share = -1;
   private alarm: Alarm = '';
   private hurry = false;
   private big = '';
@@ -18,12 +21,13 @@ export class ModeHud {
   constructor(root: HTMLElement) {
     this.edge.hidden = this.warn.hidden = true;
     this.warn.setAttribute('role', 'status');
-    this.warn.append(this.bigEl, this.smallEl);
+    this.bar.hidden = true;
+    this.warn.append(this.bigEl, this.smallEl, this.bar);
     root.append(this.edge, this.warn);
   }
 
-  /** `hurry`: there is not much time any more (the edges get brighter and beat). An empty alarm hides everything. */
-  show(alarm: Alarm, hurry = false, big = '', small = ''): void {
+  /** `hurry`: there is not much time any more (the edges get brighter and beat). `share`: a bar that is so full, 0..1 (below 0: none). An empty alarm hides everything. */
+  show(alarm: Alarm, hurry = false, big = '', small = '', share = -1): void {
     if (alarm !== this.alarm) {
       this.alarm = alarm;
       this.edge.hidden = this.warn.hidden = alarm === '';
@@ -38,5 +42,10 @@ export class ModeHud {
     }
     if (big !== this.big) this.bigEl.textContent = this.big = big;
     if (small !== this.small) this.smallEl.textContent = this.small = small;
+    if (share !== this.share) {
+      if (share < 0 !== this.share < 0) this.bar.hidden = share < 0;
+      this.share = share;
+      this.bar.style.setProperty('--share', share.toFixed(3));
+    }
   }
 }

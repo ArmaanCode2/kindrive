@@ -63,6 +63,9 @@ export interface TrafficWreck extends Drawn {
   colorIndex: number;
   /** Our own claim: we simulate that wreck while we drive (draw the ghost only once we watch). */
   own: boolean;
+  /** Who hit it, and when (run time, ms). */
+  by: number;
+  hitMs: number;
   /** Farthest it can slide from its start, m. */
   reach: number;
 }
@@ -86,6 +89,8 @@ export class GhostWrecks {
   private trafficN = 0;
   /** Every claimed id this run (hidden from the schedule), also those past the drawn capacity. */
   private readonly claimed = new Set<number>();
+  /** Per player: back on the road since this run time. The traffic they hit before it is gone (clearOf). */
+  private readonly backAt = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
   private readonly target = newWorldPose();
   private readonly seen = newWorldPose();
   private readonly tmp = newBodyState();
@@ -97,7 +102,7 @@ export class GhostWrecks {
       });
     }
     for (let i = 0; i < trafficCapacity; i++) {
-      this.traffic.push({ id: -1, model: 0, colorIndex: 0, ...newDrawn(), own: false, reach: 0 });
+      this.traffic.push({ id: -1, model: 0, colorIndex: 0, ...newDrawn(), own: false, by: -1, hitMs: 0, reach: 0 });
     }
   }
 
@@ -229,12 +234,12 @@ export class GhostWrecks {
 
   /**
    * Traffic car `id` was claimed (by someone else, or `own`: by us): hide it from the schedule and coast its
-   * wreck from `state`.
+   * wreck from `state`. `by`: whose claim it is (-1: not known).
    */
-  addTraffic(id: number, state: BodyState, runMs: number, model: number, colorIndex: number, own = false): void {
+  addTraffic(id: number, state: BodyState, runMs: number, model: number, colorIndex: number, own = false, by = -1): void {
     if (this.claimed.has(id)) return;
     this.claimed.add(id);
-    if (this.trafficN >= this.trafficCapacity) return;
+    if (this.trafficN >= this.trafficCapacity || (by >= 0 && runMs < this.backAt[by])) return;
     const t = this.traffic[this.trafficN++];
     t.id = id;
     t.stateMs = runMs;
@@ -242,8 +247,32 @@ export class GhostWrecks {
     t.model = model;
     t.colorIndex = colorIndex;
     t.own = own;
+    t.by = by;
+    t.hitMs = runMs;
     copyBodyState(state, t.state);
     t.reach = slideReach(Math.hypot(state.vx, state.vz), model);
+  }
+
+  /** Traffic car `id` left the schedule before we came, and its wreck is gone, too. */
+  hide(id: number): void {
+    this.claimed.add(id);
+  }
+
+  /**
+   * Player `by` is on the road again since run time `backMs`, a little behind their accident: the wrecks of the traffic they hit before
+   * go, or they would drive into them again. Who hit a car, and when, is the same on every page, however far behind the present it is;
+   * where each of them draws the wreck is not. `gone` is told of each one that lay there.
+   */
+  clearOf(by: number, backMs: number, gone?: (i: number) => void): void {
+    if (!(backMs > this.backAt[by])) return;
+    this.backAt[by] = backMs;
+    for (let i = this.trafficN - 1; i >= 0; i--) {
+      const w = this.traffic[i];
+      if (w.by !== by || w.hitMs >= backMs) continue;
+      gone?.(i);
+      this.traffic[i] = this.traffic[--this.trafficN];
+      this.traffic[this.trafficN] = w;
+    }
   }
 
   /** Whether traffic wreck `i` can be anywhere in world z [zMin, zMax] (no model run: cull first). */
@@ -274,6 +303,7 @@ export class GhostWrecks {
     for (const w of this.players) w.active = w.gone = w.frozen = w.blend = false;
     this.trafficN = 0;
     this.claimed.clear();
+    this.backAt.fill(Number.NEGATIVE_INFINITY);
   }
 }
 

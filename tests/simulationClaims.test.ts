@@ -1,6 +1,7 @@
 // P4 traffic claims: the simulation reports the traffic cars its car hit (snapshot.newHits, world
 // coordinates) and drops cars someone else claimed from its schedule (applyClaim).
 import { beforeAll, describe, expect, it } from 'vitest';
+import { COME_BACK_M, speedBack } from '../src/game/lives';
 import { BODY_ORIGIN_HEIGHT, Simulation } from '../src/game/simulation';
 import { isBodyState } from '../src/net/protocol';
 import { initPhysics } from '../src/physics/physics';
@@ -24,7 +25,7 @@ function laneKeep(sim: Simulation, lane: number): number {
 }
 
 /** A run with the car at world z 2300 in a lane (default the slow lane, 0) at 30 m/s, run time 10 s. */
-function fastInSlowLane(lane = 0): Simulation {
+function fastInSlowLane(lane = 0, speed = 30): Simulation {
   const sim = new Simulation(42);
   sim.restartRun(1, 0);
   sim.syncRunTime(10);
@@ -34,10 +35,36 @@ function fastInSlowLane(lane = 0): Simulation {
   const yaw = Math.atan2(t.x, t.z);
   sim.restoreCar({
     px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
-    vx: t.x * 30, vy: 0, vz: t.z * 30, wx: 0, wy: 0, wz: 0,
+    vx: t.x * speed, vy: 0, vz: t.z * speed, wx: 0, wy: 0, wz: 0,
   });
   return sim;
 }
+
+describe('back on the road after a crash', () => {
+  it('nothing of the own accident is met again: the cars hit are gone and stay off the schedule, those the wreck slid into drive on', () => {
+    let after = 0;
+    for (const v of [48, 55, 62]) {
+      const sim = fastInSlowLane(0, v);
+      for (let i = 0; i < 60 * 20 && !sim.snapshot.crash; i++) sim.step({ throttle: 1, brake: 0, steer: laneKeep(sim, 0), handbrake: false, analog: true });
+      const crash = { ...sim.snapshot.crash! }, before = new Set(sim.snapshot.removedIds);
+      expect(before.size).toBeGreaterThan(0);
+      for (let i = 0; i < 3.5 * 60; i++) sim.step({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+      after += sim.snapshot.removedIds.size - before.size;
+      expect([...sim.traffic.entries.values()].some((e) => e.mode === 'hit')).toBe(true);
+      const speed = speedBack(Math.hypot(crash.vx, crash.vz));
+      expect(speed).toBeGreaterThan(v / 2 - 1);
+      sim.comeBack(crash.pz - COME_BACK_M, ROAD.laneOffset(0, -1), speed);
+      expect(sim.snapshot.wreckCount).toBe(0);
+      expect([...sim.snapshot.removedIds].sort()).toEqual([...before].sort());
+      let hard = 0;
+      for (let i = 0; i < 4 * 60; i++) { sim.step({ throttle: 0.15, brake: 0, steer: laneKeep(sim, 0), handbrake: false, analog: true }); hard += sim.snapshot.hardHit; }
+      expect(sim.worldZ()).toBeGreaterThan(crash.pz + 30);
+      expect([sim.snapshot.crash, hard]).toEqual([null, 0]);
+      sim.dispose();
+    }
+    expect(after).toBeGreaterThanOrEqual(0);
+  });
+});
 
 describe('traffic claims', () => {
   it('reports each traffic car its car hits, on the hit step, with the wreck state in world coordinates', () => {

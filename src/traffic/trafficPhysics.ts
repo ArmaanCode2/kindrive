@@ -118,6 +118,12 @@ export class TrafficPhysics {
   /** Cars touched during the last postStep, brushes as well as hits, entries 0..newTouchCount-1. */
   readonly newTouches = new Float64Array(8);
   newTouchCount = 0;
+  /**
+   * The player's car is a wreck: what it hits now has left the schedule on this page alone (the room takes no claims from a wreck), so
+   * clearHits gives it back to the traffic.
+   */
+  sliding = false;
+  private readonly unclaimed: number[] = [];
   /** An impact between the player's chassis and a scheduled car leaves it to physics as a hit. */
   private readonly onContact = (ev: RAPIER.TempContactForceEvent): void => {
     const a = ev.collider1(), b = ev.collider2();
@@ -148,6 +154,7 @@ export class TrafficPhysics {
     e.mode = 'hit';
     e.restSeconds = 0;
     this.removed.add(e.id);
+    if (this.sliding) this.unclaimed.push(e.id);
     this.hits++;
     this.recordHit(e);
   };
@@ -263,6 +270,8 @@ export class TrafficPhysics {
    */
   claim(id: number): void {
     this.removed.add(id);
+    const at = this.unclaimed.indexOf(id);
+    if (at >= 0) this.unclaimed.splice(at, 1);
     const e = this.entries.get(id);
     if (e) this.release(e);
   }
@@ -275,6 +284,16 @@ export class TrafficPhysics {
     this.scratch.length = 0;
     for (const e of this.entries.values()) this.scratch.push(e);
     for (const e of this.scratch) this.release(e);
+  }
+
+  /** The player is back on the road: the wrecks of what they hit are gone, before they run into them again. The cars stay off the schedule. */
+  clearHits(): void {
+    this.scratch.length = 0;
+    for (const e of this.entries.values()) if (e.mode === 'hit') this.scratch.push(e);
+    for (const e of this.scratch) this.release(e);
+    for (const id of this.unclaimed) this.removed.delete(id);
+    this.unclaimed.length = 0;
+    this.sliding = false;
   }
 
   /**
@@ -386,6 +405,8 @@ export class TrafficPhysics {
   clear(): void {
     this.releaseBodies();
     this.removed.clear();
+    this.unclaimed.length = 0;
+    this.sliding = false;
     this.newHitCount = this.newTouchCount = 0;
   }
 

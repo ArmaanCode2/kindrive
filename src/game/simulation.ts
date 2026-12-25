@@ -556,13 +556,15 @@ export class Simulation {
 
   /**
    * Our car is on the road again after a crash, in the middle of a run: whole, rolling at `speed` (m/s) along the line
-   * `offset` metres beside the middle of the road, and a ghost at first, as after a pause. The run's clock, the traffic we hit
-   * and the other wrecks stay as they are.
+   * `offset` metres beside the middle of the road, and a ghost at first, as after a pause. The run's clock and the other wrecks stay as
+   * they are; the traffic we hit is gone (on everybody's page: GhostWrecks.clearOf), or we would run into our own accident again.
    */
   comeBack(worldZ: number, offset: number, speed: number): void {
     this.crashed = false;
     this.car.locked = false;
-    this.chaseClear();
+    this.boost.clear();
+    this.tyres.fresh();
+    this.traffic.clearHits();
     this.snapshot.crash = null;
     this.snapshot.hardHit = 0;
     this.controls.steer = 0;
@@ -628,7 +630,8 @@ export class Simulation {
     this.pausedSteps = 0;
     this.crashed = false;
     this.spikes = undefined;
-    this.chaseClear();
+    this.boost.clear();
+    this.tyres.clear();
     this.car.locked = false;
     this.feelWeather();
     this.detector.reset();
@@ -668,11 +671,6 @@ export class Simulation {
     if (this.tyres.step(s, this.runTime * 1000, z, Math.abs(z - s.z) < 20 ? this.road.offsetAt(p.x, z) : 0, halfWidth(this.car.id), this.ghost || this.paused || this.crashed)) this.spiked++;
   }
 
-  private chaseClear(): void {
-    this.boost.clear();
-    this.tyres.clear();
-  }
-
   private feelRoad(): void {
     this.car.roadGrip = this.crashed ? 1 : wetGrip(this.conditions, this.car.speed, coverAt(this.road.seed, this.car.currPos.z + this.physics.originZ));
   }
@@ -700,8 +698,9 @@ export class Simulation {
       const after = out.after; // the impact is over within this step or two: how the wreck moves on
       after.vx = vx; after.vy = vy; after.vz = vz; after.wy = wy;
       out.runMs = Math.round(this.runTime * 1000);
-      this.crashed = true;
-      this.chaseClear();
+      this.crashed = this.traffic.sliding = true;
+      this.boost.clear();
+      this.tyres.fresh();
       car.tyreGrip = 1;
       car.roadGrip = 1; // see feelWeather, which only looks now and then
       car.locked = true;

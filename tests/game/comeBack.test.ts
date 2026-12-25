@@ -43,6 +43,7 @@ describe('a crashed car comes back', () => {
     expect([sees(run, cop), wreck(run, cop)]).toEqual([true, false]);
     for (let n = 1; n <= 2; n++) {
       await crash(cop);
+      const at = cop.z; // (the wreck has hardly moved: a wall)
       for (const x of [cop, run]) {
         expect(life(x, cop)).toBe(n);
         expect(x.room.players.map((q) => q.status)).toEqual(['driving', 'driving']);
@@ -57,9 +58,9 @@ describe('a crashed car comes back', () => {
       expect(cop.director.flow.crashed).toBe(false);
       expect(cop.sim.snapshot.crash).toBeNull();
       expect([sees(run, cop), wreck(run, cop), run.sim.snapshot.ragdollCount, cop.sim.snapshot.ragdollCount]).toEqual([true, false, 0, 0]);
-      // Behind the runner, on the road, on both screens at the same place.
-      expect(run.z - cop.z).toBeGreaterThan(120);
-      expect(run.z - cop.z).toBeLessThan(260);
+      // A little behind its accident, and not near the runner; on the road, on both screens at the same place.
+      expect(cop.z - at).toBeGreaterThan(-60);
+      expect(cop.z - at).toBeLessThan(30);
       expect(Math.abs(run.session.remotes[cop.session.you].pose.pz - cop.z)).toBeLessThan(4);
       await p.go(5000, undefined, 2);
       expect(cop.v).toBeGreaterThan(24); // it drives
@@ -71,14 +72,15 @@ describe('a crashed car comes back', () => {
   it('a page opened again while the car is away gets it back at its time', async () => {
     const { cop, run } = await chase();
     await crash(cop);
+    const at = cop.z;
     await p.go(700, undefined, 2);
     const again = p.reload(cop.name);
     again.speed = 30;
     await p.go(COME_BACK_MS + 1500, undefined, 2);
     expect(again.session.driving).toBe(true);
     expect(life(run, again)).toBe(1);
-    expect(run.z - again.z).toBeLessThan(300);
-    expect(run.z - again.z).toBeGreaterThan(100);
+    expect(again.z - at).toBeGreaterThan(-60);
+    expect(again.z - at).toBeLessThan(90);
     expect([sees(run, again), wreck(run, again)]).toEqual([true, false]);
     await p.go(3000, undefined, 2);
     expect(again.v).toBeGreaterThan(20);
@@ -111,8 +113,35 @@ describe('a crashed car comes back', () => {
     await p.go(COME_BACK_MS + 4000, undefined, 2);
     expect(life(run, again)).toBe(1);
     expect([sees(run, again), wreck(run, again)]).toEqual([true, false]);
-    expect(run.z - again.z).toBeLessThan(320);
+    expect(again.z).toBeGreaterThan(300); // (not at the start)
   }, 60_000);
+
+  it('a runner comes back as a runner, 50 m behind the place and half as fast as before the blow, also when the page was opened again meanwhile', async () => {
+    const { run, cop } = await chase();
+    for (const reload of [false, true]) {
+      // (Twice as fast as the traffic for a moment: longer, and it would run into somebody by itself.)
+      const who = p.pages.find((x) => x.name === run.name)!, { x, z } = who.sim.snapshot.velocity, k = 60 / Math.hypot(x, z);
+      who.sim.car.body.setLinvel({ x: x * k, y: 0, z: z * k }, true); who.sim.car.syncWheels(); who.speed = 60;
+      await p.go(120, undefined, 1);
+      const v = who.v;
+      expect(v).toBeGreaterThan(56);
+      let at = 0;
+      who.wall();
+      await p.go(900, () => { const c = who.sim.snapshot.crash; if (c && at === 0) at = c.pz; }, 1);
+      who.clear();
+      const now = reload ? p.reload(who.name) : who;
+      now.speed = 30;
+      let first = Number.NaN, fast = 0;
+      await p.go(COME_BACK_MS, () => { const crashed = now.director.flow.crashed || now.z < at - 90 || (reload && now.z < 200); if (Number.isNaN(first) && !crashed && life(cop, now) === (reload ? 2 : 1) && now.session.runMs() >= now.me.back!.ms) { first = now.z; fast = now.v; } }, 1);
+      expect(at - first).toBeGreaterThan(45);
+      expect(at - first).toBeLessThan(55);
+      expect(Math.abs(fast - v / 2)).toBeLessThan(2);
+      expect(now.session.police(now.session.you)).toBe(false);
+      expect(cop.room.play!.chase!.joined).toEqual([]);
+      await p.go(9000, undefined, 2);
+      expect(now.crashes).toBe(reload ? 0 : 1);
+    }
+  }, 120_000);
 
   it('a passenger falls out, and sits in the car again when it is back', async () => {
     p = new Party();

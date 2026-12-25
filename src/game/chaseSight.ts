@@ -9,6 +9,8 @@ import type { SimSnapshot } from './snapshot';
 
 /** From this much on the clock, the places of the two cars are wanted sooner. */
 const NEAR_MS = 6000;
+/** A police car that has been right behind a runner for so long is heard on the others' radio. */
+const CALL_MS = 1500;
 /** Police switch on lamps and siren this near to a runner, and off again this far away, m. */
 const LIT_M = 350;
 const UNLIT_M = 450;
@@ -27,7 +29,7 @@ export class ChaseSight {
     for (let i = 0; i < players.length; i++) {
       const r = players[i];
       if (!hasCar(r) || isPolice(chase, r.id, t) || r.finish !== undefined) { this.clocks.stop(r.id); continue; }
-      if (!this.chased(r, remotes, own)) continue;
+      if (!this.chased(r, remotes, own)) { this.clocks.step(r.id, t, -1); continue; } // (a wreck: whoever was behind it begins afresh when it is back)
       let by = -1, least = Infinity;
       for (let k = 0; k < players.length; k++) {
         const p = players[k];
@@ -51,6 +53,19 @@ export class ChaseSight {
     for (let i = 0; i < this.clocks.ms.length; i++) if (this.clocks.ms[i] > 0 && this.clocks.by[i] === slot && (at < 0 || this.clocks.ms[i] > this.clocks.ms[at])) at = i;
     return at;
   }
+
+  /** A runner somebody else than police car `slot` is right behind, the one for longest; -1: nobody is. */
+  helped(slot: number): number {
+    let at = -1;
+    for (let i = 0; i < this.clocks.ms.length; i++) if (this.clocks.ms[i] >= CALL_MS && this.clocks.by[i] >= 0 && this.clocks.by[i] !== slot && (at < 0 || this.clocks.ms[i] > this.clocks.ms[at])) at = i;
+    return at;
+  }
+
+  /** Who is right behind the runner in `slot`; -1: nobody. */
+  behind(slot: number): number { return slot < 0 || !(this.clocks.ms[slot] > 0) ? -1 : this.clocks.by[slot]; }
+
+  /** How much of the time to catch the runner in `slot` has passed, 0..1. */
+  share(slot: number): number { return this.clock(slot) / CATCH_MS; }
 
   /** `slot` is about to be caught, or about to catch somebody. */
   near(slot: number): boolean {

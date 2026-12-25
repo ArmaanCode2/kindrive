@@ -5,6 +5,8 @@ import { MAX_PLAYERS, PASSENGER_SEATS, type PlayerInfo, type RoomSnapshot, type 
 
 /** Hard hits a team can take: the last one puts it out. */
 export const HEARTS = 3;
+/** With endless respawns hearts do not run out, and hits are counted up to here. */
+export const MOST_HITS = 99;
 /** After a hit the car is back on the road so much later: this is what a heart costs besides. */
 export const BLIND_BACK_MS = 5000;
 /** The glass is wiped for so long, once in a run, and so much is added to the time at the gate. */
@@ -25,7 +27,7 @@ export const GUIDE_SEAT = 1;
 export interface BlindCar {
   /** The driver. */
   slot: number;
-  /** Hearts lost. */
+  /** Hearts lost; with endless respawns the hits so far, as many as there were. */
   hits: number;
   /** Run time of the peek, ms (absent: not used yet). */
   peek?: number;
@@ -134,7 +136,7 @@ export function pickBlind(v: unknown): BlindCar[] | null {
   for (const raw of v as unknown[]) {
     if (typeof raw !== 'object' || raw === null) return null;
     const { slot: s, hits, peek, alone, crew } = raw as Record<string, unknown>;
-    if (!slot(s) || !int(hits, 0, HEARTS) || !Array.isArray(crew) || crew.length > PASSENGER_SEATS + 1 || !crew.every(slot)) return null;
+    if (!slot(s) || !int(hits, 0, MOST_HITS) || !Array.isArray(crew) || crew.length > PASSENGER_SEATS + 1 || !crew.every(slot)) return null;
     if ((peek !== undefined && !(typeof peek === 'number' && Number.isFinite(peek))) || (alone !== undefined && alone !== true)) return null;
     out.push({ slot: s, hits, ...(peek === undefined ? {} : { peek }), ...(alone === undefined ? {} : { alone }), crew: [...crew] });
   }

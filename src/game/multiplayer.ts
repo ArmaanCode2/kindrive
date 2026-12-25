@@ -57,7 +57,7 @@ import { COME_BACK_BEHIND_M, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, 
 import { spikesIn } from './spikes';
 import { CRUISE, levelOf, sameRace, startZ, type RaceChoice } from './race';
 import { blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
-import { Lives } from './lives';
+import { COME_BACK_M, COME_BACK_SLOWEST, Lives, speedBack } from './lives';
 import { smoothAngle, type HeadAngles } from './look';
 import { copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, WRECK_EVENTS, type CrashEventRecord } from './runEvents';
 import type { SimSnapshot } from './snapshot';
@@ -179,15 +179,17 @@ const CAR_ASK_MS = 2000;
 /** Car and look: this long between two messages, whoever clicks through them quickly. (The room takes two a second and throws out who sends many more.) */
 const CHOICE_GAP_MS = 600;
 
-/** Our own crash in a run, until the room has us out. */
-/** Our car comes back rolling at least, and at most, this fast, m/s. */
-const COME_BACK_SPEED = 82 / 3.6; // (as fast as the slow lane: slower, and the traffic runs into it)
-const COME_BACK_FASTEST = 45;
+/** Police who come back to the others from far behind roll as fast as the last runner, but no faster than this, m/s. */
+const CATCH_UP_FASTEST = 45;
+/** Two cars that come back within so long and so near to each other would stand in the same place. (Later than that the others see the first one, and make room.) */
+const SAME_MOMENT_MS = 1200;
+const SAME_PLACE_M = 120;
 /** Police chase, near a catch: our place goes to the room this often, ms. */
 const PLACE_EVERY_MS = 200;
 /** After R brought us back to the chase, the key does nothing for so long. */
 const CATCH_UP_KEY_MS = 4000;
 
+/** Our own crash in a run. */
 interface OwnCrash {
   runId: number;
   /** Which life of our car it ended. */
@@ -344,6 +346,8 @@ export class MultiplayerSession {
   private bumpingAskedAt = Number.NEGATIVE_INFINITY;
   private wantedTraffic: TrafficLevel | null = null;
   private trafficAskedAt = Number.NEGATIVE_INFINITY;
+  private wantedEndless: boolean | null = null;
+  private endlessAskedAt = Number.NEGATIVE_INFINITY;
   /** Friends' cars we can bump into in the run applied last (null: the room has it off), and where each is drawn then. */
   private bumps: BumpCars | null = null;
   private readonly standIns = Array.from({ length: MAX_PLAYERS }, () => new StandInView());
@@ -365,12 +369,16 @@ export class MultiplayerSession {
   private readonly provisional: ({ msg: CrashMessage; at: number; since: number } | null)[] = new Array<null>(MAX_PLAYERS).fill(null);
   /** Cars whose crash, as far as it has played, is to be taken back (the game's crash code empties this). */
   readonly undone: number[] = [];
+  /** Traffic cars that had left the schedule for good before we came into this run, wrecks and all (the game's crash code follows this). */
+  readonly gone: number[] = [];
   /** Traffic cars claimed in this run, as far as we know. */
   private readonly claimSeen = new Set<number>();
   /** Room time of the welcome that brought us into a running run: crashes up to it are over (see CrashEventRecord.past). */
   private pastUntil = Number.NEGATIVE_INFINITY;
   /** Our own crash report, re-sent until the room has us out of the run. */
   private pendingCrash: OwnCrash | null = null;
+  /** The last crash of our car, kept until the car is back: it says where, and how fast. */
+  private ownCrash: OwnCrash | null = null;
   private crashSentAt = Number.NEGATIVE_INFINITY;
   /** The run our car crashed in (here, or before a reload of this tab), and which life that ended: never driven again in that one. -1: none. */
   private crashedRunId = -1;
@@ -697,8 +705,9 @@ export class MultiplayerSession {
     const team = blindCar(this.blind, car);
     // (With the last heart it does not. As soon as the room has taken that heart, it says when the car is back.)
     // (A guide who goes while it is down does not keep it there.)
-    if (team) return (!team.alone && team.hits < HEARTS - 1) || (team.hits < HEARTS && (p.back?.ms ?? 0) > this.timelineMs());
-    return this.chase !== null;
+    const endless = this.state.room?.run?.endless === true;
+    if (team) return (!team.alone && (endless || team.hits < HEARTS - 1)) || ((endless || team.hits < HEARTS) && (p.back?.ms ?? 0) > this.timelineMs());
+    return endless || this.police(car);
   }
 
   // ---------------------------------------------------------------- Co-pilot
@@ -899,6 +908,32 @@ export class MultiplayerSession {
     this.conn.sendControl({ t: 'traffic', traffic: want });
   }
 
+  /** The room's leader picks endless respawns: from the next run on. */
+  chooseEndless(on: boolean): void {
+    if (!findPlayer(this.state.room, this.state.you)?.leader) return;
+    this.wantedEndless = on;
+    this.endlessAskedAt = Number.NEGATIVE_INFINITY;
+    this.syncEndless();
+  }
+
+  /** Endless respawns in the next run: the room's choice, or our own on its way there. */
+  get endless(): boolean {
+    return this.wantedEndless ?? this.state.room?.endless ?? false;
+  }
+
+  /** As syncSky. */
+  private syncEndless(): void {
+    const want = this.wantedEndless, room = this.state.room;
+    if (want === null || !room) return;
+    if (this.state.failure || !findPlayer(room, this.state.you)?.leader) { this.wantedEndless = null; return; }
+    const now = this.localNow();
+    if (now - this.endlessAskedAt < CAR_ASK_MS) return;
+    if (Number.isFinite(this.endlessAskedAt) && (room.endless ?? false) === want) { this.wantedEndless = null; return; }
+    if (!this.conn || this.conn.state !== 'open') return;
+    this.endlessAskedAt = now;
+    this.conn.sendControl({ t: 'endless', endless: want });
+  }
+
   /** Our car went through the gate at run time `runMs`. The room is told until it has our time (or the run is over). */
   reportFinish(runMs: number): void {
     const run = this.state.room?.phase === 'running' ? this.state.room.run : null;
@@ -983,7 +1018,7 @@ export class MultiplayerSession {
     if (!run || !hasCar(findPlayer(this.state.room, this.state.you)) || this.crashedIn(run.runId, this.livedLife)) return;
     if (!Number.isFinite(runMs) || !isCrashReport(state)) return;
     // Whole milliseconds, as the room stamps it (ejectSeed rounds the same way, so the seeds match).
-    this.pendingCrash = { runId: run.runId, life: this.livedLife, runMs: Math.max(0, Math.round(runMs)), state: pickCrashReport(state), ...motion(after) };
+    this.pendingCrash = this.ownCrash = { runId: run.runId, life: this.livedLife, runMs: Math.max(0, Math.round(runMs)), state: pickCrashReport(state), ...motion(after) };
     this.crashedRunId = run.runId;
     this.crashedLife = this.livedLife;
     this.saveCrash(this.pendingCrash);
@@ -1164,10 +1199,21 @@ export class MultiplayerSession {
     const back = findPlayer(this.state.room, this.state.you)?.back;
     if (!back || back.life <= this.livedLife || !this.driving || !(this.runMs() >= back.ms)) return;
     this.livedLife = back.life;
-    // Police chase: behind the last runner, as fast as they are. Otherwise where the car crashed.
-    const last = this.chase ? this.lastRunner() : -1, z = last < 0 ? back.z : this.remotes[last].pose.pz - COME_BACK_BEHIND_M;
-    const speed = last < 0 ? COME_BACK_SPEED : Math.min(COME_BACK_FASTEST, Math.max(COME_BACK_SPEED, this.remotes[last].pose.vz));
+    // Police from far behind: near the last runner, as fast as they are. After a crash: a little behind it, at half the speed before it.
+    // (Nobody but this page knows that speed exactly. If it is lost, too, the place the room has heard of last will do.)
+    const last = back.far ? this.lastRunner() : -1, c = this.ownCrash, hit = c !== null && c.runId === this.appliedRunId && c.life === back.life - 1 ? c.state : null;
+    const z = last >= 0 ? this.remotes[last].pose.pz - COME_BACK_BEHIND_M : back.far ? back.z : (hit?.pz ?? back.z) - COME_BACK_M;
+    const speed = last >= 0 ? Math.min(CATCH_UP_FASTEST, Math.max(COME_BACK_SLOWEST, this.remotes[last].pose.vz)) : speedBack(hit === null ? 0 : Math.hypot(hit.vx, hit.vz));
+    this.ownCrash = null;
     this.opts.host.comeBack?.(Math.max(z, startZ(0)), speed);
+  }
+
+  /** How many others come back at about the same moment and place as we do, and before us: each is put behind the one before (roomiest.ts). Every page counts the same. */
+  turnBack(): number {
+    const players = this.state.room?.players, mine = findPlayer(this.state.room, this.state.you)?.back;
+    let n = 0;
+    if (players && mine) for (const p of players) if (p.id < this.state.you && p.back && Math.abs(p.back.ms - mine.ms) < SAME_MOMENT_MS && (mine.far ? p.back.far : Math.abs(p.back.z - mine.z) < SAME_PLACE_M)) n++;
+    return n;
   }
 
   /** Police chase: how it stands (null: no chase under way). */
@@ -1203,6 +1249,18 @@ export class MultiplayerSession {
         if (p.id === this.state.you || !hasCar(p) || p.finish !== undefined || isPolice(c, p.id, t) || !this.remotes[p.id].visible) continue;
         if (at < 0 || this.remotes[p.id].pose.pz < this.remotes[at].pose.pz) at = p.id;
       }
+    }
+    return at;
+  }
+
+  /** Police chase, for the police: the next runner ahead of us, or, when all are behind, the first of them; -1: none. */
+  prey(): number {
+    const c = this.chase, players = this.state.room?.players, t = this.timelineMs(), s = this.opts.host.snapshot, z = s.carCurr.z + s.originZ;
+    let at = -1, least = Infinity;
+    if (c && players) for (const p of players) {
+      if (p.id === this.state.you || !hasCar(p) || p.finish !== undefined || isPolice(c, p.id, t) || !this.remotes[p.id].visible) continue;
+      const d = this.remotes[p.id].pose.pz - z, far = d > -10 ? d : 1e6 - d;
+      if (far < least) { least = far; at = p.id; }
     }
     return at;
   }
@@ -1343,6 +1401,7 @@ export class MultiplayerSession {
     this.syncRace();
     this.syncBumping();
     this.syncTraffic();
+    this.syncEndless();
     this.syncFinish(now);
     this.syncPeek(now);
     this.syncPass();
@@ -1381,6 +1440,12 @@ export class MultiplayerSession {
   /** Car `id`, whose driver is in the run, is on the road at run time `t`, and we know where in its present life. */
   private there(id: number, t: number): boolean {
     return !this.lives.gone(id, t) && !(this.newestMs[id] < this.lives.newestSince(id) && t >= this.lives.newestSince(id));
+  }
+
+  /** Since when the car of `slot` is on the road again, as far as our time has got (-Infinity: it has not been away). */
+  backSince(slot: number): number {
+    const since = this.lives.newestSince(slot);
+    return this.timelineMs() >= since ? since : Number.NEGATIVE_INFINITY;
   }
 
   /** Cars that are back at our time: what is left of the crash (wreck, people, a rider's fall) goes. */
@@ -1477,6 +1542,7 @@ export class MultiplayerSession {
     this.syncRace();
     this.syncBumping();
     this.syncTraffic();
+    this.syncEndless();
     this.syncSky();
     this.onChange(next);
   }
@@ -1527,6 +1593,7 @@ export class MultiplayerSession {
     if (run.runId !== runIdOf(this.state.room)) this.pastUntil = msg.now;
     if (run.runId === this.appliedRunId) return;
     const life = findPlayer(msg.room, msg.you)?.back?.life ?? 0, saved = this.crashedRunId === run.runId ? this.pendingCrash : this.loadCrash(run.runId);
+    if (saved) this.ownCrash = saved; // (its car may be on its way back: comeBack)
     if (saved && saved.life >= life) {
       this.crashedRunId = run.runId;
       this.crashedLife = saved.life;
@@ -1600,6 +1667,9 @@ export class MultiplayerSession {
         this.claimSeen.add(msg.id);
         return;
       }
+      case 'gone':
+        for (const id of msg.ids) if (!this.claimSeen.has(id)) { this.claimSeen.add(id); this.gone.push(id); }
+        return;
       case 'wreck': {
         const rec = this.wrecks.pushNewest(msg.runMs);
         if (rec) copyClaimEvent(msg, rec);
@@ -1822,6 +1892,7 @@ export class MultiplayerSession {
     this.claims.clear();
     this.wrecks.clear();
     this.claimSeen.clear();
+    this.gone.length = 0;
     this.provisional.fill(null);
     this.lives.clear();
     this.sight.clear();

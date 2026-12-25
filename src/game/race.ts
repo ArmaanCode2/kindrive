@@ -42,6 +42,12 @@ export const trafficOf = (r: Readonly<RaceChoice>): TrafficAmount => (r.mode ===
 /** How full the road is in a run of this mode, of what was picked (nothing: DEFAULT_TRAFFIC). In Co-pilot the traffic is always light, so a pick counts for nothing there. */
 export const levelOf = (r: Readonly<RaceChoice>, picked: TrafficLevel = 'normal'): TrafficLevel => (r.mode === 'copilot' ? 'normal' : picked);
 
+/** Whether there is a choice of endless respawns: not where a crash or a touch is what puts you out, and in a party night every round is as its mode usually is. */
+export const picksEndless = (r: Readonly<RaceChoice>): boolean => r.party === undefined && !r.strict && r.mode !== 'last';
+
+/** Whether whoever crashes comes back in a run of this mode, of what was picked (nothing: no). A police chase is played with it unless the leader switches it off: the pick itself starts on there (server/room.ts). */
+export const endlessOf = (r: Readonly<RaceChoice>, picked = false): boolean => (r.party ? r.mode === 'chase' : picksEndless(r) && picked);
+
 export const modeOf = (r: Readonly<RaceChoice>): Mode => r.mode ?? (r.km > 0 ? 'race' : 'cruise');
 
 /** This mode with this gate, or the usual one where it has none like that. */
