@@ -171,7 +171,7 @@ export class LobbyScreen {
     this.steps = { copy: this.copyBtn, ready: this.readyBtn, retry, reload, menu };
     this.leaveBtn = button('Leave room', 'btn', () => actions.leave());
     this.leaveBtn.dataset.act = 'leave';
-    const foot = el('div', 'lobby-actions');
+    const foot = el('div', 'lobby-actions foot');
     foot.append(this.waitEl, this.readyBtn, retry, reload, menu, this.leaveBtn);
 
     this.panel.append(signHead(this.titleEl, this.detailEl), this.bannerEl, this.peopleEl, this.gameEl, foot);

@@ -59,21 +59,21 @@ export class ResultsPanel {
     this.waitEl = el('p', 'lobby-wait');
     this.waitEl.setAttribute('role', 'status');
     this.waitEl.hidden = true;
-    this.roomRow = el('div', 'lobby-actions');
+    this.roomRow = el('div', 'lobby-actions foot');
     this.readyBtn = button('Ready for the next run', 'btn primary', () => actions.ready());
     this.readyBtn.dataset.act = 'results-ready';
     const lobby = button('Back to the lobby', 'btn', () => actions.close());
     lobby.dataset.act = 'results-close';
-    this.roomRow.append(this.readyBtn, lobby);
+    this.roomRow.append(this.waitEl, this.readyBtn, lobby);
 
-    this.soloRow = el('div', 'lobby-actions');
+    this.soloRow = el('div', 'lobby-actions foot');
     const restart = button('Drive again (R)', 'btn primary', () => actions.restart());
     restart.dataset.act = 'results-restart';
     const menu = button('Main menu', 'btn', () => actions.mainMenu());
     menu.dataset.act = 'results-menu';
     this.soloRow.append(restart, menu);
 
-    this.panel.append(signHead(this.titleEl, this.detailEl), this.listEl, this.awardsEl, this.winsEl, this.waitEl, this.roomRow, this.soloRow);
+    this.panel.append(signHead(this.titleEl, this.detailEl), this.listEl, this.awardsEl, this.winsEl, this.roomRow, this.soloRow);
     letRThrough(this.panel); // Ready in a room, a restart in solo
     ignoreHeldKeys(this.panel); // it opens by itself with Ready focused, maybe with the handbrake (Space) still held
     root.append(this.panel);
@@ -127,7 +127,7 @@ export class ResultsPanel {
       li.append(el('span', 'result-name', r.name), el('span', 'result-distance', r.value), el('span', 'result-detail', r.detail));
       return li;
     }));
-    this.roomRow.hidden = this.winsEl.hidden = this.awardsEl.hidden = this.waitEl.hidden = true;
+    this.roomRow.hidden = this.winsEl.hidden = this.awardsEl.hidden = true;
     this.soloRow.hidden = false;
     this.panel.hidden = false;
     // No focus on Restart: Space is the handbrake key, and R already restarts.

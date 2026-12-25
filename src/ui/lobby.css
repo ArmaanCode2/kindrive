@@ -319,13 +319,7 @@
   color: var(--muted);
 }
 
-/* The buttons are always in view, whatever the panel is scrolled to. */
-.lobby .lobby-actions {
-  position: sticky;
-  bottom: -18px;
-  margin: 0 -20px -18px;
-  padding: 10px 20px 18px;
-  background: var(--asphalt);
+.lobby .foot {
   border-top: 1px solid var(--line-soft);
 }
 
@@ -375,7 +369,7 @@
     scrollbar-color: var(--btn-line) var(--asphalt);
   }
 
-  .lobby .lobby-actions {
+  .lobby .foot {
     position: static;
   }
 
@@ -464,15 +458,7 @@
     margin-top: 6px;
   }
 
-  .lobby .look-choice {
-    min-height: 0;
-  }
-
-  .lobby .look-picture {
-    max-width: 42px;
-  }
-
-  .lobby .lobby-actions {
+  .lobby .foot {
     padding-block: 8px 12px;
   }
 }

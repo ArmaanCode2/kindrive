@@ -364,6 +364,10 @@ body {
   .panel.menu > :is(.field, .sky-picker) {
     margin-bottom: 10px;
   }
+
+  .menu .car-picker {
+    margin-bottom: 9px;
+  }
 }
 
 .field {
@@ -501,6 +505,15 @@ body {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* The last row of a panel is always in view, whatever the panel is scrolled to: it holds the next step. */
+.lobby-actions.foot {
+  position: sticky;
+  bottom: -18px;
+  margin: 0 -20px -18px;
+  padding: 10px 20px 18px;
+  background: var(--asphalt);
 }
 
 /* As wide as their words need: a label with its key stays on one line. */
@@ -893,6 +906,18 @@ body {
   padding: 2px 0;
 }
 
+/* The colour of a player's car. */
+.swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.run-player.offline {
+  color: #8290a0;
+}
+
 .run-player .name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1214,17 +1239,17 @@ body {
   color: var(--amber);
 }
 
-.results .lobby-wait {
-  margin: 0 0 10px;
-}
-
 .role-next {
   margin: 0;
   color: var(--text);
 }
 
-.run-menu .lobby-actions {
+.run-menu .lobby-actions:not(.foot) {
   margin-top: 14px;
+}
+
+.run-menu .foot {
+  margin-top: 4px;
 }
 
 .run-menu-confirm .lobby-actions {
@@ -1282,7 +1307,13 @@ body {
   border-radius: 6px;
 }
 
+/* (Not in amber: that is the button's. A new record in a solo drive has earned it.) */
 .result-row.mine {
+  background: var(--btn);
+  border-color: var(--muted);
+}
+
+.result-row.solo.mine {
   background: #2a2410;
   border-color: var(--amber);
 }
@@ -1338,8 +1369,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.result-row.mine .result-rank,
-.result-row.mine .result-distance {
+.result-row.mine .result-rank {
+  color: var(--text);
+}
+
+.result-row.solo.mine .result-distance {
   color: var(--amber);
 }
 
@@ -1350,5 +1384,16 @@ body {
 
   .btn:active:not(:disabled) {
     scale: none;
+  }
+}
+
+/* A low window: smaller portraits. (After their own rules, which it overrides.) */
+@media (max-height: 680px) {
+  .look-choice.btn {
+    min-height: 0;
+  }
+
+  .look-picture {
+    max-width: 42px;
   }
 }
