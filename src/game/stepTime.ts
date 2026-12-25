@@ -8,8 +8,8 @@
 //
 // So a place gets the time of its step: steps are evenly spaced, and only the time of step 0 is learned from the run clock,
 // slowly. On average it is the run clock's time, never further from it than MOST_MS (a step), and what moves the run clock for
-// good (steps left out on a slow computer, a jump, a pause) moves it as well. Traffic and everything that happens go by the run
-// clock as before. Nothing is allocated.
+// good (steps left out on a slow computer, a jump, a pause) moves it as well. The traffic beside us goes by it, too; everything
+// that happens goes by the run clock as before. Nothing is allocated.
 import { PHYSICS_DT } from '../physics/physics';
 
 const STEP_MS = PHYSICS_DT * 1000;
