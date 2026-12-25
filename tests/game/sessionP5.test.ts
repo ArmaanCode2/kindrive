@@ -355,6 +355,16 @@ describe('a car in its next life', () => {
     expect(resets).toBe(1);
   });
 
+  it('police who come back with a runner: one behind the other, whoever asked first in front', () => {
+    const cop = (ms: number, beside = 0) => ({ life: 1, ms, z: 1000, far: true as const, with: beside });
+    const all = [player(0, { back: { life: 1, ms: 13_500, z: 900 } }), player(1, { back: cop(14_400) }), player(2, { back: cop(13_800) }), player(3, { back: cop(13_800) }), player(4, { back: cop(13_800, 5) })];
+    for (const [you, before] of [[1, 2], [2, 0], [3, 1], [4, 0]]) {
+      join(all, you);
+      conn.message({ t: 'room', room: { ...running(all), play: { chase: { first: 0b11110, runners: 1, joined: [] } } } });
+      expect(session.turnBack(), `player ${you}`).toBe(before);
+    }
+  });
+
   it('a runner comes back in front of the police who crashed beside them, whatever their numbers', () => {
     const back = { life: 1, ms: 13_500, z: 900 }, chase = { first: 0b001, runners: 2, joined: [] };
     for (const [you, before] of [[0, 2], [1, 0], [2, 1]]) {

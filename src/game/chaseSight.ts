@@ -32,7 +32,10 @@ export class ChaseSight {
     this.within = reach.within;
     this.clocks.gap = reach.gap;
     this.light(chase, players, remotes, own, sim, t);
-    for (const p of players) if (p.back?.with !== undefined) this.clocks.takes(p.back.with, p.id, p.back.ms);
+    for (const p of players) {
+      if (p.back?.with !== undefined) this.clocks.takes(p.back.with, p.id, p.back.ms);
+      if (p.back && t < p.back.ms && isPolice(chase, p.id, t)) this.clocks.leaves(p.id);
+    }
     for (let i = 0; i < players.length; i++) {
       const r = players[i];
       if (!hasCar(r) || isPolice(chase, r.id, t) || r.finish !== undefined) { this.clocks.stop(r.id); continue; }

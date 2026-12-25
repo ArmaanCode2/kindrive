@@ -147,6 +147,9 @@ export class CatchClocks {
   /** Police car `by` comes back with the runner in `slot` at `t`: once for each crash. */
   takes(slot: number, by: number, t: number): void { this.took[slot * MAX_PLAYERS + by] = t; }
 
+  /** Police car `by` has left the road itself: it has its own way back. */
+  leaves(by: number): void { for (let i = 0; i < MAX_PLAYERS; i++) this.near[i * MAX_PLAYERS + by] = Number.NEGATIVE_INFINITY; }
+
   /** The runner police car `by` was right behind as they crashed, and may come back with at `t`; -1: there is none. */
   lost(by: number, t: number): number {
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -295,8 +298,9 @@ export class ChaseTrack {
       }
       this.seen = t;
       for (let s = 0; s < MAX_PLAYERS; s++) {
-        if (isPolice(chase, s, t)) continue;
-        if (t >= this.gone[s] && t < this.again[s]) { this.clocks.away(s, t); continue; }
+        const off = t >= this.gone[s] && t < this.again[s];
+        if (isPolice(chase, s, t)) { if (off) this.clocks.leaves(s); continue; }
+        if (off) { this.clocks.away(s, t); continue; }
         if (!there(s, t) || !this.at(s, t, this.r)) continue;
         if (this.clocks.step(s, t, this.nearest(chase, s, t, there), this.any) >= CATCH_MS) this.caught.push({ slot: s, ms: t, by: this.clocks.by[s] });
       }

@@ -127,6 +127,22 @@ describe('police who were right behind a runner as they crashed', () => {
     expect(c.lost(0, t + 1400)).toBe(-1);
   });
 
+  it('whoever crashes themselves has their own way back', () => {
+    const { c, t } = clocks();
+    c.leaves(0);
+    expect(c.lost(0, t)).toBe(-1);
+    // The room sees it by the places: both of them are off the road.
+    const track = new ChaseTrack(), now = chase(0b1), gone = at + 5000;
+    for (let k = at - 1000; k <= gone + 1000; k += 200) {
+      if (k === gone) track.leave(1, gone, gone + 3500);
+      if (k === gone + 600) track.leave(0, k, k + 3500);
+      if (k < gone + 600) track.note(0, k, 0, 0.04 * k, 0, 40);
+      if (k < gone) track.note(1, k, 0, 0.04 * k + 20, 0, 40);
+      track.look(now, 0, k, () => true);
+      expect(track.lost(0), `${k - gone} ms`).toBe(k >= gone && k < gone + 600 ? 1 : -1);
+    }
+  });
+
   it('nobody has a clock on a runner who has none', () => {
     const c = new CatchClocks();
     c.step(1, at, -1); c.away(1, at + 200);

@@ -1281,7 +1281,12 @@ export class MultiplayerSession {
     const { room, you } = this.state, players = room?.players, mine = findPlayer(room, you)?.back, c = this.chase;
     const after = (id: number, t: number): number => id + (c !== null && isPolice(c, id, t) ? MAX_PLAYERS : 0);
     let n = 0;
-    if (players && mine) for (const p of players) if (p.back && after(p.id, mine.ms) < after(you, mine.ms) && Math.abs(p.back.ms - mine.ms) < SAME_MOMENT_MS && (mine.far ? p.back.far : Math.abs(p.back.z - mine.z) < SAME_PLACE_M)) n++;
+    if (players && mine) for (const p of players) {
+      if (!p.back || p.id === you || Math.abs(p.back.ms - mine.ms) >= SAME_MOMENT_MS) continue;
+      // (With a runner: whoever asked first is there already.)
+      if (mine.with !== undefined) { if (p.back.with === mine.with && (p.back.ms - mine.ms || p.id - you) < 0) n++; }
+      else if (after(p.id, mine.ms) < after(you, mine.ms) && (mine.far ? p.back.far : Math.abs(p.back.z - mine.z) < SAME_PLACE_M)) n++;
+    }
     return n;
   }
 
