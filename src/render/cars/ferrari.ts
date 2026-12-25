@@ -70,8 +70,8 @@ function draw(g: CanvasRenderingContext2D, s: DashState): void {
 const X = 0.3258, piece = (off: number, y: number, z: number, width: number, height: number, turn: number, shows: Screen['shows']): Screen => ({ at: [X + off, y, z], width, height, lean: 0.165, turn, shows });
 const SCREENS: readonly Screen[] = [
   piece(0, 0.7543, 0.7683, 0.0905, 0.1263, 0, [486, 0, 308, 431]),
-  piece(0.0803, 0.7446, 0.7633, 0.0704, 0.1065, -0.071, [246, 67, 240, 364]), piece(-0.0803, 0.7446, 0.7633, 0.0704, 0.1065, 0.071, [794, 67, 240, 364]),
-  piece(0.1505, 0.7246, 0.7513, 0.072, 0.066, -0.21, [0, 206, 246, 225]), piece(-0.1505, 0.7246, 0.7513, 0.072, 0.066, 0.21, [1034, 206, 246, 225]),
+  piece(0.0803, 0.7446, 0.7633, 0.0704, 0.1065, 0.071, [246, 67, 240, 364]), piece(-0.0803, 0.7446, 0.7633, 0.0704, 0.1065, -0.071, [794, 67, 240, 364]),
+  piece(0.1505, 0.7246, 0.7513, 0.072, 0.066, 0.21, [0, 206, 246, 225]), piece(-0.1505, 0.7246, 0.7513, 0.072, 0.066, -0.21, [1034, 206, 246, 225]),
 ];
 
 export const FERRARI: CarInside = {
@@ -79,5 +79,6 @@ export const FERRARI: CarInside = {
   picture: [WIDE, HIGH], screens: SCREENS, draw,
   mirror: { at: [0, 1.02, 0.305], width: 0.236, height: 0.052, turn: 0.12, lean: 0.03 },
   doorMirror: { at: [1.075, 0.815, 1.035], width: 0.18, height: 0.096, turn: -0.25, lean: 0.05 },
-  raise: 0, roof: [1.1, 0.5, -0.5, 0.3], sill: 0.86, side: 0.75, glow: null,
+  // (Whoever sits here is a little smaller: at the height of their eyes the whole display shows through the wheel.)
+  raise: -0.025, wipers: 0.05, roof: [1.1, 0.5, -0.5, 0.3], sill: 0.86, side: 0.75, glow: null,
 };

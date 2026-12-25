@@ -98,7 +98,8 @@ describe('paint and mountings on every car', () => {
 
   it('find room for the word on both sides, on the bonnet and behind, big enough to read', () => {
     for (const { id, maps, places: p } of cars) {
-      expect(p.side.high, id).toBeGreaterThan(0.2); expect(p.bonnet.high, id).toBeGreaterThan(0.15); expect(p.boot.high, id).toBeGreaterThan(0.1);
+      expect(p.side.high, id).toBeGreaterThan(Math.min(0.2, 0.165 * SHAPES[id].height)); // (the doors of the lowest car are lower than the word on the others is high)
+      expect(p.bonnet.high, id).toBeGreaterThan(0.15); expect(p.boot.high, id).toBeGreaterThan(0.1);
       // On the doors: between the wheels, on paint from end to end but for the gaps between the panels.
       const half = (wordLength(WORD) * p.side.high) / 2; expect(p.side.u - half, id).toBeGreaterThan(p.rear); expect(p.side.u + half, id).toBeLessThan(p.front);
       let on = 0, n = 0; for (let u = -half; u <= half; u += 0.03) for (const v of [-0.4, 0, 0.4]) { n++; if (whatAt(maps.left, p.side.u + u, p.side.v + v * p.side.high) === PAINT) on++; } expect(on / n, id).toBeGreaterThan(0.93);

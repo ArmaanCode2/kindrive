@@ -180,7 +180,7 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
 const THIRD: Partial<Record<CarId, { y: number; z: number; half?: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, ferrari: { y: 1.09, z: -0.545, half: 0.19 } };
 /** Where the lamps of a car shine from, if not from the middle of the box round them: x and y of headlamp, tail lamp and the indicators beside them. */
-const SHINE: Partial<Record<CarId, LampPlaces>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972], headSide: [0.618, 0.757], tailSide: [0.6, 0.882] } };
+const SHINE: Partial<Record<CarId, LampPlaces>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972], headSide: [0.618, 0.757], tailSide: [0.6, 0.882] }, ferrari: { head: [0.845, 0.5615], tail: [0.72, 0.811], headSide: [0.885, 0.478], tailSide: [0.87, 0.812] } };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
 export class PlayerModel {

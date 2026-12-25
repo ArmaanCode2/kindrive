@@ -73,8 +73,8 @@ const VOICES: Readonly<Record<CarId, Voice>> = {
   },
   // Twelve in a V, six into each of two pipes of the same length: they fire so close together that it is one clear voice, high and clean, which sings on its way up.
   ferrari: {
-    fire: [0, 1 / 12, 2 / 12, 3 / 12, 4 / 12, 5 / 12, 6 / 12, 7 / 12, 8 / 12, 9 / 12, 10 / 12, 11 / 12], into: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1], late: [0, 0.0002], share: [1, 0.86], even: 0.86, header: 0.75, tail: 1.7, body: [[260, 1.1, 2], [640, 1.3, 4], [1250, 1.2, 5]],
-    push: 0.0003, steep: 0.0005, rough: 0.16, deep: 0.3, low: 2600, bright: 8000, dark: 2200, rasp: [2100, 8], knock: 0, loud: 0.97, inlet: [[430, 2.2, 7], [1080, 2, 9]], breath: 0.4,
+    fire: [0, 1 / 12, 2 / 12, 3 / 12, 4 / 12, 5 / 12, 6 / 12, 7 / 12, 8 / 12, 9 / 12, 10 / 12, 11 / 12], into: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1], late: [0, 0.00018], share: [1, 0.88], even: 0.88, header: 0.7, tail: 1.6, body: [[230, 1.1, 5], [640, 1.3, 5], [1320, 1.2, 5], [2500, 1.5, 4]],
+    push: 0.00028, steep: 0.00055, rough: 0.13, deep: 0.36, low: 2700, bright: 8800, dark: 2200, rasp: [2300, 9], knock: 0, loud: 0.97, inlet: [[440, 2.2, 6], [1120, 2, 9], [2300, 2, 6]], breath: 0.36,
   },
 };
 

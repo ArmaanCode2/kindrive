@@ -18,7 +18,7 @@ const looks = {
   clad: { color: 0x101113, surface: [0.2, 0, 0, 0], metal: 0, rough: 0.55 },
   gloss: { color: 0x08090a, surface: [0.95, 0, 0, 0], metal: 0, rough: 0.2 },
   hole: { color: 0x050506, surface: [0, 0, 0, 0], metal: 0, rough: 0.95 },
-  net: { color: 0x141518, surface: [0.2, 0, 0, 0], metal: 0, rough: 0.55 },
+  net: { color: 0x2c2f33, surface: [0.3, 0, 0, 0], metal: 0.2, rough: 0.42 },
   mirror: { color: 0x8b979d, surface: [0.6, 0, 0, 0], metal: 0.7, rough: 0.15 },
   // Wheels: brushed silver, the bright line round the rim, the dark of discs and hubs, bolts.
   alloy: { color: 0x8f949a, surface: [0.5, 0, 0, 0], metal: 0.75, rough: 0.3 },
@@ -36,9 +36,9 @@ const looks = {
   soot: { color: 0x1b1815, surface: [0, 0, 0, 0], metal: 0.4, rough: 0.6 },
   pipe: { color: 0xb88a3a, surface: [0.3, 0, 0, 0], metal: 0.95, rough: 0.24 },
   // The inside: the red leather of the dash, the darker one of seats and doors, quilted leather, its seams; carbon, black suede, plastic, metal.
-  red: { color: 0x82120f, surface: [0.14, 0, 0, 0], metal: 0, rough: 0.6 },
-  hide: { color: 0x6d0f13, surface: [0.1, 0, 0, 0], metal: 0, rough: 0.72 },
-  quilt: { color: 0x4d1a1a, surface: [0.18, 0, 0, 0], metal: 0, rough: 0.55 },
+  red: { color: 0x5c0c0b, surface: [0.14, 0, 0, 0], metal: 0, rough: 0.6 },
+  hide: { color: 0x4e0b0e, surface: [0.1, 0, 0, 0], metal: 0, rough: 0.72 },
+  quilt: { color: 0x35100f, surface: [0.18, 0, 0, 0], metal: 0, rough: 0.55 },
   seam: { color: 0x170506, surface: [0, 0, 0, 0], metal: 0, rough: 0.9 },
   weave: { color: 0x141518, surface: [0.7, 0, 0, 0], metal: 0.3, rough: 0.36 },
   suede: { color: 0x111113, surface: [0, 0, 0, 0], metal: 0, rough: 0.96 },
@@ -67,7 +67,7 @@ group('door', 'body', MAT.paint, '2025 2061'); group('side', 'body', MAT.paint, 
 group('diffuser', 'body', L.carbon, '1584 1588 1600 1604'); group('sill', 'body', L.carbon, '496 2013 2057'); group('splitter', 'body', L.carbon, '1454'); group('brow', 'body', L.carbon, '1450'); group('deck', 'body', L.carbon, '335 597 1409'); group('cap', 'body', L.carbon, '564');
 group('arch', 'body', L.carbon, '572 588'); group('fin', 'body', L.carbon, '83'); group('scoop', 'body', L.carbon, '536 455 15'); group('mirrors', 'body', L.carbon, '95'); group('shelf', 'body', L.carbon, '1612'); group('roof', 'body', L.roof, '1637');
 group('lampBlack', 'body', L.gloss, '51 399'); group('strip', 'body', L.gloss, '1438'); group('tailBlack', 'body', L.gloss, '31'); group('stalks', 'body', L.gloss, '471 391');
-group('cowl', 'body', L.clad, '135'); group('wiper', 'body', L.clad, '1934'); group('frames', 'body', L.clad, '435 431 1417 351 439 1225'); group('ribs', 'body', L.clad, '1462'); group('rest', 'body', L.clad, '1446 1560 1544 1572 211 295 423 443 151 307 267');
+group('cowl', 'body', L.gloss, '135 1525'); group('cowlSides', 'body', L.carbon, '343 275 175'); group('wiper', 'body', L.clad, '1934'); group('frames', 'body', L.clad, '435 431 1417 351 439 1225'); group('ribs', 'body', L.clad, '1462'); group('rest', 'body', L.clad, '1446 1560 1544 1572 211 295 423 443 151 307 267');
 group('mouth', 'body', L.hole, '1426'); group('behind', 'body', L.hole, '319'); group('arches', 'body', L.hole, '255 359'); group('vents', 'body', L.hole, '247 504');
 put('body', L.mirror, '311 315');
 put('body', L.bowl, '155 159');
@@ -92,7 +92,7 @@ put('cabin', L.dark, '2001 2077 1973 2081 427 707');
 put('cabin', L.plate, '639 831');
 put('cabin', L.silver, '843 867');
 put('shell', L.suede, '983 979 987'); put('shell', L.hard, '1633 143 63 1233 807 111 35 263 622 634 1985 2105 71 1271');
-put('steering', L.gloss, '1092 1132'); put('steering', L.suede, '1096 1104'); put('steering', L.weave, '1108'); put('steering', L.hard, '1116 1120'); put('steering', L.silver, '1140 1112'); put('steering', L.key, '1128'); put('steering', L.sign, '1088');
+put('steering', L.gloss, '1092 1132'); put('steering', L.suede, '1096 1104'); put('steering', L.weave, '1108'); put('steering', L.hard, '1116 1120'); put('steering', L.silver, '1140'); put('steering', L.key, '1128'); put('steering', L.plate, '1088');
 /** These lie back in the model (see `upright`). */
 const SEATS = new Set(['seatHide', 'seatQuilt', 'seatSeam', 'seatShell', 'between', 'betweenShell'].map((k) => GROUPS[k]));
 /** What changes sides: the model has its steering wheel on the right; the wiper lies the other way then, too. */
@@ -130,7 +130,7 @@ export default {
   rim: 0.815,
   steering: RIM,
   looks,
-  counts: { wheel: withOwn([5000, 1500, 400, 60], (k) => (k < 2 ? null : wheel(k))), body: withOwn([45000, 15000, 6500, 1600], (k) => body(k)), glass: [2400, 1000, 420, 90], cabin: withOwn([60000, 22000, 6500, 1500], (k) => cabin(k)), steering: [7600, 3400, 880, 100], shell: withOwn([6500, 2800, 900, 240], (k, s) => (k < 2 ? null : inward(s, 0.46, 1.02))) },
+  counts: { wheel: withOwn([5000, 1500, 400, 60], (k) => (k < 2 ? null : wheel(k))), body: withOwn([45000, 15000, 6500, 1600], (k) => body(k)), glass: [2400, 1000, 420, 90], cabin: withOwn([60000, 22000, 6500, 1500], (k) => cabin(k)), steering: withOwn([7600, 2900, 880, 100], (k, s) => steer(k, s)), shell: withOwn([6500, 2800, 900, 240], (k) => shell(k)) },
   lamps: { head: { lo: [0.54, 0.46, 1.6], hi: [0.9, 0.62, 2.15] }, tail: { lo: [0.4, 0.77, -2.25], hi: [0.93, 0.82, -1.73] } },
 
   sort({ o, c, n }) {
@@ -156,7 +156,7 @@ export default {
       said('seen');
       if (STAGE) { writeFileSync(STAGE, JSON.stringify(bins, (k, v) => (typeof v === 'number' ? Math.round(v * 1e5) / 1e5 : v))); said('written'); }
     }
-    own(bins); all = bins.body; room = bins.cabin; rims = bins.wheel; console.log('to the tool:', Object.entries(bins).map(([k, l]) => `${k} ${l.length}`).join(', '));
+    own(bins); all = bins.body; room = bins.cabin; rims = bins.wheel; frames = bins.shell; signs(); console.log('to the tool:', Object.entries(bins).map(([k, l]) => `${k} ${l.length}`).join(', '));
   },
 };
 
@@ -240,8 +240,8 @@ const BACK = { z: -1.075, side: 0.555, floor: 0.155, from: -0.335, doors: 0.7 };
  * than the skin round them), and a dark room under it: walls and a floor.
  */
 function behind(bins) {
-  const over = overhead(bins.body.filter((t) => [MAT.paint, L.carbon, L.roof].includes(final(t.mat)))), NZ = 15, NX = 16, Z0 = 0.262, high = (x, z) => { let y = 0; for (const [a, b] of [[0, 0], [0.02, 0], [-0.02, 0], [0, 0.03], [0, -0.03]]) y = Math.max(y, over(x + a, z + b)); return y; };
-  const z = (k) => Z0 + (BACK.z - Z0) * k / NZ, half = (k) => { if (z(k) < BACK.from - 0.03) return BACK.side; let x = 0.57; while (x > 0.3 && over(x, z(k)) < 1.02) x -= 0.01; return x - 0.01; };
+  const over = overhead(bins.body.filter((t) => [MAT.paint, L.carbon, L.roof].includes(final(t.mat)))), NZ = 15, NX = 16, Z0 = 0.292, high = (x, z) => { let y = 0; for (const [a, b] of [[0, 0], [0.02, 0], [-0.02, 0], [0, 0.03], [0, -0.03]]) y = Math.max(y, over(x + a, z + b)); return y; };
+  const z = (k) => Z0 + (BACK.z - Z0) * k / NZ, half = (k) => { if (z(k) < BACK.from - 0.03) return BACK.side; let x = 0.57; while (x > 0.3 && over(x, z(k)) < 1.0) x -= 0.01; return x - 0.004; };
   let rows = Array.from({ length: NZ + 1 }, (_, k) => Array.from({ length: NX + 1 }, (_, i) => { const x = half(k) * (2 * i / NX - 1); return [x, high(x, z(k)), z(k)]; }));
   for (let n = 0; n < 2; n++) rows = rows.map((r, k) => r.map(([x, y, zz], i) => { const a = rows[k - 1]?.[i][1] ?? y, b = rows[k + 1]?.[i][1] ?? y, c = r[i - 1]?.[1] ?? y, d = r[i + 1]?.[1] ?? y; return [x, i === 0 || i === NX ? y : Math.min(y, (a + b + c + d) / 4 + 0.001), zz]; }));
   const at = (u, v) => { const [x, y, zz] = rows[Math.round(v * NZ)][Math.round(u * NX)]; return [x, y - 0.013, zz]; };
@@ -251,7 +251,7 @@ function behind(bins) {
   for (const s of [1, -1]) {
     bins.cabin.push(...sheet(NZ - first, 3, (u, v) => { const [x, y, zz] = side(s, first + Math.round(u * (NZ - first))); return [s * BACK.side, BACK.floor + (y - BACK.floor) * v, zz]; }, [-s, 0, 0], L.suede));
     // (Under the small windows ahead of the doors, or one looks through them onto the road.)
-    bins.cabin.push(...sheet(2, 3, (u, v) => [s * (0.55 + 0.21 * u), 0.752, 0.28 + 0.56 * v], [0, 1, 0], L.suede));
+    bins.cabin.push(...sheet(2, 3, (u, v) => [s * (0.58 + 0.26 * u), 0.712, 0.2 + 0.66 * v], [0, 1, 0], L.suede));
     bins.cabin.push(...sheet(2, 2, (u, v) => [s * (BACK.side + (BACK.doors - BACK.side) * u), BACK.floor + 0.62 * v, BACK.from], [0, 0, 1], L.suede), ...sheet(5, 2, (u, v) => [s * BACK.doors, BACK.floor + 0.55 * v, BACK.from + 1.42 * u], [-s, 0, 0], L.suede));
   }
   bins.cabin.push(...sheet(4, 8, (u, v) => [BACK.doors * (2 * u - 1), BACK.floor, 1.1 + (BACK.z - 1.1) * v], [0, 1, 0], L.suede), ...sheet(4, 1, (u, v) => [BACK.doors * (2 * u - 1), BACK.floor + 0.42 * v, 1.12], [0, 0, -1], L.suede));
@@ -310,10 +310,9 @@ function net(level) {
 
 /** A round plate that bulges a little, `to`: where its middle is and which way it looks. */
 const dome = (radius, high, round, to) => solid(new THREE.LatheGeometry([[0, high], [radius * 0.45, high * 0.88], [radius * 0.8, high * 0.5], [radius, 0]].map(([a, b]) => new THREE.Vector2(a, b)), round), L.gloss, to);
-/** Smooth caps where the signs were: in the middle of the wheels and of the steering wheel. And the lights along the top of its rim that tell when to change up: blue to red, as they are when they are off. */
+/** A smooth cap where the sign was in the middle of the wheels. And the lights along the top of its rim that tell when to change up: blue to red, as they are when they are off. */
 function own(bins) {
   bins.wheel.push(...dome(0.0245, 0.0065, 28, new THREE.Matrix4().makeRotationZ(-Math.PI / 2).setPosition(0.9365, WHEEL.at[1], WHEEL.at[2])));
-  bins.steering.push(...dome(0.0262, 0.004, 28, new THREE.Matrix4().makeRotationX(-(Math.PI / 2 - RIM.tilt)).setPosition(0.3257, 0.7263, 0.3392)));
   const lit = [L.blue, L.blue, L.green, L.green, L.yellow, L.yellow, L.key, L.key, L.key];
   lit.forEach((mat, i) => bins.steering.push(...solid(new THREE.SphereGeometry(0.0026, 6, 4), mat, new THREE.Matrix4().setPosition(0.3258 + (4 - i) * 0.0104, 0.8812 - 0.00012 * (i - 4) ** 2, 0.3806))));
   // (The game has two wipers of its own that move: from inside this one is not there.)
@@ -344,6 +343,9 @@ function lamps(level) {
   return out;
 }
 
+/** What the number plate in front is held by: a dark block in the middle of the mouth, the same at every level. */
+const holder = () => { const [w, y0, y1, z0, z1] = [0.242, 0.232, 0.338, 2.1, 2.236], q = (c, n) => face(c, n, L.clad); return [...q([[-w, y0, z1], [w, y0, z1], [w, y1, z1], [-w, y1, z1]], [0, 0, 1]), ...q([[-w, y1, z1], [w, y1, z1], [w, y1, z0], [-w, y1, z0]], [0, 1, 0]), ...q([[-w, y0, z1], [w, y0, z1], [w, y0, z0], [-w, y0, z0]], [0, -1, 0]), ...[1, -1].flatMap((s) => q([[s * w, y0, z1], [s * w, y1, z1], [s * w, y1, z0], [s * w, y0, z0]], [s, 0, 0]))]; };
+
 // ---- for Low and from far away: thin things by hand, where the real ones fall to splinters.
 
 /** The seven blades across the rear: height of their middles in the middle of the car, at |x| 0.8 and at their ends; from which |x| on (the lower ones begin beside the diffuser). */
@@ -368,7 +370,7 @@ function tail(level) {
 
 // ------------------------------------------------------------------ the levels
 
-let all = [], room = [], rims = []; const outside = {}, within = {};
+let all = [], room = [], rims = [], frames = []; const outside = {}, within = {};
 /** A level out of `list` (refine.mjs, made), with the sky each point sees past `block.of`; the panels get their materials back. */
 function lit(list, shares, level, o, block, slack) {
   const m = made(list, shares, level, o); m.mat = m.mat.map(final);
@@ -378,14 +380,14 @@ function lit(list, shares, level, o, block, slack) {
 const G = GROUPS, PANELS = {
   bonnet: [2000, 350, 110, 40], wings: [3200, 980, 560, 170], bumper: [3000, 840, 480, 110], nose: [800, 240, 130, 30], lids: [320, 110, 80, 20], door: [2700, 730, 380, 100], side: [1400, 410, 260, 60], rear: [2500, 710, 380, 130], spoiler: [450, 130, 50, 16], hoop: [450, 160, 90, 24], blades: [2500, 790, 0, 0],
   diffuser: [4200, 1770, 620, 90], sill: [1900, 790, 280, 70], splitter: [800, 320, 170, 40], brow: [600, 310, 150, 30], deck: [1600, 740, 300, 60], cap: [140, 50, 20, 0], arch: [800, 390, 160, 20], fin: [600, 310, 120, 24], scoop: [280, 170, 80, 16], mirrors: [500, 200, 100, 30], shelf: [250, 90, 0, 0], roof: [500, 170, 80, 30],
-  lampBlack: [1900, 740, 220, 40], strip: [260, 100, 40, 12], tailBlack: [900, 390, 0, 0], stalks: [700, 280, 110, 20], cowl: [160, 80, 40, 16], wiper: [700, 240, 60, 0], frames: [500, 190, 90, 24], ribs: [500, 200, 60, 0], rest: [1900, 600, 110, 0], mouth: [200, 70, 36, 14], behind: [300, 140, 110, 24], arches: [1100, 390, 140, 0], vents: [300, 110, 50, 0],
+  lampBlack: [1900, 740, 220, 40], strip: [260, 100, 40, 12], tailBlack: [900, 390, 0, 0], stalks: [700, 280, 110, 20], cowl: [420, 180, 80, 24], cowlSides: [500, 200, 60, 0], wiper: [700, 240, 60, 0], frames: [500, 190, 90, 24], ribs: [500, 200, 60, 0], rest: [1900, 600, 110, 0], mouth: [200, 70, 36, 14], behind: [300, 140, 110, 24], arches: [1100, 390, 140, 0], vents: [300, 110, 50, 0],
 };
-const DARK = new Set(['cowl', 'wiper', 'frames', 'ribs', 'rest', 'mouth', 'behind', 'arches', 'vents']);
+const DARK = new Set(['wiper', 'frames', 'ribs', 'rest', 'mouth', 'behind', 'arches', 'vents']);
 const SHARES = [
   ...Object.entries(PANELS).map(([k, counts]) => { const paint = FINAL.get(G[k]) === MAT.paint; return { mats: [G[k]], counts, errors: paint ? [0.0012, 0.003, 0.006, 0.03] : [0.0015, 0.004, 0.008, 0.04], small: paint ? [0, 0, 0, 0.1] : [0, 0.02, 0.08, 0.3], soft: paint ? 0.6 : 0.3, dull: DARK.has(k) }; }),
   { mats: null, counts: [3800, 1200, 420, 130], errors: [0.001, 0.003, 0.006, 0.02] },
 ];
-const body = (level) => { outside.of ??= simplify(weld(all), 16000); return lit(all, SHARES, level, { what: 'body', extra: [...engine(level), ...net(level), ...lamps(level), ...blades(level), ...tail(level)] }, outside); };
+const body = (level) => { outside.of ??= simplify(weld(all), 45000); return lit(all, SHARES, level, { what: 'body', extra: [...engine(level), ...net(level), ...lamps(level), ...blades(level), ...tail(level), ...holder()] }, outside); };
 /** The wheel on the simple levels: only what looks outward, each kind by itself. */
 const wheel = (level) => wheelLevel(rims, WHEEL, level === 2 ? [[[L.alloy], 270, 0.35], [[L.line], 40, 0], [[L.disc], 24, 0.5], [[MAT.caliper], 24, 0], [[L.gloss], 6, 1]] : [[[L.alloy], 44, 0.6]], level === 2 ? [] : farBand(MAT.rubber));
 /** The same for the inside: the dash first (on Low the driver looks at it all the time), then doors, seats, and what lies by the feet. On the simple levels the seats in front are ours. */
@@ -394,12 +396,58 @@ const OURS = new Set([G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell, L.belt])
   { mats: [L.weave, L.gloss, L.hard, L.dark, L.silver, L.suede], where: ([x, y, z]) => z > 0.28 && y > 0.55 && y < 0.92 && Math.abs(x) < 0.66, counts: [9500, 4200, 1450, 140], errors: [0.0008, 0.0014, 0.003, 0.03], small: [0, 0.008, 0.03, 0.25] },
   { mats: [G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell], counts: [10000, 3700, 0, 0], errors: [0.0008, 0.0022, 0, 0] },
   { mats: [G.between, G.betweenShell, L.belt], counts: [1700, 800, 170, 40], errors: [0.001, 0.0025, 0.006, 0.03] },
-  { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.48 && y > 0.3 && z > -0.42 && z < 0.95, counts: [9000, 3700, 1000, 150], errors: [0.0009, 0.002, 0.005, 0.03], small: [0, 0.012, 0.06, 0.4] },
+  { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.4 && y > 0.79 && z > 0.2, counts: [1900, 800, 300, 50], errors: [0.0008, 0.0014, 0.003, 0.02], small: [0, 0.01, 0.05, 0.3] },
+  { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.48 && y > 0.3 && z > -0.42 && z < 0.95, counts: [7600, 3200, 900, 130], errors: [0.0009, 0.002, 0.005, 0.03], small: [0, 0.012, 0.06, 0.4] },
   { mats: [L.suede], counts: [900, 500, 260, 130], errors: [0.002, 0.004, 0.01, 0.04], small: [0, 0.02, 0.15, 0.4], dull: true },
   { mats: null, counts: [6500, 2400, 400, 70], errors: [0.001, 0.0025, 0.008, 0.04], small: [0, 0.014, 0.09, 0.4] },
 ];
 function cabin(level) {
   within.of ??= simplify(weld([...room, ...seats(2)]), 16000);
-  const m = lit(level < 2 ? room : room.filter((t) => !OURS.has(t.mat)), ROOM, level, { what: 'inside', extra: seats(level) }, within, 0.02); return level < 2 ? m : inward(m, 0.5, 1.0);
+  const m = lit(level < 2 ? room : room.filter((t) => !OURS.has(t.mat)), ROOM, level, { what: 'inside', extra: seats(level) }, within, 0.02); return level < 2 ? and(m, letters[level].cabin) : inward(m, 0.5, 1.0);
 }
-void [existsSync, readModel, and, flatten, flipped, piecesIn, plain, probe, simpler, written];
+/** Roof, header and pillars: the header by itself, or it falls to pieces on Low; and there the housing of the mirror is a plain box. */
+const FRAMES = [
+  { mats: [L.suede], where: ([, , z]) => z > 0.2, counts: [2300, 1100, 360, 60], errors: [0.0008, 0.002, 0.004, 0.03] },
+  { mats: [L.suede], counts: [560, 420, 190, 70], errors: [0.001, 0.002, 0.005, 0.03] },
+  { mats: null, counts: [3600, 1300, 230, 40], errors: [0.0008, 0.002, 0.005, 0.03], small: [0, 0.01, 0.12, 0.6], dull: true },
+];
+function shell(level) {
+  const list = level < 2 ? frames : frames.filter((t) => !t.v.every((p) => Math.abs(p[0]) < 0.16 && p[1] < 1.075 && p[2] > 0.28)), m = made(list, FRAMES, level, { what: 'roof' }); m.mat = m.mat.map(final);
+  const s = { ...m, ao: m.mat.map(() => 1) }; if (!level) return s; const f = fewer(s, EDGE[level]); if (level < 2) return f;
+  return and(inward(f, 0.46, 1.02, 0.008), solid(new THREE.BoxGeometry(0.262, 0.072, 0.034), L.hard, new THREE.Matrix4().makeRotationX(0.069).setPosition(0, 1.0234, 0.3285)), 0.7);
+}
+
+// ---- the steering wheel, in its own space (bakeCar.mjs: its middle, facing -Z, 1 = its radius).
+const toRim = (t) => { const c = Math.cos(RIM.tilt), s = Math.sin(RIM.tilt), back = ([x, y, z]) => [x, y * c + z * s, -y * s + z * c]; return { mat: t.mat, v: t.v.map((p) => back(p.map((x, k) => (x - RIM.at[k]) / RIM.radius))), n: t.n.map(back) }; };
+/** In its middle a smooth cap in a thin bright ring, where the sign was. */
+function boss(level) {
+  const round = [32, 20, 12, 6][level], to = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, -0.008 / RIM.radius, (level === 2 ? -0.0172 : -0.0165) / RIM.radius), k = 1 / RIM.radius, turnedShape = (l, mat) => solid(new THREE.LatheGeometry(l.map(([a, b]) => new THREE.Vector2(a * k, b * k)), round), mat, to);
+  return [...turnedShape([[0, 0.0045], [0.012, 0.0042], [0.0205, 0.0028], [0.0245, 0.001]], L.gloss), ...turnedShape([[0.0242, 0.0008], [0.0252, 0.0028], [0.0268, 0.0028], [0.0282, -0.002]], L.silver)];
+}
+/** The whole wheel for Low: a rim flat below, its middle, a spoke to each side and one down, the red switch. */
+function plainWheel(level) {
+  const R = RIM.radius, k = 1 / R, out = [], points = Array.from({ length: 24 }, (_, i) => { const a = i / 24 * Math.PI * 2, x = Math.cos(a) * 0.178, y = Math.max(-0.148, Math.sin(a) * 0.17); return new THREE.Vector3(x * (y < -0.1 ? 0.94 : 1) * k, y * k, 0); });
+  out.push(...solid(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points, true, 'centripetal'), level === 2 ? 34 : 12, 0.0155 * k, level === 2 ? 6 : 3, true), L.suede)); if (level > 2) return out;
+  const plate = (l, z, deep, mat) => { const at = l.map(([x, y]) => [x * k, y * k, z * k]); out.push(...face(at, [0, 0, -1], mat)); at.forEach((a, i) => { const b = at[(i + 1) % at.length], n = [b[1] - a[1], a[0] - b[0], 0]; out.push(...face([a, b, [b[0], b[1], b[2] + deep * k], [a[0], a[1], a[2] + deep * k]], n, mat)); }); };
+  plate([[-0.062, -0.075], [0.062, -0.075], [0.1, -0.03], [0.104, 0.024], [0.072, 0.058], [-0.072, 0.058], [-0.104, 0.024], [-0.1, -0.03]].reverse(), -0.0165, 0.045, L.hard);
+  for (const s of [1, -1]) plate([[s * 0.095, -0.03], [s * 0.166, -0.022], [s * 0.168, 0.026], [s * 0.098, 0.022]], -0.006, 0.014, L.gloss);
+  plate([[-0.02, -0.146], [0.02, -0.146], [0.024, -0.072], [-0.024, -0.072]], -0.004, 0.01, L.silver); plate([[0.052, -0.062], [0.068, -0.056], [0.064, -0.036], [0.052, -0.04]], -0.026, 0.012, L.key);
+  return out;
+}
+const rimLight = (tris) => { const w = weld(tris); return { ...w, ao: openness(w, [w], undefined, 0.05).map((x) => 0.4 + 0.6 * x) }; };
+const steer = (level, tool) => (level < 2 ? and(and(tool, boss(level)), letters[level].steering) : rimLight([...plainWheel(level), ...(level === 2 ? boss(2) : [])]));
+
+/** What is written on the switches of steering wheel and console, for High and for Medium: small sheets. The writing of the maker is not among them. */
+const letters = [{ cabin: [], steering: [] }, { cabin: [], steering: [] }];
+function signs() {
+  const { parts, colorAt } = readModel(`${process.argv[3] ?? 'car_models/raw'}/ferrari`), lists = { cabin: [], steering: [] }, on = new Map([[1148, 'steering'], [863, 'cabin'], [671, 'cabin'], [883, 'cabin'], [1217, 'cabin']]);
+  for (const q of parts) {
+    const where = on.get(of(q.path)); if (!where) continue;
+    const at = (i) => [q.p[i * 3], q.p[i * 3 + 1] + PLACE.y, q.p[i * 3 + 2] + PLACE.z], normal = (k) => [0, 1, 2].map((j) => k.reduce((s, i) => s + q.n[i * 3 + j], 0));
+    for (const p of piecesIn(q, at)) lists[where].push({ q, tris: p.tris, at, normal, mirror: true });
+  }
+  const look = ([r, g]) => (r > 0.5 && g < 0.35 ? L.key : L.sign);
+  [0.0006, 0.0014].forEach((high, k) => { for (const w of ['cabin', 'steering']) { const l = written(lists[w], colorAt, look, high); letters[k][w] = w === 'steering' ? l.map(toRim) : l; } });
+  console.log('signs', letters.map((l) => `${l.cabin.length} ${l.steering.length}`).join(', '));
+}
+void [existsSync, flipped, plain, probe, simpler];
