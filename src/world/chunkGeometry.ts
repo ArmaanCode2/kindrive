@@ -24,8 +24,11 @@ const RAIL_COLLIDER_TOP = 1.1;
  */
 const BEAM: readonly (readonly [number, number])[] = [[0.42, 0.07], [0.455, 0.005], [0.51, 0], [0.56, 0.075], [0.605, 0.075], [0.655, 0], [0.71, 0.005], [0.745, 0.07]];
 const BEAM_NORMALS = BEAM.map((_, i) => { const a = BEAM[Math.max(0, i - 1)], b = BEAM[Math.min(BEAM.length - 1, i + 1)], dy = b[0] - a[0], dx = b[1] - a[1], l = Math.hypot(dx, dy); return [dy / l, dx / l] as const; }); // toward the road, and up
+/** How dark the corners are where the sky hardly reaches: the foot of the middle wall, the guard rails from behind and below, the road beside both, the foot of a house (worldShading.ts). 0: not at all. */
+export const CORNERS = 1;
 /** The concrete barrier in section, from the foot up: a step, a slope a wheel climbs, and the steep wall. Distance from the middle, height. */
 const JERSEY: readonly (readonly [number, number])[] = [[BARRIER_HALF, 0], [BARRIER_HALF, 0.08], [0.17, 0.33], [0.1, BARRIER_HEIGHT]];
+const JERSEY_LIGHT = [0.62, 0.74, 0.95, 1].map((v) => 1 - CORNERS * (1 - v));
 const JERSEY_NORMALS: readonly (readonly [number, number])[] = [[1, 0], [0.92, 0.39], [0.94, 0.34], [0.99, 0.14]];
 
 // Metres beyond the guardrail line. The first point sits exactly on the asphalt edge so no sky shows through.
@@ -537,23 +540,23 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers, drawn = fa
       tmp.z = z + off * nz * k - z0;
       return tmp;
     };
-    const vert = (off: number, h: number, nrmX: number, nrmY: number, nrmZ: number, c: [number, number, number]) => {
+    const vert = (off: number, h: number, nrmX: number, nrmY: number, nrmZ: number, c: [number, number, number], lit = 1) => {
       const p = point(off, h);
       put3(dp, d, p.x, p.y, p.z);
       put3(dn, d, nrmX, nrmY, nrmZ);
-      put3(dc, d, c[0], c[1], c[2]);
+      put3(dc, d, c[0] * lit, c[1] * lit, c[2] * lit);
       buf.decor.roadX[d] = off;
       d++;
     };
     // Median barrier: right side (facing our carriageway, normal = -left) from the foot up, top, left side from the top down.
-    for (let i = 0; i < 4; i++) vert(-JERSEY[i][0], JERSEY[i][1], -nx * JERSEY_NORMALS[i][0], JERSEY_NORMALS[i][1], -nz * JERSEY_NORMALS[i][0], CONCRETE);
+    for (let i = 0; i < 4; i++) vert(-JERSEY[i][0], JERSEY[i][1], -nx * JERSEY_NORMALS[i][0], JERSEY_NORMALS[i][1], -nz * JERSEY_NORMALS[i][0], CONCRETE, JERSEY_LIGHT[i]);
     vert(-JERSEY[3][0], BARRIER_HEIGHT, 0, 1, 0, CONCRETE);
     vert(JERSEY[3][0], BARRIER_HEIGHT, 0, 1, 0, CONCRETE);
-    for (let i = 3; i >= 0; i--) vert(JERSEY[i][0], JERSEY[i][1], nx * JERSEY_NORMALS[i][0], JERSEY_NORMALS[i][1], nz * JERSEY_NORMALS[i][0], CONCRETE);
+    for (let i = 3; i >= 0; i--) vert(JERSEY[i][0], JERSEY[i][1], nx * JERSEY_NORMALS[i][0], JERSEY_NORMALS[i][1], nz * JERSEY_NORMALS[i][0], CONCRETE, JERSEY_LIGHT[i]);
     // Guardrails: the beam from below up, seen from the road, then from behind.
     for (const side of [-1, 1]) for (const back of [0, 1]) for (let i = 0; i < BEAM.length; i++) {
       const toRoad = -side * BEAM_NORMALS[i][0] * (back ? -1 : 1), up = BEAM_NORMALS[i][1] * (back ? -1 : 1);
-      vert(side * (outer + RAIL_OFFSET + BEAM[i][1] + 0.005 * back), BEAM[i][0], toRoad * nx, up, toRoad * nz, METAL);
+      vert(side * (outer + RAIL_OFFSET + BEAM[i][1] + 0.005 * back), BEAM[i][0], toRoad * nx, up, toRoad * nz, METAL, 1 - CORNERS * (0.18 * back + 0.22 * Math.max(0, 1 - i / 2)));
     }
     // The land: heights and slopes of its profile, coloured by the country it is in.
     toRow(road, z);
@@ -579,7 +582,7 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers, drawn = fa
         }
         if (water && i > 1 && i < RIVER_POINTS && valley(i) > 0.9) ground = river();
         buf.decor.ground[d] = i === 0 ? 0 : ground;
-        vert(off, heights[row + i] - y0, gx / len, 1 / len, gz / len, COLOR);
+        vert(off, heights[row + i] - y0, gx / len, 1 / len, gz / len, COLOR, i === 0 ? 1 - 0.16 * CORNERS : 1);
       }
     }
     if (!across_) for (let j = 0; j < MIDDLE_OFFSETS.length; j++) put3(dp, d++, cx, y0, z - z0); // (not drawn: in the middle of the road, where they make nothing larger)

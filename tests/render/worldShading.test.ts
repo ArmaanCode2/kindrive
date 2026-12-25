@@ -94,7 +94,7 @@ describe('tunnels and high bridges in the shaders', () => {
     const day = WORLD.kdTubeColor.value.x; updateWorks(road, bridge, 0, 250, 1); expect(WORLD.kdTubeColor.value.x).toBeGreaterThan(day);
   });
   it('every surface asks a uniform first, and what the sea takes from here knows no lane', () => {
-    for (const kind of ['road', 'decor', 'prop', 'paint', 'works'] as const) { const { fragmentShader } = compile(kind).shader; expect(fragmentShader).toContain('if ( kdTubes > 0.0 ) kdEnter('); expect(fragmentShader).toContain('reflectedLight.indirectDiffuse *= 1.0 - 0.97 * kdCover'); }
+    for (const kind of ['road', 'decor', 'prop', 'paint', 'works'] as const) { const { fragmentShader } = compile(kind).shader; expect(fragmentShader).toContain('if ( kdTubes > 0.0 ) kdEnter('); expect(fragmentShader).toContain('reflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky'); }
     expect(PARS).toContain(TUBE_GLSL.trim()); expect(PARS.replace(/varying vec2 vKdLane;\n/, '')).not.toContain('vKdLane'); // (sea.ts takes that line out)
     expect((REBASE_DISTANCE / TUBE_LAMP.spacing) % 1).toBe(0); // the lamps stay where they are when the origin moves
   });

@@ -12,6 +12,7 @@
 // - Paint and glass mirror sky and lamps the same way.
 import * as THREE from 'three';
 import { lampOff } from '../world/lamps';
+import { ASPHALT_INNER, CORNERS } from '../world/chunkGeometry';
 import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
@@ -519,9 +520,15 @@ const FRAGMENT_COLOR = /* glsl */`
 	if ( kdTubes > 0.0 ) kdEnter( vKdLane, KD_TUBE_HEIGHT );
 	float kdRained = kdWet, kdDamp = kdWet * ( 1.0 - kdCover );
 	#define kdWet kdDamp
+	float kdOpenSky = 1.0; // how much of the sky lights this place: less in a corner. (The sun and the lamps are not asked.)
 	${WORKS_COLOR}
 	${POLICE_COLOR}
 	#ifdef KD_ROAD
+	{
+		// Beside the middle wall (0.8 m high) and under the rail outside.
+		vec2 kdOff = max( vec2( abs( vKdLane.x ) - ${ASPHALT_INNER.toFixed(2)}, ${(ROAD.outerEdge + 0.2).toFixed(2)} - abs( vKdLane.x ) ), 0.0 );
+		kdOpenSky -= ${CORNERS.toFixed(2)} * dot( vec2( 0.55, 0.3 ), 1.0 - kdOff * inversesqrt( kdOff * kdOff + vec2( 0.5, 0.3 ) ) );
+	}
 	vec4 kdSoft = vec4( 0.5 );
 	if ( kdRained > 0.0 ) kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) ); // (asked of the uniform: a picture may only be read behind what is the same for all pixels)
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
@@ -639,6 +646,7 @@ const FRAGMENT_COLOR = /* glsl */`
 	vec3 kdLit = vec3( 0.0 );
 	float kdPane = 0.0, kdDeep = 0.0;
 	vec3 kdWide = fwidth( vKdWall ); // out here: inside the condition it is undefined where the wall ends
+	kdOpenSky -= ${(0.4 * CORNERS).toFixed(2)} * smoothstep( 2.6, 1.0, vKdWall.y ) * step( abs( vKdFace.y ), 0.5 );
 	if ( abs( vKdFace.y ) < 0.5 && vKdWall.y > 1.0 && vKdHouse >= 0.0 ) {
 		float kdUpWall = vKdWall.y - 1.0, kdSide = abs( vKdFace.x ) > 0.5 ? vKdWall.z : vKdWall.x;
 		bool kdShop = kdUpWall < 3.6;
@@ -1045,7 +1053,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
       .replace('#include <color_fragment>', paint ? 'diffuseColor.rgb *= vColor.rgb;' : '#include <color_fragment>')
       .replace('#include <fog_pars_fragment>', paint ? '' : '#include <fog_pars_fragment>')
       .replace('#include <shadowmap_pars_fragment>', paint ? THREE.ShaderChunk.shadowmap_pars_fragment.replace(SHADOW_AT, `uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n\t\t${SHADOW_AT.slice('varying '.length)}`) + (CAR_SOFT > 0 ? CAR_SHADOW : '') : '#include <shadowmap_pars_fragment>')
-      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= 1.0 - 0.97 * kdCover;')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky;')
       .replace('#include <normal_fragment_begin>', `${paint ? PAINT_SHADOW : ''}${FRAGMENT_COLOR}\n${paint ? PAINT_NORMAL : '#include <normal_fragment_begin>'}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
       .replace('#include <opaque_fragment>', `${FRAGMENT_LIGHT}\n#include <opaque_fragment>`);
