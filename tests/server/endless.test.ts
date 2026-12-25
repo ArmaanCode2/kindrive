@@ -1,10 +1,9 @@
 // Endless respawns in the room: which modes have them, who picks them, what a crash costs, and what is left of the wrecks.
 import { describe, expect, it } from 'vitest';
-import { MAX_CLAIMS_PER_DRIVER } from '../../server/room';
 import { BLIND_BACK_MS } from '../../src/game/copilot';
 import { PARTY } from '../../src/game/party';
 import { choiceOf, CRUISE, endlessOf, gateZ, picksEndless, RACE_LAST_CALL_MS, startZ, type RaceChoice } from '../../src/game/race';
-import { CAR_STATE_BYTES, CAR_STATE_TYPE, COME_BACK_MS, type BodyState, type CrashReport } from '../../src/net/protocol';
+import { CAR_STATE_BYTES, CAR_STATE_TYPE, COME_BACK_MS, MAX_CLAIMS_PER_DRIVER, type BodyState, type CrashReport } from '../../src/net/protocol';
 import { Harness, type Sock } from './harness';
 
 function frameAt(z: number, runMs: number, v: number): ArrayBuffer {
@@ -222,13 +221,18 @@ describe('what is saved and told', () => {
     expect(told('next').gone).toEqual([]);
   });
 
-  it('every life has its own allowance of cars it may hit', () => {
+  it('a driver may hit as many cars as they like: the oldest wrecks go, and a new life begins with none', () => {
     const r = new Run(1, { ...CRUISE }).start();
     r.pass(8000);
     let id = 100;
     const hit = (n: number): number => { r.socks[0].clear(); for (let i = 0; i < n; i++) { r.claim(0, id++); r.pass(400); } return r.socks[0].messages.filter((m) => m.t === 'event' && m.kind === 'claim').length; };
-    expect(hit(MAX_CLAIMS_PER_DRIVER + 5)).toBe(MAX_CLAIMS_PER_DRIVER);
+    const late = () => { const s = r.h.join('late'), m = s.messages, all = [m.flatMap((e) => (e.t === 'event' && e.kind === 'claim' ? [e.id] : [])), m.flatMap((e) => (e.t === 'event' && e.kind === 'gone' ? e.ids : []))]; r.h.drop(s); return all; };
+    const ids = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i), n = MAX_CLAIMS_PER_DRIVER + 5;
+    expect(hit(n)).toBe(n);
+    expect(late()).toEqual([ids(105, 100 + n), ids(100, 105)]);
+    r.claim(0, 102); // (let go is not back on the schedule)
     r.crash(0); r.back(0);
     expect(hit(5)).toBe(5);
+    expect(late()).toEqual([ids(100 + n, 105 + n), ids(100, 100 + n)]);
   });
 });
