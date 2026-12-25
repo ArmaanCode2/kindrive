@@ -122,6 +122,21 @@ export function sunHeight(hour: number): number {
   return -NIGHT_DEPTH * Math.sin((since / (24 - SUNSET + SUNRISE)) * Math.PI);
 }
 
+/**
+ * What fogNear and fogFar are a share of, metres. On a clear day the land ends where the quality level stops drawing it. In fog everybody sees equally far, or a race in fog would be
+ * won by the better graphics card: it goes over to one distance for all, the one High has.
+ */
+export const FOG_OVER = 600;
+export const fogOver = (fog: number, drawDistance: number): number => mix(drawDistance, FOG_OVER, smooth(0, 1, fog));
+/** Where thick fog begins and ends on Low (`plain`), metres: it has neither the mist nor the banks of the others in it, and is to hide as much as those on the whole. */
+const PLAIN = { near: 0, far: 245 };
+/** Where the fog begins and where it hides everything, never beyond the last trees. */
+export function fogEnds(out: { near: number; far: number }, l: Readonly<Light>, fog: number, drawDistance: number, plain: boolean): void {
+  const over = fogOver(fog, drawDistance), much = plain ? smooth(0, 1, fog) : 0;
+  out.far = Math.min(drawDistance, mix(over * l.fogFar, PLAIN.far, much));
+  out.near = Math.min(mix(over * l.fogNear, PLAIN.near, much), 0.5 * out.far);
+}
+
 /** Write the light of `c` into `out` and return it. `town` 0..1: how much of a town it is here. */
 export function lightOf(c: Readonly<Conditions>, out: Light, town = 0): Light {
   const e = (out.elevation = sunHeight(c.hour));
@@ -190,7 +205,7 @@ export function lightOf(c: Readonly<Conditions>, out: Light, town = 0): Light {
   }
   // Under a low sun mist lies in the hollows, more in the morning than in the evening. (Low has only the haze of it.)
   const dew = c.hour < MIDDAY ? low : 0;
-  out.fogNear = mix(mix(0.35, 0.18, dew), 0.02, smooth(0, 0.9, c.fog));
+  out.fogNear = mix(mix(0.35, 0.18, dew), 0.13, smooth(0, 0.9, c.fog));
   out.fogFar = mix(mix(1, 0.9, dew), 0.34, smooth(0, 1, c.fog));
   out.mist = 0.0004 + 0.0008 * low + 0.0011 * dew + 0.002 * c.fog + 0.0008 * c.rain;
   out.shade = 0.5 * out.disc * mix(0.4, 1, smooth(-1, 2, e));

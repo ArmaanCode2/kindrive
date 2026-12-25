@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { AirVolume, BANK, CONE_WIDE, THICK, THIN, volumeLevel } from '../../src/render/airVolume';
-import { lightOf, newLight } from '../../src/render/atmosphere';
+import { fogOver, lightOf, newLight } from '../../src/render/atmosphere';
 import { noisePixels, NOISE_SIZE } from '../../src/render/noise';
 import { TIERS } from '../../src/render/quality';
 import { PARS, VOLUME, WORLD } from '../../src/render/worldShading';
@@ -10,6 +10,7 @@ import { newConditions } from '../../src/world/conditions';
 import { LAMP } from '../../src/render/worldShading';
 import { lampOff } from '../../src/world/lamps';
 import { Road } from '../../src/world/road';
+import { at, HIGH, LOW, MEDIUM, seen, wreckApart, type Level } from './seen';
 
 /** A graphics card that can (or cannot) draw into pictures of half floats; it notes what is drawn. */
 function card(can: { extension?: boolean; complete?: boolean } = {}) {
@@ -103,35 +104,61 @@ describe('the fog\'s volume', () => {
     expect(at(77, 40, 0)).not.toEqual(one); // they drift
   });
 
-  it('lets nobody see less far than 85 % of the fog before, and as far as one needs to stop from 150 km/h', () => {
-    // The shader\'s sums, along the road at the height of a car.
-    const px = noisePixels(20261222), n = NOISE_SIZE;
-    const read = (u: number, v: number, c: number): number => { const x = (u - Math.floor(u)) * n, y = (v - Math.floor(v)) * n; return px[(Math.floor(y) % n) * n * 4 + (Math.floor(x) % n) * 4 + c] / 255; };
-    const bank = (x: number, y: number, z: number): number => Math.min(1, Math.max(0, (read((x + 0.8 * y) / BANK.broad, (z - 1.7 * y) / BANK.broad, 0) - 0.502) * BANK.big + (read((z - 1.7 * y) / BANK.fine, (x + 0.8 * y) / BANK.fine, 1) - 0.515) * BANK.small - BANK.free)) * Math.exp(-y * BANK.low);
-    const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-    const l = lightOf({ ...newConditions(), cloud: 0.6, fog: 1, wet: 0.25, hour: 10 }, newLight());
-    for (const far of [TIERS.mid.drawDistance, TIERS.high.drawDistance]) {
-      const left = (t: number): number => (1 - smooth(far * l.fogNear, far * l.fogFar, t)) * Math.exp(-l.mist * 0.8 * t);
-      let before = 0;
-      while (left(before) > 0.05) before++;
-      let least = 1e9, sum = 0, some = 0, clear = 0;
-      const places = 400;
-      for (let i = 0; i < places; i++) {
-        let more = 0, d = 0;
-        for (; d < 400; d++) {
-          more += (bank(-6, 1.2, i * 41.7 + d) * THICK) / far;
-          if (d === 40) { if (more > 0.35) some++; if (more < 0.05) clear++; }
-          if (left(d) ** (1 - THIN) * Math.exp(-more / (1 + more / VOLUME.most)) < 0.05) break;
-        }
-        least = Math.min(least, d); sum += d;
-      }
-      expect(least / before).toBeGreaterThan(0.85);
-      expect(sum / places / before).toBeGreaterThan(0.95);
-      expect(least).toBeGreaterThan((150 / 3.6) ** 2 / (2 * 9)); // a hard brake, as the cars here have it
-      // And there is something to see: banks one drives into, and clear air between them.
-      expect(some / places).toBeGreaterThan(0.15);
-      expect(clear / places).toBeGreaterThan(0.1);
+  // The shader's sums, along the road at the height of a car.
+  const px = noisePixels(20261222), n = NOISE_SIZE;
+  const read = (u: number, v: number, c: number): number => { const x = (u - Math.floor(u)) * n, y = (v - Math.floor(v)) * n; return px[(Math.floor(y) % n) * n * 4 + (Math.floor(x) % n) * 4 + c] / 255; };
+  const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  /** How much of a bank there is at this place of a road (AirVolume.begin: the road's number moves them, and the wind). */
+  const bankAt = (seed: number, seconds: number, x: number, y: number, z: number): number => {
+    const own = seed % 4096, a = x + 0.8 * y + 0.6 * seconds, b = z - 1.7 * y - 0.35 * seconds;
+    const broad = read(a / BANK.broad + own * 0.0173, b / BANK.broad + own * 0.0311, 0) - 0.502, fine = read(b / BANK.fine + own * 0.0457, (x + 0.8 * y + 0.6 * 1.4 * seconds) / BANK.fine + own * 0.0229, 1) - 0.515;
+    return Math.min(1, Math.max(0, broad * BANK.big + fine * BANK.small - BANK.free)) * Math.exp(-y * BANK.low);
+  };
+  /** How much of the banks counts of so much, seen from d metres (kdInAir). */
+  const capped = (more: number, d: number): number => more / (1 + more / (VOLUME.ahead + (VOLUME.most - VOLUME.ahead) * smooth(VOLUME.stop, 2 * VOLUME.stop, d)));
+
+  it('hides nothing that stands on the road from who has to stop: in the thickest bank of any road, at any time of a run, as well seen as a glance needs, by day; at night not much worse than without banks', () => {
+    let thickest = 0; const sums: number[] = [], over = fogOver(1, TIERS.mid.drawDistance);
+    expect(over).toBe(fogOver(1, TIERS.high.drawDistance)); // (as thick on Medium as on High)
+    for (let seed = 1; seed <= 12; seed++) for (let seconds = 0; seconds <= 900; seconds += 150) for (let place = 0; place < 10_000; place += 83) {
+      let more = 0; for (let d = 1; d < VOLUME.stop; d += 2) more += 2 * bankAt(seed * 977, seconds, -6, 1.2, place + d) * THICK / over;
+      thickest = Math.max(thickest, more); if (place % 830 === 0) sums.push(more);
     }
+    const worst = capped(thickest, VOLUME.stop);
+    expect(thickest).toBeGreaterThan(4); expect(worst).toBeGreaterThan(0.25); // (there are thick ones, and this is what counts of them)
+    const seenAt = (hour: number, level: Level, lit: number, bank: number, thin: number): number => wreckApart(seen(...at('fog', hour), VOLUME.stop, level, lit, bank, thin));
+    // (22 for the best seen part of a car is 8 for its whole rear in a picture of the game, where every colour of car was read at 14 places, on Medium; more on High. The even fog before
+    // the banks had 14 here on High, 5 on Medium and nothing at all on Low, where it ended after 85 m.)
+    for (const level of [HIGH, MEDIUM]) for (let hour = 8; hour <= 17; hour += 0.5) expect([hour, seenAt(hour, level, 1, worst, THIN) >= 22]).toEqual([hour, true]);
+    // The hours when the sun is low, and the night, between lamps that burn and between two that are off.
+    for (const level of [HIGH, MEDIUM]) for (const lit of [1, 0]) for (const hour of [0, 3, 5, 5.5, 6, 6.5, 7, 7.5, 18, 18.5, 19, 19.5, 20, 21, 23]) expect([hour, lit, seenAt(hour, level, lit, worst, THIN) / seenAt(hour, level, lit, 0, 0) > 0.7]).toEqual([hour, lit, true]);
+    // Nobody wins a race in fog by the graphics card: on Low the fog is even, on the others it comes and goes, and on the whole all see equally well.
+    // (In pictures of the game a car on Low stands out a little better than these sums say: with 1.2 here the worst colour of car had 15 there on Low, 16 on High and 12 on Medium.)
+    const even = seenAt(13, LOW, 1, 0, 0), changing = sums.reduce((s, more) => s + seenAt(13, HIGH, 1, capped(more, VOLUME.stop), THIN), 0) / sums.length;
+    expect(even).toBeGreaterThan(20);
+    expect(changing / even).toBeGreaterThan(1.1); expect(changing / even).toBeLessThan(1.35);
+  });
+
+  it('lets nobody see less far than 85 % of the even fog, and there is something to see: banks one drives into, and clear air between them', () => {
+    const l = lightOf({ ...newConditions(), cloud: 0.6, fog: 1, wet: 0.25, hour: 10 }, newLight());
+    const far = fogOver(1, TIERS.high.drawDistance), left = (t: number): number => (1 - smooth(far * l.fogNear, far * l.fogFar, t)) * Math.exp(-l.mist * 0.8 * t);
+    let before = 0;
+    while (left(before) > 0.05) before++;
+    let least = 1e9, sum = 0, some = 0, clear = 0;
+    const places = 400;
+    for (let i = 0; i < places; i++) {
+      let more = 0, d = 0;
+      for (; d < 400; d++) {
+        more += (bankAt(0, 0, -6, 1.2, i * 41.7 + d) * THICK) / far;
+        if (d === 40) { if (more > 0.35) some++; if (more < 0.05) clear++; }
+        if (left(d) ** (1 - THIN) * Math.exp(-capped(more, d)) < 0.05) break;
+      }
+      least = Math.min(least, d); sum += d;
+    }
+    expect(least / before).toBeGreaterThan(0.85);
+    expect(sum / places / before).toBeGreaterThan(0.95);
+    expect(some / places).toBeGreaterThan(0.15);
+    expect(clear / places).toBeGreaterThan(0.1);
   });
 
   it('takes the light of the posts that burn, two lamps each, and nothing from one that is off', () => {

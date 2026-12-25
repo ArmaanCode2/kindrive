@@ -64,8 +64,11 @@ export const SWAY_PER_METRE = (33 * 2 * Math.PI) / 1000;
 /** So many posts of street lamps light the air in front of the camera. */
 export const LIT_POSTS = 3;
 
-/** The air before the camera cut into cells (airVolume.ts): how many depths lie side by side in one row of its picture, how thick the first ones are (`near`: the greater, the more even) and how far the last begins, metres; `most`: the most that the banks of fog on the way can add (its light falls to 1 / e at 1). */
-export const VOLUME = { columns: 8, near: 4, far: 260, most: 1.4 } as const;
+/**
+ * The air before the camera cut into cells (airVolume.ts): how many depths lie side by side in one row of its picture, how thick the first ones are (`near`: the greater, the more even) and how far the last begins, metres.
+ * `most`: the most that the banks of fog on the way can add (its light falls to 1 / e at 1), far off, and `ahead`: as far as `stop` metres, in which one has to be able to stop from 150 km/h.
+ */
+export const VOLUME = { columns: 8, near: 4, far: 260, most: 1.4, ahead: 0.3, stop: 96 } as const;
 
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
@@ -254,12 +257,12 @@ vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 		far = 1.0 - exp( - min( thick, 8.0 ) ) * ( 1.0 - far );
 	}
 	vec3 lit = vec3( 0.0 );
-	// (Low has neither shadows nor this fog; even code that is never run took one picture in twenty of its time.)
+	// (Low has neither shadows nor this fog, and does not carry the code for it.)
 	#ifdef USE_SHADOWMAP
 	if ( kdVolumeDeep > 0.0 ) {
 		vec4 body = kdVolumeOf( t );
-		// (Between the banks the air is clearer than it was; and however many lie on the way, they add no more than VOLUME.most: nobody sees less far than before.)
-		if ( kdVolumeThin > 0.0 ) far = 1.0 - pow( max( 1.0 - far, 0.0 ), 1.0 - kdVolumeThin ) * exp( - body.a / ( 1.0 + body.a * ${(1 / VOLUME.most).toFixed(4)} ) );
+		// (Between the banks the air is clearer than it was; and however many lie on the way, they add no more than VOLUME says: near enough to matter whatever stands on the road is seen through the thickest.)
+		if ( kdVolumeThin > 0.0 ) far = 1.0 - pow( max( 1.0 - far, 0.0 ), 1.0 - kdVolumeThin ) * exp( - body.a / ( 1.0 + body.a / mix( ${VOLUME.ahead.toFixed(2)}, ${VOLUME.most.toFixed(2)}, smoothstep( ${VOLUME.stop.toFixed(1)}, ${(2 * VOLUME.stop).toFixed(1)}, t ) ) ) );
 		lit = body.rgb;
 	}
 	#endif
