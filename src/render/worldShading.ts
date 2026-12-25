@@ -610,7 +610,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 	kdLocal += kdReflect * kdHead * 9.0 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) );
 	#endif
 	#ifdef KD_ROAD
-	outgoingLight += diffuseColor.rgb * kdLocal * 0.72;
+	outgoingLight += diffuseColor.rgb * kdLocal * ( 0.72 + 0.5 * smoothstep( 0.17, 0.34, diffuseColor.g ) ); // (glass beads in the lines throw the light of lamps and headlights back)
 	{
 		// Dry asphalt is rough, yet at a flat angle it shines: the sky far ahead, and a long gleam toward a low sun.
 		float kdFlatly = 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ); kdFlatly *= kdFlatly; kdFlatly *= kdFlatly;

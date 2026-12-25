@@ -43,16 +43,16 @@ interface Seen { road: Lab; line: Lab; behind: Lab; car: (paint: number) => Lab;
 /** What stands `d` metres ahead, as it is on the screen. `lit`: the street lamps burn here. */
 function seen(l: Light, c: Readonly<Conditions>, d: number, { far, mist }: (typeof LEVELS)[number], lit = 1): Seen {
   const head = 5.5 * l.carLights * l.beam, lamp = lampAt(BETWEEN.dx, BETWEEN.dz) * 2.3 * l.lamps * lit;
-  const up = each((k) => (l.above[k] * l.ambient + l.sun[k] * l.sunPower * l.dirY) / Math.PI + (LAMPLIGHT[k] * lamp + HEADLIGHT[k] * head * beam(d, 0)) * 0.72);
+  const up = (back_: number) => each((k) => (l.above[k] * l.ambient + l.sun[k] * l.sunPower * l.dirY) / Math.PI + (LAMPLIGHT[k] * lamp + HEADLIGHT[k] * head * beam(d, 0)) * back_);
   const back = each((k) => (0.5 * (l.above[k] + l.below[k]) * l.ambient + l.sun[k] * l.sunPower * Math.max(-l.dirZ, 0)) / Math.PI + LAMPLIGHT[k] * lamp * 0.5 + HEADLIGHT[k] * head * beam(d, 1));
   const wet = 1 - c.wet * 0.55, flat = (1 - 1.4 / d) ** 4, mirror = Math.min(0.92, (0.03 + 0.97 * (1 - 1.4 / d) ** 5) * c.wet * (0.42 + 0.9 * Math.min(1, 1.6 * l.lamps) * (1 - c.wet) ** 3) * 1.25);
   // The air in between: fog by the distance, mist by its thickness.
   const thick = mist ? l.mist * Math.exp(-3 * 0.12) * d : 0, air = 1 - Math.exp(-thick) * (1 - smooth(far * l.fogNear, far * l.fogFar, d));
   const on = (v: Rgb): Lab => shown(each((k) => v[k] * (1 - air) + l.haze[k] * air), l);
-  const ground = (albedo: number) => on(each((k) => (albedo * wet * up[k] + (1 - c.wet) * flat * 0.12 * Math.min(l.skyLow[k], 0.9)) * (1 - mirror) + l.skyLow[k] * mirror));
+  const ground = (albedo: number, lit_: Rgb) => on(each((k) => (albedo * wet * lit_[k] + (1 - c.wet) * flat * 0.12 * Math.min(l.skyLow[k], 0.9)) * (1 - mirror) + l.skyLow[k] * mirror));
   const car = (albedo: number) => on(each((k) => albedo * back[k] + 0.05 * l.skyLow[k]));
   const burns = 0.5 * Math.max(l.carLights, 0.22);
-  return { road: ground(ASPHALT), line: ground(PAINT), behind: shown(l.haze, l), car, tail: on([2.6 * burns, 0.05 * burns, 0.06 * burns]) };
+  return { road: ground(ASPHALT, up(0.72)), line: ground(PAINT, up(1.22)), behind: shown(l.haze, l), car, tail: on([2.6 * burns, 0.05 * burns, 0.06 * burns]) };
 }
 /** How far the best seen part of the worst painted car stands out from the road below it and from the land behind it. */
 const carApart = (s: Seen, tails: boolean) => Math.min(...PAINTS.map((paint) => Math.max(...[s.car(DARK), s.car(paint), ...(tails ? [s.tail] : [])].map((part) => Math.min(apart(part, s.road), apart(part, s.behind))))));
