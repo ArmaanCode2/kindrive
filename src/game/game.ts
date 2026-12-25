@@ -155,6 +155,8 @@ const CRASH_SHAKE_DV = 12;
 const ASK_AGAIN_MS = 10_000;
 /** The number plates wait this long at most for their shader. */
 const SHADERS_MS = 10_000;
+/** The fog of Co-pilot waits so long for its shaders, then it is laid without them. */
+const MIST_WAIT_MS = 8000;
 /** Ghost wrecks drawn per kind (each traffic model, player cars); past it a claimed car is drawn opaque. */
 const GHOST_SLOTS_PER_KIND = 24;
 /** A car's last drawn pose still counts as "where we drew it" for the wreck blend this long, ms. */
@@ -825,6 +827,7 @@ export class Game {
   /** What only that mode shows: it comes when the mode is picked. */
   private blind: BlindView | null = null;
   private mist: Mist | null = null;
+  private mistComing = false;
   private blindNext = 0;
   private sightless = false;
   private readonly blindDir = new THREE.Vector3();
@@ -944,7 +947,16 @@ export class Game {
     if (room && !(this.blind && this.mist) && now >= this.blindNext && (modeOf(room.race) === 'copilot' || session?.blind)) {
       this.blindNext = now + 5000; // (asked again if it does not come)
       import('../ui/blindView').then((m) => { this.blind ??= new m.BlindView(document.getElementById('run')!); }, () => {});
-      import('../render/mist').then((m) => { if (this.mist) return; this.mist = new m.Mist(this.cockpit); void this.compileAhead(); }, () => {});
+      import('../render/mist').then(async (m) => {
+        if (this.mist || this.mistComing) return;
+        this.mistComing = true;
+        // Laid before its shaders are made it held the driver's picture for one to four seconds. (Until then: `sightless`.)
+        try {
+          const mist = new m.Mist(this.cockpit), made = Promise.all([this.compileAhead(), mist.ready(this.renderer)]);
+          await Promise.race([made, new Promise((go) => setTimeout(go, MIST_WAIT_MS))]).catch(() => {});
+          this.mist = mist;
+        } finally { this.mistComing = false; } // (without it the next try after five seconds would not be made)
+      }).catch(() => {});
     }
     // (Until the fog is there, a plain cover: nobody drives with a clear view.)
     if (this.sightless !== (blind && !this.mist)) document.body.classList.toggle('sightless', (this.sightless = blind && !this.mist));
@@ -1726,7 +1738,6 @@ export class Game {
         road: blind ? undefined : sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),
       });
       this.picture.beginWorld();
-      if (!this.picture.hdr && !this.renderer.shadowMap.enabled && !this.mist?.amount) this.cockpit.renderSolid(this.renderer); // (fog on the glass is made from the world alone)
       this.renderer.render(this.ctx.scene, this.rig.camera);
       this.mist?.lay(this.renderer, this.picture, this.rig.camera, this.seenRot);
       this.cockpit.render(this.renderer, this.picture.beginCabin() ? this.picture : null);

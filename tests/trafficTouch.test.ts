@@ -146,6 +146,13 @@ describe('touching the traffic', () => {
     expect(done).toBe(6);
   });
 
+  it('after a jump of the clock a car that stands across the road finds who is in its nose', () => {
+    const c = target(1), side = c.offset + (SHAPES.swift.length + MODELS[1].width) / 2 - 0.5;
+    for (const [turn, ghost] of [[Math.PI / 2, true], [0, false]] as const) {
+      alone('swift', c); put(c.z, side, turn, 0); sim.syncRunTime(AT + 3); sim.syncRunTime(AT); expect(sim.snapshot.ghost, `turned ${turn}`).toBe(ghost);
+    }
+  });
+
   it('after a jump of the clock we are solid again only when nobody is in us', () => {
     const c = target(1); alone('swift', c); put(c.z, c.offset, 0, c.velocity);
     sim.syncRunTime(AT + 0.6); sim.syncRunTime(AT); expect(sim.snapshot.ghost).toBe(true); let high = 0;
