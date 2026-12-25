@@ -46,8 +46,8 @@ describe.each(CAR_IDS)('the plates of the %s', (id) => {
       if (level < 3) expect(beside, at).toBeLessThan(FRAME.deep); // (from 110 m on nobody sees that)
     }
   });
-  it('and stand free of it when they are drawn bigger, from far off', () => {
-    for (const [level, ...fars] of [[0, 8, 12, 16], [1, 16, 20, 26, 40], [2, 8, 12, 16, 20, 26, 40]] as const) for (const far of fars) for (const end of ['front', 'rear'] as const) expect(gaps(id, level, end, far).least, `${end}, level ${level}, from ${far} m`).toBeGreaterThan(0);
+  it('and stand free of it when they are drawn bigger, from far off', () => {  // (Every level from everywhere: a wreck keeps the level it was made at.)
+    for (const level of [0, 1, 2, 3] as const) for (const far of [6, 7, 8, 10, 12, 16, 20, 26, 40]) for (const end of ['front', 'rear'] as const) expect(gaps(id, level, end, far).least, `${end}, level ${level}, from ${far} m`).toBeGreaterThan(0);
   });
   it('and as a police car the front one hangs on its push bar, between the uprights and under the lamps', () => {
     const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, kit = buildKit(maps, placesOf(maps)), lamp = kit.lamps.find((l) => l.ahead)!, o = PLACES[id].police, k = o.wide / PLATE.wide;
