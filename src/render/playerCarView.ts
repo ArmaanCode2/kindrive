@@ -11,7 +11,7 @@ import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { SHAPES } from '../vehicle/shapes';
 import { BodyMotion } from './bodyMotion';
-import { playerCar, playerWheel, readyLevel, rearWheel, shownAs } from './playerModels';
+import { playerCar, playerWheel, readyLevel, rearWheel, shownAs, type Level } from './playerModels';
 import { SHADOW_LAYER } from './scene';
 import { policed } from './policeGlsl';
 import { moving } from './uploads';
@@ -87,7 +87,7 @@ export class PlayerCarView {
   private faded = false;
   /** Level of detail of the quality tier (0: High), and the one drawn now: further away it is one less. */
   private detail = 2;
-  private drawn = 2;
+  private drawn: Level = 2;
   private far = 0;
   /** The wheels turn too fast to see spokes. */
   private fast = false;
@@ -197,8 +197,8 @@ export class PlayerCarView {
   setDistance(far: number): void {
     this.far = far;
     const middle = this.detail === 0 && readyLevel(this.car, 1) === 1, ready = readyLevel(this.car, this.detail);
-    const near = middle ? Math.min(ready, 1) : ready; // (while the finest is on its way: never simpler close by than further off)
-    const level = this.within(middle ? CLOSE : NEAR[this.detail], near) ? near : middle && this.within(MIDDLE, 1) ? 1 : this.within(FAR, 2) ? 2 : 3;
+    const near = (middle ? Math.min(ready, 1) : ready) as Level; // (while the finest is on its way: never simpler close by than further off)
+    const level: Level = this.within(middle ? CLOSE : NEAR[this.detail], near) ? near : middle && this.within(MIDDLE, 1) ? 1 : this.within(FAR, 2) ? 2 : 3;
     if (level === this.drawn) return;
     this.drawn = level;
     this.dress();
@@ -240,6 +240,11 @@ export class PlayerCarView {
     this.police = slot;
     this.coat();
   }
+
+  /** What sits on the bodywork has to know it: the level of detail drawn now, how far off it is seen from, and whether there is a push bar in front (plates.ts). */
+  get level(): Level { return this.drawn; }
+  get distance(): number { return this.far; }
+  get isPolice(): boolean { return this.police >= 0; }
 
   /** How far its front is pushed in, 0..1, and its colour as it is drawn. */
   get dentIn(): number { return this.dent; }

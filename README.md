@@ -132,6 +132,7 @@ Whoever crashes is back on the road after 3.5 seconds (Co-pilot: 5): 50 m behind
 - **In a room** the leader has a switch in the lobby. It is on in a **Police chase** and off in **Cruise**, **Race** and **Co-pilot** until somebody turns it on. **Last one out** and a strict race never have it, and in a party night every round is as its mode usually is.
 - **Solo:** a switch in the start menu. The way to your first crash is what counts for your record.
 - Friends in your car stay in their seats.
+- A car that nobody drives does not come back for ever: after three crashes in a row without a touch of the controls it is out, so that the run can end.
 
 ## Bumping
 
