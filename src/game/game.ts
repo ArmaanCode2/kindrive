@@ -1223,7 +1223,7 @@ export class Game {
   private applyTierWith(name: TierName, source: TierSource, optionOnly: boolean, underWay = false): void {
     const sameTier = optionOnly && name === this.tier.name;
     const shadowsBefore = this.tier.shadowMapSize > 0;
-    const hdrBefore = this.picture.hdr, glowBefore = this.tier.bloom;
+    const hdrBefore = this.picture.hdr, glowBefore = this.tier.bloom, shadeBefore = this.tier.depthShade;
     const full = this.tierFor(name);
     this.tier = underWay ? withShadersOf(full, this.tier) : full;
     this.tierOwesShaders = underWay;
@@ -1265,7 +1265,7 @@ export class Game {
     }
     // The recompile would otherwise land on the first crash frame.
     if (shadowsBefore !== shadows || hdrBefore !== this.picture.hdr) this.warmCrashEffects();
-    else if (glowBefore !== this.tier.bloom) this.picture.warm(); // (the finish's last pass, with or without the glow: else on its first frame)
+    else if (glowBefore !== this.tier.bloom || (this.tier.depthShade && !shadeBefore)) this.picture.warm(); // (the finish's last pass, with or without the glow, and the shade in corners: else on their first frame)
     this.resize(this.viewport.width, this.viewport.height);
   }
 
