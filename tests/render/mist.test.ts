@@ -37,6 +37,10 @@ describe('the fog', () => {
     for (; t < 2600; t += 16) s.mist.update(false, 'normal', t); // (out of the driver's seat nothing is laid any more)
     expect(s.mist.amount).toBe(0); expect(s.glass.visible).toBe(false); expect(s.seen.wipers).toBe(true); expect(s.mirrorSurfaces.every((m) => m.material === s.mirrorMat)).toBe(true);
   });
+  it('has its mirrors\' shader made ahead with a shape like theirs: without normals, or three.js makes another one, late', () => {
+    const s = stage(), ahead = s.glass.parent!.children.filter((o) => o !== s.glass) as THREE.Mesh[];
+    expect(ahead).toHaveLength(1); expect(Object.keys(ahead[0].geometry.attributes).sort()).toEqual(['position', 'uv']);
+  });
   it('works from the canvas on Low and from the picture elsewhere, in a target that fits, taken once', () => {
     const s = stage(); for (let t = 0; t < 600; t += 16) { s.mist.update(true, 'thick', t); s.lay(); }
     const small = new Set(s.seen.targets); expect(small.size).toBe(1); expect([...small][0]!.width).toBe(320); expect([...small][0]!.texture.type).toBe(THREE.UnsignedByteType); expect(s.seen.copies).toBe(s.seen.targets.length);

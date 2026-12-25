@@ -119,11 +119,13 @@ For 2 to 8 people who can talk to each other. The driver sits behind fogged wind
 
 All modes in turn: a race, Last one out, a police chase, Co-pilot, and again. The room goes on by itself after each round, the wins of the evening go on, and the leader can skip a mode. After every round, in every mode, there are awards: closest pass, most catches, longest escape, best guide.
 
+The lobby has two parts: the game on the left (mode, your car and driver, the road) and the players beside it, on the road under your cars. In a narrow window both stand in one column. **Your seat** and **Weather, time, traffic and bumping** are folded away; their line says what is set, and a click opens them. The amber button is always the next step.
+
 In the lobby a short card explains the mode that is picked. The room counts who wins how often, in every mode, for as long as a player stays.
 
 ## Bumping
 
-By default friends' cars pass through each other. In the lobby the leader can tick **Bumping**, for every mode: from the next run on your cars can touch. Everybody in the lobby sees the choice, and it stays until the leader changes it.
+By default friends' cars pass through each other. In the lobby the leader can tick **Bumping** (open the line with the weather), for every mode: from the next run on your cars can touch. Everybody in the lobby sees the choice, and it stays until the leader changes it.
 
 - You can push, lean on each other and scrape along side by side. A touch counts like one with the traffic: a gentle bump does nothing to your car, a hard one cracks the windshield, a very hard one ends your run. Only your own browser decides that about your car.
 - Bump into people you trust: a friend with a changed game could still ram you, though not lift your car, or push it from afar.
@@ -177,6 +179,8 @@ You pick how full the road is, right beside weather and time of day. The choice 
 | Heavy | Full lanes from the start, with good gaps: you change lanes all the time |
 | Rush hour | As many cars as possible, for experts. There is always a way through, one lane wide, and it winds from lane to lane |
 
+Your best solo drive is kept for each level on its own, in your browser only; no server hears of it.
+
 - Up to Normal the left lane is the fast one, cars drive in groups, and some pull out to overtake a lorry. With Heavy and Rush hour all three lanes go at about 86 km/h, as on a real full road.
 - **Solo:** in the start menu. The game remembers it.
 - **In a room:** the leader picks it in the lobby and everybody sees it. All players have the same cars on the road, also those who join late, watch or reload the page.
@@ -212,7 +216,7 @@ You can also change the level with F4 while driving, and the choice is remembere
 - In the lobby, a light next to every other player shows how you two are connected: green "direct", yellow "relayed" (through the room server), or red "no connection", with the delay. The first try for a direct connection can take up to 20 seconds.
 - Direct connections mean that players in a room can find out each other's internet (IP) address, as in most games and calls without a server in between. Only join rooms of people you trust. The game never shows or logs addresses.
 - Players' cars pass through each other, unless the leader turns on [bumping](#bumping).
-- You can ride in a friend's car instead of driving: pick a free seat in the lobby or from the run menu (Esc). You can also just watch.
+- You can ride in a friend's car instead of driving: pick a free seat in the lobby (**Your seat**) or from the run menu (Esc). You can also just watch.
 - A hard crash, into a barrier or a traffic car, throws the driver and every passenger out of the car as ragdolls. A smaller hit only cracks the windshield, and a scrape along a barrier does nothing. A crashed player is out until the next run and can ride with another driver who has a free seat, or watch.
 - A traffic car you hit becomes a wreck on every player's screen, also for someone who joins or reloads later in the run.
 - When no car is left on the road, everyone sees the same results: distance, time, and whether each driver crashed or left the car.

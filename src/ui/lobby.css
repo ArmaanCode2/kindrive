@@ -1,0 +1,484 @@
+/* The lobby (lobbyScreen.ts): the game in the panel on the left, the people beside it. It comes with its file. In the built game
+   style.css stands behind it (at the end of the page, vite.config.ts), while one develops before it: a rule that changes one of
+   style.css must be more exact than that one, never only later. */
+
+/* ------------------------------------------------------------ the people */
+.share {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.room {
+  flex: 1 0 100%;
+}
+
+.room-code {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.lobby-count,
+.lobby-trust {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.lobby-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.lobby-trust {
+  margin: 6px 0 8px;
+  line-height: 1.35;
+}
+
+.share .share-link {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.roster {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.roster-row {
+  container: player / inline-size;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 12px;
+  align-items: center;
+  padding: 6px 2px 5px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.roster-row.offline {
+  color: #8290a0;
+}
+
+/* The ring round a portrait is the colour of that player's car. */
+.roster-row .portrait {
+  grid-row: 1 / span 2;
+  width: 34px;
+  height: 34px;
+  outline: 2px solid var(--slot);
+  outline-offset: 1px;
+}
+
+.roster-row .swatch {
+  grid-row: 1 / span 2;
+  background: var(--slot);
+}
+
+.roster-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.roster-row .name {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: isolate;
+}
+
+.roster-row .you,
+.roster-row .leader {
+  flex: none;
+  padding: 0 5px;
+  font-size: 12px;
+  color: var(--soft);
+  border: 1px solid var(--btn-line);
+  border-radius: 4px;
+}
+
+.roster-row .tag {
+  flex: none;
+  margin-left: auto;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.roster-row .tag.ready {
+  font-weight: 700;
+  color: #6fd08c;
+}
+
+.roster-row .tag.away {
+  color: #d9a441;
+}
+
+/* Second line of a player: what they do, their wins, how they are reached. */
+.roster-line.more {
+  flex-wrap: wrap;
+  gap: 0 10px;
+  min-height: 24px;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.roster-row .role {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-row .link-light {
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+
+.link-light .shape {
+  display: inline-block;
+  width: 1.1em;
+  margin-right: 3px;
+  font-size: 15px;
+  line-height: 1;
+  text-align: center;
+}
+
+.link-light[data-color='green'] .shape {
+  color: #6fd08c;
+}
+
+.link-light[data-color='yellow'] .shape {
+  color: #f2c94c;
+}
+
+.link-light[data-color='red'] .shape {
+  color: #ff7a6e;
+}
+
+.link-light[data-color='grey'] .shape {
+  color: var(--muted);
+}
+
+/* Seldom needed, so it is quiet; easy to hit all the same. */
+.roster-row .btn.small {
+  position: relative;
+  min-height: 24px;
+  margin-left: auto;
+  padding: 1px 8px;
+}
+
+.roster-row .btn.small:not(.danger) {
+  font-weight: 400;
+  color: var(--soft);
+  background: none;
+}
+
+.roster-row .btn.small::after {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+
+/* ------------------------------------------------------------ groups that fold away */
+.fold {
+  border-top: 1px solid var(--line-soft);
+}
+
+.fold-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-items: center;
+  width: calc(100% + 16px);
+  min-height: 44px;
+  margin: 2px -8px;
+  padding: 5px 12px 6px 8px;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: none;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.fold-head:hover {
+  background: var(--btn);
+}
+
+.fold-head:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: -2px;
+}
+
+.fold-name {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--soft);
+}
+
+.fold-line {
+  grid-row: 2;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.fold-head::after {
+  content: '';
+  grid-area: 1 / 2 / span 2;
+  width: 7px;
+  height: 7px;
+  border: solid var(--soft);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.fold-head[aria-expanded='true']::after {
+  transform: translateY(2px) rotate(225deg);
+}
+
+.fold-body {
+  padding: 6px 0 12px;
+  scroll-margin-bottom: 110px; /* (one column: the buttons lie over the end of it) */
+}
+
+.fold-body > :last-child {
+  margin-bottom: 0;
+}
+
+.lobby .role-denied {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+
+.mode-teams {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.mode-teams .btn {
+  flex: none;
+  margin-left: auto;
+}
+
+.mode-teams .mode-need {
+  margin: 0;
+}
+
+/* ------------------------------------------------------------ the game */
+.mode-card {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--soft);
+}
+
+.mode-card li:first-child {
+  font-size: 15px;
+  color: var(--text);
+}
+
+.mode-need {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--note);
+}
+
+.mode-need.calm {
+  color: var(--soft);
+}
+
+.lobby .car-picker {
+  margin-bottom: 10px;
+}
+
+.lobby-notice {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--soft);
+}
+
+.lobby .lobby-actions.foot {
+  border-top: 1px solid var(--line-soft);
+}
+
+.lobby-wait.calm {
+  color: var(--soft);
+}
+
+/* One column: the people first. */
+.lobby-people {
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+/* ------------------------------------------------------------ room beside the panel
+   The people stand on the empty road under the cars, level with the foot of the panel. Only the game scrolls in the panel. Its foot
+   stays where it is, however much is in it: the button one is about to press does not move when the leader picks another mode. The
+   400px and the clamp are those of #ui. */
+@media (min-width: 960px) {
+  :root {
+    --under: max(8px, 12vh - 78px);
+  }
+
+  #ui:has(> .lobby:not([hidden])) {
+    top: auto;
+    bottom: var(--under);
+    transform: none;
+  }
+
+  .panel.lobby {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100vh - 8px - var(--under));
+    overflow: visible;
+  }
+
+  .lobby > * {
+    flex: none;
+  }
+
+  .lobby > .lobby-game {
+    flex: 0 1 auto;
+    min-height: 0;
+    margin: 0 -20px;
+    padding: 0 20px;
+    overflow-y: auto;
+    scrollbar-color: var(--btn-line) var(--asphalt);
+  }
+
+  .lobby .lobby-actions.foot {
+    position: static;
+    border-radius: 0 0 18px 18px; /* (nothing cuts it to the shape of the panel here) */
+    box-shadow: none;
+  }
+
+  .fold-body {
+    scroll-margin-bottom: 0;
+  }
+
+  .lobby-people {
+    position: absolute;
+    left: calc(100% + 16px);
+    bottom: 0;
+    box-sizing: border-box;
+    width: min(960px, calc(100vw - clamp(16px, 4.5vw, 84px) - 436px));
+    max-height: calc(100vh - 66px - var(--under)); /* (the settings button is up there) */
+    margin: 0;
+    padding: 12px 18px 6px;
+    overflow-y: auto;
+    scrollbar-color: var(--btn-line) var(--asphalt);
+    background: var(--asphalt);
+    border: 0;
+    border-radius: 18px;
+    box-shadow: 0 10px 30px var(--shadow);
+  }
+
+  .room {
+    flex: 0 0 auto;
+    margin-right: 8px;
+  }
+
+  .share .share-link {
+    margin-left: auto;
+    max-width: 330px;
+  }
+
+  .roster {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 20px;
+  }
+
+  .lobby-people .fold-head {
+    display: flex;
+  }
+
+  .lobby-people .fold-line {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+/* A full room stands three abreast, so that it hides less of the cars. */
+@media (min-width: 1200px) {
+  .roster:has(> :nth-child(7)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 18px;
+  }
+}
+
+/* A player with little room: what goes without saying goes without a word. */
+@container player (max-width: 275px) {
+  .leader-word,
+  .role.usual:has(~ :not([hidden])),
+  .link-light[data-color='green'] .link-word:has(+ :not(:empty)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+/* A low window. */
+@media (max-height: 680px) {
+  .lobby .sign {
+    margin-bottom: 10px;
+    padding-block: 12px 11px;
+  }
+
+  .lobby .sign-line {
+    margin-top: 2px;
+  }
+
+  .lobby :is(.mode-picker, .car-picker) {
+    margin-bottom: 8px;
+  }
+
+  .lobby .mode-card {
+    margin-top: 6px;
+  }
+
+  .lobby .lobby-actions.foot {
+    padding-block: 8px 12px;
+  }
+}
+
+@media (min-width: 1200px) {
+  .lobby .role-picker {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .lobby :is(.role-own, .role-empty) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 1400px) {
+  .roster {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold-head::after {
+    transition: none;
+  }
+}

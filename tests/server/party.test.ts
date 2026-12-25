@@ -28,6 +28,11 @@ describe('party night', () => {
     n.h.advance(1000); n.h.send(n.socks[0], { t: 'race', race: choiceOf('chase', 5) }); n.round(); expect(n.room.race).toEqual(choiceOf('chase', 5));
     const m = new Night(3); m.round(() => m.h.send(m.socks[0], { t: 'race', race: { ...choiceOf('chase', 5), party: true } })); expect(modeOf(m.room.race)).toBe('chase'); // (picked while the race was on: that one is next, it is not skipped)
   });
+  it('picked during an ordinary race it begins with its first round, which is a race too', () => {
+    const n = new Night(3); n.h.send(n.socks[0], { t: 'race', race: choiceOf('race', 5) });
+    n.round(() => { n.h.advance(1000); n.h.send(n.socks[0], { t: 'race', race: PARTY[0] }); }); expect(n.room.race).toEqual(PARTY[0]);
+    n.round(); expect(modeOf(n.room.race)).toBe('last');
+  });
   it('alone it stays with the race', () => { const n = new Night(1); n.round(); expect(n.room.race).toEqual(PARTY[0]); });
   it('the closest pass of each driver stands in the results of that run, and in no other', () => {
     const n = new Night(2); n.round(() => { for (const cm of [60, 14, 30]) n.h.send(n.socks[1], { t: 'pass', cm }); }); expect(n.room.results!.map((r) => [r.id, r.pass]).sort()).toEqual([[0, undefined], [1, 14]]);
