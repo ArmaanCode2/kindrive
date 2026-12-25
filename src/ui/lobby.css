@@ -359,6 +359,8 @@
 
   .lobby .foot {
     position: static;
+    border-radius: 0 0 18px 18px; /* (nothing cuts it to the shape of the panel here) */
+    box-shadow: none;
   }
 
   .fold-body {
