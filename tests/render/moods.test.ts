@@ -44,7 +44,7 @@ function seen(l: Light, c: Readonly<Conditions>, d: number, { far, mist }: (type
   const head = 5.5 * l.carLights * l.beam, lamp = lampAt(BETWEEN.dx, BETWEEN.dz) * 2.3 * l.lamps * lit;
   const up = each((k) => (l.above[k] * l.ambient + l.sun[k] * l.sunPower * l.dirY) / Math.PI + (LAMPLIGHT[k] * lamp + HEADLIGHT[k] * head * beam(d, 0)) * 0.72);
   const back = each((k) => (0.5 * (l.above[k] + l.below[k]) * l.ambient + l.sun[k] * l.sunPower * Math.max(-l.dirZ, 0)) / Math.PI + LAMPLIGHT[k] * lamp * 0.3 + HEADLIGHT[k] * head * beam(d, 1));
-  const wet = 1 - c.wet * 0.55, flat = (1 - 1.4 / d) ** 4, mirror = Math.min(0.92, (0.03 + 0.97 * (1 - 1.4 / d) ** 5) * c.wet * 0.42 * 1.25);
+  const wet = 1 - c.wet * 0.55, flat = (1 - 1.4 / d) ** 4, mirror = Math.min(0.92, (0.03 + 0.97 * (1 - 1.4 / d) ** 5) * c.wet * (0.42 + 0.9 * Math.min(1, 1.6 * l.lamps) * (1 - c.wet) ** 3) * 1.25);
   // The air in between: fog by the distance, mist by its thickness.
   const thick = mist ? l.mist * Math.exp(-3 * 0.12) * d : 0, air = 1 - Math.exp(-thick) * (1 - smooth(far * l.fogNear, far * l.fogFar, d));
   const on = (v: Rgb): Lab => shown(each((k) => v[k] * (1 - air) + l.haze[k] * air), l);

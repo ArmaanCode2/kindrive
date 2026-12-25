@@ -1,11 +1,12 @@
 // The lights you see (P7): a glow at every lamp, headlight and tail light, and the pools of light on the road in front
 // of (and behind) other cars. Two draws in all, additive, however many there are. A glow turns to the camera, is
-// brightest seen from the front, never gets smaller than about a pixel far away, and grows in fog.
+// brightest seen from the front, never gets smaller than about a pixel far away, and grows in fog. A pool can be a streak as well: a
+// car's tail lights as the asphalt mirrors them, drawn long toward whoever looks.
 import * as THREE from 'three';
 import { WORLD } from './worldShading';
 
 const MAX_GLOWS = 1100;
-const MAX_POOLS = 190;
+const MAX_POOLS = 280;
 const GLOW_FLOATS = 10;
 const POOL_FLOATS = 16;
 
@@ -47,26 +48,40 @@ void main() {
 	#include <colorspace_fragment>
 }`;
 
+/** Where in the width of a streak's quad the two lamps are, as a share of half of it. */
+const STREAK_AT = 0.62;
 const POOL_FRAGMENT = /* glsl */`
 uniform float fogNear, fogFar;
+uniform sampler2D kdNoise;
 varying vec2 vAt; // across -1..1, along 0..1
-varying vec3 vPool;
+varying vec2 vGround;
+varying vec4 vPool; // and whether it is a streak
 varying float vFar;
 void main() {
-	float along = smoothstep( 0.0, 0.18, vAt.y ) * ( 1.0 - vAt.y ) * ( 1.0 - vAt.y );
-	float wide = mix( 0.4, 1.0, vAt.y ), across = max( 1.0 - vAt.x * vAt.x / ( wide * wide ), 0.0 );
-	gl_FragColor = vec4( vPool * ( along * across * across * ( 1.0 - smoothstep( fogNear, fogFar, vFar ) ) ), 1.0 );
+	float light;
+	vec2 dx = dFdx( vGround ), dy = dFdy( vGround );
+	if ( vPool.w > 0.5 ) {
+		// One under each lamp, brightest a third of the way to the eye, and broken by the grain of the asphalt.
+		float lobe = ( abs( vAt.x ) - ${STREAK_AT.toFixed(2)} ) / mix( 0.14, 0.34, vAt.y );
+		light = smoothstep( 0.0, 0.3, vAt.y ) * ( 1.0 - vAt.y ) * exp( - lobe * lobe ) * ( 0.35 + 1.3 * textureGrad( kdNoise, vGround * vec2( 1.3, 0.3 ), dx * vec2( 1.3, 0.3 ), dy * vec2( 1.3, 0.3 ) ).b );
+	} else {
+		float along = smoothstep( 0.0, 0.18, vAt.y ) * ( 1.0 - vAt.y ) * ( 1.0 - vAt.y );
+		float wide = mix( 0.4, 1.0, vAt.y ), across = max( 1.0 - vAt.x * vAt.x / ( wide * wide ), 0.0 );
+		light = along * across * across;
+	}
+	gl_FragColor = vec4( vPool.rgb * ( light * ( 1.0 - smoothstep( fogNear, fogFar, vFar ) ) ), 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 }`;
 const POOL_VERTEX = /* glsl */`
-varying vec2 vAt;
-varying vec3 vPool;
+varying vec2 vAt, vGround;
+varying vec4 vPool;
 varying float vFar;
 void main() {
 	vAt = vec2( position.x * 2.0, position.z );
-	vPool = instanceColor;
-	vec4 mv = modelViewMatrix * instanceMatrix * vec4( position, 1.0 );
+	vPool = vec4( abs( instanceColor ), instanceColor.r < 0.0 ? 1.0 : 0.0 ); // (red below nothing: a streak)
+	vec4 at = instanceMatrix * vec4( position, 1.0 ), mv = modelViewMatrix * at;
+	vGround = at.xz;
 	vFar = -mv.z;
 	gl_Position = projectionMatrix * mv;
 }`;
@@ -106,7 +121,7 @@ export class Glows {
 
     const quad = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2).translate(0, 0, 0.5);
     this.pools = new THREE.InstancedMesh(quad, new THREE.ShaderMaterial({
-      vertexShader: POOL_VERTEX, fragmentShader: POOL_FRAGMENT, uniforms: this.uniforms, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+      vertexShader: POOL_VERTEX, fragmentShader: POOL_FRAGMENT, uniforms: { ...this.uniforms, kdNoise: WORLD.kdNoise }, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4,
     }), MAX_POOLS);
     this.pools.setColorAt(0, new THREE.Color(0));
@@ -140,6 +155,16 @@ export class Glows {
     this.pools.setMatrixAt(i, this.m);
     const c = this.pools.instanceColor!.array as Float32Array;
     c[i * 3] = r; c[i * 3 + 1] = g; c[i * 3 + 2] = b;
+  }
+
+  /** Two lamps `half` metres left and right of the middle, mirrored by the road: from `from` (road level) by (x, y, z) toward the eye. */
+  addStreak(from: THREE.Vector3, x: number, y: number, z: number, half: number, r: number, g: number, b: number): void {
+    if (this.nPools >= MAX_POOLS) return;
+    const i = this.nPools++, flat = Math.hypot(x, z) || 1, wide = (2 * half) / STREAK_AT;
+    this.m.set((wide * z) / flat, 0, x, from.x, 0, 1, y, from.y + 0.04, (-wide * x) / flat, 0, z, from.z, 0, 0, 0, 1);
+    this.pools.setMatrixAt(i, this.m);
+    const c = this.pools.instanceColor!.array as Float32Array;
+    c[i * 3] = -Math.max(r, 1e-4); c[i * 3 + 1] = g; c[i * 3 + 2] = b;
   }
 
   /** `haze`: fog and rain in the air, 0..1. `fog`: the scene's. `rows`: pixel rows the scene is drawn at. */

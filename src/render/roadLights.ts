@@ -8,14 +8,18 @@ import type { Glows } from './glows';
 import { INDICATOR_OUT } from './heroCars';
 import { LAMP } from './worldShading';
 
-/** Pools of light are drawn for cars this near, metres; from here on a car's two lights are one. */
+/** Pools of light are drawn for cars this near, metres; streaks on the road for those up to here (a flat sheet does not follow the hills further); from there on a car's two lights are one. */
 const POOL_RANGE = 170;
+const STREAK_RANGE = 100;
 const ONE_LIGHT_FROM = 130;
 
 export class RoadLights {
   /** 0..1: how much the cars' lights matter now, and how wet the road is (red light on it behind a car). */
   level = 0;
   wet = 0;
+  /** How dark it is, 0..1, and where the camera is, at the height of the road there: asphalt mirrors the tail lights toward it, at night a dry one too. */
+  dark = 0;
+  readonly eye = new THREE.Vector3();
   private readonly p = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
@@ -86,6 +90,12 @@ export class RoadLights {
     if (beam && on > 0.01) {
       p.copy(pos).addScaledVector(ahead, half - 0.3);
       glows.addPool(p, rot, 6.5, 26, 0.16 * on * fade, 0.15 * on * fade, 0.125 * on * fade);
+    }
+    const shine = (0.16 * this.dark + 0.5 * this.wet * (0.3 + 0.7 * this.dark)) * (0.5 * on + 1.4 * brake) * (1 - far / STREAK_RANGE);
+    if (shine > 0.01 && far > 7) {
+      p.copy(pos).addScaledVector(ahead, 0.2 - half);
+      const { x, y, z } = this.eye, x1 = (x - p.x) * 0.75, y1 = (y - p.y) * 0.75, z1 = (z - p.z) * 0.75;
+      if (x1 * ahead.x + z1 * ahead.z < -3) glows.addStreak(p, x1, y1, z1, l.tailX, shine, shine * 0.03, shine * 0.04); // (only of cars seen from behind)
     }
     const red = (0.05 + 0.2 * this.wet) * (0.4 * on + brake) * fade;
     if (red > 0.01) {
