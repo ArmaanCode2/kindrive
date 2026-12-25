@@ -135,6 +135,18 @@ describe('the moods', () => {
       expect(a / b).toBeGreaterThan(0.76); expect(a / b).toBeLessThan(0.83);
     }
     expect(now / then).toBeCloseTo(0.8, 2);
+    // And on a car that drives from one lamp to the next: its rear, its roof, its bonnet. (kdLampOn; then 0.3 + 0.7 of how much a surface looks up.)
+    expect(PARS).toContain('max( up + turn * ( n.x * side - n.z * past ) * inversesqrt( out_ + past * past ), 0.05 )');
+    for (const [y, z] of [[0, -1], [1, 0], [0.94, 0.34]]) {
+      let after = 0, before = 0;
+      for (const x of [2.9, 6.2, 9.6]) for (let at_ = 0.25; at_ < LAMP.spacing; at_ += 0.5) {
+        const past = at_ - LAMP.spacing / 2, near = Math.abs(past), next = (past > 0 ? 1 : -1) * (LAMP.spacing - near), dx = x - LAMP.arm, out_ = 9.8 ** 2 + dx * dx;
+        const even = 0.3 - 0.14 * AT_NIGHT.sweep, up = even + (1 - even) * y, turn = 0.84 * AT_NIGHT.sweep;
+        after += l.exposure * LAMP.light * lum(AMBER) * (reach(dx, near) * Math.max(up - (turn * z * past) / Math.sqrt(out_ + past * past), 0.05) + reach(dx, LAMP.spacing - near) * Math.max(up + (turn * z * next) / Math.sqrt(out_ + next * next), 0.05));
+        before += 1.5 * 2.3 * lum([1, 0.7, 0.4]) * (lampPart(dx, near) + lampPart(dx, LAMP.spacing - near)) * (0.3 + 0.7 * y);
+      }
+      expect(after / before).toBeGreaterThan(0.77); expect(after / before).toBeLessThan(0.83);
+    }
   });
   it('street lamps: amber and white are as bright, and under both the lines and the eight colours of the players stay apart', () => {
     expect(lum(AMBER) / lum(WHITE)).toBeCloseTo(1, 1); expect(AMBER[0]).toBeGreaterThan(3.5 * AMBER[2]);

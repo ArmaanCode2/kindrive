@@ -29,6 +29,9 @@ export class RoadLights {
   /** Light is added up before the tone curve (Medium, High) or on the finished picture (Low), where the same light shows more. */
   hdr = true;
   readonly eye = new THREE.Vector3();
+  private readonly town = new Float32Array(64);
+  private readonly townPost = new Float64Array(64).fill(Number.NaN);
+  private readonly townSeed = new Float64Array(64).fill(Number.NaN);
   private readonly p = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
@@ -37,12 +40,23 @@ export class RoadLights {
 
   constructor(private readonly glows: Glows) {}
 
+  /** How much of a town it is at a post. Kept, as working it out for each post in every picture leaves garbage where one round of regions ends (regions.ts). */
+  private townAt(seed: number, post: number): number {
+    const i = post & 63;
+    if (this.townPost[i] !== post || this.townSeed[i] !== seed) {
+      this.townPost[i] = post;
+      this.townSeed[i] = seed;
+      this.town[i] = shareOf(seed, (post + 0.5) * LAMP.spacing, TOWN);
+    }
+    return this.town[i];
+  }
+
   /** Street lamps between two distances along the road; none in a tunnel. */
   lamps(road: Road, from: number, to: number, originZ: number, power: number): void {
     if (power <= 0.01) return;
     for (let z = Math.ceil((from - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2; z <= to; z += LAMP.spacing) {
       if (lampOff(road.seed, Math.floor(z / LAMP.spacing)) || inTunnel(road.seed, z)) continue;
-      const town = shareOf(road.seed, z, TOWN), k = 5.6 * power, r = k * (AMBER[0] + (WHITE[0] - AMBER[0]) * town), g = k * (AMBER[1] + (WHITE[1] - AMBER[1]) * town), b = k * (AMBER[2] + (WHITE[2] - AMBER[2]) * town);
+      const town = this.townAt(road.seed, Math.floor(z / LAMP.spacing)), k = 5.6 * power, r = k * (AMBER[0] + (WHITE[0] - AMBER[0]) * town), g = k * (AMBER[1] + (WHITE[1] - AMBER[1]) * town), b = k * (AMBER[2] + (WHITE[2] - AMBER[2]) * town);
       for (let side = -1; side <= 1; side += 2) {
         road.pointAt(z, side * LAMP.arm, this.pt);
         this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 0.82, r, g, b, 0, 1, 1);

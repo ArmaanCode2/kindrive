@@ -33,8 +33,8 @@ export const AT_NIGHT = {
   damp: 0.9,
   /** The painted lines throw the light of lamps and headlights back. */
   beads: 0.35,
-  /** The light of each lamp comes from where it hangs, and runs over a car as it passes. */
-  sweep: 1,
+  /** The light of each lamp comes from where it hangs, and runs over a car as it passes. (So much that rear, roof and bonnet get a fifth less than before on the whole, as the road does.) */
+  sweep: 0.7,
 };
 
 /**
