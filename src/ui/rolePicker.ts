@@ -21,12 +21,18 @@ function controlKey(b: HTMLElement): string {
   return `${b.dataset.act ?? ''}|${b.dataset.car ?? ''}|${b.dataset.seat ?? ''}`;
 }
 
+/** What each container shows now. */
+const shown = new WeakMap<HTMLElement, string>();
+
 /**
- * Fill `container` with the choices. `running`: mid-run wording (seats in cars on the road). Every room
- * snapshot rebuilds it; keyboard focus stays on the same control (or the first one left, if that one is
- * gone or now taken).
+ * Fill `container` with the choices. `running`: mid-run wording (seats in cars on the road). It is rebuilt only when they
+ * change (a press on a button that is replaced meanwhile would be lost); keyboard focus stays on the same control (or the
+ * first one left, if that one is gone or now taken), and nothing scrolls.
  */
 export function renderRolePicker(container: HTMLElement, c: RoleChoices, actions: RolePickerActions, running: boolean): void {
+  const key = JSON.stringify([c, running]);
+  if (shown.get(container) === key && container.firstElementChild) return;
+  shown.set(container, key);
   const active = document.activeElement;
   const focused = active instanceof HTMLElement && container.contains(active) ? controlKey(active) : null;
   buildRolePicker(container, c, actions, running);
@@ -41,13 +47,15 @@ export function renderRolePicker(container: HTMLElement, c: RoleChoices, actions
       if (!b.disabled) { again = b; break; }
     }
   }
-  again?.focus();
+  again?.focus({ preventScroll: true });
 }
 
 function buildRolePicker(container: HTMLElement, c: RoleChoices, actions: RolePickerActions, running: boolean): void {
-  const parts: HTMLElement[] = [];
+  const parts: HTMLElement[] = [], watch = (): HTMLButtonElement => choice('Spectate', c.role === 'spectator', () => actions.chooseRole('spectator'), 'role-spectate');
   if (c.canDrive) {
-    parts.push(choice('Drive my own car', c.role === 'driver', () => actions.chooseRole('driver'), 'role-drive'));
+    const own = el('div', 'role-seats role-own'); // (what needs no friend, side by side)
+    own.append(choice('Drive my own car', c.role === 'driver', () => actions.chooseRole('driver'), 'role-drive'), ...(c.canRide ? [watch()] : []));
+    parts.push(own);
   } else if (c.canDriveNext) {
     if (c.drivesNext) parts.push(el('p', 'role-next', 'You drive in the next run.'));
     else {
@@ -66,7 +74,7 @@ function buildRolePicker(container: HTMLElement, c: RoleChoices, actions: RolePi
       title.textContent = `Ride with ${car.nickname}`;
       const seats = el('div', 'role-seats');
       for (const s of car.seats) {
-        const label = s.mine ? `${s.name} (you)` : s.takenBy !== null ? `${s.name}: ${s.takenBy}` : s.name;
+        const label = !s.mine && s.takenBy !== null ? `${s.name}: ${s.takenBy}` : s.name; // (ours is the picked one)
         const b = choice(label, s.mine, () => actions.chooseRole('passenger', { car: car.driver, seat: s.seat }), 'role-seat');
         b.dataset.car = String(car.driver);
         b.dataset.seat = String(s.seat);
@@ -80,7 +88,7 @@ function buildRolePicker(container: HTMLElement, c: RoleChoices, actions: RolePi
       parts.push(row);
     }
     // (During a run whoever has no seat watches anyway, and closes the menu for it.)
-    if (!running || c.role === 'passenger') parts.push(choice('Spectate', c.role === 'spectator', () => actions.chooseRole('spectator'), 'role-spectate'));
+    if (!c.canDrive && c.role === 'passenger') parts.push(watch());
   }
   container.replaceChildren(...parts);
 }

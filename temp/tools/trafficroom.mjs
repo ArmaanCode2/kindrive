@@ -27,7 +27,7 @@ try {
   const names = ['Ann', 'Ben', 'Cem', 'Dan'], q = '?tier=low&sky=clear-day', [ann, ben, cem, dan] = await Promise.all(names.map(page));
   await ann.goto(`${base}/${q}`); await ann.locator('[data-act=create]:visible').waitFor(); await ann.waitForTimeout(1500); await dark(ann); await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//); const link = ann.url() + q;
   await join(ben, link, 'Ben'); await join(cem, link, 'Cem');
-  await ann.locator('.lobby [data-act=traffic]').selectOption('packed'); await Promise.all([ben, cem].map((p) => p.waitForFunction(() => document.querySelector('.lobby [data-act=traffic]').value === 'packed', null, { timeout: 30000 })));
+  await ann.locator('[data-act=fold-road]').click(); await ann.locator('.lobby [data-act=traffic]').selectOption('packed'); await Promise.all([ben, cem].map((p) => p.waitForFunction(() => document.querySelector('.lobby [data-act=traffic]').value === 'packed', null, { timeout: 30000 })));
   ok('the others see it and cannot change it', await ben.evaluate(() => { const s = document.querySelector('.lobby [data-act=traffic]'); return s.disabled && /Rush hour/.test(document.querySelector('.lobby .traffic-line').textContent); }));
   await ready([ann, ben, cem]); await Promise.all([ann, ben, cem].map((p) => run(p, 1, 500))); await same('three drivers', [ann, ben, cem], 'packed');
   await join(dan, link, 'Dan'); await cem.evaluate(() => __app.currentSession.leaveCar()); await run(dan, 1, 0); await cem.waitForFunction(() => __app.currentSession.viewMode === 'spectate', null, { timeout: 30000 }); await same('one who came late, one who watches', [ann, ben, cem, dan], 'packed');

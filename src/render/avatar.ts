@@ -14,6 +14,7 @@ import { AVATAR_PARTS, EYE_FROM_HIP_J, NECK_J, type AvatarPart, type V3 } from '
 import { LOOK_IDS, type CharacterId, type LookId } from '../game/characters';
 import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { SHAPES } from '../vehicle/shapes';
+import { newPosture, posture, type Posture } from './lookRound';
 import { personShapes, type PersonLevel } from './people';
 import { personPart } from './person';
 import { moving, showInstances } from './uploads';
@@ -61,6 +62,17 @@ export function seatEye(car: CarId, seat: number, out: THREE.Vector3): THREE.Vec
     out.x -= Math.sign(out.x) * REAR_LEAN_X;
     out.y += REAR_LEAN_Y;
   }
+  return out;
+}
+
+/**
+ * Somebody's place in a seat, car-local: how their body is drawn. Who looks round leans over from the hips, until the neck is where
+ * the posture has it, and turns the shoulders: one goes back, the other forward. The knees stay where they are, or they would go through the door.
+ */
+export function seated(car: CarId, seat: number, p: Posture, out: THREE.Matrix4): THREE.Matrix4 {
+  const hip = seatHip(car, seat), size = seatSize(car, seat);
+  out.makeScale(size, size, size).setPosition(hip[0], hip[1], hip[2]);
+  if (p.share > 0) { const e = out.elements; e[2] = -size * Math.tan(p.body); e[4] = p.neckX / NECK.y; e[6] = p.neckZ / NECK.y; }
   return out;
 }
 
@@ -119,6 +131,7 @@ export class AvatarInstances {
   private readonly drivers: Set3;
   private readonly all: Set3[];
   private readonly characters = new Map<string, Set3>();
+  private readonly posture = newPosture();
   private readonly seatM = new THREE.Matrix4();
   private readonly headM = new THREE.Matrix4();
   private readonly rotM = new THREE.Matrix4();
@@ -172,8 +185,8 @@ export class AvatarInstances {
     const character = look === 'driver' ? undefined : this.characters.get(KEYS[look][level]) ?? this.characters.get(KEYS[look][2]), s = character ?? this.drivers, i = s.bodies;
     if (i >= this.capacity) return;
     s.bodies++;
-    const hip = seatHip(kind, seat), size = seatSize(kind, seat);
-    this.seatM.makeScale(size, size, size).setPosition(hip[0], hip[1], hip[2]).premultiply(car);
+    const p = posture(kind, seat, Number.isFinite(yaw) ? yaw : 0, this.posture);
+    seated(kind, seat, p, this.seatM).premultiply(car);
     this.shirt.set(character ? this.white : shirtColor); // (a character has its own colours)
     s.body.setMatrixAt(i, this.seatM);
     s.body.setColorAt(i, this.shirt);
@@ -183,10 +196,14 @@ export class AvatarInstances {
       s.armed++;
     }
     // Pitch up turns the face toward +Y: a negative rotation about +X for a +Z-facing head.
-    this.euler.set(-(Number.isFinite(pitch) ? pitch : 0), Number.isFinite(yaw) ? yaw : 0, 0);
+    this.euler.set(-(Number.isFinite(pitch) ? pitch : 0), p.head, 0);
     this.rotM.makeRotationFromEuler(this.euler);
     // (The driver's head is modelled round the neck, a character's in its place over the seat.)
     if (character) this.rotM.setPosition(this.at.copy(NECK).negate().applyMatrix4(this.rotM).add(NECK)); else this.rotM.setPosition(NECK);
+    if (p.share > 0) { // (the head goes with the neck, but is not bent)
+      const hip = seatHip(kind, seat), size = seatSize(kind, seat);
+      this.seatM.makeScale(size, size, size).setPosition(hip[0] + p.neckX, hip[1], hip[2] + p.neckZ).premultiply(car);
+    }
     this.headM.multiplyMatrices(this.seatM, this.rotM);
     s.head.setMatrixAt(i, this.headM);
     s.head.setColorAt(i, character ? this.shirt : this.skin.set(skinColor(playerId)));

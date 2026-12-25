@@ -99,7 +99,7 @@ export class RolePanel {
 
     this.deniedEl = el('p', 'role-denied');
     this.deniedEl.setAttribute('role', 'status');
-    const footer = el('div', 'lobby-actions');
+    const footer = el('div', 'lobby-actions foot');
     this.backBtn = button('Back to the road (Esc)', 'btn primary', () => this.close());
     this.backBtn.dataset.act = 'close-menu';
     this.roomBtn = button('Leave room', 'btn', () => this.askLeave('room'));

@@ -23,6 +23,7 @@ describe('BestDrive', () => {
     there.finish(10_000, 900);
     expect(here.finish(2000, 100)).toEqual({ before: { distance: 10_000, points: 900 }, distance: false, points: false });
     expect(new BestDrive(s).value).toEqual({ distance: 10_000, points: 900 });
+    there.finish(12_000, 0); expect(here.value.distance).toBe(10_000); expect(here.read().value.distance).toBe(12_000); // (the menu looks again before it says it)
   });
 
   it('keeps one for each level of traffic, and what somebody had before there were levels counts as normal', () => {

@@ -1,7 +1,7 @@
 // What a mode with rules of its own shows and says while it is played: places, clocks, warnings, who went out. The room
 // decides all of it (RoomSnapshot.play); here it only becomes words, sounds and colours. One frame at a time, no DOM.
-import { MAX_PLAYERS, type Play, type PlayerInfo } from '../net/protocol';
-import { HEAD_START_MS, isPolice, TOOK_OVER, type ChaseState } from './chase';
+import { MAX_PLAYERS, type Play, type PlayerInfo, type RunInfo } from '../net/protocol';
+import { CATCH_MS, HEAD_START_MS, isPolice, TOOK_OVER, type ChaseState } from './chase';
 import { blindCar, guideOf, HEARTS, type BlindCar } from './copilot';
 import { lies } from './spikes';
 import { gateZ, modeOf } from './race';
@@ -22,7 +22,7 @@ export interface ModeStage {
   /** The top line and the list of places. */
   race(shown: RaceShown): void;
   /** The warning in the middle and the edges of the picture. */
-  alarm(alarm: Alarm, hurry?: boolean, big?: string, small?: string): void;
+  alarm(alarm: Alarm, hurry?: boolean, big?: string, small?: string, share?: number): void;
   /** A short message over the road. */
   tell(big: string, small: string): void;
   sound(name: 'count' | 'go' | 'over' | 'leave'): void;
@@ -30,6 +30,8 @@ export interface ModeStage {
   far(metres: number): string;
   /** The car of this slot is taken off the road now. */
   vanish(slot: number): void;
+  /** Police chase: our car has slipped out of a clock that was nearly full: its boost is, now. Returns the words for it. */
+  slipped(): string;
 }
 
 /** Where the cars are, for the places: ours in the simulation, the others as drawn. */
@@ -49,8 +51,11 @@ const EVERY_MS = 100;
 /** Police chase: the sign comes after a moment (whoever only drives past is no danger), and is louder for the last seconds. */
 const SHOWN_FROM_MS = 400;
 const HURRY_S = 3;
-/** Shaken off is worth a word from here on. */
+/** Shaken off is worth a word from here on, and from here on a full boost. */
 const LOST_FROM_MS = 2000;
+const SLIPPED_FROM_MS = CATCH_MS / 2;
+/** Police hear of a colleague behind a runner no more often than this. */
+const CALL_EVERY_MS = 12_000;
 /** Whoever comes in later than this into a run hears nothing of what was. */
 const JUST_MS = 3000;
 /** The end is announced this long before. */
@@ -73,6 +78,9 @@ export class ModeView {
   private joined = 0;
   private away = 0;
   private behindMs = 0;
+  /** The runner a colleague was behind when it was said, and when (this page's clock). */
+  private called = -1;
+  private calledAt = Number.NEGATIVE_INFINITY;
   private over = false;
   private toldStart = false;
   private ownZ = 0;
@@ -86,7 +94,7 @@ export class ModeView {
     const mode = run ? modeOf(run.race) : 'cruise', chase = session?.chase ?? null;
     if (session && room && run && session.blind) {
       // (Places, way and time are those of a race.)
-      if (now >= this.next) { this.next = now + EVERY_MS; this.blindNews(session, room.players, session.blind, run.runId); }
+      if (now >= this.next) { this.next = now + EVERY_MS; this.blindNews(session, room.players, session.blind, run); }
       this.stage.alarm('');
       return false;
     }
@@ -190,10 +198,10 @@ export class ModeView {
   private readonly ended = new Uint8Array(MAX_PLAYERS);
 
   /** What happens to the teams, said once. */
-  private blindNews(session: MultiplayerSession, players: readonly PlayerInfo[], teams: readonly BlindCar[], runId: number): void {
-    const { stage } = this, mine = session.myCar(), t = session.timelineMs(), fresh = runId !== this.runId;
+  private blindNews(session: MultiplayerSession, players: readonly PlayerInfo[], teams: readonly BlindCar[], run: Readonly<RunInfo>): void {
+    const { stage } = this, mine = session.myCar(), t = session.timelineMs(), fresh = run.runId !== this.runId;
     if (fresh) {
-      this.runId = runId;
+      this.runId = run.runId;
       this.toldStart = t > JUST_MS;
       this.ended.fill(0);
     }
@@ -204,7 +212,8 @@ export class ModeView {
       if (c.hits > this.hits[c.slot]) {
         this.hits[c.slot] = c.hits;
         const left = HEARTS - c.hits;
-        if (left <= 0) { this.ended[c.slot] = 1; stage.tell(ours ? 'Out of hearts' : `${names} is out`, ours ? 'That was the last one' : 'No hearts left'); }
+        if (run.endless) stage.tell(ours ? `Hit number ${c.hits}` : `${names} had a hit`, ours ? '5 seconds lost. Back on the road in a moment' : `Number ${c.hits}`);
+        else if (left <= 0) { this.ended[c.slot] = 1; stage.tell(ours ? 'Out of hearts' : `${names} is out`, ours ? 'That was the last one' : 'No hearts left'); }
         else stage.tell(ours ? 'A heart is gone' : `${names} lost a heart`, ours ? `${left === 1 ? 'One is left' : `${left} are left`}. Back on the road in a moment` : `${left} left`);
         stage.sound(ours ? 'over' : 'leave');
       }
@@ -278,20 +287,36 @@ export class ModeView {
     }
     if (police) {
       const at = sight.catching(me);
-      if (at < 0 || sight.clock(at) < SHOWN_FROM_MS) return stage.alarm('');
-      const s = sight.secondsLeft(at);
-      return stage.alarm('chase', s <= HURRY_S, `Stay behind ${nameIn(players, at)}: ${s}`, 'Then they are police too');
+      if (at < 0 || sight.clock(at) < SHOWN_FROM_MS) {
+        if (!g.viewing) this.radio(session, players, me, run);
+        return stage.alarm('');
+      }
+      const s = sight.secondsLeft(at), wait = sight.waits(at);
+      if (wait > 0) return stage.alarm('chase', false, `${nameIn(players, at)}'s clock waits at ${s}`, `It goes on if you are behind them within ${Math.ceil(wait / 1000)} s`, sight.share(at));
+      return stage.alarm('chase', s <= HURRY_S, `Stay behind ${nameIn(players, at)}: ${s}`, 'Then they are police too', sight.share(at));
     }
     const ms = through ? 0 : sight.clock(me);
     if (ms < SHOWN_FROM_MS) {
-      if (this.behindMs >= LOST_FROM_MS && !through && !g.viewing) { stage.tell('You lost them!', 'Keep going'); stage.sound('leave'); }
+      if (this.behindMs >= LOST_FROM_MS && !through && !g.viewing) { stage.tell('You lost them!', this.behindMs >= SLIPPED_FROM_MS ? stage.slipped() : 'Keep going'); stage.sound('leave'); }
       this.behindMs = 0;
       return stage.alarm('');
     }
+    // (They crashed on the way: no way out, and no boost for it.)
+    const s = sight.secondsLeft(me), hurry = s <= HURRY_S, wait = sight.waits(me);
+    if (wait > 0) { this.behindMs = 0; return stage.alarm('police', false, `The clock waits at ${s}`, `Keep the police off for ${Math.ceil(wait / 1000)} s`, sight.share(me)); }
     this.behindMs = ms;
-    const s = sight.secondsLeft(me), hurry = s <= HURRY_S;
-    stage.alarm('police', hurry, hurry ? 'SHAKE THEM OFF!' : 'POLICE BEHIND YOU', g.viewing ? `${nameIn(players, me)} joins them in ${s}` : `You join them in ${s}`);
+    stage.alarm('police', hurry, hurry ? 'SHAKE THEM OFF!' : 'POLICE BEHIND YOU', g.viewing ? `${nameIn(players, me)} joins them in ${s}` : `You join them in ${s}`, sight.share(me));
     if (s !== this.beeped && !g.viewing) { this.beeped = s; stage.sound('count'); }
+  }
+
+  /** A colleague is right behind a runner: those who are elsewhere hear where. */
+  private radio(session: MultiplayerSession, players: readonly PlayerInfo[], me: number, run: number): void {
+    const at = session.sight.helped(me);
+    if (at < 0 || !session.remotes[at].visible || (at === this.called && run - this.calledAt < CALL_EVERY_MS) || run - this.calledAt < CALL_EVERY_MS / 3) return;
+    this.called = at;
+    this.calledAt = run;
+    const gap = session.remotes[at].pose.pz - this.ownZ;
+    this.stage.tell(`${nameIn(players, session.sight.behind(at))} is on ${nameIn(players, at)}`, `${this.stage.far(Math.abs(gap))} ${gap < 0 ? 'behind' : 'ahead of'} you`);
   }
 
   /** Who joined the police, who got away, how it ended: said once, when it happens on our timeline. */
@@ -308,6 +333,8 @@ export class ModeView {
       this.away = t > JUST_MS ? away : 0;
       this.beeped = -1;
       this.behindMs = 0;
+      this.called = -1;
+      this.calledAt = Number.NEGATIVE_INFINITY;
       this.over = false;
       this.toldStart = t > JUST_MS;
       this.laid = c.spikes && c.spikes.ms <= t ? c.spikes.ms : -1;
@@ -321,10 +348,10 @@ export class ModeView {
       const j = c.joined[this.joined++], took = j.by === TOOK_OVER, left = this.runnersLeft(players, c, t), rest = left === 0 ? 'Nobody is left to catch' : left === 1 ? '1 runner left' : `${left} runners left`;
       if (j.slot === you) {
         const next = this.nextRunner(session, players, c, t);
-        this.stage.tell('You are police now', took ? 'The police have left' : left === 0 ? rest : next >= 0 ? `Catch ${nameIn(players, next)}!` : rest);
+        this.stage.tell('You are police now', took ? 'The police have left' : left === 0 ? rest : `Your car is faster now. ${next >= 0 ? `Catch ${nameIn(players, next)}!` : rest}`);
         this.stage.sound('go');
       } else {
-        this.stage.tell(j.by === you ? `You caught ${nameIn(players, j.slot)}!` : `${nameIn(players, j.slot)} ${took ? 'is the police now' : 'joined the police'}`, took ? rest : j.by < 0 ? `After a crash. ${rest}` : rest);
+        this.stage.tell(j.by === you ? `You caught ${nameIn(players, j.slot)}!` : `${nameIn(players, j.slot)} ${took ? 'is the police now' : 'joined the police'}`, rest);
         this.stage.sound(j.by === you ? 'go' : 'leave');
       }
       return;
