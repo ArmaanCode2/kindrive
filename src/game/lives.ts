@@ -1,8 +1,14 @@
-// Cars that come back on the road after a crash, in the middle of a run (police chase, co-pilot). A car then has several
+// Cars that come back on the road after a crash, in the middle of a run (endless respawns, co-pilot, police). A car then has several
 // lives, numbered from 0. Between a crash and `back`, the run time the next life starts at, it is not there: not drawn, not
 // bumped into, and places of it from that time are not believed. Whoever rides or watches sees the past, so every question
 // is asked for a run time, and a crash stays known after the car has come back. No allocation after construction.
 import { MAX_PLAYERS } from '../net/protocol';
+
+/** Whoever comes back does so this far behind the place of the crash, m, and at half the speed they had just before it. */
+export const COME_BACK_M = 50;
+/** But not slower than this, m/s: as fast as the slow lane, or the traffic runs into them. */
+export const COME_BACK_SLOWEST = 82 / 3.6;
+export const speedBack = (before: number): number => Math.max(COME_BACK_SLOWEST, before / 2 || 0);
 
 /** Lives remembered per car. The one before the last is over on everybody's screen when a new one begins. */
 const KEPT = 4;

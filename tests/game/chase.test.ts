@@ -1,6 +1,6 @@
 // The rules of the police chase (game/chase.ts): who is police when, what counts as right behind somebody, and the clock.
 import { describe, expect, it } from 'vitest';
-import { behind, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../../src/game/chase';
+import { behind, CATCH_KEPT_MS, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, type ChaseState } from '../../src/game/chase';
 import { choiceOf, compareResults, winnersOf } from '../../src/game/race';
 import { specOf, DRIVING } from '../../src/vehicle/cars';
 
@@ -47,6 +47,24 @@ describe('the clock', () => {
     for (let t = 6200; t <= 8000; t += 200) c.step(0, t, -1);
     expect(c.ms[0]).toBe(0);
   });
+
+  it('stands while the runner is away after a crash and for 15 seconds after it, and goes on when police are behind them again', () => {
+    const c = new CatchClocks(), run = (from: number, to: number, by: number): void => { for (let t = from; t <= to; t += 200) c.step(0, t, by); };
+    run(0, 5000, 1);
+    for (let t = 5200; t < 8800; t += 200) c.away(0, t);
+    expect([c.ms[0], c.waits(0, 8600)]).toEqual([5000, CATCH_KEPT_MS]);
+    run(8800, 20_000, -1);
+    expect([c.ms[0], c.waits(0, 20_000)]).toEqual([5000, 8600 + CATCH_KEPT_MS - 20_000]);
+    run(20_200, 21_200, 2);
+    expect([c.ms[0], c.waits(0, 21_200)]).toEqual([6000, 0]);
+    run(21_400, 23_600, -1); // (gone again, but the time is not over)
+    expect(c.ms[0]).toBe(6000);
+    run(23_800, 24_000, -1);
+    expect([c.ms[0], c.waits(0, 24_000)]).toEqual([0, 0]);
+    // Nobody was behind them: nothing waits.
+    c.away(0, 24_200); c.step(0, 24_400, 1); c.step(0, 24_600, 1);
+    expect(c.ms[0]).toBe(200);
+  });
 });
 
 /** Cars at constant speed on a straight road; places five times a second, in bundles once a second, as with direct links. */
@@ -76,6 +94,18 @@ describe('a car that crashes and comes back', () => {
     expect(out).toEqual([again + CATCH_MS]);
   });
 
+  it('a runner takes the clock along: what was left of it is all they have after the crash', () => {
+    const track = new ChaseTrack(), now = chase(0b1), out: number[] = [], from = HEAD_START_MS, gone = from + 5000, again = gone + 3600;
+    for (let t = from - 1000; t <= again + CATCH_MS && out.length === 0; t += 200) {
+      if (t === gone) track.leave(1, gone, again);
+      track.note(0, t, 0, 0.04 * t - 20, 0, 40);
+      if (t < gone || t >= again) track.note(1, t, 0, 0.04 * t, 0, 40);
+      while (track.look(now, 0, t, () => true) > 0) { for (const c of track.caught) out.push(c.ms); break; }
+    }
+    expect(out.length).toBe(1);
+    expect(Math.abs(out[0] - (again + CATCH_MS - 5000))).toBeLessThanOrEqual(400);
+  });
+
   it('a catch just before the crash is known although the room looks at it later', () => {
     const track = new ChaseTrack(), now = chase(0b1), end = HEAD_START_MS + CATCH_MS + 200;
     track.look(now, 0, HEAD_START_MS - 200, () => true);
@@ -84,6 +114,22 @@ describe('a car that crashes and comes back', () => {
     track.leave(0, end, end + 4000);
     expect(track.look(now, 0b10, end, () => true)).toBe(1);
     expect(track.caught).toEqual([{ slot: 1, ms: HEAD_START_MS + CATCH_MS, by: 0 }]);
+  });
+});
+
+describe('on a full road', () => {
+  it('police count from further away and a longer gap is forgiven, for the room as for the pages', () => {
+    const open = reachOf('normal'), full = reachOf('packed');
+    expect([reachOf('calm'), reachOf('light')]).toEqual([open, open]);
+    expect(full.within).toBeGreaterThan(open.within); expect(full.gap).toBeGreaterThan(open.gap); expect(full.far).toBeLessThan(open.far);
+    for (const [reach, caught] of [[open, 0], [full, 1]] as const) {
+      const track = new ChaseTrack(), now = chase(0b1); let n = 0; track.on = reach;
+      for (let t = HEAD_START_MS - 1000; t <= HEAD_START_MS + CATCH_MS + 1000 && n === 0; t += 200) {
+        track.note(1, t, 0, 0.04 * t, 0, 40); track.note(0, t, 0, 0.04 * t - open.within - 5, 0, 40);
+        n = track.look(now, 0, t, () => true);
+      }
+      expect(n).toBe(caught);
+    }
   });
 });
 
@@ -117,10 +163,13 @@ describe('the room', () => {
 });
 
 describe('cars and results', () => {
-  it('all cars are the same underneath, the police a little faster', () => {
+  it('all cars are the same underneath, the police clearly faster, also than the fastest car there is', () => {
     const a = specOf('swift', 'runner'), b = specOf('brz', 'runner'), c = specOf('swift', 'police');
     expect([a.topSpeed, a.mass, a.engine.torque]).toEqual([b.topSpeed, b.mass, b.engine.torque]);
-    expect(c.topSpeed / a.topSpeed).toBeCloseTo(1.05, 6);
+    expect(c.topSpeed / a.topSpeed).toBeCloseTo(1.15, 6);
+    expect(c.engine.torque / a.engine.torque).toBeCloseTo(1.45, 6);
+    expect(c.topSpeed).toBeGreaterThan(Math.max(...Object.values(DRIVING).map((d) => d.topSpeed)));
+    expect(c.brakes).toBeGreaterThan(a.brakes);
     expect(a).toBe(b);
     expect(specOf('brz')).toBe(DRIVING.sports);
     expect(specOf('brz', 'runner')).toBe(b);

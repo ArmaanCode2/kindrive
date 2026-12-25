@@ -3,7 +3,8 @@
 // and all pages must have seen the same ones. Ends when everybody is caught or through the gate: at most the time limit.
 import { behind, CATCH_MS, CatchClocks, catchesFrom, HEAD_START_MS, isPolice, type ChaseState } from '../src/game/chase';
 import { choiceOf } from '../src/game/race';
-import { START_DELAY_MS } from '../src/net/protocol';
+import { speedBack } from '../src/game/lives';
+import { COME_BACK_MS, START_DELAY_MS } from '../src/net/protocol';
 import { Bot } from './bot';
 import type { ScenarioEnv } from './scenario';
 
@@ -80,7 +81,9 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
     const all = bots.map((b) => JSON.stringify(b.room?.results?.map((r) => [r.id, r.outcome, r.catches ?? 0])));
     check('the same results for all', all.every((r) => r === all[0]) && results.length === drivers, all[0]);
     check('somebody has won', bots[0].room!.players.some((p) => (p.wins ?? 0) > 0));
-    checkCatches(c, bots.map((b) => b.you), places, check);
+    check('nobody is police but by a police car', c.joined.every((j) => j.by >= 0), JSON.stringify(c.joined));
+    checkBacks(bots, check);
+    checkCatches(c, bots.map((b) => b.you), places, bots.map((b) => b.backs), check);
     for (const b of bots) if (b.metrics.errors.length > 0) failures.push(`${b.name}: ${b.metrics.errors.join('; ')}`);
   } finally {
     stop();
@@ -89,8 +92,16 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
   return failures;
 }
 
+/** Whoever crashed is back a little behind the place, at half the speed, and does not hit the same accident again. */
+export function checkBacks(bots: readonly Bot[], check: (name: string, ok: boolean, detail?: string) => boolean, away = COME_BACK_MS): void {
+  const all = bots.flatMap((b) => b.backs.filter((x) => x.crash === x.crash)), wrong = all.filter((x) => x.gap < 40 || x.gap > 60 + 12 * bots.length + 96 * 3 || Math.abs(x.speed - speedBack(x.before)) > 0.5 || x.at - x.crash < away - 50 || x.at - x.crash > away + 1500);
+  const again = bots.flatMap((b) => b.backs.filter((x) => b.metrics.ownCrashes.some((c) => c.runMs > x.at && c.runMs - x.at < 6000)));
+  check('whoever crashed is back behind the place, half as fast', wrong.length === 0, `${all.length} times, ${all.map((x) => `${x.gap.toFixed(0)} m and ${(x.speed * 3.6).toFixed(0)} of ${(x.before * 3.6).toFixed(0)} km/h`).join(', ')}`);
+  check('and seldom crashes again right away', again.length <= Math.max(1, 0.2 * all.length), `${again.length} of ${all.length}`);
+}
+
 /** The room's catches against the same rules on the true places. */
-function checkCatches(c: ChaseState, slots: number[], places: Place[][], check: (name: string, ok: boolean, detail?: string) => boolean): void {
+function checkCatches(c: ChaseState, slots: number[], places: Place[][], backs: readonly Bot['backs'][], check: (name: string, ok: boolean, detail?: string) => boolean): void {
   const clocks = new CatchClocks(), next = places.map(() => 0), done = new Set<number>(), wrong: string[] = [];
   const caught = c.joined.filter((j) => j.by >= 0);
   const end = Math.max(...places.map((p) => p[p.length - 1]?.ms ?? 0));
@@ -105,7 +116,9 @@ function checkCatches(c: ChaseState, slots: number[], places: Place[][], check: 
     const now = places.map((_, i) => where(i, t));
     slots.forEach((slot, i) => {
       const r = now[i], join = c.joined.find((j) => j.slot === slot);
-      if (!r || isPolice(c, slot, t)) return;
+      if (isPolice(c, slot, t)) return;
+      if (backs[i].some((b) => t >= b.crash && t < b.at)) { clocks.away(slot, t); return; }
+      if (!r) return;
       let by = -1;
       slots.forEach((q, k) => { const p = now[k]; if (by < 0 && p && t >= catchesFrom(c, q) && behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz) >= 0) by = q; });
       const ms = clocks.step(slot, t, by);
@@ -118,5 +131,5 @@ function checkCatches(c: ChaseState, slots: number[], places: Place[][], check: 
   }
   // The other way round: nobody caught whom the true clock had nowhere near the end.
   for (const j of caught) if (!done.has(j.slot) && clocks.ms[j.slot] < CATCH_MS - SAME_MS) wrong.push(`${j.slot} was caught at ${j.ms} ms with a true clock of ${clocks.ms[j.slot]} ms`);
-  check('the catches are the true ones', wrong.length === 0, wrong.join('; ') || `${caught.length} caught, ${c.joined.length - caught.length} after a crash, longest clock ${(longest / 1000).toFixed(1)} s`);
+  check('the catches are the true ones', wrong.length === 0, wrong.join('; ') || `${caught.length} caught, ${c.joined.length - caught.length} took over, longest clock ${(longest / 1000).toFixed(1)} s`);
 }
