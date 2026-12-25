@@ -40,7 +40,7 @@ export function lookOf(model: number, id: number): number {
 }
 
 /** What lights and spray need to know about a car. */
-export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /** How it stands on the road, for its shadow. */ stand: Stand; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number } }
+export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /** How it stands on the road, for its shadow. */ stand: Stand; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number; half?: number } }
 
 /** Wheels and cabins of the vehicles made in code (vehicles.ts). */
 const FEET: Record<VehicleName, { track: number; front: number; rear: number; rearHalf?: number; low: number; cabin: number }> = {

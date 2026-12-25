@@ -89,9 +89,9 @@ export class RoadLights {
     up.set(0, 1, 0).applyQuaternion(rot);
     ahead.set(0, 0, 1).applyQuaternion(rot);
     const size = 0.34 + Math.min(0.5, far * 0.0035);
-    p.copy(pos).addScaledVector(right, side * (l.headX + INDICATOR_OUT.head)).addScaledVector(up, l.headY).addScaledVector(ahead, (l.headSideZ ?? l.headZ) + 0.02);
+    p.copy(pos).addScaledVector(right, side * (l.headSideX ?? l.headX + INDICATOR_OUT.head)).addScaledVector(up, l.headSideY ?? l.headY).addScaledVector(ahead, (l.headSideZ ?? l.headZ) + 0.02);
     glows.add(p.x, p.y, p.z, size, 4.2, 1.75, 0.12, ahead.x + 0.5 * side * right.x, ahead.z + 0.5 * side * right.z);
-    p.copy(pos).addScaledVector(right, side * (l.tailX + INDICATOR_OUT.tail)).addScaledVector(up, l.tailY).addScaledVector(ahead, (l.tailSideZ ?? l.tailZ) - 0.02);
+    p.copy(pos).addScaledVector(right, side * (l.tailSideX ?? l.tailX + INDICATOR_OUT.tail)).addScaledVector(up, l.tailSideY ?? l.tailY).addScaledVector(ahead, (l.tailSideZ ?? l.tailZ) - 0.02);
     glows.add(p.x, p.y, p.z, size, 4.2, 1.75, 0.12, -ahead.x + 0.5 * side * right.x, -ahead.z + 0.5 * side * right.z);
   }
 
@@ -124,7 +124,8 @@ export class RoadLights {
     }
     if (s.thirdLight && brake > 0) {
       p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);
-      if (far < 60) for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * 0.09, p.y + right.y * i * 0.09, p.z + right.z * i * 0.09, 0.09, 3.4 * brake, 0.08 * brake, 0.09 * brake, -ahead.x, -ahead.z);
+      const half = s.thirdLight.half ?? 0.09;
+      if (far < 60) for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * half, p.y + right.y * i * half, p.z + right.z * i * half, 0.09, 3.4 * brake, 0.08 * brake, 0.09 * brake, -ahead.x, -ahead.z);
       else glows.add(p.x, p.y, p.z, 0.1 + 0.0022 * far, 4 * brake, 0.09 * brake, 0.11 * brake, -ahead.x, -ahead.z);
     }
     // Right behind our car, its headlights light our back: more the nearer it is and the straighter behind us.

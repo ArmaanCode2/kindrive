@@ -15,6 +15,7 @@ import { buildKit, LAMP_GROUPS, type PoliceKit } from '../../src/render/policeKi
 import { fieldOf, Livery, mapOf, placesOf, outAt, SIDES, whatAt, WORD, wordLength, type Maps, type Places } from '../../src/render/policePaint';
 import { DENT, dented, WORLD } from '../../src/render/worldShading';
 import { CAR_IDS } from '../../src/vehicle/cars';
+import { SHAPES } from '../../src/vehicle/shapes';
 import { allCars } from '../allCars';
 
 await allCars();
@@ -90,7 +91,7 @@ describe('paint and mountings on every car', () => {
   let sheet: Livery['sheet'];
   beforeAll(() => {
     const livery = new Livery();
-    CAR_IDS.forEach((id, i) => { const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, places = placesOf(maps); livery.add(i, maps, places); cars.push({ id, maps, places, kit: buildKit(maps, places) }); });
+    CAR_IDS.forEach((id, i) => { const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, places = placesOf(maps); livery.add(i, maps, places); cars.push({ id, maps, places, kit: buildKit(maps, places, SHAPES[id].width) }); });
     livery.numbers(); sheet = livery.sheet;
   });
   const at = (x: number, y: number): number => Math.floor(y * LIVERY.perMetre) * sheet.w + Math.floor(x * LIVERY.perMetre);

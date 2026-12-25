@@ -5,6 +5,7 @@ import { BODY_ORIGIN_HEIGHT } from '../../src/game/simulation';
 import { HAZARD, hazardCorners } from '../../src/render/cabins';
 import { playerCar } from '../../src/render/carModel';
 import { CAR_IDS } from '../../src/vehicle/cars';
+import { SHAPES } from '../../src/vehicle/shapes';
 import { allCars } from '../allCars';
 
 await allCars();
@@ -16,7 +17,7 @@ describe('hazard lights', () => {
     expect(corners).toHaveLength(4);
     corners.forEach((m, i) => {
       const dir = i < 2 ? 1 : -1, at = new THREE.Vector3().setFromMatrixPosition(m);
-      expect(at.x * (i % 2 === 0 ? 1 : -1), `light ${i}: its side`).toBeGreaterThan(0.4);
+      expect(at.x * (i % 2 === 0 ? 1 : -1), `light ${i}: its side`).toBeGreaterThan(0.4 * Math.min(1, SHAPES[id].width / 1.7)); // (a narrow car has them nearer to each other)
       expect(m.determinant()).toBeCloseTo(1, 5);
       for (const x of [-1, -0.5, 0, 0.5, 1]) for (const y of [-1, 0, 1]) {
         const over = (z: number): number => {

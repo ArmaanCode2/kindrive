@@ -60,7 +60,7 @@ export const SHAPES: Readonly<Record<CarId, CarShape>> = {
   alto: {
     length: 3.445, width: 1.49, height: 1.46, low: 0.4, high: 1.22,
     front: { radius: 0.256, width: 0.152, x: 0.647, z: 1.101 }, rear: { radius: 0.256, width: 0.152, x: 0.647, z: -1.261 },
-    seats: seats(0.295, -0.02, -0.32, 0.3, 0.015, -0.98),
+    seats: seats(0.295, -0.02, -0.32, 0.3, 0.015, -0.95),
   },
   nano: {
     length: 3.09, width: 1.496, height: 1.654, low: 0.4, high: 1.35,
