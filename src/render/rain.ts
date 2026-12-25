@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { Rng } from '../core/prng';
 import { TUBE_GLSL } from './worksGlsl';
-import { ROAD_LINE_GLSL, WORLD } from './worldShading';
+import { BURNS_GLSL, ROAD_LINE_GLSL, WORLD } from './worldShading';
 
 /** Most streaks ever drawn (High, in a downpour). */
 export const MAX_DROPS = 3600;
@@ -13,7 +13,7 @@ const VERTEX = /* glsl */`
 uniform vec3 kdSkyLow, kdLampColor, kdHeadPos, kdHeadDir;
 uniform float kdHead, kdTime, uShown, uPixel, kdRoadY;
 uniform vec3 uCentre, uDrift;
-${ROAD_LINE_GLSL}${TUBE_GLSL}
+${ROAD_LINE_GLSL}${BURNS_GLSL}${TUBE_GLSL}
 attribute vec4 seed;
 varying float vAcross;
 varying vec4 vColor;
@@ -34,7 +34,7 @@ void main() {
 	float lamp = drop * inversesqrt( drop * drop + off * off * 0.5 + lz * lz * 0.6 );
 	vec3 v = p - kdHeadPos; float d = length( v );
 	float beam = smoothstep( 0.86, 0.99, dot( v / d, kdHeadDir ) ) / ( 1.0 + d * d * 0.006 );
-	vec3 light = kdSkyLow * 1.35 + kdLampColor * ( 0.55 * lamp * lamp * lamp ) + vec3( 1.0, 0.95, 0.85 ) * ( kdHead * 0.16 * beam );
+	vec3 light = kdSkyLow * 1.35 + kdLampColor * ( 0.55 * kdBurnsAt( p.z ) * lamp * lamp * lamp ) + vec3( 1.0, 0.95, 0.85 ) * ( kdHead * 0.16 * beam );
 	float share = clamp( 0.006 / width, 0.2, 1.0 );
 	vColor = vec4( light, 0.8 * share * smoothstep( 1.3, 3.2, far ) * smoothstep( 20.0, 9.0, far ) );
 	gl_Position = seed.w * ${MAX_DROPS.toFixed(1)} < uShown ? projectionMatrix * viewMatrix * vec4( at, 1.0 ) : vec4( 2.0, 2.0, 2.0, 1.0 );
