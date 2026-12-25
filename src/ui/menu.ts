@@ -15,6 +15,9 @@ export interface MenuActions {
   best(): string;
 }
 
+/** The name goes onto the car this long after the last letter, ms: each time the whole picture of the plates goes to the graphics card. */
+const TYPED_MS = 100;
+
 export class StartMenu {
   private readonly panel: HTMLDivElement;
   private readonly nicknameInput: HTMLInputElement;
@@ -50,7 +53,12 @@ export class StartMenu {
     this.nameEl.id = 'name-error';
     this.nameEl.setAttribute('role', 'status');
     this.nicknameInput.setAttribute('aria-describedby', this.nameEl.id);
-    this.nicknameInput.addEventListener('input', () => { this.nameEl.textContent = ''; this.actions.named(cleanNickname(this.nicknameInput.value)); });
+    let typed: ReturnType<typeof setTimeout> | undefined;
+    this.nicknameInput.addEventListener('input', () => {
+      this.nameEl.textContent = '';
+      clearTimeout(typed);
+      typed = setTimeout(() => this.actions.named(cleanNickname(this.nicknameInput.value)), TYPED_MS);
+    });
     nickLabel.append(el('span', 'field-label', 'Nickname'), this.nicknameInput, this.nameEl);
 
     this.homeRow = el('div', 'menu-actions');

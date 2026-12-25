@@ -63,6 +63,8 @@ describe('nicknames', () => {
     expect(loadNickname(store)).toBe('Ann');
     expect(loadNickname(throwingStore)).toBe('');
     expect(() => saveNickname(throwingStore, 'Ann')).not.toThrow();
+    saveNickname(store, ''); // (the field is empty while another name is typed: closing the page then must not cost the old one)
+    expect(loadNickname(store)).toBe('Ann');
   });
 });
 
