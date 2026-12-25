@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>KinDrive lobby harness</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/style.css" />
+    <!-- Dev-only page: the menu, the lobby, the run menu and the results with made-up rooms, without the game (no 3D, no server). -->
+    <style>
+      #app { background: linear-gradient(#9aa7ad, #c5c9c6 38%, #6f8a4e 39%, #58733f 52%, #45484a 53%, #37393b); background-size: 100% 100%; }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <div id="hud"></div>
+    <div id="run"></div>
+    <div id="ui"></div>
+    <script type="module" src="./lobby-harness.ts"></script>
+  </body>
+</html>

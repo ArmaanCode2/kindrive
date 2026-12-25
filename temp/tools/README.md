@@ -15,5 +15,8 @@ Since Phase 2, `/` opens the start menu; `?solo` skips it and drives straight aw
 `node settings-check.mjs http://127.0.0.1:5182 out/settings` checks the settings dialog on its harness page
 (`settings-harness.html`, the real dialog with a fake game) with `npm run dev -- --port 5182 --host 127.0.0.1 --strictPort`.
 
+`lobby-harness.html` shows the menu, the lobby, the run menu and the results with made-up rooms, without the game; `node lobby/panels.mjs <folder>` measures
+what fits in it and takes pictures. `lobby/play.mjs` plays a room with three pages through, `lobby/cars.mjs` shows the cars of up to eight players.
+
 Create the `out` folder first. Results land in `out/browse-result.json`, `out/gcprobe.json` and screenshots.
 If the npx cache path in the scripts no longer exists, `npx playwright --version` repopulates it (that is a download, so only when you want to).

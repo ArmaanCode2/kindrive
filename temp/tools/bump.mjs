@@ -19,7 +19,7 @@ try {
   const [ann, ben] = await Promise.all(['Ann', 'Ben'].map(page)), q = '?tier=mid&sky=clear-day';
   await ann.goto(`${base}/${q}`); await ann.getByPlaceholder('What friends call you').fill('Ann', { timeout: 40000 }); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//);
   await ben.goto(ann.url() + q); await ben.locator('[data-act=join]:visible').waitFor({ timeout: 40000 }); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click(); await ben.locator('[data-act=ready]').waitFor({ timeout: 20000 });
-  ok('off by default', !(await ann.locator('[data-act=bumping]').isChecked())); await ann.locator('[data-act=bumping]').check(); await ben.waitForFunction(() => document.querySelector('[data-act=bumping]')?.checked, null, { timeout: 8000 });
+  ok('off by default', !(await ann.locator('[data-act=bumping]').isChecked())); await ann.locator('[data-act=fold-road]').click(); await ann.locator('[data-act=bumping]').check(); await ben.waitForFunction(() => document.querySelector('[data-act=bumping]')?.checked, null, { timeout: 8000 });
   ok('the other sees it and cannot change it', await ben.locator('[data-act=bumping]').isDisabled()); await ann.screenshot({ path: `${out}/bump-lobby.jpg`, type: 'jpeg', quality: 88 }); await ben.screenshot({ path: `${out}/bump-lobby2.jpg`, type: 'jpeg', quality: 88 });
   await ann.waitForTimeout(2500); for (const p of [ann, ben]) await p.locator('[data-act=ready]').click(); await Promise.all([ann, ben].map((p) => at(p, 200)));
   await Promise.all([ann.keyboard.down('w'), ben.keyboard.down('w')]); await at(ann, 6500);
