@@ -2858,6 +2858,8 @@ export class Game {
       gpuMs: this.gpuTimer.lastMs,
       drawCalls: this.frameCalls,
       triangles: this.frameTris,
+      lights: this.ctx.scene.children.filter((o) => (o as THREE.Light).isLight && o.visible).length,
+      glows: this.glows.count,
       textures: this.renderer.info.memory.textures,
       geometries: this.renderer.info.memory.geometries,
       heapMb: mem ? mem.usedJSHeapSize / 1048576 : -1,
