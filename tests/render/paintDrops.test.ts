@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { heroWhole } from '../../src/render/heroCars';
 import { BEADS, dropPixels, DROPS, PaintWater } from '../../src/render/paintDrops';
 import { patchSurface, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 
@@ -34,9 +33,12 @@ describe('water on the cars', () => {
     expect(WORLD.kdBeads).toBe(DROPS.kdBeads); expect(DROPS.kdDrops.value).not.toBeNull();
     w.reset(); w.update(0, 0, 0); w.show(0, SUN);
   });
+  it('runs back by the way the car has come, and goes on at the start of every kilometre', () => {
+    const w = new PaintWater(); run(w, 40, 1, 30); expect(w.gone).toBeCloseTo(0.2, 2); w.update(0, 1, 30); const at = w.gone; w.update(0, 1, 60); expect(w.gone).toBe(at);
+  });
   it('knows where the daylight comes from: the sun, or from further up when clouds hide it', () => {
-    const w = new PaintWater(), day = DROPS.kdDay.value; w.show(2, SUN); const high = day.y; expect(day.length()).toBeCloseTo(1, 6); expect(day.x).toBeGreaterThan(0);
-    w.show(2, { ...SUN, disc: 0 }); expect(day.y).toBeGreaterThan(high); expect(day.length()).toBeCloseTo(1, 6);
+    const w = new PaintWater(), day = DROPS.kdDay.value; w.show(2, SUN); const high = day.y; expect(Math.hypot(day.x, day.y, day.z)).toBeCloseTo(1, 6); expect(day.x).toBeGreaterThan(0);
+    w.show(2, { ...SUN, disc: 0 }); expect(day.y).toBeGreaterThan(high); expect(Math.hypot(day.x, day.y, day.z)).toBeCloseTo(1, 6);
   });
 });
 
@@ -64,26 +66,22 @@ describe('the shader', () => {
   it('has the water on every kind of paint and glass, behind one question, and nowhere else', () => {
     for (const kind of ['paint', 'faded', 'traffic', 'glass', 'screen'] as const) {
       const { fragmentShader: f, vertexShader: v, uniforms } = compile(kind);
-      expect(f.split('if ( kdBeads.x > 0.0 ) {')).toHaveLength(2); expect(v).toContain('vKdGone = '); expect(uniforms.kdDrops).toBe(DROPS.kdDrops);
+      expect(f.split('if ( kdBeads.x > 0.0 ) {')).toHaveLength(2); expect(v).toContain('vViewPosition = position;'); expect(uniforms.kdDrops).toBe(DROPS.kdDrops);
       expect(f.indexOf('textureLod( kdDrops')).toBeGreaterThan(f.indexOf('if ( kdBeads.x > 0.0 )'));
     }
     for (const kind of ['road', 'decor', 'prop', 'works'] as const) expect(compile(kind).fragmentShader).not.toContain('uniform vec4 kdBeads');
   });
-  it('takes the place from the mesh as it was made, so dents and wrecks keep their beads', () => {
-    expect(compile('traffic').vertexShader).toContain('vKdOnCar = position;'); expect(compile('paint').vertexShader).toContain('vKdPolice.xyz = position;');
+  it('takes the place from the mesh as it was made, so dents and wrecks keep their beads, and gives no corner of a car more to carry', () => {
+    const count = (text: string): number => (text.match(/^\s*(flat )?varying /gm) ?? []).length, plain = THREE.ShaderLib.lambert.vertexShader;
+    expect(plain).toContain('vViewPosition = - mvPosition.xyz;'); // (a new three.js may have moved it)
+    for (const kind of ['paint', 'traffic', 'glass'] as const) {
+      const { vertexShader: v } = compile(kind); expect(v).not.toContain('- mvPosition.xyz'); expect(v).not.toContain('kdBeads');
+      expect(count(v)).toBe(count(plain) + 14); // (as many as before there were drops)
+    }
+    expect(compile('road').vertexShader).toContain('- mvPosition.xyz');
   });
   it('lets every pattern go on when the clock and the road start again after 1000', () => {
     const f = compile('paint').fragmentShader, lengths = [...f.matchAll(/\? ([\d.]+) : ([\d.]+), \( kdBack/g)].flatMap((x) => [Number(x[1]), Number(x[2])]);
     expect(lengths).toHaveLength(2); for (const x of lengths) expect(x % 1).toBe(0);
-  });
-  it('knows on every car how near its lamps are: all light at them, none on the roof, ahead and behind apart', () => {
-    for (const id of ['sedan', 'hatchback', 'sports'] as const) {
-      const g = heroWhole(id, 2), p = g.getAttribute('position'), f = g.getAttribute('finish'), s = g.getAttribute('surface'); let lamps = 0, roof = 0;
-      for (let i = 0; i < p.count; i++) {
-        if (s.getZ(i) > 0.9 && p.getZ(i) < 0 && Math.abs(p.getX(i)) > 0.31) { lamps++; expect(f.getW(i)).toBeGreaterThan(0.95); }
-        if (p.getY(i) > 1.2 && Math.abs(p.getZ(i)) < 0.5) { roof++; expect(f.getW(i)).toBeLessThan(0.1); }
-      }
-      expect(lamps + roof).toBeGreaterThan(roof);
-    }
   });
 });

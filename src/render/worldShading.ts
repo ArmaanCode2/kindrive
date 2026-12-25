@@ -15,7 +15,7 @@ import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
 import { noiseTexture } from './noise';
-import { DROPS, DROPS_BEND, dropsGlint, DROPS_LENS, DROPS_PARS, DROPS_SHARE, DROPS_VERTEX } from './paintDrops';
+import { DROPS, DROPS_BEND, dropsGlint, DROPS_LENS, DROPS_PARS, DROPS_SHARE, onCar } from './paintDrops';
 import { BEACON_LIGHT, BEACONS, POLICE_COLOR, POLICE_VERTEX } from './policeGlsl';
 import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
 
@@ -137,8 +137,8 @@ uniform float kdMirrorOn;
 varying vec3 vKdWorld;
 varying vec2 vKdLane;
 #ifdef KD_PAINT
-varying vec4 vKdSurface;
-varying vec4 vKdFinish;
+varying vec3 vKdSurface;
+varying vec3 vKdFinish;
 #endif
 #ifdef KD_STILL
 uniform sampler2D kdLivery;
@@ -320,15 +320,8 @@ flat varying float vKdHouse;
 attribute vec4 surface;
 // Metal, roughness, how much of the sky is hidden (heroCars.ts); without the attribute: none.
 attribute vec4 finish;
-// (In w: which way the sheet metal faces on the car, up and ahead.)
-varying vec4 vKdSurface;
-varying vec4 vKdFinish;
-varying vec4 vKdGone;
-varying float vKdSoak;
-uniform vec4 kdBeads;
-#ifndef KD_STILL
-varying vec3 vKdOnCar;
-#endif
+varying vec3 vKdSurface;
+varying vec3 vKdFinish;
 #endif
 #ifdef KD_SCREEN
 attribute vec3 damage; // state, seconds since the hit, where along u
@@ -788,9 +781,9 @@ const PAINT_COLOR = /* glsl */`
 	#ifdef USE_INSTANCING_COLOR
 	vColor.rgb *= mix( vec3( 1.0 ), mod( instanceColor, 2.0 ), surface.w );
 	#endif
-	${POLICE_VERTEX}	vKdSurface = vec4( surface.xyz, normal.y );
-	vKdFinish = vec4( finish.xyz, normal.z );
-${DROPS_VERTEX}`;
+	${POLICE_VERTEX}	vKdSurface = surface.xyz;
+	vKdFinish = finish.xyz;
+`;
 const SPIN_NORMAL = /* glsl */`
 	#ifdef KD_SPIN
 	float kdC = 1.0, kdS = 0.0;
@@ -863,7 +856,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX}`);
     if (kind === 'plant' || kind === 'leaf') shader.vertexShader = shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>\n${SWAY}`);
     if (paint) {
-      shader.vertexShader = shader.vertexShader
+      shader.vertexShader = onCar(shader.vertexShader)
         .replace('#include <color_vertex>', PAINT_COLOR)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SPIN_NORMAL}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SPIN_POSITION}${DENT}`);

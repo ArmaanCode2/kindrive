@@ -65,12 +65,6 @@ export function geometry(r: Raw, own: readonly Look[] = []): THREE.BufferGeometr
     for (let j = 0; j < 4; j++) sur[i * 4 + j] = l.surface[j] * 255;
     fin[i * 4] = l.metal * 255; fin[i * 4 + 1] = l.rough * 255; fin[i * 4 + 2] = (1 - open) * 255;
   }
-  // How near a lamp of its own a place is, for the drops that sparkle in its light (paintDrops.ts): the headlamps ahead, the tail lamps behind.
-  for (const [k, dir] of [[1, 1], [2, -1]] as const) {
-    const lo = [9, 9, 9], hi = [-9, -9, -9], at = (i: number, j: number): number => (j === 0 ? Math.abs(r.p[i * 3]) : r.p[i * 3 + j]);
-    for (let i = 0; i < n; i++) if (looks[r.m[i]].surface[k] > 0.25 && r.p[i * 3 + 2] * dir > 0 && at(i, 0) > 0.3) for (let j = 0; j < 3; j++) { lo[j] = Math.min(lo[j], at(i, j)); hi[j] = Math.max(hi[j], at(i, j)); }
-    if (lo[0] < 9) for (let i = 0; i < n; i++) if (r.p[i * 3 + 2] * dir > 0) { let d = 0; for (let j = 0; j < 3; j++) d += Math.max(lo[j] - at(i, j), 0, at(i, j) - hi[j]) ** 2; fin[i * 4 + 3] = 255 * Math.exp(-Math.sqrt(d) / 0.2); }
-  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(r.p, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nor, 4, true));
