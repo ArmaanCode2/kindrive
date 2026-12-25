@@ -1417,17 +1417,17 @@ body {
     max-width: 42px;
   }
 
-  /* A switch under the weather: without its line, and with all closer together the menu still fits. */
-  .menu .switch-help {
-    display: none;
-  }
-
   .menu .switch-picker {
     margin: -4px 0 6px;
   }
 }
 
+/* A switch under the weather: without its line, and with all closer together the menu still fits. */
 @media (max-height: 740px) {
+  .menu .switch-help {
+    display: none;
+  }
+
   .panel.menu:has(> .switch-picker) {
     padding-block: 8px;
   }
