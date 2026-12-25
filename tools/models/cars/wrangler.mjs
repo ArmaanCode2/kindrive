@@ -57,6 +57,7 @@ export default {
     if (m === 'WRANGinter') {
       if (within(box, 0, 0.93, 0.35, 0.73, 1.7, 2.04) || within(box, 0, 0.8, 0.47, 0.71, -1.83, -1.45)) return ['body', L.clad];
       if (within(box, 0.81, 0.83, 1.02, 1.07, -0.41, -0.36) || within(box, 0.44, 0.49, 0.8, 0.84, -1.74, -1.72)) return ['body', L.steel];
+      if (within(box, 0, 0.76, 1.03, 1.27, 0.76, 1.78)) return ['body', L.hole]; // (the lining of the bonnet: without it one looks through the gaps at its sides)
       return c[1] < 0.41 && box.hi[1] < 0.41 ? ['body', L.under] : null;
     }
     if (m === 'WRANGbajo') return within(box, 0.38, 0.58, 0.88, 1.09, 1.6, 1.8) || c[1] > 1.2 && c[2] > 0.55 ? null : ['body', within(box, 0.69, 0.83, 0.5, 1.8, -0.5, 0.52) || c[1] > 1.2 ? L.hole : L.under];
@@ -72,36 +73,81 @@ export default {
   },
 
   extra({ bins }) {
-    smooth(bins.body, 0.94);
-    ribs = bins.body.filter((t) => t.mat >= RIB).map((t) => ({ ...t, mat: t.mat - RIB })); small = bins.body.filter((t) => t.mat >= THING && t.mat < RIB).map((t) => ({ ...t, mat: t.mat - THING })); bins.body = bins.body.filter((t) => t.mat < THING);
-    model = bins.body;
+    smooth(bins.body, 0.94); gaps(bins.body);
+    // (The ribs of the roof end a little earlier than on the model: behind them the word of the police car lies flat.)
+    ribs = bins.body.filter((t) => t.mat >= RIB).map((t) => ({ ...t, mat: t.mat - RIB, v: t.v.map(([x, y, z]) => [x, y, z < -1.2 ? z + 0.18 : z]) })); small = bins.body.filter((t) => t.mat >= THING && t.mat < RIB).map((t) => ({ ...t, mat: t.mat - THING })); bins.body = bins.body.filter((t) => t.mat < THING);
+    model = bins.body; rims = frames(bins.glass); console.log('rims', rims.length);
     // (The tool wants to see something in each part; what it makes of it is not used: see `counts`.)
     const all = { cabin: [], shell: [], steering: [] }; inside(craft(all, 2), L); for (const k of Object.keys(all)) bins[k] = all[k];
     stage({ model });
   },
 };
 
+/** Dark strips behind the edges of the panes, 5 cm out under the bodywork: on the simple levels the two do not meet everywhere, and the sky would shine through between them. */
+function frames(glass) {
+  const key = (p) => p.map((x) => Math.round(x * 1000)).join(), edges = new Map(), ways = new Map(), out = [], unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
+  for (const t of glass) for (let i = 0; i < 3; i++) { const p = t.v[i], q = t.v[(i + 1) % 3], k = [key(p), key(q)].sort().join('|'); if (edges.has(k)) edges.set(k, null); else edges.set(k, { p, q, r: t.v[(i + 2) % 3] }); }
+  const rims = [...edges.values()].filter((e) => e && Math.hypot(...e.p.map((x, i) => x - e.q[i])) > 0.002);
+  for (const e of rims) {
+    const a = unit(e.q.map((x, i) => x - e.p[i])), c = e.r.map((x, i) => x - e.p[i]), along = c[0] * a[0] + c[1] * a[1] + c[2] * a[2]; e.away = unit(c.map((x, i) => a[i] * along - x));
+    const n = unit([a[1] * e.away[2] - a[2] * e.away[1], a[2] * e.away[0] - a[0] * e.away[2], a[0] * e.away[1] - a[1] * e.away[0]]), side = n[0] * e.p[0] + n[1] * (e.p[1] - 1.2) + n[2] * (e.p[2] + 0.6) > 0 ? 1 : -1; e.n = n.map((x) => x * side);
+    for (const p of [e.p, e.q]) { const k = key(p); if (!ways.has(k)) ways.set(k, []); ways.get(k).push(e.away); }
+  }
+  for (const e of rims) {
+    const far = (p) => { const l = ways.get(key(p)), way = unit([0, 1, 2].map((i) => l.reduce((s, w) => s + w[i], 0))); return p.map((x, i) => x + (p[2] < -1.55 && Math.abs(e.n[2]) > 0.7 ? 0.08 : 0.055) * way[i] - 0.01 * e.n[i]); }, near = (p) => p.map((x, i) => x - 0.004 * e.away[i] - 0.01 * e.n[i]);
+    const [a, b, c, d] = [near(e.p), near(e.q), far(e.q), far(e.p)], put = (v) => { const f = v[1].map((x, i) => x - v[0][i]), g = v[2].map((x, i) => x - v[0][i]), s = (f[1] * g[2] - f[2] * g[1]) * e.n[0] + (f[2] * g[0] - f[0] * g[2]) * e.n[1] + (f[0] * g[1] - f[1] * g[0]) * e.n[2]; out.push({ mat: L.seam, v: s > 0 ? v : [v[0], v[2], v[1]], n: [e.n, e.n, e.n] }); };
+    put([a, b, c]); put([a, c, d]);
+  }
+  return out;
+}
+
+/** The panels are open shells with a narrow lip turned in along their edges. In the gaps those lips catch the light in broken white lines: they get dark. */
+function gaps(list) {
+  const paint = list.filter((t) => t.mat === MAT.paint), key = (p) => p.map((x) => Math.round(x * 5000)).join(), of = (t, i) => { const [a, b] = [key(t.v[i]), key(t.v[(i + 1) % 3])]; return a < b ? `${a}|${b}` : `${b}|${a}`; };
+  const edges = new Map(), look = new Map();
+  for (const t of paint) {
+    for (let i = 0; i < 3; i++) { const k = of(t, i); if (!edges.has(k)) edges.set(k, []); edges.get(k).push(t); }
+    const [p, q, r] = t.v, e = q.map((x, j) => x - p[j]), f = r.map((x, j) => x - p[j]), c = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], area = Math.hypot(...c) || 1, long = Math.max(...[0, 1, 2].map((i) => Math.hypot(...t.v[(i + 1) % 3].map((x, j) => x - t.v[i][j]))));
+    look.set(t, { way: c.map((x) => x / area), wide: area / long });
+  }
+  const bend = (a, b) => { const [m, n] = [look.get(a).way, look.get(b).way]; return m[0] * n[0] + m[1] * n[1] + m[2] * n[2]; }, beside = (t) => [0, 1, 2].flatMap((i) => edges.get(of(t, i)).filter((o) => o !== t));
+  // A strip goes along with the neighbours it lies flat with. It is a lip when it has an open edge, is narrow, and is bent away from its panel.
+  // (Not the middle of the slotted face, the cowl and the frames of the door windows: their narrow strips are part of the panel.)
+  const done = new Set(), part = (t) => t.v.some(([x, y, z]) => Math.abs(x) < 0.42 && z > 1.7 || Math.abs(x) < 0.79 && y > 1.17 && z > 0.4 && z < 0.6 || y > 1.28 && z > -0.5 && z < 0.4 && Math.abs(look.get(t).way[0]) > 0.85), lip = (t) => look.get(t).wide <= 0.0175 && !part(t);
+  for (const t of paint) {
+    if (done.has(t) || !lip(t)) continue;
+    const strip = [t]; done.add(t); let open = false, bent = false;
+    for (let i = 0; i < strip.length; i++) { const own = strip[i]; if ([0, 1, 2].some((k) => edges.get(of(own, k)).length === 1)) open = true; for (const o of beside(own)) { if (lip(o) && bend(own, o) > 0.9) { if (!done.has(o)) { done.add(o); strip.push(o); } } else if (bend(own, o) < 0.75) bent = true; } }
+    if (open && bent && strip.length > 1) for (const o of strip) o.mat = L.seam;
+  }
+}
+
 // ------------------------------------------------------------------ levels
-let model = [], ribs = [], small = [], block = null;
+let model = [], rims = [], ribs = [], small = [], block = null;
 /** The face with the seven slots; the arches over the wheels. */
 const slots = ([, y, z]) => z > 1.744 && y > 0.68, arch = ([x, y, z]) => Math.abs(x) > 0.61 && y > 0.53 && y < 1.06 && (z > 0.68 && z < 1.9 || z < -0.41 && z > -1.58 && Math.abs(x) > 0.785);
 /** Triangles for each kind of material of the model on High, Medium, Low and from far away, how far a point may move, and below which size a piece goes (m). */
 const SHARES = [
   { mats: [MAT.paint], where: slots, counts: [6000, 830, 460, 190], errors: [0.0004, 0.001, 0.004, 0.02], soft: 0.6 },
   { mats: [MAT.paint], counts: [22000, 2800, 1650, 420], errors: [0.0004, 0.003, 0.008, 0.05], small: [0, 0, 0.03, 0.2], soft: 0.6 },
-  { mats: [L.under, L.hole], counts: [1800, 700, 260, 40], errors: [0.002, 0.006, 0.02, 0.06], small: [0, 0.05, 0.1, 0.5], dull: true },
+  { mats: [L.seam], counts: [1200, 320, 0, 0], errors: [0.0004, 0.002, 0, 0], dull: true },
+  // (The police car's words lie on the roof of Low: it must not sink.)
+  { mats: [L.top], counts: [2600, 560, 300, 60], errors: [0.0004, 0.002, 0.003, 0.04], small: [0, 0, 0.03, 0.25] },
+  { mats: [L.under, L.hole], counts: [1900, 700, 300, 40], errors: [0.002, 0.006, 0.02, 0.06], small: [0, 0.05, 0.1, 0.5], dull: true },
   { mats: [L.clad], where: arch, counts: [4000, 760, 420, 0], errors: [0.0004, 0.0015, 0.006, 0], soft: 0.6 },
-  { mats: null, counts: [10400, 2500, 1150, 200], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
+  { mats: null, counts: [7800, 1700, 860, 140], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
 ];
 const by = (level) => { const bins = { body: [] }, k = craft(bins, level, [1, 0.44, 0.3, 0.17]); outside(k, L); if (level === 2) for (const { box, mat } of things.values()) { const mid = box.lo.map((x, i) => (x + box.hi[i]) / 2); k.block('body', (u, v, w) => [mid[0] + u, mid[1] + v, mid[2] + w], ...box.lo.map((x, i) => (box.hi[i] - x) * (mid[2] > 1.6 && mid[2] < 1.7 ? 0.62 : mat === L.hook ? 0.6 : 0.9)), 0, mat); } return bins.body; };
 /** The model's bodywork, rounder on High, simpler below, with what is made by hand for this level, and the sky each point sees. */
 function body(level) {
   const plainly = (t) => t.mat === L.under || t.mat === L.hole;
   // (From far away arches, bumpers and mirrors are made by hand, too: thin black plastic tears to splinters there.)
-  const list = level > 2 ? model.filter((t) => [MAT.paint, L.top, L.band].includes(t.mat)) : level ? [...model, ...(level < 2 ? [...ribs, ...small] : [])] : [...model.filter(plainly), ...ribs, ...rounder([...model.filter((t) => !plainly(t)), ...small])];
+  // (On Low and from far away nobody sees into the gaps: their lips are paint again.)
+  // (Nor under the bonnet, whose lining would come through it there: `outside` has sheets that do.)
+  const own = level > 1 ? model.filter((t) => t.mat !== L.hole || t.v.some(([, y, z]) => y < 1 || z < 0.7)).map((t) => (t.mat === L.seam ? { ...t, mat: MAT.paint } : t)) : model, list = level > 2 ? own.filter((t) => [MAT.paint, L.top, L.band].includes(t.mat)) : level ? [...own, ...(level < 2 ? [...ribs, ...small] : [])] : [...model.filter(plainly), ...ribs, ...rounder([...model.filter((t) => !plainly(t)), ...small])];
   block ??= simplify(weld([...model, ...by(1)]), 16000);
   // (The face with the slots keeps the normals of the model on Medium and Low: worked out anew they smear round its many edges.)
-  const seven = level === 1 || level === 2 ? model.filter((t) => t.mat === MAT.paint && slots(t.v[0])) : [], m = made(seven.length ? list.filter((t) => !seven.includes(t)) : list, SHARES, level, { what: 'body', extra: [...by(level), ...(level === 2 ? simpler(seven, 0.55, 0.004, 0.2) : seven)] }), s = { ...m, ao: openness(m, [block]) };
+  const seven = level === 1 || level === 2 ? list.filter((t) => t.mat === MAT.paint && slots(t.v[0])) : [], m = made(seven.length ? list.filter((t) => !seven.includes(t)) : list, SHARES, level, { what: 'body', extra: [...by(level), ...(level < 3 ? rims : []), ...(level === 2 ? simpler(seven, 0.55, 0.004, 0.2) : seven)] }), s = { ...m, ao: openness(m, [block]) };
   return level ? fewer(s, EDGE[level]) : s;
 }
 /** From the car's space to the steering wheel's: middle of the rim at the origin, facing the driver, 1 = its radius. (As bakeCar.mjs does it with what it sorted itself.) */

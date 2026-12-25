@@ -84,6 +84,18 @@ export function outside(k, L) {
   // ---- a flat holder for the number plate under the bumper (render/plates.ts), the same on every level.
   nub(B, ahead(0, 0.462, 1.9), 0.462, 0.116, 0.086, L.clad, 0.97);
 
+  // ---- dark sheets behind the gaps beside the bonnet, ahead of the doors, over them and over the rear window: the panels are thin shells, and one sees the sky through the gaps.
+  upTo(2, () => {
+    const under = curve([[0.42, 0.742, 1.19], [0.6, 0.735, 1.19], [0.8, 0.718, 1.187], [1.0, 0.698, 1.152], [1.2, 0.682, 1.128], [1.4, 0.652, 1.1], [1.6, 0.624, 1.092], [1.71, 0.602, 1.07]]);
+    for (const s of [1, -1]) {
+      sheet(B, level > 1 ? 4 : 8, 1, (u, v) => { const [z, x, top] = under(u); return [s * x, mix(1.0, top, v), z]; }, L.hole, { face: [s * 6, 1.1, 1] });
+      sheet(B, 1, 1, (u, v) => [s * 0.752, mix(0.58, 1.2, v), mix(0.37, 0.5, u)], L.hole, { face: [s * 6, 1, 0.4] });
+      sheet(B, level > 1 ? 3 : 6, 1, (u, v) => { const z = mix(0.2, -0.64, u); return [s * mix(0.718, 0.655, v), mix(1.7, 1.752 + 0.02 * Math.min(1, 2 * u), v), z]; }, L.hole, { face: [s * 6, 0.2, -0.2] });
+    }
+    sheet(B, 1, 1, (u, v) => [mix(-0.07, 0.07, u), mix(1.66, 1.735, v), mix(0.355, 0.307, v)], L.hole, { face: [0, 2, 9] }); // (where the foot of the mirror sits in the windscreen)
+    sheet(B, 2, 1, (u, v) => [mix(-0.6, 0.6, u), mix(1.67, 1.765, v), mix(-1.642, -1.605, v)], L.hole, { face: [0, 1, -9] });
+  });
+
   // ---- the vent in the cowl before the windscreen: black, with ribs across. (The model has strips there that sink into the paint.)
   upTo(2, () => { const Q = (u, v, w = 0) => { const z = 0.688 + v; return [u, 1.2812 - 0.066 * (z - 0.6) - 0.055 * u * u + w, z]; }, wide = 0.45; const line = []; for (const [v, d] of [[-0.052, 1], [0.052, -1]]) for (let i = 0; i <= 6; i++) line.push([d * (i / 6 - 0.5) * wide, v]);
     plate(B, Q, line, L.clad, { d: 0.0035, b: 0.0015, n: 1 }); upTo(1, () => { for (let i = 0; i < 17; i++) nub(B, (u, v, w) => Q((i - 8) * 0.0255 + u + v * 0.12, v, 0.0034 + w), 0.011, 0.084, 0.0045, L.hole, 0.8); }); });

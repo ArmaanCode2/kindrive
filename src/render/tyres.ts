@@ -63,9 +63,9 @@ export function tyre({ radius, width, rim }: TyreSize, level: number, fast = fal
   const g = new Rubber(), half = width / 2, bead = rim * radius, high = radius - bead;
   const side = level > 1 ? SIDE_FEW : SIDE, crown = (x: number) => radius - CROWN * (x / half) ** 2;
   // ---- the sidewalls: smooth, so each point has the mean direction of what is before and after it.
-  // The wall toward the car is hardly seen.
+  // The wall toward the car is hardly seen, and little light gets there: under a car that stands high it is dark.
   for (const s of level < 2 ? [1, -1] : [1]) {
-    const line = (s > 0 ? side : SIDE_FEW).map(([x, r, light]) => [s * x * half, bead + r * high, light]), dir = line.map((_, i) => {
+    const line = (s > 0 ? side : SIDE_FEW).map(([x, r, light]) => [s * x * half, bead + r * high, s > 0 ? light : 0.3 * light]), dir = line.map((_, i) => {
       const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
       return [s * Math.abs(b[1] - a[1]), -(b[0] - a[0]) * s * Math.sign(b[1] - a[1])];
     });

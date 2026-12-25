@@ -110,7 +110,8 @@ export function buildKit(m: Maps, p: Places): PoliceKit {
   beam(body, [-0.27, low + 0.17, zp], [0.27, low + 0.17, zp], 0.036, 0.09, MAT.trim, 0.01);
 
   // ---- the aerial, on the back of the roof, and a short one beside it.
-  const zA = zBar - 0.98, foot = (x: number, z: number): number => { const h = outAt(m.top, x, z); return Number.isNaN(h) ? top - 0.1 : h; };
+  // (On a car whose roof reaches to the rear the word lies there: then they stand ahead of it.)
+  const word = p.boot.side === 'top' && p.boot.sheet ? p.boot.v + p.boot.high / 2 + 0.09 : -9, zA = Math.max(zBar - 0.98, word), foot = (x: number, z: number): number => { const h = outAt(m.top, x, z); return Number.isNaN(h) ? top - 0.1 : h; };
   for (const [x, long] of [[-0.2, 0.5], [0.2, 0.13]] as const) { const b = foot(x, zA); beam(body, [x, b - 0.01, zA], [x, b + 0.035, zA], 0.045, 0.045, MAT.trim, 0.012); beam(body, [x, b + 0.02, zA], [x, b + 0.02 + long, zA - 0.2 * long], long > 0.3 ? 0.007 : 0.012, long > 0.3 ? 0.007 : 0.012, MAT.trim); }
 
   parts.push(body.build(), coded(own, KIT.own));
