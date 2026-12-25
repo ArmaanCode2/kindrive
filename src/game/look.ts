@@ -4,7 +4,7 @@
 // the camera rig's free-look in cockpit view and the HEAD_STATE frame (protocol.ts).
 import type { CameraMode } from '../render/cameras';
 
-/** A little less than half a turn: at half a turn others could not tell over which shoulder somebody looks (wrapAngle has one sign for both), and that is where they lean. */
+/** A little less than half a turn: at half a turn others could not tell over which shoulder somebody looks, and that is where they lean. */
 export const HEAD_YAW_LIMIT = 3.1;
 export const HEAD_PITCH_LIMIT = Math.PI / 2;
 /** How fast a drawn head turns toward the latest received direction (1/s; ~80 ms to cover most of a step). */
@@ -28,20 +28,10 @@ export function headFromLook(mode: CameraMode, lookYaw: number, lookPitch: numbe
   out.pitch = clamp(lookPitch, HEAD_PITCH_LIMIT);
 }
 
-/** Into (-PI, PI]. */
-export function wrapAngle(a: number): number {
-  const twoPi = Math.PI * 2;
-  let r = a % twoPi;
-  if (r <= -Math.PI) r += twoPi;
-  else if (r > Math.PI) r -= twoPi;
-  return r;
-}
-
-/** Turn `current` toward `target` (head direction arrives at 10 Hz), the short way round. */
+/** Turn `current` toward `target` (head direction arrives at 10 Hz). From one shoulder to the other by way of the front, as a neck does: never round the back. */
 export function smoothAngle(current: number, target: number, dt: number, rate = HEAD_FOLLOW_RATE): number {
   if (!(dt > 0)) return current;
-  const k = 1 - Math.exp(-rate * dt);
-  return wrapAngle(current + wrapAngle(target - current) * k);
+  return current + (target - current) * (1 - Math.exp(-rate * dt));
 }
 
 /** Mouse/stick look deltas with the camera settings applied: sensitivity on both axes, invert on vertical. */
