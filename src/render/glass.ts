@@ -155,19 +155,23 @@ export function settleShaders(renderer: THREE.WebGLRenderer): void {
   for (const p of renderer.info.programs ?? []) if ((p as typeof p & { isReady(): boolean }).isReady()) p.getUniforms();
 }
 
-/** The first part of warmCrashEffects without holding up the page: resolves when the browser has compiled the shaders. */
+/**
+ * The first part of warmCrashEffects without holding up the page: resolves when the browser has compiled the shaders. Drawn to the canvas (not `hdr`) everything is made
+ * twice, for that and for a target: the mirrors draw into one. Without the second half the page stood still for 12 s at the first start on Low.
+ */
 export async function compileAhead(renderer: THREE.WebGLRenderer, passes: Passes, hdr = false): Promise<void> {
   const target = new THREE.WebGLRenderTarget(16, 16);
-  const before = renderer.getRenderTarget();
-  const done: Promise<unknown>[] = [];
-  for (const [scene, camera] of passes) {
-    withAllShown(scene, () => {
-      renderer.setRenderTarget(hdr ? target : before);
-      done.push(renderer.compileAsync(scene, camera));
-    });
+  for (const to of hdr ? [target] : [null, target]) { // (one after the other: three.js waits only for the shader a material was given last)
+    const before = renderer.getRenderTarget(), done: Promise<unknown>[] = [];
+    for (const [scene, camera] of passes) {
+      withAllShown(scene, () => {
+        renderer.setRenderTarget(to);
+        done.push(renderer.compileAsync(scene, camera));
+      });
+    }
+    renderer.setRenderTarget(before);
+    await Promise.all(done);
   }
-  renderer.setRenderTarget(before);
-  await Promise.all(done);
   settleShaders(renderer);
   target.dispose();
 }
