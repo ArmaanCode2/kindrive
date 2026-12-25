@@ -11,6 +11,8 @@ export const HEAD_START_MS = 10_000;
 export const CATCH_MS = 8000;
 /** A gap of no more than this is forgiven (a lorry in between, a corner, a place that came late): the clock waits. */
 export const CATCH_GAP_MS = 1000;
+/** A crash is no way out: the clock stands while the runner is away and for so long after that, and goes on as soon as police are behind them again. */
+export const CATCH_KEPT_MS = 15_000;
 /** How far behind counts, and how far to the side (about one lane), m, from middle to middle. */
 export const CATCH_BEHIND_M = 30;
 export const CATCH_SIDE_M = 5;
@@ -77,14 +79,14 @@ const ROLLS = 3;
  * How far a police car at (px, pz) is behind a runner at (rx, rz), m, if it is near enough to count; -1 otherwise. The
  * velocities say which way the road goes there: the runner's, or the police car's if the runner stands.
  */
-export function behind(px: number, pz: number, pvx: number, pvz: number, rx: number, rz: number, rvx: number, rvz: number): number {
+export function behind(px: number, pz: number, pvx: number, pvz: number, rx: number, rz: number, rvx: number, rvz: number, within = CATCH_BEHIND_M): number {
   const dx = rx - px, dz = rz - pz;
-  if (dx * dx + dz * dz > (CATCH_BEHIND_M + CATCH_SIDE_M) ** 2) return -1;
+  if (dx * dx + dz * dz > (within + CATCH_SIDE_M) ** 2) return -1;
   let x = rvx, z = rvz, n = Math.hypot(x, z);
   if (n < ROLLS) { x = pvx; z = pvz; n = Math.hypot(x, z); }
-  if (n < ROLLS) return dz >= 0 && Math.hypot(dx, dz) <= CATCH_BEHIND_M ? Math.hypot(dx, dz) : -1; // (both stand)
+  if (n < ROLLS) return dz >= 0 && Math.hypot(dx, dz) <= within ? Math.hypot(dx, dz) : -1; // (both stand)
   const along = (dx * x + dz * z) / n, side = (dx * z - dz * x) / n;
-  return along >= 0 && along <= CATCH_BEHIND_M && Math.abs(side) <= CATCH_SIDE_M ? along : -1;
+  return along >= 0 && along <= within && Math.abs(side) <= CATCH_SIDE_M ? along : -1;
 }
 
 /** One clock per runner. */
@@ -95,17 +97,30 @@ export class CatchClocks {
   readonly by = new Int32Array(MAX_PLAYERS).fill(-1);
   private readonly seenAt = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
   private readonly at = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+  /** The clock stands until then, whoever is behind (CATCH_KEPT_MS). */
+  private readonly kept = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
+
+  constructor(public gap = CATCH_GAP_MS, private readonly keep = CATCH_KEPT_MS) {}
+
+  /** The runner in `slot` has crashed and is off the road at `t`. */
+  away(slot: number, t: number): void {
+    this.at[slot] = t;
+    if (this.ms[slot] > 0) this.kept[slot] = t + this.keep;
+  }
+
+  /** How long the clock of `slot` still waits for police after a crash, ms; 0: it does not. */
+  waits(slot: number, t: number): number { return this.ms[slot] > 0 && t - this.seenAt[slot] > this.gap ? Math.max(0, this.kept[slot] - t) : 0; }
 
   /** At run time `t` police car `by` is behind the runner in `slot` (-1: nobody is). Returns the clock. */
   step(slot: number, t: number, by: number): number {
     const passed = t - this.at[slot];
     this.at[slot] = t;
-    const goesOn = t - this.seenAt[slot] <= CATCH_GAP_MS;
+    const goesOn = t - this.seenAt[slot] <= this.gap, kept = t <= this.kept[slot];
     if (by >= 0) {
-      this.ms[slot] = goesOn && passed > 0 ? this.ms[slot] + passed : 0;
+      this.ms[slot] = goesOn && passed > 0 ? this.ms[slot] + passed : kept ? this.ms[slot] : 0;
       this.seenAt[slot] = t;
       this.by[slot] = by; // (another car takes over the clock)
-    } else if (!goesOn) this.ms[slot] = 0;
+    } else if (!goesOn && !kept) this.ms[slot] = 0;
     return this.ms[slot];
   }
 
@@ -113,13 +128,14 @@ export class CatchClocks {
   stop(slot: number): void {
     this.ms[slot] = 0;
     this.by[slot] = -1;
-    this.seenAt[slot] = Number.NEGATIVE_INFINITY;
+    this.seenAt[slot] = this.kept[slot] = Number.NEGATIVE_INFINITY;
   }
 
   clear(): void {
     this.ms.fill(0);
     this.by.fill(-1);
     this.seenAt.fill(Number.NEGATIVE_INFINITY);
+    this.kept.fill(Number.NEGATIVE_INFINITY);
     this.at.fill(Number.NaN);
   }
 }
