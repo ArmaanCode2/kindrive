@@ -61,10 +61,12 @@ class Racer {
   lane: number;
   z = 0; x = 0; vx = 0; vz = 0;
   private readonly gaps = newLaneGaps();
+  private readonly near = { aheadGap: Infinity, aheadSpeed: 0 };
   private readonly rng: Rng;
   /** How much room they keep, 0..1; how often they look, ms; and until when they do not (nobody pays attention all the time). */
   private calm = 0; private every = 0; private blind = 0; private skill = 0;
   private next = 0;
+  private scanned = 0;
   private sees = true; private strip = -1;
   private readonly input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
 
@@ -89,12 +91,13 @@ class Racer {
     if (t >= this.next) {
       this.next = t + this.every;
       if (t > this.blind + 4000 && this.rng.next() < 0.012 * (1 - this.skill)) this.blind = t + 700;
-      if (t > this.blind) scanTraffic(sim, gaps);
+      if (t > this.blind) { scanTraffic(sim, gaps); this.scanned = t; }
       if (spikes && spikes.ms !== this.strip) { this.strip = spikes.ms; this.sees = this.rng.next() < 0.7; } // (not everybody notices it in time)
       const wall = spikes && this.sees && lies(spikes, t) && spikes.z > this.z && spikes.z - this.z < 260 ? spikes.lane : -1;
       let best = this.lane, most = -1;
       for (const l of [this.lane, this.lane - 1, this.lane + 1]) {
         if (l < 0 || l >= ROAD.lanes) continue;
+        if (l !== this.lane && Math.abs(this.offset - ROAD.laneOffset(this.lane, -1)) > 0.9) continue; // (one lane after the other)
         const g = gaps[l], room = 3 + 5 * this.calm;
         if (l !== this.lane && (g.aheadGap < room + Math.max(0, v - g.aheadSpeed) * 0.35 || g.behindGap < room * 0.6)) continue;
         let score = Math.min(5, g.aheadGap / Math.max(1, v - g.aheadSpeed)) + (l === this.lane ? 0.5 : 0) + (l === wall ? -9 : 0) + this.rng.range(0, 0.4);
@@ -103,16 +106,18 @@ class Racer {
       }
       this.lane = best;
     }
-    const g = gaps[this.lane], q = s.carCurr, at = sim.road.pointAt(this.z + Math.max(12, 0.65 * v), ROAD.laneOffset(this.lane, -1));
+    // (Between two looks the cars go on: what was seen is that much older.)
+    const seen = gaps[this.lane], g = this.near, q = s.carCurr, at = sim.road.pointAt(this.z + Math.max(12, 0.65 * v), ROAD.laneOffset(this.lane, -1));
+    g.aheadSpeed = seen.aheadSpeed; g.aheadGap = seen.aheadGap - Math.max(0, ((v - seen.aheadSpeed) * (t - this.scanned)) / 1000) * this.skill;
     input.steer = steerToward(q.x, this.z, q.qx, q.qy, q.qz, q.qw, at.x, at.z, 2.6);
-    // As fast as a bend and the car in front allow; right behind a runner no faster than them, and slower when they are behind.
+    // As fast as a bend and the car in front allow (who drives badly brakes late); right behind a runner no faster than them, and slower when they are behind.
     let want = Math.min(90, Math.sqrt((8.5 - 1.5 * this.calm) / Math.max(1e-4, Math.abs(sim.road.lateralBend(this.z + v)))));
-    if (g.aheadGap < 90) want = Math.min(want, g.aheadSpeed + Math.max(0, g.aheadGap - 4 - 6 * this.calm) * 0.8);
+    if (g.aheadGap < 160) want = Math.min(want, g.aheadSpeed + Math.sqrt(2 * (9.5 - 4 * this.skill) * Math.max(0, g.aheadGap - 3 - 5 * this.calm)));
     if (prey !== null) {
       const ahead = prey.z - this.z, theirs = Math.hypot(prey.vx, prey.vz);
       if (ahead > 0 && ahead < 40) want = Math.min(want, theirs + 0.5 * (ahead - 11)); else if (ahead <= 0) want = Math.min(want, Math.max(12, theirs - 12));
     }
-    input.throttle = v < want ? 1 : 0; input.brake = v > want + 2 ? Math.min(1, 0.16 * (v - want)) : 0;
+    input.throttle = v < want ? 1 : 0; input.brake = v > want + 1.5 ? Math.min(1, 0.3 * (v - want)) : 0;
     if (extras && !this.police && sim.boost.full && input.throttle > 0 && (chased || g.aheadGap > 110)) sim.boost.use();
     sim.spikes = spikes; sim.step(input); this.look();
     if (!extras || this.police) return;
@@ -158,7 +163,7 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
         if (c.police) for (const r of runs) if (t >= r.until && (prey === null || (r.z > c.z - 5 ? prey.z <= c.z - 5 || r.z < prey.z : prey.z <= c.z - 5 && r.z > prey.z))) prey = r;
         c.step(t, prey, clocks.ms[c.slot] > 0 || cars.some((p) => p.police && c.z - p.z > 0 && c.z - p.z < 90), spikes, extras);
         const crash = c.sim.snapshot.crash;
-        if (crash && c.until <= t) {
+        if (crash && c.until === 0) {
           if (c.police) out.policeCrashed++; else out.crashed++;
           c.hit.z = crash.pz; c.hit.v = Math.hypot(crash.vx, crash.vz);
           c.until = t + rules.backS * 1000;

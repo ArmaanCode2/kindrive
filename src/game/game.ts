@@ -754,12 +754,11 @@ export class Game {
     if (crash && this.sim.snapshot.runTime * 1000 >= crashMs + COME_BACK_MS) this.comeBack(Math.max(START_Z, crash.pz - COME_BACK_M), speedBack(Math.hypot(crash.vx, crash.vz)));
   }
 
-  /** The others' cars and the wrecks near world z `z`, for whoever comes back there. */
+  /** The others' cars and wrecks near world z `z`, for whoever comes back there. (What we hit ourselves is gone by then.) */
   private inTheWayAt(z: number, you: number): Other[] {
-    const list: Other[] = [], { road, snapshot } = this.sim, wrecks = this.crash.wrecks, now = this.session?.timelineMs() ?? this.sim.snapshot.runTime * 1000;
+    const list: Other[] = [], { road } = this.sim, wrecks = this.crash.wrecks, now = this.session?.timelineMs() ?? this.sim.snapshot.runTime * 1000;
     const add = (x: number, at: number, speed: number): void => { if (Math.abs(at - z) < 600) list.push({ z: road.alongAt(x, at), offset: road.offsetAt(x, at), speed }); };
     for (let i = 0; i < MAX_PLAYERS; i++) if (i !== you && this.drawnValid[i]) add(this.drawnPoses[i].px, this.drawnPoses[i].pz, this.wreckDrawn[i] ? 0 : this.remoteSpeed[i]);
-    for (let i = 0; i < snapshot.wreckCount; i++) add(snapshot.wrecks[i].curr.x, snapshot.wrecks[i].curr.z + snapshot.originZ, 0);
     for (let i = 0; i < wrecks.trafficCount; i++) if (!wrecks.trafficAt(i).own) { const g = wrecks.trafficPose(i, now, this.frameNow, this.wreckModel, this.ghostPose); add(g.px, g.pz, 0); }
     return list;
   }
