@@ -84,7 +84,7 @@ export class App {
       solo: () => this.solo(),
       create: (nickname) => void this.create(nickname),
       join: (code, nickname) => this.join(code, nickname),
-      best: () => bestLine(game.best.value, game.speedUnits),
+      best: () => bestLine(game.best.of(store.get().traffic), game.speedUnits),
     }, this.nickname, driverPickers(store), soloSky.root, soloBack.root);
     this.lobby = new LobbyScreen(uiRoot, {
       toggleReady: () => this.session?.toggleReady(),
