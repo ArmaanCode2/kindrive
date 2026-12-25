@@ -123,12 +123,14 @@ const FRAGMENT_PICTURE = /* glsl */`
 	// (Out here: inside a condition the steps from pixel to pixel would not hold at its edge.)
 	vec2 kdDx = dFdx( vMapUv ), kdDy = dFdy( vMapUv ), kdSlope = vec2( 0.0 );
 	if ( vKdPart > 0.5 ) {
-		// Four places in every pixel, each in a picture twice as fine as usual: sharp, and still when it moves.
-		vec3 kdRead = 0.25 * ( textureGrad( map, vMapUv + 0.125 * kdDx + 0.375 * kdDy, 0.5 * kdDx, 0.5 * kdDy ).rgb + textureGrad( map, vMapUv - 0.125 * kdDx - 0.375 * kdDy, 0.5 * kdDx, 0.5 * kdDy ).rgb
-			+ textureGrad( map, vMapUv + 0.375 * kdDx - 0.125 * kdDy, 0.5 * kdDx, 0.5 * kdDy ).rgb + textureGrad( map, vMapUv - 0.375 * kdDx + 0.125 * kdDy, 0.5 * kdDx, 0.5 * kdDy ).rgb );
-		// Far off a thin stroke is a pale grey: there the ink counts for more, and a name can be read from further away.
+		// Four places in every pixel, each in a picture twice as fine as usual: sharp, and still when it moves. (Where a letter is a pixel or two: as usual, or it would flicker.)
 		vec2 kdSize = vec2( ${PLATE.pixels[0].toFixed(1)}, ${(PLATE.pixels[1] * ROWS).toFixed(1)} );
-		float kdSmall = max( length( kdDx * kdSize ), length( kdDy * kdSize ) ), kdInk = 1.0 - dot( kdRead, vec3( 0.3, 0.6, 0.1 ) ), kdMost = max( kdRead.r, max( kdRead.g, kdRead.b ) );
+		float kdSmall = max( length( kdDx * kdSize ), length( kdDy * kdSize ) );
+		vec2 kdFineX = kdDx * mix( 0.5, 1.0, smoothstep( 4.0, 11.0, kdSmall ) ), kdFineY = kdDy * mix( 0.5, 1.0, smoothstep( 4.0, 11.0, kdSmall ) );
+		vec3 kdRead = 0.25 * ( textureGrad( map, vMapUv + 0.125 * kdDx + 0.375 * kdDy, kdFineX, kdFineY ).rgb + textureGrad( map, vMapUv - 0.125 * kdDx - 0.375 * kdDy, kdFineX, kdFineY ).rgb
+			+ textureGrad( map, vMapUv + 0.375 * kdDx - 0.125 * kdDy, kdFineX, kdFineY ).rgb + textureGrad( map, vMapUv - 0.375 * kdDx + 0.125 * kdDy, kdFineX, kdFineY ).rgb );
+		// Far off a thin stroke is a pale grey: there the ink counts for more, and a name can be read from further away.
+		float kdInk = 1.0 - dot( kdRead, vec3( 0.3, 0.6, 0.1 ) ), kdMost = max( kdRead.r, max( kdRead.g, kdRead.b ) );
 		// (Ink, not dirt; and what has a colour, the sign or a picture in the name, keeps it.)
 		float kdMore = 0.65 * smoothstep( 1.5, 9.0, kdSmall ) * smoothstep( 0.12, 0.45, kdInk ) * smoothstep( 0.55, 0.2, ( kdMost - min( kdRead.r, min( kdRead.g, kdRead.b ) ) ) / max( kdMost, 0.01 ) );
 		kdRead *= max( 1.0 - kdInk * ( 1.0 + kdMore ), 0.0 ) / max( 1.0 - kdInk, 0.001 );
@@ -160,6 +162,9 @@ const FRAGMENT_GLOW = /* glsl */`
 			float kdOwn = max( dot( kdLit, kdA ), 0.0 ) * inversesqrt( kdNearA ) / kdNearA + max( dot( kdLit, kdB ), 0.0 ) * inversesqrt( kdNearB ) / kdNearB;
 			outgoingLight += diffuseColor.rgb * ( vec3( 1.0, 0.95, 0.85 ) * ( 0.012 * kdCarLights * kdOwn ) + vec3( 1.0, 0.05, 0.025 ) * ( ( 0.1 * kdCarLights + 0.32 * vKdPlate.w ) * ( 0.35 + 0.65 * smoothstep( 0.05, 0.27, abs( vKdPlate.x ) ) ) ) );
 		}
+		// However much light there is on it, white paper is never more than white: a glaring plate swallows its letters. (kdPaper: how bright the paper is here, whatever is written on it.)
+		float kdPaper = 0.78 * max( outgoingLight.r, max( outgoingLight.g, outgoingLight.b ) ) / max( max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ), 0.02 );
+		if ( kdPaper > 0.6 ) outgoingLight *= ( 1.05 - 0.45 * exp( ( 0.6 - kdPaper ) / 0.45 ) ) / kdPaper;
 	} else if ( vKdPart < -0.5 ) outgoingLight += vec3( 1.8, 1.64, 1.35 ) * kdCarLights;
 `;
 
