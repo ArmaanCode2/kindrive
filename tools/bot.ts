@@ -76,7 +76,7 @@ import type { CarId, Tune } from '../src/vehicle/cars';
 import type { SkyChoice } from '../src/world/conditions';
 import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
-import { acceptSample } from '../src/game/carState';
+import { acceptSample, poseRunMs } from '../src/game/carState';
 import { CrashDirector, type CrashFeedback, type DirectorContext } from '../src/game/crashDirector';
 import { SimulationCrashApi } from '../src/game/crashPorts';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
@@ -582,7 +582,7 @@ export class Bot {
   ownPlace(out: { ms: number; x: number; z: number; vx: number; vz: number }): boolean {
     const s = this.sim.snapshot;
     if (!this.driving || this.session?.localCrashView || this.director.flow.crashed) return false;
-    out.ms = s.runTime * 1000; out.x = s.carCurr.x; out.z = s.carCurr.z + s.originZ; out.vx = s.velocity.x; out.vz = s.velocity.z;
+    out.ms = poseRunMs(s); out.x = s.carCurr.x; out.z = s.carCurr.z + s.originZ; out.vx = s.velocity.x; out.vz = s.velocity.z;
     return true;
   }
 
@@ -965,7 +965,7 @@ export class Bot {
       const s = sim.snapshot;
       if (!s.frozen && !s.paused) {
         const c = s.carCurr;
-        this.history.record(session.appliedRunId, s.runTime * 1000, c.x, c.y, c.z + s.originZ);
+        this.history.record(session.appliedRunId, poseRunMs(s), c.x, c.y, c.z + s.originZ);
       }
     }
 

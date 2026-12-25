@@ -309,6 +309,7 @@ describe('GhostWreckView', () => {
     const view = new GhostWreckView(new THREE.Group());
     // Within the wheel polygon's flat (10-sided tyres sit a couple of cm above their true radius).
     const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThan(0.03);
+    for (const m of view.meshes) m.geometry.computeBoundingBox();
     for (let i = 0; i < MODELS.length; i++) near(view.meshes[i].geometry.boundingBox!.min.y, -trafficRestHeight(i));
     for (let i = 0; i < CAR_IDS.length; i++) near(view.meshes[LOOKS.length + i].geometry.boundingBox!.min.y, -PLAYER_REST_HEIGHT);
   });

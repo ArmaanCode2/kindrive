@@ -25,12 +25,16 @@ import { bestLine, winsLine } from '../ui/results';
 import { ResultsPanel } from '../ui/resultsPanel';
 import { RolePanel } from '../ui/rolePanel';
 import type { Game } from './game';
-import { MultiplayerSession } from './multiplayer';
+import type { MultiplayerSession } from './multiplayer';
 import { CRUISE, modeOf } from './race';
 import { createRoom, roomsClosed } from './roomApi';
 
 /** The room this tab is in (sessionStorage), so a reload rejoins it straight away. */
 const ACTIVE_ROOM_KEY = 'kindrive.activeRoom';
+/** What only rooms need is a file of its own: it comes with a room's link at once, else a moment after the menu. */
+let rooms: Promise<typeof import('./multiplayer')> | null = null;
+const roomPart = (): Promise<typeof import('./multiplayer')> => (rooms ??= import('./multiplayer').catch((err: unknown) => { rooms = null; throw err; }));
+const ROOM_PART_AFTER_MS = 1500;
 /** How often the lobby's link lights, and the vote in the run menu, are brought up to date. */
 const LINK_LIGHT_MS = 1000;
 
@@ -143,6 +147,8 @@ export class App {
       window.addEventListener(type, active, { capture: true, passive: true });
     }
     window.addEventListener('popstate', () => this.route());
+    const early = (): void => { roomPart().catch(() => { /* asked for again when it is needed */ }); };
+    if (roomCodeFromPath(location.pathname)) early(); else setTimeout(early, ROOM_PART_AFTER_MS);
     setInterval(() => { this.lobby.updateLinks(); this.runMenu.tick(); }, LINK_LIGHT_MS);
   }
 
@@ -176,6 +182,7 @@ export class App {
   }
 
   private solo(): void {
+    this.asked++;
     this.closeSession();
     this.lobby.hide();
     this.menu.hide();
@@ -230,7 +237,18 @@ export class App {
     const path = `${ROOM_LINK_PREFIX}${code}`;
     if (location.pathname !== path) history.pushState(null, '', path);
     writeKey(this.tab, ACTIVE_ROOM_KEY, code);
-    const session = new MultiplayerSession({
+    const mine = ++this.asked;
+    this.menu.setBusy(true, 'Joining…'); // (until its file is here: mostly it is)
+    roomPart().then((part) => { if (mine === this.asked) this.enter(part, code, nickname); }, () => {
+      if (mine !== this.asked) return;
+      this.menu.setBusy(false);
+      this.menu.showJoin(code);
+      this.menu.setStatus('A part of the game did not load. Check your connection and try again.', true);
+    });
+  }
+
+  private enter(part: typeof import('./multiplayer'), code: string, nickname: string): void {
+    const session = new part.MultiplayerSession({
       code, url: wsUrl(location, code), nickname, clientId: getClientId(this.tab), host: this.game.runHost,
       store: this.tab, // our crash in the current run survives a reload of this tab
       ...(code === this.made ? { sky: this.store.get().sky, traffic: this.store.get().traffic } : {}),
@@ -252,6 +270,7 @@ export class App {
   }
 
   private leave(): void {
+    this.asked++;
     this.closeSession();
     writeKey(this.tab, ACTIVE_ROOM_KEY, '');
     history.replaceState(null, '', '/');

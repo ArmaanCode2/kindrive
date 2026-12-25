@@ -392,12 +392,13 @@ export const CRACKS = /* glsl */`
 const FRAGMENT_COLOR = /* glsl */`
 	// In a tunnel: how much of sun and sky gets here (worksGlsl.ts). It is dry there: from here on kdWet is what is left of the water.
 	if ( kdTubes > 0.0 ) kdEnter( vKdLane, KD_TUBE_HEIGHT );
-	float kdDamp = kdWet * ( 1.0 - kdCover );
+	float kdRained = kdWet, kdDamp = kdWet * ( 1.0 - kdCover );
 	#define kdWet kdDamp
 	${WORKS_COLOR}
 	${POLICE_COLOR}
 	#ifdef KD_ROAD
-	vec4 kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) );
+	vec4 kdSoft = vec4( 0.5 );
+	if ( kdRained > 0.0 ) kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) ); // (asked of the uniform: a picture may only be read behind what is the same for all pixels)
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
 	// Old and new asphalt: stretches and patches of another shade, so the road does not repeat every 12 m.
 	vec2 kdPatch = vec2( floor( vKdLane.x / ${ROAD.laneWidth.toFixed(2)} + 0.5 ), mod( floor( vKdLane.y * ${G.patches} ), 25.0 ) );
@@ -575,7 +576,8 @@ const FRAGMENT_LIGHT = /* glsl */`
 	vec3 kdV = normalize( cameraPosition - vKdWorld );
 	float kdHeight = KD_HEIGHT;
 	vec3 kdSunHere = kdSun * ( vKdSunny * kdSunShare );
-	vec3 kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) );
+	vec3 kdLocal = vec3( 0.0 );
+	if ( kdLampColor.g > 0.0 ) kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) ); // (by day none burns)
 	if ( kdCover > 0.0 ) kdLocal = mix( kdLocal, kdTubeLamps( kdN ), kdCover ); // (a tunnel has lamps of its own)
 	if ( kdHead > 0.0 ) kdLocal += vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdHeadAt( vKdWorld, kdN ) );
 	if ( kdBeacons > 0.0 ) kdLocal += kdBeaconLight( vKdWorld, kdN );
@@ -656,7 +658,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		}
 		// The mirrored picture already shows the lamps; what is left is their long smear on the rough asphalt.
 		if ( kdBeacons > 0.0 ) kdSeen += kdBeaconMirror( vKdWorld, kdR, 1.6, 14.0 ) * mix( 1.0, 0.3, kdMirrorOn );
-		kdSeen += kdLampColor * ( mix( 1.5, 0.5, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
+		if ( kdLampColor.g > 0.0 ) kdSeen += kdLampColor * ( mix( 1.5, 0.5, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
 		float kdShare = clamp( kdFresnel * kdGloss * 1.25, 0.0, 0.92 );
 		outgoingLight = outgoingLight * ( 1.0 - kdShare ) + kdSeen * kdShare;
 		outgoingLight += kdSunHere * kdDisc * kdGloss * 0.5 * pow( max( dot( kdR, kdSunDir ), 0.0 ), mix( 60.0, 400.0, kdPuddle ) );

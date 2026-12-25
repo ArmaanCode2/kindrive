@@ -167,7 +167,7 @@ export class Mist {
     this.cockpit.rainGlass.hide(on); // (drops bend the sharp picture, and the wipers are outside)
     if (!on) return;
     const canvas = renderer.domElement, from = world.worldTexture ?? this.copy(renderer, canvas.width, canvas.height), used = world.worldTexture ? world.used : this.whole;
-    const { width, height } = from.image as { width: number; height: number }, w = Math.max(2, width >> 2), h = Math.max(2, height >> 2), hdr = world.worldTexture !== null;
+    const { width, height } = from.image as { width: number; height: number }, w = Math.max(2, canvas.width >> 2), h = Math.max(2, canvas.height >> 2), hdr = world.worldTexture !== null;
     if (!this.small || this.small.width !== w || this.small.height !== h || (this.small.texture.type !== THREE.UnsignedByteType) !== hdr) {
       this.small?.dispose();
       this.small = new THREE.WebGLRenderTarget(w, h, {

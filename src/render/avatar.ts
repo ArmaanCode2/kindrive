@@ -16,6 +16,7 @@ import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { SHAPES } from '../vehicle/shapes';
 import { personShapes, type PersonLevel } from './people';
 import { personPart } from './person';
+import { moving, showInstances } from './uploads';
 
 export { AVATAR_PARTS, type AvatarPart };
 
@@ -143,7 +144,7 @@ export class AvatarInstances {
       im.castShadow = false;
       im.receiveShadow = false;
       im.setColorAt(0, this.shirt.set(0xffffff)); // creates the colour buffer once
-      this.parent.add(im);
+      this.parent.add(moving(im));
       return im;
     };
     return { body: mesh(body), arms: this.splitArms ? mesh(arms) : null, head: mesh(head), bodies: 0, armed: 0 };
@@ -193,18 +194,9 @@ export class AvatarInstances {
 
   end(): void {
     for (const s of this.all) {
-      this.finish(s.body, s.bodies);
-      this.finish(s.head, s.bodies);
-      if (s.arms) this.finish(s.arms, s.armed);
-    }
-  }
-
-  private finish(im: THREE.InstancedMesh, n: number): void {
-    im.count = n;
-    im.visible = n > 0;
-    if (n > 0) {
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      showInstances(s.body, s.bodies);
+      showInstances(s.head, s.bodies);
+      if (s.arms) showInstances(s.arms, s.armed);
     }
   }
 }

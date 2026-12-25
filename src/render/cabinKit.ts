@@ -34,8 +34,11 @@ export function cabinOf(car: CarId, wanted = 2): Cabin {
   return c;
 }
 
+/** One that was made elsewhere (maker.ts). */
+export function takeCabin(id: CarId, level: Level, made: Cabin): void { if (!cabins.has(`${id} ${level}`)) cabins.set(`${id} ${level}`, made); }
+
 /** What has to be made for it, in pieces of a few milliseconds each. */
-export const cabinSteps = (id: CarId, level: Level): (() => void)[] => [...insideSteps(id, level), () => void cabinOf(id, level)];
+export const cabinSteps = (id: CarId, level: Level): (() => void)[] => (cabins.has(`${known(id)} ${Math.min(2, drawable(known(id), level))}`) ? [] : [...insideSteps(id, level), () => void cabinOf(id, level)]);
 
 const lowered = (g: THREE.BufferGeometry): THREE.BufferGeometry => g.clone().translate(0, -ORIGIN, 0);
 
