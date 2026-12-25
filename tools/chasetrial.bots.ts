@@ -21,18 +21,12 @@ const NOW: Rules = { top: POLICE_MORE.top, power: POLICE_MORE.engine, grip: POLI
 /** Until 2026-12-25, what has been tried then, and what is in the game. */
 const RULES: [string, Rules][] = ([
   ['before', { top: 1.05, power: 1.05, grip: 1, catchMs: 8000, crash: 'joins', backS: 4.5, keepMs: 0 }],
-  ['12 30', { ...NOW, top: 1.12, power: 1.3, grip: 1 }],
-  ['15 40 grip 6', { ...NOW, top: 1.15, power: 1.4, grip: 1.06 }],
-  ['15 45 grip 8', { ...NOW, top: 1.15, power: 1.45 }],
   ['now', NOW],
+  ['12 30', { ...NOW, top: 1.12, power: 1.3, grip: 1 }],
+  ['18 50', { ...NOW, top: 1.18, power: 1.5 }],
   ['now, 6 s', { ...NOW, catchMs: 6000 }],
-  ['now, gap 3', { ...NOW, gapMs: 3000 }],
-  ['now, 50 m', { ...NOW, within: 50 }],
+  ['now, open road rules', { ...NOW, within: 30, gapMs: 1000, far: 400, near: 200 }],
   ['now, head 5', { ...NOW, headS: 5 }],
-  ['now, R 80', { ...NOW, far: 200, near: 80 }],
-  ['now, 50 m gap 3', { ...NOW, within: 50, gapMs: 3000 }],
-  ['now, 50 m gap 3 R 80', { ...NOW, within: 50, gapMs: 3000, far: 200, near: 80 }],
-  ['now, 70 m gap 3', { ...NOW, within: 70, gapMs: 3000 }],
 ] as [string, Rules][]).filter(([name]) => wanted.some((w) => (w.startsWith('=') ? name === w.slice(1) : name.includes(w))));
 const SKILLS: [string, Skills][] = [['alike', { runners: 0.6, police: 0.6 }], ['good runners', { runners: 0.95, police: 0.4 }], ['good police', { runners: 0.4, police: 0.95 }]].filter(([who]) => (process.env.WHO ?? String(who)).includes(String(who))) as [string, Skills][];
 

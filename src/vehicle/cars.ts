@@ -98,11 +98,11 @@ export const RUNNER: CarSpec = {
   brakes: 7800, brakeFront: 0.66, drag: 0.44, downforce: 1.2, downFront: 0.44, lock: 25,
 };
 /**
- * The police car against it: 282 instead of 239 km/h, an engine like the sports car's, and the grip and brakes to use them. Found by trial
- * (tools/chasetrial.ts, normal traffic): of runners as good as the police 58 % are caught (with 5 % more of everything, as it was, 29 %), of
- * better ones 46 %; 300 m are made up in 83 s where there is little traffic.
+ * The police car against it: 275 instead of 239 km/h, an engine nearly like the sports car's, and the grip and brakes to use them. Found by
+ * trial (tools/chasetrial.ts): of runners as good as the police 55 to 60 % are caught, from very light to normal traffic (with 5 % more of
+ * everything, as it was, about 30 %). On full roads speed is worth little: see reachOf in game/chase.ts.
  */
-export const POLICE_MORE = { top: 1.18, engine: 1.5, grip: 1.08 } as const;
+export const POLICE_MORE = { top: 1.15, engine: 1.45, grip: 1.08 } as const;
 export const POLICE: CarSpec = {
   ...RUNNER, topSpeed: RUNNER.topSpeed * POLICE_MORE.top, engine: { ...RUNNER.engine, torque: RUNNER.engine.torque * POLICE_MORE.engine },
   gripFront: RUNNER.gripFront * POLICE_MORE.grip, gripRear: RUNNER.gripRear * POLICE_MORE.grip, brakes: RUNNER.brakes * POLICE_MORE.grip,

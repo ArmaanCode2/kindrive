@@ -25,9 +25,12 @@ export const CHASE_MS_PER_KM = 40_000;
 /** What the traffic changes, m and ms: how far behind counts, and what gap is forgiven; how far behind the last runner police may come back to the chase (`far`), and how near (`near`). */
 export interface Reach { readonly within: number; readonly gap: number; readonly far: number; readonly near: number }
 const OPEN: Reach = { within: CATCH_BEHIND_M, gap: CATCH_GAP_MS, far: 400, near: 200 };
-/** On a full road a faster car is worth little, and there is always somebody in between: police count from further away, are back sooner and nearer. (Found by trial: tools/chasetrial.ts.) */
-const BUSY: Reach = { within: 50, gap: 3000, far: 250, near: 100 }, PACKED: Reach = { within: 60, gap: 3000, far: 200, near: 80 };
-export const reachOf = (level: TrafficLevel): Reach => (level === 'packed' ? PACKED : level === 'busy' ? BUSY : OPEN);
+/**
+ * In heavy traffic and rush hour a faster car is worth little, and there is always somebody in between: police count from further away, and may
+ * come back sooner and nearer. By trial (tools/chasetrial.ts) 51 and 40 % of runners as good as the police are caught then, instead of 31 and 14.
+ */
+const FULL: Reach = { within: 50, gap: 3000, far: 200, near: 80 };
+export const reachOf = (level: TrafficLevel): Reach => (level === 'packed' || level === 'busy' ? FULL : OPEN);
 
 /** In place of who caught them: see ChaseState. */
 export const TOOK_OVER = -2;
