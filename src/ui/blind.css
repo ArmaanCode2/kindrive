@@ -119,6 +119,24 @@
   100% { scale: 1; }
 }
 
+/* A narrow window: the sign with place and time comes over from the middle, and the players' list needs the right side. */
+@media (max-width: 960px) {
+  .blind-team {
+    top: 104px;
+  }
+
+  .blind-notes {
+    left: 16px;
+    top: 186px;
+    transform: none;
+    max-width: calc(100vw - 300px);
+  }
+
+  .guiding .hud-toast {
+    top: max(31%, 280px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .blind-tap.now,
   .blind-hearts svg.now {

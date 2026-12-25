@@ -37,7 +37,10 @@ function answered(a: Answer): void {
   waiting.delete(a.n);
   clearTimeout(w.late);
   if (waiting.size === 0) { clearTimeout(idle); idle = setTimeout(() => { if (waiting.size === 0) stop(); }, IDLE_MS); }
-  if (a.parcel) w.done(unpack(a.parcel)); else w.failed(new Error(a.error));
+  try {
+    if (!a.parcel) throw new Error(a.error);
+    w.done(unpack(a.parcel));
+  } catch (err) { w.failed(err as Error); }
 }
 
 function send(order: Order): Promise<unknown> {
@@ -60,7 +63,14 @@ function send(order: Order): Promise<unknown> {
 }
 
 /** A finer level of a car. True: it is here and ready to be drawn; false: only its file is here, and its `steps` are to be done. Fails if it does not come. */
-export async function bringCar(id: CarId, level: 0 | 1): Promise<boolean> {
+export function bringCar(id: CarId, level: 0 | 1): Promise<boolean> {
+  const key = `${id} ${level}`; let c = coming.get(key);
+  if (!c) coming.set(key, (c = bring(id, level).finally(() => coming.delete(key))));
+  return c;
+}
+/** On their way: asked for twice (the quality was changed meanwhile) a level comes once. */
+const coming = new Map<string, Promise<boolean>>();
+async function bring(id: CarId, level: 0 | 1): Promise<boolean> {
   if (hasCar(id, level)) return false;
   try {
     const { made, cabin } = await send({ car: id, level, simple: packOf(id) }) as { made: [string, unknown][]; cabin: Cabin };

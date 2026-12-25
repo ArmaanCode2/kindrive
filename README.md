@@ -87,7 +87,7 @@ A mode for 3 to 8 drivers (it works with 2). After a minute the car in last plac
 - What you see on the road counts: whoever is furthest back is last. The clock at the top says when the next cut comes, and how much room you have.
 - When you are last, the edges of the picture turn red and a sign tells you whom to pass.
 - A crash puts you out too. A car that stands still, or whose driver lost the connection, is soon in last place. Of the last two, whoever is not connected at the cut loses.
-- The traffic gets dense much sooner than in a cruise, and the weather gets worse the longer it lasts, from a clear sky to rain and then a storm, unless the leader picked one.
+- The traffic gets dense much sooner than in a cruise (with Rush hour it is as dense as it gets from the start), and the weather gets worse the longer it lasts, from a clear sky to rain and then a storm, unless the leader picked one.
 - With two cars left there is a last half minute.
 
 ## Police chase
@@ -174,9 +174,10 @@ You pick how full the road is, right beside weather and time of day. The choice 
 | Very light | A nearly empty road, good to learn |
 | Light | Few cars, lots of room to pass |
 | Normal (default) | Some cars at first, more the further you drive |
-| Heavy | Many cars, look for the gaps |
-| Rush hour | As many cars as possible, for experts |
+| Heavy | Full lanes from the start, with good gaps: you change lanes all the time |
+| Rush hour | As many cars as possible, for experts. There is always a way through, one lane wide, and it winds from lane to lane |
 
+- Up to Normal the left lane is the fast one, cars drive in groups, and some pull out to overtake a lorry. With Heavy and Rush hour all three lanes go at about 86 km/h, as on a real full road.
 - **Solo:** in the start menu. The game remembers it.
 - **In a room:** the leader picks it in the lobby and everybody sees it. All players have the same cars on the road, also those who join late, watch or reload the page.
 - It counts in Cruise, Race, Last one out, Police chase and in the rounds of a party night. **Co-pilot** always has light traffic of its own, so there is nothing to pick there.
