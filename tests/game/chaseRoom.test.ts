@@ -60,7 +60,7 @@ describe('police chase, whole pages', () => {
     r.session.leaveCar();
     let after = 0;
     await p.go(30_000, () => {
-      for (const x of p.pages) if (x.session.inEpilogue) { after++; expect(x.session.policeMask).toBe(0b11); }
+      for (const x of p.pages) if (x.session.inEpilogue) { after++; expect(x.session.policeMask).toBe(1 << cop.session.you); }
     }, 3);
     expect(after).toBeGreaterThan(20);
     for (const x of p.pages) expect([x.room.phase, x.session.inEpilogue, x.session.policeMask]).toEqual(['lobby', false, 0]);
