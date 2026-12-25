@@ -62,6 +62,8 @@ export class App {
   private readonly pausePanel: PausePanel;
   /** Screen of the last render (opens the run menu on arriving at out / waiting). */
   private lastScreen: LobbyView['screen'] | null = null;
+  /** The run of the last render (-1: none). */
+  private menuRun = -1;
   private readonly local = storage('local');
   private readonly tab = storage('session');
   private nickname: string;
@@ -317,6 +319,7 @@ export class App {
     this.runMenu.close();
     if (this.results.mode === 'room') this.results.hide();
     this.lastScreen = null;
+    this.menuRun = -1;
     const s = this.session;
     if (!s) return;
     this.session = null;
@@ -339,6 +342,10 @@ export class App {
     this.soundOf(state, showResults);
     if (session.inEpilogue || showResults) this.lobby.hide();
     else this.lobby.render(view, session.sky, session.race, session.bumping, session.traffic, session.endless);
+    // A restart leads from one run right into the next: a menu opened in the last one is not to stand over it. (Whoever does not drive gets it anew, below.)
+    const run = state.room?.run?.runId ?? -1;
+    if (run >= 0 && this.menuRun >= 0 && run !== this.menuRun) { this.runMenu.close(false); this.lastScreen = null; }
+    this.menuRun = run;
     this.runMenu.render(view);
     this.game.runHud.render(view);
     if (showResults && results) this.results.showRoom(results, state.you, this.game.speedUnits, !!view.me?.ready, this.game.passes.points, state.room?.raced, winsLine(state.room?.players ?? []), (id) => this.faces.looks.get(id) ?? DEFAULT_LOOK, session.race.party ? MODE_NAMES[modeOf(session.race)] : '', this.resultsWait(view));

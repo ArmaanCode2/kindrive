@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { hashInts, unit } from '../src/core/prng';
 import { scheduledCarLook } from '../src/game/wrecks';
 import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, presence, scheduledCar, setTrafficAmount, START_CLEAR_SECONDS, START_CLEAR_Z, TRAFFIC_LEVELS, type TrafficAmount, type TrafficCar, type TrafficLevel } from '../src/traffic/conveyor';
-import { placeBack } from '../src/traffic/roomiest';
+import { APART, placeBack, placeWith } from '../src/traffic/roomiest';
 import { ROAD } from '../src/world/road';
 import { initPhysics } from '../src/physics/physics';
 import { closest, drive, driveCar, joinIn, perKm, together } from '../tools/traffictrial';
@@ -209,4 +209,22 @@ describe('there is always a way through', () => {
   it('whoever stands at the start for ten seconds, as the police do, is not run into when they set off', () => {
     for (const level of ['normal', 'packed'] as const) for (let k = 0; k < 4; k++) expect(joinIn('fortuner', 3000 + k * 7919, k, level, 10).rear, `${level}, slot ${k}`).toBe(false);
   }, 60_000);
+});
+
+describe('a police car that comes back with a runner', () => {
+  it.each(['normal', 'packed'] as const)('%s: is right behind them, in their lane or the next one, and hardly ever in somebody of the traffic; a second one further back', (level) => {
+    setTrafficAmount('normal', level);
+    const cars: TrafficCar[] = [];
+    let inside = 0;
+    for (let k = 0; k < 60; k++) {
+      const t = 40 + k * 5.3, run = placeBack(9, t, 1500 + k * 211, 23, 1), offset = ROAD.laneOffset(run.lane, -1);
+      for (const turn of [0, 1]) {
+        const p = placeWith(9, t, run.z - 20, offset, turn), gap = run.z - p.z - APART * turn;
+        expect(gap).toBeGreaterThanOrEqual(15); expect(gap).toBeLessThanOrEqual(30); expect(Math.abs(p.lane - run.lane)).toBeLessThanOrEqual(1);
+        const n = carsInRange(9, t, p.z - 12, p.z + 12, cars, OUR_LANE_INDEXES);
+        for (let i = 0; i < n; i++) if (Math.abs(cars[i].offset - ROAD.laneOffset(p.lane, -1)) < 2 && Math.abs(cars[i].z - p.z) < MODELS[cars[i].model].length / 2 + 2.2) inside++;
+      }
+    }
+    expect(inside).toBeLessThan(3); // (of 120: both lanes are full there)
+  });
 });

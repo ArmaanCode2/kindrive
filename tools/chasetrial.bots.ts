@@ -17,14 +17,17 @@ const wanted = (process.env.ONLY ?? '').split(';');
 const PART = Number(process.env.PART ?? 0), PARTS = Number(process.env.PARTS ?? 1), RIDES = Number(process.env.RIDES ?? 12);
 const DRIVERS = (process.env.DRIVERS ?? '2,3,5,8').split(',').map(Number), LEVELS = (process.env.LEVELS ?? 'normal,packed').split(',') as TrafficLevel[];
 
-const NOW: Rules = { top: POLICE_MORE.top, power: POLICE_MORE.engine, grip: POLICE_MORE.grip, catchMs: CATCH_MS, crash: 'back', backS: 3.5, slip: true };
+const NOW: Rules = { top: POLICE_MORE.top, power: POLICE_MORE.engine, grip: POLICE_MORE.grip, catchMs: CATCH_MS, crash: 'back', backS: 3.5, slip: true, together: true };
 /** Until 2026-12-25, what has been tried then, and what is in the game. */
 const RULES: [string, Rules][] = ([
   ['before', { top: 1.05, power: 1.05, grip: 1, catchMs: 8000, crash: 'joins', backS: 4.5, keepMs: 0, within: 30, gapMs: 1000, far: 400, near: 200 }],
   ['now', NOW],
-  // A runner who crashes on purpose at 6 s and stays behind the police: under which rule is that no way out?
+  // A runner who crashes on purpose at 6 s (or at 3), and then stays behind the police if they are ahead: is that a way out? `alone`: the police do
+  // not come back with them; `runs out`: nor does the clock stand while they are ahead. (Without such a crash 21 of 64 got away on 2026-12-25, with it 26, 59 and 64.)
   ['now, dodge', { ...NOW, dodgeMs: 6000 }],
-  ...[15, 25, 40].flatMap((s): [string, Rules][] => [[`keep ${s}`, { ...NOW, keepMs: s * 1000, runsOut: true }], [`keep ${s}, dodge`, { ...NOW, keepMs: s * 1000, runsOut: true, dodgeMs: 6000 }]]),
+  ['now, dodge at 3', { ...NOW, dodgeMs: 3000 }],
+  ['alone, dodge', { ...NOW, together: false, dodgeMs: 6000 }],
+  ['runs out, dodge', { ...NOW, together: false, runsOut: true, dodgeMs: 6000 }],
   ['12 30', { ...NOW, top: 1.12, power: 1.3, grip: 1 }],
   ['18 50', { ...NOW, top: 1.18, power: 1.5 }],
   ['now, 6 s', { ...NOW, catchMs: 6000 }],

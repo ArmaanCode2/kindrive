@@ -12,7 +12,7 @@ import { START_DELAY_MS, type PlayerInfo, type RoomSnapshot } from '../../src/ne
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../../src/physics/physics';
 import { ghostWreckPose } from '../../src/render/ghostWreck';
 import type { TrafficLevel } from '../../src/traffic/conveyor';
-import { placeBack } from '../../src/traffic/roomiest';
+import { placeBack, placeWith } from '../../src/traffic/roomiest';
 import { ROAD } from '../../src/world/road';
 import { steerToward } from '../../tools/driver';
 import { RoomWorld } from '../net/roomWorld';
@@ -56,8 +56,9 @@ export class Page {
         snapshot: sim.snapshot,
         startRun: (seed, slot, car, sky, race, tune, traffic) => { this.given = { seed, race, traffic }; sim.restartRun(seed, slot, car, sky, trafficOf(race), tune, traffic); this.director.resetRun(); },
         retune: (tune) => sim.retune(tune),
-        comeBack: (z, speed) => {
-          const at = placeBack(sim.trafficSeed, sim.runTime, z, speed, this.session.you, [], this.session.turnBack()); // (Game.comeBack; blind ones are always in the slow lane)
+        comeBack: (z, speed, beside) => {
+          const p = beside === undefined ? null : this.session.remotes[beside].pose;
+          const at = p ? placeWith(sim.trafficSeed, sim.runTime, z, sim.road.offsetAt(p.px, p.pz), this.session.turnBack()) : placeBack(sim.trafficSeed, sim.runTime, z, speed, this.session.you, [], this.session.turnBack()); // (Game.comeBack; blind ones are always in the slow lane)
           sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
           this.director.comeBack(this.session.you);
         },

@@ -32,6 +32,10 @@ export class ChaseSight {
     this.within = reach.within;
     this.clocks.gap = reach.gap;
     this.light(chase, players, remotes, own, sim, t);
+    for (const p of players) {
+      if (p.back?.with !== undefined) this.clocks.takes(p.back.with, p.id, p.back.ms);
+      if (p.back && t < p.back.ms && isPolice(chase, p.id, t)) this.clocks.leaves(p.id);
+    }
     for (let i = 0; i < players.length; i++) {
       const r = players[i];
       if (!hasCar(r) || isPolice(chase, r.id, t) || r.finish !== undefined) { this.clocks.stop(r.id); continue; }
@@ -43,6 +47,7 @@ export class ChaseSight {
         if (p.id === r.id || !(t >= catchesFrom(chase, p.id)) || !this.chased(p, remotes, own)) continue;
         if (this.z(p.id, remotes, own, sim) <= z) any = true;
         const d = this.apart(p.id, r.id, remotes, own, sim);
+        if (d >= 0) this.clocks.sees(r.id, p.id, t);
         if (d >= 0 && d < least) { least = d; by = p.id; }
       }
       this.clocks.step(r.id, t, by, any);
@@ -57,6 +62,12 @@ export class ChaseSight {
 
   /** And that time does not run out, since all police are ahead of them. */
   stands(slot: number): boolean { return slot >= 0 && this.clocks.stands(slot, this.t); }
+
+  /** The runner police car `slot` was right behind as they crashed, and may come back with; -1: there is none, or it is right behind somebody else by now. */
+  lost(slot: number): number {
+    const at = this.clocks.lost(slot, this.t), now = at < 0 ? -1 : this.catching(slot);
+    return now >= 0 && now !== at && this.waits(now) === 0 ? -1 : at;
+  }
 
   /** Seconds until that runner is caught, at least 1. */
   secondsLeft(slot: number): number { return Math.max(1, Math.ceil((CATCH_MS - this.clock(slot)) / 1000)); }

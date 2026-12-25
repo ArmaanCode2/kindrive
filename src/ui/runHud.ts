@@ -140,6 +140,9 @@ export class RunHud {
     this.viewerEl.hidden = text === '';
   }
 
+  /** Whether R is a vote now (police who can go back to the chase do that with it). */
+  votes(on: boolean): void { if (this.voteEl.hidden === on) this.voteEl.hidden = !on; }
+
   /** Show the roster during a run (any role: driving, riding, watching, out, waiting), or hide everything. */
   render(view: LobbyView | null): void {
     if (!view || !isRunScreen(view.screen)) {
