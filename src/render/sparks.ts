@@ -1,6 +1,7 @@
 // Sparks (P7C): where steel or concrete rubs a car, and when two cars hit. Each is a thin bright line along its way, white
 // at first, then orange, then gone; one instanced mesh for all of them, a ring of them over a preallocated array.
 import * as THREE from 'three';
+import { moving, showInstances } from './uploads';
 
 /** x y z, vx vy vz, age, life, height of the road. */
 const STRIDE = 9;
@@ -28,7 +29,7 @@ export class Sparks {
     this.mesh.visible = false;
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 4;
-    parent.add(this.mesh);
+    parent.add(moving(this.mesh));
     for (let i = 0; i < SPARKS; i++) this.s[i * STRIDE + 6] = 1; // over
   }
 
@@ -83,8 +84,6 @@ export class Sparks {
       this.mesh.setColorAt(n++, this.c.setRGB(6 * left, 6 * left * left * 0.75, 6 * left * left * left * 0.4));
     }
     this.alive = n;
-    this.mesh.count = n;
-    this.mesh.visible = n > 0;
-    if (n > 0) this.mesh.instanceMatrix.needsUpdate = this.mesh.instanceColor!.needsUpdate = true;
+    showInstances(this.mesh, n);
   }
 }

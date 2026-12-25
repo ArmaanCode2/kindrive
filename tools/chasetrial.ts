@@ -7,7 +7,7 @@ import { ClosePasses } from '../src/game/closePass';
 import { gateZ } from '../src/game/race';
 import { Simulation, type SimInput } from '../src/game/simulation';
 import { laneAt, lies, SPIKES, spikesIn, type Spikes } from '../src/game/spikes';
-import { LANES, MODELS } from '../src/traffic/conveyor';
+import { MODELS } from '../src/traffic/conveyor';
 import { ROAD } from '../src/world/road';
 import { newLaneGaps, scanTraffic, steerToward } from './driver';
 
@@ -80,7 +80,7 @@ class Racer {
     if (!extras.boost || this.police) return;
     // (It drives in the middle of its lane; somebody who wants the boost comes nearer: so often a pass in the next lane counts as a close one.)
     const p = this.passes; p.begin(t / 1000, this.z, this.offset, HALF, WIDE + NEXT_LANE, v);
-    for (const e of sim.traffic.entries.values()) { if (e.mode === 'hit') continue; const m = MODELS[e.model]; if (p.car(e.id, e.curr.z + sim.physics.originZ, e.offset, LANES[e.laneIndex].velocity, m.length, m.width) && this.rng.next() < CLOSE_SHARE) sim.boost.pass(Math.min(2, p.times)); }
+    for (const e of sim.traffic.entries.values()) { if (e.mode === 'hit') continue; const m = MODELS[e.model]; if (p.car(e.id, e.curr.z + sim.physics.originZ, e.offset, e.vz, m.length, m.width) && this.rng.next() < CLOSE_SHARE) sim.boost.pass(Math.min(2, p.times)); }
   }
 
   /** On the road again, or back near the others. */

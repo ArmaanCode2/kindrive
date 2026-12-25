@@ -45,6 +45,9 @@ export class PhysicsWorld {
   constructor() {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = PHYSICS_DT;
+    // After every step Rapier's script asks for every body and collider, some hundreds, whether it is new or gone: only the tearing of
+    // soft bodies makes or removes any by itself, and there are none here. It was most of a drive's garbage.
+    this.world.mapNewSoftBodies = () => {};
     this.events = new RAPIER.EventQueue(true);
   }
 

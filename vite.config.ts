@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { loadEnv, type Plugin } from 'vite';
 import { CAR_IDS, DEFAULT_CAR } from './src/vehicle/cars.ts';
+import { shaderComments } from './tools/shaderText.ts';
 import { firstVisitSize, tooBig } from './tools/sizeLimits.ts';
 import { defineConfig } from 'vitest/config';
 
@@ -117,7 +118,7 @@ export default defineConfig({
   define: {
     __KINDRIVE_BUILD__: JSON.stringify(BUILD),
   },
-  plugins: [rapierWasmFile(), sizeLimits(), wholePage((loadEnv('production', process.cwd(), 'KINDRIVE_').KINDRIVE_ORIGIN ?? '').replace(/\/+$/, '')), {
+  plugins: [rapierWasmFile(), shaderComments(), sizeLimits(), wholePage((loadEnv('production', process.cwd(), 'KINDRIVE_').KINDRIVE_ORIGIN ?? '').replace(/\/+$/, '')), {
     // dist/build-id.txt: lets headless bots join a deployed room with the matching build.
     name: 'kindrive-build-id',
     apply: 'build',
@@ -125,6 +126,7 @@ export default defineConfig({
       this.emitFile({ type: 'asset', fileName: 'build-id.txt', source: BUILD });
     },
   }],
+  worker: { format: 'es', plugins: () => [shaderComments()] }, // (one that fetches files of its own: render/makerWorker.ts)
   server: {
     // In development the game (Vite, 5173) talks to the room server through the same origin.
     proxy: {
@@ -135,6 +137,8 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 6000,
+    // Pictures stay files: written into the script (as text, a third bigger) the portraits would hold up the start of the game.
+    assetsInlineLimit: (file) => (file.endsWith('.webp') ? false : undefined),
     rolldownOptions: {
       input: {
         main: page('index.html'),
@@ -146,6 +150,7 @@ export default defineConfig({
         codeSplitting: { groups: [
           { name: 'three', test: /node_modules[\\/]three[\\/]/ },
           { name: 'cars', test: /render[\\/]models[\\/]heroData\.ts/ }, // (the traffic's)
+          { name: 'works', test: /world[\\/](works|regions)\.ts/ }, // (else the main file swallows them as soon as a file that loads late asks for the road)
         ] },
       },
     },

@@ -10,7 +10,7 @@
 import {
   crashWreckStart, ghostWreckRestTime, PLAYER_REST_HEIGHT, slideOf, trafficRestHeight,
 } from '../render/ghostWreck';
-import { LANES, carsInRange, type TrafficCar } from '../traffic/conveyor';
+import { scheduledCar } from '../traffic/conveyor';
 import { MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyMotion, type BodyState, type CrashReport } from '../net/protocol';
 import { newWorldPose, type WorldPose } from './crashPorts';
 import { copyBodyState, newBodyState } from './runEvents';
@@ -298,29 +298,11 @@ function moveApart(pose: WorldPose, d: WorldPose, s: number): void {
   pose.qz = aw * bz + ax * by - ay * bx + az * bw; pose.qw = aw * bw - ax * bx - ay * by - az * bz;
 }
 
-const LANE_SLOTS = 16777216; // conveyor ids: lane index * 2^24 + (slot & 0xffffff)
-const laneFilter: number[] = [0];
-const lookCars: TrafficCar[] = [];
-
-/**
- * Model and colour of scheduled traffic car `id` (the schedule picks them per slot, so any time works):
- * the conveyor's id carries the lane and the slot (24-bit, sign-extended here). False if no car is there.
- */
+/** Model and colour of scheduled traffic car `id` (the schedule picks them per slot, so any time works). False if no car is there. */
 export function scheduledCarLook(seed: number, id: number, tSeconds: number, out: { model: number; colorIndex: number }): boolean {
-  const li = Math.floor(id / LANE_SLOTS);
-  const lane = LANES[li];
-  if (!lane || !Number.isFinite(tSeconds)) return false;
-  const j24 = id - li * LANE_SLOTS;
-  const j = j24 >= LANE_SLOTS / 2 ? j24 - LANE_SLOTS : j24;
-  const z = j * lane.spacing + lane.velocity * tSeconds;
-  laneFilter[0] = li;
-  const n = carsInRange(seed, tSeconds, z - 0.5, z + 0.5, lookCars, laneFilter);
-  for (let i = 0; i < n; i++) {
-    const c = lookCars[i];
-    if (c.id !== id) continue;
-    out.model = c.model;
-    out.colorIndex = c.colorIndex;
-    return true;
-  }
-  return false;
+  const c = scheduledCar(seed, id, tSeconds);
+  if (!c) return false;
+  out.model = c.model;
+  out.colorIndex = c.colorIndex;
+  return true;
 }

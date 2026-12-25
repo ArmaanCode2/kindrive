@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics, PhysicsWorld } from '../src/physics/physics';
-import { LANES } from '../src/traffic/conveyor';
+import { LANES, scheduledCar } from '../src/traffic/conveyor';
 import { TrafficPhysics } from '../src/traffic/trafficPhysics';
 import { PlayerCar } from '../src/vehicle/playerCar';
 import { CHUNK, createChunkBuffers, writeChunk } from '../src/world/chunkGeometry';
@@ -96,7 +96,6 @@ describe('traffic physics', () => {
 
   it('never brings a hit car back after its wreck despawns', () => {
     const { road, physics } = setup(77);
-    const lane0 = LANES.findIndex((l) => l.side === -1 && l.lane === 0);
     const spawn = road.pointAt(60, ROAD.laneOffset(0, -1));
     const t0 = road.tangent(60);
     const yaw = Math.atan2(t0.x, t0.z);
@@ -122,7 +121,7 @@ describe('traffic physics', () => {
     expect(traffic.entries.has(hitId)).toBe(false);
     // Later, the player is right where that slot is scheduled to be: it must not respawn.
     const later = time + 30;
-    const slotZ = (hitId & 0xffffff) * LANES[lane0].spacing + LANES[lane0].velocity * later;
+    const slotZ = scheduledCar(1, hitId, later)!.z;
     traffic.preStep(1, later, DT, slotZ, pos, vel, 2.2);
     expect(traffic.entries.has(hitId)).toBe(false);
     expect(traffic.isDetached(hitId)).toBe(true);

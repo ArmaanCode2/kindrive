@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BODY_ORIGIN_HEIGHT, Simulation, type SimInput } from '../src/game/simulation';
 import { ClosePasses } from '../src/game/closePass';
 import { initPhysics } from '../src/physics/physics';
-import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from '../src/traffic/conveyor';
+import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, scheduledCar, type TrafficCar } from '../src/traffic/conveyor';
 import type { CarId } from '../src/vehicle/cars';
 import { SHAPES } from '../src/vehicle/shapes';
 import { steerToward } from '../tools/driver';
@@ -12,21 +12,23 @@ const SEED = 7, AT = 60;
 let sim: Simulation;
 beforeAll(async () => { await initPhysics(); sim = new Simulation(42); });
 
-/** A car of this kind that keeps its lane for the next seconds, on a straight and level road. */
+const targets = new Map<number, TrafficCar>();
+/** A car of this kind that keeps its lane and its speed for the next seconds, on a straight and level road. */
 function target(model: number): TrafficCar {
-  const cars: TrafficCar[] = [], later: TrafficCar[] = [];
-  for (let from = 2000; from < 90_000; from += 1000) {
+  const cars: TrafficCar[] = [], known = targets.get(model);
+  if (known) return known;
+  for (let from = 2000; from < 4_000_000; from += 1000) {
     const n = carsInRange(SEED, AT, from, from + 1000, cars, OUR_LANE_INDEXES);
     for (let i = 0; i < n; i++) {
       const c = cars[i];
-      if (c.model !== model || c.laneIndex > 1 || c.blink !== 0 || Math.abs(c.offset - LANES[c.laneIndex].offset) > 0.3) continue;
+      if (c.model !== model || c.laneIndex > 1 || c.blink !== 0 || Math.abs(c.offsetSpeed) > 0.1 || Math.abs(c.offset - LANES[c.laneIndex].offset) > 0.3) continue;
       let ok = true;
       for (let d = 0; d <= 200; d += 20) if (Math.abs(sim.road.lateralBend(c.z + d)) > 0.0009 || Math.abs(sim.road.elevationSlope(c.z + d)) > 0.025) ok = false;
       for (let s = 0.5; ok && s <= 6; s += 0.5) {
-        const m = carsInRange(SEED, AT + s, c.z + c.velocity * s - 1, c.z + c.velocity * s + 1, later, [c.laneIndex]), x = later.slice(0, m).find((q) => q.id === c.id);
-        if (!x || x.blink !== 0 || Math.abs(x.offset - LANES[c.laneIndex].offset) > 0.3) ok = false;
+        const x = scheduledCar(SEED, c.id, AT + s)!;
+        if (Math.abs(x.velocity - c.velocity) > 0.15 || x.blink !== 0 || Math.abs(x.offset - LANES[c.laneIndex].offset) > 0.3) ok = false;
       }
-      if (ok) return { ...c };
+      if (ok) { targets.set(model, { ...c }); return targets.get(model)!; }
     }
   }
   throw new Error(`no ${MODELS[model].name}`);
