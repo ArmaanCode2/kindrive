@@ -353,7 +353,7 @@ export class App {
     else this.lobby.render(view, session.sky, session.race, session.bumping, session.traffic, session.endless);
     // A restart leads from one run right into the next: a menu opened in the last one is not to stand over it. (Whoever does not drive gets it anew, below.)
     const run = state.room?.run?.runId ?? -1;
-    if (run >= 0 && this.menuRun >= 0 && run !== this.menuRun) { this.runMenu.close(false); this.lastScreen = null; }
+    if (run >= 0 && this.menuRun >= 0 && run !== this.menuRun) { this.runMenu.close(false); this.game.leaveCrashCamera(); this.lastScreen = null; }
     this.menuRun = run;
     this.runMenu.render(view);
     this.game.runHud.render(view);

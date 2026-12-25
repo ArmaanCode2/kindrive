@@ -759,7 +759,7 @@ export class MultiplayerSession {
   private syncTeams(): void {
     const room = this.state.room, now = this.localNow();
     if (!(now < this.teamsUntil)) return;
-    if (this.state.failure || room?.phase !== 'lobby' || modeOf(this.race) !== 'copilot' || (Number.isFinite(this.teamsAskedAt) && allGuided(room.players))) { this.teamsUntil = Number.NEGATIVE_INFINITY; return; }
+    if (this.state.failure || room?.phase !== 'lobby' || modeOf(this.race) !== 'copilot' || (Number.isFinite(this.teamsAskedAt) && allGuided(room.players.filter((p) => p.connected && !p.away)))) { this.teamsUntil = Number.NEGATIVE_INFINITY; return; }
     if (modeOf(room.race) !== 'copilot' || now - this.teamsAskedAt < CAR_ASK_MS || this.conn?.state !== 'open') return;
     this.teamsAskedAt = now;
     this.conn.sendControl({ t: 'teams' });

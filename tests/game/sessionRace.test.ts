@@ -204,6 +204,13 @@ describe('teams for Co-pilot', () => {
     for (let i = 0; i < 100; i++) frame(100);
     expect(told('teams')).toBe(1);
   });
+  it('are asked for once also with somebody offline, who gets no seat: nobody is moved again after that', () => {
+    lobby(); h.drop(h.join('c', { build: BUILD_ID })); link.pump();
+    me.chooseRace(choiceOf('copilot', 5)); me.makeTeams(); link.pump();
+    for (let i = 0; i < 100; i++) frame(100);
+    expect(seats().slice(0, 2)).toEqual(['driver', 'passenger']); expect(h.room.snapshot()!.players[2]).toMatchObject({ connected: false, role: 'driver' });
+    expect(told('teams')).toBe(1);
+  });
   it('come also when the room has missed the mode, or the wish itself', () => {
     for (const lost of ['race', 'teams'] as const) {
       h = new Harness(); lobby();
