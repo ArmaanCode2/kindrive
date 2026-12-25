@@ -143,8 +143,13 @@ const flat = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>):
   vertexShader: FULLSCREEN_VERTEX, fragmentShader, uniforms, depthTest: false, depthWrite: false, blending: THREE.NoBlending, toneMapped: false,
 });
 
+/** Haze under clouds: by day nobody sees a bank or a beam in so little fog, and the volume is not drawn. */
+const HAZE = 0.14;
+
 export class AirVolume {
   private level: VolumeLevel = 'off';
+  /** How much of the lights of cars is seen in the air, 0..1. */
+  private lampsShow = 1;
   /** Its pictures, the light of each cell and the sum; High has both sizes. */
   private readonly drawnIn: Partial<Record<'mid' | 'high', { cells: THREE.WebGLRenderTarget; sum: THREE.WebGLRenderTarget }>> = {};
   /** By day there are no lamps to show finely: High then does with the cells of Medium. */
@@ -189,11 +194,12 @@ export class AirVolume {
    */
   begin(fog: number, lit: number, seed: number, seconds: number, originZ: number, drawDistance: number, slope = 0): void {
     this.many = 0;
-    this.on = AIR_VOLUME > 0 && this.level !== 'off' && this.works !== false && (fog > 0.02 || lit > 0);
+    this.on = AIR_VOLUME > 0 && this.level !== 'off' && this.works !== false && (fog > HAZE || lit > 0);
     if (!this.on) return;
     this.size = this.level === 'high' && lit > 0 ? 'high' : 'mid';
     const u = this.uniforms, z = originZ - 0.35 * seconds, x = 0.6 * seconds, own = (seed >>> 0) % 4096;
-    const much = BANKS * Math.min(1, fog) ** 1.5;
+    const some = Math.min(1, Math.max(0, (fog - HAZE) / 0.12)), much = BANKS * Math.min(1, fog) ** 1.5 * some; // (it comes from nothing, so that nobody sees it switched on)
+    this.lampsShow = lit > 0 ? 1 : some;
     u.uBanks.value.set(Math.min(1, much), (THICK * much) / drawDistance, (0.8 * fog * fog) / drawDistance, 0);
     WORLD.kdVolumeThin.value = THIN * much;
     const round = (v: number): number => v - Math.floor(v);
@@ -220,7 +226,7 @@ export class AirVolume {
   /** A lamp of a car, `far` metres from the camera, with this light in the air before it: a headlight shines along (dx, dz), a tail lamp (neither) dyes the fog round it. */
   add(x: number, y: number, z: number, far: number, r: number, g: number, b: number, dx = 0, dz = 0): void {
     if (!this.on || far > CARS_SEEN || this.level === 'off') return;
-    const near = 1 - far / CARS_SEEN, k = CAR_AIR * near * near * (3 - 2 * near), much = (k * (r + g + b) * (dx === 0 && dz === 0 ? 12 : 1)) / (6 + far), // (a brake lamp before any headlight)
+    const near = 1 - far / CARS_SEEN, k = CAR_AIR * near * near * (3 - 2 * near), much = (this.lampsShow * k * (r + g + b) * (dx === 0 && dz === 0 ? 12 : 1)) / (6 + far), // (a brake lamp before any headlight)
       f = this.found, most = LEVELS[this.level].cars + 1;
     if (much <= 0) return;
     let i = Math.min(this.many, most);
@@ -229,7 +235,7 @@ export class AirVolume {
     if (this.many < most) this.many++;
     f.copyWithin((i + 1) * ONE, i * ONE, (this.many - 1) * ONE);
     const o = i * ONE;
-    f[o] = x; f[o + 1] = y; f[o + 2] = z; f[o + 3] = r * k; f[o + 4] = g * k; f[o + 5] = b * k; f[o + 6] = much; f[o + 7] = dx; f[o + 8] = dz;
+    f[o] = x; f[o + 1] = y; f[o + 2] = z; f[o + 3] = r * k * this.lampsShow; f[o + 4] = g * k * this.lampsShow; f[o + 5] = b * k * this.lampsShow; f[o + 6] = much; f[o + 7] = dx; f[o + 8] = dz;
   }
 
   /** Draw it, for the pictures of this camera drawn until end(): `width` and `height` in pixels. */

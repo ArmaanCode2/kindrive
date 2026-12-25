@@ -46,6 +46,12 @@ describe('the fog\'s volume', () => {
     expect(WORLD.kdVolumeDeep.value).toBe(0); // the mirror and the wet road have the fog of before
     a.setLevel('mid'); a.begin(0.3, 0.1, 1, 0, 0, 420); a.render(camera, 1600, 900);
     expect(drawn.slice(2)).toEqual(['768x162', '768x162']);
+    // In the haze under clouds there is nothing to see of it by day; it begins with no banks at all, so nothing jumps.
+    a.end(); a.begin(0.12, 0, 1, 0, 0, 420); a.render(camera, 1600, 900);
+    expect(WORLD.kdVolumeDeep.value).toBe(0);
+    a.begin(0.141, 0, 1, 0, 0, 420); expect(WORLD.kdVolumeThin.value).toBeLessThan(0.0005);
+    a.begin(0.12, 0.1, 1, 0, 0, 420); a.render(camera, 1600, 900); expect(WORLD.kdVolumeDeep.value).toBe(24); // (among lamps at night there is)
+    a.end(); drawn.splice(4);
     a.setLevel('off'); a.begin(1, 0.1, 1, 0, 0, 250); a.render(camera, 1600, 900);
     expect(drawn).toHaveLength(4);
     expect(WORLD.kdVolumeDeep.value).toBe(0);
