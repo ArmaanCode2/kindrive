@@ -247,9 +247,9 @@ export class Plates {
 
   begin(): void { this.n = 0; }
 
-  /** Both plates of a car as it is drawn. `brake` 0..1: its brake lights; `since`: seconds since its windscreen broke. */
-  car(slot: number, v: PlayerCarView, brake: number, since: number): void {
-    this.put(slot, v.carId, v.bodyPos, v.bodyRot, v.level, v.isPolice, v.dentIn, v.isFaded ? GHOST_OPACITY : 1, brake, since, 0, v.distance);
+  /** Both plates of a car as it is drawn. `brake` 0..1: its brake lights; `since`: seconds since its windscreen broke; `far`: metres to the camera. */
+  car(slot: number, v: PlayerCarView, brake: number, since: number, far = v.distance): void {
+    this.put(slot, v.carId, v.bodyPos, v.bodyRot, v.level, v.isPolice, v.dentIn, v.isFaded ? GHOST_OPACITY : 1, brake, since, 0, far);
   }
 
   /** The same for a car of the ghost view: its front is in as far as it goes. An ordinary one is folded as seen from physics' middle (GhostWreckView, lowered), a police car from the road. */

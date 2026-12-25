@@ -2792,7 +2792,8 @@ export class Game {
     if (!p) return;
     p.names(room, this.ownName, this.wreckDrawn);
     p.begin();
-    if (this.carView.seen) p.car(session && session.you >= 0 ? session.you : 0, this.carView, this.ownBrake, this.windshieldAge);
+    // (Our own car is always drawn in full, so it does not know how far off it is. In the menu it stands alone: the whole plate, with its sign.)
+    if (this.carView.seen) p.car(session && session.you >= 0 ? session.you : 0, this.carView, this.ownBrake, this.windshieldAge, this.modeName === 'menu' ? 0 : this.carView.bodyPos.distanceTo(this.rig.camera.position) * this.rig.lens);
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const v = this.remoteViews[slot];
       if (this.wreckDrawn[slot]) {

@@ -154,6 +154,10 @@ describe('Plates', () => {
     expect(size(0)).toBeCloseTo(own); expect(read('plateView', 1)).toEqual([0.5, 0.5, 1, 1]); expect(size(FAR.plate[0])).toBeCloseTo(own); expect(size(30)).toBeCloseTo(own * (1 + FAR.bigger));
     let last = 0; for (let far = 0; far < 40; far += 0.5) { const now = size(far); expect(now).toBeGreaterThanOrEqual(last - 1e-6); expect(now - last).toBeLessThan(last ? 0.012 : 1); last = now; } // (by degrees: nobody sees it grow)
   });
+  it('of our own car too, which is drawn in full from anywhere', () => {
+    const v = view(2), size = (far?: number): number => { plates.begin(); plates.car(2, v, 0, 0, far); plates.end(); return onCar(1, PLATE.wide / 2).distanceTo(onCar(1, -PLATE.wide / 2)); };
+    v.setDistance(0); const own = size(); expect(own).toBeCloseTo(PLACES[v.carId].rear.wide); expect(size(30)).toBeCloseTo(own * (1 + FAR.bigger)); expect(v.distance).toBe(0);
+  });
   it('of a police car hang on the push bar', () => {
     const v = view(0); v.setPolice(0); draw(0, v); expect(onCar(0, 0, 0, 0, v.bodyPos, v.bodyRot).z).toBeCloseTo(PLACES[v.carId].police.z[2], 5);
   });
