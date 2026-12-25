@@ -105,6 +105,11 @@ export function plantsSeen(l: Readonly<Light>, c: Readonly<Conditions>, drawDist
   return drawDistance * l.fogFar * (1 + ACROSS + stands) / l.lamps;
 }
 
+/** At night the smaller half of the trees and bushes ends from here on, metres: a wood keeps its outline, which the tall ones make, and gets lighter. */
+const SMALL_SEEN = 200;
+/** How far they are drawn. It comes in from far away while it gets dark, over some minutes of a run. */
+export const smallPlantsSeen = (l: Readonly<Light>): number => SMALL_SEEN / l.lamps;
+
 export function applyTierToScene(ctx: RenderContext, tier: Tier): void {
   ctx.sky.mesh.scale.setScalar(tier.drawDistance * 0.9);
   const shadows = tier.shadowMapSize > 0;

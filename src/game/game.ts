@@ -54,7 +54,7 @@ import { PoliceCars } from '../render/police';
 import { PlayerCarView } from '../render/playerCarView';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
-import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, plantsSeen, type RenderContext } from '../render/scene';
+import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, plantsSeen, smallPlantsSeen, type RenderContext } from '../render/scene';
 import { lightOf, newLight, type Light } from '../render/atmosphere';
 import { sunShown } from '../render/shafts';
 import { Glows } from '../render/glows';
@@ -2113,7 +2113,7 @@ export class Game {
     l.exposure *= 1 + 0.85 * this.eyes;
     l.carLights = Math.max(l.carLights, this.carCover);
     applyLight(this.ctx, l, c, this.tier.drawDistance, this.picture.hdr);
-    this.chunks.setSeen(plantsSeen(l, c, this.tier.drawDistance));
+    this.chunks.setSeen(plantsSeen(l, c, this.tier.drawDistance), smallPlantsSeen(l));
     if (this.benchmark) this.ctx.sun.shadow.autoUpdate = true; // measured with the shadows a day in the rain has
     WORLD.kdFine.value = this.tier.name === 'low' ? 0 : 1;
     updateWorld(l, c.wet, c.rain, this.windSeconds, this.runSeconds, road, camZ, this.originZ);
