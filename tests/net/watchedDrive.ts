@@ -268,15 +268,17 @@ const shaking = (x: readonly number[], around: number): Float64Array => Float64A
 
 /**
  * A traffic car beside the driver: how it shakes along the road against the own car, metres, picture by picture, as game.ts
- * draws it. It is the one that is nearest halfway: drive as fast as the traffic, and it stays beside.
+ * draws it, beyond what the two really do (it at a time that goes on as evenly as the display). It is the one that is
+ * nearest halfway: drive as fast as the traffic, and it stays beside.
  * `before`: at the time of the run clock, as it was. `gap`: how far ahead of us it is, metres.
  */
 export function trafficBeside(me: Drive, before = false): { shakes: Float64Array; gap: number; speed: number } {
   const pictures = me.pictures.filter((p) => p.at > 4000), half = pictures[pictures.length >> 1], cars: TrafficCar[] = [], n = carsInRange(TRAFFIC, half.ms / 1000, half.z - 60, half.z + 60, cars, OUR_LANE_INDEXES);
   let id = -1, near = Infinity;
   for (let i = 0; i < n; i++) if (Math.abs(cars[i].z - half.z) < near) { near = Math.abs(cars[i].z - half.z); id = cars[i].id; }
-  const gaps = pictures.map((p) => scheduledCar(TRAFFIC, id, (p.ms + (before ? 0 : p.shift)) / 1000)!.z - p.z);
-  return { shakes: shaking(gaps, 30), gap: gaps.reduce((a, b) => a + b, 0) / gaps.length, speed: scheduledCar(TRAFFIC, id, half.ms / 1000)!.velocity };
+  const at = (ms: number): number => scheduledCar(TRAFFIC, id, ms / 1000)!.z, even = pictures.reduce((s, p) => s + p.ms - p.at, 0) / pictures.length;
+  const off = pictures.map((p) => at(p.ms + (before ? 0 : p.shift)) - at(p.at + even));
+  return { shakes: shaking(off, 30), gap: pictures.reduce((s, p) => s + at(p.ms) - p.z, 0) / pictures.length, speed: scheduledCar(TRAFFIC, id, half.ms / 1000)!.velocity };
 }
 
 /** One number of every picture: what was shown minus what was real, from second `from` on. */

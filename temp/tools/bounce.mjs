@@ -48,10 +48,10 @@ const compare = (p, steps, sent, inside) => p.evaluate(([steps, sent, inside]) =
 try {
   const [ann, ben] = await Promise.all(['Ann', 'Ben'].map(page));
   await ann.goto(`${base}/?tier=${tier}&sky=clear-day`); await ann.getByPlaceholder('What friends call you').fill('Ann', { timeout: 90000 }); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//, { timeout: 30000 }); const link = `${ann.url()}?tier=${tier}&sky=clear-day`;
-  await join(ben, link, 'Ben'); await ann.waitForFunction(() => __app.currentSession?.state.room?.players?.length === 2, null, { timeout: 20000 });
-  if (!drives) await ben.evaluate((rides) => (rides ? __app.currentSession.chooseRole('passenger', { car: 0, seat: 1 }) : __app.currentSession.chooseRole('spectator')), rides); if (!drives) await ann.waitForFunction(() => __app.currentSession?.state.room?.players[1]?.role !== 'driver', null, { timeout: 15000 });
+  await join(ben, link, 'Ben'); await ann.waitForFunction(() => __app.currentSession?.state.room?.players?.length === 2, null, { timeout: 60000, polling: 250 });
+  if (!drives) await ben.evaluate((rides) => (rides ? __app.currentSession.chooseRole('passenger', { car: 0, seat: 1 }) : __app.currentSession.chooseRole('spectator')), rides); if (!drives) await ann.waitForFunction(() => __app.currentSession?.state.room?.players[1]?.role !== 'driver', null, { timeout: 40000, polling: 250 });
   for (const p of [ann, ben]) { await p.evaluate(() => __game.pacer.setCap(60)); const b = p.locator('[data-act=ready]:visible'); if (await b.count()) await b.click().catch(() => {}); }
-  await ann.waitForFunction(() => __app.currentSession?.driving && __app.currentSession.runMs() > 200, null, { timeout: 40000 });
+  await ann.waitForFunction(() => __app.currentSession?.driving && __app.currentSession.runMs() > 200, null, { timeout: 60000, polling: 250 });
   // Ann drives by herself, across the lanes; without traffic.
   const auto = (p, v0, from, swing) => p.evaluate(([v0, from, swing]) => { const g = __game, s = g.sim, r = s.road, step = s.step.bind(s), steps = (window.__steps = []), sent = (window.__sent = []), page = (window.__page = []); s.traffic.preStep = () => {}; let lane = from, laneAt = 0, v = v0;
     s.step = (input) => { const c = s.car.body.translation(), q = s.car.body.rotation(), z = c.z + s.physics.originZ, l = s.car.body.linvel(), sp = Math.hypot(l.x, l.z), t = s.tick / 60; if (t > laneAt) { laneAt = t + 4; lane = swing && lane === from ? from - 3.3 : from; v = v0 * (lane === from ? 1 : 0.9); }

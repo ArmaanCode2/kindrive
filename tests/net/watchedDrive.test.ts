@@ -71,8 +71,7 @@ describe("a friend's car, for who rides in it or watches it", () => {
     // By the clock it went ahead and back by a hand and more on a screen a little off 60 Hz, and by some centimetres from one picture to the next on any.
     expect(rms(was.shakes)).toBeGreaterThan(hz === 59 || hz === 61 ? 0.08 : 0.018);
     expect(worst(change(was.shakes))).toBeGreaterThan(0.04);
-    // (What is left is how the two really drive.)
-    expect(rms(now.shakes)).toBeLessThan(0.012);
-    expect(worst(change(now.shakes))).toBeLessThan(0.006);
+    expect(rms(now.shakes)).toBeLessThan(0.006);
+    expect(worst(change(now.shakes))).toBeLessThan(0.003);
   });
 });
