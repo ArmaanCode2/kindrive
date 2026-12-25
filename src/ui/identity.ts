@@ -48,7 +48,9 @@ export function loadNickname(store: KeyValueStore): string {
   }
 }
 
+/** (Not an empty one: the field is empty for a moment whenever a name is typed anew.) */
 export function saveNickname(store: KeyValueStore, nickname: string): void {
+  if (!nickname) return;
   try {
     store.setItem(NICKNAME_KEY, nickname);
   } catch {
