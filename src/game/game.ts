@@ -2098,7 +2098,7 @@ export class Game {
     this.hunted = last >= 0 && last === me;
     if (!view) return;
     // The bar: what fills it is different for the two sides.
-    const wait = session.spikesInMs(), boost = sim.boost, fresh = this.frameNow >= this.chaseTextAt; // (its words are made some times a second, not for every picture)
+    const wait = session.spikesInMs(), boost = sim.boost, fresh = this.frameNow >= this.chaseTextAt || this.chaseText === ''; // (its words are made some times a second, not for every picture)
     if (fresh) this.chaseTextAt = this.frameNow + CHASE_TEXT_MS;
     const aside = viewing || this.crash.flow.crashed || this.finish.past, lays = !aside && wait === wait, runs = !aside && !lays && this.runs(session);
     if (fresh) this.chaseText = lays ? (wait === 0 ? `Spikes: press ${this.extraKey}` : `Spikes in ${Math.ceil(wait / 1000)} s`) : !runs ? '' : boost.on ? 'Boost' : boost.full ? `Boost: press ${this.extraKey}` : 'Close passes fill the boost';
