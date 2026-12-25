@@ -90,8 +90,8 @@ export interface RunHost {
    * renderer's resets). Optional: without it a rejoining driver starts from the spawn slot.
    */
   restoreCar?(state: CarStateRecord): void;
-  /** Our car is on the road again after a crash, in the middle of the run (Simulation.comeBack plus the end of the crash scene): near world z `z`, rolling at `speed`, m/s. */
-  comeBack?(z: number, speed: number): void;
+  /** Our car is on the road again after a crash, in the middle of the run (Simulation.comeBack plus the end of the crash scene): near world z `z`, rolling at `speed`, m/s; `beside`: right behind the car of this player, who comes back too. */
+  comeBack?(z: number, speed: number, beside?: number): void;
 }
 
 export interface SessionOptions {
@@ -1145,11 +1145,12 @@ export class MultiplayerSession {
     if (this.takeTap()) this.conn.sendControl({ t: 'remove', id });
   }
 
-  /** Give up the car for this run (P3): out until the next run; passengers become spectators. */
-  leaveCar(): void {
+  /** Give up the car for this run (P3): out until the next run; passengers become spectators. `nobody`: the page does it, since nobody answers. */
+  leaveCar(nobody = false): void {
     const me = findPlayer(this.state.room, this.state.you);
     if (!this.conn || this.state.failure || this.state.room?.phase !== 'running' || !hasCar(me) || this.presentRunMs() < 0) return;
     this.leftRunId = this.state.room.run!.runId;
+    this.leftAlone = nobody;
     this.leaveSentAt = Number.NEGATIVE_INFINITY;
     this.syncLeave(this.localNow());
   }
@@ -1159,10 +1160,11 @@ export class MultiplayerSession {
     const { room, you } = this.state;
     if (this.leftRunId < 0 || now - this.leaveSentAt < CRASH_RESEND_MS || this.conn?.state !== 'open') return;
     if (room?.run?.runId !== this.leftRunId || !hasCar(findPlayer(room, you))) { this.leftRunId = -1; return; }
-    this.conn.sendControl({ t: 'leaveCar' });
+    this.conn.sendControl(this.leftAlone ? { t: 'leaveCar', away: true } : { t: 'leaveCar' });
     this.leaveSentAt = now;
   }
   private leftRunId = -1;
+  private leftAlone = false;
   private leaveSentAt = Number.NEGATIVE_INFINITY;
 
   /** H: honk the car we drive or ride in. Plays at once locally; false if there is no car or too soon. */
@@ -1253,7 +1255,7 @@ export class MultiplayerSession {
     const speed = last >= 0 ? Math.min(CATCH_UP_FASTEST, Math.max(COME_BACK_SLOWEST, this.remotes[last].pose.vz)) : speedBack(hit === null ? 0 : Math.hypot(hit.vx, hit.vz));
     this.ownCrash = null;
     this.schedule.reset(); // (the first place of this life goes out at once)
-    this.opts.host.comeBack?.(Math.max(z, startZ(0)), speed);
+    this.opts.host.comeBack?.(Math.max(z, startZ(0)), speed, beside >= 0 && last >= 0 ? beside : undefined);
   }
 
   /** How many others come back at about the same moment and place as we do, and before us: each is put behind the one before (roomiest.ts). Every page counts the same. In a chase the runners are in front. */

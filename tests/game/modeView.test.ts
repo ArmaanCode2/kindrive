@@ -101,9 +101,10 @@ function chaseRoom(you: number, places: number[], t: number, more: { joined?: { 
   const r = room(you, places, undefined, Number.NaN, choiceOf('chase', 5));
   const at = { t };
   r.set({
-    chase, timelineMs: () => at.t, runMs: () => at.t, heldMs: () => more.held ?? 0, raceEndsInMs: () => 100_000, farBehind: false, get lostRunner() { return more.lost ?? -1; },
+    chase, timelineMs: () => at.t, runMs: () => at.t, heldMs: () => more.held ?? 0, raceEndsInMs: () => 100_000, farBehind: false,
     sight: { waits: () => more.waits ?? 0, stands: () => more.stands ?? false, clock: (i: number) => more.clock?.[i] ?? 0, secondsLeft: (i: number) => Math.max(1, Math.ceil((8000 - (more.clock?.[i] ?? 0)) / 1000)), catching: () => more.catching ?? -1, share: (i: number) => (more.clock?.[i] ?? 0) / 8000, helped: () => more.helped ?? -1, behind: () => 0 },
   });
+  Object.defineProperty(r.session, 'lostRunner', { get: () => more.lost ?? -1 });
   return { ...r, chase, at, more };
 }
 

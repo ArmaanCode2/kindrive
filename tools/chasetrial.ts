@@ -9,7 +9,7 @@ import { gateZ } from '../src/game/race';
 import { Simulation, type SimInput } from '../src/game/simulation';
 import { laneAt, lies, SPIKES, spikesIn, type Spikes } from '../src/game/spikes';
 import { MODELS, type TrafficLevel } from '../src/traffic/conveyor';
-import { placeBack } from '../src/traffic/roomiest';
+import { placeBack, placeWith } from '../src/traffic/roomiest';
 import { POLICE, RUNNER } from '../src/vehicle/cars';
 import { ROAD } from '../src/world/road';
 import { newLaneGaps, scanTraffic, steerToward } from './driver';
@@ -151,8 +151,10 @@ class Racer {
   /** On the road again, or back near the others: where there is room. */
   put(seed: number, t: number, z: number, speed: number, others: readonly Racer[]): void {
     const at = placeBack(seed, t / 1000, z, speed, this.slot, others.filter((o) => o !== this && !o.done && t >= o.until).map((o) => ({ z: o.z, offset: o.offset, speed: o.vz })));
-    this.lane = at.lane; this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed); this.passes.hit(); this.look();
+    this.stand(at.z, at.lane, speed);
   }
+
+  stand(z: number, lane: number, speed: number): void { this.lane = lane; this.sim.comeBack(z, ROAD.laneOffset(lane, -1), speed); this.passes.hit(); this.look(); }
 }
 
 /** The police car of these rules, and as it is in the game again. */
@@ -204,7 +206,7 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
           if (rules.crash === 'joins') c.put(seed, t, last.z - 200, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); else c.put(seed, t, c.hit.z - 50, Math.max(SLOWEST_BACK, c.hit.v / 2), cars);
         }
         const with_ = rules.together && c.police && c.until === 0 ? clocks.lost(c.slot, t) : -1, r = with_ < 0 ? undefined : runs.find((x) => x.slot === with_ && x.until === 0);
-        if (r) { r.back = r.back.t === t ? { t, n: r.back.n + 1 } : { t, n: 0 }; clocks.takes(with_, c.slot, t); c.put(seed, t, r.z - WITH_M - 12 * r.back.n, Math.max(SLOWEST_BACK, r.vz), cars); }
+        if (r) { r.back = r.back.t === t ? { t, n: r.back.n + 1 } : { t, n: 0 }; clocks.takes(with_, c.slot, t); const at = placeWith(seed, t / 1000, r.z - WITH_M, r.offset, r.back.n); c.stand(at.z, at.lane, Math.max(SLOWEST_BACK, r.vz)); }
         if (rules.turnsM !== undefined && c.police && t > head && t / 1000 > c.again && runs.every((r) => r.z < c.z - 20) && t >= last.until) { c.again = t / 1000 + CATCH_UP_S; c.put(seed, t, last.z - within - rules.turnsM, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); }
         if (!c.police && c.z >= gate) { c.done = true; out.away++; out.won = 1; clocks.stop(c.slot); }
         if (c.police && t > head + 5000 && t / 1000 > c.again && last.z - c.z > far) { c.again = t / 1000 + CATCH_UP_S; c.put(seed, t, last.z - near, Math.min(45, Math.max(SLOWEST_BACK, last.vz)), cars); }

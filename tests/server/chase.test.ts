@@ -406,7 +406,7 @@ describe('police chase', () => {
   const behind = (): { d: Drive; r: number; c: number } => {
     const d = new Drive(3), [r, far] = d.runners, c = d.cop;
     d.pass(HEAD_START_MS);
-    d.cars[far] = { x: 0, z: 2000, v: 40 }; d.cars[r] = { x: 0, z: 1000, v: 40 }; d.cars[c] = { x: 1, z: 980, v: 40 };
+    d.cars[far] = { x: 0, z: 1100, v: 45 }; d.cars[r] = { x: 0, z: 1000, v: 40 }; d.cars[c] = { x: 1, z: 980, v: 40 };
     d.pass(CATCH_MS - 3000);
     d.crash(r);
     return { d, r, c };
@@ -440,7 +440,7 @@ describe('police chase', () => {
     expect(lives(c)).toBe(0);
     const o = new Drive(3), [a, far] = o.runners;
     o.pass(HEAD_START_MS);
-    o.cars[far] = { x: 0, z: 2000, v: 40 }; o.cars[a] = { x: 0, z: 1000, v: 40 }; o.cars[o.cop] = { x: 1, z: 900, v: 40 };
+    o.cars[far] = { x: 0, z: 1100, v: 45 }; o.cars[a] = { x: 0, z: 1000, v: 40 }; o.cars[o.cop] = { x: 1, z: 900, v: 40 };
     o.pass(5000); o.crash(a); o.pass(400);
     o.h.send(o.socks[o.cop], { t: 'catchUp' });
     expect(o.room.players[o.cop].back).toBeUndefined();

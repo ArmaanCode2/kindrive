@@ -530,7 +530,8 @@ export function parseClientMessage(text: string): ParseResult {
       return seat === null ? BAD : { ok: true, msg: { t: 'role', role: 'passenger', seat } };
     }
     case 'leaveCar':
-      return { ok: true, msg: { t: 'leaveCar' } };
+      if (o.away !== undefined && o.away !== true) return BAD;
+      return { ok: true, msg: { t: 'leaveCar', ...(o.away ? { away: true } : {}) } };
     case 'remove':
       return isIntIn(o.id, 0, MAX_PLAYERS - 1) ? { ok: true, msg: { t: 'remove', id: o.id } } : BAD;
     case 'sky': {
@@ -1596,7 +1597,7 @@ export class Room<S> {
       return;
     }
     if (msg.t === 'role') return this.roleRequest(c, st, p, msg.role, msg.seat ?? null);
-    if (msg.t === 'leaveCar') return this.leaveCar(c, st, p);
+    if (msg.t === 'leaveCar') return this.leaveCar(c, st, p, msg.away === true);
     if (msg.t === 'remove') return this.removePlayer(c, st, p, msg.id);
     if (msg.t === 'sky') return this.setSky(c, st, p, msg.sky);
     if (msg.t === 'race') return this.setRace(c, st, p, msg.race);
@@ -1782,7 +1783,7 @@ export class Room<S> {
    * A driver on the road gives up the car: out for this run, passengers become spectators. Not during
    * the countdown (like restart): a free no-op before run time 0.
    */
-  private leaveCar(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
+  private leaveCar(c: Conn<S>, st: RoomState, p: PlayerRecord, nobody: boolean): void {
     if (st.phase !== 'running' || st.run === null || this.now < st.run.t0) return; // free
     if (p.status !== 'driving' && p.status !== 'paused') return; // free
     if (!this.spend(c)) return;
@@ -1790,6 +1791,8 @@ export class Room<S> {
     if (!onRoad(p)) return; // (that was their cut)
     this.goOut(st, c.slot, p, 'left', this.now);
     this.active(c, p);
+    // (Their page left the car, not they: nobody waits for them until they touch something, not even once the run is over.)
+    if (nobody) { p.away = true; p.activeAt = p.outSince = 0; this.attach(c, p); }
     this.settle();
   }
 

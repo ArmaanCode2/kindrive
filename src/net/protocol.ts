@@ -329,8 +329,8 @@ export type ClientMessage =
    * `denied` reply and change nothing.
    */
   | { t: 'role'; role: PlayerRole; seat?: SeatRef }
-  /** A driver gives up the car mid-run: status becomes out; their passengers become spectators. */
-  | { t: 'leaveCar' }
+  /** A driver gives up the car mid-run: status becomes out; their passengers become spectators. `away`: the page does it by itself, since nobody is at the wheel. */
+  | { t: 'leaveCar'; away?: true }
   /**
    * The leader removes player `id` from the lobby (an idle friend must not block the start for ever).
    * Ignored from anyone else, during a run, and for the leader's own id. They may join again.

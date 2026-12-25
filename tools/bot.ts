@@ -83,7 +83,7 @@ import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import type { Tap } from '../src/game/copilot';
 import { CRUISE, trafficOf, type RaceChoice } from '../src/game/race';
 import type { TrafficLevel } from '../src/traffic/conveyor';
-import { APART, placeBack, type Other } from '../src/traffic/roomiest';
+import { APART, placeBack, placeWith, type Other } from '../src/traffic/roomiest';
 import { RaceRun } from '../src/game/raceRun';
 import { laneAt } from '../src/game/spikes';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
@@ -386,7 +386,7 @@ export class Bot {
       snapshot: sim.snapshot,
       startRun: (seed, slot, car, sky, _race, tune, traffic) => this.startRun(seed, slot, car, sky, tune, traffic),
       retune: (tune) => sim.retune(tune),
-      comeBack: (z, speed) => this.comeBack(z, speed),
+      comeBack: (z, speed, beside) => this.comeBack(z, speed, beside),
       setBumps: (on) => {
         sim.setBumps(on);
         return sim.bumps;
@@ -988,10 +988,11 @@ export class Bot {
   readonly backs: { crash: number; at: number; gap: number; speed: number; before: number }[] = [];
 
   /** Our car is on the road again after a crash, as in the game. */
-  private comeBack(z: number, speed: number): void {
+  private comeBack(z: number, speed: number, beside = -1): void {
     const you = Math.max(0, this.you), { session, sim } = this, turn = session!.turnBack(), others: Other[] = [];
     for (let i = 0; i < session!.remotes.length; i++) { const r = session!.remotes[i], p = r.pose; if (i !== you && r.visible) others.push({ z: p.pz, offset: sim.road.offsetAt(p.px, p.pz), speed: p.vz }); }
-    const at = session!.blind ? { z: z - APART * turn, lane: 0 } : placeBack(sim.trafficSeed, sim.runTime, z, speed, you, others, turn), { lane } = at;
+    const p = beside >= 0 ? session!.remotes[beside].pose : null;
+    const at = session!.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(sim.trafficSeed, sim.runTime, z, sim.road.offsetAt(p.px, p.pz), turn) : placeBack(sim.trafficSeed, sim.runTime, z, speed, you, others, turn), { lane } = at;
     const c = this.crash;
     this.backs.push(c ? { crash: c.runMs, at: this.runTimeSec() * 1000, gap: c.state.pz - at.z, speed, before: Math.hypot(c.state.vx, c.state.vz) } : { crash: Number.NaN, at: this.runTimeSec() * 1000, gap: Number.NaN, speed, before: Number.NaN });
     this.sim.comeBack(at.z, ROAD.laneOffset(lane, -1), speed);
