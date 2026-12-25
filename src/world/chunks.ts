@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/physics';
 import { CONE, CROWN, LUMP, MAPPED, PALM_TOP, PlantShadows, shadowEnd } from '../render/plantShadows';
-import { DECOR_LAYER } from '../render/scene';
+import { DECOR_LAYER, SHADOW_AHEAD } from '../render/scene';
 import { sendPart } from '../render/uploads';
 import { CHUNK, CLOSED, createChunkBuffers, terrainHeight, writeChunk, type ChunkBuffers } from './chunkGeometry';
 import { BOULDER, newPlant, plantAt, tuftAt } from './planting';
@@ -463,7 +463,7 @@ export class ChunkManager {
       for (let j = 0; j < 3; j++) color[k * 3 + j] = tint[i * 3 + j];
       let mapped = 0;
       const by = from[i * 16 + 14] - car;
-      if (this.shadows && out < 26 && by > -48 && by < 76) for (const im of this.shade) if (im.userData.kind === kind && im.count < SHADE) { const a = im.instanceMatrix.array, c = im.count++; for (let j = 0; j < 16; j++) a[c * 16 + j] = from[i * 16 + j]; mapped = MAPPED; }
+      if (this.shadows && out < 26 && by > -48 && by < 66 + SHADOW_AHEAD) for (const im of this.shade) if (im.userData.kind === kind && im.count < SHADE) { const a = im.instanceMatrix.array, c = im.count++; for (let j = 0; j < 16; j++) a[c * 16 + j] = from[i * 16 + j]; mapped = MAPPED; }
       if (this.near && SHADOWS[kind] !== NONE) { const size = this.plantSize[kind], o = i * 16, w = Math.hypot(from[o], from[o + 2]); sheets.add(from[o + 12], from[o + 13], from[o + 14], size.wide * w, size.high * from[o + 5], slope[i * 2], slope[i * 2 + 1], SHADOWS[kind] + mapped, end[i * 3], end[i * 3 + 1], end[i * 3 + 2]); }
     }
     for (let m = 0; m < this.plants.length; m++) {
