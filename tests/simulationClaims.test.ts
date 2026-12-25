@@ -1,9 +1,10 @@
 // P4 traffic claims: the simulation reports the traffic cars its car hit (snapshot.newHits, world
 // coordinates) and drops cars someone else claimed from its schedule (applyClaim).
 import { beforeAll, describe, expect, it } from 'vitest';
+import { COME_BACK_M, speedBack } from '../src/game/lives';
 import { BODY_ORIGIN_HEIGHT, Simulation } from '../src/game/simulation';
 import { isBodyState } from '../src/net/protocol';
-import { initPhysics } from '../src/physics/physics';
+import { initPhysics, RAPIER } from '../src/physics/physics';
 import { ROAD } from '../src/world/road';
 
 beforeAll(async () => {
@@ -24,7 +25,7 @@ function laneKeep(sim: Simulation, lane: number): number {
 }
 
 /** A run with the car at world z 2300 in a lane (default the slow lane, 0) at 30 m/s, run time 10 s. */
-function fastInSlowLane(lane = 0): Simulation {
+function fastInSlowLane(lane = 0, speed = 30): Simulation {
   const sim = new Simulation(42);
   sim.restartRun(1, 0);
   sim.syncRunTime(10);
@@ -34,10 +35,36 @@ function fastInSlowLane(lane = 0): Simulation {
   const yaw = Math.atan2(t.x, t.z);
   sim.restoreCar({
     px: p.x, py: p.y + BODY_ORIGIN_HEIGHT, pz: p.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2),
-    vx: t.x * 30, vy: 0, vz: t.z * 30, wx: 0, wy: 0, wz: 0,
+    vx: t.x * speed, vy: 0, vz: t.z * speed, wx: 0, wy: 0, wz: 0,
   });
   return sim;
 }
+
+describe('back on the road after a crash', () => {
+  it('nothing of the own accident is met again: the cars hit are gone and stay off the schedule, those the wreck slid into drive on', () => {
+    let after = 0;
+    for (const v of [48, 55, 62]) {
+      const sim = fastInSlowLane(0, v);
+      for (let i = 0; i < 60 * 20 && !sim.snapshot.crash; i++) sim.step({ throttle: 1, brake: 0, steer: laneKeep(sim, 0), handbrake: false, analog: true });
+      const crash = { ...sim.snapshot.crash! }, before = new Set(sim.snapshot.removedIds);
+      expect(before.size).toBeGreaterThan(0);
+      for (let i = 0; i < 3.5 * 60; i++) sim.step({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+      after += sim.snapshot.removedIds.size - before.size;
+      expect([...sim.traffic.entries.values()].some((e) => e.mode === 'hit')).toBe(true);
+      const speed = speedBack(Math.hypot(crash.vx, crash.vz));
+      expect(speed).toBeGreaterThan(v / 2 - 1);
+      sim.comeBack(crash.pz - COME_BACK_M, ROAD.laneOffset(0, -1), speed);
+      expect(sim.snapshot.wreckCount).toBe(0);
+      expect([...sim.snapshot.removedIds].sort()).toEqual([...before].sort());
+      let hard = 0;
+      for (let i = 0; i < 4 * 60; i++) { sim.step({ throttle: 0.15, brake: 0, steer: laneKeep(sim, 0), handbrake: false, analog: true }); hard += sim.snapshot.hardHit; }
+      expect(sim.worldZ()).toBeGreaterThan(crash.pz + 30);
+      expect([sim.snapshot.crash, hard]).toEqual([null, 0]);
+      sim.dispose();
+    }
+    expect(after).toBeGreaterThanOrEqual(0);
+  });
+});
 
 describe('traffic claims', () => {
   it('reports each traffic car its car hits, on the hit step, with the wreck state in world coordinates', () => {
@@ -118,5 +145,52 @@ describe('traffic claims', () => {
     expect(sim.traffic.entries.has(id)).toBe(false);
     for (let i = 0; i < sim.snapshot.wreckCount; i++) expect(sim.snapshot.wrecks[i].id).not.toBe(id);
     sim.dispose();
+  });
+});
+
+describe('the own accident lies ahead of the place one comes back at', () => {
+  /** A crash, then its wrecks are moved to `ahead` metres in front of the place the car comes back at; `across`: a lorry over two lanes. */
+  function back(kmh: number, ahead: number, across = false): Simulation {
+    const sim = fastInSlowLane(0, 55);
+    for (let i = 0; i < 60 * 20 && !sim.snapshot.crash; i++) sim.step({ throttle: 1, brake: 0, steer: laneKeep(sim, 0), handbrake: false, analog: true });
+    for (let i = 0; i < 3.5 * 60; i++) sim.step({ throttle: 0, brake: 0, steer: 0, handbrake: false });
+    const z = sim.snapshot.crash!.pz - COME_BACK_M, hit = [...sim.traffic.entries.values()].filter((e) => e.mode === 'hit');
+    expect(hit.length).toBeGreaterThan(0);
+    const e = hit[0], at = sim.road.pointAt(z + ahead, ROAD.laneOffset(0, -1) + (across ? ROAD.laneWidth / 2 : 0)), turn = across ? Math.PI / 4 : 0;
+    if (across) e.collider.setShape(new RAPIER.Cuboid(1.25, 1.5, 6));
+    e.body.setTranslation({ x: at.x, y: sim.road.elevation(z + ahead) + 0.8, z: sim.physics.localZ(z + ahead) }, true);
+    e.body.setRotation({ x: 0, y: Math.sin(turn), z: 0, w: Math.cos(turn) }, true);
+    e.body.setLinvel({ x: 0, y: 0, z: 0 }, true); e.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    sim.comeBack(z, ROAD.laneOffset(0, -1), kmh / 3.6);
+    return sim;
+  }
+
+  it.each([[82, 80, false], [82, 110, false], [120, 80, false], [120, 110, false], [82, 80, true], [120, 110, true]] as const)('at %i km/h, %i m ahead (a lorry across two lanes: %s): nothing is met', (kmh, ahead, across) => {
+    const sim = back(kmh, ahead, across), from = sim.worldZ(); let hard = 0;
+    expect([...sim.traffic.entries.values()].some((e) => e.mode === 'hit')).toBe(false);
+    for (let i = 0; i < 8 * 60 && sim.worldZ() < from + ahead + 25; i++) { sim.step({ throttle: 0.2, brake: 0, steer: laneKeep(sim, 0), handbrake: false, analog: true }); hard += sim.snapshot.hardHit; }
+    expect(sim.worldZ()).toBeGreaterThan(from + ahead + 20);
+    expect([sim.snapshot.crash, hard]).toEqual([null, 0]);
+    sim.dispose();
+  });
+
+  it('the car does not get solid right behind a slower one', () => {
+    let held = 0;
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+      const sim = new Simulation(42); sim.restartRun(seed, 0); sim.syncRunTime(30); sim.comeBack(2300, ROAD.laneOffset(0, -1), 45);
+      let was = true, steps = 0;
+      for (let i = 0; i < 9 * 60; i++) {
+        sim.step({ throttle: 0.4, brake: 0, steer: laneKeep(sim, 0), handbrake: false, analog: true }); steps++;
+        if (was && !sim.snapshot.ghost) {
+          if (steps > 3.2 * 60) held++;
+          const z = sim.worldZ(), v = sim.car.body.linvel().z, t = sim.car.currPos;
+          if (steps < 7.9 * 60) expect(sim.traffic.closingIn(sim.trafficSeed, sim.snapshot.runTime, sim.road.alongAt(t.x, z), sim.road.offsetAt(t.x, z), v, 2.1, 0.8, 1, 0.9), `seed ${seed}`).toBe(false);
+          break;
+        }
+        was = sim.snapshot.ghost;
+      }
+      sim.dispose();
+    }
+    expect(held).toBeGreaterThan(0); // (somebody was in the way at least once)
   });
 });

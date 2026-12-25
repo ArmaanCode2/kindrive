@@ -3,15 +3,15 @@
 // from the known fields only, so nothing unexpected reaches the game.
 import { TOOK_OVER, type ChaseState } from '../game/chase';
 import { pickSpikes } from '../game/spikes';
-import { HEARTS, pickBlind, TAPS } from '../game/copilot';
+import { MOST_HITS, pickBlind, TAPS } from '../game/copilot';
 import { pickRace } from '../game/race';
 import { DEFAULT_LOOK, lookNamed } from '../game/characters';
 import { isTrafficLevel } from '../traffic/conveyor';
 import { CAR_IDS } from '../vehicle/cars';
 import { pickRunSky, pickSky } from '../world/conditions';
 import {
-  isLinkId, pickSignalData, isBodyMotion, isBodyState, isCrashReport, MAX_BUILD, MAX_NICKNAME, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
-  pickCrashReport, ROOM_CODE_PATTERN, type RunOutcome, type RunResult,
+  isLinkId, pickSignalData, isBodyMotion, isBodyState, isCrashReport, MAX_BUILD, MAX_GONE_IDS, MAX_NICKNAME, MAX_PLAYERS, MAX_TRAFFIC_ID, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
+  MAX_LIFE, pickCrashReport, ROOM_CODE_PATTERN, type RunOutcome, type RunResult,
   type DeniedReason, type ErrorCode, type PlayerInfo, type PlayerRole, type PlayerStatus, type Play, type RoomPhase,
   type RoomSnapshot, type RunInfo, type SeatRef, type ServerMessage,
 } from './protocol';
@@ -47,8 +47,6 @@ function isBool(v: unknown): v is boolean {
 
 /** Nobody wins more often in one evening. */
 const MAX_WINS = 100_000;
-/** Nor does a car come back more often in one run. */
-const MAX_LIFE = 100_000;
 const isTime = (v: unknown): v is number => isNum(v) && v >= 0 && v <= 1e9;
 
 function oneOf<T extends string>(v: unknown, set: readonly T[]): v is T {
@@ -90,8 +88,8 @@ function parsePlayer(v: unknown): PlayerInfo | null {
   }
   if (v.back !== undefined) {
     const b = v.back;
-    if (!isObj(b) || !isInt(b.life, 1, MAX_LIFE) || !isTime(b.ms) || !isNum(b.z)) return null;
-    player.back = { life: b.life, ms: b.ms, z: b.z };
+    if (!isObj(b) || !isInt(b.life, 1, MAX_LIFE) || !isTime(b.ms) || !isNum(b.z) || (b.far !== undefined && b.far !== true)) return null;
+    player.back = { life: b.life, ms: b.ms, z: b.z, ...(b.far ? { far: true } : {}) };
   }
   if (v.wins !== undefined) {
     if (!isInt(v.wins, 0, MAX_WINS)) return null;
@@ -141,7 +139,8 @@ function parseRun(v: unknown): RunInfo | null {
   if (!sky || !race || !Array.isArray(cars) || cars.length !== MAX_PLAYERS || !cars.every((c) => c === null || oneOf(c, CAR_IDS))) return null;
   if (v.bumping !== undefined && typeof v.bumping !== 'boolean') return null;
   if (v.traffic !== undefined && !isTrafficLevel(v.traffic)) return null;
-  return { runId, seed, t0, sky, cars: cars.slice() as RunInfo['cars'], race, ...(v.bumping === true ? { bumping: true } : {}), ...(v.traffic === undefined ? {} : { traffic: v.traffic }) };
+  if (v.endless !== undefined && typeof v.endless !== 'boolean') return null;
+  return { runId, seed, t0, sky, cars: cars.slice() as RunInfo['cars'], race, ...(v.bumping === true ? { bumping: true } : {}), ...(v.traffic === undefined ? {} : { traffic: v.traffic }), ...(v.endless === true ? { endless: true } : {}) };
 }
 
 function parseRoom(v: unknown): RoomSnapshot | null {
@@ -183,6 +182,8 @@ function parseRoom(v: unknown): RoomSnapshot | null {
     if (!isTrafficLevel(v.traffic)) return null;
     snapshot.traffic = v.traffic;
   }
+  if (v.endless !== undefined && typeof v.endless !== 'boolean') return null;
+  if (v.endless === true) snapshot.endless = true;
   if (v.play !== undefined) {
     const play = parsePlay(v.play);
     if (!play) return null;
@@ -220,7 +221,7 @@ function parseResult(v: unknown): RunResult | null {
     result.catches = v.catches;
   }
   if (v.hits !== undefined) {
-    if (!isInt(v.hits, 0, HEARTS)) return null;
+    if (!isInt(v.hits, 0, MOST_HITS)) return null;
     result.hits = v.hits;
   }
   if (v.pass !== undefined) {
@@ -293,6 +294,10 @@ export function parseServerMessage(text: string): ServerMessage | null {
       if (v.kind === 'claim') {
         if (!isInt(v.id, 0, MAX_TRAFFIC_ID) || !isInt(v.by, 0, MAX_PLAYERS - 1) || !isInt(v.runMs, 0, 1e9) || !isBodyState(v.state)) return null;
         return { t: 'event', kind: 'claim', id: v.id, by: v.by, at: v.at, runMs: v.runMs, state: pickBodyState(v.state) };
+      }
+      if (v.kind === 'gone') {
+        if (!Array.isArray(v.ids) || v.ids.length > MAX_GONE_IDS || !v.ids.every((x) => isInt(x, 0, MAX_TRAFFIC_ID))) return null;
+        return { t: 'event', kind: 'gone', ids: v.ids.slice() as number[], at: v.at };
       }
       if (v.kind === 'wreck') {
         if (!isInt(v.id, -1, MAX_TRAFFIC_ID) || !isInt(v.by, 0, MAX_PLAYERS - 1) || !isInt(v.runMs, 0, 1e9) || !isBodyState(v.state)) return null;

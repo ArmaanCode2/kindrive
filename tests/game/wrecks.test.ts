@@ -262,4 +262,20 @@ describe('scheduledCarLook', () => {
     const look = { model: -1, colorIndex: -1 };
     expect(scheduledCarLook(1, 99 * 16777216, 0, look)).toBe(false);
   });
+
+  it('the traffic somebody hit goes when they are back on the road, what others hit stays, and what is told late of it is not drawn either', () => {
+    const w = new GhostWrecks(), gone: number[] = [], left = () => Array.from({ length: w.trafficCount }, (_, i) => w.trafficAt(i).id).sort();
+    for (const [id, by, ms] of [[1, 0, 1000], [2, 1, 1500], [3, 0, 2000], [4, 0, 9000], [5, 1, 2500]]) w.addTraffic(id, state(), ms, 1, 1, false, by);
+    w.clearOf(0, Number.NEGATIVE_INFINITY);
+    expect(left()).toEqual([1, 2, 3, 4, 5]);
+    w.clearOf(0, 6000, (i) => gone.push(w.trafficAt(i).id));
+    expect(gone.sort()).toEqual([1, 3]);
+    expect(left()).toEqual([2, 4, 5]);
+    w.addTraffic(6, state(), 5000, 1, 1, false, 0);
+    expect(left()).toEqual([2, 4, 5]);
+    for (const id of [1, 3, 6]) expect(w.isClaimed(id)).toBe(true); // (they do not come back on the schedule)
+    w.reset();
+    w.addTraffic(1, state(), 1000, 1, 1, false, 0);
+    expect(left()).toEqual([1]); // another run
+  });
 });

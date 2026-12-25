@@ -45,6 +45,8 @@ export interface GameSettings {
   sky: SkyChoice;
   /** How full the road is in solo runs, from the next one on (in a room the leader chooses). */
   traffic: TrafficLevel;
+  /** Solo runs go on after a crash, from the next one on (in a room the leader chooses). */
+  endless: boolean;
   controls: {
     /** Multiplier on keyboard and gamepad steering, 0.5..1.5. */
     steeringSensitivity: number;
@@ -81,6 +83,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   driving: { car: DEFAULT_CAR, garage: { hatchback: 'swift', heavy: 'fortuner', sports: 'brz' }, look: DEFAULT_LOOK, gearbox: 'auto', abs: true, traction: true, stability: true, steering: true },
   sky: { ...RANDOM_SKY },
   traffic: DEFAULT_TRAFFIC,
+  endless: false,
   controls: { steeringSensitivity: 1, gamepadDeadzone: 0.12, gamepadRumble: true, invertLook: false },
   camera: { defaultView: 'chase', fovOffset: 0, speedBlur: true, movement: 1, mouseSensitivity: 1 },
   display: { units: 'kmh', showHud: true, showHints: true, calmLights: false },
@@ -154,6 +157,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     },
     sky: pickSky(r.sky) ?? { ...RANDOM_SKY },
     traffic: pick(r.traffic, TRAFFIC_LEVELS, D.traffic),
+    endless: bool(r.endless, D.endless),
     controls: {
       steeringSensitivity: num(c.steeringSensitivity, 0.5, 1.5, D.controls.steeringSensitivity),
       gamepadDeadzone: num(c.gamepadDeadzone, 0, 0.3, D.controls.gamepadDeadzone),
@@ -203,6 +207,7 @@ export class SettingsStore {
       driving: { ...v.driving, ...patch.driving },
       sky: { ...v.sky, ...patch.sky },
       traffic: patch.traffic ?? v.traffic,
+      endless: patch.endless ?? v.endless,
       controls: { ...v.controls, ...patch.controls },
       camera: { ...v.camera, ...patch.camera },
       display: { ...v.display, ...patch.display },

@@ -83,7 +83,7 @@ export class CrashFlow {
    * do now; each event fires once.
    */
   update(nowMs: number, runActive: boolean, moving = false, comesBack = false): CrashFlowEvent {
-    if (this.phase !== 'ragdoll' || (comesBack && runActive)) return 'none';
+    if (this.phase !== 'ragdoll' || (comesBack && (runActive || this.source === 'solo'))) return 'none';
     const elapsed = (nowMs - this.startedAt) / (moving ? LONGER : 1);
     if (this.source === 'solo') {
       if (elapsed < RESULTS_DELAY_MS) return 'none';
