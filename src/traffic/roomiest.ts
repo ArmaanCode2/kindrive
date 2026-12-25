@@ -1,6 +1,6 @@
 // Where to put somebody who comes back on the road: where the traffic, the others' cars and the wrecks leave them room, now and when they are
-// solid again. Asked on their own page alone; the others see the car where it says it is. (Loads with the police chase: in the other modes
-// nobody comes back, or, blind, always in the slow lane.)
+// solid again. Asked on their own page alone; the others see the car where it says it is. (Whoever drives blind always comes back in the
+// slow lane: Game.comeBack.)
 import { ROAD } from '../world/road';
 import { carsInRange, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
 
@@ -13,8 +13,9 @@ const LATER = 3, GAINED = 12;
 const AHEAD = 60, BEHIND = 25, OTHER = 12;
 /** Less than this between their middle and the next bumper is no room at all, m; and beside or in somebody is whoever is nearer than this. */
 const TIGHT = 9, BESIDE = 8;
-/** Everybody steps back by a distance of their own first, so that two who come back at the same moment are this far apart at least, m; and by all of them together where there is no room yet, so often. */
-const APART = 12, SLOTS = 8, TRIES = 4;
+/** Two who come back at the same moment are this far apart at least, m: the second one stands so much further back, and so on; and by all of them together everybody steps back where there is no room yet, so often. */
+export const APART = 12;
+const SLOTS = 8, TRIES = 4;
 
 const cars: TrafficCar[] = [];
 
@@ -38,9 +39,9 @@ function roomiest(seed: number, t: number, z: number, speed: number, own: number
   return enough;
 }
 
-/** Where the car of `slot` comes back near place `z`, rolling at `speed` m/s: in its own lane if that is about as good as another one. */
-export function placeBack(seed: number, t: number, z: number, speed: number, slot: number, others: readonly Other[] = []): { z: number; lane: number } {
-  const out = { z, lane: slot % ROAD.lanes }, first = z - APART * slot;
+/** Where the car of `slot` comes back near place `z`, rolling at `speed` m/s: in its own lane if that is about as good as another one. `turn`: how many others come back there at the same moment and before it (MultiplayerSession.turnBack). */
+export function placeBack(seed: number, t: number, z: number, speed: number, slot: number, others: readonly Other[] = [], turn = 0): { z: number; lane: number } {
+  const out = { z, lane: slot % ROAD.lanes }, first = z - APART * turn;
   for (let k = 0; k < TRIES; k++) if (roomiest(seed, t, first - APART * SLOTS * k, speed, slot % ROAD.lanes, others, out)) return out;
   roomiest(seed, t, first, speed, slot % ROAD.lanes, others, out);
   return out;

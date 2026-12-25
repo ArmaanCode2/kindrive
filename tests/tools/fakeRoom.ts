@@ -110,6 +110,7 @@ export class FakeHub {
   bumping = false;
   /** How full the road is from the next run on. */
   traffic: TrafficLevel = DEFAULT_TRAFFIC;
+  endless = false;
   raced: RaceChoice | null = null;
   raceEnds: number | null = null;
   /** Results of the run that ended last (null: none, or a run is under way). */
@@ -177,6 +178,7 @@ export class FakeHub {
       race: { ...this.race },
       ...(this.bumping ? { bumping: true } : {}),
       ...(this.traffic === DEFAULT_TRAFFIC ? {} : { traffic: this.traffic }),
+      ...(this.endless ? { endless: true } : {}),
       ...(this.raceEnds === null ? {} : { raceEnds: this.raceEnds }),
       ...(this.p4 ? { results: this.results ? this.results.map((r) => ({ ...r })) : null } : {}),
       ...(this.p4 && this.results && this.raced ? { raced: { ...this.raced } } : {}),
@@ -311,6 +313,9 @@ export class FakeHub {
         return;
       case 'traffic':
         if (p.leader) { this.traffic = msg.traffic; this.broadcast(); }
+        return;
+      case 'endless':
+        if (p.leader) { this.endless = msg.endless; this.broadcast(); }
         return;
       case 'finish':
         if (!this.finish(p, msg.runMs)) return;

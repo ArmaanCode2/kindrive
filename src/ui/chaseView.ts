@@ -1,5 +1,5 @@
-// What only a police chase shows on the page: the runner's boost, when the police may lay spikes, and over the last runner a name that
-// every police car sees from afar. A file of its own: it comes when the mode is picked. The page is touched only for what changed.
+// What only a police chase shows on the page: the runner's boost, when the police may lay spikes, and over the runner a police car is
+// after a name that it sees from afar. A file of its own: it comes when the mode is picked. The page is touched only for what changed.
 import './chase.css';
 import { el } from './dom';
 
@@ -32,7 +32,7 @@ export class ChaseView {
     if (text !== w.text) this.text.textContent = w.text = text;
   }
 
-  /** The last runner, at (x, y) of the picture, shares of its size from its top left corner; empty name: nobody. */
+  /** The runner they are after, at (x, y) of the picture, shares of its size from its top left corner; empty name: nobody. */
   hunt(name: string, far: string, x: number, y: number): void {
     const w = this.was, on = name !== '';
     if (on !== w.last) this.last.hidden = !(w.last = on);

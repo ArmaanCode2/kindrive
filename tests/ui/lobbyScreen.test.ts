@@ -40,7 +40,7 @@ beforeEach(() => {
   cars.append(new Tag('div'), new Tag('div'));
   const say = (what: string) => (): void => { did.push(what); };
   lobby = new LobbyScreen(page as unknown as HTMLElement, {
-    toggleReady: say('ready'), removePlayer: (id) => did.push(`remove ${id}`), chooseBumping: (on) => did.push(`bumping ${on}`), leave: say('leave'), retry: say('retry'), linkInfo: () => null, chooseRole: (role) => did.push(role),
+    toggleReady: say('ready'), removePlayer: (id) => did.push(`remove ${id}`), chooseBumping: (on) => did.push(`bumping ${on}`), chooseEndless: (on) => did.push(`endless ${on}`), leave: say('leave'), retry: say('retry'), linkInfo: () => null, chooseRole: (role) => did.push(role),
   }, (code) => `https://example.org/r/${code}`, cars as unknown as HTMLElement, skyPicker(say('sky'), say('traffic')), modePicker(say('mode'), say('teams')));
 });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -85,6 +85,14 @@ describe('the line of a closed group', () => {
 });
 
 describe('an open group', () => {
+  it('has the switch for endless respawns where a crash need not be the end, and says when it is on', () => {
+    const players = [player(0), player(1)], strict: RaceChoice = { ...choiceOf('race', 5), strict: true };
+    const shown = (race: RaceChoice, endless = true): [boolean, boolean] => { lobby.render(view(players, 0, race, undefined, { endless })); return [!act('endless').parent!.parent!.hidden, / endless respawns$/.test(line('road'))]; };
+    expect(shown(CRUISE, false)).toEqual([true, false]);
+    for (const race of [CRUISE, choiceOf('race', 5), choiceOf('chase', 5), copilot]) expect(shown(race), race.mode).toEqual([true, true]);
+    for (const race of [choiceOf('last'), strict, { ...PARTY[0] }]) expect(shown(race), race.mode).toEqual([false, false]);
+  });
+
   it('stays as the player left it while the room changes', () => {
     lobby.render(view([player(0), player(1)]));
     expect([open('seat'), open('road')]).toEqual([false, false]);
