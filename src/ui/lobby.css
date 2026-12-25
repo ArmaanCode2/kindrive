@@ -307,20 +307,6 @@
   color: var(--soft);
 }
 
-.switch-picker .race-strict {
-  margin-top: 0;
-}
-
-.switch-picker + .switch-picker {
-  margin-top: 6px;
-}
-
-.switch-help {
-  margin: 0 0 0 24px; /* (under the words, not under the box) */
-  font-size: 13px;
-  color: var(--muted);
-}
-
 .lobby .foot {
   border-top: 1px solid var(--line-soft);
 }

@@ -879,6 +879,21 @@ body {
   display: none;
 }
 
+/* A choice of yes or no with a line under it (ui/switchPicker.ts). */
+.switch-picker .race-strict {
+  margin-top: 0;
+}
+
+.switch-picker + .switch-picker {
+  margin-top: 6px;
+}
+
+.switch-help {
+  margin: 0 0 0 24px; /* (under the words, not under the box) */
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .run-panel {
   position: fixed;
   right: 20px;
@@ -1396,5 +1411,34 @@ body {
 
   .look-picture {
     max-width: 42px;
+  }
+
+  /* With a switch under the weather the menu still fits: closer together, and the switch without its line. */
+  .menu .switch-help {
+    display: none;
+  }
+
+  .menu .switch-picker {
+    margin: -4px 0 6px;
+  }
+
+  .panel.menu:has(> .switch-picker) {
+    padding-block: 8px;
+  }
+
+  .menu:has(> .switch-picker) .sign {
+    margin-bottom: 8px;
+  }
+
+  .panel.menu:has(> .switch-picker) > :is(.field, .sky-picker) {
+    margin-bottom: 8px;
+  }
+
+  .menu:has(> .switch-picker) .menu-actions {
+    gap: 6px;
+  }
+
+  .menu:has(> .switch-picker) .menu-best {
+    margin-top: 6px;
   }
 }

@@ -18,6 +18,7 @@ import { winsLine } from '../../src/ui/results';
 import { ResultsPanel } from '../../src/ui/resultsPanel';
 import { RolePanel } from '../../src/ui/rolePanel';
 import { skyPicker } from '../../src/ui/skyPicker';
+import { switchPicker } from '../../src/ui/switchPicker';
 
 interface Case {
   n: number; mode?: Mode; km?: number; party?: number; strict?: boolean; cloth?: 'thin' | 'thick'; lead?: boolean; me?: number; names?: string[];
@@ -50,6 +51,7 @@ function viewOf(s: Case, room: RoomSnapshot): LobbyView {
 
 const soloSky = skyPicker(did('sky'), did('traffic'));
 soloSky.show(store.get().sky, store.get().traffic, true);
+const extra = switchPicker('respawns', 'Endless respawns', 'After a crash you drive on from the same place.', did('respawns'));
 const menu = new StartMenu(root, { solo: did('solo'), create: did('create'), join: did('join'), best: () => 'Your best solo drive: 12.4 km, 3,250 points' }, 'Ann', driverPickers(store), soloSky.root);
 const lobby = new LobbyScreen(root, {
   toggleReady: did('ready'), removePlayer: did('remove'), chooseBumping: did('bumping'), leave: did('leave'), retry: did('retry'), chooseRole: did('role'),
@@ -67,7 +69,8 @@ Object.assign(window, {
   __show: (s: Case) => { if (!lobby.visible) clear(); const room = roomOf(s); lobby.render(viewOf(s, room), room.sky, room.race, room.bumping, room.traffic); lobby.updateLinks(); },
   __fail: (code: 'ROOM_FULL' | 'VERSION_MISMATCH' | 'NOT_FOUND') => { clear(); lobby.render(lobbyView(lobbyReducer(initialLobbyState('H7KQ2M'), { type: 'fatal', code, message: '' }))); },
   __connecting: () => { clear(); lobby.render(lobbyView(initialLobbyState('H7KQ2M'))); },
-  __menu: () => { clear(); menu.showHome(); },
+  /** `more`: with another switch under the weather, to see that it fits. */
+  __menu: (more?: boolean) => { clear(); menu.showHome(); extra.root.remove(); if (more === true) soloSky.root.after(extra.root); },
   __join: (code: string) => { clear(); menu.showJoin(code); },
   __pause: () => { clear(); pause.setOpen(true); },
   __runMenu: (s: Case & { status?: PlayerInfo['status']; crashed?: boolean }) => {
