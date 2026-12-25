@@ -14,8 +14,10 @@
 //   before. A guide who sees the road seconds late warns too late. But a line that stands still again within
 //   AGAIN_MS will go on doing so: then the delay that the longer of the last two needs is kept until it has
 //   been quiet for that long, or it would go up and down with every one of them (with the shorter one it did, where
-//   long and short ones take turns). A line that stays late for longer
-//   than the window has changed, and its places count as calm ones.
+//   long and short ones take turns). A line whose places keep coming late
+//   for longer than the window has changed, and they count as calm ones. A silence says nothing of that kind: what
+//   comes first after one was held up. So it does not count as time the line was late, and as long as nobody
+//   knows what is usual (the start) the first places are judged by those after them.
 // - Start: until the first sample is observed there is nothing to interpolate, so playback just trails
 //   the present by MAX_PLAYBACK_DELAY_MS; on the first advance() after a sample it starts at the delay
 //   the samples ask for (a jump forward, never back). A good link is at its short delay at once; a
@@ -93,9 +95,11 @@ class Clock implements PlaybackClock {
   private usual = Infinity;
   /** A standstill: its late places still come, or have not been over for long enough. */
   private standstill = false;
-  /** Present run time of its first and its latest late place. */
+  /** Present run time of its first late place (after the latest silence in it), and of its latest one. */
   private since = -Infinity;
   private lateAt = -Infinity;
+  /** Present run time of the latest place of all. */
+  private came = -Infinity;
   /** How late its latest place was, and that of the one shortly before it (-Infinity: there was none). */
   private peak = -Infinity;
   private peakBefore = -Infinity;
@@ -154,6 +158,14 @@ class Clock implements PlaybackClock {
       this.bucketMax[slot] = this.calmMax[slot] = -Infinity;
     }
     if (late > this.bucketMax[slot]) this.bucketMax[slot] = late;
+    if (now - this.came > EVEN_MS) {
+      if (this.usual === Infinity) {
+        this.standstill = true;
+        this.lateAt = now;
+      }
+      if (this.standstill) this.since = now;
+    }
+    this.came = now;
     if (late > this.usual + FAR_BEHIND_MS && !(this.standstill && now - this.since > LATENESS_WINDOW_MS)) {
       if (!this.standstill && now - this.since > SAME_MS) {
         this.peakBefore = now - this.lateAt < AGAIN_MS ? this.peak : -Infinity;
@@ -217,7 +229,7 @@ class Clock implements PlaybackClock {
     this.jump = this.hurry = this.standstill = false;
     this.pace = MAX_RATE_DEVIATION;
     this.usual = Infinity;
-    this.since = this.lateAt = this.peak = this.peakBefore = -Infinity;
+    this.since = this.lateAt = this.came = this.peak = this.peakBefore = -Infinity;
     this.bucketId.fill(-Infinity);
     this.target = MAX_PLAYBACK_DELAY_MS;
     this.playback = 0;
