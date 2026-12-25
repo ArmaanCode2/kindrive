@@ -20,8 +20,8 @@ const apart = (a: Lab, b: Lab) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[
 function shown(c: Rgb, l: Light): Lab {
   const film = (x: number) => Math.min(1, Math.max(0, (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14)));
   const v = each((k) => c[k] * l.exposure * 0.72), peak = Math.max(...v, 1e-5), whole = film(peak);
-  const o = each((k) => 0.5 * film(v[k]) + 0.5 * (v[k] / peak) * whole), grey = lum(o), red = (o[0] - Math.max(o[1], o[2])) / Math.max(o[0], 0.001);
-  const colour = 1.09 - (1 - l.colour) * (1 - smooth(0.35, 0.7, red)), [r, g, b] = each((k) => Math.max(0, grey + (o[k] - grey) * colour));
+  const o = each((k) => 0.5 * film(v[k]) + 0.5 * (v[k] / peak) * whole), grey = lum(o), most = Math.max(...o), strong = (most - Math.min(...o)) / Math.max(most, 0.001);
+  const colour = 1.09 - (1 - l.colour) * (1 - smooth(0.45, 0.75, strong)), [r, g, b] = each((k) => Math.max(0, grey + (o[k] - grey) * colour));
   const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
   const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047), y = f(0.2126 * r + 0.7152 * g + 0.0722 * b), z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
@@ -125,6 +125,13 @@ describe('the moods', () => {
     for (const sky of [l.skyTop, l.skyMid, l.skyLow]) expect(sky[2]).toBeGreaterThan(1.5 * sky[1]);
     expect(l.lamps).toBeGreaterThan(0.5); expect(l.lamps).toBeLessThan(0.98);
   });
+  it('dusk and dawn have more colour than there is, noon and night just what there is; and what is drawn is the curve these tests work with', () => {
+    for (const [hour, more] of [[19.1, 1.1], [18.6, 1.04], [6.2, 1.04], [13, 1], [23, 1]] as const) { const c = at('clear', hour)[0].colour; if (more === 1) expect(c).toBe(1); else { expect(c).toBeGreaterThan(more); expect(c).toBeLessThan(1.2); } }
+    expect(THREE.ShaderChunk.tonemapping_pars_fragment).toMatch(/float much = 1\.09;\s*if \( kdPale != 0\.0 \) \{[^}]*much -= kdPale \* smoothstep\( 0\.75, 0\.45, \( peak - min\( color\.r, min\( color\.g, color\.b \) \) \) \/ max\( peak, 0\.001 \) \);/);
+    // Grey asphalt and a pale sky change with it, a player's car does not: it is known by its colour.
+    const l = at('clear', 19.1)[0], plain = { ...l, colour: 1 }, moved = (c: Rgb): number => apart(shown(c, l), shown(c, plain));
+    expect(moved([0.3, 0.2, 0.26])).toBeGreaterThan(1); expect(moved([0.6, 0.05, 0.03])).toBeLessThan(0.01);
+  });
   it('rain: colder and darker than clouds alone, with less colour; a storm darker still', () => {
     for (const hour of [7, 13, 18.9]) {
       const [cloudy] = at('cloudy', hour), [rain] = at('rain', hour), [storm] = at('storm', hour);
@@ -132,7 +139,6 @@ describe('the moods', () => {
       const bright = (l: Light) => l.exposure * l.ambient * lum(l.above);
       expect(bright(rain)).toBeLessThan(0.85 * bright(cloudy)); expect(bright(storm)).toBeLessThan(0.85 * bright(rain));
       expect(rain.colour).toBeLessThan(0.75);
-      expect(at('clear', hour)[0].colour).toBe(1); // (never more than there is, not at dusk either)
     }
   });
   it('night: a deep blue sky, and the street lamps give a fifth less light than before the moods, all over the road', () => {
