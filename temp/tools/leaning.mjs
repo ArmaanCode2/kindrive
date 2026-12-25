@@ -5,7 +5,7 @@ const b = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-
 try {
   const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage(); p.on('pageerror', (e) => console.log('ERR', e.message.slice(0, 400)));
   await p.addInitScript(() => { window.WebSocket = function () { return { addEventListener() {}, send() {}, close() {} }; }; });
-  await p.goto(`http://127.0.0.1:${port}/?solo&tier=${E.TIER ?? 'high'}&sky=clear-day&seed=5`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 60000 }); await p.evaluate(() => { __game.restartRun(); __game.rig.setMode('chase'); }); await p.waitForFunction(() => __game.sim.runTime > 0.3, null, { timeout: 60000 });
+  await p.goto(`http://127.0.0.1:${port}/?solo&tier=${E.TIER ?? 'high'}&sky=clear-day&seed=5`); await p.waitForFunction(() => window.__game?.mode === 'solo', null, { timeout: 60000 }); await p.evaluate(() => { __game.restartRun(); __game.rig.setMode('chase'); }); await p.keyboard.down('KeyW'); await p.waitForFunction(() => __game.sim.runTime > 0.3, null, { timeout: 60000 }); await p.keyboard.up('KeyW'); // (a run begins with the first key)
   await p.evaluate(async () => {
     const g = __game, c = await import('/src/traffic/conveyor.ts'), d = await import('/tools/driver.ts'), sim = g.sim, seed = sim.trafficSeed, road = sim.road, list = [], T = 60; let who = null;
     for (let z = 3000; !who && z < 90000; z += 500) for (let i = 0, n = c.carsInRange(seed, T, z, z + 500, list, [0]); i < n && !who; i++) {
