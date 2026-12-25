@@ -46,6 +46,16 @@ describe("a friend's car, for who rides in it or watches it", () => {
     expect(watch(d, { ...o, view: 'cockpit', seed: 3 }).delayMs).toBeLessThan(watch(d, { ...o, view: 'cockpit', seed: 3, before: true }).delayMs + 6);
   });
 
+  it('does not shake while the picture catches up after a standstill of the line', () => {
+    const d = by(page(60)), o = { page: page(60), way: { ...GOOD, standstill: [8000, 1600] } as Way, seed: 3 }, back = 9.6;
+    const seat = watch(d, { ...o, view: 'cockpit' }), low = watch(d, { ...o, view: 'chase' }), late = (s: number): number => { let i = 0; while (seat.at[i] < s * 1000) i++; return seat.at[i] - seat.playback[i]; };
+    // (From a little after it began again: that the car goes on at once is no shaking.)
+    const from = back + 1.2, to = back + 8, up = rms(errorOf(seat, 3, from, to)), car = rms(errorOf(low, 8, from, to)), across = rms(errorOf(low, 9, from, to)), jump = worst(change(errorOf(seat, 3, from, to)), 1);
+    console.log(`after a standstill of 1.6 s: ${late(back + 0.1).toFixed(0)} ms late, after 4 s ${late(back + 4).toFixed(0)}, after 6 s ${late(back + 6).toFixed(0)}; seat ${up.toFixed(2)} px, car on the picture ${car.toFixed(2)} up and down, ${across.toFixed(2)} across, seat from one picture to the next ${jump.toFixed(2)} px`);
+    expect(late(back + 0.1)).toBeGreaterThan(1200); expect(late(back + 4.2)).toBeLessThan(500); expect(late(back + 6)).toBeLessThan(200);
+    expect(up).toBeLessThan(0.5); expect(car).toBeLessThan(0.8); expect(across).toBeLessThan(0.8); expect(jump).toBeLessThan(0.5);
+  });
+
   it('does not shake beside a friend who drives, either: it did by a hand and more from picture to picture', () => {
     for (const [a, b] of [[60, 60], [59, 60], [60, 59], [144, 75]]) {
       const d = by(page(a)), me = drive({ seed: 43, kmh: 110, seconds: 25, page: page(b) }), was = beside(d, me, GOOD, 2, true), now = beside(d, me, GOOD, 2);

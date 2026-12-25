@@ -1,9 +1,10 @@
 // PlaybackClock: the delay adapts within [80, 3000] ms to how late samples arrive, playback runs at
-// 98-102% of real time while it adapts (faster only when far behind), and never backwards.
+// 98-102% of real time while it adapts (faster only when far behind), and never backwards. A standstill of the
+// line that is over does not keep it long.
 import { describe, expect, it } from 'vitest';
 import {
-  createPlaybackClock, LATENESS_WINDOW_MS, MAX_CATCH_UP_RATE, MAX_PLAYBACK_DELAY_MS, MAX_RATE_DEVIATION, MIN_PLAYBACK_DELAY_MS,
-  PLAYBACK_LEAD_MS, RESYNC_MS,
+  CATCH_UP_GAIN, CATCH_UP_RATE, createPlaybackClock, LATENESS_WINDOW_MS, MAX_CATCH_UP_RATE, MAX_PLAYBACK_DELAY_MS, MAX_RATE_DEVIATION, MIN_PLAYBACK_DELAY_MS,
+  PLAYBACK_LEAD_MS, RESYNC_MS, VERY_LATE_MS,
 } from '../../src/net/playbackClock';
 import type { LinkProfile } from './playbackSim';
 import { arrivals, frameTimes, SEND_MS } from './playbackSim';
@@ -318,10 +319,77 @@ describe('PlaybackClock', () => {
     };
     run(2000, 2500);
     expect(now - t).toBeCloseTo(2600, 0);
-    const top = run(LATENESS_WINDOW_MS + 30_000, 30); // the link is good again
-    expect(now - t).toBeLessThan(500);
-    expect(top).toBeLessThanOrEqual(1.1 + 1e-9);
-    expect(top).toBeGreaterThan(1.05);
+    const top = run(LATENESS_WINDOW_MS + 10_000, 30); // the link is good again
+    expect(now - t).toBeCloseTo(30 + PLAYBACK_LEAD_MS, 0);
+    expect(top).toBeLessThanOrEqual(1 + MAX_CATCH_UP_RATE + 1e-9);
+    expect(top).toBeGreaterThan(1.45);
+  });
+
+  describe('after a standstill of the line', () => {
+    interface Seen { at: number; late: number; rate: number }
+    /** Three cars over one line, watching the first: playback waits for its places, as in the game. */
+    function watchLine(link: LinkProfile, standstills: [number, number][], seconds: number, fps = 60): { seen: Seen[]; backwards: number; starved: (from: number, to: number) => number } {
+      const arr = arrivals([{ ...link, standstills }], 3, seconds * 1000, 7), clock = createPlaybackClock(), newest = [-Infinity, -Infinity, -Infinity], seen: Seen[] = [], short: number[] = [];
+      let next = 0, last = 0, t = NaN, backwards = 0;
+      for (const now of frameTimes(fps, seconds * 1000, 1)) {
+        while (next < arr.length && arr[next].at <= now) { const a = arr[next++]; clock.observe(a.runMs, a.at); newest[a.car] = a.runMs; }
+        const n = clock.advance(now, now - last, newest[0] > 0 ? newest[0] + 100 : Infinity);
+        if (n < t) backwards++;
+        seen.push({ at: now, late: now - n, rate: (n - t) / (now - last) });
+        if (newest.some((x) => x < n)) short.push(now);
+        t = n; last = now;
+      }
+      return { seen, backwards, starved: (from, to) => short.filter((x) => x >= from && x < to).length / Math.max(1, seen.filter((x) => x.at >= from && x.at < to).length) };
+    }
+    /** How long after `from` it is less than `ms` late and stays so (until `to`), s. */
+    const until = (seen: Seen[], from: number, ms: number, to = Infinity): number => { let last = from; for (const x of seen) if (x.at >= from && x.at < to && x.late >= ms) last = x.at; return (last - from) / 1000; };
+    const most = (seen: Seen[], f: (x: Seen) => number, from: number, to = Infinity): number => seen.reduce((m, x) => (x.at >= from && x.at < to ? Math.max(m, f(x)) : m), -Infinity);
+
+    // (The calm line: 130 ms late when all is well. Before, it was still 1.6 s late 12 s after, and normal again after some 40 s.)
+    for (const fps of [60, 15]) it.each([[1000, 2.8, 4.2], [1600, 4.2, 5.5], [2500, 6, 7.4], [10_000, 7.2, 8.6]])(`of %i ms the picture is on time again within seconds, without a jump: ${fps} fps`, (ms, soon, normal) => {
+      const from = 20_000, back = from + ms, w = watchLine(calm, [[from, ms]], 50, fps), before = most(w.seen, (x) => x.late, from - 2000, from), peak = most(w.seen, (x) => x.late, back - 20, back + 200);
+      const near = until(w.seen, back, 500), fine = until(w.seen, back, before + 50);
+      let step = 0; for (let i = 1; i < w.seen.length; i++) if (w.seen[i - 1].at > back + 200) step = Math.max(step, Math.abs(w.seen[i].rate - w.seen[i - 1].rate));
+      console.log(`[standstill of ${ms} ms, ${fps} fps] ${before.toFixed(0)} ms late before, ${peak.toFixed(0)} when the line is back; under 0.5 s after ${near.toFixed(1)} s, normal after ${fine.toFixed(1)} s; at most ${most(w.seen, (x) => x.rate, back + 200).toFixed(3)} of real time, ${step.toFixed(4)} from one picture to the next`);
+      expect(near).toBeLessThan(soon); expect(fine).toBeLessThan(normal);
+      expect(w.backwards).toBe(0); expect(w.starved(back + 200, 50_000)).toBe(0);
+      expect(most(w.seen, (x) => x.rate, back + 200)).toBeLessThanOrEqual(1 + MAX_CATCH_UP_RATE + 1e-9);
+      // No step in the speed: what it may gain in one picture, and the usual 2 % up or down.
+      expect(step).toBeLessThan(CATCH_UP_GAIN * (1000 / fps) + 2.1 * MAX_RATE_DEVIATION);
+      // Half as fast again only while the picture is really old.
+      const slower = most(w.seen, (x) => (x.late < VERY_LATE_MS - 400 ? x.rate : 0), back + 200);
+      expect(slower).toBeLessThanOrEqual(1 + CATCH_UP_RATE + 1e-9);
+    });
+
+    it('it goes back to what the line needs, not below it: uneven, and far away', () => {
+      for (const link of [jittery, { delayMs: 1200, jitterMs: 100, stallEveryMs: 0, stallMs: 0 }]) {
+        const w = watchLine(link, [[20_000, 2000]], 45), usual = most(w.seen, (x) => x.late, 15_000, 20_000);
+        console.log(`[standstill on a line of ${link.delayMs} +-${link.jitterMs} ms] ${usual.toFixed(0)} ms before, ${most(w.seen, (x) => x.late, 22_000).toFixed(0)} at most, back after ${until(w.seen, 22_000, usual + 60).toFixed(1)} s`);
+        expect(until(w.seen, 22_000, usual + 60)).toBeLessThan(6); expect(w.starved(22_200, 45_000)).toBe(0);
+      }
+    });
+
+    it('one that ends in two bursts is one', () => {
+      const w = watchLine(calm, [[20_000, 3000], [23_900, 900]], 40);
+      expect(until(w.seen, 24_800, 500)).toBeLessThan(6);
+    });
+
+    it.each([[1200, 8000], [1200, 10_000], [700, 5000], [900, 2500]])('but one of %i ms every %i ms keeps the delay long: it does not go up and down with every one', (ms, every) => {
+      const stands: [number, number][] = []; for (let at = 10_000; at < 60_000; at += every) stands.push([at, ms]);
+      const w = watchLine(calm, stands, 60), from = 10_000 + 2 * every + ms + 2000, least = -most(w.seen, (x) => -x.late, from), top = most(w.seen, (x) => x.late, from);
+      console.log(`[${ms} ms every ${every} ms] ${least.toFixed(0)}-${top.toFixed(0)} ms late, starved ${(100 * w.starved(from, 60_000)).toFixed(1)}%`);
+      expect(top - least).toBeLessThan(120); expect(least).toBeGreaterThan(ms); expect(w.starved(from, 60_000)).toBeLessThan(0.01);
+    });
+
+    it('a line that has become slow for good gets its long delay, and loses it soon after it is quick again', () => {
+      const c = createPlaybackClock(), frame = 1000 / 60; let now = 10_000, t = 0, late = 0;
+      const run = (ms: number, lag: number): void => { for (const end = now + ms; now < end;) { now += frame; c.observe(now - lag, now); t = c.advance(now, frame, now - lag + 100); late = now - t; } };
+      run(12_000, 30); expect(late).toBeCloseTo(30 + PLAYBACK_LEAD_MS, 0);
+      run(30_000, 1200); expect(c.delayMs).toBeCloseTo(1200 + PLAYBACK_LEAD_MS, 3); expect(late).toBeCloseTo(1200 + PLAYBACK_LEAD_MS, 0);
+      run(LATENESS_WINDOW_MS + 5000, 30); expect(late).toBeLessThan(200);
+      // Slow for some seconds only: like a standstill.
+      run(12_000, 30); run(5000, 1200); run(4000, 30); expect(late).toBeLessThan(500);
+    });
   });
 
   it('waits at the limit the caller gives (the watched car has no newer data), then goes on from there', () => {
@@ -389,7 +457,8 @@ describe('PlaybackClock', () => {
       now += dt + (i % 40_000 === 0 ? 5000 : 0);
       present.push(now);
       frameMs.push(dt);
-      runs.push(now - (30 + 200 * ((i >> 9) & 1) + (i % 7) + 0.25));
+      // (And a standstill now and then, once in a while two close together.)
+      runs.push(now - (30 + 200 * ((i >> 9) & 1) + (i % 7) + 0.25 + (i % 1500 < 40 ? 1500.5 : 0)));
     }
     let i = 0;
     let rounds = 0;
