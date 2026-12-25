@@ -3,7 +3,7 @@
 // (watchedDrive.ts). The driver never saw it. Pixels are those of a picture 1080 high.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../../src/physics/physics';
-import { beside, change, drive, errorOf, LIKE_A_LAPTOP, rms, watch, worst, type Drive, type PageTiming, type Way, type WatchOptions } from './watchedDrive';
+import { beside, change, drive, errorOf, LIKE_A_LAPTOP, rms, trafficBeside, watch, worst, type Drive, type PageTiming, type Way, type WatchOptions } from './watchedDrive';
 
 beforeAll(async () => { await initPhysics(); });
 
@@ -63,4 +63,16 @@ describe("a friend's car, for who rides in it or watches it", () => {
       for (let i = 0; i + 100 <= off.length; i += 100) expect(Math.abs(off.slice(i, i + 100).reduce((a, b) => a + b, 0) / 100)).toBeLessThan(p.stalls ? 11 : 6);
       expect(Math.abs(off.reduce((a, b) => a + b, 0) / off.length)).toBeLessThan(p.stalls ? 8 : 1.5);
     });
+
+  it.each([59, 60, 61, 75, 144])('nor does a traffic car beside us, as fast as we are (%i Hz)', (hz) => {
+    const me = (kmh: number, seconds: number): Drive => drive({ seed: 42, kmh, seconds, page: page(hz), steady: true });
+    const d = me(3.6 * trafficBeside(me(90, 10)).speed, 25), was = trafficBeside(d, true), now = trafficBeside(d);
+    expect(Math.abs(now.gap)).toBeLessThan(30);
+    // By the clock it went ahead and back by a hand and more on a screen a little off 60 Hz, and by some centimetres from one picture to the next on any.
+    expect(rms(was.shakes)).toBeGreaterThan(hz === 59 || hz === 61 ? 0.08 : 0.018);
+    expect(worst(change(was.shakes))).toBeGreaterThan(0.04);
+    // (What is left is how the two really drive.)
+    expect(rms(now.shakes)).toBeLessThan(0.012);
+    expect(worst(change(now.shakes))).toBeLessThan(0.006);
+  });
 });

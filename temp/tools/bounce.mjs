@@ -6,6 +6,9 @@ const name = process.argv[2] ?? 'a', E = process.env, base = E.BASE ?? 'http://1
 const local = E.LOCALAPPDATA, out = 'temp/tools/out/bounce', m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m; mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
 const errors = [];
+/** Processor time of the browser's processes since the last call, in whole cores. */
+const cdp = await browser.newBrowserCDPSession(); let cpuAt = performance.now(), cpuWas = new Map();
+const cores = async () => { const { processInfo } = await cdp.send('SystemInfo.getProcessInfo'), now = performance.now(), by = {}; for (const p of processInfo) { const used = p.cpuTime - (cpuWas.get(p.id) ?? 0); by[p.type] = (by[p.type] ?? 0) + used; } cpuWas = new Map(processInfo.map((p) => [p.id, p.cpuTime])); const s = (now - cpuAt) / 1000; cpuAt = now; return Object.entries(by).map(([k, v]) => `${k} ${(v / s).toFixed(2)}`).join(', '); };
 const page = async (who) => { const p = await (await browser.newContext({ viewport: { width: who === 'Ann' ? 320 : 640, height: who === 'Ann' ? 240 : 360 } })).newPage(); p.on('pageerror', (e) => errors.push(`${who}: ${e.stack?.slice(0, 300)}`)); p.on('console', (e) => { if (e.type() === 'error') errors.push(`${who}: ${e.text().slice(0, 200)}`); });
   // The connection: every message on its way waits, some direct ones are lost.
   await p.addInitScript(([delay, jitter, loss, links]) => {
@@ -67,7 +70,7 @@ try {
   // Ann's picture is not looked at: without drawing it there is more of the computer for the rest. Then wait until everything that is made during the first drive is made, and both pages run evenly.
   await ann.evaluate(() => { __game.renderer.render = () => {}; });
   const even = (p) => p.waitForFunction(() => { const w = (window.__beats ??= []); if (!window.__beating) { window.__beating = true; const f = __game.frame.bind(__game); __game.frame = (t) => { const n = __game.frameNow; f(t); if (__game.frameNow !== n) w.push(t); }; } const now = w[w.length - 1]; const last = w.filter((t) => t > now - 4000); return w.length > 0 && now - w[0] > 6000 && last.length > 4 * 54 && Math.max(...last.slice(1).map((t, i) => t - last[i])) < 60; }, null, { timeout: 45000, polling: 500 }).then(() => 'even', () => 'NOT EVEN');
-  console.log('pages', await Promise.all([even(ann), even(ben)]));
+  await cores(); console.log('pages', await Promise.all([even(ann), even(ben)]), 'cores used while waiting:', await cores());
   if (drives) { // where Ann's car is drawn on Ben's page, against where it was at the time his picture shows
     await ben.evaluate(() => { const g = __game, s = __app.currentSession, l = (window.__log = []), after = s.afterSteps.bind(s), frame = g.frame.bind(g); let ms = 0; s.afterSteps = (t, p) => { ms = t * 1000 + g.sim.snapshot.poseShiftMs; after(t, p); }; g.frame = (t) => { const n = g.frameNow; frame(t); const p = s.remotes[0].pose; if (g.frameNow !== n && s.remotes[0].visible) l.push([t, ms, p.px, p.py, p.pz]); }; });
     await ann.waitForTimeout(seconds * 1000); if (E.SHOT) await ben.screenshot({ path: `${out}/${name}-beside.jpg`, type: 'jpeg', quality: 85 });
@@ -83,6 +86,7 @@ try {
   const show = async (inside) => { const [steps, sent] = await Promise.all([ann.evaluate(() => __steps), ann.evaluate(() => __sent)]); console.log(inside ? `SEAT (${rides ? 'rider' : 'spectator'})` : `FROM BEHIND, ${view}`, JSON.stringify(await compare(ben, steps, sent, inside), null, 1)); };
   await ann.waitForTimeout(seconds * 500); if (E.SHOT) await ben.screenshot({ path: `${out}/${name}-seat.jpg`, type: 'jpeg', quality: 85 }); await show(true);
   await ben.evaluate((v) => { __game.rig.setMode(v); }, view); await ben.waitForTimeout(1200); await ben.evaluate(() => { __log.length = 0; }); await ann.waitForTimeout(seconds * 500); if (E.SHOT) await ben.screenshot({ path: `${out}/${name}-low.jpg`, type: 'jpeg', quality: 85 }); await show(false);
+  console.log('cores used:', await cores());
   console.log('TRAFFIC on the driver\'s page:', await traffic());
   const [steps, sent, own, l2, m1] = await Promise.all([ann.evaluate(() => __steps), ann.evaluate(() => __sent), ann.evaluate(() => __page), ben.evaluate(() => __log), ben.evaluate(() => [__game.rig.mode, __app.currentSession.viewMode, __app.currentSession.conn.linkInfo(0)?.path])]);
   const gapsOwn = own.slice(1).map((x, i) => x[0] - own[i][0]).sort((a, b) => a - b); console.log(`Ann's page: ${(1000 / (gapsOwn.reduce((a, b) => a + b, 0) / gapsOwn.length)).toFixed(1)} pictures/s, median ${gapsOwn[gapsOwn.length >> 1].toFixed(2)} ms, over 1.4 times that: ${gapsOwn.filter((x) => x > 1.4 * gapsOwn[gapsOwn.length >> 1]).length} of ${gapsOwn.length}`);
