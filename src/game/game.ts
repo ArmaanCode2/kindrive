@@ -52,6 +52,7 @@ import { Picture, canDrawHdr } from '../render/picture';
 import { slotColor, soloColor } from '../render/playerColors';
 import { PoliceCars } from '../render/police';
 import { PlayerCarView } from '../render/playerCarView';
+import type { Plates } from '../render/plates';
 import { pixelRatioFor, TIERS, tierWithOptions, withoutHdr, withShadersOf, type Tier, type TierName } from '../render/quality';
 import { createRoadTexture } from '../render/roadTexture';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, type RenderContext } from '../render/scene';
@@ -79,6 +80,7 @@ import { Nerves } from '../traffic/nerves';
 import type { Other, placeBack } from '../traffic/roomiest';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
+import { loadNickname } from '../ui/identity';
 import { findPlayer, hasCar, SEAT_NAMES } from '../ui/lobbyState';
 import { PerfOverlay } from '../ui/perfOverlay';
 import { formatDistance, formatRaceTime, soloResult } from '../ui/results';
@@ -152,6 +154,10 @@ const BACK_HINT = 'You crashed · back on the road in a moment';
 const CRASH_SHAKE_DV = 12;
 /** A car's or a character's file that did not come is asked for again after this long, ms. */
 const ASK_AGAIN_MS = 10_000;
+/** The number plates wait this long at most for their shader. */
+const SHADERS_MS = 10_000;
+/** The fog of Co-pilot waits so long for its shaders, then it is laid without them. */
+const MIST_WAIT_MS = 8000;
 /** Ghost wrecks drawn per kind (each traffic model, player cars); past it a claimed car is drawn opaque. */
 const GHOST_SLOTS_PER_KIND = 24;
 /** A car's last drawn pose still counts as "where we drew it" for the wreck blend this long, ms. */
@@ -228,6 +234,8 @@ export class Game {
   readonly stepper = new FixedStepper(PHYSICS_DT, MAX_STEPS_PER_FRAME);
   readonly trafficView: TrafficRenderer;
   readonly cabins: CabinRenderer;
+  /** Number plates with the players' names (plates.ts): a file of its own, null until it is here with its shader. */
+  plates: Plates | null = null;
   /** Lamps, head and tail lights, and their light on the road (P7). */
   readonly glows: Glows;
   private readonly roadLights: RoadLights;
@@ -620,6 +628,13 @@ export class Game {
       },
     };
     this.parkIdleCar(); // the start menu is up: traffic must not ram the car behind it
+    void import('../render/plates').then(async (m) => {
+      const plates = new m.Plates(this.ctx.scene);
+      mirrored(plates.mesh);
+      // (Their shader first, or the picture would stand still for it. But they come in any case: a browser may never say that it is done.)
+      await Promise.race([this.compileAhead().catch(() => {}), new Promise((resolve) => setTimeout(resolve, SHADERS_MS))]);
+      this.plates = plates;
+    }, () => { /* (offline: cars without plates) */ });
   }
 
   get mode(): GameMode { return this.modeName; }
@@ -642,6 +657,7 @@ export class Game {
 
   /** Solo drive: a fresh run from the first slot, held until the player drives off; R restarts at once. */
   startSolo(): void {
+    this.namesOf = undefined; // (the name on our plates may be another one by now)
     this.finishBenchmark(true); // the player is driving now: no dense traffic, camera switches or late restart
     this.leaveSession();
     this.modeName = 'solo';
@@ -652,6 +668,7 @@ export class Game {
 
   /** Back to the start menu: the car stands on the shoulder at the start while traffic flows. */
   showMenu(): void {
+    this.namesOf = undefined;
     this.leaveSession();
     this.modeName = 'menu';
     this.idleScene();
@@ -813,6 +830,7 @@ export class Game {
   /** What only that mode shows: it comes when the mode is picked. */
   private blind: BlindView | null = null;
   private mist: Mist | null = null;
+  private mistComing = false;
   private blindNext = 0;
   private sightless = false;
   private readonly blindDir = new THREE.Vector3();
@@ -932,7 +950,16 @@ export class Game {
     if (room && !(this.blind && this.mist) && now >= this.blindNext && (modeOf(room.race) === 'copilot' || session?.blind)) {
       this.blindNext = now + 5000; // (asked again if it does not come)
       import('../ui/blindView').then((m) => { this.blind ??= new m.BlindView(document.getElementById('run')!); }, () => {});
-      import('../render/mist').then((m) => { if (this.mist) return; this.mist = new m.Mist(this.cockpit); void this.compileAhead(); }, () => {});
+      import('../render/mist').then(async (m) => {
+        if (this.mist || this.mistComing) return;
+        this.mistComing = true;
+        // Laid before its shaders are made it held the driver's picture for one to four seconds. (Until then: `sightless`.)
+        try {
+          const mist = new m.Mist(this.cockpit), made = Promise.all([this.compileAhead(), mist.ready(this.renderer)]);
+          await Promise.race([made, new Promise((go) => setTimeout(go, MIST_WAIT_MS))]).catch(() => {});
+          this.mist = mist;
+        } finally { this.mistComing = false; } // (without it the next try after five seconds would not be made)
+      }).catch(() => {});
     }
     // (Until the fog is there, a plain cover: nobody drives with a clear view.)
     if (this.sightless !== (blind && !this.mist)) document.body.classList.toggle('sightless', (this.sightless = blind && !this.mist));
@@ -1493,6 +1520,9 @@ export class Game {
     }
     // Render time: between the last two physics states, like the car (traffic and remote cars use it).
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
+    // The same without the run clock's back and forth against our car (stepTime.ts): traffic drawn by the clock itself shakes
+    // beside us, on a 59 Hz screen by 40 cm once a second. Its bodies go by this time too; what is told goes by the clock.
+    const tSteady = tRender + sim.snapshot.poseShiftMs / 1000;
     // Own head direction: the cockpit free-look (sent while driving or riding, drawn on our avatar).
     headFromLook(this.rig.mode, this.rig.yaw, this.rig.pitch, this.ownHead);
     if (session) {
@@ -1580,9 +1610,14 @@ export class Game {
     this.ownBrake = !past && (si.brake > 0.05 || si.handbrake || (paused && !viewing)) ? 1 : 0;
     this.watchedNow = viewing && session ? session.watchedCar : -1;
     this.policeMask = session ? session.policeMask : 0;
-    if ((!this.chaseScene || !this.chaseView) && this.frameNow >= this.chaseNext && session?.state.room && (modeOf(session.state.room.race) === 'chase' || session.chase !== null)) {
-      this.chaseNext = this.frameNow + 5000; // in the lobby, where a short halt does not matter (and asked again if something does not come)
-      this.preparePolice();
+    const chasing = session !== null && session.chase !== null;
+    if (chasing || (session?.state.room && modeOf(session.state.room.race) === 'chase')) {
+      // The police paint is 0.2 s of work at one go: in the lobby, or in the countdown of the chase. Never when the leader picks the next run in the middle of this one.
+      if (!this.police.ready && (chasing || session?.state.room?.phase === 'lobby')) this.police.prepare(this.renderer);
+      if ((!this.chaseScene || !this.chaseView) && this.frameNow >= this.chaseNext) {
+        this.chaseNext = this.frameNow + 5000; // (asked again if something does not come)
+        this.preparePolice();
+      }
     }
     this.policeLights = session ? this.policeMask & session.sight.lit : 0;
     // (Whoever may only see from their seat gets their own view back before the camera beside the road takes note of it.)
@@ -1668,7 +1703,7 @@ export class Game {
     if (this.rig.trackside.cut) for (let i = 0; i < 4 && this.chunks.update(worldZ, this.lookingBack, this.eyeZ(worldZ)) > 0; i++);
     if (this.rig.showing) this.showLane = this.sim.road.offsetAt(this.rig.camera.position.x, this.rig.camera.position.z + this.originZ);
     this.aimRush(viewSeconds);
-    const seenAt = past ? this.slowAt : viewing ? session!.playbackMs / 1000 : tRender;
+    const seenAt = past ? this.slowAt : viewing ? session!.playbackMs / 1000 : tSteady;
     this.lookAtSky(session, viewing, seenAt);
     this.lightScene(cockpitView, viewSeconds);
     if (viewing) this.drawHood(cockpitView, watched, shownAs(session!.carOf(watched)));
@@ -1693,6 +1728,7 @@ export class Game {
     this.decals.end();
     const lit = hazardLit(now);
     this.drawCabins(session, viewing, cockpitView, watched, lit);
+    this.drawPlates(session, timelineMs);
     this.listen(session, viewing, cockpitView, watchedWrecked, lit, frameSeconds, paused || benchmarking || this.modeName === 'menu' || this.rig.showing);
 
     const distanceKm = (worldZ - START_Z) / 1000;
@@ -1714,7 +1750,6 @@ export class Game {
         road: blind ? undefined : sim.road, z: worldZ, lane: sim.road.offsetAt(this.pos.x, worldZ), friends: this.dashFriends, others: this.dashCount(),
       });
       this.picture.beginWorld();
-      if (!this.picture.hdr && !this.renderer.shadowMap.enabled && !this.mist?.amount) this.cockpit.renderSolid(this.renderer); // (fog on the glass is made from the world alone)
       this.renderer.render(this.ctx.scene, this.rig.camera);
       this.mist?.lay(this.renderer, this.picture, this.rig.camera, this.seenRot);
       this.cockpit.render(this.renderer, this.picture.beginCabin() ? this.picture : null);
@@ -1957,9 +1992,8 @@ export class Game {
     this.cockpit.setDriver(this.lookOf(slot), slotColor(slot));
   }
 
-  /** Make what police cars need now (0.2 s), for a room that will need it: else the first one brings it, some pictures late. */
+  /** Fetch what a police chase needs beside the police paint, for a room that will play one. */
   preparePolice(): void {
-    this.police.prepare(this.renderer);
     this.sound.wantSirens();
     void import('../traffic/roomiest').then((m) => { this.findPlace = m.placeBack; }, () => {});
     void import('../render/chaseScene').then((m) => {
@@ -2760,6 +2794,30 @@ export class Game {
     occ.end();
   }
 
+  /** The number plates of every car that is drawn, with the names of the room; alone on the road that of the last room, if there was one. */
+  private drawPlates(session: MultiplayerSession | null, timelineMs: number): void {
+    const p = this.plates, room = session?.state.room ?? null;
+    if (!p) return;
+    if (room !== this.namesOf) {
+      this.namesOf = room;
+      // (Whoever has left keeps their name: the wreck is still theirs.)
+      if (room) for (const { id, nickname } of room.players) p.name(id, nickname);
+      else p.name(0, loadNickname({ getItem: (key) => localStorage.getItem(key), setItem: () => {} }));
+    }
+    p.begin();
+    if (this.carView.seen) p.car(session && session.you >= 0 ? session.you : 0, this.carView, this.ownBrake, this.windshieldAge);
+    for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+      const v = this.remoteViews[slot];
+      if (this.wreckDrawn[slot]) {
+        const d = this.drawnPoses[slot], id = shownAs(session!.carOf(slot));
+        p.wreck(slot, id, this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), readyLevel(id, this.heroLevel), (this.policeMask >> slot & 1) === 1, this.crash.wrecks.secondsSince(slot, timelineMs), this.rPos.distanceTo(this.rig.camera.position) * this.rig.lens);
+      } else if (v?.seen) p.car(slot, v, this.remoteBrake[slot], 0);
+    }
+    p.end();
+  }
+  /** The room whose names are on the plates; undefined: nobody's yet. */
+  private namesOf: RoomSnapshot | null | undefined = undefined;
+
   /**
    * Everyone in driver `car`'s car: the driver in seat 0, passengers in their seats (in the lobby, the
    * seats they picked). `eyeSeat` (cockpit pass) is skipped; there the driver's arms are the cockpit's.
@@ -2913,7 +2971,8 @@ export class Game {
    * simulation's wrecks from their interpolated physics poses and the own car's blob shadow (while we
    * watch, its traffic bodies are gone: our own claims are drawn as ghosts instead). `removed`: hide the
    * cars this simulation took out of the schedule this run (our hits, others' claims; also while we watch
-   * a run we drove in). Everything comes from the simulation snapshot or the shared schedule.
+   * a run we drove in). Everything comes from the simulation snapshot or the shared schedule. A car we lean on stands where we have
+   * pushed its body to: drawn in its place in the schedule, we stood in it.
    */
   private drawTraffic(seed: number, t: number, alpha: number, local: boolean, removed: boolean, timelineMs: number): void {
     const snap = this.sim.snapshot;
@@ -2929,6 +2988,7 @@ export class Game {
     const cam = this.rig.camera.position;
     const wrecks = this.crash.wrecks;
     let drawn = 0;
+    const slowed = this.finish.past && this.slowAt === this.slowAt, driven = local && !slowed ? snap.drivenCount : 0;
     if (local && this.controllingCar && !snap.ghost && !this.benchmark) this.countPasses(t, n);
     for (let i = 0; i < n && drawn < this.tier.maxTraffic; i++) {
       const car = this.trafficCars[i];
@@ -2938,6 +2998,10 @@ export class Game {
       road.pointAt(car.z, car.offset, this.tPt);
       this.tPos.set(this.tPt.x, this.tPt.y, this.tPt.z - originZ);
       carHeading(road, car, this.tTan, this.tRot);
+      for (let k = 0; k < driven; k++) {
+        const { id, prev, curr } = snap.driven[k];
+        if (id === car.id) { this.tPos.x = prev.x + (curr.x - prev.x) * alpha; this.tPos.z = prev.z + (curr.z - prev.z) * alpha; }
+      }
       const far = this.tPos.distanceTo(cam);
       // One that comes between the camera and our car is seen through; one round the camera is not drawn.
       const way = far > 14 ? 0 : this.inTheWay(this.tPos, this.tRot, car.model), near = far * this.rig.lens;
@@ -2954,7 +3018,6 @@ export class Game {
       drawn++;
     }
     if (local) {
-      const slowed = this.finish.past && this.slowAt === this.slowAt;
       for (let i = 0, n = slowed ? this.slow.hitCount : snap.wreckCount; i < n; i++) {
         const w = slowed ? this.slow.hits[i] : snap.wrecks[i];
         const spec = MODELS[w.model];

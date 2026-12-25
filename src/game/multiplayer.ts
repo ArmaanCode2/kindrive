@@ -49,7 +49,7 @@ import {
 import {
   findPlayer, hasCar, initialLobbyState, lobbyReducer, runToStart, viewModeOf, type LobbyAction, type LobbyState, type ViewMode,
 } from '../ui/lobbyState';
-import { acceptSample, fillCarState, SendSchedule } from './carState';
+import { acceptSample, fillCarState, poseRunMs, SendSchedule } from './carState';
 import type { BumpCars } from './bumpCars';
 import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
@@ -474,7 +474,7 @@ export class MultiplayerSession {
   private tellCut(): void {
     const at = this.play?.cut?.at ?? null, run = this.state.room?.run;
     if (at === null || !run || at === this.cutTold || !this.driving || this.appliedRunId !== run.runId) return;
-    if (this.opts.host.snapshot.runTime * 1000 < at - run.t0) return;
+    if (poseRunMs(this.opts.host.snapshot) < at - run.t0) return; // (the time its place is sent with: a moment before the cut it would not count)
     this.cutTold = at;
     this.sendOwnState();
     this.conn?.flush?.();
@@ -1327,8 +1327,10 @@ export class MultiplayerSession {
     for (let i = 0; i < bumps.noteCount; i++) this.conn?.sendBump?.(bumps.notes[i]);
   }
 
-  /** After the physics steps. `renderRunSeconds` is the run time the frame is drawn at (drivers). */
-  /** `pictureMs`: how long after the last picture this one is shown (by the display's clock). */
+  /**
+   * After the physics steps. `renderRunSeconds` is the run time the frame is drawn at (drivers), `pictureMs` how long after
+   * the last picture this one is shown, by the display's clock (left out: as long as since the last call).
+   */
   afterSteps(renderRunSeconds: number, pictureMs = Number.NaN): void {
     const conn = this.conn;
     const now = this.localNow();

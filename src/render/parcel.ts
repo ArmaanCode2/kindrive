@@ -14,7 +14,7 @@ export function pack(value: unknown): { parcel: Parcel; hand: ArrayBuffer[] } {
   const parcel: Parcel = { attributes: [], shapes: [], value: null }, known = new Map<object, number>(), hand = new Set<ArrayBuffer>();
   const attribute = (a: THREE.BufferAttribute): number => {
     let i = known.get(a);
-    if (i === undefined) { known.set(a, (i = parcel.attributes.push([a.array, a.itemSize, a.normalized]) - 1)); hand.add(a.array.buffer as ArrayBuffer); }
+    if (i === undefined) { known.set(a, (i = parcel.attributes.push([a.array, a.itemSize, a.normalized]) - 1)); if (a.array.length > 0) hand.add(a.array.buffer as ArrayBuffer); } // (what is handed over is gone here: a shape without points may be shared by many cars)
     return i;
   };
   const shape = (g: THREE.BufferGeometry): number => {
