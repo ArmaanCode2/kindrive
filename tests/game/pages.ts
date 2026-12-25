@@ -18,6 +18,8 @@ import { steerToward } from '../../tools/driver';
 import { RoomWorld } from '../net/roomWorld';
 
 export const STEP = 1000 / 60;
+/** One way, ms, between the pages and to the room: `KINDRIVE_LAG_MS=300 vitest run tests/game/chaseRoom.test.ts` plays the same tests on a slow line. */
+const LAG = Number(process.env.KINDRIVE_LAG_MS ?? 0);
 export const MIDDLE = ROAD.laneOffset(1, -1);
 
 export class Page {
@@ -135,7 +137,8 @@ export class Party {
 
   constructor() {
     vi.spyOn(console, 'info').mockImplementation(() => {});
-    this.world.rtc.delayMs = 25;
+    this.world.rtc.delayMs = LAG || 25;
+    if (LAG > 0) this.world.roomMs = LAG;
   }
 
   /** Everybody's frames, `steps` physics steps each, for so long. */
@@ -149,10 +152,10 @@ export class Party {
 
   /** They join, the first one picks the mode, all get ready: at run time 0. */
   async start(race: RaceChoice, names: string[], links: (name: string) => boolean = () => true): Promise<Page[]> {
-    for (const n of names) { this.pages.push(new Page(this.world, n, links(n))); await this.go(400, undefined, 3); }
-    await this.go(3000, undefined, 3);
+    for (const n of names) { this.pages.push(new Page(this.world, n, links(n))); await this.go(400 + 4 * LAG, undefined, 3); }
+    await this.go(3000 + 4 * LAG, undefined, 3);
     this.pages[0].session.chooseRace(race);
-    await this.go(1000, undefined, 3);
+    await this.go(1000 + 4 * LAG, undefined, 3);
     await this.again();
     return this.pages;
   }
@@ -170,7 +173,7 @@ export class Party {
   /** Everybody ready in the lobby: the next run, at run time 0. */
   async again(): Promise<void> {
     for (const p of this.pages) if (!p.me.ready) p.session.toggleReady();
-    await this.go(START_DELAY_MS + 400, undefined, 3);
+    await this.go(START_DELAY_MS + 400 + LAG, undefined, 3);
   }
 
   dispose(): void {

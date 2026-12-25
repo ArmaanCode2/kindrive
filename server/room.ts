@@ -664,6 +664,8 @@ const CATCH_UP_MS = 1500;
 const CATCH_UP_SLACK_M = 60;
 /** Police who come back with a runner are there so long after them: their page has to know where. */
 const WITH_LATER_MS = 300;
+/** A runner who has crashed less than this from the police, m, may be one they were right behind. */
+const JUST_BEHIND_M = 120;
 /** So long a runner is taken to have driven on as fast as their last place says. */
 const PLACE_KEEPS_MS = 1500;
 /** So long after a crash the room has heard from everybody what was before it. */
@@ -1993,19 +1995,34 @@ export class Room<S> {
     const vx = (((b[o + CAR_V_AT] | (b[o + CAR_V_AT + 1] << 8)) << 16) >> 16) / 100;
     this.track.note(slot, this.frameRunMs(slot), x, this.raceZ[slot], vx, this.frameSpeedZ(slot));
     if (this.raceZ[slot] < gateZ(run.race.km)) this.raceNearMs[slot] = this.frameRunMs(slot);
+    this.judge(st, run, chase);
+  }
+
+  /** Police chase: whoever is caught by now joins the police, and what becomes of whoever crashed right in front of them (letGo). */
+  private judge(st: RoomState, run: RunInfo, chase: ChaseState): void {
+    const now = this.now - run.t0;
     let here = 0;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
-      if (p !== null && p.status === 'driving' && p.connected && !(p.back !== undefined && now < p.back.ms + 500)) here |= 1 << i;
+      if (p !== null && p.status === 'driving' && p.connected && !this.isHeld(i) && !(p.back !== undefined && now < p.back.ms + 500)) here |= 1 << i;
     }
     if (this.takeCatches(st, run, chase, here)) this.settle();
-    for (let i = 0; i < MAX_PLAYERS; i++) if (this.held[i] === this.held[i]) this.letGo(st, run, chase, i, now);
+    for (let i = 0; i < MAX_PLAYERS; i++) if (this.isHeld(i)) this.letGo(st, run, chase, i, now);
+  }
+
+  private isHeld(slot: number): boolean { return this.held[slot] === this.held[slot]; }
+
+  /** When the room has waited long enough for what the police say of a crash (Infinity: it waits for nothing). They may all have gone silent, so it has an alarm. */
+  private heldDue(run: RunInfo): number {
+    let due = Infinity;
+    for (let i = 0; i < MAX_PLAYERS; i++) if (this.isHeld(i)) due = Math.min(due, run.t0 + this.held[i] + HELD_MS);
+    return due;
   }
 
   /** Police chase without respawns: whether a runner who crashed with police behind them was caught before that. Then they are police, who always come back; otherwise they went out as they crashed. */
   private letGo(st: RoomState, run: RunInfo, chase: ChaseState, slot: number, now: number): void {
     const ms = this.held[slot], p = st.players[slot], caught = everPolice(chase, slot);
-    if (p === null || !(caught || this.track.past(ms) || now > ms + HELD_MS)) return;
+    if (p === null || !(caught || this.track.past(ms) || now >= ms + HELD_MS)) return;
     this.held[slot] = Number.NaN;
     if (caught) {
       this.down(run, slot, p, ms, COME_BACK_MS);
@@ -2049,7 +2066,7 @@ export class Room<S> {
   private chaseOver(st: RoomState, chase: ChaseState): boolean {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
-      if (p !== null && onRoad(p) && st.outcomes[i] === null && !everPolice(chase, i)) return false;
+      if (p !== null && onRoad(p) && st.outcomes[i] === null && !everPolice(chase, i) && !this.isHeld(i)) return false;
     }
     return true;
   }
@@ -2062,7 +2079,7 @@ export class Room<S> {
       const p = st.players[i];
       if (p === null || !onRoad(p)) continue;
       if (everPolice(chase, i)) return;
-      if (st.outcomes[i] !== null) continue;
+      if (st.outcomes[i] !== null || this.isHeld(i)) continue; // (whoever lies there is out, or police already)
       runners++;
       const z = this.raceZ[i] === this.raceZ[i] ? this.raceZ[i] : p.back?.z ?? startZ(i);
       // (Whoever is away right now, or has their tab hidden, is asked last: nobody would be chased.)
@@ -2113,6 +2130,8 @@ export class Room<S> {
       this.active(c, p);
       return;
     }
+    // (A runner near them has just crashed, and the room has not looked that far: it will know in a moment whether they come back together. The page asks again.)
+    for (let i = 0; i < MAX_PLAYERS; i++) if (st.players[i] !== null && !everPolice(chase, i) && this.track.unseen(i) && Math.abs(this.raceZ[i] - this.raceZ[c.slot]) < JUST_BEHIND_M) return;
     if (this.now - this.caughtUpAt[c.slot] < CATCH_UP_EVERY_MS) return;
     const last = this.lastRunner(st, chase, now);
     if (last === Infinity || !(this.raceZ[c.slot] < last - reachOf(levelOf(run.race, run.traffic)).far + CATCH_UP_SLACK_M)) return;
@@ -2309,7 +2328,7 @@ export class Room<S> {
     const run = st.run;
     if (st.phase !== 'running' || run === null || this.now < run.t0) return;
     const known = p.back?.life ?? 0;
-    if (this.held[c.slot] === this.held[c.slot]) return; // told again: it is being looked at
+    if (this.isHeld(c.slot)) return; // told again: it is being looked at
     if (life < known || life > known + LOST_LIVES || life >= MAX_LIFE) return; // told again: that life is over already; or made up
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     const had = st.outcomes[c.slot];
@@ -2346,6 +2365,7 @@ export class Room<S> {
     if (had === null && !this.comesBack(st, run, c.slot, ms) && st.play?.chase !== undefined && this.track.open(c.slot, ms)) {
       this.track.leave(c.slot, ms, Infinity);
       this.held[c.slot] = ms;
+      this.touch(SAVE_NONE); // (a deadline)
       return;
     }
     const blind = blindCar(st.play?.blind, c.slot);
@@ -2632,7 +2652,7 @@ export class Room<S> {
     if (st.phase !== 'running' || run === null) return;
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     const ms = this.runTime(run, reported);
-    if (ms < 0 || this.claimed.has(id) || !this.nearCar(c.slot, state, CLAIM_MAX_OFFSET_M)) return;
+    if (ms < 0 || this.isHeld(c.slot) || this.claimed.has(id) || !this.nearCar(c.slot, state, CLAIM_MAX_OFFSET_M)) return;
     if (this.claimsBy[c.slot] >= MAX_CLAIMS_PER_DRIVER) {
       for (const [k, t] of this.wrecks) if (k >= 0 && t.slot === c.slot) { this.forgetWreck(k); this.claimsBy[c.slot]--; break; } // (in the order they were hit)
     }
@@ -2739,6 +2759,8 @@ export class Room<S> {
    * out time.
    */
   private goOut(st: RoomState, slot: number, p: PlayerRecord, outcome: RunOutcome, at: number): void {
+    // (It lies there already, whatever ends its run now.)
+    if (this.isHeld(slot) && st.run !== null) { outcome = 'crashed'; at = st.run.t0 + this.held[slot]; }
     if (st.run !== null && st.outcomes[slot] === null) {
       const r = this.outcomeOf(st.run, slot, p, outcome, at);
       st.outcomes[slot] = st.play?.chase === undefined ? r : chaseResult(st.play.chase, r);
@@ -2912,7 +2934,7 @@ export class Room<S> {
   private carState(c: Conn<S>, buf: ArrayBuffer): void {
     if (c.car.take(this.now) !== TAKE_OK || buf.byteLength !== CAR_STATE_BYTES) return; // only ever dropped
     const p = this.state?.players[c.slot] ?? null;
-    if (p === null || (p.status !== 'driving' && p.status !== 'paused')) return;
+    if (p === null || (p.status !== 'driving' && p.status !== 'paused') || this.isHeld(c.slot)) return;
     // The only per-frame allocation: a view over the frame the runtime already allocated.
     const bytes = new Uint8Array(buf);
     if (bytes[0] !== CAR_STATE_TYPE) return;
@@ -3025,6 +3047,7 @@ export class Room<S> {
         d = Math.min(d, this.awayDue(p));
       }
       if (st.raceEndsAt !== null) d = Math.min(d, st.raceEndsAt);
+      if (st.run !== null) d = Math.min(d, this.heldDue(st.run));
       if (seats === 0 && this.conns.length === 0 && st.emptySince !== null) {
         d = Math.min(d, st.emptySince + EMPTY_ROOM_TTL_MS);
       }
@@ -3064,6 +3087,8 @@ export class Room<S> {
     }
     const st = this.state;
     if (st === null) return;
+    const { run } = st, chase = st.play?.chase;
+    if (run !== null && chase !== undefined && now >= this.heldDue(run)) this.judge(st, run, chase); // (before the end of the race: they may be police)
     this.endRace(st); // first: a seat freed below takes along what its driver had reached
     if (now >= (st.play?.cut?.at ?? Infinity) + CUT_WAIT_MS) this.cut(st);
     for (let i = 0; i < MAX_PLAYERS; i++) {

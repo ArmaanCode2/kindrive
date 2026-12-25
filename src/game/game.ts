@@ -30,7 +30,7 @@ import { conditionsAt, newConditions, RANDOM_SKY, type SkyChoice } from '../worl
 import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
-import { InputManager } from '../input/input';
+import { InputManager, inUse } from '../input/input';
 import { CAR_FLAG, COME_BACK_MS, MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult } from '../net/protocol';
 import { hashInts } from '../core/prng';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
@@ -733,7 +733,7 @@ export class Game {
   /** Nobody is at the wheel: the others would never get to another run. */
   private leaveIdle(session: MultiplayerSession): void {
     session.leaveCar(true);
-    this.hud.tell('You are out', 'Nobody was at the wheel');
+    this.hud.tell('You are out', 'Nobody was at the wheel', true);
   }
 
   /** The car stands at the side of the road and nobody touches anything, while others are in the run: ask, and then leave it. */
@@ -742,7 +742,7 @@ export class Game {
     if (s === this.wheelTold) return;
     this.wheelTold = s;
     if (s === 0) this.leaveIdle(session);
-    else if (s < Infinity) this.hud.tell('Still there?', `Press any key, or you leave the car in ${s} s`);
+    else if (s < Infinity) this.hud.tell('Still there?', `Press any key, or you leave the car in ${s} s`, true);
   }
   private readonly wheel = new AtWheel();
   private wheelTold = Infinity;
@@ -1502,7 +1502,7 @@ export class Game {
     const benchmarking = this.benchmark !== null;
     const session = this.session;
     // A gamepad sends no events, so its use shows here (keys and mouse: app.ts).
-    if (session && (inp.analog || inp.looking || inp.throttle > 0 || inp.brake > 0 || inp.restart || inp.cameraNext)) session.noteActivity();
+    if (session && inUse(inp)) session.noteActivity();
     if (inp.padTap) this.finish.skip(); // (keys and clicks: finishScreen.ts)
     const si = this.simInput;
     if (!benchmarking) {

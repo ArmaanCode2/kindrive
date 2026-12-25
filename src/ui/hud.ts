@@ -81,9 +81,9 @@ export class Hud {
     this.tell(`+${formatPoints(points)}`, `Close pass${times > 1 ? ` ×${times}` : ''}${inside}`);
   }
 
-  /** A short message over the road, big and small line. */
-  tell(big: string, small: string): void {
-    if (!this.hudOn) return;
+  /** A short message over the road, big and small line. `always`: also for who has switched the display off. */
+  tell(big: string, small: string, always = false): void {
+    if (!this.hudOn && !always) return;
     this.toastEl.firstElementChild!.textContent = big;
     this.toastEl.lastElementChild!.textContent = small;
     this.toastEl.hidden = false;

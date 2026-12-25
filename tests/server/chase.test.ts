@@ -402,6 +402,60 @@ describe('police chase', () => {
     expect(result.outcome).toBe('crashed'); expect(Math.abs(result.timeMs - at)).toBeLessThan(5);
   });
 
+  describe.each(['send nothing more', 'close the page', 'leave the car', 'hide the tab'] as const)('without respawns, and right after the crash the only police %s', (then) => {
+    it.each([['caught just before it: back as police', true], ['not caught: out, as they crashed', false]] as const)('%s', (_, caught) => {
+      const d = new Drive(2, 5, false), [r] = d.runners, c = d.cop;
+      d.pass(HEAD_START_MS);
+      d.cars[r] = { x: 0, z: 1000, v: 40 }; d.cars[c] = { x: 1, z: 980, v: 40 };
+      d.pass(CATCH_MS - 400);
+      if (!caught) { d.cars[c].z -= 200; d.pass(200); }
+      d.pass(800, [c]);
+      expect(d.chase.joined).toEqual([]);
+      d.crash(r);
+      const at = d.runMs, s = d.socks[c];
+      expect(d.room.players[r]).toMatchObject({ status: 'driving' }); expect(d.room.players[r].back).toBeUndefined();
+      // (It lies there: places and hits of it are no news for anybody.)
+      s.clear(); d.cars[r].z += 5; d.tell(r); d.h.send(d.socks[r], { t: 'claim', id: 7, runMs: d.runMs, state: { px: 0, py: 0.6, pz: d.cars[r].z, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 9, wx: 0, wy: 0, wz: 0 } });
+      expect(s.sent.filter((m) => typeof m !== 'string' || m.includes('"claim"'))).toEqual([]);
+      if (then === 'close the page') d.h.drop(s); else if (then === 'leave the car') d.h.send(s, { t: 'leaveCar' }); else if (then === 'hide the tab') d.h.send(s, { t: 'pause', paused: true });
+      d.h.idle(d.h.t + 2050); // (nobody says anything: the room looks by itself)
+      if (caught) {
+        expect(d.chase.joined).toEqual([{ slot: r, ms: expect.any(Number), by: c }]);
+        expect(d.room.players[r]).toMatchObject({ status: 'driving', back: { life: 1 } });
+        expect(d.room.players[r].back!.ms - at).toBeLessThan(COME_BACK_MS + 10);
+        return;
+      }
+      expect(d.chase.joined).toEqual([]);
+      if (d.room.phase === 'running') { expect(d.room.players[r].status).toBe('out'); d.pass(RACE_ROLL_OUT_MS + 600, [c, r]); }
+      const out = d.room.results!.find((x) => x.id === r)!;
+      expect(out.outcome).toBe('crashed'); expect(Math.abs(out.timeMs - at)).toBeLessThan(5);
+    });
+  });
+
+  it('without respawns a runner who leaves the crash at once was not driving any more: crashed, not gone, or caught', () => {
+    for (const stays of [true, false]) {
+      const { d, r } = nearly(stays);
+      d.h.send(d.socks[r], { t: 'leaveCar' });
+      expect(d.room.players[r].status).toBe('out');
+      d.pass(1500);
+      for (const s of d.socks) if (d.room.phase === 'running') d.h.send(s, { t: 'leaveCar' });
+      expect(d.room.results!.find((x) => x.id === r)!.outcome).toBe(stays ? 'caught' : 'crashed');
+    }
+  });
+
+  it('R right after the crash, before the room has looked that far, never takes them to a runner further on', () => {
+    const d = new Drive(3), [r, far] = d.runners, c = d.cop, back = () => d.room.players[c].back;
+    d.pass(HEAD_START_MS);
+    d.cars[far] = { x: 0, z: 2000, v: 40 }; d.cars[r] = { x: 0, z: 1000, v: 40 }; d.cars[c] = { x: 1, z: 980, v: 40 };
+    d.pass(4000);
+    d.pass(800, [far]); // (over a link to the others: the room hears of them once a second)
+    d.crash(r);
+    for (let t = 0; t < 600; t += 200) { d.h.send(d.socks[c], { t: 'catchUp' }); expect(back()).toBeUndefined(); d.pass(200, [far]); }
+    d.pass(400);
+    d.h.send(d.socks[c], { t: 'catchUp' });
+    expect(back()).toMatchObject({ with: r, far: true });
+  });
+
   /** The police car 20 m behind a runner for five seconds, then the runner crashes. */
   const behind = (): { d: Drive; r: number; c: number } => {
     const d = new Drive(3), [r, far] = d.runners, c = d.cop;

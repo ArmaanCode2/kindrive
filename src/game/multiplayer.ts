@@ -1267,11 +1267,11 @@ export class MultiplayerSession {
   private comeBack(): void {
     const back = findPlayer(this.state.room, this.state.you)?.back;
     if (!back || back.life <= this.livedLife || !this.driving || !(this.runMs() >= back.ms) || poseRunMs(this.opts.host.snapshot) < back.ms) return; // (the time its first place is sent with: earlier than that the room does not take it)
-    this.livedLife = back.life;
     // Police from far behind: near the last runner, as fast as they are. After a crash: a little behind it, at half the speed before it.
     // (Nobody but this page knows that speed exactly. If it is lost, too, the place the room has heard of last will do.)
     const beside = back.with ?? -1, seen = beside >= 0 && this.remotes[beside].visible;
-    if (beside >= 0 && !seen && this.runMs() < back.ms + WITH_WAIT_MS) return;
+    if (beside >= 0 && !seen && this.runMs() < back.ms + WITH_WAIT_MS) return; // (asked again in the next picture: on a slow line their first place takes its time)
+    this.livedLife = back.life;
     const last = beside >= 0 ? (seen ? beside : -1) : back.far ? this.lastRunner() : -1, c = this.ownCrash, hit = c !== null && c.runId === this.appliedRunId && c.life === back.life - 1 ? c.state : null;
     const z = last >= 0 ? this.remotes[last].pose.pz - (beside >= 0 ? WITH_M : reachOf(this.timelineTraffic).near) : back.far ? back.z : (hit?.pz ?? back.z) - COME_BACK_M;
     const speed = last >= 0 ? Math.min(CATCH_UP_FASTEST, Math.max(COME_BACK_SLOWEST, this.remotes[last].pose.vz)) : speedBack(hit === null ? 0 : Math.hypot(hit.vx, hit.vz));

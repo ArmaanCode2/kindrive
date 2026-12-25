@@ -263,6 +263,9 @@ export class ChaseTrack {
   /** Every moment up to `t` has been looked at. */
   past(t: number): boolean { return this.seen + STEP_MS > t; }
 
+  /** The car of `slot` has crashed, and the room has not looked as far as that yet: who was right behind it is not known. */
+  unseen(slot: number): boolean { return this.gone[slot] < Infinity && !(this.seen >= this.gone[slot]); }
+
   /** As CatchClocks: the runner police car `by` may come back with now, as far as the room has looked. */
   lost(by: number): number { return this.clocks.lost(by, this.seen); }
   takes(slot: number, by: number, t: number): void { this.clocks.takes(slot, by, t); }

@@ -109,6 +109,31 @@ describe('police chase, whole pages', () => {
     expect([cop.crashes, r.crashes]).toEqual([0, 1]);
   }, 60_000);
 
+  it.each([[300, false], [700, false], [300, true]] as const)('R on a slow line, %i ms one way (the police crash while they wait for the runner: %s)', async (ms, crashes) => {
+    const { cop, runners: [r, far] } = await chase(['Ann', 'Ben', 'Cem'], 25), you = r.session.you, joined = () => r.room.play!.chase!.joined;
+    p.world.rtc.delayMs = p.world.roomMs = ms;
+    await p.go(9500, undefined, 3);
+    r.speed = 25; far.speed = 34;
+    for (let i = 0; i < 400 && !(cop.session.sight.clock(you) > 4000); i++) await p.go(100, follow(cop, r), 2);
+    r.wall(); await p.go(500, undefined, 1); r.clear();
+    for (let i = 0; i < 30 && cop.session.lostRunner !== you; i++) await p.go(100, undefined, 1);
+    expect(cop.session.lostRunner).toBe(you);
+    cop.speed = 34;
+    cop.session.toggleRestart();
+    while (!(cop.session.runMs() > (cop.me.back?.ms ?? Infinity))) await p.go(50, undefined, 1);
+    expect(cop.me.back).toMatchObject({ with: you, far: true });
+    if (crashes) { r.on = false; cop.wall(); await p.go(600, undefined, 1); cop.clear(); expect(cop.crashes).toBe(1); r.on = true; await p.go(600, undefined, 1); }
+    r.speed = 25;
+    await p.go(2500, () => { if (!cop.director.flow.crashed && cop.z < r.z) follow(cop, r)(); }, 1);
+    expect(cop.director.flow.crashed).toBe(false);
+    if (crashes) { expect(cop.me.status).toBe('driving'); expect(cop.v).toBeGreaterThan(5); return; }
+    expect(r.z - cop.z).toBeGreaterThan(5); expect(r.z - cop.z).toBeLessThan(60);
+    for (let i = 0; i < 100 && joined().length === 0; i++) await p.go(100, follow(cop, r), 1);
+    expect(joined()).toEqual([{ slot: you, ms: expect.any(Number), by: cop.session.you }]);
+    // (Everybody sees the police car there, not where it was.)
+    expect(Math.abs(far.session.remotes[cop.session.you].pose.pz - cop.z)).toBeLessThan(30);
+  }, 90_000);
+
   it('police cars stay police cars until the results are there', async () => {
     const { cop, runners: [r] } = await chase(['Ann', 'Ben'], 28);
     await p.go(13_000, undefined, 3);
