@@ -93,6 +93,7 @@ import { FINISH, finishWords, FinishShow, moodAt, newMood, paceAt, SHOWN_SECONDS
 import { RollOut } from './rollOut';
 import { SlowView, type Hits, type OwnView } from './slowView';
 import { helicopterFrom, isPolice } from './chase';
+import { AtWheel } from './atWheel';
 import { blindCar, HEARTS, type Tap } from './copilot';
 import { laneAt, SPIKES } from './spikes';
 import type { ChaseScene } from '../render/chaseScene';
@@ -725,6 +726,29 @@ export class Game {
     if (!this.benchmark) setTrafficDensityOverride(null);
   }
 
+  /** Nobody is at the wheel: the others would never get to another run. */
+  private leaveIdle(session: MultiplayerSession): void {
+    session.leaveCar();
+    this.hud.tell('You are out', 'Nobody was at the wheel');
+  }
+
+  /** The car stands at the side of the road and nobody touches anything, while others are in the run: ask, and then leave it. */
+  private watchWheel(session: MultiplayerSession): void {
+    const left = this.wheel.left(performance.now(), session.touchedAt, session.driving && Math.abs(this.sim.snapshot.speed) < 1 && session.othersInRun), s = Math.ceil(left / 1000);
+    if (s === this.wheelTold) return;
+    this.wheelTold = s;
+    if (s === 0) this.leaveIdle(session);
+    else if (s < Infinity) this.hud.tell('Still there?', `Press any key, or you leave the car in ${s} s`);
+  }
+  private readonly wheel = new AtWheel();
+  private wheelTold = Infinity;
+
+  /** We are police with a runner right in front of us: the sign is enough. (Whose clock only waits after a crash has to be found first.) */
+  private staysBehind(session: MultiplayerSession): boolean {
+    const at = session.sight.catching(session.you);
+    return at >= 0 && session.sight.waits(at) === 0;
+  }
+
   /** Start a shared run on a spawn slot (multiplayer): like restartRun, with the room's seed, weather, traffic and car. */
   startRun(seed: number, slot: number, sky: Readonly<SkyChoice>, car: CarId | undefined, race: Readonly<RaceChoice>, tune: Tune, traffic: TrafficLevel): void {
     this.newRace(race);
@@ -746,7 +770,7 @@ export class Game {
     // (Nobody at the wheel, life after life: the others would never get to another run.)
     this.idleLives = this.steered ? 0 : this.idleLives + 1;
     this.steered = false;
-    if (this.session && this.idleLives >= IDLE_LIVES) { this.session.leaveCar(); this.hud.tell('You are out', 'Nobody was at the wheel'); return; }
+    if (this.session && this.idleLives >= IDLE_LIVES) return this.leaveIdle(this.session);
     const session = this.session, you = Math.max(0, session?.you ?? 0), turn = session?.turnBack() ?? 0, others = this.inTheWayAt(z, you);
     // (Who sees nothing comes back where the traffic is as slow as they are, behind whoever is there; whoever sees, where there is room.)
     const at = session?.blind ? { z: z - APART * turn, lane: 0 } : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
@@ -1523,6 +1547,7 @@ export class Game {
     // stepping) until they pick a seat or spectating, or close the crash menu.
     const localCrash = session !== null && flow.source === 'drive' && flow.cameraOnRagdoll;
     if (session) {
+      this.watchWheel(session);
       session.localCrashView = localCrash;
       session.beforeSteps(!benchmarking);
       this.trackSceneRun(session);
@@ -2089,7 +2114,7 @@ export class Game {
     const t = this.finish.past ? this.slowAt * 1000 : session.timelineMs(), me = viewing ? session.watchedCar : session.you, police = me >= 0 && isPolice(chase, me, t);
     const calm = this.calmLights || (this.fewFlashes?.matches ?? false), cam = this.rig.camera, from = cam.position.z + this.originZ;
     // (Through the gate it stays with us to the end of the slow motion.)
-    const front = this.finish.past && !viewing && !police ? session.you : session.frontRunner(), last = police && !viewing ? (session.sight.catching(session.you) >= 0 ? -1 : session.prey()) : chase.runners >= 2 ? session.frontRunner(true) : -1;
+    const front = this.finish.past && !viewing && !police ? session.you : session.frontRunner(), last = police && !viewing ? (this.staysBehind(session) ? -1 : session.prey()) : chase.runners >= 2 ? session.frontRunner(true) : -1;
     if (scene) {
       scene.spikes(chase.spikes, t, this.originZ, from - 160, from + 900, this.glows, calm);
       const up = front >= 0 && t >= helicopterFrom(chase), own = front === session.you && !viewing, p = up && !own ? session.remotes[front].pose : null;

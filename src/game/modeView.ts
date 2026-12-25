@@ -240,7 +240,7 @@ export class ModeView {
   private chase(session: MultiplayerSession, players: readonly PlayerInfo[], c: Readonly<ChaseState>, g: Readonly<Ground>, km: number): void {
     const { places, shown, tags } = this, me = g.viewing ? g.watched : session.you, t = session.timelineMs();
     const police = me >= 0 && isPolice(c, me, t);
-    let runners = 0, ahead = Infinity, near = Infinity;
+    let runners = 0, ahead = Infinity, near = Infinity, behind = Infinity, next = '';
     places.begin();
     for (const p of players) {
       if (p.role !== 'driver' || !hasCar(p)) continue;
@@ -250,6 +250,7 @@ export class ModeView {
       if (!theirs && p.finish === undefined) {
         runners++;
         if (p.id !== me && z >= g.ownZ && z - g.ownZ < ahead) ahead = z - g.ownZ;
+        else if (g.ownZ - z < behind) { behind = g.ownZ - z; next = p.nickname; }
       } else if (theirs && p.id !== me && Math.abs(z - g.ownZ) < Math.abs(near)) near = z - g.ownZ;
     }
     places.end();
@@ -269,7 +270,8 @@ export class ModeView {
       shown.left = through ? 'you got away' : `${this.stage.far(Math.max(0, left))} to the gate`;
       shown.right = near < Infinity ? `police ${this.stage.far(Math.abs(near))} ${near < 0 ? 'behind' : 'ahead'}` : ' ';
     }
-    shown.note = !g.viewing && session.farBehind ? 'R: back to the chase' : runners > 0 && ends < CHASE_NOTE_MS ? `The chase ends in ${Math.ceil(ends / 1000)} s` : '';
+    // (A police car that has overtaken everybody has nobody to stay behind.)
+    shown.note = !g.viewing && session.farBehind ? 'R: back to the chase' : police && ahead === Infinity && behind < Infinity && !g.crashed ? `${next} ${this.stage.far(behind)} behind you: let them pass` : runners > 0 && ends < CHASE_NOTE_MS ? `The chase ends in ${Math.ceil(ends / 1000)} s` : '';
     this.stage.race(shown);
     this.warnings(session, players, g, police, through, run);
   }
@@ -292,7 +294,7 @@ export class ModeView {
         return stage.alarm('');
       }
       const s = sight.secondsLeft(at), wait = sight.waits(at);
-      if (wait > 0) return stage.alarm('chase', false, `${nameIn(players, at)}'s clock waits at ${s}`, `It goes on if you are behind them within ${Math.ceil(wait / 1000)} s`, sight.share(at));
+      if (wait > 0) return stage.alarm('chase', false, `${nameIn(players, at)}'s clock waits at ${s}`, sight.stands(at) ? 'It goes on when they have passed you' : `It goes on if you are behind them within ${Math.ceil(wait / 1000)} s`, sight.share(at));
       return stage.alarm('chase', s <= HURRY_S, `Stay behind ${nameIn(players, at)}: ${s}`, 'Then they are police too', sight.share(at));
     }
     const ms = through ? 0 : sight.clock(me);
@@ -303,7 +305,7 @@ export class ModeView {
     }
     // (They crashed on the way: no way out, and no boost for it.)
     const s = sight.secondsLeft(me), hurry = s <= HURRY_S, wait = sight.waits(me);
-    if (wait > 0) { this.behindMs = 0; return stage.alarm('police', false, `The clock waits at ${s}`, `Keep the police off for ${Math.ceil(wait / 1000)} s`, sight.share(me)); }
+    if (wait > 0) { this.behindMs = 0; return stage.alarm('police', false, `The clock waits at ${s}`, sight.stands(me) ? 'Until you have passed the police' : `Keep the police off for ${Math.ceil(wait / 1000)} s`, sight.share(me)); }
     this.behindMs = ms;
     stage.alarm('police', hurry, hurry ? 'SHAKE THEM OFF!' : 'POLICE BEHIND YOU', g.viewing ? `${nameIn(players, me)} joins them in ${s}` : `You join them in ${s}`, sight.share(me));
     if (s !== this.beeped && !g.viewing) { this.beeped = s; stage.sound('count'); }

@@ -31,7 +31,7 @@ import {
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_SIGNAL_BYTES, SIGNAL_PREFIX, isLinkId, pickSignalData, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
   MAX_BINARY_PER_SECOND, MAX_BUNDLE_BYTES, MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, MAX_WRECK_NOTES, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
   SEAT_HOLD_MS, START_DELAY_MS, isBodyMotion, isBodyState, isBuild, isClientId, isCrashReport, pickBodyMotion, pickBodyState, pickCrashReport,
-  sanitizeNickname, spawnSlot, WRECK_NOTES_FOR_MS, COME_BACK_LEAD_MS, COME_BACK_MS, MAX_GONE, MAX_GONE_IDS, MAX_LIFE,
+  sanitizeNickname, spawnSlot, WRECK_NOTES_FOR_MS, COME_BACK_LEAD_MS, COME_BACK_MS, MAX_GONE_IDS, MAX_LIFE,
 } from '../src/net/protocol';
 import type {
   BodyMotion, BodyState, ClientMessage, ComeBack, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
@@ -39,7 +39,7 @@ import type {
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
 import {
-  compareResults, CRUISE, endlessOf, gateZ, levelOf, modeOf, officialMs, pickRace, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
+  compareResults, CRUISE, endlessOf, gateZ, levelOf, modeOf, officialMs, pickRace, picksEndless, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
   type Mode, type RaceChoice,
 } from '../src/game/race';
 import { CHASE_MS_PER_KM, ChaseTrack, everPolice, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, type ChaseState } from '../src/game/chase';
@@ -661,6 +661,10 @@ const isIn = (r: Readonly<RunResult> | null): boolean => r !== null && (r.outcom
 const CATCH_UP_EVERY_MS = 10_000;
 const CATCH_UP_MS = 1500;
 const CATCH_UP_SLACK_M = 60;
+/** So long a runner is taken to have driven on as fast as their last place says. */
+const PLACE_KEEPS_MS = 1500;
+/** So long after a crash the room has heard from everybody what was before it. */
+const HELD_MS = 2000;
 
 /** A driver's result in a police chase: police from the start, or how long they lasted as a runner, and how many they caught. */
 function chaseResult(chase: Readonly<ChaseState>, r: RunResult): RunResult {
@@ -826,7 +830,7 @@ export class AlarmPlan {
 
 /** A wreck somebody simulates: whose, since when (room's clock and run time), what was last said of it, and where that stands in `told`. */
 /** `t0`: of its run, which may be over when the last notes come. */
-interface WreckTrack { slot: number; t0: number; firstMs: number; lastMs: number; notes: number; x: number; y: number; z: number; /** Where in `told` its newest place stands, and its claim (-1: nowhere). */ told: number; claim: number }
+interface WreckTrack { slot: number; t0: number; firstMs: number; lastMs: number; notes: number; x: number; y: number; z: number; }
 
 interface Conn<S> {
   sock: S;
@@ -917,6 +921,8 @@ export class Room<S> {
   /** Police chase: where the cars were and since when one is behind another; when each car last crashed, and when it last asked to catch up. */
   private readonly track = new ChaseTrack();
   private readonly crashedMs = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+  /** Police chase without respawns: a runner's crash, run time, until it is known whether they were caught before it (NaN: none). */
+  private readonly held = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly caughtUpAt = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
   private readonly lasted = new Float64Array(MAX_PLAYERS);
   private duelUntil = 0;
@@ -942,12 +948,12 @@ export class Room<S> {
   /** P4, per slot: claims accepted from that driver this run (at most MAX_CLAIMS_PER_DRIVER). */
   private readonly claimsBy = new Uint8Array(MAX_PLAYERS);
   /**
-   * This run's crash and claim events as they were sent, for whoever joins or reloads later in it. In memory
-   * only, like the claims: a run sends frames all the time, so the room does not hibernate in the middle.
+   * This run's crash and claim events as they were sent, for whoever joins or reloads later in it: `crash` and the slot,
+   * `claim` and the traffic car, `wreck` and either of them (as in `wrecks`) for the newest place. Gone when they are no
+   * news any more, so an endless run keeps few. In memory only, like the claims: a run sends frames all the time, so the
+   * room does not hibernate in the middle.
    */
-  private readonly told: string[] = [];
-  /** Where in `told` each car's crash stands (-1: nowhere): it is no news any more once the car is back. */
-  private readonly crashTold = new Int32Array(MAX_PLAYERS).fill(-1);
+  private readonly told = new Map<string, string>();
   /** Claimed traffic cars whose wrecks are gone, since whoever hit them is back on the road: told to whoever comes later as a list. */
   private readonly cleared: number[] = [];
 
@@ -1129,8 +1135,8 @@ export class Room<S> {
           // the joiner's own included, so a driver who reloads gets the car back where it was.
           if (st.phase === 'running') {
             this.sendLastCars(w);
-            for (const event of this.told) if (event !== '') this.deps.transport.send(w.sock, event);
-            for (let i = 0; i < this.cleared.length; i += MAX_GONE_IDS) this.deps.transport.send(w.sock, JSON.stringify({ t: 'event', kind: 'gone', ids: this.cleared.slice(i, i + MAX_GONE_IDS), at: this.now }));
+            for (const event of this.told.values()) this.deps.transport.send(w.sock, event);
+            if (this.cleared.length > 0) this.deps.transport.send(w.sock, JSON.stringify({ t: 'event', kind: 'gone', ids: this.cleared, at: this.now }));
           }
         }
       }
@@ -1863,7 +1869,7 @@ export class Room<S> {
 
   /** Endless respawns, chosen by the leader the same way. */
   private setEndless(c: Conn<S>, st: RoomState, p: PlayerRecord, endless: boolean): void {
-    if (this.leaderOf(st) !== c.slot || st.endless === endless) return; // free
+    if (this.leaderOf(st) !== c.slot || st.endless === endless || !picksEndless(st.race)) return; // free
     if (!this.spend(c)) return;
     st.endless = endless;
     this.touch(SAVE_SOON); // coalesced: the attachments carry it over a wake
@@ -1973,7 +1979,8 @@ export class Room<S> {
     // Back from far behind: that far behind the last runner, and not right behind one.
     if (st.players[slot]?.back?.far && this.raceZ[slot] !== this.raceZ[slot]) {
       const last = this.lastRunner(st, chase, now);
-      if (last < Infinity) { this.raceZ[slot] = last - reach.near; this.raceAt[slot] = this.now; this.raceWay[slot] = reach.near / 2; this.raceLost[slot] = 0; }
+      this.raceZ[slot] = last < Infinity ? last - reach.near : st.players[slot]!.back!.z; // (nobody left to come back to: where it was)
+      this.raceAt[slot] = this.now; this.raceWay[slot] = reach.near / 2; this.raceLost[slot] = 0;
     }
     if (this.frameRunMs(slot) > this.runTimeMax(run) || !this.believe(slot)) return;
     const x = (b[o + CAR_X_AT] | (b[o + CAR_X_AT + 1] << 8) | (b[o + CAR_X_AT + 2] << 16) | (b[o + CAR_X_AT + 3] << 24)) / 100;
@@ -1986,6 +1993,23 @@ export class Room<S> {
       if (p !== null && p.status === 'driving' && p.connected && !(p.back !== undefined && now < p.back.ms + 500)) here |= 1 << i;
     }
     if (this.takeCatches(st, run, chase, here)) this.settle();
+    for (let i = 0; i < MAX_PLAYERS; i++) if (this.held[i] === this.held[i]) this.letGo(st, run, chase, i, now);
+  }
+
+  /** Police chase without respawns: whether a runner who crashed with police behind them was caught before that. Then they are police, who always come back; otherwise they went out as they crashed. */
+  private letGo(st: RoomState, run: RunInfo, chase: ChaseState, slot: number, now: number): void {
+    const ms = this.held[slot], p = st.players[slot], caught = everPolice(chase, slot);
+    if (p === null || !(caught || this.track.past(ms) || now > ms + HELD_MS)) return;
+    this.held[slot] = Number.NaN;
+    if (caught) {
+      this.down(run, slot, p, ms, COME_BACK_MS);
+      this.track.leave(slot, ms, p.back!.ms);
+      const c = this.slotConn[slot];
+      if (c !== null) this.attach(c, p);
+    } else {
+      this.goOut(st, slot, p, 'crashed', run.t0 + ms);
+      this.settle();
+    }
   }
 
   /** Whoever is caught by now joins the police. `here`: the cars whose places are waited for, a bit per slot (0: the run is over, what is known has to do). */
@@ -2010,7 +2034,7 @@ export class Room<S> {
   /** Whether the car of `slot` took part in the chase at run time `t`: on the road, not crashed, not through the gate. */
   private readonly chased = (slot: number, t: number): boolean => {
     const st = this.state!, p = st.players[slot], out = st.outcomes[slot];
-    if (p === null || (out?.outcome === 'finished' && t >= out.timeMs)) return false;
+    if (p === null || t >= this.held[slot] || (out?.outcome === 'finished' && t >= out.timeMs)) return false;
     if (!onRoad(p) && !(p.status === 'out' && t < this.lasted[slot])) return false; // (they left the car a moment ago)
     return p.back === undefined || t >= p.back.ms || t < this.crashedMs[slot];
   };
@@ -2043,10 +2067,14 @@ export class Room<S> {
     if (runners >= 2 && !this.takeCatches(st, run, chase, 0)) this.join(st, last, Math.max(0, Math.round(now)), TOOK_OVER);
   }
 
-  /** Police chase: how far the last runner on the road is, m (Infinity: there is none). */
+  /** Police chase: how far the last runner on the road is by now, m (Infinity: there is none). The pages see each other directly, the room hears of them once a second. */
   private lastRunner(st: RoomState, chase: ChaseState, now: number): number {
     let last = Infinity;
-    for (let i = 0; i < MAX_PLAYERS; i++) if (st.players[i] !== null && this.chased(i, now) && !isPolice(chase, i, now) && this.raceZ[i] < last) last = this.raceZ[i];
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      if (st.players[i] === null || !this.chased(i, now) || isPolice(chase, i, now)) continue;
+      const since = this.hasLastCar[i] === 1 ? Math.max(0, Math.min(PLACE_KEEPS_MS, now - this.frameRunMs(i))) : 0;
+      last = Math.min(last, this.raceZ[i] + (this.frameSpeedZ(i) * since) / 1000);
+    }
     return last;
   }
 
@@ -2096,6 +2124,7 @@ export class Room<S> {
   private forgetRace(): void {
     this.track.clear();
     this.crashedMs.fill(Number.NaN);
+    this.held.fill(Number.NaN);
     this.caughtUpAt.fill(Number.NEGATIVE_INFINITY);
     this.duelUntil = 0;
     this.places.clear();
@@ -2254,6 +2283,7 @@ export class Room<S> {
     const run = st.run;
     if (st.phase !== 'running' || run === null || this.now < run.t0) return;
     const known = p.back?.life ?? 0;
+    if (this.held[c.slot] === this.held[c.slot]) return; // told again: it is being looked at
     if (life < known || life > known + LOST_LIVES || life >= MAX_LIFE) return; // told again: that life is over already; or made up
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     const had = st.outcomes[c.slot];
@@ -2278,18 +2308,23 @@ export class Room<S> {
       }
     }
     // `state` is the parser's copy: exactly the CrashReport fields.
-    this.tell(JSON.stringify({
+    this.tell(`crash${c.slot}`, JSON.stringify({
       t: 'event', kind: 'crash', car: c.slot, at: this.now, runMs: ms, state,
       after: after !== undefined && this.plausibleAfter(c.slot, after) ? after : undefined, seed: ejectSeed(run.seed, c.slot, ms),
       occupants, seats, life: life > 0 ? life : undefined,
     }));
-    this.crashTold[c.slot] = this.told.length - 1;
-    this.wrecks.set(-1 - c.slot, { slot: c.slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz, told: -1, claim: -1 });
+    this.wrecks.set(-1 - c.slot, { slot: c.slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz });
+    this.crashedMs[c.slot] = ms;
     if (life > known) p.back = { life, ms: 0, z: 0 }; // (this room has slept over some of them)
+    // Police chase without respawns: police were so near behind them that they may have been caught first. What the cars of the police say of that is still on its way.
+    if (had === null && !this.comesBack(st, run, c.slot, ms) && st.play?.chase !== undefined && this.track.open(c.slot, ms)) {
+      this.track.leave(c.slot, ms, Infinity);
+      this.held[c.slot] = ms;
+      return;
+    }
     const blind = blindCar(st.play?.blind, c.slot);
     if (had === null && blind !== null) blind.hits = Math.min(MOST_HITS, blind.hits + 1);
     if (had === null && this.comesBack(st, run, c.slot, ms)) {
-      this.crashedMs[c.slot] = ms;
       this.down(run, c.slot, p, ms, blind === null ? COME_BACK_MS : BLIND_BACK_MS);
       this.track.leave(c.slot, ms, p.back!.ms);
       this.active(c, p);
@@ -2478,23 +2513,20 @@ export class Room<S> {
     // After a crash it is no further than if it had driven on, so its first place is held to that (believe). From far behind it leaps: see followChase.
     if (far) this.raceZ[slot] = Number.NaN;
     this.heard(slot, run.t0 + ms); // nothing is to be heard of it until then
-    this.touch(run.endless === true ? SAVE_SOON : SAVE_NOW); // (the callers write the attachment)
+    // (The callers write the attachment, which has the life. How often a blind team was hit is in the save alone.)
+    this.touch(run.endless === true && blindCar(this.state!.play?.blind, slot) === null ? SAVE_SOON : SAVE_NOW);
   }
 
   /** The first place of a car's new life: its crash is no news for whoever comes later, and nobody tells of its wreck any more. */
   private forgetCrash(slot: number): void {
-    const at = this.crashTold[slot], w = this.wrecks.get(-1 - slot);
-    if (at >= 0) this.told[at] = '';
-    if (w !== undefined && w.told >= 0) this.told[w.told] = '';
-    this.wrecks.delete(-1 - slot);
-    this.crashTold[slot] = -1;
+    this.told.delete(`crash${slot}`);
     // Nor of the traffic it hit: those wrecks are gone everywhere (GhostWrecks.clearOf). That the cars have left the schedule is all that counts of them.
     for (const [id, t] of this.wrecks) {
       if (t.slot !== slot) continue;
-      if (t.claim >= 0) this.told[t.claim] = '';
-      if (t.told >= 0) this.told[t.told] = '';
+      this.told.delete(`claim${id}`);
+      this.told.delete(`wreck${id}`);
       this.wrecks.delete(id);
-      this.cleared.push(id);
+      if (id >= 0 && this.cleared.push(id) > MAX_GONE_IDS) this.claimed.delete(this.cleared.shift()!);
     }
     this.claimsBy[slot] = 0;
   }
@@ -2511,8 +2543,8 @@ export class Room<S> {
   }
 
   /** A crash or a claim: to everyone now, and kept for whoever is welcomed later in this run. */
-  private tell(event: string): void {
-    this.told.push(event);
+  private tell(what: string, event: string): void {
+    this.told.set(what, event);
     this.broadcast(event);
   }
 
@@ -2573,13 +2605,13 @@ export class Room<S> {
     if (st.phase !== 'running' || run === null) return;
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     const ms = this.runTime(run, reported);
-    if (ms < 0 || this.claimed.size - this.cleared.length >= MAX_CLAIMS_PER_RUN || this.claimed.size >= MAX_GONE || this.claimed.has(id)) return;
+    if (ms < 0 || this.claimed.size - this.cleared.length >= MAX_CLAIMS_PER_RUN || this.claimed.has(id)) return;
     if (this.claimsBy[c.slot] >= MAX_CLAIMS_PER_DRIVER || !this.nearCar(c.slot, state, CLAIM_MAX_OFFSET_M)) return;
     this.claimed.add(id);
     this.claimsBy[c.slot]++;
     // `state` is the parser's copy: exactly the BodyState fields.
-    this.tell(JSON.stringify({ t: 'event', kind: 'claim', id, by: c.slot, at: this.now, runMs: ms, state }));
-    this.wrecks.set(id, { slot: c.slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz, told: -1, claim: this.told.length - 1 });
+    this.tell(`claim${id}`, JSON.stringify({ t: 'event', kind: 'claim', id, by: c.slot, at: this.now, runMs: ms, state }));
+    this.wrecks.set(id, { slot: c.slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz });
   }
 
   /**
@@ -2588,7 +2620,7 @@ export class Room<S> {
    */
   private wreck(c: Conn<S>, st: RoomState, id: number, reported: number, state: BodyState): void {
     if (c.wreck.take(this.now) !== TAKE_OK) return;
-    const w = this.wrecks.get(id < 0 ? -1 - c.slot : id), ms = Math.round(reported) + 0;
+    const which = id < 0 ? -1 - c.slot : id, w = this.wrecks.get(which), ms = Math.round(reported) + 0;
     if (w === undefined || w.slot !== c.slot || w.notes >= MAX_WRECK_NOTES) return;
     if (!(ms > w.lastMs) || ms - w.firstMs > WRECK_NOTES_FOR_MS || ms > this.now - w.t0 + RUN_TIME_LEAD_MS) return;
     // As far along the ground as a car can have slid, and not into the sky: roads climb 6 m in 100. Down it may fall, from a high bridge.
@@ -2601,10 +2633,7 @@ export class Room<S> {
     w.y = state.py;
     w.z = state.pz;
     const event = JSON.stringify({ t: 'event', kind: 'wreck', id, by: c.slot, at: this.now, runMs: ms, state });
-    if (st.run !== null) {
-      if (w.told < 0) w.told = this.told.push(event) - 1;
-      else this.told[w.told] = event;
-    }
+    if (st.run !== null) this.told.set(`wreck${which}`, event);
     this.broadcast(event);
   }
 
@@ -2657,6 +2686,7 @@ export class Room<S> {
    * when it went out, for good (standing seats too) when its player's slot is freed.
    */
   private carGone(st: RoomState, slot: number, forGood: boolean): void {
+    this.held[slot] = Number.NaN;
     this.hasLastCar[slot] = 0;
     this.speedCount[slot] = 0;
     this.hazards[slot] = false;
@@ -3243,8 +3273,8 @@ export class Room<S> {
     this.claimsBy.fill(0);
     this.wrecks.clear();
     this.forgetRace();
-    this.told.length = this.cleared.length = 0;
-    this.crashTold.fill(-1);
+    this.told.clear();
+    this.cleared.length = 0;
     st.outcomes.fill(null); // (with them everybody's time at the gate)
     st.results = null;
     st.raced = null;
@@ -3369,7 +3399,8 @@ export class Room<S> {
     this.speedCount.fill(0);
     this.claimed.clear();
     this.claimsBy.fill(0);
-    this.told.length = this.cleared.length = 0;
+    this.told.clear();
+    this.cleared.length = 0;
     st.outcomes.fill(null);
     for (const p of st.players) {
       if (p === null) continue;

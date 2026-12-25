@@ -660,12 +660,23 @@ export class MultiplayerSession {
    * lobby waiting, or are marked away, the room hears of it now and then; otherwise nothing is sent. Cheap enough for every input event.
    */
   noteActivity(): void {
+    this.touchedAt = this.localNow();
     const me = findPlayer(this.state.room, this.state.you);
     if (!me || this.hidden || !(me.away || me.status === 'out' || this.keepsWaiting(me))) return;
     const now = this.localNow();
     if (now - this.activityAt < (me.away ? ACTIVITY_AWAY_GAP_MS : ACTIVITY_GAP_MS)) return;
     this.activityAt = now;
     this.syncPause(true);
+  }
+
+  /** When the player last touched anything, by our clock. */
+  touchedAt = 0;
+
+  /** Somebody else takes part in the run or watches it, and waits for its end as we do. */
+  get othersInRun(): boolean {
+    const { room, you } = this.state;
+    if (room?.phase === 'running') for (const p of room.players) if (p.id !== you && p.connected && !p.away) return true;
+    return false;
   }
 
   /** We are not ready in the lobby while somebody else is (a leader who does nothing then loses the lead). */
@@ -1229,11 +1240,12 @@ export class MultiplayerSession {
     this.opts.host.comeBack?.(Math.max(z, startZ(0)), speed);
   }
 
-  /** How many others come back at about the same moment and place as we do, and before us: each is put behind the one before (roomiest.ts). Every page counts the same. */
+  /** How many others come back at about the same moment and place as we do, and before us: each is put behind the one before (roomiest.ts). Every page counts the same. In a chase the runners are in front. */
   turnBack(): number {
-    const players = this.state.room?.players, mine = findPlayer(this.state.room, this.state.you)?.back;
+    const { room, you } = this.state, players = room?.players, mine = findPlayer(room, you)?.back, c = this.chase;
+    const after = (id: number, t: number): number => id + (c !== null && isPolice(c, id, t) ? MAX_PLAYERS : 0);
     let n = 0;
-    if (players && mine) for (const p of players) if (p.id < this.state.you && p.back && Math.abs(p.back.ms - mine.ms) < SAME_MOMENT_MS && (mine.far ? p.back.far : Math.abs(p.back.z - mine.z) < SAME_PLACE_M)) n++;
+    if (players && mine) for (const p of players) if (p.back && after(p.id, mine.ms) < after(you, mine.ms) && Math.abs(p.back.ms - mine.ms) < SAME_MOMENT_MS && (mine.far ? p.back.far : Math.abs(p.back.z - mine.z) < SAME_PLACE_M)) n++;
     return n;
   }
 
@@ -1620,7 +1632,12 @@ export class MultiplayerSession {
     if (msg.room.phase !== 'running' || !run) return;
     // New to this run: the crashes the room tells us now are over. (Back after a lost link: they are news.)
     if (run.runId !== runIdOf(this.state.room)) this.pastUntil = msg.now;
-    if (run.runId === this.appliedRunId) return;
+    if (run.runId === this.appliedRunId) {
+      // The room was started again and knows less than we do: our car lies there, and it has not heard of that crash.
+      const lost = this.ownCrash;
+      if (lost?.runId === run.runId && (findPlayer(msg.room, msg.you)?.back?.life ?? 0) <= lost.life) { this.pendingCrash = lost; this.crashSentAt = Number.NEGATIVE_INFINITY; }
+      return;
+    }
     const life = findPlayer(msg.room, msg.you)?.back?.life ?? 0, saved = this.crashedRunId === run.runId ? this.pendingCrash : this.loadCrash(run.runId);
     if (saved) this.ownCrash = saved; // (its car may be on its way back: comeBack)
     if (saved && saved.life >= life) {

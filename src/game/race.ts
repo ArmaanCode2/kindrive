@@ -124,10 +124,10 @@ export function compareResults(mode: Mode, a: Readonly<Ended>, b: Readonly<Ended
 export function winnersOf(mode: Mode, results: readonly Readonly<Ended>[]): number[] {
   if (results.length < 2) return [];
   if (mode === 'last') return results.filter((r) => r.outcome === 'won').map((r) => r.id);
-  // Everybody who got away, or the police who were it from the start if nobody did.
+  // Everybody who got away, or if nobody did, the police: who were it from the start, and whoever joined them and caught somebody, too.
   if (mode === 'chase') {
     const away = results.filter((r) => r.outcome === 'finished');
-    return (away.length > 0 ? away : results.filter((r) => r.outcome === 'police')).map((r) => r.id);
+    return (away.length > 0 ? away : results.filter((r) => r.outcome === 'police' || (r.outcome === 'caught' && (r.catches ?? 0) > 0))).map((r) => r.id);
   }
   if (results[0].outcome === 'alone') return [];
   return results[0].distance > 0 || results[0].raceMs !== undefined ? [results[0].id] : [];
