@@ -233,6 +233,13 @@ float kdLampAt( vec2 p, float h ) {
 	float dz = abs( mod( p.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)} ), dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 );
 	return kdLampPart( drop, dx, dz * ${LAMP.along.toFixed(2)} ) + kdLampPart( drop, dx, ( ${LAMP.spacing.toFixed(1)} - dz ) * ${LAMP.along.toFixed(2)} );
 }
+/** The same on a surface that faces n: each of the two lamps shines from where it hangs, so its light runs over a car from the bonnet to the boot as it passes. On level ground it is kdLampAt. */
+float kdLampOn( vec2 p, float h, vec3 n ) {
+	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 ), past = mod( p.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)}, dz = abs( past ), next = past > 0.0 ? ${LAMP.spacing.toFixed(1)} - dz : dz - ${LAMP.spacing.toFixed(1)};
+	float dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 ), side = ( ${LAMP.arm.toFixed(1)} - abs( p.x ) ) * sign( p.x ), even = 0.16 + 0.84 * max( n.y, 0.0 ), out_ = drop * drop + side * side;
+	return kdLampPart( drop, dx, dz * ${LAMP.along.toFixed(2)} ) * max( even + 0.84 * ( n.x * side - n.z * past ) * inversesqrt( out_ + past * past ), 0.05 )
+		+ kdLampPart( drop, dx, ( ${LAMP.spacing.toFixed(1)} - dz ) * ${LAMP.along.toFixed(2)} ) * max( even + 0.84 * ( n.x * side + n.z * next ) * inversesqrt( out_ + next * next ), 0.05 );
+}
 /** The lamps themselves as seen in a mirror at p looking along r, drawn long by \`rough\`. */
 float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
 	if ( r.y < 0.01 ) return 0.0;
@@ -592,7 +599,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 	float kdHeight = KD_HEIGHT;
 	vec3 kdSunHere = kdSun * ( vKdSunny * kdSunShare );
 	vec3 kdLocal = vec3( 0.0 );
-	if ( kdLampColor.g > 0.0 ) kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) ); // (by day none burns)
+	if ( kdLampColor.g > 0.0 ) kdLocal = kdLampColor * kdLampOn( vKdLane, kdHeight, kdN ); // (by day none burns)
 	if ( kdCover > 0.0 ) kdLocal = mix( kdLocal, kdTubeLamps( kdN ), kdCover ); // (a tunnel has lamps of its own)
 	if ( kdHead > 0.0 ) kdLocal += vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdHeadAt( vKdWorld, kdN ) );
 	if ( kdBeacons > 0.0 ) kdLocal += kdBeaconLight( vKdWorld, kdN );
