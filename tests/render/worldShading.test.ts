@@ -7,6 +7,7 @@ import { trafficCar } from '../../src/render/carModel';
 import { REBASE_DISTANCE } from '../../src/game/simulation';
 import { dented, GROUND_SCALES, LAMP, PARS, patchSurface, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 import { TUBE_GLSL } from '../../src/render/worksGlsl';
+import { lampOff } from '../../src/world/lamps';
 import { firstWorks, workNear } from '../../src/world/works';
 import { TUBE_LAMP } from '../../src/world/worksGeometry';
 import { conditionsAt, newConditions } from '../../src/world/conditions';
@@ -102,11 +103,12 @@ describe('tunnels and high bridges in the shaders', () => {
 describe('RoadLights', () => {
   const setup = () => { const glows = new Glows(new THREE.Scene(), 2); glows.begin(); return { glows, lights: new RoadLights(glows) }; };
   const at = new THREE.Vector3(5, 0, 40), straight = new THREE.Quaternion();
-  it('lights two lamps on every post in range, none by day', () => {
+  const burning = (seed: number, from: number, to: number) => { let n = 0; for (let post = Math.ceil(from / LAMP.spacing - 0.5); (post + 0.5) * LAMP.spacing <= to; post++) if (!lampOff(new Road(seed).seed, post)) n++; return n; };
+  it('lights two lamps on every post in range that is not broken, none by day', () => {
     const { glows, lights } = setup();
     lights.lamps(new Road(1), 0, 500, 0, 0); expect(glows.count).toBe(0);
-    lights.lamps(new Road(1), 0, 500, 0, 1); expect(glows.count).toBe(2 * (500 / LAMP.spacing));
-    const { from, to } = workNear(4, firstWorks(4).tunnel + 50, 0)!, before = glows.count; lights.lamps(new Road(4), from - 100, to, 0, 1); expect(glows.count - before).toBe(4); // (none in a tunnel)
+    lights.lamps(new Road(1), 0, 500, 0, 1); expect(glows.count).toBe(2 * burning(1, 0, 500));
+    const { from, to } = workNear(4, firstWorks(4).tunnel + 50, 0)!, before = glows.count; lights.lamps(new Road(4), from - 100, to, 0, 1); expect(glows.count - before).toBe(2 * burning(4, from - 100, from)); // (none in a tunnel)
   });
   it('gives a near car four lights, a far one two, and by day only brake lights', () => {
     const { glows, lights } = setup(); lights.level = 1;
@@ -115,6 +117,16 @@ describe('RoadLights', () => {
     lights.level = 0;
     lights.car(trafficCar('sedan'), at, straight, 30, 0); expect(glows.count).toBe(6);
     lights.car(trafficCar('sedan'), at, straight, 30, 1); expect(glows.count).toBe(8);
+  });
+  it('tells a car that brakes from one that does not, also 150 m and more away: several times the red light', () => {
+    const red = (far: number, brake: number) => {
+      let sum = 0;
+      const lights = new RoadLights({ add: (_x: number, _y: number, _z: number, size: number, r: number, g: number) => { if (r > 4 * g) sum += r * size * size; }, addPool: () => {}, addStreak: () => {} } as unknown as Glows);
+      lights.level = 1;
+      lights.car(trafficCar('sedan'), at, straight, far, brake);
+      return sum;
+    };
+    for (const far of [40, 100, 150, 200, 300]) expect(red(far, 1) / red(far, 0), `${far} m`).toBeGreaterThan(8);
   });
   it('never writes past its buffers', () => {
     const { glows, lights } = setup(); lights.level = 1;

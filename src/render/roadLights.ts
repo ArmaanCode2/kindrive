@@ -2,20 +2,36 @@
 // glows of the frame (glows.ts); allocates nothing.
 import * as THREE from 'three';
 import type { Road } from '../world/road';
+import { shareOf, TOWN } from '../world/regions';
+import { lampOff } from '../world/lamps';
 import { inTunnel } from '../world/works';
+import { AMBER, WHITE } from './atmosphere';
 import type { DrawnCar } from './carModel';
 import type { Glows } from './glows';
 import { INDICATOR_OUT } from './heroCars';
 import { LAMP } from './worldShading';
 
-/** Pools of light are drawn for cars this near, metres; from here on a car's two lights are one. */
+/** Pools of light are drawn for cars this near, metres; streaks on the road for those up to here (a flat sheet does not follow the hills further); from there on a car's two lights are one. */
 const POOL_RANGE = 170;
+const STREAK_RANGE = 100;
 const ONE_LIGHT_FROM = 130;
+/** The glow of brake lights, how much they grow with the distance (0: not at all), and the red streaks on the road behind tail lights (0: none). */
+const BRAKE_GLOW = 2.4;
+const BRAKE_GROWS = 0.36;
+const RED_STREAKS = 1;
 
 export class RoadLights {
   /** 0..1: how much the cars' lights matter now, and how wet the road is (red light on it behind a car). */
   level = 0;
   wet = 0;
+  /** How dark it is, 0..1, and where the camera is, at the height of the road there: asphalt mirrors the tail lights toward it, at night a dry one too. */
+  dark = 0;
+  /** Light is added up before the tone curve (Medium, High) or on the finished picture (Low), where the same light shows more. */
+  hdr = true;
+  readonly eye = new THREE.Vector3();
+  private readonly town = new Float32Array(64);
+  private readonly townPost = new Float64Array(64).fill(Number.NaN);
+  private readonly townSeed = new Float64Array(64).fill(Number.NaN);
   private readonly p = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
@@ -24,14 +40,26 @@ export class RoadLights {
 
   constructor(private readonly glows: Glows) {}
 
+  /** How much of a town it is at a post. Kept, as working it out for each post in every picture leaves garbage where one round of regions ends (regions.ts). */
+  private townAt(seed: number, post: number): number {
+    const i = post & 63;
+    if (this.townPost[i] !== post || this.townSeed[i] !== seed) {
+      this.townPost[i] = post;
+      this.townSeed[i] = seed;
+      this.town[i] = shareOf(seed, (post + 0.5) * LAMP.spacing, TOWN);
+    }
+    return this.town[i];
+  }
+
   /** Street lamps between two distances along the road; none in a tunnel. */
   lamps(road: Road, from: number, to: number, originZ: number, power: number): void {
     if (power <= 0.01) return;
     for (let z = Math.ceil((from - LAMP.spacing / 2) / LAMP.spacing) * LAMP.spacing + LAMP.spacing / 2; z <= to; z += LAMP.spacing) {
-      if (inTunnel(road.seed, z)) continue;
+      if (lampOff(road.seed, Math.floor(z / LAMP.spacing)) || inTunnel(road.seed, z)) continue;
+      const town = this.townAt(road.seed, Math.floor(z / LAMP.spacing)), k = 5.6 * power, r = k * (AMBER[0] + (WHITE[0] - AMBER[0]) * town), g = k * (AMBER[1] + (WHITE[1] - AMBER[1]) * town), b = k * (AMBER[2] + (WHITE[2] - AMBER[2]) * town);
       for (let side = -1; side <= 1; side += 2) {
         road.pointAt(z, side * LAMP.arm, this.pt);
-        this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 0.82, 6 * power, 4 * power, 2.2 * power, 0, 1, 1);
+        this.glows.add(this.pt.x, this.pt.y + LAMP.height - 0.1, this.pt.z - originZ, 0.82, r, g, b, 0, 1, 1);
       }
     }
   }
@@ -63,8 +91,9 @@ export class RoadLights {
     const l = s.lamps, half = s.length / 2;
     // Close to the camera (the car on show, one passed closely, our own from behind) a lamp is the lamp on the model, not a ball
     // of light: only a glow round it is left, more of it while braking.
-    const near = Math.min(1, 0.08 + (far * far) / 900), red_ = Math.min(1, 0.05 + (far * far) / 1500), tail = 0.55 * on * red_ + 1.5 * brake * Math.min(1, 0.3 + red_);
-    const both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
+    const near = Math.min(1, 0.08 + (far * far) / 900), red_ = Math.min(1, 0.05 + (far * far) / 1500), tail = 0.42 * on * red_ + BRAKE_GLOW * brake * Math.min(1, 0.4 + red_);
+    // (Who brakes must be told from who does not a good 150 m away: far off the light grows, as it does in the eye.)
+    const wide = brake * (0.12 + BRAKE_GROWS * Math.min(1, far / 140)), both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
     for (let i = 0; i < n; i++) {
       const side = both ? (i === 0 ? 1 : -1) : 0;
       if (on > 0.01) {
@@ -73,17 +102,24 @@ export class RoadLights {
         glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, 5.2 * bright, 4.9 * bright, 4.2 * bright, ahead.x, ahead.z);
       }
       p.copy(pos).addScaledVector(right, side * l.tailX).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
-      glows.add(p.x, p.y, p.z, 0.3 + 0.16 * red_ + 0.08 * brake, 2.2 * tail * strength, 0.09 * tail * strength, 0.05 * tail * strength, -ahead.x, -ahead.z);
+      glows.add(p.x, p.y, p.z, 0.28 + 0.14 * red_ + wide, 2.2 * tail * strength, 0.05 * tail * strength, 0.06 * tail * strength, -ahead.x, -ahead.z);
     }
-    if (s.thirdLight && brake > 0 && both) {
+    if (s.thirdLight && brake > 0) {
       p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);
-      for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * 0.09, p.y + right.y * i * 0.09, p.z + right.z * i * 0.09, 0.09, 2.6 * brake, 0.1 * brake, 0.06 * brake, -ahead.x, -ahead.z);
+      if (far < 60) for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * 0.09, p.y + right.y * i * 0.09, p.z + right.z * i * 0.09, 0.09, 3.4 * brake, 0.08 * brake, 0.09 * brake, -ahead.x, -ahead.z);
+      else glows.add(p.x, p.y, p.z, 0.1 + 0.0022 * far, 4 * brake, 0.09 * brake, 0.11 * brake, -ahead.x, -ahead.z);
     }
     if (far > POOL_RANGE) return;
     const fade = 1 - far / POOL_RANGE;
     if (beam && on > 0.01) {
       p.copy(pos).addScaledVector(ahead, half - 0.3);
       glows.addPool(p, rot, 6.5, 26, 0.16 * on * fade, 0.15 * on * fade, 0.125 * on * fade);
+    }
+    const shine = RED_STREAKS * (0.16 * this.dark + 0.5 * this.wet * (0.3 + 0.7 * this.dark)) * (0.45 * on + 0.55 * brake) * (1 - far / STREAK_RANGE) * (this.hdr ? 1.8 : 1);
+    if (shine > 0.01 && far > 7) {
+      p.copy(pos).addScaledVector(ahead, 0.2 - half);
+      const { x, y, z } = this.eye, x1 = (x - p.x) * 0.75, y1 = (y - p.y) * 0.75, z1 = (z - p.z) * 0.75;
+      if (x1 * ahead.x + z1 * ahead.z < -3) glows.addStreak(p, x1, y1, z1, l.tailX, shine, shine * 0.03, shine * 0.04); // (only of cars seen from behind)
     }
     const red = (0.05 + 0.2 * this.wet) * (0.4 * on + brake) * fade;
     if (red > 0.01) {

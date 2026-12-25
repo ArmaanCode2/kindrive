@@ -16,7 +16,7 @@ function stage() {
   let alarm = '', shown: RaceShown | null = null;
   const s: ModeStage = {
     race: (r) => { shown = { ...r, order: r.order.map((p) => ({ ...p })) }; }, alarm: (a, hurry, big, small) => { alarm = a === '' ? '' : `${a}${hurry ? '!' : ''} ${big} | ${small}`; },
-    tell: (big, small) => { said.push(`${big} | ${small}`); }, sound: (n) => { sounds.push(n); }, vanish: (slot) => { gone.push(slot); }, far: (m) => `${Math.round(m)} m`,
+    slipped: () => 'Boost', tell: (big, small) => { said.push(`${big} | ${small}`); }, sound: (n) => { sounds.push(n); }, vanish: (slot) => { gone.push(slot); }, far: (m) => `${Math.round(m)} m`,
   };
   return { s, said, sounds, gone, get alarm() { return alarm; }, get shown() { return shown!; } };
 }
@@ -96,13 +96,13 @@ describe('Last one out on the screen', () => {
 });
 
 /** A chase: Ann (0) and Ben (1) run, Cem (2) is the police; `clock`: how long somebody has been behind each, ms. */
-function chaseRoom(you: number, places: number[], t: number, more: { joined?: { slot: number; ms: number; by: number }[]; clock?: number[]; catching?: number; held?: number } = {}) {
+function chaseRoom(you: number, places: number[], t: number, more: { joined?: { slot: number; ms: number; by: number }[]; clock?: number[]; waits?: number; stands?: boolean; catching?: number; held?: number; helped?: number } = {}) {
   const chase = { first: 0b100, runners: 2, joined: more.joined ?? [] };
   const r = room(you, places, undefined, Number.NaN, choiceOf('chase', 5));
   const at = { t };
   r.set({
     chase, timelineMs: () => at.t, runMs: () => at.t, heldMs: () => more.held ?? 0, raceEndsInMs: () => 100_000, farBehind: false,
-    sight: { clock: (i: number) => more.clock?.[i] ?? 0, secondsLeft: (i: number) => Math.max(1, Math.ceil((8000 - (more.clock?.[i] ?? 0)) / 1000)), catching: () => more.catching ?? -1 },
+    sight: { waits: () => more.waits ?? 0, stands: () => more.stands ?? false, clock: (i: number) => more.clock?.[i] ?? 0, secondsLeft: (i: number) => Math.max(1, Math.ceil((8000 - (more.clock?.[i] ?? 0)) / 1000)), catching: () => more.catching ?? -1, share: (i: number) => (more.clock?.[i] ?? 0) / 8000, helped: () => more.helped ?? -1, behind: () => 0 },
   });
   return { ...r, chase, at, more };
 }
@@ -120,7 +120,44 @@ describe('the police chase on the screen', () => {
     expect(s.alarm).toBe('police! SHAKE THEM OFF! | You join them in 3');
     r.more.clock = [0];
     v.frame(r.session, own(2000), 1600);
-    expect([s.alarm, s.said]).toEqual(['', ['You lost them! | Keep going']]);
+    expect([s.alarm, s.said.splice(0)]).toEqual(['', ['You lost them! | Boost']]); // (more than half of the time was over)
+    r.more.clock = [2600]; v.frame(r.session, own(2000), 1800); r.more.clock = [0]; v.frame(r.session, own(2000), 2000);
+    expect(s.said).toEqual(['You lost them! | Keep going']);
+  });
+
+  it('a runner who crashed with the police behind them reads that the clock waits, and gets no boost for it; the police read it too', () => {
+    const s = stage(), r = chaseRoom(0, [0, 2100, 1900], 30_000, { clock: [5300] }), v = view(s);
+    v.frame(r.session, own(2000), 1000);
+    r.more.waits = 11_200;
+    v.frame(r.session, own(2000), 1200);
+    expect(s.alarm).toBe('police The clock waits at 3 | Keep the police off for 12 s');
+    r.more.stands = true;
+    v.frame(r.session, own(2000), 1300);
+    expect(s.alarm).toBe('police The clock waits at 3 | Until you have passed the police');
+    r.more.waits = 0; r.more.clock = [0];
+    v.frame(r.session, own(2000), 1400);
+    expect([s.alarm, s.said]).toEqual(['', []]);
+    const cop = stage(), q = chaseRoom(2, [2100, 2300, 0], 30_000, { clock: [5300], waits: 11_200, catching: 0 });
+    view(cop).frame(q.session, own(1500), 1000);
+    expect(cop.alarm).toBe("chase Ann's clock waits at 3 | It goes on if you are behind them within 12 s");
+    q.more.stands = true;
+    view(cop).frame(q.session, own(2200), 1200);
+    expect(cop.alarm).toBe("chase Ann's clock waits at 3 | It goes on when they have passed you");
+  });
+
+  it('police who have overtaken everybody read who is next behind them', () => {
+    const s = stage(), r = chaseRoom(2, [2100, 2300, 0], 30_000), v = view(s);
+    v.frame(r.session, own(2200), 1000);
+    expect([s.shown.right, s.shown.note]).toEqual(['next 100 m ahead', '']);
+    v.frame(r.session, own(2420), 1200);
+    expect([s.shown.right, s.shown.note]).toEqual([' ', 'Ben 120 m behind you: let them pass']);
+  });
+
+  it('police hear where a colleague is right behind somebody, but not all the time, and not while they are behind somebody themselves', () => {
+    const s = stage(), r = chaseRoom(2, [2100, 2300, 0], 30_000), v = view(s);
+    let now = 1000; const look = (ms: number) => { r.at.t += ms; now += 200; v.frame(r.session, own(1500), now); return s.said.splice(0); };
+    look(0); r.more.helped = 1; expect(look(100)).toEqual(['Ann is on Ben | 800 m ahead of you']); expect(look(3000)).toEqual([]); expect(look(10_000)).toEqual(['Ann is on Ben | 800 m ahead of you']);
+    r.more.catching = 0; r.more.clock = [1000]; expect(look(20_000)).toEqual([]);
   });
 
   it('the police wait first, then see whom to stay behind', () => {

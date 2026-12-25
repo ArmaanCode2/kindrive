@@ -23,7 +23,7 @@ import { switchPicker } from '../../src/ui/switchPicker';
 interface Case {
   n: number; mode?: Mode; km?: number; party?: number; strict?: boolean; cloth?: 'thin' | 'thick'; lead?: boolean; me?: number; names?: string[];
   ready?: number[]; off?: number[]; away?: number[]; watch?: number[]; seats?: Record<number, [car: number, seat: number]>; wins?: Record<number, number>;
-  sky?: RoomSnapshot['sky']; traffic?: RoomSnapshot['traffic']; bumping?: boolean; denied?: 'seat-taken' | 'no-such-car' | 'not-now'; notice?: string; reconnecting?: boolean; code?: string;
+  sky?: RoomSnapshot['sky']; traffic?: RoomSnapshot['traffic']; bumping?: boolean; endless?: boolean; denied?: 'seat-taken' | 'no-such-car' | 'not-now'; notice?: string; reconnecting?: boolean; code?: string;
 }
 const NAMES = ['Ann', 'Ben', 'Cem', 'Dana', 'Émilie', 'Finn', 'Gül', 'Hiro'], PATHS = ['direct', 'direct', 'relayed', 'direct', 'connecting', 'direct', 'direct', 'offline'] as const;
 const root = document.getElementById('ui')!, store = new SettingsStore(null), log: string[] = [];
@@ -38,7 +38,7 @@ function roomOf(s: Case, phase: RoomSnapshot['phase'] = 'lobby'): RoomSnapshot {
     id, nickname: names[id], connected: !s.off?.includes(id), ready: !!s.ready?.includes(id), restart: false, status: phase === 'running' ? 'driving' : 'lobby', leader: id === leader, away: !!s.away?.includes(id),
     role: s.seats?.[id] ? 'passenger' : s.watch?.includes(id) ? 'spectator' : 'driver', seat: s.seats?.[id] ? { car: s.seats[id][0], seat: s.seats[id][1] } : null, hazards: false, car: 'brz', look: LOOK_IDS[id % LOOK_IDS.length], ...(s.wins?.[id] ? { wins: s.wins[id] } : {}),
   }));
-  return { code: s.code ?? 'H7KQ2M', phase, build: 'dev', players, run: null, sky: s.sky ?? { weather: 'random', time: 'random' }, race: raceOf(s), bumping: s.bumping ?? s.mode === 'chase', traffic: s.traffic ?? 'normal' };
+  return { code: s.code ?? 'H7KQ2M', phase, build: 'dev', players, run: null, sky: s.sky ?? { weather: 'random', time: 'random' }, race: raceOf(s), bumping: s.bumping ?? s.mode === 'chase', endless: s.endless ?? s.mode === 'chase', traffic: s.traffic ?? 'normal' };
 }
 function viewOf(s: Case, room: RoomSnapshot): LobbyView {
   let state = lobbyReducer(initialLobbyState(room.code), { type: 'connection', state: 'open' });
@@ -54,7 +54,7 @@ soloSky.show(store.get().sky, store.get().traffic, true);
 const extra = switchPicker('respawns', 'Endless respawns', 'After a crash you drive on from the same place.', did('respawns'));
 const menu = new StartMenu(root, { solo: did('solo'), create: did('create'), join: did('join'), named: did('named'), best: () => 'Your best in this traffic: 12.4 km, 3,250 points' }, 'Ann', driverPickers(store), soloSky.root);
 const lobby = new LobbyScreen(root, {
-  toggleReady: did('ready'), removePlayer: did('remove'), chooseBumping: did('bumping'), leave: did('leave'), retry: did('retry'), chooseRole: did('role'),
+  toggleReady: did('ready'), removePlayer: did('remove'), chooseBumping: did('bumping'), chooseEndless: did('endless'), leave: did('leave'), retry: did('retry'), chooseRole: did('role'),
   linkInfo: (id): LinkInfo | null => (id === mine ? null : { path: PATHS[id], delayMs: 14 + id * 9 }),
 }, (code) => `https://kindrive.example.dev/r/${code}`, driverPickers(store), skyPicker(did('sky'), did('traffic')), modePicker(did('mode'), did('teams')));
 let next: RaceChoice = choiceOf('cruise');

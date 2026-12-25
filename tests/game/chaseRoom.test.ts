@@ -1,9 +1,11 @@
 // The police chase with whole pages: real cars, links and room. What each page shows and does when somebody is caught.
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { FAR_BEHIND_M } from '../../src/game/chase';
+import { reachOf } from '../../src/game/chase';
 import { choiceOf } from '../../src/game/race';
+import { COME_BACK_MS } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
 import { specOf } from '../../src/vehicle/cars';
+import { ROAD } from '../../src/world/road';
 import { Party, type Page } from './pages';
 
 beforeAll(async () => { await initPhysics(); });
@@ -54,13 +56,42 @@ describe('police chase, whole pages', () => {
     expect(far.session.policeMask).toBe((1 << you) | (1 << cop.session.you));
   }, 60_000);
 
+  it('a crash is no way out: the clock waits on every page, goes on when police are behind again, and all pages have the same catch', async () => {
+    const { cop, runners: [r, far] } = await chase(['Ann', 'Ben', 'Cem'], 25), you = r.session.you, joined = () => r.room.play!.chase!.joined;
+    await p.go(9500, undefined, 3);
+    r.speed = 12; far.speed = 34;
+    for (let i = 0; i < 400 && !(r.session.sight.clock(you) > 5000); i++) await p.go(100, follow(cop, r), 2);
+    const clock = r.session.sight.clock(you);
+    expect(clock).toBeGreaterThan(5000); expect(joined()).toEqual([]);
+    r.wall(); await p.go(900, undefined, 1); r.clear();
+    expect(r.crashes).toBe(1);
+    // It lies there, then it is back, and stays behind the police, who have gone on: that time does not run out.
+    cop.speed = 26; r.speed = 16;
+    // (The others see it where it is from the first picture on.)
+    let off = 0, seen = 0;
+    await p.go(COME_BACK_MS + 4500, () => { if (r.director.flow.crashed) return; for (const x of [cop, far]) if (x.session.remotes[you].visible) { seen++; off = Math.max(off, Math.abs(x.session.remotes[you].pose.pz - r.z)); } }, 1);
+    expect(seen).toBeGreaterThan(300); expect(off).toBeLessThan(6);
+    expect(r.director.flow.crashed).toBe(false);
+    const stood = p.pages.map((x) => x.session.sight.clock(you));
+    for (const [i, x] of p.pages.entries()) { expect(x.session.sight.waits(you), x.name).toBeGreaterThan(14_000); expect(x.session.sight.stands(you), x.name).toBe(true); expect(stood[i], x.name).toBeGreaterThan(clock - 500); expect(Math.abs(stood[i] - stood[0]), x.name).toBeLessThan(700); }
+    // The police let them pass and are behind them again: what was left of the clock is all they have.
+    let from = Number.NaN;
+    const hunt = follow(cop, r);
+    r.lane = ROAD.laneOffset(0, -1); // (cars can touch here)
+    for (let i = 0; i < 400 && joined().length === 0; i++) { await p.go(100, () => { if (r.z < cop.z + 2) cop.speed = 8; else hunt(); }, 2); if (Number.isNaN(from) && r.session.sight.waits(you) === 0) from = r.session.runMs(); }
+    expect(joined()).toEqual([{ slot: you, ms: expect.any(Number), by: cop.session.you }]);
+    expect(joined()[0].ms - from).toBeLessThan(8000 - stood[p.pages.indexOf(r)] + 700);
+    await p.go(600, undefined, 2);
+    for (const x of p.pages) { expect(x.room.play!.chase!.joined).toEqual(joined()); expect(x.session.sight.waits(you)).toBe(0); }
+  }, 60_000);
+
   it('police cars stay police cars until the results are there', async () => {
     const { cop, runners: [r] } = await chase(['Ann', 'Ben'], 28);
     await p.go(13_000, undefined, 3);
-    r.wall();
+    r.session.leaveCar();
     let after = 0;
     await p.go(30_000, () => {
-      for (const x of p.pages) if (x.session.inEpilogue) { after++; expect(x.session.policeMask).toBe(0b11); }
+      for (const x of p.pages) if (x.session.inEpilogue) { after++; expect(x.session.policeMask).toBe(1 << cop.session.you); }
     }, 3);
     expect(after).toBeGreaterThan(20);
     for (const x of p.pages) expect([x.room.phase, x.session.inEpilogue, x.session.policeMask]).toEqual(['lobby', false, 0]);
@@ -72,7 +103,7 @@ describe('police chase, whole pages', () => {
     await p.go(11_000, undefined, 3);
     cop.speed = 6;
     await p.go(9000, undefined, 3);
-    expect(r.z - cop.z).toBeGreaterThan(FAR_BEHIND_M);
+    expect(r.z - cop.z).toBeGreaterThan(reachOf('normal').far);
     expect(cop.session.farBehind).toBe(true);
     expect(r.session.farBehind).toBe(false);
     expect([cop.session.voting, r.session.voting]).toEqual(['none', 'now']); // (the run menu has no button for a vote then)

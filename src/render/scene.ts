@@ -89,8 +89,13 @@ export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<C
   // What the rear-view mirror sees above the road (it does not draw the dome).
   (scene.background as THREE.Color).setRGB(l.skyLow[0], l.skyLow[1], l.skyLow[2], THREE.LinearSRGBColorSpace);
   ctx.renderer.toneMappingExposure = l.exposure;
-  ctx.sky.update(c.cloud, l.stars, c.fog, c.flash, c.strike);
+  ctx.sky.update(l.clouds, l.stars, c.fog, c.flash, c.strike);
 }
+
+/** At night the smaller half of the trees and bushes ends from here on, metres: a wood keeps its outline, which the tall ones make, and gets lighter. */
+const SMALL_SEEN = 200;
+/** How far they are drawn. It comes in from far away while it gets dark, over some minutes of a run. (Where the land ends soon after that, on Low, it would save nothing.) */
+export const smallPlantsSeen = (l: Readonly<Light>, drawDistance: number): number => drawDistance < 1.5 * SMALL_SEEN ? Number.POSITIVE_INFINITY : SMALL_SEEN / l.lamps;
 
 export function applyTierToScene(ctx: RenderContext, tier: Tier): void {
   ctx.sky.mesh.scale.setScalar(tier.drawDistance * 0.9);

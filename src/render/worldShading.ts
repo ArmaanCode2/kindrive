@@ -11,6 +11,7 @@
 //   picture of the lights or of the whole scene (reflection.ts).
 // - Paint and glass mirror sky and lamps the same way.
 import * as THREE from 'three';
+import { lampOff } from '../world/lamps';
 import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
@@ -18,8 +19,23 @@ import { noiseTexture } from './noise';
 import { BEACON_LIGHT, BEACONS, POLICE_COLOR, POLICE_VERTEX } from './policeGlsl';
 import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
 
-/** Distance between street lamps, their height, and how far the arms reach from the median, metres. */
-export const LAMP = { spacing: 50, height: 9.8, arm: 2.1 };
+/**
+ * Distance between street lamps, their height, and how far the arms reach from the median, metres; and how bright they are: a fifth less
+ * reaches road and cars than before the moods (2.3 with the film curve of then; moods.test.ts). Some do not burn: world/lamps.ts.
+ */
+export const LAMP = { spacing: 50, height: 9.8, arm: 2.1, light: 2.07 };
+
+/** How strong each part of the night is; 0 switches it off. */
+export const AT_NIGHT = {
+  /** Street lamps ahead stand on dry asphalt as long soft streaks. */
+  streaks: 1,
+  /** A road that is only damp shines more at night than its water alone would make it. */
+  damp: 0.9,
+  /** The painted lines throw the light of lamps and headlights back. */
+  beads: 0.35,
+  /** The light of each lamp comes from where it hangs, and runs over a car as it passes. (So much that rear, roof and bonnet get a fifth less than before on the whole, as the road does.) */
+  sweep: 0.7,
+};
 
 /**
  * How often the noise repeats per metre in the patterns on road and grass. The shader has the distance along the road
@@ -41,7 +57,7 @@ export const LIT_POSTS = 3;
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
 export const WORLD = {
-  kdSkyTop: v3(), kdSkyLow: v3(), kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(),
+  kdSkyTop: v3(), kdSkyMid: v3(), kdSkyLow: v3(), kdFire: v3(), kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(), kdDark: { value: 0 },
   /** The floating origin along the road, for wheels that turn by the way travelled. */
   kdOriginZ: { value: 0 },
   /** How far the clouds have come, in turns of the noise, and how much of the sun they take from the land below. */
@@ -54,6 +70,8 @@ export const WORLD = {
   kdAirLit: { value: 0 }, kdPosts: { value: Array.from({ length: LIT_POSTS }, () => new THREE.Vector4()) },
   /** Height of the road where the camera is. */
   kdRoadY: { value: 0 },
+  /** How pale the finished picture is (tone.ts). */
+  kdPale: { value: 0 },
   kdDisc: { value: 1 }, kdWet: { value: 0 }, kdRain: { value: 0 }, kdTime: { value: 0 }, kdCarLights: { value: 0 },
   /** The road's centre line around the camera, for everything that stands beside it (road.ts roadLineAt). */
   kdRoadAt: { value: new Float32Array(ROAD_LINE.points) }, kdRoadFrom: { value: 0 },
@@ -73,13 +91,23 @@ export const WORLD = {
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 },
 };
 
-/** kdGlow( d ): what the air in direction d has of the sun, for the sky and for all that lies far off. */
+/**
+ * kdDome( d ): the clear sky in direction d, from its colour at the horizon over the one half way down to the one overhead.
+ * kdGlow( d ): what the air in direction d has of the sun and of the fire along the horizon under it, for the sky and for all that lies far off.
+ */
 export const SUN_GLOW = /* glsl */`
+uniform vec3 kdSkyMid, kdFire;
+vec3 kdDome( vec3 d ) {
+	float u = sqrt( clamp( d.y, 0.0, 1.0 ) );
+	return mix( mix( kdSkyLow, kdSkyMid, u ), mix( kdSkyMid, kdSkyTop, u ), u );
+}
 vec3 kdGlow( vec3 d ) {
 	float s = max( dot( d, kdSunDir ), 0.0 );
-	s *= s; s *= s;
+	s *= s;
+	vec3 fire = kdFire * s;
+	s *= s;
 	float t = s * s;
-	return kdSun * ( kdDisc * ( 0.05 * s + 0.12 * t * t ) );
+	return kdSun * ( kdDisc * ( 0.05 * s + 0.12 * t * t ) ) + fire;
 }
 `;
 
@@ -114,6 +142,16 @@ vec3 kdAirLight( vec3 r, float t ) {
 	vec3 sum = kdLampColor * lamps + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * 0.16 * kdBeamAir( r, t ) );
 	if ( kdBeacons > 0.0 ) sum += kdBeaconAir( r, t ) * 0.07;
 	return kdAirLit * sum;
+}
+`;
+
+/** Which posts burn: kdBurns( number of the post, counted from the origin of the scene ); kdBurnsAt( z ): between two of them it goes over from one to the other. */
+export const BURNS_GLSL = /* glsl */`
+uniform uint kdDark; // (a bit for each post that is off; asked for every pixel, so there is one word of them)
+float kdBurns( float n ) { return 1.0 - float( ( kdDark >> ( uint( int( n ) ) & 31u ) ) & 1u ); }
+float kdBurnsAt( float z ) {
+	float n = floor( z * ${(1 / LAMP.spacing).toFixed(4)} ), past = z * ${(1 / LAMP.spacing).toFixed(4)} - n - 0.5;
+	return mix( kdBurns( n ), kdBurns( n + sign( past ) ), 4.0 * abs( past * past * past ) );
 }
 `;
 
@@ -184,8 +222,8 @@ vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 /** Colour of the sky in direction d, without clouds and disc; of the vault for a place in a tunnel. */
 vec3 kdSkyAt( vec3 d ) {
 	if ( kdCover >= 1.0 ) return kdTubeSeen( d );
-	vec3 c = mix( kdSkyLow, kdSkyTop, sqrt( clamp( d.y, 0.0, 1.0 ) ) );
-	c += kdSun * kdDisc * ( 0.035 * pow( max( dot( d, kdSunDir ), 0.0 ), 6.0 ) );
+	float toSun = max( dot( d, kdSunDir ), 0.0 );
+	vec3 c = kdDome( d ) + kdSun * kdDisc * ( 0.035 * pow( toSun, 6.0 ) ) + kdFire * ( toSun * toSun * max( 1.0 - 3.0 * d.y, 0.0 ) );
 	c = mix( kdBelow, c, smoothstep( -0.12, 0.02, d.y ) );
 	return kdCover > 0.0 ? mix( c, kdTubeSeen( d ), kdCover ) : c;
 }
@@ -211,12 +249,23 @@ float kdLampPart( float drop, float dx, float dz ) {
 	float a = drop * inversesqrt( drop * drop + dx * dx * 0.3 + dz * dz * 0.4 );
 	return a * a * a;
 }
-${TUBE_LAMPS}
+${TUBE_LAMPS}${BURNS_GLSL}/** What reaches the ground d metres along the road from it: as far as the next post and no further, so there is no seam between two posts, whichever of them burn. */
+float kdLampReach( float drop, float dx, float d ) {
+	float q = d * ${(1 / LAMP.spacing).toFixed(4)}; q *= q;
+	return kdLampPart( drop, dx, d ) * max( 1.0 - q * q, 0.0 );
+}
 /** Street light at a place: x metres from the median, z along the road, h above it. */
 float kdLampAt( vec2 p, float h ) {
-	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 );
-	float dz = abs( mod( p.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)} ), dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 );
-	return kdLampPart( drop, dx, dz ) + kdLampPart( drop, dx, ${LAMP.spacing.toFixed(1)} - dz );
+	float n = floor( p.y * ${(1 / LAMP.spacing).toFixed(4)} ), past = p.y - ( n + 0.5 ) * ${LAMP.spacing.toFixed(1)}, dz = abs( past ), drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 ), dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 );
+	return kdBurns( n ) * kdLampReach( drop, dx, dz ) + kdBurns( n + sign( past ) ) * kdLampReach( drop, dx, ${LAMP.spacing.toFixed(1)} - dz );
+}
+/** The same on a surface that faces n: each of the two lamps shines from where it hangs, so its light runs over a car from the bonnet to the boot as it passes. On level ground it is kdLampAt. */
+float kdLampOn( vec2 p, float h, vec3 n ) {
+	float post = floor( p.y * ${(1 / LAMP.spacing).toFixed(4)} ), past = p.y - ( post + 0.5 ) * ${LAMP.spacing.toFixed(1)}, dz = abs( past ), way = past > 0.0 ? 1.0 : -1.0, next = way * ( ${LAMP.spacing.toFixed(1)} - dz );
+	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 ), dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 ), side = ( ${LAMP.arm.toFixed(1)} - abs( p.x ) ) * sign( p.x ), out_ = drop * drop + side * side;
+	float turn = 0.84 * ${AT_NIGHT.sweep.toFixed(2)}, even = mix( 0.3, 0.16, ${AT_NIGHT.sweep.toFixed(2)} ), up = even + ( 1.0 - even ) * max( n.y, 0.0 );
+	return kdBurns( post ) * kdLampReach( drop, dx, dz ) * max( up + turn * ( n.x * side - n.z * past ) * inversesqrt( out_ + past * past ), 0.05 )
+		+ kdBurns( post + way ) * kdLampReach( drop, dx, ${LAMP.spacing.toFixed(1)} - dz ) * max( up + turn * ( n.x * side + n.z * next ) * inversesqrt( out_ + next * next ), 0.05 );
 }
 /** The lamps themselves as seen in a mirror at p looking along r, drawn long by \`rough\`. */
 float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
@@ -224,8 +273,8 @@ float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
 	float t = ( ${LAMP.height.toFixed(1)} - h ) / r.y;
 	vec2 hit = p + r.xz * t;
 	float dz = abs( mod( hit.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)} ), dx = abs( abs( hit.x ) - ${LAMP.arm.toFixed(1)} );
-	float w = 0.45 + t * rough * 0.05, l = 0.6 + t * rough * 0.55;
-	return exp( -dx * dx / ( w * w ) - dz * dz / ( l * l ) ) * smoothstep( 260.0, 60.0, t );
+	float w = 0.45 + t * rough * 0.025, l = 0.6 + t * rough * 0.55; // (narrow and long: a streak, not a wash of light)
+	return kdBurnsAt( hit.y ) * exp( -dx * dx / ( w * w ) - dz * dz / ( l * l ) ) * smoothstep( 260.0, 60.0, t );
 }
 /** The beam of the headlights at world point p with normal n. */
 float kdHeadAt( vec3 p, vec3 n ) {
@@ -578,7 +627,12 @@ const FRAGMENT_LIGHT = /* glsl */`
 	float kdHeight = KD_HEIGHT;
 	vec3 kdSunHere = kdSun * ( vKdSunny * kdSunShare );
 	vec3 kdLocal = vec3( 0.0 );
-	if ( kdLampColor.g > 0.0 ) kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) ); // (by day none burns)
+	// (By day none burns. From where each lamp shines is worked out for cars alone, which one sees move through its light.)
+	#ifdef KD_PAINT
+	if ( kdLampColor.g > 0.0 ) kdLocal = kdLampColor * kdLampOn( vKdLane, kdHeight, kdN );
+	#else
+	if ( kdLampColor.g > 0.0 ) kdLocal = kdLampColor * ( kdLampAt( vKdLane, kdHeight ) * ( 0.3 + 0.7 * max( kdN.y, 0.0 ) ) );
+	#endif
 	if ( kdCover > 0.0 ) kdLocal = mix( kdLocal, kdTubeLamps( kdN ), kdCover ); // (a tunnel has lamps of its own)
 	if ( kdHead > 0.0 ) kdLocal += vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdHeadAt( vKdWorld, kdN ) );
 	if ( kdBeacons > 0.0 ) kdLocal += kdBeaconLight( vKdWorld, kdN );
@@ -589,15 +643,18 @@ const FRAGMENT_LIGHT = /* glsl */`
 	kdLocal += kdReflect * kdHead * 9.0 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) );
 	#endif
 	#ifdef KD_ROAD
-	outgoingLight += diffuseColor.rgb * kdLocal * 0.72;
+	outgoingLight += diffuseColor.rgb * kdLocal * ( 0.72 + ${AT_NIGHT.beads.toFixed(2)} * smoothstep( 0.17, 0.34, diffuseColor.g ) ); // (glass beads in the lines throw the light of lamps and headlights back)
 	{
 		// Dry asphalt is rough, yet at a flat angle it shines: the sky far ahead, and a long gleam toward a low sun.
 		float kdFlatly = 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ); kdFlatly *= kdFlatly; kdFlatly *= kdFlatly;
-		vec3 kdOff = reflect( - kdV, kdN );
+		vec3 kdOff = reflect( - kdV, kdN ); // (what it shows is no brighter than a white sky: a burning one would drown the markings)
 		// (Whatever stands in the sun cuts it: how much of the sun got here is in the light already added up.)
 		float kdFull = max( dot( normal, ( viewMatrix * vec4( kdSunDir, 0.0 ) ).xyz ), 0.0 ) * kdSun.g * diffuseColor.g * RECIPROCAL_PI, kdSunlit = kdFull > 0.0001 ? clamp( reflectedLight.directDiffuse.g / kdFull, 0.0, 1.0 ) : 0.0;
 		float kdGleam = max( dot( kdOff, kdSunDir ), 0.0 ); kdGleam *= kdGleam; kdGleam *= kdGleam * kdGleam * kdGleam;
-		outgoingLight += ( ( 1.0 - kdWet ) * kdFlatly * ( 0.09 + 0.09 * kdWorn + 0.08 * kdStone.x ) ) * ( ( kdFine > 0.0 || kdCover > 0.0 ? kdSkyAt( kdOff ) : kdSkyLow ) + kdSun * ( kdDisc * 1.5 * kdGleam * kdSunlit ) );
+		outgoingLight += ( ( 1.0 - kdWet ) * kdFlatly * ( 0.09 + 0.09 * kdWorn + 0.08 * kdStone.x ) ) * ( min( kdFine > 0.0 || kdCover > 0.0 ? kdSkyAt( kdOff ) : kdSkyLow, vec3( 0.9 ) ) + kdSun * ( kdDisc * 1.5 * kdGleam * kdSunlit ) );
+		// At night the street lamps ahead stand in it as long soft streaks, most in the tracks the wheels have polished.
+		// (Half wet, the water below does it. Low goes without: from behind the car they are hardly seen.)
+		if ( kdLampColor.g > 0.0 && kdFine > 0.0 && kdWet < 0.5 ) outgoingLight += kdLampColor * ( ${AT_NIGHT.streaks.toFixed(2)} * ( 1.0 - 2.0 * kdWet ) * ( 1.0 - kdCover ) * kdFlatly * ( 0.06 + 0.12 * kdWorn + 0.06 * kdStone.x ) * kdLampMirror( vKdLane, 0.0, kdOff, 1.6 ) );
 	}
 	#else
 	outgoingLight += diffuseColor.rgb * kdLocal;
@@ -644,7 +701,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		vec3 kdNw = normalize( vec3( kdWave.x, 1.0, kdWave.y ) + kdN * 0.0001 );
 		vec3 kdR = reflect( -kdV, kdNw );
 		kdR.y = abs( kdR.y );
-		float kdGloss = kdWet * mix( 0.42, 1.0, kdPuddle );
+		float kdGloss = kdWet * mix( 0.42 + ${AT_NIGHT.damp.toFixed(2)} * min( kdLampColor.g, 1.0 ) * ( 1.0 - kdWet ) * ( 1.0 - kdWet ) * ( 1.0 - kdWet ), 1.0, kdPuddle ); // (at night a road that is only damp shines more than it is wet)
 		float kdFresnel = 0.03 + 0.97 * pow( 1.0 - clamp( dot( kdNw, kdV ), 0.0, 1.0 ), 5.0 );
 		vec3 kdSeen = kdSkyAt( kdR );
 		if ( kdMirrorOn > 0.0 ) {
@@ -659,7 +716,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		}
 		// The mirrored picture already shows the lamps; what is left is their long smear on the rough asphalt.
 		if ( kdBeacons > 0.0 ) kdSeen += kdBeaconMirror( vKdWorld, kdR, 1.6, 14.0 ) * mix( 1.0, 0.3, kdMirrorOn );
-		if ( kdLampColor.g > 0.0 ) kdSeen += kdLampColor * ( mix( 1.5, 0.5, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
+		if ( kdLampColor.g > 0.0 ) kdSeen += kdLampColor * ( mix( 1.9, 1.0, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
 		float kdShare = clamp( kdFresnel * kdGloss * 1.25, 0.0, 0.92 );
 		outgoingLight = outgoingLight * ( 1.0 - kdShare ) + kdSeen * kdShare;
 		outgoingLight += kdSunHere * kdDisc * kdGloss * 0.5 * pow( max( dot( kdR, kdSunDir ), 0.0 ), mix( 60.0, 400.0, kdPuddle ) );
@@ -694,7 +751,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		outgoingLight = mix( outgoingLight, kdAround( kdR, kdDull ) + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, 0.6 ) );
 		outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
 		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
-		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 2.7, 0.13, 0.07 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
+		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 2.6, 0.05, 0.06 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
 		outgoingLight = max( outgoingLight, vec3( 0.0 ) );
 		#ifdef KD_STILL
 		if ( vKdPolice.w < - 0.5 ) outgoingLight += vKdPolice.rgb;
@@ -867,18 +924,22 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
 
 let lineFrom = Number.NaN;
 let lineOf = Number.NaN;
+let darkFrom = Number.NaN, darkAt = Number.NaN, darkOf = Number.NaN;
 
 /** Update the shared uniforms for this frame. `clock`: seconds that stop in a pause, for what moves; `runSeconds`: the run's, so everyone has the same clouds. `z`: the camera's distance along the road, `originZ`: the floating origin. */
 export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock: number, runSeconds: number, road: Road, z: number, originZ: number): void {
   const w = WORLD;
   w.kdSkyTop.value.fromArray(l.skyTop);
+  w.kdSkyMid.value.fromArray(l.skyMid);
   w.kdSkyLow.value.fromArray(l.skyLow);
+  w.kdFire.value.fromArray(l.fire);
+  w.kdPale.value = 1 - l.colour;
   w.kdFog.value.fromArray(l.fog);
   w.kdHaze.value.fromArray(l.haze);
   w.kdSun.value.fromArray(l.sun).multiplyScalar(Math.max(l.sunPower, 0.25 * l.disc));
   w.kdSunDir.value.set(l.dirX, l.dirY, l.dirZ);
   w.kdBelow.value.fromArray(l.below).multiplyScalar(0.35 * l.ambient);
-  w.kdLampColor.value.set(1, 0.7, 0.4).multiplyScalar(2.3 * l.lamps);
+  w.kdLampColor.value.fromArray(l.lamp).multiplyScalar(LAMP.light * l.lamps);
   w.kdDisc.value = l.disc;
   w.kdWet.value = wet < 0.02 ? 0 : wet;
   w.kdRain.value = rain;
@@ -896,6 +957,16 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
     lineFrom = from;
     lineOf = road.seed;
     for (let i = 0; i < ROAD_LINE.points; i++) w.kdRoadAt.value[i] = road.lateral(from + i * ROAD_LINE.step);
+  }
+  // Which lamps are off, for the 16 posts before us and behind us (800 m; nothing is drawn further off than 700): one bit each, by their number counted from the origin.
+  const post = Math.floor(z / LAMP.spacing);
+  if (post !== darkAt || originZ !== darkFrom || road.seed !== darkOf) {
+    darkAt = post;
+    darkFrom = originZ;
+    darkOf = road.seed;
+    let bits = 0;
+    for (let n = post - 16; n < post + 16; n++) if (lampOff(road.seed, n)) bits |= 1 << ((n - Math.round(originZ / LAMP.spacing)) & 31);
+    w.kdDark.value = bits >>> 0;
   }
 }
 

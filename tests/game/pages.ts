@@ -57,7 +57,7 @@ export class Page {
         startRun: (seed, slot, car, sky, race, tune, traffic) => { this.given = { seed, race, traffic }; sim.restartRun(seed, slot, car, sky, trafficOf(race), tune, traffic); this.director.resetRun(); },
         retune: (tune) => sim.retune(tune),
         comeBack: (z, speed) => {
-          const at = placeBack(sim.trafficSeed, sim.runTime, z, speed, this.session.you); // (Game.comeBack; blind ones are always in the slow lane)
+          const at = placeBack(sim.trafficSeed, sim.runTime, z, speed, this.session.you, [], this.session.turnBack()); // (Game.comeBack; blind ones are always in the slow lane)
           sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
           this.director.comeBack(this.session.you);
         },

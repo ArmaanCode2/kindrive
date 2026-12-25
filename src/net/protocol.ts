@@ -28,6 +28,7 @@ import type { SkyChoice } from '../world/conditions';
  * 19: another car (`m8`): an older page would refuse a room with somebody in it.
  * 20: another car (`scorpio`).
  * 21: How much traffic (`traffic` of the room and its runs); a car state is 6 bytes longer (finer place, orientation and time).
+ *     Endless respawns (`endless` of the room and its runs, `far` of a car's new life, `gone`): the same version, it was not in use yet.
  */
 export const PROTOCOL_VERSION = 21;
 
@@ -180,19 +181,25 @@ export interface PlayerInfo {
    * no race. They keep their car and drive on (status stays driving); a crash after the gate does not change the result.
    */
   finish?: number;
-  /** A car that comes back after a crash (police chase, co-pilot): its newest life. Absent: it has not crashed in this run. */
+  /** A car that comes back after a crash (endless respawns, co-pilot, police): its newest life. Absent: it has not crashed in this run. */
   back?: ComeBack;
 }
 
-/** Life `life` (1, 2, ...) of a car begins at run time `ms`; until then it is not on the road. The one before ended near world z `z`. */
+/**
+ * Life `life` (1, 2, ...) of a car begins at run time `ms`; until then it is not on the road. The one before ended near world z `z`.
+ * `far`: not with a crash: a police car that was far behind goes back to the others.
+ */
 export interface ComeBack {
   life: number;
   ms: number;
   z: number;
+  far?: true;
 }
 
 /** From a crash until the car is on the road again. Longer than viewers can lag behind (MAX_PLAYBACK_DELAY_MS): see game/lives.ts. */
-export const COME_BACK_MS = 4500;
+export const COME_BACK_MS = 3500;
+/** No car comes back more often in one run. */
+export const MAX_LIFE = 100_000;
 /** And at least this long after the room heard of the crash, so that everybody knows before the first new position. */
 export const COME_BACK_LEAD_MS = 700;
 
@@ -216,6 +223,8 @@ export interface RunInfo {
   bumping?: boolean;
   /** How full the road is in this run, as the leader had chosen when it started. Absent: normal (always in Co-pilot). Read it with levelOf (game/race.ts). */
   traffic?: TrafficLevel;
+  /** Whoever crashes comes back, as often as they like (endlessOf in game/race.ts, worked out when the run starts). Absent: no. */
+  endless?: boolean;
 }
 
 /**
@@ -254,6 +263,8 @@ export interface RoomSnapshot {
   bumping?: boolean;
   /** How full the road is from the next run on, chosen by the leader. Absent: normal. */
   traffic?: TrafficLevel;
+  /** Endless respawns from the next run on, chosen by the leader. Absent: no. Not every mode has them: endlessOf (game/race.ts). */
+  endless?: boolean;
   /** What the run in `results` was (with `results`, and absent without). */
   raced?: RaceChoice;
   /** Race, once somebody is through the gate: the server clock at which the run ends at the latest. */
@@ -267,8 +278,8 @@ export interface RoomSnapshot {
 /**
  * How a driver's run ended. `finished`: through the gate. `late`: still on the road when the race ended. `touched`: touched
  * the traffic in a strict race. Last one out: `cut`, in last place at a cut; `won`, the one who was left.
- * Police chase: `finished`, through the gate as a runner; `caught`, and `crashed`, a runner who joined the police then (the
- * time says when); `late`, a runner still on the way when the time was up; `police`, police from the start.
+ * Police chase: `finished`, through the gate as a runner; `caught`, a runner who joined the police then (the time says when);
+ * `crashed`, a runner in a chase without respawns; `late`, one still on the way when the time was up; `police`, police from the start.
  * Co-pilot: `alone`, nobody was left to guide.
  */
 export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won' | 'caught' | 'police' | 'alone';
@@ -332,6 +343,8 @@ export type ClientMessage =
   | { t: 'bumping'; bumping: boolean }
   /** How full the road is, from the next run on. Only the leader's counts. */
   | { t: 'traffic'; traffic: TrafficLevel }
+  /** Endless respawns, from the next run on. Only the leader's counts. */
+  | { t: 'endless'; endless: boolean }
   /**
    * Race: the sender's car drove through the gate at run time `runMs`. Accepted once per run from a driver on the road
    * whose newest position in the room is at the gate (the page sends that position first).
@@ -354,9 +367,9 @@ export type ClientMessage =
   /** Hazard lights of the car you drive or ride in. */
   | { t: 'hazards'; on: boolean }
   /**
-   * P4: the driver's own car crashed (hard crash: everyone in it is ejected). Accepted once per run from a
-   * driver whose status is driving or paused, at or after run time 0. The driver goes out; the car's
-   * passengers become spectators; everyone gets a `crash` event. `after`: how the car moved on right after the
+   * P4: the driver's own car crashed (hard crash: everyone in it is ejected). Accepted once per life of the car from a
+   * driver whose status is driving or paused, at or after run time 0. The driver goes out and the car's
+   * passengers become spectators, unless the car comes back (`back` of the player); everyone gets a `crash` event. `after`: how the car moved on right after the
    * impact (absent when not known), for the wreck on the other screens.
    */
   | { t: 'crash'; runMs: number; state: CrashReport; after?: BodyMotion; /** Which life of the car ended (absent: the first). */ life?: number }
@@ -486,6 +499,11 @@ export type ServerMessage =
       occupants: number[]; seats: number[]; life?: number }
   /** P4: traffic car `id` was claimed by player `by` (the first claim for it this run). */
   | { t: 'event'; kind: 'claim'; id: number; by: number; at: number; runMs: number; state: BodyState }
+  /**
+   * After a welcome: traffic cars that were hit in this run and whose wrecks are gone (their players are back on the road since). They
+   * have left the schedule for good. At most MAX_GONE_IDS a message.
+   */
+  | { t: 'event'; kind: 'gone'; ids: number[]; at: number }
   /** Traffic car `id`, or (-1) the crashed car of player `by`, is here and moves like this at `runMs`. */
   | { t: 'event'; kind: 'wreck'; id: number; by: number; at: number; runMs: number; state: BodyState }
   /** P5: an introduction from the page with link id `link` in slot `from` (both written by the room). */
@@ -578,8 +596,10 @@ export const MAX_TRAFFIC_ID = 0xffffffff;
 /** At most so many `wreck` messages about one wreck, and only for so long after its crash or claim. */
 export const MAX_WRECK_NOTES = 24;
 export const WRECK_NOTES_FOR_MS = 60_000;
-/** The room keeps at most this many claims per run (later ones are ignored). */
+/** The room keeps at most this many claims whose wrecks still lie there (later ones are ignored). */
 export const MAX_CLAIMS_PER_RUN = 256;
+/** And of all others only which cars they were, the newest ones: nobody is near the older ones any more. */
+export const MAX_GONE_IDS = 1000;
 /** Crash detection is off this long after run time 0 (spawn settling, countdown bumps). */
 export const CRASH_DETECT_GRACE_MS = 2000;
 /** The crash menu (ride with / spectate) opens this long after your crash, after the ragdoll camera. */

@@ -13,7 +13,7 @@ uniform vec2 uUsed;
 uniform vec2 uTexel;
 uniform float uThreshold;
 varying vec2 vUv;
-vec3 tap( vec2 uv ) { return min( texture2D( tFrom, min( uv, uUsed - uTexel ) ).rgb, vec3( 40.0 ) ); }
+vec3 tap( vec2 uv ) { return clamp( texture2D( tFrom, min( uv, uUsed - uTexel ) ).rgb, 0.0, 40.0 ); } // (a pixel that is no number counts as dark, not as 40)
 void main() {
 	vec2 uv = vUv * uUsed, t = uTexel;
 	vec3 inner = tap( uv + t * vec2( -1.0, -1.0 ) ) + tap( uv + t * vec2( 1.0, -1.0 ) ) + tap( uv + t * vec2( -1.0, 1.0 ) ) + tap( uv + t );

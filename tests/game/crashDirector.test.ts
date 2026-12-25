@@ -74,6 +74,7 @@ let claims: TimelineQueue<ReturnType<typeof newClaimEvent>>;
 let director: CrashDirector;
 let wreckNews: TimelineQueue<ReturnType<typeof newClaimEvent>>;
 let undone: number[];
+let gone: number[], backSince: Record<number, number>;
 const drawn = new Map<number, WorldPose>();
 
 let reportedAfter: BodyMotion | null = null;
@@ -97,11 +98,12 @@ const fb: CrashFeedback = {
   remoteCrash: (car, _s, seed) => feedback.push(`remote crash ${car} ${seed}`),
   ragdollOf: (id, player) => feedback.push(`ragdoll ${id} is ${player}`),
   rideUndone: () => feedback.push('ride undone'),
+  wreckGone: () => feedback.push('puff'),
 };
 
 const SEED = 4242;
 const ctx = (over: Partial<DirectorContext> = {}): DirectorContext => ({
-  solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], ownOccupants: [1], net, events: { crashes, claims, wrecks: wreckNews, undone },
+  solo: false, you: 1, runSeed: SEED, runActive: true, ownSeats: [0], ownOccupants: [1], net, events: { gone, backSince: (slot: number) => backSince[slot] ?? Number.NEGATIVE_INFINITY, crashes, claims, wrecks: wreckNews, undone },
   wreckModel: (s, t, rest, out, model) => ghostWreckPose(s, t, null, out, rest, null, model),
   carOf: () => 'brz', lastDrawnPose: (slot, out) => {
     const p = drawn.get(slot);
@@ -131,6 +133,8 @@ beforeEach(() => {
   wreckNews = new TimelineQueue(8, newClaimEvent);
   claims = new TimelineQueue(256, newClaimEvent);
   undone = [];
+  gone = [];
+  backSince = {};
   director = new CrashDirector(sim, fb);
 });
 
@@ -470,5 +474,59 @@ describe('ragdoll owners', () => {
     const out = newWorldPose();
     director.frame(600, 6400, c); director.wrecks.playerPose(3, 6400, 600, c.wreckModel, out); expect(out.pz).toBeLessThan(935);
     director.frame(700, 6500, c); director.wrecks.playerPose(3, 9000, 3200, c.wreckModel, out); expect(out.pz).toBe(940);
+  });
+});
+
+describe('back on the road (endless respawns)', () => {
+  it('the wrecks of who is back go at that moment of our time, those of others stay', () => {
+    pushClaim(50, 2, 7000); pushClaim(51, 3, 7000);
+    backSince[2] = 11_000;
+    backSince[2] = Number.NEGATIVE_INFINITY;
+    director.frame(0, 8000, ctx());
+    expect(director.wrecks.trafficCount).toBe(2);
+    backSince[2] = 11_000;
+    director.frame(16, 11_000, ctx());
+    expect(director.wrecks.trafficCount).toBe(1);
+    expect(director.wrecks.trafficAt(0).id).toBe(51);
+  });
+
+  it('a wreck goes in a puff when its car is back, but not when the crash of a later life never was', () => {
+    pushCrash(2, 8000, [2], [0]); director.frame(0, 8000, ctx());
+    backSince[2] = 11_500; undone.push(2); feedback.length = 0;
+    director.frame(16, 11_500, ctx());
+    expect(feedback).toEqual(['puff']);
+    pushCrash(2, 20_000, [2], [0]); director.frame(32, 20_000, ctx());
+    undone.push(2); feedback.length = 0;
+    director.frame(48, 20_600, ctx());
+    expect([feedback, director.wrecks.hasPlayer(2)]).toEqual([[], false]);
+  });
+
+  it('cars that left the schedule before we came are taken off ours, again after a new start of the scene', () => {
+    gone.push(7, 8);
+    director.frame(0, 8000, ctx());
+    expect(sim.log.filter((l) => l.startsWith('applyClaim'))).toEqual(['applyClaim 7', 'applyClaim 8']);
+    expect([director.wrecks.isClaimed(7), director.wrecks.trafficCount]).toEqual([true, 0]);
+    director.resetRun(); sim.log.length = 0;
+    director.frame(16, 8016, ctx());
+    expect(sim.log.filter((l) => l.startsWith('applyClaim'))).toEqual(['applyClaim 7', 'applyClaim 8']);
+  });
+
+  it('what our wreck slides into is not claimed: the room would refuse it', () => {
+    sim.crashState = { ...report(), runMs: 5000, after: AFTER };
+    sim.hits = [{ id: 5, state: body() }];
+    director.afterStep(0, ctx(), 5000);
+    sim.hits = [{ id: 6, state: body() }];
+    director.afterStep(16, ctx(), 5016);
+    director.frame(2000, 7000, ctx());
+    expect(sent.filter((l) => l.startsWith('claim'))).toEqual(['claim 5 5000']);
+  });
+
+  it('alone with endless respawns there is no result to show after a crash', () => {
+    sim.crashState = { ...report(), runMs: 5000, after: AFTER };
+    const solo = ctx({ solo: true, you: 0, net: null, events: null, runActive: false, comesBack: true });
+    director.afterStep(0, solo);
+    expect(director.frame(60_000, 65_000, solo)).toBe('none');
+    director.comeBack(0);
+    expect(director.flow.crashed).toBe(false);
   });
 });

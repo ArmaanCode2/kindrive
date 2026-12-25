@@ -14,7 +14,7 @@ import { slotCss } from '../render/playerColors';
 import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { allGuided } from '../game/copilot';
-import { CRUISE, modeOf, type RaceChoice } from '../game/race';
+import { CRUISE, modeOf, picksEndless, type RaceChoice } from '../game/race';
 import { DEFAULT_TRAFFIC, type TrafficLevel } from '../traffic/conveyor';
 import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import { Fold, hereIn, nextStep, type Question, roadLine, seatAsks, seatLine, type Step } from './lobbyGroups';
@@ -26,6 +26,7 @@ import { switchPicker } from './switchPicker';
 
 export interface LobbyActions extends RolePickerActions {
   toggleReady(): void;
+  chooseEndless(on: boolean): void;
   /** The leader removes a player from the lobby. */
   removePlayer(id: number): void;
   /** The leader picks whether the cars can touch. */
@@ -41,11 +42,14 @@ const CONFIRM_AFTER_MS = 500;
 /** ...and the question is taken back after this long. */
 const CONFIRM_FOR_MS = 6000;
 
+/** The room answers a wish for another role within this long. */
+const ANSWER_MS = 5000;
+
 /** What is said while the start waits for nobody in particular. */
 const START_LINE = `The run starts ${START_DELAY_MS / 1000} seconds after everyone is ready.`;
 const SEAT_LOST = 'Your seat is gone. Pick another one.';
 
-/** A group that folds away: a button that says what is set, and under it the group. */
+/** A group that folds away: a button that says what is set, and over it the group (lobby.css): the button stays under the mouse. */
 class Group {
   readonly root = el('div', 'fold');
   state = new Fold();
@@ -55,9 +59,10 @@ class Group {
 
   constructor(id: string, name: string, parts: readonly HTMLElement[]) {
     this.head = button('', 'fold-head', () => {
+      const at = this.top;
       this.state.toggle();
       this.draw();
-      if (this.state.open) this.body.scrollIntoView({ block: 'nearest' }); // (only when the player opens it: a redraw scrolls nowhere)
+      this.hold(at);
     });
     this.head.dataset.act = `fold-${id}`;
     this.head.append(el('span', 'fold-name', name), ' ', this.line);
@@ -65,8 +70,21 @@ class Group {
     this.body.id = `fold-${id}`;
     this.head.setAttribute('aria-controls', this.body.id);
     this.body.append(...parts);
+    for (const how of ['click', 'focusin']) this.body.addEventListener(how, () => this.state.use());
     this.root.append(this.head, this.body);
     this.draw();
+  }
+
+  private get top(): number {
+    return this.head.getBoundingClientRect().top;
+  }
+
+  /** Scrolls until the button is where it was: a second click must not land on a seat in a friend's car. (Only after the player's click: a redraw scrolls nowhere.) */
+  private hold(at: number): void {
+    for (let e = this.root.parentElement; e; e = e.parentElement) {
+      e.scrollTop += this.top - at;
+      if (e.classList.contains('panel')) return;
+    }
   }
 
   /** `asks` and `point`: see Fold. */
@@ -105,7 +123,8 @@ export class LobbyScreen {
   private readonly readyBtn: HTMLButtonElement;
   private readonly noticeEl: HTMLParagraphElement;
   private readonly leaveBtn: HTMLButtonElement;
-  private readonly bumps = switchPicker('bumping', 'Bumping: your cars can touch', 'A hard hit can end your run. You still drive through friends without a direct link.', (on) => this.actions.chooseBumping(on));
+  private readonly bumps = switchPicker('bumping', 'Bumping: your cars can touch', 'A hard hit can crash you. You still drive through friends without a direct link.', (on) => this.actions.chooseBumping(on));
+  private readonly respawns = switchPicker('endless', 'Endless respawns', 'Whoever crashes is back on the road a moment later, as often as they like.', (on) => this.actions.chooseEndless(on));
   private readonly seat: Group;
   private readonly road: Group;
   /** The buttons that can be the next step (the one with the seats is made anew all the time: see render). */
@@ -117,11 +136,13 @@ export class LobbyScreen {
   private last: LobbyView | null = null;
   /** The rows as they are on the page now. */
   private rows = '';
-  /** The room, and our part and seat in it, when we last looked; whether we had asked for the next one; whether a seat is gone without that. */
+  /** The room, and our part and seat in it, when we last looked; when we asked to only watch; whether a seat is gone without that. */
   private code = '';
   private part = '';
-  private asked = false;
+  private leftAt = Number.NEGATIVE_INFINITY;
   private lost = false;
+  /** The room was in Co-pilot, where the seats belong to the game. */
+  private teams = false;
   /** The link light of each slot: one element for good, moved into every rebuilt row and changed in place. */
   private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; word: HTMLSpanElement; delay: HTMLSpanElement }[] = [];
 
@@ -158,7 +179,7 @@ export class LobbyScreen {
     this.peopleEl.append(share, el('p', 'lobby-trust', 'Everybody in a room is connected directly, so give the link only to people you trust.'), this.rosterEl, this.seat.root);
 
     // The game.
-    this.road = new Group('road', 'Weather, time, traffic and bumping', [sky.root, this.bumps.root]);
+    this.road = new Group('road', 'Weather, traffic, bumping, respawns', [sky.root, this.bumps.root, this.respawns.root]);
     this.noticeEl = el('p', 'lobby-notice');
     this.gameEl = el('div', 'lobby-game');
     this.gameEl.append(race.root, cars, this.road.root, this.noticeEl);
@@ -217,16 +238,23 @@ export class LobbyScreen {
     return !this.panel.hidden;
   }
 
+  /** For somebody who had the focus in what stood here before (lobbyDoor.ts): at the top, where nothing happens by a key. */
+  takeFocus(): void {
+    this.titleEl.tabIndex = -1;
+    this.titleEl.focus({ preventScroll: true });
+  }
+
   hide(): void {
     if (this.panel.hidden) return;
     closeLists(this.panel);
     this.panel.hidden = true;
+    this.removing = -1; // (a question from before must not be there for somebody else)
     this.lost = false; // (they have seen it)
     blurInside(this.panel);
   }
 
-  /** `sky`, `race`, `bumping`, `traffic`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
-  render(v: LobbyView, sky = v.room?.sky ?? RANDOM_SKY, race = v.room?.race ?? CRUISE, bumping = v.room?.bumping ?? false, traffic = v.room?.traffic ?? DEFAULT_TRAFFIC): void {
+  /** `sky`, `race`, `bumping`, `traffic`, `endless`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
+  render(v: LobbyView, sky = v.room?.sky ?? RANDOM_SKY, race = v.room?.race ?? CRUISE, bumping = v.room?.bumping ?? false, traffic = v.room?.traffic ?? DEFAULT_TRAFFIC, endless = v.room?.endless ?? false): void {
     if (isRunScreen(v.screen)) {
       this.hide();
       return;
@@ -235,7 +263,7 @@ export class LobbyScreen {
     const inRoom = v.screen === 'lobby', leads = v.me?.leader ?? false;
     this.bannerEl.hidden = !v.reconnecting || v.screen === 'connecting';
     this.peopleEl.hidden = this.gameEl.hidden = this.waitEl.hidden = this.readyBtn.hidden = !inRoom;
-    if (inRoom) this.renderRoom(v, sky, race, bumping, traffic, leads);
+    if (inRoom) this.renderRoom(v, sky, race, bumping, traffic, endless, leads);
 
     const next = nextStep(v);
     for (const [step, b] of Object.entries(this.steps)) b.classList.toggle('primary', step === next);
@@ -253,11 +281,13 @@ export class LobbyScreen {
     this.detailEl.textContent = detail;
   }
 
-  private renderRoom(v: LobbyView, sky: Readonly<SkyChoice>, race: Readonly<RaceChoice>, bumping: boolean, traffic: TrafficLevel, leads: boolean): void {
+  private renderRoom(v: LobbyView, sky: Readonly<SkyChoice>, race: Readonly<RaceChoice>, bumping: boolean, traffic: TrafficLevel, endless: boolean, leads: boolean): void {
     if (v.code !== this.code) { // (another room: nothing of the last one stays)
       this.code = v.code;
       this.part = '';
-      this.asked = this.lost = false;
+      this.leftAt = Number.NEGATIVE_INFINITY;
+      this.lost = false;
+      this.removing = -1;
       this.seat.state = new Fold();
       this.road.state = new Fold();
     }
@@ -267,12 +297,14 @@ export class LobbyScreen {
     this.linkInput.value = this.linkFor(v.code);
     this.renderRoster(v);
 
-    this.race.show(race, leads, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players));
+    this.race.show(race, leads, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players.filter((p) => p.connected)), endless);
     // A car is for who drives; what one looks like, for everybody.
     (this.cars.firstElementChild as HTMLElement).hidden = v.me?.role !== 'driver';
     this.sky.show(sky, own, leads);
     this.bumps.show(bumping, leads);
-    this.road.show(roadLine(sky, own, bumping, mode));
+    this.respawns.show(endless, leads);
+    this.respawns.root.hidden = !picksEndless(race); // (the other modes live from crashes, or have what is usual)
+    this.road.show(roadLine(sky, own, bumping, mode, endless && picksEndless(race) ? ['endless respawns'] : []));
 
     this.watchSeat(v);
     if (v.choices) renderRolePicker(this.roleEl, v.choices, this.seatActions, false);
@@ -290,18 +322,19 @@ export class LobbyScreen {
   }
 
   private readonly seatActions: RolePickerActions = {
-    chooseRole: (role, seat) => { this.asked = true; this.lost = false; this.actions.chooseRole(role, seat); },
+    chooseRole: (role, seat) => { this.leftAt = role === 'spectator' ? performance.now() : Number.NEGATIVE_INFINITY; this.lost = false; this.actions.chooseRole(role, seat); },
   };
 
-  /** A seat one had and has not given up: the friend drives no more, or somebody else sits there now. */
+  /** A seat one had and has not given up: the friend drives no more, or somebody else sits there now. (A wish may never have gone out, or change nothing: it counts for a moment only.) */
   private watchSeat(v: LobbyView): void {
-    const { role = '', seat = null } = v.me ?? {}, part = seat ? `${role} ${seat.car} ${seat.seat}` : role;
+    const { role = '', seat = null } = v.me ?? {}, part = seat ? `${role} ${seat.car} ${seat.seat}` : role, teams = v.room !== null && modeOf(v.room.race) === 'copilot';
     if (part !== this.part) {
-      this.lost = this.part.startsWith('passenger') && role === 'spectator' && !this.asked;
-      this.asked = false;
+      this.lost = this.part.startsWith('passenger') && role === 'spectator' && performance.now() - this.leftAt > ANSWER_MS && (teams || !this.teams); // (after Co-pilot everybody is back at what they had chosen)
+      this.leftAt = Number.NEGATIVE_INFINITY;
       this.part = part;
     }
-    if (v.denied) this.asked = false;
+    this.teams = teams;
+    if (v.denied) this.leftAt = Number.NEGATIVE_INFINITY;
   }
 
   private renderRoster(v: LobbyView): void {
@@ -319,16 +352,16 @@ export class LobbyScreen {
       name.title = p.nickname; // (a long one is cut off)
       const face = portrait(p.look ?? DEFAULT_LOOK), swatch = el('span', 'swatch'), top = el('div', 'roster-line'), below = el('div', 'roster-line more');
       (face ?? swatch).style.setProperty('--slot', slotCss(p.id)); // (the colour of their car)
-      top.append(name);
-      if (p.id === mine) top.append(el('span', 'you', 'you'));
+      // The first line is the name and whether they are ready: all else would cut long names short.
+      const tag = playerTag(p, 'lobby');
+      top.append(name, el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
+      if (p.id === mine) below.append(el('span', 'you', 'you'));
       if (p.leader) {
         const lead = el('span', 'leader', '★');
         lead.append(el('span', 'leader-word', ' leader'));
         lead.title = 'Room leader';
-        top.append(lead);
+        below.append(lead);
       }
-      const tag = playerTag(p, 'lobby');
-      top.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
       below.append(el('span', p.role === 'driver' ? 'role usual' : 'role', roleText(v.room, p)));
       if (p.wins) below.append(el('span', 'wins', p.wins === 1 ? '1 win' : `${p.wins} wins`));
       this.updateLight(p.id);

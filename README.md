@@ -76,7 +76,7 @@ In a room the leader can switch from **Cruise** to a **Race** of 5, 10 or 20 km.
 
 - At the top you see your place, the way left and the time. The list at the side is in the order of places, with the gap to each friend.
 - Whoever starts further back has a slightly longer way. The time that counts is worked out for the race's length, so the starting place does not matter.
-- A crash still puts you out. In a **strict** race a touch of the traffic does as well.
+- A crash puts you out, unless the leader switched on [endless respawns](#endless-respawns): then it costs you about ten seconds. In a **strict** race a touch of the traffic puts you out as well.
 - The race ends when everybody is in or out, at the latest a minute after the winner. Those who came in rank by time, the others by how far they came.
 - **Rematch** on the results gets you ready for the same race on another road.
 
@@ -94,15 +94,16 @@ A mode for 3 to 8 drivers (it works with 2). After a minute the car in last plac
 
 For 3 to 8 drivers (it works with 2). One of you is the police, two with five or more; the room picks, and everybody has their turn before anybody has a second one. The others start 10 seconds earlier and try to reach the gate, 5, 10 or 20 km away.
 
-- A police car that stays right behind you for 8 seconds, within 30 m and about one lane, turns you into police too. The sign on your screen counts the seconds. Shake them off for a second and the clock starts over. Another police car may take over the clock.
-- Whoever joins the police drives on from where they are, and can catch nobody for the first 3 seconds.
-- A crash is not the end here: runners join the police and come back behind the last runner after a few seconds, police cars come back too. A police car that is far behind may do the same with R.
-- Underneath all cars are the same, whatever they look like; the police are 5 % faster. Bumping is on to begin with; the leader can switch it off.
-- **Boost** for runners: every close pass fills a third of a bar, passes in a row more. When it is full, F (gamepad: X) gives 4 seconds of a much stronger engine.
+- A police car that stays right behind you for 8 seconds, within 30 m and about one lane, turns you into police too. The sign on your screen counts the seconds. Shake them off for a second and the clock starts over. Another police car may take over the clock. In heavy traffic and rush hour they count from 50 m behind you, and it takes three seconds to shake them off.
+- Only a police car can make you police. Whoever joins them drives on from where they are, in a faster car, and can catch nobody for the first 3 seconds.
+- A crash costs you time and nothing else: [endless respawns](#endless-respawns) are on here, for both sides. Runners stay runners. But a crash is no way out: the clock waits where it stood and goes on if police are behind you again within 15 seconds, and while all of them are ahead of you that time does not run out. With the switch off, a runner who crashes is out; the police always come back.
+- Underneath all runners drive the same car, whatever it looks like, and the police a faster one: 275 instead of 239 km/h, nearly half as much engine again, and more grip and brakes. Bumping is on to begin with; the leader can switch it off.
+- A police car that has overtaken everybody reads who is next behind it and how far away: let them pass. It sees the name and the distance over the runner it is after, hears on the radio when a colleague is right behind somebody, and may come back to the others with R when it is far behind (400 m; on full roads 200 m).
+- **Boost** for runners: every close pass fills a third of a bar, passes in a row more. When it is full, F (gamepad: X) gives 4 seconds of a much stronger engine. Whoever slips away when more than half of the clock had run off gets a full bar at once.
 - **Spikes** for the police: from 45 seconds after the start on, once a minute, F lays a strip 500 m ahead of the runner in front, on their lane. Everybody is told where it lies. Whoever drives over it, police too, has less grip and no pull over 150 km/h for 4 seconds.
-- When half of the runners are caught, a **helicopter** follows whoever is in front. The **last runner** has their name over the car for all police, however far away they are. Both only with two or more runners at the start.
-- If all police leave, the runner furthest back takes over.
-- It ends when nobody is left to catch, or when the time is up (40 seconds per kilometre). Everybody who got away wins; if nobody did, the police who began win.
+- When half of the runners are caught, a **helicopter** follows whoever is in front (with two or more runners at the start).
+- If all police leave the game, the runner furthest back takes over: there would be no chase without them.
+- It ends when nobody is left to catch, or when the time is up (40 seconds per kilometre). Everybody who got away wins; if nobody did, the police who began win, and so does everybody who was caught and then caught somebody else.
 
 ## Co-pilot
 
@@ -112,6 +113,7 @@ For 2 to 8 people who can talk to each other. The driver sits behind fogged wind
 - The guide has road notes (the next bends, how sharp, how far) and can look from any camera. The arrow keys (gamepad: the cross) tap the driver on the shoulder: left, right, faster, brake.
 - A hard hit costs one of three hearts and 5 seconds. No car is faster than 200 km/h, and the traffic is light.
 - P (gamepad: Y) wipes the glass for a moment, once in a run, and costs 5 seconds.
+- With [endless respawns](#endless-respawns) hearts do not run out; a hit still costs its 5 seconds. The best time kept in your browser is one with fewer than three hits.
 - If the guide leaves, whoever sits in the back moves up. With nobody left to guide the windows clear, and the run no longer counts.
 - The leader can pick thin fog (blurred shapes) or thick fog (not even light and dark), and switch the taps off. With one team alone your best time for each length is kept in your browser.
 
@@ -119,9 +121,19 @@ For 2 to 8 people who can talk to each other. The driver sits behind fogged wind
 
 All modes in turn: a race, Last one out, a police chase, Co-pilot, and again. The room goes on by itself after each round, the wins of the evening go on, and the leader can skip a mode. After every round, in every mode, there are awards: closest pass, most catches, longest escape, best guide.
 
-The lobby has two parts: the game on the left (mode, your car and driver, the road) and the players beside it, on the road under your cars. In a narrow window both stand in one column. **Your seat** and **Weather, time, traffic and bumping** are folded away; their line says what is set, and a click opens them. The amber button is always the next step.
+The lobby has two parts: the game on the left (mode, your car and driver, the road) and the players beside it, on the road under your cars. In a narrow window both stand in one column. **Your seat** and **Weather, traffic, bumping, respawns** are folded away; their line says what is set, and a click opens them. The amber button is always the next step.
 
 In the lobby a short card explains the mode that is picked. The room counts who wins how often, in every mode, for as long as a player stays.
+
+## Endless respawns
+
+Whoever crashes is back on the road after 3.5 seconds (Co-pilot: 5): 50 m behind the place, in the lane with the most room, at half the speed they had just before the crash (never slower than 82 km/h). What they hit is gone by then, for everybody, and for the first seconds they drive through the traffic.
+
+- **In a room** the leader has a switch in the lobby. It is on in a **Police chase** and off in **Cruise**, **Race** and **Co-pilot** until somebody turns it on. **Last one out** and a strict race never have it, and in a party night every round is as its mode usually is.
+- **Solo:** a switch in the start menu. The way to your first crash is what counts for your record.
+- Friends in your car stay in their seats.
+- A car that nobody drives does not come back for ever: after three crashes in a row without a touch of the controls it is out, so that the run can end.
+- In a room, whoever stands still for a minute and a half without touching keys, mouse or gamepad while somebody else is in the run is asked **Still there?** Without an answer they leave the car 15 seconds later. A key now and then is enough to go on talking at the side of the road.
 
 ## Bumping
 
@@ -217,7 +229,7 @@ You can also change the level with F4 while driving, and the choice is remembere
 - Direct connections mean that players in a room can find out each other's internet (IP) address, as in most games and calls without a server in between. Only join rooms of people you trust. The game never shows or logs addresses.
 - Players' cars pass through each other, unless the leader turns on [bumping](#bumping).
 - You can ride in a friend's car instead of driving: pick a free seat in the lobby (**Your seat**) or from the run menu (Esc). You can also just watch.
-- A hard crash, into a barrier or a traffic car, throws the driver and every passenger out of the car as ragdolls. A smaller hit only cracks the windshield, and a scrape along a barrier does nothing. A crashed player is out until the next run and can ride with another driver who has a free seat, or watch.
+- A hard crash, into a barrier or a traffic car, throws the driver and every passenger out of the car as ragdolls. A smaller hit only cracks the windshield, and a scrape along a barrier does nothing. A crashed player is out until the next run and can ride with another driver who has a free seat, or watch, unless the run has [endless respawns](#endless-respawns).
 - A traffic car you hit becomes a wreck on every player's screen, also for someone who joins or reloads later in the run.
 - When no car is left on the road, everyone sees the same results: distance, time, and whether each driver crashed or left the car.
 - Everyone in a room must run the same version of the game. If a player's version differs from the room's, they see a message telling them to reload. After an update, the room moves to the new version as soon as nobody with the old one is connected.
@@ -263,7 +275,7 @@ The scenario checks, among other things:
 - bots crash on purpose into the median barrier and into traffic, every bot gets the same crash and throws the same ragdolls the same way, crashed bots ride with others, and every bot gets the same results;
 - every pair of bots connects directly, and each crash reaches the others directly before the server tells of it and plays exactly once;
 - in a room of their own with bumping on, two bots drive into each other and both feel it (only with `LINKS`);
-- two and three bots play **Last one out** (eight with `PLAY=last8`): at each cut the car goes that was really last, and every page names the same ones (`tools/modes.bots.ts`). `PLAY=copilot2` and `PLAY=copilot5` play Co-pilot: drivers who only get late, rough orders, guides who tap.
+- two and three bots play **Last one out** (eight with `PLAY=last8`): at each cut the car goes that was really last, and every page names the same ones (`tools/modes.bots.ts`). `PLAY=chase2`, `chase3` and `chase8` play the police chase: every catch is a true one, and whoever crashes is back where they belong. `PLAY=copilot2` and `PLAY=copilot5` play Co-pilot: drivers who only get late, rough orders, guides who tap.
 
 Start `npm run server:dev` first. Settings come from environment variables:
 

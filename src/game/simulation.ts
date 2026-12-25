@@ -76,6 +76,8 @@ const RESUME_GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
  * back stands or rolls, often in the fast lane. Not for ever: at most GHOST_HOLD_STEPS more.
  */
 const CLOSING_SECONDS = 2.5;
+/** Whoever comes back after a crash does not get solid right behind a slower car either (in Co-pilot they do not even see it). */
+const AHEAD_SECONDS = 1;
 const GHOST_HOLD_STEPS = Math.round((RESUME_GHOST_MOST_MS - RESUME_GHOST_MS) / 1000 / PHYSICS_DT);
 /** Braking applied on resume for paused time that was never simulated (hidden tab: no steps run). */
 const MISSED_PAUSE_DECEL = 8;
@@ -155,6 +157,8 @@ export class Simulation {
   private ghostSteps = 0;
   /** Physics steps it may stay one after those, while somebody faster is close behind. */
   private ghostHold = 0;
+  /** A ghost since a comeback after a crash. */
+  private newLife = false;
   /** A ghost only because the clock jumped: solid as soon as nobody is in us, with no room to spare. */
   private ghostJumped = false;
   /** The finish is on the picture (coast). */
@@ -560,13 +564,15 @@ export class Simulation {
 
   /**
    * Our car is on the road again after a crash, in the middle of a run: whole, rolling at `speed` (m/s) along the line
-   * `offset` metres beside the middle of the road, and a ghost at first, as after a pause. The run's clock, the traffic we hit
-   * and the other wrecks stay as they are.
+   * `offset` metres beside the middle of the road, and a ghost at first, as after a pause. The run's clock and the other wrecks stay as
+   * they are; the traffic we hit is gone (on everybody's page: GhostWrecks.clearOf), or we would run into our own accident again.
    */
   comeBack(worldZ: number, offset: number, speed: number): void {
     this.crashed = false;
     this.car.locked = false;
-    this.chaseClear();
+    this.boost.clear();
+    this.tyres.fresh();
+    this.traffic.clearHits();
     this.snapshot.crash = null;
     this.snapshot.hardHit = 0;
     this.controls.steer = 0;
@@ -574,6 +580,7 @@ export class Simulation {
     this.paused = true;
     this.pausedSteps = 0;
     this.setPaused(false);
+    this.newLife = true;
     this.fillSnapshot();
   }
 
@@ -632,7 +639,8 @@ export class Simulation {
     this.pausedSteps = 0;
     this.crashed = false;
     this.spikes = undefined;
-    this.chaseClear();
+    this.boost.clear();
+    this.tyres.clear();
     this.car.locked = false;
     this.feelWeather();
     this.detector.reset();
@@ -672,11 +680,6 @@ export class Simulation {
     if (this.tyres.step(s, this.runTime * 1000, z, Math.abs(z - s.z) < 20 ? this.road.offsetAt(p.x, z) : 0, halfWidth(this.car.id), this.ghost || this.paused || this.crashed)) this.spiked++;
   }
 
-  private chaseClear(): void {
-    this.boost.clear();
-    this.tyres.clear();
-  }
-
   private feelRoad(): void {
     this.car.roadGrip = this.crashed ? 1 : wetGrip(this.conditions, this.car.speed, coverAt(this.road.seed, this.car.currPos.z + this.physics.originZ));
   }
@@ -704,8 +707,9 @@ export class Simulation {
       const after = out.after; // the impact is over within this step or two: how the wreck moves on
       after.vx = vx; after.vy = vy; after.vz = vz; after.wy = wy;
       out.runMs = Math.round(this.runTime * 1000);
-      this.crashed = true;
-      this.chaseClear();
+      this.crashed = this.traffic.sliding = true;
+      this.boost.clear();
+      this.tyres.fresh();
       car.tyreGrip = 1;
       car.roadGrip = 1; // see feelWeather, which only looks now and then
       car.locked = true;
@@ -773,10 +777,10 @@ export class Simulation {
       if (!ghost && this.ghostHold > 0) {
         this.ghostHold--;
         const z = t.z + this.bodiesOriginZ;
-        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, this.road.alongAt(t.x, z), this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
+        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, this.road.alongAt(t.x, z), this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS, this.newLife ? AHEAD_SECONDS : 0);
       }
     }
-    if (this.paused || !ghost) this.ghostJumped = false;
+    if (this.paused || !ghost) this.ghostJumped = this.newLife = false;
     if (ghost !== this.ghost) {
       this.ghost = ghost;
       this.car.setGhost(ghost);

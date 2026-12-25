@@ -1,6 +1,8 @@
 // Cars that come back after a crash (game/lives.ts): when they are on the road, for a page in the present and one that sees the past.
 import { describe, expect, it } from 'vitest';
-import { Lives } from '../../src/game/lives';
+import { COME_BACK_SLOWEST, Lives, speedBack } from '../../src/game/lives';
+import { MAX_PLAYBACK_DELAY_MS } from '../../src/net/playbackClock';
+import { COME_BACK_LEAD_MS, COME_BACK_MS } from '../../src/net/protocol';
 
 describe('the lives of a car', () => {
   it('it is gone from its crash until it is back, whatever time one asks for', () => {
@@ -25,16 +27,16 @@ describe('the lives of a car', () => {
       l.returns(0, life + 1, at + 4500);
       expect([l.gone(0, at - 1), l.gone(0, at), l.gone(0, at + 4499), l.gone(0, at + 4500)]).toEqual([false, true, true, false]);
       expect(l.newestSince(0)).toBe(at + 4500);
-      expect([l.ended(0, at + 4499), l.ended(0, at + 4500), l.ended(0, at + 9000)]).toEqual([false, true, false]);
+      expect([l.ended(0, at + 4499), l.ended(0, at + 4500), l.ended(0, at + 9000)]).toEqual([-Infinity, at + 4500, -Infinity]);
       l.returns(0, life + 1, at + 4500); // the next snapshot says it again
-      expect(l.ended(0, at + 9000)).toBe(false);
+      expect(l.ended(0, at + 9000)).toBe(-Infinity);
     }
   });
 
   it('whoever comes in later knows of no crash, only that the car is there from a moment on', () => {
     const l = new Lives();
     l.returns(3, 7, 80_000);
-    expect([l.gone(3, 79_000), l.gone(3, 80_000), l.ended(3, 90_000)]).toEqual([true, false, false]);
+    expect([l.gone(3, 79_000), l.gone(3, 80_000), l.ended(3, 90_000)]).toEqual([true, false, -Infinity]);
   });
 
   it('a crash that is taken back never was', () => {
@@ -43,4 +45,12 @@ describe('the lives of a car', () => {
     l.undo(1, 0);
     expect([l.gone(1, 6000), l.knows(1, 0), l.down(1)]).toEqual([false, false, false]);
   });
+});
+
+describe('coming back', () => {
+  it('at half the speed before the blow, and never slower than the slow lane', () => {
+    expect([80, 60, 40, 0, Number.NaN].map((v) => Math.round(speedBack(v) * 3.6))).toEqual([144, 108, 82, 82, 82]);
+    expect(speedBack(2 * COME_BACK_SLOWEST)).toBeCloseTo(COME_BACK_SLOWEST, 6);
+  });
+  it('not before whoever watches furthest behind has seen the crash', () => { expect(COME_BACK_MS).toBeGreaterThan(MAX_PLAYBACK_DELAY_MS + 300); expect(COME_BACK_LEAD_MS).toBeLessThan(COME_BACK_MS); });
 });

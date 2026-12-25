@@ -95,6 +95,6 @@ describe('the results', () => {
   });
   it('and the list of teams is taken from the room only if it is one', () => {
     const good: BlindCar[] = [{ slot: 0, hits: 2, peek: 1200, crew: [0, 1, 5] }, { slot: 3, hits: 0, alone: true, crew: [3] }]; expect(pickBlind(JSON.parse(JSON.stringify(good)))).toEqual(good); expect(blindCar(good, 3)).toBe(good[1]); expect(blindCar(good, 1)).toBeNull();
-    for (const bad of [null, {}, [{ slot: 8, hits: 0, crew: [] }], [{ slot: 0, hits: 4, crew: [] }], [{ slot: 0, hits: 0 }], [{ slot: 0, hits: 0, crew: [0, 1, 2, 3, 4] }], [{ slot: 0, hits: 0, crew: ['a'] }], [{ slot: 0, hits: 0, crew: [], alone: false }], [{ slot: 0, hits: 0, crew: [], peek: '1' }]]) expect(pickBlind(bad), JSON.stringify(bad)).toBeNull();
+    for (const bad of [null, {}, [{ slot: 8, hits: 0, crew: [] }], [{ slot: 0, hits: 100, crew: [] }], [{ slot: 0, hits: 0 }], [{ slot: 0, hits: 0, crew: [0, 1, 2, 3, 4] }], [{ slot: 0, hits: 0, crew: ['a'] }], [{ slot: 0, hits: 0, crew: [], alone: false }], [{ slot: 0, hits: 0, crew: [], peek: '1' }]]) expect(pickBlind(bad), JSON.stringify(bad)).toBeNull();
   });
 });

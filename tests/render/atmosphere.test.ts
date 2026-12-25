@@ -36,18 +36,21 @@ describe('lightOf', () => {
     expect(changes).toBe(1); expect(before.disc).toBeGreaterThan(0.9); // the moon is up by then
   });
 
-  it('changes without jumps through a whole day, except the direction while neither sun nor moon shines', () => {
-    const c = newConditions(); conditionsAt(1, { weather: 'clear', time: 'day' }, 0, c);
-    let before: Light | null = null;
-    for (let hour = 0; hour < 24; hour += 1 / 180) { // a second of a run
-      c.hour = hour; const l = structuredClone(lightOf(c, newLight()));
-      if (before) {
-        const p = before; const jump = (a: number, b: number) => Math.abs(a - b);
-        for (const k of ['skyTop', 'skyLow', 'fog', 'above', 'below'] as const) for (let i = 0; i < 3; i++) if (jump(l[k][i], p[k][i]) > 0.02) throw new Error(`${k} at ${hour}`);
-        for (const k of ['ambient', 'exposure', 'lamps', 'sunPower', 'bloom'] as const) if (jump(l[k], p[k]) > 0.05) throw new Error(`${k} at ${hour}`);
-        if (Math.hypot(l.dirX - p.dirX, l.dirY - p.dirY, l.dirZ - p.dirZ) > 0.05 && Math.min(l.sunPower, p.sunPower) > 0.03) throw new Error(`direction at ${hour}`);
+  it('changes without jumps through a whole day in every weather, except the direction while neither sun nor moon shines', () => {
+    for (const weather of WEATHERS) {
+      const c = newConditions(); conditionsAt(1, { weather, time: 'day' }, 0, c); c.flash = 0;
+      let before: Light | null = null;
+      for (let hour = 0; hour < 24 + 1 / 90; hour += 1 / 180) { // a second of a run, and over midnight
+        c.hour = hour % 24; const l = structuredClone(lightOf(c, newLight()));
+        if (before) {
+          const p = before; const jump = (a: number, b: number) => Math.abs(a - b);
+          for (const k of ['skyTop', 'skyMid', 'skyLow', 'fire', 'fog', 'haze', 'above', 'below'] as const) for (let i = 0; i < 3; i++) if (jump(l[k][i], p[k][i]) > 0.02) throw new Error(`${weather}: ${k} at ${hour}`);
+          for (const k of ['ambient', 'exposure', 'lamps', 'carLights', 'beam', 'sunPower', 'bloom', 'vignette', 'colour', 'clouds', 'fogNear', 'fogFar', 'stars', 'shade', 'airLit'] as const) if (jump(l[k], p[k]) > 0.05) throw new Error(`${weather}: ${k} at ${hour}`);
+          if (jump(l.mist, p.mist) > 0.0001) throw new Error(`${weather}: mist at ${hour}`);
+          if (Math.hypot(l.dirX - p.dirX, l.dirY - p.dirY, l.dirZ - p.dirZ) > 0.05 && Math.min(l.sunPower, p.sunPower) > 0.03) throw new Error(`${weather}: direction at ${hour}`);
+        }
+        before = l;
       }
-      before = l;
     }
   });
 

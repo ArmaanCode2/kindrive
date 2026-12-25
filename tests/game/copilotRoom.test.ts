@@ -61,7 +61,7 @@ describe('co-pilot, whole pages', () => {
 
   it('nothing to see from a wreck; and a guide who goes while it lies there does not keep the car down', async () => {
     const [ann, ben] = await team(['Ann', 'Ben']); ann.wall(); await p.go(1500, undefined, 3); ann.clear(); expect(ann.session.peek()).toBe(false); expect(ann.session.comesBack).toBe(true);
-    ben.session.chooseRole('spectator'); await p.go(1000, undefined, 3); expect(ann.session.team!.alone).toBe(true); expect(ann.session.comesBack).toBe(true); await p.go(8000, undefined, 3); expect(ann.v).toBeGreaterThan(10); expect(ann.session.comesBack).toBe(false);
+    ben.session.chooseRole('spectator'); await p.go(1000, undefined, 3); expect(ann.session.team!.alone).toBe(true); expect(ann.session.comesBack).toBe(true); await p.go(4200, undefined, 3); /* (a ghost still: it does not look out for the traffic) */ expect(ann.v).toBeGreaterThan(10); expect(ann.session.comesBack).toBe(false);
   }, 60_000);
 
   it('a peek without a connection is none; one that is on its way when it goes is told again', async () => {
