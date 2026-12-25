@@ -63,8 +63,8 @@ const painted = (): Promise<void> => new Promise((resolve) => {
   const late = setTimeout(resolve, 200);
   requestAnimationFrame(() => setTimeout(() => { clearTimeout(late); resolve(); }, 0));
 });
-/** The shaders take this long at most before the game starts without waiting for them. */
-const COMPILE_MS = 10_000;
+/** The shaders take this long at most before the game starts without waiting for them. Whoever starts too early makes the page stand still until they are done: some 10 s in a fresh browser on a slow computer. */
+const COMPILE_MS = 30_000;
 
 /** Reload by itself, but never twice within a minute (index.html does the same for a file that did not come). */
 function reloadOnce(): void {
