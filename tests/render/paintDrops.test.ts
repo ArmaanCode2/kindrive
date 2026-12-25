@@ -116,7 +116,7 @@ describe('the shader', () => {
       const steps = lines.flatMap((x, i) => (/dFd[xy]\(|fwidth\(/.test(x) ? [i] : [])), gone = lines.findIndex((x) => /\bdiscard\b/.test(x));
       expect(steps.length).toBeGreaterThan(flat.length ? 2 : 0); expect(gone >= 0).toBe(kind === 'screen' || kind === 'faded');
       if (gone >= 0) for (const at of steps) expect(at, `${kind}: ${lines[at]}`).toBeLessThan(gone);
-      expect(lines.findIndex((x) => x.includes('if ( kdBeads.x > 0.0 ) {'))).toBeLessThan(steps.find((at) => lines[at].includes('vKdWorld ), kdSeeY'))!); // (in dry weather nobody asks)
+      for (const at of steps) if (/kdAt|kdSee/.test(lines[at])) expect(lines[at]).toContain('if ( kdBeads.x > 0.0 ) {'); // (in dry weather nobody asks)
     }
   });
   it('has every running drop where it was when the way or the clock starts again, in every lane', () => {
