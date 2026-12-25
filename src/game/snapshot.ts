@@ -54,6 +54,8 @@ export type CrashState = CrashReport & {
 
 export interface SimSnapshot {
   runTime: number;
+  /** What to add to the run time to get the time of the car's pose, ms (stepTime.ts; 0 in solo, where nobody asks). */
+  poseShiftMs: number;
   originZ: number;
   /** Floating-origin shifts applied since the renderer last called takeShift(). */
   pendingShift: number;
@@ -120,7 +122,7 @@ function newRagdollState(): RagdollState {
 
 export function createSnapshot(removedIds: ReadonlySet<number>): SimSnapshot {
   return {
-    runTime: 0, originZ: 0, pendingShift: 0, carPrev: newPose(), carCurr: newPose(),
+    runTime: 0, poseShiftMs: 0, originZ: 0, pendingShift: 0, carPrev: newPose(), carCurr: newPose(),
     velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 }, speed: 0, steer: 0, paused: false, ghost: false, frozen: false,
     tick: 0, throttle: 0, brake: 0, gear: 1, rpm: 0, redline: 6500, handbrake: false, airborne: false,
     wheels: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0, scrub: 0 })),

@@ -1,15 +1,24 @@
 // The run menu (P3), opened with Esc during a run. Players without a car pick a free seat in a car on
 // the road, spectate, or ask to drive next run; drivers get "Leave car" behind a confirm step (a
-// two-step button, never a blocking browser dialog: the run keeps going). Opening it does not pause the
-// run. A small opaque panel, rendered from LobbyView only; player text via textContent.
+// two-step button, never a blocking browser dialog: the run keeps going). Everybody can vote for a new run here as with R, and the
+// leader picks what it will be. Opening it does not pause the run. A small opaque panel, rendered from LobbyView only (and the
+// leader's own pick on its way to the room); player text via textContent.
+import { modeOf, sameRace, type RaceChoice } from '../game/race';
 import { DRIVER_GRACE_MS } from '../net/protocol';
 import { blurInside, button, el, ignoreHeldKeys, letRThrough, signHead } from './dom';
 import { isRunScreen, type LobbyView } from './lobbyState';
+import { MODE_NAMES, type ModePicker } from './modePicker';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
 
 export interface RolePanelActions extends RolePickerActions {
   leaveCar(): void;
   leaveRoom(): void;
+  /** What R does. */
+  vote(): void;
+  /** Whether that is a vote for a new run now, soon (the countdown), or something else. */
+  voting(): 'now' | 'soon' | 'none';
+  /** What the next run will be, as the leader has picked it. */
+  nextRace(): Readonly<RaceChoice> | null;
 }
 
 /** P4: why the menu opened after a crash: your car crashed with you driving it, or with you riding in it. */
@@ -30,6 +39,9 @@ export class RolePanel {
   private readonly pickerEl: HTMLDivElement;
   private readonly leaveRow: HTMLDivElement;
   private readonly leaveBtn: HTMLButtonElement;
+  private readonly voteBtn: HTMLButtonElement;
+  private readonly nextEl: HTMLDivElement;
+  private readonly nextLine: HTMLParagraphElement;
   private readonly confirmRow: HTMLDivElement;
   private readonly keepBtn: HTMLButtonElement;
   private readonly backBtn: HTMLButtonElement;
@@ -42,7 +54,8 @@ export class RolePanel {
   private readonly roomBtn: HTMLButtonElement;
   private last: LobbyView | null = null;
 
-  constructor(root: HTMLElement, private readonly actions: RolePanelActions) {
+  /** `next`: what the leader picks for the next run (the small modePicker). */
+  constructor(root: HTMLElement, private readonly actions: RolePanelActions, private readonly next: ModePicker) {
     this.panel = el('div', 'panel run-menu');
     this.panel.hidden = true;
     this.panel.setAttribute('role', 'dialog');
@@ -52,10 +65,20 @@ export class RolePanel {
     this.detailEl = el('p', 'sign-line');
     this.pickerEl = el('div', 'role-picker');
 
-    this.leaveRow = el('div', 'run-menu-leave');
+    this.nextEl = el('div', 'run-menu-next');
+    this.nextLine = el('p', 'run-menu-ask');
+    this.nextEl.append(next.root, this.nextLine);
+    this.letGo(this.nextEl);
+
+    this.leaveRow = el('div', 'lobby-actions');
+    this.voteBtn = button('', 'btn', () => {
+      if (actions.voting() === 'now') actions.vote(); // (the police may have fallen behind since the button was drawn)
+      this.backBtn.focus(); // (not on this one: Space, the handbrake, would take the vote back)
+    });
+    this.voteBtn.dataset.act = 'vote';
     this.leaveBtn = button('Leave car', 'btn', () => this.askLeave('car'));
     this.leaveBtn.dataset.act = 'leave-car';
-    this.leaveRow.append(this.leaveBtn);
+    this.leaveRow.append(this.voteBtn, this.leaveBtn);
 
     this.confirmRow = el('div', 'run-menu-confirm');
     this.askEl = el('p', 'run-menu-ask');
@@ -82,14 +105,48 @@ export class RolePanel {
     this.roomBtn = button('Leave room', 'btn', () => this.askLeave('room'));
     this.roomBtn.dataset.act = 'leave';
     footer.append(this.backBtn, this.roomBtn);
-    this.panel.append(signHead(title, this.detailEl), this.pickerEl, this.leaveRow, this.confirmRow, this.deniedEl, footer);
+    this.panel.append(signHead(title, this.detailEl), this.pickerEl, this.nextEl, this.leaveRow, this.confirmRow, this.deniedEl, footer);
     letRThrough(this.panel); // the vote to restart, which the hint beside this panel offers
     ignoreHeldKeys(this.panel); // it opens by itself after a crash, maybe with the handbrake (Space) still held
     root.append(this.panel);
   }
 
+  /**
+   * The choices for the next run keep their keys to themselves, and a list with the focus would change with every arrow key: once
+   * something is picked the focus goes back to where it was when the menu opened. Not under somebody who goes through a
+   * list with the arrow keys. R is the vote and Esc closes the menu from in here too.
+   */
+  private letGo(part: HTMLElement): void {
+    let stepping = false;
+    part.addEventListener('pointerdown', () => { stepping = false; });
+    part.addEventListener('keydown', (e) => {
+      stepping = !e.altKey && /^(Arrow|Page|Home|End|Key)/.test(e.code);
+      if (e.code !== 'KeyR' && e.code !== 'Escape' || e.ctrlKey || e.metaKey) return;
+      e.preventDefault(); // (R would pick "Race")
+      e.stopPropagation();
+      if (e.code === 'Escape') this.close();
+      else if (!e.repeat) this.actions.vote();
+    }, true);
+    part.addEventListener('change', () => { if (!stepping) this.backBtn.focus(); });
+    // ("Skip this mode": Space, the handbrake, must not skip the next one as well.)
+    part.addEventListener('click', (e) => { if (e.target instanceof HTMLButtonElement) this.backBtn.focus(); });
+  }
+
   get isOpen(): boolean {
     return this.openNow;
+  }
+
+  /** What R does changes without a word from the room: looked at about once a second. */
+  tick(): void {
+    if (this.openNow) this.showVote();
+  }
+
+  private showVote(): void {
+    const can = this.actions.voting(), text = this.last?.me?.restart ? 'Take back your vote (R)' : 'Vote for a new run (R)';
+    this.voteBtn.hidden = can === 'none';
+    this.voteBtn.disabled = can === 'soon';
+    if (this.voteBtn.textContent !== text) this.voteBtn.textContent = text;
+    this.leaveRow.hidden = this.confirming !== null || (this.voteBtn.hidden && this.leaveBtn.hidden);
   }
 
   /** Esc: open (only during a run) or close. */
@@ -169,7 +226,16 @@ export class RolePanel {
     else renderRolePicker(this.pickerEl, c, this.actions, true);
     if (this.confirming === 'car' && !c.canLeaveCar) this.confirming = null; // (it has none any more)
     const room = this.confirming === 'room';
-    this.leaveRow.hidden = !c.canLeaveCar || this.confirming !== null;
+    this.leaveBtn.hidden = !c.canLeaveCar;
+    this.showVote();
+    const race = this.actions.nextRace() ?? v.room?.race, here = v.players.reduce((n, p) => n + (p.connected ? 1 : 0), 0);
+    this.nextEl.hidden = !v.me?.leader || !race || this.confirming !== null;
+    if (race && v.me?.leader) {
+      this.next.show(race, true, here, here, true);
+      // (The picker says only "Party night". R plays the same round again, unless the leader has picked or skipped to another one.)
+      const mode = MODE_NAMES[modeOf(race)], again = v.room?.run && sameRace(race, v.room.run.race);
+      this.nextLine.textContent = !race.party ? 'Everybody presses R to start it.' : again ? `Everybody presses R to play ${mode} again.` : `Next is ${mode}. Everybody presses R to start it.`;
+    }
     this.confirmRow.hidden = this.confirming === null;
     this.roomBtn.hidden = room;
     this.askEl.textContent = room ? 'Leave the room? You need the link to come back.' : "Leave your car? You'll be out until the next run, and can ride with someone or watch meanwhile.";

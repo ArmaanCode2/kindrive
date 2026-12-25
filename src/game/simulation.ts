@@ -38,6 +38,7 @@ import { coverAt, fallAt } from '../world/works';
 import { Boost, BOOST } from './boost';
 import { SPIKES, Tyres, type Spikes } from './spikes';
 import { copyPose, createSnapshot, newBodyState, newPose, type CrashState, type SimSnapshot } from './snapshot';
+import { StepTime } from './stepTime';
 
 /** Rebase the floating origin whenever the car is this far from it. */
 export const REBASE_DISTANCE = 1000;
@@ -162,6 +163,8 @@ export class Simulation {
   private pausedSteps = 0;
   /** Run time right after the previous syncRunTime call (NaN: none since the run started). */
   private lastSyncRunTime = Number.NaN;
+  /** The run time of the car's step, for others (snapshot.poseShiftMs). */
+  private readonly stepTime = new StepTime();
   private readonly controls: DriveControls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   // Scratch objects for Rapier getters, so the 60 Hz step does not allocate.
   private readonly sp = { x: 0, y: 0, z: 0 };
@@ -231,6 +234,7 @@ export class Simulation {
   setClockFrozen(frozen: boolean): void {
     this.clockFrozen = frozen;
     this.snapshot.frozen = frozen;
+    if (frozen) { this.stepTime.reset(); this.snapshot.poseShiftMs = 0; }
   }
 
   /**
@@ -249,7 +253,7 @@ export class Simulation {
       this.clockSnaps++;
       // The traffic is put somewhere else. If that is where we are, we let it out of us before we are solid again; else nothing changes.
       const p = this.car.currPos, z = p.z + this.bodiesOriginZ;
-      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, z, this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
+      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, this.road.alongAt(p.x, z), this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
         this.ghostSteps = SNAP_GHOST_STEPS;
         this.ghostJumped = true;
         this.updateGhost();
@@ -262,6 +266,7 @@ export class Simulation {
     this.lastSyncRunTime = this.runTime;
     // Car state is stamped from the snapshot: it must not keep the pre-sync time until the next step.
     this.snapshot.runTime = this.runTime;
+    this.snapshot.poseShiftMs = this.stepTime.shift(this.runTime * 1000, this.tick);
   }
 
   /**
@@ -360,10 +365,11 @@ export class Simulation {
     }
     this.ragdolls.preStep();
     // Not a ghost, not a wreck, not held: then friends drive through us on their page, too.
-    this.bumps?.preStep(this.car, tNext * 1000, PHYSICS_DT, !this.ghost && !this.paused && !this.crashed && !this.clockFrozen);
+    const steady = tNext * 1000 + this.snapshot.poseShiftMs; // (friends' states carry the time of their step: asked at that of ours, their cars do not shake beside us)
+    this.bumps?.preStep(this.car, steady, PHYSICS_DT, !this.ghost && !this.paused && !this.crashed && !this.clockFrozen);
     this.physics.step();
     this.car.postPhysics();
-    this.bumps?.postStep(tNext * 1000);
+    this.bumps?.postStep(steady);
     this.traffic.postStep(this.car.chassis, this.onChassisContact);
     this.ragdolls.postStep();
     this.runTime = tNext;
@@ -472,11 +478,11 @@ export class Simulation {
     return s;
   }
 
-  /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. `newRoad`: on a road of its own, too; returns whether the road is another one now. */
-  restart(newRoad = false): boolean {
+  /** Solo: start a new run with a fresh traffic seed, from the first spawn slot. `newRoad`: on a road of its own, too; returns whether the road is another one now. `level`: how full the road is. */
+  restart(newRoad = false, level: TrafficLevel = DEFAULT_TRAFFIC): boolean {
     this.runCount++;
     const seed = this.soloSeed ? hashInts(this.seed, this.runCount, this.soloSeed) : hashInts(this.seed, this.runCount), changed = newRoad && this.takeRoad(seed);
-    this.restartRun(seed, 0);
+    this.restartRun(seed, 0, undefined, undefined, undefined, undefined, level);
     return changed;
   }
 
@@ -611,6 +617,8 @@ export class Simulation {
     this.controls.steer = 0;
     this.runTime = 0;
     this.lastSyncRunTime = Number.NaN;
+    this.stepTime.reset();
+    this.snapshot.poseShiftMs = 0;
     this.trafficSeed = trafficSeed >>> 0;
     this.sky = sky;
     this.paused = false;
@@ -761,7 +769,7 @@ export class Simulation {
       if (!ghost && this.ghostHold > 0) {
         this.ghostHold--;
         const z = t.z + this.bodiesOriginZ;
-        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, z, this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
+        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, this.road.alongAt(t.x, z), this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
       }
     }
     if (this.paused || !ghost) this.ghostJumped = false;

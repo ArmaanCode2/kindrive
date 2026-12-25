@@ -27,7 +27,7 @@ describe('co-pilot, whole pages', () => {
     expect([ann, ben, cem].map((x) => x.session.seatOnly)).toEqual([true, false, true]);
     for (const x of [ann, ben, cem]) expect(x.session.team).toEqual({ slot: ann.session.you, hits: 0, crew: [0, 1, 2] });
     expect(ann.sim.car.spec).toBe(specOf(ann.sim.car.id, 'blind')); expect(ben.session.viewMode).toBe('ride');
-    ann.speed = 60; await p.go(25_000, undefined, 3); expect(ann.v * 3.6).toBeLessThan(134); expect(ann.v * 3.6).toBeGreaterThan(115); // no faster than 130 km/h
+    ann.speed = 60; await p.go(25_000, undefined, 3); expect(ann.v * 3.6).toBeLessThan(204); expect(ann.v * 3.6).toBeGreaterThan(180); // no faster than 200 km/h
   }, 60_000);
 
   it.each([['straight from page to page', true], ['through the room without a direct link', false]] as const)('taps arrive %s, only the guide\'s, and not too many', async (_, direct) => {

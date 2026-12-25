@@ -77,7 +77,7 @@ void main() {
 		light += kdSun * ( 0.62 * kdDisc * kdSunShare * s * max( ends * max( door, step( abs( hit.x ), uDoor.y - 0.08 ) ), side * door ) * mix( 0.5, 1.0, open ) );
 	}
 	// Street lamps go by overhead: their light comes in from the front, then from the sides, then is gone.
-	light += kdLampColor * ( ( 1.0 - kdCover ) * kdLampAt( uLane + vAt.xz, 0.9 ) * ( 0.1 + 0.42 * max( n.y, 0.0 ) + 0.25 * max( n.z, 0.0 ) + 0.2 * abs( n.x ) ) * open * deep );
+	if ( kdLampColor.g > 0.0 ) light += kdLampColor * ( ( 1.0 - kdCover ) * kdLampAt( uLane + vAt.xz, 0.9 ) * ( 0.1 + 0.42 * max( n.y, 0.0 ) + 0.25 * max( n.z, 0.0 ) + 0.2 * abs( n.x ) ) * open * deep );
 	// The lines of light, on what is right beside them.
 	float near = min( abs( vAt.y - uDoor.z ), 0.4 );
 	light += uGlow * ( exp( -near * 16.0 ) * step( 0.25, max( vAt.z, abs( vAt.x ) - 0.4 ) ) );

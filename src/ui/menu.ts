@@ -27,7 +27,7 @@ export class StartMenu {
   private readonly joinBtn: HTMLButtonElement;
   private readonly buttons: HTMLButtonElement[] = [];
   private readonly taglineEl: HTMLParagraphElement;
-  /** Weather and time of day: for solo runs; in a room the leader picks them. */
+  /** Weather, time of day and traffic: for solo runs; in a room the leader picks them. */
   private readonly sky: HTMLElement;
 
   constructor(root: HTMLElement, private readonly actions: MenuActions, nickname: string, cars: HTMLElement, sky: HTMLElement) {

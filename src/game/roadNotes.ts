@@ -16,11 +16,11 @@ export interface Note {
 /** So far it looks, in steps of so many metres. */
 export const NOTES_FAR = 900;
 const STEP = 8;
-/** From here on it is a bend, 1/m (at 130 km/h it pulls with 1.2 m/s2), and a gap no longer than this does not end it, m. */
-const BEND = 1 / 1100;
+/** From here on it is a bend, 1/m (at 200 km/h it pulls with 1.9 m/s2), and a gap no longer than this does not end it, m. */
+const BEND = 1 / 1600;
 const GAP = 40;
-/** Radius of a sharp bend, and of one that is not worth more than "easy", m; and what counts as long, m. */
-const SHARP = 340, EASY = 640, LONG = 340;
+/** Radius of a sharp bend (at 200 km/h it pulls with 6.9 m/s2 and more), and of one that is not worth more than "easy" (3.1), m; and what counts as long, m. */
+const SHARP = 450, EASY = 1000, LONG = 340;
 
 export class RoadNotes {
   /** What comes next, the nearest first: `count` of them. */

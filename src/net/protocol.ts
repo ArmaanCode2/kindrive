@@ -1,10 +1,11 @@
 // The KinDrive network protocol (Phase 2): the contract between the room server (server/) and the
-// game client (src/). Control messages are JSON text frames; car state is a fixed 38-byte binary frame.
+// game client (src/). Control messages are JSON text frames; car state is a fixed 44-byte binary frame.
 // Changing anything here is a protocol change: bump PROTOCOL_VERSION.
 import type { ChaseState } from '../game/chase';
 import type { BlindCar, Tap } from '../game/copilot';
 import type { RaceChoice } from '../game/race';
 import type { LookId } from '../game/characters';
+import type { TrafficLevel } from '../traffic/conveyor';
 import type { CarId } from '../vehicle/cars';
 import type { SkyChoice } from '../world/conditions';
 
@@ -26,8 +27,9 @@ import type { SkyChoice } from '../world/conditions';
  * 18: Party night (`party` of a race choice), awards (`pass`, `hits` of a result).
  * 19: another car (`m8`): an older page would refuse a room with somebody in it.
  * 20: another car (`scorpio`).
+ * 21: How much traffic (`traffic` of the room and its runs); a car state is 6 bytes longer (finer place, orientation and time).
  */
-export const PROTOCOL_VERSION = 20;
+export const PROTOCOL_VERSION = 21;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -212,6 +214,8 @@ export interface RunInfo {
   race: RaceChoice;
   /** The players' cars can bump into each other in this run, as the leader had chosen when it started. Absent: no. */
   bumping?: boolean;
+  /** How full the road is in this run, as the leader had chosen when it started. Absent: normal (always in Co-pilot). Read it with levelOf (game/race.ts). */
+  traffic?: TrafficLevel;
 }
 
 /**
@@ -248,6 +252,8 @@ export interface RoomSnapshot {
   race: RaceChoice;
   /** In the next run the players' cars can bump into each other, chosen by the leader. Absent: no. */
   bumping?: boolean;
+  /** How full the road is from the next run on, chosen by the leader. Absent: normal. */
+  traffic?: TrafficLevel;
   /** What the run in `results` was (with `results`, and absent without). */
   raced?: RaceChoice;
   /** Race, once somebody is through the gate: the server clock at which the run ends at the latest. */
@@ -324,6 +330,8 @@ export type ClientMessage =
   | { t: 'race'; race: RaceChoice }
   /** Whether the players' cars can bump into each other, from the next run on. Only the leader's counts. */
   | { t: 'bumping'; bumping: boolean }
+  /** How full the road is, from the next run on. Only the leader's counts. */
+  | { t: 'traffic'; traffic: TrafficLevel }
   /**
    * Race: the sender's car drove through the gate at run time `runMs`. Accepted once per run from a driver on the road
    * whose newest position in the room is at the gate (the page sends that position first).
@@ -497,7 +505,7 @@ export const CLOSE_CODES: Record<ErrorCode, number> = {
 // ---------------------------------------------------------------- car state (binary, little-endian)
 
 export const CAR_STATE_TYPE = 1;
-export const CAR_STATE_BYTES = 38;
+export const CAR_STATE_BYTES = 44;
 
 /**
  * Byte layout (offsets in bytes):
@@ -517,6 +525,11 @@ export const CAR_STATE_BYTES = 38;
  * 35     i8   steer x 127 (positive = left)
  * 36     u8   throttle x 255
  * 37     u8   brake x 255
+ * What the rounding above left (whoever watches a car sits in it or right behind it: there a centimetre of height or a
+ * sixth of a degree is a jolt of some pixels, and a millisecond at 110 km/h is 3 cm):
+ * 38..39 u16  orientation: the same three components, 5 bits each (bits 10-14, 5-9, 0-4), 32nds of a step, 16 = none
+ * 40..42 3x i8 x, z, y in 256ths of a centimetre
+ * 43     i8   run time in 256ths of a millisecond
  */
 export const CAR_FLAG = {
   /** Tab hidden or connection lost: the car is braking and a ghost. */

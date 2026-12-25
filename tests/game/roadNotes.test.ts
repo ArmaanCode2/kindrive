@@ -9,7 +9,7 @@ const bendy = (...bends: [number, number, number][]) => ({ seed: 5, lateralBend:
 
 describe('road notes', () => {
   it('say side, sharpness and length, and how far it is', () => {
-    const n = new RoadNotes(); n.look(bendy([400, 560, 1 / 300], [700, 1200, -1 / 800]), 100, Infinity);
+    const n = new RoadNotes(); n.look(bendy([400, 560, 1 / 300], [700, 1200, -1 / 1200]), 100, Infinity);
     expect(n.count).toBe(2); expect(n.list[0].kind).toBe('left'); expect(Math.abs(n.list[0].at - 300)).toBeLessThan(10); expect(noteText(n.list[0])).toBe('Sharp left bend');
     expect(n.list[1].kind).toBe('right'); expect(Math.abs(n.list[1].at - 600)).toBeLessThan(10); expect(noteText(n.list[1])).toBe('Easy right bend');
     n.look(bendy([400, 900, 1 / 500]), 100, Infinity); expect(noteText(n.list[0])).toBe('Left bend, long');
@@ -36,6 +36,6 @@ describe('road notes', () => {
       }
       if (from >= 0 && !inTunnel(seed, from - 300)) { n.look(road, from - 300, Infinity); if (n.list.slice(0, n.count).some((x) => x.kind === 'tunnel')) tunnels++; }
     }
-    expect(bends).toBeGreaterThan(60); expect(tunnels).toBeGreaterThan(0); expect(NOTES_FAR).toBeGreaterThan(36 * 15); // (15 s at 130 km/h)
+    expect(bends).toBeGreaterThan(60); expect(tunnels).toBeGreaterThan(0); expect(NOTES_FAR).toBeGreaterThan(56 * 15); // (15 s at 200 km/h)
   });
 });

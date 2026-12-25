@@ -76,12 +76,13 @@ import type { CarId, Tune } from '../src/vehicle/cars';
 import type { SkyChoice } from '../src/world/conditions';
 import { FixedStepper } from '../src/core/fixedStep';
 import { FramePacer } from '../src/core/framePacer';
-import { acceptSample } from '../src/game/carState';
+import { acceptSample, poseRunMs } from '../src/game/carState';
 import { CrashDirector, type CrashFeedback, type DirectorContext } from '../src/game/crashDirector';
 import { SimulationCrashApi } from '../src/game/crashPorts';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import type { Tap } from '../src/game/copilot';
 import { CRUISE, trafficOf, type RaceChoice } from '../src/game/race';
+import type { TrafficLevel } from '../src/traffic/conveyor';
 import { RaceRun } from '../src/game/raceRun';
 import { laneAt } from '../src/game/spikes';
 import { MAX_STEPS_PER_FRAME, START_Z, Simulation, type SimInput } from '../src/game/simulation';
@@ -382,7 +383,7 @@ export class Bot {
     // The game's session restores a rejoining driver through RunHost.restoreCar.
     const host: RunHost & { restoreCar(rec: CarStateRecord): void } = {
       snapshot: sim.snapshot,
-      startRun: (seed, slot, car, sky, _race, tune) => this.startRun(seed, slot, car, sky, tune),
+      startRun: (seed, slot, car, sky, _race, tune, traffic) => this.startRun(seed, slot, car, sky, tune, traffic),
       retune: (tune) => sim.retune(tune),
       comeBack: (z, speed) => this.comeBack(z, speed),
       setBumps: (on) => {
@@ -528,6 +529,11 @@ export class Bot {
     this.conn?.sendControl({ t: 'bumping', bumping: on });
   }
 
+  /** How full the road is from the next run on (the leader's word, too). */
+  chooseTraffic(traffic: TrafficLevel): void {
+    this.conn?.sendControl({ t: 'traffic', traffic });
+  }
+
   /** Put our car `behind` metres behind `slot`'s and `faster` m/s faster. False: there is no such car to see right now. */
   driveInto(slot: number, behind = 8, faster = 4): boolean {
     const r = this.session?.remotes[slot];
@@ -576,7 +582,7 @@ export class Bot {
   ownPlace(out: { ms: number; x: number; z: number; vx: number; vz: number }): boolean {
     const s = this.sim.snapshot;
     if (!this.driving || this.session?.localCrashView || this.director.flow.crashed) return false;
-    out.ms = s.runTime * 1000; out.x = s.carCurr.x; out.z = s.carCurr.z + s.originZ; out.vx = s.velocity.x; out.vz = s.velocity.z;
+    out.ms = poseRunMs(s); out.x = s.carCurr.x; out.z = s.carCurr.z + s.originZ; out.vx = s.velocity.x; out.vz = s.velocity.z;
     return true;
   }
 
@@ -959,7 +965,7 @@ export class Bot {
       const s = sim.snapshot;
       if (!s.frozen && !s.paused) {
         const c = s.carCurr;
-        this.history.record(session.appliedRunId, s.runTime * 1000, c.x, c.y, c.z + s.originZ);
+        this.history.record(session.appliedRunId, poseRunMs(s), c.x, c.y, c.z + s.originZ);
       }
     }
 
@@ -985,10 +991,10 @@ export class Bot {
     this.log(`back on the road at ${z.toFixed(0)} m`);
   }
 
-  private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, tune: Tune = 'own'): void {
+  private startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, tune: Tune, traffic: TrafficLevel): void {
     const run = this.session?.state.room?.run;
     this.sim.takeRoad(seed);
-    this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE), tune);
+    this.sim.restartRun(seed, slot, car, sky, trafficOf(run?.race ?? CRUISE), tune, traffic);
     this.stepper.reset();
     this.driver.reset(spawnSlot(slot).lane);
     this.pair = null;

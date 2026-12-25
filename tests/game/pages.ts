@@ -3,7 +3,7 @@
 import { afterAll, vi } from 'vitest';
 import { CrashDirector, type DirectorContext } from '../../src/game/crashDirector';
 import { SimulationCrashApi } from '../../src/game/crashPorts';
-import { MultiplayerSession } from '../../src/game/multiplayer';
+import { MultiplayerSession, type SessionOptions } from '../../src/game/multiplayer';
 import { trafficOf, type RaceChoice } from '../../src/game/race';
 import { Simulation, type SimInput } from '../../src/game/simulation';
 import type { RoomConnection } from '../../src/net/contracts';
@@ -11,6 +11,8 @@ import { createMeshConnection } from '../../src/net/index';
 import { START_DELAY_MS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../../src/physics/physics';
 import { ghostWreckPose } from '../../src/render/ghostWreck';
+import type { TrafficLevel } from '../../src/traffic/conveyor';
+import { placeBack } from '../../src/traffic/roomiest';
 import { ROAD } from '../../src/world/road';
 import { steerToward } from '../../tools/driver';
 import { RoomWorld } from '../net/roomWorld';
@@ -23,6 +25,8 @@ export class Page {
   readonly session: MultiplayerSession;
   readonly input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   conn!: RoomConnection;
+  /** What the session last put on the simulation: the traffic of a run follows from it. */
+  given: { seed: number; race: RaceChoice; traffic: TrafficLevel } | null = null;
   /** Frames run. */
   on = true;
   /** The line it keeps to, metres beside the middle of the road, and its speed, m/s. */
@@ -37,7 +41,7 @@ export class Page {
   crashes = 0;
   private readonly ctx: DirectorContext;
 
-  constructor(readonly world: RoomWorld, readonly name: string, readonly links = true, tab = new Map<string, string>()) {
+  constructor(readonly world: RoomWorld, readonly name: string, readonly links = true, tab = new Map<string, string>(), menu: Pick<SessionOptions, 'sky' | 'traffic'> = {}) {
     const { sim } = this;
     this.tab = tab;
     this.director = new CrashDirector(new SimulationCrashApi(sim), { hardHit: () => {}, ownCrash: () => { this.crashes++; }, remoteCrash: () => {}, ragdollOf: () => {} });
@@ -47,13 +51,14 @@ export class Page {
     };
     sim.traffic.preStep = () => {};
     this.session = new MultiplayerSession({
-      code: 'ABC234', url: 'ws://room', nickname: name, clientId: `cid-${name}`, localNow: () => world.timers.now,
+      code: 'ABC234', url: 'ws://room', nickname: name, clientId: `cid-${name}`, localNow: () => world.timers.now, ...menu,
       host: {
         snapshot: sim.snapshot,
-        startRun: (seed, slot, car, sky, race, tune) => { sim.restartRun(seed, slot, car, sky, trafficOf(race), tune); this.director.resetRun(); },
+        startRun: (seed, slot, car, sky, race, tune, traffic) => { this.given = { seed, race, traffic }; sim.restartRun(seed, slot, car, sky, trafficOf(race), tune, traffic); this.director.resetRun(); },
         retune: (tune) => sim.retune(tune),
         comeBack: (z, speed) => {
-          sim.comeBack(z, ROAD.laneOffset(this.session.you % ROAD.lanes, -1), speed);
+          const at = placeBack(sim.trafficSeed, sim.runTime, z, speed, this.session.you); // (Game.comeBack; blind ones are always in the slow lane)
+          sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
           this.director.comeBack(this.session.you);
         },
         setBumps: (on) => { sim.setBumps(on); return sim.bumps; },

@@ -14,7 +14,7 @@ import { chooseTierFromBenchmark, gpuTierHint, readGpuName } from './render/tier
 import { DENSEST_SKIP, setTrafficDensityOverride } from './traffic/conveyor';
 import { button } from './ui/dom';
 import { CAR_IDS, type CarId } from './vehicle/cars';
-import { mountSettings } from './ui/settings/index';
+import type { mountSettings } from './ui/settings/index';
 
 const TIER_NAMES: TierName[] = ['low', 'mid', 'high'];
 const params = new URLSearchParams(location.search);
@@ -162,19 +162,23 @@ async function boot(): Promise<void> {
   // Start menu (or the join flow for /r/CODE). ?solo skips the menu and drives straight away.
   const app = new App(game, document.getElementById('ui')!, store);
   app.start(params.has('solo'));
-  // The settings dialog (gear, top right). On document.body: #ui is transformed, which would move a
-  // fixed-position gear. Game input stops while it is open, and solo stands still.
-  const settingsUi = mountSettings(document.body, store, {
-    onOpenChange: (open) => game.setSettingsOpen(open),
-    inRun: () => game.mode === 'multi' && game.controllingCar,
-  });
-  closeSettings = settingsUi.close;
   document.getElementById('boot')?.remove();
-  const debug = window as unknown as { __game: Game; __app: App; __settings: typeof settingsUi; __store: SettingsStore };
+  const debug = window as unknown as { __game: Game; __app: App; __settings: ReturnType<typeof mountSettings>; __store: SettingsStore };
   debug.__game = game;
   debug.__app = app;
-  debug.__settings = settingsUi;
   debug.__store = store;
+  // The settings dialog (gear, top right), a file of its own that comes now. On document.body: #ui is transformed, which would
+  // move a fixed-position gear. Game input stops while it is open, and solo stands still.
+  const settings = (tries: number): void => {
+    import('./ui/settings/index').then((m) => {
+      debug.__settings = m.mountSettings(document.body, store, {
+        onOpenChange: (open) => game.setSettingsOpen(open),
+        inRun: () => game.mode === 'multi' && game.controllingCar,
+      });
+      closeSettings = debug.__settings.close;
+    }, (err: unknown) => { console.error(err); if (tries > 1) setTimeout(() => settings(tries - 1), 10_000); });
+  };
+  settings(5);
 
   // Compile everything a drive can show (crash effects, rain, spray, lights) before the first frame: beside the page, with
   // the menu already up. The game does it again when a tier change needs other shaders.

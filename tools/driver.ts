@@ -4,7 +4,7 @@
 // braking in front of a car close behind). Everything is repeatable for a seed and allocation-free per step.
 import { hashInts, Rng } from '../src/core/prng';
 import type { SimInput, Simulation } from '../src/game/simulation';
-import { LANES, MODELS } from '../src/traffic/conveyor';
+import { LANES, MODELS, OUR_LANE_INDEXES } from '../src/traffic/conveyor';
 import type { TrafficEntry } from '../src/traffic/trafficPhysics';
 import { ROAD } from '../src/world/road';
 
@@ -28,6 +28,8 @@ const LOOK_IN_BEND = 0.1;
 /** Traffic speed of each of our lanes (0 = slow outside lane .. 3 = fast lane), m/s. */
 export const LANE_SPEEDS: readonly number[] = Array.from({ length: LANE_COUNT }, (_, lane) =>
   LANES.find((l) => l.side === -1 && l.lane === lane)?.velocity ?? 25);
+/** And in this run: a packed road is slower (conveyor.ts). */
+const laneSpeed = (lane: number): number => LANES[OUR_LANE_INDEXES[lane]].velocity;
 
 /**
  * Steering (-1..1, positive = left) toward a target point, for a car at (px, pz) with orientation q.
@@ -87,7 +89,7 @@ export function scanTraffic(sim: Simulation, out: LaneGaps[]): void {
       const at = e.offset + e.blink * 0.75 * ROAD.laneWidth;
       for (let l = 0; l < LANE_COUNT; l++) {
         const mid = ROAD.laneOffset(l, -1), reach = ROAD.laneWidth / 2 + 0.7;
-        if (Math.abs(e.offset - mid) < reach || Math.abs(at - mid) < reach) noteCar(out[l], dz, half, lane.velocity);
+        if (Math.abs(e.offset - mid) < reach || Math.abs(at - mid) < reach) noteCar(out[l], dz, half, e.vz);
       }
     } else {
       // A wreck blocks every lane it overlaps (it can lie across lanes); treat it as standing still.
@@ -266,7 +268,7 @@ export class DriverBrain {
   private carefulUpdate(speed: number, gaps: readonly LaneGaps[], out: DriveCommand): void {
     const g = gaps[this.lane];
     const ahead = g.aheadGap, behind = g.behindGap;
-    let target = LANE_SPEEDS[this.lane];
+    let target = laneSpeed(this.lane);
     if (ahead + behind < CAREFUL_PAIR) target += clamp((ahead - behind) * 0.15, -CAREFUL_NUDGE, CAREFUL_NUDGE);
     else if (ahead < CAREFUL_GAP) target += clamp((ahead - CAREFUL_GAP) * 0.15, -CAREFUL_NUDGE, 0);
     else if (behind < CAREFUL_GAP) target += clamp((CAREFUL_GAP - behind) * 0.15, 0, CAREFUL_NUDGE);
@@ -286,7 +288,7 @@ export class DriverBrain {
 
   /** Never slower than the lane's traffic (it would run into us from behind), else the bot's own cruise. */
   private cruise(lane: number): number {
-    return clamp(Math.max(this.cruiseTop, LANE_SPEEDS[lane] + this.cruiseBonus), MIN_CRUISE, MAX_CRUISE);
+    return clamp(Math.max(this.cruiseTop, laneSpeed(lane) + this.cruiseBonus), MIN_CRUISE, MAX_CRUISE);
   }
 
   private isClear(g: LaneGaps, speed: number): boolean {

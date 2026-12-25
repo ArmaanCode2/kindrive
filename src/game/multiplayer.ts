@@ -32,6 +32,7 @@ import { DEFAULT_CAR, type CarId, type Tune } from '../vehicle/cars';
 import { DEFAULT_LOOK, type LookId } from './characters';
 import { PHYSICS_DT } from '../physics/physics';
 import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
+import { DEFAULT_TRAFFIC, type TrafficLevel } from '../traffic/conveyor';
 import type {
   CarStateRecord, DirectCrash, InterpolatedCarTracker, LinkInfo, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
 } from '../net/contracts';
@@ -54,7 +55,7 @@ import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
 import { COME_BACK_BEHIND_M, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, waits, type ChaseState } from './chase';
 import { spikesIn } from './spikes';
-import { CRUISE, sameRace, startZ, type RaceChoice } from './race';
+import { CRUISE, levelOf, sameRace, startZ, type RaceChoice } from './race';
 import { blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
 import { Lives } from './lives';
 import { smoothAngle, type HeadAngles } from './look';
@@ -68,10 +69,11 @@ import { EventQueue, eventRunMs } from './timeline';
 export interface RunHost {
   readonly snapshot: SimSnapshot;
   /**
-   * sim.restartRun plus the renderer's resets (chunks, stepper, cameras). Car, weather and time of day are what the room
-   * wrote into the run, not what is chosen here now: a reload in the middle of a run brings the same ones back.
+   * sim.restartRun plus the renderer's resets (chunks, stepper, cameras). Car, weather, time of day and traffic are what the
+   * room wrote into the run, not what is chosen here now: a reload in the middle of a run brings the same ones back. A host
+   * that does not hand on `traffic` has other cars on the road than everybody else.
    */
-  startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, race: RaceChoice, tune: Tune): void;
+  startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, race: RaceChoice, tune: Tune, traffic: TrafficLevel): void;
   /** Police chase: our car is another one under the bonnet from now on (PlayerCar.retune), and a ghost for a moment. */
   retune?(tune: Tune): void;
   /**
@@ -110,8 +112,9 @@ export interface SessionOptions {
   onChange?: (state: LobbyState) => void;
   /** P4: this tab's storage (sessionStorage): our crash in the current run survives a reload. */
   store?: { getItem(key: string): string | null; setItem(key: string, value: string): void };
-  /** For a room this page just made: the weather and time it starts with. */
+  /** For a room this page just made: the weather and time it starts with, and how full the road is. */
   sky?: Readonly<SkyChoice>;
+  traffic?: TrafficLevel;
 }
 
 /** Another player's car as it should be drawn this frame. */
@@ -339,6 +342,8 @@ export class MultiplayerSession {
   private raceAskedAt = Number.NEGATIVE_INFINITY;
   private wantedBumping: boolean | null = null;
   private bumpingAskedAt = Number.NEGATIVE_INFINITY;
+  private wantedTraffic: TrafficLevel | null = null;
+  private trafficAskedAt = Number.NEGATIVE_INFINITY;
   /** Friends' cars we can bump into in the run applied last (null: the room has it off), and where each is drawn then. */
   private bumps: BumpCars | null = null;
   private readonly standIns = Array.from({ length: MAX_PLAYERS }, () => new StandInView());
@@ -384,6 +389,7 @@ export class MultiplayerSession {
     this.onChange = opts.onChange ?? (() => {});
     // (Random is what a new room has anyway.)
     if (opts.sky && (opts.sky.weather !== RANDOM_SKY.weather || opts.sky.time !== RANDOM_SKY.time)) this.wantedSky = { ...opts.sky };
+    if (opts.traffic && opts.traffic !== DEFAULT_TRAFFIC) this.wantedTraffic = opts.traffic;
     this.localNow = opts.localNow ?? (() => performance.now());
     this.remotes = [];
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -444,6 +450,12 @@ export class MultiplayerSession {
   /** Race or cruise of the run on this client's timeline; in the lobby, of the next one. */
   get timelineRace(): Readonly<RaceChoice> {
     return this.timelineRun()?.race ?? this.state.room?.race ?? CRUISE;
+  }
+
+  /** How full the road is in the run on this client's timeline; in the lobby, as usual. */
+  get timelineTraffic(): TrafficLevel {
+    const run = this.timelineRun();
+    return run ? levelOf(run.race, run.traffic) : DEFAULT_TRAFFIC;
   }
 
   /** Last one out: until the next cut, ms (NaN: there is none). */
@@ -761,6 +773,12 @@ export class MultiplayerSession {
     else if (now - this.caughtUpAt > CATCH_UP_KEY_MS) this.conn.sendControl({ t: 'restart', press: !me.restart });
   }
 
+  /** What R does now: a vote for another run, or one as soon as the countdown is over, or nothing of the kind (police far behind the others come back with it). */
+  get voting(): 'now' | 'soon' | 'none' {
+    if (this.state.failure || this.state.room?.phase !== 'running' || this.farBehind || this.localNow() - this.caughtUpAt <= CATCH_UP_KEY_MS) return 'none';
+    return this.presentRunMs() < 0 ? 'soon' : 'now';
+  }
+
   /** The car this player wants from the next run on. The room is told until it has it (see syncCar). */
   chooseCar(car: CarId): void {
     this.wantedCar = car;
@@ -853,6 +871,32 @@ export class MultiplayerSession {
     if (!this.conn || this.conn.state !== 'open') return;
     this.bumpingAskedAt = now;
     this.conn.sendControl({ t: 'bumping', bumping: want });
+  }
+
+  /** The room's leader picks how full the road is: from the next run on. */
+  chooseTraffic(traffic: TrafficLevel): void {
+    if (!findPlayer(this.state.room, this.state.you)?.leader) return;
+    this.wantedTraffic = traffic;
+    this.trafficAskedAt = Number.NEGATIVE_INFINITY;
+    this.syncTraffic();
+  }
+
+  /** How full the road is from the next run on: the room's choice, or our own on its way there. */
+  get traffic(): TrafficLevel {
+    return this.wantedTraffic ?? this.state.room?.traffic ?? DEFAULT_TRAFFIC;
+  }
+
+  /** As syncSky. */
+  private syncTraffic(): void {
+    const want = this.wantedTraffic, room = this.state.room;
+    if (want === null || !room) return;
+    if (this.state.failure || !findPlayer(room, this.state.you)?.leader) { this.wantedTraffic = null; return; }
+    const now = this.localNow();
+    if (now - this.trafficAskedAt < CAR_ASK_MS) return;
+    if (Number.isFinite(this.trafficAskedAt) && (room.traffic ?? DEFAULT_TRAFFIC) === want) { this.wantedTraffic = null; return; }
+    if (!this.conn || this.conn.state !== 'open') return;
+    this.trafficAskedAt = now;
+    this.conn.sendControl({ t: 'traffic', traffic: want });
   }
 
   /** Our car went through the gate at run time `runMs`. The room is told until it has our time (or the run is over). */
@@ -1089,7 +1133,7 @@ export class MultiplayerSession {
     if (run && canStart && conn && conn.clock.synced && !this.crashedIn(run.runId, this.roomLife)) {
       this.bumps = host.setBumps?.(run.bumping === true) ?? null;
       this.tune = this.tuneOf(this.state.you, 0);
-      host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky, run.race, this.tune);
+      host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky, run.race, this.tune, levelOf(run.race, run.traffic));
       this.appliedRunId = run.runId;
       this.livedLife = 0;
       this.schedule.reset();
@@ -1284,18 +1328,21 @@ export class MultiplayerSession {
   }
 
   /** After the physics steps. `renderRunSeconds` is the run time the frame is drawn at (drivers). */
-  afterSteps(renderRunSeconds: number): void {
+  /** `pictureMs`: how long after the last picture this one is shown (by the display's clock). */
+  afterSteps(renderRunSeconds: number, pictureMs = Number.NaN): void {
     const conn = this.conn;
     const now = this.localNow();
     const frameMs = Number.isFinite(this.lastFrameAt) ? Math.max(0, now - this.lastFrameAt) : 0;
     this.lastFrameAt = now;
     // How far this picture is between the last two physics steps (before the run time moves on with the shared clock).
     const alpha = Math.min(1, Math.max(0, 1 + (renderRunSeconds - this.opts.host.snapshot.runTime) / PHYSICS_DT));
+    const shift = this.opts.host.snapshot.poseShiftMs;
     if (this.pendingCrash && now - this.crashSentAt >= CRASH_RESEND_MS) this.resendCrash();
     this.syncCar();
     this.syncSky();
     this.syncRace();
     this.syncBumping();
+    this.syncTraffic();
     this.syncFinish(now);
     this.syncPeek(now);
     this.syncPass();
@@ -1316,11 +1363,13 @@ export class MultiplayerSession {
     // Built as soon as this client has no car, so a crashed driver's interpolators are warm when they switch.
     if (this.mode === 'ride' || this.mode === 'spectate') this.ensurePlayback();
     this.flushKept();
-    if (this.viewing) this.sampleForViewer(frameMs);
+    // By the display's clock: this one is read when the page gets to it, a little later or sooner every time, and the car would be drawn too far ahead or behind by as much.
+    if (this.viewing) this.sampleForViewer(pictureMs >= 0 ? pictureMs : frameMs);
     else {
       this.playbackMs = Number.NaN;
       this.viewLagMs = 0;
-      this.sampleRemotes(renderRunSeconds * 1000, alpha);
+      // (At the time of our own car's pose: against the run clock itself they would shake beside us.)
+      this.sampleRemotes(renderRunSeconds * 1000 + shift, alpha);
     }
     this.sendHead(now);
     this.smoothHeads(frameMs / 1000);
@@ -1427,6 +1476,7 @@ export class MultiplayerSession {
     this.syncCar();
     this.syncRace();
     this.syncBumping();
+    this.syncTraffic();
     this.syncSky();
     this.onChange(next);
   }

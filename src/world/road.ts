@@ -197,6 +197,12 @@ export class Road {
     return ((x - this.lateral(at)) - (z - at) * t) * inv;
   }
 
+  /** The place along the road (pointAt's z) of a point: up to 3 m from its world z in the outer lanes, where the road runs at an angle. */
+  alongAt(x: number, z: number): number {
+    const s = this.lateralSlope(z);
+    return z + ((x - this.lateral(z)) * s) / (1 + s * s);
+  }
+
   /** How a point moves that travels along the road at `velocity` (metres of z a second) while its offset changes by `side` m/s. */
   laneVelocity(z: number, offset: number, velocity: number, side: number, out: { x: number; z: number }): { x: number; z: number } {
     const s = this.lateralSlope(z), inv = 1 / Math.sqrt(1 + s * s), turn = offset * this.lateralBend(z) * inv * inv * inv;

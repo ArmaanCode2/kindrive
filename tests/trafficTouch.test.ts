@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { BODY_ORIGIN_HEIGHT, Simulation, type SimInput } from '../src/game/simulation';
 import { ClosePasses } from '../src/game/closePass';
 import { initPhysics } from '../src/physics/physics';
-import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from '../src/traffic/conveyor';
+import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, scheduledCar, type TrafficCar } from '../src/traffic/conveyor';
 import type { CarId } from '../src/vehicle/cars';
 import { SHAPES } from '../src/vehicle/shapes';
 import { steerToward } from '../tools/driver';
@@ -12,21 +12,23 @@ const SEED = 7, AT = 60;
 let sim: Simulation;
 beforeAll(async () => { await initPhysics(); sim = new Simulation(42); });
 
-/** A car of this kind that keeps its lane for the next seconds, on a straight and level road. */
+const targets = new Map<number, TrafficCar>();
+/** A car of this kind that keeps its lane and its speed for the next seconds, on a straight and level road. */
 function target(model: number): TrafficCar {
-  const cars: TrafficCar[] = [], later: TrafficCar[] = [];
-  for (let from = 2000; from < 90_000; from += 1000) {
+  const cars: TrafficCar[] = [], known = targets.get(model);
+  if (known) return known;
+  for (let from = 2000; from < 4_000_000; from += 1000) {
     const n = carsInRange(SEED, AT, from, from + 1000, cars, OUR_LANE_INDEXES);
     for (let i = 0; i < n; i++) {
       const c = cars[i];
-      if (c.model !== model || c.laneIndex > 1 || c.blink !== 0 || Math.abs(c.offset - LANES[c.laneIndex].offset) > 0.3) continue;
+      if (c.model !== model || c.laneIndex > 1 || c.blink !== 0 || Math.abs(c.offsetSpeed) > 0.1 || Math.abs(c.offset - LANES[c.laneIndex].offset) > 0.3) continue;
       let ok = true;
       for (let d = 0; d <= 200; d += 20) if (Math.abs(sim.road.lateralBend(c.z + d)) > 0.0009 || Math.abs(sim.road.elevationSlope(c.z + d)) > 0.025) ok = false;
       for (let s = 0.5; ok && s <= 6; s += 0.5) {
-        const m = carsInRange(SEED, AT + s, c.z + c.velocity * s - 1, c.z + c.velocity * s + 1, later, [c.laneIndex]), x = later.slice(0, m).find((q) => q.id === c.id);
-        if (!x || x.blink !== 0 || Math.abs(x.offset - LANES[c.laneIndex].offset) > 0.3) ok = false;
+        const x = scheduledCar(SEED, c.id, AT + s)!;
+        if (Math.abs(x.velocity - c.velocity) > 0.15 || x.blink !== 0 || Math.abs(x.offset - LANES[c.laneIndex].offset) > 0.3) ok = false;
       }
-      if (ok) return { ...c };
+      if (ok) { targets.set(model, { ...c }); return targets.get(model)!; }
     }
   }
   throw new Error(`no ${MODELS[model].name}`);
@@ -74,6 +76,45 @@ describe('touching the traffic', () => {
     const r = meet('m8', 5, 'rear', 0.5, 3); expect(r.hits).toBe(0); expect(r.lost).toBeLessThan(3);
   });
 
+  it('nudging a small car from behind leaves it on its way at every small difference of speed, not by chance', () => {
+    for (const [car, model] of [['swift', 0], ['swift', 1], ['fortuner', 0], ['fortuner', 1]] as const) {
+      for (const closing of [0.5, 0.8, 1, 1.2, 1.4]) {
+        const r = meet(car, model, 'rear', closing, 2), what = `${car} behind a ${MODELS[model].name}, ${closing} m/s faster`;
+        expect(r.touches, what).toBeGreaterThan(0); expect(r.hits, what).toBe(0); expect(r.lost, what).toBeLessThan(2.5);
+      }
+      expect(meet(car, model, 'rear', 4, 1).hits, `${car} into a ${MODELS[model].name}`).toBe(1);
+    }
+  });
+
+  it('leaning on the front corner of a car beside us stops it only once we are turned across its nose', () => {
+    for (const [car, model] of [['swift', 0], ['swift', 1], ['m8', 1], ['fortuner', 2]] as const) for (const lean of [0.02, 0.05]) for (const before of [0.2, 0.5, 1]) {
+      const c = target(model), v = c.velocity / sim.road.tangent(c.z).z; alone(car, c); let touches = 0, at = Number.NaN, turned = 0;
+      put(c.z + MODELS[model].length / 2 + before, c.offset + (SHAPES[car].width + MODELS[model].width) / 2 + 0.03, 0, v);
+      for (let i = 0; i < 180 && Number.isNaN(at); i++) {
+        const h = hold(v, c.offset); sim.step({ ...h, steer: Math.max(-lean, Math.min(lean, h.steer)) }); touches += sim.snapshot.touchCount;
+        const q = sim.snapshot.carCurr, g = sim.road.tangent(sim.worldZ()); turned = Math.abs(Math.atan2(2 * (q.qx * q.qz + q.qw * q.qy), 1 - 2 * (q.qx * q.qx + q.qy * q.qy)) - Math.atan2(g.x, g.z));
+        if (sim.snapshot.newHitCount > 0) at = i / 60;
+      }
+      const what = `${car} leans on a ${MODELS[model].name}, ${before} m before its nose, steering ${lean}`;
+      console.log(`${what}: ${touches} touches, hit after ${at.toFixed(2)} s, turned ${((turned * 180) / Math.PI).toFixed(1)} degrees`);
+      expect(touches, what).toBeGreaterThan(0); if (!Number.isNaN(at)) expect(turned, what).toBeGreaterThan(0.1);
+    }
+  });
+
+  it('who runs into us from behind brakes, and does not push us along with our brakes held down', () => {
+    for (const car of ['swift', 'm8'] as const) for (const model of [1, 4, 5]) for (const closing of [0.5, 2, 6]) {
+      const c = target(model), v = c.velocity / sim.road.tangent(c.z).z, what = `${car}, ${MODELS[model].name} from behind at ${closing}`;
+      alone(car, c); put(c.z + (MODELS[model].length + SHAPES[car].length) / 2 + closing * 0.12 + 0.01, c.offset, 0, v - closing);
+      let from = Number.NaN, hits = 0;
+      for (let i = 0; i < 60 * 9; i++) {
+        sim.step(Number.isNaN(from) ? hold(v - closing, c.offset) : { ...hold(0, c.offset), throttle: 0, brake: sim.snapshot.speed > 0.5 ? 1 : 0, handbrake: sim.snapshot.speed <= 0.5 });
+        hits += sim.snapshot.newHitCount; if (Number.isNaN(from) && sim.snapshot.touchCount > 0) from = sim.worldZ();
+      }
+      console.log(`${what}: ${(sim.worldZ() - from).toFixed(0)} m to a stop, ${sim.snapshot.speed.toFixed(1)} m/s in the end, ${hits} hit`);
+      expect(from, what).not.toBeNaN(); expect(hits, what).toBe(1); expect(Math.abs(sim.snapshot.speed), what).toBeLessThan(1); expect(sim.worldZ() - from, what).toBeLessThan(90);
+    }
+  }, 30_000);
+
   it('a hit from behind still makes a wreck, which stands on the road and does not vanish before our eyes', () => {
     const r = meet('fortuner', 1, 'rear', 8, 0.6); expect(r.hits).toBe(1); expect(r.touches).toBeGreaterThan(0); expect(sim.snapshot.removedIds.has(r.id)).toBe(true);
     for (let i = 0; i < 60 * 16; i++) { const slow = sim.snapshot.speed <= 1; sim.step({ throttle: 0, brake: slow ? 0 : 1, handbrake: slow, steer: 0 }); }
@@ -88,6 +129,21 @@ describe('touching the traffic', () => {
       return got;
     };
     expect(run(false)).toBe(true); expect(run(true)).toBe(false);
+  });
+
+  it('after a jump of the clock we find who stands in us also where the road runs at an angle', () => {
+    const cars: TrafficCar[] = []; let done = 0;
+    for (let from = 2000; from < 200_000 && done < 6; from += 1000) for (let i = 0, n = carsInRange(SEED, AT, from, from + 1000, cars, [0]); i < n && done < 6; i++) {
+      const c = { ...cars[i] }; if (Math.abs(sim.road.lateralSlope(c.z)) < 0.22) continue;
+      for (const side of [-1, 1]) {
+        for (const apart of [3, -1.4]) {
+          alone('swift', c); put(c.z + side * ((MODELS[c.model].length + SHAPES.swift.length) / 2 + apart), c.offset, 0, c.velocity);
+          sim.syncRunTime(AT + 3); sim.syncRunTime(AT); expect(sim.snapshot.ghost, `${MODELS[c.model].name} at ${c.z.toFixed(0)}, ${side * apart} m`).toBe(apart < 0);
+        }
+      }
+      done++;
+    }
+    expect(done).toBe(6);
   });
 
   it('after a jump of the clock we are solid again only when nobody is in us', () => {
