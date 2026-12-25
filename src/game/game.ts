@@ -66,7 +66,7 @@ import { personShapes, type PersonLevel } from '../render/people';
 import { hasCar as isHere, isShown, loadCar, playerWheel, readyLevel, showCar, shownAs, steps } from '../render/playerModels';
 import { PaintWater } from '../render/paintDrops';
 import { Rain } from '../render/rain';
-import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
+import { LIGHTS_LAYER, mirrored, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
 import { RoadEffects } from '../render/roadEffects';
 import { RoadLights } from '../render/roadLights';
@@ -214,7 +214,6 @@ const HARDEST_SKY: Readonly<SkyChoice> = { weather: 'storm', time: 'night' };
 /** A car slowing by this much (m/s^2) shows its brake lights fully. */
 const BRAKE_LIGHTS_AT = 3;
 /** Show an object (and its parts) in the wet road's mirror. */
-const mirrored = (o: THREE.Object3D): void => o.traverse((c) => c.layers.enable(MIRRORED_LAYER));
 const IDENTITY = new THREE.Matrix4();
 const STRAIGHT_AHEAD: HeadAngles = { yaw: 0, pitch: 0 };
 const NO_PLAYERS: readonly PlayerInfo[] = [];
@@ -893,7 +892,7 @@ export class Game {
   private fogged = false;
   private sightless = false;
   private readonly blindDir = new THREE.Vector3();
-  private readonly blindShown: BlindShown = { part: null, hearts: HEARTS, line: '', road: null, z: 0, gate: Infinity, far: (m) => formatDistance(m, this.units) };
+  private readonly blindShown: BlindShown = { part: null, hearts: HEARTS, line: '', late: 0, road: null, z: 0, gate: Infinity, far: (m) => formatDistance(m, this.units) };
   /** We see from our seat alone; and the view we had before. */
   private seatOnly = false;
   private freeView: CameraMode = 'chase';
@@ -1033,7 +1032,7 @@ export class Game {
     if (s.part !== null && team) {
       const race = room!.run!.race;
       s.hearts = room!.run!.endless ? HEARTS : HEARTS - team.hits; // (they do not run out)
-      s.road = this.sim.road; s.z = this.focusWorldZ; s.gate = gateZ(race.km);
+      s.road = this.sim.road; s.z = this.focusWorldZ; s.gate = gateZ(race.km); s.late = session!.pictureLateMs;
       s.line = s.part === 'guide' ? (race.taps === false ? 'You guide' : 'You guide. Arrow keys: a tap') : s.part === 'rider' ? 'You see it all, too'
         : team.alone ? 'No guide: this run does not count' : !blind ? '' : team.peek === undefined ? 'P: wipe the glass, costs 5 s' : '';
     }
@@ -2222,7 +2221,7 @@ export class Game {
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.gate.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
-    followWithSun(this.ctx, this.pos, l);
+    followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
     this.aimSun(l);

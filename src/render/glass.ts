@@ -146,6 +146,15 @@ export function warmCrashEffects(renderer: THREE.WebGLRenderer, passes: Passes, 
 
 type Passes = readonly (readonly [THREE.Object3D, THREE.Camera])[];
 
+/**
+ * three.js asks a shader for its report when something is first drawn with it, and the page waits for the answer. What is made ahead but
+ * out of the picture then (drawing leaves it out, compiling does not) cost the first picture from the driver's seat a quarter of a second and
+ * more. Asked here, when they are made, all of them together take some milliseconds.
+ */
+export function settleShaders(renderer: THREE.WebGLRenderer): void {
+  for (const p of renderer.info.programs ?? []) if ((p as typeof p & { isReady(): boolean }).isReady()) p.getUniforms();
+}
+
 /** The first part of warmCrashEffects without holding up the page: resolves when the browser has compiled the shaders. */
 export async function compileAhead(renderer: THREE.WebGLRenderer, passes: Passes, hdr = false): Promise<void> {
   const target = new THREE.WebGLRenderTarget(16, 16);
@@ -159,6 +168,7 @@ export async function compileAhead(renderer: THREE.WebGLRenderer, passes: Passes
   }
   renderer.setRenderTarget(before);
   await Promise.all(done);
+  settleShaders(renderer);
   target.dispose();
 }
 

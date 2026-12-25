@@ -1,6 +1,7 @@
 // How well one sees the road in every light: the light of atmosphere.ts carried through the sums of the shaders (worldShading.ts,
 // tone.ts) to the colour on the screen, for road, markings and a car ahead. No graphics card needed. The numbers are steps of
 // brightness (CIE L*, 0 black to 100 white) or of colour (CIE Lab): 2 can just be told apart side by side, 10 at a glance.
+import { slotColor } from '../../src/render/playerColors';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { AMBER, lightOf, newLight, WHITE, type Light, type Rgb } from '../../src/render/atmosphere';
@@ -70,10 +71,19 @@ describe('the sums of this test', () => {
   it('are those of the shaders', () => {
     expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43 * x + 0.59 ) + 0.14 )');
     expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('toneMappingExposure * 0.72');
-    expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('much -= kdPale * smoothstep( 0.7, 0.35, ( color.r - max( color.g, color.b ) ) / max( color.r, 0.001 ) )');
+    expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('much -= kdPale * smoothstep( 0.75, 0.45, ( peak - min( color.r, min( color.g, color.b ) ) ) / max( peak, 0.001 ) )');
     expect(PARS).toContain('drop * drop + dx * dx * 0.3 + dz * dz * 0.4');
     expect(PARS).toContain('return kdLampPart( drop, dx, d ) * max( 1.0 - q * q, 0.0 );');
     expect(PARS).toContain('smoothstep( 1.0, 17.0, d ) / ( 1.0 + d * d * 0.0008 )');
+  });
+});
+
+describe('the paler colours of rain', () => {
+  it('spare the eight colours of the players, and turn road, grass and sky pale', () => {
+    // (What the tone curve makes paler, 0..1, from how strong a colour is on the screen.)
+    const paler = (hex: number): number => { const c = [hex >> 16, (hex >> 8) & 255, hex & 255].map((v) => (v / 255) ** 2.2), top = Math.max(...c), x = Math.min(1, Math.max(0, ((top - Math.min(...c)) / top - 0.75) / (0.45 - 0.75))); return x * x * (3 - 2 * x); };
+    for (let slot = 0; slot < 8; slot++) expect(paler(slotColor(slot)), slotColor(slot).toString(16)).toBeLessThan(0.35);
+    for (const [name, hex] of [['wet road', 0x2b2e33], ['sky', 0x9aa4ad], ['wall', 0x8f9490]] as const) expect(paler(hex), name).toBe(1);
   });
 });
 

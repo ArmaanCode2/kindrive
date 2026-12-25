@@ -230,7 +230,8 @@ export interface HeadStateRecord {
  * (80 ms) and MAX_PLAYBACK_DELAY_MS (3000 ms), aiming to keep about 3 samples of every watched car ahead
  * of playback. Good links stay near 100-150 ms; the high cap only serves bad links (the free Cloudflare
  * relay from India runs 300 ms to over 1 s until P5's direct connections). Playback time runs 2% faster
- * or slower while the delay moves (up to 10% faster when far behind), and never jumps backwards. One delay serves the whole world, so the
+ * or slower while the delay moves (30% faster when far behind, 50% when seconds behind), and never jumps backwards. A single standstill of the line
+ * lengthens it only until places come evenly again. One delay serves the whole world, so the
  * latest car sets it.
  */
 export interface PlaybackClock {

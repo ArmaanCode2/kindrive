@@ -41,6 +41,7 @@ import {
   newHeadStateRecord,
 } from '../net/index';
 import { EXTRAPOLATE_LIMIT_MS, MAX_HERMITE_GAP_MS } from '../net/interpolatedCars';
+import { MAX_PLAYBACK_DELAY_MS } from '../net/playbackClock';
 import {
   BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyMotion, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
   pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyMotion, type BodyState, type CrashReport, type Play, type PlayerInfo, type PlayerRole, type RoomSnapshot,
@@ -741,6 +742,9 @@ export class MultiplayerSession {
 
   /** We sit in the front seat and say where to go. */
   get guiding(): boolean { return this.team !== null && guideOf(this.state.room?.players ?? [], this.myCar())?.id === this.state.you; }
+
+  /** How long ago what we see was, ms; 0 where nothing has shown yet how late places come (the start: until then the view waits as far back as it can). */
+  get pictureLateMs(): number { return this.liveSeen && this.presentRunMs() > MAX_PLAYBACK_DELAY_MS ? this.viewLagMs : 0; }
 
   /** Ask for teams for everybody (in the lobby). */
   makeTeams(): void {

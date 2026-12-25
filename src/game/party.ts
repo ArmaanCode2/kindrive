@@ -34,7 +34,8 @@ export function awardsOf(results: readonly RunResult[], mode: Mode): Award[] {
   };
   if (results.length + results.reduce((n, r) => n + (r.with?.length ?? 0), 0) < 2) return out; // (alone there is nobody to be better than)
   if (mode === 'chase') {
-    best('escape', (r) => (r.outcome !== 'police' && r.timeMs >= ESCAPE_FROM_MS ? r.timeMs : undefined), true);
+    // (Only if nobody got away: those have won, and the one who took longest to the gate is not the best of them.)
+    if (!results.some((r) => r.outcome === 'finished')) best('escape', (r) => (r.outcome !== 'police' && r.timeMs >= ESCAPE_FROM_MS ? r.timeMs : undefined), true);
     best('catches', (r) => r.catches || undefined, true);
   }
   // The guide whose driver lost the fewest hearts on the way to the gate; the results are in the order of the times.
