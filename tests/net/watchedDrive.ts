@@ -133,7 +133,7 @@ function read(s: Sent, rec: CarStateRecord, before: boolean): void {
   if (before) rec.runMs = Math.round(s.clockMs);
 }
 
-export interface Way { delayMs: number; jitterMs: number; loss: number; /** Through the room only: in order, nothing lost, late in one go. */ room?: boolean }
+export interface Way { delayMs: number; jitterMs: number; loss: number; /** Through the room only: in order, nothing lost, late in one go. */ room?: boolean; /** The line stands still from here for so long, `[at, for]` ms: what is under way comes in one go at the end. */ standstill?: readonly [number, number] }
 
 export interface WatchOptions {
   page: PageTiming; way: Way; view: CameraMode; seed: number;
@@ -141,6 +141,8 @@ export interface WatchOptions {
   before?: boolean;
   /** Numbers as exact as the driver's own. */
   exact?: boolean;
+  /** The right picture is that of each picture's own playback time, not of a delay that changes smoothly over two seconds: while the delay is meant to change quickly. */
+  ownTime?: boolean;
 }
 
 export const newPose = (): RemotePose => ({ px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, steer: 0, flags: 0, stale: false });
@@ -208,7 +210,9 @@ export function watch(d: Drive, o: WatchOptions): Watched {
     // The room's copies: every fourth position, once a second, a little slower.
     if (i % 4 === 0) packets.push({ at: d.sent[Math.min(d.sent.length - 1, Math.floor(i / 20) * 20 + 20)].at + o.way.delayMs * 1.5 + 30, sent: s });
   });
-  packets.sort((a, b) => a.at - b.at);
+  const still = o.way.standstill;
+  if (still) for (const p of packets) if (p.at >= still[0] && p.at < still[0] + still[1]) p.at = still[0] + still[1];
+  packets.sort((a, b) => a.at - b.at || a.sent.at - b.sent.at);
   const end = d.sent[d.sent.length - 1].at, most = Math.ceil((end / 1000) * o.page.hz) + 10;
   const shown = new Float64Array(most * PICTURE), real = new Float64Array(most * PICTURE), at = new Float64Array(most), playback = new Float64Array(most), dts = new Float64Array(most), z0s = new Float64Array(most);
   const picture = new Picture(o.view, d.carId);
@@ -239,7 +243,7 @@ export function watch(d: Drive, o: WatchOptions): Watched {
   const clean = new Picture(o.view, d.carId);
   let delays = 0;
   for (let i = 0; i < n; i++) {
-    const w = Math.min(60, i, n - 1 - i); let sum = 0;
+    const w = o.ownTime ? 0 : Math.min(60, i, n - 1 - i); let sum = 0;
     for (let j = i - w; j <= i + w; j++) sum += at[j] - playback[j];
     const delay = sum / (2 * w + 1);
     delays += delay;
@@ -307,12 +311,13 @@ export function passing(seed: number, seconds: number, page: PageTiming): { stra
   return { strays: Float64Array.from(pictures, (p) => p.other!.drawn - at(p.at + lead)), apart: pictures.reduce((m, p) => Math.max(m, Math.abs(p.other!.drawn - p.other!.body)), 0), modes };
 }
 
-/** One number of every picture: what was shown minus what was real, from second `from` on. */
-export function errorOf(w: Watched, k: number, from = 5): Float64Array {
-  let i0 = 0;
+/** One number of every picture: what was shown minus what was real, from second `from` on (to second `to`). */
+export function errorOf(w: Watched, k: number, from = 5, to = Infinity): Float64Array {
+  let i0 = 0, i1 = w.pictures;
   while (i0 < w.pictures && w.at[i0] < from * 1000) i0++;
-  const out = new Float64Array(w.pictures - i0);
-  for (let i = i0; i < w.pictures; i++) {
+  while (i1 > i0 && w.at[i1 - 1] >= to * 1000) i1--;
+  const out = new Float64Array(i1 - i0);
+  for (let i = i0; i < i1; i++) {
     let e = w.shown[i * PICTURE + k] - w.real[i * PICTURE + k];
     if (k === 4 || k === 15) { e = Math.atan2(Math.sin(e), Math.cos(e)); if (k === 4) e *= w.real[i * PICTURE + 6]; }
     out[i - i0] = e;

@@ -71,6 +71,8 @@ export interface LinkProfile {
   /** Every stallEveryMs, nothing gets through for stallMs (0 disables). */
   stallEveryMs: number;
   stallMs: number;
+  /** The line stands still from here for so long, `[at, for]` ms: what is under way comes in one go at the end. */
+  standstills?: readonly (readonly [number, number])[];
   /** Frames may overtake each other (not over a WebSocket; for the out-of-order rules only). */
   reorder?: boolean;
 }
@@ -88,6 +90,7 @@ export class FaultLink {
       const windowStart = Math.floor(at / p.stallEveryMs) * p.stallEveryMs;
       if (windowStart > 0 && at < windowStart + p.stallMs) at = windowStart + p.stallMs;
     }
+    for (const [from, ms] of p.standstills ?? []) if (at >= from && at < from + ms) at = from + ms;
     if (!p.reorder) at = Math.max(at, this.last);
     this.last = Math.max(this.last, at);
     return at;

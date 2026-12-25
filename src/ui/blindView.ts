@@ -12,6 +12,8 @@ export interface BlindShown {
   hearts: number;
   /** One line beside the hearts. */
   line: string;
+  /** How late what we see is, ms: a guide has to know, since their word comes as much later. */
+  late: number;
   /** For the guide's notes: the road, where the car is, the gate, and how distances are written. */
   road: Road | null;
   z: number;
@@ -20,6 +22,10 @@ export interface BlindShown {
 }
 /** The notes are read so often, ms. */
 const NOTES_EVERY_MS = 200;
+/** Later than this a guide reads that it is; no longer once it is less than the second, ms (so the line does not flicker in between). */
+const LATE_MS = 500, FINE_MS = 350;
+/** Whether the guide is told that their picture is late, from whether they were. */
+export const tellsLate = (told: boolean, ms: number): boolean => ms > (told ? FINE_MS : LATE_MS);
 
 const WORDS: Record<Tap, string> = { left: 'Left', right: 'Right', faster: 'Faster', brake: 'Brake' };
 const HEART = 'M12 21C7.5 17.7 3.5 14.2 3.5 9.6A4.7 4.7 0 0 1 12 6.9a4.7 4.7 0 0 1 8.500 2.700C20.500 14.200 16.500 17.700 12 21z';
@@ -37,6 +43,7 @@ export class BlindView {
   private readonly was = { hearts: -1, line: '', note: '', after: '', part: '' };
   private readonly ahead = new RoadNotes();
   private notesAt = 0;
+  private late = false;
   private readonly timers = new Map<HTMLElement, ReturnType<typeof setTimeout>>();
 
   constructor(parent: HTMLElement) {
@@ -73,7 +80,9 @@ export class BlindView {
       this.hearts.forEach((h, i) => { h.classList.toggle('lost', i >= s.hearts); h.classList.toggle('now', lost && i === s.hearts); });
       this.team.setAttribute('aria-label', `${s.hearts} of ${HEARTS} hearts`);
     }
-    if (s.line !== w.line) this.lineEl.textContent = w.line = s.line;
+    this.late = s.part === 'guide' && tellsLate(this.late, s.late);
+    const line = this.late ? 'Your picture is late' : s.line;
+    if (line !== w.line) this.lineEl.textContent = w.line = line;
     if (s.part !== 'guide' || !s.road || now < this.notesAt) return;
     this.notesAt = now + NOTES_EVERY_MS;
     const a = this.ahead, first = a.list[0], next = a.list[1];
