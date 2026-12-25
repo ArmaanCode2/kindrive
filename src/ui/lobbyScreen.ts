@@ -329,7 +329,7 @@ export class LobbyScreen {
       }
       const tag = playerTag(p, 'lobby');
       top.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
-      below.append(el('span', 'role', roleText(v.room, p)));
+      below.append(el('span', p.role === 'driver' ? 'role usual' : 'role', roleText(v.room, p)));
       if (p.wins) below.append(el('span', 'wins', p.wins === 1 ? '1 win' : `${p.wins} wins`));
       this.updateLight(p.id);
       below.append(this.lights[p.id].root);

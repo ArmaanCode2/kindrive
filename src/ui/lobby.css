@@ -436,6 +436,7 @@
 /* A player with little room: what goes without saying goes without a word. */
 @container player (max-width: 275px) {
   .leader-word,
+  .role.usual:has(~ :not([hidden])),
   .link-light[data-color='green'] .link-word:has(+ :not(:empty)) {
     position: absolute;
     width: 1px;

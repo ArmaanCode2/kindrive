@@ -514,6 +514,7 @@ body {
   margin: 0 -20px -18px;
   padding: 10px 20px 18px;
   background: var(--asphalt);
+  box-shadow: 0 2px 0 var(--asphalt); /* (a panel of half a pixel would show a line of what lies under it) */
 }
 
 /* As wide as their words need: a label with its key stays on one line. */
