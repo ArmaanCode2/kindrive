@@ -20,6 +20,7 @@ try {
   await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.getByRole('button', { name: 'Create room' }).click(); await ann.waitForURL(/\/r\//);
   await ben.goto(ann.url() + '?tier=mid'); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click();
   await ben.locator('[data-act=ready]').waitFor({ timeout: 20000 });
+  for (const p of [ann, ben]) await p.locator('[data-act=fold-road]').click();
   ok('only the leader can pick the weather', await ann.locator('[data-act=sky-weather]:visible').isEnabled() && !(await ben.locator('[data-act=sky-weather]:visible').isEnabled().catch(() => false)));
   await ann.locator('[data-act=sky-weather]:visible').selectOption(weather); await ann.locator('[data-act=sky-time]:visible').selectOption(time);
   await ben.evaluate(() => __store.update({ driving: { car: 'sports' } })); await ann.waitForTimeout(900);
