@@ -3,12 +3,12 @@
 // client frame is hostile until validated.
 import { describe, expect, it } from 'vitest';
 import {
-  CLAIM_BURST, CLAIM_MAX_OFFSET_M, CLAIMS_PER_SECOND, CRASH_SPEED_FRAMES, MAX_CLAIMS_PER_DRIVER, MAX_RESULT_SPEED,
+  CLAIM_BURST, CLAIM_MAX_OFFSET_M, CLAIMS_PER_SECOND, CRASH_SPEED_FRAMES, MAX_RESULT_SPEED,
   RUN_GAP_MS, SAVE_COALESCE_MS, parseClientMessage,
 } from '../../server/room';
 import { ejectSeed } from '../../src/game/eject';
 import {
-  CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, DRIVER_GRACE_MS, MAX_CLAIMS_PER_RUN, MAX_TRAFFIC_ID, SEAT_HOLD_MS,
+  CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, DRIVER_GRACE_MS, MAX_CLAIMS_PER_DRIVER, MAX_CLAIMS_PER_RUN, MAX_TRAFFIC_ID, SEAT_HOLD_MS,
   type BodyState, type CrashReport, type PlayerRole, type SeatRef,
 } from '../../src/net/protocol';
 import { Harness, Sock, expectClosed } from './harness';
@@ -740,7 +740,7 @@ describe('abuse: claims', () => {
     expect(b.closed).toBeNull();
   });
 
-  it(`at most ${MAX_CLAIMS_PER_DRIVER} claims per driver per run: one player cannot use up the room's`, () => {
+  it(`at most ${MAX_CLAIMS_PER_DRIVER} wrecks of one driver lie there: the oldest goes for the next one, and one player cannot use up the room's`, () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     h.toT0();
@@ -749,13 +749,14 @@ describe('abuse: claims', () => {
       driveAt(h, 250, [[a, 100], [b, 100]]);
       h.send(a, claim(i, runMs(h)));
     }
-    expect(claimEvents(b).map((e) => e.id)).toEqual(Array.from({ length: MAX_CLAIMS_PER_DRIVER }, (_, i) => i));
+    expect(claimEvents(b).map((e) => e.id)).toEqual(Array.from({ length: 45 }, (_, i) => i));
+    expect(claimEvents(h.join('late')).map((e) => e.id)).toEqual(Array.from({ length: MAX_CLAIMS_PER_DRIVER }, (_, i) => 45 - MAX_CLAIMS_PER_DRIVER + i));
     h.send(b, claim(1000, runMs(h))); // the other driver still can
     expect(claimEvents(a).at(-1)).toMatchObject({ id: 1000, by: 1 });
     expect(a.closed).toBeNull();
   });
 
-  it(`8 drivers at their budget fill the room's ${MAX_CLAIMS_PER_RUN} exactly; later ids are ignored; the next run starts afresh`, () => {
+  it(`8 drivers at their budget fill the room's ${MAX_CLAIMS_PER_RUN} exactly; later ones take the place of their own oldest; the next run starts afresh`, () => {
     const h = new Harness();
     const socks = h.startRun(8);
     h.toT0();
@@ -766,9 +767,11 @@ describe('abuse: claims', () => {
       driveAt(h, 250, all);
       for (const s of socks) h.send(s, claim(id++, runMs(h)));
     }
-    expect(claimEvents(socks[0])).toHaveLength(MAX_CLAIMS_PER_RUN);
+    expect(claimEvents(socks[0])).toHaveLength(id);
+    socks[7] = h.join(socks[7].name); // (hears what lies there now)
+    expect(claimEvents(socks[7])).toHaveLength(MAX_CLAIMS_PER_RUN);
     for (let i = 0; i < 8; i++) {
-      expect(claimEvents(socks[0]).filter((e) => e.by === i)).toHaveLength(MAX_CLAIMS_PER_DRIVER);
+      expect(claimEvents(socks[7]).filter((e) => e.by === i)).toHaveLength(MAX_CLAIMS_PER_DRIVER);
     }
     // A restart: a new run, the same ids claimable again, the budgets full again.
     h.toRestartable();
@@ -1144,7 +1147,7 @@ describe('write bounds: crash and claim traffic', () => {
   it('a crash instead of leaveCar, plus claims, duplicates, ignored and malformed messages: same writes and alarms', () => {
     const plain = scenario(false);
     const spam = scenario(true);
-    expect(spam.claims).toBe(MAX_CLAIMS_PER_DRIVER); // b's budget
+    expect(spam.claims).toBeGreaterThan(MAX_CLAIMS_PER_DRIVER); // (the oldest wrecks went)
     expect({ writes: spam.writes, alarms: spam.alarms }).toEqual({ writes: plain.writes, alarms: plain.alarms });
     // create, joins, start, the coalesced out, the run end with results (at once).
     expect(plain.writes).toBeLessThanOrEqual(7);

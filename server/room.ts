@@ -28,7 +28,7 @@
 // moment later (`down`), in the next life of the car.
 import {
   AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
-  MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_SIGNAL_BYTES, SIGNAL_PREFIX, isLinkId, pickSignalData, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
+  MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_DRIVER, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_SIGNAL_BYTES, SIGNAL_PREFIX, isLinkId, pickSignalData, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
   MAX_BINARY_PER_SECOND, MAX_BUNDLE_BYTES, MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, MAX_WRECK_NOTES, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
   SEAT_HOLD_MS, START_DELAY_MS, isBodyMotion, isBodyState, isBuild, isClientId, isCrashReport, pickBodyMotion, pickBodyState, pickCrashReport,
   sanitizeNickname, spawnSlot, WRECK_NOTES_FOR_MS, COME_BACK_LEAD_MS, COME_BACK_MS, MAX_GONE_IDS, MAX_LIFE,
@@ -163,8 +163,6 @@ export const WRECK_NOTE_BURST = 12;
 const WRECK_TOP_SPEED = 110;
 /** And how fast it can come down, falling from a high bridge, m/s. */
 const WRECK_FALL_SPEED = 35;
-/** Accepted claims per driver and life of their car: one player cannot use up the room's MAX_CLAIMS_PER_RUN. */
-export const MAX_CLAIMS_PER_DRIVER = 32;
 /** A page may be so many lives further than the room: a room that was started again knows what it saved last, SAVE_COALESCE_MS ago at the most. */
 const LOST_LIVES = 8;
 /** A claimed car's state must be this close (m, horizontally) to the claimer's last relayed frame. */
@@ -950,7 +948,7 @@ export class Room<S> {
    * end (the last crash ends it) until the next one starts. In memory only.
    */
   private readonly wrecks = new Map<number, WreckTrack>();
-  /** P4, per slot: claims accepted from that driver this run (at most MAX_CLAIMS_PER_DRIVER). */
+  /** P4, per slot: how many wrecks of that driver's lie there (at most MAX_CLAIMS_PER_DRIVER). */
   private readonly claimsBy = new Uint8Array(MAX_PLAYERS);
   /**
    * This run's crash and claim events as they were sent, for whoever joins or reloads later in it: `crash` and the slot,
@@ -2549,14 +2547,15 @@ export class Room<S> {
   private forgetCrash(slot: number): void {
     this.told.delete(`crash${slot}`);
     // Nor of the traffic it hit: those wrecks are gone everywhere (GhostWrecks.clearOf). That the cars have left the schedule is all that counts of them.
-    for (const [id, t] of this.wrecks) {
-      if (t.slot !== slot) continue;
-      this.told.delete(`claim${id}`);
-      this.told.delete(`wreck${id}`);
-      this.wrecks.delete(id);
-      if (id >= 0 && this.cleared.push(id) > MAX_GONE_IDS) this.claimed.delete(this.cleared.shift()!);
-    }
+    for (const [id, t] of this.wrecks) if (t.slot === slot) this.forgetWreck(id);
     this.claimsBy[slot] = 0;
+  }
+
+  private forgetWreck(id: number): void {
+    this.told.delete(`claim${id}`);
+    this.told.delete(`wreck${id}`);
+    this.wrecks.delete(id);
+    if (id >= 0 && this.cleared.push(id) > MAX_GONE_IDS) this.claimed.delete(this.cleared.shift()!);
   }
 
   /**
@@ -2620,9 +2619,9 @@ export class Room<S> {
   /**
    * P4: the sender's car hit scheduled traffic car `id`. Takes a claim token first (floods of any kind
    * are counted), then: from a driver on the road, with a run time inside runTime()'s window, the
-   * first claim for an id this run wins, at most MAX_CLAIMS_PER_RUN a run and MAX_CLAIMS_PER_DRIVER
-   * per driver, for a car within CLAIM_MAX_OFFSET_M of the claimer's last relayed frame (none: no
-   * claim); anything else is ignored. Everyone (the claimer too) gets the event. Nothing visible in the
+   * first claim for an id this run wins, for a car within CLAIM_MAX_OFFSET_M of the claimer's last relayed
+   * frame (none: no claim); anything else is ignored. Only the rate limits how many: of more than
+   * MAX_CLAIMS_PER_DRIVER of theirs the oldest is a wreck no longer, for nobody. Everyone (the claimer too) gets the event. Nothing visible in the
    * snapshot changes and nothing is saved: no touch(), no attachment.
    */
   private claim(c: Conn<S>, st: RoomState, p: PlayerRecord, id: number, reported: number, state: BodyState): void {
@@ -2633,8 +2632,11 @@ export class Room<S> {
     if (st.phase !== 'running' || run === null) return;
     if (p.role !== 'driver' || (p.status !== 'driving' && p.status !== 'paused')) return;
     const ms = this.runTime(run, reported);
-    if (ms < 0 || this.claimed.size - this.cleared.length >= MAX_CLAIMS_PER_RUN || this.claimed.has(id)) return;
-    if (this.claimsBy[c.slot] >= MAX_CLAIMS_PER_DRIVER || !this.nearCar(c.slot, state, CLAIM_MAX_OFFSET_M)) return;
+    if (ms < 0 || this.claimed.has(id) || !this.nearCar(c.slot, state, CLAIM_MAX_OFFSET_M)) return;
+    if (this.claimsBy[c.slot] >= MAX_CLAIMS_PER_DRIVER) {
+      for (const [k, t] of this.wrecks) if (k >= 0 && t.slot === c.slot) { this.forgetWreck(k); this.claimsBy[c.slot]--; break; } // (in the order they were hit)
+    }
+    if (this.claimed.size - this.cleared.length >= MAX_CLAIMS_PER_RUN) return;
     this.claimed.add(id);
     this.claimsBy[c.slot]++;
     // `state` is the parser's copy: exactly the BodyState fields.

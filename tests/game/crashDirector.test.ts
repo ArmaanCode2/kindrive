@@ -501,6 +501,17 @@ describe('back on the road (endless respawns)', () => {
     expect([feedback, director.wrecks.hasPlayer(2)]).toEqual([[], false]);
   });
 
+  it('of more than thirty-two wrecks of one driver the oldest goes: a friend\'s in a puff, our own out of our simulation too', () => {
+    const ids = () => Array.from({ length: director.wrecks.trafficCount }, (_, i) => director.wrecks.trafficAt(i).id).sort((a, b) => a - b);
+    for (let i = 0; i < 40; i++) { sim.offSchedule.add(500 + i); pushClaim(100 + i, 2, 7000 + i); pushClaim(500 + i, 1, 7000 + i); }
+    pushClaim(900, 3, 7000);
+    director.frame(0, 8000, ctx());
+    expect(ids()).toEqual([...Array.from({ length: 32 }, (_, i) => 108 + i), ...Array.from({ length: 32 }, (_, i) => 508 + i), 900]);
+    expect(feedback.filter((f) => f === 'puff')).toHaveLength(8);
+    expect(sim.log.filter((l) => l.startsWith('applyClaim 5'))).toEqual(Array.from({ length: 8 }, (_, i) => `applyClaim ${500 + i}`));
+    for (let i = 0; i < 40; i++) expect([director.wrecks.isClaimed(100 + i), director.wrecks.isClaimed(500 + i)]).toEqual([true, true]); // (none is on the schedule again)
+  });
+
   it('cars that left the schedule before we came are taken off ours, again after a new start of the scene', () => {
     gone.push(7, 8);
     director.frame(0, 8000, ctx());
