@@ -374,6 +374,16 @@ describe('PlaybackClock', () => {
       expect(until(w.seen, 24_800, 500)).toBeLessThan(6);
     });
 
+    // (The first place after a silence of ten seconds was taken for what is usual on the line: 3 s late for ten seconds more.)
+    it.each([
+      ['a long one that begins before the first is over', [[20_000, 1000], [21_400, 10_000]], 31_400], ['the same with a third one', [[20_000, 1000], [21_400, 10_000], [31_800, 11_000]], 42_800],
+      ['one at the very start', [[0, 4000]], 4000], ['one after the first places', [[100, 10_000]], 10_100], ['one of 0.9 s at the very start', [[0, 900]], 900],
+    ] as [string, [number, number][], number][])('of any length and at any time it is forgotten as soon: %s', (_name, stands, back) => {
+      const w = watchLine(calm, stands, 60), near = until(w.seen, back, 500), fine = until(w.seen, back, 200);
+      console.log(`[${_name}] ${most(w.seen, (x) => x.late, back, back + 200).toFixed(0)} ms late, under 0.5 s after ${near.toFixed(1)} s, normal after ${fine.toFixed(1)} s`);
+      expect(near).toBeLessThan(7.2); expect(fine).toBeLessThan(8.6); expect(w.backwards).toBe(0); expect(w.starved(back + 200, 60_000)).toBe(0);
+    });
+
     it.each([[1200, 8000], [1200, 10_000], [700, 5000], [900, 2500]])('but one of %i ms every %i ms keeps the delay long: it does not go up and down with every one', (ms, every) => {
       const stands: [number, number][] = []; for (let at = 10_000; at < 60_000; at += every) stands.push([at, ms]);
       const w = watchLine(calm, stands, 60), from = 10_000 + 2 * every + ms + 2000, least = -most(w.seen, (x) => -x.late, from), top = most(w.seen, (x) => x.late, from);
