@@ -4,6 +4,7 @@
 // from the wiper's place in its sweep, so nothing has to be remembered per pixel. Two draws for the blades, one for
 // the drops, none in dry weather.
 import * as THREE from 'three';
+import { moving } from './uploads';
 import { WORLD } from './worldShading';
 
 /** Pivots along the bottom edge (metres from the middle, + = the driver's side), blade reach, and how far it turns. */
@@ -76,6 +77,7 @@ void main() {
 const FRAGMENT = /* glsl */`
 uniform sampler2D tWorld;
 uniform vec4 uScreen; // 1 / size of the target; share of it in use
+uniform vec2 uWhole; // the canvas's size over the target's
 uniform float uRefract, uWater, uRain, uSpeed, uSeconds, uPhase, uPeriod, uRest, uRestBefore;
 uniform vec3 uLight;
 varying vec2 vGlass;
@@ -144,7 +146,7 @@ void main() {
 	if ( uRefract > 0.0 ) {
 		// Seen through a drop the world stands on its head and is squeezed together.
 		vec2 uv = gl_FragCoord.xy * uScreen.xy;
-		vec2 bent = uv - w.xy * vec2( 0.055, 0.085 ) * w.z + vec2( 0.0, film * 0.012 * sin( vGlass.y * 260.0 ) );
+		vec2 bent = uv + uWhole * ( vec2( 0.0, film * 0.012 * sin( vGlass.y * 260.0 ) ) - w.xy * vec2( 0.055, 0.085 ) * w.z );
 		vec3 seen = texture2D( tWorld, clamp( bent, vec2( 0.002 ), uScreen.zw - 0.002 ) ).rgb;
 		seen *= 1.0 - 0.45 * smoothstep( 0.3, 1.0, edge ) * w.z;
 		gl_FragColor = vec4( seen + lit * w.z * 0.35, max( w.z, film ) );
@@ -162,7 +164,7 @@ export class Windshield {
   private readonly bladeMat: THREE.MeshBasicMaterial;
   private readonly nothing: THREE.DataTexture;
   private readonly uniforms = {
-    tWorld: { value: null as THREE.Texture | null }, uScreen: { value: new THREE.Vector4(1, 1, 1, 1) }, uRefract: { value: 0 },
+    tWorld: { value: null as THREE.Texture | null }, uScreen: { value: new THREE.Vector4(1, 1, 1, 1) }, uWhole: { value: new THREE.Vector2(1, 1) }, uRefract: { value: 0 },
     uWater: { value: 0 }, uRain: { value: 0 }, uSpeed: { value: 0 }, uSeconds: { value: 0 },
     uPhase: { value: 1 }, uPeriod: { value: 1 }, uRest: { value: 0 }, uRestBefore: { value: 0 }, uLight: { value: new THREE.Vector3() },
   };
@@ -197,7 +199,7 @@ export class Windshield {
     const positions = parts.flatMap((p) => Array.from(p.getAttribute('position').array));
     const blade = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     this.bladeMat = new THREE.MeshBasicMaterial({ color: 0x101114, fog: false });
-    this.blades = new THREE.InstancedMesh(blade, this.bladeMat, WIPER.pivots.length);
+    this.blades = moving(new THREE.InstancedMesh(blade, this.bladeMat, WIPER.pivots.length));
     this.blades.frustumCulled = false;
     root.add(this.blades);
     this.place(0);
@@ -237,13 +239,14 @@ export class Windshield {
     if (on) this.drops.visible = false;
   }
 
-  /** The picture of the world behind the glass (null: there is none), and the share of it in use. */
-  setWorld(texture: THREE.Texture | null, used: THREE.Vector2): void {
+  /** The picture of the world behind the glass (null: there is none), the share of it in use, and how much bigger the canvas is. */
+  setWorld(texture: THREE.Texture | null, used: THREE.Vector2, whole: THREE.Vector2): void {
     const u = this.uniforms;
     u.tWorld.value = texture ?? this.nothing;
     u.uRefract.value = texture ? 1 : 0;
     const image = texture?.image as { width: number; height: number } | undefined;
     if (image) u.uScreen.value.set(1 / image.width, 1 / image.height, used.x, used.y);
+    u.uWhole.value.copy(whole);
   }
 
   private place(angle: number): void {

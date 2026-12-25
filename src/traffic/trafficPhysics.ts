@@ -7,7 +7,7 @@
 import type { BodyState } from '../net/protocol';
 import { GROUP, groups, PHYSICS_DT, RAPIER, type PhysicsWorld } from '../physics/physics';
 import type { Road } from '../world/road';
-import { carsInRange, LANES, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
+import { carsInRange, fastest, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
 import { carHeading } from './lanePose';
 import { shouldDemote, shouldPromote } from './promotion';
 
@@ -32,8 +32,9 @@ const BRUSH_MASS = 4000;
 const SHOVE = 2.5;
 const SHOVE_FORGOTTEN = 0.5;
 const DRIVE_GAIN = 3;
-/** closingIn: the fastest and the longest car there is, how far beside us one still counts (m), and how many moments it looks at. */
-const FASTEST = Math.max(...OUR_LANE_INDEXES.map((i) => LANES[i].velocity));
+/** A promoted car this near its place in the schedule is back in it, m. */
+const IN_PLACE = 0.05;
+/** closingIn: the longest car there is, how far beside us one still counts (m), and how many moments it looks at. */
 const LONGEST_HALF = Math.max(...MODELS.map((m) => m.length)) / 2;
 const CLOSING_MARGIN = 0.4;
 const CLOSING_LOOKS = 10;
@@ -146,6 +147,7 @@ export class TrafficPhysics {
     // On the road by itself from now on: its box goes down by the gap it drove with, or the drawn car would sink in by as much.
     this.sv.x = this.sv.z = 0; this.sv.y = -RIDE_HEIGHT;
     e.collider.setTranslationWrtParent(this.sv);
+    e.body.setGravityScale(1, true);
     e.mode = 'hit';
     e.restSeconds = 0;
     this.removed.add(e.id);
@@ -208,7 +210,9 @@ export class TrafficPhysics {
         const vz = vz0 + DRIVE_GAIN * (target.z - t.z - vz0 * dt);
         // Height follows the road too. Keeping the solver's vertical velocity let road-mesh edge bumps
         // launch promoted cars into the air, where the player drove underneath them without a hit.
-        const vy = Math.max(-MAX_LIFT_SPEED, Math.min(MAX_LIFT_SPEED, DRIVE_GAIN * (target.y - t.y)));
+        // The road's own climb is no error: without it the box hung 0.2 m too low or too high on a slope.
+        const climb = this.road.elevationSlope(car.z) * car.velocity;
+        const vy = climb + Math.max(-MAX_LIFT_SPEED, Math.min(MAX_LIFT_SPEED, DRIVE_GAIN * (target.y - t.y - climb * dt)));
         const dx = t.x - playerPos.x, dz = t.z - playerPos.z; // (`t` is used again right here)
         this.sv.x = vx; this.sv.y = vy; this.sv.z = vz;
         e.body.setLinvel(this.sv, true);
@@ -218,7 +222,8 @@ export class TrafficPhysics {
         this.q.x = target.qx; this.q.y = target.qy; this.q.z = target.qz; this.q.w = target.qw;
         e.body.setRotation(this.q, true);
         const ext = MODELS[e.model].length / 2 + playerHalfLength;
-        if (shouldDemote(dx, dz, vx - playerVel.x, vz - playerVel.z, ext)) {
+        // (Back in its place first, if we have pushed it off: it would jump there before our eyes.)
+        if (Math.abs(vx - vx0) + Math.abs(vz - vz0) < DRIVE_GAIN * IN_PLACE && shouldDemote(dx, dz, vx - playerVel.x, vz - playerVel.z, ext)) {
           this.demote(e, target);
         }
       }
@@ -352,7 +357,7 @@ export class TrafficPhysics {
    * so a car that changes lanes on the way counts too. (The bodies begin 60 m behind: the fast lane covers that in less than two seconds.)
    */
   closingIn(seed: number, t: number, worldZ: number, offset: number, speed: number, halfLength: number, halfWidth: number, seconds: number): boolean {
-    const dt = seconds / CLOSING_LOOKS, back = halfLength + LONGEST_HALF + Math.max(0, FASTEST - speed) * dt;
+    const dt = seconds / CLOSING_LOOKS, back = halfLength + LONGEST_HALF + Math.max(0, fastest() - speed) * dt;
     for (let k = 1; k <= CLOSING_LOOKS; k++) {
       const z = worldZ + speed * k * dt, n = carsInRange(seed, t + k * dt, z - back, z + halfLength + LONGEST_HALF, this.cars, OUR_LANE_INDEXES);
       for (let i = 0; i < n; i++) {
@@ -427,6 +432,7 @@ export class TrafficPhysics {
     e.body.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
     e.collider.setCollisionGroups(groups(GROUP.TRAFFIC, TRAFFIC_FILTERS.promoted));
     e.body.setLinvel({ x: vx, y: 0, z: vz }, true);
+    e.body.setGravityScale(0, true); // (its height is steered: with its weight it hung 5 cm too low, and stood that deep in the road as a wreck)
     e.mode = 'promoted';
     this.promotions++;
   }

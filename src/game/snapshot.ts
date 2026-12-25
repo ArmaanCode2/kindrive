@@ -54,6 +54,8 @@ export type CrashState = CrashReport & {
 
 export interface SimSnapshot {
   runTime: number;
+  /** What to add to the run time to get the time of the car's pose, ms (stepTime.ts; 0 in solo, where nobody asks). */
+  poseShiftMs: number;
   originZ: number;
   /** Floating-origin shifts applied since the renderer last called takeShift(). */
   pendingShift: number;
@@ -87,6 +89,12 @@ export interface SimSnapshot {
   wheels: WheelState[];
   wrecks: WreckState[];
   wreckCount: number;
+  /**
+   * Traffic cars on their way that have a body which gives way (promoted): whoever leans on one pushes it off its place in the schedule,
+   * so they are drawn where their body is. Entries 0..drivenCount-1.
+   */
+  driven: WreckState[];
+  drivenCount: number;
   /** Ids of traffic cars removed from the shared schedule this run (hit, or claimed by someone else). */
   removedIds: ReadonlySet<number>;
   /**
@@ -120,11 +128,11 @@ function newRagdollState(): RagdollState {
 
 export function createSnapshot(removedIds: ReadonlySet<number>): SimSnapshot {
   return {
-    runTime: 0, originZ: 0, pendingShift: 0, carPrev: newPose(), carCurr: newPose(),
+    runTime: 0, poseShiftMs: 0, originZ: 0, pendingShift: 0, carPrev: newPose(), carCurr: newPose(),
     velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 }, speed: 0, steer: 0, paused: false, ghost: false, frozen: false,
     tick: 0, throttle: 0, brake: 0, gear: 1, rpm: 0, redline: 6500, handbrake: false, airborne: false,
     wheels: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0, scrub: 0 })),
-    wrecks: [], wreckCount: 0, removedIds,
+    wrecks: [], wreckCount: 0, driven: [], drivenCount: 0, removedIds,
     crash: null, hardHit: 0,
     ragdolls: Array.from({ length: MAX_RAGDOLLS }, newRagdollState), ragdollCount: 0,
     newHits: Array.from({ length: 4 }, () => ({ id: 0, state: newBodyState() })), newHitCount: 0, touches: new Float64Array(8), touchCount: 0,

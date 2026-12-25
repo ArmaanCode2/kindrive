@@ -936,7 +936,7 @@ describe('head-direction relay', () => {
 // ------------------------------------------------------------------ last car state
 
 describe('last car state', () => {
-  it('a mid-run joiner gets every stored car frame right after its welcome, 38 bytes each', () => {
+  it('a mid-run joiner gets every stored car frame right after its welcome, each of them whole', () => {
     const h = new Harness();
     const [a, b] = h.startRun(2);
     h.room.message(a, frame(7));

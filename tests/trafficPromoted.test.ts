@@ -2,7 +2,7 @@
 // (what everyone sees) has it: same heading on curves, no steady lead, and a graze must not stop it dead.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { groups, GROUP, initPhysics, PhysicsWorld, RAPIER } from '../src/physics/physics';
-import { carsInRange, LANES, MODELS, type TrafficCar } from '../src/traffic/conveyor';
+import { carsInRange, LANES, MODELS, scheduledCar, type TrafficCar } from '../src/traffic/conveyor';
 import { TrafficPhysics } from '../src/traffic/trafficPhysics';
 import { CHUNK, createChunkBuffers, writeChunk } from '../src/world/chunkGeometry';
 import { ChunkCollider } from '../src/world/chunkPhysics';
@@ -36,14 +36,14 @@ describe('promoted traffic follows the schedule', () => {
     let t = 12;
     const n = carsInRange(seed, t, 200, 800, cars, [0]);
     expect(n).toBeGreaterThan(0);
-    const { id, slot } = cars[0];
+    const { id } = cars.slice(0, n).find((c) => c.blink === 0)!;
     const lane = LANES[0];
     let worstYaw = 0, worstLead = 0, promotedSteps = 0, leadSum = 0;
     for (let i = 0; i < 60 * 25; i++) {
-      const z = slot * lane.spacing + lane.velocity * t;
+      const { z, velocity } = scheduledCar(seed, id, t)!;
       const tan = road.tangent(z);
       const p = road.pointAt(z - 12, lane.offset);
-      const v = { x: tan.x * (lane.velocity + 4), y: 0, z: tan.z * (lane.velocity + 4) }; // closing at 4 m/s
+      const v = { x: tan.x * (velocity + 4), y: 0, z: tan.z * (velocity + 4) }; // closing at 4 m/s
       t += DT;
       traffic.preStep(seed, t, DT, z - 12, p, v, HALF);
       physics.step();
@@ -51,8 +51,7 @@ describe('promoted traffic follows the schedule', () => {
       const e = traffic.entries.get(id)!;
       if (e.mode !== 'promoted' || i < 120) continue;
       promotedSteps++;
-      const m = carsInRange(seed, t, z - 5, z + 5, cars, [0]);
-      const car = cars.slice(0, m).find((c) => c.id === id)!;
+      const car = scheduledCar(seed, id, t)!;
       const at = road.pointAt(car.z, car.offset), dir = road.tangent(car.z);
       const yaw = Math.atan2(2 * (e.curr.qx * e.curr.qz + e.curr.qw * e.curr.qy), 1 - 2 * (e.curr.qx * e.curr.qx + e.curr.qy * e.curr.qy));
       worstYaw = Math.max(worstYaw, Math.abs(yaw - Math.atan2(dir.x, dir.z)));

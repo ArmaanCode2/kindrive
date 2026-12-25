@@ -39,13 +39,17 @@ describe('Picture', () => {
     p.finish(true); expect(f.passes.at(-1)).toBeNull(); expect(f.passes.length).toBeGreaterThan(1);
   });
 
-  it('keeps its targets when only the render scale changes, and uses a part of them', () => {
-    const f = fakeRenderer(); const p = new Picture(f.renderer); p.setOptions(TIERS.mid); p.setSize(HD);
+  it('takes targets as big as what is drawn, keeps them when less is drawn, and takes bigger ones only when more is', () => {
+    const f = fakeRenderer(); const p = new Picture(f.renderer); p.setOptions(TIERS.mid); p.setSize({ ...HD, scale: 0.8 });
     p.beginWorld(); const before = f.target()!;
+    expect([before.width, before.height]).toEqual([1536, 864]); expect(p.used.toArray()).toEqual([1, 1]); expect(p.whole.toArray()).toEqual([1.25, 1.25]); expect(before.scissorTest).toBe(false);
     p.setSize({ ...HD, scale: 0.6 }); p.beginWorld();
-    expect(f.target()).toBe(before); expect(before.width).toBe(1920);
+    expect(f.target()).toBe(before); expect(before.width).toBe(1536);
     expect([before.viewport.z, before.viewport.w]).toEqual([1152, 648]); expect(before.scissorTest).toBe(true);
-    expect(p.used.x).toBeCloseTo(0.6); expect(p.used.y).toBeCloseTo(0.6);
+    expect(p.used.x).toBeCloseTo(0.75); expect(p.used.y).toBeCloseTo(0.75);
+    p.setSize({ ...HD, scale: 0.8 }); p.beginWorld(); expect(f.target()).toBe(before); expect(p.used.toArray()).toEqual([1, 1]);
+    p.setSize({ ...HD, scale: 0.85 }); p.beginWorld(); const all = f.target()!; expect(all).not.toBe(before); expect(all.width).toBe(1920); expect(p.used.x).toBeCloseTo(0.85);
+    p.setSize(HD); p.beginWorld(); expect(f.target()).toBe(all); expect(p.used.toArray()).toEqual([1, 1]);
     p.setSize({ ...HD, height: 900 }); p.beginWorld(); expect(f.target()).not.toBe(before);
   });
 

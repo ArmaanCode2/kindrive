@@ -6,8 +6,9 @@
 // Both ways use the same tone curve (tone.ts).
 // Material shaders apply it when they draw to the canvas; into a target they write plain light and the last pass applies it.
 //
-// The targets are allocated once per window size and quality level. The render scale only changes how much of them is
-// used (the viewport), so the governor's small steps cost nothing.
+// The targets are allocated once per window size and quality level, as big as the scene is drawn then (the browser smooths
+// and copies the whole of them for every picture, used or not). A smaller render scale only uses less of them (the
+// viewport), so the governor's small steps cost nothing; the first larger one takes new ones, for the whole canvas.
 import * as THREE from 'three';
 import { Bloom } from './bloom';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
@@ -50,9 +51,10 @@ ${SPEED_BLUR}
 #ifdef MOOD
 uniform sampler2D tSoft[ ${SOFT_LEVELS} ];
 uniform vec4 uMood;
+uniform vec2 uPixel; // of the canvas
 /** A small picture enlarged without seeing its pixels. */
 vec3 kdSoft( sampler2D t, float size ) {
-	vec2 d = size * uTexel * 0.75;
+	vec2 d = size * uPixel * 0.75;
 	return 0.25 * ( texture2D( t, vUv + d ).rgb + texture2D( t, vUv - d ).rgb + texture2D( t, vUv + vec2( d.x, - d.y ) ).rgb + texture2D( t, vUv + vec2( - d.x, d.y ) ).rgb );
 }
 #endif
@@ -129,7 +131,7 @@ export class Picture {
       uniforms: {
         tScene: { value: null }, tBloom: { value: null }, tShafts: { value: null }, uShafts: { value: 0 }, uUsed: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() },
         uBloom: { value: 0 }, uSharpen: { value: 0 }, uVignette: { value: 0 }, uBlur: { value: new THREE.Vector4() },
-        tSoft: { value: [] as (THREE.Texture | null)[] }, uMood: { value: new THREE.Vector4(0, 1, 0, 0) },
+        tSoft: { value: [] as (THREE.Texture | null)[] }, uMood: { value: new THREE.Vector4(0, 1, 0, 0) }, uPixel: { value: new THREE.Vector2() },
       },
     });
     this.moody = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader: FINAL_FRAGMENT, depthTest: false, depthWrite: false, uniforms: this.material.uniforms, defines: { MOOD: '' } });
@@ -153,6 +155,8 @@ export class Picture {
 
   /** Share of the targets in use, for shaders that read `worldTexture` by screen position. */
   readonly used = new THREE.Vector2(1, 1);
+  /** The canvas's size as a share of the targets': what is measured in whole canvases (how far a drop on the glass bends the world) is this much more of them. */
+  readonly whole = new THREE.Vector2(1, 1);
 
   /** Pixel rows the scene is drawn at. */
   get rows(): number {
@@ -179,18 +183,31 @@ export class Picture {
     const resized = size.width !== this.size.width || size.height !== this.size.height;
     this.size = { ...size };
     if (resized) this.release();
+    const { x: w, y: h } = this.drawn(this.cutTo);
+    if (this.world && (this.world.width < w || this.world.height < h)) { this.drop(); this.full = true; }
     this.allocate();
-    const w = Math.max(1, Math.round(size.width * size.scale)), h = Math.max(1, Math.round(size.height * size.scale));
-    this.used.set(w / size.width, h / size.height);
+    const width = this.world?.width ?? size.width, height = this.world?.height ?? size.height;
+    this.used.set(w / width, h / height);
+    this.whole.set(size.width / width, size.height / height);
     for (const t of [this.world, this.cabin]) {
       if (!t) continue;
       t.viewport.set(0, 0, w, h);
       t.scissor.set(0, 0, w, h);
-      t.scissorTest = w < size.width || h < size.height;
+      t.scissorTest = w < width || h < height;
     }
     this.material.uniforms.uSharpen.value = size.scale < 0.98 ? Math.min(0.5, (1 - size.scale) * 1.4) : 0;
-    this.material.uniforms.uTexel.value.set(1 / size.width, 1 / size.height);
+    this.material.uniforms.uTexel.value.set(1 / width, 1 / height);
+    this.material.uniforms.uPixel.value.set(1 / size.width, 1 / size.height);
   }
+
+  /** How many pixels of the scene are drawn. */
+  private drawn(out: THREE.Vector2): THREE.Vector2 {
+    const { width, height, scale } = this.size;
+    return out.set(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+  }
+  private readonly cutTo = new THREE.Vector2();
+  /** The render scale has risen: the targets have room for all of the canvas. */
+  private full = false;
 
   /** Draw once, at load, what only some frames need: compiled in the middle of a drive the sun's shafts would hold up a frame. */
   warm(): void {
@@ -258,7 +275,8 @@ export class Picture {
     const { width, height } = this.size;
     if (this.options.bloom) { this.bloom.setSize(width, height); this.shafts.setSize(width, height); }
     if (this.world) return;
-    const target = () => new THREE.WebGLRenderTarget(width, height, {
+    const { x, y } = this.full ? this.cutTo.set(width, height) : this.drawn(this.cutTo);
+    const target = () => new THREE.WebGLRenderTarget(x, y, {
       // 4 bytes a pixel instead of 8: half the memory traffic, which is what a chip without its own memory is short of.
       format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, colorSpace: THREE.LinearSRGBColorSpace,
       minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false,
@@ -268,10 +286,16 @@ export class Picture {
     this.cabin = target();
   }
 
-  private release(): void {
+  /** The big targets only. */
+  private drop(): void {
     this.world?.dispose();
     this.cabin?.dispose();
     this.world = this.cabin = null;
+  }
+
+  private release(): void {
+    this.drop();
+    this.full = false;
     this.bloom.release();
     this.shafts.release();
     this.soft.release();

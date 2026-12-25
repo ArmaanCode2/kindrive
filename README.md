@@ -87,7 +87,7 @@ A mode for 3 to 8 drivers (it works with 2). After a minute the car in last plac
 - What you see on the road counts: whoever is furthest back is last. The clock at the top says when the next cut comes, and how much room you have.
 - When you are last, the edges of the picture turn red and a sign tells you whom to pass.
 - A crash puts you out too. A car that stands still, or whose driver lost the connection, is soon in last place. Of the last two, whoever is not connected at the cut loses.
-- The traffic gets dense much sooner than in a cruise, and the weather gets worse the longer it lasts, from a clear sky to rain and then a storm, unless the leader picked one.
+- The traffic gets dense much sooner than in a cruise (with Rush hour it is as dense as it gets from the start), and the weather gets worse the longer it lasts, from a clear sky to rain and then a storm, unless the leader picked one.
 - With two cars left there is a last half minute.
 
 ## Police chase
@@ -174,9 +174,10 @@ You pick how full the road is, right beside weather and time of day. The choice 
 | Very light | A nearly empty road, good to learn |
 | Light | Few cars, lots of room to pass |
 | Normal (default) | Some cars at first, more the further you drive |
-| Heavy | Many cars, look for the gaps |
-| Rush hour | As many cars as possible, for experts |
+| Heavy | Full lanes from the start, with good gaps: you change lanes all the time |
+| Rush hour | As many cars as possible, for experts. There is always a way through, one lane wide, and it winds from lane to lane |
 
+- Up to Normal the left lane is the fast one, cars drive in groups, and some pull out to overtake a lorry. With Heavy and Rush hour all three lanes go at about 86 km/h, as on a real full road.
 - **Solo:** in the start menu. The game remembers it.
 - **In a room:** the leader picks it in the lobby and everybody sees it. All players have the same cars on the road, also those who join late, watch or reload the page.
 - It counts in Cruise, Race, Last one out, Police chase and in the rounds of a party night. **Co-pilot** always has light traffic of its own, so there is nothing to pick there.
@@ -297,7 +298,7 @@ The game closes its door a little before the limit, so that whoever is driving c
 - **Loading.** The first visit downloads about 2.3 MB. The finest version of the cars, another megabyte, comes after the menu and only on High. After an update of the game most of it is still in the browser.
 - **Shared clock.** Each player's clock is synced to the server's clock, NTP-style, so everyone's run time matches.
 - **Direct connections.** The room server introduces the players' browsers to each other, then they connect directly with WebRTC. Two free public STUN servers (Cloudflare and Google) help them find a way through home routers. Connected directly means that players in one room can find out each other's IP address, so share a room's link only with people you trust. There is no paid relay (TURN): two players who cannot connect directly use the room server for each other, and everyone else stays direct.
-- **Other players' cars.** Each player sends their car's position 20 times a second in a 38-byte message, straight to every player they have a direct connection to. The room server gets a copy, passes it on to everyone, and judges the run by it. Several positions go to it in one message, because every message counts the same however long it is. Whichever copy arrives first counts, so players without a direct connection still see every car. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
+- **Other players' cars.** Each player sends their car's position 20 times a second in a 44-byte message, straight to every player they have a direct connection to. The room server gets a copy, passes it on to everyone, and judges the run by it. Several positions go to it in one message, because every message counts the same however long it is. Whichever copy arrives first counts, so players without a direct connection still see every car. Other cars are drawn where they should be now, predicted from their last known speed. When a new position arrives, the difference is corrected over several frames instead of all at once.
 - **Bumping.** Every browser moves its own car only. A friend's car nearby becomes a solid body with the real weight, held where the friend's last position, speed and pedals say it is right now. When the two touch, each browser works out the push on its own car. As both know nearly the same places and speeds, the two halves fit together. If only one side felt a graze, it tells the other over the direct connection, and that car gets the small push it missed.
 - **Riding and watching.** Passengers and spectators have no controls, so they see the world slightly late, between real positions instead of predicted ones. The delay is 0.1 to 0.2 seconds on a good connection and grows up to 3 seconds on a bad one. If the car you watch stops sending for a moment, the view waits for it.
 - **Room server.** One Cloudflare Durable Object per room keeps the lobby, the ready and restart state and the timers. It uses the WebSocket Hibernation API, so an idle room uses almost no server time. The server checks every message from players: a malformed message closes that player's connection, and a player who sends too often has the extra messages dropped. One more object counts for all rooms together how much of the day's free quota is used.

@@ -38,6 +38,7 @@ import { coverAt, fallAt } from '../world/works';
 import { Boost, BOOST } from './boost';
 import { SPIKES, Tyres, type Spikes } from './spikes';
 import { copyPose, createSnapshot, newBodyState, newPose, type CrashState, type SimSnapshot } from './snapshot';
+import { StepTime } from './stepTime';
 
 /** Rebase the floating origin whenever the car is this far from it. */
 export const REBASE_DISTANCE = 1000;
@@ -162,6 +163,8 @@ export class Simulation {
   private pausedSteps = 0;
   /** Run time right after the previous syncRunTime call (NaN: none since the run started). */
   private lastSyncRunTime = Number.NaN;
+  /** The run time of the car's step, for others (snapshot.poseShiftMs). */
+  private readonly stepTime = new StepTime();
   private readonly controls: DriveControls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   // Scratch objects for Rapier getters, so the 60 Hz step does not allocate.
   private readonly sp = { x: 0, y: 0, z: 0 };
@@ -231,6 +234,7 @@ export class Simulation {
   setClockFrozen(frozen: boolean): void {
     this.clockFrozen = frozen;
     this.snapshot.frozen = frozen;
+    if (frozen) { this.stepTime.reset(); this.snapshot.poseShiftMs = 0; }
   }
 
   /**
@@ -248,8 +252,10 @@ export class Simulation {
       this.traffic.resetBubble();
       this.clockSnaps++;
       // The traffic is put somewhere else. If that is where we are, we let it out of us before we are solid again; else nothing changes.
-      const p = this.car.currPos, z = p.z + this.bodiesOriginZ;
-      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, this.road.alongAt(p.x, z), this.road.offsetAt(p.x, z), halfLength(this.car.id), halfWidth(this.car.id))) {
+      const p = this.car.currPos, q = this.car.currRot, z = p.z + this.bodiesOriginZ, l = halfLength(this.car.id), w = halfWidth(this.car.id);
+      // (Askew it is wider across the road and shorter along it. `s`, `c`: which way it points against the road.)
+      const turn = 2 * Math.atan2(q.y, q.w) - Math.atan(this.road.lateralSlope(z)), s = Math.abs(Math.sin(turn)), c = Math.abs(Math.cos(turn));
+      if (!this.crashed && !this.ghost && this.traffic.taken(this.trafficSeed, this.runTime, this.road.alongAt(p.x, z), this.road.offsetAt(p.x, z), l * c + w * s, l * s + w * c)) {
         this.ghostSteps = SNAP_GHOST_STEPS;
         this.ghostJumped = true;
         this.updateGhost();
@@ -262,6 +268,7 @@ export class Simulation {
     this.lastSyncRunTime = this.runTime;
     // Car state is stamped from the snapshot: it must not keep the pre-sync time until the next step.
     this.snapshot.runTime = this.runTime;
+    this.snapshot.poseShiftMs = this.stepTime.shift(this.runTime * 1000, this.tick);
   }
 
   /**
@@ -342,7 +349,10 @@ export class Simulation {
 
     const p = this.car.body.translation(this.sp);
     const v = this.car.body.linvel(this.sv);
-    this.traffic.preStep(this.trafficSeed, tNext, PHYSICS_DT, this.worldZ(), p, v, halfLength(this.car.id), !this.ghost);
+    // The time of this step, as evenly spaced as the steps (stepTime.ts). By the run clock itself the traffic's bodies went back and forth against
+    // us and were up to 40 cm from their picture; friends' states carry it, too, so their cars do not shake beside us.
+    const steady = tNext * 1000 + this.snapshot.poseShiftMs;
+    this.traffic.preStep(this.trafficSeed, steady / 1000, PHYSICS_DT, this.worldZ(), p, v, halfLength(this.car.id), !this.ghost);
     this.feelChase(tNext * 1000);
     this.car.prePhysics(c, PHYSICS_DT);
     this.lastShift = 0;
@@ -360,10 +370,10 @@ export class Simulation {
     }
     this.ragdolls.preStep();
     // Not a ghost, not a wreck, not held: then friends drive through us on their page, too.
-    this.bumps?.preStep(this.car, tNext * 1000, PHYSICS_DT, !this.ghost && !this.paused && !this.crashed && !this.clockFrozen);
+    this.bumps?.preStep(this.car, steady, PHYSICS_DT, !this.ghost && !this.paused && !this.crashed && !this.clockFrozen);
     this.physics.step();
     this.car.postPhysics();
-    this.bumps?.postStep(tNext * 1000);
+    this.bumps?.postStep(steady);
     this.traffic.postStep(this.car.chassis, this.onChassisContact);
     this.ragdolls.postStep();
     this.runTime = tNext;
@@ -611,6 +621,8 @@ export class Simulation {
     this.controls.steer = 0;
     this.runTime = 0;
     this.lastSyncRunTime = Number.NaN;
+    this.stepTime.reset();
+    this.snapshot.poseShiftMs = 0;
     this.trafficSeed = trafficSeed >>> 0;
     this.sky = sky;
     this.paused = false;
@@ -809,18 +821,18 @@ export class Simulation {
       w.scrub = car.wheels[i].scrub;
       w.steer = i < 2 ? car.steerAngle : 0;
     }
-    let n = 0;
+    let n = 0, d = 0;
     for (const e of this.traffic.entries.values()) {
-      if (e.mode !== 'hit') continue;
-      const out = s.wrecks[n] ?? (s.wrecks[n] = { id: 0, model: 0, colorIndex: 0, prev: newPose(), curr: newPose() });
+      if (e.mode === 'kinematic') continue; // (that one is where the schedule has it)
+      const list = e.mode === 'hit' ? s.wrecks : s.driven, k = e.mode === 'hit' ? n++ : d++;
+      const out = list[k] ?? (list[k] = { id: 0, model: 0, colorIndex: 0, prev: newPose(), curr: newPose() });
       out.id = e.id;
       out.model = e.model;
       out.colorIndex = e.colorIndex;
       copyPose(e.prev, out.prev);
       copyPose(e.curr, out.curr);
-      n++;
     }
-    s.wreckCount = n;
+    s.wreckCount = n; s.drivenCount = d;
     const hits = this.traffic.newHits;
     const nh = this.traffic.newHitCount;
     for (let i = 0; i < nh; i++) {

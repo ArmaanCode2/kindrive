@@ -5,7 +5,7 @@ import { initPhysics } from '../../src/physics/physics';
 import { ROAD } from '../../src/world/road';
 import { CRASH_DV, CrashDetector } from '../../tools/crash';
 import {
-  BOT_CAR, BotDriver, DriverBrain, LANE_SPEEDS, MAX_CRUISE, MIN_BOT_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, steerToward, type CrashKind,
+  BOT_CAR, BotDriver, DriverBrain, LANE_SPEEDS, MAX_CRUISE, MIN_BOT_CRUISE, ROAD_SEED, newDriveCommand, newLaneGaps, scanTraffic, steerToward, type CrashKind,
   type LaneGaps,
 } from '../../tools/driver';
 
@@ -116,9 +116,8 @@ describe('DriverBrain (seeded decisions)', () => {
 });
 
 function laneError(sim: Simulation, lane: number): number {
-  const s = sim.snapshot;
-  const p = sim.road.pointAt(s.carCurr.z + s.originZ, ROAD.laneOffset(lane, -1));
-  return Math.abs(p.x - s.carCurr.x);
+  const s = sim.snapshot; // (across the road, not along x: where it runs at an angle the two differ by half a metre)
+  return Math.abs(sim.road.offsetAt(s.carCurr.x, s.carCurr.z + s.originZ) - ROAD.laneOffset(lane, -1));
 }
 
 function drive(seed: number, slot: number, seconds: number, cruise?: number) {
@@ -302,10 +301,13 @@ describe('BotDriver.holdLane (the seat host until its scripted crash)', () => {
       for (let i = 0; i < 12 * 60; i++) { driver.control(DT, input); sim.step(input); }
       driver.holdLane();
       const lane = driver.brain.lane, changes = driver.brain.laneChanges;
-      let minSpeed = Infinity, maxSpeed = 0;
+      let minSpeed = Infinity, maxSpeed = 0, slowest = Infinity;
+      const gaps = newLaneGaps();
       for (let i = 0; i < 60 * 60; i++) {
         driver.control(DT, input);
         sim.step(input);
+        scanTraffic(sim, gaps);
+        if (gaps[lane].aheadGap < 60) slowest = Math.min(slowest, gaps[lane].aheadSpeed); // (somebody from a slower lane may pull out before us)
         if (i > 10 * 60) {
           minSpeed = Math.min(minSpeed, sim.snapshot.speed);
           maxSpeed = Math.max(maxSpeed, sim.snapshot.speed);
@@ -313,7 +315,7 @@ describe('BotDriver.holdLane (the seat host until its scripted crash)', () => {
       }
       const v = LANE_SPEEDS[lane];
       expect(driver.brain.laneChanges, `seed ${seed}`).toBe(changes);
-      expect(minSpeed, `seed ${seed} lane ${lane}`).toBeGreaterThan(v - 3);
+      expect(minSpeed, `seed ${seed} lane ${lane}`).toBeGreaterThan(Math.min(v, slowest) - 3);
       expect(maxSpeed, `seed ${seed} lane ${lane}`).toBeLessThan(v + 3);
       expect(sim.traffic.hits, `seed ${seed}`).toBe(0);
       expect(laneError(sim, lane), `seed ${seed}`).toBeLessThan(0.6);
