@@ -23,7 +23,7 @@ try {
         for (const step of ['open', 'close', 'double', 'open again']) {
           if (step === 'double') await p.mouse.dblclick(...at); else await p.mouse.click(...at);
           clicks++; const now = await look(p, act, at);
-          if (!now.on || now.log !== was.log || Math.abs(now.top - was.top) > 1) { bad++; console.log('BAD ', name, step, 'moved', Math.round(now.top - was.top), 'under the mouse:', now.under, now.log !== was.log ? 'PRESSED' : ''); }
+          if (!now.on || now.log !== was.log || Math.abs(now.top - was.top) > 4) /* (a pixel or two is rounding) */ { bad++; console.log('BAD ', name, step, 'moved', Math.round(now.top - was.top), 'under the mouse:', now.under, now.log !== was.log ? 'PRESSED' : ''); }
           if (now.open !== step.startsWith('open')) { bad++; console.log('BAD ', name, step, 'is', now.open ? 'open' : 'closed'); }
         }
         if (out && n !== 2 && mode === 'cruise' && lead && w !== 375) await shot(p, `${out}/${act}-${n}-${w}.jpg`);

@@ -427,8 +427,8 @@
   }
 }
 
-/* A full room stands three abreast, so that it hides less of the cars. */
-@media (min-width: 1200px) {
+/* A full room stands three abreast, so that it hides less of the cars. (Narrower, and long names would be cut.) */
+@media (min-width: 1280px) {
   .roster:has(> :nth-child(7)) {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     column-gap: 18px;
@@ -445,6 +445,27 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+}
+
+/* Hardly any room beside the panel: all of it for the names. */
+@media (min-width: 960px) and (max-width: 1023px) {
+  .lobby-people {
+    padding-inline: 14px;
+  }
+
+  .roster {
+    column-gap: 14px;
+  }
+}
+
+@container player (max-width: 225px) {
+  .roster-row .tag {
+    font-size: 13px;
+  }
+
+  .roster-line.more {
+    column-gap: 7px;
   }
 }
 
