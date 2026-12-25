@@ -651,8 +651,7 @@ export class MultiplayerSession {
     const conn = this.conn;
     if (hidden && conn && conn.state === 'open' && this.driving) {
       // One last frame with the PAUSED flag, so the others stop extrapolating our car.
-      fillCarState(this.opts.host.snapshot, this.state.you, this.record);
-      conn.sendCarState(this.record);
+      this.sendOwnState();
     }
   }
 
@@ -973,6 +972,10 @@ export class MultiplayerSession {
   }
 
   private sendOwnState(): void {
+    // The wreck still lies there, at a time that belongs to the next life: everybody would take its place for the first one of that, and
+    // see the car glide from there to where it comes back.
+    const back = findPlayer(this.state.room, this.state.you)?.back;
+    if (back && back.life > this.livedLife && poseRunMs(this.opts.host.snapshot) >= back.ms) return;
     fillCarState(this.opts.host.snapshot, this.state.you, this.record);
     this.conn?.sendCarState(this.record);
   }
@@ -1205,6 +1208,7 @@ export class MultiplayerSession {
     const z = last >= 0 ? this.remotes[last].pose.pz - reachOf(this.timelineTraffic).near : back.far ? back.z : (hit?.pz ?? back.z) - COME_BACK_M;
     const speed = last >= 0 ? Math.min(CATCH_UP_FASTEST, Math.max(COME_BACK_SLOWEST, this.remotes[last].pose.vz)) : speedBack(hit === null ? 0 : Math.hypot(hit.vx, hit.vz));
     this.ownCrash = null;
+    this.schedule.reset(); // (the first place of this life goes out at once)
     this.opts.host.comeBack?.(Math.max(z, startZ(0)), speed);
   }
 
@@ -1413,10 +1417,7 @@ export class MultiplayerSession {
       const runMs = this.runMs();
       if (runMs >= 0) host.syncRunTime(runMs / 1000);
       // Also while the room is away: the links to the others may stand (the connection knows), and they see us brake.
-      if (this.schedule.due(now)) {
-        fillCarState(host.snapshot, this.state.you, this.record);
-        conn.sendCarState(this.record);
-      }
+      if (this.schedule.due(now)) this.sendOwnState();
     }
     this.checkProvisional(now);
     this.updateEpilogue(now);
