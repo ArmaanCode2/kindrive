@@ -13,7 +13,7 @@ import { buildKit } from '../../src/render/policeKit';
 import { mapOf, placesOf, SIDES, type Maps } from '../../src/render/policePaint';
 import { DENT, patchSurface } from '../../src/render/worldShading';
 import { CAR_IDS } from '../../src/vehicle/cars';
-import { ORIGIN } from '../../src/vehicle/shapes';
+import { ORIGIN, SHAPES } from '../../src/vehicle/shapes';
 import { allCars } from '../allCars';
 
 await allCars();
@@ -50,7 +50,7 @@ describe.each(CAR_IDS)('the plates of the %s', (id) => {
     for (const level of [0, 1, 2, 3] as const) for (const far of [6, 7, 8, 10, 12, 16, 20, 26, 40]) for (const end of ['front', 'rear'] as const) expect(gaps(id, level, end, far).least, `${end}, level ${level}, from ${far} m`).toBeGreaterThan(0);
   });
   it('and as a police car the front one hangs on its push bar, between the uprights and under the lamps', () => {
-    const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, kit = buildKit(maps, placesOf(maps)), lamp = kit.lamps.find((l) => l.ahead)!, o = PLACES[id].police, k = o.wide / PLATE.wide;
+    const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, kit = buildKit(maps, placesOf(maps), SHAPES[id].width), lamp = kit.lamps.find((l) => l.ahead)!, o = PLACES[id].police, k = o.wide / PLATE.wide;
     const bar = lamp.z - 0.012; // the face of the bar across (policeKit.ts)
     for (const z of o.z) { expect(z - bar, id).toBeGreaterThan(0.001); expect(z - bar, id).toBeLessThan(0.006); }
     expect((PLATE.wide / 2 + FRAME.wide) * k).toBeLessThan(0.225); // between the uprights
