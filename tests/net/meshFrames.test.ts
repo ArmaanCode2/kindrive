@@ -5,7 +5,7 @@ import type { CarStateRecord } from '../../src/net/contracts';
 import { createPlaybackClock, createRemoteCarTracker } from '../../src/net/index';
 import { LINK_CAR, LINK_CAR_BYTES, LINK_HEAD, LINK_HEAD_BYTES } from '../../src/net/linkFrames';
 import { MAX_FRAME_DEVIATION_M } from '../../src/net/remoteCars';
-import { CAR_FLAG, DRIVER_GRACE_MS, START_DELAY_MS, type CrashReport } from '../../src/net/protocol';
+import { CAR_FLAG, CAR_STATE_BYTES, DRIVER_GRACE_MS, START_DELAY_MS, type CrashReport } from '../../src/net/protocol';
 import { Rng } from '../../src/core/prng';
 import { RoomWorld, client, type Client } from './roomWorld';
 
@@ -41,11 +41,11 @@ class Driver {
 }
 
 /** Positions sent to the room. */
-const binaries = (w: RoomWorld, name: string) => w.sent.filter((s) => s.name === name && typeof s.data !== 'string' && s.data.byteLength >= 38).reduce((n, s) => n + Math.floor((s.data as ArrayBuffer).byteLength / 38), 0);
+const binaries = (w: RoomWorld, name: string) => w.sent.filter((s) => s.name === name && typeof s.data !== 'string' && s.data.byteLength >= CAR_STATE_BYTES).reduce((n, s) => n + Math.floor((s.data as ArrayBuffer).byteLength / CAR_STATE_BYTES), 0);
 /** Messages with positions or heads in them: what the free plan counts. */
 const messages = (w: RoomWorld, name: string) => w.sent.filter((s) => s.name === name && typeof s.data !== 'string').length;
 /** World z of the last position in a message. */
-const newestZ = (data: ArrayBuffer) => new DataView(data).getInt32((Math.floor(data.byteLength / 38) - 1) * 38 + 13, true) / 100;
+const newestZ = (data: ArrayBuffer) => new DataView(data).getInt32((Math.floor(data.byteLength / CAR_STATE_BYTES) - 1) * CAR_STATE_BYTES + 13, true) / 100;
 
 describe('positions over the links', () => {
   let w: RoomWorld;
@@ -303,7 +303,7 @@ describe('positions over the links', () => {
       await drive(1500, () => { if (known < 0 && a.conn.room!.players.length > n) known = w.sent.length; });
       expect(known).toBeGreaterThan(0);
       const after = w.sent.slice(known).filter((s) => s.name === 'p0' && typeof s.data !== 'string');
-      expect((after[0].data as ArrayBuffer).byteLength).toBeLessThan(2 * 38);
+      expect((after[0].data as ArrayBuffer).byteLength).toBeLessThan(2 * CAR_STATE_BYTES);
       late.conn.close();
       await drive(1500);
     }

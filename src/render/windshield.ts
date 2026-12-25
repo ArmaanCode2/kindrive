@@ -4,6 +4,7 @@
 // from the wiper's place in its sweep, so nothing has to be remembered per pixel. Two draws for the blades, one for
 // the drops, none in dry weather.
 import * as THREE from 'three';
+import { moving } from './uploads';
 import { WORLD } from './worldShading';
 
 /** Pivots along the bottom edge (metres from the middle, + = the driver's side), blade reach, and how far it turns. */
@@ -197,7 +198,7 @@ export class Windshield {
     const positions = parts.flatMap((p) => Array.from(p.getAttribute('position').array));
     const blade = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     this.bladeMat = new THREE.MeshBasicMaterial({ color: 0x101114, fog: false });
-    this.blades = new THREE.InstancedMesh(blade, this.bladeMat, WIPER.pivots.length);
+    this.blades = moving(new THREE.InstancedMesh(blade, this.bladeMat, WIPER.pivots.length));
     this.blades.frustumCulled = false;
     root.add(this.blades);
     this.place(0);

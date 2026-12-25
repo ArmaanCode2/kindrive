@@ -1328,13 +1328,15 @@ export class MultiplayerSession {
   }
 
   /** After the physics steps. `renderRunSeconds` is the run time the frame is drawn at (drivers). */
-  afterSteps(renderRunSeconds: number): void {
+  /** `pictureMs`: how long after the last picture this one is shown (by the display's clock). */
+  afterSteps(renderRunSeconds: number, pictureMs = Number.NaN): void {
     const conn = this.conn;
     const now = this.localNow();
     const frameMs = Number.isFinite(this.lastFrameAt) ? Math.max(0, now - this.lastFrameAt) : 0;
     this.lastFrameAt = now;
     // How far this picture is between the last two physics steps (before the run time moves on with the shared clock).
     const alpha = Math.min(1, Math.max(0, 1 + (renderRunSeconds - this.opts.host.snapshot.runTime) / PHYSICS_DT));
+    const shift = this.opts.host.snapshot.poseShiftMs;
     if (this.pendingCrash && now - this.crashSentAt >= CRASH_RESEND_MS) this.resendCrash();
     this.syncCar();
     this.syncSky();
@@ -1361,11 +1363,13 @@ export class MultiplayerSession {
     // Built as soon as this client has no car, so a crashed driver's interpolators are warm when they switch.
     if (this.mode === 'ride' || this.mode === 'spectate') this.ensurePlayback();
     this.flushKept();
-    if (this.viewing) this.sampleForViewer(frameMs);
+    // By the display's clock: this one is read when the page gets to it, a little later or sooner every time, and the car would be drawn too far ahead or behind by as much.
+    if (this.viewing) this.sampleForViewer(pictureMs >= 0 ? pictureMs : frameMs);
     else {
       this.playbackMs = Number.NaN;
       this.viewLagMs = 0;
-      this.sampleRemotes(renderRunSeconds * 1000, alpha);
+      // (At the time of our own car's pose: against the run clock itself they would shake beside us.)
+      this.sampleRemotes(renderRunSeconds * 1000 + shift, alpha);
     }
     this.sendHead(now);
     this.smoothHeads(frameMs / 1000);

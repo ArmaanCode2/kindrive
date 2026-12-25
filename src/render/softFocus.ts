@@ -23,9 +23,9 @@ export class SoftFocus {
     this.scene.add(mesh);
   }
 
-  /** `picture`, of which the share `used` is drawn, into the levels: only as many as `depth` (0..SOFT_LEVELS) needs. */
+  /** `picture`, of which the share `used` is drawn, into the levels: only as many as `depth` (0..SOFT_LEVELS) needs. `width`, `height`: of the canvas. */
   render(picture: THREE.Texture, used: THREE.Vector2, width: number, height: number, depth: number): void {
-    const r = this.renderer, u = this.material.uniforms, autoClear = r.autoClear, need = Math.min(SOFT_LEVELS, Math.max(1, Math.ceil(depth)));
+    const r = this.renderer, u = this.material.uniforms, autoClear = r.autoClear, need = Math.min(SOFT_LEVELS, Math.max(1, Math.ceil(depth))), image = picture.image as { width: number; height: number };
     if (this.levels.length === 0) for (let i = 0; i < SOFT_LEVELS; i++) {
       this.levels.push(new THREE.WebGLRenderTarget(Math.max(2, width >> (i + 1)), Math.max(2, height >> (i + 1)), {
         format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false,
@@ -36,7 +36,7 @@ export class SoftFocus {
       const from = i === 0 ? null : this.levels[i - 1];
       u.tFrom.value = from ? from.texture : picture;
       if (from) u.uUsed.value.set(1, 1); else u.uUsed.value.copy(used);
-      u.uTexel.value.set(1 / (from ? from.width : width), 1 / (from ? from.height : height));
+      u.uTexel.value.set(1 / (from ?? image).width, 1 / (from ?? image).height);
       r.setRenderTarget(this.levels[i]);
       r.render(this.scene, this.camera);
     }

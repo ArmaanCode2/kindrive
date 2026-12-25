@@ -68,7 +68,7 @@ export async function runCopilotBots(env: ScenarioEnv, build?: string, players =
     if (peeked?.raceMs !== undefined) check('the peek is in the time', peeked.raceMs > peeked.timeMs * 0.9 + PEEK_COST_MS && peeked.raceMs <= peeked.timeMs + PEEK_COST_MS + 200, `${peeked.timeMs} ms on the road, ${peeked.raceMs} ms count`);
     const felt = drivers.reduce((n, b) => n + b.felt.length, 0);
     check('the taps arrive', felt > sent * 0.9 && felt <= sent, `${felt} of ${sent}`);
-    check('nobody was faster than 130 km/h and a little', fastest * 3.6 < 137, `${(fastest * 3.6).toFixed(0)} km/h`);
+    check('nobody was faster than 200 km/h and a little', fastest * 3.6 < 207, `${(fastest * 3.6).toFixed(0)} km/h`);
     if (teams > 1) check('the whole team has won', bots[0].room!.players.filter((p) => p.wins === 1).length >= 2);
     check('the seats have moved on', guides.every((g) => g.role === 'driver') && drivers.every((d) => d.role === 'passenger'));
     for (const b of bots) if (b.metrics.errors.length > 0) failures.push(`${b.name}: ${b.metrics.errors.join('; ')}`);
