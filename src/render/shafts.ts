@@ -3,7 +3,7 @@
 // one: 8 samples each look like 64. The idea is from GPU Gems 3, chapter 13. The passes run only while the sun is in or
 // near the picture.
 import * as THREE from 'three';
-import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
+import { COUNTS, FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
 
 /** Only light this near the sun counts, in picture heights: lamps and white trucks throw no shafts. */
 const AROUND = 0.42;
@@ -18,8 +18,8 @@ uniform sampler2D tFrom;
 uniform vec2 uUsed, uTexel, uSun;
 uniform float uAspect;
 varying vec2 vUv;
-// (Clamped from below, too: a pixel that is no number counts as dark, or it would be drawn out over half the picture.)
-vec3 tap( vec2 uv ) { return clamp( texture2D( tFrom, clamp( uv, uTexel, uUsed - uTexel ) ).rgb, 0.0, 40.0 ); }
+${COUNTS}
+vec3 tap( vec2 uv ) { return kdCounts( texture2D( tFrom, clamp( uv, uTexel, uUsed - uTexel ) ).rgb ); }
 void main() {
 	vec2 uv = vUv * uUsed, away = ( vUv - uSun ) * vec2( uAspect, 1.0 );
 	float near = 1.0 - smoothstep( 0.0, ${AROUND.toFixed(2)}, length( away ) );

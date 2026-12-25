@@ -5,6 +5,15 @@ export const FULLSCREEN_VERTEX = /* glsl */`
 varying vec2 vUv;
 void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4( position.xy, 1.0, 1.0 ); }`;
 
+/**
+ * A pixel that is no number counts as dark in what is spread over the picture (glow, shafts), or one of them would blacken half of it. clamp() alone does not
+ * say what becomes of it: each driver does as it likes. No comparison with it is true.
+ */
+export const COUNTS = /* glsl */`
+float kdCounts( float x ) { return x > 0.0 ? min( x, 40.0 ) : 0.0; }
+vec3 kdCounts( vec3 c ) { return vec3( kdCounts( c.r ), kdCounts( c.g ), kdCounts( c.b ) ); }
+`;
+
 /** One triangle that covers the screen. */
 export function fullscreenTriangle(): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();

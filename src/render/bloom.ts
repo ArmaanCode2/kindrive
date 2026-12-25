@@ -2,7 +2,7 @@
 // added back up with a soft filter. The method of Call of Duty: Advanced Warfare (Jimenez, SIGGRAPH 2014), written for
 // this game. It starts at half size, so its cost is well under that of one full-screen pass.
 import * as THREE from 'three';
-import { FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
+import { COUNTS, FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
 
 const LEVELS = 5;
 
@@ -13,7 +13,8 @@ uniform vec2 uUsed;
 uniform vec2 uTexel;
 uniform float uThreshold;
 varying vec2 vUv;
-vec3 tap( vec2 uv ) { return clamp( texture2D( tFrom, min( uv, uUsed - uTexel ) ).rgb, 0.0, 40.0 ); } // (a pixel that is no number counts as dark, not as 40)
+${COUNTS}
+vec3 tap( vec2 uv ) { return kdCounts( texture2D( tFrom, min( uv, uUsed - uTexel ) ).rgb ); }
 void main() {
 	vec2 uv = vUv * uUsed, t = uTexel;
 	vec3 inner = tap( uv + t * vec2( -1.0, -1.0 ) ) + tap( uv + t * vec2( 1.0, -1.0 ) ) + tap( uv + t * vec2( -1.0, 1.0 ) ) + tap( uv + t );

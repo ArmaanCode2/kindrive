@@ -55,6 +55,16 @@ describe('Picture', () => {
     p.setSize({ ...HD, height: 900 }); p.beginWorld(); expect(f.target()).not.toBe(before);
   });
 
+  it('asks of every pixel that is spread over the picture whether it is a number, before anything else is done with it', () => {
+    const f = fakeRenderer(), p = new Picture(f.renderer) as unknown as Record<'bloom' | 'shafts', object>, texts: string[] = [];
+    for (const part of [p.bloom, p.shafts]) for (const v of Object.values(part)) if (v instanceof THREE.ShaderMaterial && v.fragmentShader.includes('vec3 tap(')) texts.push(v.fragmentShader);
+    expect(texts.length).toBeGreaterThanOrEqual(2);
+    for (const t of texts) { expect(t).toContain('x > 0.0 ? min( x, 40.0 ) : 0.0'); expect(t).toMatch(/vec3 tap\( vec2 uv \) \{ return kdCounts\( texture2D\(/); }
+    // (The same in the numbers of this language, which are the card's: false in every comparison.)
+    const counts = (x: number): number => (x > 0 ? Math.min(x, 40) : 0);
+    expect([NaN, -1, 0, 3, 90, Infinity].map(counts)).toEqual([0, 0, 0, 3, 40, 40]);
+  });
+
   it('works out the shade in corners on High only, and only while it is strong enough to be seen', () => {
     const f = fakeRenderer(); const p = new Picture(f.renderer), camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 600); p.setOptions(TIERS.high); p.setSize(HD);
     const asked: number[] = []; (p as unknown as { depthShade: { render: (...a: unknown[]) => void } }).depthShade.render = (...a) => { asked.push(a[5] as number); };

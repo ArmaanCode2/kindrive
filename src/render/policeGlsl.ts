@@ -96,7 +96,7 @@ vec3 kdBeaconMirror( vec3 p, vec3 r, float narrow, float tall ) {
 	vec2 way = normalize( r.xz + vec2( 1e-5 ) );
 	float far, side, up;
 	${times((i) => `if ( kdBeacons > ${f(i + 0.5, 1)} ) {
-		v = kdBeaconAt[ ${i} ].xyz - p; far = length( v ); v /= far; side = way.x * v.z - way.y * v.x; up = r.y - v.y;
+		v = kdBeaconAt[ ${i} ].xyz - p; far = max( length( v ), 0.01 ); v /= far; side = way.x * v.z - way.y * v.x; up = r.y - v.y;
 		if ( dot( way, v.xz ) > 0.0 ) sum += kdBeaconLit[ ${i} ] * ( exp( - side * side * narrow * min( far, 40.0 ) - up * up * tall ) * max( 1.0 - far * far * kdBeaconAt[ ${i} ].w, 0.0 ) );
 	}`)}
 	return sum;
