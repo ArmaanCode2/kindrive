@@ -16,8 +16,8 @@ export const TRAFFIC_LINES: Record<TrafficLevel, string> = {
   calm: 'Very light traffic: a nearly empty road, good to learn.',
   light: 'Light traffic: few cars, lots of room to pass.',
   normal: 'Normal traffic: some cars at first, more the further you drive.',
-  busy: 'Heavy traffic: many cars, look for the gaps.',
-  packed: 'Rush hour: as many cars as possible. For experts!',
+  busy: 'Heavy traffic: full lanes with good gaps. Keep changing lanes.',
+  packed: 'Rush hour: full lanes, but always a way through. Keep steering!',
 };
 
 export interface SkyPicker {

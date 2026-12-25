@@ -467,9 +467,9 @@ export class Cockpit {
   private solidDrawn = false;
 
   /** Draw the interior over the world: onto the same canvas, or into its own target with the world as background. */
-  render(renderer: THREE.WebGLRenderer, picture: { worldTexture: THREE.Texture | null; used: THREE.Vector2; rush: THREE.Vector3 } | null): void {
+  render(renderer: THREE.WebGLRenderer, picture: { worldTexture: THREE.Texture | null; used: THREE.Vector2; whole: THREE.Vector2; rush: THREE.Vector3 } | null): void {
     this.backdrop.visible = picture !== null;
-    this.rainGlass.setWorld(picture ? picture.worldTexture : null, picture ? picture.used : NOT_USED);
+    this.rainGlass.setWorld(picture ? picture.worldTexture : null, picture ? picture.used : NOT_USED, picture ? picture.whole : NOT_USED);
     if (picture) {
       this.backdropMat.uniforms.tWorld.value = picture.worldTexture;
       this.backdropMat.uniforms.uUsed.value.copy(picture.used);

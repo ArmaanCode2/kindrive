@@ -72,6 +72,26 @@ describe('the maker', () => {
     }
   }, 60000);
 
+  it('hands nothing over that others share, and answers every order', async () => {
+    const { pack } = await import('../../src/render/parcel'), nothing = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3));
+    for (let i = 0; i < 2; i++) { const { parcel, hand } = pack({ rim: nothing, box: new THREE.BoxGeometry() }); expect(hand.length).toBeGreaterThan(2); expect(() => structuredClone(parcel, { transfer: hand })).not.toThrow(); }
+    // An answer that cannot be sent is an answer all the same.
+    const sent: { n: number; error?: string }[] = []; let first = true; vi.resetModules();
+    const self_ = { onmessage: null as ((e: unknown) => void) | null, postMessage: (a: { n: number }) => { if (first) { first = false; throw new Error('cannot be cloned'); } sent.push(a); } };
+    vi.stubGlobal('self', self_); vi.doMock('../../src/render/carMaker', () => ({ make: async () => ({ parcel: {}, hand: [] }) }));
+    await import('../../src/render/makerWorker'); self_.onmessage!({ data: { n: 1, order: { person: 'neon' } } }); self_.onmessage!({ data: { n: 2, order: { person: 'neon' } } });
+    await vi.waitFor(() => expect(sent.map((a) => a.n)).toEqual([1, 2])); expect(sent[0].error).toMatch(/cannot be cloned/); expect(sent[1].error).toBeUndefined(); vi.doUnmock('../../src/render/carMaker');
+  });
+
+  it('asked for the same twice it comes once; what cannot be unpacked the page makes itself', async () => {
+    const page = await side(), asked: string[] = []; vi.stubGlobal('Worker', class {}); page.maker.useWorker(() => new (workerOf(there, asked))());
+    await page.cars.loadCar('swift', 2); page.cars.showCar('swift');
+    expect(await Promise.all([page.maker.bringCar('swift', 1), page.maker.bringCar('swift', 1)])).toEqual([true, true]); expect(asked).toEqual(['swift 1']);
+    const other = await side(); await other.cars.loadCar('swift', 2); other.cars.showCar('swift'); vi.stubGlobal('Worker', class {});
+    other.maker.useWorker(() => { const w = { onmessage: null as ((e: unknown) => void) | null, postMessage({ n }: { n: number }) { setTimeout(() => w.onmessage!({ data: { n, parcel: { nonsense: true } } }), 0); }, terminate() {} }; return w as unknown as Worker; });
+    expect(await other.maker.bringCar('swift', 1)).toBe(false); expect(other.cars.hasCar('swift', 1)).toBe(true);
+  }, 60000);
+
   it('without a worker, or with one that fails, the page makes it itself', async () => {
     const page = await side(); vi.stubGlobal('Worker', undefined); await page.cars.loadCar('swift', 2); page.cars.showCar('swift');
     expect(await page.maker.bringCar('swift', 1)).toBe(false); expect(page.cars.hasCar('swift', 1)).toBe(true); expect(page.cars.steps('swift', 1).length).toBeGreaterThan(3);
