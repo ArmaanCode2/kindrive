@@ -1593,9 +1593,14 @@ export class Game {
     this.ownBrake = !past && (si.brake > 0.05 || si.handbrake || (paused && !viewing)) ? 1 : 0;
     this.watchedNow = viewing && session ? session.watchedCar : -1;
     this.policeMask = session ? session.policeMask : 0;
-    if ((!this.chaseScene || !this.chaseView) && this.frameNow >= this.chaseNext && session?.state.room && (modeOf(session.state.room.race) === 'chase' || session.chase !== null)) {
-      this.chaseNext = this.frameNow + 5000; // in the lobby, where a short halt does not matter (and asked again if something does not come)
-      this.preparePolice();
+    const chasing = session !== null && session.chase !== null;
+    if (chasing || (session?.state.room && modeOf(session.state.room.race) === 'chase')) {
+      // The police paint is 0.2 s of work at one go: in the lobby, or in the countdown of the chase. Never when the leader picks the next run in the middle of this one.
+      if (!this.police.ready && (chasing || session?.state.room?.phase === 'lobby')) this.police.prepare(this.renderer);
+      if ((!this.chaseScene || !this.chaseView) && this.frameNow >= this.chaseNext) {
+        this.chaseNext = this.frameNow + 5000; // (asked again if something does not come)
+        this.preparePolice();
+      }
     }
     this.policeLights = session ? this.policeMask & session.sight.lit : 0;
     // (Whoever may only see from their seat gets their own view back before the camera beside the road takes note of it.)
@@ -1969,9 +1974,8 @@ export class Game {
     this.cockpit.setDriver(this.lookOf(slot), slotColor(slot));
   }
 
-  /** Make what police cars need now (0.2 s), for a room that will need it: else the first one brings it, some pictures late. */
+  /** Fetch what a police chase needs beside the police paint, for a room that will play one. */
   preparePolice(): void {
-    this.police.prepare(this.renderer);
     this.sound.wantSirens();
     void import('../traffic/roomiest').then((m) => { this.findPlace = m.placeBack; }, () => {});
     void import('../render/chaseScene').then((m) => {
