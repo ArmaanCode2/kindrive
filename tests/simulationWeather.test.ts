@@ -30,13 +30,16 @@ describe('driving in the rain', () => {
 
   it('takes the grip from the weather of the run at its run time', () => {
     const sim = new Simulation(1);
-    const random: SkyChoice = { weather: 'random', time: 'random' }, c = newConditions();
+    const random: SkyChoice = { weather: 'random', time: 'random' }, c = newConditions(); let whole = 0;
     for (let seed = 0; seed < 12; seed++) {
       sim.restartRun(seed, 0, 'fortuner', random);
       sim.syncRunTime(400); // joined late
       for (let i = 0; i < 24; i++) sim.step(input());
+      if (sim.snapshot.crash) continue; // (it stands on the road: somebody has run into it. A wreck slides as on a dry road.)
+      whole++;
       expect(sim.car.roadGrip).toBeCloseTo(wetGrip(conditionsAt(seed, random, sim.runTime, c), sim.car.speed), 2);
     }
+    expect(whole).toBeGreaterThan(8);
   });
 
   it('solo runs differ from one visit to the next, and are repeatable with a fixed number', () => {

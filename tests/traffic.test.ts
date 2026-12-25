@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  carsInRange, DENSEST_SKIP, LANES, MODELS, presence, setTrafficDensityOverride, START_CLEAR_SECONDS, START_CLEAR_Z,
+  carsInRange, DENSEST_SKIP, LANES, MODELS, presence, scheduledCar, setTrafficDensityOverride, START_CLEAR_SECONDS, START_CLEAR_Z,
   type TrafficCar,
 } from '../src/traffic/conveyor';
 import { shouldDemote, shouldPromote } from '../src/traffic/promotion';
@@ -43,6 +43,7 @@ describe('conveyor traffic', () => {
       for (let li = 0; li < LANES.length; li++) {
         const lane = cars.filter((c) => c.laneIndex === li).sort((a, b) => a.z - b.z);
         for (let i = 1; i < lane.length; i++) {
+          if (Math.abs(lane[i].offset - lane[i - 1].offset) > 2.6) continue; // (one of them is over in the next lane, past the other)
           const gap = lane[i].z - lane[i - 1].z - (MODELS[lane[i].model].length + MODELS[lane[i - 1].model].length) / 2;
           expect(gap).toBeGreaterThan(8);
         }
@@ -50,17 +51,17 @@ describe('conveyor traffic', () => {
     }
   });
 
-  it('moves cars at their lane speed, oncoming lanes toward -Z', () => {
-    const at0 = new Map(collect(3, 50, -5000, 10000).map((c) => [c.id, c]));
-    const at1 = collect(3, 51, -5000, 10000);
-    let checked = 0;
-    for (const c of at1) {
-      const prev = at0.get(c.id);
-      if (!prev) continue;
-      expect(c.z - prev.z).toBeCloseTo(LANES[c.laneIndex].velocity, 6);
+  it('moves cars about as fast as their lane, oncoming lanes toward -Z, and says how fast each is', () => {
+    let checked = 0, other = 0;
+    for (let t = 50; t < 130; t += 5) for (const c of collect(3, t, -5000, 10000)) {
+      const { z, velocity, laneIndex } = c, lane = LANES[laneIndex].velocity;
+      expect((scheduledCar(3, c.id, t + 0.001)!.z - scheduledCar(3, c.id, t - 0.001)!.z) / 0.002).toBeCloseTo(velocity, 1);
+      expect(Math.sign(velocity)).toBe(Math.sign(lane)); expect(Math.abs(velocity - lane)).toBeLessThan(10);
+      if (Math.abs(velocity - lane) > 2.6) other++; // (overtaking, or in a hurry)
+      expect(Math.abs(scheduledCar(3, c.id, t)!.z - z)).toBe(0);
       checked++;
     }
-    expect(checked).toBeGreaterThan(20);
+    expect(checked).toBeGreaterThan(1000); expect(other).toBeLessThan(checked * 0.05);
     expect(LANES.some((l) => l.side === 1 && l.velocity < 0)).toBe(true);
     expect(LANES.filter((l) => l.side === -1).every((l) => l.velocity > 0)).toBe(true);
   });
@@ -91,7 +92,7 @@ describe('conveyor traffic', () => {
     expect(cars.length).toBe(0);
   });
 
-  it('keeps traffic from driving through the start for the first 10 s (a parked car is not rear-ended)', () => {
+  it('keeps traffic from driving through the start for the first seconds (a parked car is not rear-ended)', () => {
     for (const seed of [1, 2, 3, 11, 42, 99]) {
       for (let t = 0; t <= START_CLEAR_SECONDS; t += 0.25) {
         const near = collect(seed, t, START_CLEAR_Z - 12, START_CLEAR_Z + 12).filter((c) => LANES[c.laneIndex].side === -1);

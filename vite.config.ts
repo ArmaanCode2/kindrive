@@ -146,6 +146,7 @@ export default defineConfig({
         codeSplitting: { groups: [
           { name: 'three', test: /node_modules[\\/]three[\\/]/ },
           { name: 'cars', test: /render[\\/]models[\\/]heroData\.ts/ }, // (the traffic's)
+          { name: 'works', test: /world[\\/](works|regions)\.ts/ }, // (else the main file swallows them as soon as a file that loads late asks for the road)
         ] },
       },
     },

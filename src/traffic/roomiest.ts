@@ -1,0 +1,47 @@
+// Where to put somebody who comes back on the road: where the traffic, the others' cars and the wrecks leave them room, now and when they are
+// solid again. Asked on their own page alone; the others see the car where it says it is. (Loads with the police chase: in the other modes
+// nobody comes back, or, blind, always in the slow lane.)
+import { ROAD } from '../world/road';
+import { carsInRange, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
+
+/** Another player's car, or a wreck: its place along the road, how far beside its middle, and how fast it goes, m/s. */
+export interface Other { z: number; offset: number; speed: number }
+
+/** They can be hit again after about so long, s, and are so much further by then than at the speed they begin with, m. */
+const LATER = 3, GAINED = 12;
+/** More room than this is no better, m: before them, and behind. A lane that is not their own has to have this much more of it. */
+const AHEAD = 60, BEHIND = 25, OTHER = 12;
+/** Less than this between their middle and the next bumper is no room at all, m; and beside or in somebody is whoever is nearer than this. */
+const TIGHT = 9, BESIDE = 8;
+/** Everybody steps back by a distance of their own first, so that two who come back at the same moment are this far apart at least, m; and by all of them together where there is no room yet, so often. */
+const APART = 12, SLOTS = 8, TRIES = 4;
+
+const cars: TrafficCar[] = [];
+
+/** The lane with the most room from place `z` at run time t, into `out`; whether that is enough. */
+function roomiest(seed: number, t: number, z: number, speed: number, own: number, others: readonly Other[], out: { z: number; lane: number }): boolean {
+  const at = z + speed * LATER + GAINED, n = carsInRange(seed, t + LATER, at - BEHIND - 10, at + AHEAD + 10, cars, OUR_LANE_INDEXES);
+  let most = Number.NEGATIVE_INFINITY, enough = false;
+  for (let lane = 0; lane < ROAD.lanes; lane++) {
+    const mid = ROAD.laneOffset(lane, -1);
+    let ahead = AHEAD, behind = BEHIND;
+    const meet = (d: number, half: number): void => { if (d >= 0) ahead = Math.min(ahead, d - half); else behind = Math.min(behind, -d - half); };
+    for (let i = 0; i < n; i++) if (Math.abs(cars[i].offset - mid) < ROAD.laneWidth * 0.75) meet(cars[i].z - at, MODELS[cars[i].model].length / 2);
+    for (const o of others) {
+      const side = Math.abs(o.offset - mid);
+      if (side < ROAD.laneWidth * 1.3 && Math.abs(o.z - z) < BESIDE) ahead = 0;
+      if (side < ROAD.laneWidth * 0.75) meet(o.z + o.speed * LATER - at, 2.5);
+    }
+    const least = Math.min(ahead, behind), room = (least < TIGHT ? least - 200 : ahead + 2 * behind) + (lane === own ? OTHER : 0);
+    if (room > most) { most = room; enough = least >= TIGHT; out.z = z; out.lane = lane; }
+  }
+  return enough;
+}
+
+/** Where the car of `slot` comes back near place `z`, rolling at `speed` m/s: in its own lane if that is about as good as another one. */
+export function placeBack(seed: number, t: number, z: number, speed: number, slot: number, others: readonly Other[] = []): { z: number; lane: number } {
+  const out = { z, lane: slot % ROAD.lanes }, first = z - APART * slot;
+  for (let k = 0; k < TRIES; k++) if (roomiest(seed, t, first - APART * SLOTS * k, speed, slot % ROAD.lanes, others, out)) return out;
+  roomiest(seed, t, first, speed, slot % ROAD.lanes, others, out);
+  return out;
+}
