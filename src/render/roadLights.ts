@@ -10,7 +10,7 @@ import type { AirVolume } from './airVolume';
 import type { DrawnCar } from './carModel';
 import type { Glows } from './glows';
 import { INDICATOR_OUT } from './heroCars';
-import { LAMP } from './worldShading';
+import { LAMP, WORLD } from './worldShading';
 
 /** Pools of light are drawn for cars this near, metres; streaks on the road for those up to here (a flat sheet does not follow the hills further); from there on a car's two lights are one. */
 const POOL_RANGE = 170;
@@ -20,6 +20,8 @@ const ONE_LIGHT_FROM = 130;
 const BRAKE_GLOW = 2.4;
 const BRAKE_GROWS = 0.36;
 const RED_STREAKS = 1;
+/** The headlights of a car up to so far behind ours are seen on its back, metres. */
+const BACK_LIT = 26;
 /** Light of brake lamps and of other cars' headlights in the fog; 0: none. */
 const RED_AIR = 0.32;
 const WHITE_AIR = 2.5;
@@ -57,6 +59,15 @@ export class RoadLights {
     }
     return this.town[i];
   }
+
+  /** Who is behind this car shines on its back: ours, or the one we watch. Asked for anew in every picture, before the cars are drawn. */
+  follow(pos: THREE.Vector3, rot: THREE.Quaternion): void {
+    this.ours.copy(pos);
+    this.oursAhead.set(0, 0, 1).applyQuaternion(rot);
+    WORLD.kdBehind.value.w = 0;
+  }
+  private readonly ours = new THREE.Vector3();
+  private readonly oursAhead = new THREE.Vector3(0, 0, 1);
 
   /** Street lamps between two distances along the road; none in a tunnel. */
   lamps(road: Road, from: number, to: number, originZ: number, power: number): void {
@@ -115,6 +126,14 @@ export class RoadLights {
       p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);
       if (far < 60) for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * 0.09, p.y + right.y * i * 0.09, p.z + right.z * i * 0.09, 0.09, 3.4 * brake, 0.08 * brake, 0.09 * brake, -ahead.x, -ahead.z);
       else glows.add(p.x, p.y, p.z, 0.1 + 0.0022 * far, 4 * brake, 0.09 * brake, 0.11 * brake, -ahead.x, -ahead.z);
+    }
+    // Right behind our car, its headlights light our back: more the nearer it is and the straighter behind us.
+    if (on > 0.01) {
+      const x = this.ours.x - pos.x, z = this.ours.z - pos.z, a = this.oursAhead, along = x * a.x + z * a.z, beside = Math.abs(x * a.z - z * a.x), back = WORLD.kdBehind.value;
+      if (along > 4 && along < BACK_LIT && beside < 5) {
+        const k = on * this.dark * (1 - along / BACK_LIT) * (1 - beside / 5) * Math.min(1, along - 4);
+        if (k > back.w && ahead.x * a.x + ahead.z * a.z > 0.7) { p.copy(pos).addScaledVector(up, l.headY).addScaledVector(ahead, l.headZ); back.set(p.x, p.y, p.z, k); }
+      }
     }
     // Its lamps light the fog: a beam before one that comes toward us, red behind one that brakes. (By day next to nothing; and little of the car right before the camera, or the whole picture would be red.)
     if (this.air) {

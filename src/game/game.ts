@@ -2259,6 +2259,7 @@ export class Game {
     this.roadLights.hdr = this.picture.hdr;
     this.roadLights.eye.set(camera.position.x, WORLD.kdRoadY.value, camera.position.z);
     this.roadLights.wet = c.wet * (1 - this.carCover);
+    this.roadLights.follow(this.pos, this.rot);
     const range = this.tier.drawDistance * l.fogFar;
     this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
     const drops = c.rain * (1 - this.carCover);

@@ -128,6 +128,18 @@ describe('RoadLights', () => {
     };
     for (const far of [40, 100, 150, 200, 300]) expect(red(far, 1) / red(far, 0), `${far} m`).toBeGreaterThan(8);
   });
+  it('lets the headlights of who is behind us shine on our back at night: the nearer and straighter the more, not from beside, from the front or by day', () => {
+    const { lights } = setup(), own = new THREE.Vector3(0, 0.5, 100), back = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI), p = new THREE.Vector3();
+    const from = (x: number, z: number, dark = 1, rot = straight): number => { lights.level = 1; lights.dark = dark; lights.follow(own, straight); lights.car(trafficCar('sedan'), p.set(x, 0, z), rot, 20, 0); return WORLD.kdBehind.value.w; };
+    expect(from(0, 88)).toBeGreaterThan(from(0, 80));
+    expect(from(0, 88)).toBeGreaterThan(from(3, 88));
+    for (const none of [from(0, 60), from(7, 90), from(0, 112), from(0, 88, 0), from(0, 88, 1, back)]) expect(none).toBe(0);
+    let last = 0; for (let z = 60; z < 95; z += 0.25) { const now = from(0.5, z); expect(Math.abs(now - last)).toBeLessThan(0.05); last = now; } // it comes by degrees
+    // The brightest of several; and in the next picture the search starts anew.
+    lights.follow(own, straight); lights.car(trafficCar('sedan'), p.set(0, 0, 80), straight, 20, 0); lights.car(trafficCar('sedan'), p.set(3.7, 0, 90), straight, 20, 0);
+    expect(WORLD.kdBehind.value.x).toBe(0); expect(WORLD.kdBehind.value.z).toBeGreaterThan(80);
+    lights.follow(own, straight); expect(WORLD.kdBehind.value.w).toBe(0);
+  });
   it('never writes past its buffers', () => {
     const { glows, lights } = setup(); lights.level = 1;
     for (let i = 0; i < 2000; i++) lights.car(trafficCar('sedan'), at, straight, 30, 1);

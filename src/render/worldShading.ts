@@ -26,7 +26,12 @@ import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
  * reaches road and cars than before the moods (2.3 with the film curve of then; moods.test.ts). Some do not burn: world/lamps.ts.
  */
 export const LAMP = { spacing: 50, height: 9.8, arm: 2.1, light: 2.07 };
-
+/**
+ * The thin edge of light round a car: what its lacquer and rounded edges catch of the sky, of the moon and of a low sun behind it. `night`: by night, when a
+ * dark car would else be lost against a dark road; `day`: hardly any, or white and yellow cars would glow; `sun`: before a low sun; `behind`: the headlights of
+ * the car behind on our back. 0 switches each off.
+ */
+export const RIM = { night: 1.8, day: 0.05, sun: 0.5, behind: 1 };
 /** How strong each part of the night is; 0 switches it off. */
 export const AT_NIGHT = {
   /** Street lamps ahead stand on dry asphalt as long soft streaks. */
@@ -75,6 +80,8 @@ export const WORLD = {
   kdAirLit: { value: 0 }, kdPosts: { value: Array.from({ length: LIT_POSTS }, () => new THREE.Vector4()) },
   /** Fog with a body (airVolume.ts): its picture, one pixel of the screen and half a cell, how many cells deep (0: there is none), and how much clearer the air is between its banks. */
   kdVolume: { value: null as THREE.Texture | null }, kdVolumeAt: { value: new THREE.Vector4() }, kdVolumeDeep: { value: 0 }, kdVolumeThin: { value: 0 },
+  /** The headlights of the car behind ours: their place, and how strong they shine on our back, 0: nobody is there (roadLights.ts). */
+  kdBehind: { value: new THREE.Vector4() },
   /** Height of the road where the camera is. */
   kdRoadY: { value: 0 },
   /** How pale the finished picture is (tone.ts). */
@@ -187,6 +194,7 @@ float kdBurnsAt( float z ) {
 export const PARS = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir, kdMist;
 uniform float kdDisc, kdWet, kdRain, kdTime, kdHead, kdCarLights, kdSea, kdFine, kdRoadY;
+uniform vec4 kdBehind;
 uniform vec3 kdShore;
 uniform vec2 kdDrift;
 uniform sampler2D kdNoise;
@@ -841,7 +849,25 @@ ${DROPS_SHARE}		// (Over metal flakes, where one looks straight at it, the lacqu
 		if ( kdSharp > 0.0 ) kdBroad = mix( kdBroad, kdAround( kdR, kdDull ), kdSharp );
 		outgoingLight = mix( outgoingLight, kdBroad + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.6 ) );
 		if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
-${dropsGlint(LAMP)}		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
+${dropsGlint(LAMP)}		#ifndef KD_GLASS
+		{
+			// The edge of light: as thin as where the body turns away from us. Half of it in the car's own colour, so that one still tells whose car it is.
+			float kdEdge = 1.0 - kdFacing;
+			kdEdge *= kdEdge; kdEdge *= kdEdge * kdOpen * kdCoat * ( 1.0 - kdCover ); // (what is inside has no lacquer)
+			float kdDark = clamp( kdLampColor.g * 0.66, 0.0, 1.0 );
+			vec3 kdCool = kdSkyMid * 1.6 + kdSkyLow * 0.8 + kdSun * ( 0.35 * kdDark );
+			vec3 kdTint = mix( vec3( 1.0 ), diffuseColor.rgb / max( max( diffuseColor.r, diffuseColor.g ), max( diffuseColor.b, 0.08 ) ), 0.5 );
+			outgoingLight += kdCool * kdTint * ( kdEdge * ( 0.55 + 0.45 * kdN.y ) * mix( ${RIM.day.toFixed(2)}, ${RIM.night.toFixed(2)}, kdDark ) );
+			if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * kdTint * ( ${RIM.sun.toFixed(2)} * kdDisc * kdEdge * clamp( 1.2 - 2.5 * kdSunDir.y, 0.0, 1.0 ) * smoothstep( 0.1, 0.9, - dot( kdV, kdSunDir ) ) );
+			if ( kdBehind.w > 0.0 ) {
+				vec3 kdTo = kdBehind.xyz - vKdWorld;
+				float kdFar = dot( kdTo, kdTo );
+				kdTo *= inversesqrt( kdFar );
+				outgoingLight += ( diffuseColor.rgb + 0.04 ) * vec3( 1.0, 0.94, 0.82 ) * ( ${RIM.behind.toFixed(2)} * kdBehind.w * max( dot( kdN, kdTo ), 0.0 ) * smoothstep( 0.6, 0.9, - dot( kdTo, kdHeadDir ) ) * 60.0 / ( 40.0 + kdFar ) * max( 1.0 - kdFar * 0.0011, 0.0 ) );
+			}
+		}
+		#endif
+		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
 		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 2.6, 0.05, 0.06 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
 		outgoingLight = max( outgoingLight, vec3( 0.0 ) );
 		#ifdef KD_STILL
