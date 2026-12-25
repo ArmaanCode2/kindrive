@@ -1,4 +1,4 @@
-// Dev-only harness (lobby-harness.html): the real panels on made-up rooms. In the console, or from a script in Brave (lobbyshots.mjs):
+// Dev-only harness (lobby-harness.html): the real panels on made-up rooms. In the console, or from a script in Brave (lobby/panels.mjs):
 //   __show({ n: 4, mode: 'copilot', km: 5, lead: false, ready: [2], seats: { 1: [0, 1] } })   the lobby
 //   __menu(), __join('H7KQ2M'), __results({...}), __runMenu({...}), __pause()                 the other panels
 import type { LinkInfo } from '../../src/net/contracts';
