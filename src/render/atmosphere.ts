@@ -10,6 +10,10 @@ export type Rgb = [number, number, number];
 export interface Light {
   /** Toward the sun, or the moon at night. */
   dirX: number; dirY: number; dirZ: number;
+  /** Where the fire along the horizon is: with the sun, and after sunset where it went down (the light itself comes from the moon then). */
+  fireX: number; fireY: number; fireZ: number;
+  /** What the clouds are lit from, along the ground: goes over from the fire to the moon while the fire dies. */
+  cloudX: number; cloudZ: number;
   /** The real sun's height, degrees. */
   elevation: number;
   sun: Rgb; sunPower: number;
@@ -44,7 +48,7 @@ export interface Light {
 const rgb = (): Rgb => [0, 0, 0];
 export function newLight(): Light {
   return {
-    dirX: 0, dirY: 1, dirZ: 0, elevation: 45, sun: rgb(), sunPower: 1, disc: 1, skyTop: rgb(), skyMid: rgb(), skyLow: rgb(), fire: rgb(), clouds: 0.43, above: rgb(), below: rgb(), ambient: 1,
+    dirX: 0, dirY: 1, dirZ: 0, fireX: 0, fireY: 0, fireZ: 1, cloudX: 0, cloudZ: 0, elevation: 45, sun: rgb(), sunPower: 1, disc: 1, skyTop: rgb(), skyMid: rgb(), skyLow: rgb(), fire: rgb(), clouds: 0.43, above: rgb(), below: rgb(), ambient: 1,
     fog: rgb(), haze: rgb(), fogNear: 0.35, fogFar: 1, stars: 0, mist: 0, shade: 0, airLit: 0, lamps: 0, carLights: 0, beam: 0, lamp: rgb(), exposure: 1, colour: 1, bloom: 0.4, vignette: 0.2,
   };
 }
@@ -127,18 +131,19 @@ export function lightOf(c: Readonly<Conditions>, out: Light, town = 0): Light {
   const a = keys[i], b = keys[i + 1], t = clamp01((e - a.at) / (b.at - a.at));
 
   // Direction. The change from sun to moon happens while neither shines (power 0 at -5 degrees).
-  let height: number, azimuth: number;
-  if (e > -5) {
-    height = Math.max(e, 0.5);
-    const h = c.hour < 12 && c.hour < SUNRISE ? SUNRISE : c.hour > SUNSET ? SUNSET : c.hour;
-    azimuth = h < MIDDAY ? mix(-18, -110, (h - SUNRISE) / (MIDDAY - SUNRISE)) : mix(-344, -110, ((SUNSET - h) / (SUNSET - MIDDAY)) ** 1.35);
-  } else {
-    height = MOON.height;
-    azimuth = MOON.azimuth;
+  const height = Math.max(e, 0.5) * RAD, h = c.hour < SUNRISE ? SUNRISE : c.hour > SUNSET ? SUNSET : c.hour;
+  const azimuth = (h < MIDDAY ? mix(-18, -110, (h - SUNRISE) / (MIDDAY - SUNRISE)) : mix(-344, -110, ((SUNSET - h) / (SUNSET - MIDDAY)) ** 1.35)) * RAD;
+  out.dirX = out.fireX = Math.cos(height) * Math.sin(azimuth);
+  out.dirY = out.fireY = Math.sin(height);
+  out.dirZ = out.fireZ = Math.cos(height) * Math.cos(azimuth);
+  if (e <= -5) {
+    out.dirX = Math.cos(MOON.height * RAD) * Math.sin(MOON.azimuth * RAD);
+    out.dirY = Math.sin(MOON.height * RAD);
+    out.dirZ = Math.cos(MOON.height * RAD) * Math.cos(MOON.azimuth * RAD);
   }
-  out.dirX = Math.cos(height * RAD) * Math.sin(azimuth * RAD);
-  out.dirY = Math.sin(height * RAD);
-  out.dirZ = Math.cos(height * RAD) * Math.cos(azimuth * RAD);
+  const moonlit = smooth(-5, -12, e);
+  out.cloudX = mix(out.fireX, out.dirX, moonlit);
+  out.cloudZ = mix(out.fireZ, out.dirZ, moonlit);
 
   mixInto(out.skyTop, a.top, b.top, t);
   mixInto(out.skyMid, a.mid, b.mid, t);
