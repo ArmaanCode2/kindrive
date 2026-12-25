@@ -53,7 +53,7 @@ import { acceptSample, fillCarState, SendSchedule } from './carState';
 import type { BumpCars } from './bumpCars';
 import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
-import { COME_BACK_BEHIND_M, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, waits, type ChaseState } from './chase';
+import { everPolice, HEAD_START_MS, isPolice, reachOf, waits, type ChaseState } from './chase';
 import { spikesIn } from './spikes';
 import { CRUISE, levelOf, sameRace, startZ, type RaceChoice } from './race';
 import { blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
@@ -1202,7 +1202,7 @@ export class MultiplayerSession {
     // Police from far behind: near the last runner, as fast as they are. After a crash: a little behind it, at half the speed before it.
     // (Nobody but this page knows that speed exactly. If it is lost, too, the place the room has heard of last will do.)
     const last = back.far ? this.lastRunner() : -1, c = this.ownCrash, hit = c !== null && c.runId === this.appliedRunId && c.life === back.life - 1 ? c.state : null;
-    const z = last >= 0 ? this.remotes[last].pose.pz - COME_BACK_BEHIND_M : back.far ? back.z : (hit?.pz ?? back.z) - COME_BACK_M;
+    const z = last >= 0 ? this.remotes[last].pose.pz - reachOf(this.timelineTraffic).near : back.far ? back.z : (hit?.pz ?? back.z) - COME_BACK_M;
     const speed = last >= 0 ? Math.min(CATCH_UP_FASTEST, Math.max(COME_BACK_SLOWEST, this.remotes[last].pose.vz)) : speedBack(hit === null ? 0 : Math.hypot(hit.vx, hit.vz));
     this.ownCrash = null;
     this.opts.host.comeBack?.(Math.max(z, startZ(0)), speed);
@@ -1269,7 +1269,7 @@ export class MultiplayerSession {
   get farBehind(): boolean {
     if (!this.driving || !this.police(this.state.you) || this.heldMs() > 0 || !(this.newestOwnBack() <= this.runMs())) return false;
     const last = this.lastRunner(), s = this.opts.host.snapshot;
-    return last >= 0 && s.carCurr.z + s.originZ < this.remotes[last].pose.pz - FAR_BEHIND_M;
+    return last >= 0 && s.carCurr.z + s.originZ < this.remotes[last].pose.pz - reachOf(this.timelineTraffic).far;
   }
 
   /** Police chase: the runner in front, or the last one that is left, as we see them; -1: none. `last`: only if there is no other. */
@@ -1344,7 +1344,7 @@ export class MultiplayerSession {
     }
     // (Not our own car while it lies there as a wreck.)
     const own = this.viewing || this.crashedIn(this.appliedRunId, this.livedLife) ? -1 : this.state.you;
-    this.sight.look(c, room.players, this.remotes, own, this.opts.host.snapshot, this.timelineMs());
+    this.sight.look(c, room.players, this.remotes, own, this.opts.host.snapshot, this.timelineMs(), reachOf(this.timelineTraffic));
     if (this.driving && this.sight.near(this.state.you) && now - this.placeToldAt >= PLACE_EVERY_MS) {
       this.placeToldAt = now;
       this.sendOwnState();

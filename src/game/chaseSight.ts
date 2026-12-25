@@ -4,7 +4,7 @@
 import type { RemoteCar } from './multiplayer';
 import type { PlayerInfo } from '../net/protocol';
 import { hasCar } from '../ui/lobbyState';
-import { behind, CATCH_MS, CatchClocks, catchesFrom, FRESH_MS, isPolice, type ChaseState } from './chase';
+import { behind, CATCH_MS, CatchClocks, catchesFrom, FRESH_MS, isPolice, type ChaseState, type Reach } from './chase';
 import type { SimSnapshot } from './snapshot';
 
 /** From this much on the clock, the places of the two cars are wanted sooner. */
@@ -21,13 +21,16 @@ export class ChaseSight {
   private readonly clocks = new CatchClocks();
   /** Police cars with lamps and siren on: a bit per slot. */
   lit = 0;
-  /** When it looked last. */
+  /** When it looked last, and what counted as right behind, m. */
   private t = 0;
+  private within = 0;
 
   /** At time `t` of this page: `own` is our own car in the simulation (-1: we only watch), everybody else is where they are drawn. */
-  look(chase: Readonly<ChaseState>, players: readonly PlayerInfo[], remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>, t: number): void {
+  look(chase: Readonly<ChaseState>, players: readonly PlayerInfo[], remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>, t: number, reach: Reach): void {
     if (!(t >= 0)) return;
     this.t = t;
+    this.within = reach.within;
+    this.clocks.gap = reach.gap;
     this.light(chase, players, remotes, own, sim, t);
     for (let i = 0; i < players.length; i++) {
       const r = players[i];
@@ -102,10 +105,10 @@ export class ChaseSight {
 
   private apart(police: number, runner: number, remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>): number {
     const c = sim.carCurr, v = sim.velocity, z = c.z + sim.originZ;
-    if (police === own) { const r = remotes[runner].pose; return behind(c.x, z, v.x, v.z, r.px, r.pz, r.vx, r.vz); }
+    if (police === own) { const r = remotes[runner].pose; return behind(c.x, z, v.x, v.z, r.px, r.pz, r.vx, r.vz, this.within); }
     const p = remotes[police].pose;
-    if (runner === own) return behind(p.px, p.pz, p.vx, p.vz, c.x, z, v.x, v.z);
+    if (runner === own) return behind(p.px, p.pz, p.vx, p.vz, c.x, z, v.x, v.z, this.within);
     const r = remotes[runner].pose;
-    return behind(p.px, p.pz, p.vx, p.vz, r.px, r.pz, r.vx, r.vz);
+    return behind(p.px, p.pz, p.vx, p.vz, r.px, r.pz, r.vx, r.vz, this.within);
   }
 }

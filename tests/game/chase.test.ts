@@ -1,6 +1,6 @@
 // The rules of the police chase (game/chase.ts): who is police when, what counts as right behind somebody, and the clock.
 import { describe, expect, it } from 'vitest';
-import { behind, CATCH_KEPT_MS, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../../src/game/chase';
+import { behind, CATCH_KEPT_MS, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, type ChaseState } from '../../src/game/chase';
 import { choiceOf, compareResults, winnersOf } from '../../src/game/race';
 import { specOf, DRIVING } from '../../src/vehicle/cars';
 
@@ -114,6 +114,22 @@ describe('a car that crashes and comes back', () => {
     track.leave(0, end, end + 4000);
     expect(track.look(now, 0b10, end, () => true)).toBe(1);
     expect(track.caught).toEqual([{ slot: 1, ms: HEAD_START_MS + CATCH_MS, by: 0 }]);
+  });
+});
+
+describe('on a full road', () => {
+  it('police count from further away and a longer gap is forgiven, for the room as for the pages', () => {
+    const open = reachOf('normal'), full = reachOf('packed');
+    expect([reachOf('calm'), reachOf('light')]).toEqual([open, open]);
+    expect(full.within).toBeGreaterThan(open.within); expect(full.gap).toBeGreaterThan(open.gap); expect(full.far).toBeLessThan(open.far);
+    for (const [reach, caught] of [[open, 0], [full, 1]] as const) {
+      const track = new ChaseTrack(), now = chase(0b1); let n = 0; track.on = reach;
+      for (let t = HEAD_START_MS - 1000; t <= HEAD_START_MS + CATCH_MS + 1000 && n === 0; t += 200) {
+        track.note(1, t, 0, 0.04 * t, 0, 40); track.note(0, t, 0, 0.04 * t - open.within - 5, 0, 40);
+        n = track.look(now, 0, t, () => true);
+      }
+      expect(n).toBe(caught);
+    }
   });
 });
 

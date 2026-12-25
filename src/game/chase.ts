@@ -3,6 +3,7 @@
 // clock on its own picture, only to show it (CatchClocks). Pure, and light enough for the room server: which way the road
 // goes is taken from how the cars move, not from the road.
 import { MAX_PLAYERS } from '../net/protocol';
+import type { TrafficLevel } from '../traffic/conveyor';
 import type { Spikes } from './spikes';
 
 /** The first police cars stand still so long, run time. */
@@ -20,9 +21,13 @@ export const CATCH_SIDE_M = 5;
 export const FRESH_MS = 3000;
 /** The chase is over after so long per kilometre at the latest: 90 km/h on average reach the gate. */
 export const CHASE_MS_PER_KM = 40_000;
-/** Police this far behind the last runner may come back to the chase, m; and nobody comes back nearer than this. */
-export const FAR_BEHIND_M = 400;
-export const COME_BACK_BEHIND_M = 200;
+
+/** What the traffic changes, m and ms: how far behind counts, and what gap is forgiven; how far behind the last runner police may come back to the chase (`far`), and how near (`near`). */
+export interface Reach { readonly within: number; readonly gap: number; readonly far: number; readonly near: number }
+const OPEN: Reach = { within: CATCH_BEHIND_M, gap: CATCH_GAP_MS, far: 400, near: 200 };
+/** On a full road a faster car is worth little, and there is always somebody in between: police count from further away, are back sooner and nearer. (Found by trial: tools/chasetrial.ts.) */
+const BUSY: Reach = { within: 50, gap: 3000, far: 250, near: 100 }, PACKED: Reach = { within: 60, gap: 3000, far: 200, near: 80 };
+export const reachOf = (level: TrafficLevel): Reach => (level === 'packed' ? PACKED : level === 'busy' ? BUSY : OPEN);
 
 /** In place of who caught them: see ChaseState. */
 export const TOOK_OVER = -2;
@@ -166,6 +171,7 @@ export class ChaseTrack {
   private readonly gone = new Float64Array(MAX_PLAYERS).fill(Number.POSITIVE_INFINITY);
   private readonly again = new Float64Array(MAX_PLAYERS).fill(Number.POSITIVE_INFINITY);
   private readonly clocks = new CatchClocks();
+  private reach = OPEN;
   /** The moment looked at last (NaN: none yet). */
   private seen = Number.NaN;
   private readonly p = { x: 0, z: 0, vx: 0, vz: 0 };
@@ -194,6 +200,9 @@ export class ChaseTrack {
     this.gone[slot] = gone;
     this.again[slot] = again;
   }
+
+  /** What the traffic of this run changes. */
+  set on(reach: Reach) { this.reach = reach; this.clocks.gap = reach.gap; }
 
   /** The car of `slot` was here at run time `t`, ms. */
   note(slot: number, t: number, x: number, z: number, vx: number, vz: number): void {
@@ -239,7 +248,7 @@ export class ChaseTrack {
     let by = -1, least = Infinity;
     for (let s = 0; s < MAX_PLAYERS; s++) {
       if (!(t >= catchesFrom(chase, s)) || !there(s, t) || !this.at(s, t, p)) continue;
-      const d = behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz);
+      const d = behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz, this.reach.within);
       if (d >= 0 && d < least) { least = d; by = s; }
     }
     return by;

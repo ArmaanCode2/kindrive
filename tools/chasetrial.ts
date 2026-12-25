@@ -3,7 +3,7 @@
 // rules (another police car, another clock, what a crash costs). The drivers are no people: what counts is how the numbers change, and that
 // no side always wins.
 import { hashInts, Rng } from '../src/core/prng';
-import { behind, CatchClocks, CHASE_MS_PER_KM, COME_BACK_BEHIND_M, FAR_BEHIND_M, FRESH_MS, HEAD_START_MS, policeFor } from '../src/game/chase';
+import { behind, CatchClocks, CHASE_MS_PER_KM, FRESH_MS, HEAD_START_MS, policeFor, reachOf } from '../src/game/chase';
 import { ClosePasses } from '../src/game/closePass';
 import { gateZ } from '../src/game/race';
 import { Simulation, type SimInput } from '../src/game/simulation';
@@ -26,7 +26,7 @@ const SLOWEST_BACK = 82 / 3.6;
 export interface Rules {
   /** The police car against a runner's: top speed, engine, and (with the brakes) grip. */
   top: number; power: number; grip: number;
-  /** So long right behind a runner, ms; how far behind counts, m; and what gap is forgiven, ms. */
+  /** So long right behind a runner, ms; how far behind counts, m; and what gap is forgiven, ms. (Without a number here and below: as in the game, reachOf.) */
   catchMs: number; within?: number; gapMs?: number;
   /** After a crash the clock waits so long for the police, ms (0: it begins afresh). */
   keepMs?: number;
@@ -153,8 +153,8 @@ export function chase(seed: number, drivers: number, rules: Readonly<Rules>, ski
 }
 
 function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Readonly<Skills>, level: TrafficLevel, km: number, extras: boolean): Game {
-  const head = (rules.headS ?? HEAD_START_MS / 1000) * 1000, far = rules.far ?? FAR_BEHIND_M, near = rules.near ?? COME_BACK_BEHIND_M, rng = new Rng(hashInts(seed, 0x90)), police = policeFor(drivers), first = Math.floor(rng.next() * drivers), cars = Array.from({ length: drivers }, (_, i) => new Racer(seed, i, (i - first + drivers) % drivers < police, skills, level, head));
-  const clocks = new CatchClocks(rules.gapMs, rules.keepMs), out: Game = { runners: drivers - police, away: 0, caught: 0, crashed: 0, policeCrashed: 0, out: 0, seconds: 0, first: Number.NaN, clocks: 0, slipped: 0, won: 0 }, gate = gateZ(km), was = new Float64Array(drivers), fell = new Uint8Array(drivers);
+  const head = (rules.headS ?? HEAD_START_MS / 1000) * 1000, reach = reachOf(level), far = rules.far ?? reach.far, near = rules.near ?? reach.near, within = rules.within ?? reach.within, rng = new Rng(hashInts(seed, 0x90)), police = policeFor(drivers), first = Math.floor(rng.next() * drivers), cars = Array.from({ length: drivers }, (_, i) => new Racer(seed, i, (i - first + drivers) % drivers < police, skills, level, head));
+  const clocks = new CatchClocks(rules.gapMs ?? reach.gap, rules.keepMs), out: Game = { runners: drivers - police, away: 0, caught: 0, crashed: 0, policeCrashed: 0, out: 0, seconds: 0, first: Number.NaN, clocks: 0, slipped: 0, won: 0 }, gate = gateZ(km), was = new Float64Array(drivers), fell = new Uint8Array(drivers);
   let spikes: Spikes | undefined;
   const join = (r: Racer, t: number): void => { r.police = true; r.from = t + FRESH_MS; r.sim.retune('police'); r.sim.boost.clear(); r.drives(skills.police); clocks.stop(r.slot); was[r.slot] = 0; };
   try {
@@ -194,7 +194,7 @@ function play(seed: number, drivers: number, rules: Readonly<Rules>, skills: Rea
         if (r.police || r.done) continue;
         if (r.until > t) { fell[r.slot] = 1; if (rules.keepMs !== 0) clocks.away(r.slot, t); else clocks.stop(r.slot); continue; }
         let by = -1, least = Infinity;
-        for (const p of cars) if (p.police && t >= p.from && p.until <= t) { const d = behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz, rules.within); if (d >= 0 && d < least) { least = d; by = p.slot; } }
+        for (const p of cars) if (p.police && t >= p.from && p.until <= t) { const d = behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz, within); if (d >= 0 && d < least) { least = d; by = p.slot; } }
         const ms = clocks.step(r.slot, t, by), before = was[r.slot];
         was[r.slot] = ms;
         if (before < 1000 && ms >= 1000) out.clocks++;

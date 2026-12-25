@@ -42,7 +42,7 @@ import {
   compareResults, CRUISE, endlessOf, gateZ, levelOf, modeOf, officialMs, pickRace, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
   type Mode, type RaceChoice,
 } from '../src/game/race';
-import { CHASE_MS_PER_KM, ChaseTrack, COME_BACK_BEHIND_M, everPolice, FAR_BEHIND_M, HEAD_START_MS, isPolice, policeFor, TOOK_OVER, type ChaseState } from '../src/game/chase';
+import { CHASE_MS_PER_KM, ChaseTrack, everPolice, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, type ChaseState } from '../src/game/chase';
 import { nextRound } from '../src/game/party';
 import { SPIKES, spikesIn } from '../src/game/spikes';
 import { ROAD } from '../src/world/road';
@@ -1968,11 +1968,12 @@ export class Room<S> {
 
   /** Police chase: a car's newest place, and whoever is caught by now joins the police. */
   private followChase(st: RoomState, run: RunInfo, chase: ChaseState, slot: number): void {
-    const now = this.now - run.t0, b = this.lastCar, o = slot * CAR_STATE_BYTES;
+    const now = this.now - run.t0, b = this.lastCar, o = slot * CAR_STATE_BYTES, reach = reachOf(levelOf(run.race, run.traffic));
+    this.track.on = reach;
     // Back from far behind: that far behind the last runner, and not right behind one.
     if (st.players[slot]?.back?.far && this.raceZ[slot] !== this.raceZ[slot]) {
       const last = this.lastRunner(st, chase, now);
-      if (last < Infinity) { this.raceZ[slot] = last - COME_BACK_BEHIND_M; this.raceAt[slot] = this.now; this.raceWay[slot] = COME_BACK_BEHIND_M / 2; this.raceLost[slot] = 0; }
+      if (last < Infinity) { this.raceZ[slot] = last - reach.near; this.raceAt[slot] = this.now; this.raceWay[slot] = reach.near / 2; this.raceLost[slot] = 0; }
     }
     if (this.frameRunMs(slot) > this.runTimeMax(run) || !this.believe(slot)) return;
     const x = (b[o + CAR_X_AT] | (b[o + CAR_X_AT + 1] << 8) | (b[o + CAR_X_AT + 2] << 16) | (b[o + CAR_X_AT + 3] << 24)) / 100;
@@ -2064,7 +2065,7 @@ export class Room<S> {
     const now = this.now - run.t0;
     if (now < HEAD_START_MS || !isPolice(chase, c.slot, now) || this.now - this.caughtUpAt[c.slot] < CATCH_UP_EVERY_MS) return;
     const last = this.lastRunner(st, chase, now);
-    if (last === Infinity || !(this.raceZ[c.slot] < last - FAR_BEHIND_M + CATCH_UP_SLACK_M)) return;
+    if (last === Infinity || !(this.raceZ[c.slot] < last - reachOf(levelOf(run.race, run.traffic)).far + CATCH_UP_SLACK_M)) return;
     this.caughtUpAt[c.slot] = this.now;
     this.crashedMs[c.slot] = now;
     this.down(run, c.slot, p, now, CATCH_UP_MS, true);
