@@ -1,6 +1,7 @@
 // Streams road chunks around the camera for rendering: two chunks behind and enough ahead to cover the
 // draw distance (the other way round while the camera looks back), recycling the ones that fall out of
-// range (geometry and props). Collision is streamed
+// range (geometry and props). The next one ahead is built a piece a picture before it is needed, so that no picture has to wait
+// for a whole one (a small jerk every 100 m). Collision is streamed
 // separately by the simulation (ColliderStreamer), so rendering and physics stay independent.
 import * as THREE from 'three';
 import type { PhysicsWorld } from '../physics/physics';
@@ -23,7 +24,13 @@ const TUFTS_PER_PLACE = 1.6;
 export const MAX_PLANTS = MAX_WOODS * (1 + TUFTS_PER_PLACE);
 /** Things that stand in every chunk, at fixed distances along the road. */
 const LAMPS_PER_CHUNK = 2, MARKERS_PER_CHUNK = 4, RAIL_POSTS_PER_CHUNK = 100;
-const MAX_CHUNKS = 10;
+const MAX_CHUNKS = 11;
+/** The farthest the road is built ahead, in chunks: two lie behind, and one is the next on its way. */
+const MOST_AHEAD = 7;
+/** The next chunk is begun this many metres before it is needed. Its plants are planted in pieces, from each of these places to the next: a tree takes longer to place than a tuft of grass. */
+const BEGIN = 28, PLANT_FROM: readonly number[] = [0, 45, 95, MAX_WOODS, MAX_WOODS + 0.5 * MAX_WOODS * TUFTS_PER_PLACE, MAX_PLANTS];
+/** Its road and land, then what stands there, then the plants. */
+const PIECES = 2 + PLANT_FROM.length - 1;
 /** Shadows of so many trees at once, per kind. */
 const SHADE = 90;
 /** Chunks built per update while the view turns round (a whole new range in one frame would drop frames). */
@@ -50,6 +57,8 @@ interface Chunk {
   worksMesh: THREE.Mesh;
   works: WorksBuffers;
   slot: number;
+  /** How many of its PIECES are done. */
+  done: number;
 }
 
 const worksMeshOf = (b: Omit<WorksBuffers, 'count'>, material: THREE.Material): THREE.Mesh => {
@@ -115,6 +124,8 @@ export class ChunkManager {
   /** The view turned round and its new range is still being filled in. */
   private turning = false;
   private lastZ = Number.NaN;
+  /** The next chunk. It is not `active`, and its plants stand nowhere, until the road gets there. */
+  private coming: Chunk | null = null;
 
   constructor(
     private readonly road: Road,
@@ -181,7 +192,7 @@ export class ChunkManager {
       const works = createWorksBuffers(), worksMesh = worksMeshOf(works, worksMaterial);
       worksMesh.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 90);
       scene.add(roadMesh, decorMesh, worksMesh);
-      this.chunks.push({ z0: 0, active: false, buffers, roadMesh, decorMesh, worksMesh, works, slot: i });
+      this.chunks.push({ z0: 0, active: false, buffers, roadMesh, decorMesh, worksMesh, works, slot: i, done: PIECES });
     }
     this.ends = [endWall(), endWall()].map((b) => worksMeshOf(b, worksMaterial));
     for (const mesh of this.ends) { mesh.userData.warm = true; scene.add(mesh); }
@@ -199,10 +210,14 @@ export class ChunkManager {
 
   /** Plants per chunk of the quality level; the ones that stand already are planted again. */
   setPlants(perChunk: number): void {
-    const n = Math.min(MAX_WOODS, Math.max(0, perChunk));
-    if (n === this.planting) return;
+    const n = Math.min(MAX_WOODS, Math.max(0, perChunk)), was = this.planting;
+    if (n === was) return;
     this.planting = n;
-    for (const c of this.chunks) if (c.active) this.writePlants(c);
+    this.dropComing();
+    // (Only the places that come or go: the level is lowered in the middle of a drive, on just the computer that is too slow already.)
+    const from = Math.min(n, was), to = Math.max(n, was), tufts = (places: number): number => MAX_WOODS + Math.ceil(places * TUFTS_PER_PLACE);
+    for (const c of this.chunks) if (c.active) { this.writePlants(c, from, to); this.writePlants(c, tufts(from), tufts(to)); }
+    this.plantsChanged = true;
     this.packPlants();
   }
 
@@ -222,7 +237,7 @@ export class ChunkManager {
   }
 
   setAhead(metres: number): void {
-    this.ahead = Math.min(metres, (MAX_CHUNKS - 3) * CHUNK.length);
+    this.ahead = Math.min(metres, MOST_AHEAD * CHUNK.length);
   }
 
   /**
@@ -257,14 +272,26 @@ export class ChunkManager {
     const count = last - first + 1;
     for (let i = 0; i < count; i++) {
       const z0 = (back ? last - i : first + i) * CHUNK.length;
-      if (this.chunks.some((c) => c.active && c.z0 === z0)) continue;
+      if (this.standsAt(z0)) continue;
+      if (this.coming?.z0 === z0) { this.finish(this.coming); continue; }
       if (rebuilt >= budget) break;
-      const free = this.chunks.find((c) => !c.active);
+      const free = this.free();
       if (!free) break;
-      this.build(free, z0);
+      this.begin(free, z0);
+      this.finish(free);
       rebuilt++;
     }
     if (rebuilt < budget) this.turning = false;
+    // The next one: where the road will end in a moment.
+    const soon = (Math.floor((playerWorldZ + BEGIN + (back ? 0 : this.ahead)) / CHUNK.length) + (back ? 2 : 0)) * CHUNK.length;
+    if (soon <= last * CHUNK.length || this.turning) this.dropComing();
+    else if (this.coming?.z0 === soon) this.next(this.coming);
+    else if (rebuilt === 0) {
+      this.dropComing();
+      const free = this.free();
+      if (free) { this.begin(free, soon); this.coming = free; this.next(free); }
+    }
+    this.countPosts();
     this.packPlants();
     this.closeEnd(this.ends[0], first * CHUNK.length);
     this.closeEnd(this.ends[1], (last + 1) * CHUNK.length);
@@ -281,8 +308,35 @@ export class ChunkManager {
     mesh.rotation.y = Math.atan(this.road.lateralSlope(z));
   }
 
+  private standsAt(z0: number): boolean {
+    for (const c of this.chunks) if (c.active && c.z0 === z0) return true;
+    return false;
+  }
+
+  /** (The first in the list: what stands at fixed places lies packed at the beginning of its meshes that way, see countPosts.) */
+  private free(): Chunk | null {
+    for (const c of this.chunks) if (!c.active && c !== this.coming) return c;
+    return null;
+  }
+
+  /** The road did not get to the chunk that was on its way (the view turned round, another place or another road). */
+  private dropComing(): void {
+    const c = this.coming;
+    if (!c) return;
+    this.coming = null;
+    this.hideProps(c);
+  }
+
+  /** Lamps, markers, rail posts and houses: the meshes draw no more places than are in use. */
+  private countPosts(): void {
+    let n = 0;
+    for (const c of this.chunks) if (c.active || c === this.coming) n = c.slot + 1;
+    for (const { mesh, per } of this.all) mesh.count = n * per;
+  }
+
   /** Another road: everything along the old one goes, and the next update builds the new one at once. */
   clear(): void {
+    this.dropComing();
     for (const c of this.chunks) {
       if (!c.active) continue;
       c.active = false;
@@ -297,7 +351,7 @@ export class ChunkManager {
   rebase(): void {
     let shift = 0;
     for (const c of this.chunks) {
-      if (!c.active) continue;
+      if (!c.active && c !== this.coming) continue;
       const z = this.physics.localZ(c.z0);
       shift = z - c.roadMesh.position.z;
       c.roadMesh.position.z = c.decorMesh.position.z = c.worksMesh.position.z = z;
@@ -318,13 +372,36 @@ export class ChunkManager {
     }
   }
 
-  private build(c: Chunk, z0: number): void {
+  private begin(c: Chunk, z0: number): void {
     c.z0 = z0;
-    c.active = true;
-    writeChunk(this.road, z0, c.buffers);
+    c.roadMesh.position.z = c.decorMesh.position.z = c.worksMesh.position.z = this.physics.localZ(z0);
+    c.done = 0;
+  }
+
+  /** Whatever is left to do of a chunk, and it is there. */
+  private finish(c: Chunk): void {
+    while (c.done < PIECES) this.next(c);
+    c.active = c.roadMesh.visible = c.decorMesh.visible = true;
+    c.worksMesh.visible = c.buffers.kind !== OPEN;
+    if (c === this.coming) this.coming = null;
+    this.plantsChanged = true;
+  }
+
+  /** One more piece of a chunk that was begun. */
+  private next(c: Chunk): void {
+    const piece = c.done;
+    if (piece >= PIECES) return;
+    c.done++;
+    if (piece === 0) this.writeGround(c);
+    else if (piece === 1) this.writeProps(c);
+    else this.writePlants(c, PLANT_FROM[piece - 2], PLANT_FROM[piece - 1]);
+  }
+
+  private writeGround(c: Chunk): void {
+    const z0 = c.z0;
+    writeChunk(this.road, z0, c.buffers, true);
     const { kind } = c.buffers;
     c.decorMesh.geometry.setIndex(kind === OPEN ? this.open[c.slot] : this.closed[kind]);
-    c.worksMesh.visible = kind !== OPEN;
     if (kind !== OPEN) {
       writeWorks(this.road, z0, c.works);
       const g = c.worksMesh.geometry;
@@ -333,16 +410,12 @@ export class ChunkManager {
       g.setDrawRange(0, c.works.count);
       const middle = z0 + CHUNK.length / 2;
       g.boundingSphere!.center.set(this.road.lateral(middle), this.road.elevation(middle), CHUNK.length / 2);
-      c.worksMesh.position.z = this.physics.localZ(z0);
     }
     for (const mesh of [c.roadMesh, c.decorMesh]) {
       const geo = mesh.geometry;
       for (const name of Object.keys(geo.attributes)) geo.attributes[name].needsUpdate = true;
       geo.computeBoundingSphere();
-      mesh.position.z = this.physics.localZ(z0);
-      mesh.visible = true;
     }
-    this.writeProps(c);
   }
 
   /** Send the slots of one chunk to the graphics card. */
@@ -362,9 +435,11 @@ export class ChunkManager {
     for (const im of this.shade) im.count = 0;
     const sheets = this.plantShadows, slope = this.plantSlope, end = this.plantEnd;
     sheets.begin();
+    const later = this.coming ? this.coming.slot * MAX_PLANTS : this.plantKind.length; // (its plants wait until it is all there)
     for (let i = 0; i < this.plantKind.length; i++) {
+      if (i === later) i += MAX_PLANTS;
       const kind = this.plantKind[i];
-      if (kind === NONE) continue;
+      if (kind === NONE || kind === undefined) continue;
       const dz = from[i * 16 + 14] - eye, out = this.plantOut[i], levels = LEVELS[kind];
       const close = out < NEAR.out && dz > -behind && dz < ahead, level = levels === 1 ? 0 : close && this.near ? 0 : levels === 2 || Math.abs(dz) < MIDDLE ? 1 : 2;
       const m = first[kind] + level, mesh = this.plants[m], at = mesh.instanceMatrix.array, color = mesh.instanceColor!.array, k = n[m]++;
@@ -406,13 +481,12 @@ export class ChunkManager {
   private writeProps(c: Chunk): void {
     const edge = ROAD.outerEdge;
     // Nothing of what lines the road stands in a tunnel: its lamps hang from the vault, its walls are the rail.
-    if (c.buffers.kind === TUNNEL) { this.hideProps(c); this.writePlants(c); return; }
+    if (c.buffers.kind === TUNNEL) { this.hideProps(c); return; }
     for (let i = 0; i < LAMPS_PER_CHUNK; i++) this.stand(this.lamps, c.slot * LAMPS_PER_CHUNK + i, c.z0 + (i + 0.5) * (CHUNK.length / LAMPS_PER_CHUNK), 0);
     for (let i = 0; i < MARKERS_PER_CHUNK; i++) this.stand(this.markers, c.slot * MARKERS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 50 + 10, (i % 2 ? 1 : -1) * (edge + 0.75));
     for (let i = 0; i < RAIL_POSTS_PER_CHUNK; i++) this.stand(this.railPosts, c.slot * RAIL_POSTS_PER_CHUNK + i, c.z0 + Math.floor(i / 2) * 2 + 1, (i % 2 ? 1 : -1) * (edge + 0.2), i % 2 ? 0 : Math.PI);
     this.writeHouses(c);
     for (const { mesh, per } of this.all) this.upload(mesh, c, per);
-    this.writePlants(c);
   }
 
   private writeHouses(c: Chunk): void {
@@ -434,10 +508,10 @@ export class ChunkManager {
     sendPart(color, c.slot * HOUSE_BOXES * 3, HOUSE_BOXES * 3);
   }
 
-  /** Everything that grows or lies there (planting.ts), set on the ground. */
-  private writePlants(c: Chunk): void {
+  /** Everything that grows or lies there (planting.ts) in the places from..to, set on the ground. */
+  private writePlants(c: Chunk, from: number, to: number): void {
     const seed = this.road.seed, chunkIdx = Math.round(c.z0 / CHUNK.length), p = this.plant;
-    for (let i = 0; i < MAX_PLANTS; i++) {
+    for (let i = from; i < to; i++) {
       const at = c.slot * MAX_PLANTS + i, grass = i >= MAX_WOODS;
       const stands = grass ? i - MAX_WOODS < this.planting * TUFTS_PER_PLACE && tuftAt(seed, c.z0, chunkIdx, i, p) : i < this.planting && plantAt(seed, c.z0, chunkIdx, i, p);
       this.plantKind[at] = stands ? p.kind : NONE;
@@ -456,7 +530,6 @@ export class ChunkManager {
         this.plantEnd[at * 3 + 2] = shadowEnd(this.p.y - this.road.elevation(p.z), across * way, p.out);
       }
     }
-    this.plantsChanged = true;
   }
 
   /** Zero-scale matrices in all slots of a chunk. */

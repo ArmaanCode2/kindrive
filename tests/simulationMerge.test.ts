@@ -3,7 +3,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { BODY_ORIGIN_HEIGHT, Simulation } from '../src/game/simulation';
 import { initPhysics, PHYSICS_DT } from '../src/physics/physics';
-import { carsInRange, OUR_LANE_INDEXES, type TrafficCar } from '../src/traffic/conveyor';
+import { carsInRange, OUR_LANE_INDEXES, scheduledCar, type TrafficCar } from '../src/traffic/conveyor';
 import { steerToward } from '../tools/driver';
 
 beforeAll(async () => {
@@ -12,15 +12,14 @@ beforeAll(async () => {
 
 /** Cars that are about to move over (their indicator has just come on) and where they go. */
 function merges(seed: number, count: number): { car: TrafficCar; to: number; t: number }[] {
-  const now: TrafficCar[] = [], later: TrafficCar[] = [], found: { car: TrafficCar; to: number; t: number }[] = [], seen = new Set<number>();
+  const now: TrafficCar[] = [], found: { car: TrafficCar; to: number; t: number }[] = [], seen = new Set<number>();
   for (let t = 40; t < 160 && found.length < count; t += 0.5) {
     const n = carsInRange(seed, t, 1500, 6000, now, OUR_LANE_INDEXES);
     for (let i = 0; i < n && found.length < count; i++) {
       const c = now[i];
       if (c.blink === 0 || seen.has(c.id)) continue;
       seen.add(c.id);
-      const m = carsInRange(seed, t + 5.5, c.z + c.velocity * 5.5 - 1, c.z + c.velocity * 5.5 + 1, later, [c.laneIndex]);
-      const then = later.slice(0, m).find((x) => x.id === c.id);
+      const then = scheduledCar(seed, c.id, t + 5.5);
       if (then && Math.abs(then.offset - c.offset) > 2.5) found.push({ car: { ...c }, to: then.offset, t });
     }
   }

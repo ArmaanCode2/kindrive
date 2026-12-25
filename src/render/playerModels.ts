@@ -5,7 +5,7 @@
 // all another one stands in for it (shownAs). How a material looks and is lit: heroCars.ts and worldShading.ts.
 import * as THREE from 'three';
 import { CAR_IDS, CARS, type CarId } from '../vehicle/cars';
-import { SHAPES, type WheelShape } from '../vehicle/shapes';
+import { ORIGIN, SHAPES, type WheelShape } from '../vehicle/shapes';
 import type { Stand } from './groundShadows';
 import { bright, geometry, join, lampsAt, MAT, part, screenUv, slab, type HeroLamps, type Look } from './heroCars';
 import { OWN_LOOKS, unpackMesh, type CarPack, type CarParts, type Raw } from './models/pack';
@@ -24,7 +24,9 @@ const FILES: Readonly<Record<CarId, readonly [Parts, Parts, () => Promise<{ PACK
   m8: [() => import('./models/m8Fine'), () => import('./models/m8Mid'), () => import('./models/m8')],
   scorpio: [() => import('./models/scorpioFine'), () => import('./models/scorpioMid'), () => import('./models/scorpio')],
 };
-function packOf(id: CarId): CarPack {
+/** The simple file of a car, which came another way (carMaker.ts). */
+export function takePack(id: CarId, pack: CarPack): void { packs[id] ??= pack; }
+export function packOf(id: CarId): CarPack {
   const p = packs[id];
   if (!p) throw new Error(`the model of the ${id} is not here (loadCar)`);
   return p;
@@ -78,13 +80,21 @@ export function loadCar(id: CarId, level: 0 | 1 | 2): Promise<void> {
   }
   return p;
 }
+/** All that was made of a car at a level, for a page that did not make it itself (carMaker.ts). The unpacked meshes stay here: `whole` and the others have all of them. */
+export const madeOf = (id: CarId, level: Level): [string, unknown][] => [...cache].filter(([key]) => { const [what, car, of] = key.split(' '); return what !== 'raw' && car === id && of === String(level); });
+/** The other side of it: from now on this level is here and ready, as if its file had come and its `steps` were done. */
+export function takeMade(id: CarId, level: 0 | 1, made: readonly (readonly [string, unknown])[]): void {
+  for (const [key, v] of made) if (!cache.has(key)) cache.set(key, v);
+  here[place(id, level)] = ready[place(id, level)] = true;
+}
 /** The level that can be drawn when `wanted` is asked for. */
 export const drawable = (id: CarId, wanted: number): Level => { const l = Math.min(3, Math.max(0, wanted)) as Level; return l >= 2 || hasCar(id, l) ? l : 2; };
 
 /** One part of a car at a level that is here; null: the car has no such part. */
 function raw(id: CarId, what: keyof CarParts, level: Level): Raw | null {
   return once(`raw ${id} ${what} ${level}`, () => {
-    const pack = packOf(id), q = (level === 3 ? pack.far : level === 2 ? pack.low : loaded.get(`${id} ${level}`)!)[what];
+    // (A level that was made elsewhere has no file here: nobody should ask for more of it, and if somebody does, the simple one does.)
+    const pack = packOf(id), q = (level === 3 ? pack.far : level === 2 ? pack.low : loaded.get(`${id} ${level}`) ?? pack.low)[what];
     return { r: q ? unpackMesh(q) : null };
   }).r;
 }
@@ -199,7 +209,7 @@ export class PlayerModel {
     return this.one('screen', () => { const screen = drawn(this.id, part(this.panes, (m) => m === MAT.screen)), corners = screenUv(screen); return { screen: sphered(screen), corners }; });
   }
 
-  /** The whole car in one mesh with its wheels, dark side windows and nothing where the windscreen was: a wreck (glass.ts draws what is left of the glass). */
+  /** The whole car in one mesh with its wheels, dark side windows and nothing where the windscreen was: a wreck, its origin where physics has it (glass.ts draws what is left of the glass). */
   get whole(): THREE.BufferGeometry {
     return this.one('whole', () => {
       const s = SHAPES[this.id], [wide, high] = rearWheel(this.id), parts = [this.body.clone(), this.windows.clone()];
@@ -208,7 +218,7 @@ export class PlayerModel {
         g.applyMatrix4(new THREE.Matrix4().makeScale(sx, sy, sy)); if (side < 0) g.rotateY(Math.PI);
         parts.push(g.translate(side * w.x, w.radius, w.z));
       }
-      return join(parts);
+      return join(parts).translate(0, -ORIGIN, 0);
     });
   }
 
@@ -231,9 +241,10 @@ export function playerCar(car: CarId, wanted = 2): PlayerModel {
   return models[place(id, level)] ??= new PlayerModel(id, level);
 }
 
-/** Everything that has to be made before a car can be drawn at a level that is here, in pieces of a few milliseconds each. After the last one `readyLevel` knows it. */
+/** Everything that has to be made before a car can be drawn at a level that is here, in pieces of a few milliseconds each (none if all is made). After the last one `readyLevel` knows it. */
 export function steps(car: CarId, level: Level): (() => void)[] {
   const m = playerCar(car, level), id = m.id;
+  if (ready[place(id, m.level)]) return [];
   return [() => raw(id, 'body', m.level), () => void m.body, () => void m.hood, () => { void m.windows; void m.screen; }, () => void playerWheel(id, m.level), () => void playerWheel(id, m.level, true), () => void m.whole, () => { ready[place(id, m.level)] = true; }];
 }
 

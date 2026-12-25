@@ -495,8 +495,8 @@ function writeBoxes(road: Road, z0: number, list: readonly { offset: number; hei
   }
 }
 
-/** Fill buffers for the chunk starting at world distance z0. */
-export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
+/** Fill buffers for the chunk starting at world distance z0. `drawn`: only what is drawn of it (the simulation has buffers of its own). */
+export function writeChunk(road: Road, z0: number, buf: ChunkBuffers, drawn = false): void {
   // Asphalt runs right up to the foot of the median barrier so no gap shows.
   const inner = BARRIER_HALF;
   const outer = ROAD.outerEdge;
@@ -592,8 +592,9 @@ export function writeChunk(road: Road, z0: number, buf: ChunkBuffers): void {
       vert(off, middles[m] - y0, gx / len, 1 / len, gz / len, COLOR);
       buf.decor.roadX[d - 1] = MIDDLE_LANE + off;
     }
-    writeColliderRow(road, r, z0, buf.collider.vertices, roofed);
+    if (!drawn) writeColliderRow(road, r, z0, buf.collider.vertices, roofed);
   }
+  if (drawn) return;
   writeBarrierWalls(road, z0, buf.walls);
   if (roofed) writeTube(road, z0, buf.tube);
 }

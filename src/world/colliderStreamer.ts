@@ -8,6 +8,8 @@ import type { Road } from './road';
 
 const BEHIND = 2;
 const AHEAD = 3;
+/** This far before the next chunk's collision is needed its numbers are worked out, metres: then the step that builds it has only that to do. */
+const EARLY = 30;
 
 interface Slot { collider: ChunkCollider; z0: number; active: boolean }
 
@@ -15,6 +17,8 @@ export class ColliderStreamer {
   private readonly slots: Slot[] = [];
   // One shared scratch buffer: Rapier copies the trimesh when the collider is created.
   private readonly buffers = createChunkBuffers();
+  /** The chunk whose numbers are in there. */
+  private written = Number.NaN;
 
   constructor(private readonly road: Road, physics: PhysicsWorld) {
     for (let i = 0; i < BEHIND + AHEAD + 2; i++) this.slots.push({ collider: new ChunkCollider(physics), z0: 0, active: false });
@@ -41,14 +45,22 @@ export class ColliderStreamer {
         if (this.has(z0)) continue;
         const free = this.freeSlot();
         if (!free) return built;
-        writeChunkCollider(this.road, z0, this.buffers);
+        this.write(z0);
         free.collider.rebuild(this.buffers, z0);
         free.z0 = z0;
         free.active = true;
         built++;
       }
     }
+    const next = (last + 1) * CHUNK.length;
+    if (built === 0 && next - worldZ < AHEAD * CHUNK.length + EARLY) this.write(next);
     return built;
+  }
+
+  private write(z0: number): void {
+    if (this.written === z0) return;
+    writeChunkCollider(this.road, z0, this.buffers);
+    this.written = z0;
   }
 
   /** Whether road collision exists at world z (its chunk is built). */
@@ -68,6 +80,7 @@ export class ColliderStreamer {
 
   /** Another road: nothing of the old one is left standing. The next update builds the new one. */
   clear(): void {
+    this.written = Number.NaN;
     for (const s of this.slots) { s.active = false; s.collider.hide(); }
   }
 

@@ -70,7 +70,7 @@ describe('traffic claims', () => {
   it('applyClaim drops a car with a body from the schedule and never brings it back', () => {
     const sim = new Simulation(42);
     sim.restartRun(3, 0);
-    sim.syncRunTime(10);
+    sim.syncRunTime(30); // (the first cars come by the start after sixteen seconds)
     for (let i = 0; i < 600 && sim.traffic.activeCount() === 0; i++) sim.step({ throttle: 1, brake: 0, steer: 0, handbrake: false });
     const [id] = sim.traffic.entries.keys();
     expect(id).toBeDefined();
@@ -89,7 +89,7 @@ describe('traffic claims', () => {
       const sim = fastInSlowLane(2); // lane 2 (fast lane) at 30 m/s, 2.3 km from the start's cleared zone
       if (claim >= 0) sim.applyClaim(claim);
       const firstSeen = new Map<number, number>();
-      for (let i = 0; i < 60 * 8; i++) {
+      for (let i = 0; i < 60 * 14; i++) {
         sim.step({ throttle: 1, brake: 0, steer: laneKeep(sim, 2), handbrake: false, analog: true });
         for (const id of sim.traffic.entries.keys()) if (!firstSeen.has(id)) firstSeen.set(id, i);
       }
