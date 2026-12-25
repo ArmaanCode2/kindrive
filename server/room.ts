@@ -3358,12 +3358,12 @@ export class Room<S> {
    */
   private toLobby(st: RoomState): void {
     this.lastCatches(st);
-    // Whoever only watched the end counts for the next start again: they have the results before them, and nobody would wait for them.
-    for (const p of st.players) {
-      if (p === null || !p.away || p.hidden || !p.connected || this.now - Math.max(p.activeAt, p.outSince ?? 0) > WATCHES_FOR_MS) continue;
+    // Whoever only watched the end counts for the next start again: they have the results before them, and nobody would wait for them. (Not whose car fell silent: nobody was there.)
+    st.players.forEach((p, i) => {
+      if (p === null || !p.away || p.hidden || !p.connected || st.outcomes[i]?.outcome === 'lost' || this.now - Math.max(p.activeAt, p.outSince ?? 0) > WATCHES_FOR_MS) return;
       p.away = false;
       p.activeAt = this.now;
-    }
+    });
     st.results = this.buildResults(st);
     st.raced = st.results !== null && st.run !== null ? { ...st.run.race } : null;
     if (st.run !== null) this.countWins(st, st.run, st.results); // (saved with the results)

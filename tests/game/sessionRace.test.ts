@@ -190,3 +190,33 @@ describe('a wish on its way when the leader goes on to another mode', () => {
     expect([room(), me.endless, me.bumping]).toEqual([[true, true], true, true]);
   });
 });
+
+describe('teams for Co-pilot', () => {
+  const lobby = () => {
+    me = new MultiplayerSession({ code: 'ABC234', url: 'ws://x', nickname: 'Me', clientId: 'cid-me', host, localNow: () => h.t, createConnection: (o) => (link = new Link(o)) });
+    me.connect(); h.join('b', { build: BUILD_ID }); link.pump();
+  };
+  const seats = () => h.room.snapshot()!.players.map((p) => p.role);
+
+  it('come at once, and are asked for no more once every driver has a guide', () => {
+    lobby(); me.chooseRace(choiceOf('copilot', 5)); me.makeTeams(); link.pump();
+    expect(seats()).toEqual(['driver', 'passenger']);
+    for (let i = 0; i < 100; i++) frame(100);
+    expect(told('teams')).toBe(1);
+  });
+  it('come also when the room has missed the mode, or the wish itself', () => {
+    for (const lost of ['race', 'teams'] as const) {
+      h = new Harness(); lobby();
+      link.deaf = lost === 'race'; me.chooseRace(choiceOf('copilot', 5));
+      link.deaf = lost === 'teams'; me.makeTeams(); link.deaf = false; link.pump();
+      expect(seats(), lost).toEqual(['driver', 'driver']);
+      for (let i = 0; i < 60; i++) frame(100);
+      expect(seats(), lost).toEqual(['driver', 'passenger']);
+    }
+  });
+  it('are not made any more once the leader has picked another mode', () => {
+    lobby(); me.chooseRace(choiceOf('copilot', 5)); link.deaf = true; me.makeTeams(); link.deaf = false; me.chooseRace({ ...CRUISE });
+    for (let i = 0; i < 100; i++) frame(100);
+    expect(seats()).toEqual(['driver', 'driver']);
+  });
+});
