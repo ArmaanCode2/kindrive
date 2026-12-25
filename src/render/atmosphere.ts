@@ -61,7 +61,7 @@ const NONE: Rgb = [0, 0, 0];
 // A clear sky by the sun's height in degrees. Between two entries everything is mixed. Morning and evening have their own,
 // the same ones by night and by day, where one takes over from the other.
 // (The night is lighter toward the horizon: hills, trees and cars stand out against it.)
-const NIGHT = key(-13, [0x03060f, 0x0a1836, 0x1c3564, 0x9db9ff, 0x3a5aa0, 0x0e131f], NONE, 0.42, 0.95, 1.4);
+const NIGHT = key(-13, [0x03060f, 0x09162f, 0x172c55, 0x9db9ff, 0x3a5aa0, 0x0e131f], NONE, 0.42, 0.95, 1.4);
 const HIGH = key(20, [0x3a78c8, 0x86aeda, 0xccd9e2, 0xffe8c4, 0xc8dbf6, 0x6b6450], NONE, 4.3, 1.9, 1.08);
 const NOON = key(34, [0x3373c6, 0x82abdc, 0xb8d4ec, 0xfff1da, 0xcfe2ff, 0x6b6752], NONE, 4.4, 1.9, 1.08);
 /** Purple overhead, fire at the horizon, the land going dark; then the blue quarter of an hour. */
