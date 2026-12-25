@@ -1196,7 +1196,7 @@ export class MultiplayerSession {
     const conn = this.conn;
     const run = runToStart(this.state, this.appliedRunId);
     // Not a run our car already crashed in (a reload before the room heard of it), nor before it is back: until then it would stand at the start.
-    if (run && canStart && conn && conn.clock.synced && !this.crashedIn(run.runId, this.roomLife) && !(this.presentRunMs() < (findPlayer(this.state.room, this.state.you)?.back?.ms ?? 0))) {
+    if (run && canStart && conn && conn.clock.synced && !this.crashedIn(run.runId, this.roomLife) && !(this.presentRunMs() < (findPlayer(this.state.room, this.state.you)?.back?.ms ?? Number.NEGATIVE_INFINITY))) {
       this.bumps = host.setBumps?.(run.bumping === true) ?? null;
       this.tune = this.tuneOf(this.state.you, 0);
       host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky, run.race, this.tune, levelOf(run.race, run.traffic));

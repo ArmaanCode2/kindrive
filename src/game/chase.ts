@@ -13,10 +13,12 @@ export const CATCH_MS = 8000;
 /** A gap of no more than this is forgiven (a lorry in between, a corner, a place that came late): the clock waits. */
 export const CATCH_GAP_MS = 1000;
 /**
- * A crash is no way out: the clock stands while the runner is away and for so long after that, and goes on as soon as police are behind them again. From then on it is a clock like any other.
+ * A crash is no way out: the clock stands while the runner is away and for so long after that, and goes on as soon as police are behind them again. Once they are found it is a clock like any other.
  * Only time with police behind them counts, however far: whoever stays back while the police are ahead gains nothing by it.
  */
 export const CATCH_KEPT_MS = 15_000;
+/** Police have been behind them again for so long: found. (A car that only flashes past is not, and what one page sees of that another one does not.) */
+const FOUND_MS = 1000;
 /** How far behind counts, and how far to the side (about one lane), m, from middle to middle. */
 export const CATCH_BEHIND_M = 30;
 export const CATCH_SIDE_M = 5;
@@ -108,8 +110,9 @@ export class CatchClocks {
   readonly by = new Int32Array(MAX_PLAYERS).fill(-1);
   private readonly seenAt = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
   private readonly at = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
-  /** The clock stands until then, or until police are behind again (CATCH_KEPT_MS). */
+  /** The clock stands until then, or until they are found (CATCH_KEPT_MS); and how long police have been behind them since the crash, ms. */
   private readonly kept = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
+  private readonly found = new Float64Array(MAX_PLAYERS);
   /** At the last moment no police were behind them at all: that time does not run out. */
   private readonly free = new Uint8Array(MAX_PLAYERS);
 
@@ -118,7 +121,7 @@ export class CatchClocks {
   /** The runner in `slot` has crashed and is off the road at `t`. */
   away(slot: number, t: number): void {
     this.at[slot] = t;
-    this.free[slot] = 0;
+    this.free[slot] = this.found[slot] = 0;
     if (this.ms[slot] > 0) this.kept[slot] = t + this.keep;
   }
 
@@ -138,7 +141,7 @@ export class CatchClocks {
     if (by >= 0) {
       this.ms[slot] = goesOn && passed > 0 ? this.ms[slot] + passed : kept ? this.ms[slot] : 0;
       this.seenAt[slot] = t;
-      this.kept[slot] = Number.NEGATIVE_INFINITY;
+      if (goesOn && passed > 0 && (this.found[slot] += passed) >= FOUND_MS) this.kept[slot] = Number.NEGATIVE_INFINITY;
       this.by[slot] = by; // (another car takes over the clock)
     } else if (!goesOn && !kept) this.ms[slot] = 0;
     return this.ms[slot];

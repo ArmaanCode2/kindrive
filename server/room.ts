@@ -830,7 +830,7 @@ export class AlarmPlan {
 
 /** A wreck somebody simulates: whose, since when (room's clock and run time), what was last said of it, and where that stands in `told`. */
 /** `t0`: of its run, which may be over when the last notes come. */
-interface WreckTrack { slot: number; t0: number; firstMs: number; lastMs: number; notes: number; x: number; y: number; z: number; }
+interface WreckTrack { slot: number; t0: number; firstMs: number; lastMs: number; notes: number; x: number; y: number; z: number }
 
 interface Conn<S> {
   sock: S;
