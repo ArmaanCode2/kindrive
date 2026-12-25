@@ -74,7 +74,7 @@ function buildRolePicker(container: HTMLElement, c: RoleChoices, actions: RolePi
       title.textContent = `Ride with ${car.nickname}`;
       const seats = el('div', 'role-seats');
       for (const s of car.seats) {
-        const label = s.mine ? `${s.name} (you)` : s.takenBy !== null ? `${s.name}: ${s.takenBy}` : s.name;
+        const label = !s.mine && s.takenBy !== null ? `${s.name}: ${s.takenBy}` : s.name; // (ours is the picked one)
         const b = choice(label, s.mine, () => actions.chooseRole('passenger', { car: car.driver, seat: s.seat }), 'role-seat');
         b.dataset.car = String(car.driver);
         b.dataset.seat = String(s.seat);
