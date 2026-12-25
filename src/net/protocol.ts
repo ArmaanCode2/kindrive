@@ -598,8 +598,7 @@ export const MAX_WRECK_NOTES = 24;
 export const WRECK_NOTES_FOR_MS = 60_000;
 /** The room keeps at most this many claims whose wrecks still lie there (later ones are ignored). */
 export const MAX_CLAIMS_PER_RUN = 256;
-/** And of all others only which cars they were: so many a run, and so many in one message. */
-export const MAX_GONE = 4096;
+/** And of all others only which cars they were, the newest ones: nobody is near the older ones any more. */
 export const MAX_GONE_IDS = 1000;
 /** Crash detection is off this long after run time 0 (spawn settling, countdown bumps). */
 export const CRASH_DETECT_GRACE_MS = 2000;

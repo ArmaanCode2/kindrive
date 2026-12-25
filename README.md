@@ -96,14 +96,14 @@ For 3 to 8 drivers (it works with 2). One of you is the police, two with five or
 
 - A police car that stays right behind you for 8 seconds, within 30 m and about one lane, turns you into police too. The sign on your screen counts the seconds. Shake them off for a second and the clock starts over. Another police car may take over the clock. In heavy traffic and rush hour they count from 50 m behind you, and it takes three seconds to shake them off.
 - Only a police car can make you police. Whoever joins them drives on from where they are, in a faster car, and can catch nobody for the first 3 seconds.
-- A crash costs you time and nothing else: [endless respawns](#endless-respawns) are on here, for both sides. Runners stay runners. But a crash is no way out: the clock waits where it stood and goes on if police are behind you again within 15 seconds. With the switch off, a runner who crashes is out; the police always come back.
+- A crash costs you time and nothing else: [endless respawns](#endless-respawns) are on here, for both sides. Runners stay runners. But a crash is no way out: the clock waits where it stood and goes on if police are behind you again within 15 seconds, and while all of them are ahead of you that time does not run out. With the switch off, a runner who crashes is out; the police always come back.
 - Underneath all runners drive the same car, whatever it looks like, and the police a faster one: 275 instead of 239 km/h, nearly half as much engine again, and more grip and brakes. Bumping is on to begin with; the leader can switch it off.
-- A police car sees the name and the distance over the runner it is after, hears on the radio when a colleague is right behind somebody, and may come back to the others with R when it is far behind (400 m; on full roads 200 m).
+- A police car that has overtaken everybody reads who is next behind it and how far away: let them pass. It sees the name and the distance over the runner it is after, hears on the radio when a colleague is right behind somebody, and may come back to the others with R when it is far behind (400 m; on full roads 200 m).
 - **Boost** for runners: every close pass fills a third of a bar, passes in a row more. When it is full, F (gamepad: X) gives 4 seconds of a much stronger engine. Whoever slips away when more than half of the clock had run off gets a full bar at once.
 - **Spikes** for the police: from 45 seconds after the start on, once a minute, F lays a strip 500 m ahead of the runner in front, on their lane. Everybody is told where it lies. Whoever drives over it, police too, has less grip and no pull over 150 km/h for 4 seconds.
 - When half of the runners are caught, a **helicopter** follows whoever is in front (with two or more runners at the start).
 - If all police leave the game, the runner furthest back takes over: there would be no chase without them.
-- It ends when nobody is left to catch, or when the time is up (40 seconds per kilometre). Everybody who got away wins; if nobody did, the police who began win.
+- It ends when nobody is left to catch, or when the time is up (40 seconds per kilometre). Everybody who got away wins; if nobody did, the police who began win, and so does everybody who was caught and then caught somebody else.
 
 ## Co-pilot
 
@@ -133,6 +133,7 @@ Whoever crashes is back on the road after 3.5 seconds (Co-pilot: 5): 50 m behind
 - **Solo:** a switch in the start menu. The way to your first crash is what counts for your record.
 - Friends in your car stay in their seats.
 - A car that nobody drives does not come back for ever: after three crashes in a row without a touch of the controls it is out, so that the run can end.
+- In a room, whoever stands still for a minute and a half without touching keys, mouse or gamepad while somebody else is in the run is asked **Still there?** Without an answer they leave the car 15 seconds later. A key now and then is enough to go on talking at the side of the road.
 
 ## Bumping
 

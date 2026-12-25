@@ -79,6 +79,13 @@ describe('which runs have endless respawns', () => {
     expect(a.last('error')?.code).toBe('BAD_MESSAGE');
   });
 
+  it('cannot be picked where a mode has none: it would be on in the next one', () => {
+    const r = new Run(2, choiceOf('last'), true);
+    expect(r.room.endless).toBeUndefined();
+    r.h.advance(1000); r.h.send(r.socks[0], { t: 'race', race: { ...CRUISE } });
+    expect(r.room.endless).toBeUndefined();
+  });
+
   it('are as they were before a chase, also after the room slept', () => {
     const r = new Run(2, { ...CRUISE }, null), [a] = r.socks;
     r.h.send(a, { t: 'race', race: choiceOf('chase', 5) });
@@ -157,6 +164,7 @@ describe('a crash with endless respawns', () => {
       expect(r.p(0)).toMatchObject({ status: 'driving', back: { life: hit } });
       expect(r.p(0).back!.ms - at).toBe(BLIND_BACK_MS);
       expect(r.p(1).status).toBe('riding');
+      expect(r.h.stored!.play!.blind![0].hits).toBe(hit); // (saved at once: nothing else knows of it when the room falls asleep)
       r.z[0] -= 200; r.pass(BLIND_BACK_MS + 3000);
     }
     r.h.send(r.socks[0], { t: 'leaveCar' });

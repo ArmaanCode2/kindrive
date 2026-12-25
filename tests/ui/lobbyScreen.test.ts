@@ -3,12 +3,12 @@
 import { CRUISE, RANDOM_SKY } from '../protocol6';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PARTY } from '../../src/game/party';
-import { choiceOf, type RaceChoice } from '../../src/game/race';
+import { choiceOf, type Mode, type RaceChoice } from '../../src/game/race';
 import { BUILD_ID, type DeniedReason, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
 import { Fold, nextStep, roadLine, seatLine } from '../../src/ui/lobbyGroups';
 import { LobbyScreen } from '../../src/ui/lobbyScreen';
 import { initialLobbyState, lobbyReducer, lobbyView, type LobbyView } from '../../src/ui/lobbyState';
-import { modePicker } from '../../src/ui/modePicker';
+import { cardOf, MODE_CARDS, modePicker } from '../../src/ui/modePicker';
 import { skyPicker } from '../../src/ui/skyPicker';
 import { openPage, Tag } from './page';
 
@@ -311,5 +311,17 @@ describe('the amber button', () => {
     lobby.render(lobbyView(initialLobbyState('ABC234')));
     expect(amber()).toEqual([]); expect(nextStep(lobbyView(initialLobbyState('ABC234')))).toBeNull();
     expect(page.querySelectorAll('.btn').filter((b) => b.shown).map((b) => b.textContent)).toEqual(['Cancel']);
+  });
+});
+
+describe('the card of a mode', () => {
+  it('says what a crash does there, with endless respawns and without', () => {
+    const says = (m: Mode, endless: boolean): string => cardOf(m, endless).join(' ');
+    for (const m of ['cruise', 'race', 'copilot'] as const) { expect(cardOf(m, false)).toEqual(MODE_CARDS[m]); expect(says(m, true)).not.toMatch(/ends your run|puts you out|hearts/); }
+    expect([says('cruise', true), says('race', true)]).toEqual([expect.stringContaining('A crash only costs you time.'), expect.stringContaining('A crash only costs you time.')]);
+    expect(says('copilot', true)).toContain('A hard hit costs 5 seconds.');
+    expect(cardOf('chase', true)).toEqual(MODE_CARDS.chase);
+    expect(says('chase', false)).toContain('A runner who crashes is out.'); expect(says('chase', false)).not.toContain('only costs you time');
+    for (const endless of [false, true]) expect(cardOf('last', endless)).toEqual(MODE_CARDS.last);
   });
 });

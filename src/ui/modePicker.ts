@@ -1,7 +1,7 @@
 // The mode of the room in the lobby: which one, how far, its switches, and in three lines how it goes. The room's leader
 // picks, everyone else sees what was picked. Built once; only values, texts and state change.
 import { nextRound, PARTY } from '../game/party';
-import { choiceOf, LENGTHS, type Mode, modeOf, MODES, type RaceChoice } from '../game/race';
+import { choiceOf, endlessOf, LENGTHS, type Mode, modeOf, MODES, type RaceChoice } from '../game/race';
 import { el, isolateKeys } from './dom';
 
 export const MODE_NAMES: Record<Mode, string> = { cruise: 'Cruise', race: 'Race', last: 'Last one out', chase: 'Police chase', copilot: 'Co-pilot' };
@@ -18,6 +18,19 @@ export const MODE_CARDS: Record<Mode, readonly string[]> = {
   last: ['Be the last car still driving.', 'After a minute the car in last place goes out, then again and again.', 'Traffic and weather get worse. A crash puts you out too.'],
 };
 
+/** What the card says of a crash as the mode usually is, and with the switch for endless respawns the other way. */
+const CRASH_LINES: Partial<Record<Mode, readonly [string, string]>> = {
+  cruise: ['A crash ends your run. Then you can ride with a friend.', 'A crash only costs you time.'],
+  race: ['A crash puts you out.', 'A crash only costs you time.'],
+  chase: ['A crash only costs you time.', 'A runner who crashes is out.'],
+  copilot: ['Three hearts: a hard hit costs one and 5 seconds.', 'A hard hit costs 5 seconds.'],
+};
+/** The card of a mode, with endless respawns or without. */
+export function cardOf(m: Mode, endless: boolean): readonly string[] {
+  const line = CRASH_LINES[m];
+  return line && endless !== (m === 'chase') ? MODE_CARDS[m].map((l) => l.replace(line[0], line[1])) : MODE_CARDS[m];
+}
+
 /** All modes in turn: an entry of its own in the list. */
 const PARTY_ENTRY = 'party';
 export const PARTY_NAME = 'Party night';
@@ -32,8 +45,8 @@ export interface ModePicker {
   readonly root: HTMLDivElement;
   /** Co-pilot: what is missing in the teams, and the button that makes them. It belongs beside the seats (lobbyScreen.ts puts it there). */
   readonly teams: HTMLDivElement;
-  /** Show a choice. `editable` false: somebody else's (the leader's). `drivers`: how many would drive now; `people`: how many are here; `guided`: every driver has somebody in front. */
-  show(race: Readonly<RaceChoice>, editable: boolean, drivers: number, people: number, guided: boolean): void;
+  /** Show a choice. `editable` false: somebody else's (the leader's). `drivers`: how many would drive now; `people`: how many are here; `guided`: every driver has somebody in front; `endless`: the switch for endless respawns. */
+  show(race: Readonly<RaceChoice>, editable: boolean, drivers: number, people: number, guided: boolean, endless?: boolean): void;
 }
 
 /** `onTeams` null: the small one in the run menu, without the card that explains the mode and without seats (they are taken in the lobby). */
@@ -102,7 +115,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
   taps.addEventListener('change', pick);
   return {
     root, teams: teamsRoot,
-    show(race, editable, drivers, people, guided) {
+    show(race, editable, drivers, people, guided, endless = false) {
       // (In a party night there is nothing to choose: every round is as it is.)
       const m = modeOf(race), party = race.party === true, entry = party ? PARTY_ENTRY : m, key = `${entry} ${m}`, lengths = LENGTHS[m], title = editable ? '' : 'The room leader picks this';
       now = race; here = drivers;
@@ -114,9 +127,11 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
         clothLabel.hidden = tapsLabel.hidden = party || m !== 'copilot';
         teamsRoot.hidden = m !== 'copilot';
       }
-      if (carded !== key) {
-        carded = key;
-        (party ? [`Next: ${MODE_NAMES[m]}. ${MODE_CARDS[m][0]}`, ...MODE_CARDS[m].slice(1).map((l) => l.replace(SEATS_MOVE, ''))] : MODE_CARDS[m]).forEach((text, i) => { lines[i].textContent = text; });
+      const back = endlessOf(race, endless);
+      if (carded !== `${key} ${back}`) {
+        carded = `${key} ${back}`;
+        const says = cardOf(m, back);
+        (party ? [`Next: ${MODE_NAMES[m]}. ${says[0]}`, ...says.slice(1).map((l) => l.replace(SEATS_MOVE, ''))] : says).forEach((text, i) => { lines[i].textContent = text; });
       }
       if (mode.value !== entry) mode.value = entry;
       const stays = !editable || !party || modeOf(nextRound(race, drivers)) === m; // (alone there is only the race)

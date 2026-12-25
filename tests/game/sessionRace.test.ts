@@ -1,7 +1,7 @@
 // Race mode between this page's session and the real room logic: the leader's choice, the time at the gate, the touch.
 import { beforeEach, describe, expect, it } from 'vitest';
 import { MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
-import { gateZ, type RaceChoice } from '../../src/game/race';
+import { choiceOf, CRUISE, gateZ, type RaceChoice } from '../../src/game/race';
 import { createSnapshot } from '../../src/game/snapshot';
 import { encodeCarState } from '../../src/net/codec';
 import type { CarStateRecord, ConnectionState, RoomConnection, RoomConnectionOptions } from '../../src/net/contracts';
@@ -18,6 +18,8 @@ class Link implements RoomConnection {
   room = null; you = -1; sock!: Sock; deaf = false;
   readonly controls: ClientMessage[] = [];
   private read = 0;
+  /** A new socket. */
+  again(): void { this.read = 0; }
   constructor(readonly opts: RoomConnectionOptions) {}
   connect(): void { this.sock = h.connect('me'); h.send(this.sock, this.opts.hello); this.pump(); }
   close(): void {}
@@ -40,13 +42,14 @@ const at = (z: number) => { snapshot.originZ = 0; snapshot.carCurr.z = snapshot.
 const told = (t: ClientMessage['t']) => link.controls.filter((m) => m.t === t).length;
 
 /** Me (the leader) and one friend, a race of 5 km under way. */
-function racing(strict = false): Sock {
+function racing(strict = false, endless = false): Sock {
   me = new MultiplayerSession({ code: 'ABC234', url: 'ws://x', nickname: 'Me', clientId: 'cid-me', host, localNow: () => h.t, createConnection: (o) => (link = new Link(o)) });
   me.connect();
   const b = h.join('b', { build: BUILD_ID });
   link.pump();
   me.chooseRace({ km: 5, strict });
   expect(me.race).toEqual({ km: 5, strict }); expect(h.room.snapshot()?.race).toEqual({ km: 5, strict });
+  if (endless) me.chooseEndless(true);
   me.toggleReady(); h.send(b, { t: 'ready', ready: true }); link.pump();
   frame(); h.toT0(); at(20); frame();
   return b;
@@ -98,10 +101,84 @@ describe('a race through the session', () => {
   });
   it('and does nothing in an open one', () => { racing(false); h.advance(5000); me.reportTouch(); expect(told('touch')).toBe(0); expect(h.player(0)?.status).toBe('driving'); });
 
+  it('caught by the police just before the gate: the time at the gate is told no more', () => {
+    drive(racing(), 90); at(gateZ(5) + 1);
+    link.deaf = true; me.reportFinish(snapshot.runTime * 1000 + 90_000);
+    expect(told('finish')).toBe(1);
+    link.opts.events.onMessage({ t: 'room', room: { ...h.room.snapshot()!, play: { chase: { first: 0b10, runners: 1, joined: [{ slot: 0, ms: 85_000, by: 1 }] } } } });
+    for (let i = 0; i < 6; i++) frame(600);
+    expect(me.chase).not.toBeNull();
+    expect(told('finish')).toBe(1);
+  });
+
   it('somebody else picks: ours is not sent', () => {
     const b = h.join('b', { build: BUILD_ID });
     me = new MultiplayerSession({ code: 'ABC234', url: 'ws://x', nickname: 'Me', clientId: 'cid-me', host, localNow: () => h.t, createConnection: (o) => (link = new Link(o)) });
     me.connect(); me.chooseRace({ km: 20, strict: false }); expect(told('race')).toBe(0);
     h.send(b, { t: 'race', race: { km: 10, strict: true } }); link.pump(); expect(me.race).toEqual({ km: 10, strict: true });
+  });
+});
+
+describe('leaving the car', () => {
+  it('is said again until the room has heard it, and no place of the car goes out meanwhile', () => {
+    racing(); frame(1000);
+    let places = 0;
+    const send = link.sendCarState.bind(link); link.sendCarState = (rec) => { places++; send(rec); };
+    link.deaf = true; me.leaveCar();
+    expect(told('leaveCar')).toBe(1);
+    for (let i = 0; i < 5; i++) frame(500);
+    expect([told('leaveCar'), places]).toEqual([3, 0]);
+    expect(h.player(0)?.status).toBe('driving');
+    link.deaf = false; frame(600);
+    expect([told('leaveCar'), h.player(0)?.status]).toEqual([4, 'out']);
+    for (let i = 0; i < 5; i++) frame(600);
+    expect(told('leaveCar')).toBe(4);
+  });
+
+  it('knows whether somebody waits for the end of the run', () => {
+    const b = racing();
+    expect(me.othersInRun).toBe(true);
+    h.drop(b); link.pump();
+    expect(me.othersInRun).toBe(false);
+  });
+});
+
+describe('a room that was started again', () => {
+  it('hears of the crash it has forgotten, and the car comes back', () => {
+    const s = (pz: number) => ({ px: 0, py: 0, pz, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 20, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1 });
+    racing(false, true);
+    const forgets = structuredClone(h.stored!), life = () => h.player(0)?.back?.life ?? 0;
+    const sees = (ms: number) => { for (let left = ms; left > 0; left -= 100) { if (me.driving) snapshot.runTime = me.runMs() / 1000; frame(100); } };
+    sees(5000); at(200); sees(200);
+    me.reportCrash(snapshot.runTime * 1000, s(200)); sees(6000);
+    expect(life()).toBe(1);
+    at(300); sees(200); me.reportCrash(snapshot.runTime * 1000, s(300)); sees(500);
+    expect(life()).toBe(2);
+    // The room comes from what it saved last, and every page has to come in again.
+    h.stored = forgets; h.room = h.make();
+    link.sock = h.connect('me'); link.again(); h.send(link.sock, link.opts.hello); link.pump();
+    h.join('b', { build: BUILD_ID }); link.pump();
+    expect([h.room.snapshot()!.phase, life()]).toEqual(['running', 0]);
+    sees(3000);
+    expect(life()).toBe(2);
+    sees(5000);
+    expect([life(), h.player(0)?.status]).toEqual([2, 'driving']);
+    at(400); sees(200); me.reportCrash(snapshot.runTime * 1000, s(400)); sees(300);
+    expect(life()).toBe(3); // (it was on the road again)
+  });
+});
+
+describe('a wish on its way when the leader goes on to another mode', () => {
+  it('respawns and bumping are as they were before the chase', () => {
+    me = new MultiplayerSession({ code: 'ABC234', url: 'ws://x', nickname: 'Me', clientId: 'cid-me', host, localNow: () => h.t, createConnection: (o) => (link = new Link(o)) });
+    me.connect();
+    const room = () => { const r = h.room.snapshot()!; return [r.endless === true, r.bumping === true]; };
+    const wait = () => { for (let i = 0; i < 8; i++) frame(600); };
+    me.chooseEndless(true); me.chooseBumping(true); wait();
+    me.chooseRace(choiceOf('chase', 5)); wait();
+    expect(room()).toEqual([true, true]);
+    link.deaf = true; me.chooseEndless(false); me.chooseBumping(false); link.deaf = false;
+    me.chooseRace({ ...CRUISE }); wait();
+    expect([room(), me.endless, me.bumping]).toEqual([[true, true], true, true]);
   });
 });

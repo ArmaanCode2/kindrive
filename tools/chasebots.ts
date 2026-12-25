@@ -119,9 +119,9 @@ function checkCatches(c: ChaseState, slots: number[], places: Place[][], backs: 
       if (isPolice(c, slot, t)) return;
       if (backs[i].some((b) => t >= b.crash && t < b.at)) { clocks.away(slot, t); return; }
       if (!r) return;
-      let by = -1;
-      slots.forEach((q, k) => { const p = now[k]; if (by < 0 && p && t >= catchesFrom(c, q) && behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz) >= 0) by = q; });
-      const ms = clocks.step(slot, t, by);
+      let by = -1, any = false;
+      slots.forEach((q, k) => { const p = now[k]; if (p && t >= catchesFrom(c, q) && p.z <= r.z) any = true; if (by < 0 && p && t >= catchesFrom(c, q) && behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz) >= 0) by = q; });
+      const ms = clocks.step(slot, t, by, any);
       if (!join || join.ms > t) longest = Math.max(longest, ms);
       if (ms >= CATCH_MS && !done.has(slot)) {
         done.add(slot);

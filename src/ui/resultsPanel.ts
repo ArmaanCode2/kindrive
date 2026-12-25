@@ -101,7 +101,7 @@ export class ResultsPanel {
     this.winsEl.hidden = wins === '';
     this.waitEl.textContent = wait;
     this.waitEl.hidden = wait === '';
-    this.detailEl.textContent = mode === 'copilot' ? (results.some((r) => r.with) ? (next !== '' ? 'Next time somebody else drives.' : 'The seats have moved on: the guide drives next.') : 'Nobody was there to guide.') : mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? 'Who got away, and how long the others lasted.' : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
+    this.detailEl.textContent = mode === 'copilot' ? (results.some((r) => r.with) ? (next !== '' ? 'Next time somebody else drives.' : 'The seats have moved on: the guide drives next.') : 'Nobody was there to guide.') : mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? (results.length < 2 || results.some((r) => r.outcome === 'finished') ? 'Who got away, and how long the others lasted.' : 'Nobody got away: the police win, with everybody who joined them and caught somebody.') : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
       : results.length === 1 ? 'One car on the road this run.' : `${results.length} cars on the road this run.`;
     this.fill(results, you, units, points, race, lookOf);
     const awards = awardLines(results, race, units);
