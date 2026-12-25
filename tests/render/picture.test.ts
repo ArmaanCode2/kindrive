@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { speedBlur } from '../../src/render/fullscreen';
+import { shadeStrength } from '../../src/render/depthShade';
 import { Picture } from '../../src/render/picture';
 import { TIERS } from '../../src/render/quality';
 
@@ -51,6 +52,21 @@ describe('Picture', () => {
     p.setSize({ ...HD, scale: 0.85 }); p.beginWorld(); const all = f.target()!; expect(all).not.toBe(before); expect(all.width).toBe(1920); expect(p.used.x).toBeCloseTo(0.85);
     p.setSize(HD); p.beginWorld(); expect(f.target()).toBe(all); expect(p.used.toArray()).toEqual([1, 1]);
     p.setSize({ ...HD, height: 900 }); p.beginWorld(); expect(f.target()).not.toBe(before);
+  });
+
+  it('keeps the depth of the world only for the shade in corners: on High, and only while that is strong enough to be seen', () => {
+    const f = fakeRenderer(); const p = new Picture(f.renderer); p.setOptions(TIERS.high); p.setSize(HD);
+    p.beginWorld(); const world = f.target()!;
+    expect(world.depthTexture).not.toBeNull(); expect(world.resolveDepthBuffer).toBe(false); // (0 so far)
+    p.shade = 0.6; p.beginWorld(); expect(world.resolveDepthBuffer).toBe(true);
+    p.shade = 0.01; p.beginWorld(); expect(world.resolveDepthBuffer).toBe(false);
+    p.setOptions(TIERS.mid); p.shade = 0.6; p.beginWorld(); expect(f.target()!.depthTexture).toBeNull(); expect(f.target()!.resolveDepthBuffer).toBe(false);
+  });
+
+  it('shades corners most under clouds, less where the sun or lamps shine into them, least in fog', () => {
+    const clouds = shadeStrength(0.05, 0, 0), sun = shadeStrength(1, 0, 0), night = shadeStrength(0.8, 1, 0), fog = shadeStrength(0.05, 0, 1);
+    expect(clouds).toBeGreaterThan(sun); expect(sun).toBeGreaterThan(night); expect(clouds).toBeGreaterThan(fog);
+    for (const s of [clouds, sun, night, fog]) { expect(s).toBeGreaterThan(0.1); expect(s).toBeLessThanOrEqual(1); }
   });
 
   it('takes memory for the glow only while the glow is on', () => {

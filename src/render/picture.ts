@@ -11,6 +11,7 @@
 // viewport), so the governor's small steps cost nothing; the first larger one takes new ones, for the whole canvas.
 import * as THREE from 'three';
 import { Bloom } from './bloom';
+import { DepthShade } from './depthShade';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import { Shafts } from './shafts';
 import { SOFT_LEVELS, SoftFocus } from './softFocus';
@@ -25,6 +26,8 @@ export interface PictureOptions {
   samples: number;
   /** Glow around bright lights. */
   bloom: boolean;
+  /** Shade in corners, worked out from the depth of the picture (depthShade.ts). */
+  depthShade: boolean;
 }
 
 export interface PictureSize {
@@ -109,11 +112,14 @@ export class Picture {
   readonly mood = new THREE.Vector4(0, 1, 0, 0);
   private world: THREE.WebGLRenderTarget | null = null;
   private cabin: THREE.WebGLRenderTarget | null = null;
-  private options: PictureOptions = { hdr: false, samples: 0, bloom: false };
+  private options: PictureOptions = { hdr: false, samples: 0, bloom: false, depthShade: false };
+  /** How strong the shade from the depth is in the light of the moment, 0..1 (depthShade.ts); 0: not drawn, and the depth is not kept. */
+  shade = 0;
   private size: PictureSize = { width: 1, height: 1, scale: 1 };
   private readonly bloom: Bloom;
   private readonly shafts: Shafts;
   private readonly soft: SoftFocus;
+  private readonly depthShade: DepthShade;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
   private readonly material: THREE.ShaderMaterial;
@@ -142,6 +148,7 @@ export class Picture {
     this.bloom = new Bloom(renderer);
     this.shafts = new Shafts(renderer);
     this.soft = new SoftFocus(renderer);
+    this.depthShade = new DepthShade(renderer);
     this.material.uniforms.tSoft.value = Array.from({ length: SOFT_LEVELS }, () => null);
   }
 
@@ -168,9 +175,9 @@ export class Picture {
   }
 
   setOptions(o: PictureOptions): void {
-    const next = { ...o, hdr: o.hdr && this.supported };
-    if (next.hdr === this.options.hdr && next.samples === this.options.samples && next.bloom === this.options.bloom) return;
-    const realloc = next.hdr !== this.options.hdr || next.samples !== this.options.samples;
+    const next = { ...o, hdr: o.hdr && this.supported }, was = this.options;
+    if (next.hdr === was.hdr && next.samples === was.samples && next.bloom === was.bloom && next.depthShade === was.depthShade) return;
+    const realloc = next.hdr !== was.hdr || next.samples !== was.samples || next.depthShade !== was.depthShade;
     this.options = next;
     for (const m of [this.material, this.moody]) {
       const d = m.defines as Record<string, string>;
@@ -235,7 +242,15 @@ export class Picture {
 
   /** The world is drawn next: point the renderer at its target (or at the canvas). */
   beginWorld(): void {
+    if (this.world) this.world.resolveDepthBuffer = this.world.depthTexture !== null && this.shade >= 0.02;
     this.renderer.setRenderTarget(this.world);
+  }
+
+  /** The world is drawn: now the shade over it, before the cockpit is drawn over both. */
+  endWorld(camera: THREE.PerspectiveCamera): void {
+    if (!this.world?.resolveDepthBuffer) return;
+    const { x, y } = this.drawn(this.cutTo);
+    this.depthShade.render(this.world, this.used, x, y, camera, this.shade);
   }
 
   /** The cockpit is drawn next, over the world. True: into its own target, whose background the cockpit must draw. */
@@ -287,11 +302,14 @@ export class Picture {
       samples: this.options.samples, resolveDepthBuffer: false,
     });
     this.world = target();
+    if (this.options.depthShade) this.world.depthTexture = new THREE.DepthTexture(x, y);
     this.cabin = target();
   }
 
   /** The big targets only. */
   private drop(): void {
+    this.depthShade.release();
+    this.world?.depthTexture?.dispose();
     this.world?.dispose();
     this.cabin?.dispose();
     this.world = this.cabin = null;

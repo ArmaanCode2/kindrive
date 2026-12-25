@@ -50,6 +50,7 @@ import { GpuTimer } from '../render/gpuTimer';
 import { RearMirror } from '../render/mirror';
 import { Picture, canDrawHdr } from '../render/picture';
 import { AirVolume, volumeLevel } from '../render/airVolume';
+import { shadeStrength } from '../render/depthShade';
 import { slotColor, soloColor } from '../render/playerColors';
 import { PoliceCars } from '../render/police';
 import { PlayerCarView } from '../render/playerCarView';
@@ -1831,6 +1832,7 @@ export class Game {
       this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
       this.air.end();
+      this.picture.endWorld(this.rig.camera);
       this.mist?.lay(this.renderer, this.picture, this.rig.camera, this.seenRot);
       this.cockpit.render(this.renderer, this.picture.beginCabin() ? this.picture : null);
       this.picture.finish(true);
@@ -1840,6 +1842,7 @@ export class Game {
       this.picture.beginWorld();
       this.renderer.render(this.ctx.scene, this.rig.camera);
       this.air.end();
+      this.picture.endWorld(this.rig.camera);
       this.picture.finish(false);
     }
     this.gpuTimer.end();
@@ -2233,6 +2236,7 @@ export class Game {
     followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
+    this.picture.shade = shadeStrength(l.disc, l.lamps, c.fog) * open;
     this.aimSun(l);
     // The beam of the car the camera is with.
     const w = WORLD;
