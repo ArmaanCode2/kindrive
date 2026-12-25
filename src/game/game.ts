@@ -2214,7 +2214,7 @@ export class Game {
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.gate.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
-    followWithSun(this.ctx, this.pos, l);
+    followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
     this.aimSun(l);

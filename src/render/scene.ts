@@ -69,6 +69,8 @@ const SHADOW_LOW = 0.05;
 const SHADOW_FULL = 0.14;
 /** Light weaker than FAINT (a storm at night has 0.03, fog at night 0.07) throws no shadow anybody sees; from there to CLEAR it comes by degrees. */
 const FAINT = 0.08, CLEAR = 0.15;
+/** The square with the shadows lies so far ahead of the car, metres: that is where one looks. 0: round the car. */
+const SHADOW_AHEAD = 10;
 
 /** Light the scene for this frame: sun or moon, sky, fog. `drawDistance`: the tier's. */
 export function applyLight(ctx: RenderContext, l: Readonly<Light>, c: Readonly<Conditions>, drawDistance: number, hdr: boolean): void {
@@ -117,8 +119,24 @@ export function applyTierToScene(ctx: RenderContext, tier: Tier): void {
   ctx.sun.shadow.map = null;
 }
 
-/** Keep the shadow camera centred on the car the camera follows (covers ~40 m), on the sun's side. */
-export function followWithSun(ctx: RenderContext, focus: THREE.Vector3, l: Readonly<Light>): void {
-  ctx.sun.target.position.copy(focus);
-  ctx.sun.position.set(focus.x + l.dirX * SUN_DISTANCE, focus.y + l.dirY * SUN_DISTANCE, focus.z + l.dirZ * SUN_DISTANCE);
+const middle = new THREE.Vector3(), across = new THREE.Vector3(), upward = new THREE.Vector3(), toSun = new THREE.Vector3();
+/**
+ * Keep the shadow camera near the car the camera follows (it covers ~40 m), some way on in the direction `look` of the view, on the sun's side.
+ * It moves by whole pixels of the shadow map: else every edge would crawl while the car drives.
+ */
+export function followWithSun(ctx: RenderContext, focus: THREE.Vector3, look: THREE.Vector3, l: Readonly<Light>): void {
+  const size = ctx.sun.shadow.mapSize.x, flat = Math.hypot(look.x, look.z);
+  middle.copy(focus);
+  if (flat > 0.01) { middle.x += (look.x / flat) * SHADOW_AHEAD; middle.z += (look.z / flat) * SHADOW_AHEAD; }
+  // The axes of that camera, as three's lookAt makes them.
+  toSun.set(l.dirX, l.dirY, l.dirZ).normalize();
+  across.set(0, 1, 0).cross(toSun);
+  if (across.lengthSq() > 1e-6) {
+    across.normalize();
+    upward.crossVectors(toSun, across);
+    const pixel = (2 * SUN_BOX.half) / size, a = middle.dot(across), b = middle.dot(upward);
+    middle.addScaledVector(across, Math.round(a / pixel) * pixel - a).addScaledVector(upward, Math.round(b / pixel) * pixel - b);
+  }
+  ctx.sun.target.position.copy(middle);
+  ctx.sun.position.copy(middle).addScaledVector(toSun, SUN_DISTANCE);
 }

@@ -6,7 +6,8 @@ import { SHAPES } from '../../src/vehicle/shapes';
 import { fillRemoteWheels, PlayerCarView } from '../../src/render/playerCarView';
 import { loadCar, playerCar, steps } from '../../src/render/playerModels';
 import { MIRRORED_LAYER, mirrored } from '../../src/render/reflection';
-import { applyLight, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
+import { applyLight, followWithSun, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
+import { SUN_BOX } from '../../src/render/worldShading';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { newConditions } from '../../src/world/conditions';
 import { allCars } from '../allCars';
@@ -149,5 +150,25 @@ describe('shadows', () => {
     expect(last).toBe(0); // fog at night: a whole pass over cars and trees less
     ctx.sun.shadow.map = null; // never drawn yet: once, so that there is one
     expect(at({ hour: 0, cloud: 1, storm: 1, rain: 1 }).autoUpdate).toBe(true);
+  });
+
+  it('lie ahead of the car where one looks, and their map moves by whole pixels: no edge crawls', () => {
+    const sun = new THREE.DirectionalLight(), ctx = { sun } as unknown as RenderContext, l = lightOf({ ...newConditions(), hour: 16 }, newLight()), cam = new THREE.Object3D(), a = new THREE.Vector3(), b = new THREE.Vector3();
+    sun.shadow.mapSize.set(2048, 2048);
+    const pixel = (2 * SUN_BOX.half) / 2048, look = new THREE.Vector3(0.1, -0.2, 1), car = new THREE.Vector3(3, 1, 400);
+    const place = (to: THREE.Vector3): THREE.Vector3 => {
+      followWithSun(ctx, car, look, l);
+      cam.position.set(0, 0, 0); cam.up.set(0, 1, 0); cam.lookAt(sun.position.clone().sub(sun.target.position)); cam.updateMatrixWorld(); // (as three.js turns that camera)
+      return to.copy(sun.target.position).applyQuaternion(cam.quaternion.clone().invert());
+    };
+    place(a);
+    expect(sun.target.position.z - car.z).toBeGreaterThan(8);
+    for (let i = 0; i < 40; i++) {
+      car.z += 0.77; car.x += 0.031; place(b);
+      for (const by of [(b.x - a.x) / pixel, (b.y - a.y) / pixel]) expect(Math.abs(by - Math.round(by))).toBeLessThan(0.01);
+      expect(sun.target.position.distanceTo(car)).toBeLessThan(10.1);
+    }
+    look.z = -1; place(b);
+    expect(sun.target.position.z).toBeLessThan(car.z);
   });
 });
