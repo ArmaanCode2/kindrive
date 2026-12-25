@@ -296,7 +296,7 @@ export function waitLine(p: ReadyProgress | null, me: PlayerInfo | null, here: n
   if (!p || !me) return '';
   if (p.blocked) return readyText(p);
   if (here < 2) return me.ready ? '' : 'Nobody else is here yet. Send the link.';
-  if (!me.ready) return counts(me) && p.total - p.ready === 1 ? 'Everybody waits for you.' : '';
+  if (!me.ready) return counts(me) && p.ready > 0 && p.total - p.ready === 1 ? 'Everybody waits for you.' : ''; // (not while the others are only away)
   if (p.waitingFor.length === 0) return '';
   return p.waitingFor.length > 3 ? `Waiting for ${p.waitingFor.length} players.` : `Waiting for ${p.waitingFor.join(', ')}.`;
 }

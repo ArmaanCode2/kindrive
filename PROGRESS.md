@@ -18,7 +18,8 @@
 | One best solo drive for each level of traffic | done, asked for by the owner (`best.ts`): in the browser only; the one from before counts for normal traffic |
 | Reviews of the merged code | Gemini: 7 small findings, repaired (`8f056d5`, `be62596`, `3ea74b1`). Claude: 4 others, repaired (`ff29436`, `4ee405b`): the police paint is never made in the middle of a drive, a party night picked during a race begins with its first round, the room hears of a cut at once |
 | Seeing everybody in the car | done, asked for by the owner: whoever looks round leans past their own headrest (`lookRound.ts`), so the one right behind is seen from every front seat in all six cars; friends see the lean and the turned shoulders; the mouse goes on turning at the edge of the screen. Check: `temp/tools/seats.mjs` |
-| Being built side by side | branches `respawn` (police faster, police only when caught, coming back 50 m behind with half the speed, endless respawns), `moods` (light, night, storm), `drops`, `lobby`; `perf` proves its work in the real game |
+| Lobby | done, asked for by the owner: from 960 px on in two parts, the game on the left, the room with its players on the road under the cars; "Your seat" and "Weather, time, traffic and bumping" fold away and say what is set (`lobbyGroups.ts`); one amber button, the next step; a file of its own that loads after the menu (`lobbyDoor.ts`). To look at the panels without the game: `temp/tools/lobby-harness.html`; a room with three pages: `temp/tools/lobby/play.mjs` |
+| Being built side by side | branches `respawn` (police faster, police only when caught, coming back 50 m behind with half the speed, endless respawns), `moods` (light, night, storm), `drops`; `perf` proves its work in the real game |
 | After that | the whole suite, build and test players once, then ask before going live |
 
 The phases of `temp/plan-modes-later.md`:
