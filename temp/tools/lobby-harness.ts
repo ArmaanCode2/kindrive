@@ -52,7 +52,7 @@ function viewOf(s: Case, room: RoomSnapshot): LobbyView {
 const soloSky = skyPicker(did('sky'), did('traffic'));
 soloSky.show(store.get().sky, store.get().traffic, true);
 const extra = switchPicker('respawns', 'Endless respawns', 'After a crash you drive on from the same place.', did('respawns'));
-const menu = new StartMenu(root, { solo: did('solo'), create: did('create'), join: did('join'), best: () => 'Your best solo drive: 12.4 km, 3,250 points' }, 'Ann', driverPickers(store), soloSky.root);
+const menu = new StartMenu(root, { solo: did('solo'), create: did('create'), join: did('join'), named: did('named'), best: () => 'Your best in this traffic: 12.4 km, 3,250 points' }, 'Ann', driverPickers(store), soloSky.root);
 const lobby = new LobbyScreen(root, {
   toggleReady: did('ready'), removePlayer: did('remove'), chooseBumping: did('bumping'), leave: did('leave'), retry: did('retry'), chooseRole: did('role'),
   linkInfo: (id): LinkInfo | null => (id === mine ? null : { path: PATHS[id], delayMs: 14 + id * 9 }),
