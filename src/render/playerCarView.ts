@@ -130,13 +130,15 @@ export class PlayerCarView {
     moving(this.wheels);
     this.wheels.boundingSphere = new THREE.Sphere(new THREE.Vector3(), REACH);
     this.root.add(this.wheels);
-    // (Over the body, so it leans with it; and the wheels' places are the same numbers.)
+    // (Over the body, so it leans with it; and the wheels' places are the same numbers. Their colours as well, though nobody sees them: without any a shader of its own would be compiled for them at every start.)
     this.shade = new THREE.InstancedMesh(playerCar(this.car, SHADE).body, material, 1);
     this.shade.setMatrixAt(0, new THREE.Matrix4());
+    this.shade.instanceColor = this.body.instanceColor;
     this.shade.boundingSphere = this.body.boundingSphere;
     this.body.add(this.shade);
     this.wheelShade = new THREE.InstancedMesh(playerWheel(this.car, SHADE), material, 4);
     this.wheelShade.instanceMatrix = this.wheels.instanceMatrix;
+    this.wheelShade.instanceColor = this.wheels.instanceColor;
     this.wheelShade.boundingSphere = this.wheels.boundingSphere;
     this.wheels.add(this.wheelShade);
     this.shade.layers.set(SHADOW_LAYER);
