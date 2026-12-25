@@ -51,15 +51,24 @@ export interface ControlOptions {
 const DEFAULT_DEADZONE = 0.12;
 /** Right stick at full deflection: free-look speed, radians a second (times the mouse sensitivity). */
 const PAD_LOOK_RATE = 3;
-/** The mouse is at the edge of the screen and cannot go on: the view turns on by itself, radians a second. */
-const EDGE_LOOK_RATE = 2.5;
-/** At which edge of the screen that is (-1 left, 1 right, 0: at neither); on a second screen beside it the mouse goes on. */
-const edgeOf = (x: number): number => {
-  const s = (globalThis as { screen?: Screen & { availLeft?: number } }).screen;
+/** The mouse is at the edge of the screen and cannot go on: the view turns on by itself, radians a second, once the mouse has been there so long, s. */
+const EDGE_LOOK_RATE = 2.5, EDGE_REST = 0.08;
+/**
+ * At which edge of the screen `x` (MouseEvent.screenX) is: -1 left, 1 right, 0 at neither. It counts on over all screens that stand
+ * beside each other, and nobody tells a page about the others; but where the mouse has already been further out (`from`, `to`: as far
+ * as it was seen), another one begins, and that is no edge.
+ */
+const edgeOf = (x: number, from: number, to: number): number => {
+  const s = (globalThis as { screen?: Screen & { availLeft?: number; left?: number } }).screen;
   if (!s || !(s.width > 0) || !Number.isFinite(x)) return 0;
-  const at = x - (s.availLeft ?? 0);
-  return at >= 0 && at < 1 ? -1 : at >= s.width - 1.5 && at <= s.width ? 1 : 0;
+  // Only Firefox says where the screen begins (left). The others say where the room for windows does (availLeft): right of a bar that
+  // stands on the left. On the first screen, which begins at 0, that is plain; on another the bar may stand on either side.
+  const bar = Math.max(0, s.width - (s.availWidth ?? s.width)), room = s.availLeft ?? 0, left = s.left ?? (room >= 0 && room <= bar ? 0 : room);
+  const edge = edgeFrom(x, left, s.width) || (s.left === undefined && left !== 0 ? edgeFrom(x, left - bar, s.width) : 0);
+  return (edge < 0 && x < from + 1) || (edge > 0 && x > to - 1) ? edge : 0;
 };
+/** The same for a screen that begins at `left`. (With a scale of 125 % the last place is not a whole number.) */
+const edgeFrom = (x: number, left: number, width: number): number => (x >= left && x < left + 1 ? -1 : x >= left + width - 1.5 && x <= left + width ? 1 : 0);
 /** Longest frame the stick look counts, seconds (a stall must not whip the camera round). */
 const MAX_LOOK_SECONDS = 0.1;
 /** Standard-mapping buttons with press edges: Y = camera, Back = restart, LB and RB = gears. */
@@ -121,8 +130,14 @@ export class InputManager {
   private mouseLook = false;
   private mouseDX = 0;
   private mouseDY = 0;
-  /** While it looks round: at which edge of the screen the mouse has stopped. */
+  /** While it looks round: which mouse it is, at which edge of the screen it was stopped, and since when, s; how far to both sides it has been. */
+  private lookPointer = -1;
+  /** The right button went down on the picture: the menu that the browser opens when it is let go, wherever that is, is not wanted. */
+  private noMenu = false;
   private mouseEdge = 0;
+  private edgeFor = 0;
+  private seenFrom = Number.POSITIVE_INFINITY;
+  private seenTo = Number.NEGATIVE_INFINITY;
   private readonly padPrev: boolean[] = [];
   private deadzone = DEFAULT_DEADZONE;
   private sensitivity = 1;
@@ -151,23 +166,37 @@ export class InputManager {
     });
     // Always released, wherever the focus went while the key was down.
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
-    // Alt-Tab or a release outside the window never delivers the keyup / pointerup: let go of everything.
+    // Alt-Tab never delivers the keyup / pointerup: let go of everything.
     window.addEventListener('blur', () => {
       this.keys.clear();
       this.pressed.clear();
-      this.mouseLook = false;
+      this.endLook();
       this.mouseDX = this.mouseDY = 0;
     });
     target.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('contextmenu', (e) => { if (this.noMenu) e.preventDefault(); this.noMenu = false; });
+    window.addEventListener('pointerdown', () => { this.noMenu = false; }, true); // (before the picture hears of it)
     target.addEventListener('pointerdown', (e) => {
-      if (e.button === 2 && !this.blocked) { this.mouseLook = true; this.mouseEdge = 0; }
+      this.noMenu = e.button === 2;
+      if (e.button !== 2 || this.blocked) return;
+      this.mouseLook = true;
+      this.mouseDX = this.mouseDY = 0;
+      this.mouseEdge = this.edgeFor = 0;
+      this.lookPointer = e.pointerId;
+      // From here on we hear of it wherever it goes, over the tabs and out of the window, too, and of its button.
+      try { target.setPointerCapture(e.pointerId); } catch { /* (it is gone already) */ }
     });
-    window.addEventListener('pointerup', (e) => {
-      if (e.button === 2) this.mouseLook = false;
-    });
+    // (A mouse says pointerup only with its last button; that the right one alone was let go comes as a pointermove.)
+    for (const type of ['pointerup', 'pointercancel'] as const) window.addEventListener(type, (e) => { if (e.pointerId === this.lookPointer) this.endLook(); });
+    target.addEventListener('lostpointercapture', (e) => { if (e.pointerId === this.lookPointer) this.endLook(); });
     window.addEventListener('pointermove', (e) => {
-      if (!this.mouseLook) return;
-      this.mouseEdge = edgeOf(e.screenX);
+      if (Number.isFinite(e.screenX)) { this.seenFrom = Math.min(this.seenFrom, e.screenX); this.seenTo = Math.max(this.seenTo, e.screenX); }
+      if (!this.mouseLook || e.pointerId !== this.lookPointer) return;
+      if ((e.buttons & 2) === 0) { this.endLook(); return; }
+      // It was moved against the edge; up and down along it changes nothing.
+      const edge = edgeOf(e.screenX, this.seenFrom, this.seenTo);
+      if (edge === 0 || e.movementX !== 0) this.mouseEdge = edge * e.movementX > 0 ? edge : 0;
+      if (this.mouseEdge === 0) this.edgeFor = 0;
       this.mouseDX += e.movementX;
       this.mouseDY += e.movementY;
     });
@@ -190,8 +219,15 @@ export class InputManager {
     this.blocked = blocked;
     this.keys.clear();
     this.pressed.clear();
-    this.mouseLook = false;
+    this.endLook();
     this.mouseDX = this.mouseDY = 0;
+  }
+
+  private endLook(): void {
+    if (!this.mouseLook) return;
+    this.mouseLook = false;
+    this.mouseEdge = this.edgeFor = 0;
+    try { this.target.releasePointerCapture(this.lookPointer); } catch { /* (it was let go) */ }
   }
 
   get isBlocked(): boolean {
@@ -230,7 +266,11 @@ export class InputManager {
     out.lookX = this.mouseDX * 0.004;
     out.lookY = this.mouseDY * 0.004;
     out.looking = this.mouseLook;
-    if (this.mouseLook) out.lookX += this.mouseEdge * EDGE_LOOK_RATE * Math.min(MAX_LOOK_SECONDS, Math.max(0, frameSeconds));
+    if (this.mouseEdge !== 0) {
+      const dt = Math.min(MAX_LOOK_SECONDS, Math.max(0, frameSeconds));
+      this.edgeFor += dt;
+      if (this.edgeFor > EDGE_REST) out.lookX += this.mouseEdge * EDGE_LOOK_RATE * dt;
+    }
     out.shift = (pressed.has('KeyE') ? 1 : 0) - (pressed.has('KeyQ') ? 1 : 0);
     out.cameraNext = pressed.has('KeyC');
     out.restart = pressed.has('KeyR');
