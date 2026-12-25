@@ -1,6 +1,7 @@
 // Where to put somebody who comes back on the road: where the traffic, the others' cars and the wrecks leave them room, now and when they are
 // solid again. Asked on their own page alone; the others see the car where it says it is. (Whoever drives blind always comes back in the
 // slow lane: Game.comeBack.)
+import { laneAt } from '../game/spikes';
 import { ROAD } from '../world/road';
 import { carsInRange, MODELS, OUR_LANE_INDEXES, type TrafficCar } from './conveyor';
 
@@ -45,4 +46,23 @@ export function placeBack(seed: number, t: number, z: number, speed: number, slo
   for (let k = 0; k < TRIES; k++) if (roomiest(seed, t, first - APART * SLOTS * k, speed, slot % ROAD.lanes, others, out)) return out;
   roomiest(seed, t, first, speed, slot % ROAD.lanes, others, out);
   return out;
+}
+
+/** Nobody of the traffic is in a car that stands here, m between the bumpers; and what is tried further back (or a little nearer), m. */
+const FREE = 1, STEPS = [0, 5, -5, 10];
+
+/**
+ * Where a police car comes back with the runner who is at `z`, `offset` m beside the middle of the road: at `at`, right behind them, in their lane
+ * or the next one, in none of the traffic at that moment. Whether there is room later on does not count, or they would lose them again in heavy
+ * traffic: both of them drive through it until there is.
+ */
+export function placeWith(seed: number, t: number, at: number, offset: number, turn = 0): { z: number; lane: number } {
+  const own = laneAt(offset), first = at - APART * turn, side = own + (own > 0 ? -1 : 1);
+  for (const step of STEPS) for (const lane of [own, side]) {
+    const z = first - step, n = carsInRange(seed, t, z - 15, z + 15, cars, OUR_LANE_INDEXES), mid = ROAD.laneOffset(lane, -1);
+    let free = true;
+    for (let i = 0; i < n; i++) if (Math.abs(cars[i].offset - mid) < ROAD.laneWidth * 0.75 && Math.abs(cars[i].z - z) < MODELS[cars[i].model].length / 2 + 2.2 + FREE) free = false;
+    if (free) return { z, lane };
+  }
+  return { z: first, lane: own };
 }

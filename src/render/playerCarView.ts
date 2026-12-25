@@ -30,6 +30,8 @@ const BLUR_FROM = 16, BLUR_UNTIL = 13;
 const NEAR = [30, 34, 60] as const, FAR = 110;
 /** On High the finest model is for cars close by, m; from there to `MIDDLE` the one of Medium, once it is here. At every edge a car keeps the finer one a little longer than it takes to get it, or it would change all the time. */
 const CLOSE = 16, MIDDLE = 45, KEEP = 1.5;
+/** The sun sees every player's car in this detail at most: in the shadow map, a pixel of which is 2 to 4 cm, nobody tells it from the finest model, which has ten times the triangles. */
+const SHADE: Level = 2;
 const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
 
 /**
@@ -67,6 +69,10 @@ export class PlayerCarView {
   private rear = rearWheel(this.car);
   /** All four in one draw. */
   private readonly wheels: THREE.InstancedMesh;
+  /** What throws the shadow while the car is drawn in more detail than SHADE: only the sun's camera sees them. */
+  private readonly shade: THREE.InstancedMesh;
+  private readonly wheelShade: THREE.InstancedMesh;
+  private shadows: boolean;
   private readonly wheelPos = new THREE.Vector3();
   private readonly wheelRot = new THREE.Quaternion();
   private readonly wheelAt = new THREE.Matrix4();
@@ -114,7 +120,6 @@ export class PlayerCarView {
     this.body.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, BODY_ORIGIN_HEIGHT, 0), REACH);
     this.setBodyColor(color);
     this.body.position.y = -BODY_ORIGIN_HEIGHT;
-    this.body.castShadow = shadows;
     this.root.add(this.body);
     this.wheels = new THREE.InstancedMesh(playerWheel(this.car, this.drawn), material, 4);
     this.body.renderOrder = this.wheels.renderOrder = -2; // before the road: what they hide of it is then not worked out
@@ -124,8 +129,28 @@ export class PlayerCarView {
     for (let i = 0; i < 4; i++) this.wheels.setColorAt(i, WHITE);
     moving(this.wheels);
     this.wheels.boundingSphere = new THREE.Sphere(new THREE.Vector3(), REACH);
-    this.wheels.castShadow = shadows;
     this.root.add(this.wheels);
+    // (Over the body, so it leans with it; and the wheels' places are the same numbers.)
+    this.shade = new THREE.InstancedMesh(playerCar(this.car, SHADE).body, material, 1);
+    this.shade.setMatrixAt(0, new THREE.Matrix4());
+    this.shade.boundingSphere = this.body.boundingSphere;
+    this.body.add(this.shade);
+    this.wheelShade = new THREE.InstancedMesh(playerWheel(this.car, SHADE), material, 4);
+    this.wheelShade.instanceMatrix = this.wheels.instanceMatrix;
+    this.wheelShade.boundingSphere = this.wheels.boundingSphere;
+    this.wheels.add(this.wheelShade);
+    this.shade.layers.set(SHADOW_LAYER);
+    this.wheelShade.layers.set(SHADOW_LAYER);
+    this.shadows = shadows;
+    this.castFrom();
+  }
+
+  /** The model that is drawn throws the shadow, or the simpler one in its place. */
+  private castFrom(): void {
+    const own = this.drawn >= SHADE;
+    this.body.castShadow = this.wheels.castShadow = this.shadows && own;
+    this.shade.castShadow = this.wheelShade.castShadow = this.shadows && !own;
+    this.shade.visible = this.wheelShade.visible = this.shadows && !own;
   }
 
   /** Copy the interpolated pose and the wheel states from the simulation snapshot; `vel` and `dt` move the body on its springs. */
@@ -214,6 +239,9 @@ export class PlayerCarView {
     this.body.geometry = playerCar(this.car, this.drawn).body;
     this.wheels.geometry = playerWheel(this.car, this.drawn, this.fast);
     playerWheel(this.car, this.drawn, !this.fast); // made now, not in the middle of a drive
+    this.shade.geometry = playerCar(this.car, SHADE).body;
+    this.wheelShade.geometry = playerWheel(this.car, SHADE);
+    this.castFrom();
   }
 
   get carId(): CarId {
@@ -266,9 +294,8 @@ export class PlayerCarView {
   }
 
   setShadows(cast: boolean): void {
-    this.root.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) o.castShadow = cast;
-    });
+    this.shadows = cast;
+    this.castFrom();
   }
 
   /** `shadowOnly`: the camera sits in it, so it is not drawn; the sun still sees it. */

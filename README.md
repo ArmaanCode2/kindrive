@@ -55,7 +55,7 @@ Then open http://127.0.0.1:5173, enter a nickname and pick **Create room**. Copy
 | Change camera | C | Y |
 | Police chase: boost or spikes | F | X |
 | Co-pilot: wipe the glass (driver), taps (guide) | P, arrow keys | Y, cross |
-| Restart (solo) or vote to restart (room) | R | Back |
+| Restart (solo) or vote to restart (room); police: back to the chase | R | Back |
 | Look around | Hold the right mouse button and move | Right stick |
 | Performance stats | F3 | |
 | Change quality tier | F4 | |
@@ -96,7 +96,7 @@ For 3 to 8 drivers (it works with 2). One of you is the police, two with five or
 
 - A police car that stays right behind you for 8 seconds, within 30 m and about one lane, turns you into police too. The sign on your screen counts the seconds. Shake them off for a second and the clock starts over. Another police car may take over the clock. In heavy traffic and rush hour they count from 50 m behind you, and it takes three seconds to shake them off.
 - Only a police car can make you police. Whoever joins them drives on from where they are, in a faster car, and can catch nobody for the first 3 seconds.
-- A crash costs you time and nothing else: [endless respawns](#endless-respawns) are on here, for both sides. Runners stay runners. But a crash is no way out: the clock waits where it stood and goes on if police are behind you again within 15 seconds, and while all of them are ahead of you that time does not run out. With the switch off, a runner who crashes is out; the police always come back.
+- A crash costs you time and nothing else: [endless respawns](#endless-respawns) are on here, for both sides. Runners stay runners. But a crash is no way out: the clock waits where it stood and goes on if police are behind you again within 15 seconds, and while all of them are ahead of you that time does not run out. Police who were right behind you when you crashed can come back with you, 20 m behind: their sign says so, and the key is R (gamepad: Back). With the switch off, a runner who crashes is out; the police always come back.
 - Underneath all runners drive the same car, whatever it looks like, and the police a faster one: 275 instead of 239 km/h, nearly half as much engine again, and more grip and brakes. Bumping is on to begin with; the leader can switch it off.
 - A police car that has overtaken everybody reads who is next behind it and how far away: let them pass. It sees the name and the distance over the runner it is after, hears on the radio when a colleague is right behind somebody, and may come back to the others with R when it is far behind (400 m; on full roads 200 m).
 - **Boost** for runners: every close pass fills a third of a bar, passes in a row more. When it is full, F (gamepad: X) gives 4 seconds of a much stronger engine. Whoever slips away when more than half of the clock had run off gets a full bar at once.
@@ -119,7 +119,7 @@ For 2 to 8 people who can talk to each other. The driver sits behind fogged wind
 
 ## Party night
 
-All modes in turn: a race, Last one out, a police chase, Co-pilot, and again. The room goes on by itself after each round, the wins of the evening go on, and the leader can skip a mode. After every round, in every mode, there are awards: closest pass, most catches, longest escape, best guide.
+All modes in turn: a race, Last one out, a police chase, Co-pilot, and again. The room goes on by itself after each round, the wins of the evening go on, and the leader can skip a mode. After every round, in every mode, there are awards: closest pass, most catches, longest escape (when nobody got away), best guide.
 
 The lobby has two parts: the game on the left (mode, your car and driver, the road) and the players beside it, on the road under your cars. In a narrow window both stand in one column. **Your seat** and **Weather, traffic, bumping, respawns** are folded away; their line says what is set, and a click opens them. The amber button is always the next step.
 

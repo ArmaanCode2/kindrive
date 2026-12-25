@@ -64,8 +64,9 @@ import { INSIDES } from '../render/cars';
 import { bringCar, bringPerson } from '../render/maker';
 import { personShapes, type PersonLevel } from '../render/people';
 import { hasCar as isHere, isShown, loadCar, playerWheel, readyLevel, showCar, shownAs, steps } from '../render/playerModels';
+import { PaintWater } from '../render/paintDrops';
 import { Rain } from '../render/rain';
-import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
+import { LIGHTS_LAYER, mirrored, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
 import { RoadEffects } from '../render/roadEffects';
 import { RoadLights } from '../render/roadLights';
@@ -76,7 +77,7 @@ import { LAMP, LIT_POSTS, patchSurface, updateWorks, updateWorld, WORLD } from '
 import { carsInRange, DEFAULT_TRAFFIC, DENSEST_SKIP, MODELS, setTrafficDensityOverride, type TrafficCar, type TrafficLevel } from '../traffic/conveyor';
 import { carHeading } from '../traffic/lanePose';
 import { Nerves } from '../traffic/nerves';
-import { APART, placeBack, type Other } from '../traffic/roomiest';
+import { APART, placeBack, placeWith, type Other } from '../traffic/roomiest';
 import { COME_BACK_M, speedBack } from './lives';
 import { TrafficRenderer } from '../traffic/trafficRenderer';
 import { Hud } from '../ui/hud';
@@ -213,7 +214,6 @@ const HARDEST_SKY: Readonly<SkyChoice> = { weather: 'storm', time: 'night' };
 /** A car slowing by this much (m/s^2) shows its brake lights fully. */
 const BRAKE_LIGHTS_AT = 3;
 /** Show an object (and its parts) in the wet road's mirror. */
-const mirrored = (o: THREE.Object3D): void => o.traverse((c) => c.layers.enable(MIRRORED_LAYER));
 const IDENTITY = new THREE.Matrix4();
 const STRAIGHT_AHEAD: HeadAngles = { yaw: 0, pitch: 0 };
 const NO_PLAYERS: readonly PlayerInfo[] = [];
@@ -255,6 +255,8 @@ export class Game {
   /** Skid marks, tyre smoke, spray (P7). */
   readonly effects: RoadEffects;
   readonly rain: Rain;
+  /** Rain on the cars themselves. */
+  readonly paintWater = new PaintWater();
   readonly reflection: Reflection;
   /** Size and lamps of each look of traffic (carModel.ts). */
   private readonly looks = LOOKS.map(trafficCar);
@@ -269,7 +271,7 @@ export class Game {
   private readonly raceShown: RaceShown = { order: this.race.order, count: 0, me: -1, length: 0, timeMs: 0, endsInMs: Number.NaN, left: '', right: '', note: '', place: '', of: '', tags: null };
   /** Modes with rules of their own: what they show and say. */
   private readonly modes: ModeView;
-  private readonly ground: Ground = { viewing: false, crashed: false, ownZ: 0, watched: -1 };
+  private readonly ground: Ground = { viewing: false, crashed: false, ownZ: 0, watched: -1, key: 'R' };
   /** When the room had our time at the gate, and whether our place was told. */
   private finishAt = Number.NaN;
   private placeTold = false;
@@ -625,7 +627,7 @@ export class Game {
       snapshot: sim.snapshot,
       startRun: (seed, slot, car, sky, race, tune, traffic) => this.startRun(seed, slot, sky, car, race, tune, traffic),
       retune: (tune) => { sim.retune(tune); if (tune === 'police') sim.boost.clear(); },
-      comeBack: (z, speed) => this.comeBack(z, speed),
+      comeBack: (z, speed, beside) => this.comeBack(z, speed, beside),
       setBumps: (on) => {
         sim.setBumps(on);
         return sim.bumps;
@@ -730,7 +732,7 @@ export class Game {
 
   /** Nobody is at the wheel: the others would never get to another run. */
   private leaveIdle(session: MultiplayerSession): void {
-    session.leaveCar();
+    session.leaveCar(true);
     this.hud.tell('You are out', 'Nobody was at the wheel');
   }
 
@@ -768,14 +770,15 @@ export class Game {
    * Our car crashed, and the mode gives it back: on the road again near world z `z`. The picture jumps there; of our crash nothing stays,
    * nor of the traffic we hit (we come back a little behind it), while the wrecks of others do.
    */
-  private comeBack(z: number, speed: number): void {
+  private comeBack(z: number, speed: number, beside = -1): void {
     // (Nobody at the wheel, life after life: the others would never get to another run.)
     this.idleLives = this.steered ? 0 : this.idleLives + 1;
     this.steered = false;
     if (this.session && this.idleLives >= IDLE_LIVES) return this.leaveIdle(this.session);
     const session = this.session, you = Math.max(0, session?.you ?? 0), turn = session?.turnBack() ?? 0, others = this.inTheWayAt(z, you);
     // (Who sees nothing comes back where the traffic is as slow as they are, behind whoever is there; whoever sees, where there is room.)
-    const at = session?.blind ? { z: z - APART * turn, lane: 0 } : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
+    const p = beside >= 0 ? session!.remotes[beside].pose : null;
+    const at = session?.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(this.sim.trafficSeed, this.sim.runTime, z, this.sim.road.offsetAt(p.px, p.pz), turn) : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
     if (session?.blind) for (let k = 0; k < others.length; k++) if (Math.abs(others[k].z - at.z) < APART - 2 && Math.abs(others[k].offset - ROAD.laneOffset(0, -1)) < ROAD.laneWidth * 0.75) { at.z -= APART; k = -1; }
     this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
     this.race.moved();
@@ -1062,6 +1065,8 @@ export class Game {
     const g = this.ground;
     g.viewing = viewing; g.ownZ = this.focusWorldZ; g.watched = this.watchedNow;
     g.crashed = this.crash.flow.crashed;
+    g.key = this.input.padInUse ? 'Back' : 'R';
+    if (session) this.runHud.votes(session.state.room?.phase !== 'running' || session.voting !== 'none');
     if (this.modes.frame(session, g, now)) return;
     const race = session && session.timelineRunId >= 0 ? session.timelineRace : CRUISE, room = session?.state.room;
     if (!session || race.km === 0 || room?.phase !== 'running') { this.runHud.race(null, this.units, now); return; }
@@ -1446,6 +1451,7 @@ export class Game {
     this.shards.clear();
     this.effects.newRun(this.sim.worldZ());
     this.cockpit.rainGlass.clock.reset();
+    this.paintWater.reset();
     this.burstPending = false;
     this.setArmsHidden(false);
     this.carDirty = false;
@@ -2215,7 +2221,7 @@ export class Game {
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.gate.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
-    followWithSun(this.ctx, this.pos, l);
+    followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
     this.aimSun(l);
@@ -2243,6 +2249,8 @@ export class Game {
     const range = this.tier.drawDistance * l.fogFar;
     this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
     const drops = c.rain * (1 - this.carCover);
+    this.paintWater.update(worldSeconds, drops, this.focusSpeed);
+    this.paintWater.show(this.tier.name === 'low' ? 0 : this.tier.name === 'mid' ? 1 : 2, l, this.rig.showing);
     if (!cockpitView) this.cockpit.rainGlass.update(worldSeconds, drops, this.focusSpeed, this.cabinLight); // the wipers go on, seen or not
     if (cockpitView) {
       // The interior is not lit by the scene's lights: its light is worked out here. Lamps sweep through as they pass.
@@ -2262,10 +2270,12 @@ export class Game {
 
   private drawReflection(): void {
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
-    const lit = WORLD.kdAirLit.value;
+    const lit = WORLD.kdAirLit.value, beads = WORLD.kdBeads.value, water = beads.x;
+    beads.x = 0; // (too small to be seen in the road)
     WORLD.kdAirLit.value = 0; // the air is in front of the camera, not in the puddles
     this.reflection.update(this.renderer, this.ctx.scene, camera, road.elevation(z), road.elevationSlope(z), this.conditions.wet * (1 - this.cover));
     WORLD.kdAirLit.value = lit;
+    beads.x = water;
   }
 
   /** Marks, mist and rain of this frame, after everything that makes some was drawn. */

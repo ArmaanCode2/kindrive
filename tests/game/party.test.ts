@@ -21,9 +21,11 @@ describe('the awards', () => {
     expect(awardsOf([r(0, { pass: 40 }), r(1, { pass: 12 }), r(2, { pass: 12 }), r(3, {})], 'race')).toEqual([{ kind: 'pass', id: 1, nickname: 'Ben', value: 12 }]); expect(awardsOf([r(0, {}), r(1, {})], 'race')).toEqual([]); expect(awardsOf([r(0, { pass: 5 })], 'race')).toEqual([]);
   });
   it('police chase: the longest on the run, and most catches', () => {
-    const list = [r(1, { outcome: 'finished', timeMs: 171_000 }), r(2, { outcome: 'caught', timeMs: 90_000, catches: 1 }), r(0, { outcome: 'police', timeMs: 180_000, catches: 1 })];
+    const list = [r(1, { outcome: 'late', timeMs: 171_000 }), r(2, { outcome: 'caught', timeMs: 90_000, catches: 1 }), r(0, { outcome: 'police', timeMs: 180_000, catches: 1 })];
     expect(awardsOf(list, 'chase')).toEqual([{ kind: 'escape', id: 1, nickname: 'Ben', value: 171_000 }, { kind: 'catches', id: 2, nickname: 'Cem', value: 1 }]);
     expect(awardsOf([r(1, { outcome: 'caught', timeMs: 12_000 }), r(0, { outcome: 'police' })], 'chase')).toEqual([]);
+    // Two got away: the slower of them is no better than the other.
+    expect(awardsOf([r(1, { outcome: 'finished', timeMs: 105_000 }), r(2, { outcome: 'finished', timeMs: 113_000 }), r(0, { outcome: 'police' })], 'chase')).toEqual([]);
   });
   it('co-pilot: the guide with the fewest hearts lost, then the faster one; also with one team alone', () => {
     const team = (id: number, guide: number, over: Partial<RunResult>) => r(id, { outcome: 'finished', with: [{ id: guide, nickname: `g${guide}` }], ...over });

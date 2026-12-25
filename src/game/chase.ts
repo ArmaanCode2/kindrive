@@ -19,6 +19,12 @@ export const CATCH_GAP_MS = 1000;
 export const CATCH_KEPT_MS = 15_000;
 /** Police have been behind them again for so long: found. (A car that only flashes past is not, and what one page sees of that another one does not.) */
 const FOUND_MS = 1000;
+/**
+ * And it changes nothing for the police: whoever was right behind a runner as they crashed may come back with them, so far behind them, m, until so
+ * long after the runner is on the road again. The car itself has shot past, and without that it would take it half a minute to be behind them again.
+ */
+export const WITH_M = 20;
+export const WITH_MS = 5000;
 /** How far behind counts, and how far to the side (about one lane), m, from middle to middle. */
 export const CATCH_BEHIND_M = 30;
 export const CATCH_SIDE_M = 5;
@@ -115,6 +121,12 @@ export class CatchClocks {
   private readonly found = new Float64Array(MAX_PLAYERS);
   /** At the last moment no police were behind them at all: that time does not run out. */
   private readonly free = new Uint8Array(MAX_PLAYERS);
+  /** When each runner crashed last, and since when they are back on the road (NaN: they lie there). */
+  private readonly fell = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+  private readonly back = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
+  /** Per runner and police car: when the one was last right behind the other, and when it last came back with them. */
+  private readonly near = new Float64Array(MAX_PLAYERS * MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
+  private readonly took = new Float64Array(MAX_PLAYERS * MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
 
   constructor(public gap = CATCH_GAP_MS, private readonly keep = CATCH_KEPT_MS) {}
 
@@ -122,11 +134,30 @@ export class CatchClocks {
   away(slot: number, t: number): void {
     this.at[slot] = t;
     this.free[slot] = this.found[slot] = 0;
+    if (this.back[slot] === this.back[slot]) { this.fell[slot] = t; this.back[slot] = Number.NaN; }
     if (this.ms[slot] > 0) this.kept[slot] = t + this.keep;
   }
 
   /** How long the clock of `slot` still waits for police after a crash, ms; 0: it does not. */
   waits(slot: number, t: number): number { return this.ms[slot] > 0 && t - this.seenAt[slot] > this.gap ? Math.max(0, this.kept[slot] - t) : 0; }
+
+  /** Police car `by` is right behind the runner in `slot` at `t` (all that are; `step` has only the nearest one). */
+  sees(slot: number, by: number, t: number): void { this.near[slot * MAX_PLAYERS + by] = t; }
+
+  /** Police car `by` comes back with the runner in `slot` at `t`: once for each crash. */
+  takes(slot: number, by: number, t: number): void { this.took[slot * MAX_PLAYERS + by] = t; }
+
+  /** Police car `by` has left the road itself: it has its own way back. */
+  leaves(by: number): void { for (let i = 0; i < MAX_PLAYERS; i++) this.near[i * MAX_PLAYERS + by] = Number.NEGATIVE_INFINITY; }
+
+  /** The runner police car `by` was right behind as they crashed, and may come back with at `t`; -1: there is none. */
+  lost(by: number, t: number): number {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const k = i * MAX_PLAYERS + by;
+      if (this.ms[i] > 0 && this.kept[i] > Number.NEGATIVE_INFINITY && this.near[k] >= this.fell[i] - this.gap && !(this.took[k] > this.fell[i]) && !(t > this.back[i] + WITH_MS)) return i;
+    }
+    return -1;
+  }
 
   /** The clock of `slot` waits for as long as all police are ahead of them. */
   stands(slot: number, t: number): boolean { return this.free[slot] === 1 && this.waits(slot, t) > 0; }
@@ -134,6 +165,7 @@ export class CatchClocks {
   /** At run time `t` police car `by` is right behind the runner in `slot` (-1: nobody is). `any`: some police car is behind them, near or far. Returns the clock. */
   step(slot: number, t: number, by: number, any = true): number {
     const passed = t - this.at[slot];
+    if (this.back[slot] !== this.back[slot]) this.back[slot] = t;
     this.free[slot] = any ? 0 : 1;
     if (!any && passed > 0 && this.kept[slot] >= this.at[slot]) this.kept[slot] += passed;
     this.at[slot] = t;
@@ -160,6 +192,10 @@ export class CatchClocks {
     this.seenAt.fill(Number.NEGATIVE_INFINITY);
     this.kept.fill(Number.NEGATIVE_INFINITY);
     this.at.fill(Number.NaN);
+    this.fell.fill(Number.NaN);
+    this.back.fill(Number.NEGATIVE_INFINITY);
+    this.near.fill(Number.NEGATIVE_INFINITY);
+    this.took.fill(Number.NEGATIVE_INFINITY);
   }
 }
 
@@ -227,6 +263,10 @@ export class ChaseTrack {
   /** Every moment up to `t` has been looked at. */
   past(t: number): boolean { return this.seen + STEP_MS > t; }
 
+  /** As CatchClocks: the runner police car `by` may come back with now, as far as the room has looked. */
+  lost(by: number): number { return this.clocks.lost(by, this.seen); }
+  takes(slot: number, by: number, t: number): void { this.clocks.takes(slot, by, t); }
+
   /** What the traffic of this run changes. */
   set on(reach: Reach) { this.reach = reach; this.clocks.gap = reach.gap; }
 
@@ -258,18 +298,19 @@ export class ChaseTrack {
       }
       this.seen = t;
       for (let s = 0; s < MAX_PLAYERS; s++) {
-        if (isPolice(chase, s, t)) continue;
-        if (t >= this.gone[s] && t < this.again[s]) { this.clocks.away(s, t); continue; }
+        const off = t >= this.gone[s] && t < this.again[s];
+        if (isPolice(chase, s, t)) { if (off) this.clocks.leaves(s); continue; }
+        if (off) { this.clocks.away(s, t); continue; }
         if (!there(s, t) || !this.at(s, t, this.r)) continue;
-        if (this.clocks.step(s, t, this.nearest(chase, t, there), this.any) >= CATCH_MS) this.caught.push({ slot: s, ms: t, by: this.clocks.by[s] });
+        if (this.clocks.step(s, t, this.nearest(chase, s, t, there), this.any) >= CATCH_MS) this.caught.push({ slot: s, ms: t, by: this.clocks.by[s] });
       }
       if (this.caught.length > 0) break; // (from here on they are police)
     }
     return this.caught.length;
   }
 
-  /** The police car right behind the runner in `r` at `t`; -1: none is near enough. */
-  private nearest(chase: Readonly<ChaseState>, t: number, there: (slot: number, t: number) => boolean): number {
+  /** The police car right behind the runner in `slot`, who is at `r` at `t`; -1: none is near enough. */
+  private nearest(chase: Readonly<ChaseState>, slot: number, t: number, there: (slot: number, t: number) => boolean): number {
     const { p, r } = this;
     let by = -1, least = Infinity;
     this.any = false;
@@ -277,6 +318,7 @@ export class ChaseTrack {
       if (!(t >= catchesFrom(chase, s)) || !there(s, t) || !this.at(s, t, p)) continue;
       if (p.z <= r.z) this.any = true;
       const d = behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz, this.reach.within);
+      if (d >= 0) this.clocks.sees(slot, s, t);
       if (d >= 0 && d < least) { least = d; by = s; }
     }
     return by;

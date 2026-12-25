@@ -9,6 +9,7 @@ import { LEAFY, PALM, PINE, TUFT } from '../src/world/planting';
 import { COAST, regionEnd, regionStart, seaLevel, seaSide, TOWN, kindOf } from '../src/world/regions';
 import { Road, ROAD } from '../src/world/road';
 import { MAPPED, shadowEnd } from '../src/render/plantShadows';
+import { SHADOW_AHEAD } from '../src/render/scene';
 import { WORLD } from '../src/render/worldShading';
 import { Sea } from '../src/world/sea';
 
@@ -323,7 +324,7 @@ describe('the shadows of plants on the land', () => {
       const marked: number[] = [];
       for (let i = 0; i < g.instanceCount; i++) if (rise.getW(i) >= MAPPED) marked.push(spot.getZ(i));
       expect(marked.sort((a, b) => a - b)).toEqual(inMap.sort((a, b) => a - b));
-      for (const at of inMap) { expect(at).toBeGreaterThan(z - 49); expect(at).toBeLessThan(z + 67); }
+      for (const at of inMap) { expect(at).toBeGreaterThan(z - 49); expect(at).toBeLessThan(z + 67 + SHADOW_AHEAD); }
       // Driving on under a camera that stands still beside the road chooses anew.
       if (inMap.length) { const before = marked.length; mgr.update(z + 60, false, z + eye); expect(before).toBeGreaterThan(0); for (let i = 0; i < g.instanceCount; i++) if (rise.getW(i) >= MAPPED) expect(spot.getZ(i)).toBeGreaterThan(z + 60 - 49); }
     }

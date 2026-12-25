@@ -85,6 +85,30 @@ describe('police chase, whole pages', () => {
     for (const x of p.pages) { expect(x.room.play!.chase!.joined).toEqual(joined()); expect(x.session.sight.waits(you)).toBe(0); }
   }, 60_000);
 
+  it('R brings the police back with the runner who crashed in front of them: right behind, on the same clock, and it is no vote', async () => {
+    const { cop, runners: [r, far] } = await chase(['Ann', 'Ben', 'Cem'], 25), you = r.session.you, joined = () => r.room.play!.chase!.joined;
+    await p.go(9500, undefined, 3);
+    r.speed = 25; far.speed = 34;
+    for (let i = 0; i < 400 && !(r.session.sight.clock(you) > 4000); i++) await p.go(100, follow(cop, r), 2);
+    const clock = r.session.sight.clock(you);
+    expect(clock).toBeGreaterThan(4000); expect(cop.session.lostRunner).toBe(-1);
+    r.wall(); await p.go(500, undefined, 1); r.clear();
+    expect([cop.session.lostRunner, cop.session.voting, far.session.lostRunner]).toEqual([you, 'none', -1]);
+    cop.speed = 34;
+    cop.session.toggleRestart(); await p.go(300, undefined, 1); cop.session.toggleRestart();
+    await p.go(700, undefined, 1);
+    expect(cop.me.back).toMatchObject({ with: you, far: true }); expect(cop.me.restart).toBe(false);
+    r.speed = 25;
+    let first = Number.NaN;
+    for (let i = 0; i < 100 && joined().length === 0; i++) {
+      await p.go(100, () => { const back = cop.me.back!.ms; if (cop.session.runMs() > back + 100 && !r.director.flow.crashed) { if (Number.isNaN(first)) first = r.z - cop.z; follow(cop, r)(); } }, 1);
+    }
+    expect(first).toBeGreaterThan(10); expect(first).toBeLessThan(45); // (behind them; a lane or a gap further where there is no room)
+    expect(joined()).toEqual([{ slot: you, ms: expect.any(Number), by: cop.session.you }]);
+    expect(joined()[0].ms - cop.me.back!.ms).toBeLessThan(8000 - clock + 1500);
+    expect([cop.crashes, r.crashes]).toEqual([0, 1]);
+  }, 60_000);
+
   it('police cars stay police cars until the results are there', async () => {
     const { cop, runners: [r] } = await chase(['Ann', 'Ben'], 28);
     await p.go(13_000, undefined, 3);
