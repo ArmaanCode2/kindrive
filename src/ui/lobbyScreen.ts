@@ -54,7 +54,11 @@ class Group {
   private readonly body: HTMLDivElement;
 
   constructor(id: string, name: string, parts: readonly HTMLElement[]) {
-    this.head = button('', 'fold-head', () => { this.state.toggle(); this.draw(); });
+    this.head = button('', 'fold-head', () => {
+      this.state.toggle();
+      this.draw();
+      if (this.state.open) this.body.scrollIntoView({ block: 'nearest' }); // (only when the player opens it: a redraw scrolls nowhere)
+    });
     this.head.dataset.act = `fold-${id}`;
     this.head.append(el('span', 'fold-name', name), ' ', this.line);
     this.body = el('div', 'fold-body');

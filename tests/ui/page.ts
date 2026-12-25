@@ -59,6 +59,7 @@ export class Tag {
   /** On the page and not in anything hidden. */
   get shown(): boolean { for (let n: Tag | null = this; n; n = n.parent) if (n.hidden) return false; return true; }
   focus(o?: { preventScroll?: boolean }): void { if (!this.shown || this.disabled) return; Tag.focused = this; if (!o?.preventScroll) Tag.jumps++; }
+  scrollIntoView(): void { Tag.jumps++; }
   blur(): void { if (Tag.focused === this) Tag.focused = null; }
   /** `tag`, `.class` and `[data-name="value"]`, one of them; a state such as :popover-open is never there. */
   querySelectorAll(selector: string): Tag[] {

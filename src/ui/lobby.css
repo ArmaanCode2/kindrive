@@ -242,6 +242,7 @@
 
 .fold-body {
   padding: 6px 0 12px;
+  scroll-margin-bottom: 110px; /* (one column: the buttons lie over the end of it) */
 }
 
 .fold-body > :last-child {
@@ -371,6 +372,10 @@
 
   .lobby .foot {
     position: static;
+  }
+
+  .fold-body {
+    scroll-margin-bottom: 0;
   }
 
   .lobby-people {
