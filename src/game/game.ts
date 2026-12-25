@@ -2160,10 +2160,12 @@ export class Game {
 
   private drawReflection(): void {
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
-    const lit = WORLD.kdAirLit.value;
+    const lit = WORLD.kdAirLit.value, beads = WORLD.kdBeads.value, water = beads.x;
+    beads.x = 0; // (too small to be seen in the road)
     WORLD.kdAirLit.value = 0; // the air is in front of the camera, not in the puddles
     this.reflection.update(this.renderer, this.ctx.scene, camera, road.elevation(z), road.elevationSlope(z), this.conditions.wet * (1 - this.cover));
     WORLD.kdAirLit.value = lit;
+    beads.x = water;
   }
 
   /** Marks, mist and rain of this frame, after everything that makes some was drawn. */
