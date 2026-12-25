@@ -16,26 +16,27 @@ try {
         const g = __game, C = g.carView.constructor, views = [], V = g.pos.constructor, cam = g.rig.camera;
         for (let i = 0; i < n; i++) { const v = new C(g.carMaterial, true, [0xffffff, 0x2040c0, 0x111111, 0xd0d0d0, 0x208040, 0xe0b020, 0x808890][i], g.fadedMaterial); g.ctx.scene.add(v.root); v.setDetail(g.tier.name === 'high' ? 0 : 1); v.at = new V(((i % 3) - 1) * 2.6 + 0.4, 0, 5.2 + Math.floor(i / 3) * 5.4); if (i === 6) v.at.set(-3, 0, 0); views.push(v); }
         const end = g.cabins.end.bind(g.cabins), p = new V(), zero = new V(); g.cabins.end = () => { for (const v of views) { p.copy(v.at).add(g.pos); v.updateRemote(p, g.rot, 0, 20, zero, 0.016); v.setDistance(p.distanceTo(cam.position)); g.cabins.setCar(p, g.rot, v.carId); g.cabins.addGlass(); } end(); };
-        const w = g.paintWater, show = w?.show.bind(w); window.__on = true; if (w) w.show = (f) => show(window.__on ? f : 0);
+        const w = g.paintWater, show = w?.show.bind(w); window.__on = true; window.__tag = 'on'; if (w) w.show = (f, l) => { const t = window.__tag; show(window.__on ? f : 0, l); if (window.__beadsAt && t !== 'on' && t !== 'off') { const b = window.__beadsAt; if (t === 'noruns') b.y = 0; else if (t === 'nobeads') { b.x = 0.0001; b.y = 0; } else if (t === 'simple') b.w = 0; } }; import('/src/render/paintDrops.ts').then((m) => { window.__beadsAt = m.DROPS.kdBeads.value; }).catch(() => {});
         g.pacer.shouldRender = () => true; g.governor.sample = () => false;
         const F = g.frame; let T = 0, live = true; g.frame = function (now) { if (live) { T = now; F.call(this, now); } };
         const gl = g.renderer.getContext(), ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); let tag = '', q = null; const waiting = [];
         window.__freeze = () => { live = false; g.gpuTimer.begin = () => { q = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, q); }; g.gpuTimer.end = () => { gl.endQuery(ext.TIME_ELAPSED_EXT); waiting.push([q, tag]); }; };
         window.__run = async (n, tags) => {
-          const got = { on: [], off: [] }, read = () => { while (waiting.length && gl.getQueryParameter(waiting[0][0], gl.QUERY_RESULT_AVAILABLE)) { const [x, t] = waiting.shift(); if (t) got[t].push(gl.getQueryParameter(x, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(x); } };
-          for (let i = 0; i < n + 10; i++) { const t = tags[i % tags.length]; window.__on = t === 'on'; tag = i < 10 ? '' : t; F.call(g, T); gl.flush(); await new Promise((r) => setTimeout(r, 0)); read(); while (waiting.length > 3) { await new Promise((r) => setTimeout(r, 1)); read(); } }
+          const got = Object.fromEntries(['on', 'off', ...tags].map((t) => [t, []])), read = () => { while (waiting.length && gl.getQueryParameter(waiting[0][0], gl.QUERY_RESULT_AVAILABLE)) { const [x, t] = waiting.shift(); if (t) got[t].push(gl.getQueryParameter(x, gl.QUERY_RESULT) / 1e6); gl.deleteQuery(x); } };
+          for (let i = 0; i < n + 10; i++) { const t = tags[i % tags.length]; window.__on = t !== 'off'; window.__tag = t; tag = i < 10 ? '' : t; F.call(g, T); gl.flush(); await new Promise((r) => setTimeout(r, 0)); read(); while (waiting.length > 3) { await new Promise((r) => setTimeout(r, 1)); read(); } }
           while (waiting.length) { await new Promise((r) => setTimeout(r, 2)); read(); } return got;
         };
       }, Number(E.CARS ?? 7));
       await p.waitForTimeout(2500); await p.evaluate(() => __freeze());
     }
     if (tier === (E.TIERS ?? 'mid,high').split(',')[0]) console.log(await pages[0].evaluate(() => { const gl = __game.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return gl.getParameter(x.UNMASKED_RENDERER_WEBGL); }));
-    const mid = (a) => { a.sort((x, y) => x - y); return a[a.length >> 1]; }, low = (a) => a[Math.floor(a.length * 0.2)], all = { on: [], off: [] };
+    const mid = (a) => { a.sort((x, y) => x - y); return a[a.length >> 1]; }, low = (a) => a[Math.floor(a.length * 0.2)], TAGS = (E.TAGS ?? 'on,off').split(','), all = Object.fromEntries(['on', 'off', ...TAGS].map((t) => [t, []]));
     for (let r = 0; r < Number(E.ROUNDS ?? 6); r++) {
       if (E.DRY) for (const [p, t] of r % 2 ? [[pages[0], 'on'], [pages[1], 'off']] : [[pages[1], 'off'], [pages[0], 'on']]) all[t].push(...(await p.evaluate((t) => __run(30, [t]), t))[t]);
-      else { const g = await pages[0].evaluate(() => __run(80, ['on', 'off'])); all.on.push(...g.on); all.off.push(...g.off); }
+      else { const g = await pages[0].evaluate((t) => __run(40 * t.length, t), TAGS); for (const t of TAGS) all[t].push(...g[t]); }
     }
     const [a, c] = [mid(all.off), mid(all.on)]; console.log(E.DRY ? 'dry' : 'rain', tier, `without ${a.toFixed(3)} ms, with ${c.toFixed(3)} ms: +${(c - a).toFixed(3)} ms, ${((a / c - 1) * 100).toFixed(1)} % pictures a second; fifth best ${low(all.off).toFixed(3)} / ${low(all.on).toFixed(3)}, ${all.on.length} pictures each`);
+    for (const t of TAGS) if (t !== 'on' && t !== 'off') console.log('   ', t, `+${(mid(all[t]) - a).toFixed(3)} ms`);
     if (E.SHOT) await pages[0].screenshot({ path: `temp/tools/out/drops/cost-${tier}-${E.GPU}.jpg`, type: 'jpeg', quality: 88 });
     for (const p of pages) await p.context().close();
   }

@@ -6,6 +6,7 @@ import { patchSurface, WORLD, type SurfaceKind } from '../../src/render/worldSha
 
 const run = (w: PaintWater, seconds: number, rain: number, speed = 0): void => { for (let t = 0; t < seconds; t += 1 / 60) w.update(1 / 60, rain, speed); };
 
+const SUN = { dirX: 0.6, dirY: 0.8, dirZ: 0, disc: 1 };
 describe('water on the cars', () => {
   it('is there from the start in the rain, and gathers within two seconds when it begins', () => {
     const w = new PaintWater(); w.update(1 / 60, 1, 0); expect(w.water).toBe(1);
@@ -27,11 +28,15 @@ describe('water on the cars', () => {
     run(w, 5, 1, 40); expect(w.wind).toBeCloseTo(1, 2); w.reset(); w.update(0, 1, -40); expect(w.wind).toBe(1);
   });
   it('asks nothing of the shader in dry weather and on Low', () => {
-    const w = new PaintWater(); w.update(0, 0, 30); w.show(2); expect(DROPS.kdBeads.value.x).toBe(0);
-    w.reset(); w.update(0, 1, 0); w.show(0); expect(DROPS.kdBeads.value.x).toBe(0);
-    w.show(1); expect(DROPS.kdBeads.value.x).toBe(1); expect(DROPS.kdBeads.value.w).toBe(0); w.show(2); expect(DROPS.kdBeads.value.w).toBe(1);
+    const w = new PaintWater(); w.update(0, 0, 30); w.show(2, SUN); expect(DROPS.kdBeads.value.x).toBe(0);
+    w.reset(); w.update(0, 1, 0); w.show(0, SUN); expect(DROPS.kdBeads.value.x).toBe(0);
+    w.show(1, SUN); expect(DROPS.kdBeads.value.x).toBe(1); expect(DROPS.kdBeads.value.w).toBe(0); w.show(2, SUN); expect(DROPS.kdBeads.value.w).toBe(1);
     expect(WORLD.kdBeads).toBe(DROPS.kdBeads); expect(DROPS.kdDrops.value).not.toBeNull();
-    w.reset(); w.update(0, 0, 0); w.show(0);
+    w.reset(); w.update(0, 0, 0); w.show(0, SUN);
+  });
+  it('knows where the daylight comes from: the sun, or from further up when clouds hide it', () => {
+    const w = new PaintWater(), day = DROPS.kdDay.value; w.show(2, SUN); const high = day.y; expect(day.length()).toBeCloseTo(1, 6); expect(day.x).toBeGreaterThan(0);
+    w.show(2, { ...SUN, disc: 0 }); expect(day.y).toBeGreaterThan(high); expect(day.length()).toBeCloseTo(1, 6);
   });
 });
 

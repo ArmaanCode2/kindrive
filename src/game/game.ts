@@ -2140,7 +2140,7 @@ export class Game {
     this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
     const drops = c.rain * (1 - this.carCover);
     this.paintWater.update(worldSeconds, drops, this.focusSpeed);
-    this.paintWater.show(this.tier.name === 'low' ? 0 : this.tier.name === 'mid' ? 1 : 2);
+    this.paintWater.show(this.tier.name === 'low' ? 0 : this.tier.name === 'mid' ? 1 : 2, l);
     if (!cockpitView) this.cockpit.rainGlass.update(worldSeconds, drops, this.focusSpeed, this.cabinLight); // the wipers go on, seen or not
     if (cockpitView) {
       // The interior is not lit by the scene's lights: its light is worked out here. Lamps sweep through as they pass.

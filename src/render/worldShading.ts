@@ -15,7 +15,7 @@ import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
 import { noiseTexture } from './noise';
-import { DROPS, DROPS_BEND, dropsGlint, DROPS_LENS, DROPS_PARS } from './paintDrops';
+import { DROPS, DROPS_BEND, dropsGlint, DROPS_LENS, DROPS_PARS, DROPS_SHARE } from './paintDrops';
 import { BEACON_LIGHT, BEACONS, POLICE_COLOR, POLICE_VERTEX } from './policeGlsl';
 import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
 
@@ -323,7 +323,7 @@ attribute vec4 finish;
 // (In w: which way the sheet metal faces on the car, up and ahead.)
 varying vec4 vKdSurface;
 varying vec4 vKdFinish;
-varying vec2 vKdGone;
+varying vec4 vKdGone;
 #ifndef KD_STILL
 varying vec3 vKdOnCar;
 #endif
@@ -699,8 +699,8 @@ ${DROPS_BEND}		#ifdef KD_STILL
 		}
 ${DROPS_LENS}		// The lacquer itself: a sharp mirror, weak from above and strong at a flat angle. Rubber and plastic have a dull one.
 		float kdShare = ( 0.045 + 0.7 * pow( 1.0 - kdFacing, 5.0 ) ) * kdCoat * mix( 0.25, 1.0, kdOpen ), kdDull = kdMetal > 0.0 ? 0.0 : kdRough;
-		outgoingLight = mix( outgoingLight, kdAround( kdR, kdDull ) + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, 0.6 ) );
-		outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
+${DROPS_SHARE}		outgoingLight = mix( outgoingLight, kdAround( kdR, kdDull ) + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.6 ) );
+		outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
 ${dropsGlint(LAMP)}		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
 		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 2.7, 0.13, 0.07 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
 		outgoingLight = max( outgoingLight, vec3( 0.0 ) );
@@ -790,11 +790,11 @@ const PAINT_COLOR = /* glsl */`
 	vKdOnCar = position;
 	#endif
 	#ifdef USE_INSTANCING
-	vec4 kdCarAt = modelMatrix * instanceMatrix[ 3 ]; float kdCarTo = ( modelMatrix * instanceMatrix[ 2 ] ).z;
+	vec4 kdCarAt = modelMatrix * instanceMatrix[ 3 ], kdCarTo = modelMatrix * instanceMatrix[ 2 ];
 	#else
-	vec4 kdCarAt = modelMatrix[ 3 ]; float kdCarTo = modelMatrix[ 2 ].z;
+	vec4 kdCarAt = modelMatrix[ 3 ], kdCarTo = modelMatrix[ 2 ];
 	#endif
-	vKdGone = vec2( fract( kdCarAt.z * ( kdCarTo < 0.0 ? - 0.001 : 0.001 ) ), finish.w );
+	vKdGone = vec4( fract( kdCarAt.z * ( kdCarTo.z < 0.0 ? - 0.001 : 0.001 ) ), finish.w, kdCarTo.xz );
 `;
 const SPIN_NORMAL = /* glsl */`
 	#ifdef KD_SPIN
