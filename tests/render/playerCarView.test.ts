@@ -5,7 +5,9 @@ import { playerWheel } from '../../src/render/carModel';
 import { SHAPES } from '../../src/vehicle/shapes';
 import { fillRemoteWheels, PlayerCarView } from '../../src/render/playerCarView';
 import { loadCar, playerCar, steps } from '../../src/render/playerModels';
-import { applyLight, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
+import { MIRRORED_LAYER, mirrored } from '../../src/render/reflection';
+import { applyLight, followWithSun, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
+import { SUN_BOX } from '../../src/render/worldShading';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { newConditions } from '../../src/world/conditions';
 import { allCars } from '../allCars';
@@ -36,6 +38,23 @@ describe('PlayerCarView', () => {
       const out = new THREE.Vector3(1, 0, 0).transformDirection(m), left = new THREE.Vector3(side, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, w.steer).applyQuaternion(rot);
       expect(out.dot(left)).toBeCloseTo(1, 5);
     });
+  });
+
+  it('lets a simpler model throw the shadow of one that is drawn in detail, which only the sun sees; without shadow maps none does', () => {
+    const v = new PlayerCarView(new THREE.MeshLambertMaterial(), true), [body, turning] = v.root.children as THREE.InstancedMesh[], shades = [body.children[0], turning.children[0]] as THREE.InstancedMesh[];
+    const casts = () => [body, turning, ...shades].map((m) => m.castShadow && m.visible);
+    expect(casts()).toEqual([true, true, false, false]); // (drawn as simply as that anyway)
+    const close = v as unknown as { drawn: number; dress(): void };
+    close.drawn = 1; close.dress();
+    expect(casts()).toEqual([false, false, true, true]);
+    for (const m of shades) { expect(m.layers.mask).toBe(1 << SHADOW_LAYER); expect(m.geometry.index!.count).toBeGreaterThan(0); }
+    expect(shades[1].instanceMatrix).toBe(turning.instanceMatrix);
+    v.setShadows(false); expect(casts()).toEqual([false, false, false, false]);
+    v.setShadows(true); expect(casts()).toEqual([false, false, true, true]);
+    v.setVisible(true, true); expect(shades[0].layers.mask).toBe(1 << SHADOW_LAYER); // (from the seat the sun still sees it)
+    v.setVisible(true); mirrored(v.root);
+    expect(body.layers.mask).toBe(1 | 1 << MIRRORED_LAYER);
+    for (const m of shades) expect(m.layers.mask).toBe(1 << SHADOW_LAYER); // a wet road does not mirror two bodies in one place
   });
 
   it('shows spokes as a blur only while front and rear wheels turn: the handbrake stops the rear ones', () => {
@@ -119,7 +138,37 @@ describe('shadows', () => {
     expect(at({ hour: 13 })).toMatchObject({ autoUpdate: true, intensity: 1 });
     expect(at({ hour: 13, cloud: 1, storm: 0 }).autoUpdate).toBe(true); // an overcast day keeps them
     expect(at({ hour: 0, cloud: 1, storm: 1, rain: 1 })).toMatchObject({ autoUpdate: false, intensity: 0 });
+    // They go by degrees while the light goes, and only then is the map no longer drawn: nobody sees them switched off. And back the same way.
+    let last = at({ hour: 0, cloud: 0.18 }).intensity;
+    expect(last).toBe(1); // (a clear night: the moon)
+    for (let fog = 0; fog <= 1.0001; fog += 0.01) {
+      const s = at({ hour: 0, cloud: 0.18 + 0.42 * fog, fog });
+      expect(last - s.intensity).toBeLessThan(0.12);
+      expect(s.autoUpdate).toBe(s.intensity > 0);
+      last = s.intensity;
+    }
+    expect(last).toBe(0); // fog at night: a whole pass over cars and trees less
     ctx.sun.shadow.map = null; // never drawn yet: once, so that there is one
     expect(at({ hour: 0, cloud: 1, storm: 1, rain: 1 }).autoUpdate).toBe(true);
+  });
+
+  it('lie ahead of the car where one looks, and their map moves by whole pixels: no edge crawls', () => {
+    const sun = new THREE.DirectionalLight(), ctx = { sun } as unknown as RenderContext, l = lightOf({ ...newConditions(), hour: 16 }, newLight()), cam = new THREE.Object3D(), a = new THREE.Vector3(), b = new THREE.Vector3();
+    sun.shadow.mapSize.set(2048, 2048);
+    const pixel = (2 * SUN_BOX.half) / 2048, look = new THREE.Vector3(0.1, -0.2, 1), car = new THREE.Vector3(3, 1, 400);
+    const place = (to: THREE.Vector3): THREE.Vector3 => {
+      followWithSun(ctx, car, look, l);
+      cam.position.set(0, 0, 0); cam.up.set(0, 1, 0); cam.lookAt(sun.position.clone().sub(sun.target.position)); cam.updateMatrixWorld(); // (as three.js turns that camera)
+      return to.copy(sun.target.position).applyQuaternion(cam.quaternion.clone().invert());
+    };
+    place(a);
+    expect(sun.target.position.z - car.z).toBeGreaterThan(8);
+    for (let i = 0; i < 40; i++) {
+      car.z += 0.77; car.x += 0.031; place(b);
+      for (const by of [(b.x - a.x) / pixel, (b.y - a.y) / pixel]) expect(Math.abs(by - Math.round(by))).toBeLessThan(0.01);
+      expect(sun.target.position.distanceTo(car)).toBeLessThan(10.1);
+    }
+    look.z = -1; place(b);
+    expect(sun.target.position.z).toBeLessThan(car.z);
   });
 });

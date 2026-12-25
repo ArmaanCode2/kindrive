@@ -66,7 +66,7 @@ import { personShapes, type PersonLevel } from '../render/people';
 import { hasCar as isHere, isShown, loadCar, playerWheel, readyLevel, showCar, shownAs, steps } from '../render/playerModels';
 import { PaintWater } from '../render/paintDrops';
 import { Rain } from '../render/rain';
-import { LIGHTS_LAYER, MIRRORED_LAYER, Reflection } from '../render/reflection';
+import { LIGHTS_LAYER, mirrored, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
 import { RoadEffects } from '../render/roadEffects';
 import { RoadLights } from '../render/roadLights';
@@ -214,7 +214,6 @@ const HARDEST_SKY: Readonly<SkyChoice> = { weather: 'storm', time: 'night' };
 /** A car slowing by this much (m/s^2) shows its brake lights fully. */
 const BRAKE_LIGHTS_AT = 3;
 /** Show an object (and its parts) in the wet road's mirror. */
-const mirrored = (o: THREE.Object3D): void => o.traverse((c) => c.layers.enable(MIRRORED_LAYER));
 const IDENTITY = new THREE.Matrix4();
 const STRAIGHT_AHEAD: HeadAngles = { yaw: 0, pitch: 0 };
 const NO_PLAYERS: readonly PlayerInfo[] = [];
@@ -2219,7 +2218,7 @@ export class Game {
     this.landmarks.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.gate.update(camZ - (this.lookingBack ? this.tier.drawDistance : 120), camZ + (this.lookingBack ? 120 : this.tier.drawDistance));
     this.ctx.sky.mesh.position.copy(camera.position);
-    followWithSun(this.ctx, this.pos, l);
+    followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
     this.aimSun(l);
