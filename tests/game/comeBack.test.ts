@@ -184,6 +184,7 @@ describe('a crashed car comes back', () => {
     await p.go(600, undefined, 3);
     await p.again();
     expect(ann.room.run!.endless).toBe(true);
+    ann.speed = 30;
     await p.go(12_000, undefined, 3);
     for (let n = 1; n <= 2; n++) {
       expect([ann.session.comesBack, ben.session.comesBack]).toEqual([true, true]);
