@@ -51,7 +51,7 @@ function seen(l: Light, c: Readonly<Conditions>, d: number, { far, mist }: (type
   const ground = (albedo: number) => on(each((k) => (albedo * wet * up[k] + (1 - c.wet) * flat * 0.12 * Math.min(l.skyLow[k], 0.9)) * (1 - mirror) + l.skyLow[k] * mirror));
   const car = (albedo: number) => on(each((k) => albedo * back[k] + 0.05 * l.skyLow[k]));
   const burns = 0.5 * Math.max(l.carLights, 0.22);
-  return { road: ground(ASPHALT), line: ground(PAINT), behind: shown(l.haze, l), car, tail: on([2.7 * burns, 0.13 * burns, 0.07 * burns]) };
+  return { road: ground(ASPHALT), line: ground(PAINT), behind: shown(l.haze, l), car, tail: on([2.6 * burns, 0.05 * burns, 0.06 * burns]) };
 }
 /** How far the best seen part of the worst painted car stands out from the road below it and from the land behind it. */
 const carApart = (s: Seen, tails: boolean) => Math.min(...PAINTS.map((paint) => Math.max(...[s.car(DARK), s.car(paint), ...(tails ? [s.tail] : [])].map((part) => Math.min(apart(part, s.road), apart(part, s.behind))))));
