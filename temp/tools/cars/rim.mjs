@@ -10,5 +10,5 @@ try {
       // The direction in which the ring is thinnest is its axis; it leans in the plane of y and z alone: try angles.
       let best = [9, 0]; for (let a = -1.2; a <= 1.2; a += 0.005) { const c = Math.cos(a), s = Math.sin(a), h = P.map(([, y, z]) => z * c - y * s), mid = h.reduce((x, y) => x + y, 0) / h.length, sp = Math.sqrt(h.reduce((x, y) => x + (y - mid) ** 2, 0) / h.length); if (sp < best[0]) best = [sp, a, mid]; }
       out.push(`${id}: tilt now ${t}, right tilt ${(t + best[1]).toFixed(3)} (rim ${(best[0]).toFixed(3)} thick, middle ${best[2].toFixed(3)}, ${P.length} points)`); }
-    return out.join('\n'); }, (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto').split(',')));
+    return out.join('\n'); }, (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto,ferrari').split(',')));
 } catch (e) { console.log('ERROR', String(e).slice(0, 500)); } finally { await b.close(); }

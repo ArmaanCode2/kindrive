@@ -16,9 +16,10 @@ Each came from its own page as a download (glTF) and lies in `car_models/raw/<id
 | `m8` | "2020 BMW M8 Competition Coupé", https://sketchfab.com/3d-models/f68a25584899494391c8f2ae28c03b2f | Ddiaz Design | CC BY-NC-SA 4.0 |
 | `scorpio` | "2022 Mahindra Scorpio-N", https://sketchfab.com/3d-models/538b10f2860f44e694dc3e9d3e223bf8 | BHP3D | CC BY 4.0 |
 | `alto` | "2020 Maruti Suzuki Alto 800", https://sketchfab.com/3d-models/2020-maruti-suzuki-alto-800-dad66ee4a05a4f51bd0b9bf64ba6d4ef | BHP3D | CC BY 4.0 |
+| `ferrari` | "Ferrari Daytona SP3 \| www.vecarz.com", https://sketchfab.com/3d-models/ferrari-daytona-sp3-wwwvecarzcom-0e2db7979f52452f8705e3ae2068e99d | vecarz | CC BY 4.0 |
 
 Changed by us: badges, names, stickers and number plates taken off and closed with smooth paint; the body in the player's colour; materials; number of triangles, in
-four levels; displays, mirrors and lamps that work. The insides of the Scorpio and the Alto are mirrored (their models have the wheel on the right). The inside of the Fortuner is our own (its model has none), and so are the passenger seats of the Porsche.
+four levels; displays, mirrors and lamps that work. The insides of the Scorpio, the Alto and the Ferrari are mirrored (their models have the wheel on the right). The inside of the Fortuner is our own (its model has none), and so are the passenger seats of the Porsche, and the two seats behind and the engine under the glass of the Ferrari.
 Our versions of the Swift, the BRZ and the M8 are under CC BY-NC-SA 4.0 like their models, not under the licence of the game.
 
 ## The cars in the traffic

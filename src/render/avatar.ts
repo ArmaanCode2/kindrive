@@ -219,7 +219,7 @@ export class AvatarInstances {
 }
 
 /** The sports cars are low, most of all in the back: whoever sits there is drawn that much smaller (front, back), or the hair would come through the roof. */
-const SIZE: Partial<Record<CarId, readonly [number, number]>> = { brz: [0.96, 0.9], porsche: [0.96, 0.86], m8: [1, 0.92] };
+const SIZE: Partial<Record<CarId, readonly [number, number]>> = { brz: [0.96, 0.9], porsche: [0.96, 0.86], m8: [1, 0.92], ferrari: [0.96, 0.88] };
 export const seatSize = (kind: CarId, seat: number): number => SIZE[kind]?.[seat > 1 ? 1 : 0] ?? 1;
 
 /** The names of the levels of each character, so that no text is made in every picture. */

@@ -71,6 +71,11 @@ const VOICES: Readonly<Record<CarId, Voice>> = {
     fire: [0, 1 / 3, 2 / 3], into: [0, 0, 0], late: [0], share: [1], even: 0.62, header: 0.7, tail: 2.2, body: [[195, 1.2, 4], [505, 1.4, 5], [1320, 1.1, 5]],
     push: 0.00056, steep: 0.00042, rough: 0.3, deep: 0.2, low: 1450, bright: 6000, dark: 1400, rasp: [2500, 8], knock: 0, loud: 0.96, inlet: [[270, 2, 9], [760, 2, 8]], breath: 0.45,
   },
+  // Twelve in a V, six into each of two pipes of the same length: they fire so close together that it is one clear voice, high and clean, which sings on its way up.
+  ferrari: {
+    fire: [0, 1 / 12, 2 / 12, 3 / 12, 4 / 12, 5 / 12, 6 / 12, 7 / 12, 8 / 12, 9 / 12, 10 / 12, 11 / 12], into: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1], late: [0, 0.0002], share: [1, 0.86], even: 0.86, header: 0.75, tail: 1.7, body: [[260, 1.1, 2], [640, 1.3, 4], [1250, 1.2, 5]],
+    push: 0.0003, steep: 0.0005, rough: 0.16, deep: 0.3, low: 2600, bright: 8000, dark: 2200, rasp: [2100, 8], knock: 0, loud: 0.97, inlet: [[430, 2.2, 7], [1080, 2, 9]], breath: 0.4,
+  },
 };
 
 /** One push of gas, in lengths of it, 200 steps each: it shoots out when the valve opens; the piston pushes out the rest. */
@@ -199,6 +204,7 @@ const BANGS: Readonly<Record<CarId, { size: number; hard: number; top: number; t
   brz: { size: 0.0006, hard: 0.6, top: 8500, thump: 0.45 }, porsche: { size: 0.0005, hard: 0.95, top: 12000, thump: 0.55 },
   m8: { size: 0.0008, hard: 0.62, top: 7500, thump: 0.7 }, scorpio: { size: 0.001, hard: 0.37, top: 3500, thump: 0.46 },
   alto: { size: 0.0004, hard: 0.45, top: 6500, thump: 0.18 },
+  ferrari: { size: 0.00048, hard: 0.72, top: 10000, thump: 0.4 },
 };
 /** How many bangs each of the seven has, and which of them are big. */
 const ROW = [1, 1, 2, 1, 3, 2, 4], BIG = [1, 0.75, 0.85, 1.25, 0.7, 1.1, 0.6];

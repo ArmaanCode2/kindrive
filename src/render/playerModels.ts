@@ -24,6 +24,7 @@ const FILES: Readonly<Record<CarId, readonly [Parts, Parts, () => Promise<{ PACK
   m8: [() => import('./models/m8Fine'), () => import('./models/m8Mid'), () => import('./models/m8')],
   scorpio: [() => import('./models/scorpioFine'), () => import('./models/scorpioMid'), () => import('./models/scorpio')],
   alto: [() => import('./models/altoFine'), () => import('./models/altoMid'), () => import('./models/alto')],
+  ferrari: [() => import('./models/ferrariFine'), () => import('./models/ferrariMid'), () => import('./models/ferrari')],
 };
 /** The simple file of a car, which came another way (carMaker.ts). */
 export function takePack(id: CarId, pack: CarPack): void { packs[id] ??= pack; }
@@ -109,7 +110,7 @@ const drawn = (id: CarId, r: Raw): THREE.BufferGeometry => geometry(r, LOOKS_OF(
 const shine = (id: CarId) => (mat: number): number => (mat < OWN_LOOKS ? bright(mat) : ((c) => Math.min(1, Math.max(c.r, c.g, c.b) * 1.9))(new THREE.Color(packOf(id).looks[mat - OWN_LOOKS].color)));
 
 /** Calipers in another colour than red. */
-const CALIPERS: Partial<Record<CarId, number>> = { brz: 0x26282c, m8: 0x2a2c30, scorpio: 0xa01812 };
+const CALIPERS: Partial<Record<CarId, number>> = { brz: 0x26282c, m8: 0x2a2c30, scorpio: 0xa01812, ferrari: 0xb8140e };
 
 /**
  * One front wheel around its middle, its outside toward +X, with its tyre and the dark round it. `fast`: as seen at speed. What
@@ -175,7 +176,7 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 }
 
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
-const THIRD: Partial<Record<CarId, { y: number; z: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478 } };
+const THIRD: Partial<Record<CarId, { y: number; z: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478 }, ferrari: { y: 1.09, z: -0.545 } };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
 export class PlayerModel {

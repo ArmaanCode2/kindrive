@@ -3,7 +3,7 @@
 import { pathToFileURL } from 'node:url';
 import { readFileSync, mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, name = process.argv[2] ?? 'cars', out = 'temp/tools/out/p7'; mkdirSync(out, { recursive: true });
-const cars = (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto').split(','), sky = process.env.SKY ?? 'clear-day';
+const cars = (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto,ferrari').split(','), sky = process.env.SKY ?? 'clear-day';
 const views = (process.env.ANGLES ?? '35,1.3,5.2;150,1.5,5.2;90,1.1,5.4;200,2.6,5').split(';').map((v) => v.split(',').map(Number)); // degrees around, height, distance
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
 const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: process.env.SHOW !== '1', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
