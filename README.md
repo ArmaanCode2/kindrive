@@ -119,7 +119,7 @@ For 2 to 8 people who can talk to each other. The driver sits behind fogged wind
 
 ## Party night
 
-All modes in turn: a race, Last one out, a police chase, Co-pilot, and again. The room goes on by itself after each round, the wins of the evening go on, and the leader can skip a mode. After every round, in every mode, there are awards: closest pass, most catches, longest escape, best guide.
+All modes in turn: a race, Last one out, a police chase, Co-pilot, and again. The room goes on by itself after each round, the wins of the evening go on, and the leader can skip a mode. After every round, in every mode, there are awards: closest pass, most catches, longest escape (when nobody got away), best guide.
 
 The lobby has two parts: the game on the left (mode, your car and driver, the road) and the players beside it, on the road under your cars. In a narrow window both stand in one column. **Your seat** and **Weather, traffic, bumping, respawns** are folded away; their line says what is set, and a click opens them. The amber button is always the next step.
 
