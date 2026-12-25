@@ -1,9 +1,13 @@
-// Your best solo drive on this computer, to beat next time: furthest distance and most points (not always one drive).
+// Your best solo drive on this computer, to beat next time: furthest distance and most points (not always one drive), one for each
+// level of traffic: on an empty road one comes further. Kept in this browser alone. The one for normal traffic stands where the only
+// one stood before there were levels, so what somebody had counts for that.
+import { DEFAULT_TRAFFIC, TRAFFIC_LEVELS, trafficLevel, type TrafficLevel } from '../traffic/conveyor';
 import type { SettingsStorage } from './settings';
 
 export const BEST_KEY = 'kindrive.best';
 
 export interface Best { distance: number; points: number }
+const NONE: Readonly<Best> = { distance: 0, points: 0 };
 /** What a finished drive changed: the best before it, and which of the two it beat (never on the first drive ever). */
 export interface DriveOutcome { before: Best; distance: boolean; points: boolean }
 
@@ -31,29 +35,36 @@ export class BestTeam {
 }
 
 export class BestDrive {
-  private best: Best = { distance: 0, points: 0 };
+  private readonly best: Partial<Record<TrafficLevel, Best>> = {};
 
-  /** `storage` null: blocked in this browser, the best lasts until the page is closed. */
-  constructor(private readonly storage: SettingsStorage | null) {
+  /** `storage` null: blocked in this browser, the best lasts until the page is closed. `level`: how full the road of the run is. */
+  constructor(private readonly storage: SettingsStorage | null, private readonly level: () => TrafficLevel = trafficLevel) {
     this.read();
   }
 
   /** What the browser keeps may be better than what this page knows: another tab drives too. */
   private read(): void {
     try {
-      const saved = JSON.parse(this.storage?.getItem(BEST_KEY) ?? 'null') as Partial<Best> | null;
-      this.best = { distance: Math.max(this.best.distance, amount(saved?.distance)), points: Math.max(this.best.points, Math.round(amount(saved?.points))) };
+      const saved = JSON.parse(this.storage?.getItem(BEST_KEY) ?? 'null') as (Partial<Best> & Partial<Record<TrafficLevel, Partial<Best>>>) | null;
+      for (const level of TRAFFIC_LEVELS) {
+        const known = this.of(level), kept = level === DEFAULT_TRAFFIC ? saved : saved?.[level];
+        this.best[level] = { distance: Math.max(known.distance, amount(kept?.distance)), points: Math.max(known.points, Math.round(amount(kept?.points))) };
+      }
     } catch { /* unreadable: what this page knows */ }
   }
 
-  get value(): Readonly<Best> { return this.best; }
+  /** The best on a road as full as this. */
+  of(level: TrafficLevel): Readonly<Best> { return this.best[level] ?? NONE; }
+  /** The best on a road as full as the one of the run. */
+  get value(): Readonly<Best> { return this.of(this.level()); }
 
   finish(distance: number, points: number): DriveOutcome {
     this.read();
-    const before = this.best, drive = { distance: amount(distance), points: Math.round(amount(points)) };
-    this.best = { distance: Math.max(before.distance, drive.distance), points: Math.max(before.points, drive.points) };
+    const level = this.level(), before = this.of(level), drive = { distance: amount(distance), points: Math.round(amount(points)) };
+    this.best[level] = { distance: Math.max(before.distance, drive.distance), points: Math.max(before.points, drive.points) };
     try {
-      this.storage?.setItem(BEST_KEY, JSON.stringify(this.best));
+      const others = Object.fromEntries(TRAFFIC_LEVELS.filter((l) => l !== DEFAULT_TRAFFIC && this.of(l).distance + this.of(l).points > 0).map((l) => [l, this.of(l)]));
+      this.storage?.setItem(BEST_KEY, JSON.stringify({ ...this.of(DEFAULT_TRAFFIC), ...others }));
     } catch { /* full or blocked: kept for this visit */ }
     return { before, distance: before.distance > 0 && drive.distance > before.distance, points: before.points > 0 && drive.points > before.points };
   }
