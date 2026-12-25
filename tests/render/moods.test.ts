@@ -132,6 +132,7 @@ describe('the moods', () => {
       const bright = (l: Light) => l.exposure * l.ambient * lum(l.above);
       expect(bright(rain)).toBeLessThan(0.85 * bright(cloudy)); expect(bright(storm)).toBeLessThan(0.85 * bright(rain));
       expect(rain.colour).toBeLessThan(0.75);
+      expect(at('clear', hour)[0].colour).toBe(1); // (never more than there is, not at dusk either)
     }
   });
   it('night: a deep blue sky, and the street lamps give a fifth less light than before the moods, all over the road', () => {

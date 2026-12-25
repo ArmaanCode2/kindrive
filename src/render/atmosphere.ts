@@ -54,7 +54,10 @@ const hex = (h: number): Rgb => [channel(h >> 16), channel((h >> 8) & 255), chan
 
 interface Key { at: number; top: Rgb; mid: Rgb; low: Rgb; fire: Rgb; sun: Rgb; power: number; above: Rgb; below: Rgb; ambient: number; exposure: number; colour: number }
 type Hexes = [top: number, mid: number, low: number, sun: number, above: number, below: number];
-/** `fire`: linear light, so it can be brighter than any colour of a screen. */
+/**
+ * `fire`: linear light, so it can be brighter than any colour of a screen. `colour`, at dusk and dawn: how much clouds, rain and fog have to take before anything turns pale.
+ * (It never adds colour: tried, a red sky became a hard one, and an orange car was harder to tell from a red one.)
+ */
 const key = (at: number, [top, mid, low, sun, above, below]: Hexes, fire: Rgb, power: number, ambient: number, exposure: number, colour = 1): Key =>
   ({ at, top: hex(top), mid: hex(mid), low: hex(low), fire, sun: hex(sun), power, above: hex(above), below: hex(below), ambient, exposure, colour });
 const NONE: Rgb = [0, 0, 0];
@@ -161,7 +164,7 @@ export function lightOf(c: Readonly<Conditions>, out: Light, town = 0): Light {
     out.fire[k] *= (1 - 0.75 * cover) * (1 - 0.9 * rain) * (1 - 0.85 * c.fog);
     out.sun[k] = mix(out.sun[k], shine * tint, cover * rain);
   }
-  out.colour = mix(a.colour, b.colour, t) * (1 - 0.06 * cover - (0.4 - 0.15 * smooth(0, -8, e)) * rain) * (1 - 0.16 * c.fog); // (by lamplight there is little of it as it is)
+  out.colour = Math.min(1, mix(a.colour, b.colour, t) * (1 - 0.06 * cover - (0.4 - 0.15 * smooth(0, -8, e)) * rain) * (1 - 0.16 * c.fog)); // (by lamplight there is little of it as it is)
   const low = smooth(-6, 0, e) * (1 - smooth(8, 20, e));
   out.clouds = Math.max(c.cloud, 0.43 + 0.13 * low); // (a clear day has its white clouds as well; a low sun more of them, to light from below)
   out.sunPower = mix(a.power, b.power, t) * (1 - 0.94 * cover) * (1 - 0.75 * c.fog);

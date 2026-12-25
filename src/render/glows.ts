@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { WORLD } from './worldShading';
 
 const MAX_GLOWS = 1100;
+/** (Counted in rush hour at night in heavy rain, on High: 83 at the most, streaks among them; seven friends and police cars bring some 40 more.) */
 const MAX_POOLS = 280;
 const GLOW_FLOATS = 10;
 const POOL_FLOATS = 16;
