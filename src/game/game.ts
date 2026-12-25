@@ -128,6 +128,8 @@ import { RaceGate } from '../world/raceGate';
 import { terrainHeight } from '../world/chunkGeometry';
 import { ROAD } from '../world/road';
 import { Sea } from '../world/sea';
+import { lampOff } from '../world/lamps';
+import { shareOf, TOWN } from '../world/regions';
 import { coverAt, inTunnel, TUNNEL, workNear } from '../world/works';
 import { vaultAt } from '../world/worksGeometry';
 
@@ -2189,8 +2191,8 @@ export class Game {
     this.windSeconds += worldSeconds;
     this.bolt = this.conditions.flash;
     if (this.fewFlashes?.matches) this.conditions.flash *= 0.12;
-    const c = this.conditions, l = lightOf(c, this.light), camera = this.rig.camera, road = this.sim.road;
-    const camZ = camera.position.z + this.originZ;
+    const camera = this.rig.camera, road = this.sim.road, camZ = camera.position.z + this.originZ;
+    const c = this.conditions, l = lightOf(c, this.light, shareOf(road.seed, camZ, TOWN));
     // In a tunnel the eyes open wider by day, within a second or so, and its mouth glares; out of it they need a moment again. Cars have their lights on in there.
     this.cover = coverAt(road.seed, camZ);
     this.carCover = coverAt(road.seed, this.focusWorldZ);
@@ -2219,7 +2221,7 @@ export class Game {
     this.aimSun(l);
     // The beam of the car the camera is with.
     const w = WORLD;
-    w.kdHead.value = 5.5 * l.carLights * Math.max(l.lamps, 0.12);
+    w.kdHead.value = 5.5 * l.carLights * l.beam;
     w.kdHeadDir.value.set(0, -0.045, 1).applyQuaternion(this.rot).normalize();
     w.kdHeadPos.value.set(0, 0.08, 2.1).applyQuaternion(this.rot).add(this.pos);
     // Light in the air: the posts next ahead (behind, in a look back). Each comes in and goes out by degrees.
@@ -2229,11 +2231,14 @@ export class Game {
       for (let i = 0; i < LIT_POSTS; i++) {
         const past = first + i * LAMP.spacing - camZ * way, z = camZ + way * past;
         road.pointAt(z, 0, this.lampAt);
-        w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, inTunnel(road.seed, z) ? 0 : 2 * Math.min(1, (past + 20) / 12, Math.max(0, ((LIT_POSTS - 1) * LAMP.spacing + 30 - past) / 50)));
+        w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, lampOff(road.seed, Math.floor(z / LAMP.spacing)) || inTunnel(road.seed, z) ? 0 : 2 * Math.min(1, (past + 20) / 12, Math.max(0, ((LIT_POSTS - 1) * LAMP.spacing + 30 - past) / 50)));
       }
     }
     this.glows.begin();
     this.roadLights.level = l.carLights;
+    this.roadLights.dark = l.lamps;
+    this.roadLights.hdr = this.picture.hdr;
+    this.roadLights.eye.set(camera.position.x, WORLD.kdRoadY.value, camera.position.z);
     this.roadLights.wet = c.wet * (1 - this.carCover);
     const range = this.tier.drawDistance * l.fogFar;
     this.roadLights.lamps(road, camZ - (this.lookingBack ? range : 60), camZ + (this.lookingBack ? 60 : range), this.originZ, l.lamps);
@@ -2241,14 +2246,14 @@ export class Game {
     if (!cockpitView) this.cockpit.rainGlass.update(worldSeconds, drops, this.focusSpeed, this.cabinLight); // the wipers go on, seen or not
     if (cockpitView) {
       // The interior is not lit by the scene's lights: its light is worked out here. Lamps sweep through as they pass.
-      const dz = Math.abs((((camZ % 50) + 50) % 50) - 25), lamp = l.lamps * Math.max(0, 1 - dz / 14);
+      const dz = Math.abs((((camZ % 50) + 50) % 50) - 25), lamp = lampOff(road.seed, Math.floor(camZ / LAMP.spacing)) ? 0 : l.lamps * Math.max(0, 1 - dz / 14);
       const k = l.ambient * open, a = l.above, b = l.below, s = l.sunPower * 0.05 * open;
       // (A tunnel's lamps pass one after the other too, every 12.5 m.)
       const tube = inside * (0.38 + 0.26 * Math.cos((camZ / 12.5) * 2 * Math.PI + Math.PI)), night = lamp * open;
       this.cabinLight.setRGB(
-        (a[0] * 0.8 + b[0] * 0.5) * k + l.sun[0] * s + night * 0.3 + tube + 0.03,
-        (a[1] * 0.8 + b[1] * 0.5) * k + l.sun[1] * s + night * 0.21 + tube * 0.86 + 0.034,
-        (a[2] * 0.66 + b[2] * 0.5) * k + l.sun[2] * s + night * 0.12 + tube * 0.64 + 0.04, THREE.LinearSRGBColorSpace);
+        (a[0] * 0.8 + b[0] * 0.5) * k + l.sun[0] * s + night * 0.3 * l.lamp[0] + tube + 0.03,
+        (a[1] * 0.8 + b[1] * 0.5) * k + l.sun[1] * s + night * 0.3 * l.lamp[1] + tube * 0.86 + 0.034,
+        (a[2] * 0.66 + b[2] * 0.5) * k + l.sun[2] * s + night * 0.3 * l.lamp[2] + tube * 0.64 + 0.04, THREE.LinearSRGBColorSpace);
       if (inside > 0) for (let i = 0; i < 3; i++) l.skyLow[i] *= 1 - 0.93 * inside; // (what the dash mirrors; the world has its sky already)
       this.cockpit.setAmbient(this.cabinLight, l.carLights, l.skyLow);
       this.cockpit.rainGlass.update(worldSeconds, drops, this.focusSpeed, this.cabinLight);
@@ -2975,6 +2980,8 @@ export class Game {
       gpuMs: this.gpuTimer.lastMs,
       drawCalls: this.frameCalls,
       triangles: this.frameTris,
+      lights: this.ctx.scene.children.filter((o) => (o as THREE.Light).isLight && o.visible).length,
+      glows: this.glows.count,
       textures: this.renderer.info.memory.textures,
       geometries: this.renderer.info.memory.geometries,
       heapMb: mem ? mem.usedJSHeapSize / 1048576 : -1,
