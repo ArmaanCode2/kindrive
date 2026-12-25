@@ -32,7 +32,7 @@ export const AT_NIGHT = {
   /** A road that is only damp shines more at night than its water alone would make it. */
   damp: 0.9,
   /** The painted lines throw the light of lamps and headlights back. */
-  beads: 0.5,
+  beads: 0.35,
   /** The light of each lamp comes from where it hangs, and runs over a car as it passes. */
   sweep: 1,
 };

@@ -65,7 +65,7 @@ void main() {
 	vec2 dx = dFdx( vGround ), dy = dFdy( vGround );
 	if ( vPool.w > 0.5 ) {
 		// One under each lamp, brightest a third of the way to the eye, and broken by the grain of the asphalt.
-		float lobe = ( abs( vAt.x ) - ${STREAK_AT.toFixed(2)} ) / mix( 0.14, 0.34, vAt.y );
+		float lobe = ( abs( vAt.x ) - ${STREAK_AT.toFixed(2)} ) / mix( 0.1, 0.26, vAt.y );
 		light = smoothstep( 0.0, 0.3, vAt.y ) * ( 1.0 - vAt.y ) * exp( - lobe * lobe ) * ( 0.35 + 1.3 * textureGrad( kdNoise, vGround * vec2( 1.3, 0.3 ), dx * vec2( 1.3, 0.3 ), dy * vec2( 1.3, 0.3 ) ).b );
 	} else {
 		float along = smoothstep( 0.0, 0.18, vAt.y ) * ( 1.0 - vAt.y ) * ( 1.0 - vAt.y );

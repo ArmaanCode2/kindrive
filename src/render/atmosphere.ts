@@ -91,7 +91,7 @@ const MORNING: readonly Key[] = [
 const LAND: Rgb = [0.2, 0.3, 0.27];
 
 /** Street lamps: amber along the country road, against the cold blue of the night; cool white in a town. Both as bright. */
-export const AMBER: Rgb = [1.18, 0.65, 0.24], WHITE: Rgb = [0.67, 0.76, 0.86];
+export const AMBER: Rgb = [1.13, 0.66, 0.3], WHITE: Rgb = [0.67, 0.76, 0.86];
 
 /** Rain takes the warmth out of the light. */
 const GREY: Rgb = [0.95, 1, 1.1], COLD: Rgb = [0.76, 0.99, 1.3];

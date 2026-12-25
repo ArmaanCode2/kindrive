@@ -137,7 +137,7 @@ describe('the moods', () => {
     expect(now / then).toBeCloseTo(0.8, 2);
   });
   it('street lamps: amber and white are as bright, and under both the lines and the eight colours of the players stay apart', () => {
-    expect(lum(AMBER) / lum(WHITE)).toBeCloseTo(1, 1); expect(AMBER[0]).toBeGreaterThan(4 * AMBER[2]);
+    expect(lum(AMBER) / lum(WHITE)).toBeCloseTo(1, 1); expect(AMBER[0]).toBeGreaterThan(3.5 * AMBER[2]);
     const c = conditionsAt(1, { weather: 'clear', time: 'night' }, 0, newConditions()), srgb = (h: number): Rgb => each((k) => { const v = ((h >> (16 - 8 * k)) & 255) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
     for (const town of [0, 1]) {
       // Below a lamp, half way to the next one, and between two that are off, where our own headlights and the sky are left.

@@ -101,7 +101,7 @@ export class RoadLights {
       p.copy(pos).addScaledVector(ahead, half - 0.3);
       glows.addPool(p, rot, 6.5, 26, 0.16 * on * fade, 0.15 * on * fade, 0.125 * on * fade);
     }
-    const shine = RED_STREAKS * (0.16 * this.dark + 0.5 * this.wet * (0.3 + 0.7 * this.dark)) * (0.5 * on + 1.4 * brake) * (1 - far / STREAK_RANGE) * (this.hdr ? 2.2 : 1);
+    const shine = RED_STREAKS * (0.16 * this.dark + 0.5 * this.wet * (0.3 + 0.7 * this.dark)) * (0.45 * on + 0.55 * brake) * (1 - far / STREAK_RANGE) * (this.hdr ? 1.8 : 1);
     if (shine > 0.01 && far > 7) {
       p.copy(pos).addScaledVector(ahead, 0.2 - half);
       const { x, y, z } = this.eye, x1 = (x - p.x) * 0.75, y1 = (y - p.y) * 0.75, z1 = (z - p.z) * 0.75;
