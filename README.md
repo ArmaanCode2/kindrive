@@ -175,9 +175,9 @@ Every run has its own weather and time of day. By default both are random: the w
 |---|---|
 | Clear, cloudy | Light and shadows only |
 | Rain, thunderstorm | The road gets wet: up to a quarter less grip, so brake earlier. Spray, wipers, and lightning in a storm |
-| Fog | You see about a third as far |
+| Fog | You see a little over 200 m, on every graphics level equally far. Whatever stands on the road is seen in time to stop from 150 km/h |
 
-At night the street lamps and all headlights are on. Rain and fog switch the headlights on by day too.
+At night the street lamps and all headlights are on; about one lamp post in seven is out, the same ones for everybody. Rain and fog switch the headlights on by day too.
 
 ## How much traffic
 
@@ -211,8 +211,8 @@ Open the settings (gear button, **Graphics**). **Auto** checks your graphics car
 | Quality | For | Frame rate | What it draws |
 |---|---|---|---|
 | Low | Laptops without a graphics card | 30 fps at 720 lines | Weather, lights and wet roads in a simple form, no shadows |
-| Mid | Most PCs | 60 fps at up to 1080 lines | Shadows, glow, shafts of sunlight, lamps that light up fog and rain, smooth edges, lights mirrored in wet roads |
-| High | A PC with a graphics card | 60 fps, or your screen's rate, at up to 1440 lines | Everything: cars and trees mirrored in wet roads, the farthest view, the most rain and trees |
+| Mid | Most PCs | 60 fps at up to 1080 lines | Shadows, glow, shafts of sunlight, lamps that light up fog and rain, banks of fog that drift over the road, raindrops on the cars, smooth edges, lights mirrored in wet roads |
+| High | A PC with a graphics card | 60 fps, or your screen's rate, at up to 1440 lines | Everything: cars and trees mirrored in wet roads, soft shadows on the cars, finer shade in corners, the farthest view, the most rain and trees |
 
 You can also change the level with F4 while driving, and the choice is remembered. Reflections, glow, smooth edges, shadows, the amount of rain and the view distance have their own switches. The game also lowers its resolution by itself before it gets slow.
 
@@ -220,7 +220,7 @@ You can also change the level with F4 while driving, and the choice is remembere
 
 - A room holds up to 8 players. Anyone with the 6-character code or the link can join. A ninth player sees "This lobby is full".
 - When every player in the lobby has pressed **I'm ready**, the run starts for everyone 3 seconds later, from the same start time and the same traffic. Each player gets their own starting spot.
-- To start a new run, every player still in the room has to press R. Until then nothing happens, and the screen shows how many have pressed, for example "3 of 4 pressed restart". There is no respawn.
+- To start a new run, every player still in the room has to press R. Until then nothing happens, and the screen shows how many have pressed, for example "3 of 4 pressed restart". Whoever crashes comes back into the same run only with [endless respawns](#endless-respawns).
 - The leader can pick another mode for the next run without sending everybody back to the lobby: Esc, **Next run**. Everybody then reads at the side what comes next, and the vote starts it. The run menu also has a button for the vote.
 - If you switch to another tab or window, your car brakes and turns into a ghost that traffic passes through. You can come back within 15 seconds and carry on. After 15 seconds you are out until the next run. A lost connection works the same way, and the game reconnects by itself.
 - A player whose tab has been hidden for more than 60 seconds, in the lobby or in a run, or who has been out for that long without touching the controls, is marked "away" and no longer has to press ready or restart. Coming back or pressing anything undoes it.
@@ -297,6 +297,8 @@ The game and the room server run on Cloudflare Workers with Durable Objects, on 
 The game is then live at `https://kindrive.<your-subdomain>.workers.dev`, and room links look like `https://kindrive.<your-subdomain>.workers.dev/r/ABC234`.
 
 To show a picture beside your room links in chats, put your address into `.env.production.local` before you deploy: `KINDRIVE_ORIGIN=https://kindrive.<your-subdomain>.workers.dev`. Without it only the text shows.
+
+The tests do not compile shaders. Before a deploy, `temp/tools/shaders.mjs` does that for all of them in a real browser, on every quality level.
 
 Each production build gets its own version id (the git commit), so players on an old version are told to reload. Deploy when nobody is playing, because open rooms restart on the new code.
 
