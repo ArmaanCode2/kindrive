@@ -1502,7 +1502,7 @@ export class Game {
     // Render time: between the last two physics states, like the car (traffic and remote cars use it).
     const tRender = sim.snapshot.runTime - PHYSICS_DT + plan.alpha * PHYSICS_DT;
     // The same without the run clock's back and forth against our car (stepTime.ts): traffic drawn by the clock itself shakes
-    // beside us, on a 59 Hz screen by 40 cm once a second. Only drawn: its bodies and everything that is told go by the clock.
+    // beside us, on a 59 Hz screen by 40 cm once a second. Its bodies go by this time too; what is told goes by the clock.
     const tSteady = tRender + sim.snapshot.poseShiftMs / 1000;
     // Own head direction: the cockpit free-look (sent while driving or riding, drawn on our avatar).
     headFromLook(this.rig.mode, this.rig.yaw, this.rig.pitch, this.ownHead);
