@@ -648,8 +648,8 @@ const FRAGMENT_LIGHT = /* glsl */`
 		float kdGleam = max( dot( kdOff, kdSunDir ), 0.0 ); kdGleam *= kdGleam; kdGleam *= kdGleam * kdGleam * kdGleam;
 		outgoingLight += ( ( 1.0 - kdWet ) * kdFlatly * ( 0.09 + 0.09 * kdWorn + 0.08 * kdStone.x ) ) * ( min( kdFine > 0.0 || kdCover > 0.0 ? kdSkyAt( kdOff ) : kdSkyLow, vec3( 0.9 ) ) + kdSun * ( kdDisc * 1.5 * kdGleam * kdSunlit ) );
 		// At night the street lamps ahead stand in it as long soft streaks, most in the tracks the wheels have polished.
-		// (Half wet, the water below does it.)
-		if ( kdLampColor.g > 0.0 && kdWet < 0.5 ) outgoingLight += kdLampColor * ( ${AT_NIGHT.streaks.toFixed(2)} * ( 1.0 - 2.0 * kdWet ) * ( 1.0 - kdCover ) * kdFlatly * ( 0.06 + 0.12 * kdWorn + 0.06 * kdStone.x ) * kdLampMirror( vKdLane, 0.0, kdOff, 1.6 ) );
+		// (Half wet, the water below does it. Low goes without: from behind the car they are hardly seen.)
+		if ( kdLampColor.g > 0.0 && kdFine > 0.0 && kdWet < 0.5 ) outgoingLight += kdLampColor * ( ${AT_NIGHT.streaks.toFixed(2)} * ( 1.0 - 2.0 * kdWet ) * ( 1.0 - kdCover ) * kdFlatly * ( 0.06 + 0.12 * kdWorn + 0.06 * kdStone.x ) * kdLampMirror( vKdLane, 0.0, kdOff, 1.6 ) );
 	}
 	#else
 	outgoingLight += diffuseColor.rgb * kdLocal;
