@@ -48,7 +48,7 @@ const ANSWER_MS = 5000;
 const START_LINE = `The run starts ${START_DELAY_MS / 1000} seconds after everyone is ready.`;
 const SEAT_LOST = 'Your seat is gone. Pick another one.';
 
-/** A group that folds away: a button that says what is set, and under it the group. */
+/** A group that folds away: a button that says what is set, and over it the group (lobby.css): the button stays under the mouse. */
 class Group {
   readonly root = el('div', 'fold');
   state = new Fold();
@@ -58,9 +58,10 @@ class Group {
 
   constructor(id: string, name: string, parts: readonly HTMLElement[]) {
     this.head = button('', 'fold-head', () => {
+      const at = this.top;
       this.state.toggle();
       this.draw();
-      if (this.state.open) this.body.scrollIntoView({ block: 'nearest' }); // (only when the player opens it: a redraw scrolls nowhere)
+      this.hold(at);
     });
     this.head.dataset.act = `fold-${id}`;
     this.head.append(el('span', 'fold-name', name), ' ', this.line);
@@ -71,6 +72,18 @@ class Group {
     for (const how of ['click', 'focusin']) this.body.addEventListener(how, () => this.state.use());
     this.root.append(this.head, this.body);
     this.draw();
+  }
+
+  private get top(): number {
+    return this.head.getBoundingClientRect().top;
+  }
+
+  /** Scrolls until the button is where it was: a second click must not land on a seat in a friend's car. (Only after the player's click: a redraw scrolls nowhere.) */
+  private hold(at: number): void {
+    for (let e = this.root.parentElement; e; e = e.parentElement) {
+      e.scrollTop += this.top - at;
+      if (e.classList.contains('panel')) return;
+    }
   }
 
   /** `asks` and `point`: see Fold. */
@@ -126,6 +139,8 @@ export class LobbyScreen {
   private part = '';
   private leftAt = Number.NEGATIVE_INFINITY;
   private lost = false;
+  /** The room was in Co-pilot, where the seats belong to the game. */
+  private teams = false;
   /** The link light of each slot: one element for good, moved into every rebuilt row and changed in place. */
   private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; word: HTMLSpanElement; delay: HTMLSpanElement }[] = [];
 
@@ -308,12 +323,13 @@ export class LobbyScreen {
 
   /** A seat one had and has not given up: the friend drives no more, or somebody else sits there now. (A wish may never have gone out, or change nothing: it counts for a moment only.) */
   private watchSeat(v: LobbyView): void {
-    const { role = '', seat = null } = v.me ?? {}, part = seat ? `${role} ${seat.car} ${seat.seat}` : role;
+    const { role = '', seat = null } = v.me ?? {}, part = seat ? `${role} ${seat.car} ${seat.seat}` : role, teams = v.room !== null && modeOf(v.room.race) === 'copilot';
     if (part !== this.part) {
-      this.lost = this.part.startsWith('passenger') && role === 'spectator' && performance.now() - this.leftAt > ANSWER_MS;
+      this.lost = this.part.startsWith('passenger') && role === 'spectator' && performance.now() - this.leftAt > ANSWER_MS && (teams || !this.teams); // (after Co-pilot everybody is back at what they had chosen)
       this.leftAt = Number.NEGATIVE_INFINITY;
       this.part = part;
     }
+    this.teams = teams;
     if (v.denied) this.leftAt = Number.NEGATIVE_INFINITY;
   }
 

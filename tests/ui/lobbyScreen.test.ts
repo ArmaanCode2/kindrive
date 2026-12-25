@@ -159,6 +159,25 @@ describe('an open group', () => {
     clock.mockRestore();
   });
 
+  it('does not say so to somebody who had chosen to watch, when the room goes out of Co-pilot', () => {
+    lobby.render(view([player(0), watches(1)], 1)); lobby.render(view([player(0), rides(1, 0, 1)], 1, copilot)); // (Make teams)
+    lobby.render(view([player(0), watches(1)], 1, choiceOf('race', 5)));
+    expect(find('.role-denied').hidden).toBe(true); expect(line('seat')).toBe('Watching');
+    lobby.render(view([player(0), rides(1, 0, 1)], 1, choiceOf('race', 5))); lobby.render(view([watches(0), watches(1)], 1, choiceOf('race', 5))); // but afterwards a seat can be lost again
+    expect(find('.role-denied').textContent).toBe('Your seat is gone. Pick another one.');
+  });
+
+  it('opens and closes without its button moving away under the mouse, also where the panel is full and scrolls', () => {
+    lobby.render(view([player(0), player(1)]));
+    for (const [group, scrolls] of [['seat', '.lobby-people'], ['road', '.lobby-game']] as const) {
+      const head = act(`fold-${group}`), box = find(scrolls);
+      head.place = () => 500 + (open(group) ? 180 : 0) - box.scrollTop; // (the group is over it and pushes it down)
+      head.click(); expect([open(group), head.place()]).toEqual([true, 500]);
+      head.click(); expect([open(group), head.place()]).toEqual([false, 500]);
+    }
+    expect(did).toEqual([]);
+  });
+
   it('begins anew in another room', () => {
     lobby.render(view([player(0), player(1)]));
     act('fold-road').click(); act('fold-seat').click();
