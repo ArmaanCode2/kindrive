@@ -2082,6 +2082,7 @@ export class Game {
     this.hood.instanceColor!.needsUpdate = true;
     this.cockpit.setCar(car);
     this.cockpit.setDriver(this.lookOf(slot), slotColor(slot));
+    this.cockpit.setPaint(this.hoodColor);
   }
 
   /** Fetch what a police chase needs beside the police paint, for a room that will play one. */

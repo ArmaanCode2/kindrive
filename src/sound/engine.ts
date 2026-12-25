@@ -71,6 +71,12 @@ const VOICES: Readonly<Record<CarId, Voice>> = {
     fire: [0, 1 / 3, 2 / 3], into: [0, 0, 0], late: [0], share: [1], even: 0.62, header: 0.7, tail: 2.2, body: [[195, 1.2, 4], [505, 1.4, 5], [1320, 1.1, 5]],
     push: 0.00056, steep: 0.00042, rough: 0.3, deep: 0.2, low: 1450, bright: 6000, dark: 1400, rasp: [2500, 8], knock: 0, loud: 0.96, inlet: [[270, 2, 9], [760, 2, 8]], breath: 0.45,
   },
+  // Two little cylinders right behind the back seat, one push for every turn of the crank, into a pipe as short as an arm: it putters at idle, one can
+  // count the beats, and at the top the beats run together and it sings like a big moped.
+  nano: {
+    fire: [0, 0.5], into: [0, 0], late: [0], share: [1], even: 0.6, header: 0.5, tail: 1.35, body: [[210, 1.4, 5], [620, 1.6, 7], [1750, 1.2, 6]],
+    push: 0.00062, steep: 0.0006, rough: 0.24, deep: 0.3, low: 1700, bright: 7600, dark: 1500, rasp: [2200, 11], knock: 0, loud: 0.98, inlet: [[320, 2.2, 8], [900, 2, 9]], breath: 0.42,
+  },
 };
 
 /** One push of gas, in lengths of it, 200 steps each: it shoots out when the valve opens; the piston pushes out the rest. */
@@ -198,7 +204,7 @@ const BANGS: Readonly<Record<CarId, { size: number; hard: number; top: number; t
   swift: { size: 0.00045, hard: 0.5, top: 7000, thump: 0.25 }, fortuner: { size: 0.0011, hard: 0.35, top: 3200, thump: 0.5 },
   brz: { size: 0.0006, hard: 0.6, top: 8500, thump: 0.45 }, porsche: { size: 0.0005, hard: 0.95, top: 12000, thump: 0.55 },
   m8: { size: 0.0008, hard: 0.62, top: 7500, thump: 0.7 }, scorpio: { size: 0.001, hard: 0.37, top: 3500, thump: 0.46 },
-  alto: { size: 0.0004, hard: 0.45, top: 6500, thump: 0.18 },
+  alto: { size: 0.0004, hard: 0.45, top: 6500, thump: 0.18 }, nano: { size: 0.00038, hard: 0.55, top: 7800, thump: 0.2 },
 };
 /** How many bangs each of the seven has, and which of them are big. */
 const ROW = [1, 1, 2, 1, 3, 2, 4], BIG = [1, 0.75, 0.85, 1.25, 0.7, 1.1, 0.6];

@@ -24,6 +24,7 @@ const FILES: Readonly<Record<CarId, readonly [Parts, Parts, () => Promise<{ PACK
   m8: [() => import('./models/m8Fine'), () => import('./models/m8Mid'), () => import('./models/m8')],
   scorpio: [() => import('./models/scorpioFine'), () => import('./models/scorpioMid'), () => import('./models/scorpio')],
   alto: [() => import('./models/altoFine'), () => import('./models/altoMid'), () => import('./models/alto')],
+  nano: [() => import('./models/nanoFine'), () => import('./models/nanoMid'), () => import('./models/nano')],
 };
 /** The simple file of a car, which came another way (carMaker.ts). */
 export function takePack(id: CarId, pack: CarPack): void { packs[id] ??= pack; }
@@ -138,13 +139,15 @@ function fastRim(id: CarId, wanted: number): THREE.BufferGeometry {
 /** The size of a rear wheel in front wheels: across, and up and along. */
 export const rearWheel = (id: CarId): readonly [number, number] => [SHAPES[id].rear.width / SHAPES[id].front.width, SHAPES[id].rear.radius / SHAPES[id].front.radius];
 
+/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high. */
+const ARCH: Partial<Record<CarId, number>> = { nano: 0.03 };
 /** The dark lining over a wheel, seen from below and from the side: half a tube, open where the wheel is. */
 function arches(id: CarId): THREE.BufferGeometry[] {
-  const s = SHAPES[id], out: THREE.BufferGeometry[] = [];
+  const s = SHAPES[id], out: THREE.BufferGeometry[] = [], under = ARCH[id] ?? 0.35;
   for (const [w, z] of [[s.front, s.front.z], [s.rear, s.rear.z]] as const) for (const side of [-1, 1]) {
     const r = w.radius + 0.03, inside = w.x - w.width / 2 - 0.08, edge = Math.min(w.x + w.width / 2 - 0.03, s.width / 2 - 0.05), p: number[] = [], n: number[] = [], t: number[] = [], steps = 12;
     for (let i = 0; i <= steps; i++) {
-      const a = -0.35 + (i / steps) * (Math.PI + 0.7), c = Math.cos(a), h = Math.sin(a);
+      const a = -under + (i / steps) * (Math.PI + 2 * under), c = Math.cos(a), h = Math.sin(a);
       for (const x of [inside, edge]) { p.push(side * x, w.radius + h * r, z + c * r); n.push(0, -h * 127, -c * 127); }
       if (i < steps) { const k = i * 2; t.push(...(side > 0 ? [k, k + 2, k + 1, k + 1, k + 2, k + 3] : [k, k + 1, k + 2, k + 1, k + 3, k + 2])); }
     }
@@ -175,7 +178,7 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 }
 
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
-const THIRD: Partial<Record<CarId, { y: number; z: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478 } };
+const THIRD: Partial<Record<CarId, { y: number; z: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478 }, nano: { y: 1.53, z: -1.1 } };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
 export class PlayerModel {

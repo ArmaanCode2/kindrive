@@ -398,6 +398,11 @@ export class Cockpit {
     this.armL.geometry = this.armR.geometry = arm;
   }
 
+  /** The colour of the car, for what is painted metal inside (interior.ts). */
+  setPaint(color: THREE.Color): void {
+    INSIDE.uCoat.value.copy(color);
+  }
+
   /** The driver's sleeves in their colour, like the shirts of the people outside. */
   private setShirt(color: number): void {
     if (color === this.shirt) return;
