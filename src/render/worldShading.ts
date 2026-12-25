@@ -356,10 +356,46 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	height += 0.9 * ( 1.0 - textureLod( map, vec3( at, c.z - 0.7 * up ), 0.0 ) ) + 4.0 * ( 1.0 - textureLod( map, vec3( at, c.z - 2.6 * up ), 0.0 ) );`)}
 	height += 0.2 * found;
 	float wide = max( min( 0.02 + 0.085 * height / found, 0.42 ) * across, 1.2 / size.x ), lit = 0.0;
-	${times(12, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${i}, 12, phi ) * wide, c.z ), 0.0 );`)}
+	// (Medium, with the smaller map, looks at half as many places: one of its pixels is twice as wide.)
+	${times(6, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i}, 12, phi ) * wide, c.z ), 0.0 );`)}
+	if ( size.x < 1500.0 ) return mix( 1.0, lit / 6.0, shown );
+	${times(6, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i + 1}, 12, phi ) * wide, c.z ), 0.0 );`)}
 	return mix( 1.0, lit / 12.0, shown );
 }
 #define getShadow kdSunShadow
+#endif
+`;
+
+/** The edge of the shadow that a tree, a sign or a truck throws on a car, metres: as soft as beside it on the road. 0: three's own hard edge. High only. */
+export const CAR_SOFT = 0.22;
+/**
+ * The same on a car (High). What it throws on itself keeps its fine edge: only what stands more than a metre above, along the light, is
+ * softened. It is asked for by itself, so the car's own round shapes cannot shade themselves by mistake.
+ */
+const CAR_SHADOW = /* glsl */`
+#if defined( USE_SHADOWMAP ) && defined( SHADOWMAP_TYPE_PCF )
+float kdCarShadow( sampler2DShadow map, vec2 size, float strength, float bias, float radius, vec4 coord ) {
+	const float across = ${(1 / (2 * SUN_BOX.half)).toFixed(6)}, up = ${(1 / (SUN_BOX.far - SUN_BOX.near)).toFixed(6)};
+	vec3 c = coord.xyz / coord.w;
+	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, high = c.z + bias - up, lit = 4.0;
+	// (Off the map, and on Medium with its smaller one: as three does it.)
+	if ( size.x > 1500.0 && c.z < 1.0 && min( min( c.x, c.y ), min( 1.0 - c.x, 1.0 - c.y ) ) > 0.0 ) {
+		lit = 0.0;
+		${times(4, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i + 1}, 8, phi ) * ( ${CAR_SOFT.toFixed(2)} * across ), high ), 0.0 );`)}
+	}
+	float left = 1.0;
+	if ( lit > 3.99 ) left = getShadow( map, size, strength, bias, radius, coord ); // most of a car: nothing stands over it
+	else {
+		${times(4, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i}, 8, phi ) * ( ${CAR_SOFT.toFixed(2)} * across ), high ), 0.0 );`)}
+		vec2 at;
+		float own = 0.0;
+		${times(4, (i) => `at = c.xy + vogelDiskSample( ${i}, 4, phi ) * ( radius / size.x );
+		own += max( textureLod( map, vec3( at, c.z + bias ), 0.0 ), 1.0 - textureLod( map, vec3( at, high ), 0.0 ) );`)}
+		left = mix( 1.0, own * 0.25 * lit * 0.125, strength );
+	}
+	return left;
+}
+#define getShadow kdCarShadow
 #endif
 `;
 
@@ -1008,7 +1044,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
       .replace('#include <common>', paint ? `#include <common>\n${PAINT_PARS}${PARS.replace('varying vec2 vKdLane;', '')}${DROPS_PARS}` : `#include <common>\nvarying float vKdSunny;\n${PARS}`)
       .replace('#include <color_fragment>', paint ? 'diffuseColor.rgb *= vColor.rgb;' : '#include <color_fragment>')
       .replace('#include <fog_pars_fragment>', paint ? '' : '#include <fog_pars_fragment>')
-      .replace('#include <shadowmap_pars_fragment>', paint ? THREE.ShaderChunk.shadowmap_pars_fragment.replace(SHADOW_AT, `uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n\t\t${SHADOW_AT.slice('varying '.length)}`) : '#include <shadowmap_pars_fragment>')
+      .replace('#include <shadowmap_pars_fragment>', paint ? THREE.ShaderChunk.shadowmap_pars_fragment.replace(SHADOW_AT, `uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n\t\t${SHADOW_AT.slice('varying '.length)}`) + (CAR_SOFT > 0 ? CAR_SHADOW : '') : '#include <shadowmap_pars_fragment>')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= 1.0 - 0.97 * kdCover;')
       .replace('#include <normal_fragment_begin>', `${paint ? PAINT_SHADOW : ''}${FRAGMENT_COLOR}\n${paint ? PAINT_NORMAL : '#include <normal_fragment_begin>'}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
