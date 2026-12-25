@@ -5,6 +5,7 @@ import { playerWheel } from '../../src/render/carModel';
 import { SHAPES } from '../../src/vehicle/shapes';
 import { fillRemoteWheels, PlayerCarView } from '../../src/render/playerCarView';
 import { loadCar, playerCar, steps } from '../../src/render/playerModels';
+import { MIRRORED_LAYER, mirrored } from '../../src/render/reflection';
 import { applyLight, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { newConditions } from '../../src/world/conditions';
@@ -36,6 +37,23 @@ describe('PlayerCarView', () => {
       const out = new THREE.Vector3(1, 0, 0).transformDirection(m), left = new THREE.Vector3(side, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, w.steer).applyQuaternion(rot);
       expect(out.dot(left)).toBeCloseTo(1, 5);
     });
+  });
+
+  it('lets a simpler model throw the shadow of one that is drawn in detail, which only the sun sees; without shadow maps none does', () => {
+    const v = new PlayerCarView(new THREE.MeshLambertMaterial(), true), [body, turning] = v.root.children as THREE.InstancedMesh[], shades = [body.children[0], turning.children[0]] as THREE.InstancedMesh[];
+    const casts = () => [body, turning, ...shades].map((m) => m.castShadow && m.visible);
+    expect(casts()).toEqual([true, true, false, false]); // (drawn as simply as that anyway)
+    const close = v as unknown as { drawn: number; dress(): void };
+    close.drawn = 1; close.dress();
+    expect(casts()).toEqual([false, false, true, true]);
+    for (const m of shades) { expect(m.layers.mask).toBe(1 << SHADOW_LAYER); expect(m.geometry.index!.count).toBeGreaterThan(0); }
+    expect(shades[1].instanceMatrix).toBe(turning.instanceMatrix);
+    v.setShadows(false); expect(casts()).toEqual([false, false, false, false]);
+    v.setShadows(true); expect(casts()).toEqual([false, false, true, true]);
+    v.setVisible(true, true); expect(shades[0].layers.mask).toBe(1 << SHADOW_LAYER); // (from the seat the sun still sees it)
+    v.setVisible(true); mirrored(v.root);
+    expect(body.layers.mask).toBe(1 | 1 << MIRRORED_LAYER);
+    for (const m of shades) expect(m.layers.mask).toBe(1 << SHADOW_LAYER); // a wet road does not mirror two bodies in one place
   });
 
   it('shows spokes as a blur only while front and rear wheels turn: the handbrake stops the rear ones', () => {

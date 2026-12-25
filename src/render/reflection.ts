@@ -2,12 +2,15 @@
 // the lights (a handful of draws), High also cars, lamp posts and trees. The road is bent and the mirror is flat: it is
 // laid along the road under the camera, which is exact near by, where a reflection is looked at.
 import * as THREE from 'three';
+import { SHADOW_LAYER } from './scene';
 import { WORLD } from './worldShading';
 
 /** Objects on this layer are mirrored on High. */
 export const MIRRORED_LAYER = 3;
 /** Sky and glows: mirrored on Mid too. */
 export const LIGHTS_LAYER = 2;
+/** `o` and all that is on it is mirrored in a wet road; what is there for the sun's shadow map only is not. */
+export const mirrored = (o: THREE.Object3D): void => o.traverse((c) => { if (c.layers.mask !== 1 << SHADOW_LAYER) c.layers.enable(MIRRORED_LAYER); });
 
 export type ReflectionLevel = 'off' | 'lights' | 'scene';
 const SIZE: Record<Exclude<ReflectionLevel, 'off'>, [number, number]> = { lights: [512, 288], scene: [1024, 576] };
