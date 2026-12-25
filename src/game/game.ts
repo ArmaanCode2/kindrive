@@ -2133,6 +2133,7 @@ export class Game {
     this.glows.begin();
     this.roadLights.level = l.carLights;
     this.roadLights.dark = l.lamps;
+    this.roadLights.hdr = this.picture.hdr;
     this.roadLights.eye.set(camera.position.x, WORLD.kdRoadY.value, camera.position.z);
     this.roadLights.wet = c.wet * (1 - this.carCover);
     const range = this.tier.drawDistance * l.fogFar;
