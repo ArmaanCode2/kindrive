@@ -1,9 +1,10 @@
-// Lobby screens (DOM): connecting, the lobby itself (share link, roster with ready states, roles and
-// the leader mark, the role picker, Ready toggle) and the error screens. During a run every player
-// (driving, riding, spectating, out or waiting) has the run screen instead: the run HUD and the Esc run
-// menu. Renders a LobbyView from lobbyState.ts and nothing else; re-rendered on state changes only.
-// Player text goes in with textContent only.
-import type { BumpPicker } from './bumpPicker';
+// The lobby (DOM): connecting, the lobby itself and the error screens. Two parts: the game (mode, your car and driver, the road; under
+// them what the start waits for and the next step) and the people (who is here, the link, who sits where), which stand beside it on the
+// empty road under the cars where the window has room, or else in the same column (lobby.css). Two groups fold away, and their line says
+// what is set. During a run every player (driving, riding, spectating, out or waiting) has the run screen instead: the run HUD and the
+// Esc run menu. Renders a LobbyView from lobbyState.ts and nothing else; re-rendered on state changes only, and whatever the
+// player has open, focused or scrolled to stays. Player text goes in with textContent only.
+import './lobby.css';
 import type { ModePicker } from './modePicker';
 import type { SkyPicker } from './skyPicker';
 import { DEFAULT_LOOK } from '../game/characters';
@@ -13,8 +14,10 @@ import { slotCss } from '../render/playerColors';
 import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { allGuided } from '../game/copilot';
-import { modeOf, picksEndless } from '../game/race';
-import { DEFAULT_TRAFFIC } from '../traffic/conveyor';
+import { CRUISE, modeOf, picksEndless, type RaceChoice } from '../game/race';
+import { DEFAULT_TRAFFIC, type TrafficLevel } from '../traffic/conveyor';
+import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
+import { Fold, hereIn, nextStep, type Question, roadLine, seatAsks, seatLine, type Step } from './lobbyGroups';
 import { isRunScreen, playerTag, readyText, roleText, waitLine, type LobbyView } from './lobbyState';
 import { linkLight } from './linkLight';
 import { portrait } from './lookPicker';
@@ -26,52 +29,106 @@ export interface LobbyActions extends RolePickerActions {
   chooseEndless(on: boolean): void;
   /** The leader removes a player from the lobby. */
   removePlayer(id: number): void;
+  /** The leader picks whether the cars can touch. */
+  chooseBumping(on: boolean): void;
   leave(): void;
   retry(): void;
   /** How a player is reached (the link light); null: nothing to show. */
   linkInfo(id: number): LinkInfo | null;
 }
 
-
 /** The second press on Remove counts from this long after the first (a double-click must not do both)... */
 const CONFIRM_AFTER_MS = 500;
 /** ...and the question is taken back after this long. */
 const CONFIRM_FOR_MS = 6000;
+
+/** What is said while the start waits for nobody in particular. */
+const START_LINE = `The run starts ${START_DELAY_MS / 1000} seconds after everyone is ready.`;
+const SEAT_LOST = 'Your seat is gone. Pick another one.';
+
+/** A group that folds away: a button that says what is set, and under it the group. */
+class Group {
+  readonly root = el('div', 'fold');
+  state = new Fold();
+  private readonly head: HTMLButtonElement;
+  private readonly line = el('span', 'fold-line');
+  private readonly body: HTMLDivElement;
+
+  constructor(id: string, name: string, parts: readonly HTMLElement[]) {
+    this.head = button('', 'fold-head', () => {
+      this.state.toggle();
+      this.draw();
+      if (this.state.open) this.body.scrollIntoView({ block: 'nearest' }); // (only when the player opens it: a redraw scrolls nowhere)
+    });
+    this.head.dataset.act = `fold-${id}`;
+    this.head.append(el('span', 'fold-name', name), ' ', this.line);
+    this.body = el('div', 'fold-body');
+    this.body.id = `fold-${id}`;
+    this.head.setAttribute('aria-controls', this.body.id);
+    this.body.append(...parts);
+    this.root.append(this.head, this.body);
+    this.draw();
+  }
+
+  /** `asks` and `point`: see Fold. */
+  show(line: string, asks: readonly Question[] = [], point = false): void {
+    if (this.line.textContent !== line) this.line.textContent = line;
+    this.state.look(asks, point);
+    this.draw();
+  }
+
+  private draw(): void {
+    const open = this.state.open;
+    if (this.body.hidden === !open && this.head.getAttribute('aria-expanded') === String(open)) return;
+    // (Closed by the room while one is in it: the keyboard stays at this group.)
+    if (!open && this.body.contains(document.activeElement)) this.head.focus({ preventScroll: true });
+    closeLists(this.body);
+    this.body.hidden = !open;
+    this.head.setAttribute('aria-expanded', String(open));
+  }
+}
 
 export class LobbyScreen {
   private readonly panel: HTMLDivElement;
   private readonly titleEl: HTMLHeadingElement;
   private readonly detailEl: HTMLParagraphElement;
   private readonly bannerEl: HTMLDivElement;
-  private readonly shareRow: HTMLDivElement;
+  private readonly peopleEl: HTMLElement;
+  private readonly gameEl: HTMLDivElement;
+  private readonly roomEl: HTMLHeadingElement;
+  private readonly countEl: HTMLParagraphElement;
   private readonly linkInput: HTMLInputElement;
   private readonly copyBtn: HTMLButtonElement;
-  private readonly trustEl: HTMLParagraphElement;
-  private readonly countEl: HTMLDivElement;
   private readonly rosterEl: HTMLUListElement;
-  private readonly roleSection: HTMLDivElement;
-  private readonly roleTitle: HTMLDivElement;
   private readonly roleEl: HTMLDivElement;
   private readonly deniedEl: HTMLParagraphElement;
   private readonly waitEl: HTMLParagraphElement;
   private readonly readyBtn: HTMLButtonElement;
   private readonly noticeEl: HTMLParagraphElement;
   private readonly leaveBtn: HTMLButtonElement;
-  private readonly retryBtn: HTMLButtonElement;
-  private readonly reloadBtn: HTMLButtonElement;
-  private readonly menuBtn: HTMLButtonElement;
+  private readonly bumps = switchPicker('bumping', 'Bumping: your cars can touch', 'A hard hit can end your run. You still drive through friends without a direct link.', (on) => this.actions.chooseBumping(on));
   private readonly respawns = switchPicker('endless', 'Endless respawns', 'Whoever crashes is back on the road a moment later, as often as they like.', (on) => this.actions.chooseEndless(on));
+  private readonly seat: Group;
+  private readonly road: Group;
+  /** The buttons that can be the next step (the one with the seats is made anew all the time: see render). */
+  private readonly steps: Readonly<Partial<Record<Step, HTMLButtonElement>>>;
   private copyTimer: ReturnType<typeof setTimeout> | null = null;
   /** Player whose Remove button was pressed once and asks for the second press; -1 none. */
   private removing = -1;
   private removingAt = 0;
   private last: LobbyView | null = null;
-  private seatsFirst = false;
+  /** The rows as they are on the page now. */
+  private rows = '';
+  /** The room, and our part and seat in it, when we last looked; whether we had asked for the next one; whether a seat is gone without that. */
+  private code = '';
+  private part = '';
+  private asked = false;
+  private lost = false;
   /** The link light of each slot: one element for good, moved into every rebuilt row and changed in place. */
-  private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; text: HTMLSpanElement }[] = [];
+  private readonly lights: { root: HTMLSpanElement; shape: HTMLSpanElement; word: HTMLSpanElement; delay: HTMLSpanElement }[] = [];
 
   constructor(root: HTMLElement, private readonly actions: LobbyActions, private readonly linkFor: (code: string) => string,
-    private readonly cars: HTMLElement, private readonly sky: SkyPicker, private readonly race: ModePicker, private readonly bumps: BumpPicker) {
+    private readonly cars: HTMLElement, private readonly sky: SkyPicker, private readonly race: ModePicker) {
     this.panel = el('div', 'panel lobby');
     this.panel.hidden = true;
     this.titleEl = el('h2', 'sign-title');
@@ -79,55 +136,56 @@ export class LobbyScreen {
     this.bannerEl = el('div', 'lobby-banner', 'Connection lost. Reconnecting…');
     this.bannerEl.setAttribute('role', 'status');
 
-    this.shareRow = el('div', 'share');
+    // The people.
+    this.roomEl = el('h3', 'room-code');
+    this.countEl = el('p', 'lobby-count');
     this.linkInput = el('input', 'input share-link');
     this.linkInput.readOnly = true;
     this.linkInput.setAttribute('aria-label', 'Room link');
     isolateKeys(this.linkInput);
     this.copyBtn = button('Copy link', 'btn', () => this.copyLink());
     this.copyBtn.dataset.act = 'copy';
-    this.shareRow.append(this.linkInput, this.copyBtn);
-    this.trustEl = el('p', 'lobby-count', 'Everybody in a room is connected directly, so give the link only to people you trust.');
-
-    this.countEl = el('div', 'lobby-count');
+    const share = el('div', 'share'), room = el('div', 'room');
+    room.append(this.roomEl, this.countEl);
+    share.append(room, this.linkInput, this.copyBtn);
     this.rosterEl = el('ul', 'roster');
     // A held Enter repeats into the rebuilt Remove button, which must not confirm by itself.
     this.rosterEl.addEventListener('keydown', (e) => { if (e.repeat) e.preventDefault(); });
-
-    this.roleSection = el('div', 'role-section');
-    this.roleTitle = el('div', 'role-title');
-    this.roleEl = el('div', 'role-picker');
     this.deniedEl = el('p', 'role-denied');
     this.deniedEl.setAttribute('role', 'status');
-    this.roleSection.append(this.roleTitle, this.roleEl, this.deniedEl);
-    // Who or what the start waits for: over the buttons, which are always in view.
+    this.roleEl = el('div', 'role-picker');
+    this.seat = new Group('seat', 'Your seat', [this.deniedEl, race.teams, this.roleEl]);
+    this.peopleEl = el('section', 'lobby-people');
+    this.peopleEl.setAttribute('aria-label', 'Players');
+    this.peopleEl.append(share, el('p', 'lobby-trust', 'Everybody in a room is connected directly, so give the link only to people you trust.'), this.rosterEl, this.seat.root);
+
+    // The game.
+    this.road = new Group('road', 'Weather, traffic, bumping, respawns', [sky.root, this.bumps.root, this.respawns.root]);
+    this.noticeEl = el('p', 'lobby-notice');
+    this.gameEl = el('div', 'lobby-game');
+    this.gameEl.append(race.root, cars, this.road.root, this.noticeEl);
+
+    // Who or what the start waits for, over the buttons: always in view, and the only line that is read out when it changes.
     this.waitEl = el('p', 'lobby-wait');
     this.waitEl.setAttribute('role', 'status');
-
-    this.readyBtn = button('Ready', 'btn primary', () => actions.toggleReady());
+    this.readyBtn = button("I'm ready", 'btn', () => actions.toggleReady());
     this.readyBtn.dataset.act = 'ready';
-    this.noticeEl = el('p', 'lobby-notice');
-
-    const actionsRow = el('div', 'lobby-actions');
-    this.retryBtn = button('Try again', 'btn primary', () => actions.retry());
-    this.retryBtn.dataset.act = 'retry';
-    this.reloadBtn = button('Reload', 'btn primary', () => location.reload());
-    this.reloadBtn.dataset.act = 'reload';
-    this.menuBtn = button('Back to menu', 'btn', () => actions.leave());
-    this.menuBtn.dataset.act = 'menu';
+    const retry = button('Try again', 'btn', () => actions.retry()), reload = button('Reload', 'btn', () => location.reload()), menu = button('Back to menu', 'btn', () => actions.leave());
+    retry.dataset.act = 'retry';
+    reload.dataset.act = 'reload';
+    menu.dataset.act = 'menu';
+    this.steps = { copy: this.copyBtn, ready: this.readyBtn, retry, reload, menu };
     this.leaveBtn = button('Leave room', 'btn', () => actions.leave());
     this.leaveBtn.dataset.act = 'leave';
-    actionsRow.append(this.waitEl, this.readyBtn, this.retryBtn, this.reloadBtn, this.menuBtn, this.leaveBtn);
+    const foot = el('div', 'lobby-actions foot');
+    foot.append(this.waitEl, this.readyBtn, retry, reload, menu, this.leaveBtn);
 
-    this.panel.append(
-      signHead(this.titleEl, this.detailEl), this.bannerEl, this.shareRow, this.trustEl, this.countEl, this.rosterEl,
-      race.root, bumps.root, this.respawns.root, cars, sky.root, this.roleSection, this.noticeEl, actionsRow,
-    );
+    this.panel.append(signHead(this.titleEl, this.detailEl), this.bannerEl, this.peopleEl, this.gameEl, foot);
     root.append(this.panel);
     for (let i = 0; i < MAX_PLAYERS; i++) {
-      const light = { root: el('span', 'link-light'), shape: el('span', 'shape'), text: el('span', 'link-text') };
+      const light = { root: el('span', 'link-light'), shape: el('span', 'shape'), word: el('span', 'link-word'), delay: el('span', 'link-delay') };
       light.shape.setAttribute('aria-hidden', 'true');
-      light.root.append(light.shape, light.text);
+      light.root.append(light.shape, light.word, light.delay);
       this.lights.push(light);
     }
   }
@@ -137,7 +195,7 @@ export class LobbyScreen {
    * focus and a half-pressed Remove stay as they are, and nothing is read out.
    */
   updateLinks(): void {
-    if (this.panel.hidden || this.rosterEl.hidden || !this.last) return;
+    if (this.panel.hidden || this.peopleEl.hidden || !this.last) return;
     for (const p of this.last.players) this.updateLight(p.id);
   }
 
@@ -147,7 +205,10 @@ export class LobbyScreen {
     light.root.hidden = !info;
     if (!info) return;
     const l = linkLight(info);
-    if (light.text.textContent !== l.text) light.text.textContent = l.text;
+    // (Two pieces: where there is little room, the word goes from the usual case, a direct link with its delay.)
+    const at = l.text.indexOf(', ') + 2, word = at > 1 ? l.text.slice(0, at) : l.text, delay = at > 1 ? l.text.slice(at) : '';
+    if (light.word.textContent !== word) light.word.textContent = word;
+    if (light.delay.textContent !== delay) light.delay.textContent = delay;
     if (light.root.dataset.color === l.color) return;
     light.root.dataset.color = l.color;
     light.shape.textContent = l.shape;
@@ -162,119 +223,125 @@ export class LobbyScreen {
     if (this.panel.hidden) return;
     closeLists(this.panel);
     this.panel.hidden = true;
+    this.lost = false; // (they have seen it)
     blurInside(this.panel);
   }
 
   /** `sky`, `race`, `bumping`, `traffic`, `endless`: the choice to show for the next run; the leader's pick may still be on its way to the room. */
-  render(v: LobbyView, sky = v.room?.sky, race = v.room?.race, bumping = v.room?.bumping ?? false, traffic = v.room?.traffic ?? DEFAULT_TRAFFIC, endless = v.room?.endless ?? false): void {
+  render(v: LobbyView, sky = v.room?.sky ?? RANDOM_SKY, race = v.room?.race ?? CRUISE, bumping = v.room?.bumping ?? false, traffic = v.room?.traffic ?? DEFAULT_TRAFFIC, endless = v.room?.endless ?? false): void {
     if (isRunScreen(v.screen)) {
       this.hide();
       return;
     }
     this.panel.hidden = false;
-    const inRoom = v.screen === 'lobby';
-    this.bannerEl.hidden = !v.reconnecting;
-    this.shareRow.hidden = this.trustEl.hidden = !inRoom;
-    this.linkInput.value = this.linkFor(v.code);
-    this.countEl.hidden = !inRoom;
-    const ready = v.ready && !v.ready.blocked ? ` · ${readyText(v.ready)}` : '';
-    this.countEl.textContent = `Room ${v.code} · ${v.players.length}/${MAX_PLAYERS} players${ready}`;
-    const here = v.players.reduce((n, p) => n + (p.connected ? 1 : 0), 0), alone = inRoom && here < 2, wait = inRoom ? waitLine(v.ready, v.me, here) : '';
-    this.waitEl.hidden = wait === '';
-    if (this.waitEl.textContent !== wait) this.waitEl.textContent = wait;
-    // In Co-pilot the seats are what one needs first.
-    const seatsFirst = race !== undefined && modeOf(race) === 'copilot';
-    if (seatsFirst !== this.seatsFirst) { this.seatsFirst = seatsFirst; (seatsFirst ? this.race.root : this.sky.root).after(this.roleSection); }
-    this.rosterEl.hidden = !inRoom;
-    if (inRoom) this.renderRoster(v);
-    else this.rosterEl.replaceChildren();
-    const showRoles = inRoom && !!v.choices;
-    this.roleSection.hidden = !showRoles;
-    // A car is for who drives; what one looks like, for everybody.
-    this.cars.hidden = !showRoles;
-    (this.cars.firstElementChild as HTMLElement).hidden = v.choices?.role !== 'driver';
-    this.sky.root.hidden = this.race.root.hidden = this.bumps.root.hidden = !(inRoom && v.room);
-    if (race) this.race.show(race, v.me?.leader ?? false, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players));
-    if (sky) this.sky.show(sky, seatsFirst ? null : traffic, v.me?.leader ?? false); // (Co-pilot has light traffic of its own)
-    this.bumps.show(bumping, v.me?.leader ?? false);
-    this.respawns.show(endless, v.me?.leader ?? false);
-    this.respawns.root.hidden = this.bumps.root.hidden || !race || !picksEndless(race); // (the other modes live from crashes, or have what is usual)
-    if (showRoles && v.choices) {
-      this.roleTitle.textContent = 'Your seat';
-      renderRolePicker(this.roleEl, v.choices, this.actions, false);
-    } else {
-      this.roleEl.replaceChildren();
-    }
-    this.deniedEl.hidden = !v.denied;
-    this.deniedEl.textContent = v.denied ?? '';
-    this.noticeEl.hidden = !v.notice;
-    this.noticeEl.textContent = v.notice ?? '';
+    const inRoom = v.screen === 'lobby', leads = v.me?.leader ?? false;
+    this.bannerEl.hidden = !v.reconnecting || v.screen === 'connecting';
+    this.peopleEl.hidden = this.gameEl.hidden = this.waitEl.hidden = this.readyBtn.hidden = !inRoom;
+    if (inRoom) this.renderRoom(v, sky, race, bumping, traffic, endless, leads);
 
-    this.readyBtn.hidden = v.screen !== 'lobby';
-    if (v.me) {
-      this.readyBtn.textContent = v.me.ready ? 'Cancel ready' : alone ? 'Start alone' : "I'm ready";
-      // The brightest button is what one does next: call the friends, then say one is ready.
-      this.readyBtn.classList.toggle('primary', !v.me.ready && !alone);
-      this.copyBtn.classList.toggle('primary', alone && !v.me.ready);
-      this.readyBtn.setAttribute('aria-pressed', String(v.me.ready));
-    }
-    this.retryBtn.hidden = v.error?.action !== 'retry';
-    this.reloadBtn.hidden = v.error?.action !== 'reload';
-    this.menuBtn.hidden = v.screen !== 'error';
+    const next = nextStep(v);
+    for (const [step, b] of Object.entries(this.steps)) b.classList.toggle('primary', step === next);
+    this.roleEl.querySelector('[data-act="role-drive"]')?.classList.toggle('primary', next === 'drive');
+    this.steps.retry!.hidden = v.error?.action !== 'retry';
+    this.steps.reload!.hidden = v.error?.action !== 'reload';
+    this.steps.menu!.hidden = v.screen !== 'error';
     this.leaveBtn.hidden = v.screen === 'error';
     this.leaveBtn.textContent = v.screen === 'connecting' ? 'Cancel' : 'Leave room';
 
-    switch (v.screen) {
-      case 'connecting':
-        this.titleEl.textContent = `Joining room ${v.code}…`;
-        this.detailEl.textContent = v.reconnecting ? 'Reconnecting to the room server.' : 'Connecting to the room server.';
-        this.bannerEl.hidden = true;
-        break;
-      case 'lobby':
-        this.titleEl.textContent = 'Lobby';
-        this.detailEl.textContent = v.me?.leader === false ? "The leader picks the game. Press I'm ready when you are."
-          : `Send friends the link. The run starts ${START_DELAY_MS / 1000} seconds after everyone is ready.`;
-        break;
-      case 'error':
-        this.titleEl.textContent = v.error?.title ?? 'Something went wrong';
-        this.detailEl.textContent = v.error?.detail ?? '';
-        break;
+    const [title, detail] = inRoom ? ['Lobby', leads ? 'You are the leader: pick the game.' : 'The leader picks the game.']
+      : v.screen === 'connecting' ? [`Joining room ${v.code}…`, v.reconnecting ? 'Reconnecting to the room server.' : 'Connecting to the room server.']
+      : [v.error?.title ?? 'Something went wrong', v.error?.detail ?? ''];
+    this.titleEl.textContent = title;
+    this.detailEl.textContent = detail;
+  }
+
+  private renderRoom(v: LobbyView, sky: Readonly<SkyChoice>, race: Readonly<RaceChoice>, bumping: boolean, traffic: TrafficLevel, endless: boolean, leads: boolean): void {
+    if (v.code !== this.code) { // (another room: nothing of the last one stays)
+      this.code = v.code;
+      this.part = '';
+      this.asked = this.lost = false;
+      this.seat.state = new Fold();
+      this.road.state = new Fold();
     }
+    const mode = modeOf(race), here = hereIn(v), teams = mode === 'copilot', own = teams ? null : traffic; // (Co-pilot has light traffic of its own)
+    this.roomEl.textContent = `Room ${v.code}`;
+    this.countEl.textContent = `${v.players.length}/${MAX_PLAYERS} players${v.ready && !v.ready.blocked ? ` · ${readyText(v.ready)}` : ''}`;
+    this.linkInput.value = this.linkFor(v.code);
+    this.renderRoster(v);
+
+    this.race.show(race, leads, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players));
+    // A car is for who drives; what one looks like, for everybody.
+    (this.cars.firstElementChild as HTMLElement).hidden = v.me?.role !== 'driver';
+    this.sky.show(sky, own, leads);
+    this.bumps.show(bumping, leads);
+    this.respawns.show(endless, leads);
+    this.respawns.root.hidden = !picksEndless(race); // (the other modes live from crashes, or have what is usual)
+    this.road.show(roadLine(sky, own, bumping, mode, endless && picksEndless(race) ? ['endless respawns'] : []));
+
+    this.watchSeat(v);
+    if (v.choices) renderRolePicker(this.roleEl, v.choices, this.seatActions, false);
+    const denied = v.denied ?? (this.lost ? SEAT_LOST : '');
+    if (this.deniedEl.textContent !== denied) this.deniedEl.textContent = denied;
+    this.deniedEl.hidden = denied === '';
+    this.seat.show(seatLine(v, mode), seatAsks(v, mode, this.lost), teams);
+
+    this.noticeEl.hidden = !v.notice;
+    this.noticeEl.textContent = v.notice ?? '';
+    const wait = waitLine(v.ready, v.me, here) || START_LINE;
+    if (this.waitEl.textContent !== wait) this.waitEl.textContent = wait;
+    this.waitEl.classList.toggle('calm', wait === START_LINE);
+    this.readyBtn.textContent = v.me?.ready ? 'Cancel ready' : here < 2 ? 'Start alone' : "I'm ready";
+  }
+
+  private readonly seatActions: RolePickerActions = {
+    chooseRole: (role, seat) => { this.asked = true; this.lost = false; this.actions.chooseRole(role, seat); },
+  };
+
+  /** A seat one had and has not given up: the friend drives no more, or somebody else sits there now. */
+  private watchSeat(v: LobbyView): void {
+    const { role = '', seat = null } = v.me ?? {}, part = seat ? `${role} ${seat.car} ${seat.seat}` : role;
+    if (part !== this.part) {
+      this.lost = this.part.startsWith('passenger') && role === 'spectator' && !this.asked;
+      this.asked = false;
+      this.part = part;
+    }
+    if (v.denied) this.asked = false;
   }
 
   private renderRoster(v: LobbyView): void {
     this.last = v;
-    const running = v.screen !== 'lobby';
     if (!v.canRemove || !v.players.some((p) => p.id === this.removing)) this.removing = -1;
-    // Every room message rebuilds the rows: keyboard focus stays on the same player's button.
+    const mine = v.me?.id;
+    const key = JSON.stringify([mine, v.canRemove, this.removing, v.players.map((p) => [p.id, p.nickname, p.connected, p.look, p.leader, p.wins, roleText(v.room, p), playerTag(p, 'lobby')])]);
+    if (key === this.rows) { for (const p of v.players) this.updateLight(p.id); return; }
+    this.rows = key;
+    // The rows are made anew: keyboard focus stays on the same player's button.
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && this.rosterEl.contains(active) ? active.dataset.player : undefined;
-    const rows: HTMLLIElement[] = [];
-    for (const p of v.players) {
-      const li = el('li', p.connected ? 'roster-row' : 'roster-row offline');
-      const line = el('div', 'roster-line');
-      const swatch = el('span', 'swatch');
-      swatch.style.background = slotCss(p.id);
-      const name = el('span', 'name', p.nickname);
-      const face = portrait(p.look ?? DEFAULT_LOOK);
-      line.append(swatch, ...(face ? [face] : []), name);
-      if (p.id === v.me?.id) line.append(el('span', 'you', 'you'));
+    this.rosterEl.replaceChildren(...v.players.map((p) => {
+      const li = el('li', p.connected ? 'roster-row' : 'roster-row offline'), name = el('span', 'name', p.nickname);
+      name.title = p.nickname; // (a long one is cut off)
+      const face = portrait(p.look ?? DEFAULT_LOOK), swatch = el('span', 'swatch'), top = el('div', 'roster-line'), below = el('div', 'roster-line more');
+      (face ?? swatch).style.setProperty('--slot', slotCss(p.id)); // (the colour of their car)
+      top.append(name);
+      if (p.id === mine) top.append(el('span', 'you', 'you'));
       if (p.leader) {
-        const lead = el('span', 'leader', '★ leader');
+        const lead = el('span', 'leader', '★');
+        lead.append(el('span', 'leader-word', ' leader'));
         lead.title = 'Room leader';
-        line.append(lead);
+        top.append(lead);
       }
-      if (p.wins) line.append(el('span', 'wins', p.wins === 1 ? '1 win' : `${p.wins} wins`));
-      if (!running) line.append(el('span', 'role', roleText(v.room, p)));
-      const tag = playerTag(p, running ? 'run' : 'lobby');
-      line.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
-      if (v.canRemove && p.id !== v.me?.id) line.append(this.removeButton(p.id, p.nickname));
+      const tag = playerTag(p, 'lobby');
+      top.append(el('span', tag === 'ready' ? 'tag ready' : tag === 'away' ? 'tag away' : 'tag', tag));
+      below.append(el('span', p.role === 'driver' ? 'role usual' : 'role', roleText(v.room, p)));
+      if (p.wins) below.append(el('span', 'wins', p.wins === 1 ? '1 win' : `${p.wins} wins`));
       this.updateLight(p.id);
-      li.append(line, this.lights[p.id].root); // the light on its own line: names stay readable
-      rows.push(li);
-    }
-    this.rosterEl.replaceChildren(...rows);
-    if (focused !== undefined) this.rosterEl.querySelector<HTMLElement>(`[data-player="${focused}"]`)?.focus();
+      below.append(this.lights[p.id].root);
+      if (v.canRemove && p.id !== mine) below.append(this.removeButton(p.id, p.nickname));
+      li.append(face ?? swatch, top, below);
+      return li;
+    }));
+    if (focused !== undefined) this.rosterEl.querySelector<HTMLElement>(`[data-player="${focused}"]`)?.focus({ preventScroll: true });
   }
 
   /** Two presses (never a blocking browser dialog): "Remove", then "Really remove?". */

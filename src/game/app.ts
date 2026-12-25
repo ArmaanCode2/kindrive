@@ -10,12 +10,11 @@
 // game hands its result over after your crash; Esc pauses (there is no room to keep going for).
 import { BUILD_ID, ROOM_LINK_PREFIX, type PlayerRole, type RoomSnapshot, type RunResult, type SeatRef } from '../net/protocol';
 import { getClientId, loadNickname, roomCodeFromPath, roomLink, saveNickname, wsUrl, type KeyValueStore } from '../ui/identity';
-import { LobbyScreen } from '../ui/lobbyScreen';
+import { LobbyDoor } from '../ui/lobbyDoor';
 import { findPlayer, initialLobbyState, lobbyReducer, lobbyView, readyText, waitLine, type LobbyState, type LobbyView } from '../ui/lobbyState';
 import type { SettingsStore } from './settings';
 import { driverPickers } from '../ui/carPicker';
 import { DEFAULT_LOOK, type LookId } from './characters';
-import { bumpPicker } from '../ui/bumpPicker';
 import { MODE_NAMES, modePicker } from '../ui/modePicker';
 import { skyPicker } from '../ui/skyPicker';
 import { switchPicker } from '../ui/switchPicker';
@@ -56,7 +55,7 @@ function writeKey(store: KeyValueStore, key: string, value: string): void {
 export class App {
   private session: MultiplayerSession | null = null;
   private readonly menu: StartMenu;
-  private readonly lobby: LobbyScreen;
+  private readonly lobby: LobbyDoor;
   private readonly runMenu: RolePanel;
   private readonly results: ResultsPanel;
   private readonly faces: { of: MultiplayerSession | null; looks: Map<number, LookId> } = { of: null, looks: new Map() };
@@ -86,7 +85,7 @@ export class App {
       join: (code, nickname) => this.join(code, nickname),
       best: () => bestLine(game.best.value, game.speedUnits),
     }, this.nickname, driverPickers(store), soloSky.root, soloBack.root);
-    this.lobby = new LobbyScreen(uiRoot, {
+    this.lobby = new LobbyDoor(uiRoot, {
       toggleReady: () => this.session?.toggleReady(),
       removePlayer: (id) => this.session?.removePlayer(id),
       leave: () => this.leave(),
@@ -94,8 +93,8 @@ export class App {
       chooseRole: (role, seat) => this.session?.chooseRole(role, seat),
       chooseEndless: (on) => this.session?.chooseEndless(on),
       linkInfo: (id) => this.session?.linkInfo(id) ?? null,
-    }, (code) => roomLink(location.origin, code), driverPickers(store), skyPicker((sky) => this.session?.chooseSky(sky), (traffic) => this.session?.chooseTraffic(traffic)), modePicker((race) => this.session?.chooseRace(race), () => this.session?.makeTeams()),
-      bumpPicker((on) => this.session?.chooseBumping(on)));
+      chooseBumping: (on) => this.session?.chooseBumping(on),
+    }, (code) => roomLink(location.origin, code), driverPickers(store), skyPicker((sky) => this.session?.chooseSky(sky), (traffic) => this.session?.chooseTraffic(traffic)), modePicker((race) => this.session?.chooseRace(race), () => this.session?.makeTeams()));
     this.runMenu = new RolePanel(uiRoot, {
       chooseRole: (role, seat) => this.chooseRunRole(role, seat),
       leaveCar: () => this.session?.leaveCar(),

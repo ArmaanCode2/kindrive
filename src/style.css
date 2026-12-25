@@ -28,6 +28,7 @@
   --soft: #c9d2cd;
   --muted: #a3b0ab;
   --sign: #0e5a3a;
+  --sign-hi: #136b46;
   --amber: #f2b233;
   --amber-hi: #f6c14f;
   --amber-ink: #17130a;
@@ -338,6 +339,13 @@ body {
   margin-top: 8px;
 }
 
+/* A phone: the settings button lies over the corner of the panel. */
+@media (max-width: 480px) {
+  .sign {
+    margin-right: 28px;
+  }
+}
+
 /* A low window: the whole menu still fits. */
 @media (max-height: 680px) {
   .sign-title.big {
@@ -355,6 +363,10 @@ body {
 
   .panel.menu > :is(.field, .sky-picker) {
     margin-bottom: 10px;
+  }
+
+  .menu .car-picker {
+    margin-bottom: 9px;
   }
 }
 
@@ -454,16 +466,6 @@ body {
   border-radius: 6px;
 }
 
-/* Eight players with their seats are taller than a laptop screen: the panel scrolls, the lobby's buttons stay in reach. */
-
-.panel.lobby .lobby-actions {
-  position: sticky;
-  bottom: -18px;
-  margin: 0 -20px -18px;
-  padding: 10px 20px 18px;
-  background: var(--asphalt);
-}
-
 .field-error {
   margin: 6px 0 0;
   font-size: 14px;
@@ -474,8 +476,7 @@ body {
   display: none;
 }
 
-.menu-status,
-.lobby-notice {
+.menu-status {
   margin: 12px 0 0;
   font-size: 13px;
   color: var(--soft);
@@ -484,8 +485,6 @@ body {
 .menu-status.error {
   color: #ff9a8a;
 }
-
-
 
 .lobby-banner {
   margin: 0 0 12px;
@@ -496,150 +495,26 @@ body {
   font-size: 13px;
 }
 
-.share {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.share-link {
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
-}
-
-.lobby-count {
-  margin-bottom: 6px;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.roster,
 .run-roster {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.roster {
-  margin-bottom: 14px;
-  border-top: 1px solid var(--line-soft);
-}
-
-.roster-row {
-  padding: 7px 2px;
-  border-bottom: 1px solid var(--line-soft);
-}
-
-.roster-line {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.roster-row.offline,
-.run-player.offline {
-  color: #8290a0;
-}
-
-.swatch {
-  flex: none;
-  width: 12px;
-  height: 12px;
-  border-radius: 3px;
-}
-
-.roster-row .name {
-  font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.roster-row .you,
-.roster-row .leader {
-  font-size: 12px;
-  color: var(--muted);
-  border: 1px solid var(--btn-line);
-  border-radius: 4px;
-  padding: 0 5px;
-}
-
-.roster-row .leader {
-  color: var(--amber);
-  border-color: #5a4518;
-}
-
-.roster-row .link-light {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: 20px;
-  font-size: 13px;
-  color: var(--soft);
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
-.roster-row .link-light[hidden] {
-  display: none;
-}
-
-.link-light .shape {
-  font-size: 15px;
-  line-height: 1;
-  width: 1em;
-  text-align: center;
-}
-
-.link-light[data-color='green'] .shape {
-  color: #6fd08c;
-}
-
-.link-light[data-color='yellow'] .shape {
-  color: #f2c94c;
-}
-
-.link-light[data-color='red'] .shape {
-  color: #ff7a6e;
-}
-
-.link-light[data-color='grey'] .shape {
-  color: var(--muted);
-}
-
-.roster-row .tag {
-  margin-left: auto;
-  font-size: 13px;
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.roster-row .tag.ready {
-  color: #6fd08c;
-}
-
-.roster-row .tag.away {
-  color: #d9a441;
-}
-
-.lobby-restart {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 14px;
-}
-
-.lobby-restart-text {
-  flex: 1;
-  margin: 0;
-  font-size: 13px;
-}
-
 .lobby-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+/* The last row of a panel is always in view, whatever the panel is scrolled to: it holds the next step. */
+.lobby-actions.foot {
+  position: sticky;
+  bottom: -18px;
+  margin: 0 -20px -18px;
+  padding: 10px 20px 18px;
+  background: var(--asphalt);
+  box-shadow: 0 2px 0 var(--asphalt); /* (a panel of half a pixel would show a line of what lies under it) */
 }
 
 /* As wide as their words need: a label with its key stays on one line. */
@@ -939,41 +814,14 @@ body {
   cursor: pointer;
 }
 
+.mode-picker .btn {
+  margin-top: 10px;
+}
 
 .mode-row {
   display: flex;
   align-items: end;
   gap: 10px;
-}
-
-.mode-row .field[hidden],
-.mode-need[hidden],
-.results-wins[hidden] {
-  display: none;
-}
-
-.mode-picker .btn {
-  margin-top: 10px;
-}
-
-.mode-card {
-  margin: 10px 0 0;
-  padding: 0;
-  list-style: none;
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--soft);
-}
-
-.mode-card li:first-child {
-  font-size: 15px;
-  color: var(--text);
-}
-
-.mode-need {
-  margin: 6px 0 0;
-  font-size: 14px;
-  color: var(--amber);
 }
 
 .results-wins {
@@ -1016,11 +864,6 @@ body {
   color: var(--soft);
 }
 
-.roster-row .wins {
-  font-size: 13px;
-  color: var(--amber);
-}
-
 .race-strict {
   display: flex;
   align-items: center;
@@ -1036,20 +879,17 @@ body {
   display: none;
 }
 
-.bump-picker {
-  margin-bottom: 12px;
-}
-
-.bump-picker[hidden] {
-  display: none;
-}
-
-.bump-picker .race-strict {
+/* A choice of yes or no with a line under it (ui/switchPicker.ts). */
+.switch-picker .race-strict {
   margin-top: 0;
 }
 
-.bump-help {
-  margin: 0;
+.switch-picker + .switch-picker {
+  margin-top: 6px;
+}
+
+.switch-help {
+  margin: 0 0 0 24px; /* (under the words, not under the box) */
   font-size: 13px;
   color: var(--muted);
 }
@@ -1080,6 +920,18 @@ body {
   align-items: center;
   gap: 6px;
   padding: 2px 0;
+}
+
+/* The colour of a player's car. */
+.swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.run-player.offline {
+  color: #8290a0;
 }
 
 .run-player .name {
@@ -1115,18 +967,6 @@ body {
 
 .btn.danger:hover:not(:disabled) {
   background: #b8443a;
-}
-
-.roster-row .role {
-  font-size: 13px;
-  color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.role-section {
-  margin-bottom: 14px;
 }
 
 .car-picker {
@@ -1205,7 +1045,6 @@ body {
 }
 
 .car-item[aria-checked='true'] {
-  color: var(--amber);
   font-weight: 700;
 }
 
@@ -1383,11 +1222,17 @@ body {
   white-space: nowrap;
 }
 
+/* What is picked is a small road sign, green with the white line. Amber is only for what to press next. */
 .btn.role-choice.selected,
 .look-choice.btn.selected {
-  color: var(--amber-ink);
-  background: var(--amber);
-  border-color: var(--amber);
+  background: var(--sign);
+  border-color: var(--sign);
+  box-shadow: inset 0 0 0 1px var(--sign), inset 0 0 0 3px var(--text);
+}
+
+.btn.role-choice.selected:hover,
+.look-choice.btn.selected:hover {
+  background: var(--sign-hi);
 }
 
 .role-empty,
@@ -1410,17 +1255,17 @@ body {
   color: var(--amber);
 }
 
-.results .lobby-wait {
-  margin: 0 0 10px;
-}
-
 .role-next {
   margin: 0;
   color: var(--text);
 }
 
-.run-menu .lobby-actions {
+.run-menu .lobby-actions:not(.foot) {
   margin-top: 14px;
+}
+
+.run-menu .foot {
+  margin-top: 4px;
 }
 
 .run-menu-confirm .lobby-actions {
@@ -1478,7 +1323,13 @@ body {
   border-radius: 6px;
 }
 
+/* (Not in amber: that is the button's. A new record in a solo drive has earned it.) */
 .result-row.mine {
+  background: var(--btn);
+  border-color: var(--muted);
+}
+
+.result-row.solo.mine {
   background: #2a2410;
   border-color: var(--amber);
 }
@@ -1534,8 +1385,11 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.result-row.mine .result-rank,
-.result-row.mine .result-distance {
+.result-row.mine .result-rank {
+  color: var(--text);
+}
+
+.result-row.solo.mine .result-distance {
   color: var(--amber);
 }
 
@@ -1549,21 +1403,42 @@ body {
   }
 }
 
-/* A choice of yes or no in the start menu and the lobby (switchPicker.ts). */
-.switch-picker {
-  margin-bottom: 12px;
-}
+/* A low window: smaller portraits. (After their own rules, which it overrides.) */
+@media (max-height: 680px) {
+  .look-choice.btn {
+    min-height: 0;
+  }
 
-.switch-picker[hidden] {
-  display: none;
-}
+  .look-picture {
+    max-width: 42px;
+  }
 
-.switch-picker .race-strict {
-  margin-top: 0;
-}
+  /* With a switch under the weather the menu still fits: closer together, and the switch without its line. */
+  .menu .switch-help {
+    display: none;
+  }
 
-.switch-help {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
+  .menu .switch-picker {
+    margin: -4px 0 6px;
+  }
+
+  .panel.menu:has(> .switch-picker) {
+    padding-block: 8px;
+  }
+
+  .menu:has(> .switch-picker) .sign {
+    margin-bottom: 8px;
+  }
+
+  .panel.menu:has(> .switch-picker) > :is(.field, .sky-picker) {
+    margin-bottom: 8px;
+  }
+
+  .menu:has(> .switch-picker) .menu-actions {
+    gap: 6px;
+  }
+
+  .menu:has(> .switch-picker) .menu-best {
+    margin-top: 6px;
+  }
 }

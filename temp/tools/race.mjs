@@ -18,7 +18,7 @@ try {
   await ann.goto(`${base}/?tier=mid&sky=clear-day`); await ann.getByPlaceholder('What friends call you').fill('Ann', { timeout: 40000 }); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//); const link = ann.url() + '?tier=mid&sky=clear-day';
   await join(ben, link, 'Ben');
   await ann.locator('[data-act=mode]').selectOption('race'); await ann.locator('[data-act=race-length]').selectOption('5'); await ben.waitForFunction(() => document.querySelector('[data-act=race-length]')?.value === '5', null, { timeout: 8000 });
-  if (process.env.BUMPING) { await ann.locator('[data-act=bumping]').check(); await ben.waitForFunction(() => document.querySelector('[data-act=bumping]')?.checked, null, { timeout: 8000 }); }
+  if (process.env.BUMPING) { await ann.locator('[data-act=fold-road]').click(); await ann.locator('[data-act=bumping]').check(); await ben.waitForFunction(() => document.querySelector('[data-act=bumping]')?.checked, null, { timeout: 8000 }); }
   ok('only the leader can choose', await ben.locator('[data-act=race-length]').isDisabled() && !(await ann.locator('[data-act=race-length]').isDisabled())); await shot(ann, 'lobby');
   for (const p of [ann, ben]) await p.locator('[data-act=ready]').click(); await Promise.all([ann, ben].map((p) => at(p, 200)));
   await Promise.all([ann.keyboard.down('w'), ben.waitForTimeout(700).then(() => ben.keyboard.down('w'))]); await at(ann, 5000);

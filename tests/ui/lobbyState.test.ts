@@ -216,6 +216,7 @@ describe('ready progress', () => {
     const ann = player(0, { nickname: 'Ann' }), bea = player(1, { nickname: 'Bea' }), on = { ready: true };
     expect(line([ann], 0)).toBe('Nobody else is here yet. Send the link.'); expect(line([{ ...ann, ...on }], 0)).toBe(''); expect(line([ann, { ...bea, connected: false }], 0)).toBe('Nobody else is here yet. Send the link.');
     expect(line([ann, bea], 0)).toBe(''); expect(line([{ ...ann, ...on }, bea], 0)).toBe('Waiting for Bea.'); expect(line([{ ...ann, ...on }, bea], 1)).toBe('Everybody waits for you.'); expect(line([{ ...ann, ...on }, { ...bea, ...on }], 0)).toBe('');
+    expect(line([ann, { ...bea, away: true }], 0)).toBe(''); expect(line([ann, { ...bea, ...on, away: true }], 0)).toBe(''); expect(line([ann, { ...bea, ...on }, player(2, { away: true })], 0)).toBe('Everybody waits for you.'); // (somebody must be waiting)
     const five = [{ ...ann, ...on }, ...[1, 2, 3, 4].map((id) => player(id))]; expect(line(five, 0)).toBe('Waiting for 4 players.'); expect(line(five.slice(0, 4), 0)).toBe('Waiting for P1, P2, P3.');
     expect(line([{ ...ann, ...on, role: 'spectator' }, { ...bea, ...on, role: 'spectator' }], 0)).toMatch(/someone has to drive/);
   });

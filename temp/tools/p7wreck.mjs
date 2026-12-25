@@ -13,7 +13,7 @@ try {
     const [weather, time] = sky.split('-'), ann = await page('Ann'), ben = await page('Ben');
     await ann.goto(`${base}/?tier=low`); await ann.waitForFunction(() => window.__store && window.__game, null, { timeout: 30000 }); await ann.evaluate((car) => __store.update({ driving: { car } }), process.env.CAR ?? 'sports');
     await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.getByRole('button', { name: 'Create room' }).click(); await ann.waitForURL(/\/r\//);
-    await ann.locator('[data-act=sky-weather]:visible').selectOption(weather); await ann.locator('[data-act=sky-time]:visible').selectOption(time);
+    await ann.locator('[data-act=fold-road]').click(); await ann.locator('[data-act=sky-weather]:visible').selectOption(weather); await ann.locator('[data-act=sky-time]:visible').selectOption(time);
     await ben.goto(`${ann.url()}?tier=${tier}`); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click(); await ben.locator('[data-act=ready]').waitFor({ timeout: 20000 });
     for (const p of [ann, ben]) await p.locator('[data-act=ready]').click();
     for (const p of [ann, ben]) await p.waitForFunction(() => __app.currentSession?.driving && __app.currentSession.runMs() > 300, null, { timeout: 20000 });

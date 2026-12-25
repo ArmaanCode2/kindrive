@@ -12,6 +12,7 @@ try {
   await ann.locator('[data-act=sky-weather]:visible').selectOption('clear'); await ann.locator('[data-act=sky-time]:visible').selectOption('night');
   await ann.getByRole('button', { name: 'Create room' }).click(); await ann.waitForURL(/\/r\//);
   await ben.goto(`${ann.url()}?tier=mid`); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click(); await ben.locator('[data-act=ready]').waitFor({ timeout: 25000 }); await ben.locator('[data-act=car-hatchback]:visible').click(); await ben.locator('[data-act=look-neon]:visible').click(); await ben.waitForTimeout(1500); await ben.waitForTimeout(800);
+  for (const p of [ann, ben]) await p.locator('[data-act=fold-road]').click();
   for (const [n, p] of [['Ann', ann], ['Ben', ben]]) console.log(n, 'sees in the lobby:', await p.locator('[data-act=sky-weather]:visible').inputValue(), await p.locator('[data-act=sky-time]:visible').inputValue()); // clear, night as picked in the menu
   await shot(ann, '2-lobby');
   for (const p of [ann, ben]) await p.locator('[data-act=ready]').click();
