@@ -4,7 +4,8 @@
 // the camera rig's free-look in cockpit view and the HEAD_STATE frame (protocol.ts).
 import type { CameraMode } from '../render/cameras';
 
-export const HEAD_YAW_LIMIT = Math.PI;
+/** A little less than half a turn: at half a turn others could not tell over which shoulder somebody looks (wrapAngle has one sign for both), and that is where they lean. */
+export const HEAD_YAW_LIMIT = 3.1;
 export const HEAD_PITCH_LIMIT = Math.PI / 2;
 /** How fast a drawn head turns toward the latest received direction (1/s; ~80 ms to cover most of a step). */
 const HEAD_FOLLOW_RATE = 12;
