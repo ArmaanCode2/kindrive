@@ -174,6 +174,16 @@ describe('the own accident lies ahead of the place one comes back at', () => {
     sim.dispose();
   });
 
+  it('there is road behind the start for whoever comes back there with others in front of them', () => {
+    for (const seed of [1, 2, 3]) {
+      const sim = new Simulation(42); sim.restartRun(seed, 0); sim.syncRunTime(30); sim.comeBack(-280, ROAD.laneOffset(1, -1), 23);
+      for (let i = 0; i < 5 * 60; i++) sim.step({ throttle: 0.3, brake: 0, steer: laneKeep(sim, 1), handbrake: false, analog: true });
+      expect(sim.worldZ()).toBeGreaterThan(-200);
+      expect(Math.abs(sim.snapshot.carCurr.y - sim.road.elevation(sim.worldZ()))).toBeLessThan(1.5);
+      sim.dispose();
+    }
+  });
+
   it('the car does not get solid right behind a slower one', () => {
     let held = 0;
     for (const seed of [1, 2, 3, 4, 5, 6]) {

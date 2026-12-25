@@ -1,9 +1,10 @@
 // The police chase in the room: who begins, catches, crashes, the gate, the end, results and turns.
 import { describe, expect, it } from 'vitest';
-import { CATCH_KEPT_MS, CATCH_MS, CHASE_MS_PER_KM, FRESH_MS, HEAD_START_MS, TOOK_OVER } from '../../src/game/chase';
+import { CATCH_KEPT_MS, CATCH_MS, CHASE_MS_PER_KM, FRESH_MS, HEAD_START_MS, reachOf, TOOK_OVER } from '../../src/game/chase';
 import { SPIKES } from '../../src/game/spikes';
 import { choiceOf, gateZ, RACE_ROLL_OUT_MS, startZ } from '../../src/game/race';
 import { CAR_STATE_BYTES, CAR_STATE_TYPE, COME_BACK_MS, type CrashReport } from '../../src/net/protocol';
+import type { TrafficLevel } from '../../src/traffic/conveyor';
 import { Harness, type Sock } from './harness';
 
 function frameAt(x: number, z: number, runMs: number, v: number): ArrayBuffer {
@@ -24,11 +25,12 @@ class Drive {
   readonly h = new Harness();
   readonly socks: Sock[];
   readonly cars: Car[];
-  constructor(n: number, km = 5, endless = true) {
+  constructor(n: number, km = 5, endless = true, traffic?: TrafficLevel) {
     this.socks = Array.from({ length: n }, () => this.h.join());
     this.cars = this.socks.map((_, i) => ({ x: 0, z: startZ(i), v: 0 }));
     this.h.send(this.socks[0], { t: 'race', race: choiceOf('chase', km) });
     if (!endless) this.h.send(this.socks[0], { t: 'endless', endless });
+    if (traffic) this.h.send(this.socks[0], { t: 'traffic', traffic });
     this.ready();
   }
   ready(): void {
@@ -41,6 +43,8 @@ class Drive {
   get chase() { return this.room.play!.chase!; }
   get runMs(): number { return this.h.t - this.room.run!.t0; }
   get cop(): number { return Math.log2(this.chase.first); }
+  /** Where the room believes a car to be, m. */
+  believed(i: number): number { return (this.h.room as unknown as { raceZ: Float64Array }).raceZ[i]; }
   /** The slots that are no police from the start. */
   get runners(): number[] { return this.socks.map((_, i) => i).filter((i) => ((this.chase.first >> i) & 1) === 0); }
   tell(i: number): void { this.h.frameFrom(this.socks[i], frameAt(this.cars[i].x, this.cars[i].z, this.runMs, this.cars[i].v)); }
@@ -221,6 +225,34 @@ describe('police chase', () => {
     expect(through).toBe(true);
     expect(d.chase.joined).toEqual([{ slot: r, ms: expect.any(Number), by: c }]);
     expect(d.room.players[r].finish).toBeUndefined();
+    expect(d.room.raceEnds).toBe(d.room.run!.t0 + 5 * CHASE_MS_PER_KM); // (the third one has all the time there was)
+  });
+
+  it('police who come back to a fast runner on a full road are believed at once, though the room hears of the runner once a second', () => {
+    const d = new Drive(2, 5, true, 'packed'), c = d.cop, [r] = d.runners;
+    d.cars[r].v = 60;
+    d.pass(HEAD_START_MS + 2000);
+    d.h.send(d.socks[c], { t: 'catchUp' });
+    d.pass(1600, [c]);
+    d.pass(900, [c, r]);
+    d.cars[c] = { x: 0, z: d.cars[r].z - reachOf('packed').near, v: 60 };
+    d.tell(c);
+    expect(d.believed(c)).toBeCloseTo(d.cars[c].z, 1);
+    // No further than that.
+    d.cars[c].z = d.cars[r].z - 5; d.tell(c);
+    expect(d.believed(c)).toBeLessThan(d.cars[c].z - 50);
+  });
+
+  it('police who come back when no runner is on the road are where they were, not where they say', () => {
+    const d = new Drive(3), c = d.cop;
+    for (const r of d.runners) d.cars[r].v = 60;
+    d.pass(HEAD_START_MS + 2000);
+    d.h.send(d.socks[c], { t: 'catchUp' });
+    d.pass(1600, [c]);
+    for (const r of d.runners) d.crash(r);
+    d.cars[c] = { x: 0, z: 4000, v: 60 };
+    d.pass(400);
+    expect(d.believed(c)).toBeLessThan(500);
   });
 
   for (const then of ['crashes', 'leaves the car', 'wants a rematch like everybody'] as const) {
@@ -332,6 +364,42 @@ describe('police chase', () => {
     d.pass(RACE_ROLL_OUT_MS + 600);
     expect(d.room.results!.map((x) => [x.id, x.outcome])).toEqual([[b, 'crashed'], [a, 'crashed'], [c, 'police']]);
     expect(d.room.players[c].wins).toBe(1);
+  });
+
+  /** A runner with police behind them, and the third car silent for a second: the room does not know yet what the police say. */
+  const nearly = (stays: boolean): { d: Drive; r: number; c: number; far: number } => {
+    const d = new Drive(3, 5, false), [r, far] = d.runners, c = d.cop;
+    d.pass(HEAD_START_MS);
+    d.cars[far] = { x: 0, z: 2000, v: 40 }; d.cars[r] = { x: 0, z: 1000, v: 40 }; d.cars[c] = { x: 1, z: 980, v: 40 };
+    d.pass(CATCH_MS - 400);
+    if (!stays) d.cars[c].z -= 200;
+    d.pass(1000, [far]);
+    expect(d.chase.joined).toEqual([]);
+    d.socks[c].clear();
+    d.crash(r); d.crash(r); // (told again: nobody has answered)
+    expect(d.socks[c].messages.filter((m) => m.t === 'event' && m.kind === 'crash')).toHaveLength(1);
+    return { d, r, c, far };
+  };
+
+  it('without respawns a runner who was caught just before the crash drives on as police', () => {
+    const { d, r, c } = nearly(true);
+    d.pass(2000);
+    expect(d.chase.joined).toEqual([{ slot: r, ms: expect.any(Number), by: c }]);
+    expect(d.room.players[r]).toMatchObject({ status: 'driving', back: { life: 1 } });
+    d.pass(COME_BACK_MS + 1000);
+    expect([d.room.phase, d.room.players[r].status]).toEqual(['running', 'driving']);
+  });
+
+  it('and one who was not is out, as they crashed', () => {
+    const { d, r, far } = nearly(false), at = d.runMs;
+    d.pass(2000);
+    expect(d.chase.joined).toEqual([]);
+    expect(d.room.players[r]).toMatchObject({ status: 'out' });
+    expect(d.room.players[r].back).toBeUndefined();
+    d.h.send(d.socks[far], { t: 'leaveCar' });
+    d.pass(RACE_ROLL_OUT_MS + 600);
+    const result = d.room.results!.find((x) => x.id === r)!;
+    expect(result.outcome).toBe('crashed'); expect(Math.abs(result.timeMs - at)).toBeLessThan(5);
   });
 
   it.each([['right away', 0], ['only after the clock has waited long enough', CATCH_KEPT_MS]] as const)('a crash is no way out: police behind them again %s', (_, later) => {

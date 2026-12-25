@@ -1,7 +1,11 @@
 // The rules of the police chase (game/chase.ts): who is police when, what counts as right behind somebody, and the clock.
 import { describe, expect, it } from 'vitest';
 import { behind, CATCH_KEPT_MS, CATCH_MS, CatchClocks, catchesFrom, ChaseTrack, FRESH_MS, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, type ChaseState } from '../../src/game/chase';
+import { ChaseSight } from '../../src/game/chaseSight';
+import type { RemoteCar } from '../../src/game/multiplayer';
 import { choiceOf, compareResults, winnersOf } from '../../src/game/race';
+import type { SimSnapshot } from '../../src/game/snapshot';
+import type { PlayerInfo } from '../../src/net/protocol';
 import { specOf, DRIVING } from '../../src/vehicle/cars';
 
 const chase = (first: number, ...joined: ChaseState['joined']): ChaseState => ({ first, runners: 2, joined });
@@ -57,13 +61,61 @@ describe('the clock', () => {
     expect([c.ms[0], c.waits(0, 20_000)]).toEqual([5000, 8600 + CATCH_KEPT_MS - 20_000]);
     run(20_200, 21_200, 2);
     expect([c.ms[0], c.waits(0, 21_200)]).toEqual([6000, 0]);
-    run(21_400, 23_600, -1); // (gone again, but the time is not over)
+    run(21_400, 22_200, -1);
     expect(c.ms[0]).toBe(6000);
-    run(23_800, 24_000, -1);
+    run(22_400, 24_000, -1); // (found and lost again: a clock like any other)
     expect([c.ms[0], c.waits(0, 24_000)]).toEqual([0, 0]);
     // Nobody was behind them: nothing waits.
     c.away(0, 24_200); c.step(0, 24_400, 1); c.step(0, 24_600, 1);
     expect(c.ms[0]).toBe(200);
+  });
+});
+
+describe('a runner who stays back after a crash', () => {
+  it('gains nothing by it: while all police are ahead the time does not run out', () => {
+    const c = new CatchClocks(), run = (from: number, to: number, by: number, any: boolean): void => { for (let t = from; t <= to; t += 200) c.step(0, t, by, any); };
+    run(0, 6000, 1, true);
+    for (let t = 6200; t < 9800; t += 200) c.away(0, t);
+    run(9800, 100_000, -1, false);
+    expect([c.ms[0], c.stands(0, 100_000), c.waits(0, 100_000)]).toEqual([6000, true, CATCH_KEPT_MS]);
+    // Past the police: from here on it does, and they have to be found.
+    run(100_200, 110_000, -1, true);
+    expect([c.ms[0], c.stands(0, 110_000), c.waits(0, 110_000)]).toEqual([6000, false, CATCH_KEPT_MS - 10_000]);
+    run(110_200, 116_000, -1, true);
+    expect(c.ms[0]).toBe(0);
+  });
+
+  it('the room sees it by the places', () => {
+    // Police behind for 6 s; the runner is back 200 m behind them and stays there for a minute, then passes and has them right behind for two seconds.
+    const track = new ChaseTrack(), now = chase(0b1), gone = HEAD_START_MS + 6000, again = gone + 3600, pass = again + 60_000, out: number[] = [];
+    for (let t = HEAD_START_MS - 1000; t <= pass + 6000 && out.length === 0; t += 200) {
+      if (t === gone) track.leave(1, gone, again);
+      track.note(0, t, 0, 0.04 * t, 0, 40);
+      if (t < gone) track.note(1, t, 0, 0.04 * t + 20, 0, 40); else if (t >= again) track.note(1, t, 0, 0.04 * t + (t < pass ? -200 : 20), 0, 40);
+      while (track.look(now, 0, t, () => true) > 0) { for (const c of track.caught) out.push(c.ms); break; }
+    }
+    expect(out.length).toBe(1);
+    expect(Math.abs(out[0] - pass - 2000)).toBeLessThanOrEqual(400);
+  });
+});
+
+describe('what a page shows of the clocks', () => {
+  it('a clock that runs comes before one that only waits, however much has passed on that', () => {
+    const c = chase(0b1), sight = new ChaseSight(), z = [1000, 1020, 5000], open = reachOf('normal');
+    const players = [0, 1, 2].map((id) => ({ id, status: 'driving', role: 'driver' }) as unknown as PlayerInfo), remotes = z.map((pz) => ({ visible: true, faded: false, pose: { px: 0, pz, vx: 0, vz: 40 } }) as unknown as RemoteCar);
+    const sim = { carCurr: { x: 0, z: 0 }, velocity: { x: 0, z: 40 }, originZ: 0 } as unknown as SimSnapshot;
+    const look = (from: number, to: number): void => { for (let t = from; t <= to; t += 100) sight.look(c, players, remotes, -1, sim, t, open); };
+    look(HEAD_START_MS, HEAD_START_MS + 6000);
+    expect([sight.catching(0), Math.round(sight.clock(1) / 1000)]).toEqual([1, 6]);
+    // Runner 1 crashes and comes back behind the police, who are after runner 2 by then.
+    (players[1] as { back?: object }).back = { life: 1, ms: HEAD_START_MS + 9600, z: 0 }; remotes[1].visible = false;
+    look(HEAD_START_MS + 6100, HEAD_START_MS + 9500);
+    remotes[1].visible = true; remotes[1].pose.pz = 700;
+    look(HEAD_START_MS + 9600, HEAD_START_MS + 12_000);
+    expect([sight.catching(0), sight.waits(1) > 0, sight.stands(1)]).toEqual([1, true, true]);
+    remotes[2].pose.pz = 1015;
+    look(HEAD_START_MS + 12_100, HEAD_START_MS + 13_500);
+    expect([sight.catching(0), sight.waits(2)]).toEqual([2, 0]);
   });
 });
 
@@ -182,6 +234,8 @@ describe('cars and results', () => {
     expect(list.map((x) => x.id)).toEqual([2, 5, 3, 1, 4, 0]);
     expect(winnersOf('chase', list)).toEqual([2]);
     expect(winnersOf('chase', list.filter((x) => x.id !== 2))).toEqual([4, 0]);
+    // (Whoever was caught and then caught somebody has won with them.)
+    expect(winnersOf('chase', list.filter((x) => x.id !== 2).map((x) => (x.id === 1 ? { ...x, catches: 1 } : x)))).toEqual([1, 4, 0]);
   });
 
   it('the usual gate is at 10 km', () => { expect(choiceOf('chase').km).toBe(10); expect(choiceOf('chase', 20).km).toBe(20); });

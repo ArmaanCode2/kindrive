@@ -151,7 +151,21 @@ describe('ClaimSender', () => {
     expect(sent).toHaveLength(7);
   });
 
-  it('drops states the room would refuse, and stops at MAX_CLAIMS_PER_RUN', () => {
+  it('goes on after any number of hits (endless respawns), each car once', () => {
+    sent.length = 0;
+    const c = new ClaimSender();
+    for (let i = 0; i < 3 * MAX_CLAIMS_PER_RUN; i++) {
+      expect(c.queue(i, i, body({ pz: i }))).toBe(true);
+      expect(c.queue(i >> 1, i, body())).toBe(false);
+      if (i % 5 === 4) c.flush(1000 * i, send, true);
+    }
+    c.flush(1e7, send, true);
+    expect(sent).toEqual(Array.from({ length: 3 * MAX_CLAIMS_PER_RUN }, (_, i) => [i, i, i]));
+    c.reset();
+    expect(c.queue(0, 0, body())).toBe(true);
+  });
+
+  it('drops states the room would refuse, and lets no more than MAX_CLAIMS_PER_RUN wait', () => {
     sent.length = 0;
     const c = new ClaimSender();
     expect(c.queue(1, 0, body({ vx: Number.NaN }))).toBe(false);

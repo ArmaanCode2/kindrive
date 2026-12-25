@@ -269,7 +269,7 @@ export class LobbyScreen {
     this.linkInput.value = this.linkFor(v.code);
     this.renderRoster(v);
 
-    this.race.show(race, leads, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players));
+    this.race.show(race, leads, v.players.reduce((n, p) => n + (p.role === 'driver' ? 1 : 0), 0), v.players.length, allGuided(v.players), endless);
     // A car is for who drives; what one looks like, for everybody.
     (this.cars.firstElementChild as HTMLElement).hidden = v.me?.role !== 'driver';
     this.sky.show(sky, own, leads);

@@ -21,12 +21,13 @@ export interface RolePanelActions extends RolePickerActions {
   nextRace(): Readonly<RaceChoice> | null;
 }
 
-/** P4: why the menu opened after a crash: your car crashed with you driving it, or with you riding in it. */
-export type CrashKind = 'driver' | 'rider' | null;
+/** P4: why the menu opened after a crash: your car crashed with you driving it, or with you riding in it, or it did and comes back by itself. */
+export type CrashKind = 'driver' | 'rider' | 'back' | null;
 
-const CRASH_TEXT: Record<'driver' | 'rider', string> = {
+const CRASH_TEXT: Record<'driver' | 'rider' | 'back', string> = {
   driver: "You're out until the next run. Ride along in a car with a free seat, or watch.",
   rider: 'Your car is out until the next run. Ride along in another car, or watch.',
+  back: 'Your car is back on the road in a moment, and you are in it.',
 };
 
 export class RolePanel {
