@@ -94,6 +94,14 @@ export function copyClaimEvent(msg: { id: number; by: number; at: number; runMs:
   copyBodyState(msg.state, out.state);
 }
 
+/** So many traffic cars that have left the schedule a page remembers: nobody is near the older ones any more. More than the room can tell again after a lost connection. */
+export const CARS_KNOWN = 2048;
+/** One more of them. */
+export function remember(ids: Set<number>, id: number): void {
+  ids.add(id);
+  if (ids.size > CARS_KNOWN) for (const oldest of ids) { ids.delete(oldest); return; }
+}
+
 /** What is known to be waiting of these: a few for each crash, and they are taken at once (a viewer's a few seconds later). */
 export const WRECK_EVENTS = 96;
 
@@ -189,7 +197,7 @@ interface OutClaim {
  * copied (the snapshot's newHits entries are reused) and checked with the room's own validator.
  */
 export class ClaimSender {
-  /** Every car claimed in this run: with endless respawns there is no end to them. */
+  /** The cars claimed in this run, the newest ones: with endless respawns there is no end to them. */
   private readonly ids = new Set<number>();
   /** A ring: `head` and `tail` only go up. */
   private readonly waiting: OutClaim[] = [];
@@ -211,7 +219,7 @@ export class ClaimSender {
   queue(id: number, runMs: number, state: BodyState): boolean {
     if (!Number.isInteger(id) || id < 0 || id > MAX_TRAFFIC_ID || !Number.isFinite(runMs) || !isBodyState(state)) return false;
     if (this.pending >= MAX_CLAIMS_PER_RUN || this.ids.has(id)) return false;
-    this.ids.add(id);
+    remember(this.ids, id);
     const c = this.waiting[this.tail++ % MAX_CLAIMS_PER_RUN];
     c.id = id;
     c.runMs = runMs;

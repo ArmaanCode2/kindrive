@@ -18,7 +18,8 @@ it('the driver, a friend and a late one have the same wrecks after forty hits in
   const lie = (x: Page) => Array.from({ length: x.director.wrecks.trafficCount }, (_, i) => x.director.wrecks.trafficAt(i).id).sort((a, b) => a - b);
   for (let i = 0; i < HITS; i++) {
     const at = ann.sim.snapshot.carCurr;
-    expect(ann.session.sendClaim(FIRST + i, ann.session.runMs(), { px: at.x, py: 0.6, pz: ann.z + 5, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 20, wx: 0, wy: 0, wz: 0 })).toBe(true);
+    // (Every other one is told a little late: in the order of their times they are another row than in the one the room hears of them.)
+    expect(ann.session.sendClaim(FIRST + i, ann.session.runMs() - (i % 2) * 400, { px: at.x, py: 0.6, pz: ann.z + 5, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 20, wx: 0, wy: 0, wz: 0 })).toBe(true);
     await p.go(250, undefined, 3);
   }
   const cem = new Page(p.world, 'Cem');

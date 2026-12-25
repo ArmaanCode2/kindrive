@@ -4,6 +4,7 @@
 // leaves the shared schedule ("detached") and physics takes over; it despawns after resting or when far behind.
 // P4: each hit is also reported (newHits, world coordinates) so multiplayer can claim it, and a car someone
 // else claimed leaves this client's schedule too (claim).
+import { remember } from '../game/runEvents';
 import type { BodyState } from '../net/protocol';
 import { GROUP, groups, PHYSICS_DT, RAPIER, type PhysicsWorld } from '../physics/physics';
 import type { Road } from '../world/road';
@@ -156,7 +157,7 @@ export class TrafficPhysics {
     e.body.setGravityScale(1, true);
     e.mode = 'hit';
     e.restSeconds = 0;
-    this.removed.add(e.id);
+    remember(this.removed, e.id);
     if (this.sliding) this.unclaimed.push(e.id);
     this.hits++;
     this.recordHit(e);
@@ -275,7 +276,7 @@ export class TrafficPhysics {
    * run, and its body (scheduled, promoted or even a local wreck) is released.
    */
   claim(id: number): void {
-    this.removed.add(id);
+    remember(this.removed, id);
     const at = this.unclaimed.indexOf(id);
     if (at >= 0) this.unclaimed.splice(at, 1);
     const e = this.entries.get(id);

@@ -150,11 +150,11 @@ export class CatchClocks {
   /** Police car `by` has left the road itself: it has its own way back. */
   leaves(by: number): void { for (let i = 0; i < MAX_PLAYERS; i++) this.near[i * MAX_PLAYERS + by] = Number.NEGATIVE_INFINITY; }
 
-  /** The runner police car `by` was right behind as they crashed, and may come back with at `t`; -1: there is none. */
-  lost(by: number, t: number): number {
+  /** The runner police car `by` was right behind as they crashed, and may come back with at `t`; -1: there is none. `may`: whether that runner still counts. */
+  lost(by: number, t: number, may?: (slot: number) => boolean): number {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const k = i * MAX_PLAYERS + by;
-      if (this.ms[i] > 0 && this.kept[i] > Number.NEGATIVE_INFINITY && this.near[k] >= this.fell[i] - this.gap && !(this.took[k] > this.fell[i]) && !(t > this.back[i] + WITH_MS)) return i;
+      if (this.ms[i] > 0 && (may === undefined || may(i)) && this.kept[i] > Number.NEGATIVE_INFINITY && this.near[k] >= this.fell[i] - this.gap && !(this.took[k] > this.fell[i]) && !(t > this.back[i] + WITH_MS)) return i;
     }
     return -1;
   }
@@ -224,6 +224,8 @@ export class ChaseTrack {
   private readonly since = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
   private readonly gone = new Float64Array(MAX_PLAYERS).fill(Number.POSITIVE_INFINITY);
   private readonly again = new Float64Array(MAX_PLAYERS).fill(Number.POSITIVE_INFINITY);
+  /** Per slot: it has left the road, and no moment since then has been looked at. */
+  private readonly news = new Uint8Array(MAX_PLAYERS);
   private readonly clocks = new CatchClocks();
   private reach = OPEN;
   /** The moment looked at last (NaN: none yet). */
@@ -242,6 +244,7 @@ export class ChaseTrack {
     this.since.fill(Number.NEGATIVE_INFINITY);
     this.gone.fill(Number.POSITIVE_INFINITY);
     this.again.fill(Number.POSITIVE_INFINITY);
+    this.news.fill(0);
     this.clocks.clear();
     this.seen = Number.NaN;
     this.caught.length = 0;
@@ -255,6 +258,7 @@ export class ChaseTrack {
     if (this.again[slot] < Infinity) this.since[slot] = this.again[slot];
     this.gone[slot] = gone;
     this.again[slot] = again;
+    this.news[slot] = 1;
   }
 
   /** Whether the runner in `slot`, whose last moment on the road was `t`, may turn out to be caught by then: police were behind them, and the room has not looked that far yet. */
@@ -263,8 +267,11 @@ export class ChaseTrack {
   /** Every moment up to `t` has been looked at. */
   past(t: number): boolean { return this.seen + STEP_MS > t; }
 
+  /** The car of `slot` has crashed, and the room has not looked as far as that yet: who was right behind it is not known. */
+  unseen(slot: number): boolean { return this.news[slot] === 1; }
+
   /** As CatchClocks: the runner police car `by` may come back with now, as far as the room has looked. */
-  lost(by: number): number { return this.clocks.lost(by, this.seen); }
+  lost(by: number, may?: (slot: number) => boolean): number { return this.clocks.lost(by, this.seen, may); }
   takes(slot: number, by: number, t: number): void { this.clocks.takes(slot, by, t); }
 
   /** What the traffic of this run changes. */
@@ -299,9 +306,11 @@ export class ChaseTrack {
       this.seen = t;
       for (let s = 0; s < MAX_PLAYERS; s++) {
         const off = t >= this.gone[s] && t < this.again[s];
+        if (t >= this.gone[s]) this.news[s] = 0;
         if (isPolice(chase, s, t)) { if (off) this.clocks.leaves(s); continue; }
         if (off) { this.clocks.away(s, t); continue; }
-        if (!there(s, t) || !this.at(s, t, this.r)) continue;
+        if (!there(s, t)) continue;
+        if (!this.at(s, t, this.r)) { this.clocks.step(s, t, -1); continue; } // (back on the road, and no place of theirs is here: time passes all the same, and if their line is gone none will come)
         if (this.clocks.step(s, t, this.nearest(chase, s, t, there), this.any) >= CATCH_MS) this.caught.push({ slot: s, ms: t, by: this.clocks.by[s] });
       }
       if (this.caught.length > 0) break; // (from here on they are police)

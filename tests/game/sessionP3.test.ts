@@ -79,6 +79,8 @@ class FakeInterp implements InterpolatedCarTracker {
     copyPose(best, out);
     return true;
   }
+  readonly lives: number[] = [];
+  newLife(runMs: number): void { this.lives.push(runMs); }
   reset(): void { this.samples.length = 0; this.resets++; }
 }
 

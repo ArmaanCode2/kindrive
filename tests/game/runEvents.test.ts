@@ -3,14 +3,21 @@
 // and outgoing claims are deduplicated, capped and paced for the room's per-socket limit.
 import { describe, expect, it } from 'vitest';
 import {
-  CLAIM_SEND_PER_SECOND, ClaimSender, copyCrashEvent, newClaimEvent, newCrashEvent, TimelineQueue, type CrashEventRecord,
+  CARS_KNOWN, CLAIM_SEND_PER_SECOND, ClaimSender, copyCrashEvent, newClaimEvent, newCrashEvent, remember, TimelineQueue, type CrashEventRecord,
 } from '../../src/game/runEvents';
-import { MAX_CLAIMS_PER_RUN, type BodyState, type CrashReport } from '../../src/net/protocol';
+import { MAX_CLAIMS_PER_RUN, MAX_GONE_IDS, type BodyState, type CrashReport } from '../../src/net/protocol';
 
 const body = (over: Partial<BodyState> = {}): BodyState => ({
   px: 1, py: 0.6, pz: 500, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 20, wx: 0, wy: 0, wz: 0, ...over,
 });
 const report = (over: Partial<CrashReport> = {}): CrashReport => ({ ...body(), dx: 0, dy: 0, dz: 1, ...over });
+
+it('of the cars that have left the schedule a page remembers the newest ones, more than the room can tell again', () => {
+  const ids = new Set<number>();
+  for (let id = 0; id < 5000; id++) remember(ids, id);
+  expect([ids.size, ids.has(4999), ids.has(5000 - CARS_KNOWN), ids.has(4999 - CARS_KNOWN)]).toEqual([CARS_KNOWN, true, true, false]);
+  expect(CARS_KNOWN).toBeGreaterThan(MAX_GONE_IDS + MAX_CLAIMS_PER_RUN);
+});
 
 describe('TimelineQueue', () => {
   it('hands out records in run-time order once the timeline reaches them', () => {

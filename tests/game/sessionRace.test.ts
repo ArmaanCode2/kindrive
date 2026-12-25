@@ -143,11 +143,14 @@ describe('leaving the car', () => {
     expect(h.player(0)!.away).toBe(false);
   });
 
-  it('knows whether somebody waits for the end of the run', () => {
+  it('knows whether somebody else is here, also who only watches and has touched nothing for a while', () => {
     const b = racing();
-    expect(me.othersInRun).toBe(true);
+    expect([me.othersHere, me.online]).toEqual([true, true]);
+    h.send(b, { t: 'leaveCar', away: true }); link.pump();
+    expect(h.player(1)!.away).toBe(true);
+    expect(me.othersHere).toBe(true);
     h.drop(b); link.pump();
-    expect(me.othersInRun).toBe(false);
+    expect(me.othersHere).toBe(false);
   });
 });
 

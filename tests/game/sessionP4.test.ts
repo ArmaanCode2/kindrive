@@ -68,6 +68,7 @@ class FakeTracker implements RemoteCarTracker {
     copyPose(best, out);
     return true;
   }
+  newLife(): void {}
   reset(): void { this.samples.length = 0; this.resets++; }
 }
 
