@@ -1064,6 +1064,7 @@ export class Game {
     g.viewing = viewing; g.ownZ = this.focusWorldZ; g.watched = this.watchedNow;
     g.crashed = this.crash.flow.crashed;
     g.key = this.input.padInUse ? 'Back' : 'R';
+    if (session) this.runHud.votes(session.state.room?.phase !== 'running' || session.voting !== 'none');
     if (this.modes.frame(session, g, now)) return;
     const race = session && session.timelineRunId >= 0 ? session.timelineRace : CRUISE, room = session?.state.room;
     if (!session || race.km === 0 || room?.phase !== 'running') { this.runHud.race(null, this.units, now); return; }

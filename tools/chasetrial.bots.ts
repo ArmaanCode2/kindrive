@@ -34,6 +34,7 @@ const RULES: [string, Rules][] = ([
   ['with', { ...NOW, together: true }],
   ['with, dodge', { ...NOW, together: true, dodgeMs: 6000 }],
   ['with, dodge and on', { ...NOW, together: true, dodgeMs: 6000, hideS: 0 }],
+  ['with 12, dodge', { ...NOW, together: true, withM: 12, dodgeMs: 6000 }],
   ['with, dodge at 3', { ...NOW, together: true, dodgeMs: 3000, hideS: 0 }],
   ['jump 7, dodge', { ...NOW, jumpMs: 7000, dodgeMs: 6000 }],
   ['12 30', { ...NOW, top: 1.12, power: 1.3, grip: 1 }],
