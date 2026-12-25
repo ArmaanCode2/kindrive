@@ -1,7 +1,7 @@
 // How a friend's car looks to riders and watchers, in numbers (tests/net/watchedDrive.ts). Run: PROBE=bounce npx vitest run --config temp/tools/feel.config.ts
 import { it } from 'vitest';
 import { initPhysics } from '../../src/physics/physics';
-import { beside, change, drive, errorOf, EVEN, LIKE_A_LAPTOP, peaks, rms, watch, worst, column, type Drive, type PageTiming, type WatchOptions } from '../../tests/net/watchedDrive';
+import { beside, change, drive, errorOf, EVEN, LIKE_A_LAPTOP, peaks, rms, trafficBeside, watch, worst, column, type Drive, type PageTiming, type WatchOptions } from '../../tests/net/watchedDrive';
 
 const f = (x: number, d = 2): string => x.toFixed(d).padStart(7), say = (s: string): void => { process.stdout.write(s + '\n'); };
 const GOOD = { delayMs: 30, jitterMs: 6, loss: 0 }, SECONDS = Number(process.env.SECONDS ?? 40);
@@ -31,6 +31,13 @@ it('probe', async () => {
   for (const [a, b] of [[60, 60], [59, 60], [60, 59], [59.94, 59.94], [144, 60], [60, 144], [75, 75], [30, 60]]) {
     const d = drive({ seed: 42, kmh: 110, seconds: SECONDS, page: page(a, LIKE_A_LAPTOP) }), me = drive({ seed: 43, kmh: 110, seconds: SECONDS, page: page(b, LIKE_A_LAPTOP) }), x = beside(d, me, GOOD, 2, true), y = beside(d, me, GOOD, 2);
     say(`| ${a} / ${b} | ${f(rms(x) * 100)} ${f(worst(change(x)) * 100)} | ${f(rms(y) * 100)} ${f(worst(change(y)) * 100)} |`);
+  }
+  say('| traffic car beside us, our screen Hz | its speed km/h, gap m | drawn at the run clock, cm: rms, most, p99 step, peaks | drawn at the time of our step, cm: rms, most, p99 step |');
+  for (const [n, p] of [['even', EVEN], ['laptop', LIKE_A_LAPTOP]] as const) for (const hz of [59, 59.94, 60, 61, 75, 120, 144, 30]) {
+    let me = drive({ seed: 42, kmh: 90, seconds: 12, page: page(hz, p), steady: true }), v = trafficBeside(me, true).speed;
+    me = drive({ seed: 42, kmh: v * 3.6, seconds: SECONDS, page: page(hz, p), steady: true });
+    const x = trafficBeside(me, true), y = trafficBeside(me);
+    say(`| ${hz} ${n} | ${f(x.speed * 3.6, 0)} ${f(x.gap, 1)} | ${f(rms(x.shakes) * 100)} ${f(worst(x.shakes, 1) * 100)} ${f(worst(change(x.shakes)) * 100)} ${peaks(x.shakes, hz > 90 ? 60 : hz, 2).map((q) => `${q.hz.toFixed(1)}Hz ${(q.size * 100).toFixed(1)}`).join(' ')} | ${f(rms(y.shakes) * 100)} ${f(worst(y.shakes, 1) * 100)} ${f(worst(change(y.shakes)) * 100)} |`);
   }
   const d = drive({ seed: 42, kmh: 110, seconds: SECONDS, page: LIKE_A_LAPTOP }), a = watch(d, { page: LIKE_A_LAPTOP, way: GOOD, view: 'cockpit', seed: 3 }), b = watch(d, { page: LIKE_A_LAPTOP, way: GOOD, view: 'chase', seed: 3 });
   say(`the car itself, as the driver's physics has it: seat px step p99 ${f(worst(change(column(a, 3, true))))}, shown ${f(worst(change(column(a, 3))))}; low view car px step p99 ${f(worst(change(column(b, 8, true))))}, shown ${f(worst(change(column(b, 8))))}`);
