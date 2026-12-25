@@ -48,6 +48,7 @@
 }
 
 .roster-row {
+  container: player / inline-size;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: 12px;
@@ -383,7 +384,7 @@
     left: calc(100% + 16px);
     bottom: 0;
     box-sizing: border-box;
-    width: min(860px, calc(100vw - clamp(16px, 4.5vw, 84px) - 436px));
+    width: min(960px, calc(100vw - clamp(16px, 4.5vw, 84px) - 436px));
     max-height: calc(100vh - 66px - var(--under)); /* (the settings button is up there) */
     margin: 0;
     padding: 12px 18px 6px;
@@ -408,7 +409,7 @@
   .roster {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
+    column-gap: 20px;
   }
 
   .lobby-people .fold-head {
@@ -424,8 +425,16 @@
   }
 }
 
-/* Two players side by side with little room: what goes without saying goes without a word. */
-@media (min-width: 960px) and (max-width: 1199px) {
+/* A full room stands three abreast, so that it hides less of the cars. */
+@media (min-width: 1200px) {
+  .roster:has(> :nth-child(7)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 18px;
+  }
+}
+
+/* A player with little room: what goes without saying goes without a word. */
+@container player (max-width: 275px) {
   .leader-word,
   .link-light[data-color='green'] .link-word:has(+ :not(:empty)) {
     position: absolute;
@@ -433,14 +442,6 @@
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
-  }
-
-  .roster {
-    column-gap: 18px;
-  }
-
-  .roster-row {
-    column-gap: 10px;
   }
 }
 
