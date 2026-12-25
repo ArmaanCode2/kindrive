@@ -6,7 +6,7 @@ try {
   const p = await (await browser.newContext()).newPage(); await p.goto(`${process.env.BASE ?? 'http://127.0.0.1:5173'}/temp/tools/people/studio.html`); await p.waitForFunction(() => window.studio, null, { timeout: 30000 });
   const r = await p.evaluate(async (cars) => {
     const [people, models, shapes, body, looks] = await Promise.all(['/src/render/people/index.ts', '/src/render/playerModels.ts', '/src/vehicle/shapes.ts', '/src/game/body.ts', '/src/game/characters.ts'].map((f) => import(f)));
-    const who = looks.LOOK_IDS.filter((l) => l !== 'driver'); await Promise.all(who.map((w) => people.loadPerson(w))); if (models.loadLevel) await Promise.all(cars.map((c) => models.loadLevel(c, 1)));
+    const who = looks.LOOK_IDS.filter((l) => l !== 'driver'); await Promise.all(who.map((w) => people.loadPerson(w))); await Promise.all(cars.map(async (c) => { await models.loadCar(c, 2); models.showCar(c); }));
     // The lowest thing over each place, as heights on a grid: the inside of the roof (shell, body, glass), looked at from the seat upward.
     const G = 0.012, out = [];
     for (const car of cars) {
@@ -23,7 +23,7 @@ try {
       }
     }
     return out;
-  }, (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio').split(','));
+  }, (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto').split(','));
   const who = [...new Set(r.map((x) => x[2]))]; console.log('car seat'.padEnd(12), who.map((w) => w.padStart(14)).join(''));
   for (const k of new Set(r.map((x) => `${x[0]} ${x[1]}`))) console.log(k.padEnd(12), r.filter((x) => `${x[0]} ${x[1]}` === k).map((x) => `${(x[3] * 1000).toFixed(0)} mm @${x[4]}`.padStart(14)).join(''));
 } catch (e) { console.log('ERROR', String(e?.stack ?? e).slice(0, 500)); } finally { await browser.close(); }

@@ -3,9 +3,9 @@
 // and how it sounds is its own (shapes.ts, render/, sound/). Targets of each category: tests/vehicle/cars.test.ts.
 import type { EngineSpec } from './drivetrain';
 
-export type CarId = 'swift' | 'fortuner' | 'brz' | 'porsche' | 'm8' | 'scorpio';
+export type CarId = 'swift' | 'fortuner' | 'brz' | 'porsche' | 'm8' | 'scorpio' | 'alto';
 /** New ones go to the end: the place of a car in this list is a number in some places. */
-export const CAR_IDS: readonly CarId[] = ['swift', 'fortuner', 'brz', 'porsche', 'm8', 'scorpio'];
+export const CAR_IDS: readonly CarId[] = ['swift', 'fortuner', 'brz', 'porsche', 'm8', 'scorpio', 'alto'];
 export type Category = 'hatchback' | 'heavy' | 'sports';
 export const CATEGORY_IDS: readonly Category[] = ['hatchback', 'heavy', 'sports'];
 /** What a category is called, and each car where there is more than one to choose from. */
@@ -19,6 +19,7 @@ export const CARS: Readonly<Record<CarId, CarInfo>> = {
   porsche: { id: 'porsche', category: 'sports', name: 'Porsche' },
   m8: { id: 'm8', category: 'sports', name: 'M8' },
   scorpio: { id: 'scorpio', category: 'heavy', name: 'Scorpio' },
+  alto: { id: 'alto', category: 'hatchback', name: 'Alto' },
 };
 /** The cars of a category, in the order of CAR_IDS. */
 export const carsOf = (category: Category): readonly CarId[] => CAR_IDS.filter((id) => CARS[id].category === category);

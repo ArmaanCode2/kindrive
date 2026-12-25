@@ -29,8 +29,9 @@ import type { SkyChoice } from '../world/conditions';
  * 20: another car (`scorpio`).
  * 21: How much traffic (`traffic` of the room and its runs); a car state is 6 bytes longer (finer place, orientation and time).
  *     Endless respawns (`endless` of the room and its runs, `far` of a car's new life, `gone`): the same version, it was not in use yet.
+ * 22: other cars (`alto`).
  */
-export const PROTOCOL_VERSION = 21;
+export const PROTOCOL_VERSION = 22;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;

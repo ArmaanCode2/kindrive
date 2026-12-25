@@ -2,7 +2,7 @@
 import { pathToFileURL } from 'node:url';
 import { mkdirSync, readFileSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, name = process.argv[2] ?? 'seat', out = 'temp/tools/out/cars'; mkdirSync(out, { recursive: true });
-const cars = (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio').split(','), looks = (process.env.LOOK ?? '0,0;0,-0.35;0.75,-0.15').split(';').map((v) => v.split(',').map(Number)), [W, H] = (process.env.SIZE ?? '960x540').split('x').map(Number);
+const cars = (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto').split(','), looks = (process.env.LOOK ?? '0,0;0,-0.35;0.75,-0.15').split(';').map((v) => v.split(',').map(Number)), [W, H] = (process.env.SIZE ?? '960x540').split('x').map(Number);
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
 const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'] });
 const errors = new Set(), shots = [];
@@ -18,7 +18,7 @@ try {
     await p.waitForTimeout(500);
     for (const [yaw, pitch] of looks) { await p.evaluate(([y, q]) => { const r = __game.rig; r.look = () => {}; r.lookYaw = y; r.lookPitch = q; }, [yaw, pitch]); await p.waitForTimeout(250); const f = `${out}/tmp-${name}-${car}-${shots.length}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 90 }); shots.push([`${car} ${yaw},${pitch}`, f]); }
   }
-  const s = await p.context().newPage(), cols = looks.length, w = Math.round(1900 / cols) - 4; await s.setViewportSize({ width: 1920, height: 200 });
+  const s = await p.context().newPage(), cols = Number(process.env.COLS ?? looks.length), w = Math.round(1900 / cols) - 4; await s.setViewportSize({ width: 1920, height: 200 });
   await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:grid;grid-template-columns:repeat(${cols},${w}px);gap:4px">${shots.map(([t, f]) => `<div><img style="width:${w}px;display:block" src="data:image/jpeg;base64,${readFileSync(f).toString('base64')}">${t}</div>`).join('')}`);
   await s.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 86, fullPage: true }); console.log(`${out}/${name}.jpg`);
 } catch (e) { console.log('ERROR', String(e).slice(0, 500)); } finally { console.log(errors.size ? [...errors].join('\n').slice(0, 2000) : 'no errors'); await browser.close(); }

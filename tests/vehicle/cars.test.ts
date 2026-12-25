@@ -4,6 +4,7 @@ import { smoothSteer } from '../../src/input/steering';
 import { GROUP, groups, initPhysics, PhysicsWorld, RAPIER } from '../../src/physics/physics';
 import { CAR_IDS, carNamed, CARS, DRIVING, type CarId, type Category, type Tune } from '../../src/vehicle/cars';
 import { PlayerCar } from '../../src/vehicle/playerCar';
+import { halfLength } from '../../src/vehicle/shapes';
 import { conditionsAt, newConditions, wetGrip } from '../../src/world/conditions';
 
 const DT = 1 / 60, KMH = 3.6;
@@ -151,7 +152,7 @@ it('a car stored by name: only the ones there are', () => {
 
 describe('the nose follows the key', () => {
   it.each(CAR_IDS)('%s: at once, without swinging far past the bend it settles into, and straight again as soon as the key is up', (id) => {
-    for (const kmh of id === 'swift' ? [60, 100, 150] : [60, 100, 150, 200]) {
+    for (const kmh of CARS[id].category === 'hatchback' ? [60, 100, 150] : [60, 100, 150, 200]) { // (200 is all a hatchback has)
       const t = new Track(id).at(kmh), yaw: number[] = [];
       t.keys({ throttle: 0.6, steer: 1 }, 1.2, () => { yaw.push(t.car.body.angvel().y); });
       const steady = yaw.slice(50, 70).reduce((a, b) => a + b) / 20;
@@ -297,7 +298,7 @@ describe('a car out of control', () => {
     for (const end of [1, -1]) {
       const t = new Track(id);
       // The other end lies on a smooth block, like a nose on a barrier.
-      t.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(3, 0.2, 0.4).setTranslation(0, 0.55, end * 2).setFriction(0).setCollisionGroups(groups(GROUP.WORLD, 0xffff)));
+      t.physics.world.createCollider(RAPIER.ColliderDesc.cuboid(3, 0.2, 0.4).setTranslation(0, 0.55, end * Math.min(2, halfLength(id) - 0.13)).setFriction(0).setCollisionGroups(groups(GROUP.WORLD, 0xffff)));
       const a = -end * 0.25;
       t.car.body.setTranslation({ x: 0, y: 1.1, z: 0 }, true);
       t.car.body.setRotation({ x: Math.sin(a / 2), y: 0, z: 0, w: Math.cos(a / 2) }, true);

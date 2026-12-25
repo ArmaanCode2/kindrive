@@ -1,9 +1,9 @@
 // Phase 7: the three player cars from all sides, standing in the game's own light. node temp/tools/p7car.mjs [name]; SKY=clear-day TIER=high CARS=swift,fortuner,brz,porsche POLICE=1
-// Runs without a window; SHOW=1 shows it. AT_ONCE=3: so many cars side by side in the one browser.
+// COLS: pictures in a row. Runs without a window; SHOW=1 shows it. AT_ONCE=3: so many cars side by side in the one browser.
 import { pathToFileURL } from 'node:url';
 import { readFileSync, mkdirSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, name = process.argv[2] ?? 'cars', out = 'temp/tools/out/p7'; mkdirSync(out, { recursive: true });
-const cars = (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio').split(','), sky = process.env.SKY ?? 'clear-day';
+const cars = (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto').split(','), sky = process.env.SKY ?? 'clear-day';
 const views = (process.env.ANGLES ?? '35,1.3,5.2;150,1.5,5.2;90,1.1,5.4;200,2.6,5').split(';').map((v) => v.split(',').map(Number)); // degrees around, height, distance
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
 const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: process.env.SHOW !== '1', args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
@@ -23,7 +23,7 @@ try {
     for (const v of views) { await p.evaluate((v) => { window.__cam = v; }, v); await p.waitForTimeout(260); if (process.env.FAST) await p.evaluate((v) => { const g = __game.carView, up = g.update.bind(g), V = __game.rig.camera.position.constructor; let s = 0; g.update = (a, b, w, _v, dt) => { s += v * 3 * dt; for (const q of w) q.spin = s % 6.283; up(a, b, w, new V(0, 0, v), dt); }; }, Number(process.env.FAST)); if (process.env.AIM) await p.evaluate((a) => { window.__aim = a; }, process.env.AIM.split(",").map(Number)); await p.waitForTimeout(120); const f = `${out}/car-${name}-${car}-${v[0]}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 90 }); shots.push([`${car} ${v[0]}`, f]); }
     await p.context().close(); };
   const all = cars.map(() => []), queue = cars.map((c, i) => [c, all[i]]); await Promise.all(Array.from({ length: Number(process.env.AT_ONCE ?? 3) }, async () => { for (let q = queue.shift(); q; q = queue.shift()) await one(...q); })); shots.push(...all.flat());
-  const s = await (await browser.newContext()).newPage(), cols = views.length; await s.setViewportSize({ width: 1920, height: 200 });
+  const s = await (await browser.newContext()).newPage(), cols = Number(process.env.COLS ?? views.length); await s.setViewportSize({ width: 1920, height: 200 });
   await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:grid;grid-template-columns:repeat(${cols},${Math.round(1900 / cols) - 4}px);gap:4px">${shots.map(([t, f]) => `<figure style="margin:0"><img style="width:100%;display:block" src="data:image/jpeg;base64,${readFileSync(f).toString('base64')}"><figcaption>${t}</figcaption></figure>`).join('')}</body>`);
   await s.screenshot({ path: `${out}/sheet-car-${name}.jpg`, type: 'jpeg', quality: 88, fullPage: true }); console.log(`${out}/sheet-car-${name}.jpg`);
 } catch (e) { console.log('ERROR', String(e).slice(0, 500)); } finally { console.log(errors.size ? [...errors].join('\n').slice(0, 2000) : 'no errors'); await browser.close(); }

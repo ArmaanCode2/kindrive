@@ -21,7 +21,7 @@ export const join = async (p, code, name, query = '?tier=low', stop = true) => {
 /** A friend without a page: a socket that says hello and what one tells it. */
 export const friend = (code, nickname, ...say) => new Promise((ok, no) => {
   const ws = new WebSocket(`${base.replace('http', 'ws')}/ws/${code}`), clientId = 'bot' + Math.random().toString(36).slice(2).padEnd(20, 'x');
-  ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', v: 21, nickname, clientId, build: process.env.BUILD ?? 'dev' })); };
+  ws.onopen = () => { ws.send(JSON.stringify({ t: 'hello', v: 22, nickname, clientId, build: process.env.BUILD ?? 'dev' })); };
   ws.onmessage = (e) => { if (typeof e.data !== 'string') return; const msg = JSON.parse(e.data); if (msg.t === 'welcome') { for (const s of say) ws.send(JSON.stringify(typeof s === 'function' ? s(msg) : s)); ok({ ws, you: msg.you, say: (o) => ws.send(JSON.stringify(o)) }); } if (msg.t === 'error') no(new Error(e.data)); };
   ws.onerror = () => no(new Error('socket'));
   setInterval(() => { if (ws.readyState === 1) ws.send(JSON.stringify({ t: 'ping', t1: 1 })); }, 2000).unref();

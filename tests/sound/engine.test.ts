@@ -17,7 +17,7 @@ const rateOf = (id: CarId, band: number): number => (TURN * bandRpm(id, band)) /
 /** Share of a track's loudness that lies over `hz`. */
 const over = (x: Float32Array, hz: number, rate: number): number => loudness(filter(x.slice(), 'high', hz, 0.707, 0, true, rate)) / loudness(x);
 const biggestStep = (x: Float32Array): number => { let m = 0; for (let i = 1; i < x.length; i++) m = Math.max(m, Math.abs(x[i] - x[i - 1])); return m; };
-const CYLINDERS: Record<CarId, number> = { swift: 4, fortuner: 4, brz: 4, porsche: 6, m8: 8, scorpio: 4 };
+const CYLINDERS: Record<CarId, number> = { swift: 4, fortuner: 4, brz: 4, porsche: 6, m8: 8, scorpio: 4, alto: 3 };
 
 describe('engines', () => {
   const gas = new Map(CAR_IDS.map((id) => [id, Array.from({ length: BANDS }, (_, b) => exhaustTrack(id, b, true))] as const));

@@ -8,6 +8,7 @@ import { GROUP, groups, initPhysics, RAPIER } from '../src/physics/physics';
 import { carsInRange, type TrafficCar } from '../src/traffic/conveyor';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
 import { CRASH_DV, HARD_HIT_DV } from '../src/vehicle/crashDetector';
+import { halfLength } from '../src/vehicle/shapes';
 import { Road, ROAD } from '../src/world/road';
 
 beforeAll(async () => {
@@ -16,11 +17,10 @@ beforeAll(async () => {
 
 const coast = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 const KMH = 1 / 3.6;
-/** Car body origin to front bumper (CAR_DIMENSIONS.halfLength). */
-const HALF_LENGTH = 2.2;
-
 /** The car the probes below drive (P6: the same rules for all of them). */
 let which: CarId = DEFAULT_CAR;
+/** From the middle of its body to its front bumper. */
+const nose = (): number => halfLength(which);
 const forEveryCar = (tests: () => void): void => {
   describe.each(CAR_IDS)('%s', (id) => {
     beforeEach(() => { which = id; });
@@ -107,7 +107,7 @@ function run(sim: Simulation, obstacle: RAPIER.Collider, seconds: number, limit 
 function wallProbe(speedKmh: number, gap = 6): Probe & { wallZ: number } {
   const z0 = 2600;
   const { sim, yaw } = movingCar(z0, speedKmh * KMH, 1);
-  const zw = z0 + HALF_LENGTH + gap + 0.5;
+  const zw = z0 + nose() + gap + 0.5;
   const c = sim.road.pointAt(zw, ROAD.laneOffset(1, -1));
   const wall = staticBox(sim, c.x, c.y + 1, c.z, yaw, 12, 2, 0.5);
   const r = run(sim, wall, 1);
@@ -134,7 +134,7 @@ describe('crash probes (plan P4 exit check)', () => forEveryCar(() => {
     expect(isCrashReport(crash)).toBe(true);
     // Pre-impact: moving at about 54 km/h toward the wall, the car still short of it.
     expect(Math.hypot(crash.vx, crash.vz)).toBeGreaterThan(54 * KMH - 1);
-    expect(crash.pz + HALF_LENGTH).toBeLessThan(r.wallZ - 0.5 + 0.3);
+    expect(crash.pz + nose()).toBeLessThan(r.wallZ - 0.5 + 0.3);
     expect(crash.pz).toBeGreaterThan(2600);
     // Impact direction: forward, toward the wall.
     const fwd = r.sim.road.tangent(crash.pz);
@@ -228,7 +228,7 @@ function barrierProbe(barrier: Barrier, deg: number, kmh: number, z0: number, se
   // to the right of the median's face and to the left of the guardrail.
   const line = barrier === 'median' ? -0.3 : -(ROAD.outerEdge + 0.2);
   const a = (deg * Math.PI) / 180;
-  const reach = 0.9 * Math.cos(a) + HALF_LENGTH * Math.sin(a);
+  const reach = 0.9 * Math.cos(a) + nose() * Math.sin(a);
   const p = sim.road.pointAt(z0, line - TOWARD[barrier] * (reach + 1));
   const t = sim.road.tangent(z0);
   const yaw = Math.atan2(t.x, t.z) + TOWARD[barrier] * a;
@@ -334,7 +334,7 @@ describe('crash detector gating and the wreck', () => {
     sim.setPaused(true);
     sim.setPaused(false); // ghost for RESUME_GHOST_MS, no braking (no duration)
     expect(sim.snapshot.ghost).toBe(true);
-    const c = sim.road.pointAt(2600 + HALF_LENGTH + 4, ROAD.laneOffset(1, -1));
+    const c = sim.road.pointAt(2600 + nose() + 4, ROAD.laneOffset(1, -1));
     const wall = staticBox(sim, c.x, c.y + 1, c.z, yaw, 12, 2, 0.5);
     const r = run(sim, wall, 0.5, 2);
     expect(r.touched).toBe(true);

@@ -76,6 +76,8 @@ export function tyre({ radius, width, rim }: TyreSize, level: number, fast = fal
     // Far away: a plain tread, a little rounded, as dark as blocks and grooves are together.
     const xs = level === 2 ? [-edge[0], -0.55 * half, 0.55 * half, edge[0]] : [-edge[0], edge[0]];
     for (let i = 0; i + 1 < xs.length; i++) g.band(steps, [xs[i], i ? crown(xs[i]) : edge[1], xs[i] < -0.8 * half ? -0.5 : 0, 1, 0.45], [xs[i + 1], i + 2 < xs.length ? crown(xs[i + 1]) : edge[1], xs[i + 1] > 0.8 * half ? 0.5 : 0, 1, 0.45], MAT.tread);
+    // Its inner side, dark and in one piece: under a car that stands high one sees the far wheels from behind.
+    if (level === 2) g.band(steps, [-0.7 * half, 0.2 * radius, -1, 0, 0.1], [-edge[0], edge[1], -1, 0.25, 0.3], MAT.rubber);
     return g.raw();
   }
   // ---- the ground between the blocks, dark.
