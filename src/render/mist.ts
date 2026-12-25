@@ -105,6 +105,8 @@ interface World { readonly worldTexture: THREE.Texture | null; readonly used: TH
 export class Mist {
   /** How far the windows are fogged up, 0..1. */
   amount = 0;
+  /** Nothing was drawn with it yet: the graphics driver finishes a shader when it is drawn with for the first time (rehearse). */
+  fresh = true;
   private kind: MistKind = 'normal';
   private last = Number.NaN;
   private wipedSince = Number.NaN;
@@ -141,19 +143,26 @@ export class Mist {
     this.scene.add(all);
   }
 
-  /** The shader that shrinks the picture (it is in no scene that the game makes ready): made and used once, into a target as in lay(). */
+  /** The shader that shrinks the picture (it is in no scene that the game makes ready). */
   async ready(renderer: THREE.WebGLRenderer): Promise<void> {
     const target = new THREE.WebGLRenderTarget(4, 4), before = renderer.getRenderTarget();
     renderer.setRenderTarget(target);
     const made = renderer.compileAsync(this.scene, this.camera);
     renderer.setRenderTarget(before);
-    try {
-      await made;
-      const now = renderer.getRenderTarget();
-      renderer.setRenderTarget(target);
-      renderer.render(this.scene, this.camera);
-      renderer.setRenderTarget(now);
-    } finally { target.dispose(); }
+    try { await made; } finally { target.dispose(); }
+  }
+
+  /**
+   * All of it once while nobody sees it, or the first picture of the countdown with fog in it stands still for as long as the
+   * driver needs. `draw` lays the fog and draws the inside, into what it is really drawn into; the world comes over it at once.
+   */
+  rehearse(draw: () => void): void {
+    this.fresh = false;
+    if (this.amount > 0) return; // (it is needed now)
+    this.amount = 1;
+    draw();
+    this.amount = 0;
+    this.off();
   }
 
   /** Nothing outside can be made out: no mirror has to be drawn. */
