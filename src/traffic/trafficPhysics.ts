@@ -209,7 +209,7 @@ export class TrafficPhysics {
         const vz = vz0 + DRIVE_GAIN * (target.z - t.z - vz0 * dt);
         // Height follows the road too. Keeping the solver's vertical velocity let road-mesh edge bumps
         // launch promoted cars into the air, where the player drove underneath them without a hit.
-        // The road's own climb is no error: without it the box ran up to 0.4 m deep in the road uphill, and the road held it back.
+        // The road's own climb is no error: without it the box hung 0.2 m too low or too high on a slope.
         const climb = this.road.elevationSlope(car.z) * car.velocity;
         const vy = climb + Math.max(-MAX_LIFT_SPEED, Math.min(MAX_LIFT_SPEED, DRIVE_GAIN * (target.y - t.y - climb * dt)));
         const dx = t.x - playerPos.x, dz = t.z - playerPos.z; // (`t` is used again right here)

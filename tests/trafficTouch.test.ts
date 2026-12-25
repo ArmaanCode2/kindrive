@@ -144,7 +144,7 @@ describe('touching the traffic', () => {
       const c = target(model), v = c.velocity / sim.road.tangent(c.z).z, off = c.offset + (SHAPES[car].width + MODELS[model].width) / 2 + 0.05, what = `${car} leans on a ${MODELS[model].name}`;
       alone(car, c); put(c.z, off, 0, v);
       const leant = beside(c.id, 4, () => { const h = hold(v, c.offset); return { ...h, steer: Math.max(-0.12, Math.min(0.12, h.steer)) }; }, what);
-      const after = leant.mode === 'hit' ? leant : beside(c.id, 8, () => hold(v - 8, off + 2.5), what);
+      const after = leant.mode === 'hit' ? leant : beside(c.id, 8, () => ({ ...hold(v - 8, off + 2.5), brake: sim.snapshot.speed > v - 8 ? 0.4 : 0 }), what);
       console.log(`${what}: ${leant.off.toFixed(2)} m from its place, ${leant.high.toFixed(2)} m in height, then ${after.mode}`);
       most = Math.max(most, leant.off); if (leant.mode !== 'hit') expect(after.mode, what).toBe('kinematic');
     }
