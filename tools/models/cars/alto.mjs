@@ -167,7 +167,7 @@ export default {
     for (const k of Object.keys(bins)) { smooth(bins[k]); bins[k] = thin(bins[k], DULL, { keep: [L.steel] }); }
     hidden(bins, {
       wheels: [WHEEL.at, REAR].map((p) => ({ at: p, radius: WHEEL.radius, half: WHEEL.width / 2 })), eyes: [[0.295, 1.17, -0.12], [0.295, 1.2, -0.16], [0.26, 1.15, -0.08], [0.33, 1.18, -0.13], [0.295, 1.13, -0.18], [-0.295, 1.17, -0.12], [-0.27, 1.15, -0.18]], others: [[0, 1.12, -0.35], [0.26, 1.2, -0.78], [-0.26, 1.2, -0.78]],
-      frames: (t) => t.v.some((p) => p[2] < 0.56 && p[2] > -1.5 && p[1] > 0.86) && t.v.every((p) => Math.abs(p[0]) < (t.mat === MAT.paint ? 0.7 : 0.8) && p[2] < 0.75),
+      frames: (t) => t.mat !== L.mirror && t.v.some((p) => p[2] < 0.56 && p[2] > -1.5 && p[1] > 0.86) && t.v.every((p) => Math.abs(p[0]) < (t.mat === MAT.paint ? 0.7 : 0.8) && p[2] < 0.75),
     });
     // (Painted edges round the doors, seen from the seat: the cabin's light knows no paint.)
     for (const t of bins.cabin) if (t.mat === MAT.paint) t.mat = L.frame;
@@ -214,18 +214,28 @@ function net(level) {
   for (let c = -5; c <= 5; c++) for (let r = -1; r < 5; r++) { const x = c * A * 1.5, y = 0.345 + (r + (c & 1 ? 0.5 : 0)) * H; edge([x - A / 2, y + H / 2], [x + A / 2, y + H / 2]); edge([x + A / 2, y + H / 2], [x + A, y]); edge([x + A, y], [x + A / 2, y - H / 2]); }
   return out;
 }
-const body = (level) => madeLit(all, SHARES, level, { what: 'body', keep: [L.hole], extra: level > 1 ? net(level) : [] }, outside);
+/** The glass of the door mirrors for Low, a little behind the game's own: a simpler one of the model comes through it. */
+const panes = () => { const out = [], at = (u, v) => [0.792 + 0.966 * u + 0.013 * v, 0.9852 + 0.9987 * v, 0.4905 - 0.257 * u + 0.049 * v]; out.push(...face([[-0.06, -0.058], [0.05, -0.058], [0.07, -0.03], [0.07, 0.035], [0.05, 0.057], [-0.055, 0.057], [-0.071, 0.03], [-0.071, -0.035]].map(([u, v]) => at(u, v)), [-0.257, 0.051, -0.965], L.mirror)); return [...out, ...out.map(other)]; };
+const back = (level) => (level > 1 ? all.filter((t) => t.mat !== L.mirror) : level ? all.map((t) => (t.mat === L.mirror ? { ...t, v: t.v.map(([x, y, z]) => [x, y, z + 0.004]) } : t)) : all);
+const body = (level) => madeLit(back(level), SHARES, level, { what: 'body', keep: [L.hole], extra: level > 1 ? [...net(level), ...panes()] : [] }, outside);
 /** The same for the inside; High is made by the tool. */
 const ROOM = [
-  { mats: [L.cloth, L.linen], counts: [0, 4300, 1500, 330], errors: [0, 0.0025, 0.006, 0.03] },
-  { mats: [L.cream], counts: [0, 3200, 950, 220], errors: [0, 0.002, 0.005, 0.03], small: [0, 0, 0.04, 0.2] },
-  { mats: [L.silver, L.gloss], counts: [0, 2300, 620, 100], errors: [0, 0.0015, 0.004, 0.02], small: [0, 0, 0.02, 0.15] },
-  { mats: [L.hard, L.dark, L.frame, L.clad, L.seal], counts: [0, 6800, 1900, 330], errors: [0, 0.0015, 0.005, 0.03], small: [0, 0.012, 0.05, 0.2], dull: true },
-  { mats: null, counts: [0, 1500, 480, 110], errors: [0, 0.002, 0.006, 0.03], small: [0, 0, 0.04, 0.2] },
+  // (The dash first: on Low the driver looks at it all the time, and in one pot with floor and doors its hood fell over the dials.)
+  { mats: [L.hard, L.dark, L.gloss, L.frame], where: ([x, y, z]) => z > 0.32 && y > 0.6 && y < 1.1 && Math.abs(x) < 0.66, counts: [0, 4700, 1950, 170], errors: [0, 0.0012, 0.0022, 0.03], small: [0, 0.008, 0.028, 0.2], dull: true },
+  { mats: [L.hard], where: ([x, y, z]) => y > 1.2 && z > 0.12 && Math.abs(x) < 0.13, counts: [0, 520, 170, 0], errors: [0, 0.0012, 0.002, 0], dull: true }, // the mirror
+  { mats: [L.cloth, L.linen], counts: [0, 4100, 1050, 330], errors: [0, 0.0025, 0.006, 0.03] },
+  { mats: [L.cream], counts: [0, 3200, 760, 220], errors: [0, 0.002, 0.005, 0.03], small: [0, 0, 0.04, 0.2] },
+  { mats: [L.silver, L.gloss], counts: [0, 2200, 620, 100], errors: [0, 0.0015, 0.003, 0.02], small: [0, 0, 0.02, 0.15] },
+  { mats: [L.hard, L.frame], where: ([x, y, z]) => Math.abs(x) > 0.5 && y > 0.45 && y < 1.02 && z > -0.42 && z < 0.66, counts: [0, 1500, 620, 60], errors: [0, 0.0015, 0.003, 0.03], small: [0, 0.014, 0.07, 0.45], dull: true }, // the doors in front
+  { mats: [L.hard, L.dark, L.frame, L.clad, L.seal], counts: [0, 1500, 420, 170], errors: [0, 0.002, 0.008, 0.04], small: [0, 0.014, 0.2, 0.45], dull: true },
+  { mats: null, counts: [0, 1500, 430, 110], errors: [0, 0.002, 0.006, 0.03], small: [0, 0, 0.04, 0.2] },
 ];
 function cabin(level, tool) {
   if (!level) return and(tool, letters[0]);
-  const m = madeLit(room, ROOM, level, { what: 'inside' }, within_, 0.02); return level < 2 ? and(m, letters[1]) : inward(m, 0.46, 1.25);
+  // Walls behind doors and dash, and a floor: what is made that simple has gaps, and one would see the road through them.
+  const walls = [1, -1].flatMap((s) => sheet(5, 2, (u, v) => [s * (0.632 - 0.012 * v), 0.32 + 0.6 * v, -1.15 + 1.78 * u], [-s, 0, 0], L.hard));
+  const list = level < 2 ? room : room.filter((t) => t.mat === L.carpet || t.v[0][1] > (t.v[0][2] < -0.45 ? 0.55 : 0.42)); // (what lies by the feet nobody makes out)
+  const m = madeLit(list, ROOM, level, { what: 'inside', extra: level === 2 ? [...walls, ...sheet(3, 6, (u, v) => [-0.63 + 1.26 * u, 0.29, -1.3 + 2.1 * v], [0, 1, 0], L.carpet), ...sheet(3, 1, (u, v) => [-0.63 + 1.26 * u, 0.29 + 0.4 * v, 0.8], [0, 0, -1], L.hard)] : [] }, within_, 0.02); return level < 2 ? and(m, letters[1]) : inward(m, 0.46, 1.25);
 }
 const wheel = (level) => wheelLevel(rims, WHEEL, level === 2 ? [[[L.cover], 300], [[L.steel], 90, -0.6]] : [[[L.cover], 44, 0.6]], level === 2 ? [] : farBand(MAT.rubber));
 void [THREE, face, faces, other, sheet, simpler, solid];

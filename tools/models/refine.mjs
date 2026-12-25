@@ -123,15 +123,15 @@ export const withOwn = (counts, own) => Object.assign([...counts], { map(f) { le
 
 /**
  * A level out of `list`, each kind of material by itself (in one pot the many small edges of black plastic take all triangles, and the paint gets
- * dents; from far away it would fade to grey). `shares`: { mats (null: all others), counts, errors (m), small (pieces under this size go, m), dull: only the shape
+ * dents; from far away it would fade to grey). `shares`, each takes its part of what the ones before left: { mats (null: all), where (a place on the car: there only), counts, errors (m), small (pieces under this size go, m), dull: only the shape
  * counts, soft: how much bending counts, edge }, by level; no count at a level: none of it there. `keep`: materials that stay as they are. `extra`: triangles beside them.
  */
 export function made(list, shares, level, { keep = [], extra = [], what = '' } = {}) {
-  const named = [...shares.flatMap((s) => s.mats ?? []), ...keep], out = { p: [], n: [], mat: [], i: [] }, said = [];
+  const out = { p: [], n: [], mat: [], i: [] }, said = []; let rest = list.filter((t) => !keep.includes(t.mat));
   const put = (c) => { const base = out.mat.length; for (const x of c.p) out.p.push(x); for (const x of c.n) out.n.push(x); for (const x of c.mat) out.mat.push(x); for (const x of c.i) out.i.push(x + base); said.push(c.i.length / 3); };
   for (const s of shares) {
-    const aim = s.counts[level], error = s.errors[level]; if (!aim) { said.push(0); continue; }
-    let l = list.filter((t) => (s.mats ? s.mats.includes(t.mat) : !named.includes(t.mat))); if (s.small?.[level]) l = large(l, s.small[level]); if (!l.length) { said.push(0); continue; }
+    const aim = s.counts[level], error = s.errors[level], mine = (t) => (!s.mats || s.mats.includes(t.mat)) && (!s.where || s.where(t.v[0])); let l = rest.filter(mine); rest = rest.filter((t) => !mine(t));
+    if (!aim) { said.push(0); continue; } if (s.small?.[level]) l = large(l, s.small[level]); if (!l.length) { said.push(0); continue; }
     // On High paint and lamps keep the normals of the model; on the simpler levels all is taken by its shape, which holds together much longer.
     if (level || s.dull) { put(weld(plain(l, aim, [1, 1.7, 2.5, 4, 6, 9, 14].map((x) => x * error), s.edge ?? [0.7, 0.7, 0.55, 0.4][level]))); continue; }
     const m = weld(l), soft = s.soft ?? 0.3; let index = m.i;
