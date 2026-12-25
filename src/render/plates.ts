@@ -17,6 +17,7 @@ import { PLATE, PlatePicture, ROWS } from './platePicture';
 import { onBar, onFolds, type Lie } from './plateFolds';
 import type { PlayerCarView } from './playerCarView';
 import { playerCar, type Level } from './playerModels';
+import { moving, sendFirst, showInstances } from './uploads';
 import { patchSurface } from './worldShading';
 
 /**
@@ -212,9 +213,10 @@ export class Plates {
     const most = MAX_PLAYERS * 2, g = plateGeometry();
     g.setAttribute('plateState', (this.state = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4)));
     g.setAttribute('plateView', (this.view = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4)));
-    const im = (this.mesh = new THREE.InstancedMesh(g, plateMaterial(this.picture.texture), most));
+    const im = (this.mesh = moving(new THREE.InstancedMesh(g, plateMaterial(this.picture.texture), most)));
     im.count = 0; im.visible = im.frustumCulled = im.castShadow = im.receiveShadow = false;
-    for (const a of [im.instanceMatrix, this.state, this.view]) a.setUsage(THREE.DynamicDrawUsage);
+    im.renderOrder = -2; // with the cars (playerCarView.ts)
+    for (const a of [this.state, this.view]) a.setUsage(THREE.DynamicDrawUsage);
     scene.add(im);
   }
 
@@ -234,10 +236,8 @@ export class Plates {
   }
 
   end(): void {
-    const im = this.mesh;
-    im.count = this.n;
-    im.visible = this.n > 0;
-    if (this.n > 0) im.instanceMatrix.needsUpdate = this.state.needsUpdate = this.view.needsUpdate = true;
+    showInstances(this.mesh, this.n);
+    if (this.n > 0) { sendFirst(this.state, this.n * 4); sendFirst(this.view, this.n * 4); }
   }
 
   private put(slot: number, id: CarId, pos: THREE.Vector3, rot: THREE.Quaternion, level: Level, police: boolean, dent: number, share: number, brake: number, since: number, low: number, far: number): void {

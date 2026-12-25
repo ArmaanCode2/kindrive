@@ -153,6 +153,8 @@ const BACK_HINT = 'You crashed · back on the road in a moment';
 const CRASH_SHAKE_DV = 12;
 /** A car's or a character's file that did not come is asked for again after this long, ms. */
 const ASK_AGAIN_MS = 10_000;
+/** The number plates wait this long at most for their shader. */
+const SHADERS_MS = 10_000;
 /** Ghost wrecks drawn per kind (each traffic model, player cars); past it a claimed car is drawn opaque. */
 const GHOST_SLOTS_PER_KIND = 24;
 /** A car's last drawn pose still counts as "where we drew it" for the wreck blend this long, ms. */
@@ -624,7 +626,8 @@ export class Game {
     void import('../render/plates').then(async (m) => {
       const plates = new m.Plates(this.ctx.scene);
       mirrored(plates.mesh);
-      await this.compileAhead();
+      // (Their shader first, or the picture would stand still for it. But they come in any case: a browser may never say that it is done.)
+      await Promise.race([this.compileAhead().catch(() => {}), new Promise((resolve) => setTimeout(resolve, SHADERS_MS))]);
       this.plates = plates;
     }, () => { /* (offline: cars without plates) */ });
   }
@@ -649,6 +652,7 @@ export class Game {
 
   /** Solo drive: a fresh run from the first slot, held until the player drives off; R restarts at once. */
   startSolo(): void {
+    this.namesOf = undefined; // (the name on our plates may be another one by now)
     this.finishBenchmark(true); // the player is driving now: no dense traffic, camera switches or late restart
     this.leaveSession();
     this.modeName = 'solo';
@@ -659,6 +663,7 @@ export class Game {
 
   /** Back to the start menu: the car stands on the shoulder at the start while traffic flows. */
   showMenu(): void {
+    this.namesOf = undefined;
     this.leaveSession();
     this.modeName = 'menu';
     this.idleScene();

@@ -19,12 +19,12 @@ import { allCars } from '../allCars';
 await allCars();
 beforeAll(async () => { await Promise.all(CAR_IDS.flatMap((id) => [loadCar(id, 0), loadCar(id, 1)])); }, 60000);
 
-/** How far the bodywork is behind the face of a plate, metres, everywhere behind the plate and its holder: the least, and the middle one along its two short edges, which are what one sees from beside the car. */
-function gaps(id: (typeof CAR_IDS)[number], level: Level, end: 'front' | 'rear'): { least: number; beside: number } {
-  const o: PlatePlace = PLACES[id][end], { body, glass } = playerCar(id, level), step = 0.005, m = bodyMap(body, glass, end, step), dir = end === 'front' ? 1 : -1, k = o.wide / PLATE.wide;
+/** How far the bodywork is behind the face of a plate, metres, everywhere behind the plate and its holder: the least, and the middle one along its two short edges, which are what one sees from beside the car. `far`: as it is drawn from far off (FAR). */
+function gaps(id: (typeof CAR_IDS)[number], level: Level, end: 'front' | 'rear', far = false): { least: number; beside: number } {
+  const o: PlatePlace = PLACES[id][end], { body, glass } = playerCar(id, level), step = 0.005, m = bodyMap(body, glass, end, step), dir = end === 'front' ? 1 : -1, k = (o.wide / PLATE.wide) * (far ? 1 + FAR.bigger : 1);
   const hx = (PLATE.wide / 2 + FRAME.wide) * k, hy = (PLATE.high / 2 + FRAME.wide) * k * Math.cos(o.lean), beside: number[] = [];
   let least = Number.POSITIVE_INFINITY;
-  const gap = (y: number, z: number): number => o.z[level] - Math.tan(o.lean) * (y - o.y) - z * dir;
+  const gap = (y: number, z: number): number => o.z[level] + (far ? FAR.off : 0) - Math.tan(o.lean) * (y - o.y) - z * dir;
   for (let j = 0; j < m.nv; j++) for (let i = 0; i < m.nu; i++) {
     const x = Math.abs(m.u0 + i * step), y = m.v0 + j * step, z = m.out[j * m.nu + i];
     if (x > hx || Math.abs(y - o.y) > hy) continue;
@@ -45,6 +45,9 @@ describe.each(CAR_IDS)('the plates of the %s', (id) => {
       expect(least, at).toBeGreaterThan(0.0015); expect(least, at).toBeLessThan(0.006);
       if (level < 3) expect(beside, at).toBeLessThan(FRAME.deep); // (from 110 m on nobody sees that)
     }
+  });
+  it('and stand free of it when they are drawn bigger, from far off', () => {
+    for (const level of [1, 2, 3] as const) for (const end of ['front', 'rear'] as const) expect(gaps(id, level, end, true).least, `${end}, level ${level}`).toBeGreaterThan(0);
   });
   it('and as a police car the front one hangs on its push bar, between the uprights and under the lamps', () => {
     const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, kit = buildKit(maps, placesOf(maps)), lamp = kit.lamps.find((l) => l.ahead)!, o = PLACES[id].police, k = o.wide / PLATE.wide;
