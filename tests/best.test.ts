@@ -1,6 +1,7 @@
 // The best solo drive on this computer.
 import { describe, expect, it } from 'vitest';
 import { BEST_KEY, BestDrive } from '../src/game/best';
+import { TRAFFIC_LEVELS, type TrafficLevel } from '../src/traffic/conveyor';
 import { bestLine, soloLine, soloResult, soloRows } from '../src/ui/results';
 
 const storage = (start?: string) => {
@@ -22,6 +23,15 @@ describe('BestDrive', () => {
     there.finish(10_000, 900);
     expect(here.finish(2000, 100)).toEqual({ before: { distance: 10_000, points: 900 }, distance: false, points: false });
     expect(new BestDrive(s).value).toEqual({ distance: 10_000, points: 900 });
+  });
+
+  it('keeps one for each level of traffic, and what somebody had before there were levels counts as normal', () => {
+    const s = storage('{"distance":12000,"points":3000}'); let level: TrafficLevel = 'calm'; const b = new BestDrive(s, () => level);
+    expect(b.of('normal')).toEqual({ distance: 12_000, points: 3000 }); expect(b.value).toEqual({ distance: 0, points: 0 });
+    expect(b.finish(40_000, 500)).toEqual({ before: { distance: 0, points: 0 }, distance: false, points: false }); level = 'packed'; b.finish(4000, 9000);
+    level = 'normal'; expect(b.finish(13_000, 100)).toMatchObject({ before: { distance: 12_000 }, distance: true, points: false });
+    const again = new BestDrive(s); expect(TRAFFIC_LEVELS.map((l) => again.of(l).distance)).toEqual([40_000, 0, 13_000, 0, 4000]); expect(again.of('packed').points).toBe(9000);
+    expect(JSON.parse(s.m.get(BEST_KEY)!)).toMatchObject({ distance: 13_000, points: 3000 }); // (an older version of the game still finds its own)
   });
 
   it('starts afresh from nonsense and works without storage', () => {
@@ -56,6 +66,6 @@ describe('what the solo result says', () => {
   });
   it('shows the best in the menu once there is one', () => {
     expect(bestLine({ distance: 0, points: 0 }, 'kmh')).toBe('');
-    expect(bestLine(before, 'kmh')).toBe('Your best solo drive: 3.40 km, 1,250 points');
+    expect(bestLine(before, 'kmh')).toBe('Your best in this traffic: 3.40 km, 1,250 points');
   });
 });
