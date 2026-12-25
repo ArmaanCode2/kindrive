@@ -159,7 +159,7 @@ export const DROPS_BEND = /* glsl */`
 			#ifdef KD_STILL
 			if ( vKdPolice.w < - 0.5 ) kdSoak = 0.0;
 			#endif
-			if ( kdSoak * kdHold > 0.004 && kdFar > - 14.0 ) {
+			if ( kdSoak * kdHold > 0.03 && kdFar > - 14.0 ) {
 				vec3 kdFace = cross( kdAtX, kdAtY ); kdFace *= kdFace;
 				bool kdOnTop = kdFlat.y > 0.0 && kdFace.y > max( kdFace.x, kdFace.z ), kdBeside = ! kdOnTop && kdFace.x > kdFace.z;
 				float kdOver = clamp( kdFlat.y * 2.0 - 0.4, 0.0, 1.0 ), kdRear = kdP.z < 0.0 ? kdBlown : 0.0;
@@ -238,11 +238,11 @@ export const dropsGlint = (lamp: { spacing: number; height: number; arm: number 
 			if ( kdLampColor.g > 0.0 && kdCover < 1.0 ) {
 				vec3 kdPost = vec3( ( vKdLane.x > 0.0 ? ${lamp.arm.toFixed(1)} : - ${lamp.arm.toFixed(1)} ) - vKdLane.x, ${lamp.height.toFixed(1)} - kdHeight, ${(lamp.spacing / 2).toFixed(1)} - mod( vKdLane.y, ${lamp.spacing.toFixed(1)} ) );
 				float kdLit = max( dot( kdR, kdPost ), 0.0 ) * inversesqrt( dot( kdPost, kdPost ) ); kdLit *= kdLit; kdLit *= kdLit; kdLit *= kdLit;
-				kdSpot += 1.5 * ( 1.0 - kdCover ) * kdLit * kdLit;
+				kdSpot += 1.5 * ( 1.0 - kdCover ) * kdBurnsAt( vKdLane.y ) * kdLit * kdLit;
 			}
 			vec3 kdShine = kdLocal * ( kdSpot * kdCalm );
 			if ( kdBeacons > 0.0 ) kdShine += kdBeaconMirror( vKdWorld, kdR, 1.2, 9.0 ) * 1.5;
-			if ( kdOwn > 0.0 ) kdShine += ( vViewPosition.z > 0.0 ? vec3( 1.9, 1.8, 1.6 ) : vec3( 2.4, 0.12, 0.06 ) ) * ( kdOwn * kdCalm * max( kdCarLights, 0.2 ) );
+			if ( kdOwn > 0.0 ) kdShine += ( vViewPosition.z > 0.0 ? vec3( 1.9, 1.8, 1.6 ) : vec3( 2.4, 0.05, 0.05 ) ) * ( kdOwn * kdCalm * max( kdCarLights, 0.2 ) );
 			outgoingLight += kdShine * kdBead;
 		}
 `;

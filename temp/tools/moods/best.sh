@@ -1,0 +1,1 @@
+node ../turn.mjs node ../batch.mjs "hero|SIZE=1600x900|PLACES=x|VIEWS=|TIMES=13|WEATHERS=clear|HERO=storm-6300:6300:storm:23:0.9:0.6,storm-600:600:storm:23:0.9:0.56,blue-1700:1700:clear:20.2:0,blue-900:900:clear:20.1:0,blue-4900:4900:clear:20.3:0,night-1000:1000:clear:23:0,night-3500:3500:clear:23:0,night-4200:4200:clear:23:0,night-600:600:clear:23:0" > ../f4.log 2>&1

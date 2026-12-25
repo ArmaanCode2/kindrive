@@ -8,6 +8,9 @@ export interface PerfSnapshot {
   physicsP99: number;
   drawCalls: number;
   triangles: number;
+  /** Real lights of the scene; street lamps and the lights of cars are none (worldShading.ts), so they are counted by their glows. */
+  lights: number;
+  glows: number;
   textures: number;
   geometries: number;
   heapMb: number;
@@ -46,6 +49,7 @@ export class PerfOverlay {
       `cpu p90 ${f(s.cpuP90)} ms   gpu ${f(s.gpuMs)} ms`,
       `physics ${f(s.physicsMedian, 2)} / p99 ${f(s.physicsP99, 2)} ms`,
       `draws ${s.drawCalls}   tris ${(s.triangles / 1000).toFixed(1)}k`,
+      `lights ${s.lights}   lamps and glows ${s.glows}`,
       `tex ${s.textures}   geo ${s.geometries}   heap ${f(s.heapMb, 0)} MB`,
       `tier ${s.tier} (${s.tierSource})   scale ${f(s.renderScale, 2)}   dpr ${f(s.pixelRatio, 2)}`,
       `traffic ${s.traffic}   bodies ${s.bodies}`,

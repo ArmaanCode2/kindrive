@@ -98,6 +98,7 @@ const fb: CrashFeedback = {
   remoteCrash: (car, _s, seed) => feedback.push(`remote crash ${car} ${seed}`),
   ragdollOf: (id, player) => feedback.push(`ragdoll ${id} is ${player}`),
   rideUndone: () => feedback.push('ride undone'),
+  wreckGone: () => feedback.push('puff'),
 };
 
 const SEED = 4242;
@@ -487,6 +488,17 @@ describe('back on the road (endless respawns)', () => {
     director.frame(16, 11_000, ctx());
     expect(director.wrecks.trafficCount).toBe(1);
     expect(director.wrecks.trafficAt(0).id).toBe(51);
+  });
+
+  it('a wreck goes in a puff when its car is back, but not when the crash of a later life never was', () => {
+    pushCrash(2, 8000, [2], [0]); director.frame(0, 8000, ctx());
+    backSince[2] = 11_500; undone.push(2); feedback.length = 0;
+    director.frame(16, 11_500, ctx());
+    expect(feedback).toEqual(['puff']);
+    pushCrash(2, 20_000, [2], [0]); director.frame(32, 20_000, ctx());
+    undone.push(2); feedback.length = 0;
+    director.frame(48, 20_600, ctx());
+    expect([feedback, director.wrecks.hasPlayer(2)]).toEqual([[], false]);
   });
 
   it('cars that left the schedule before we came are taken off ours, again after a new start of the scene', () => {

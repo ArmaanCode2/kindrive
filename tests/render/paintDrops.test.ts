@@ -99,6 +99,11 @@ describe('the shader', () => {
     }
     expect(compile('road').fragmentShader).not.toContain('#define vViewPosition');
   });
+  it('sparkles only under lamps that burn, and works out no glint of the sun when there is none', () => {
+    const { fragmentShader: f } = compile('glass'), lit = f.indexOf('kdBurnsAt( vKdLane.y ) * kdLit'); expect(lit).toBeGreaterThan(f.indexOf('float kdBurnsAt(')); expect(f.indexOf('float kdBurnsAt(')).toBeGreaterThan(0);
+    const paint = f.slice(f.indexOf('vec3 kdLook = clamp( vKdFinish')); // (from where the paint is lit)
+    for (const line of paint.split('\n')) if (/pow\( kdSpec/.test(line)) expect(line).toContain('if ( kdDisc > 0.0 )');
+  });
   it('lets every pattern go on when the clock and the road start again after 1000', () => {
     const f = compile('paint').fragmentShader, lengths = [...f.matchAll(/\? ([\d.]+) : ([\d.]+), \( kdBack/g)].flatMap((x) => [Number(x[1]), Number(x[2])]);
     expect(lengths).toHaveLength(2); for (const x of lengths) expect(x % 1).toBe(0);

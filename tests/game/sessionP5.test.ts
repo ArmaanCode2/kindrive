@@ -4,11 +4,11 @@
 import { CRUISE, NO_CARS, RANDOM_SKY } from '../protocol6';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ejectSeed } from '../../src/game/eject';
-import { CRASH_CONFIRM_MAX_MS, CRASH_CONFIRM_MS, MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
+import { CRASH_CONFIRM_MAX_MS, CRASH_CONFIRM_MS, MultiplayerSession, type RunHost, type SessionOptions } from '../../src/game/multiplayer';
 import type { CrashEventRecord } from '../../src/game/runEvents';
 import { createSnapshot } from '../../src/game/snapshot';
 import type { CarStateRecord, ConnectionState, DirectCrash, RoomConnection, RoomConnectionOptions, SessionClock } from '../../src/net/contracts';
-import { newCarStateRecord } from '../../src/net/index';
+import { createRemoteCarTracker, newCarStateRecord } from '../../src/net/index';
 import { BUILD_ID, DRIVER_GRACE_MS, type CrashReport, type PlayerInfo, type RoomSnapshot, type ServerMessage } from '../../src/net/protocol';
 
 const T0 = 1_000_000;
@@ -46,13 +46,13 @@ const AFTER = { vx: 1, vy: 0, vz: 12, wy: 0.5 };
 let conn: FakeConnection;
 let session: MultiplayerSession;
 
-function join(players: PlayerInfo[], you: number): void {
+function join(players: PlayerInfo[], you: number, more: Partial<SessionOptions> = {}): void {
   const host = {
     snapshot: createSnapshot(new Set()), startRun() {}, setClockFrozen() {}, syncRunTime() {}, setPaused() {}, restoreCar() {},
   } as RunHost;
   session = new MultiplayerSession({
     code: 'ABC234', url: 'ws://x', nickname: 'Ann', clientId: 'c-1', host, localNow: () => localNow,
-    createConnection: (o) => (conn = new FakeConnection(o)),
+    createConnection: (o) => (conn = new FakeConnection(o)), ...more,
   });
   session.connect();
   conn.setState('open');
@@ -288,5 +288,79 @@ describe('the room connection is lost, the links are not', () => {
     for (let i = 0; i < 40; i++) { frame(50); conn.opts.events.onCarState(pos(serverNow - T0 - 20)); }
     for (let i = 0; i < 16; i++) { frame(50); z = session.remotes[0].pose.pz; }
     expect(Math.abs(z - (20 + (serverNow - T0) / 40))).toBeLessThan(1); // 800 ms on: still at full speed
+  });
+});
+
+describe('a page that sees nothing for a while (a hidden tab)', () => {
+  const claim = (id: number, runMs: number): ServerMessage => ({ t: 'event', kind: 'claim', id, by: 0, at: T0 + runMs + 50, runMs, state: { px: 1, py: 0.6, pz: 900, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 25, wx: 0, wy: 0, wz: 0 } });
+  const now = (runMs: number): void => { localNow += T0 + runMs - serverNow; serverNow = T0 + runMs; };
+
+  it('hears of more hits than can wait: the cars beyond that leave the schedule all the same, each once', () => {
+    join([player(0), player(1), player(2, { status: 'spectating', role: 'spectator' })], 2);
+    frame();
+    now(20_000);
+    for (let id = 0; id < 300; id++) conn.message(claim(id, 10_000 + id));
+    for (const id of [3, 299]) conn.message(claim(id, 10_000 + id));
+    const played: number[] = [];
+    session.claims.drain(20_000, (r) => played.push(r.id));
+    expect(played).toHaveLength(256);
+    expect([...played, ...session.gone].sort((a, b) => a - b)).toEqual(Array.from({ length: 300 }, (_, i) => i));
+  });
+
+  for (const seen of [0, 1]) {
+    it(`whose driver crashed three times meanwhile is back on the road, not at an old crash (${seen ? 'the first one was on the screen' : 'none was on the screen'})`, () => {
+      join([player(0), rider(1, 0, 1)], 1);
+      frame();
+      const crash = (life: number, runMs: number): void => {
+        now(runMs + 100);
+        conn.message(roomCopy(runMs, [0, 1], [0, 1], life > 0 ? { life } : {}));
+        conn.message({ t: 'room', room: running([player(0, { back: { life: life + 1, ms: runMs + 3500, z: 900 } }), rider(1, 0, 1)]) });
+      };
+      crash(0, 10_000);
+      if (seen) expect(play(10_100)).toHaveLength(1);
+      crash(1, 20_000); crash(2, 30_000);
+      now(60_000);
+      for (let i = 0; i < 100; i++) frame(100);
+      expect(session.timelineMs()).toBeGreaterThan(40_000);
+      expect(undone()).toEqual([0]);
+      expect(play(session.timelineMs())).toEqual([]);
+      // The next one plays as ever.
+      crash(3, 80_000);
+      expect(play(80_000)).toMatchObject([{ car: 0, runMs: 80_000 }]);
+    });
+  }
+
+  it('of forty crashes the newest are kept', () => {
+    join([player(0), player(1), player(2, { status: 'spectating', role: 'spectator' })], 2);
+    frame();
+    for (let n = 0; n < 40; n++) { now(10_100 + 5000 * n); conn.message(roomCopy(10_000 + 5000 * n, [0], [0], n > 0 ? { life: n } : {})); }
+    expect(play(1e6).at(-1)).toMatchObject({ runMs: 10_000 + 5000 * 39 });
+  });
+});
+
+describe('a car in its next life', () => {
+  it('whose places come over a link before the room has said so begins afresh all the same', () => {
+    let resets = 0;
+    join([player(0), player(1)], 1, { createTracker: () => { const t = createRemoteCarTracker(), reset = t.reset.bind(t); t.reset = () => { resets++; reset(); }; return t; } });
+    frame();
+    conn.opts.events.onCarState(pos(10_000));
+    serverNow = T0 + 13_700;
+    conn.opts.events.onCarState(pos(13_600, { pz: 3000 }));
+    expect(resets).toBe(0);
+    const back = player(0, { back: { life: 1, ms: 13_500, z: 900, far: true } });
+    conn.message({ t: 'room', room: running([back, player(1)]) });
+    expect(resets).toBe(1);
+    conn.message({ t: 'room', room: running([back, player(1, { ready: true })]) });
+    conn.opts.events.onCarState(pos(13_660, { pz: 3001 }));
+    expect(resets).toBe(1);
+  });
+
+  it('a runner comes back in front of the police who crashed beside them, whatever their numbers', () => {
+    const back = { life: 1, ms: 13_500, z: 900 }, chase = { first: 0b001, runners: 2, joined: [] };
+    for (const [you, before] of [[0, 2], [1, 0], [2, 1]]) {
+      join([player(0, { back }), player(1, { back }), player(2, { back })], you);
+      conn.message({ t: 'room', room: { ...running([player(0, { back }), player(1, { back }), player(2, { back })]), play: { chase } } });
+      expect(session.turnBack(), `player ${you}`).toBe(before);
+    }
   });
 });

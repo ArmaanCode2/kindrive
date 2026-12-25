@@ -20,8 +20,9 @@ export function measureAllocations(fn: () => void, calls = 1_000_000, warmup = 2
   for (let i = 0; i < warmup; i++) fn();
   let best: AllocationResult | null = null;
   // A scavenge can be left over from earlier work, and the engine itself may take memory during a run (compiling
-  // on a busy machine): retry a few times and keep the cleanest run. A function that allocates does so every time.
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // on a busy machine, which can last longer than three runs: seen twice among some forty of the whole suite): retry
+  // and keep the cleanest run. A function that allocates does so every time.
+  for (let attempt = 0; attempt < 10; attempt++) {
     const profiler = new nodeV8.GCProfiler();
     const before = nodeProcess.memoryUsage().heapUsed;
     profiler.start();

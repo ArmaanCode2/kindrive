@@ -27,16 +27,16 @@ describe('the lives of a car', () => {
       l.returns(0, life + 1, at + 4500);
       expect([l.gone(0, at - 1), l.gone(0, at), l.gone(0, at + 4499), l.gone(0, at + 4500)]).toEqual([false, true, true, false]);
       expect(l.newestSince(0)).toBe(at + 4500);
-      expect([l.ended(0, at + 4499), l.ended(0, at + 4500), l.ended(0, at + 9000)]).toEqual([false, true, false]);
+      expect([l.ended(0, at + 4499), l.ended(0, at + 4500), l.ended(0, at + 9000)]).toEqual([-Infinity, at + 4500, -Infinity]);
       l.returns(0, life + 1, at + 4500); // the next snapshot says it again
-      expect(l.ended(0, at + 9000)).toBe(false);
+      expect(l.ended(0, at + 9000)).toBe(-Infinity);
     }
   });
 
   it('whoever comes in later knows of no crash, only that the car is there from a moment on', () => {
     const l = new Lives();
     l.returns(3, 7, 80_000);
-    expect([l.gone(3, 79_000), l.gone(3, 80_000), l.ended(3, 90_000)]).toEqual([true, false, false]);
+    expect([l.gone(3, 79_000), l.gone(3, 80_000), l.ended(3, 90_000)]).toEqual([true, false, -Infinity]);
   });
 
   it('a crash that is taken back never was', () => {

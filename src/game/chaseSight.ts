@@ -36,14 +36,16 @@ export class ChaseSight {
       const r = players[i];
       if (!hasCar(r) || isPolice(chase, r.id, t) || r.finish !== undefined) { this.clocks.stop(r.id); continue; }
       if (!this.chased(r, remotes, own)) { if (r.back && t < r.back.ms) this.clocks.away(r.id, t); else this.clocks.step(r.id, t, -1); continue; } // (a wreck: the clock stands)
-      let by = -1, least = Infinity;
+      let by = -1, least = Infinity, any = false;
+      const z = this.z(r.id, remotes, own, sim);
       for (let k = 0; k < players.length; k++) {
         const p = players[k];
         if (p.id === r.id || !(t >= catchesFrom(chase, p.id)) || !this.chased(p, remotes, own)) continue;
+        if (this.z(p.id, remotes, own, sim) <= z) any = true;
         const d = this.apart(p.id, r.id, remotes, own, sim);
         if (d >= 0 && d < least) { least = d; by = p.id; }
       }
-      this.clocks.step(r.id, t, by);
+      this.clocks.step(r.id, t, by, any);
     }
   }
 
@@ -53,13 +55,20 @@ export class ChaseSight {
   /** That runner has crashed: so long the clock still waits for police behind them, ms; 0: it does not. */
   waits(slot: number): number { return slot < 0 ? 0 : this.clocks.waits(slot, this.t); }
 
+  /** And that time does not run out, since all police are ahead of them. */
+  stands(slot: number): boolean { return slot >= 0 && this.clocks.stands(slot, this.t); }
+
   /** Seconds until that runner is caught, at least 1. */
   secondsLeft(slot: number): number { return Math.max(1, Math.ceil((CATCH_MS - this.clock(slot)) / 1000)); }
 
-  /** The runner police car `slot` is catching (the one it has been behind longest); -1: nobody. */
+  /** The runner police car `slot` is catching (the one it has been behind longest; a clock that only waits after a crash comes last); -1: nobody. */
   catching(slot: number): number {
-    let at = -1;
-    for (let i = 0; i < this.clocks.ms.length; i++) if (this.clocks.ms[i] > 0 && this.clocks.by[i] === slot && (at < 0 || this.clocks.ms[i] > this.clocks.ms[at])) at = i;
+    let at = -1, most = Number.NEGATIVE_INFINITY;
+    for (let i = 0; i < this.clocks.ms.length; i++) {
+      if (!(this.clocks.ms[i] > 0) || this.clocks.by[i] !== slot) continue;
+      const ms = this.clocks.ms[i] - (this.waits(i) > 0 ? CATCH_MS : 0);
+      if (ms > most) { most = ms; at = i; }
+    }
     return at;
   }
 

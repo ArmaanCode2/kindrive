@@ -75,15 +75,15 @@ export class Lives {
     return false;
   }
 
-  /** True once, when run time `t` reaches the return of a car whose crash we know: its wreck and its people are to go. */
-  ended(slot: number, t: number): boolean {
-    let any = false;
+  /** Once, when run time `t` reaches the return of a car whose crash we know: when it came back (its wreck and its people are to go). -Infinity: no such news. */
+  ended(slot: number, t: number): number {
+    let last = Number.NEGATIVE_INFINITY;
     for (let i = slot * KEPT, end = i + KEPT; i < end; i++) {
       if (this.over[i] === 1 || !(t >= this.back[i]) || this.crash[i] !== this.crash[i]) continue;
       this.over[i] = 1;
-      any = true;
+      if (this.back[i] > last) last = this.back[i];
     }
-    return any;
+    return last;
   }
 
   /** A new run. */

@@ -370,7 +370,7 @@ export class Cockpit {
     INSIDE.uTurn.value.setFromMatrix4(this.root.matrixWorld.makeRotationFromQuaternion(carRot));
     INSIDE.uSunIn.value.copy(WORLD.kdSunDir.value).applyQuaternion(this.turnBack);
     INSIDE.uEyeIn.value.copy(viewCamera.position).sub(carPos).applyQuaternion(this.turnBack);
-    INSIDE.uLane.value.set(s.lane ?? -6, (s.z ?? 0) % 1000);
+    INSIDE.uLane.value.set(s.lane ?? -6, s.z === undefined ? 0 : s.z - WORLD.kdOriginZ.value); // (from the origin of the scene, as tunnels and lamps are counted)
 
     const d = this.dash;
     d.gear = s.gear;

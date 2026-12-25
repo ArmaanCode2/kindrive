@@ -86,6 +86,25 @@ describe('a crashed car comes back', () => {
     expect(again.v).toBeGreaterThan(20);
   }, 60_000);
 
+  it('a page opened again while the car is away does not drive from the start until then', async () => {
+    const { cop } = await chase();
+    await crash(cop);
+    const at = cop.z, again = p.reload(cop.name);
+    again.speed = 30;
+    let early = 0, waited = 0;
+    await p.go(COME_BACK_MS, () => {
+      const back = again.session.state.room && again.me.back, ms = again.session.presentRunMs();
+      if (!back || !(ms < back.ms)) return;
+      waited++;
+      if (again.given) early++;
+    }, 1);
+    expect(waited).toBeGreaterThan(30); expect(early).toBe(0);
+    await p.go(1500, undefined, 1);
+    expect(again.session.driving).toBe(true);
+    expect(again.z - at).toBeGreaterThan(-60);
+    expect(again.z - at).toBeLessThan(90);
+  }, 60_000);
+
   it('a page opened again after the return has the car where it was, not at the start', async () => {
     const { cop, run } = await chase();
     await crash(cop);
