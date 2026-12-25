@@ -23,6 +23,7 @@ const RULES: [string, Rules][] = ([
   ['before', { top: 1.05, power: 1.05, grip: 1, catchMs: 8000, crash: 'joins', backS: 4.5, keepMs: 0 }],
   ['12 30', { ...NOW, top: 1.12, power: 1.3, grip: 1 }],
   ['15 40 grip 6', { ...NOW, top: 1.15, power: 1.4, grip: 1.06 }],
+  ['15 45 grip 8', { ...NOW, top: 1.15, power: 1.45 }],
   ['now', NOW],
   ['now, 6 s', { ...NOW, catchMs: 6000 }],
   ['now, gap 3', { ...NOW, gapMs: 3000 }],

@@ -2066,7 +2066,7 @@ export class Game {
     const t = this.finish.past ? this.slowAt * 1000 : session.timelineMs(), me = viewing ? session.watchedCar : session.you, police = me >= 0 && isPolice(chase, me, t);
     const calm = this.calmLights || (this.fewFlashes?.matches ?? false), cam = this.rig.camera, from = cam.position.z + this.originZ;
     // (Through the gate it stays with us to the end of the slow motion.)
-    const front = this.finish.past && !viewing && !police ? session.you : session.frontRunner(), last = police && !viewing ? session.prey() : chase.runners >= 2 ? session.frontRunner(true) : -1;
+    const front = this.finish.past && !viewing && !police ? session.you : session.frontRunner(), last = police && !viewing ? (session.sight.catching(session.you) >= 0 ? -1 : session.prey()) : chase.runners >= 2 ? session.frontRunner(true) : -1;
     if (scene) {
       scene.spikes(chase.spikes, t, this.originZ, from - 160, from + 900, this.glows, calm);
       const up = front >= 0 && t >= helicopterFrom(chase), own = front === session.you && !viewing, p = up && !own ? session.remotes[front].pose : null;
