@@ -59,7 +59,7 @@ describe('rows of Co-pilot', () => {
 
 describe('the cards of the awards', () => {
   it('say what for, who, and how much', () => {
-    const list = [{ id: 1, nickname: 'Ben', distance: 5000, timeMs: 161_000, outcome: 'finished', raceMs: 161_000, pass: 23 }, { id: 0, nickname: 'Ann', distance: 3000, timeMs: 1, outcome: 'police', catches: 2 }], race = { km: 5, strict: false, mode: 'chase' } as const;
+    const list = [{ id: 1, nickname: 'Ben', distance: 5000, timeMs: 161_000, outcome: 'caught', pass: 23 }, { id: 0, nickname: 'Ann', distance: 3000, timeMs: 1, outcome: 'police', catches: 2 }], race = { km: 5, strict: false, mode: 'chase' } as const;
     expect(awardLines(list as never, race, 'kmh')).toEqual([{ what: 'Longest escape', who: 'Ben', how: '2:41.0' }, { what: 'Most catches', who: 'Ann', how: '2 caught' }, { what: 'Closest pass', who: 'Ben', how: '23 cm' }]); expect(awardLines(list as never, race, 'mph')[2].how).toBe('9 in');
     const team = [{ id: 0, nickname: 'Ann', distance: 3000, timeMs: 1, outcome: 'finished', raceMs: 1, hits: 1, with: [{ id: 1, nickname: 'Ben' }] }]; expect(awardLines(team as never, { km: 3, strict: false, mode: 'copilot' }, 'kmh')).toEqual([{ what: 'Best guide', who: 'Ben', how: 'one heart lost' }]);
   });
