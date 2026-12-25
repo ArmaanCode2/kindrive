@@ -21,7 +21,7 @@ try {
       if (j.police) await p.evaluate(() => { for (const k of ['policeMask', 'policeLights']) Object.defineProperty(__game, k, { get: () => 255, set() {} }); });
       if (j.ghost) await p.evaluate(() => { const v = __game.carView, set = v.setFaded.bind(v); v.setFaded = () => set(true); });
     }
-    await p.evaluate(([car, nick]) => { __store.update({ driving: { car } }); __app.solo(); __game.plates.name(0, nick); }, [j.car, j.name ?? '']);
+    await p.evaluate(([car, nick]) => { localStorage.setItem('kindrive.nickname', nick); __store.update({ driving: { car } }); __app.solo(); }, [j.car, j.name ?? '']);
     await p.waitForFunction((car) => __game.carView.carId === car && (__game.heroLevel === 2 || __game.carView.level === __game.heroLevel), j.car);
     if (j.police) { await p.evaluate(() => __game.preparePolice()); await p.waitForTimeout(500); }
     if (j.dent !== undefined) await p.evaluate((d) => { __game.carView.setDent(d); __game.windshieldAge = 9; }, j.dent);
