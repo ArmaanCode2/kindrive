@@ -92,8 +92,11 @@ describe('the shader', () => {
   });
   it('knows where a triangle faces when three shades flat, though the place on the car travels in the slot three takes for it', () => {
     expect(THREE.ShaderChunk.normal_fragment_begin).toContain('dFdx( vViewPosition )'); // (what an own windscreen, made ahead with an empty shape, would use: it became a white wall)
-    for (const kind of ['paint', 'traffic', 'glass', 'screen', 'faded'] as const) { const { fragmentShader: f } = compile(kind); expect(f).not.toContain('dFdx( vViewPosition )'); expect(f).toContain('( mat3( viewMatrix ) * dFdx( vKdWorld ) )'); expect(f).not.toContain('#include <normal_fragment_begin>'); }
-    expect(compile('road').fragmentShader).toContain('#include <normal_fragment_begin>');
+    for (const kind of ['paint', 'traffic', 'glass', 'screen', 'faded'] as const) {
+      const f = compile(kind).fragmentShader, at = ['#define vViewPosition ( - ( viewMatrix * vec4( vKdWorld, 1.0 ) ).xyz )', '#include <normal_fragment_begin>', '#undef vViewPosition', 'vec3 kdP = vViewPosition'].map((x) => f.indexOf(x));
+      expect(at[0]).toBeGreaterThan(0); expect([...at].sort((a, b) => a - b)).toEqual(at);
+    }
+    expect(compile('road').fragmentShader).not.toContain('#define vViewPosition');
   });
   it('lets every pattern go on when the clock and the road start again after 1000', () => {
     const f = compile('paint').fragmentShader, lengths = [...f.matchAll(/\? ([\d.]+) : ([\d.]+), \( kdBack/g)].flatMap((x) => [Number(x[1]), Number(x[2])]);

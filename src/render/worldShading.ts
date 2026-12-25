@@ -803,10 +803,12 @@ const SHADOW_AT = 'varying vec4 vDirectionalShadowCoord[ NUM_DIR_LIGHT_SHADOWS ]
 if (!THREE.ShaderChunk.shadowmap_pars_fragment.includes(SHADOW_AT)) throw new Error('three.js changed its shadow chunk');
 /**
  * Where a triangle faces, when three shades flat: it does so by itself for a shape without normals, and the shaders made ahead at load are
- * made with empty shapes; our own windscreen then keeps such a shader. three asks vViewPosition for it, which is the place on the car here.
+ * made with empty shapes; our own windscreen then keeps such a shader. three asks vViewPosition for it, which is the place on the car here:
+ * for these lines the word means again what three means by it. (The include itself stays: plates.ts looks for it.)
  */
-const PAINT_NORMAL = THREE.ShaderChunk.normal_fragment_begin.replace(/dFd([xy])\( vViewPosition \)/g, '( mat3( viewMatrix ) * dFd$1( vKdWorld ) )');
-if (!PAINT_NORMAL.includes('dFdx( vKdWorld )') || !PAINT_NORMAL.includes('dFdy( vKdWorld )')) throw new Error('three.js changed its normal chunk');
+const PAINT_NORMAL = /* glsl */`#define vViewPosition ( - ( viewMatrix * vec4( vKdWorld, 1.0 ) ).xyz )
+#include <normal_fragment_begin>
+#undef vViewPosition`;
 const PAINT_SHADOW = /* glsl */`
 	#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
 	vDirectionalShadowCoord[ 0 ] = directionalShadowMatrix[ 0 ] * vec4( vKdWorld, 1.0 );
