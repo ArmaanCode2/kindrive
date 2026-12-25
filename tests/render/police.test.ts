@@ -103,7 +103,7 @@ describe('paint and mountings on every car', () => {
       const half = (wordLength(WORD) * p.side.high) / 2; expect(p.side.u - half, id).toBeGreaterThan(p.rear); expect(p.side.u + half, id).toBeLessThan(p.front);
       let on = 0, n = 0; for (let u = -half; u <= half; u += 0.03) for (const v of [-0.4, 0, 0.4]) { n++; if (whatAt(maps.left, p.side.u + u, p.side.v + v * p.side.high) === PAINT) on++; } expect(on / n, id).toBeGreaterThan(0.93);
       // Before the windscreen, in the middle; and not on glass.
-      expect(Math.abs(p.bonnet.u), id).toBeLessThan(0.03); expect(p.bonnet.v, id).toBeGreaterThan(1); expect([PAINT, OTHER], id).toContain(whatAt(maps.top, p.bonnet.u, p.bonnet.v));
+      expect(Math.abs(p.bonnet.u), id).toBeLessThan(0.03); const b = p.bonnet; expect(b.side === 'front' ? outAt(maps.front, b.u, b.v) : b.v, id).toBeGreaterThan(1); expect([PAINT, OTHER], id).toContain(whatAt(maps[b.side], b.u, b.v));
       expect(p.boot.side === 'top' ? -p.boot.v : 2, id).toBeGreaterThan(1);
     }
   });

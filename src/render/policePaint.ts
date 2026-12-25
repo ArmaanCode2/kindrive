@@ -86,11 +86,10 @@ export function placesOf(m: Maps): Places {
   const middle = (from: number, to: number, most: number): Word => {
     const x = (wide * most) / 2 + 0.03, on = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.001, MIDDLE);
     if (on.high >= 0.7 * most) return on;
-    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03, MIDDLE); if (over.high > on.high * 1.2) return over;
-    // (A short car has a bonnet as steep as a windscreen: there it is read from ahead.)
-    return on.high > 0 ? on : fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.001, MIDDLE, STEEPER);
+    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03, MIDDLE); return over.high > on.high * 1.2 ? over : on;
   };
-  const bonnet = middle(1.1, 2.15, 0.25), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92, false, 0.001, MIDDLE); // (not over the badge)
+  // (A short car has a bonnet as steep as a windscreen: there the word is read from ahead, over the push bar.)
+  const hood = middle(1.1, 2.15, 0.25), bonnet = hood.high > 0 ? hood : fit(m.front, [-0.6, 0.8], [0.6, belt + 0.12], wide, 0.2, 0, belt - 0.06, false, 0.001, MIDDLE, STEEPER), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92, false, 0.001, MIDDLE); // (not over the badge)
   deck.sheet = true; // (there can be a second deck under a wing: from above both would wear it)
   return { rear, front, low, belt, side, bonnet, boot: back.high >= 0.13 ? back : deck };
 }
@@ -204,7 +203,17 @@ export class Livery {
     const w = p.side; for (const [v, dir] of [[L.left, -1], [L.right, 1]] as const) s.word(WORD, x + w.u + L.z0, y0 + v + w.v, w.high, [dir, 0], [0, 1], s.white, true);
     // (Seen from above, u runs across the car; on the picture it runs along it.)
     const white = (word: Word, wx: number, wy: number, right: P2, up: P2): void => { if (word.high > 0 && !word.sheet) { s.word(WORD, wx, wy, word.high, right, up, s.white); s.word(WORD, wx, wy, word.high, right, up, s.own, true, 0.03); } };
-    white(p.bonnet, x + p.bonnet.v + L.z0, y0 + L.top + p.bonnet.u + L.x0, [0, 1], [-1, 0]);
+    if (p.bonnet.side === 'top') white(p.bonnet, x + p.bonnet.v + L.z0, y0 + L.top + p.bonnet.u + L.x0, [0, 1], [-1, 0]);
+    else {
+      // Half of so steep a bonnet takes its paint from the picture from ahead, half from the one from above: there each place gets what the other has at its height.
+      const b = p.bonnet, k = L.perMetre, wide = (wordLength(WORD) * b.high) / 2 + 0.05, high = b.high / 2 + 0.05;
+      white(b, x + b.u + L.x0, y0 + L.ends + b.v, [1, 0], [0, 1]);
+      s.fill(x + L.z0 + 0.9, y0 + L.top + L.x0 + b.u - wide, L.long - L.z0 - 0.9, 2 * wide, (a, c, i) => {
+        const across = b.u - wide + c, y = roof(across, a + 0.9); if (Math.abs(y - b.v) > high) return;
+        const px = (x + L.x0 + across) * k - 0.5, py = (y0 + L.ends + y) * k - 0.5, fx = Math.floor(px), fy = Math.floor(py), at = fy * s.w + fx, e = px - fx, f = py - fy;
+        for (const to of [s.white, s.own]) to[i] = (to[at] * (1 - e) + to[at + 1] * e) * (1 - f) + (to[at + s.w] * (1 - e) + to[at + s.w + 1] * e) * f;
+      });
+    }
     white(p.boot, x + L.rear + p.boot.u + L.x0, y0 + L.ends + p.boot.v, [-1, 0], [0, 1]);
   }
 

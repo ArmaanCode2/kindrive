@@ -1,11 +1,10 @@
 // What is special about the Nano when it is made from its model (bakeCar.mjs).
-import { writeFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { MeshoptSimplifier } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';
 import { readModel } from '../gltf.mjs';
 import { MAT, OWN } from '../materials.mjs';
 import { simplify, weld } from '../mesh.mjs';
-import { and, around, face, farBand, flatten, flipped, hidden, inward, madeLit, other, piecesIn, seen, sheet, sizeOf, smooth, solid, stage, wheelLevel, within, withOwn } from '../refine.mjs';
+import { and, around, face, farBand, flatten, flipped, hidden, inward, madeLit, other, piecesIn, seen, sheet, simpler, sizeOf, smooth, solid, stage, wheelLevel, within, withOwn } from '../refine.mjs';
 import { rounder } from '../rounder.mjs';
 
 /** In the file it is wider than it is high: this makes body (1.496 m) and track (1.31 m) those of the real one. */
@@ -96,7 +95,6 @@ export default {
     for (const l of Object.values(bins)) for (const t of l) if (t.mat >= TURN) { t.mat -= TURN; Object.assign(t, flipped(t)); }
     for (const t of bins.cabin) { if (t.mat >= COLUMN) { t.mat -= COLUMN; move(t, ([x, y, z]) => [x + RIM.at[0] - RIM0[0], y, z]); } else if (t.mat >= SEAT) { t.mat -= SEAT; move(t, ([x, y, z]) => [x, y, z - BACK]); } }
     for (const t of bins.steering) { move(t, ([x, y, z]) => [RIM.at[0] + (x - RIM0[0]) / WIDE * RIM_BY, RIM.at[1] + (y - RIM0[1]) * RIM_BY, RIM.at[2] + (z - RIM0[2]) * RIM_BY]); t.n = t.n.map(([x, y, z]) => { const d = Math.hypot(x * WIDE, y, z) || 1; return [x * WIDE / d, y / d, z / d]; }); }
-    if (process.env.RAW) writeFileSync(process.env.RAW, JSON.stringify(bins));
     // The sign on the steering wheel sat in a hollow of its own shape.
     const co = Math.cos(RIM.tilt), si = Math.sin(RIM.tilt), [rx, ry, rz] = RIM.at;
     flatten(bins.steering.filter((t) => t.mat === L.hide), ([x, y, z]) => [x - rx, (y - ry) * co + (z - rz) * si, (z - rz) * co - (y - ry) * si], ([x, y, z]) => [x + rx, y * co - z * si + ry, y * si + z * co + rz], 0.038, -0.024, 0.036);
@@ -350,12 +348,17 @@ const panes = (level) => { const n = [28, 20, 12, 8][level]; return pair(face(Ar
 const handle = ([x, y, z]) => Math.abs(x) > 0.66 && y > 0.82 && y < 1 && (z > -0.19 && z < 0 || z > -1.1 && z < -0.9);
 /** Triangles for each kind of material on High, Medium, Low and from far away, how far a point may move, and below which size a piece goes (m). */
 const SHARES = [
-  { mats: [MAT.paint], counts: [21000, 6400, 2750, 700], errors: [0.0005, 0.0025, 0.008, 0.05], soft: 0.6, hold: { where: handle, counts: [0, 500, 260, 0], errors: [0, 0.0012, 0.0022, 0] } },
+  { mats: [MAT.paint], counts: [21000, 0, 2750, 700], errors: [0.0005, 0.0025, 0.008, 0.05], soft: 0.6, hold: { where: handle, counts: [0, 0, 260, 0], errors: [0, 0, 0.0022, 0] } },
   { mats: [L.clad, L.frame, L.seal], counts: [8200, 2400, 1200, 260], errors: [0.0005, 0.0025, 0.008, 0.05], small: [0, 0.02, 0.1, 0.5], dull: true },
   { mats: [MAT.led], counts: [2400, 850, 240, 0], errors: [0.0006, 0.001, 0.003, 0] },
   { mats: null, counts: [8600, 2600, 1050, 260], errors: [0.0005, 0.002, 0.005, 0.02] },
 ];
-const body = (level) => madeLit(all.filter((t) => t.mat !== L.mirror), SHARES, level, { what: 'body', keep: level < 2 ? [L.hole] : [], extra: [...nets(level), ...panes(level), ...doorBands[level]] }, outside);
+/**
+ * The paint on Medium: thinned as on High, by how much it bends and not by its shape alone, and with the normals of the model. By its shape the light ran in waves
+ * over the bumpers and the arches.
+ */
+const smoothPaint = () => { const l = all.filter((t) => t.mat === MAT.paint); return simpler(l, 6400 / l.length, 0.006, 0.5); };
+const body = (level) => madeLit(all.filter((t) => t.mat !== L.mirror), SHARES, level, { what: 'body', keep: level < 2 ? [L.hole] : [], extra: [...nets(level), ...panes(level), ...doorBands[level], ...(level === 1 ? smoothPaint() : [])] }, outside);
 const ROOM = [
   // (The dash first: on Low the driver looks at it all the time.)
   { mats: [L.hard, L.gloss, L.hide, L.seal, L.frame], where: ([x, y, z]) => z > 0.4 && y > 0.6 && y < 1.33 && Math.abs(x) < 0.66, counts: [11500, 2600, 950, 150], errors: [0.0005, 0.0012, 0.0024, 0.03], small: [0, 0.008, 0.03, 0.2], dull: true },
@@ -364,20 +367,28 @@ const ROOM = [
   { mats: [L.coat], where: ([x, y, z]) => z > 0.6 && y > 0.98 && Math.abs(x) < 0.6, counts: [600, 300, 130, 30], errors: [0.0005, 0.0012, 0.002, 0.02] }, // round the pads on the dash
   { mats: [L.panel, L.coat], counts: [2300, 750, 260, 90], errors: [0.0005, 0.0015, 0.004, 0.03], small: [0, 0, 0.03, 0.2] },
   { mats: [L.silver, L.red, L.mirror], counts: [2000, 600, 130, 0], errors: [0.0005, 0.0015, 0.003, 0], small: [0, 0, 0.018, 0] },
-  { mats: null, counts: [9600, 1850, 530, 300], errors: [0.0005, 0.002, 0.005, 0.03], small: [0, 0.01, 0.05, 0.2], dull: true },
+  { mats: null, counts: [9600, 1850, 430, 300], errors: [0.0005, 0.002, 0.005, 0.03], small: [0, 0.01, 0.05, 0.2], dull: true },
 ];
 /** The mirror in the middle, for Low: `inward` would pull that of the model down from round the game's glass. */
 const middle = (p) => Math.abs(p[0]) < 0.17 && p[1] > 1.37 && p[2] > 0.27;
 const middleMirror = () => [...cushion(0.268, 0.08, 0.034, 0.03, L.hard, [-0.0214, 1.4223, 0.3125], [-0.033, 0, 0], 2), ...rod([0, 1.44, 0.325], [0, 1.535, 0.3], 0.008, L.hard, 4)];
-/** The rubber along the front windows: so few triangles make splinters of it. */
+/** The rubber along the front windows: so few triangles make splinters of it. Low has it by hand, from the roof down the pillar and back along the door. */
 const sill = (p) => Math.abs(p[0]) > 0.63 && p[2] > 0.3 && p[1] < 1.3;
+const rubber = () => {
+  const out = [], down = [[1.52, 0.082, 0.519], [1.44, 0.286, 0.547], [1.36, 0.365, 0.569], [1.28, 0.414, 0.587], [1.2, 0.463, 0.605], [1.12, 0.512, 0.618], [1.0, 0.587, 0.645]];
+  for (let i = 0; i + 1 < down.length; i++) { const [a, b] = [down[i], down[i + 1]], at = ([y, z, x], over, back) => [x + over, y, z + back]; out.push(...face([at(a, 0, 0), at(a, 0.026, 0), at(b, 0.026, 0), at(b, 0, 0)], [-0.2, 0, -1], L.seal), ...face([at(a, 0, 0), at(a, 0, 0.032), at(b, 0, 0.032), at(b, 0, 0)], [-1, 0, 0], L.seal)); }
+  const along = (y, x) => [[x - 0.012, y - 0.052, 0.63], [x, y, -0.02], [x + 0.002, y + 0.017, -0.23]];
+  for (const [p, q, n] of [[along(1.069, 0.664), along(0.995, 0.662), [-1, 0, 0]], [along(1.069, 0.664), along(1.071, 0.684), [0, 1, 0]]]) for (const i of [0, 1]) out.push(...face([p[i], p[i + 1], q[i + 1], q[i]], n, L.seal));
+  // (And a patch over the crack where pillar and roof meet.)
+  return pair([...out, ...face([[0.475, 1.492, 0.25], [0.475, 1.485, 0.32], [0.555, 1.455, 0.33], [0.555, 1.47, 0.25]], [-0.3, -1, -0.1], L.hard)]);
+};
 /** The two round vents, which Low has by hand. */
 const vent = (p) => Math.abs(p[0]) < 0.1 && p[1] > 1.02 && p[1] < 1.115 && p[2] > 0.67;
 /** Roof and pillars for Low. */
 const ABOVE = [{ mats: [L.hard], counts: [0, 0, 560], errors: [0, 0, 0.0025], dull: true }, { mats: null, counts: [0, 0, 300], errors: [0, 0, 0.004] }];
 function cabin(level) {
   const m = madeLit(level < 2 ? room : simple.filter((t) => !middle(t.v[0]) && !(t.mat === L.gloss && vent(t.v[0])) && !(t.mat === L.seal && sill(t.v[0]))), ROOM, level, { what: 'inside', extra: [...checked(level), ...(level < 3 ? handmade(level) : [])] }, block, 0.02);
-  return level < 2 ? m : level < 3 ? and(inward(m, 0.46, 1.4), middleMirror(), 0.5) : inward(m, 0.46, 1.4);
+  return level < 2 ? m : level < 3 ? and(inward(m, 0.46, 1.4), [...middleMirror(), ...rubber()], 0.5) : inward(m, 0.46, 1.4);
 }
 /** The cap of the wheel, turned on a lathe: a dome with a dent in its middle, and a bright ring where it meets the steel. */
 const cap = (level) => {
