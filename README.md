@@ -87,7 +87,7 @@ A mode for 3 to 8 drivers (it works with 2). After a minute the car in last plac
 - What you see on the road counts: whoever is furthest back is last. The clock at the top says when the next cut comes, and how much room you have.
 - When you are last, the edges of the picture turn red and a sign tells you whom to pass.
 - A crash puts you out too. A car that stands still, or whose driver lost the connection, is soon in last place. Of the last two, whoever is not connected at the cut loses.
-- The traffic gets dense much sooner than in a cruise, and the weather gets worse the longer it lasts, from a clear sky to rain and then a storm, unless the leader picked one.
+- The traffic gets dense much sooner than in a cruise (with Rush hour it is as dense as it gets from the start), and the weather gets worse the longer it lasts, from a clear sky to rain and then a storm, unless the leader picked one.
 - With two cars left there is a last half minute.
 
 ## Police chase
