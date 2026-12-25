@@ -55,6 +55,9 @@ export const SWAY_PER_METRE = (33 * 2 * Math.PI) / 1000;
 /** So many posts of street lamps light the air in front of the camera. */
 export const LIT_POSTS = 3;
 
+/** The air before the camera cut into cells (airVolume.ts): how many depths lie side by side in one row of its picture, how thick the first ones are (`near`: the greater, the more even) and how far the last begins, metres; `most`: the most that the banks of fog on the way can add (its light falls to 1 / e at 1). */
+export const VOLUME = { columns: 8, near: 4, far: 260, most: 1.4 } as const;
+
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
 export const WORLD = {
@@ -69,6 +72,8 @@ export const WORLD = {
   kdFine: { value: 0 },
   /** Light in the air, in rain and fog at night: how much of it (0: none is worked out); and the street lamps round the camera, x y z and how much each counts. */
   kdAirLit: { value: 0 }, kdPosts: { value: Array.from({ length: LIT_POSTS }, () => new THREE.Vector4()) },
+  /** Fog with a body (airVolume.ts): its picture, one pixel of the screen and half a cell, how many cells deep (0: there is none), and how much clearer the air is between its banks. */
+  kdVolume: { value: null as THREE.Texture | null }, kdVolumeAt: { value: new THREE.Vector4() }, kdVolumeDeep: { value: 0 }, kdVolumeThin: { value: 0 },
   /** Height of the road where the camera is. */
   kdRoadY: { value: 0 },
   /** How pale the finished picture is (tone.ts). */
@@ -146,6 +151,25 @@ vec3 kdAirLight( vec3 r, float t ) {
 	if ( kdBeacons > 0.0 ) sum += kdBeaconAir( r, t ) * 0.07;
 	return kdAirLit * sum;
 }
+/** Where cell k of \`deep\` begins, metres from the camera. */
+float kdDepthOf( float k, float deep ) { return ${VOLUME.near.toFixed(1)} * ( exp2( k / deep * ${Math.log2(1 + VOLUME.far / VOLUME.near).toFixed(5)} ) - 1.0 ); }
+`;
+
+/** Reading the air from its picture. kdVolumeOf( t ): the light from the camera to t metres, and how much fog the banks on the way add. */
+export const AIR_READ = /* glsl */`
+uniform highp sampler2D kdVolume;
+uniform vec4 kdVolumeAt;
+uniform float kdVolumeDeep, kdVolumeThin;
+vec4 kdVolumeCell( float k ) {
+	float row = floor( k * ${(1 / VOLUME.columns).toFixed(5)} );
+	vec2 at = clamp( gl_FragCoord.xy * kdVolumeAt.xy, kdVolumeAt.zw, 1.0 - kdVolumeAt.zw );
+	return textureLod( kdVolume, ( vec2( k - ${VOLUME.columns.toFixed(1)} * row, row ) + at ) / vec2( ${VOLUME.columns.toFixed(1)}, kdVolumeDeep * ${(1 / VOLUME.columns).toFixed(5)} ), 0.0 );
+}
+vec4 kdVolumeOf( float t ) {
+	float s = min( log2( 1.0 + t * ${(1 / VOLUME.near).toFixed(5)} ) * kdVolumeDeep * ${(1 / Math.log2(1 + VOLUME.far / VOLUME.near)).toFixed(6)}, kdVolumeDeep ), k = min( floor( s ), kdVolumeDeep - 1.0 );
+	vec4 end = kdVolumeCell( k );
+	return ( k > 0.5 ? mix( kdVolumeCell( k - 1.0 ), end, s - k ) : end * s );
+}
 `;
 
 /** Which posts burn: kdBurns( number of the post, counted from the origin of the scene ); kdBurnsAt( z ): between two of them it goes over from one to the other. */
@@ -197,7 +221,7 @@ varying vec3 vKdDamage;
 varying vec2 vKdPane;
 #endif
 
-${SUN_GLOW}${AIR_LIGHT}${TUBE_LIGHT}
+${SUN_GLOW}${AIR_LIGHT}${AIR_READ}${TUBE_LIGHT}
 /** A colour c at the world point p as it looks from here: \`air\` in front of it, \`far\` 0..1 by the distance alone, and mist that lies on the low ground. */
 vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 	vec3 w = p - cameraPosition;
@@ -211,9 +235,19 @@ vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 		float thick = kdMist.x * exp( - clamp( ( cameraPosition.y - kdMist.z ) * kdMist.y, -2.0, 8.0 ) ) * t * ( abs( x ) > 0.001 ? ( 1.0 - exp( - x ) ) / x : 1.0 - 0.5 * x );
 		far = 1.0 - exp( - min( thick, 8.0 ) ) * ( 1.0 - far );
 	}
+	vec3 lit = vec3( 0.0 );
+	if ( kdVolumeDeep > 0.0 ) {
+		vec4 body = kdVolumeOf( t );
+		// (Between the banks the air is clearer than it was; and however many lie on the way, they add no more than VOLUME.most: nobody sees less far than before.)
+		if ( kdVolumeThin > 0.0 ) far = 1.0 - pow( max( 1.0 - far, 0.0 ), 1.0 - kdVolumeThin ) * exp( - body.a / ( 1.0 + body.a * ${(1 / VOLUME.most).toFixed(4)} ) );
+		lit = body.rgb;
+	}
+	#ifndef KD_GLASS
+	else if ( kdAirLit > 0.0 ) lit = kdAirLight( w / t, t );
+	#endif
 	c = mix( c, air + kdGlow( w / t ), far );
 	#ifndef KD_GLASS
-	if ( kdAirLit > 0.0 ) c += kdAirLight( w / t, t );
+	c += lit;
 	#endif
 	return kdCover > 0.0 ? mix( c, kdIndoors, kdCover ) : c;
 }

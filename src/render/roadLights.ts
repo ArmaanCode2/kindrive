@@ -6,6 +6,7 @@ import { shareOf, TOWN } from '../world/regions';
 import { lampOff } from '../world/lamps';
 import { inTunnel } from '../world/works';
 import { AMBER, WHITE } from './atmosphere';
+import type { AirVolume } from './airVolume';
 import type { DrawnCar } from './carModel';
 import type { Glows } from './glows';
 import { INDICATOR_OUT } from './heroCars';
@@ -19,11 +20,16 @@ const ONE_LIGHT_FROM = 130;
 const BRAKE_GLOW = 2.4;
 const BRAKE_GROWS = 0.36;
 const RED_STREAKS = 1;
+/** Light of tail lamps and of other cars' headlights in the fog; 0: none. */
+const RED_AIR = 0.05;
+const WHITE_AIR = 0.06;
 
 export class RoadLights {
   /** 0..1: how much the cars' lights matter now, and how wet the road is (red light on it behind a car). */
   level = 0;
   wet = 0;
+  /** How much fog and rain there is for the lamps to light, 0..1. */
+  hazy = 0;
   /** How dark it is, 0..1, and where the camera is, at the height of the road there: asphalt mirrors the tail lights toward it, at night a dry one too. */
   dark = 0;
   /** Light is added up before the tone curve (Medium, High) or on the finished picture (Low), where the same light shows more. */
@@ -38,7 +44,8 @@ export class RoadLights {
   private readonly ahead = new THREE.Vector3();
   private readonly pt = { x: 0, y: 0, z: 0 };
 
-  constructor(private readonly glows: Glows) {}
+  /** `air`: the fog that their lamps light (airVolume.ts). */
+  constructor(private readonly glows: Glows, private readonly air: Pick<AirVolume, 'add'> | null = null) {}
 
   /** How much of a town it is at a post. Kept, as working it out for each post in every picture leaves garbage where one round of regions ends (regions.ts). */
   private townAt(seed: number, post: number): number {
@@ -108,6 +115,14 @@ export class RoadLights {
       p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);
       if (far < 60) for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * 0.09, p.y + right.y * i * 0.09, p.z + right.z * i * 0.09, 0.09, 3.4 * brake, 0.08 * brake, 0.09 * brake, -ahead.x, -ahead.z);
       else glows.add(p.x, p.y, p.z, 0.1 + 0.0022 * far, 4 * brake, 0.09 * brake, 0.11 * brake, -ahead.x, -ahead.z);
+    }
+    // Its lamps light the fog round it: red behind a car, white before one that comes toward us.
+    if (this.air) {
+      const seen = (this.eye.x - pos.x) * ahead.x + (this.eye.z - pos.z) * ahead.z, behind = seen < 0, close = Math.min(1, (far * far) / 500), k = this.hazy * (behind ? RED_AIR * (0.3 * on * close + brake * (0.2 + 0.8 * close)) : WHITE_AIR * on * close); // (of the car before the camera little: it would dye the whole picture)
+      if (k > 0.01) {
+        p.copy(pos).addScaledVector(up, behind ? l.tailY : l.headY).addScaledVector(ahead, behind ? l.tailZ - 0.5 : l.headZ + 1.2);
+        if (behind) this.air.add(p.x, p.y, p.z, far, k, 0.03 * k, 0.03 * k); else this.air.add(p.x, p.y, p.z, far, k, 0.94 * k, 0.82 * k);
+      }
     }
     if (far > POOL_RANGE) return;
     const fade = 1 - far / POOL_RANGE;

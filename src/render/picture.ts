@@ -159,6 +159,9 @@ export class Picture {
   /** The canvas's size as a share of the targets': what is measured in whole canvases (how far a drop on the glass bends the world) is this much more of them. */
   readonly whole = new THREE.Vector2(1, 1);
 
+  /** Pixels the scene is drawn in, across and up. */
+  pixels(out: THREE.Vector2): THREE.Vector2 { return this.drawn(out); }
+
   /** Pixel rows the scene is drawn at. */
   get rows(): number {
     return this.size.height * this.size.scale;

@@ -1,7 +1,7 @@
 // The sky dome (P7): gradient, sun or moon, stars and drifting clouds in one shader, one draw. Close to the horizon it
 // turns into the fog's colour, so the road ends in the sky without an edge.
 import * as THREE from 'three';
-import { AIR_LIGHT, SUN_GLOW, WORLD } from './worldShading';
+import { AIR_LIGHT, AIR_READ, SUN_GLOW, WORLD } from './worldShading';
 
 const VERTEX = /* glsl */`
 varying vec3 vDir;
@@ -19,7 +19,7 @@ uniform float kdDisc, uCloud, uStars, uHaze, uFlash, uStrike;
 uniform sampler2D kdNoise;
 varying vec3 vDir;
 #include <common>
-${SUN_GLOW}${AIR_LIGHT}
+${SUN_GLOW}${AIR_LIGHT}${AIR_READ}
 float cover( vec2 p ) { return texture2D( kdNoise, p ).r * 0.62 + texture2D( kdNoise, p * 2.7 + 0.31 ).g * 0.38; }
 void main() {
 	vec3 d = normalize( vDir );
@@ -77,7 +77,8 @@ void main() {
 		}
 		c = mix( c, hills.rgb, hills.a );
 	}
-	if ( kdAirLit > 0.0 ) c += kdAirLight( d, 1000.0 );
+	if ( kdVolumeDeep > 0.0 ) c += kdVolumeCell( kdVolumeDeep - 1.0 ).rgb;
+	else if ( kdAirLit > 0.0 ) c += kdAirLight( d, 1000.0 );
 	gl_FragColor = vec4( c, 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
