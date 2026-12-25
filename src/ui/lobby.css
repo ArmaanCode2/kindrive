@@ -43,6 +43,11 @@
   font-size: 13px;
 }
 
+/* (The focus stands here only when the lobby came late: nothing to press.) */
+.lobby .sign-title:focus {
+  outline: none;
+}
+
 .roster {
   margin: 0;
   padding: 0;
