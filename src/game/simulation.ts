@@ -76,6 +76,8 @@ const RESUME_GHOST_STEPS = Math.round(RESUME_GHOST_MS / 1000 / PHYSICS_DT);
  * back stands or rolls, often in the fast lane. Not for ever: at most GHOST_HOLD_STEPS more.
  */
 const CLOSING_SECONDS = 2.5;
+/** Whoever comes back after a crash does not get solid right behind a slower car either (in Co-pilot they do not even see it). */
+const AHEAD_SECONDS = 1;
 const GHOST_HOLD_STEPS = Math.round((RESUME_GHOST_MOST_MS - RESUME_GHOST_MS) / 1000 / PHYSICS_DT);
 /** Braking applied on resume for paused time that was never simulated (hidden tab: no steps run). */
 const MISSED_PAUSE_DECEL = 8;
@@ -155,6 +157,8 @@ export class Simulation {
   private ghostSteps = 0;
   /** Physics steps it may stay one after those, while somebody faster is close behind. */
   private ghostHold = 0;
+  /** A ghost since a comeback after a crash. */
+  private newLife = false;
   /** A ghost only because the clock jumped: solid as soon as nobody is in us, with no room to spare. */
   private ghostJumped = false;
   /** The finish is on the picture (coast). */
@@ -576,6 +580,7 @@ export class Simulation {
     this.paused = true;
     this.pausedSteps = 0;
     this.setPaused(false);
+    this.newLife = true;
     this.fillSnapshot();
   }
 
@@ -772,10 +777,10 @@ export class Simulation {
       if (!ghost && this.ghostHold > 0) {
         this.ghostHold--;
         const z = t.z + this.bodiesOriginZ;
-        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, this.road.alongAt(t.x, z), this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS);
+        ghost = this.traffic.closingIn(this.trafficSeed, this.runTime, this.road.alongAt(t.x, z), this.road.offsetAt(t.x, z), this.car.body.linvel(this.sv).z, halfLength(this.car.id), halfWidth(this.car.id), CLOSING_SECONDS, this.newLife ? AHEAD_SECONDS : 0);
       }
     }
-    if (this.paused || !ghost) this.ghostJumped = false;
+    if (this.paused || !ghost) this.ghostJumped = this.newLife = false;
     if (ghost !== this.ghost) {
       this.ghost = ghost;
       this.car.setGhost(ghost);
