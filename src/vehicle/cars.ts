@@ -92,13 +92,13 @@ export const DRIVING: Readonly<Record<Category, CarSpec>> = {
 export type Tune = 'own' | 'runner' | 'police' | 'blind';
 const POLICE_MORE = 1.05;
 /** A police chase: no category has the better car. */
-const RUNNER: CarSpec = {
+export const RUNNER: CarSpec = {
   category: 'chase', mass: 1200, axle: 1.36, track: 0.78, bulk: [4.3, 1.8, 1.2], comY: -0.13, comZ: 0.08, driven: 'rear',
   engine: { torque: 420, idle: 800, redline: 7000, gears: [11.8, 7.7, 5.6, 4.4, 3.5, 2.9], reverse: 12, shiftTime: 0.11, inertia: 0.13, efficiency: 0.9 },
   topSpeed: 66.5, gripFront: 1.29, gripRear: 1.32, peakSide: 0.095, spring: 34, bump: 2.8, rebound: 3.6, rollFront: 13000, rollRear: 10000,
   brakes: 7800, brakeFront: 0.66, drag: 0.44, downforce: 1.2, downFront: 0.44, lock: 25,
 };
-const POLICE: CarSpec = { ...RUNNER, topSpeed: RUNNER.topSpeed * POLICE_MORE, engine: { ...RUNNER.engine, torque: RUNNER.engine.torque * POLICE_MORE } };
+export const POLICE: CarSpec = { ...RUNNER, topSpeed: RUNNER.topSpeed * POLICE_MORE, engine: { ...RUNNER.engine, torque: RUNNER.engine.torque * POLICE_MORE } };
 
 const BLIND: CarSpec = { ...RUNNER, topSpeed: 200 / 3.6 };
 
