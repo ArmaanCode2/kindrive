@@ -21,15 +21,18 @@ export class ChaseSight {
   private readonly clocks = new CatchClocks();
   /** Police cars with lamps and siren on: a bit per slot. */
   lit = 0;
+  /** When it looked last. */
+  private t = 0;
 
   /** At time `t` of this page: `own` is our own car in the simulation (-1: we only watch), everybody else is where they are drawn. */
   look(chase: Readonly<ChaseState>, players: readonly PlayerInfo[], remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>, t: number): void {
     if (!(t >= 0)) return;
+    this.t = t;
     this.light(chase, players, remotes, own, sim, t);
     for (let i = 0; i < players.length; i++) {
       const r = players[i];
       if (!hasCar(r) || isPolice(chase, r.id, t) || r.finish !== undefined) { this.clocks.stop(r.id); continue; }
-      if (!this.chased(r, remotes, own)) { this.clocks.step(r.id, t, -1); continue; } // (a wreck: whoever was behind it begins afresh when it is back)
+      if (!this.chased(r, remotes, own)) { if (r.back && t < r.back.ms) this.clocks.away(r.id, t); else this.clocks.step(r.id, t, -1); continue; } // (a wreck: the clock stands)
       let by = -1, least = Infinity;
       for (let k = 0; k < players.length; k++) {
         const p = players[k];
@@ -44,6 +47,9 @@ export class ChaseSight {
   /** How long somebody has been right behind the runner in `slot`, ms; 0: nobody is. */
   clock(slot: number): number { return slot < 0 ? 0 : Math.min(MOST_MS, this.clocks.ms[slot]); }
 
+  /** That runner has crashed: so long the clock still waits for police behind them, ms; 0: it does not. */
+  waits(slot: number): number { return slot < 0 ? 0 : this.clocks.waits(slot, this.t); }
+
   /** Seconds until that runner is caught, at least 1. */
   secondsLeft(slot: number): number { return Math.max(1, Math.ceil((CATCH_MS - this.clock(slot)) / 1000)); }
 
@@ -57,7 +63,7 @@ export class ChaseSight {
   /** A runner somebody else than police car `slot` is right behind, the one for longest; -1: nobody is. */
   helped(slot: number): number {
     let at = -1;
-    for (let i = 0; i < this.clocks.ms.length; i++) if (this.clocks.ms[i] >= CALL_MS && this.clocks.by[i] >= 0 && this.clocks.by[i] !== slot && (at < 0 || this.clocks.ms[i] > this.clocks.ms[at])) at = i;
+    for (let i = 0; i < this.clocks.ms.length; i++) if (this.clocks.ms[i] >= CALL_MS && this.clocks.by[i] >= 0 && this.clocks.by[i] !== slot && this.waits(i) === 0 && (at < 0 || this.clocks.ms[i] > this.clocks.ms[at])) at = i;
     return at;
   }
 

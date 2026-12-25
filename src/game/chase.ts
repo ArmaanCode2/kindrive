@@ -223,7 +223,9 @@ export class ChaseTrack {
       }
       this.seen = t;
       for (let s = 0; s < MAX_PLAYERS; s++) {
-        if (isPolice(chase, s, t) || !there(s, t) || !this.at(s, t, this.r)) continue;
+        if (isPolice(chase, s, t)) continue;
+        if (t >= this.gone[s] && t < this.again[s]) { this.clocks.away(s, t); continue; }
+        if (!there(s, t) || !this.at(s, t, this.r)) continue;
         if (this.clocks.step(s, t, this.nearest(chase, t, there)) >= CATCH_MS) this.caught.push({ slot: s, ms: t, by: this.clocks.by[s] });
       }
       if (this.caught.length > 0) break; // (from here on they are police)

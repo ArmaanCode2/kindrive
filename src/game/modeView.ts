@@ -291,7 +291,8 @@ export class ModeView {
         if (!g.viewing) this.radio(session, players, me, run);
         return stage.alarm('');
       }
-      const s = sight.secondsLeft(at);
+      const s = sight.secondsLeft(at), wait = sight.waits(at);
+      if (wait > 0) return stage.alarm('chase', false, `${nameIn(players, at)}'s clock waits at ${s}`, `It goes on if you are behind them within ${Math.ceil(wait / 1000)} s`, sight.share(at));
       return stage.alarm('chase', s <= HURRY_S, `Stay behind ${nameIn(players, at)}: ${s}`, 'Then they are police too', sight.share(at));
     }
     const ms = through ? 0 : sight.clock(me);
@@ -300,8 +301,10 @@ export class ModeView {
       this.behindMs = 0;
       return stage.alarm('');
     }
+    // (They crashed on the way: no way out, and no boost for it.)
+    const s = sight.secondsLeft(me), hurry = s <= HURRY_S, wait = sight.waits(me);
+    if (wait > 0) { this.behindMs = 0; return stage.alarm('police', false, `The clock waits at ${s}`, `Keep the police off for ${Math.ceil(wait / 1000)} s`, sight.share(me)); }
     this.behindMs = ms;
-    const s = sight.secondsLeft(me), hurry = s <= HURRY_S;
     stage.alarm('police', hurry, hurry ? 'SHAKE THEM OFF!' : 'POLICE BEHIND YOU', g.viewing ? `${nameIn(players, me)} joins them in ${s}` : `You join them in ${s}`, sight.share(me));
     if (s !== this.beeped && !g.viewing) { this.beeped = s; stage.sound('count'); }
   }

@@ -83,7 +83,7 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
     check('somebody has won', bots[0].room!.players.some((p) => (p.wins ?? 0) > 0));
     check('nobody is police but by a police car', c.joined.every((j) => j.by >= 0), JSON.stringify(c.joined));
     checkBacks(bots, check);
-    checkCatches(c, bots.map((b) => b.you), places, check);
+    checkCatches(c, bots.map((b) => b.you), places, bots.map((b) => b.backs), check);
     for (const b of bots) if (b.metrics.errors.length > 0) failures.push(`${b.name}: ${b.metrics.errors.join('; ')}`);
   } finally {
     stop();
@@ -101,7 +101,7 @@ export function checkBacks(bots: readonly Bot[], check: (name: string, ok: boole
 }
 
 /** The room's catches against the same rules on the true places. */
-function checkCatches(c: ChaseState, slots: number[], places: Place[][], check: (name: string, ok: boolean, detail?: string) => boolean): void {
+function checkCatches(c: ChaseState, slots: number[], places: Place[][], backs: readonly Bot['backs'][], check: (name: string, ok: boolean, detail?: string) => boolean): void {
   const clocks = new CatchClocks(), next = places.map(() => 0), done = new Set<number>(), wrong: string[] = [];
   const caught = c.joined.filter((j) => j.by >= 0);
   const end = Math.max(...places.map((p) => p[p.length - 1]?.ms ?? 0));
@@ -116,7 +116,9 @@ function checkCatches(c: ChaseState, slots: number[], places: Place[][], check: 
     const now = places.map((_, i) => where(i, t));
     slots.forEach((slot, i) => {
       const r = now[i], join = c.joined.find((j) => j.slot === slot);
-      if (!r || isPolice(c, slot, t)) return;
+      if (isPolice(c, slot, t)) return;
+      if (backs[i].some((b) => t >= b.crash && t < b.at)) { clocks.away(slot, t); return; }
+      if (!r) return;
       let by = -1;
       slots.forEach((q, k) => { const p = now[k]; if (by < 0 && p && t >= catchesFrom(c, q) && behind(p.x, p.z, p.vx, p.vz, r.x, r.z, r.vx, r.vz) >= 0) by = q; });
       const ms = clocks.step(slot, t, by);

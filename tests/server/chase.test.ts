@@ -1,6 +1,6 @@
 // The police chase in the room: who begins, catches, crashes, the gate, the end, results and turns.
 import { describe, expect, it } from 'vitest';
-import { CATCH_MS, CHASE_MS_PER_KM, FRESH_MS, HEAD_START_MS, TOOK_OVER } from '../../src/game/chase';
+import { CATCH_KEPT_MS, CATCH_MS, CHASE_MS_PER_KM, FRESH_MS, HEAD_START_MS, TOOK_OVER } from '../../src/game/chase';
 import { SPIKES } from '../../src/game/spikes';
 import { choiceOf, gateZ, RACE_ROLL_OUT_MS, startZ } from '../../src/game/race';
 import { CAR_STATE_BYTES, CAR_STATE_TYPE, COME_BACK_MS, type CrashReport } from '../../src/net/protocol';
@@ -334,18 +334,21 @@ describe('police chase', () => {
     expect(d.room.players[c].wins).toBe(1);
   });
 
-  it('a runner behind whom somebody was before their crash is no police after it: the eight seconds begin afresh', () => {
+  it.each([['right away', 0], ['only after the clock has waited long enough', CATCH_KEPT_MS]] as const)('a crash is no way out: police behind them again %s', (_, later) => {
     const d = new Drive(3), [r, far] = d.runners, c = d.cop;
     d.pass(HEAD_START_MS);
     d.cars[far] = { x: 0, z: 2000, v: 40 }; d.cars[r] = { x: 0, z: 1000, v: 40 }; d.cars[c] = { x: 1, z: 980, v: 40 };
     d.pass(CATCH_MS - 1000);
     d.crash(r);
     d.pass(COME_BACK_MS - 200);
-    d.cars[r].z = d.cars[c].z + 20; // (right in front of them again when it is back)
-    d.pass(CATCH_MS - 400);
     expect(d.chase.joined).toEqual([]);
-    d.pass(2000);
+    if (later > 0) { d.cars[r].z = d.cars[c].z + 200; d.pass(later + 1000); }
+    d.cars[r].z = d.cars[c].z + 20; // (right in front of them again)
+    const from = d.runMs;
+    d.pass(CATCH_MS + 1000);
     expect(d.chase.joined).toEqual([{ slot: r, ms: expect.any(Number), by: c }]);
+    const took = d.chase.joined[0].ms - from;
+    if (later > 0) expect(took).toBeGreaterThan(CATCH_MS - 600); else expect(took).toBeLessThan(2000); // (a second was left)
   });
 
   it('after a crash nobody is believed to be further than they could have driven, and police from far behind not right behind a runner', () => {
