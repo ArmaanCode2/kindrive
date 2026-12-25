@@ -34,7 +34,7 @@ export const REFLECTOR = { y: 0.72, wide: 0.07, high: 0.17, pixels: 2.2 } as con
  * dark car would else be lost against a dark road; `day`: hardly any, or white and yellow cars would glow; `sun`: before a low sun; `behind`: the headlights of
  * the car behind on our back. 0 switches each off.
  */
-export const RIM = { night: 1.8, day: 0.05, sun: 0.5, behind: 1 };
+export const RIM = { night: 2.2, day: 0.05, sun: 0.5, behind: 1 };
 /** How strong each part of the night is; 0 switches it off. */
 export const AT_NIGHT = {
   /** Street lamps ahead stand on dry asphalt as long soft streaks. */
@@ -864,12 +864,12 @@ ${DROPS_SHARE}		// (Over metal flakes, where one looks straight at it, the lacqu
 ${dropsGlint(LAMP)}
 		#ifndef KD_GLASS
 		{
-			// The edge of light: as thin as where the body turns away from us. Half of it in the car's own colour, so that one still tells whose car it is.
+			// The edge of light: as thin as where the body turns away from us. Most of it in the car's own colour, so that one still tells whose car it is; and less where a lamp shines on it.
 			float kdEdge = 1.0 - kdFacing;
 			kdEdge *= kdEdge; kdEdge *= kdEdge * kdOpen * kdCoat * ( 1.0 - kdCover ); // (what is inside has no lacquer)
 			float kdDark = clamp( kdLampColor.g * 0.66, 0.0, 1.0 );
-			vec3 kdCool = kdSkyMid * 1.6 + kdSkyLow * 0.8 + kdSun * ( 0.35 * kdDark );
-			vec3 kdTint = mix( vec3( 1.0 ), diffuseColor.rgb / max( max( diffuseColor.r, diffuseColor.g ), max( diffuseColor.b, 0.08 ) ), 0.5 );
+			vec3 kdCool = ( kdSkyMid * 1.8 + kdSkyLow * 0.6 + kdSun * ( 0.4 * kdDark ) ) / ( 1.0 + 5.0 * kdLocal.g );
+			vec3 kdTint = mix( vec3( 1.0 ), diffuseColor.rgb / max( max( diffuseColor.r, diffuseColor.g ), max( diffuseColor.b, 0.08 ) ), 0.8 );
 			outgoingLight += kdCool * kdTint * ( kdEdge * ( 0.55 + 0.45 * kdN.y ) * mix( ${RIM.day.toFixed(2)}, ${RIM.night.toFixed(2)}, kdDark ) );
 			if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * kdTint * ( ${RIM.sun.toFixed(2)} * kdDisc * kdEdge * clamp( 1.2 - 2.5 * kdSunDir.y, 0.0, 1.0 ) * smoothstep( 0.1, 0.9, - dot( kdV, kdSunDir ) ) );
 			if ( kdBehind.w > 0.0 ) {
