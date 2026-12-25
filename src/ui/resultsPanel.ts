@@ -108,6 +108,7 @@ export class ResultsPanel {
     this.awardsEl.hidden = awards.length === 0;
     this.awardsEl.replaceChildren(...awards.map(({ what, who, how }) => { const li = el('li', ''); li.append(el('span', '', what), el('b', '', who), el('span', '', how)); return li; }));
     this.readyBtn.textContent = ready ? 'You are ready' : next !== '' ? `Next: ${next} (R)` : mode !== 'cruise' ? 'Rematch (R)' : 'Ready for the next run (R)';
+    this.readyBtn.classList.toggle('primary', !ready); // (nothing left to press but the way back)
     this.roomRow.hidden = false;
     this.soloRow.hidden = true;
     this.panel.hidden = false;
