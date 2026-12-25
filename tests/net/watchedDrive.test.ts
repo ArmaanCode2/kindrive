@@ -3,7 +3,7 @@
 // (watchedDrive.ts). The driver never saw it. Pixels are those of a picture 1080 high.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../../src/physics/physics';
-import { beside, change, drive, errorOf, LIKE_A_LAPTOP, rms, trafficBeside, watch, worst, type Drive, type PageTiming, type Way, type WatchOptions } from './watchedDrive';
+import { beside, change, drive, errorOf, LIKE_A_LAPTOP, passing, rms, trafficBeside, watch, worst, type Drive, type PageTiming, type Way, type WatchOptions } from './watchedDrive';
 
 beforeAll(async () => { await initPhysics(); });
 
@@ -73,5 +73,13 @@ describe("a friend's car, for who rides in it or watches it", () => {
     expect(worst(change(was.shakes))).toBeGreaterThan(0.04);
     expect(rms(now.shakes)).toBeLessThan(0.006);
     expect(worst(change(now.shakes))).toBeLessThan(0.003);
+  });
+
+  it.each([59, 60, 61, 75, 144])('nor does one we drive past: it is drawn where its body is, also while that is made ready for a blow and let go again (%i Hz)', (hz) => {
+    const p = passing(42, 20, page(hz));
+    console.log(`passing at ${hz} Hz: ${p.modes}; from one picture to the next ${(100 * worst(change(p.strays), 1)).toFixed(1)} cm at most, shakes by ${(100 * rms(p.strays)).toFixed(1)} cm, picture and body ${(100 * p.apart).toFixed(1)} cm apart at most`);
+    expect(p.modes).toBe('kinematic, promoted, kinematic');
+    expect(p.apart).toBeLessThan(0.02);
+    expect(worst(change(p.strays), 1)).toBeLessThan(0.02);
   });
 });

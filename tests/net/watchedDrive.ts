@@ -22,7 +22,7 @@ import { BodyMotion } from '../../src/render/bodyMotion';
 import { CameraRig, type CameraMode } from '../../src/render/cameras';
 import { carsInRange, OUR_LANE_INDEXES, scheduledCar, type TrafficCar } from '../../src/traffic/conveyor';
 import type { CarId } from '../../src/vehicle/cars';
-import { ROAD } from '../../src/world/road';
+import { Road, ROAD } from '../../src/world/road';
 import { steerToward } from '../../tools/driver';
 
 export const STEP_MS = PHYSICS_DT * 1000;
@@ -47,10 +47,11 @@ export interface Drive {
   stampError: number;
   carId: CarId;
   /** Every picture of the driver's own page: when it is shown, when the page gets to it, the run time it shows, what makes that the time of the car's pose, and where the car is on it (world z). */
-  pictures: { at: number; call: number; ms: number; shift: number; z: number }[];
+  pictures: { at: number; call: number; ms: number; shift: number; z: number; other?: { drawn: number; body: number; mode: string } | undefined }[];
 }
 
-export interface DriveOptions { seed: number; kmh: number; seconds: number; car?: CarId; page: PageTiming; from?: number; steady?: boolean }
+/** `passing`: this traffic car is on the road, alone; every picture says where it is drawn (as Game.drawTraffic has it) and where its body is (world z). */
+export interface DriveOptions { seed: number; kmh: number; seconds: number; car?: CarId; page: PageTiming; from?: number; steady?: boolean; passing?: number }
 
 const F = 10;
 /** The traffic of the drives: it is not on the road (nobody touches it), but it can be looked at. */
@@ -60,8 +61,9 @@ const TRAFFIC = 5;
 export function drive(o: DriveOptions): Drive {
   const sim = new Simulation(o.seed), rng = new Rng(o.seed * 7 + 1), pacer = new FramePacer(60), stepper = new FixedStepper(PHYSICS_DT, MAX_STEPS_PER_FRAME), schedule = new SendSchedule(CAR_STATE_HZ);
   const car: CarId = o.car ?? 'brz', input: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, analog: true };
-  sim.traffic.preStep = () => {};
+  if (o.passing === undefined) sim.traffic.preStep = () => {};
   sim.restartRun(TRAFFIC, 0, car);
+  if (o.passing !== undefined) for (let t = 0, cars: TrafficCar[] = []; t < o.seconds; t += 0.5) for (let i = 0, n = carsInRange(TRAFFIC, t, 0, 8000, cars, OUR_LANE_INDEXES); i < n; i++) if (cars[i].id !== o.passing) sim.traffic.claim(cars[i].id);
   const z0 = o.from ?? 900, fast = o.kmh / 3.6, start = sim.road.pointAt(z0, ROAD.laneOffset(1, -1)), t = sim.road.tangent(z0), yaw = Math.atan2(t.x, t.z);
   sim.restoreCar({ px: start.x, py: start.y + BODY_ORIGIN_HEIGHT, pz: start.z, qx: 0, qy: Math.sin(yaw / 2), qz: 0, qw: Math.cos(yaw / 2), vx: t.x * fast, vy: 0, vz: t.z * fast, wx: 0, wy: 0, wz: 0 });
   const total = Math.ceil(o.seconds * 60) + 200, truth = new Float64Array(total * F), sent: Sent[] = [], pictures: Drive['pictures'] = [], first = sim.snapshot.tick;
@@ -88,7 +90,14 @@ export function drive(o: DriveOptions): Drive {
     }
     sim.takeShift();
     const { carPrev, carCurr, originZ } = sim.snapshot;
-    pictures.push({ at: v, call, ms: sim.snapshot.runTime * 1000 + (plan.alpha - 1) * STEP_MS, shift: sim.snapshot.poseShiftMs, z: carPrev.z + (carCurr.z - carPrev.z) * plan.alpha + originZ });
+    const ms = sim.snapshot.runTime * 1000 + (plan.alpha - 1) * STEP_MS, shift = sim.snapshot.poseShiftMs, e = o.passing === undefined ? undefined : sim.traffic.entries.get(o.passing);
+    let other: Drive['pictures'][number]['other'];
+    if (e) {
+      const c = scheduledCar(TRAFFIC, e.id, (ms + shift) / 1000)!, body = e.prev.z + (e.curr.z - e.prev.z) * plan.alpha + originZ; let drawn = sim.road.pointAt(c.z, c.offset).z;
+      for (let i = 0; i < sim.snapshot.drivenCount; i++) { const { id, prev, curr } = sim.snapshot.driven[i]; if (id === e.id) drawn = prev.z + (curr.z - prev.z) * plan.alpha + originZ; }
+      other = { drawn, body, mode: e.mode };
+    }
+    pictures.push({ at: v, call, ms, shift, z: carPrev.z + (carCurr.z - carPrev.z) * plan.alpha + originZ, other });
     sim.syncRunTime(call / 1000);
     if (step > 0 && schedule.due(call)) {
       fillCarState(sim.snapshot, 0, rec);
@@ -279,6 +288,23 @@ export function trafficBeside(me: Drive, before = false): { shakes: Float64Array
   const at = (ms: number): number => scheduledCar(TRAFFIC, id, ms / 1000)!.z, even = pictures.reduce((s, p) => s + p.ms - p.at, 0) / pictures.length;
   const off = pictures.map((p) => at(p.ms + (before ? 0 : p.shift)) - at(p.at + even));
   return { shakes: shaking(off, 30), gap: pictures.reduce((s, p) => s + at(p.ms) - p.z, 0) / pictures.length, speed: scheduledCar(TRAFFIC, id, half.ms / 1000)!.velocity };
+}
+
+/**
+ * We drive past a traffic car in the lane beside it, 5 m/s faster: near us its body is made ready for a blow and let go again (promotion.ts).
+ * How its picture strays from an even drive, picture by picture, and how far picture and body are apart at most, metres; and what its body was on the way.
+ */
+export function passing(seed: number, seconds: number, page: PageTiming): { strays: Float64Array; apart: number; modes: string } {
+  const road = new Road(seed), cars: TrafficCar[] = [], n = carsInRange(TRAFFIC, 0, 900, 1600, cars, [0]);
+  // One that goes evenly itself.
+  const even = (id: number, t: number): boolean => { const a = scheduledCar(TRAFFIC, id, t)!, b = scheduledCar(TRAFFIC, id, t + 1)!; return Math.abs(b.velocity - a.velocity) < 0.2 && Math.abs(b.offset - a.offset) < 0.2; };
+  let c: TrafficCar | undefined;
+  for (let i = 0; i < n && !c; i++) if (Array.from({ length: seconds }, (_, t) => t).every((t) => even(cars[i].id, t))) c = { ...cars[i] };
+  if (!c) throw new Error('nobody goes evenly');
+  const { id } = c, d = drive({ seed, kmh: 3.6 * (c.velocity + 5), seconds, page, from: c.z - 45, steady: true, passing: id }), pictures = d.pictures.filter((p) => p.at > 2000 && p.other);
+  const lead = pictures.reduce((s, p) => s + p.ms - p.at, 0) / pictures.length, at = (ms: number): number => { const k = scheduledCar(TRAFFIC, id, ms / 1000)!; return road.pointAt(k.z, k.offset).z; };
+  const modes = pictures.map((p) => p.other!.mode).filter((m, i, all) => m !== all[i - 1]).join(', ');
+  return { strays: Float64Array.from(pictures, (p) => p.other!.drawn - at(p.at + lead)), apart: pictures.reduce((m, p) => Math.max(m, Math.abs(p.other!.drawn - p.other!.body)), 0), modes };
 }
 
 /** One number of every picture: what was shown minus what was real, from second `from` on. */
