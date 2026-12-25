@@ -163,6 +163,11 @@ describe('RoadLights', () => {
     expect(WORLD.kdBehind.value.x).toBe(0); expect(WORLD.kdBehind.value.z).toBeGreaterThan(80);
     lights.follow(own, straight); expect(WORLD.kdBehind.value.w).toBe(0);
   });
+  it('turns as pale in rain as what it shines on, also on Low, where each material makes its own screen colours', () => {
+    const scene = new THREE.Scene(); void new Glows(scene, 2);
+    const uniforms = scene.children.map((o) => ((o as THREE.Mesh).material as THREE.ShaderMaterial).uniforms);
+    expect(uniforms).toHaveLength(2); for (const u of uniforms) expect(u.kdPale).toBe(WORLD.kdPale);
+  });
   it('never writes past its buffers', () => {
     const { glows, lights } = setup(); lights.level = 1;
     for (let i = 0; i < 2000; i++) lights.car(trafficCar('sedan'), at, straight, 30, 1);

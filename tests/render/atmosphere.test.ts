@@ -18,9 +18,9 @@ describe('lightOf', () => {
     const c = newConditions();
     for (const weather of WEATHERS) for (let hour = 0; hour < 24; hour += 0.1) {
       conditionsAt(1, { weather, time: 'day' }, 0, c); c.hour = hour;
-      const { dirX, dirZ, elevation, ...rest } = lightOf(c, newLight());
+      const { dirX, dirZ, fireX, fireZ, cloudX, cloudZ, elevation, ...rest } = lightOf(c, newLight());
       for (const v of flat(rest as Light)) { if (!(v >= 0 && v < 12)) throw new Error(`${weather} ${hour}: ${v}`); }
-      expect(Math.hypot(dirX, rest.dirY, dirZ)).toBeCloseTo(1); expect(elevation).toBeLessThan(60);
+      expect(Math.hypot(dirX, rest.dirY, dirZ)).toBeCloseTo(1); expect(Math.hypot(fireX, rest.fireY, fireZ)).toBeCloseTo(1); expect(Math.hypot(cloudX, cloudZ)).toBeLessThanOrEqual(1); expect(elevation).toBeLessThan(60);
     }
   });
 
@@ -47,6 +47,10 @@ describe('lightOf', () => {
           for (const k of ['skyTop', 'skyMid', 'skyLow', 'fire', 'fog', 'haze', 'above', 'below'] as const) for (let i = 0; i < 3; i++) if (jump(l[k][i], p[k][i]) > 0.02) throw new Error(`${weather}: ${k} at ${hour}`);
           for (const k of ['ambient', 'exposure', 'lamps', 'carLights', 'beam', 'sunPower', 'bloom', 'vignette', 'colour', 'clouds', 'fogNear', 'fogFar', 'stars', 'shade', 'airLit'] as const) if (jump(l[k], p[k]) > 0.05) throw new Error(`${weather}: ${k} at ${hour}`);
           if (jump(l.mist, p.mist) > 0.0001) throw new Error(`${weather}: mist at ${hour}`);
+          // What burns along the horizon and what the clouds are lit from do not leap with the light: the glow stays where the sun went down, and there is none any more when it goes to where the sun will rise.
+          const burning = (a: Light) => a.fire.flatMap((f) => [f * a.fireX, f * a.fireY, f * a.fireZ]), was = burning(p);
+          if (burning(l).some((v, i) => jump(v, was[i]) > 0.02)) throw new Error(`${weather}: the fire leaps at ${hour}`);
+          if (Math.hypot(l.cloudX - p.cloudX, l.cloudZ - p.cloudZ) > 0.02) throw new Error(`${weather}: the light on the clouds leaps at ${hour}`);
           if (Math.hypot(l.dirX - p.dirX, l.dirY - p.dirY, l.dirZ - p.dirZ) > 0.05 && Math.min(l.sunPower, p.sunPower) > 0.03) throw new Error(`${weather}: direction at ${hour}`);
         }
         before = l;

@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { WORLD } from './worldShading';
 
 const MAX_GLOWS = 1100;
+/** (Counted in rush hour at night in heavy rain, on High: 83 at the most, streaks among them; seven friends and police cars bring some 40 more.) */
 const MAX_POOLS = 280;
 const GLOW_FLOATS = 10;
 const POOL_FLOATS = 16;
@@ -96,6 +97,7 @@ export class Glows {
   private readonly pools: THREE.InstancedMesh;
   private readonly uniforms = {
     uHaze: { value: 0 }, uPixel: { value: 0.0012 }, fogNear: { value: 1 }, fogFar: { value: 100 },
+    kdPale: WORLD.kdPale, // (on Low each material makes its own screen colours, tone.ts; else the last pass does)
   };
   private n = 0;
   private nPools = 0;

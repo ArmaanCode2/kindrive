@@ -49,6 +49,7 @@ describe('PlayerCarView', () => {
     expect(casts()).toEqual([false, false, true, true]);
     for (const m of shades) { expect(m.layers.mask).toBe(1 << SHADOW_LAYER); expect(m.geometry.index!.count).toBeGreaterThan(0); }
     expect(shades[1].instanceMatrix).toBe(turning.instanceMatrix);
+    for (const [i, m] of [body, turning].entries()) { expect(m.instanceColor).not.toBeNull(); expect(shades[i].instanceColor).toBe(m.instanceColor); } // (or each start compiles one more shader, for nothing)
     v.setShadows(false); expect(casts()).toEqual([false, false, false, false]);
     v.setShadows(true); expect(casts()).toEqual([false, false, true, true]);
     v.setVisible(true, true); expect(shades[0].layers.mask).toBe(1 << SHADOW_LAYER); // (from the seat the sun still sees it)

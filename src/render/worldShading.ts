@@ -70,7 +70,7 @@ export const VOLUME = { columns: 8, near: 4, far: 260, most: 1.4 } as const;
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
 export const WORLD = {
-  kdSkyTop: v3(), kdSkyMid: v3(), kdSkyLow: v3(), kdFire: v3(), kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(), kdDark: { value: 0 },
+  kdSkyTop: v3(), kdSkyMid: v3(), kdSkyLow: v3(), kdFire: v3(), kdFireDir: v3(), kdCloudDir: { value: new THREE.Vector2() }, kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(), kdDark: { value: 0 },
   /** The floating origin along the road, for wheels that turn by the way travelled. */
   kdOriginZ: { value: 0 },
   /** How far the clouds have come, in turns of the noise, and how much of the sun they take from the land below. */
@@ -119,16 +119,16 @@ export const WORLD = {
  * kdGlow( d ): what the air in direction d has of the sun and of the fire along the horizon under it, for the sky and for all that lies far off.
  */
 export const SUN_GLOW = /* glsl */`
-uniform vec3 kdSkyMid, kdFire;
+uniform vec3 kdSkyMid, kdFire, kdFireDir;
 vec3 kdDome( vec3 d ) {
 	float u = sqrt( clamp( d.y, 0.0, 1.0 ) );
 	return mix( mix( kdSkyLow, kdSkyMid, u ), mix( kdSkyMid, kdSkyTop, u ), u );
 }
 vec3 kdGlow( vec3 d ) {
-	float s = max( dot( d, kdSunDir ), 0.0 );
-	s *= s;
-	vec3 fire = kdFire * s;
-	s *= s;
+	// (After sunset the light comes from the moon, and the fire is still where the sun went down.)
+	float s = max( dot( d, kdSunDir ), 0.0 ), f = max( dot( d, kdFireDir ), 0.0 );
+	vec3 fire = kdFire * ( f * f );
+	s *= s; s *= s;
 	float t = s * s;
 	return kdSun * ( kdDisc * ( 0.05 * s + 0.12 * t * t ) ) + fire;
 }
@@ -275,8 +275,8 @@ vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 /** Colour of the sky in direction d, without clouds and disc; of the vault for a place in a tunnel. */
 vec3 kdSkyAt( vec3 d ) {
 	if ( kdCover >= 1.0 ) return kdTubeSeen( d );
-	float toSun = max( dot( d, kdSunDir ), 0.0 );
-	vec3 c = kdDome( d ) + kdSun * kdDisc * ( 0.035 * pow( toSun, 6.0 ) ) + kdFire * ( toSun * toSun * max( 1.0 - 3.0 * d.y, 0.0 ) );
+	float toSun = max( dot( d, kdSunDir ), 0.0 ), toFire = max( dot( d, kdFireDir ), 0.0 );
+	vec3 c = kdDome( d ) + kdSun * kdDisc * ( 0.035 * pow( toSun, 6.0 ) ) + kdFire * ( toFire * toFire * max( 1.0 - 3.0 * d.y, 0.0 ) );
 	c = mix( kdBelow, c, smoothstep( -0.12, 0.02, d.y ) );
 	return kdCover > 0.0 ? mix( c, kdTubeSeen( d ), kdCover ) : c;
 }
@@ -546,13 +546,15 @@ const FRAGMENT_COLOR = /* glsl */`
 	float kdOpenSky = 1.0; // how much of the sky lights this place: less in a corner. (The sun and the lamps are not asked.)
 	${WORKS_COLOR}
 	${POLICE_COLOR}
-	#if defined( KD_ROAD ) && defined( USE_SHADOWMAP )
+	#ifdef KD_ROAD
+	#ifdef USE_SHADOWMAP
 	{
 		// Beside the middle wall (0.8 m high) and under the rail outside.
 		vec2 kdOff = max( vec2( abs( vKdLane.x ) - ${ASPHALT_INNER.toFixed(2)}, ${(ROAD.outerEdge + 0.2).toFixed(2)} - abs( vKdLane.x ) ), 0.0 );
 		kdOff = max( 1.0 - kdOff * vec2( 0.62, 0.75 ), 0.0 );
 		kdOpenSky -= ${CORNERS.toFixed(2)} * dot( vec2( 0.55, 0.3 ), kdOff * kdOff );
 	}
+	#endif
 	vec4 kdSoft = vec4( 0.5 );
 	if ( kdRained > 0.0 ) kdSoft = texture2D( kdNoise, vKdLane * vec2( 0.031, ${G.puddles} ) ); // (asked of the uniform: a picture may only be read behind what is the same for all pixels)
 	float kdPuddle = kdWet > 0.0 ? smoothstep( 1.02 - 0.52 * kdWet, 1.16 - 0.52 * kdWet, kdSoft.r * 0.7 + kdSoft.g * 0.55 ) : 0.0;
@@ -1138,6 +1140,8 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
   w.kdHaze.value.fromArray(l.haze);
   w.kdSun.value.fromArray(l.sun).multiplyScalar(Math.max(l.sunPower, 0.25 * l.disc));
   w.kdSunDir.value.set(l.dirX, l.dirY, l.dirZ);
+  w.kdFireDir.value.set(l.fireX, l.fireY, l.fireZ);
+  w.kdCloudDir.value.set(l.cloudX, l.cloudZ);
   w.kdBelow.value.fromArray(l.below).multiplyScalar(0.35 * l.ambient);
   w.kdLampColor.value.fromArray(l.lamp).multiplyScalar(LAMP.light * l.lamps);
   w.kdDisc.value = l.disc;
