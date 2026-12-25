@@ -29,16 +29,18 @@ try {
       }, Number(E.CARS ?? 7));
       await p.waitForTimeout(2500);
       // SAME=1: the shader texts of the version before ours (from its own page server), in the same page: each paint material gets a twin with them, and every other picture is drawn with the twins.
-      if (E.SAME) console.log('   ', await p.evaluate(async () => {
+      if (E.SAME) console.log('   ', await p.evaluate(async (variants) => {
         const base = await import('http://127.0.0.1:5399/src/render/worldShading.ts'), twins = new Map(), all = [];
         __game.ctx.scene.traverse((o) => {
           const M = o.material; if (!M || Array.isArray(M)) return; const kind = /^kd-(paint|traffic|glass|screen|faded)$/.exec(M.customProgramCacheKey?.() ?? '')?.[1]; if (!kind) return;
           if (!twins.has(M)) { const c = M.clone(), was = { defines: {} }; base.patchSurface(was, kind); c.defines = { ...M.defines }; c.onBeforeCompile = (sh, r) => { const t = { uniforms: {}, vertexShader: sh.vertexShader, fragmentShader: sh.fragmentShader }; M.onBeforeCompile(sh, r); was.onBeforeCompile(t, r); sh.vertexShader = t.vertexShader; sh.fragmentShader = t.fragmentShader; }; c.customProgramCacheKey = () => `old-${kind}`; twins.set(M, c); }
           all.push([o, M, twins.get(M)]);
         });
-        window.__use = (t) => { for (const [o, a, b] of all) o.material = t === 'old' ? b : a; };
+        const more = {}; // VARIANTS=name::text=>text@@text=>text##name::…: twins of our own shader with a piece of it changed, to see what that piece costs
+        for (const v of variants.split('##').filter(Boolean)) { const [name, rules] = v.split('::'), made = (more[name] = new Map()); for (const M of twins.keys()) { const c = M.clone(); c.defines = { ...M.defines }; c.onBeforeCompile = (sh, r) => { M.onBeforeCompile(sh, r); for (const x of rules.split('@@')) { const [a, b] = x.split('=>'); if (!sh.fragmentShader.includes(a)) console.error('GL variant finds nothing: ' + name); sh.fragmentShader = sh.fragmentShader.split(a).join(b); } }; c.customProgramCacheKey = () => name + M.customProgramCacheKey(); made.set(M, c); } }
+        window.__use = (t) => { const made = more[t]; for (const [o, a, b] of all) o.material = t === 'old' ? b : made ? made.get(a) : a; };
         return `${twins.size} materials on ${all.length} things have a twin`;
-      }));
+      }, E.VARIANTS ?? ''));
       await p.evaluate(() => __freeze());
     }
     if (tier === (E.TIERS ?? 'mid,high').split(',')[0]) console.log(await pages[0].evaluate(() => { const gl = __game.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); return gl.getParameter(x.UNMASKED_RENDERER_WEBGL); }));
@@ -60,8 +62,8 @@ try {
       if (E.DRY) for (const [p, t] of r % 2 ? [[pages[0], 'on'], [pages[1], 'off']] : [[pages[1], 'off'], [pages[0], 'on']]) all[t].push(...(await p.evaluate((t) => __run(30, [t]), t))[t]);
       else { const g = await pages[0].evaluate((t) => __run(40 * t.length, t), TAGS); for (const t of TAGS) all[t].push(...g[t]); }
     }
-    if (E.SAME) all.off = all.old; const [a, c] = [mid(all.off), mid(all.on)]; console.log(E.SAME ? `same page, ${E.SKY ?? 'storm-night'}` : E.DRY ? `against before, ${E.SKY ?? 'clear-day'}` : 'rain', tier, `without ${a.toFixed(3)} ms, with ${c.toFixed(3)} ms: +${(c - a).toFixed(3)} ms, ${((a / c - 1) * 100).toFixed(1)} % pictures a second; fifth best ${low(all.off).toFixed(3)} / ${low(all.on).toFixed(3)}, ${all.on.length} pictures each`);
-    for (const t of TAGS) if (t !== 'on' && t !== 'off' && t !== 'old') console.log('   ', t, `+${(mid(all[t]) - a).toFixed(3)} ms`);
+    const offs = [...all.off]; if (E.SAME) all.off = all.old; const [a, c] = [mid(all.off), mid(all.on)]; console.log(E.SAME ? `same page, ${E.SKY ?? 'storm-night'}` : E.DRY ? `against before, ${E.SKY ?? 'clear-day'}` : 'rain', tier, `without ${a.toFixed(3)} ms, with ${c.toFixed(3)} ms: +${(c - a).toFixed(3)} ms, ${((a / c - 1) * 100).toFixed(1)} % pictures a second; fifth best ${low(all.off).toFixed(3)} / ${low(all.on).toFixed(3)}, ${all.on.length} pictures each`);
+    for (const t of TAGS) if (t !== 'on' && t !== 'old' && (t !== 'off' || E.SAME)) console.log('   ', t, `+${(mid(t === 'off' ? offs : all[t]) - a).toFixed(3)} ms`);
     if (E.SHOT && E.SAME) for (const t of ['old', 'on']) { await pages[0].evaluate((t) => __run(3, [t]), t); await pages[0].screenshot({ path: `temp/tools/out/drops/same-${tier}-${E.GPU}-${E.SKY ?? 'storm-night'}-${t}.jpg`, type: 'jpeg', quality: 92 }); }
     if (E.SHOT) await pages[0].screenshot({ path: `temp/tools/out/drops/cost-${tier}-${E.GPU}.jpg`, type: 'jpeg', quality: 88 });
     for (const p of pages) await p.context().close();
