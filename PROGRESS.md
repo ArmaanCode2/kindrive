@@ -35,6 +35,7 @@
 | Computer players | all pass on `3d1250f` (room, last one out with 2, 3 and 8, chase 2 and 3, Co-pilot 2 and 5) and `d984204` (chase with 8), chases also over lines of 300 and 500 ms; at 1.4 s from page to page the police catch nobody |
 | A look at the finished build | done, on the built files in Brave: 301 shader programs without a fault on every level, the start of a drive in rain, fog at 200 km/h, Co-pilot with three players to the gate, Medium on the AMD chip. Found and repaired: the first start on Low stood still for 12 s (what the mirrors need was not made beside the page; now 1 s at most, `compileAhead` in `glass.ts`); whoever said "I'm ready" before their page had a road began with a dark screen (now the room hears of it when the road is there, `sayReady` in `app.ts`) |
 | Live | since 2026-12-25, build fca2846d21 (protocol 21; the one before was 97e4cd8c72): every file as built, two players in one room drove without an error |
+| Next: four new cars | asked for by the owner on 2026-12-25: Alto (hatchback), Wrangler (heavy), Nano and Ferrari (sports), one after the other, each with a design review by Claude and one by Gemini Helium xhigh. Nothing built yet; facts, order and traps in `temp/handoff-four-cars.md` |
 
 The phases of `temp/plan-modes-later.md`:
 
