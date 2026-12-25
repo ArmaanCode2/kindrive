@@ -28,9 +28,10 @@ export class StartMenu {
   private readonly buttons: HTMLButtonElement[] = [];
   private readonly taglineEl: HTMLParagraphElement;
   /** Weather, time of day and traffic: for solo runs; in a room the leader picks them. */
-  private readonly sky: HTMLElement;
+  /** What is picked for a drive alone. */
+  private readonly solo: readonly HTMLElement[];
 
-  constructor(root: HTMLElement, private readonly actions: MenuActions, nickname: string, cars: HTMLElement, sky: HTMLElement) {
+  constructor(root: HTMLElement, private readonly actions: MenuActions, nickname: string, cars: HTMLElement, ...solo: HTMLElement[]) {
     this.panel = el('div', 'panel menu');
     this.panel.hidden = true;
     const sign = el('div', 'sign');
@@ -87,11 +88,11 @@ export class StartMenu {
     this.statusEl.setAttribute('role', 'status');
     this.statusEl.hidden = true;
 
-    this.sky = sky;
+    this.solo = solo;
     // A room link is often opened on a phone first: say at once what is missing there.
     const note = el('p', 'lobby-banner', 'Driving needs a keyboard or a gamepad. Open this page on a computer.');
     note.hidden = !(matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
-    this.panel.append(sign, note, nickLabel, cars, sky, this.homeRow, this.bestEl, this.joinRow, this.statusEl);
+    this.panel.append(sign, note, nickLabel, cars, ...solo, this.homeRow, this.bestEl, this.joinRow, this.statusEl);
     root.append(this.panel);
 
     for (const input of [this.nicknameInput, this.codeInput]) {
@@ -129,7 +130,7 @@ export class StartMenu {
     this.homeRow.hidden = false;
     this.showBest();
     this.joinRow.hidden = true;
-    this.sky.hidden = false;
+    for (const e of this.solo) e.hidden = false;
     this.taglineEl.textContent = 'An endless highway, alone or with friends.';
     this.setBusy(false);
     this.setStatus(null);
@@ -141,7 +142,7 @@ export class StartMenu {
     this.homeRow.hidden = true;
     this.bestEl.hidden = true;
     this.joinRow.hidden = false;
-    this.sky.hidden = true;
+    for (const e of this.solo) e.hidden = true;
     this.taglineEl.textContent = code ? `Join your friends in room ${code}.` : 'Drive with your friends: ask them for the code of their room.';
     this.setBusy(false);
     this.codeLabel.hidden = code !== '';

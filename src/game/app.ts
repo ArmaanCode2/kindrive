@@ -71,8 +71,6 @@ export class App {
     this.nickname = loadNickname(this.local);
     const soloSky = skyPicker((sky) => store.update({ sky }), (traffic) => store.update({ traffic }));
     const soloBack = switchPicker('solo-endless', 'Endless respawns', 'After a crash you are back on the road a moment later. The way to the first crash counts for your record.', (endless) => store.update({ endless }));
-    const soloRoad = document.createElement('div');
-    soloRoad.append(soloSky.root, soloBack.root);
     store.subscribe((s) => {
       soloBack.show(s.endless, true);
       soloSky.show(s.sky, s.traffic, true);
@@ -87,7 +85,7 @@ export class App {
       create: (nickname) => void this.create(nickname),
       join: (code, nickname) => this.join(code, nickname),
       best: () => bestLine(game.best.value, game.speedUnits),
-    }, this.nickname, driverPickers(store), soloRoad);
+    }, this.nickname, driverPickers(store), soloSky.root, soloBack.root);
     this.lobby = new LobbyScreen(uiRoot, {
       toggleReady: () => this.session?.toggleReady(),
       removePlayer: (id) => this.session?.removePlayer(id),
