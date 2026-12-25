@@ -181,6 +181,7 @@ export class App {
     const code = roomCodeFromPath(location.pathname);
     this.asked++;
     if (this.session && this.session.code === code) return;
+    this.made = '';
     this.closeSession();
     this.lobby.hide();
     this.game.showMenu();
@@ -198,7 +199,10 @@ export class App {
 
   /** Counts what the player asked for: a new room that comes after they went elsewhere (the browser's Back) is not joined. */
   private asked = 0;
-  /** The room this page made, until we have been in it: it starts with the weather, time and traffic picked in the menu. */
+  /**
+   * The room this page made, until we have been in it: it starts with the weather, time and traffic picked in the menu. Its code comes
+   * into the address only when we are in (render): whoever is in first leads, and before that nobody else can have the link.
+   */
   private made = '';
   /** How many were in the room, and whether the results were on screen, when we last looked: what changes is heard. */
   private here = 0;
@@ -229,6 +233,7 @@ export class App {
       const code = await createRoom();
       if (mine !== this.asked) return;
       this.made = code;
+      history.pushState(null, '', '/'); // (the step from the menu into the room: Back leads out of it from now on)
       this.join(code, nickname);
     } catch (err) {
       if (mine !== this.asked) return;
@@ -242,7 +247,7 @@ export class App {
     saveNickname(this.local, nickname);
     this.closeSession();
     const path = `${ROOM_LINK_PREFIX}${code}`;
-    if (location.pathname !== path) history.pushState(null, '', path);
+    if (code !== this.made && location.pathname !== path) history.pushState(null, '', path);
     writeKey(this.tab, ACTIVE_ROOM_KEY, code);
     const mine = ++this.asked;
     this.menu.setBusy(true, 'Joining…'); // (until its file is here: mostly it is)
@@ -278,6 +283,7 @@ export class App {
 
   private leave(): void {
     this.asked++;
+    this.made = '';
     this.closeSession();
     writeKey(this.tab, ACTIVE_ROOM_KEY, '');
     history.replaceState(null, '', '/');
@@ -331,7 +337,10 @@ export class App {
 
   private render(session: MultiplayerSession, state: LobbyState): void {
     if (session !== this.session) return;
-    if (state.room) this.made = ''; // from now on the room knows better
+    if (state.room && this.made) { // from now on the room knows better
+      if (session.code === this.made) history.replaceState(null, '', `${ROOM_LINK_PREFIX}${session.code}`);
+      this.made = '';
+    }
     const view = lobbyView(state);
     // A run just ended: everyone keeps watching it (the epilogue), then the results, then the lobby.
     const results = state.room?.results ?? null;
