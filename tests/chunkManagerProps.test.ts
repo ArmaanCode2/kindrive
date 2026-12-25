@@ -317,6 +317,7 @@ describe('the shadows of plants on the land', () => {
     origin = 0;
     const scene = new THREE.Scene(), mat = () => new THREE.MeshBasicMaterial();
     const mgr = new ChunkManager(new Road(SHOWS_ALL), fakePhysics, scene, mat(), mat(), mat(), mat(), mat(), mat(), true);
+    let furthest = 0;
     for (const eye of [0, 90]) for (const z of [700, 2200, 3300]) {
       mgr.update(z, false, z + eye);
       const g = mgr.plantShadows.mesh.geometry as THREE.InstancedBufferGeometry, rise = g.getAttribute('rise'), spot = g.getAttribute('spot');
@@ -325,9 +326,16 @@ describe('the shadows of plants on the land', () => {
       for (let i = 0; i < g.instanceCount; i++) if (rise.getW(i) >= MAPPED) marked.push(spot.getZ(i));
       expect(marked.sort((a, b) => a - b)).toEqual(inMap.sort((a, b) => a - b));
       for (const at of inMap) { expect(at).toBeGreaterThan(z - 49); expect(at).toBeLessThan(z + 67 + SHADOW_AHEAD); }
+      // Who looks back has the map before them there, and so its trees.
+      for (let i = 0; i < 12; i++) mgr.update(z, true, z + eye);
+      const back = scene.children.filter((o): o is THREE.InstancedMesh => o instanceof THREE.InstancedMesh && o.userData.kind !== undefined).flatMap(shown);
+      for (const at of back) { expect(at).toBeGreaterThan(z - 49 - SHADOW_AHEAD); expect(at).toBeLessThan(z + 67); }
+      furthest = Math.min(furthest, ...back.map((at) => at - z));
+      for (let i = 0; i < 12; i++) mgr.update(z, false, z + eye);
       // Driving on under a camera that stands still beside the road chooses anew.
       if (inMap.length) { const before = marked.length; mgr.update(z + 60, false, z + eye); expect(before).toBeGreaterThan(0); for (let i = 0; i < g.instanceCount; i++) if (rise.getW(i) >= MAPPED) expect(spot.getZ(i)).toBeGreaterThan(z + 60 - 49); }
     }
+    expect(furthest).toBeLessThan(-48); // (there was one that far behind, or this proves nothing)
   });
 
   it('does not hang in the air over the lanes', () => {
