@@ -741,7 +741,7 @@ export class MultiplayerSession {
   get guiding(): boolean { return this.team !== null && guideOf(this.state.room?.players ?? [], this.myCar())?.id === this.state.you; }
 
   /** How long ago what we see was, ms; 0 where nothing has shown yet how late places come (the start: until then the view waits as far back as it can). */
-  get pictureLateMs(): number { return this.liveSeen && this.runMs() > MAX_PLAYBACK_DELAY_MS ? this.viewLagMs : 0; }
+  get pictureLateMs(): number { return this.liveSeen && this.presentRunMs() > MAX_PLAYBACK_DELAY_MS ? this.viewLagMs : 0; }
 
   /** Ask for teams for everybody (in the lobby). */
   makeTeams(): void {

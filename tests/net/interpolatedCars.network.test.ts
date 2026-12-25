@@ -248,7 +248,10 @@ describe('Playback timeline: 20 Hz, 150 ms +-50 ms with 200 ms stalls every 5 s 
       const stalls: LinkProfile = { delayMs: 150, jitterMs: 50, stallEveryMs: 10_000, stallMs: 1200 };
       const r = runNet({ name: 'held stalls', seed: 3, legs: [stalls], watch: true, warmupMs: 1000 }, viewer);
       console.log(describeNet(`1.2 s stalls every 10 s, watched, ${vname}`, r));
-      expect(r.staleFraction).toBeLessThan(0.005); // the other cars, sent up to 50 ms before the watched one
+      // The other cars, sent up to 50 ms before the watched one, while the world waits: at the first two stalls. The second
+      // one finds the short delay again (a single standstill is forgotten soon); from then on the line counts as a bad one.
+      expect(r.staleFraction).toBeLessThan(0.01);
+      expect(runNet({ name: 'held stalls', seed: 3, legs: [stalls], watch: true, warmupMs: 25_000 }, viewer).staleFraction).toBe(0);
       expect(r.p95ErrorAll).toBeLessThan(0.1);
       expect(r.maxResidualAll).toBeLessThan(0.5);
     });

@@ -378,7 +378,7 @@ describe('PlaybackClock', () => {
       const stands: [number, number][] = []; for (let at = 10_000; at < 60_000; at += every) stands.push([at, ms]);
       const w = watchLine(calm, stands, 60), from = 10_000 + 2 * every + ms + 2000, least = -most(w.seen, (x) => -x.late, from), top = most(w.seen, (x) => x.late, from);
       console.log(`[${ms} ms every ${every} ms] ${least.toFixed(0)}-${top.toFixed(0)} ms late, starved ${(100 * w.starved(from, 60_000)).toFixed(1)}%`);
-      expect(top - least).toBeLessThan(120); expect(least).toBeGreaterThan(ms); expect(w.starved(from, 60_000)).toBeLessThan(0.01);
+      expect(top - least).toBeLessThan(0.2 * ms); expect(least).toBeGreaterThan(ms); expect(w.starved(from, 60_000)).toBeLessThan(0.01);
     });
 
     it('a line that has become slow for good gets its long delay, and loses it soon after it is quick again', () => {
