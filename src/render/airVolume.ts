@@ -28,8 +28,8 @@ export const CONE_WIDE = 47;
 const CONE_EDGE = Math.cos((CONE_WIDE * Math.PI) / 180) ** 2;
 
 export type VolumeLevel = 'off' | 'mid' | 'high';
-/** What a quality level has: Low nothing, and neither has a card that draws straight to the canvas. */
-export const volumeLevel = (tier: Pick<Tier, 'name' | 'hdr'>): VolumeLevel => (!tier.hdr || tier.name === 'low' ? 'off' : tier.name === 'high' ? 'high' : 'mid');
+/** What a quality level has: Low nothing, and neither has a card that draws straight to the canvas. Nor a player who switched shadows off: without them the shaders do not know how to read it (kdInAir). */
+export const volumeLevel = (tier: Pick<Tier, 'name' | 'hdr' | 'shadowMapSize'>): VolumeLevel => (!tier.hdr || tier.shadowMapSize === 0 || tier.name === 'low' ? 'off' : tier.name === 'high' ? 'high' : 'mid');
 /** Cells across, up and deep; street lamps ahead (each post has two) and lamps of cars that light the air. */
 const LEVELS = { mid: { x: 96, y: 54, z: 24, posts: 3, cars: 4 }, high: { x: 160, y: 90, z: 32, posts: 5, cars: 8 } } as const;
 const MOST_POSTS = LEVELS.high.posts, MOST_CARS = LEVELS.high.cars;

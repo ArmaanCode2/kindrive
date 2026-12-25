@@ -86,7 +86,7 @@ export const WORLD = {
   /** The headlights of the car behind ours: their place, and how strong they shine on our back, 0: nobody is there (roadLights.ts). */
   kdBehind: { value: new THREE.Vector4() },
   /** 1: cars have their edge of light (RIM); 0 on Low, which has no time for it. */
-  kdRim: { value: 1 },
+  kdEdgeOn: { value: 1 },
   /** How wide one pixel of the picture is, one metre away: a reflector is never drawn smaller than about that. */
   kdPixel: { value: 0 },
   /** Height of the road where the camera is. */
@@ -202,7 +202,7 @@ export const PARS = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdSun, kdSunDir, kdBelow, kdLampColor, kdHeadPos, kdHeadDir, kdMist;
 uniform float kdDisc, kdWet, kdRain, kdTime, kdHead, kdCarLights, kdSea, kdFine, kdRoadY;
 uniform vec4 kdBehind;
-uniform float kdRim;
+uniform float kdEdgeOn;
 uniform float kdPixel;
 uniform vec3 kdShore;
 uniform vec2 kdDrift;
@@ -254,14 +254,17 @@ vec3 kdInAir( vec3 p, vec3 c, vec3 air, float far ) {
 		far = 1.0 - exp( - min( thick, 8.0 ) ) * ( 1.0 - far );
 	}
 	vec3 lit = vec3( 0.0 );
+	// (Low has neither shadows nor this fog; even code that is never run took one picture in twenty of its time.)
+	#ifdef USE_SHADOWMAP
 	if ( kdVolumeDeep > 0.0 ) {
 		vec4 body = kdVolumeOf( t );
 		// (Between the banks the air is clearer than it was; and however many lie on the way, they add no more than VOLUME.most: nobody sees less far than before.)
 		if ( kdVolumeThin > 0.0 ) far = 1.0 - pow( max( 1.0 - far, 0.0 ), 1.0 - kdVolumeThin ) * exp( - body.a / ( 1.0 + body.a * ${(1 / VOLUME.most).toFixed(4)} ) );
 		lit = body.rgb;
 	}
+	#endif
 	#ifndef KD_GLASS
-	else if ( kdAirLit > 0.0 ) lit = kdAirLight( w / t, t );
+	if ( kdVolumeDeep <= 0.0 && kdAirLit > 0.0 ) lit = kdAirLight( w / t, t );
 	#endif
 	c = mix( c, air + kdGlow( w / t ), far );
 	#ifndef KD_GLASS
@@ -543,7 +546,7 @@ const FRAGMENT_COLOR = /* glsl */`
 	float kdOpenSky = 1.0; // how much of the sky lights this place: less in a corner. (The sun and the lamps are not asked.)
 	${WORKS_COLOR}
 	${POLICE_COLOR}
-	#ifdef KD_ROAD
+	#if defined( KD_ROAD ) && defined( USE_SHADOWMAP )
 	{
 		// Beside the middle wall (0.8 m high) and under the rail outside.
 		vec2 kdOff = max( vec2( abs( vKdLane.x ) - ${ASPHALT_INNER.toFixed(2)}, ${(ROAD.outerEdge + 0.2).toFixed(2)} - abs( vKdLane.x ) ), 0.0 );
@@ -867,14 +870,15 @@ ${DROPS_SHARE}		// (Over metal flakes, where one looks straight at it, the lacqu
 		if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
 ${dropsGlint(LAMP)}
 		#ifndef KD_GLASS
-		if ( kdRim > 0.0 ) {
+		if ( kdEdgeOn > 0.0 ) {
 			// The edge of light: as thin as where the body turns away from us. Most of it in the car's own colour, so that one still tells whose car it is; and less where a lamp shines on it.
 			float kdEdge = 1.0 - kdFacing;
 			kdEdge *= kdEdge; kdEdge *= kdEdge * kdOpen * kdCoat * ( 1.0 - kdCover ); // (what is inside has no lacquer)
-			float kdDark = clamp( kdLampColor.g * 0.66, 0.0, 1.0 );
-			vec3 kdCool = ( kdSkyMid * 1.8 + kdSkyLow * 0.6 + kdSun * ( 0.4 * kdDark ) ) / ( 1.0 + 5.0 * kdLocal.g );
+			float kdLate = clamp( kdLampColor.g * 0.66, 0.0, 1.0 );
+			vec3 kdCool = ( kdSkyMid * 1.8 + kdSkyLow * 0.6 + kdSun * ( 0.4 * kdLate ) ) / ( 1.0 + 5.0 * kdLocal.g );
 			vec3 kdTint = mix( vec3( 1.0 ), diffuseColor.rgb / max( max( diffuseColor.r, diffuseColor.g ), max( diffuseColor.b, 0.08 ) ), 0.8 );
-			outgoingLight += kdCool * kdTint * ( kdEdge * ( 0.55 + 0.45 * kdN.y ) * mix( ${RIM.day.toFixed(2)}, ${RIM.night.toFixed(2)}, kdDark ) );
+			kdCool = mix( kdCool, kdTint * dot( kdCool, vec3( 0.3, 0.4, 0.3 ) ), 0.7 ); // (the night's light is blue: a red car would have no edge at all)
+			outgoingLight += kdCool * ( kdEdge * ( 0.55 + 0.45 * kdN.y ) * mix( ${RIM.day.toFixed(2)}, ${RIM.night.toFixed(2)}, kdLate ) );
 			if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * kdTint * ( ${RIM.sun.toFixed(2)} * kdDisc * kdEdge * clamp( 1.2 - 2.5 * kdSunDir.y, 0.0, 1.0 ) * smoothstep( 0.1, 0.9, - dot( kdV, kdSunDir ) ) );
 			if ( kdBehind.w > 0.0 ) {
 				vec3 kdTo = kdBehind.xyz - vKdWorld;

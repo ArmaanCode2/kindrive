@@ -100,6 +100,15 @@ describe('tunnels and high bridges in the shaders', () => {
   });
 });
 
+describe('the shared numbers', () => {
+  it('are not hidden by a name of the shader\'s own: it would read that instead, and nobody would be told', () => {
+    for (const kind of ['road', 'prop', 'plant', 'leaf', 'town', 'paint', 'traffic', 'glass', 'screen', 'faded', 'works'] as const) {
+      const { shader } = compile(kind), all = shader.vertexShader + shader.fragmentShader;
+      for (const name of Object.keys(WORLD).filter((n) => new RegExp(`^\\s*uniform [^;]*\\b${n}\\b`, 'm').test(all))) expect(all, `${kind}: ${name}`).not.toMatch(new RegExp(`^(?!\\s*uniform).*\\b(float|int|bool|vec[234])\\s+([^;()]*,\\s*)?${name}\\s*[=;,]`, 'm'));
+    }
+  });
+});
+
 describe('reflectors', () => {
   it('are never drawn smaller than about a pixel, and as much weaker: far ones do not blink', () => {
     const { shader } = compile('prop');

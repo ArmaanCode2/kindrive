@@ -31,7 +31,8 @@ const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 600);
 describe('the fog\'s volume', () => {
   it('is there on Medium and High in fog and in lit rain, not on Low, and only for the pictures of its camera', () => {
     expect([TIERS.low, TIERS.mid, TIERS.high].map(volumeLevel)).toEqual(['off', 'mid', 'high']);
-    expect(volumeLevel({ name: 'high', hdr: false })).toBe('off');
+    expect(volumeLevel({ ...TIERS.high, hdr: false })).toBe('off');
+    expect(volumeLevel({ ...TIERS.high, shadowMapSize: 0 })).toBe('off'); // shadows off in the settings
     const { renderer, drawn } = card(), a = new AirVolume(renderer);
     a.setLevel('high');
     a.begin(0, 0, 1, 0, 0, 600); a.render(camera, 1600, 900);
@@ -67,7 +68,7 @@ describe('the fog\'s volume', () => {
       expect(WORLD.kdVolumeDeep.value).toBe(0);
       expect(WORLD.kdVolume.value).toBeNull();
     }
-    expect(PARS).toContain('else if ( kdAirLit > 0.0 ) lit = kdAirLight( w / t, t );'); // the lamps' light in the air, as Medium and High had it
+    expect(PARS).toContain('if ( kdVolumeDeep <= 0.0 && kdAirLit > 0.0 ) lit = kdAirLight( w / t, t );'); // the lamps' light in the air, as Medium and High had it
   });
 
   it('adds up exactly what a lamp leaves on the way: in one piece or in many, however one looks at it', () => {
