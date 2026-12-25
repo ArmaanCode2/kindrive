@@ -1608,8 +1608,8 @@ export class Game {
     this.policeMask = session ? session.policeMask : 0;
     const chasing = session !== null && session.chase !== null;
     if (chasing || (session?.state.room && modeOf(session.state.room.race) === 'chase')) {
-      // The police paint is 0.2 s of work at one go: in the lobby, or in the countdown of the chase. Never when the leader picks the next run in the middle of this one.
-      if (!this.police.ready && (chasing || session?.state.room?.phase === 'lobby')) this.police.prepare(this.renderer);
+      // The police paint is 0.2 s of work at one go: in the lobby, or in the countdown of the chase. Never when the leader picks the next run in the middle of this one, nor in its slow finish.
+      if (!this.police.ready && (chasing || this.inLobby(session!))) this.police.prepare(this.renderer);
       if ((!this.chaseScene || !this.chaseView) && this.frameNow >= this.chaseNext) {
         this.chaseNext = this.frameNow + 5000; // (asked again if something does not come)
         this.preparePolice();
