@@ -64,10 +64,22 @@ describe('the shader', () => {
     const m = patchSurface(new THREE.MeshLambertMaterial(), kind), shader = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
     m.onBeforeCompile(shader as never, null as never); return shader;
   };
+  /** The lines that are left of a shader for this kind, as its #ifdefs have it. */
+  const live = (text: string, kind: SurfaceKind, more: string[] = []): string[] => {
+    const on = { ...patchSurface(new THREE.MeshLambertMaterial(), kind).defines!, ...Object.fromEntries(more.map((x) => [x, ''])) }, open: boolean[] = [], out: string[] = [];
+    const holds = (rule: string): boolean => rule.split('||').some((any) => any.split('&&').every((x) => { const m = /(!\s*)?defined\(\s*(\w+)\s*\)/.exec(x); return m !== null && (m[2] in on) !== !!m[1]; }));
+    for (const line of text.split('\n')) {
+      const m = /^\s*#(ifdef|ifndef|if|elif|else|endif)\b\s*([^/]*)/.exec(line);
+      if (!m) { if (open.every(Boolean)) out.push(line); continue; }
+      const [, what, rule] = m, last = open.length - 1;
+      if (what === 'endif') open.pop(); else if (what === 'else') open[last] = !open[last]; else if (what === 'elif') open[last] = !open[last] && holds(rule); else open.push(what === 'if' ? holds(rule) : (rule.trim() in on) === (what === 'ifdef'));
+    }
+    return out;
+  };
   it('has the water on every kind of paint and glass, behind one question, and nowhere else', () => {
     for (const kind of ['paint', 'faded', 'traffic', 'glass', 'screen'] as const) {
       const { fragmentShader: f, vertexShader: v, uniforms } = compile(kind);
-      expect(f.split('if ( kdBeads.x > 0.0 ) {')).toHaveLength(2); expect(v).toContain('vViewPosition = position;'); expect(uniforms.kdDrops).toBe(DROPS.kdDrops);
+      expect(f.split('if ( kdBeads.x > 0.0 ) {')).toHaveLength(3); expect(v).toContain('vViewPosition = position;'); expect(uniforms.kdDrops).toBe(DROPS.kdDrops);
       expect(f.indexOf('textureLod( kdDrops')).toBeGreaterThan(f.indexOf('if ( kdBeads.x > 0.0 )'));
     }
     for (const kind of ['road', 'decor', 'prop', 'works'] as const) expect(compile(kind).fragmentShader).not.toContain('uniform vec4 kdBeads');
@@ -76,14 +88,8 @@ describe('the shader', () => {
     expect(THREE.ShaderLib.lambert.vertexShader).toContain('vViewPosition = - mvPosition.xyz;'); // (a new three.js may have moved it)
     // The numbers each corner hands on, besides three's own: as few as there were before, or fewer.
     const numbers = (kind: SurfaceKind): number => {
-      const { vertexShader: v } = compile(kind), on = patchSurface(new THREE.MeshLambertMaterial(), kind).defines!, open: boolean[] = []; let n = 0;
-      const holds = (text: string): boolean => text.split('||').some((any) => any.split('&&').every((x) => { const m = /(!\s*)?defined\(\s*(\w+)\s*\)/.exec(x)!; return (m[2] in on) !== !!m[1]; }));
-      for (const line of v.split('\n')) {
-        const m = /^\s*#(ifdef|ifndef|if|elif|else|endif)\b\s*([^/]*)/.exec(line);
-        if (m) { const [, what, text] = m, last = open.length - 1; if (what === 'endif') open.pop(); else if (what === 'else') open[last] = !open[last]; else if (what === 'elif') open[last] = !open[last] && holds(text); else open.push(what === 'if' ? /defined/.test(text) && holds(text) : (text.trim() in on) === (what === 'ifdef')); continue; }
-        const d = /^\s*(?:flat )?varying (float|vec[234]) (vKd[^;]*);/.exec(line);
-        if (d && open.every(Boolean)) n += (d[1] === 'float' ? 1 : Number(d[1][3])) * d[2].split(',').length;
-      }
+      let n = 0;
+      for (const line of live(compile(kind).vertexShader, kind)) { const d = /^\s*(?:flat )?varying (float|vec[234]) (vKd[^;]*);/.exec(line); if (d) n += (d[1] === 'float' ? 1 : Number(d[1][3])) * d[2].split(',').length; }
       return n;
     };
     expect(numbers('road')).toBe(6); expect(numbers('paint')).toBe(10); expect(numbers('traffic')).toBe(9); expect(numbers('glass')).toBe(9);
@@ -103,6 +109,22 @@ describe('the shader', () => {
     const { fragmentShader: f } = compile('glass'), lit = f.indexOf('kdBurnsAt( vKdLane.y ) * kdLit'); expect(lit).toBeGreaterThan(f.indexOf('float kdBurnsAt(')); expect(f.indexOf('float kdBurnsAt(')).toBeGreaterThan(0);
     const paint = f.slice(f.indexOf('vec3 kdLook = clamp( vKdFinish')); // (from where the paint is lit)
     for (const line of paint.split('\n')) if (/pow\( kdSpec/.test(line)) expect(line).toContain('if ( kdDisc > 0.0 )');
+  });
+  it('asks how things run on from pixel to pixel only before a pixel can be left out: after that the answer is not defined', () => {
+    for (const kind of ['paint', 'traffic', 'glass', 'screen', 'faded'] as const) for (const flat of [[], ['FLAT_SHADED']]) {
+      const f = compile(kind).fragmentShader, main = f.slice(f.indexOf('void main()')).replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin), lines = live(main, kind, [...flat, 'DOUBLE_SIDED']);
+      const steps = lines.flatMap((x, i) => (/dFd[xy]\(|fwidth\(/.test(x) ? [i] : [])), gone = lines.findIndex((x) => /\bdiscard\b/.test(x));
+      expect(steps.length).toBeGreaterThan(flat.length ? 2 : 0); expect(gone >= 0).toBe(kind === 'screen' || kind === 'faded');
+      if (gone >= 0) for (const at of steps) expect(at, `${kind}: ${lines[at]}`).toBeLessThan(gone);
+      expect(lines.findIndex((x) => x.includes('if ( kdBeads.x > 0.0 ) {'))).toBeLessThan(steps.find((at) => lines[at].includes('vKdWorld ), kdSeeY'))!); // (in dry weather nobody asks)
+    }
+  });
+  it('has every running drop where it was when the way or the clock starts again, in every lane', () => {
+    const f = compile('paint').fragmentShader, rule = /if \( (fract\( lane \* .*?\)) > share \) return/.exec(f)![1], ring = /mod\( floor\( kdLife \), ([\d.]+) \)/.exec(f)!;
+    const fract = (x: number): number => x - Math.floor(x), mod = (x: number, y: number): number => x - y * Math.floor(x / y), told = new Function('fract', 'mod', 'floor', 'lane', 'row', 'lengths', `return ${rule};`) as (...a: unknown[]) => number;
+    for (const lengths of [22, 55]) for (let turns = 2; turns <= 5; turns++) for (let lane = -40; lane <= 40; lane++) for (let row = -12; row < 12; row++) expect(told(fract, mod, Math.floor, lane, row - lengths * turns, lengths)).toBe(told(fract, mod, Math.floor, lane, row, lengths));
+    const shares = new Set(Array.from({ length: 22 }, (_, row) => told(fract, mod, Math.floor, 3, row, 22).toFixed(4))); expect(shares.size).toBe(22); // (and the rows still differ)
+    expect(1000 % Number(ring[1])).toBe(0); // (the rings go by the seconds of the clock, which starts again after 1000)
   });
   it('lets every pattern go on when the clock and the road start again after 1000', () => {
     const f = compile('paint').fragmentShader, lengths = [...f.matchAll(/\? ([\d.]+) : ([\d.]+), \( kdBack/g)].flatMap((x) => [Number(x[1]), Number(x[2])]);

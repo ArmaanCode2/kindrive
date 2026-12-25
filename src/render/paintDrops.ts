@@ -108,7 +108,8 @@ export const onCar = (vertexShader: string): string => vertexShader.replace('vVi
  * grows the way water goes.
  * kdRunning: water on its way over the sheet metal. q: across its way and along it, metres; way: turns of the clock or of the
  * road, and how many lengths of a lane it goes in one. xy: how the water leans, z: how much of it is here, w: how much it has
- * wiped off. A lane winds the same for every drop that takes it; the drop is ahead, its trail thins out behind it.
+ * wiped off. A lane winds the same for every drop that takes it; the drop is ahead, its trail thins out behind it. Which rows have a
+ * drop repeats after so many as a turn has lengths: when clock or road start again, every drop is where it was. (Rings the same, by 100.)
  */
 export const DROPS_PARS = /* glsl */`
 uniform vec4 kdBeads, kdDay;
@@ -118,7 +119,7 @@ vec4 kdRunning( vec2 q, float way, float lengths, float share ) {
 	float lane = floor( q.x * 21.7 );
 	vec3 h = fract( lane * vec3( 0.618, 0.7549, 0.5698 ) + 0.5 );
 	float y = q.y * 1.92 - way * lengths * ( 2.0 + floor( 4.0 * h.x ) ) + h.y * 9.0, row = floor( y );
-	if ( fract( lane * 0.7245 + row * 0.5497 ) > share ) return vec4( 0.0 );
+	if ( fract( lane * 0.7245 + floor( mod( row + 0.5, lengths ) ) * 0.5497 ) > share ) return vec4( 0.0 );
 	float bend = abs( fract( q.y * 3.1 + h.z ) * 2.0 - 1.0 ), x = q.x - ( lane + 0.5 ) * 0.04608 - 0.017 * ( bend * bend * ( 3.0 - 2.0 * bend ) - 0.5 );
 	float r = 0.0052 + 0.0034 * h.z, back = ( 0.86 - y + row ) * 0.52, old = clamp( back * 3.1, 0.0, 1.0 ), behind = back > 0.0 ? 1.0 - old : 0.0;
 	vec2 d = vec2( x, back * ( back > 0.0 ? 0.62 : 1.0 ) ) / r;
@@ -128,21 +129,40 @@ vec4 kdRunning( vec2 q, float way, float lengths, float share ) {
 `;
 
 /**
+ * Fragment, before anything else, and before a pixel can be left out (a car one drives through, a hole in the windscreen): how place and
+ * world run on from pixel to pixel is only known up to there. (GLSL ES 3.00 says so. Windows does not mind, Safari may.)
+ * kdDropPixel: how many metres a pixel is, as a power of 2. kdOnTop, kdBeside: which plane this part faces. kdLeanX, kdLeanY: where in the
+ * world the two axes of that plane point along the surface, for the bend, as a bump map has it. (Eight numbers, not the twelve they come
+ * from: they are carried all the way down to the paint.)
+ */
+export const DROPS_STEPS = /* glsl */`
+	float kdDropPixel = 0.0; bool kdOnTop = false, kdBeside = false; vec3 kdLeanX = vec3( 0.0 ), kdLeanY = vec3( 0.0 );
+	if ( kdBeads.x > 0.0 ) {
+		vec3 kdAtX = dFdx( vViewPosition ), kdAtY = dFdy( vViewPosition ), kdSeeX = dFdx( vKdWorld ), kdSeeY = dFdy( vKdWorld );
+		kdDropPixel = 0.25 * log2( dot( kdAtX, kdAtX ) * dot( kdAtY, kdAtY ) + 1e-20 );
+		vec3 kdFace = cross( kdAtX, kdAtY ), kdOut = cross( kdSeeX, kdSeeY ); kdFace *= kdFace;
+		kdOnTop = kdFace.y > max( kdFace.x, kdFace.z ) && kdOut.y * dot( kdOut, cameraPosition - vKdWorld ) > 0.0; kdBeside = ! kdOnTop && kdFace.x > kdFace.z;
+		vec2 kdPx = kdPlane( kdAtX, kdOnTop, kdBeside ), kdPy = kdPlane( kdAtY, kdOnTop, kdBeside );
+		vec3 kdA = cross( kdSeeY, kdOut ), kdB = cross( kdOut, kdSeeX ); float kdArea = 1.45 / ( dot( kdOut, kdOut ) + 1e-20 );
+		kdLeanX = kdArea * ( kdPx.x * kdA + kdPy.x * kdB ); kdLeanY = kdArea * ( kdPx.y * kdA + kdPy.y * kdB );
+	}
+`;
+
+/**
  * Fragment, before the paint is lit: kdN bends with the water, and with it kdR, kdFacing and kdSpec: what the paint mirrors is worked
  * out once, for the drop or for the paint. kdFlat: the paint under it; kdBead: how much water is here; kdRim: how near the edge of a drop. In this order (written here, not in the text: that is sent to the players):
- * - kdFar: how many metres a pixel is, as a power of 2: it says what is still to be seen, and which level of the picture to read.
+ * - kdFar: how many metres a pixel is, as a power of 2 (kdDropPixel): it says what is still to be seen, and which level of the picture to read.
  * - kdSoak: how much water stays here. What holds it is smooth and open to the sky: paint, glass, glossy trim. No tyres, no rims, no
  *   lamp that is lit. Most of it lies on what faces up, less on the sides, none underneath; in the wind it gathers where a surface
  *   bends down to the rear.
- * - kdQ: the place in the plane this part faces (kdFace). kdLay: in the wind the beads on top are drawn out to the rear, from the nose on.
+ * - kdQ: the place in the plane this part faces. kdLay: in the wind the beads on top are drawn out to the rear, from the nose on.
  * - kdBig: on a car on show the beads are bigger, and reach as far as if one stood nearer.
  * - High has two sizes of the same picture, turned against each other: small beads between big ones up close; further off only the
  *   big ones, and more of them. Medium has one size between the two.
  * - Runs: down the sides and the ends; in the wind back over the top and along the sides (kdBack: 1 back, -1 down). They wipe off
  *   the beads in their way.
  * - While it rains, High and close by only: where a drop strikes, a ring runs outward for a moment.
- * - kdLean: how the water leans, and how high it stands. The bend itself, as a bump map does it: from how place and world run on over
- *   the picture (kdA, kdB, kdDet).
+ * - kdLean: how the water leans, and how high it stands.
  * - kdCalm: a glint fills a small part of its drop; where the drop itself is hardly more than a pixel, that pixel has only so much of
  *   it. Without this the car glitters like snow as it moves.
  * - kdOwn: the edge of a drop that is turned to a lamp of the car itself (kdLamp: near enough on every car) has its light.
@@ -153,15 +173,13 @@ export const DROPS_BEND = /* glsl */`
 		float kdBead = 0.0, kdRim = 0.0, kdOwn = 0.0, kdCalm = 0.0;
 		if ( kdBeads.x > 0.0 ) {
 			float kdBig = kdBeads.w > 1.0 || kdBeads.w < 0.0 ? 0.6 : 1.0;
-			vec3 kdP = vViewPosition, kdAtX = dFdx( kdP ), kdAtY = dFdy( kdP ), kdSeeX = dFdx( vKdWorld ), kdSeeY = dFdy( vKdWorld );
-			float kdFar = 0.25 * log2( dot( kdAtX, kdAtX ) * dot( kdAtY, kdAtY ) + 1e-20 ) + ( kdBig < 1.0 ? - 0.74 : 0.0 ), kdHold = clamp( - 7.7 - 1.19 * kdFar, 0.0, 1.0 ), kdBlown = kdBeads.z;
+			vec3 kdP = vViewPosition;
+			float kdFar = kdDropPixel + ( kdBig < 1.0 ? - 0.74 : 0.0 ), kdHold = clamp( - 7.7 - 1.19 * kdFar, 0.0, 1.0 ), kdBlown = kdBeads.z;
 			float kdSoak = kdBeads.x * clamp( kdCoat * 7.0 - 5.0, 0.0, 1.0 ) * clamp( 2.7 - 2.85 * kdLook.z, 0.0, 1.0 ) * clamp( 1.7 - 3.4 * max( vKdSurface.y, vKdSurface.z ), 0.0, 1.0 );
 			#ifdef KD_STILL
 			if ( vKdPolice.w < - 0.5 ) kdSoak = 0.0;
 			#endif
 			if ( kdSoak * kdHold > 0.03 && kdFar > - 14.0 ) {
-				vec3 kdFace = cross( kdAtX, kdAtY ); kdFace *= kdFace;
-				bool kdOnTop = kdFlat.y > 0.0 && kdFace.y > max( kdFace.x, kdFace.z ), kdBeside = ! kdOnTop && kdFace.x > kdFace.z;
 				float kdOver = clamp( kdFlat.y * 2.0 - 0.4, 0.0, 1.0 ), kdRear = kdP.z < 0.0 ? kdBlown : 0.0;
 				kdSoak *= clamp( kdFlat.y * 1.6 + 0.85, 0.0, 1.0 ) * ( 0.62 + 0.38 * kdOver ) - 0.22 * ( kdBlown - kdRear ) + ( kdBeside ? 0.0 : kdRear * kdOver * clamp( 7.5 - 7.7 * kdFlat.y, 0.0, 0.4 ) );
 				vec2 kdQ = kdPlane( kdP, kdOnTop, kdBeside ), kdLay = vec2( kdQ.x, kdQ.y + 2.7 ) * kdBig;
@@ -193,7 +211,7 @@ export const DROPS_BEND = /* glsl */`
 					vec2 kdCell = floor( kdQ * 11.0 ); vec3 kdH = fract( dot( kdCell, vec2( 0.7549, 0.5698 ) ) * vec3( 1.0, 7.31, 13.7 ) );
 					float kdLife = kdTime * ( 1.0 + floor( 3.0 * kdH.z ) ) + kdH.x * 7.0, kdAge = fract( kdLife ) * 7.0;
 					if ( kdAge < 1.0 ) {
-						vec2 kdOut = kdQ - ( kdCell + 0.25 + 0.5 * fract( kdH.xy + mod( floor( kdLife ), 97.0 ) * vec2( 0.618, 0.7245 ) ) ) / 11.0;
+						vec2 kdOut = kdQ - ( kdCell + 0.25 + 0.5 * fract( kdH.xy + mod( floor( kdLife ), 100.0 ) * vec2( 0.618, 0.7245 ) ) ) / 11.0;
 						float kdWide = length( kdOut ) + 1e-5, kdRing = kdWide - 0.004 - 0.017 * kdAge, kdHit = ( 1.0 - kdAge ) * clamp( 1.7 - 480.0 * abs( kdRing ), 0.0, 1.0 );
 						if ( kdHit > kdHere ) { kdHere = kdHit; kdLean = vec3( kdOut * ( ( kdRing > 0.0 ? 0.75 : - 0.75 ) / kdWide ), 0.45 ); }
 					}
@@ -206,9 +224,7 @@ export const DROPS_BEND = /* glsl */`
 					vec3 kdLamp = vec3( kdP.x > 0.0 ? 0.66 : - 0.66, 0.88, kdP.z > 0.0 ? 2.1 : - 2.1 ) - kdP;
 					vec2 kdTo = kdPlane( kdLamp, kdOnTop, kdBeside );
 					kdOwn = clamp( 1.25 - 1.6 * length( kdLamp ), 0.0, 1.0 ) * clamp( 2.0 * dot( kdLean.xy, kdTo ) * inversesqrt( dot( kdTo, kdTo ) + 1e-6 ) - 0.2, 0.0, 1.0 );
-					vec3 kdA = cross( kdSeeY, kdFlat ), kdB = cross( kdFlat, kdSeeX );
-					float kdDet = dot( kdSeeX, kdA ), kdTurn = ( kdDet < 0.0 ? - 1.45 : 1.45 ) * kdBead;
-					kdN = normalize( ( abs( kdDet ) + 1e-10 ) * kdFlat + ( dot( kdLean.xy, kdPlane( kdAtX, kdOnTop, kdBeside ) ) * kdA + dot( kdLean.xy, kdPlane( kdAtY, kdOnTop, kdBeside ) ) * kdB ) * kdTurn );
+					kdN = normalize( kdFlat + ( kdLean.x * kdLeanX + kdLean.y * kdLeanY ) * kdBead );
 					kdR = reflect( - kdV, kdN );
 					kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 );
 					kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
