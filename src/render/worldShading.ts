@@ -24,6 +24,18 @@ import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
  */
 export const LAMP = { spacing: 50, height: 9.8, arm: 2.1, along: 1.66 };
 
+/** How strong each part of the night is; 0 switches it off. */
+export const AT_NIGHT = {
+  /** Street lamps ahead stand on dry asphalt as long soft streaks. */
+  streaks: 1,
+  /** A road that is only damp shines more at night than its water alone would make it. */
+  damp: 0.9,
+  /** The painted lines throw the light of lamps and headlights back. */
+  beads: 0.5,
+  /** The light of each lamp comes from where it hangs, and runs over a car as it passes. */
+  sweep: 1,
+};
+
 /**
  * How often the noise repeats per metre in the patterns on road and grass. The shader has the distance along the road
  * only up to whole kilometres (the floating origin moves by those), so each is a whole number of turns per 1000 m:
@@ -236,9 +248,9 @@ float kdLampAt( vec2 p, float h ) {
 /** The same on a surface that faces n: each of the two lamps shines from where it hangs, so its light runs over a car from the bonnet to the boot as it passes. On level ground it is kdLampAt. */
 float kdLampOn( vec2 p, float h, vec3 n ) {
 	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 ), past = mod( p.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)}, dz = abs( past ), next = past > 0.0 ? ${LAMP.spacing.toFixed(1)} - dz : dz - ${LAMP.spacing.toFixed(1)};
-	float dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 ), side = ( ${LAMP.arm.toFixed(1)} - abs( p.x ) ) * sign( p.x ), even = 0.16 + 0.84 * max( n.y, 0.0 ), out_ = drop * drop + side * side;
-	return kdLampPart( drop, dx, dz * ${LAMP.along.toFixed(2)} ) * max( even + 0.84 * ( n.x * side - n.z * past ) * inversesqrt( out_ + past * past ), 0.05 )
-		+ kdLampPart( drop, dx, ( ${LAMP.spacing.toFixed(1)} - dz ) * ${LAMP.along.toFixed(2)} ) * max( even + 0.84 * ( n.x * side + n.z * next ) * inversesqrt( out_ + next * next ), 0.05 );
+	float dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 ), side = ( ${LAMP.arm.toFixed(1)} - abs( p.x ) ) * sign( p.x ), turn = 0.84 * ${AT_NIGHT.sweep.toFixed(2)}, even = mix( 0.3, 0.16, ${AT_NIGHT.sweep.toFixed(2)} ), up = even + ( 1.0 - even ) * max( n.y, 0.0 ), out_ = drop * drop + side * side;
+	return kdLampPart( drop, dx, dz * ${LAMP.along.toFixed(2)} ) * max( up + turn * ( n.x * side - n.z * past ) * inversesqrt( out_ + past * past ), 0.05 )
+		+ kdLampPart( drop, dx, ( ${LAMP.spacing.toFixed(1)} - dz ) * ${LAMP.along.toFixed(2)} ) * max( up + turn * ( n.x * side + n.z * next ) * inversesqrt( out_ + next * next ), 0.05 );
 }
 /** The lamps themselves as seen in a mirror at p looking along r, drawn long by \`rough\`. */
 float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
@@ -610,7 +622,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 	kdLocal += kdReflect * kdHead * 9.0 * smoothstep( 0.9, 0.995, dot( normalize( vKdWorld - kdHeadPos ), kdHeadDir ) );
 	#endif
 	#ifdef KD_ROAD
-	outgoingLight += diffuseColor.rgb * kdLocal * ( 0.72 + 0.5 * smoothstep( 0.17, 0.34, diffuseColor.g ) ); // (glass beads in the lines throw the light of lamps and headlights back)
+	outgoingLight += diffuseColor.rgb * kdLocal * ( 0.72 + ${AT_NIGHT.beads.toFixed(2)} * smoothstep( 0.17, 0.34, diffuseColor.g ) ); // (glass beads in the lines throw the light of lamps and headlights back)
 	{
 		// Dry asphalt is rough, yet at a flat angle it shines: the sky far ahead, and a long gleam toward a low sun.
 		float kdFlatly = 1.0 - clamp( dot( kdN, kdV ), 0.0, 1.0 ); kdFlatly *= kdFlatly; kdFlatly *= kdFlatly;
@@ -620,7 +632,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		float kdGleam = max( dot( kdOff, kdSunDir ), 0.0 ); kdGleam *= kdGleam; kdGleam *= kdGleam * kdGleam * kdGleam;
 		outgoingLight += ( ( 1.0 - kdWet ) * kdFlatly * ( 0.09 + 0.09 * kdWorn + 0.08 * kdStone.x ) ) * ( min( kdFine > 0.0 || kdCover > 0.0 ? kdSkyAt( kdOff ) : kdSkyLow, vec3( 0.9 ) ) + kdSun * ( kdDisc * 1.5 * kdGleam * kdSunlit ) );
 		// At night the street lamps ahead stand in it as long soft streaks, most in the tracks the wheels have polished.
-		if ( kdLampColor.g > 0.0 ) outgoingLight += kdLampColor * ( ( 1.0 - kdWet ) * ( 1.0 - kdCover ) * kdFlatly * ( 0.035 + 0.075 * kdWorn + 0.05 * kdStone.x ) * kdLampMirror( vKdLane, 0.0, kdOff, 1.6 ) );
+		if ( kdLampColor.g > 0.0 ) outgoingLight += kdLampColor * ( ${AT_NIGHT.streaks.toFixed(2)} * ( 1.0 - kdWet ) * ( 1.0 - kdCover ) * kdFlatly * ( 0.035 + 0.075 * kdWorn + 0.05 * kdStone.x ) * kdLampMirror( vKdLane, 0.0, kdOff, 1.6 ) );
 	}
 	#else
 	outgoingLight += diffuseColor.rgb * kdLocal;
@@ -667,7 +679,7 @@ const FRAGMENT_LIGHT = /* glsl */`
 		vec3 kdNw = normalize( vec3( kdWave.x, 1.0, kdWave.y ) + kdN * 0.0001 );
 		vec3 kdR = reflect( -kdV, kdNw );
 		kdR.y = abs( kdR.y );
-		float kdGloss = kdWet * mix( 0.42 + 0.9 * min( kdLampColor.g, 1.0 ) * ( 1.0 - kdWet ) * ( 1.0 - kdWet ) * ( 1.0 - kdWet ), 1.0, kdPuddle ); // (at night a road that is only damp shines more than it is wet)
+		float kdGloss = kdWet * mix( 0.42 + ${AT_NIGHT.damp.toFixed(2)} * min( kdLampColor.g, 1.0 ) * ( 1.0 - kdWet ) * ( 1.0 - kdWet ) * ( 1.0 - kdWet ), 1.0, kdPuddle ); // (at night a road that is only damp shines more than it is wet)
 		float kdFresnel = 0.03 + 0.97 * pow( 1.0 - clamp( dot( kdNw, kdV ), 0.0, 1.0 ), 5.0 );
 		vec3 kdSeen = kdSkyAt( kdR );
 		if ( kdMirrorOn > 0.0 ) {

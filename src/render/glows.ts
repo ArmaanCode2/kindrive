@@ -36,6 +36,8 @@ void main() {
 	at.z = nearer.z / nearer.w * at.w;
 	gl_Position = far > 0.2 && front > 0.001 ? at : vec4( 2.0, 2.0, 2.0, 1.0 );
 }`;
+/** How white-hot the middle of a strong light is; 0: it keeps its colour. */
+const HOT = 0.9;
 const GLOW_FRAGMENT = /* glsl */`
 varying vec2 vAt;
 varying vec4 vTint;
@@ -44,7 +46,7 @@ void main() {
 	if ( r > 1.0 ) discard;
 	float k = 1.0 - r, strong = max( vTint.r, max( vTint.g, vTint.b ) );
 	// The middle of a strong light is white-hot, whatever its colour: so a brake light is told from a tail light.
-	gl_FragColor = vec4( vTint.rgb * ( 0.2 * k * k * k * k + 0.05 * k * k + 1.6 * smoothstep( 0.24, 0.07, r ) ) + vec3( 0.9 * strong * vTint.a * smoothstep( 1.4, 4.0, strong ) * smoothstep( 0.2, 0.05, r ) ), 1.0 );
+	gl_FragColor = vec4( vTint.rgb * ( 0.2 * k * k * k * k + 0.05 * k * k + 1.6 * smoothstep( 0.24, 0.07, r ) ) + vec3( ${HOT.toFixed(2)} * strong * vTint.a * smoothstep( 1.4, 4.0, strong ) * smoothstep( 0.2, 0.05, r ) ), 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 }`;

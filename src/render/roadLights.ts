@@ -14,6 +14,10 @@ import { LAMP } from './worldShading';
 const POOL_RANGE = 170;
 const STREAK_RANGE = 100;
 const ONE_LIGHT_FROM = 130;
+/** The glow of brake lights, how much they grow with the distance (0: not at all), and the red streaks on the road behind tail lights (0: none). */
+const BRAKE_GLOW = 2.4;
+const BRAKE_GROWS = 0.36;
+const RED_STREAKS = 1;
 
 export class RoadLights {
   /** 0..1: how much the cars' lights matter now, and how wet the road is (red light on it behind a car). */
@@ -72,9 +76,9 @@ export class RoadLights {
     const l = s.lamps, half = s.length / 2;
     // Close to the camera (the car on show, one passed closely, our own from behind) a lamp is the lamp on the model, not a ball
     // of light: only a glow round it is left, more of it while braking.
-    const near = Math.min(1, 0.08 + (far * far) / 900), red_ = Math.min(1, 0.05 + (far * far) / 1500), tail = 0.42 * on * red_ + 2.4 * brake * Math.min(1, 0.4 + red_);
+    const near = Math.min(1, 0.08 + (far * far) / 900), red_ = Math.min(1, 0.05 + (far * far) / 1500), tail = 0.42 * on * red_ + BRAKE_GLOW * brake * Math.min(1, 0.4 + red_);
     // (Who brakes must be told from who does not a good 150 m away: far off the light grows, as it does in the eye.)
-    const wide = brake * (0.12 + 0.36 * Math.min(1, far / 140)), both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
+    const wide = brake * (0.12 + BRAKE_GROWS * Math.min(1, far / 140)), both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
     for (let i = 0; i < n; i++) {
       const side = both ? (i === 0 ? 1 : -1) : 0;
       if (on > 0.01) {
@@ -96,7 +100,7 @@ export class RoadLights {
       p.copy(pos).addScaledVector(ahead, half - 0.3);
       glows.addPool(p, rot, 6.5, 26, 0.16 * on * fade, 0.15 * on * fade, 0.125 * on * fade);
     }
-    const shine = (0.16 * this.dark + 0.5 * this.wet * (0.3 + 0.7 * this.dark)) * (0.5 * on + 1.4 * brake) * (1 - far / STREAK_RANGE) * (this.hdr ? 2.2 : 1);
+    const shine = RED_STREAKS * (0.16 * this.dark + 0.5 * this.wet * (0.3 + 0.7 * this.dark)) * (0.5 * on + 1.4 * brake) * (1 - far / STREAK_RANGE) * (this.hdr ? 2.2 : 1);
     if (shine > 0.01 && far > 7) {
       p.copy(pos).addScaledVector(ahead, 0.2 - half);
       const { x, y, z } = this.eye, x1 = (x - p.x) * 0.75, y1 = (y - p.y) * 0.75, z1 = (z - p.z) * 0.75;
