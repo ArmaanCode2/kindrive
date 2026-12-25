@@ -96,11 +96,11 @@ const f = (x: number): string => x.toFixed(4), SMALL = f(1 / BEADS.tile), WIDE =
 const level = (tile: number): string => (Math.log2(BEADS.size / tile) - 0.6).toFixed(3);
 
 /**
- * Vertex: where on the car this is, on the mesh as it was made. It travels in the place of three's vViewPosition, which nothing in
+ * Vertex: where on the car this is, on the mesh as it was made; or in the picture of the police paint, or the light of a police lamp (policeGlsl.ts). It travels in the place of three's vViewPosition, which nothing in
  * this material reads: a car has up to 200,000 corners, and every number more for each of them costs more than all the drops
  * (measured: nine numbers, 6 to 9 % of the pictures a second, in dry weather too). So everything else is worked out from the pixel.
  */
-export const onCar = (vertexShader: string): string => vertexShader.replace('vViewPosition = - mvPosition.xyz;', 'vViewPosition = position;');
+export const onCar = (vertexShader: string): string => vertexShader.replace('vViewPosition = - mvPosition.xyz;', 'vViewPosition = position;\n\t#ifdef KD_STILL\n\tif ( vKdPolice.w != 0.0 ) vViewPosition = vKdPolice.xyz;\n\t#endif');
 
 /**
  * Fragment: the numbers and the runs. kdDay.w: how far our car has come, in turns of 1000 m.
@@ -157,7 +157,7 @@ export const DROPS_BEND = /* glsl */`
 			#ifdef KD_STILL
 			if ( vKdPolice.w < - 0.5 ) kdSoak = 0.0;
 			#endif
-			if ( kdSoak * kdHold > 0.004 ) {
+			if ( kdSoak * kdHold > 0.004 && kdFar > - 14.0 ) {
 				vec3 kdFace = cross( kdAtX, kdAtY ); kdFace *= kdFace;
 				bool kdOnTop = kdFlat.y > 0.0 && kdFace.y > max( kdFace.x, kdFace.z ), kdBeside = ! kdOnTop && kdFace.x > kdFace.z;
 				float kdOver = clamp( kdFlat.y * 2.0 - 0.4, 0.0, 1.0 ), kdRear = kdP.z < 0.0 ? kdBlown : 0.0;

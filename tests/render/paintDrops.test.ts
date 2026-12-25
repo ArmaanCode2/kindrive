@@ -72,12 +72,21 @@ describe('the shader', () => {
     for (const kind of ['road', 'decor', 'prop', 'works'] as const) expect(compile(kind).fragmentShader).not.toContain('uniform vec4 kdBeads');
   });
   it('takes the place from the mesh as it was made, so dents and wrecks keep their beads, and gives no corner of a car more to carry', () => {
-    const count = (text: string): number => (text.match(/^\s*(flat )?varying /gm) ?? []).length, plain = THREE.ShaderLib.lambert.vertexShader;
-    expect(plain).toContain('vViewPosition = - mvPosition.xyz;'); // (a new three.js may have moved it)
-    for (const kind of ['paint', 'traffic', 'glass'] as const) {
-      const { vertexShader: v } = compile(kind); expect(v).not.toContain('- mvPosition.xyz'); expect(v).not.toContain('kdBeads');
-      expect(count(v)).toBe(count(plain) + 14); // (as many as before there were drops)
-    }
+    expect(THREE.ShaderLib.lambert.vertexShader).toContain('vViewPosition = - mvPosition.xyz;'); // (a new three.js may have moved it)
+    // The numbers each corner hands on, besides three's own: as few as there were before, or fewer.
+    const numbers = (kind: SurfaceKind): number => {
+      const { vertexShader: v } = compile(kind), on = patchSurface(new THREE.MeshLambertMaterial(), kind).defines!, open: boolean[] = []; let n = 0;
+      const holds = (text: string): boolean => text.split('||').some((any) => any.split('&&').every((x) => { const m = /(!\s*)?defined\(\s*(\w+)\s*\)/.exec(x)!; return (m[2] in on) !== !!m[1]; }));
+      for (const line of v.split('\n')) {
+        const m = /^\s*#(ifdef|ifndef|if|elif|else|endif)\b\s*([^/]*)/.exec(line);
+        if (m) { const [, what, text] = m, last = open.length - 1; if (what === 'endif') open.pop(); else if (what === 'else') open[last] = !open[last]; else if (what === 'elif') open[last] = !open[last] && holds(text); else open.push(what === 'if' ? /defined/.test(text) && holds(text) : (text.trim() in on) === (what === 'ifdef')); continue; }
+        const d = /^\s*(?:flat )?varying (float|vec[234]) (vKd[^;]*);/.exec(line);
+        if (d && open.every(Boolean)) n += (d[1] === 'float' ? 1 : Number(d[1][3])) * d[2].split(',').length;
+      }
+      return n;
+    };
+    expect(numbers('road')).toBe(6); expect(numbers('paint')).toBe(8); expect(numbers('traffic')).toBe(7); expect(numbers('glass')).toBe(7);
+    for (const kind of ['paint', 'traffic', 'glass'] as const) { const { vertexShader: v } = compile(kind); expect(v).not.toContain('- mvPosition.xyz'); expect(v).not.toContain('kdBeads'); }
     expect(compile('road').vertexShader).toContain('- mvPosition.xyz');
   });
   it('lets every pattern go on when the clock and the road start again after 1000', () => {

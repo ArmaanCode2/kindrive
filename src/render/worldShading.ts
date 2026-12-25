@@ -136,13 +136,8 @@ uniform float kdMirrorOn;
 #endif
 varying vec3 vKdWorld;
 varying vec2 vKdLane;
-#ifdef KD_PAINT
-varying vec3 vKdSurface;
-varying vec3 vKdFinish;
-#endif
 #ifdef KD_STILL
 uniform sampler2D kdLivery;
-varying vec4 vKdPolice;
 #endif
 #ifdef KD_DECOR
 varying float vKdGround;
@@ -290,8 +285,10 @@ const VERTEX_PARS = /* glsl */`
 ${ROAD_LINE_GLSL}
 #endif
 varying vec3 vKdWorld;
+#ifndef KD_PAINT
 varying vec2 vKdLane;
 varying float vKdSunny;
+#endif
 uniform sampler2D kdNoise;
 uniform vec2 kdDrift;
 uniform float kdShade;
@@ -320,8 +317,8 @@ flat varying float vKdHouse;
 attribute vec4 surface;
 // Metal, roughness, how much of the sky is hidden (heroCars.ts); without the attribute: none.
 attribute vec4 finish;
-varying vec3 vKdSurface;
-varying vec3 vKdFinish;
+varying float vKdBeside, vKdHidden;
+flat varying vec2 vKdMade;
 #endif
 #ifdef KD_SCREEN
 attribute vec3 damage; // state, seconds since the hit, where along u
@@ -335,7 +332,8 @@ uniform float kdTime, kdRain;
 attribute vec3 axle; // y, z, 1 / radius; 0: not a wheel; -1: on a wheel, but standing still
 #endif
 #ifdef KD_STILL
-varying vec4 vKdPolice;
+vec4 vKdPolice;
+varying float vKdBadge;
 #endif
 #ifdef KD_SPIN
 uniform float kdOriginZ;
@@ -369,10 +367,15 @@ const VERTEX = /* glsl */`
 	#endif
 	#if defined( KD_DECOR ) || defined( KD_ROAD ) || defined( KD_WORKS )
 	vKdLane = vec2( roadX, vKdWorld.z );
+	#elif defined( KD_PAINT )
+	vKdBeside = vKdWorld.x - kdRoadX( vKdWorld.z );
 	#else
 	vKdLane = vec2( vKdWorld.x - kdRoadX( vKdWorld.z ), vKdWorld.z );
 	#endif
 	// The shadows of the clouds travel over the land.
+	#ifdef KD_PAINT
+	#define vKdSunny vColor.a
+	#endif
 	vKdSunny = 1.0 - kdShade * smoothstep( 0.5, 0.62, textureLod( kdNoise, vKdWorld.zx * ${G.clouds} + kdDrift * 8.0, 1.0 ).r );
 `;
 
@@ -781,8 +784,35 @@ const PAINT_COLOR = /* glsl */`
 	#ifdef USE_INSTANCING_COLOR
 	vColor.rgb *= mix( vec3( 1.0 ), mod( instanceColor, 2.0 ), surface.w );
 	#endif
-	${POLICE_VERTEX}	vKdSurface = surface.xyz;
-	vKdFinish = finish.xyz;
+	${POLICE_VERTEX}	vec3 kdMade = floor( surface.xyz * 255.0 + 0.5 ); vec2 kdMadeToo = floor( finish.xy * 255.0 + 0.5 );
+	vKdMade = vec2( kdMade.x + 256.0 * kdMade.y + 65536.0 * kdMade.z, kdMadeToo.x + 256.0 * kdMadeToo.y );
+	vKdHidden = finish.z;
+	#ifdef KD_STILL
+	vKdBadge = vKdPolice.w;
+	#endif
+`;
+/**
+ * What the corners of a car tell its pixels, in as few numbers as it goes: a car has up to 200,000 of them, and each number more costs
+ * about 1 % of the pictures a second on High. What a material is made of is the same all over a triangle: five numbers in two. The place
+ * along the road is the world's z; how much sun the clouds let through goes with the colour; the place on the car, or in the picture of
+ * the police paint, goes in three's vViewPosition, which nothing here reads (onCar, paintDrops.ts); how far off it is follows from the place in the world. The names stay what they were.
+ */
+const PAINT_PARS = /* glsl */`
+varying float vKdBeside, vKdHidden;
+flat varying vec2 vKdMade;
+#define vKdLane vec2( vKdBeside, vKdWorld.z )
+#define vKdSunny vColor.a
+#define vKdSurface ( fract( floor( vKdMade.x * vec3( 1.0, 0.00390625, 0.0000152587890625 ) ) * 0.00390625 ) * 1.0039215686 )
+#define vKdFinish vec3( fract( floor( vKdMade.y * vec2( 1.0, 0.00390625 ) ) * 0.00390625 ) * 1.0039215686, vKdHidden )
+#ifdef KD_STILL
+varying float vKdBadge;
+#define vKdPolice vec4( vViewPosition, vKdBadge )
+#endif
+#ifdef USE_FOG
+uniform vec3 fogColor;
+uniform float fogNear, fogFar;
+#define vFogDepth dot( cameraPosition - vKdWorld, vec3( viewMatrix[ 0 ].z, viewMatrix[ 1 ].z, viewMatrix[ 2 ].z ) )
+#endif
 `;
 const SPIN_NORMAL = /* glsl */`
 	#ifdef KD_SPIN
@@ -862,7 +892,9 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SPIN_POSITION}${DENT}`);
     }
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying float vKdSunny;\n${PARS}${paint ? DROPS_PARS : ''}`)
+      .replace('#include <common>', paint ? `#include <common>\n${PAINT_PARS}${PARS.replace('varying vec2 vKdLane;', '')}${DROPS_PARS}` : `#include <common>\nvarying float vKdSunny;\n${PARS}`)
+      .replace('#include <color_fragment>', paint ? 'diffuseColor.rgb *= vColor.rgb;' : '#include <color_fragment>')
+      .replace('#include <fog_pars_fragment>', paint ? '' : '#include <fog_pars_fragment>')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= 1.0 - 0.97 * kdCover;')
       .replace('#include <normal_fragment_begin>', `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
