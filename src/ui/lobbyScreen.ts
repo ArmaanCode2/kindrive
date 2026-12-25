@@ -5,7 +5,6 @@
 // Esc run menu. Renders a LobbyView from lobbyState.ts and nothing else; re-rendered on state changes only, and whatever the
 // player has open, focused or scrolled to stays. Player text goes in with textContent only.
 import './lobby.css';
-import { bumpPicker } from './bumpPicker';
 import type { ModePicker } from './modePicker';
 import type { SkyPicker } from './skyPicker';
 import { DEFAULT_LOOK } from '../game/characters';
@@ -23,6 +22,7 @@ import { isRunScreen, playerTag, readyText, roleText, waitLine, type LobbyView }
 import { linkLight } from './linkLight';
 import { portrait } from './lookPicker';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
+import { switchPicker } from './switchPicker';
 
 export interface LobbyActions extends RolePickerActions {
   toggleReady(): void;
@@ -101,7 +101,7 @@ export class LobbyScreen {
   private readonly readyBtn: HTMLButtonElement;
   private readonly noticeEl: HTMLParagraphElement;
   private readonly leaveBtn: HTMLButtonElement;
-  private readonly bumps = bumpPicker((on) => this.actions.chooseBumping(on));
+  private readonly bumps = switchPicker('bumping', 'Bumping: your cars can touch', 'A hard hit can end your run. You still drive through friends without a direct link.', (on) => this.actions.chooseBumping(on));
   private readonly seat: Group;
   private readonly road: Group;
   /** The buttons that can be the next step (the one with the seats is made anew all the time: see render). */

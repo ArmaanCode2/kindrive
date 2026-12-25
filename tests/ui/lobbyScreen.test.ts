@@ -80,6 +80,7 @@ describe('the line of a closed group', () => {
     lobby.render(view([player(0), player(1)]), { weather: 'fog', time: 'night' }, choiceOf('race', 5), true, 'busy');
     expect(line('road')).toBe('Fog, night, heavy traffic, bumping');
     expect(roadLine({ weather: 'clear', time: 'day' }, 'light', false, 'cruise')).toBe('Clear, midday, light traffic, no bumping');
+    expect(roadLine({ weather: 'clear', time: 'day' }, 'light', true, 'cruise', ['endless respawns'])).toBe('Clear, midday, light traffic, bumping, endless respawns');
   });
 });
 

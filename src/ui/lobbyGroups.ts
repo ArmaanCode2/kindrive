@@ -31,14 +31,14 @@ export function seatLine(v: Readonly<LobbyView>, mode: Mode): string {
   return teams && me.seat.seat === GUIDE_SEAT ? `Guiding ${driver.nickname}, front seat` : `Riding with ${driver.nickname}, ${SEAT_WORDS[me.seat.seat]}`;
 }
 
-/** "Rain, sunset, normal traffic, no bumping": the line of the group with the weather. `traffic` null: the mode has its own. */
-export function roadLine(sky: Readonly<SkyChoice>, traffic: TrafficLevel | null, bumping: boolean, mode: Mode): string {
+/** "Rain, sunset, normal traffic, no bumping": the line of the group with the weather. `traffic` null: the mode has its own. `more`: what else is switched on, in a few words each. */
+export function roadLine(sky: Readonly<SkyChoice>, traffic: TrafficLevel | null, bumping: boolean, mode: Mode, more: readonly string[] = []): string {
   const time = TIME_NAMES[sky.time].toLowerCase(), any = sky.time === 'random';
   // (Last one out without a weather picked: it starts fine and gets worse, see RISING in world/conditions.ts.)
   const said = sky.weather !== 'random' ? [WEATHER_NAMES[sky.weather as keyof typeof WEATHER_NAMES], any ? 'random time' : time]
     : mode === 'last' ? ['Weather gets worse', any ? 'random time' : time] : any ? ['Random weather and time'] : ['Random weather', time];
   if (traffic !== null) said.push(traffic === 'packed' ? 'rush hour' : `${TRAFFIC_NAMES[traffic].toLowerCase()} traffic`);
-  return [...said, bumping ? 'bumping' : 'no bumping'].join(', ');
+  return [...said, bumping ? 'bumping' : 'no bumping', ...more].join(', ');
 }
 
 /** The questions about the seat that only this player can answer. `lost`: they had one, and it is gone without their doing. */
