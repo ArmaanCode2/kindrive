@@ -1036,14 +1036,6 @@ export class Game {
     this.blind.show(s, now);
   }
 
-  /** Once, as a rule in the lobby. The picture is drawn anew right after it. */
-  private rehearseMist(mist: Mist): void {
-    mist.rehearse(() => {
-      mist.lay(this.renderer, this.picture, this.rig.camera, this.seenRot);
-      this.cockpit.render(this.renderer, this.picture.beginCabin() ? this.picture : null);
-    });
-  }
-
   private touchedOut(session: MultiplayerSession): void {
     session.reportTouch();
     this.hud.tell('Out', 'You touched the traffic');
@@ -1808,7 +1800,6 @@ export class Game {
 
     const distanceKm = (worldZ - START_Z) / 1000;
     this.gpuTimer.begin();
-    if (this.mist?.fresh && drawableViewport(this.viewport.width, this.viewport.height)) this.rehearseMist(this.mist);
     if (!drawableViewport(this.viewport.width, this.viewport.height)) {
       // A 0-size window (minimised, collapsed): the simulation runs on, nothing is drawn.
     } else if (cockpitView) {
