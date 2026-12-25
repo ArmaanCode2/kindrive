@@ -16,7 +16,7 @@ try {
     await p.addStyleTag({ content: '#hud, .settings-gear, #ui, #run, #overlay { display: none !important }' });
     await p.evaluate(([car, nick]) => {
       const g = __game, V = g.pos.constructor, own = g.carView, v = new own.constructor(g.carMaterial, false, 0x2f6fd6, g.fadedMaterial), pl = g.plates, end = pl.end.bind(pl), pt = { x: 0, y: 0, z: 0 }, still = new V(), Q = g.rot.constructor;
-      v.setCar(car); v.setDetail(g.heroLevel); g.ctx.scene.add(v.root); pl.name(0, 'Player 1'); pl.name(1, nick); window.__friend = { d: 8, x: 0, v };
+      v.setCar(car); v.setDetail(g.heroLevel); g.ctx.scene.add(v.root); g.ownName = 'Player 1'; pl.picture.name(1, nick); window.__friend = { d: 8, x: 0, v };
       pl.end = () => { const f = window.__friend, road = g.sim.road, z = g.sim.worldZ() + 2 + f.d + 2.2, lane = road.offsetAt(g.pos.x, g.sim.worldZ()); road.pointAt(z, lane + f.x, pt); const at = new V(pt.x, pt.y + 0.57, pt.z - g.originZ), rot = new Q().setFromAxisAngle(new V(0, 1, 0), Math.atan(road.lateralSlope(z))); v.setDistance(at.distanceTo(g.rig.camera.position)); v.updateRemote(at, rot, 0, 0, still, 1 / 60, 0); v.setVisible(true); pl.car(1, v, f.brake ?? 0, 0); end(); };
     }, [list('CARS', 'swift')[0], process.env.NAME ?? 'Friend 7']);
     /** Where the friend's rear plate is in the picture, and how wide, pixels. */

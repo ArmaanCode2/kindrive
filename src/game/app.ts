@@ -66,7 +66,7 @@ export class App {
   private nickname: string;
 
   constructor(private readonly game: Game, uiRoot: HTMLElement, private readonly store: SettingsStore) {
-    this.nickname = loadNickname(this.local);
+    game.ownName = this.nickname = loadNickname(this.local);
     const soloSky = skyPicker((sky) => store.update({ sky }), (traffic) => store.update({ traffic }));
     store.subscribe((s) => {
       soloSky.show(s.sky, s.traffic, true);
@@ -79,7 +79,7 @@ export class App {
       solo: () => this.solo(),
       create: (nickname) => void this.create(nickname),
       join: (code, nickname) => this.join(code, nickname),
-      named: (nickname) => { saveNickname(this.local, (this.nickname = nickname)); game.plates?.name(0, nickname); }, // (kept, or a solo drive would not know it)
+      named: (nickname) => { game.ownName = this.nickname = nickname; saveNickname(this.local, nickname); }, // (kept, or a solo drive would not know it the next time)
       best: () => bestLine(game.best.read().of(store.get().traffic), game.speedUnits),
     }, this.nickname, driverPickers(store), soloSky.root);
     this.lobby = new LobbyDoor(uiRoot, {

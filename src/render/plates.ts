@@ -202,6 +202,8 @@ export function hanging(slot: number, seconds: number): number {
   return HANGS[slot % HANGS.length] * (1 - Math.exp(-2.6 * t) * Math.cos(10 * t)) || 1e-4;
 }
 
+interface Named { readonly players: readonly { readonly id: number; readonly nickname: string }[] }
+
 export class Plates {
   readonly mesh: THREE.InstancedMesh;
   private readonly picture = new PlatePicture();
@@ -209,6 +211,8 @@ export class Plates {
   private readonly view: THREE.InstancedBufferAttribute;
   /** How the front ones lie on pushed-in fronts, each worked out once. */
   private readonly lies = new Map<number, Lie>();
+  /** Whose names we have painted in this room, a bit for each place. */
+  private named = 0;
   private n = 0;
   private readonly pose = new THREE.Matrix4();
   private readonly m = new THREE.Matrix4();
@@ -228,8 +232,18 @@ export class Plates {
     scene.add(im);
   }
 
-  /** What the plates of player `slot` say. */
-  name(slot: number, name: string): void { this.picture.name(slot, name); }
+  /**
+   * Who drives: everyone in the room, or we alone (`own`: our name). A wreck (`wrecked`, by place in the room) keeps the name it
+   * had: its driver may have left, and somebody else have come into that place.
+   */
+  names(room: Named | null, own: string, wrecked: readonly boolean[]): void {
+    if (!room) { this.named = 0; this.picture.name(0, own); return; }
+    for (const { id, nickname } of room.players) {
+      if (wrecked[id] && this.named >> id & 1) continue;
+      this.named |= 1 << id;
+      this.picture.name(id, nickname);
+    }
+  }
 
   begin(): void { this.n = 0; }
 
