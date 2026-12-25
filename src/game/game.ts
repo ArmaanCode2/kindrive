@@ -233,6 +233,8 @@ export class Game {
   /** Fog with banks in it that hold the light (Medium, High). */
   private readonly air: AirVolume;
   private readonly airPixels = new THREE.Vector2();
+  /** How far the shade from the depth has gone, 0..1. */
+  private shadeSpared = 0;
   readonly chunks: ChunkManager;
   readonly carView: PlayerCarView;
   readonly rig: CameraRig;
@@ -2236,7 +2238,11 @@ export class Game {
     followWithSun(this.ctx, this.pos, camera.getWorldDirection(this.sunward), l);
     this.picture.bloomStrength = l.bloom;
     this.picture.vignette = l.vignette;
-    this.picture.shade = shadeStrength(l.disc, l.lamps, c.fog) * open;
+    // (It goes and comes by degrees when the frame rate asks for it: nobody shall see it switched.)
+    this.shadeSpared += (this.governor.spared >= 1 ? 1 : -1) * 0.02;
+    this.shadeSpared = Math.min(1, Math.max(0, this.shadeSpared));
+    this.picture.shade = shadeStrength(l.disc, l.lamps, c.fog) * open * (1 - this.shadeSpared);
+    this.mirror.spare = this.governor.spared >= 2;
     this.aimSun(l);
     // The beam of the car the camera is with.
     const w = WORLD;

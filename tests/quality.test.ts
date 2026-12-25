@@ -140,6 +140,34 @@ describe('Governor', () => {
     expect(g.scale).toBeLessThan(start);
   });
 
+  it('on High spares the shade from the depth first, then every second picture of the mirror, and only then the resolution; they come back the other way round', () => {
+    const g = new Governor(TIERS.high, true), seen: string[] = [];
+    let t = 0;
+    const second = (ms: number): void => { for (let i = 0; i < 62; i++) g.sample((t += 1000 / 60), 1000 / 60, ms); const now = `${g.spared} ${g.scale.toFixed(2)}`; if (seen.at(-1) !== now) seen.push(now); };
+    for (let i = 0; i < 4; i++) second(18);
+    expect(seen).toEqual(['1 1.00', '2 1.00', '2 0.92', '2 0.84']);
+    seen.length = 0;
+    for (let i = 0; i < 40; i++) second(5);
+    expect(seen.at(-1)).toBe('0 1.00');
+    expect(seen.indexOf('2 1.00')).toBeGreaterThan(seen.indexOf('2 0.89'));
+    expect(seen.indexOf('1 1.00')).toBeGreaterThan(seen.indexOf('2 1.00'));
+    // It does not go to and fro: with the shade back a picture takes a tenth longer, which is no reason to spare it again.
+    seen.length = 0;
+    for (let i = 0; i < 20; i++) second(9.9 * 1.12);
+    expect(seen).toEqual(['0 1.00']);
+  });
+
+  it('spares nothing on Medium and Low, which have none of it: the resolution comes down as before', () => {
+    for (const tier of [TIERS.mid, TIERS.low]) { const g = new Governor(tier, true), before = g.scale; feed(g, 240, 1000 / 30, 40); expect(g.spared).toBe(0); expect(g.scale).toBeLessThan(before); }
+  });
+
+  it('a new tier starts with all it has', () => {
+    const g = new Governor(TIERS.high, true);
+    feed(g, 200, 1000 / 60, 20);
+    expect(g.spared).toBe(2);
+    g.setTier(TIERS.high); expect(g.spared).toBe(0);
+  });
+
   it('never goes below the tier minimum', () => {
     const g = new Governor(TIERS.low, true);
     feed(g, 2000, 50, 48);
