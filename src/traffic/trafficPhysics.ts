@@ -374,15 +374,17 @@ export class TrafficPhysics {
    * Whether a faster car of the schedule reaches a box within `seconds`, if the box goes on as it does. The box: centre at world z
    * `worldZ`, `offset` metres beside the middle of the road, doing `speed` m/s along it. Looked up in the schedule, moment by moment,
    * so a car that changes lanes on the way counts too. (The bodies begin 60 m behind: the fast lane covers that in less than two seconds.)
+   * `ahead`: a slower car that the box reaches within so many seconds counts as well.
    */
-  closingIn(seed: number, t: number, worldZ: number, offset: number, speed: number, halfLength: number, halfWidth: number, seconds: number): boolean {
+  closingIn(seed: number, t: number, worldZ: number, offset: number, speed: number, halfLength: number, halfWidth: number, seconds: number, ahead = 0): boolean {
     const dt = seconds / CLOSING_LOOKS, back = halfLength + LONGEST_HALF + Math.max(0, fastest() - speed) * dt;
     for (let k = 1; k <= CLOSING_LOOKS; k++) {
       const z = worldZ + speed * k * dt, n = carsInRange(seed, t + k * dt, z - back, z + halfLength + LONGEST_HALF, this.cars, OUR_LANE_INDEXES);
       for (let i = 0; i < n; i++) {
         const c = this.cars[i], m = MODELS[c.model], closing = c.velocity - speed, long = m.length / 2 + halfLength;
         // Between the last look and this one it came through where we are.
-        if (closing > 0 && !this.removed.has(c.id) && c.z > z - long && c.z - closing * dt < z + long && Math.abs(c.offset - offset) < m.width / 2 + halfWidth + CLOSING_MARGIN) return true;
+        const reached = closing > 0 ? c.z > z - long && c.z - closing * dt < z + long : k * dt <= ahead && c.z < z + long && c.z - closing * dt > z - long;
+        if (reached && !this.removed.has(c.id) && Math.abs(c.offset - offset) < m.width / 2 + halfWidth + CLOSING_MARGIN) return true;
       }
     }
     return false;
