@@ -13,7 +13,7 @@ void main() {
 
 const FRAGMENT = /* glsl */`
 uniform vec3 kdSkyTop, kdSkyLow, kdFog, kdHaze, kdSun, kdSunDir, kdLampColor, kdHeadPos, kdHeadDir;
-uniform float kdHead;
+uniform float kdHead, kdFine;
 uniform vec2 kdDrift;
 uniform float kdDisc, uCloud, uStars, uHaze, uFlash, uStrike;
 uniform sampler2D kdNoise;
@@ -43,7 +43,9 @@ void main() {
 		vec2 p = d.xz / ( d.y + 0.14 ) * 0.055 + kdDrift;
 		float n = cover( p ), edge = 0.78 - 0.56 * uCloud;
 		float thick = smoothstep( edge, edge + 0.24, n );
-		float lit = clamp( 0.62 + ( n - cover( p + kdSunDir.xz * 0.014 ) ) * 3.2, 0.0, 1.0 );
+		// (Their side toward the light. On Low it fades away with the evening: by the moon it is hardly seen, and the time goes into the lamps on the road.)
+		float lit = 0.62, sides = kdFine > 0.0 ? 1.0 : clamp( 1.0 - 0.77 * kdLampColor.g, 0.0, 1.0 );
+		if ( sides > 0.0 ) lit = clamp( 0.62 + sides * ( n - cover( p + kdSunDir.xz * 0.014 ) ) * 3.2, 0.0, 1.0 );
 		vec3 bright = kdSkyLow * low + kdSkyTop * 0.25 + kdSun * ( 0.1 + 0.5 * pow( toSun, 8.0 ) * kdDisc ) + fire;
 		vec3 shade = ( kdSkyLow * 0.25 + kdSkyMid * 0.4 + kdSkyTop * 0.2 ) * ( 1.0 - 0.3 * thick );
 		c = mix( c, mix( shade, bright, lit ), thick * 0.92 * smoothstep( 0.0, 0.2, d.y ) );
