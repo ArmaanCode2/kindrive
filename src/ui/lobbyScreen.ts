@@ -106,7 +106,7 @@ export class LobbyScreen {
   private readonly readyBtn: HTMLButtonElement;
   private readonly noticeEl: HTMLParagraphElement;
   private readonly leaveBtn: HTMLButtonElement;
-  private readonly bumps = switchPicker('bumping', 'Bumping: your cars can touch', 'A hard hit can end your run. You still drive through friends without a direct link.', (on) => this.actions.chooseBumping(on));
+  private readonly bumps = switchPicker('bumping', 'Bumping: your cars can touch', 'A hard hit can crash you. You still drive through friends without a direct link.', (on) => this.actions.chooseBumping(on));
   private readonly respawns = switchPicker('endless', 'Endless respawns', 'Whoever crashes is back on the road a moment later, as often as they like.', (on) => this.actions.chooseEndless(on));
   private readonly seat: Group;
   private readonly road: Group;
