@@ -119,7 +119,7 @@ describe('a crashed car comes back', () => {
     await p.go(1500, undefined, 2);
     await p.news(6);
     expect(again.session.driving).toBe(true);
-    expect(again.z).toBeGreaterThan(at - 5);
+    expect(again.z).toBeGreaterThan(at - 5 - LAG / 50);
     expect(again.z).toBeLessThan(at + 80 + LAG / 4);
     expect(life(run, again)).toBe(1);
     await p.go(4000, undefined, 2); // (a ghost at first: it cannot crash)

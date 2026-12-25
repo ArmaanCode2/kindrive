@@ -224,6 +224,8 @@ export class ChaseTrack {
   private readonly since = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
   private readonly gone = new Float64Array(MAX_PLAYERS).fill(Number.POSITIVE_INFINITY);
   private readonly again = new Float64Array(MAX_PLAYERS).fill(Number.POSITIVE_INFINITY);
+  /** Per slot: it has left the road, and no moment since then has been looked at. */
+  private readonly news = new Uint8Array(MAX_PLAYERS);
   private readonly clocks = new CatchClocks();
   private reach = OPEN;
   /** The moment looked at last (NaN: none yet). */
@@ -242,6 +244,7 @@ export class ChaseTrack {
     this.since.fill(Number.NEGATIVE_INFINITY);
     this.gone.fill(Number.POSITIVE_INFINITY);
     this.again.fill(Number.POSITIVE_INFINITY);
+    this.news.fill(0);
     this.clocks.clear();
     this.seen = Number.NaN;
     this.caught.length = 0;
@@ -255,6 +258,7 @@ export class ChaseTrack {
     if (this.again[slot] < Infinity) this.since[slot] = this.again[slot];
     this.gone[slot] = gone;
     this.again[slot] = again;
+    this.news[slot] = 1;
   }
 
   /** Whether the runner in `slot`, whose last moment on the road was `t`, may turn out to be caught by then: police were behind them, and the room has not looked that far yet. */
@@ -264,7 +268,7 @@ export class ChaseTrack {
   past(t: number): boolean { return this.seen + STEP_MS > t; }
 
   /** The car of `slot` has crashed, and the room has not looked as far as that yet: who was right behind it is not known. */
-  unseen(slot: number): boolean { return this.gone[slot] < Infinity && !(this.seen >= this.gone[slot]); }
+  unseen(slot: number): boolean { return this.news[slot] === 1; }
 
   /** As CatchClocks: the runner police car `by` may come back with now, as far as the room has looked. */
   lost(by: number, may?: (slot: number) => boolean): number { return this.clocks.lost(by, this.seen, may); }
@@ -302,6 +306,7 @@ export class ChaseTrack {
       this.seen = t;
       for (let s = 0; s < MAX_PLAYERS; s++) {
         const off = t >= this.gone[s] && t < this.again[s];
+        if (t >= this.gone[s]) this.news[s] = 0;
         if (isPolice(chase, s, t)) { if (off) this.clocks.leaves(s); continue; }
         if (off) { this.clocks.away(s, t); continue; }
         if (!there(s, t)) continue;

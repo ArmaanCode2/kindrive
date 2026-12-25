@@ -238,6 +238,7 @@ describe('room scenario on a fake room (virtual time)', () => {
         return {
           get lastRunMs() { return inner.lastRunMs; },
           push: (r) => inner.push(r),
+          newLife: (ms) => inner.newLife(ms),
           reset: () => inner.reset(),
           sample(t: number, out: RemotePose) {
             const ok = inner.sample(t, out);

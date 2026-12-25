@@ -455,6 +455,7 @@ describe('Bot roles (Phase 3)', () => {
       return {
         get lastRunMs() { return inner.lastRunMs; },
         push: (r: Parameters<typeof inner.push>[0]) => inner.push(r),
+        newLife: (ms: number) => inner.newLife(ms),
         reset: () => inner.reset(),
         sample: (t: number, out: RemotePose) => inner.sample(t - 30, out),
       };

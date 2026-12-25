@@ -101,7 +101,7 @@ describe('police chase, whole pages', () => {
     r.speed = 25;
     let first = Number.NaN;
     for (let i = 0; i < 100 && joined().length === 0; i++) {
-      await p.go(100, () => { const back = cop.me.back!.ms; if (cop.session.runMs() > back + 100 && !r.director.flow.crashed) { if (Number.isNaN(first)) first = r.z - cop.z; follow(cop, r)(); } }, 1);
+      await p.go(100, () => { const back = cop.me.back!.ms; if (cop.session.runMs() > back + 100 + LAG && !r.director.flow.crashed) { if (Number.isNaN(first)) first = r.z - cop.z; follow(cop, r)(); } }, 1);
     }
     expect(first).toBeGreaterThan(10); expect(first).toBeLessThan(45); // (behind them; a lane or a gap further where there is no room)
     expect(joined()).toEqual([{ slot: you, ms: expect.any(Number), by: cop.session.you }]);

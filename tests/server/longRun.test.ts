@@ -60,7 +60,7 @@ class Listener {
 
 describe('an hour of endless respawns with eight cars', () => {
   it('no hit is refused, no list grows, little is written, and whoever comes back to the room hears little', () => {
-    const h = new Harness(), socks = Array.from({ length: 8 }, () => h.join());
+    const h = new Harness(), socks = Array.from({ length: 8 }, () => h.join(undefined, { build: BUILD_ID }));
     h.send(socks[0], { t: 'endless', endless: true });
     h.advance(11_000);
     for (const s of socks) h.send(s, { t: 'ready', ready: true });
@@ -79,7 +79,7 @@ describe('an hour of endless respawns with eight cars', () => {
       }
       for (const [name, n] of page.look().lists) expect(n, name).toBeLessThanOrEqual(CARS_KNOWN);
     };
-    const late = (): number => { const s = h.join(socks[3].name), bytes = s.sent.reduce((n, d) => n + (typeof d === 'string' ? d.length : d.byteLength), 0); socks[3] = s; return bytes; };
+    const late = (): number => { const s = h.join(socks[3].name, { build: BUILD_ID }), bytes = s.sent.reduce((n, d) => n + (typeof d === 'string' ? d.length : d.byteLength), 0); socks[3] = s; return bytes; };
     let first = 0;
     for (let t = STEP; t <= 60 * MINUTE; t += STEP) {
       h.advance(STEP);
