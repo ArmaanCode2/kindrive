@@ -11,9 +11,9 @@ import {
   crashWreckStart, ghostWreckRestTime, PLAYER_REST_HEIGHT, slideOf, trafficRestHeight,
 } from '../render/ghostWreck';
 import { scheduledCar } from '../traffic/conveyor';
-import { MAX_CLAIMS_PER_DRIVER, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyMotion, type BodyState, type CrashReport } from '../net/protocol';
+import { MAX_CLAIMS_PER_RUN, MAX_PLAYERS, type BodyMotion, type BodyState, type CrashReport } from '../net/protocol';
 import { newWorldPose, type WorldPose } from './crashPorts';
-import { copyBodyState, newBodyState } from './runEvents';
+import { copyBodyState, newBodyState, remember } from './runEvents';
 
 /** The snap from the drawn pose to the crash pose takes this long (plan 5.5). */
 export const WRECK_BLEND_MS = 100;
@@ -66,8 +66,6 @@ export interface TrafficWreck extends Drawn {
   /** Who hit it, and when (run time, ms). */
   by: number;
   hitMs: number;
-  /** Counts up with every claim: the room lets the oldest one go. */
-  order: number;
   /** Farthest it can slide from its start, m. */
   reach: number;
 }
@@ -89,8 +87,7 @@ export class GhostWrecks {
   private readonly players: PlayerWreck[] = [];
   private readonly traffic: TrafficWreck[] = [];
   private trafficN = 0;
-  private hits = 0;
-  /** Every claimed id this run (hidden from the schedule), also those past the drawn capacity. */
+  /** The claimed ids of this run (hidden from the schedule), also those past the drawn capacity. */
   private readonly claimed = new Set<number>();
   /** Per player: back on the road since this run time. The traffic they hit before it is gone (clearOf). */
   private readonly backAt = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
@@ -105,7 +102,7 @@ export class GhostWrecks {
       });
     }
     for (let i = 0; i < trafficCapacity; i++) {
-      this.traffic.push({ id: -1, model: 0, colorIndex: 0, ...newDrawn(), own: false, by: -1, hitMs: 0, order: 0, reach: 0 });
+      this.traffic.push({ id: -1, model: 0, colorIndex: 0, ...newDrawn(), own: false, by: -1, hitMs: 0, reach: 0 });
     }
   }
 
@@ -237,18 +234,12 @@ export class GhostWrecks {
 
   /**
    * Traffic car `id` was claimed (by someone else, or `own`: by us): hide it from the schedule and coast its
-   * wreck from `state`. `by`: whose claim it is (-1: not known). When they have MAX_CLAIMS_PER_DRIVER lying there already the
-   * oldest one goes, as in the room: `gone` is told of it first.
+   * wreck from `state`. `by`: whose claim it is (-1: not known). How many may lie there is up to the room (hide).
    */
-  addTraffic(id: number, state: BodyState, runMs: number, model: number, colorIndex: number, own = false, by = -1, gone?: (i: number) => void): void {
+  addTraffic(id: number, state: BodyState, runMs: number, model: number, colorIndex: number, own = false, by = -1): void {
     if (this.claimed.has(id)) return;
-    this.claimed.add(id);
+    remember(this.claimed, id);
     if (by >= 0 && runMs < this.backAt[by]) return;
-    if (by >= 0) {
-      let n = 0, old = -1;
-      for (let i = 0; i < this.trafficN; i++) if (this.traffic[i].by === by) { n++; if (old < 0 || this.traffic[i].order < this.traffic[old].order) old = i; }
-      if (n >= MAX_CLAIMS_PER_DRIVER) { gone?.(old); this.takeOut(old); }
-    }
     if (this.trafficN >= this.trafficCapacity) return;
     const t = this.traffic[this.trafficN++];
     t.id = id;
@@ -259,14 +250,14 @@ export class GhostWrecks {
     t.own = own;
     t.by = by;
     t.hitMs = runMs;
-    t.order = this.hits++;
     copyBodyState(state, t.state);
     t.reach = slideReach(Math.hypot(state.vx, state.vz), model);
   }
 
-  /** Traffic car `id` left the schedule before we came, and its wreck is gone, too. */
-  hide(id: number): void {
-    this.claimed.add(id);
+  /** The room says: traffic car `id` has left the schedule, and no wreck of it lies there (any more). `gone` is told of one that did. */
+  hide(id: number, gone?: (i: number) => void): void {
+    remember(this.claimed, id);
+    for (let i = 0; i < this.trafficN; i++) if (this.traffic[i].id === id) { gone?.(i); this.takeOut(i); return; }
   }
 
   /**

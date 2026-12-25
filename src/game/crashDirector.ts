@@ -66,7 +66,7 @@ export interface DirectorContext {
   ownOccupants: number[];
   net: CrashNet | null;
   /** The session's queues; null in solo. */
-  events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord>; wrecks: TimelineQueue<ClaimEventRecord>; undone: number[]; gone: readonly number[]; backSince(slot: number): number } | null;
+  events: { crashes: TimelineQueue<CrashEventRecord>; claims: TimelineQueue<ClaimEventRecord>; wrecks: TimelineQueue<ClaimEventRecord>; undone: number[]; gone: number[]; backSince(slot: number): number } | null;
   /** The formula wrecks are drawn with, along this run's road. */
   wreckModel: WreckModel;
   /** Which car player `slot` drives in this run. */
@@ -111,19 +111,9 @@ export class CrashDirector {
     if (rec.id < 0) this.wrecks.correctPlayer(rec.by, rec.state, rec.runMs, this.timeline, this.now, ctx.wreckModel);
     else this.wrecks.correctTraffic(rec.id, rec.state, rec.runMs, this.timeline, this.now, ctx.wreckModel);
   };
-  /** How many of the session's `gone` cars are off our schedule by now. */
-  private goneTaken = 0;
   private readonly onGone = (i: number): void => {
     const ctx = this.ctx;
     if (ctx && !this.wrecks.trafficAt(i).own) this.feedback.wreckGone?.(this.wrecks.trafficPose(i, this.timeline, this.now, ctx.wreckModel, this.from));
-  };
-  /** Too many of one driver: the oldest wreck goes, and if we simulate it, out of our simulation as well. */
-  private readonly onOldest = (i: number): void => {
-    const { own, id } = this.wrecks.trafficAt(i);
-    this.onGone(i);
-    if (!own) return;
-    this.sim.applyClaim(id);
-    this.notes.forget(id);
   };
   private readonly sendWreck = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendWreck(id, runMs, state) ?? false;
   private readonly sendClaim = (id: number, runMs: number, state: BodyState): boolean => this.ctx?.net?.sendClaim(id, runMs, state) ?? false;
@@ -173,7 +163,15 @@ export class CrashDirector {
       ev.claims.drain(timelineMs, this.onClaim);
       ev.wrecks.drain(timelineMs, this.onWreck);
       for (let slot = 0; slot < MAX_PLAYERS; slot++) this.wrecks.clearOf(slot, ev.backSince(slot), this.onGone);
-      for (; this.goneTaken < ev.gone.length; this.goneTaken++) { this.sim.applyClaim(ev.gone[this.goneTaken]); this.wrecks.hide(ev.gone[this.goneTaken]); }
+      // (Not before the run is on this page: its start puts every car back on the schedule.)
+      if (timelineMs === timelineMs) {
+        for (let i = 0; i < ev.gone.length; i++) {
+          this.wrecks.hide(ev.gone[i], this.onGone);
+          this.sim.applyClaim(ev.gone[i]); // (one that we simulate leaves our simulation as well)
+          this.notes.forget(ev.gone[i]);
+        }
+        ev.gone.length = 0;
+      }
     }
     if (ctx.net) this.claims.flush(nowMs, this.sendClaim);
     if (this.ownersPending > 0) this.resolveOwners();
@@ -194,7 +192,6 @@ export class CrashDirector {
     this.wrecks.reset();
     this.claims.reset();
     this.notes.reset();
-    this.goneTaken = 0;
     this.soloDistance = Number.NaN;
     this.followed = -1;
     this.sim.setFollowedRagdoll(-1);
@@ -344,7 +341,7 @@ export class CrashDirector {
     if (!own) this.sim.applyClaim(rec.id);
     const look = this.look;
     if (!scheduledCarLook(ctx.runSeed, rec.id, rec.runMs / 1000, look)) look.model = look.colorIndex = 0;
-    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex, own, rec.by, this.onOldest);
+    this.wrecks.addTraffic(rec.id, rec.state, rec.runMs, look.model, look.colorIndex, own, rec.by);
   }
 
   private follow(id: number): void {

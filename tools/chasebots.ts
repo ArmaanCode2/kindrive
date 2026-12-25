@@ -13,8 +13,8 @@ const SPEEDS = [36, 40, 33, 38, 42, 35, 39, 37];
 const SAME_MS = 1300;
 interface Place { ms: number; x: number; z: number; vx: number; vz: number }
 
-/** What went wrong (empty: nothing). */
-export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3): Promise<string[]> {
+/** What went wrong (empty: nothing). `lagMs`: everybody's way to the room takes so long. */
+export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3, lagMs = 0): Promise<string[]> {
   const failures: string[] = [];
   const check = (name: string, ok: boolean, detail = ''): boolean => {
     env.log(`${ok ? 'ok  ' : 'FAIL'} chase, ${drivers}: ${name}${detail ? ` (${detail})` : ''}`);
@@ -63,6 +63,7 @@ export async function runChaseBots(env: ScenarioEnv, build?: string, drivers = 3
       const bot = new Bot({
         car: i % 2 ? 'swift' : undefined, name: `chase${i}`, clientId: `kindrive-chase${drivers}-${code}-${i}`, code, url: env.wsUrl(code), driveSeed: 131 + i, cruise: SPEEDS[i], build,
         localNow: () => env.now(), deps: env.deps, createPeer: env.createPeer?.(i) ?? null, log: (line) => env.log(line),
+        WebSocketImpl: lagMs > 0 ? env.faultSocket({ delayMs: lagMs, jitterMs: 40, stallEveryMs: 0, stallMs: 0, seed: 7 + i }) : undefined,
       });
       bots.push(bot);
       bot.connect();

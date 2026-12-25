@@ -151,6 +151,17 @@ describe('police who were right behind a runner as they crashed', () => {
 });
 
 describe('what a page shows of the clocks', () => {
+  it('a runner who lies there: the clock stands, however long the word of the room that they come back takes', () => {
+    const c = chase(0b1), players = [0, 1].map((id) => ({ id, status: 'driving', role: 'driver' }) as unknown as PlayerInfo), sim = { carCurr: { x: 0, z: 1020 }, velocity: { x: 0, z: 40 }, originZ: 0 } as unknown as SimSnapshot;
+    for (const own of [-1, 1]) {
+      const sight = new ChaseSight(), remotes = [1000, 1020].map((pz) => ({ visible: true, faded: false, pose: { px: 0, pz, vx: 0, vz: 40 } }) as unknown as RemoteCar);
+      for (let t = HEAD_START_MS; t <= HEAD_START_MS + 5000; t += 100) sight.look(c, players, remotes, own, sim, t, reachOf('normal'));
+      remotes[1].visible = false;
+      for (let t = HEAD_START_MS + 5100; t <= HEAD_START_MS + 8000; t += 100) sight.look(c, players, remotes, -1, sim, t, reachOf('normal'), 0b10);
+      expect(Math.round(sight.clock(1) / 1000)).toBe(5); expect(sight.waits(1)).toBeGreaterThan(14_000); expect(sight.lost(0)).toBe(1);
+    }
+  });
+
   it('a clock that runs comes before one that only waits, however much has passed on that', () => {
     const c = chase(0b1), sight = new ChaseSight(), z = [1000, 1020, 5000], open = reachOf('normal');
     const players = [0, 1, 2].map((id) => ({ id, status: 'driving', role: 'driver' }) as unknown as PlayerInfo), remotes = z.map((pz) => ({ visible: true, faded: false, pose: { px: 0, pz, vx: 0, vz: 40 } }) as unknown as RemoteCar);

@@ -38,6 +38,10 @@ export interface FrameInput {
   padCross: number;
 }
 
+/** Somebody is at the controls in this frame: any of them, the buttons of a gamepad, too. (A gamepad sends the page no events.) */
+export const inUse = (f: Readonly<FrameInput>): boolean =>
+  f.analog || f.looking || f.throttle > 0 || f.brake > 0 || f.handbrake || f.padTap || f.shift !== 0 || f.restart || f.cameraNext;
+
 /** The settings InputManager uses (GameSettings.controls has them). */
 export interface ControlOptions {
   /** 0.5..1.5, 1 = unchanged. */

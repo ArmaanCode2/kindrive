@@ -4,7 +4,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { choiceOf, CRUISE } from '../../src/game/race';
 import { COME_BACK_MS } from '../../src/net/protocol';
 import { initPhysics } from '../../src/physics/physics';
-import { Party, type Page } from './pages';
+import { LAG, Party, type Page } from './pages';
 
 beforeAll(async () => { await initPhysics(); });
 let p: Party;
@@ -43,6 +43,7 @@ describe('a crashed car comes back', () => {
     expect([sees(run, cop), wreck(run, cop)]).toEqual([true, false]);
     for (let n = 1; n <= 2; n++) {
       await crash(cop);
+      await p.news(2);
       const at = cop.z; // (the wreck has hardly moved: a wall)
       for (const x of [cop, run]) {
         expect(life(x, cop)).toBe(n);
@@ -52,16 +53,17 @@ describe('a crashed car comes back', () => {
       expect([sees(run, cop), wreck(run, cop)]).toEqual([false, true]);
       if (n === 1) expect(run.sim.snapshot.ragdollCount).toBe(1); // (the second time it is too far behind for that)
       let shown = 0;
-      await p.go(COME_BACK_MS - 1500, () => { if (sees(run, cop)) shown++; }, 2);
+      await p.go(COME_BACK_MS - 1500 - 2 * LAG, () => { if (sees(run, cop)) shown++; }, 2);
       expect(shown).toBe(0); // nothing of it before its time
       await p.go(1800, undefined, 1);
+      await p.news(2);
       expect(cop.director.flow.crashed).toBe(false);
       expect(cop.sim.snapshot.crash).toBeNull();
       expect([sees(run, cop), wreck(run, cop), run.sim.snapshot.ragdollCount, cop.sim.snapshot.ragdollCount]).toEqual([true, false, 0, 0]);
       // A little behind its accident, and not near the runner; on the road, on both screens at the same place.
       expect(cop.z - at).toBeGreaterThan(-60);
       expect(cop.z - at).toBeLessThan(30);
-      expect(Math.abs(run.session.remotes[cop.session.you].pose.pz - cop.z)).toBeLessThan(4);
+      expect(Math.abs(run.session.remotes[cop.session.you].pose.pz - cop.z)).toBeLessThan(4 + LAG / 50);
       await p.go(5000, undefined, 2);
       expect(cop.v).toBeGreaterThan(24); // it drives
       expect(cop.crashes).toBe(n); // and has not crashed once more by itself
@@ -77,10 +79,11 @@ describe('a crashed car comes back', () => {
     const again = p.reload(cop.name);
     again.speed = 30;
     await p.go(COME_BACK_MS + 1500, undefined, 2);
+    await p.news(6);
     expect(again.session.driving).toBe(true);
     expect(life(run, again)).toBe(1);
     expect(again.z - at).toBeGreaterThan(-60);
-    expect(again.z - at).toBeLessThan(90);
+    expect(again.z - at).toBeLessThan(90 + LAG / 4);
     expect([sees(run, again), wreck(run, again)]).toEqual([true, false]);
     await p.go(3000, undefined, 2);
     expect(again.v).toBeGreaterThan(20);
@@ -98,11 +101,13 @@ describe('a crashed car comes back', () => {
       waited++;
       if (again.given) early++;
     }, 1);
-    expect(waited).toBeGreaterThan(30); expect(early).toBe(0);
+    if (LAG < 500) expect(waited).toBeGreaterThan(30); // (or it knows of nothing before the car is back)
+    expect(early).toBe(0);
     await p.go(1500, undefined, 1);
+    await p.news(4);
     expect(again.session.driving).toBe(true);
     expect(again.z - at).toBeGreaterThan(-60);
-    expect(again.z - at).toBeLessThan(90);
+    expect(again.z - at).toBeLessThan(90 + LAG / 4);
   }, 60_000);
 
   it('a page opened again after the return has the car where it was, not at the start', async () => {
@@ -112,12 +117,14 @@ describe('a crashed car comes back', () => {
     const at = cop.z, again = p.reload(cop.name);
     again.speed = 30;
     await p.go(1500, undefined, 2);
+    await p.news(6);
     expect(again.session.driving).toBe(true);
-    expect(again.z).toBeGreaterThan(at - 5);
-    expect(again.z).toBeLessThan(at + 80);
+    expect(again.z).toBeGreaterThan(at - 5 - LAG / 50);
+    expect(again.z).toBeLessThan(at + 80 + LAG / 4);
     expect(life(run, again)).toBe(1);
     await p.go(4000, undefined, 2); // (a ghost at first: it cannot crash)
     await crash(again); // the next one is its second
+    await p.news(2);
     expect(life(run, again)).toBe(2);
   }, 60_000);
 
@@ -151,7 +158,7 @@ describe('a crashed car comes back', () => {
       const now = reload ? p.reload(who.name) : who;
       now.speed = 30;
       let first = Number.NaN, fast = 0;
-      await p.go(COME_BACK_MS, () => { const crashed = now.director.flow.crashed || now.z < at - 90 || (reload && now.z < 200); if (Number.isNaN(first) && !crashed && life(cop, now) === (reload ? 2 : 1) && now.session.runMs() >= now.me.back!.ms) { first = now.z; fast = now.v; } }, 1);
+      await p.go(COME_BACK_MS + 6 * LAG, () => { const crashed = now.director.flow.crashed || now.z < at - 90 || (reload && now.z < 200); if (Number.isNaN(first) && !crashed && life(cop, now) === (reload ? 2 : 1) && now.session.runMs() >= now.me.back!.ms) { first = now.z; fast = now.v; } }, 1);
       expect(at - first).toBeGreaterThan(45);
       expect(at - first).toBeLessThan(55);
       expect(Math.abs(fast - v / 2)).toBeLessThan(2);
@@ -208,6 +215,7 @@ describe('a crashed car comes back', () => {
     for (let n = 1; n <= 2; n++) {
       expect([ann.session.comesBack, ben.session.comesBack]).toEqual([true, true]);
       await crash(ann);
+      await p.news(2);
       expect(life(ben, ann)).toBe(n);
       await p.go(COME_BACK_MS + 600, undefined, 2);
       expect([ann.director.flow.crashed, ben.director.flow.crashed, ben.me.status]).toEqual([false, false, 'riding']);

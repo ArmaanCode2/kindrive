@@ -1,6 +1,6 @@
 // Shifting by hand: Q and E, LB and RB. One press is one gear, however long it is held.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { InputManager } from '../../src/input/input';
+import { InputManager, inUse } from '../../src/input/input';
 
 const pad = { connected: true, mapping: 'standard', axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })) };
 let on: Record<string, (e: unknown) => void>;
@@ -44,6 +44,19 @@ describe('gear presses', () => {
     expect(input.poll().shift).toBe(0);
     input.setBlocked(false);
     expect(input.poll().shift).toBe(0);
+  });
+
+  it('every button of a gamepad says that somebody is there, also one that is held (Still there?)', () => {
+    const input = make();
+    expect(inUse(input.poll())).toBe(false);
+    for (let i = 0; i < pad.buttons.length; i++) {
+      pad.buttons[i].pressed = true; pad.buttons[i].value = 1;
+      expect(inUse(input.poll()), `button ${i}`).toBe(true);
+      pad.buttons[i].pressed = false; pad.buttons[i].value = 0;
+      expect(inUse(input.poll())).toBe(false);
+    }
+    pad.buttons[0].pressed = true; // the handbrake
+    for (let k = 0; k < 5; k++) expect(inUse(input.poll())).toBe(true);
   });
 
   it('any button is a tap, once, but no trigger: with those one drives (it ends the text at the finish)', () => {

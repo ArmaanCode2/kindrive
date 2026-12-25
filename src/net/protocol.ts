@@ -501,8 +501,8 @@ export type ServerMessage =
   /** P4: traffic car `id` was claimed by player `by` (the first claim for it this run). */
   | { t: 'event'; kind: 'claim'; id: number; by: number; at: number; runMs: number; state: BodyState }
   /**
-   * After a welcome: traffic cars that were hit in this run and whose wrecks are gone (their players are back on the road since). They
-   * have left the schedule for good. At most MAX_GONE_IDS a message.
+   * Traffic cars that were hit in this run and whose wrecks are gone: after a welcome all of them (their players are back on the road
+   * since), and at any time those that make room for newer ones. They have left the schedule for good. At most MAX_GONE_IDS a message.
    */
   | { t: 'event'; kind: 'gone'; ids: number[]; at: number }
   /** Traffic car `id`, or (-1) the crashed car of player `by`, is here and moves like this at `runMs`. */
@@ -599,7 +599,7 @@ export const MAX_WRECK_NOTES = 24;
 export const WRECK_NOTES_FOR_MS = 60_000;
 /** The room keeps at most this many claims whose wrecks still lie there (later ones are ignored). */
 export const MAX_CLAIMS_PER_RUN = 256;
-/** And so many of one driver in one life of their car. When they hit another one the oldest goes, in the room (Room.claim) as on every page (GhostWrecks.addTraffic); the car stays off the schedule. */
+/** And so many of one driver in one life of their car. When they hit another one the room lets the oldest go and says so (Room.claim); the car stays off the schedule. */
 export const MAX_CLAIMS_PER_DRIVER = 32;
 /** And of all others only which cars they were, the newest ones: nobody is near the older ones any more. */
 export const MAX_GONE_IDS = 1000;

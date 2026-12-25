@@ -82,6 +82,7 @@ describe('PlaybackView (the rider and spectator timeline)', () => {
         return {
           get lastRunMs() { return inner.lastRunMs; },
           push: (r) => inner.push(r),
+          newLife: (ms) => inner.newLife(ms),
           reset: () => inner.reset(),
           sample: (t, out) => {
             const ok = inner.sample(t - 30, out); // 30 ms behind: 1.2 m at 40 m/s

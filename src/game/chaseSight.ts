@@ -25,8 +25,11 @@ export class ChaseSight {
   private t = 0;
   private within = 0;
 
-  /** At time `t` of this page: `own` is our own car in the simulation (-1: we only watch), everybody else is where they are drawn. */
-  look(chase: Readonly<ChaseState>, players: readonly PlayerInfo[], remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>, t: number, reach: Reach): void {
+  /**
+   * At time `t` of this page: `own` is our own car in the simulation (-1: we only watch), everybody else is where they are drawn. `down`: who lies
+   * there after a crash, a bit per slot. (That the room will bring them back comes later, on a slow line too late for their clock.)
+   */
+  look(chase: Readonly<ChaseState>, players: readonly PlayerInfo[], remotes: readonly RemoteCar[], own: number, sim: Readonly<SimSnapshot>, t: number, reach: Reach, down = 0): void {
     if (!(t >= 0)) return;
     this.t = t;
     this.within = reach.within;
@@ -39,12 +42,13 @@ export class ChaseSight {
     for (let i = 0; i < players.length; i++) {
       const r = players[i];
       if (!hasCar(r) || isPolice(chase, r.id, t) || r.finish !== undefined) { this.clocks.stop(r.id); continue; }
-      if (!this.chased(r, remotes, own)) { if (r.back && t < r.back.ms) this.clocks.away(r.id, t); else this.clocks.step(r.id, t, -1); continue; } // (a wreck: the clock stands)
+      if (!this.chased(r, remotes, own)) { if ((r.back && t < r.back.ms) || ((down >> r.id) & 1) === 1) this.clocks.away(r.id, t); else this.clocks.step(r.id, t, -1); continue; } // (a wreck: the clock stands)
       let by = -1, least = Infinity, any = false;
       const z = this.z(r.id, remotes, own, sim);
       for (let k = 0; k < players.length; k++) {
         const p = players[k];
-        if (p.id === r.id || !(t >= catchesFrom(chase, p.id)) || !this.chased(p, remotes, own)) continue;
+        // (Police on their way back from far behind are seen until they leap, but catch nobody: the room does not count them.)
+        if (p.id === r.id || !(t >= catchesFrom(chase, p.id)) || (p.back?.far && t < p.back.ms) || !this.chased(p, remotes, own)) continue;
         if (this.z(p.id, remotes, own, sim) <= z) any = true;
         const d = this.apart(p.id, r.id, remotes, own, sim);
         if (d >= 0) this.clocks.sees(r.id, p.id, t);
