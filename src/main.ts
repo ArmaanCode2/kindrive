@@ -193,6 +193,7 @@ async function boot(): Promise<void> {
   waiting.remove();
   if (renderer.getContext().isContextLost()) return; // its message is up
   renderer.setAnimationLoop((now) => game.frame(now));
+  app.roadReady();
   // Not for somebody who drives already (a reload in the middle of a run): it would hold their car.
   if (!forced && choice === 'auto' && !checked && game.mode === 'menu') {
     const checking = notice('Checking your graphics…');

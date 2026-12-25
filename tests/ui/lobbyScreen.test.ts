@@ -28,7 +28,7 @@ function view(players: PlayerInfo[], you = 0, race: RaceChoice = CRUISE, denied?
   return lobbyView(s);
 }
 
-let page: Tag, lobby: LobbyScreen;
+let page: Tag, lobby: LobbyScreen, soon = false;
 const did: string[] = [], find = (selector: string): Tag => { const t = page.querySelector(selector); if (!t) throw new Error(`no ${selector}`); return t; }, act = (name: string): Tag => find(`[data-act="${name}"]`);
 const open = (group: 'seat' | 'road'): boolean => act(`fold-${group}`).getAttribute('aria-expanded') === 'true', line = (group: 'seat' | 'road'): string => act(`fold-${group}`).querySelector('.fold-line')!.textContent;
 const amber = (): string[] => page.querySelectorAll('.btn').filter((b) => b.shown && b.classList.contains('primary')).map((b) => b.textContent);
@@ -40,7 +40,7 @@ beforeEach(() => {
   cars.append(new Tag('div'), new Tag('div'));
   const say = (what: string) => (): void => { did.push(what); };
   lobby = new LobbyScreen(page as unknown as HTMLElement, {
-    toggleReady: say('ready'), removePlayer: (id) => did.push(`remove ${id}`), chooseBumping: (on) => did.push(`bumping ${on}`), chooseEndless: (on) => did.push(`endless ${on}`), leave: say('leave'), retry: say('retry'), linkInfo: () => null, chooseRole: (role) => did.push(role),
+    toggleReady: say('ready'), readySoon: () => soon, removePlayer: (id) => did.push(`remove ${id}`), chooseBumping: (on) => did.push(`bumping ${on}`), chooseEndless: (on) => did.push(`endless ${on}`), leave: say('leave'), retry: say('retry'), linkInfo: () => null, chooseRole: (role) => did.push(role),
   }, (code) => `https://example.org/r/${code}`, cars as unknown as HTMLElement, skyPicker(say('sky'), say('traffic')), modePicker(say('mode'), say('teams')));
 });
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -267,6 +267,9 @@ describe('a redraw', () => {
     expect(find('.lobby-wait').textContent).toBe('The run starts 3 seconds after everyone is ready.');
     lobby.render(view([player(0, ready), player(1)]));
     expect(find('.lobby-wait').textContent).toBe('Waiting for Ben.');
+    // Ready before the page has a road to show: the button and the line say so, though the room does not know yet.
+    soon = true; lobby.render(view([player(0), player(1)])); expect([find('.lobby-wait').textContent, act('ready').textContent]).toEqual(['You are ready as soon as the road is.', 'Cancel ready']);
+    soon = false; lobby.render(view([player(0), player(1)])); expect(act('ready').textContent).toBe("I'm ready");
   });
 });
 

@@ -54,6 +54,8 @@ function writeKey(store: KeyValueStore, key: string, value: string): void {
 
 export class App {
   private session: MultiplayerSession | null = null;
+  private roadIsUp = false;
+  private readyLater = false;
   private readonly menu: StartMenu;
   private readonly lobby: LobbyDoor;
   private readonly runMenu: RolePanel;
@@ -89,7 +91,8 @@ export class App {
       best: () => bestLine(game.best.read().of(store.get().traffic), game.speedUnits),
     }, this.nickname, driverPickers(store), soloSky.root, soloBack.root);
     this.lobby = new LobbyDoor(uiRoot, {
-      toggleReady: () => this.session?.toggleReady(),
+      toggleReady: () => this.sayReady(),
+      readySoon: () => this.readyLater,
       removePlayer: (id) => this.session?.removePlayer(id),
       leave: () => this.leave(),
       retry: () => this.retry(),
@@ -321,7 +324,22 @@ export class App {
     if (s) this.render(s, s.state);
   }
 
+  /** The road is drawn from now on (main.ts). */
+  roadReady(): void {
+    this.roadIsUp = true;
+    if (this.readyLater) this.sayReady();
+  }
+
+  /** "I'm ready", or not any more. Before there is a road to see the room is not told: a run would begin, and we would drive into the dark. */
+  private sayReady(): void {
+    const s = this.session;
+    if (!s) return;
+    if (this.roadIsUp || findPlayer(s.state.room, s.you)?.ready) { this.readyLater = false; s.toggleReady(); } else this.readyLater = !this.readyLater;
+    this.render(s, s.state);
+  }
+
   private closeSession(): void {
+    this.readyLater = false;
     this.runMenu.close();
     if (this.results.mode === 'room') this.results.hide();
     this.lastScreen = null;

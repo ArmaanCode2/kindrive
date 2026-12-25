@@ -26,6 +26,8 @@ import { switchPicker } from './switchPicker';
 
 export interface LobbyActions extends RolePickerActions {
   toggleReady(): void;
+  /** They said they are ready, and the room hears of it when their page has a road to show. */
+  readySoon?(): boolean;
   chooseEndless(on: boolean): void;
   /** The leader removes a player from the lobby. */
   removePlayer(id: number): void;
@@ -315,10 +317,10 @@ export class LobbyScreen {
 
     this.noticeEl.hidden = !v.notice;
     this.noticeEl.textContent = v.notice ?? '';
-    const wait = waitLine(v.ready, v.me, here) || START_LINE;
+    const soon = this.actions.readySoon?.() ?? false, wait = soon ? 'You are ready as soon as the road is.' : waitLine(v.ready, v.me, here) || START_LINE;
     if (this.waitEl.textContent !== wait) this.waitEl.textContent = wait;
     this.waitEl.classList.toggle('calm', wait === START_LINE);
-    this.readyBtn.textContent = v.me?.ready ? 'Cancel ready' : here < 2 ? 'Start alone' : "I'm ready";
+    this.readyBtn.textContent = v.me?.ready || soon ? 'Cancel ready' : here < 2 ? 'Start alone' : "I'm ready";
   }
 
   private readonly seatActions: RolePickerActions = {

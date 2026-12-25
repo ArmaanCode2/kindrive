@@ -32,7 +32,7 @@ class Tab {
 // ---------------------------------------------------------------- the parts round the app that draw or drive
 interface MenuActions { create(nickname: string): void; join(code: string, nickname: string): void }
 const menu = { shown: '', status: null as string | null, busy: false, does: null as unknown as MenuActions };
-const lobby = { view: null as LobbyView | null, does: null as unknown as { leave(): void; retry(): void } };
+const lobby = { view: null as LobbyView | null, does: null as unknown as { leave(): void; retry(): void; toggleReady(): void; readySoon(): boolean } };
 vi.mock('../../src/ui/menu', () => ({
   StartMenu: class {
     constructor(_: unknown, does: MenuActions) { menu.does = does; }
@@ -70,6 +70,8 @@ class Session {
     this.hears({ type: 'connection', state: 'open' }); this.hears({ type: 'message', msg: { t: 'welcome', you: 0, room, now: 0 } });
   }
   connect(): void {} chooseCar(): void {} chooseLook(): void {} setHidden(): void {} noteActivity(): void {}
+  toggleReady(): void { this.told++; }
+  told = 0;
   close(): void { this.closed = true; }
 }
 const sessions: Session[] = [];
@@ -80,10 +82,10 @@ await import('../../src/game/multiplayer');
 const { App } = await import('../../src/game/app');
 
 let tab: Tab;
-const load = (): void => {
+const load = (): InstanceType<typeof App> => {
   tab.open();
   const game = { runHost: {}, sound: { play: () => {} }, runKeys: {}, runHud: { render: () => {} }, enterMultiplayer: () => {}, showMenu: () => {}, startSolo: () => {}, crashCameraActive: false };
-  new App(game as never, {} as never, new SettingsStore(null)).start(false);
+  const app = new App(game as never, {} as never, new SettingsStore(null)); app.start(false); return app;
 };
 const soon = (): Promise<unknown> => vi.advanceTimersByTimeAsync(1), make = async (): Promise<Session> => { menu.does.create('Ann'); await soon(); return sessions.at(-1)!; };
 
@@ -141,6 +143,22 @@ describe('the seconds before the maker is in', () => {
     expect([tab.path, menu.shown, menu.status, sessions.length]).toEqual(['/', 'home', null, 1]);
     (await make()).welcome(); load(); await soon();
     expect([tab.path, sessions.length, sessions.at(-1)!.code]).toEqual([`/r/${CODE}`, 3, CODE]);
+  });
+});
+
+describe('ready before the road is', () => {
+  it('is kept, and told to the room once the road is drawn; from then on at once', async () => {
+    const app = load(), s = await make(); s.welcome();
+    lobby.does.toggleReady(); expect([s.told, lobby.does.readySoon()]).toEqual([0, true]);
+    app.roadReady(); expect([s.told, lobby.does.readySoon()]).toEqual([1, false]);
+    lobby.does.toggleReady(); expect([s.told, lobby.does.readySoon()]).toEqual([2, false]);
+  });
+
+  it('can be taken back, and does not go along into another room', async () => {
+    const app = load(), s = await make(); s.welcome();
+    lobby.does.toggleReady(); lobby.does.toggleReady(); expect(lobby.does.readySoon()).toBe(false);
+    lobby.does.toggleReady(); lobby.does.leave(); const next = await make(); next.welcome(); app.roadReady();
+    expect([s.told, next.told, lobby.does.readySoon()]).toEqual([0, 0, false]);
   });
 });
 
