@@ -186,6 +186,18 @@ describe('trees near and far', () => {
   });
 });
 
+describe('plants that cannot be told in the dark', () => {
+  it('are left out, one by one and with their shadows; those nearer all stay, and all are back at once when it gets light', () => {
+    const { mgr, plants } = setup(); mgr.setAhead(600); mgr.update(1100); const sheets = mgr.plantShadows.mesh.geometry as THREE.InstancedBufferGeometry;
+    const far = (from: number, to: number) => allPlants(plants).filter((z) => Math.abs(z - 1100) > from && Math.abs(z - 1100) <= to).length;
+    const near = far(0, 218), between = far(218, 238), beyond = far(238, 900), shadows = sheets.instanceCount; expect(beyond).toBeGreaterThan(60); expect(between).toBeGreaterThan(8);
+    mgr.setSeen(200); // (a camera may have come 18 m further before they are chosen anew)
+    expect(far(0, 218)).toBe(near); expect(far(238, 900)).toBe(0); expect(far(218, 238)).toBeLessThan(between); expect(far(218, 238)).toBeGreaterThan(0); expect(sheets.instanceCount).toBeLessThan(shadows - 60);
+    mgr.setSeen(203); expect(far(238, 900)).toBe(0); // a little more light: no work
+    mgr.setSeen(Infinity); expect([far(0, 218), far(218, 238), far(238, 900), sheets.instanceCount]).toEqual([near, between, beyond, shadows]);
+  });
+});
+
 describe('another road', () => {
   it('after a change nothing of the old one stands: all is as if it had been built along the new one from the start', () => {
     const list = (mgr: ChunkManager) => mgr.props.map((im) => Array.from({ length: im.count }, (_, i) => { im.getMatrixAt(i, m); return m.elements.map((x) => x.toFixed(3)).join(' '); }).filter((x) => !x.startsWith('0.000 0.000 0.000 0.000 0.000 0.000')).sort());

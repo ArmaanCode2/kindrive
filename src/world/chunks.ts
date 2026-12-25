@@ -45,6 +45,8 @@ const SHADOWS: readonly number[] = [CONE, CROWN, LUMP, NONE, LUMP, PALM_TOP, CRO
 const NEAR = { out: 48, ahead: 115, behind: 45 }, MIDDLE = 260;
 /** The levels are chosen again after this many metres. */
 const CHOOSE_EVERY = 18;
+/** Where plants cannot be told any more (setSeen) they end one by one, over this share of the way there; a change is followed in steps of so many metres. */
+const SEEN_EDGE = 0.1, SEEN_STEP = 6;
 const NOWHERE = new THREE.Matrix4().makeScale(0, 0, 0);
 
 interface Chunk {
@@ -88,6 +90,8 @@ export class ChunkManager {
   private readonly plantEnd = new Float32Array(MAX_CHUNKS * MAX_PLANTS * 3);
   private readonly plant = newPlant();
   private near = true;
+  /** From here on, metres along the road from the camera, plants are left out: more and more of them, then all. */
+  private seen = Number.POSITIVE_INFINITY;
   private shadows = false;
   private eyeZ = 0;
   private chosenAt = Number.NaN;
@@ -225,6 +229,14 @@ export class ChunkManager {
   setNearDetail(on: boolean): void {
     if (on === this.near) return;
     this.near = this.plantShadows.shown = on;
+    this.plantsChanged = true;
+    this.packPlants();
+  }
+
+  /** How far off a plant can still be told in this light (plantsSeen in scene.ts), metres; asked in every picture, before it is drawn. */
+  setSeen(metres: number): void {
+    if (metres === this.seen || Math.abs(metres - this.seen) < SEEN_STEP) return;
+    this.seen = metres;
     this.plantsChanged = true;
     this.packPlants();
   }
@@ -435,12 +447,13 @@ export class ChunkManager {
     for (const im of this.shade) im.count = 0;
     const sheets = this.plantShadows, slope = this.plantSlope, end = this.plantEnd;
     sheets.begin();
-    const later = this.coming ? this.coming.slot * MAX_PLANTS : this.plantKind.length; // (its plants wait until it is all there)
+    const seen = this.seen, later = this.coming ? this.coming.slot * MAX_PLANTS : this.plantKind.length; // (its plants wait until it is all there)
     for (let i = 0; i < this.plantKind.length; i++) {
       if (i === later) i += MAX_PLANTS;
       const kind = this.plantKind[i];
       if (kind === NONE || kind === undefined) continue;
       const dz = from[i * 16 + 14] - eye, out = this.plantOut[i], levels = LEVELS[kind];
+      if (Math.abs(dz) - CHOOSE_EVERY > seen * (1 + SEEN_EDGE * ((i * 0.618034) % 1))) continue;
       const close = out < NEAR.out && dz > -behind && dz < ahead, level = levels === 1 ? 0 : close && this.near ? 0 : levels === 2 || Math.abs(dz) < MIDDLE ? 1 : 2;
       const m = first[kind] + level, mesh = this.plants[m], at = mesh.instanceMatrix.array, color = mesh.instanceColor!.array, k = n[m]++;
       for (let j = 0; j < 16; j++) at[k * 16 + j] = from[i * 16 + j];
