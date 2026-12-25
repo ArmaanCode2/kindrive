@@ -124,6 +124,7 @@ import { RaceGate } from '../world/raceGate';
 import { terrainHeight } from '../world/chunkGeometry';
 import { ROAD } from '../world/road';
 import { Sea } from '../world/sea';
+import { lampOff } from '../world/lamps';
 import { shareOf, TOWN } from '../world/regions';
 import { coverAt, inTunnel, TUNNEL, workNear } from '../world/works';
 import { vaultAt } from '../world/worksGeometry';
@@ -2141,7 +2142,7 @@ export class Game {
       for (let i = 0; i < LIT_POSTS; i++) {
         const past = first + i * LAMP.spacing - camZ * way, z = camZ + way * past;
         road.pointAt(z, 0, this.lampAt);
-        w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, inTunnel(road.seed, z) ? 0 : 2 * Math.min(1, (past + 20) / 12, Math.max(0, ((LIT_POSTS - 1) * LAMP.spacing + 30 - past) / 50)));
+        w.kdPosts.value[i].set(this.lampAt.x, this.lampAt.y + LAMP.height, z - this.originZ, lampOff(road.seed, Math.floor(z / LAMP.spacing)) || inTunnel(road.seed, z) ? 0 : 2 * Math.min(1, (past + 20) / 12, Math.max(0, ((LIT_POSTS - 1) * LAMP.spacing + 30 - past) / 50)));
       }
     }
     this.glows.begin();
@@ -2156,7 +2157,7 @@ export class Game {
     if (!cockpitView) this.cockpit.rainGlass.update(worldSeconds, drops, this.focusSpeed, this.cabinLight); // the wipers go on, seen or not
     if (cockpitView) {
       // The interior is not lit by the scene's lights: its light is worked out here. Lamps sweep through as they pass.
-      const dz = Math.abs((((camZ % 50) + 50) % 50) - 25), lamp = l.lamps * Math.max(0, 1 - dz / 14);
+      const dz = Math.abs((((camZ % 50) + 50) % 50) - 25), lamp = lampOff(road.seed, Math.floor(camZ / LAMP.spacing)) ? 0 : l.lamps * Math.max(0, 1 - dz / 14);
       const k = l.ambient * open, a = l.above, b = l.below, s = l.sunPower * 0.05 * open;
       // (A tunnel's lamps pass one after the other too, every 12.5 m.)
       const tube = inside * (0.38 + 0.26 * Math.cos((camZ / 12.5) * 2 * Math.PI + Math.PI)), night = lamp * open;

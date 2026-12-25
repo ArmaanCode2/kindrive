@@ -32,7 +32,8 @@ const DARK = 0.03, PAINTS = [0.03, 0.2, 0.65];
 /** Darkest place of a road in the light of its lamps: half way between two of them, in the lane before the outermost. */
 const BETWEEN = { dz: 25, dx: 4.1 };
 const lampPart = (dx: number, dz: number) => (9.8 / Math.sqrt(9.8 ** 2 + 0.3 * dx * dx + 0.4 * dz * dz)) ** 3;
-const lampAt = (dx: number, dz: number) => lampPart(dx, dz * LAMP.along) + lampPart(dx, (LAMP.spacing - dz) * LAMP.along);
+const reach = (dx: number, d: number) => lampPart(dx, d) * Math.max(0, 1 - (d / LAMP.spacing) ** 4);
+const lampAt = (dx: number, dz: number) => reach(dx, dz) + reach(dx, LAMP.spacing - dz);
 /** The headlights' beam `d` metres ahead, on something that looks up (0) or back at them (1). */
 const beam = (d: number, back: number) => (0.45 + 0.55 * (back + (1 - back) * (0.7 / d))) * smooth(1, 17, d) / (1 + d * d * 0.0008);
 const LAMPLIGHT: Rgb = AMBER, HEADLIGHT: Rgb = [1, 0.94, 0.82];
@@ -40,9 +41,9 @@ const LAMPLIGHT: Rgb = AMBER, HEADLIGHT: Rgb = [1, 0.94, 0.82];
 /** Drawn how far, and whether mist lies on the land: High, and Low. */
 const LEVELS = [{ far: 600, mist: true }, { far: 250, mist: false }] as const;
 interface Seen { road: Lab; line: Lab; behind: Lab; car: (paint: number) => Lab; tail: Lab }
-/** What stands `d` metres ahead, as it is on the screen. `lit`: the street lamps burn here. */
+/** What stands `d` metres ahead, as it is on the screen. `lit`: the street lamps burn here; 0: between two that are off. */
 function seen(l: Light, c: Readonly<Conditions>, d: number, { far, mist }: (typeof LEVELS)[number], lit = 1): Seen {
-  const head = 5.5 * l.carLights * l.beam, lamp = lampAt(BETWEEN.dx, BETWEEN.dz) * 2.3 * l.lamps * lit;
+  const head = 5.5 * l.carLights * l.beam, lamp = lampAt(BETWEEN.dx, BETWEEN.dz) * LAMP.light * l.lamps * lit;
   const up = (back_: number) => each((k) => (l.above[k] * l.ambient + l.sun[k] * l.sunPower * l.dirY) / Math.PI + (LAMPLIGHT[k] * lamp + HEADLIGHT[k] * head * beam(d, 0)) * back_);
   const back = each((k) => (0.5 * (l.above[k] + l.below[k]) * l.ambient + l.sun[k] * l.sunPower * Math.max(-l.dirZ, 0)) / Math.PI + LAMPLIGHT[k] * lamp * 0.5 + HEADLIGHT[k] * head * beam(d, 1));
   const wet = 1 - c.wet * 0.55, flat = (1 - 1.4 / d) ** 4, mirror = Math.min(0.92, (0.03 + 0.97 * (1 - 1.4 / d) ** 5) * c.wet * (0.42 + AT_NIGHT.damp * Math.min(1, 1.6 * l.lamps) * (1 - c.wet) ** 3) * 1.25);
@@ -58,10 +59,10 @@ function seen(l: Light, c: Readonly<Conditions>, d: number, { far, mist }: (type
 const carApart = (s: Seen, tails: boolean) => Math.min(...PAINTS.map((paint) => Math.max(...[s.car(DARK), s.car(paint), ...(tails ? [s.tail] : [])].map((part) => Math.min(apart(part, s.road), apart(part, s.behind))))));
 
 const at = (weather: Weather, hour: number): [Light, Conditions] => { const c = conditionsAt(1, { weather, time: 'day' }, 0, newConditions()); c.hour = hour; c.flash = 0; return [lightOf(c, newLight()), c]; };
-/** The lowest value over the whole day on High and Low. */
-function lowest(weather: Weather, f: (l: Light, c: Conditions, level: (typeof LEVELS)[number]) => number): number {
+/** The lowest value over the whole day on High and Low, between lamps that burn and between two that are off. */
+function lowest(weather: Weather, f: (l: Light, c: Conditions, level: (typeof LEVELS)[number], lit: number) => number): number {
   let low = Infinity;
-  for (const level of LEVELS) for (let hour = 0; hour < 24; hour += 0.1) low = Math.min(low, f(...at(weather, hour), level));
+  for (const level of LEVELS) for (const lit of [1, 0]) for (let hour = 0; hour < 24; hour += 0.1) low = Math.min(low, f(...at(weather, hour), level, lit));
   return low;
 }
 
@@ -71,6 +72,7 @@ describe('the sums of this test', () => {
     expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('toneMappingExposure * 0.72');
     expect(THREE.ShaderChunk.tonemapping_pars_fragment).toContain('1.09 - kdPale * smoothstep( 0.7, 0.35, red )');
     expect(PARS).toContain('drop * drop + dx * dx * 0.3 + dz * dz * 0.4');
+    expect(PARS).toContain('return kdLampPart( drop, dx, d ) * max( 1.0 - q * q, 0.0 );');
     expect(PARS).toContain('smoothstep( 1.0, 17.0, d ) / ( 1.0 + d * d * 0.0008 )');
   });
 });
@@ -80,12 +82,12 @@ describe('in every light, at every hour', () => {
   // (Before the light had its moods the lowest values of the markings were 31, 33, 15, 11 and 20.)
   const LINES: Record<Weather, number> = { clear: 30, cloudy: 30, rain: 16, storm: 15, fog: 17 };
   it('the markings stand out from the road', () => {
-    for (const w of WEATHERS) expect([w, lowest(w, (l, c, level) => { const s = seen(l, c, 25, level); return s.line[0] - s.road[0]; }) >= LINES[w]]).toEqual([w, true]);
+    for (const w of WEATHERS) expect([w, lowest(w, (l, c, level, lit) => { const s = seen(l, c, 25, level, lit); return s.line[0] - s.road[0]; }) >= LINES[w]]).toEqual([w, true]);
   });
 
   it('a car ahead stands out from the road and from what lies behind it, its lights on', () => {
     for (const w of WEATHERS) for (const [d, least] of [[30, w === 'fog' ? 14 : 16], [60, w === 'fog' ? 9 : 14]] as const) {
-      const low = lowest(w, (l, c, level) => carApart(seen(l, c, d, level), l.carLights > 0.3));
+      const low = lowest(w, (l, c, level, lit) => carApart(seen(l, c, d, level, lit), l.carLights > 0.3));
       expect([w, d, low >= least ? 'seen' : low]).toEqual([w, d, 'seen']);
     }
   });
@@ -122,19 +124,26 @@ describe('the moods', () => {
       expect(rain.colour).toBeLessThan(0.75);
     }
   });
-  it('night: a deep blue sky, and dark between two lamps', () => {
+  it('night: a deep blue sky, and the street lamps give a fifth less light than before the moods, all over the road', () => {
     const [l] = at('clear', 23);
     expect(l.skyLow[2]).toBeGreaterThan(3 * l.skyLow[0]); expect(chroma(l.skyMid, l)).toBeGreaterThan(12);
-    expect(lampAt(0, BETWEEN.dz)).toBeLessThan(0.12 * lampAt(0, 0));
+    // (Then: 2.3 of the colour 1, 0.7, 0.4, each lamp as far as it went, and an exposure of 1.5.)
+    let now = 0, then = 0;
+    for (let x = 1.2; x < 11.3; x += 0.5) for (let z = 0; z <= 25; z += 0.5) {
+      const dx = Math.max(x - LAMP.arm, 0), a = l.exposure * LAMP.light * lum(AMBER) * lampAt(dx, z), b = 1.5 * 2.3 * lum([1, 0.7, 0.4]) * (lampPart(dx, z) + lampPart(dx, LAMP.spacing - z));
+      now += a; then += b;
+      expect(a / b).toBeGreaterThan(0.76); expect(a / b).toBeLessThan(0.83);
+    }
+    expect(now / then).toBeCloseTo(0.8, 2);
   });
   it('street lamps: amber and white are as bright, and under both the lines and the eight colours of the players stay apart', () => {
     expect(lum(AMBER) / lum(WHITE)).toBeCloseTo(1, 1); expect(AMBER[0]).toBeGreaterThan(4 * AMBER[2]);
     const c = conditionsAt(1, { weather: 'clear', time: 'night' }, 0, newConditions()), srgb = (h: number): Rgb => each((k) => { const v = ((h >> (16 - 8 * k)) & 255) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
     for (const town of [0, 1]) {
-      // Below a lamp, and half way to the next one, where our own headlights and the sky are left.
+      // Below a lamp, half way to the next one, and between two that are off, where our own headlights and the sky are left.
       const l = lightOf(c, newLight(), town);
-      for (const lamp of [1.1, lampAt(4.1, 25)]) {
-        const under = (albedo: Rgb) => shown(each((k) => albedo[k] * ((l.above[k] * l.ambient) / Math.PI + (l.lamp[k] * 2.3 * lamp + HEADLIGHT[k] * 0.7) * 0.5)), l);
+      for (const lamp of [1.1, lampAt(4.1, 25), 0]) {
+        const under = (albedo: Rgb) => shown(each((k) => albedo[k] * ((l.above[k] * l.ambient) / Math.PI + (l.lamp[k] * LAMP.light * lamp + HEADLIGHT[k] * 0.7) * 0.5)), l);
         const paints = SLOT_COLORS.map((h) => under(srgb(h))), white = under(srgb(0xe9e9e2)), yellow = under(srgb(0xe6d36a));
         const pairs = paints.flatMap((p, i) => paints.slice(i + 1).map((q) => apart(p, q)));
         if (process.env.SHOW) console.log(town, lamp.toFixed(2), 'lines', apart(white, yellow).toFixed(0), 'closest players', Math.min(...pairs).toFixed(0), paints.map((p) => p.map(Math.round).join('/')).join(' '));

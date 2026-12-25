@@ -11,6 +11,7 @@
 //   picture of the lights or of the whole scene (reflection.ts).
 // - Paint and glass mirror sky and lamps the same way.
 import * as THREE from 'three';
+import { lampOff } from '../world/lamps';
 import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
@@ -19,10 +20,10 @@ import { BEACON_LIGHT, BEACONS, POLICE_COLOR, POLICE_VERTEX } from './policeGlsl
 import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
 
 /**
- * Distance between street lamps, their height, and how far the arms reach from the median, metres. They shine across the road more than along
- * it: every metre along counts as so many (between two of them it is dark).
+ * Distance between street lamps, their height, and how far the arms reach from the median, metres; and how bright they are: a fifth less
+ * reaches road and cars than before the moods (2.3 with the film curve of then; moods.test.ts). Some do not burn: world/lamps.ts.
  */
-export const LAMP = { spacing: 50, height: 9.8, arm: 2.1, along: 1.66 };
+export const LAMP = { spacing: 50, height: 9.8, arm: 2.1, light: 2.07 };
 
 /** How strong each part of the night is; 0 switches it off. */
 export const AT_NIGHT = {
@@ -56,7 +57,7 @@ export const LIT_POSTS = 3;
 const v3 = () => ({ value: new THREE.Vector3() });
 /** Shared by every patched material and by the sky, rain and glow shaders. */
 export const WORLD = {
-  kdSkyTop: v3(), kdSkyMid: v3(), kdSkyLow: v3(), kdFire: v3(), kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(),
+  kdSkyTop: v3(), kdSkyMid: v3(), kdSkyLow: v3(), kdFire: v3(), kdFog: v3(), kdHaze: v3(), kdSun: v3(), kdSunDir: v3(), kdBelow: v3(), kdLampColor: v3(), kdDark: { value: new THREE.Vector2() },
   /** The floating origin along the road, for wheels that turn by the way travelled. */
   kdOriginZ: { value: 0 },
   /** How far the clouds have come, in turns of the noise, and how much of the sun they take from the land below. */
@@ -141,6 +142,19 @@ vec3 kdAirLight( vec3 r, float t ) {
 	vec3 sum = kdLampColor * lamps + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * 0.16 * kdBeamAir( r, t ) );
 	if ( kdBeacons > 0.0 ) sum += kdBeaconAir( r, t ) * 0.07;
 	return kdAirLit * sum;
+}
+`;
+
+/** Which posts burn: kdBurns( number of the post, counted from the origin of the scene ); kdBurnsAt( z ): between two of them it goes over from one to the other. */
+export const BURNS_GLSL = /* glsl */`
+uniform uvec2 kdDark;
+float kdBurns( float n ) {
+	int i = int( n ) & 63;
+	return ( ( ( i < 32 ? kdDark.x : kdDark.y ) >> uint( i & 31 ) ) & 1u ) == 0u ? 1.0 : 0.0;
+}
+float kdBurnsAt( float z ) {
+	float n = floor( z * ${(1 / LAMP.spacing).toFixed(4)} ), past = z * ${(1 / LAMP.spacing).toFixed(4)} - n - 0.5;
+	return mix( kdBurns( n ), kdBurns( n + sign( past ) ), 4.0 * abs( past * past * past ) );
 }
 `;
 
@@ -238,19 +252,23 @@ float kdLampPart( float drop, float dx, float dz ) {
 	float a = drop * inversesqrt( drop * drop + dx * dx * 0.3 + dz * dz * 0.4 );
 	return a * a * a;
 }
-${TUBE_LAMPS}
+${TUBE_LAMPS}${BURNS_GLSL}/** What reaches the ground d metres along the road from it: as far as the next post and no further, so there is no seam between two posts, whichever of them burn. */
+float kdLampReach( float drop, float dx, float d ) {
+	float q = d * ${(1 / LAMP.spacing).toFixed(4)}; q *= q;
+	return kdLampPart( drop, dx, d ) * max( 1.0 - q * q, 0.0 );
+}
 /** Street light at a place: x metres from the median, z along the road, h above it. */
 float kdLampAt( vec2 p, float h ) {
-	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 );
-	float dz = abs( mod( p.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)} ), dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 );
-	return kdLampPart( drop, dx, dz * ${LAMP.along.toFixed(2)} ) + kdLampPart( drop, dx, ( ${LAMP.spacing.toFixed(1)} - dz ) * ${LAMP.along.toFixed(2)} );
+	float n = floor( p.y * ${(1 / LAMP.spacing).toFixed(4)} ), past = p.y - ( n + 0.5 ) * ${LAMP.spacing.toFixed(1)}, dz = abs( past ), drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 ), dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 );
+	return kdBurns( n ) * kdLampReach( drop, dx, dz ) + kdBurns( n + sign( past ) ) * kdLampReach( drop, dx, ${LAMP.spacing.toFixed(1)} - dz );
 }
 /** The same on a surface that faces n: each of the two lamps shines from where it hangs, so its light runs over a car from the bonnet to the boot as it passes. On level ground it is kdLampAt. */
 float kdLampOn( vec2 p, float h, vec3 n ) {
-	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 ), past = mod( p.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)}, dz = abs( past ), next = past > 0.0 ? ${LAMP.spacing.toFixed(1)} - dz : dz - ${LAMP.spacing.toFixed(1)};
-	float dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 ), side = ( ${LAMP.arm.toFixed(1)} - abs( p.x ) ) * sign( p.x ), turn = 0.84 * ${AT_NIGHT.sweep.toFixed(2)}, even = mix( 0.3, 0.16, ${AT_NIGHT.sweep.toFixed(2)} ), up = even + ( 1.0 - even ) * max( n.y, 0.0 ), out_ = drop * drop + side * side;
-	return kdLampPart( drop, dx, dz * ${LAMP.along.toFixed(2)} ) * max( up + turn * ( n.x * side - n.z * past ) * inversesqrt( out_ + past * past ), 0.05 )
-		+ kdLampPart( drop, dx, ( ${LAMP.spacing.toFixed(1)} - dz ) * ${LAMP.along.toFixed(2)} ) * max( up + turn * ( n.x * side + n.z * next ) * inversesqrt( out_ + next * next ), 0.05 );
+	float post = floor( p.y * ${(1 / LAMP.spacing).toFixed(4)} ), past = p.y - ( post + 0.5 ) * ${LAMP.spacing.toFixed(1)}, dz = abs( past ), way = past > 0.0 ? 1.0 : -1.0, next = way * ( ${LAMP.spacing.toFixed(1)} - dz );
+	float drop = max( ${LAMP.height.toFixed(1)} - h, 0.5 ), dx = max( abs( p.x ) - ${LAMP.arm.toFixed(1)}, 0.0 ), side = ( ${LAMP.arm.toFixed(1)} - abs( p.x ) ) * sign( p.x ), out_ = drop * drop + side * side;
+	float turn = 0.84 * ${AT_NIGHT.sweep.toFixed(2)}, even = mix( 0.3, 0.16, ${AT_NIGHT.sweep.toFixed(2)} ), up = even + ( 1.0 - even ) * max( n.y, 0.0 );
+	return kdBurns( post ) * kdLampReach( drop, dx, dz ) * max( up + turn * ( n.x * side - n.z * past ) * inversesqrt( out_ + past * past ), 0.05 )
+		+ kdBurns( post + way ) * kdLampReach( drop, dx, ${LAMP.spacing.toFixed(1)} - dz ) * max( up + turn * ( n.x * side + n.z * next ) * inversesqrt( out_ + next * next ), 0.05 );
 }
 /** The lamps themselves as seen in a mirror at p looking along r, drawn long by \`rough\`. */
 float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
@@ -259,7 +277,7 @@ float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
 	vec2 hit = p + r.xz * t;
 	float dz = abs( mod( hit.y, ${LAMP.spacing.toFixed(1)} ) - ${(LAMP.spacing / 2).toFixed(1)} ), dx = abs( abs( hit.x ) - ${LAMP.arm.toFixed(1)} );
 	float w = 0.45 + t * rough * 0.05, l = 0.6 + t * rough * 0.55;
-	return exp( -dx * dx / ( w * w ) - dz * dz / ( l * l ) ) * smoothstep( 260.0, 60.0, t );
+	return kdBurnsAt( hit.y ) * exp( -dx * dx / ( w * w ) - dz * dz / ( l * l ) ) * smoothstep( 260.0, 60.0, t );
 }
 /** The beam of the headlights at world point p with normal n. */
 float kdHeadAt( vec3 p, vec3 n ) {
@@ -900,6 +918,7 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
 
 let lineFrom = Number.NaN;
 let lineOf = Number.NaN;
+let darkFrom = Number.NaN, darkAt = Number.NaN, darkOf = Number.NaN;
 
 /** Update the shared uniforms for this frame. `clock`: seconds that stop in a pause, for what moves; `runSeconds`: the run's, so everyone has the same clouds. `z`: the camera's distance along the road, `originZ`: the floating origin. */
 export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock: number, runSeconds: number, road: Road, z: number, originZ: number): void {
@@ -914,7 +933,7 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
   w.kdSun.value.fromArray(l.sun).multiplyScalar(Math.max(l.sunPower, 0.25 * l.disc));
   w.kdSunDir.value.set(l.dirX, l.dirY, l.dirZ);
   w.kdBelow.value.fromArray(l.below).multiplyScalar(0.35 * l.ambient);
-  w.kdLampColor.value.fromArray(l.lamp).multiplyScalar(2.3 * l.lamps);
+  w.kdLampColor.value.fromArray(l.lamp).multiplyScalar(LAMP.light * l.lamps);
   w.kdDisc.value = l.disc;
   w.kdWet.value = wet < 0.02 ? 0 : wet;
   w.kdRain.value = rain;
@@ -932,6 +951,20 @@ export function updateWorld(l: Readonly<Light>, wet: number, rain: number, clock
     lineFrom = from;
     lineOf = road.seed;
     for (let i = 0; i < ROAD_LINE.points; i++) w.kdRoadAt.value[i] = road.lateral(from + i * ROAD_LINE.step);
+  }
+  // Which lamps are off, for the 32 posts before us and behind us: one bit each, by their number counted from the origin.
+  const post = Math.floor(z / LAMP.spacing);
+  if (post !== darkAt || originZ !== darkFrom || road.seed !== darkOf) {
+    darkAt = post;
+    darkFrom = originZ;
+    darkOf = road.seed;
+    let low = 0, high = 0;
+    for (let n = post - 32; n < post + 32; n++) {
+      if (!lampOff(road.seed, n)) continue;
+      const i = (n - Math.round(originZ / LAMP.spacing)) & 63;
+      if (i < 32) low |= 1 << i; else high |= 1 << (i - 32);
+    }
+    w.kdDark.value.set(low >>> 0, high >>> 0);
   }
 }
 
