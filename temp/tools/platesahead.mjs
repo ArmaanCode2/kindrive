@@ -1,4 +1,4 @@
-// A friend's number plate ahead of us at night, in our own headlights, from the view one drives with; and how still it is: the friend moves a centimetre a picture.
+// A friend's number plate ahead of us at night, in our own headlights: from the seat, straight ahead, and from behind our car, a lane further to the side; and how still it is: the friend moves a centimetre a picture. Prints where in the picture the plate is.
 // PORT=5173 TIERS=high,low SKIES=clear-night,rain-night CARS=swift,scorpio node temp/tools/platesahead.mjs name
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
@@ -19,13 +19,17 @@ try {
       v.setCar(car); v.setDetail(g.heroLevel); g.ctx.scene.add(v.root); pl.name(0, 'Player 1'); pl.name(1, nick); window.__friend = { d: 8, x: 0, v };
       pl.end = () => { const f = window.__friend, road = g.sim.road, z = g.sim.worldZ() + 2 + f.d + 2.2, lane = road.offsetAt(g.pos.x, g.sim.worldZ()); road.pointAt(z, lane + f.x, pt); const at = new V(pt.x, pt.y + 0.57, pt.z - g.originZ), rot = new Q().setFromAxisAngle(new V(0, 1, 0), Math.atan(road.lateralSlope(z))); v.setDistance(at.distanceTo(g.rig.camera.position)); v.updateRemote(at, rot, 0, 0, still, 1 / 60, 0); v.setVisible(true); pl.car(1, v, f.brake ?? 0, 0); end(); };
     }, [list('CARS', 'swift')[0], process.env.NAME ?? 'Friend 7']);
-    await p.evaluate(() => __game.rig.setMode(__game.defaultView));
+    /** Where the friend's rear plate is in the picture, and how wide, pixels. */
+    const where = () => p.evaluate(() => { const g = __game, m = g.carView.root.matrix.clone(), i = g.plates.mesh.count - 1, V = g.pos.constructor, c = g.rig.camera; let at = null; for (let k = i; k >= 0; k--) { g.plates.mesh.getMatrixAt(k, m); if (g.plates.mesh.geometry.getAttribute('plateState').getX(k) === 1 && g.plates.mesh.geometry.getAttribute('plateState').getW(k) >= 0) { at = [-0.26, 0.26].map((x) => new V(x, 0, 0).applyMatrix4(m).project(c)); break; } } return at.map((q) => [Math.round((q.x + 1) * 800), Math.round((1 - q.y) * 450)]).flat(); });
     for (const car of list('CARS', 'swift')) {
       await p.evaluate((car) => __friend.v.setCar(car), car);
-      for (const d of list('AT', '4,8,15,30')) { await p.evaluate((d) => { __friend.d = d; }, Number(d)); await p.waitForTimeout(500); const f = `${out}/${name}-${tier}-${sky}-${car}-${d}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 93 }); console.log(f); }
+      for (const view of ['cockpit', 'behind']) for (const d of list('AT', '4,8,15,30')) {
+        await p.evaluate(([d, seat]) => { __friend.d = d; __friend.x = seat ? 0 : 2.6; __game.rig.setMode(seat ? 'cockpit' : __game.defaultView); }, [Number(d), view === 'cockpit']); await p.waitForTimeout(500);
+        const f = `${out}/${name}-${tier}-${sky}-${car}-${view}-${d}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 93 }); console.log(f, (await where()).join(' '));
+      }
     }
     if (process.env.STILL) { // the same plate, a centimetre further to the side each time
-      await p.evaluate(() => { __friend.d = 30; }); for (let i = 0; i < 10; i++) { await p.evaluate((x) => { __friend.x = x; }, i * 0.01); await p.waitForTimeout(180); await p.screenshot({ path: `${out}/${name}-${tier}-${sky}-still-${i}.png` }); }
+      await p.evaluate(() => { __friend.d = 30; __friend.x = 0; __game.rig.setMode('cockpit'); }); await p.waitForTimeout(400); console.log('still', (await where()).join(' ')); for (let i = 0; i < 10; i++) { await p.evaluate((x) => { __friend.x = x; }, i * 0.01); await p.waitForTimeout(150); await p.screenshot({ path: `${out}/${name}-${tier}-${sky}-still-${i}.png` }); }
     }
     await p.context().close();
   }
