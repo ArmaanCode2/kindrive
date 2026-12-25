@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { LOOKS, lookOf, trafficCar } from '../render/carModel';
 import { GroundShadows, type Stand } from '../render/groundShadows';
+import { moving, showInstances } from '../render/uploads';
 import { dented } from '../render/worldShading';
 import { MAX_PLAYERS } from '../net/protocol';
 import type { Road } from '../world/road';
@@ -36,8 +37,9 @@ export class TrafficRenderer {
         im.visible = false;
         im.frustumCulled = false;
         im.receiveShadow = false;
+        if (lod !== 1) im.renderOrder = -1; // before the road: what near ones hide of it is then not worked out
         im.setColorAt(0, this.color.set(0xffffff));
-        scene.add(im);
+        scene.add(moving(im));
         return im;
       });
       this.meshes.push(lods);
@@ -84,13 +86,7 @@ export class TrafficRenderer {
   end(): void {
     for (let mi = 0; mi < this.meshes.length; mi++) {
       for (let lod = 0; lod < this.meshes[mi].length; lod++) {
-        const im = this.meshes[mi][lod];
-        im.count = this.counts[mi][lod];
-        im.visible = im.count > 0;
-        if (im.count > 0) {
-          im.instanceMatrix.needsUpdate = true;
-          if (im.instanceColor) im.instanceColor.needsUpdate = true;
-        }
+        showInstances(this.meshes[mi][lod], this.counts[mi][lod]);
       }
     }
     this.shadows.end();

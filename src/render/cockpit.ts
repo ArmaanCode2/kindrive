@@ -17,8 +17,7 @@ import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen'
 import { crackTexture, INTACT, type WindshieldState } from './glass';
 import { INSIDE, interiorMaterial } from './interior';
 import { unpackMesh } from './models/pack';
-import { personPack } from './people';
-import { HAND } from './people/hand';
+import { personHand, personPack } from './people';
 import type { Sleeve } from './people/pack';
 import { readyLevel, shownAs, steeringOf } from './playerModels';
 import { Windshield } from './windshield';
@@ -85,7 +84,7 @@ function handsOf(id: CarId, look: LookId): THREE.BufferGeometry {
 
 /** A character's hand round the rim (made with the characters: people/hand.ts), in its three colours; the wrist bends toward where the arm comes from. */
 function grip(car: CarId, angle: number, r: number, colors: readonly number[]): THREE.BufferGeometry {
-  const m = unpackMesh(HAND), left = angle < Math.PI / 2, side = left ? 1 : -1, c = colors.map((x) => new THREE.Color(x)), g = new THREE.BufferGeometry(), n = m.p.length / 3, col = new Float32Array(n * 3), v = new THREE.Vector3();
+  const m = unpackMesh(personHand()), left = angle < Math.PI / 2, side = left ? 1 : -1, c = colors.map((x) => new THREE.Color(x)), g = new THREE.BufferGeometry(), n = m.p.length / 3, col = new Float32Array(n * 3), v = new THREE.Vector3();
   // (Modelled as the left hand; the right one is its mirror picture across the rim, so its triangles run the other way round.)
   const p = m.p.slice(), nn = Float32Array.from(m.n, (x) => x / 127), t = Array.from(m.t);
   if (!left) for (let i = 0; i < n; i++) { p[i * 3 + 1] *= -1; nn[i * 3 + 1] *= -1; }
@@ -151,6 +150,12 @@ export interface CockpitState {
 }
 
 const NOT_USED = new THREE.Vector2(1, 1);
+/** `renderSolid`: the layers it sorts everything into, and the share of the depth that is the cockpit's. */
+const SOLID = 0, SEEN_THROUGH = 1, NEAR_DEPTH = 0.1;
+const sortOut = (o: THREE.Object3D): void => {
+  const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+  if (m) o.layers.set(m.transparent ? SEEN_THROUGH : SOLID); else o.layers.enableAll();
+};
 const NOBODY: readonly { z: number; color: number }[] = [];
 
 export class Cockpit {
@@ -191,7 +196,7 @@ export class Cockpit {
   /** The finished world behind the interior, when the interior has a target of its own (picture.ts). */
   private readonly backdrop: THREE.Mesh;
   private readonly backdropMat = new THREE.ShaderMaterial({
-    vertexShader: FULLSCREEN_VERTEX, depthTest: false, depthWrite: false, toneMapped: false,
+    vertexShader: FULLSCREEN_VERTEX, depthWrite: false, toneMapped: false,
     fragmentShader: `uniform sampler2D tWorld; uniform vec2 uUsed; varying vec2 vUv;\n${SPEED_BLUR}\nvoid main() { gl_FragColor = vec4( kdRushing( tWorld, vUv, uUsed, uUsed - 0.5 / vec2( textureSize( tWorld, 0 ) ) ), 1.0 ); }`,
     uniforms: { tWorld: { value: null }, uUsed: { value: new THREE.Vector2(1, 1) }, uBlur: { value: new THREE.Vector4() } },
   });
@@ -211,10 +216,11 @@ export class Cockpit {
 
   constructor(mirrorTexture: THREE.Texture) {
     this.camera = new THREE.PerspectiveCamera(72, 1, 0.03, 5);
+    this.camera.layers.enableAll();
     this.scene.add(this.root);
     this.backdrop = new THREE.Mesh(fullscreenTriangle(), this.backdropMat);
     this.backdrop.frustumCulled = false;
-    this.backdrop.renderOrder = -10;
+    this.backdrop.renderOrder = 10; // after all that hides it, and as far away as can be: only what one sees of it is worked out
     this.backdrop.visible = false;
     this.scene.add(this.backdrop);
     const mat = (opts: THREE.MeshBasicMaterialParameters) => {
@@ -442,6 +448,24 @@ export class Cockpit {
     return this.windshieldState;
   }
 
+  /**
+   * Before the world, where both are drawn straight onto the canvas (Low): all that is solid in here, in a part of the depth nearer
+   * than everything outside. What it hides of the road is then not worked out at all, about a third of the picture. `render`
+   * adds what can be seen through. (Not with shadow maps: they are drawn together with the world and need all of the depth.)
+   */
+  renderSolid(renderer: THREE.WebGLRenderer): void {
+    this.backdrop.visible = false;
+    this.scene.traverse(sortOut);
+    renderer.autoClear = false;
+    renderer.clear();
+    renderer.getContext().depthRange(0, NEAR_DEPTH);
+    this.camera.layers.set(SOLID);
+    renderer.render(this.scene, this.camera);
+    renderer.getContext().depthRange(NEAR_DEPTH, 1);
+    this.solidDrawn = true;
+  }
+  private solidDrawn = false;
+
   /** Draw the interior over the world: onto the same canvas, or into its own target with the world as background. */
   render(renderer: THREE.WebGLRenderer, picture: { worldTexture: THREE.Texture | null; used: THREE.Vector2; rush: THREE.Vector3 } | null): void {
     this.backdrop.visible = picture !== null;
@@ -454,9 +478,16 @@ export class Cockpit {
       return;
     }
     renderer.autoClear = false;
-    renderer.clearDepth();
+    if (this.solidDrawn) {
+      renderer.getContext().depthRange(0, NEAR_DEPTH);
+      this.camera.layers.set(SEEN_THROUGH);
+    } else renderer.clearDepth();
     renderer.render(this.scene, this.camera);
     renderer.autoClear = true;
+    if (!this.solidDrawn) return;
+    this.solidDrawn = false;
+    renderer.getContext().depthRange(0, 1);
+    this.camera.layers.enableAll();
   }
 
   /** Point an arm (modelled along +Z, hand at z = 1) from the shoulder to a point on the rim, in car space. */

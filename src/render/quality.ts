@@ -79,7 +79,7 @@ export function nextLowerTier(name: TierName): TierName | null {
 }
 
 /**
- * The farthest the road can be drawn: ChunkManager.setAhead streams at most (MAX_CHUNKS 10 - 3) chunks
+ * The farthest the road can be drawn: ChunkManager.setAhead streams at most MOST_AHEAD (7) chunks
  * of 100 m ahead. Fog closes at the draw distance, so a longer distance would show the road ending.
  */
 export const MAX_DRAW_DISTANCE = 700;

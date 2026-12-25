@@ -17,7 +17,7 @@ function stage() {
   } as unknown as THREE.WebGLRenderer;
   const mist = new Mist(cockpit), camera = new THREE.PerspectiveCamera(72, 16 / 9), rot = new THREE.Quaternion();
   const lay = (world: THREE.Texture | null = null) => mist.lay(renderer, { worldTexture: world, used: new THREE.Vector2(1, 1) }, camera, rot);
-  return { mist, seen, mirrorSurfaces, mirrorMat, lay, glass: root.children[0] as THREE.Mesh, target: () => target };
+  return { mist, renderer, seen, mirrorSurfaces, mirrorMat, lay, glass: root.children[0] as THREE.Mesh, target: () => target };
 }
 
 describe('the wipe', () => {
@@ -40,7 +40,8 @@ describe('the fog', () => {
   it('works from the canvas on Low and from the picture elsewhere, in a target that fits, taken once', () => {
     const s = stage(); for (let t = 0; t < 600; t += 16) { s.mist.update(true, 'thick', t); s.lay(); }
     const small = new Set(s.seen.targets); expect(small.size).toBe(1); expect([...small][0]!.width).toBe(320); expect([...small][0]!.texture.type).toBe(THREE.UnsignedByteType); expect(s.seen.copies).toBe(s.seen.targets.length);
-    const world = new THREE.Texture(); world.image = { width: 1920, height: 1080 }; const before = s.seen.copies; s.lay(world);
+    Object.assign(s.renderer.domElement, { width: 1920, height: 1080 }); // (the picture may be smaller than the canvas: the fog is as fine all the same)
+    const world = new THREE.Texture(); world.image = { width: 1632, height: 918 }; const before = s.seen.copies; s.lay(world);
     expect(s.seen.copies).toBe(before); expect(s.seen.targets.at(-1)!.width).toBe(480); expect(s.seen.targets.at(-1)!.texture.type).toBe(THREE.UnsignedInt101111Type);
   });
 });

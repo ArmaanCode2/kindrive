@@ -48,7 +48,7 @@ describe('cars that come one after the other', () => {
     expect(playerCar('brz').body).not.toBe(swift); // can be made...
     view.setCar('brz'); expect(view.carId).toBe('swift'); // ...but is not shown before all of it is
     for (const make of steps('brz', 2)) make();
-    ghosts.prepare('brz', 2); cabins.prepare('brz');
+    cabins.prepare('brz');
     let calls = 0; while (!police.add('brz')) calls++;
     expect(calls).toBeGreaterThan(5); expect(calls).toBeLessThan(60); // piece by piece
     showCar('brz'); ghosts.setDetail(2); decals.setDetail(2); cabins.setDetail(2);
