@@ -44,14 +44,24 @@ const key = (p, n) => `${p.map((x) => Math.round(x * 5000)).join()} ${n.map((x) 
 /**
  * `list` with its bent edges cut in two and the new points moved out onto the round shape the normals tell of: what has few corners in the model becomes
  * round. Edges of flat faces stay whole, and so do those where the faces on both sides do not share their normals, or which bend by more than `most` (a cosine). `short`: edges under this length are not cut, m.
+ * `holes`: where it is true, the sharp edges of round holes are cut, too, and follow the round line their neighbours tell of: lamps and slots have corners there.
  */
-export function rounder(list, { most = 0.6, short = 0.012, swell = 1, flat = 0.9992 } = {}) {
+export function rounder(list, { most = 0.6, short = 0.012, swell = 1, flat = 0.9992, holes = null } = {}) {
   const edge = new Map(), name = (a, b) => (a < b ? `${a}|${b}` : `${b}|${a}`);
   for (const t of list) { const k = t.v.map((p, i) => key(p, t.n[i])), place = t.v.map((p) => key(p, [0, 0, 0])); for (let i = 0; i < 3; i++) { const j = (i + 1) % 3, e = name(place[i], place[j]), full = name(k[i], k[j]); const s = edge.get(e); if (!s) edge.set(e, { full, same: true, count: 1 }); else { s.count++; if (s.full !== full) s.same = false; } } }
+  const rim = new Map(), sharp = (s) => s.count === 1 || (s.count === 2 && !s.same);
+  if (holes) for (const t of list) for (let i = 0; i < 3; i++) { const [a, b] = [t.v[i], t.v[(i + 1) % 3]], [p, q] = [key(a, [0, 0, 0]), key(b, [0, 0, 0])]; if (p === q || !holes(a) || !holes(b) || !sharp(edge.get(name(p, q)))) continue; for (const [from, to, at] of [[p, q, b], [q, p, a]]) { if (!rim.has(from)) rim.set(from, new Map()); rim.get(from).set(to, at); } }
+  /** Which way a sharp edge from a to b runs at its end at `at`: half way to the next one, or its own way where that is much shorter (a straight line ends there); null: a corner. */
+  const way = (at, from, d, l) => { const next = [...rim.get(at)].filter(([k]) => k !== from); if (next.length !== 1) return null; const e = next[0][1], q = [e, at.split(' ')[0].split(',').map((x) => x / 5000)], f = sub(q[0], q[1]), m = Math.hypot(...f), u = d.map((x) => x / l), w = f.map((x) => x / m), c = dot(u, w); if (c < 0.62) return null; return l > 2 * m ? u : m > 2 * l ? w : unit(u.map((x, k) => x + w[k])); };
   const out = [];
   for (const t of list) {
     const place = t.v.map((p) => key(p, [0, 0, 0])), cut = [0, 1, 2].map((i) => {
-      const j = (i + 1) % 3, [a, b] = [t.v[i], t.v[j]], d = sub(b, a), l = Math.hypot(...d); if (l < short) return null;
+      const j = (i + 1) % 3, [a, b] = [t.v[i], t.v[j]], d = sub(b, a), l = Math.hypot(...d);
+      if (holes && l > 0.004 && rim.get(place[i])?.has(place[j]) && sharp(edge.get(name(place[i], place[j])))) {
+        const e = way(place[j], place[i], d, l), s = way(place[i], place[j], d.map((x) => -x), l); if (e && s) { const off = e.map((x, k) => (-s[k] - x) * l / 8); if (Math.hypot(...off) > 0.0002) return { p: a.map((x, k) => (x + b[k]) / 2 + off[k]), n: unit(t.n[i].map((x, k) => x + t.n[j][k])) }; }
+        return null;
+      }
+      if (l < short) return null;
       const [na, nb] = [t.n[i], t.n[j]], s = edge.get(name(place[i], place[j])), bend = dot(na, nb); if (!s.same || s.count !== 2 || bend < most || bend > flat) return null;
       // Half way to what the two tangent planes say: on a circle that is the circle.
       const mid = a.map((x, k) => (x + b[k]) / 2), pa = dot(sub(mid, a), na), pb = dot(sub(mid, b), nb); return { p: mid.map((x, k) => x - swell * 0.25 * (pa * na[k] + pb * nb[k])), n: unit(na.map((x, k) => x + nb[k])) };
