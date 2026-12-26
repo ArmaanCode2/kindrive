@@ -1,9 +1,9 @@
 // Does every shader of the game compile, on every quality level? Types, tests and the build do not know: a shader that fails draws nothing, and nobody is told but the console.
 // Goes through High, Medium and Low, each with its shadows and without, by day, at dusk, at night, in clouds, rain, storm and fog, from outside and from the driver's seat, with a police car, a faded
 // car, a crash, the fog of Co-pilot and the change of level with F4. Fails (exit code 1) on any program that is not linked, any error of WebGL, and any error or warning of three.js or the page in the console.
-// BASE=http://127.0.0.1:5173 TIERS=high,mid,low node temp/tools/shaders.mjs. Needs only the page (npm run dev). The levels run side by side in one browser: about a minute.
+// BASE=http://127.0.0.1:5173 TIERS=high,mid,low node temp/tools/shaders.mjs. CAR=ferrari: with that car instead of the usual one. Needs only the page (npm run dev). The levels run side by side in one browser: about a minute.
 import { pathToFileURL } from 'node:url';
-const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', tiers = (process.env.TIERS ?? 'high,mid,low').split(',');
+const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', tiers = (process.env.TIERS ?? 'high,mid,low').split(','), car = process.env.CAR ?? '';
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m;
 const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
 /** Every program the page makes, asked once whether it is whole. (Asked at once it would wait for the compiler each time.) */
@@ -39,7 +39,9 @@ try {
     page.on('pageerror', (e) => tell(where, e.message.slice(0, 300)));
     page.on('console', (e) => { if ((e.type() === 'error' || e.type() === 'warning') && !/GPU stall due to ReadPixels|Failed to load resource/.test(e.text())) tell(where, e.text().replace(/\s+/g, ' ').slice(0, 300)); });
     await page.addInitScript(listen);
-    await page.goto(`${base}/?solo&traffic=dense&tier=${tier}&seed=1&sky=clear-day&internal=540`); await page.waitForFunction(() => window.__game?.mode === 'solo');
+    await page.goto(`${base}/?${car ? '' : 'solo&'}traffic=dense&tier=${tier}&seed=1&sky=clear-day&internal=540`);
+    if (car) { await page.waitForFunction(() => window.__game?.mode === 'menu'); await page.evaluate((id) => { __store.update({ driving: { car: id } }); __app.solo(); }, car); }
+    await page.waitForFunction((id) => window.__game?.mode === 'solo' && (!id || __game.carView.carId === id), car);
     await page.evaluate(() => { const g = __game, look = g.lookAtSky; g.governor.sample = () => false; g.lookAtSky = function (...a) { look.apply(this, a); if (window.__sky) Object.assign(this.conditions, window.__sky); }; });
     /** Some pictures of it, then every question. */
     const check = async (name, ms = 350) => {
