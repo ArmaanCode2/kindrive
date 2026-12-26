@@ -319,9 +319,9 @@ const dome = (radius, high, round, to) => solid(new THREE.LatheGeometry([[0, hig
  * grows from that edge to the surface that the skin round it says.
  */
 function heal(list, mat, s) {
-  const [z0, y0, w, h, c] = [0.7125, 0.5715, 0.055, 0.066, 0.016], P = [[w, -h + c], [w, h - c], [w - c, h], [-w + c, h], [-w, h - c], [-w, -h + c], [-w + c, -h], [w - c, -h]].map(([a, b]) => [z0 + a, y0 + b]);
+  const [z0, y0, w, h, c] = [0.6855, 0.5715, 0.0825, 0.066, 0.016], P = [[w, -h + c], [w, h - c], [w - c, h], [-w + c, h], [-w, h - c], [-w, -h + c], [-w + c, -h], [w - c, -h]].map(([a, b]) => [z0 + a, y0 + b]);
   const skin = list.filter((t) => t.mat === mat && t.v.some((p) => p[0] * s > 0.9 && Math.abs(p[2] - z0) < 0.25 && Math.abs(p[1] - y0) < 0.2)).map((t) => ({ ...t, v: t.v.map(([x, y, z]) => [-z * s, y, x * s]) })), on = outermost(skin, 1), samples = [];
-  for (const k of [1.12, 1.3, 1.5]) for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2, z = z0 + Math.cos(a) * w * k * 1.1, y = y0 + Math.sin(a) * h * k; if (y > 0.642) continue; const x = on(-z * s, y); if (x !== null) samples.push([z - z0, y - y0, x]); }
+  for (const k of [1.12, 1.3, 1.5]) for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2, z = z0 + Math.cos(a) * w * k, y = y0 + Math.sin(a) * h * k; if (y > 0.642 || z > 0.79) continue; const x = on(-z * s, y); if (x !== null) samples.push([z - z0, y - y0, x]); }
   const row = (a, b) => [1, a, b, a * a, a * b, b * b];
   const fit = (points) => {
     const M = Array.from({ length: 6 }, () => Array(7).fill(0)); for (const [a, b, x] of points) { const q = row(a, b); for (let i = 0; i < 6; i++) { for (let j = 0; j < 6; j++) M[i][j] += q[i] * q[j]; M[i][6] += q[i] * x; } }
@@ -432,12 +432,13 @@ function blades(level) {
   out.push(...sheet(xs.length, 1, (u, v) => { const i = Math.round(u * xs.length), y = rows[Math.round(v)]; if (i === xs.length) return [0.935, y, -1.74]; const k = (heightOf(BLADES[0], xs[i]) - y) / (heightOf(BLADES[0], xs[i]) - heightOf(BLADES[3], xs[i])); return [xs[i], y, first[i] + (fourth[i] - first[i]) * k + (xs[i] < 0.85 ? 0.03 : 0.055)]; }, (u) => [u, 0, -1], L.hole));
   return out;
 }
-/** The dark band the line of light at the rear lies in, from wheel to wheel, and the inner wall of the wheel arch: one saw the sky past the wheel. */
+/** On the simple levels the inner walls of the wheel arches are gone: past the wheels one saw the sky. */
+const wells = (level) => (level === 1 || level === 2 ? [...sheet(2, 1, (u, v) => [0.62, 0.3 + 0.53 * v, -0.98 - 1.02 * u], [1, 0, 0], L.hole), ...sheet(2, 1, (u, v) => [0.54, 0.2 + 0.48 * v, 0.78 + 0.88 * u], [1, 0, 0], L.hole)] : []);
+/** The dark band the line of light at the rear lies in, from wheel to wheel. */
 function tail(level) {
   if (level < 2) return [];
   const line = [[0, -2.235], [0.42, -2.225], [0.58, -2.19], [0.7, -2.13], [0.8, -2.055], [0.88, -1.94], [0.93, -1.72]], at = (l, u) => { const k = Math.min(l.length - 2, Math.floor(u * (l.length - 1))), t = u * (l.length - 1) - k; return l[k].map((v, j) => v + (l[k + 1][j] - v) * t); }, out = [];
   out.push(...sheet(level === 2 ? 6 : 3, 1, (u, v) => { const [x, z] = at(line, u); return [x, 0.765 + 0.08 * v, z + 0.012]; }, (u) => [u, 0, -1], L.gloss));
-  if (level === 2) out.push(...sheet(2, 1, (u, v) => [0.62, 0.3 + 0.53 * v, -0.98 - 1.02 * u], [1, 0, 0], L.hole));
   return out;
 }
 
@@ -462,12 +463,12 @@ const SHARES = [
   ...Object.entries(PANELS).map(([k, counts]) => { const paint = FINAL.get(G[k]) === MAT.paint; return { mats: [G[k]], counts, errors: paint ? [0.0012, 0.003, 0.006, 0.03] : [0.0015, 0.004, 0.008, 0.04], small: paint ? [0, 0, 0, 0.1] : [0, 0.02, 0.08, 0.3], soft: paint ? 0.6 : 0.3, dull: DARK.has(k) }; }),
   { mats: null, counts: [3800, 1050, 420, 130], errors: [0.001, 0.003, 0.006, 0.02] },
 ];
-const body = (level) => { outside.of ??= simplify(weld(all), 45000); return lit(all, SHARES, level, { what: 'body', extra: [...engine(level), ...net(level), ...lamps(level), ...[...blades(level), ...tail(level)].flatMap((t) => [t, other(t)]), ...holder(), ...scoops()] }, outside); };
+const body = (level) => { outside.of ??= simplify(weld(all), 45000); return lit(all, SHARES, level, { what: 'body', extra: [...engine(level), ...net(level), ...lamps(level), ...[...blades(level), ...tail(level), ...wells(level)].flatMap((t) => [t, other(t)]), ...holder(), ...scoops()] }, outside); };
 /** The wheel on the simple levels: only what looks outward, each kind by itself. */
 const wheel = (level) => wheelLevel(rims, WHEEL, level === 1 ? [[[L.alloy], 840, 0.2], [[L.line], 120, 0], [[L.bolt], 190, 0.3], [[L.disc], 90, 0.3], [[MAT.caliper], 90, 0], [[L.gloss], 56, 1]] : level === 2 ? [[[L.alloy], 270, 0.35], [[L.line], 40, 0], [[L.disc], 24, 0.5], [[MAT.caliper], 24, 0], [[L.gloss], 6, 1]] : [[[L.alloy], 44, 0.6]], level < 3 ? [] : farBand(MAT.rubber));
 /** The same for the inside: the dash first (on Low the driver looks at it all the time), then doors, seats, and what lies by the feet. On the simple levels the seats in front are ours. */
 const OURS = new Set([G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell, L.belt]), ROOM = [
-  { mats: [L.red], where: ([, , z]) => z > 0.3, counts: [6500, 2300, 740, 130], errors: [0.0007, 0.0014, 0.003, 0.03] },
+  { mats: [L.red], where: ([, , z]) => z > 0.3, counts: [6500, 2300, 860, 130], errors: [0.0007, 0.0014, 0.003, 0.03] },
   { mats: [L.weave, L.gloss, L.hard, L.dark, L.silver, L.suede], where: ([x, y, z]) => z > 0.28 && y > 0.55 && y < 0.92 && Math.abs(x) < 0.66, counts: [9500, 3800, 1450, 140], errors: [0.0008, 0.0014, 0.003, 0.03], small: [0, 0.008, 0.03, 0.25] },
   { mats: [G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell], counts: [10000, 3300, 0, 0], errors: [0.0008, 0.0022, 0, 0] },
   { mats: [G.between, G.betweenShell, L.belt], counts: [1700, 800, 170, 40], errors: [0.001, 0.0025, 0.006, 0.03] },
@@ -491,7 +492,7 @@ const FRAMES = [
 function strips(level) {
   const over = overhead([...all.filter((t) => [MAT.paint, L.carbon, L.roof, L.clad, L.gloss].includes(final(t.mat))), ...panes], 0.75), high = (x, z) => Math.max(...[[0, 0], [0.01, 0], [-0.01, 0], [0, 0.012], [0, -0.012]].map(([a, b]) => over(x + a, z + b))), out = [];
   out.push(...sheet(10, 2, (u, v) => { const x = 0.44 * (2 * u - 1), z = 0.06 + 0.24 * v; return [x, high(x, z) - 0.006, z]; }, [0, -1, 0], L.hard));
-  const xs = [0.42, 0.46, 0.5, 0.535, 0.565], line = [[0.505, 0.55, 0.37], [0.51, 0.55, 0.42], [0.527, 0.566, 0.5], [0.543, 0.581, 0.58], [0.56, 0.596, 0.66], [0.575, 0.61, 0.72]];
+  const xs = [0.42, 0.46, 0.5, 0.535, 0.565], line = [[0.5, 0.55, 0.37], [0.503, 0.55, 0.42], [0.514, 0.566, 0.5], [0.536, 0.581, 0.58], [0.558, 0.596, 0.66], [0.575, 0.61, 0.72]];
   for (const s of [1, -1]) {
     out.push(...sheet(4, 4, (u, v) => { const i = Math.round(u * 4), x = xs[i], z0 = [0.12, 0.12, 0.12, 0.15, 0.235][i], z = z0 + (0.33 + (x - 0.42) * 0.62 - z0) * v; return [s * x, high(x, z) - 0.007, z]; }, [0, -1, 0], L.hard));
     if (level === 2) out.push(...sheet(1, 5, (u, v) => { const [a, b, z] = line[Math.round(v * 5)], x = a + (b - a) * u; return [s * x, high(x, z) - 0.009, z]; }, [0, -1, 0], L.hard));
@@ -509,7 +510,7 @@ const toRim = (t) => { const c = Math.cos(RIM.tilt), s = Math.sin(RIM.tilt), bac
 /** In its middle a smooth cap in a thin bright ring, where the sign was. */
 function boss(level) {
   const round = [32, 20, 12, 6][level], to = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, -0.008 / RIM.radius, (level === 2 ? -0.0172 : -0.0165) / RIM.radius), k = 1 / RIM.radius, turnedShape = (l, mat) => solid(new THREE.LatheGeometry(l.map(([a, b]) => new THREE.Vector2(a * k, b * k)), round), mat, to);
-  return [...turnedShape([[0, 0.0045], [0.012, 0.0042], [0.0205, 0.0028], [0.0242, 0.001]], L.gloss), ...turnedShape([[0.0238, 0.0008], [0.0244, 0.003], [0.0278, 0.003], [0.029, -0.002]], L.sign)];
+  return [...turnedShape([[0, 0.0045], [0.012, 0.0042], [0.0205, 0.0028], [0.0242, 0.001]], L.gloss), ...Array.from({ length: round }, (_, i) => { const at = (r, j) => { const a = j / round * Math.PI * 2; return [Math.cos(a) * r * k, (Math.sin(a) * r - 0.008) * k, (level === 2 ? -0.0205 : -0.0198) * k]; }; return face([at(0.0246, i), at(0.0282, i), at(0.0282, i + 1), at(0.0246, i + 1)], [0, 0, -1], L.sign); }).flat()];
 }
 /** The whole wheel for Low: a rim flat below, its middle, a spoke to each side and one down, the red switch. */
 function plainWheel(level) {
