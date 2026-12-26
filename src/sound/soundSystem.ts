@@ -97,6 +97,7 @@ const CRACKLE: Record<CarId, { from: number; least: number; most: number; loud: 
   brz: { from: 0.42, least: 6, most: 14, loud: 0.66 }, porsche: { from: 0.36, least: 10, most: 22, loud: 0.74 },
   m8: { from: 0.4, least: 5, most: 12, loud: 0.72 }, scorpio: { from: 0.7, least: 0, most: 2, loud: 0.25 },
   alto: { from: 0.55, least: 2, most: 6, loud: 0.42 },
+  wrangler: { from: 0.5, least: 2, most: 6, loud: 0.5 },
   ferrari: { from: 0.4, least: 7, most: 16, loud: 0.68 },
 };
 /**
@@ -115,6 +116,7 @@ const CHARACTER: Record<CarId, { bark: number; spit: number; whine: number; inle
   brz: { bark: 0.35, spit: 0.3, whine: 0.024, inlet: 0.28, turbo: 0, seats: 0.54 }, porsche: { bark: 0.45, spit: 0.55, whine: 0.13, inlet: 0.32, turbo: 0, seats: 0.41 },
   m8: { bark: 0.4, spit: 0.45, whine: 0.018, inlet: 0.24, turbo: 0.1, seats: 0.5 }, scorpio: { bark: 0.25, spit: 0, whine: 0.028, inlet: 0.22, turbo: 0.2, seats: 0.5 },
   alto: { bark: 0.18, spit: 0, whine: 0.034, inlet: 0.3, turbo: 0, seats: 0.6 },
+  wrangler: { bark: 0.3, spit: 0, whine: 0.055, inlet: 0.26, turbo: 0, seats: 0.52 },
   ferrari: { bark: 0.4, spit: 0.45, whine: 0.05, inlet: 0.36, turbo: 0, seats: 0.46 },
 };
 /** How much an engine's loudness wanders. */

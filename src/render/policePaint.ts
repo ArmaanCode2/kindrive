@@ -73,9 +73,9 @@ export const WORD = 'POLICE';
 export function wordLength(word: string): number { let n = -GAP; for (const c of word) n += (LETTERS[c]?.w ?? 0.4) + GAP; return n; }
 
 export function placesOf(m: Maps): Places {
-  const at = (z: number): number => whatAt(m.left, z, 0.55);
-  const run = (dir: 1 | -1): number => { let z = 0, miss = 0; while (Math.abs(z) < 2 && miss < 0.1) { z += dir * 0.02; miss = at(z) === PAINT ? 0 : miss + 0.02; } return z - dir * miss; };
-  const front = run(1), rear = run(-1);
+  const run = (dir: 1 | -1, y: number): number => { let z = 0, miss = 0; while (Math.abs(z) < 2 && miss < 0.1) { z += dir * 0.02; miss = whatAt(m.left, z, y) === PAINT ? 0 : miss + 0.02; } return z - dir * miss; };
+  // (Where wide black arches leave little paint between the wheels, it is measured above them.)
+  const height = run(1, 0.55) - run(-1, 0.55) < 1.3 ? 0.88 : 0.55, front = run(1, height), rear = run(-1, height);
   let low = 0.5, belt = 0.6; while (low > 0.1 && whatAt(m.left, 0, low - 0.02) === PAINT) low -= 0.02; while (belt < 1.2 && whatAt(m.left, 0, belt + 0.02) === PAINT) belt += 0.02;
   const wide = wordLength(WORD), lean = LEAN;
   // Between the slanting ends of the white, over the band.

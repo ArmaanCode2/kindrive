@@ -2,7 +2,7 @@
 import { pathToFileURL } from 'node:url';
 import { mkdirSync, readFileSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, name = process.argv[2] ?? 'seat', out = 'temp/tools/out/cars'; mkdirSync(out, { recursive: true });
-const cars = (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto,ferrari').split(','), looks = (process.env.LOOK ?? '0,0;0,-0.35;0.75,-0.15').split(';').map((v) => v.split(',').map(Number)), [W, H] = (process.env.SIZE ?? '960x540').split('x').map(Number);
+const cars = (process.env.CARS ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto,wrangler,ferrari').split(','), looks = (process.env.LOOK ?? '0,0;0,-0.35;0.75,-0.15').split(';').map((v) => v.split(',').map(Number)), [W, H] = (process.env.SIZE ?? '960x540').split('x').map(Number);
 const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href); const { chromium } = m.default ?? m;
 const browser = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio'] });
 const errors = new Set(), shots = [];

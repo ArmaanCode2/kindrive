@@ -7,11 +7,15 @@ The owner's go for all four stands (2026-12-25): Alto, Wrangler, Nano, Ferrari, 
 | Car | Branch | State |
 |---|---|---|
 | Alto | `car-alto`, in `main` | done: two reviews and a second look by both (Claude, Gemini), repaired; 3494 tests, types, build pass in the cloud (7b9cf4a) |
-| Wrangler | `car-wrangler` | looks finished (764d0f5), several triangle limits are passed (body Medium 16070 of 15000, Low 7327 of 6500, more in its handoff); types, tests, build and both reviews are missing; `temp/handoff-wrangler.md` on its branch |
-| Nano | `car-nano` | built (54e2c9a), whole album taken; types, tests, build and both reviews are missing; `temp/handoff-nano.md` on its branch |
-| Ferrari | `car-ferrari` | drives, not finished (15bd93e): its Medium model is 1 kB over the limit, so the build fails now; nobody has looked at the last bake; `temp/handoff-ferrari.md` on its branch |
+| Wrangler | `car-wrangler`, first state in `main` (f5d340d) | 3553 tests, types and build pass; both reviews are in, repairs being made (`notes/wrangler-repairs.md` beside the pictures), then a second look, cloud run, into `main` again |
+| Nano | `car-nano` | built, 3555 tests pass (c183b98); both reviews are in, repairs being made (list beside the pictures, `notes/nano-repairs.md`), then a second look |
+| Ferrari | `car-ferrari` | built (0c1d299), cloud run and both reviews running; then one list of repairs, a second look, merge `main` (its branch does not have the Wrangler yet; `policePaint.ts` was changed by Nano and Ferrari) |
 
 Each branch has its working copy under `.claude/worktrees/` (the copy for `car-nano` is `car-nano-build`; the folder `car-nano` holds `car-alto`; `review` is for the reviewers, it holds only copies). In them `node_modules` and `car_models` are links: take the links away before a copy is removed.
+
+## Also asked for on 2026-12-26: real indicators
+
+The owner: the indicators "are not realistic and are just rectangles"; find where they really sit on each car, put the light there, and let it start like a progress bar and end with a cut. Branch `indicators` (working copy `.claude/worktrees/indicators`): the light is a mesh in the shape of the lens, laid on the bodywork, one table per car, one function of time (fills in 200 to 250 ms, holds, goes out at once; 760 ms a period as before), dash arrows and sound in step with it. Cars without an entry get one from their lamps. Built for all ten cars (ddbed0c, merged with `main`); types, build and all tests but one pass: "allocates nothing" finds 96 bytes a picture in Node (0 in Brave), the cause is being measured in the cloud. It goes into `main` before the last three cars; each of them then adds its own entry. Not part of it: a key for left and right, and the traffic's indicators (to be suggested to the owner).
 
 ## Go on like this
 
