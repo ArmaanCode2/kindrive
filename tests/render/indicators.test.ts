@@ -65,8 +65,8 @@ describe.each(CAR_IDS)('the indicators of the %s', (id: CarId) => {
       const s = indicatorShape(body, [lamp]), mesh = round(body, s), at = points(s, 3), out = wayOut(lamp.at), what = `${lamp.at} ${i}`;
       if (lamp.at === 'side') { for (const z of [6, 0]) expect(seenFrom(new THREE.Vector3(6, 1.3, at[0].z + z), mesh, at), `${what}, from ${z} m ahead`).toBeGreaterThan(0.9); return; }
       const from = (turn: number, far: number): number => seenFrom(new THREE.Vector3(Math.sin(turn) * far + 0.6, 1.2, out.z * (length / 2 + Math.cos(turn) * far)), mesh, at);
-      // (From 3 m one looks down on a low one, over the edge of the bumper.)
-      for (const far of [3, 8, 25]) { const most = far < 5 ? 0.8 : 0.93; expect(from(0, far), `${what}, straight, ${far} m`).toBeGreaterThan(most); expect(from(0.45, far), `${what}, from its own side, ${far} m`).toBeGreaterThan(most); expect(from(-0.45, far), `${what}, from the other side, ${far} m`).toBeGreaterThan(0.35); }
+      // (From 3 m one looks down on a low one, over the edge of the bumper. The Ferrari's is a line under the edge of its nose that runs round the corner: from the far side one sees its inner half.)
+      for (const far of [3, 8, 25]) { const most = far < 5 ? 0.8 : 0.93; expect(from(0, far), `${what}, straight, ${far} m`).toBeGreaterThan(most); expect(from(0.45, far), `${what}, from its own side, ${far} m`).toBeGreaterThan(most); expect(from(-0.45, far), `${what}, from the other side, ${far} m`).toBeGreaterThan(id === 'ferrari' && far < 5 ? 0.25 : 0.35); }
     });
   });
   it.each([0, 1, 2] as Level[])('lie on the bodywork at level %i, and where it has a hole there, where the list says', (level) => {
