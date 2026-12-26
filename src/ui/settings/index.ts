@@ -20,7 +20,11 @@ import {
   formatSlider, gearPath, SECTIONS, sliderToValue, sliderValueText, valueToSlider,
   type ChoiceSpec, type KeyListSpec, type SectionSpec, type SliderSpec, type ToggleSpec,
 } from './model';
+import { DEFAULT_KEEP, type Keeper } from '../../game/keep';
+import { askKeep, keepSelect } from './keepDialog';
 import { followOtherTabs } from './sync';
+
+export { askKeep };
 
 export interface SettingsHooks {
   /** Called with true when the dialog opens and false when it closes. */
@@ -30,6 +34,8 @@ export interface SettingsHooks {
    * keeps going while it is open (game input is blocked meanwhile). Asked each time the dialog opens.
    */
   inRun?(): boolean;
+  /** How long this browser keeps what is saved; left out, the settings do not speak of it. */
+  keeper?: Keeper;
 }
 
 const RUN_NOTE = 'Your car keeps going while settings are open.';
@@ -270,6 +276,7 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
       else if (c.kind === 'choice') panel.append(choice(c));
       else if (c.kind === 'toggle') panel.append(toggle(c));
       else if (c.kind === 'car' || c.kind === 'look') { const { row: r } = row(c.id, c.label, c.hint, null); r.classList.add('set-wide'); r.append((c.kind === 'car' ? carButtons : lookButtons)(store)); panel.append(r); }
+      else if (c.kind === 'keep') { if (hooks.keeper) panel.append(keep(c.id, c.label, c.hint, hooks.keeper)); }
       else panel.append(keyList(c));
     }
     return panel;
@@ -377,6 +384,17 @@ export function mountSettings(root: HTMLElement, store: SettingsStore, hooks: Se
       input.checked = spec.get(s);
     });
     wrap.append(input);
+    r.append(wrap);
+    return r;
+  }
+
+  function keep(id: string, label: string, hint: string, keeper: Keeper): HTMLDivElement {
+    const inputId = `${uid}-${id}`, { row: r, hintId } = row(id, label, hint, inputId), wrap = el('div', 'set-control');
+    const select = keepSelect(keeper.choice ?? DEFAULT_KEEP, (k) => keeper.choose(k));
+    select.id = inputId;
+    if (hintId) select.setAttribute('aria-describedby', hintId);
+    refreshers.push(() => { select.value = keeper.choice ?? DEFAULT_KEEP; });
+    wrap.append(select);
     r.append(wrap);
     return r;
   }

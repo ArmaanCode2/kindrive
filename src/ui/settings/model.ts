@@ -53,13 +53,16 @@ export interface CarSpecRow { kind: 'car'; id: string; label: string; hint: stri
 /** Who drives (ui/lookPicker.ts). */
 export interface LookSpecRow { kind: 'look'; id: string; label: string; hint: string }
 
+/** How long this browser keeps what is saved (game/keep.ts). Not one of the settings: "Reset to defaults" leaves it. */
+export interface KeepSpecRow { kind: 'keep'; id: string; label: string; hint: string }
+
 export interface KeyListSpec {
   kind: 'keys';
   id: string;
   groups: readonly { title: string; rows: readonly { keys: readonly string[]; action: string }[] }[];
 }
 
-export type ControlSpec = SliderSpec | ChoiceSpec | ToggleSpec | CarSpecRow | LookSpecRow | KeyListSpec;
+export type ControlSpec = SliderSpec | ChoiceSpec | ToggleSpec | CarSpecRow | LookSpecRow | KeepSpecRow | KeyListSpec;
 
 export interface SectionSpec {
   id: 'graphics' | 'driving' | 'controls' | 'camera' | 'display' | 'audio';
@@ -341,6 +344,10 @@ export const SECTIONS: readonly SectionSpec[] = [
         hint: 'The line of key reminders under the speed.',
         get: (s) => s.display.showHints,
         patch: (on) => ({ display: { showHints: on } }),
+      },
+      {
+        kind: 'keep', id: 'keep', label: 'Delete my data after',
+        hint: 'Your name, settings, cars and records are saved in this browser only. If you have not played for this long, they are deleted.',
       },
     ],
   },
