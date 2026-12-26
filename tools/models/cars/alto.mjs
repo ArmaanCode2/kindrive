@@ -21,11 +21,11 @@ const looks = {
   // Headlamps: the housing, its black rim, bowls that mirror, their bulbs, the orange one.
   house: { color: 0x4c4e53, surface: [0.75, 0, 0, 0], metal: 0.3, rough: 0.34 },
   rim: { color: 0x0b0c0d, surface: [0.35, 0, 0, 0], metal: 0, rough: 0.45 },
-  bowl: { color: 0x98a1a7, surface: [0.9, 0.1, 0, 0], metal: 0.9, rough: 0.16 },
+  bowl: { color: 0x828b91, surface: [0.9, 0.1, 0, 0], metal: 0.9, rough: 0.16 },
   socket: { color: 0x74797e, surface: [0.6, 0.04, 0, 0], metal: 0.6, rough: 0.3 },
   honey: { color: 0xd58a12, surface: [0.9, 0, 0, 0], metal: 0.35, rough: 0.24 },
   // Tail lamps: housing and bowls as they look through their cover, the bulbs in them.
-  wine: { color: 0x5e070b, surface: [0.42, 0, 0.09, 0], metal: 0, rough: 0.42 },
+  wine: { color: 0x74090e, surface: [0.2, 0, 0.12, 0], metal: 0, rough: 0.5 },
   glow: { color: 0xc81410, surface: [0.9, 0, 0.95, 0], metal: 0.1, rough: 0.2 },
   orange: { color: 0xc0660c, surface: [0.95, 0, 0, 0], metal: 0.25, rough: 0.22 },
   clear: { color: 0xb3adae, surface: [0.95, 0, 0, 0], metal: 0.55, rough: 0.2 },
@@ -156,7 +156,8 @@ export default {
     const body = bins.body;
     // Bowls, lenses and bulbs all face out of the car: some are open at the back and look that way.
     for (const t of body) if ([L.bowl, L.honey, L.glow, L.orange, L.clear].includes(t.mat)) { const ahead = t.v[0][2] > 0 ? 1 : -1; if ((t.n[0][2] + t.n[1][2] + t.n[2][2]) * ahead < -0.3) Object.assign(t, flipped(t)); }
-    bins.cabin = bins.cabin.map((t) => (t.mat < GUARD + OWN ? t : (t.n[0][0] + t.n[1][0] + t.n[2][0]) * t.v[0][0] > 0 ? { ...flipped(t), mat: t.mat - GUARD } : { ...t, mat: t.mat - GUARD }));
+    // (The inner side of the rain guards is the one the driver sees, on both sides of the car; the normals of their thin edges point anywhere.)
+    bins.cabin = bins.cabin.map((t) => { if (t.mat < GUARD + OWN) return t; const g = { ...t, mat: t.mat - GUARD }, s = shows(g, EYES[0]) ? g : flipped(g), [a, b, c] = s.v, n = [(b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]), (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]), (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])], d = Math.hypot(...n) || 1; return { ...s, n: s.n.map((m) => (m[0] * n[0] + m[1] * n[1] + m[2] * n[2] < 0 ? n.map((x) => x / d) : m)) }; });
     // (The red field that throws light back lies so near before its frame that a simpler one stands before it.)
     for (const t of body) if (t.mat === L.reflect && t.v[0][2] < -1.66) t.v = t.v.map(([x, y, z]) => [x, y, z - 0.0025]);
     // The grey bar of the grille was open behind its sign: it runs through.
@@ -207,9 +208,10 @@ function signs() {
 
 /** Triangles for each kind of material on High, Medium, Low and from far away, how far a point may move, and below which size a piece goes (m). */
 const SHARES = [
-  { mats: [MAT.paint], counts: [19000, 6400, 2900, 700], errors: [0.002, 0.004, 0.01, 0.05], soft: 0.6, hold: { where: handle, counts: [0, 1150, 480, 0], errors: [0, 0.0012, 0.0022, 0] } },
+  { mats: [MAT.paint], counts: [19000, 6400, 3300, 700], errors: [0.002, 0.004, 0.01, 0.05], soft: 0.6, hold: { where: handle, counts: [0, 1150, 480, 0], errors: [0, 0.0012, 0.0022, 0] } },
   { mats: [L.frame], where: wiper, counts: [1500, 500, 130, 0], errors: [0.0012, 0.002, 0.0025, 0], small: [0, 0, 0.25, 0], dull: true },
-  { mats: [L.clad, L.frame, L.seal, L.rim], counts: [7400, 2300, 1200, 260], errors: [0.0015, 0.004, 0.01, 0.05], small: [0, 0.02, 0.12, 0.5], dull: true },
+  { mats: [L.frame], where: ([x, y, z]) => Math.abs(x) > 0.5 && y > 1 && y < 1.37 && z < -0.69 && z > -1.17, counts: [700, 320, 140, 20], errors: [0.0012, 0.002, 0.0025, 0.02], small: [0, 0, 0.1, 0.3], dull: true }, // the bars in the rear side windows
+  { mats: [L.clad, L.frame, L.seal, L.rim], counts: [6900, 2050, 1080, 240], errors: [0.0015, 0.004, 0.01, 0.05], small: [0, 0.02, 0.12, 0.5], dull: true },
   { mats: [L.net], counts: [5200, 2100, 0, 0], errors: [0.0012, 0.002, 0, 0], dull: true }, // (then: see net)
   { mats: [L.bar, L.mirror, L.house], counts: [2900, 1000, 420, 90], errors: [0.002, 0.004, 0.008, 0.03] },
   { mats: null, counts: [8200, 2700, 1100, 260], errors: [0.0015, 0.003, 0.006, 0.02] },
@@ -226,24 +228,29 @@ function net(level) {
 }
 /** The glass of the door mirrors for Low, a little behind the game's own: a simpler one of the model comes through it. */
 const panes = () => { const out = [], at = (u, v) => [0.792 + 0.966 * u + 0.013 * v, 0.9852 + 0.9987 * v, 0.4905 - 0.257 * u + 0.049 * v]; out.push(...face([[-0.06, -0.058], [0.05, -0.058], [0.07, -0.03], [0.07, 0.035], [0.05, 0.057], [-0.055, 0.057], [-0.071, 0.03], [-0.071, -0.035]].map(([u, v]) => at(u, v)), [-0.257, 0.051, -0.965], L.mirror)); return [...out, ...out.map(other)]; };
-/** For Low: the aerial, and a wall of paint behind the fields in the corners of the bumper, which have cracks round them when they are that simple. */
+/** The aerial for Medium and Low, and for Low a wall of paint behind the fields in the corners of the bumper, which have cracks round them when they are that simple. */
+const mast = () => { const stick = [[-0.508, 1.42, 0.04], [-0.504, 1.42, 0.034], [-0.502, 1.514, -0.092], [-0.505, 1.514, -0.087]]; return [...face(stick, [1, 0, 0], L.frame), ...face(stick, [-1, 0, 0], L.frame)]; };
 const small = () => {
-  const stick = [[-0.508, 1.42, 0.04], [-0.504, 1.42, 0.034], [-0.502, 1.514, -0.092], [-0.505, 1.514, -0.087]], corner = sheet(3, 1, (u, v) => { const x = 0.455 + 0.2 * u, y = 0.44 + 0.105 * v; return [x, y, 1.625 - 0.9 * (x - 0.455) * (x - 0.36)]; }, [0.3, 0, 0.95], MAT.paint);
-  return [...face(stick, [1, 0, 0], L.frame), ...face(stick, [-1, 0, 0], L.frame), ...corner, ...corner.map(other)];
+  const corner = sheet(3, 1, (u, v) => { const x = 0.455 + 0.2 * u, y = 0.44 + 0.105 * v; return [x, y, 1.625 - 0.9 * (x - 0.455) * (x - 0.36)]; }, [0.3, 0, 0.95], MAT.paint);
+  return [...mast(), ...corner, ...corner.map(other), ...sheet(4, 1, (u, v) => [-0.52 + 1.04 * u, 0.235 + 0.06 * v, 1.5], [0, 0, 1], L.clad)]; // (and a dark strip under the bumper)
 };
-const back = (level) => (level > 1 ? all.filter((t) => t.mat !== L.mirror) : level ? all.map((t) => (t.mat === L.mirror ? { ...t, v: t.v.map(([x, y, z]) => [x, y, z + 0.004]) } : t)) : all);
-const body = (level) => madeLit(back(level), SHARES, level, { what: 'body', keep: [L.hole], extra: level > 1 ? [...net(level), ...panes(), ...(level === 2 ? small() : [])] : [] }, outside);
+/** The lock of the boot: not on Low, whose shape says where the police car's word goes, and that is right there (police.test.ts looks after it). */
+const lock = (t) => t.mat === L.bar && t.v.every(([x, y, z]) => Math.abs(x) < 0.04 && y > 0.76 && y < 0.84 && z < -1.6);
+const back = (level) => (level > 1 ? all.filter((t) => t.mat !== L.mirror && !lock(t)) : level ? all.map((t) => (t.mat === L.mirror ? { ...t, v: t.v.map(([x, y, z]) => [x, y, z + 0.004]) } : t)) : all);
+const body = (level) => madeLit(back(level), SHARES, level, { what: 'body', keep: [L.hole], extra: level > 1 ? [...net(level), ...panes(), ...(level === 2 ? small() : [])] : level ? mast() : [] }, outside);
 /** The same for the inside; High is made by the tool. */
 const ROOM = [
   // (The dash first: on Low the driver looks at it all the time, and in one pot with floor and doors its hood fell over the dials.)
-  { mats: [L.hard, L.dark, L.gloss, L.frame], where: ([x, y, z]) => z > 0.32 && y > 0.6 && y < 1.1 && Math.abs(x) < 0.66, counts: [0, 4700, 1950, 170], errors: [0, 0.0012, 0.0022, 0.03], small: [0, 0.008, 0.028, 0.2], dull: true },
+  { mats: [L.hard, L.dark, L.gloss, L.frame], where: ([x, y, z]) => z > 0.32 && y > 0.6 && y < 1.1 && Math.abs(x) < 0.66, counts: [0, 4700, 1850, 170], errors: [0, 0.0012, 0.0022, 0.03], small: [0, 0.008, 0.028, 0.2], dull: true },
   { mats: [L.hard, L.lamp], where: ([x, y, z]) => y > 1.2 && z > 0.12 && Math.abs(x) < 0.13, counts: [0, 700, 0, 0], errors: [0, 0.0012, 0, 0], dull: true }, // the mirror and the lamp over it (then: middleMirror)
   { mats: [L.cloth, L.linen], counts: [0, 4100, 1050, 330], errors: [0, 0.0025, 0.006, 0.03] },
-  { mats: [L.cream], counts: [0, 3200, 760, 220], errors: [0, 0.002, 0.005, 0.03], small: [0, 0, 0.04, 0.2] },
+  { mats: [L.cream], where: ([x, y, z]) => z > 0.2 && y < 0.8 && Math.abs(x) < 0.598, counts: [0, 2000, 440, 110], errors: [0, 0.002, 0.003, 0.03], small: [0, 0, 0.03, 0.2] }, // under the dash
+  { mats: [L.cream], counts: [0, 1300, 420, 110], errors: [0, 0.002, 0.003, 0.03], small: [0, 0, 0.04, 0.2] },
+  { mats: [L.frame, L.seal], where: ([x, y]) => Math.abs(x) > 0.36 && y > 0.98, counts: [0, 1100, 420, 60], errors: [0, 0.0015, 0.003, 0.03], small: [0, 0.01, 0.08, 0.3], dull: true }, // round the side windows
   { mats: [L.silver, L.gloss], counts: [0, 2200, 680, 100], errors: [0, 0.0015, 0.003, 0.02], small: [0, 0, 0.012, 0.15] },
   { mats: [L.hard, L.frame], where: ([x, y, z]) => Math.abs(x) > 0.5 && y > 0.45 && y < 1.02 && z > -0.42 && z < 0.66, counts: [0, 1500, 620, 60], errors: [0, 0.0015, 0.003, 0.03], small: [0, 0.014, 0.07, 0.45], dull: true }, // the doors in front
-  { mats: [L.hard, L.dark, L.frame, L.clad, L.seal], counts: [0, 1500, 420, 170], errors: [0, 0.002, 0.008, 0.04], small: [0, 0.014, 0.2, 0.45], dull: true },
-  { mats: null, counts: [0, 1500, 430, 110], errors: [0, 0.002, 0.006, 0.03], small: [0, 0, 0.04, 0.2] },
+  { mats: [L.hard, L.dark, L.frame, L.clad, L.seal], counts: [0, 1000, 300, 130], errors: [0, 0.002, 0.008, 0.04], small: [0, 0.014, 0.2, 0.45], dull: true },
+  { mats: null, counts: [0, 1500, 360, 100], errors: [0, 0.002, 0.006, 0.03], small: [0, 0, 0.04, 0.2] },
 ];
 /** The mirror in the middle for Low, its arm, and the lamp over it: a plate a little bigger than the game's glass, right behind it, is its frame. */
 function middleMirror() {
@@ -255,12 +262,12 @@ function middleMirror() {
   box(0.048, 1.338, 1.372, 0.158, 0.22, L.hard); box(0.041, 1.322, 1.339, 0.166, 0.21, L.lamp); return out;
 }
 function cabin(level, tool) {
-  // Between the doors one looked past the trim of the pillar at the road: a dark sheet behind it.
-  const behind = [1, -1].flatMap((s) => sheet(1, 1, (u, v) => [s * (0.69 - 0.02 * v), 0.34 + 0.58 * v, -0.66 + 0.66 * u], [-s, 0, 0], L.hard));
+  // Between the doors, and by the passenger's feet, one looked past the trim at the road: dark sheets behind it, under the floor and before the feet.
+  const behind = [1, -1].flatMap((s) => sheet(1, 1, (u, v) => [s * (0.69 - 0.02 * v), 0.24 + 0.68 * v, -0.66 + 1.4 * u], [-s, 0, 0], L.hard)); behind.push(...sheet(2, 2, (u, v) => [-0.69 + 1.38 * u, 0.242, -1.2 + 1.94 * v], [0, 1, 0], L.carpet), ...sheet(2, 1, (u, v) => [-0.69 + 1.38 * u, 0.242 + 0.4 * v, 0.76], [0, 0, -1], L.hard));
   if (!level) return and(and(tool, letters[0]), behind, 0.4);
   // Walls behind doors and dash, and a floor: what is made that simple has gaps, and one would see the road through them. And the button of the hazard lights.
   const walls = level !== 2 ? [] : [...face([[-0.0275, 0.922, 0.4895], [-0.0055, 0.922, 0.4895], [-0.0165, 0.94, 0.4965]], [0, 0.35, -0.94], L.red), ...[1, -1].flatMap((s) => sheet(5, 2, (u, v) => [s * (0.632 - 0.012 * v), 0.32 + 0.6 * v, -1.15 + 1.78 * u], [-s, 0, 0], L.hard))];
-  const list = level < 2 ? room : room.filter((t) => t.mat === L.carpet || t.v[0][1] > (t.v[0][2] < -0.45 ? 0.55 : 0.42)); // (what lies by the feet nobody makes out)
-  const m = madeLit(list, ROOM, level, { what: 'inside', extra: level === 2 ? [...walls, ...sheet(3, 6, (u, v) => [-0.63 + 1.26 * u, 0.29, -1.3 + 2.1 * v], [0, 1, 0], L.carpet), ...sheet(3, 1, (u, v) => [-0.63 + 1.26 * u, 0.29 + 0.4 * v, 0.8], [0, 0, -1], L.hard)] : [] }, within_, 0.02); return level < 2 ? and(and(m, letters[1]), behind, 0.4) : level < 3 ? and(inward(m, 0.46, 1.25), middleMirror()) : inward(m, 0.46, 1.25);
+  const list = level < 2 ? room : room.filter((t) => t.mat === L.carpet || t.v[0][1] > (t.v[0][2] < -0.45 ? 0.55 : t.v[0][2] > 0.2 && t.mat !== L.cream ? 0.6 : 0.42)); // (what lies by the feet nobody makes out)
+  const m = madeLit(list, ROOM, level, { what: 'inside', extra: level === 2 ? [...walls, ...sheet(2, 4, (u, v) => { const y = 0.45 + 0.46 * v; return [-0.55 + 1.1 * u, y, -0.985 - 0.33 * (y - 0.45) - 0.35 * (y - 0.45) ** 2]; }, [0, 0, -1], L.cloth), ...sheet(3, 6, (u, v) => [-0.63 + 1.26 * u, 0.29, -1.3 + 2.1 * v], [0, 1, 0], L.carpet), ...sheet(3, 1, (u, v) => [-0.63 + 1.26 * u, 0.29 + 0.4 * v, 0.8], [0, 0, -1], L.hard)] : [] }, within_, 0.02); return level < 2 ? and(and(m, letters[1]), behind, 0.4) : level < 3 ? and(inward(m, 0.46, 1.25), middleMirror()) : inward(m, 0.46, 1.25);
 }
 const wheel = (level) => wheelLevel(rims, WHEEL, level === 2 ? [[[L.cover], 300], [[L.steel], 90, -0.6]] : [[[L.cover], 44, 0.6]], level === 2 ? [] : farBand(MAT.rubber));
