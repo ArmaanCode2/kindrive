@@ -58,9 +58,9 @@ export function outside(k, L) {
     // ---- a step along the sill: a bent tube with two treads on it, and what holds it.
     upTo(2, () => {
       const line = curve([[s * 0.76, 0.43, 0.7], [s * 0.85, 0.405, 0.64], [s * 0.886, 0.4, 0.52], [s * 0.888, 0.4, 0.3], [s * 0.888, 0.4, 0], [s * 0.886, 0.4, -0.24], [s * 0.85, 0.405, -0.35], [s * 0.76, 0.43, -0.41]]);
-      tube(B, line, 0.0275, L.steel, { n: 26, around: 10, ends: false });
-      for (const z of [0.28, -0.1]) { const T = (u, v, w = 0) => [s * (0.874 + v), 0.4275 + w, z + u]; upTo(1, () => { plate(B, T, box(0.3, 0.05, 0.01, 3), L.flap, { d: 0.006, b: 0.002 }); }); upTo(0, () => { for (let i = 0; i < 9; i++) for (const v of [-0.012, 0.012]) nub(B, moved(T, (i - 4) * 0.031, v, 0.006), 0.022, 0.008, 0.003, L.clad); }); }
-      for (const z of [0.46, 0.08, -0.2]) tube(B, (t) => [s * mix(0.7, 0.88, t), mix(0.45, 0.395, t), z], [0.012, 0.016], L.steel, { n: 1, around: 6, ends: false });
+      tube(B, line, 0.0275, L.clad, { n: 26, around: 10, ends: false });
+      for (const z of [0.28, -0.1]) { const T = (u, v, w = 0) => [s * (0.874 + v), 0.4275 + w, z + u]; upTo(1, () => { plate(B, T, box(0.3, 0.05, 0.01, 3), L.clad, { d: 0.006, b: 0.002 }); }); upTo(0, () => { for (let i = 0; i < 9; i++) for (const v of [-0.012, 0.012]) nub(B, moved(T, (i - 4) * 0.031, v, 0.006), 0.022, 0.008, 0.003, L.clad); }); }
+      for (const z of [0.46, 0.08, -0.2]) tube(B, (t) => [s * mix(0.7, 0.88, t), mix(0.45, 0.395, t), z], [0.012, 0.016], L.clad, { n: 1, around: 6, ends: false });
     });
     // ---- mud flaps behind the wheels, bolted on.
     upTo(2, () => { for (const [z, x, y0, y1, lean] of [[0.78, 0.785, 0.3, 0.56, -0.08], [-1.535, 0.785, 0.31, 0.64, 0.06]]) {
@@ -89,7 +89,7 @@ export function outside(k, L) {
   // ---- a flat holder for the number plate under the bumper (render/plates.ts), the same on every level.
   nub(B, ahead(0, 0.462, 1.9), 0.462, 0.116, 0.086, L.clad, 0.97);
 
-  // ---- dark sheets behind the gaps beside the bonnet, ahead of the doors, over them and over the rear window: the panels are thin shells, and one sees the sky through the gaps.
+  // ---- dark sheets behind the gaps beside the bonnet, ahead of the doors, and over them: the panels are thin shells, and one sees the sky through the gaps.
   upTo(2, () => {
     const under = curve([[0.42, 0.742, 1.19], [0.6, 0.735, 1.19], [0.8, 0.718, 1.187], [1.0, 0.698, 1.152], [1.2, 0.682, 1.128], [1.4, 0.652, 1.1], [1.6, 0.624, 1.092], [1.71, 0.602, 1.07]]);
     for (const s of [1, -1]) {
@@ -105,17 +105,21 @@ export function outside(k, L) {
     // (Behind the cap of the tank, which sits in a hole on the left side.)
     if (level > 1) sheet(B, 1, 1, (u, v) => [0.755, mix(0.92, 1.16, v), mix(-1.4, -1.63, u)], L.hole, { face: [6, 1, -1.5] });
     // (Over the front wheels on Medium and Low, where little is left of what is under the bonnet.)
-    if (level > 1) for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * mix(0.585, 0.665, u), mix(1.22, 1.7, v), mix(-1.676, -1.622, v)], L.hole, { face: [0, 1.4, -9] }); // (beside the rear window)
     if (level > 0) for (const s of [1, -1]) { sheet(B, 1, 1, (u, v) => [s * mix(0.63, 0.575, u), mix(mix(0.55, 0.72, u), 1.035, v), mix(0.72, 1.74, u)], L.hole, { face: [s * 6, 0.9, 1.2] }); sheet(B, 1, 1, (u, v) => [s * 0.7, mix(0.81, 0.93, v), mix(1.6, 1.85, u)], L.hole, { face: [s * 6, 0.9, 1.7] }); } // (from the side one saw through under both arches)
+    sheet(B, 2, 1, (u, v) => [mix(-0.6, 0.6, u), mix(1.67, 1.765, v), mix(-1.642, -1.605, v)], L.hole, { face: [0, 1, -9] }); // (behind the hinges of the rear window)
+    // (The front arches from below, on Medium and Low: from behind one saw the sky through them.)
+    if (level > 0) for (const s of [1, -1]) sheet(B, 1, 4, (u, v) => { const [z, y] = curve([[1.16, 0.985], [1.4, 0.985], [1.62, 0.968], [1.745, 0.915], [1.775, 0.828]])(v); return [s * mix(0.575, 0.905, u), y, z]; }, L.hole, { face: [s * 0.75, 0.5, 1.3] });
     sheet(B, 1, 1, (u, v) => [mix(-0.07, 0.07, u), mix(1.66, 1.735, v), mix(0.355, 0.307, v)], L.hole, { face: [0, 2, 9] }); // (where the foot of the mirror sits in the windscreen)
-    sheet(B, 2, 1, (u, v) => [mix(-0.6, 0.6, u), mix(1.67, 1.765, v), mix(-1.642, -1.605, v)], L.hole, { face: [0, 1, -9] });
   });
 
   // ---- the black border printed on the rear window. (The model has it in steps round the hinges, which look torn.)
   { const z = (u, v) => curve([[1.714], [1.7115], [1.7065], [1.7], [1.6925], [1.6835], [1.6735], [1.664], [1.6555]])((v - 1.195) / 0.509)[0] - 0.0135 * (u / 0.6) ** 2, Q = (u, v, w = 0) => [-u, v, -z(u, v) - w];
     const line = (low, up, y0, y1, r) => { const c = corners([[-low, y0], [low, y0], [up, y1], [-up, y1]], r, n(7)), m = c.length / 4; return c.flatMap((p, i) => { const q = c[(i + 1) % c.length], cuts = i % m === m - 1 ? [n(10, 2), n(6), n(10, 2), n(6)][(i - m + 1) / m] : 1; return Array.from({ length: cuts }, (_, j) => mix(p, q, j / cuts)); }); };
-    const [a, b] = [line(0.6135, 0.574, 1.196, 1.7025, 0.026), line(0.553, 0.514, 1.21, 1.662, 0.05)], way = [0, 0.12, -0.99];
-    a.forEach((p, i) => { const j = (i + 1) % a.length; k.quad(B, Q(...p, 0.0025), Q(...a[j], 0.0025), Q(...b[j], 0.0025), Q(...b[i], 0.0025), way, way, way, way, L.band); }); }
+    const [a, b] = [line(0.6165, 0.5775, 1.193, 1.7058, 0.028), line(0.553, 0.514, 1.21, 1.662, 0.05)], way = [0, 0.12, -0.99];
+    a.forEach((p, i) => { const j = (i + 1) % a.length; k.quad(B, Q(...p, 0.0025), Q(...a[j], 0.0025), Q(...b[j], 0.0025), Q(...b[i], 0.0025), way, way, way, way, L.band); });
+    // (And a dark ring 2 cm behind it, out under the hard top: between the two one saw the sky in thin white lines.)
+    upTo(2, () => { const rows = [[0.678, 1.158], [0.672, 1.45], [0.648, 1.742]], ring = (o) => [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]].map(([i, j]) => { const [x, y] = rows[j], side = i - 1; return [side * (x - o * 0.085), j === 0 ? y + o * 0.044 : j === 2 ? y - o * 0.058 : y]; }), [c, d] = [ring(0), ring(1)], R = ([u, v]) => { const q = Q(u, v, -0.022); return [q[0], q[1], q[2] + 0.75 * Math.max(0, v - 1.704)]; };
+      c.forEach((p, i) => { const j = (i + 1) % c.length; k.quad(B, R(p), R(c[j]), R(d[j]), R(d[i]), way, way, way, way, L.hole); }); }); }
 
   // ---- dark behind the gap over the seven slots: from low down one saw the sky through it, under the bonnet and out at its side. (Its lower edge stays over the bowls of the headlamps.)
   upTo(1, () => sheet(B, 8, 1, (u, v) => { const x = mix(-0.58, 0.58, u), q = (x / 0.55) ** 2; return [x, mix(1.085, 1.146 - 0.03 * q, v), 1.737 - 0.034 * q]; }, L.hole, { face: [0, 1, 6] }));
@@ -153,6 +157,8 @@ function simple({ bins, quad, tube, lathe }, L) {
     const [p, q] = [bow[i], bow[i + 1]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), out = [(p[1] - q[1]) / l, (q[0] - p[0]) / l], [a, b] = [cut(p), cut(q)], at = (x, c) => [s * x, c.y, c.z], n = (c) => [s * out[0] * c.on, c.up, out[1] * c.on];
     for (let j = 0; j < 4; j++) quad(B, at(p[0], a[j]), at(q[0], b[j]), at(q[0], b[j + 1]), at(p[0], a[j + 1]), n(a[j]), n(b[j]), n(b[j + 1]), n(a[j + 1]), L.clad);
   }
+  // (Its ends closed, and what of its back stands out past the wheels: from behind it looked like a bent wire.)
+  for (const s of [1, -1]) { const c = cut(bow.at(-1)).map((q) => [s * 0.922, q.y, q.z]), out = [s, 0, -0.2], back = [0, -0.1, -1]; quad(B, c[0], c[1], c[2], c[3], out, out, out, out, L.clad); quad(B, c[0], c[3], c[4], c[0].map((x, i) => (x + c[4][i]) / 2), out, out, out, out, L.clad); for (let i = 5; i + 1 < bow.length; i++) if (i !== 6) { const at = (j, e) => { const p = bow[j]; return [s * p[0], cut(p)[e].y, e && j + 1 === bow.length ? 1.8 : 1.79]; }, j = i === 5 ? 7 : i + 1; quad(B, at(i, 0), at(j, 0), at(j, 4), at(i, 4), back, back, back, back, L.clad); } }
   for (const s of [1, -1]) quad(B, [s * 0.64, 0.4, 1.7], [s * 0.64, 0.4, 1.9], [s * 0.64, 0.7, 2.02], [s * 0.64, 0.7, 1.7], [s, 0, 0], [s, 0, 0], [s, 0, 0], [s, 0, 0], L.clad); // (what holds it: seen from the side)
   const chin = [[0, 0], [0.48, -0.013], [0.54, -0.055], [0.625, -0.075], [0.66, -0.24]], low = [[0.54, 1.962, 0.1], [0.45, 1.925, -0.25], [0.362, 1.8, -0.6]];
   for (const s of [1, -1]) for (let i = 0; i + 1 < chin.length; i++) for (let j = 0; j < 2; j++) { const [[x0, d0], [x1, d1]] = [chin[i], chin[i + 1]], a = s * Math.max(0, d0 - d1) / (x1 - x0) * 0.8, [[y0, z0, u0], [y1, z1, u1]] = [low[j], low[j + 1]]; quad(B, [s * x0, y0, z0 + d0], [s * x1, y0, z0 + d1], [s * x1, y1, z1 + d1], [s * x0, y1, z1 + d0], [a, u0, 1], [a, u0, 1], [a, u1, 1], [a, u1, 1], L.clad); }

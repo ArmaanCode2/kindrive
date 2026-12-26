@@ -3,7 +3,7 @@
 import { MAT, OWN } from '../materials.mjs';
 import { compact, openness, simplify, weld } from '../mesh.mjs';
 import { EDGE, fewer, inward, made, plain, simpler, smooth, stage, wheelLevel, withOwn, within, farBand } from '../refine.mjs';
-import { craft, mix, rounder } from './wranglerCraft.mjs';
+import { corners, craft, mix, rounder } from './wranglerCraft.mjs';
 import { LOOKS } from './wranglerLooks.mjs';
 import { outside, wheel as wheelBy } from './wranglerParts.mjs';
 import { inside, STEERING } from './wranglerInside.mjs';
@@ -50,8 +50,8 @@ export default {
       const front = c[2] > 0.3 && box.hi[0] - box.lo[0] > 1, out = front ? n[2] : c[2] < -1.6 ? -n[2] : n[0] * Math.sign(c[0]);
       return out > 0.2 ? ['glass', front ? MAT.screen : MAT.glass] : null;
     }
-    // The black border printed on the panes. (That of the rear window is made by hand: there the whole pane is glass.)
-    if (m === 'vidrios') return c[2] < -1.6 && x < 0.64 ? (n[2] < -0.2 ? ['glass', MAT.glass] : null) : ['body', L.band];
+    // The black border printed on the panes. (That of the rear window is made by hand: there the whole pane is glass, without its round edge, which caught the sky in a white line.)
+    if (m === 'vidrios') return c[2] < -1.6 && x < 0.64 ? (n[2] < -0.9 ? ['glass', MAT.glass] : null) : ['body', L.band];
     if (m === 'cromo') return within(box, 0.8, 0.96, 1.2, 1.45, 0.2, 0.4) ? ['body', L.mirror] : box.hi[1] > 1.9 ? ['body', L.steel] : null;
     if (/^WRANGluz/.test(m) || m === 'FrontColor') return null;
 
@@ -88,10 +88,11 @@ export default {
 /** Dark strips behind the edges of the panes, 5 cm out under the bodywork: on the simple levels the two do not meet everywhere, and the sky would shine through between them. */
 function frames(glass, short = 0) {
   const key = (p) => p.map((x) => Math.round(x * 1000)).join(), edges = new Map(), ways = new Map(), out = [], unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
-  for (const t of glass) for (let i = 0; i < 3; i++) { const p = t.v[i], q = t.v[(i + 1) % 3], k = [key(p), key(q)].sort().join('|'); if (edges.has(k)) edges.set(k, null); else edges.set(k, { p, q, r: t.v[(i + 2) % 3] }); }
-  const rims = [...edges.values()].filter((e) => e && Math.hypot(...e.p.map((x, i) => x - e.q[i])) > 0.002);
+  // (Not round the rear window, which has a ring of its own: `outside`. Which way a pane looks comes from its normals: its thin triangles tell nothing, and one strip stood out through the hard top like a black shard.)
+  for (const t of glass) for (let i = 0; i < 3; i++) { const j = (i + 1) % 3, p = t.v[i], q = t.v[j], k = [key(p), key(q)].sort().join('|'); if (edges.has(k)) edges.set(k, null); else edges.set(k, { p, q, r: t.v[(i + 2) % 3], flat: t.n[i].map((x, a) => x + t.n[j][a]) }); }
+  const rims = [...edges.values()].filter((e) => e && Math.max(e.p[2], e.q[2]) > -1.6 && Math.hypot(...e.p.map((x, i) => x - e.q[i])) > 0.002);
   for (const e of rims) {
-    const a = unit(e.q.map((x, i) => x - e.p[i])), c = e.r.map((x, i) => x - e.p[i]), along = c[0] * a[0] + c[1] * a[1] + c[2] * a[2]; e.away = unit(c.map((x, i) => a[i] * along - x));
+    const a = unit(e.q.map((x, i) => x - e.p[i])), c = e.r.map((x, i) => x - e.p[i]), f = unit(e.flat), over = [a[1] * f[2] - a[2] * f[1], a[2] * f[0] - a[0] * f[2], a[0] * f[1] - a[1] * f[0]], out = c[0] * over[0] + c[1] * over[1] + c[2] * over[2] > 0 ? -1 : 1; e.away = unit(over.map((x) => x * out));
     const n = unit([a[1] * e.away[2] - a[2] * e.away[1], a[2] * e.away[0] - a[0] * e.away[2], a[0] * e.away[1] - a[1] * e.away[0]]), side = n[0] * e.p[0] + n[1] * (e.p[1] - 1.2) + n[2] * (e.p[2] + 0.6) > 0 ? 1 : -1; e.n = n.map((x) => x * side);
     for (const p of [e.p, e.q]) { const k = key(p); if (!ways.has(k)) ways.set(k, []); ways.get(k).push(e.away); }
   }
@@ -135,7 +136,7 @@ const slots = ([, y, z]) => z > 1.744 && y > 0.68, fogs = ([x, y, z]) => Math.ab
 /** Triangles for each kind of material of the model on High, Medium, Low and from far away, how far a point may move, and below which size a piece goes (m). */
 const SHARES = [
   { mats: [MAT.paint], where: slots, counts: [7400, 830, 460, 190], errors: [0.0004, 0.001, 0.004, 0.02], soft: 0.6 },
-  { mats: [MAT.paint], counts: [22000, 2620, 1480, 420], errors: [0.0004, 0.003, 0.008, 0.05], small: [0, 0, 0.03, 0.2], soft: 0.6 },
+  { mats: [MAT.paint], counts: [22000, 2620, 1465, 420], errors: [0.0004, 0.003, 0.008, 0.05], small: [0, 0, 0.03, 0.2], soft: 0.6 },
   { mats: [L.seam], counts: [1200, 320, 0, 0], errors: [0.0004, 0.002, 0, 0], dull: true },
   // (The police car's words lie on the roof of Low: it must not sink.)
   { mats: [L.top], counts: [2600, 400, 300, 60], errors: [0.0004, 0.002, 0.003, 0.04], small: [0, 0, 0.03, 0.25] },
@@ -145,7 +146,7 @@ const SHARES = [
   // (The bumper round the fog lamps, or it comes before them on Low.)
   { mats: [L.clad], where: fogs, counts: [900, 180, 0, 0], errors: [0.0004, 0.002, 0, 0], soft: 0.6 },
   { mats: [L.clad], where: arch, counts: [4000, 760, 390, 0], errors: [0.0004, 0.0015, 0.006, 0], soft: 0.6 },
-  { mats: null, counts: [6400, 980, 400, 110], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
+  { mats: null, counts: [6400, 840, 275, 110], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
 ];
 // (On Medium the hooks are bent from two and three bars: made simple they become spikes.)
 // (The hooks on the front bumper stand 2.5 cm further in on Low and are that wide: the place of the hazard lights is taken from Low, cabins.ts, which feels for a free one every 2.5 cm.)
@@ -181,21 +182,41 @@ function body(level) {
   // (From far away arches, bumpers and mirrors are made by hand, too: thin black plastic tears to splinters there.)
   // (On Low and from far away nobody sees into the gaps: their lips are paint again.)
   // (Nor under the bonnet, whose lining would come through it there: `outside` has sheets that do.)
-  const rod = (t) => t.mat === L.steel && t.v.every(([x, y, z]) => x < -0.73 && y > 1 && z > 0.5), own = level > 1 ? model.filter((t) => !rod(t) && !splinter(t) && (t.mat !== L.hole || t.v.some(([, y, z]) => y < 1 || z < 0.7))).map((t) => (t.mat === L.seam ? { ...t, mat: MAT.paint } : t)) : level ? model.filter((t) => !rod(t)) : model, list = level > 2 ? own.filter((t) => [MAT.paint, L.top, L.band].includes(t.mat)) : level ? own : [...model.filter(plainly), ...ribs, ...rounder([...model.filter((t) => !plainly(t)), ...small], { holes })];
+  const rod = (t) => t.mat === L.steel && t.v.every(([x, y, z]) => x < -0.73 && y > 1 && z > 0.5), own = level > 1 ? model.filter((t) => !rod(t) && !splinter(t) && !housed(t) && (t.mat !== L.hole || t.v.some(([, y, z]) => y < 1 || z < 0.7))).map((t) => (t.mat === L.seam ? { ...t, mat: MAT.paint } : t)) : level ? model.filter((t) => !rod(t) && !housed(t)) : model, list = level > 2 ? own.filter((t) => [MAT.paint, L.top, L.band].includes(t.mat)) : level ? own : [...model.filter(plainly), ...ribs, ...rounder([...model.filter((t) => !plainly(t)), ...small], { holes })];
   // (The ribs of the roof as they are on Medium, a little higher: made simple with the roof they sink into it in places.)
   const raised = ribs.map((t) => ({ ...t, v: t.v.map(([x, y, z]) => [x, y + 0.0025, z]) }));
   // (So are the handles, latches and hinges: in one pot with the bumpers little is left of them.)
   const trim = level === 1 ? plain(small.filter((t) => t.mat !== L.hook), 380, [0.0008, 0.0015, 0.0025, 0.004, 0.006, 0.009]) : []; if (level === 1) console.log('trim', small.length, trim.length);
   block ??= simplify(weld([...model, ...by(1)]), 16000);
   // (The face with the slots keeps the normals of the model on Medium and Low: worked out anew they smear round its many edges.)
-  const seven = level === 1 || level === 2 ? list.filter((t) => t.mat === MAT.paint && slots(t.v[0])) : [], m = made(seven.length ? list.filter((t) => !seven.includes(t)) : list, SHARES, level, { what: 'body', extra: [...by(level), ...(level < 3 ? rims[Math.min(1, level)] : []), ...(level === 2 ? simpler(seven, 0.55, 0.004, 0.2) : seven), ...(level === 1 ? [...raised, ...trim] : [])] }); if (level === 2) seams(m); const s = { ...m, ao: openness(m, [block]) };
+  const seven = level === 1 || level === 2 ? list.filter((t) => t.mat === MAT.paint && slots(t.v[0])) : [], m = made(seven.length ? list.filter((t) => !seven.includes(t)) : list, SHARES, level, { what: 'body', extra: [...by(level), ...(level === 1 || level === 2 ? housings(level) : []), ...(level < 3 ? rims[Math.min(1, level)] : []), ...(level === 2 ? simpler(seven, 0.55, 0.004, 0.2) : seven), ...(level === 1 ? [...raised, ...trim] : [])] }); if (level === 2) seams(m); if (level) foot(m); const s = { ...m, ao: openness(m, [block]) };
   return level ? fewer(s, EDGE[level]) : s;
 }
+/** The black print round the foot of the inside mirror is flat: made simpler its normals lean, and one spot of it shone white in the windscreen. */
+function foot(m) { for (let i = 0; i < m.mat.length; i++) if (m.mat[i] === L.band && Math.abs(m.p[i * 3]) < 0.12 && m.p[i * 3 + 1] > 1.6 && m.p[i * 3 + 2] > 0.25) { m.n[i * 3] = 0; m.n[i * 3 + 1] = 0.55; m.n[i * 3 + 2] = 0.835; } }
 /** From the car's space to the steering wheel's: middle of the rim at the origin, facing the driver, 1 = its radius. (As bakeCar.mjs does it with what it sorted itself.) */
 const facing = (() => { const { at, tilt, radius } = STEERING, c = Math.cos(tilt), s = Math.sin(tilt), back = ([x, y, z]) => [x, y * c + z * s, z * c - y * s]; return (t) => ({ mat: t.mat, v: t.v.map((p) => back(p.map((x, i) => (x - at[i]) / radius))), n: t.n.map(back) }); })();
 /** The housings of the door mirrors: so near to the driver that the picture of the world is cut off before them (its camera's near plane), so the cabin has them, too. */
-const mirrors = (level) => { const l = model.filter((t) => t.mat !== MAT.paint && t.mat !== L.mirror && t.v.every(([x, y, z]) => Math.abs(x) > 0.77 && y > 1.1 && y < 1.46 && z > 0.2 && z < 0.44)); // (On the simple levels `inward` will move them 1 cm: they start that much further out.)
-  const out = plain(l, [560, 330, 90][level] ?? 0, level ? [0.001, 0.003, 0.006, 0.012] : [0.0004, 0.0008]); if (level < 3) for (const s of [1, -1]) out.push(...behindGlass(s)); return level > 1 ? out.map((t) => ({ ...t, v: t.v.map(([x, y, z]) => [x + 0.01 * Math.sign(x), y, z]) })) : out; };
+const housed = (t) => t.mat !== MAT.paint && t.mat !== L.mirror && t.v.every(([x, y, z]) => Math.abs(x) > 0.77 && y > 1.1 && y < 1.46 && z > 0.2 && z < 0.44);
+const mirrors = (level) => { const l = model.filter(housed); // (On the simple levels `inward` will move them 1 cm: they start that much further out.)
+  const out = level > 1 ? housings(level, true) : plain(l, [560, 330][level], level ? [0.001, 0.003, 0.006, 0.012] : [0.0004, 0.0008]); if (level < 2) for (const s of [1, -1]) out.push(...behindGlass(s)); return level > 1 ? out.map((t) => ({ ...t, v: t.v.map(([x, y, z]) => [x + 0.01 * Math.sign(x), y, z]) })) : out; };
+/** The same made by hand, for Medium and Low, and for what one sees of the inside from outside: made simple from the model they fall to splinters. A deep frame round the glass, a front with slanted edges, an arm, and its foot on the door. `seat`: only what the driver sees of it from his place, without the foot: from outside nothing of it comes through the real one. */
+function housings(level, seat = false) {
+  const bins = { body: [] }, k = craft(bins, level), B = 'body', C = L.clad, bend = level > 1 ? 1 : 2;
+  const tri = (a, b, c, na, nb, nc) => k.quad(B, a, b, c, c, na, nb, nc, nc, C); // (the second half of it has no width and is left out)
+  for (const s of [1, -1]) {
+    // Rings, each on a slanted plane: x0 near the car (at z0) to x1 (at z1), y0 to y1, corners cut by r.
+    const ring = (x0, x1, z0, z1, y0, y1, r) => corners([[x1, y0], [x1, y1], [x0, y1], [x0, y0]], r, bend).map(([x, y]) => [s * x, y, mix(z0, z1, (x - x0) / (x1 - x0))]);
+    const inner = ring(0.8, 0.966, 0.333, 0.28, 1.249, 1.416, 0.017).map(([x, y, z]) => [x, y, z + 0.044 * (y - 1.333)]), rim = ring(0.797, 0.982, 0.305, 0.255, 1.239, 1.427, 0.022), front = ring(0.797, 0.965, 0.383, 0.338, 1.242, 1.425, 0.026), cap = [[0.905, 1.268], [0.905, 1.392], [0.813, 1.392], [0.813, 1.268]].map(([x, y]) => [s * x, y, mix(0.4, 0.38, (x - 0.813) / 0.092)]);
+    const out = (p, w) => { const v = [p[0] - s * 0.885, p[1] - 1.333], l = Math.hypot(...v), n = [v[0] / l, v[1] / l, w], m = Math.hypot(...n); return n.map((x) => x / m); }, flat = (a, b, c) => { const e = b.map((x, q) => x - a[q]), f = c.map((x, q) => x - a[q]), n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...n) * s; return n.map((x) => x / l); }, into = (p) => out(p, 0).map((x, q) => (q < 2 ? -0.7 * x : -0.7)), ahead = [s * 0.21, 0, 0.98], back = ahead.map((x) => -x), many = rim.length, per = bend + 1;
+    for (let i = 0; i < many; i++) { const j = (i + 1) % many, [c, d] = [into(inner[i]), into(inner[j])]; k.quad(B, rim[i], rim[j], inner[j], inner[i], c, d, d, c, C); k.quad(B, rim[i], rim[j], front[j], front[i], out(rim[i], 0), out(rim[j], 0), out(front[j], 0), out(front[i], 0), C); }
+    for (let i = 0; i < 4; i++) { const at = (j) => front[(i * per + j) % many], last = per - 1; for (let j = 0; j < last; j++) { const n = flat(cap[i], at(j), at(j + 1)); tri(cap[i], at(j), at(j + 1), n, n, n); } const n = flat(cap[i], at(last), at(per)); k.quad(B, at(last), at(per), cap[(i + 1) % 4], cap[i], n, n, n, n, C); }
+    k.quad(B, ...cap, ahead, ahead, ahead, ahead, C); for (let i = 1; i + 2 < many; i += 2) k.quad(B, inner[0], inner[i], inner[i + 1], inner[i + 2], back, back, back, back, L.dull);
+    k.block(B, (u, v, w) => [s * (0.848 + u), 1.222 + v, 0.362 + w], 0.044, 0.05, 0.044, 0, C); if (!seat) { k.lathe(B, (u, v, w) => [s * (0.777 + w), 1.171 + v, 0.386 + u], [[0.054, 0], [0, 0.015]], C, { n: 27 }); k.block(B, (u, v, w) => [s * (0.823 + u), 1.176 + v, 0.362 + w], 0.094, 0.052, 0.05, 0, C); }
+  }
+  const eye = [0.385, 1.51, -0.13], faces = (t) => { const d = eye.map((e, i) => e - (t.v[0][i] + t.v[1][i] + t.v[2][i]) / 3), n = [0, 1, 2].map((i) => t.n[0][i] + t.n[1][i] + t.n[2][i]); return (n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / Math.hypot(...n) / Math.hypot(...d) > -0.1; }; // (a little more, for a driver who leans over)
+  return seat ? bins.body.filter(faces) : bins.body;
+}
 /** Something dark behind the glass of a door mirror (`doorMirror` in src/render/cars/wrangler.ts): between glass and housing one saw the road there. */
 function behindGlass(s) {
   const [c, d] = [Math.cos(0.312), Math.sin(0.312) * s], n = [-d, 0, -c], at = ([u, v]) => { const back = 0.0045 + 0.044 * v; return [s * 0.883 - u * c - back * n[0], 1.3325 + v, 0.3 + u * d - back * n[2]]; }, o = [[0.084, -0.066], [0.084, 0.066], [0.066, 0.083], [-0.066, 0.083], [-0.084, 0.066], [-0.084, -0.066], [-0.066, -0.083], [0.066, -0.083]].map(at);

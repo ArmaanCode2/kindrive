@@ -1,8 +1,8 @@
 // What the Wrangler is made of beside the paint and the materials every car knows (bakeCar.mjs, `looks`). `surface`: clear coat, headlamp, tail lamp, the player's colour.
 export const LOOKS = {
   // Outside: arches, bumpers and steps; the hard top; black steel; what is under the car; gaps; the black edge of the glass; mirrors.
-  clad: { color: 0x2c2f32, surface: [0.12, 0, 0, 0], metal: 0, rough: 0.62 },
-  top: { color: 0x282a2c, surface: [0.05, 0, 0, 0], metal: 0, rough: 0.76 },
+  clad: { color: 0x34373a, surface: [0.12, 0, 0, 0], metal: 0, rough: 0.62 },
+  top: { color: 0x2f3134, surface: [0.05, 0, 0, 0], metal: 0, rough: 0.76 },
   steel: { color: 0x0b0c0d, surface: [0.5, 0, 0, 0], metal: 0.2, rough: 0.4 },
   under: { color: 0x0b0c0d, surface: [0.04, 0, 0, 0], metal: 0, rough: 0.85 },
   seam: { color: 0x070708, surface: [0, 0, 0, 0], metal: 0, rough: 0.9 }, // the lips of the panels, deep in the gaps between them
