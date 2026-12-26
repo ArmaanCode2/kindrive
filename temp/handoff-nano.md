@@ -48,6 +48,7 @@ Left as it is: the speed in the red line is still behind the driver's right arm 
 | --- | --- |
 | Low, from the seat | the rings of the three knobs have corners; the mirrors show plain sky, as in every car on Low |
 | Low, looking down to the left | a gap of a few points between dash and door, in front of black |
+| Low, from outside, at a very flat angle | single points are missing in the door lines, and a faint dotted seam runs beside the black slat before the rear wheel: nothing is smoothed on Low |
 
 ## Shared code that changed
 

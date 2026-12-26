@@ -208,9 +208,9 @@ export class Livery {
     };
     for (const v of [L.left, L.right]) s.fill(x, y0 + v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i));
     const roof = smoothed(maps.top, 0.8), nose = smoothed(maps.front, 2.1), tail = smoothed(maps.rear, -2.1);
-    // (Beside the doors of a small car nothing but its sill and the hollows of its handles looks up; under its bumpers one would see through to the white of the doors; and what looks back so far out are edges in the doors: dark, or they would be thin lines in the player's colour.)
+    // (Beside the doors of a small car nothing but its sill and the hollows of its handles looks up: the rear one lies behind the sill, higher up, and before the stripe; under its bumpers one would see through to the white of the doors; and what looks back so far out are edges in the doors: dark, or they would be thin lines in the player's colour.)
     const sill = p.small ? 0.6 : 9, end = p.small ? 1.25 : -9;
-    s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, Math.abs(b - L.x0) > sill ? 0.3 : roof(b - L.x0, z), i); });
+    s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, Math.abs(b - L.x0) > sill ? (z < p.rear + 0.1 ? 0.83 : 0.3) : roof(b - L.x0, z), i); });
     s.fill(x, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(Math.max(end, nose(a - L.x0, y)), y, i));
     s.fill(x + L.rear, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(p.small && y > BAND[1] && Math.abs(a - L.x0) > 0.66 ? end : Math.min(-end, tail(a - L.x0, y)), y, i));
     // The words. From the side the nose is on the left of one side and on the right of the other.
