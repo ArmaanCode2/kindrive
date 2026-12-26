@@ -19,7 +19,7 @@ The owner: the indicators "are not realistic and are just rectangles"; find wher
 
 ## Go on like this (2026-12-26, evening: all four are in `main`, the big check is done)
 
-1. The owner is asked for one finished build on the PC. After the yes: `npm run build` through `capped.mjs`, look at it as section 9 of `temp/handoff-four-cars.md` says (first start on Low in a fresh profile, a room with two pages, each new car once), let the owner try it and listen to the four engines.
+1. The finished build was made after the owner's yes and looked at (`temp/tools/finished.mjs`): no errors. The owner drives it and listens to the four engines.
 2. A short report, then the question about going live. After that yes: a clean commit, `CLAUDE.md` says how.
 3. Take the working copies away (links `node_modules` and `car_models` first).
 
