@@ -13,9 +13,9 @@ import { moving, showInstances } from './uploads';
 import { DENT, dented, WORLD } from './worldShading';
 
 /** How bright the lamps are, by day and at night. More of it, and the glow round bright lights (bloom.ts) hides their shape. */
-export const BURNS = { day: 3.4, night: 2.1 };
+export const BURNS = { day: 5.5, night: 3 };
 /** The same for the soft glow round each, close by and far off, where it is all one sees of a lamp. */
-export const GLOWS = { day: 1.1, night: 2, far: 4.2 };
+export const GLOWS = { day: 0.6, night: 0.9, far: 4.2 };
 /** A car that is only half there (a friend with a bad line, a ghost) has so much of them. */
 const FADED = 0.4;
 /** The front is broken from here on (as for the lights of police cars): nothing burns there any more. */
@@ -70,14 +70,19 @@ void main() {
 	// The light itself: a line along the middle, a bulb, or a row of small ones.
 	float line = 1.0 - off * off, from = abs( fract( cell ) - 0.5 ) * 2.0;
 	vec2 bulb = vec2( ( along - 0.5 ) * vLamp.z, vLamp.y );
-	float core = vBurns.z < 0.5 ? line : many > 0.5 ? line * mix( smoothstep( 1.0, 0.25, from ), 0.55, smoothstep( 0.3, 0.8, step_ ) ) : exp( - dot( bulb, bulb ) * 2600.0 );
-	vec3 deep = mix( vec3( 1.0, 0.27, 0.008 ), vec3( 1.0, 0.018, 0.012 ), vBurns.w ), hot = mix( vec3( 1.0, 0.6, 0.12 ), vec3( 1.0, 0.16, 0.1 ), vBurns.w );
+	float core = vBurns.z < 0.5 ? line : many > 0.5 ? line * mix( smoothstep( 1.0, 0.25, from ), 0.55, smoothstep( 0.3, 0.8, step_ ) ) : exp( - dot( bulb, bulb ) * 1500.0 );
+	vec3 deep = mix( vec3( 1.0, 0.18, 0.003 ), vec3( 1.0, 0.018, 0.012 ), vBurns.w ), hot = mix( vec3( 1.0, 0.5, 0.1 ), vec3( 1.0, 0.16, 0.1 ), vBurns.w );
+	float cover = 0.65;
+	#ifdef TONE_MAPPING
+	// (Straight to the screen the glow and what is under it come on top of what is full of red already: it would turn yellow.)
+	deep.g *= 0.5; hot.g *= 0.45; cover = 0.85;
+	#endif
 	float k = shape * lit * vSeen;
-	gl_FragColor = vec4( mix( deep, hot, core * core ) * ( uPower * ( 0.32 + 0.9 * core ) ), 1.0 );
+	gl_FragColor = vec4( mix( deep, hot, core * core ) * ( uPower * ( 0.4 + 1.1 * core ) ), 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
-	// It covers what is under it, dark glass or a bowl that mirrors, and shines over it.
-	gl_FragColor = vec4( gl_FragColor.rgb * k, 0.85 * k );
+	// It covers what is under it, dark glass or a bowl that mirrors, but for a little of its shape, and shines over it.
+	gl_FragColor = vec4( gl_FragColor.rgb * k, cover * k );
 }`;
 
 export class HazardLights {
@@ -138,7 +143,7 @@ export class HazardLights {
       // Close by only what the lamp throws about it; far off all of its light.
       const far = p.distanceTo(eye), away = Math.min(1, far / 70), power = left * (0.35 + 0.65 * lit) * (1 - away) * (GLOWS.day + (GLOWS.night - GLOWS.day) * this.night) + left * lit * away * GLOWS.far;
       const way = g.ahead ? 1 : -1, out = 0.5 * Math.sign(g.to[0]);
-      glows.add(p.x, p.y, p.z, (0.3 + 0.14 * lit) + Math.min(0.5, far * 0.0035), power, power * (g.red ? 0.03 : 0.38), power * 0.02, way * e[8] + out * e[0], way * e[10] + out * e[2], 0, true);
+      glows.add(p.x, p.y, p.z, (0.3 + 0.14 * lit) + Math.min(0.5, far * 0.0035), power, power * (g.red ? 0.03 : 0.3), power * 0.015, way * e[8] + out * e[0], way * e[10] + out * e[2], 0, true);
     }
   }
 
