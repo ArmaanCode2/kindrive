@@ -146,7 +146,7 @@ const SHARES = [
   // (The bumper round the fog lamps, or it comes before them on Low.)
   { mats: [L.clad], where: fogs, counts: [900, 180, 0, 0], errors: [0.0004, 0.002, 0, 0], soft: 0.6 },
   { mats: [L.clad], where: arch, counts: [4000, 760, 390, 0], errors: [0.0004, 0.0015, 0.006, 0], soft: 0.6 },
-  { mats: null, counts: [6400, 840, 275, 110], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
+  { mats: null, counts: [6400, 860, 275, 110], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
 ];
 // (On Medium the hooks are bent from two and three bars: made simple they become spikes.)
 // (The hooks on the front bumper stand 2.5 cm further in on Low and are that wide: the place of the hazard lights is taken from Low, cabins.ts, which feels for a free one every 2.5 cm.)
@@ -182,7 +182,7 @@ function body(level) {
   // (From far away arches, bumpers and mirrors are made by hand, too: thin black plastic tears to splinters there.)
   // (On Low and from far away nobody sees into the gaps: their lips are paint again.)
   // (Nor under the bonnet, whose lining would come through it there: `outside` has sheets that do.)
-  const rod = (t) => t.mat === L.steel && t.v.every(([x, y, z]) => x < -0.73 && y > 1 && z > 0.5), own = level > 1 ? model.filter((t) => !rod(t) && !splinter(t) && !housed(t) && (t.mat !== L.hole || t.v.some(([, y, z]) => y < 1 || z < 0.7))).map((t) => (t.mat === L.seam ? { ...t, mat: MAT.paint } : t)) : level ? model.filter((t) => !rod(t) && !housed(t)) : model, list = level > 2 ? own.filter((t) => [MAT.paint, L.top, L.band].includes(t.mat)) : level ? own : [...model.filter(plainly), ...ribs, ...rounder([...model.filter((t) => !plainly(t)), ...small], { holes })];
+  const rod = (t) => t.mat === L.steel && t.v.every(([x, y, z]) => x < -0.73 && y > 1 && z > 0.5), own = level > 1 ? model.filter((t) => !rod(t) && !splinter(t) && !housed(t) && (t.mat !== L.hole || t.v.some(([, y, z]) => y < 1 || z < 0.7))).map((t) => (t.mat === L.seam ? { ...t, mat: MAT.paint } : t)) : level ? model.filter((t) => !rod(t) && !housed(t) && !(t.mat === L.clad && t.v.every(([x, y, z]) => Math.abs(x) < 0.3 && y > 1.6 && y < 1.69 && z < -1.66))) : model, list = level > 2 ? own.filter((t) => [MAT.paint, L.top, L.band].includes(t.mat)) : level ? own : [...model.filter(plainly), ...ribs, ...rounder([...model.filter((t) => !plainly(t)), ...small], { holes })];
   // (The ribs of the roof as they are on Medium, a little higher: made simple with the roof they sink into it in places.)
   const raised = ribs.map((t) => ({ ...t, v: t.v.map(([x, y, z]) => [x, y + 0.0025, z]) }));
   // (So are the handles, latches and hinges: in one pot with the bumpers little is left of them.)
@@ -202,15 +202,15 @@ const mirrors = (level) => { const l = model.filter(housed); // (On the simple l
   const out = level > 1 ? housings(level, true) : plain(l, [560, 330][level], level ? [0.001, 0.003, 0.006, 0.012] : [0.0004, 0.0008]); if (level < 2) for (const s of [1, -1]) out.push(...behindGlass(s)); return level > 1 ? out.map((t) => ({ ...t, v: t.v.map(([x, y, z]) => [x + 0.01 * Math.sign(x), y, z]) })) : out; };
 /** The same made by hand, for Medium and Low, and for what one sees of the inside from outside: made simple from the model they fall to splinters. A deep frame round the glass, a front with slanted edges, an arm, and its foot on the door. `seat`: only what the driver sees of it from his place, without the foot: from outside nothing of it comes through the real one. */
 function housings(level, seat = false) {
-  const bins = { body: [] }, k = craft(bins, level), B = 'body', C = L.clad, bend = level > 1 ? 1 : 2;
-  const tri = (a, b, c, na, nb, nc) => k.quad(B, a, b, c, c, na, nb, nc, nc, C); // (the second half of it has no width and is left out)
+  const bins = { body: [] }, k = craft(bins, level), B = 'body', C = L.clad;
+  const tri = (a, b, c, n) => k.quad(B, a, b, c, c, n, n, n, n, C); // (the second half of it has no width and is left out)
   for (const s of [1, -1]) {
     // Rings, each on a slanted plane: x0 near the car (at z0) to x1 (at z1), y0 to y1, corners cut by r.
-    const ring = (x0, x1, z0, z1, y0, y1, r) => corners([[x1, y0], [x1, y1], [x0, y1], [x0, y0]], r, bend).map(([x, y]) => [s * x, y, mix(z0, z1, (x - x0) / (x1 - x0))]);
+    const ring = (x0, x1, z0, z1, y0, y1, r) => corners([[x1, y0], [x1, y1], [x0, y1], [x0, y0]], r, 1).map(([x, y]) => [s * x, y, mix(z0, z1, (x - x0) / (x1 - x0))]);
     const inner = ring(0.8, 0.966, 0.333, 0.28, 1.249, 1.416, 0.017).map(([x, y, z]) => [x, y, z + 0.044 * (y - 1.333)]), rim = ring(0.797, 0.982, 0.305, 0.255, 1.239, 1.427, 0.022), front = ring(0.797, 0.965, 0.383, 0.338, 1.242, 1.425, 0.026), cap = [[0.905, 1.268], [0.905, 1.392], [0.813, 1.392], [0.813, 1.268]].map(([x, y]) => [s * x, y, mix(0.4, 0.38, (x - 0.813) / 0.092)]);
-    const out = (p, w) => { const v = [p[0] - s * 0.885, p[1] - 1.333], l = Math.hypot(...v), n = [v[0] / l, v[1] / l, w], m = Math.hypot(...n); return n.map((x) => x / m); }, flat = (a, b, c) => { const e = b.map((x, q) => x - a[q]), f = c.map((x, q) => x - a[q]), n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...n) * s; return n.map((x) => x / l); }, into = (p) => out(p, 0).map((x, q) => (q < 2 ? -0.7 * x : -0.7)), ahead = [s * 0.21, 0, 0.98], back = ahead.map((x) => -x), many = rim.length, per = bend + 1;
+    const out = (p, w) => { const v = [p[0] - s * 0.885, p[1] - 1.333], l = Math.hypot(...v), n = [v[0] / l, v[1] / l, w], m = Math.hypot(...n); return n.map((x) => x / m); }, flat = (a, b, c) => { const e = b.map((x, q) => x - a[q]), f = c.map((x, q) => x - a[q]), n = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]], l = Math.hypot(...n) * s; return n.map((x) => x / l); }, into = (p) => out(p, 0).map((x, q) => (q < 2 ? -0.7 * x : -0.7)), ahead = [s * 0.21, 0, 0.98], back = ahead.map((x) => -x), many = rim.length;
     for (let i = 0; i < many; i++) { const j = (i + 1) % many, [c, d] = [into(inner[i]), into(inner[j])]; k.quad(B, rim[i], rim[j], inner[j], inner[i], c, d, d, c, C); k.quad(B, rim[i], rim[j], front[j], front[i], out(rim[i], 0), out(rim[j], 0), out(front[j], 0), out(front[i], 0), C); }
-    for (let i = 0; i < 4; i++) { const at = (j) => front[(i * per + j) % many], last = per - 1; for (let j = 0; j < last; j++) { const n = flat(cap[i], at(j), at(j + 1)); tri(cap[i], at(j), at(j + 1), n, n, n); } const n = flat(cap[i], at(last), at(per)); k.quad(B, at(last), at(per), cap[(i + 1) % 4], cap[i], n, n, n, n, C); }
+    for (let i = 0; i < 4; i++) { const [p, q, r] = [0, 1, 2].map((j) => front[(i * 2 + j) % many]), m = flat(cap[i], p, q), n = flat(cap[i], q, r); tri(cap[i], p, q, m); k.quad(B, q, r, cap[(i + 1) % 4], cap[i], n, n, n, n, C); }
     k.quad(B, ...cap, ahead, ahead, ahead, ahead, C); for (let i = 1; i + 2 < many; i += 2) k.quad(B, inner[0], inner[i], inner[i + 1], inner[i + 2], back, back, back, back, L.dull);
     k.block(B, (u, v, w) => [s * (0.848 + u), 1.222 + v, 0.362 + w], 0.044, 0.05, 0.044, 0, C); if (!seat) { k.lathe(B, (u, v, w) => [s * (0.777 + w), 1.171 + v, 0.386 + u], [[0.054, 0], [0, 0.015]], C, { n: 27 }); k.block(B, (u, v, w) => [s * (0.823 + u), 1.176 + v, 0.362 + w], 0.094, 0.052, 0.05, 0, C); }
   }

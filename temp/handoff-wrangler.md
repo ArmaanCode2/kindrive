@@ -6,13 +6,13 @@ Branch `car-wrangler`, `main` is merged in. The models in git are baked from the
 
 | Part | Has | Limit |
 |---|---|---|
-| body | 43868 / 14990 / 6485 / 1316 | 45000 / 15000 / 6500 / 1600 |
+| body | 43868 / 14982 / 6485 / 1316 | 45000 / 15000 / 6500 / 1600 |
 | glass | 307 / 307 / 299 / 60 | 3000 / 1200 / 420 / 90 |
 | wheel | 3023 / 1299 / 321 / 56 | 5000 / 1500 / 400 / 60 |
-| inside | 59811 / 20344 / 6369 / under 394 | 60000 / 22000 / 6500 / 1500 |
+| inside | 59811 / 20344 / 6369 / 338 | 60000 / 22000 / 6500 / 1500 |
 | steering wheel | 6142 / 1801 / 848 / 78 | 9000 / 4000 / 900 / 100 |
 | roof part | 7736 / 2796 / 984 / 104 | 8000 / 3500 / 1000 / 250 |
-| on the way, kB (Low, Medium, High file) | 107 / 233 / 559 | 170 / 400 / 950 |
+| on the way, kB (Low, Medium, High file) | 107 / 234 / 559 | 170 / 400 / 950 |
 
 ## Numbers worth keeping
 
@@ -61,6 +61,7 @@ Branch `car-wrangler`, `main` is merged in. The models in git are baked from the
 | Steps | The plastic of the arches; `clad` and `top` one step lighter |
 | Windscreen on Low | The black print at the foot of the mirror is flat again (`foot`): one spot shone white |
 | Door mirrors | Made by hand on Medium and Low (`housings`); from the seat on Low the crack is gone. The inside made for Low, which the other levels show through the windows, has only what the driver sees of them: whole it came through the finer ones |
+| Medium | The wiper of the rear window is made by hand: a splinter of it hung in the window |
 | Behind the door | A slit between door and post let the sky through in a white line |
 
 ## Traps
@@ -77,5 +78,6 @@ Branch `car-wrangler`, `main` is merged in. The models in git are baked from the
 
 ## Known, left as it is
 
+- Medium: a faint crease on both ends of the front bumper. Low has no wiper on the rear window.
 - Low: vents and knobs have corners, and seen from outside the inside is plain.
 - The bright streak of the headlamps on a wet road is drawn over the bumper when one stands close before the car. The Fortuner and the Scorpio have it, too.

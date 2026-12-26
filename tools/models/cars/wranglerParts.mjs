@@ -69,6 +69,9 @@ export function outside(k, L) {
     } });
   }
 
+  // The wiper of the rear window on Medium: its knob and its arm. (Made simple from the model a splinter of it hung in the window.)
+  if (level === 1) { nub(B, behind(0.2, 1.65, -1.66), 0.056, 0.05, 0.064, L.clad, 0.8); nub(B, (u, v, w) => [0.2 - w, 1.66 + v, -1.71 + 0.108 * w + u], 0.018, 0.024, 0.35, L.clad, 0.45); }
+
   // The aerial on Medium and Low: one blade. The thin rod of the model breaks into dots there.
   if (level === 1 || level === 2) { const A = (u, v, w = 0) => [-0.79 + 0.03 * w + u, 1.046 + w, 0.644 - 0.05 * w + v]; nub(B, A, 0.034, 0.034, 0.03, L.clad); nub(B, A, level > 1 ? 0.013 : 0.0095, level > 1 ? 0.013 : 0.0095, 0.89, L.steel, 0.4); }
   if (level === 2) simple(k, L);
