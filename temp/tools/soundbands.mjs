@@ -3,7 +3,7 @@ import { build } from 'esbuild';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-const out = process.argv[2] ?? 'temp/tools/out/sound/bands', cars = (process.argv[3] ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto,nano').split(','); mkdirSync(out, { recursive: true });
+const out = process.argv[2] ?? 'temp/tools/out/sound/bands', cars = (process.argv[3] ?? 'swift,fortuner,brz,porsche,m8,scorpio,alto,wrangler,nano').split(','); mkdirSync(out, { recursive: true });
 await build({ stdin: { contents: "export * from './src/sound/engine'; export * from './src/sound/tape'; export * from './src/sound/synth';", resolveDir: process.cwd(), loader: 'ts' }, bundle: true, format: 'esm', outfile: `${out}/engine.mjs`, logLevel: 'error' });
 const e = await import(pathToFileURL(resolve(`${out}/engine.mjs`)).href), save = (name, x) => writeFileSync(`${out}/${name}.f32`, Buffer.from(x.buffer, x.byteOffset, x.byteLength)), index = [];
 for (const car of cars) {

@@ -29,7 +29,7 @@ import type { SkyChoice } from '../world/conditions';
  * 20: another car (`scorpio`).
  * 21: How much traffic (`traffic` of the room and its runs); a car state is 6 bytes longer (finer place, orientation and time).
  *     Endless respawns (`endless` of the room and its runs, `far` of a car's new life, `gone`): the same version, it was not in use yet.
- * 22: other cars (`alto`, `nano`).
+ * 22: other cars (`alto`, `wrangler`, `nano`).
  */
 export const PROTOCOL_VERSION = 22;
 

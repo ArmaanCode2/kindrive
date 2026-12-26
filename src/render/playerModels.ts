@@ -24,6 +24,7 @@ const FILES: Readonly<Record<CarId, readonly [Parts, Parts, () => Promise<{ PACK
   m8: [() => import('./models/m8Fine'), () => import('./models/m8Mid'), () => import('./models/m8')],
   scorpio: [() => import('./models/scorpioFine'), () => import('./models/scorpioMid'), () => import('./models/scorpio')],
   alto: [() => import('./models/altoFine'), () => import('./models/altoMid'), () => import('./models/alto')],
+  wrangler: [() => import('./models/wranglerFine'), () => import('./models/wranglerMid'), () => import('./models/wrangler')],
   nano: [() => import('./models/nanoFine'), () => import('./models/nanoMid'), () => import('./models/nano')],
 };
 /** The simple file of a car, which came another way (carMaker.ts). */
@@ -109,6 +110,8 @@ const drawn = (id: CarId, r: Raw): THREE.BufferGeometry => geometry(r, LOOKS_OF(
 /** How bright a material is, 0..1. */
 const shine = (id: CarId) => (mat: number): number => (mat < OWN_LOOKS ? bright(mat) : ((c) => Math.min(1, Math.max(c.r, c.g, c.b) * 1.9))(new THREE.Color(packOf(id).looks[mat - OWN_LOOKS].color)));
 
+/** Tyres whose wall toward the car is dark (tyres.ts). */
+const INNER: Partial<Record<CarId, number>> = { wrangler: 0.3 };
 /** Calipers in another colour than red. */
 const CALIPERS: Partial<Record<CarId, number>> = { brz: 0x26282c, m8: 0x2a2c30, scorpio: 0xa01812 };
 
@@ -119,7 +122,7 @@ const CALIPERS: Partial<Record<CarId, number>> = { brz: 0x26282c, m8: 0x2a2c30, 
 export function playerWheel(car: CarId, wanted = 2, fast = false): THREE.BufferGeometry {
   const id = known(car), level = drawable(id, wanted);
   return once(`wheel ${id} ${level} ${fast}`, () => {
-    const w: WheelShape = SHAPES[id].front, size = { radius: w.radius, width: w.width, rim: packOf(id).rim }, blur = fast && level < 3;
+    const w: WheelShape = SHAPES[id].front, size = { radius: w.radius, width: w.width, rim: packOf(id).rim, inner: INNER[id] }, blur = fast && level < 3;
     // (Level 2 is seen from near by on Low: it blurs too.)
     const r = raw(id, 'wheel', level) ?? raw(id, 'wheel', 2)!, rim = blur ? fastRim(id, Math.max(1, level)) : drawn(id, r), round = [64, 40, 28, 10][level];
     rim.applyMatrix4(new THREE.Matrix4().makeScale(w.width / 0.6, w.radius, w.radius));
@@ -178,9 +181,9 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 }
 
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
-const THIRD: Partial<Record<CarId, { y: number; z: number; half?: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, nano: { y: 1.514, z: -1.112, half: 0.07 } };
+const THIRD: Partial<Record<CarId, { y: number; z: number; half?: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, wrangler: { y: 1.46, z: -1.824 }, nano: { y: 1.514, z: -1.112, half: 0.07 } };
 /** Where the lamps of a car shine from, if not from the middle of the box round them: x and y of headlamp, tail lamp and the indicators beside them. */
-const SHINE: Partial<Record<CarId, LampPlaces>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972], headSide: [0.618, 0.757], tailSide: [0.6, 0.882] }, nano: { head: [0.455, 0.812], tail: [0.56, 1.21], headSide: [0.53, 0.955], tailSide: [0.58, 1.047] } };
+const SHINE: Partial<Record<CarId, LampPlaces>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972], headSide: [0.618, 0.757], tailSide: [0.6, 0.882] }, wrangler: { head: [0.479, 0.987], tail: [0.72, 1.041], headSide: [0.512, 0.807], tailSide: [0.72, 1.041] }, nano: { head: [0.455, 0.812], tail: [0.56, 1.21], headSide: [0.53, 0.955], tailSide: [0.58, 1.047] } };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
 export class PlayerModel {

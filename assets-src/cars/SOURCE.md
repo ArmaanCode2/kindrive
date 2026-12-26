@@ -16,12 +16,13 @@ Each came from its own page as a download (glTF) and lies in `car_models/raw/<id
 | `m8` | "2020 BMW M8 Competition Coupé", https://sketchfab.com/3d-models/f68a25584899494391c8f2ae28c03b2f | Ddiaz Design | CC BY-NC-SA 4.0 |
 | `scorpio` | "2022 Mahindra Scorpio-N", https://sketchfab.com/3d-models/538b10f2860f44e694dc3e9d3e223bf8 | BHP3D | CC BY 4.0 |
 | `alto` | "2020 Maruti Suzuki Alto 800", https://sketchfab.com/3d-models/2020-maruti-suzuki-alto-800-dad66ee4a05a4f51bd0b9bf64ba6d4ef | BHP3D | CC BY 4.0 |
+| `wrangler` | "2007 Jeep Wrangler Rubicon", https://sketchfab.com/3d-models/2007-jeep-wrangler-rubicon-693abb51754b46e28edd06c2c9b6b861 | Ddiaz Design | CC BY-NC-SA 4.0 |
 | `nano` | "Tata Nano", https://sketchfab.com/3d-models/tata-nano-b40695a12723449dbdc5976700c8f1b6 | BumpkinCZ | CC BY 4.0 |
 
 Changed by us: badges, names, stickers and number plates taken off and closed with smooth paint; the body in the player's colour; materials; number of triangles, in
-four levels; displays, mirrors and lamps that work. The insides of the Scorpio and the Alto are mirrored (their models have the wheel on the right). The inside of the Fortuner is our own (its model has none), and so are the passenger seats of the Porsche.
+four levels; displays, mirrors and lamps that work. The insides of the Scorpio and the Alto are mirrored (their models have the wheel on the right). The insides of the Fortuner and the Wrangler are our own (the first model has none, that of the second is only a dark box), as are the Wrangler's lamps, arches and spare wheel; and so are the passenger seats of the Porsche.
 The Nano is made 12 % narrower than its model, which is wider than the real car; its nets, wheel caps, knobs, belts, displays and the duck on its dash are our own.
-Our versions of the Swift, the BRZ and the M8 are under CC BY-NC-SA 4.0 like their models, not under the licence of the game.
+Our versions of the Swift, the BRZ, the M8 and the Wrangler are under CC BY-NC-SA 4.0 like their models, not under the licence of the game.
 
 ## The cars in the traffic
 
