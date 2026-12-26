@@ -21,7 +21,7 @@ export const BURNS = { day: 8, night: 5 };
  * a lamp and has `farDay` or `farNight` of light, and like that of a brake light it grows with the distance (`grows`, metres, at 140 m): friends 100 m off see each other blink.
  * On Low nothing takes strong light back (no tone mapping after it): there it has `low` of that close by, or it would shine brighter than its lamp.
  */
-export const GLOWS = { day: 0.6, night: 1.1, farDay: 6.5, farNight: 4.6, from: 45, grows: 0.75, low: 0.4 };
+export const GLOWS = { day: 0.6, night: 1.1, farDay: 6.5, farNight: 4.6, from: 28, grows: 0.75, low: 0.4 };
 /** A car that is only half there (a friend with a bad line, a ghost) has so much of them. */
 const FADED = 0.4;
 /** So much nearer than it is it counts in depth, metres: at least, and more for each metre it is away. Further off a car is drawn simpler, and its bodywork is some millimetres elsewhere. */
@@ -154,7 +154,7 @@ export class HazardLights {
       if (lit <= 0 || (g.ahead && front === 0)) continue;
       p.set(g.from[0] + (g.to[0] - g.from[0]) * k, g.from[1] + (g.to[1] - g.from[1]) * k, g.from[2] + (g.to[2] - g.from[2]) * k + (g.ahead ? 0.02 - 0.4 * dent : -0.02)).applyMatrix4(at);
       // Close by only what the lamp throws about it; far off all of its light.
-      const far = p.distanceTo(eye), away = Math.min(1, far / GLOWS.from), power = left * (0.35 + 0.65 * lit) * (1 - away) * (this.level === 2 ? GLOWS.low : 1) * (GLOWS.day + (GLOWS.night - GLOWS.day) * this.night) + left * lit * away * (GLOWS.farDay + (GLOWS.farNight - GLOWS.farDay) * this.night);
+      const far = p.distanceTo(eye), away = Math.min(1, (far * far) / (GLOWS.from * GLOWS.from)), power = left * (0.35 + 0.65 * lit) * (1 - away) * (this.level === 2 ? GLOWS.low : 1) * (GLOWS.day + (GLOWS.night - GLOWS.day) * this.night) + left * lit * away * (GLOWS.farDay + (GLOWS.farNight - GLOWS.farDay) * this.night);
       const way = g.ahead ? 1 : -1, out = 0.5 * Math.sign(g.to[0]);
       glows.add(p.x, p.y, p.z, 0.3 + 0.14 * lit + GLOWS.grows * Math.min(1, far / 140), power, power * (g.red ? 0.03 : 0.3), power * 0.015, way * e[8] + out * e[0], way * e[10] + out * e[2], 0, true);
     }

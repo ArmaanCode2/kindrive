@@ -33,7 +33,7 @@ const CLOSE = 16, MIDDLE = 45, KEEP = 1.5;
 /** The sun sees every player's car in this detail at most: in the shadow map, a pixel of which is 2 to 4 cm, nobody tells it from the finest model, which has ten times the triangles. */
 const SHADE: Level = 2;
 /** So much is left of the glow over the headlamps while it indicates. */
-const DIMMED_GLOW = 0.15;
+const DIMMED_GLOW = 0.05;
 const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
 
 /**
