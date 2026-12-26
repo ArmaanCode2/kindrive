@@ -75,8 +75,8 @@ function draw(g: CanvasRenderingContext2D, s: DashState): void {
   // The amber display: dark writing on light, the speed as a number.
   g.fillStyle = '#7d4a0c'; g.fillRect(BOX.x - 3, BOX.y - 3, BOX.w + 6, BOX.h + 6);
   g.fillStyle = AMBER; g.fillRect(BOX.x, BOX.y, BOX.w, BOX.h);
-  g.fillStyle = '#2a1503'; g.font = `800 58px ${FONT}`; g.textAlign = 'right'; g.fillText(String(Math.round(speed)), MID + 22, BOX.y + 38);
-  g.textAlign = 'left'; g.font = `700 21px ${FONT}`; g.fillText(unitOf(s), MID + 27, BOX.y + 48);
+  g.fillStyle = '#2a1503'; g.font = `800 48px ${FONT}`; g.textAlign = 'right'; g.fillText(String(Math.round(speed)), MID + 19, BOX.y + 38); // (room for three digits)
+  g.textAlign = 'left'; g.font = `700 18px ${FONT}`; g.fillText(unitOf(s), MID + 24, BOX.y + 46);
   tablet(g, s);
 }
 
