@@ -389,7 +389,7 @@ const SHARES = [
  * The paint on Medium and Low: thinned as on High, by how much it bends and not by its shape alone, and with the normals of the model. By its shape the light ran in waves
  * over the bumpers and the arches.
  */
-const smoothPaint = (level) => { const l = all.filter((t) => t.mat === MAT.paint); return level > 1 ? simpler(l, 2950 / l.length, 0.014, 0.35) : simpler(l, 6000 / l.length, 0.006, 0.5); };
+const smoothPaint = (level) => { const l = all.filter((t) => t.mat === MAT.paint); return level > 1 ? simpler(l, 3130 / l.length, 0.014, 0.6) : simpler(l, 6000 / l.length, 0.006, 0.5); };
 /**
  * What the lamps of the model lack: the small amber one on either wing, a drop with its point ahead ([x, y, z] of its edge on the paint), the bright middle of
  * the headlamp's lens, and the ribs of the fog lamp behind, which were a tangle of splinters.
