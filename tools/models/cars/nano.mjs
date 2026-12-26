@@ -420,7 +420,7 @@ const vent = (p) => Math.abs(p[0]) < 0.1 && p[1] > 1.02 && p[1] < 1.115 && p[2] 
 /** Roof and pillars for Low. */
 const ABOVE = [{ mats: [L.hard], counts: [0, 0, 560], errors: [0, 0, 0.0025], dull: true }, { mats: null, counts: [0, 0, 300], errors: [0, 0, 0.004] }];
 /** Behind the doors, under the floor and before the feet: there were slits under the windows and by the driver's left foot where one saw the road. */
-const behind = () => [...pair([...face([[0.67, 0.225, -0.3], [0.67, 0.225, 0.95], [0.67, 0.964, 0.95], [0.67, 1.07, -0.3]], [-1, 0, 0], L.hole), ...face([[0.67, 0.225, -1.22], [0.67, 0.225, -0.3], [0.67, 0.98, -0.3], [0.67, 0.98, -1.22]], [-1, 0, 0], L.hole)]),
+const behind = () => [...pair([...face([[0.67, 0.225, -0.3], [0.67, 0.225, 0.95], [0.67, 0.964, 0.95], [0.67, 1.07, -0.3]], [-1, 0, 0], L.hole), ...face([[0.67, 0.225, -1.22], [0.67, 0.225, -0.3], [0.67, 1.07, -0.3], [0.67, 1.095, -1.22]], [-1, 0, 0], L.hole)]),
   ...face([[-0.67, 0.226, -1.22], [0.67, 0.226, -1.22], [0.67, 0.226, 0.96], [-0.67, 0.226, 0.96]], [0, 1, 0], L.hole), ...face([[-0.67, 0.225, 0.96], [0.67, 0.225, 0.96], [0.67, 0.6, 0.96], [-0.67, 0.6, 0.96]], [0, 0, -1], L.hole), ...face([[-0.67, 0.225, -1.2], [0.67, 0.225, -1.2], [0.67, 0.8, -1.2], [-0.67, 0.8, -1.2]], [0, 0, 1], L.hole)];
 /** (On Low the housing of the door mirrors goes behind its glass: the rim round it came through.) */
 const back = (t) => ((t.mat === L.coat || t.mat === L.clad) && t.v.every(([x, y, z]) => Math.abs(x) > 0.67 && y > 1.04 && z > 0.46) ? { ...t, v: t.v.map(([x, y, z]) => [x, y, Math.max(z, 0.5) + 0.012]) } : t);
