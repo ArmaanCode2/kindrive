@@ -1,6 +1,6 @@
 # Checkpoint: four new cars (2026-12-26, night)
 
-The owner's go for all four stands (2026-12-25): Alto, Wrangler, Nano, Ferrari, one after the other, no waiting in between, work in parallel where it can be. Ask before a finished build on the PC, and ask again before going live. Never push. Nothing of this is live; protocol 22.
+The owner's go for all four stands (2026-12-25): Alto, Wrangler, Nano, Ferrari, one after the other, no waiting in between, work in parallel where it can be. Ask before a finished build on the PC, and ask again before going live. Never push. Live since 2026-12-26; protocol 22.
 
 ## Where each car stands
 
@@ -17,11 +17,9 @@ Each branch has its working copy under `.claude/worktrees/` (the copy for `car-n
 
 The owner: the indicators "are not realistic and are just rectangles"; find where they really sit on each car, put the light there, and let it start like a progress bar and end with a cut. Branch `indicators` (working copy `.claude/worktrees/indicators`): the light is a mesh in the shape of the lens, laid on the bodywork, one table per car, one function of time (fills in 200 to 250 ms, holds, goes out at once; 760 ms a period as before), dash arrows and sound in step with it. Cars without an entry get one from their lamps. In `main` since 2026-12-26 (c623cb9), for all ten cars; a car that joins follows `temp/indicators-new-cars.md`. It goes into `main` before the last three cars; each of them then adds its own entry. Not part of it: a key for left and right, and the traffic's indicators (to be suggested to the owner).
 
-## Go on like this (2026-12-26, evening: all four are in `main`, the big check is done)
+## Finished: live since 2026-12-26, build 9803429db6
 
-1. The finished build was made after the owner's yes and looked at (`temp/tools/finished.mjs`): no errors. The owner drives it and listens to the four engines.
-2. A short report, then the question about going live. After that yes: a clean commit, `CLAUDE.md` says how.
-3. Take the working copies away (links `node_modules` and `car_models` first).
+Nothing is left of this round. `npx wrangler rollback` goes back to fca2846d21. The working copies under `.claude/worktrees/` can go (links `node_modules` and `car_models` first).
 
 What was checked and the numbers: the row "Four new cars" in `PROGRESS.md`. The points below are from the time of building; all of them are dealt with but the engine sounds.
 
