@@ -392,10 +392,11 @@ const rubber = () => {
   // The pillar between the doors, black with an edge in the colour of the car on either side.
   const post = [[1.06, 0.612], [1.2, 0.592], [1.36, 0.546], [1.57, 0.482]], [front, rear] = [(y) => -0.19 - 0.08 * (y - 1.06), (y) => -0.305 - 0.08 * (y - 1.06)];
   for (let i = 0; i + 1 < post.length; i++) { const [[a, u], [b, w]] = [post[i], post[i + 1]]; out.push(...face([[u, a, rear(a)], [u, a, front(a)], [w, b, front(b)], [w, b, rear(b)]], [-1, 0, 0], L.seal)); for (const [z, n] of [[front, 1], [rear, -1]]) out.push(...face([[u, a, z(a)], [u + 0.045, a, z(a)], [w + 0.045, b, z(b)], [w, b, z(b)]], [0, 0, n], L.coat)); }
-  // The frame of the door mirror, right behind the game's glass: made so simple its housing no longer meets it.
-  out.push(...face(Array.from({ length: 12 }, (_, i) => { const a = (i + 0.5) * Math.PI / 6, c = Math.cos(a), h = Math.sin(a), k = 1 / Math.hypot(Math.abs(c) ** 2.2, Math.abs(h) ** 2.2) ** 0.45; return [0.7897 + 0.088 * c * k, 1.1297 + 0.061 * h * k, 0.5095]; }), [0, 0, -1], L.frame));
+  // The frame of the door mirror, right behind the game's glass: made so simple its housing no longer meets it. (A ring: from outside one sees the same inside on every level, and there the glass is behind it.)
+  const edge = (i, by) => { const a = (i + 0.5) * Math.PI / 5, c = Math.cos(a), h = Math.sin(a), k = by / (Math.abs(c) ** 2.4 + Math.abs(h) ** 2.4) ** (1 / 2.4); return [0.7897 + 0.087 * c * k, 1.1297 + 0.06 * h * k, 0.5095]; };
+  for (let i = 0; i < 10; i++) out.push(...face([edge(i, 0.8), edge(i, 1), edge(i + 1, 1), edge(i + 1, 0.8)], [0, 0, -1], L.frame));
   // (And a patch over the crack where pillar and roof meet.)
-  return pair([...out, ...face([[0.46, 1.499, 0.22], [0.46, 1.484, 0.34], [0.572, 1.445, 0.34], [0.572, 1.474, 0.22]], [-0.3, -1, -0.1], L.hard)]);
+  return pair([...out, ...face([[0.478, 1.495, 0.22], [0.478, 1.487, 0.3], [0.565, 1.45, 0.325], [0.572, 1.474, 0.22]], [-0.3, -1, -0.1], L.hard)]);
 };
 /** The two round vents, which Low has by hand. */
 const vent = (p) => Math.abs(p[0]) < 0.1 && p[1] > 1.02 && p[1] < 1.115 && p[2] > 0.67;
