@@ -1,8 +1,8 @@
 # The Nano: where it stands (2026-12-26)
 
-Branch `car-nano`, with `main` up to 1124480 in it (the Wrangler is the eighth car, the Nano the ninth, and the real indicators). Nothing pushed, nothing live, not in `main` yet.
+Branch `car-nano`, with `main` up to c00ef62 in it (the repaired Wrangler, the real indicators). Nothing pushed, nothing live, not in `main` yet.
 
-**In one line:** the car is finished, both design reviews are done and what was true in them is repaired; the last commit needs one more cloud run and the two reviewers may look at it once more.
+**In one line:** the car is finished; two reviews and a second look by both are done and what was true in them is repaired; the last commit needs one more cloud run (1462668 passed everything but one outdated test, repaired since).
 
 ## Repaired after the reviews
 
@@ -17,11 +17,23 @@ Branch `car-nano`, with `main` up to 1124480 in it (the Wrangler is the eighth c
 | Rear window from inside | a gap in its lower edge, a loose arrowhead | an edge by hand (`ledge`), without the wiper and its mount |
 | Displays | friends and red digits behind the right arm | friends at the free end, the way is seen; 270 km/h and 1000.0 km stand clear of each other |
 | Dials | small numbers, gear at the edge | larger, gear further in; the hazard arrows beside the unit, no longer on the numbers |
-| Lamps | lens a white disc by day, tail lamps looked lit | clear lens with a small bright middle; darker red; brake glow at 1.15 m; no line across the tail lamp any more (the model has none) |
+| Lamps | lens a white disc by day, tail lamps looked lit | clear lens with a small bright middle; darker red; brake glow at 1.15 m |
 | Fog lamp behind, exhaust | splinters, corners | ribs and a round pipe by hand on every level |
 | Low | creases on nose and doors, door lines broken, torn fog lamps | paint thinned by how it bends, lines laid on the paint as it is (`doorLines`), each lamp with a share of its own, no rear wiper, large checks on the seats from outside |
 
-Indicators: the amber top of the headlamp, the upper half of the clear chamber behind, the drop on the wing (`src/render/indicators.ts`). The lamps did not move, so no point there had to be changed: tried on all three levels as the tests do it, and looked at by day and night.
+## Repaired after the second look
+
+| Where | What was wrong | Now |
+| --- | --- | --- |
+| Door mirrors | two shells in each other: from the seat the body's behind ours, from outside ours in the body's | each is drawn once (`SHORT` and `isMirror` in `playerModels.ts`: the body's are left out of `hood`, the inside's out of what shows through the windows); the foot reaches into the shell |
+| Indicator behind | a flat orange rectangle with an edge in the middle of the lens | a thin dark bar right across the lens between its two chambers, six ribs that burn one after the other (`leds: 6`), begins inside the lens |
+| Seat, Medium | a broken black line over the parked wiper | the model's wiper is made of MAT.black, all the car has of it, and `hood` leaves it out |
+| Low | headlamp bowl mirrored the blue sky; door lines fell to dashes; grass seen behind the black slat; orange dots on the window sill; floor seen through the grille | a calmer look for the bowl (`calm`); lines with a raised middle that follow the paint to a millimetre; dark sheets behind slat and grille; the rubber lies higher |
+| Front arch | a small open wedge behind the tyre | `ARCH` has a value for the front (0) and one for the rear (-0.12) |
+| Police | orange hollows and edges in the doors | white and dark |
+| Nets | bright without a plate | darker, less shine |
+
+Indicators: the amber top of the headlamp, the upper chamber of the clear part behind, the drop on the wing (`src/render/indicators.ts`): tried on all three levels as the tests do it, and looked at by day and night.
 
 Left as it is: the speed in the red line is still behind the driver's right arm (the line is shorter than the arm is wide there; the same number is large in the dials); the fog lamps ahead have no dark bezel (the model has none); two wipers from the seat and the roof number behind the light bar are the same in all cars.
 
@@ -29,7 +41,6 @@ Left as it is: the speed in the red line is still behind the driver's right arm 
 
 - Cloud run on the last commit, and the bots.
 - Nobody has listened to the sound. Its numbers pass the tests.
-- `PROGRESS.md` says nothing about the Nano yet.
 
 ## Known faults, all small
 
@@ -43,9 +54,9 @@ Left as it is: the speed in the red line is still behind the driver's right arm 
 | File | Change | Effect on the older cars |
 | --- | --- | --- |
 | `render/interior.ts`, `render/cockpit.ts`, `render/cars/inside.ts`, `game/game.ts` | `uCoat`, `setPaint`, `painted`: the car's own colour inside | none: white for every car that does not ask |
-| `render/policePaint.ts` | `Places.small`, true only where the paint runs on past both arches: where the doors end, the word below the handles, a white sill, nothing white under the bumpers; for a steep bonnet: the word on the picture from ahead | none: places and the whole paint picture are the same to the last point for all eight older cars |
+| `render/policePaint.ts` | `placesOf` takes the car's id now (from `main`, for the Wrangler). `Places.small`, true only where the paint runs on past both arches: where the doors end, the word below the handles, a white sill, nothing white under the bumpers; for a steep bonnet: the word on the picture from ahead | none: places and the whole paint picture are the same to the last point for all eight older cars |
 | `render/policeKit.ts` | on such a small car the aerials go forward until they stand on paint, at the rear edge of the roof | none: every point of the kit is the same for all eight older cars |
-| `render/playerModels.ts` | the wall behind a wheel ends with the lining where `ARCH` is below 0 | none: only the Nano has that |
+| `render/playerModels.ts` | the wall behind a wheel ends with the lining where `ARCH` is 0 or less, `ARCH` for front and rear apart; `SHORT` | none: only the Nano has that |
 | `tests/render/police.test.ts` | the word on the bonnet is at least a tenth of the car's width high, never asked to be over 0.15 m; new: a word read from ahead stands whole on both pictures | the limit stays 0.15 m from 1.5 m width on |
 | `tools/models/rounder.mjs` | arcs where a model has corners | none |
 | `temp/tools/cars/sweep.mjs`, `seat.mjs` | the lean is also tried against the drawn head and the neighbour; `SEED` | tools only |
@@ -60,14 +71,13 @@ Left as it is: the speed in the red line is still behind the driver's right arm 
 - LEAN 0.21, 0.4, 0.2: 80 mm of room round the eyes (over 70), eyes 90 mm beside the drawn head (under 100), neighbour 121 mm. For this the backs of the front seats get narrower toward the head (`taper`).
 - Middle mirror: 0, 1.385, 0.45, 0.236 x 0.06, turn 0.24, lean -0.05; the same numbers stand in the recipe (`GLASS`). Door mirror: 0.7897, 1.1297, 0.506, 0.152 x 0.103.
 - Police words: doors 0.27 m high, bonnet 0.15 (at a height of 0.95 m; the test wants over 0.1496, so look at it after every bake), boot 0.14.
-- Triangles, High / Medium / Low / far: body 43062 / 14943 / 6435 / 1266; glass 550 / 550 / 420 / 90; wheel 4876 / 1498 / 396 / 58; inside 59262 / 21536 / 6493 / 1431; steering wheel 7564 / 3400 / 844 / 99; roof 3361 / 3000 / 858 / 200. All inside the limits, with only a few left for wheel (Medium and Low), body and inside (Low).
-- On the way to a player: Low and far 152 kB, Medium 327 kB, High 759 kB.
+- Triangles, High / Medium / Low / far: body 43082 / 14963 / 6490 / 1271; glass 550 / 550 / 420 / 90; wheel 4876 / 1498 / 396 / 58; inside 59262 / 21584 / 6493 / 1431; steering wheel 7564 / 3400 / 844 / 99; roof 3361 / 3000 / 858 / 200. All inside the limits, with only a few left for wheel (Medium and Low), body and inside (Low).
+- On the way to a player: Low and far 152 kB, Medium 328 kB, High 759 kB.
 - The inside of Low is also what one sees through the windows from outside, on every level: look at both after a change there.
 
 ## Next steps
 
 1. Cloud run on the last commit: types, whole suite, build.
-2. One more look by the two reviewers.
-3. Merge into `main`, a line in `PROGRESS.md`.
+2. Merge into `main`.
 
 The album is on the PC this was built on, in `temp/tools/out/later/four-cars/nano/` of the working copy of this branch (not in git). To take it again: start the page server, set `BASE` to it, then `node scripts/lib/capped.mjs node temp/tools/cars/album.mjs nano`.
