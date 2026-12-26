@@ -357,7 +357,9 @@ function own(bins) {
   // (Two locks for a roof that comes off hang in the side windows; and flaps that looked over the doors.)
   bins.shell = bins.shell.filter((t) => t.mat === L.suede || !t.v.every(([x, y, z]) => Math.abs(x) > 0.36 && Math.abs(x) < 0.5 && y > 1 && z < -0.16 && z > -0.33)); bins.cabin = bins.cabin.filter((t) => t.mat !== L.suede || !t.v.every((p) => Math.abs(p[1] - 0.712) < 1e-4));
   // (The wall behind each door goes up to the window: over it one saw the dark round the car.)
-  for (const s of [1, -1]) bins.cabin.push(...sheet(2, 1, (u, v) => [s * (BACK.side + (BACK.doors - BACK.side) * u), 0.77 + 0.09 * v, BACK.from], [0, 0, 1], L.suede));
+  for (const s of [1, -1]) bins.cabin.push(...sheet(2, 1, (u, v) => [s * (BACK.side + (BACK.doors - BACK.side) * u), 0.77 + 0.09 * v, BACK.from], [0, 0, 1], L.suede), ...sheet(1, 2, (u, v) => [s * BACK.side, BACK.floor + 0.7 * v, BACK.from + 0.02 - 0.05 * u], [-s, 0, 0], L.suede));
+  // (The headrests are a little narrower than they were: from behind one sees past them.)
+  for (const t of bins.cabin) if (SEATS.has(t.mat)) t.v = t.v.map(([x, y, z]) => [x - Math.sign(x) * (Math.abs(x) - 0.305) * 0.17 * soft((y - 0.855) / 0.03), y, z]);
   for (const t of bins.steering) t.v = t.v.map(([x, y, z]) => [x, y + RAISED, z]);
   bins.wheel.push(...dome(0.0245, 0.0065, 28, new THREE.Matrix4().makeRotationZ(-Math.PI / 2).setPosition(0.9365, WHEEL.at[1], WHEEL.at[2])));
   const lit = [L.blue, L.blue, L.green, L.green, L.yellow, L.yellow, L.key, L.key, L.key];
