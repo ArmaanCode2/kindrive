@@ -243,8 +243,10 @@ function seats(k) {
 
 // ------------------------------------------------------------------ the cage, with loudspeakers and a lamp in it
 function cage(k) {
-  const { L, tube, block, lathe, plate, frame, box, upTo, nub, both } = k, C = 'cabin', S = 'shell', r = 0.031;
+  const { L, tube, sheet, block, lathe, plate, frame, box, upTo, nub, both } = k, C = 'cabin', S = 'shell', r = 0.031;
   both((m, s) => {
+    // (Closes the slit between the door and the post behind it: from behind one saw the sky through it in a white line.)
+    upTo(2, () => sheet(C, 1, 1, (u, v) => [s * mix(0.698, 0.742, u), mix(0.7, 1.272, v), mix(-0.553, -0.5, u)], L.hard, { face: [0, 1.2, -3.9] }));
     // Behind the front seats, from the floor up and over; along the roof to the front and to the back; down to the box over the wheel.
     tube(C, curve([[s * 0.672, 0.55, -0.545], [s * 0.672, 0.8, -0.55], [s * 0.672, 1.1, -0.555], [s * 0.672, 1.3, -0.56]]), r, L.wrap, { n: 4, around: 12, ends: false });
     // (The hoop and what hangs on it belong to the cabin: the roof goes when the camera flies out after a crash, and a loudspeaker must not stay in the air.)
@@ -270,7 +272,7 @@ function cage(k) {
 const lining = (x, z) => curve([[1.742], [1.758], [1.766], [1.771], [1.776], [1.782], [1.784], [1.78], [1.768]])(clamp((0.29 - z) / 1.95))[0] - 0.045 * (Math.abs(x) / 0.7) ** 4;
 function roof(k) {
   const { L, sheet, plate, frame, block, tube, lathe, box, upTo, bolt, nub, both, n, level } = k, S = 'shell';
-  sheet(S, 1, 1, (u, v) => { const x = mix(-0.715, 0.715, u), z = mix(0.29, -1.622, v); return [x, lining(x, z), z]; }, L.lining, { face: MID, us: level > 1 ? [0, 0.15, 0.5, 0.85, 1] : [0, 0.04, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.96, 1], vs: even(n(11, 4)) });
+  sheet(S, 1, 1, (u, v) => { const x = mix(-0.715, 0.715, u), z = mix(0.29, -1.622 + 0.045 * (x / 0.7) ** 4, v); return [x, lining(x, z), z]; }, L.lining, { face: MID, us: level > 1 ? [0, 0.15, 0.5, 0.85, 1] : [0, 0.04, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.96, 1], vs: even(n(11, 4)) });
   const under = (x, z, w = 0) => on([x, lining(x, z) - 0.001 - w, z], { lean: -Math.PI / 2 }); // (u to the right, v behind, w down)
   // Two lids that come off: their edges, the knobs and the clamps that hold them.
   upTo(1, () => {
