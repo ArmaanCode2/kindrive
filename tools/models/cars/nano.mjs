@@ -15,6 +15,8 @@ const WHEEL = { at: [0.661, 0.241, 1.057], radius: 0.242, width: 0.15 }, REAR = 
 const RIM0 = [0.3505, 1.019, 0.4595], RIM = { at: [0.327, 1.02, 0.445], tilt: 0.395, radius: 0.168 }, RIM_BY = 1.2;
 /** The front seats stand this much further back than in the model, or the driver would sit at the dash. */
 const BACK = 0.11;
+/** And they get narrower toward the head: the car is so narrow that whoever looks round to the back (lookRound.ts) has no other room to put their head. */
+const taper = ([x, y, z]) => { const middle = Math.sign(x) * 0.315, t = Math.min(1, Math.max(0, (y - 0.95) / 0.25)); return [middle + (x - middle) * (1 - 0.16 * t * t * (3 - 2 * t)), y, z]; };
 
 const looks = {
   // Outside: black plastic, rubber, black frames, what is behind gaps, the nets.
@@ -93,7 +95,7 @@ export default {
     // Front seats go back, the steering column goes along with its wheel; that one becomes round and larger.
     const move = (t, f) => { t.v = t.v.map(f); };
     for (const l of Object.values(bins)) for (const t of l) if (t.mat >= TURN) { t.mat -= TURN; Object.assign(t, flipped(t)); }
-    for (const t of bins.cabin) { if (t.mat >= COLUMN) { t.mat -= COLUMN; move(t, ([x, y, z]) => [x + RIM.at[0] - RIM0[0], y, z]); } else if (t.mat >= SEAT) { t.mat -= SEAT; move(t, ([x, y, z]) => [x, y, z - BACK]); } }
+    for (const t of bins.cabin) { if (t.mat >= COLUMN) { t.mat -= COLUMN; move(t, ([x, y, z]) => [x + RIM.at[0] - RIM0[0], y, z]); } else if (t.mat >= SEAT) { t.mat -= SEAT; move(t, ([x, y, z]) => taper([x, y, z - BACK])); } }
     for (const t of bins.steering) { move(t, ([x, y, z]) => [RIM.at[0] + (x - RIM0[0]) / WIDE * RIM_BY, RIM.at[1] + (y - RIM0[1]) * RIM_BY, RIM.at[2] + (z - RIM0[2]) * RIM_BY]); t.n = t.n.map(([x, y, z]) => { const d = Math.hypot(x * WIDE, y, z) || 1; return [x * WIDE / d, y / d, z / d]; }); }
     // The sign on the steering wheel sat in a hollow of its own shape.
     const co = Math.cos(RIM.tilt), si = Math.sin(RIM.tilt), [rx, ry, rz] = RIM.at;
@@ -218,7 +220,7 @@ function handmade(level) {
   // Three knobs under the vents: a silver ring, a black cap with a ridge to hold, a white mark.
   for (const [x, y, z, ny, nz] of [[0, 1.004, 0.509, 0.861, -0.509], [0.0695, 0.983, 0.4795, 0.737, -0.677], [-0.0695, 0.983, 0.4795, 0.737, -0.677]]) {
     const lift = level > 1 ? 0.004 : 0, at = (d, up = 0) => [x, y + ny * (d + lift) - nz * up, z + nz * (d + lift) + ny * up], axis = [Math.atan2(ny, -nz) + Math.PI, 0, 0];
-    out.push(...put3(new THREE.TorusGeometry(0.0208, 0.0024, n(8), n(28)), L.silver, at(0.0035), axis), ...rod(at(-0.006), at(0.009), 0.0185, L.gloss, n(24), 0.0165)); if (level < 2) out.push(...put3(new THREE.BoxGeometry(0.006, 0.031, 0.008), L.hard, at(0.0115), axis));
+    out.push(...put3(new THREE.TorusGeometry(0.0208, 0.0024, level > 1 ? 3 : n(8), level > 1 ? 12 : n(28)), L.silver, at(0.0035), axis), ...rod(at(-0.006), at(0.009), 0.0185, L.gloss, n(24), 0.0165)); if (level < 2) out.push(...put3(new THREE.BoxGeometry(0.006, 0.031, 0.008), L.hard, at(0.0115), axis));
     out.push(...put3(new THREE.BoxGeometry(0.0024, 0.012, 0.0014), L.sign, at(level < 2 ? 0.0159 : 0.0095, 0.0085), axis));
   }
   // Slats in the two round vents; on Low they are dark ovals before the holes.
@@ -237,10 +239,12 @@ function handmade(level) {
   // The walls of the footwells and behind the dash: the model is open there, and one would see the road.
   out.push(...pair(sheet(2, 2, (u, v) => [0.606 - 0.02 * u * v, 0.24 + 0.69 * v, 0.56 + 0.42 * u], [-1, 0, 0], L.carpet)), ...sheet(3, 1, (u, v) => [-0.6 + 1.2 * u, 0.3 + 0.84 * v, 0.955], [0, 0, -1], L.carpet), ...pair(face([[0.638, 0.4, -0.36], [0.638, 0.4, -0.1], [0.638, 1, -0.1], [0.638, 1, -0.36]], [-1, 0, 0], L.hard)));
   if (level > 1) out.push(...sheet(3, 5, (u, v) => [-0.63 + 1.26 * u, 0.305, -1.25 + 2.2 * v], [0, 1, 0], L.carpet), ...pair(sheet(4, 1, (u, v) => [0.655, 0.32 + 0.6 * v, -1.1 + 1.7 * u], [-1, 0, 0], L.hard)));
+  // On Low a dark core in the seats: cloth and shell made so simple gape here and there, and one saw through the seat.
+  if (level > 1) for (const [rows, x] of [[[[0.58, -0.262, 0.195], [0.9, -0.318, 0.185], [1.15, -0.375, 0.135], [1.35, -0.405, 0.06]], 0.315], [[[0.74, -0.99, 0.26], [1.12, -1.09, 0.23]], 0.32]]) for (let i = 0; i + 1 < rows.length; i++) { const [[a, b, c], [d, e, g]] = [rows[i], rows[i + 1]], l = face([[x - c, a, b], [x + c, a, b], [x + g, d, e], [x - g, d, e]], [0, 0.2, 1], L.hide); out.push(...pair([...l, ...l.map(flipped)])); }
   // Who sits on the shelf under the windscreen: a small rubber duck, looking at the driver.
   const on = new THREE.Matrix4().makeRotationY(2.6).setPosition(-0.27, 1.158, 0.862), duck = (g, mat, at, size, lean = 0) => out.push(...put3(g, mat, at, [lean, 0, 0], size).map((t) => ({ mat, v: t.v.map((p) => new THREE.Vector3(...p).applyMatrix4(on).toArray()), n: t.n.map((p) => new THREE.Vector3(...p).transformDirection(on).toArray()) }))), ball = (a, b) => new THREE.SphereGeometry(1, n(a), n(b));
   duck(ball(20, 12), L.duck, [0, 0.019, 0], [0.0215, 0.0195, 0.029]); duck(ball(18, 12), L.duck, [0, 0.05, 0.012], 0.0165); duck(new THREE.ConeGeometry(0.0095, 0.022, n(10)), L.duck, [0, 0.032, -0.029], 1, -0.75); duck(ball(12, 6), L.beak, [0, 0.0465, 0.0295], [0.0085, 0.0028, 0.009]);
-  for (const s of [-1, 1]) { if (level < 2) duck(ball(12, 8), L.duck, [s * 0.0195, 0.022, -0.004], [0.0055, 0.0105, 0.017]); duck(ball(8, 6), L.dark, [s * 0.0082, 0.0545, 0.0258], [0.0031, 0.0037, 0.0022]); }
+  for (const s of [-1, 1]) { if (level < 2) duck(ball(12, 8), L.duck, [s * 0.0195, 0.022, -0.004], [0.0055, 0.0105, 0.017]); duck(level > 1 ? new THREE.SphereGeometry(1, 4, 2) : ball(8, 6), L.dark, [s * 0.0082, 0.0545, 0.0258], [0.0031, 0.0037, 0.0022]); }
   return out;
 }
 /** What hangs on parts of the car: sun visors, a short aerial, the third brake light on the rear window. */
@@ -257,16 +261,16 @@ function anew(list, cos) {
   list.forEach((t, i) => t.v.forEach((p) => { const k = key(p); let l = round.get(k); if (!l) round.set(k, (l = [])); l.push(i); }));
   list.forEach((t, i) => { const u = faces[i].u; t.n = t.v.map((p) => { const s = [0, 0, 0]; for (const k of round.get(key(p))) { const f = faces[k]; if (f.u[0] * u[0] + f.u[1] * u[1] + f.u[2] * u[2] > cos) for (let j = 0; j < 3; j++) s[j] += f.n[j]; } const d = Math.hypot(...s) || 1; return s.map((x) => x / d); }); });
 }
-/** The lines round the doors are open in the model: one saw through the car. A dark band behind their front, rear and lower edges. */
+/** The lines round the doors are open in the model: one saw through the car. A dark band behind their front, rear and lower edges; on Low, where lines that thin fall to dots, before them. */
 function behindDoors(doors, level) {
-  if (level > 2) return []; const out = [], rows = [20, 14, 7][level], columns = [14, 9, 5][level], deep = [0.016, 0.018, 0.024][level];
+  if (level > 2) return []; const out = [], rows = [20, 14, 14][level], columns = [14, 9, 8][level], deep = [0.016, 0.018, -0.006][level], half = [0.02, 0.02, 0.0055][level], on = level > 1 ? 0.0025 : 0;
   /** The last place of a door along `k` (1: down, 2: along the car) where its other place is `at`; `way`: which end. */
   const last = (list, k, at, way) => { const o = 3 - k; let best = null; for (const t of list) for (let i = 0; i < 3; i++) { const a = t.v[i], b = t.v[(i + 1) % 3]; if ((a[o] - at) * (b[o] - at) > 0 || a[o] === b[o]) continue; const s = (at - a[o]) / (b[o] - a[o]), p = a.map((x, j) => x + (b[j] - x) * s); if (!best || (p[k] - best[k]) * way > 0) best = p; } return best; };
   const band = (l) => { for (let i = 0; i + 1 < l.length; i++) if (l[i] && l[i + 1]) out.push(...face([l[i][0], l[i + 1][0], l[i + 1][1], l[i][1]], [1, 0, 0], L.hole)); };
   for (const z of [0, 1]) {
     const list = doors.filter((t) => { const m = (t.v[0][2] + t.v[1][2] + t.v[2][2]) / 3; return t.v[0][0] > 0 && (z ? m < -0.21 : m > -0.21); }), x = (p) => p[0] - deep;
-    for (const way of [-1, 1]) band(Array.from({ length: rows }, (_, i) => { const y = 0.36 + 0.76 * i / (rows - 1), p = last(list, 2, y, way); return p ? [[x(p), y, p[2] - way * 0.02], [x(p), y, p[2] + way * 0.02]] : null; }));
-    band(Array.from({ length: columns }, (_, i) => { const at = (z ? -1.08 : -0.22) + 0.88 * i / (columns - 1), p = last(list, 1, at, -1); return p && p[1] < 0.7 ? [[x(p), p[1] + 0.02, at], [x(p), p[1] - 0.02, at]] : null; }));
+    for (const way of [-1, 1]) band(Array.from({ length: rows }, (_, i) => { const y = 0.36 + 0.76 * i / (rows - 1), p = last(list, 2, y, way); return p ? [[x(p), y, p[2] + way * (on - half)], [x(p), y, p[2] + way * (on + half)]] : null; }));
+    band(Array.from({ length: columns }, (_, i) => { const at = (z ? -1.08 : -0.22) + 0.88 * i / (columns - 1), p = last(list, 1, at, -1); return p && p[1] < 0.7 ? [[x(p), p[1] - on + half, at], [x(p), p[1] - on - half, at]] : null; }));
   }
   return pair(out);
 }
@@ -284,7 +288,7 @@ function clothOf() {
       const v = tri.map(at), n = tri.map(normal), e = v[1].map((x, j) => x - v[0][j]), g = v[2].map((x, j) => x - v[0][j]), f = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]], order = f.reduce((s, x, j) => s + x * (n[0][j] + n[1][j] + n[2][j]), 0) < 0 ? [2, 1, 0] : [0, 1, 2];
       for (const k of order) {
         const uv = [q.uv[tri[k] * 2], q.uv[tri[k] * 2 + 1]], id = [...v[k].map((x) => Math.round(x * 5000)), ...n[k].map((x) => Math.round(x * 12)), ...uv.map((x) => Math.round(x * 2000))].join(); let j = ids.get(id);
-        if (j === undefined) { ids.set(id, (j = m.p.length / 3)); m.p.push(v[k][0], v[k][1], v[k][2] - seat); m.a.push(...n[k], ...uv); }
+        if (j === undefined) { ids.set(id, (j = m.p.length / 3)); m.p.push(...(seat ? taper([v[k][0], v[k][1], v[k][2] - seat]) : v[k])); m.a.push(...n[k], ...uv); }
         m.i.push(j);
       }
     }
@@ -358,7 +362,10 @@ const SHARES = [
  * over the bumpers and the arches.
  */
 const smoothPaint = () => { const l = all.filter((t) => t.mat === MAT.paint); return simpler(l, 6400 / l.length, 0.006, 0.5); };
-const body = (level) => madeLit(all.filter((t) => t.mat !== L.mirror), SHARES, level, { what: 'body', keep: level < 2 ? [L.hole] : [], extra: [...nets(level), ...panes(level), ...doorBands[level], ...(level === 1 ? smoothPaint() : [])] }, outside);
+/** The aerial for Medium and Low, two crossed blades: a round one so thin falls to dots when it is made simpler. */
+const aerial = (t) => t.mat === L.frame && t.v.every(([x, y, z]) => Math.abs(x) < 0.01 && y > 1.598 && z < -0.93 && z > -1.09);
+const mast = () => [[[1, 0, 0], [0, 0.7, 0.7]], [[0, 0.7, 0.7], [1, 0, 0]]].flatMap(([w, n]) => { const at = (y, z, by) => [w[0] * by, y + w[1] * by, z + w[2] * by], l = face([at(1.6, -0.94, -0.0042), at(1.6, -0.94, 0.0042), at(1.737, -1.077, 0.003), at(1.737, -1.077, -0.003)], n, L.frame); return [...l, ...l.map(flipped)]; });
+const body = (level) => madeLit(all.filter((t) => t.mat !== L.mirror && !(level && aerial(t))), SHARES, level, { what: 'body', keep: level < 2 ? [L.hole] : [], extra: [...nets(level), ...panes(level), ...doorBands[level], ...(level === 1 ? smoothPaint() : []), ...(level === 1 || level === 2 ? mast() : [])] }, outside);
 const ROOM = [
   // (The dash first: on Low the driver looks at it all the time.)
   { mats: [L.hard, L.gloss, L.hide, L.seal, L.frame], where: ([x, y, z]) => z > 0.4 && y > 0.6 && y < 1.33 && Math.abs(x) < 0.66, counts: [11500, 2600, 950, 150], errors: [0.0005, 0.0012, 0.0024, 0.03], small: [0, 0.008, 0.03, 0.2], dull: true },
@@ -372,13 +379,16 @@ const ROOM = [
 /** The mirror in the middle, for Low: `inward` would pull that of the model down from round the game's glass. */
 const middle = (p) => Math.abs(p[0]) < 0.17 && p[1] > 1.37 && p[2] > 0.27;
 const middleMirror = () => [...cushion(0.268, 0.08, 0.034, 0.03, L.hard, [-0.0214, 1.4223, 0.3125], [-0.033, 0, 0], 2), ...rod([0, 1.44, 0.325], [0, 1.535, 0.3], 0.008, L.hard, 4)];
-/** The rubber along the front windows: so few triangles make splinters of it. Low has it by hand, from the roof down the pillar and back along the door. */
-const sill = (p) => Math.abs(p[0]) > 0.63 && p[2] > 0.3 && p[1] < 1.3;
+/** The rubber along the front windows and the pillar between the doors: so few triangles make splinters of them. Low has them by hand, from the roof down the pillar and back along the door. */
+const sill = (p) => Math.abs(p[0]) > 0.63 && p[2] > 0.3 && p[1] < 1.3, between = (t) => t.v.every(([x, y, z]) => Math.abs(x) > 0.46 && y > 1.07 && z > -0.345 && z < -0.17);
 const rubber = () => {
   const out = [], down = [[1.52, 0.082, 0.519], [1.44, 0.286, 0.547], [1.36, 0.365, 0.569], [1.28, 0.414, 0.587], [1.2, 0.463, 0.605], [1.12, 0.512, 0.618], [1.0, 0.587, 0.645]];
   for (let i = 0; i + 1 < down.length; i++) { const [a, b] = [down[i], down[i + 1]], at = ([y, z, x], over, back) => [x + over, y, z + back]; out.push(...face([at(a, 0, 0), at(a, 0.026, 0), at(b, 0.026, 0), at(b, 0, 0)], [-0.2, 0, -1], L.seal), ...face([at(a, 0, 0), at(a, 0, 0.032), at(b, 0, 0.032), at(b, 0, 0)], [-1, 0, 0], L.seal)); }
   const along = (y, x) => [[x - 0.012, y - 0.052, 0.63], [x, y, -0.02], [x + 0.002, y + 0.017, -0.23]];
   for (const [p, q, n] of [[along(1.069, 0.664), along(0.995, 0.662), [-1, 0, 0]], [along(1.069, 0.664), along(1.071, 0.684), [0, 1, 0]]]) for (const i of [0, 1]) out.push(...face([p[i], p[i + 1], q[i + 1], q[i]], n, L.seal));
+  // The pillar between the doors, black with an edge in the colour of the car on either side.
+  const post = [[1.06, 0.612], [1.2, 0.592], [1.36, 0.546], [1.57, 0.482]], [front, rear] = [(y) => -0.19 - 0.08 * (y - 1.06), (y) => -0.305 - 0.08 * (y - 1.06)];
+  for (let i = 0; i + 1 < post.length; i++) { const [[a, u], [b, w]] = [post[i], post[i + 1]]; out.push(...face([[u, a, rear(a)], [u, a, front(a)], [w, b, front(b)], [w, b, rear(b)]], [-1, 0, 0], L.seal)); for (const [z, n] of [[front, 1], [rear, -1]]) out.push(...face([[u, a, z(a)], [u + 0.045, a, z(a)], [w + 0.045, b, z(b)], [w, b, z(b)]], [0, 0, n], L.coat)); }
   // (And a patch over the crack where pillar and roof meet.)
   return pair([...out, ...face([[0.475, 1.492, 0.25], [0.475, 1.485, 0.32], [0.555, 1.455, 0.33], [0.555, 1.47, 0.25]], [-0.3, -1, -0.1], L.hard)]);
 };
@@ -386,16 +396,19 @@ const rubber = () => {
 const vent = (p) => Math.abs(p[0]) < 0.1 && p[1] > 1.02 && p[1] < 1.115 && p[2] > 0.67;
 /** Roof and pillars for Low. */
 const ABOVE = [{ mats: [L.hard], counts: [0, 0, 560], errors: [0, 0, 0.0025], dull: true }, { mats: null, counts: [0, 0, 300], errors: [0, 0, 0.004] }];
+/** Behind the doors, under the floor and before the feet: there were slits under the windows and by the driver's left foot where one saw the road. */
+const behind = () => [...pair([...face([[0.67, 0.225, -0.3], [0.67, 0.225, 0.95], [0.67, 0.964, 0.95], [0.67, 1.07, -0.3]], [-1, 0, 0], L.hole), ...face([[0.67, 0.225, -1.22], [0.67, 0.225, -0.3], [0.67, 0.98, -0.3], [0.67, 0.98, -1.22]], [-1, 0, 0], L.hole)]),
+  ...face([[-0.67, 0.226, -1.22], [0.67, 0.226, -1.22], [0.67, 0.226, 0.96], [-0.67, 0.226, 0.96]], [0, 1, 0], L.hole), ...face([[-0.67, 0.225, 0.96], [0.67, 0.225, 0.96], [0.67, 0.6, 0.96], [-0.67, 0.6, 0.96]], [0, 0, -1], L.hole), ...face([[-0.67, 0.225, -1.2], [0.67, 0.225, -1.2], [0.67, 0.8, -1.2], [-0.67, 0.8, -1.2]], [0, 0, 1], L.hole)];
 function cabin(level) {
-  const m = madeLit(level < 2 ? room : simple.filter((t) => !middle(t.v[0]) && !(t.mat === L.gloss && vent(t.v[0])) && !(t.mat === L.seal && sill(t.v[0]))), ROOM, level, { what: 'inside', extra: [...checked(level), ...(level < 3 ? handmade(level) : [])] }, block, 0.02);
-  return level < 2 ? m : level < 3 ? and(inward(m, 0.46, 1.4), [...middleMirror(), ...rubber()], 0.5) : inward(m, 0.46, 1.4);
+  const m = madeLit(level < 2 ? room : simple.filter((t) => !middle(t.v[0]) && !(t.mat === L.gloss && vent(t.v[0])) && !(t.mat === L.seal && sill(t.v[0])) && !((t.mat === L.seal || t.mat === L.coat) && between(t))), ROOM, level, { what: 'inside', extra: [...checked(level), ...(level < 3 ? handmade(level) : [])] }, block, 0.02);
+  return level < 2 ? and(m, behind(), 0.4) : level < 3 ? and(inward(m, 0.46, 1.4), [...middleMirror(), ...rubber(), ...behind()], 0.5) : inward(m, 0.46, 1.4);
 }
 /** The cap of the wheel, turned on a lathe: a dome with a dent in its middle, and a bright ring where it meets the steel. */
 const cap = (level) => {
   const n = [44, 24, 12, 8][level], line = [[0, 0.7395], [0.026, 0.7395], [0.031, 0.743], [0.055, 0.7427], [0.074, 0.74], [0.0835, 0.7355], [0.0865, 0.727]], pick = level < 2 ? line : level === 2 ? [line[0], line[2], line[4], line[6]] : [line[0], line[5]], g = new THREE.LatheGeometry(pick.map(([r, x]) => new THREE.Vector2(r, x)), n), turn = new THREE.Matrix4().makeRotationZ(-Math.PI / 2).setPosition(0, WHEEL.at[1], WHEEL.at[2]);
   const l = solid(g, L.cap, turn).map((t) => (t.n[0][0] + t.n[1][0] + t.n[2][0] < 0 ? flipped(t) : t)); return level > 2 ? l : [...l, ...put3(new THREE.TorusGeometry(0.0885, 0.0034, [8, 5, 3][level], n), L.ring, [0.7362, WHEEL.at[1], WHEEL.at[2]], [0, Math.PI / 2, 0])];
 };
-/** (In the space of a packed wheel.) */
+/** (In the space of a packed wheel. From far away its inner side is one dark plate: one saw through it.) */
 const packed = (l) => l.map((t) => { const { at, radius, width } = WHEEL; return { mat: t.mat, v: t.v.map((p) => [(p[0] - at[0]) / width * 0.6, (p[1] - at[1]) / radius, (p[2] - at[2]) / radius]), n: t.n }; });
 /** For Medium and Low the steel is turned on a lathe, too, its sixteen holes are dark discs: taken from the model its many small edges glitter. */
 const DISH = [[0.0865, 0.7325], [0.095, 0.736], [0.105, 0.733], [0.1135, 0.7265], [0.1355, 0.7105], [0.1395, 0.7], [0.16, 0.712], [0.165, 0.709], [0.175, 0.719], [0.1825, 0.7215], [0.1965, 0.722], [0.199, 0.714]], [, WY, WZ] = WHEEL.at;
@@ -406,7 +419,7 @@ function steel(level) {
   if (level < 2) out.push(...turned([[0.186, 0.592], [0.172, 0.64], [0.172, 0.7], [0.08, 0.7]], 24).map((t) => { const y = (t.v[0][1] + t.v[1][1] + t.v[2][1]) / 3 - WY, z = (t.v[0][2] + t.v[1][2] + t.v[2][2]) / 3 - WZ, n = [0, 1, 2].map((j) => t.n[0][j] + t.n[1][j] + t.n[2][j]); return n[1] * y + n[2] * z + n[0] * 0.1 > 0 ? flipped(t) : t; }));
   return out;
 }
-const wheel = (level) => wheelLevel(rims, WHEEL, [[[[L.steel], 3400]], [], [], [[[L.steel], 34, 0.6]]][level], [...packed(cap(level)), ...(level === 1 || level === 2 ? packed(steel(level)) : []), ...(level > 2 ? farBand(MAT.rubber) : [])]);
+const wheel = (level) => wheelLevel(rims, WHEEL, [[[[L.steel], 3400]], [], [], [[[L.steel], 30, 0.6]]][level], [...packed(cap(level)), ...(level === 1 || level === 2 ? packed(steel(level)) : []), ...(level > 2 ? [...farBand(MAT.rubber), ...face(Array.from({ length: 6 }, (_, i) => [-0.2, 0.93 * Math.cos(i * Math.PI / 3), 0.93 * Math.sin(i * Math.PI / 3)]), [-1, 0, 0], MAT.rubber)] : [])]);
 /** The steering wheel for Low: hub and spokes of the model, and a ring round them. In its own space (bakeCar.mjs: its rim has the radius 1, and it looks to -Z). */
 function steering() {
   const { at, tilt, radius } = RIM, c = Math.cos(tilt), h = Math.sin(tilt), back = ([x, y, z]) => [x, y * c + z * h, z * c - y * h], own = hub.map((t) => ({ mat: t.mat, v: t.v.map((q) => back(q.map((x, k) => (x - at[k]) / radius))), n: t.n.map(back) }));
