@@ -2,7 +2,7 @@
 // is here another one stands in for it, and nothing that was made for the one is ever taken for the other.
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
-import { CabinRenderer, hazardCorners } from '../../src/render/cabins';
+import { CabinRenderer } from '../../src/render/cabins';
 import { cabinOf } from '../../src/render/cabinKit';
 import { GhostWreckView } from '../../src/render/ghostWreck';
 import { windscreenOf, WindshieldDecals } from '../../src/render/glass';
@@ -54,7 +54,7 @@ describe('cars that come one after the other', () => {
     showCar('brz'); ghosts.setDetail(2); decals.setDetail(2); cabins.setDetail(2);
     view.setCar('brz'); expect(view.carId).toBe('brz'); expect(bodyOf(view)).toBe(playerCar('brz').body);
     expect(shownAs('porsche')).toBe('brz'); expect(shownAs('fortuner')).toBe('swift'); // its own kind first
-    expect(windscreenOf('brz')).not.toBe(windscreenOf('swift')); expect(hazardCorners('brz')).toHaveLength(4);
+    expect(windscreenOf('brz')).not.toBe(windscreenOf('swift')); expect(playerCar('brz').indicators).not.toBe(playerCar('swift').indicators);
     // No two kinds share a glass: each has the numbers of its own cracks on it.
     const glass = scene.children.filter((o): o is THREE.InstancedMesh => (o as THREE.InstancedMesh).isInstancedMesh && (o as THREE.InstancedMesh).geometry.hasAttribute('damage')).map((m) => m.geometry);
     expect(glass).toHaveLength(CAR_IDS.length); expect(new Set(glass).size).toBe(CAR_IDS.length);

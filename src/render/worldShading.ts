@@ -942,6 +942,10 @@ export function dented(red: number, front: number, rear = 0): number {
   return red + 2 * (step(front) + 8 * step(rear));
 }
 
+/** While a car indicates, the white of its headlamps burns only so much, as on real cars: at night an orange light beside or in it would not be seen. That travels with its colour, too: `blue` plus this. */
+export const dimmed = (blue: number, on: boolean): number => (on ? blue + 2 : blue);
+const DIMMED = 0.12;
+
 /** The sheet metal gives way: a function of the place alone, so the pieces of the body stay together. */
 export const DENT = /* glsl */`
 	#ifdef USE_INSTANCING_COLOR
@@ -977,6 +981,9 @@ const PAINT_COLOR = /* glsl */`
 	#endif
 	${POLICE_VERTEX}	vKdMade = vec4( surface.x, finish.xyz );
 	vKdBurn = surface.y - surface.z;
+	#if defined( KD_STILL ) && defined( USE_INSTANCING_COLOR )
+	if ( instanceColor.b > 1.9 ) vKdBurn = surface.y * ${DIMMED.toFixed(2)} - surface.z; // (dimmed)
+	#endif
 	#ifdef KD_STILL
 	vKdBadge = vKdPolice.w;
 	#endif
