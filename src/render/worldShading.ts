@@ -944,7 +944,7 @@ export function dented(red: number, front: number, rear = 0): number {
 
 /** While a car indicates, the white of its headlamps burns only so much, as on real cars: at night an orange light beside or in it would not be seen. That travels with its colour, too: `blue` plus this. */
 export const dimmed = (blue: number, on: boolean): number => (on ? blue + 2 : blue);
-const DIMMED = 0.3;
+const DIMMED = 0.12;
 
 /** The sheet metal gives way: a function of the place alone, so the pieces of the body stay together. */
 export const DENT = /* glsl */`

@@ -73,10 +73,10 @@ export const INDICATORS: Readonly<Record<string, readonly Lamp[]>> = {
     { at: 'front', leds: 1, cuts: [[0.489, 0.61, 0.489, 0.624, 1.802], [0.497, 0.594, 0.497, 0.635, 1.806], [0.506, 0.594, 0.506, 0.638, 1.797], [0.523, 0.594, 0.523, 0.64, 1.772], [0.548, 0.595, 0.548, 0.642, 1.771], [0.557, 0.598, 0.557, 0.643, 1.778], [0.565, 0.599, 0.565, 0.64, 1.791], [0.574, 0.612, 0.574, 0.625, 1.784]] },
     { at: 'rear', leds: 4, cuts: [[0.465, 0.77, 0.465, 0.773, -1.931], [0.481, 0.773, 0.481, 0.804, -1.928], [0.489, 0.774, 0.489, 0.816, -1.924], [0.512, 0.776, 0.512, 0.816, -1.911], [0.543, 0.78, 0.543, 0.817, -1.895], [0.574, 0.784, 0.574, 0.817, -1.878], [0.605, 0.794, 0.605, 0.817, -1.859], [0.62, 0.811, 0.62, 0.817, -1.843]] },
   ],
-  // A bar in the middle of each of the four blocks of light, first the inner, then the outer ones; the line under the red bar, bent up at its end.
+  // The four blocks of light in the headlamp, white else, first the inner, then the outer ones (a thin bar in their middle would be lost between the white ones at night); the line under the red bar, bent up at its end.
   porsche: [
-    ...[[0.653, 0], [0.587, 0.084]].map(([y, z]): Lamp => ({ at: 'front', on: [0, 0.5], cuts: line(0.009, [[0.647, y, 1.784 + z], [0.664, y, 1.771 + z], [0.681, y, 1.757 + z], [0.699, y, 1.73 + z]]) })),
-    ...[[0.663, 0], [0.597, 0.084]].map(([y, z]): Lamp => ({ at: 'front', on: [0.5, 1], cuts: line(0.009, [[0.769, y, 1.764 + z], [0.788, y, 1.752 + z], [0.807, y, 1.738 + z], [0.825, y, 1.713 + z]]) })),
+    ...[[0.653, 0], [0.587, 0.084]].map(([y, z]): Lamp => ({ at: 'front', on: [0, 0.5], cuts: line(0.03, [[0.647, y, 1.784 + z], [0.664, y, 1.771 + z], [0.681, y, 1.757 + z], [0.699, y, 1.73 + z]]) })),
+    ...[[0.663, 0], [0.597, 0.084]].map(([y, z]): Lamp => ({ at: 'front', on: [0.5, 1], cuts: line(0.03, [[0.769, y, 1.764 + z], [0.788, y, 1.752 + z], [0.807, y, 1.738 + z], [0.825, y, 1.713 + z]]) })),
     { at: 'rear', cuts: line(0.007, [[0.472, 0.642, -2.12], [0.535, 0.639, -2.093], [0.598, 0.6375, -2.05], [0.64, 0.637, -2.011], [0.682, 0.6365, -1.96], [0.703, 0.636, -1.927], [0.724, 0.636, -1.889], [0.745, 0.639, -1.846], [0.757, 0.653, -1.8], [0.762, 0.668, -1.772], [0.766, 0.68, -1.75]]) },
   ],
   // The long line along the top of the headlamp, white else; the row of ribs over the red L, on the boot lid and the wing; a line in the mirror.
