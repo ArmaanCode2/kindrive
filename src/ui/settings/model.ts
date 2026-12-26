@@ -381,7 +381,7 @@ export const CREDITS: readonly (string | { text: string; href: string })[] = [
   { text: '2024 Suzuki Swift Hybrid Plus', href: 'https://sketchfab.com/3d-models/e044b2bf74c34dbbba73be7abfdd9593' }, ', ', { text: '2024 Subaru BRZ tS', href: 'https://sketchfab.com/3d-models/7bccb635920343d9b03823bf09cb0f43' }, ', ',
   { text: '2020 BMW M8 Competition Coupé', href: 'https://sketchfab.com/3d-models/f68a25584899494391c8f2ae28c03b2f' }, ' and ',
   { text: '2007 Jeep Wrangler Rubicon', href: 'https://sketchfab.com/3d-models/2007-jeep-wrangler-rubicon-693abb51754b46e28edd06c2c9b6b861' }, ' by Ddiaz Design, all ',
-  { text: 'CC BY-NC-SA 4.0', href: 'https://creativecommons.org/licenses/by-nc-sa/4.0/' }, ', as are our versions of these three. Traffic made from ', { text: 'Concept Car 002', href: 'https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581' }, ' and ',
+  { text: 'CC BY-NC-SA 4.0', href: 'https://creativecommons.org/licenses/by-nc-sa/4.0/' }, ', as are our versions of these four. Traffic made from ', { text: 'Concept Car 002', href: 'https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581' }, ' and ',
   { text: '040', href: 'https://sketchfab.com/3d-models/9363e93183274ea1bad403ea6fe3ee79' }, ' by Unity Fan, ',
   { text: 'Afsona Hyper Car', href: 'https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1' }, ' by gbarzu and ',
   { text: 'V12 Goblin', href: 'https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786' }, ' by ollitei, all ',

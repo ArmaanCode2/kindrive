@@ -50,7 +50,7 @@ export function outside(k, L) {
         frame(B, moved(P, 0, up, 0.008), box(0.112, 0.118, 0.018, 5), box(0.0965, 0.1025, 0.0125, 5), MAT.led, { d: 0.016, b: 0.003 });
         frame(B, moved(P, 0, up, 0.008), box(0.0935, 0.0995, 0.011, 4), box(0.083, 0.089, 0.008, 4), L.wine, { d: 0.012, b: 0.002 });
         lathe(B, moved(P, 0, up, 0.008), [[0.0385, 0], [0.0385, 0.014], [0.036, 0.0165], [0.032, 0.0135], [0.021, 0.004], [0.011, 0.001]], L.glow, { n: 32 }); lathe(B, moved(P, 0, up, 0.008), [[0.0115, 0], [0.0115, 0.009], [0.008, 0.0135], [0, 0.015]], MAT.led, { n: 18 });
-        plate(B, moved(P, 0, low, 0.004), box(0.12, 0.044, 0.006, 3), L.clear, { d: 0.0155, b: 0.002 }); for (let i = 0; i < 7; i++) nub(B, moved(P, (i - 3) * 0.0155, low, 0.0195), 0.0125, 0.038, 0.005, L.bowl); lathe(B, moved(P, 0, low, 0.0205), [[0.009, 0], [0.008, 0.008], [0, 0.0105]], L.halo, { n: 14 });
+        plate(B, moved(P, 0, low, 0.004), box(0.12, 0.044, 0.006, 3), L.clear, { d: 0.0155, b: 0.002 }); for (let i = 0; i < 7; i++) nub(B, moved(P, (i - 3) * 0.0155, low, 0.0195), 0.0125, 0.038, 0.005, L.clear); lathe(B, moved(P, 0, low, 0.0205), [[0.009, 0], [0.008, 0.008], [0, 0.0105]], L.socket, { n: 14 }); // (no lamp of the game says that a car goes back: it stays dark)
       } else if (level === 2) { frame(B, moved(P, 0, up, 0.008), box(0.108, 0.114, 0.012, 2), box(0.076, 0.082, 0.008, 2), MAT.led, { d: 0.012, b: 0.002 }); nub(B, moved(P, 0, up, 0.008), 0.045, 0.05, 0.01, L.glow); nub(B, moved(P, 0, low, 0.004), 0.12, 0.044, 0.0165, L.clear, 0.95); }
       else { nub(B, moved(P, 0, up, 0.034), 0.112, 0.118, 0.004, L.glow); nub(B, moved(P, 0, low, 0.034), 0.12, 0.044, 0.004, L.clear); }
       upTo(1, () => plate(B, beside(s, 0.7945, 1.0185, -1.7025), box(0.03, 0.12, 0.004, 2), L.wine, { d: 0.0035, b: 0.0015 }));
@@ -69,8 +69,9 @@ export function outside(k, L) {
     } });
   }
 
-  // The aerial on Low: one blade. The thin rod of the model breaks into dots there.
-  if (level === 2) { const A = (u, v, w = 0) => [-0.79 + 0.03 * w + u, 1.046 + w, 0.644 - 0.05 * w + v]; nub(B, A, 0.034, 0.034, 0.03, L.clad); nub(B, A, 0.013, 0.013, 0.89, L.steel, 0.4); }
+  // The aerial on Medium and Low: one blade. The thin rod of the model breaks into dots there.
+  if (level === 1 || level === 2) { const A = (u, v, w = 0) => [-0.79 + 0.03 * w + u, 1.046 + w, 0.644 - 0.05 * w + v]; nub(B, A, 0.034, 0.034, 0.03, L.clad); nub(B, A, level > 1 ? 0.013 : 0.0095, level > 1 ? 0.013 : 0.0095, 0.89, L.steel, 0.4); }
+  if (level === 2) simple(k, L);
   if (level > 2) afar({ ...k, L });
 
   // ---- what is behind the seven slots: the dark, and a net of wire that follows the face of the grille.
@@ -78,8 +79,8 @@ export function outside(k, L) {
   sheet(B, level > 1 ? 4 : 8, n(6, 2), (u, v) => { const y = mix(0.735, 1.075, v), x = mix(-0.35, 0.35, u); return [x, y, at(y) - 0.05]; }, L.hole, { face: [0, 0.9, 4] });
   for (const s of [1, -1]) sheet(B, 1, n(6, 2), (u, v) => { const y = mix(0.735, 1.075, v); return [s * 0.349, y, at(y) - 0.052 + 0.062 * u]; }, L.hole, { face: [0, 0.9, 1.8] }); // (closed at both ends, or one looks through the last slot past it)
   for (const x of [-0.302, -0.202, -0.101, 0, 0.101, 0.202, 0.302]) {
-    if (level > 2) continue;
-    const rows = [30, 20, 9][level], cols = [4, 3, 0][level], wire = [0.0015, 0.0022, 0.0045][level], wide = 0.031;
+    if (level > 1) continue;
+    const rows = [30, 20][level], cols = [4, 3][level], wire = [0.0015, 0.0022][level], wide = 0.031;
     const strip = (a, b, turn) => { const q = turn ? [[wire, 0], [-wire, 0]] : [[0, wire], [0, -wire]], z = (p) => at(p[1]); k.quad(B, ...[[a, q[0]], [b, q[0]], [b, q[1]], [a, q[1]]].map(([p, o]) => { const e = [p[0] + o[0], p[1] + o[1]]; return [e[0], e[1], z(e)]; }), [0, 0.15, 1], [0, 0.15, 1], [0, 0.15, 1], [0, 0.15, 1], L.mesh); };
     for (let i = 0; i < rows; i++) { const y = mix(0.752, 1.066, i / (rows - 1)); strip([x - wide, y], [x + wide, y], false); }
     for (let i = 0; i < cols; i++) { const u = x + mix(-0.021, 0.021, i / (cols - 1)); for (let j = 0; j < n(5, 3); j++) { const m = n(5, 3); strip([u, mix(0.745, 1.07, j / m)], [u, mix(0.745, 1.07, (j + 1) / m)], true); } }
@@ -98,21 +99,33 @@ export function outside(k, L) {
     }
     // (Over the rear wheels; from low down one looks past the arch there.)
     for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * 0.7, mix(0.78, 1.06, v), mix(-0.4, -1.62, u)], L.hole, { face: [s * 6, 0.9, -1] });
+    // (The backs of the arches, behind the front wheels and ahead of the rear ones: the model has none, and one saw the paint beside the door through them in a thin red line.)
+    for (const [way, x0, x1, line] of [[1, 0.735, 0.897, [[0.55, 0.712, 0.79], [0.6, 0.738, 0.79], [0.7, 0.788, 0.848], [0.8, 0.852, 0.905], [0.9, 0.918, 0.972], [0.96, 0.965, 1.024], [1.0, 1.01, 1.07]]], [-1, 0.8, 0.9, [[0.55, -0.42, -0.485], [0.6, -0.455, -0.505], [0.7, -0.52, -0.557], [0.8, -0.59, -0.625], [0.9, -0.665, -0.702], [0.95, -0.712, -0.76], [0.985, -0.76, -0.82]]]])
+      for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => { const [y, a, b] = curve(line)(v); return [s * mix(x0, x1, u), y, mix(a, b, u)]; }, L.hole, { face: [s * 0.8, 0.5, way * 5], vs: [0, 0.2, 0.45, 0.7, 1] });
     // (Behind the cap of the tank, which sits in a hole on the left side.)
     if (level > 1) sheet(B, 1, 1, (u, v) => [0.755, mix(0.92, 1.16, v), mix(-1.4, -1.63, u)], L.hole, { face: [6, 1, -1.5] });
-    // (Over the front wheels on Low, where little is left of what is under the bonnet.)
+    // (Over the front wheels on Medium and Low, where little is left of what is under the bonnet.)
     if (level > 1) for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * mix(0.585, 0.665, u), mix(1.22, 1.7, v), mix(-1.676, -1.622, v)], L.hole, { face: [0, 1.4, -9] }); // (beside the rear window)
-    if (level > 1) for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * mix(0.63, 0.575, u), mix(0.72, 1.035, v), mix(0.72, 1.74, u)], L.hole, { face: [s * 6, 0.9, 1.2] });
+    if (level > 0) for (const s of [1, -1]) { sheet(B, 1, 1, (u, v) => [s * mix(0.63, 0.575, u), mix(mix(0.55, 0.72, u), 1.035, v), mix(0.72, 1.74, u)], L.hole, { face: [s * 6, 0.9, 1.2] }); sheet(B, 1, 1, (u, v) => [s * 0.7, mix(0.81, 0.93, v), mix(1.6, 1.85, u)], L.hole, { face: [s * 6, 0.9, 1.7] }); } // (from the side one saw through under both arches)
     sheet(B, 1, 1, (u, v) => [mix(-0.07, 0.07, u), mix(1.66, 1.735, v), mix(0.355, 0.307, v)], L.hole, { face: [0, 2, 9] }); // (where the foot of the mirror sits in the windscreen)
     sheet(B, 2, 1, (u, v) => [mix(-0.6, 0.6, u), mix(1.67, 1.765, v), mix(-1.642, -1.605, v)], L.hole, { face: [0, 1, -9] });
   });
 
+  // ---- the black border printed on the rear window. (The model has it in steps round the hinges, which look torn.)
+  { const z = (u, v) => curve([[1.714], [1.7115], [1.7065], [1.7], [1.6925], [1.6835], [1.6735], [1.664], [1.6555]])((v - 1.195) / 0.509)[0] - 0.0135 * (u / 0.6) ** 2, Q = (u, v, w = 0) => [-u, v, -z(u, v) - w];
+    const line = (low, up, y0, y1, r) => { const c = corners([[-low, y0], [low, y0], [up, y1], [-up, y1]], r, n(7)), m = c.length / 4; return c.flatMap((p, i) => { const q = c[(i + 1) % c.length], cuts = i % m === m - 1 ? [n(10, 2), n(6), n(10, 2), n(6)][(i - m + 1) / m] : 1; return Array.from({ length: cuts }, (_, j) => mix(p, q, j / cuts)); }); };
+    const [a, b] = [line(0.6135, 0.574, 1.196, 1.7025, 0.026), line(0.553, 0.514, 1.21, 1.662, 0.05)], way = [0, 0.12, -0.99];
+    a.forEach((p, i) => { const j = (i + 1) % a.length; k.quad(B, Q(...p, 0.0025), Q(...a[j], 0.0025), Q(...b[j], 0.0025), Q(...b[i], 0.0025), way, way, way, way, L.band); }); }
+
+  // ---- dark behind the gap over the seven slots: from low down one saw the sky through it, under the bonnet and out at its side. (Its lower edge stays over the bowls of the headlamps.)
+  upTo(1, () => sheet(B, 8, 1, (u, v) => { const x = mix(-0.58, 0.58, u), q = (x / 0.55) ** 2; return [x, mix(1.085, 1.146 - 0.03 * q, v), 1.737 - 0.034 * q]; }, L.hole, { face: [0, 1, 6] }));
+
   // ---- the vent in the cowl before the windscreen: black, with ribs across. (The model has strips there that sink into the paint.)
   upTo(2, () => { const Q = (u, v, w = 0) => { const z = 0.688 + v; return [u, 1.2812 - 0.066 * (z - 0.6) - 0.055 * u * u + w, z]; }, wide = 0.45; const line = []; for (const [v, d] of [[-0.052, 1], [0.052, -1]]) for (let i = 0; i <= 6; i++) line.push([d * (i / 6 - 0.5) * wide, v]);
-    plate(B, Q, line, L.clad, { d: 0.0035, b: 0.0015, n: 1 }); upTo(1, () => { for (let i = 0; i < 17; i++) nub(B, (u, v, w) => Q((i - 8) * 0.0255 + u + v * 0.12, v, 0.0034 + w), 0.011, 0.084, 0.0045, L.hole, 0.8); }); });
+    plate(B, Q, line, L.clad, { d: level > 1 ? 0.007 : 0.0035, b: 0.0015, n: 1 }); upTo(1, () => { for (let i = 0; i < 17; i++) nub(B, (u, v, w) => Q((i - 8) * 0.0255 + u + v * 0.12, v, 0.0034 + w), 0.011, 0.084, 0.0045, L.hole, 0.8); }); });
 
   // ---- the third brake light: a row of small lamps on its arm over the spare wheel.
-  { const P = behind(0, 1.4605, -1.809); if (level < 2) { frame(B, P, box(0.186, 0.058, 0.01, 3), box(0.166, 0.038, 0.006, 3), L.clad, { d: 0.016, b: 0.003 }); plate(B, P, box(0.17, 0.042, 0.004, 1), L.wine, { d: 0.004, b: 0.001 }); } else nub(B, moved(P, 0, 0, -0.004), 0.186, 0.058, 0.012, L.clad, 0.9); if (level < 2) for (let i = 0; i < 6; i++) nub(B, moved(P, (i - 2.5) * 0.0265, 0, 0.004), 0.021, 0.027, 0.008, MAT.led); else nub(B, moved(P, 0, 0, 0.004), 0.15, 0.028, 0.008, MAT.led); }
+  { const P = behind(0, 1.4605, -1.809); if (level < 2) { frame(B, P, box(0.186, 0.058, 0.01, 3), box(0.166, 0.038, 0.006, 3), L.clad, { d: 0.016, b: 0.003 }); plate(B, P, box(0.17, 0.042, 0.004, 1), L.wine, { d: 0.004, b: 0.001 }); } else nub(B, moved(P, 0, 0, -0.004), 0.186, 0.058, 0.012, L.clad, 0.9); if (level < 2) for (let i = 0; i < 6; i++) nub(B, moved(P, (i - 2.5) * 0.0265, 0, 0.004), 0.021, 0.027, 0.008, L.stop); else nub(B, moved(P, 0, 0, 0.004), 0.15, 0.028, 0.008, L.stop); }
 
   // ---- the spare wheel: a tyre with blocks on its tread, a ring of steel, and a cover in the car's colour with a flat middle for the number plate.
   { const P = behind(...SPARE), round = level === 1 ? 82 : 64;
@@ -131,6 +144,25 @@ export function outside(k, L) {
   }
 }
 
+/** On Low: the front bumper, bent round the nose like the real one, what hangs under it, the axles, and the wipers. Made simple from the model they fall to splinters. */
+function simple({ bins, quad, tube, lathe }, L) {
+  const B = 'body', bow = [[0, 2.065], [0.325, 2.066], [0.347, 2.122], [0.5, 2.113], [0.518, 2.048], [0.62, 2.03], [0.74, 2.002], [0.85, 1.968], [0.9, 1.9], [0.922, 1.82]];
+  /** Its cut across: over it, round the edge, the face, and under it. How far back of the face, how high, and which way it looks. */
+  const cut = ([x, z]) => { const s = x > 0.88 ? (x - 0.88) / 0.042 : 0, a = Math.max(0, 0.03 * s), p = (back, y, up, on) => ({ y: y < 0.62 ? y + a : y - a, z: Math.max(1.8, z - back), up, on }); return [{ y: 0.706 - a, z: 1.79, up: 1, on: 0.05 }, p(0.03, 0.703, 0.75, 0.65), p(0, 0.677, 0.22, 1), p(0, 0.56, -0.2, 1), p(0.04, 0.534, -0.85, 0.5)]; };
+  for (const s of [1, -1]) for (let i = 0; i + 1 < bow.length; i++) {
+    const [p, q] = [bow[i], bow[i + 1]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), out = [(p[1] - q[1]) / l, (q[0] - p[0]) / l], [a, b] = [cut(p), cut(q)], at = (x, c) => [s * x, c.y, c.z], n = (c) => [s * out[0] * c.on, c.up, out[1] * c.on];
+    for (let j = 0; j < 4; j++) quad(B, at(p[0], a[j]), at(q[0], b[j]), at(q[0], b[j + 1]), at(p[0], a[j + 1]), n(a[j]), n(b[j]), n(b[j + 1]), n(a[j + 1]), L.clad);
+  }
+  for (const s of [1, -1]) quad(B, [s * 0.64, 0.4, 1.7], [s * 0.64, 0.4, 1.9], [s * 0.64, 0.7, 2.02], [s * 0.64, 0.7, 1.7], [s, 0, 0], [s, 0, 0], [s, 0, 0], [s, 0, 0], L.clad); // (what holds it: seen from the side)
+  const chin = [[0, 0], [0.48, -0.013], [0.54, -0.055], [0.625, -0.075], [0.66, -0.24]], low = [[0.54, 1.962, 0.1], [0.45, 1.925, -0.25], [0.362, 1.8, -0.6]];
+  for (const s of [1, -1]) for (let i = 0; i + 1 < chin.length; i++) for (let j = 0; j < 2; j++) { const [[x0, d0], [x1, d1]] = [chin[i], chin[i + 1]], a = s * Math.max(0, d0 - d1) / (x1 - x0) * 0.8, [[y0, z0, u0], [y1, z1, u1]] = [low[j], low[j + 1]]; quad(B, [s * x0, y0, z0 + d0], [s * x1, y0, z0 + d1], [s * x1, y1, z1 + d1], [s * x0, y1, z1 + d0], [a, u0, 1], [a, u0, 1], [a, u1, 1], [a, u1, 1], L.clad); }
+  for (const [y, z, x, way] of [[0.397, 1.381, 0.19, 1], [0.357, -1.05, 0, -1]]) { tube(B, (t) => [mix(-0.62, 0.62, t), y, z], 0.034, L.under, { n: 1, around: 4, ends: false }); lathe(B, way > 0 ? ahead(x, y - 0.03, z) : behind(x, y - 0.03, z), [[0.105, -0.02], [0.075, 0.075], [0, 0.095]], L.under, { n: 18 }); }
+  // (Not what of the wipers looks to the driver: there the game's own move over the glass.)
+  const before = bins.body.length;
+  for (const [foot, on, from, to] of [[[-0.121, 1.262, 0.655], [-0.47, 1.36, 0.566], [-0.664, 1.352, 0.536], [-0.296, 1.352, 0.561]], [[0.454, 1.262, 0.655], [0.1, 1.36, 0.58], [-0.094, 1.355, 0.566], [0.274, 1.355, 0.563]]]) { tube(B, (t) => mix(foot, on, t), 0.007, L.steel, { n: 1, around: 4, ends: false }); tube(B, (t) => mix(from, to, t), 0.009, L.steel, { n: 1, around: 4, ends: false }); }
+  bins.body.push(...bins.body.splice(before).filter((t) => [0.385, 1.51, -0.13].reduce((sum, e, i) => sum + t.n[0][i] * (e - (t.v[0][i] + t.v[1][i] + t.v[2][i]) / 3), 0) < 0));
+}
+
 /** What of the black plastic one sees from far away: arches, bumpers, sills, mirrors, and the dark under the car. */
 function afar({ L, block, quad }) {
   const B = 'body', box = (x, y, z, w, h, d, mat, warp) => block(B, (u, v, q) => [x + u, y + v, z + q], w, h, d, 0, mat, warp ? { warp } : {});
@@ -146,29 +178,31 @@ function afar({ L, block, quad }) {
 }
 
 /**
- * A wheel in the car's space, for the front left one with its middle at `at`: a rim with a lip, five wide spokes whose faces shine and whose sides are dark, nuts, a smooth cap (no
+ * A wheel in the car's space, for the front left one with its middle at `at`: a rim with a lip, five wide solid spokes whose faces shine and whose sides are dark, nuts, a smooth cap (no
  * sign on it), and behind the spokes a brake disc with its caliper (that one does not turn: MAT.caliper).
  */
 export function wheel(k, L, at) {
-  const { level, lathe, block, plate, upTo, n } = k, W = 'wheel', P = on(at, { turn: Math.PI / 2 }), dish = (u, v) => 0.021 * Math.min(1, Math.hypot(u, v) / 0.22) ** 1.6, S = (u, v, w = 0) => P(u, v, w + 0.074 + dish(u, v));
+  const { level, lathe, block, upTo, n } = k, W = 'wheel', TURN5 = 2 * Math.PI / 5, P = on(at, { turn: Math.PI / 2 }), dish = (u, v) => 0.021 * Math.min(1, Math.hypot(u, v) / 0.22) ** 1.6, S = (u, v, w = 0) => P(u, v, w + 0.074 + dish(u, v));
   lathe(W, P, level < 2 ? [[0.2385, 0.09], [0.2385, 0.111], [0.2345, 0.1165], [0.2285, 0.1165], [0.2235, 0.111], [0.2205, 0.1]] : [[0.2385, 0.095], [0.2345, 0.1165], [0.2205, 0.1]], L.alloy, { n: 52 });
   lathe(W, P, level < 2 ? [[0.2205, 0.1], [0.2105, 0.072], [0.2055, 0.02], [0.206, -0.1]] : [[0.2205, 0.1], [0.206, -0.06]], L.pocket, { n: 50 });
-  const star = (grow = 0) => { const out = []; for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / 5, c = Math.cos(a), s = Math.sin(a), put = (r, b) => out.push([c * r - s * b, s * r + c * b]), arc = (t) => { const g = t * 0.225, r = 0.2215; put(Math.cos(g) * r, Math.sin(g) * r); };
-    const side = level < 1 ? [[0.086, 0.0345], [0.13, 0.0318], [0.17, 0.0322], [0.197, 0.037], [0.211, 0.0435]] : level < 2 ? [[0.086, 0.0345], [0.17, 0.0322]] : [[0.086, 0.0338]];
-    for (const [r, b] of side) put(r, -b - grow); for (const t of level < 1 ? [-1, -0.4, 0.4, 1] : [-1, 1]) arc(t); for (const [r, b] of [...side].reverse()) put(r, b + grow);
-    const g = a + Math.PI / 5, q = 0.0735 + grow; out.push([Math.cos(g) * q, Math.sin(g) * q]); } return out; };
-  // (The dark sides of the spokes. On Low only these: what lies under the metal is not seen.)
-  if (level < 2) plate(W, (u, v, w) => S(u, v, w - 0.034), star(), L.pocket, { d: 0.036, b: 0.001, n: 1 });
-  else { const o = star(), mid = P(0, 0, 0); o.forEach((p, i) => { const q = o[(i + 1) % o.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, m = P((q[1] - p[1]) / l, (p[0] - q[0]) / l, 0).map((x, j) => x - mid[j]); k.quad(W, S(...p, -0.034), S(...q, -0.034), S(...q, 0.001), S(...p, 0.001), m, m, m, m, L.pocket); }); }
-  plate(W, S, star(-0.0006), L.alloy, { d: 0.0075, b: 0.003, n: 2 });
-  // A dark groove down each spoke. (On Low the spokes run straight from the hub to the edge: over the dish, and the grooves with them.)
-  const flat = (u, v) => { const [a, b] = [dish(0.0924, 0), dish(0.2215, 0)]; return 0.0012 + a + (b - a) * (u - 0.086) / 0.13 - dish(u, v); };
-  upTo(2, () => { for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / 5, c = Math.cos(a), s = Math.sin(a), G = (u, v, w = 0) => S(c * u - s * v, s * u + c * v, w + 0.0071 + (level > 1 ? flat(u, v) : 0)); plate(W, G, corners([[0.094, -0.0075], [0.194, -0.0165], [0.194, 0.0165], [0.094, 0.0075]], level < 2 ? 0.006 : 0, n(4)), L.pocket, { d: 0.0009, b: 0.0006, n: 1, sides: false }); } });
+  // Five wide spokes: each has points up one side, round the rim, and down the other; between two of them lies one point at the hub.
+  const side = level < 1 ? [[0.09, 0.0455], [0.13, 0.0435], [0.17, 0.044], [0.197, 0.0475], [0.211, 0.0525]] : level < 2 ? [[0.09, 0.0455], [0.16, 0.0435], [0.205, 0.05]] : [[0.09, 0.0445], [0.19, 0.0455]], ends = level < 1 ? [-1, -0.4, 0.4, 1] : [-1, 1], m = side.length, one = 2 * m + ends.length + 1;
+  const star = (less) => { const out = []; for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * TURN5, c = Math.cos(a), s = Math.sin(a), put = (r, b) => out.push([c * r - s * b, s * r + c * b]), g = a + TURN5 / 2, q = 0.086 - less;
+    for (const [r, b] of side) put(r, less - b); for (const t of ends) { const e = t * (0.262 - less / 0.22); put(Math.cos(e) * 0.2215, Math.sin(e) * 0.2215); } for (const [r, b] of [...side].reverse()) put(r, b - less); out.push([Math.cos(g) * q, Math.sin(g) * q]); } return out; };
+  /** Which way the metal looks at a place: the spokes rise a little toward the rim. */
+  const mid = P(0, 0, 0), up = (u, v) => { const r = Math.hypot(u, v) || 1, d = (dish(r + 0.002, 0) - dish(r - 0.002, 0)) / 0.004; return P(-u / r * d, -v / r * d, 1).map((x, i) => x - mid[i]); }, flat = up(0, 0), O = star(0), I = star(level < 2 ? 0.0028 : 0), high = 0.0075;
+  O.forEach((p, i) => {
+    const j = (i + 1) % O.length, q = O[j], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, out = P((q[1] - p[1]) / l, (p[0] - q[0]) / l, 0).map((x, k) => x - mid[k]), edge = level < 2 ? high - 0.0026 : high, slant = out.map((x, k) => x + flat[k]);
+    k.quad(W, S(...p, -0.034), S(...q, -0.034), S(...q, 0.001), S(...p, 0.001), out, out, out, out, L.pocket); k.quad(W, S(...p, 0.001), S(...q, 0.001), S(...q, edge), S(...p, edge), out, out, slant, slant, L.alloy);
+    if (level < 2) k.quad(W, S(...p, edge), S(...q, edge), S(...I[j], high), S(...I[i], high), slant, slant, up(...I[j]), up(...I[i]), L.alloy);
+  });
+  const face = (...l) => { const [a, b, c, d] = l.map((i) => (i < 0 ? [0, 0] : I[i % I.length])), at = [a, b, c, d ?? c]; k.quad(W, ...at.map((p) => S(...p, high)), ...at.map((p) => up(...p)), L.alloy); };
+  for (let i = 0; i < 5; i++) { const at = i * one, last = at + one - 2; for (let j = 0; j + 1 < m; j++) face(at + j, at + j + 1, last - j - 1, last - j); face(at + m - 1, at + m, last - m, last - m + 1); if (ends.length > 2) face(at + m, at + m + 1, at + m + 2, at + m + 3); face(-1, at, last); face(-1, last, last + 1); face(-1, last + 1, at + one); }
   lathe(W, P, level < 2 ? [[0.034, 0.078], [0.034, 0.0905], [0.0315, 0.0935], [0.0285, 0.0935], [0.027, 0.0925], [0.018, 0.0955], [0, 0.097]] : [[0.034, 0.078], [0.031, 0.0935], [0, 0.097]], L.alloy, { n: level === 1 ? 25 : 28 });
   upTo(1, () => {
-    for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / 5, N = (u, v, w = 0) => S(Math.cos(a) * 0.0615 + u, Math.sin(a) * 0.0615 + v, w + 0.0075); upTo(0, () => lathe(W, N, [[0.0135, 0], [0.0132, 0.0012], [0.0098, 0.0014]], L.pocket, { n: 16 })); k.lathe(W, N, [[0.0098, 0], [0.0098, 0.013], [0.0075, 0.0165], [0, 0.0175]], MAT.disc, { n: level ? 13 : 6 }); }
+    for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / 5, N = (u, v, w = 0) => S(Math.cos(a) * 0.0615 + u, Math.sin(a) * 0.0615 + v, w + 0.0075); upTo(0, () => lathe(W, N, [[0.0136, 0.0004], [0.0132, 0.0024], [0.0098, 0.0026]], L.pocket, { n: 16 })); k.lathe(W, N, [[0.0098, 0], [0.0098, 0.013], [0.0075, 0.0165], [0, 0.0175]], MAT.disc, { n: level ? 13 : 6 }); }
     const D = (u, v, w = 0) => P(u, v, w - 0.012); lathe(W, D, [[0.157, -0.014], [0.157, 0.006], [0.155, 0.008], [0.093, 0.008], [0.088, 0.014], [0.086, 0.036], [0.08, 0.041], [0.03, 0.043]], (i) => (i < 3 ? MAT.disc : L.pocket), { n: level ? 32 : 40 });
     block(W, (u, v, w = 0) => D(u - 0.137, v + 0.045, w + 0.012), 0.062, 0.13, 0.055, 0.012, MAT.caliper, { nv: 2, warp: ([u, v, w]) => [u + 1.9 * v * v, v, w] });
   });
-  if (level > 1) lathe(W, P, [[0.21, 0.0], [0.05, 0.01]], L.hole, { n: 24 });
+  if (level > 1) { lathe(W, P, [[0.21, -0.01], [0.155, -0.005]], L.hole, { n: 24 }); lathe(W, P, [[0.157, -0.005], [0.05, 0.01]], MAT.disc, { n: 24 }); }
 }
