@@ -285,8 +285,8 @@ export class PlayerCarView {
   get distance(): number { return this.far; }
   get isPolice(): boolean { return this.police >= 0; }
 
-  /** How much of its headlamps burns, 0..1. */
-  get white(): number { return this.blinks ? DIMMED : 1; }
+  /** How much is left of the glow over its headlamps, 0..1: from 30 m on that is a ball of light, and an orange one stands beside or in it. */
+  get white(): number { return this.blinks ? 0.5 * DIMMED : 1; }
   /** How far its front is pushed in, 0..1, and its colour as it is drawn. */
   get dentIn(): number { return this.dent; }
   get bodyColor(): number { return this.color; }

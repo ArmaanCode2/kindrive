@@ -13,7 +13,7 @@ const POOL_FLOATS = 16;
 
 const GLOW_VERTEX = /* glsl */`
 attribute vec4 glow; // place, size in metres
-attribute vec4 tint; // colour, share visible from every side (2 less: a soft one, without a middle close by)
+attribute vec4 tint; // colour, share visible from every side (2 less: a soft one, that has a middle only far off, and never a white one)
 attribute vec2 facing; // direction it shines, x and z
 uniform float uHaze;
 uniform float uPixel;
@@ -29,8 +29,8 @@ void main() {
 	float least = far * uPixel;
 	float shown = max( size, least );
 	vTint.rgb = tint.rgb * front * ( size / shown ) * ( size / shown ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
-	vTint.a = smoothstep( 4.0, 14.0, shown / least ); // (a light of a few pixels has no middle: far off a brake light stays red)
-	vAt = vec3( position.xy, 1.0 - soft * smoothstep( 8.0, 30.0, shown / least ) );
+	vTint.a = ( 1.0 - soft ) * smoothstep( 4.0, 14.0, shown / least ); // (a light of a few pixels has no middle: far off a brake light stays red)
+	vAt = vec3( position.xy, 1.0 - soft * smoothstep( 6.0, 20.0, shown / least ) );
 	mv.xy += position.xy * shown;
 	// In front of the bodywork it sits on: only in depth, or it would slide off its lamp on the screen.
 	vec4 at = projectionMatrix * mv, nearer = projectionMatrix * vec4( mv.xy, mv.z + min( 0.5, far * 0.1 ), 1.0 );
