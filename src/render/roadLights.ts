@@ -97,9 +97,9 @@ export class RoadLights {
 
   /**
    * The lights of one car. `pos`: road level under its middle; `far`: metres from the camera; `brake` 0..1.
-   * `beam`: also its light on the road (not for the car whose beam the road shader draws).
+   * `beam`: also its light on the road (not for the car whose beam the road shader draws). `white`: so much of its headlamps burns (they are dimmed while it indicates).
    */
-  car(s: DrawnCar, pos: THREE.Vector3, rot: THREE.Quaternion, far: number, brake: number, beam = true): void {
+  car(s: DrawnCar, pos: THREE.Vector3, rot: THREE.Quaternion, far: number, brake: number, beam = true, white = 1): void {
     const on = this.level;
     if (on <= 0.01 && brake <= 0) return;
     const { p, right, up, ahead, glows } = this;
@@ -116,7 +116,7 @@ export class RoadLights {
       const side = both ? (i === 0 ? 1 : -1) : 0;
       if (on > 0.01) {
         p.copy(pos).addScaledVector(right, side * l.headX).addScaledVector(up, l.headY).addScaledVector(ahead, l.headZ + 0.03);
-        const bright = on * strength * near;
+        const bright = on * strength * near * white;
         glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, 5.2 * bright, 4.9 * bright, 4.2 * bright, ahead.x, ahead.z);
       }
       p.copy(pos).addScaledVector(right, side * l.tailX).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);

@@ -44,6 +44,7 @@ describe('the maker', () => {
     expect(page.cars.readyLevel('brz', 1)).toBe(1); expect(page.cars.hasCar('brz', 1)).toBe(true); expect(page.cars.steps('brz', 1)).toEqual([]); expect(page.cabins.cabinSteps('brz', 1)).toEqual([]);
     const a = page.cars.playerCar('brz', 1), b = direct.cars.playerCar('brz', 1);
     for (const k of ['body', 'hood', 'windows', 'screen', 'whole'] as const) same(a[k], b[k], k);
+    same(a.indicators.mesh, b.indicators.mesh, 'indicators'); expect(a.indicators.glows).toEqual(b.indicators.glows);
     expect(a.windscreen.map((v) => v.toArray())).toEqual(b.windscreen.map((v) => v.toArray())); expect(a.windscreen[0]).toBeInstanceOf(THREE.Vector3);
     for (const fast of [false, true]) same(page.cars.playerWheel('brz', 1, fast), direct.cars.playerWheel('brz', 1, fast), `wheel ${fast}`);
     const c = page.cabins.cabinOf('brz', 1), d = direct.cabins.cabinOf('brz', 1);

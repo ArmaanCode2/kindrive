@@ -13,24 +13,24 @@ const POOL_FLOATS = 16;
 
 const GLOW_VERTEX = /* glsl */`
 attribute vec4 glow; // place, size in metres
-attribute vec4 tint; // colour, share visible from every side
+attribute vec4 tint; // colour, share visible from every side (2 less: a soft one, that has a middle only far off, and never a white one)
 attribute vec2 facing; // direction it shines, x and z
 uniform float uHaze;
 uniform float uPixel;
 uniform float fogNear, fogFar;
-varying vec2 vAt;
+varying vec3 vAt;
 varying vec4 vTint;
 void main() {
 	vec4 mv = viewMatrix * vec4( glow.xyz, 1.0 );
 	float far = -mv.z;
 	vec3 toCam = normalize( cameraPosition - glow.xyz );
-	float front = mix( smoothstep( -0.05, 0.75, dot( toCam.xz, facing ) ), 1.0, tint.w );
+	float soft = step( tint.w, -0.5 ), front = mix( smoothstep( -0.05, 0.75, dot( toCam.xz, facing ) ), 1.0, tint.w + 2.0 * soft );
 	float size = glow.w * ( 1.0 + 1.5 * uHaze );
 	float least = far * uPixel;
 	float shown = max( size, least );
 	vTint.rgb = tint.rgb * front * ( size / shown ) * ( size / shown ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
-	vTint.a = smoothstep( 4.0, 14.0, shown / least ); // (a light of a few pixels has no middle: far off a brake light stays red)
-	vAt = position.xy;
+	vTint.a = ( 1.0 - soft ) * smoothstep( 4.0, 14.0, shown / least ); // (a light of a few pixels has no middle: far off a brake light stays red)
+	vAt = vec3( position.xy, 1.0 - soft * smoothstep( 6.0, 20.0, shown / least ) );
 	mv.xy += position.xy * shown;
 	// In front of the bodywork it sits on: only in depth, or it would slide off its lamp on the screen.
 	vec4 at = projectionMatrix * mv, nearer = projectionMatrix * vec4( mv.xy, mv.z + min( 0.5, far * 0.1 ), 1.0 );
@@ -40,14 +40,14 @@ void main() {
 /** How white-hot the middle of a strong light is; 0: it keeps its colour. */
 const HOT = 0.9;
 const GLOW_FRAGMENT = /* glsl */`
-varying vec2 vAt;
+varying vec3 vAt; // and how much of a middle it has
 varying vec4 vTint;
 void main() {
-	float r = length( vAt );
+	float r = length( vAt.xy );
 	if ( r > 1.0 ) discard;
 	float k = 1.0 - r, strong = max( vTint.r, max( vTint.g, vTint.b ) );
 	// The middle of a strong light is white-hot, whatever its colour: so a brake light is told from a tail light.
-	gl_FragColor = vec4( vTint.rgb * ( 0.2 * k * k * k * k + 0.05 * k * k + 1.6 * smoothstep( 0.24, 0.07, r ) ) + vec3( ${HOT.toFixed(2)} * strong * vTint.a * smoothstep( 1.4, 4.0, strong ) * smoothstep( 0.2, 0.05, r ) ), 1.0 );
+	gl_FragColor = vec4( vTint.rgb * ( 0.2 * k * k * k * k + 0.05 * k * k + 1.6 * vAt.z * smoothstep( 0.24, 0.07, r ) ) + vec3( ${HOT.toFixed(2)} * strong * vTint.a * vAt.z * smoothstep( 1.4, 4.0, strong ) * smoothstep( 0.2, 0.05, r ) ), 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
 }`;
@@ -142,12 +142,12 @@ export class Glows {
     this.n = this.nPools = 0;
   }
 
-  /** A light at (x, y, z), `size` metres across its halo, shining toward (dx, dz); `around` 1: seen from every side. */
-  add(x: number, y: number, z: number, size: number, r: number, g: number, b: number, dx: number, dz: number, around = 0): void {
+  /** A light at (x, y, z), `size` metres across its halo, shining toward (dx, dz); `around` 1: seen from every side. `soft`: the lamp itself is drawn by somebody else, close by this is only what shines round it. */
+  add(x: number, y: number, z: number, size: number, r: number, g: number, b: number, dx: number, dz: number, around = 0, soft = false): void {
     if (this.n >= MAX_GLOWS) return;
     const a = this.data.array as Float32Array, o = this.n++ * GLOW_FLOATS;
     a[o] = x; a[o + 1] = y; a[o + 2] = z; a[o + 3] = size;
-    a[o + 4] = r; a[o + 5] = g; a[o + 6] = b; a[o + 7] = around;
+    a[o + 4] = r; a[o + 5] = g; a[o + 6] = b; a[o + 7] = soft ? around - 2 : around;
     a[o + 8] = dx; a[o + 9] = dz;
   }
 
