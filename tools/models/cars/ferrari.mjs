@@ -574,8 +574,9 @@ const G = GROUPS, PANELS = {
   lampBlack: [1900, 670, 220, 40], strip: [260, 100, 40, 12], tailBlack: [900, 390, 0, 0], stalks: [3000, 460, 0, 0], cowl: [420, 180, 80, 24], cowlSides: [500, 200, 60, 0], wiper: [700, 240, 60, 0], frames: [500, 190, 90, 24], ribs: [500, 200, 60, 0], rest: [1900, 420, 110, 0], mouth: [200, 70, 36, 14], behind: [300, 140, 110, 24], arches: [1100, 390, 140, 0], vents: [300, 110, 50, 0],
 };
 const DARK = new Set(['wiper', 'frames', 'ribs', 'rest', 'mouth', 'behind', 'arches', 'vents']);
+// (The panel at the foot of the windscreen by its shape on High, too: at its edge the model's normals look down to the glass, and over a few big triangles that was a pale zigzag of sky.)
 const SHARES = [
-  ...Object.entries(PANELS).map(([k, counts]) => { const paint = FINAL.get(G[k]) === MAT.paint; return { mats: [G[k]], counts, errors: paint ? [0.0012, 0.003, 0.006, 0.03] : [0.0015, 0.004, 0.008, 0.04], small: paint ? [0, 0, 0, 0.1] : [0, 0.02, 0.08, 0.3], soft: paint ? 0.6 : 0.3, dull: DARK.has(k) }; }),
+  ...Object.entries(PANELS).map(([k, counts]) => { const paint = FINAL.get(G[k]) === MAT.paint; return { mats: [G[k]], counts, errors: paint ? [0.0012, 0.003, 0.006, 0.03] : [0.0015, 0.004, 0.008, 0.04], small: paint ? [0, 0, 0, 0.1] : [0, 0.02, 0.08, 0.3], soft: paint ? 0.6 : 0.3, dull: DARK.has(k) || k === 'cowl' }; }),
   { mats: null, counts: [3800, 1050, 420, 110], errors: [0.001, 0.003, 0.006, 0.02] },
 ];
 const body = (level) => { outside.of ??= simplify(weld(all), 45000); return lit(level < 2 ? all : (outside.plain ??= noFins(all.filter((t) => !mirrorParts(t)))), SHARES, level, { what: 'body', extra: [...engine(level), ...net(level), ...lamps(level), ...[...blades(level), ...tail(level), ...wells(level), ...reds(level), ...lined(level)].flatMap((t) => [t, other(t)]), ...holder(), ...scoops(), ...mirrors(level), ...lens(level), ...lid(level), ...fins(level), ...seam(level), ...(level < 3 ? [...joints(), ...under()] : [])] }, outside); };
