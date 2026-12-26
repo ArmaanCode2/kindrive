@@ -101,7 +101,7 @@ export class HazardLights {
   /** One per kind of car, in the order of CAR_IDS. */
   private readonly meshes: THREE.InstancedMesh[];
   private readonly counts = CAR_IDS.map(() => 0);
-  /** (Vectors, not plain numbers: writing a number into a uniform makes a new one every time. And written field by field: numbers handed to `set` may be made anew, too.) */
+  /** (Vectors, not plain numbers: writing a number into a uniform makes a new one every time.) */
   private readonly uniforms = { uBurning: { value: new THREE.Vector3(0, 1, 0.65) }, uFog: { value: new THREE.Vector2(1, 1000) } };
   private level = 2;
   private night = 0;
@@ -134,11 +134,9 @@ export class HazardLights {
 
   /** A new picture, at this time (ms). (Things are handed over here, not numbers that were just worked out: those would be made anew for every call.) */
   begin(nowMs: number, light: Night): void {
-    const burning = this.uniforms.uBurning.value, night = light.carLights;
+    const fill = hazardFill(nowMs), night = light.carLights;
     this.counts.fill(0);
-    burning.x = hazardFill(nowMs);
-    burning.y = BURNS.day + (BURNS.night - BURNS.day) * night;
-    burning.z = 0.65 + 0.2 * night;
+    this.uniforms.uBurning.value.set(fill, BURNS.day + (BURNS.night - BURNS.day) * night, 0.65 + 0.2 * night);
     this.night = night;
   }
 
@@ -164,7 +162,7 @@ export class HazardLights {
 
   end(): void {
     const fog = this.scene.fog as THREE.Fog | null;
-    if (fog) { this.uniforms.uFog.value.x = fog.near; this.uniforms.uFog.value.y = fog.far; }
+    if (fog) this.uniforms.uFog.value.set(fog.near, fog.far);
     for (let i = 0; i < this.meshes.length; i++) showInstances(this.meshes[i], this.counts[i]);
   }
 }

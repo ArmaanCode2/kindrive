@@ -189,18 +189,20 @@ const SHINE: Partial<Record<CarId, Partial<LampPlaces>>> = { alto: { head: [0.49
 export class PlayerModel {
   constructor(readonly id: CarId, readonly level: Level) {}
   private one<T>(what: string, make: () => T): T { return once(`${what} ${this.id} ${this.level}`, make); }
-  // What is asked for in every picture.
+  // What is asked for in every picture. Each is made in a method of its own: a getter with a function in it that uses `this` takes memory every time it is read, even when nothing is made.
   private body_?: THREE.BufferGeometry; private hood_?: THREE.BufferGeometry; private windows_?: THREE.BufferGeometry; private lamps_?: HeroLamps; private third_?: { y: number; z: number; half?: number }; private stand_?: Stand; private indicators_?: IndicatorShape;
 
   get length(): number { return SHAPES[this.id].length; }
   get width(): number { return SHAPES[this.id].width; }
   /** Body with the inside, without glass and wheels. */
-  get body(): THREE.BufferGeometry {
-    return this.body_ ??= this.one('body', () => join([drawn(this.id, raw(this.id, 'body', this.level)!), ...(this.level < 3 ? arches(this.id) : []), ...inside(this.id, this.level)]));
+  get body(): THREE.BufferGeometry { return this.body_ ?? this.makeBody(); }
+  private makeBody(): THREE.BufferGeometry {
+    return this.body_ = this.one('body', () => join([drawn(this.id, raw(this.id, 'body', this.level)!), ...(this.level < 3 ? arches(this.id) : []), ...inside(this.id, this.level)]));
   }
   /** What the driver sees of the body: all ahead of the windscreen, and the door mirrors. */
-  get hood(): THREE.BufferGeometry {
-    return this.hood_ ??= this.one('hood', () => {
+  get hood(): THREE.BufferGeometry { return this.hood_ ?? this.makeHood(); }
+  private makeHood(): THREE.BufferGeometry {
+    return this.hood_ = this.one('hood', () => {
       const from = this.windscreen[0].z - 0.35, door = SHAPES[this.id].width / 2 - 0.07;
       const g = drawn(this.id, part(raw(this.id, 'body', this.level)!, (_, x, y, z) => (z > from && y > 0.45) || (Math.abs(x) > door && y > 0.72 && z > 0.05)));
       g.computeBoundingSphere();
@@ -209,7 +211,8 @@ export class PlayerModel {
   }
   /** All windows; without the windscreen; and the windscreen alone (with `uv`: 0..1 across toward the driver's side, 0..1 up). */
   get glass(): THREE.BufferGeometry { return this.one('glass', () => sphered(drawn(this.id, this.panes))); }
-  get windows(): THREE.BufferGeometry { return this.windows_ ??= this.one('windows', () => sphered(drawn(this.id, part(this.panes, (m) => m !== MAT.screen)))); }
+  get windows(): THREE.BufferGeometry { return this.windows_ ?? this.makeWindows(); }
+  private makeWindows(): THREE.BufferGeometry { return this.windows_ = this.one('windows', () => sphered(drawn(this.id, part(this.panes, (m) => m !== MAT.screen)))); }
   get screen(): THREE.BufferGeometry { return this.pane.screen; }
   /** Corners of the windscreen: bottom right, bottom left, top left, top right (as seen from the driver's seat). */
   get windscreen(): readonly THREE.Vector3[] { return this.pane.corners; }
@@ -232,15 +235,18 @@ export class PlayerModel {
   }
 
   /** Where its lights are; the same at every level. */
-  get lamps(): HeroLamps {
-    return this.lamps_ ??= once(`lamps ${this.id}`, () => { const r = raw(this.id, 'body', 2)!; return lampsAt(packOf(this.id).lamps, r.p, r.t, { ...SHINE[this.id], ...indicatorPlaces(this.id) }); });
+  get lamps(): HeroLamps { return this.lamps_ ?? this.makeLamps(); }
+  private makeLamps(): HeroLamps {
+    return this.lamps_ = once(`lamps ${this.id}`, () => { const r = raw(this.id, 'body', 2)!; return lampsAt(packOf(this.id).lamps, r.p, r.t, { ...SHINE[this.id], ...indicatorPlaces(this.id) }); });
   }
   /** Its indicators, laid on the bodywork of this level. */
-  get indicators(): IndicatorShape { return this.indicators_ ??= this.one('indicators', () => indicatorShape(this.body, indicatorsOf(this.id, this.lamps))); }
+  get indicators(): IndicatorShape { return this.indicators_ ?? this.makeIndicators(); }
+  private makeIndicators(): IndicatorShape { return this.indicators_ = this.one('indicators', () => indicatorShape(this.body, indicatorsOf(this.id, this.lamps))); }
   get thirdLight(): { y: number; z: number; half?: number } { return this.third_ ??= THIRD[this.id] ?? { y: this.lamps.tailY, z: this.lamps.thirdZ ?? this.lamps.tailZ }; }
   /** How it stands on the road, for its shadow. */
-  get stand(): Stand {
-    return this.stand_ ??= once(`stand ${this.id}`, () => { const s = SHAPES[this.id]; return { length: s.length, width: s.width, low: s.low - 0.23, tall: s.height, cabin: Math.min(0.34, s.length * 0.072), track: s.front.x, front: s.front.z, rear: s.rear.z, rearHalf: 0 }; });
+  get stand(): Stand { return this.stand_ ?? this.makeStand(); }
+  private makeStand(): Stand {
+    return this.stand_ = once(`stand ${this.id}`, () => { const s = SHAPES[this.id]; return { length: s.length, width: s.width, low: s.low - 0.23, tall: s.height, cabin: Math.min(0.34, s.length * 0.072), track: s.front.x, front: s.front.z, rear: s.rear.z, rearHalf: 0 }; });
   }
 }
 const sphered = (g: THREE.BufferGeometry): THREE.BufferGeometry => { g.computeBoundingSphere(); return g; };
