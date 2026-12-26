@@ -109,6 +109,7 @@ export function buildKit(m: Maps, p: Places, width: number): PoliceKit {
   }
   beam(body, [-0.36, high - 0.025, zp], [0.36, high - 0.025, zp], 0.045, 0.05, MAT.trim, 0.012);
   beam(body, [-0.27, low + 0.17, zp], [0.27, low + 0.17, zp], 0.036, 0.09, MAT.trim, 0.01);
+  if (p.shield) beam(body, [-0.285, p.shield, zp - 0.037], [0.285, p.shield, zp - 0.037], 0.02, 0.112, MAT.trim, 0.008);
 
   // ---- the aerial, on the back of the roof, and a short one beside it.
   // (Where the word lies on the roof they stand ahead of it, not in its letters.)

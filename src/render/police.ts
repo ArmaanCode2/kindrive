@@ -86,7 +86,7 @@ export class PoliceCars {
     for (const id of ids) {
       const maps: Partial<Maps> = {};
       for (const side of SIDES) { maps[side] = mapOf(id, side); yield; }
-      const places = placesOf(maps as Maps); yield;
+      const places = placesOf(maps as Maps, id); yield;
       kits.push(buildKit(maps as Maps, places, SHAPES[id].width)); yield;
       livery.add(CAR_IDS.indexOf(id), maps as Maps, places); yield;
     }
