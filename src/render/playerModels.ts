@@ -142,8 +142,8 @@ function fastRim(id: CarId, wanted: number): THREE.BufferGeometry {
 /** The size of a rear wheel in front wheels: across, and up and along. */
 export const rearWheel = (id: CarId): readonly [number, number] => [SHAPES[id].rear.width / SHAPES[id].front.width, SHAPES[id].rear.radius / SHAPES[id].front.radius];
 
-/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high. */
-const ARCH: Partial<Record<CarId, number>> = { alto: 0.03, nano: 0.03 };
+/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high (less than 0: it ends over the axle, and so does the wall behind the wheel). */
+const ARCH: Partial<Record<CarId, number>> = { alto: 0.03, nano: -0.12 };
 /** The dark lining over a wheel, seen from below and from the side: half a tube, open where the wheel is. */
 function arches(id: CarId): THREE.BufferGeometry[] {
   const s = SHAPES[id], out: THREE.BufferGeometry[] = [], under = ARCH[id] ?? 0.35;
@@ -156,7 +156,7 @@ function arches(id: CarId): THREE.BufferGeometry[] {
     }
     const inner = p.length / 3; // the wall behind the wheel
     for (let i = 0; i <= steps; i++) { p.push(p[i * 6], p[i * 6 + 1], p[i * 6 + 2]); n.push(side * 127, 0, 0); }
-    p.push(side * inside, w.radius - 0.1, z); n.push(side * 127, 0, 0);
+    p.push(side * inside, w.radius + (under < 0 ? Math.sin(-under) * r : -0.1), z); n.push(side * 127, 0, 0);
     for (let i = 0; i < steps; i++) t.push(...(side > 0 ? [inner + steps + 1, inner + i + 1, inner + i] : [inner + steps + 1, inner + i, inner + i + 1]));
     const count = p.length / 3;
     out.push(geometry({ p: Float32Array.from(p), n: Int8Array.from(n), m: new Uint8Array(count).fill(MAT.trim), a: new Uint8Array(count).fill(40), t: Uint16Array.from(t) }));
@@ -183,7 +183,7 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
 const THIRD: Partial<Record<CarId, { y: number; z: number; half?: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, wrangler: { y: 1.46, z: -1.824 }, nano: { y: 1.514, z: -1.112, half: 0.07 } };
 /** Where the lamps of a car shine from, if not from the middle of the box round them: x and y of headlamp, tail lamp and the indicators beside them. */
-const SHINE: Partial<Record<CarId, LampPlaces>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972], headSide: [0.618, 0.757], tailSide: [0.6, 0.882] }, wrangler: { head: [0.479, 0.987], tail: [0.72, 1.041], headSide: [0.512, 0.807], tailSide: [0.72, 1.041] }, nano: { head: [0.455, 0.812], tail: [0.56, 1.21], headSide: [0.53, 0.955], tailSide: [0.58, 1.047] } };
+const SHINE: Partial<Record<CarId, LampPlaces>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972], headSide: [0.618, 0.757], tailSide: [0.6, 0.882] }, wrangler: { head: [0.479, 0.987], tail: [0.72, 1.041], headSide: [0.512, 0.807], tailSide: [0.72, 1.041] }, nano: { head: [0.455, 0.812], tail: [0.565, 1.15], headSide: [0.53, 0.955], tailSide: [0.58, 1.047] } };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
 export class PlayerModel {

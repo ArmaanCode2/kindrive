@@ -28,9 +28,9 @@ function plate(mph: boolean): HTMLCanvasElement {
   glass.addColorStop(0, '#1b1813'); glass.addColorStop(0.7, '#0b0a08'); glass.addColorStop(1, '#050504'); g.fillStyle = glass; g.fillRect(0, 0, POD[2], POD[3]);
   g.lineWidth = BAND.wide; for (let i = 0; i < BAND.n; i++) { g.strokeStyle = (i + 0.5) / BAND.n * BAND.full > 8000 ? '#4a1410' : '#2e261b'; piece(g, i); }
   // The thousands inside the band.
-  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 30px ${FONT}`;
-  for (let k = 0; k <= 9; k++) { const a = -BAND.turn + (k / 9) * 2 * BAND.turn; g.fillStyle = k > 7 ? HOT : DIM; g.fillText(String(k), BAND.x + Math.sin(a) * (BAND.rx - 42), BAND.y - Math.cos(a) * (BAND.ry - 42)); }
-  g.fillStyle = DIM; g.font = `600 36px ${FONT}`; g.fillText(mph ? 'mph' : 'km/h', BAND.x, 312);
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.font = `600 37px ${FONT}`;
+  for (let k = 0; k <= 9; k++) { const a = -BAND.turn + (k / 9) * 2 * BAND.turn; g.fillStyle = k > 7 ? HOT : DIM; g.fillText(String(k), BAND.x + Math.sin(a) * (BAND.rx - 46), BAND.y - Math.cos(a) * (BAND.ry - 45)); }
+  g.fillStyle = DIM; g.font = `600 46px ${FONT}`; g.fillText(mph ? 'mph' : 'km/h', BAND.x, 308);
   return c;
 }
 
@@ -42,20 +42,20 @@ function draw(g: CanvasRenderingContext2D, s: DashState): void {
   for (let i = 0; i < BAND.n && i < lit; i++) { const at = ((i + 0.5) / BAND.n) * BAND.full; g.strokeStyle = at > s.redline * 0.97 ? HOT : at > s.redline * 0.8 ? '#ffc23d' : WARM; piece(g, i); }
   g.textAlign = 'center'; g.textBaseline = 'middle';
   g.fillStyle = INK; g.font = `700 176px ${FONT}`; g.fillText(String(Math.round(speedOf(s))), BAND.x, 210);
-  g.fillStyle = hot ? HOT : INK; g.font = `700 92px ${FONT}`; g.fillText(gearOf(s), BAND.x - 132, 366);
-  g.fillStyle = INK; g.font = `600 46px ${FONT}`; g.fillText(wayOf(s), BAND.x + 52, 378);
+  g.fillStyle = hot ? HOT : INK; g.font = `700 88px ${FONT}`; g.fillText(gearOf(s), BAND.x - 104, 372);
+  g.fillStyle = INK; g.font = `600 46px ${FONT}`; g.fillText(wayOf(s), BAND.x + 62, 380);
   if (s.hazard) arrows(g, BAND.x, 104, 110, 20);
-  // ---- the screen: the map on the side away from the driver, whose hand is before the other one; beside it who is there.
-  const [x, y, w, h] = MAP, left = 172;
-  g.fillStyle = '#0a0906'; g.fillRect(x, y, w, h);
-  g.save(); g.beginPath(); g.roundRect(x + left, y + 12, w - left - 14, h - 24, 12); g.clip(); map(g, s, x + left, y + 12, w - left - 14, h - 24, '#231c12', '#b9a888', '#4a3d29', WARM); g.restore();
-  g.fillStyle = DIM; g.font = `600 27px ${FONT}`; g.fillText('Friends', x + left / 2 + 2, y + 56);
-  g.fillStyle = INK; g.font = `700 92px ${FONT}`; g.fillText(String(s.count), x + left / 2 + 2, y + 130);
-  check(g, x + left / 2 - 52, y + 196, 9, 12);
-  // ---- the red digits: how fast, and how far.
+  // ---- the screen. The driver's right arm is before its near end: there is only the check of the seats, then the map, and who is there at the free end.
+  const [x, y, w, h] = MAP, left = 88, right = 150, end = x + w - right / 2 - 4;
+  g.fillStyle = '#0a0906'; g.fillRect(x, y, w, h); g.save(); g.translate(x + 66, y + 24); g.rotate(Math.PI / 2); check(g, 0, 0, 10, 20); g.restore();
+  g.save(); g.beginPath(); g.roundRect(x + left, y + 12, w - left - right, h - 24, 12); g.clip(); map(g, s, x + left, y + 12, w - left - right, h - 24, '#231c12', '#b9a888', '#4a3d29', WARM); g.restore();
+  g.textAlign = 'center'; g.fillStyle = DIM; g.font = `600 32px ${FONT}`; g.fillText('Friends', end, y + 66);
+  g.fillStyle = INK; g.font = `700 108px ${FONT}`; g.fillText(String(s.count), end, y + 152);
+  // ---- the red digits, away from the arm, too: how fast, and how far.
   const [lx, ly, lw, lh] = LINE;
-  g.fillStyle = '#0b0303'; g.fillRect(lx, ly, lw, lh); g.fillStyle = RED; g.font = `600 66px ui-monospace, Consolas, monospace`;
-  g.textAlign = 'left'; g.fillText(`${Math.round(speedOf(s))} ${unitOf(s)}`, lx + 26, ly + lh / 2 + 3); g.textAlign = 'right'; g.fillText(wayOf(s), lx + lw - 26, ly + lh / 2 + 3);
+  g.fillStyle = '#0b0303'; g.fillRect(lx, ly, lw, lh); g.fillStyle = '#4c100c'; for (let i = 0; i < 5; i++) g.fillRect(lx + 34 + i * 17, ly + lh - 28 - i * 10, 10, 6 + i * 10);
+  g.fillStyle = RED; g.font = '600 47px ui-monospace, Consolas, monospace';
+  g.textAlign = 'left'; g.fillText(`${Math.round(speedOf(s))} ${unitOf(s)}`, lx + 146, ly + lh / 2 + 3); g.textAlign = 'right'; g.fillText(wayOf(s), lx + lw - 22, ly + lh / 2 + 3);
 }
 
 export const NANO: CarInside = {
@@ -67,8 +67,8 @@ export const NANO: CarInside = {
     { at: [0.0004, 0.8304, 0.4206], width: 0.1912, height: 0.0287, lean: -0.097, shows: LINE },
   ],
   draw,
-  // Mirrors: right before the model's own glass.
-  mirror: { at: [-0.0214, 1.4223, 0.292], width: 0.25, height: 0.0625, turn: 0, lean: 0.033 },
+  // Mirrors: the one in the middle further ahead than in the model, where one sees it without turning round (its housing: tools/models/cars/nano.mjs); on the doors right before the model's own glass.
+  mirror: { at: [0, 1.385, 0.45], width: 0.236, height: 0.06, turn: 0.24, lean: -0.05 },
   doorMirror: { at: [0.7897, 1.1297, 0.506], width: 0.152, height: 0.103, turn: 0, lean: 0 },
   raise: 0.03, wipers: 0.05, roof: [1.6, 0.52, -1.05, 0.3], sill: 1.0, side: 0.66, glow: null, painted: true,
 };

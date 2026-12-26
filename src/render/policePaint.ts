@@ -44,6 +44,8 @@ export interface Places {
   /** The doors: from the rear wheel to the front one, lower edge of the paint, and the windows' lower edge. */
   rear: number; front: number; low: number; belt: number;
   side: Word; bonnet: Word; boot: Word;
+  /** A car as small as the Nano: its sills are seen from above and the lips of its bumpers from behind, where the maps of a car see something else (`Livery.add`). */
+  small: boolean;
 }
 
 /**
@@ -79,10 +81,8 @@ export function placesOf(m: Maps): Places {
   const ahead = run(1, 0.55), behind = -run(-1, 0.55), small = Math.min(ahead, behind) > END, height = small ? 0.44 : ahead + behind < 1.3 ? 0.88 : 0.55, front = run(1, height), rear = run(-1, height);
   let low = 0.5, belt = 0.6; while (low > 0.1 && whatAt(m.left, 0, low - 0.02) === PAINT) low -= 0.02; while (belt < 1.2 && whatAt(m.left, 0, belt + 0.02) === PAINT) belt += 0.02;
   const wide = wordLength(WORD), lean = LEAN;
-  // Between the slanting ends of the white, over the band.
-  const beside = (gaps: number): Word => fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2, false, gaps);
-  // (The doors of a small car are so short that the word meets a handle, which makes a 1 of its I: there it goes a little higher or lower.)
-  const near = beside(0.04), free = small ? beside(0.012) : near, side = free.high > near.high - 0.015 ? free : near;
+  // Between the slanting ends of the white, over the band. (The doors of a small car are so short that the word would run into a handle: there it is a little smaller and stays below them.)
+  const side = fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, small ? 0.27 : 0.3, (front + rear) / 2, small ? BAND[1] + 0.17 : (BAND[1] + belt) / 2, false, small ? 0.012 : 0.04);
   // Ahead of the windscreen and behind the cabin, seen from above (across the car, and along it): in the middle, or not at all.
   const middle = (from: number, to: number, most: number): Word => {
     const x = (wide * most) / 2 + 0.03, on = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.001, MIDDLE);
@@ -92,7 +92,7 @@ export function placesOf(m: Maps): Places {
   // (A short car has a bonnet as steep as a windscreen: there the word is read from ahead, over the push bar.)
   const hood = middle(1.1, 2.15, 0.25), bonnet = hood.high > 0 ? hood : fit(m.front, [-0.6, 0.8], [0.6, belt + 0.12], wide, 0.2, 0, belt - 0.06, false, 0.001, MIDDLE, STEEPER), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92, false, 0.001, MIDDLE); // (not over the badge)
   deck.sheet = true; // (there can be a second deck under a wing: from above both would wear it)
-  return { rear, front, low, belt, side, bonnet, boot: back.high >= 0.13 ? back : deck };
+  return { rear, front, low, belt, side, bonnet, boot: back.high >= 0.13 ? back : deck, small };
 }
 
 /** The band in the player's colour, metres over the road; how far things lean back for each metre they rise. */
@@ -197,9 +197,11 @@ export class Livery {
     };
     for (const v of [L.left, L.right]) s.fill(x, y0 + v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i));
     const roof = smoothed(maps.top, 0.8), nose = smoothed(maps.front, 2.1), tail = smoothed(maps.rear, -2.1);
-    s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, roof(b - L.x0, z), i); });
-    s.fill(x, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(nose(a - L.x0, y), y, i));
-    s.fill(x + L.rear, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(tail(a - L.x0, y), y, i));
+    // (Beside the doors of a small car nothing but its sill looks up; and under its bumpers one would see through to the white of the doors.)
+    const sill = p.small ? 0.655 : 9, end = p.small ? 1.25 : -9;
+    s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, Math.abs(b - L.x0) > sill ? 0.3 : roof(b - L.x0, z), i); });
+    s.fill(x, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(Math.max(end, nose(a - L.x0, y)), y, i));
+    s.fill(x + L.rear, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(Math.min(-end, tail(a - L.x0, y)), y, i));
     // The words. From the side the nose is on the left of one side and on the right of the other.
     const w = p.side; for (const [v, dir] of [[L.left, -1], [L.right, 1]] as const) s.word(WORD, x + w.u + L.z0, y0 + v + w.v, w.high, [dir, 0], [0, 1], s.white, true);
     // (Seen from above, u runs across the car; on the picture it runs along it.)
