@@ -165,6 +165,7 @@ export class Cockpit {
   private car: CarId | null = null;
   private look: LookId = 'driver';
   private inside: CarInside = INSIDES[DEFAULT_CAR];
+  private readonly paint = new THREE.Color(0xffffff);
   /** Detail for the quality tier (0 High to 2 Low), and the one shown: a finer one may still be on its way. */
   private detail = 2;
   private shown = -1;
@@ -303,6 +304,7 @@ export class Cockpit {
     this.shown = -1;
     this.shape(car);
     const o = (this.inside = INSIDES[car]), w = steeringOf(car);
+    this.coat();
     const tub = tubOf(car);
     this.tub.scale.set(tub.x, -tub.y, tub.z);
     this.wheelCentre.set(w.at[0], w.at[1] - ORIGIN, w.at[2]);
@@ -398,9 +400,13 @@ export class Cockpit {
     this.armL.geometry = this.armR.geometry = arm;
   }
 
-  /** The colour of the car, for what is painted metal inside (interior.ts). */
+  /** The colour of the car, for what is painted metal inside (interior.ts), in cars where that shows. */
   setPaint(color: THREE.Color): void {
-    INSIDE.uCoat.value.copy(color);
+    this.paint.copy(color); this.coat();
+  }
+
+  private coat(): void {
+    if (this.inside.painted) INSIDE.uCoat.value.copy(this.paint); else INSIDE.uCoat.value.setScalar(1);
   }
 
   /** The driver's sleeves in their colour, like the shirts of the people outside. */

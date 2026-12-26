@@ -10,7 +10,7 @@ try {
   const p = await (await browser.newContext({ viewport: { width: W, height: H } })).newPage();
   p.on('pageerror', (e) => errors.add(String(e.stack).slice(0, 600))); p.on('console', (e) => { if (e.type() === 'error' && !/50[24]|Failed to load/.test(e.text())) errors.add(e.text().slice(0, 900)); });
   for (const car of cars) {
-    await p.goto(`${process.env.BASE ?? 'http://127.0.0.1:5173'}/?tier=${process.env.TIER ?? 'high'}&sky=${process.env.SKY ?? 'clear-day'}`); await p.waitForFunction(() => window.__game?.mode === 'menu', null, { timeout: 90000 });
+    await p.goto(`${process.env.BASE ?? 'http://127.0.0.1:5173'}/?tier=${process.env.TIER ?? 'high'}&sky=${process.env.SKY ?? 'clear-day'}${process.env.SEED ? '&seed=' + process.env.SEED : ''}`); await p.waitForFunction(() => window.__game?.mode === 'menu', null, { timeout: 90000 });
     await p.evaluate((car) => __store.update({ driving: { car } }), car); await p.getByRole('button', { name: 'Solo drive' }).click(); await p.waitForFunction(() => __game.mode === 'solo'); await p.waitForFunction(() => !/Getting the road ready/.test(document.body.innerText), null, { timeout: 90000 });
     await p.addStyleTag({ content: '#hud, .settings-gear, #ui, .hud-panel { display: none !important }' }); await p.evaluate(() => { __game.rig.setMode?.('cockpit'); __game.rig.mode = 'cockpit'; });
     await p.waitForFunction((level) => __game.cockpit.shown === level && __game.toMake.length === 0, { high: 0, mid: 1, low: 2 }[process.env.TIER ?? 'high'], { timeout: 60000 }).catch(() => errors.add(`${car}: the detail did not come`));

@@ -70,5 +70,5 @@ export const NANO: CarInside = {
   // Mirrors: right before the model's own glass.
   mirror: { at: [-0.0214, 1.4223, 0.292], width: 0.25, height: 0.0625, turn: 0, lean: 0.033 },
   doorMirror: { at: [0.7897, 1.1297, 0.506], width: 0.152, height: 0.103, turn: 0, lean: 0 },
-  raise: 0.03, wipers: 0.05, roof: [1.6, 0.52, -1.05, 0.3], sill: 1.0, side: 0.66, glow: null,
+  raise: 0.03, wipers: 0.05, roof: [1.6, 0.52, -1.05, 0.3], sill: 1.0, side: 0.66, glow: null, painted: true,
 };
