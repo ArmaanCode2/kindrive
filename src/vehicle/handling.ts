@@ -37,10 +37,10 @@ export function fastness(speed: number): number {
 }
 export const feel = (of: readonly number[], fast: number): number => of[0] + (of[1] - of[0]) * fast;
 
-/** Angle of the front wheels at full steering: 35 degrees when parking, at speed what the tyres can use. */
-export function steerLock(speed: number): number {
+/** Angle of the front wheels at full steering: 35 degrees when parking, at speed what the tyres can use. `bite`: they hold this many times as much (PlayerCar.bite). */
+export function steerLock(speed: number, bite = 1): number {
   const v = Math.max(1, Math.abs(speed));
-  return Math.min(FULL_LOCK, Math.atan((WHEEL_BASE * LOCK_GRIP) / (v * v)) + feel(FEEL.slip, fastness(v)));
+  return Math.min(FULL_LOCK, Math.atan((WHEEL_BASE * LOCK_GRIP * bite) / (v * v)) + feel(FEEL.slip, fastness(v)));
 }
 
 /**

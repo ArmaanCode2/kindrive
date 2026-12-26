@@ -73,6 +73,9 @@ const SLIDE_FADE = 0.25;
 /** The steering help fades in between these speeds, m/s. */
 const HELP_FROM = 2;
 const HELP_FULL = 5;
+/** The car's `bite` comes in between these speeds, m/s: slower than that the tyres hold it still, and more than that would shake it. */
+const BITE_FROM = 4;
+const BITE_FULL = 12;
 /** Faster than this sideways the car is spinning, not parking: S brakes then, m/s. */
 const SPINNING = 5;
 
@@ -131,6 +134,11 @@ export class PlayerCar {
   steerAngle = 0;
   /** How long the turning the driver asks for takes to build up, times that of FEEL (handling.ts): 1 as measured there, less for whoever wants a quicker car (input/steering.ts). It changes neither the grip nor how tight a bend the car can take. */
   turnIn = 1;
+  /**
+   * How hard the car can corner, times what its tyres hold: 1 as they are. The part above 1 pushes at the height of the centre of mass, so the car
+   * leans no more than before and a tall one stays on its wheels. Braking and pulling away are not touched.
+   */
+  bite = 1;
   /** Grip of the road, 1 = dry (P7: wet). */
   roadGrip = 1;
   /** Police chase: the engine is this many times as strong and the car goes this much faster at the most (boost.ts); what the tyres still hold and how fast they still pull, m/s (spikes.ts). */
@@ -255,7 +263,8 @@ export class PlayerCar {
     // Steering. With the help on, the wheels never turn further than the tyres can use, seen from where the front
     // of the car is really going: so in a slide they follow it (that is countersteering).
     const a = spec.axle - spec.comZ;
-    let steer = locked ? 0 : c.steer * steerLock(forward);
+    const bite = locked ? 1 : 1 + (this.bite - 1) * Math.min(1, Math.max(0, (forward - BITE_FROM) / (BITE_FULL - BITE_FROM)));
+    let steer = locked ? 0 : c.steer * steerLock(forward, bite);
     if (as.steering && !locked && forward > HELP_FROM) {
       const slide = Math.atan2(lateral + yaw * a, forward), limit = steerLimit(forward, spec.peakSide);
       const helped = Math.min(FULL_LOCK, Math.max(-FULL_LOCK, Math.min(slide + limit, Math.max(slide - limit, steer))));
@@ -364,6 +373,11 @@ export class PlayerCar {
       const Fx = wh.fx * ax + wh.fy * bx, Fy = wh.fx * ay + wh.fy * by, Fz = wh.fx * az + wh.fy * bz;
       rx += Fx; ry += Fy; rz += Fz;
       tx += oy * Fz - oz * Fy; ty += oz * Fx - ox * Fz; tz += ox * Fy - oy * Fx;
+      if (bite !== 1) {
+        const more = (bite - 1) * wh.fy, Bx = more * bx, By = more * by, Bz = more * bz, h = ox * ux + oy * uy + oz * uz, qx = ox - h * ux, qy = oy - h * uy, qz = oz - h * uz;
+        rx += Bx; ry += By; rz += Bz;
+        tx += qy * Bz - qz * By; ty += qz * Bx - qx * Bz; tz += qx * By - qy * Bx;
+      }
     }
 
     // Air: drag against the motion, downforce on the axles.
@@ -391,7 +405,7 @@ export class PlayerCar {
       } else if (!(as.stability && !locked && forward > 5)) this.askedYaw = yaw;
       else {
         // What the front wheels ask for, but not more than the grip allows at this speed.
-        const most = (0.9 * grip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
+        const most = (0.9 * bite * grip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
         const wanted = Math.max(-most, Math.min(most, (forward * steer) / (2 * spec.axle))), fast = fastness(forward);
         const builds = wanted * this.askedYaw >= 0 && Math.abs(wanted) > Math.abs(this.askedYaw);
         this.askedYaw += (wanted - this.askedYaw) * Math.min(1, dt / Math.max(dt, builds ? feel(FEEL.build, fast) * this.turnIn : feel(FEEL.fade, fast)));
