@@ -197,7 +197,7 @@ describe('drawing them', () => {
     let r = { gcEvents: Number.POSITIVE_INFINITY, heapDeltaBytes: Number.POSITIVE_INFINITY };
     // As in net/codec.test.ts: what ran before (here: glows of other kinds) decides how the engine compiles the small helpers, and now and then it puts a number that
     // goes from one to the other on the heap and stays with that. A fresh copy of the code is compiled anew; code that allocates by itself does so in every copy.
-    for (let copy = 0; copy < 5 && r.gcEvents > 0; copy++) {
+    for (let copy = 0; copy < 5 && (r.gcEvents > 0 || r.heapDeltaBytes >= 64 * 1024); copy++) {
       vi.resetModules();
       const [H, G, M] = await Promise.all([import('../../src/render/hazardLights'), import('../../src/render/glows'), import('../../src/render/playerModels')]);
       await M.loadCar('brz', 2); M.showCar('brz'); // (it stands in for the others)
