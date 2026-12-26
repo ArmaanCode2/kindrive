@@ -3,6 +3,7 @@
 // LAG=300: in a chase everybody's way to the room takes so many ms (with LINKS=0 the way to each other twice that).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../src/physics/physics';
+import { CAR_IDS } from '../src/vehicle/cars';
 import { runChaseBots } from './chasebots';
 import { runCopilotBots } from './copilotbots';
 import { runLastBots } from './lastbots';
@@ -11,6 +12,8 @@ import { createRealEnv, resolveBuild, type ScenarioEnv } from './scenario';
 
 const BASE_URL = (process.env.KINDRIVE_URL ?? 'http://127.0.0.1:8787').replace(/\/+$/, '');
 const LINKS = (process.env.LINKS ?? '1') !== '0', ONLY = process.env.PLAY ?? '', LAG = Number(process.env.LAG ?? 0);
+/** CARS=alto,ferrari: the cars they drive, in turn. */
+const CARS = CAR_IDS.filter((id) => (process.env.CARS ?? '').split(',').includes(id));
 const write = (line: string) => process.stdout.write(`${line}\n`);
 
 beforeAll(async () => { await initPhysics(); });
@@ -32,6 +35,8 @@ describe('bots play the modes', () => {
   for (const [name, play] of Object.entries(MODES)) it.runIf(ONLY === '' ? !LONG.has(name) : ONLY === name)(name, async () => {
     const build = await resolveBuild(BASE_URL, process.env.KINDRIVE_BUILD, fetch, write);
     console.info = write;
-    expect(await play(createRealEnv(BASE_URL, write, LINKS ? (i) => weriftPeers(botLinkFaults(i)) : null), build)).toEqual([]);
+    const env = createRealEnv(BASE_URL, write, LINKS ? (i) => weriftPeers(botLinkFaults(i)) : null);
+    if (CARS.length > 0) env.cars = CARS;
+    expect(await play(env, build)).toEqual([]);
   });
 });

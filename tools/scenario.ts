@@ -70,6 +70,7 @@ import { hashInts } from '../src/core/prng';
 import { ejectSeed } from '../src/game/eject';
 import type { FaultOptions } from '../src/net/contracts';
 import { withFaults } from '../src/net/index';
+import type { CarId } from '../src/vehicle/cars';
 import {
   API_CREATE_ROOM, BUILD_ID, DRIVER_GRACE_MS, HEAD_STATE_HZ, MAX_PLAYERS, RESUME_GHOST_MOST_MS, RESUME_GHOST_MS, ROOM_CODE_PATTERN, RUN_START_Z,
   START_DELAY_MS, WS_PATH_PREFIX, isBuild, spawnSlot,
@@ -82,6 +83,8 @@ import { NEAR_MISS_P95_LIMIT, VIEW_RESIDUAL_LIMIT, findFailures, formatReport, t
 
 /** Where the scenario runs: real time and a real server, or virtual time and a fake room. */
 export interface ScenarioEnv {
+  /** The cars the bots of the modes drive, in turn (left out: the BRZ and the Swift). */
+  cars?: readonly CarId[];
   /** Monotonic local clock, ms. */
   now(): number;
   sleep(ms: number): Promise<void>;
