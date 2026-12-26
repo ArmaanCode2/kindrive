@@ -81,4 +81,4 @@ Left as it is: the speed in the red line is still behind the driver's right arm 
 1. Cloud run on the last commit: types, whole suite, build.
 2. Merge into `main`.
 
-The album is on the PC this was built on, in `temp/tools/out/later/four-cars/nano/` of the working copy of this branch (not in git). To take it again: start the page server, set `BASE` to it, then `node scripts/lib/capped.mjs node temp/tools/cars/album.mjs nano`.
+The album was not in git and was deleted on 2026-12-26. To take it again: start the page server, set `BASE` to it, then `node scripts/lib/capped.mjs node temp/tools/cars/album.mjs nano`.

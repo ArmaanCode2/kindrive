@@ -68,4 +68,4 @@ Branch `car-ferrari`, `main` merged in (Alto, Wrangler and Nano finished, real i
 - The wreck shows large pale patches on its bent bonnet: shared code, left as it is.
 - The front indicator is a guess: the white line turns amber.
 
-Baking: `STAGE=<file>` with the full bake writes the slow part to a file, `FROM=<file>` reads it again. The small helper scripts and that file are in `temp/tools/out/ferrari/` of the working copy, not in git.
+Baking: `STAGE=<file>` with the full bake writes the slow part to a file, `FROM=<file>` reads it again. The small helper scripts and that file were not in git and were deleted on 2026-12-26: a new bake starts from the beginning.

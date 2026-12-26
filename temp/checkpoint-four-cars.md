@@ -40,11 +40,11 @@ What was checked and the numbers: the row "Four new cars" in `PROGRESS.md`. The 
 - Wrangler: its box is 4.22 m long, not the 4.05 m that was tested before: driving and crash tests again.
 - Wrangler: `tyres.ts` (inner tyre walls darker on all cars) and `policeKit.ts` (aerials ahead of a word on the roof; `car-alto` changed this file too): merge by hand, compare the old cars.
 - Nobody has listened to any of the new engine sounds.
-- The small scripts of the Ferrari are only in its working copy (`temp/tools/out/ferrari/`): keep that copy until the car is done.
+- The working copies, the albums and the small scripts of the Ferrari were deleted on 2026-12-26, as the owner asked. The code is all in `main`.
 
 ## What the Alto taught
 
-- The review task and the cloud task are kept beside the pictures in the main folder, `temp/tools/out/later/four-cars/notes/` (not in git).
+- The review task and the cloud task were not in git and are deleted too: `CLAUDE.md` says how a cloud run is started.
 - Studio pictures are harsher than the game: judge colours in the album.
 - After every bake look at: POLICE on boot and bonnet (`placesOf`), the front plate on Low (a point may touch it: `places.mjs`, then the test), the pillars from the seat on Medium and Low.
 - Triangles given to one share are missing in another: check the whole car after a change of `SHARES`.

@@ -32,7 +32,7 @@ KinDrive is a free driving game in the browser (TypeScript, three.js, Rapier, on
 ## 3. The four models
 
 They are the owner's downloads and lie unpacked in `car_models/raw/<id>/` (never commit `car_models/`). I looked at all four from every side and from inside: complete and
-undamaged. The overview pictures are in `temp/tools/out/later/four-cars/four-<id>.jpg` (not in git).
+undamaged. The overview pictures were not in git and were deleted on 2026-12-26.
 
 | | `alto` | `wrangler` | `nano` | `ferrari` |
 |---|---|---|---|---|
