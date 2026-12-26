@@ -143,12 +143,12 @@ function fastRim(id: CarId, wanted: number): THREE.BufferGeometry {
 /** The size of a rear wheel in front wheels: across, and up and along. */
 export const rearWheel = (id: CarId): readonly [number, number] => [SHAPES[id].rear.width / SHAPES[id].front.width, SHAPES[id].rear.radius / SHAPES[id].front.radius];
 
-/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high (less than 0: it ends over the axle, and so does the wall behind the wheel). */
-const ARCH: Partial<Record<CarId, number>> = { alto: 0.03, nano: -0.12 };
+/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high (less than 0: it ends over the axle, and so does the wall behind the wheel): the front ones, the rear ones. */
+const ARCH: Partial<Record<CarId, readonly [number, number]>> = { alto: [0.03, 0.03], nano: [0.03, -0.12] };
 /** The dark lining over a wheel, seen from below and from the side: half a tube, open where the wheel is. */
 function arches(id: CarId): THREE.BufferGeometry[] {
-  const s = SHAPES[id], out: THREE.BufferGeometry[] = [], under = ARCH[id] ?? 0.35;
-  for (const [w, z] of [[s.front, s.front.z], [s.rear, s.rear.z]] as const) for (const side of [-1, 1]) {
+  const s = SHAPES[id], out: THREE.BufferGeometry[] = [];
+  for (const [w, z, under] of [[s.front, s.front.z, ARCH[id]?.[0] ?? 0.35], [s.rear, s.rear.z, ARCH[id]?.[1] ?? 0.35]] as const) for (const side of [-1, 1]) {
     const r = w.radius + 0.03, inside = w.x - w.width / 2 - 0.08, edge = Math.min(w.x + w.width / 2 - 0.03, s.width / 2 - 0.05), p: number[] = [], n: number[] = [], t: number[] = [], steps = 12;
     for (let i = 0; i <= steps; i++) {
       const a = -under + (i / steps) * (Math.PI + 2 * under), c = Math.cos(a), h = Math.sin(a);
@@ -172,10 +172,18 @@ export const steeringOf = (id: CarId): { at: readonly number[]; tilt: number; ra
 /** From the steering wheel's own space (radius 1, facing -Z) to the car's, `low` metres lower than above the road. */
 export const steeringPlace = (id: CarId, low = 0): THREE.Matrix4 => { const { at, tilt, radius } = steeringOf(id); return new THREE.Matrix4().makeRotationX(tilt).scale(new THREE.Vector3(radius, radius, radius)).setPosition(at[0], at[1] - low, at[2]); };
 
+/**
+ * A car so short that its inside has whole door mirrors of its own (the world is drawn from half a metre on, and they are nearer), and whose wiper is all it has of
+ * MAT.black. The body's mirrors and that wiper are left out of what the driver sees of the body, the inside's mirrors out of what shows through the windows:
+ * else one would stand in the other.
+ */
+const SHORT: CarId = 'nano';
+const isMirror = (x: number, y: number, z: number): boolean => Math.abs(x) > 0.675 && y > 1 && z > 0.46 && z < 0.63;
+
 /** The inside as it shows through the windows. */
 function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
   const from: Level = level < 2 ? 2 : 3, out: THREE.BufferGeometry[] = [];
-  for (const what of ['cabin', 'shell'] as const) { const r = raw(id, what, from); if (r) out.push(drawn(id, r)); }
+  for (const what of ['cabin', 'shell'] as const) { const r = raw(id, what, from); if (r) out.push(drawn(id, id === SHORT && what === 'cabin' ? part(r, (_, x, y, z) => !isMirror(x, y, z)) : r)); }
   const wheel = raw(id, 'steering', from); if (wheel) out.push(drawn(id, wheel).applyMatrix4(steeringPlace(id)));
   if (out.length === 0) { const w = SHAPES[id].width - 0.3; out.push(slab(w, 0.03, 2.5, 0, 0.3, -0.2, MAT.leather, 0.15)); }
   return out;
@@ -205,7 +213,7 @@ export class PlayerModel {
   private makeHood(): THREE.BufferGeometry {
     return this.hood_ = this.one('hood', () => {
       const from = this.windscreen[0].z - 0.35, door = SHAPES[this.id].width / 2 - 0.07;
-      const g = drawn(this.id, part(raw(this.id, 'body', this.level)!, (_, x, y, z) => (z > from && y > 0.45) || (Math.abs(x) > door && y > 0.72 && z > 0.05)));
+      const own = this.id === SHORT, g = drawn(this.id, part(raw(this.id, 'body', this.level)!, (m, x, y, z) => !(own && (m === MAT.black || isMirror(x, y, z))) && ((z > from && y > 0.45) || (Math.abs(x) > door && y > 0.72 && z > 0.05))));
       g.computeBoundingSphere();
       return g;
     });

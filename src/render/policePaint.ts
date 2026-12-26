@@ -197,8 +197,8 @@ export class Livery {
     };
     for (const v of [L.left, L.right]) s.fill(x, y0 + v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i));
     const roof = smoothed(maps.top, 0.8), nose = smoothed(maps.front, 2.1), tail = smoothed(maps.rear, -2.1);
-    // (Beside the doors of a small car nothing but its sill looks up; and under its bumpers one would see through to the white of the doors.)
-    const sill = p.small ? 0.655 : 9, end = p.small ? 1.25 : -9;
+    // (Beside the doors of a small car nothing but its sill and the hollows of its handles looks up; and under its bumpers one would see through to the white of the doors.)
+    const sill = p.small ? 0.62 : 9, end = p.small ? 1.25 : -9;
     s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, Math.abs(b - L.x0) > sill ? 0.3 : roof(b - L.x0, z), i); });
     s.fill(x, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(Math.max(end, nose(a - L.x0, y)), y, i));
     s.fill(x + L.rear, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(Math.min(-end, tail(a - L.x0, y)), y, i));
