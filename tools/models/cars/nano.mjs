@@ -67,6 +67,8 @@ const looks = {
   beak: { color: 0xc4430a, surface: [0.5, 0, 0, 0], metal: 0, rough: 0.4 },
   /** The player's colour inside: painted metal on doors and dash. */
   coat: { color: 0xb4b4b4, surface: [0.7, 0, 0, 1], metal: 0.1, rough: 0.4 },
+  // The lines round the doors on Low: a very dark paint, so that the word on the doors of the police car (policePaint.ts) may lie over them.
+  line: { color: 0x141414, surface: [0.1, 0, 0, 1], metal: 0, rough: 0.7 },
 };
 const L = Object.fromEntries(Object.keys(looks).map((k, i) => [k, OWN + i]));
 /** Marks on a material until `extra` has done its work: it goes back with a front seat; it goes with the steering column; cloth, that only stands in the way of light. TURN: a thin shell that looks the wrong way in the model (it is drawn from both sides there). */
@@ -219,7 +221,7 @@ function handmade(level) {
   const out = [], n = (x) => Math.max(5, Math.round(x * [1, 0.5, 0.3][level])), fine = [4, 2, 1][level];
   // Three knobs under the vents: a silver ring, a black cap with a ridge to hold, a white mark.
   for (const [x, y, z, ny, nz] of [[0, 1.004, 0.509, 0.861, -0.509], [0.0695, 0.983, 0.4795, 0.737, -0.677], [-0.0695, 0.983, 0.4795, 0.737, -0.677]]) {
-    const lift = level > 1 ? 0.004 : 0, at = (d, up = 0) => [x, y + ny * (d + lift) - nz * up, z + nz * (d + lift) + ny * up], axis = [Math.atan2(ny, -nz) + Math.PI, 0, 0];
+    const lift = level > 1 ? 0.007 : 0, at = (d, up = 0) => [x, y + ny * (d + lift) - nz * up, z + nz * (d + lift) + ny * up], axis = [Math.atan2(ny, -nz) + Math.PI, 0, 0];
     out.push(...put3(new THREE.TorusGeometry(0.0208, 0.0024, level > 1 ? 3 : n(8), level > 1 ? 12 : n(28)), L.silver, at(0.0035), axis), ...rod(at(-0.006), at(0.009), 0.0185, L.gloss, n(24), 0.0165)); if (level < 2) out.push(...put3(new THREE.BoxGeometry(0.006, 0.031, 0.008), L.hard, at(0.0115), axis));
     out.push(...put3(new THREE.BoxGeometry(0.0024, 0.012, 0.0014), L.sign, at(level < 2 ? 0.0159 : 0.0095, 0.0085), axis));
   }
@@ -266,12 +268,12 @@ function behindDoors(doors, level) {
   if (level > 2) return []; const out = [], rows = [20, 14, 14][level], columns = [14, 9, 8][level], deep = [0.016, 0.018, -0.006][level], half = [0.02, 0.02, 0.0055][level], on = level > 1 ? 0.0025 : 0;
   /** The last place of a door along `k` (1: down, 2: along the car) where its other place is `at`; `way`: which end. */
   const last = (list, k, at, way) => { const o = 3 - k; let best = null; for (const t of list) for (let i = 0; i < 3; i++) { const a = t.v[i], b = t.v[(i + 1) % 3]; if ((a[o] - at) * (b[o] - at) > 0 || a[o] === b[o]) continue; const s = (at - a[o]) / (b[o] - a[o]), p = a.map((x, j) => x + (b[j] - x) * s); if (!best || (p[k] - best[k]) * way > 0) best = p; } return best; };
-  const band = (l) => { for (let i = 0; i + 1 < l.length; i++) if (l[i] && l[i + 1]) out.push(...face([l[i][0], l[i + 1][0], l[i + 1][1], l[i][1]], [1, 0, 0], L.hole)); };
+  const band = (l) => { for (let i = 0; i + 1 < l.length; i++) if (l[i] && l[i + 1]) out.push(...face([l[i][0], l[i + 1][0], l[i + 1][1], l[i][1]], [1, 0, 0], level > 1 ? L.line : L.hole)); };
   for (const z of [0, 1]) {
     const list = doors.filter((t) => { const m = (t.v[0][2] + t.v[1][2] + t.v[2][2]) / 3; return t.v[0][0] > 0 && (z ? m < -0.21 : m > -0.21); }), x = (p) => p[0] - deep;
     // (On Low the line between the two doors is one line, and ends under the windows.)
-    for (const way of [-1, 1]) if (level < 2 || z || way > 0) band(Array.from({ length: rows }, (_, i) => { const y = 0.36 + (level > 1 && z && way > 0 ? 0.68 : 0.76) * i / (rows - 1), p = last(list, 2, y, way); return p ? [[x(p), y, p[2] + way * (on - half)], [x(p), y, p[2] + way * (on + half)]] : null; }));
-    band(Array.from({ length: columns }, (_, i) => { const at = (z ? -1.08 : -0.22) + 0.88 * i / (columns - 1), p = last(list, 1, at, -1); return p && p[1] < 0.7 ? [[x(p), p[1] - on + half, at], [x(p), p[1] - on - half, at]] : null; }));
+    for (const way of [-1, 1]) if (level < 2 || z || way > 0) { const middle = level > 1 && z && way > 0, n = middle ? 5 : rows; band(Array.from({ length: n }, (_, i) => { const y = 0.36 + (middle ? 0.68 : 0.76) * i / (n - 1), p = last(list, 2, y, way); return p ? [[x(p), y, p[2] + way * (on - half)], [x(p), y, p[2] + way * (on + half)]] : null; })); }
+    band(Array.from({ length: columns }, (_, i) => { const at = (z ? -1.08 : -0.22) + 0.88 * i / (columns - 1), p = last(list, 1, at, -1); return p && p[1] < (level > 1 ? 0.43 : 0.7) ? [[x(p), p[1] - on + half, at], [x(p), p[1] - on - half, at]] : null; }));
   }
   return pair(out);
 }
@@ -390,8 +392,10 @@ const rubber = () => {
   // The pillar between the doors, black with an edge in the colour of the car on either side.
   const post = [[1.06, 0.612], [1.2, 0.592], [1.36, 0.546], [1.57, 0.482]], [front, rear] = [(y) => -0.19 - 0.08 * (y - 1.06), (y) => -0.305 - 0.08 * (y - 1.06)];
   for (let i = 0; i + 1 < post.length; i++) { const [[a, u], [b, w]] = [post[i], post[i + 1]]; out.push(...face([[u, a, rear(a)], [u, a, front(a)], [w, b, front(b)], [w, b, rear(b)]], [-1, 0, 0], L.seal)); for (const [z, n] of [[front, 1], [rear, -1]]) out.push(...face([[u, a, z(a)], [u + 0.045, a, z(a)], [w + 0.045, b, z(b)], [w, b, z(b)]], [0, 0, n], L.coat)); }
+  // The frame of the door mirror, right behind the game's glass: made so simple its housing no longer meets it.
+  out.push(...face(Array.from({ length: 12 }, (_, i) => { const a = (i + 0.5) * Math.PI / 6, c = Math.cos(a), h = Math.sin(a), k = 1 / Math.hypot(Math.abs(c) ** 2.2, Math.abs(h) ** 2.2) ** 0.45; return [0.7897 + 0.088 * c * k, 1.1297 + 0.061 * h * k, 0.5095]; }), [0, 0, -1], L.frame));
   // (And a patch over the crack where pillar and roof meet.)
-  return pair([...out, ...face([[0.475, 1.492, 0.25], [0.475, 1.485, 0.32], [0.555, 1.455, 0.33], [0.555, 1.47, 0.25]], [-0.3, -1, -0.1], L.hard)]);
+  return pair([...out, ...face([[0.46, 1.499, 0.22], [0.46, 1.484, 0.34], [0.572, 1.445, 0.34], [0.572, 1.474, 0.22]], [-0.3, -1, -0.1], L.hard)]);
 };
 /** The two round vents, which Low has by hand. */
 const vent = (p) => Math.abs(p[0]) < 0.1 && p[1] > 1.02 && p[1] < 1.115 && p[2] > 0.67;
@@ -400,8 +404,10 @@ const ABOVE = [{ mats: [L.hard], counts: [0, 0, 560], errors: [0, 0, 0.0025], du
 /** Behind the doors, under the floor and before the feet: there were slits under the windows and by the driver's left foot where one saw the road. */
 const behind = () => [...pair([...face([[0.67, 0.225, -0.3], [0.67, 0.225, 0.95], [0.67, 0.964, 0.95], [0.67, 1.07, -0.3]], [-1, 0, 0], L.hole), ...face([[0.67, 0.225, -1.22], [0.67, 0.225, -0.3], [0.67, 0.98, -0.3], [0.67, 0.98, -1.22]], [-1, 0, 0], L.hole)]),
   ...face([[-0.67, 0.226, -1.22], [0.67, 0.226, -1.22], [0.67, 0.226, 0.96], [-0.67, 0.226, 0.96]], [0, 1, 0], L.hole), ...face([[-0.67, 0.225, 0.96], [0.67, 0.225, 0.96], [0.67, 0.6, 0.96], [-0.67, 0.6, 0.96]], [0, 0, -1], L.hole), ...face([[-0.67, 0.225, -1.2], [0.67, 0.225, -1.2], [0.67, 0.8, -1.2], [-0.67, 0.8, -1.2]], [0, 0, 1], L.hole)];
+/** (On Low the housing of the door mirrors goes behind its glass: the rim round it came through.) */
+const back = (t) => ((t.mat === L.coat || t.mat === L.clad) && t.v.every(([x, y, z]) => Math.abs(x) > 0.67 && y > 1.04 && z > 0.46) ? { ...t, v: t.v.map(([x, y, z]) => [x, y, Math.max(z, 0.5) + 0.012]) } : t);
 function cabin(level) {
-  const m = madeLit(level < 2 ? room : simple.filter((t) => !middle(t.v[0]) && !(t.mat === L.gloss && vent(t.v[0])) && !(t.mat === L.seal && sill(t.v[0])) && !((t.mat === L.seal || t.mat === L.coat) && between(t))), ROOM, level, { what: 'inside', extra: [...checked(level), ...(level < 3 ? handmade(level) : [])] }, block, 0.02);
+  const m = madeLit(level < 2 ? room : simple.map(back).filter((t) => !middle(t.v[0]) && !(t.mat === L.gloss && vent(t.v[0])) && !(t.mat === L.seal && sill(t.v[0])) && !((t.mat === L.seal || t.mat === L.coat) && between(t))), ROOM, level, { what: 'inside', extra: [...checked(level), ...(level < 3 ? handmade(level) : [])] }, block, 0.02);
   return level < 2 ? and(m, behind(), 0.4) : level < 3 ? and(inward(m, 0.46, 1.4), [...middleMirror(), ...rubber(), ...behind()], 0.5) : inward(m, 0.46, 1.4);
 }
 /** The cap of the wheel, turned on a lathe: a dome with a dent in its middle, and a bright ring where it meets the steel. */
