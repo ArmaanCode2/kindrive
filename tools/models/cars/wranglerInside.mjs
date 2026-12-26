@@ -192,7 +192,7 @@ function doors(k) {
 
     // ---- behind the door: the wall beside the back seats, its ledge, the box over the wheel, a panel.
     sheet(C, 1, 3, (u, v) => [s * mix(0.742, 0.735, v), mix(1.3, 0.62, v), mix(-0.43, -1.665, u)], L.hard, { face: MID });
-    sheet(C, 1, 3, (u, v) => { const [x, y] = curve([[0.79, 1.3], [0.765, 1.306], [0.742, 1.298], [0.735, 1.27]])(v); return [s * x, y, mix(-0.44, -1.665, u)]; }, L.soft, { face: [0, 2, -1] });
+    sheet(C, 1, 3, (u, v) => { const [x, y] = curve([[0.79, 1.3], [0.765, 1.306], [0.742, 1.298], [0.735, 1.27]])(v); return [s * x, y, mix(-0.44, -1.53, u)]; }, L.soft, { face: [0, 2, -1] }); // (it ends under the lining of the corner: further back the hard top is round)
     block(C, (u, v, d = 0) => [s * (0.645 + u), 0.88 + v, -1.06 + d], 0.19, 0.34, 0.98, 0.05, L.carpet, { nw: 4, round: 2, warp: ([u, v, d]) => [u, v - (v > 0 ? 0.22 * smooth(0.25, 0.49, Math.abs(d)) : 0), d] });
     plate(C, D(-0.85, 1.165, 0.7345), box(0.62, 0.14, 0.02), L.panel, { d: 0.006, b: 0.003 }); for (const u of [-0.285, 0.285]) for (const v of [-0.045, 0.045]) bolt(C, moved(D(-0.85, 1.165, 0.7285), u, v), 0.0055);
   });
