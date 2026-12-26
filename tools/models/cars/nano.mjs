@@ -407,7 +407,7 @@ const rubber = () => {
   const post = [[0.86, 0.618], [1.06, 0.612], [1.2, 0.592], [1.36, 0.546], [1.57, 0.482]], [front, rear] = [(y) => -0.19 - 0.08 * (y - 1.06), (y) => -0.305 - 0.08 * (y - 1.06)];
   for (let i = 0; i + 1 < post.length; i++) { const [[a, u], [b, w]] = [post[i], post[i + 1]]; out.push(...face([[u, a, rear(a)], [u, a, front(a)], [w, b, front(b)], [w, b, rear(b)]], [-1, 0, 0], L.seal)); for (const [z, n] of [[front, 1], [rear, -1]]) out.push(...face([[u, a, z(a)], [u + 0.045, a, z(a)], [w + 0.045, b, z(b)], [w, b, z(b)]], [0, 0, n], L.coat)); }
   // The edge of the roof over the side windows.
-  const rail = [[0.12, 1.51, 0.53], [0, 1.548, 0.518], [-0.25, 1.575, 0.505], [-0.5, 1.56, 0.515], [-0.68, 1.52, 0.535]], over = ([z, y, x]) => [x - 0.05, y + 0.045, z], under = ([z, y, x]) => [x, y, z];
+  const rail = [[0.21, 1.483, 0.546], [0.12, 1.512, 0.531], [0, 1.548, 0.518], [-0.25, 1.575, 0.505], [-0.5, 1.56, 0.515], [-0.68, 1.525, 0.53], [-0.88, 1.475, 0.516]], over = ([z, y, x]) => [x - 0.05, y + 0.045, z], under = ([z, y, x]) => [x, y, z];
   for (let i = 0; i + 1 < rail.length; i++) out.push(...face([under(rail[i]), over(rail[i]), over(rail[i + 1]), under(rail[i + 1])], [-0.65, -0.75, 0], L.seal));
   // The frame of the door mirror, right behind the game's glass: made so simple its housing no longer meets it. (A ring: from outside one sees the same inside on every level, and there the glass is behind it.)
   const edge = (i, by) => { const a = (i + 0.5) * Math.PI / 5, c = Math.cos(a), h = Math.sin(a), k = by / (Math.abs(c) ** 2.4 + Math.abs(h) ** 2.4) ** (1 / 2.4); return [0.7897 + 0.087 * c * k, 1.1297 + 0.06 * h * k, 0.5095]; };
