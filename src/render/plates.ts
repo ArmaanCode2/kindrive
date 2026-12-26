@@ -52,7 +52,7 @@ export const PLACES: Readonly<Record<CarId, { front: PlatePlace; rear: PlatePlac
   },
   // (The rear one sits on the cover of the spare wheel: under it nobody would see it.)
   wrangler: {
-    front: { y: 0.462, lean: 0, wide: 0.42, z: same(1.989) }, rear: { y: 1.015, lean: 0, wide: 0.46, z: same(2.113) }, police: { y: 0.462, lean: 0, wide: 0.42, z: same(2.15) },
+    front: { y: 0.462, lean: 0, wide: 0.42, z: same(1.989) }, rear: { y: 1.015, lean: 0, wide: 0.46, z: same(2.113) }, police: { y: 0.462, lean: 0, wide: 0.42, z: same(2.146) },
   },
 };
 

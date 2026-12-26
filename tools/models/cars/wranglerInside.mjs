@@ -15,7 +15,7 @@ const bent = (o, step) => o.flatMap((p, i) => { const q = o[(i + 1) % o.length],
 const even = (count) => Array.from({ length: count + 1 }, (_, i) => i / count);
 
 export function inside(k, L) {
-  const kk = { ...k, L, /** The head of a bolt with its slot. */ bolt: (part, place, r = 0.006, mat = L.satin) => k.upTo(1, () => { k.lathe(part, place, [[r, 0], [r, r * 0.35], [r * 0.75, r * 0.62], [0, r * 0.7]], mat, { n: 12 }); k.upTo(0, () => k.nub(part, moved(place, 0, 0, r * 0.68), r * 1.1, r * 0.28, 0.0002, L.dull)); }), /** Stitches, from one to the next on High and Medium. */ seam: (path, up, pitch = 0.015) => k.upTo(1, () => k.stitches('cabin', path, up, L.thread, { pitch: pitch * (k.level ? 2.7 : 1.3) })) };
+  const kk = { ...k, L, /** The head of a bolt with its slot. */ bolt: (part, place, r = 0.006, mat = L.satin) => k.upTo(1, () => { k.lathe(part, place, [[r, 0], [r, r * 0.35], [r * 0.75, r * 0.62], [0, r * 0.7]], mat, { n: 12 }); k.upTo(0, () => k.nub(part, moved(place, 0, 0, r * 0.68), r * 1.1, r * 0.28, 0.0002, L.dull)); }), /** Stitches, from one to the next on High and Medium. */ seam: (path, up, pitch = 0.015) => k.upTo(1, () => k.stitches('cabin', path, up, L.thread, { pitch: pitch * (k.level ? 2.7 : 1.47) })) };
   if (k.level > 2) { afar(kk); return; }
   dash(kk); dials(kk); middle(kk); tunnel(kk); steering(kk); doors(kk); seats(kk); cage(kk); roof(kk); floor(kk);
 }
@@ -23,7 +23,7 @@ export function inside(k, L) {
 /** A round vent in a ring of silver: slats across, a knob to turn it by. */
 function vent({ L, lathe, nub, upTo, level }, place, r) {
   const C = 'cabin';
-  lathe(C, place, level > 1 ? [[r + 0.0115, -0.005], [r + 0.006, 0.0125], [r - 0.0015, 0.002]] : [[r + 0.0115, -0.012], [r + 0.0115, 0.006], [r + 0.008, 0.0115], [r + 0.004, 0.0125], [r, 0.0095], [r - 0.0015, 0.002]], (b) => (level > 1 || (b > 0 && b < 4) ? L.satin : L.hard), { n: level > 1 ? 58 : 40 });
+  lathe(C, place, level > 1 ? [[r + 0.0115, -0.005], [r + 0.006, 0.0125], [r - 0.0015, 0.002]] : [[r + 0.0115, -0.012], [r + 0.0115, 0.006], [r + 0.008, 0.0115], [r + 0.004, 0.0125], [r, 0.0095], [r - 0.0015, 0.002]], (b) => (level > 1 || (b > 0 && b < 4) ? L.satin : L.hard), { n: level > 1 ? 58 : 38 });
   lathe(C, place, level > 1 ? [[r - 0.0015, 0.002], [0, -0.01]] : [[r - 0.0015, 0.004], [r - 0.003, -0.02], [0, -0.022]], L.dull, { n: 32 });
   const rows = level > 1 ? 3 : 5; for (let i = 0; i < rows; i++) { const v = (i - (rows - 1) / 2) * (2 * r / (rows + 0.6)), w = 2 * Math.sqrt(Math.max(0, (r - 0.004) ** 2 - v * v)); nub(C, moved(place, 0, v, -0.008), w, level > 1 ? 0.007 : 0.0055, 0.012, L.hard, 0.35); }
   upTo(1, () => { nub(C, moved(place, 0, 0, -0.008), 0.0055, 2 * r - 0.01, 0.0135, L.hard, 0.6); lathe(C, moved(place, 0, 0, 0.004), [[0.0075, 0], [0.0075, 0.004], [0.006, 0.0055], [0, 0.005]], L.satin, { n: 16 }); });
@@ -76,7 +76,7 @@ function dials(k) {
   // The plate: black, with a ring of silver round each dial. The pictures lie on it.
   const count = n(28, 10), line = even(count).map((t) => { const [x, y] = arch(t * Math.PI, 0.186, 0.14); return [0.385 - x, y - 1.262]; }).reverse();
   plate(C, moved(DIALS, 0, 0, -0.006), line, L.dark, { d: 0.007, b: 0.001, n: 1, sides: false });
-  for (const [u, v, r] of RINGS) lathe(C, moved(DIALS, u, v, 0), level > 1 ? [[r + 0.006, 0], [r + 0.002, 0.009], [r - 0.001, 0.001]] : [[r + 0.0065, 0], [r + 0.0065, 0.0065], [r + 0.0045, 0.0092], [r + 0.0015, 0.0092], [r, 0.0068], [r - 0.0012, 0.0014]], (b) => (level < 2 && b === 4 ? L.hard : L.satin), { n: 44 });
+  for (const [u, v, r] of RINGS) lathe(C, moved(DIALS, u, v, 0), level > 1 ? [[r + 0.006, 0], [r + 0.002, 0.009], [r - 0.001, 0.001]] : [[r + 0.0065, 0], [r + 0.0065, 0.0065], [r + 0.0045, 0.0092], [r + 0.0015, 0.0092], [r, 0.0068], [r - 0.0012, 0.0014]], (b) => (level < 2 && b === 4 ? L.hard : L.satin), { n: 41 });
 }
 
 // ------------------------------------------------------------------ the middle: screen, vents, switches, climate

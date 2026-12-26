@@ -67,6 +67,8 @@ export function outside(k, L) {
     } });
   }
 
+  // The aerial on Low: one blade. The thin rod of the model breaks into dots there.
+  if (level === 2) { const A = (u, v, w = 0) => [-0.79 + 0.03 * w + u, 1.046 + w, 0.644 - 0.05 * w + v]; nub(B, A, 0.034, 0.034, 0.03, L.clad); nub(B, A, 0.013, 0.013, 0.89, L.steel, 0.4); }
   if (level > 2) afar({ ...k, L });
 
   // ---- what is behind the seven slots: the dark, and a net of wire that follows the face of the grille.
@@ -123,7 +125,8 @@ export function outside(k, L) {
 /** What of the black plastic one sees from far away: arches, bumpers, sills, mirrors, and the dark under the car. */
 function afar({ L, block, quad }) {
   const B = 'body', box = (x, y, z, w, h, d, mat, warp) => block(B, (u, v, q) => [x + u, y + v, z + q], w, h, d, 0, mat, warp ? { warp } : {});
-  box(0, 0.62, 1.965, 1.84, 0.2, 0.3, L.clad, ([u, v, w]) => [u, v, w > 0 ? w - 0.05 * Math.abs(u) : w]); box(0, 0.45, 1.86, 1.2, 0.2, 0.2, L.clad); box(0, 0.585, -1.7, 1.86, 0.2, 0.32, L.clad); box(0, 0.55, 0.05, 1.1, 0.3, 3.4, L.under);
+  // (The lower edge of the bumper stays over the number plate, which is drawn bigger from far off.)
+  box(0, 0.63, 1.965, 1.84, 0.18, 0.3, L.clad, ([u, v, w]) => [u, v, w > 0 ? w - 0.05 * Math.abs(u) : w]); box(0, 0.45, 1.86, 1.2, 0.2, 0.2, L.clad); box(0, 0.585, -1.7, 1.86, 0.2, 0.32, L.clad); box(0, 0.55, 0.05, 1.1, 0.3, 3.4, L.under);
   for (const s of [1, -1]) {
     box(s * 0.68, 0.45, 0.1, 0.29, 0.17, 1.4, L.clad); box(s * 0.885, 1.33, 0.33, 0.18, 0.19, 0.08, L.clad); box(s * 0.82, 1.2, 0.38, 0.1, 0.1, 0.08, L.clad);
     for (const line of [[[0.72, 0.54], [0.86, 0.79], [1.0, 0.975], [1.14, 1.035], [1.5, 1.045], [1.74, 0.965], [1.89, 0.87]], [[-0.43, 0.54], [-0.6, 0.8], [-0.74, 0.975], [-0.88, 1.012], [-1.2, 1.012], [-1.37, 0.95], [-1.57, 0.69]]]) for (let i = 0; i + 1 < line.length; i++) {
@@ -151,7 +154,7 @@ export function wheel(k, L, at) {
   plate(W, S, star(-0.0006), L.alloy, { d: 0.0075, b: 0.003, n: 2 });
   // A dark groove down each spoke.
   upTo(2, () => { for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / 5, c = Math.cos(a), s = Math.sin(a), G = (u, v, w = 0) => S(c * u - s * v, s * u + c * v, w + 0.0071); plate(W, G, corners([[0.094, -0.0075], [0.194, -0.0165], [0.194, 0.0165], [0.094, 0.0075]], level < 2 ? 0.006 : 0, n(4)), L.pocket, { d: 0.0009, b: 0.0006, n: 1, sides: false }); } });
-  lathe(W, P, level < 2 ? [[0.034, 0.078], [0.034, 0.0905], [0.0315, 0.0935], [0.0285, 0.0935], [0.027, 0.0925], [0.018, 0.0955], [0, 0.097]] : [[0.034, 0.078], [0.031, 0.0935], [0, 0.097]], L.alloy, { n: 28 });
+  lathe(W, P, level < 2 ? [[0.034, 0.078], [0.034, 0.0905], [0.0315, 0.0935], [0.0285, 0.0935], [0.027, 0.0925], [0.018, 0.0955], [0, 0.097]] : [[0.034, 0.078], [0.031, 0.0935], [0, 0.097]], L.alloy, { n: level === 1 ? 25 : 28 });
   upTo(1, () => {
     for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / 5, N = (u, v, w = 0) => S(Math.cos(a) * 0.0615 + u, Math.sin(a) * 0.0615 + v, w + 0.0075); upTo(0, () => lathe(W, N, [[0.0135, 0], [0.0132, 0.0012], [0.0098, 0.0014]], L.pocket, { n: 16 })); k.lathe(W, N, [[0.0098, 0], [0.0098, 0.013], [0.0075, 0.0165], [0, 0.0175]], MAT.disc, { n: level ? 13 : 6 }); }
     const D = (u, v, w = 0) => P(u, v, w - 0.012); lathe(W, D, [[0.157, -0.014], [0.157, 0.006], [0.155, 0.008], [0.093, 0.008], [0.088, 0.014], [0.086, 0.036], [0.08, 0.041], [0.03, 0.043]], (i) => (i < 3 ? MAT.disc : L.pocket), { n: level ? 32 : 40 });
