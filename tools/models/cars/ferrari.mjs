@@ -333,7 +333,8 @@ function heal(list, mat, s) {
   const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), beside = (e, q) => { const [a, b] = [P[e], P[(e + 1) % 8]]; return (b[0] - a[0]) * (q.p[1] - a[1]) - (b[1] - a[1]) * (q.p[2] - a[0]); }, out = [], rim = new Map(); let gone = 0;
   for (const t of list) {
     const near = t.mat === mat && t.v.every((p) => p[0] * s > 0.88) && t.v.some((p) => p[0] * s > deep(p[2], p[1]) - 0.012) && t.v.every((p) => p[0] * s > deep(p[2], p[1]) - 0.03 || Math.hypot(p[2] - z0, p[1] - y0) > 0.12);
-    if (!near) { out.push(t); continue; }
+    // (The walls of the recess that go deep: all of them lie behind the new piece.)
+    if (!near) { const c = { p: [0, 1, 2].map((i) => (t.v[0][i] + t.v[1][i] + t.v[2][i]) / 3) }; if (t.mat !== mat || c.p[0] * s < 0.8 || !P.every((_, e) => beside(e, c) > 0)) out.push(t); continue; }
     // What lies outside one edge after the other stays; the rest is within.
     let left = t.v.map((p, i) => ({ p, n: t.n[i] })); const kept = [];
     for (let e = 0; e < 8 && left.length > 2; e++) {
@@ -428,7 +429,7 @@ function blades(level) {
   }
   // The dark right behind them, round the corner to the wheel.
   const xs = level === 2 ? [0, 0.4, 0.66, 0.8, 0.88, 0.925] : [0, 0.66, 0.925], [first, fourth] = [BLADES[0], BLADES[3]].map((b) => xs.map((x) => on(x, heightOf(b, x)) ?? -1.9)), rows = [0.785, 0.47];
-  out.push(...sheet(xs.length, 1, (u, v) => { const i = Math.round(u * xs.length), y = rows[Math.round(v)]; if (i === xs.length) return [0.935, y, -1.74]; const k = (heightOf(BLADES[0], xs[i]) - y) / (heightOf(BLADES[0], xs[i]) - heightOf(BLADES[3], xs[i])); return [xs[i], y, first[i] + (fourth[i] - first[i]) * k + 0.028]; }, (u) => [u, 0, -1], L.hole));
+  out.push(...sheet(xs.length, 1, (u, v) => { const i = Math.round(u * xs.length), y = rows[Math.round(v)]; if (i === xs.length) return [0.935, y, -1.74]; const k = (heightOf(BLADES[0], xs[i]) - y) / (heightOf(BLADES[0], xs[i]) - heightOf(BLADES[3], xs[i])); return [xs[i], y, first[i] + (fourth[i] - first[i]) * k + (xs[i] < 0.85 ? 0.03 : 0.055)]; }, (u) => [u, 0, -1], L.hole));
   return out;
 }
 /** The dark band the line of light at the rear lies in, from wheel to wheel, and the inner wall of the wheel arch: one saw the sky past the wheel. */
@@ -445,14 +446,16 @@ function tail(level) {
 let all = [], room = [], rims = [], frames = [], panes = []; const outside = {}, within = {};
 /** A level out of `list` (refine.mjs, made), with the sky each point sees past `block.of`; the panels get their materials back. */
 function lit(list, shares, level, o, block, slack) {
-  const m = made(list, shares, level, o); m.mat = m.mat.map(final);
+  // (The lip of the splitter is a few large flat pieces on the simple levels: lacquered they flash like chrome.
+  // And the edge of the arches lies a little under the paint there, or it comes through in flakes.)
+  const m = made(list, shares, level, o); if (level > 1) m.mat.forEach((k, i) => { if (k === GROUPS.arch) m.p[i * 3] -= Math.sign(m.p[i * 3]) * 0.006; }); m.mat = m.mat.map((k) => (level > 1 && k === GROUPS.splitter ? L.clad : final(k)));
   const s = { ...m, ao: openness(m, [block.of], undefined, slack) }; return level ? fewer(s, EDGE[level]) : s;
 }
 /** Triangles for each panel on High, Medium, Low and from far away. */
 const G = GROUPS, PANELS = {
   bonnet: [2000, 350, 190, 40], wings: [3200, 920, 560, 170], bumper: [3000, 780, 480, 110], nose: [800, 240, 130, 30], lids: [320, 110, 80, 20], door: [2700, 730, 380, 100], side: [1400, 410, 260, 60], rear: [2500, 710, 380, 130], spoiler: [450, 130, 50, 16], hoop: [450, 160, 90, 24], blades: [2500, 740, 0, 0],
   diffuser: [4200, 1600, 620, 90], sill: [1900, 720, 280, 70], splitter: [800, 320, 170, 40], brow: [600, 310, 150, 30], deck: [1600, 670, 300, 60], cap: [140, 50, 20, 0], arch: [800, 390, 260, 20], fin: [600, 310, 120, 24], scoop: [280, 160, 110, 16], mirrors: [500, 200, 100, 30], shelf: [250, 90, 0, 0], roof: [500, 170, 80, 30],
-  lampBlack: [1900, 670, 220, 40], strip: [260, 100, 40, 12], tailBlack: [900, 390, 0, 0], stalks: [1500, 420, 150, 20], cowl: [420, 180, 80, 24], cowlSides: [500, 200, 60, 0], wiper: [700, 240, 60, 0], frames: [500, 190, 90, 24], ribs: [500, 200, 60, 0], rest: [1900, 520, 110, 0], mouth: [200, 70, 36, 14], behind: [300, 140, 110, 24], arches: [1100, 390, 140, 0], vents: [300, 110, 50, 0],
+  lampBlack: [1900, 670, 220, 40], strip: [260, 100, 40, 12], tailBlack: [900, 390, 0, 0], stalks: [1500, 420, 150, 20], cowl: [420, 180, 80, 24], cowlSides: [500, 200, 60, 0], wiper: [700, 240, 60, 0], frames: [500, 190, 90, 24], ribs: [500, 200, 60, 0], rest: [1900, 420, 110, 0], mouth: [200, 70, 36, 14], behind: [300, 140, 110, 24], arches: [1100, 390, 140, 0], vents: [300, 110, 50, 0],
 };
 const DARK = new Set(['wiper', 'frames', 'ribs', 'rest', 'mouth', 'behind', 'arches', 'vents']);
 const SHARES = [
@@ -471,7 +474,7 @@ const OURS = new Set([G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell, L.belt])
   { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.4 && y > 0.79 && z > 0.2, counts: [1900, 800, 300, 50], errors: [0.0008, 0.0014, 0.003, 0.02], small: [0, 0.01, 0.05, 0.3] },
   { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.48 && y > 0.3 && z > -0.42 && z < 0.95, counts: [7600, 2900, 900, 130], errors: [0.0009, 0.002, 0.005, 0.03], small: [0, 0.012, 0.06, 0.4] },
   { mats: [L.suede], counts: [900, 500, 260, 130], errors: [0.002, 0.004, 0.01, 0.04], small: [0, 0.02, 0.15, 0.4], dull: true },
-  { mats: null, counts: [6500, 2100, 400, 70], errors: [0.001, 0.0025, 0.008, 0.04], small: [0, 0.014, 0.09, 0.4] },
+  { mats: null, counts: [6500, 1850, 400, 70], errors: [0.001, 0.0025, 0.008, 0.04], small: [0, 0.014, 0.09, 0.4] },
 ];
 function cabin(level) {
   within.of ??= simplify(weld([...room, ...seats(2)]), 16000);
