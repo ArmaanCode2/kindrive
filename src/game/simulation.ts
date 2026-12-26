@@ -21,7 +21,7 @@
 import { DEFAULT_TRAFFIC, setTrafficAmount, type TrafficAmount, type TrafficLevel } from '../traffic/conveyor';
 import { conditionsAt, FINE_DAY, newConditions, wetGrip, type SkyChoice } from '../world/conditions';
 import { hashInts } from '../core/prng';
-import { approach, smoothSteer, STICK_RATE, stickSteer } from '../input/steering';
+import { approach, AS_BUILT, carAnswer, smoothSteer, STICK_RATE, stickSteer } from '../input/steering';
 import { CRASH_DETECT_GRACE_MS, RESUME_GHOST_MOST_MS, RESUME_GHOST_MS, RUN_START_Z, spawnSlot, type BodyState, type CrashReport } from '../net/protocol';
 import { PHYSICS_DT, PhysicsWorld, type RAPIER } from '../physics/physics';
 import { RagdollPool } from '../physics/ragdoll';
@@ -346,6 +346,10 @@ export class Simulation {
       c.handbrake = input.handbrake;
       if (input.analog && input.stick) c.steer = approach(c.steer, stickSteer(input.steer, this.car.speed), STICK_RATE * PHYSICS_DT);
       else c.steer = input.analog ? input.steer : smoothSteer(c.steer, input.steer, PHYSICS_DT, this.car.speed);
+      // The player's own car answers as they like it; whatever steers by numbers knows the car as it is built.
+      const answer = input.analog && !input.stick ? AS_BUILT : carAnswer();
+      this.car.turnIn = answer.turnIn;
+      this.car.bite = answer.bite;
       if (input.shift) this.car.drivetrain.shift(input.shift);
     }
     if (input.shift) input.shift = 0;

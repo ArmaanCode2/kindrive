@@ -85,6 +85,13 @@ describe('driving settings (P6)', () => {
     expect(store.get().controls.steeringSensitivity).toBe(1.2);
   });
 
+  it('the top of the steering slider is still there after a reload, and nothing above it', () => {
+    const data = new Map<string, string>(), storage: SettingsStorage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => { data.set(k, v); } };
+    new SettingsStore(storage).update({ controls: { steeringSensitivity: 2 } });
+    expect(new SettingsStore(storage).get().controls.steeringSensitivity).toBe(2);
+    expect(sanitizeSettings({ controls: { steeringSensitivity: 7 } }).controls.steeringSensitivity).toBe(2);
+  });
+
   it('a choice from before the new cars still counts, and each kind of car remembers the one picked last', () => {
     expect(sanitizeSettings({ driving: { car: 'sedan' } }).driving.car).toBe('fortuner');
     const store = new SettingsStore({ getItem: () => null, setItem: () => {} });

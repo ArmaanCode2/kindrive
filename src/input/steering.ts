@@ -2,9 +2,10 @@
 // Full lock takes 0.15 s when parking and up to 0.26 s at highway speed, so a quick tap at
 // 130 km/h is a lane change rather than a swerve. The wheel returns to centre in 0.1 s.
 //
-// Steering sensitivity (settings, 0.5..1.5) scales how fast the wheel turns in from the keyboard
-// (never the return to centre, never the maximum lock), and shapes the gamepad stick's response
-// curve. At 1 both are exactly the behaviour from before settings existed.
+// Steering sensitivity (settings, 0.5..2) scales how fast the wheel turns in from the keyboard (never the
+// return to centre), shapes the gamepad stick's response curve, and says how the car answers: how soon it
+// takes up the turning and how hard it corners (setSteering). The wheel alone was not enough: the tyres are
+// at their most 0.15 s after a key, so a quicker wheel turns nobody sooner (temp/tools/turnin.ts).
 
 const RETURN = 1 / 0.1;
 
@@ -21,6 +22,33 @@ export function setKeyboardSteerRate(sensitivity: number): void {
 
 export function keyboardSteerRate(): number {
   return keyboardRate;
+}
+
+/** How the car answers a driver (PlayerCar.turnIn and .bite). */
+export interface CarAnswer { turnIn: number; bite: number }
+/** Sensitivity, turn-in time, bite; a straight line between them. */
+const ANSWERS: readonly (readonly [number, number, number])[] = [[0.5, 1, 1], [1, 0.6, 1.2], [1.5, 0.3, 1.5], [2, 0.15, 1.8]];
+/** The car as it is built: for whoever drives by numbers (bots, the roll-out after a finish), tests, and before there are settings. */
+export const AS_BUILT: Readonly<CarAnswer> = { turnIn: 1, bite: 1 };
+let answer: Readonly<CarAnswer> = AS_BUILT;
+
+export function answerAt(sensitivity: number): CarAnswer {
+  const s = Number.isFinite(sensitivity) ? Math.min(2, Math.max(0.5, sensitivity)) : 1;
+  let i = 1;
+  while (i < ANSWERS.length - 1 && s > ANSWERS[i][0]) i++;
+  const [s0, turn0, bite0] = ANSWERS[i - 1], [s1, turn1, bite1] = ANSWERS[i], t = (s - s0) / (s1 - s0);
+  return { turnIn: turn0 + (turn1 - turn0) * t, bite: bite0 + (bite1 - bite0) * t };
+}
+
+/** The player's steering sensitivity: the wheel and the car. Only the browser's InputManager calls it. */
+export function setSteering(sensitivity: number): void {
+  setKeyboardSteerRate(sensitivity);
+  answer = answerAt(sensitivity);
+}
+
+/** How the car answers this page's player. */
+export function carAnswer(): Readonly<CarAnswer> {
+  return answer;
 }
 
 function riseRate(speed: number): number {
@@ -68,9 +96,10 @@ export function applyDeadzone(v: number, deadzone: number): number {
 /**
  * Stick steering response for the steering-sensitivity setting: |v|^(1/s) with the sign kept. The
  * identity at 1; above 1 a small deflection steers more, below 1 less (finer control near centre).
- * Full deflection is always full lock.
+ * Full deflection is always full lock. Never more than at 1.5: with a car that corners harder as well, a stick
+ * would be all or nothing.
  */
 export function stickResponse(v: number, sensitivity: number): number {
   if (sensitivity === 1 || v === 0) return v;
-  return Math.sign(v) * Math.pow(Math.abs(v), 1 / sensitivity);
+  return Math.sign(v) * Math.pow(Math.abs(v), 1 / Math.min(1.5, sensitivity));
 }

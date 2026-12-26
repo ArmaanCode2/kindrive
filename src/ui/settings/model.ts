@@ -255,8 +255,8 @@ export const SECTIONS: readonly SectionSpec[] = [
       },
       percent(
         'steering', 'Steering sensitivity',
-        'How fast the wheel turns with the keys, and how much a small stick movement steers.',
-        50, 150, 5, (s) => s.controls.steeringSensitivity, (v) => ({ controls: { steeringSensitivity: v } }),
+        'How quickly you steer: how fast the wheel turns, and how hard the car turns with it. Raise it to change lanes sooner, lower it for a calm car.',
+        50, 200, 5, (s) => s.controls.steeringSensitivity, (v) => ({ controls: { steeringSensitivity: v } }),
       ),
       percent(
         'deadzone', 'Gamepad dead zone',

@@ -167,6 +167,8 @@ The gearbox is automatic unless you switch it to manual. Four driving aids are o
 
 With the aids off, a fast lane change can spin the car.
 
+**Steering sensitivity** (settings, **Controls**, 50 to 200 %) says how quickly you steer: how fast the wheel turns and how hard the car turns with it. At 100 % the next lane is about 0.8 s away at 150 km/h, at 200 % about 0.65 s, and at 50 % the car is at its calmest. It works for keys and gamepad, changes neither speed nor brakes, and the car does not slide more with it, not even in a storm. Everybody picks their own.
+
 ## Weather and time of day
 
 Every run has its own weather and time of day. By default both are random: the weather changes every few minutes and the clock runs on, 20 minutes for every minute you drive. In the start menu you can pick both for solo runs; in a room the leader picks them in the lobby, and everyone gets the same.

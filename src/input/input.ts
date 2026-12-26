@@ -7,7 +7,7 @@
 // Player settings (setControls): steering sensitivity (keyboard wheel speed and stick response curve,
 // see steering.ts) and the stick dead zone. Mouse sensitivity and invert-look are applied by the
 // camera code, not here. setBlocked(true) while a dialog (settings) has the keyboard.
-import { applyDeadzone, setKeyboardSteerRate, stickResponse } from './steering';
+import { applyDeadzone, setSteering, stickResponse } from './steering';
 
 export interface FrameInput {
   throttle: number;
@@ -208,9 +208,9 @@ export class InputManager {
 
   /** Apply the player's control settings (steering sensitivity, stick dead zone). */
   setControls(c: ControlOptions): void {
-    this.sensitivity = clamp(c.steeringSensitivity, 0.5, 1.5, 1);
+    this.sensitivity = clamp(c.steeringSensitivity, 0.5, 2, 1);
     this.deadzone = clamp(c.gamepadDeadzone, 0, 0.3, DEFAULT_DEADZONE);
-    setKeyboardSteerRate(this.sensitivity);
+    setSteering(this.sensitivity);
     this.rumbles = c.gamepadRumble ?? true;
   }
 

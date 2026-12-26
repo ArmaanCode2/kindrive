@@ -48,7 +48,7 @@ export interface GameSettings {
   /** Solo runs go on after a crash, from the next one on (in a room the leader chooses). */
   endless: boolean;
   controls: {
-    /** Multiplier on keyboard and gamepad steering, 0.5..1.5. */
+    /** How quickly wheel and car answer, 0.5..2 (input/steering.ts). */
     steeringSensitivity: number;
     /** Gamepad stick dead zone, 0..0.3. */
     gamepadDeadzone: number;
@@ -159,7 +159,7 @@ export function sanitizeSettings(raw: unknown): GameSettings {
     traffic: pick(r.traffic, TRAFFIC_LEVELS, D.traffic),
     endless: bool(r.endless, D.endless),
     controls: {
-      steeringSensitivity: num(c.steeringSensitivity, 0.5, 1.5, D.controls.steeringSensitivity),
+      steeringSensitivity: num(c.steeringSensitivity, 0.5, 2, D.controls.steeringSensitivity),
       gamepadDeadzone: num(c.gamepadDeadzone, 0, 0.3, D.controls.gamepadDeadzone),
       gamepadRumble: bool(c.gamepadRumble, D.controls.gamepadRumble),
       invertLook: bool(c.invertLook, D.controls.invertLook),

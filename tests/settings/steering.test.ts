@@ -2,7 +2,7 @@
 // wheel speed. At the defaults (sensitivity 1, dead zone 0.12) the game must steer exactly as before.
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  applyDeadzone, keyboardSteerRate, setKeyboardSteerRate, smoothSteer, stickResponse,
+  answerAt, applyDeadzone, AS_BUILT, carAnswer, keyboardSteerRate, setKeyboardSteerRate, setSteering, smoothSteer, stickResponse,
 } from '../../src/input/steering';
 
 /** The dead zone input.ts used before settings existed (STICK_DEADZONE = 0.12). */
@@ -48,7 +48,7 @@ describe('stick steering response', () => {
   });
 
   it('reaches full lock at full deflection at every sensitivity', () => {
-    for (const s of [0.5, 0.75, 1, 1.25, 1.5]) {
+    for (const s of [0.5, 0.75, 1, 1.25, 1.5, 2]) {
       expect(stickResponse(1, s)).toBe(1);
       expect(stickResponse(-1, s)).toBe(-1);
       expect(stickResponse(0, s)).toBe(0);
@@ -59,6 +59,10 @@ describe('stick steering response', () => {
     expect(stickResponse(0.5, 1.5)).toBeGreaterThan(0.6);
     expect(stickResponse(0.5, 0.5)).toBeCloseTo(0.25, 9);
     expect(stickResponse(-0.5, 1.5)).toBe(-stickResponse(0.5, 1.5));
+  });
+
+  it('gets no steeper past 1.5: the car corners harder there, and the stick must not become a switch', () => {
+    for (const v of [0.1, 0.3, 0.5, 0.9]) expect(stickResponse(v, 2)).toBe(stickResponse(v, 1.5));
   });
 
   it('is monotonic, so more stick always means more steering', () => {
@@ -120,6 +124,38 @@ describe('keyboard steering sensitivity (wheel speed)', () => {
     setKeyboardSteerRate(Number.NaN);
     expect(keyboardSteerRate()).toBe(1);
     setKeyboardSteerRate(9);
-    expect(keyboardSteerRate()).toBe(1.5);
+    expect(keyboardSteerRate()).toBe(2);
+  });
+});
+
+describe('how the car answers', () => {
+  // (First: nothing in this file has set it yet, as for bots, the server and every other test.)
+  it('is as it is built until there are settings', () => {
+    expect(carAnswer()).toBe(AS_BUILT);
+  });
+
+  it('comes sooner and harder with every step of the slider, and is a little quicker than built at 100 %', () => {
+    let before = answerAt(0.5);
+    expect(before).toEqual({ turnIn: 1, bite: 1 });
+    for (let percent = 55; percent <= 200; percent += 5) {
+      const now = answerAt(percent / 100);
+      expect(now.turnIn, `${percent} %`).toBeLessThan(before.turnIn);
+      expect(now.bite, `${percent} %`).toBeGreaterThan(before.bite);
+      before = now;
+    }
+    expect(answerAt(1).bite).toBeCloseTo(1.2, 9);
+    expect(before.bite).toBeCloseTo(1.8, 9);
+  });
+
+  it('keeps within its ends', () => {
+    expect(answerAt(9)).toEqual(answerAt(2));
+    expect(answerAt(-3)).toEqual(answerAt(0.5));
+    expect(answerAt(Number.NaN)).toEqual(answerAt(1));
+  });
+
+  it('is set together with the wheel', () => {
+    setSteering(2);
+    expect(keyboardSteerRate()).toBe(2);
+    expect(carAnswer()).toEqual(answerAt(2));
   });
 });
