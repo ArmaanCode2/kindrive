@@ -143,8 +143,8 @@ function fastRim(id: CarId, wanted: number): THREE.BufferGeometry {
 /** The size of a rear wheel in front wheels: across, and up and along. */
 export const rearWheel = (id: CarId): readonly [number, number] => [SHAPES[id].rear.width / SHAPES[id].front.width, SHAPES[id].rear.radius / SHAPES[id].front.radius];
 
-/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high (less than 0: it ends over the axle, and so does the wall behind the wheel): the front ones, the rear ones. */
-const ARCH: Partial<Record<CarId, readonly [number, number]>> = { alto: [0.03, 0.03], nano: [0.03, -0.12] };
+/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high (0 or less: it ends there or over the axle, and so does the wall behind the wheel, which else hangs a little lower): the front ones, the rear ones. */
+const ARCH: Partial<Record<CarId, readonly [number, number]>> = { alto: [0.03, 0.03], nano: [0, -0.12] };
 /** The dark lining over a wheel, seen from below and from the side: half a tube, open where the wheel is. */
 function arches(id: CarId): THREE.BufferGeometry[] {
   const s = SHAPES[id], out: THREE.BufferGeometry[] = [];
@@ -157,7 +157,7 @@ function arches(id: CarId): THREE.BufferGeometry[] {
     }
     const inner = p.length / 3; // the wall behind the wheel
     for (let i = 0; i <= steps; i++) { p.push(p[i * 6], p[i * 6 + 1], p[i * 6 + 2]); n.push(side * 127, 0, 0); }
-    p.push(side * inside, w.radius + (under < 0 ? Math.sin(-under) * r : -0.1), z); n.push(side * 127, 0, 0);
+    p.push(side * inside, w.radius + (under <= 0 ? Math.sin(-under) * r : -0.1), z); n.push(side * 127, 0, 0);
     for (let i = 0; i < steps; i++) t.push(...(side > 0 ? [inner + steps + 1, inner + i + 1, inner + i] : [inner + steps + 1, inner + i, inner + i + 1]));
     const count = p.length / 3;
     out.push(geometry({ p: Float32Array.from(p), n: Int8Array.from(n), m: new Uint8Array(count).fill(MAT.trim), a: new Uint8Array(count).fill(40), t: Uint16Array.from(t) }));

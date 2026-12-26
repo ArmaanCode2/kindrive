@@ -92,7 +92,7 @@ function found(m: Maps): Places {
   let low = 0.5, belt = 0.6; while (low > 0.1 && whatAt(m.left, 0, low - 0.02) === PAINT) low -= 0.02; while (belt < 1.2 && whatAt(m.left, 0, belt + 0.02) === PAINT) belt += 0.02;
   const wide = wordLength(WORD), lean = LEAN;
   // Between the slanting ends of the white, over the band. (The doors of a small car are so short that the word would run into a handle: there it is a little smaller and stays below them.)
-  const side = fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, small ? 0.27 : 0.3, (front + rear) / 2, small ? BAND[1] + 0.17 : (BAND[1] + belt) / 2, false, small ? 0.012 : 0.04);
+  const side = fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, small ? 0.27 : 0.3, (front + rear) / 2, small ? BAND[1] + 0.17 : (BAND[1] + belt) / 2, false, 0.04);
   // Ahead of the windscreen and behind the cabin, seen from above (across the car, and along it): in the middle, or not at all.
   const middle = (from: number, to: number, most: number): Word => {
     const x = (wide * most) / 2 + 0.03, on = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.001, MIDDLE);
@@ -209,7 +209,7 @@ export class Livery {
     for (const v of [L.left, L.right]) s.fill(x, y0 + v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i));
     const roof = smoothed(maps.top, 0.8), nose = smoothed(maps.front, 2.1), tail = smoothed(maps.rear, -2.1);
     // (Beside the doors of a small car nothing but its sill and the hollows of its handles looks up; under its bumpers one would see through to the white of the doors; and what looks back so far out are edges in the doors: dark, or they would be thin lines in the player's colour.)
-    const sill = p.small ? 0.62 : 9, end = p.small ? 1.25 : -9;
+    const sill = p.small ? 0.6 : 9, end = p.small ? 1.25 : -9;
     s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, Math.abs(b - L.x0) > sill ? 0.3 : roof(b - L.x0, z), i); });
     s.fill(x, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(Math.max(end, nose(a - L.x0, y)), y, i));
     s.fill(x + L.rear, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(p.small && y > BAND[1] && Math.abs(a - L.x0) > 0.66 ? end : Math.min(-end, tail(a - L.x0, y)), y, i));

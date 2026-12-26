@@ -300,8 +300,9 @@ function doorLines(paint) {
   const bends = (l) => { if (l.length < 3) return l; const [a, b] = [l[0], l.at(-1)], long = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; let most = 0, at = 0; l.forEach((p, i) => { const f = Math.hypot(p[0] - a[0], p[1] - a[1]) / long, off = Math.hypot(...p.map((v, k) => v - a[k] - (b[k] - a[k]) * f)); if (off > most) { most = off; at = i; } }); return most < 0.001 ? [a, b] : [...bends(l.slice(0, at + 1)), ...bends(l.slice(at)).slice(1)]; };
   for (const path of lines) {
     const fine = path.flatMap((p, i) => { const q = path[i + 1]; if (!q) return [p]; const n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 0.008)); return Array.from({ length: n }, (_, k) => p.map((v, j) => v + (q[j] - v) * k / n)); }), l = bends(fine.map(([y, z, x]) => [y, z, on(y, z, x)]));
-    const at = l.map(([y, z, x], i) => { const [p, q] = [l[Math.max(0, i - 1)], l[Math.min(l.length - 1, i + 1)]], d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = -(q[1] - p[1]) / d * half, w = (q[0] - p[0]) / d * half; return [[y + u, z + w], [y - u, z - w]].map(([a, b]) => [Math.max(x, on(a, b, x)) + 0.004, a, b]); });
-    for (let i = 0; i + 1 < at.length; i++) out.push(...face([at[i][0], at[i + 1][0], at[i + 1][1], at[i][1]], [1, 0, 0], L.line));
+    const at = l.map(([y, z, x], i) => { const [p, q] = [l[Math.max(0, i - 1)], l[Math.min(l.length - 1, i + 1)]], d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = -(q[1] - p[1]) / d * half, w = (q[0] - p[0]) / d * half; return [[y + u, z + w, 0.0025], [y, z, 0.0065], [y - u, z - w, 0.0025]].map(([a, b, up]) => [Math.max(x, on(a, b, x)) + up, a, b]); });
+    // (Its middle stands out: seen from ahead or from behind a flat one is thinner than a pixel, and on Low, where nothing is smoothed, it falls to dashes.)
+    for (let i = 0; i + 1 < at.length; i++) for (const k of [0, 1]) out.push(...face([at[i][k], at[i + 1][k], at[i + 1][k + 1], at[i][k + 1]], [1, 0, 0], L.line));
   }
   console.log('door lines', out.length); return pair(out);
 }
@@ -371,7 +372,9 @@ function hexagons({ A, line, y0, y1, opening, z, way, but }) {
 }
 /** Before the engine, over the whole width behind the number plate, on a dark sheet; and in the front grille behind its bars. */
 function nets(level) {
-  const half = (y) => 0.51 - 0.02 * (y - 0.45) / 0.055 - 0.045 * Math.max(0, (y - 0.515) / 0.036) ** 2, z = (x) => -1.5275 + 0.0975 * x * x, out = sheet(level > 2 ? 4 : 10, 1, (u, v) => { const x = (2 * u - 1) * 0.515; return [x, 0.44 + 0.12 * v, z(x) + 0.008]; }, [0, 0, -1], L.hole); if (level > 2) return out;
+  const half = (y) => 0.51 - 0.02 * (y - 0.45) / 0.055 - 0.045 * Math.max(0, (y - 0.515) / 0.036) ** 2, z = (x) => -1.5275 + 0.0975 * x * x, out = sheet(level > 2 ? 4 : 10, 1, (u, v) => { const x = (2 * u - 1) * 0.515; return [x, 0.44 + 0.12 * v, z(x) + 0.008]; }, [0, 0, -1], L.hole);
+  // (On the simple levels the dark sheet behind the front grille by hand, too: that of the model fell apart, and one saw the floor through the grille.)
+  if (level > 1) out.push(...sheet(level > 2 ? 3 : 5, 1, (u, v) => { const x = (2 * u - 1) * 0.475; return [x, 0.262 + 0.155 * v, 1.437 - 0.2 * x * x]; }, [0, 0, 1], L.hole)); if (level > 2) return out;
   out.push(...hexagons({ A: [0.0105, 0.0135, 0.024][level], line: [0.0013, 0.0016, 0.0025][level], y0: 0.444, y1: 0.557, opening: (y) => half(y) + 0.004, z, way: -1, but: (x, y) => Math.abs(x) < 0.21 && y > 0.455 && y < 0.545 }));
   if (level < 2) out.push(...hexagons({ A: [0.014, 0.019][level], line: [0.0014, 0.0018][level], y0: 0.276, y1: 0.41, opening: () => 0.462, z: (x) => 1.44 - 0.2 * x * x, way: 1 }));
   return out;
@@ -382,7 +385,7 @@ const panes = (level) => { const n = [28, 20, 12, 8][level]; return pair(face(Ar
 /** Triangles for each kind of material on High, Medium, Low and from far away, how far a point may move, and below which size a piece goes (m). */
 const SHARES = [
   { mats: [MAT.paint], counts: [21000, 0, 0, 700], errors: [0.0005, 0, 0, 0.05], soft: 0.6 },
-  { mats: [L.clad, L.frame, L.seal, MAT.black], counts: [8200, 2400, 1130, 260], errors: [0.0005, 0.0025, 0.008, 0.05], small: [0, 0.02, 0.1, 0.5], dull: true },
+  { mats: [L.clad, L.frame, L.seal, MAT.black], counts: [8200, 2400, 1070, 260], errors: [0.0005, 0.0025, 0.008, 0.05], small: [0, 0.02, 0.1, 0.5], dull: true },
   { mats: [MAT.led], counts: [2400, 850, 240, 0], errors: [0.0006, 0.001, 0.003, 0] },
   // (Each lamp has a share of its own: in one pot those with many small faces took it all, and the others tore.)
   { mats: [L.honey], counts: [1100, 420, 120, 40], errors: [0.0005, 0.002, 0.004, 0.02] },
@@ -426,7 +429,7 @@ function exhaust(level) {
 /** The aerial for Medium and Low, two crossed blades: a round one so thin falls to dots when it is made simpler. */
 const aerial = (t) => t.mat === L.frame && t.v.every(([x, y, z]) => Math.abs(x) < 0.01 && y > 1.598 && z < -0.93 && z > -1.09);
 const mast = () => [[[1, 0, 0], [0, 0.7, 0.7]], [[0, 0.7, 0.7], [1, 0, 0]]].flatMap(([w, n]) => { const at = (y, z, by) => [w[0] * by, y + w[1] * by, z + w[2] * by], l = face([at(1.6, -0.94, -0.0042), at(1.6, -0.94, 0.0042), at(1.737, -1.077, 0.003), at(1.737, -1.077, -0.003)], n, L.frame); return [...l, ...l.map(flipped)]; });
-const body = (level) => { const paint = level === 1 || level === 2 ? smoothPaint(level) : []; return madeLit(all.map((t) => (level > 1 && [L.house, L.bowl, L.socket, L.ring].includes(t.mat) ? { ...t, mat: L.calm } : t)).filter((t) => t.mat !== L.mirror && !(level && aerial(t)) && !(level > 1 && (t.mat === L.frame && rearWiper(t) || t.mat === L.seal && mount(t) && t.v.some((p) => p[1] > 1.2)))), SHARES, level, { what: 'body', keep: level < 2 ? [L.hole] : [], extra: [...nets(level), ...panes(level), ...doorBands[level], ...paint, ...(level === 1 || level === 2 ? mast() : []), ...(level === 2 ? doorLines(paint) : []), ...small(level), ...exhaust(level)] }, outside); };
+const body = (level) => { const paint = level === 1 || level === 2 ? smoothPaint(level) : []; return madeLit(all.map((t) => (level > 1 && [L.house, L.bowl, L.socket, L.ring].includes(t.mat) ? { ...t, mat: L.calm } : t)).filter((t) => t.mat !== L.mirror && !(level && aerial(t)) && !(level > 1 && (t.mat === L.hole || t.mat === L.frame && rearWiper(t) || t.mat === L.seal && mount(t) && t.v.some((p) => p[1] > 1.2)))), SHARES, level, { what: 'body', keep: level < 2 ? [L.hole] : [], extra: [...nets(level), ...panes(level), ...doorBands[level], ...paint, ...(level === 1 || level === 2 ? mast() : []), ...(level === 2 ? doorLines(paint) : []), ...small(level), ...exhaust(level)] }, outside); };
 const ROOM = [
   // (The dash first: on Low the driver looks at it all the time.)
   { mats: [L.hard, L.gloss, L.hide, L.seal, L.frame], where: ([x, y, z]) => z > 0.4 && y > 0.6 && y < 1.33 && Math.abs(x) < 0.66, counts: [11500, 2250, 950, 150], errors: [0.0005, 0.0012, 0.0024, 0.03], small: [0, 0.008, 0.03, 0.2], dull: true },
@@ -457,7 +460,7 @@ function housing(level) {
   ring(inner, rim, L.frame, [0, 0, -1]); ring(rim, edge, L.coat, [0, 0, -1]); ring(edge, wide, L.coat); ring(wide, back, L.coat); ring(back, end, L.coat);
   out.push(...face(Array.from({ length: n }, (_, i) => at(i, end)), [0, 0, 1], L.coat));
   // Its foot: from the door up into the shell, wide along the car and thin across it; where it meets the shell it is painted, too.
-  const foot = [[0.895, 0.678, 0.702, 0.526, 0.606], [0.93, 0.682, 0.71, 0.52, 0.605], [0.97, 0.682, 0.722, 0.514, 0.592], [1.0, 0.687, 0.73, 0.512, 0.582], [1.03, 0.697, 0.739, 0.511, 0.573], [1.05, 0.703, 0.747, 0.511, 0.568], [1.105, 0.72, 0.775, 0.514, 0.558]].filter((_, i) => level < 2 || i !== 2 && i !== 4), sides = level < 2 ? 12 : 8;
+  const foot = [[0.895, 0.678, 0.702, 0.526, 0.606], [0.93, 0.682, 0.71, 0.52, 0.605], [0.97, 0.682, 0.722, 0.514, 0.592], [1.0, 0.687, 0.73, 0.512, 0.582], [1.03, 0.697, 0.739, 0.511, 0.573], [1.05, 0.703, 0.747, 0.511, 0.568], [1.105, 0.72, 0.775, 0.514, 0.558]].filter((_, i) => level < 2 || i !== 2 && i !== 4), sides = level < 2 ? 12 : 6;
   const on = ([y, x0, x1, z0, z1], i) => { const a = ((i + 0.5) / sides) * 2 * Math.PI, k = (v) => Math.sign(v) * Math.abs(v) ** 0.6; return [(x0 + x1) / 2 + k(Math.cos(a)) * (x1 - x0) / 2, y, (z0 + z1) / 2 + k(Math.sin(a)) * (z1 - z0) / 2]; }, turn = (i) => { const a = ((i + 0.5) / sides) * 2 * Math.PI; return [Math.cos(a), -0.2, Math.sin(a) * 0.6]; };
   for (let k = 0; k + 1 < foot.length; k++) for (let i = 0; i < sides; i++) { const l = [on(foot[k], i), on(foot[k], i + 1), on(foot[k + 1], i + 1), on(foot[k + 1], i)], m = turn(i + 0.5); out.push(...face(l, m, k + 2 < foot.length ? L.clad : L.coat, [turn(i), turn(i + 1), turn(i + 1), turn(i)])); }
   return pair(out);
