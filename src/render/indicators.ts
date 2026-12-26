@@ -8,8 +8,11 @@ import { skin } from './skin';
 
 /** Hazard lights blink this often (ms per on+off cycle). */
 export const HAZARD_PERIOD_MS = 760;
-/** Of that they fill for so long, from the inner end to the outer one, stay full until the half of it, and go out at once. */
-export const HAZARD_FILL_MS = 230;
+/**
+ * Of that they fill for so long, from the inner end to the outer one, stay full until the half of it, and go out at once. That is the
+ * rule for running indicators on real cars, too (UN R148: outward, done after 200 ms at most, every part lit until the end, then all off).
+ */
+export const HAZARD_FILL_MS = 200;
 /** So much of them is there with the first picture. */
 const FIRST = 0.06;
 
@@ -24,25 +27,65 @@ export function hazardFill(nowMs: number): number {
 
 // ------------------------------------------------------------------ where they are
 
-/** One cut across a lamp: its one edge and its other edge, metres. */
-export type Cut = readonly [a: number, aUp: number, b: number, bUp: number];
+/**
+ * One cut across a lamp, metres: its one edge, its other edge, and how far out it lies there. The bodywork of a level may have a hole at
+ * that place, or something else in front or behind: only where it is within NEAR of `out` the light lies on it, else as far out as said here.
+ */
+export type Cut = readonly [a: number, aUp: number, b: number, bUp: number, out?: number];
 /**
  * One lamp of the left side. `cuts` run from its inner end to its outer one, the way it fills; places are x and height over the road, as
- * seen from ahead ('front', and 'mirror' for one that faces ahead on a door mirror) or from behind ('rear'), or z and height for one that is
- * seen from the side ('side'). `leds`: so many lights one beside the other; 1: a bulb in its middle; left out: evenly lit all along.
- * `red`: it is no amber one. `on`: the part of the filling in which it comes on (left out: all of it).
+ * seen from ahead ('front') or from behind ('rear'), with `out` along z; or z and height for one that is seen from the side ('side': on the
+ * wing or the door mirror), with `out` along x. `leds`: so many lights one beside the other; 1: a bulb in its middle; left out: evenly lit
+ * all along. `red`: it is no amber one. `on`: the part of the filling in which it comes on (left out: all of it).
  */
-export interface Lamp { at: 'front' | 'rear' | 'side' | 'mirror'; cuts: readonly Cut[]; leds?: number; red?: boolean; on?: readonly [from: number, to: number] }
+export interface Lamp { at: 'front' | 'rear' | 'side'; cuts: readonly Cut[]; leds?: number; red?: boolean; on?: readonly [from: number, to: number] }
 
 /** A round or oval lamp around (x, up). */
 export const oval = (x: number, up: number, wide: number, high = wide): Cut[] =>
   Array.from({ length: 9 }, (_, i) => { const a = (i / 8) * Math.PI, u = x - Math.cos(a) * wide, h = Math.sin(a) * high; return [u, up - h, u, up + h]; });
+/** A line of light, `wide` all along, through these places (x or z, height, how far out). */
+export const line = (wide: number, path: readonly (readonly [number, number, number])[]): Cut[] => path.map(([x, y, out], i) => {
+  const a = path[Math.max(0, i - 1)], b = path[Math.min(path.length - 1, i + 1)], long = Math.hypot(b[0] - a[0], b[1] - a[1]), way = b[0] < a[0] ? -1 : 1, u = (way * wide * (b[1] - a[1])) / long / 2, v = (way * wide * (b[0] - a[0])) / long / 2;
+  return [x + u, y - v, x - u, y + v, out];
+});
+/** Mirrors and wings come on with the end of it. */
+const LAST = [0.6, 1] as const;
 
 /**
  * The lamps of each car. This is the only place that says where they are: the light, the glow over it and `lampsAt` (heroCars.ts) all go
  * by it. By the name of the car, so that one can stand here before the car itself does; a car that is not here has one at the place `lampsAt` gives.
  */
 export const INDICATORS: Readonly<Record<string, readonly Lamp[]>> = {
+  // A bulb each: before the black sheet under the white L, and in the lowest clear field of the tail lamp; the mirror.
+  swift: [
+    { at: 'front', leds: 1, cuts: [[0.571, 0.665, 0.571, 0.667, 1.775], [0.587, 0.654, 0.587, 0.667, 1.747], [0.603, 0.648, 0.603, 0.669, 1.738], [0.635, 0.649, 0.635, 0.671, 1.718], [0.667, 0.652, 0.667, 0.674, 1.698], [0.698, 0.656, 0.698, 0.678, 1.679], [0.714, 0.66, 0.714, 0.68, 1.669], [0.73, 0.68, 0.73, 0.682, 1.661]] },
+    { at: 'rear', leds: 1, cuts: [[0.569, 0.77, 0.569, 0.773, -1.82], [0.578, 0.769, 0.578, 0.782, -1.819], [0.596, 0.768, 0.596, 0.783, -1.802], [0.614, 0.767, 0.614, 0.783, -1.791], [0.654, 0.764, 0.654, 0.784, -1.782], [0.69, 0.761, 0.69, 0.785, -1.787], [0.725, 0.759, 0.725, 0.785, -1.797], [0.74, 0.76, 0.74, 0.773, -1.799]] },
+    { at: 'side', on: LAST, cuts: [[0.527, 1.033, 0.527, 1.037, 0.885], [0.51, 1.022, 0.51, 1.042, 0.905], [0.493, 1.023, 0.493, 1.045, 0.923], [0.476, 1.025, 0.476, 1.047, 0.933], [0.459, 1.026, 0.459, 1.049, 0.94], [0.442, 1.027, 0.442, 1.051, 0.941], [0.425, 1.045, 0.425, 1.052, 0.939]] },
+  ],
+  // Rows of small lights that run on the real one, too: low in the bumper, and the clear band in the red lamp, round the corner; the mirror.
+  fortuner: [
+    { at: 'front', leds: 11, cuts: [[0.55, 0.534, 0.55, 0.538, 2.211], [0.576, 0.511, 0.576, 0.54, 2.202], [0.601, 0.511, 0.601, 0.541, 2.189], [0.653, 0.514, 0.653, 0.543, 2.153], [0.705, 0.516, 0.705, 0.546, 2.113], [0.757, 0.518, 0.757, 0.547, 2.067], [0.782, 0.52, 0.782, 0.549, 2.042], [0.808, 0.53, 0.808, 0.546, 2.015]] },
+    { at: 'rear', leds: 18, cuts: [[0.428, 1.226, 0.428, 1.23, -2.284], [0.462, 1.22, 0.462, 1.236, -2.282], [0.497, 1.217, 0.497, 1.237, -2.274], [0.566, 1.217, 0.566, 1.239, -2.254], [0.636, 1.217, 0.636, 1.241, -2.227], [0.707, 1.218, 0.707, 1.243, -2.19], [0.776, 1.217, 0.776, 1.245, -2.135], [0.811, 1.215, 0.811, 1.246, -2.079], [0.829, 1.212, 0.829, 1.245, -2.004], [0.838, 1.211, 0.838, 1.245, -1.968], [0.845, 1.211, 0.845, 1.244, -1.933]] },
+    { at: 'side', on: LAST, cuts: line(0.01, [[0.734, 1.296, 0.977], [0.719, 1.296, 1.002], [0.704, 1.297, 1.023], [0.689, 1.297, 1.038], [0.673, 1.297, 1.049], [0.658, 1.297, 1.054], [0.643, 1.299, 1.054]]) },
+  ],
+  // The smaller, inner bowl of the headlamp; the clear part with four round lights inside the red C. (On the car it is made after nothing blinks at the side.)
+  brz: [
+    { at: 'front', leds: 1, cuts: [[0.489, 0.61, 0.489, 0.624, 1.802], [0.497, 0.594, 0.497, 0.635, 1.806], [0.506, 0.594, 0.506, 0.638, 1.797], [0.523, 0.594, 0.523, 0.64, 1.772], [0.548, 0.595, 0.548, 0.642, 1.771], [0.557, 0.598, 0.557, 0.643, 1.778], [0.565, 0.599, 0.565, 0.64, 1.791], [0.574, 0.612, 0.574, 0.625, 1.784]] },
+    { at: 'rear', leds: 4, cuts: [[0.465, 0.77, 0.465, 0.773, -1.931], [0.481, 0.773, 0.481, 0.804, -1.928], [0.489, 0.774, 0.489, 0.816, -1.924], [0.512, 0.776, 0.512, 0.816, -1.911], [0.543, 0.78, 0.543, 0.817, -1.895], [0.574, 0.784, 0.574, 0.817, -1.878], [0.605, 0.794, 0.605, 0.817, -1.859], [0.62, 0.811, 0.62, 0.817, -1.843]] },
+  ],
+  // A bar in the middle of each of the four blocks of light, first the inner, then the outer ones; the line under the red bar, bent up at its end.
+  porsche: [
+    ...[[0.653, 0], [0.587, 0.084]].map(([y, z]): Lamp => ({ at: 'front', on: [0, 0.5], cuts: line(0.009, [[0.647, y, 1.784 + z], [0.664, y, 1.771 + z], [0.681, y, 1.757 + z], [0.699, y, 1.73 + z]]) })),
+    ...[[0.663, 0], [0.597, 0.084]].map(([y, z]): Lamp => ({ at: 'front', on: [0.5, 1], cuts: line(0.009, [[0.769, y, 1.764 + z], [0.788, y, 1.752 + z], [0.807, y, 1.738 + z], [0.825, y, 1.713 + z]]) })),
+    { at: 'rear', cuts: line(0.007, [[0.472, 0.642, -2.12], [0.535, 0.639, -2.093], [0.598, 0.6375, -2.05], [0.64, 0.637, -2.011], [0.682, 0.6365, -1.96], [0.703, 0.636, -1.927], [0.724, 0.636, -1.889], [0.745, 0.639, -1.846], [0.757, 0.653, -1.8], [0.762, 0.668, -1.772], [0.766, 0.68, -1.75]]) },
+  ],
+  // The long line along the top of the headlamp, white else; the row of ribs over the red L, on the boot lid and the wing; a line in the mirror.
+  m8: [
+    { at: 'front', cuts: line(0.009, [[0.513, 0.683, 2.25], [0.539, 0.685, 2.239], [0.565, 0.69, 2.222], [0.616, 0.7, 2.187], [0.668, 0.71, 2.153], [0.72, 0.72, 2.114], [0.771, 0.73, 2.069], [0.797, 0.736, 2.031], [0.823, 0.742, 1.955]]) },
+    { at: 'rear', leds: 26, on: [0, 0.72], cuts: [[0.321, 0.8725, 0.3325, 0.8825, -2.306], [0.4, 0.877, 0.4, 0.8885, -2.293], [0.5, 0.882, 0.5, 0.897, -2.266], [0.6175, 0.8875, 0.6275, 0.9075, -2.212]] },
+    { at: 'rear', leds: 9, on: [0.72, 1], cuts: [[0.6325, 0.89, 0.6475, 0.911, -2.195], [0.68, 0.892, 0.696, 0.9145, -2.155], [0.7275, 0.894, 0.744, 0.918, -2.1]] },
+    { at: 'side', on: LAST, cuts: line(0.009, [[0.575, 1.006, 0.919], [0.548, 1.006, 0.974], [0.521, 1.009, 1.021], [0.494, 1.011, 1.051], [0.467, 1.013, 1.064], [0.44, 1.015, 1.068], [0.413, 1.018, 1.068]]) },
+  ],
   // An orange bowl beside the headlamp, an orange one in the tail lamp under the brake light, each with a bulb; a small one on the wing.
   alto: [
     { at: 'front', leds: 1, cuts: [[0.57, 0.787, 0.57, 0.789], [0.58, 0.777, 0.58, 0.793], [0.59, 0.767, 0.59, 0.797], [0.6, 0.756, 0.6, 0.801], [0.61, 0.738, 0.61, 0.802], [0.618, 0.708, 0.618, 0.8], [0.628, 0.713, 0.628, 0.792], [0.638, 0.722, 0.638, 0.78], [0.647, 0.735, 0.647, 0.756]] },
@@ -65,7 +108,7 @@ export const indicatorsOf = (id: string, l: HeroLamps): readonly Lamp[] => INDIC
 
 // ------------------------------------------------------------------ their shape on the bodywork
 
-/** From inner to outer end (car-local, from the road), for the glow over it: the middle of its surface there. */
+/** For the glow over the lamps of one side, front or rear: the middle of their surface at the inner and at the outer end (car-local, from the road), and in which part of the filling they come on. */
 export interface Glowing { from: readonly number[]; to: readonly number[]; ahead: boolean; red: boolean; on: readonly number[] }
 export interface IndicatorShape { mesh: THREE.BufferGeometry; glows: readonly Glowing[] }
 
@@ -73,6 +116,8 @@ export interface IndicatorShape { mesh: THREE.BufferGeometry; glows: readonly Gl
 const FINE = 0.006, OFF = 0.003;
 /** What lies deeper than the places round it by more than this is a gap between two parts: the light goes over it, metres. */
 const GAP = 0.02;
+/** The bodywork of a level is at most this much elsewhere than the list says, or it is something else that one sees there, metres. */
+const NEAR = 0.03;
 
 /** Smooth over the bodywork: no holes, no gaps, never under it. */
 function laid(z: Float64Array, dir: number, n: number, m: number): boolean {
@@ -96,18 +141,19 @@ function laid(z: Float64Array, dir: number, n: number, m: number): boolean {
  * `burns`: from where to where of the filling it comes on, its `leds`, and 1 if it is red.
  */
 export function indicatorShape(body: THREE.BufferGeometry, lamps: readonly Lamp[]): IndicatorShape {
-  const p = body.getAttribute('position').array, all = body.index!.array, pos: number[] = [], nor: number[] = [], lamp: number[] = [], burns: number[] = [], index: number[] = [], glows: Glowing[] = [];
+  const p = body.getAttribute('position').array, all = body.index!.array, pos: number[] = [], nor: number[] = [], lamp: number[] = [], burns: number[] = [], index: number[] = [], ends: Glowing[] = [], glows: Glowing[] = [];
   for (const l of lamps) for (const side of [1, -1]) {
-    const u = l.at === 'side' ? 2 : 0, out = 2 - u, dir = l.at === 'side' ? side : l.at === 'rear' ? -1 : 1, from = l.at === 'side' ? 0.5 : l.at === 'mirror' ? 0 : 1, turn = u === 0 ? side : 1;
+    const u = l.at === 'side' ? 2 : 0, out = 2 - u, dir = l.at === 'side' ? side : l.at === 'rear' ? -1 : 1, from = l.at === 'side' ? 0.5 : 1, turn = u === 0 ? side : 1;
     // Cuts at even steps along the middle, places at even steps across.
-    const c = l.cuts, way = [0]; let wide = 0;
+    const c = l.cuts, way = [0], said: number[] = []; let wide = 0;
     for (let i = 0; i < c.length; i++) { wide = Math.max(wide, Math.hypot(c[i][2] - c[i][0], c[i][3] - c[i][1])); if (i > 0) way.push(way[i - 1] + Math.hypot(c[i][0] + c[i][2] - c[i - 1][0] - c[i - 1][2], c[i][1] + c[i][3] - c[i - 1][1] - c[i - 1][3]) / 2); }
     const n = Math.min(80, Math.max(8, Math.ceil(way[way.length - 1] / FINE))) + 1, m = Math.min(16, Math.max(3, Math.ceil(wide / FINE))) + 1, at: [number, number][] = [], half: number[] = [];
     for (let i = 0, k = 0; i < n; i++) {
       const s = (i / (n - 1)) * way[way.length - 1]; while (k < way.length - 2 && way[k + 1] < s) k++;
       const f = (s - way[k]) / Math.max(1e-9, way[k + 1] - way[k]), q = [0, 1, 2, 3].map((e) => c[k][e] + (c[k + 1][e] - c[k][e]) * f);
       half.push(Math.hypot(q[2] - q[0], q[3] - q[1]) / 2);
-      for (let j = 0; j < m; j++) { const g = j / (m - 1); at.push([turn * (q[0] + (q[2] - q[0]) * g), q[1] + (q[3] - q[1]) * g]); }
+      const outAt = (c[k][4] ?? Number.NaN) + ((c[k + 1][4] ?? Number.NaN) - (c[k][4] ?? Number.NaN)) * f;
+      for (let j = 0; j < m; j++) { const g = j / (m - 1); said.push(l.at === 'side' ? outAt * side : outAt); at.push([turn * (q[0] + (q[2] - q[0]) * g), q[1] + (q[3] - q[1]) * g]); }
     }
     // The bodywork near by, and how far out it is under each place.
     const lo = [Infinity, Infinity], hi = [-Infinity, -Infinity], near: number[] = [];
@@ -118,6 +164,7 @@ export function indicatorShape(body: THREE.BufferGeometry, lamps: readonly Lamp[
       near.push(all[i], all[i + 1], all[i + 2]);
     }
     const z = Float64Array.from(skin(p, near, dir, at, undefined, { across: u, from }));
+    for (let k = 0; k < z.length; k++) if (Math.abs(z[k] - said[k]) > NEAR) z[k] = said[k]; // (nothing said: as it is)
     if (!laid(z, dir, n, m)) continue;
     const first = pos.length / 3, P = (i: number, j: number): number[] => { const k = Math.min(n - 1, Math.max(0, i)) * m + Math.min(m - 1, Math.max(0, j)), v = [0, at[k][1], 0]; v[u] = at[k][0]; v[out] = z[k]; return v; };
     // How long it is over the bodywork.
@@ -132,7 +179,13 @@ export function indicatorShape(body: THREE.BufferGeometry, lamps: readonly Lamp[
       lamp.push(along[i], (j / mid - 1) * half[i], along[n - 1], half[i]); burns.push(l.on?.[0] ?? 0, l.on?.[1] ?? 1, l.leds ?? 0, l.red ? 1 : 0);
     }
     for (let i = 0; i + 1 < n; i++) for (let j = 0; j + 1 < m; j++) { const k = first + i * m + j; index.push(...(flip ? [k, k + 1, k + m, k + 1, k + m + 1, k + m] : [k, k + m, k + 1, k + 1, k + m, k + m + 1])); }
-    if (l.at === 'front' || l.at === 'rear') glows.push({ from: centre(0), to: centre(n - 1), ahead: dir > 0, red: l.red === true, on: l.on ?? [0, 1] });
+    if (l.at !== 'side') ends.push({ from: centre(0), to: centre(n - 1), ahead: dir > 0, red: l.red === true, on: l.on ?? [0, 1] });
+  }
+  // One glow for all lamps of an end and a side: from where the first come on to where the last do.
+  for (const ahead of [true, false]) for (const side of [1, -1]) {
+    const all = ends.filter((g) => g.ahead === ahead && Math.sign(g.to[0]) === side); if (all.length === 0) continue;
+    const start = Math.min(...all.map((g) => g.on[0])), end = Math.max(...all.map((g) => g.on[1])), mean = (of: readonly (readonly number[])[]): number[] => [0, 1, 2].map((k) => of.reduce((s, v) => s + v[k], 0) / of.length);
+    glows.push({ from: mean(all.filter((g) => g.on[0] === start).map((g) => g.from)), to: mean(all.filter((g) => g.on[1] === end).map((g) => g.to)), ahead, red: all.every((g) => g.red), on: [start, end] });
   }
   const mesh = new THREE.BufferGeometry();
   for (const [name, values, size] of [['position', pos, 3], ['normal', nor, 3], ['lamp', lamp, 4], ['burns', burns, 4]] as const) mesh.setAttribute(name, new THREE.BufferAttribute(Float32Array.from(values), size));
