@@ -379,8 +379,8 @@ function own(bins) {
   bins.cabin = bins.cabin.filter((t) => { if (t.mat !== GROUPS.seatShell) return true; const far = Math.max(...[0, 1, 2].map((k) => Math.hypot(...t.v[k].map((x, j) => x - t.v[(k + 1) % 3][j])))), [u, w] = [1, 2].map((k) => t.v[k].map((x, j) => x - t.v[0][j])); return far < 0.05 || Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / far > 0.0025; });
   // (The headrests in front are a pad with ears before a bowl of carbon in the model, folded and black for whoever looks back: ours are one whole cushion each with a seam round it, on two posts.)
   bins.cabin = [...bins.cabin.filter((t) => (t.mat !== GROUPS.seatShell && t.mat !== GROUPS.seatHide && t.mat !== GROUPS.seatSeam) || !t.v.every((p) => p[1] > 0.848)), ...[1, -1].flatMap((s) => {
-    const rings = [[0.062, 0.03, -0.012, 0.8], [0.1, 0.054, -0.006, 0.68], [0.1145, 0.0655, 0.012, 0.62], [0.117, 0.068, 0.034, 0.6], [0.112, 0.063, 0.058, 0.62], [0.092, 0.047, 0.081, 0.68], [0.05, 0.022, 0.093, 0.8]].map((r) => ring(28, ...r)), to = ([a, b, d]) => [s * 0.3215 + a, 0.946 + b, -0.25 - d];
-    return [...skins(rings, to, GROUPS.seatHide, 0.04), ...face(rings[0].map(to), [0, 0, 1], GROUPS.seatHide), ...face(rings.at(-1).map(to), [0, 0, -1], GROUPS.seatHide), ...skins([ring(28, 0.1168, 0.0678, 0.0215, 0.61), ring(28, 0.1174, 0.0684, 0.0245, 0.61), ring(28, 0.1172, 0.0682, 0.0275, 0.61)], to, L.seam, 0.04),
+    const rings = [[0.012, 0.006, -0.0165, 0.9], [0.04, 0.019, -0.0155, 0.85], [0.074, 0.038, -0.0115, 0.76], [0.1, 0.054, -0.0045, 0.68], [0.1145, 0.0655, 0.012, 0.62], [0.117, 0.068, 0.034, 0.6], [0.112, 0.063, 0.058, 0.62], [0.092, 0.047, 0.081, 0.68], [0.05, 0.024, 0.0925, 0.8], [0.012, 0.006, 0.0955, 0.9]].map((r) => ring(28, ...r)), to = ([a, b, d]) => [s * 0.3215 + a, 0.936 + b, -0.25 - d];
+    return [...skins(rings, to, GROUPS.seatHide, 0.04), ...face(rings[0].map(to), [0, 0, 1], GROUPS.seatHide), ...face(rings.at(-1).map(to), [0, 0, -1], GROUPS.seatHide), ...skins([ring(28, 0.1166, 0.0676, 0.0212, 0.61), ring(28, 0.1192, 0.0702, 0.0228, 0.61), ring(28, 0.1192, 0.0702, 0.0252, 0.61), ring(28, 0.1168, 0.0678, 0.0268, 0.61)], to, L.seam, 0.04),
       ...[-0.045, 0.045].flatMap((a) => solid(new THREE.BoxGeometry(0.014, 0.14, 0.014), L.plate, new THREE.Matrix4().setPosition(s * 0.3215 + a, 0.845, -0.296)))];
   })];
   for (const t of bins.steering) t.v = t.v.map(([x, y, z]) => [x, y + RAISED, z]);
@@ -426,6 +426,9 @@ function under() {
   const line = [[-0.46, 1.062], [-0.56, 1.046], [-0.68, 1.03], [-0.8, 0.998], [-0.92, 0.976], [-1.02, 0.94], [-1.12, 0.925]], N = line.length - 1, on = all.filter((t) => t.v.some((p) => Math.abs(p[0]) < 0.32 && p[1] > 0.85 && p[2] < -0.4 && p[2] > -1.8)), out = [];
   out.push(...sheet(1, N, (u, v) => { const [z, y] = line[Math.round(v * N)]; return [0.2 * (2 * u - 1), y, z]; }, [0, 1, 0], L.hole));
   for (const s of [1, -1]) out.push(...sheet(1, 11, (u, v) => { const z = -0.5 - 1.2 * v; return [s * (0.196 + 0.044 * u), Math.min(...[0.18, 0.25].map((x) => over(on, s * x, z) || 9)) - 0.014, z]; }, [0, 1, 0], L.hole));
+  // (And right under the slit between the frame of the glass and the paint: the pipes of the engine showed in it like white bars.)
+  const slit = [[-1.1, 0.19, 0.925], [-1.25, 0.187, 0.908], [-1.4, 0.173, 0.876], [-1.55, 0.159, 0.846], [-1.66, 0.14, 0.848]];
+  for (const s of [1, -1]) out.push(...sheet(1, slit.length - 1, (u, v) => { const [z, x, y] = slit[Math.round(v * (slit.length - 1))]; return [s * (x + 0.012 - 0.05 * u), y, z]; }, [0, 1, 0], L.hole));
   return out;
 }
 /** The lid over the tank, two round plates one on the other: on Medium and Low the real one is a rag. */
@@ -449,6 +452,8 @@ function mirrors(level) {
   const flat = (points, mat) => face(points.map(inGlass), inGlass([0, 0, -1]).map((x, k) => x - GLASS.at[k]), mat), out = [...skins(back, inGlass, L.carbon, 0.04), ...face(back.at(-1).map(inGlass), [0.3, 0, 0.95], L.carbon)];
   const inner = ring(n, 0.0985, 0.0535, -0.002); if (level === 2) for (let i = 0; i < n; i++) { const j = (i + 1) % n; out.push(...flat([back[0][i], back[0][j], inner[j], inner[i]], L.clad)); } out.push(...flat(level === 2 ? ring(n, 0.1, 0.055, 0.002) : back[0], L.mirror));
   // (Its foot: from the wing up under the housing, thin and wide.)
+  // (And paint under it: the foot of the model stood in a hole of the wing.)
+  if (level === 2) out.push(...face([[0.955, 0.7785, 1.14], [0.955, 0.7725, 1.235], [0.976, 0.7485, 1.23], [0.982, 0.7435, 1.172]], [0.7, 0.7, 0], MAT.paint));
   if (level === 2) { const a = [[0.944, 0.779, 1.17], [0.944, 0.779, 1.108]], b = [[1.045, 0.774, 1.15], [1.05, 0.774, 1.1]], up = (p, h) => [p[0], p[1] + h, p[2]]; out.push(...face([a[0], a[1], b[1], b[0]].map((p) => up(p, 0.016)), [0, 1, 0], L.carbon), ...face([a[0], a[1], b[1], b[0]], [0, -1, 0], L.carbon), ...face([a[0], b[0], up(b[0], 0.016), up(a[0], 0.016)], [0, 0, 1], L.carbon), ...face([a[1], b[1], up(b[1], 0.016), up(a[1], 0.016)], [0, 0, -1], L.carbon)); }
   return [...out, ...out.map(other)];
 }
@@ -459,10 +464,11 @@ function lens(level) {
   if (level > 1) return [];
   const near = all.filter((t) => (t.mat === GROUPS.mirrors || t.mat === GROUPS.stalks) && t.v.every((p) => p[0] > 0.9)), C = [1.07, 1.11], N = level ? 24 : 48;
   const far = (y, a) => { const d = [Math.cos(a), Math.sin(a)]; let best = 0; for (const t of near) { const h = []; for (let k = 0; k < 3; k++) { const [p, q] = [t.v[k], t.v[(k + 1) % 3]]; if ((p[1] < y) !== (q[1] < y)) { const s = (y - p[1]) / (q[1] - p[1]); h.push([p[0] + (q[0] - p[0]) * s - C[0], p[2] + (q[2] - p[2]) * s - C[1]]); } } if (h.length < 2) continue; const e = [h[1][0] - h[0][0], h[1][1] - h[0][1]], m = d[0] * e[1] - d[1] * e[0]; if (Math.abs(m) < 1e-9) continue; const r = (h[0][0] * e[1] - h[0][1] * e[0]) / m, s = (h[0][0] * d[1] - h[0][1] * d[0]) / m; if (r > 0 && s >= 0 && s <= 1) best = Math.max(best, r); } return best; };
-  const rows = Array.from({ length: N + 1 }, (_, i) => { const a = (-36 + 236 * i / N) * Math.PI / 180, low = Math.max(far(0.8175, a), far(0.812, a) - 0.001), high = far(0.835, a); return { a, low, high }; });
+  const rows = Array.from({ length: N + 1 }, (_, i) => { const a = (-43 + 243 * i / N) * Math.PI / 180, low = Math.max(far(0.8175, a), far(0.812, a) - 0.001), high = far(0.835, a); return { a, low, high }; });
   // (Where one of the two is not there: as far out as beside it. And without the small steps of the folds.)
   for (const k of ['low', 'high']) { for (let i = 0; i <= N; i++) if (!rows[i][k]) rows[i][k] = (rows.slice(0, i).reverse().find((r) => r[k]) ?? rows.slice(i).find((r) => r[k]))[k]; const was = rows.map((r) => r[k]); for (let i = 1; i < N; i++) rows[i][k] = (was[i - 1] + 2 * was[i] + was[i + 1]) / 4; }
-  const out = sheet(N, 2, (u, v) => { const { a, low, high } = rows[Math.round(u * N)], r = v === 0 ? low + 0.0008 : v === 1 ? high - 0.0025 : (low + high) / 2 + 0.0012; return [C[0] + Math.cos(a) * r, 0.8165 + 0.0175 * v, C[1] + Math.sin(a) * r]; }, (u) => { const { a } = rows[Math.round(u * N)]; return [Math.cos(a), 0, Math.sin(a)]; }, L.smoke);
+  // (It begins and ends behind the edges of the housing, or a slit stays open.)
+  const out = sheet(N, 3, (u, v) => { const { a, low, high } = rows[Math.round(u * N)], k = Math.round(v * 3), r = [low - 0.004, low + 0.0008, (low + high) / 2 + 0.0012, high - 0.0025][k]; return [C[0] + Math.cos(a) * r, [0.8105, 0.8165, 0.8255, 0.836][k], C[1] + Math.sin(a) * r]; }, (u) => { const { a } = rows[Math.round(u * N)]; return [Math.cos(a), 0, Math.sin(a)]; }, L.smoke);
   return [...out, ...out.map(other)];
 }
 
@@ -550,15 +556,15 @@ function hub(level) {
 }
 /** The wheel on the simple levels: only what looks outward, each kind by itself. */
 const wheel = (level) => wheelLevel(rims, WHEEL, level === 1 ? [[[L.alloy], 840, 0.2], [[L.line], 120, 0], [[L.bolt], 190, 0.3], [[L.disc], 70, 0.3]] : level === 2 ? [[[L.alloy], 270, 0.35], [[L.line], 40, 0], [[L.disc], 20, 0.5]] : [[[L.alloy], 44, 0.6]], level < 3 ? hub(level) : farBand(MAT.rubber));
-/** The same for the inside: the dash first (on Low the driver looks at it all the time), then doors, seats, and what lies by the feet. On the simple levels the seats in front are ours. */
 /** The five pieces of the display (src/render/cars/ferrari.ts, SCREENS): how far beside the middle of the steering wheel, height, z, size, turned to the left. */
 const DISPLAYS = [[0, 0.7543, 0.7683, 0.0905, 0.1263, 0], [0.0803, 0.7446, 0.7633, 0.0704, 0.1065, 0.071], [-0.0803, 0.7446, 0.7633, 0.0704, 0.1065, -0.071], [0.1505, 0.7246, 0.7513, 0.072, 0.066, 0.21], [-0.1505, 0.7246, 0.7513, 0.072, 0.066, -0.21]];
+/** The same for the inside: the dash first (on Low the driver looks at it all the time), then doors, seats, and what lies by the feet. On the simple levels the seats in front are ours. */
 const OURS = new Set([G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell, L.belt]), ROOM = [
   { mats: [L.red], where: ([x, y, z]) => x > 0.06 && x < 0.6 && y > 0.66 && z > 0.56, counts: [2900, 1000, 500, 40], errors: [0.0006, 0.0012, 0.002, 0.03] },
   { mats: [L.red], where: ([, , z]) => z > 0.3, counts: [3600, 1300, 500, 90], errors: [0.0007, 0.0014, 0.003, 0.07] },
   { mats: [L.weave, L.gloss, L.hard, L.dark, L.silver, L.suede], where: ([x, y, z]) => z > 0.28 && y > 0.55 && y < 0.92 && Math.abs(x) < 0.66, counts: [9500, 3800, 1450, 140], errors: [0.0008, 0.0014, 0.003, 0.03], small: [0, 0.008, 0.03, 0.25] },
   { mats: [G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell], counts: [10000, 3300, 0, 0], errors: [0.0008, 0.0022, 0, 0] },
-  { mats: [G.between, G.betweenShell, L.belt], counts: [1700, 800, 170, 40], errors: [0.001, 0.0025, 0.006, 0.03] },
+  { mats: [G.between, G.betweenShell, L.belt], counts: [1700, 800, 340, 40], errors: [0.001, 0.0025, 0.004, 0.03] },
   { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.4 && y > 0.79 && z > 0.2, counts: [1900, 800, 300, 50], errors: [0.0008, 0.0014, 0.003, 0.02], small: [0, 0.01, 0.05, 0.3] },
   { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.48 && y > 0.3 && z > -0.42 && z < 0.95, counts: [7600, 2900, 900, 130], errors: [0.0009, 0.002, 0.005, 0.03], small: [0, 0.012, 0.06, 0.4] },
   { mats: [L.suede], counts: [900, 500, 260, 130], errors: [0.002, 0.004, 0.01, 0.04], small: [0, 0.02, 0.15, 0.4], dull: true },
