@@ -148,7 +148,7 @@ export function outside(k, L) {
 function simple({ bins, quad, tube, lathe }, L) {
   const B = 'body', bow = [[0, 2.065], [0.325, 2.066], [0.347, 2.122], [0.5, 2.113], [0.518, 2.048], [0.62, 2.03], [0.74, 2.002], [0.85, 1.968], [0.9, 1.9], [0.922, 1.82]];
   /** Its cut across: over it, round the edge, the face, and under it. How far back of the face, how high, and which way it looks. */
-  const cut = ([x, z]) => { const s = x > 0.88 ? (x - 0.88) / 0.042 : 0, a = Math.max(0, 0.03 * s), p = (back, y, up, on) => ({ y: y < 0.62 ? y + a : y - a, z: Math.max(1.8, z - back), up, on }); return [{ y: 0.706 - a, z: Math.min(1.86, z), up: 1, on: 0.05 }, p(0.03, 0.703, 0.75, 0.65), p(0, 0.677, 0.22, 1), p(0, 0.56, -0.2, 1), p(0.04, 0.534, -0.85, 0.5)]; };
+  const cut = ([x, z]) => { const s = x > 0.88 ? (x - 0.88) / 0.042 : 0, a = Math.max(0, 0.03 * s), p = (back, y, up, on) => ({ y: y < 0.62 ? y + a : y - a, z: Math.max(1.8, z - back), up, on }); return [{ y: 0.706 - a, z: 1.79, up: 1, on: 0.05 }, p(0.03, 0.703, 0.75, 0.65), p(0, 0.677, 0.22, 1), p(0, 0.56, -0.2, 1), p(0.04, 0.534, -0.85, 0.5)]; };
   for (const s of [1, -1]) for (let i = 0; i + 1 < bow.length; i++) {
     const [p, q] = [bow[i], bow[i + 1]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), out = [(p[1] - q[1]) / l, (q[0] - p[0]) / l], [a, b] = [cut(p), cut(q)], at = (x, c) => [s * x, c.y, c.z], n = (c) => [s * out[0] * c.on, c.up, out[1] * c.on];
     for (let j = 0; j < 4; j++) quad(B, at(p[0], a[j]), at(q[0], b[j]), at(q[0], b[j + 1]), at(p[0], a[j + 1]), n(a[j]), n(b[j]), n(b[j + 1]), n(a[j + 1]), L.clad);
