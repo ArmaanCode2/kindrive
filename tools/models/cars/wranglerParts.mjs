@@ -104,9 +104,9 @@ export function outside(k, L) {
       for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => { const [y, a, b] = curve(line)(v); return [s * mix(x0, x1, u), y, mix(a, b, u)]; }, L.hole, { face: [s * 0.8, 0.5, way * 5], vs: [0, 0.2, 0.45, 0.7, 1] });
     // (Behind the cap of the tank, which sits in a hole on the left side.)
     if (level > 1) sheet(B, 1, 1, (u, v) => [0.755, mix(0.92, 1.16, v), mix(-1.4, -1.63, u)], L.hole, { face: [6, 1, -1.5] });
-    // (Over the front wheels on Low, where little is left of what is under the bonnet.)
+    // (Over the front wheels on Medium and Low, where little is left of what is under the bonnet.)
     if (level > 1) for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * mix(0.585, 0.665, u), mix(1.22, 1.7, v), mix(-1.676, -1.622, v)], L.hole, { face: [0, 1.4, -9] }); // (beside the rear window)
-    if (level > 1) for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * mix(0.63, 0.575, u), mix(0.72, 1.035, v), mix(0.72, 1.74, u)], L.hole, { face: [s * 6, 0.9, 1.2] });
+    if (level > 0) for (const s of [1, -1]) { sheet(B, 1, 1, (u, v) => [s * mix(0.63, 0.575, u), mix(mix(0.55, 0.72, u), 1.035, v), mix(0.72, 1.74, u)], L.hole, { face: [s * 6, 0.9, 1.2] }); sheet(B, 1, 1, (u, v) => [s * 0.7, mix(0.81, 0.93, v), mix(1.6, 1.85, u)], L.hole, { face: [s * 6, 0.9, 1.7] }); } // (from the side one saw through under both arches)
     sheet(B, 1, 1, (u, v) => [mix(-0.07, 0.07, u), mix(1.66, 1.735, v), mix(0.355, 0.307, v)], L.hole, { face: [0, 2, 9] }); // (where the foot of the mirror sits in the windscreen)
     sheet(B, 2, 1, (u, v) => [mix(-0.6, 0.6, u), mix(1.67, 1.765, v), mix(-1.642, -1.605, v)], L.hole, { face: [0, 1, -9] });
   });
@@ -122,7 +122,7 @@ export function outside(k, L) {
 
   // ---- the vent in the cowl before the windscreen: black, with ribs across. (The model has strips there that sink into the paint.)
   upTo(2, () => { const Q = (u, v, w = 0) => { const z = 0.688 + v; return [u, 1.2812 - 0.066 * (z - 0.6) - 0.055 * u * u + w, z]; }, wide = 0.45; const line = []; for (const [v, d] of [[-0.052, 1], [0.052, -1]]) for (let i = 0; i <= 6; i++) line.push([d * (i / 6 - 0.5) * wide, v]);
-    plate(B, Q, line, L.clad, { d: 0.0035, b: 0.0015, n: 1 }); upTo(1, () => { for (let i = 0; i < 17; i++) nub(B, (u, v, w) => Q((i - 8) * 0.0255 + u + v * 0.12, v, 0.0034 + w), 0.011, 0.084, 0.0045, L.hole, 0.8); }); });
+    plate(B, Q, line, L.clad, { d: level > 1 ? 0.007 : 0.0035, b: 0.0015, n: 1 }); upTo(1, () => { for (let i = 0; i < 17; i++) nub(B, (u, v, w) => Q((i - 8) * 0.0255 + u + v * 0.12, v, 0.0034 + w), 0.011, 0.084, 0.0045, L.hole, 0.8); }); });
 
   // ---- the third brake light: a row of small lamps on its arm over the spare wheel.
   { const P = behind(0, 1.4605, -1.809); if (level < 2) { frame(B, P, box(0.186, 0.058, 0.01, 3), box(0.166, 0.038, 0.006, 3), L.clad, { d: 0.016, b: 0.003 }); plate(B, P, box(0.17, 0.042, 0.004, 1), L.wine, { d: 0.004, b: 0.001 }); } else nub(B, moved(P, 0, 0, -0.004), 0.186, 0.058, 0.012, L.clad, 0.9); if (level < 2) for (let i = 0; i < 6; i++) nub(B, moved(P, (i - 2.5) * 0.0265, 0, 0.004), 0.021, 0.027, 0.008, L.stop); else nub(B, moved(P, 0, 0, 0.004), 0.15, 0.028, 0.008, L.stop); }
@@ -153,6 +153,7 @@ function simple({ bins, quad, tube, lathe }, L) {
     const [p, q] = [bow[i], bow[i + 1]], l = Math.hypot(q[0] - p[0], q[1] - p[1]), out = [(p[1] - q[1]) / l, (q[0] - p[0]) / l], [a, b] = [cut(p), cut(q)], at = (x, c) => [s * x, c.y, c.z], n = (c) => [s * out[0] * c.on, c.up, out[1] * c.on];
     for (let j = 0; j < 4; j++) quad(B, at(p[0], a[j]), at(q[0], b[j]), at(q[0], b[j + 1]), at(p[0], a[j + 1]), n(a[j]), n(b[j]), n(b[j + 1]), n(a[j + 1]), L.clad);
   }
+  for (const s of [1, -1]) quad(B, [s * 0.64, 0.4, 1.7], [s * 0.64, 0.4, 1.9], [s * 0.64, 0.7, 2.02], [s * 0.64, 0.7, 1.7], [s, 0, 0], [s, 0, 0], [s, 0, 0], [s, 0, 0], L.clad); // (what holds it: seen from the side)
   const chin = [[0, 0], [0.48, -0.013], [0.54, -0.055], [0.625, -0.075], [0.66, -0.24]], low = [[0.54, 1.962, 0.1], [0.45, 1.925, -0.25], [0.362, 1.8, -0.6]];
   for (const s of [1, -1]) for (let i = 0; i + 1 < chin.length; i++) for (let j = 0; j < 2; j++) { const [[x0, d0], [x1, d1]] = [chin[i], chin[i + 1]], a = s * Math.max(0, d0 - d1) / (x1 - x0) * 0.8, [[y0, z0, u0], [y1, z1, u1]] = [low[j], low[j + 1]]; quad(B, [s * x0, y0, z0 + d0], [s * x1, y0, z0 + d1], [s * x1, y1, z1 + d1], [s * x0, y1, z1 + d0], [a, u0, 1], [a, u0, 1], [a, u1, 1], [a, u1, 1], L.clad); }
   for (const [y, z, x, way] of [[0.397, 1.381, 0.19, 1], [0.357, -1.05, 0, -1]]) { tube(B, (t) => [mix(-0.62, 0.62, t), y, z], 0.034, L.under, { n: 1, around: 4, ends: false }); lathe(B, way > 0 ? ahead(x, y - 0.03, z) : behind(x, y - 0.03, z), [[0.105, -0.02], [0.075, 0.075], [0, 0.095]], L.under, { n: 18 }); }
