@@ -1,7 +1,8 @@
 // The indicators of the players' cars in the game's own light, stopped while they fill: node temp/tools/cars/indicators.mjs [name] ; BASE, CARS=alto,swift FILLS=0.3,0.7,1,0
-//   SETS=high:clear-day,high:clear-night,low:clear-day,low:clear-night  VIEWS=front,rear,ahead,behind,side,far  DENT=0.3  SIZE=760x480  ZOOM=1
+//   SETS=high:clear-day,high:clear-night,low:clear-day,low:clear-night  VIEWS=front,rear,ahead,behind,side,far  DENT=0.3  SIZE=760x480  ZOOM=1  AS=swift=nano@../car-nano-build (a car of another working copy, in the place of the Swift)
 // One page for each set, the cars one after the other in the same place. A sheet for each set: a car a row for each view. TIMES=1: only the times of the filling, in numbers.
 import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
 import { mkdirSync, readFileSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, e = process.env, name = process.argv[2] ?? 'all', base = e.BASE ?? 'http://127.0.0.1:5173', out = `temp/tools/out/indicators/${name}`; mkdirSync(out, { recursive: true });
 const fills = (e.FILLS ?? '0.3,0.7,1,0').split(',').map(Number), sets = (e.SETS ?? 'high:clear-day,high:clear-night,low:clear-day,low:clear-night').split(','), views = (e.VIEWS ?? 'front,rear,ahead,behind,side').split(','), [w, h] = (e.SIZE ?? '760x480').split('x').map(Number);
@@ -11,6 +12,11 @@ const errors = new Set(); let count = 0;
 try {
   const one = async (set) => {
     const [tier, sky] = set.split(':'), p = await (await b.newContext({ viewport: { width: w, height: h } })).newPage(), shots = []; p.setDefaultTimeout(90000); p.on('pageerror', (x) => errors.add(String(x.stack).slice(0, 600))); p.on('console', (x) => { if (x.type() === 'error' && !/50[24]|Failed to load/.test(x.text())) errors.add(x.text().slice(0, 1200)); });
+    // AS=swift=nano@../car-nano-build: the car of another working copy in the place of one of ours (its wheels stand where that one's do).
+    for (const [as, id, dir] of (e.AS ?? '').split(',').filter(Boolean).map((q) => q.split(/[=@]/))) {
+      for (const part of ['', 'Mid', 'Fine']) await p.context().route((u) => u.pathname === `/src/render/models/${as}${part}.ts`, async (r) => r.fulfill({ response: await r.fetch({ url: `${base}/@fs/${resolve(dir).replaceAll('\\', '/')}/src/render/models/${id}${part}.ts` }) }));
+      await p.context().route((u) => u.pathname === '/src/render/indicators.ts', async (r) => { const got = await r.fetch(); await r.fulfill({ response: got, body: `${await got.text()}\nINDICATORS['${as}'] = INDICATORS['${id}'];` }); });
+    }
     await p.goto(`${base}/?tier=${tier}&sky=${sky}&seed=${e.SEED ?? 7}`); await p.waitForFunction(() => window.__game?.mode === 'menu'); const ids = e.CARS?.split(',') ?? await p.evaluate(async () => (await import('/src/vehicle/cars.ts')).CAR_IDS);
     await p.evaluate((car) => __store.update({ driving: { car } }), ids[0]); await p.evaluate(() => __app.solo()); await p.waitForFunction(() => __game.mode === 'solo' && !/Getting the road ready/.test(document.body.innerText));
     await p.addStyleTag({ content: '#hud, .settings-gear, #ui, .hud-panel, #run, #overlay { display: none !important }' });
@@ -19,7 +25,7 @@ try {
       const g = __game, r = g.rig, up = r.update.bind(r), cab = g.cabins, begin = cab.begin.bind(cab), end = cab.end.bind(cab), v0 = r.camera.position.constructor, on = (v) => new v0(v[0], v[1] - 0.57, v[2]).applyQuaternion(g.carView.bodyRot).add(g.carView.bodyPos);
       r.update = (...a) => { const k = up(...a), s = window.__cam; if (s) { const c = r.camera; c.position.copy(on(s.from)); c.up.set(0, 1, 0); c.lookAt(on(s.to)); c.fov = s.fov; c.near = 0.05; c.updateProjectionMatrix(); c.updateMatrixWorld(); } return k; };
       window.__fill = 1; cab.begin = (_f, night) => begin(window.__fill, night);
-      cab.end = () => { const v = g.carView; if (v.seen) { cab.setCar(v.bodyPos, v.bodyRot, v.carId); cab.addHazards(window.__dent ?? v.dentIn, false, g.glows, r.camera.position); } end(); };
+      cab.end = () => { const v = g.carView; if (v.seen) { cab.setCar(v.bodyPos, v.bodyRot, v.carId); v.setBlinks(true); cab.addHazards(window.__dent ?? v.dentIn, false, g.glows, r.camera.position); } end(); };
       window.__set = g.carView.setCar.bind(g.carView); g.carView.setCar = () => {};
     });
     for (const id of ids) {
@@ -32,9 +38,9 @@ try {
       const cams = {
         front: { from: [F[0] + 0.35, F[1] + 0.18, F[2] + 1.6], to: F, fov: 20 / z }, rear: { from: [R[0] + 0.25, R[1] + 0.12, R[2] - 1.6], to: R, fov: 24 / z },
         ahead: { from: [2.3, 1.15, half + 3.4], to: [0.1, 0.62, 0.3], fov: 34 }, behind: { from: [2.1, 1.35, -half - 3.4], to: [0.1, 0.7, -0.4], fov: 34 }, side: { from: [5.2, 0.95, 0.4], to: [0, 0.66, 0], fov: 44 },
-        nose: { from: [0, 0.9, half + 3], to: [0, 0.7, 0], fov: 34 }, tail: { from: [0, 1.0, -half - 3], to: [0, 0.75, 0], fov: 34 }, far: { from: [2.5, 2.2, -half - 28], to: [0, 0.7, 0], fov: 34 }, farther: { from: [2.5, 2.4, -half - 75], to: [0, 0.7, 0], fov: 34 },
+        nose: { from: [0, 0.9, half + 3], to: [0, 0.7, 0], fov: 34 }, tail: { from: [0, 1.0, -half - 3], to: [0, 0.75, 0], fov: 34 }, far: { from: [2.5, 2.2, -half - 30], to: [0, 0.7, 0], fov: 50 }, farther: { from: [2.5, 2.4, -half - 80], to: [0, 0.7, 0], fov: 50 }, 'far ahead': { from: [-3.5, 2.2, half + 30], to: [0, 0.7, 0], fov: 50 }, 'farther ahead': { from: [-3.5, 2.4, half + 80], to: [0, 0.7, 0], fov: 50 },
       };
-      for (const v of views) for (const f of ['side', 'ahead', 'behind', 'nose', 'tail', 'far', 'farther'].includes(v) ? (e.ALL ? fills : [1]) : fills) {
+      for (const v of views) for (const f of ['side', 'ahead', 'behind', 'nose', 'tail', 'far', 'farther', 'far ahead', 'farther ahead'].includes(v) ? (e.ALL ? fills : [1]) : fills) {
         await p.evaluate(([c, f]) => { window.__cam = c; window.__fill = f; }, [cams[v], f]); await p.waitForTimeout(220); const file = `${out}/${tier}-${sky}-${id}-${v}-${f}.jpg`; await p.screenshot({ path: file, type: 'jpeg', quality: 92 }); shots.push([`${id}, ${v}, ${f === 0 ? 'off' : Math.round(f * 100) + ' %'}`, file, v]); count++;
       }
       console.log(id, set, `${lamps.points} points`, lamps.glows.filter((q) => q.to[0] > 0).map((q) => `${q.ahead ? 'front' : 'rear'} ${q.from.map((x) => x.toFixed(3))} to ${q.to.map((x) => x.toFixed(3))}`).join('; '));

@@ -30,7 +30,7 @@ void main() {
 	float shown = max( size, least );
 	vTint.rgb = tint.rgb * front * ( size / shown ) * ( size / shown ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
 	vTint.a = smoothstep( 4.0, 14.0, shown / least ); // (a light of a few pixels has no middle: far off a brake light stays red)
-	vAt = vec3( position.xy, 1.0 - soft * vTint.a );
+	vAt = vec3( position.xy, 1.0 - soft * smoothstep( 8.0, 30.0, shown / least ) );
 	mv.xy += position.xy * shown;
 	// In front of the bodywork it sits on: only in depth, or it would slide off its lamp on the screen.
 	vec4 at = projectionMatrix * mv, nearer = projectionMatrix * vec4( mv.xy, mv.z + min( 0.5, far * 0.1 ), 1.0 );

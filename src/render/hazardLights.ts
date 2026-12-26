@@ -8,14 +8,16 @@ import { MAX_PLAYERS } from '../net/protocol';
 import { CAR_IDS, type CarId } from '../vehicle/cars';
 import type { Glows } from './glows';
 import { playerCar, readyLevel } from './playerModels';
-import './tone';
 import { moving, showInstances } from './uploads';
-import { DENT, dented, WORLD } from './worldShading';
+import { DENT, dented } from './worldShading';
 
-/** How bright the lamps are, by day and at night. More of it, and the glow round bright lights (bloom.ts) hides their shape. */
-export const BURNS = { day: 5.5, night: 3 };
-/** The same for the soft glow round each, close by and far off, where it is all one sees of a lamp. */
-export const GLOWS = { day: 0.6, night: 0.9, far: 4.2 };
+/** How bright the lamps are, by day and at night. More of it, and the glow round bright lights (bloom.ts) hides their shape; less, and at night they are lost beside white headlamps. */
+export const BURNS = { day: 8, night: 5 };
+/**
+ * The same for the glow round each. Close by it is soft and only what the lamp throws about it; from `from` metres on it is all one sees of
+ * a lamp and has `far` of light, and like that of a brake light it grows with the distance (`grows`, metres, at 140 m): friends 100 m off see each other blink.
+ */
+export const GLOWS = { day: 0.6, night: 1.1, far: 6.5, from: 28, grows: 0.75 };
 /** A car that is only half there (a friend with a bad line, a ghost) has so much of them. */
 const FADED = 0.4;
 /** The front is broken from here on (as for the lights of police cars): nothing burns there any more. */
@@ -47,7 +49,7 @@ void main() {
 	vLamp = lamp;
 	vBurns = burns;
 	// A lamp shines ahead and to its side, and hardly along its own glass.
-	vSeen = kdLeft * ( 0.25 + 0.75 * smoothstep( 0.0, 0.5, dot( kdTo, kdOut ) / far ) ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
+	vSeen = kdLeft * ( 0.45 + 0.55 * smoothstep( 0.0, 0.45, dot( kdTo, kdOut ) / far ) ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
 	vec4 mv = viewMatrix * at;
 	gl_Position = projectionMatrix * mv;
 	// Further off a car is drawn simpler, and its bodywork is some millimetres elsewhere: in front of it, but only in depth.
@@ -56,7 +58,7 @@ void main() {
 	if ( kdLeft < 0.01 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 }`;
 const FRAGMENT = /* glsl */`
-uniform float uFill, uPower;
+uniform float uFill, uPower, uCover;
 varying vec4 vLamp, vBurns;
 varying float vSeen;
 void main() {
@@ -71,25 +73,24 @@ void main() {
 	float line = 1.0 - off * off, from = abs( fract( cell ) - 0.5 ) * 2.0;
 	vec2 bulb = vec2( ( along - 0.5 ) * vLamp.z, vLamp.y );
 	float core = vBurns.z < 0.5 ? line : many > 0.5 ? line * mix( smoothstep( 1.0, 0.25, from ), 0.55, smoothstep( 0.3, 0.8, step_ ) ) : exp( - dot( bulb, bulb ) * 1500.0 );
-	vec3 deep = mix( vec3( 1.0, 0.18, 0.003 ), vec3( 1.0, 0.018, 0.012 ), vBurns.w ), hot = mix( vec3( 1.0, 0.5, 0.1 ), vec3( 1.0, 0.16, 0.1 ), vBurns.w );
-	float cover = vBurns.z > 0.5 && many < 0.5 ? 0.65 : 0.93;
-	#ifdef TONE_MAPPING
-	// (Straight to the screen the glow and what is under it come on top of what is full of red already: it would turn yellow.)
-	deep.g *= 0.5; hot.g *= 0.45; cover = max( cover, 0.85 );
-	#endif
 	float k = shape * lit * vSeen;
-	gl_FragColor = vec4( mix( deep, hot, core * core ) * ( uPower * ( 0.4 + 1.1 * core ) ), 1.0 );
-	#include <tonemapping_fragment>
-	#include <colorspace_fragment>
 	// It covers what is under it, dark glass or a white lamp that turns orange, but for the shape of a bowl with a bulb in it, and shines over it.
-	gl_FragColor = vec4( gl_FragColor.rgb * k, cover * k );
+	float cover = vBurns.z > 0.5 && many < 0.5 ? uCover : 0.95;
+	#ifdef TONE_MAPPING
+	// Straight to the screen (Low): its colours there. As light, a strong orange would be yellow or white with nothing to glow round it.
+	vec3 deep = mix( vec3( 1.0, 0.47, 0.0 ), vec3( 0.9, 0.04, 0.03 ), vBurns.w ), hot = mix( vec3( 1.0, 0.8, 0.25 ), vec3( 1.0, 0.32, 0.24 ), vBurns.w );
+	gl_FragColor = vec4( mix( deep, hot, core * core ) * k, max( cover, 0.9 ) * k );
+	#else
+	vec3 deep = mix( vec3( 1.0, 0.18, 0.003 ), vec3( 1.0, 0.018, 0.012 ), vBurns.w ), hot = mix( vec3( 1.0, 0.5, 0.1 ), vec3( 1.0, 0.16, 0.1 ), vBurns.w );
+	gl_FragColor = vec4( mix( deep, hot, core * core * ( vBurns.z < 0.5 ? 0.45 : 0.8 ) ) * ( uPower * ( 0.4 + 1.1 * core ) * k ), cover * k );
+	#endif
 }`;
 
 export class HazardLights {
   /** One per kind of car, in the order of CAR_IDS. */
   private readonly meshes: THREE.InstancedMesh[];
   private readonly counts = CAR_IDS.map(() => 0);
-  private readonly uniforms = { uFill: { value: 0 }, uPower: { value: 1 }, fogNear: { value: 1 }, fogFar: { value: 1000 }, kdPale: WORLD.kdPale };
+  private readonly uniforms = { uFill: { value: 0 }, uPower: { value: 1 }, uCover: { value: 0.65 }, fogNear: { value: 1 }, fogFar: { value: 1000 } };
   private level = 2;
   private night = 0;
   private readonly low = new THREE.Matrix4().makeTranslation(0, -ORIGIN, 0);
@@ -107,7 +108,7 @@ export class HazardLights {
       im.setColorAt(0, this.tint.setRGB(0, 1, 1));
       im.count = 0;
       im.visible = im.frustumCulled = im.castShadow = im.receiveShadow = false;
-      im.renderOrder = 3; // after the glass of the cars
+      im.renderOrder = 9; // after the glass of the cars, and after the glows (8): that of a white headlamp would lie over an orange light in it
       scene.add(moving(im));
       return im;
     });
@@ -124,6 +125,7 @@ export class HazardLights {
     this.counts.fill(0);
     this.uniforms.uFill.value = fill;
     this.uniforms.uPower.value = BURNS.day + (BURNS.night - BURNS.day) * night;
+    this.uniforms.uCover.value = 0.65 + 0.2 * night;
     this.night = night;
   }
 
@@ -141,9 +143,9 @@ export class HazardLights {
       if (lit <= 0 || (g.ahead && front === 0)) continue;
       p.set(g.from[0] + (g.to[0] - g.from[0]) * k, g.from[1] + (g.to[1] - g.from[1]) * k, g.from[2] + (g.to[2] - g.from[2]) * k + (g.ahead ? 0.02 - 0.4 * dent : -0.02)).applyMatrix4(at);
       // Close by only what the lamp throws about it; far off all of its light.
-      const far = p.distanceTo(eye), away = Math.min(1, far / 70), power = left * (0.35 + 0.65 * lit) * (1 - away) * (GLOWS.day + (GLOWS.night - GLOWS.day) * this.night) + left * lit * away * GLOWS.far;
+      const far = p.distanceTo(eye), away = Math.min(1, far / GLOWS.from), power = left * (0.35 + 0.65 * lit) * (1 - away) * (GLOWS.day + (GLOWS.night - GLOWS.day) * this.night) + left * lit * away * GLOWS.far;
       const way = g.ahead ? 1 : -1, out = 0.5 * Math.sign(g.to[0]);
-      glows.add(p.x, p.y, p.z, (0.3 + 0.14 * lit) + Math.min(0.5, far * 0.0035), power, power * (g.red ? 0.03 : 0.3), power * 0.015, way * e[8] + out * e[0], way * e[10] + out * e[2], 0, true);
+      glows.add(p.x, p.y, p.z, 0.3 + 0.14 * lit + GLOWS.grows * Math.min(1, far / 140), power, power * (g.red ? 0.03 : 0.3), power * 0.015, way * e[8] + out * e[0], way * e[10] + out * e[2], 0, true);
     }
   }
 

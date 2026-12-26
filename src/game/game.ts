@@ -2879,20 +2879,24 @@ export class Game {
     cab.begin(hazards, this.light.carLights);
     // Everyone in a crashed car was ejected: wrecks are empty.
     const ownEjected = this.crash.flow.source === 'drive' || this.crash.flow.source === 'solo';
+    const own = session !== null && session.driving && session.carHazards(me);
+    this.carView.setBlinks(own);
     if (!viewing && !cockpitView && this.carView.seen) {
       // Our own car (solo, menu, lobby, driving).
       cab.setCar(this.carView.bodyPos, this.carView.bodyRot, this.carView.carId);
       cab.addGlass();
       if (!ownEjected) this.addPeople(room, me, me, -1, false);
-      if (hazards > 0 && session !== null && session.driving && session.carHazards(me)) cab.addHazards(this.carView.dentIn, this.carView.isFaded, this.glows, eye);
+      if (hazards > 0 && own) cab.addHazards(this.carView.dentIn, this.carView.isFaded, this.glows, eye);
     }
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const v = this.remoteViews[slot];
       if (!v || !v.seen) continue;
+      const blinks = session !== null && session.carHazards(slot);
+      v.setBlinks(blinks);
       cab.setCar(v.bodyPos, v.bodyRot, v.carId);
       if (!v.isFaded) cab.addGlass();
       if (!this.crash.wrecks.hasPlayer(slot)) this.addPeople(room, slot, me, -1, false);
-      if (hazards > 0 && session !== null && session.carHazards(slot)) cab.addHazards(v.dentIn, v.isFaded, this.glows, eye);
+      if (hazards > 0 && blinks) cab.addHazards(v.dentIn, v.isFaded, this.glows, eye);
     }
     cab.end();
 
@@ -3153,7 +3157,7 @@ export class Game {
         const v = this.carView; // the lamps lean with the body
         this.rPos.copy(v.bodyPos).add(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(v.bodyRot));
         this.roadLights.wet = this.wetAt(this.focusWorldZ);
-        this.roadLights.car(own, this.rPos, v.bodyRot, this.tPos.distanceTo(cam), this.ownBrake, false);
+        this.roadLights.car(own, this.rPos, v.bodyRot, this.tPos.distanceTo(cam), this.ownBrake, false, v.white);
         this.effects.spray(own, this.tPos, this.rot, this.focusSpeed, this.tPos.distanceTo(cam));
       }
       this.effects.wheels(this.session && this.session.you >= 0 ? this.session.you : 0, this.pos, this.rot, this.vel, this.finish.past ? this.slow.wheels : snap.wheels, this.sim.car.id);
@@ -3194,7 +3198,7 @@ export class Game {
       view.shadows.add(theirs.stand, this.tPos, q);
       if (!r.seen) continue; // we sit in it
       this.roadLights.wet = this.wetAt(this.tPos.z + this.originZ);
-      this.roadLights.car(theirs, this.tPos, q, this.tPos.distanceTo(cam), this.remoteBrake[slot], slot !== this.watchedNow);
+      this.roadLights.car(theirs, this.tPos, q, this.tPos.distanceTo(cam), this.remoteBrake[slot], slot !== this.watchedNow, r.white);
       this.effects.spray(theirs, this.tPos, q, this.remoteSpeed[slot], this.tPos.distanceTo(cam));
     }
     view.end();
