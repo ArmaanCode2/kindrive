@@ -1,8 +1,8 @@
 # The Nano: where it stands (2026-12-26)
 
-Branch `car-nano`. It has `car-alto` up to b6d23c7 in it. Nothing pushed, nothing live, not in `main`.
+Branch `car-nano`, with `main` up to c6f3e73 in it. Nothing pushed, nothing live, not in `main` yet.
 
-**In one line:** the car is built and its pictures were looked at; type check, tests and build have NOT been run, and the two design reviews have NOT been done.
+**In one line:** the car is finished and its whole album was looked at. A cloud run on b46170d passed but for two tests; both are answered since (the one of the lean here, the one on two wheels in `main`), and the last commit needs one more cloud run. The two design reviews have NOT been done.
 
 ## Done
 
@@ -11,39 +11,36 @@ Branch `car-nano`. It has `car-alto` up to b6d23c7 in it. Nothing pushed, nothin
 | Model, four levels | baked and committed; beside its model from eight sides on all levels |
 | Signs of the maker | none left on bonnet, boot, wheel caps, steering wheel |
 | Inside | checked cloth cut into the mesh, live dials, map with friends, line of red digits, duck, belts, handbrake, pedals |
-| Metal inside | takes the colour of the car (new, works for every car: `uCoat`) |
+| Metal inside | takes the colour of the car, in cars that ask for it (`painted: true`): only the Nano |
 | Police | word on doors, bonnet and boot; light bar and push bar as wide as the car |
 | Plates, wreck, four people, sound of two cylinders | done |
-| Album | whole, 41 pictures, no errors, taken with the committed models. All sheets looked at but the last menu picture; an earlier one of it was fine |
+| Seen from the seat | no slits by doors, floor and feet, pillars and seats whole on Low, dials looked at while driving (three digits fit) |
+| Album | whole, 41 pictures, no errors, taken with the committed models and looked at |
 
 ## Not done
 
-- Type check, test suite, build, bots: never run for this branch (they run in the cloud).
-- Nobody has listened to the sound. Only its numbers were worked out, with an own copy of the sums in `tests/sound/engine.test.ts`.
-- Dials, map and mirrors were only looked at standing still, not while driving.
-- The six old cars: only the places of their police words were compared, and Swift and Fortuner looked at from the side as police. How the other cars look inside with `uCoat` was not looked at.
+- Cloud run on the last commit, and the bots.
+- Nobody has listened to the sound. Its numbers pass the tests.
+- The two design reviews.
 - `PROGRESS.md` says nothing about the Nano yet.
-
-I was looking through the last album when the work was stopped. No change is half done.
 
 ## Known faults, all small
 
 | Where | What |
 | --- | --- |
-| Low, from the side | the lines round the doors look dotted (`behindDoors` in the recipe) |
-| Medium, roof | the aerial is so thin that it breaks into dots (`hung`, radius 0.0036) |
-| Low, from the seat | the rims of the three knobs have corners; the mirrors show plain sky, as in every car on Low |
-| Far level | one sees through the inner side of the wheels; the Alto has the same |
-| Police, sill | thin red-orange marks on the white under the doors |
+| Low, from the seat | the rings of the three knobs have corners; the mirrors show plain sky, as in every car on Low |
+| Low, from the side | the lines round the doors are drawn on the paint and look a little stepped, as nothing is smoothed on Low |
+| Police, sill | thin red-orange marks on the white under the doors, as on other cars |
 
 ## Shared code that changed
 
-| File | Change | Effect on the old cars |
+| File | Change | Effect on the older cars |
 | --- | --- | --- |
-| `render/interior.ts`, `render/cockpit.ts`, `game/game.ts` | `uCoat`, `setPaint`: own colour (`surface.w`) inside | meant to be none where `surface.w` is 0; not looked at |
-| `render/policePaint.ts` | doors end at the wheels for small wheels too; the word on the doors moves a little when a handle would run through it; a steep bonnet gets the word on the picture from ahead | Swift's word 6 cm lower, Fortuner's 2 cm higher; the others stay |
-| `tests/render/police.test.ts` | the bonnet word may be smaller on a narrow car, and may be on the picture from ahead | the limit is lower for cars under 1.75 m wide |
+| `render/interior.ts`, `render/cockpit.ts`, `render/cars/inside.ts`, `game/game.ts` | `uCoat`, `setPaint`, `painted`: the car's own colour inside | none: white for every car that does not ask. Porsche and Fortuner from the seat, before and after, look the same |
+| `render/policePaint.ts` | for cars with small wheels: where the doors end, and the word beside the door handle; for a steep bonnet: the word on the picture from ahead | none: places and the whole paint picture are the same to the last point for all seven older cars |
+| `tests/render/police.test.ts` | the word on the bonnet is at least a tenth of the car's width high, never asked to be over 0.15 m; new: a word read from ahead stands whole on both pictures | the limit stays 0.15 m from 1.5 m width on |
 | `tools/models/rounder.mjs` | new: arcs where a model has corners | none |
+| `temp/tools/cars/sweep.mjs`, `seat.mjs` | the lean is also tried against the drawn head and the neighbour; `SEED` | tools only |
 
 ## Numbers worth keeping
 
@@ -52,20 +49,17 @@ I was looking through the last album when the work was stopped. No change is hal
 - Seats: `seats(0.315, 0.035, -0.17, 0.305, 0.12, -0.915)`. Room over the heads 239 to 273 mm in front, 129 to 172 mm behind.
 - Wheels: radius 0.242; front width 0.133, x 0.655, z 1.057; rear width 0.148, x 0.652, z -1.21.
 - Plates: front y 0.487, z 1.541 / 1.541 / 1.541 / 1.540; rear y 0.5, z 1.535 / 1.535 / 1.535 / 1.529; police y 0.45, z 1.608. No lean.
-- LEAN 0.25, 0.4, 0.2: the only one of those tried that passed the sweep, 94 mm of room round the eyes.
+- LEAN 0.21, 0.4, 0.2: 81 mm of room round the eyes (over 70), eyes 90 mm beside the drawn head (under 100). For this the backs of the front seats get narrower toward the head (`taper`).
 - Door mirror: 0.7897, 1.1297, 0.506, 0.152 x 0.103.
-- Police words: doors 0.29 m high, bonnet 0.15 (at a height of 0.97 m), boot 0.14.
-- Triangles, High / Medium / Low / far: body 42472 / 14970 / 5758 / 1225; glass 550 / 550 / 420 / 90; wheel 4587 / 1448 / 360 / 57; inside 58123 / 21884 / 6446 / 923; steering wheel 7564 / 3400 / 844 / 99; roof 3348 / 2999 / 859 / 200. All inside the limits.
-- On the way to a player: Low and far 144 kB, Medium 334 kB, High 753 kB.
+- Police words: doors 0.3 m high, bonnet 0.15 (at a height of 0.97 m), boot 0.14.
+- Triangles, High / Medium / Low / far: body 42472 / 14978 / 5810 / 1225; glass 550 / 550 / 420 / 90; wheel 4587 / 1448 / 360 / 57; inside 58359 / 21987 / 6489 / 937; steering wheel 7564 / 3400 / 844 / 99; roof 3348 / 2999 / 859 / 200. All inside the limits, but the inside has only a few left on Medium and Low.
+- On the way to a player: Low and far 145 kB, Medium 335 kB, High 755 kB.
+- The inside of Low is also what one sees through the windows from outside, on every level: look at both after a change there.
 
-## Tests
+## Next steps
 
-I expect none to fail, but none has been run. Look first at `police` (its own rules changed), `lookRound`, `plates`, `cabins`, `playerModels`, `engine`. Their sums were worked out by hand in the browser for the Nano and were inside the limits, `lookRound` through the sweep.
-
-## Next three steps
-
-1. In the cloud: type check, whole suite and build on the last commit of `car-nano`. Repair what is red.
-2. Look at two old cars from the seat (High and Low), then drive the Nano: dials, map, mirrors and sound.
-3. The two design reviews with the pictures and the code, repair what is true, one more look; then the owner sees the pictures and the branch can be merged.
+1. Cloud run on the last commit: types, whole suite, build.
+2. The two design reviews with the pictures and the code, repair what is true, one more look.
+3. Merge into `main` (in the lists after the Alto, the Wrangler goes between), a line in `PROGRESS.md`.
 
 The album is on the PC this was built on, in `temp/tools/out/later/four-cars/nano/` of the working copy of this branch (not in git). To take it again: start the page server, set `BASE` to it, then `node scripts/lib/capped.mjs node temp/tools/cars/album.mjs nano`.
