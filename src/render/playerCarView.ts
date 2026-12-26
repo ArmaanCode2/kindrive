@@ -15,7 +15,7 @@ import { playerCar, playerWheel, readyLevel, rearWheel, shownAs, type Level } fr
 import { SHADOW_LAYER } from './scene';
 import { policed } from './policeGlsl';
 import { moving } from './uploads';
-import { dented, DIMMED, dimmed } from './worldShading';
+import { dented, dimmed } from './worldShading';
 
 export { BODY_ORIGIN_HEIGHT };
 
@@ -32,6 +32,8 @@ const NEAR = [30, 34, 60] as const, FAR = 110;
 const CLOSE = 16, MIDDLE = 45, KEEP = 1.5;
 /** The sun sees every player's car in this detail at most: in the shadow map, a pixel of which is 2 to 4 cm, nobody tells it from the finest model, which has ten times the triangles. */
 const SHADE: Level = 2;
+/** So much is left of the glow over the headlamps while it indicates. */
+const DIMMED_GLOW = 0.15;
 const REST_WHEEL_Y = -(BODY_ORIGIN_HEIGHT - CAR_DIMENSIONS.wheelRadius);
 
 /**
@@ -286,7 +288,7 @@ export class PlayerCarView {
   get isPolice(): boolean { return this.police >= 0; }
 
   /** How much is left of the glow over its headlamps, 0..1: from 30 m on that is a ball of light, and an orange one stands beside or in it. */
-  get white(): number { return this.blinks ? 0.5 * DIMMED : 1; }
+  get white(): number { return this.blinks ? DIMMED_GLOW : 1; }
   /** How far its front is pushed in, 0..1, and its colour as it is drawn. */
   get dentIn(): number { return this.dent; }
   get bodyColor(): number { return this.color; }

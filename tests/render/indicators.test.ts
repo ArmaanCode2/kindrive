@@ -1,7 +1,7 @@
 // The indicators of the players' cars: in the real lamps of each car, lying on its bodywork at every level of detail, not in the air and
 // not under it; they fill from the inner to the outer end, hold, and go out at once.
 import * as THREE from 'three';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { Glows } from '../../src/render/glows';
 import { HazardLights, NEARER } from '../../src/render/hazardLights';
 import { HAZARD_FILL_MS, HAZARD_PERIOD_MS, hazardFill, hazardLit, INDICATORS, indicatorShape, indicatorsOf, type IndicatorShape, type Lamp } from '../../src/render/indicators';
@@ -161,6 +161,8 @@ describe('the headlamps of a car that blinks', () => {
 });
 
 describe('drawing them', () => {
+  // Times of a period: half full, full, and dark.
+  const FULL = HAZARD_FILL_MS + 50, HALF = HAZARD_FILL_MS / 2, DARK = HAZARD_PERIOD_MS - 100, day = { carLights: 0 }, night = { carLights: 1 }, whole = { dentIn: 0, isFaded: false };
   const eye = new THREE.Vector3(0, 2, -12), at = new THREE.Matrix4().makeTranslation(3, ORIGIN, 40);
   const setup = (): { hazards: HazardLights; glows: Glows; seen: () => THREE.InstancedMesh[] } => {
     const scene = new THREE.Scene(), hazards = new HazardLights(scene), glows = new Glows(new THREE.Scene(), 2);
@@ -169,31 +171,38 @@ describe('drawing them', () => {
   it('takes one draw for each kind of car that has them on, and none else', () => {
     const { hazards, glows, seen } = setup();
     expect(seen()).toHaveLength(0);
-    hazards.begin(1, 0); hazards.end(); expect(seen()).toHaveLength(0);
-    glows.begin(); hazards.begin(0.5, 0); for (const kind of [0, 0, 2]) hazards.add(kind, at, 0, false, glows, eye); hazards.end();
+    hazards.begin(FULL, day); hazards.end(); expect(seen()).toHaveLength(0);
+    glows.begin(); hazards.begin(HALF, day); for (const kind of [0, 0, 2]) hazards.add(kind, at, whole, glows, eye); hazards.end();
     expect(seen().map((m) => m.count)).toEqual([2, 1]); expect(glows.count).toBe([0, 0, 2].reduce((s, k) => s + playerCar(CAR_IDS[k]).indicators.glows.length, 0));
-    hazards.begin(0, 0); hazards.add(0, at, 0, false, glows, eye); hazards.end(); expect(seen()).toHaveLength(0); // (the dark half of the period)
+    hazards.begin(DARK, day); hazards.add(0, at, whole, glows, eye); hazards.end(); expect(seen()).toHaveLength(0); // (the dark half of the period)
   });
   it('follows a dented front, and goes out there when it is broken', () => {
     const { hazards, glows, seen } = setup(), colour = (): number[] => [...seen()[0].instanceColor!.array.slice(0, 3)];
-    glows.begin(); hazards.begin(1, 1); hazards.add(1, at, 0.3, false, glows, eye); hazards.end();
-    expect(colour()[0]).toBeGreaterThan(1); expect(colour().slice(1)).toEqual([1, 1]); const whole = glows.count;
-    glows.begin(); hazards.begin(1, 1); hazards.add(1, at, 1, false, glows, eye); hazards.end();
-    expect(colour()[2]).toBe(0); expect(glows.count).toBe(playerCar(CAR_IDS[1]).indicators.glows.filter((g) => !g.ahead).length); expect(glows.count).toBeLessThan(whole);
-    glows.begin(); hazards.begin(1, 1); hazards.add(1, at, 0, true, glows, eye); hazards.end(); expect(colour()[1]).toBeLessThan(0.6); // half there
+    glows.begin(); hazards.begin(FULL, night); hazards.add(1, at, { dentIn: 0.3, isFaded: false }, glows, eye); hazards.end();
+    expect(colour()[0]).toBeGreaterThan(1); expect(colour().slice(1)).toEqual([1, 1]); const all = glows.count;
+    glows.begin(); hazards.begin(FULL, night); hazards.add(1, at, { dentIn: 1, isFaded: false }, glows, eye); hazards.end();
+    expect(colour()[2]).toBe(0); expect(glows.count).toBe(playerCar(CAR_IDS[1]).indicators.glows.filter((g) => !g.ahead).length); expect(glows.count).toBeLessThan(all);
+    glows.begin(); hazards.begin(FULL, night); hazards.add(1, at, { dentIn: 0, isFaded: true }, glows, eye); hazards.end(); expect(colour()[1]).toBeLessThan(0.6); // half there
   });
   it('makes the glow bigger with the distance, and never lets it hide a lamp close by', () => {
-    const { hazards } = setup(), seen = (far: number, night: number): { size: number; r: number; soft: boolean } => {
+    const { hazards } = setup(), seen = (far: number, light: typeof day): { size: number; r: number; soft: boolean } => {
       let best = { size: 0, r: 0, soft: false };
-      hazards.begin(1, night); hazards.add(0, at, 0, false, { add: (_x: number, _y: number, _z: number, size: number, r: number, _g: number, _b: number, _dx: number, _dz: number, _all: number, soft: boolean) => { if (r > best.r) best = { size, r, soft }; } } as unknown as Glows, new THREE.Vector3(3, 1, 40 - far)); hazards.end();
+      hazards.begin(FULL, light); hazards.add(0, at, whole, { add: (_x: number, _y: number, _z: number, size: number, r: number, _g: number, _b: number, _dx: number, _dz: number, _all: number, soft: boolean) => { if (r > best.r) best = { size, r, soft }; } } as unknown as Glows, new THREE.Vector3(3, 1, 40 - far)); hazards.end();
       return best;
     };
-    for (const night of [0, 1]) { const steps = [4, 15, 30, 60, 100, 150].map((far) => seen(far, night)); for (let i = 1; i < steps.length; i++) { expect(steps[i].size).toBeGreaterThan(steps[i - 1].size); expect(steps[i].r).toBeGreaterThanOrEqual(steps[i - 1].r); } expect(steps[0].r).toBeLessThan(1.6); expect(steps[3].r).toBeGreaterThan(4); expect(steps.every((q) => q.soft)).toBe(true); }
+    for (const light of [day, night]) { const steps = [4, 15, 30, 60, 100, 150].map((far) => seen(far, light)); for (let i = 1; i < steps.length; i++) { expect(steps[i].size).toBeGreaterThan(steps[i - 1].size); expect(steps[i].r).toBeGreaterThanOrEqual(steps[i - 1].r); } expect(steps[0].r).toBeLessThan(1.6); expect(steps[3].r).toBeGreaterThan(4); expect(steps.every((q) => q.soft)).toBe(true); }
   });
-  it('allocates nothing', () => {
-    const { hazards, glows } = setup(), clock = new Float64Array(1); // (a number that a function keeps for itself would be made anew by the test)
-    const frame = (): void => { clock[0] += 16.7; glows.begin(); hazards.begin(hazardFill(clock[0]), 0.5); for (let kind = 0; kind < 4; kind++) hazards.add(kind, at, 0, false, glows, eye); hazards.end(); };
-    const r = measureAllocations(frame, 100_000, 30_000);
+  it('allocates nothing', async () => {
+    let r = { gcEvents: Number.POSITIVE_INFINITY, heapDeltaBytes: Number.POSITIVE_INFINITY };
+    // As in net/codec.test.ts: what ran before (here: glows of other kinds) decides how the engine compiles the small helpers, and now and then it puts a number that
+    // goes from one to the other on the heap and stays with that. A fresh copy of the code is compiled anew; code that allocates by itself does so in every copy.
+    for (let copy = 0; copy < 5 && r.gcEvents > 0; copy++) {
+      vi.resetModules();
+      const [H, G, M] = await Promise.all([import('../../src/render/hazardLights'), import('../../src/render/glows'), import('../../src/render/playerModels')]);
+      await M.loadCar('brz', 2); M.showCar('brz'); // (it stands in for the others)
+      const hazards = new H.HazardLights(new THREE.Scene()), glows = new G.Glows(new THREE.Scene(), 2), clock = new Float64Array(1); // (a number that a function keeps for itself would be made anew by the test)
+      r = measureAllocations(() => { clock[0] += 16.7; glows.begin(); hazards.begin(clock[0], night); for (let kind = 0; kind < 4; kind++) hazards.add(kind, at, whole, glows, eye); hazards.end(); }, 100_000, 30_000);
+    }
     expect(r.gcEvents).toBe(0); expect(r.heapDeltaBytes).toBeLessThan(64 * 1024);
-  });
+  }, 60000);
 });

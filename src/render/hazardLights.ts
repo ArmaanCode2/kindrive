@@ -6,7 +6,10 @@ import * as THREE from 'three';
 import { ORIGIN } from '../vehicle/shapes';
 import { MAX_PLAYERS } from '../net/protocol';
 import { CAR_IDS, type CarId } from '../vehicle/cars';
+import type { Light } from './atmosphere';
 import type { Glows } from './glows';
+import { hazardFill } from './indicators';
+import type { PlayerCarView } from './playerCarView';
 import { playerCar, readyLevel } from './playerModels';
 import { moving, showInstances } from './uploads';
 import { DENT, dented } from './worldShading';
@@ -88,6 +91,11 @@ void main() {
 	#endif
 }`;
 
+/** How dark it is, by how much the cars' own lights matter, 0..1. */
+export type Night = Pick<Light, 'carLights'>;
+/** How far the front of a car is pushed in, 0..1, and whether it is only half there. */
+export type Shown = Pick<PlayerCarView, 'dentIn' | 'isFaded'>;
+
 export class HazardLights {
   /** One per kind of car, in the order of CAR_IDS. */
   private readonly meshes: THREE.InstancedMesh[];
@@ -123,18 +131,19 @@ export class HazardLights {
     for (let i = 0; i < this.meshes.length; i++) this.meshes[i].geometry = playerCar(CAR_IDS[i], readyLevel(CAR_IDS[i], level)).indicators.mesh;
   }
 
-  /** A new picture. `fill`: how much of them burns (hazardFill); `night` 0..1. */
-  begin(fill: number, night: number): void {
+  /** A new picture, at this time (ms). (Things are handed over here, not numbers that were just worked out: those would be made anew for every call.) */
+  begin(nowMs: number, light: Night): void {
+    const fill = hazardFill(nowMs), night = light.carLights;
     this.counts.fill(0);
     this.uniforms.uBurning.value.set(fill, BURNS.day + (BURNS.night - BURNS.day) * night, 0.65 + 0.2 * night);
     this.night = night;
   }
 
-  /** A car with them on. `car`: its body's origin; `dent`: how far its front is pushed in, 0..1; `faded`: only half there; `eye`: the camera. */
-  add(kind: number, car: THREE.Matrix4, dent: number, faded: boolean, glows: Glows, eye: THREE.Vector3): void {
+  /** A car with them on. `car`: its body's origin; `view`: how it is drawn; `eye`: the camera. */
+  add(kind: number, car: THREE.Matrix4, view: Shown, glows: Glows, eye: THREE.Vector3): void {
     const im = this.meshes[kind], n = this.counts[kind], fill = this.uniforms.uBurning.value.x;
     if (fill <= 0 || n >= MAX_PLAYERS) return;
-    const front = dent < BROKEN ? 1 : 0, left = faded ? FADED : 1, at = this.at.multiplyMatrices(car, this.low);
+    const dent = view.dentIn, front = dent < BROKEN ? 1 : 0, left = view.isFaded ? FADED : 1, at = this.at.multiplyMatrices(car, this.low);
     this.counts[kind]++;
     im.setMatrixAt(n, at);
     im.setColorAt(n, this.tint.setRGB(dented(0, dent), left, front));

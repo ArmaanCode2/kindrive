@@ -1,5 +1,5 @@
 // The indicators of the players' cars in the game's own light, stopped while they fill: node temp/tools/cars/indicators.mjs [name] ; BASE, CARS=alto,swift FILLS=0.3,0.7,1,0
-//   SETS=high:clear-day,high:clear-night,low:clear-day,low:clear-night  VIEWS=front,rear,ahead,behind,side,far  DENT=0.3  SIZE=760x480  ZOOM=1  AS=swift=nano@../car-nano-build (a car of another working copy, in the place of the Swift)
+//   SETS=high:clear-day,high:clear-night,low:clear-day,low:clear-night  VIEWS=front,rear,ahead,behind,side,far  DENT=0.3  SIZE=760x480  ZOOM=1  AS=swift=nano@../car-nano-build (a car of another working copy, in the place of the Swift)  SEAT=1
 // One page for each set, the cars one after the other in the same place. A sheet for each set: a car a row for each view. TIMES=1: only the times of the filling, in numbers.
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
@@ -23,8 +23,8 @@ try {
     await p.evaluate(() => {
       const g = __game, r = g.rig, up = r.update.bind(r), cab = g.cabins, begin = cab.begin.bind(cab), end = cab.end.bind(cab), v0 = r.camera.position.constructor, on = (v) => new v0(v[0], v[1] - 0.57, v[2]).applyQuaternion(g.carView.bodyRot).add(g.carView.bodyPos);
       r.update = (...a) => { const k = up(...a), s = window.__cam; if (s) { const c = r.camera; c.position.copy(on(s.from)); c.up.set(0, 1, 0); c.lookAt(on(s.to)); c.fov = s.fov; c.near = 0.05; c.updateProjectionMatrix(); c.updateMatrixWorld(); } return k; };
-      window.__fill = 1; cab.begin = (_f, night) => begin(window.__fill, night);
-      cab.end = () => { const v = g.carView; if (v.seen) { cab.setCar(v.bodyPos, v.bodyRot, v.carId); v.setBlinks(true); cab.addHazards(window.__dent ?? v.dentIn, false, g.glows, r.camera.position); } end(); };
+      window.__fill = 1; const full = cab.hazards.uniforms.uBurning.value; cab.begin = (now, light) => { begin(now, light); full.x = window.__fill; };
+      cab.end = () => { const v = window.__other ?? g.carView; if (v.seen) { cab.setCar(v.bodyPos, v.bodyRot, v.carId); v.setBlinks(true); cab.addHazards(v, g.glows, r.camera.position); } end(); };
       window.__set = g.carView.setCar.bind(g.carView); g.carView.setCar = () => {};
     });
     for (const id of ids) {
@@ -39,6 +39,18 @@ try {
         ahead: { from: [2.3, 1.15, half + 3.4], to: [0.1, 0.62, 0.3], fov: 34 }, behind: { from: [2.1, 1.35, -half - 3.4], to: [0.1, 0.7, -0.4], fov: 34 }, side: { from: [5.2, 0.95, 0.4], to: [0, 0.66, 0], fov: 44 },
         nose: { from: [0, 0.9, half + 3], to: [0, 0.7, 0], fov: 34 }, tail: { from: [0, 1.0, -half - 3], to: [0, 0.75, 0], fov: 34 }, far: { from: [2.5, 2.2, -half - 30], to: [0, 0.7, 0], fov: 50 }, farther: { from: [2.5, 2.4, -half - 80], to: [0, 0.7, 0], fov: 50 }, 'far ahead': { from: [-3.5, 2.2, half + 30], to: [0, 0.7, 0], fov: 50 }, 'farther ahead': { from: [-3.5, 2.4, half + 80], to: [0, 0.7, 0], fov: 50 },
       };
+      // SEAT=1: this car 9 m ahead, seen from the driver's seat of the first car.
+      if (e.SEAT) {
+        await p.evaluate((id) => {
+          const g = __game, View = g.carView.constructor, V = g.pos.constructor; if (!window.__other) {
+            const v = new View(g.carMaterial, g.tier.shadowMapSize > 0, 0xd9d9d9, g.fadedMaterial); g.ctx.scene.add(v.root); v.root.traverse((o) => { o.layers.mask |= g.carView.root.children[0].layers.mask; }); const up = g.carView.update.bind(g.carView);
+            g.carView.update = (pos, rot, w, vel, dt) => { up(pos, rot, w, vel, dt); const at = new V(0.4, 0, 9).applyQuaternion(rot).add(pos); v.setDistance(at.distanceTo(g.rig.camera.position)); v.updateRemote(at, rot, 0, 0, new V(), dt); }; window.__other = v; window.__set(__store.settings?.driving?.car ?? id); g.rig.setMode('cockpit');
+          }
+          window.__other.setCar(id); window.__other.setDetail(g.heroLevel); window.__cam = null;
+        }, id);
+        await p.waitForTimeout(1500); for (const f of fills) { await p.evaluate((f) => { window.__fill = f; }, f); await p.waitForTimeout(250); const file = `${out}/${tier}-${sky}-${id}-seat-${f}.jpg`; await p.screenshot({ path: file, type: 'jpeg', quality: 92 }); shots.push([`${id}, from the seat behind, ${f === 0 ? 'off' : Math.round(f * 100) + ' %'}`, file]); count++; }
+        continue;
+      }
       for (const v of views) for (const f of ['side', 'ahead', 'behind', 'nose', 'tail', 'far', 'farther', 'far ahead', 'farther ahead'].includes(v) ? (e.ALL ? fills : [1]) : fills) {
         await p.evaluate(([c, f]) => { window.__cam = c; window.__fill = f; }, [cams[v], f]); await p.waitForTimeout(220); const file = `${out}/${tier}-${sky}-${id}-${v}-${f}.jpg`; await p.screenshot({ path: file, type: 'jpeg', quality: 92 }); shots.push([`${id}, ${v}, ${f === 0 ? 'off' : Math.round(f * 100) + ' %'}`, file, v]); count++;
       }

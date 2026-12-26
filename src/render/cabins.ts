@@ -14,11 +14,12 @@ import { playerCar } from './carModel';
 import { readyLevel } from './playerModels';
 import { GLASS_OPACITY } from './glass';
 import type { Glows } from './glows';
-import { HazardLights } from './hazardLights';
+import { HazardLights, type Night, type Shown } from './hazardLights';
 import type { PersonLevel } from './people';
 import { moving, showInstances } from './uploads';
 import { patchSurface } from './worldShading';
 
+const DAY: Night = { carLights: 0 };
 const GLASS_TINT = 0xffffff; // (the glass has its own dark colour, heroCars.ts)
 
 const windows = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
@@ -73,10 +74,10 @@ export class CabinRenderer {
     windowsOf(id, 2);
   }
 
-  /** `fill`: how much of the hazard lights burns now, 0..1 (hazardFill); `night` 0..1: how dark it is. */
-  begin(fill = 0, night = 0): void {
+  /** The time, ms, and the light: the hazard lights go by them. */
+  begin(nowMs = 0, light: Night = DAY): void {
     this.nGlass.fill(0);
-    this.hazards.begin(fill, night);
+    this.hazards.begin(nowMs, light);
     this.avatars.begin();
   }
 
@@ -103,9 +104,9 @@ export class CabinRenderer {
     this.avatars.add(this.car, seat, playerId, yaw, pitch, true, shirtColor, CAR_IDS[this.kind], look, level);
   }
 
-  /** Its hazard lights are on. `dent`: how far its front is pushed in, 0..1; `faded`: it is only half there; `eye`: where the camera is, for the glow round them. */
-  addHazards(dent: number, faded: boolean, glows: Glows, eye: THREE.Vector3): void {
-    this.hazards.add(this.kind, this.car, dent, faded, glows, eye);
+  /** Its hazard lights are on, as `view` is drawn; `eye`: where the camera is, for the glow round them. */
+  addHazards(view: Shown, glows: Glows, eye: THREE.Vector3): void {
+    this.hazards.add(this.kind, this.car, view, glows, eye);
   }
 
   end(): void {
