@@ -8,7 +8,9 @@ import { MAT, OWN } from '../materials.mjs';
 import { openness, simplify, weld } from '../mesh.mjs';
 import { and, EDGE, face, faces, farBand, fewer, flatten, flipped, hidden, inward, made, other, outermost, piecesIn, plain, probe, sheet, simpler, smooth, solid, thin, wheelLevel, withOwn, written } from '../refine.mjs';
 
-const PLACE = { scale: 1, back: false, x: 0, y: -0.007, z: 0.121 }, RIM = { at: [0.3258, 0.7301, 0.3572], tilt: 0.29, radius: 0.178 };
+const PLACE = { scale: 1, back: false, x: 0, y: -0.007, z: 0.121 }, RIM = { at: [0.3258, 0.7421, 0.3572], tilt: 0.29, radius: 0.178 };
+/** The steering wheel stands this much higher than in the model: whoever drives sees the whole dial under its rim. */
+const RAISED = 0.012;
 const WHEEL = { at: [0.845, 0.344, 1.196], radius: 0.344, width: 0.269 }, REAR = [0.851, 0.362, -1.451];
 /** Materials of its own. `surface`: clear coat, headlamp, tail lamp, the player's colour. */
 const looks = {
@@ -130,7 +132,7 @@ export default {
   rim: 0.815,
   steering: RIM,
   looks,
-  counts: { wheel: withOwn([5000, 1500, 400, 60], (k) => (k < 2 ? null : wheel(k))), body: withOwn([45000, 15000, 6500, 1600], (k) => body(k)), glass: [2400, 1000, 420, 90], cabin: withOwn([60000, 22000, 6500, 1500], (k) => cabin(k)), steering: withOwn([7600, 2900, 880, 100], (k, s) => steer(k, s)), shell: withOwn([6500, 2800, 900, 240], (k) => shell(k)) },
+  counts: { wheel: withOwn([5000, 1500, 400, 60], (k) => (k < 2 ? null : wheel(k))), body: withOwn([45000, 15000, 6500, 1600], (k) => body(k)), glass: [2400, 1000, 420, 90], cabin: withOwn([60000, 22000, 6500, 1500], (k) => cabin(k)), steering: withOwn([7600, 2700, 900, 100], (k, s) => steer(k, s)), shell: withOwn([6500, 2700, 1150, 260], (k) => shell(k)) },
   lamps: { head: { lo: [0.54, 0.46, 1.6], hi: [0.9, 0.62, 2.15] }, tail: { lo: [0.4, 0.77, -2.25], hi: [0.93, 0.82, -1.73] } },
 
   sort({ o, c, n }) {
@@ -288,6 +290,8 @@ const seats = (level) => [1, -1].flatMap((s) => [...bucket(SMALL, s, ...[[8, 26,
 function engine(level) {
   const out = [], z0 = -1.13, z1 = -1.63, slope = (z) => 0.845 - 0.15 * (z0 - z) / (z0 - z1), box = (w, h, d, x, y, z, mat, tilt = 0) => out.push(...solid(new THREE.BoxGeometry(w, h, d), mat, new THREE.Matrix4().makeRotationX(tilt).setPosition(x, y, z)));
   out.push(...sheet(2, 1, (u, v) => [-0.24 + 0.48 * u, slope(z0 + (z1 - z0) * v) - 0.13, z0 + (z1 - z0) * v], [0, 1, 0], L.hole));
+  // (The back wall of the cabin, seen from here: through the glass one saw the backs of the two behind.)
+  out.push(...sheet(2, 1, (u, v) => [-0.31 + 0.62 * u, 0.5 + 0.43 * v, -1.09], [0, 0, -1], L.hole));
   const tilt = -Math.atan2(0.15, z0 - z1), mid = (z0 + z1) / 2, long = 0.46;
   for (const s of [1, -1]) {
     const lid = new THREE.CylinderGeometry(0.047, 0.047, long, level > 1 ? 8 : 20, 1, false).rotateX(Math.PI / 2).scale(1, 0.72, 1); out.push(...solid(lid, L.lid, new THREE.Matrix4().makeRotationX(tilt).setPosition(s * 0.068, slope(mid) - 0.045, mid)));
@@ -310,11 +314,54 @@ function net(level) {
 
 /** A round plate that bulges a little, `to`: where its middle is and which way it looks. */
 const dome = (radius, high, round, to) => solid(new THREE.LatheGeometry([[0, high], [radius * 0.45, high * 0.88], [radius * 0.8, high * 0.5], [radius, 0]].map(([a, b]) => new THREE.Vector2(a, b)), round), L.gloss, to);
+/**
+ * A smooth piece of the skin of the doors where the shields were: the skin is cut out along an octagon round each of them, with the walls of the recess, and a new piece
+ * grows from that edge to the surface that the skin round it says.
+ */
+function heal(list, mat, s) {
+  const [z0, y0, w, h, c] = [0.7125, 0.5715, 0.055, 0.066, 0.016], P = [[w, -h + c], [w, h - c], [w - c, h], [-w + c, h], [-w, h - c], [-w, -h + c], [-w + c, -h], [w - c, -h]].map(([a, b]) => [z0 + a, y0 + b]);
+  const skin = list.filter((t) => t.mat === mat && t.v.some((p) => p[0] * s > 0.9 && Math.abs(p[2] - z0) < 0.25 && Math.abs(p[1] - y0) < 0.2)).map((t) => ({ ...t, v: t.v.map(([x, y, z]) => [-z * s, y, x * s]) })), on = outermost(skin, 1), samples = [];
+  for (const k of [1.12, 1.3, 1.5]) for (let i = 0; i < 40; i++) { const a = i / 40 * Math.PI * 2, z = z0 + Math.cos(a) * w * k * 1.1, y = y0 + Math.sin(a) * h * k; if (y > 0.642) continue; const x = on(-z * s, y); if (x !== null) samples.push([z - z0, y - y0, x]); }
+  const row = (a, b) => [1, a, b, a * a, a * b, b * b];
+  const fit = (points) => {
+    const M = Array.from({ length: 6 }, () => Array(7).fill(0)); for (const [a, b, x] of points) { const q = row(a, b); for (let i = 0; i < 6; i++) { for (let j = 0; j < 6; j++) M[i][j] += q[i] * q[j]; M[i][6] += q[i] * x; } }
+    for (let i = 0; i < 6; i++) { let p = i; for (let k = i; k < 6; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k; [M[i], M[p]] = [M[p], M[i]]; for (let k = 0; k < 6; k++) if (k !== i) { const m = M[k][i] / M[i][i]; for (let j = i; j < 7; j++) M[k][j] -= m * M[i][j]; } }
+    return M.map((m, i) => m[6] / m[i]);
+  };
+  let k = fit(samples); const deep = (z, y) => row(z - z0, y - y0).reduce((q, v, i) => q + v * k[i], 0); k = fit(samples.filter(([a, b, x]) => Math.abs(deep(a + z0, b + y0) - x) < 0.003)); // (without what lies beside the skin)
+  const look = (z, y) => { const e = 0.002, dz = (deep(z + e, y) - deep(z - e, y)) / (2 * e), dy = (deep(z, y + e) - deep(z, y - e)) / (2 * e), l = Math.hypot(1, dz, dy); return [s / l, -dy / l, -dz / l]; };
+  const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t), beside = (e, q) => { const [a, b] = [P[e], P[(e + 1) % 8]]; return (b[0] - a[0]) * (q.p[1] - a[1]) - (b[1] - a[1]) * (q.p[2] - a[0]); }, out = [], rim = new Map(); let gone = 0;
+  for (const t of list) {
+    const near = t.mat === mat && t.v.every((p) => p[0] * s > 0.88) && t.v.some((p) => p[0] * s > deep(p[2], p[1]) - 0.012) && t.v.every((p) => p[0] * s > deep(p[2], p[1]) - 0.03 || Math.hypot(p[2] - z0, p[1] - y0) > 0.12);
+    if (!near) { out.push(t); continue; }
+    // What lies outside one edge after the other stays; the rest is within.
+    let left = t.v.map((p, i) => ({ p, n: t.n[i] })); const kept = [];
+    for (let e = 0; e < 8 && left.length > 2; e++) {
+      const inner = [], outer = []; left.forEach((q, i) => { const o = left[(i + 1) % left.length], [u, v] = [beside(e, q), beside(e, o)]; if (u >= -1e-9) inner.push(q); if (u <= 1e-9) outer.push(q); if ((u > 1e-9 && v < -1e-9) || (u < -1e-9 && v > 1e-9)) { const m = u / (u - v), cut = { p: mix(q.p, o.p, m), n: mix(q.n, o.n, m) }; inner.push(cut); outer.push(cut); } });
+      if (outer.length > 2 && outer.some((q) => beside(e, q) < -1e-9)) kept.push(outer); left = inner;
+    }
+    if (left.length < 3) { out.push(t); continue; } gone++;
+    for (const l of kept) for (let i = 1; i + 1 < l.length; i++) out.push({ ...t, v: [l[0].p, l[i].p, l[i + 1].p], n: [l[0].n, l[i].n, l[i + 1].n] });
+    for (const q of kept.flat()) if (P.every((_, e) => beside(e, q) > -1e-7) && Math.abs(q.p[0] * s - deep(q.p[2], q.p[1])) < 0.004) rim.set(q.p.map((x) => Math.round(x * 20000)).join(), q);
+  }
+  const ring = [...rim.values()].map((q) => ({ ...q, turn: Math.atan2(q.p[1] - y0, q.p[2] - z0) })).sort((a, b) => a.turn - b.turn).filter((q, i, l) => i === 0 || q.turn - l[i - 1].turn > 1e-4), T = [1, 0.72, 0.38, 0];
+  const at = (i, t) => { const q = ring[i % ring.length], z = z0 + (q.p[2] - z0) * t, y = y0 + (q.p[1] - y0) * t; return { p: [s * deep(z, y) + (q.p[0] - s * deep(q.p[2], q.p[1])) * t * t, y, z], n: t === 1 ? q.n : look(z, y) }; };
+  for (let i = 0; i < ring.length; i++) for (let j = 0; j < 3; j++) { const [a, b, c2, d] = [at(i, T[j]), at(i + 1, T[j]), at(i + 1, T[j + 1]), at(i, T[j + 1])]; for (const l of j < 2 ? [[a, b, c2], [a, c2, d]] : [[a, b, c2]]) out.push({ mat, v: (s > 0 ? l.slice().reverse() : l).map((q) => q.p), n: (s > 0 ? l.slice().reverse() : l).map((q) => q.n) }); }
+  console.log('healed: cut', gone, 'triangles, an edge of', ring.length, 'points of', rim.size, 'samples', samples.length); return out;
+}
 /** A smooth cap where the sign was in the middle of the wheels. And the lights along the top of its rim that tell when to change up: blue to red, as they are when they are off. */
 function own(bins) {
+  for (const s of [1, -1]) bins.body = heal(bins.body, GROUPS.door, s);
+  // (The mirrors stand a centimetre nearer to the car: none may be wider than its box and 16 cm at each side.)
+  for (const t of bins.body) if (t.v.every(([x, y, z]) => Math.abs(x) > 0.9 && y > 0.68 && z > 0.8 && z < 1.4)) t.v = t.v.map(([x, y, z]) => [x - Math.sign(x) * 0.011 * soft((Math.abs(x) - 0.93) / 0.08), y, z]);
+  // (Two locks for a roof that comes off hang in the side windows; and flaps that looked over the doors.)
+  bins.shell = bins.shell.filter((t) => t.mat === L.suede || !t.v.every(([x, y, z]) => Math.abs(x) > 0.36 && Math.abs(x) < 0.5 && y > 1 && z < -0.16 && z > -0.33)); bins.cabin = bins.cabin.filter((t) => t.mat !== L.suede || !t.v.every((p) => Math.abs(p[1] - 0.712) < 1e-4));
+  // (The wall behind each door goes up to the window: over it one saw the dark round the car.)
+  for (const s of [1, -1]) bins.cabin.push(...sheet(2, 1, (u, v) => [s * (BACK.side + (BACK.doors - BACK.side) * u), 0.77 + 0.09 * v, BACK.from], [0, 0, 1], L.suede));
+  for (const t of bins.steering) t.v = t.v.map(([x, y, z]) => [x, y + RAISED, z]);
   bins.wheel.push(...dome(0.0245, 0.0065, 28, new THREE.Matrix4().makeRotationZ(-Math.PI / 2).setPosition(0.9365, WHEEL.at[1], WHEEL.at[2])));
   const lit = [L.blue, L.blue, L.green, L.green, L.yellow, L.yellow, L.key, L.key, L.key];
-  lit.forEach((mat, i) => bins.steering.push(...solid(new THREE.SphereGeometry(0.0026, 6, 4), mat, new THREE.Matrix4().setPosition(0.3258 + (4 - i) * 0.0104, 0.8812 - 0.00012 * (i - 4) ** 2, 0.3806))));
+  lit.forEach((mat, i) => bins.steering.push(...solid(new THREE.SphereGeometry(0.0026, 6, 4), mat, new THREE.Matrix4().setPosition(0.3258 + (4 - i) * 0.0104, 0.8812 + RAISED - 0.00012 * (i - 4) ** 2, 0.3806))));
   // (The game has two wipers of its own that move: from inside this one is not there.)
   bins.body = bins.body.filter((t) => t.mat !== GROUPS.wiper || !EYES.some((e) => shows(t, e)));
   belts(bins);
@@ -324,8 +371,8 @@ function belts(bins) {
   const on = outermost(bins.cabin.filter((t) => [GROUPS.seatHide, GROUPS.seatQuilt].includes(t.mat)), 1), N = 14;
   for (const s of [1, -1]) {
     for (const side of [1, -1]) {
-      const line = Array.from({ length: N + 1 }, (_, i) => { const v = i / N, y = 0.806 - 0.4 * v, x = s * 0.305 + side * (0.078 - 0.058 * soft((v - 0.5) / 0.5)); return [x, y, Math.max(...[-0.02, 0, 0.02].map((d) => on(x + d, y) ?? -0.31))]; });
-      const z = line.map((p, i) => (line[Math.max(0, i - 1)][2] + 2 * p[2] + line[Math.min(N, i + 1)][2]) / 4 + 0.007); bins.cabin.push(...sheet(2, N, (u, v) => { const i = Math.round(v * N); return [line[i][0] + (u - 0.5) * 0.046, line[i][1], z[i] + (u === 0.5 ? 0.0015 : 0)]; }, [0, 0, 1], L.belt));
+      const line = Array.from({ length: N + 1 }, (_, i) => { const v = i / N, y = 0.806 - 0.4 * v, x = s * 0.305 + side * (0.078 - 0.058 * soft((v - 0.5) / 0.5)); return [x, y, Math.max(...[-0.024, -0.012, 0, 0.012, 0.024].flatMap((d) => [-0.014, 0, 0.014].map((e) => on(x + d, y + e) ?? -0.31)))]; });
+      const z = line.map((p, i) => Math.max(p[2], (line[Math.max(0, i - 1)][2] + 2 * p[2] + line[Math.min(N, i + 1)][2]) / 4) + 0.009); bins.cabin.push(...sheet(2, N, (u, v) => { const i = Math.round(v * N); return [line[i][0] + (u - 0.5) * 0.046, line[i][1], z[i] + (u === 0.5 ? 0.0015 : 0)]; }, [0, 0, 1], L.belt));
     }
     const y = 0.4, z = (on(s * 0.305, y) ?? -0.28) + 0.014; for (const [radius, deep, mat] of [[0.026, 0.012, L.silver], [0.014, 0.016, L.key]]) bins.cabin.push(...solid(new THREE.CylinderGeometry(radius * 0.92, radius, deep, 18), mat, new THREE.Matrix4().makeRotationX(Math.PI / 2).setPosition(s * 0.305, y, z)));
   }
@@ -348,24 +395,30 @@ const holder = () => { const [w, y0, y1, z0, z1] = [0.242, 0.232, 0.338, 2.1, 2.
 
 // ---- for Low and from far away: thin things by hand, where the real ones fall to splinters.
 
-/** The seven blades across the rear: height of their middles in the middle of the car, at |x| 0.8 and at their ends; from which |x| on (the lower ones begin beside the diffuser). */
-const BLADES = [[0.753, 0.7405, 0.7195, 0], [0.711, 0.6985, 0.683, 0], [0.6685, 0.6555, 0.643, 0], [0.63, 0.6145, 0.603, 0], [0.587, 0.573, 0.564, 0.36], [0.544, 0.531, 0.524, 0.57], [0.502, 0.489, 0.484, 0.66]];
+/** The seven blades across the rear: height of their middles in the middle of the car, at |x| 0.8 and at their ends; from which |x| on (the lower ones begin beside the diffuser), and up to which. */
+const BLADES = [[0.753, 0.7395, 0.7195, 0, 0.962], [0.711, 0.6975, 0.683, 0, 0.953], [0.669, 0.6555, 0.643, 0, 0.943], [0.627, 0.6135, 0.603, 0, 0.934], [0.585, 0.573, 0.564, 0.36, 0.923], [0.544, 0.531, 0.525, 0.56, 0.905], [0.499, 0.4895, 0.4875, 0.62, 0.876]];
+const heightOf = ([mid, far, end, , to], x) => (x < 0.8 ? mid + (far - mid) * (x / 0.8) ** 3 : far + (end - far) * (x - 0.8) / (to - 0.8));
+/** One half of them; `tail` and the rest are mirrored where they are put together. */
 function blades(level) {
   if (level < 2) return [];
-  const z = outermost(all.filter((t) => t.mat === GROUPS.blades), -1), out = [], stops = level === 2 ? [0, 0.4, 0.66, 0.8, 0.9, 0.965] : [0, 0.72, 0.95];
-  for (const [mid, far, end, from] of level === 2 ? BLADES : BLADES.filter((_, i) => i % 2 === 0)) {
-    const y = (x) => (x < 0.8 ? mid + (far - mid) * (x / 0.8) ** 3 : far + (end - far) * (x - 0.8) / 0.165), half = (x) => (x > 0.95 ? 0.004 : level === 2 ? 0.0128 : 0.017), at = (x) => { let best = null; for (const d of [0, 0.006, -0.006, 0.011, -0.011]) { const q = z(x, y(x) + d); if (q !== null && (best === null || q < best)) best = q; } return best ?? -1.8; };
-    const list = [from, ...stops.filter((x) => x > from + 0.05)].map((x) => ({ x, y: y(x), h: half(x), z: at(Math.min(x, 0.945)) + (x > 0.95 ? 0.09 : 0) }));
-    for (let i = 0; i + 1 < list.length; i++) { const [a, b] = [list[i], list[i + 1]], n = [(a.z - b.z) / -(b.x - a.x) * -1, 0, -1], side = (k) => [[a.x, a.y + k * a.h, a.z + 0.014], [b.x, b.y + k * b.h, b.z + 0.014], [b.x, b.y, b.z], [a.x, a.y, a.z]]; out.push(...faces(side(1), [Math.max(0, n[0]), 0.62, -0.8], MAT.paint), ...faces(side(-1), [Math.max(0, n[0]), -0.55, -0.85], MAT.paint)); }
+  const z = outermost(all.filter((t) => t.mat === GROUPS.blades), -1), out = [], stops = level === 2 ? [0, 0.4, 0.66, 0.8] : [0, 0.72], on = (x, y) => { let best = null; for (const d of [0, 0.006, -0.006, 0.011, -0.011]) for (const e of [0, -0.008]) { const q = z(x + e, y + d); if (q !== null && (best === null || q < best)) best = q; } return best; };
+  for (const b of level === 2 ? BLADES : BLADES.filter((_, i) => i % 2 === 0)) {
+    const [, , , from, to] = b, list = [from, ...[...stops, ...(level === 2 ? [(0.8 + to) / 2] : []), to].filter((x) => x > from + 0.05)].map((x) => ({ x, y: heightOf(b, x), h: x === to ? 0.005 : level === 2 ? 0.0128 : 0.017, z: on(x, heightOf(b, x)) })); list.forEach((q, i) => { q.z ??= (list[i - 1] ?? list[i + 1]).z; });
+    // (Their faces look a little more to the rear than they are: as bright as the sky over them the thin things would be white.)
+    for (let i = 0; i + 1 < list.length; i++) { const [a, c] = [list[i], list[i + 1]], n = Math.max(0, (c.z - a.z) / (c.x - a.x)), side = (k) => [[a.x, a.y + k * a.h, a.z + 0.014], [c.x, c.y + k * c.h, c.z + 0.014], [c.x, c.y, c.z], [a.x, a.y, a.z]]; out.push(...face(side(1), [n, 0.3, -1], MAT.paint), ...face(side(-1), [n, -0.4, -1], MAT.paint)); }
   }
+  // The dark right behind them, round the corner to the wheel.
+  const xs = level === 2 ? [0, 0.4, 0.66, 0.8, 0.88, 0.925] : [0, 0.66, 0.925], [first, fourth] = [BLADES[0], BLADES[3]].map((b) => xs.map((x) => on(x, heightOf(b, x)) ?? -1.9)), rows = [0.785, 0.47];
+  out.push(...sheet(xs.length, 1, (u, v) => { const i = Math.round(u * xs.length), y = rows[Math.round(v)]; if (i === xs.length) return [0.935, y, -1.74]; const k = (heightOf(BLADES[0], xs[i]) - y) / (heightOf(BLADES[0], xs[i]) - heightOf(BLADES[3], xs[i])); return [xs[i], y, first[i] + (fourth[i] - first[i]) * k + 0.028]; }, (u) => [u, 0, -1], L.hole));
   return out;
 }
-/** The dark band the line of light at the rear lies in, from wheel to wheel, and a wall round the corners behind the blades. */
+/** The dark band the line of light at the rear lies in, from wheel to wheel, and the inner wall of the wheel arch: one saw the sky past the wheel. */
 function tail(level) {
   if (level < 2) return [];
-  const line = [[0, -2.235], [0.42, -2.225], [0.58, -2.19], [0.7, -2.13], [0.8, -2.055], [0.88, -1.94], [0.93, -1.72]], wall = [[0.85, -2.0], [0.91, -1.86], [0.935, -1.75]], at = (l, u) => { const k = Math.min(l.length - 2, Math.floor(u * (l.length - 1))), t = u * (l.length - 1) - k; return l[k].map((v, j) => v + (l[k + 1][j] - v) * t); }, out = [];
-  out.push(...sheet(level === 2 ? 6 : 3, 1, (u, v) => { const [x, z] = at(line, u); return [x, 0.765 + 0.08 * v, z + 0.012]; }, (u) => [u, 0, -1], L.gloss), ...sheet(level === 2 ? 2 : 1, 1, (u, v) => { const [x, z] = at(wall, u); return [x, 0.5 + 0.29 * v, z]; }, [0.8, 0, -0.6], L.hole));
-  return [...out, ...out.map(other)];
+  const line = [[0, -2.235], [0.42, -2.225], [0.58, -2.19], [0.7, -2.13], [0.8, -2.055], [0.88, -1.94], [0.93, -1.72]], at = (l, u) => { const k = Math.min(l.length - 2, Math.floor(u * (l.length - 1))), t = u * (l.length - 1) - k; return l[k].map((v, j) => v + (l[k + 1][j] - v) * t); }, out = [];
+  out.push(...sheet(level === 2 ? 6 : 3, 1, (u, v) => { const [x, z] = at(line, u); return [x, 0.765 + 0.08 * v, z + 0.012]; }, (u) => [u, 0, -1], L.gloss));
+  if (level === 2) out.push(...sheet(2, 1, (u, v) => [0.62, 0.3 + 0.53 * v, -0.98 - 1.02 * u], [1, 0, 0], L.hole));
+  return out;
 }
 
 // ------------------------------------------------------------------ the levels
@@ -378,28 +431,28 @@ function lit(list, shares, level, o, block, slack) {
 }
 /** Triangles for each panel on High, Medium, Low and from far away. */
 const G = GROUPS, PANELS = {
-  bonnet: [2000, 350, 110, 40], wings: [3200, 980, 560, 170], bumper: [3000, 840, 480, 110], nose: [800, 240, 130, 30], lids: [320, 110, 80, 20], door: [2700, 730, 380, 100], side: [1400, 410, 260, 60], rear: [2500, 710, 380, 130], spoiler: [450, 130, 50, 16], hoop: [450, 160, 90, 24], blades: [2500, 790, 0, 0],
-  diffuser: [4200, 1770, 620, 90], sill: [1900, 790, 280, 70], splitter: [800, 320, 170, 40], brow: [600, 310, 150, 30], deck: [1600, 740, 300, 60], cap: [140, 50, 20, 0], arch: [800, 390, 160, 20], fin: [600, 310, 120, 24], scoop: [280, 170, 80, 16], mirrors: [500, 200, 100, 30], shelf: [250, 90, 0, 0], roof: [500, 170, 80, 30],
-  lampBlack: [1900, 740, 220, 40], strip: [260, 100, 40, 12], tailBlack: [900, 390, 0, 0], stalks: [700, 280, 110, 20], cowl: [420, 180, 80, 24], cowlSides: [500, 200, 60, 0], wiper: [700, 240, 60, 0], frames: [500, 190, 90, 24], ribs: [500, 200, 60, 0], rest: [1900, 600, 110, 0], mouth: [200, 70, 36, 14], behind: [300, 140, 110, 24], arches: [1100, 390, 140, 0], vents: [300, 110, 50, 0],
+  bonnet: [2000, 350, 190, 40], wings: [3200, 920, 560, 170], bumper: [3000, 780, 480, 110], nose: [800, 240, 130, 30], lids: [320, 110, 80, 20], door: [2700, 730, 380, 100], side: [1400, 410, 260, 60], rear: [2500, 710, 380, 130], spoiler: [450, 130, 50, 16], hoop: [450, 160, 90, 24], blades: [2500, 740, 0, 0],
+  diffuser: [4200, 1600, 620, 90], sill: [1900, 720, 280, 70], splitter: [800, 320, 170, 40], brow: [600, 310, 150, 30], deck: [1600, 670, 300, 60], cap: [140, 50, 20, 0], arch: [800, 390, 160, 20], fin: [600, 310, 120, 24], scoop: [280, 160, 110, 16], mirrors: [500, 200, 100, 30], shelf: [250, 90, 0, 0], roof: [500, 170, 80, 30],
+  lampBlack: [1900, 670, 220, 40], strip: [260, 100, 40, 12], tailBlack: [900, 390, 0, 0], stalks: [700, 280, 110, 20], cowl: [420, 180, 80, 24], cowlSides: [500, 200, 60, 0], wiper: [700, 240, 60, 0], frames: [500, 190, 90, 24], ribs: [500, 200, 60, 0], rest: [1900, 520, 110, 0], mouth: [200, 70, 36, 14], behind: [300, 140, 110, 24], arches: [1100, 390, 140, 0], vents: [300, 110, 50, 0],
 };
 const DARK = new Set(['wiper', 'frames', 'ribs', 'rest', 'mouth', 'behind', 'arches', 'vents']);
 const SHARES = [
   ...Object.entries(PANELS).map(([k, counts]) => { const paint = FINAL.get(G[k]) === MAT.paint; return { mats: [G[k]], counts, errors: paint ? [0.0012, 0.003, 0.006, 0.03] : [0.0015, 0.004, 0.008, 0.04], small: paint ? [0, 0, 0, 0.1] : [0, 0.02, 0.08, 0.3], soft: paint ? 0.6 : 0.3, dull: DARK.has(k) }; }),
-  { mats: null, counts: [3800, 1200, 420, 130], errors: [0.001, 0.003, 0.006, 0.02] },
+  { mats: null, counts: [3800, 1050, 420, 130], errors: [0.001, 0.003, 0.006, 0.02] },
 ];
-const body = (level) => { outside.of ??= simplify(weld(all), 45000); return lit(all, SHARES, level, { what: 'body', extra: [...engine(level), ...net(level), ...lamps(level), ...blades(level), ...tail(level), ...holder()] }, outside); };
+const body = (level) => { outside.of ??= simplify(weld(all), 45000); return lit(all, SHARES, level, { what: 'body', extra: [...engine(level), ...net(level), ...lamps(level), ...[...blades(level), ...tail(level)].flatMap((t) => [t, other(t)]), ...holder()] }, outside); };
 /** The wheel on the simple levels: only what looks outward, each kind by itself. */
 const wheel = (level) => wheelLevel(rims, WHEEL, level === 2 ? [[[L.alloy], 270, 0.35], [[L.line], 40, 0], [[L.disc], 24, 0.5], [[MAT.caliper], 24, 0], [[L.gloss], 6, 1]] : [[[L.alloy], 44, 0.6]], level === 2 ? [] : farBand(MAT.rubber));
 /** The same for the inside: the dash first (on Low the driver looks at it all the time), then doors, seats, and what lies by the feet. On the simple levels the seats in front are ours. */
 const OURS = new Set([G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell, L.belt]), ROOM = [
-  { mats: [L.red], where: ([, , z]) => z > 0.3, counts: [6500, 2400, 740, 130], errors: [0.0007, 0.0014, 0.003, 0.03] },
-  { mats: [L.weave, L.gloss, L.hard, L.dark, L.silver, L.suede], where: ([x, y, z]) => z > 0.28 && y > 0.55 && y < 0.92 && Math.abs(x) < 0.66, counts: [9500, 4200, 1450, 140], errors: [0.0008, 0.0014, 0.003, 0.03], small: [0, 0.008, 0.03, 0.25] },
-  { mats: [G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell], counts: [10000, 3700, 0, 0], errors: [0.0008, 0.0022, 0, 0] },
+  { mats: [L.red], where: ([, , z]) => z > 0.3, counts: [6500, 2300, 740, 130], errors: [0.0007, 0.0014, 0.003, 0.03] },
+  { mats: [L.weave, L.gloss, L.hard, L.dark, L.silver, L.suede], where: ([x, y, z]) => z > 0.28 && y > 0.55 && y < 0.92 && Math.abs(x) < 0.66, counts: [9500, 3800, 1450, 140], errors: [0.0008, 0.0014, 0.003, 0.03], small: [0, 0.008, 0.03, 0.25] },
+  { mats: [G.seatHide, G.seatQuilt, G.seatSeam, G.seatShell], counts: [10000, 3300, 0, 0], errors: [0.0008, 0.0022, 0, 0] },
   { mats: [G.between, G.betweenShell, L.belt], counts: [1700, 800, 170, 40], errors: [0.001, 0.0025, 0.006, 0.03] },
   { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.4 && y > 0.79 && z > 0.2, counts: [1900, 800, 300, 50], errors: [0.0008, 0.0014, 0.003, 0.02], small: [0, 0.01, 0.05, 0.3] },
-  { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.48 && y > 0.3 && z > -0.42 && z < 0.95, counts: [7600, 3200, 900, 130], errors: [0.0009, 0.002, 0.005, 0.03], small: [0, 0.012, 0.06, 0.4] },
+  { mats: null, where: ([x, y, z]) => Math.abs(x) > 0.48 && y > 0.3 && z > -0.42 && z < 0.95, counts: [7600, 2900, 900, 130], errors: [0.0009, 0.002, 0.005, 0.03], small: [0, 0.012, 0.06, 0.4] },
   { mats: [L.suede], counts: [900, 500, 260, 130], errors: [0.002, 0.004, 0.01, 0.04], small: [0, 0.02, 0.15, 0.4], dull: true },
-  { mats: null, counts: [6500, 2400, 400, 70], errors: [0.001, 0.0025, 0.008, 0.04], small: [0, 0.014, 0.09, 0.4] },
+  { mats: null, counts: [6500, 2100, 400, 70], errors: [0.001, 0.0025, 0.008, 0.04], small: [0, 0.014, 0.09, 0.4] },
 ];
 function cabin(level) {
   within.of ??= simplify(weld([...room, ...seats(2)]), 16000);
@@ -409,7 +462,8 @@ function cabin(level) {
 const FRAMES = [
   { mats: [L.suede], where: ([, , z]) => z > 0.2, counts: [2300, 1100, 360, 60], errors: [0.0008, 0.002, 0.004, 0.03] },
   { mats: [L.suede], counts: [560, 420, 190, 70], errors: [0.001, 0.002, 0.005, 0.03] },
-  { mats: null, counts: [3600, 1300, 230, 40], errors: [0.0008, 0.002, 0.005, 0.03], small: [0, 0.01, 0.12, 0.6], dull: true },
+  { mats: [L.hard], where: ([, y, z]) => z > 0.2 || y > 0.9, counts: [2700, 1000, 430, 60], errors: [0.0008, 0.002, 0.003, 0.03], small: [0, 0.01, 0.06, 0.6], dull: true },
+  { mats: null, counts: [900, 300, 80, 20], errors: [0.0008, 0.002, 0.005, 0.03], small: [0, 0.01, 0.12, 0.6], dull: true },
 ];
 function shell(level) {
   const list = level < 2 ? frames : frames.filter((t) => !t.v.every((p) => Math.abs(p[0]) < 0.16 && p[1] < 1.075 && p[2] > 0.28)), m = made(list, FRAMES, level, { what: 'roof' }); m.mat = m.mat.map(final);
@@ -422,7 +476,7 @@ const toRim = (t) => { const c = Math.cos(RIM.tilt), s = Math.sin(RIM.tilt), bac
 /** In its middle a smooth cap in a thin bright ring, where the sign was. */
 function boss(level) {
   const round = [32, 20, 12, 6][level], to = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, -0.008 / RIM.radius, (level === 2 ? -0.0172 : -0.0165) / RIM.radius), k = 1 / RIM.radius, turnedShape = (l, mat) => solid(new THREE.LatheGeometry(l.map(([a, b]) => new THREE.Vector2(a * k, b * k)), round), mat, to);
-  return [...turnedShape([[0, 0.0045], [0.012, 0.0042], [0.0205, 0.0028], [0.0245, 0.001]], L.gloss), ...turnedShape([[0.0242, 0.0008], [0.0252, 0.0028], [0.0268, 0.0028], [0.0282, -0.002]], L.silver)];
+  return [...turnedShape([[0, 0.0045], [0.012, 0.0042], [0.0205, 0.0028], [0.0242, 0.001]], L.gloss), ...turnedShape([[0.0238, 0.0008], [0.0244, 0.003], [0.0278, 0.003], [0.029, -0.002]], L.silver)];
 }
 /** The whole wheel for Low: a rim flat below, its middle, a spoke to each side and one down, the red switch. */
 function plainWheel(level) {
@@ -431,7 +485,9 @@ function plainWheel(level) {
   const plate = (l, z, deep, mat) => { const at = l.map(([x, y]) => [x * k, y * k, z * k]); out.push(...face(at, [0, 0, -1], mat)); at.forEach((a, i) => { const b = at[(i + 1) % at.length], n = [b[1] - a[1], a[0] - b[0], 0]; out.push(...face([a, b, [b[0], b[1], b[2] + deep * k], [a[0], a[1], a[2] + deep * k]], n, mat)); }); };
   plate([[-0.062, -0.075], [0.062, -0.075], [0.1, -0.03], [0.104, 0.024], [0.072, 0.058], [-0.072, 0.058], [-0.104, 0.024], [-0.1, -0.03]].reverse(), -0.0165, 0.045, L.hard);
   for (const s of [1, -1]) plate([[s * 0.095, -0.03], [s * 0.166, -0.022], [s * 0.168, 0.026], [s * 0.098, 0.022]], -0.006, 0.014, L.gloss);
-  plate([[-0.02, -0.146], [0.02, -0.146], [0.024, -0.072], [-0.024, -0.072]], -0.004, 0.01, L.silver); plate([[0.052, -0.062], [0.068, -0.056], [0.064, -0.036], [0.052, -0.04]], -0.026, 0.012, L.key);
+  plate([[-0.02, -0.146], [0.02, -0.146], [0.024, -0.072], [-0.024, -0.072]], -0.004, 0.01, L.silver);
+  [L.blue, L.blue, L.green, L.green, L.yellow, L.yellow, L.key, L.key, L.key].forEach((mat, i) => { const x = (4 - i) * 0.0104, y = 0.157 - 0.00012 * (i - 4) ** 2; out.push(...face([[x - 0.0032, y - 0.0026], [x + 0.0032, y - 0.0026], [x + 0.0032, y + 0.0026], [x - 0.0032, y + 0.0026]].map(([a, b]) => [a * k, b * k, -0.0163 * k]), [0, 0, -1], mat)); });
+  plate([[0.052, -0.062], [0.068, -0.056], [0.064, -0.036], [0.052, -0.04]], -0.026, 0.012, L.key);
   return out;
 }
 const rimLight = (tris) => { const w = weld(tris); return { ...w, ao: openness(w, [w], undefined, 0.05).map((x) => 0.4 + 0.6 * x) }; };
@@ -443,11 +499,11 @@ function signs() {
   const { parts, colorAt } = readModel(`${process.argv[3] ?? 'car_models/raw'}/ferrari`), lists = { cabin: [], steering: [] }, on = new Map([[1148, 'steering'], [863, 'cabin'], [671, 'cabin'], [883, 'cabin'], [1217, 'cabin']]);
   for (const q of parts) {
     const where = on.get(of(q.path)); if (!where) continue;
-    const at = (i) => [q.p[i * 3], q.p[i * 3 + 1] + PLACE.y, q.p[i * 3 + 2] + PLACE.z], normal = (k) => [0, 1, 2].map((j) => k.reduce((s, i) => s + q.n[i * 3 + j], 0));
+    const at = (i) => [q.p[i * 3], q.p[i * 3 + 1] + PLACE.y + (where === 'steering' ? RAISED : 0), q.p[i * 3 + 2] + PLACE.z], normal = (k) => [0, 1, 2].map((j) => k.reduce((s, i) => s + q.n[i * 3 + j], 0));
     for (const p of piecesIn(q, at)) lists[where].push({ q, tris: p.tris, at, normal, mirror: true });
   }
   const look = ([r, g]) => (r > 0.5 && g < 0.35 ? L.key : L.sign);
-  [0.0006, 0.0014].forEach((high, k) => { for (const w of ['cabin', 'steering']) { const l = written(lists[w], colorAt, look, high); letters[k][w] = w === 'steering' ? l.map(toRim) : l; } });
+  [0.0006, 0.002].forEach((high, k) => { for (const w of ['cabin', 'steering']) { const l = written(lists[w], colorAt, look, high); letters[k][w] = w === 'steering' ? l.map(toRim) : l; } });
   console.log('signs', letters.map((l) => `${l.cabin.length} ${l.steering.length}`).join(', '));
 }
 void [existsSync, flipped, plain, probe, simpler];

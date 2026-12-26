@@ -37,6 +37,8 @@ export const POLICE_CARS = 12;
  * graphics card divides by 12 by multiplying with a twelfth, and 24 of those may be a hair less than 2.
  */
 export const BADGE_SETS = `floor( ( kdBadge + 0.5 ) / ${POLICE_CARS.toFixed(1)} )`;
+/** `vKdPolice.w` of the car whose nose has shelves one over the other. */
+const LIPPED = 1 + CAR_IDS.indexOf('ferrari');
 /** `vKdPolice.w` is 1 + the place of the car up to this; one more: a place in the picture itself. */
 const LAST = POLICE_CARS + 0.5, IN_PICTURE = POLICE_CARS + 1;
 /** Three lamps, 0..1 each, on top of a green or blue. Eight steps of brightness. */
@@ -73,8 +75,8 @@ export const POLICE_COLOR = /* glsl */`
 		vec3 kdOn = vKdPolice.xyz, kdFaces = abs( cross( kdPoliceX, kdPoliceY ) );
 		vec2 kdSpot = kdOn.xy, kdStepX = kdPoliceX.xy, kdStepY = kdPoliceY.xy;
 		if ( vKdPolice.w < ${f(LAST, 1)} ) {
-			// (What faces up but lies lower than the band is not seen from above: a lip under the nose would wear what is over it.)
-			if ( kdOn.y > 0.52 && kdFaces.y > 1.15 * max( kdFaces.x, kdFaces.z ) ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.x + ${f(LIVERY.x0 + LIVERY.top)} ); kdStepX = kdPoliceX.zx; kdStepY = kdPoliceY.zx; }
+			// (What faces up low under the nose of the Ferrari is not seen from above: the lip and the blades beside the mouth would wear what is over them.)
+			if ( ( kdOn.y > 0.52 || abs( vKdPolice.w - ${f(LIPPED, 1)} ) > 0.5 ) && kdFaces.y > 1.15 * max( kdFaces.x, kdFaces.z ) ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.x + ${f(LIVERY.x0 + LIVERY.top)} ); kdStepX = kdPoliceX.zx; kdStepY = kdPoliceY.zx; }
 			else if ( kdFaces.x > 0.8 * kdFaces.z ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.y + ( kdOn.x > 0.0 ? ${f(LIVERY.left)} : ${f(LIVERY.right)} ) ); kdStepX = kdPoliceX.zy; kdStepY = kdPoliceY.zy; }
 			else kdSpot = vec2( kdOn.x + ( kdOn.z > 0.0 ? ${f(LIVERY.x0)} : ${f(LIVERY.x0 + LIVERY.rear)} ), kdOn.y + ${f(LIVERY.ends)} );
 			float kdField = floor( vKdPolice.w - 0.5 ), kdRow = floor( ( kdField + 0.5 ) / ${f(LIVERY.across, 1)} );

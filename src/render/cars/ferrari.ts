@@ -77,8 +77,8 @@ const SCREENS: readonly Screen[] = [
 export const FERRARI: CarInside = {
   hands: [0, Math.PI], grip: 0.95, lock: 1.9,
   picture: [WIDE, HIGH], screens: SCREENS, draw,
-  mirror: { at: [0, 1.02, 0.305], width: 0.236, height: 0.052, turn: 0.12, lean: 0.03 },
-  doorMirror: { at: [1.075, 0.815, 1.035], width: 0.18, height: 0.096, turn: -0.25, lean: 0.05 },
+  mirror: { at: [0, 1.0234, 0.3085], width: 0.247, height: 0.059, turn: 0.001, lean: -0.069 },
+  doorMirror: { at: [1.0616, 0.8175, 1.06], width: 0.202, height: 0.112, turn: -0.303, lean: 0.029 },
   // (Whoever sits here is a little smaller: at the height of their eyes the whole display shows through the wheel.)
   raise: -0.025, wipers: 0.05, roof: [1.1, 0.5, -0.5, 0.3], sill: 0.86, side: 0.75, glow: null,
 };
