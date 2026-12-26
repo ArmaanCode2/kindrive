@@ -13,10 +13,9 @@ try {
   const one = async (set) => {
     const [tier, sky] = set.split(':'), p = await (await b.newContext({ viewport: { width: w, height: h } })).newPage(), shots = []; p.setDefaultTimeout(90000); p.on('pageerror', (x) => errors.add(String(x.stack).slice(0, 600))); p.on('console', (x) => { if (x.type() === 'error' && !/50[24]|Failed to load/.test(x.text())) errors.add(x.text().slice(0, 1200)); });
     // AS=swift=nano@../car-nano-build: the car of another working copy in the place of one of ours (its wheels stand where that one's do).
-    for (const [as, id, dir] of (e.AS ?? '').split(',').filter(Boolean).map((q) => q.split(/[=@]/))) {
-      for (const part of ['', 'Mid', 'Fine']) await p.context().route((u) => u.pathname === `/src/render/models/${as}${part}.ts`, async (r) => r.fulfill({ response: await r.fetch({ url: `${base}/@fs/${resolve(dir).replaceAll('\\', '/')}/src/render/models/${id}${part}.ts` }) }));
-      await p.context().route((u) => u.pathname === '/src/render/indicators.ts', async (r) => { const got = await r.fetch(); await r.fulfill({ response: got, body: `${await got.text()}\nINDICATORS['${as}'] = INDICATORS['${id}'];` }); });
-    }
+    const instead = (e.AS ?? '').split(',').filter(Boolean).map((q) => q.split(/[=@]/));
+    for (const [as, id, dir] of instead) for (const part of ['', 'Mid', 'Fine']) await p.context().route((u) => u.pathname === `/src/render/models/${as}${part}.ts`, async (r) => r.fulfill({ response: await r.fetch({ url: `${base}/@fs/${resolve(dir).replaceAll('\\', '/')}/src/render/models/${id}${part}.ts` }) }));
+    if (instead.length) await p.context().route((u) => u.pathname === '/src/render/indicators.ts', async (r) => { const got = await r.fetch(); await r.fulfill({ response: got, body: `${await got.text()}\n${instead.map(([as, id]) => `INDICATORS['${as}'] = INDICATORS['${id}'];`).join('')}` }); });
     await p.goto(`${base}/?tier=${tier}&sky=${sky}&seed=${e.SEED ?? 7}`); await p.waitForFunction(() => window.__game?.mode === 'menu'); const ids = e.CARS?.split(',') ?? await p.evaluate(async () => (await import('/src/vehicle/cars.ts')).CAR_IDS);
     await p.evaluate((car) => __store.update({ driving: { car } }), ids[0]); await p.evaluate(() => __app.solo()); await p.waitForFunction(() => __game.mode === 'solo' && !/Getting the road ready/.test(document.body.innerText));
     await p.addStyleTag({ content: '#hud, .settings-gear, #ui, .hud-panel, #run, #overlay { display: none !important }' });

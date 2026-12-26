@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Glows } from '../../src/render/glows';
-import { HazardLights } from '../../src/render/hazardLights';
-import { HAZARD_FILL_MS, HAZARD_PERIOD_MS, hazardFill, hazardLit, INDICATORS, indicatorShape, indicatorsOf, type IndicatorShape } from '../../src/render/indicators';
+import { HazardLights, NEARER } from '../../src/render/hazardLights';
+import { HAZARD_FILL_MS, HAZARD_PERIOD_MS, hazardFill, hazardLit, INDICATORS, indicatorShape, indicatorsOf, type IndicatorShape, type Lamp } from '../../src/render/indicators';
 import { PlayerCarView } from '../../src/render/playerCarView';
 import { loadCar, playerCar, type Level } from '../../src/render/playerModels';
 import { RoadLights } from '../../src/render/roadLights';
@@ -33,26 +33,49 @@ describe('how they blink', () => {
 });
 
 const both = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
-/** How far the points of the light are off the bodywork under them, metres, the way out: less than 0 is under it. */
-function gaps(body: THREE.BufferGeometry, s: IndicatorShape, every: number): number[] {
-  const p = s.mesh.getAttribute('position'), n = s.mesh.getAttribute('normal'), mesh = new THREE.Mesh(body, both), ray = new THREE.Raycaster(), out: number[] = [];
-  for (let i = 0; i < p.count; i += every) {
-    const at = new THREE.Vector3().fromBufferAttribute(p, i), side = Math.abs(at.z) < 1 && Math.abs(n.getX(i)) > Math.abs(n.getZ(i)), dir = side ? new THREE.Vector3(Math.sign(at.x), 0, 0) : new THREE.Vector3(0, 0, at.z > 0 ? 1 : -1);
-    ray.set(at.clone().addScaledVector(dir, 1), dir.clone().negate()); // (from a metre outside)
-    const hit = ray.intersectObject(mesh)[0];
-    out.push(hit ? at.sub(hit.point).dot(dir) : Number.NaN);
-  }
+/** The bodywork round a lamp, as a mesh of its own: a ray through a whole car takes a hundred times as long. */
+function round(body: THREE.BufferGeometry, s: IndicatorShape): THREE.Mesh {
+  s.mesh.computeBoundingBox(); const { min, max } = s.mesh.boundingBox!.clone().expandByScalar(0.35), p = body.getAttribute('position').array, t = body.index!.array, near: number[] = [], lo = min.toArray(), hi = max.toArray();
+  for (let i = 0; i < t.length; i += 3) { const a = t[i] * 3, b = t[i + 1] * 3, c = t[i + 2] * 3; if ([0, 1, 2].every((k) => Math.max(p[a + k], p[b + k], p[c + k]) > lo[k] && Math.min(p[a + k], p[b + k], p[c + k]) < hi[k])) near.push(t[i], t[i + 1], t[i + 2]); }
+  const g = new THREE.BufferGeometry().setAttribute('position', body.getAttribute('position')); g.setIndex(near); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 10);
+  return new THREE.Mesh(g, both);
+}
+const ray = new THREE.Raycaster();
+/** Metres from `from` to the first bodywork on the way to `to` and on. */
+const first = (mesh: THREE.Mesh, from: THREE.Vector3, to: THREE.Vector3): number => { ray.set(from, to.clone().sub(from).normalize()); return ray.intersectObject(mesh)[0]?.distance ?? Number.POSITIVE_INFINITY; };
+/** The points of the light on the car's left, and which way is out there. */
+function points(s: IndicatorShape, every: number): THREE.Vector3[] {
+  const p = s.mesh.getAttribute('position'), out: THREE.Vector3[] = [];
+  for (let i = 0; i < p.count; i += every) if (p.getX(i) > 0) out.push(new THREE.Vector3().fromBufferAttribute(p, i));
   return out;
+}
+const wayOut = (at: Lamp['at']): THREE.Vector3 => (at === 'side' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, at === 'front' ? 1 : -1));
+/** Which share of the light is seen from `eye`: the rest has something before it that is thicker than what the shader sees through (NEARER). */
+function seenFrom(eye: THREE.Vector3, mesh: THREE.Mesh, at: readonly THREE.Vector3[]): number {
+  let n = 0; for (const p of at) { const far = p.distanceTo(eye); if (first(mesh, eye, p) > far - NEARER.least - NEARER.grows * far) n++; }
+  return n / at.length;
 }
 
 describe.each(CAR_IDS)('the indicators of the %s', (id: CarId) => {
-  it.each([0, 1, 2] as Level[])('lie on its bodywork at level %i', (level) => {
-    const c = playerCar(id, level), all = gaps(c.body, c.indicators, 5), sorted = all.filter((g) => !Number.isNaN(g)).sort((a, b) => a - b);
-    expect(sorted.length).toBeGreaterThan(all.length * 0.9);
-    expect(sorted[0], 'none of it is under it').toBeGreaterThan(-0.001);
-    // (Some lamps have a hole at a level, where one looks deep into the car or through it: there the light is where the list says.)
-    const on = sorted.filter((g) => g < 0.04); expect(on.length, 'most of it has bodywork behind it').toBeGreaterThan(sorted.length * 0.6);
-    expect(on[on.length >> 1], 'most of it right on it').toBeLessThan(0.012); expect(on[Math.floor(on.length * 0.95)], 'none of it in the air').toBeLessThan(0.035);
+  // Lamp by lamp. A lamp is a bowl or lies in a hollow, behind an edge: from the far side of the car that edge hides a part of it, as on the real one. What
+  // has to be right is that one sees the light where one sees the lamp.
+  it.each([0, 1, 2] as Level[])('are seen from where one sees the lamp, at level %i', (level) => {
+    const { body, length } = playerCar(id, level);
+    INDICATORS[id].forEach((lamp, i) => {
+      const s = indicatorShape(body, [lamp]), mesh = round(body, s), at = points(s, 3), out = wayOut(lamp.at), what = `${lamp.at} ${i}`;
+      if (lamp.at === 'side') { for (const z of [6, 0]) expect(seenFrom(new THREE.Vector3(6, 1.3, at[0].z + z), mesh, at), `${what}, from ${z} m ahead`).toBeGreaterThan(0.9); return; }
+      const from = (turn: number, far: number): number => seenFrom(new THREE.Vector3(Math.sin(turn) * far + 0.6, 1.2, out.z * (length / 2 + Math.cos(turn) * far)), mesh, at);
+      // (From 3 m one looks down on a low one, over the edge of the bumper.)
+      for (const far of [3, 8, 25]) { const most = far < 5 ? 0.8 : 0.93; expect(from(0, far), `${what}, straight, ${far} m`).toBeGreaterThan(most); expect(from(0.45, far), `${what}, from its own side, ${far} m`).toBeGreaterThan(most); expect(from(-0.45, far), `${what}, from the other side, ${far} m`).toBeGreaterThan(0.35); }
+    });
+  });
+  it.each([0, 1, 2] as Level[])('lie on the bodywork at level %i, and where it has a hole there, where the list says', (level) => {
+    const { body } = playerCar(id, level);
+    INDICATORS[id].forEach((lamp, i) => {
+      const s = indicatorShape(body, [lamp]), mesh = round(body, s), at = points(s, 3), out = wayOut(lamp.at), said = lamp.cuts.map((c) => c[4]! * out.dot(new THREE.Vector3(1, 1, 1))), low = Math.min(...said), high = Math.max(...said); let off = 0;
+      for (const p of at) { const gap = first(mesh, p.clone().add(out), p) - 1, z = p.dot(out); if (gap > 0.035 && !(z > low - 0.02 && z < high + 0.02)) off++; }
+      expect(off / at.length, `${lamp.at} ${i}: in the air`).toBeLessThan(0.02);
+    });
   });
   it('are at every level as far out as the list says', () => {
     for (const level of [0, 1, 2] as Level[]) for (const at of ['front', 'rear'] as const) {
@@ -80,14 +103,16 @@ describe.each(CAR_IDS)('the indicators of the %s', (id: CarId) => {
     }
   });
   it('face outward: one sees them from outside, and not through the car', () => {
-    const { mesh } = playerCar(id).indicators, p = mesh.getAttribute('position'), n = mesh.getAttribute('normal'), t = mesh.index!.array, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-    let wrong = 0, all = 0;
-    for (let i = 0; i < t.length; i += 3) {
-      a.fromBufferAttribute(p, t[i]); b.fromBufferAttribute(p, t[i + 1]).sub(a); c.fromBufferAttribute(p, t[i + 2]).sub(a); b.cross(c);
-      if (b.lengthSq() < 1e-16) continue;
-      all++; if (b.dot(c.fromBufferAttribute(n, t[i])) < 0) wrong++;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (const level of [0, 1, 2] as Level[]) for (const lamp of INDICATORS[id]) {
+      const { mesh } = indicatorShape(playerCar(id, level).body, [lamp]), p = mesh.getAttribute('position'), n = mesh.getAttribute('normal'), t = mesh.index!.array, out = wayOut(lamp.at);
+      for (let i = 0; i < t.length; i += 3) {
+        a.fromBufferAttribute(p, t[i]); b.fromBufferAttribute(p, t[i + 1]).sub(a); c.fromBufferAttribute(p, t[i + 2]).sub(a); b.cross(c);
+        const way = b.dot(out) * (lamp.at === 'side' ? Math.sign(a.x) : 1); if (b.lengthSq() < 1e-16) continue; // (a tip)
+        if (way < -1e-9) expect.fail(`level ${level}, ${lamp.at}: a triangle at ${a.toArray().map((v) => v.toFixed(3))} is turned away`);
+      }
+      for (let i = 0; i < n.count; i++) if (new THREE.Vector3().fromBufferAttribute(n, i).dot(out) * (lamp.at === 'side' ? Math.sign(p.getX(i)) : 1) < -1e-6) expect.fail(`level ${level}, ${lamp.at}: a normal is turned away`);
     }
-    expect(wrong / all).toBeLessThan(0.02);
   });
   it('have their places for the lamps from the same list as the light', () => {
     const own = INDICATORS[id], l = playerCar(id).lamps;
@@ -113,8 +138,9 @@ describe('the list', () => {
   });
   it('a car that is not in it has simple ones beside its lamps', () => {
     for (const id of CAR_IDS) {
-      const c = playerCar(id), s = indicatorShape(c.body, indicatorsOf('nobody', c.lamps)), all = gaps(c.body, s, 5).filter((g) => !Number.isNaN(g));
-      expect(s.glows).toHaveLength(4); expect(Math.min(...all)).toBeGreaterThan(-0.001);
+      const { body, lamps } = playerCar(id), all = indicatorsOf('nobody', lamps);
+      expect(indicatorShape(body, all).glows).toHaveLength(4);
+      for (const lamp of all) { const s = indicatorShape(body, [lamp]), at = points(s, 3), out = wayOut(lamp.at); expect(seenFrom(new THREE.Vector3(0.6, 1.2, out.z * 10), round(body, s), at), `${id} ${lamp.at}`).toBeGreaterThan(0.95); }
     }
   });
 });
@@ -165,8 +191,8 @@ describe('drawing them', () => {
     for (const night of [0, 1]) { const steps = [4, 15, 30, 60, 100, 150].map((far) => seen(far, night)); for (let i = 1; i < steps.length; i++) { expect(steps[i].size).toBeGreaterThan(steps[i - 1].size); expect(steps[i].r).toBeGreaterThanOrEqual(steps[i - 1].r); } expect(steps[0].r).toBeLessThan(1.6); expect(steps[3].r).toBeGreaterThan(4); expect(steps.every((q) => q.soft)).toBe(true); }
   });
   it('allocates nothing', () => {
-    const { hazards, glows } = setup(); let ms = 0;
-    const frame = (): void => { ms += 16.7; glows.begin(); hazards.begin(hazardFill(ms), 0.5); for (let kind = 0; kind < 4; kind++) hazards.add(kind, at, 0, false, glows, eye); hazards.end(); };
+    const { hazards, glows } = setup(), clock = new Float64Array(1); // (a number that a function keeps for itself would be made anew by the test)
+    const frame = (): void => { clock[0] += 16.7; glows.begin(); hazards.begin(hazardFill(clock[0]), 0.5); for (let kind = 0; kind < 4; kind++) hazards.add(kind, at, 0, false, glows, eye); hazards.end(); };
     const r = measureAllocations(frame, 100_000, 30_000);
     expect(r.gcEvents).toBe(0); expect(r.heapDeltaBytes).toBeLessThan(64 * 1024);
   });

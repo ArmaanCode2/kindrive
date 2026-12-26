@@ -20,13 +20,15 @@ export const BURNS = { day: 8, night: 5 };
 export const GLOWS = { day: 0.6, night: 1.1, farDay: 6.5, farNight: 4.6, from: 45, grows: 0.75 };
 /** A car that is only half there (a friend with a bad line, a ghost) has so much of them. */
 const FADED = 0.4;
+/** So much nearer than it is it counts in depth, metres: at least, and more for each metre it is away. Further off a car is drawn simpler, and its bodywork is some millimetres elsewhere. */
+export const NEARER = { least: 0.012, grows: 0.004 };
 /** The front is broken from here on (as for the lights of police cars): nothing burns there any more. */
 const BROKEN = 1;
 
 const VERTEX = /* glsl */`
 attribute vec4 lamp; // metres along it, metres off its middle, its length, half its width here
 attribute vec4 burns; // from where to where of the filling it comes on, its lights side by side, red
-uniform float fogNear, fogFar;
+uniform vec2 uFog;
 varying vec4 vLamp, vBurns;
 varying float vSeen;
 void main() {
@@ -49,16 +51,16 @@ void main() {
 	vLamp = lamp;
 	vBurns = burns;
 	// A lamp shines ahead and to its side, and hardly along its own glass.
-	vSeen = kdLeft * ( 0.45 + 0.55 * smoothstep( 0.0, 0.45, dot( kdTo, kdOut ) / far ) ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
+	vSeen = kdLeft * ( 0.45 + 0.55 * smoothstep( 0.0, 0.45, dot( kdTo, kdOut ) / far ) ) * ( 1.0 - 0.85 * smoothstep( uFog.x, uFog.y * 1.25, far ) );
 	vec4 mv = viewMatrix * at;
 	gl_Position = projectionMatrix * mv;
-	// Further off a car is drawn simpler, and its bodywork is some millimetres elsewhere: in front of it, but only in depth.
-	vec4 nearer = projectionMatrix * vec4( mv.xy, mv.z + min( 0.012 + 0.004 * far, 0.4 * far ), 1.0 );
+	// In front of the bodywork, but only in depth.
+	vec4 nearer = projectionMatrix * vec4( mv.xy, mv.z + min( ${NEARER.least.toFixed(4)} + ${NEARER.grows.toFixed(4)} * far, 0.4 * far ), 1.0 );
 	gl_Position.z = nearer.z / nearer.w * gl_Position.w;
 	if ( kdLeft < 0.01 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
 }`;
 const FRAGMENT = /* glsl */`
-uniform float uFill, uPower, uCover;
+uniform vec3 uBurning; // how full they are, how bright, and how much a bowl of light covers what is under it
 varying vec4 vLamp, vBurns;
 varying float vSeen;
 void main() {
@@ -66,7 +68,7 @@ void main() {
 	float cell = along * vBurns.z, many = step( 1.5, vBurns.z ), step_ = fwidth( cell );
 	// Several lights come on one after the other; one alone fills evenly.
 	float when = mix( vBurns.x, vBurns.y, mix( along, ( floor( cell ) + 0.5 ) / max( vBurns.z, 1.0 ), many ) );
-	float lit = clamp( ( uFill * 1.12 - when ) / 0.12, 0.0, 1.0 );
+	float lit = clamp( ( uBurning.x * 1.12 - when ) / 0.12, 0.0, 1.0 );
 	// Soft toward the rim of the glass.
 	float rim = min( vLamp.w - abs( vLamp.y ), min( vLamp.x, vLamp.z - vLamp.x ) ), shape = smoothstep( 0.0, clamp( 0.45 * wide, 0.0015, 0.007 ), rim );
 	// The light itself: a line along the middle, a bulb, or a row of small ones.
@@ -75,14 +77,14 @@ void main() {
 	float core = vBurns.z < 0.5 ? line : many > 0.5 ? line * mix( smoothstep( 1.0, 0.25, from ), 0.55, smoothstep( 0.3, 0.8, step_ ) ) : exp( - dot( bulb, bulb ) * 1500.0 );
 	float k = shape * lit * vSeen;
 	// It covers what is under it, dark glass or a white lamp that turns orange, but for the shape of a bowl with a bulb in it, and shines over it.
-	float cover = vBurns.z > 0.5 && many < 0.5 ? uCover : 0.95;
+	float cover = vBurns.z > 0.5 && many < 0.5 ? uBurning.z : 0.95;
 	#ifdef TONE_MAPPING
 	// Straight to the screen (Low): its colours there. As light, a strong orange would be yellow or white with nothing to glow round it.
 	vec3 deep = mix( vec3( 1.0, 0.47, 0.0 ), vec3( 0.9, 0.04, 0.03 ), vBurns.w ), hot = mix( vec3( 1.0, 0.8, 0.25 ), vec3( 1.0, 0.32, 0.24 ), vBurns.w );
 	gl_FragColor = vec4( mix( deep, hot, core * core ) * k, max( cover, 0.9 ) * k );
 	#else
 	vec3 deep = mix( vec3( 1.0, 0.18, 0.003 ), vec3( 1.0, 0.018, 0.012 ), vBurns.w ), hot = mix( vec3( 1.0, 0.5, 0.1 ), vec3( 1.0, 0.16, 0.1 ), vBurns.w );
-	gl_FragColor = vec4( mix( deep, hot, core * core * ( vBurns.z < 0.5 ? 0.45 : 0.8 ) ) * ( uPower * ( 0.4 + 1.1 * core ) * k ), cover * k );
+	gl_FragColor = vec4( mix( deep, hot, core * core * ( vBurns.z < 0.5 ? 0.45 : 0.8 ) ) * ( uBurning.y * ( 0.4 + 1.1 * core ) * k ), cover * k );
 	#endif
 }`;
 
@@ -90,7 +92,8 @@ export class HazardLights {
   /** One per kind of car, in the order of CAR_IDS. */
   private readonly meshes: THREE.InstancedMesh[];
   private readonly counts = CAR_IDS.map(() => 0);
-  private readonly uniforms = { uFill: { value: 0 }, uPower: { value: 1 }, uCover: { value: 0.65 }, fogNear: { value: 1 }, fogFar: { value: 1000 } };
+  /** (Vectors, not plain numbers: writing a number into a uniform makes a new one every time.) */
+  private readonly uniforms = { uBurning: { value: new THREE.Vector3(0, 1, 0.65) }, uFog: { value: new THREE.Vector2(1, 1000) } };
   private level = 2;
   private night = 0;
   private readonly low = new THREE.Matrix4().makeTranslation(0, -ORIGIN, 0);
@@ -123,15 +126,13 @@ export class HazardLights {
   /** A new picture. `fill`: how much of them burns (hazardFill); `night` 0..1. */
   begin(fill: number, night: number): void {
     this.counts.fill(0);
-    this.uniforms.uFill.value = fill;
-    this.uniforms.uPower.value = BURNS.day + (BURNS.night - BURNS.day) * night;
-    this.uniforms.uCover.value = 0.65 + 0.2 * night;
+    this.uniforms.uBurning.value.set(fill, BURNS.day + (BURNS.night - BURNS.day) * night, 0.65 + 0.2 * night);
     this.night = night;
   }
 
   /** A car with them on. `car`: its body's origin; `dent`: how far its front is pushed in, 0..1; `faded`: only half there; `eye`: the camera. */
   add(kind: number, car: THREE.Matrix4, dent: number, faded: boolean, glows: Glows, eye: THREE.Vector3): void {
-    const im = this.meshes[kind], n = this.counts[kind], fill = this.uniforms.uFill.value;
+    const im = this.meshes[kind], n = this.counts[kind], fill = this.uniforms.uBurning.value.x;
     if (fill <= 0 || n >= MAX_PLAYERS) return;
     const front = dent < BROKEN ? 1 : 0, left = faded ? FADED : 1, at = this.at.multiplyMatrices(car, this.low);
     this.counts[kind]++;
@@ -151,7 +152,7 @@ export class HazardLights {
 
   end(): void {
     const fog = this.scene.fog as THREE.Fog | null;
-    if (fog) { this.uniforms.fogNear.value = fog.near; this.uniforms.fogFar.value = fog.far; }
+    if (fog) this.uniforms.uFog.value.set(fog.near, fog.far);
     for (let i = 0; i < this.meshes.length; i++) showInstances(this.meshes[i], this.counts[i]);
   }
 }

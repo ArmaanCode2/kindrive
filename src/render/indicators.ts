@@ -58,8 +58,8 @@ const LAST = [0.6, 1] as const;
 export const INDICATORS: Readonly<Record<string, readonly Lamp[]>> = {
   // A bulb each: before the black sheet under the white L, and in the lowest clear field of the tail lamp; the mirror.
   swift: [
-    { at: 'front', leds: 1, cuts: [[0.571, 0.665, 0.571, 0.667, 1.775], [0.587, 0.654, 0.587, 0.667, 1.747], [0.603, 0.648, 0.603, 0.669, 1.738], [0.635, 0.649, 0.635, 0.671, 1.718], [0.667, 0.652, 0.667, 0.674, 1.698], [0.698, 0.656, 0.698, 0.678, 1.679], [0.714, 0.66, 0.714, 0.68, 1.669], [0.73, 0.68, 0.73, 0.682, 1.661]] },
-    { at: 'rear', leds: 1, cuts: [[0.569, 0.77, 0.569, 0.773, -1.82], [0.578, 0.769, 0.578, 0.782, -1.819], [0.596, 0.768, 0.596, 0.783, -1.802], [0.614, 0.767, 0.614, 0.783, -1.791], [0.654, 0.764, 0.654, 0.784, -1.782], [0.69, 0.761, 0.69, 0.785, -1.787], [0.725, 0.759, 0.725, 0.785, -1.797], [0.74, 0.76, 0.74, 0.773, -1.799]] },
+    { at: 'front', leds: 1, cuts: [[0.571, 0.665, 0.571, 0.667, 1.775], [0.587, 0.656, 0.587, 0.667, 1.747], [0.603, 0.652, 0.603, 0.669, 1.738], [0.635, 0.653, 0.635, 0.671, 1.718], [0.667, 0.656, 0.667, 0.674, 1.698], [0.698, 0.659, 0.698, 0.678, 1.679], [0.714, 0.66, 0.714, 0.68, 1.669], [0.73, 0.68, 0.73, 0.682, 1.661]] },
+    { at: 'rear', leds: 1, cuts: [[0.569, 0.77, 0.569, 0.773, -1.82], [0.578, 0.769, 0.578, 0.782, -1.819], [0.596, 0.768, 0.596, 0.783, -1.802], [0.614, 0.767, 0.614, 0.783, -1.791], [0.654, 0.766, 0.654, 0.784, -1.782], [0.69, 0.764, 0.69, 0.785, -1.787], [0.725, 0.762, 0.725, 0.785, -1.797], [0.74, 0.76, 0.74, 0.773, -1.799]] },
     { at: 'side', on: LAST, cuts: [[0.527, 1.033, 0.527, 1.037, 0.885], [0.51, 1.022, 0.51, 1.042, 0.905], [0.493, 1.023, 0.493, 1.045, 0.923], [0.476, 1.025, 0.476, 1.047, 0.933], [0.459, 1.026, 0.459, 1.049, 0.94], [0.442, 1.027, 0.442, 1.051, 0.941], [0.425, 1.045, 0.425, 1.052, 0.939]] },
   ],
   // Rows of small lights that run on the real one, too: low in the bumper, and the clear band in the red lamp, round the corner; the mirror.
@@ -94,7 +94,7 @@ export const INDICATORS: Readonly<Record<string, readonly Lamp[]>> = {
   ],
   // An orange bowl beside the headlamp, an orange one in the tail lamp under the brake light, each with a bulb; a small one on the wing.
   alto: [
-    { at: 'front', leds: 1, cuts: [[0.57, 0.787, 0.57, 0.789, 1.455], [0.58, 0.777, 0.58, 0.793, 1.441], [0.59, 0.767, 0.59, 0.797, 1.431], [0.6, 0.756, 0.6, 0.801, 1.424], [0.61, 0.738, 0.61, 0.802, 1.421], [0.618, 0.708, 0.618, 0.8, 1.42], [0.628, 0.713, 0.628, 0.792, 1.419], [0.638, 0.722, 0.638, 0.78, 1.42], [0.647, 0.735, 0.647, 0.756, 1.422]] },
+    { at: 'front', leds: 1, cuts: [[0.57, 0.787, 0.57, 0.789, 1.455], [0.58, 0.777, 0.58, 0.793, 1.441], [0.59, 0.767, 0.59, 0.797, 1.431], [0.6, 0.756, 0.6, 0.801, 1.424], [0.61, 0.738, 0.61, 0.802, 1.421], [0.618, 0.716, 0.618, 0.8, 1.42], [0.628, 0.718, 0.628, 0.792, 1.419], [0.638, 0.722, 0.638, 0.78, 1.42], [0.647, 0.735, 0.647, 0.756, 1.422]] },
     { at: 'rear', leds: 1, cuts: [[0.551, 0.839, 0.551, 0.846, -1.645], [0.564, 0.844, 0.564, 0.88, -1.592], [0.578, 0.848, 0.578, 0.9, -1.575], [0.592, 0.852, 0.592, 0.912, -1.58], [0.606, 0.854, 0.606, 0.92, -1.585], [0.618, 0.856, 0.618, 0.924, -1.58], [0.632, 0.859, 0.632, 0.928, -1.577], [0.645, 0.873, 0.645, 0.928, -1.581], [0.658, 0.922, 0.658, 0.928, -1.586]] },
     { at: 'side', leds: 1, on: LAST, cuts: [[0.872, 0.722, 0.872, 0.732, 0.73], [0.862, 0.715, 0.862, 0.739, 0.733], [0.844, 0.715, 0.844, 0.739, 0.733], [0.826, 0.715, 0.826, 0.738, 0.733], [0.817, 0.723, 0.817, 0.73, 0.73]] },
   ],
@@ -173,7 +173,7 @@ export function indicatorShape(body: THREE.BufferGeometry, lamps: readonly Lamp[
     const n = Math.min(80, Math.max(8, Math.ceil(way[way.length - 1] / FINE))) + 1, m = Math.min(16, Math.max(3, Math.ceil(wide / FINE))) + 1, at: [number, number][] = [], half: number[] = [];
     for (let i = 0, k = 0; i < n; i++) {
       const s = (i / (n - 1)) * way[way.length - 1]; while (k < way.length - 2 && way[k + 1] < s) k++;
-      const f = (s - way[k]) / Math.max(1e-9, way[k + 1] - way[k]), q = [0, 1, 2, 3].map((e) => c[k][e] + (c[k + 1][e] - c[k][e]) * f);
+      const f = (s - way[k]) / Math.max(1e-9, way[k + 1] - way[k]), q = ([0, 1, 2, 3] as const).map((e) => c[k][e] + (c[k + 1][e] - c[k][e]) * f);
       half.push(Math.hypot(q[2] - q[0], q[3] - q[1]) / 2);
       const outAt = (c[k][4] ?? Number.NaN) + ((c[k + 1][4] ?? Number.NaN) - (c[k][4] ?? Number.NaN)) * f;
       for (let j = 0; j < m; j++) { const g = j / (m - 1); said.push(l.at === 'side' ? outAt * side : outAt); at.push([turn * (q[0] + (q[2] - q[0]) * g), q[1] + (q[3] - q[1]) * g]); }
@@ -198,7 +198,8 @@ export function indicatorShape(body: THREE.BufferGeometry, lamps: readonly Lamp[
       const a = P(i + 1, j), b = P(i - 1, j), d = P(i, j + 1), e = P(i, j - 1), x = a.map((v, k) => v - b[k]), y = d.map((v, k) => v - e[k]), here = P(i, j);
       let q = [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]; const long = Math.hypot(...q);
       if (long < 1e-12) { q = [0, 0, 0]; q[out] = dir; } else { const sign = q[out] * dir < 0 ? -1 : 1; if (i === n >> 1 && j === m >> 1) flip = sign < 0; q = q.map((v) => (v * sign) / long); }
-      pos.push(...here.map((v, k) => v + q[k] * OFF)); nor.push(...q);
+      here[out] += (dir * OFF) / Math.max(0.35, q[out] * dir); // (straight out: pushed sideways a point would come under the rim of its lamp)
+      pos.push(...here); nor.push(...q);
       lamp.push(along[i], (j / mid - 1) * half[i], along[n - 1], half[i]); burns.push(l.on?.[0] ?? 0, l.on?.[1] ?? 1, l.leds ?? 0, l.red ? 1 : 0);
     }
     for (let i = 0; i + 1 < n; i++) for (let j = 0; j + 1 < m; j++) { const k = first + i * m + j; index.push(...(flip ? [k, k + 1, k + m, k + 1, k + m + 1, k + m] : [k, k + m, k + 1, k + 1, k + m, k + m + 1])); }
