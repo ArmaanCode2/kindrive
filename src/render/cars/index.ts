@@ -8,5 +8,6 @@ import { M8 } from './m8';
 import { SCORPIO } from './scorpio';
 import { PORSCHE } from './porsche';
 import { SWIFT } from './swift';
+import { WRANGLER } from './wrangler';
 
-export const INSIDES: Readonly<Record<CarId, CarInside>> = { swift: SWIFT, fortuner: FORTUNER, brz: BRZ, porsche: PORSCHE, m8: M8, scorpio: SCORPIO, alto: ALTO };
+export const INSIDES: Readonly<Record<CarId, CarInside>> = { swift: SWIFT, fortuner: FORTUNER, brz: BRZ, porsche: PORSCHE, m8: M8, scorpio: SCORPIO, alto: ALTO, wrangler: WRANGLER };
