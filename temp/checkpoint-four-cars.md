@@ -13,6 +13,10 @@ The owner's go for all four stands (2026-12-25): Alto, Wrangler, Nano, Ferrari, 
 
 Each branch has its working copy under `.claude/worktrees/` (the copy for `car-nano` is `car-nano-build`; the folder `car-nano` holds `car-alto`; `review` is for the reviewers, it holds only copies). In them `node_modules` and `car_models` are links: take the links away before a copy is removed.
 
+## Also asked for on 2026-12-26: real indicators
+
+The owner: the indicators "are not realistic and are just rectangles"; find where they really sit on each car, put the light there, and let it start like a progress bar and end with a cut. Branch `indicators` (working copy `.claude/worktrees/indicators`): the light is a mesh in the shape of the lens, laid on the bodywork, one table per car, one function of time (fills in 200 to 250 ms, holds, goes out at once; 760 ms a period as before), dash arrows and sound in step with it. Cars without an entry get one from their lamps. It goes into `main` before the last three cars; each of them then adds its own entry. Not part of it: a key for left and right, and the traffic's indicators (to be suggested to the owner).
+
 ## Go on like this
 
 1. `git worktree list`, `git status` in each copy, read the three handoffs.
