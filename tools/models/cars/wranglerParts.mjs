@@ -117,8 +117,8 @@ export function outside(k, L) {
     const [a, b] = [line(0.6135, 0.574, 1.196, 1.7025, 0.026), line(0.553, 0.514, 1.21, 1.662, 0.05)], way = [0, 0.12, -0.99];
     a.forEach((p, i) => { const j = (i + 1) % a.length; k.quad(B, Q(...p, 0.0025), Q(...a[j], 0.0025), Q(...b[j], 0.0025), Q(...b[i], 0.0025), way, way, way, way, L.band); }); }
 
-  // ---- dark behind the gap over the seven slots: from low down one saw the sky through it, under the bonnet and out at its side.
-  upTo(1, () => sheet(B, 8, 1, (u, v) => { const x = mix(-0.58, 0.58, u), q = (x / 0.55) ** 2; return [x, mix(1.055 - 0.03 * q, 1.146 - 0.03 * q, v), 1.737 - 0.034 * q]; }, L.hole, { face: [0, 1, 6] }));
+  // ---- dark behind the gap over the seven slots: from low down one saw the sky through it, under the bonnet and out at its side. (Its lower edge stays over the bowls of the headlamps.)
+  upTo(1, () => sheet(B, 8, 1, (u, v) => { const x = mix(-0.58, 0.58, u), q = (x / 0.55) ** 2; return [x, mix(1.085, 1.146 - 0.03 * q, v), 1.737 - 0.034 * q]; }, L.hole, { face: [0, 1, 6] }));
 
   // ---- the vent in the cowl before the windscreen: black, with ribs across. (The model has strips there that sink into the paint.)
   upTo(2, () => { const Q = (u, v, w = 0) => { const z = 0.688 + v; return [u, 1.2812 - 0.066 * (z - 0.6) - 0.055 * u * u + w, z]; }, wide = 0.45; const line = []; for (const [v, d] of [[-0.052, 1], [0.052, -1]]) for (let i = 0; i <= 6; i++) line.push([d * (i / 6 - 0.5) * wide, v]);

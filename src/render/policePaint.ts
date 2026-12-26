@@ -46,10 +46,12 @@ export interface Places {
   side: Word; bonnet: Word; boot: Word;
   /** Fog lamps that would shine white beside the flashing ones: a plate is bolted on before them, its middle at this height. */
   shield?: number;
+  /** Where a bonnet is so flat that from low down nobody reads what is on it: the word again, on a board on the push bar, its middle at this height. */
+  board?: number;
 }
 /** Places set by hand, for a car whose shape the rules in `placesOf` do not fit. The Wrangler: its doors have hinges outside, its bonnet is flat, and what one sees of it from behind is the cover of the spare wheel, over the number plate. */
 const BY_HAND: Partial<Record<CarId, Partial<Places>>> = {
-  wrangler: { side: { side: 'left', u: -0.135, v: 0.905, high: 0.205, sheet: false }, bonnet: { side: 'top', u: 0, v: 1.4975, high: 0.21, sheet: false, long: 2.36 }, boot: { side: 'rear', u: 0, v: 1.135, high: 0.105, sheet: false }, shield: 0.62 },
+  wrangler: { side: { side: 'left', u: -0.135, v: 0.905, high: 0.205, sheet: false }, bonnet: { side: 'top', u: 0, v: 1.4975, high: 0.21, sheet: false, long: 2.36 }, boot: { side: 'rear', u: 0, v: 1.135, high: 0.105, sheet: false }, shield: 0.62, board: 0.755 },
 };
 
 /**
