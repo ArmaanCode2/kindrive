@@ -200,6 +200,10 @@ Your best solo drive is kept for each level on its own, in your browser only; no
 - **In a room:** the leader picks it in the lobby and everybody sees it. All players have the same cars on the road, also those who join late, watch or reload the page.
 - It counts in Cruise, Race, Last one out, Police chase and in the rounds of a party night. **Co-pilot** always has light traffic of its own, so there is nothing to pick there.
 
+## What your browser keeps
+
+Your name, settings, cars and records are saved in your browser only. The first time you open the game it asks how long: 1 day, 3 days, 1 week, 2 weeks, 1 month or never (then nothing is deleted). It counts from the last time you had the game open; after that everything the game saved there is deleted when the page opens, and it asks again. Until you have chosen, nothing is deleted. The choice stands in the settings under **Display**.
+
 ## The road
 
 Three lanes each way, with long bends and hills, a concrete barrier in the middle and steel guardrails outside. The road runs through meadows, forest, along a coast, through a red canyon, past towns and over the mountains; every run has a road of its own, with other bends, hills and another order of landscapes, and it is the same for everyone in a room. Traffic changes lanes by itself and signals first, so watch the indicators: a car may move over in front of you.

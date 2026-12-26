@@ -1,7 +1,8 @@
 import { App } from './game/app';
 import { BestDrive, BestTeam } from './game/best';
 import { Game } from './game/game';
-import { SettingsStore, type SettingsStorage } from './game/settings';
+import { Keeper } from './game/keep';
+import { SettingsStore } from './game/settings';
 import { applyControlSettings, applyGraphicsSettings } from './game/settingsApply';
 import { initPhysics } from './physics/physics';
 import { ROAD_SEED } from './net/protocol';
@@ -26,7 +27,7 @@ function urlTier(): TierName | null {
 }
 
 /** localStorage, or null where storage is blocked (private mode, sandboxed iframes). */
-function settingsStorage(): SettingsStorage | null {
+function settingsStorage(): Storage | null {
   try {
     const s = window.localStorage;
     s.getItem('kindrive.settings'); // throws when blocked
@@ -107,7 +108,9 @@ async function boot(): Promise<void> {
   });
   renderer.domElement.addEventListener('webglcontextrestored', reloadOnce);
   // Player settings (P3): one store, saved in localStorage; it migrates the old F4 tier key.
-  const storage = settingsStorage(), store = new SettingsStore(storage);
+  const storage = settingsStorage(), keeper = new Keeper(storage);
+  keeper.forgetOld(); // before anything of it is read
+  const store = new SettingsStore(storage);
   const car = firstCar(store.get().driving.car).then(() => null, (err: unknown) => ({ err }));
   step('Starting the engine…', 0.82);
   try {
@@ -167,6 +170,16 @@ async function boot(): Promise<void> {
   debug.__game = game;
   debug.__app = app;
   debug.__store = store;
+  // How long this browser keeps all that (game/keep.ts): asked once, in the menu. Whoever drives already (a link with ?solo, a reload in a room) is
+  // asked when they are back there. Not a browser that a test drives, unless it asks for it with ?keep: it would have to answer every time.
+  const askWhenInMenu = (ask: () => void): void => {
+    if (!keeper.asks || (navigator.webdriver && !params.has('keep'))) return;
+    if (game.mode === 'menu') ask(); else setTimeout(() => askWhenInMenu(ask), 1000);
+  };
+  // The game is open as long as somebody sees it, and it counts from the last time.
+  const seen = (): void => { if (!document.hidden) keeper.stillHere(); };
+  setInterval(seen, 10 * 60_000);
+  window.addEventListener('pagehide', () => keeper.stillHere());
   // The settings dialog (gear, top right), a file of its own that comes now. On document.body: #ui is transformed, which would
   // move a fixed-position gear. Game input stops while it is open, and solo stands still.
   const settings = (tries: number): void => {
@@ -174,8 +187,10 @@ async function boot(): Promise<void> {
       debug.__settings = m.mountSettings(document.body, store, {
         onOpenChange: (open) => game.setSettingsOpen(open),
         inRun: () => game.mode === 'multi' && game.controllingCar,
+        keeper,
       });
       closeSettings = debug.__settings.close;
+      askWhenInMenu(() => m.askKeep(document.body, keeper, (open) => game.setSettingsOpen(open)));
     }, (err: unknown) => { console.error(err); if (tries > 1) setTimeout(() => settings(tries - 1), 10_000); });
   };
   settings(5);

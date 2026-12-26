@@ -1,0 +1,35 @@
+// The question how long the browser keeps what is saved, as players meet it: a new one, one who has played before, one with a room link, on a phone; what is saved
+// afterwards; the row in the settings; and that everything goes when the time is over. BASE=http://127.0.0.1:5173 node temp/tools/keep.mjs; one sheet, temp/tools/out/keep.jpg
+import { pathToFileURL } from 'node:url';
+import { mkdirSync } from 'node:fs';
+const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', out = 'temp/tools/out', DAY = 24 * 3600 * 1000; mkdirSync(out, { recursive: true });
+const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m;
+const b = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--ignore-gpu-blocklist', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
+const errors = new Set(), shots = []; let bad = 0;
+const ok = (what, yes, said = '') => { if (!yes) bad++; console.log(`${yes ? 'ok  ' : 'BAD '} ${what}${said ? `: ${said}` : ''}`); };
+const context = async (width = 1280, height = 720, saved = null) => { const c = await b.newContext({ viewport: { width, height } }); if (saved) await c.addInitScript((s) => { if (!sessionStorage.getItem('test.seeded')) { sessionStorage.setItem('test.seeded', '1'); for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v); } }, saved); return c; };
+const page = async (c, path = '/?tier=low&sky=clear-day&keep') => { const p = await c.newPage(); p.setDefaultTimeout(40000); p.on('pageerror', (e) => errors.add(e.message.slice(0, 300))); p.on('console', (e) => { if (e.type() === 'error' && !/502/.test(e.text())) /* (no room server beside it) */ errors.add(e.text().slice(0, 200)); }); await p.goto(base + path); return p; };
+const shot = async (p, label) => { shots.push([label, (await p.screenshot({ type: 'jpeg', quality: 90 })).toString('base64')]); }, kept = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('kindrive.keep') ?? 'null'));
+const dialog = (p) => p.locator('dialog.keep'), select = (p) => p.locator('dialog.keep [data-act=keep]');
+const old = { 'kindrive.settings': JSON.stringify({ driving: { car: 'nano' }, display: { units: 'mph' } }), 'kindrive.nickname': 'Ann', 'kindrive.best': JSON.stringify({ distance: 5000, points: 90 }) };
+try {
+  { // a new player
+    const c = await context(), p = await page(c); await select(p).waitFor(); await p.waitForTimeout(1200); await shot(p, 'a new player');
+    ok('one week to begin with', await select(p).inputValue() === '1w', (await select(p).locator('option').allTextContents()).join(', '));
+    await p.keyboard.press('w'); await p.keyboard.press('Escape'); await p.waitForTimeout(200); ok('Esc closes it and saves nothing', await dialog(p).count() === 0 && await kept(p) === null);
+    await p.reload(); await select(p).waitFor(); ok('so it asks again', true); await select(p).selectOption('3d'); await p.locator('[data-act=keep-save]').click(); ok('saved', (await kept(p))?.keep === '3d');
+    await p.locator('.settings-gear').click(); await p.getByRole('tab', { name: 'Display' }).click(); const row = p.locator('dialog.settings [data-act=keep]'); ok('the settings show it', await row.inputValue() === '3d'); await row.scrollIntoViewIfNeeded(); await shot(p, 'in the settings'); await row.selectOption('never'); ok('and change it', (await kept(p))?.keep === 'never'); await p.keyboard.press('Escape');
+    await p.reload(); await p.locator('[data-act=solo]:visible').waitFor(); await p.waitForTimeout(2500); ok('it does not ask twice', await dialog(p).count() === 0);
+    await p.locator('[data-act=solo]:visible').click(); await p.keyboard.down('w'); await p.waitForFunction(() => __game.sim.snapshot.speed > 5); ok('the keys drive', true); await c.close();
+  }
+  { // one who has played before; then away for too long
+    const c = await context(1280, 720, old), p = await page(c); await select(p).waitFor(); await p.waitForTimeout(1200); await shot(p, 'who has played before'); ok('an old player is asked, too, and has everything still', await p.evaluate(() => __store.get().driving.car === 'nano' && localStorage.getItem('kindrive.nickname') === 'Ann'));
+    await p.locator('[data-act=keep-save]').click(); ok('one week', (await kept(p))?.keep === '1w'); const later = (days) => p.evaluate((ms) => { const k = JSON.parse(localStorage.getItem('kindrive.keep')); k.seen -= ms; window.addEventListener('pagehide', () => localStorage.setItem('kindrive.keep', JSON.stringify(k))); }, days * DAY);
+    await later(6); await p.reload(); await p.locator('[data-act=solo]:visible').waitFor(); await p.waitForTimeout(1500); ok('back after six days: all there, not asked', await dialog(p).count() === 0 && await p.evaluate(() => localStorage.getItem('kindrive.nickname') === 'Ann' && __store.get().driving.car === 'nano'));
+    await later(8); await p.reload(); await select(p).waitFor(); ok('back after eight days: all gone, asked again', await p.evaluate(() => localStorage.getItem('kindrive.nickname') === null && localStorage.getItem('kindrive.best') === null && __store.get().driving.car === 'brz' && __store.get().display.units === 'kmh'), JSON.stringify(await p.evaluate(() => Object.keys(localStorage)))); await c.close();
+  }
+  { const c = await context(390, 780), p = await page(c); await select(p).waitFor(); await p.waitForTimeout(1000); await shot(p, 'a phone'); await c.close(); }
+  { const c = await context(), p = await page(c, '/r/ABCDEF?tier=low&keep'); await select(p).waitFor(); await p.waitForTimeout(1000); await shot(p, 'with a room link'); await p.locator('[data-act=keep-save]').click(); await p.locator('[data-act=join]:visible').waitFor(); ok('with a room link the way in is behind it', true); await c.close(); }
+  { const c = await context(), p = await page(c, '/?tier=low&solo&keep'); await p.waitForFunction(() => window.__game?.mode === 'solo'); await p.waitForTimeout(2500); ok('nobody is asked while driving', await dialog(p).count() === 0); await p.keyboard.press('Escape'); await p.locator('[data-act=pause-menu]').click(); await select(p).waitFor(); ok('but back in the menu', true); await c.close(); }
+  const s = await (await context(1920, 200)).newPage(); await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:14px sans-serif;display:flex;flex-wrap:wrap;gap:4px">${shots.map(([t, d]) => `<div><img style="height:520px;display:block" src="data:image/jpeg;base64,${d}">${t}</div>`).join('')}`); await s.screenshot({ path: `${out}/keep.jpg`, type: 'jpeg', quality: 90, fullPage: true });
+} catch (e) { bad++; console.log('ERROR', String(e?.stack ?? e).slice(0, 600)); } finally { console.log(errors.size ? [...errors].slice(0, 6).join('\n') : 'no errors'); await b.close(); process.exitCode = bad || errors.size ? 1 : 0; }
