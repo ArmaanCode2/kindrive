@@ -246,11 +246,12 @@ function cage(k) {
   both((m, s) => {
     // Behind the front seats, from the floor up and over; along the roof to the front and to the back; down to the box over the wheel.
     tube(C, curve([[s * 0.672, 0.55, -0.545], [s * 0.672, 0.8, -0.55], [s * 0.672, 1.1, -0.555], [s * 0.672, 1.3, -0.56]]), r, L.wrap, { n: 4, around: 12, ends: false });
-    tube(S, curve([[s * 0.672, 1.29, -0.56], [s * 0.67, 1.42, -0.565], [s * 0.655, 1.58, -0.57], [s * 0.62, 1.675, -0.575], [s * 0.54, 1.712, -0.58], [s * 0.3, 1.716, -0.58], [0, 1.716, -0.58]]), r, L.wrap, { n: 13, around: 10, ends: false });
+    // (The hoop and what hangs on it belong to the cabin: the roof goes when the camera flies out after a crash, and a loudspeaker must not stay in the air.)
+    tube(C, curve([[s * 0.672, 1.29, -0.56], [s * 0.67, 1.42, -0.565], [s * 0.655, 1.58, -0.57], [s * 0.62, 1.675, -0.575], [s * 0.54, 1.712, -0.58], [s * 0.3, 1.716, -0.58], [0, 1.716, -0.58]]), r, L.wrap, { n: 13, around: 10, ends: false });
     tube(S, curve([[s * 0.612, 1.69, -0.575], [s * 0.614, 1.702, -0.4], [s * 0.614, 1.7, -0.1], [s * 0.612, 1.69, 0.1], [s * 0.625, 1.668, 0.21], [s * 0.652, 1.625, 0.3], [s * 0.675, 1.57, 0.345]]), 0.026, L.wrap, { n: 13, around: 10, ends: false });
-    tube(C, curve([[s * 0.625, 1.68, -0.575], [s * 0.628, 1.7, -0.8], [s * 0.626, 1.7, -1.1], [s * 0.62, 1.66, -1.36], [s * 0.615, 1.5, -1.48], [s * 0.61, 1.3, -1.52], [s * 0.61, 1.1, -1.545], [s * 0.61, 1.0, -1.55]]), 0.028, L.wrap, { n: 16, around: 9, ends: false });
+    tube(S, curve([[s * 0.625, 1.68, -0.575], [s * 0.628, 1.7, -0.8], [s * 0.626, 1.7, -1.1], [s * 0.62, 1.66, -1.36], [s * 0.615, 1.5, -1.48], [s * 0.61, 1.3, -1.52], [s * 0.61, 1.1, -1.545], [s * 0.61, 1.0, -1.55]]), 0.028, L.wrap, { n: 14, around: 9, ends: false });
     // Straps round its padding.
-    upTo(1, () => { for (const [x, y, z, up] of [[0.671, 1.36, -0.563, true], [0.614, 1.701, -0.3, false], [0.627, 1.7, -0.95, false], [0.672, 0.98, -0.553, true]]) tube(y < 1.2 ? C : S, (t) => { const a = t * TAU, q = up ? 0.0325 : 0.029; return up ? [s * (x + q * Math.cos(a)), y, z + q * Math.sin(a)] : [s * (x + q * Math.cos(a)), y + q * Math.sin(a), z]; }, [0.0025, 0.014], L.strap, { n: 10, around: 4, up: up ? UP : [0, 0, 1], closed: true }); });
+    upTo(1, () => { for (const [x, y, z, up] of [[0.671, 1.36, -0.563, true], [0.614, 1.701, -0.3, false], [0.627, 1.7, -0.95, false], [0.672, 0.98, -0.553, true]]) tube(y < 1.6 ? C : S, (t) => { const a = t * TAU, q = up ? 0.0325 : 0.029; return up ? [s * (x + q * Math.cos(a)), y, z + q * Math.sin(a)] : [s * (x + q * Math.cos(a)), y + q * Math.sin(a), z]; }, [0.0025, 0.014], L.strap, { n: 10, around: 4, up: up ? UP : [0, 0, 1], closed: true }); });
     // A loudspeaker in the bar over the heads.
     const Q = on([s * 0.385, 1.668, -0.51], { lean: -0.62, turn: Math.PI }); block(C, moved(Q, 0, 0, -0.03), 0.2, 0.12, 0.09, 0.03, L.hard, { round: 2 }); lathe(C, moved(Q, 0, 0, 0.0145), [[0.0565, 0], [0.0565, 0.005], [0.0535, 0.0075], [0.05, 0.005]], L.satin, { n: 32 });
     upTo(1, () => { for (let i = 0; i < 4; i++) lathe(C, moved(Q, 0, 0, 0.0145), [[0.0495 - i * 0.0125, 0.001], [0.0455 - i * 0.0125, 0.0045], [0.0415 - i * 0.0125, 0.001]], L.hard, { n: 24 - 3 * i }); });
@@ -258,7 +259,7 @@ function cage(k) {
     block(C, (u, v, w = 0) => [s * 0.648 + u, 1.44 + v, -0.525 + w], 0.016, 0.036, 0.062, 0.006, L.hard, { round: 1 }); const belt = [0.0014, 0.0235], flat = { up: [0, 0, 1], around: 4, ends: false };
     tube(C, curve([[s * 0.64, 1.43, -0.515], [s * 0.652, 1.36, -0.512], [s * 0.66, 1.28, -0.51]]), belt, L.strap, { n: 4, ...flat }); tube(C, curve([[s * 0.66, 1.29, -0.51], [s * 0.668, 1.1, -0.508], [s * 0.67, 0.85, -0.5], [s * 0.67, 0.6, -0.49]]), belt, L.strap, { n: 6, ...flat }); upTo(1, () => block(C, (u, v, w = 0) => [s * 0.6675 + u, 1.0 + v, -0.507 + w], 0.007, 0.05, 0.05, 0.002, L.satin, { round: 1 }));
   });
-  tube(C, (t) => [mix(0.62, -0.62, t), 1.655, -1.38], 0.026, L.wrap, { n: 2, around: 10, ends: false });
+  tube(S, (t) => [mix(0.62, -0.62, t), 1.655, -1.38], 0.026, L.wrap, { n: 2, around: 10, ends: false });
   // The lamp in the middle of the bar.
   const M = on([0, 1.68, -0.535], { lean: -0.95, turn: Math.PI }), F0 = moved(M, 0, 0, 0.009); block(C, moved(M, 0, 0, -0.016), 0.2, 0.09, 0.05, 0.016, L.hard, { round: 2 }); plate(C, F0, box(0.1, 0.045, 0.01), L.mark, { d: 0.004, b: 0.0015 }); frame(C, F0, box(0.112, 0.057, 0.014), box(0.1, 0.045, 0.01), L.satin, { d: 0.006, b: 0.002 }); upTo(1, () => { for (const u of [-0.075, 0.075]) nub(C, moved(F0, u, 0), 0.024, 0.016, 0.004, L.panel); });
 }

@@ -42,14 +42,16 @@ export function outside(k, L) {
     }
     // ---- a tail lamp: a black frame that stands out, a red box with a frame of light and a bulb in its bowl, a clear one for going back.
     { const P = behind(s * TAIL[0], TAIL[1], TAIL[2]), up = 0.0245, low = -0.066;
-      if (level < 3) { frame(B, P, box(0.15, 0.206, 0.02, 4), box(0.124, 0.18, 0.012, 4), L.clad, { d: 0.042, b: 0.007, n: 2 }); plate(B, moved(P, 0, up, 0.004), box(0.126, 0.134, 0.004, 2), L.wine, { d: 0.004, b: 0.001 }); } else nub(B, P, 0.15, 0.206, 0.034, L.clad, 0.9);
+      if (level < 3) { frame(B, P, box(0.15, 0.206, 0.02, 4), box(0.124, 0.18, 0.012, 4), L.clad, { d: 0.042, b: 0.007, n: 2 }); plate(B, moved(P, 0, up, 0.004), box(0.126, 0.134, 0.004, 2), L.wine, { d: 0.004, b: 0.001 });
+        // (Toward the middle of the car the bodywork stands further out than the back of the lamp: there it is covered.)
+        sheet(B, 1, 1, (u, v) => [s * mix(0.6575, 0.692, u), TAIL[1] + up + mix(-0.067, 0.067, v), TAIL[2] - mix(0.0187, 0.0098, u)], L.wine, { face: [s * 0.67, 1, -9] }); } else nub(B, P, 0.15, 0.206, 0.034, L.clad, 0.9);
       if (level < 3) { if (level < 2) plate(B, moved(P, 0, up - 0.069, 0.006), box(0.126, 0.007, 0.001, 1), L.clad, { d: 0.026, b: 0.002 }); else nub(B, moved(P, 0, up - 0.069, 0.006), 0.126, 0.007, 0.026, L.clad, 0.9); }
       if (level < 2) {
         frame(B, moved(P, 0, up, 0.008), box(0.112, 0.118, 0.018, 5), box(0.0965, 0.1025, 0.0125, 5), MAT.led, { d: 0.016, b: 0.003 });
         frame(B, moved(P, 0, up, 0.008), box(0.0935, 0.0995, 0.011, 4), box(0.083, 0.089, 0.008, 4), L.wine, { d: 0.012, b: 0.002 });
         lathe(B, moved(P, 0, up, 0.008), [[0.0385, 0], [0.0385, 0.014], [0.036, 0.0165], [0.032, 0.0135], [0.021, 0.004], [0.011, 0.001]], L.glow, { n: 32 }); lathe(B, moved(P, 0, up, 0.008), [[0.0115, 0], [0.0115, 0.009], [0.008, 0.0135], [0, 0.015]], MAT.led, { n: 18 });
-        plate(B, moved(P, 0, low, 0.004), box(0.12, 0.044, 0.006, 3), L.clear, { d: 0.007, b: 0.002 }); for (let i = 0; i < 7; i++) nub(B, moved(P, (i - 3) * 0.0155, low, 0.011), 0.0125, 0.038, 0.005, L.bowl); lathe(B, moved(P, 0, low, 0.012), [[0.009, 0], [0.008, 0.008], [0, 0.0105]], L.halo, { n: 14 });
-      } else if (level === 2) { frame(B, moved(P, 0, up, 0.008), box(0.108, 0.114, 0.012, 2), box(0.076, 0.082, 0.008, 2), MAT.led, { d: 0.012, b: 0.002 }); nub(B, moved(P, 0, up, 0.008), 0.045, 0.05, 0.01, L.glow); nub(B, moved(P, 0, low, 0.004), 0.12, 0.044, 0.008, L.clear, 0.9); }
+        plate(B, moved(P, 0, low, 0.004), box(0.12, 0.044, 0.006, 3), L.clear, { d: 0.0155, b: 0.002 }); for (let i = 0; i < 7; i++) nub(B, moved(P, (i - 3) * 0.0155, low, 0.0195), 0.0125, 0.038, 0.005, L.bowl); lathe(B, moved(P, 0, low, 0.0205), [[0.009, 0], [0.008, 0.008], [0, 0.0105]], L.halo, { n: 14 });
+      } else if (level === 2) { frame(B, moved(P, 0, up, 0.008), box(0.108, 0.114, 0.012, 2), box(0.076, 0.082, 0.008, 2), MAT.led, { d: 0.012, b: 0.002 }); nub(B, moved(P, 0, up, 0.008), 0.045, 0.05, 0.01, L.glow); nub(B, moved(P, 0, low, 0.004), 0.12, 0.044, 0.0165, L.clear, 0.95); }
       else { nub(B, moved(P, 0, up, 0.034), 0.112, 0.118, 0.004, L.glow); nub(B, moved(P, 0, low, 0.034), 0.12, 0.044, 0.004, L.clear); }
       upTo(1, () => plate(B, beside(s, 0.7945, 1.0185, -1.7025), box(0.03, 0.12, 0.004, 2), L.wine, { d: 0.0035, b: 0.0015 }));
     }
@@ -94,6 +96,10 @@ export function outside(k, L) {
       sheet(B, 1, 1, (u, v) => [s * 0.752, mix(0.58, 1.2, v), mix(0.37, 0.5, u)], L.hole, { face: [s * 6, 1, 0.4] });
       sheet(B, level > 1 ? 3 : 6, 1, (u, v) => { const z = mix(0.2, -0.64, u); return [s * mix(0.718, 0.655, v), mix(1.7, 1.752 + 0.02 * Math.min(1, 2 * u), v), z]; }, L.hole, { face: [s * 6, 0.2, -0.2] });
     }
+    // (Over the rear wheels; from low down one looks past the arch there.)
+    for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * 0.7, mix(0.78, 1.06, v), mix(-0.4, -1.62, u)], L.hole, { face: [s * 6, 0.9, -1] });
+    // (Behind the cap of the tank, which sits in a hole on the left side.)
+    if (level > 1) sheet(B, 1, 1, (u, v) => [0.755, mix(0.92, 1.16, v), mix(-1.4, -1.63, u)], L.hole, { face: [6, 1, -1.5] });
     // (Over the front wheels on Low, where little is left of what is under the bonnet.)
     if (level > 1) for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * mix(0.585, 0.665, u), mix(1.22, 1.7, v), mix(-1.676, -1.622, v)], L.hole, { face: [0, 1.4, -9] }); // (beside the rear window)
     if (level > 1) for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * mix(0.63, 0.575, u), mix(0.72, 1.035, v), mix(0.72, 1.74, u)], L.hole, { face: [s * 6, 0.9, 1.2] });
