@@ -79,12 +79,13 @@ export function placesOf(m: Maps): Places {
   let low = 0.5, belt = 0.6; while (low > 0.1 && whatAt(m.left, 0, low - 0.02) === PAINT) low -= 0.02; while (belt < 1.2 && whatAt(m.left, 0, belt + 0.02) === PAINT) belt += 0.02;
   const wide = wordLength(WORD), lean = LEAN;
   // Between the slanting ends of the white, over the band.
-  const side = fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2, false, 0.04);
+  const along = (gaps: number): Word => fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2, false, gaps);
+  let side = along(0.04); if (side.high < 0.205) side = along(0.12); // (low doors: there its top may reach a little round the shoulder)
   // Ahead of the windscreen and behind the cabin, seen from above (across the car, and along it): in the middle, or not at all.
   const middle = (from: number, to: number, most: number): Word => {
     const x = (wide * most) / 2 + 0.03, on = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.001, MIDDLE);
     if (on.high >= 0.7 * most) return on;
-    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03, MIDDLE); return over.high > on.high * 1.2 ? over : on;
+    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03, MIDDLE); return over.high > on.high * 1.2 && !(over.v > 1.9 && on.high > 0.15) ? over : on; // (so far ahead the push bar hides its middle: rather a smaller one behind that)
   };
   const bonnet = middle(1.1, 2.15, 0.25), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92, false, 0.001, MIDDLE); // (not over the badge)
   deck.sheet = true; // (there can be a second deck under a wing: from above both would wear it)
