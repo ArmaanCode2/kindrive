@@ -84,8 +84,8 @@ void main() {
 	float cover = vBurns.z > 0.5 && many < 0.5 ? uBurning.z : 0.95;
 	#ifdef TONE_MAPPING
 	// Straight to the screen (Low): its colours there. As light, a strong orange would be yellow or white with nothing to glow round it.
-	vec3 deep = mix( vec3( 1.0, 0.47, 0.0 ), vec3( 0.9, 0.04, 0.03 ), vBurns.w ), hot = mix( vec3( 1.0, 0.8, 0.25 ), vec3( 1.0, 0.32, 0.24 ), vBurns.w );
-	gl_FragColor = vec4( mix( deep, hot, core * core ) * k, max( cover, 0.9 ) * k );
+	vec3 deep = mix( vec3( 1.0, 0.55, 0.02 ), vec3( 1.0, 0.07, 0.05 ), vBurns.w ), hot = mix( vec3( 1.0, 0.88, 0.45 ), vec3( 1.0, 0.45, 0.36 ), vBurns.w );
+	gl_FragColor = vec4( mix( deep, hot, core ) * k, max( cover, 0.9 ) * k );
 	#else
 	vec3 deep = mix( vec3( 1.0, 0.18, 0.003 ), vec3( 1.0, 0.018, 0.012 ), vBurns.w ), hot = mix( vec3( 1.0, 0.5, 0.1 ), vec3( 1.0, 0.16, 0.1 ), vBurns.w );
 	gl_FragColor = vec4( mix( deep, hot, core * core * ( vBurns.z < 0.5 ? 0.45 : 0.8 ) ) * ( uBurning.y * ( 0.4 + 1.1 * core ) * k ), cover * k );
