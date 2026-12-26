@@ -6,13 +6,13 @@ Branch `car-wrangler`, `main` with the finished Alto is merged in. The models in
 
 | Part | Has | Limit |
 |---|---|---|
-| body | 43279 / 14795 / 6440 / 1309 | 45000 / 15000 / 6500 / 1600 |
+| body | 43287 / 14803 / 6450 / 1309 | 45000 / 15000 / 6500 / 1600 |
 | glass | 223 / 223 / 223 / 60 | 3000 / 1200 / 420 / 90 |
 | wheel | 3684 / 1500 / 355 / 56 | 5000 / 1500 / 400 / 60 |
-| inside | 59891 / 20388 / 6459 / 402 | 60000 / 22000 / 6500 / 1500 |
+| inside | 59955 / 20440 / 6427 / 402 | 60000 / 22000 / 6500 / 1500 |
 | steering wheel | 6142 / 1801 / 848 / 78 | 9000 / 4000 / 900 / 100 |
-| roof part | 7872 / 2864 / 976 / 104 | 8000 / 3500 / 1000 / 250 |
-| on the way, kB (Low, Medium, High file) | 107 / 231 / 545 | 170 / 400 / 950 |
+| roof part | 7736 / 2796 / 992 / 104 | 8000 / 3500 / 1000 / 250 |
+| on the way, kB (Low, Medium, High file) | 109 / 234 / 561 | 170 / 400 / 950 |
 
 ## Numbers worth keeping
 
@@ -38,6 +38,7 @@ Branch `car-wrangler`, `main` with the finished Alto is merged in. The models in
 ## Traps
 
 - The hazard lights take their place from Low and feel for a free one every 2.5 cm: a thin thing before the grille can be missed. That is why the red hooks stand further in on Low.
+- The roof part is hidden when the camera flies out after a crash: what hangs on the hoop of the cage has to be in the cabin with it.
 - What the police version is fitted to is Low, too: a roof that sinks there bites into the word.
 
 ## Known, left as it is
