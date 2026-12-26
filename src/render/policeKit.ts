@@ -128,7 +128,8 @@ export function buildKit(m: Maps, p: Places, width: number): PoliceKit {
   lens.forEach((s, i) => { const color = i < 2 || i === 4 ? RED : BLUE; parts.push(coded(s, i + 1, color), coded(leds[i], i + 1, color.clone().multiplyScalar(2.6))); });
   // ---- the number, to be read from behind and above, where friends see each other from.
   const zN = zBar - (p.number ?? 0.5), wn = 0.29, dn = 0.24;
-  parts.push(sheet(m.top, -wn, zN - dn, wn, zN + dn, 0.007, (s, t) => [KIT.number, (1 - s) * LIVERY.digit, LIVERY.digits + t * (LIVERY.digit - 0.02)]));
+  parts.push(sheet(m.top, -wn, zN - dn, wn, zN + dn, p.number ? 0.018 : 0.007, // (over the small step in the middle of a short roof)
+    (s, t) => [KIT.number, (1 - s) * LIVERY.digit, LIVERY.digits + t * (LIVERY.digit - 0.02)]));
   for (const g of [plate(m, p.bonnet, false), plate(m, p.boot, true)]) if (g) parts.push(g);
   return { mesh: join(parts), lamps, bar: new THREE.Vector3(0, y, zBar) };
 }

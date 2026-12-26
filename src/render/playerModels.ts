@@ -189,8 +189,8 @@ const SHINE: Partial<Record<CarId, Partial<LampPlaces>>> = { alto: { head: [0.49
 
 /** Lamps that are no single light: the four small ones in each hollow of the Ferrari's nose, and the line right across its rear, round the corners. */
 const ROWS: Partial<Record<CarId, { head: LampRow; tail: LampRow }>> = { ferrari: {
-  head: { at: [0.7585, 0.5615, 1.75, 0.801, 0.5615, 1.742, 0.8435, 0.5615, 1.735, 0.886, 0.5615, 1.727], size: 0.2, bright: 1.6 },
-  tail: { at: [0.075, 0.815, -2.262, 0.22, 0.815, -2.257, 0.36, 0.8145, -2.247, 0.495, 0.8135, -2.234, 0.62, 0.811, -2.199, 0.73, 0.807, -2.137, 0.82, 0.8035, -2.062, 0.89, 0.793, -1.945], size: 0.26, bright: 0.6 },
+  head: { at: [0.7585, 0.5615, 1.75, 0.801, 0.5615, 1.742, 0.8435, 0.5615, 1.735, 0.886, 0.5615, 1.727], size: 0.15, bright: 1.5 },
+  tail: { at: [0.075, 0.815, -2.262, 0.22, 0.815, -2.257, 0.36, 0.8145, -2.247, 0.495, 0.8135, -2.234, 0.62, 0.811, -2.199, 0.73, 0.807, -2.137, 0.82, 0.8035, -2.062, 0.89, 0.793, -1.945], size: 0.22, bright: 0.55 },
 } };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
