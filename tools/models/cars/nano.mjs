@@ -87,7 +87,7 @@ const EYES = [[0.315, 1.3, 0.03], [0.315, 1.345, 0.03], [0.27, 1.275, 0.06], [0.
 /** Can this triangle be seen from there, if nothing is in the way? */
 const shows = ({ v: [a, b, c] }, eye) => { const [x, y, z] = [b, c, eye].map((p) => p.map((v, k) => v - a[k])); return (x[1] * y[2] - x[2] * y[1]) * z[0] + (x[2] * y[0] - x[0] * y[2]) * z[1] + (x[0] * y[1] - x[1] * y[0]) * z[2] > 0; };
 /** The wiper of the windscreen lies here. */
-const rearWiper = (t) => t.v.every(([x, y, z]) => z < -1.3 && y > 1.15 && y < 1.3 && Math.abs(x) < 0.45), wiper = (p) => p[1] > 1.12 && p[1] < 1.26 && p[2] > 0.81 && p[2] < 1.05 && Math.abs(p[0]) < 0.56;
+const mount = (t) => t.v.every(([x, y, z]) => Math.abs(x) < 0.07 && y < 1.3 && z < -1.3), rearWiper = (t) => t.v.every(([x, y, z]) => z < -1.3 && y > 1.15 && y < 1.3 && Math.abs(x) < 0.45), wiper = (p) => p[1] > 1.12 && p[1] < 1.26 && p[2] > 0.81 && p[2] < 1.05 && Math.abs(p[0]) < 0.56;
 const spans = (b, k) => b.hi[k] - b.lo[k];
 
 export default {
@@ -123,8 +123,8 @@ export default {
     hidden(bins, {
       wheels: [WHEEL.at, REAR].map((p) => ({ at: p, radius: WHEEL.radius, half: WHEEL.width / 2 })), eyes: EYES.slice(0, 7), others: EYES.slice(7),
       // (The door mirrors, too: the car is so short that they are nearer than the world is drawn.)
-      // (Not the rear wiper: on the edge of the window it looked like a hole.)
-      frames: (t) => t.mat !== L.mirror && t.mat !== L.reflect && !(t.mat === L.frame && rearWiper(t)) && (t.v.some((p) => p[2] < 0.64 && p[2] > -1.45 && p[1] > 0.9) && t.v.every((p) => Math.abs(p[0]) < (t.mat === MAT.paint ? 0.69 : 0.725) && p[2] < 0.8) || t.v.every((p) => p[1] > 0.88 && p[1] < 1.21 && p[2] > 0.5 && p[2] < 0.62 && Math.abs(p[0]) > 0.67)),
+      // (Not the rear wiper, and not what is left of its mount in the rubber: on the edge of the window they looked like holes.)
+      frames: (t) => t.mat !== L.mirror && t.mat !== L.reflect && !(t.mat === L.frame && rearWiper(t)) && !(t.mat === L.seal && mount(t)) && (t.v.some((p) => p[2] < 0.64 && p[2] > -1.45 && p[1] > 0.9) && t.v.every((p) => Math.abs(p[0]) < (t.mat === MAT.paint ? 0.69 : 0.725) && p[2] < 0.8) || t.v.every((p) => p[1] > 0.88 && p[1] < 1.21 && p[2] > 0.5 && p[2] < 0.62 && Math.abs(p[0]) > 0.67)),
     });
     bins.cabin = bins.cabin.filter((t) => t.mat !== CLOTH);
     // (The game has wipers of its own that move: from the seat the one of the model is not to be seen.)
@@ -285,17 +285,17 @@ function behindDoors(doors, level) {
 const isDoor = (z) => (t) => { const m = (t.v[0][2] + t.v[1][2] + t.v[2][2]) / 3; return t.v[0][0] > 0 && (z ? m < -0.21 : m > -0.21); };
 /** The last place of a door along `k` (1: down, 2: along the car) where its other place is `at`; `way`: which end. */
 const last = (list, k, at, way) => { const o = 3 - k; let best = null; for (const t of list) for (let i = 0; i < 3; i++) { const a = t.v[i], b = t.v[(i + 1) % 3]; if ((a[o] - at) * (b[o] - at) > 0 || a[o] === b[o]) continue; const s = (at - a[o]) / (b[o] - a[o]), p = a.map((x, j) => x + (b[j] - x) * s); if (!best || (p[k] - best[k]) * way > 0) best = p; } return best; };
-/** On Low lines that thin would fall to dots: there they are drawn on the paint. Where they run: [y, z], one after the other. */
+/** On Low lines that thin would fall to dots: there they are drawn on the paint. Where they run: [y, z, x], one after the other. */
 const doorPaths = (doors) => {
-  const [a, b] = [0, 1].map((z) => doors.filter(isDoor(z))), rows = (list, way, from, to, n) => Array.from({ length: n }, (_, i) => { const y = from + (to - from) * i / (n - 1); return [y, last(list, 2, y, way)[2]]; }), low = (list, from, to, n) => Array.from({ length: n }, (_, i) => { const z = from + (to - from) * i / (n - 1); return [last(list, 1, z, -1)[1], z]; });
+  const [a, b] = [0, 1].map((z) => doors.filter(isDoor(z))), rows = (list, way, from, to, n) => Array.from({ length: n }, (_, i) => { const y = from + (to - from) * i / (n - 1); const p = last(list, 2, y, way); return [y, p[2], p[0]]; }), low = (list, from, to, n) => Array.from({ length: n }, (_, i) => { const z = from + (to - from) * i / Math.max(1, n - 1), p = last(list, 1, z, -1); return [p[1], z, p[0]]; });
   return [[...low(b, -0.72, -0.24, 5), ...low(a, -0.18, 0.59, 8), ...rows(a, 1, 0.36, 0.93, 8)], rows(a, -1, 0.345, 1.045, 8), [...low(b, -0.72, -0.72, 1), ...rows(b, -1, 0.37, 1.06, 9)]];
 };
 /** They follow the paint as it is on this level (`paint`), a hair before it, or the many flat faces would cut them to pieces. */
 function doorLines(paint) {
   const half = 0.004, near = paint.filter((t) => t.v.some((p) => p[0] > 0.6)), out = [];
-  const on = (y, z) => { let x = 0; for (const { v: [a, b, c] } of near) { const d = (b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2]); if (Math.abs(d) < 1e-9) continue; const s = ((y - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (z - a[2])) / d, t = ((b[1] - a[1]) * (z - a[2]) - (y - a[1]) * (b[2] - a[2])) / d; if (s >= -0.02 && t >= -0.02 && s + t <= 1.02) x = Math.max(x, a[0] + (b[0] - a[0]) * s + (c[0] - a[0]) * t); } return x + 0.0035; };
+  const on = (y, z, model) => { let x = 0; for (const { v: [a, b, c] } of near) { const d = (b[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b[2] - a[2]); if (Math.abs(d) < 1e-9) continue; const s = ((y - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (z - a[2])) / d, t = ((b[1] - a[1]) * (z - a[2]) - (y - a[1]) * (b[2] - a[2])) / d; if (s >= -0.02 && t >= -0.02 && s + t <= 1.02) x = Math.max(x, a[0] + (b[0] - a[0]) * s + (c[0] - a[0]) * t); } return (x || model) + 0.0035; };
   for (const l of lines) {
-    const at = l.map(([y, z], i) => { const [p, q] = [l[Math.max(0, i - 1)], l[Math.min(l.length - 1, i + 1)]], d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = -(q[1] - p[1]) / d * half, w = (q[0] - p[0]) / d * half; return [[y + u, z + w], [y - u, z - w]].map(([a, b]) => [on(a, b), a, b]); });
+    const at = l.map(([y, z, x], i) => { const [p, q] = [l[Math.max(0, i - 1)], l[Math.min(l.length - 1, i + 1)]], d = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, u = -(q[1] - p[1]) / d * half, w = (q[0] - p[0]) / d * half; return [[y + u, z + w], [y - u, z - w]].map(([a, b]) => [on(a, b, x), a, b]); });
     for (let i = 0; i + 1 < at.length; i++) out.push(...face([at[i][0], at[i + 1][0], at[i + 1][1], at[i][1]], [1, 0, 0], L.line));
   }
   return pair(out);
@@ -413,7 +413,7 @@ function exhaust(level) {
 /** The aerial for Medium and Low, two crossed blades: a round one so thin falls to dots when it is made simpler. */
 const aerial = (t) => t.mat === L.frame && t.v.every(([x, y, z]) => Math.abs(x) < 0.01 && y > 1.598 && z < -0.93 && z > -1.09);
 const mast = () => [[[1, 0, 0], [0, 0.7, 0.7]], [[0, 0.7, 0.7], [1, 0, 0]]].flatMap(([w, n]) => { const at = (y, z, by) => [w[0] * by, y + w[1] * by, z + w[2] * by], l = face([at(1.6, -0.94, -0.0042), at(1.6, -0.94, 0.0042), at(1.737, -1.077, 0.003), at(1.737, -1.077, -0.003)], n, L.frame); return [...l, ...l.map(flipped)]; });
-const body = (level) => { const paint = level === 1 || level === 2 ? smoothPaint(level) : []; return madeLit(all.filter((t) => t.mat !== L.mirror && !(level && aerial(t)) && !(level > 1 && t.mat === L.frame && rearWiper(t))), SHARES, level, { what: 'body', keep: level < 2 ? [L.hole] : [], extra: [...nets(level), ...panes(level), ...doorBands[level], ...paint, ...(level === 1 || level === 2 ? mast() : []), ...(level === 2 ? doorLines(paint) : []), ...small(level), ...exhaust(level)] }, outside); };
+const body = (level) => { const paint = level === 1 || level === 2 ? smoothPaint(level) : []; return madeLit(all.filter((t) => t.mat !== L.mirror && !(level && aerial(t)) && !(level > 1 && (t.mat === L.frame && rearWiper(t) || t.mat === L.seal && mount(t) && t.v.some((p) => p[1] > 1.2)))), SHARES, level, { what: 'body', keep: level < 2 ? [L.hole] : [], extra: [...nets(level), ...panes(level), ...doorBands[level], ...paint, ...(level === 1 || level === 2 ? mast() : []), ...(level === 2 ? doorLines(paint) : []), ...small(level), ...exhaust(level)] }, outside); };
 const ROOM = [
   // (The dash first: on Low the driver looks at it all the time.)
   { mats: [L.hard, L.gloss, L.hide, L.seal, L.frame], where: ([x, y, z]) => z > 0.4 && y > 0.6 && y < 1.33 && Math.abs(x) < 0.66, counts: [11500, 2250, 950, 150], errors: [0.0005, 0.0012, 0.0024, 0.03], small: [0, 0.008, 0.03, 0.2], dull: true },
@@ -439,9 +439,9 @@ function middleMirror(level) {
  */
 function housing(level) {
   const n = [0, 20, 12][level], soft = (v, k) => Math.sign(v) * Math.abs(v) ** k, at = (i, [w, h, z, x = 0.7897, y = 1.1297, k = 0.42]) => { const a = ((i + 0.5) / n) * 2 * Math.PI; return [x + soft(Math.cos(a), k) * w, y + soft(Math.sin(a), k) * h, z]; }, out = [], mid = (l) => [0, 1, 2].map((k) => l.reduce((s, p) => s + p[k], 0) / l.length);
-  const ring = (a, b, mat, way) => { for (let i = 0; i < n; i++) { const [p, q, u, v] = [at(i, a), at(i + 1, a), at(i + 1, b), at(i, b)], c = mid([p, q, u, v]), m = way ?? [c[0] - 0.79, (c[1] - 1.122) * 1.4, 0], normal = (r) => (way ? way : [(r[0] - 0.79) / 0.087, (r[1] - 1.122) / 0.066, (r[2] - 0.525) / 0.075 * (r[2] > 0.53 ? 1 : 0)]); out.push(...face([p, q, u, v], m, mat, [p, q, u, v].map(normal))); } };
+  const ring = (a, b, mat, way) => { for (let i = 0; i < n; i++) { const [p, q, u, v] = [at(i, a), at(i + 1, a), at(i + 1, b), at(i, b)], c = mid([p, q, u, v]), m = way ?? [c[0] - 0.79, (c[1] - 1.122) * 1.4, Math.max(0, c[2] - 0.54)], normal = (r) => (way ? way : [(r[0] - 0.79) / 0.087, (r[1] - 1.122) / 0.066, Math.max(0, r[2] - 0.53) / 0.045]); out.push(...face([p, q, u, v], m, mat, [p, q, u, v].map(normal))); } };
   const inner = [0.073, 0.049, 0.5095], rim = [0.0805, 0.0565, 0.508], edge = [0.082, 0.061, 0.5095, 0.79, 1.126, 0.5], wide = [0.0805, 0.0635, 0.528, 0.79, 1.12, 0.62], back = [0.071, 0.056, 0.553, 0.788, 1.12, 0.7], end = [0.045, 0.034, 0.576, 0.783, 1.122, 0.8];
-  ring(inner, rim, L.frame, [0, 0, -1]); ring(rim, edge, L.coat, [0, 0, -1]); ring(edge, wide, L.coat); ring(wide, back, L.coat); ring(back, end, L.coat, [0, 0, 1]);
+  ring(inner, rim, L.frame, [0, 0, -1]); ring(rim, edge, L.coat, [0, 0, -1]); ring(edge, wide, L.coat); ring(wide, back, L.coat); ring(back, end, L.coat);
   out.push(...face(Array.from({ length: n }, (_, i) => at(i, end)), [0, 0, 1], L.coat));
   // Its foot: from the door up into the shell, wide along the car and thin across it.
   const foot = [[0.895, 0.678, 0.702, 0.526, 0.606], [0.93, 0.682, 0.71, 0.52, 0.605], [0.97, 0.682, 0.722, 0.514, 0.592], [1.0, 0.687, 0.73, 0.512, 0.582], [1.03, 0.697, 0.739, 0.511, 0.573], [1.068, 0.708, 0.75, 0.511, 0.564]].filter((_, i) => level < 2 || i !== 2 && i !== 4), sides = level < 2 ? 12 : 8;
@@ -475,6 +475,8 @@ const vent = (p) => Math.abs(p[0]) < 0.1 && p[1] > 1.02 && p[1] < 1.115 && p[2] 
 const ABOVE = [{ mats: [L.hard], counts: [0, 0, 560], errors: [0, 0, 0.0025], dull: true }, { mats: null, counts: [0, 0, 300], errors: [0, 0, 0.004] }];
 /** Behind the doors, under the floor and before the feet: there were slits under the windows and by the driver's left foot where one saw the road. */
 const behind = () => [...pair([...face([[0.67, 0.225, -0.3], [0.67, 0.225, 0.95], [0.67, 0.964, 0.95], [0.67, 1.07, -0.3]], [-1, 0, 0], L.hole), ...face([[0.67, 0.225, -1.22], [0.67, 0.225, -0.3], [0.67, 1.07, -0.3], [0.67, 1.095, -1.22]], [-1, 0, 0], L.hole)]),
+  // (Beside the footwells, up to the corners of the windscreen.)
+  ...pair(face([[0.59, 0.55, 0.956], [0.662, 0.55, 0.956], [0.656, 0.9, 0.956], [0.647, 0.95, 0.956], [0.636, 1, 0.956], [0.59, 1, 0.956]], [0, 0, -1], L.hole)),
   ...face([[-0.67, 0.226, -1.22], [0.67, 0.226, -1.22], [0.67, 0.226, 0.96], [-0.67, 0.226, 0.96]], [0, 1, 0], L.hole), ...face([[-0.67, 0.225, 0.96], [0.67, 0.225, 0.96], [0.67, 0.6, 0.96], [-0.67, 0.6, 0.96]], [0, 0, -1], L.hole), ...face([[-0.67, 0.225, -1.2], [0.67, 0.225, -1.2], [0.67, 0.8, -1.2], [-0.67, 0.8, -1.2]], [0, 0, 1], L.hole)];
 function cabin(level) {
   const list = level < 2 ? room : simple.filter((t) => !(t.mat === L.gloss && vent(t.v[0])) && !(t.mat === L.seal && sill(t.v[0])) && !((t.mat === L.seal || t.mat === L.coat) && between(t))), m = madeLit(level ? list.filter((t) => !doorMirror(t)) : list, ROOM, level, { what: 'inside', extra: [...checked(level), ...(level < 3 ? handmade(level) : [])] }, block, 0.02);
