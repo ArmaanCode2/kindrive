@@ -410,6 +410,8 @@ function lamps(level) {
 
 /** The dark inside the scoops of the doors: they were open, and one saw the road through them. */
 const scoops = () => [1, -1].flatMap((s) => [...face([[s * 0.75, 0.6, 0.335], [s * 0.92, 0.6, 0.335], [s * 0.872, 0.735, 0.335], [s * 0.75, 0.765, 0.335]], [0, 0, 1], L.hole), ...face([[s * 0.75, 0.6, 0.33], [s * 0.92, 0.6, 0.33], [s * 0.92, 0.585, 0.375], [s * 0.75, 0.585, 0.375]], [0, 1, 0], L.hole)]);
+/** Dark strips under two joints of the skin: that of wing, bonnet and door (from above one saw the floor through it, and the band of a police car ran along it), and that of the blades in the middle of the car. */
+const joints = () => { const line = [[0.53, 1.08], [0.555, 1.01], [0.575, 0.95], [0.6, 0.89], [0.625, 0.82], [0.645, 0.77], [0.67, 0.72]]; return [...[1, -1].flatMap((s) => sheet(1, 6, (u, v) => { const [x, z] = line[Math.round(v * 6)]; return [s * (x + (u - 0.5) * 0.06), 0.748, z]; }, [0, 1, 0], L.hole)), ...sheet(1, 1, (u, v) => [0.03 * (2 * u - 1), 0.6 + 0.175 * v, -2.198 - 0.066 * v], [0, 0, -1], L.hole)]; };
 /** What the number plate in front is held by: a dark block in the middle of the mouth, the same at every level. */
 const holder = () => { const [w, y0, y1, z0, z1] = [0.242, 0.232, 0.338, 2.1, 2.236], q = (c, n) => face(c, n, L.clad); return [...q([[-w, y0, z1], [w, y0, z1], [w, y1, z1], [-w, y1, z1]], [0, 0, 1]), ...q([[-w, y1, z1], [w, y1, z1], [w, y1, z0], [-w, y1, z0]], [0, 1, 0]), ...q([[-w, y0, z1], [w, y0, z1], [w, y0, z0], [-w, y0, z0]], [0, -1, 0]), ...[1, -1].flatMap((s) => q([[s * w, y0, z1], [s * w, y1, z1], [s * w, y1, z0], [s * w, y0, z0]], [s, 0, 0]))]; };
 
@@ -463,7 +465,7 @@ const SHARES = [
   ...Object.entries(PANELS).map(([k, counts]) => { const paint = FINAL.get(G[k]) === MAT.paint; return { mats: [G[k]], counts, errors: paint ? [0.0012, 0.003, 0.006, 0.03] : [0.0015, 0.004, 0.008, 0.04], small: paint ? [0, 0, 0, 0.1] : [0, 0.02, 0.08, 0.3], soft: paint ? 0.6 : 0.3, dull: DARK.has(k) }; }),
   { mats: null, counts: [3800, 1050, 420, 130], errors: [0.001, 0.003, 0.006, 0.02] },
 ];
-const body = (level) => { outside.of ??= simplify(weld(all), 45000); return lit(all, SHARES, level, { what: 'body', extra: [...engine(level), ...net(level), ...lamps(level), ...[...blades(level), ...tail(level), ...wells(level)].flatMap((t) => [t, other(t)]), ...holder(), ...scoops()] }, outside); };
+const body = (level) => { outside.of ??= simplify(weld(all), 45000); return lit(all, SHARES, level, { what: 'body', extra: [...engine(level), ...net(level), ...lamps(level), ...[...blades(level), ...tail(level), ...wells(level)].flatMap((t) => [t, other(t)]), ...holder(), ...scoops(), ...(level < 3 ? joints() : [])] }, outside); };
 /** The wheel on the simple levels: only what looks outward, each kind by itself. */
 const wheel = (level) => wheelLevel(rims, WHEEL, level === 1 ? [[[L.alloy], 840, 0.2], [[L.line], 120, 0], [[L.bolt], 190, 0.3], [[L.disc], 90, 0.3], [[MAT.caliper], 90, 0], [[L.gloss], 56, 1]] : level === 2 ? [[[L.alloy], 270, 0.35], [[L.line], 40, 0], [[L.disc], 24, 0.5], [[MAT.caliper], 24, 0], [[L.gloss], 6, 1]] : [[[L.alloy], 44, 0.6]], level < 3 ? [] : farBand(MAT.rubber));
 /** The same for the inside: the dash first (on Low the driver looks at it all the time), then doors, seats, and what lies by the feet. On the simple levels the seats in front are ours. */
@@ -492,10 +494,10 @@ const FRAMES = [
 function strips(level) {
   const over = overhead([...all.filter((t) => [MAT.paint, L.carbon, L.roof, L.clad, L.gloss].includes(final(t.mat))), ...panes], 0.75), high = (x, z) => Math.max(...[[0, 0], [0.01, 0], [-0.01, 0], [0, 0.012], [0, -0.012]].map(([a, b]) => over(x + a, z + b))), out = [];
   out.push(...sheet(10, 2, (u, v) => { const x = 0.44 * (2 * u - 1), z = 0.06 + 0.24 * v; return [x, high(x, z) - 0.006, z]; }, [0, -1, 0], L.hard));
-  const xs = [0.42, 0.46, 0.5, 0.535, 0.565], line = [[0.5, 0.55, 0.37], [0.503, 0.55, 0.42], [0.514, 0.566, 0.5], [0.536, 0.581, 0.58], [0.558, 0.596, 0.66], [0.575, 0.61, 0.72]];
+  const xs = [0.42, 0.46, 0.5, 0.535, 0.565], line = [[0.5, 0.55, 0.37], [0.503, 0.55, 0.42], [0.514, 0.566, 0.5], [0.531, 0.577, 0.56]];
   for (const s of [1, -1]) {
     out.push(...sheet(4, 4, (u, v) => { const i = Math.round(u * 4), x = xs[i], z0 = [0.12, 0.12, 0.12, 0.15, 0.235][i], z = z0 + (0.33 + (x - 0.42) * 0.62 - z0) * v; return [s * x, high(x, z) - 0.007, z]; }, [0, -1, 0], L.hard));
-    if (level === 2) out.push(...sheet(1, 5, (u, v) => { const [a, b, z] = line[Math.round(v * 5)], x = a + (b - a) * u; return [s * x, high(x, z) - 0.009, z]; }, [0, -1, 0], L.hard));
+    if (level === 2) out.push(...sheet(1, 3, (u, v) => { const [a, b, z] = line[Math.round(v * 3)], x = a + (b - a) * u; return [s * x, high(x, z) - 0.009, z]; }, [0, -1, 0], L.hard), ...face([[s * 0.659, 0.808, 0.602], [s * 0.621, 0.808, 0.624], [s * 0.621, 0.838, 0.624], [s * 0.659, 0.838, 0.602]], [-s * 0.5, 0, -0.87], L.hard));
   }
   return out;
 }
@@ -510,7 +512,7 @@ const toRim = (t) => { const c = Math.cos(RIM.tilt), s = Math.sin(RIM.tilt), bac
 /** In its middle a smooth cap in a thin bright ring, where the sign was. */
 function boss(level) {
   const round = [32, 20, 12, 6][level], to = new THREE.Matrix4().makeRotationX(-Math.PI / 2).setPosition(0, -0.008 / RIM.radius, (level === 2 ? -0.0172 : -0.0165) / RIM.radius), k = 1 / RIM.radius, turnedShape = (l, mat) => solid(new THREE.LatheGeometry(l.map(([a, b]) => new THREE.Vector2(a * k, b * k)), round), mat, to);
-  return [...turnedShape([[0, 0.0045], [0.012, 0.0042], [0.0205, 0.0028], [0.0242, 0.001]], L.gloss), ...Array.from({ length: round }, (_, i) => { const at = (r, j) => { const a = j / round * Math.PI * 2; return [Math.cos(a) * r * k, (Math.sin(a) * r - 0.008) * k, (level === 2 ? -0.0205 : -0.0198) * k]; }; return face([at(0.0246, i), at(0.0282, i), at(0.0282, i + 1), at(0.0246, i + 1)], [0, 0, -1], L.sign); }).flat()];
+  return [...turnedShape([[0, 0.0045], [0.012, 0.0042], [0.0205, 0.0028], [0.0242, 0.001]], L.gloss), ...Array.from({ length: round }, (_, i) => { const at = (r, j) => { const a = j / round * Math.PI * 2; return [Math.cos(a) * r * k, (Math.sin(a) * r - 0.008) * k, (level === 2 ? -0.0205 : -0.0198) * k]; }; return face([at(0.0246, i), at(0.0282, i), at(0.0282, i + 1), at(0.0246, i + 1)], [0, 0, -1], L.silver); }).flat()];
 }
 /** The whole wheel for Low: a rim flat below, its middle, a spoke to each side and one down, the red switch. */
 function plainWheel(level) {
