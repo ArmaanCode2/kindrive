@@ -37,7 +37,7 @@ export const POLICE_CARS = 12;
  * graphics card divides by 12 by multiplying with a twelfth, and 24 of those may be a hair less than 2.
  */
 export const BADGE_SETS = `floor( ( kdBadge + 0.5 ) / ${POLICE_CARS.toFixed(1)} )`;
-/** `vKdPolice.w` of the car whose nose has shelves one over the other. */
+/** `vKdPolice.w` of the Ferrari: its nose has shelves one over the other, and its wings stand far over the bonnet. */
 const LIPPED = 1 + CAR_IDS.indexOf('ferrari');
 /** `vKdPolice.w` is 1 + the place of the car up to this; one more: a place in the picture itself. */
 const LAST = POLICE_CARS + 0.5, IN_PICTURE = POLICE_CARS + 1;
@@ -60,7 +60,7 @@ export const POLICE_VERTEX = /* glsl */`
 			float kdBits = floor( ( axle.x < 3.5 ? instanceColor.g : instanceColor.b ) * 0.5 ), kdWhich = mod( axle.x - 1.0, 3.0 );
 			vKdPolice = vec4( vColor.rgb * ( 26.0 / 7.0 * mod( floor( kdBits / ( kdWhich < 0.5 ? 1.0 : kdWhich < 1.5 ? 8.0 : 64.0 ) ), 8.0 ) ), - 1.0 );
 		} else if ( axle.x < 0.5 && surface.w > 0.5 ) vKdPolice = vec4( position.x, position.y + ${f(LOW)} * mod( kdSets, 2.0 ), position.z, 1.0 + kdBadge - ${f(POLICE_CARS, 1)} * kdSets );
-		if ( vKdPolice.w > 0.5 && vKdPolice.w < ${f(LAST, 1)} && normal.x * position.x < - 0.3 * abs( position.x ) && abs( position.x ) > 0.5 && abs( position.z ) < 1.35 ) vKdPolice.xyz = vec3( 0.0, 0.0, 2.3 ); // (the inside of the doors, seen through the glass: dark. Not at the ends: the edge of a bumper would run through the whole picture)
+		if ( vKdPolice.w > 0.5 && vKdPolice.w < ${f(LAST, 1)} && normal.x * position.x < - 0.3 * abs( position.x ) && abs( position.x ) > 0.5 && abs( position.z ) < 1.35 && ( normal.y < 0.2 || abs( vKdPolice.w - ${f(LIPPED, 1)} ) > 0.5 ) ) vKdPolice.xyz = vec3( 0.0, 0.0, 2.3 ); // (the inside of the doors, seen through the glass: dark. Not at the ends: the edge of a bumper would run through the whole picture; nor the wings of the Ferrari, whose inner sides look up and to the middle)
 	}
 	#endif
 	#endif
