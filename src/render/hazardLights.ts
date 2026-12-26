@@ -72,16 +72,16 @@ void main() {
 	vec2 bulb = vec2( ( along - 0.5 ) * vLamp.z, vLamp.y );
 	float core = vBurns.z < 0.5 ? line : many > 0.5 ? line * mix( smoothstep( 1.0, 0.25, from ), 0.55, smoothstep( 0.3, 0.8, step_ ) ) : exp( - dot( bulb, bulb ) * 1500.0 );
 	vec3 deep = mix( vec3( 1.0, 0.18, 0.003 ), vec3( 1.0, 0.018, 0.012 ), vBurns.w ), hot = mix( vec3( 1.0, 0.5, 0.1 ), vec3( 1.0, 0.16, 0.1 ), vBurns.w );
-	float cover = 0.65;
+	float cover = vBurns.z > 0.5 && many < 0.5 ? 0.65 : 0.93;
 	#ifdef TONE_MAPPING
 	// (Straight to the screen the glow and what is under it come on top of what is full of red already: it would turn yellow.)
-	deep.g *= 0.5; hot.g *= 0.45; cover = 0.85;
+	deep.g *= 0.5; hot.g *= 0.45; cover = max( cover, 0.85 );
 	#endif
 	float k = shape * lit * vSeen;
 	gl_FragColor = vec4( mix( deep, hot, core * core ) * ( uPower * ( 0.4 + 1.1 * core ) ), 1.0 );
 	#include <tonemapping_fragment>
 	#include <colorspace_fragment>
-	// It covers what is under it, dark glass or a bowl that mirrors, but for a little of its shape, and shines over it.
+	// It covers what is under it, dark glass or a white lamp that turns orange, but for the shape of a bowl with a bulb in it, and shines over it.
 	gl_FragColor = vec4( gl_FragColor.rgb * k, cover * k );
 }`;
 
