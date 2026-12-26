@@ -180,17 +180,15 @@ function tailBox(id: HeroId): { lo: number[]; hi: number[] } {
     return lo[0] < 9 ? { lo, hi } : HERO_CARS[id].lamps.tail;
   });
 }
-/** The lamps from the boxes round the left ones, on the bodywork `p` (points), `t` (corners). Some lamps lie in a hollow of it: there on the line across the hollow. */
-export function lampsAt(box: { head: Box; tail: Box }, p: Float32Array, t: Raw['t'], own?: LampPlaces): HeroLamps & { headSideZ: number; tailSideZ: number; thirdZ: number } {
-  const mid = (b: Box, k: number): number => (b.lo[k] + b.hi[k]) / 2, headX = Math.max(0.52, mid(box.head, 0)), headY = mid(box.head, 1), tailX = Math.max(0.55, box.tail.hi[0] - 0.08), tailY = mid(box.tail, 1);
+/** The lamps from the boxes round the left ones (or where `own` says), on the bodywork `p` (points), `t` (corners). Some lamps lie in a hollow of it: there on the line across the hollow. */
+export function lampsAt(box: { head: Box; tail: Box }, p: Float32Array, t: Raw['t'], own: Partial<LampPlaces> = {}): HeroLamps & { headSideZ: number; tailSideZ: number; thirdZ: number } {
+  const mid = (b: Box, k: number): number => (b.lo[k] + b.hi[k]) / 2;
+  const head: LampAt = own.head ?? [Math.max(0.52, mid(box.head, 0)), mid(box.head, 1)], tail: LampAt = own.tail ?? [Math.max(0.55, box.tail.hi[0] - 0.08), mid(box.tail, 1)];
+  const headSide: LampAt = own.headSide ?? [head[0] + INDICATOR_OUT.head, head[1]], tailSide: LampAt = own.tailSide ?? [tail[0] + INDICATOR_OUT.tail, tail[1]];
   const on = (dir: number, x: number, y: number): number => { const [at, below, above] = skin(p, t, dir, [[x, y], [x, y - 0.04], [x, y + 0.04]]).map((v) => v * dir); return dir * Math.max(at, (below + above) / 2); };
-  if (own) {
-    const { head: h, tail: b, headSide: hs, tailSide: bs } = own;
-    return { headX: h[0], headY: h[1], headZ: on(1, ...h), headSideX: hs[0], headSideY: hs[1], headSideZ: on(1, ...hs), tailX: b[0], tailY: b[1], tailZ: on(-1, ...b), tailSideX: bs[0], tailSideY: bs[1], tailSideZ: on(-1, ...bs), thirdZ: on(-1, 0.05, b[1]) };
-  }
   return {
-    headX, headY, headZ: on(1, headX, headY), headSideZ: on(1, headX + INDICATOR_OUT.head, headY), tailX, tailY, tailZ: on(-1, tailX, tailY),
-    tailSideZ: on(-1, tailX + INDICATOR_OUT.tail, tailY), thirdZ: on(-1, 0.05, tailY),
+    headX: head[0], headY: head[1], headZ: on(1, ...head), headSideX: headSide[0], headSideY: headSide[1], headSideZ: on(1, ...headSide),
+    tailX: tail[0], tailY: tail[1], tailZ: on(-1, ...tail), tailSideX: tailSide[0], tailSideY: tailSide[1], tailSideZ: on(-1, ...tailSide), thirdZ: on(-1, 0.05, tail[1]),
   };
 }
 export function heroLamps(id: HeroId, size: { length: number; width: number; height: number }): HeroLamps {
