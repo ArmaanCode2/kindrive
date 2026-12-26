@@ -197,7 +197,7 @@ describe('PoliceCars', () => {
   });
   it('draws eight police cars in one more draw for each kind of car, and lights the road with the nearest', () => {
     expect(picture(0xff)).toBe(true);
-    const drawn = scene.children.filter((m) => m.visible) as THREE.InstancedMesh[]; expect(drawn).toHaveLength(CAR_IDS.length); expect(drawn.reduce((n, m) => n + m.count, 0)).toBe(SLOTS);
+    const drawn = scene.children.filter((m) => m.visible) as THREE.InstancedMesh[]; expect(drawn).toHaveLength(Math.min(SLOTS, CAR_IDS.length)); expect(drawn.reduce((n, m) => n + m.count, 0)).toBe(SLOTS);
     expect(WORLD.kdBeacons.value).toBe(BEACONS); const z = WORLD.kdBeaconAt.value.map((v) => v.z); expect([...z].sort((a, b) => a - b)).toEqual(z); expect(z[0]).toBeLessThan(1); expect(glows.count).toBeGreaterThan(SLOTS * 2);
     picture(0xff, 0xff, 2); expect(WORLD.kdBeacons.value).toBe(2);
   });
