@@ -52,7 +52,7 @@ function tablet(g: CanvasRenderingContext2D, s: DashState): void {
     const top = y + 14 + i * (high + 8);
     g.fillStyle = 'rgba(8, 7, 5, 0.82)'; g.beginPath(); g.roundRect(x + 14, top, LEFT, high, 8); g.fill(); g.fillStyle = AMBER; g.fillRect(x + 14, top + 12, 5, high - 24);
     g.textAlign = 'left'; g.textBaseline = 'middle'; g.fillStyle = DIM; g.font = `600 21px ${FONT}`; g.fillText(TILES[i], x + 30, top + 21);
-    g.fillStyle = INK; g.font = `800 ${i === 1 ? 38 : 48}px ${FONT}`; g.fillText(i === 0 ? String(Math.round(speedOf(s))) : i === 1 ? wayOf(s) : String(s.count), x + 30, top + high - 28);
+    g.fillStyle = INK; g.font = `800 ${i === 1 ? 34 : 48}px ${FONT}`; g.fillText(i === 0 ? String(Math.round(speedOf(s))) : i === 1 ? wayOf(s) : String(s.count), x + 30, top + high - 28);
     if (i === 0) { g.textAlign = 'right'; g.fillStyle = DIM; g.font = `600 20px ${FONT}`; g.fillText(unitOf(s), x + LEFT + 4, top + high - 22); }
   }
   const mx = x + LEFT + 26, mw = w - LEFT - 40;
@@ -75,7 +75,7 @@ function draw(g: CanvasRenderingContext2D, s: DashState): void {
     for (let i = 0; i < GEARS.length; i++) { const a = gearAt(i), u = x + Math.sin(a) * q, v = y - Math.cos(a) * q; if (i === now) { g.fillStyle = hot ? HOT : AMBER; g.beginPath(); g.arc(u, v, 17, 0, Math.PI * 2); g.fill(); } g.fillStyle = i === now ? '#120d04' : DIM; g.font = `700 22px ${FONT}`; g.fillText(GEARS[i], u, v + 1); }
     g.fillStyle = hot ? HOT : INK; g.font = `800 72px ${FONT}`; g.fillText(gearOf(s), x, y + 4); }
   // Way: a hand that goes round once in ten, and the whole of it below.
-  { const x = WAY[0] + SMALL / 2, y = WAY[1] + SMALL / 2, far = Math.max(0, s.distanceKm) * (s.mph ? 0.621371 : 1); needle(g, x, y, SMALL * 0.475 * 0.8, (far % 10) / 10, TRIP, '#2a2822'); g.fillStyle = BLACK; g.beginPath(); g.roundRect(x - 43, y + 20, 86, 28, 5); g.fill(); g.fillStyle = INK; g.font = `700 21px ${FONT}`; g.fillText(wayOf(s), x, y + 35); }
+  { const x = WAY[0] + SMALL / 2, y = WAY[1] + SMALL / 2, far = Math.max(0, s.distanceKm) * (s.mph ? 0.621371 : 1); needle(g, x, y, SMALL * 0.475 * 0.8, (far % 10) / 10, TRIP, '#2a2822'); g.fillStyle = BLACK; g.beginPath(); g.roundRect(x - 48, y + 20, 96, 28, 5); g.fill(); g.fillStyle = INK; g.font = `700 20px ${FONT}`; g.fillText(wayOf(s), x, y + 35); }
   tablet(g, s);
 }
 
