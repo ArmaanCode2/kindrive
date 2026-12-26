@@ -40,7 +40,8 @@ import {
   compileAhead, CRACKED, GLASS_SHARDS, GLASS_SHARDS_LOW, GlassShards, INTACT, screenOf, SHATTERED, hitShift, warmCrashEffects, WindshieldDecals, type WindshieldState,
 } from '../render/glass';
 import { RAGDOLL_CAP, RAGDOLL_CAP_LOW, ragdollPelvis, RagdollView } from '../render/ragdollView';
-import { CabinRenderer, hazardLit, windowsOf } from '../render/cabins';
+import { CabinRenderer, windowsOf } from '../render/cabins';
+import { hazardFill, hazardLit } from '../render/indicators';
 import { CameraRig, type CameraMode, panelShare } from '../render/cameras';
 import type { CrashSurroundings } from '../render/crashCamera';
 import { startSeconds, type Roadside } from '../render/filmCamera';
@@ -1809,11 +1810,11 @@ export class Game {
     this.drawPolice(session, viewing, cockpitView, frameSeconds);
     this.showChase(session, viewing, past ? viewSeconds : frameSeconds);
     this.drawWeather(viewSeconds);
+    const lit = hazardLit(now);
+    this.drawCabins(session, viewing, cockpitView, watched, hazardFill(now));
     this.glows.end(Math.max(c.fog, c.rain * 0.4), this.ctx.scene.fog as THREE.Fog, this.picture.rows, this.rig.camera.fov);
     this.ghosts.end();
     this.decals.end();
-    const lit = hazardLit(now);
-    this.drawCabins(session, viewing, cockpitView, watched, lit);
     this.drawPlates(session, timelineMs);
     this.listen(session, viewing, cockpitView, watchedWrecked, lit, frameSeconds, paused || benchmarking || this.modeName === 'menu' || this.rig.showing);
 
@@ -2871,11 +2872,11 @@ export class Game {
    * Glass, people and hazard lights of every player car in the world pass, and the people sharing the
    * camera's car in the cockpit pass. Our own person is left out where the camera is their eyes.
    */
-  private drawCabins(session: MultiplayerSession | null, viewing: boolean, cockpitView: boolean, watched: number, lit: boolean): void {
-    const cab = this.cabins;
+  private drawCabins(session: MultiplayerSession | null, viewing: boolean, cockpitView: boolean, watched: number, hazards: number): void {
+    const cab = this.cabins, eye = this.rig.camera.position;
     const room = session ? session.state.room : null;
     const me = session && session.you >= 0 ? session.you : 0;
-    cab.begin();
+    cab.begin(hazards, this.light.carLights);
     // Everyone in a crashed car was ejected: wrecks are empty.
     const ownEjected = this.crash.flow.source === 'drive' || this.crash.flow.source === 'solo';
     if (!viewing && !cockpitView && this.carView.seen) {
@@ -2883,7 +2884,7 @@ export class Game {
       cab.setCar(this.carView.bodyPos, this.carView.bodyRot, this.carView.carId);
       cab.addGlass();
       if (!ownEjected) this.addPeople(room, me, me, -1, false);
-      if (lit && session !== null && session.driving && session.carHazards(me)) cab.addHazards();
+      if (hazards > 0 && session !== null && session.driving && session.carHazards(me)) cab.addHazards(this.carView.dentIn, this.carView.isFaded, this.glows, eye);
     }
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const v = this.remoteViews[slot];
@@ -2891,7 +2892,7 @@ export class Game {
       cab.setCar(v.bodyPos, v.bodyRot, v.carId);
       if (!v.isFaded) cab.addGlass();
       if (!this.crash.wrecks.hasPlayer(slot)) this.addPeople(room, slot, me, -1, false);
-      if (lit && session !== null && session.carHazards(slot)) cab.addHazards();
+      if (hazards > 0 && session !== null && session.carHazards(slot)) cab.addHazards(v.dentIn, v.isFaded, this.glows, eye);
     }
     cab.end();
 

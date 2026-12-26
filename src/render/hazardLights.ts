@@ -1,0 +1,150 @@
+// The burning indicators of the players' cars (hazard lights): light in the shape of the real lamps (indicators.ts), laid over the
+// bodywork and additive on top of it, with a soft glow round it. They fill from the inner to the outer end, hold, and go out at once.
+// One mesh for each kind of car, drawn only while a car of that kind has them on and they are lit; the glows go with all others
+// (glows.ts). One number says how full they are. No allocation per frame.
+import * as THREE from 'three';
+import { ORIGIN } from '../vehicle/shapes';
+import { MAX_PLAYERS } from '../net/protocol';
+import { CAR_IDS, type CarId } from '../vehicle/cars';
+import type { Glows } from './glows';
+import { playerCar, readyLevel } from './playerModels';
+import './tone';
+import { moving, showInstances } from './uploads';
+import { DENT, dented, WORLD } from './worldShading';
+
+/** How bright the lamps are, by day and at night. More of it, and the glow round bright lights (bloom.ts) hides their shape. */
+export const BURNS = { day: 3.4, night: 2.1 };
+/** The same for the soft glow round each, close by and far off, where it is all one sees of a lamp. */
+export const GLOWS = { day: 1.1, night: 2, far: 4.2 };
+/** A car that is only half there (a friend with a bad line, a ghost) has so much of them. */
+const FADED = 0.4;
+/** The front is broken from here on (as for the lights of police cars): nothing burns there any more. */
+const BROKEN = 1;
+
+const VERTEX = /* glsl */`
+attribute vec4 lamp; // metres along it, metres off its middle, its length, half its width here
+attribute vec4 burns; // from where to where of the filling it comes on, its lights side by side, red
+uniform float fogNear, fogFar;
+varying vec4 vLamp, vBurns;
+varying float vSeen;
+void main() {
+	vec3 transformed = position;
+	${DENT}
+	#ifdef USE_INSTANCING_COLOR
+	float kdLeft = instanceColor.g * ( position.z > 0.0 ? instanceColor.b : 1.0 );
+	#else
+	float kdLeft = 1.0;
+	#endif
+	#ifdef USE_INSTANCING
+	vec4 at = instanceMatrix * vec4( transformed, 1.0 );
+	vec3 kdOut = mat3( instanceMatrix ) * normal;
+	#else
+	vec4 at = vec4( transformed, 1.0 );
+	vec3 kdOut = normal;
+	#endif
+	vec3 kdTo = cameraPosition - at.xyz;
+	float far = length( kdTo );
+	vLamp = lamp;
+	vBurns = burns;
+	// A lamp shines ahead and to its side, and hardly along its own glass.
+	vSeen = kdLeft * ( 0.25 + 0.75 * smoothstep( 0.0, 0.5, dot( kdTo, kdOut ) / far ) ) * ( 1.0 - 0.85 * smoothstep( fogNear, fogFar * 1.25, far ) );
+	vec4 mv = viewMatrix * at;
+	gl_Position = projectionMatrix * mv;
+	// Further off a car is drawn simpler, and its bodywork is some millimetres elsewhere: in front of it, but only in depth.
+	vec4 nearer = projectionMatrix * vec4( mv.xy, mv.z + min( 0.012 + 0.004 * far, 0.4 * far ), 1.0 );
+	gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+	if ( kdLeft < 0.01 ) gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 );
+}`;
+const FRAGMENT = /* glsl */`
+uniform float uFill, uPower;
+varying vec4 vLamp, vBurns;
+varying float vSeen;
+void main() {
+	float along = vLamp.x / max( vLamp.z, 1e-4 ), wide = max( vLamp.w, 1e-4 ), off = min( abs( vLamp.y ) / wide, 1.0 );
+	float cell = along * vBurns.z, many = step( 1.5, vBurns.z ), step_ = fwidth( cell );
+	// Several lights come on one after the other; one alone fills evenly.
+	float when = mix( vBurns.x, vBurns.y, mix( along, ( floor( cell ) + 0.5 ) / max( vBurns.z, 1.0 ), many ) );
+	float lit = clamp( ( uFill * 1.12 - when ) / 0.12, 0.0, 1.0 );
+	// Soft toward the rim of the glass.
+	float rim = min( vLamp.w - abs( vLamp.y ), min( vLamp.x, vLamp.z - vLamp.x ) ), shape = smoothstep( 0.0, clamp( 0.45 * wide, 0.0015, 0.007 ), rim );
+	// The light itself: a line along the middle, a bulb, or a row of small ones.
+	float line = 1.0 - off * off, from = abs( fract( cell ) - 0.5 ) * 2.0;
+	vec2 bulb = vec2( ( along - 0.5 ) * vLamp.z, vLamp.y );
+	float core = vBurns.z < 0.5 ? line : many > 0.5 ? line * mix( smoothstep( 1.0, 0.25, from ), 0.55, smoothstep( 0.3, 0.8, step_ ) ) : exp( - dot( bulb, bulb ) * 2600.0 );
+	vec3 deep = mix( vec3( 1.0, 0.27, 0.008 ), vec3( 1.0, 0.018, 0.012 ), vBurns.w ), hot = mix( vec3( 1.0, 0.6, 0.12 ), vec3( 1.0, 0.16, 0.1 ), vBurns.w );
+	float k = shape * lit * vSeen;
+	gl_FragColor = vec4( mix( deep, hot, core * core ) * ( uPower * ( 0.32 + 0.9 * core ) ), 1.0 );
+	#include <tonemapping_fragment>
+	#include <colorspace_fragment>
+	// It covers what is under it, dark glass or a bowl that mirrors, and shines over it.
+	gl_FragColor = vec4( gl_FragColor.rgb * k, 0.85 * k );
+}`;
+
+export class HazardLights {
+  /** One per kind of car, in the order of CAR_IDS. */
+  private readonly meshes: THREE.InstancedMesh[];
+  private readonly counts = CAR_IDS.map(() => 0);
+  private readonly uniforms = { uFill: { value: 0 }, uPower: { value: 1 }, fogNear: { value: 1 }, fogFar: { value: 1000 }, kdPale: WORLD.kdPale };
+  private level = 2;
+  private night = 0;
+  private readonly low = new THREE.Matrix4().makeTranslation(0, -ORIGIN, 0);
+  private readonly at = new THREE.Matrix4();
+  private readonly p = new THREE.Vector3();
+  private readonly tint = new THREE.Color();
+
+  constructor(private readonly scene: THREE.Scene) {
+    const material = new THREE.ShaderMaterial({
+      vertexShader: VERTEX, fragmentShader: FRAGMENT, uniforms: this.uniforms, defines: { FLAT_SHADED: '' }, // (it has a light of its own: a dent need not turn it)
+      transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
+    });
+    this.meshes = CAR_IDS.map((id) => {
+      const im = new THREE.InstancedMesh(playerCar(id).indicators.mesh, material, MAX_PLAYERS);
+      im.setColorAt(0, this.tint.setRGB(0, 1, 1));
+      im.count = 0;
+      im.visible = im.frustumCulled = im.castShadow = im.receiveShadow = false;
+      im.renderOrder = 3; // after the glass of the cars
+      scene.add(moving(im));
+      return im;
+    });
+  }
+
+  /** In the detail of the quality level (0 High to 2 Low), as far as it is here. */
+  setDetail(level: number): void {
+    this.level = level;
+    for (let i = 0; i < this.meshes.length; i++) this.meshes[i].geometry = playerCar(CAR_IDS[i], readyLevel(CAR_IDS[i], level)).indicators.mesh;
+  }
+
+  /** A new picture. `fill`: how much of them burns (hazardFill); `night` 0..1. */
+  begin(fill: number, night: number): void {
+    this.counts.fill(0);
+    this.uniforms.uFill.value = fill;
+    this.uniforms.uPower.value = BURNS.day + (BURNS.night - BURNS.day) * night;
+    this.night = night;
+  }
+
+  /** A car with them on. `car`: its body's origin; `dent`: how far its front is pushed in, 0..1; `faded`: only half there; `eye`: the camera. */
+  add(kind: number, car: THREE.Matrix4, dent: number, faded: boolean, glows: Glows, eye: THREE.Vector3): void {
+    const im = this.meshes[kind], n = this.counts[kind], fill = this.uniforms.uFill.value;
+    if (fill <= 0 || n >= MAX_PLAYERS) return;
+    const front = dent < BROKEN ? 1 : 0, left = faded ? FADED : 1, at = this.at.multiplyMatrices(car, this.low);
+    this.counts[kind]++;
+    im.setMatrixAt(n, at);
+    im.setColorAt(n, this.tint.setRGB(dented(0, dent), left, front));
+    const all = playerCar(CAR_IDS[kind] as CarId, readyLevel(CAR_IDS[kind], this.level)).indicators.glows, e = at.elements, p = this.p;
+    for (let i = 0; i < all.length; i++) {
+      const g = all[i], lit = Math.min(1, Math.max(0, (fill - g.on[0]) / (g.on[1] - g.on[0]))), k = lit / 2;
+      if (lit <= 0 || (g.ahead && front === 0)) continue;
+      p.set(g.from[0] + (g.to[0] - g.from[0]) * k, g.from[1] + (g.to[1] - g.from[1]) * k, g.from[2] + (g.to[2] - g.from[2]) * k + (g.ahead ? 0.02 - 0.4 * dent : -0.02)).applyMatrix4(at);
+      // Close by only what the lamp throws about it; far off all of its light.
+      const far = p.distanceTo(eye), away = Math.min(1, far / 70), power = left * (0.35 + 0.65 * lit) * (1 - away) * (GLOWS.day + (GLOWS.night - GLOWS.day) * this.night) + left * lit * away * GLOWS.far;
+      const way = g.ahead ? 1 : -1, out = 0.5 * Math.sign(g.to[0]);
+      glows.add(p.x, p.y, p.z, (0.3 + 0.14 * lit) + Math.min(0.5, far * 0.0035), power, power * (g.red ? 0.03 : 0.38), power * 0.02, way * e[8] + out * e[0], way * e[10] + out * e[2], 0, true);
+    }
+  }
+
+  end(): void {
+    const fog = this.scene.fog as THREE.Fog | null;
+    if (fog) { this.uniforms.fogNear.value = fog.near; this.uniforms.fogFar.value = fog.far; }
+    for (let i = 0; i < this.meshes.length; i++) showInstances(this.meshes[i], this.counts[i]);
+  }
+}

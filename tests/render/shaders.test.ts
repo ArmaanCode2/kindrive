@@ -5,12 +5,14 @@ import { describe, expect, it } from 'vitest';
 import { AirVolume } from '../../src/render/airVolume';
 import { Glows } from '../../src/render/glows';
 import { GroundShadows } from '../../src/render/groundShadows';
+import { HazardLights } from '../../src/render/hazardLights';
 import { interiorMaterial } from '../../src/render/interior';
 import { Mist } from '../../src/render/mist';
 import type { Cockpit } from '../../src/render/cockpit';
 import { Picture } from '../../src/render/picture';
 import { PlantShadows } from '../../src/render/plantShadows';
 import { plateMaterial } from '../../src/render/plates';
+import { loadCar, showCar } from '../../src/render/playerModels';
 import { Puffs } from '../../src/render/puffs';
 import { Rain } from '../../src/render/rain';
 import { SkidMarks } from '../../src/render/skids';
@@ -78,11 +80,12 @@ describe('every shader', () => {
     }
   });
 
-  it('of its own declares what it uses: sky, sea, rain, glows, fog, shadows, the finished picture, with each set of its conditions', () => {
+  it('of its own declares what it uses: sky, sea, rain, glows, fog, shadows, hazard lights, the finished picture, with each set of its conditions', async () => {
+    await loadCar('brz', 2); showCar('brz'); // (the hazard lights have the shape of a car's lamps)
     const renderer = { toneMapping: 0, extensions: { has: () => true }, getContext: () => ({}) } as unknown as THREE.WebGLRenderer, scene = new THREE.Scene(), glass = new THREE.Group();
     const cockpit = { root: new THREE.Group(), mirrorMat: new THREE.MeshBasicMaterial(), mirrorSurfaces: [], rainGlass: { hide: () => {} } } as unknown as Cockpit;
     const owners: Record<string, unknown> = {
-      sky: new Sky(), sea: new Sea(new Road(1), scene), rain: new Rain(scene), puffs: new Puffs(scene), glows: new Glows(scene, 2), skids: new SkidMarks(scene, 4), windshield: new Windshield(glass),
+      sky: new Sky(), sea: new Sea(new Road(1), scene), rain: new Rain(scene), puffs: new Puffs(scene), glows: new Glows(scene, 2), hazards: new HazardLights(scene), skids: new SkidMarks(scene, 4), windshield: new Windshield(glass),
       groundShadows: new GroundShadows(scene, 4), plantShadows: new PlantShadows(scene, 4), airVolume: new AirVolume(renderer), picture: new Picture(renderer), mist: new Mist(cockpit), interior: interiorMaterial(), 'interior that moves': interiorMaterial(THREE.FrontSide, true),
     };
     let read = 0;
@@ -92,7 +95,7 @@ describe('every shader', () => {
       for (const m of found) {
         const own = m.defines as Record<string, string>;
         // Its own set, and that with what the game switches while it runs turned round: screen colours made here (Low) or by the last pass, and the glow.
-        for (const turned of [null, 'TONE_MAPPING', 'BLOOM']) {
+        for (const turned of [null, 'TONE_MAPPING', 'BLOOM', 'USE_INSTANCING_COLOR']) {
           const defines: Record<string, string> = { ...own, TONE_MAPPING: '' };
           if (turned !== null) { if (turned in defines) delete defines[turned]; else defines[turned] = ''; }
           for (const text of [m.vertexShader, TONE + m.fragmentShader]) { read++; expect([name, turned, undeclared(active(text, defines))]).toEqual([name, turned, []]); }

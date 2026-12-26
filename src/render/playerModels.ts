@@ -8,6 +8,7 @@ import { CAR_IDS, CARS, type CarId } from '../vehicle/cars';
 import { ORIGIN, SHAPES, type WheelShape } from '../vehicle/shapes';
 import type { Stand } from './groundShadows';
 import { bright, geometry, join, lampsAt, MAT, part, screenUv, slab, type HeroLamps, type LampPlaces, type Look } from './heroCars';
+import { indicatorPlaces, indicatorShape, indicatorsOf, type IndicatorShape } from './indicators';
 import { OWN_LOOKS, unpackMesh, type CarPack, type CarParts, type Raw } from './models/pack';
 import { blurredRim, tyre, well } from './tyres';
 
@@ -178,15 +179,15 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
 const THIRD: Partial<Record<CarId, { y: number; z: number; half?: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 } };
-/** Where the lamps of a car shine from, if not from the middle of the box round them: x and y of headlamp, tail lamp and the indicators beside them. */
-const SHINE: Partial<Record<CarId, LampPlaces>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972], headSide: [0.618, 0.757], tailSide: [0.6, 0.882] } };
+/** Where the lamps of a car shine from, if not from the middle of the box round them: x and y of headlamp and tail lamp. (Where its indicators are: indicators.ts.) */
+const SHINE: Partial<Record<CarId, Partial<LampPlaces>>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972] } };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
 export class PlayerModel {
   constructor(readonly id: CarId, readonly level: Level) {}
   private one<T>(what: string, make: () => T): T { return once(`${what} ${this.id} ${this.level}`, make); }
   // What is asked for in every picture.
-  private body_?: THREE.BufferGeometry; private hood_?: THREE.BufferGeometry; private windows_?: THREE.BufferGeometry; private lamps_?: HeroLamps; private third_?: { y: number; z: number; half?: number }; private stand_?: Stand;
+  private body_?: THREE.BufferGeometry; private hood_?: THREE.BufferGeometry; private windows_?: THREE.BufferGeometry; private lamps_?: HeroLamps; private third_?: { y: number; z: number; half?: number }; private stand_?: Stand; private indicators_?: IndicatorShape;
 
   get length(): number { return SHAPES[this.id].length; }
   get width(): number { return SHAPES[this.id].width; }
@@ -229,8 +230,10 @@ export class PlayerModel {
 
   /** Where its lights are; the same at every level. */
   get lamps(): HeroLamps {
-    return this.lamps_ ??= once(`lamps ${this.id}`, () => { const r = raw(this.id, 'body', 2)!; return lampsAt(packOf(this.id).lamps, r.p, r.t, SHINE[this.id]); });
+    return this.lamps_ ??= once(`lamps ${this.id}`, () => { const r = raw(this.id, 'body', 2)!; return lampsAt(packOf(this.id).lamps, r.p, r.t, { ...SHINE[this.id], ...indicatorPlaces(this.id) }); });
   }
+  /** Its indicators, laid on the bodywork of this level. */
+  get indicators(): IndicatorShape { return this.indicators_ ??= this.one('indicators', () => indicatorShape(this.body, indicatorsOf(this.id, this.lamps))); }
   get thirdLight(): { y: number; z: number; half?: number } { return this.third_ ??= THIRD[this.id] ?? { y: this.lamps.tailY, z: this.lamps.thirdZ ?? this.lamps.tailZ }; }
   /** How it stands on the road, for its shadow. */
   get stand(): Stand {
@@ -250,7 +253,7 @@ export function playerCar(car: CarId, wanted = 2): PlayerModel {
 export function steps(car: CarId, level: Level): (() => void)[] {
   const m = playerCar(car, level), id = m.id;
   if (ready[place(id, m.level)]) return [];
-  return [() => raw(id, 'body', m.level), () => void m.body, () => void m.hood, () => { void m.windows; void m.screen; }, () => void playerWheel(id, m.level), () => void playerWheel(id, m.level, true), () => void m.whole, () => { ready[place(id, m.level)] = true; }];
+  return [() => raw(id, 'body', m.level), () => void m.body, () => void m.hood, () => void m.indicators, () => { void m.windows; void m.screen; }, () => void playerWheel(id, m.level), () => void playerWheel(id, m.level, true), () => void m.whole, () => { ready[place(id, m.level)] = true; }];
 }
 
 /** The same for the inside; the last piece is the cabin as the cockpit draws it (cabinKit.ts, cabinOf). */
