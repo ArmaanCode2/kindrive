@@ -58,8 +58,8 @@ Branch `car-ferrari`, `main` merged in (Alto, Wrangler and Nano finished, real i
 | Plates | front y 0.285 z 2.239 on a holder of its own; rear y 0.4 lean 0.13 z 2.277, 2.275, 2.27, 2.258 (measure the last one again after every bake that changes the simplest level); police y 0.42 z 2.356 |
 | `LEAN` | 0.2, 0.22, 0.17 |
 | Lamps (`SHINE`) | head 0.822, 0.5615; tail 0.72, 0.811 |
-| Triangles, body with inside / a wheel | 63925 / 12391, 26472 / 5100, 9823 / 1015, 3308 / 177 (most: 66000 / 13500, 27000 / 6500, 11000 / 1300, 3400 / 420) |
-| On the way | Low 174 kB, Medium 401 kB, High 942 kB (limits 175, 420, 1000) |
+| Triangles, body with inside / a wheel | 63926 / 12391, 26472 / 5100, 9823 / 1015, 3308 / 177 (most: 66000 / 13500, 27000 / 6500, 11000 / 1300, 3400 / 420) |
+| On the way | Low 174 kB, Medium 401 kB, High 943 kB (limits 175, 420, 1000) |
 | Third brake light (`THIRD`) | y 1.09, z -0.545, half 0.19, 13 dots |
 
 ## Not perfect
