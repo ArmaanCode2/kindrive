@@ -76,7 +76,7 @@ export default {
     smooth(bins.body, 0.94); gaps(bins.body);
     // (The ribs of the roof end a little earlier than on the model: behind them the word of the police car lies flat.)
     ribs = bins.body.filter((t) => t.mat >= RIB).map((t) => ({ ...t, mat: t.mat - RIB, v: t.v.map(([x, y, z]) => [x, y, z < -1.2 ? z + 0.18 : z]) })); small = bins.body.filter((t) => t.mat >= THING && t.mat < RIB).map((t) => ({ ...t, mat: t.mat - THING })); bins.body = bins.body.filter((t) => t.mat < THING);
-    model = bins.body; rims = frames(bins.glass); console.log('rims', rims.length);
+    model = bins.body; rims = frames(bins.glass);
     // (The tool wants to see something in each part; what it makes of it is not used: see `counts`.)
     const all = { cabin: [], shell: [], steering: [] }; inside(craft(all, 2), L); for (const k of Object.keys(all)) bins[k] = all[k];
     stage({ model });
@@ -129,13 +129,13 @@ const slots = ([, y, z]) => z > 1.744 && y > 0.68, arch = ([x, y, z]) => Math.ab
 /** Triangles for each kind of material of the model on High, Medium, Low and from far away, how far a point may move, and below which size a piece goes (m). */
 const SHARES = [
   { mats: [MAT.paint], where: slots, counts: [6000, 830, 460, 190], errors: [0.0004, 0.001, 0.004, 0.02], soft: 0.6 },
-  { mats: [MAT.paint], counts: [22000, 2800, 1650, 420], errors: [0.0004, 0.003, 0.008, 0.05], small: [0, 0, 0.03, 0.2], soft: 0.6 },
+  { mats: [MAT.paint], counts: [22000, 2620, 1480, 420], errors: [0.0004, 0.003, 0.008, 0.05], small: [0, 0, 0.03, 0.2], soft: 0.6 },
   { mats: [L.seam], counts: [1200, 320, 0, 0], errors: [0.0004, 0.002, 0, 0], dull: true },
   // (The police car's words lie on the roof of Low: it must not sink.)
   { mats: [L.top], counts: [2600, 560, 300, 60], errors: [0.0004, 0.002, 0.003, 0.04], small: [0, 0, 0.03, 0.25] },
-  { mats: [L.under, L.hole], counts: [1900, 700, 300, 40], errors: [0.002, 0.006, 0.02, 0.06], small: [0, 0.05, 0.1, 0.5], dull: true },
-  { mats: [L.clad], where: arch, counts: [4000, 760, 420, 0], errors: [0.0004, 0.0015, 0.006, 0], soft: 0.6 },
-  { mats: null, counts: [7800, 1700, 860, 140], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
+  { mats: [L.under, L.hole], counts: [1900, 640, 240, 40], errors: [0.002, 0.006, 0.02, 0.06], small: [0, 0.05, 0.1, 0.5], dull: true },
+  { mats: [L.clad], where: arch, counts: [4000, 760, 390, 0], errors: [0.0004, 0.0015, 0.006, 0], soft: 0.6 },
+  { mats: null, counts: [7800, 1560, 780, 140], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
 ];
 const by = (level) => { const bins = { body: [] }, k = craft(bins, level, [1, 0.44, 0.3, 0.17]); outside(k, L); if (level === 2) for (const { box, mat } of things.values()) { const mid = box.lo.map((x, i) => (x + box.hi[i]) / 2); k.block('body', (u, v, w) => [mid[0] + u, mid[1] + v, mid[2] + w], ...box.lo.map((x, i) => (box.hi[i] - x) * (mid[2] > 1.6 && mid[2] < 1.7 ? 0.62 : mat === L.hook ? 0.6 : 0.9)), 0, mat); } return bins.body; };
 /** The model's bodywork, rounder on High, simpler below, with what is made by hand for this level, and the sky each point sees. */
@@ -147,13 +147,13 @@ function body(level) {
   const own = level > 1 ? model.filter((t) => t.mat !== L.hole || t.v.some(([, y, z]) => y < 1 || z < 0.7)).map((t) => (t.mat === L.seam ? { ...t, mat: MAT.paint } : t)) : model, list = level > 2 ? own.filter((t) => [MAT.paint, L.top, L.band].includes(t.mat)) : level ? [...own, ...(level < 2 ? [...ribs, ...small] : [])] : [...model.filter(plainly), ...ribs, ...rounder([...model.filter((t) => !plainly(t)), ...small])];
   block ??= simplify(weld([...model, ...by(1)]), 16000);
   // (The face with the slots keeps the normals of the model on Medium and Low: worked out anew they smear round its many edges.)
-  const seven = level === 1 || level === 2 ? list.filter((t) => t.mat === MAT.paint && slots(t.v[0])) : [], m = made(seven.length ? list.filter((t) => !seven.includes(t)) : list, SHARES, level, { what: 'body', extra: [...by(level), ...(level < 3 ? rims : []), ...(level === 2 ? simpler(seven, 0.55, 0.004, 0.2) : seven)] }), s = { ...m, ao: openness(m, [block]) };
+  const seven = level === 1 || level === 2 ? list.filter((t) => t.mat === MAT.paint && slots(t.v[0])) : [], m = made(seven.length ? list.filter((t) => !seven.includes(t)) : list, SHARES, level, { what: 'body', extra: [...by(level), ...(level < 1 ? rims : level < 3 ? simpler(rims, 0.5, 0.0012, 0) : []), ...(level === 2 ? simpler(seven, 0.55, 0.004, 0.2) : seven)] }), s = { ...m, ao: openness(m, [block]) };
   return level ? fewer(s, EDGE[level]) : s;
 }
 /** From the car's space to the steering wheel's: middle of the rim at the origin, facing the driver, 1 = its radius. (As bakeCar.mjs does it with what it sorted itself.) */
 const facing = (() => { const { at, tilt, radius } = STEERING, c = Math.cos(tilt), s = Math.sin(tilt), back = ([x, y, z]) => [x, y * c + z * s, z * c - y * s]; return (t) => ({ mat: t.mat, v: t.v.map((p) => back(p.map((x, i) => (x - at[i]) / radius))), n: t.n.map(back) }); })();
 /** The housings of the door mirrors: so near to the driver that the picture of the world is cut off before them (its camera's near plane), so the cabin has them, too. */
-const mirrors = (level) => { const l = model.filter((t) => t.mat !== MAT.paint && t.mat !== L.mirror && t.v.every(([x, y, z]) => Math.abs(x) > 0.77 && y > 1.1 && y < 1.46 && z > 0.2 && z < 0.44)); return level ? plain(l, [0, 330, 110][level] ?? 0, [0.001, 0.003, 0.006, 0.012]) : l; };
+const mirrors = (level) => { const l = model.filter((t) => t.mat !== MAT.paint && t.mat !== L.mirror && t.v.every(([x, y, z]) => Math.abs(x) > 0.77 && y > 1.1 && y < 1.46 && z > 0.2 && z < 0.44)); return level ? plain(l, [0, 330, 90][level] ?? 0, [0.001, 0.003, 0.006, 0.012]) : l; };
 const rooms = [];
 /** The inside, made for this level. */
 function room(level, part) {

@@ -15,7 +15,7 @@ const bent = (o, step) => o.flatMap((p, i) => { const q = o[(i + 1) % o.length],
 const even = (count) => Array.from({ length: count + 1 }, (_, i) => i / count);
 
 export function inside(k, L) {
-  const kk = { ...k, L, /** The head of a bolt with its slot. */ bolt: (part, place, r = 0.006, mat = L.satin) => k.upTo(1, () => { k.lathe(part, place, [[r, 0], [r, r * 0.35], [r * 0.75, r * 0.62], [0, r * 0.7]], mat, { n: 12 }); k.upTo(0, () => k.nub(part, moved(place, 0, 0, r * 0.68), r * 1.1, r * 0.28, 0.0002, L.dull)); }), /** Stitches, from one to the next on High and Medium. */ seam: (path, up, pitch = 0.015) => k.upTo(1, () => k.stitches('cabin', path, up, L.thread, { pitch: k.level ? pitch * 2 : pitch })) };
+  const kk = { ...k, L, /** The head of a bolt with its slot. */ bolt: (part, place, r = 0.006, mat = L.satin) => k.upTo(1, () => { k.lathe(part, place, [[r, 0], [r, r * 0.35], [r * 0.75, r * 0.62], [0, r * 0.7]], mat, { n: 12 }); k.upTo(0, () => k.nub(part, moved(place, 0, 0, r * 0.68), r * 1.1, r * 0.28, 0.0002, L.dull)); }), /** Stitches, from one to the next on High and Medium. */ seam: (path, up, pitch = 0.015) => k.upTo(1, () => k.stitches('cabin', path, up, L.thread, { pitch: pitch * (k.level ? 2.7 : 1.3) })) };
   if (k.level > 2) { afar(kk); return; }
   dash(kk); dials(kk); middle(kk); tunnel(kk); steering(kk); doors(kk); seats(kk); cage(kk); roof(kk); floor(kk);
 }
@@ -23,7 +23,7 @@ export function inside(k, L) {
 /** A round vent in a ring of silver: slats across, a knob to turn it by. */
 function vent({ L, lathe, nub, upTo, level }, place, r) {
   const C = 'cabin';
-  lathe(C, place, level > 1 ? [[r + 0.0115, -0.005], [r + 0.006, 0.0125], [r - 0.0015, 0.002]] : [[r + 0.0115, -0.012], [r + 0.0115, 0.006], [r + 0.008, 0.0115], [r + 0.004, 0.0125], [r, 0.0095], [r - 0.0015, 0.002]], (b) => (level > 1 || (b > 0 && b < 4) ? L.satin : L.hard), { n: 40 });
+  lathe(C, place, level > 1 ? [[r + 0.0115, -0.005], [r + 0.006, 0.0125], [r - 0.0015, 0.002]] : [[r + 0.0115, -0.012], [r + 0.0115, 0.006], [r + 0.008, 0.0115], [r + 0.004, 0.0125], [r, 0.0095], [r - 0.0015, 0.002]], (b) => (level > 1 || (b > 0 && b < 4) ? L.satin : L.hard), { n: level > 1 ? 58 : 40 });
   lathe(C, place, level > 1 ? [[r - 0.0015, 0.002], [0, -0.01]] : [[r - 0.0015, 0.004], [r - 0.003, -0.02], [0, -0.022]], L.dull, { n: 32 });
   const rows = level > 1 ? 3 : 5; for (let i = 0; i < rows; i++) { const v = (i - (rows - 1) / 2) * (2 * r / (rows + 0.6)), w = 2 * Math.sqrt(Math.max(0, (r - 0.004) ** 2 - v * v)); nub(C, moved(place, 0, v, -0.008), w, level > 1 ? 0.007 : 0.0055, 0.012, L.hard, 0.35); }
   upTo(1, () => { nub(C, moved(place, 0, 0, -0.008), 0.0055, 2 * r - 0.01, 0.0135, L.hard, 0.6); lathe(C, moved(place, 0, 0, 0.004), [[0.0075, 0], [0.0075, 0.004], [0.006, 0.0055], [0, 0.005]], L.satin, { n: 16 }); });
@@ -47,7 +47,7 @@ function dash(k) {
   // ---- before the passenger: a light grey panel with the grab handle on it, the glove box under it.
   const P = face(-0.405, 1.128, 0.3695); plate(C, P, bent(box(0.38, 0.125, 0.018), 0.08), L.panel, { d: 0.012, b: 0.004 });
   tube(C, curve([[-0.56, 1.134, 0.362], [-0.553, 1.134, 0.335], [-0.535, 1.134, 0.318], [-0.48, 1.134, 0.314], [-0.405, 1.134, 0.313], [-0.33, 1.134, 0.314], [-0.275, 1.134, 0.318], [-0.257, 1.134, 0.335], [-0.25, 1.134, 0.362]]), (t) => { const g = smooth(0.2, 0.28, t) * smooth(0.8, 0.72, t); return [0.0125 + 0.0025 * g, 0.015 + 0.003 * g]; }, L.rubber, { n: 36, around: 12, up: UP, ends: false });
-  upTo(0, () => { for (let i = 0; i < 15; i++) { const x = -0.405 + (i - 7) * 0.014; tube(C, (t) => { const a = t * TAU; return [x, 1.134 + 0.0182 * Math.sin(a), 0.313 - 0.0158 * Math.cos(a)]; }, 0.0011, L.hard, { n: 14, around: 4, up: [1, 0, 0], closed: true }); } });
+  upTo(0, () => { for (let i = 0; i < 15; i++) { const x = -0.405 + (i - 7) * 0.014; tube(C, (t) => { const a = t * TAU; return [x, 1.134 + 0.0182 * Math.sin(a), 0.313 - 0.0158 * Math.cos(a)]; }, 0.0011, L.hard, { n: 10, around: 4, up: [1, 0, 0], closed: true }); } });
   for (const x of [-0.553, -0.257]) { block(C, face(x, 1.134, 0.352), 0.042, 0.066, 0.03, 0.008, L.hard); for (const v of [0.021, -0.021]) bolt(C, moved(face(x, 1.134, 0.337), 0, v), 0.0065); }
   const G = face(-0.44, 0.96, 0.3705); plate(C, G, bent(box(0.44, 0.17, 0.02), 0.08), L.soft, { d: 0.014, b: 0.006, n: 3 }); seam((t) => G(mix(-0.205, 0.205, t), 0.07, 0.0142), [0, 0, -1]);
   upTo(1, () => frame(C, moved(G, 0, 0.026, 0.0135), box(0.094, 0.036, 0.01), box(0.08, 0.024, 0.007), L.satin, { d: 0.004, b: 0.0015 })); plate(C, moved(G, 0, 0.026, 0.013), box(0.082, 0.026, 0.007), L.hard, { d: 0.0045, b: 0.002 });
@@ -56,7 +56,7 @@ function dash(k) {
 
   // ---- before the driver: a pad for the knees, the switch of the lamps.
   plate(C, face(0.44, 0.95, 0.37), bent(box(0.5, 0.18, 0.02), 0.08), L.soft, { d: 0.014, b: 0.006, n: 3 }); seam((t) => face(0.44, 0.95, 0.37)(mix(-0.235, 0.235, t), 0.075, 0.0142), [0, 0, -1]);
-  const S = face(0.655, 1.128, 0.3695); plate(C, S, box(0.1, 0.125, 0.016), L.panel, { d: 0.012, b: 0.004 }); lathe(C, moved(S, 0, 0.012, 0.012), [[0.027, 0], [0.027, 0.004], [0.0245, 0.0055], [0.0215, 0.004], [0.0205, 0.0165], [0.0185, 0.019], [0, 0.0185]], (b) => (b < 3 ? L.satin : L.hard), { n: 28 }); nub(C, moved(S, 0, 0.012, 0.03), 0.0055, 0.034, 0.0085, L.hard);
+  const S = face(0.655, 1.128, 0.3695); plate(C, S, box(0.1, 0.125, 0.016), L.panel, { d: 0.012, b: 0.004 }); lathe(C, moved(S, 0, 0.012, 0.012), level > 1 ? [[0.027, 0], [0.0245, 0.0055], [0.0205, 0.0165], [0, 0.0185]] : [[0.027, 0], [0.027, 0.004], [0.0245, 0.0055], [0.0215, 0.004], [0.0205, 0.0165], [0.0185, 0.019], [0, 0.0185]], (b) => (b < (level > 1 ? 1 : 3) ? L.satin : L.hard), { n: 28 }); nub(C, moved(S, 0, 0.012, 0.03), 0.0055, 0.034, 0.0085, L.hard);
   upTo(1, () => { nub(C, moved(S, 0, 0.021, 0.0385), 0.0018, 0.012, 0.0002, L.mark); for (const [a, b] of [[-0.8, 1], [0, 2], [0.8, 3]]) for (let i = 0; i < b; i++) nub(C, moved(S, Math.sin(a) * 0.036 + (i - (b - 1) / 2) * 0.004, 0.012 + Math.cos(a) * 0.036, 0.012), 0.0022, 0.006, 0.0003, L.mark); for (const u of [-0.02, 0.02]) lathe(C, moved(S, u, -0.043, 0.012), [[0.0075, 0], [0.0075, 0.003], [0, 0.0035]], L.hard, { n: 14 }); });
   // A compass that floats in its dome, before the windscreen.
   upTo(1, () => { const B = lying([-0.085, 1.303, 0.468]); lathe(C, B, [[0.027, 0], [0.027, 0.006], [0.022, 0.011]], L.hard, { n: 22 }); lathe(C, B, [[0.0225, 0.01], [0.0235, 0.02], [0.021, 0.031], [0.0135, 0.0395], [0, 0.0425]], L.dark, { n: 22 }); lathe(C, B, [[0.0238, 0.0205], [0.0243, 0.0225], [0.0236, 0.0245]], L.satin, { n: 22 }); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; tube(C, (t) => B(Math.cos(a) * mix(0.0231, 0.0219, t), Math.sin(a) * mix(0.0231, 0.0219, t), 0.0265 + (i % 3 ? 0.002 : 0.004) * t), 0.0007, i ? L.mark : L.warn, { n: 1, around: 4, ends: false }); } });
@@ -81,7 +81,7 @@ function dials(k) {
 
 // ------------------------------------------------------------------ the middle: screen, vents, switches, climate
 function middle(k) {
-  const { L, plate, frame, block, lathe, signs, box, upTo, nub, bolt } = k, C = 'cabin', S = (u, v, w = 0) => moved(STACK, u, v, w);
+  const { L, plate, frame, block, lathe, signs, box, upTo, nub, bolt, level } = k, C = 'cabin', S = (u, v, w = 0) => moved(STACK, u, v, w);
   plate(C, S(0, 0, -0.05), corners([[0.122, -0.215], [0.132, -0.02], [0.203, 0.045], [0.203, 0.16], [-0.203, 0.16], [-0.203, 0.045], [-0.132, -0.02], [-0.122, -0.215]], [0.012, 0.05, 0.03, 0.03, 0.03, 0.03, 0.05, 0.012], k.n(4)), L.panel, { d: 0.068, b: 0.01, n: 3 });
   const T = (u, v, w = 0) => S(u, v, 0.018 + w);
   for (const s of [1, -1]) vent(k, T(s * 0.15, 0.1, 0.001), 0.0375);
@@ -97,19 +97,19 @@ function middle(k) {
   // The climate: three knobs with a white line, a ring of silver and marks round each.
   for (let i = 0; i < 3; i++) {
     const q = T((i - 1) * 0.079, -0.053), turn = [-0.6, 0.9, -1.4][i];
-    lathe(C, q, [[0.029, 0], [0.029, 0.003], [0.0265, 0.0048], [0.0245, 0.003]], L.satin, { n: 32 }); lathe(C, q, [[0.0235, 0], [0.0228, 0.0145], [0.0205, 0.0175], [0.0185, 0.0165], [0, 0.016]], (b) => (b === 1 ? L.satin : L.hard), { n: 28 });
+    lathe(C, q, level > 1 ? [[0.029, 0], [0.0265, 0.0048], [0.0245, 0.003]] : [[0.029, 0], [0.029, 0.003], [0.0265, 0.0048], [0.0245, 0.003]], L.satin, { n: 32 }); lathe(C, q, level > 1 ? [[0.0235, 0], [0.0218, 0.0165], [0, 0.016]] : [[0.0235, 0], [0.0228, 0.0145], [0.0205, 0.0175], [0.0185, 0.0165], [0, 0.016]], (b) => (b === 1 && level < 2 ? L.satin : L.hard), { n: 28 });
     const g = moved(q, 0, 0, 0.016, turn); block(C, moved(g, 0, 0, 0.003), 0.0085, 0.037, 0.0095, 0.003, L.hard, { round: 1 }); nub(C, moved(g, 0, 0.0115, 0.0077), 0.0018, 0.011, 0.0004, L.mark);
     upTo(1, () => { for (let j = 0; j < 9; j++) { const a = (j - 4) * 0.53, u = Math.sin(a) * 0.0345, v = Math.cos(a) * 0.0345; signs(C, q, [[[u, v], [u * 1.09, v * 1.09]]], i === 0 && j > 4 ? L.warn : L.mark, { wide: 0.0013 }); } });
   }
   // Two sockets with caps, a small one between them, and a tray with a rubber floor.
-  for (const u of [-0.075, 0.075]) { const q = T(u, -0.117); lathe(C, q, [[0.0185, 0], [0.0185, 0.003], [0.0165, 0.0045], [0.0155, 0.0035]], L.satin, { n: 24 }); lathe(C, q, [[0.0155, 0.0035], [0.0145, 0.0065], [0, 0.007]], L.rubber, { n: 20 }); nub(C, moved(q, 0, -0.0095, 0.006), 0.014, 0.004, 0.004, L.rubber); }
+  for (const u of [-0.075, 0.075]) { const q = T(u, -0.117); lathe(C, q, level > 1 ? [[0.0185, 0], [0.0165, 0.0045], [0.0155, 0.0035]] : [[0.0185, 0], [0.0185, 0.003], [0.0165, 0.0045], [0.0155, 0.0035]], L.satin, { n: 24 }); lathe(C, q, level > 1 ? [[0.0155, 0.0035], [0, 0.007]] : [[0.0155, 0.0035], [0.0145, 0.0065], [0, 0.007]], L.rubber, { n: 20 }); nub(C, moved(q, 0, -0.0095, 0.006), 0.014, 0.004, 0.004, L.rubber); }
   upTo(1, () => { const q = T(0, -0.117); frame(C, q, box(0.056, 0.026, 0.005, 2), box(0.048, 0.018, 0.003, 2), L.hard, { d: 0.004, b: 0.0015 }); for (const u of [-0.0115, 0.0115]) { plate(C, moved(q, u, 0), box(0.0145, 0.008, 0.001, 1), L.dull, { d: 0.001, b: 0.0003, n: 1 }); nub(C, moved(q, u, 0.0012, 0.001), 0.011, 0.0022, 0.0006, L.satin); } });
   frame(C, T(0, -0.172), box(0.215, 0.066, 0.014), box(0.195, 0.048, 0.009), L.hard, { d: 0.007, b: 0.003, deep: 0.002 }); plate(C, T(0, -0.172), box(0.2, 0.052, 0.009), L.dull, { d: 0.0006, b: 0.0003, n: 1 });
 }
 
 // ------------------------------------------------------------------ between the seats: two levers, handbrake, cups, armrest
 function tunnel(k) {
-  const { L, sheet, plate, block, tube, lathe, signs, box, upTo, nub, bolt, seam, n } = k, C = 'cabin', top = curve([[0.345, 0.93], [0.31, 0.88], [0.27, 0.825], [0.2, 0.802], [0.05, 0.798], [-0.15, 0.796], [-0.3, 0.796]]), rib = [0, 1 / 6, 2 / 6, 0.4999, 0.5001, 4 / 6, 5 / 6, 1];
+  const { L, sheet, plate, block, tube, lathe, signs, box, upTo, nub, bolt, seam, n, level } = k, C = 'cabin', top = curve([[0.345, 0.93], [0.31, 0.88], [0.27, 0.825], [0.2, 0.802], [0.05, 0.798], [-0.15, 0.796], [-0.3, 0.796]]), rib = [0, 1 / 6, 2 / 6, 0.4999, 0.5001, 4 / 6, 5 / 6, 1];
   sheet(C, 1, 1, (u, v) => { const [z, y] = top(v), line = [[0.122, 0.53], [0.117, y - 0.02], [0.112, y - 0.006], [0.1, y]], i = (u < 0.5 ? u : 1 - u) * 6, j = Math.min(2, Math.floor(i)), [x, h] = mix(line[j], line[j + 1], i - j); return [(u < 0.5 ? 1 : -1) * x, h, z]; }, L.hard, { from: [0, 0.6, 0.05], us: rib, vs: even(n(14, 5)) });
   const Q = (x, z) => lying([x, 0.7985, z]);
   // The plate of the levers, held by four bolts.
@@ -128,12 +128,12 @@ function tunnel(k) {
   // The handbrake lies on the driver's side.
   { block(C, (u, v, w = 0) => [0.058 + u, 0.808 + v, -0.02 + w], 0.04, 0.028, 0.09, 0.008, L.hard); const line = curve([[0.058, 0.815, -0.02], [0.058, 0.83, -0.07], [0.058, 0.846, -0.13], [0.058, 0.858, -0.185]]); tube(C, line, (t) => (t < 0.35 ? 0.0085 : 0.0135), MAT.leather, { n: 12, around: 12 }); tube(C, (t) => plus(line(1), [0, 0.0028, -0.0125], t), 0.0065, L.satin, { n: 1, around: 10 }); }
   // Two cups, one behind the other.
-  for (const z of [-0.012, -0.108]) { const q = Q(-0.045, z); lathe(C, q, [[0.043, 0], [0.043, 0.004], [0.0405, 0.0058], [0.037, 0.004], [0.0365, 0.001]], L.satin, { n: 28 }); plate(C, q, circle(0.037, n(28, 8)), L.dull, { d: 0.0012, b: 0.0004, n: 1, sides: false }); }
+  for (const z of [-0.012, -0.108]) { const q = Q(-0.045, z); lathe(C, q, level > 1 ? [[0.043, 0], [0.0405, 0.0058], [0.0365, 0.001]] : [[0.043, 0], [0.043, 0.004], [0.0405, 0.0058], [0.037, 0.004], [0.0365, 0.001]], L.satin, { n: 28 }); plate(C, q, circle(0.037, n(28, 8)), L.dull, { d: 0.0012, b: 0.0004, n: 1, sides: false }); }
   // A flask in the front one.
   { const q = Q(-0.045, -0.012); lathe(C, q, [[0.0325, 0.001], [0.0335, 0.02], [0.0335, 0.075], [0.031, 0.083]], L.satin, { n: 28 }); lathe(C, q, [[0.0315, 0.081], [0.0325, 0.086], [0.0325, 0.102], [0.0295, 0.108], [0, 0.109]], L.rubber, { n: 24 }); }
   // The box with its padded lid.
   const B = lying([0, 0.86, -0.36]); block(C, moved(B, 0, 0, -0.16), 0.214, 0.31, 0.36, 0.012, L.hard, { round: 1 }); const lid = moved(B, 0, 0.004, 0.056), rise = (u, v) => 0.008 * (1 - (u / 0.109) ** 2) * (1 - (v / 0.156) ** 4);
-  block(C, lid, 0.218, 0.312, 0.054, 0.02, L.hide, { nu: 5, nv: 5, round: 3, warp: ([u, v, w]) => [u, v, w + (w > 0 ? rise(u, v) : 0)] });
+  block(C, lid, 0.218, 0.312, 0.054, 0.02, L.hide, { nu: level > 1 ? 2 : 5, nv: level > 1 ? 2 : 5, round: 3, warp: ([u, v, w]) => [u, v, w + (w > 0 ? rise(u, v) : 0)] });
   for (const s of [1, -1]) seam((t) => { const v = mix(-0.135, 0.135, t); return lid(s * 0.083, v, 0.0275 + rise(0.083, v)); }, UP, 0.0125); upTo(1, () => nub(C, on([0, 0.888, -0.202], { turn: Math.PI }), 0.05, 0.018, 0.007, L.satin));
 }
 
@@ -167,7 +167,7 @@ function steering(k) {
 /** The inner side of the door's window over the height, m from the middle. */
 const paneX = (y) => curve([[0.757], [0.754], [0.742], [0.727], [0.711], [0.698]])(clamp((y - 1.27) / 0.45))[0];
 function doors(k) {
-  const { L, sheet, plate, frame, block, tube, lathe, box, upTo, bolt, seam, both, n, level } = k, C = 'cabin';
+  const { L, sheet, plate, frame, block, tube, lathe, box, upTo, bolt, nub, seam, both, n, level } = k, C = 'cabin';
   both((m, s) => {
     const line = curve([[0.768, 1.274], [0.752, 1.287], [0.735, 1.289], [0.719, 1.279], [0.711, 1.255], [0.71, 1.215], [0.718, 1.196], [0.719, 1.1], [0.719, 0.95], [0.719, 0.75], [0.722, 0.64], [0.73, 0.56], [0.745, 0.515]]);
     sheet(C, n(10, 2), 1, (u, v) => { const [x, y] = line(v); return [s * x, y, mix(-0.435, 0.5, u)]; }, (_, v) => (v < 0.5 ? L.soft : L.hard), { face: MID, vs: even(n(22, 7)) });
@@ -175,12 +175,12 @@ function doors(k) {
     const D = (z, y, x = 0.719) => m((u, v, w = 0) => [x - w, y + v, z + u]), to = [-s, 0, 0];
     seam((t) => [s * 0.7105, 1.236, mix(-0.41, 0.36, t)], to);
     // A field of saddle leather with a seam round it, and the armrest that stands out of it.
-    const field = D(0, 1.055); plate(C, field, bent(box(0.76, 0.2, 0.03), 0.12), L.hide, { d: 0.012, b: 0.007, n: 3 }); for (const v of [0.083, -0.083]) seam((t) => field(mix(-0.345, 0.345, t), v, 0.0122), to);
+    const field = D(0, 1.055); plate(C, field, bent(box(0.76, 0.2, 0.03), level > 1 ? 0.4 : 0.12), L.hide, { d: 0.012, b: 0.007, n: 3 }); for (const v of [0.083, -0.083]) seam((t) => field(mix(-0.345, 0.345, t), v, 0.0122), to);
     const rest = m((u, v, w = 0) => [0.682 - w, 1.0 + v, -0.15 + u]); block(C, rest, 0.43, 0.066, 0.085, 0.022, L.soft, { nu: 4, nv: 1, nw: 2, round: 3, warp: ([u, v, w]) => [u, v - (v < 0 && w <= 0 ? 0.014 : 0), w - 0.03 * smooth(0.12, 0.215, u)] }); seam((t) => [s * 0.655, 1.0336, mix(-0.335, 0, t)], UP);
     // A strong handle to pull it shut, bolted at both ends; the lever that opens it; a pin that locks it.
     tube(C, curve([[s * 0.708, 1.0, 0.125], [s * 0.686, 1.004, 0.135], [s * 0.672, 1.022, 0.155], [s * 0.669, 1.06, 0.185], [s * 0.672, 1.1, 0.215], [s * 0.686, 1.117, 0.232], [s * 0.708, 1.12, 0.242]]), [0.0095, 0.013], L.rubber, { n: 20, around: 10, up: [-s, 0.2, 0], ends: false });
     for (const [z, y] of [[0.118, 0.998], [0.25, 1.123]]) { block(C, D(z, y, 0.704), 0.05, 0.034, 0.016, 0.006, L.hard); bolt(C, D(z + (z < 0.2 ? -0.014 : 0.014), y, 0.696), 0.0055); }
-    { const O = D(0.345, 1.09, 0.7065); frame(C, O, box(0.088, 0.056, 0.014), box(0.074, 0.042, 0.009), L.satin, { d: 0.007, b: 0.0025, deep: 0.004 }); plate(C, O, box(0.076, 0.044, 0.009), L.dull, { d: 0.0008, b: 0.0004, n: 1 }); block(C, moved(O, -0.006, 0, 0.0075), 0.05, 0.02, 0.008, 0.003, MAT.chrome); }
+    { const O = D(0.345, 1.09, 0.7065); if (level < 2) { frame(C, O, box(0.088, 0.056, 0.014), box(0.074, 0.042, 0.009), L.satin, { d: 0.007, b: 0.0025, deep: 0.004 }); plate(C, O, box(0.076, 0.044, 0.009), L.dull, { d: 0.0008, b: 0.0004, n: 1 }); } else { nub(C, O, 0.088, 0.056, 0.004, L.satin); nub(C, moved(O, 0, 0, 0.004), 0.072, 0.04, 0.0006, L.dull); } block(C, moved(O, -0.006, 0, 0.0075), 0.05, 0.02, 0.008, 0.003, MAT.chrome); }
     upTo(1, () => lathe(C, m((u, v, w = 0) => [0.735 + v, 1.287 + w, -0.33 + u]), [[0.008, 0], [0.008, 0.004], [0.0045, 0.006], [0.0045, 0.018], [0.0055, 0.022], [0, 0.024]], L.hard, { n: 12 }));
     // The net for maps: a frame with cords across.
     const N = D(-0.02, 0.76, 0.7185), w = 0.62, h = 0.2; plate(C, N, box(w, h, 0.03), L.cloth, { d: 0.002, b: 0.001, n: 1 });
@@ -203,22 +203,22 @@ function doors(k) {
 // ------------------------------------------------------------------ seats
 /** A field of saddle leather with quilted lines across, seamed at its sides: hw by hh (half), on `place`. */
 function quilt({ L, sheet, seam, n, level }, place, hw, hh, h, rows) {
-  const f = (t) => Math.pow(Math.max(0, 1 - Math.pow(Math.abs(t), 7)), 1 / 7), cells = level > 1 ? 0 : rows, steps = level ? 3 : 5;
+  const f = (t) => Math.pow(Math.max(0, 1 - Math.pow(Math.abs(t), 7)), 1 / 7), cells = level > 1 ? 0 : rows, steps = level ? 3 : 4;
   const at = (a, b) => { const g = cells ? Math.abs(Math.sin((b + 1) / 2 * Math.PI * cells)) ** 0.35 : 0.8; return place(a * hw, b * hh, h * Math.min(f(a), f(b)) * (0.62 + 0.38 * g)); };
-  sheet('cabin', 1, 1, (u, v) => at(2 * u - 1, 2 * v - 1), L.hide, { from: place(0, 0, -1), us: level > 1 ? [0, 0.08, 0.5, 0.92, 1] : [0, 0.02, 0.08, 0.3, 0.7, 0.92, 0.98, 1], vs: cells ? even(cells * steps) : [0, 0.08, 0.5, 0.92, 1] });
+  sheet('cabin', 1, 1, (u, v) => at(2 * u - 1, 2 * v - 1), L.hide, { from: place(0, 0, -1), us: level > 1 ? [0, 0.08, 0.92, 1] : level ? [0, 0.03, 0.12, 0.88, 0.97, 1] : [0, 0.02, 0.08, 0.3, 0.7, 0.92, 0.98, 1], vs: cells ? even(cells * steps) : [0, 0.08, 0.92, 1] });
   const out = unit(sub(place(0, 0, 1), place(0, 0, 0))); for (const s of [1, -1]) seam((t) => place(s * (hw + 0.007), mix(-0.94, 0.94, t) * hh, 0.0005), out, 0.0145);
 }
 function seats(k) {
-  const { L, plate, block, tube, box, upTo, nub, seam } = k, C = 'cabin';
+  const { L, plate, block, tube, box, upTo, nub, seam, level } = k, C = 'cabin';
   const buckle = (place) => { block(C, place, 0.026, 0.07, 0.016, 0.005, L.hard, { round: 1 }); nub(C, moved(place, 0, 0.016, 0.008), 0.018, 0.022, 0.002, L.warn); };
   for (const x of [0.385, -0.385]) {
     const s = Math.sign(x), P = (u, v, w = 0) => [x + u, 0.752 + v, -0.17 + w], B = on([x, 1.1, -0.535], { turn: Math.PI, lean: 0.2 });
     // The cushion: higher at its sides, its front edge rolled.
-    block(C, P, 0.5, 0.13, 0.55, 0.045, L.cloth, { nu: 7, nv: 1, nw: 4, round: 3, warp: ([u, v, w]) => [u, v + (v > 0 ? 0.03 * smooth(0.15, 0.225, Math.abs(u)) - 0.012 * (1 - smooth(0.1, 0.2, Math.abs(u))) + 0.012 * smooth(0.05, 0.22, w) : 0), w] });
+    block(C, P, 0.5, 0.13, 0.55, 0.045, L.cloth, { nu: 6, nv: 1, nw: 3, round: 3, warp: ([u, v, w]) => [u, v + (v > 0 ? 0.03 * smooth(0.15, 0.225, Math.abs(u)) - 0.012 * (1 - smooth(0.1, 0.2, Math.abs(u))) + 0.012 * smooth(0.05, 0.22, w) : 0), w] });
     quilt(k, on([x, 0.8125, -0.16], { lean: Math.PI / 2 - 0.045 }), 0.148, 0.19, 0.017, 6);
     block(C, (u, v, w = 0) => [x + u, 0.64 + v, -0.17 + w], 0.42, 0.11, 0.46, 0.02, L.hard, { round: 1 }); upTo(1, () => { for (const u of [-0.17, 0.17]) block(C, (a, b, w = 0) => [x + u + a, 0.555 + b, -0.17 + w], 0.035, 0.05, 0.56, 0.006, L.steel, { round: 1 }); });
     // The backrest: wings at its sides, narrower at the shoulders.
-    block(C, B, 0.5, 0.64, 0.12, 0.045, L.cloth, { nu: 7, nv: 5, nw: 1, round: 3, warp: ([u, v, w]) => { const g = 1 - 0.16 * smooth(0.12, 0.32, v) - 0.05 * smooth(-0.1, -0.32, v); return [u * g, v, w + (w > 0 ? 0.034 * smooth(0.15, 0.23, Math.abs(u)) * (1 - 0.7 * smooth(0.1, 0.3, v)) : 0) + 0.02 * (v / 0.32) ** 2]; } });
+    block(C, B, 0.5, 0.64, 0.12, 0.045, L.cloth, { nu: 6, nv: level > 1 ? 3 : 4, nw: 1, round: 3, warp: ([u, v, w]) => { const g = 1 - 0.16 * smooth(0.12, 0.32, v) - 0.05 * smooth(-0.1, -0.32, v); return [u * g, v, w + (w > 0 ? 0.034 * smooth(0.15, 0.23, Math.abs(u)) * (1 - 0.7 * smooth(0.1, 0.3, v)) : 0) + 0.02 * (v / 0.32) ** 2]; } });
     quilt(k, moved(B, 0, -0.03, 0.057), 0.142, 0.225, 0.02, 7); seam((t) => B(mix(-0.19, 0.19, t), 0.245, 0.0735), unit(sub(B(0, 0, 1), B(0, 0, 0))), 0.0145);
     // Headrest on two rods.
     for (const u of [-0.055, 0.055]) tube(C, (t) => B(u, mix(0.3, 0.375, t), 0.012), 0.0065, L.satin, { n: 1, around: 8, ends: false });
@@ -231,8 +231,8 @@ function seats(k) {
   }
   // The bench behind.
   const P = (u, v, w = 0) => [u, 0.8 + v, -0.99 + w], B = on([0, 1.085, -1.27], { turn: Math.PI, lean: 0.17 });
-  block(C, P, 1.07, 0.14, 0.44, 0.045, L.cloth, { nu: 10, nw: 2, round: 3, warp: ([u, v, w]) => [u, v + (v > 0 ? 0.012 * smooth(0, 0.2, w) - 0.014 * smooth(0.07, 0.17, Math.abs(u)) * smooth(0.47, 0.38, Math.abs(u)) : 0), w] });
-  block(C, (u, v, w = 0) => [u, 0.72 + v, -1.0 + w], 1.0, 0.05, 0.4, 0.005, L.hard, { round: 1 }); block(C, B, 1.07, 0.5, 0.11, 0.04, L.cloth, { nu: 10, nv: 3, round: 3, warp: ([u, v, w]) => [u * (1 - 0.05 * smooth(0.05, 0.25, v)), v, w + 0.01 * (v / 0.25) ** 2] });
+  block(C, P, 1.07, 0.14, 0.44, 0.045, L.cloth, { nu: 8, nw: 2, round: 3, warp: ([u, v, w]) => [u, v + (v > 0 ? 0.012 * smooth(0, 0.2, w) - 0.014 * smooth(0.07, 0.17, Math.abs(u)) * smooth(0.47, 0.38, Math.abs(u)) : 0), w] });
+  block(C, (u, v, w = 0) => [u, 0.72 + v, -1.0 + w], 1.0, 0.05, 0.4, 0.005, L.hard, { round: 1 }); block(C, B, 1.07, 0.5, 0.11, 0.04, L.cloth, { nu: 8, nv: 3, round: 3, warp: ([u, v, w]) => [u * (1 - 0.05 * smooth(0.05, 0.25, v)), v, w + 0.01 * (v / 0.25) ** 2] });
   for (const s of [1, -1]) {
     quilt(k, on([s * 0.275, 0.858, -0.985], { lean: Math.PI / 2 - 0.05 }), 0.16, 0.155, 0.016, 5); quilt(k, moved(B, s * 0.275, -0.01, 0.051), 0.155, 0.18, 0.018, 6);
     for (const u of [-0.05, 0.05]) tube(C, (t) => B(s * 0.31 + u, mix(0.23, 0.3, t), 0.01), 0.006, L.satin, { n: 1, around: 8, ends: false }); const H = moved(B, s * 0.31, 0.352, 0.012); block(C, H, 0.23, 0.13, 0.085, 0.034, L.cloth, { nu: 3, nv: 2, round: 3 }); quilt(k, moved(H, 0, 0, 0.039), 0.075, 0.042, 0.007, 1);
@@ -246,21 +246,21 @@ function cage(k) {
   both((m, s) => {
     // Behind the front seats, from the floor up and over; along the roof to the front and to the back; down to the box over the wheel.
     tube(C, curve([[s * 0.672, 0.55, -0.545], [s * 0.672, 0.8, -0.55], [s * 0.672, 1.1, -0.555], [s * 0.672, 1.3, -0.56]]), r, L.wrap, { n: 4, around: 12, ends: false });
-    tube(S, curve([[s * 0.672, 1.29, -0.56], [s * 0.67, 1.42, -0.565], [s * 0.655, 1.58, -0.57], [s * 0.62, 1.675, -0.575], [s * 0.54, 1.712, -0.58], [s * 0.3, 1.716, -0.58], [0, 1.716, -0.58]]), r, L.wrap, { n: 18, around: 11, ends: false });
-    tube(S, curve([[s * 0.612, 1.69, -0.575], [s * 0.614, 1.702, -0.4], [s * 0.614, 1.7, -0.1], [s * 0.612, 1.69, 0.1], [s * 0.625, 1.668, 0.21], [s * 0.652, 1.625, 0.3], [s * 0.675, 1.57, 0.345]]), 0.026, L.wrap, { n: 16, around: 10, ends: false });
-    tube(S, curve([[s * 0.625, 1.68, -0.575], [s * 0.628, 1.7, -0.8], [s * 0.626, 1.7, -1.1], [s * 0.62, 1.66, -1.36], [s * 0.615, 1.5, -1.48], [s * 0.61, 1.3, -1.52], [s * 0.61, 1.1, -1.545], [s * 0.61, 1.0, -1.55]]), 0.028, L.wrap, { n: 18, around: 10, ends: false });
+    tube(S, curve([[s * 0.672, 1.29, -0.56], [s * 0.67, 1.42, -0.565], [s * 0.655, 1.58, -0.57], [s * 0.62, 1.675, -0.575], [s * 0.54, 1.712, -0.58], [s * 0.3, 1.716, -0.58], [0, 1.716, -0.58]]), r, L.wrap, { n: 13, around: 10, ends: false });
+    tube(S, curve([[s * 0.612, 1.69, -0.575], [s * 0.614, 1.702, -0.4], [s * 0.614, 1.7, -0.1], [s * 0.612, 1.69, 0.1], [s * 0.625, 1.668, 0.21], [s * 0.652, 1.625, 0.3], [s * 0.675, 1.57, 0.345]]), 0.026, L.wrap, { n: 13, around: 10, ends: false });
+    tube(C, curve([[s * 0.625, 1.68, -0.575], [s * 0.628, 1.7, -0.8], [s * 0.626, 1.7, -1.1], [s * 0.62, 1.66, -1.36], [s * 0.615, 1.5, -1.48], [s * 0.61, 1.3, -1.52], [s * 0.61, 1.1, -1.545], [s * 0.61, 1.0, -1.55]]), 0.028, L.wrap, { n: 16, around: 9, ends: false });
     // Straps round its padding.
-    upTo(1, () => { for (const [x, y, z, up] of [[0.671, 1.36, -0.563, true], [0.614, 1.701, -0.3, false], [0.627, 1.7, -0.95, false], [0.672, 0.98, -0.553, true]]) tube(y < 1.2 ? C : S, (t) => { const a = t * TAU, q = up ? 0.0325 : 0.029; return up ? [s * (x + q * Math.cos(a)), y, z + q * Math.sin(a)] : [s * (x + q * Math.cos(a)), y + q * Math.sin(a), z]; }, [0.0025, 0.014], L.strap, { n: 12, around: 4, up: up ? UP : [0, 0, 1], closed: true }); });
+    upTo(1, () => { for (const [x, y, z, up] of [[0.671, 1.36, -0.563, true], [0.614, 1.701, -0.3, false], [0.627, 1.7, -0.95, false], [0.672, 0.98, -0.553, true]]) tube(y < 1.2 ? C : S, (t) => { const a = t * TAU, q = up ? 0.0325 : 0.029; return up ? [s * (x + q * Math.cos(a)), y, z + q * Math.sin(a)] : [s * (x + q * Math.cos(a)), y + q * Math.sin(a), z]; }, [0.0025, 0.014], L.strap, { n: 10, around: 4, up: up ? UP : [0, 0, 1], closed: true }); });
     // A loudspeaker in the bar over the heads.
-    const Q = on([s * 0.385, 1.668, -0.51], { lean: -0.62, turn: Math.PI }); block(S, moved(Q, 0, 0, -0.03), 0.2, 0.12, 0.09, 0.03, L.hard, { round: 2 }); lathe(S, moved(Q, 0, 0, 0.0145), [[0.0565, 0], [0.0565, 0.005], [0.0535, 0.0075], [0.05, 0.005]], L.satin, { n: 32 });
-    upTo(1, () => { for (let i = 0; i < 4; i++) lathe(S, moved(Q, 0, 0, 0.0145), [[0.0495 - i * 0.0125, 0.001], [0.0455 - i * 0.0125, 0.0045], [0.0415 - i * 0.0125, 0.001]], L.hard, { n: 24 }); });
+    const Q = on([s * 0.385, 1.668, -0.51], { lean: -0.62, turn: Math.PI }); block(C, moved(Q, 0, 0, -0.03), 0.2, 0.12, 0.09, 0.03, L.hard, { round: 2 }); lathe(C, moved(Q, 0, 0, 0.0145), [[0.0565, 0], [0.0565, 0.005], [0.0535, 0.0075], [0.05, 0.005]], L.satin, { n: 32 });
+    upTo(1, () => { for (let i = 0; i < 4; i++) lathe(C, moved(Q, 0, 0, 0.0145), [[0.0495 - i * 0.0125, 0.001], [0.0455 - i * 0.0125, 0.0045], [0.0415 - i * 0.0125, 0.001]], L.hard, { n: 24 - 3 * i }); });
     // The belt: from its ring on the cage down to the floor.
-    block(S, (u, v, w = 0) => [s * 0.648 + u, 1.44 + v, -0.525 + w], 0.016, 0.036, 0.062, 0.006, L.hard, { round: 1 }); const belt = [0.0014, 0.0235], flat = { up: [0, 0, 1], around: 4, ends: false };
-    tube(S, curve([[s * 0.64, 1.43, -0.515], [s * 0.652, 1.36, -0.512], [s * 0.66, 1.28, -0.51]]), belt, L.strap, { n: 4, ...flat }); tube(C, curve([[s * 0.66, 1.29, -0.51], [s * 0.668, 1.1, -0.508], [s * 0.67, 0.85, -0.5], [s * 0.67, 0.6, -0.49]]), belt, L.strap, { n: 6, ...flat }); upTo(1, () => block(C, (u, v, w = 0) => [s * 0.6675 + u, 1.0 + v, -0.507 + w], 0.007, 0.05, 0.05, 0.002, L.satin, { round: 1 }));
+    block(C, (u, v, w = 0) => [s * 0.648 + u, 1.44 + v, -0.525 + w], 0.016, 0.036, 0.062, 0.006, L.hard, { round: 1 }); const belt = [0.0014, 0.0235], flat = { up: [0, 0, 1], around: 4, ends: false };
+    tube(C, curve([[s * 0.64, 1.43, -0.515], [s * 0.652, 1.36, -0.512], [s * 0.66, 1.28, -0.51]]), belt, L.strap, { n: 4, ...flat }); tube(C, curve([[s * 0.66, 1.29, -0.51], [s * 0.668, 1.1, -0.508], [s * 0.67, 0.85, -0.5], [s * 0.67, 0.6, -0.49]]), belt, L.strap, { n: 6, ...flat }); upTo(1, () => block(C, (u, v, w = 0) => [s * 0.6675 + u, 1.0 + v, -0.507 + w], 0.007, 0.05, 0.05, 0.002, L.satin, { round: 1 }));
   });
-  tube(S, (t) => [mix(0.62, -0.62, t), 1.655, -1.38], 0.026, L.wrap, { n: 2, around: 10, ends: false });
+  tube(C, (t) => [mix(0.62, -0.62, t), 1.655, -1.38], 0.026, L.wrap, { n: 2, around: 10, ends: false });
   // The lamp in the middle of the bar.
-  const M = on([0, 1.68, -0.535], { lean: -0.95, turn: Math.PI }), F0 = moved(M, 0, 0, 0.009); block(S, moved(M, 0, 0, -0.016), 0.2, 0.09, 0.05, 0.016, L.hard, { round: 2 }); plate(S, F0, box(0.1, 0.045, 0.01), L.mark, { d: 0.004, b: 0.0015 }); frame(S, F0, box(0.112, 0.057, 0.014), box(0.1, 0.045, 0.01), L.satin, { d: 0.006, b: 0.002 }); upTo(1, () => { for (const u of [-0.075, 0.075]) nub(S, moved(F0, u, 0), 0.024, 0.016, 0.004, L.panel); });
+  const M = on([0, 1.68, -0.535], { lean: -0.95, turn: Math.PI }), F0 = moved(M, 0, 0, 0.009); block(C, moved(M, 0, 0, -0.016), 0.2, 0.09, 0.05, 0.016, L.hard, { round: 2 }); plate(C, F0, box(0.1, 0.045, 0.01), L.mark, { d: 0.004, b: 0.0015 }); frame(C, F0, box(0.112, 0.057, 0.014), box(0.1, 0.045, 0.01), L.satin, { d: 0.006, b: 0.002 }); upTo(1, () => { for (const u of [-0.075, 0.075]) nub(C, moved(F0, u, 0), 0.024, 0.016, 0.004, L.panel); });
 }
 
 // ------------------------------------------------------------------ roof, pillars, windows from inside
@@ -268,13 +268,13 @@ function cage(k) {
 const lining = (x, z) => curve([[1.742], [1.758], [1.766], [1.771], [1.776], [1.782], [1.784], [1.78], [1.768]])(clamp((0.29 - z) / 1.95))[0] - 0.045 * (Math.abs(x) / 0.7) ** 4;
 function roof(k) {
   const { L, sheet, plate, frame, block, tube, lathe, box, upTo, bolt, nub, both, n, level } = k, S = 'shell';
-  sheet(S, 1, 1, (u, v) => { const x = mix(-0.715, 0.715, u), z = mix(0.29, -1.622, v); return [x, lining(x, z), z]; }, L.lining, { face: MID, us: level > 1 ? [0, 0.15, 0.5, 0.85, 1] : [0, 0.04, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.96, 1], vs: even(n(14, 4)) });
+  sheet(S, 1, 1, (u, v) => { const x = mix(-0.715, 0.715, u), z = mix(0.29, -1.622, v); return [x, lining(x, z), z]; }, L.lining, { face: MID, us: level > 1 ? [0, 0.15, 0.5, 0.85, 1] : [0, 0.04, 0.1, 0.2, 0.35, 0.5, 0.65, 0.8, 0.9, 0.96, 1], vs: even(n(11, 4)) });
   const under = (x, z, w = 0) => on([x, lining(x, z) - 0.001 - w, z], { lean: -Math.PI / 2 }); // (u to the right, v behind, w down)
   // Two lids that come off: their edges, the knobs and the clamps that hold them.
   upTo(1, () => {
     for (const [z, a, b] of [[-0.06, 0.018, 0.64], [-0.4, 1.2, 0.022]]) block(S, (u, v, w = 0) => { const Z = z + v; return [u, lining(u, Z) - 0.004 - w, Z]; }, a, b, 0.012, 0.004, L.hard, { nu: a > 1 ? 8 : 1, nv: a > 1 ? 1 : 5, round: 1 });
     both((m, s) => {
-      for (const [x, z] of [[0.56, -0.02], [0.08, 0.16], [0.08, -0.3]]) { const q = under(s * x, z, 0.004); lathe(S, q, [[0.026, 0], [0.026, 0.012], [0.022, 0.016], [0, 0.016]], L.hard, { n: 20 }); nub(S, moved(q, 0, 0, 0.015), 0.012, 0.046, 0.012, L.hard); }
+      for (const [x, z] of [[0.56, -0.02], [0.08, 0.16], [0.08, -0.3]]) { const q = under(s * x, z, 0.004); lathe(S, q, [[0.026, 0], [0.026, 0.012], [0.022, 0.016], [0, 0.016]], L.hard, { n: 16 }); nub(S, moved(q, 0, 0, 0.015), 0.012, 0.046, 0.012, L.hard); }
       const q = under(s * 0.27, 0.215, 0.002); block(S, q, 0.04, 0.09, 0.02, 0.005, L.hard, { round: 1 }); block(S, moved(q, 0, 0.008, 0.013), 0.026, 0.075, 0.009, 0.003, L.satin, { round: 1 });
     });
   });
@@ -284,23 +284,23 @@ function roof(k) {
   both((m, s) => {
     // The pillar beside the windscreen, with a handle to climb in by.
     const near = curve([[0.688, 1.285, 0.548], [0.676, 1.35, 0.508], [0.669, 1.42, 0.468], [0.66, 1.52, 0.415], [0.65, 1.62, 0.36], [0.64, 1.69, 0.31]]), far = curve([[0.762, 1.28, 0.35], [0.757, 1.35, 0.338], [0.747, 1.43, 0.318], [0.73, 1.53, 0.28], [0.713, 1.63, 0.22], [0.7, 1.7, 0.15]]), A = (u, v, up = 0) => { const p = mix(near(v), far(v), u), h = Math.sin(Math.PI * u) ** 0.7 * 0.022 + up; return [s * (p[0] - h * 0.8), p[1], p[2] - h * 0.6]; };
-    sheet(S, n(8, 3), n(12, 3), (u, v) => A(u, v), L.hard, { face: [0, 1.4, -0.3] });
-    tube(S, curve([A(0.55, 0.16, -0.004), A(0.53, 0.19, 0.03), A(0.52, 0.25, 0.037), A(0.52, 0.4, 0.038), A(0.52, 0.55, 0.037), A(0.53, 0.61, 0.03), A(0.55, 0.64, -0.004)]), [0.0105, 0.013], L.rubber, { n: 18, around: 8, up: [-s, 0, -0.6], ends: false }); for (const v of [0.15, 0.65]) bolt(S, on(A(0.5, v, 0.0015), { turn: -s * 0.95 }), 0.0065);
+    sheet(S, n(7, 3), n(9, 3), (u, v) => A(u, v), L.hard, { face: [0, 1.4, -0.3] });
+    tube(S, curve([A(0.55, 0.16, -0.004), A(0.53, 0.19, 0.03), A(0.52, 0.25, 0.037), A(0.52, 0.4, 0.038), A(0.52, 0.55, 0.037), A(0.53, 0.61, 0.03), A(0.55, 0.64, -0.004)]), [0.0105, 0.013], L.rubber, { n: 15, around: 8, up: [-s, 0, -0.6], ends: false }); for (const v of [0.15, 0.65]) bolt(S, on(A(0.5, v, 0.0015), { turn: -s * 0.95 }), 0.0065);
     // Round the window of the door, and round the one behind it: black frames.
-    const front = [[1.276, 0.352], [1.35, 0.338], [1.45, 0.312], [1.55, 0.268], [1.64, 0.206], [1.678, 0.15], [1.688, 0.06], [1.692, -0.15], [1.69, -0.31], [1.672, -0.358], [1.55, -0.37], [1.4, -0.366], [1.276, -0.358]].map(([y, z]) => [s * (paneX(y) - 0.002), y, z]); tube(S, curve(front), [0.021, 0.02], L.hard, { n: 28, around: 6, up: [s, 0, 0], ends: false });
-    const X = (y) => curve([[0.79], [0.785], [0.772], [0.757], [0.739]])(clamp((y - 1.29) / 0.37))[0], quarter = [[1.3, -0.62], [1.3, -0.9], [1.3, -1.2], [1.305, -1.47], [1.34, -1.505], [1.5, -1.496], [1.63, -1.482], [1.664, -1.45], [1.668, -1.2], [1.668, -0.9], [1.665, -0.63], [1.63, -0.588], [1.5, -0.586], [1.34, -0.588]].map(([y, z]) => [s * (X(y) - 0.006), y, z]); tube(S, curve(quarter, true), [0.026, 0.022], L.hard, { n: 32, around: 6, up: [s, 0, 0], closed: true });
+    const front = [[1.276, 0.352], [1.35, 0.338], [1.45, 0.312], [1.55, 0.268], [1.64, 0.206], [1.678, 0.15], [1.688, 0.06], [1.692, -0.15], [1.69, -0.31], [1.672, -0.358], [1.55, -0.37], [1.4, -0.366], [1.276, -0.358]].map(([y, z]) => [s * (paneX(y) - 0.002), y, z]); tube(S, curve(front), [0.021, 0.02], L.hard, { n: 22, around: 6, up: [s, 0, 0], ends: false });
+    const X = (y) => curve([[0.79], [0.785], [0.772], [0.757], [0.739]])(clamp((y - 1.29) / 0.37))[0], quarter = [[1.3, -0.62], [1.3, -0.9], [1.3, -1.2], [1.305, -1.47], [1.34, -1.505], [1.5, -1.496], [1.63, -1.482], [1.664, -1.45], [1.668, -1.2], [1.668, -0.9], [1.665, -0.63], [1.63, -0.588], [1.5, -0.586], [1.34, -0.588]].map(([y, z]) => [s * (X(y) - 0.006), y, z]); tube(S, curve(quarter, true), [0.026, 0.022], L.hard, { n: 25, around: 6, up: [s, 0, 0], closed: true });
     // The post between them, what is over both windows, the corner behind.
     sheet(S, n(6, 2), n(6, 2), (u, v) => { const y = mix(1.275, 1.72, v), t = Math.sin(Math.PI * u) ** 0.5; return [s * (paneX(y) + 0.006 - 0.022 * t), y, mix(-0.355, -0.605, u)]; }, L.lining, { face: MID });
     sheet(S, n(12, 4), 2, (u, v) => { const z = mix(0.2, -1.6, u); return [s * mix(0.732, 0.69, v), mix(1.655, lining(0.69, z) + 0.012, v), z]; }, L.lining, { face: MID });
     sheet(S, n(6, 2), n(6, 2), (u, v) => { const y = mix(1.19, 1.745, v), a = [X(clamp(y, 1.29, 1.66)) - 0.012, -1.488], b = [0.545, -1.685 + 0.1 * (y - 1.2)], c = [0.72, -1.638], w0 = (1 - u) ** 2, w1 = 2 * u * (1 - u), w2 = u * u; return [s * (a[0] * w0 + c[0] * w1 + b[0] * w2), y, a[1] * w0 + c[1] * w1 + b[1] * w2]; }, L.lining, { face: MID });
     // A visor, folded up under the beam; the loop beside it.
-    const V = on([s * 0.35, 1.7235, 0.2], { lean: -Math.PI / 2 + 0.34 }); plate(S, V, box(0.44, 0.13, 0.022), L.wrap, { d: 0.014, b: 0.006, n: 3 }); tube(S, (t) => V(mix(-0.17, 0.17, t), -0.062, 0.006), 0.0055, L.hard, { n: 1, around: 8, ends: false }); upTo(1, () => { frame(S, moved(V, 0, 0, 0.014), box(0.17, 0.066, 0.008), box(0.162, 0.058, 0.006), L.hard, { d: 0.0015, b: 0.0005, n: 1 }); const q = on([s * 0.47, 1.695, 0.29], { lean: -0.6 }); tube(S, (t) => { const a = t * Math.PI; return q(0.017 * Math.cos(a), -0.02 * Math.sin(a), 0.004); }, 0.0028, L.steel, { n: 10, around: 6, up: [0, 0, 1] }); });
+    const V = on([s * 0.35, 1.7235, 0.2], { lean: -Math.PI / 2 + 0.34 }); plate(S, V, box(0.44, 0.13, 0.022), L.wrap, { d: 0.014, b: 0.006, n: 2 }); tube(S, (t) => V(mix(-0.17, 0.17, t), -0.062, 0.006), 0.0055, L.hard, { n: 1, around: 8, ends: false }); upTo(1, () => { frame(S, moved(V, 0, 0, 0.014), box(0.17, 0.066, 0.008), box(0.162, 0.058, 0.006), L.hard, { d: 0.0015, b: 0.0005, n: 1 }); const q = on([s * 0.47, 1.695, 0.29], { lean: -0.6 }); tube(S, (t) => { const a = t * Math.PI; return q(0.017 * Math.cos(a), -0.02 * Math.sin(a), 0.004); }, 0.0028, L.steel, { n: 10, around: 6, up: [0, 0, 1] }); });
   });
   // Over the rear window and beside it.
   sheet(S, 4, n(4, 2), (u, v) => { const x = mix(0.72, -0.72, u); return [x, mix(1.655, lining(x, -1.62) + 0.012, v), mix(-1.648, -1.618, v)]; }, L.lining, { face: MID });
-  frame(S, on([0, 1.436, -1.688], { turn: Math.PI, lean: 0.075 }), box(1.18, 0.53, 0.05), box(1.07, 0.445, 0.04), L.hard, { d: 0.014, b: 0.005, sides: false });
+  frame(S, on([0, 1.436, -1.688], { turn: Math.PI, lean: 0.075 }), box(1.18, 0.53, 0.05, 3), box(1.07, 0.445, 0.04, 3), L.hard, { d: 0.014, b: 0.005, sides: false });
   // The mirror, on its foot at the glass.
-  const M = on([0, 1.602, 0.262], { turn: 0.24, lean: -0.05 }); block(S, moved(M, 0, 0, -0.0185), 0.246, 0.072, 0.034, 0.019, L.hard, { nu: 2, round: 3 }); frame(S, M, box(0.244, 0.07, 0.028, 5), box(0.23, 0.058, 0.023, 5), L.dark, { d: 0.0045, b: 0.002 });
+  const M = on([0, 1.602, 0.262], { turn: 0.24, lean: -0.05 }); block(S, moved(M, 0, 0, -0.0185), 0.246, 0.072, 0.034, 0.019, L.hard, { round: 2 }); frame(S, M, box(0.244, 0.07, 0.028, level > 1 ? 10 : 4), box(0.23, 0.058, 0.023, level > 1 ? 10 : 4), L.dark, { d: 0.0045, b: 0.002, n: level > 1 ? 1 : 2 });
   tube(S, curve([M(0, 0.012, -0.026), M(0, 0.032, -0.046), [0, 1.655, 0.352]]), [0.0105, 0.008], L.hard, { n: 6, around: 8, ends: false }); block(S, (u, v, w = 0) => [u, 1.662 + v, 0.344 - w], 0.062, 0.034, 0.036, 0.01, L.hard, { round: 1 });
 }
 
