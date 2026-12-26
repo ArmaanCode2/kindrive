@@ -62,6 +62,13 @@ function plate(m: Maps, w: Word, boot: boolean): THREE.BufferGeometry | null {
   return sheet(m.top, w.u - x, w.v - z, w.u + x, w.v + z, 0.012, (s, t) => [KIT.word, cx + way * (s * 2 - 1) * x * k, cy - way * (t * 2 - 1) * z * k]);
 }
 
+/** A flat board with the word on it that looks ahead, its middle at (y, z). */
+function board(y: number, z: number, high: number): THREE.BufferGeometry {
+  const x = (wordLength(WORD) * high) / 2 + 0.02, up = high / 2 + 0.012, k = LIVERY.wordHigh / high, [cx, cy] = LIVERY.wordAt, at = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+  const g = geometry({ p: Float32Array.from(at.flatMap(([s, t]) => [s * x, y + t * up, z])), n: Int8Array.from(at.flatMap(() => [0, 0, 127])), m: new Uint8Array(4).fill(MAT.paint), a: new Uint8Array(4).fill(245), t: Uint16Array.from([0, 1, 2, 0, 2, 3]) });
+  (g.getAttribute('axle').array as Float32Array).set(at.flatMap(([s, t]) => [KIT.word, cx + s * x * k, cy + t * up * k])); return g;
+}
+
 /** `width`: of the car, m. On a small one the light bar and the wings of the push bar are shorter; from 1.68 m on they are as long as they get. */
 export function buildKit(m: Maps, p: Places, width: number): PoliceKit {
   const parts: THREE.BufferGeometry[] = [], lamps: KitLamp[] = [], body = new Shape(false), own = new Shape(false), lens = Array.from({ length: LAMP_GROUPS }, () => new Shape(false)), leds = lens.map(() => new Shape(false));
@@ -109,6 +116,8 @@ export function buildKit(m: Maps, p: Places, width: number): PoliceKit {
   }
   beam(body, [-0.36, high - 0.025, zp], [0.36, high - 0.025, zp], 0.045, 0.05, MAT.trim, 0.012);
   beam(body, [-0.27, low + 0.17, zp], [0.27, low + 0.17, zp], 0.036, 0.09, MAT.trim, 0.01);
+  if (p.shield) beam(body, [-0.285, p.shield, zp - 0.037], [0.285, p.shield, zp - 0.037], 0.02, 0.112, MAT.trim, 0.008);
+  if (p.board) { beam(body, [-0.222, p.board, zp], [0.222, p.board, zp], 0.024, 0.116, MAT.trim, 0.006); parts.push(board(p.board, zp + 0.0135, 0.085)); }
 
   // ---- the aerial, on the back of the roof, and a short one beside it.
   // (Where the word lies on the roof they stand ahead of it, not in its letters.)

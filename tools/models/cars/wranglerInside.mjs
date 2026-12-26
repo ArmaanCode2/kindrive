@@ -58,13 +58,14 @@ function dash(k) {
   plate(C, face(0.44, 0.95, 0.37), bent(box(0.5, 0.18, 0.02), 0.08), L.soft, { d: 0.014, b: 0.006, n: 3 }); seam((t) => face(0.44, 0.95, 0.37)(mix(-0.235, 0.235, t), 0.075, 0.0142), [0, 0, -1]);
   const S = face(0.655, 1.128, 0.3695); plate(C, S, box(0.1, 0.125, 0.016), L.panel, { d: 0.012, b: 0.004 }); lathe(C, moved(S, 0, 0.012, 0.012), level > 1 ? [[0.027, 0], [0.0245, 0.0055], [0.0205, 0.0165], [0, 0.0185]] : [[0.027, 0], [0.027, 0.004], [0.0245, 0.0055], [0.0215, 0.004], [0.0205, 0.0165], [0.0185, 0.019], [0, 0.0185]], (b) => (b < (level > 1 ? 1 : 3) ? L.satin : L.hard), { n: 28 }); nub(C, moved(S, 0, 0.012, 0.03), 0.0055, 0.034, 0.0085, L.hard);
   upTo(1, () => { nub(C, moved(S, 0, 0.021, 0.0385), 0.0018, 0.012, 0.0002, L.mark); for (const [a, b] of [[-0.8, 1], [0, 2], [0.8, 3]]) for (let i = 0; i < b; i++) nub(C, moved(S, Math.sin(a) * 0.036 + (i - (b - 1) / 2) * 0.004, 0.012 + Math.cos(a) * 0.036, 0.012), 0.0022, 0.006, 0.0003, L.mark); for (const u of [-0.02, 0.02]) lathe(C, moved(S, u, -0.043, 0.012), [[0.0075, 0], [0.0075, 0.003], [0, 0.0035]], L.hard, { n: 14 }); });
-  // A compass that floats in its dome, before the windscreen.
-  upTo(1, () => { const B = lying([-0.085, 1.303, 0.468]); lathe(C, B, [[0.027, 0], [0.027, 0.006], [0.022, 0.011]], L.hard, { n: 22 }); lathe(C, B, [[0.0225, 0.01], [0.0235, 0.02], [0.021, 0.031], [0.0135, 0.0395], [0, 0.0425]], L.dark, { n: 22 }); lathe(C, B, [[0.0238, 0.0205], [0.0243, 0.0225], [0.0236, 0.0245]], L.satin, { n: 22 }); for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; tube(C, (t) => B(Math.cos(a) * mix(0.0231, 0.0219, t), Math.sin(a) * mix(0.0231, 0.0219, t), 0.0265 + (i % 3 ? 0.002 : 0.004) * t), 0.0007, i ? L.mark : L.warn, { n: 1, around: 4, ends: false }); } });
+  // A compass before the windscreen: a white ring with black marks and a red one for north, between a black foot and a black cap.
+  upTo(1, () => { const B = lying([-0.085, 1.303, 0.468]); lathe(C, B, [[0.027, 0], [0.027, 0.006], [0.0235, 0.0105]], L.hard, { n: 22 }); lathe(C, B, [[0.0235, 0.0105], [0.0235, 0.027]], L.mark, { n: 22 }); lathe(C, B, [[0.0246, 0.027], [0.0235, 0.0315], [0.0175, 0.0385], [0, 0.0415]], L.hard, { n: 22 });
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU, big = i % 3 === 0, q = on(B(Math.cos(a) * 0.0236, Math.sin(a) * 0.0236, big ? 0.0185 : 0.0215), { turn: 0 }), out = [Math.cos(a), Math.sin(a)], mid = B(0, 0, 0), way = sub(B(out[0], out[1], 0), mid), side = sub(B(-out[1], out[0], 0), mid), w = big ? 0.0021 : 0.0011, h = big ? 0.0062 : 0.0035, at = (u, v) => q(0, 0, 0).map((x, k) => x + side[k] * u + UP[k] * v + way[k] * 0.0004); k.quad(C, at(-w, -h), at(w, -h), at(w, h), at(-w, h), way, way, way, way, i ? L.dull : L.warn); } });
 }
 
 // ------------------------------------------------------------------ the four dials under their hood
-/** Middle and radius of each, on DIALS: gear, revs, speed, way. */
-export const RINGS = [[-0.134, -0.013, 0.0285], [-0.0515, 0.004, 0.0465], [0.0515, 0.004, 0.0465], [0.134, -0.013, 0.0285]];
+/** Middle and radius of each, on DIALS: gear, revs, speed, way. So low and so close together that the rim of the wheel, seen from the driver's eyes, runs round all four. And how far it stands out: the small ones reach down to the edge of the dash. */
+export const RINGS = [[-0.124, -0.035, 0.0265, 0.008], [-0.0485, -0.003, 0.0435, 0], [0.0485, -0.003, 0.0435, 0], [0.124, -0.035, 0.0265, 0.008]];
 function dials(k) {
   const { L, sheet, plate, tube, lathe, seam, n, level } = k, C = 'cabin', soft = (x, p) => Math.sign(x) * Math.abs(x) ** p;
   const arch = (a, w, h, y0 = 1.19) => [0.385 + w * soft(Math.cos(a), 0.62), y0 + h * Math.max(0, Math.sin(a)) ** 0.62], lip = (a) => 0.33 + 0.03 * (1 - Math.sin(a)) ** 1.4;
@@ -76,7 +77,7 @@ function dials(k) {
   // The plate: black, with a ring of silver round each dial. The pictures lie on it.
   const count = n(28, 10), line = even(count).map((t) => { const [x, y] = arch(t * Math.PI, 0.186, 0.14); return [0.385 - x, y - 1.262]; }).reverse();
   plate(C, moved(DIALS, 0, 0, -0.006), line, L.dark, { d: 0.007, b: 0.001, n: 1, sides: false });
-  for (const [u, v, r] of RINGS) lathe(C, moved(DIALS, u, v, 0), level > 1 ? [[r + 0.006, 0], [r + 0.002, 0.009], [r - 0.001, 0.001]] : [[r + 0.0065, 0], [r + 0.0065, 0.0065], [r + 0.0045, 0.0092], [r + 0.0015, 0.0092], [r, 0.0068], [r - 0.0012, 0.0014]], (b) => (level < 2 && b === 4 ? L.hard : L.satin), { n: 41 });
+  for (const [u, v, r, out] of RINGS) lathe(C, moved(DIALS, u, v, out), level > 1 ? [[r + 0.006, -out], [r + 0.002, 0.009], [r - 0.001, 0.001]] : [[r + 0.0065, -out], [r + 0.0065, 0.0065], [r + 0.0045, 0.0092], [r + 0.0015, 0.0092], [r, 0.0068], [r - 0.0012, 0.0014]], (b) => (level < 2 && b === 4 ? L.hard : L.satin), { n: 41 });
 }
 
 // ------------------------------------------------------------------ the middle: screen, vents, switches, climate
@@ -301,7 +302,9 @@ function roof(k) {
   sheet(S, 4, n(4, 2), (u, v) => { const x = mix(0.72, -0.72, u); return [x, mix(1.655, lining(x, -1.62) + 0.012, v), mix(-1.648, -1.618, v)]; }, L.lining, { face: MID });
   frame(S, on([0, 1.436, -1.688], { turn: Math.PI, lean: 0.075 }), box(1.18, 0.53, 0.05, 3), box(1.07, 0.445, 0.04, 3), L.hard, { d: 0.014, b: 0.005, sides: false });
   // The mirror, on its foot at the glass.
-  const M = on([0, 1.602, 0.262], { turn: 0.24, lean: -0.05 }); block(S, moved(M, 0, 0, -0.0185), 0.246, 0.072, 0.034, 0.019, L.hard, { round: 2 }); frame(S, M, box(0.244, 0.07, 0.028, level > 1 ? 10 : 4), box(0.23, 0.058, 0.023, level > 1 ? 10 : 4), L.dark, { d: 0.0045, b: 0.002, n: level > 1 ? 1 : 2 });
+  const M = on([0, 1.602, 0.262], { turn: 0.24, lean: -0.05 }); if (level < 2) block(S, moved(M, 0, 0, -0.0185), 0.246, 0.072, 0.034, 0.019, L.hard, { round: 2 });
+  else { plate(S, on([0, 1.602, 0.262], { turn: 0.24 + Math.PI, lean: 0.05 }), box(0.242, 0.068, 0.026, 7), L.hard, { d: 0.034, b: 0.012 }); plate(S, moved(M, 0, 0, -0.001), box(0.238, 0.064, 0.026, 7), L.dull, { d: 0, b: 0, sides: false }); } // (a box would stand out round the frame)
+  frame(S, M, box(0.244, 0.07, 0.028, level > 1 ? 7 : 4), box(0.23, 0.058, 0.023, level > 1 ? 7 : 4), L.rubber, { d: 0.0045, b: 0.002, n: level > 1 ? 1 : 2, sides: level < 2 });
   tube(S, curve([M(0, 0.012, -0.026), M(0, 0.032, -0.046), [0, 1.655, 0.352]]), [0.0105, 0.008], L.hard, { n: 6, around: 8, ends: false }); block(S, (u, v, w = 0) => [u, 1.662 + v, 0.344 - w], 0.062, 0.034, 0.036, 0.01, L.hard, { round: 1 });
 }
 

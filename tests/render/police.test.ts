@@ -91,7 +91,7 @@ describe('paint and mountings on every car', () => {
   let sheet: Livery['sheet'];
   beforeAll(() => {
     const livery = new Livery();
-    CAR_IDS.forEach((id, i) => { const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, places = placesOf(maps); livery.add(i, maps, places); cars.push({ id, maps, places, kit: buildKit(maps, places, SHAPES[id].width) }); });
+    CAR_IDS.forEach((id, i) => { const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, places = placesOf(maps, id); livery.add(i, maps, places); cars.push({ id, maps, places, kit: buildKit(maps, places, SHAPES[id].width) }); });
     livery.numbers(); sheet = livery.sheet;
   });
   const at = (x: number, y: number): number => Math.floor(y * LIVERY.perMetre) * sheet.w + Math.floor(x * LIVERY.perMetre);

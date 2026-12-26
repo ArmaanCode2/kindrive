@@ -182,7 +182,7 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 }
 
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
-const THIRD: Partial<Record<CarId, { y: number; z: number; half?: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, wrangler: { y: 1.46, z: -1.824 }, ferrari: { y: 1.09, z: -0.545, half: 0.19 } };
+const THIRD: Partial<Record<CarId, { y: number; z: number; half?: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, wrangler: { y: 1.46, z: -1.824, half: 0.055 }, ferrari: { y: 1.09, z: -0.545, half: 0.19 } };
 /** Where the lamps of a car shine from, if not from the middle of the box round them: x and y of headlamp and tail lamp. (Where its indicators are: indicators.ts.) */
 const SHINE: Partial<Record<CarId, Partial<LampPlaces>>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972] }, wrangler: { head: [0.479, 0.987], tail: [0.72, 1.041] }, ferrari: { head: [0.822, 0.5615], tail: [0.72, 0.811] } };
 
