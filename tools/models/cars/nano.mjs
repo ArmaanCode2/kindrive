@@ -269,7 +269,8 @@ function behindDoors(doors, level) {
   const band = (l) => { for (let i = 0; i + 1 < l.length; i++) if (l[i] && l[i + 1]) out.push(...face([l[i][0], l[i + 1][0], l[i + 1][1], l[i][1]], [1, 0, 0], L.hole)); };
   for (const z of [0, 1]) {
     const list = doors.filter((t) => { const m = (t.v[0][2] + t.v[1][2] + t.v[2][2]) / 3; return t.v[0][0] > 0 && (z ? m < -0.21 : m > -0.21); }), x = (p) => p[0] - deep;
-    for (const way of [-1, 1]) band(Array.from({ length: rows }, (_, i) => { const y = 0.36 + 0.76 * i / (rows - 1), p = last(list, 2, y, way); return p ? [[x(p), y, p[2] + way * (on - half)], [x(p), y, p[2] + way * (on + half)]] : null; }));
+    // (On Low the line between the two doors is one line, and ends under the windows.)
+    for (const way of [-1, 1]) if (level < 2 || z || way > 0) band(Array.from({ length: rows }, (_, i) => { const y = 0.36 + (level > 1 && z && way > 0 ? 0.68 : 0.76) * i / (rows - 1), p = last(list, 2, y, way); return p ? [[x(p), y, p[2] + way * (on - half)], [x(p), y, p[2] + way * (on + half)]] : null; }));
     band(Array.from({ length: columns }, (_, i) => { const at = (z ? -1.08 : -0.22) + 0.88 * i / (columns - 1), p = last(list, 1, at, -1); return p && p[1] < 0.7 ? [[x(p), p[1] - on + half, at], [x(p), p[1] - on - half, at]] : null; }));
   }
   return pair(out);
