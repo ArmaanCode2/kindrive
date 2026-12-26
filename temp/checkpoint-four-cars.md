@@ -7,9 +7,9 @@ The owner's go for all four stands (2026-12-25): Alto, Wrangler, Nano, Ferrari, 
 | Car | Branch | State |
 |---|---|---|
 | Alto | `car-alto`, in `main` | done: two reviews and a second look by both (Claude, Gemini), repaired; 3494 tests, types, build pass in the cloud (7b9cf4a) |
-| Wrangler | `car-wrangler`, first state in `main` (f5d340d) | 3553 tests, types and build pass; both reviews are in, repairs being made (`notes/wrangler-repairs.md` beside the pictures), then a second look, cloud run, into `main` again |
-| Nano | `car-nano` | built, 3555 tests pass (c183b98); both reviews are in, repairs being made (list beside the pictures, `notes/nano-repairs.md`), then a second look |
-| Ferrari | `car-ferrari` | built (0c1d299), cloud run and both reviews running; then one list of repairs, a second look, merge `main` (its branch does not have the Wrangler yet; `policePaint.ts` was changed by Nano and Ferrari) |
+| Wrangler | `car-wrangler`, in `main` (c00ef62) | 3635 tests, types, build pass; second look by both is in; last small repairs on its branch (black shard at the right rear corner of the roof, slits round the rear window, open ends of the Low bumper, darker steps), then a cloud run and `main` |
+| Nano | `car-nano`, in `main` (195496a) | done: two reviews, a second look by both, repaired; 3705 tests, types, build pass |
+| Ferrari | `car-ferrari` | built, both reviews in, being repaired (`notes/ferrari-repairs.md` beside the pictures); then the second look, a cloud run, `main` (merge the Nano: lists end with nano, ferrari) |
 
 Each branch has its working copy under `.claude/worktrees/` (the copy for `car-nano` is `car-nano-build`; the folder `car-nano` holds `car-alto`; `review` is for the reviewers, it holds only copies). In them `node_modules` and `car_models` are links: take the links away before a copy is removed.
 
