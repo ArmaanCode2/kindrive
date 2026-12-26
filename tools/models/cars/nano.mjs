@@ -348,7 +348,7 @@ const clothAt = [null, null, null, null];
 function checked(level) {
   if (clothAt[level]) return clothAt[level];
   const calm = (q, count, error) => plainCloth({ ...q, i: MeshoptSimplifier.simplifyWithAttributes(q.i, q.p, 3, q.a, 5, [0.05, 0.05, 0.05, 0, 0], null, Math.min(q.i.length, count * 3), error, ['ErrorAbsolute', 'Permissive'])[0] }).map((t) => ({ ...t, mat: L.grey }));
-  if (level > 2) { clothAt[3] = cloth.filter((q) => q.i.length > 900).flatMap((q) => checks(q, 0.08, PERIOD * 4)); console.log("cloth 3", clothAt[3].length); return clothAt[3]; }
+  if (level > 2) { clothAt[3] = cloth.filter((q) => q.i.length > 900).flatMap((q) => checks(q, 0.08, PERIOD * 4)); console.log('cloth 3', clothAt[3].length); return clothAt[3]; }
   const door = (q) => q.hi[0] - q.lo[0] < 0.05, rear = (q) => q.hi[2] < -0.5, list = cloth.flatMap((q) => (level > 1 && (door(q) || rear(q) && q.hi[1] < 0.8) ? calm(q, 20, 0.01) : checks(q, rear(q) ? [0.0015, 0.008, 0.012][level] : [0.0018, 0.022, 0.045][level], level > 1 ? PERIOD * 2 : PERIOD))), sight = seen(list, room, around(level ? 24 : 40, level ? 0 : -0.2), level > 1 ? EYES.slice(0, 2) : EYES, 0.003);
   const l = list.filter((_, i) => sight[i]); console.log('cloth', level, list.length, '->', l.length); return (clothAt[level] = l);
 }
@@ -396,7 +396,9 @@ const smoothPaint = (level) => { const l = all.filter((t) => t.mat === MAT.paint
  */
 const DROP = [[0.6921, 0.829, 0.862], [0.6918, 0.845, 0.84], [0.6922, 0.855, 0.81], [0.6939, 0.853, 0.778], [0.6961, 0.84, 0.762], [0.6978, 0.825, 0.764], [0.6976, 0.816, 0.785], [0.6957, 0.817, 0.82]];
 function small(level) {
-  if (level > 2) return []; const out = [], middle = [0, 1, 2].map((k) => DROP.reduce((v, p) => v + p[k], 0) / DROP.length), at = (i, by, x) => { const p = DROP[i % DROP.length]; return [p[0] + x, middle[1] + (p[1] - middle[1]) * by, middle[2] + (p[2] - middle[2]) * by]; };
+  // (From far away the lens alone would be too dark at night.)
+  if (level > 2) return pair(face(Array.from({ length: 6 }, (_, i) => [0.455 + 0.03 * Math.cos(i * Math.PI / 3), 0.812 + 0.03 * Math.sin(i * Math.PI / 3), 1.244]), [0, 0, 1], MAT.head));
+  const out = [], middle = [0, 1, 2].map((k) => DROP.reduce((v, p) => v + p[k], 0) / DROP.length), at = (i, by, x) => { const p = DROP[i % DROP.length]; return [p[0] + x, middle[1] + (p[1] - middle[1]) * by, middle[2] + (p[2] - middle[2]) * by]; };
   const away = (i) => { const p = at(i, 1, 0), q = [0, p[1] - middle[1], p[2] - middle[2]], d = Math.hypot(...q); return q.map((x) => x / d); }, rows = level ? [[1, -0.005], [0.9, 0.0045]] : [[1, -0.004], [0.96, 0.002], [0.72, 0.0052]];
   for (let k = 0; k + 1 < rows.length; k++) for (let i = 0; i < DROP.length; i++) { const lean = k ? 1.6 : 0.5, n = [i, i + 1, i + 1, i].map((j) => { const a = away(j), d = Math.hypot(1, lean); return [lean / d, a[1] / d, a[2] / d]; }); out.push(...face([at(i, ...rows[k]), at(i + 1, ...rows[k]), at(i + 1, ...rows[k + 1]), at(i, ...rows[k + 1])], [lean, n[0][1], n[0][2]], MAT.amber, n)); }
   out.push(...face(DROP.map((_, i) => at(i, ...rows.at(-1))), [1, 0, 0], MAT.amber));
@@ -505,8 +507,8 @@ const wheel = (level) => wheelLevel(rims, WHEEL, [[[[L.steel], 3400]], [], [], [
  * wall. And on High a dark disc behind the holes of the model's steel, through which one saw the grass. (In shares of the model's rim: see `nearer`.)
  */
 function trim(level) {
-  if (level > 2) return []; const n = [48, 30, 18][level], full = WHEEL.radius * 0.825, ring = (line, mat) => solid(new THREE.LatheGeometry(line.map(([a, x]) => new THREE.Vector2(a, WHEEL.at[0] + x)), n), mat, new THREE.Matrix4().makeRotationZ(-Math.PI / 2).setPosition(0, WHEEL.at[1], WHEEL.at[2])).map((t) => (t.n[0][0] + t.n[1][0] + t.n[2][0] < 0 ? flipped(t) : t));
-  return [...ring([[0.945 * full, 0.0715], [0.972 * full, 0.0745], [1.012 * full, 0.0738]], L.clad), ...(level ? [] : ring([[0.1095, 0.0565], [0.1375, 0.0385]], L.hole))];
+  if (level > 2) return []; const n = [48, 25, 18][level], full = WHEEL.radius * 0.825, ring = (line, mat) => solid(new THREE.LatheGeometry(line.map(([a, x]) => new THREE.Vector2(a, WHEEL.at[0] + x)), n), mat, new THREE.Matrix4().makeRotationZ(-Math.PI / 2).setPosition(0, WHEEL.at[1], WHEEL.at[2])).map((t) => (t.n[0][0] + t.n[1][0] + t.n[2][0] < 0 ? flipped(t) : t));
+  return [...ring(level ? [[0.945 * full, 0.0732], [1.012 * full, 0.0743]] : [[0.945 * full, 0.0715], [0.972 * full, 0.0745], [1.012 * full, 0.0738]], L.clad), ...(level ? [] : ring([[0.1095, 0.0565], [0.1375, 0.0385]], L.hole))];
 }
 /** The steering wheel for Low: hub and spokes of the model, and a ring round them. In its own space (bakeCar.mjs: its rim has the radius 1, and it looks to -Z). */
 function steering() {

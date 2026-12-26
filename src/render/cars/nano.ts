@@ -41,10 +41,10 @@ function draw(g: CanvasRenderingContext2D, s: DashState): void {
   g.lineWidth = BAND.wide; const lit = (s.rpm / BAND.full) * BAND.n;
   for (let i = 0; i < BAND.n && i < lit; i++) { const at = ((i + 0.5) / BAND.n) * BAND.full; g.strokeStyle = at > s.redline * 0.97 ? HOT : at > s.redline * 0.8 ? '#ffc23d' : WARM; piece(g, i); }
   g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillStyle = INK; g.font = `700 176px ${FONT}`; g.fillText(String(Math.round(speedOf(s))), BAND.x, 210);
+  g.fillStyle = INK; g.font = `700 160px ${FONT}`; g.fillText(String(Math.round(speedOf(s))), BAND.x, 216);
   g.fillStyle = hot ? HOT : INK; g.font = `700 88px ${FONT}`; g.fillText(gearOf(s), BAND.x - 104, 372);
   g.fillStyle = INK; g.font = `600 46px ${FONT}`; g.fillText(wayOf(s), BAND.x + 62, 380);
-  if (s.hazard) arrows(g, BAND.x, 104, 110, 20);
+  if (s.hazard) arrows(g, BAND.x, 308, 170, 20);
   // ---- the screen. The driver's right arm is before its near end: there is only the check of the seats, then the map, and who is there at the free end.
   const [x, y, w, h] = MAP, left = 88, right = 150, end = x + w - right / 2 - 4;
   g.fillStyle = '#0a0906'; g.fillRect(x, y, w, h); g.save(); g.translate(x + 66, y + 24); g.rotate(Math.PI / 2); check(g, 0, 0, 10, 20); g.restore();

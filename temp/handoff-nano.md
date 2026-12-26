@@ -15,13 +15,13 @@ Branch `car-nano`, with `main` in it (the Wrangler is the eighth car, the Nano t
 | Police | orange shreds on the sill, a white strip under the rear bumper, the handle in the L, aerials on the rear window | all gone; the word is 0.27 m high and stays below the handles |
 | Wheel arch | dark block under the rear bumper | `ARCH` -0.12, the wall behind the wheel ends there, too |
 | Rear window from inside | a gap in its lower edge, a loose arrowhead | an edge by hand (`ledge`), without the wiper and its mount |
-| Displays | friends and red digits behind the right arm | friends at the free end, the way is seen; the red speed is still behind the arm, but the same number is large in the dials |
-| Dials | small numbers, gear at the edge | larger, gear further in |
+| Displays | friends and red digits behind the right arm | friends at the free end, the way is seen; 270 km/h and 1000.0 km stand clear of each other |
+| Dials | small numbers, gear at the edge | larger, gear further in; the hazard arrows beside the unit, no longer on the numbers |
 | Lamps | lens a white disc by day, tail lamps looked lit | clear lens with a small bright middle; darker red; brake glow at 1.15 m; no line across the tail lamp any more (the model has none) |
 | Fog lamp behind, exhaust | splinters, corners | ribs and a round pipe by hand on every level |
 | Low | creases on nose and doors, door lines broken, torn fog lamps | paint thinned by how it bends, lines laid on the paint as it is (`doorLines`), each lamp with a share of its own, no rear wiper, large checks on the seats from outside |
 
-Left as it is: the fog lamps ahead have no dark bezel (the model has none); two wipers from the seat and the roof number behind the light bar are the same in all cars.
+Left as it is: the speed in the red line is still behind the driver's right arm (the line is shorter than the arm is wide there; the same number is large in the dials); the fog lamps ahead have no dark bezel (the model has none); two wipers from the seat and the roof number behind the light bar are the same in all cars.
 
 ## Not done
 
@@ -42,8 +42,8 @@ Left as it is: the fog lamps ahead have no dark bezel (the model has none); two 
 | File | Change | Effect on the older cars |
 | --- | --- | --- |
 | `render/interior.ts`, `render/cockpit.ts`, `render/cars/inside.ts`, `game/game.ts` | `uCoat`, `setPaint`, `painted`: the car's own colour inside | none: white for every car that does not ask |
-| `render/policePaint.ts` | `Places.small`, true only where the paint runs on past both arches: where the doors end, the word below the handles, a white sill, nothing white under the bumpers; for a steep bonnet: the word on the picture from ahead | none: the whole paint picture is the same to the last point for all eight older cars |
-| `render/policeKit.ts` | on such a small car the aerials go forward until they stand on paint | none |
+| `render/policePaint.ts` | `Places.small`, true only where the paint runs on past both arches: where the doors end, the word below the handles, a white sill, nothing white under the bumpers; for a steep bonnet: the word on the picture from ahead | none: places and the whole paint picture are the same to the last point for all eight older cars |
+| `render/policeKit.ts` | on such a small car the aerials go forward until they stand on paint, at the rear edge of the roof | none: every point of the kit is the same for all eight older cars |
 | `render/playerModels.ts` | the wall behind a wheel ends with the lining where `ARCH` is below 0 | none: only the Nano has that |
 | `tests/render/police.test.ts` | the word on the bonnet is at least a tenth of the car's width high, never asked to be over 0.15 m; new: a word read from ahead stands whole on both pictures | the limit stays 0.15 m from 1.5 m width on |
 | `tools/models/rounder.mjs` | arcs where a model has corners | none |
@@ -59,7 +59,7 @@ Left as it is: the fog lamps ahead have no dark bezel (the model has none); two 
 - LEAN 0.21, 0.4, 0.2: 80 mm of room round the eyes (over 70), eyes 90 mm beside the drawn head (under 100), neighbour 121 mm. For this the backs of the front seats get narrower toward the head (`taper`).
 - Middle mirror: 0, 1.385, 0.45, 0.236 x 0.06, turn 0.24, lean -0.05; the same numbers stand in the recipe (`GLASS`). Door mirror: 0.7897, 1.1297, 0.506, 0.152 x 0.103.
 - Police words: doors 0.27 m high, bonnet 0.15 (at a height of 0.95 m; the test wants over 0.1496, so look at it after every bake), boot 0.14.
-- Triangles, High / Medium / Low / far: body 43062 / 14943 / 6435 / 1258; glass 550 / 550 / 420 / 90; wheel 4876 / 1568 / 432 / 58; inside 59262 / 21536 / 6493 / 1431; steering wheel 7564 / 3400 / 844 / 99; roof 3361 / 3000 / 858 / 200. All inside the limits, with only a few left for body and inside on Low.
+- Triangles, High / Medium / Low / far: body 43062 / 14943 / 6435 / 1266; glass 550 / 550 / 420 / 90; wheel 4876 / 1498 / 396 / 58; inside 59262 / 21536 / 6493 / 1431; steering wheel 7564 / 3400 / 844 / 99; roof 3361 / 3000 / 858 / 200. All inside the limits, with only a few left for wheel (Medium and Low), body and inside (Low).
 - On the way to a player: Low and far 152 kB, Medium 327 kB, High 759 kB.
 - The inside of Low is also what one sees through the windows from outside, on every level: look at both after a change there.
 
