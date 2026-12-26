@@ -9,7 +9,7 @@ The owner's go for all four stands (2026-12-25): Alto, Wrangler, Nano, Ferrari, 
 | Alto | `car-alto`, in `main` | done: two reviews and a second look by both (Claude, Gemini), repaired; 3494 tests, types, build pass in the cloud (7b9cf4a) |
 | Wrangler | `car-wrangler`, in `main` (afd4775) | done: two reviews, a second look by both, repaired; 3705 tests, types, build pass |
 | Nano | `car-nano`, in `main` (195496a) | done: two reviews, a second look by both, repaired; 3705 tests, types, build pass |
-| Ferrari | `car-ferrari` (fe87d32) | repaired after two reviews, holds `main` up to 2947678; cloud run and second look going on; then last repairs, cloud run, `main` |
+| Ferrari | `car-ferrari`, in `main` (4e3d277) | done: two reviews, a second look by both, repaired; 3774 tests, types, build pass |
 
 Each branch has its working copy under `.claude/worktrees/` (the copy for `car-nano` is `car-nano-build`; the folder `car-nano` holds `car-alto`; `review` is for the reviewers, it holds only copies). In them `node_modules` and `car_models` are links: take the links away before a copy is removed.
 
@@ -17,7 +17,15 @@ Each branch has its working copy under `.claude/worktrees/` (the copy for `car-n
 
 The owner: the indicators "are not realistic and are just rectangles"; find where they really sit on each car, put the light there, and let it start like a progress bar and end with a cut. Branch `indicators` (working copy `.claude/worktrees/indicators`): the light is a mesh in the shape of the lens, laid on the bodywork, one table per car, one function of time (fills in 200 to 250 ms, holds, goes out at once; 760 ms a period as before), dash arrows and sound in step with it. Cars without an entry get one from their lamps. In `main` since 2026-12-26 (c623cb9), for all ten cars; a car that joins follows `temp/indicators-new-cars.md`. It goes into `main` before the last three cars; each of them then adds its own entry. Not part of it: a key for left and right, and the traffic's indicators (to be suggested to the owner).
 
-## Go on like this
+## Go on like this (2026-12-26, evening: all four are in `main`, the big check is done)
+
+1. The owner is asked for one finished build on the PC. After the yes: `npm run build` through `capped.mjs`, look at it as section 9 of `temp/handoff-four-cars.md` says (first start on Low in a fresh profile, a room with two pages, each new car once), let the owner try it and listen to the four engines.
+2. A short report, then the question about going live. After that yes: a clean commit, `CLAUDE.md` says how.
+3. Take the working copies away (links `node_modules` and `car_models` first).
+
+What was checked and the numbers: the row "Four new cars" in `PROGRESS.md`. The points below are from the time of building; all of them are dealt with but the engine sounds.
+
+## How it was done
 
 1. `git worktree list`, `git status` in each copy, read the three handoffs.
 2. Finish each car (its handoff says what is missing). One heavy run at a time each, all share the processor limit: 60 % since 2026-12-25, set by the owner (`CLAUDE.md` still says 40 %, the owner has been asked whether to change it).
