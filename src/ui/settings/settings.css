@@ -455,7 +455,7 @@ dialog.settings:focus {
 /* How long this browser keeps what is saved: asked once (keepDialog.ts), and a row under Display. */
 dialog.keep {
   box-sizing: border-box;
-  width: min(440px, calc(100vw - 32px));
+  width: min(490px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   margin: auto;
   padding: 20px;
