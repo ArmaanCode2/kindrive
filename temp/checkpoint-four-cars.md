@@ -9,7 +9,7 @@ The owner's go for all four stands (2026-12-25): Alto, Wrangler, Nano, Ferrari, 
 | Alto | `car-alto`, in `main` | done: two reviews and a second look by both (Claude, Gemini), repaired; 3494 tests, types, build pass in the cloud (7b9cf4a) |
 | Wrangler | `car-wrangler`, in `main` (afd4775) | done: two reviews, a second look by both, repaired; 3705 tests, types, build pass |
 | Nano | `car-nano`, in `main` (195496a) | done: two reviews, a second look by both, repaired; 3705 tests, types, build pass |
-| Ferrari | `car-ferrari`, in `main` (4e3d277) | done: two reviews, a second look by both, repaired; 3774 tests, types, build pass |
+| Ferrari | `car-ferrari`, in `main` (eabe8dd) | done: two reviews, a second look by both, repaired; 3774 tests, types, build pass |
 
 Each branch has its working copy under `.claude/worktrees/` (the copy for `car-nano` is `car-nano-build`; the folder `car-nano` holds `car-alto`; `review` is for the reviewers, it holds only copies). In them `node_modules` and `car_models` are links: take the links away before a copy is removed.
 
