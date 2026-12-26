@@ -36,9 +36,9 @@ export function outside(k, L) {
     { const P = beside(s, 0.9145, 0.905, 1.7465); upTo(1, () => lathe(B, P, [[0.034, -0.004], [0.034, 0.004], [0.0315, 0.006], [0.0285, 0.004]], L.dark, { n: 28 })); upTo(2, () => steps(P, 0.029, 0.8)); }
     // ---- a fog lamp in the bumper.
     { const P = ahead(s * FOG[0], FOG[1], FOG[2]);
-      upTo(2, () => lathe(B, P, level < 2 ? [[0.0478, -0.004], [0.0478, 0.009], [0.045, 0.0125], [0.0418, 0.009], [0.0412, 0.001]] : [[0.0478, 0.009], [0.0412, 0.004]], L.socket, { n: 32 }));
+      upTo(2, () => lathe(B, P, level < 2 ? [[0.0478, -0.004], [0.0478, 0.009], [0.045, 0.0125], [0.0418, 0.009], [0.0412, 0.001]] : [[0.0478, 0.006], [0.0412, 0.015]], L.socket, { n: 32 }));
       upTo(1, () => { lathe(B, P, [[0.0412, 0.004], [0.0375, -0.012], [0.028, -0.023], [0.015, -0.027]], L.bowl, { n: 32 }); lathe(B, P, [[0.0165, -0.027], [0.0165, -0.006], [0.0125, -0.0005], [0, 0.0015]], MAT.head, { n: 20 }); nub(B, moved(P, 0, 0, -0.015), 0.078, 0.006, 0.007, L.socket); });
-      if (level > 1) { lathe(B, P, [[level > 2 ? 0.0478 : 0.0412, 0.004], [0.02, -0.004]], L.bowl, { n: 28 }); lathe(B, P, [[0.02, -0.004], [0, 0.0015]], MAT.head, { n: 20 }); }
+      if (level > 1) { const up = level > 2 ? 0 : 0.0105; lathe(B, P, [[level > 2 ? 0.0478 : 0.0412, 0.004 + up], [0.02, up - 0.001]], L.bowl, { n: 28 }); lathe(B, P, [[0.02, up - 0.001], [0, up + 0.0025]], MAT.head, { n: 20 }); } // (on Low before the simple bumper, which bulges a little)
     }
     // ---- a tail lamp: a black frame that stands out, a red box with a frame of light and a bulb in its bowl, a clear one for going back.
     { const P = behind(s * TAIL[0], TAIL[1], TAIL[2]), up = 0.0245, low = -0.066;
@@ -94,6 +94,9 @@ export function outside(k, L) {
       sheet(B, 1, 1, (u, v) => [s * 0.752, mix(0.58, 1.2, v), mix(0.37, 0.5, u)], L.hole, { face: [s * 6, 1, 0.4] });
       sheet(B, level > 1 ? 3 : 6, 1, (u, v) => { const z = mix(0.2, -0.64, u); return [s * mix(0.718, 0.655, v), mix(1.7, 1.752 + 0.02 * Math.min(1, 2 * u), v), z]; }, L.hole, { face: [s * 6, 0.2, -0.2] });
     }
+    // (Over the front wheels on Low, where little is left of what is under the bonnet.)
+    if (level > 1) for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * mix(0.585, 0.665, u), mix(1.22, 1.7, v), mix(-1.676, -1.622, v)], L.hole, { face: [0, 1.4, -9] }); // (beside the rear window)
+    if (level > 1) for (const s of [1, -1]) sheet(B, 1, 1, (u, v) => [s * mix(0.63, 0.575, u), mix(0.72, 1.035, v), mix(0.72, 1.74, u)], L.hole, { face: [s * 6, 0.9, 1.2] });
     sheet(B, 1, 1, (u, v) => [mix(-0.07, 0.07, u), mix(1.66, 1.735, v), mix(0.355, 0.307, v)], L.hole, { face: [0, 2, 9] }); // (where the foot of the mirror sits in the windscreen)
     sheet(B, 2, 1, (u, v) => [mix(-0.6, 0.6, u), mix(1.67, 1.765, v), mix(-1.642, -1.605, v)], L.hole, { face: [0, 1, -9] });
   });
@@ -152,8 +155,9 @@ export function wheel(k, L, at) {
   if (level < 2) plate(W, (u, v, w) => S(u, v, w - 0.034), star(), L.pocket, { d: 0.036, b: 0.001, n: 1 });
   else { const o = star(), mid = P(0, 0, 0); o.forEach((p, i) => { const q = o[(i + 1) % o.length], l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, m = P((q[1] - p[1]) / l, (p[0] - q[0]) / l, 0).map((x, j) => x - mid[j]); k.quad(W, S(...p, -0.034), S(...q, -0.034), S(...q, 0.001), S(...p, 0.001), m, m, m, m, L.pocket); }); }
   plate(W, S, star(-0.0006), L.alloy, { d: 0.0075, b: 0.003, n: 2 });
-  // A dark groove down each spoke.
-  upTo(2, () => { for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / 5, c = Math.cos(a), s = Math.sin(a), G = (u, v, w = 0) => S(c * u - s * v, s * u + c * v, w + 0.0071); plate(W, G, corners([[0.094, -0.0075], [0.194, -0.0165], [0.194, 0.0165], [0.094, 0.0075]], level < 2 ? 0.006 : 0, n(4)), L.pocket, { d: 0.0009, b: 0.0006, n: 1, sides: false }); } });
+  // A dark groove down each spoke. (On Low the spokes run straight from the hub to the edge: over the dish, and the grooves with them.)
+  const flat = (u, v) => { const [a, b] = [dish(0.0924, 0), dish(0.2215, 0)]; return 0.0012 + a + (b - a) * (u - 0.086) / 0.13 - dish(u, v); };
+  upTo(2, () => { for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / 5, c = Math.cos(a), s = Math.sin(a), G = (u, v, w = 0) => S(c * u - s * v, s * u + c * v, w + 0.0071 + (level > 1 ? flat(u, v) : 0)); plate(W, G, corners([[0.094, -0.0075], [0.194, -0.0165], [0.194, 0.0165], [0.094, 0.0075]], level < 2 ? 0.006 : 0, n(4)), L.pocket, { d: 0.0009, b: 0.0006, n: 1, sides: false }); } });
   lathe(W, P, level < 2 ? [[0.034, 0.078], [0.034, 0.0905], [0.0315, 0.0935], [0.0285, 0.0935], [0.027, 0.0925], [0.018, 0.0955], [0, 0.097]] : [[0.034, 0.078], [0.031, 0.0935], [0, 0.097]], L.alloy, { n: level === 1 ? 25 : 28 });
   upTo(1, () => {
     for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + i * 2 * Math.PI / 5, N = (u, v, w = 0) => S(Math.cos(a) * 0.0615 + u, Math.sin(a) * 0.0615 + v, w + 0.0075); upTo(0, () => lathe(W, N, [[0.0135, 0], [0.0132, 0.0012], [0.0098, 0.0014]], L.pocket, { n: 16 })); k.lathe(W, N, [[0.0098, 0], [0.0098, 0.013], [0.0075, 0.0165], [0, 0.0175]], MAT.disc, { n: level ? 13 : 6 }); }

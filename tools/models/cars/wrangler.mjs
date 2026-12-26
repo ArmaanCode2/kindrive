@@ -14,7 +14,7 @@ const EYE = [0.385, 1.51, -0.13];
 export const WHEEL = { at: [0.7875, 0.408, 1.3855], radius: 0.408, width: 0.257 };
 
 /** Small things that stand on the bodywork: hinges and handle of the tailgate, handles of the doors, latches and stops of the bonnet, hooks. Made simple they fall to splinters, so on Low each is a plain box. */
-const SMALL = [[0.27, 0.65, 0.74, 1.12, -1.77, -1.71], [0.8, 0.86, 1.09, 1.16, -0.41, -0.17], [0.57, 0.68, 1.03, 1.16, 1.62, 1.69], [0.37, 0.4, 0.7, 0.78, 1.98, 2.05], [0.5, 0.63, 0.43, 0.51, -1.89, -1.76], [0.43, 0.5, 0.85, 1.09, -1.78, -1.7], [0.29, 0.34, 1.23, 1.28, 1.08, 1.13], [0, 0.07, 1.23, 1.26, 1.17, 1.21]];
+const SMALL = [[0.27, 0.65, 0.74, 1.12, -1.77, -1.71], [0.8, 0.86, 1.09, 1.16, -0.41, -0.17], [0.57, 0.68, 1.03, 1.16, 1.62, 1.69], [0.37, 0.4, 0.7, 0.78, 1.98, 2.05], [0.5, 0.63, 0.43, 0.51, -1.89, -1.76], [0.43, 0.5, 0.85, 1.09, -1.78, -1.7], [0.29, 0.34, 1.23, 1.28, 1.08, 1.13], [0, 0.07, 1.23, 1.26, 1.17, 1.21], [0.35, 0.45, 1.61, 1.77, -1.7, -1.62]];
 /** Marks on a material while the bodywork is sorted: such a small thing; the ribs of the roof, which must not be made rounder. */
 const THING = 1000, RIB = 2000, things = new Map();
 
@@ -76,7 +76,7 @@ export default {
     smooth(bins.body, 0.94); gaps(bins.body);
     // (The ribs of the roof end a little earlier than on the model: behind them the word of the police car lies flat.)
     ribs = bins.body.filter((t) => t.mat >= RIB).map((t) => ({ ...t, mat: t.mat - RIB, v: t.v.map(([x, y, z]) => [x, y, z < -1.2 ? z + 0.18 : z]) })); small = bins.body.filter((t) => t.mat >= THING && t.mat < RIB).map((t) => ({ ...t, mat: t.mat - THING })); bins.body = bins.body.filter((t) => t.mat < THING);
-    model = bins.body; rims = frames(bins.glass);
+    model = bins.body; rims = [0, 0.03].map((short) => frames(bins.glass, short)); console.log('rims', rims.map((l) => l.length));
     // (The tool wants to see something in each part; what it makes of it is not used: see `counts`.)
     const all = { cabin: [], shell: [], steering: [] }; inside(craft(all, 2), L); for (const k of Object.keys(all)) bins[k] = all[k];
     stage({ model });
@@ -84,7 +84,7 @@ export default {
 };
 
 /** Dark strips behind the edges of the panes, 5 cm out under the bodywork: on the simple levels the two do not meet everywhere, and the sky would shine through between them. */
-function frames(glass) {
+function frames(glass, short = 0) {
   const key = (p) => p.map((x) => Math.round(x * 1000)).join(), edges = new Map(), ways = new Map(), out = [], unit = (v) => { const l = Math.hypot(...v) || 1; return v.map((x) => x / l); };
   for (const t of glass) for (let i = 0; i < 3; i++) { const p = t.v[i], q = t.v[(i + 1) % 3], k = [key(p), key(q)].sort().join('|'); if (edges.has(k)) edges.set(k, null); else edges.set(k, { p, q, r: t.v[(i + 2) % 3] }); }
   const rims = [...edges.values()].filter((e) => e && Math.hypot(...e.p.map((x, i) => x - e.q[i])) > 0.002);
@@ -93,8 +93,12 @@ function frames(glass) {
     const n = unit([a[1] * e.away[2] - a[2] * e.away[1], a[2] * e.away[0] - a[0] * e.away[2], a[0] * e.away[1] - a[1] * e.away[0]]), side = n[0] * e.p[0] + n[1] * (e.p[1] - 1.2) + n[2] * (e.p[2] + 0.6) > 0 ? 1 : -1; e.n = n.map((x) => x * side);
     for (const p of [e.p, e.q]) { const k = key(p); if (!ways.has(k)) ways.set(k, []); ways.get(k).push(e.away); }
   }
+  // (`short`: edges under this length are drawn together to one point, for the simple levels.)
+  const own = new Map(), at = (p) => { let q = p; while (own.has(key(q))) q = own.get(key(q)); return q; };
+  if (short) for (const e of rims) { const [a, b] = [at(e.p), at(e.q)]; if (key(a) !== key(b) && Math.hypot(...a.map((x, i) => x - b[i])) < short) { own.set(key(b), a); ways.get(key(a)).push(...ways.get(key(b))); } }
   for (const e of rims) {
-    const far = (p) => { const l = ways.get(key(p)), way = unit([0, 1, 2].map((i) => l.reduce((s, w) => s + w[i], 0))); return p.map((x, i) => x + (p[2] < -1.55 && Math.abs(e.n[2]) > 0.7 ? 0.08 : 0.055) * way[i] - 0.01 * e.n[i]); }, near = (p) => p.map((x, i) => x - 0.004 * e.away[i] - 0.01 * e.n[i]);
+    e.p = at(e.p); e.q = at(e.q); if (key(e.p) === key(e.q)) continue;
+    const far = (p) => { const l = ways.get(key(p)), way = unit([0, 1, 2].map((i) => l.reduce((s, w) => s + w[i], 0))); const wide = (p[2] < -1.55 && Math.abs(e.n[2]) > 0.7 ? 0.08 : 0.055) / Math.max(0.6, way[0] * e.away[0] + way[1] * e.away[1] + way[2] * e.away[2]); return p.map((x, i) => x + wide * way[i] - 0.009 * e.n[i]); }, near = (p) => p.map((x, i) => x - 0.013 * e.away[i] - 0.009 * e.n[i]);
     const [a, b, c, d] = [near(e.p), near(e.q), far(e.q), far(e.p)], put = (v) => { const f = v[1].map((x, i) => x - v[0][i]), g = v[2].map((x, i) => x - v[0][i]), s = (f[1] * g[2] - f[2] * g[1]) * e.n[0] + (f[2] * g[0] - f[0] * g[2]) * e.n[1] + (f[0] * g[1] - f[1] * g[0]) * e.n[2]; out.push({ mat: L.seam, v: s > 0 ? v : [v[0], v[2], v[1]], n: [e.n, e.n, e.n] }); };
     put([a, b, c]); put([a, c, d]);
   }
@@ -125,7 +129,7 @@ function gaps(list) {
 // ------------------------------------------------------------------ levels
 let model = [], rims = [], ribs = [], small = [], block = null;
 /** The face with the seven slots; the arches over the wheels. */
-const slots = ([, y, z]) => z > 1.744 && y > 0.68, arch = ([x, y, z]) => Math.abs(x) > 0.61 && y > 0.53 && y < 1.06 && (z > 0.68 && z < 1.9 || z < -0.41 && z > -1.58 && Math.abs(x) > 0.785);
+const slots = ([, y, z]) => z > 1.744 && y > 0.68, fogs = ([x, y, z]) => Math.abs(x) < 0.36 && y > 0.53 && y < 0.72 && z > 1.93, arch = ([x, y, z]) => Math.abs(x) > 0.61 && y > 0.53 && y < 1.06 && (z > 0.68 && z < 1.9 || z < -0.41 && z > -1.58 && Math.abs(x) > 0.785);
 /** Triangles for each kind of material of the model on High, Medium, Low and from far away, how far a point may move, and below which size a piece goes (m). */
 const SHARES = [
   { mats: [MAT.paint], where: slots, counts: [6000, 830, 460, 190], errors: [0.0004, 0.001, 0.004, 0.02], soft: 0.6 },
@@ -133,11 +137,16 @@ const SHARES = [
   { mats: [L.seam], counts: [1200, 320, 0, 0], errors: [0.0004, 0.002, 0, 0], dull: true },
   // (The police car's words lie on the roof of Low: it must not sink.)
   { mats: [L.top], counts: [2600, 560, 300, 60], errors: [0.0004, 0.002, 0.003, 0.04], small: [0, 0, 0.03, 0.25] },
-  { mats: [L.under, L.hole], counts: [1900, 640, 240, 40], errors: [0.002, 0.006, 0.02, 0.06], small: [0, 0.05, 0.1, 0.5], dull: true },
+  { mats: [L.under, L.hole], counts: [1900, 640, 216, 40], errors: [0.002, 0.006, 0.02, 0.06], small: [0, 0.05, 0.1, 0.5], dull: true },
+  // (The printed border of the panes: in steps it looks torn.)
+  { mats: [L.band], counts: [1100, 260, 170, 30], errors: [0.0004, 0.002, 0.002, 0.04] },
+  // (The bumper round the fog lamps, or it comes before them on Low.)
+  { mats: [L.clad], where: fogs, counts: [700, 180, 70, 0], errors: [0.0004, 0.002, 0.003, 0], soft: 0.6 },
   { mats: [L.clad], where: arch, counts: [4000, 760, 390, 0], errors: [0.0004, 0.0015, 0.006, 0], soft: 0.6 },
-  { mats: null, counts: [7800, 1560, 780, 140], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
+  { mats: null, counts: [6400, 1230, 550, 110], errors: [0.0004, 0.003, 0.01, 0.05], small: [0, 0.012, 0.05, 0.25] },
 ];
-const by = (level) => { const bins = { body: [] }, k = craft(bins, level, [1, 0.44, 0.3, 0.17]); outside(k, L); if (level === 2) for (const { box, mat } of things.values()) { const mid = box.lo.map((x, i) => (x + box.hi[i]) / 2); k.block('body', (u, v, w) => [mid[0] + u, mid[1] + v, mid[2] + w], ...box.lo.map((x, i) => (box.hi[i] - x) * (mid[2] > 1.6 && mid[2] < 1.7 ? 0.62 : mat === L.hook ? 0.6 : 0.9)), 0, mat); } return bins.body; };
+// (The hooks on the front bumper stand 2.5 cm further in on Low and are that wide: the place of the hazard lights is taken from Low, cabins.ts, which feels for a free one every 2.5 cm.)
+const by = (level) => { const bins = { body: [] }, k = craft(bins, level, [1, 0.44, 0.3, 0.17]); outside(k, L); if (level === 2) for (const { box, mat } of things.values()) { const mid = box.lo.map((x, i) => (x + box.hi[i]) / 2); if (mat === L.hook && mid[2] > 0) mid[0] = 0.36 * Math.sign(mid[0]); k.block('body', (u, v, w) => [mid[0] + u, mid[1] + v, mid[2] + w], ...box.lo.map((x, i) => mat === L.hook && mid[2] > 0 && !i ? 0.027 : (box.hi[i] - x) * (mid[2] > 1.6 && mid[2] < 1.7 ? 0.62 : mat === L.hook ? 0.6 : 0.9)), 0, mat); } return bins.body; };
 /** The model's bodywork, rounder on High, simpler below, with what is made by hand for this level, and the sky each point sees. */
 function body(level) {
   const plainly = (t) => t.mat === L.under || t.mat === L.hole;
@@ -147,7 +156,7 @@ function body(level) {
   const rod = (t) => t.mat === L.steel && t.v.every(([x, y, z]) => x < -0.73 && y > 1 && z > 0.5), own = level > 1 ? model.filter((t) => !rod(t) && (t.mat !== L.hole || t.v.some(([, y, z]) => y < 1 || z < 0.7))).map((t) => (t.mat === L.seam ? { ...t, mat: MAT.paint } : t)) : model, list = level > 2 ? own.filter((t) => [MAT.paint, L.top, L.band].includes(t.mat)) : level ? [...own, ...(level < 2 ? [...ribs, ...small] : [])] : [...model.filter(plainly), ...ribs, ...rounder([...model.filter((t) => !plainly(t)), ...small])];
   block ??= simplify(weld([...model, ...by(1)]), 16000);
   // (The face with the slots keeps the normals of the model on Medium and Low: worked out anew they smear round its many edges.)
-  const seven = level === 1 || level === 2 ? list.filter((t) => t.mat === MAT.paint && slots(t.v[0])) : [], m = made(seven.length ? list.filter((t) => !seven.includes(t)) : list, SHARES, level, { what: 'body', extra: [...by(level), ...(level < 1 ? rims : level < 3 ? simpler(rims, 0.5, 0.0012, 0) : []), ...(level === 2 ? simpler(seven, 0.55, 0.004, 0.2) : seven)] }), s = { ...m, ao: openness(m, [block]) };
+  const seven = level === 1 || level === 2 ? list.filter((t) => t.mat === MAT.paint && slots(t.v[0])) : [], m = made(seven.length ? list.filter((t) => !seven.includes(t)) : list, SHARES, level, { what: 'body', extra: [...by(level), ...(level < 3 ? rims[Math.min(1, level)] : []), ...(level === 2 ? simpler(seven, 0.55, 0.004, 0.2) : seven)] }), s = { ...m, ao: openness(m, [block]) };
   return level ? fewer(s, EDGE[level]) : s;
 }
 /** From the car's space to the steering wheel's: middle of the rim at the origin, facing the driver, 1 = its radius. (As bakeCar.mjs does it with what it sorted itself.) */
