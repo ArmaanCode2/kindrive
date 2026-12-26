@@ -374,6 +374,8 @@ function own(bins) {
   for (const t of bins.cabin) if (t.mat === L.suede) t.v = t.v.map(([x, y, z]) => [Math.abs(Math.abs(x) - BACK.doors) < 1e-4 && z < 0.82 && z > BACK.from + 0.01 ? Math.sign(x) * 0.745 : x, y, z]);
   // (The folded edges of door and wing under the small windows: splinters, and only from inside one sees them.)
   const hem = new Set([GROUPS.wings, GROUPS.door, GROUPS.cowlSides]); bins.body = bins.body.filter((t) => !hem.has(t.mat) || !t.v.every(([x, y, z]) => Math.abs(x) > 0.6 && Math.abs(x) < 0.728 && y > 0.7 && y < 0.81 && z > 0.5 && z < 0.84) || steepness(t) > 0.35);
+  // (Needles in the shells of the seats: long, and thinner than a hair.)
+  bins.cabin = bins.cabin.filter((t) => { if (t.mat !== GROUPS.seatShell) return true; const far = Math.max(...[0, 1, 2].map((k) => Math.hypot(...t.v[k].map((x, j) => x - t.v[(k + 1) % 3][j])))), [u, w] = [1, 2].map((k) => t.v[k].map((x, j) => x - t.v[0][j])); return far < 0.05 || Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / far > 0.0025; });
   // (The headrests are a little narrower than they were: from behind one sees past them.)
   for (const t of bins.cabin) if (SEATS.has(t.mat)) t.v = t.v.map(([x, y, z]) => [x - Math.sign(x) * (Math.abs(x) - 0.305) * 0.17 * soft((y - 0.855) / 0.03), y, z]);
   for (const t of bins.steering) t.v = t.v.map(([x, y, z]) => [x, y + RAISED, z]);
@@ -411,7 +413,7 @@ function lamps(level) {
 /** The dark inside the scoops of the doors: they were open, and one saw the road through them. */
 const scoops = () => [1, -1].flatMap((s) => [...face([[s * 0.75, 0.6, 0.335], [s * 0.92, 0.6, 0.335], [s * 0.872, 0.735, 0.335], [s * 0.75, 0.765, 0.335]], [0, 0, 1], L.hole), ...face([[s * 0.75, 0.6, 0.33], [s * 0.92, 0.6, 0.33], [s * 0.92, 0.585, 0.375], [s * 0.75, 0.585, 0.375]], [0, 1, 0], L.hole)]);
 /** Dark strips under two joints of the skin: that of wing, bonnet and door (from above one saw the floor through it, and the band of a police car ran along it), and that of the blades in the middle of the car. */
-const joints = () => { const line = [[0.53, 1.08], [0.555, 1.01], [0.575, 0.95], [0.6, 0.89], [0.625, 0.82], [0.645, 0.77], [0.67, 0.72]]; return [...[1, -1].flatMap((s) => sheet(1, 6, (u, v) => { const [x, z] = line[Math.round(v * 6)]; return [s * (x + (u - 0.5) * 0.06), 0.748, z]; }, [0, 1, 0], L.hole)), ...sheet(1, 1, (u, v) => [0.03 * (2 * u - 1), 0.6 + 0.175 * v, -2.198 - 0.066 * v], [0, 0, -1], L.hole)]; };
+const joints = () => { const line = [[0.53, 1.08], [0.555, 1.01], [0.575, 0.95], [0.6, 0.89], [0.625, 0.82], [0.645, 0.77], [0.67, 0.72]]; return [...[1, -1].flatMap((s) => sheet(1, 6, (u, v) => { const [x, z] = line[Math.round(v * 6)]; return [s * (x + (u - 0.5) * 0.06), 0.748, z]; }, [0, 1, 0], L.hole)), ...sheet(1, 1, (u, v) => [0.03 * (2 * u - 1), 0.6 + 0.175 * v, -2.16 - 0.066 * v], [0, 0, -1], L.hole)]; };
 /** What the number plate in front is held by: a dark block in the middle of the mouth, the same at every level. */
 const holder = () => { const [w, y0, y1, z0, z1] = [0.242, 0.232, 0.338, 2.1, 2.236], q = (c, n) => face(c, n, L.clad); return [...q([[-w, y0, z1], [w, y0, z1], [w, y1, z1], [-w, y1, z1]], [0, 0, 1]), ...q([[-w, y1, z1], [w, y1, z1], [w, y1, z0], [-w, y1, z0]], [0, 1, 0]), ...q([[-w, y0, z1], [w, y0, z1], [w, y0, z0], [-w, y0, z0]], [0, -1, 0]), ...[1, -1].flatMap((s) => q([[s * w, y0, z1], [s * w, y1, z1], [s * w, y1, z0], [s * w, y0, z0]], [s, 0, 0]))]; };
 
@@ -494,10 +496,10 @@ const FRAMES = [
 function strips(level) {
   const over = overhead([...all.filter((t) => [MAT.paint, L.carbon, L.roof, L.clad, L.gloss].includes(final(t.mat))), ...panes], 0.75), high = (x, z) => Math.max(...[[0, 0], [0.01, 0], [-0.01, 0], [0, 0.012], [0, -0.012]].map(([a, b]) => over(x + a, z + b))), out = [];
   out.push(...sheet(10, 2, (u, v) => { const x = 0.44 * (2 * u - 1), z = 0.06 + 0.24 * v; return [x, high(x, z) - 0.006, z]; }, [0, -1, 0], L.hard));
-  const xs = [0.42, 0.46, 0.5, 0.535, 0.565], line = [[0.5, 0.55, 0.37], [0.503, 0.55, 0.42], [0.514, 0.566, 0.5], [0.531, 0.577, 0.56]];
+  const xs = [0.42, 0.46, 0.5, 0.535, 0.565], line = [[0.5, 0.55, 0.37], [0.506, 0.55, 0.42], [0.521, 0.566, 0.5], [0.541, 0.581, 0.58], [0.563, 0.6, 0.66], [0.579, 0.612, 0.72]];
   for (const s of [1, -1]) {
     out.push(...sheet(4, 4, (u, v) => { const i = Math.round(u * 4), x = xs[i], z0 = [0.12, 0.12, 0.12, 0.15, 0.235][i], z = z0 + (0.33 + (x - 0.42) * 0.62 - z0) * v; return [s * x, high(x, z) - 0.007, z]; }, [0, -1, 0], L.hard));
-    if (level === 2) out.push(...sheet(1, 3, (u, v) => { const [a, b, z] = line[Math.round(v * 3)], x = a + (b - a) * u; return [s * x, high(x, z) - 0.009, z]; }, [0, -1, 0], L.hard), ...face([[s * 0.659, 0.808, 0.602], [s * 0.621, 0.808, 0.624], [s * 0.621, 0.838, 0.624], [s * 0.659, 0.838, 0.602]], [-s * 0.5, 0, -0.87], L.hard));
+    if (level === 2) out.push(...sheet(1, 5, (u, v) => { const [a, b, z] = line[Math.round(v * 5)], x = a + (b - a) * u; return [s * x, high(x, z) - 0.009, z]; }, [0, -1, 0], L.hard), ...face([[s * 0.659, 0.808, 0.602], [s * 0.621, 0.808, 0.624], [s * 0.621, 0.838, 0.624], [s * 0.659, 0.838, 0.602]], [-s * 0.5, 0, -0.87], L.hard));
   }
   return out;
 }
