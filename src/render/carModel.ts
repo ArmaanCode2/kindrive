@@ -39,8 +39,12 @@ export function lookOf(model: number, id: number): number {
   return LOOKS.indexOf(v.length === 1 ? v[0] : v[hashInts(0x6c6f6f6b, id) % v.length]);
 }
 
+/** A lamp that is a row of small ones or a line of light: x (on the left), height and z of one place after the other; how big a glow each has close by, metres, and how bright it is beside the one ball of light of the other lamps. */
+export interface LampRow { at: readonly number[]; size: number; bright: number }
 /** What lights and spray need to know about a car. */
-export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /** How it stands on the road, for its shadow. */ stand: Stand; /** In the middle of the back; burns only while braking. */ thirdLight?: { y: number; z: number; half?: number } }
+export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /** How it stands on the road, for its shadow. */ stand: Stand; /** In the middle of the back; burns only while braking. */ thirdLight?: ThirdLight; /** Left out: one ball of light for each lamp. */ rows?: { head: LampRow; tail: LampRow } }
+/** `half`: how far to each side it goes; `dots`: of so many small lights (left out: three). */
+export interface ThirdLight { y: number; z: number; half?: number; dots?: number }
 
 /** Wheels and cabins of the vehicles made in code (vehicles.ts). */
 const FEET: Record<VehicleName, { track: number; front: number; rear: number; rearHalf?: number; low: number; cabin: number }> = {

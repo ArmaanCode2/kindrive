@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { PASSENGER_SEATS } from '../../src/net/protocol';
 import {
-  AVATAR_PARTS, AvatarInstances, buildAvatarGeometries, EYE_FROM_HIP, NECK, seatEye, seatHip, skinColor,
+  AVATAR_PARTS, AvatarInstances, buildAvatarGeometries, EYE_FROM_HIP, NECK, seatEye, seatHip, seatSize, skinColor,
 } from '../../src/render/avatar';
 import { DRIVER_EYE } from '../../src/render/cameras';
 import { CAR_IDS } from '../../src/vehicle/cars';
@@ -44,10 +44,12 @@ describe('avatar parts', () => {
 
   it('fits every seat: head under the roof, feet above the floor, inside the doors', () => {
     expect(SHAPES.brz.seats).toHaveLength(PASSENGER_SEATS + 1);
-    for (const id of CAR_IDS) for (const hip of SHAPES[id].seats) {
+    // As big as they are drawn there: in low cars they are a little smaller.
+    for (const id of CAR_IDS) for (const [seat, hip] of SHAPES[id].seats.entries()) {
+      const size = seatSize(id, seat);
       for (const p of AVATAR_PARTS) {
         for (const c of corners(p)) {
-          const y = c.y + hip[1], x = c.x + hip[0], z = c.z + hip[2];
+          const y = size * c.y + hip[1], x = size * c.x + hip[0], z = size * c.z + hip[2];
           expect(y).toBeLessThan(SHAPES[id].height - ORIGIN + 0.01); // (under the roof itself: playerModels.test.ts)
           expect(y).toBeGreaterThan(-0.48); // floor, 9 cm above the road
           expect(Math.abs(x)).toBeLessThan(0.83); // door panels

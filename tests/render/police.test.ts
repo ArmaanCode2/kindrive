@@ -111,10 +111,10 @@ describe('paint and mountings on every car', () => {
     expect(cars.filter((c) => c.places.boot.side === 'rear').map((c) => c.id)).toEqual(expect.arrayContaining(['brz', 'alto']));
   });
   it('are white in the middle and dark at both ends, with a band in the player\'s colour all round', () => {
-    cars.forEach(({ id }, i) => {
-      const [x0, y0] = fieldOf(i), x = x0 + LIVERY.z0;
-      for (const side of [y0 + LIVERY.left, y0 + LIVERY.right]) { expect(sheet.white[at(x, side + 0.6)] > 0 || sheet.white[at(x + 0.3, side + 0.33)] > 0, id).toBe(true); expect(sheet.white[at(x + 2, side + 0.7)], id).toBeLessThan(0); expect(sheet.white[at(x - 2, side + 0.7)], id).toBeLessThan(0); for (const z of [-2.1, 0, 2.1]) expect(sheet.own[at(x + z, side + 0.445)], id).toBeGreaterThan(0.03); }
-      for (const end of [LIVERY.x0, LIVERY.x0 + LIVERY.rear]) expect(sheet.own[at(x0 + end, y0 + LIVERY.ends + 0.445)], id).toBeGreaterThan(0.03);
+    cars.forEach(({ id, places }, i) => {
+      const [x0, y0] = fieldOf(i), x = x0 + LIVERY.z0, band = 0.445 - (places.drop ?? 0);
+      for (const side of [y0 + LIVERY.left, y0 + LIVERY.right]) { expect(sheet.white[at(x, side + 0.6)] > 0 || sheet.white[at(x + 0.3, side + 0.33)] > 0, id).toBe(true); expect(sheet.white[at(x + 2, side + 0.7)], id).toBeLessThan(0); expect(sheet.white[at(x - 2, side + 0.7)], id).toBeLessThan(0); for (const z of [-2.1, 0, 2.1]) expect(sheet.own[at(x + z, side + band)], id).toBeGreaterThan(0.03); }
+      for (const end of [LIVERY.x0, LIVERY.x0 + LIVERY.rear]) expect(sheet.own[at(x0 + end, y0 + LIVERY.ends + band)], id).toBeGreaterThan(0.03);
     });
   });
   it('read the right way on either side: one side is not the mirror picture of the other', () => {

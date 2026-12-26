@@ -138,6 +138,17 @@ function pane(m: Glass, uv: (x: number, y: number) => readonly [number, number])
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3)).setAttribute('uv', new THREE.Float32BufferAttribute(t, 2)).setIndex(index);
 }
 
+/** The lights on a steering wheel (CarInside.revLights), LIGHT_POINTS each, in wheel space: so many of them are drawn as burn. */
+const LIGHT_POINTS = 24;
+function lightsOf(l: NonNullable<CarInside['revLights']>): THREE.BufferGeometry {
+  const p: number[] = [], c: number[] = [], color = new THREE.Color(), n = LIGHT_POINTS / 3;
+  for (const { at: [x, y, z], color: hex } of l.each) {
+    color.set(hex); const point = (i: number): number[] => { const a = (i / n) * 2 * Math.PI; return [x + (Math.cos(a) * l.wide) / 2, y + (Math.sin(a) * l.high) / 2, z]; };
+    for (let i = 0; i < n; i++) { p.push(x, y, z, ...point(i + 1), ...point(i)); for (const k of [1.25, 0.8, 0.8]) c.push(color.r * k, color.g * k, color.b * k); } // (brighter in the middle)
+  }
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(p, 3)).setAttribute('color', new THREE.Float32BufferAttribute(c, 3));
+}
+
 export interface CockpitState {
   steer: number; speedKmh: number; distanceKm: number; now: number;
   /** Gear (-1 reverse), revs, and where the red begins for what is under the bonnet now: in a police chase not the car's own engine. */
@@ -177,6 +188,8 @@ export class Cockpit {
   private readonly screens: THREE.Mesh[] = [];
   private readonly hands: THREE.Mesh;
   private readonly wheel = new THREE.Group();
+  /** Lights on the steering wheel that burn now; nothing is drawn while none does. */
+  private readonly revs = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ fog: false, vertexColors: true }));
   private readonly armL: THREE.Mesh;
   private readonly armR: THREE.Mesh;
   private readonly display = new DashDisplay();
@@ -242,7 +255,8 @@ export class Cockpit {
 
     // ---- the steering wheel turns, with the hands on it
     const skin = mat({ vertexColors: true });
-    this.wheel.add(this.rim, (this.hands = new THREE.Mesh(empty, skin)));
+    this.revs.visible = this.revs.frustumCulled = false;
+    this.wheel.add(this.rim, (this.hands = new THREE.Mesh(empty, skin)), this.revs);
     this.root.add(this.wheel);
 
     // ---- arms (follow the hands on the rim)
@@ -311,6 +325,9 @@ export class Cockpit {
     this.rim.scale.setScalar(w.radius);
     this.wheel.position.copy(this.wheelCentre);
     this.hands.geometry = handsOf(car, this.look);
+    this.revs.geometry.dispose();
+    this.revs.geometry = o.revLights ? lightsOf(o.revLights) : new THREE.BufferGeometry();
+    this.revs.visible = false;
     // Displays: each a flat piece of the one picture, facing the driver (-Z).
     this.display.setCar(o);
     for (const s of this.screens) { this.root.remove(s); s.geometry.dispose(); }
@@ -375,6 +392,8 @@ export class Cockpit {
     const d = this.dash;
     d.gear = s.gear;
     d.rpm = s.rpm * (d.redline / s.redline); // (the red on the dials is painted for the car's own engine: the needle gets there when it should)
+    const row = this.inside.revLights, share = d.rpm / d.redline, lit = row ? Math.min(row.each.length, Math.floor(((share - row.from) / (row.to - row.from)) * (row.each.length - 1)) + 1) : 0;
+    if ((this.revs.visible = lit > 0)) this.revs.geometry.setDrawRange(0, lit * LIGHT_POINTS);
     d.speedKmh = Math.abs(s.speedKmh);
     d.distanceKm = s.distanceKm;
     d.mph = s.mph ?? false;

@@ -28,6 +28,8 @@ export interface CarInside {
   /** Size of the picture all displays share, pixels, and what is drawn on it (at most 12 times a second). */
   picture: readonly [number, number];
   screens: readonly Screen[];
+  /** Lights on the steering wheel that come on one after the other with the revs, as shares of the red line, first and last; size; where each is from the middle of the wheel (- is toward the driver), metres. */
+  revLights?: { from: number; to: number; wide: number; high: number; each: readonly { at: P3; color: number }[] };
   draw(g: CanvasRenderingContext2D, s: DashState): void;
   mirror: Glass;
   /** The left door mirror; the right one is its mirror image. */

@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { CAR_IDS, CARS, type CarId } from '../vehicle/cars';
 import { ORIGIN, SHAPES, type WheelShape } from '../vehicle/shapes';
+import type { LampRow, ThirdLight } from './carModel';
 import type { Stand } from './groundShadows';
 import { bright, geometry, join, lampsAt, MAT, part, screenUv, slab, type HeroLamps, type LampPlaces, type Look } from './heroCars';
 import { indicatorPlaces, indicatorShape, indicatorsOf, type IndicatorShape } from './indicators';
@@ -182,16 +183,22 @@ function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
 }
 
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
-const THIRD: Partial<Record<CarId, { y: number; z: number; half?: number }>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, wrangler: { y: 1.46, z: -1.824, half: 0.055 }, ferrari: { y: 1.09, z: -0.545, half: 0.19 } };
+const THIRD: Partial<Record<CarId, ThirdLight>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, wrangler: { y: 1.46, z: -1.824, half: 0.055 }, ferrari: { y: 1.09, z: -0.545, half: 0.19, dots: 13 } };
 /** Where the lamps of a car shine from, if not from the middle of the box round them: x and y of headlamp and tail lamp. (Where its indicators are: indicators.ts.) */
 const SHINE: Partial<Record<CarId, Partial<LampPlaces>>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972] }, wrangler: { head: [0.479, 0.987], tail: [0.72, 1.041] }, ferrari: { head: [0.822, 0.5615], tail: [0.72, 0.811] } };
+
+/** Lamps that are no single light: the four small ones in each hollow of the Ferrari's nose, and the line right across its rear, round the corners. */
+const ROWS: Partial<Record<CarId, { head: LampRow; tail: LampRow }>> = { ferrari: {
+  head: { at: [0.7585, 0.5615, 1.75, 0.801, 0.5615, 1.742, 0.8435, 0.5615, 1.735, 0.886, 0.5615, 1.727], size: 0.2, bright: 1.6 },
+  tail: { at: [0.075, 0.815, -2.262, 0.22, 0.815, -2.257, 0.36, 0.8145, -2.247, 0.495, 0.8135, -2.234, 0.62, 0.811, -2.199, 0.73, 0.807, -2.137, 0.82, 0.8035, -2.062, 0.89, 0.793, -1.945], size: 0.26, bright: 0.6 },
+} };
 
 /** A player's car at one level of detail. Each mesh is made when it is first asked for, and once (`steps`: ahead of time). */
 export class PlayerModel {
   constructor(readonly id: CarId, readonly level: Level) {}
   private one<T>(what: string, make: () => T): T { return once(`${what} ${this.id} ${this.level}`, make); }
   // What is asked for in every picture. Each is made in a method of its own: a getter with a function in it that uses `this` takes memory every time it is read, even when nothing is made.
-  private body_?: THREE.BufferGeometry; private hood_?: THREE.BufferGeometry; private windows_?: THREE.BufferGeometry; private lamps_?: HeroLamps; private third_?: { y: number; z: number; half?: number }; private stand_?: Stand; private indicators_?: IndicatorShape;
+  private body_?: THREE.BufferGeometry; private hood_?: THREE.BufferGeometry; private windows_?: THREE.BufferGeometry; private lamps_?: HeroLamps; private third_?: ThirdLight; private stand_?: Stand; private indicators_?: IndicatorShape;
 
   get length(): number { return SHAPES[this.id].length; }
   get width(): number { return SHAPES[this.id].width; }
@@ -243,7 +250,9 @@ export class PlayerModel {
   /** Its indicators, laid on the bodywork of this level. */
   get indicators(): IndicatorShape { return this.indicators_ ?? this.makeIndicators(); }
   private makeIndicators(): IndicatorShape { return this.indicators_ = this.one('indicators', () => indicatorShape(this.body, indicatorsOf(this.id, this.lamps))); }
-  get thirdLight(): { y: number; z: number; half?: number } { return this.third_ ??= THIRD[this.id] ?? { y: this.lamps.tailY, z: this.lamps.thirdZ ?? this.lamps.tailZ }; }
+  /** Lamps that are a row of small ones, or a line. */
+  get rows(): { head: LampRow; tail: LampRow } | undefined { return ROWS[this.id]; }
+  get thirdLight(): ThirdLight { return this.third_ ??= THIRD[this.id] ?? { y: this.lamps.tailY, z: this.lamps.thirdZ ?? this.lamps.tailZ }; }
   /** How it stands on the road, for its shadow. */
   get stand(): Stand { return this.stand_ ?? this.makeStand(); }
   private makeStand(): Stand {

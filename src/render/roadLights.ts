@@ -7,7 +7,7 @@ import { lampOff } from '../world/lamps';
 import { inTunnel } from '../world/works';
 import { AMBER, WHITE } from './atmosphere';
 import type { AirVolume } from './airVolume';
-import type { DrawnCar } from './carModel';
+import type { DrawnCar, LampRow } from './carModel';
 import type { Glows } from './glows';
 import { INDICATOR_OUT } from './heroCars';
 import { LAMP, WORLD } from './worldShading';
@@ -95,6 +95,15 @@ export class RoadLights {
     glows.add(p.x, p.y, p.z, size, 4.2, 1.75, 0.12, -ahead.x + 0.5 * side * right.x, -ahead.z + 0.5 * side * right.z);
   }
 
+  /** A small soft glow at each place of a lamp of one side (1: left), shining ahead (`way` 1) or back (-1): what one sees of the lamp itself is on the model. */
+  private along(row: LampRow, side: number, pos: THREE.Vector3, way: 1 | -1, grown: number, power: number, r: number, g: number, b: number): void {
+    const { p, right, up, ahead, glows } = this, { at } = row, k = power * row.bright;
+    for (let i = 0; i < at.length; i += 3) {
+      p.copy(pos).addScaledVector(right, side * at[i]).addScaledVector(up, at[i + 1]).addScaledVector(ahead, at[i + 2] + way * 0.02);
+      glows.add(p.x, p.y, p.z, row.size * grown, r * k, g * k, b * k, way * ahead.x, way * ahead.z, 0, true);
+    }
+  }
+
   /**
    * The lights of one car. `pos`: road level under its middle; `far`: metres from the camera; `brake` 0..1.
    * `beam`: also its light on the road (not for the car whose beam the road shader draws). `white`: so much of its headlamps burns (they are dimmed while it indicates).
@@ -112,20 +121,25 @@ export class RoadLights {
     const near = Math.min(1, 0.08 + (far * far) / 900), red_ = Math.min(1, 0.05 + (far * far) / 1500), tail = 0.42 * on * red_ + BRAKE_GLOW * brake * Math.min(1, 0.4 + red_);
     // (Who brakes must be told from who does not a good 150 m away: far off the light grows, as it does in the eye.)
     const wide = brake * (0.12 + BRAKE_GROWS * Math.min(1, far / 140)), both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
+    // A row of lamps or a line of light glows softly all along it as long as one sees that it is one; farther off it is one light, like the others.
+    const rows = s.rows, apart = rows ? Math.min(1, Math.max(0, (42 - far) / 30)) : 0, one = 1 - apart;
     for (let i = 0; i < n; i++) {
       const side = both ? (i === 0 ? 1 : -1) : 0;
       if (on > 0.01) {
         p.copy(pos).addScaledVector(right, side * l.headX).addScaledVector(up, l.headY).addScaledVector(ahead, l.headZ + 0.03);
         const bright = on * strength * near * white;
-        glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, 5.2 * bright, 4.9 * bright, 4.2 * bright, ahead.x, ahead.z);
+        if (one > 0) glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, 5.2 * bright * one, 4.9 * bright * one, 4.2 * bright * one, ahead.x, ahead.z);
+        if (rows && apart > 0) this.along(rows.head, side, pos, 1, 1 + near, bright * apart, 5.2, 4.9, 4.2);
       }
       p.copy(pos).addScaledVector(right, side * l.tailX).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
-      glows.add(p.x, p.y, p.z, 0.28 + 0.14 * red_ + wide, 2.2 * tail * strength, 0.05 * tail * strength, 0.06 * tail * strength, -ahead.x, -ahead.z);
+      const red = tail * strength * one;
+      if (one > 0) glows.add(p.x, p.y, p.z, 0.28 + 0.14 * red_ + wide, 2.2 * red, 0.05 * red, 0.06 * red, -ahead.x, -ahead.z);
+      if (rows && apart > 0) this.along(rows.tail, side, pos, -1, 1, tail * apart, 2.2, 0.05, 0.06);
     }
     if (s.thirdLight && brake > 0) {
       p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);
-      const half = s.thirdLight.half ?? 0.09;
-      if (far < 60) for (let i = -1; i <= 1; i++) glows.add(p.x + right.x * i * half, p.y + right.y * i * half, p.z + right.z * i * half, 0.09, 3.4 * brake, 0.08 * brake, 0.09 * brake, -ahead.x, -ahead.z);
+      const half = s.thirdLight.half ?? 0.09, dots = s.thirdLight.dots ?? 3, each = brake * (3 / dots);
+      if (far < 60) for (let k = 0; k < dots; k++) { const i = (2 * k) / (dots - 1) - 1; glows.add(p.x + right.x * i * half, p.y + right.y * i * half, p.z + right.z * i * half, 0.09, 3.4 * each, 0.08 * each, 0.09 * each, -ahead.x, -ahead.z); }
       else glows.add(p.x, p.y, p.z, 0.1 + 0.0022 * far, 4 * brake, 0.09 * brake, 0.11 * brake, -ahead.x, -ahead.z);
     }
     // Right behind our car, its headlights light our back: more the nearer it is and the straighter behind us.

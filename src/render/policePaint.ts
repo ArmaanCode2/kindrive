@@ -45,13 +45,18 @@ export interface Places {
   shield?: number;
   /** Where a bonnet is so flat that from low down nobody reads what is on it: the word again, on a board on the push bar, its middle at this height. */
   board?: number;
+  /** On doors so low that the word finds no room over the band, the band lies this much lower. */
+  drop?: number;
+  /** The number lies this far behind the light bar (left out: 0.5): a short roof ends in a step. */
+  number?: number;
   /** The doors: from the rear wheel to the front one, lower edge of the paint, and the windows' lower edge. */
   rear: number; front: number; low: number; belt: number;
   side: Word; bonnet: Word; boot: Word;
 }
-/** Places set by hand, for a car whose shape the rules in `found` do not fit. The Wrangler: its doors have hinges outside, its bonnet is flat, and what one sees of it from behind is the cover of the spare wheel, over the number plate. */
+/** Places set by hand, for a car whose shape the rules in `found` do not fit. The Wrangler: its doors have hinges outside, its bonnet is flat, and what one sees of it from behind is the cover of the spare wheel, over the number plate. The Ferrari: only the front half of its doors is even, behind that they go in like a wave; and further ahead on its bonnet the push bar would hide the word. */
 const BY_HAND: Partial<Record<CarId, Partial<Places>>> = {
   wrangler: { side: { side: 'left', u: -0.135, v: 0.905, high: 0.205, sheet: false }, bonnet: { side: 'top', u: 0, v: 1.4975, high: 0.21, sheet: false, long: 2.36 }, boot: { side: 'rear', u: 0, v: 1.135, high: 0.105, sheet: false }, shield: 0.62, board: 0.755 },
+  ferrari: { side: { side: 'left', u: 0.245, v: 0.578, high: 0.21, sheet: false }, bonnet: { side: 'top', u: 0.01, v: 1.62, high: 0.17, sheet: false }, drop: 0.06, number: 0.33 },
 };
 /** Where things go on this car: found on its bodywork, or set by hand. */
 export const placesOf = (m: Maps, id: CarId): Places => ({ ...found(m), ...BY_HAND[id] });
@@ -89,13 +94,12 @@ function found(m: Maps): Places {
   let low = 0.5, belt = 0.6; while (low > 0.1 && whatAt(m.left, 0, low - 0.02) === PAINT) low -= 0.02; while (belt < 1.2 && whatAt(m.left, 0, belt + 0.02) === PAINT) belt += 0.02;
   const wide = wordLength(WORD), lean = LEAN;
   // Between the slanting ends of the white, over the band.
-  const along = (gaps: number): Word => fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2, false, gaps);
-  let side = along(0.04); if (side.high < 0.205) side = along(0.12); // (low doors: there its top may reach a little round the shoulder)
+  const side = fit(m.left, [rear + 0.12 - lean * (BAND[1] + 0.05 - 0.5), BAND[1] + 0.03], [front - 0.08 - lean * (belt - 0.5), belt - 0.02], wide, 0.3, (front + rear) / 2, (BAND[1] + belt) / 2, false, 0.04);
   // Ahead of the windscreen and behind the cabin, seen from above (across the car, and along it): in the middle, or not at all.
   const middle = (from: number, to: number, most: number): Word => {
     const x = (wide * most) / 2 + 0.03, on = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, false, 0.001, MIDDLE);
     if (on.high >= 0.7 * most) return on;
-    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03, MIDDLE); return over.high > on.high * 1.2 && !(over.v > 1.9 && on.high > 0.15) ? over : on; // (so far ahead the push bar hides its middle: rather a smaller one behind that)
+    const over = fit(m.top, [-x, from], [x, to], wide, most, 0, (from + to) / 2, true, 0.03, MIDDLE); return over.high > on.high * 1.2 ? over : on;
   };
   const bonnet = middle(1.1, 2.15, 0.25), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92, false, 0.001, MIDDLE); // (not over the badge)
   deck.sheet = true; // (there can be a second deck under a wing: from above both would wear it)
@@ -195,10 +199,10 @@ export class Livery {
   add(car: number, maps: Maps, places: Places): void {
     const road = places.bonnet, p = road.long ? { ...places, bonnet: { ...road, high: 0 } } : places; // (letters drawn out are painted by themselves)
     const s = this.sheet, L = LIVERY, cos = 1 / Math.hypot(1, LEAN), [x, y0] = fieldOf(car), lineAt = (z0: number, z: number, y: number): number => (z0 - LEAN * (y - 0.5) - z) * cos; // behind a line that leans back: more than 0
-    const front = p.front - 0.06, rear = p.rear + 0.05;
+    const front = p.front - 0.06, rear = p.rear + 0.05, down = p.drop ?? 0;
     /** The whole pattern as a function of the place alone, whatever the picture is seen from: so nothing breaks where bonnet or roof turns into the side. */
     const paint = (z: number, y: number, i: number): void => {
-      const band = Math.min(y - BAND[0], BAND[1] - y), sash = Math.min(lineAt(rear - 0.05, z, y), -lineAt(rear - 0.2, z, y)), own = Math.max(band, sash);
+      const band = Math.min(y - BAND[0] + down, BAND[1] - down - y), sash = Math.min(lineAt(rear - 0.05, z, y), -lineAt(rear - 0.2, z, y)), own = Math.max(band, sash);
       s.own[i] = own; s.white[i] = Math.min(lineAt(front, z, y), -lineAt(rear, z, y), -own - 0.02);
     };
     for (const v of [L.left, L.right]) s.fill(x, y0 + v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i));

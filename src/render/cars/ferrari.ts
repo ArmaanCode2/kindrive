@@ -1,5 +1,5 @@
 // Sitting in the Ferrari (inside.ts says what each entry means): one display bent round the driver, made of five flat pieces side by side that share one
-// picture. In its middle a big round dial for the revs with the gear in it, left of it the map with friends, right of it speed, way and a drawing of the car.
+// picture. In its middle a big round dial for the revs with the gear in it, left of it the map with friends, right of it speed, way and a drawing of the car. And the lights on the steering wheel come on with the revs.
 import { arrows, face, gearOf, map, needle, speedOf, unitOf, wayOf, type DialLook } from './dials';
 import type { CarInside, DashState, Screen } from './inside';
 
@@ -48,12 +48,12 @@ function car(g: CanvasRenderingContext2D, x: number, y: number): void {
 function draw(g: CanvasRenderingContext2D, s: DashState): void {
   const share = Math.min(1, Math.max(0, s.rpm / 9000)), hot = s.rpm > s.redline * 0.95;
   g.drawImage(plate(), 0, 0);
-  // ---- the dial: a ring of light that grows with the revs, the needle, the gear in the middle, the speed below it.
-  g.lineCap = 'butt'; g.lineWidth = 13; g.strokeStyle = hot ? '#5aa2ff' : share > 0.72 ? GOLD : RED;
+  // ---- the dial: a ring of light that grows with the revs, and turns white when it is time to change up; the needle, the gear in the middle.
+  g.lineCap = 'butt'; g.lineWidth = 13; g.strokeStyle = hot ? '#ffffff' : share > 0.72 ? GOLD : RED;
   g.beginPath(); g.arc(MID, MIDDLE, R - 9, FROM, FROM + SPAN * share); g.stroke();
   needle(g, MID, MIDDLE, R * 0.99, share, REVS, '#0b0c0e');
   g.fillStyle = '#08090a'; g.beginPath(); g.arc(MID, MIDDLE, 84, 0, TURN); g.fill();
-  g.strokeStyle = hot ? '#5aa2ff' : '#3a3c41'; g.lineWidth = 3; g.beginPath(); g.arc(MID, MIDDLE, 84, 0, TURN); g.stroke();
+  g.strokeStyle = hot ? HOT : '#3a3c41'; g.lineWidth = hot ? 6 : 3; g.beginPath(); g.arc(MID, MIDDLE, 84, 0, TURN); g.stroke();
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = hot ? HOT : INK; g.font = `italic 700 124px ${FONT}`; g.fillText(gearOf(s), MID - 4, MIDDLE + 6);
   // ---- left: the friends as dots in their colours, and the map.
   for (let i = 0; i < 7; i++) { g.fillStyle = i < s.count ? `#${s.others[i].color.toString(16).padStart(6, '0')}` : '#26282c'; g.beginPath(); g.arc(270 + i * 23, 148, 8, 0, TURN); g.fill(); }
@@ -63,7 +63,7 @@ function draw(g: CanvasRenderingContext2D, s: DashState): void {
   g.textAlign = 'right'; g.fillStyle = INK; g.font = `italic 700 98px ${FONT}`; g.fillText(String(Math.round(speedOf(s))), 1022, 262);
   g.fillStyle = DIM; g.font = `600 26px ${FONT}`; g.fillText(unitOf(s), 1022, 330);
   g.fillStyle = GOLD; g.font = `600 30px ${FONT}`; g.fillText(wayOf(s), 1022, 386);
-  if (s.hazard) arrows(g, MID, 30, 300, 17);
+  if (s.hazard) arrows(g, MID, 30, 220, 17); // (nearer together than on other cars: the piece in the middle is narrow)
 }
 
 /** One piece of the display: how far its middle is from that of the whole (m, + left), its place, size, turn, and what it shows. */
@@ -74,9 +74,13 @@ const SCREENS: readonly Screen[] = [
   piece(0.1505, 0.7246, 0.7513, 0.072, 0.066, 0.21, [0, 206, 246, 225]), piece(-0.1505, 0.7246, 0.7513, 0.072, 0.066, -0.21, [1034, 206, 246, 225]),
 ];
 
+/** The lights along the top of the steering wheel: the model has them there, dark (tools/models/cars/ferrari.mjs, LIGHTS). */
+const SHIFT = [0x2f6bff, 0x2f6bff, 0x2fe04a, 0x2fe04a, 0xffc414, 0xffc414, 0xff2418, 0xff2418, 0xff2418].map((color, i) => ({ at: [(4 - i) * 0.0104, 0.1515 - 0.00012 * (i - 4) ** 2, -0.023] as const, color }));
+
 export const FERRARI: CarInside = {
   hands: [0, Math.PI], grip: 0.95, lock: 1.9,
   picture: [WIDE, HIGH], screens: SCREENS, draw,
+  revLights: { from: 0.6, to: 0.96, wide: 0.0064, high: 0.0048, each: SHIFT },
   mirror: { at: [0, 1.0234, 0.3085], width: 0.247, height: 0.059, turn: 0.001, lean: -0.069 },
   doorMirror: { at: [1.0616, 0.8175, 1.06], width: 0.202, height: 0.112, turn: -0.303, lean: 0.029 },
   // (Whoever sits here is a little smaller: at the height of their eyes the whole display shows through the wheel.)
