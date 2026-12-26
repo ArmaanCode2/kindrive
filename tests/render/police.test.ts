@@ -15,6 +15,7 @@ import { buildKit, LAMP_GROUPS, type PoliceKit } from '../../src/render/policeKi
 import { fieldOf, Livery, mapOf, placesOf, outAt, SIDES, whatAt, WORD, wordLength, type Maps, type Places } from '../../src/render/policePaint';
 import { DENT, dented, WORLD } from '../../src/render/worldShading';
 import { CAR_IDS } from '../../src/vehicle/cars';
+import { SHAPES } from '../../src/vehicle/shapes';
 import { allCars } from '../allCars';
 
 await allCars();
@@ -90,7 +91,7 @@ describe('paint and mountings on every car', () => {
   let sheet: Livery['sheet'];
   beforeAll(() => {
     const livery = new Livery();
-    CAR_IDS.forEach((id, i) => { const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, places = placesOf(maps); livery.add(i, maps, places); cars.push({ id, maps, places, kit: buildKit(maps, places) }); });
+    CAR_IDS.forEach((id, i) => { const maps = Object.fromEntries(SIDES.map((s) => [s, mapOf(id, s)])) as Maps, places = placesOf(maps); livery.add(i, maps, places); cars.push({ id, maps, places, kit: buildKit(maps, places, SHAPES[id].width) }); });
     livery.numbers(); sheet = livery.sheet;
   });
   const at = (x: number, y: number): number => Math.floor(y * LIVERY.perMetre) * sheet.w + Math.floor(x * LIVERY.perMetre);
@@ -105,6 +106,9 @@ describe('paint and mountings on every car', () => {
       expect(Math.abs(p.bonnet.u), id).toBeLessThan(0.03); expect(p.bonnet.v, id).toBeGreaterThan(1); expect([PAINT, OTHER], id).toContain(whatAt(maps.top, p.bonnet.u, p.bonnet.v));
       expect(p.boot.side === 'top' ? -p.boot.v : 2, id).toBeGreaterThan(1);
     }
+  });
+  it('wear the word on the boot where that is flat, not up on the roof behind the number', () => {
+    expect(cars.filter((c) => c.places.boot.side === 'rear').map((c) => c.id)).toEqual(expect.arrayContaining(['brz', 'alto']));
   });
   it('are white in the middle and dark at both ends, with a band in the player\'s colour all round', () => {
     cars.forEach(({ id }, i) => {

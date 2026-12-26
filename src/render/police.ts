@@ -4,6 +4,7 @@
 // Draws: at most one for each kind of car, however many there are. A frame allocates nothing.
 import * as THREE from 'three';
 import { CAR_IDS, type CarId } from '../vehicle/cars';
+import { SHAPES } from '../vehicle/shapes';
 import type { SoundSystem } from '../sound/soundSystem';
 import type { Glows } from './glows';
 import { INSIDE } from './interior';
@@ -86,7 +87,7 @@ export class PoliceCars {
       const maps: Partial<Maps> = {};
       for (const side of SIDES) { maps[side] = mapOf(id, side); yield; }
       const places = placesOf(maps as Maps); yield;
-      kits.push(buildKit(maps as Maps, places)); yield;
+      kits.push(buildKit(maps as Maps, places, SHAPES[id].width)); yield;
       livery.add(CAR_IDS.indexOf(id), maps as Maps, places); yield;
     }
     if (!this.ready) { livery.numbers(); yield; }

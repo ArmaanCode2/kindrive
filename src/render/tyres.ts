@@ -17,7 +17,7 @@ const DEPTH = 0.009, CROWN = 0.007;
 /** Corners of a wheel at each level. */
 const ROUND = [64, 36, 18, 8] as const;
 
-export interface TyreSize { radius: number; width: number; /** Radius of the rim as a share of the tyre's. */ rim: number }
+export interface TyreSize { radius: number; width: number; /** Radius of the rim as a share of the tyre's. */ rim: number; /** How much light gets to the wall toward the car: less than 1 under a car that stands high, where one sees that wall and it is dark. */ inner?: number }
 
 /** Points with normals, collected ring by ring. */
 class Rubber {
@@ -59,13 +59,13 @@ class Rubber {
 }
 
 /** One tyre round the origin, its outside toward +X, in metres. `level` 0..3 as for the cars; `fast`: as seen when it turns quickly. */
-export function tyre({ radius, width, rim }: TyreSize, level: number, fast = false, steps: number = ROUND[level]): Raw {
+export function tyre({ radius, width, rim, inner = 1 }: TyreSize, level: number, fast = false, steps: number = ROUND[level]): Raw {
   const g = new Rubber(), half = width / 2, bead = rim * radius, high = radius - bead;
   const side = level > 1 ? SIDE_FEW : SIDE, crown = (x: number) => radius - CROWN * (x / half) ** 2;
   // ---- the sidewalls: smooth, so each point has the mean direction of what is before and after it.
-  // The wall toward the car is hardly seen, and little light gets there: under a car that stands high it is dark.
+  // The wall toward the car is hardly seen.
   for (const s of level < 2 ? [1, -1] : [1]) {
-    const line = (s > 0 ? side : SIDE_FEW).map(([x, r, light]) => [s * x * half, bead + r * high, s > 0 ? light : 0.3 * light]), dir = line.map((_, i) => {
+    const line = (s > 0 ? side : SIDE_FEW).map(([x, r, light]) => [s * x * half, bead + r * high, s > 0 ? light : inner * light]), dir = line.map((_, i) => {
       const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)];
       return [s * Math.abs(b[1] - a[1]), -(b[0] - a[0]) * s * Math.sign(b[1] - a[1])];
     });
@@ -76,8 +76,8 @@ export function tyre({ radius, width, rim }: TyreSize, level: number, fast = fal
     // Far away: a plain tread, a little rounded, as dark as blocks and grooves are together.
     const xs = level === 2 ? [-edge[0], -0.55 * half, 0.55 * half, edge[0]] : [-edge[0], edge[0]];
     for (let i = 0; i + 1 < xs.length; i++) g.band(steps, [xs[i], i ? crown(xs[i]) : edge[1], xs[i] < -0.8 * half ? -0.5 : 0, 1, 0.45], [xs[i + 1], i + 2 < xs.length ? crown(xs[i + 1]) : edge[1], xs[i + 1] > 0.8 * half ? 0.5 : 0, 1, 0.45], MAT.tread);
-    // Its inner side, dark and in one piece: under a car that stands high one sees the far wheels from behind.
-    if (level === 2) g.band(steps, [-0.7 * half, 0.2 * radius, -1, 0, 0.1], [-edge[0], edge[1], -1, 0.25, 0.3], MAT.rubber);
+    // Its inner side, dark and in one piece: under a car that stands high one sees the far wheels from behind. (Players' cars: they have more corners.)
+    if (level === 2 && steps > ROUND[2]) g.band(steps, [-0.7 * half, 0.2 * radius, -1, 0, 0.1], [-edge[0], edge[1], -1, 0.25, 0.3], MAT.rubber);
     return g.raw();
   }
   // ---- the ground between the blocks, dark.
