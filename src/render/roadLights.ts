@@ -97,7 +97,7 @@ export class RoadLights {
 
   /** A small soft glow at each place of a lamp of one side (1: left), shining ahead (`way` 1) or back (-1): what one sees of the lamp itself is on the model. */
   private along(row: LampRow, side: number, pos: THREE.Vector3, way: 1 | -1, grown: number, power: number, r: number, g: number, b: number): void {
-    const { p, right, up, ahead, glows } = this, { at } = row, k = power * row.bright;
+    const { p, right, up, ahead, glows } = this, { at } = row, k = power * row.bright * (this.hdr ? 1 : 0.5); // (on Low nothing is brighter than white: more would outshine the indicators in it)
     for (let i = 0; i < at.length; i += 3) {
       p.copy(pos).addScaledVector(right, side * at[i]).addScaledVector(up, at[i + 1]).addScaledVector(ahead, at[i + 2] + way * 0.02);
       glows.add(p.x, p.y, p.z, row.size * grown, r * k, g * k, b * k, way * ahead.x, way * ahead.z, 0, true);
