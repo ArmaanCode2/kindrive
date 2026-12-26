@@ -14,9 +14,9 @@ const RETURN = 1 / 0.1;
  */
 let keyboardRate = 1;
 
-/** Set the keyboard wheel speed from the steering-sensitivity setting (clamped to 0.5..1.5). */
+/** Set the keyboard wheel speed from the steering-sensitivity setting (clamped to 0.5..2). */
 export function setKeyboardSteerRate(sensitivity: number): void {
-  keyboardRate = Number.isFinite(sensitivity) ? Math.min(1.5, Math.max(0.5, sensitivity)) : 1;
+  keyboardRate = Number.isFinite(sensitivity) ? Math.min(2, Math.max(0.5, sensitivity)) : 1;
 }
 
 export function keyboardSteerRate(): number {

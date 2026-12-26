@@ -129,6 +129,8 @@ export class PlayerCar {
   readonly wheels: readonly Wheel[] = WHEELS.map(() => new Wheel(CAR_DIMENSIONS.wheelRadius));
   /** Angle of the front wheels, rad (positive: left). */
   steerAngle = 0;
+  /** How long the turning the driver asks for takes to build up, times that of FEEL (handling.ts): 1 as measured there, less for whoever wants a quicker car (input/steering.ts). It changes neither the grip nor how tight a bend the car can take. */
+  turnIn = 1;
   /** Grip of the road, 1 = dry (P7: wet). */
   roadGrip = 1;
   /** Police chase: the engine is this many times as strong and the car goes this much faster at the most (boost.ts); what the tyres still hold and how fast they still pull, m/s (spikes.ts). */
@@ -392,7 +394,7 @@ export class PlayerCar {
         const most = (0.9 * grip * spec.gripFront * (GRAVITY + down / spec.mass)) / forward;
         const wanted = Math.max(-most, Math.min(most, (forward * steer) / (2 * spec.axle))), fast = fastness(forward);
         const builds = wanted * this.askedYaw >= 0 && Math.abs(wanted) > Math.abs(this.askedYaw);
-        this.askedYaw += (wanted - this.askedYaw) * Math.min(1, dt / Math.max(dt, feel(builds ? FEEL.build : FEEL.fade, fast)));
+        this.askedYaw += (wanted - this.askedYaw) * Math.min(1, dt / Math.max(dt, builds ? feel(FEEL.build, fast) * this.turnIn : feel(FEEL.fade, fast)));
         const asked = this.askedYaw;
         const over = yaw - asked, extra = Math.abs(over) - YAW_ROOM;
         if (extra > 0 && (yaw * over > 0)) {
