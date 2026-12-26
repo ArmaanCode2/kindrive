@@ -1,18 +1,18 @@
-# The Wrangler: where it stands (2026-12-26, after both design reviews)
+# The Wrangler: where it stands (2026-12-26, after two reviews and the second look)
 
-Branch `car-wrangler`, `main` is merged in. The models in git are baked from the recipe in git. `f5d340d` passed all tests in the cloud; what came after it is the list of repairs from both reviews (below) and has not run there yet.
+Branch `car-wrangler`, `main` is merged in. The models in git are baked from the recipe in git. `c00ef62` passed all 3635 tests, types and build in the cloud and is in `main`; after it only the recipe and the models changed (the last block of repairs below).
 
 ## Triangles (High / Medium / Low / far)
 
 | Part | Has | Limit |
 |---|---|---|
-| body | 43932 / 14933 / 6470 / 1316 | 45000 / 15000 / 6500 / 1600 |
-| glass | 353 / 353 / 299 / 59 | 3000 / 1200 / 420 / 90 |
+| body | 43868 / 14990 / 6485 / 1316 | 45000 / 15000 / 6500 / 1600 |
+| glass | 307 / 307 / 299 / 60 | 3000 / 1200 / 420 / 90 |
 | wheel | 3023 / 1299 / 321 / 56 | 5000 / 1500 / 400 / 60 |
 | inside | 59807 / 20340 / 6439 / 402 | 60000 / 22000 / 6500 / 1500 |
 | steering wheel | 6142 / 1801 / 848 / 78 | 9000 / 4000 / 900 / 100 |
 | roof part | 7736 / 2796 / 984 / 104 | 8000 / 3500 / 1000 / 250 |
-| on the way, kB (Low, Medium, High file) | 110 / 234 / 563 | 170 / 400 / 950 |
+| on the way, kB (Low, Medium, High file) | 107 / 233 / 559 | 170 / 400 / 950 |
 
 ## Numbers worth keeping
 
@@ -49,6 +49,19 @@ Branch `car-wrangler`, `main` is merged in. The models in git are baked from the
 | Low | Front bumper, what hangs under it, axles and wipers by hand; one dark line in each gap; brake discs |
 | All levels | The backs of the arches are closed: a red line showed through them; no sky through the gap at the front of the bonnet; on Medium and Low nobody sees through under the front arches |
 | Police | POLICE on the spare wheel, along the bonnet, on a board on the push bar and free of hinges on the doors; a plate before the fog lamps |
+
+## Repaired after the second look
+
+| Where | What |
+|---|---|
+| Black shard at the right rear corner | One of the dark strips behind the edges of the panes (`frames` in `wrangler.mjs`): it took the way a pane looks from one thin triangle, was far off, and stood 5 cm out through the hard top. The way now comes from the normals of the pane, and the rear window has a dark ring of its own |
+| White slits and dots round the rear window | Not only gaps: the round edge of the pane stood out past the black border and caught the sky. The edge is gone, the border 3 mm wider, and the dark ring lies 2 cm behind it. The lining of the roof came through the left corner by 1.5 cm, too |
+| Front arches on Medium and Low | From behind one saw the sky through them: a dark sheet under each |
+| Front bumper on Low | Its ends and the back of them are closed |
+| Steps | The plastic of the arches; `clad` and `top` one step lighter |
+| Windscreen on Low | The black print at the foot of the mirror is flat again (`foot`): one spot shone white |
+| Door mirrors | Made by hand on Medium and Low (`housings`); from the seat on Low the crack is gone. The inside made for Low, which the other levels show through the windows, has only what the driver sees of them: whole it came through the finer ones |
+| Behind the door | A slit between door and post let the sky through in a white line |
 
 ## Traps
 
