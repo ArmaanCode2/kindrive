@@ -60,9 +60,9 @@ function draw(g: CanvasRenderingContext2D, s: DashState): void {
   g.save(); g.beginPath(); g.roundRect(14, 212, 424, 206, 12); g.clip(); map(g, s, 14, 212, 424, 206, '#0a0c10', '#7a7f88', '#2a2d33', HOT); g.restore();
   g.strokeStyle = LINE; g.lineWidth = 2; g.beginPath(); g.roundRect(14, 212, 424, 206, 12); g.stroke();
   // ---- right: how fast, how far.
-  g.textAlign = 'right'; g.fillStyle = INK; g.font = `italic 700 104px ${FONT}`; g.fillText(String(Math.round(speedOf(s))), 1048, 262);
-  g.fillStyle = DIM; g.font = `600 26px ${FONT}`; g.fillText(unitOf(s), 1046, 330);
-  g.fillStyle = GOLD; g.font = `600 30px ${FONT}`; g.fillText(wayOf(s), 1046, 386);
+  g.textAlign = 'right'; g.fillStyle = INK; g.font = `italic 700 98px ${FONT}`; g.fillText(String(Math.round(speedOf(s))), 1022, 262);
+  g.fillStyle = DIM; g.font = `600 26px ${FONT}`; g.fillText(unitOf(s), 1022, 330);
+  g.fillStyle = GOLD; g.font = `600 30px ${FONT}`; g.fillText(wayOf(s), 1022, 386);
   if (s.hazard) arrows(g, MID, 30, 300, 17);
 }
 
