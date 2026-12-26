@@ -3,9 +3,9 @@
 // and how it sounds is its own (shapes.ts, render/, sound/). Targets of each category: tests/vehicle/cars.test.ts.
 import type { EngineSpec } from './drivetrain';
 
-export type CarId = 'swift' | 'fortuner' | 'brz' | 'porsche' | 'm8' | 'scorpio' | 'alto' | 'wrangler' | 'ferrari';
+export type CarId = 'swift' | 'fortuner' | 'brz' | 'porsche' | 'm8' | 'scorpio' | 'alto' | 'wrangler' | 'nano' | 'ferrari';
 /** New ones go to the end: the place of a car in this list is a number in some places. */
-export const CAR_IDS: readonly CarId[] = ['swift', 'fortuner', 'brz', 'porsche', 'm8', 'scorpio', 'alto', 'wrangler', 'ferrari'];
+export const CAR_IDS: readonly CarId[] = ['swift', 'fortuner', 'brz', 'porsche', 'm8', 'scorpio', 'alto', 'wrangler', 'nano', 'ferrari'];
 export type Category = 'hatchback' | 'heavy' | 'sports';
 export const CATEGORY_IDS: readonly Category[] = ['hatchback', 'heavy', 'sports'];
 /** What a category is called, and each car where there is more than one to choose from. */
@@ -21,6 +21,7 @@ export const CARS: Readonly<Record<CarId, CarInfo>> = {
   scorpio: { id: 'scorpio', category: 'heavy', name: 'Scorpio' },
   alto: { id: 'alto', category: 'hatchback', name: 'Alto' },
   wrangler: { id: 'wrangler', category: 'heavy', name: 'Wrangler' },
+  nano: { id: 'nano', category: 'sports', name: 'Nano' },
   ferrari: { id: 'ferrari', category: 'sports', name: 'Ferrari' },
 };
 /** The cars of a category, in the order of CAR_IDS. */

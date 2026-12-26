@@ -76,6 +76,12 @@ const VOICES: Readonly<Record<CarId, Voice>> = {
     fire: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6], into: [0, 1, 0, 1, 0, 1], late: [0, 0.0016], share: [1, 0.74], even: 0.6, header: 1.25, tail: 3.7, body: [[82, 1.1, 6], [215, 1.2, 6], [610, 1.1, 5]],
     push: 0.00074, steep: 0.00046, rough: 0.34, deep: 0.5, low: 1150, bright: 5000, dark: 1050, rasp: [1350, 9], knock: 0, loud: 0.92, inlet: [[150, 1.7, 9], [410, 1.7, 6]], breath: 0.55,
   },
+  // Two little cylinders right behind the back seat, one push for every turn of the crank, into a pipe as short as an arm: it putters at idle, one can
+  // count the beats, and at the top the beats run together and it sings like a big moped.
+  nano: {
+    fire: [0, 0.5], into: [0, 0], late: [0], share: [1], even: 0.6, header: 0.5, tail: 1.35, body: [[210, 1.4, 5], [620, 1.6, 7], [1750, 1.2, 6]],
+    push: 0.00062, steep: 0.0006, rough: 0.24, deep: 0.3, low: 1700, bright: 7600, dark: 1500, rasp: [2200, 11], knock: 0, loud: 0.98, inlet: [[320, 2.2, 8], [900, 2, 9]], breath: 0.42,
+  },
   // Twelve in a V, six into each of two pipes of the same length: they fire so close together that it is one clear voice, high and clean, which sings on its way up.
   ferrari: {
     fire: [0, 1 / 12, 2 / 12, 3 / 12, 4 / 12, 5 / 12, 6 / 12, 7 / 12, 8 / 12, 9 / 12, 10 / 12, 11 / 12], into: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1], late: [0, 0.00018], share: [1, 0.88], even: 0.88, header: 0.7, tail: 1.6, body: [[230, 1.1, 5], [640, 1.3, 5], [1320, 1.2, 5], [2500, 1.5, 4]],
@@ -210,6 +216,7 @@ const BANGS: Readonly<Record<CarId, { size: number; hard: number; top: number; t
   m8: { size: 0.0008, hard: 0.62, top: 7500, thump: 0.7 }, scorpio: { size: 0.001, hard: 0.37, top: 3500, thump: 0.46 },
   alto: { size: 0.0004, hard: 0.45, top: 8500, thump: 0.25 },
   wrangler: { size: 0.0009, hard: 0.42, top: 4600, thump: 0.62 },
+  nano: { size: 0.00038, hard: 0.55, top: 7800, thump: 0.2 },
   ferrari: { size: 0.00048, hard: 0.72, top: 10000, thump: 0.4 },
 };
 /** How many bangs each of the seven has, and which of them are big. */

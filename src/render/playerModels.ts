@@ -27,6 +27,7 @@ const FILES: Readonly<Record<CarId, readonly [Parts, Parts, () => Promise<{ PACK
   scorpio: [() => import('./models/scorpioFine'), () => import('./models/scorpioMid'), () => import('./models/scorpio')],
   alto: [() => import('./models/altoFine'), () => import('./models/altoMid'), () => import('./models/alto')],
   wrangler: [() => import('./models/wranglerFine'), () => import('./models/wranglerMid'), () => import('./models/wrangler')],
+  nano: [() => import('./models/nanoFine'), () => import('./models/nanoMid'), () => import('./models/nano')],
   ferrari: [() => import('./models/ferrariFine'), () => import('./models/ferrariMid'), () => import('./models/ferrari')],
 };
 /** The simple file of a car, which came another way (carMaker.ts). */
@@ -144,12 +145,12 @@ function fastRim(id: CarId, wanted: number): THREE.BufferGeometry {
 /** The size of a rear wheel in front wheels: across, and up and along. */
 export const rearWheel = (id: CarId): readonly [number, number] => [SHAPES[id].rear.width / SHAPES[id].front.width, SHAPES[id].rear.radius / SHAPES[id].front.radius];
 
-/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high. */
-const ARCH: Partial<Record<CarId, number>> = { alto: 0.03 };
+/** How far down the lining over a wheel goes past the height of its axle, rad: to the lower edge of the body, where that lies high (0 or less: it ends there or over the axle, and so does the wall behind the wheel, which else hangs a little lower): the front ones, the rear ones. */
+const ARCH: Partial<Record<CarId, readonly [number, number]>> = { alto: [0.03, 0.03], nano: [0, -0.12] };
 /** The dark lining over a wheel, seen from below and from the side: half a tube, open where the wheel is. */
 function arches(id: CarId): THREE.BufferGeometry[] {
-  const s = SHAPES[id], out: THREE.BufferGeometry[] = [], under = ARCH[id] ?? 0.35;
-  for (const [w, z] of [[s.front, s.front.z], [s.rear, s.rear.z]] as const) for (const side of [-1, 1]) {
+  const s = SHAPES[id], out: THREE.BufferGeometry[] = [];
+  for (const [w, z, under] of [[s.front, s.front.z, ARCH[id]?.[0] ?? 0.35], [s.rear, s.rear.z, ARCH[id]?.[1] ?? 0.35]] as const) for (const side of [-1, 1]) {
     const r = w.radius + 0.03, inside = w.x - w.width / 2 - 0.08, edge = Math.min(w.x + w.width / 2 - 0.03, s.width / 2 - 0.05), p: number[] = [], n: number[] = [], t: number[] = [], steps = 12;
     for (let i = 0; i <= steps; i++) {
       const a = -under + (i / steps) * (Math.PI + 2 * under), c = Math.cos(a), h = Math.sin(a);
@@ -158,7 +159,7 @@ function arches(id: CarId): THREE.BufferGeometry[] {
     }
     const inner = p.length / 3; // the wall behind the wheel
     for (let i = 0; i <= steps; i++) { p.push(p[i * 6], p[i * 6 + 1], p[i * 6 + 2]); n.push(side * 127, 0, 0); }
-    p.push(side * inside, w.radius - 0.1, z); n.push(side * 127, 0, 0);
+    p.push(side * inside, w.radius + (under <= 0 ? Math.sin(-under) * r : -0.1), z); n.push(side * 127, 0, 0);
     for (let i = 0; i < steps; i++) t.push(...(side > 0 ? [inner + steps + 1, inner + i + 1, inner + i] : [inner + steps + 1, inner + i, inner + i + 1]));
     const count = p.length / 3;
     out.push(geometry({ p: Float32Array.from(p), n: Int8Array.from(n), m: new Uint8Array(count).fill(MAT.trim), a: new Uint8Array(count).fill(40), t: Uint16Array.from(t) }));
@@ -173,19 +174,28 @@ export const steeringOf = (id: CarId): { at: readonly number[]; tilt: number; ra
 /** From the steering wheel's own space (radius 1, facing -Z) to the car's, `low` metres lower than above the road. */
 export const steeringPlace = (id: CarId, low = 0): THREE.Matrix4 => { const { at, tilt, radius } = steeringOf(id); return new THREE.Matrix4().makeRotationX(tilt).scale(new THREE.Vector3(radius, radius, radius)).setPosition(at[0], at[1] - low, at[2]); };
 
+/**
+ * A car so short that its inside has whole door mirrors of its own (the world is drawn from half a metre on, and they are nearer), and whose wiper is all it has of
+ * MAT.black. The body's mirrors and that wiper are left out of what the driver sees of the body, the inside's mirrors out of what shows through the windows:
+ * else one would stand in the other.
+ */
+const SHORT: CarId = 'nano';
+/** (Lower down there is the paint of the door, too.) */
+const isMirror = (mat: number, x: number, y: number, z: number): boolean => Math.abs(x) > 0.675 && y > (mat === MAT.paint ? 1 : 0.88) && z > 0.46 && z < 0.63;
+
 /** The inside as it shows through the windows. */
 function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
   const from: Level = level < 2 ? 2 : 3, out: THREE.BufferGeometry[] = [];
-  for (const what of ['cabin', 'shell'] as const) { const r = raw(id, what, from); if (r) out.push(drawn(id, r)); }
+  for (const what of ['cabin', 'shell'] as const) { const r = raw(id, what, from); if (r) out.push(drawn(id, id === SHORT && what === 'cabin' ? part(r, (m, x, y, z) => !isMirror(m, x, y, z)) : r)); }
   const wheel = raw(id, 'steering', from); if (wheel) out.push(drawn(id, wheel).applyMatrix4(steeringPlace(id)));
   if (out.length === 0) { const w = SHAPES[id].width - 0.3; out.push(slab(w, 0.03, 2.5, 0, 0.3, -0.2, MAT.leather, 0.15)); }
   return out;
 }
 
 /** The third brake light where it is not between the tail lamps: at the top of the rear window, or on the edge of the boot. */
-const THIRD: Partial<Record<CarId, ThirdLight>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, wrangler: { y: 1.46, z: -1.824, half: 0.055 }, ferrari: { y: 1.09, z: -0.545, half: 0.19, dots: 13 } };
+const THIRD: Partial<Record<CarId, ThirdLight>> = { swift: { y: 1.343, z: -1.516 }, fortuner: { y: 1.7, z: -2.126 }, brz: { y: 0.955, z: -1.82 }, m8: { y: 1.274, z: -1.06 }, scorpio: { y: 1.685, z: -1.98 }, alto: { y: 1.306, z: -1.478, half: 0.05 }, wrangler: { y: 1.46, z: -1.824, half: 0.055 }, nano: { y: 1.514, z: -1.112, half: 0.07 }, ferrari: { y: 1.09, z: -0.545, half: 0.19, dots: 13 } };
 /** Where the lamps of a car shine from, if not from the middle of the box round them: x and y of headlamp and tail lamp. (Where its indicators are: indicators.ts.) */
-const SHINE: Partial<Record<CarId, Partial<LampPlaces>>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972] }, wrangler: { head: [0.479, 0.987], tail: [0.72, 1.041] }, ferrari: { head: [0.822, 0.5615], tail: [0.72, 0.811] } };
+const SHINE: Partial<Record<CarId, Partial<LampPlaces>>> = { alto: { head: [0.494, 0.715], tail: [0.592, 0.972] }, wrangler: { head: [0.479, 0.987], tail: [0.72, 1.041] }, nano: { head: [0.455, 0.812], tail: [0.565, 1.15] }, ferrari: { head: [0.822, 0.5615], tail: [0.72, 0.811] } };
 
 /** Lamps that are no single light: the four small ones in each hollow of the Ferrari's nose, and the line right across its rear, round the corners. */
 const ROWS: Partial<Record<CarId, { head: LampRow; tail: LampRow }>> = { ferrari: {
@@ -212,7 +222,7 @@ export class PlayerModel {
   private makeHood(): THREE.BufferGeometry {
     return this.hood_ = this.one('hood', () => {
       const from = this.windscreen[0].z - 0.35, door = SHAPES[this.id].width / 2 - 0.07;
-      const g = drawn(this.id, part(raw(this.id, 'body', this.level)!, (_, x, y, z) => (z > from && y > 0.45) || (Math.abs(x) > door && y > 0.72 && z > 0.05)));
+      const own = this.id === SHORT, g = drawn(this.id, part(raw(this.id, 'body', this.level)!, (m, x, y, z) => !(own && (m === MAT.black || isMirror(m, x, y, z))) && ((z > from && y > 0.45) || (Math.abs(x) > door && y > 0.72 && z > 0.05))));
       g.computeBoundingSphere();
       return g;
     });
