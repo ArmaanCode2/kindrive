@@ -75,7 +75,7 @@ const SCREENS: readonly Screen[] = [
 ];
 
 /** The lights along the top of the steering wheel: the model has them there, dark (tools/models/cars/ferrari.mjs, LIGHTS). */
-const SHIFT = [0x2f6bff, 0x2f6bff, 0x2fe04a, 0x2fe04a, 0xffc414, 0xffc414, 0xff2418, 0xff2418, 0xff2418].map((color, i) => ({ at: [(4 - i) * 0.0104, 0.1515 - 0.00012 * (i - 4) ** 2, -0.023] as const, color }));
+const SHIFT = [0x2f6bff, 0x2f6bff, 0x2fe04a, 0x2fe04a, 0xffc414, 0xffc414, 0xff2418, 0xff2418, 0xff2418].map((color, i) => ({ at: [(4 - i) * 0.0104, 0.1515 - 0.00012 * (i - 4) ** 2, -0.0251] as const, color }));
 
 export const FERRARI: CarInside = {
   hands: [0, Math.PI], grip: 0.95, lock: 1.9,

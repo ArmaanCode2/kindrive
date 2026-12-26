@@ -49,6 +49,8 @@ export interface Places {
   drop?: number;
   /** The number lies this far behind the light bar (left out: 0.5): a short roof ends in a step. */
   number?: number;
+  /** Painted blades beside the mouth, from so far ahead on at a height of 25 cm, and further up a little further ahead: there is no band on them (it would look like a lamp). */
+  blades?: number;
   /** The doors: from the rear wheel to the front one, lower edge of the paint, and the windows' lower edge. */
   rear: number; front: number; low: number; belt: number;
   side: Word; bonnet: Word; boot: Word;
@@ -58,7 +60,7 @@ export interface Places {
 /** Places set by hand, for a car whose shape the rules in `found` do not fit. The Wrangler: its doors have hinges outside, its bonnet is flat, and what one sees of it from behind is the cover of the spare wheel, over the number plate. The Ferrari: only the front half of its doors is even, behind that they go in like a wave; and further ahead on its bonnet the push bar would hide the word. */
 const BY_HAND: Partial<Record<CarId, Partial<Places>>> = {
   wrangler: { side: { side: 'left', u: -0.135, v: 0.905, high: 0.205, sheet: false }, bonnet: { side: 'top', u: 0, v: 1.4975, high: 0.21, sheet: false, long: 2.36 }, boot: { side: 'rear', u: 0, v: 1.135, high: 0.105, sheet: false }, shield: 0.62, board: 0.755 },
-  ferrari: { side: { side: 'left', u: 0.245, v: 0.578, high: 0.21, sheet: false }, bonnet: { side: 'top', u: 0.01, v: 1.62, high: 0.17, sheet: false }, drop: 0.06, number: 0.33 },
+  ferrari: { side: { side: 'left', u: 0.245, v: 0.578, high: 0.21, sheet: false }, bonnet: { side: 'top', u: 0.01, v: 1.62, high: 0.17, sheet: false }, drop: 0.06, number: 0.33, blades: 1.722 },
 };
 /** Where things go on this car: found on its bodywork, or set by hand. */
 export const placesOf = (m: Maps, id: CarId): Places => ({ ...found(m), ...BY_HAND[id] });
@@ -207,16 +209,18 @@ export class Livery {
     const s = this.sheet, L = LIVERY, cos = 1 / Math.hypot(1, LEAN), [x, y0] = fieldOf(car), lineAt = (z0: number, z: number, y: number): number => (z0 - LEAN * (y - 0.5) - z) * cos; // behind a line that leans back: more than 0
     const front = p.front - 0.06, rear = p.rear + 0.05, down = p.drop ?? 0;
     /** The whole pattern as a function of the place alone, whatever the picture is seen from: so nothing breaks where bonnet or roof turns into the side. */
-    const paint = (z: number, y: number, i: number): void => {
-      const band = Math.min(y - BAND[0] + down, BAND[1] - down - y), sash = Math.min(lineAt(rear - 0.05, z, y), -lineAt(rear - 0.2, z, y)), own = Math.max(band, sash);
+    const paint = (z: number, y: number, i: number, free = 9): void => {
+      const band = Math.min(y - BAND[0] + down, BAND[1] - down - y), sash = Math.min(lineAt(rear - 0.05, z, y), -lineAt(rear - 0.2, z, y)), own = Math.min(free, Math.max(band, sash));
       s.own[i] = own; s.white[i] = Math.min(lineAt(front, z, y), -lineAt(rear, z, y), -own - 0.02);
     };
-    for (const v of [L.left, L.right]) s.fill(x, y0 + v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i));
+    /** How far behind the blades beside the mouth: less than 0 on them. */
+    const free = (z: number, y: number): number => (p.blades === undefined ? 9 : p.blades + 0.6 * (y - 0.25) - z);
+    for (const v of [L.left, L.right]) s.fill(x, y0 + v, L.long, L.tall, (a, y, i) => paint(a - L.z0, y, i, free(a - L.z0, y)));
     const roof = smoothed(maps.top, 0.8), nose = smoothed(maps.front, 2.1), tail = smoothed(maps.rear, -2.1);
     // (Beside the doors of a small car nothing but its sill and the hollows of its handles looks up: the rear one lies behind the sill, higher up, and before the stripe; under its bumpers one would see through to the white of the doors; and what looks back so far out are edges in the doors: dark, or they would be thin lines in the player's colour.)
     const sill = p.small ? 0.6 : 9, end = p.small ? 1.25 : -9;
-    s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, Math.abs(b - L.x0) > sill ? (z < p.rear + 0.1 ? 0.83 : 0.3) : roof(b - L.x0, z), i); });
-    s.fill(x, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(Math.max(end, nose(a - L.x0, y)), y, i));
+    s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, Math.abs(b - L.x0) > sill ? (z < p.rear + 0.1 ? 0.83 : 0.3) : roof(b - L.x0, z), i, p.blades === undefined ? 9 : 1.6 - z); });
+    s.fill(x, y0 + L.ends, L.wide, L.tall, (a, y, i) => { const across = Math.abs(a - L.x0), z = Math.max(end, nose(a - L.x0, y)); paint(z, y, i, p.blades !== undefined && across < 0.9 ? 0.4 - across : 9); });
     s.fill(x + L.rear, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(p.small && y > BAND[1] && Math.abs(a - L.x0) > 0.66 ? end : Math.min(-end, tail(a - L.x0, y)), y, i));
     // The words. From the side the nose is on the left of one side and on the right of the other.
     const w = p.side; for (const [v, dir] of [[L.left, -1], [L.right, 1]] as const) s.word(WORD, x + w.u + L.z0, y0 + v + w.v, w.high, [dir, 0], [0, 1], s.white, true);
