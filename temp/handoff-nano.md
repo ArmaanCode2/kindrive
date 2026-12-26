@@ -1,6 +1,6 @@
 # The Nano: where it stands (2026-12-26)
 
-Branch `car-nano`, with `main` in it (the Wrangler is the eighth car, the Nano the ninth). Nothing pushed, nothing live, not in `main` yet.
+Branch `car-nano`, with `main` up to 1124480 in it (the Wrangler is the eighth car, the Nano the ninth, and the real indicators). Nothing pushed, nothing live, not in `main` yet.
 
 **In one line:** the car is finished, both design reviews are done and what was true in them is repaired; the last commit needs one more cloud run and the two reviewers may look at it once more.
 
@@ -21,6 +21,8 @@ Branch `car-nano`, with `main` in it (the Wrangler is the eighth car, the Nano t
 | Fog lamp behind, exhaust | splinters, corners | ribs and a round pipe by hand on every level |
 | Low | creases on nose and doors, door lines broken, torn fog lamps | paint thinned by how it bends, lines laid on the paint as it is (`doorLines`), each lamp with a share of its own, no rear wiper, large checks on the seats from outside |
 
+Indicators: the amber top of the headlamp, the upper half of the clear chamber behind, the drop on the wing (`src/render/indicators.ts`). The lamps did not move, so no point there had to be changed: tried on all three levels as the tests do it, and looked at by day and night.
+
 Left as it is: the speed in the red line is still behind the driver's right arm (the line is shorter than the arm is wide there; the same number is large in the dials); the fog lamps ahead have no dark bezel (the model has none); two wipers from the seat and the roof number behind the light bar are the same in all cars.
 
 ## Not done
@@ -28,7 +30,6 @@ Left as it is: the speed in the red line is still behind the driver's right arm 
 - Cloud run on the last commit, and the bots.
 - Nobody has listened to the sound. Its numbers pass the tests.
 - `PROGRESS.md` says nothing about the Nano yet.
-- The real indicators (another branch).
 
 ## Known faults, all small
 
