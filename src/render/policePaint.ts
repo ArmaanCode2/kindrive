@@ -41,18 +41,20 @@ function smoothed(m: BodyMap, none: number): (u: number, v: number) => number {
 export interface Word { side: Side; u: number; v: number; high: number; sheet: boolean; /** On a flat bonnet: its letters are drawn out along the car so many times, as on a road, or nobody ahead could read them. */ long?: number }
 /** Where things go on one car, metres. */
 export interface Places {
-  /** The doors: from the rear wheel to the front one, lower edge of the paint, and the windows' lower edge. */
-  rear: number; front: number; low: number; belt: number;
-  side: Word; bonnet: Word; boot: Word;
   /** Fog lamps that would shine white beside the flashing ones: a plate is bolted on before them, its middle at this height. */
   shield?: number;
   /** Where a bonnet is so flat that from low down nobody reads what is on it: the word again, on a board on the push bar, its middle at this height. */
   board?: number;
+  /** The doors: from the rear wheel to the front one, lower edge of the paint, and the windows' lower edge. */
+  rear: number; front: number; low: number; belt: number;
+  side: Word; bonnet: Word; boot: Word;
 }
-/** Places set by hand, for a car whose shape the rules in `placesOf` do not fit. The Wrangler: its doors have hinges outside, its bonnet is flat, and what one sees of it from behind is the cover of the spare wheel, over the number plate. */
+/** Places set by hand, for a car whose shape the rules in `found` do not fit. The Wrangler: its doors have hinges outside, its bonnet is flat, and what one sees of it from behind is the cover of the spare wheel, over the number plate. */
 const BY_HAND: Partial<Record<CarId, Partial<Places>>> = {
   wrangler: { side: { side: 'left', u: -0.135, v: 0.905, high: 0.205, sheet: false }, bonnet: { side: 'top', u: 0, v: 1.4975, high: 0.21, sheet: false, long: 2.36 }, boot: { side: 'rear', u: 0, v: 1.135, high: 0.105, sheet: false }, shield: 0.62, board: 0.755 },
 };
+/** Where things go on this car: found on its bodywork, or set by hand. */
+export const placesOf = (m: Maps, id: CarId): Places => ({ ...found(m), ...BY_HAND[id] });
 
 /**
  * The biggest place for a word `wide` times as long as it is high, no higher than `most`, inside a window of the map; nearest to
@@ -80,7 +82,7 @@ function fit(m: BodyMap, from: P2, to: P2, wide: number, most: number, u: number
 export const WORD = 'POLICE';
 export function wordLength(word: string): number { let n = -GAP; for (const c of word) n += (LETTERS[c]?.w ?? 0.4) + GAP; return n; }
 
-export function placesOf(m: Maps, id: CarId): Places {
+function found(m: Maps): Places {
   const run = (dir: 1 | -1, y: number): number => { let z = 0, miss = 0; while (Math.abs(z) < 2 && miss < 0.1) { z += dir * 0.02; miss = whatAt(m.left, z, y) === PAINT ? 0 : miss + 0.02; } return z - dir * miss; };
   // (Where wide black arches leave little paint between the wheels, it is measured above them.)
   const height = run(1, 0.55) - run(-1, 0.55) < 1.3 ? 0.88 : 0.55, front = run(1, height), rear = run(-1, height);
@@ -96,7 +98,7 @@ export function placesOf(m: Maps, id: CarId): Places {
   };
   const bonnet = middle(1.1, 2.15, 0.25), deck = middle(-2.2, -1.1, 0.2), back = fit(m.rear, [-0.95, 0.5], [0.95, 1.1], wide, 0.145, 0, 0.92, false, 0.001, MIDDLE); // (not over the badge)
   deck.sheet = true; // (there can be a second deck under a wing: from above both would wear it)
-  return { rear, front, low, belt, side, bonnet, boot: back.high >= 0.13 ? back : deck, ...BY_HAND[id] };
+  return { rear, front, low, belt, side, bonnet, boot: back.high >= 0.13 ? back : deck };
 }
 
 /** The band in the player's colour, metres over the road; how far things lean back for each metre they rise. */
@@ -203,9 +205,9 @@ export class Livery {
     s.fill(x, y0 + L.top, L.long, L.wide, (a, b, i) => { const z = a - L.z0; paint(z, roof(b - L.x0, z), i); });
     s.fill(x, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(nose(a - L.x0, y), y, i));
     s.fill(x + L.rear, y0 + L.ends, L.wide, L.tall, (a, y, i) => paint(tail(a - L.x0, y), y, i));
-    if (road.long) for (const [to, cutOut, grow] of [[s.white, false, 0], [s.own, true, 0.03]] as const) s.word(WORD, x + road.v + L.z0, y0 + L.top + road.u + L.x0, road.high, [0, 1], [-road.long, 0], to, cutOut, grow);
     // The words. From the side the nose is on the left of one side and on the right of the other.
     const w = p.side; for (const [v, dir] of [[L.left, -1], [L.right, 1]] as const) s.word(WORD, x + w.u + L.z0, y0 + v + w.v, w.high, [dir, 0], [0, 1], s.white, true);
+    if (road.long) for (const [to, cutOut, grow] of [[s.white, false, 0], [s.own, true, 0.03]] as const) s.word(WORD, x + road.v + L.z0, y0 + L.top + road.u + L.x0, road.high, [0, 1], [-road.long, 0], to, cutOut, grow);
     // (Seen from above, u runs across the car; on the picture it runs along it.)
     const white = (word: Word, wx: number, wy: number, right: P2, up: P2): void => { if (word.high > 0 && !word.sheet) { s.word(WORD, wx, wy, word.high, right, up, s.white); s.word(WORD, wx, wy, word.high, right, up, s.own, true, 0.03); } };
     white(p.bonnet, x + p.bonnet.v + L.z0, y0 + L.top + p.bonnet.u + L.x0, [0, 1], [-1, 0]);
