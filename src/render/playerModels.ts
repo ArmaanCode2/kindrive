@@ -178,12 +178,13 @@ export const steeringPlace = (id: CarId, low = 0): THREE.Matrix4 => { const { at
  * else one would stand in the other.
  */
 const SHORT: CarId = 'nano';
-const isMirror = (x: number, y: number, z: number): boolean => Math.abs(x) > 0.675 && y > 1 && z > 0.46 && z < 0.63;
+/** (Lower down there is the paint of the door, too.) */
+const isMirror = (mat: number, x: number, y: number, z: number): boolean => Math.abs(x) > 0.675 && y > (mat === MAT.paint ? 1 : 0.88) && z > 0.46 && z < 0.63;
 
 /** The inside as it shows through the windows. */
 function inside(id: CarId, level: Level): THREE.BufferGeometry[] {
   const from: Level = level < 2 ? 2 : 3, out: THREE.BufferGeometry[] = [];
-  for (const what of ['cabin', 'shell'] as const) { const r = raw(id, what, from); if (r) out.push(drawn(id, id === SHORT && what === 'cabin' ? part(r, (_, x, y, z) => !isMirror(x, y, z)) : r)); }
+  for (const what of ['cabin', 'shell'] as const) { const r = raw(id, what, from); if (r) out.push(drawn(id, id === SHORT && what === 'cabin' ? part(r, (m, x, y, z) => !isMirror(m, x, y, z)) : r)); }
   const wheel = raw(id, 'steering', from); if (wheel) out.push(drawn(id, wheel).applyMatrix4(steeringPlace(id)));
   if (out.length === 0) { const w = SHAPES[id].width - 0.3; out.push(slab(w, 0.03, 2.5, 0, 0.3, -0.2, MAT.leather, 0.15)); }
   return out;
@@ -213,7 +214,7 @@ export class PlayerModel {
   private makeHood(): THREE.BufferGeometry {
     return this.hood_ = this.one('hood', () => {
       const from = this.windscreen[0].z - 0.35, door = SHAPES[this.id].width / 2 - 0.07;
-      const own = this.id === SHORT, g = drawn(this.id, part(raw(this.id, 'body', this.level)!, (m, x, y, z) => !(own && (m === MAT.black || isMirror(x, y, z))) && ((z > from && y > 0.45) || (Math.abs(x) > door && y > 0.72 && z > 0.05))));
+      const own = this.id === SHORT, g = drawn(this.id, part(raw(this.id, 'body', this.level)!, (m, x, y, z) => !(own && (m === MAT.black || isMirror(m, x, y, z))) && ((z > from && y > 0.45) || (Math.abs(x) > door && y > 0.72 && z > 0.05))));
       g.computeBoundingSphere();
       return g;
     });

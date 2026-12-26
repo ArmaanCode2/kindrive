@@ -398,7 +398,7 @@ const SHARES = [
 const smoothPaint = (level) => { const l = all.filter((t) => t.mat === MAT.paint); return level > 1 ? simpler(l, 3130 / l.length, 0.014, 0.6) : simpler(l, 6000 / l.length, 0.006, 0.5); };
 /**
  * What the lamps of the model lack: the small amber one on either wing, a drop with its point ahead ([x, y, z] of its edge on the paint), the bright middle of
- * the headlamp's lens, the shelf in the tail lamp, and the ribs of the fog lamp behind, which were a tangle of splinters.
+ * the headlamp's lens, the bar in the tail lamp, and the ribs of the fog lamp behind, which were a tangle of splinters.
  */
 const DROP = [[0.6921, 0.829, 0.862], [0.6918, 0.845, 0.84], [0.6922, 0.855, 0.81], [0.6939, 0.853, 0.778], [0.6961, 0.84, 0.762], [0.6978, 0.825, 0.764], [0.6976, 0.816, 0.785], [0.6957, 0.817, 0.82]];
 function small(level) {
@@ -409,8 +409,8 @@ function small(level) {
   for (let k = 0; k + 1 < rows.length; k++) for (let i = 0; i < DROP.length; i++) { const lean = k ? 1.6 : 0.5, n = [i, i + 1, i + 1, i].map((j) => { const a = away(j), d = Math.hypot(1, lean); return [lean / d, a[1] / d, a[2] / d]; }); out.push(...face([at(i, ...rows[k]), at(i + 1, ...rows[k]), at(i + 1, ...rows[k + 1]), at(i, ...rows[k + 1])], [lean, n[0][1], n[0][2]], MAT.amber, n)); }
   out.push(...face(DROP.map((_, i) => at(i, ...rows.at(-1))), [1, 0, 0], MAT.amber));
   out.push(...put3(new THREE.SphereGeometry(1, [24, 14, 8][level], [6, 4, 2][level], 0, 2 * Math.PI, 0, Math.PI / 2).rotateX(Math.PI / 2), MAT.head, [0.455, 0.812, 1.2372], [0, 0, 0], [0.0165, 0.0165, 0.0065]));
-  // The shelf between the two chambers of the clear part behind, right across it: the indicator is over it, the reversing light under it.
-  const shelf = [[0.5475, -1.4095], [0.556, -1.35], [0.576, -1.34], [0.6, -1.335], [0.612, -1.362], [0.6185, -1.3775]], flat = (y) => shelf.map(([x, z]) => [x, y, z]), [p, q] = [shelf[0], shelf.at(-1)];
+  // The bar between the two chambers of the clear part behind, right across it: the indicator is over it, the reversing light under it.
+  const [p, q] = [[0.5475, -1.4095], [0.6185, -1.3775]], flat = (y) => [[p[0], y, p[1]], [q[0], y, q[1]], [q[0], y, q[1] + 0.01], [p[0], y, p[1] + 0.01]];
   out.push(...face(flat(0.9905), [0, 1, 0], L.seal), ...face(flat(0.9865), [0, -1, 0], L.seal), ...face([[p[0], 0.9865, p[1]], [q[0], 0.9865, q[1]], [q[0], 0.9905, q[1]], [p[0], 0.9905, p[1]]], [0, 0, -1], L.seal));
   // Behind the black slat before the rear wheel: at its top one saw through the car.
   out.push(...face([[0.668, 0.3, -0.66], [0.668, 0.28, -0.8], [0.668, 0.62, -1.04], [0.668, 0.7, -1.03], [0.668, 0.66, -0.9], [0.668, 0.45, -0.72]], [1, 0, 0], L.hole));
@@ -456,10 +456,10 @@ function housing(level) {
   const inner = [0.073, 0.049, 0.5095], rim = [0.0805, 0.0565, 0.508], edge = [0.082, 0.061, 0.5095, 0.79, 1.126, 0.5], wide = [0.0805, 0.0635, 0.528, 0.79, 1.12, 0.62], back = [0.071, 0.056, 0.553, 0.788, 1.12, 0.7], end = [0.045, 0.034, 0.576, 0.783, 1.122, 0.8];
   ring(inner, rim, L.frame, [0, 0, -1]); ring(rim, edge, L.coat, [0, 0, -1]); ring(edge, wide, L.coat); ring(wide, back, L.coat); ring(back, end, L.coat);
   out.push(...face(Array.from({ length: n }, (_, i) => at(i, end)), [0, 0, 1], L.coat));
-  // Its foot: from the door up into the shell, wide along the car and thin across it.
-  const foot = [[0.895, 0.678, 0.702, 0.526, 0.606], [0.93, 0.682, 0.71, 0.52, 0.605], [0.97, 0.682, 0.722, 0.514, 0.592], [1.0, 0.687, 0.73, 0.512, 0.582], [1.03, 0.697, 0.739, 0.511, 0.573], [1.068, 0.708, 0.75, 0.511, 0.564]].filter((_, i) => level < 2 || i !== 2 && i !== 4), sides = level < 2 ? 12 : 8;
+  // Its foot: from the door up into the shell, wide along the car and thin across it; where it meets the shell it is painted, too.
+  const foot = [[0.895, 0.678, 0.702, 0.526, 0.606], [0.93, 0.682, 0.71, 0.52, 0.605], [0.97, 0.682, 0.722, 0.514, 0.592], [1.0, 0.687, 0.73, 0.512, 0.582], [1.03, 0.697, 0.739, 0.511, 0.573], [1.05, 0.703, 0.747, 0.511, 0.568], [1.105, 0.72, 0.775, 0.514, 0.558]].filter((_, i) => level < 2 || i !== 2 && i !== 4), sides = level < 2 ? 12 : 8;
   const on = ([y, x0, x1, z0, z1], i) => { const a = ((i + 0.5) / sides) * 2 * Math.PI, k = (v) => Math.sign(v) * Math.abs(v) ** 0.6; return [(x0 + x1) / 2 + k(Math.cos(a)) * (x1 - x0) / 2, y, (z0 + z1) / 2 + k(Math.sin(a)) * (z1 - z0) / 2]; }, turn = (i) => { const a = ((i + 0.5) / sides) * 2 * Math.PI; return [Math.cos(a), -0.2, Math.sin(a) * 0.6]; };
-  for (let k = 0; k + 1 < foot.length; k++) for (let i = 0; i < sides; i++) { const l = [on(foot[k], i), on(foot[k], i + 1), on(foot[k + 1], i + 1), on(foot[k + 1], i)], m = turn(i + 0.5); out.push(...face(l, m, L.clad, [turn(i), turn(i + 1), turn(i + 1), turn(i)])); }
+  for (let k = 0; k + 1 < foot.length; k++) for (let i = 0; i < sides; i++) { const l = [on(foot[k], i), on(foot[k], i + 1), on(foot[k + 1], i + 1), on(foot[k + 1], i)], m = turn(i + 0.5); out.push(...face(l, m, k + 2 < foot.length ? L.clad : L.coat, [turn(i), turn(i + 1), turn(i + 1), turn(i)])); }
   return pair(out);
 }
 /** (Of the model: the door mirrors, which these two levels have by hand.) */
@@ -471,7 +471,7 @@ const sill = (p) => Math.abs(p[0]) > 0.63 && p[2] > 0.3 && p[1] < 1.3, between =
 const rubber = () => {
   const out = [], down = [[1.52, 0.082, 0.519], [1.44, 0.286, 0.547], [1.36, 0.365, 0.569], [1.28, 0.414, 0.587], [1.2, 0.463, 0.605], [1.12, 0.512, 0.618], [1.0, 0.587, 0.645]];
   for (let i = 0; i + 1 < down.length; i++) { const [a, b] = [down[i], down[i + 1]], at = ([y, z, x], over, back) => [x + over, y, z + back]; out.push(...face([at(a, 0, 0), at(a, 0.026, 0), at(b, 0.026, 0), at(b, 0, 0)], [-0.2, 0, -1], L.seal), ...face([at(a, 0, 0), at(a, 0, 0.032), at(b, 0, 0.032), at(b, 0, 0)], [-1, 0, 0], L.seal)); }
-  const along = (y, x) => [[x - 0.012, y - 0.052, 0.63], [x, y, -0.02], [x + 0.002, y + 0.017, -0.23]];
+  const along = (y, x) => [[x - 0.014, y - 0.044, 0.63], [x, y, -0.02], [x + 0.002, y + 0.017, -0.23]];
   // (A little higher than in the model: the painted metal under it came through in dots.)
   for (const [p, q, n] of [[along(1.074, 0.661), along(0.995, 0.659), [-1, 0, 0]], [along(1.074, 0.661), along(1.077, 0.686), [0, 1, 0]]]) for (const i of [0, 1]) out.push(...face([p[i], p[i + 1], q[i + 1], q[i]], n, L.seal));
   // The pillar between the doors, black with an edge in the colour of the car on either side.
