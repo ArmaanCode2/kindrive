@@ -54,6 +54,9 @@ export const PLACES: Readonly<Record<CarId, { front: PlatePlace; rear: PlatePlac
   wrangler: {
     front: { y: 0.462, lean: 0, wide: 0.42, z: same(1.989) }, rear: { y: 1.015, lean: 0, wide: 0.46, z: same(2.113) }, police: { y: 0.462, lean: 0, wide: 0.42, z: same(2.143) },
   },
+  nano: {
+    front: { y: 0.487, lean: 0, wide: 0.46, z: [1.541, 1.541, 1.541, 1.54] }, rear: { y: 0.5, lean: 0, wide: 0.46, z: [1.535, 1.535, 1.535, 1.529] }, police: { y: 0.45, lean: 0, wide: 0.42, z: same(1.608) },
+  },
 };
 
 /** The holder round a plate, metres: how much wider it is on every side, how far it stands out before the face, and how far it goes back into the bodywork. */

@@ -42,4 +42,6 @@ export interface CarInside {
   sill: number; side: number;
   /** Thin lines of light in the cabin: their colour and height; null: it has none. */
   glow: { color: number; height: number } | null;
+  /** Metal shows inside: what is painted there (`surface.w` of its points) takes the colour of the car. The other cars keep the colours they are made with. */
+  painted?: boolean;
 }

@@ -8,8 +8,8 @@ export function slotColor(slot: number): number {
   return SLOT_COLORS[((slot % SLOT_COLORS.length) + SLOT_COLORS.length) % SLOT_COLORS.length];
 }
 
-/** Alone on the road a car may wear its own colours: the Porsche is yellow and black. */
-export const soloColor = (car: CarId): number => (car === 'porsche' ? 0xf0b616 : slotColor(0));
+/** Alone on the road a car may wear its own colours: the Porsche is yellow and black, the Nano orange. */
+export const soloColor = (car: CarId): number => (car === 'porsche' ? 0xf0b616 : car === 'nano' ? 0xe8600f : slotColor(0));
 
 export function slotCss(slot: number): string {
   return `#${slotColor(slot).toString(16).padStart(6, '0')}`;

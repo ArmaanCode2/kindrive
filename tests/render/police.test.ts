@@ -98,12 +98,12 @@ describe('paint and mountings on every car', () => {
 
   it('find room for the word on both sides, on the bonnet and behind, big enough to read', () => {
     for (const { id, maps, places: p } of cars) {
-      expect(p.side.high, id).toBeGreaterThan(0.2); expect(p.bonnet.high, id).toBeGreaterThan(0.15); expect(p.boot.high, id).toBeGreaterThan(0.1);
+      expect(p.side.high, id).toBeGreaterThan(0.2); expect(p.bonnet.high, id).toBeGreaterThan(Math.min(0.15, SHAPES[id].width / 10)); /* (a tenth of the car, so nearly half as long as the car is wide) */ expect(p.boot.high, id).toBeGreaterThan(0.1);
       // On the doors: between the wheels, on paint from end to end but for the gaps between the panels.
       const half = (wordLength(WORD) * p.side.high) / 2; expect(p.side.u - half, id).toBeGreaterThan(p.rear); expect(p.side.u + half, id).toBeLessThan(p.front);
       let on = 0, n = 0; for (let u = -half; u <= half; u += 0.03) for (const v of [-0.4, 0, 0.4]) { n++; if (whatAt(maps.left, p.side.u + u, p.side.v + v * p.side.high) === PAINT) on++; } expect(on / n, id).toBeGreaterThan(0.93);
       // Before the windscreen, in the middle; and not on glass.
-      expect(Math.abs(p.bonnet.u), id).toBeLessThan(0.03); expect(p.bonnet.v, id).toBeGreaterThan(1); expect([PAINT, OTHER], id).toContain(whatAt(maps.top, p.bonnet.u, p.bonnet.v));
+      expect(Math.abs(p.bonnet.u), id).toBeLessThan(0.03); const b = p.bonnet; expect(b.side === 'front' ? outAt(maps.front, b.u, b.v) : b.v, id).toBeGreaterThan(1); expect([PAINT, OTHER], id).toContain(whatAt(maps[b.side], b.u, b.v));
       expect(p.boot.side === 'top' ? -p.boot.v : 2, id).toBeGreaterThan(1);
     }
   });
@@ -124,6 +124,17 @@ describe('paint and mountings on every car', () => {
       const stroke = (side: number, u: number): number => { let n = 0; for (let k = -0.45; k <= 0.45; k += 0.05) if (sheet.white[at(x + u, side + v + k * p.side.high)] < 0) n++; return n; };
       const inside = half - 0.21 * p.side.high * 0.5, far = half - 0.2 * p.side.high;
       expect(stroke(LIVERY.left, inside)).toBeGreaterThan(17); expect(stroke(LIVERY.left, -far)).toBeLessThan(15); expect(stroke(LIVERY.right, -inside)).toBeGreaterThan(17); expect(stroke(LIVERY.right, far)).toBeLessThan(15);
+    }
+  });
+  it('have a word that is read from ahead whole on the picture from ahead and on the one from above: a steep bonnet takes its paint from both', () => {
+    for (const [i, { id, maps, places: { bonnet: b } }] of cars.entries()) {
+      if (b.side !== 'front') continue;
+      const [x0, y0] = fieldOf(i), half = (wordLength(WORD) * b.high) / 2, seen = { front: 0, top: 0 }, open = { front: 0, top: 0 };
+      // The upright stroke of the P is white from end to end, the far edge of the E is not.
+      for (const [count, u] of [[seen, b.u - half + 0.105 * b.high], [open, b.u + half - 0.1 * b.high]] as const) for (let k = -0.35; k < 0.36; k += 0.05) {
+        const v = b.v + k * b.high, z = outAt(maps.front, u, v); if (sheet.white[at(x0 + LIVERY.x0 + u, y0 + LIVERY.ends + v)] > 0) count.front++; if (sheet.white[at(x0 + LIVERY.z0 + z, y0 + LIVERY.top + LIVERY.x0 + u)] > 0) count.top++;
+      }
+      expect(seen.front, id).toBe(15); expect(seen.top, id).toBeGreaterThan(12); expect(open.front, id).toBeLessThan(10); expect(open.top, id).toBeLessThan(10);
     }
   });
   it('have eight numbers in the picture, each white on the player\'s colour', () => {
@@ -186,7 +197,7 @@ describe('PoliceCars', () => {
   });
   it('draws eight police cars in one more draw for each kind of car, and lights the road with the nearest', () => {
     expect(picture(0xff)).toBe(true);
-    const drawn = scene.children.filter((m) => m.visible) as THREE.InstancedMesh[]; expect(drawn).toHaveLength(CAR_IDS.length); expect(drawn.reduce((n, m) => n + m.count, 0)).toBe(SLOTS);
+    const drawn = scene.children.filter((m) => m.visible) as THREE.InstancedMesh[]; expect(drawn).toHaveLength(Math.min(SLOTS, CAR_IDS.length)); expect(drawn.reduce((n, m) => n + m.count, 0)).toBe(SLOTS);
     expect(WORLD.kdBeacons.value).toBe(BEACONS); const z = WORLD.kdBeaconAt.value.map((v) => v.z); expect([...z].sort((a, b) => a - b)).toEqual(z); expect(z[0]).toBeLessThan(1); expect(glows.count).toBeGreaterThan(SLOTS * 2);
     picture(0xff, 0xff, 2); expect(WORLD.kdBeacons.value).toBe(2);
   });

@@ -370,7 +370,7 @@ MIT. See [LICENSE](LICENSE). Two things are not under it: the Swift, the BRZ, th
 
 ## Credits
 
-The cars are made from these models, changed for the game: size, proportions, materials, fewer triangles, names and logos left out (`assets-src/cars/SOURCE.md` has the details). The first seven are the cars players drive, the others the traffic.
+The cars are made from these models, changed for the game: size, proportions, materials, fewer triangles, names and logos left out (`assets-src/cars/SOURCE.md` has the details). The first nine are the cars players drive, the others the traffic.
 
 | Model | By | Licence |
 |---|---|---|
@@ -382,6 +382,7 @@ The cars are made from these models, changed for the game: size, proportions, ma
 | [2022 Mahindra Scorpio-N](https://sketchfab.com/3d-models/538b10f2860f44e694dc3e9d3e223bf8) (Scorpio) | BHP3D | CC BY 4.0 |
 | [2020 Maruti Suzuki Alto 800](https://sketchfab.com/3d-models/2020-maruti-suzuki-alto-800-dad66ee4a05a4f51bd0b9bf64ba6d4ef) (Alto) | BHP3D | CC BY 4.0 |
 | [2007 Jeep Wrangler Rubicon](https://sketchfab.com/3d-models/2007-jeep-wrangler-rubicon-693abb51754b46e28edd06c2c9b6b861) (Wrangler) | Ddiaz Design | CC BY-NC-SA 4.0 |
+| [Tata Nano](https://sketchfab.com/3d-models/tata-nano-b40695a12723449dbdc5976700c8f1b6) (Nano) | BumpkinCZ | CC BY 4.0 |
 | [Afsona - Modern Electric Vehicle - Hyper Car](https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1) (sports car: body and rims) | gbarzu | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Fictional supercar - V12 Goblin](https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786) (sports car: door mirrors) | ollitei | CC BY 4.0 |
 | [Concept Car 002](https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581) (sedan) | Unity Fan | CC BY 4.0 |

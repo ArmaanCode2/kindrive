@@ -2,10 +2,10 @@
 // an aerial. Shaped in code to fit each of the three cars; every place comes from the bodywork (bodyMap.ts). Same materials as the
 // cars (heroCars.ts), one mesh a car. Its lamps, and what is in the player's colour, are told by `axle.x` (policeGlsl.ts, KIT).
 import * as THREE from 'three';
-import type { BodyMap } from './bodyMap';
+import { PAINT, type BodyMap } from './bodyMap';
 import { geometry, join, MAT } from './heroCars';
 import { KIT, LIVERY } from './policeGlsl';
-import { outAt, wordLength, WORD, type Maps, type Places, type Word } from './policePaint';
+import { outAt, whatAt, wordLength, WORD, type Maps, type Places, type Word } from './policePaint';
 import { Shape } from './vehicles';
 
 type P3 = readonly [number, number, number];
@@ -121,7 +121,10 @@ export function buildKit(m: Maps, p: Places, width: number): PoliceKit {
 
   // ---- the aerial, on the back of the roof, and a short one beside it.
   // (Where the word lies on the roof they stand ahead of it, not in its letters.)
-  const word = p.boot.side === 'top' && p.boot.sheet ? p.boot.v + p.boot.high / 2 + 0.06 : -9, zA = Math.max(zBar - 0.98, word), foot = (x: number, z: number): number => { const h = outAt(m.top, x, z); return Number.isNaN(h) ? top - 0.1 : h; };
+  const word = p.boot.side === 'top' && p.boot.sheet ? p.boot.v + p.boot.high / 2 + 0.06 : -9; let zA = Math.max(zBar - 0.98, word);
+  // (On a short roof they would stand on the rear window: forward until there is paint under both.)
+  if (p.small) while (zA < zBar - 0.76 && [0.2, -0.2].some((x) => whatAt(m.top, x, zA - 0.035) !== PAINT)) zA += 0.02;
+  const foot = (x: number, z: number): number => { const h = outAt(m.top, x, z); return Number.isNaN(h) ? top - 0.1 : h; };
   for (const [x, long] of [[-0.2, 0.5], [0.2, 0.13]] as const) { const b = foot(x, zA); beam(body, [x, b - 0.01, zA], [x, b + 0.035, zA], 0.045, 0.045, MAT.trim, 0.012); beam(body, [x, b + 0.02, zA], [x, b + 0.02 + long, zA - 0.2 * long], long > 0.3 ? 0.007 : 0.012, long > 0.3 ? 0.007 : 0.012, MAT.trim); }
 
   parts.push(body.build(), coded(own, KIT.own));

@@ -37,7 +37,7 @@ function ours(paint: number, side: THREE.Side = THREE.FrontSide): THREE.Material
   };
   return m;
 }
-const PAINTS: Record<CarId, number> = { swift: 0x0d3f8f, fortuner: 0xf2f2f0, brz: 0x123a86, porsche: 0xf2c20c, m8: 0x1b4f8a, scorpio: 0x1f3a2c, alto: 0xb3161c, wrangler: 0xc4210f };
+const PAINTS: Record<CarId, number> = { swift: 0x0d3f8f, fortuner: 0xf2f2f0, brz: 0x123a86, porsche: 0xf2c20c, m8: 0x1b4f8a, scorpio: 0x1f3a2c, alto: 0xb3161c, wrangler: 0xc4210f, nano: 0xe8560c };
 /** Our car at a level of detail: `game`, from outside with its glass and wheels; `inside`, what the driver sits in. */
 async function game(id: CarId, level: 0 | 1 | 2 | 3, paint = PAINTS[id]): Promise<number[]> {
   await loadCar(id, 2); if (level < 2) await loadCar(id, level);

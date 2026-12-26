@@ -20,11 +20,14 @@ export const INSIDE = {
   uLane: { value: new THREE.Vector2() },
   /** Colour of the lines of light, as they shine on what is near them. */
   uGlow: { value: new THREE.Vector3() },
+  /** The colour of the car: painted metal shows inside, too (`surface.w`, as on the body). */
+  uCoat: { value: new THREE.Color(0xffffff) },
 };
 
 const VERTEX = /* glsl */`
 attribute vec4 surface, finish;
 attribute vec3 color;
+uniform vec3 uCoat;
 varying vec3 vAt, vIn, vTint, vLook, vStuff, vFace;
 varying float vCoat;
 void main() {
@@ -34,7 +37,7 @@ void main() {
 	#ifdef MOVES
 	at = uPart * at; n = mat3( uPart ) * n;
 	#endif
-	vAt = at.xyz; vIn = n; vTint = color; vLook = finish.xyz; vCoat = surface.x;
+	vAt = at.xyz; vIn = n; vTint = color * mix( vec3( 1.0 ), uCoat, surface.w ); vLook = finish.xyz; vCoat = surface.x;
 	gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
 }`;
 
