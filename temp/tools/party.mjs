@@ -1,5 +1,5 @@
 // Party night with two players in Brave: the lobby, the turn of the modes, the awards under the results. The rounds are left after some seconds.
-// TIER=mid node temp/tools/party.mjs name. Needs 5173 and 8787 of the same commit. About 90 s.
+// TIER=mid node temp/tools/party.mjs name. FROM=3 ROUNDS=4: skips three modes first, then so many rounds. Needs 5173 and 8787 of the same commit. About 15 s a round.
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
 const name = process.argv[2] ?? 'a', tier = process.env.TIER ?? 'high', view = process.env.VIEW ?? 'chase', sky = process.env.SKY ?? 'clear-day', amd = process.env.GPU === 'amd', big = process.env.BIG !== '0';
@@ -20,14 +20,16 @@ try {
   const size = { width: 1100, height: 760 }, [ann, ben] = await Promise.all([page('Ann', size), page('Ben', size)]);
   await ann.goto(`${base}/?tier=${tier}`); await ann.getByPlaceholder('What friends call you').fill('Ann', { timeout: 60000 }); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//); await join(ben, ann.url() + '?tier=low', 'Ben');
   await ann.locator('[data-act=mode]').selectOption('party'); await ben.waitForFunction(() => document.querySelector('[data-act=mode]')?.value === 'party', null, { timeout: 25000 }); await ann.locator('[data-act=skip-mode]').scrollIntoViewIfNeeded(); await Promise.all([shot(ann, 'lobby'), shot(ben, 'lobby-ben')]);
-  const seen = [];
-  for (let round = 0; round < 5; round++) {
+  const order = ['race', 'last', 'chase', 'copilot', 'bomb', 'duo'], from = Number(process.env.FROM ?? 0), rounds = Number(process.env.ROUNDS ?? 7), seen = [];
+  for (let i = 0; i < from; i++) { await ann.locator('[data-act=skip-mode]:visible').click(); await ann.waitForTimeout(700); }
+  for (let round = 0; round < rounds; round++) {
     const mode = await ann.evaluate(() => { const r = __app.currentSession.state.room.race; return r.mode ?? 'race'; }); seen.push(mode);
     await Promise.all([ann, ben].map((p) => p.locator('[data-act=ready]:visible, [data-act=results-ready]:visible').first().click({ timeout: 40000 }))); await at(ann, 1500);
     if (mode === 'copilot') console.log('drives blind:', await ann.evaluate(() => __app.currentSession.state.room.players.find((p) => p.id === __app.currentSession.blind[0].slot).nickname));
     await ann.evaluate(() => __app.currentSession.driving && __app.currentSession.closestPass(0.23)); await ann.waitForTimeout(400); await shot(ann, `round-${round + 1}-${mode}`);
+    for (const p of [ann, ben]) { const on = await p.evaluate(() => ['blind', 'duo', 'bomb', 'chase'].filter((n) => [...document.querySelectorAll(`#run .${n}, #run .${n}-sign, #run .${n}-team, #run .${n}-hud`)].some((e) => e.checkVisibility())).join() + (document.body.classList.contains('duo-on') ? ' duo-on' : '')); console.log(`${p === ann ? 'Ann' : 'Ben'} in ${mode}: ${on || 'no sign'}`); for (const n of ['duo', 'bomb', 'blind']) if (n !== (mode === 'copilot' ? 'blind' : mode)) ok(`no ${n} in ${mode}`, !on.includes(n), on); }
     await Promise.all([ann, ben].map((p) => p.evaluate(() => __app.currentSession.driving && __app.currentSession.leaveCar()))); await ann.locator('.panel.results:visible').waitFor({ timeout: 25000 }); await ann.waitForTimeout(300); await shot(ann, `results-${round + 1}-${mode}`);
     console.log(mode, JSON.stringify(await ann.evaluate(() => [document.querySelector('.panel.results').innerText.replace(/\s+/g, ' ').slice(0, 260), __app.currentSession.state.room.race.mode ?? 'race'])));
   }
-  ok('all modes in turn, then the race again', seen.join(' ') === 'race last chase copilot race', seen.join(' ')); ok('the closest pass stands under the results', /Closest pass Ann 23 cm/.test(await ann.evaluate(() => document.querySelector('.awards').innerText.replace(/\s+/g, ' '))), await ann.evaluate(() => document.querySelector('.awards').innerText));
+  ok('the modes in turn', seen.every((m, i) => m === order[(from + i) % order.length]), seen.join(' ')); if (rounds > 0) ok('the closest pass stands under the results', /Closest pass Ann 23 cm/.test(await ann.evaluate(() => document.querySelector('.awards').innerText.replace(/\s+/g, ' '))), await ann.evaluate(() => document.querySelector('.awards').innerText));
 } catch (e) { bad++; console.log('ERROR', String(e?.stack ?? e).slice(0, 900)); } finally { console.log(errors.length ? [...new Set(errors)].slice(0, 6).join('\n') : 'no errors', bad ? `${bad} BAD` : 'all ok'); console.log(pics.join(' ')); await browser.close(); }
