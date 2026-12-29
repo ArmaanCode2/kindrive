@@ -102,7 +102,9 @@ describe('on the wire', () => {
   it('the results of both', () => {
     const results = [result(0, { outcome: 'won', passes: 3, held: 9000 }), result(1, { by: -1 })];
     expect(through(room({ phase: 'lobby', run: null, results }))!.results).toEqual(results);
-    for (const bad of [{ passes: -1 }, { held: Number.NaN }, { by: 8 }]) expect(through(room({ phase: 'lobby', run: null, results: [result(0, bad)] }))).toBeUndefined();
+    const alone = [result(0, { outcome: 'alone', raceMs: 90_000 }), result(1, { outcome: 'alone' })];
+    expect(through(room({ phase: 'lobby', run: null, results: alone }))!.results).toEqual(alone);
+    for (const bad of [{ passes: -1 }, { held: Number.NaN }, { by: 8 }, { outcome: 'alone' as const, raceMs: -1 }]) expect(through(room({ phase: 'lobby', run: null, results: [result(0, bad)] }))).toBeUndefined();
   });
 
   it('the pedals fit into eight bytes', () => {

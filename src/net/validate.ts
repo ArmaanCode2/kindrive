@@ -226,6 +226,9 @@ function parseResult(v: unknown): RunResult | null {
   if (outcome === 'finished') {
     if (!isTime(v.raceMs)) return null;
     result.raceMs = v.raceMs;
+  } else if (outcome === 'alone' && v.raceMs !== undefined) { // (Two Drivers: through the gate with nobody at the pedals)
+    if (!isTime(v.raceMs)) return null;
+    result.raceMs = v.raceMs;
   }
   if (v.catches !== undefined) {
     if (!isInt(v.catches, 0, MAX_PLAYERS)) return null;

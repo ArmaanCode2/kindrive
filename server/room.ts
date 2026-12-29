@@ -39,7 +39,7 @@ import type {
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
 import {
-  bumpsIn, compareResults, CRUISE, endlessOf, gateZ, hasTeams, levelOf, modeOf, officialMs, pickRace, picksEndless, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
+  bumpsIn, compareResults, CRUISE, endlessOf, gateZ, hasTeams, levelOf, modeOf, officialMs, pickRace, picksBumping, picksEndless, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
   type Mode, type RaceChoice,
 } from '../src/game/race';
 import { CHASE_MS_PER_KM, ChaseTrack, everPolice, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, WITH_M, type ChaseState } from '../src/game/chase';
@@ -1868,7 +1868,7 @@ export class Room<S> {
 
   /** Whether the players' cars can bump into each other, chosen by the leader the same way. */
   private setBumping(c: Conn<S>, st: RoomState, p: PlayerRecord, bumping: boolean): void {
-    if (this.leaderOf(st) !== c.slot || st.bumping === bumping) return; // free
+    if (this.leaderOf(st) !== c.slot || st.bumping === bumping || !picksBumping(st.race)) return; // free
     if (!this.spend(c)) return;
     st.bumping = bumping;
     this.touch(SAVE_SOON); // coalesced: the attachments carry it over a wake

@@ -60,3 +60,25 @@ The owner's rules are in `handoff-two-modes.md`, section 2, and are not repeated
 
 ## What stays as it is
 The five old modes: no field they read changes its meaning, `retune` keeps its ghost for them, and no code of the new ones runs when `play.bomb` and `play.duo` are absent.
+
+# Repairs after the first review (checked in the code)
+These win over what is written above.
+
+| # | What | Do this |
+|---|---|---|
+| 1 | A hit of long ago could be reported and believed from anywhere, as the room keeps places for 2 to 8 s only | The room takes a `hit` only for a run time of the last 1.5 s. A place that is not known yet is asked for again, for whoever was hit, too; still not known at the end: believed only from the one who was hit |
+| 2 | After a wake the room does not know how big the cars are | `HitPlaces.size()` from `run.cars` after a wake as well as at the start |
+| 3 | The bang could come while a hit from before zero still waits in the judge | No bang while `HitJudge.due()` is set, at most `HIT_WAIT_MS` + 400 ms after that report |
+| 4 | `hit` shared its allowance with all other controls and could be dropped | Its own limiter (6 a second) before the common one, as `signal` has. `sendControl` in meshConnection sends the held places first, as for a crash |
+| 5 | `BumpCars` starts a new sum with each touch: read afterwards, the push of the last one is gone | Hand each touch on when it ends or after 100 ms, from inside `BumpCars` |
+| 6 | A bomb car that is upside down or leaping at zero sends no places: 700 ms of waiting for nothing, and its crash was refused | Do not wait for a car with a `back` still to come. The room ends it by itself then, at `p.lastZ` |
+| 7 | Between the bang and the report of the blown-up car (1.2 s) that player could come back, win, leave as `left`, or be drawn again after a wake | One function says who is blown up and still on the road (last hold has `bang`, no outcome yet). They are no driver any more for winner, draw, leap and comeback, and whatever ends them is `bombed`, at `zero`, `by` the giver. Zero is looked at before the grace of a lost connection |
+| 8 | The last one left may still hold the bomb | End the hold without a bang and clear `next` |
+| 9 | A wake after `next`: a bomb with half its time gone | Drawn from now on, never in the past |
+| 10 | Only five holds are kept: passes and the longest hold of a player got lost | Counted in the player's record, cleared at each start |
+| 11 | R put cars 20 m behind and 162 km/h fast at most | Here 60 m behind and as fast as the one ahead. Whoever it was meant for crashes meanwhile: the nearest one, at once |
+| 12 | Two who drive through each other in the 3 s would pass it back in the first moment after | The time spent near each other counts from the end of those 3 s |
+| 13 | Two Drivers: a pedal player with a hidden page stays connected and the car would brake for ever | Hidden for 10 s is gone, as a lost connection is; Co-pilot stays as it is |
+| 14 | Two Drivers: back again after the steerer has got the pedals, both would press them | Pedals count only while the team is not `alone`, in the room and on the page. New link: `PedalsIn.clear()` |
+| 15 | Pedals through the room come 10 times a second: 250 ms without news is only two of them | Try it with a slow line; through the room 400 ms before the car brakes |
+| 16 | Taps of Co-pilot reach Two Drivers over a direct link; the crash that goes there has no `did` | Taps only with `play.blind`; `did` goes along |
