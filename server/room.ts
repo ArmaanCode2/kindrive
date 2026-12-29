@@ -37,6 +37,7 @@ import type {
   BodyMotion, BodyState, ClientMessage, ComeBack, CrashReport, DeniedReason, Did, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
   Play, RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef, SignalData,
 } from '../src/net/protocol';
+import { PEDALS_BYTES, PEDALS_TYPE } from '../src/net/pedalFrames';
 import { ejectSeed } from '../src/game/eject';
 import {
   bumpsIn, compareResults, CRUISE, endlessOf, gateZ, hasTeams, levelOf, modeOf, officialMs, pickRace, picksBumping, picksEndless, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
@@ -80,6 +81,9 @@ export const HEAD_STATE_BURST = MAX_HEAD_STATES_PER_SECOND;
  */
 export const SIGNALS_PER_SECOND = 10;
 export const SIGNAL_BURST = 80;
+/** Two Drivers: pedals through the room, a socket's allowance (a page sends ten a second at most: PEDALS_ROOM_MS). */
+export const PEDALS_PER_SECOND = 12;
+export const PEDALS_BURST = 6;
 /** At most one horn honk per socket this often; extra honks are dropped. */
 export const HORN_MIN_INTERVAL_MS = 300;
 /**
@@ -867,6 +871,8 @@ interface Conn<S> {
   wreck: RateLimiter;
   /** Introductions (P5): dropped beyond SIGNALS_PER_SECOND; a sustained flood closes the socket. */
   sig: RateLimiter;
+  /** Pedals (Two Drivers): dropped beyond PEDALS_PER_SECOND. */
+  pedals: RateLimiter;
   /** Time of the last horn honk relayed from this socket, and of the last tap on a shoulder. */
   hornAt: number;
   tapAt: number;
@@ -1290,6 +1296,7 @@ export class Room<S> {
       claim: new RateLimiter(CLAIMS_PER_SECOND, CLAIM_BURST, this.now, true, CLAIM_ABUSE_DROPS),
       wreck: new RateLimiter(WRECK_NOTES_PER_SECOND, WRECK_NOTE_BURST, this.now, false),
       sig: new RateLimiter(SIGNALS_PER_SECOND, SIGNAL_BURST, this.now),
+      pedals: new RateLimiter(PEDALS_PER_SECOND, PEDALS_BURST, this.now, false),
       hornAt: -Infinity,
       tapAt: -Infinity,
     };
@@ -2516,10 +2523,21 @@ export class Room<S> {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const q = st.players[i];
       if (q === null || q.status !== 'riding' || q.seat === null || q.seat.car !== slot) continue;
+      // (Two Drivers: nobody who has not looked at their page for too long either, and whoever does look comes first.)
+      const seat = q.seat.seat + (st.play?.duo !== undefined && q.hidden ? MAX_PLAYERS : 0);
       if (q.seat.seat === GUIDE_SEAT) guide = i;
-      else if (q.connected && q.seat.seat < least) { next = i; least = q.seat.seat; }
+      else if (q.connected && this.now < this.goneAt(st, q) && seat < least) { next = i; least = seat; }
     }
     return { guide, next };
+  }
+
+  /**
+   * When somebody in the front seat has been away for too long (Infinity: they are here). Two Drivers: whoever does not look at their page
+   * presses no pedals either, and the car would stand for ever.
+   */
+  private goneAt(st: RoomState, g: PlayerRecord): number {
+    const lost = g.connected ? Infinity : (g.disconnectedAt ?? this.now) + GUIDE_AWAY_MS;
+    return st.play?.duo !== undefined && g.hidden ? Math.min(lost, (g.hiddenSince ?? this.now) + GUIDE_AWAY_MS) : lost;
   }
 
   /** When a guide who has lost the room has been away for too long (Infinity: all are here). */
@@ -2530,7 +2548,7 @@ export class Room<S> {
       const d = st.players[car.slot];
       if (car.alone || d === null || !onRoad(d) || st.outcomes[car.slot] !== null) continue;
       const { guide } = this.guides(st, car.slot), g = guide < 0 ? null : st.players[guide];
-      if (g !== null && !g.connected) due = Math.min(due, (g.disconnectedAt ?? this.now) + GUIDE_AWAY_MS);
+      if (g !== null) due = Math.min(due, this.goneAt(st, g));
     }
     return due;
   }
@@ -2542,7 +2560,7 @@ export class Room<S> {
       const d = st.players[car.slot];
       if (car.alone || d === null || !onRoad(d) || st.outcomes[car.slot] !== null) continue;
       const { guide, next } = this.guides(st, car.slot), g = guide < 0 ? null : st.players[guide];
-      if (g !== null && (g.connected || this.now < (g.disconnectedAt ?? this.now) + GUIDE_AWAY_MS)) continue;
+      if (g !== null && this.now < this.goneAt(st, g)) continue;
       const q = next < 0 ? null : st.players[next];
       if (q !== null) {
         const from = q.seat!.seat;
@@ -2919,8 +2937,24 @@ export class Room<S> {
     if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
     if (r !== TAKE_OK) return;
     if (buf.byteLength === HEAD_STATE_BYTES) this.headState(c, buf);
+    else if (buf.byteLength === PEDALS_BYTES) this.pedals(c, buf);
     else if (buf.byteLength <= CAR_STATE_BYTES || buf.byteLength > MAX_BUNDLE_BYTES) this.carState(c, buf);
     else this.bundle(c, buf);
+  }
+
+  /**
+   * Two Drivers: the pedals of somebody without a direct link to whoever steers. Handed on to that driver alone, and only from the front
+   * seat of a car whose team still has two. Nothing is kept of them, and no wheel turns in here: the page of the driver moves the car.
+   */
+  private pedals(c: Conn<S>, buf: ArrayBuffer): void {
+    const st = this.state, p = st?.players[c.slot] ?? null, run = st?.run ?? null;
+    if (st === null || p === null || run === null || st.phase !== 'running' || st.play?.duo === undefined) return;
+    if (p.status !== 'riding' || p.seat === null || p.seat.seat !== GUIDE_SEAT) return;
+    const team = blindCar(st.play.duo, p.seat.car), d = this.slotConn[p.seat.car];
+    if (team === null || team.alone || d === null || c.pedals.take(this.now) !== TAKE_OK) return;
+    const bytes = new Uint8Array(buf);
+    if (bytes[0] !== PEDALS_TYPE || (bytes[4] | (bytes[5] << 8)) !== (run.runId & 0xffff)) return;
+    this.deps.transport.send(d.sock, buf);
   }
 
   /** P8: several frames in one message. Everybody gets them one by one, as if they had come so. One broken frame, and none counts. */
