@@ -81,6 +81,7 @@ import { CrashDirector, type CrashFeedback, type DirectorContext } from '../src/
 import { SimulationCrashApi } from '../src/game/crashPorts';
 import { MultiplayerSession, type RunHost } from '../src/game/multiplayer';
 import type { Tap } from '../src/game/copilot';
+import type { Pedals } from '../src/game/pedals';
 import { CRUISE, trafficOf, type RaceChoice } from '../src/game/race';
 import type { TrafficLevel } from '../src/traffic/conveyor';
 import { APART, placeBack, placeWith, type Other } from '../src/traffic/roomiest';
@@ -247,6 +248,7 @@ class CountingConnection implements RoomConnection {
   flush(): void { this.inner.flush?.(); }
   sendBump(bump: Readonly<BumpMessage>): void { this.inner.sendBump?.(bump); }
   sendTap(car: number, way: Tap): boolean { return this.inner.sendTap?.(car, way) ?? false; }
+  sendPedals(car: number, pedals: Readonly<Pedals>): void { this.inner.sendPedals?.(car, pedals); }
 }
 
 /** Lane (0..lanes-1, our side) whose centre is nearest to world (x, z). */
@@ -856,6 +858,9 @@ export class Bot {
         if (!current()) return;
         this.metrics.directCrashes.push({ runId: this.room?.run?.runId ?? -1, car: crash.car, runMs: crash.runMs, localAt: this.opts.localNow() });
         this.guarded('onDirectCrash', () => ev.onDirectCrash?.(crash));
+      },
+      onPedals: (pedals, direct) => {
+        if (current()) this.guarded('onPedals', () => ev.onPedals?.(pedals, direct));
       },
       onTap: (from, way) => {
         if (current()) this.guarded('onTap', () => ev.onTap?.(from, way));

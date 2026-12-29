@@ -31,7 +31,8 @@ try {
   await Promise.all([shot(all[h], 'holder'), shot(all[(h + 1) % 3], 'other')]);
   await all[h].keyboard.press('c'); await all[h].waitForTimeout(250); await shot(all[h], 'holder-view2'); await all[h].keyboard.press('c'); await all[h].waitForTimeout(250); await shot(all[h], 'holder-view3'); for (let i = 0; i < 4 && (await all[h].evaluate(() => __game.rig.mode)) !== 'chase'; i++) { await all[h].keyboard.press('c'); await all[h].waitForTimeout(80); }
   // Rams the next one.
-  const target = (h + 1) % 3, third = (h + 2) % 3; await all[h].evaluate((to) => { window.__to = to; }, slots[target]); await until(all[target], (you) => __app.currentSession.holder === you, slots[target], 25000);
+  const target = h === 1 ? 2 : 1, third = 3 - h - target; // (the one in the next lane)
+   await all[h].evaluate((to) => { window.__to = to; }, slots[target]); await until(all[target], (you) => __app.currentSession.holder === you, slots[target], 25000);
   await Promise.all([shot(all[h], 'flies-giver'), shot(all[target], 'flies-getter'), shot(all[third], 'flies-third')]); await all[h].evaluate(() => { window.__to = -1; }); await all[target].waitForTimeout(700);
   await Promise.all([shot(all[h], 'passed-giver'), shot(all[target], 'passed-getter')]); console.log('passed', JSON.stringify(await Promise.all(all.map(bomb))));
   h = target; await all[h].evaluate(() => { window.__v = 24; });
