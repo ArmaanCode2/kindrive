@@ -99,3 +99,13 @@ Share of the rounds that reach the gate. Careful and hasty pedals: 60 of 60 in e
 - Mark 1: middle of the cells 71 %, but rush hour with eight is 30 points under the mark: **missed there.** (With two the only new bomb comes while both are side by side at the start.)
 - Mark 2: every round with four players is over within 5 minutes, kept.
 - Mark 5: a bomb car that crashes passes it in 12 of 145 cases (8 %).
+
+### One player who dodges (2026-12-29, commit 048f458, the same roads, 60 rounds of each): how often that player wins
+| | 2, normal | 2, rush hour | 3, normal | 3, rush hour | 4, normal | 4, rush hour | 8, normal | 8, rush hour | all |
+|---|---|---|---|---|---|---|---|---|---|
+| Drives like the others | 47 % | 48 % | 52 % | 32 % | 23 % | 23 % | 7 % | 13 % | 31 % |
+| Always stays behind the bomb car | 52 % | 48 % | 43 % | 33 % | 17 % | 20 % | 2 % | 2 % | 27 % |
+| **Crashes on purpose just before the hit** | **92 %** | 55 % | **70 %** | 33 % | **57 %** | 32 % | **38 %** | 13 % | **49 %** |
+
+- Mark 3: staying behind does not pay (4 points less), kept.
+- Mark 4: crashing on purpose wins 18 points more over all, 32 in normal traffic and 4 in rush hour: **missed, stop and ask.** A runner who has crashed is away and then a ghost, so the bomb car cannot give them the bomb, and it costs them nothing.
