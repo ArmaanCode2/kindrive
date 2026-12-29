@@ -79,10 +79,20 @@ export function raceRows(results: readonly RunResult[], you: number, units: Spee
   });
 }
 
-/** Rows of Co-pilot: a race of teams. */
+/** Two Drivers: how a team ended, and who did what. `with`: whoever had the pedals first. */
+function duoStory(r: Readonly<RunResult>, you: number, how: string): string {
+  if (r.outcome === 'alone') return 'Drove alone in the end';
+  const end = r.outcome === 'crashed' ? 'Out of hearts' : how, second = r.with?.[0], hits = r.hits ?? 0;
+  if (!second) return end;
+  const hard = r.outcome === 'crashed' ? '' : hits > 0 ? `, ${hits === 1 ? 'one hard hit' : `${hits} hard hits`}` : r.outcome === 'finished' ? ' without a hard hit' : '';
+  return `${end}${hard} \u00b7 ${r.id === you ? 'You' : r.nickname} steered, ${second.id === you ? 'you' : second.nickname} had the pedals`;
+}
+
+/** Rows of Co-pilot and Two Drivers: a race of teams. A team that has lost its second one is measured with nobody: its time is no place. */
 export function teamRows(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
-  const sorted = results.slice().sort((a, b) => compareResults('copilot', a, b)), rows = raceRows(sorted, you, units, race), at = new Map(rows.map((r) => [r.id, r]));
-  return sorted.map((r, i) => ({ ...at.get(r.id)!, rank: i + 1, team: true, mine: r.id === you || (r.with ?? []).some((m) => m.id === you), nickname: [r, ...(r.with ?? [])].map((m) => (m.id === you ? `${m.nickname} (you)` : m.nickname)).join(' + '), outcome: r.outcome === 'alone' && modeOf(race) === 'duo' ? 'Drove alone in the end' : r.outcome === 'crashed' ? 'Out of hearts' : at.get(r.id)!.outcome }));
+  const sorted = results.slice().sort((a, b) => compareResults('copilot', a, b)), duo = modeOf(race) === 'duo';
+  const rows = duo ? [...raceRows(sorted.filter((r) => r.outcome !== 'alone'), you, units, race), ...sorted.flatMap((r) => (r.outcome === 'alone' ? raceRows([r], you, units, race) : []))] : raceRows(sorted, you, units, race), at = new Map(rows.map((r) => [r.id, r]));
+  return sorted.map((r, i) => ({ ...at.get(r.id)!, rank: i + 1, team: true, mine: r.id === you || (r.with ?? []).some((m) => m.id === you), nickname: [r, ...(r.with ?? [])].map((m) => (m.id === you ? `${m.nickname} (you)` : m.nickname)).join(' + '), outcome: duo ? duoStory(r, you, at.get(r.id)!.outcome) : r.outcome === 'crashed' ? 'Out of hearts' : at.get(r.id)!.outcome }));
 }
 
 /** Rows of Last one out: who was left, then whoever went out latest; how long each of them lasted. */
