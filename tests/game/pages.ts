@@ -6,9 +6,9 @@ import { SimulationCrashApi } from '../../src/game/crashPorts';
 import { MultiplayerSession, type SessionOptions } from '../../src/game/multiplayer';
 import { trafficOf, type RaceChoice } from '../../src/game/race';
 import { Simulation, type SimInput } from '../../src/game/simulation';
-import type { RoomConnection } from '../../src/net/contracts';
+import type { RoomConnection, RoomConnectionEvents } from '../../src/net/contracts';
 import { createMeshConnection } from '../../src/net/index';
-import { START_DELAY_MS, type PlayerInfo, type RoomSnapshot } from '../../src/net/protocol';
+import { START_DELAY_MS, type PlayerInfo, type RoomSnapshot, type ServerMessage } from '../../src/net/protocol';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../../src/physics/physics';
 import { ghostWreckPose } from '../../src/render/ghostWreck';
 import type { TrafficLevel } from '../../src/traffic/conveyor';
@@ -57,11 +57,12 @@ export class Page {
       host: {
         snapshot: sim.snapshot,
         startRun: (seed, slot, car, sky, race, tune, traffic) => { this.given = { seed, race, traffic }; sim.restartRun(seed, slot, car, sky, trafficOf(race), tune, traffic); this.director.resetRun(); },
-        retune: (tune) => sim.retune(tune),
-        comeBack: (z, speed, beside) => {
+        retune: (tune, ghost) => sim.retune(tune, ghost),
+        blowUp: () => { sim.blowUp(); },
+        comeBack: (z, speed, beside, ghostMs) => {
           const p = beside === undefined ? null : this.session.remotes[beside].pose;
           const at = p ? placeWith(sim.trafficSeed, sim.runTime, z, sim.road.offsetAt(p.px, p.pz), this.session.turnBack()) : placeBack(sim.trafficSeed, sim.runTime, z, speed, this.session.you, [], this.session.turnBack()); // (Game.comeBack; blind ones are always in the slow lane)
-          sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
+          sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed, ghostMs);
           this.director.comeBack(this.session.you);
         },
         setBumps: (on) => { sim.setBumps(on); return sim.bumps; },
@@ -71,9 +72,23 @@ export class Page {
         restoreCar: (state) => sim.restoreCar(state),
       },
       store: { getItem: (k) => tab.get(k) ?? null, setItem: (k, v) => { tab.set(k, v); } },
-      createConnection: (o) => (this.conn = createMeshConnection({ ...o, timers: world.timers, WebSocketImpl: world.socketImpl(name), createPeer: links ? world.rtc.create : null })),
+      createConnection: (o) => (this.conn = createMeshConnection({ ...o, events: this.told(o.events), timers: world.timers, WebSocketImpl: world.socketImpl(name), createPeer: links ? world.rtc.create : null })),
     });
     this.session.connect();
+  }
+
+  /** A test that plays the room's part of a mode: what this page is shown instead of the snapshots that come (null: as they are). `retell`: it changed. */
+  shows: ((room: RoomSnapshot) => RoomSnapshot) | null = null;
+  private last: Extract<ServerMessage, { t: 'room' | 'welcome' }> | null = null;
+  retell: () => void = () => {};
+  private told(events: RoomConnectionEvents): RoomConnectionEvents {
+    const onMessage = (msg: ServerMessage): void => {
+      if (msg.t !== 'room' && msg.t !== 'welcome') return events.onMessage(msg);
+      this.last = msg;
+      events.onMessage(this.shows ? { ...msg, room: this.shows(msg.room) } : msg);
+    };
+    this.retell = () => { if (this.last) onMessage({ t: 'room', room: this.last.room }); };
+    return { ...events, onMessage };
   }
 
   frame(steps: number): void {
@@ -91,7 +106,7 @@ export class Page {
       this.drive();
       sim.step(this.input);
       session.afterStep();
-      if (session.driving || session.localCrashView) director.afterStep(now, ctx, sim.snapshot.runTime * 1000);
+      if (session.driving || session.localCrashView || session.blowing) director.afterStep(now, ctx, sim.snapshot.runTime * 1000);
     }
     sim.takeShift();
     session.afterSteps(sim.snapshot.runTime - PHYSICS_DT / 2);

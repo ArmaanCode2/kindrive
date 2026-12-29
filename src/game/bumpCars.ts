@@ -96,6 +96,12 @@ const NEW_TOUCH_MS = 150;
 const SAME_HIT_MS = 50;
 /** A touch is summed up for so long before the friend is told, ms. */
 const SUM_MS = 100;
+/**
+ * Pass the Bomb: the room hears of a touch at once when its push has come to HIT_HARD (HIT_FROM in bomb.ts), m/s, else when it is summed up or
+ * over; and once more if it only comes to that later, within HIT_LONG_MS. The trial of the hits (tools/grazetrial.ts, Teller) tells them the same way.
+ */
+const HIT_HARD = 1;
+const HIT_LONG_MS = 400;
 /** Speed changes under this are rounding, m/s. */
 const TOUCH_DV = 0.01;
 /** Off by more than this, the friend is somewhere else (put back on the road, a clock that jumped): start again there, m. */
@@ -152,7 +158,12 @@ export interface Friend {
   /** What is under its bonnet (police chase). */
   tune: Tune;
   tracker: RemoteCarTracker | null;
+  /** Pass the Bomb: right after a pass between the two of us we drive through each other. */
+  through: boolean;
 }
+
+/** Pass the Bomb: our car and that of `car` touched at run time `ms`; the push changed the other car's speed by `push`, m/s. */
+export interface Touched { car: number; ms: number; push: number }
 
 export const newPredictedCar = (): PredictedCar => ({
   runMs: 0, px: 0, py: 0, pz: 0, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 0, wx: 0, wy: 0, wz: 0, ax: 0, ay: 0, az: 0,
@@ -177,7 +188,7 @@ const clamp = (v: number, most: number): number => (v > most ? most : v < -most 
 
 /** One friend's stand-in. */
 export class StandIn {
-  readonly friend: Friend = { inRun: false, direct: false, car: DEFAULT_CAR, tune: 'own', tracker: null };
+  readonly friend: Friend = { inRun: false, direct: false, car: DEFAULT_CAR, tune: 'own', tracker: null, through: false };
   mode: BumpMode = 'off';
   /** Where the body was after the last two steps, physics coordinates, for drawing (like the own car's). */
   readonly prev: Pose = newPose();
@@ -198,6 +209,10 @@ export class StandIn {
   jz = 0;
   spin = 0;
   told = true;
+  /** Pass the Bomb: the push of the newest touch as the room hears it (speed along x and z), and whether anything is still to be said of it (`soft`: only if it gets hard). */
+  hitX = 0;
+  hitZ = 0;
+  hit: 'open' | 'soft' | 'done' = 'done';
   /** How far the pull is blended in, 0..1. */
   back = 0;
   /** What our car gave it in the last steps it touched it: run time of the step's end, speed along x and z. */
@@ -242,6 +257,10 @@ export class BumpCars {
   /** To tell the friends after this step, entries 0..noteCount-1 (reused: send or copy them now). `car` is whom to tell. */
   readonly notes: readonly BumpMessage[] = Array.from({ length: 2 * MAX_PLAYERS }, newNote);
   noteCount = 0;
+  /** Pass the Bomb (`tellsHits`, else there are none): the touches to tell the room of after this step, entries 0..hitCount-1 (reused, as `notes`). */
+  tellsHits = false;
+  readonly hits: readonly Touched[] = Array.from({ length: 2 * MAX_PLAYERS }, () => ({ car: 0, ms: 0, push: 0 }));
+  hitCount = 0;
   /** Messages that gave our car a push it had missed. */
   notesUsed = 0;
   private readonly heard: readonly Heard[] = Array.from({ length: HEARD }, () => ({ from: -1, steps: 0, runMs: 0, jx: 0, jy: 0, jz: 0, px: 0, py: 0, pz: 0 }));
@@ -289,7 +308,7 @@ export class BumpCars {
    * has to go. `on`: our car can be bumped at all (it is in the run, no ghost, not paused).
    */
   preStep(car: PlayerCar, tNextMs: number, dt: number, on: boolean): void {
-    this.noteCount = 0;
+    this.noteCount = this.hitCount = 0;
     const p = car.body.translation(this.p), v = car.body.linvel(this.s), q = car.body.rotation(this.q);
     this.ownLong = halfLength(car.id); this.ownWide = halfWidth(car.id);
     this.ox = p.x + v.x * dt;
@@ -302,6 +321,7 @@ export class BumpCars {
       const f = this.friends[i];
       if (!go || !this.isNear(f, tNextMs)) {
         this.hide(f);
+        if (f.friend.through) f.lastMs = -Infinity; // (no leaning on each other goes on after it: solid only where there is room)
         continue;
       }
       this.carryOn(f, tNextMs, dt);
@@ -340,7 +360,9 @@ export class BumpCars {
           f.jx += m * dx; f.jz += m * dz;
           f.spin += f.inertia.y * (w.y - f.w.y);
         }
+        if (f.hit !== 'done') { f.hitX += dx; f.hitZ += dz; }
       }
+      if (f.hit !== 'done') this.weighHit(f, tNextMs);
       if (!f.told && tNextMs - f.touchMs >= SUM_MS) this.tell(f);
     }
   }
@@ -382,14 +404,14 @@ export class BumpCars {
       f.told = true;
     }
     for (const h of this.heard) h.from = -1;
-    this.noteCount = 0;
+    this.noteCount = this.hitCount = 0;
   }
 
   // ------------------------------------------------------------- which friends
 
   private isNear(f: StandIn, tNextMs: number): boolean {
     const { friend, at } = f, T = this.tuning;
-    if (!friend.inRun || !friend.direct || !friend.tracker?.predict?.(tNextMs, at)) return false;
+    if (!friend.inRun || !friend.direct || friend.through || !friend.tracker?.predict?.(tNextMs, at)) return false;
     if ((at.flags & (CAR_FLAG.PAUSED | CAR_FLAG.GHOST)) !== 0 || tNextMs - at.runMs > T.silentMs) return false;
     at.pz -= this.physics.originZ;
     const dx = at.px - this.ox, dz = at.pz - this.oz, reach = f.solid ? T.far : T.near;
@@ -479,6 +501,7 @@ export class BumpCars {
   private hide(f: StandIn): void {
     if (f.solid) {
       if (!f.told) this.tell(f);
+      this.endHit(f);
       f.body.setEnabled(false);
     }
     f.mode = 'off';
@@ -710,12 +733,35 @@ export class BumpCars {
 
   private startTouch(f: StandIn, tNextMs: number): void {
     if (!f.told) this.tell(f);
+    this.endHit(f);
+    if (this.tellsHits) f.hit = 'open';
+    f.hitX = f.hitZ = 0;
     f.touches++;
     f.touchMs = f.knockMs = tNextMs; // (its full strength often comes a step later: still the same hit)
     f.log[2 * (f.touches % LOG)] = tNextMs;
     f.jx = f.jz = f.spin = 0;
     f.told = false;
     f.mode = 'free';
+  }
+
+  /** Pass the Bomb: is there something to say of the newest touch by now? */
+  private weighHit(f: StandIn, tNextMs: number): void {
+    const push = Math.sqrt(f.hitX * f.hitX + f.hitZ * f.hitZ), age = tNextMs - f.touchMs;
+    if (push >= HIT_HARD) { this.handOn(f, push); f.hit = 'done'; }
+    else if (f.hit === 'open' && age >= SUM_MS - 0.5) { this.handOn(f, push); f.hit = 'soft'; }
+    else if (age > HIT_LONG_MS) f.hit = 'done';
+  }
+
+  /** That touch is over: if nothing was said of it yet, now. */
+  private endHit(f: StandIn): void {
+    if (f.hit === 'open') this.handOn(f, Math.sqrt(f.hitX * f.hitX + f.hitZ * f.hitZ));
+    f.hit = 'done';
+  }
+
+  private handOn(f: StandIn, push: number): void {
+    if (!(push >= this.tuning.noteFrom) || this.hitCount >= this.hits.length) return;
+    const h = this.hits[this.hitCount++];
+    h.car = f.slot; h.ms = f.touchMs; h.push = push;
   }
 
   /** The touch as the friend's page should have felt it. */

@@ -49,6 +49,22 @@ describe('the lives of a car', () => {
     expect([l.gone(0, 4000), l.leapt(0)]).toEqual([true, false]);
   });
 
+  it('Pass the Bomb: the car that was to be back never is, and lies there for good; told again and again it is the same', () => {
+    const l = new Lives();
+    l.crashed(1, 0, 5000); l.returns(1, 1, 9000);
+    l.crashed(1, 1, 20_000); l.returns(1, 2, 23_500);
+    for (let i = 0; i < 2; i++) l.stays(1, 2);
+    expect([l.gone(1, 12_000), l.gone(1, 21_000), l.gone(1, 60_000), l.down(1), l.newestSince(1)]).toEqual([false, true, true, true, 9000]);
+    expect([l.ended(1, 60_000), l.ended(1, 60_000)]).toEqual([9000, -Infinity]); // (of the crash before)
+    // A leap that ends before it lands: the car is on the road until its bang.
+    l.returns(0, 1, 30_000, true); l.stays(0, 1);
+    expect([l.leapt(0), l.newestSince(0), l.gone(0, 29_000)]).toEqual([false, -Infinity, false]);
+    l.crashed(0, 0, 29_500);
+    expect([l.gone(0, 29_400), l.gone(0, 31_000)]).toEqual([false, true]);
+    l.stays(3, 1); // nobody said anything of that one
+    expect([l.gone(3, 1000), l.down(3)]).toEqual([false, false]);
+  });
+
   it('a crash that is taken back never was', () => {
     const l = new Lives();
     l.crashed(1, 0, 5000);

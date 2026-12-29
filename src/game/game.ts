@@ -637,8 +637,9 @@ export class Game {
     this.runHost = {
       snapshot: sim.snapshot,
       startRun: (seed, slot, car, sky, race, tune, traffic) => this.startRun(seed, slot, sky, car, race, tune, traffic),
-      retune: (tune) => { sim.retune(tune); if (tune === 'police') sim.boost.clear(); },
-      comeBack: (z, speed, beside) => this.comeBack(z, speed, beside),
+      retune: (tune, ghost) => { sim.retune(tune, ghost); if (tune === 'police') sim.boost.clear(); },
+      comeBack: (z, speed, beside, ghostMs) => this.comeBack(z, speed, beside, ghostMs),
+      blowUp: () => { sim.blowUp(); },
       setBumps: (on) => {
         sim.setBumps(on);
         return sim.bumps;
@@ -781,7 +782,7 @@ export class Game {
    * Our car crashed, and the mode gives it back: on the road again near world z `z`. The picture jumps there; of our crash nothing stays,
    * nor of the traffic we hit (we come back a little behind it), while the wrecks of others do.
    */
-  private comeBack(z: number, speed: number, beside = -1): void {
+  private comeBack(z: number, speed: number, beside = -1, ghostMs?: number): void {
     // (Nobody at the wheel, life after life: the others would never get to another run.)
     this.idleLives = this.steered ? 0 : this.idleLives + 1;
     this.steered = false;
@@ -791,7 +792,7 @@ export class Game {
     const p = beside >= 0 ? session!.remotes[beside].pose : null;
     const at = session?.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(this.sim.trafficSeed, this.sim.runTime, z, this.sim.road.offsetAt(p.px, p.pz), turn) : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
     if (session?.blind) for (let k = 0; k < others.length; k++) if (Math.abs(others[k].z - at.z) < APART - 2 && Math.abs(others[k].offset - ROAD.laneOffset(0, -1)) < ROAD.laneWidth * 0.75) { at.z -= APART; k = -1; }
-    this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed);
+    this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed, ghostMs);
     this.race.moved();
     this.afterRestart();
     this.crash.comeBack(you);
@@ -1582,7 +1583,7 @@ export class Game {
     const plan = this.stepper.advance(worldSeconds);
     if (!viewing) {
       // Crash detection, hits and claims for our own car: solo, driving, or the wreck right after a crash.
-      const ownCar = !benchmarking && (this.modeName === 'solo' || (session !== null && (session.driving || localCrash)));
+      const ownCar = !benchmarking && (this.modeName === 'solo' || (session !== null && (session.driving || localCrash || session.blowing)));
       const racing = ownCar && session !== null && session.driving && session.timelineRace.km > 0 && !session.police(session.you);
       for (let i = 0; i < plan.steps; i++) {
         sim.step(si);
