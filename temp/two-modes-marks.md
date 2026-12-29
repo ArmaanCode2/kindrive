@@ -66,3 +66,36 @@ Stop and ask if no setting keeps 1 and 2. If several do: the one nearest to 75 %
 
 The same with places once a second as with five. What is missed 25 ms apart are light hits from behind at 200 km/h (1 to 2 m/s): there a page sees the other car 1.4 m from its place. The clocks of two pages are usually closer than that.
 Before the first run the judge was repaired in four places a reader had found (places that are not here yet, the order of two who were hit, a claim from far away), and once the trial itself: at some starts the timetable had made a car of the "truth" a ghost.
+
+## Two Drivers (2026-12-29, commit c28d916, 60 rounds of each, 5 km, pedals 0.2 s late)
+Share of the rounds that reach the gate. Careful and hasty pedals: 60 of 60 in every setting, with 0 to 0.07 hits a round.
+
+| Always full gas | 130 km/h | 160 | **200** | 239 |
+|---|---|---|---|---|
+| light | 100 % | 93 % | 68 % | 33 % |
+| **normal** | 100 % | 93 % | **22 %** | 2 % |
+| busy | 100 % | 100 % | 0 % | 0 % |
+| rush hour | 100 % | 98 % | 0 % | 0 % |
+
+| # | Mark | At 200 km/h in normal traffic |
+|---|---|---|
+| 1 | careful, 60 % at the gate | 100 %, kept |
+| 2 | full gas at least 15 points less | 78 points less, kept |
+| 3 | careful first on the same road | 52 of 60, kept |
+| 4 | hits a round, careful | 0.02: these robots are too good to say whether it is dull |
+
+- **Chosen: 200 km/h, normal traffic to begin with.** The mark's own rule (nearest to 75 %) cannot tell the settings apart, as all careful teams arrive. 200 and not 239: people are worse than these robots, full gas already loses clearly, and the faster car is no quicker in traffic (125 s against 124).
+- Up to 160 km/h full gas costs next to nothing: the greatest danger to the mode is real, and the top speed is what answers it.
+- Pedals 0.1 or 0.35 s late change nothing for careful teams (100 %), and little for full gas (18 and 22 %).
+
+## Pass the Bomb, everybody drives as well as they can (2026-12-29, commit 048f458, 60 rounds of each)
+| | 2 players | 3 | 4 | 8 |
+|---|---|---|---|---|
+| New bombs passed in time, normal | 100 % | 83 % | 76 % | 65 % |
+| the same, rush hour | 100 % | 53 % | **40 %** | **20 %** |
+| Passes for each bomb, normal / rush hour | 8.6 / 3.0 | 5.9 / 1.5 | 5.0 / 1.3 | 2.9 / 0.6 |
+| Length of a round, s, normal / rush hour | 60 / 43 | 118 / 68 | 162 / 104 | 260 / 177 |
+
+- Mark 1: middle of the cells 71 %, but rush hour with eight is 30 points under the mark: **missed there.** (With two the only new bomb comes while both are side by side at the start.)
+- Mark 2: every round with four players is over within 5 minutes, kept.
+- Mark 5: a bomb car that crashes passes it in 12 of 145 cases (8 %).
