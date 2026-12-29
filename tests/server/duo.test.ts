@@ -48,6 +48,9 @@ class Evening {
   finish(i: number): void { this.z[i] = gateZ(3) + 1; this.h.frameFrom(this.socks[i], frameAt(this.z[i], this.runMs, 30)); this.h.send(this.socks[i], { t: 'finish', runMs: this.runMs }); }
 }
 
+/** The one in the back (slot 2) looks away, or comes back. */
+const hide2 = (e: Evening, paused: boolean): void => { e.h.send(e.socks[2], { t: 'pause', paused }); };
+
 /** Full gas, or what is said. */
 function pedals(seq: number, runId: number, brake = 0): ArrayBuffer {
   const v = new DataView(new ArrayBuffer(PEDALS_BYTES));
@@ -212,6 +215,29 @@ describe('Two Drivers in the room', () => {
   it('also at the last moment, however long before the loss their page had said something', () => {
     const e = new Evening(3).start(); e.v[0] = 30; e.pass(2000); e.h.drop(e.socks[1]); e.pass(9600); expect(e.room.phase).toBe('running');
     e.socks[1] = e.h.join('p1'); e.pass(4000); expect(e.room.phase).toBe('running'); expect(e.room.play!.stop).toBeUndefined();
+  });
+
+  it('a newcomer in the place of a driver who is out disturbs nobody', () => {
+    const e = new Evening(4).start(); e.v[0] = e.v[2] = 20; e.pass(3000);
+    for (let life = 0; life < 3; life++) { e.crash(0, life); e.pass(8000); }
+    expect(e.p(0).status).toBe('out'); e.h.drop(e.socks[0]); e.pass(62_000); expect(e.room.players.some((q) => q.id === 0)).toBe(false);
+    e.socks[0] = e.h.join('new'); expect(e.p(0).status).toBe('waiting'); e.pass(8000); expect(e.room.phase).toBe('running');
+    e.socks[2].clear(); e.h.send(e.socks[2], { t: 'ping', t1: 1 }); expect(e.socks[2].last('pong')).toBeDefined(); expect(e.p(2).status).toBe('driving');
+  });
+
+  it('whoever looked away in the back, with a page that slept, does not end it by coming back', () => {
+    const e = new Evening(3).start(); e.v[0] = 30; e.pass(2000); hide2(e, true); e.pass(20_000, [2]); expect(e.room.phase).toBe('running');
+    hide2(e, false); e.pass(3000); expect(e.room.phase).toBe('running'); expect(e.room.play!.stop).toBeUndefined();
+  });
+
+  it('whoever gives up the pedals for a back seat ends it, as the question says', () => {
+    const e = new Evening(2).start(); e.v[0] = 30; e.pass(2000); e.h.send(e.socks[1], { t: 'role', role: 'passenger', seat: { car: 0, seat: 2 } }); e.pass(300);
+    expect(e.room.phase).toBe('lobby'); expect(e.room.results!.map((r) => [r.outcome, r.by])).toEqual([['stopped', 1]]);
+  });
+
+  it('a page that spoke in the countdown still has its five seconds after the start', () => {
+    const e = new Evening(2); e.h.advance(11_000); for (const s of e.socks) e.h.send(s, { t: 'ready', ready: true }); e.h.advance(500); e.h.send(e.socks[1], { t: 'ping', t1: 1 });
+    e.h.toT0(); e.z.forEach((_, i) => { e.z[i] = startZ(i); }); e.pass(4600, [1]); expect(e.room.play!.stop).toBeUndefined(); e.pass(1000, [1]); expect(e.room.play!.stop!.id).toBe(1);
   });
 
   it('whoever leaves the car does not come back: it is over at once', () => {

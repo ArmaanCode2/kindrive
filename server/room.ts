@@ -1095,9 +1095,9 @@ export class Room<S> {
     const c = this.bySock.get(sock);
     if (c !== undefined) {
       const was = this.silent(c.slot);
+      this.said(c.slot); // (first of all: what they say may be that they are back)
       if (typeof data === 'string') this.control(c, data);
       else this.binary(c, data);
-      this.saidAt[c.slot] = this.now;
       if (was && this.state?.play?.duo !== undefined) { this.settle(); this.silenceAt = 0; } // (nobody waits for them any more)
     } else {
       // Closed by the room already (a repeat close is harmless), or lost across a wake: reconnect.
@@ -1212,6 +1212,9 @@ export class Room<S> {
 
   /** Two Drivers: nothing has come from this page for DRIVER_SILENCE_MS, whatever its connection says. */
   private silent(slot: number): boolean { return this.now >= this.saidAt[slot] + DRIVER_SILENCE_MS; }
+
+  /** (Never back: before the start it stands at the start.) */
+  private said(slot: number): void { if (this.now > this.saidAt[slot]) this.saidAt[slot] = this.now; }
 
   /** Moves a slot's silence window forward (never back) to `t`. */
   private heard(slot: number, t: number): void {
@@ -1381,7 +1384,8 @@ export class Room<S> {
     const heardAt = Math.max(a.heardAt ?? this.deps.now(), this.state?.run?.t0 ?? 0);
     this.heardAt[a.slot] = heardAt;
     this.heardAttached[a.slot] = heardAt;
-    this.saidAt[a.slot] = Math.max(this.deps.now(), heardAt);
+    const stop = this.state?.play?.stop; // (whoever was waited for before the room slept still is)
+    this.saidAt[a.slot] = stop?.id === a.slot && this.state?.run ? this.state.run.t0 + stop.at - GUIDE_AWAY_MS : Math.max(this.deps.now(), heardAt);
     // Per-connection flags changed since the last save live in the attachment.
     if (a.ready !== undefined) p.ready = a.ready;
     if (a.readyAt !== undefined) p.readyAt = a.readyAt;
@@ -2700,11 +2704,12 @@ export class Room<S> {
     for (const car of teams) {
       const r = st.outcomes[car.slot], d = st.players[car.slot];
       if (r !== null && r.outcome !== 'left' && r.outcome !== 'lost') continue;
-      if (r !== null || d === null || !onRoad(d)) { over(car.slot, r === null ? this.now : Math.min(this.now, run.t0 + r.timeMs)); continue; }
+      if (r !== null) { over(car.slot, Math.min(this.now, run.t0 + r.timeMs)); continue; }
+      if (d === null || !onRoad(d)) continue; // (their team was out, and somebody new has the place: whoever leaves a car has an outcome)
       if (d.status === 'paused') gone(car.slot, d.pausedSince ?? this.now);
       for (let k = 1; k < car.crew.length; k++) {
         const i = car.crew[k], q = st.players[i], rides = q !== null && q.status === 'riding' && q.seat?.car === car.slot;
-        if (q === null || (k === 1 && !rides)) over(i, this.now);
+        if (q === null || (k === 1 && !(rides && q.seat?.seat === GUIDE_SEAT))) over(i, this.now); // (from the back nobody presses)
         else if (rides && !q.connected) gone(i, q.disconnectedAt ?? this.now);
         else if (k === 1 && q.hidden) gone(i, q.hiddenSince ?? this.now);
         else if (rides && !q.hidden && this.silent(i)) gone(i, this.saidAt[i]); // (their line is dead, and nobody has closed it)
@@ -3128,7 +3133,7 @@ export class Room<S> {
     c.slot = slot;
     this.slotConn[slot] = c;
     this.heard(slot, this.now);
-    this.saidAt[slot] = this.now;
+    this.said(slot);
     this.attach(c, p);
     this.welcome.push(c);
     this.touch(this.connSave());

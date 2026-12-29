@@ -171,4 +171,18 @@ Neither found a way for a round to end twice, never, or with a wrong winner, nor
 | A hit written in another order gets round its limit | Gemini | yes | not heard |
 | An empty name when a winner, or whoever was gone, has left | Gemini | yes | "somebody who has left", "Stopped: somebody left" |
 
-These repairs were tested, but read by nobody else. Left: in windows as narrow as a phone the list still touches other words, and in one of 640 x 480 the countdown touches the third line.
+## The reading of these repairs, by both (on 021d9ed6)
+
+| Finding | Who | True? | Done |
+|---|---|---|---|
+| A newcomer who gets the place of a driver who is out: `settle` calls itself for ever, and the room answers nobody | Claude | yes, shown by a test | `firstGone` skips a team whose car nobody drives any more |
+| Whoever looked away in the back with a page that slept ends the game by coming back | both | yes | `said` comes before what they say is looked at |
+| Giving up the pedals for a back seat of the same car does not end the game, though the question says so | both | yes | the front seat counts, not only the car |
+| The question can be missing, or come in another mode: the buttons outlive a run | both | yes | looked at when it is clicked |
+| The question for whoever is alone, came later, or is through | both | yes | only for those in the `crew` of a team on the road |
+| A word in the countdown takes away the five seconds after the start | Gemini | yes | `saidAt` only goes forward |
+| A room that restarts forgets whom it waits for | Gemini | yes | taken from `play.stop` |
+| A single winner who has left has no name | Gemini | yes | "Somebody who has left wins" |
+| Hiding the page right after four other presses in two seconds is not heard | Gemini | yes, very rare | left |
+
+These last repairs were tested, but read by nobody else. Left: in windows as narrow as a phone the list still touches other words, and in one of 640 x 480 the countdown touches the third line.

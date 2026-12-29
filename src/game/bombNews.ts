@@ -186,7 +186,7 @@ export class BombNews {
         for (let i = 0; i < MAX_PLAYERS; i++) if (((all >> i) & 1) === 1 && i !== s.you) names.push(s.name(i) || 'somebody who has left');
         const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
         this.tell(s, mine ? 'You win!' : 'Time is up', mine ? `Time is up. So ${names.length === 1 ? 'does' : 'do'} ${who}` : `${who} ${names.length === 1 ? 'wins' : 'win'}`, mine ? MINE : OTHERS);
-      } else this.tell(s, mine ? 'You win!' : `${s.name(b.won)} wins`, mine ? 'You are the last one left' : 'The last one left', mine ? MINE : OTHERS);
+      } else this.tell(s, mine ? 'You win!' : `${s.name(b.won) || 'Somebody who has left'} wins`, mine ? 'You are the last one left' : 'The last one left', mine ? MINE : OTHERS);
       this.stage.sound('go');
     }
     return true;

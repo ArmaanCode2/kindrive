@@ -3,6 +3,7 @@
 // two-step button, never a blocking browser dialog: the run keeps going). Everybody can vote for a new run here as with R, and the
 // leader picks what it will be. Opening it does not pause the run. A small opaque panel, rendered from LobbyView only (and the
 // leader's own pick on its way to the room); player text via textContent.
+import { GUIDE_SEAT } from '../game/copilot';
 import { modeOf, sameRace, type RaceChoice } from '../game/race';
 import { DRIVER_GRACE_MS } from '../net/protocol';
 import { blurInside, button, el, ignoreHeldKeys, letRThrough, signHead } from './dom';
@@ -208,10 +209,23 @@ export class RolePanel {
   /** Two Drivers: nobody goes on without one of the team. */
   private get endsAll(): boolean {
     const v = this.last, me = v?.me, run = v?.room?.phase === 'running' ? v.room.run : null;
-    if (!run || !me || modeOf(run.race) !== 'duo') return false;
+    if (!run || !me) return false;
     const d = v!.players.find((p) => p.id === (me.status === 'riding' ? me.seat?.car : me.id));
-    return d !== undefined && hasCar(d) && !d.finish;
+    return d !== undefined && hasCar(d) && !d.finish && v!.room!.play?.duo?.some((t) => t.slot === d.id && t.crew.includes(me.id)) === true;
   }
+
+  /** The same for a seat given up: whoever has the pedals. */
+  private get endsBySeat(): boolean { return this.endsAll && this.last?.me?.status === 'riding' && this.last.me.seat?.seat === GUIDE_SEAT; }
+
+  /** What the picker does: looked at when it is clicked, since its buttons outlive a run. */
+  private readonly picks: RolePickerActions = {
+    chooseRole: (role, seat) => {
+      const mine = this.last?.me?.seat;
+      if (role === 'driver' || !this.endsBySeat || (role === 'passenger' && seat?.car === mine?.car && seat?.seat === mine?.seat)) return this.actions.chooseRole(role, seat);
+      this.wanted = () => this.actions.chooseRole(role, seat);
+      this.askLeave('seat');
+    },
+  };
 
   private askLeave(what: 'car' | 'room' | 'seat'): void {
     this.confirming = what;
@@ -228,7 +242,7 @@ export class RolePanel {
     this.detailEl.textContent = this.crash && !c.canLeaveCar ? CRASH_TEXT[this.crash]
       : c.canLeaveCar
       ? 'The run keeps going while this menu is open.'
-      : status === 'riding' ? all && v.me?.seat?.seat === 1 ? 'You have the pedals. Without you the game ends for everybody.' : 'Change seats, watch instead, or take your own car next run.'
+      : status === 'riding' ? this.endsBySeat ? 'You have the pedals. Without you the game ends for everybody.' : 'Change seats, watch instead, or take your own car next run.'
       : status === 'out' ? `You're out until the next run (you left your car, or it was away for more than ${DRIVER_GRACE_MS / 1000} s). Ride along or watch meanwhile.`
       : status === 'waiting' ? 'A run is under way. Ride along or watch until the next one.'
       : 'Watch any driver ([ and ] or click a name), ride along, or take your own car next run.';
@@ -236,11 +250,8 @@ export class RolePanel {
     this.backBtn.textContent = c.canLeaveCar ? 'Back to the road (Esc)' : status === 'riding' ? 'Keep riding (Esc)' : 'Keep watching (Esc)';
     this.pickerEl.hidden = c.canLeaveCar;
     if (c.canLeaveCar) this.pickerEl.replaceChildren();
-    else renderRolePicker(this.pickerEl, c, !(this.endsAll && v.me?.seat?.seat === 1) ? this.actions : {
-      // (Whoever has the pedals: not without a question.)
-      chooseRole: (role, seat) => { if (role === 'driver') this.actions.chooseRole(role); else { this.wanted = () => this.actions.chooseRole(role, seat); this.askLeave('seat'); } },
-    }, true);
-    if (this.confirming === 'car' && !c.canLeaveCar || this.confirming === 'seat' && status !== 'riding') this.confirming = null; // (it has none any more)
+    else renderRolePicker(this.pickerEl, c, this.picks, true);
+    if (this.confirming === 'car' && !c.canLeaveCar || this.confirming === 'seat' && !this.endsBySeat) this.confirming = null; // (it has none any more)
     const room = this.confirming === 'room', seat = this.confirming === 'seat';
     this.leaveBtn.hidden = !c.canLeaveCar;
     this.showVote();
