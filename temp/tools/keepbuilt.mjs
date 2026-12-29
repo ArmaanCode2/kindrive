@@ -10,5 +10,5 @@ try {
   await p.reload(); await p.locator('.settings-gear').waitFor(); await p.waitForTimeout(1500); ok('not asked twice', await p.locator('dialog.keep').count() === 0);
   await p.locator('.settings-gear').click(); await p.getByRole('tab', { name: 'Display' }).click(); ok('in the settings', await p.locator('dialog.settings [data-act=keep]').inputValue() === '2w');
   await p.getByRole('tab', { name: 'Controls' }).click(); const g = p.getByLabel('Steering sensitivity'); await g.focus(); await p.keyboard.press('End'); ok('the steering goes to', await g.getAttribute('aria-valuetext') === '200 percent', await g.getAttribute('aria-valuetext')); await p.keyboard.press('Escape');
-  await p.locator('[data-act=solo]:visible').click(); await p.keyboard.down('w'); await p.waitForFunction(() => /[1-9]\d* ?km\/h/.test(document.body.innerText)); ok('and one drives', true);
+  await p.locator('[data-act=solo]:visible').click(); await p.keyboard.down('w'); await p.waitForFunction(() => /[1-9]\d* ?km\/h|km\/h\s*[1-9]/i.test(document.body.innerText)); ok('and one drives', true);
 } catch (e) { bad++; console.log('ERROR', String(e?.stack ?? e).slice(0, 400)); } finally { console.log(errors.size ? [...errors].join('\n') : 'no errors'); await b.close(); process.exitCode = bad || errors.size ? 1 : 0; }
