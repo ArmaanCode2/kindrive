@@ -23,10 +23,10 @@ import { PlayerCar } from '../src/vehicle/playerCar';
 import { Road, ROAD } from '../src/world/road';
 import { steerToward } from './driver';
 
-const DT = PHYSICS_DT;
-const STEP_MS = 1000 * DT;
+export const DT = PHYSICS_DT;
+export const STEP_MS = 1000 * DT;
 /** Run time at the start: past the first seconds without bumps. */
-const FROM_S = 10;
+export const FROM_S = 10;
 /** A driver answers a hit after this long, s. */
 const REACTION = 0.25;
 const STEER_GAIN = 3;
@@ -46,7 +46,7 @@ export const MARK_NAMES = ['', 'change off', 'too strong', 'inside', 'place afte
 
 // ---------------------------------------------------------------- cases
 
-interface Start {
+export interface Start {
   /** Ahead of the place, m; from the median, m (ours is negative); speed and drift to the left, m/s. */
   along: number;
   side: number;
@@ -71,13 +71,13 @@ export interface Case {
 const LONG = 4.4, WIDE = 1.8;
 const smooth = (u: number): number => { const t = Math.min(1, Math.max(0, u)); return t * t * (3 - 2 * t); };
 /** The heavy car and a light one: what the friend's weight does is part of what is tried. (PAIR=swift,fortuner for others.) */
-const PAIR = (process.env.PAIR?.split(',') ?? ['fortuner', 'brz']) as unknown as readonly [CarId, CarId];
+export const PAIR = (process.env.PAIR?.split(',') ?? ['fortuner', 'brz']) as unknown as readonly [CarId, CarId];
 
 /** Half the length and the width of the car of page `own`, and of the other one. */
-const sizes = (c: Case, own: 0 | 1): [number, number, number, number] => { const a = c.cars[own], b = c.cars[1 - own]; return [halfLength(a), halfWidth(a), halfLength(b), halfWidth(b)]; };
+export const sizes = (c: Case, own: 0 | 1): [number, number, number, number] => { const a = c.cars[own], b = c.cars[1 - own]; return [halfLength(a), halfWidth(a), halfLength(b), halfWidth(b)]; };
 
 /** B runs into A from behind. */
-function rear(dv: number, kmh: number, beside = 0, name = `rear${dv}`): Case {
+export function rear(dv: number, kmh: number, beside = 0, name = `rear${dv}`): Case {
   return {
     name: `${name}@${kmh}`, seconds: 4, bend: false, holdUntil: 0, cars: PAIR,
     start(rng) {
@@ -92,7 +92,7 @@ function rear(dv: number, kmh: number, beside = 0, name = `rear${dv}`): Case {
 }
 
 /** B comes over from the right until it touches A. */
-function side(drift: number, kmh: number): Case {
+export function side(drift: number, kmh: number): Case {
   return {
     name: `side${drift}@${kmh}`, seconds: 4, bend: false, holdUntil: 0, cars: PAIR,
     start(rng) {
@@ -106,7 +106,7 @@ function side(drift: number, kmh: number): Case {
 }
 
 /** A changes lanes right in front of B, who is 3 m/s faster. */
-function cut(kmh: number): Case {
+export function cut(kmh: number): Case {
   return {
     name: `cut@${kmh}`, seconds: 4.5, bend: false, holdUntil: 0, cars: PAIR,
     start(rng) {
@@ -120,7 +120,7 @@ function cut(kmh: number): Case {
 }
 
 /** Both steer into each other for five seconds. */
-function lean(kmh: number, bend: boolean): Case {
+export function lean(kmh: number, bend: boolean): Case {
   return {
     name: `lean${bend ? 'bend' : ''}@${kmh}`, seconds: 7.5, bend, holdUntil: 6.3, cars: PAIR,
     start(rng) {
@@ -174,7 +174,7 @@ export function findPlace(road: Road, metres: number, bend: boolean): number {
 // ---------------------------------------------------------------- driving and writing down
 
 /** One value set per step: where a car was and how it moved (world coordinates; 1 and 4 are up and down, never asked for). */
-const X = 0, Z = 2, VX = 3, VZ = 5, FX = 6, FZ = 7, WY = 8, AIR = 9, FIELDS = 10;
+export const X = 0, Z = 2, VX = 3, VZ = 5, FX = 6, FZ = 7, WY = 8, AIR = 9, FIELDS = 10;
 
 export class Path {
   readonly d: Float64Array;
@@ -269,7 +269,8 @@ export class OneWorld {
     this.other = new PlayerCar(this.sim.physics, { x: 0, y: -100, z: 0 });
   }
 
-  run(c: Case, place: number, seed: number): Truth {
+  /** `each`: after every step, how hard the two push each other in it, N s (0: they do not touch). */
+  run(c: Case, place: number, seed: number, each?: (k: number, push: number) => void): Truth {
     const { sim, other, detector, inputs } = this, road = sim.road, [sa, sb] = c.start(new Rng(hashInts(seed, 1)));
     const steps = Math.round(c.seconds / DT), a = new Path(steps), b = new Path(steps), pose: Pose = { x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 };
     begin(sim, c.cars[0], startState(road, place, sa));
@@ -293,9 +294,9 @@ export class OneWorld {
       sim.step(inputs[0]);
       other.postPhysics();
       ms += sim.lastStepMs;
-      let touching = false;
+      let touching = false, push = 0;
       sim.physics.world.contactPair(sim.car.chassis, other.chassis, (m) => {
-        for (let i = 0; i < m.numContacts(); i++) if (m.contactImpulse(i) > 0) touching = true;
+        for (let i = 0; i < m.numContacts(); i++) if (m.contactImpulse(i) > 0) { touching = true; push += m.contactImpulse(i); }
       });
       if (touching && touch < 0) touch = k;
       const v = other.body.linvel(), w = other.body.angvel();
@@ -305,6 +306,7 @@ export class OneWorld {
       if (detector.evaluate(!crashedB, 1 - 2 * (q.x * q.x + q.z * q.z), other.airborneSeconds) === 'crash') crashedB = other.locked = true;
       b.add(pose, o, v.x, v.y, v.z, w.y, other.airborneSeconds > 0);
       addOwn(a, sim);
+      each?.(k, push);
     }
     return { a, b, touch, crashed: [sim.snapshot.crash !== null, crashedB], stepMs: ms / steps };
   }
@@ -469,7 +471,7 @@ class Page {
   }
 }
 
-export interface PageResult { own: Path; seen: Path; touch: number; crashed: boolean; used: number; stepMs: number }
+export interface PageResult { own: Path; seen: Path; touch: number; crashed: boolean; crashedAt: number; used: number; stepMs: number }
 
 export class TwoPages {
   private readonly pages: readonly [Page, Page];
@@ -500,7 +502,7 @@ export class TwoPages {
     }
     const result = (p: Page): PageResult => {
       if (p.sim.traffic.hits > 0) throw new Error('traffic in the trial');
-      return { own: p.own, seen: p.seen, touch: p.touch, crashed: p.crashedAt >= 0, used: p.bumps.notesUsed - p.used, stepMs: p.stepMs / steps };
+      return { own: p.own, seen: p.seen, touch: p.touch, crashed: p.crashedAt >= 0, crashedAt: p.crashedAt, used: p.bumps.notesUsed - p.used, stepMs: p.stepMs / steps };
     };
     return [result(a), result(b)];
   }
