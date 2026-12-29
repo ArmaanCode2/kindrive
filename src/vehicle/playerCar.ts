@@ -123,6 +123,8 @@ export class PlayerCar {
    * wreck spins freely. The body stays dynamic.
    */
   locked = false;
+  /** Pass the Bomb: it was thrown up by the bang, and nothing but its weight brings it down: as high at 250 km/h as at a standstill, and as on the friends' pages (render/ghostWreck.ts). */
+  thrown = false;
   /** The car that is driven and how it drives (its category's, or the one of a police chase); changed with setCar. */
   id: CarId = DEFAULT_CAR;
   spec: CarSpec = specOf(DEFAULT_CAR);
@@ -388,7 +390,7 @@ export class PlayerCar {
     }
 
     // Air: drag against the motion, downforce on the axles.
-    const down = spec.downforce * forward * forward, drag = spec.drag * (1 - DRAFT.drag * this.draft) * speed;
+    const down = this.thrown && grounded === 0 ? 0 : spec.downforce * forward * forward, drag = spec.drag * (1 - DRAFT.drag * this.draft) * speed;
     rx -= drag * v.x + ux * down; ry -= drag * v.y + uy * down; rz -= drag * v.z + uz * down;
     // Its centre, ahead of the centre of mass by `lead`: torque = (f x lead) x (-u x down) = +l x lead x down.
     const lead = ((2 * spec.downFront - 1) * spec.axle - spec.comZ) * down;

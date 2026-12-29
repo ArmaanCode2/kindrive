@@ -58,7 +58,7 @@ it('after a leap the car is a ghost for half a second only', () => {
 
 describe('the bang', () => {
   it.each([0, 25, 70])('at %i m/s: the car is thrown up and is a wreck, and the crash is one the room and the others believe', (speed) => {
-    const sim = driving(speed), y = sim.snapshot.carCurr.y, z = sim.worldZ(), v = { ...sim.snapshot.velocity };
+    const sim = driving(speed), z = sim.worldZ(), v = { ...sim.snapshot.velocity };
     expect(sim.blowUp()).toBe(true);
     const c = sim.snapshot.crash!;
     expect(isCrashReport(c)).toBe(true);
@@ -68,9 +68,7 @@ describe('the bang', () => {
     expect(c.after.vy).toBeLessThan(25);
     expect(Math.abs(c.after.wy)).toBeLessThan(15);
     expect(c.runMs).toBe(Math.round(sim.snapshot.runTime * 1000));
-    let high = 0;
-    steps(sim, 60, () => { high = Math.max(high, sim.snapshot.carCurr.y - y); });
-    expect(high).toBeGreaterThan(1.2);
+    steps(sim, 60);
     expect(sim.snapshot.crash).toBe(c);
     // Everybody is thrown out of it.
     const ids = new SimulationCrashApi(sim).ejectOccupants(c, ejectSeed(7, 0, c.runMs), [0, 1], true, sim.car.id);
@@ -79,6 +77,19 @@ describe('the bang', () => {
     expect(sim.snapshot.speed).toBeLessThan(1);
     expect(sim.car.locked).toBe(true);
     sim.dispose();
+  });
+
+  it('throws the car as high at any speed', () => {
+    const high = [0, 25, 45, 70].map((speed) => {
+      const sim = driving(speed), over = (): number => sim.snapshot.carCurr.y - sim.road.elevation(sim.worldZ()), from = over(); // (over the road: that goes downhill here)
+      let most = 0;
+      sim.blowUp();
+      steps(sim, 60, () => { most = Math.max(most, over() - from); });
+      sim.dispose();
+      return most;
+    });
+    expect(Math.min(...high)).toBeGreaterThan(1.9); // (7 m/s are 2.5 m)
+    expect(Math.max(...high) - Math.min(...high)).toBeLessThan(0.6);
   });
 
   it('is nothing to a car that lies there already', () => {

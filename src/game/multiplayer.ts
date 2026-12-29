@@ -213,6 +213,8 @@ const BOMB_CLOSE_M = 60;
 const NO_TOUCH_M = 12;
 /** Our page shows the bang of our own car if its simulation is no further behind than this; and it waits so long for the crash to be seen, ms. */
 const BLOW_LATE_MS = 1000;
+/** Zero is over, and a car that lies there or leaps would be back now: the news of its bang may be on their way for so long, ms. After that it comes back, and the bang with it. */
+const BANG_NEWS_MS = 400;
 const BLOW_SEEN_MS = 500;
 
 /** Our own crash in a run. */
@@ -1465,7 +1467,8 @@ export class MultiplayerSession {
     if (!back || back.life <= this.livedLife || !this.driving || !(this.runMs() >= back.ms) || poseRunMs(this.opts.host.snapshot) < back.ms) return; // (the time its first place is sent with: earlier than that the room does not take it)
     const bomb = this.bomb;
     if (bomb !== null) {
-      if (bangOf(bomb, this.state.you) !== null || isDue(bomb, this.state.you, this.runMs())) return; // (our time was up before: the wreck stays there, or the leap ends here; unless a last hit has passed it on)
+      if (bangOf(bomb, this.state.you) !== null) return; // (the wreck stays there, or the leap ends here)
+      if (isDue(bomb, this.state.you, this.runMs()) && this.runMs() < back.ms + BANG_NEWS_MS) return;
       this.retune(); // (whoever was given the bomb while they lay there comes back with its engine)
       if (back.far) return this.land(back);
     }
@@ -1486,7 +1489,7 @@ export class MultiplayerSession {
   private land(back: Readonly<ComeBack>): void {
     const { remotes } = this, s = this.opts.host.snapshot, z = s.carCurr.z + s.originZ;
     let to = back.with !== undefined && remotes[back.with].visible ? back.with : -1;
-    if (to < 0) for (let i = 0; i < MAX_PLAYERS; i++) if (i !== this.state.you && remotes[i].visible && (to < 0 || Math.abs(remotes[i].pose.pz - z) < Math.abs(remotes[to].pose.pz - z))) to = i;
+    if (to < 0 && this.seeOthers()) for (let i = 0; i < MAX_PLAYERS; i++) if (this.zs[i] === this.zs[i] && (to < 0 || Math.abs(this.zs[i] - z) < Math.abs(this.zs[to] - z))) to = i;
     if (to < 0 && this.runMs() < back.ms + WITH_WAIT_MS) return; // (all of them lie there: one may be back in a moment)
     this.livedLife = back.life;
     this.ownCrash = null;
@@ -1649,17 +1652,33 @@ export class MultiplayerSession {
     const b = this.bomb, you = this.state.you, t = this.runMs();
     if (b === null || !this.driving || !(t >= 0) || this.crashedIn(this.appliedRunId, this.livedLife) || !(this.newestOwnBack() <= t)) return false;
     const h = holdAt(b, t);
-    if (h === null || h.slot !== you || t >= h.zero) return false;
-    for (let i = 0; i < MAX_PLAYERS; i++) this.zs[i] = this.remotes[i].visible ? this.remotes[i].pose.pz : Number.NaN;
-    return leapBehind(this.zOf(you), this.zs, you) >= 0;
+    return h !== null && h.slot === you && t < h.zero && this.seeOthers() && leapBehind(this.zOf(you), this.zs, you) >= 0;
   }
 
-  /** R does nothing now, and is no vote either: the time of our bomb is up, or we are on our way back to the others. */
+  /** Where the others are on our picture, into `zs` (NaN: not on the road); false: nobody is. As the room looks at it: whoever's page is hidden or gone counts only if there is nobody else. */
+  private seeOthers(): boolean {
+    const players = this.state.room?.players;
+    this.zs.fill(Number.NaN);
+    if (!players) return false;
+    for (let away = 0; away < 2; away++) {
+      let any = false;
+      for (let i = 0; i < players.length; i++) {
+        const q = players[i];
+        if (q.id === this.state.you || !this.remotes[q.id].visible || (q.status === 'driving' && q.connected ? 0 : 1) !== away) continue;
+        this.zs[q.id] = this.remotes[q.id].pose.pz;
+        any = true;
+      }
+      if (any) return true;
+    }
+    return false;
+  }
+
+  /** R does nothing now, and is no vote either: the time of our bomb is up, or we are on our way back to the others, or have the bomb and all of them lie there after a crash. */
   private get keyRests(): boolean {
     const b = this.bomb, t = this.runMs();
     if (b === null || !this.driving) return false;
     const back = findPlayer(this.state.room, this.state.you)?.back;
-    return isDue(b, this.state.you, t) || bangOf(b, this.state.you) !== null || (back?.far === true && t < back.ms);
+    return isDue(b, this.state.you, t) || bangOf(b, this.state.you) !== null || (back?.far === true && t < back.ms) || (this.holding && !this.crashedIn(this.appliedRunId, this.livedLife) && !this.seeOthers());
   }
 
   /**
@@ -1670,8 +1689,8 @@ export class MultiplayerSession {
     const b = this.bomb, now = this.localNow();
     if (this.blowing && (this.localCrashView || now > this.blowUntil)) this.blowing = false;
     if (b === null || this.blownRun === this.appliedRunId || !this.opts.host.blowUp) return;
-    const h = bangOf(b, this.state.you), t = this.runMs();
-    if (h === null || !(t >= h.end!)) return;
+    const t = this.runMs();
+    if (!(t >= (bangOf(b, this.state.you)?.end ?? this.blownMs))) return;
     this.blownRun = this.appliedRunId;
     // (A wreck stays as it lies. And whose page was hidden sees what the room has made of it.)
     if (this.crashedIn(this.appliedRunId, this.livedLife) || t - poseRunMs(this.opts.host.snapshot) > BLOW_LATE_MS) return;
@@ -1683,6 +1702,8 @@ export class MultiplayerSession {
   blowing = false;
   private blowUntil = 0;
   private blownRun = -1;
+  /** The room says itself how our car blew up, and that came before the news of the bang: when it was (NaN: no such thing). */
+  private blownMs = Number.NaN;
   private readonly part = new BombPart();
   private readonly zs = new Float64Array(MAX_PLAYERS);
 
@@ -1875,7 +1896,7 @@ export class MultiplayerSession {
   private endCrashes(t: number): void {
     const bomb = this.bomb;
     for (let car = 0; car < MAX_PLAYERS; car++) {
-      if (bomb !== null && isDue(bomb, car, t)) continue; // (whether it comes back is not known: its bomb may have gone off as it lay there)
+      if (bomb !== null && isDue(bomb, car, t) && t < this.lives.newestSince(car) + BANG_NEWS_MS) continue; // (whether it comes back is not known: its bomb may have gone off as it lay there)
       const back = this.lives.ended(car, t);
       if (!(back > Number.NEGATIVE_INFINITY) || car === this.state.you) continue;
       // (Not played at all, when our time leapt over both.)
@@ -1952,9 +1973,9 @@ export class MultiplayerSession {
     // A new run resets the trackers and events. The end of one does not: the epilogue keeps watching it.
     if (nextRunId !== runIdOf(prev.room) && nextRunId >= 0) this.resetTrackers();
     if (next.room !== prev.room && next.room?.phase === 'running') for (const p of next.room.players) if (p.back) {
-      // (Pass the Bomb: its time was up before it could be back, or before its leap. So it never is, and its wreck stays.)
+      // (Pass the Bomb: it went off before the car was back, or before its leap. So it never is, and its wreck stays.)
       const bomb = next.room.play?.bomb, bang = bomb ? bangOf(bomb, p.id) : null;
-      if (bang !== null && bang.zero <= p.back.ms) { this.lives.stays(p.id, p.back.life); continue; }
+      if (bang !== null && bang.end! < p.back.ms + BANG_NEWS_MS) { this.lives.stays(p.id, p.back.life); continue; }
       // (A link can be ahead of the room: from its first place in the new life on, nothing leads there from the old one.)
       if (p.back.ms > this.lives.newestSince(p.id) && this.newestMs[p.id] >= p.back.ms) { this.trackers[p.id]?.reset(); this.interps[p.id]?.newLife(p.back.ms); }
       this.lives.returns(p.id, p.back.life, p.back.ms, p.back.far);
@@ -2092,6 +2113,7 @@ export class MultiplayerSession {
         // The room's version counts. Often it is what we have already; if not, ours goes.
         const again = heard !== null && !sameCrash(heard.msg, msg) && this.takeBack(heard.msg);
         if (this.lives.knows(msg.car, msg.life ?? 0)) return; // once per life of a car
+        if (msg.car === this.state.you && this.bomb !== null && isDue(this.bomb, msg.car, msg.runMs)) this.blownMs = msg.runMs;
         const rec = this.queueCrash(msg);
         if (!rec) return;
         rec.past = msg.at <= this.pastUntil;
@@ -2359,6 +2381,7 @@ export class MultiplayerSession {
     this.lives.clear();
     this.sight.clear();
     this.part.clear();
+    this.blownMs = Number.NaN;
     this.newestMs.fill(-1);
     this.undone.length = 0;
     for (let i = 0; i < MAX_PLAYERS; i++) {
