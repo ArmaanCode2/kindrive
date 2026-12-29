@@ -53,7 +53,7 @@ describe('which runs have endless respawns', () => {
   it('a cruise, a race and Co-pilot when they are picked, a chase unless it is switched off, never a strict race or Last one out; in a party night as each mode usually is', () => {
     const cases: [RaceChoice, boolean, boolean][] = [
       [{ ...CRUISE }, true, true], [choiceOf('race', 5), true, true], [choiceOf('race', 5, true), true, false], [choiceOf('last'), true, false], [choiceOf('chase', 5), true, true], [choiceOf('copilot', 3), true, true],
-      [{ ...CRUISE }, false, false], [choiceOf('chase', 5), false, false], ...PARTY.map((r): [RaceChoice, boolean, boolean] => [{ ...r }, true, r.mode === 'chase']), ...PARTY.map((r): [RaceChoice, boolean, boolean] => [{ ...r }, false, r.mode === 'chase']),
+      [{ ...CRUISE }, false, false], [choiceOf('chase', 5), false, false], ...PARTY.map((r): [RaceChoice, boolean, boolean] => [{ ...r }, true, r.mode === 'chase' || r.mode === 'bomb']), ...PARTY.map((r): [RaceChoice, boolean, boolean] => [{ ...r }, false, r.mode === 'chase' || r.mode === 'bomb']),
     ];
     for (const [race, picked, has] of cases) expect(endlessOf(race, picked), JSON.stringify([race, picked])).toBe(has);
     expect(endlessOf(CRUISE)).toBe(false);

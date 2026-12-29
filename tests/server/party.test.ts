@@ -18,10 +18,19 @@ class Night {
 
 describe('party night', () => {
   it('goes on to the next mode after each round, bumping as each of them has it, and everybody drives again after Co-pilot', () => {
-    const n = new Night(4), seen: string[] = [], bumping: boolean[] = [];
-    for (let i = 0; i < 5; i++) { n.round(() => { seen.push(modeOf(n.room.run!.race)); bumping.push(n.room.run!.bumping === true); if (seen[i] === 'copilot') expect(n.room.play!.blind!.map((b) => b.crew)).toEqual([[0, 1], [2, 3]]); }); expect(n.room.race.party).toBe(true); expect(modeOf(n.room.raced!)).toBe(seen[i]); }
-    expect(seen).toEqual(['race', 'last', 'chase', 'copilot', 'race']); expect(bumping).toEqual([false, false, true, false, false]); expect(n.room.players.every((q) => q.role === 'driver')).toBe(true);
-    for (let i = 0; i < 3; i++) n.round(() => { if (n.room.play?.blind) expect(n.room.play.blind.map((b) => b.crew)).toEqual([[1, 0], [3, 2]]); }); // (whoever guided drives this time)
+    const n = new Night(4), seen: string[] = [], bumping: boolean[] = [], crews: number[][][] = [];
+    for (let i = 0; i < 10; i++) {
+      n.round(() => { const { run, play } = n.room; seen.push(modeOf(run!.race)); bumping.push(run!.bumping === true); const teams = play!.blind ?? play!.duo; if (teams) crews.push(teams.map((b) => b.crew)); });
+      expect(n.room.race.party).toBe(true); expect(modeOf(n.room.raced!)).toBe(seen[i]);
+      if (i === 5) expect(n.room.players.every((q) => (q.role === 'driver'))).toBe(true); // (a race comes next)
+    }
+    expect(seen).toEqual(['race', 'last', 'chase', 'copilot', 'bomb', 'duo', 'race', 'last', 'chase', 'copilot']); expect(bumping.slice(0, 7)).toEqual([false, false, true, false, true, false, false]);
+    expect(crews).toEqual([[[0, 1], [2, 3]], [[1, 0], [3, 2]], [[0, 1], [2, 3]]]); // (whoever guided has the wheel the next time)
+  });
+  it.each([2, 3])('with %i players it goes through all of them, too: one team is no reason to begin again', (players) => {
+    const n = new Night(players), seen: string[] = [];
+    for (let i = 0; i < 7; i++) n.round(() => { seen.push(modeOf(n.room.run!.race)); });
+    expect(seen).toEqual(['race', 'last', 'chase', 'copilot', 'bomb', 'duo', 'race']);
   });
   it('a restart stays with the mode, and the leader can stop it at any time', () => {
     const n = new Night(2); n.round(() => { n.h.toRestartable(); for (const s of n.socks) n.h.send(s, { t: 'restart', press: true }); n.h.sync(); expect(n.room.run!.runId).toBe(2); expect(modeOf(n.room.run!.race)).toBe('race'); n.h.toT0(); n.h.advance(1000); }); expect(modeOf(n.room.race)).toBe('last');

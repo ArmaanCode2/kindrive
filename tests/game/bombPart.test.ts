@@ -1,7 +1,8 @@
 // Pass the Bomb: what a page does for the room beside driving (game/bombPart.ts).
 import { describe, expect, it } from 'vitest';
 import { draw, endHold, NEAR_MS, newBomb, pass } from '../../src/game/bomb';
-import { AFTER_ZERO_MS, BombPart, bangOf, DRAW_LEAD_MS, isDue } from '../../src/game/bombPart';
+import { AFTER_ZERO_MS, DRAW_LEAD_MS } from '../../src/game/bomb';
+import { BombPart, bangOf, isDue } from '../../src/game/bombPart';
 
 describe('the room is told where we are', () => {
   it('once before each draw and once after each zero, and a pass moves zero', () => {

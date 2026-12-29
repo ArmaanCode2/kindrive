@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  draw, endHold, fuseMs, HIT_WAIT_MS, HitJudge, holdAt, holdNow, HOLDS_KEPT, leapBehind, newBomb, NEXT_BOMB_MS, noHitBack, pass, type Hit,
+  dodged, DODGE_WITHIN_M, draw, endHold, fuseMs, HIT_WAIT_MS, HitJudge, holdAt, holdNow, HOLDS_KEPT, leapBehind, newBomb, NEXT_BOMB_MS, noHitBack, pass, type Hit,
 } from '../../src/game/bomb';
 
 const near = (): number => 0.2, far = (): number => 9, unknown = (): number => Number.NaN;
@@ -55,6 +55,45 @@ describe('who has the bomb', () => {
   });
 });
 
+describe('crashing or hiding right in front of the bomb car', () => {
+  const held = () => { const b = newBomb(4); draw(b, 0, 5000); return b; };
+
+  it('counts from 0 to 30 m ahead, by the clock of the bomb, and not for the one who must not be hit back', () => {
+    const b = held();
+    expect([-0.1, 0, 12, DODGE_WITHIN_M, 30.1, Number.NaN].map((m) => dodged(b, 1, 7000, m))).toEqual([false, true, true, true, false, false]);
+    expect([4999, 5000, 34_999, 35_000].map((t) => dodged(b, 1, t, 5))).toEqual([false, true, true, false]);
+    expect(dodged(b, 0, 7000, 5)).toBe(false);
+    pass(b, 1, 8000);
+    expect([10_999, 11_000].map((t) => dodged(b, 0, t, 5))).toEqual([false, true]);
+    expect(dodged(b, 2, 8100, 5)).toBe(true);
+  });
+
+  it('is one pass, to the earliest of them, also if it was a hit', () => {
+    const b = held(), j = new HitJudge();
+    j.dodges(2, 7050, 7100); j.dodges(3, 7020, 7150);
+    expect(j.due()).toBe(7100 + HIT_WAIT_MS);
+    expect(j.late(b, 7500, unknown)).toEqual({ to: 3, ms: 7020 });
+    expect(j.due()).toBe(Infinity);
+    j.dodges(2, 8050, 8100);
+    expect(j.hear(b, hit(2, 0, 8000), 8120, near)).toEqual({ to: 2, ms: 8000 });
+    expect(j.due()).toBe(Infinity);
+    j.hear(b, hit(0, 2, 9000), 9080, near); j.dodges(2, 9050, 9100);
+    expect(j.late(b, 9480, near)).toEqual({ to: 2, ms: 9000 });
+    expect(j.due()).toBe(Infinity);
+    j.hear(b, hit(0, 2, 9500), 9580, near); j.dodges(2, 9550, 9600); // (the places say it was no hit)
+    expect(j.late(b, 9980, far)).toBeNull();
+    expect(j.late(b, 10_000, far)).toEqual({ to: 2, ms: 9550 });
+  });
+
+  it('does not count when the bomb car turns out to have crashed first', () => {
+    const b = held(), j = new HitJudge();
+    j.dodges(2, 7050, 7100); j.dodges(3, 7000, 7100); j.undodge(7020);
+    expect(j.late(b, 7500, near)).toEqual({ to: 3, ms: 7000 });
+    j.dodges(2, 8050, 8100); j.undodge(8050);
+    expect(j.due()).toBe(Infinity);
+  });
+});
+
 describe('R', () => {
   it('works when nobody is within 200 m ahead, and goes behind whoever is nearest', () => {
     expect(leapBehind(1000, [1000, 1150, 900], 0)).toBe(-1);
@@ -68,7 +107,21 @@ describe('what counts as a hit', () => {
   const held = () => { const b = newBomb(4); draw(b, 0, 5000); return b; };
 
   it('the one who was hit is believed at once', () => {
-    expect(new HitJudge().hear(held(), hit(2, 0, 7000, 0.4), 7100, unknown)).toEqual({ to: 2, ms: 7000 });
+    expect(new HitJudge().hear(held(), hit(2, 0, 7000, 0.4), 7100, () => 9.5)).toEqual({ to: 2, ms: 7000 });
+  });
+
+  it('if the places are not here yet, they are asked for; still not known at the end, the one who was hit is believed', () => {
+    const b = held(), j = new HitJudge();
+    expect(j.hear(b, hit(2, 0, 7000), 7100, unknown)).toBeNull();
+    expect(j.due()).toBe(7200);
+    for (let t = 7200; t < 7500; t += 100) expect(j.late(b, t, unknown)).toBeNull();
+    expect(j.late(b, 7500, unknown)).toEqual({ to: 2, ms: 7000 });
+    j.hear(b, hit(2, 0, 8000), 8100, unknown);
+    expect(j.late(b, 8200, () => 40)).toBeNull(); // (now they are here, and it was far away)
+    expect(j.due()).toBe(Infinity);
+    // The word of the bomb car does not take the place of theirs.
+    j.hear(b, hit(0, 2, 8990), 9000, unknown); j.hear(b, hit(2, 0, 9000), 9050, unknown); j.hear(b, hit(0, 2, 8980), 9060, unknown);
+    expect(j.late(b, Infinity, unknown)).toEqual({ to: 2, ms: 9000 });
   });
 
   it('the bomb car alone has to wait, and the places have to agree', () => {

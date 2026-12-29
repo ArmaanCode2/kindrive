@@ -3,7 +3,7 @@
 // room itself plays Cruise with bumping and endless respawns: a crash and a comeback are its own.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { draw, endHold, holdAt, LEAP_BEHIND_M, NEAR_MS, newBomb, NO_BACK_MS, pass, type BombState } from '../../src/game/bomb';
-import { AFTER_ZERO_MS, DRAW_LEAD_MS } from '../../src/game/bombPart';
+import { AFTER_ZERO_MS, DRAW_LEAD_MS } from '../../src/game/bomb';
 import { poseRunMs } from '../../src/game/carState';
 import { decodeCarState, newCarStateRecord } from '../../src/net/index';
 import { CAR_STATE_BYTES, COME_BACK_MS, type PlayerInfo } from '../../src/net/protocol';

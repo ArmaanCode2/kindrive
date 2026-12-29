@@ -19,9 +19,21 @@ export const FUSE_LEAST_MS = 10_000;
 export const NO_BACK_MS = 3000;
 /** News of a hit from before zero may come so much later: the room waits with the bang. */
 export const LATE_MS = 700;
+/** Once every car that is on the road has sent a place from so long after zero, no older hit is on its way any more (a touch is told of up to 100 ms later). */
+export const AFTER_ZERO_MS = 120;
+/** The room draws a new holder so long before the moment, so that every page shows it on time. */
+export const DRAW_LEAD_MS = 500;
+/** So long after the bang the page of the car that blew up has said how it crashed. If not, the room ends that car by itself. */
+export const BLOWN_MS = 1200;
+/** Up into the air with a car that blew up, m/s, where the room itself has to say how. */
+export const BLAST_UP = 7;
+/** Whose page has been hidden (or not heard of) for so long is left out of the draw. */
+export const HIDDEN_FOR_MS = 3000;
 /** R: nobody this far ahead of the bomb car, m, and it is put so far behind whoever is nearest. */
 export const NOBODY_WITHIN_M = 200;
-export const LEAP_BEHIND_M = 60;
+export const LEAP_BEHIND_M = 30;
+/** Whoever crashes, or hides their page, with the bomb car no further behind them than this gets the bomb, m: neither is a way out. */
+export const DODGE_WITHIN_M = 30;
 
 /** How long the timer runs after so many passes of this bomb. `drivers`: how many there were at the start of the run. */
 export const fuseMs = (drivers: number, passes: number): number => Math.max(FUSE_LEAST_MS, (drivers >= MANY ? FUSE_MANY_MS : FUSE_MS) - FUSE_LESS_MS * passes);
@@ -133,7 +145,7 @@ export function endHold(b: BombState, ms: number, bang: boolean): void {
   b.next = h.end + NEXT_BOMB_MS;
 }
 
-/** Whether R works, and behind whom: the place of the nearest of the others in `zs` (NaN: not on the road); -1: somebody is within reach ahead, or nobody is left. */
+/** Whether R works, and behind whom: the slot of the nearest of the others in `zs` (NaN: not on the road); -1: somebody is within reach ahead, or nobody is left. */
 export function leapBehind(z: number, zs: ArrayLike<number>, self: number): number {
   let near = -1, least = Infinity;
   for (let i = 0; i < zs.length; i++) {
@@ -143,6 +155,15 @@ export function leapBehind(z: number, zs: ArrayLike<number>, self: number): numb
     if (Math.abs(d) < least) { least = Math.abs(d); near = i; }
   }
   return near;
+}
+
+/**
+ * Whether the bomb goes over to `slot` because they crashed, or hid their page, at run time `ms`: `ahead` is how far they were ahead of the
+ * bomb car along the road then, m (NaN: not known, and then it does not).
+ */
+export function dodged(b: Readonly<BombState>, slot: number, ms: number, ahead: number): boolean {
+  const h = holdNow(b);
+  return h !== null && h.slot !== slot && counts(h, slot, ms) && ahead >= 0 && ahead <= DODGE_WITHIN_M;
 }
 
 // ---------------------------------------------------------------- hits
@@ -166,6 +187,8 @@ export const HIT_WITHIN_M = 1.5;
 /** Where the cars were then may not be known yet: it asks again so often, and so long at most. */
 const ASK_AGAIN_MS = 100;
 const ASK_FOR_MS = 400;
+/** A hit is taken for so long only: the room does not know the places from long ago. */
+export const HIT_OLD_MS = 1500;
 /** Whoever says they were hit is believed, but not from further away than this, m. (Else a friend could take the bomb from anywhere to save somebody.) */
 export const HIT_BELIEVED_M = 10;
 /** Without a direct link: nearer than this for so long is a hit. */
@@ -175,65 +198,116 @@ export const NEAR_MS = 300;
 /** The bomb goes to `to`, hit at `ms`. */
 export interface Verdict { to: number; ms: number }
 
-/** What the room makes of the hits it hears of. */
+/** The room between two cars at run time `ms` by the places the room has, m. NaN: not known (yet). Infinity: one of them was not on the road then. */
+export type Gap = (a: number, b: number, ms: number) => number;
+
+/** What the room makes of the hits it hears of, and of those who crash or hide right in front of the bomb car. */
 export class HitJudge {
-  /** By slot of the car that was hit: what the bomb car said of it, and until when the other one is waited for (room's clock). */
+  /** By slot of the car that was hit: when, and until when the room waits, for the other one's word or for the places (its clock). */
   private readonly ms = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly until = new Float64Array(MAX_PLAYERS).fill(Infinity);
-  /** And until when the room asks for the places. */
+  /** And until when it asks for the places. */
   private readonly last = new Float64Array(MAX_PLAYERS);
+  /** 1: they said so themselves (0: only the bomb car did). */
+  private readonly own = new Uint8Array(MAX_PLAYERS);
+  /** By slot: when they crashed or hid right in front of the bomb car, and until when somebody may turn out to have been earlier. */
+  private readonly dodge = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+  private readonly dodgeUntil = new Float64Array(MAX_PLAYERS).fill(Infinity);
 
   clear(): void {
     this.ms.fill(Number.NaN);
     this.until.fill(Infinity);
+    this.own.fill(0);
+    this.dodge.fill(Number.NaN);
+    this.dodgeUntil.fill(Infinity);
   }
 
   /** When the room has waited long enough for somebody (Infinity: it waits for nobody). */
   due(): number {
     let d = Infinity;
-    for (let i = 0; i < MAX_PLAYERS; i++) d = Math.min(d, this.until[i]);
+    for (let i = 0; i < MAX_PLAYERS; i++) d = Math.min(d, this.until[i], this.dodgeUntil[i]);
     return d;
   }
 
   /**
-   * A page tells of a hit at `now` (the room's clock). `gap(a, b, ms)`: the room between those two cars at run time ms by the
-   * places the room has, m (NaN: not known). The one who was hit is believed at once, for it is against them.
+   * A page tells of a hit at `now` (the room's clock). The one who was hit is believed at once, for it is against them, unless the
+   * places say that the bomb car was far away; places that are not here yet are waited for a moment.
    */
-  hear(b: Readonly<BombState>, r: Readonly<Hit>, now: number, gap: (a: number, b: number, ms: number) => number): Verdict | null {
+  hear(b: Readonly<BombState>, r: Readonly<Hit>, now: number, gap: Gap): Verdict | null {
     const h = holdNow(b);
     if (h === null || r.by === r.car) return null;
     const to = r.by === h.slot ? r.car : r.car === h.slot ? r.by : -1;
     if (to < 0 || !counts(h, to, r.ms)) return null;
     // (Their pages only see each other through the room, whose places are as good as theirs: it looks for itself.)
-    if (r.near) return gap(h.slot, to, r.ms) <= HIT_WITHIN_M && gap(h.slot, to, r.ms - NEAR_MS) <= HIT_WITHIN_M ? this.goes(to, r.ms) : null;
+    if (r.near) return gap(h.slot, to, r.ms) <= HIT_WITHIN_M && gap(h.slot, to, r.ms - NEAR_MS) <= HIT_WITHIN_M ? this.goes(h, to, r.ms, gap) : null;
     if (r.by === to) {
-      if (gap(h.slot, to, r.ms) > HIT_BELIEVED_M) return null; // (not known: believed)
-      // (Somebody else was hit before them, and the bomb car has said so.)
-      let first = to, ms = r.ms;
-      for (let i = 0; i < MAX_PLAYERS; i++) if (i !== to && this.ms[i] < ms && counts(h, i, this.ms[i]) && gap(h.slot, i, this.ms[i]) <= HIT_WITHIN_M) { first = i; ms = this.ms[i]; }
-      return this.goes(first, ms);
+      const room = gap(h.slot, to, r.ms);
+      if (room > HIT_BELIEVED_M) return null;
+      if (room === room) return this.goes(h, to, r.ms, gap);
+      if (this.own[to] === 1) return null; // (it asks for the places of the first one already)
+      this.own[to] = 1;
+      this.ms[to] = r.ms;
+      this.until[to] = Math.min(this.until[to], now + ASK_AGAIN_MS);
+      this.last[to] = now + ASK_FOR_MS;
+      return null;
     }
-    if (!(r.push >= HIT_FROM) || this.ms[to] <= r.ms) return null;
+    if (!(r.push >= HIT_FROM) || this.own[to] === 1 || this.ms[to] <= r.ms) return null;
     this.ms[to] = r.ms;
     if (this.until[to] === Infinity) { this.until[to] = now + HIT_WAIT_MS; this.last[to] = this.until[to] + ASK_FOR_MS; }
     return null;
   }
 
-  /** What has waited long enough: the earliest of it that counts. */
-  late(b: Readonly<BombState>, now: number, gap: (a: number, b: number, ms: number) => number): Verdict | null {
-    const h = holdNow(b);
-    let to = -1;
-    for (let i = 0; i < MAX_PLAYERS; i++) {
-      if (now < this.until[i]) continue;
-      const ms = this.ms[i], room = h !== null && counts(h, i, ms) ? gap(h.slot, i, ms) : Infinity;
-      if (room !== room && now < this.last[i]) { this.until[i] = now + ASK_AGAIN_MS; continue; }
-      if (room <= HIT_WITHIN_M && (to < 0 || ms < this.ms[to])) to = i;
-      else { this.ms[i] = Number.NaN; this.until[i] = Infinity; }
-    }
-    return to < 0 ? null : this.goes(to, this.ms[to]);
+  /**
+   * `slot` crashed or hid at run time `ms` with the bomb car right behind them (`dodged` says so). It waits as long as for a hit: the same
+   * crash may have been one, and somebody else may have been earlier. So it is one pass, however many of them there are.
+   */
+  dodges(slot: number, ms: number, now: number): void {
+    if (this.dodge[slot] <= ms) return;
+    this.dodge[slot] = ms;
+    if (this.dodgeUntil[slot] === Infinity) this.dodgeUntil[slot] = now + HIT_WAIT_MS;
   }
 
-  private goes(to: number, ms: number): Verdict {
+  /** The bomb car itself turns out to have been off the road from run time `ms` on: nobody got the bomb by a crash after that. */
+  undodge(ms: number): void {
+    for (let i = 0; i < MAX_PLAYERS; i++) if (this.dodge[i] >= ms) { this.dodge[i] = Number.NaN; this.dodgeUntil[i] = Infinity; }
+  }
+
+  /** What has waited long enough: the earliest of it that counts. (`now` Infinity: everything is decided at once, with the places there are.) */
+  late(b: Readonly<BombState>, now: number, gap: Gap): Verdict | null {
+    const h = holdNow(b);
+    let to = -1, at = Infinity;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      if (now >= this.until[i]) {
+        const ms = this.ms[i], room = h !== null && counts(h, i, ms) ? gap(h.slot, i, ms) : Infinity;
+        if (room !== room && now < this.last[i]) this.until[i] = now + ASK_AGAIN_MS;
+        // (Still not known: only the one who was hit is believed.)
+        else if (room !== room ? this.own[i] === 1 : room <= this.within(i)) { if (ms < at) { to = i; at = ms; } }
+        else this.drop(i);
+      }
+      if (now >= this.dodgeUntil[i]) {
+        const ms = this.dodge[i];
+        if (h !== null && counts(h, i, ms)) { if (ms < at) { to = i; at = ms; } }
+        else { this.dodge[i] = Number.NaN; this.dodgeUntil[i] = Infinity; }
+      }
+    }
+    return h === null || to < 0 ? null : this.goes(h, to, at, gap);
+  }
+
+  /** How near the bomb car has to have been to the car of `slot`, m, for what was said of it. */
+  private within(slot: number): number { return this.own[slot] === 1 ? HIT_BELIEVED_M : HIT_WITHIN_M; }
+
+  private drop(slot: number): void {
+    this.ms[slot] = Number.NaN;
+    this.until[slot] = Infinity;
+    this.own[slot] = 0;
+  }
+
+  /** It goes to `to`, or to somebody who was earlier, if that is known already and the places say so. */
+  private goes(h: Readonly<Hold>, to: number, ms: number, gap: Gap): Verdict {
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      if (this.ms[i] < ms && counts(h, i, this.ms[i]) && gap(h.slot, i, this.ms[i]) <= this.within(i)) { to = i; ms = this.ms[i]; }
+      if (this.dodge[i] < ms && counts(h, i, this.dodge[i])) { to = i; ms = this.dodge[i]; }
+    }
     this.clear(); // (what else was said was about the one who has it no more)
     return { to, ms };
   }

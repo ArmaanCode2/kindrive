@@ -5,7 +5,7 @@ import type { RunResult } from '../net/protocol';
 import { choiceOf, modeOf, type Mode, type RaceChoice } from './race';
 
 /** The rounds, in this order, short ones. */
-export const PARTY: readonly Readonly<RaceChoice>[] = ([['race', 5], ['last', 0], ['chase', 5], ['copilot', 3]] as const).map(([mode, km]) => ({ ...choiceOf(mode, km), party: true as const }));
+export const PARTY: readonly Readonly<RaceChoice>[] = ([['race', 5], ['last', 0], ['chase', 5], ['copilot', 3], ['bomb', 0], ['duo', 3]] as const).map(([mode, km]) => ({ ...choiceOf(mode, km), party: true as const }));
 
 /** What comes after `race`, with so many who would drive. Alone only the race makes sense. */
 export function nextRound(race: Readonly<RaceChoice>, drivers: number): RaceChoice {

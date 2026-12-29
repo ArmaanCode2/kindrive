@@ -50,6 +50,14 @@ export class HitPlaces {
     if (this.n[slot] < KEPT) this.n[slot]++;
   }
 
+  /** The run time of the newest place of a car, ms (-Infinity: none since it was forgotten). */
+  last(slot: number): number { return this.newest[slot]; }
+
+  /** How far the car of `b` was ahead of that of `a` along the road at run time `ms`, m (below 0: behind it); NaN: not known. */
+  ahead(a: number, b: number, ms: number): number {
+    return a !== b && this.at(a, ms, this.p) && this.at(b, ms, this.q) ? this.q[Z] - this.p[Z] : Number.NaN;
+  }
+
   /** Room between two cars at run time `ms`, m (below 0: inside each other); NaN: not known. (A field, so that it can be handed on as it is.) */
   readonly gap = (a: number, b: number, ms: number): number => {
     const { p, q } = this;

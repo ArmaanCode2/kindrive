@@ -8,7 +8,7 @@ const r = (id: number, over: Partial<RunResult>): RunResult => ({ id, nickname: 
 
 describe('the turn', () => {
   it('goes through all modes and begins again; alone it stays with the race', () => {
-    let c: RaceChoice = { ...PARTY[0] }; const seen = []; for (let i = 0; i < 6; i++) { seen.push(modeOf(c)); expect(c.party).toBe(true); c = nextRound(c, 3); } expect(seen).toEqual(['race', 'last', 'chase', 'copilot', 'race', 'last']); for (const p of PARTY) expect(nextRound(p, 1)).toEqual(PARTY[0]);
+    let c: RaceChoice = { ...PARTY[0] }; const seen = []; for (let i = 0; i < 8; i++) { seen.push(modeOf(c)); expect(c.party).toBe(true); c = nextRound(c, 3); } expect(seen).toEqual(['race', 'last', 'chase', 'copilot', 'bomb', 'duo', 'race', 'last']); for (const p of PARTY) expect(nextRound(p, 1)).toEqual(PARTY[0]);
   });
   it('is a choice like any other on the network, and not the same as the mode alone', () => {
     for (const p of PARTY) { expect(pickRace(JSON.parse(JSON.stringify(p)))).toEqual(p); expect(sameRace(p, { ...p })).toBe(true); expect(sameRace(p, choiceOf(modeOf(p), p.km))).toBe(false); }

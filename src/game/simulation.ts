@@ -35,6 +35,7 @@ import { CHUNK } from '../world/chunkGeometry';
 import { ColliderStreamer } from '../world/colliderStreamer';
 import { roadSeedOf, Road, ROAD } from '../world/road';
 import { coverAt, fallAt } from '../world/works';
+import { BLAST_UP } from './bomb';
 import { Boost, BOOST } from './boost';
 import { SPIKES, Tyres, type Spikes } from './spikes';
 import { copyPose, createSnapshot, newBodyState, newPose, type CrashState, type SimSnapshot } from './snapshot';
@@ -86,7 +87,7 @@ const WEATHER_STEPS = 12;
 /** Less than this is a frame or two of rounding (the connection dropped, the steps ran on), not a hidden tab, s. */
 const MISSED_PAUSE_MIN = 0.1;
 /** Pass the Bomb, the bang: it throws the car up at so many m/s, turns it on the spot and tips it, rad/s. (More than 25 and 15 the room and the friends' pages would not believe.) */
-const BLAST = { up: 7, turn: 2.2, tip: 0.35 } as const;
+const BLAST = { up: BLAST_UP, turn: 2.2, tip: 0.35 } as const;
 
 export interface SimInput {
   throttle: number;

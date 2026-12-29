@@ -67,7 +67,7 @@ describe('how much traffic', () => {
     const h = new Harness(); const socks = [h.join(), h.join(), h.join(), h.join()], seen: [string, string | undefined][] = [];
     h.send(socks[0], { t: 'race', race: PARTY[0] });
     h.send(socks[0], { t: 'traffic', traffic: 'packed' });
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 7; i++) {
       h.advance(11_000);
       ready(h, socks);
       const { run } = h.room.snapshot()!;
@@ -76,7 +76,7 @@ describe('how much traffic', () => {
       h.toT0(); h.advance(1500);
       for (const p of h.room.snapshot()!.players) if (h.room.snapshot()!.phase === 'running' && p.status === 'driving') h.send(socks[p.id], { t: 'leaveCar' });
     }
-    expect(seen).toEqual([['race', 'packed'], ['last', 'packed'], ['chase', 'packed'], ['copilot', undefined], ['race', 'packed']]);
+    expect(seen).toEqual([['race', 'packed'], ['last', 'packed'], ['chase', 'packed'], ['copilot', undefined], ['bomb', 'packed'], ['duo', 'packed'], ['race', 'packed']]);
   });
 
   it('stays with the room when the leader leaves, and the next leader can change it', () => {

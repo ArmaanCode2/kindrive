@@ -2,12 +2,8 @@
 // cars without a direct link were on top of each other for long enough, and at which moments the room needs to know where the car is. Pure; made once,
 // nothing is allocated while driving.
 import { MAX_PLAYERS } from '../net/protocol';
-import { holdNow, NEAR_M, NEAR_MS, type BombState, type Hold } from './bomb';
+import { AFTER_ZERO_MS, DRAW_LEAD_MS, holdNow, NEAR_M, NEAR_MS, type BombState, type Hold } from './bomb';
 
-/** The next bomb is drawn so long before its time (server/bombRules.ts): the room looks as soon as a place comes in. */
-export const DRAW_LEAD_MS = 500;
-/** A place from so long after zero says that no older hit is on its way from this page. */
-export const AFTER_ZERO_MS = 120;
 /** The room takes 6 hits a second from a page. We stay under that, and keep some back for those that the bomb has to do with. */
 const HITS_A_SECOND = 5, HITS_AT_ONCE = 5, KEPT_BACK = 2;
 /** Two who stay on top of each other: the room is told again after so long, ms (it may not have known where one of them was). */
