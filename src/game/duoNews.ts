@@ -264,7 +264,7 @@ export class DuoNews {
     if (c.alone) {
       this.ended[c.slot] = 1;
       if (!ours) this.say(false, `${name} drives alone now`, 'Their run does not count', 'leave');
-      else if (me === c.slot) this.say(true, 'You have the pedals now, too', `${gone} is gone. Drive on, but this run does not count`, 'go');
+      else if (me === c.slot) this.say(true, 'You do both now', `${gone} is gone. Drive on, but this run does not count`, 'go');
       else if (me === before) this.say(true, 'Back, but without pedals', `${name} has them now, too. This run does not count`, 'leave');
       else this.say(true, `${name} has the pedals now, too`, 'This run does not count', 'leave');
       return;

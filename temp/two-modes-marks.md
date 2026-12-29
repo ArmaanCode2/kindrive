@@ -137,3 +137,8 @@ Commit fca94bd, 60 rounds of each:
 
 ### Rounds without an end (2026-12-29, robots in a real room, commit 8c42963)
 Three games with two players, one with three, one with eight: with the timer at its shortest (10 s) the robots hit each other back every 5 to 9 s, and after 150 s (20 to 26 passes) no game was over. With eight players the last two went on like that until the limit of 600 s. These robots never dodge. In the trial, where they do, a bomb has 3 to 9 passes and every round ended. So it is a question to the owner, not a fault of the code: may a round between two who are equally good go on for ever? The robots now stop chasing after 6 passes of one bomb.
+
+After that change (commit c807ec7) all games end: bomb2 76 s, bomb3 131 s without direct links and 142 s with 300 ms, bomb8 332 s. Hits and misses judged again after the reviews (commit 8c42963, 7,200 runs): all marks kept, 3,912 of 3,912 hits over 1 m/s pass the bomb, 0 of 960 near misses do.
+
+### Two Drivers: ten seconds with nobody at the pedals (2026-12-29, three runs in Brave)
+The car brakes gently and then stands in its lane until somebody moves up or the wheel gets the pedals. In all three runs with two changes one after the other the traffic hit it there, and that cost a heart. This follows from the rules, so it is a question to the owner.

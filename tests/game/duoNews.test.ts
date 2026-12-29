@@ -85,7 +85,7 @@ describe('the news of a run', () => {
 
   it('nobody is left for the pedals: whoever steers has them, too, and one who comes back only rides', () => {
     const cases: [you: number, gone: string, again: string[], keys: string[]][] = [
-      [0, 'You have the pedals now, too | Ben is gone. Drive on, but this run does not count', ['Ben is back | Without pedals: you keep them'], []],
+      [0, 'You do both now | Ben is gone. Drive on, but this run does not count', ['Ben is back | Without pedals: you keep them'], []],
       [1, 'Back, but without pedals | Ann has them now, too. This run does not count', [], [`Ann has gas and brake | ${ride}`]],
       [4, 'Ann drives alone now | Their run does not count', [], []],
     ];
