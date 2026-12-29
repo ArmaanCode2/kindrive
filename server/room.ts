@@ -26,6 +26,7 @@
 // bump does is worked out by the pages, each for its own car. How much traffic there is, is the same kind of choice.
 // Endless respawns are one, too (endlessOf in src/game/race.ts): whoever crashes keeps their car and is on the road again a
 // moment later (`down`), in the next life of the car.
+// Pass the Bomb (src/game/bomb.ts; what stands by itself: bombRules.ts): who has the bomb, what a hit makes of it, and when it goes off.
 import {
   AWAY_AFTER_MS, CAR_STATE_BYTES, CAR_STATE_HZ, CAR_STATE_TYPE, CLOSE_CODES, DRIVER_GRACE_MS, HEAD_STATE_BYTES, HEAD_STATE_TYPE,
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_DRIVER, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_SIGNAL_BYTES, SIGNAL_PREFIX, isLinkId, pickSignalData, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
@@ -50,6 +51,8 @@ import {
   BLIND_BACK_MS, BLIND_LAST_CALL_MS, blindCar, GUIDE_AWAY_MS, GUIDE_SEAT, HEARTS, MOST_HITS, moveOn, TAPS, TAPS_A_SECOND, teamCars, teamMs, teamsFor, type BlindCar, type Sitter, type Tap,
 } from '../src/game/copilot';
 import { CUT_WAIT_MS, cutEvery, CutPlaces, FIRST_CUT_MS } from '../src/game/lastOut';
+import { BLOWN_MS, DRAW_LEAD_MS, holdNow, newBomb, type BombState, type Hold } from '../src/game/bomb';
+import { blast, blownUp, BombRules, bombResult, HIT_ABUSE_DROPS, HIT_BURST, HIT_PREFIX, HITS_PER_SECOND, inRound, lastedLongest, left } from './bombRules';
 import { DEFAULT_LOOK, lookNamed, type LookId } from '../src/game/characters';
 import { carNamed, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
 import { pickRunSky, pickSky, RANDOM_SKY, type SkyChoice } from '../src/world/conditions';
@@ -311,6 +314,9 @@ export interface PlayerRecord {
   silent?: boolean;
   /** Runs won since they took this slot (absent: none). Changed and saved with the end of a run. */
   wins?: number;
+  /** Pass the Bomb: how often they passed it on in this run, and the longest they had it, ms (absent: never). Saved with the pass. */
+  passes?: number;
+  held?: number;
 }
 
 export interface RoomState {
@@ -867,6 +873,8 @@ interface Conn<S> {
   wreck: RateLimiter;
   /** Introductions (P5): dropped beyond SIGNALS_PER_SECOND; a sustained flood closes the socket. */
   sig: RateLimiter;
+  /** Hits (Pass the Bomb): dropped beyond HITS_PER_SECOND; a sustained flood closes the socket. */
+  hit: RateLimiter;
   /** Time of the last horn honk relayed from this socket, and of the last tap on a shoulder. */
   hornAt: number;
   tapAt: number;
@@ -942,6 +950,8 @@ export class Room<S> {
   private readonly caughtUpAt = new Float64Array(MAX_PLAYERS).fill(Number.NEGATIVE_INFINITY);
   private readonly lasted = new Float64Array(MAX_PLAYERS);
   private duelUntil = 0;
+  /** Pass the Bomb: where the cars were, and what is thought about. */
+  private readonly bombs = new BombRules(() => this.state, this.crashedMs);
   /**
    * P4, per slot, in memory only: the speeds (m/s) of the car's last CRASH_SPEED_FRAMES relayed frames
    * (a ring, preallocated), for the crash plausibility check; reset with hasLastCar.
@@ -1007,6 +1017,7 @@ export class Room<S> {
         if (!isTrafficLevel(st.run.traffic)) delete st.run.traffic;
         if (!Array.isArray(st.run.cars) || st.run.cars.length !== MAX_PLAYERS) st.run.cars = carsOf(st);
         else st.run.cars = st.run.cars.map((c) => (c === null ? null : pickCar(c) ?? DEFAULT_CAR)); // (its names may be older than this version)
+        if (st.play?.bomb !== undefined) this.bombs.begin(st.run); // (it knows no places any more, but how big the cars are)
       }
     }
     if (restored) {
@@ -1290,6 +1301,7 @@ export class Room<S> {
       claim: new RateLimiter(CLAIMS_PER_SECOND, CLAIM_BURST, this.now, true, CLAIM_ABUSE_DROPS),
       wreck: new RateLimiter(WRECK_NOTES_PER_SECOND, WRECK_NOTE_BURST, this.now, false),
       sig: new RateLimiter(SIGNALS_PER_SECOND, SIGNAL_BURST, this.now),
+      hit: new RateLimiter(HITS_PER_SECOND, HIT_BURST, this.now, true, HIT_ABUSE_DROPS, Infinity),
       hornAt: -Infinity,
       tapAt: -Infinity,
     };
@@ -1583,6 +1595,7 @@ export class Room<S> {
   private control(c: Conn<S>, text: string): void {
     // Introductions have limits of their own, and never take from what the other controls need.
     if (c.slot >= 0 && text.startsWith(SIGNAL_PREFIX)) return this.signal(c, text);
+    if (c.slot >= 0 && text.startsWith(HIT_PREFIX)) return this.hitNews(c, text);
     const r = c.ctl.take(this.now);
     if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
     // Beyond the rate a control is dropped, except a well-formed crash (P4): a lost one would leave the
@@ -1631,7 +1644,7 @@ export class Room<S> {
       return;
     }
     if (msg.t === 'spikes') return this.laySpikes(c, st, p, msg.lane);
-    if (msg.t === 'hit') return; // (who has the bomb: not yet)
+    if (msg.t === 'hit') return this.hit(c, st, msg); // (not written with `t` first, as our pages do)
     if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state, msg.after, msg.life, msg.did);
     if (msg.t === 'claim') return this.claim(c, st, p, msg.id, msg.runMs, msg.state);
     if (msg.t === 'wreck') return this.wreck(c, st, msg.id, msg.runMs, msg.state);
@@ -1672,6 +1685,7 @@ export class Room<S> {
             p.pausedSince = this.now;
             this.keepZ(c.slot, p); // rides on that save
             this.touch(SAVE_SOON);
+            if (st.run !== null && st.play?.bomb !== undefined) this.bombs.hid(st, st.play.bomb, c.slot, this.now - st.run.t0);
           } else {
             this.touch(SAVE_NONE); // the away clock lives in the attachment
           }
@@ -2133,6 +2147,7 @@ export class Room<S> {
    */
   private catchUp(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
     const run = st.run, chase = st.play?.chase;
+    if (st.play?.bomb !== undefined) return this.bombLeap(c, st, p, st.play.bomb);
     if (st.phase !== 'running' || run === null || chase === undefined || !onRoad(p) || this.hasLastCar[c.slot] === 0) return;
     const now = this.now - run.t0;
     if (now < HEAD_START_MS || !isPolice(chase, c.slot, now)) return;
@@ -2360,28 +2375,18 @@ export class Room<S> {
     this.cutFirst(st, ms);
     if (!onRoad(p)) return; // (cut before it crashed: that is what counts)
     this.plausibleCrash(c.slot, state);
-    // The occupants before going out frees the passengers. Seats are unique (checkSeats, roleRequest).
-    const occupants = [c.slot];
-    const seats = [0];
-    for (let s = 1; s <= PASSENGER_SEATS; s++) {
-      for (let i = 0; i < MAX_PLAYERS; i++) {
-        const q = st.players[i];
-        if (q !== null && q.role === 'passenger' && q.status === 'riding' && q.seat !== null
-            && q.seat.car === c.slot && q.seat.seat === s) {
-          occupants.push(i);
-          seats.push(s);
-          break;
-        }
-      }
-    }
     // `state` is the parser's copy: exactly the CrashReport fields.
-    this.tell(`crash${c.slot}`, JSON.stringify({
-      t: 'event', kind: 'crash', car: c.slot, at: this.now, runMs: ms, state,
-      after: after !== undefined && this.plausibleAfter(c.slot, after) ? after : undefined, seed: ejectSeed(run.seed, c.slot, ms),
-      occupants, seats, life: life > 0 ? life : undefined, did: st.play?.duo === undefined ? undefined : did,
-    }));
-    this.wrecks.set(-1 - c.slot, { slot: c.slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz });
-    this.crashedMs[c.slot] = ms;
+    this.tellCrash(st, run, c.slot, ms, state, after !== undefined && this.plausibleAfter(c.slot, after) ? after : undefined, life, st.play?.duo === undefined ? undefined : did);
+    if (st.play?.bomb !== undefined) {
+      const blown = blownUp(st);
+      if (blown !== null && blown.slot === c.slot) { // (that was the bomb: nobody comes back from that)
+        this.goOut(st, c.slot, p, 'bombed', run.t0 + blown.zero);
+        this.active(c, p);
+        this.settle();
+        return;
+      }
+      this.bombs.crashed(st, st.play.bomb, c.slot, ms, this.now - run.t0);
+    }
     if (life > known) p.back = { life, ms: 0, z: 0 }; // (this room has slept over some of them)
     // Police chase without respawns: police were so near behind them that they may have been caught first. What the cars of the police say of that is still on its way.
     if (had === null && !this.comesBack(st, run, c.slot, ms) && st.play?.chase !== undefined && this.track.open(c.slot, ms)) {
@@ -2408,6 +2413,132 @@ export class Room<S> {
     }
     this.active(c, p);
     this.settle();
+  }
+
+  /** The car of `slot` has crashed: everybody hears of it, with whoever sat in it. */
+  private tellCrash(st: RoomState, run: RunInfo, slot: number, ms: number, state: CrashReport, after: BodyMotion | undefined, life: number, did?: Did): void {
+    // The occupants before going out frees the passengers. Seats are unique (checkSeats, roleRequest).
+    const occupants = [slot];
+    const seats = [0];
+    for (let s = 1; s <= PASSENGER_SEATS; s++) {
+      for (let i = 0; i < MAX_PLAYERS; i++) {
+        const q = st.players[i];
+        if (q !== null && q.role === 'passenger' && q.status === 'riding' && q.seat !== null
+            && q.seat.car === slot && q.seat.seat === s) {
+          occupants.push(i);
+          seats.push(s);
+          break;
+        }
+      }
+    }
+    this.tell(`crash${slot}`, JSON.stringify({
+      t: 'event', kind: 'crash', car: slot, at: this.now, runMs: ms, state, after, seed: ejectSeed(run.seed, slot, ms),
+      occupants, seats, life: life > 0 ? life : undefined, did,
+    }));
+    this.wrecks.set(-1 - slot, { slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz });
+    this.crashedMs[slot] = ms;
+  }
+
+  // ---------------------------------------------------------------- Pass the Bomb
+
+  /** A page tells of a hit. Such messages have a limit of their own, as introductions have. */
+  private hitNews(c: Conn<S>, text: string): void {
+    const r = c.hit.take(this.now);
+    if (r === TAKE_ABUSE) return this.reject(c, 'RATE_LIMITED');
+    if (r !== TAKE_OK || tooBig(text)) return;
+    const parsed = parseClientMessage(text);
+    if (parsed.ok && parsed.msg.t === 'hit' && this.state !== null) this.hit(c, this.state, parsed.msg);
+  }
+
+  private hit(c: Conn<S>, st: RoomState, msg: Extract<ClientMessage, { t: 'hit' }>): void {
+    const run = st.run, b = st.play?.bomb;
+    if (st.phase !== 'running' || run === null || b === undefined) return;
+    const ms = this.runTime(run, msg.runMs);
+    if (ms < 0) return;
+    // (Whatever comes of it: a new timer, or something to be waited for.)
+    this.touch(this.bombs.hear(st, b, c.slot, msg, ms, this.now - run.t0) ? SAVE_NOW : SAVE_NONE);
+  }
+
+  /** A car's newest place, and the bang as soon as everybody has been heard of from after zero. */
+  private followBomb(st: RoomState, run: RunInfo, b: BombState, slot: number): void {
+    const t = this.frameRunMs(slot), f = this.lastCar, o = slot * CAR_STATE_BYTES;
+    if (t > this.runTimeMax(run)) return; // (from the run before, still on its way)
+    // (There is no distance to win here: a car is where it says it is, also after a leap back down the road.)
+    this.raceZ[slot] = this.frameZ(slot) / 100;
+    const x = (f[o + CAR_X_AT] | (f[o + CAR_X_AT + 1] << 8) | (f[o + CAR_X_AT + 2] << 16) | (f[o + CAR_X_AT + 3] << 24)) / 100;
+    const vx = (((f[o + CAR_V_AT] | (f[o + CAR_V_AT + 1] << 8)) << 16) >> 16) / 100;
+    this.bombs.note(slot, t, x, this.raceZ[slot], vx, this.frameSpeedZ(slot));
+    if (!this.bombs.goesOff(st, b, this.now - run.t0)) return;
+    this.bang(st, run, b);
+    this.settle();
+  }
+
+  /** Everything that is due by now: a hit that has been thought about, the bang, a car that never said how it blew up, the next draw. The callers settle. */
+  private bombStep(st: RoomState, run: RunInfo, b: BombState): void {
+    const now = this.now - run.t0, blown = blownUp(st);
+    if (blown !== null && now >= blown.end! + BLOWN_MS) this.blowUp(st, run, blown.slot, blown);
+    if (this.bombs.think(st, b, now)) this.touch(SAVE_NOW);
+    if (this.bombs.goesOff(st, b, now)) this.bang(st, run, b);
+    if (b.won < 0 && b.next !== null && now >= b.next - DRAW_LEAD_MS && this.bombs.draws(st, b, run, now, this.deps.randomU32())) this.touch(SAVE_NOW);
+    this.lazyDeadline = undefined; // (also when nothing has come of it: the next moment is another one)
+    this.alarmDeadline = undefined;
+  }
+
+  /** It goes off. The page of whoever has it wrecks their car and tells of that crash; where none will come, the room does it at once. */
+  private bang(st: RoomState, run: RunInfo, b: BombState): void {
+    const now = this.now - run.t0, h = this.bombs.bang(st, b, now), p = h === null ? null : st.players[h.slot];
+    if (h === null || p === null) return;
+    this.touch(SAVE_NOW);
+    if (p.status !== 'driving' || !p.connected || (p.back !== undefined && now < p.back.ms)) this.blowUp(st, run, h.slot, h);
+  }
+
+  /** The car that blew up is a wreck and its driver out, by the room itself. One that lies there after a crash stays as it lies; one in its leap blows up where it was seen last. */
+  private blowUp(st: RoomState, run: RunInfo, slot: number, h: Readonly<Hold>): void {
+    const p = st.players[slot]!, leaps = p.back?.far === true && this.hasLastCar[slot] === 0;
+    const how = this.hasLastCar[slot] === 1 || leaps ? blast(this.lastCar, slot) : null;
+    if (how !== null) {
+      if (leaps) p.lastZ = this.frameZ(slot);
+      this.tellCrash(st, run, slot, Math.round(h.end ?? h.zero), how.state, how.after, p.back?.life ?? 0);
+    }
+    this.goOut(st, slot, p, 'bombed', run.t0 + h.zero);
+  }
+
+  /** Somebody is about to leave the round at run time `at`: what was before that comes first, so that nobody is named the last one while the bomb in their car is about to go off. */
+  private bombFirst(st: RoomState, run: RunInfo, b: BombState, at: number): void {
+    if (this.bombs.decide(st, b)) this.touch(SAVE_NOW);
+    const h = holdNow(b);
+    if (h !== null && at >= h.zero) this.bang(st, run, b);
+  }
+
+  /** One is left, or the last ones went together: it is over. */
+  private bombOver(st: RoomState, run: RunInfo, b: BombState): void {
+    let won = -1;
+    for (let i = 0; i < MAX_PLAYERS; i++) if (inRound(st, i)) won = i;
+    if (won >= 0) {
+      this.bombs.takesAlong(st, b, this.now - run.t0); // (they may still have it)
+      const p = st.players[won]!;
+      st.outcomes[won] = bombResult(b, p, this.outcomeOf(run, won, p, 'won', this.now));
+    } else {
+      won = lastedLongest(st.outcomes);
+      if (won < 0) return;
+      const r: RunResult = { ...st.outcomes[won]!, outcome: 'won' };
+      delete r.by;
+      st.outcomes[won] = r;
+    }
+    b.won = won;
+    b.next = null;
+    this.touch(SAVE_NOW);
+  }
+
+  /** R of the bomb car, when nobody is near ahead: back to the others, behind the nearest of them. As often as it is needed. */
+  private bombLeap(c: Conn<S>, st: RoomState, p: PlayerRecord, b: BombState): void {
+    const run = st.run;
+    if (st.phase !== 'running' || run === null || this.hasLastCar[c.slot] === 0) return;
+    const now = this.now - run.t0, to = this.bombs.leap(st, b, c.slot, now, (i) => (this.hasLastCar[i] === 1 ? this.placeNow(i, now) : Number.NaN));
+    if (to < 0) return;
+    this.goBack(c, run, p, now, CATCH_UP_MS);
+    p.back!.with = to;
+    this.active(c, p);
   }
 
   // ---------------------------------------------------------------- Co-pilot
@@ -2788,12 +2919,20 @@ export class Room<S> {
    * out time.
    */
   private goOut(st: RoomState, slot: number, p: PlayerRecord, outcome: RunOutcome, at: number): void {
+    const bomb = st.play?.bomb;
+    if (bomb !== undefined && st.run !== null && outcome !== 'bombed' && st.outcomes[slot] === null) {
+      this.bombFirst(st, st.run, bomb, at - st.run.t0);
+      if (!onRoad(p)) return; // (it went off in their car)
+      const blown = blownUp(st);
+      if (blown !== null && blown.slot === slot) return this.blowUp(st, st.run, slot, blown); // (whatever they do now, it was the bomb)
+      if (holdNow(bomb)?.slot === slot) this.bombs.takesAlong(st, bomb, at - st.run.t0);
+    }
     if (outcome === 'lost') p.silent = true;
     // (It lies there already, whatever ends its run now.)
     if (this.isHeld(slot) && st.run !== null) { outcome = 'crashed'; at = st.run.t0 + this.held[slot]; }
     if (st.run !== null && st.outcomes[slot] === null) {
       const r = this.outcomeOf(st.run, slot, p, outcome, at);
-      st.outcomes[slot] = st.play?.chase === undefined ? r : chaseResult(st.play.chase, r);
+      st.outcomes[slot] = bomb !== undefined ? bombResult(bomb, p, r) : st.play?.chase === undefined ? r : chaseResult(st.play.chase, r);
     }
     p.status = 'out';
     p.pausedSince = null;
@@ -2881,6 +3020,7 @@ export class Room<S> {
       st.outcomes[slot] = null; // a result of whoever held this slot earlier in the run is not theirs
       for (const b of teamCars(st.play) ?? []) b.crew = b.crew.filter((i) => i !== slot); // (nor is what that team wins)
       for (const q of st.players) if (q?.led === slot) delete q.led;
+      for (const r of st.outcomes) if (r?.by === slot) delete r.by; // (nor did they give anybody the bomb)
       st.players[slot] = {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
         disconnectedAt: null, ready: false, restart: false, status: st.phase === 'running' ? 'waiting' : 'lobby',
@@ -2971,11 +3111,17 @@ export class Room<S> {
     bytes[5] = c.slot; // never trust the sender's playerId
     if (p.back !== undefined) {
       if ((bytes[1] | (bytes[2] << 8) | (bytes[3] << 16) | (bytes[4] << 24)) < p.back.ms) { // crashed, and not back yet
-        if (p.back.far && this.hasLastCar[c.slot] === 0) this.relay(c, buf); // (police on their way from far behind: they are seen driving on until they leap, and nothing counts of it)
+        if (p.back.far && this.hasLastCar[c.slot] === 0) { // (police on their way from far behind: they are seen driving on until they leap, and nothing counts of it)
+          if (st.play?.bomb !== undefined) this.lastCar.set(bytes, c.slot * CAR_STATE_BYTES); // (but that is where a bomb would go off)
+          this.relay(c, buf);
+        }
         return;
       }
       if (st.run === null || this.now - st.run.t0 < p.back.ms - RUN_TIME_LEAD_MS) return; // (a clock of their own making)
-      if (this.hasLastCar[c.slot] === 0) this.forgetCrash(c.slot);
+      if (this.hasLastCar[c.slot] === 0) {
+        this.forgetCrash(c.slot);
+        if (st.play?.bomb !== undefined) this.bombs.back(c.slot);
+      }
     }
     this.heard(c.slot, this.now);
     if (p.status === 'paused' && !p.hidden) {
@@ -2993,6 +3139,7 @@ export class Room<S> {
     this.relay(c, buf);
     if (st.run === null || st.phase !== 'running') return;
     if (st.play?.chase !== undefined) this.followChase(st, st.run, st.play.chase, c.slot);
+    else if (st.play?.bomb !== undefined) this.followBomb(st, st.run, st.play.bomb, c.slot);
     else if (st.run.race.km > 0) this.followRace(st, st.run, c.slot);
     else if (st.play?.cut !== undefined) this.followCut(st, st.run, c.slot);
   }
@@ -3073,7 +3220,7 @@ export class Room<S> {
 
   private computeDeadlines(): void {
     if (this.lazyDeadline !== undefined && this.alarmDeadline !== undefined) return;
-    let d = Infinity;
+    let d = Infinity, bombAt = Infinity;
     const st = this.state;
     if (st !== null) {
       let seats = 0;
@@ -3086,12 +3233,18 @@ export class Room<S> {
       }
       if (st.raceEndsAt !== null) d = Math.min(d, st.raceEndsAt);
       if (st.run !== null) d = Math.min(d, this.heldDue(st.run));
+      if (st.run !== null && st.play?.bomb !== undefined) {
+        // (An alarm only while no car sends places: all of them lie there, or are away. Otherwise the next place is as good.)
+        const now = this.now - st.run.t0;
+        bombAt = st.run.t0 + this.bombs.due(st, st.play.bomb, now);
+        if (this.bombs.quiet(st, now)) d = Math.min(d, bombAt);
+      }
       if (seats === 0 && this.conns.length === 0 && st.emptySince !== null) {
         d = Math.min(d, st.emptySince + EMPTY_ROOM_TTL_MS);
       }
     }
     if (this.startDue !== null) d = Math.min(d, this.startDue);
-    let lazy = d;
+    let lazy = Math.min(d, bombAt);
     if (st !== null) {
       // (Never an alarm of its own: whoever drives sends places all the time.)
       const cut = st.play?.cut?.at ?? null;
@@ -3127,6 +3280,7 @@ export class Room<S> {
     if (st === null) return;
     const { run } = st, chase = st.play?.chase;
     if (run !== null && chase !== undefined && now >= this.heldDue(run)) this.judge(st, run, chase); // (before the end of the race: they may be police)
+    if (run !== null && st.play?.bomb !== undefined) this.bombStep(st, run, st.play.bomb); // (before anybody's grace is over: it may go off in their car)
     this.endRace(st); // first: a seat freed below takes along what its driver had reached
     if (now >= (st.play?.cut?.at ?? Infinity) + CUT_WAIT_MS) this.cut(st);
     for (let i = 0; i < MAX_PLAYERS; i++) {
@@ -3251,6 +3405,11 @@ export class Room<S> {
         this.nextCut(st, null);
       }
     }
+    const bomb = st.phase === 'running' ? st.play?.bomb : undefined;
+    if (bomb !== undefined && st.run !== null && bomb.won < 0 && left(st) <= 1) {
+      this.bombOver(st, st.run, bomb);
+      allIn = onRoadNow === 1 && bomb.won === lastSeen; // (else the one that blew up is still about to say so)
+    }
     let wantStart = false;
     if (st.phase === 'lobby') {
       wantStart = counted > 0 && allReady && drivers > 0;
@@ -3326,6 +3485,8 @@ export class Room<S> {
       p.lastZ = null;
       delete p.back;
       delete p.pass;
+      delete p.passes;
+      delete p.held;
       delete p.silent;
       delete p.led;
       p.role = p.standRole;
@@ -3386,6 +3547,10 @@ export class Room<S> {
     if (mode === 'last' && drivers >= 2) {
       st.play = { cut: { at: null, n: 0, out: -1, won: -1 } };
       this.nextCut(st, run.t0 + FIRST_CUT_MS);
+    }
+    if (mode === 'bomb' && drivers >= 2) {
+      st.play = { bomb: newBomb(drivers) };
+      this.bombs.begin(run);
     }
     if (mode === 'chase' && drivers >= 2) {
       let first = 0;

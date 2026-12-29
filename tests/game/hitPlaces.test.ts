@@ -33,6 +33,18 @@ describe('the room between two cars by their places', () => {
     expect(p.gap(0, 1, 1201 + CARRY_MS)).toBeNaN();
   });
 
+  it('how far one was ahead of the other, and when a car was last heard of', () => {
+    const p = places();
+    expect(p.last(0)).toBe(-Infinity);
+    p.note(0, 1000, 0, 100, 0, 40); p.note(0, 1200, 0, 108, 0, 40); p.note(1, 1100, 3, 130, 0, 20);
+    expect(p.ahead(0, 1, 1100)).toBeCloseTo(26, 9);
+    expect(p.ahead(1, 0, 1200)).toBeCloseTo(108 - 132, 9);
+    expect(p.ahead(0, 1, 1050)).toBeNaN();
+    expect([p.last(0), p.last(1)]).toEqual([1200, 1100]);
+    p.clear(0);
+    expect(p.last(0)).toBe(-Infinity);
+  });
+
   it('is not known before the first place, of a car nobody has heard of, without its size, or of a car and itself', () => {
     const p = places();
     p.size(2, 2, 0.8);
