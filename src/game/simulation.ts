@@ -557,10 +557,10 @@ export class Simulation {
     this.updateGhost();
   }
 
-  /** Police chase: our car has another engine from now on, and drives through everybody for a moment (as after a pause). */
-  retune(tune: Tune): void {
+  /** Our car has another engine from now on. Police chase: and it drives through everybody for a moment (as after a pause); Pass the Bomb (`ghost` false): it stays as solid as it is. */
+  retune(tune: Tune, ghost = true): void {
     this.car.retune(tune);
-    if (this.crashed) return;
+    if (this.crashed || !ghost) return;
     this.ghostSteps = Math.max(this.ghostSteps, RESUME_GHOST_STEPS);
     this.ghostHold = GHOST_HOLD_STEPS;
     this.updateGhost();
