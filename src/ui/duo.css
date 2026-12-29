@@ -1,0 +1,266 @@
+/* Two Drivers: hearts, wheel and pedals in the corner, everybody's part before the start, and what each did before a crash (duoView.ts).
+   The corner is roof and sky from every seat: the road, the instruments, the places and the list of players stay free,
+   and so does the bottom right, where the round speedometer stands once one may look from outside. */
+.duo {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.duo[hidden],
+.duo-role[hidden],
+.duo-crash[hidden] {
+  display: none;
+}
+
+.duo-team {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  box-sizing: border-box;
+  width: 200px; /* (beside the sign with place and time) */
+  padding: 7px 12px 9px;
+  background: var(--asphalt);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.duo-hearts {
+  display: flex;
+  gap: 3px;
+}
+
+.duo-hearts svg {
+  width: 24px;
+  height: 24px;
+  fill: #e5484d;
+}
+
+.duo-hearts svg.lost {
+  fill: none;
+  stroke: var(--soft);
+  stroke-width: 1.6;
+}
+
+.duo-hearts svg.now {
+  animation: duo-lost 0.9s ease-out;
+}
+
+.duo-line {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  line-height: 1.25;
+  color: var(--amber);
+}
+
+.duo-line:empty {
+  display: none;
+}
+
+.duo-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.duo-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.duo-turning,
+.duo-pedals {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  width: 88px;
+}
+
+.duo-wheel {
+  width: 36px;
+  height: 36px;
+  fill: none;
+  stroke: var(--text);
+  stroke-width: 3;
+}
+
+.duo-wheel path:last-child {
+  stroke: var(--amber);
+  stroke-width: 5;
+}
+
+/* A pedal fills from below as it goes down; its word stays readable on both. */
+.duo-pedal {
+  position: relative;
+  flex: 1;
+  height: 32px;
+  overflow: hidden;
+  background: var(--well);
+  border: 1px solid var(--btn-line);
+  border-radius: 6px;
+}
+
+.duo-fill {
+  position: absolute;
+  inset: 0;
+  background: #1d7a4b;
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+}
+
+.duo-pedal.brake .duo-fill {
+  background: #b5302b;
+}
+
+.duo-word {
+  position: relative;
+  display: block;
+  font-size: 13px;
+  line-height: 32px;
+  text-align: center;
+}
+
+.duo-name {
+  min-width: 0;
+  max-height: 34px;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+
+.duo-name.you {
+  color: var(--amber);
+}
+
+.duo-name.gone {
+  color: var(--muted);
+}
+
+/* Under the countdown, while the car still stands. */
+.duo-role {
+  position: absolute;
+  left: 50%;
+  top: calc(14% + 122px);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(92vw, 640px);
+  padding: 13px 28px 15px;
+  text-align: center;
+  background: var(--sign);
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 5px var(--sign), inset 0 0 0 8px var(--text);
+  transform: translateX(-50%);
+}
+
+.duo-role.going {
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+
+.duo-role-big {
+  display: block;
+  font-size: clamp(27px, 5.2vw, 46px);
+  line-height: 1.1;
+}
+
+.duo-role-small {
+  display: block;
+  margin-top: 4px;
+  font-size: 17px;
+  line-height: 1.3;
+}
+
+/* What each did: below the short message about the heart. */
+.duo-crash {
+  position: fixed;
+  left: 50%;
+  top: calc(max(15%, 112px) + 96px);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(92vw, 460px);
+  padding: 9px 20px 11px;
+  text-align: center;
+  background: var(--asphalt);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.duo-crash-title {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 21px;
+  line-height: 1.2;
+  color: var(--amber);
+}
+
+.duo-crash-line {
+  display: block;
+  font-size: 17px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes duo-lost {
+  0% { scale: 1.7; stroke: #ff6b6b; }
+  100% { scale: 1; }
+}
+
+/* A narrow window: the sign with place and time comes over from the middle, as in Co-pilot. */
+@media (max-width: 960px) {
+  .duo-team {
+    top: 104px;
+  }
+
+  .duo-role {
+    top: max(14% + 122px, 252px);
+  }
+
+  .duo-crash {
+    top: max(15% + 96px, 252px);
+  }
+}
+
+@media (max-width: 640px) {
+  .duo-on .hud-toast {
+    top: max(15%, 252px);
+  }
+
+  .duo-crash {
+    top: calc(max(15%, 252px) + 96px);
+  }
+}
+
+/* A low window: wheel and pedals side by side, without the names (the start and the messages have them). */
+@media (max-height: 520px) {
+  .duo-rows {
+    flex-direction: row;
+    margin-top: 4px;
+  }
+
+  .duo-turning {
+    width: 40px;
+  }
+
+  .duo-name {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .duo-hearts svg.now {
+    animation: none;
+  }
+
+  .duo-role.going {
+    transition: none;
+  }
+}
