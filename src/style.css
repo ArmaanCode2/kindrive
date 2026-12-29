@@ -838,6 +838,7 @@ body {
 }
 
 #hud,
+#top,
 #run > * {
   transition: opacity 0.3s;
 }

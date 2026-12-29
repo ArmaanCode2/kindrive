@@ -3128,6 +3128,7 @@ export class Room<S> {
     c.slot = slot;
     this.slotConn[slot] = c;
     this.heard(slot, this.now);
+    this.saidAt[slot] = this.now;
     this.attach(c, p);
     this.welcome.push(c);
     this.touch(this.connSave());

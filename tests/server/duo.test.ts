@@ -209,6 +209,11 @@ describe('Two Drivers in the room', () => {
     expect(e.room.phase).toBe('running'); expect(e.room.play!.stop).toBeUndefined(); expect(e.p(1)).toMatchObject({ connected: true, seat: { car: 0, seat: 1 } });
   });
 
+  it('also at the last moment, however long before the loss their page had said something', () => {
+    const e = new Evening(3).start(); e.v[0] = 30; e.pass(2000); e.h.drop(e.socks[1]); e.pass(9600); expect(e.room.phase).toBe('running');
+    e.socks[1] = e.h.join('p1'); e.pass(4000); expect(e.room.phase).toBe('running'); expect(e.room.play!.stop).toBeUndefined();
+  });
+
   it('whoever leaves the car does not come back: it is over at once', () => {
     const e = new Evening(4).start(); e.v[0] = e.v[2] = 30; e.pass(2000); e.h.send(e.socks[0], { t: 'leaveCar' }); e.pass(300);
     expect(e.room.phase).toBe('lobby'); expect(e.room.results!.map((r) => r.outcome)).toEqual(['stopped', 'stopped']); expect(e.room.players.some((q) => q.wins)).toBe(false);

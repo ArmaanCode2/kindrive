@@ -73,8 +73,7 @@ export class BlindView {
   show(s: Readonly<BlindShown>, now: number): void {
     const w = this.was;
     if (this.root.hidden === (s.part !== null)) this.root.hidden = s.part === null;
-    if ((w.part === 'guide') !== (s.part === 'guide')) document.body.classList.toggle('guiding', s.part === 'guide'); // (the short messages make room for the notes)
-    if (s.part === null) { w.part = ''; return; }
+    if (s.part === null) { if (w.part !== '') this.notes.hidden = true; w.part = ''; return; } // (they stand in the column at the top, not in here)
     if (s.part !== w.part) { this.root.dataset.part = w.part = s.part; this.notes.hidden = s.part !== 'guide'; }
     if (s.hearts !== w.hearts) {
       const lost = w.hearts > s.hearts;

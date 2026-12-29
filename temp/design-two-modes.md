@@ -149,7 +149,7 @@ Neither found a way for a round to end twice, never, or with a wrong winner, nor
 
 - **Pass the Bomb: 10 minutes at most** (`ROUND_MS`). No timer runs past it, and no bomb is drawn that could not run 10 s. Whoever is still in then wins, all of them: `BombState.tied` has a bit for each, `won` is the first. At 9:00 everybody reads "One minute left".
 - **Two Drivers: somebody gone for 10 s stops the game for all teams.** Gone: no connection (whoever plays), or in front a hidden page. The time counts from the start at the earliest. `Play.stop` says who and when; `firstGone` and `watchTeams` in `server/room.ts` decide it. Outcome `stopped`, with `by`: no place, no win; a team that is through keeps both, one out of hearts waits for nobody. Leaving the car, the front seat or the room stops it at once. So nobody moves up any more, and nobody drives alone: rows 2, 3, 6, 15 and 16 of the first review are about rules that are gone.
-- **The words while one drives, in every mode:** no boxes. White letters with a dark edge on a soft dark back (`--on-road`, `--back` in `src/style.css`), one line at the top for what counts, one for news, the corners for the team and the players. Amber: news, or you. Red: danger. News say only what the line above does not. Measured with `temp/tools/words.mjs`: 4 to 7 % of the picture instead of 9 to 12, and nothing over the road.
+- **The words while one drives, in every mode:** no boxes. White letters with a dark edge on a soft dark back (`--on-road`, `--back` in `src/style.css`), one line at the top for what counts, one for news, the corners for the team and the players. Amber: news, or you. Red: danger. News say only what the line above does not. Measured with `temp/tools/words.mjs`: 4 to 8 % of the picture instead of 9 to 12. In a window of 1280 x 720 the first two lines end at about 13 % of the height; a third one (police chase, Co-pilot, after a crash) at about 19 %, with the longest names at 26 %: in the sky, over the road only for whoever sits low.
 
 # The final review (2026-12-29, on f96dd4f3): Claude Opus 5.6 xhigh and Gemini Helium xhigh, both modes as a whole
 
@@ -171,4 +171,4 @@ Neither found a way for a round to end twice, never, or with a wrong winner, nor
 | A hit written in another order gets round its limit | Gemini | yes | not heard |
 | An empty name when a winner, or whoever was gone, has left | Gemini | yes | "somebody who has left", "Stopped: somebody left" |
 
-These repairs were tested, but read by nobody else. Left: in windows as narrow as a phone the list still touches other words.
+These repairs were tested, but read by nobody else. Left: in windows as narrow as a phone the list still touches other words, and in one of 640 x 480 the countdown touches the third line.
