@@ -492,7 +492,7 @@ export class BombScene {
       glows.add(x, y, z, size * 1.6, 26 * k, 19 * k, 11 * k, 0, 1, 1, true);
       glows.add(x, y, z, size * 0.5, 14 * k, 11 * k, 7 * k, 0, 1, 1);
     }
-    const near = Math.min(1, 0.45 + far / 20);
+    const near = Math.min(1, 0.08 + far / 40); // (as the flash: many balls of fire lie over each other there)
     for (let i = 0; i < (few ? FIRE_LOW : FIRE); i++) {
       const f = this.fire, o = i * BALL, since = t - f[o + 4], u = since / f[o + 5];
       if (u < 0 || u >= 1) continue;
@@ -508,7 +508,7 @@ export class BombScene {
     }
 
     // It lights road, cars and walls: hard at first, then as the fire does.
-    const blaze = 24 * flash * Math.max(0.2, dazzle) + 5 * burns * (calm ? 1 : 0.9 + 0.1 * Math.sin(t * 13)) + (t < 1 ? 6 * (1 - t) : 0);
+    const blaze = 24 * flash * Math.max(0.12, dazzle) + 5 * burns * (calm ? 1 : 0.9 + 0.1 * Math.sin(t * 13)) + (t < 1 ? (calm ? 2 : 6) * (1 - t) * Math.max(0.3, dazzle) : 0);
     if (blaze > 0.05) {
       const w = clamp(t / 0.6);
       this.light(x + (bx - x) * w, y + 1.2 + (by - y) * w, z + (bz - z) * w, 40 + 35 * flash, blaze, blaze * (0.44 + 0.3 * flash), blaze * (0.1 + 0.32 * flash));

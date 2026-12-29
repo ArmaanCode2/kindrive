@@ -121,3 +121,16 @@ Share of the rounds that reach the gate. Careful and hasty pedals: 60 of 60 in e
 
 ### With the owner's two decisions of 2026-12-29
 R 30 m behind, and whoever crashes up to 30 m in front of the bomb car gets it. Marks 1 to 4 stay as they were written, and are judged once more by the same roads (before the run: rush hour with eight is expected to stay under mark 1, the owner knows).
+
+Commit fca94bd, 60 rounds of each:
+
+| | 2, normal | 3 | 4 | 8 | 2, rush hour | 3 | 4 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| New bombs passed in time | 100 % | 91 % | 88 % | 71 % | 100 % | 55 % | 51 % | **28 %** |
+| That player drives like the others: wins | 45 % | 52 % | 32 % | 20 % | 48 % | 42 % | 30 % | 12 % |
+| Always behind | 50 % | 43 % | 22 % | 7 % | 48 % | 35 % | 22 % | 5 % |
+| Crashes on purpose | 17 % | 13 % | 7 % | 2 % | 5 % | 0 % | 3 % | 0 % |
+
+- Mark 1: the middle of the eight cells is 80 %, inside. Rush hour with eight stays outside, as expected and as the owner knows.
+- Marks 2, 3 and 4 kept: four players take 187 s in the middle, staying behind and crashing on purpose do not pay any more.
+- A bomb car that crashed still passes it in 35 of 100 cases in normal traffic (8 before): R from 30 m reaches somebody.
