@@ -3,6 +3,7 @@
 // worker (synth.ts) when the page may first make a noise: browsers allow that only after a key or a click.
 // A frame allocates nothing: every loop and its controls are made once.
 import { DEFAULT_CAR, specOf, type CarId } from '../vehicle/cars';
+import type { BombSound } from './bomb';
 import { bandGains, doppler, engineGain, farGain, sliderGain, strikeDistance, thunderDelay, WHEEL_RADIUS } from './mix';
 import { OWN_SIREN, rotorGain, sirenGain, SIRENS_AT_MOST, sirenTone, yelping, type SirenSound } from './siren';
 import { BANDS, CRACKS, INLET_TURNS, RATE, SOUNDS, TAPE_RPM, TURN, TURNS, type Sound, type SoundName } from './tape';
@@ -48,6 +49,8 @@ export class SoundFrame {
   rotor = false; rotorX = 0; rotorY = 0; rotorZ = 0; hunted = false;
   /** The finish in slow motion (game/finishShow.ts), 0..1: the world sounds far away and deep. */
   slow = 0;
+  /** Pass the Bomb: how loud its fuse is, and on which side (bombHeard.ts). */
+  fuse = 0; fuseSide = 0;
   /** Hazard lights of our car: on now, blinking at all. */
   hazardLit = false; hazards = false;
   readonly friends: readonly HeardCar[] = Array.from({ length: NEAR_FRIENDS }, heardCar);
@@ -57,7 +60,7 @@ export class SoundFrame {
   private readonly far = { friends: new Float32Array(NEAR_FRIENDS), traffic: new Float32Array(NEAR_TRAFFIC), sirens: new Float32Array(NEAR_SIRENS) };
 
   begin(): void {
-    this.quiet = true; this.cover = this.slow = 0; this.rotor = this.hunted = this.inside = this.engine = this.airborne = this.hazards = this.hazardLit = false;
+    this.quiet = true; this.cover = this.slow = this.fuse = 0; this.rotor = this.hunted = this.inside = this.engine = this.airborne = this.hazards = this.hazardLit = false;
     this.redline = this.shiftTime = this.speed = this.slide = this.scrape = this.gas = this.grooves = this.draft = this.scrub = this.gust = 0;
     for (const c of this.friends) c.on = false;
     for (const c of this.traffic) c.on = false;
@@ -296,6 +299,8 @@ class Mixer {
   /** What is under the bonnet of our own car: not behind the walls, as the exhaust is, but right before the feet. */
   readonly bayVolume: Dial; readonly bayTone: Dial; readonly whine: Loop; readonly final: Loop; readonly turbo: Loop;
   readonly own: EngineVoice; readonly friends: EngineVoice[]; readonly friendSqueal: Loop; readonly traffic: Loop[]; readonly sirens: SirenVoice[]; readonly rotor: Loop;
+  /** The fuse of the bomb: there is none before its sound has come. */
+  fuse: Loop | null = null;
   readonly loops = {} as Record<WorldLoop, Loop>;
   readonly master: Dial; readonly engineVolume: Dial; readonly effectsVolume: Dial; readonly uiVolume: Dial;
   /** The world as a whole (off in the menu and in a pause), and how much the car's body keeps out. */
@@ -348,7 +353,7 @@ class Mixer {
     for (const f of this.friends) f.silent();
     for (const t of this.traffic) t.volume(0);
     for (const s of this.sirens) s.silent();
-    this.rotor.volume(0);
+    this.rotor.volume(0); this.fuse?.volume(0);
     for (const name of WORLD_LOOPS) this.loops[name].volume(0);
     this.friendSqueal.volume(0);
   }
@@ -363,7 +368,7 @@ export class SoundSystem {
   private mixer: Mixer | null = null;
   private worker: Worker | null = null;
   private broken = false;
-  private readonly sounds = new Map<SoundName | SirenSound, AudioBuffer>();
+  private readonly sounds = new Map<SoundName | SirenSound | BombSound, AudioBuffer>();
   private readonly engines = new Map<CarId, EngineSounds>();
   private readonly asked = new Set<CarId>();
   private volumes: Volumes = { master: 1, engine: 0.8, effects: 0.8, ui: 0.6 };
@@ -375,7 +380,7 @@ export class SoundSystem {
   private readonly friendGas = new Float32Array(NEAR_FRIENDS); private readonly friendPops = new Float32Array(NEAR_FRIENDS);
   private readonly trafficIds = new Int32Array(NEAR_TRAFFIC).fill(-1); private readonly trafficOrder = new Int8Array(NEAR_TRAFFIC);
   private readonly sirenIds = new Int32Array(NEAR_SIRENS).fill(-1); private readonly sirenOrder = new Int8Array(NEAR_SIRENS); private readonly sirenLoud = new Float32Array(NEAR_SIRENS);
-  private sirensAsked = false; private sirenClock = 0; private ownSiren = 0;
+  private sirensAsked = false; private bombAsked = false; private sirenClock = 0; private ownSiren = 0;
   private readonly friendIds = new Int32Array(NEAR_FRIENDS).fill(-1); private readonly friendOrder = new Int8Array(NEAR_FRIENDS);
 
   /** `workers`: how the sounds are made beside the page; tests hand in their own. */
@@ -450,6 +455,12 @@ export class SoundSystem {
     this.sirensAsked = true; this.ask({ sirens: true });
   }
 
+  /** There will be a bomb: the same for its sounds. */
+  wantBomb(): void {
+    if (!this.worker || this.bombAsked) return;
+    this.bombAsked = true; this.ask({ bomb: true });
+  }
+
   private ask(job: SoundJob): void { this.worker?.postMessage(job); }
   private setHidden(hidden: boolean): void {
     if (!this.ctx) return;
@@ -464,6 +475,7 @@ export class SoundSystem {
       if (made.name === 'passing') for (const t of m.traffic) t.play(buffer);
       else if (made.name === 'wail' || made.name === 'yelp') for (const s of m.sirens) s[made.name].play(buffer);
       else if (made.name === 'rotor') m.rotor.play(buffer);
+      else if (made.name === 'bombFuse') (m.fuse = new Loop(ctx, m.effects, true)).play(buffer);
       else if (made.name === 'whine') { m.whine.play(buffer); m.final.play(buffer); } else if (made.name === 'turbo') m.turbo.play(buffer);
       else if (made.name in m.loops) { m.loops[made.name as WorldLoop].play(buffer); if (made.name === 'squeal') m.friendSqueal.play(buffer); }
       return;
@@ -477,7 +489,7 @@ export class SoundSystem {
   // ---------------------------------------------------------------- what happens once
 
   /** Play a sound now, or `after` seconds. `gain` 0..1, `side` -1..1. Silent until there is sound. */
-  play(name: SoundName | SirenSound, bus: Bus = 'effects', gain = 1, side = 0, after = 0, rate = 1): void {
+  play(name: SoundName | SirenSound | BombSound, bus: Bus = 'effects', gain = 1, side = 0, after = 0, rate = 1): void {
     if (this.broken || !Number.isFinite(gain + side + after + rate)) return;
     try { this.once(this.sounds.get(name), bus, gain, side, after, rate); } catch { this.giveUp(); }
   }
@@ -578,6 +590,7 @@ export class SoundSystem {
     this.sirens(m, f, dt);
     m.rotor.volume(f.rotor ? rotorGain(Math.hypot(f.rotorX - f.x, f.rotorY - f.y, f.rotorZ - f.z)) * (1 - 0.75 * f.cover) : 0);
     if (f.rotor) m.rotor.pan(0.7 * this.sideOf(f.rotorX, f.rotorZ));
+    if (m.fuse) { m.fuse.volume(f.fuse); m.fuse.pan(f.fuseSide); }
 
     // ---- others
     let loudest = 0, squealSide = 0;
