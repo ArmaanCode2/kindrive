@@ -82,6 +82,8 @@ export interface SimSnapshot {
   gear: number;
   rpm: number;
   redline: number;
+  /** ABS and traction control for the display: switched on (1, 2), at work in this step (4, 8). */
+  helps: number;
   /** Handbrake actually applied this step (input, or the hold-still handbrake while paused). */
   handbrake: boolean;
   /** No wheel touching the ground. */
@@ -130,7 +132,7 @@ export function createSnapshot(removedIds: ReadonlySet<number>): SimSnapshot {
   return {
     runTime: 0, poseShiftMs: 0, originZ: 0, pendingShift: 0, carPrev: newPose(), carCurr: newPose(),
     velocity: { x: 0, y: 0, z: 0 }, angularVelocity: { x: 0, y: 0, z: 0 }, speed: 0, steer: 0, paused: false, ghost: false, frozen: false,
-    tick: 0, throttle: 0, brake: 0, gear: 1, rpm: 0, redline: 6500, handbrake: false, airborne: false,
+    tick: 0, throttle: 0, brake: 0, gear: 1, rpm: 0, redline: 6500, helps: 0, handbrake: false, airborne: false,
     wheels: [0, 1, 2, 3].map(() => ({ x: 0, y: 0, z: 0, spin: 0, steer: 0, slide: 0, scrub: 0 })),
     wrecks: [], wreckCount: 0, driven: [], drivenCount: 0, removedIds,
     crash: null, hardHit: 0,

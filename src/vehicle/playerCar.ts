@@ -130,6 +130,13 @@ export class PlayerCar {
   readonly drivetrain = new Drivetrain(this.spec.engine, CAR_DIMENSIONS.wheelRadius);
   /** Front left, front right, rear left, rear right. */
   readonly wheels: readonly Wheel[] = WHEELS.map(() => new Wheel(CAR_DIMENSIONS.wheelRadius));
+
+  /** ABS and traction control for the display: switched on (1, 2), holding a wheel in the last step (4, 8). */
+  get helps(): number {
+    let h = (this.assists.abs ? 1 : 0) | (this.assists.traction ? 2 : 0);
+    for (let i = 0; i < 4; i++) { const w = this.wheels[i]; if (w.absWorks) h |= 4; if (w.tractionWorks) h |= 8; }
+    return h;
+  }
   /** Angle of the front wheels, rad (positive: left). */
   steerAngle = 0;
   /** How long the turning the driver asks for takes to build up, times that of FEEL (handling.ts): 1 as measured there, less for whoever wants a quicker car (input/steering.ts). It changes neither the grip nor how tight a bend the car can take. */

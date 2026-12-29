@@ -1861,7 +1861,8 @@ export class Game {
     this.hud.update(now, this.focusSpeed, distanceKm, viewing ? 0 : this.passes.points);
     this.hud.setAside(this.ragdollCamOn || cockpitView);
     this.hud.wait(this.pause.waiting && this.modeName === 'solo' && !paused && !benchmarking);
-    this.hud.engine(viewing ? 0 : sim.snapshot.gear, sim.snapshot.rpm / sim.snapshot.redline);
+    const dial = !viewing ? sim.snapshot : watched >= 0 ? this.farEngines[watched] : null;
+    if (dial === null) this.hud.engine(0, 0, 0, -1); else this.hud.engine(dial.gear, dial.rpm, dial.redline, viewing ? -1 : sim.snapshot.helps);
     this.hud.draft(sim.car.draft > 0.35);
     this.showRace(session, viewing, now);
 

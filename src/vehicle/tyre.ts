@@ -72,6 +72,9 @@ export class Wheel {
   /** ABS and traction control: the wheel may not slip past the best grip under the brake / the engine. */
   abs = false;
   traction = false;
+  /** Which of the two held it back in the last step (display only). */
+  absWorks = false;
+  tractionWorks = false;
 
   // ---- result
   /** Wheel speed, rad/s, and the angle it has turned. */
@@ -117,6 +120,7 @@ export class Wheel {
 
   solve(dt: number): void {
     const R = this.radius;
+    this.absWorks = this.tractionWorks = false;
     const v = Math.max(SLIP_SPEED_FLOOR, Math.abs(this.vx));
     const na = this.vy / (v * this.peakY);
     // The brake holds the wheel if it can take up everything that would turn it; otherwise it drags against the turning.
@@ -132,11 +136,11 @@ export class Wheel {
       // What is left of the best slip for this direction beside the sideways one.
       const room = v * this.peakX * Math.sqrt(Math.max(0.15, 1 - na * na));
       const tread = this.omega * R, dir = this.vx < 0 ? -1 : 1;
-      if (this.abs && (tread - this.vx) * dir < -room) { this.omega = (this.vx - dir * room) / R; locked = false; }
+      if (this.abs && (tread - this.vx) * dir < -room) { this.omega = (this.vx - dir * room) / R; locked = false; this.absWorks = true; }
     }
     if (this.traction && this.load > 0 && this.drive !== 0) {
       const room = v * this.peakX * Math.sqrt(Math.max(0.15, 1 - na * na)), dir = this.drive < 0 ? -1 : 1;
-      if ((this.omega * R - this.vx) * dir > room) this.omega = (this.vx + dir * room) / R;
+      if ((this.omega * R - this.vx) * dir > room) { this.omega = (this.vx + dir * room) / R; this.tractionWorks = true; }
     }
     this.spin = (this.spin + this.omega * dt) % (2 * Math.PI);
     let fx = this.along(this.omega, v, na);

@@ -818,6 +818,7 @@ export class Simulation {
     s.gear = car.drivetrain.gear;
     s.rpm = car.drivetrain.rpm;
     s.redline = car.spec.engine.redline;
+    s.helps = car.helps;
     const vc = car.vehicle;
     for (let i = 0; i < 4; i++) {
       const w = s.wheels[i];

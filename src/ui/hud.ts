@@ -1,6 +1,7 @@
-// Minimal, opaque HUD. Updated at most 10 times a second to avoid layout work every frame.
+// The display over the road: a round dial and a few words. Updated at most 10 times a second to avoid layout work every frame; the needle alone moves in every picture.
 // Display settings: km/h or mph (and km or mi), HUD and hints shown or hidden.
 import type { SpeedUnits } from '../game/settings';
+import { DIAL, dialFace, dialTop, NEEDLE, needleAt } from './dial';
 import { formatPoints } from './results';
 
 const MPH = 0.621371;
@@ -11,27 +12,37 @@ const HINT_SECONDS = 25;
 /** A message in the middle stays this long. */
 const TOAST_SECONDS = 1.7;
 
-/** The bar at 0 to 100 percent, made once: it moves on most frames. */
-const REVS_SCALE = Array.from({ length: 101 }, (_, r) => `scaleX(${r / 100})`);
+/** What engine() is told of the aids: there, and at work at this moment. */
+export const HELPS = { abs: 1, traction: 2, absWorks: 4, tractionWorks: 8 } as const;
+/** From this share of the redline on it is time for the next gear. */
+const SHIFT_AT = 0.95;
 
 const POP: Keyframe[] = [{ transform: 'translateX(-50%) scale(0.9)' }, { transform: 'translateX(-50%) scale(1)' }];
 const POP_TIME: KeyframeAnimationOptions = { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
 
 export class Hud {
   private readonly panelEl: HTMLDivElement;
-  private readonly speedEl: HTMLDivElement;
-  private readonly unitEl: HTMLElement;
+  private readonly speedEl: Element;
+  private readonly unitEl: Element;
   private readonly infoEl: HTMLDivElement;
   private readonly pointsEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
   private toastUntil = 0;
   private points = 0;
   private hudOn = true;
-  private readonly engineEl: HTMLDivElement;
-  private readonly gearEl: HTMLElement;
-  private readonly revsEl: HTMLElement;
+  private readonly faceEl: Element;
+  private readonly ringEl: Element;
+  private readonly gearEl: Element;
+  private readonly needleEl: HTMLElement;
+  private readonly aidEls: readonly Element[];
   private gear = 1;
   private revs = -1;
+  private redline = 0;
+  private top = 1;
+  private hot = false;
+  /** Aids since the last update (a wheel is held for a moment only), and what is shown of them. */
+  private helps = 0;
+  private helpsShown = -2;
   private drafting = false;
   private readonly hintEl: HTMLDivElement;
   private lastUpdate = 0;
@@ -46,24 +57,26 @@ export class Hud {
   constructor(private readonly root: HTMLElement) {
     root.innerHTML = `
       <div class="hud-panel">
-        <div class="hud-line"><div class="hud-info"><div></div><div class="hud-points" hidden></div></div><div class="hud-speed"><span>0</span><small>km/h</small></div></div>
-        <div class="hud-engine"><b>1</b><i><i></i></i></div>
+        <div class="hud-dial">${DIAL}</div>
+        <div class="hud-info"><div class="hud-points" hidden></div><div class="hud-way"></div></div>
       </div>
       <div class="hud-hint"></div>
       <div class="hud-start" hidden>Press W to drive</div>
       <div class="hud-toast" hidden><b></b><span></span></div>`;
     root.hidden = true; // until somebody drives (setShown)
     this.panelEl = root.querySelector<HTMLDivElement>('.hud-panel')!;
-    this.speedEl = root.querySelector<HTMLDivElement>('.hud-speed span')!;
-    this.unitEl = root.querySelector<HTMLElement>('.hud-speed small')!;
-    this.infoEl = root.querySelector<HTMLDivElement>('.hud-info > div')!;
+    this.speedEl = root.querySelector('.dial-speed')!;
+    this.unitEl = root.querySelector('.dial-unit')!;
+    this.infoEl = root.querySelector<HTMLDivElement>('.hud-way')!;
     this.pointsEl = root.querySelector<HTMLDivElement>('.hud-points')!;
     this.toastEl = root.querySelector<HTMLDivElement>('.hud-toast')!;
     this.hintEl = root.querySelector<HTMLDivElement>('.hud-hint')!;
     this.startEl = root.querySelector<HTMLDivElement>('.hud-start')!;
-    this.engineEl = root.querySelector<HTMLDivElement>('.hud-engine')!;
-    this.gearEl = root.querySelector<HTMLElement>('.hud-engine b')!;
-    this.revsEl = root.querySelector<HTMLElement>('.hud-engine i i')!;
+    this.faceEl = root.querySelector('.dial-face')!;
+    this.ringEl = root.querySelector('.dial-ring')!;
+    this.gearEl = root.querySelector('.dial-gear')!;
+    this.needleEl = root.querySelector<HTMLElement>('.dial-needle')!;
+    this.aidEls = [...root.querySelectorAll('.aid')];
   }
 
   /** Nothing of it behind the menu and the lobby. */
@@ -107,6 +120,7 @@ export class Hud {
       this.pointsEl.textContent = `${formatPoints(points)} points`;
       this.pointsEl.hidden = points === 0;
     }
+    this.showHelps();
     if (this.toastUntil < 0) this.toastUntil = now + TOAST_SECONDS * 1000;
     else if (!this.toastEl.hidden && now > this.toastUntil) this.toastEl.hidden = true;
     if (this.hintUntil === 0) this.hintUntil = now + HINT_SECONDS * 1000;
@@ -115,20 +129,37 @@ export class Hud {
   }
 
   /**
-   * Gear and revs of your own car, every frame (only a transform moves, so no layout). `gear`: -1 reverse, 0 not your
-   * car (hidden); `revs`: 1 = the redline.
+   * Gear and revs of the car you drive or ride in, every frame (only a transform moves, so no layout). `gear`: -1 reverse, 0 no car
+   * (no needle). `helps`: bits of HELPS, -1 where nobody knows (a friend's car).
    */
-  engine(gear: number, revs: number): void {
+  engine(gear: number, rpm: number, redline: number, helps: number): void {
     if (gear !== this.gear) {
+      if (gear === 0 || this.gear === 0) this.needleEl.hidden = gear === 0;
       this.gear = gear;
-      this.engineEl.hidden = gear === 0;
-      this.gearEl.textContent = gear < 0 ? 'R' : String(gear);
+      this.gearEl.textContent = gear < 0 ? 'R' : gear === 0 ? '' : String(gear);
     }
-    const r = Math.round(Math.min(1, Math.max(0, revs)) * 100);
-    if (gear === 0 || r === this.revs) return;
-    if (r >= 92 !== this.revs >= 92) this.revsEl.className = r >= 92 ? 'red' : '';
+    this.helps = helps < 0 ? -1 : this.helps < 0 ? helps : (this.helps & 12) | helps;
+    if (gear === 0) return;
+    if (redline !== this.redline) { // (another car)
+      this.redline = redline;
+      this.top = dialTop(redline);
+      this.faceEl.innerHTML = dialFace(redline);
+    }
+    const hot = rpm >= SHIFT_AT * redline, r = needleAt(rpm, this.top);
+    if (hot !== this.hot) { this.hot = hot; this.ringEl.setAttribute('class', hot ? 'dial-ring red' : 'dial-ring'); }
+    if (r === this.revs) return;
     this.revs = r;
-    this.revsEl.style.transform = REVS_SCALE[r];
+    this.needleEl.style.transform = NEEDLE[r];
+  }
+
+  /** TCR and ABS: dim while they wait, lit when they hold a wheel, struck out when switched off. */
+  private showHelps(): void {
+    const h = this.helps;
+    if (h > 0) this.helps = h & 3; // (what works says so again)
+    if (h === this.helpsShown) return;
+    this.helpsShown = h;
+    this.aidEls[0]?.setAttribute('class', h < 0 ? 'aid none' : h & HELPS.tractionWorks ? 'aid works' : h & HELPS.traction ? 'aid' : 'aid off');
+    this.aidEls[1]?.setAttribute('class', h < 0 ? 'aid none' : h & HELPS.absWorks ? 'aid works' : h & HELPS.abs ? 'aid' : 'aid off');
   }
 
   /** You are in the calm air behind another car: the speed lights up. */
@@ -141,7 +172,7 @@ export class Hud {
   /** Display settings. Takes effect at the next update. */
   setDisplay(units: SpeedUnits, showHud: boolean, showHints: boolean): void {
     this.units = units;
-    this.unitEl.textContent = units === 'mph' ? 'mph' : 'km/h';
+    this.unitEl.textContent = units === 'mph' ? 'MPH' : 'KM/H';
     this.panelEl.hidden = !showHud;
     this.hudOn = showHud;
     this.hintsShown = showHints;
