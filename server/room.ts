@@ -698,7 +698,8 @@ const WAKE_CUT_MS = 4000;
 /** Last one out, the last two: a car whose driver is not connected counts as so far behind. */
 const AWAY_BEHIND_M = 1e6;
 /** Somebody has reached what this run is about. (Not a team that lost its guide: it drives on, but nothing is decided by that.) */
-const someoneIn = (st: RoomState): boolean => { for (const r of st.outcomes) if (r?.outcome === 'finished' || r?.outcome === 'won') return true; return false; };
+/** (Two Drivers: also one through the gate who had to do both alone.) */
+const someoneIn = (st: RoomState): boolean => { for (const r of st.outcomes) if (r?.outcome === 'finished' || r?.outcome === 'won' || (r?.outcome === 'alone' && r.raceMs !== undefined)) return true; return false; };
 /** Has a car in the current run. */
 const onRoad = (p: PlayerRecord): boolean => p.status === 'driving' || p.status === 'paused';
 
