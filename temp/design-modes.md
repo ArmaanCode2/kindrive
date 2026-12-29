@@ -74,3 +74,8 @@ One key for both sides, F (gamepad: X): boost for runners, spikes for the police
 
 ## Score of the evening
 - `wins` per player in the room's record, shown in the lobby and the results. Gone when the player's seat is given up.
+
+## Pass the Bomb and Two Drivers (built on 2026-12-29)
+How both work, every field and message: `design-two-modes.md`, with the repairs of the reviews and the owner's two decisions at its end. The numbers of the trials: `two-modes-marks.md`. In short:
+- **Bomb:** `play.bomb` holds the last five holds; the room alone draws, passes and ends them (`server/bombRules.ts`, rules in `src/game/bomb.ts`). Pages report hits, the room checks them against the places it has. All that is seen and heard asks `BombShow` for the time.
+- **Two Drivers:** `play.duo` is the teams of Co-pilot without the fog. The pedals travel as 8 bytes from page to page (`src/net/pedalFrames.ts`), through the room only without a direct link.

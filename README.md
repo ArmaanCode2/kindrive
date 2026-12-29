@@ -55,12 +55,14 @@ Then open http://127.0.0.1:5173, enter a nickname and pick **Create room**. Copy
 | Change camera | C | Y |
 | Police chase: boost or spikes | F | X |
 | Co-pilot: wipe the glass (driver), taps (guide) | P, arrow keys | Y, cross |
-| Restart (solo) or vote to restart (room); police: back to the chase | R | Back |
+| Restart (solo) or vote to restart (room); police: back to the chase; bomb car: back to the others | R | Back |
 | Look around | Hold the right mouse button and move | Right stick |
 | Performance stats | F3 | |
 | Change quality tier | F4 | |
 
 There are four cameras: low and close behind the car, chase, cockpit and wide. While you watch friends, C also goes to a fifth: it stands beside the road ahead of the car, turns with it as it comes past, and waits at the next place. When the car stands still it is shown from behind. A run started from the menu or the lobby begins with a move from the car on show into your view; steer or press the gas and you are there at once. **Camera movement** in the settings sets how much the camera shakes, leans and sways, down to none.
+
+Outside the car a round dial shows the revs with a needle, the gear in its middle (the ring lights up when it is time for the next one), TCR and ABS (white while they hold a wheel, struck out when you have switched them off), the speed, and how far you have come. Inside, the car's own instruments do that.
 
 ## Points and records
 
@@ -117,9 +119,32 @@ For 2 to 8 people who can talk to each other. The driver sits behind fogged wind
 - If the guide leaves, whoever sits in the back moves up. With nobody left to guide the windows clear, and the run no longer counts.
 - The leader can pick thin fog (blurred shapes) or thick fog (not even light and dark), and switch the taps off. With one team alone your best time for each length is kept in your browser.
 
+## Pass the Bomb
+
+For 2 to 8 drivers. Five seconds after the start one of you, picked at random, has a bomb on the roof. Hit another car and it is theirs. When the time is up it goes off, and whoever has it is out. The last one left wins.
+
+- The timer starts at 30 seconds, at 20 with five or more players. Each pass starts it again, 3 seconds shorter, down to 10.
+- Only a real hit by the bomb car passes it on; a light touch does not. Everybody sees it fly from roof to roof. Whoever gave it to you cannot be hit back for 3 seconds: the two of you drive through each other.
+- The bomb car is the faster one, as the police are in a chase: 275 instead of 239 km/h, with more grip and brakes. Whatever they look like, all cars are the same underneath.
+- The edges of the bomb car's picture glow, it ticks faster and faster, and a gamepad ticks along. Everybody else reads who has it, how far away, and whether ahead or behind.
+- If nobody is within 200 m ahead of the bomb car, R (gamepad: Back) puts it 30 m behind the nearest player.
+- A crash is no way out. The bomb car comes back with the bomb while the timer runs on, and whoever crashes or hides the page with the bomb car up to 30 m behind them gets it.
+- 5 seconds after a bang the next bomb goes to one of those who are left. Whoever is out can watch or ride along, in the bomb car too.
+- Bumping and [endless respawns](#endless-respawns) are always on here. The leader picks the traffic; in rush hour with many players far fewer bombs are passed on in time.
+
+## Two Drivers
+
+One car, two drivers: one steers, the other one has gas and brake. For 2 to 8 people who can talk to each other, in teams as in Co-pilot; a third one sits in the back. First team at the gate after 3, 5 or 10 km wins.
+
+- Before the start everybody reads which part is theirs, and a small sign shows both inputs to all in the car all the time. The gears change by themselves. After each round the seats move on by one.
+- Everybody sees the road from inside the car, until the gate.
+- A hard hit costs one of three hearts and 5 seconds. Afterwards a card says what the two of you did just before it. No car is faster than 200 km/h.
+- If the one with the pedals leaves, or hides the page, the car brakes gently. After 10 seconds whoever sits in the back moves up. With nobody left there, whoever steers gets the pedals too, and the run no longer counts.
+- With [endless respawns](#endless-respawns) hearts do not run out. With one team alone your best time for each length is kept in your browser.
+
 ## Party night
 
-All modes in turn: a race, Last one out, a police chase, Co-pilot, and again. The room goes on by itself after each round, the wins of the evening go on, and the leader can skip a mode. After every round, in every mode, there are awards: closest pass, most catches, longest escape (when nobody got away), best guide.
+All modes in turn: a race, Last one out, a police chase, Co-pilot, Pass the Bomb, Two Drivers, and again. The room goes on by itself after each round, the wins of the evening go on, and the leader can skip a mode. After every round, in every mode, there are awards: closest pass, most catches, longest escape (when nobody got away), best guide, most bombs passed on.
 
 The lobby has two parts: the game on the left (mode, your car and driver, the road) and the players beside it, on the road under your cars. In a narrow window both stand in one column. **Your seat** and **Weather, traffic, bumping, respawns** are folded away; their line says what is set, and a click opens them. The amber button is always the next step.
 
@@ -127,9 +152,9 @@ In the lobby a short card explains the mode that is picked. The room counts who 
 
 ## Endless respawns
 
-Whoever crashes is back on the road after 3.5 seconds (Co-pilot: 5): 50 m behind the place, in the lane with the most room, at half the speed they had just before the crash (never slower than 82 km/h). What they hit is gone by then, for everybody, and for the first seconds they drive through the traffic.
+Whoever crashes is back on the road after 3.5 seconds (Co-pilot and Two Drivers: 5): 50 m behind the place, in the lane with the most room, at half the speed they had just before the crash (never slower than 82 km/h). What they hit is gone by then, for everybody, and for the first seconds they drive through the traffic.
 
-- **In a room** the leader has a switch in the lobby. It is on in a **Police chase** and off in **Cruise**, **Race** and **Co-pilot** until somebody turns it on. **Last one out** and a strict race never have it, and in a party night every round is as its mode usually is.
+- **In a room** the leader has a switch in the lobby. It is on in a **Police chase** and off in **Cruise**, **Race**, **Co-pilot** and **Two Drivers** until somebody turns it on. **Pass the Bomb** always has it. **Last one out** and a strict race never have it, and in a party night every round is as its mode usually is.
 - **Solo:** a switch in the start menu. The way to your first crash is what counts for your record.
 - Friends in your car stay in their seats.
 - A car that nobody drives does not come back for ever: after three crashes in a row without a touch of the controls it is out, so that the run can end.
@@ -137,7 +162,7 @@ Whoever crashes is back on the road after 3.5 seconds (Co-pilot: 5): 50 m behind
 
 ## Bumping
 
-By default friends' cars pass through each other. In the lobby the leader can tick **Bumping** (open the line with the weather), for every mode: from the next run on your cars can touch. Everybody in the lobby sees the choice, and it stays until the leader changes it.
+By default friends' cars pass through each other. In the lobby the leader can tick **Bumping** (open the line with the weather), for every mode: from the next run on your cars can touch. (In **Pass the Bomb** they always do.) Everybody in the lobby sees the choice, and it stays until the leader changes it.
 
 - You can push, lean on each other and scrape along side by side. A touch counts like one with the traffic: a gentle bump does nothing to your car, a hard one cracks the windshield, a very hard one ends your run. Only your own browser decides that about your car.
 - Bump into people you trust: a friend with a changed game could still ram you, though not lift your car, or push it from afar.
@@ -198,7 +223,7 @@ Your best solo drive is kept for each level on its own, in your browser only; no
 - Up to Normal the left lane is the fast one, cars drive in groups, and some pull out to overtake a lorry. With Heavy and Rush hour all three lanes go at about 86 km/h, as on a real full road.
 - **Solo:** in the start menu. The game remembers it.
 - **In a room:** the leader picks it in the lobby and everybody sees it. All players have the same cars on the road, also those who join late, watch or reload the page.
-- It counts in Cruise, Race, Last one out, Police chase and in the rounds of a party night. **Co-pilot** always has light traffic of its own, so there is nothing to pick there.
+- It counts in Cruise, Race, Last one out, Police chase, Pass the Bomb, Two Drivers and in the rounds of a party night. **Co-pilot** always has light traffic of its own, so there is nothing to pick there.
 
 ## What your browser keeps
 
@@ -281,7 +306,7 @@ The scenario checks, among other things:
 - bots crash on purpose into the median barrier and into traffic, every bot gets the same crash and throws the same ragdolls the same way, crashed bots ride with others, and every bot gets the same results;
 - every pair of bots connects directly, and each crash reaches the others directly before the server tells of it and plays exactly once;
 - in a room of their own with bumping on, two bots drive into each other and both feel it (only with `LINKS`);
-- two and three bots play **Last one out** (eight with `PLAY=last8`): at each cut the car goes that was really last, and every page names the same ones (`tools/modes.bots.ts`). `PLAY=chase2`, `chase3` and `chase8` play the police chase: every catch is a true one, and whoever crashes is back where they belong. `PLAY=copilot2` and `PLAY=copilot5` play Co-pilot: drivers who only get late, rough orders, guides who tap.
+- two and three bots play **Last one out** (eight with `PLAY=last8`): at each cut the car goes that was really last, and every page names the same ones (`tools/modes.bots.ts`). `PLAY=chase2`, `chase3` and `chase8` play the police chase: every catch is a true one, and whoever crashes is back where they belong. `PLAY=copilot2` and `PLAY=copilot5` play Co-pilot: drivers who only get late, rough orders, guides who tap. `PLAY=bomb2`, `bomb3` and `bomb8` play Pass the Bomb: every page sees the same bombs, and each pass happened where two cars really were close. `PLAY=duo2` and `duo5` play Two Drivers, the pedals pressed by another bot.
 
 Start `npm run server:dev` first. Settings come from environment variables:
 
