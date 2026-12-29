@@ -1562,3 +1562,22 @@ body.warned:has(.run-race, .bomb) .hud-toast {
     font-size: 14px;
   }
 }
+
+/* A big screen: all of it a fifth bigger, with the places it stands at. */
+@media (min-width: 1600px) and (min-height: 850px) {
+  .run-race,
+  .mode-warn,
+  .hud-toast,
+  .hud-pass,
+  .hud-hint,
+  .run-panel,
+  .bomb-sign,
+  .duo-team,
+  .duo-role,
+  .duo-crash,
+  .blind-team,
+  .blind-notes,
+  .chase-extra {
+    zoom: 1.2;
+  }
+}
