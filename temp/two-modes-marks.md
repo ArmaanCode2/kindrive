@@ -117,3 +117,4 @@ Share of the rounds that reach the gate. Careful and hasty pedals: 60 of 60 in e
 | 30 m behind, a ghost for 0.5 s | 83 % | 76 % | 54 % | 55 % | 46 % | 24 % |
 
 - Busy traffic comes inside the mark with every number of players. Rush hour with eight does not: there it is the traffic, not R, that decides.
+- The shorter ghost by itself, still 60 m behind, changes nothing (busy 65 / 55 / 34 %, rush hour 52 / 40 / 21 %): it is the 30 m that help.
