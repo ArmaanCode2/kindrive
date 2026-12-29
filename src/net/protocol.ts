@@ -321,7 +321,7 @@ export interface RunResult {
   by?: number;
 }
 
-/** Two Drivers: what their car was told to do shortly before a crash, per cent: the pedals 0..100, the wheel -100..100 (left is positive). */
+/** Two Drivers: the two pedals shortly before a crash, 0..100 per cent, and how far the front wheels were turned, -100..100 (left is positive). */
 export interface Did { gas: number; brake: number; wheel: number }
 export function pickDid(v: unknown): Did | null {
   if (typeof v !== 'object' || v === null) return null;

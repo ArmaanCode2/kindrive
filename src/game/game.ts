@@ -103,6 +103,9 @@ import { laneAt, SPIKES } from './spikes';
 import type { ChaseScene } from '../render/chaseScene';
 import type { ChaseView } from '../ui/chaseView';
 import type { BlindShown, BlindView } from '../ui/blindView';
+import type { DuoView } from '../ui/duoView';
+import type { BombKit } from './bombKit';
+import type { DuoFacts, DuoNews, DuoShown } from './duoNews';
 import type { Mist } from '../render/mist';
 import { CRUISE, gateZ, modeOf, ordinal, trafficOf, type RaceChoice } from './race';
 import { RaceRun } from './raceRun';
@@ -143,6 +146,8 @@ const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart
 /** The same hint for an automatic and for a manual gearbox. */
 const withGears = (hint: string): readonly [string, string] => [hint, hint.replace('Space handbrake', 'Q/E gears · Space handbrake')];
 const HINTS = withGears(HINT);
+/** Pass the Bomb: points for a close pass wait for so long after something was said of the bomb, ms. */
+const BOMB_WORDS_MS = 1700;
 const PAUSE_HINT = 'Paused · Esc to resume';
 /** How far off a friend's engine and another car are heard, m. */
 const FRIEND_HEARD = 130, TRAFFIC_HEARD = 34;
@@ -152,6 +157,8 @@ const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards';
 const BLIND_HINTS = withGears('W/S drive · A/D steer · Space handbrake · P wipe the glass · H horn · G hazards · hold right mouse to look');
 const GUIDE_HINT = 'Arrow keys tap their shoulder · C camera · hold right mouse to look · H horn';
 const SEAT_HINT = 'Hold right mouse to look · H horn · G hazards';
+/** Two Drivers: whoever steers, whoever has the pedals, and whoever has both since the other one is gone. */
+const DUO_HINTS = { steers: 'A/D steer · H horn · G hazards · hold right mouse to look', pedals: 'W/S gas and brake · Space handbrake · H horn · hold right mouse to look', both: 'W/S gas and brake · A/D steer · Space handbrake · H horn · hold right mouse to look' } as const;
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look';
 const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
@@ -190,7 +197,7 @@ const SIDES: Readonly<Record<Tap, number>> = { left: -0.9, right: 0.9, faster: 0
  */
 const roadAhead = (drawDistance: number): number => (Math.abs(drawDistance % 100 - 50) > 30 ? Math.floor(drawDistance / 100 + 0.3) * 100 + 50 : drawDistance);
 /** Lines that only list the keys: they go after a while. */
-const KEY_HINTS = new Set<string>([...HINTS, ...MULTI_HINTS, RIDE_HINT, WATCH_HINT, ...BLIND_HINTS, GUIDE_HINT, SEAT_HINT]);
+const KEY_HINTS = new Set<string>([...HINTS, ...MULTI_HINTS, RIDE_HINT, WATCH_HINT, ...BLIND_HINTS, GUIDE_HINT, SEAT_HINT, ...Object.values(DUO_HINTS)]);
 /** The lane of the camera that shows the car, and this much to either side, stays empty, metres. */
 const SHOW_CLEAR = 3.1;
 /** Less than this is not a drive, metres. */
@@ -1124,6 +1131,8 @@ export class Game {
     this.session.onHorn = () => {};
     this.session.onTap = () => {};
     this.session = null;
+    this.bombKit?.off();
+    if (this.duo) { this.duo.news.frame(null); this.duo.view.clear(); }
     for (const v of this.remoteViews) v?.setVisible(false);
     this.sim.setClockFrozen(false);
     this.sim.setPaused(false);
@@ -1800,6 +1809,7 @@ export class Game {
     this.rig.gust = this.shove; // (last frame's: the traffic is drawn after the camera is placed)
     this.rig.update(this.seenPos, this.seenRot, this.vel, this.focusSpeed, viewSeconds);
     this.showBlind(session, viewing, blind, now);
+    this.showDuo(session, inp, now);
     if (!this.rig.seated && !this.rig.standing && !this.ragdollCamOn) this.keepInTunnel();
     this.updateLookBack();
     // The next camera beside the road looks the other way: the road there now, not over the next pictures.
@@ -1825,6 +1835,7 @@ export class Game {
     if (sim.car.draft > 0.7 && !this.slipTold) { this.slipTold = true; this.hud.tell('Slipstream', 'Less wind behind another car: catch up, then pull out'); }
     this.drawPolice(session, viewing, cockpitView, frameSeconds);
     this.showChase(session, viewing, past ? viewSeconds : frameSeconds);
+    this.showBomb(session, viewing, cockpitView, past ? this.slowAt * 1000 : timelineMs, now);
     this.drawWeather(viewSeconds);
     const lit = hazardLit(now);
     this.drawCabins(session, viewing, cockpitView, watched, lit, now);
@@ -1923,7 +1934,8 @@ export class Game {
     } else if (slot >= 0 && !away) {
       const e = this.farEngines[slot]; f.car = session!.carOf(slot);
       e.step(f.car, this.focusSpeed, dt, session!.tuneNow(slot));
-      f.engine = !wrecked; f.rpm = e.rpm; f.gas = e.gas; f.gear = e.gear; f.shiftTime = e.shiftTime;
+      f.engine = !wrecked; f.rpm = e.rpm; f.gas = session!.duoPart === 'pedals' ? session!.inputs.throttle : e.gas; // (their own foot: heard at once)
+      f.gear = e.gear; f.shiftTime = e.shiftTime;
       const q = this.rot, lx = 1 - 2 * (q.y * q.y + q.z * q.z), lz = 2 * (q.x * q.z - q.w * q.y);
       const locked = (session!.remotes[slot].pose.flags & CAR_FLAG.HANDBRAKE) !== 0; // the rear wheels stand, whichever way it goes
       f.slide = Math.min(1, Math.max(0, ((locked ? this.focusSpeed : Math.abs(this.vel.x * lx + this.vel.z * lz)) - 1.6) / 4)); // as fillRemoteWheels
@@ -1945,6 +1957,7 @@ export class Game {
     }
     f.cover = this.cover; f.wet = c.wet * (1 - this.carCover); f.rain = c.rain * (1 - this.cover); f.storm = c.storm; f.flash = this.bolt; f.strike = c.strike;
     f.hazards = session !== null && slot >= 0 && !away && session.carHazards(slot); f.hazardLit = lit;
+    if (session) this.bombKit?.hear(session.you, !viewing ? session.you : session.viewMode === 'ride' ? this.watchedNow : -1);
     this.sound.update(dt);
   }
 
@@ -2101,6 +2114,112 @@ export class Game {
     this.cockpit.setCar(car);
     this.cockpit.setDriver(this.lookOf(slot), slotColor(slot));
     this.cockpit.setPaint(this.hoodColor);
+  }
+
+  // ---------------------------------------------------------------- Pass the Bomb, Two Drivers
+
+  private bombKit: BombKit | null = null;
+  private bombNext = 0;
+  /** When the bomb had something to say last, by the clock of the pictures. */
+  private bombTold = Number.NEGATIVE_INFINITY;
+  private duo: { m: typeof import('../ui/duoView'); view: DuoView; news: DuoNews; shown: DuoShown } | null = null;
+  private duoNext = 0;
+  private readonly duoFacts: DuoFacts = { runId: -1, endless: false, now: 0, t: Number.NaN, startMs: Number.NaN, you: -1, car: -1, players: [], teams: [], keys: 0 };
+
+  /** Fetch what only Pass the Bomb needs, for a room that will play it. */
+  private prepareBomb(): void {
+    void import('./bombKit').then((m) => {
+      if (this.bombKit) return;
+      const { puffs, sparks } = this.effects;
+      this.bombKit = new m.BombKit({ scene: this.ctx.scene, road: this.sim.road, paint: this.carMaterial, glows: this.glows, puffs, sparks, layers: 1 << MIRRORED_LAYER }, document.getElementById('run')!, this.sound, {
+        tell: (big, small, sure) => { this.bombTold = this.frameNow; this.hud.tell(big, small, sure); },
+        sound: (name) => this.sound.play(name, 'ui'),
+        jolt: (strong, ms) => this.input.jolt(strong, ms),
+        name: (slot) => findPlayer(this.session?.state.room ?? null, slot)?.nickname ?? '',
+        far: (metres) => formatDistance(metres, this.units),
+      });
+      void this.compileAhead();
+    }, () => {});
+  }
+
+  /** Where the car of `slot` is on this picture, or lies after a crash (false: nowhere). */
+  private readonly placeOf = (slot: number, out: THREE.Vector3): boolean => {
+    const session = this.session;
+    if (slot < 0 || session === null) return false;
+    if (slot === session.you && !session.viewing) { out.copy(this.pos); return true; }
+    const p = this.wreckDrawn[slot] ? this.drawnPoses[slot] : session.remotes[slot].visible ? session.remotes[slot].pose : null;
+    if (p === null) return false;
+    out.set(p.px, p.py, p.pz - this.originZ);
+    return true;
+  };
+
+  /** The bomb on its car, on its way or going off, at run time `t`; who has it, and what there is to say about it. */
+  private showBomb(session: MultiplayerSession | null, viewing: boolean, cockpitView: boolean, t: number, now: number): void {
+    const room = session?.state.room ?? null, b = session !== null && this.modeName === 'multi' ? session.bomb : null;
+    if (room !== null && this.bombKit === null && now >= this.bombNext && (b !== null || modeOf(room.race) === 'bomb')) {
+      this.bombNext = now + 5000; // (asked again if it does not come)
+      this.prepareBomb();
+    }
+    const k = this.bombKit;
+    if (k === null) return;
+    if (session === null || room === null || b === null) { k.off(); return; }
+    const s = k.seen, me = viewing ? this.watchedNow : session.you, back = findPlayer(room, session.you)?.back, at = this.bombAt;
+    k.at(b, session.timelineRunId, t);
+    s.now = now; s.you = session.you; s.me = me;
+    s.part = !viewing ? 'driver' : session.viewMode === 'ride' ? 'rider' : 'watcher';
+    s.key = this.input.padInUse ? 'Back' : 'R';
+    s.leapTo = back?.far && t < back.ms ? back.with ?? -1 : -1;
+    s.still = s.down = 0;
+    for (const p of room.players) if (hasCar(p)) s.still |= 1 << p.id;
+    for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+      const there = this.placeOf(slot, at);
+      k.x[slot] = there ? at.x : Number.NaN;
+      k.z[slot] = there ? at.z + this.originZ : Number.NaN;
+      if (this.wreckDrawn[slot]) s.down |= 1 << slot;
+    }
+    if (!viewing && this.crash.flow.crashed) s.down |= 1 << session.you;
+    const calm = this.calmLights || (this.fewFlashes?.matches ?? false), scene = k.scene;
+    if (scene.begin(k.show)) {
+      const seat = cockpitView ? me : -1;
+      if (!viewing && (this.carView.seen || cockpitView)) scene.car(session.you, this.carView.carId, this.carView.bodyPos, this.carView.bodyRot, this.vel.x, this.vel.z);
+      for (let slot = 0; slot < MAX_PLAYERS; slot++) {
+        const v = this.remoteViews[slot], d = this.drawnPoses[slot];
+        if (this.wreckDrawn[slot]) scene.car(slot, shownAs(session.carOf(slot)), this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), 0, 0);
+        else if (v && (v.root.visible || (viewing && slot === seat))) scene.car(slot, v.carId, v.bodyPos, v.bodyRot, session.remotes[slot].pose.vx, session.remotes[slot].pose.vz);
+      }
+      const push = scene.end(this.rig.camera.position, seat, this.originZ, this.light.carLights * (1 - 0.4 * this.cover), calm, this.tier.name === 'low', this.ctx.scene.fog as THREE.Fog);
+      if (push > 0) this.rig.shake(push);
+    }
+    k.tell(this.rig.camera, calm, this.placeOf);
+  }
+  private readonly bombAt = new THREE.Vector3();
+
+  /** Two Drivers: who has which part, both inputs, the hearts, and what the two did before a crash. `inp`: what is pressed here. */
+  private showDuo(session: MultiplayerSession | null, inp: Readonly<FrameInput>, now: number): void {
+    const room = session?.state.room ?? null, teams = session?.duo ?? null;
+    if (room !== null && this.duo === null && now >= this.duoNext && (teams !== null || modeOf(room.race) === 'duo')) {
+      this.duoNext = now + 5000; // (asked again if it does not come)
+      void import('../ui/duoView').then((m) => {
+        this.duo ??= { m, view: new m.DuoView(document.getElementById('run')!), shown: m.newDuoShown(), news: new m.DuoNews({ tell: (big, small) => this.hud.tell(big, small), sound: (name) => { if (!this.finish.on) this.sound.play(name, 'ui'); } }) };
+      }, () => {});
+    }
+    const d = this.duo;
+    if (d === null || session === null) return;
+    let f: DuoFacts | null = null;
+    if (teams !== null && room?.run) {
+      f = this.duoFacts;
+      f.runId = room.run.runId; f.endless = room.run.endless === true; f.now = now;
+      f.t = session.timelineMs(); f.startMs = session.countdownRunMs();
+      f.you = session.you; f.car = session.myCar(); f.players = room.players; f.teams = teams;
+      f.keys = this.crash.flow.crashed ? 0 : (inp.throttle > 0.05 || inp.brake > 0.05 || inp.handbrake ? 1 : 0) | (Math.abs(inp.steer) > 0.3 ? 2 : 0) | (inp.shift !== 0 ? 4 : 0);
+    }
+    d.news.frame(f);
+    d.m.fillDuo(f, d.shown);
+    const i = session.inputs;
+    d.shown.wheel = i.wheel; d.shown.gas = i.throttle; d.shown.brake = i.brake;
+    d.view.show(d.shown, now);
+    const did = d.news.car >= 0 ? session.didIn(d.news.car) : null, words = did ? d.news.crash(d.news.car, did.runMs, did.did, session.timelineMs()) : null; // (also after the run has ended)
+    if (words) d.view.crash(words, now);
   }
 
   /** Fetch what a police chase needs beside the police paint, for a room that will play one. */
@@ -2396,6 +2515,8 @@ export class Game {
     const mode = session.viewMode;
     if (session.blindfold) return BLIND_HINTS[gears];
     if (session.guiding && session.state.room?.run?.race.taps !== false) return GUIDE_HINT;
+    const part = session.duoPart;
+    if (part === 'steers' || part === 'pedals') return DUO_HINTS[session.team!.alone ? 'both' : part];
     if (session.seatOnly) return SEAT_HINT;
     return mode === 'ride' ? RIDE_HINT : mode === 'spectate' ? WATCH_HINT : MULTI_HINTS[gears];
   }
@@ -3080,7 +3201,7 @@ export class Game {
       if (mood > 0) car.brake = 1; // (drawn right after this)
       if (mood === 2) this.sound.play('horn', 'effects', 0.35, 0, 0, 0.84 + 0.05 * (car.slot & 7)); // (none like a friend's)
       if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) {
-        this.hud.pass(passes.last, passes.times, passes.points);
+        if (this.frameNow - this.bombTold > BOMB_WORDS_MS) this.hud.pass(passes.last, passes.times, passes.points); // (never over what the bomb has to say)
         if (this.session?.driving) this.session.closestPass(passes.closest);
         this.sound.play('points', 'ui', 1, 0, 0, 1 + 0.05 * Math.min(8, passes.times - 1)); // a row climbs
         this.rig.nudge(car.offset - across);
