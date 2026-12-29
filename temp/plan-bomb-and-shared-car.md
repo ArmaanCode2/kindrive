@@ -1,20 +1,20 @@
 # Two next modes: Pass the Bomb and the shared car (plan, 2026-12-26)
 
-Nothing is built. The owner has fixed the rules; a reviewer read them against the code. Building starts after the owner's yes. Numbers marked "estimate" are arithmetic, no trial has measured them.
+**Start at `temp/handoff-two-modes.md`: it has the rules as they are decided now, the map of the code and the order of the work.** This file holds the reviewer's findings. Nothing is built yet; the owner gave the go for building on 2026-12-29. Numbers marked "estimate" are arithmetic, no trial has measured them.
 
 ## Pass the Bomb: the owner's rules
 - Starts like a cruise. After 5 s a random driver gets the bomb; a small dialog on top shows the timer.
 - The bomb car has the police's limits (`POLICE` in `cars.ts`), all others the runners' (`RUNNER`).
 - Only a real hit passes it. The bomb is small, on the roof, does not block the view, and is seen flying over to the other car.
-- No hitting back for 3 s. The timer starts anew with each pass, 3 s shorter each time: 30, 27, 24 ... never under 10. The next bomb starts at 30 again.
+- No hitting back for 3 s. The timer starts anew with each pass, 3 s shorter each time: 30, 27, 24 ... never under 10. The next bomb starts at 30 again (with five or more players at 20).
 - A bomb car that crashes comes back with the bomb; the timer runs on.
 - At zero it explodes and that driver is out. 5 s later a random one of those left gets the next bomb. The last one left wins.
 - Whoever is out watches or rides along, as in the other modes.
 
-### Proposed, not decided by the owner yet
+### Decided by the owner on 2026-12-26: R yes, 20 s yes, spikes no
 - **R for the bomb car:** if no runner is within 200 m ahead, it is put 60 m behind the nearest one. On a one-way road the safest place is behind it, and with two players everybody else is behind it after nearly every pass. The police have the leap forward (`catchUp` in `server/room.ts`); backwards is new.
 - **Five or more drivers:** each bomb starts at 20 s (estimate: eight need 4 to 4.5 minutes then, else 6.5 to 8).
-- **Whoever is out may lay spikes** now and then, one strip every 20 s for all of them together (`spikes.ts`).
+- **Spikes for whoever is out: refused.** Do not offer them again.
 
 ### How it can work
 - One field in the room's `play`: holder, giver, time of the pass, deadline. Only the room writes it: never two bombs, never none.
