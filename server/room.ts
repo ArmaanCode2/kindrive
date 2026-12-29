@@ -1663,7 +1663,9 @@ export class Room<S> {
     else if (msg.t === 'restart') effective = counting && (p.restart !== msg.press || p.away);
     // "Visible" is also a sign of life for whoever an away clock may run for: out, or not ready in the lobby.
     else effective = p.hidden !== msg.paused || (!msg.paused && (p.away || p.status === 'out' || (!running && !p.ready)));
-    if (!effective || !this.spend(c)) return;
+    // ("I am here again" is never dropped: a passenger's page says it once, and would count as hidden from then on. There are no more of them than of the hiding before.)
+    const again = msg.t === 'pause' && !msg.paused && p.hidden;
+    if (!effective || (!again && !this.spend(c))) return;
     switch (msg.t) {
       case 'ready':
         if (!running) {
@@ -2496,7 +2498,7 @@ export class Room<S> {
     const now = this.now - run.t0, h = this.bombs.bang(st, b, now), p = h === null ? null : st.players[h.slot];
     if (h === null || p === null) return;
     this.touch(SAVE_NOW);
-    if (p.status !== 'driving' || !p.connected || (p.back !== undefined && now < p.back.ms)) this.blowUp(st, run, h.slot, h);
+    if (p.status !== 'driving' || !p.connected || (p.back !== undefined && (now < p.back.ms || p.back.ms >= h.zero))) this.blowUp(st, run, h.slot, h); // (back after zero: their page waits for this first)
   }
 
   /** The car that blew up is a wreck and its driver out, by the room itself. One that lies there after a crash stays as it lies; one in its leap blows up where it was seen last. */
@@ -2515,6 +2517,19 @@ export class Room<S> {
     if (this.bombs.decide(st, b)) this.touch(SAVE_NOW);
     const h = holdNow(b);
     if (h !== null && at >= h.zero) this.bang(st, run, b);
+  }
+
+  /** The room woke up late: whoever had been away for too long already when the timer ran out goes out first. True: somebody did. */
+  private lostFirst(st: RoomState, run: RunInfo, b: BombState): boolean {
+    const h = holdNow(b), until = h === null ? -Infinity : Math.min(this.now, run.t0 + h.zero);
+    let any = false;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const p = st.players[i];
+      if (p === null || p.status !== 'paused' || p.pausedSince === null || p.pausedSince + DRIVER_GRACE_MS >= until) continue;
+      this.goOut(st, i, p, 'lost', p.pausedSince + DRIVER_GRACE_MS);
+      any = true;
+    }
+    return any;
   }
 
   /** One is left, or the last ones went together: it is over. */
@@ -2667,8 +2682,9 @@ export class Room<S> {
    * presses no pedals either, and the car would stand for ever.
    */
   private goneAt(st: RoomState, g: PlayerRecord): number {
-    const lost = g.connected ? Infinity : (g.disconnectedAt ?? this.now) + GUIDE_AWAY_MS;
-    return st.play?.duo !== undefined && g.hidden ? Math.min(lost, (g.hiddenSince ?? this.now) + GUIDE_AWAY_MS) : lost;
+    const duo = st.play?.duo !== undefined, from = duo && st.run !== null ? st.run.t0 : -Infinity; // (there are no pedals to press before the start)
+    const lost = g.connected ? Infinity : Math.max(g.disconnectedAt ?? this.now, from) + GUIDE_AWAY_MS;
+    return duo && g.hidden ? Math.min(lost, Math.max(g.hiddenSince ?? this.now, from) + GUIDE_AWAY_MS) : lost;
   }
 
   /** When a guide who has lost the room has been away for too long (Infinity: all are here). */
@@ -2949,6 +2965,12 @@ export class Room<S> {
     // (It lies there already, whatever ends its run now.)
     if (this.isHeld(slot) && st.run !== null) { outcome = 'crashed'; at = st.run.t0 + this.held[slot]; }
     if (st.run !== null && st.outcomes[slot] === null) {
+      if (st.play?.duo !== undefined) {
+        // (Whoever had to do both alone has no place, however it ended. And the results name whoever had the pedals last.)
+        if (blindCar(st.play.duo, slot)?.alone) outcome = 'alone';
+        const { guide } = this.guides(st, slot);
+        if (guide >= 0) p.led = guide;
+      }
       const r = this.outcomeOf(st.run, slot, p, outcome, at);
       st.outcomes[slot] = bomb !== undefined ? bombResult(bomb, p, r) : st.play?.chase === undefined ? r : chaseResult(st.play.chase, r);
     }
@@ -3314,7 +3336,9 @@ export class Room<S> {
     if (st === null) return;
     const { run } = st, chase = st.play?.chase;
     if (run !== null && chase !== undefined && now >= this.heldDue(run)) this.judge(st, run, chase); // (before the end of the race: they may be police)
-    if (run !== null && st.play?.bomb !== undefined) this.bombStep(st, run, st.play.bomb); // (before anybody's grace is over: it may go off in their car)
+    // (Whose grace was over before zero is out before the bang; everybody else's comes after it: it may go off in their car.)
+    if (run !== null && st.play?.bomb !== undefined && this.lostFirst(st, run, st.play.bomb)) this.settle();
+    if (run !== null && st.run === run && st.play?.bomb !== undefined) this.bombStep(st, run, st.play.bomb);
     this.endRace(st); // first: a seat freed below takes along what its driver had reached
     if (now >= (st.play?.cut?.at ?? Infinity) + CUT_WAIT_MS) this.cut(st);
     for (let i = 0; i < MAX_PLAYERS; i++) {

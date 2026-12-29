@@ -40,10 +40,10 @@ function roomiest(seed: number, t: number, z: number, speed: number, own: number
   return enough;
 }
 
-/** Where the car of `slot` comes back near place `z`, rolling at `speed` m/s: in its own lane if that is about as good as another one. `turn`: how many others come back there at the same moment and before it (MultiplayerSession.turnBack). */
-export function placeBack(seed: number, t: number, z: number, speed: number, slot: number, others: readonly Other[] = [], turn = 0): { z: number; lane: number } {
-  const out = { z, lane: slot % ROAD.lanes }, first = z - APART * turn;
-  for (let k = 0; k < TRIES; k++) if (roomiest(seed, t, first - APART * SLOTS * k, speed, slot % ROAD.lanes, others, out)) return out;
+/** Where the car of `slot` comes back near place `z`, rolling at `speed` m/s: in its own lane if that is about as good as another one. `turn`: how many others come back there at the same moment and before it (MultiplayerSession.turnBack). `near`: nobody else comes back there, and it is to be as near as there is room (the bomb car's R): it looks in small steps first. */
+export function placeBack(seed: number, t: number, z: number, speed: number, slot: number, others: readonly Other[] = [], turn = 0, near = false): { z: number; lane: number } {
+  const out = { z, lane: slot % ROAD.lanes }, first = z - APART * turn, small = near ? SLOTS - 1 : 0;
+  for (let k = 0; k < TRIES + small; k++) if (roomiest(seed, t, first - APART * (k <= small ? k : SLOTS * (k - small)), speed, slot % ROAD.lanes, others, out)) return out;
   roomiest(seed, t, first, speed, slot % ROAD.lanes, others, out);
   return out;
 }

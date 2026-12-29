@@ -176,6 +176,16 @@ describe('who comes back on the road', () => {
     }
   });
 
+  it('looks for the bomb car as near as there is room', () => {
+    setTrafficAmount('normal', 'normal');
+    let full = 0, near = 0;
+    for (let k = 0; k < 400; k++) {
+      const t = 40 + k * 3.1, z = 1500 + k * 137, a = z - placeBack(9, t, z, 30, 1).z, b = z - placeBack(9, t, z, 30, 1, [], 0, true).z;
+      if (a === 0) expect(b).toBe(0); else { full++; near += b; expect(a).toBeGreaterThan(90); expect(b).toBeGreaterThan(0); expect(b).toBeLessThan(a); }
+    }
+    expect(full).toBeGreaterThan(4); expect(near / full).toBeLessThan(30);
+  });
+
   it('keeps clear of the other players beside and before them, and of a wreck that lies there', () => {
     for (const level of ['calm', 'normal', 'packed'] as const) {
       setTrafficAmount('normal', level);

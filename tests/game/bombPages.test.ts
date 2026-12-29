@@ -254,7 +254,7 @@ describe('R', () => {
     let off = Number.NaN, speed = 0;
     await p.go(back - now(a) + 200, () => { if (lands.mock.calls.length > 0 && Number.isNaN(off)) { off = b.z - LEAP_BEHIND_M - lands.mock.calls[0][0]; speed = b.v; } }, 1);
     expect(lands).toHaveBeenCalledTimes(1);
-    expect(Math.abs(off - 96 * Math.round(off / 96))).toBeLessThan(8 + LAG / 8); // (where the traffic leaves no room, a step further back: placeBack)
+    expect(off).toBeLessThan(92 + LAG / 8); // (where the traffic leaves no room, some small steps further back: placeBack)
     expect(off).toBeGreaterThan(-8 - LAG / 8);
     expect(Math.abs(lands.mock.calls[0][2] - speed)).toBeLessThan(3);
     expect(lands.mock.calls[0][3]).toBeLessThan(1000);

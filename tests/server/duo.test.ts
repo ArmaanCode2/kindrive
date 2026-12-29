@@ -126,6 +126,20 @@ describe('a hidden page has no feet', () => {
     expect(e.room.play!.duo![0].alone).toBe(true); expect(e.p(1).seat).toEqual({ car: 0, seat: 1 }); expect(e.p(0).status).toBe('driving');
   });
 
+  it('the ten seconds begin with the start: whoever looked away before it still has the pedals', () => {
+    const e = new Evening(2); e.h.advance(11_000);
+    e.h.send(e.socks[1], { t: 'ready', ready: true }); hide(e, 1); e.h.advance(15_000);
+    e.h.send(e.socks[0], { t: 'ready', ready: true }); expect(e.room.phase).toBe('running');
+    e.h.toT0(); e.z.forEach((_, i) => { e.z[i] = startZ(i); }); e.pass(3000); expect(e.room.play!.duo![0].alone).toBeUndefined();
+    hide(e, 1, false); e.pass(15_000); expect(e.room.play!.duo![0].alone).toBeUndefined();
+  });
+
+  it('"I am here again" is never lost, however often they go back and forth', () => {
+    const e = new Evening(3).start(); e.v[0] = 30; e.pass(2000);
+    for (let i = 0; i < 12; i++) { hide(e, 1); hide(e, 1, false); }
+    e.pass(GUIDE_AWAY_MS + 2000); expect(e.p(1).seat).toEqual({ car: 0, seat: 1 });
+  });
+
   it('a room that slept in between knows it, too', () => {
     const e = new Evening(2).start(); e.v[0] = 30; e.pass(2000);
     hide(e, 1); e.pass(5000); e.h.hibernate(e.socks); e.pass(4000); expect(e.room.play!.duo![0].alone).toBeUndefined();
@@ -153,6 +167,22 @@ describe('Two Drivers in the room', () => {
     }
     expect(e.p(0).status).toBe('out');
     expect(e.p(2).status).toBe('driving');
+  });
+
+  it('a team without anybody at the pedals has no place either if it never gets to the gate', () => {
+    const e = new Evening(4).start(); e.v[0] = 40; e.v[2] = 30; e.pass(2000);
+    e.h.drop(e.socks[1]); e.pass(GUIDE_AWAY_MS + 400); expect(e.room.play!.duo![0].alone).toBe(true);
+    for (let life = 0; life < 3; life++) { e.crash(2, life); e.pass(8000); }
+    for (let life = 0; life < 3 && e.room.phase === 'running'; life++) { e.crash(0, life); e.pass(8000); }
+    e.pass(8000); expect(e.room.results!.map((r) => [r.id, r.outcome])).toEqual([[2, 'crashed'], [0, 'alone']]);
+    expect(e.p(0).wins ?? 0).toBe(0); expect(e.p(2).wins).toBe(1);
+  });
+
+  it('the results name whoever had the pedals last, also without the gate', () => {
+    const e = new Evening(5).start(); e.v[0] = 40; e.v[2] = 30; e.pass(2000);
+    e.h.drop(e.socks[1]); e.pass(GUIDE_AWAY_MS + 400); expect(e.p(4).seat).toEqual({ car: 0, seat: 1 });
+    for (const c of [0, 2]) for (let life = 0; life < 3; life++) { e.crash(c, life); e.pass(8000); }
+    e.pass(8000); expect(e.room.results!.find((r) => r.id === 0)!.with![0].nickname).toBe('p4');
   });
 
   it('nobody at the pedals: the one from the back moves up, and after that the car drives on without a place', () => {

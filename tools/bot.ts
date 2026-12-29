@@ -1027,7 +1027,7 @@ export class Bot {
     const you = Math.max(0, this.you), { session, sim } = this, turn = session!.turnBack(), others: Other[] = [];
     for (let i = 0; i < session!.remotes.length; i++) { const r = session!.remotes[i], p = r.pose; if (i !== you && r.visible) others.push({ z: p.pz, offset: sim.road.offsetAt(p.px, p.pz), speed: p.vz }); }
     const p = beside >= 0 ? session!.remotes[beside].pose : null;
-    const at = session!.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(sim.trafficSeed, sim.runTime, z, sim.road.offsetAt(p.px, p.pz), turn) : placeBack(sim.trafficSeed, sim.runTime, z, speed, you, others, turn), { lane } = at;
+    const at = session!.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(sim.trafficSeed, sim.runTime, z, sim.road.offsetAt(p.px, p.pz), turn) : placeBack(sim.trafficSeed, sim.runTime, z, speed, you, others, turn, ghostMs !== undefined), { lane } = at;
     const c = this.back?.far ? null : this.crash; // (back to the others: whatever happened to it on the way there never was)
     this.backs.push(c ? { crash: c.runMs, at: this.runTimeSec() * 1000, gap: c.state.pz - at.z, speed, before: Math.hypot(c.state.vx, c.state.vz) } : { crash: Number.NaN, at: this.runTimeSec() * 1000, gap: Number.NaN, speed, before: Number.NaN });
     this.sim.comeBack(at.z, ROAD.laneOffset(lane, -1), speed, ghostMs);

@@ -163,8 +163,11 @@ export function leapBehind(z: number, zs: ArrayLike<number>, self: number): numb
  */
 export function dodged(b: Readonly<BombState>, slot: number, ms: number, ahead: number): boolean {
   const h = holdNow(b);
-  return h !== null && h.slot !== slot && counts(h, slot, ms) && ahead >= 0 && ahead <= DODGE_WITHIN_M;
+  return h !== null && h.slot !== slot && counts(h, slot, ms) && inFront(ahead);
 }
+
+/** So far ahead of the bomb car a crash is no way out. */
+const inFront = (ahead: number): boolean => ahead >= 0 && ahead <= DODGE_WITHIN_M;
 
 // ---------------------------------------------------------------- hits
 
@@ -213,6 +216,13 @@ export class HitJudge {
   /** By slot: when they crashed or hid right in front of the bomb car, and until when somebody may turn out to have been earlier. */
   private readonly dodge = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly dodgeUntil = new Float64Array(MAX_PLAYERS).fill(Infinity);
+  /** 1: where the two were then is not known yet, */
+  private readonly unsure = new Uint8Array(MAX_PLAYERS);
+  /** and until when it asks for that. */
+  private readonly dodgeLast = new Float64Array(MAX_PLAYERS);
+
+  /** `ahead`: how far a car was ahead of the bomb car at a moment, m (NaN: not known yet). */
+  constructor(private readonly ahead: Gap = () => Number.NaN) {}
 
   clear(): void {
     this.ms.fill(Number.NaN);
@@ -259,17 +269,24 @@ export class HitJudge {
 
   /**
    * `slot` crashed or hid at run time `ms` with the bomb car right behind them (`dodged` says so). It waits as long as for a hit: the same
-   * crash may have been one, and somebody else may have been earlier. So it is one pass, however many of them there are.
+   * crash may have been one, and somebody else may have been earlier. So it is one pass, however many of them there are. `sure` false: the
+   * places do not say yet whether it was right behind them; it asks for them again when that time is over.
    */
-  dodges(slot: number, ms: number, now: number): void {
+  dodges(slot: number, ms: number, now: number, sure = true): void {
     if (this.dodge[slot] <= ms) return;
     this.dodge[slot] = ms;
-    if (this.dodgeUntil[slot] === Infinity) this.dodgeUntil[slot] = now + HIT_WAIT_MS;
+    this.unsure[slot] = sure ? 0 : 1;
+    if (this.dodgeUntil[slot] === Infinity) { this.dodgeUntil[slot] = now + HIT_WAIT_MS; this.dodgeLast[slot] = this.dodgeUntil[slot] + ASK_FOR_MS; }
   }
 
   /** The bomb car itself turns out to have been off the road from run time `ms` on: nobody got the bomb by a crash after that. */
   undodge(ms: number): void {
-    for (let i = 0; i < MAX_PLAYERS; i++) if (this.dodge[i] >= ms) { this.dodge[i] = Number.NaN; this.dodgeUntil[i] = Infinity; }
+    for (let i = 0; i < MAX_PLAYERS; i++) if (this.dodge[i] >= ms) this.dropDodge(i);
+  }
+
+  private dropDodge(slot: number): void {
+    this.dodge[slot] = Number.NaN;
+    this.dodgeUntil[slot] = Infinity;
   }
 
   /** What has waited long enough: the earliest of it that counts. (`now` Infinity: everything is decided at once, with the places there are.) */
@@ -285,9 +302,10 @@ export class HitJudge {
         else this.drop(i);
       }
       if (now >= this.dodgeUntil[i]) {
-        const ms = this.dodge[i];
-        if (h !== null && counts(h, i, ms)) { if (ms < at) { to = i; at = ms; } }
-        else { this.dodge[i] = Number.NaN; this.dodgeUntil[i] = Infinity; }
+        const ms = this.dodge[i], ahead = h !== null && this.unsure[i] === 1 ? this.ahead(h.slot, i, ms) : 0;
+        if (ahead !== ahead && now < this.dodgeLast[i]) this.dodgeUntil[i] = now + ASK_AGAIN_MS;
+        else if (h !== null && counts(h, i, ms) && inFront(ahead)) { if (ms < at) { to = i; at = ms; } }
+        else this.dropDodge(i);
       }
     }
     return h === null || to < 0 ? null : this.goes(h, to, at, gap);
@@ -306,7 +324,7 @@ export class HitJudge {
   private goes(h: Readonly<Hold>, to: number, ms: number, gap: Gap): Verdict {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       if (this.ms[i] < ms && counts(h, i, this.ms[i]) && gap(h.slot, i, this.ms[i]) <= this.within(i)) { to = i; ms = this.ms[i]; }
-      if (this.dodge[i] < ms && counts(h, i, this.dodge[i])) { to = i; ms = this.dodge[i]; }
+      if (this.dodge[i] < ms && counts(h, i, this.dodge[i]) && (this.unsure[i] === 0 || inFront(this.ahead(h.slot, i, this.dodge[i])))) { to = i; ms = this.dodge[i]; }
     }
     this.clear(); // (what else was said was about the one who has it no more)
     return { to, ms };

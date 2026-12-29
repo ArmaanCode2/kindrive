@@ -21,6 +21,16 @@ export function isDue(b: Readonly<BombState>, slot: number, t: number): boolean 
   return h !== null && h.slot === slot && t >= h.zero;
 }
 
+/** So long after zero the news of what became of the bomb may still be on their way, ms: the room waits up to 1.5 s for a last hit. */
+const BANG_NEWS_MS = 2000;
+/**
+ * The car of `slot` comes back, or leaps, at `backMs`, after its bomb's time is up: it waits until the room has said what becomes of it. If
+ * it went off, the car never comes back. (No news for so long: our line is dead, and it does.)
+ */
+export function waitsForBang(b: Readonly<BombState>, slot: number, backMs: number, t: number): boolean {
+  return isDue(b, slot, backMs) && t < holdNow(b)!.zero + BANG_NEWS_MS;
+}
+
 export class BombPart {
   private tokens = HITS_AT_ONCE;
   private tokensAt = Number.NEGATIVE_INFINITY;

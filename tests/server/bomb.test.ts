@@ -472,3 +472,27 @@ describe('late, asleep, and the other modes', () => {
     expect(h.room.snapshot()!.play).toBeUndefined(); expect(h.player(1)!.back).toBeUndefined();
   });
 });
+
+describe('on lines of different length', () => {
+  it('whoever crashes in front of a bomb car whose places come late gets the bomb as well', () => {
+    const e = new Round(3), [h, r] = e.drawn(); e.ahead(h, r, 20);
+    const others = [0, 1, 2].filter((i) => i !== h); e.pass(450, others); // (nothing of the bomb car for 0.45 s: it is on its way)
+    e.z[h] += 30 * 0.45; const ms = e.runMs; e.crash(r);
+    expect(e.hold!.slot).toBe(h);
+    e.pass(700); expect(e.hold).toMatchObject({ slot: r, by: h, ms });
+  });
+  it('but not if it turns out to have been far behind', () => {
+    const e = new Round(3), [h, r] = e.drawn(); e.ahead(h, r, 60);
+    e.pass(450, [0, 1, 2].filter((i) => i !== h)); e.z[h] += 30 * 0.45; e.crash(r);
+    e.pass(1200); expect(e.hold!.slot).toBe(h);
+  });
+});
+
+describe('a room that wakes up late', () => {
+  it('whoever had been away for too long before zero has not outlasted the bomb car', () => {
+    const e = new Round(2), [h, r] = e.drawn(); e.until(14_000); e.h.drop(e.socks[r]);
+    e.until(28_900); expect(e.p(r).status).toBe('paused');
+    e.h.t += 35_900 - 28_900; e.h.room.alarm(); e.h.sync();
+    expect(e.room.play?.bomb?.won ?? e.room.results?.find((x) => x.outcome === 'won')?.id).toBe(h);
+  });
+});

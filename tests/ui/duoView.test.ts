@@ -91,3 +91,12 @@ describe('what each did before a crash', () => {
     view.crash(words, 20_000); view.clear(); expect(card.hidden).toBe(true);
   });
 });
+
+describe('leaving the room', () => {
+  it('takes everything along, and another run brings it back', () => {
+    view.show(shown({ startMs: -2000 }), 0); view.clear();
+    const [root, role] = [parent.querySelectorAll('.duo')[0] ?? parent.children[0], at('.duo-role')];
+    expect([(root as Tag).hidden, role.hidden]).toEqual([true, true]);
+    view.show(shown({ startMs: -2000 }), 100); expect([(root as Tag).hidden, role.hidden]).toEqual([false, false]);
+  });
+});

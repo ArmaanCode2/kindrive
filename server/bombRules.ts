@@ -80,7 +80,7 @@ export function blast(frames: Uint8Array, slot: number): { state: CrashReport; a
 
 export class BombRules {
   private readonly places = new HitPlaces();
-  private readonly judge = new HitJudge();
+  private readonly judge = new HitJudge((holder, slot, ms) => this.places.ahead(holder, slot, ms));
   private readonly zs = new Float64Array(MAX_PLAYERS);
 
   /** `crashedMs`: by slot, when the car last crashed or leapt (NaN: it has not, or the room has slept since). */
@@ -164,7 +164,9 @@ export class BombRules {
     if (h === null || p === null || p.status !== 'driving' || !p.connected || now > h.zero + LATE_MS) return;
     // (Crashed, or in its leap, the bomb car was behind nobody.)
     if (!this.there(h.slot, ms, 0) || !this.there(slot, ms, CRASH_SLACK_MS)) return;
-    if (dodged(b, slot, ms, this.places.ahead(h.slot, slot, at))) this.judge.dodges(slot, ms, now);
+    const ahead = this.places.ahead(h.slot, slot, at);
+    if (dodged(b, slot, ms, ahead)) this.judge.dodges(slot, ms, now);
+    else if (ahead !== ahead && at === ms) this.judge.dodges(slot, ms, now, false); // (the bomb car's places take longer to get here than the crash: it looks again)
   }
 
   // ---------------------------------------------------------------- the timer

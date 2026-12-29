@@ -162,6 +162,7 @@ const DUO_HINTS = { steers: 'A/D steer · H horn · G hazards · hold right mous
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look';
 const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
+const BLOWN_HINT = 'The bomb went off · Esc: ride along or watch · R vote to restart';
 /** In a mode that gives the car back. */
 const BACK_HINT = 'You crashed · back on the road in a moment';
 /** There so many lives in a row without a touch of the controls are the end of the run. */
@@ -797,7 +798,7 @@ export class Game {
     const session = this.session, you = Math.max(0, session?.you ?? 0), turn = session?.turnBack() ?? 0, others = this.inTheWayAt(z, you);
     // (Who sees nothing comes back where the traffic is as slow as they are, behind whoever is there; whoever sees, where there is room.)
     const p = beside >= 0 ? session!.remotes[beside].pose : null;
-    const at = session?.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(this.sim.trafficSeed, this.sim.runTime, z, this.sim.road.offsetAt(p.px, p.pz), turn) : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn);
+    const at = session?.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(this.sim.trafficSeed, this.sim.runTime, z, this.sim.road.offsetAt(p.px, p.pz), turn) : placeBack(this.sim.trafficSeed, this.sim.runTime, z, speed, you, others, turn, ghostMs !== undefined);
     if (session?.blind) for (let k = 0; k < others.length; k++) if (Math.abs(others[k].z - at.z) < APART - 2 && Math.abs(others[k].offset - ROAD.laneOffset(0, -1)) < ROAD.laneWidth * 0.75) { at.z -= APART; k = -1; }
     this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed, ghostMs);
     this.race.moved();
@@ -2185,6 +2186,7 @@ export class Game {
       for (let slot = 0; slot < MAX_PLAYERS; slot++) {
         const v = this.remoteViews[slot], d = this.drawnPoses[slot];
         if (this.wreckDrawn[slot]) scene.car(slot, shownAs(session.carOf(slot)), this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), 0, 0);
+        else if (v && viewing && slot === seat && this.crash.wrecks.hasPlayer(slot)) scene.car(slot, v.carId, this.pos, this.rot, 0, 0); // (we sit in the wreck: it is not drawn, but it burns where it slides)
         else if (v && (v.root.visible || (viewing && slot === seat))) scene.car(slot, v.carId, v.bodyPos, v.bodyRot, session.remotes[slot].pose.vx, session.remotes[slot].pose.vz);
       }
       const push = scene.end(this.rig.camera.position, seat, this.originZ, this.light.carLights * (1 - 0.4 * this.cover), calm, this.tier.name === 'low', this.ctx.scene.fog as THREE.Fog);
@@ -2215,6 +2217,7 @@ export class Game {
     }
     d.news.frame(f);
     d.m.fillDuo(f, d.shown);
+    if (f !== null && f.startMs > 1000 && !d.shown.alone && session.duoPart === 'steers' && !session.pedalsHeard) d.shown.here = false; // (they look at something else, or their line is gone: we know first)
     const i = session.inputs;
     d.shown.wheel = i.wheel; d.shown.gas = i.throttle; d.shown.brake = i.brake;
     d.view.show(d.shown, now);
@@ -2508,7 +2511,7 @@ export class Game {
 
   private hintFor(session: MultiplayerSession | null): string {
     if (this.governor.energySaverHint) return ENERGY_HINT;
-    if (this.crash.flow.cameraOnRagdoll) return this.dctx.comesBack ? BACK_HINT : this.modeName === 'solo' ? SOLO_CRASH_HINT : MULTI_CRASH_HINT;
+    if (this.crash.flow.cameraOnRagdoll) return session?.blownUp ? BLOWN_HINT : this.dctx.comesBack ? BACK_HINT : this.modeName === 'solo' ? SOLO_CRASH_HINT : MULTI_CRASH_HINT;
     if (this.pause.paused(this.modeName)) return PAUSE_HINT;
     const gears = this.sim.car.drivetrain.manual ? 1 : 0;
     if (this.modeName !== 'multi' || !session) return HINTS[gears];

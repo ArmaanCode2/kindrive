@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { draw, endHold, NEAR_MS, newBomb, pass } from '../../src/game/bomb';
 import { AFTER_ZERO_MS, DRAW_LEAD_MS } from '../../src/game/bomb';
-import { BombPart, bangOf, isDue } from '../../src/game/bombPart';
+import { BombPart, bangOf, isDue, waitsForBang } from '../../src/game/bombPart';
 
 describe('the room is told where we are', () => {
   it('once before each draw and once after each zero, and a pass moves zero', () => {
@@ -53,5 +53,14 @@ describe('whose bomb went off', () => {
     expect([isDue(b, 0, 36_300), bangOf(b, 0)?.zero, bangOf(b, 1)]).toEqual([false, 36_000, null]);
     draw(b, 1, 41_200); endHold(b, 50_000, false); // (left the run)
     expect(bangOf(b, 1)).toBeNull();
+  });
+});
+
+describe('a car that would be back after zero', () => {
+  it('waits for the word of the room, but not for ever; one that was back before does not', () => {
+    const b = newBomb(3); draw(b, 1, 5000);
+    expect([35_100, 36_500, 36_999, 37_000].map((t) => waitsForBang(b, 1, 35_050, t))).toEqual([true, true, true, false]);
+    expect([waitsForBang(b, 1, 34_990, 35_100), waitsForBang(b, 0, 35_050, 35_100)]).toEqual([false, false]);
+    pass(b, 0, 34_900); expect(waitsForBang(b, 1, 35_050, 35_700)).toBe(false);
   });
 });

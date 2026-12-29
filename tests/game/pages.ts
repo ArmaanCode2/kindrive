@@ -65,7 +65,7 @@ export class Page {
         blowUp: () => { sim.blowUp(); },
         comeBack: (z, speed, beside, ghostMs) => {
           const p = beside === undefined ? null : this.session.remotes[beside].pose;
-          const at = p ? placeWith(sim.trafficSeed, sim.runTime, z, sim.road.offsetAt(p.px, p.pz), this.session.turnBack()) : placeBack(sim.trafficSeed, sim.runTime, z, speed, this.session.you, [], this.session.turnBack()); // (Game.comeBack; blind ones are always in the slow lane)
+          const at = p ? placeWith(sim.trafficSeed, sim.runTime, z, sim.road.offsetAt(p.px, p.pz), this.session.turnBack()) : placeBack(sim.trafficSeed, sim.runTime, z, speed, this.session.you, [], this.session.turnBack(), ghostMs !== undefined); // (Game.comeBack; blind ones are always in the slow lane)
           sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed, ghostMs);
           this.director.comeBack(this.session.you);
         },

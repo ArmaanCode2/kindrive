@@ -55,7 +55,7 @@ import { acceptSample, fillCarState, poseRunMs, SendSchedule } from './carState'
 import type { BumpCars } from './bumpCars';
 import { carGap } from './bumpCars';
 import { holdAt, holdNow, leapBehind, LEAP_BEHIND_M, noHitBack, type BombState } from './bomb';
-import { BombPart, bangOf, isDue } from './bombPart';
+import { BombPart, bangOf, isDue, waitsForBang } from './bombPart';
 import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
 import { everPolice, HEAD_START_MS, isPolice, reachOf, waits, WITH_M, type ChaseState } from './chase';
@@ -213,8 +213,6 @@ const BOMB_CLOSE_M = 60;
 const NO_TOUCH_M = 12;
 /** Our page shows the bang of our own car if its simulation is no further behind than this; and it waits so long for the crash to be seen, ms. */
 const BLOW_LATE_MS = 1000;
-/** Zero is over, and a car that lies there or leaps would be back now: the news of its bang may be on their way for so long, ms. After that it comes back, and the bang with it. */
-const BANG_NEWS_MS = 400;
 const BLOW_SEEN_MS = 500;
 
 /** Our own crash in a run. */
@@ -929,15 +927,16 @@ export class MultiplayerSession {
       o.handbrake = false;
       return false;
     }
-    let pressed = input.throttle > 0 || input.brake > 0 || input.handbrake;
+    let pressed = input.throttle > 0 || input.brake > 0 || input.handbrake, live = true;
     if (!this.team!.alone) {
       const now = this.localNow(), v = this.opts.host.snapshot.speed;
       this.newFoot();
       this.pedalsIn.read(now, v, input);
+      live = this.pedalsIn.live(now);
       pressed = this.pedalsIn.pressed(now);
     }
     const s = this.opts.host.snapshot, wheel = shownSteer(s.wheels[0].steer, Math.sqrt(s.velocity.x * s.velocity.x + s.velocity.z * s.velocity.z)); // (as `ingest` has it of a friend's car)
-    this.didLog.note(s.runTime * 1000, input.throttle, input.brake, wheel);
+    this.didLog.note(s.runTime * 1000, live ? input.throttle : 0, live ? input.brake : 0, wheel); // (a car that brakes by itself: nobody is told that they did)
     o.throttle = input.throttle;
     o.brake = input.brake;
     o.handbrake = input.handbrake;
@@ -1468,7 +1467,7 @@ export class MultiplayerSession {
     const bomb = this.bomb;
     if (bomb !== null) {
       if (bangOf(bomb, this.state.you) !== null) return; // (the wreck stays there, or the leap ends here)
-      if (isDue(bomb, this.state.you, this.runMs()) && this.runMs() < back.ms + BANG_NEWS_MS) return;
+      if (waitsForBang(bomb, this.state.you, back.ms, this.runMs())) return;
       this.retune(); // (whoever was given the bomb while they lay there comes back with its engine)
       if (back.far) return this.land(back);
     }
@@ -1899,7 +1898,7 @@ export class MultiplayerSession {
   private endCrashes(t: number): void {
     const bomb = this.bomb;
     for (let car = 0; car < MAX_PLAYERS; car++) {
-      if (bomb !== null && isDue(bomb, car, t) && t < this.lives.newestSince(car) + BANG_NEWS_MS) continue; // (whether it comes back is not known: its bomb may have gone off as it lay there)
+      if (bomb !== null && waitsForBang(bomb, car, this.lives.newestSince(car), t)) continue; // (whether it comes back is not known: its bomb may have gone off as it lay there)
       const back = this.lives.ended(car, t);
       if (!(back > Number.NEGATIVE_INFINITY) || car === this.state.you) continue;
       // (Not played at all, when our time leapt over both.)
@@ -1976,9 +1975,9 @@ export class MultiplayerSession {
     // A new run resets the trackers and events. The end of one does not: the epilogue keeps watching it.
     if (nextRunId !== runIdOf(prev.room) && nextRunId >= 0) this.resetTrackers();
     if (next.room !== prev.room && next.room?.phase === 'running') for (const p of next.room.players) if (p.back) {
-      // (Pass the Bomb: it went off before the car was back, or before its leap. So it never is, and its wreck stays.)
+      // (Pass the Bomb: its time was up before the car was back, or before its leap, and it went off. So it never is, and its wreck stays.)
       const bomb = next.room.play?.bomb, bang = bomb ? bangOf(bomb, p.id) : null;
-      if (bang !== null && bang.end! < p.back.ms + BANG_NEWS_MS) { this.lives.stays(p.id, p.back.life); continue; }
+      if (bang !== null && p.back.ms >= bang.zero) { this.lives.stays(p.id, p.back.life); continue; }
       // (A link can be ahead of the room: from its first place in the new life on, nothing leads there from the old one.)
       if (p.back.ms > this.lives.newestSince(p.id) && this.newestMs[p.id] >= p.back.ms) { this.trackers[p.id]?.reset(); this.interps[p.id]?.newLife(p.back.ms); }
       this.lives.returns(p.id, p.back.life, p.back.ms, p.back.far);

@@ -112,7 +112,7 @@ export class DuoView {
       if (part === null) this.crashUntil = Math.min(this.crashUntil, now + RESULTS_DELAY_MS);
     }
     if (part === null) return;
-    if (partNew || s.steers !== this.steers || s.pedals !== this.pedals) this.names(part, s.steers, s.pedals);
+    if (partNew || s.steers !== this.steers || s.pedals !== this.pedals || s.alone !== this.alone) this.names(part, s.steers, s.pedals, s.alone);
     if (s.hits !== this.hits || s.endless !== this.endless || s.alone !== this.alone || s.here !== this.here) this.state(s);
     const wheel = turnedTo(s.wheel), gas = pressedTo(s.gas), brake = pressedTo(s.brake);
     if (wheel !== this.wheelAt) this.wheel.style.transform = TURNS[(this.wheelAt = wheel) + 100];
@@ -135,19 +135,22 @@ export class DuoView {
     this.crashed.hidden = false;
   }
 
-  /** We have left the room: nothing of a crash stays. */
+  /** We have left the room: nothing stays, for nobody asks for another picture of it. */
   clear(): void {
-    this.crashed.hidden = true;
+    this.crashed.hidden = this.root.hidden = this.role.hidden = true;
+    this.part = null;
+    this.roleAt = 'hidden';
+    document.body.classList.remove('duo-on');
   }
 
-  private names(part: DuoPart, steers: string, pedals: string): void {
+  private names(part: DuoPart, steers: string, pedals: string, alone: boolean): void {
     this.steers = steers;
     this.pedals = pedals;
     this.wheelName.textContent = atWheel(part, steers);
     this.pedalName.textContent = atPedals(part, pedals);
     this.wheelName.classList.toggle('you', part === 'steer' || part === 'both');
     this.pedalName.classList.toggle('you', part === 'pedals' || part === 'both');
-    const [big, small] = roleWords(part, steers, pedals);
+    const [big, small] = roleWords(part, steers, pedals, alone);
     this.roleBig.textContent = big;
     this.roleSmall.textContent = small;
   }

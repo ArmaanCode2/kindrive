@@ -129,3 +129,15 @@ describe('the sign', () => {
   });
   it('is gone once somebody has won', () => { const p = page(0), b = newBomb(2); draw(b, 1, 5000); p.run(b, 5000, 6000); endHold(b, 6000, true); b.next = null; b.won = 0; p.run(b, 6000, 7000); expect(p.sign.on).toBe(false); });
 });
+
+describe('wrecks and the end', () => {
+  it('a wreck ahead is nobody to hit: R is named, as the room has it', () => {
+    const p = page(1); p.s.z = [500, 1000, 1080]; p.s.down = 0b100; const b = newBomb(3); draw(b, 1, 5000); p.run(b, 4000, 20_000);
+    expect(p.sign.where).toContain('Ann'); expect(p.big).toContain('Nobody is ahead'); expect(p.big).not.toContain('They will brake or dodge');
+  });
+  it('the last bang leaves one, also when the room is back in the lobby already', () => {
+    const p = page(1), b = newBomb(2); draw(b, 0, 5000); p.run(b, 4000, 35_000);
+    endHold(b, 35_200, true); b.won = 1; b.next = null; p.s.still = 0; p.run(b, 35_200, 36_000);
+    expect(p.said.find((m) => m.big === 'Ann blew up')!.small).toBe('One is left');
+  });
+});

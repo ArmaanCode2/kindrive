@@ -84,11 +84,12 @@ export function fillDuo(f: Readonly<DuoFacts> | null, out: DuoShown): void {
 }
 
 /** The part of each, big and small, before the start. */
-export function roleWords(part: DuoPart, steers: string, pedals: string): readonly [big: string, small: string] {
+export function roleWords(part: DuoPart, steers: string, pedals: string, alone = false): readonly [big: string, small: string] {
   const second = pedals || 'Nobody';
   if (part === 'steer') return ['You steer', `${second} has gas and brake. Say early what you need`];
   if (part === 'pedals') return ['You have gas and brake', `${steers} steers. The handbrake is yours, too`];
   if (part === 'both') return ['You have it all', 'Wheel, gas and brake'];
+  if (alone) return ['You ride along', `${steers} has the pedals now, too. This run does not count`];
   return ['You sit in the back', `If ${pedals || 'whoever has the pedals'} drops out, you move up to the pedals`];
 }
 

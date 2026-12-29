@@ -30,6 +30,10 @@ export async function runBombBots(env: ScenarioEnv, build?: string, drivers = 3,
       const bomb = b.room?.play?.bomb;
       if (!bomb) return;
       if (i === 0) last = bomb;
+      if (i === 0) for (const h of bomb.holds) if (!holds[0].has(h.ms) && h.by >= 0) {
+        const was = holds[0].get([...holds[0].keys()].filter((ms) => ms < h.ms).pop() ?? -1), gap = (bots.find((o) => o.you === h.slot)?.worldZ ?? NaN) - (bots.find((o) => o.you === h.by)?.worldZ ?? NaN);
+        env.log(`bomb: ${(h.ms / 1000).toFixed(1)} s, ${h.by} to ${h.slot}, had it for ${was ? ((h.ms - was.ms) / 1000).toFixed(1) : '?'} s of ${was ? ((was.zero - was.ms) / 1000).toFixed(0) : '?'}, now ${gap.toFixed(0)} m apart, ${bots.filter((o) => o.driving).length} left`);
+      }
       for (const h of bomb.holds) holds[i].set(h.ms, h);
       const mine = places[i];
       if (!b.offRoad && b.ownPlace(at) && at.ms > 0 && !(at.ms < (mine[mine.length - 1]?.ms ?? -100) + 50)) mine.push({ ms: at.ms, z: at.z });

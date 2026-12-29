@@ -39,6 +39,7 @@ describe('who has which part', () => {
     expect(roleWords('steer', 'Ann', 'Ben')).toEqual(['You steer', 'Ben has gas and brake. Say early what you need']);
     expect(roleWords('pedals', 'Ann', 'Ben')).toEqual(['You have gas and brake', 'Ann steers. The handbrake is yours, too']);
     expect(roleWords('back', 'Ann', 'Ben')).toEqual(['You sit in the back', 'If Ben drops out, you move up to the pedals']);
+    expect(roleWords('back', 'Ann', 'Ann', true)).toEqual(['You ride along', 'Ann has the pedals now, too. This run does not count']);
   });
 
   it('the sign knows the names, the hearts and whether somebody is at the pedals', () => {

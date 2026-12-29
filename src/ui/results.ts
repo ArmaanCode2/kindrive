@@ -109,7 +109,7 @@ export function bombRows(results: readonly RunResult[], you: number): ResultRow[
     const from = r.outcome === 'bombed' && r.by !== undefined ? nameOf(r.by) : '', how = from === '' ? OUTCOME_TEXT[r.outcome] ?? '' : `Blown up, bomb from ${from}`;
     return {
       id: r.id, rank: i + 1, nickname: r.nickname, distance: formatRunTime(r.timeMs), time: r.passes ? `passed it on ${r.passes === 1 ? 'once' : `${r.passes} times`}` : r.held ? 'never passed it on' : 'never had it',
-      outcome: r.held ? `${how}, had it for ${(r.held / 1000).toFixed(0)} s at most` : how, mine: r.id === you,
+      outcome: r.held ? `${how}, had it for ${Math.max(1, Math.round(r.held / 1000))} s at most` : how, mine: r.id === you,
     };
   });
 }

@@ -15,7 +15,7 @@ export const MODE_CARDS: Record<Mode, readonly string[]> = {
   race: ['Be the first through the finish gate.', 'You see your place and the way left all the time.', 'A crash puts you out.'],
   chase: ['Reach the gate before the police catch you.', 'Police right behind you for 8 seconds: you join them. Shake them off.', 'Police cars are faster than all others, whatever car you picked. A crash only costs you time.'],
   copilot: ['The driver sees only fog in the windows, the friend in front sees the road.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', `Once per run the driver can wipe the glass for a moment: it costs 5 seconds.${SEATS_MOVE}`],
-  bomb: ['Be the last one left: get rid of the bomb before it goes off.', 'Hit another car and the bomb is theirs. Each pass makes the timer shorter, and at zero whoever has it is out.', 'The bomb car is the fastest. No hitting back for 3 seconds. A crash only costs you time.'],
+  bomb: ['Be the last one left: get rid of the bomb before it goes off.', 'Hit another car and the bomb is theirs. Each pass makes the timer shorter, and at zero whoever has it is out.', 'The bomb car is the fastest. No hitting back for 3 seconds. A crash costs you time, and right in front of the bomb car it gets you the bomb.'],
   duo: ['Two of you drive one car: one steers, the other one has gas and brake.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', `Everybody sees the road from their own seat in the car.${SEATS_MOVE}`],
   last: ['Be the last car still driving.', 'After a minute the car in last place goes out, then again and again.', 'Traffic and weather get worse. A crash puts you out too.'],
 };

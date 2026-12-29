@@ -228,7 +228,7 @@ class Racer {
 
   /** On the road again near place `z`, where there is room. */
   put(t: number, z: number, speed: number, cars: readonly Racer[], ghostMs?: number): void {
-    const at = placeBack(this.seed, t / 1000, Math.max(START_Z, z), speed, this.slot, cars.filter((o) => o !== this && !o.gone && o.until === 0).map((o) => ({ z: o.z, offset: o.offset, speed: o.vz })));
+    const at = placeBack(this.seed, t / 1000, Math.max(START_Z, z), speed, this.slot, cars.filter((o) => o !== this && !o.gone && o.until === 0).map((o) => ({ z: o.z, offset: o.offset, speed: o.vz })), 0, ghostMs !== undefined);
     this.lane = at.lane; this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed, ghostMs); this.look();
   }
 

@@ -3,6 +3,7 @@
 //
 // What happens is not queued: it is read from the state again and again until it has been said. So a message that has to wait says
 // how things are then, and one that is overtaken by the next pass is left out.
+import { MAX_PLAYERS } from '../net/protocol';
 import { holdAt, leapBehind, NO_BACK_MS, NOBODY_WITHIN_M, noHitBack, type BombState, type Hold } from './bomb';
 
 /** What the news need to know about one picture. One object, filled anew each time. */
@@ -97,6 +98,9 @@ export class BombNews {
   private shown = Number.NaN;
   private shownFor = -1;
 
+  /** Where everybody is who can be hit: without the wrecks, as the room has it for R. */
+  private readonly zs = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+
   constructor(private readonly stage: BombStage) {}
 
   /** Every picture. */
@@ -106,6 +110,7 @@ export class BombNews {
     if (s.runId !== this.run) this.begin(s, b);
     if (s.t - this.last > HIDDEN_MS) { this.hidFrom = this.last; this.hidTo = s.t; }
     this.last = s.t;
+    for (let i = 0; i < MAX_PLAYERS; i++) this.zs[i] = i < s.z.length && (i === s.me || i === s.you || ((s.down >> i) & 1) === 0) ? s.z[i] : Number.NaN;
     if (!this.news(s, b)) this.hints(s, b);
     this.words(s, b);
   }
@@ -133,7 +138,7 @@ export class BombNews {
       const mine = h.slot === s.you, gone = ((s.still >> h.slot) & 1) === 0;
       // (The last one left had it still: that is a win, and nobody left with it.)
       if ((mine || s.t - h.end! <= STALE_MS) && (h.bang || (gone && !mine))) {
-        if (this.may(s, mine ? MINE : OTHERS)) { this.end = h.end!; this.hold = Math.max(this.hold, h.ms); this.ended(s, h, mine); }
+        if (this.may(s, mine ? MINE : OTHERS)) { this.end = h.end!; this.hold = Math.max(this.hold, h.ms); this.ended(s, b, h, mine); }
         return true;
       }
       this.end = h.end!;
@@ -166,13 +171,13 @@ export class BombNews {
   }
 
   /** It went off, or somebody left the run with it. */
-  private ended(s: Readonly<BombSeen>, h: Readonly<Hold>, mine: boolean): void {
+  private ended(s: Readonly<BombSeen>, b: Readonly<BombState>, h: Readonly<Hold>, mine: boolean): void {
     if (mine) {
       this.tell(s, 'The bomb went off', h.by >= 0 ? `You are out. ${s.name(h.by)} gave it to you` : 'You are out', MINE);
       this.stage.sound('over');
       return;
     }
-    const n = bits(s.still & ~(1 << h.slot)), left = n === 1 ? 'One is left' : `${n} are left`;
+    const n = bits(s.still & ~(1 << h.slot)), left = n === 1 || (b.won >= 0 && b.won !== h.slot) ? 'One is left' : n === 0 ? 'Nobody is left' : `${n} are left`; // (the round is over already as they read it, and nobody has a car any more)
     if (!h.bang) this.tell(s, `${s.name(h.slot)} left with the bomb`, left, OTHERS);
     else this.tell(s, `${s.name(h.slot)} blew up`, h.by < 0 ? left : `The bomb came from ${h.by === s.you ? 'you' : s.name(h.by)}. ${left}`, OTHERS);
   }
@@ -211,7 +216,7 @@ export class BombNews {
     const z = s.z[you];
     if (h.slot !== you) {
       const d = z - s.z[h.slot];
-      if (this.knowsChase || s.now < this.until + HINT_MS || !(d > BESIDE_M && d < CLOSE_M) || noHitBack(b, you, h.slot, s.t)) return;
+      if (this.knowsChase || s.now < this.until + HINT_MS || ((s.down >> h.slot) & 1) === 1 || !(d > BESIDE_M && d < CLOSE_M) || noHitBack(b, you, h.slot, s.t)) return;
       this.knowsChase = true;
       this.tell(s, 'The bomb is behind you', 'Brake or dodge. A crash does not save you', OTHERS);
       return;
@@ -223,7 +228,7 @@ export class BombNews {
       return;
     }
     if (s.now < this.until + HINT_MS) return;
-    const to = this.knowsLeap || s.leapTo >= 0 ? -1 : leapBehind(z, s.z, you);
+    const to = this.knowsLeap || s.leapTo >= 0 ? -1 : leapBehind(z, this.zs, you);
     if (to < 0) this.alone = Number.NaN;
     else if (!(this.alone === this.alone)) this.alone = s.now;
     else if (s.now - this.alone >= ALONE_MS) {
@@ -232,7 +237,7 @@ export class BombNews {
       return;
     }
     if (this.knowsDodge || wait > 0) return;
-    const at = ahead(s, you, -1);
+    const at = ahead(this.zs, you, -1);
     if (at < 0 || s.z[at] - z > CLOSE_M) return;
     this.knowsDodge = true;
     this.tell(s, 'They will brake or dodge', 'Wait for it, then hit them', OTHERS);
@@ -258,7 +263,7 @@ export class BombNews {
     g.mine = h.slot === s.me && s.part !== 'watcher';
     g.who = h.slot === s.you ? 'You have the bomb' : `${s.name(h.slot)} has the bomb`;
     if (h.slot === s.me) {
-      const at = ahead(s, s.me, wait > 0 ? h.by : -1), to = leapBehind(s.z[s.me], s.z, s.me);
+      const at = ahead(this.zs, s.me, wait > 0 ? h.by : -1), to = leapBehind(s.z[s.me], this.zs, s.me);
       if (down) g.where = 'Back soon. The timer runs on';
       else if (s.leapTo >= 0 && h.slot === s.you) g.where = `Soon behind ${s.name(s.leapTo)}`;
       else if (at >= 0) g.where = s.z[at] - s.z[s.me] < BESIDE_M ? `${s.name(at)} is right beside you` : `${s.name(at)} is ${s.far(round(s.z[at] - s.z[s.me]))} ahead`;
@@ -290,10 +295,10 @@ function newest(b: Readonly<BombState>, t: number): Hold | null {
 }
 
 /** The nearest car ahead of that of `me`, but not that of `but`; -1: nobody within reach (then R works). */
-function ahead(s: Readonly<BombSeen>, me: number, but: number): number {
+function ahead(zs: ArrayLike<number>, me: number, but: number): number {
   let at = -1, least = NOBODY_WITHIN_M;
-  for (let i = 0; i < s.z.length; i++) {
-    const d = s.z[i] - s.z[me];
+  for (let i = 0; i < zs.length; i++) {
+    const d = zs[i] - zs[me];
     if (i !== me && i !== but && d > 0 && d <= least) { least = d; at = i; }
   }
   return at;
