@@ -20,7 +20,7 @@ describe('party night', () => {
   it('goes on to the next mode after each round, bumping as each of them has it, and everybody drives again after Co-pilot', () => {
     const n = new Night(4), seen: string[] = [], bumping: boolean[] = [], crews: number[][][] = [];
     for (let i = 0; i < 10; i++) {
-      n.round(() => { const { run, play } = n.room; seen.push(modeOf(run!.race)); bumping.push(run!.bumping === true); const teams = play!.blind ?? play!.duo; if (teams) crews.push(teams.map((b) => b.crew)); });
+      n.round(() => { const { run, play } = n.room; seen.push(modeOf(run!.race)); bumping.push(run!.bumping === true); const teams = play?.blind ?? play?.duo; if (teams) crews.push(teams.map((b) => b.crew)); });
       expect(n.room.race.party).toBe(true); expect(modeOf(n.room.raced!)).toBe(seen[i]);
       if (i === 5) expect(n.room.players.every((q) => (q.role === 'driver'))).toBe(true); // (a race comes next)
     }

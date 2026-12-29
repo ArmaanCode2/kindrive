@@ -30,7 +30,7 @@ import { conditionsAt, newConditions, RANDOM_SKY, type SkyChoice } from '../worl
 import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { FixedStepper } from '../core/fixedStep';
 import { FramePacer } from '../core/framePacer';
-import { InputManager, inUse } from '../input/input';
+import { InputManager, inUse, type FrameInput } from '../input/input';
 import { CAR_FLAG, COME_BACK_MS, MAX_PLAYERS, PASSENGER_SEATS, type CrashReport, type PlayerInfo, type RoomSnapshot, type RunResult } from '../net/protocol';
 import { hashInts } from '../core/prng';
 import { GROUP, groups, PHYSICS_DT, RAPIER } from '../physics/physics';
