@@ -1,7 +1,7 @@
 // Run results as the results panel shows them (P4): the room's RunResult list sorted by distance (longest
 // first), your row marked, distance and time formatted. Pure; the panel (resultsPanel.ts) only renders rows.
 import { awardsOf, type AwardKind } from '../game/party';
-import { compareResults, modeOf, type RaceChoice } from '../game/race';
+import { compareResults, hasTeams, modeOf, type RaceChoice } from '../game/race';
 import type { PlayerInfo, RunOutcome, RunResult } from '../net/protocol';
 import type { Best, DriveOutcome } from '../game/best';
 import type { SpeedUnits } from '../game/settings';
@@ -33,6 +33,7 @@ export const OUTCOME_TEXT: Record<RunOutcome, string> = {
   caught: 'Caught',
   police: 'Police',
   alone: 'Lost their guide',
+  bombed: 'Blown up',
 };
 
 const METRES_PER_MILE = 1609.344;
@@ -81,7 +82,7 @@ export function raceRows(results: readonly RunResult[], you: number, units: Spee
 /** Rows of Co-pilot: a race of teams. */
 export function teamRows(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
   const sorted = results.slice().sort((a, b) => compareResults('copilot', a, b)), rows = raceRows(sorted, you, units, race), at = new Map(rows.map((r) => [r.id, r]));
-  return sorted.map((r, i) => ({ ...at.get(r.id)!, rank: i + 1, team: true, mine: r.id === you || (r.with ?? []).some((m) => m.id === you), nickname: [r, ...(r.with ?? [])].map((m) => (m.id === you ? `${m.nickname} (you)` : m.nickname)).join(' + '), outcome: r.outcome === 'crashed' ? 'Out of hearts' : at.get(r.id)!.outcome }));
+  return sorted.map((r, i) => ({ ...at.get(r.id)!, rank: i + 1, team: true, mine: r.id === you || (r.with ?? []).some((m) => m.id === you), nickname: [r, ...(r.with ?? [])].map((m) => (m.id === you ? `${m.nickname} (you)` : m.nickname)).join(' + '), outcome: r.outcome === 'alone' && modeOf(race) === 'duo' ? 'Drove alone in the end' : r.outcome === 'crashed' ? 'Out of hearts' : at.get(r.id)!.outcome }));
 }
 
 /** Rows of Last one out: who was left, then whoever went out latest; how long each of them lasted. */
@@ -89,6 +90,18 @@ export function lastRows(results: readonly RunResult[], you: number, units: Spee
   return results.slice().sort((a, b) => compareResults('last', a, b)).map((r, i) => ({
     id: r.id, rank: i + 1, nickname: r.nickname, distance: formatRunTime(r.timeMs), time: formatDistance(r.distance, units), outcome: OUTCOME_TEXT[r.outcome] ?? '', mine: r.id === you,
   }));
+}
+
+/** Rows of Pass the Bomb: who was left, then whoever lasted longest; how often each passed it on, and who gave them the one that went off. */
+export function bombRows(results: readonly RunResult[], you: number): ResultRow[] {
+  const nameOf = (id: number): string => results.find((r) => r.id === id)?.nickname ?? '';
+  return results.slice().sort((a, b) => compareResults('bomb', a, b)).map((r, i) => {
+    const from = r.outcome === 'bombed' && r.by !== undefined ? nameOf(r.by) : '', how = from === '' ? OUTCOME_TEXT[r.outcome] ?? '' : `Blown up, bomb from ${from}`;
+    return {
+      id: r.id, rank: i + 1, nickname: r.nickname, distance: formatRunTime(r.timeMs), time: r.passes ? `passed it on ${r.passes === 1 ? 'once' : `${r.passes} times`}` : r.held ? 'never passed it on' : 'never had it',
+      outcome: r.held ? `${how}, had it for ${(r.held / 1000).toFixed(0)} s at most` : how, mine: r.id === you,
+    };
+  });
 }
 
 /** Rows of a police chase: who got away and in what time, how long the others lasted, and who caught how many. */
@@ -107,15 +120,15 @@ export function chaseRows(results: readonly RunResult[], you: number, units: Spe
 export function rowsOf(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
   const mode = modeOf(race);
   // (Who drove alone was in no chase: the way to the gate is what counts.)
-  return mode === 'chase' ? (results.length > 1 ? chaseRows(results, you, units) : raceRows(results, you, units, race)) : mode === 'last' ? lastRows(results, you, units) : mode === 'copilot' ? teamRows(results, you, units, race) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
+  return mode === 'chase' ? (results.length > 1 ? chaseRows(results, you, units) : raceRows(results, you, units, race)) : mode === 'last' ? lastRows(results, you, units) : mode === 'bomb' ? bombRows(results, you) : hasTeams(mode) ? teamRows(results, you, units, race) : mode === 'race' ? raceRows(results, you, units, race) : resultRows(results, you, units);
 }
 
-const AWARDS: Record<AwardKind, string> = { pass: 'Closest pass', catches: 'Most catches', escape: 'Longest escape', guide: 'Best guide' };
+const AWARDS: Record<AwardKind, string> = { pass: 'Closest pass', catches: 'Most catches', escape: 'Longest escape', guide: 'Best guide', hits: 'Most bombs passed on' };
 /** What stands on the cards under the results: what for, who, and how much. */
 export function awardLines(results: readonly RunResult[], race: Readonly<RaceChoice>, units: SpeedUnits): { what: string; who: string; how: string }[] {
   return awardsOf(results, modeOf(race)).map(({ kind, nickname, value }) => ({
     what: AWARDS[kind], who: nickname,
-    how: kind === 'pass' ? (units === 'mph' ? `${(value / 2.54).toFixed(0)} in` : `${value} cm`) : kind === 'escape' ? formatRunTime(value) : kind === 'catches' ? `${value} caught` : value === 0 ? 'no heart lost' : value === 1 ? 'one heart lost' : `${value} hearts lost`,
+    how: kind === 'pass' ? (units === 'mph' ? `${(value / 2.54).toFixed(0)} in` : `${value} cm`) : kind === 'escape' ? formatRunTime(value) : kind === 'catches' ? `${value} caught` : kind === 'hits' ? (value === 1 ? 'once' : `${value} times`) : value === 0 ? 'no heart lost' : value === 1 ? 'one heart lost' : `${value} hearts lost`,
   }));
 }
 

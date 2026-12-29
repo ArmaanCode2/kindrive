@@ -8,12 +8,12 @@ import { RUN_START_Z, spawnSlot } from '../net/protocol';
 import type { TrafficAmount, TrafficLevel } from '../traffic/conveyor'; // (types only: the road's works load this file early, without the traffic)
 
 /** What a room can play. In a cruise everybody drives as far as they get; the others have rules of their own (lastOut.ts). */
-export const MODES = ['cruise', 'race', 'last', 'chase', 'copilot'] as const;
+export const MODES = ['cruise', 'race', 'last', 'chase', 'copilot', 'bomb', 'duo'] as const;
 export type Mode = (typeof MODES)[number];
 /** How far away the gate can be in each, km. None: no gate. */
-export const LENGTHS: Record<Mode, readonly number[]> = { cruise: [], race: [5, 10, 20], last: [], chase: [5, 10, 20], copilot: [3, 5, 10] };
+export const LENGTHS: Record<Mode, readonly number[]> = { cruise: [], race: [5, 10, 20], last: [], chase: [5, 10, 20], copilot: [3, 5, 10], bomb: [], duo: [3, 5, 10] };
 /** The usual gate, where it is not the first one of the list. */
-const USUAL: Partial<Record<Mode, number>> = { chase: 10, copilot: 5 };
+const USUAL: Partial<Record<Mode, number>> = { chase: 10, copilot: 5, duo: 5 };
 /** Every gate there can be: tunnels keep away from them (world/works.ts). Another one here is another road for every seed. */
 export const GATE_KMS = [3, 5, 10, 20] as const;
 
@@ -42,14 +42,18 @@ export const trafficOf = (r: Readonly<RaceChoice>): TrafficAmount => (r.mode ===
 /** How full the road is in a run of this mode, of what was picked (nothing: DEFAULT_TRAFFIC). In Co-pilot the traffic is always light, so a pick counts for nothing there. */
 export const levelOf = (r: Readonly<RaceChoice>, picked: TrafficLevel = 'normal'): TrafficLevel => (r.mode === 'copilot' ? 'normal' : picked);
 
-/** Whether there is a choice of endless respawns: not where a crash or a touch is what puts you out, and in a party night every round is as its mode usually is. */
-export const picksEndless = (r: Readonly<RaceChoice>): boolean => r.party === undefined && !r.strict && r.mode !== 'last';
+/** Whether there is a choice of endless respawns: not where a crash or a touch is what puts you out, nor where only the bomb does, and in a party night every round is as its mode usually is. */
+export const picksEndless = (r: Readonly<RaceChoice>): boolean => r.party === undefined && !r.strict && r.mode !== 'last' && r.mode !== 'bomb';
 
 /** Whether whoever crashes comes back in a run of this mode, of what was picked (nothing: no). A police chase is played with it unless the leader switches it off: the pick itself starts on there (server/room.ts). */
-export const endlessOf = (r: Readonly<RaceChoice>, picked = false): boolean => (r.party ? r.mode === 'chase' : picksEndless(r) && picked);
+export const endlessOf = (r: Readonly<RaceChoice>, picked = false): boolean => r.mode === 'bomb' || (r.party ? r.mode === 'chase' : picksEndless(r) && picked);
+
+/** Whether the players' cars can touch in a run of this mode, of what was picked (nothing: no). Pass the Bomb is played with nothing else. */
+export const picksBumping = (r: Readonly<RaceChoice>): boolean => r.mode !== 'bomb';
+export const bumpsIn = (r: Readonly<RaceChoice>, picked = false): boolean => picked || !picksBumping(r);
 
 /** Whether everybody drives in a team of two or three: who sits where is made up for them before the start, and moves on after each round (game/copilot.ts). */
-export const hasTeams = (mode: Mode): boolean => mode === 'copilot';
+export const hasTeams = (mode: Mode): boolean => mode === 'copilot' || mode === 'duo';
 
 export const modeOf = (r: Readonly<RaceChoice>): Mode => r.mode ?? (r.km > 0 ? 'race' : 'cruise');
 
@@ -110,23 +114,23 @@ interface Ended { id: number; distance: number; timeMs: number; outcome: string;
 
 /** The order of the results: whoever did best first. The room and every page use this one. */
 export function compareResults(mode: Mode, a: Readonly<Ended>, b: Readonly<Ended>): number {
-  // Last one out: the one who was left, then whoever went out latest.
-  if (mode === 'last') return Number(b.outcome === 'won') - Number(a.outcome === 'won') || b.timeMs - a.timeMs || b.distance - a.distance || a.id - b.id;
+  // Last one out, Pass the Bomb: the one who was left, then whoever went out latest.
+  if (mode === 'last' || mode === 'bomb') return Number(b.outcome === 'won') - Number(a.outcome === 'won') || b.timeMs - a.timeMs || b.distance - a.distance || a.id - b.id;
   // Police chase: whoever got away, by their time; the other runners by how long they lasted; the police from the start by whom they caught.
   if (mode === 'chase' && a.raceMs === undefined && b.raceMs === undefined) {
     const pa = a.outcome === 'police', pb = b.outcome === 'police';
     return Number(pa) - Number(pb) || (pa ? (b.catches ?? 0) - (a.catches ?? 0) : b.timeMs - a.timeMs) || a.id - b.id;
   }
-  // Co-pilot: a team without a guide has no place.
-  if (mode === 'copilot' && (a.outcome === 'alone') !== (b.outcome === 'alone')) return a.outcome === 'alone' ? 1 : -1;
+  // A team that has lost its second one has no place.
+  if (hasTeams(mode) && (a.outcome === 'alone') !== (b.outcome === 'alone')) return a.outcome === 'alone' ? 1 : -1;
   if (a.raceMs !== undefined || b.raceMs !== undefined) return a.raceMs === undefined ? 1 : b.raceMs === undefined ? -1 : a.raceMs - b.raceMs || a.id - b.id;
   return b.distance - a.distance || a.id - b.id;
 }
 
-/** Who has won a run, for the score of the evening, from its results in their order (Co-pilot: whose team). Nobody where one drove alone. */
+/** Who has won a run, for the score of the evening, from its results in their order (where there are teams: whose). Nobody where one drove alone. */
 export function winnersOf(mode: Mode, results: readonly Readonly<Ended>[]): number[] {
   if (results.length < 2) return [];
-  if (mode === 'last') return results.filter((r) => r.outcome === 'won').map((r) => r.id);
+  if (mode === 'last' || mode === 'bomb') return results.filter((r) => r.outcome === 'won').map((r) => r.id);
   // Everybody who got away, or if nobody did, the police: who were it from the start, and whoever joined them and caught somebody, too.
   if (mode === 'chase') {
     const away = results.filter((r) => r.outcome === 'finished');

@@ -13,12 +13,12 @@ export function nextRound(race: Readonly<RaceChoice>, drivers: number): RaceChoi
   return { ...(drivers < 2 ? PARTY[0] : PARTY[(at + 1) % PARTY.length]) };
 }
 
-export type AwardKind = 'pass' | 'catches' | 'escape' | 'guide';
+export type AwardKind = 'pass' | 'catches' | 'escape' | 'guide' | 'hits';
 export interface Award {
   kind: AwardKind;
   id: number;
   nickname: string;
-  /** cm between the two cars, runners caught, ms on the run, or hearts lost. */
+  /** cm between the two cars, runners caught, ms on the run, hearts lost, or how often they passed the bomb on. */
   value: number;
 }
 
@@ -38,6 +38,7 @@ export function awardsOf(results: readonly RunResult[], mode: Mode): Award[] {
     if (!results.some((r) => r.outcome === 'finished')) best('escape', (r) => (r.outcome !== 'police' && r.timeMs >= ESCAPE_FROM_MS ? r.timeMs : undefined), true);
     best('catches', (r) => r.catches || undefined, true);
   }
+  if (mode === 'bomb') best('hits', (r) => r.passes || undefined, true);
   // The guide whose driver lost the fewest hearts on the way to the gate; the results are in the order of the times.
   if (mode === 'copilot') best('guide', (r) => (r.outcome === 'finished' && r.with?.length ? r.hits ?? 0 : undefined), false, (r) => r.with![0]);
   best('pass', (r) => r.pass, false);

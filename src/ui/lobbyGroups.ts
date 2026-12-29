@@ -24,10 +24,12 @@ export function seatLine(v: Readonly<LobbyView>, mode: Mode): string {
   if (me.role === 'driver') {
     if (!teams || v.players.length < 2) return 'Driving my own car';
     const guide = guideFor(v, me.id);
+    if (mode === 'duo') return !guide ? 'Steering, nobody has the pedals yet' : guide.connected ? `Steering, ${guide.nickname} has the pedals` : `Steering, ${guide.nickname} is offline`;
     return !guide ? 'Driving, nobody guides me yet' : guide.connected ? `Driving, ${guide.nickname} guides me` : `Driving, ${guide.nickname} is offline`;
   }
   const driver = me.seat && findPlayer(v.room, me.seat.car);
   if (!me.seat || !driver) return 'Riding along';
+  if (mode === 'duo' && me.seat.seat === GUIDE_SEAT) return `Gas and brake for ${driver.nickname}, front seat`;
   return teams && me.seat.seat === GUIDE_SEAT ? `Guiding ${driver.nickname}, front seat` : `Riding with ${driver.nickname}, ${SEAT_WORDS[me.seat.seat]}`;
 }
 

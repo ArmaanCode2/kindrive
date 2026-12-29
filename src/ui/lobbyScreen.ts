@@ -14,7 +14,7 @@ import { slotCss } from '../render/playerColors';
 import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { allGuided } from '../game/copilot';
-import { CRUISE, hasTeams, modeOf, picksEndless, type RaceChoice } from '../game/race';
+import { bumpsIn, CRUISE, hasTeams, modeOf, picksBumping, picksEndless, type RaceChoice } from '../game/race';
 import { DEFAULT_TRAFFIC, type TrafficLevel } from '../traffic/conveyor';
 import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import { Fold, hereIn, nextStep, type Question, roadLine, seatAsks, seatLine, type Step } from './lobbyGroups';
@@ -304,9 +304,10 @@ export class LobbyScreen {
     (this.cars.firstElementChild as HTMLElement).hidden = v.me?.role !== 'driver';
     this.sky.show(sky, own, leads);
     this.bumps.show(bumping, leads);
+    this.bumps.root.hidden = !picksBumping(race); // (Pass the Bomb is played with bumps and comebacks: there is nothing to pick)
     this.respawns.show(endless, leads);
     this.respawns.root.hidden = !picksEndless(race); // (the other modes live from crashes, or have what is usual)
-    this.road.show(roadLine(sky, own, bumping, mode, endless && picksEndless(race) ? ['endless respawns'] : []));
+    this.road.show(roadLine(sky, own, bumpsIn(race, bumping), mode, (endless && picksEndless(race)) || mode === 'bomb' ? ['endless respawns'] : []));
 
     this.watchSeat(v);
     if (v.choices) renderRolePicker(this.roleEl, v.choices, this.seatActions, false);

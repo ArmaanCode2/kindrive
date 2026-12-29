@@ -31,15 +31,15 @@ import {
   MAX_CAR_STATES_PER_SECOND, MAX_CLAIMS_PER_DRIVER, MAX_CLAIMS_PER_RUN, MAX_CONTROL_BYTES, MAX_SIGNAL_BYTES, SIGNAL_PREFIX, isLinkId, pickSignalData, MAX_CONTROLS_PER_SECOND, MAX_HEAD_STATES_PER_SECOND,
   MAX_BINARY_PER_SECOND, MAX_BUNDLE_BYTES, MAX_PLAYERS, MAX_REPORTED_COORD, MAX_REPORTED_SPEED, MAX_TRAFFIC_ID, MAX_WRECK_NOTES, PASSENGER_SEATS, PROTOCOL_VERSION, ROOM_CODE_PATTERN, RUN_START_Z,
   SEAT_HOLD_MS, START_DELAY_MS, isBodyMotion, isBodyState, isBuild, isClientId, isCrashReport, pickBodyMotion, pickBodyState, pickCrashReport,
-  sanitizeNickname, spawnSlot, WRECK_NOTES_FOR_MS, COME_BACK_LEAD_MS, COME_BACK_MS, MAX_GONE_IDS, MAX_LIFE,
+  pickDid, sanitizeNickname, spawnSlot, WRECK_NOTES_FOR_MS, COME_BACK_LEAD_MS, COME_BACK_MS, MAX_GONE_IDS, MAX_LIFE,
 } from '../src/net/protocol';
 import type {
-  BodyMotion, BodyState, ClientMessage, ComeBack, CrashReport, DeniedReason, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
+  BodyMotion, BodyState, ClientMessage, ComeBack, CrashReport, DeniedReason, Did, ErrorCode, PlayerInfo, PlayerRole, PlayerStatus, RoomPhase,
   Play, RoomSnapshot, RunInfo, RunOutcome, RunResult, SeatRef, SignalData,
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
 import {
-  compareResults, CRUISE, endlessOf, gateZ, hasTeams, levelOf, modeOf, officialMs, pickRace, picksEndless, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
+  bumpsIn, compareResults, CRUISE, endlessOf, gateZ, hasTeams, levelOf, modeOf, officialMs, pickRace, picksEndless, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
   type Mode, type RaceChoice,
 } from '../src/game/race';
 import { CHASE_MS_PER_KM, ChaseTrack, everPolice, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, WITH_M, type ChaseState } from '../src/game/chase';
@@ -47,7 +47,7 @@ import { nextRound } from '../src/game/party';
 import { SPIKES, spikesIn } from '../src/game/spikes';
 import { ROAD } from '../src/world/road';
 import {
-  BLIND_BACK_MS, BLIND_LAST_CALL_MS, blindCar, GUIDE_AWAY_MS, GUIDE_SEAT, HEARTS, MOST_HITS, moveOn, TAPS, TAPS_A_SECOND, teamMs, teamsFor, type BlindCar, type Sitter, type Tap,
+  BLIND_BACK_MS, BLIND_LAST_CALL_MS, blindCar, GUIDE_AWAY_MS, GUIDE_SEAT, HEARTS, MOST_HITS, moveOn, TAPS, TAPS_A_SECOND, teamCars, teamMs, teamsFor, type BlindCar, type Sitter, type Tap,
 } from '../src/game/copilot';
 import { CUT_WAIT_MS, cutEvery, CutPlaces, FIRST_CUT_MS } from '../src/game/lastOut';
 import { DEFAULT_LOOK, lookNamed, type LookId } from '../src/game/characters';
@@ -299,7 +299,7 @@ export interface PlayerRecord {
   back?: ComeBack;
   /** Police chase: how often they began as police (absent: never). Whoever did least often is next. */
   policed?: number;
-  /** Co-pilot: how often they drove blind (absent: never). Whoever did least often is next when teams are made. */
+  /** With teams: how often they were at the wheel, blind or without pedals (absent: never). Whoever did least often is next when teams are made. */
   blinded?: number;
   /** Co-pilot: what they had chosen themselves before the game or a seat for that mode changed it (absent: nothing did). */
   before?: { role: PlayerRole; seat: SeatRef | null };
@@ -574,6 +574,9 @@ export function parseClientMessage(text: string): ParseResult {
       return typeof o.on === 'boolean' ? { ok: true, msg: { t: 'hazards', on: o.on } } : BAD;
     case 'catchUp':
       return { ok: true, msg: { t: 'catchUp' } };
+    case 'hit': // (its run time is held to the run by the rule)
+      if (!isIntIn(o.car, 0, MAX_PLAYERS - 1) || !isFiniteNumber(o.runMs) || !isFiniteNumber(o.push) || o.push < 0 || (o.near !== undefined && o.near !== true)) return BAD;
+      return { ok: true, msg: { t: 'hit', car: o.car, runMs: o.runMs, push: o.push, ...(o.near ? { near: true } : {}) } };
     case 'pass':
       return Number.isInteger(o.cm) && (o.cm as number) >= 0 && (o.cm as number) <= 100 ? { ok: true, msg: { t: 'pass', cm: o.cm as number } } : BAD;
     case 'spikes':
@@ -586,6 +589,11 @@ export function parseClientMessage(text: string): ParseResult {
       const msg: ClientMessage = { t: 'crash', runMs: o.runMs, state: pickCrashReport(o.state) };
       if (o.life !== undefined) msg.life = o.life as number;
       if (o.after !== undefined) msg.after = pickBodyMotion(o.after);
+      if (o.did !== undefined) {
+        const did = pickDid(o.did);
+        if (did === null) return BAD;
+        msg.did = did;
+      }
       return { ok: true, msg };
     }
     case 'claim': {
@@ -1622,7 +1630,8 @@ export class Room<S> {
       return;
     }
     if (msg.t === 'spikes') return this.laySpikes(c, st, p, msg.lane);
-    if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state, msg.after, msg.life);
+    if (msg.t === 'hit') return; // (who has the bomb: not yet)
+    if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state, msg.after, msg.life, msg.did);
     if (msg.t === 'claim') return this.claim(c, st, p, msg.id, msg.runMs, msg.state);
     if (msg.t === 'wreck') return this.wreck(c, st, msg.id, msg.runMs, msg.state);
     // State-changing controls. A no-op costs nothing; anything else draws on the tight bucket.
@@ -2215,10 +2224,12 @@ export class Room<S> {
     const timeMs = Math.round(Math.min(Math.max(reported, this.now - run.t0 - FINISH_LATE_MS, this.raceNearMs[c.slot] - 50, 0), this.runTimeMax(run)));
     if (gate - startZ(c.slot) > (timeMs / 1000) * MAX_RESULT_SPEED) return;
     st.outcomes[c.slot] = {
-      id: c.slot, nickname: p.nickname, distance: km * 1000, timeMs, outcome: 'finished', raceMs: Math.round(teamMs(officialMs(timeMs, c.slot, km), blindCar(st.play?.blind, c.slot))),
+      id: c.slot, nickname: p.nickname, distance: km * 1000, timeMs, outcome: 'finished', raceMs: Math.round(teamMs(officialMs(timeMs, c.slot, km), blindCar(teamCars(st.play), c.slot))),
     };
-    if (st.play?.blind !== undefined) { const { guide } = this.guides(st, c.slot); if (guide >= 0) p.led = guide; }
-    st.raceEndsAt ??= this.now + (st.play?.blind === undefined ? RACE_LAST_CALL_MS : BLIND_LAST_CALL_MS);
+    // (Two Drivers: whoever had to do both alone is through the gate like everybody, but has no place.)
+    if (blindCar(st.play?.duo, c.slot)?.alone) st.outcomes[c.slot]!.outcome = 'alone';
+    if (teamCars(st.play) !== null) { const { guide } = this.guides(st, c.slot); if (guide >= 0) p.led = guide; }
+    st.raceEndsAt ??= this.now + (teamCars(st.play) === null ? RACE_LAST_CALL_MS : BLIND_LAST_CALL_MS);
     // How far the others are rides on this save: the race may end after a wake, which has no frames.
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const q = st.players[i];
@@ -2334,7 +2345,7 @@ export class Room<S> {
    * control()): going out already allows only one per run, and a lost crash would leave the car
    * driving for everyone else after its client ejected everyone in it.
    */
-  private crash(c: Conn<S>, st: RoomState, p: PlayerRecord, reported: number, state: CrashReport, after?: BodyMotion, life = 0): void {
+  private crash(c: Conn<S>, st: RoomState, p: PlayerRecord, reported: number, state: CrashReport, after?: BodyMotion, life = 0, did?: Did): void {
     const run = st.run;
     if (st.phase !== 'running' || run === null || this.now < run.t0) return;
     const known = p.back?.life ?? 0;
@@ -2366,7 +2377,7 @@ export class Room<S> {
     this.tell(`crash${c.slot}`, JSON.stringify({
       t: 'event', kind: 'crash', car: c.slot, at: this.now, runMs: ms, state,
       after: after !== undefined && this.plausibleAfter(c.slot, after) ? after : undefined, seed: ejectSeed(run.seed, c.slot, ms),
-      occupants, seats, life: life > 0 ? life : undefined,
+      occupants, seats, life: life > 0 ? life : undefined, did: st.play?.duo === undefined ? undefined : did,
     }));
     this.wrecks.set(-1 - c.slot, { slot: c.slot, t0: run.t0, firstMs: ms, lastMs: ms, notes: 0, x: state.px, y: state.py, z: state.pz });
     this.crashedMs[c.slot] = ms;
@@ -2378,10 +2389,10 @@ export class Room<S> {
       this.touch(SAVE_NONE); // (a deadline)
       return;
     }
-    const blind = blindCar(st.play?.blind, c.slot);
-    if (had === null && blind !== null) blind.hits = Math.min(MOST_HITS, blind.hits + 1);
+    const team = blindCar(teamCars(st.play), c.slot);
+    if (had === null && team !== null) team.hits = Math.min(MOST_HITS, team.hits + 1);
     if (had === null && this.comesBack(st, run, c.slot, ms)) {
-      this.down(run, c.slot, p, ms, blind === null ? COME_BACK_MS : BLIND_BACK_MS);
+      this.down(run, c.slot, p, ms, team === null ? COME_BACK_MS : BLIND_BACK_MS);
       this.track.leave(c.slot, ms, p.back!.ms);
       this.active(c, p);
       this.settle();
@@ -2467,7 +2478,7 @@ export class Room<S> {
   /** The run is over: in every team everybody moves on by one seat, unless they have chosen another one for the next run meanwhile. */
   private moveSeats(st: RoomState): void {
     if (!hasTeams(modeOf(st.race))) return; // (another mode was picked meanwhile: everybody has their own choice again)
-    for (const car of st.play?.blind ?? []) {
+    for (const car of teamCars(st.play) ?? []) {
       const here = car.crew.filter((i) => {
         const p = st.players[i];
         return p !== null && (i === car.slot ? p.standRole === 'driver' : p.standRole === 'passenger' && p.standSeat?.car === car.slot);
@@ -2475,7 +2486,7 @@ export class Room<S> {
       if (here.length < 2 || here[0] !== car.slot) continue;
       for (const [i, seat] of moveOn(here)) this.seat(i, st.players[i]!, seat, false);
     }
-    if (st.play?.blind !== undefined) this.lostSeats(st, false);
+    if (teamCars(st.play) !== null) this.lostSeats(st, false);
   }
 
   /** The driver wipes the glass: once in a run. */
@@ -2514,7 +2525,7 @@ export class Room<S> {
   private guideDue(st: RoomState): number {
     let due = Infinity;
     if (st.phase !== 'running') return due;
-    for (const car of st.play?.blind ?? []) {
+    for (const car of teamCars(st.play) ?? []) {
       const d = st.players[car.slot];
       if (car.alone || d === null || !onRoad(d) || st.outcomes[car.slot] !== null) continue;
       const { guide } = this.guides(st, car.slot), g = guide < 0 ? null : st.players[guide];
@@ -2523,10 +2534,10 @@ export class Room<S> {
     return due;
   }
 
-  /** A team without a guide: somebody from the back moves up, or it no longer counts (its driver sees again and may roll on). True: something changed. */
+  /** A team without anybody in the front passenger seat: somebody from the back moves up, or it no longer counts. (Co-pilot: that is its result, its driver sees again and may roll on. Two Drivers: whoever steers has the pedals too, and drives on to the gate.) True: something changed. */
   private watchGuides(st: RoomState, run: RunInfo): boolean {
     let any = false;
-    for (const car of st.play?.blind ?? []) {
+    for (const car of teamCars(st.play) ?? []) {
       const d = st.players[car.slot];
       if (car.alone || d === null || !onRoad(d) || st.outcomes[car.slot] !== null) continue;
       const { guide, next } = this.guides(st, car.slot), g = guide < 0 ? null : st.players[guide];
@@ -2539,7 +2550,7 @@ export class Room<S> {
         const qc = this.slotConn[next];
         if (qc !== null) this.attach(qc, q);
       } else {
-        st.outcomes[car.slot] = this.outcomeOf(run, car.slot, d, 'alone', this.now);
+        if (st.play?.blind !== undefined) st.outcomes[car.slot] = this.outcomeOf(run, car.slot, d, 'alone', this.now);
         car.alone = true;
       }
       this.touch(SAVE_NOW);
@@ -2548,10 +2559,10 @@ export class Room<S> {
     return any;
   }
 
-  /** A crash is not the end of the run for a driver: with endless respawns, for the police in any case (nobody would be chased), and for a blind team while it has a heart. */
+  /** A crash is not the end of the run for a driver: with endless respawns, for the police in any case (nobody would be chased), and for a team while it has a heart. */
   private comesBack(st: RoomState, run: RunInfo, slot: number, ms: number): boolean {
-    const chase = st.play?.chase, blind = blindCar(st.play?.blind, slot);
-    return run.endless === true || (chase !== undefined && isPolice(chase, slot, ms)) || (blind !== null && blind.hits < HEARTS);
+    const chase = st.play?.chase, team = blindCar(teamCars(st.play), slot);
+    return run.endless === true || (chase !== undefined && isPolice(chase, slot, ms)) || (team !== null && team.hits < HEARTS);
   }
 
   /**
@@ -2569,8 +2580,8 @@ export class Room<S> {
     // After a crash it is no further than if it had driven on, so its first place is held to that (believe). From far behind it leaps: see followChase.
     if (far) this.raceZ[slot] = Number.NaN;
     this.heard(slot, run.t0 + ms); // nothing is to be heard of it until then
-    // (The callers write the attachment, which has the life. How often a blind team was hit is in the save alone.)
-    this.touch(run.endless === true && blindCar(this.state!.play?.blind, slot) === null ? SAVE_SOON : SAVE_NOW);
+    // (The callers write the attachment, which has the life. How often a team was hit is in the save alone.)
+    this.touch(run.endless === true && blindCar(teamCars(this.state!.play), slot) === null ? SAVE_SOON : SAVE_NOW);
   }
 
   /** The first place of a car's new life: its crash is no news for whoever comes later, and nobody tells of its wreck any more. */
@@ -2867,7 +2878,7 @@ export class Room<S> {
       if (this.closedToNew) return this.reject(c, 'DAY_FULL');
       st.joinCount++;
       st.outcomes[slot] = null; // a result of whoever held this slot earlier in the run is not theirs
-      for (const b of st.play?.blind ?? []) b.crew = b.crew.filter((i) => i !== slot); // (nor is what that team wins)
+      for (const b of teamCars(st.play) ?? []) b.crew = b.crew.filter((i) => i !== slot); // (nor is what that team wins)
       for (const q of st.players) if (q?.led === slot) delete q.led;
       st.players[slot] = {
         clientId: msg.clientId, nickname: msg.nickname, joinSeq: st.joinCount, connected: false,
@@ -3298,7 +3309,7 @@ export class Room<S> {
     if (hasTeams(mode)) this.seatTeams(st, false);
     if (mode === 'last' && sky.weather === 'random') sky.weather = 'rising';
     const traffic = levelOf(st.race, st.traffic);
-    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky, cars: carsOf(st), race: { ...st.race }, ...(st.bumping ? { bumping: true } : {}), ...(traffic === DEFAULT_TRAFFIC ? {} : { traffic }), ...(endlessOf(st.race, st.endless) ? { endless: true } : {}) };
+    st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky, cars: carsOf(st), race: { ...st.race }, ...(bumpsIn(st.race, st.bumping) ? { bumping: true } : {}), ...(traffic === DEFAULT_TRAFFIC ? {} : { traffic }), ...(endlessOf(st.race, st.endless) ? { endless: true } : {}) };
     st.phase = 'running';
     st.lastStartAt = this.now;
     // Every run (a restart too) starts from the standing roles. Drivers first: a passenger rides only
@@ -3394,15 +3405,15 @@ export class Room<S> {
       st.play = { chase: { first, runners: drivers - policeFor(drivers), joined: [] } };
       st.raceEndsAt = run.t0 + run.race.km * CHASE_MS_PER_KM;
     }
-    if (mode === 'copilot') {
-      const blind: BlindCar[] = [];
+    if (hasTeams(mode)) {
+      const teams: BlindCar[] = [];
       for (let i = 0; i < MAX_PLAYERS; i++) {
         const d = st.players[i];
         if (d === null || !onRoad(d)) continue;
         const crew = this.crewOf(st, i);
-        if (st.players[crew[1]]?.seat?.seat === GUIDE_SEAT) { blind.push({ slot: i, hits: 0, crew }); d.blinded = (d.blinded ?? 0) + 1; }
+        if (st.players[crew[1]]?.seat?.seat === GUIDE_SEAT) { teams.push({ slot: i, hits: 0, crew }); d.blinded = (d.blinded ?? 0) + 1; }
       }
-      if (blind.length > 0) st.play = { blind };
+      if (teams.length > 0) st.play = mode === 'duo' ? { duo: teams } : { blind: teams };
     }
   }
 
@@ -3442,7 +3453,7 @@ export class Room<S> {
   private countWins(st: RoomState, run: RunInfo, results: RunResult[] | null): void {
     if (results === null) return;
     for (const id of winnersOf(modeOf(run.race), results)) {
-      for (const i of blindCar(st.play?.blind, id)?.crew ?? [id]) {
+      for (const i of blindCar(teamCars(st.play), id)?.crew ?? [id]) {
         const p = st.players[i];
         if (p !== null) p.wins = (p.wins ?? 0) + 1;
       }
@@ -3462,7 +3473,7 @@ export class Room<S> {
       if (r === null) continue;
       const nickname = st.players[i]?.nickname ?? r.nickname;
       // (Whoever guided them through the gate comes first: the award is theirs, also if somebody else began as the guide.)
-      const team = blindCar(st.play?.blind, i), led = st.players[i]?.led, crew = team === null ? [] : led === undefined ? team.crew : [led, ...team.crew.filter((k) => k !== led)];
+      const team = blindCar(teamCars(st.play), i), led = st.players[i]?.led, crew = team === null ? [] : led === undefined ? team.crew : [led, ...team.crew.filter((k) => k !== led)];
       const others = crew.filter((k) => k !== i && st.players[k]).slice(0, PASSENGER_SEATS).map((k) => ({ id: k, nickname: st.players[k]!.nickname }));
       const hits = team?.hits ?? 0, pass = st.players[i]?.pass;
       list.push({ ...r, id: i, nickname, ...(others.length > 0 ? { with: others } : {}), ...(hits > 0 ? { hits } : {}), ...(pass === undefined ? {} : { pass }) });
@@ -3539,6 +3550,7 @@ export class Room<S> {
       snap.results = st.results.map((r) => ({
         id: r.id, nickname: r.nickname, distance: r.distance, timeMs: r.timeMs, outcome: r.outcome,
         ...(r.raceMs === undefined ? {} : { raceMs: r.raceMs }), ...(r.catches === undefined ? {} : { catches: r.catches }), ...(r.with === undefined ? {} : { with: r.with }), ...(r.hits === undefined ? {} : { hits: r.hits }), ...(r.pass === undefined ? {} : { pass: r.pass }),
+        ...(r.passes === undefined ? {} : { passes: r.passes }), ...(r.held === undefined ? {} : { held: r.held }), ...(r.by === undefined ? {} : { by: r.by }),
       }));
       if (st.raced !== null) snap.raced = st.raced;
     }
