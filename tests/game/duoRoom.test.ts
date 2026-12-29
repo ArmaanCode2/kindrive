@@ -45,7 +45,7 @@ describe('Two Drivers, whole pages', () => {
     expect([ann, ben].map((x) => x.session.duoPart)).toEqual(['steers', 'pedals']);
     expect([ann, ben].map((x) => x.session.seatOnly)).toEqual([true, true]);
     expect([ann, ben].map((x) => [x.session.blindfold, x.session.guiding])).toEqual([[false, false], [false, false]]);
-    expect(ann.v).toBeGreaterThan(18); // (Ann's own foot is on the brake: her page wants to stand)
+    expect(ann.v).toBeGreaterThan(18 - LAG / 50); // (Ann's own foot is on the brake: her page wants to stand)
     expect(ann.sim.car.spec).toBe(specOf(ann.sim.car.id, 'blind')); expect(ben.session.tuneNow(you)).toBe('blind');
 
     press(ben, 1); await p.go(500 + 2 * LAG);

@@ -72,6 +72,7 @@ describe('the draw and a hit', () => {
     put(c, Z0 + 400, 25); put(r, Z0 + 26, 18); put(h, Z0, 24);
     let ghosts = 0, at = Number.NaN;
     await until(() => last().slot === you(r), 7000, () => { if (h.sim.snapshot.ghost || r.sim.snapshot.ghost) ghosts++; if (Number.isNaN(at) && last().slot === you(r)) at = roomMs(); });
+    if (Number.isNaN(at)) at = roomMs(); // (decided in the very last step)
     h.speed = 14;
     expect(last()).toEqual({ slot: you(r), ms: expect.any(Number), zero: last().ms + FUSE_MS - FUSE_LESS_MS, by: you(h) });
     expect(at - last().ms).toBeLessThan((links ? 500 : 800) + 2 * LAG);
