@@ -53,6 +53,17 @@ export class Lives {
     if (runMs > this.since[slot]) this.since[slot] = runMs;
   }
 
+  /** Life `life` of this car never begins after all, whatever was said of it (Pass the Bomb: the bomb went off before). What ended the one before stays: a wreck lies there. */
+  stays(slot: number, life: number): void {
+    const from = slot * KEPT, i = from + ((life - 1) % KEPT);
+    if (this.life[i] !== life - 1 || this.back[i] !== this.back[i]) return;
+    this.back[i] = Number.NaN;
+    this.leap[i] = 0;
+    let since = Number.NEGATIVE_INFINITY;
+    for (let k = from; k < from + KEPT; k++) if (this.back[k] > since) since = this.back[k];
+    this.since[slot] = since;
+  }
+
   /** The car is not on the road at run time `t`: it crashed, and is not back yet. */
   gone(slot: number, t: number): boolean {
     for (let i = slot * KEPT, end = i + KEPT; i < end; i++) {

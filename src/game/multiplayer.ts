@@ -44,7 +44,7 @@ import { EXTRAPOLATE_LIMIT_MS, MAX_HERMITE_GAP_MS } from '../net/interpolatedCar
 import { MAX_PLAYBACK_DELAY_MS } from '../net/playbackClock';
 import {
   BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyMotion, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
-  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyMotion, type BodyState, type CrashReport, type Play, type PlayerInfo, type PlayerRole, type RoomSnapshot,
+  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyMotion, type BodyState, type ComeBack, type CrashReport, type Play, type PlayerInfo, type PlayerRole, type RoomSnapshot,
   type RunInfo, type SeatRef, type ServerMessage,
 } from '../net/protocol';
 import {
@@ -52,6 +52,9 @@ import {
 } from '../ui/lobbyState';
 import { acceptSample, fillCarState, poseRunMs, SendSchedule } from './carState';
 import type { BumpCars } from './bumpCars';
+import { carGap } from './bumpCars';
+import { holdAt, holdNow, leapBehind, LEAP_BEHIND_M, noHitBack, type BombState } from './bomb';
+import { BombPart, bangOf, isDue } from './bombPart';
 import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
 import { everPolice, HEAD_START_MS, isPolice, reachOf, waits, WITH_M, type ChaseState } from './chase';
@@ -65,6 +68,7 @@ import type { SimSnapshot } from './snapshot';
 import { driverIds, SpectatorTarget } from './spectate';
 import { StandInView } from './standInView';
 import { EventQueue, eventRunMs } from './timeline';
+import { halfLength, halfWidth } from '../vehicle/shapes';
 
 /** What the session drives: the game's simulation plus the game-level resets of a new run. */
 export interface RunHost {
@@ -75,8 +79,8 @@ export interface RunHost {
    * that does not hand on `traffic` has other cars on the road than everybody else.
    */
   startRun(seed: number, slot: number, car: CarId, sky: SkyChoice, race: RaceChoice, tune: Tune, traffic: TrafficLevel): void;
-  /** Police chase: our car is another one under the bonnet from now on (PlayerCar.retune), and a ghost for a moment. */
-  retune?(tune: Tune): void;
+  /** Our car is another one under the bonnet from now on (Simulation.retune). Police chase: and a ghost for a moment; Pass the Bomb (`ghost` false): as solid as it was. */
+  retune?(tune: Tune, ghost?: boolean): void;
   /**
    * Whether friends' cars can be bumped into in the run that is about to start (Simulation.setBumps): called right before
    * startRun. What it returns is told who drives where, every frame. Optional: without it one drives through everybody.
@@ -91,8 +95,10 @@ export interface RunHost {
    * renderer's resets). Optional: without it a rejoining driver starts from the spawn slot.
    */
   restoreCar?(state: CarStateRecord): void;
-  /** Our car is on the road again after a crash, in the middle of the run (Simulation.comeBack plus the end of the crash scene): near world z `z`, rolling at `speed`, m/s; `beside`: right behind the car of this player, who comes back too. */
-  comeBack?(z: number, speed: number, beside?: number): void;
+  /** Our car is on the road again after a crash, in the middle of the run (Simulation.comeBack plus the end of the crash scene): near world z `z`, rolling at `speed`, m/s; `beside`: right behind the car of this player, who comes back too; `ghostMs`: a ghost for so long only. */
+  comeBack?(z: number, speed: number, beside?: number, ghostMs?: number): void;
+  /** Pass the Bomb: it goes off in our car (Simulation.blowUp). What follows is a crash like any other. */
+  blowUp?(): void;
 }
 
 export interface SessionOptions {
@@ -194,6 +200,16 @@ const CATCH_UP_KEY_MS = 4000;
 /** Police who want to come back with a runner who crashed ask again so often, and wait so long for the first place of that car. */
 const ASK_BACK_MS = 500;
 const WITH_WAIT_MS = 1500;
+/** Pass the Bomb, R: the car is a ghost for so long after the leap (its clock runs, and it can hit nobody before); it is asked for again for so long. */
+const LEAP_GHOST_MS = 500;
+const ASK_LEAP_FOR_MS = 3000;
+/** This near to the bomb car, m, places go to the room every PLACE_EVERY_MS, from both sides. */
+const BOMB_CLOSE_M = 60;
+/** Further apart than this two cars cannot be on top of each other, m between their middles. */
+const NO_TOUCH_M = 12;
+/** Our page shows the bang of our own car if its simulation is no further behind than this; and it waits so long for the crash to be seen, ms. */
+const BLOW_LATE_MS = 1000;
+const BLOW_SEEN_MS = 500;
 
 /** Our own crash in a run. */
 interface OwnCrash {
@@ -235,6 +251,8 @@ interface Epilogue {
   seat: number;
   /** Police chase: who was police in the end, a bit per slot. */
   police: number;
+  /** Pass the Bomb: how it stood in the end. */
+  bomb: BombState | null;
 }
 
 const newPose = (): RemotePose => ({
@@ -435,7 +453,7 @@ export class MultiplayerSession {
    * Riding or spectating: no car of our own; the world is drawn on the playback timeline. Not while the
    * game holds the present-time view on your own ragdoll after a crash (localCrashView).
    */
-  get viewing(): boolean { return (this.mode === 'ride' || this.mode === 'spectate') && !this.localCrashView; }
+  get viewing(): boolean { return (this.mode === 'ride' || this.mode === 'spectate') && !this.localCrashView && !this.blowing; }
 
   /** The run that ended is still on screen (RESULTS_DELAY_MS after the room went back to the lobby). */
   get inEpilogue(): boolean { return this.epilogue !== null; }
@@ -651,6 +669,8 @@ export class MultiplayerSession {
   /** Tab hidden or shown. Acts at once: a hidden tab gets no more animation frames. */
   setHidden(hidden: boolean): void {
     if (hidden === this.hidden) return;
+    // (Pass the Bomb: how near the bomb car was as we went counts. So where we are comes before the news that we are gone.)
+    if (hidden && this.bomb !== null && this.driving && this.conn?.state === 'open') { this.sendOwnState(); this.conn.flush?.(); }
     this.hidden = hidden;
     this.applyPaused();
     this.syncPause(true); // every change goes out, even if the room hasn't confirmed the previous one
@@ -720,7 +740,7 @@ export class MultiplayerSession {
   /** Our car, or the one we ride in, comes back by itself after a crash. */
   get comesBack(): boolean {
     const car = this.myCar(), p = findPlayer(this.state.room, car);
-    if (!p || p.finish !== undefined) return false;
+    if (!p || p.finish !== undefined || (this.bomb !== null && bangOf(this.bomb, car) !== null)) return false;
     const team = blindCar(this.blind, car);
     // (With the last heart it does not. As soon as the room has taken that heart, it says when the car is back.)
     // (A guide who goes while it is down does not keep it there.)
@@ -813,10 +833,11 @@ export class MultiplayerSession {
     const s = this.state;
     const me = findPlayer(s.room, s.you);
     if (!me || !this.conn || s.failure || s.room?.phase !== 'running') return;
-    if (this.presentRunMs() < 0 || !this.takeTap()) return;
+    if (this.presentRunMs() < 0 || this.keyRests || !this.takeTap()) return;
     // Police chase, left behind: the same key brings the car back to the others. (Pressed again on the way there, it is no vote.)
-    const now = this.localNow();
-    this.asksBack = this.lostRunner >= 0;
+    const now = this.localNow(), leaps = this.nobodyAhead;
+    if (leaps) this.leapAskedAt = now;
+    this.asksBack = this.lostRunner >= 0 || leaps;
     if (this.farBehind || this.asksBack) { this.caughtUpAt = now; this.conn.sendControl({ t: 'catchUp' }); }
     else if (now - this.caughtUpAt > CATCH_UP_KEY_MS) this.conn.sendControl({ t: 'restart', press: !me.restart });
   }
@@ -824,16 +845,17 @@ export class MultiplayerSession {
   /** Said again until the room has it: the clock it goes by can be a second behind ours, and there is no time to press twice. */
   private syncBack(now: number): void {
     if (!this.asksBack || now - this.caughtUpAt < ASK_BACK_MS) return;
-    this.asksBack = this.lostRunner >= 0;
+    this.asksBack = this.lostRunner >= 0 || (now - this.leapAskedAt < ASK_LEAP_FOR_MS && this.nobodyAhead);
     if (!this.asksBack || this.conn?.state !== 'open') return;
     this.caughtUpAt = now;
     this.conn.sendControl({ t: 'catchUp' });
   }
   private asksBack = false;
+  private leapAskedAt = Number.NEGATIVE_INFINITY;
 
   /** What R does now: a vote for another run, or one as soon as the countdown is over, or nothing of the kind (police far behind the others come back with it). */
   get voting(): 'now' | 'soon' | 'none' {
-    if (this.state.failure || this.state.room?.phase !== 'running' || this.farBehind || this.lostRunner >= 0 || this.localNow() - this.caughtUpAt <= CATCH_UP_KEY_MS) return 'none';
+    if (this.state.failure || this.state.room?.phase !== 'running' || this.farBehind || this.lostRunner >= 0 || this.nobodyAhead || this.keyRests || this.localNow() - this.caughtUpAt <= CATCH_UP_KEY_MS) return 'none';
     return this.presentRunMs() < 0 ? 'soon' : 'now';
   }
 
@@ -1258,6 +1280,7 @@ export class MultiplayerSession {
       }
     }
     this.applyRestore();
+    if (this.bomb !== null || this.blowing) this.blow();
     this.comeBack();
     this.retune();
     const driving = this.driving;
@@ -1270,6 +1293,12 @@ export class MultiplayerSession {
   private comeBack(): void {
     const back = findPlayer(this.state.room, this.state.you)?.back;
     if (!back || back.life <= this.livedLife || !this.driving || !(this.runMs() >= back.ms) || poseRunMs(this.opts.host.snapshot) < back.ms) return; // (the time its first place is sent with: earlier than that the room does not take it)
+    const bomb = this.bomb;
+    if (bomb !== null) {
+      if (bangOf(bomb, this.state.you) !== null || isDue(bomb, this.state.you, this.runMs())) return; // (our time was up before: the wreck stays there, or the leap ends here; unless a last hit has passed it on)
+      this.retune(); // (whoever was given the bomb while they lay there comes back with its engine)
+      if (back.far) return this.land(back);
+    }
     // Police from far behind: near the last runner, as fast as they are. After a crash: a little behind it, at half the speed before it.
     // (Nobody but this page knows that speed exactly. If it is lost, too, the place the room has heard of last will do.)
     const beside = back.with ?? -1, seen = beside >= 0 && this.remotes[beside].visible;
@@ -1281,6 +1310,18 @@ export class MultiplayerSession {
     this.ownCrash = null;
     this.schedule.reset(); // (the first place of this life goes out at once)
     this.opts.host.comeBack?.(Math.max(z, startZ(0)), speed, beside >= 0 && last >= 0 ? beside : undefined);
+  }
+
+  /** Pass the Bomb: R has brought us back behind the one it was meant for, as fast as they are. If they are not there any more, behind the nearest. */
+  private land(back: Readonly<ComeBack>): void {
+    const { remotes } = this, s = this.opts.host.snapshot, z = s.carCurr.z + s.originZ;
+    let to = back.with !== undefined && remotes[back.with].visible ? back.with : -1;
+    if (to < 0) for (let i = 0; i < MAX_PLAYERS; i++) if (i !== this.state.you && remotes[i].visible && (to < 0 || Math.abs(remotes[i].pose.pz - z) < Math.abs(remotes[to].pose.pz - z))) to = i;
+    if (to < 0 && this.runMs() < back.ms + WITH_WAIT_MS) return; // (all of them lie there: one may be back in a moment)
+    this.livedLife = back.life;
+    this.ownCrash = null;
+    this.schedule.reset();
+    this.opts.host.comeBack?.(Math.max(to < 0 ? z : remotes[to].pose.pz - LEAP_BEHIND_M, startZ(0)), Math.max(COME_BACK_SLOWEST, to < 0 ? s.velocity.z : remotes[to].pose.vz), undefined, LEAP_GHOST_MS);
   }
 
   /** How many others come back at about the same moment and place as we do, and before us: each is put behind the one before (roomiest.ts). Every page counts the same. In a chase the runners are in front. */
@@ -1406,11 +1447,124 @@ export class MultiplayerSession {
 
   private newestOwnBack(): number { return findPlayer(this.state.room, this.state.you)?.back?.ms ?? 0; }
 
+  // ---------------------------------------------------------------- Pass the Bomb
+
+  /** How the bomb stands (null: no such run), also in the seconds after the run. With timelineMs() it is all that BombShow asks for. */
+  get bomb(): Readonly<BombState> | null { return this.state.room?.phase === 'running' ? this.play?.bomb ?? null : this.epilogue?.bomb ?? null; }
+
+  /** Who has it on our timeline; -1: nobody. */
+  get holder(): number {
+    const b = this.bomb, t = this.timelineMs();
+    return b !== null && t === t ? holdAt(b, t)?.slot ?? -1 : -1;
+  }
+
+  /** We drive the bomb car. */
+  get holding(): boolean { return this.driving && this.holder === this.state.you; }
+
+  /** How far the bomb car is from the one we drive, ride in or watch, m along the road: ahead is more than 0, behind less. NaN: it is this one, nobody has the bomb, or nobody knows. */
+  get holderAway(): number {
+    const at = this.holder, me = this.viewing ? this.watchedCar : this.state.you;
+    return at < 0 || me < 0 || at === me ? Number.NaN : this.zOf(at) - this.zOf(me);
+  }
+
+  /** Where the car of `slot` is on our picture, along the road; of one that lies there after a crash, where it was last. NaN: not known. */
+  private zOf(slot: number): number {
+    const s = this.opts.host.snapshot;
+    if (slot === this.state.you) return this.viewing ? Number.NaN : s.carCurr.z + s.originZ;
+    return this.remotes[slot].visible || (this.newestMs[slot] >= 0 && this.lives.gone(slot, this.timelineMs())) ? this.remotes[slot].pose.pz : Number.NaN;
+  }
+
+  /** R brings us back to the others: we have the bomb, its time is not up, and nobody is within reach ahead. */
+  get nobodyAhead(): boolean {
+    const b = this.bomb, you = this.state.you, t = this.runMs();
+    if (b === null || !this.driving || !(t >= 0) || this.crashedIn(this.appliedRunId, this.livedLife) || !(this.newestOwnBack() <= t)) return false;
+    const h = holdAt(b, t);
+    if (h === null || h.slot !== you || t >= h.zero) return false;
+    for (let i = 0; i < MAX_PLAYERS; i++) this.zs[i] = this.remotes[i].visible ? this.remotes[i].pose.pz : Number.NaN;
+    return leapBehind(this.zOf(you), this.zs, you) >= 0;
+  }
+
+  /** R does nothing now, and is no vote either: the time of our bomb is up, or we are on our way back to the others. */
+  private get keyRests(): boolean {
+    const b = this.bomb, t = this.runMs();
+    if (b === null || !this.driving) return false;
+    const back = findPlayer(this.state.room, this.state.you)?.back;
+    return isDue(b, this.state.you, t) || bangOf(b, this.state.you) !== null || (back?.far === true && t < back.ms);
+  }
+
+  /**
+   * It went off in our car: our own simulation shows that, and tells it as a crash. Also if the room has put us out in the same moment (a leap was
+   * under way): then the picture still goes on from our car (`blowing`, until the crash is seen), not from somebody else's.
+   */
+  private blow(): void {
+    const b = this.bomb, now = this.localNow();
+    if (this.blowing && (this.localCrashView || now > this.blowUntil)) this.blowing = false;
+    if (b === null || this.blownRun === this.appliedRunId || !this.opts.host.blowUp) return;
+    const h = bangOf(b, this.state.you), t = this.runMs();
+    if (h === null || !(t >= h.end!)) return;
+    this.blownRun = this.appliedRunId;
+    // (A wreck stays as it lies. And whose page was hidden sees what the room has made of it.)
+    if (this.crashedIn(this.appliedRunId, this.livedLife) || t - poseRunMs(this.opts.host.snapshot) > BLOW_LATE_MS) return;
+    this.blowing = !this.driving;
+    this.blowUntil = now + BLOW_SEEN_MS;
+    this.opts.host.blowUp();
+  }
+  /** Our car has just blown up although we have none any more: its simulation goes on until the crash is seen. */
+  blowing = false;
+  private blowUntil = 0;
+  private blownRun = -1;
+  private readonly part = new BombPart();
+  private readonly zs = new Float64Array(MAX_PLAYERS);
+
+  /** After a physics step: the hits it brought, and where we are at the moments the room waits for. */
+  private tellBomb(b: Readonly<BombState>): void {
+    if (!this.driving || this.appliedRunId !== this.state.room?.run?.runId) return;
+    if (this.part.placeDue(b, poseRunMs(this.opts.host.snapshot))) { this.sendOwnState(); this.conn?.flush?.(); }
+    const bumps = this.bumps;
+    if (bumps) for (let i = 0; i < bumps.hitCount; i++) { const h = bumps.hits[i]; this.tellHit(b, h.car, h.ms, h.push, false); }
+  }
+
+  /** The room decides what a hit does: it may know more of who has the bomb than we do. So it hears of all of them, from the first bomb on. */
+  private tellHit(b: Readonly<BombState>, car: number, ms: number, push: number, near: boolean): void {
+    const h = holdNow(b), from = h === null ? b.next : h.ms, conn = this.conn;
+    if (from === null || ms < from || conn?.state !== 'open' || !this.part.mayTell(this.localNow(), h !== null && (h.slot === car || h.slot === this.state.you))) return;
+    if (this.opts.host.snapshot.crash === null) this.sendOwnState(); // (it looks where the two were; a wreck says nothing of that)
+    const runMs = Math.round(ms);
+    conn.sendControl(near ? { t: 'hit', car, runMs, push, near } : { t: 'hit', car, runMs, push });
+  }
+
+  /** Once a picture, with the others where they are drawn at run time `t`: near the bomb car our place goes out faster, and whoever we have no direct link with is hit by being on top of them. */
+  private watchBomb(b: Readonly<BombState>, now: number, t: number, alpha: number): void {
+    const you = this.state.you, conn = this.conn, h = this.driving && t >= 0 ? holdAt(b, t) : null, cars = this.state.room?.run?.cars;
+    if (h === null || !conn || !cars || this.crashedIn(this.appliedRunId, this.livedLife)) return this.part.apart();
+    const s = this.opts.host.snapshot, p = s.carPrev, q = s.carCurr, x = p.x + (q.x - p.x) * alpha, z = p.z + (q.z - p.z) * alpha + s.originZ, solid = !s.ghost && !s.paused;
+    const fx = 2 * (q.qx * q.qz + q.qw * q.qy), fz = 1 - 2 * (q.qx * q.qx + q.qy * q.qy), n = Math.sqrt(fx * fx + fz * fz) || 1;
+    let close = false;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const r = this.remotes[i], o = r.pose, dx = o.px - x, dz = o.pz - z, d = Math.sqrt(dx * dx + dz * dz);
+      let gap = Number.NaN;
+      if (i !== you && r.visible && (h.slot === you || h.slot === i)) {
+        if (d < BOMB_CLOSE_M) close = true;
+        // (Whoever cannot be touched over a link cannot be hit like this either. The time counts from the end of their three seconds.)
+        if (d < NO_TOUCH_M && solid && (o.flags & FADE_FLAGS) === 0 && !(conn.bothDirect?.(i) ?? false) && !noHitBack(b, you, i, t)) {
+          const gx = 2 * (o.qx * o.qz + o.qw * o.qy), gz = 1 - 2 * (o.qx * o.qx + o.qy * o.qy), m = Math.sqrt(gx * gx + gz * gz) || 1, own = cars[you] ?? DEFAULT_CAR, other = cars[i] ?? DEFAULT_CAR;
+          gap = carGap(dx, dz, fx / n, fz / n, gx / m, gz / m, halfLength(own), halfWidth(own), halfLength(other), halfWidth(other));
+        }
+      }
+      if (this.part.near(i, gap, t)) this.tellHit(b, i, t, 0, true);
+    }
+    if (!close || now - this.placeToldAt < PLACE_EVERY_MS) return;
+    this.placeToldAt = now;
+    this.sendOwnState();
+    conn.flush?.();
+  }
+
   /** What the car of `slot` has under the bonnet now, for its sound and its displays. */
   tuneNow(slot: number): Tune { return this.tuneOf(slot, this.timelineMs()); }
   /** And at run time `t`. */
   private tuneOf(slot: number, t: number): Tune {
-    const c = this.chase;
+    const c = this.chase, b = this.bomb;
+    if (b !== null) return holdAt(b, t)?.slot === slot ? 'police' : 'runner';
     return c === null ? (this.blind ? 'blind' : 'own') : isPolice(c, slot, t) ? 'police' : 'runner';
   }
 
@@ -1419,7 +1573,8 @@ export class MultiplayerSession {
     const tune = this.tuneOf(this.state.you, this.runMs());
     if (tune === this.tune || tune === 'own') return;
     this.tune = tune;
-    this.opts.host.retune?.(tune);
+    if (this.bomb !== null) this.opts.host.retune?.(tune, false);
+    else this.opts.host.retune?.(tune);
   }
 
   /** Police chase: our clocks, and near a catch our place goes out faster, so that the room knows it in time. */
@@ -1445,9 +1600,11 @@ export class MultiplayerSession {
   private tellBumps(): void {
     const bumps = this.bumps;
     if (!bumps) return;
+    const bomb = this.bomb;
+    bumps.tellsHits = bomb !== null;
     for (let i = 0; i < bumps.friends.length; i++) {
       const f = bumps.friends[i].friend;
-      f.inRun = f.direct = false;
+      f.inRun = f.direct = f.through = false;
       f.tracker = null;
     }
     const room = this.state.room, conn = this.conn, run = room?.run;
@@ -1463,12 +1620,14 @@ export class MultiplayerSession {
       f.car = run.cars[p.id] ?? DEFAULT_CAR;
       f.tune = this.tuneOf(p.id, runMs);
       f.tracker = this.trackers[p.id] ?? null;
+      f.through = bomb !== null && noHitBack(bomb, this.state.you, p.id, runMs);
     }
   }
 
   /** After every single physics step: friends are told of a touch their page may have missed (the notes last one step). */
   afterStep(): void {
     this.tellCut();
+    if (this.bomb !== null) this.tellBomb(this.bomb);
     const bumps = this.bumps;
     if (!bumps) return;
     for (let i = 0; i < bumps.noteCount; i++) this.conn?.sendBump?.(bumps.notes[i]);
@@ -1525,6 +1684,7 @@ export class MultiplayerSession {
     this.smoothHeads(frameMs / 1000);
     this.endCrashes(this.timelineMs());
     this.watchChase(now);
+    if (this.bomb !== null) this.watchBomb(this.bomb, now, renderRunSeconds * 1000 + shift, alpha);
     this.events.drain(this.timelineMs(), this.playHorn);
   }
 
@@ -1542,7 +1702,9 @@ export class MultiplayerSession {
 
   /** Cars that are back at our time: what is left of the crash (wreck, people, a rider's fall) goes. */
   private endCrashes(t: number): void {
+    const bomb = this.bomb;
     for (let car = 0; car < MAX_PLAYERS; car++) {
+      if (bomb !== null && isDue(bomb, car, t)) continue; // (whether it comes back is not known: its bomb may have gone off as it lay there)
       const back = this.lives.ended(car, t);
       if (!(back > Number.NEGATIVE_INFINITY) || car === this.state.you) continue;
       // (Not played at all, when our time leapt over both.)
@@ -1619,6 +1781,9 @@ export class MultiplayerSession {
     // A new run resets the trackers and events. The end of one does not: the epilogue keeps watching it.
     if (nextRunId !== runIdOf(prev.room) && nextRunId >= 0) this.resetTrackers();
     if (next.room !== prev.room && next.room?.phase === 'running') for (const p of next.room.players) if (p.back) {
+      // (Pass the Bomb: its time was up before it could be back, or before its leap. So it never is, and its wreck stays.)
+      const bomb = next.room.play?.bomb, bang = bomb ? bangOf(bomb, p.id) : null;
+      if (bang !== null && bang.zero <= p.back.ms) { this.lives.stays(p.id, p.back.life); continue; }
       // (A link can be ahead of the room: from its first place in the new life on, nothing leads there from the old one.)
       if (p.back.ms > this.lives.newestSince(p.id) && this.newestMs[p.id] >= p.back.ms) { this.trackers[p.id]?.reset(); this.interps[p.id]?.newLife(p.back.ms); }
       this.lives.returns(p.id, p.back.life, p.back.ms, p.back.far);
@@ -1663,7 +1828,7 @@ export class MultiplayerSession {
         const seat = prevMode === 'ride' ? findPlayer(prev.room, prev.you)?.seat ?? null : null;
         const watched = seat ? seat.car : prevMode === 'drive' ? prev.you : this.target.target;
         // Viewers see the run's end later than it happened, by their playback delay.
-        this.epilogue = { run, until: this.localNow() + RESULTS_DELAY_MS + this.viewLagMs, mode: prevMode, watched, seat: seat ? seat.seat : 0, police: 0 };
+        this.epilogue = { run, until: this.localNow() + RESULTS_DELAY_MS + this.viewLagMs, mode: prevMode, watched, seat: seat ? seat.seat : 0, police: 0, bomb: prev.room?.play?.bomb ?? null };
         const chase = prev.room?.play?.chase;
         if (chase) for (let i = 0; i < MAX_PLAYERS; i++) if (everPolice(chase, i)) this.epilogue.police |= 1 << i;
       }
@@ -2012,6 +2177,7 @@ export class MultiplayerSession {
     this.provisional.fill(null);
     this.lives.clear();
     this.sight.clear();
+    this.part.clear();
     this.newestMs.fill(-1);
     this.undone.length = 0;
     for (let i = 0; i < MAX_PLAYERS; i++) {

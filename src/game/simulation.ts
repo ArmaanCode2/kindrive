@@ -85,6 +85,8 @@ const MISSED_PAUSE_DECEL = 8;
 const WEATHER_STEPS = 12;
 /** Less than this is a frame or two of rounding (the connection dropped, the steps ran on), not a hidden tab, s. */
 const MISSED_PAUSE_MIN = 0.1;
+/** Pass the Bomb, the bang: it throws the car up at so many m/s, turns it on the spot and tips it, rad/s. (More than 25 and 15 the room and the friends' pages would not believe.) */
+const BLAST = { up: 7, turn: 2.2, tip: 0.35 } as const;
 
 export interface SimInput {
   throttle: number;
@@ -590,6 +592,36 @@ export class Simulation {
     this.fillSnapshot();
   }
 
+  /**
+   * Pass the Bomb: it goes off on our roof. The car is thrown up and is a wreck from now on, told as any crash is (snapshot.crash): everybody is thrown
+   * out of it. False: it lies there after a crash already, and stays as it is.
+   */
+  blowUp(): boolean {
+    if (this.crashed) return false;
+    const { car, crashState: out, sv } = this, p = car.currPos, q = car.currRot, side = (this.tick & 1) === 0 ? 1 : -1;
+    const fx = 2 * (q.x * q.z + q.w * q.y), fz = 1 - 2 * (q.x * q.x + q.y * q.y), n = Math.hypot(fx, fz);
+    out.px = p.x; out.py = p.y; out.pz = this.worldZ();
+    out.qx = q.x; out.qy = q.y; out.qz = q.z; out.qw = q.w;
+    car.body.linvel(sv);
+    out.vx = sv.x; out.vy = sv.y; out.vz = sv.z;
+    sv.y += BLAST.up;
+    car.body.setLinvel(sv, true);
+    const after = out.after;
+    after.vx = sv.x; after.vy = sv.y; after.vz = sv.z;
+    car.body.angvel(sv);
+    out.wx = sv.x; out.wy = sv.y; out.wz = sv.z;
+    // (Tipped over its nose or its tail, across the way it points: level, so that it comes down on its wheels or nearly.)
+    if (n > 0.1) { sv.x += (side * BLAST.tip * fz) / n; sv.z -= (side * BLAST.tip * fx) / n; }
+    sv.y += side * BLAST.turn;
+    car.body.setAngvel(sv, true);
+    after.wy = sv.y;
+    // The people fly the way it points.
+    out.dx = n > 0.1 ? fx / n : 0; out.dy = 0; out.dz = n > 0.1 ? fz / n : 1;
+    out.runMs = Math.round(this.runTime * 1000);
+    this.wreck(out);
+    return true;
+  }
+
   /** Our car points along the road, `offset` metres beside its middle, and rolls at `speed`. All else about it stays. */
   putOnRoad(worldZ: number, offset: number, speed: number): void {
     const p = this.road.levelAt(worldZ, offset), t = this.road.tangent(worldZ), yaw = Math.atan2(t.x, t.z), climb = (this.road.elevation(worldZ + 1) - this.road.elevation(worldZ - 1)) / 2;
@@ -713,16 +745,22 @@ export class Simulation {
       const after = out.after; // the impact is over within this step or two: how the wreck moves on
       after.vx = vx; after.vy = vy; after.vz = vz; after.wy = wy;
       out.runMs = Math.round(this.runTime * 1000);
-      this.crashed = this.traffic.sliding = true;
-      this.boost.clear();
-      this.tyres.fresh();
-      car.tyreGrip = 1;
-      car.roadGrip = 1; // see feelWeather, which only looks now and then
-      car.locked = true;
-      this.snapshot.crash = out;
+      this.wreck(out);
     } else if (verdict === 'hit') {
       this.snapshot.hardHit = this.detector.dv;
     }
+  }
+
+  /** From now on our car is a wreck. */
+  private wreck(crash: CrashState): void {
+    const { car } = this;
+    this.crashed = this.traffic.sliding = true;
+    this.boost.clear();
+    this.tyres.fresh();
+    car.tyreGrip = 1;
+    car.roadGrip = 1; // see feelWeather, which only looks now and then
+    car.locked = true;
+    this.snapshot.crash = crash;
   }
 
   /** Move every body (car, traffic, ragdolls) and the road colliders by dz after an origin change. */
