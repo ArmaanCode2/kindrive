@@ -570,8 +570,9 @@ export class Simulation {
    * Our car is on the road again after a crash, in the middle of a run: whole, rolling at `speed` (m/s) along the line
    * `offset` metres beside the middle of the road, and a ghost at first, as after a pause. The run's clock and the other wrecks stay as
    * they are; the traffic we hit is gone (on everybody's page: GhostWrecks.clearOf), or we would run into our own accident again.
+   * `ghostMs`: a ghost for so long only, and then until nobody is in us (Pass the Bomb, after a leap: its clock runs, and it can hit nobody before).
    */
-  comeBack(worldZ: number, offset: number, speed: number): void {
+  comeBack(worldZ: number, offset: number, speed: number, ghostMs?: number): void {
     this.crashed = false;
     this.car.locked = false;
     this.boost.clear();
@@ -585,6 +586,7 @@ export class Simulation {
     this.pausedSteps = 0;
     this.setPaused(false);
     this.newLife = true;
+    if (ghostMs !== undefined) { this.ghostSteps = Math.round(ghostMs / 1000 / PHYSICS_DT); this.ghostHold = 0; }
     this.fillSnapshot();
   }
 

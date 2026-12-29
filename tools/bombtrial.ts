@@ -31,6 +31,8 @@ const DT = 1 / 60, CAR = 'brz' as const, LONG = halfLength(CAR), WIDE = halfWidt
 export const LONGEST_MS = 15 * 60_000;
 /** R: they see at once that it works and press it so much later; the car is on its way for so long (as the police's leap in server/room.ts), ms. */
 const REACTS_MS = 400, LEAPS_MS = 1500;
+/** Tried besides the marks: after a leap a ghost for so long, ms (nothing: as after a crash, 3 to 8 s); and so far behind the other one, m. */
+const LEAP_GHOST = process.env.LEAPGHOST === undefined ? undefined : Number(process.env.LEAPGHOST), LEAP_M = Number(process.env.LEAPM ?? LEAP_BEHIND_M);
 /** Whoever is no further behind the bomb car than this is waited for, m, but no longer than so long, ms: then R. */
 const WAIT_M = 40, WAITS_MS = 4000;
 /** With somebody else within reach ahead R does not work: then they go for that one, and wait for nobody for so long, ms. */
@@ -223,9 +225,9 @@ class Racer {
   }
 
   /** On the road again near place `z`, where there is room. */
-  put(t: number, z: number, speed: number, cars: readonly Racer[]): void {
+  put(t: number, z: number, speed: number, cars: readonly Racer[], ghostMs?: number): void {
     const at = placeBack(this.seed, t / 1000, Math.max(START_Z, z), speed, this.slot, cars.filter((o) => o !== this && !o.gone && o.until === 0).map((o) => ({ z: o.z, offset: o.offset, speed: o.vz })));
-    this.lane = at.lane; this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed); this.look();
+    this.lane = at.lane; this.sim.comeBack(at.z, ROAD.laneOffset(at.lane, -1), speed, ghostMs); this.look();
   }
 
   /** A hit gives the car so much speed. */
@@ -336,7 +338,7 @@ export function round(seed: number, cell: Cell, arm: Readonly<Arm>, skills: Read
             // (Whoever it was meant for has crashed in the meantime: then the nearest one, by the same rule.)
             const to = zs[h.to] === zs[h.to] ? h.to : leapBehind(h.z, zs, h.slot);
             h.leap = 0;
-            if (to >= 0) { h.put(now, cars[to].z - LEAP_BEHIND_M, Math.max(COME_BACK_SLOWEST, cars[to].vz), cars); tell(now, `${h.slot} is behind ${to}, ${(cars[to].z - h.z).toFixed(0)} m`); }
+            if (to >= 0) { h.put(now, cars[to].z - LEAP_M, Math.max(COME_BACK_SLOWEST, cars[to].vz), cars, LEAP_GHOST); tell(now, `${h.slot} is behind ${to}, ${(cars[to].z - h.z).toFixed(0)} m`); }
             else tell(now, `${h.slot} does not leap: nobody to go to`);
           }
         } else {
