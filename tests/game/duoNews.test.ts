@@ -172,7 +172,14 @@ describe('after a crash', () => {
     expect(r.news.crash(0, 5000, did)!.lines).toEqual(['Ben: gas 100 %', 'Ann: wheel a little left']);
     expect(r.news.crash(0, 5000, did)).toBeNull();
     r.news.frame(null);
+    expect(r.news.car).toBe(0);
     expect(r.news.crash(0, 9000, did)).not.toBeNull();
+  });
+
+  it('a page that comes later does not hear of a crash of long ago', () => {
+    const r = run(1, 60_000), did = { gas: 100, brake: 0, wheel: 0 }; expect(r.news.car).toBe(-1); r.go(1000);
+    expect([r.news.crash(0, 40_000, did, 61_000), r.news.crash(0, 40_000, did, 61_016)]).toEqual([null, null]);
+    expect(r.news.crash(0, 62_000, did, 62_010)!.title).toBe('One team, one idea');
   });
 
   it('whoever had both did both, and nobody is told that they braked while they were not on the line', () => {

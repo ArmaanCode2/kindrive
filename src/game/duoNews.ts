@@ -188,14 +188,18 @@ export class DuoNews {
     if (m.sound !== null) this.stage.sound(m.sound);
   }
 
+  /** The car we are in, or were in when the run ended (-1: none): whose crash the words are about. */
+  get car(): number { return this.ours.car; }
+
   /**
-   * The crash of `car` at run time `runMs` is on the screen now: the words for it, once. null: not our car, told already, or nobody
-   * knows what they did.
+   * The crash of `car` at run time `runMs` is on the screen now, at `t` on our timeline: the words for it, once, however often it is asked.
+   * null: not our car, told already, nobody knows what they did, or it was long ago (the room tells a page that comes later all of them again).
    */
-  crash(car: number, runMs: number, did: Readonly<Did> | null | undefined): CrashWords | null {
+  crash(car: number, runMs: number, did: Readonly<Did> | null | undefined, t = runMs): CrashWords | null {
     const o = this.ours;
     if (!did || car < 0 || car !== o.car || runMs === this.crashMs) return null;
     this.crashMs = runMs;
+    if (t - runMs > JUST_MS) return null;
     return crashWords(did, o.steers, o.pedals, o.there, runMs);
   }
 
