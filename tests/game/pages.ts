@@ -34,6 +34,8 @@ export class Page {
   /** The line it keeps to, metres beside the middle of the road, and its speed, m/s. */
   lane = MIDDLE;
   speed = 0;
+  /** A steering key that is held (1: left), instead of keeping to the line; null: none. */
+  key: number | null = null;
   /** Two Drivers, in the seat with the pedals: what this player presses. With a `speed` they keep the car at it, by what they see of it. */
   readonly foot: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
@@ -120,6 +122,7 @@ export class Page {
   private drive(): void {
     const { sim, input } = this, q = sim.snapshot.carCurr, z = this.z, v = this.v, ahead = sim.road.pointAt(z + Math.max(10, 0.6 * v), this.lane), off = this.speed - v;
     input.steer = steerToward(q.x, z, q.qx, q.qy, q.qz, q.qw, ahead.x, ahead.z, 3);
+    if (this.key !== null) input.steer = this.key;
     input.throttle = Math.min(1, Math.max(0, 0.25 + 0.4 * off));
     input.brake = off < -1 || this.speed === 0 ? Math.min(1, -0.2 * off) : 0;
     if (this.director.flow.crashed) input.throttle = input.brake = input.steer = 0;

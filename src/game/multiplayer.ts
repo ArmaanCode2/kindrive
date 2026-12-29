@@ -214,7 +214,10 @@ interface OwnCrash {
 /** Two Drivers: who we are in our car. `back`: we ride, and nothing we press moves it. */
 export type DuoPart = 'steers' | 'pedals' | 'back';
 
-/** Two Drivers: the pedals (0..1) and the wheel (-1..1, left is positive) of the car we are in, as far as this page knows them right now. */
+/**
+ * Two Drivers: the pedals (0..1) and the wheel (-1..1, left is positive) of the car we are in, as far as this page knows them right now.
+ * The wheel goes by the front wheels, on every page: a key is all or nothing, and a short tap hardly turns them.
+ */
 export interface TeamInputs extends Pedals { wheel: number }
 
 /** `after` for a message: only the known fields, or nothing when it is absent or malformed. */
@@ -911,11 +914,12 @@ export class MultiplayerSession {
       this.pedalsIn.read(now, v, input);
       pressed = this.pedalsIn.pressed(now);
     }
-    this.didLog.note(this.opts.host.snapshot.runTime * 1000, input.throttle, input.brake, input.steer);
+    const s = this.opts.host.snapshot, wheel = shownSteer(s.wheels[0].steer, Math.sqrt(s.velocity.x * s.velocity.x + s.velocity.z * s.velocity.z)); // (as `ingest` has it of a friend's car)
+    this.didLog.note(s.runTime * 1000, input.throttle, input.brake, wheel);
     o.throttle = input.throttle;
     o.brake = input.brake;
     o.handbrake = input.handbrake;
-    o.wheel = input.steer;
+    o.wheel = wheel;
     return pressed;
   }
 

@@ -156,6 +156,18 @@ describe('Two Drivers, whole pages', () => {
     expect(ann.me.status).toBe('driving'); expect(ann.v).toBeGreaterThan(10); expect(ben.session.duoPart).toBe('pedals');
   }, 60_000);
 
+  it('the wheel is what the front wheels do, not the key: the same on every page, and little after a short tap', async () => {
+    const [ann, ben, cem] = await team(), you = ann.session.you;
+    ann.key = 0.3; await p.go(400 + LAG); const wheel = ann.session.inputs.wheel;
+    expect(wheel).toBeGreaterThan(0.1); for (const x of [ben, cem]) expect(x.session.inputs.wheel).toBeCloseTo(wheel, 1);
+    ann.key = null; await p.go(3000, undefined, 3);
+    ann.key = 1; await p.go(130); ann.wall(); await p.go(900 + 2 * LAG); // (the wall comes 0.15 s later: the key was down a quarter of a second before it, and only just)
+    expect(ann.crashes).toBe(1);
+    const { did } = ann.session.didIn(you)!;
+    expect(did.wheel).toBeGreaterThan(0); expect(did.wheel).toBeLessThan(60);
+    for (const x of [ben, cem]) expect(x.session.didIn(you)!.did).toEqual(did);
+  }, 60_000);
+
   it('a foot on the pedals is a sign of life for whoever steers', async () => {
     const [ann, ben] = await team(['Ann', 'Ben']); press(ben, 0); await p.go(1000 + 2 * LAG); const at = ann.session.touchedAt;
     await p.go(1000); expect(ann.session.touchedAt).toBe(at); press(ben, 0.4); await p.go(300 + 2 * LAG); expect(ann.session.touchedAt).toBeGreaterThan(at);
