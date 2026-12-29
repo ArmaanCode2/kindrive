@@ -22,6 +22,7 @@ describe('pedals on their way', () => {
   async function start(n = 2, links: (i: number) => boolean = () => true, mode: 'duo' | 'copilot' = 'duo'): Promise<void> {
     all = Array.from({ length: n }, (_, i) => client(w, `p${i}`, links(i)));
     await w.advance(3000);
+    all.sort((a, b) => a.conn.you - b.conn.you); // (who comes at the same moment comes in any order)
     all[0].conn.sendControl({ t: 'race', race: choiceOf(mode, 5) });
     await w.advance(1000);
     for (const c of all) c.conn.sendControl({ t: 'ready', ready: true });
