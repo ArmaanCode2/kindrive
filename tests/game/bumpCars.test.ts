@@ -386,3 +386,80 @@ describe('room between two cars', () => {
     expect(carGap(-3, 2, s, s, 0, 1, ...SIZE)).toBeCloseTo(carGap(3, -2, 0, 1, s, s, ...SIZE), 9); // whoever asks
   });
 });
+
+describe('Pass the Bomb: what the room is told of a touch', () => {
+  type Said = { car: number; ms: number; push: number; at: number };
+  /** The friend comes from behind, `faster` than us, and a quarter of a second goes by after the touch (later it is pulled about by old news). */
+  function touched(faster: number, tells = true, change: (w: Flat, k: number) => void = () => {}): { w: Flat; said: Said[] } {
+    const w = new Flat(25), said: Said[] = [], startMs = w.ms, startZ = w.car.currPos.z - LONG - 0.4 * faster;
+    w.bumps.tellsHits = tells;
+    for (let k = 0, after = 0; k < 90 && after < 14; k++) {
+      if (w.friend.touches > 0) after++;
+      if (k % 3 === 0 && w.friend.touches === 0) w.hear(Math.round(w.ms), { pz: startZ + (25 + faster) * (Math.round(w.ms) - startMs) / 1000, vz: 25 + faster, throttle: 0.3 });
+      change(w, k);
+      w.step();
+      for (let i = 0; i < w.bumps.hitCount; i++) said.push({ ...w.bumps.hits[i], at: w.ms });
+    }
+    return { w, said };
+  }
+
+  it('a hard one at once, once, with the time it began and how hard it was', () => {
+    const { w, said } = touched(6);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toMatchObject({ car: 1, ms: expect.any(Number) });
+    expect(said[0].push).toBeGreaterThanOrEqual(1);
+    expect(said[0].push).toBeLessThan(4); // (both weigh the same: each takes half)
+    expect(said[0].at - said[0].ms).toBeLessThan(70);
+    w.physics.dispose();
+  });
+
+  it('a soft one when it is summed up; one that nobody would feel is no news', () => {
+    const { w, said } = touched(1.2);
+    expect(said).toHaveLength(1);
+    expect(said[0].push).toBeGreaterThanOrEqual(BUMP.noteFrom);
+    expect(said[0].push).toBeLessThan(1);
+    expect(said[0].at - said[0].ms).toBeGreaterThan(80);
+    expect(said[0].at - said[0].ms).toBeLessThan(130);
+    w.physics.dispose();
+    const light = touched(0.4);
+    for (const s of light.said) expect(s.push).toBeGreaterThanOrEqual(BUMP.noteFrom);
+    light.w.physics.dispose();
+  });
+
+  it('a soft one that is over before that (they are out of the run) is told then, with its own push', () => {
+    let since = -1;
+    const { w, said } = touched(1.2, true, (x, k) => { if (since < 0 && x.friend.touches > 0) since = k; if (since >= 0 && k >= since + 2) x.friend.friend.inRun = false; });
+    expect(said).toHaveLength(1);
+    expect(said[0].push).toBeGreaterThanOrEqual(BUMP.noteFrom);
+    expect(said[0].at - said[0].ms).toBeLessThan(80);
+    w.physics.dispose();
+  });
+
+  it('nothing at all in the other modes', () => {
+    const { w, said } = touched(6, false);
+    expect(w.friend.touches).toBeGreaterThan(0);
+    expect([said, w.friend.hitX, w.friend.hitZ, w.friend.hit]).toEqual([[], 0, 0, 'done']);
+    w.physics.dispose();
+  });
+
+  it('the pair of a pass drives through each other; after it the friend is solid only where there is room, and nobody is thrown', () => {
+    const w = new Flat(25), z = w.car.currPos.z, from = w.ms, f = w.friend;
+    // It leans on our bumper, then sits half inside our car, then goes on past it.
+    const gap = (t: number): number => (t < 500 ? -LONG - 0.05 : t < 2500 ? -LONG + 2 : -LONG + 2 + 0.006 * (t - 2500));
+    let passedAt = Number.NaN, inside = 0, least = Infinity;
+    for (let k = 0; k < 360; k++) {
+      const t = w.ms - from;
+      if (k % 3 === 0) w.hear(Math.round(w.ms), { pz: z + 25 * t / 1000 + gap(t), vz: t < 2500 ? 25 : 31, throttle: 0.3 });
+      f.friend.through = t >= 500 && t < 2000;
+      w.step();
+      if (f.friend.through) expect(f.solid).toBe(false);
+      if (t >= 2000 && !f.solid) { inside++; expect(Math.abs(w.v.z - 25)).toBeLessThan(1); }
+      if (t >= 2000 && f.solid && Number.isNaN(passedAt)) { passedAt = t; least = w.room; }
+    }
+    expect(inside).toBeGreaterThan(30);
+    expect(passedAt).toBeGreaterThan(2500);
+    expect(least).toBeGreaterThan(0);
+    expect(w.notes.length).toBeLessThan(3);
+    w.physics.dispose();
+  });
+});
