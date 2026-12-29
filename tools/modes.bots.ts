@@ -1,11 +1,13 @@
 // The modes with rules of their own, played by bots against a running room server (npm run bots runs this file beside
-// room.bots.ts). PLAY=last8 plays only that one (last2, last3, last8, chase2, chase3, chase8, copilot2, copilot5). LINKS as in room.bots.ts. Not eight unless asked: it takes long.
-// LAG=300: in a chase everybody's way to the room takes so many ms (with LINKS=0 the way to each other twice that).
+// room.bots.ts). PLAY=last8 plays only that one (last2, last3, last8, chase2, chase3, chase8, copilot2, copilot5, bomb2, bomb3, bomb8, duo2, duo5). LINKS as in room.bots.ts. Not eight unless asked: it takes long.
+// LAG=300: in a chase and with the bomb everybody's way to the room takes so many ms (with LINKS=0 the way to each other twice that).
 import { beforeAll, describe, expect, it } from 'vitest';
 import { initPhysics } from '../src/physics/physics';
 import { CAR_IDS } from '../src/vehicle/cars';
+import { runBombBots } from './bombbots';
 import { runChaseBots } from './chasebots';
 import { runCopilotBots } from './copilotbots';
+import { runDuoBots } from './duobots';
 import { runLastBots } from './lastbots';
 import { botLinkFaults, weriftPeers } from './rtc';
 import { createRealEnv, resolveBuild, type ScenarioEnv } from './scenario';
@@ -27,9 +29,14 @@ const MODES: Record<string, (env: ScenarioEnv, build?: string) => Promise<string
   chase8: (env, build) => runChaseBots(env, build, 8, LAG),
   copilot2: (env, build) => runCopilotBots(env, build, 2),
   copilot5: (env, build) => runCopilotBots(env, build, 5),
+  bomb2: (env, build) => runBombBots(env, build, 2, LAG),
+  bomb3: (env, build) => runBombBots(env, build, 3, LAG),
+  bomb8: (env, build) => runBombBots(env, build, 8, LAG),
+  duo2: (env, build) => runDuoBots(env, build, 2),
+  duo5: (env, build) => runDuoBots(env, build, 5),
 };
 /** Played only when asked for. */
-const LONG = new Set(['last8', 'chase8']);
+const LONG = new Set(['last8', 'chase8', 'bomb8']);
 
 describe('bots play the modes', () => {
   for (const [name, play] of Object.entries(MODES)) it.runIf(ONLY === '' ? !LONG.has(name) : ONLY === name)(name, async () => {

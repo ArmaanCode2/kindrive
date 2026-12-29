@@ -385,8 +385,9 @@ export class Bot {
     const host: RunHost & { restoreCar(rec: CarStateRecord): void } = {
       snapshot: sim.snapshot,
       startRun: (seed, slot, car, sky, _race, tune, traffic) => this.startRun(seed, slot, car, sky, tune, traffic),
-      retune: (tune) => sim.retune(tune),
-      comeBack: (z, speed, beside) => this.comeBack(z, speed, beside),
+      retune: (tune, ghost) => sim.retune(tune, ghost),
+      comeBack: (z, speed, beside, ghostMs) => this.comeBack(z, speed, beside, ghostMs),
+      blowUp: () => { sim.blowUp(); },
       setBumps: (on) => {
         sim.setBumps(on);
         return sim.bumps;
@@ -554,8 +555,18 @@ export class Bot {
   }
 
   /** Police chase: go after the car of `slot`, on its line and a car's length or three behind it, whatever is in the way (-1: drive as usual). */
-  chase(slot: number): void { this.chasing = slot; }
+  chase(slot: number): void { this.chasing = slot; this.rams = false; }
+  /** Pass the Bomb: the same, but into it. */
+  ram(slot: number): void { this.chasing = slot; this.rams = true; }
   private chasing = -1;
+  private rams = false;
+  /** Pass the Bomb: nobody is ahead for R (catchUp) to be of use. */
+  get nobodyAhead(): boolean { return this.session?.nobodyAhead ?? false; }
+  /** Two Drivers: what our part is; what whoever steers would do with the pedals (its own do nothing); and the pedals pressed by us in the other seat. */
+  get duoPart(): string | null { return this.session?.duoPart ?? null; }
+  readonly wish = { throttle: 0, brake: 0, handbrake: false };
+  press(p: Readonly<{ throttle: number; brake: number; handbrake: boolean }>): void { this.foot.throttle = p.throttle; this.foot.brake = p.brake; this.foot.handbrake = p.handbrake; }
+  private readonly foot: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   private preySlot = -1;
   private preyZ = 0;
   private preyAt = 0;
@@ -588,7 +599,7 @@ export class Bot {
     const now = session.runMs(), speed = slot === this.preySlot ? ((r.pose.pz - this.preyZ) * 1000) / (now - this.preyAt) : Number.NaN;
     this.preySpeed = Math.abs(speed) < 100 ? this.preySpeed + (speed - this.preySpeed) * 0.05 : Math.hypot(r.pose.vx, r.pose.vz);
     this.preySlot = slot; this.preyZ = r.pose.pz; this.preyAt = now;
-    const want = Math.max(5, Math.max(this.preySpeed, Math.hypot(r.pose.vx, r.pose.vz)) + 0.35 * (gap - TAIL_M)), off = want - v;
+    const want = Math.max(5, Math.max(this.preySpeed, Math.hypot(r.pose.vx, r.pose.vz)) + (this.rams ? 0.35 * Math.max(0, gap) + 3 : 0.35 * (gap - TAIL_M))), off = want - v;
     input.throttle = Math.min(1, Math.max(0, 0.25 + 0.4 * off));
     input.brake = off < -1.5 ? Math.min(1, -0.15 * off) : 0;
     input.handbrake = false;
@@ -920,6 +931,7 @@ export class Bot {
 
     // As the game: no own physics while the session views (riding, spectating, and the epilogue: the run that
     // just ended stays on screen for RESULTS_DELAY_MS on the same playback timeline).
+    if (session.duoPart === 'pedals') session.shareControls(this.foot, false);
     if (session.viewing || (!session.driving && this.viewing)) {
       if (!this.wasViewing) {
         // The present-time view stops here: its next frame (a new run) must not be measured against this one.
@@ -948,17 +960,21 @@ export class Bot {
         if (session.blindfold) (this.pair ??= new BlindTeam(sim, { late: 1, ahead: 0.6, top: 130 / 3.6 }, this.opts.driveSeed, Math.max(0, this.you) % ROAD.lanes)).control(this.input);
         else this.driver.control(PHYSICS_DT, this.input);
         if (this.chasing >= 0) this.goAfter(session, this.chasing);
+        if (session.duoPart === 'steers') {
+          this.wish.throttle = this.input.throttle; this.wish.brake = this.input.brake; this.wish.handbrake = this.input.handbrake;
+          session.shareControls(this.input, true);
+        }
         if (session.heldMs() > 0) { this.input.throttle = this.input.brake = 0; this.input.handbrake = true; }
         input = this.input;
       }
       sim.step(input);
       session.afterStep();
-      if (drive && session.blind) { // (through the gate: as Game.raceStep)
+      if (drive && session.teams) { // (through the gate: as Game.raceStep)
         const at = this.gate.step(session.timelineRace.km, sim.worldZ(), sim.snapshot.runTime * 1000);
         if (at === at) session.reportFinish(at);
       }
       this.metrics.steps++;
-      if (drive) {
+      if (drive || session.blowing) { // (the bomb goes off in our car, and the room may have us out already)
         this.p4Step(session, now); // the bot's own records first, so the game's sends below are attributed to them
         this.guarded('crash director', () => this.director.afterStep(now, this.dctx, sim.snapshot.runTime * 1000));
       }
@@ -1001,14 +1017,14 @@ export class Bot {
   get offRoad(): boolean { return this.runTimeSec() * 1000 < (this.back?.ms ?? Number.NEGATIVE_INFINITY); }
 
   /** Our car is on the road again after a crash, as in the game. */
-  private comeBack(z: number, speed: number, beside = -1): void {
+  private comeBack(z: number, speed: number, beside = -1, ghostMs?: number): void {
     const you = Math.max(0, this.you), { session, sim } = this, turn = session!.turnBack(), others: Other[] = [];
     for (let i = 0; i < session!.remotes.length; i++) { const r = session!.remotes[i], p = r.pose; if (i !== you && r.visible) others.push({ z: p.pz, offset: sim.road.offsetAt(p.px, p.pz), speed: p.vz }); }
     const p = beside >= 0 ? session!.remotes[beside].pose : null;
     const at = session!.blind ? { z: z - APART * turn, lane: 0 } : p ? placeWith(sim.trafficSeed, sim.runTime, z, sim.road.offsetAt(p.px, p.pz), turn) : placeBack(sim.trafficSeed, sim.runTime, z, speed, you, others, turn), { lane } = at;
     const c = this.back?.far ? null : this.crash; // (back to the others: whatever happened to it on the way there never was)
     this.backs.push(c ? { crash: c.runMs, at: this.runTimeSec() * 1000, gap: c.state.pz - at.z, speed, before: Math.hypot(c.state.vx, c.state.vz) } : { crash: Number.NaN, at: this.runTimeSec() * 1000, gap: Number.NaN, speed, before: Number.NaN });
-    this.sim.comeBack(at.z, ROAD.laneOffset(lane, -1), speed);
+    this.sim.comeBack(at.z, ROAD.laneOffset(lane, -1), speed, ghostMs);
     this.stepper.reset();
     this.director.comeBack(you);
     this.driver.reset(lane);
