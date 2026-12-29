@@ -66,11 +66,12 @@ describe('results', () => {
     expect(awardsOf([result(0, {}), result(1, {})], 'bomb')).toEqual([]);
   });
 
-  it('Two Drivers: a team that lost its second one stands behind the others, however fast it was', () => {
-    const list = [result(0, { outcome: 'alone', raceMs: 100_000, distance: 5000 }), result(2, { outcome: 'finished', raceMs: 150_000 }), result(4, { outcome: 'crashed' })];
+  it('Two Drivers: a team that was stopped stands behind the others, however far it was, and nobody wins but at the gate', () => {
+    expect(winnersOf('duo', [result(0, { outcome: 'crashed', distance: 900 }), result(2, { outcome: 'stopped', by: 3, distance: 2000 })])).toEqual([]);
+    const list = [result(0, { outcome: 'stopped', by: 4, distance: 4900 }), result(2, { outcome: 'finished', raceMs: 150_000 }), result(4, { outcome: 'crashed' })];
     expect(list.sort((a, b) => compareResults('duo', a, b)).map((r) => r.id)).toEqual([2, 4, 0]);
     expect(winnersOf('duo', list)).toEqual([2]);
-    expect(rowsOf(list, 0, 'kmh', choiceOf('duo')).map((r) => r.outcome)).toEqual(['Finished', 'Out of hearts', 'Drove alone in the end']);
+    expect(rowsOf(list, 0, 'kmh', choiceOf('duo')).map((r) => r.outcome)).toEqual(['Finished', 'Out of hearts', 'Stopped: P4 was gone']);
   });
 });
 
@@ -83,6 +84,9 @@ describe('on the wire', () => {
     expect(pickBomb(said)).toEqual({ ...bomb, holds: [{ slot: 1, ms: 5000, zero: 35_000, by: -1, end: 7000, bang: true }] });
     const duo = [{ slot: 0, hits: 1, crew: [0, 1] }, { slot: 2, hits: 0, alone: true as const, crew: [2, 3] }];
     expect(through(room({ play: { duo } }))!.play).toEqual({ duo });
+    expect(through(room({ play: { duo, stop: { id: 1, at: 12_000 } } }))!.play).toEqual({ duo, stop: { id: 1, at: 12_000 } });
+    for (const stop of [{ id: 8, at: 1 }, { id: 1, at: Number.NaN }, 5]) expect(through(room({ play: { duo, stop: stop as never } }))).toBeUndefined();
+    expect(pickBomb({ ...bomb, won: 0, tied: 0b101 })!.tied).toBe(0b101); expect([0, 256, 1.5].map((tied) => pickBomb({ ...bomb, tied }))).toEqual([null, null, null]);
     expect(teamCars({ duo })).toBe(duo);
   });
 
@@ -102,9 +106,9 @@ describe('on the wire', () => {
   it('the results of both', () => {
     const results = [result(0, { outcome: 'won', passes: 3, held: 9000 }), result(1, { by: -1 })];
     expect(through(room({ phase: 'lobby', run: null, results }))!.results).toEqual(results);
-    const alone = [result(0, { outcome: 'alone', raceMs: 90_000 }), result(1, { outcome: 'alone' })];
+    const alone = [result(0, { outcome: 'stopped', by: 1 }), result(1, { outcome: 'alone' })];
     expect(through(room({ phase: 'lobby', run: null, results: alone }))!.results).toEqual(alone);
-    for (const bad of [{ passes: -1 }, { held: Number.NaN }, { by: 8 }, { outcome: 'alone' as const, raceMs: -1 }]) expect(through(room({ phase: 'lobby', run: null, results: [result(0, bad)] }))).toBeUndefined();
+    for (const bad of [{ passes: -1 }, { held: Number.NaN }, { by: 8 }, { outcome: 'finished' as const, raceMs: -1 }]) expect(through(room({ phase: 'lobby', run: null, results: [result(0, bad)] }))).toBeUndefined();
   });
 
   it('the pedals fit into eight bytes', () => {
