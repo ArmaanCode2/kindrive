@@ -25,6 +25,7 @@ import {
 } from './protocol';
 import { createSessionClock } from './clock';
 import { decodeCarState, encodeCarState, newCarStateRecord } from './codec';
+import { decodePedals, newPedalFrame, PEDALS_BYTES } from './pedalFrames';
 import { decodeHeadState, encodeHeadState, newHeadStateRecord } from './phase3';
 import { parseServerMessage } from './validate';
 
@@ -116,6 +117,7 @@ class Connection implements RoomConnection {
   /** Decode target, reused for every frame: onCarState receivers must copy what they keep. */
   private readonly received = newCarStateRecord();
   private readonly receivedHead = newHeadStateRecord();
+  private readonly receivedPedals = newPedalFrame();
   private readonly headBuffer = new ArrayBuffer(HEAD_STATE_BYTES);
   private readonly headView = new DataView(this.headBuffer);
 
@@ -363,6 +365,8 @@ class Connection implements RoomConnection {
       if (decodeCarState(view, this.received)) this.opts.events.onCarState(this.received);
     } else if (view.byteLength === HEAD_STATE_BYTES) {
       if (decodeHeadState(view, this.receivedHead)) this.opts.events.onHeadState(this.receivedHead);
+    } else if (view.byteLength === PEDALS_BYTES) {
+      if (decodePedals(view, this.receivedPedals)) this.opts.events.onPedals?.(this.receivedPedals, false);
     }
   }
 

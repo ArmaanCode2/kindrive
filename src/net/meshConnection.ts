@@ -21,7 +21,7 @@
 //   to that one player only. The room never hears of it.
 // - What the room would have filtered is filtered here: frames of another run, of somebody the room does not show
 //   in a car, or with the wrong shape. Who sent a direct frame is known from the link, never from the frame.
-import { GUIDE_SEAT, TAPS, TAPS_A_SECOND, type Tap } from '../game/copilot';
+import { blindCar, GUIDE_SEAT, TAPS, TAPS_A_SECOND, type Tap } from '../game/copilot';
 import { ArrivalFilter } from './arrivals';
 import { pickBump, type BumpMessage } from './bumpMessage';
 import { decodeCarState, encodeCarState, newCarStateRecord } from './codec';
@@ -29,13 +29,15 @@ import type {
   CarStateRecord, ConnectionState, HeadStateRecord, LinkInfo, RoomConnection, RoomConnectionEvents, RoomConnectionOptions, SessionClock,
 } from './contracts';
 import { createRoomConnection } from './connection';
+import { PEDALS_GAP_MS, PEDALS_HZ, PEDALS_ROOM_MS, type Pedals } from '../game/pedals';
 import { DelayStats } from './delayStats';
 import { decodeHeadState, encodeHeadState, newHeadStateRecord } from './headState';
 import { LINK_CAR, LINK_CAR_AT, LINK_CAR_BYTES, LINK_HEAD, LINK_HEAD_AT, LINK_HEAD_BYTES, seqAfter } from './linkFrames';
 import { linkLine, routeStats, runLine, type LinkRow } from './linkReport';
 import { ICE_SERVERS, LinkMesh } from './links';
+import { decodePedals, encodePedals, newPedalFrame, PEDALS_BYTES, PEDALS_TYPE, type PedalFrame } from './pedalFrames';
 import {
-  CAR_FLAG, CAR_STATE_BYTES, HEAD_STATE_BYTES, MAX_BUNDLE_BYTES, MAX_BUNDLE_CARS, MAX_PLAYERS, isBodyMotion, isCrashReport, pickBodyMotion, pickCrashReport, type ClientMessage, type PlayerInfo, type RoomSnapshot, type RunInfo, type ServerMessage,
+  CAR_FLAG, CAR_STATE_BYTES, HEAD_STATE_BYTES, MAX_BUNDLE_BYTES, MAX_BUNDLE_CARS, MAX_PLAYERS, isBodyMotion, isCrashReport, pickBodyMotion, pickCrashReport, pickDid, type ClientMessage, type PlayerInfo, type RoomSnapshot, type RunInfo, type ServerMessage,
 } from './protocol';
 
 /** A pair without a direct link measures its round trip through the room this often. */
@@ -167,6 +169,15 @@ class MeshConnection implements RoomConnection {
   private readonly relayRun = new Float64Array(MAX_PLAYERS);
   private readonly lastZ = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly crashTold = new Int32Array(MAX_PLAYERS);
+  // Two Drivers: our pedals on their way to whoever steers. What went over the link last, and when; and when through the room.
+  private readonly pedalBytes = new Uint8Array(PEDALS_BYTES);
+  private readonly pedalView = new DataView(this.pedalBytes.buffer);
+  private readonly pedalSent: Pedals = { throttle: 0, brake: 0, handbrake: false };
+  private pedalSeq = 0;
+  private pedalsAt = Number.NEGATIVE_INFINITY;
+  private pedalsRoomAt = Number.NEGATIVE_INFINITY;
+  /** And theirs, as they come over the link. */
+  private readonly pedalRec = newPedalFrame();
   /** Per slot: touches told in the second that began at `bumpsAt`. */
   /** When our guide last tapped our shoulder. */
   private tappedAt = Number.NEGATIVE_INFINITY;
@@ -197,6 +208,7 @@ class MeshConnection implements RoomConnection {
         onMessage: (msg) => this.fromRoom(msg, ev.onMessage),
         onCarState: (rec) => this.roomCar(rec),
         onHeadState: (rec) => this.roomHead(rec),
+        onPedals: (p) => this.pedals(p, false), // (the room has looked whose they are)
         onStateChange: (state) => {
           this.mesh?.setRoomOpen(state === 'open');
           if (state === 'closed') this.mesh?.close();
@@ -242,7 +254,7 @@ class MeshConnection implements RoomConnection {
       if (msg.t === 'crash' && this.running && (this.crashedRun !== this.runId || this.crashedLife < life)) {
         this.crashedRun = this.runId;
         this.crashedLife = life; // (the game repeats it to the room until the room has us out)
-        const text = JSON.stringify({ k: 'crash', run: this.runId, runMs: msg.runMs, state: msg.state, after: msg.after, life: msg.life });
+        const text = JSON.stringify({ k: 'crash', run: this.runId, runMs: msg.runMs, state: msg.state, after: msg.after, life: msg.life, did: msg.did });
         for (let slot = 0; slot < MAX_PLAYERS; slot++) this.mesh?.sendText(slot, text);
       }
     }
@@ -255,6 +267,31 @@ class MeshConnection implements RoomConnection {
 
   sendTap(car: number, way: Tap): boolean {
     return this.running && this.mesh?.phase(car) === 'open' && this.mesh.sendText(car, JSON.stringify({ k: 'tap', run: this.runId, way }));
+  }
+
+  sendPedals(car: number, p: Readonly<Pedals>, atOnce = false): void {
+    if (!this.running) return;
+    const now = this.localNow(), mesh = this.mesh, was = this.pedalSent, gap = now - this.pedalsAt;
+    const changed = p.throttle !== was.throttle || p.brake !== was.brake || p.handbrake !== was.handbrake;
+    // (A little early is on time, as pictures come when they like.)
+    const link = atOnce || gap >= (changed ? PEDALS_GAP_MS : 1000 / PEDALS_HZ - 5);
+    // A link that stands but does not get through is none: they say in their heartbeats whether they hear us.
+    const heard = mesh !== null && now - mesh.hearsUsAt(car) <= HEARS_FRESH_MS;
+    const room = !heard && (atOnce || now - this.pedalsRoomAt >= PEDALS_ROOM_MS - 5);
+    if (!link && !room) return;
+    this.pedalSeq = (this.pedalSeq + 1) & 0xffff;
+    encodePedals(this.pedalSeq, this.runId, p, this.pedalView);
+    if (link) {
+      mesh?.sendState(car, this.pedalView.buffer as ArrayBuffer);
+      this.pedalsAt = now;
+      was.throttle = p.throttle;
+      was.brake = p.brake;
+      was.handbrake = p.handbrake;
+    }
+    if (room) {
+      this.room_.sendFrames!(this.pedalBytes);
+      this.pedalsRoomAt = now;
+    }
   }
 
   sendCarState(rec: CarStateRecord): void {
@@ -404,7 +441,19 @@ class MeshConnection implements RoomConnection {
       this.directHeadAt[slot] = now;
       this.directHeadSeq[slot] = seq;
       this.ev.onHeadState(this.headRec);
+    } else if (type === PEDALS_TYPE) {
+      // Only whoever sits in the front seat of our own car has them.
+      if (p.status !== 'riding' || p.seat?.car !== this.room_.you || p.seat.seat !== GUIDE_SEAT || !decodePedals(view, this.pedalRec)) return;
+      this.pedals(this.pedalRec, true);
     }
+  }
+
+  /** Pedals for our car, if there is somebody else to press them in this run. */
+  private pedals(p: PedalFrame, direct: boolean): void {
+    const room = this.room_.room, run = room?.run, you = this.room_.you;
+    if (!this.running || !run || p.run !== (run.runId & 0xffff)) return;
+    const team = blindCar(room!.play?.duo, you);
+    if (team !== null && !team.alone) this.ev.onPedals?.(p, direct);
   }
 
   bothDirect(slot: number): boolean {
@@ -424,7 +473,8 @@ class MeshConnection implements RoomConnection {
       return;
     }
     if (typeof v !== 'object' || v === null || v.run !== run.runId) return;
-    if (p.status === 'riding') { // (only the front seat can: nobody else uses up the guide's taps)
+    if (p.status === 'riding') { // (only the front seat can: nobody else uses up the guide's taps; and only in Co-pilot)
+      if (this.room_.room?.play?.blind === undefined) return;
       const way = v.k === 'tap' ? TAPS.find((x) => x === v.way) : undefined, now = this.localNow();
       if (way === undefined || p.seat?.car !== this.room_.you || p.seat.seat !== GUIDE_SEAT || now - this.tappedAt < 1000 / TAPS_A_SECOND / 2) return;
       this.tappedAt = now;
@@ -434,9 +484,9 @@ class MeshConnection implements RoomConnection {
     // (Of the life the room has that car in: another one is over, or a made-up one.)
     const life = p.back?.life ?? 0;
     if (v.k !== 'crash' || (v.life ?? 0) !== life || this.crashTold[slot] > life) return;
-    const { runMs, state, after } = v;
+    const { runMs, state, after } = v, did = v.did === undefined || this.room_.room?.play?.duo === undefined ? undefined : pickDid(v.did);
     if (typeof runMs !== 'number' || !Number.isInteger(runMs) || runMs < 0 || !isCrashReport(state)) return;
-    if (after !== undefined && !isBodyMotion(after)) return;
+    if ((after !== undefined && !isBodyMotion(after)) || did === null) return;
     const present = this.clock.now() - run.t0;
     if (!this.clock.synced || runMs > present + CRASH_AHEAD_MS || runMs < present - CRASH_LATE_MS) return;
     if (!(Math.hypot(state.px - this.lastX[slot], state.pz - this.lastZ[slot]) <= CRASH_NEAR_M && Math.abs(state.py - this.lastY[slot]) <= CRASH_NEAR_M)) return;
@@ -445,7 +495,7 @@ class MeshConnection implements RoomConnection {
     if (after !== undefined && (Math.hypot(after.vx, after.vz) > Math.max(TRAFFIC_TOP_SPEED, top) + CRASH_SPEED_MARGIN
       || Math.abs(after.vy) > CRASH_SPEED_MARGIN || Math.abs(after.wy) > CRASH_SPIN_MAX)) return;
     this.crashTold[slot] = life + 1;
-    this.ev.onDirectCrash?.({ car: slot, ...(life > 0 ? { life } : {}), runMs, state: pickCrashReport(state), ...(after === undefined ? {} : { after: pickBodyMotion(after) }) });
+    this.ev.onDirectCrash?.({ car: slot, ...(life > 0 ? { life } : {}), runMs, state: pickCrashReport(state), ...(after === undefined ? {} : { after: pickBodyMotion(after) }), ...(did === undefined ? {} : { did }) });
   }
 
   /** The player in `slot` says that their car touched ours. */

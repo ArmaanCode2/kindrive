@@ -25,6 +25,18 @@ describe('through the gate', () => {
   });
 });
 
+describe('a team without a place (Two Drivers)', () => {
+  it('stands behind everybody, wherever it is, and whoever is behind it on the road moves up', () => {
+    const r = new RaceRun();
+    r.begin(); r.add(0, startZ(0) + 2000, undefined, 3, true); r.add(2, startZ(2) + 900, undefined, 3); r.add(4, startZ(4) + 100, undefined, 3); r.end();
+    expect([2, 4, 0].map((id) => r.placeOf(id))).toEqual([1, 2, 3]);
+    r.begin(); r.add(0, gateZ(3), 70_000, 3, true); r.add(2, gateZ(3), 90_000, 3); r.end();
+    expect([2, 0].map((id) => r.placeOf(id))).toEqual([1, 2]);
+    r.begin(); r.add(0, startZ(0) + 2000, undefined, 3); r.add(2, startZ(2) + 900, undefined, 3); r.end(); // (the next run)
+    expect(r.placeOf(0)).toBe(1);
+  });
+});
+
 describe('a touch in a strict race', () => {
   it('counts a moment later, once', () => {
     const r = new RaceRun();

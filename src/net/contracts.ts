@@ -1,8 +1,10 @@
 // Interfaces of the client-side network layer (src/net). The game (src/game, src/ui) and the test
 // bots (tools/) program against these; src/net implements them behind the factories in ./index.ts.
 import type { Tap } from '../game/copilot';
+import type { Pedals } from '../game/pedals';
 import type { BumpMessage } from './bumpMessage';
-import type { BodyMotion, ClientMessage, CrashReport, ErrorCode, RoomSnapshot, ServerMessage } from './protocol';
+import type { PedalFrame } from './pedalFrames';
+import type { BodyMotion, ClientMessage, CrashReport, Did, ErrorCode, RoomSnapshot, ServerMessage } from './protocol';
 
 /** One car-state sample, decoded. Units: metres, m/s, rad/s. Positions are world coordinates. */
 export interface CarStateRecord {
@@ -116,6 +118,8 @@ export interface DirectCrash {
   after?: BodyMotion;
   /** Which life of that car it ended (absent: the first). */
   life?: number;
+  /** Two Drivers: what the car was told to do shortly before it. */
+  did?: Did;
 }
 
 export interface RoomConnectionEvents {
@@ -143,6 +147,11 @@ export interface RoomConnectionEvents {
   onBump?(from: number, bump: BumpMessage): void;
   /** Co-pilot: the player in `from`, who rides in our car, taps our shoulder, straight from their page (checked for shape and rate). */
   onTap?(from: number, way: Tap): void;
+  /**
+   * Two Drivers: the pedals of whoever sits in the front seat of our car, for the run under way: straight from their page
+   * (`direct`), or through the room. (createRoomConnection hands on every one the room sends, of any run.) The frame is reused: copy what you keep.
+   */
+  onPedals?(pedals: Readonly<PedalFrame>, direct: boolean): void;
 }
 
 export interface RoomConnectionOptions {
@@ -197,6 +206,12 @@ export interface RoomConnection {
   bothDirect?(slot: number): boolean;
   /** Co-pilot: tap the shoulder of the driver in `car` over the direct link. False: there is none, or it did not go out. */
   sendTap?(car: number, way: Tap): boolean;
+  /**
+   * Two Drivers (createMeshConnection): our pedals to whoever steers `car`. Call it in every picture: it goes out over the direct link
+   * when something has changed and else 20 times a second, and through the room 10 times a second while they do not hear us directly.
+   * `now`: whatever the time since the last one. No allocation.
+   */
+  sendPedals?(car: number, pedals: Readonly<Pedals>, now?: boolean): void;
   /** Bumping: tell the player whose car ours touched (`bump.car`), over the direct link. Lost without one. */
   sendBump?(bump: Readonly<BumpMessage>): void;
 }

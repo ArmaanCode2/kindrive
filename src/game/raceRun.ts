@@ -16,6 +16,8 @@ export class RaceRun {
   readonly order: Placed[] = Array.from({ length: MAX_PLAYERS }, (_, id) => ({ id, ms: null, share: 0, left: 0 }));
   count = 0;
   private readonly far = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
+  /** Per slot: they drive on without a place, behind everybody who has one (Two Drivers: a team that has lost its second one). */
+  private readonly placeless = new Uint8Array(MAX_PLAYERS);
   private lastZ = Number.NaN;
   private lastMs = Number.NaN;
   private through = false;
@@ -70,10 +72,11 @@ export class RaceRun {
 
   /**
    * One who is in the race: `ms`, their time at the gate, if they have one; `z`, where their car is (NaN: not seen just now,
-   * so where it was last).
+   * so where it was last). `placeless`: they count for nothing.
    */
-  add(id: number, z: number, ms: number | undefined, km: number): void {
+  add(id: number, z: number, ms: number | undefined, km: number, placeless = false): void {
     if (this.count >= MAX_PLAYERS || id < 0 || id >= MAX_PLAYERS) return;
+    this.placeless[id] = placeless ? 1 : 0;
     if (z === z) this.far[id] = z;
     const at = this.far[id], p = this.order[this.count++];
     p.id = id;
@@ -85,6 +88,7 @@ export class RaceRun {
   /** The same where the place on the road is all that counts (Last one out): `share` is then the world z in km. */
   addAt(id: number, z: number): void {
     if (this.count >= MAX_PLAYERS || id < 0 || id >= MAX_PLAYERS) return;
+    this.placeless[id] = 0;
     if (z === z) this.far[id] = z;
     const p = this.order[this.count++];
     p.id = id;
@@ -96,7 +100,7 @@ export class RaceRun {
   /** All are in: put them in order (a handful, nearly in order already). */
   end(): void {
     const a = this.order;
-    for (let i = 1; i < this.count; i++) for (let j = i; j > 0 && compareStandings(a[j], a[j - 1]) < 0; j--) { const t = a[j]; a[j] = a[j - 1]; a[j - 1] = t; }
+    for (let i = 1; i < this.count; i++) for (let j = i; j > 0 && (this.placeless[a[j].id] - this.placeless[a[j - 1].id] || compareStandings(a[j], a[j - 1])) < 0; j--) { const t = a[j]; a[j] = a[j - 1]; a[j - 1] = t; }
   }
 
   /** The place of a player, from 1; 0: not in the race. */

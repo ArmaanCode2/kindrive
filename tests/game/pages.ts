@@ -34,6 +34,8 @@ export class Page {
   /** The line it keeps to, metres beside the middle of the road, and its speed, m/s. */
   lane = MIDDLE;
   speed = 0;
+  /** Two Drivers, in the seat with the pedals: what this player presses. With a `speed` they keep the car at it, by what they see of it. */
+  readonly foot: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 
   /** What this tab keeps over a reload. */
   readonly tab: Map<string, string>;
@@ -95,6 +97,7 @@ export class Page {
     const { session, sim, director, ctx } = this, now = this.world.timers.now;
     session.localCrashView = director.flow.source === 'drive' && director.flow.cameraOnRagdoll;
     session.beforeSteps(true);
+    if (!session.driving) { this.press(); session.shareControls(this.foot, false); } // (Game.frame)
     ctx.net = session;
     ctx.events = session;
     ctx.you = Math.max(0, session.you);
@@ -136,7 +139,16 @@ export class Page {
     input.brake = off < -1 || this.speed === 0 ? Math.min(1, -0.2 * off) : 0;
     if (this.director.flow.crashed) input.throttle = input.brake = input.steer = 0;
     input.handbrake = false;
+    this.session.shareControls(input, !this.director.flow.crashed); // (Two Drivers: these pedals are another page's)
     if (this.session.heldMs() > 0) { input.throttle = 0; input.brake = v > 2 ? 1 : 0; input.handbrake = v <= 2; }
+  }
+
+  private press(): void {
+    const { session, foot } = this;
+    if (session.duoPart !== 'pedals' || this.speed === 0) return;
+    const p = session.remotes[session.myCar()].pose, off = this.speed - Math.hypot(p.vx, p.vz);
+    foot.throttle = Math.min(1, Math.max(0, 0.25 + 0.4 * off));
+    foot.brake = off < -1 ? Math.min(1, -0.2 * off) : 0;
   }
 
   get z(): number { return this.sim.worldZ(); }
