@@ -93,8 +93,8 @@ export function fillDuo(f: Readonly<DuoFacts> | null, out: DuoShown): void {
 /** The part of each, big and small, before the start. */
 export function roleWords(part: DuoPart, steers: string, pedals: string): readonly [big: string, small: string] {
   const second = pedals || 'Nobody';
-  if (part === 'steer') return ['You steer', `${second} has gas and brake. Say early what you need`];
-  if (part === 'pedals') return ['You have gas and brake', `${steers} steers. The handbrake is yours, too`];
+  if (part === 'steer') return ['You steer', `${second} has gas and brake`];
+  if (part === 'pedals') return ['You have gas and brake', `${steers} steers`];
   return ['You sit in the back', `${steers} steers, ${second} has gas and brake`];
 }
 
@@ -140,8 +140,8 @@ export function crashWords(did: Readonly<Did>, steers: string, pedals: string, t
 
 /** Looked at this often, ms: nobody reads faster, and nothing is made in between. */
 const EVERY_MS = 100;
-/** A message stands for 1.7 s (hud.ts): the next one waits for so long, ms. */
-export const NEWS_GAP_MS = 1800;
+/** A message stands for 2.2 s (hud.ts): the next one waits for so long, ms. */
+export const NEWS_GAP_MS = 2300;
 /** Whoever comes in later than this into a run hears nothing of what was. */
 const JUST_MS = 3000;
 /** So many messages wait at most. */
@@ -248,9 +248,9 @@ export class DuoNews {
     if (c.hits > this.hits[c.slot]) {
       this.hits[c.slot] = c.hits;
       const left = HEARTS - c.hits;
-      if (f.endless) this.say(ours, ours ? `Hit number ${c.hits}` : `${name} had a hit`, ours ? '5 seconds lost. Back on the road in a moment' : `Number ${c.hits}`, ours ? 'over' : 'leave');
+      if (f.endless) this.say(ours, ours ? `Hit number ${c.hits}` : `${name} had a hit`, ours ? '5 seconds lost' : `Number ${c.hits}`, ours ? 'over' : 'leave');
       else if (left <= 0) { this.ended[c.slot] = 1; this.say(ours, ours ? 'Out of hearts' : `${name} is out`, ours ? 'That was the last one' : 'No hearts left', ours ? 'over' : 'leave'); }
-      else this.say(ours, ours ? 'A heart is gone' : `${name} lost a heart`, ours ? `${left === 1 ? 'One is left' : `${left} are left`}. Back on the road in a moment` : `${left} left`, ours ? 'over' : 'leave');
+      else this.say(ours, ours ? 'A heart is gone' : `${name} lost a heart`, ours ? left === 1 ? 'One is left' : `${left} are left` : `${left} left`, ours ? 'over' : 'leave');
     }
   }
 
@@ -260,7 +260,7 @@ export class DuoNews {
     if (name === this.gone) return;
     const back = this.gone;
     this.gone = name;
-    if (name !== '') this.say(true, `${name} is gone`, 'The game waits 10 s for them', 'leave');
+    if (name !== '') this.say(true, `${name} is gone`, 'The game stops unless they come back', 'leave');
     else if (f.players.some((p) => p.nickname === back && p.connected)) this.say(true, `${back} is back`, 'Drive on', null);
   }
 

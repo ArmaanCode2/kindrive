@@ -44,11 +44,11 @@ describe('Last one out on the screen', () => {
   it('warns whoever is last: whom to pass and how long there is, louder at the end', () => {
     const s = stage(), r = room(0, [0, 900, 800], { at: 1, n: 0, out: -1, won: -1 }), v = view(s);
     v.frame(r.session, own(776), 1000);
-    expect(s.alarm).toBe('last You are last | Pass Cem: 24 m. You go out in 40 s');
+    expect(s.alarm).toBe('last You are last | Pass Cem: 24 m, 40 s left');
     expect(s.sounds).toEqual([]);
     r.set({ cutInMs: () => 8_400 });
     v.frame(r.session, own(776), 1200);
-    expect(s.alarm).toBe('last! You are last | Pass Cem: 24 m. You go out in 9 s');
+    expect(s.alarm).toBe('last! You are last | Pass Cem: 24 m, 9 s left');
     expect(s.sounds).toEqual(['count']);
     v.frame(r.session, own(776), 1400);
     expect(s.sounds).toEqual(['count']); // once a second
@@ -115,10 +115,10 @@ describe('the police chase on the screen', () => {
     expect([s.shown.place, s.shown.left, s.shown.right, s.alarm]).toEqual(['Runner', '3020 m to the gate', 'police 100 m behind', '']);
     r.more.clock = [2600];
     v.frame(r.session, own(2000), 1200);
-    expect(s.alarm).toBe('police POLICE BEHIND YOU | You join them in 6');
+    expect(s.alarm).toBe('police Police behind you | You join them in 6');
     r.more.clock = [5300];
     v.frame(r.session, own(2000), 1400);
-    expect(s.alarm).toBe('police! SHAKE THEM OFF! | You join them in 3');
+    expect(s.alarm).toBe('police! Shake them off! | You join them in 3');
     r.more.clock = [0];
     v.frame(r.session, own(2000), 1600);
     expect([s.alarm, s.said.splice(0)]).toEqual(['', ['You lost them! | Boost']]); // (more than half of the time was over)
@@ -223,8 +223,8 @@ describe('co-pilot on the screen', () => {
   });
   it('says once who lost a heart, who is out, who guides now and who has nobody any more', () => {
     const s = stage(), r = teams(0), v = view(s); r.at.t = 60_000; let now = 1000; const look = () => { now += 200; v.frame(r.session, own(0), now); v.frame(r.session, own(0), now + 100); now += 100; return s.said.splice(0); };
-    look(); r.blind[0].hits = 1; expect(look()).toEqual(['A heart is gone | 2 are left. Back on the road in a moment']); r.blind[1].hits = 1; expect(look()).toEqual(['Dan lost a heart | 2 left']);
-    r.blind[0].hits = 2; expect(look()).toEqual(['A heart is gone | One is left. Back on the road in a moment']);
+    look(); r.blind[0].hits = 1; expect(look()).toEqual(['A heart is gone | 2 are left']); r.blind[1].hits = 1; expect(look()).toEqual(['Dan lost a heart | 2 left']);
+    r.blind[0].hits = 2; expect(look()).toEqual(['A heart is gone | One is left']);
     r.players[1].status = 'spectating'; r.players[1].seat = null; r.players[2].seat = { car: 0, seat: 1 }; expect(look()).toEqual(['Cem guides now | Sees the road and says where to go']);
     r.blind[1].alone = true; r.players[4].status = 'spectating'; expect(look()).toEqual(['Dan has no guide any more | Their run does not count']);
     r.blind[0].hits = 3; r.players[0].status = 'out'; expect(look()).toEqual(['Out of hearts | That was the last one']); expect(look()).toEqual([]);

@@ -142,23 +142,21 @@ import { vaultAt } from '../world/worksGeometry';
 
 /** How far beside the middle of the road a camera may stand in a tunnel, m: 0.75 from the wall. */
 const TUBE_ROOM = ROAD.outerEdge - 0.55;
-const HINT = 'W/S drive · A/D steer · Space handbrake · C camera · R restart · hold right mouse to look · Esc menu';
+/** The keys one needs first; the settings (Controls) list them all. */
+const HINT = 'W/S drive · A/D steer · C camera · Esc menu';
 /** The same hint for an automatic and for a manual gearbox. */
-const withGears = (hint: string): readonly [string, string] => [hint, hint.replace('Space handbrake', 'Q/E gears · Space handbrake')];
+const withGears = (hint: string): readonly [string, string] => [hint, hint.replace('A/D steer', 'A/D steer · Q/E gears')];
 const HINTS = withGears(HINT);
-/** Pass the Bomb: points for a close pass wait for so long after something was said of the bomb, ms. */
-const BOMB_WORDS_MS = 1700;
 const PAUSE_HINT = 'Paused · Esc to resume';
 /** How far off a friend's engine and another car are heard, m. */
 const FRIEND_HEARD = 130, TRAFFIC_HEARD = 34;
-const MULTI_HINTS = withGears('W/S drive · A/D steer · Space handbrake · C camera · H horn · G hazards · hold right mouse to look'); // (R and Esc stand under the list of players)
-const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards';
+const RIDE_HINT = 'C camera · hold right mouse to look · Esc menu';
 /** Co-pilot: the driver behind fogged windows, the guide (taps switched on), and who may only see from their seat. */
-const BLIND_HINTS = withGears('W/S drive · A/D steer · Space handbrake · P wipe the glass · H horn · G hazards · hold right mouse to look');
-const GUIDE_HINT = 'Arrow keys tap their shoulder · C camera · hold right mouse to look · H horn';
-const SEAT_HINT = 'Hold right mouse to look · H horn · G hazards';
+const BLIND_HINTS = withGears('W/S drive · A/D steer · P wipe the glass');
+const GUIDE_HINT = 'Arrow keys tap their shoulder · C camera';
+const SEAT_HINT = 'Hold right mouse to look · Esc menu';
 /** Two Drivers: whoever steers, and whoever has the pedals. */
-const DUO_HINTS = { steers: 'A/D steer · H horn · G hazards · hold right mouse to look', pedals: 'W/S gas and brake · Space handbrake · H horn · hold right mouse to look' } as const;
+const DUO_HINTS = { steers: 'A/D steer · Esc menu', pedals: 'W/S gas and brake · Space handbrake' } as const;
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look';
 const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
@@ -198,7 +196,7 @@ const SIDES: Readonly<Record<Tap, number>> = { left: -0.9, right: 0.9, faster: 0
  */
 const roadAhead = (drawDistance: number): number => (Math.abs(drawDistance % 100 - 50) > 30 ? Math.floor(drawDistance / 100 + 0.3) * 100 + 50 : drawDistance);
 /** Lines that only list the keys: they go after a while. */
-const KEY_HINTS = new Set<string>([...HINTS, ...MULTI_HINTS, RIDE_HINT, WATCH_HINT, ...BLIND_HINTS, GUIDE_HINT, SEAT_HINT, ...Object.values(DUO_HINTS)]);
+const KEY_HINTS = new Set<string>([...HINTS, RIDE_HINT, WATCH_HINT, ...BLIND_HINTS, GUIDE_HINT, SEAT_HINT, ...Object.values(DUO_HINTS)]);
 /** The lane of the camera that shows the car, and this much to either side, stays empty, metres. */
 const SHOW_CLEAR = 3.1;
 /** Less than this is not a drive, metres. */
@@ -1832,7 +1830,7 @@ export class Game {
       this.drawTraffic(sim.trafficSeed, seenAt, a, true, true, timelineMs);
     }
     if (drafting) sim.car.draft = this.slip.end(worldSeconds); else { this.shove = 0; this.slip.reset(); sim.car.draft = 0; }
-    if (sim.car.draft > 0.7 && !this.slipTold) { this.slipTold = true; this.hud.tell('Slipstream', 'Less wind behind another car: catch up, then pull out'); }
+    if (sim.car.draft > 0.7 && !this.slipTold) { this.slipTold = true; this.hud.tell('Slipstream', 'Catch up, then pull out'); }
     this.drawPolice(session, viewing, cockpitView, frameSeconds);
     this.showChase(session, viewing, past ? viewSeconds : frameSeconds);
     this.showBomb(session, viewing, cockpitView, past ? this.slowAt * 1000 : timelineMs, now);
@@ -2120,8 +2118,6 @@ export class Game {
 
   private bombKit: BombKit | null = null;
   private bombNext = 0;
-  /** When the bomb had something to say last, by the clock of the pictures. */
-  private bombTold = Number.NEGATIVE_INFINITY;
   private duo: { m: typeof import('../ui/duoView'); view: DuoView; news: DuoNews; shown: DuoShown } | null = null;
   private duoNext = 0;
   private readonly duoFacts: DuoFacts = { runId: -1, endless: false, now: 0, t: Number.NaN, startMs: Number.NaN, you: -1, car: -1, players: [], teams: [], stop: null, keys: 0 };
@@ -2132,7 +2128,7 @@ export class Game {
       if (this.bombKit) return;
       const { puffs, sparks } = this.effects;
       this.bombKit = new m.BombKit({ scene: this.ctx.scene, road: this.sim.road, paint: this.carMaterial, glows: this.glows, puffs, sparks, layers: 1 << MIRRORED_LAYER }, document.getElementById('run')!, this.sound, {
-        tell: (big, small, sure) => { this.bombTold = this.frameNow; this.hud.tell(big, small, sure); },
+        tell: (big, small, sure) => this.hud.tell(big, small, sure),
         sound: (name) => this.sound.play(name, 'ui'),
         jolt: (strong, ms) => this.input.jolt(strong, ms),
         name: (slot) => findPlayer(this.session?.state.room ?? null, slot)?.nickname ?? '',
@@ -2526,7 +2522,7 @@ export class Game {
     const part = session.duoPart;
     if (part === 'steers' || part === 'pedals') return DUO_HINTS[part];
     if (session.seatOnly) return SEAT_HINT;
-    return mode === 'ride' ? RIDE_HINT : mode === 'spectate' ? WATCH_HINT : MULTI_HINTS[gears];
+    return mode === 'ride' ? RIDE_HINT : mode === 'spectate' ? WATCH_HINT : HINTS[gears];
   }
 
   /**
@@ -3209,7 +3205,7 @@ export class Game {
       if (mood > 0) car.brake = 1; // (drawn right after this)
       if (mood === 2) this.sound.play('horn', 'effects', 0.35, 0, 0, 0.84 + 0.05 * (car.slot & 7)); // (none like a friend's)
       if (passes.car(car.id, car.z, car.offset, car.velocity, model.length, model.width)) {
-        if (this.frameNow - this.bombTold > BOMB_WORDS_MS) this.hud.pass(passes.last, passes.times, passes.points); // (never over what the bomb has to say)
+        this.hud.pass(passes.last, passes.times, passes.points);
         if (this.session?.driving) this.session.closestPass(passes.closest);
         this.sound.play('points', 'ui', 1, 0, 0, 1 + 0.05 * Math.min(8, passes.times - 1)); // a row climbs
         this.rig.nudge(car.offset - across);

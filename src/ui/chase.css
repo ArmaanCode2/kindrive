@@ -1,14 +1,11 @@
 /* Police chase: the boost (or the spikes) and the name over the last runner (chaseView.ts). */
 .chase-extra {
   position: fixed;
-  left: 16px;
-  bottom: 16px;
-  width: 212px;
-  padding: 7px 14px 10px;
-  text-align: center;
-  background: var(--asphalt);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  left: 20px;
+  bottom: 20px;
+  min-width: 160px;
+  white-space: nowrap;
+  text-shadow: var(--on-road);
 }
 
 .chase-extra[hidden],
@@ -18,16 +15,17 @@
 
 .chase-text {
   display: block;
-  margin-bottom: 5px;
-  font-size: 15px;
+  margin-bottom: 3px;
+  font-size: 16px;
+  font-weight: 700;
 }
 
 .chase-bar {
   display: block;
-  height: 8px;
+  height: 5px;
   overflow: hidden;
-  background: rgb(255 255 255 / 14%);
-  border-radius: 4px;
+  background: rgb(7 10 14 / 45%);
+  border-radius: 3px;
 }
 
 .chase-fill {
@@ -51,12 +49,10 @@
   position: fixed;
   left: 0;
   top: 0;
-  padding: 4px 11px 5px;
   text-align: center;
   white-space: nowrap;
-  color: var(--amber-ink);
-  background: var(--amber);
-  border-radius: 9px;
+  color: var(--amber);
+  text-shadow: var(--on-road);
   pointer-events: none;
   will-change: transform;
 }
@@ -74,12 +70,13 @@
 
 /* The clock of a catch, under the sign (modeHud.ts). */
 .mode-share {
+  flex: 1 0 100%;
   display: block;
-  height: 6px;
-  margin-top: 7px;
+  height: 3px;
+  margin-top: 2px;
   overflow: hidden;
-  background: rgb(255 255 255 / 16%);
-  border-radius: 3px;
+  background: rgb(7 10 14 / 45%);
+  border-radius: 2px;
 }
 
 .mode-share[hidden] {

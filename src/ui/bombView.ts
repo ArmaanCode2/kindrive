@@ -29,7 +29,7 @@ export function glowOf(left: number, beat: number, calm: boolean): number {
 export const secondsOn = (sign: Readonly<BombSign>, show: Readonly<BombShow>): number => Math.max(0, Math.ceil((sign.wait ? show.nextIn : show.left) / 1000)) || 0;
 
 /** Room for half the name at the sides, and above for the sign and the short messages, px. */
-const SIDE_PX = 96, TOP_PX = 196;
+const SIDE_PX = 88, TOP_PX = 134, TOP_NARROW_PX = 170, NARROW_PX = 900;
 /** The round speedometer in the corner at the bottom right (ui/hud.ts), with the room round it, px: in a wide window and in a small one. */
 const DIAL = { wide: 280, high: 300, smallWide: 220, smallHigh: 240, narrow: 820, low: 680 } as const;
 
@@ -40,12 +40,14 @@ export function spot(cam: Camera, x: number, y: number, z: number, width: number
   let sx: number, sy: number;
   if (az > -0.5) { sx = ax < 0 ? 0 : width; sy = 0.6 * height; } // (behind us, or right beside)
   else { sx = width * (0.5 + (0.5 * (p[0] * ax + p[8] * az)) / -az); sy = height * (0.5 - (0.5 * (p[5] * ay + p[9] * az)) / -az); }
-  const small = width < DIAL.narrow || height < DIAL.low, side = Math.min(SIDE_PX, width / 2), top = Math.min(Math.max(TOP_PX, 0.15 * height + 88), 0.6 * height, Math.max(160, height - (small ? DIAL.smallHigh : DIAL.high)));
+  const small = width < DIAL.narrow || height < DIAL.low, side = Math.min(SIDE_PX, width / 2), top = Math.min(width <= NARROW_PX ? TOP_NARROW_PX : TOP_PX, 0.6 * height, Math.max(160, height - (small ? DIAL.smallHigh : DIAL.high)));
   out.x = Math.min(width - side, Math.max(side, sx));
   // (Not on the speedometer.)
   const low = out.x + side > width - (small ? DIAL.smallWide : DIAL.wide) ? height - (small ? DIAL.smallHigh : DIAL.high) : 0.86 * height;
   out.y = Math.max(top, Math.min(low, 0.86 * height, sy));
 }
+
+const POP: Keyframe[] = [{ scale: 1.14 }, { scale: 1 }], POP_TIME: KeyframeAnimationOptions = { duration: 320, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
 
 const SVG = 'http://www.w3.org/2000/svg';
 /** A round bomb, its neck, its fuse and the spark at the end. */
@@ -101,7 +103,10 @@ export class BombView {
     if (seconds !== w.seconds) this.time.textContent = String((w.seconds = seconds));
     if (hot !== w.hot) this.root.classList.toggle('hot', (w.hot = hot));
     if (sign.wait !== w.wait) this.root.classList.toggle('wait', (w.wait = sign.wait));
-    if (sign.who !== w.who) this.who.textContent = w.who = sign.who;
+    if (sign.who !== w.who) {
+      this.who.textContent = w.who = sign.who;
+      if (!calm) this.sign.animate?.(POP, POP_TIME); // (somebody else has it now: that is the news)
+    }
     if (sign.where !== w.where) this.where.textContent = w.where = sign.where;
     if (share !== w.share) this.bar.style.transform = `scaleX(${(w.share = share) / 100})`;
     if (sign.mine !== w.mine) { this.edge.hidden = !(w.mine = sign.mine); this.root.classList.toggle('mine', w.mine); }

@@ -40,7 +40,7 @@ describe('where the name stands', () => {
     for (const [w, h, dial] of [[1920, 1080, [270, 290]], [1280, 720, [270, 290]], [700, 900, [210, 230]], [1100, 600, [210, 230]], [480, 700, [210, 230]]] as const) {
       for (let x = -60; x <= 60; x += 6) for (let y = -40; y <= 40; y += 5) for (const z of [-20, 20]) {
         spot(cam, x, y, z, w, h, at);
-        expect(at.y).toBeGreaterThanOrEqual(160); expect(at.x).toBeGreaterThanOrEqual(96); expect(at.x).toBeLessThanOrEqual(w - 96);
+        expect(at.y).toBeGreaterThanOrEqual(w > 900 ? 134 : 160); expect(at.x).toBeGreaterThanOrEqual(88); expect(at.x).toBeLessThanOrEqual(w - 88);
         if (at.x + 90 > w - dial[0]) expect(at.y, `${w} x ${h}`).toBeLessThanOrEqual(h - dial[1]);
       }
     }

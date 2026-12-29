@@ -199,7 +199,7 @@ export class RunHud {
     if (r && r.pressed > 0) {
       this.voteEl.textContent = `${restartText(r)}${r.youPressed ? ' · R to take back' : ' · R to join'}`;
     } else {
-      this.voteEl.textContent = `R: vote to ${next ? 'start it' : 'restart'} · Esc: run menu`;
+      this.voteEl.textContent = next ? 'R: vote to start it' : ''; // (R and Esc stand in the run menu, and with the keys at the start)
     }
   }
 }

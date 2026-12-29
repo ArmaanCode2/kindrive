@@ -6,18 +6,18 @@ import { formatPoints } from './results';
 
 const MPH = 0.621371;
 
-/** The line of keys goes after this long: whoever drives by then knows them (settings and Esc list them all). */
-const HINT_SECONDS = 25;
+/** The line of keys goes after this long: whoever drives by then knows them (the settings list them all). */
+const HINT_SECONDS = 10;
 
-/** A message in the middle stays this long. */
-const TOAST_SECONDS = 1.7;
+/** A message stays this long; the points of a close pass, too. */
+export const TOAST_SECONDS = 2.2;
 
 /** What engine() is told of the aids: there, and at work at this moment. */
 export const HELPS = { abs: 1, traction: 2, absWorks: 4, tractionWorks: 8 } as const;
 /** From this share of the redline on it is time for the next gear. */
 const SHIFT_AT = 0.95;
 
-const POP: Keyframe[] = [{ transform: 'translateX(-50%) scale(0.9)' }, { transform: 'translateX(-50%) scale(1)' }];
+const POP: Keyframe[] = [{ scale: 0.92, opacity: 0 }, { scale: 1, opacity: 1 }];
 const POP_TIME: KeyframeAnimationOptions = { duration: 180, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' };
 
 export class Hud {
@@ -28,6 +28,8 @@ export class Hud {
   private readonly pointsEl: HTMLDivElement;
   private readonly toastEl: HTMLDivElement;
   private toastUntil = 0;
+  private readonly passEl: HTMLDivElement;
+  private passUntil = 0;
   private points = 0;
   private hudOn = true;
   private readonly faceEl: Element;
@@ -56,6 +58,7 @@ export class Hud {
 
   constructor(private readonly root: HTMLElement) {
     root.innerHTML = `
+      <div class="hud-pass" hidden></div>
       <div class="hud-panel">
         <div class="hud-dial">${DIAL}</div>
         <div class="hud-info"><div class="hud-points" hidden></div><div class="hud-way"></div></div>
@@ -70,6 +73,7 @@ export class Hud {
     this.infoEl = root.querySelector<HTMLDivElement>('.hud-way')!;
     this.pointsEl = root.querySelector<HTMLDivElement>('.hud-points')!;
     this.toastEl = root.querySelector<HTMLDivElement>('.hud-toast')!;
+    this.passEl = root.querySelector<HTMLDivElement>('.hud-pass')!;
     this.hintEl = root.querySelector<HTMLDivElement>('.hud-hint')!;
     this.startEl = root.querySelector<HTMLDivElement>('.hud-start')!;
     this.faceEl = root.querySelector('.dial-face')!;
@@ -84,14 +88,17 @@ export class Hud {
     if (on === this.shown) return;
     this.shown = on;
     this.root.hidden = !on;
-    this.toastEl.hidden = true;
+    this.toastEl.hidden = this.passEl.hidden = true;
     this.hintUntil = 0; // the keys are shown afresh at the start of a drive
   }
 
-  /** You passed a car closely: `points` with the multiplier `times` in them. In the car, where the panel is not shown, the sum stands here. */
+  /** You passed a car closely: `points` with the multiplier `times` in them. In the car, where the panel is not shown, the sum stands here, too. */
   pass(points: number, times: number, sum: number): void {
     const inside = this.panelEl.classList.contains('aside') && sum > points ? `, ${formatPoints(sum)} in all` : '';
-    this.tell(`+${formatPoints(points)}`, `Close pass${times > 1 ? ` ×${times}` : ''}${inside}`);
+    if (!this.hudOn) return;
+    this.passEl.textContent = `Close pass +${formatPoints(points)}${times > 1 ? ` ×${times}` : ''}${inside}`;
+    this.passEl.hidden = false;
+    this.passUntil = -1;
   }
 
   /** A short message over the road, big and small line. `always`: also for who has switched the display off. */
@@ -123,6 +130,8 @@ export class Hud {
     this.showHelps();
     if (this.toastUntil < 0) this.toastUntil = now + TOAST_SECONDS * 1000;
     else if (!this.toastEl.hidden && now > this.toastUntil) this.toastEl.hidden = true;
+    if (this.passUntil < 0) this.passUntil = now + TOAST_SECONDS * 1000;
+    else if (!this.passEl.hidden && now > this.passUntil) this.passEl.hidden = true;
     if (this.hintUntil === 0) this.hintUntil = now + HINT_SECONDS * 1000;
     const hide = !this.hintsShown || this.hintText === '' || (!this.hintStays && now > this.hintUntil);
     if (this.hintEl.hidden !== hide) this.hintEl.hidden = hide;

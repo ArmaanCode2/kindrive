@@ -14,16 +14,13 @@
 
 .blind-team {
   position: absolute;
-  left: 16px;
+  left: 20px;
   top: 16px;
   display: flex;
   flex-direction: column;
   gap: 3px;
   max-width: 200px; /* (beside the sign with place and time) */
-  padding: 7px 12px;
-  background: var(--asphalt);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  text-shadow: var(--on-road);
 }
 
 .blind-hearts {
@@ -32,9 +29,10 @@
 }
 
 .blind-hearts svg {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   fill: #e5484d;
+  filter: drop-shadow(0 0 2px rgb(7 10 14 / 90%));
 }
 
 .blind-hearts svg.lost {
@@ -48,7 +46,7 @@
 }
 
 .blind-line {
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.25;
   color: var(--text);
 }
@@ -61,20 +59,20 @@
 .blind-notes {
   position: absolute;
   left: 50%;
-  top: 96px;
+  top: 62px;
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  width: max-content;
   transform: translateX(-50%);
-  min-width: 280px;
-  padding: 8px 20px 10px;
   text-align: center;
-  background: var(--sign);
-  border-radius: 12px;
-  box-shadow: inset 0 0 0 3px var(--sign), inset 0 0 0 5px var(--text);
   font-variant-numeric: tabular-nums;
+  text-shadow: var(--on-road);
 }
 
 /* Points and news: below the notes. */
-.guiding .hud-toast {
-  top: max(31%, 188px);
+body.guiding:has(.run-race) .hud-toast {
+  top: 106px;
 }
 
 .blind-note {
@@ -84,7 +82,7 @@
 }
 
 .blind-after {
-  font-size: 15px;
+  font-size: 17px;
 }
 
 /* A tap: a hand on that side. */
@@ -120,20 +118,16 @@
 }
 
 /* A narrow window: the sign with place and time comes over from the middle, and the players' list needs the right side. */
-@media (max-width: 960px) {
+@media (max-width: 900px) {
   .blind-team {
-    top: 104px;
+    left: 16px;
+    top: 110px;
   }
 
   .blind-notes {
     left: 16px;
-    top: 186px;
     transform: none;
-    max-width: calc(100vw - 300px);
-  }
-
-  .guiding .hud-toast {
-    top: max(31%, 280px);
+    max-width: calc(100vw - 250px);
   }
 }
 

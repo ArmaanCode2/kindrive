@@ -1,5 +1,5 @@
 // Two Drivers with three players in Brave: Ann steers, Ben has the pedals, Cid sits in the back. The words at the start, the sign, a useless key, a crash and its card,
-// Ben leaves and Cid moves up, Cid leaves and Ann has it all.
+// Ben leaves, and ten seconds later the game stops for all.
 // TIER=high|mid|low SKY=clear-day|clear-night|... BASE=http://127.0.0.1:5173 node temp/tools/duo.mjs name. Needs the page server and the room (8787) of the same commit. About 90 s.
 import { pathToFileURL } from 'node:url';
 import { mkdirSync } from 'node:fs';
@@ -27,7 +27,7 @@ try {
   await ben.keyboard.up('w'); await ben.keyboard.down('s'); await ben.waitForTimeout(500); await Promise.all([shot(ann, 'brake-0'), shot(ben, 'brake-1')]); const b = await state(ann); ok('and brakes', b.brake > 0.9, JSON.stringify(b.brake)); await ben.keyboard.up('s'); await ben.keyboard.down('w'); await ben.waitForTimeout(1800);
   await ann.evaluate(() => { __game.sim.car.body.setLinvel({ x: 60, y: 0, z: 30 }, true); }); await until(ann, () => __app.currentSession.team?.hits === 1, null, 9000).catch(() => ok('a hit costs a heart', false)); await ann.waitForTimeout(900); await Promise.all(all.map((p, i) => shot(p, `crash-${i}`)));
   await until(ann, () => !__game.crash.flow.crashed, null, 12000); await ann.waitForTimeout(1200); await shot(ann, 'back');
-  await ben.close(); await until(cid, () => __app.currentSession.duoPart === 'pedals', null, 20000); await cid.waitForTimeout(400); await Promise.all([shot(ann, 'moved-0'), shot(cid, 'moved-2')]); console.log('Cid', JSON.stringify(await state(cid)), 'Ann', JSON.stringify(await state(ann)));
-  await cid.bringToFront(); await cid.keyboard.down('w'); await cid.waitForTimeout(2500); ok('Cid drives on', (await state(ann)).gas === 1); await cid.close(); await ann.waitForTimeout(3000); await shot(ann, 'nobody'); for (let i = 0; i < 40; i++) { const g = await ann.evaluate(() => { const s = __app.currentSession; return { kmh: Math.round(__game.sim.snapshot.speed * 3.6), hits: s.team?.hits, alone: s.team?.alone === true, line: document.querySelector('.duo-line, .duo-team')?.innerText.replace(/\s+/g, ' ') }; }); console.log('nobody', JSON.stringify(g)); if (g.alone) break; await ann.waitForTimeout(700); } await ann.waitForTimeout(500); await shot(ann, 'alone');
-  await ann.bringToFront(); await ann.keyboard.down('w'); await ann.waitForTimeout(1500); const last = await state(ann); ok('Ann has it all', last.gas === 1, JSON.stringify(last)); await shot(ann, 'alone-drives');
+  await ben.close(); await ann.waitForTimeout(2500); await Promise.all([shot(ann, 'gone-0'), shot(cid, 'gone-2')]); console.log('gone', JSON.stringify(await state(ann)));
+  await until(ann, () => __app.currentSession.state.room.phase === 'lobby', null, 12000); await ann.locator('.panel.results:visible').waitFor({ timeout: 15000 }); await shot(ann, 'stopped');
+  const end = await ann.evaluate(() => document.querySelector('.panel.results').innerText.replace(/\s+/g, ' ')); ok('the game stops for all', /Stopped: Ben was gone/.test(end), end.slice(0, 200)); ok('and nothing of it stays', await ann.evaluate(() => !document.body.classList.contains('duo-on')));
 } catch (e) { bad++; console.log('ERROR', String(e?.stack ?? e).slice(0, 900)); } finally { console.log(errors.length ? [...new Set(errors)].slice(0, 8).join('\n') : 'no errors', bad ? `${bad} BAD` : 'all ok'); console.log(`${pics.length} pictures`); await browser.close(); }

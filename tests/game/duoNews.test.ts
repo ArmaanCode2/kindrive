@@ -34,8 +34,8 @@ describe('who has which part', () => {
   });
 
   it('reads it in big words before the start', () => {
-    expect(roleWords('steer', 'Ann', 'Ben')).toEqual(['You steer', 'Ben has gas and brake. Say early what you need']);
-    expect(roleWords('pedals', 'Ann', 'Ben')).toEqual(['You have gas and brake', 'Ann steers. The handbrake is yours, too']);
+    expect(roleWords('steer', 'Ann', 'Ben')).toEqual(['You steer', 'Ben has gas and brake']);
+    expect(roleWords('pedals', 'Ann', 'Ben')).toEqual(['You have gas and brake', 'Ann steers']);
     expect(roleWords('back', 'Ann', 'Ben')).toEqual(['You sit in the back', 'Ann steers, Ben has gas and brake']);
   });
 
@@ -55,11 +55,11 @@ describe('who has which part', () => {
 });
 
 describe('the news of a run', () => {
-  const ride = 'You ride along. Tell them what you see', back = 'Back on the road in a moment', gears = 'The gears change by themselves | One thing less to argue about';
+  const ride = 'You ride along. Tell them what you see', gears = 'The gears change by themselves | One thing less to argue about';
   const STORY: Record<string, { you: number; keys: string[]; heart: string; end: string }> = {
-    'at the wheel': { you: 0, keys: ['Ben has gas and brake | You steer. Tell them when to brake', gears], heart: `A heart is gone | 2 are left. ${back}`, end: 'Out of hearts | That was the last one' },
-    'at the pedals': { you: 1, keys: ['Ann has the wheel | You have gas and brake. Tell them where to go', gears], heart: `A heart is gone | 2 are left. ${back}`, end: 'Out of hearts | That was the last one' },
-    'in the back': { you: 2, keys: [`Ben has gas and brake | ${ride}`, `Ann has the wheel | ${ride}`], heart: `A heart is gone | 2 are left. ${back}`, end: 'Out of hearts | That was the last one' },
+    'at the wheel': { you: 0, keys: ['Ben has gas and brake | You steer. Tell them when to brake', gears], heart: `A heart is gone | 2 are left`, end: 'Out of hearts | That was the last one' },
+    'at the pedals': { you: 1, keys: ['Ann has the wheel | You have gas and brake. Tell them where to go', gears], heart: `A heart is gone | 2 are left`, end: 'Out of hearts | That was the last one' },
+    'in the back': { you: 2, keys: [`Ben has gas and brake | ${ride}`, `Ann has the wheel | ${ride}`], heart: `A heart is gone | 2 are left`, end: 'Out of hearts | That was the last one' },
     'in another car': { you: 4, keys: ['Dan has the wheel | You have gas and brake. Tell them where to go', gears], heart: 'Ann lost a heart | 2 left', end: 'Ann is out | No hearts left' },
   };
   it.each(Object.entries(STORY))('%s: each thing once', (_, want) => {
@@ -68,7 +68,7 @@ describe('the news of a run', () => {
     hear(...want.keys)(r.go(6000, ALL));
     hear()(r.go(6000, ALL));
     r.teams[0].hits = 1; hear(want.heart)(r.go());
-    r.f.stop = { id: 1, at: r.f.startMs + 10_000 }; hear('Ben is gone | The game waits 10 s for them')(r.go()); r.f.stop = null; hear('Ben is back | Drive on')(r.go());
+    r.f.stop = { id: 1, at: r.f.startMs + 10_000 }; hear('Ben is gone | The game stops unless they come back')(r.go()); r.f.stop = null; hear('Ben is back | Drive on')(r.go());
     // The last heart: the car is out, and whoever rode in it watches.
     r.teams[0].hits = 3; r.players[0].status = 'out';
     for (const p of [r.players[1], r.players[2]]) { p.status = 'spectating'; p.seat = null; }
@@ -91,7 +91,7 @@ describe('the news of a run', () => {
 
   it('our own news first, one after the other, and a key never over them', () => {
     const r = run(0); r.go(4000); r.teams.reverse(); for (const t of r.teams) t.hits = 1;
-    expect(r.go(1000, DUO_KEYS.pedals)).toEqual([`A heart is gone | 2 are left. ${back}`]);
+    expect(r.go(1000, DUO_KEYS.pedals)).toEqual([`A heart is gone | 2 are left`]);
     expect(r.go(1500)).toEqual(['Dan lost a heart | 2 left']);
     r.go(); expect(r.go(500, DUO_KEYS.pedals)).toEqual(['Ben has gas and brake | You steer. Tell them when to brake']);
   });
@@ -103,7 +103,7 @@ describe('the news of a run', () => {
 
   it('with endless respawns the hits are counted', () => {
     const r = run(1, -2500, { endless: true }); r.go(4000); r.teams[0].hits = 4; r.teams[1].hits = 1;
-    expect(r.go(5000)).toEqual([`Hit number 4 | 5 seconds lost. ${back}`, 'Dan had a hit | Number 1']);
+    expect(r.go(5000)).toEqual([`Hit number 4 | 5 seconds lost`, 'Dan had a hit | Number 1']);
   });
 });
 

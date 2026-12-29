@@ -55,7 +55,7 @@ export interface BombSign {
 }
 
 /** A message stays for so long (Hud.tell), and nothing else comes meanwhile, ms; a hint waits a little longer. */
-export const NEED_MS = 1700;
+export const NEED_MS = 2200;
 const HINT_MS = 500;
 /** Whoever comes in later than this hears nothing of what was; and what could not be said for so long is not said any more. */
 const JUST_MS = 3000, STALE_MS = 4000;
@@ -163,8 +163,12 @@ export class BombNews {
     if (h !== null && !ended && h.ms > this.hold) {
       const mine = h.slot === s.you;
       if (mine || s.t - h.ms <= STALE_MS) {
-        if (this.may(s, mine ? MINE : h.by === s.you ? GAVE : OTHERS)) { this.hold = h.ms; if (mine) this.mine(s, b, h); else this.theirs(s, b, h); }
-        return true;
+        // (Who else has it now, and where they are, stands on the sign. It is said only to those who gave it or got it.)
+        if (!mine && h.by !== s.you) this.hold = h.ms;
+        else {
+          if (this.may(s, mine ? MINE : GAVE)) { this.hold = h.ms; if (mine) this.mine(s, h); else this.theirs(s, h); }
+          return true;
+        }
       }
       this.hold = h.ms;
     }
@@ -205,34 +209,30 @@ export class BombNews {
     }
     const n = b.tied !== undefined ? bits(b.tied) : bits(s.still & ~(1 << h.slot)), left = n === 1 || (b.tied === undefined && b.won >= 0 && b.won !== h.slot) ? 'One is left' : n === 0 ? 'Nobody is left' : `${n} are left`; // (the round is over already as they read it, and nobody has a car any more)
     if (!h.bang) this.tell(s, `${s.name(h.slot)} left with the bomb`, left, OTHERS);
-    else this.tell(s, `${s.name(h.slot)} blew up`, h.by < 0 ? left : `The bomb came from ${h.by === s.you ? 'you' : s.name(h.by)}. ${left}`, OTHERS);
+    else this.tell(s, `${s.name(h.slot)} blew up`, h.by < 0 ? left : `${h.by === s.you ? 'You gave it to them' : `It came from ${s.name(h.by)}`}. ${left}`, OTHERS);
   }
 
   /**
    * We have it now. A hit, or we crashed or hid the page right in front of the bomb car: that passes it on as well, and the room does not say
    * which it was. So the words are true for both; they give the rule to whoever lies there, the first time.
    */
-  private mine(s: Readonly<BombSeen>, b: Readonly<BombState>, h: Readonly<Hold>): void {
+  private mine(s: Readonly<BombSeen>, h: Readonly<Hold>): void {
     const down = ((s.down >> s.you) & 1) === 1, hid = h.ms > this.hidFrom && h.ms <= this.hidTo;
     let small = 'Hit another car to pass it on';
     if (h.by >= 0) {
       if (down && !this.knowsCrash) { this.knowsCrash = true; small = 'A crash in front of it does not save you'; }
       else if (hid && !this.knowsHiding) { this.knowsHiding = true; small = 'Hiding the page does not save you'; }
-      else if (!down) small = bits(s.still) <= 2 ? 'You can hit back in 3 s' : 'Hit somebody else. Hitting back only after 3 s';
+      else if (!down) small = bits(s.still) <= 2 ? 'You can hit back in 3 s' : 'Hit somebody else, or them after 3 s';
     }
     if (down && small.startsWith('Hit')) small = 'The timer runs on until you are back';
-    this.tell(s, h.by >= 0 ? `${s.name(h.by)} gave you the bomb` : b.n > 1 ? 'The next bomb is yours' : 'You have the bomb!', small, MINE);
+    this.tell(s, h.by >= 0 ? `${s.name(h.by)} gave you the bomb` : 'The bomb is yours', small, MINE);
   }
 
-  /** Somebody else has it now. */
-  private theirs(s: Readonly<BombSeen>, b: Readonly<BombState>, h: Readonly<Hold>): void {
-    const name = s.name(h.slot), where = this.place(s, h.slot);
-    if (h.by >= 0 && h.by === s.you) {
-      let small = bits(s.still) <= 2 ? 'Get away: they can hit back in 3 s' : 'Get away from them';
-      if (((s.down >> h.slot) & 1) === 1 && !this.knowsCrash) { this.knowsCrash = true; small = 'Their crash did not save them'; }
-      this.tell(s, `You passed it to ${name}`, small, GAVE);
-    } else if (h.by >= 0) this.tell(s, `${name} has the bomb now`, `From ${s.name(h.by)}${where === '' ? '' : `, ${where[0].toLowerCase()}${where.slice(1)}`}`, OTHERS);
-    else this.tell(s, b.n > 1 ? `${name} gets the next bomb` : `${name} has the bomb`, where, OTHERS);
+  /** We have passed it on. */
+  private theirs(s: Readonly<BombSeen>, h: Readonly<Hold>): void {
+    let small = bits(s.still) <= 2 ? 'Get away: they can hit back in 3 s' : 'Get away from them';
+    if (((s.down >> h.slot) & 1) === 1 && !this.knowsCrash) { this.knowsCrash = true; small = 'Their crash did not save them'; }
+    this.tell(s, `You passed it to ${s.name(h.slot)}`, small, GAVE);
   }
 
   /** What helps whoever has never played it, once each, and only while there is nothing else to read. */
@@ -244,7 +244,7 @@ export class BombNews {
       const d = z - s.z[h.slot];
       if (this.knowsChase || s.now < this.until + HINT_MS || ((s.down >> h.slot) & 1) === 1 || !(d > BESIDE_M && d < CLOSE_M) || noHitBack(b, you, h.slot, s.t)) return;
       this.knowsChase = true;
-      this.tell(s, 'The bomb is behind you', 'Brake or dodge. A crash does not save you', OTHERS);
+      this.tell(s, 'The bomb is behind you', 'Dodge. A crash does not save you', OTHERS);
       return;
     }
     const wait = h.by >= 0 ? h.ms + NO_BACK_MS - s.t : 0;

@@ -64,6 +64,8 @@ There are four cameras: low and close behind the car, chase, cockpit and wide. W
 
 Outside the car a round dial shows the revs with a needle, the gear in its middle (the ring lights up when it is time for the next one), TCR and ABS (white while they hold a wheel, struck out when you have switched them off), the speed, and how far you have come. Inside, the car's own instruments do that.
 
+While you drive, everything else you may want to read stands at the top: one line for what counts right now (place and way, or the bomb), and below it one line of news. The road stays free. Points for close passes appear over the dial. The most important keys are shown for ten seconds at the start of a drive; the settings (**Controls**) list them all.
+
 ## Points and records
 
 Pass another car with less than a metre between you, at 60 km/h or more and faster than it, and you get points: more the closer and the faster. The next close pass within six seconds counts double, the one after it three times, up to five times. A hard hit ends the row.
@@ -129,6 +131,7 @@ For 2 to 8 drivers. Five seconds after the start one of you, picked at random, h
 - The edges of the bomb car's picture glow, it ticks faster and faster, and a gamepad ticks along. Everybody else reads who has it, how far away, and whether ahead or behind.
 - If nobody is within 200 m ahead of the bomb car, R (gamepad: Back) puts it 30 m behind the nearest player.
 - A crash is no way out. The bomb car comes back with the bomb while the timer runs on, and whoever crashes or hides the page with the bomb car up to 30 m behind them gets it.
+- After 10 minutes the round is over: the last bomb goes off then at the latest, and everybody still in wins.
 - 5 seconds after a bang the next bomb goes to one of those who are left. Whoever is out can watch or ride along, in the bomb car too.
 - Bumping and [endless respawns](#endless-respawns) are always on here. The leader picks the traffic; in rush hour with many players far fewer bombs are passed on in time.
 
@@ -139,7 +142,7 @@ One car, two drivers: one steers, the other one has gas and brake. For 2 to 8 pe
 - Before the start everybody reads which part is theirs, and a small sign shows both inputs to all in the car all the time. The gears change by themselves. After each round the seats move on by one.
 - Everybody sees the road from inside the car, until the gate.
 - A hard hit costs one of three hearts and 5 seconds. Afterwards a card says what the two of you did just before it. No car is faster than 200 km/h.
-- If the one with the pedals leaves, or hides the page, the car brakes gently. After 10 seconds whoever sits in the back moves up. With nobody left there, whoever steers gets the pedals too, and the run no longer counts.
+- If somebody loses the connection, or one of the two in front hides the page, everybody reads who is missing. After 10 seconds the game stops, for all teams, and nobody wins but a team that is through the gate already. Whoever leaves the car stops it at once.
 - With [endless respawns](#endless-respawns) hearts do not run out. With one team alone your best time for each length is kept in your browser.
 
 ## Party night

@@ -34,24 +34,24 @@ function round(pages: ReturnType<typeof page>[]): void {
 describe('a whole round', () => {
   it('for a driver who gets it, gives it on, and goes out in the end', () => {
     const p = page(0); round([p]); calm(p);
-    expect(p.big).toEqual(['Ben has the bomb', 'Ben gave you the bomb', 'You passed it to Cem', 'Cem blew up', 'The next bomb is yours', 'The bomb went off', 'Ben wins']);
-    expect(p.said[1].small).toBe('Hit somebody else. Hitting back only after 3 s'); expect(p.said[3].small).toBe('The bomb came from you. 2 are left'); expect(p.said[5].small).toBe('You are out');
-    expect(p.said.map((m) => m.sure)).toEqual([false, true, false, false, true, true, false]); expect(p.sounds).toEqual(['over', 'go']);
+    expect(p.big).toEqual(['Ben gave you the bomb', 'You passed it to Cem', 'Cem blew up', 'The bomb is yours', 'The bomb went off', 'Ben wins']);
+    expect(p.said[0].small).toBe('Hit somebody else, or them after 3 s'); expect(p.said[2].small).toBe('You gave it to them. 2 are left'); expect(p.said[4].small).toBe('You are out');
+    expect(p.said.map((m) => m.sure)).toEqual([true, false, false, true, true, false]); expect(p.sounds).toEqual(['over', 'go']);
   });
   it('for the one who wins', () => {
     const p = page(1); p.s.z = [1000, 5000, 700]; round([p]); calm(p);
-    expect(p.big).toEqual(['You have the bomb!', 'You passed it to Ann', 'Cem has the bomb now', 'Cem blew up', 'Ann gets the next bomb', 'Ann blew up', 'You win!'].flatMap((t, i) => (i === 1 ? ['Nobody is ahead', t] : [t])));
+    expect(p.big).toEqual(['The bomb is yours', 'You passed it to Ann', 'Cem blew up', 'Ann blew up', 'You win!'].flatMap((t, i) => (i === 1 ? ['Nobody is ahead', t] : [t])));
     expect(p.said.find((m) => m.big === 'Nobody is ahead')!.small).toBe('R puts you behind Ann');
     expect(p.last).toBe('You win! | You are the last one left'); expect(p.sounds).toEqual(['go']);
   });
   it('for a rider and for a watcher, whose picture is later: the same story, and how far it is from the car they see', () => {
     const rider = page(3, { me: 1, part: 'rider' }, 150), watcher = page(3, { me: 2, part: 'watcher' }, 200); round([rider, watcher]);
     for (const p of [rider, watcher]) {
-      calm(p); expect(p.big).toEqual(['Ben has the bomb', 'Ann has the bomb now', 'Cem has the bomb now', 'Cem blew up', 'Ann gets the next bomb', 'Ann blew up', 'Ben wins']);
+      calm(p); expect(p.big).toEqual(['Cem blew up', 'Ann blew up', 'Ben wins']);
       expect(p.said.every((m) => !m.sure)).toBe(true);
     }
-    expect(rider.said[1].small).toBe('From Ben, 80 m behind you'); expect(watcher.said[1].small).toBe('From Ben, 300 m ahead of Cem'); expect(rider.said[3].small).toBe('The bomb came from Ann. 2 are left');
-    expect(rider.said[0].at - 105_000).toBeGreaterThanOrEqual(150);
+    expect(rider.said[0].small).toBe('It came from Ann. 2 are left');
+    expect(rider.said[0].at - 144_200).toBeGreaterThanOrEqual(150);
   });
   it('and nothing at all in a mode without a bomb', () => { const p = page(0); p.run(null, 0, 60_000); expect(p.said).toEqual([]); expect(p.sounds).toEqual([]); expect(p.sign.on).toBe(false); });
 });
@@ -76,9 +76,9 @@ describe('who gets it lying there or hidden', () => {
 describe('one at a time', () => {
   it('what is about us comes at once, what is not waits; and whatever was overtaken is left out', () => {
     const p = page(0), b = newBomb(3); p.run(b, 0, 5000); draw(b, 1, 5000); p.run(b, 5000, 5300); pass(b, 0, 5300); p.run(b, 5300, 5400);
-    expect(p.big).toEqual(['Ben has the bomb', 'Ben gave you the bomb']);
+    expect(p.big).toEqual(['Ben gave you the bomb']);
     const q = page(0), c = newBomb(3); q.run(c, 0, 5000); draw(c, 1, 5000); q.run(c, 5000, 5300); pass(c, 2, 5300); q.run(c, 5300, 5600); pass(c, 1, 8400); q.run(c, 8400, 12_000);
-    expect(q.big).toEqual(['Ben has the bomb', 'Ben has the bomb now']); calm(q);
+    expect(q.big).toEqual([]); expect(q.sign.who).toBe('Ben has the bomb');
   });
   it('two left: they may hit back, and after a pass one gets away', () => {
     const p = page(0, { still: 0b011 }), b = newBomb(2); p.run(b, 0, 5000); draw(b, 1, 5000); p.run(b, 5000, 9000); pass(b, 0, 9000); p.run(b, 9000, 9100); expect(p.last).toBe('Ben gave you the bomb | You can hit back in 3 s');
@@ -90,7 +90,7 @@ describe('one at a time', () => {
   });
   it('whoever comes in the middle hears nothing old, and another run begins anew', () => {
     const p = page(0), b = newBomb(3); draw(b, 1, 5000); p.run(b, 14_000, 16_000); expect(p.said).toEqual([]); expect(p.sign.who).toBe('Ben has the bomb');
-    p.run(null, 16_000, 17_000); p.s.runId = 2; const c = newBomb(3); draw(c, 1, 5000); p.run(c, 4000, 6000); expect(p.big).toEqual(['Ben has the bomb']);
+    p.run(null, 16_000, 17_000); p.s.runId = 2; const c = newBomb(3); draw(c, 1, 5000); p.run(c, 4000, 6000); expect(p.big).toEqual([]); pass(c, 0, 6000); p.run(c, 6000, 6500); expect(p.big).toEqual(['Ben gave you the bomb']);
   });
 });
 
@@ -100,12 +100,12 @@ describe('hints', () => {
     expect(p.big.filter((t) => t === 'Too soon!')).toHaveLength(1); expect(p.last).toMatch(/^Too soon! \| You can hit Ben in [12] s$/);
   });
   it('the others brake or dodge; and a runner learns what to do when it is right behind', () => {
-    const p = page(1); p.s.z = [1120, 1080, 700]; const b = newBomb(3); draw(b, 1, 5000); p.run(b, 4000, 20_000); expect(p.big).toEqual(['You have the bomb!', 'They will brake or dodge']);
-    const q = page(0); q.s.z = [1120, 1080, 700]; q.run(b, 4000, 20_000); expect(q.big).toEqual(['Ben has the bomb', 'The bomb is behind you']); expect(q.last).toContain('A crash does not save you');
+    const p = page(1); p.s.z = [1120, 1080, 700]; const b = newBomb(3); draw(b, 1, 5000); p.run(b, 4000, 20_000); expect(p.big).toEqual(['The bomb is yours', 'They will brake or dodge']);
+    const q = page(0); q.s.z = [1120, 1080, 700]; q.run(b, 4000, 20_000); expect(q.big).toEqual(['The bomb is behind you']); expect(q.last).toContain('A crash does not save you');
   });
   it('none while one lies there, and none about R when somebody is ahead', () => {
-    const p = page(1, { down: 0b010 }); p.s.z = [500, 1080, 700]; const b = newBomb(3); draw(b, 1, 5000); p.run(b, 4000, 15_000); expect(p.big).toEqual(['You have the bomb!']);
-    const q = page(1); q.s.z = [1230, 1080, 700]; q.run(b, 4000, 15_000); expect(q.big).toEqual(['You have the bomb!']);
+    const p = page(1, { down: 0b010 }); p.s.z = [500, 1080, 700]; const b = newBomb(3); draw(b, 1, 5000); p.run(b, 4000, 15_000); expect(p.big).toEqual(['The bomb is yours']);
+    const q = page(1); q.s.z = [1230, 1080, 700]; q.run(b, 4000, 15_000); expect(q.big).toEqual(['The bomb is yours']);
   });
 });
 

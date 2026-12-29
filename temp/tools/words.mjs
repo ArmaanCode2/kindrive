@@ -24,7 +24,7 @@ const boxes = (p) => p.evaluate(() => { const list = []; const go = (e) => { if 
 /** The road from behind the car or over the wheel: the middle of the picture, from under the signs down. */
 const overRoad = (b) => b.x + b.w > W * 0.25 && b.x < W * 0.75 && b.y + b.h > Math.max(H * 0.16, 112);
 const report = async (p, what) => { const list = await boxes(p), over = list.filter(overRoad), share = list.reduce((n, b) => n + b.w * b.h, 0) / (W * H) * 100; console.log(`${what}: ${share.toFixed(1)} % of the picture${over.length ? `, OVER THE ROAD: ${over.map((b) => `${b.n} "${b.t}" ${Math.round(b.y)}-${Math.round(b.y + b.h)}`).join('; ')}` : ''}`); for (const [i, a] of list.entries()) for (const b of list.slice(i + 1)) if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 2 && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 2) console.log(`  on top of each other: ${a.n} and ${b.n}`); if (over.length) bad++; };
-const WORDS = { race: ['Slipstream', 'Less wind behind another car: catch up, then pull out'], last: ['Cid is out', '3 cars left'], chase: ['You caught Ann!', '2 are still free'], copilot: ['A heart is gone', '2 are left. Back on the road in a moment'], duo: ['A heart is gone', '2 are left. Back on the road in a moment'] };
+const WORDS = { race: ['Slipstream', 'Catch up, then pull out'], last: ['Cid is out', '3 cars left'], chase: ['You caught Ann!', '2 are still free'], copilot: ['A heart is gone', '2 are left'], duo: ['A heart is gone', '2 are left'] };
 try {
   const size = { width: W, height: H }, [ann, ben] = await Promise.all([page('Ann', size), page('Ben', size)]);
   await ann.goto(`${base}/?tier=${tier}&sky=${sky}`); await ann.getByPlaceholder('What friends call you').fill('Ann', { timeout: 60000 }); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//);
@@ -33,7 +33,7 @@ try {
     await ann.locator('[data-act=mode]').selectOption(mode); await until(ben, (m) => document.querySelector('[data-act=mode]')?.value === m, mode, 25000);
     const before = await ann.evaluate(() => __app.currentSession.state.room.run?.runId ?? -1);
     await Promise.all([ann, ben].map((p) => p.locator('[data-act=ready]:visible, [data-act=results-ready]:visible').first().click({ timeout: 20000 })));
-    await Promise.all([ann, ben].map((p) => until(p, (id) => { const s = __app.currentSession; return s.state.room.run && s.state.room.run.runId !== id && s.runMs() > 300; }, before, 60000)));
+    await Promise.all([ann, ben].map((p) => until(p, (id) => { const s = __app.currentSession; return s.state.room.run && s.state.room.run.runId !== id; }, before, 40000)));
     if (mode === modes[0]) await Promise.all([autopilot(ann, -2.9), autopilot(ben, -6.2)]);
     await Promise.all([ann, ben].map((p) => p.keyboard.down('w')));
     await until(ann, (ms) => __app.currentSession.runMs() > ms, mode === 'bomb' ? 5400 : 3000);

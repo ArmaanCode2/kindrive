@@ -17,35 +17,29 @@
   position: absolute;
   inset: 0;
   opacity: 0.5;
-  box-shadow: inset 0 0 84px 12px rgb(226 48 22 / 85%);
+  box-shadow: inset 0 0 60px 6px rgb(226 48 22 / 80%);
   will-change: opacity;
 }
 
-/* Where a race has its places: there are none in this mode. It ends above the short messages. */
+/* Where a race has its places: there are none in this mode. One line, and under it how much of the time is left. */
 .bomb-sign {
   position: absolute;
-  left: min(50%, calc(100vw - 566px)); /* (never under the settings button, beside the list of players) */
-  top: 16px;
+  left: 50%;
+  top: 12px;
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
-  column-gap: 10px;
-  box-sizing: border-box;
-  width: 400px;
-  padding: 7px 16px 10px 12px;
-  background: var(--asphalt);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  column-gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 460px); /* (the list of players stands on the right) */
   transform: translateX(-50%);
-}
-
-.bomb.mine .bomb-sign {
-  border-color: #ff7a6b;
+  text-shadow: var(--on-road);
 }
 
 .bomb-icon {
-  width: 34px;
-  height: 34px;
+  width: 26px;
+  height: 26px;
+  filter: drop-shadow(0 0 2px rgb(7 10 14 / 90%));
 }
 
 .bomb-icon .body {
@@ -70,8 +64,8 @@
 }
 
 .bomb-time {
-  min-width: 56px;
-  font-size: 48px;
+  min-width: 38px;
+  font-size: 34px;
   line-height: 1;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -87,19 +81,22 @@
 }
 
 .bomb-words {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
   min-width: 0;
 }
 
 .bomb-who,
 .bomb-where {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
 }
 
 .bomb-who {
-  font-size: 18px;
+  font-size: 19px;
   line-height: 1.25;
 }
 
@@ -118,11 +115,11 @@
 .bomb-bar {
   grid-column: 1 / -1;
   display: block;
-  height: 6px;
-  margin-top: 6px;
+  height: 3px;
+  margin-top: 3px;
   overflow: hidden;
-  background: rgb(255 255 255 / 16%);
-  border-radius: 3px;
+  background: rgb(7 10 14 / 45%);
+  border-radius: 2px;
 }
 
 .bomb.wait .bomb-bar {
@@ -144,13 +141,11 @@
   position: absolute;
   left: 0;
   top: 0;
-  max-width: 180px;
-  padding: 4px 11px 5px;
+  max-width: 160px;
   text-align: center;
   white-space: nowrap;
-  color: #fff;
-  background: #b3261a;
-  border-radius: 9px;
+  color: #ffb3a8;
+  text-shadow: var(--on-road);
   will-change: transform;
 }
 
@@ -158,7 +153,7 @@
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1.15;
 }
 
@@ -167,53 +162,26 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A narrow window: from the left edge to the settings button, and two lines for the words. */
-@media (max-width: 910px) {
+/* A narrow window: from the left edge, and two lines for the words. */
+@media (max-width: 900px) {
   .bomb-sign {
     left: 16px;
-    width: min(400px, calc(100vw - 340px));
+    max-width: calc(100vw - 250px);
     transform: none;
   }
-}
 
-@media (max-width: 660px) {
-  .bomb-sign {
+  .bomb-words {
     display: block;
-    min-width: 130px;
-    padding: 6px 10px 9px;
-  }
-
-  .bomb-icon {
-    display: none;
-  }
-
-  .bomb-time {
-    display: block;
-    font-size: 36px;
-    text-align: left;
   }
 
   .bomb-who,
   .bomb-where {
-    font-size: 14px;
-    white-space: normal;
+    display: block;
+    font-size: 15px;
+    line-height: 1.2;
   }
-}
 
-/* The short messages below the sign, on one line, so that the car and its bomb stay in sight. */
-@media (max-width: 660px) {
   body:has(.bomb:not([hidden])) .hud-toast {
-    top: max(15%, 126px);
-    width: max-content;
-    max-width: calc(100vw - 32px);
-    padding: 4px 12px 5px;
-  }
-
-  body:has(.bomb:not([hidden])) .hud-toast b {
-    font-size: 21px;
-  }
-
-  body:has(.bomb:not([hidden])) .hud-toast span {
-    font-size: 14px;
+    top: 78px;
   }
 }

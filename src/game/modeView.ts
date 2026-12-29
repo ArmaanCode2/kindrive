@@ -150,7 +150,7 @@ export class ModeView {
     this.stage.race(shown);
 
     const inDanger = clock && !g.viewing && at === n && runMs > WARN_FROM_MS && ahead !== null, seconds = Math.ceil(left / 1000);
-    if (inDanger) this.stage.alarm('last', seconds <= BEEP_LAST, 'You are last', `Pass ${nameOf(ahead!.id)}: ${metres(gap)}. You go out in ${seconds} s`);
+    if (inDanger) this.stage.alarm('last', seconds <= BEEP_LAST, 'You are last', `Pass ${nameOf(ahead!.id)}: ${metres(gap)}, ${seconds} s left`);
     else this.stage.alarm('');
     if (clock && seconds !== this.beeped) {
       this.beeped = seconds;
@@ -214,15 +214,15 @@ export class ModeView {
       if (c.hits > this.hits[c.slot]) {
         this.hits[c.slot] = c.hits;
         const left = HEARTS - c.hits;
-        if (run.endless) stage.tell(ours ? `Hit number ${c.hits}` : `${names} had a hit`, ours ? '5 seconds lost. Back on the road in a moment' : `Number ${c.hits}`);
+        if (run.endless) stage.tell(ours ? `Hit number ${c.hits}` : `${names} had a hit`, ours ? '5 seconds lost' : `Number ${c.hits}`);
         else if (left <= 0) { this.ended[c.slot] = 1; stage.tell(ours ? 'Out of hearts' : `${names} is out`, ours ? 'That was the last one' : 'No hearts left'); }
-        else stage.tell(ours ? 'A heart is gone' : `${names} lost a heart`, ours ? `${left === 1 ? 'One is left' : `${left} are left`}. Back on the road in a moment` : `${left} left`);
+        else stage.tell(ours ? 'A heart is gone' : `${names} lost a heart`, ours ? left === 1 ? 'One is left' : `${left} are left` : `${left} left`);
         stage.sound(ours ? 'over' : 'leave');
       }
       if (this.ended[c.slot] === 1) continue;
       if (c.alone || !here) {
         this.ended[c.slot] = 1;
-        if (c.alone) stage.tell(ours ? 'Nobody is left to guide' : `${names} has no guide any more`, ours ? 'You can see again, but this run does not count' : 'Their run does not count');
+        if (c.alone) stage.tell(ours ? 'Nobody is left to guide' : `${names} has no guide any more`, ours ? 'This run does not count' : 'Their run does not count');
       } else if (at >= 0 && at !== this.guide[c.slot]) {
         if (this.guide[c.slot] >= 0) stage.tell(at === session.you ? 'You guide now' : `${nameIn(players, at)} guides now`, ours ? 'Sees the road and says where to go' : names);
         this.guide[c.slot] = at;
@@ -312,7 +312,7 @@ export class ModeView {
     const s = sight.secondsLeft(me), hurry = s <= HURRY_S, wait = sight.waits(me);
     if (wait > 0) { this.behindMs = 0; return stage.alarm('police', false, `The clock waits at ${s}`, sight.stands(me) ? 'Until you have passed the police' : `Keep the police off for ${Math.ceil(wait / 1000)} s`, sight.share(me)); }
     this.behindMs = ms;
-    stage.alarm('police', hurry, hurry ? 'SHAKE THEM OFF!' : 'POLICE BEHIND YOU', g.viewing ? `${nameIn(players, me)} joins them in ${s}` : `You join them in ${s}`, sight.share(me));
+    stage.alarm('police', hurry, hurry ? 'Shake them off!' : 'Police behind you', g.viewing ? `${nameIn(players, me)} joins them in ${s}` : `You join them in ${s}`, sight.share(me));
     if (s !== this.beeped && !g.viewing) { this.beeped = s; stage.sound('count'); }
   }
 
@@ -355,7 +355,7 @@ export class ModeView {
       const j = c.joined[this.joined++], took = j.by === TOOK_OVER, left = this.runnersLeft(players, c, t), rest = left === 0 ? 'Nobody is left to catch' : left === 1 ? '1 runner left' : `${left} runners left`;
       if (j.slot === you) {
         const next = this.nextRunner(session, players, c, t);
-        this.stage.tell('You are police now', took ? 'The police have left' : left === 0 ? rest : `Your car is faster now. ${next >= 0 ? `Catch ${nameIn(players, next)}!` : rest}`);
+        this.stage.tell('You are police now', took ? 'The police have left' : left === 0 ? rest : next >= 0 ? `Catch ${nameIn(players, next)}!` : rest);
         this.stage.sound('go');
       } else {
         this.stage.tell(j.by === you ? `You caught ${nameIn(players, j.slot)}!` : `${nameIn(players, j.slot)} ${took ? 'is the police now' : 'joined the police'}`, rest);

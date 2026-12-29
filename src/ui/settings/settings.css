@@ -18,10 +18,11 @@
   cursor: pointer;
 }
 
-/* During a multiplayer run the run roster sits in the top-right corner (232 px wide with its padding):
-   the gear moves to its left. */
-:root:has(.run-panel:not([hidden])) .settings-gear {
-  right: 268px;
+/* On the picture of a run it is only the drawing, as all else there. */
+:root:has(.run-panel:not([hidden])) .settings-gear:not(:hover, :focus-visible) {
+  background: none;
+  border-color: transparent;
+  filter: drop-shadow(0 0 2px rgb(7 10 14 / 90%));
 }
 
 .settings-gear:hover {

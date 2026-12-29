@@ -35,6 +35,9 @@
   --note-bg: #3a2a10;
   --note: #f6d48a;
   --shadow: #050708;
+  /* What stands on the picture while one drives: white letters with a dark edge on a soft dark back, as on the round dial. No box, no line round it. */
+  --on-road: 0 0 2px rgb(7 10 14 / 95%), 0 0 4px rgb(7 10 14 / 80%), 0 1px 12px rgb(7 10 14 / 55%);
+  --back: rgb(7 10 14 / 52%);
 }
 
 html,
@@ -221,23 +224,45 @@ body {
   display: none;
 }
 
-/* Points and records: the yellow plate of an exit, over the far road. */
+.run-race,
+.mode-warn,
+.hud-toast,
+.run-panel,
+.bomb-sign,
+.duo-team,
+.blind-team,
+.blind-notes,
+.chase-extra {
+  padding: 3px 12px 4px;
+  background: var(--back);
+  border-radius: 9px;
+}
+
+/* News: one line in the sky, under what counts right now. The road below stays free. */
 .hud-toast {
   position: fixed;
   left: 50%;
-  top: max(15%, 112px);
+  top: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0 10px;
+  width: max-content;
+  max-width: calc(100vw - 460px); /* (the list of players stands on the right) */
   transform: translateX(-50%);
-  min-width: 132px;
-  padding: 7px 18px 8px;
   text-align: center;
-  color: var(--amber-ink);
-  background: var(--amber);
-  border-radius: 10px;
+  text-shadow: var(--on-road);
+}
+
+/* Under the sign of a race or of the bomb. */
+body:has(.run-race:not([hidden]), .bomb:not([hidden])) .hud-toast {
+  top: 62px;
 }
 
 /* Below the warning of a mode (ui/modeHud.ts). */
-.warned .hud-toast {
-  top: max(31%, 188px);
+body.warned:has(.run-race, .bomb) .hud-toast {
+  top: 104px;
 }
 
 .hud-toast[hidden] {
@@ -245,26 +270,33 @@ body {
 }
 
 .hud-toast b {
-  display: block;
-  font-size: 32px;
-  font-weight: 700;
-  line-height: 1.05;
+  font-size: 23px;
+  line-height: 1.2;
+  color: var(--amber);
   font-variant-numeric: tabular-nums;
 }
 
 .hud-toast span {
-  font-size: 15px;
+  font-size: 17px;
+  line-height: 1.3;
   font-weight: 700;
 }
 
 .hud-hint {
-  max-width: 460px;
-  padding: 6px 12px;
+  max-width: 340px;
   font-size: 14px;
-  color: var(--soft);
-  background: var(--asphalt);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  line-height: 1.35;
+  text-align: right;
+  text-shadow: var(--on-road);
+}
+
+/* A close pass: beside the speed, not in the way. */
+.hud-pass {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--amber);
+  font-variant-numeric: tabular-nums;
+  text-shadow: var(--on-road);
 }
 
 /* A solo run waits for the first key. */
@@ -273,14 +305,11 @@ body {
   left: 50%;
   top: 14%;
   transform: translateX(-50%);
-  padding: 14px 26px 13px;
-  font-size: 34px;
+  font-size: 32px;
   font-weight: 700;
   line-height: 1;
   white-space: nowrap;
-  background: var(--sign);
-  border-radius: 16px;
-  box-shadow: inset 0 0 0 5px var(--sign), inset 0 0 0 8px var(--text);
+  text-shadow: var(--on-road);
 }
 
 .perf {
@@ -594,32 +623,31 @@ body {
 .run-countdown {
   position: fixed;
   left: 50%;
-  top: 14%;
+  top: 13%;
   transform: translateX(-50%);
-  min-width: 132px;
-  padding: 14px 26px 12px;
   text-align: center;
-  font-size: 76px;
+  font-size: 84px;
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
-  background: var(--sign);
-  border-radius: 16px;
-  box-shadow: inset 0 0 0 5px var(--sign), inset 0 0 0 8px var(--text);
+  text-shadow: var(--on-road);
 }
 
 /* A race: place, way left and time, at the top like a sign over the road. */
 .run-race {
   position: fixed;
-  left: min(50%, calc(100vw - 566px)); /* (never under the settings button, beside the list of players) */
-  top: 16px;
+  left: 50%;
+  top: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0 16px;
+  width: max-content;
+  max-width: calc(100vw - 460px);
   transform: translateX(-50%);
-  padding: 8px 18px 9px;
-  text-align: center;
-  background: var(--asphalt);
-  border: 1px solid var(--line);
-  border-radius: 12px;
   font-variant-numeric: tabular-nums;
+  text-shadow: var(--on-road);
 }
 
 .run-race[hidden],
@@ -635,33 +663,30 @@ body {
 }
 
 .race-place {
-  min-width: 58px;
-  text-align: right;
-  font-size: 34px;
-  line-height: 1;
+  font-size: 30px;
+  line-height: 1.1;
   color: var(--amber);
 }
 
 .race-of {
-  color: var(--soft);
+  font-size: 17px;
 }
 
 .race-left {
-  min-width: 104px;
-  margin-left: 12px;
-  font-size: 18px;
+  margin-left: 10px;
+  font-size: 19px;
+  font-weight: 700;
 }
 
 .race-time {
-  min-width: 66px;
-  text-align: right;
-  font-size: 18px;
-  color: var(--soft);
+  min-width: 62px;
+  margin-left: 6px;
+  font-size: 19px;
 }
 
 .race-note {
-  margin-top: 4px;
-  font-size: 14px;
+  font-size: 17px;
+  font-weight: 700;
   color: var(--amber);
 }
 
@@ -671,7 +696,7 @@ body {
   inset: 0;
   pointer-events: none;
   opacity: 0.55;
-  box-shadow: inset 0 0 90px 18px var(--edge);
+  box-shadow: inset 0 0 64px 8px var(--edge);
 }
 
 /* Co-pilot, until the fog for the windows has loaded (render/mist.ts). */
@@ -707,21 +732,23 @@ body {
 .mode-warn {
   position: fixed;
   left: 50%;
-  top: 100px;
-  max-width: min(92vw, 560px);
-  padding: 8px 20px 10px;
+  top: 62px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0 10px;
+  width: max-content;
+  max-width: calc(100vw - 460px);
   text-align: center;
-  background: var(--asphalt);
-  border: 1px solid var(--line);
-  border-radius: 12px;
   transform: translateX(-50%);
   font-variant-numeric: tabular-nums;
+  text-shadow: var(--on-road);
 }
 
 .mode-big {
-  display: block;
-  font-size: 26px;
-  line-height: 1.15;
+  font-size: 23px;
+  line-height: 1.2;
 }
 
 .mode-warn[data-alarm='last'] .mode-big {
@@ -729,8 +756,9 @@ body {
 }
 
 .mode-small {
-  font-size: 16px;
-  color: var(--text);
+  font-size: 17px;
+  line-height: 1.3;
+  font-weight: 700;
 }
 
 @keyframes mode-beat {
@@ -965,15 +993,12 @@ body {
 
 .run-panel {
   position: fixed;
-  right: 20px;
+  right: 66px; /* (the settings button has the corner) */
   top: 16px;
-  box-sizing: border-box;
-  width: 236px;
-  padding: 10px 14px;
-  font-size: 14px;
-  background: var(--asphalt);
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  max-width: 230px;
+  font-size: 15px;
+  line-height: 1.3;
+  text-shadow: var(--on-road);
 }
 
 .run-banner {
@@ -987,8 +1012,8 @@ body {
 .run-player {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 2px 0;
+  gap: 7px;
+  padding: 1px 0;
 }
 
 /* The colour of a player's car. */
@@ -1000,7 +1025,7 @@ body {
 }
 
 .run-player.offline {
-  color: #8290a0;
+  color: var(--muted);
 }
 
 .run-player .name {
@@ -1011,13 +1036,11 @@ body {
 
 .run-player .tag {
   margin-left: auto;
-  color: var(--muted);
+  color: var(--soft);
 }
 
 .run-restart {
-  margin-top: 6px;
-  padding-top: 6px;
-  border-top: 1px solid var(--line-soft);
+  margin-top: 4px;
   color: var(--soft);
 }
 
@@ -1347,9 +1370,7 @@ body {
 }
 
 .run-viewer {
-  margin-bottom: 6px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line-soft);
+  margin-bottom: 4px;
   color: var(--amber);
   font-weight: 700;
 }
@@ -1511,5 +1532,33 @@ body {
 
   .menu:has(> .switch-picker) .menu-best {
     margin-top: 6px;
+  }
+}
+
+/* A narrow window: what counts, the news and the warnings begin at the left edge, beside the list of players. */
+@media (max-width: 900px) {
+  .run-race,
+  .mode-warn,
+  .hud-toast {
+    left: 16px;
+    justify-content: flex-start;
+    max-width: calc(100vw - 250px);
+    text-align: left;
+    transform: none;
+  }
+
+  .hud-toast b,
+  .mode-big {
+    font-size: 20px;
+  }
+
+  .hud-toast span,
+  .mode-small {
+    font-size: 15px;
+  }
+
+  .run-panel {
+    max-width: 150px;
+    font-size: 14px;
   }
 }

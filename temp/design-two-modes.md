@@ -144,3 +144,9 @@ Neither found a way for a round to end twice, never, or with a wrong winner, nor
 | 10 | Passengers of a car that blew up read "You crashed" | Claude | yes | "The bomb went off" |
 | 11 | Only whoever steers reads "Nobody at the pedals" | both | yes | Meant so: only their page knows it at once. After 10 s everybody reads who has the pedals |
 | 12 | "I am here again" can still be dropped after 20 messages in a second | Gemini | yes | Left: no page sends that many |
+
+# Two more rules and the words on the screen (the owner, 2026-12-29, after the first report)
+
+- **Pass the Bomb: 10 minutes at most** (`ROUND_MS`). No timer runs past it, and no bomb is drawn that could not run 10 s. Whoever is still in then wins, all of them: `BombState.tied` has a bit for each, `won` is the first. At 9:00 everybody reads "One minute left".
+- **Two Drivers: somebody gone for 10 s stops the game for all teams.** Gone: no connection (whoever plays), or in front a hidden page. The time counts from the start at the earliest. `Play.stop` says who and when; `firstGone` and `watchTeams` in `server/room.ts` decide it. Outcome `stopped`, with `by`: no place, no win; a team that is through keeps both, one out of hearts waits for nobody. Leaving the car, the front seat or the room stops it at once. So nobody moves up any more, and nobody drives alone: rows 2, 3, 6, 15 and 16 of the first review are about rules that are gone.
+- **The words while one drives, in every mode:** no boxes. White letters with a dark edge on a soft dark back (`--on-road`, `--back` in `src/style.css`), one line at the top for what counts, one for news, the corners for the team and the players. Amber: news, or you. Red: danger. News say only what the line above does not. Measured with `temp/tools/words.mjs`: 4 to 7 % of the picture instead of 9 to 12, and nothing over the road.

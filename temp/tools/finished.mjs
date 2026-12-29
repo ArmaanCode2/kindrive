@@ -37,7 +37,7 @@ const jobs = {
   },
   bomb: async (b) => {
     const [ann, ben] = await two(b, 'bomb'); await Promise.all([ann, ben].map((p) => p.keyboard.down('w'))); const says = (re, ms) => ann.waitForFunction((re) => new RegExp(re).test(document.body.innerText), re, { timeout: ms, polling: 50 });
-    await says('ou have the bomb|has the bomb|gave you|passed it', 25000); await ann.waitForTimeout(500); await shot(ann, 'bomb, Ann'); await shot(ben, 'bomb, Ben');
+    await says('ou have the bomb|has the bomb', 25000); await ann.waitForTimeout(500); await shot(ann, 'bomb, Ann'); await shot(ben, 'bomb, Ben');
     await says('went off|blew up', 75000); await Promise.all([shot(ann, 'bang, Ann'), shot(ben, 'bang, Ben')]); await ann.locator('.panel.results:visible').waitFor({ timeout: 25000 }); await shot(ann, 'bomb, results');
     console.log(`bomb: a round of two to its end; longest standstill Ann ${await gap(ann)} ms, Ben ${await gap(ben)} ms`);
   },
