@@ -243,6 +243,8 @@ const newInput = (): SimInput => ({ throttle: 0, brake: 0, steer: 0, handbrake: 
 function emptyRoad(car: CarId): Simulation {
   const sim = new Simulation(ROAD_SEED);
   sim.traffic.preStep = () => {};
+  // (Nor by the timetable: a car in our place there would make ours a ghost for two steps, and solid again it would no longer touch the other one in OneWorld.)
+  sim.traffic.taken = () => false;
   sim.restartRun(1, 0, car);
   return sim;
 }
