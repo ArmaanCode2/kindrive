@@ -78,11 +78,32 @@ describe('what counts as a hit', () => {
     expect(j.late(b, 7499, near)).toBeNull();
     expect(j.late(b, 7500, near)).toEqual({ to: 2, ms: 7000 });
     expect(j.due()).toBe(Infinity);
-    for (const gap of [far, unknown]) {
-      j.hear(b, hit(0, 2, 8000), 8100, gap);
-      expect(j.late(b, 8500, gap)).toBeNull();
-      expect(j.due()).toBe(Infinity);
-    }
+    j.hear(b, hit(0, 2, 8000), 8100, far);
+    expect(j.late(b, 8500, far)).toBeNull();
+    expect(j.due()).toBe(Infinity);
+  });
+
+  it('places that are not here yet are waited for, but not for ever', () => {
+    const b = held(), j = new HitJudge();
+    j.hear(b, hit(0, 2, 8000), 8100, unknown);
+    expect(j.late(b, 8500, unknown)).toBeNull();
+    expect(j.due()).toBe(8600);
+    expect(j.late(b, 8600, near)).toEqual({ to: 2, ms: 8000 });
+    j.hear(b, hit(0, 2, 9000), 9100, unknown);
+    for (let t = 9500; t <= 9900; t += 100) expect(j.late(b, t, unknown)).toBeNull();
+    expect(j.due()).toBe(Infinity);
+  });
+
+  it('nobody takes the bomb from far away', () => {
+    expect(new HitJudge().hear(held(), hit(2, 0, 7000), 7100, () => 40)).toBeNull();
+  });
+
+  it('somebody who was hit before the one who speaks up gets it, if the places say so', () => {
+    const b = held(), j = new HitJudge();
+    j.hear(b, hit(0, 3, 7000), 7050, near);
+    expect(j.hear(b, hit(1, 0, 7040), 7100, near)).toEqual({ to: 3, ms: 7000 });
+    j.hear(b, hit(0, 3, 7000), 7050, near);
+    expect(j.hear(b, hit(1, 0, 7040), 7100, (_a, c) => (c === 3 ? 5 : 0.2))).toEqual({ to: 1, ms: 7040 });
   });
 
   it('a graze only the bomb car felt is none, nor a hit of two others', () => {

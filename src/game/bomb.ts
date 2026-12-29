@@ -143,6 +143,11 @@ export const HIT_WAIT_MS = 400;
 export const HIT_FROM = 1;
 /** if the places the room knows have the two cars no further apart than this, m. */
 export const HIT_WITHIN_M = 1.5;
+/** Where the cars were then may not be known yet: it asks again so often, and so long at most. */
+const ASK_AGAIN_MS = 100;
+const ASK_FOR_MS = 400;
+/** Whoever says they were hit is believed, but not from further away than this, m. (Else a friend could take the bomb from anywhere to save somebody.) */
+export const HIT_BELIEVED_M = 10;
 /** Without a direct link: nearer than this for so long is a hit. */
 export const NEAR_M = 1;
 export const NEAR_MS = 300;
@@ -155,6 +160,8 @@ export class HitJudge {
   /** By slot of the car that was hit: what the bomb car said of it, and until when the other one is waited for (room's clock). */
   private readonly ms = new Float64Array(MAX_PLAYERS).fill(Number.NaN);
   private readonly until = new Float64Array(MAX_PLAYERS).fill(Infinity);
+  /** And until when the room asks for the places. */
+  private readonly last = new Float64Array(MAX_PLAYERS);
 
   clear(): void {
     this.ms.fill(Number.NaN);
@@ -179,10 +186,16 @@ export class HitJudge {
     if (to < 0 || !counts(h, to, r.ms)) return null;
     // (Their pages only see each other through the room, whose places are as good as theirs: it looks for itself.)
     if (r.near) return gap(h.slot, to, r.ms) <= HIT_WITHIN_M && gap(h.slot, to, r.ms - NEAR_MS) <= HIT_WITHIN_M ? this.goes(to, r.ms) : null;
-    if (r.by === to) return this.goes(to, r.ms);
+    if (r.by === to) {
+      if (gap(h.slot, to, r.ms) > HIT_BELIEVED_M) return null; // (not known: believed)
+      // (Somebody else was hit before them, and the bomb car has said so.)
+      let first = to, ms = r.ms;
+      for (let i = 0; i < MAX_PLAYERS; i++) if (i !== to && this.ms[i] < ms && counts(h, i, this.ms[i]) && gap(h.slot, i, this.ms[i]) <= HIT_WITHIN_M) { first = i; ms = this.ms[i]; }
+      return this.goes(first, ms);
+    }
     if (!(r.push >= HIT_FROM) || this.ms[to] <= r.ms) return null;
     this.ms[to] = r.ms;
-    this.until[to] = Math.min(this.until[to], now + HIT_WAIT_MS);
+    if (this.until[to] === Infinity) { this.until[to] = now + HIT_WAIT_MS; this.last[to] = this.until[to] + ASK_FOR_MS; }
     return null;
   }
 
@@ -192,8 +205,9 @@ export class HitJudge {
     let to = -1;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       if (now < this.until[i]) continue;
-      const ms = this.ms[i], fits = h !== null && counts(h, i, ms) && gap(h.slot, i, ms) <= HIT_WITHIN_M;
-      if (fits && (to < 0 || ms < this.ms[to])) to = i;
+      const ms = this.ms[i], room = h !== null && counts(h, i, ms) ? gap(h.slot, i, ms) : Infinity;
+      if (room !== room && now < this.last[i]) { this.until[i] = now + ASK_AGAIN_MS; continue; }
+      if (room <= HIT_WITHIN_M && (to < 0 || ms < this.ms[to])) to = i;
       else { this.ms[i] = Number.NaN; this.until[i] = Infinity; }
     }
     return to < 0 ? null : this.goes(to, this.ms[to]);
