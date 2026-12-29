@@ -82,3 +82,20 @@ These win over what is written above.
 | 14 | Two Drivers: back again after the steerer has got the pedals, both would press them | Pedals count only while the team is not `alone`, in the room and on the page. New link: `PedalsIn.clear()` |
 | 15 | Pedals through the room come 10 times a second: 250 ms without news is only two of them | Try it with a slow line; through the room 400 ms before the car brakes |
 | 16 | Taps of Co-pilot reach Two Drivers over a direct link; the crash that goes there has no `did` | Taps only with `play.blind`; `did` goes along |
+
+## From the second reader (the same review by Claude; what both found stands above)
+| # | What | Do this |
+|---|---|---|
+| 17 | Hiding the page for a moment makes a runner a ghost for 3 to 8 s, and out of the draw if done at the right time | The draw leaves out only who has been hidden for 3 s or more. What a runner gets for a flick, or for a crash on purpose, right before the hit: **the owner is asked**, build nothing for it yet |
+| 18 | Party night: with 2 or 3 players there is one team, the room counted one driver after it and went back to the race | Repaired in the room (`before.role`); test with 2 and 3 players over all six rounds when the list is made longer |
+| 19 | Zero while R is on its way: the car blew up and then came back whole | No R from zero on. A leap under way at the bang ends there, at the last place that was passed on; the page does not come back once its hold has `bang` |
+| 20 | `with` puts the car into the runner's lane whether there is room or not | Here `placeBack`. The page takes the nearest visible car when it lands if the first one is gone |
+| 21 | A hit the judge still thinks about when the hold ends | Before every `endHold`: `late(b, Infinity, gap)` once |
+| 22 | Places at zero: sent at the moment itself they do not count, and a car far away sends once a second only | Every driver's page sends one at zero + 120 ms, and one 0.5 s before a draw |
+| 23 | A hard hit wrecks both, and the claim needs the places from before | `HitPlaces.clear` at the first place of the new life, never in `down()` |
+| 24 | The timer is at zero, and before the bang the last runner leaves: the holder "won" | A bang that is due is worked out before anybody goes out (as `cutFirst`), in `expire` as well |
+| 25 | The bomb car lies there at zero: its wreck vanished when its comeback would have been | `endCrashes` leaves out a car whose last hold has `bang` |
+| 26 | The holder's page is known to be gone, and the car stood whole for 1.2 s after the bang | Paused or not connected at the bang: the room writes the crash in the same step |
+| 27 | `Friend.through` stays from run to run | Set anew in every step, as `inRun` and `direct` are |
+
+R: after the leap the bomb car is a ghost for 0.5 s only (then until nobody is in it), instead of the 3 to 8 s after a crash: its timer runs on and it can hit nobody before. `Simulation.comeBack(..., 500)`.

@@ -109,3 +109,11 @@ Share of the rounds that reach the gate. Careful and hasty pedals: 60 of 60 in e
 
 - Mark 3: staying behind does not pay (4 points less), kept.
 - Mark 4: crashing on purpose wins 18 points more over all, 32 in normal traffic and 4 in rush hour: **missed, stop and ask.** A runner who has crashed is away and then a ghost, so the bomb car cannot give them the bomb, and it costs them nothing.
+
+### R made stronger (2026-12-29, commit 7a87149, busy and rush hour, 60 rounds of each): new bombs passed in time
+| | 3, busy | 4, busy | 8, busy | 3, rush hour | 4, rush hour | 8, rush hour |
+|---|---|---|---|---|---|---|
+| As it is: 60 m behind, a ghost as after a crash | 66 % | 55 % | 34 % | 53 % | 40 % | 20 % |
+| 30 m behind, a ghost for 0.5 s | 83 % | 76 % | 54 % | 55 % | 46 % | 24 % |
+
+- Busy traffic comes inside the mark with every number of players. Rush hour with eight does not: there it is the traffic, not R, that decides.

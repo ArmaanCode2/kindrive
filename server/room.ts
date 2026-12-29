@@ -1863,7 +1863,7 @@ export class Room<S> {
   /** Party night: the round is played, the next mode comes. */
   private nextMode(st: RoomState): void {
     // (Whoever went out early and has touched nothing since is still here for the next round.)
-    this.takeRace(st, nextRound(st.race, st.players.filter((p) => p !== null && p.connected && p.standRole === 'driver').length));
+    this.takeRace(st, nextRound(st.race, st.players.filter((p) => p !== null && p.connected && (p.before?.role ?? p.standRole) === 'driver').length)); // (whom the game put into a seat for a round in teams would drive)
   }
 
   /** Whether the players' cars can bump into each other, chosen by the leader the same way. */
