@@ -56,6 +56,26 @@ export const HOLDS_KEPT = 5;
 
 export const newBomb = (drivers: number): BombState => ({ drivers, n: 0, passes: 0, holds: [], next: FIRST_BOMB_MS, won: -1 });
 
+/** No run has more bombs than drivers, nor more passes than this. */
+const MOST_PASSES = 100_000, LATEST_MS = 1e9;
+/** Whether a value is a well-formed state of the bomb, as a fresh copy with only its own fields; null: it is not. */
+export function pickBomb(v: unknown): BombState | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const int = (x: unknown, lo: number, hi: number): x is number => typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi, time = (x: unknown): x is number => typeof x === 'number' && x >= 0 && x <= LATEST_MS;
+  const { drivers, n, passes, holds, next, won } = v as Record<string, unknown>;
+  if (!int(drivers, 0, MAX_PLAYERS) || !int(n, 0, MOST_PASSES) || !int(passes, 0, MOST_PASSES) || !(next === null || time(next)) || !int(won, -1, MAX_PLAYERS - 1)) return null;
+  if (!Array.isArray(holds) || holds.length > HOLDS_KEPT) return null;
+  const list: Hold[] = [];
+  for (const h of holds as unknown[]) {
+    if (typeof h !== 'object' || h === null) return null;
+    const { slot, ms, zero, by, end, bang } = h as Record<string, unknown>;
+    if (!int(slot, 0, MAX_PLAYERS - 1) || !time(ms) || !time(zero) || !int(by, -1, MAX_PLAYERS - 1)) return null;
+    if ((end !== undefined && !time(end)) || (bang !== undefined && bang !== true)) return null;
+    list.push({ slot, ms, zero, by, ...(end === undefined ? {} : { end }), ...(bang ? { bang } : {}) });
+  }
+  return { drivers, n, passes, holds: list, next, won };
+}
+
 /** Who has the bomb by the newest news (also while it is late: up to LATE_MS after zero); null: nobody. */
 export function holdNow(b: Readonly<BombState>): Hold | null {
   const h = b.holds.length > 0 ? b.holds[b.holds.length - 1] : null;

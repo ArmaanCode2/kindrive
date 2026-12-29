@@ -10,6 +10,7 @@ import { slotCss } from '../render/playerColors';
 import { blurInside, button, el, ignoreHeldKeys, letRThrough, signHead } from './dom';
 import { CRUISE, modeOf, type RaceChoice } from '../game/race';
 import { portrait } from './lookPicker';
+import { MODE_NAMES } from './modePicker';
 import { awardLines, formatPoints, rowsOf, soloLine, soloRows, type PassScore } from './results';
 
 export interface ResultsActions {
@@ -96,12 +97,12 @@ export class ResultsPanel {
     this.lastKey = key;
     this.shown = 'room';
     this.panel.classList.remove('low');
-    this.titleEl.textContent = mode === 'race' ? 'Race results' : mode === 'last' ? 'Last one out' : mode === 'chase' ? 'Police chase' : mode === 'copilot' ? 'Co-pilot' : 'Run results';
+    this.titleEl.textContent = mode === 'race' ? 'Race results' : mode === 'last' ? 'Last one out' : mode === 'chase' ? 'Police chase' : mode === 'cruise' ? 'Run results' : MODE_NAMES[mode];
     this.winsEl.textContent = wins;
     this.winsEl.hidden = wins === '';
     this.waitEl.textContent = wait;
     this.waitEl.hidden = wait === '';
-    this.detailEl.textContent = mode === 'copilot' ? (results.some((r) => r.with) ? (next !== '' ? 'Next time somebody else drives.' : 'The seats have moved on: the guide drives next.') : 'Nobody was there to guide.') : mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? (results.length < 2 || results.some((r) => r.outcome === 'finished') ? 'Who got away, and how long the others lasted.' : 'Nobody got away: the police win, with everybody who joined them and caught somebody.') : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
+    this.detailEl.textContent = mode === 'bomb' ? 'Who was left, who passed it on, and who gave them the one that went off.' : mode === 'duo' ? (results.some((r) => r.with) ? (next !== '' ? 'Next time somebody else steers.' : 'The seats have moved on: whoever had the pedals steers next.') : 'Nobody was there for the pedals.') : mode === 'copilot' ? (results.some((r) => r.with) ? (next !== '' ? 'Next time somebody else drives.' : 'The seats have moved on: the guide drives next.') : 'Nobody was there to guide.') : mode === 'last' ? 'Who was left, and how long the others lasted.' : mode === 'chase' ? (results.length < 2 || results.some((r) => r.outcome === 'finished') ? 'Who got away, and how long the others lasted.' : 'Nobody got away: the police win, with everybody who joined them and caught somebody.') : mode === 'race' ? `${race.km} km${race.strict ? ', strict' : ''}. Who started further back had that much time credited.`
       : results.length === 1 ? 'One car on the road this run.' : `${results.length} cars on the road this run.`;
     this.fill(results, you, units, points, race, lookOf);
     const awards = awardLines(results, race, units);

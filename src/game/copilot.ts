@@ -1,7 +1,7 @@
 // Co-pilot: the driver's windows are fogged up, the friend in the front seat sees the road and tells them where to go. Here are the
 // rules: who sits where, when a driver is blind, what a hit, a peek and a missing guide cost. The room decides; every page asks the
 // same questions of its snapshot. Pure, and light enough for the room server.
-import { MAX_PLAYERS, PASSENGER_SEATS, type PlayerInfo, type RoomSnapshot, type SeatRef } from '../net/protocol';
+import { MAX_PLAYERS, PASSENGER_SEATS, type Play, type PlayerInfo, type RoomSnapshot, type SeatRef } from '../net/protocol';
 
 /** Hard hits a team can take: the last one puts it out. */
 export const HEARTS = 3;
@@ -23,24 +23,31 @@ export const TAPS_A_SECOND = 4;
 /** The seat of the guide. */
 export const GUIDE_SEAT = 1;
 
-/** One team in its run: only the room changes it. */
-export interface BlindCar {
+/** One team in its run, in Co-pilot and in Two Drivers: only the room changes it. */
+export interface TeamCar {
   /** The driver. */
   slot: number;
   /** Hearts lost; with endless respawns the hits so far, as many as there were. */
   hits: number;
-  /** Run time of the peek, ms (absent: not used yet). */
-  peek?: number;
-  /** Nobody is left to guide: no fog any more, and no place. */
+  /** Nobody is left in the front passenger seat: no place. (Co-pilot: no fog any more. Two Drivers: whoever steers has the pedals, too.) */
   alone?: true;
   /** Who began in it, the driver first. */
   crew: number[];
 }
+/** A team of Co-pilot. */
+export interface BlindCar extends TeamCar {
+  /** Run time of the peek, ms (absent: not used yet). */
+  peek?: number;
+}
 
-export const blindCar = (cars: readonly BlindCar[] | null | undefined, slot: number): BlindCar | null => {
+/** The team of the car in `slot`. */
+export function blindCar<T extends TeamCar>(cars: readonly T[] | null | undefined, slot: number): T | null {
   if (cars) for (const c of cars) if (c.slot === slot) return c;
   return null;
-};
+}
+
+/** The teams of a run, whichever mode it is; null: it has none. */
+export const teamCars = (play: Readonly<Play> | null | undefined): readonly BlindCar[] | null => play?.blind ?? play?.duo ?? null;
 
 /** Who guides the car of `slot`: whoever rides in its front seat. */
 export function guideOf(players: readonly PlayerInfo[], slot: number): PlayerInfo | null {
@@ -50,13 +57,13 @@ export function guideOf(players: readonly PlayerInfo[], slot: number): PlayerInf
 
 /** Whether the windows of the driver of `slot` are fogged up. Not at the gate any more, and not while nobody is there to say where to go. */
 export function isBlind(room: Readonly<RoomSnapshot> | null, slot: number): boolean {
-  return counts(room, slot) && guideOf(room!.players, slot)?.connected === true;
+  return room?.play?.blind !== undefined && counts(room, slot) && guideOf(room.players, slot)?.connected === true;
 }
 
 /** Whether the team of the car in `slot` is still on its way, with a place to win. */
 export function counts(room: Readonly<RoomSnapshot> | null, slot: number): boolean {
   if (!room || room.phase !== 'running') return false;
-  const car = blindCar(room.play?.blind, slot);
+  const car = blindCar(teamCars(room.play), slot);
   if (!car || car.alone) return false;
   for (const p of room.players) if (p.id === slot) return p.finish === undefined && (p.status === 'driving' || p.status === 'paused');
   return false;
@@ -128,7 +135,7 @@ export function allGuided(people: readonly Sitter[]): boolean {
   return drivers !== 0 && (drivers & ~guided) === 0;
 }
 
-/** Whether a value is a well-formed list of teams, as a fresh copy; null: it is not. */
+/** Whether a value is a well-formed list of teams, as a fresh copy; null: it is not. (Two Drivers: without peeks, see pickDuo.) */
 export function pickBlind(v: unknown): BlindCar[] | null {
   if (!Array.isArray(v) || v.length > MAX_PLAYERS) return null;
   const int = (x: unknown, lo: number, hi: number): x is number => typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi, slot = (x: unknown): x is number => int(x, 0, MAX_PLAYERS - 1);
@@ -141,4 +148,10 @@ export function pickBlind(v: unknown): BlindCar[] | null {
     out.push({ slot: s, hits, ...(peek === undefined ? {} : { peek }), ...(alone === undefined ? {} : { alone }), crew: [...crew] });
   }
   return out;
+}
+
+/** The same for Two Drivers. */
+export function pickDuo(v: unknown): TeamCar[] | null {
+  const teams = pickBlind(v);
+  return teams === null || teams.some((t) => t.peek !== undefined) ? null : teams;
 }

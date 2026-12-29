@@ -1,8 +1,9 @@
 // The KinDrive network protocol (Phase 2): the contract between the room server (server/) and the
 // game client (src/). Control messages are JSON text frames; car state is a fixed 44-byte binary frame.
 // Changing anything here is a protocol change: bump PROTOCOL_VERSION.
+import type { BombState } from '../game/bomb';
 import type { ChaseState } from '../game/chase';
-import type { BlindCar, Tap } from '../game/copilot';
+import type { BlindCar, Tap, TeamCar } from '../game/copilot';
 import type { RaceChoice } from '../game/race';
 import type { LookId } from '../game/characters';
 import type { TrafficLevel } from '../traffic/conveyor';
@@ -30,8 +31,10 @@ import type { SkyChoice } from '../world/conditions';
  * 21: How much traffic (`traffic` of the room and its runs); a car state is 6 bytes longer (finer place, orientation and time).
  *     Endless respawns (`endless` of the room and its runs, `far` of a car's new life, `gone`): the same version, it was not in use yet.
  * 22: other cars (`alto`, `wrangler`, `nano`, `ferrari`).
+ * 23: Pass the Bomb (`mode` bomb, `play.bomb`, `hit`, `bombed`, `passes`, `held` and `by` of a result) and Two Drivers (`mode` duo,
+ *     `play.duo`, the frames with the pedals: pedalFrames.ts, `did` of a crash).
  */
-export const PROTOCOL_VERSION = 22;
+export const PROTOCOL_VERSION = 23;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;
@@ -243,6 +246,10 @@ export interface Play {
   chase?: ChaseState;
   /** Co-pilot (game/copilot.ts): the teams of this run. */
   blind?: BlindCar[];
+  /** Pass the Bomb (game/bomb.ts): who has it, since when, until when, and who had it before. */
+  bomb?: BombState;
+  /** Two Drivers: the teams of this run. (One mode, one field: never together with `blind`.) */
+  duo?: TeamCar[];
 }
 
 export interface RoomSnapshot {
@@ -282,9 +289,9 @@ export interface RoomSnapshot {
  * the traffic in a strict race. Last one out: `cut`, in last place at a cut; `won`, the one who was left.
  * Police chase: `finished`, through the gate as a runner; `caught`, a runner who joined the police then (the time says when);
  * `crashed`, a runner in a chase without respawns; `late`, one still on the way when the time was up; `police`, police from the start.
- * Co-pilot: `alone`, nobody was left to guide.
+ * Co-pilot, Two Drivers: `alone`, nobody was left to guide, or at the pedals. Pass the Bomb: `bombed`, it went off in their car; `won` as above.
  */
-export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won' | 'caught' | 'police' | 'alone';
+export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won' | 'caught' | 'police' | 'alone' | 'bombed';
 
 export interface RunResult {
   /** Player id (slot). */
@@ -308,6 +315,18 @@ export interface RunResult {
   hits?: number;
   /** The closest pass of this driver, cm between the two cars (absent: none that counted). */
   pass?: number;
+  /** Pass the Bomb: how often they passed it on (absent: never), the longest they had it, ms (absent: never), and with `bombed` who gave them that one (-1: nobody, they were drawn). */
+  passes?: number;
+  held?: number;
+  by?: number;
+}
+
+/** Two Drivers: what their car was told to do shortly before a crash, per cent: the pedals 0..100, the wheel -100..100 (left is positive). */
+export interface Did { gas: number; brake: number; wheel: number }
+export function pickDid(v: unknown): Did | null {
+  if (typeof v !== 'object' || v === null) return null;
+  const { gas, brake, wheel } = v as Record<string, unknown>;
+  return isIntIn(gas, 0, 100) && isIntIn(brake, 0, 100) && isIntIn(wheel, -100, 100) ? { gas, brake, wheel } : null;
 }
 
 // ---------------------------------------------------------------- control messages (JSON)
@@ -316,10 +335,12 @@ export type ClientMessage =
   | { t: 'hello'; v: number; nickname: string; clientId: string; build: string; link?: number; car?: CarId }
   | { t: 'ready'; ready: boolean }
   | { t: 'restart'; press: boolean }
-  /** Police chase: far behind everybody, back to the chase (a new life of the car, without a crash). */
+  /** Police chase: far behind everybody, back to the chase (a new life of the car, without a crash). Pass the Bomb: the bomb car, back behind the nearest of the others. */
   | { t: 'catchUp' }
   /** Police chase: the police lay a strip of spikes ahead of the runner in front, on this lane (0: the outer one). */
   | { t: 'spikes'; lane: number }
+  /** Pass the Bomb: our car and that of player `car` touched at run time `runMs`, with a push of so many m/s (`Hit` in game/bomb.ts). `near`: without a direct link, they were on top of each other. */
+  | { t: 'hit'; car: number; runMs: number; push: number; near?: true }
   /** Our closest pass in this run so far, cm between the two cars: for the awards. */
   | { t: 'pass'; cm: number }
   | { t: 'ping'; t1: number }
@@ -374,7 +395,7 @@ export type ClientMessage =
    * passengers become spectators, unless the car comes back (`back` of the player); everyone gets a `crash` event. `after`: how the car moved on right after the
    * impact (absent when not known), for the wreck on the other screens.
    */
-  | { t: 'crash'; runMs: number; state: CrashReport; after?: BodyMotion; /** Which life of the car ended (absent: the first). */ life?: number }
+  | { t: 'crash'; runMs: number; state: CrashReport; after?: BodyMotion; /** Which life of the car ended (absent: the first). */ life?: number; /** Two Drivers. */ did?: Did }
   /**
    * P4: the sender's car hit scheduled traffic car `id` (from the traffic schedule). The first claim the
    * room receives for an id in a run wins; later ones are ignored. Everyone gets a `claim` event: the
@@ -498,7 +519,7 @@ export type ServerMessage =
    * gets this run's crash and claim events again, right after the welcome.
    */
   | { t: 'event'; kind: 'crash'; car: number; at: number; runMs: number; state: CrashReport; after?: BodyMotion; seed: number;
-      occupants: number[]; seats: number[]; life?: number }
+      occupants: number[]; seats: number[]; life?: number; did?: Did }
   /** P4: traffic car `id` was claimed by player `by` (the first claim for it this run). */
   | { t: 'event'; kind: 'claim'; id: number; by: number; at: number; runMs: number; state: BodyState }
   /**

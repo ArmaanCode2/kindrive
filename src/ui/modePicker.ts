@@ -4,7 +4,7 @@ import { nextRound, PARTY } from '../game/party';
 import { choiceOf, endlessOf, hasTeams, LENGTHS, type Mode, modeOf, MODES, type RaceChoice } from '../game/race';
 import { el, isolateKeys } from './dom';
 
-export const MODE_NAMES: Record<Mode, string> = { cruise: 'Cruise', race: 'Race', last: 'Last one out', chase: 'Police chase', copilot: 'Co-pilot' };
+export const MODE_NAMES: Record<Mode, string> = { cruise: 'Cruise', race: 'Race', last: 'Last one out', chase: 'Police chase', copilot: 'Co-pilot', bomb: 'Pass the Bomb', duo: 'Two Drivers' };
 
 /** (Not in a party night: the next round is another mode, and everybody has a car again.) */
 const SEATS_MOVE = ' After each round the seats move on.';
@@ -15,6 +15,8 @@ export const MODE_CARDS: Record<Mode, readonly string[]> = {
   race: ['Be the first through the finish gate.', 'You see your place and the way left all the time.', 'A crash puts you out.'],
   chase: ['Reach the gate before the police catch you.', 'Police right behind you for 8 seconds: you join them. Shake them off.', 'Police cars are faster than all others, whatever car you picked. A crash only costs you time.'],
   copilot: ['The driver sees only fog in the windows, the friend in front sees the road.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', `Once per run the driver can wipe the glass for a moment: it costs 5 seconds.${SEATS_MOVE}`],
+  bomb: ['Be the last one left: get rid of the bomb before it goes off.', 'Hit another car and the bomb is theirs. Each pass makes the timer shorter, and at zero whoever has it is out.', 'The bomb car is the fastest. No hitting back for 3 seconds. A crash only costs you time.'],
+  duo: ['Two of you drive one car: one steers, the other one has gas and brake.', 'Talk on Discord and be the first team at the finish. Three hearts: a hard hit costs one and 5 seconds.', `Everybody sees the road from their own seat in the car.${SEATS_MOVE}`],
   last: ['Be the last car still driving.', 'After a minute the car in last place goes out, then again and again.', 'Traffic and weather get worse. A crash puts you out too.'],
 };
 
@@ -24,6 +26,12 @@ const CRASH_LINES: Partial<Record<Mode, readonly [string, string]>> = {
   race: ['A crash puts you out.', 'A crash only costs you time.'],
   chase: ['A crash only costs you time.', 'A runner who crashes is out.'],
   copilot: ['Three hearts: a hard hit costs one and 5 seconds.', 'A hard hit costs 5 seconds.'],
+  duo: ['Three hearts: a hard hit costs one and 5 seconds.', 'A hard hit costs 5 seconds.'],
+};
+/** What is said of the teams: alone here, all of them made, nobody beside the driver yet. */
+const TEAM_LINES: Partial<Record<Mode, readonly [string, string, string]>> = {
+  copilot: ['Needs two players: one drives, one guides. Alone you simply drive to the finish.', 'Every driver has a guide.', 'Nobody guides yet: take a seat with the driver, or make teams.'],
+  duo: ['Needs two players: one steers, one has the pedals. Alone you simply drive to the finish.', 'Every car has somebody for the pedals.', 'Nobody has the pedals yet: take the front seat beside the driver, or make teams.'],
 };
 /** The card of a mode, with endless respawns or without. */
 export function cardOf(m: Mode, endless: boolean): readonly string[] {
@@ -39,7 +47,7 @@ export const PARTY_NAME = 'Party night';
 export const choiceName = (r: Readonly<RaceChoice>): string => `${r.party ? `${PARTY_NAME}, ` : ''}${MODE_NAMES[modeOf(r)]}${r.km > 0 ? `, ${r.km} km` : ''}`;
 
 /** Drivers a mode needs before its own rules start (with fewer, everybody simply drives). */
-export const MODE_NEEDS: Partial<Record<Mode, number>> = { last: 2, chase: 2 };
+export const MODE_NEEDS: Partial<Record<Mode, number>> = { last: 2, chase: 2, bomb: 2 };
 
 export interface ModePicker {
   readonly root: HTMLDivElement;
@@ -141,14 +149,14 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
       if (m === 'copilot') { cloth.value = race.cloth ?? ''; taps.checked = race.taps !== false; }
       if (mode.disabled === editable) mode.disabled = length.disabled = strict.disabled = cloth.disabled = taps.disabled = !editable;
       if (root.title !== title) root.title = title; // (the sign over it says who picks)
-      const wants = MODE_NEEDS[m] ?? 0, text = m === 'copilot' ? (people < 2 ? 'Needs two players: one drives, one guides. Alone you simply drive to the finish.' : guided ? 'Every driver has a guide.' : drivers === 1 ? 'Nobody guides yet: take a seat with the driver, or make teams.' : 'Take a seat with a friend, or make teams. Whoever drives alone gets a team when the run starts.')
+      const wants = MODE_NEEDS[m] ?? 0, lines3 = TEAM_LINES[m], text = lines3 ? (people < 2 ? lines3[0] : guided ? lines3[1] : drivers === 1 ? lines3[2] : 'Take a seat with a friend, or make teams. Whoever drives alone gets a team when the run starts.')
         : drivers < wants ? `Needs ${wants} drivers. With fewer, everybody simply drives.` : '';
-      const sorted = m !== 'copilot' || people < 2;
+      const sorted = lines3 === undefined || people < 2;
       if (teams.disabled !== sorted) teams.disabled = sorted;
-      for (const [p, t] of [[need, m === 'copilot' && people > 1 ? '' : text], [unguided, m === 'copilot' && people > 1 ? text : '']] as const) {
+      for (const [p, t] of [[need, lines3 && people > 1 ? '' : text], [unguided, lines3 && people > 1 ? text : '']] as const) {
         if (p.textContent !== t) p.textContent = t;
         p.hidden = t === '';
-        p.classList.toggle('calm', m === 'copilot' && guided);
+        p.classList.toggle('calm', lines3 !== undefined && guided);
       }
     },
   };
