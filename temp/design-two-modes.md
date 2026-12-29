@@ -1,0 +1,62 @@
+# How Pass the Bomb and Two Drivers are built
+
+The owner's rules are in `handoff-two-modes.md`, section 2, and are not repeated here. This is where they live in the code, and every field and message of both, so that the two branches do not fight over the same lines. Marks of the trials: `two-modes-marks.md`.
+
+## Shared groundwork (on `main`, before the branches)
+| What | How |
+|---|---|
+| Modes | `'bomb'`, `'duo'` at the end of `MODES`. `LENGTHS`: bomb none, duo 3, 5 (usual), 10 km: gates that exist, so the road stays as it is |
+| Teams | `hasTeams(mode)` in `race.ts` (Co-pilot and Two Drivers) instead of `'copilot'` wherever the question is who sits where: `room.ts`, `multiplayer.ts`, `lobby*.ts`, `modePicker.ts`. `TeamCar` in `copilot.ts` (`slot`, `hits`, `alone`, `crew`); `BlindCar` is one with a `peek`. `teamCars(play)`: `play.blind` or `play.duo` |
+| Switches | Bomb: cars always bump, everybody always comes back; both come from the mode (`bumpsIn`, `endlessOf`), what the leader had set for other modes stays, and the lobby shows no switch for them. Duo: as Co-pilot (hearts, or endless respawns if the leader wants) |
+| Traffic | What the leader picks, in both; amount as in a race |
+| Protocol 23 | see below. An older page cannot join (as with every version) |
+| Party night | race, last, chase, Co-pilot, bomb, duo (3 km). Between the two team modes lies one without teams |
+
+### What is new on the wire
+| Where | Field | Meaning |
+|---|---|---|
+| `Play` | `bomb?: BombState` | `game/bomb.ts`: drivers at the start, bombs, passes, the last five holders with run times, when the next is drawn, who won |
+| `Play` | `duo?: TeamCar[]` | the teams of Two Drivers |
+| page to room | `{ t: 'hit', car, runMs, push, near? }` | my car and that one touched (`Hit` in `bomb.ts`); limited like introductions, by a rate of its own (6 a second) |
+| page to room | `{ t: 'catchUp' }` | R, as for the police |
+| `ComeBack` | `far` and `with` | a leap; `with`: behind whom. In this mode 60 m behind |
+| page to room, page to page | binary, 8 bytes: type 7, flags (1: handbrake), u16 number, u16 run id, u8 gas, u8 brake | the pedals. Over the link on `state`; through the room only while there is no link, passed on to the driver alone |
+| `crash` and its event | `did?: { gas, brake, wheel }` | Two Drivers: what the car was told a quarter of a second before the crash, in per cent (wheel: left is positive) |
+| `RunOutcome` | `'bombed'` | the bomb went off in their car |
+| `RunResult` | `passes?`, `held?`, `by?` | bomb: hits that passed it on, the longest time with it (ms), who gave them the one that went off (-1: drawn) |
+
+## Pass the Bomb
+### In the room (`server/bombRules.ts` as far as it can stand by itself, called from `room.ts`)
+- **State** is `play.bomb`, changed only by `draw`, `pass`, `endHold`. Saved at once with every change, so a room that slept has the same bomb. Deadlines are run times, worked out anew after a wake. None is an alarm: whoever drives sends places all the time, and pages send theirs right after each deadline (as `tellCut` does), so the room looks in time.
+- **Draw.** Half a second before its time (`DRAW_LEAD_MS`), so that every page shows it at the same moment. By chance among the drivers still in it whose tab is not hidden (nobody like that: all of them). A car that lies there after a crash counts, too: crashing is no way out.
+- **Hit.** `HitJudge` and `HitPlaces` (places of all cars with their run times, from the frames). The one who was hit is believed at once if the places do not have the two more than 10 m apart; the bomb car alone waits 0.4 s and needs a push of 1 m/s and places within 1.5 m. Both must have been on the road at that moment: a crash does not undo a hit before it.
+- **Zero.** The bang comes when every driver who is here has sent a place from 120 ms after zero or later (then no older hit is on its way: the room's line keeps its order), at the latest 700 ms after zero. Usually about 0.2 s. `end` of the hold is the room's run time then; the result has zero.
+- **The bang.** The holder's page sees `bang` and wrecks its own car (`Simulation.blowUp`: thrown up, everybody out), which reports a crash like any other; the room knows that this one does not come back: `goOut('bombed')`, riders become watchers. No report within 1.2 s (page gone, tab hidden): the room writes the crash itself from the last place. If the car lies there after a crash already, there is no second one: it is out, and the bang is shown at the wreck.
+- **Leaving with the bomb** ends that hold without a bang, and that player is out as anybody who leaves; next draw 5 s later. A holder whose line is down has 15 s like everybody, and the clock runs on.
+- **R.** `leapBehind` with the places of now; the leap is the police's (`goBack`, 1.5 s, seen driving on until then), `with` says behind whom. No pause between two. Its first place back there is taken wherever it is: in this mode the room believes places (there is no distance to win).
+- **End.** One left: `won`, 6 s to roll out. The last two gone together: whoever lasted longer. Fewer than two at the start: a plain drive, no bomb.
+- **Results.** Winner, then whoever went out later. With passes, longest time, from whom.
+
+### On the page
+- `tuneOf`: police for whoever has the bomb at our time, runner for all others; changed without the ghost (`retune(tune, false)`).
+- `Friend.through`: that pair drives through each other for 3 s (`noHitBack`); both pages work it out from the same run times. After it a car becomes solid only where there is room, as today, so whoever is inside the other then does not get thrown.
+- **Reporting.** Every new touch of our car (`StandIn.touches`), when its push is over 1 m/s or after 100 ms, from 0.3 m/s on. No link to that friend: less than 1 m between the cars for 0.3 s gives `near`.
+- Within 60 m of the bomb car (both sides) places go to the room five times a second.
+- **Everything one sees and hears loads with the mode:** `src/render/bombScene.ts` (bomb, fuse, spark, flight, bang), `src/ui/bombView.ts` with `bomb.css` (sign on top), `src/game/bombNews.ts` (words, sounds). One `import()` each, as `chaseScene`.
+- Everything is worked out for a run time: where the bomb is, how far its flight is, how fast it ticks. A driver asks for now, a rider for the time of their picture. News that come late start the flight late but never let it jump: a flight begun late is shown faster and ends on time or 0.25 s after it was heard of at the latest.
+
+## Two Drivers
+- `play.duo`: teams as in Co-pilot. The one who steers is the `driver`; seat 1 has the pedals; seats 2 and 3 ride.
+- **Pedals.** `src/net/pedalFrames.ts` (8 bytes), sent by seat 1 when something changes (at most every 25 ms) and else 20 times a second over the link; without a link through the room 10 times a second at most. The driver's page takes them only from the front seat of its own car, of this run. `PedalsIn` holds them 0.25 s, then no gas and a gentle brake.
+- **Whoever steers** has no pedals (their keys say so, once), automatic gears, ABS and traction control whatever their settings say. The handbrake belongs to the pedals.
+- **Nobody at the pedals.** Away for 10 s or gone: whoever sits in the back moves up; nobody there: the driver gets the pedals, too, and drives on, but the team no longer has a place (`alone`: at the gate the result says so and it ranks behind the others).
+- **View.** `seatOnly` for everybody in the car, the front seat too.
+- **Hits.** Hearts, 5 s, last call and best time as in Co-pilot, all from the shared functions.
+- **At once on the pedal player's page:** pedals on the screen and the engine's note follow their own foot; the car follows a little later.
+- **`did`** gives everybody in the car the same two lines after a crash.
+- **"Still there?"** counts the keys of both: pedals that change count as somebody at the wheel.
+- **Alone in the room:** a plain drive to the gate.
+- Loads with the mode: `src/ui/duoView.ts` with `duo.css`, `src/game/duoNews.ts`.
+
+## What stays as it is
+The five old modes: no field they read changes its meaning, `retune` keeps its ghost for them, and no code of the new ones runs when `play.bomb` and `play.duo` are absent.
