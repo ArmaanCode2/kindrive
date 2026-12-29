@@ -57,10 +57,9 @@ describe('whose bomb went off', () => {
 });
 
 describe('a car that would be back after zero', () => {
-  it('waits for the word of the room, but not for ever; one that was back before does not', () => {
+  it('waits for the word of the room; one that was back before does not', () => {
     const b = newBomb(3); draw(b, 1, 5000);
-    expect([35_100, 36_500, 36_999, 37_000].map((t) => waitsForBang(b, 1, 35_050, t))).toEqual([true, true, true, false]);
-    expect([waitsForBang(b, 1, 34_990, 35_100), waitsForBang(b, 0, 35_050, 35_100)]).toEqual([false, false]);
-    pass(b, 0, 34_900); expect(waitsForBang(b, 1, 35_050, 35_700)).toBe(false);
+    expect([waitsForBang(b, 1, 35_050), waitsForBang(b, 1, 34_990), waitsForBang(b, 0, 35_050)]).toEqual([true, false, false]);
+    pass(b, 0, 34_900); expect(waitsForBang(b, 1, 35_050)).toBe(false);
   });
 });

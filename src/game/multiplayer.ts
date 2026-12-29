@@ -1467,7 +1467,7 @@ export class MultiplayerSession {
     const bomb = this.bomb;
     if (bomb !== null) {
       if (bangOf(bomb, this.state.you) !== null) return; // (the wreck stays there, or the leap ends here)
-      if (waitsForBang(bomb, this.state.you, back.ms, this.runMs())) return;
+      if (waitsForBang(bomb, this.state.you, back.ms)) return;
       this.retune(); // (whoever was given the bomb while they lay there comes back with its engine)
       if (back.far) return this.land(back);
     }
@@ -1631,7 +1631,9 @@ export class MultiplayerSession {
   }
 
   /** The bomb went off in our car in this run. */
-  get blownUp(): boolean { return this.bomb !== null && bangOf(this.bomb, this.state.you) !== null; }
+  blewUp(slot: number): boolean { return slot >= 0 && this.bomb !== null && (((this.blown >> slot) & 1) === 1 || bangOf(this.bomb, slot) !== null); }
+  /** By slot: a bomb went off there in this run. (The room names only the last few that had one.) */
+  private blown = 0;
 
   /** We drive the bomb car. */
   get holding(): boolean { return this.driving && this.holder === this.state.you; }
@@ -1898,7 +1900,7 @@ export class MultiplayerSession {
   private endCrashes(t: number): void {
     const bomb = this.bomb;
     for (let car = 0; car < MAX_PLAYERS; car++) {
-      if (bomb !== null && waitsForBang(bomb, car, this.lives.newestSince(car), t)) continue; // (whether it comes back is not known: its bomb may have gone off as it lay there)
+      if (bomb !== null && waitsForBang(bomb, car, this.lives.newestSince(car))) continue; // (whether it comes back is not known: its bomb may have gone off as it lay there)
       const back = this.lives.ended(car, t);
       if (!(back > Number.NEGATIVE_INFINITY) || car === this.state.you) continue;
       // (Not played at all, when our time leapt over both.)
@@ -1974,6 +1976,7 @@ export class MultiplayerSession {
     const nextRunId = runIdOf(next.room);
     // A new run resets the trackers and events. The end of one does not: the epilogue keeps watching it.
     if (nextRunId !== runIdOf(prev.room) && nextRunId >= 0) this.resetTrackers();
+    if (next.room !== prev.room && next.room?.play?.bomb) for (const h of next.room.play.bomb.holds) if (h.bang) this.blown |= 1 << h.slot;
     if (next.room !== prev.room && next.room?.phase === 'running') for (const p of next.room.players) if (p.back) {
       // (Pass the Bomb: its time was up before the car was back, or before its leap, and it went off. So it never is, and its wreck stays.)
       const bomb = next.room.play?.bomb, bang = bomb ? bangOf(bomb, p.id) : null;
@@ -2383,6 +2386,7 @@ export class MultiplayerSession {
     this.lives.clear();
     this.sight.clear();
     this.part.clear();
+    this.blown = 0;
     this.blownMs = Number.NaN;
     this.newestMs.fill(-1);
     this.undone.length = 0;

@@ -273,7 +273,7 @@ export class HitJudge {
    * places do not say yet whether it was right behind them; it asks for them again when that time is over.
    */
   dodges(slot: number, ms: number, now: number, sure = true): void {
-    if (this.dodge[slot] <= ms) return;
+    if (this.dodge[slot] <= ms || (!sure && this.dodge[slot] === this.dodge[slot])) return;
     this.dodge[slot] = ms;
     this.unsure[slot] = sure ? 0 : 1;
     if (this.dodgeUntil[slot] === Infinity) { this.dodgeUntil[slot] = now + HIT_WAIT_MS; this.dodgeLast[slot] = this.dodgeUntil[slot] + ASK_FOR_MS; }
@@ -302,9 +302,9 @@ export class HitJudge {
         else this.drop(i);
       }
       if (now >= this.dodgeUntil[i]) {
-        const ms = this.dodge[i], ahead = h !== null && this.unsure[i] === 1 ? this.ahead(h.slot, i, ms) : 0;
+        const ms = this.dodge[i], ok = h !== null && counts(h, i, ms), ahead = !ok ? -1 : this.unsure[i] === 1 ? this.ahead(h.slot, i, ms) : 0;
         if (ahead !== ahead && now < this.dodgeLast[i]) this.dodgeUntil[i] = now + ASK_AGAIN_MS;
-        else if (h !== null && counts(h, i, ms) && inFront(ahead)) { if (ms < at) { to = i; at = ms; } }
+        else if (inFront(ahead)) { if (ms < at) { to = i; at = ms; } }
         else this.dropDodge(i);
       }
     }

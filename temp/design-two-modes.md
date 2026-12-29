@@ -126,3 +126,21 @@ Read by Claude and by Gemini, neither of them seeing the other's answer.
 | 15 | The results name the first pedal player, not the one who moved up | Gemini | yes | The last one |
 | 16 | Whoever rides in a car with one driver left is told they will move up | Gemini | yes | Says what is true |
 | 17 | "had it for 0 s at most" | Gemini | yes | At least 1 s |
+
+## The review of these repairs (the same day, the same two readers)
+Neither found a way for a round to end twice, never, or with a wrong winner, nor anything that changed in the older modes. All of this was checked in the code:
+
+| # | Finding | Who | True? | Done |
+|---|---|---|---|---|
+| 1 | A car that lay there at zero comes back after 2 s if the news of the bang take longer | Gemini | yes, rare | It waits for the room, however long that takes |
+| 2 | A crash after zero whose place is not known yet holds the bang up for 0.8 s | Gemini | yes | Only what can count is waited for |
+| 3 | Hiding in front of a bomb car on a slow line: looked at with an old place | Gemini | yes | By the newest place of whoever hides, and asked again |
+| 4 | A bomb car that was to come back just before zero but is hidden is gone without a wreck | Gemini | yes | It blows up where it lay |
+| 5 | Somebody's grace that ends in the middle of a bomb cut the wait for a hit short | Gemini | yes | Only after zero |
+| 6 | Watching from inside a wreck that was never drawn before: no fire | Gemini | yes, rare | Repaired |
+| 7 | The sign still counted hidden pages as somebody to hit | Claude | yes | Left out, as the room does |
+| 8 | Five bombs later the wreck of a car that lay there at zero was cleared away | Claude | yes | It stays for the whole run |
+| 9 | A bomb car due back just after zero was waited for: the bang came 0.5 s late | Claude | yes | Not waited for |
+| 10 | Passengers of a car that blew up read "You crashed" | Claude | yes | "The bomb went off" |
+| 11 | Only whoever steers reads "Nobody at the pedals" | both | yes | Meant so: only their page knows it at once. After 10 s everybody reads who has the pedals |
+| 12 | "I am here again" can still be dropped after 20 messages in a second | Gemini | yes | Left: no page sends that many |

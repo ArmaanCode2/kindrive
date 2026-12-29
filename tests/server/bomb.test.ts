@@ -481,10 +481,36 @@ describe('on lines of different length', () => {
     expect(e.hold!.slot).toBe(h);
     e.pass(700); expect(e.hold).toMatchObject({ slot: r, by: h, ms });
   });
+  it('and whoever hides', () => {
+    const e = new Round(3), [h, r] = e.drawn(); e.v[h] = 45; e.ahead(h, r, 35);
+    e.pass(450, [0, 1, 2].filter((i) => i !== h)); e.z[h] += 45 * 0.45; e.hide(r); // (35 m by the last place of the bomb car, 24 m in truth)
+    e.pass(700); expect(e.hold).toMatchObject({ slot: r, by: h });
+  });
+  it('a crash after zero holds nothing up', () => {
+    const e = new Round(3), [h, r] = e.drawn(); e.until(34_400); e.ahead(h, r, 20);
+    e.until(35_050); const others = [0, 1, 2].filter((i) => i !== h); e.pass(450, others); e.crash(r); e.pass(300, others);
+    expect(e.last).toMatchObject({ slot: h, bang: true }); expect(e.last.end!).toBeLessThan(35_900);
+  });
   it('but not if it turns out to have been far behind', () => {
     const e = new Round(3), [h, r] = e.drawn(); e.ahead(h, r, 60);
     e.pass(450, [0, 1, 2].filter((i) => i !== h)); e.z[h] += 30 * 0.45; e.crash(r);
     e.pass(1200); expect(e.hold!.slot).toBe(h);
+  });
+});
+
+describe('a bomb car that would be back just after zero', () => {
+  it('is not waited for: it goes off as soon as with anybody else', () => {
+    const e = new Round(3), [h, r] = e.drawn(); e.until(31_550); e.crash(h); expect(e.p(h).back!.ms).toBeGreaterThan(34_999); expect(e.p(h).back!.ms).toBeLessThan(35_200);
+    e.pass(1700 + 35_000 - e.runMs, [0, 1, 2].filter((i) => i !== h)); expect(e.last).toMatchObject({ slot: h, bang: true }); expect(e.last.end!).toBeLessThan(35_450); expect(e.p(r).status).toBe('driving');
+  });
+});
+
+describe('a bomb car that was to come back just before zero', () => {
+  it('but whose page is hidden blows up where it lay, for everybody', () => {
+    const e = new Round(3), [h, r] = e.drawn(); e.until(31_000); e.crash(h); const back = e.p(h).back!.ms; expect(back).toBeLessThan(35_000);
+    e.pass(300); e.hide(h); const before = e.crashes(h, r).length;
+    e.until(36_500); expect(e.last).toMatchObject({ slot: h, bang: true });
+    expect(e.crashes(h, r)).toHaveLength(before + 1); expect(e.crashes(h, r).at(-1)).toMatchObject({ life: 1 });
   });
 });
 

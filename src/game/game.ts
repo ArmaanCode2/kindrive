@@ -2170,8 +2170,8 @@ export class Game {
     s.part = !viewing ? 'driver' : session.viewMode === 'ride' ? 'rider' : 'watcher';
     s.key = this.input.padInUse ? 'Back' : 'R';
     s.leapTo = back?.far && t < back.ms ? back.with ?? -1 : -1;
-    s.still = s.down = 0;
-    for (const p of room.players) if (hasCar(p)) s.still |= 1 << p.id;
+    s.still = s.down = s.away = 0;
+    for (const p of room.players) if (hasCar(p)) { s.still |= 1 << p.id; if (p.status !== 'driving' || !p.connected) s.away |= 1 << p.id; }
     for (let slot = 0; slot < MAX_PLAYERS; slot++) {
       const there = this.placeOf(slot, at);
       k.x[slot] = there ? at.x : Number.NaN;
@@ -2186,7 +2186,7 @@ export class Game {
       for (let slot = 0; slot < MAX_PLAYERS; slot++) {
         const v = this.remoteViews[slot], d = this.drawnPoses[slot];
         if (this.wreckDrawn[slot]) scene.car(slot, shownAs(session.carOf(slot)), this.rPos.set(d.px, d.py, d.pz - this.originZ), this.rRot.set(d.qx, d.qy, d.qz, d.qw), 0, 0);
-        else if (v && viewing && slot === seat && this.crash.wrecks.hasPlayer(slot)) scene.car(slot, v.carId, this.pos, this.rot, 0, 0); // (we sit in the wreck: it is not drawn, but it burns where it slides)
+        else if (viewing && slot === seat && this.crash.wrecks.hasPlayer(slot)) scene.car(slot, shownAs(session.carOf(slot)), this.pos, this.rot, 0, 0); // (we sit in the wreck: it is not drawn, but it burns where it slides)
         else if (v && (v.root.visible || (viewing && slot === seat))) scene.car(slot, v.carId, v.bodyPos, v.bodyRot, session.remotes[slot].pose.vx, session.remotes[slot].pose.vz);
       }
       const push = scene.end(this.rig.camera.position, seat, this.originZ, this.light.carLights * (1 - 0.4 * this.cover), calm, this.tier.name === 'low', this.ctx.scene.fog as THREE.Fog);
@@ -2509,9 +2509,15 @@ export class Game {
     return startSeconds(session ? -session.countdownRunMs() / 1000 : null, this.rig.mode === 'cockpit');
   }
 
+  /** The crash we look at was the bomb, in our car or in the one we rode in. */
+  get byBomb(): boolean {
+    const s = this.session, flow = this.crash.flow;
+    return s !== null && s.blewUp(flow.source === 'ride' ? flow.car : s.you);
+  }
+
   private hintFor(session: MultiplayerSession | null): string {
     if (this.governor.energySaverHint) return ENERGY_HINT;
-    if (this.crash.flow.cameraOnRagdoll) return session?.blownUp ? BLOWN_HINT : this.dctx.comesBack ? BACK_HINT : this.modeName === 'solo' ? SOLO_CRASH_HINT : MULTI_CRASH_HINT;
+    if (this.crash.flow.cameraOnRagdoll) return this.byBomb ? BLOWN_HINT : this.dctx.comesBack ? BACK_HINT : this.modeName === 'solo' ? SOLO_CRASH_HINT : MULTI_CRASH_HINT;
     if (this.pause.paused(this.modeName)) return PAUSE_HINT;
     const gears = this.sim.car.drivetrain.manual ? 1 : 0;
     if (this.modeName !== 'multi' || !session) return HINTS[gears];

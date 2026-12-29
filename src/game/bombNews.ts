@@ -21,6 +21,8 @@ export interface BombSeen {
   /** A bit per slot: who is still in the round, and whose car lies there after a crash (ours, too). */
   still: number;
   down: number;
+  /** Whose page is hidden or gone: nobody can hit them. */
+  away: number;
   /** Per slot: where the car is, world x and z (NaN: it is not on the road). That of `me` also while it lies there. */
   x: ArrayLike<number>;
   z: ArrayLike<number>;
@@ -110,9 +112,20 @@ export class BombNews {
     if (s.runId !== this.run) this.begin(s, b);
     if (s.t - this.last > HIDDEN_MS) { this.hidFrom = this.last; this.hidTo = s.t; }
     this.last = s.t;
-    for (let i = 0; i < MAX_PLAYERS; i++) this.zs[i] = i < s.z.length && (i === s.me || i === s.you || ((s.down >> i) & 1) === 0) ? s.z[i] : Number.NaN;
+    if (!this.places(s, s.down | s.away)) this.places(s, s.down);
     if (!this.news(s, b)) this.hints(s, b);
     this.words(s, b);
+  }
+
+  /** Where everybody is but those in `without`. False: that leaves nobody but whoever is asked about. */
+  private places(s: Readonly<BombSeen>, without: number): boolean {
+    let any = false;
+    for (let i = 0; i < MAX_PLAYERS; i++) {
+      const self = i === s.me || i === s.you;
+      this.zs[i] = i < s.z.length && (self || ((without >> i) & 1) === 0) ? s.z[i] : Number.NaN;
+      if (!self && this.zs[i] === this.zs[i]) any = true;
+    }
+    return any;
   }
 
   private begin(s: Readonly<BombSeen>, b: Readonly<BombState>): void {

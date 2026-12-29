@@ -150,11 +150,11 @@ export class BombRules {
     else this.dodge(st, b, slot, at, at, now);
   }
 
-  /** The driver of `slot` has hidden their page: the same, by the newest places of the two. */
+  /** The driver of `slot` has hidden their page: the same, by the newest place of theirs. */
   hid(st: RoomState, b: BombState, slot: number, now: number): void {
     const h = holdNow(b);
     if (h === null) return;
-    const at = Math.min(this.places.last(slot), this.places.last(h.slot));
+    const at = this.places.last(slot);
     if (now - at <= HIT_OLD_MS) this.dodge(st, b, slot, now, at, now);
   }
 
@@ -166,15 +166,16 @@ export class BombRules {
     if (!this.there(h.slot, ms, 0) || !this.there(slot, ms, CRASH_SLACK_MS)) return;
     const ahead = this.places.ahead(h.slot, slot, at);
     if (dodged(b, slot, ms, ahead)) this.judge.dodges(slot, ms, now);
-    else if (ahead !== ahead && at === ms) this.judge.dodges(slot, ms, now, false); // (the bomb car's places take longer to get here than the crash: it looks again)
+    else if (ahead !== ahead && dodged(b, slot, ms, 0)) this.judge.dodges(slot, ms, now, false); // (the bomb car's places take longer to get here than the crash: it looks again)
   }
 
   // ---------------------------------------------------------------- the timer
 
   /** Whether the car of `slot` sends places right now: on the road, its page here and seen, and not lying there after a crash. */
   private sends(st: Readonly<RoomState>, slot: number, now: number): boolean {
-    const p = st.players[slot];
-    return p !== null && p.status === 'driving' && p.connected && inRound(st, slot) && !(p.back !== undefined && now < p.back.ms);
+    const p = st.players[slot], h = holdNow(st.play!.bomb!);
+    // (The bomb car that would be back after zero stays away until it is decided.)
+    return p !== null && p.status === 'driving' && p.connected && inRound(st, slot) && !(p.back !== undefined && (now < p.back.ms || (h?.slot === slot && p.back.ms >= h.zero)));
   }
 
   /** Nobody sends places: the room has to wake up by itself for what is due. */

@@ -11,7 +11,7 @@ function page(you: number, over: Partial<Seen> = {}, late = 0) {
   const said: { at: number; big: string; small: string; sure: boolean }[] = [], sounds: string[] = [];
   const news = new BombNews({ tell: (big, small, sure) => { said.push({ at: s.now, big, small, sure }); }, sound: (n) => { sounds.push(n); } });
   const s: Seen = {
-    b: null, runId: 1, t: 0, now: 0, you, me: you, part: 'driver', still: 0b111, down: 0, x: [0, 4, 8], z: [1000, 1080, 700], leapTo: -1, key: 'R',
+    b: null, runId: 1, t: 0, now: 0, you, me: you, part: 'driver', still: 0b111, down: 0, away: 0, x: [0, 4, 8], z: [1000, 1080, 700], leapTo: -1, key: 'R',
     name: (i) => NAMES[i], far: (m) => `${Math.round(m)} m`, ...over,
   };
   const run = (b: BombState | null, from: number, to: number): void => { for (let t = from; t < to; t += 50) { s.b = b; s.t = t - late; s.now = 100_000 + t; news.frame(s); } };
@@ -134,6 +134,10 @@ describe('wrecks and the end', () => {
   it('a wreck ahead is nobody to hit: R is named, as the room has it', () => {
     const p = page(1); p.s.z = [500, 1000, 1080]; p.s.down = 0b100; const b = newBomb(3); draw(b, 1, 5000); p.run(b, 4000, 20_000);
     expect(p.sign.where).toContain('Ann'); expect(p.big).toContain('Nobody is ahead'); expect(p.big).not.toContain('They will brake or dodge');
+  });
+  it('nor is a hidden page, unless there is nobody else', () => {
+    const p = page(1); p.s.z = [500, 1000, 1080]; p.s.away = 0b100; const b = newBomb(3); draw(b, 1, 5000); p.run(b, 4000, 9000); expect(p.sign.where).toContain('Ann');
+    p.s.away = 0b101; p.run(b, 9000, 9200); expect(p.sign.where).toContain('Cem');
   });
   it('the last bang leaves one, also when the room is back in the lobby already', () => {
     const p = page(1), b = newBomb(2); draw(b, 0, 5000); p.run(b, 4000, 35_000);

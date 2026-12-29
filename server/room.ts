@@ -2504,7 +2504,9 @@ export class Room<S> {
   /** The car that blew up is a wreck and its driver out, by the room itself. One that lies there after a crash stays as it lies; one in its leap blows up where it was seen last. */
   private blowUp(st: RoomState, run: RunInfo, slot: number, h: Readonly<Hold>): void {
     const p = st.players[slot]!, leaps = p.back?.far === true && this.hasLastCar[slot] === 0;
-    const how = this.hasLastCar[slot] === 1 || leaps ? blast(this.lastCar, slot) : null;
+    // (Its wreck was cleared away at its return, before zero, but it never drove on: hidden or late. So it blows up there, too, or it would just be gone.)
+    const unseen = this.hasLastCar[slot] === 0 && p.back !== undefined && p.back.ms < h.zero;
+    const how = this.hasLastCar[slot] === 1 || leaps || unseen ? blast(this.lastCar, slot) : null;
     if (how !== null) {
       if (leaps) p.lastZ = this.frameZ(slot);
       this.tellCrash(st, run, slot, Math.round(h.end ?? h.zero), how.state, how.after, p.back?.life ?? 0);
@@ -2521,11 +2523,12 @@ export class Room<S> {
 
   /** The room woke up late: whoever had been away for too long already when the timer ran out goes out first. True: somebody did. */
   private lostFirst(st: RoomState, run: RunInfo, b: BombState): boolean {
-    const h = holdNow(b), until = h === null ? -Infinity : Math.min(this.now, run.t0 + h.zero);
+    const h = holdNow(b);
+    if (h === null || this.now < run.t0 + h.zero) return false;
     let any = false;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
-      if (p === null || p.status !== 'paused' || p.pausedSince === null || p.pausedSince + DRIVER_GRACE_MS >= until) continue;
+      if (p === null || p.status !== 'paused' || p.pausedSince === null || p.pausedSince + DRIVER_GRACE_MS >= run.t0 + h.zero) continue;
       this.goOut(st, i, p, 'lost', p.pausedSince + DRIVER_GRACE_MS);
       any = true;
     }

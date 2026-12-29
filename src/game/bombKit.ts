@@ -41,7 +41,7 @@ export class BombKit {
     this.view = new BombView(parent);
     this.news = new BombNews(host);
     this.heard = new BombHeard(sound, (strong, ms) => host.jolt(strong, ms));
-    this.seen = { b: null, runId: -1, t: Number.NaN, now: 0, you: -1, me: -1, part: 'watcher', still: 0, down: 0, x: this.x, z: this.z, leapTo: -1, key: 'R', name: (slot) => host.name(slot), far: (metres) => host.far(metres) };
+    this.seen = { b: null, runId: -1, t: Number.NaN, now: 0, you: -1, me: -1, part: 'watcher', still: 0, down: 0, away: 0, x: this.x, z: this.z, leapTo: -1, key: 'R', name: (slot) => host.name(slot), far: (metres) => host.far(metres) };
     sound.wantBomb();
   }
 

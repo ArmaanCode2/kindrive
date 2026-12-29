@@ -20,6 +20,8 @@ export class Lives {
   /** When the life after it began, or will (NaN: not known, or never). */
   private readonly back = new Float64Array(MAX_PLAYERS * KEPT).fill(Number.NaN);
   private readonly over = new Uint8Array(MAX_PLAYERS * KEPT);
+  /** 1: the life after it never begins, though the room goes on naming it. */
+  private readonly last = new Uint8Array(MAX_PLAYERS * KEPT);
   /** This life ended with no crash: police who go back to the others from far behind (ComeBack.far) drive on until they leap there. */
   private readonly leap = new Uint8Array(MAX_PLAYERS * KEPT);
   /** When the newest life of each car began (-Infinity: the first one). */
@@ -48,6 +50,7 @@ export class Lives {
   /** The room says: life `life` (1 or later) of this car begins at `runMs`. Told again and again. `far`: with a leap, not after a crash. */
   returns(slot: number, life: number, runMs: number, far = false): void {
     const i = this.at(slot, life - 1);
+    if (this.last[i] === 1) return;
     this.back[i] = runMs;
     this.leap[i] = far ? 1 : 0;
     if (runMs > this.since[slot]) this.since[slot] = runMs;
@@ -55,8 +58,9 @@ export class Lives {
 
   /** Life `life` of this car never begins after all, whatever was said of it (Pass the Bomb: the bomb went off before). What ended the one before stays: a wreck lies there. */
   stays(slot: number, life: number): void {
-    const from = slot * KEPT, i = from + ((life - 1) % KEPT);
-    if (this.life[i] !== life - 1 || this.back[i] !== this.back[i]) return;
+    const from = slot * KEPT, i = this.at(slot, life - 1);
+    this.last[i] = 1;
+    if (this.back[i] !== this.back[i]) return;
     this.back[i] = Number.NaN;
     this.leap[i] = 0;
     let since = Number.NEGATIVE_INFINITY;
@@ -113,6 +117,7 @@ export class Lives {
     this.back.fill(Number.NaN);
     this.over.fill(0);
     this.leap.fill(0);
+    this.last.fill(0);
     this.since.fill(Number.NEGATIVE_INFINITY);
   }
 
@@ -122,7 +127,7 @@ export class Lives {
     if (this.life[i] !== life) {
       this.life[i] = life;
       this.crash[i] = this.back[i] = Number.NaN;
-      this.over[i] = this.leap[i] = 0;
+      this.over[i] = this.leap[i] = this.last[i] = 0;
     }
     return i;
   }

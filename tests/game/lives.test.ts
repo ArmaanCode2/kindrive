@@ -80,3 +80,11 @@ describe('coming back', () => {
   });
   it('not before whoever watches furthest behind has seen the crash', () => { expect(COME_BACK_MS).toBeGreaterThan(MAX_PLAYBACK_DELAY_MS + 300); expect(COME_BACK_LEAD_MS).toBeLessThan(COME_BACK_MS); });
 });
+
+describe('a car whose bomb went off as it lay there', () => {
+  it('never comes back, however often the room still names its next life', () => {
+    const l = new Lives(); l.crashed(2, 0, 30_000); l.returns(2, 1, 35_100); l.stays(2, 1);
+    l.returns(2, 1, 35_100); expect([l.gone(2, 60_000), l.down(2), l.ended(2, 60_000)]).toEqual([true, true, Number.NEGATIVE_INFINITY]);
+    l.clear(); l.crashed(2, 0, 30_000); l.returns(2, 1, 35_100); expect(l.gone(2, 60_000)).toBe(false); // (another run)
+  });
+});
