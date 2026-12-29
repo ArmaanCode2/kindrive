@@ -1630,7 +1630,7 @@ export class MultiplayerSession {
     return b !== null && t === t ? holdAt(b, t)?.slot ?? -1 : -1;
   }
 
-  /** The bomb went off in our car in this run. */
+  /** A bomb went off in the car of `slot` in this run. */
   blewUp(slot: number): boolean { return slot >= 0 && this.bomb !== null && (((this.blown >> slot) & 1) === 1 || bangOf(this.bomb, slot) !== null); }
   /** By slot: a bomb went off there in this run. (The room names only the last few that had one.) */
   private blown = 0;
