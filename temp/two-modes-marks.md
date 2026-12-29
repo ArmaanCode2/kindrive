@@ -54,3 +54,15 @@ One robot steers and sees everything. The other one has the pedals, sees the tra
 | 4 | Hits per round, careful | written down: under 0.3 is dull |
 
 Stop and ask if no setting keeps 1 and 2. If several do: the one nearest to 75 % at the gate.
+
+# Results
+
+## Hits (2026-12-29, commit 384befe, 14,400 judged drives, 30 cases, 12 links)
+| # | Mark | Page B's clock 10 ms ahead (the marks) | 0 ms | 25 ms |
+|---|---|---|---|---|
+| 1 | Over 1 m/s: the bomb passes | **3876 of 3876**, kept | 1572 of 1572 | 1488 of 1572 (94.7 %) |
+| 2 | No touch, and it passes | **0 of 960**, kept | 0 of 384 | 6 of 384 (1.6 %) |
+| 3 | From the hit to the decision, half / 95 of 100 | **95 / 164 ms**, kept | 60 / 153 | 108 / 266 |
+
+The same with places once a second as with five. What is missed 25 ms apart are light hits from behind at 200 km/h (1 to 2 m/s): there a page sees the other car 1.4 m from its place. The clocks of two pages are usually closer than that.
+Before the first run the judge was repaired in four places a reader had found (places that are not here yet, the order of two who were hit, a claim from far away), and once the trial itself: at some starts the timetable had made a car of the "truth" a ghost.
