@@ -248,7 +248,7 @@ class CountingConnection implements RoomConnection {
   flush(): void { this.inner.flush?.(); }
   sendBump(bump: Readonly<BumpMessage>): void { this.inner.sendBump?.(bump); }
   sendTap(car: number, way: Tap): boolean { return this.inner.sendTap?.(car, way) ?? false; }
-  sendPedals(car: number, pedals: Readonly<Pedals>): void { this.inner.sendPedals?.(car, pedals); }
+  sendPedals(car: number, pedals: Readonly<Pedals>, now?: boolean): void { this.inner.sendPedals?.(car, pedals, now); }
 }
 
 /** Lane (0..lanes-1, our side) whose centre is nearest to world (x, z). */
