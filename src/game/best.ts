@@ -13,14 +13,14 @@ export interface DriveOutcome { before: Best; distance: boolean; points: boolean
 
 const amount = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 1e9 ? v : 0);
 
-/** Co-pilot, a team alone on the road: the best time to each gate, ms, by its distance in km. */
+/** Co-pilot, a team alone on the road: the best time to each gate, ms, by its distance in km. (Two Drivers: "duo5".) */
 export const TEAM_KEY = 'kindrive.team';
 export class BestTeam {
   private best: Record<string, number> = {};
   constructor(private readonly storage: SettingsStorage | null) {}
 
   /** The time to beat before this one (0: there was none); it is kept if it is better. */
-  finish(km: number, ms: number): number {
+  finish(km: number | string, ms: number): number {
     try {
       const saved: unknown = JSON.parse(this.storage?.getItem(TEAM_KEY) ?? 'null');
       if (typeof saved === 'object' && saved !== null) for (const [k, v] of Object.entries(saved)) if (amount(v) > 0) this.best[k] = Math.min(this.best[k] ?? Infinity, amount(v));

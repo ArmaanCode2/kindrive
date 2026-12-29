@@ -857,6 +857,7 @@ export class Game {
     this.finishRide = ride;
     this.finishWon = false;
     this.finishKm = session.timelineRace.km;
+    this.bestOf = session.duo ? `duo${this.finishKm}` : this.finishKm;
     this.saidPlace = -1;
     this.saidTime = Number.NaN;
     this.slow.clear();
@@ -887,6 +888,7 @@ export class Game {
   private finishMs = Number.NaN;
   private finishPlace = 0;
   private finishKm = 0;
+  private bestOf: number | string = 0;
   /** Co-pilot: that team has peeked, it was alone on the road, and its best time before (NaN: not looked up yet). */
   private finishPeeked = false;
   private finishAlone = false;
@@ -957,7 +959,7 @@ export class Game {
       this.finishMs = mine;
       this.finishPlace = this.placeCertain(session, this.finisher) ? this.race.placeOf(this.finisher) : 0;
       this.finishPeeked = blindCar(session.blind, this.finisher)?.peek !== undefined;
-      this.finishAlone = session.blind?.length === 1 && session.blind[0].hits < HEARTS; // (the best time is one with three hearts, also when they do not run out)
+      this.finishAlone = session.teams?.length === 1 && session.teams[0].hits < HEARTS; // (the best time is one with three hearts, also when they do not run out)
     }
     if (f.text) this.tellFinish();
     if (!f.text) this.finishScreen.hide();
@@ -1000,7 +1002,7 @@ export class Game {
 
   /** What stands after the time of a team: the price of the peek, and alone on the road how it was before. */
   private teamNote(ms: number): string {
-    if (this.finishAlone && Number.isNaN(this.teamBefore)) this.teamBefore = this.bestTeam.finish(this.finishKm, ms);
+    if (this.finishAlone && Number.isNaN(this.teamBefore)) this.teamBefore = this.bestTeam.finish(this.bestOf, ms);
     const before = this.finishAlone ? this.teamBefore : 0;
     return `${this.finishPeeked ? ', 5 s of it for the wipe' : ''}${before > 0 ? (ms < before ? `  \u00b7  New best! Before: ${formatRaceTime(before)}` : `  \u00b7  Best: ${formatRaceTime(before)}`) : ''}`;
   }
@@ -1015,7 +1017,7 @@ export class Game {
 
   /** The fog in our windows, the hearts, the guide's notes; and whoever may only see from their seat does. `blind`: we drive, and see nothing outside. */
   private showBlind(session: MultiplayerSession | null, viewing: boolean, blind: boolean, now: number): void {
-    const room = session?.state.room, team = session?.team ?? null, s = this.blindShown;
+    const room = session?.state.room, team = session?.blind ? session.team : null, s = this.blindShown;
     if (room && !(this.blind && this.mist) && now >= this.blindNext && (modeOf(room.race) === 'copilot' || session?.blind)) {
       this.blindNext = now + 5000; // (asked again if it does not come)
       import('../ui/blindView').then((m) => { this.blind ??= new m.BlindView(document.getElementById('run')!); }, () => {});
@@ -1087,7 +1089,7 @@ export class Game {
       if (p.finish !== undefined || (p.role === 'driver' && hasCar(p))) this.drove.add(p.id);
       if (p.finish === undefined && (p.role !== 'driver' || !hasCar(p))) continue; // (who is through the gate keeps the place, whatever they do now)
       const own = p.id === session.you && !viewing, r = session.remotes[p.id];
-      all.add(p.id, own ? this.focusWorldZ : r.visible ? r.pose.pz : Number.NaN, p.finish, race.km);
+      all.add(p.id, own ? this.focusWorldZ : r.visible ? r.pose.pz : Number.NaN, p.finish, race.km, session.duo !== null && blindCar(session.duo, p.id)?.alone === true);
     }
     all.end();
     shown.count = all.count;
@@ -1098,6 +1100,7 @@ export class Game {
     shown.left = shown.right = shown.note = shown.place = shown.of = '';
     shown.tags = null;
     if (session.blind && findPlayer(room, shown.me)?.finish !== undefined && !this.placeCertain(session, shown.me)) { shown.place = '?'; shown.of = `of ${all.count}`; } // (their peek may still cost the place)
+    if (blindCar(session.duo, shown.me)?.alone) { shown.place = '-'; shown.of = 'no place'; }
     this.runHud.race(shown, this.units, now);
     // The room has our time: that is the moment to say it. The place a little later: who started further back has time
     // credited, and may come in behind us and still be ahead.
@@ -1108,7 +1111,7 @@ export class Game {
       if (this.placeTold) return;
       this.hud.tell('Finished', `Through the gate in ${formatRaceTime(mine)}`);
       this.sound.play('go', 'ui');
-    } else if (!this.placeTold && now - this.finishAt > PLACE_AFTER_MS && this.placeCertain(session, session.you)) {
+    } else if (!this.placeTold && now - this.finishAt > PLACE_AFTER_MS && !session.team?.alone && this.placeCertain(session, session.you)) {
       this.placeTold = true;
       const place = all.placeOf(session.you);
       if (place > 0) this.hud.tell(place === 1 ? 'You win!' : `${ordinal(place)} place`, `${formatRaceTime(mine)} for ${race.km} km`);
@@ -1391,6 +1394,16 @@ export class Game {
     this.governor.setFpsCap(fps);
   }
 
+  /** The gearbox, ABS and traction control as in the settings. Two Drivers: all of it by itself, since nobody there has both the wheel and the pedals. */
+  private setAids(): void {
+    const { car } = this.sim, d = this.aids, shared = this.sharedCar;
+    car.assists.abs = shared || d?.abs !== false;
+    car.assists.traction = shared || d?.traction !== false;
+    car.drivetrain.manual = !shared && d?.gearbox === 'manual';
+  }
+  private aids: Readonly<GameSettings['driving']> | null = null;
+  private sharedCar = false;
+
   /** Driving, camera and display settings (graphics go through the four setters above). Applied at once. */
   applySettings(s: Readonly<GameSettings>): void {
     this.rig.fovOffset = s.camera.fovOffset;
@@ -1411,11 +1424,10 @@ export class Game {
     else this.sim.chooseSky(this.wantedSky);
     this.wantedTraffic = s.traffic;
     this.wantedEndless = s.endless;
-    car.assists.abs = d.abs;
-    car.assists.traction = d.traction;
+    this.aids = d;
+    this.setAids();
     car.assists.stability = d.stability;
     car.assists.steering = d.steering;
-    car.drivetrain.manual = d.gearbox === 'manual';
     this.units = s.display.units;
     this.hud.setDisplay(s.display.units, s.display.showHud, s.display.showHints);
     this.sound.setVolumes(s.audio);
@@ -1552,6 +1564,7 @@ export class Game {
       si.handbrake = inp.handbrake;
       si.analog = si.stick = inp.analog;
       if (inp.shift !== 0) si.shift = inp.shift; // kept until a step takes it: many frames run none
+      if (session !== null && session.shareControls(si, true)) this.steered = true; // (Two Drivers: the pedals are pressed by the one beside us)
       if (session && session.heldMs() > 0) { // (the police give the others a head start; whoever takes their place is rolling already)
         const rolls = this.sim.snapshot.speed > 2;
         si.throttle = 0; si.brake = rolls ? 1 : 0; si.handbrake = !rolls;
@@ -1561,7 +1574,9 @@ export class Game {
       si.shift = 0;
       si.throttle = si.brake = si.steer = 0;
       si.handbrake = si.analog = si.stick = false;
+      if (!benchmarking) session?.shareControls(inp, false); // (and by us, if we sit there)
     }
+    if (this.sharedCar !== (session !== null && session.duo !== null)) { this.sharedCar = !this.sharedCar; this.setAids(); }
 
     const sim = this.sim;
     const flow = this.crash.flow;

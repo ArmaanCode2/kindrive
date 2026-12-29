@@ -36,6 +36,7 @@ import { DEFAULT_TRAFFIC, type TrafficLevel } from '../traffic/conveyor';
 import type {
   CarStateRecord, DirectCrash, InterpolatedCarTracker, LinkInfo, PlaybackClock, RemoteCarTracker, RemotePose, RoomConnection, RoomConnectionOptions,
 } from '../net/contracts';
+import type { PedalFrame } from '../net/pedalFrames';
 import {
   createInterpolatedCarTracker, createMeshConnection, createPlaybackClock, createRemoteCarTracker, newCarStateRecord,
   newHeadStateRecord,
@@ -44,7 +45,7 @@ import { EXTRAPOLATE_LIMIT_MS, MAX_HERMITE_GAP_MS } from '../net/interpolatedCar
 import { MAX_PLAYBACK_DELAY_MS } from '../net/playbackClock';
 import {
   BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyMotion, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
-  pickCrashReport, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyMotion, type BodyState, type CrashReport, type Play, type PlayerInfo, type PlayerRole, type RoomSnapshot,
+  pickCrashReport, pickDid, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyMotion, type BodyState, type CrashReport, type Did, type Play, type PlayerInfo, type PlayerRole, type RoomSnapshot,
   type RunInfo, type SeatRef, type ServerMessage,
 } from '../net/protocol';
 import {
@@ -57,9 +58,12 @@ import { ChaseSight } from './chaseSight';
 import { everPolice, HEAD_START_MS, isPolice, reachOf, waits, WITH_M, type ChaseState } from './chase';
 import { spikesIn } from './spikes';
 import { CRUISE, hasTeams, levelOf, modeOf, sameRace, startZ, type RaceChoice } from './race';
-import { allGuided, blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
+import { allGuided, blindCar, counts, GUIDE_SEAT, guideOf, HEARTS, isBlind, TAPS_A_SECOND, teamCars, type BlindCar, type Tap, type TeamCar } from './copilot';
+import { DidLog, PEDALS_HOLD_MS, PEDALS_HOLD_ROOM_MS, PedalsIn, type Pedals } from './pedals';
 import { COME_BACK_M, COME_BACK_SLOWEST, Lives, speedBack } from './lives';
+import { shownSteer, steerFromWire } from '../vehicle/handling';
 import { smoothAngle, type HeadAngles } from './look';
+import type { SimInput } from './simulation';
 import { CARS_KNOWN, copyClaimEvent, copyCrashEvent, newClaimEvent, newCrashEvent, remember, TimelineQueue, WRECK_EVENTS, type CrashEventRecord } from './runEvents';
 import type { SimSnapshot } from './snapshot';
 import { driverIds, SpectatorTarget } from './spectate';
@@ -203,7 +207,15 @@ interface OwnCrash {
   runMs: number;
   state: CrashReport;
   after?: BodyMotion;
+  /** Two Drivers: what the car was told to do shortly before. */
+  did?: Did;
 }
+
+/** Two Drivers: who we are in our car. `back`: we ride, and nothing we press moves it. */
+export type DuoPart = 'steers' | 'pedals' | 'back';
+
+/** Two Drivers: the pedals (0..1) and the wheel (-1..1, left is positive) of the car we are in, as far as this page knows them right now. */
+export interface TeamInputs extends Pedals { wheel: number }
 
 /** `after` for a message: only the known fields, or nothing when it is absent or malformed. */
 function motion(after: unknown): { after?: BodyMotion } {
@@ -397,6 +409,22 @@ export class MultiplayerSession {
   private placeToldAt = Number.NEGATIVE_INFINITY;
   private caughtUpAt = Number.NEGATIVE_INFINITY;
   private epilogue: Epilogue | null = null;
+  // ---- Two Drivers
+  /** What both do right now, for everybody in the car; new in every picture (afterSteps). The pedal player's own press is in it at once. */
+  readonly inputs: TeamInputs = { throttle: 0, brake: 0, handbrake: false, wheel: 0 };
+  /** The pedals of the one beside us (we steer), and whose they are: another player, page or run begins with none. */
+  private readonly pedalsIn = new PedalsIn();
+  private pedalsRun = -1;
+  private pedalsOf = -1;
+  private pedalsLink: number | undefined = undefined;
+  /** Our own foot (we have the pedals), and the last run we had them in. */
+  private readonly foot: Pedals = { throttle: 0, brake: 0, handbrake: false };
+  private footRun = -1;
+  /** What our car was told lately, for the lines after a crash. */
+  private readonly didLog = new DidLog();
+  /** Per slot: the pedals and front wheels of the newest place that came; and what was done before its last crash. */
+  private readonly told: TeamInputs[] = Array.from({ length: MAX_PLAYERS }, () => ({ throttle: 0, brake: 0, handbrake: false, wheel: 0 }));
+  private readonly dids: ({ runMs: number; did: Did } | null)[] = new Array<null>(MAX_PLAYERS).fill(null);
 
   constructor(private readonly opts: SessionOptions) {
     this.state = initialLobbyState(opts.code);
@@ -590,6 +618,7 @@ export class MultiplayerSession {
           onFatal: (code, message) => this.dispatch({ type: 'fatal', code, message }),
           onDirectCrash: (crash) => this.onDirectCrash(crash),
           onTap: (from, way) => this.tapped(from, way),
+          onPedals: (p, direct) => this.onPedals(p, direct),
           onBump: (from, bump) => {
             if (this.driving && this.runMs() >= 0) this.bumps?.hear(from, bump);
           },
@@ -655,6 +684,12 @@ export class MultiplayerSession {
     this.applyPaused();
     this.syncPause(true); // every change goes out, even if the room hasn't confirmed the previous one
     const conn = this.conn;
+    if (hidden && this.duoPart === 'pedals') {
+      // Nobody has their foot on them any more, and no picture comes that would say so.
+      this.foot.throttle = this.foot.brake = 0;
+      this.foot.handbrake = false;
+      conn?.sendPedals?.(this.myCar(), this.foot, true);
+    }
     if (hidden && conn && conn.state === 'open' && this.driving) {
       // One last frame with the PAUSED flag, so the others stop extrapolating our car.
       this.sendOwnState();
@@ -721,11 +756,12 @@ export class MultiplayerSession {
   get comesBack(): boolean {
     const car = this.myCar(), p = findPlayer(this.state.room, car);
     if (!p || p.finish !== undefined) return false;
-    const team = blindCar(this.blind, car);
+    const team = this.team;
     // (With the last heart it does not. As soon as the room has taken that heart, it says when the car is back.)
     // (A guide who goes while it is down does not keep it there.)
     const endless = this.state.room?.run?.endless === true;
-    if (team) return (!team.alone && (endless || team.hits < HEARTS - 1)) || ((endless || team.hits < HEARTS) && (p.back?.ms ?? 0) > this.timelineMs());
+    // (Two Drivers: whoever has to do both alone drives on with the hearts that are left.)
+    if (team) return ((!team.alone || this.duo !== null) && (endless || team.hits < HEARTS - 1)) || ((endless || team.hits < HEARTS) && (p.back?.ms ?? 0) > this.timelineMs());
     return endless || this.police(car);
   }
 
@@ -734,17 +770,30 @@ export class MultiplayerSession {
   /** The teams of the run under way (null: it is no such run). */
   get blind(): readonly BlindCar[] | null { return this.state.room?.phase === 'running' ? this.play?.blind ?? null : null; }
 
-  /** The team we drive, guide or ride in. */
-  get team(): Readonly<BlindCar> | null { return blindCar(this.blind, this.myCar()); }
+  /** The same of Two Drivers. */
+  get duo(): readonly TeamCar[] | null { return this.state.room?.phase === 'running' ? this.play?.duo ?? null : null; }
+
+  /** The teams of either mode: hearts, seats and the gate are the same in both. */
+  get teams(): readonly BlindCar[] | null { return this.state.room?.phase === 'running' ? teamCars(this.play) : null; }
+
+  /** The team we drive, guide or ride in, in either mode. */
+  get team(): Readonly<BlindCar> | null { return blindCar(this.teams, this.myCar()); }
 
   /** We drive, and our windows are fogged up. */
   get blindfold(): boolean { return this.driving && isBlind(this.state.room, this.state.you); }
 
-  /** The driver sees from their seat alone, and so does whoever sits in the back; only the guide may look from anywhere. Until the gate. */
-  get seatOnly(): boolean { return this.mode !== 'spectate' && counts(this.state.room, this.myCar()) && !this.guiding; }
+  /**
+   * The driver sees from their seat alone, and so does whoever sits in the back; only the guide may look from anywhere. Until the gate.
+   * Two Drivers: everybody in the car, also when whoever steers has the pedals, too.
+   */
+  get seatOnly(): boolean {
+    if (this.mode === 'spectate') return false;
+    if (this.duo !== null) return this.team !== null && findPlayer(this.state.room, this.myCar())?.finish === undefined;
+    return counts(this.state.room, this.myCar()) && !this.guiding;
+  }
 
-  /** We sit in the front seat and say where to go. */
-  get guiding(): boolean { return this.team !== null && guideOf(this.state.room?.players ?? [], this.myCar())?.id === this.state.you; }
+  /** Co-pilot: we sit in the front seat and say where to go. */
+  get guiding(): boolean { return blindCar(this.blind, this.myCar()) !== null && guideOf(this.state.room?.players ?? [], this.myCar())?.id === this.state.you; }
 
   /** How long ago what we see was, ms; 0 where nothing has shown yet how late places come (the start: until then the view waits as far back as it can). */
   get pictureLateMs(): number { return this.liveSeen && this.presentRunMs() > MAX_PLAYBACK_DELAY_MS ? this.viewLagMs : 0; }
@@ -805,8 +854,118 @@ export class MultiplayerSession {
   /** From a page (`from`) or from the room (-1, which has looked who it is). */
   private tapped(from: number, way: Tap): void {
     const room = this.state.room;
-    if (!this.driving || !room || this.team === null || room.run?.race.taps === false || (from >= 0 && guideOf(room.players, this.state.you)?.id !== from)) return;
+    if (!this.driving || !room || blindCar(this.blind, this.myCar()) === null || room.run?.race.taps === false || (from >= 0 && guideOf(room.players, this.state.you)?.id !== from)) return;
     this.onTap(way);
+  }
+
+  // ---------------------------------------------------------------- Two Drivers
+
+  /** Our part in the car (null: it is no such run, or we are in no team). Whoever is `team.alone` steers and has the pedals, too. */
+  get duoPart(): DuoPart | null {
+    const team = this.duo === null ? null : this.team;
+    if (team === null) return null;
+    if (team.slot === this.state.you) return 'steers';
+    return !team.alone && findPlayer(this.state.room, this.state.you)?.seat?.seat === GUIDE_SEAT ? 'pedals' : 'back';
+  }
+
+  /**
+   * We only ride, though we had the pedals in this run or sit where they are: we were away for too long, and somebody else has them now
+   * (`team.alone`: whoever steers). Also after the page was opened again, for whoever began with them.
+   */
+  get lostPedals(): boolean {
+    if (this.duoPart !== 'back') return false;
+    const team = this.team!, you = this.state.you;
+    return this.footRun === this.state.room?.run?.runId || team.crew[1] === you || findPlayer(this.state.room, you)?.seat?.seat === GUIDE_SEAT;
+  }
+
+  /** We steer, and the pedals of the one beside us arrive. (False: the car rolls out and brakes gently.) */
+  get pedalsHeard(): boolean { return this.duoPart === 'steers' && !this.team!.alone && this.pedalsIn.live(this.localNow()); }
+
+  /**
+   * Once a picture, with what the player presses (`input`: straight from the keys or the gamepad), before the physics steps; `drives`: it is on
+   * its way into our car. Whoever has the pedals sends theirs to the car. Whoever steers gets them in `input`, in place of their own, unless
+   * nobody is left to press them. In every other mode nothing happens. True: a foot is on the pedals of our car.
+   */
+  shareControls(input: SimInput, drives: boolean): boolean {
+    const part = this.duoPart;
+    if (part === 'pedals') {
+      const f = this.foot;
+      f.throttle = input.throttle;
+      f.brake = input.brake;
+      f.handbrake = input.handbrake;
+      this.footRun = this.state.room!.run!.runId;
+      this.conn?.sendPedals?.(this.myCar(), f);
+      return false;
+    }
+    if (part !== 'steers') return false;
+    const o = this.inputs;
+    if (!drives) { // (a wreck: nothing reaches it)
+      o.throttle = o.brake = o.wheel = 0;
+      o.handbrake = false;
+      return false;
+    }
+    let pressed = input.throttle > 0 || input.brake > 0 || input.handbrake;
+    if (!this.team!.alone) {
+      const now = this.localNow(), v = this.opts.host.snapshot.speed;
+      this.newFoot();
+      this.pedalsIn.read(now, v, input);
+      pressed = this.pedalsIn.pressed(now);
+    }
+    this.didLog.note(this.opts.host.snapshot.runTime * 1000, input.throttle, input.brake, input.steer);
+    o.throttle = input.throttle;
+    o.brake = input.brake;
+    o.handbrake = input.handbrake;
+    o.wheel = input.steer;
+    return pressed;
+  }
+
+  /** Somebody else sits beside us now, or on a page that has been opened again, or it is another run: what was pressed before is over. */
+  private newFoot(): void {
+    const room = this.state.room, front = room ? guideOf(room.players, this.state.you) : null, run = room?.run?.runId ?? -1;
+    if (run === this.pedalsRun && (front?.id ?? -1) === this.pedalsOf && front?.link === this.pedalsLink) return;
+    this.pedalsRun = run;
+    this.pedalsOf = front?.id ?? -1;
+    this.pedalsLink = front?.link;
+    this.pedalsIn.clear();
+  }
+
+  /** The pedals of the one beside us. (The connection has looked whose they are, and that the team still has two.) */
+  private onPedals(p: Readonly<PedalFrame>, direct: boolean): void {
+    if (this.duoPart !== 'steers' || this.team!.alone) return;
+    this.newFoot();
+    const now = this.localNow(), was = this.pedalsIn.pressed(now);
+    if (!this.pedalsIn.hear(p.seq, p.throttle, p.brake, p.handbrake, now, direct ? PEDALS_HOLD_MS : PEDALS_HOLD_ROOM_MS)) return;
+    if (was || this.pedalsIn.pressed(now)) this.touchedAt = now; // ("Still there?" asks both of them)
+  }
+
+  /** What both do, for whoever does not steer: their own foot as it is, the rest as the car last said. */
+  private showInputs(): void {
+    const part = this.duoPart, o = this.inputs;
+    if (part === null) {
+      if (o.throttle > 0 || o.brake > 0 || o.handbrake || o.wheel !== 0) { o.throttle = o.brake = o.wheel = 0; o.handbrake = false; }
+      return;
+    }
+    if (part === 'steers') return;
+    // (Nothing reaches a wreck; our own foot is where it is.)
+    const slot = this.myCar(), car = this.told[slot], lies = this.lives.gone(slot, this.timelineMs()), own = part === 'pedals', feet = own ? this.foot : car, on = own || !lies;
+    o.throttle = on ? feet.throttle : 0;
+    o.brake = on ? feet.brake : 0;
+    o.handbrake = on && feet.handbrake;
+    o.wheel = lies ? 0 : car.wheel;
+  }
+
+  /**
+   * What was done in the car of `slot` shortly before its last crash, once that has happened on our timeline (`runMs`: when it was); else
+   * null. The same object until the next crash.
+   */
+  didIn(slot: number): Readonly<{ runMs: number; did: Did }> | null {
+    const d = this.dids[slot] ?? null;
+    return d !== null && this.timelineMs() >= d.runMs ? d : null;
+  }
+
+  /** (Told again, by the room after the page itself: it stays the same one.) */
+  private keepDid(car: number, runMs: number, did: Did): void {
+    if (this.dids[car]?.runMs !== runMs) this.dids[car] = { runMs, did };
   }
 
   toggleRestart(): void {
@@ -1076,6 +1235,11 @@ export class MultiplayerSession {
     if (!Number.isFinite(runMs) || !isCrashReport(state)) return;
     // Whole milliseconds, as the room stamps it (ejectSeed rounds the same way, so the seeds match).
     this.pendingCrash = this.ownCrash = { runId: run.runId, life: this.livedLife, runMs: Math.max(0, Math.round(runMs)), state: pickCrashReport(state), ...motion(after) };
+    const did = this.duo === null ? null : this.didLog.before(runMs);
+    if (did !== null) {
+      this.pendingCrash.did = did;
+      this.keepDid(this.state.you, this.pendingCrash.runMs, did);
+    }
     this.crashedRunId = run.runId;
     this.crashedLife = this.livedLife;
     this.saveCrash(this.pendingCrash);
@@ -1119,7 +1283,7 @@ export class MultiplayerSession {
     }
     // Through the gate and then crashed, with the connection away in between: the room takes no finish from a car that is out.
     if (this.pendingFinish?.runId === c.runId) { this.finishSentAt = Number.NEGATIVE_INFINITY; this.syncFinish(this.localNow()); }
-    conn.sendControl({ t: 'crash', runMs: c.runMs, state: c.state, ...motion(c.after), ...(c.life > 0 ? { life: c.life } : {}) });
+    conn.sendControl({ t: 'crash', runMs: c.runMs, state: c.state, ...motion(c.after), ...(c.life > 0 ? { life: c.life } : {}), ...(c.did ? { did: c.did } : {}) });
     this.crashSentAt = this.localNow();
   }
 
@@ -1155,9 +1319,10 @@ export class MultiplayerSession {
     }
     if (!raw) return null;
     try {
-      const v = JSON.parse(raw) as { runId?: unknown; life?: unknown; runMs?: unknown; state?: unknown; after?: unknown };
+      const v = JSON.parse(raw) as { runId?: unknown; life?: unknown; runMs?: unknown; state?: unknown; after?: unknown; did?: unknown };
       if (v.runId !== runId || typeof v.runMs !== 'number' || !Number.isFinite(v.runMs) || !isCrashReport(v.state)) return null;
-      return { runId, life: typeof v.life === 'number' && v.life > 0 ? Math.floor(v.life) : 0, runMs: Math.max(0, Math.round(v.runMs)), state: pickCrashReport(v.state), ...motion(v.after) };
+      const did = pickDid(v.did);
+      return { runId, ...(did === null ? {} : { did }), life: typeof v.life === 'number' && v.life > 0 ? Math.floor(v.life) : 0, runMs: Math.max(0, Math.round(v.runMs)), state: pickCrashReport(v.state), ...motion(v.after) };
     } catch {
       return null;
     }
@@ -1243,6 +1408,7 @@ export class MultiplayerSession {
       host.startRun(run.seed, this.state.you, run.cars[this.state.you] ?? DEFAULT_CAR, run.sky, run.race, this.tune, levelOf(run.race, run.traffic));
       this.appliedRunId = run.runId;
       this.livedLife = 0;
+      this.didLog.clear();
       this.schedule.reset();
       this.simPaused = false; // restartRun cleared the simulation's pause
       if (run.runId === this.restoreRunId) this.restoreDeadline = this.localNow() + RESTORE_WINDOW_MS;
@@ -1411,7 +1577,7 @@ export class MultiplayerSession {
   /** And at run time `t`. */
   private tuneOf(slot: number, t: number): Tune {
     const c = this.chase;
-    return c === null ? (this.blind ? 'blind' : 'own') : isPolice(c, slot, t) ? 'police' : 'runner';
+    return c === null ? (this.teams ? 'blind' : 'own') : isPolice(c, slot, t) ? 'police' : 'runner';
   }
 
   private retune(): void {
@@ -1521,6 +1687,7 @@ export class MultiplayerSession {
       // (At the time of our own car's pose: against the run clock itself they would shake beside us.)
       this.sampleRemotes(renderRunSeconds * 1000 + shift, alpha);
     }
+    this.showInputs();
     this.sendHead(now);
     this.smoothHeads(frameMs / 1000);
     this.endCrashes(this.timelineMs());
@@ -1798,6 +1965,7 @@ export class MultiplayerSession {
     const rec = this.crashes.pushNewest(msg.runMs);
     if (!rec) return null;
     copyCrashEvent(msg, rec);
+    if (msg.did) this.keepDid(msg.car, msg.runMs, msg.did);
     this.lives.crashed(msg.car, msg.life ?? 0, msg.runMs);
     return rec;
   }
@@ -1820,7 +1988,7 @@ export class MultiplayerSession {
     }
     const msg: CrashMessage = {
       t: 'event', kind: 'crash', car: c.car, at: run.t0 + c.runMs, runMs: c.runMs, state: pickCrashReport(c.state), ...motion(c.after),
-      seed: ejectSeed(run.seed, c.car, c.runMs), occupants, seats, ...(c.life ? { life: c.life } : {}),
+      seed: ejectSeed(run.seed, c.car, c.runMs), occupants, seats, ...(c.life ? { life: c.life } : {}), ...(c.did ? { did: c.did } : {}),
     };
     const now = this.localNow();
     if (this.queueCrash(msg)) this.provisional[c.car] = { msg, at: now, since: now };
@@ -1830,6 +1998,7 @@ export class MultiplayerSession {
   private takeBack(msg: CrashMessage): boolean {
     const car = msg.car;
     this.lives.undo(car, msg.life ?? 0);
+    if (this.dids[car]?.runMs === msg.runMs) this.dids[car] = null;
     if (this.crashes.remove((r) => r.car === car)) return false;
     this.undone.push(car);
     return true;
@@ -1895,7 +2064,14 @@ export class MultiplayerSession {
       this.trackers[id]?.reset();
       if (this.interps.length > 0) this.interps[id].newLife(since);
     }
-    if (rec.runMs > this.newestMs[id]) this.newestMs[id] = rec.runMs;
+    if (rec.runMs > this.newestMs[id]) {
+      this.newestMs[id] = rec.runMs;
+      const told = this.told[id];
+      told.throttle = rec.throttle;
+      told.brake = rec.brake;
+      told.handbrake = (rec.flags & CAR_FLAG.HANDBRAKE) !== 0;
+      told.wheel = shownSteer(steerFromWire(rec.steer), Math.sqrt(rec.vx * rec.vx + rec.vz * rec.vz));
+    }
     let tracker = this.trackers[id];
     if (!tracker) tracker = this.trackers[id] = (this.opts.createTracker ?? createRemoteCarTracker)();
     tracker.fallbackAgeMs = conn.relayAgeMs?.(id) ?? 0;
@@ -2010,12 +2186,16 @@ export class MultiplayerSession {
     this.claimSeen.clear();
     this.gone.length = 0;
     this.provisional.fill(null);
+    this.dids.fill(null);
     this.lives.clear();
     this.sight.clear();
     this.newestMs.fill(-1);
     this.undone.length = 0;
     for (let i = 0; i < MAX_PLAYERS; i++) {
       this.standIns[i].forget();
+      const told = this.told[i];
+      told.throttle = told.brake = told.wheel = 0;
+      told.handbrake = false;
     }
     this.target.reset(); // a new run: watch its first driver
   }
