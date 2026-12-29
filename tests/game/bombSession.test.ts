@@ -1,7 +1,7 @@
 // The session of a page and the engine of its car: a pass of the bomb changes it as it is, a catch in a police chase makes the car a ghost as ever, and
 // what goes to the room as the page is hidden. Without a simulation, on hand-driven time.
 import { beforeEach, describe, expect, it } from 'vitest';
-import { draw, newBomb, pass } from '../../src/game/bomb';
+import { draw, endHold, newBomb, pass } from '../../src/game/bomb';
 import { MultiplayerSession, type RunHost } from '../../src/game/multiplayer';
 import { createSnapshot } from '../../src/game/snapshot';
 import type { ConnectionState, RoomConnection, RoomConnectionOptions } from '../../src/net/contracts';
@@ -47,7 +47,7 @@ function at(ms: number, play?: Play): void {
 beforeEach(() => {
   now = T0; out = []; calls = [];
   const snapshot = createSnapshot(new Set());
-  const host: RunHost = { snapshot, startRun: (...how) => { calls.push(['start', how[5]]); }, retune: (...how) => { calls.push(how); }, setClockFrozen() {}, syncRunTime: (s) => { snapshot.runTime = s; }, setPaused() {} };
+  const host: RunHost = { snapshot, startRun: (...how) => { calls.push(['start', how[5]]); }, retune: (...how) => { calls.push(how); }, blowUp: () => { calls.push(['blowUp']); }, setClockFrozen() {}, syncRunTime: (s) => { snapshot.runTime = s; }, setPaused() {} };
   session = new MultiplayerSession({ code: 'ABC234', url: 'ws://x', nickname: 'Ann', clientId: 'cid', host, localNow: () => now, createConnection: (o) => (conn = new Conn(o)) });
   session.connect();
   conn.state = 'open';
@@ -78,6 +78,35 @@ describe('the engine of our car', () => {
   it('and a plain drive never', () => {
     at(100); at(9000);
     expect(calls).toEqual([['start', 'own']]);
+  });
+});
+
+describe('the bang in our own car', () => {
+  const crash = { px: 0, py: 0.6, pz: 100, qx: 0, qy: 0, qz: 0, qw: 1, vx: 0, vy: 0, vz: 20, wx: 0, wy: 0, wz: 0, dx: 0, dy: 0, dz: 1 };
+  /** We have the bomb, and its time was up at 9000. */
+  const due = (): ReturnType<typeof newBomb> => { const bomb = newBomb(2); at(100, { bomb }); draw(bomb, 0, 5000); bomb.holds[0].zero = 9000; at(8900, { bomb }); at(9100, { bomb }); calls = []; return bomb; };
+
+  it('once, as soon as the room says so', () => {
+    const bomb = due();
+    endHold(bomb, 9150, true);
+    at(9200, { bomb }); at(9250, { bomb });
+    expect(calls).toEqual([['blowUp'], ['runner', false]]);
+  });
+
+  it('also if how it ended is here before the news that it did, and then not again', () => {
+    const bomb = due();
+    conn.opts.events.onMessage({ t: 'event', kind: 'crash', car: 0, at: T0 + 9150, runMs: 9150, state: crash, seed: 1, occupants: [0], seats: [0], life: 1 });
+    at(9200, { bomb });
+    expect(calls).toEqual([['blowUp']]);
+    endHold(bomb, 9150, true); at(9250, { bomb });
+    expect(calls.filter((c) => c[0] === 'blowUp')).toHaveLength(1);
+  });
+
+  it('not when it went off long ago, while the page was hidden', () => {
+    const bomb = due();
+    endHold(bomb, 9150, true);
+    at(14_000, { bomb }); at(14_100, { bomb });
+    expect(calls.filter((c) => c[0] === 'blowUp')).toEqual([]);
   });
 });
 

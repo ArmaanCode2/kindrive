@@ -577,7 +577,7 @@ export class Simulation {
    */
   comeBack(worldZ: number, offset: number, speed: number, ghostMs?: number): void {
     this.crashed = false;
-    this.car.locked = false;
+    this.car.locked = this.car.thrown = false;
     this.boost.clear();
     this.tyres.fresh();
     this.traffic.clearHits();
@@ -620,6 +620,7 @@ export class Simulation {
     out.dx = n > 0.1 ? fx / n : 0; out.dy = 0; out.dz = n > 0.1 ? fz / n : 1;
     out.runMs = Math.round(this.runTime * 1000);
     this.wreck(out);
+    car.thrown = true;
     return true;
   }
 
@@ -680,7 +681,7 @@ export class Simulation {
     this.spikes = undefined;
     this.boost.clear();
     this.tyres.clear();
-    this.car.locked = false;
+    this.car.locked = this.car.thrown = false;
     this.feelWeather();
     this.detector.reset();
     this.updateGhost();
