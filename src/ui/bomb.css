@@ -23,16 +23,10 @@
 
 /* Where a race has its places: there are none in this mode. One line, and under it how much of the time is left. */
 .bomb-sign {
-  position: absolute;
-  left: 50%;
-  top: 12px;
   display: grid;
   grid-template-columns: auto auto minmax(0, 1fr);
   align-items: center;
   column-gap: 8px;
-  width: max-content;
-  max-width: calc(100vw - 460px); /* (the list of players stands on the right) */
-  transform: translateX(-50%);
   text-shadow: var(--on-road);
 }
 
@@ -59,7 +53,7 @@
   fill: var(--amber);
 }
 
-.bomb.wait .spark {
+.bomb-sign.wait .spark {
   visibility: hidden;
 }
 
@@ -72,11 +66,11 @@
   color: var(--amber);
 }
 
-.bomb.wait .bomb-time {
+.bomb-sign.wait .bomb-time {
   color: var(--soft);
 }
 
-.bomb.hot .bomb-time {
+.bomb-sign.hot .bomb-time {
   color: #ff7a6b;
 }
 
@@ -100,7 +94,7 @@
   line-height: 1.25;
 }
 
-.bomb.mine .bomb-who {
+.bomb-sign.mine .bomb-who {
   color: #ff9a8d;
 }
 
@@ -122,7 +116,7 @@
   border-radius: 2px;
 }
 
-.bomb.wait .bomb-bar {
+.bomb-sign.wait .bomb-bar {
   visibility: hidden;
 }
 
@@ -133,7 +127,7 @@
   transform-origin: 0 50%;
 }
 
-.bomb.hot .bomb-fill {
+.bomb-sign.hot .bomb-fill {
   background: #ff7a6b;
 }
 
@@ -162,14 +156,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* A narrow window: from the left edge, and two lines for the words. */
-@media (max-width: 900px) {
-  .bomb-sign {
-    left: 16px;
-    max-width: calc(100vw - 250px);
-    transform: none;
-  }
-
+/* A narrow window: two lines for the words. */
+@media (max-width: 700px) {
   .bomb-words {
     display: block;
   }
@@ -179,9 +167,5 @@
     display: block;
     font-size: 15px;
     line-height: 1.2;
-  }
-
-  body:has(.bomb:not([hidden])) .hud-toast {
-    top: 78px;
   }
 }

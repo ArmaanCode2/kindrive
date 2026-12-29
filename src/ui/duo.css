@@ -144,7 +144,7 @@
 .duo-role {
   position: absolute;
   left: 50%;
-  top: calc(13% + 92px);
+  top: calc(max(20%, 165px) + 92px);
   width: max-content;
   max-width: min(92vw, 640px);
   text-align: center;
@@ -174,15 +174,9 @@
 
 /* What each did: below the short message about the heart. */
 .duo-crash {
-  position: fixed;
-  left: 50%;
-  top: 106px;
-  width: max-content;
-  max-width: min(92vw, 460px);
+  
   text-align: center;
   text-shadow: var(--on-road);
-  transform: translateX(-50%);
-  pointer-events: none;
 }
 
 .duo-crash-title {
@@ -206,15 +200,12 @@
   100% { scale: 1; }
 }
 
-/* A narrow window: place and time stand at the left edge, and the news below them. */
-@media (max-width: 900px) {
+/* A narrow window: the lines at the top begin at the left edge, so this goes down into the corner. */
+@media (max-width: 1240px) {
   .duo-team {
     left: 16px;
-    top: 110px;
-  }
-
-  .duo-crash {
-    top: 220px;
+    top: auto;
+    bottom: 16px;
   }
 }
 

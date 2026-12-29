@@ -150,8 +150,8 @@ export function endHold(b: BombState, ms: number, bang: boolean): void {
   b.next = h.end + NEXT_BOMB_MS;
 }
 
-/** Nobody has the bomb, and there is no time left for another one: the round is over. */
-export const timeUp = (b: Readonly<BombState>): boolean => b.next !== null && holdNow(b) === null && b.next > ROUND_MS - FUSE_LEAST_MS;
+/** Nobody has the bomb, and there is no time left for another one: the round is over. `now`: a room that woke up late would draw it later than planned. */
+export const timeUp = (b: Readonly<BombState>, now = 0): boolean => b.next !== null && holdNow(b) === null && Math.max(b.next, now) > ROUND_MS - FUSE_LEAST_MS;
 
 /** Whether R works, and behind whom: the slot of the nearest of the others in `zs` (NaN: not on the road); -1: somebody is within reach ahead, or nobody is left. */
 export function leapBehind(z: number, zs: ArrayLike<number>, self: number): number {
@@ -228,6 +228,8 @@ export class HitJudge {
   private readonly unsure = new Uint8Array(MAX_PLAYERS);
   /** and until when it asks for that. */
   private readonly dodgeLast = new Float64Array(MAX_PLAYERS);
+  /** and for which moment (whoever hid sends no place from then on). */
+  private readonly dodgeAt = new Float64Array(MAX_PLAYERS);
 
   /** `ahead`: how far a car was ahead of the bomb car at a moment, m (NaN: not known yet). */
   constructor(private readonly ahead: Gap = () => Number.NaN) {}
@@ -280,10 +282,11 @@ export class HitJudge {
    * crash may have been one, and somebody else may have been earlier. So it is one pass, however many of them there are. `sure` false: the
    * places do not say yet whether it was right behind them; it asks for them again when that time is over.
    */
-  dodges(slot: number, ms: number, now: number, sure = true): void {
+  dodges(slot: number, ms: number, now: number, sure = true, at = ms): void {
     if (this.dodge[slot] <= ms || (!sure && this.dodge[slot] === this.dodge[slot])) return;
     this.dodge[slot] = ms;
     this.unsure[slot] = sure ? 0 : 1;
+    this.dodgeAt[slot] = at;
     if (this.dodgeUntil[slot] === Infinity) { this.dodgeUntil[slot] = now + HIT_WAIT_MS; this.dodgeLast[slot] = this.dodgeUntil[slot] + ASK_FOR_MS; }
   }
 
@@ -310,7 +313,7 @@ export class HitJudge {
         else this.drop(i);
       }
       if (now >= this.dodgeUntil[i]) {
-        const ms = this.dodge[i], ok = h !== null && counts(h, i, ms), ahead = !ok ? -1 : this.unsure[i] === 1 ? this.ahead(h.slot, i, ms) : 0;
+        const ms = this.dodge[i], ok = h !== null && counts(h, i, ms), ahead = !ok ? -1 : this.unsure[i] === 1 ? this.ahead(h.slot, i, this.dodgeAt[i]) : 0;
         if (ahead !== ahead && now < this.dodgeLast[i]) this.dodgeUntil[i] = now + ASK_AGAIN_MS;
         else if (inFront(ahead)) { if (ms < at) { to = i; at = ms; } }
         else this.dropDodge(i);
@@ -332,7 +335,7 @@ export class HitJudge {
   private goes(h: Readonly<Hold>, to: number, ms: number, gap: Gap): Verdict {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       if (this.ms[i] < ms && counts(h, i, this.ms[i]) && gap(h.slot, i, this.ms[i]) <= this.within(i)) { to = i; ms = this.ms[i]; }
-      if (this.dodge[i] < ms && counts(h, i, this.dodge[i]) && (this.unsure[i] === 0 || inFront(this.ahead(h.slot, i, this.dodge[i])))) { to = i; ms = this.dodge[i]; }
+      if (this.dodge[i] < ms && counts(h, i, this.dodge[i]) && (this.unsure[i] === 0 || inFront(this.ahead(h.slot, i, this.dodgeAt[i])))) { to = i; ms = this.dodge[i]; }
     }
     this.clear(); // (what else was said was about the one who has it no more)
     return { to, ms };

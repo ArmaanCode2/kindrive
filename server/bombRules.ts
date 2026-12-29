@@ -166,7 +166,7 @@ export class BombRules {
     if (!this.there(h.slot, ms, 0) || !this.there(slot, ms, CRASH_SLACK_MS)) return;
     const ahead = this.places.ahead(h.slot, slot, at);
     if (dodged(b, slot, ms, ahead)) this.judge.dodges(slot, ms, now);
-    else if (ahead !== ahead && dodged(b, slot, ms, 0)) this.judge.dodges(slot, ms, now, false); // (the bomb car's places take longer to get here than the crash: it looks again)
+    else if (ahead !== ahead && dodged(b, slot, ms, 0)) this.judge.dodges(slot, ms, now, false, at); // (the bomb car's places take longer to get here than the crash: it looks again)
   }
 
   // ---------------------------------------------------------------- the timer
@@ -223,7 +223,7 @@ export class BombRules {
 
   /** Somebody is drawn, by chance: whoever is in it. Their page hidden for a while: only if there is nobody else. True: somebody was. */
   draws(st: RoomState, b: BombState, run: Readonly<RunInfo>, now: number, chance: number): boolean {
-    if (b.next === null || holdNow(b) !== null || now < b.next - DRAW_LEAD_MS || timeUp(b)) return false;
+    if (b.next === null || holdNow(b) !== null || now < b.next - DRAW_LEAD_MS || timeUp(b, now)) return false;
     const fits = (i: number, all: boolean): boolean => {
       const p = st.players[i];
       return p !== null && inRound(st, i) && (all || p.status === 'driving' || p.pausedSince === null || run.t0 + now - p.pausedSince < HIDDEN_FOR_MS);

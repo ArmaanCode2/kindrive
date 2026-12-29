@@ -46,7 +46,7 @@ import { MAX_PLAYBACK_DELAY_MS } from '../net/playbackClock';
 import {
   BUILD_ID, CAR_FLAG, CAR_STATE_HZ, HEAD_STATE_HZ, isBodyMotion, isBodyState, isCrashReport, MAX_CLAIMS_PER_RUN, MAX_PLAYERS, PASSENGER_SEATS, pickBodyMotion, pickBodyState,
   pickCrashReport, pickDid, PROTOCOL_VERSION, RESULTS_DELAY_MS, START_DELAY_MS, type BodyMotion, type BodyState, type ComeBack, type CrashReport, type Did, type Play, type PlayerInfo, type PlayerRole, type RoomSnapshot,
-  type RunInfo, type SeatRef, type ServerMessage,
+  type RunInfo, type SeatRef, type ServerMessage, PING_DUO_MS, PING_INTERVAL_MS
 } from '../net/protocol';
 import {
   findPlayer, hasCar, initialLobbyState, lobbyReducer, runToStart, viewModeOf, type LobbyAction, type LobbyState, type ViewMode,
@@ -1960,6 +1960,7 @@ export class MultiplayerSession {
     const next = lobbyReducer(prev, action);
     if (next === prev) return;
     this.state = next;
+    this.conn?.pingEvery?.(next.room?.phase === 'running' && next.room.play?.duo !== undefined ? PING_DUO_MS : PING_INTERVAL_MS);
     const nextRunId = runIdOf(next.room);
     // A new run resets the trackers and events. The end of one does not: the epilogue keeps watching it.
     if (nextRunId !== runIdOf(prev.room) && nextRunId >= 0) this.resetTrackers();
@@ -1968,6 +1969,7 @@ export class MultiplayerSession {
       // (Pass the Bomb: its time was up before the car was back, or before its leap, and it went off. So it never is, and its wreck stays.)
       const bomb = next.room.play?.bomb, bang = bomb ? bangOf(bomb, p.id) : null;
       if (bang !== null && p.back.ms >= bang.zero) { this.lives.stays(p.id, p.back.life); continue; }
+      if (bomb && !hasCar(p)) continue; // (out long ago: a page that comes later knows nothing of that bang any more, but their car never came back)
       // (A link can be ahead of the room: from its first place in the new life on, nothing leads there from the old one.)
       if (p.back.ms > this.lives.newestSince(p.id) && this.newestMs[p.id] >= p.back.ms) { this.trackers[p.id]?.reset(); this.interps[p.id]?.newLife(p.back.ms); }
       this.lives.returns(p.id, p.back.life, p.back.ms, p.back.far);

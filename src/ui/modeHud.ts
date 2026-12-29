@@ -1,6 +1,6 @@
 // What the modes with rules of their own say while you drive: a warning in the middle, big and small line, and coloured
 // edges of the picture that everybody notices without reading. Set every frame; the page is touched only for what changed.
-import { el } from './dom';
+import { el, topLines } from './dom';
 
 /** What it is about: it gives the colour of the edges. */
 export type Alarm = '' | 'last' | 'police' | 'chase';
@@ -23,7 +23,8 @@ export class ModeHud {
     this.warn.setAttribute('role', 'status');
     this.bar.hidden = true;
     this.warn.append(this.bigEl, this.smallEl, this.bar);
-    root.append(this.edge, this.warn);
+    root.append(this.edge);
+    topLines(root).append(this.warn);
   }
 
   /** `hurry`: there is not much time any more (the edges get brighter and beat). `share`: a bar that is so full, 0..1 (below 0: none). An empty alarm hides everything. */
@@ -32,7 +33,6 @@ export class ModeHud {
       this.alarm = alarm;
       this.edge.hidden = this.warn.hidden = alarm === '';
       this.edge.dataset.alarm = this.warn.dataset.alarm = alarm;
-      document.body.classList.toggle('warned', alarm !== ''); // (the short messages over the road make room)
     }
     if (alarm === '') return;
     if (hurry !== this.hurry) {

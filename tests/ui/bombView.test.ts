@@ -66,13 +66,14 @@ describe('the sign', () => {
     expect([p.one('bomb-edge').hidden, p.one('bomb-over').hidden]).toEqual([false, true]); expect(Number((p.one('bomb-edge').style as unknown as { opacity: string }).opacity)).toBeGreaterThan(0.4);
   });
   it('turns red for the last seconds, and stays at nought while the room waits for news', () => {
-    const p = view(); p.show.at(p.b, 30_100); p.put(words()); expect([p.one('bomb-time').textContent, p.one('bomb').classList.contains('hot')]).toEqual(['5', true]);
+    const p = view(); p.show.at(p.b, 30_100); p.put(words()); expect([p.one('bomb-time').textContent, p.one('bomb-sign').classList.contains('hot')]).toEqual(['5', true]);
     p.show.at(p.b, 35_200); p.put(words()); expect(p.one('bomb-time').textContent).toBe('0');
   });
   it('counts down to the next bomb, and is gone when there is none', () => {
     const p = view(), n = newBomb(3); p.show.at(n, 2100); const s = words({ wait: true, who: 'First bomb', mark: '' }); expect(secondsOn(s, p.show)).toBe(3); p.put(s);
-    expect([p.one('bomb-time').textContent, p.one('bomb').classList.contains('wait'), p.one('bomb').classList.contains('hot')]).toEqual(['3', true, false]);
-    p.put(words({ on: false })); expect(p.one('bomb').hidden).toBe(true); p.put(words()); expect(p.one('bomb').hidden).toBe(false); p.v.clear(); expect(p.one('bomb').hidden).toBe(true);
+    expect([p.one('bomb-time').textContent, p.one('bomb-sign').classList.contains('wait'), p.one('bomb-sign').classList.contains('hot')]).toEqual(['3', true, false]);
+    const gone = () => [p.one('bomb').hidden, p.one('bomb-sign').hidden];
+    p.put(words({ on: false })); expect(gone()).toEqual([true, true]); p.put(words()); expect(gone()).toEqual([false, false]); p.v.clear(); expect(gone()).toEqual([true, true]);
   });
   it('no name without a place for it', () => { const p = view(); p.put(words(), null); expect(p.one('bomb-over').hidden).toBe(true); });
 });

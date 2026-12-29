@@ -99,6 +99,7 @@ class Connection implements RoomConnection {
   /** Send time of the oldest ping with nothing received since (NaN: none outstanding). */
   private silentSince = NaN;
   private pingsSent = 0;
+  private pingWait = PING_INTERVAL_MS;
   private readonly pings = new Float64Array(PING_MEMORY).fill(NaN);
   private pingNext = 0;
 
@@ -379,6 +380,14 @@ class Connection implements RoomConnection {
     this.ping();
   }
 
+  pingEvery(ms: number): void {
+    if (ms === this.pingWait) return;
+    this.pingWait = ms;
+    if (this.pingTimer === null || this.pingsSent < PING_BURST) return; // (the next one plans with it)
+    this.clearTimer('pingTimer');
+    this.pingTimer = this.timers.set(() => this.ping(), ms);
+  }
+
   private ping(): void {
     this.pingTimer = null;
     const ws = this.ws;
@@ -394,7 +403,7 @@ class Connection implements RoomConnection {
     this.pingNext = (this.pingNext + 1) % PING_MEMORY;
     this.pingsSent++;
     this.sendText({ t: 'ping', t1: now });
-    const wait = this.pingsSent < PING_BURST ? PING_BURST_SPACING_MS : PING_INTERVAL_MS;
+    const wait = this.pingsSent < PING_BURST ? PING_BURST_SPACING_MS : this.pingWait;
     this.pingTimer = this.timers.set(() => this.ping(), wait);
   }
 

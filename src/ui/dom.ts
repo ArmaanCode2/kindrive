@@ -7,6 +7,12 @@ export function el<K extends keyof HTMLElementTagNameMap>(tag: K, className: str
   return e;
 }
 
+/**
+ * The column at the top of the picture for what one reads while driving: one line under the other, so they never lie on each other,
+ * however long they get. `else_`: where it goes on a page without one.
+ */
+export const topLines = (else_: HTMLElement): HTMLElement => document.getElementById?.('top') ?? else_;
+
 export function button(text: string, className: string, onClick: () => void): HTMLButtonElement {
   const b = el('button', className, text);
   b.type = 'button';

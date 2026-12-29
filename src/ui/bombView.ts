@@ -5,7 +5,7 @@ import type { Camera } from 'three';
 import './bomb.css';
 import type { BombSign } from '../game/bombNews';
 import { tickRate, type BombShow } from '../game/bombShow';
-import { el } from './dom';
+import { el, topLines } from './dom';
 
 /** From here on the time is red, s. */
 const HOT_S = 5;
@@ -86,8 +86,9 @@ export class BombView {
     this.sign.append(picture(), this.time, words, track);
     this.sign.setAttribute('role', 'timer'); // (read out when asked for, not every second)
     this.over.append(this.name, this.far);
-    this.root.append(this.edge, this.over, this.sign);
-    this.root.hidden = this.edge.hidden = this.over.hidden = true;
+    this.root.append(this.edge, this.over);
+    topLines(this.root).append(this.sign);
+    this.root.hidden = this.sign.hidden = this.edge.hidden = this.over.hidden = true;
     parent.prepend(this.root); // (under the short messages, the list of players and all else)
   }
 
@@ -97,19 +98,19 @@ export class BombView {
    */
   show(sign: Readonly<BombSign>, show: Readonly<BombShow>, calm: boolean, cam: Camera | null, x: number, y: number, z: number): void {
     const w = this.was;
-    if (sign.on !== w.on) this.root.hidden = !(w.on = sign.on);
+    if (sign.on !== w.on) this.root.hidden = this.sign.hidden = !(w.on = sign.on);
     if (!sign.on) return;
     const seconds = secondsOn(sign, show), hot = !sign.wait && seconds <= HOT_S, share = sign.wait ? 0 : Math.round(show.share * 100);
     if (seconds !== w.seconds) this.time.textContent = String((w.seconds = seconds));
-    if (hot !== w.hot) this.root.classList.toggle('hot', (w.hot = hot));
-    if (sign.wait !== w.wait) this.root.classList.toggle('wait', (w.wait = sign.wait));
+    if (hot !== w.hot) this.sign.classList.toggle('hot', (w.hot = hot));
+    if (sign.wait !== w.wait) this.sign.classList.toggle('wait', (w.wait = sign.wait));
     if (sign.who !== w.who) {
       this.who.textContent = w.who = sign.who;
       if (!calm) this.sign.animate?.(POP, POP_TIME); // (somebody else has it now: that is the news)
     }
     if (sign.where !== w.where) this.where.textContent = w.where = sign.where;
     if (share !== w.share) this.bar.style.transform = `scaleX(${(w.share = share) / 100})`;
-    if (sign.mine !== w.mine) { this.edge.hidden = !(w.mine = sign.mine); this.root.classList.toggle('mine', w.mine); }
+    if (sign.mine !== w.mine) { this.edge.hidden = !(w.mine = sign.mine); this.sign.classList.toggle('mine', w.mine); }
     if (sign.mine) {
       const glow = Math.round(glowOf(show.left, show.beat, calm) * STEPS);
       if (glow !== w.glow) this.edge.style.opacity = GLOW[(w.glow = glow)];
@@ -118,7 +119,7 @@ export class BombView {
   }
 
   /** No bomb any more: another mode, the lobby. */
-  clear(): void { if (this.was.on) { this.was.on = false; this.root.hidden = true; } }
+  clear(): void { if (this.was.on) { this.was.on = false; this.root.hidden = this.sign.hidden = true; } }
 
   private mark(name: string, far: string, cam: Camera | null, x: number, y: number, z: number): void {
     const w = this.was;

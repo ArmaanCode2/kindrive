@@ -911,6 +911,8 @@ export class Room<S> {
   private alarmDeadline: number | null | undefined = undefined;
   /** Per slot, in memory only: last car-state frame (or start of the silence window). */
   private readonly heardAt = new Float64Array(MAX_PLAYERS);
+  /** Per slot: when anything at all came from there (Two Drivers: a passenger's page sends nothing but pings). */
+  private readonly saidAt = new Float64Array(MAX_PLAYERS);
   /** Per slot: the heardAt last copied into the socket attachment. */
   private readonly heardAttached = new Float64Array(MAX_PLAYERS);
   /** Lower bound of the next time a driver can fall silent (0: check on the next event). */
@@ -1092,8 +1094,11 @@ export class Room<S> {
     this.begin();
     const c = this.bySock.get(sock);
     if (c !== undefined) {
+      const was = this.silent(c.slot);
       if (typeof data === 'string') this.control(c, data);
       else this.binary(c, data);
+      this.saidAt[c.slot] = this.now;
+      if (was && this.state?.play?.duo !== undefined) { this.settle(); this.silenceAt = 0; } // (nobody waits for them any more)
     } else {
       // Closed by the room already (a repeat close is harmless), or lost across a wake: reconnect.
       this.deps.transport.close(sock, RECONNECT_CLOSE_CODE, 'reconnect');
@@ -1204,6 +1209,9 @@ export class Room<S> {
     if (save === SAVE_NOW) this.saveNow = true;
     else if (save === SAVE_SOON) this.savePending = true;
   }
+
+  /** Two Drivers: nothing has come from this page for DRIVER_SILENCE_MS, whatever its connection says. */
+  private silent(slot: number): boolean { return this.now >= this.saidAt[slot] + DRIVER_SILENCE_MS; }
 
   /** Moves a slot's silence window forward (never back) to `t`. */
   private heard(slot: number, t: number): void {
@@ -1373,6 +1381,7 @@ export class Room<S> {
     const heardAt = Math.max(a.heardAt ?? this.deps.now(), this.state?.run?.t0 ?? 0);
     this.heardAt[a.slot] = heardAt;
     this.heardAttached[a.slot] = heardAt;
+    this.saidAt[a.slot] = Math.max(this.deps.now(), heardAt);
     // Per-connection flags changed since the last save live in the attachment.
     if (a.ready !== undefined) p.ready = a.ready;
     if (a.readyAt !== undefined) p.readyAt = a.readyAt;
@@ -1650,7 +1659,7 @@ export class Room<S> {
       return;
     }
     if (msg.t === 'spikes') return this.laySpikes(c, st, p, msg.lane);
-    if (msg.t === 'hit') return this.hit(c, st, msg); // (not written with `t` first, as our pages do)
+    if (msg.t === 'hit') return; // (not written with `t` first, as our pages do: it would get round the limit for hits)
     if (msg.t === 'crash') return this.crash(c, st, p, msg.runMs, msg.state, msg.after, msg.life, msg.did);
     if (msg.t === 'claim') return this.claim(c, st, p, msg.id, msg.runMs, msg.state);
     if (msg.t === 'wreck') return this.wreck(c, st, msg.id, msg.runMs, msg.state);
@@ -2687,17 +2696,18 @@ export class Room<S> {
    */
   private firstGone(st: RoomState, run: RunInfo, teams: readonly TeamCar[]): { id: number; at: number } | null {
     let id = -1, at = Infinity;
-    const gone = (i: number, since: number | null): void => { const t = since === null ? this.now : Math.max(since, run.t0) + GUIDE_AWAY_MS; if (t < at) { at = t; id = i; } };
+    const over = (i: number, t: number): void => { if (t < at) { at = t; id = i; } }, gone = (i: number, since: number): void => over(i, Math.max(since, run.t0) + GUIDE_AWAY_MS);
     for (const car of teams) {
       const r = st.outcomes[car.slot], d = st.players[car.slot];
       if (r !== null && r.outcome !== 'left' && r.outcome !== 'lost') continue;
-      if (r !== null || d === null || !onRoad(d)) { gone(car.slot, null); continue; }
+      if (r !== null || d === null || !onRoad(d)) { over(car.slot, r === null ? this.now : Math.min(this.now, run.t0 + r.timeMs)); continue; }
       if (d.status === 'paused') gone(car.slot, d.pausedSince ?? this.now);
       for (let k = 1; k < car.crew.length; k++) {
         const i = car.crew[k], q = st.players[i], rides = q !== null && q.status === 'riding' && q.seat?.car === car.slot;
-        if (q === null || (k === 1 && !rides)) gone(i, null);
+        if (q === null || (k === 1 && !rides)) over(i, this.now);
         else if (rides && !q.connected) gone(i, q.disconnectedAt ?? this.now);
         else if (k === 1 && q.hidden) gone(i, q.hiddenSince ?? this.now);
+        else if (rides && !q.hidden && this.silent(i)) gone(i, this.saidAt[i]); // (their line is dead, and nobody has closed it)
       }
     }
     return id < 0 ? null : { id, at };
@@ -3218,6 +3228,10 @@ export class Room<S> {
       p.status = 'driving';
       p.pausedSince = null;
       this.touch(SAVE_SOON);
+      if (st.play?.duo !== undefined) {
+        this.settle(); // (nobody waits for them any more)
+        if (st.phase !== 'running') return;
+      }
     }
     // The silence clock reaches the attachment at most once a second, never per frame.
     if (this.now - this.heardAttached[c.slot] >= HEARD_ATTACH_EVERY_MS) this.attach(c, p);
@@ -3283,6 +3297,10 @@ export class Room<S> {
       const due = this.heardAt[i] + DRIVER_SILENCE_MS;
       if (due < next) next = due;
     }
+    for (const car of st.play?.duo ?? []) for (let k = 1; k < car.crew.length; k++) {
+      const q = st.players[car.crew[k]], due = this.saidAt[car.crew[k]] + DRIVER_SILENCE_MS;
+      if (q !== null && q.connected && !q.hidden && q.status === 'riding' && due > this.now && due < next) next = due; // (whoever is silent already is waited for)
+    }
     return next;
   }
 
@@ -3305,6 +3323,7 @@ export class Room<S> {
       }
     }
     this.silenceAt = this.silenceDue();
+    if (st?.play?.duo !== undefined) this.settle(); // (somebody may be waited for)
   }
 
   private computeDeadlines(): void {
@@ -3390,6 +3409,8 @@ export class Room<S> {
         this.touch(SAVE_NOW);
       }
       if (!p.connected && p.disconnectedAt !== null && now >= p.disconnectedAt + SEAT_HOLD_MS) {
+        // (Two Drivers: whoever had left the back seat to watch is missed by nobody.)
+        for (const car of st.play?.duo ?? []) if (car.crew.indexOf(i) > 1 && !(p.status === 'riding' && p.seat?.car === car.slot)) car.crew = car.crew.filter((k) => k !== i);
         st.players[i] = null;
         this.carGone(st, i, true); // a newcomer in this slot must not inherit passengers, frame or hazards
         this.touch(this.connSave());
@@ -3498,7 +3519,7 @@ export class Room<S> {
       }
     }
     const bomb = st.phase === 'running' ? st.play?.bomb : undefined;
-    if (bomb !== undefined && st.run !== null && bomb.won < 0 && (left(st) <= 1 || timeUp(bomb))) {
+    if (bomb !== undefined && st.run !== null && bomb.won < 0 && (left(st) <= 1 || timeUp(bomb, this.now - st.run.t0))) {
       this.bombOver(st, st.run, bomb);
       allIn = st.players.every((p, i) => p === null || !onRoad(p) || isIn(st.outcomes[i])); // (else the one that blew up is still about to say so)
     }
@@ -3570,6 +3591,7 @@ export class Room<S> {
       const p = st.players[i];
       if (p === null) continue;
       this.heard(i, st.run.t0); // the first frame is due DRIVER_SILENCE_MS after run time 0
+      this.saidAt[i] = st.run.t0;
       p.ready = false;
       p.restart = false;
       p.outSince = null;

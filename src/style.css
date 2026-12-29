@@ -238,31 +238,49 @@ body {
   border-radius: 9px;
 }
 
-/* News: one line in the sky, under what counts right now. The road below stays free. */
-.hud-toast {
+/* The lines at the top, one under the other: what counts, a warning or the guide's notes, the news, and after a crash what the two did. */
+#top {
   position: fixed;
   left: 50%;
-  top: 18px;
+  top: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  max-width: calc(100vw - 660px); /* (the list of players and the settings button stand on the right) */
+  width: max-content;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+
+#top > * {
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+#top > .mode-warn,
+#top > .blind-notes {
+  order: 1;
+}
+
+#top > .hud-toast {
+  order: 2;
+}
+
+#top > .duo-crash {
+  order: 3;
+}
+
+/* News: one line in the sky, under what counts right now. The road below stays free. */
+.hud-toast {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: baseline;
   gap: 0 10px;
-  width: max-content;
-  max-width: calc(100vw - 460px); /* (the list of players stands on the right) */
-  transform: translateX(-50%);
   text-align: center;
   text-shadow: var(--on-road);
-}
-
-/* Under the sign of a race or of the bomb. */
-body:has(.run-race:not([hidden]), .bomb:not([hidden])) .hud-toast {
-  top: 62px;
-}
-
-/* Below the warning of a mode (ui/modeHud.ts). */
-body.warned:has(.run-race, .bomb) .hud-toast {
-  top: 104px;
 }
 
 .hud-toast[hidden] {
@@ -364,7 +382,7 @@ body.warned:has(.run-race, .bomb) .hud-toast {
 }
 
 .hud-panel.aside {
-  visibility: hidden;
+  display: none;
 }
 
 #ui {
@@ -623,7 +641,7 @@ body.warned:has(.run-race, .bomb) .hud-toast {
 .run-countdown {
   position: fixed;
   left: 50%;
-  top: 13%;
+  top: max(20%, 165px); /* (below three lines; nobody drives yet) */
   transform: translateX(-50%);
   text-align: center;
   font-size: 84px;
@@ -635,17 +653,11 @@ body.warned:has(.run-race, .bomb) .hud-toast {
 
 /* A race: place, way left and time, at the top like a sign over the road. */
 .run-race {
-  position: fixed;
-  left: 50%;
-  top: 14px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: baseline;
   gap: 0 16px;
-  width: max-content;
-  max-width: calc(100vw - 460px);
-  transform: translateX(-50%);
   font-variant-numeric: tabular-nums;
   text-shadow: var(--on-road);
 }
@@ -660,6 +672,7 @@ body.warned:has(.run-race, .bomb) .hud-toast {
   align-items: baseline;
   gap: 8px;
   white-space: nowrap;
+  flex-wrap: wrap;
 }
 
 .race-place {
@@ -730,19 +743,13 @@ body.warned:has(.run-race, .bomb) .hud-toast {
 }
 
 .mode-warn {
-  position: fixed;
-  left: 50%;
-  top: 62px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   align-items: baseline;
   gap: 0 10px;
-  width: max-content;
-  max-width: calc(100vw - 460px);
   text-align: center;
-  transform: translateX(-50%);
-  font-variant-numeric: tabular-nums;
+    font-variant-numeric: tabular-nums;
   text-shadow: var(--on-road);
 }
 
@@ -836,6 +843,7 @@ body.warned:has(.run-race, .bomb) .hud-toast {
 }
 
 .finishing #hud,
+.finishing #top,
 .finishing .settings-gear,
 .finishing #run > :not(.finish):not(.finish-shade) {
   opacity: 0;
@@ -1031,6 +1039,11 @@ body.warned:has(.run-race, .bomb) .hud-toast {
 .run-player .name {
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.run-player .gap,
+.run-player .tag {
   white-space: nowrap;
 }
 
@@ -1535,16 +1548,24 @@ body.warned:has(.run-race, .bomb) .hud-toast {
   }
 }
 
-/* A narrow window: what counts, the news and the warnings begin at the left edge, beside the list of players. */
-@media (max-width: 900px) {
-  .run-race,
-  .mode-warn,
-  .hud-toast {
+/* A narrow window: they begin at the left edge, beside the list of players. */
+@media (max-width: 1240px) {
+  #top {
     left: 16px;
-    justify-content: flex-start;
-    max-width: calc(100vw - 250px);
-    text-align: left;
+    align-items: flex-start;
+    max-width: calc(100vw - 350px);
     transform: none;
+  }
+
+  #top > * {
+    justify-content: flex-start;
+    text-align: left;
+  }
+}
+
+@media (max-width: 900px) {
+  #top {
+    max-width: calc(100vw - 270px);
   }
 
   .hud-toast b,
@@ -1563,21 +1584,53 @@ body.warned:has(.run-race, .bomb) .hud-toast {
   }
 }
 
+/* As narrow as a phone: the list of players goes below them, and what stands at the bottom above the dial. */
+@media (max-width: 560px) {
+  #top {
+    left: 8px;
+    max-width: calc(100vw - 74px);
+  }
+
+  .run-panel {
+    right: 8px;
+    top: 230px;
+    max-width: 110px;
+  }
+
+  .duo-team,
+  .blind-team,
+  .chase-extra {
+    bottom: 280px;
+  }
+}
+
+/* A low window: a list of eight ends above the dial. */
+@media (max-height: 560px) {
+  .run-panel {
+    top: 10px;
+    font-size: 13px;
+    line-height: 1.2;
+  }
+
+  .run-player {
+    padding: 0;
+  }
+}
+
 /* A big screen: all of it a fifth bigger, with the places it stands at. */
 @media (min-width: 1600px) and (min-height: 850px) {
-  .run-race,
-  .mode-warn,
-  .hud-toast,
+  #top,
   .hud-pass,
   .hud-hint,
   .run-panel,
-  .bomb-sign,
   .duo-team,
   .duo-role,
-  .duo-crash,
   .blind-team,
-  .blind-notes,
   .chase-extra {
     zoom: 1.2;
+  }
+
+  #top {
+    max-width: calc(100vw / 1.2 - 660px); /* (the width of the window does not grow with it) */
   }
 }

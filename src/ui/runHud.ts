@@ -7,7 +7,7 @@ import { ordinal } from '../game/race';
 import type { Placed } from '../game/raceRun';
 import type { SpeedUnits } from '../game/settings';
 import { slotCss } from '../render/playerColors';
-import { el } from './dom';
+import { el, topLines } from './dom';
 import { hasCar, isRunScreen, nextChoice, playerTag, restartText, type LobbyView } from './lobbyState';
 import { choiceName } from './modePicker';
 import { formatDistance, formatRaceTime, formatRunTime } from './results';
@@ -81,7 +81,8 @@ export class RunHud {
     const line = el('div', 'race-line');
     line.append(this.placeEl, this.ofEl, this.leftEl, this.timeEl);
     this.raceEl.append(line, this.noteEl);
-    root.append(this.countdownEl, this.raceEl, this.panelEl);
+    root.append(this.countdownEl, this.panelEl);
+    topLines(root).append(this.raceEl);
   }
 
   /** "3", "2", "1", "Go!" or "" (hidden). */
@@ -199,7 +200,7 @@ export class RunHud {
     if (r && r.pressed > 0) {
       this.voteEl.textContent = `${restartText(r)}${r.youPressed ? ' · R to take back' : ' · R to join'}`;
     } else {
-      this.voteEl.textContent = next ? 'R: vote to start it' : ''; // (R and Esc stand in the run menu, and with the keys at the start)
+      this.voteEl.textContent = next ? 'R: vote to start it' : ''; // (R stands in the run menu)
     }
   }
 }

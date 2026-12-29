@@ -32,10 +32,12 @@ class Evening {
     expect(this.room.phase).toBe('running'); this.h.toT0(); this.z.forEach((_, i) => { this.z[i] = startZ(i); });
     return this;
   }
-  pass(ms: number): void {
+  /** Time goes on: the drivers say where they are, and the pages of the others that they are there (not those of `dead`). */
+  pass(ms: number, dead: readonly number[] = []): void {
     for (let left = ms; left > 0 && this.room.phase === 'running'; left -= 200) {
       const dt = Math.min(200, left); this.h.advance(dt);
       for (const q of this.room.players) if (this.room.phase === 'running' && q.status === 'driving' && q.connected) { this.z[q.id] += (this.v[q.id] * dt) / 1000; this.h.frameFrom(this.socks[q.id], frameAt(this.z[q.id], this.runMs, this.v[q.id])); }
+      if (this.room.phase === 'running' && left % 2000 < 200) for (const q of this.room.players) if (q.status !== 'driving' && q.connected && !dead.includes(q.id)) this.h.send(this.socks[q.id], { t: 'ping', t1: left });
       this.h.sync();
     }
   }
@@ -110,6 +112,34 @@ describe('a hidden page has no feet', () => {
   it('back in time: it goes on, and nothing is waited for', () => {
     const e = new Evening(3).start(); e.v[0] = 30; e.pass(2000); hide(e, 1); e.pass(9000); hide(e, 1, false); e.pass(300);
     expect(e.room.play!.stop).toBeUndefined(); e.pass(15_000); expect(e.room.phase).toBe('running');
+  });
+
+  it('a page that falls silent is waited for as well, and no longer once it is heard of again', () => {
+    const e = new Evening(3).start(); e.v[0] = 30; e.pass(2000); const at = e.runMs;
+    for (let i = 0; i < 28; i++) { e.h.advance(200); for (const k of [1, 2]) e.h.send(e.socks[k], { t: 'ping', t1: i }); e.h.sync(); } // (Ann is connected, but nothing comes from there)
+    expect(e.p(0).status).toBe('paused'); expect(e.room.play!.stop!.id).toBe(0); expect(e.room.play!.stop!.at).toBeCloseTo(at + GUIDE_AWAY_MS, -2);
+    e.h.frameFrom(e.socks[0], frameAt(e.z[0], e.runMs, 30)); e.h.sync(); expect(e.p(0).status).toBe('driving'); expect(e.room.play!.stop).toBeUndefined();
+    e.pass(15_000); expect(e.room.phase).toBe('running');
+  });
+
+  it('a room that slept through both: it names whoever was gone first', () => {
+    const e = new Evening(4).start(); e.v[0] = e.v[2] = 30; e.pass(2000); e.h.drop(e.socks[2]); e.h.advance(1000); e.h.drop(e.socks[0]); for (const k of [1, 3]) e.h.send(e.socks[k], { t: 'ping', t1: 1 });
+    e.h.t += 20_000; e.h.room.alarm(); e.h.sync(); expect(e.room.phase).toBe('lobby'); expect(e.room.results!.map((r) => r.by)).toEqual([2, 2]);
+  });
+
+  it('a dead line that nobody has closed: whoever has the pedals or rides along is missed all the same', () => {
+    for (const i of [1, 2]) {
+      const e = new Evening(3).start(); e.v[0] = 30; e.pass(2000); const at = e.runMs; e.pass(8000, [i]);
+      expect(e.p(i).connected).toBe(true); expect(e.room.play!.stop!.id).toBe(i); expect(Math.abs(e.room.play!.stop!.at - at - GUIDE_AWAY_MS)).toBeLessThan(2500);
+      e.h.send(e.socks[i], { t: 'ping', t1: 1 }); e.h.sync(); expect(e.room.play!.stop).toBeUndefined(); // (heard of again)
+      e.pass(14_000, [i]); expect(e.room.phase).toBe('lobby'); expect(e.room.results!.map((r) => [r.outcome, r.by])).toEqual([['stopped', i]]);
+    }
+  });
+
+  it('whoever left the back seat to watch, and then the room, is missed by nobody', () => {
+    const e = new Evening(3).start(); e.v[0] = 30; e.pass(2000);
+    e.h.send(e.socks[2], { t: 'role', role: 'spectator' }); e.pass(1000); expect(e.p(2).status).toBe('spectating'); e.h.drop(e.socks[2]); e.pass(70_000);
+    expect(e.room.players.map((q) => q.id)).toEqual([0, 1]); expect(e.room.phase).toBe('running'); expect(e.room.play!.duo![0].crew).toEqual([0, 1]);
   });
 
   it('the one in the back may look away; whoever steers may not', () => {

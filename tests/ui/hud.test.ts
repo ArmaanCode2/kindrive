@@ -6,6 +6,7 @@ import { Hud } from '../../src/ui/hud';
 /** What the display takes from its page: each part by its name, and the two aids. */
 interface Part { hidden: boolean; textContent: string; innerHTML: string; cls: string; style: { transform: string }; firstElementChild: { textContent: string }; lastElementChild: { textContent: string }; classList: { toggle(): void }; setAttribute(name: string, v: string): void }
 function display() {
+  vi.stubGlobal('document', { getElementById: () => null });
   const part = (s: string): Part => { const p: Part = { hidden: s === '.hud-toast', textContent: '', innerHTML: '', cls: '', style: { transform: '' }, firstElementChild: { textContent: '' }, lastElementChild: { textContent: '' }, classList: { toggle: () => {} }, setAttribute: (_, v) => { p.cls = v; } }; return p; };
   const parts: Record<string, Part> = {}, aids = [part('tcr'), part('abs')];
   const root = { innerHTML: '', hidden: false, querySelector: (s: string) => (parts[s] ??= part(s)), querySelectorAll: () => aids };

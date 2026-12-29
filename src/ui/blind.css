@@ -57,22 +57,14 @@
 
 /* The guide reads it at a glance while talking: big, and always in the same place. */
 .blind-notes {
-  position: absolute;
-  left: 50%;
-  top: 62px;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   align-items: baseline;
   gap: 14px;
-  width: max-content;
-  transform: translateX(-50%);
   text-align: center;
   font-variant-numeric: tabular-nums;
   text-shadow: var(--on-road);
-}
-
-/* Points and news: below the notes. */
-body.guiding:has(.run-race) .hud-toast {
-  top: 106px;
 }
 
 .blind-note {
@@ -117,17 +109,12 @@ body.guiding:has(.run-race) .hud-toast {
   100% { scale: 1; }
 }
 
-/* A narrow window: the sign with place and time comes over from the middle, and the players' list needs the right side. */
-@media (max-width: 900px) {
+/* A narrow window: the lines at the top begin at the left edge, so the hearts go down into the corner. */
+@media (max-width: 1240px) {
   .blind-team {
     left: 16px;
-    top: 110px;
-  }
-
-  .blind-notes {
-    left: 16px;
-    transform: none;
-    max-width: calc(100vw - 250px);
+    top: auto;
+    bottom: 16px;
   }
 }
 

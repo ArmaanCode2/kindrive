@@ -150,3 +150,25 @@ Neither found a way for a round to end twice, never, or with a wrong winner, nor
 - **Pass the Bomb: 10 minutes at most** (`ROUND_MS`). No timer runs past it, and no bomb is drawn that could not run 10 s. Whoever is still in then wins, all of them: `BombState.tied` has a bit for each, `won` is the first. At 9:00 everybody reads "One minute left".
 - **Two Drivers: somebody gone for 10 s stops the game for all teams.** Gone: no connection (whoever plays), or in front a hidden page. The time counts from the start at the earliest. `Play.stop` says who and when; `firstGone` and `watchTeams` in `server/room.ts` decide it. Outcome `stopped`, with `by`: no place, no win; a team that is through keeps both, one out of hearts waits for nobody. Leaving the car, the front seat or the room stops it at once. So nobody moves up any more, and nobody drives alone: rows 2, 3, 6, 15 and 16 of the first review are about rules that are gone.
 - **The words while one drives, in every mode:** no boxes. White letters with a dark edge on a soft dark back (`--on-road`, `--back` in `src/style.css`), one line at the top for what counts, one for news, the corners for the team and the players. Amber: news, or you. Red: danger. News say only what the line above does not. Measured with `temp/tools/words.mjs`: 4 to 7 % of the picture instead of 9 to 12, and nothing over the road.
+
+# The final review (2026-12-29, on f96dd4f3): Claude Opus 5.6 xhigh and Gemini Helium xhigh, both modes as a whole
+
+| Finding | Who | True? | Done |
+|---|---|---|---|
+| Two Drivers: "is gone: 0 s" stays although the driver is back; a driver who falls silent is not announced | both | yes | `carState` and `checkSilence` look again |
+| A pedal player or passenger whose line dies without closing is never gone | Claude | yes | pages ping every 2 s in this mode (`PING_DUO_MS`), 5 s without a word counts as gone since the last one (`saidAt`). Not for a hidden page in the back |
+| Whoever left the back seat to watch, and later the room, stops the game | Claude | yes | taken out of `crew` when their place is freed |
+| The run menu does not say that leaving ends the game for all | Claude | yes | says so, and asks whoever has the pedals first |
+| Lines at the top lie on the list of players, or on each other when there are three | both | yes | one column (`#top`), measured with `temp/tools/lines.mjs` in eleven windows |
+| The first message of Co-pilot lies on the countdown | Claude | yes | the countdown stands below three lines |
+| A stopped game gives places in the results | Claude | yes | a dash |
+| A bomb drawn late (the room slept) past 9:50 has less than 10 s, or none | Gemini | yes | `timeUp` also looks at the clock |
+| Hiding in front of a bomb car whose places come late can save somebody | Gemini | in the code yes; the test for it also passes without the repair | asks for the moment of the last place |
+| The wreck of somebody long out vanishes for whoever comes later | Gemini | yes | skipped for whoever has no car |
+| After a long sleep the wrong team is named as gone | Gemini | yes | the time they were lost counts |
+| Points for a close pass float high up inside the car | Gemini | yes | the hidden dial takes no room |
+| Nothing on the screen names R any more | Gemini | yes, on purpose | it stands in the run menu; the comment was wrong |
+| A hit written in another order gets round its limit | Gemini | yes | not heard |
+| An empty name when a winner, or whoever was gone, has left | Gemini | yes | "somebody who has left", "Stopped: somebody left" |
+
+These repairs were tested, but read by nobody else. Left: in windows as narrow as a phone the list still touches other words.

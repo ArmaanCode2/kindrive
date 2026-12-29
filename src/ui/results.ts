@@ -83,8 +83,8 @@ export function raceRows(results: readonly RunResult[], you: number, units: Spee
 /** Two Drivers: how a team ended, and who did what. `with`: whoever had the pedals first. */
 function duoStory(r: Readonly<RunResult>, you: number, how: string, results: readonly RunResult[]): string {
   if (r.outcome === 'stopped') {
-    const gone = r.by === you ? 'you were' : `${results.flatMap((x) => [x, ...(x.with ?? [])]).find((m) => m.id === r.by)?.nickname ?? 'somebody'} was`;
-    return `Stopped: ${gone} gone`;
+    const gone = r.by === you ? 'you were' : `${results.flatMap((x) => [x, ...(x.with ?? [])]).find((m) => m.id === r.by)?.nickname ?? ''} was`;
+    return gone === ' was' ? 'Stopped: somebody left' : `Stopped: ${gone} gone`;
   }
   const end = r.outcome === 'crashed' ? 'Out of hearts' : how, second = r.with?.[0], hits = r.hits ?? 0;
   if (!second) return end;
@@ -96,7 +96,7 @@ function duoStory(r: Readonly<RunResult>, you: number, how: string, results: rea
 export function teamRows(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
   const sorted = results.slice().sort((a, b) => compareResults('copilot', a, b)), duo = modeOf(race) === 'duo';
   const rows = raceRows(sorted, you, units, race), at = new Map(rows.map((r) => [r.id, r]));
-  return sorted.map((r, i) => ({ ...at.get(r.id)!, rank: i + 1, team: true, mine: r.id === you || (r.with ?? []).some((m) => m.id === you), nickname: [r, ...(r.with ?? [])].map((m) => (m.id === you ? `${m.nickname} (you)` : m.nickname)).join(' + '), outcome: duo ? duoStory(r, you, at.get(r.id)!.outcome, results) : r.outcome === 'crashed' ? 'Out of hearts' : at.get(r.id)!.outcome }));
+  return sorted.map((r, i) => ({ ...at.get(r.id)!, rank: r.outcome === 'stopped' ? 0 : i + 1, team: true, mine: r.id === you || (r.with ?? []).some((m) => m.id === you), nickname: [r, ...(r.with ?? [])].map((m) => (m.id === you ? `${m.nickname} (you)` : m.nickname)).join(' + '), outcome: duo ? duoStory(r, you, at.get(r.id)!.outcome, results) : r.outcome === 'crashed' ? 'Out of hearts' : at.get(r.id)!.outcome }));
 }
 
 /** Rows of Last one out: who was left, then whoever went out latest; how long each of them lasted. */

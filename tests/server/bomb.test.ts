@@ -187,6 +187,10 @@ describe('a hit', () => {
     const f = new Round(2), [g, s] = f.drawn(); f.ahead(g, s, 12); f.hit(s, g, f.runMs, 0, { near: true }); expect(f.hold!.slot).toBe(g);
   });
 
+  it('is not heard when written in another order: that would get round its limit', () => {
+    const e = new Round(2), [h, r] = e.drawn(); e.ahead(h, r, LONG + 0.2);
+    e.h.room.message(e.socks[h], `{ "t": "hit", "car": ${r}, "runMs": ${e.runMs}, "push": 5 }`); e.pass(800); expect(e.hold!.slot).toBe(h);
+  });
   it('has a limit of its own, and a flood closes the socket', () => {
     const e = new Round(2), [h, r] = e.drawn();
     for (let i = 0; i < HIT_BURST + 6; i++) e.hit(h, r, e.runMs, 0.1);
@@ -486,6 +490,11 @@ describe('on lines of different length', () => {
     e.pass(450, [0, 1, 2].filter((i) => i !== h)); e.z[h] += 45 * 0.45; e.hide(r); // (35 m by the last place of the bomb car, 24 m in truth)
     e.pass(700); expect(e.hold).toMatchObject({ slot: r, by: h });
   });
+  it('and whoever hides, although nothing of them comes any more from a while before', () => {
+    const e = new Round(3), [h, r] = e.drawn(); e.v[h] = 45; e.ahead(h, r, 25);
+    e.pass(450, [0, 1, 2].filter((i) => i !== h && i !== r)); e.z[h] += 45 * 0.45; e.z[r] += e.v[r] * 0.45; e.hide(r);
+    e.pass(900); expect(e.hold).toMatchObject({ slot: r, by: h });
+  });
   it('a crash after zero holds nothing up', () => {
     const e = new Round(3), [h, r] = e.drawn(); e.until(34_400); e.ahead(h, r, 20);
     e.until(35_050); const others = [0, 1, 2].filter((i) => i !== h); e.pass(450, others); e.crash(r); e.pass(300, others);
@@ -560,6 +569,12 @@ describe('ten minutes at the most', () => {
     const [e, h, ...others] = late(3, 580_000); e.until(e.hold!.zero - 100); expect(e.hold!.zero).toBeGreaterThan(585_000); expect(e.hold!.zero).toBeLessThan(ROUND_MS);
     e.bang(); expect(e.last).toMatchObject({ slot: h, bang: true }); e.pass(7500); expect(e.room.phase).toBe('lobby');
     expect(e.room.results!.filter((x) => x.outcome === 'won').map((x) => x.id)).toEqual(others.sort((a, b) => a - b));
+  });
+
+  it('nor if the room comes to it late: the round is over, and nobody blows up any more', () => {
+    const [e, h, ...others] = late(3, 574_000); e.until(e.hold!.zero - 100); expect(e.hold!.zero).toBeLessThan(585_000);
+    e.bang(); expect(e.last).toMatchObject({ slot: h, bang: true }); e.pass(1500); e.h.t = e.room.run!.t0 + 596_000; e.h.room.alarm(); e.h.sync();
+    expect(e.hold).toBeNull(); e.pass(8000); expect(e.room.phase).toBe('lobby'); expect(e.room.results!.filter((x) => x.outcome === 'bombed').map((x) => x.id)).toEqual([h]); expect(others).toHaveLength(2);
   });
 
   it('also when nobody looks: the room wakes up for it', () => {

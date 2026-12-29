@@ -4,7 +4,7 @@ import './blind.css';
 import { HEARTS, type Tap } from '../game/copilot';
 import { noteText, RoadNotes } from '../game/roadNotes';
 import type { Road } from '../world/road';
-import { el } from './dom';
+import { el, topLines } from './dom';
 
 export interface BlindShown {
   /** What we are in our team; null: we are in none (watching, or the run is over). */
@@ -57,7 +57,9 @@ export class BlindView {
     this.team.append(row, this.lineEl);
     this.notes.append(this.noteEl, this.afterEl);
     this.dents = { left: this.dent('left'), right: this.dent('right'), faster: this.dent('faster'), brake: this.dent('brake') };
-    this.root.append(...Object.values(this.dents), this.team, this.notes);
+    this.root.append(...Object.values(this.dents), this.team);
+    this.notes.hidden = true;
+    topLines(this.root).append(this.notes);
     parent.prepend(this.root); // (under the speed and all else that stands on the picture)
   }
 

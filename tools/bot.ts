@@ -248,6 +248,7 @@ class CountingConnection implements RoomConnection {
   flush(): void { this.inner.flush?.(); }
   sendBump(bump: Readonly<BumpMessage>): void { this.inner.sendBump?.(bump); }
   sendTap(car: number, way: Tap): boolean { return this.inner.sendTap?.(car, way) ?? false; }
+  pingEvery(ms: number): void { this.inner.pingEvery?.(ms); }
   sendPedals(car: number, pedals: Readonly<Pedals>, now?: boolean): void { this.inner.sendPedals?.(car, pedals, now); }
 }
 

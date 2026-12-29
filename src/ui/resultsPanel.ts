@@ -147,7 +147,7 @@ export class ResultsPanel {
     const items: HTMLLIElement[] = [];
     for (const r of rowsOf(results, you, units, race)) {
       const li = el('li', r.mine ? 'result-row mine' : 'result-row');
-      const rank = el('span', 'result-rank', String(r.rank));
+      const rank = el('span', 'result-rank', r.rank > 0 ? String(r.rank) : '\u2013');
       const swatch = el('span', 'swatch');
       swatch.style.background = slotCss(r.id);
       const name = el('span', 'result-name', r.mine && !r.team && this.shown === 'room' ? `${r.nickname} (you)` : r.nickname);

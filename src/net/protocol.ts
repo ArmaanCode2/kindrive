@@ -63,6 +63,8 @@ export const CAR_STATE_HZ = 20;
 export const PING_BURST = 8;
 export const PING_BURST_SPACING_MS = 100;
 export const PING_INTERVAL_MS = 10000;
+/** Two Drivers: so often while it is played. The room misses whoever says nothing for 5 s. */
+export const PING_DUO_MS = 2000;
 
 export const MAX_NICKNAME = 16;
 export const MAX_CLIENT_ID = 64;

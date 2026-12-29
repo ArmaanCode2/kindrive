@@ -64,7 +64,7 @@ describe('rows of Two Drivers', () => {
   it('say how each team ended, how often it was hit, and who did what', () => {
     expect(rowsOf(list as never, 3, 'kmh', race).map((x) => [x.rank, x.nickname, x.mine, x.outcome])).toEqual([
       [1, 'Cem + Dan (you) + Eve', true, 'Finished without a hard hit \u00b7 Cem steered, you had the pedals'], [2, 'Ann + Ben', false, 'Finished, one hard hit \u00b7 Ann steered, Ben had the pedals'],
-      [3, 'Hal + Ida', false, 'Out of hearts \u00b7 Hal steered, Ida had the pedals'], [4, 'Fay + Gus', false, 'Stopped: you were gone'],
+      [3, 'Hal + Ida', false, 'Out of hearts \u00b7 Hal steered, Ida had the pedals'], [0, 'Fay + Gus', false, 'Stopped: you were gone'],
     ]);
     expect(rowsOf(list as never, 0, 'kmh', race)[1].outcome).toBe('Finished, one hard hit \u00b7 You steered, Ben had the pedals');
   });

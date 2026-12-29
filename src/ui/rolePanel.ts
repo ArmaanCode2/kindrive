@@ -6,7 +6,7 @@
 import { modeOf, sameRace, type RaceChoice } from '../game/race';
 import { DRIVER_GRACE_MS } from '../net/protocol';
 import { blurInside, button, el, ignoreHeldKeys, letRThrough, signHead } from './dom';
-import { isRunScreen, type LobbyView } from './lobbyState';
+import { hasCar, isRunScreen, type LobbyView } from './lobbyState';
 import { MODE_NAMES, type ModePicker } from './modePicker';
 import { renderRolePicker, type RolePickerActions } from './rolePicker';
 
@@ -49,7 +49,9 @@ export class RolePanel {
   private readonly deniedEl: HTMLParagraphElement;
   private openNow = false;
   /** What asks for a second press now. */
-  private confirming: 'car' | 'room' | null = null;
+  private confirming: 'car' | 'room' | 'seat' | null = null;
+  /** What whoever has the pedals (Two Drivers) picked instead, until they have said yes. */
+  private wanted: (() => void) | null = null;
   private readonly askEl: HTMLParagraphElement;
   private readonly yesBtn: HTMLButtonElement;
   private readonly roomBtn: HTMLButtonElement;
@@ -85,11 +87,12 @@ export class RolePanel {
     this.askEl = el('p', 'run-menu-ask');
     this.yesBtn = button('', 'btn danger', () => {
       if (this.confirming === 'room') return this.actions.leaveRoom();
-      this.actions.leaveCar();
+      if (this.confirming === 'seat') this.wanted?.();
+      else this.actions.leaveCar();
       this.close();
     });
     this.keepBtn = button('', 'btn', () => {
-      const from = this.confirming === 'room' ? this.roomBtn : this.leaveBtn;
+      const from = this.confirming === 'room' ? this.roomBtn : this.confirming === 'seat' ? this.backBtn : this.leaveBtn;
       this.confirming = null;
       this.refresh();
       from.focus();
@@ -202,7 +205,15 @@ export class RolePanel {
     this.refresh();
   }
 
-  private askLeave(what: 'car' | 'room'): void {
+  /** Two Drivers: nobody goes on without one of the team. */
+  private get endsAll(): boolean {
+    const v = this.last, me = v?.me, run = v?.room?.phase === 'running' ? v.room.run : null;
+    if (!run || !me || modeOf(run.race) !== 'duo') return false;
+    const d = v!.players.find((p) => p.id === (me.status === 'riding' ? me.seat?.car : me.id));
+    return d !== undefined && hasCar(d) && !d.finish;
+  }
+
+  private askLeave(what: 'car' | 'room' | 'seat'): void {
     this.confirming = what;
     this.refresh();
     this.keepBtn.focus(); // never the destructive button: Enter or Space must not leave the car by accident
@@ -213,11 +224,11 @@ export class RolePanel {
     if (!v || !v.choices) return;
     const c = v.choices;
     this.panel.hidden = false;
-    const status = v.me?.status;
+    const status = v.me?.status, all = this.endsAll;
     this.detailEl.textContent = this.crash && !c.canLeaveCar ? CRASH_TEXT[this.crash]
       : c.canLeaveCar
       ? 'The run keeps going while this menu is open.'
-      : status === 'riding' ? 'Change seats, watch instead, or take your own car next run.'
+      : status === 'riding' ? all && v.me?.seat?.seat === 1 ? 'You have the pedals. Without you the game ends for everybody.' : 'Change seats, watch instead, or take your own car next run.'
       : status === 'out' ? `You're out until the next run (you left your car, or it was away for more than ${DRIVER_GRACE_MS / 1000} s). Ride along or watch meanwhile.`
       : status === 'waiting' ? 'A run is under way. Ride along or watch until the next one.'
       : 'Watch any driver ([ and ] or click a name), ride along, or take your own car next run.';
@@ -225,9 +236,12 @@ export class RolePanel {
     this.backBtn.textContent = c.canLeaveCar ? 'Back to the road (Esc)' : status === 'riding' ? 'Keep riding (Esc)' : 'Keep watching (Esc)';
     this.pickerEl.hidden = c.canLeaveCar;
     if (c.canLeaveCar) this.pickerEl.replaceChildren();
-    else renderRolePicker(this.pickerEl, c, this.actions, true);
-    if (this.confirming === 'car' && !c.canLeaveCar) this.confirming = null; // (it has none any more)
-    const room = this.confirming === 'room';
+    else renderRolePicker(this.pickerEl, c, !(this.endsAll && v.me?.seat?.seat === 1) ? this.actions : {
+      // (Whoever has the pedals: not without a question.)
+      chooseRole: (role, seat) => { if (role === 'driver') this.actions.chooseRole(role); else { this.wanted = () => this.actions.chooseRole(role, seat); this.askLeave('seat'); } },
+    }, true);
+    if (this.confirming === 'car' && !c.canLeaveCar || this.confirming === 'seat' && status !== 'riding') this.confirming = null; // (it has none any more)
+    const room = this.confirming === 'room', seat = this.confirming === 'seat';
     this.leaveBtn.hidden = !c.canLeaveCar;
     this.showVote();
     const race = this.actions.nextRace() ?? v.room?.race, here = v.players.reduce((n, p) => n + (p.connected ? 1 : 0), 0);
@@ -240,11 +254,13 @@ export class RolePanel {
     }
     this.confirmRow.hidden = this.confirming === null;
     this.roomBtn.hidden = room;
-    this.askEl.textContent = room ? 'Leave the room? You need the link to come back.' : "Leave your car? You'll be out until the next run, and can ride with someone or watch meanwhile.";
-    this.yesBtn.textContent = room ? 'Leave room' : 'Leave car';
-    this.yesBtn.dataset.act = room ? 'leave-room-confirm' : 'leave-car-confirm';
-    this.keepBtn.textContent = room ? 'Stay' : 'Keep driving';
-    this.keepBtn.dataset.act = room ? 'leave-room-cancel' : 'leave-car-cancel';
+    this.askEl.textContent = room ? `Leave the room? ${all ? 'The game ends for everybody then. ' : ''}You need the link to come back.`
+      : all ? `${seat ? 'Leave your seat' : 'Leave your car'}? The game ends for everybody then.`
+      : "Leave your car? You'll be out until the next run, and can ride with someone or watch meanwhile.";
+    this.yesBtn.textContent = room ? 'Leave room' : seat ? 'Leave seat' : 'Leave car';
+    this.yesBtn.dataset.act = room ? 'leave-room-confirm' : seat ? 'leave-seat-confirm' : 'leave-car-confirm';
+    this.keepBtn.textContent = room || seat ? 'Stay' : 'Keep driving';
+    this.keepBtn.dataset.act = room ? 'leave-room-cancel' : seat ? 'leave-seat-cancel' : 'leave-car-cancel';
     this.deniedEl.hidden = !v.denied;
     this.deniedEl.textContent = v.denied ?? '';
   }

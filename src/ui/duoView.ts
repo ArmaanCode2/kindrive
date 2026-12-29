@@ -6,7 +6,7 @@ import './duo.css';
 import { HEARTS } from '../game/copilot';
 import { RESULTS_DELAY_MS } from '../net/protocol';
 import { roleWords, type CrashWords, type DuoPart, type DuoShown } from '../game/duoNews';
-import { el } from './dom';
+import { el, topLines } from './dom';
 
 export { DUO_KEYS, DuoNews, fillDuo, newDuoShown } from '../game/duoNews';
 
@@ -100,7 +100,8 @@ export class DuoView {
     this.crashed.append(this.crashTitle, this.crashFeet, this.crashWheel);
     this.root.append(this.team, this.role);
     // (Under the speed and all else that stands on the picture. The crash by itself: it is still read when the run has ended with it.)
-    parent.prepend(this.root, this.crashed);
+    parent.prepend(this.root);
+    topLines(parent).append(this.crashed);
   }
 
   show(s: Readonly<DuoShown>, now: number): void {

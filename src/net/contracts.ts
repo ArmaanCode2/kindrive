@@ -187,6 +187,8 @@ export interface RoomConnection {
   connect(): void;
   close(): void;
   sendControl(msg: Exclude<ClientMessage, { t: 'hello' } | { t: 'ping' }>): void;
+  /** Two Drivers: pings so far apart from now on, ms (else PING_INTERVAL_MS). */
+  pingEvery?(ms: number): void;
   /**
    * Encode and send own car state (CAR_STATE_BYTES). Dropped while not open. With direct links (P5) it goes to
    * every linked page each time, and to the room less often while nobody depends on the room's copies.

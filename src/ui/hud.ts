@@ -2,6 +2,7 @@
 // Display settings: km/h or mph (and km or mi), HUD and hints shown or hidden.
 import type { SpeedUnits } from '../game/settings';
 import { DIAL, dialFace, dialTop, NEEDLE, needleAt } from './dial';
+import { topLines } from './dom';
 import { formatPoints } from './results';
 
 const MPH = 0.621371;
@@ -73,6 +74,8 @@ export class Hud {
     this.infoEl = root.querySelector<HTMLDivElement>('.hud-way')!;
     this.pointsEl = root.querySelector<HTMLDivElement>('.hud-points')!;
     this.toastEl = root.querySelector<HTMLDivElement>('.hud-toast')!;
+    const top = topLines(root);
+    if (top !== root) top.append(this.toastEl);
     this.passEl = root.querySelector<HTMLDivElement>('.hud-pass')!;
     this.hintEl = root.querySelector<HTMLDivElement>('.hud-hint')!;
     this.startEl = root.querySelector<HTMLDivElement>('.hud-start')!;
@@ -106,7 +109,7 @@ export class Hud {
     if (!this.hudOn && !always) return;
     this.toastEl.firstElementChild!.textContent = big;
     this.toastEl.lastElementChild!.textContent = small;
-    this.toastEl.hidden = false;
+    this.toastEl.hidden = !this.shown;
     this.toastUntil = -1; // from the next update on
     if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.toastEl.animate(POP, POP_TIME);
   }
