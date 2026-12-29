@@ -145,3 +145,14 @@ describe('wrecks and the end', () => {
     expect(p.said.find((m) => m.big === 'Ann blew up')!.small).toBe('One is left');
   });
 });
+
+describe('ten minutes', () => {
+  it('the last minute is said once, and in the end all who are left have won', () => {
+    const pages = [0, 1, 2].map((you) => page(you)), b = newBomb(3); draw(b, 0, 530_000); b.holds[0].zero = 600_000;
+    for (const p of pages) p.run(b, 529_000, 600_100);
+    endHold(b, 600_200, true); b.won = 1; b.tied = 0b110; b.next = null; for (const p of pages) { p.s.still = 0; p.run(b, 600_200, 606_000); }
+    for (const p of pages) expect(p.big.filter((t) => t === 'One minute left')).toHaveLength(1);
+    expect(pages[0].last).toBe('Time is up | Ben and Cem win'); expect(pages[1].last).toBe('You win! | Time is up. So does Cem'); expect(pages[2].last).toBe('You win! | Time is up. So does Ben');
+    expect(pages[1].said.find((m) => m.big === 'Ann blew up')!.small).toBe('2 are left');
+  });
+});

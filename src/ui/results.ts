@@ -34,6 +34,7 @@ export const OUTCOME_TEXT: Record<RunOutcome, string> = {
   police: 'Police',
   alone: 'Lost their guide',
   bombed: 'Blown up',
+  stopped: 'Stopped',
 };
 
 const METRES_PER_MILE = 1609.344;
@@ -80,19 +81,22 @@ export function raceRows(results: readonly RunResult[], you: number, units: Spee
 }
 
 /** Two Drivers: how a team ended, and who did what. `with`: whoever had the pedals first. */
-function duoStory(r: Readonly<RunResult>, you: number, how: string): string {
-  if (r.outcome === 'alone') return 'Drove alone in the end';
+function duoStory(r: Readonly<RunResult>, you: number, how: string, results: readonly RunResult[]): string {
+  if (r.outcome === 'stopped') {
+    const gone = r.by === you ? 'you were' : `${results.flatMap((x) => [x, ...(x.with ?? [])]).find((m) => m.id === r.by)?.nickname ?? 'somebody'} was`;
+    return `Stopped: ${gone} gone`;
+  }
   const end = r.outcome === 'crashed' ? 'Out of hearts' : how, second = r.with?.[0], hits = r.hits ?? 0;
   if (!second) return end;
   const hard = r.outcome === 'crashed' ? '' : hits > 0 ? `, ${hits === 1 ? 'one hard hit' : `${hits} hard hits`}` : r.outcome === 'finished' ? ' without a hard hit' : '';
   return `${end}${hard} \u00b7 ${r.id === you ? 'You' : r.nickname} steered, ${second.id === you ? 'you' : second.nickname} had the pedals`;
 }
 
-/** Rows of Co-pilot and Two Drivers: a race of teams. A team that has lost its second one is measured with nobody: its time is no place. */
+/** Rows of Co-pilot and Two Drivers: a race of teams. */
 export function teamRows(results: readonly RunResult[], you: number, units: SpeedUnits, race: Readonly<RaceChoice>): ResultRow[] {
   const sorted = results.slice().sort((a, b) => compareResults('copilot', a, b)), duo = modeOf(race) === 'duo';
-  const rows = duo ? [...raceRows(sorted.filter((r) => r.outcome !== 'alone'), you, units, race), ...sorted.flatMap((r) => (r.outcome === 'alone' ? raceRows([r], you, units, race) : []))] : raceRows(sorted, you, units, race), at = new Map(rows.map((r) => [r.id, r]));
-  return sorted.map((r, i) => ({ ...at.get(r.id)!, rank: i + 1, team: true, mine: r.id === you || (r.with ?? []).some((m) => m.id === you), nickname: [r, ...(r.with ?? [])].map((m) => (m.id === you ? `${m.nickname} (you)` : m.nickname)).join(' + '), outcome: duo ? duoStory(r, you, at.get(r.id)!.outcome) : r.outcome === 'crashed' ? 'Out of hearts' : at.get(r.id)!.outcome }));
+  const rows = raceRows(sorted, you, units, race), at = new Map(rows.map((r) => [r.id, r]));
+  return sorted.map((r, i) => ({ ...at.get(r.id)!, rank: i + 1, team: true, mine: r.id === you || (r.with ?? []).some((m) => m.id === you), nickname: [r, ...(r.with ?? [])].map((m) => (m.id === you ? `${m.nickname} (you)` : m.nickname)).join(' + '), outcome: duo ? duoStory(r, you, at.get(r.id)!.outcome, results) : r.outcome === 'crashed' ? 'Out of hearts' : at.get(r.id)!.outcome }));
 }
 
 /** Rows of Last one out: who was left, then whoever went out latest; how long each of them lasted. */
@@ -105,10 +109,11 @@ export function lastRows(results: readonly RunResult[], you: number, units: Spee
 /** Rows of Pass the Bomb: who was left, then whoever lasted longest; how often each passed it on, and who gave them the one that went off. */
 export function bombRows(results: readonly RunResult[], you: number): ResultRow[] {
   const nameOf = (id: number): string => results.find((r) => r.id === id)?.nickname ?? '';
+  const winners = results.filter((r) => r.outcome === 'won').length;
   return results.slice().sort((a, b) => compareResults('bomb', a, b)).map((r, i) => {
-    const from = r.outcome === 'bombed' && r.by !== undefined ? nameOf(r.by) : '', how = from === '' ? OUTCOME_TEXT[r.outcome] ?? '' : `Blown up, bomb from ${from}`;
+    const from = r.outcome === 'bombed' && r.by !== undefined ? nameOf(r.by) : '', how = r.outcome === 'won' && winners > 1 ? 'Still in when the time was up' : from === '' ? OUTCOME_TEXT[r.outcome] ?? '' : `Blown up, bomb from ${from}`;
     return {
-      id: r.id, rank: i + 1, nickname: r.nickname, distance: formatRunTime(r.timeMs), time: r.passes ? `passed it on ${r.passes === 1 ? 'once' : `${r.passes} times`}` : r.held ? 'never passed it on' : 'never had it',
+      id: r.id, rank: r.outcome === 'won' ? 1 : i + 1, nickname: r.nickname, distance: formatRunTime(r.timeMs), time: r.passes ? `passed it on ${r.passes === 1 ? 'once' : `${r.passes} times`}` : r.held ? 'never passed it on' : 'never had it',
       outcome: r.held ? `${how}, had it for ${Math.max(1, Math.round(r.held / 1000))} s at most` : how, mine: r.id === you,
     };
   });

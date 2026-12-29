@@ -60,16 +60,17 @@ describe('rows of Co-pilot', () => {
 describe('rows of Two Drivers', () => {
   const race = { km: 5, strict: false, mode: 'duo' } as const;
   const list = [{ id: 0, nickname: 'Ann', distance: 5000, timeMs: 151_000, outcome: 'finished', raceMs: 155_000, hits: 1, with: [{ id: 1, nickname: 'Ben' }] }, { id: 2, nickname: 'Cem', distance: 5000, timeMs: 152_000, outcome: 'finished', raceMs: 152_000, with: [{ id: 3, nickname: 'Dan' }, { id: 4, nickname: 'Eve' }] },
-    { id: 5, nickname: 'Fay', distance: 5000, timeMs: 100_000, outcome: 'alone', raceMs: 100_000 }, { id: 6, nickname: 'Hal', distance: 900, timeMs: 60_000, outcome: 'crashed', hits: 3, with: [{ id: 7, nickname: 'Ida' }] }] as const;
+    { id: 5, nickname: 'Fay', distance: 4000, timeMs: 100_000, outcome: 'stopped', by: 3, with: [{ id: 1, nickname: 'Gus' }] }, { id: 6, nickname: 'Hal', distance: 900, timeMs: 60_000, outcome: 'crashed', hits: 3, with: [{ id: 7, nickname: 'Ida' }] }] as const;
   it('say how each team ended, how often it was hit, and who did what', () => {
     expect(rowsOf(list as never, 3, 'kmh', race).map((x) => [x.rank, x.nickname, x.mine, x.outcome])).toEqual([
       [1, 'Cem + Dan (you) + Eve', true, 'Finished without a hard hit \u00b7 Cem steered, you had the pedals'], [2, 'Ann + Ben', false, 'Finished, one hard hit \u00b7 Ann steered, Ben had the pedals'],
-      [3, 'Hal + Ida', false, 'Out of hearts \u00b7 Hal steered, Ida had the pedals'], [4, 'Fay', false, 'Drove alone in the end'],
+      [3, 'Hal + Ida', false, 'Out of hearts \u00b7 Hal steered, Ida had the pedals'], [4, 'Fay + Gus', false, 'Stopped: you were gone'],
     ]);
     expect(rowsOf(list as never, 0, 'kmh', race)[1].outcome).toBe('Finished, one hard hit \u00b7 You steered, Ben had the pedals');
   });
-  it('the times are measured with the winner, not with a faster car that lost its second one', () => {
-    expect(rowsOf(list as never, 3, 'kmh', race).map((x) => x.time)).toEqual(['118 km/h on average', '+3.00 s', 'after 1:00.0', '180 km/h on average']);
+  it('the times are measured with the winner', () => {
+    expect(rowsOf(list as never, 0, 'kmh', race)[3].outcome).toBe('Stopped: Dan was gone');
+    expect(rowsOf(list as never, 3, 'kmh', race).map((x) => x.time)).toEqual(['118 km/h on average', '+3.00 s', 'after 1:00.0', 'after 1:40.0']);
   });
 });
 

@@ -1,7 +1,7 @@
 // Pass the Bomb against a running room server, with traffic: the bomb car goes after the nearest one still in and rams it, R when nobody
 // is ahead. Every page must see the same bombs, the timers must be those of the rules, nobody hits back at once, a pass must have
 // happened where the two cars really were close (each bot's own simulation), and one is left in the end.
-import { DODGE_WITHIN_M, fuseMs, holdAt, NO_BACK_MS, type BombState, type Hold } from '../src/game/bomb';
+import { DODGE_WITHIN_M, fuseMs, holdAt, NO_BACK_MS, ROUND_MS, type BombState, type Hold } from '../src/game/bomb';
 import { choiceOf } from '../src/game/race';
 import { START_DELAY_MS } from '../src/net/protocol';
 import { Bot } from './bot';
@@ -87,7 +87,7 @@ export async function runBombBots(env: ScenarioEnv, build?: string, drivers = 3,
     list.forEach((h, i) => {
       const was = list[i - 1];
       passes = h.by < 0 ? 0 : passes + 1;
-      if (h.zero - h.ms !== fuseMs(drivers, passes)) wrong.push(`at ${h.ms}: ${h.zero - h.ms} ms after ${passes} passes`);
+      if (h.zero !== Math.min(h.ms + fuseMs(drivers, passes), ROUND_MS)) wrong.push(`at ${h.ms}: ${h.zero - h.ms} ms after ${passes} passes`);
       if (h.by < 0) return;
       if (was?.slot !== h.by || h.ms >= was.zero) wrong.push(`at ${h.ms}: from ${h.by}, but ${was?.slot} had it until ${was?.zero}`);
       if (was?.by === h.slot && h.ms - was.ms < NO_BACK_MS) wrong.push(`at ${h.ms}: hit back after ${h.ms - was.ms} ms`);

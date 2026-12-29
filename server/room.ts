@@ -49,10 +49,10 @@ import { nextRound } from '../src/game/party';
 import { SPIKES, spikesIn } from '../src/game/spikes';
 import { ROAD } from '../src/world/road';
 import {
-  BLIND_BACK_MS, BLIND_LAST_CALL_MS, blindCar, GUIDE_AWAY_MS, GUIDE_SEAT, HEARTS, MOST_HITS, moveOn, TAPS, TAPS_A_SECOND, teamCars, teamMs, teamsFor, type BlindCar, type Sitter, type Tap,
+  BLIND_BACK_MS, BLIND_LAST_CALL_MS, blindCar, GUIDE_AWAY_MS, GUIDE_SEAT, HEARTS, MOST_HITS, moveOn, TAPS, TAPS_A_SECOND, teamCars, teamMs, teamsFor, type BlindCar, type TeamCar, type Sitter, type Tap,
 } from '../src/game/copilot';
 import { CUT_WAIT_MS, cutEvery, CutPlaces, FIRST_CUT_MS } from '../src/game/lastOut';
-import { BLOWN_MS, DRAW_LEAD_MS, holdNow, newBomb, type BombState, type Hold } from '../src/game/bomb';
+import { BLOWN_MS, DRAW_LEAD_MS, holdNow, newBomb, timeUp, type BombState, type Hold } from '../src/game/bomb';
 import { blast, blownUp, BombRules, bombResult, HIT_ABUSE_DROPS, HIT_BURST, HIT_PREFIX, HITS_PER_SECOND, inRound, lastedLongest, left } from './bombRules';
 import { DEFAULT_LOOK, lookNamed, type LookId } from '../src/game/characters';
 import { carNamed, DEFAULT_CAR, type CarId } from '../src/vehicle/cars';
@@ -708,8 +708,7 @@ const WAKE_CUT_MS = 4000;
 /** Last one out, the last two: a car whose driver is not connected counts as so far behind. */
 const AWAY_BEHIND_M = 1e6;
 /** Somebody has reached what this run is about. (Not a team that lost its guide: it drives on, but nothing is decided by that.) */
-/** (Two Drivers: also one through the gate who had to do both alone.) */
-const someoneIn = (st: RoomState): boolean => { for (const r of st.outcomes) if (r?.outcome === 'finished' || r?.outcome === 'won' || (r?.outcome === 'alone' && r.raceMs !== undefined)) return true; return false; };
+const someoneIn = (st: RoomState): boolean => { for (const r of st.outcomes) if (r?.outcome === 'finished' || r?.outcome === 'won') return true; return false; };
 /** Has a car in the current run. */
 const onRoad = (p: PlayerRecord): boolean => p.status === 'driving' || p.status === 'paused';
 
@@ -1710,6 +1709,7 @@ export class Room<S> {
           }
           this.active(c, p);
         }
+        if (st.play?.duo !== undefined) this.settle(); // (somebody is waited for, or no more)
         return;
     }
   }
@@ -2251,8 +2251,6 @@ export class Room<S> {
     st.outcomes[c.slot] = {
       id: c.slot, nickname: p.nickname, distance: km * 1000, timeMs, outcome: 'finished', raceMs: Math.round(teamMs(officialMs(timeMs, c.slot, km), blindCar(teamCars(st.play), c.slot))),
     };
-    // (Two Drivers: whoever had to do both alone is through the gate like everybody, but has no place.)
-    if (blindCar(st.play?.duo, c.slot)?.alone) st.outcomes[c.slot]!.outcome = 'alone';
     if (teamCars(st.play) !== null) { const { guide } = this.guides(st, c.slot); if (guide >= 0) p.led = guide; }
     st.raceEndsAt ??= this.now + (teamCars(st.play) === null ? RACE_LAST_CALL_MS : BLIND_LAST_CALL_MS);
     // How far the others are rides on this save: the race may end after a wake, which has no frames.
@@ -2535,14 +2533,14 @@ export class Room<S> {
     return any;
   }
 
-  /** One is left, or the last ones went together: it is over. */
+  /** One is left, the last ones went together, or the time is up and whoever is still in has won: it is over. */
   private bombOver(st: RoomState, run: RunInfo, b: BombState): void {
-    let won = -1;
-    for (let i = 0; i < MAX_PLAYERS; i++) if (inRound(st, i)) won = i;
+    let won = -1, all = 0;
+    for (let i = MAX_PLAYERS - 1; i >= 0; i--) if (inRound(st, i)) { won = i; all |= 1 << i; }
     if (won >= 0) {
       this.bombs.takesAlong(st, b, this.now - run.t0); // (they may still have it)
-      const p = st.players[won]!;
-      st.outcomes[won] = bombResult(b, p, this.outcomeOf(run, won, p, 'won', this.now));
+      for (let i = 0; i < MAX_PLAYERS; i++) if (((all >> i) & 1) === 1) st.outcomes[i] = bombResult(b, st.players[i]!, this.outcomeOf(run, i, st.players[i]!, 'won', this.now));
+      if (all !== 1 << won) b.tied = all;
     } else {
       won = lastedLongest(st.outcomes);
       if (won < 0) return;
@@ -2672,45 +2670,83 @@ export class Room<S> {
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const q = st.players[i];
       if (q === null || q.status !== 'riding' || q.seat === null || q.seat.car !== slot) continue;
-      // (Two Drivers: nobody who has not looked at their page for too long either, and whoever does look comes first.)
-      const seat = q.seat.seat + (st.play?.duo !== undefined && q.hidden ? MAX_PLAYERS : 0);
-      if (q.seat.seat === GUIDE_SEAT) guide = i;
-      else if (q.connected && this.now < this.goneAt(st, q) && seat < least) { next = i; least = seat; }
+      const { seat } = q.seat;
+      if (seat === GUIDE_SEAT) guide = i;
+      else if (q.connected && seat < least) { next = i; least = seat; }
     }
     return { guide, next };
   }
 
+  /** When somebody in the front seat has been away for too long (Infinity: they are here). */
+  private goneAt(g: PlayerRecord): number { return g.connected ? Infinity : (g.disconnectedAt ?? this.now) + GUIDE_AWAY_MS; }
+
   /**
-   * When somebody in the front seat has been away for too long (Infinity: they are here). Two Drivers: whoever does not look at their page
-   * presses no pedals either, and the car would stand for ever.
+   * Two Drivers: who of all that play has been gone first, and when the game stops for that (null: all are here). Gone is whoever has no
+   * connection, and in front also whoever does not look at their page: nobody steers then, or nobody presses. Whoever has left does not come
+   * back: it stops at once. The time counts from the start at the earliest. Teams that are through, or out of hearts, wait for nobody.
    */
-  private goneAt(st: RoomState, g: PlayerRecord): number {
-    const duo = st.play?.duo !== undefined, from = duo && st.run !== null ? st.run.t0 : -Infinity; // (there are no pedals to press before the start)
-    const lost = g.connected ? Infinity : Math.max(g.disconnectedAt ?? this.now, from) + GUIDE_AWAY_MS;
-    return duo && g.hidden ? Math.min(lost, Math.max(g.hiddenSince ?? this.now, from) + GUIDE_AWAY_MS) : lost;
+  private firstGone(st: RoomState, run: RunInfo, teams: readonly TeamCar[]): { id: number; at: number } | null {
+    let id = -1, at = Infinity;
+    const gone = (i: number, since: number | null): void => { const t = since === null ? this.now : Math.max(since, run.t0) + GUIDE_AWAY_MS; if (t < at) { at = t; id = i; } };
+    for (const car of teams) {
+      const r = st.outcomes[car.slot], d = st.players[car.slot];
+      if (r !== null && r.outcome !== 'left' && r.outcome !== 'lost') continue;
+      if (r !== null || d === null || !onRoad(d)) { gone(car.slot, null); continue; }
+      if (d.status === 'paused') gone(car.slot, d.pausedSince ?? this.now);
+      for (let k = 1; k < car.crew.length; k++) {
+        const i = car.crew[k], q = st.players[i], rides = q !== null && q.status === 'riding' && q.seat?.car === car.slot;
+        if (q === null || (k === 1 && !rides)) gone(i, null);
+        else if (rides && !q.connected) gone(i, q.disconnectedAt ?? this.now);
+        else if (k === 1 && q.hidden) gone(i, q.hiddenSince ?? this.now);
+      }
+    }
+    return id < 0 ? null : { id, at };
+  }
+
+  /** Two Drivers: says who is missing, and stops the game for everybody when they do not come back in time. True: it has. */
+  private watchTeams(st: RoomState, run: RunInfo, teams: readonly TeamCar[]): boolean {
+    const play = st.play!, g = this.firstGone(st, run, teams);
+    if (g !== null && this.now >= g.at) {
+      delete play.stop;
+      for (const car of teams) {
+        const d = st.players[car.slot];
+        if (d !== null && onRoad(d) && st.outcomes[car.slot] === null) this.goOut(st, car.slot, d, 'stopped', this.now);
+        const r = st.outcomes[car.slot];
+        if (r !== null && r.outcome !== 'finished' && r.outcome !== 'crashed') { r.outcome = 'stopped'; r.by = g.id; }
+      }
+      this.touch(SAVE_NOW);
+      return true;
+    }
+    const at = g === null ? -1 : Math.round(g.at - run.t0);
+    if (g === null ? play.stop === undefined : play.stop?.id === g.id && play.stop.at === at) return false;
+    if (g === null) delete play.stop; else play.stop = { id: g.id, at };
+    this.touch(SAVE_SOON);
+    return false;
   }
 
   /** When a guide who has lost the room has been away for too long (Infinity: all are here). */
   private guideDue(st: RoomState): number {
     let due = Infinity;
     if (st.phase !== 'running') return due;
+    if (st.play?.duo !== undefined) return st.run === null ? due : this.firstGone(st, st.run, st.play.duo)?.at ?? due;
     for (const car of teamCars(st.play) ?? []) {
       const d = st.players[car.slot];
       if (car.alone || d === null || !onRoad(d) || st.outcomes[car.slot] !== null) continue;
       const { guide } = this.guides(st, car.slot), g = guide < 0 ? null : st.players[guide];
-      if (g !== null) due = Math.min(due, this.goneAt(st, g));
+      if (g !== null) due = Math.min(due, this.goneAt(g));
     }
     return due;
   }
 
   /** A team without anybody in the front passenger seat: somebody from the back moves up, or it no longer counts. (Co-pilot: that is its result, its driver sees again and may roll on. Two Drivers: whoever steers has the pedals too, and drives on to the gate.) True: something changed. */
   private watchGuides(st: RoomState, run: RunInfo): boolean {
+    if (st.play?.duo !== undefined) return this.watchTeams(st, run, st.play.duo);
     let any = false;
     for (const car of teamCars(st.play) ?? []) {
       const d = st.players[car.slot];
       if (car.alone || d === null || !onRoad(d) || st.outcomes[car.slot] !== null) continue;
       const { guide, next } = this.guides(st, car.slot), g = guide < 0 ? null : st.players[guide];
-      if (g !== null && this.now < this.goneAt(st, g)) continue;
+      if (g !== null && this.now < this.goneAt(g)) continue;
       const q = next < 0 ? null : st.players[next];
       if (q !== null) {
         const from = q.seat!.seat;
@@ -2719,7 +2755,7 @@ export class Room<S> {
         const qc = this.slotConn[next];
         if (qc !== null) this.attach(qc, q);
       } else {
-        if (st.play?.blind !== undefined) st.outcomes[car.slot] = this.outcomeOf(run, car.slot, d, 'alone', this.now);
+        st.outcomes[car.slot] = this.outcomeOf(run, car.slot, d, 'alone', this.now);
         car.alone = true;
       }
       this.touch(SAVE_NOW);
@@ -2968,12 +3004,6 @@ export class Room<S> {
     // (It lies there already, whatever ends its run now.)
     if (this.isHeld(slot) && st.run !== null) { outcome = 'crashed'; at = st.run.t0 + this.held[slot]; }
     if (st.run !== null && st.outcomes[slot] === null) {
-      if (st.play?.duo !== undefined) {
-        // (Whoever had to do both alone has no place, however it ended. And the results name whoever had the pedals last.)
-        if (blindCar(st.play.duo, slot)?.alone) outcome = 'alone';
-        const { guide } = this.guides(st, slot);
-        if (guide >= 0) p.led = guide;
-      }
       const r = this.outcomeOf(st.run, slot, p, outcome, at);
       st.outcomes[slot] = bomb !== undefined ? bombResult(bomb, p, r) : st.play?.chase === undefined ? r : chaseResult(st.play.chase, r);
     }
@@ -3291,6 +3321,7 @@ export class Room<S> {
         d = Math.min(d, this.awayDue(p));
       }
       if (st.raceEndsAt !== null) d = Math.min(d, st.raceEndsAt);
+      if (st.play?.duo !== undefined) d = Math.min(d, this.guideDue(st)); // (if it is whoever steers, no car sends places)
       if (st.run !== null) d = Math.min(d, this.heldDue(st.run));
       if (st.run !== null && st.play?.bomb !== undefined) {
         // (An alarm only while no car sends places: all of them lie there, or are away. Otherwise the next place is as good.)
@@ -3467,9 +3498,9 @@ export class Room<S> {
       }
     }
     const bomb = st.phase === 'running' ? st.play?.bomb : undefined;
-    if (bomb !== undefined && st.run !== null && bomb.won < 0 && left(st) <= 1) {
+    if (bomb !== undefined && st.run !== null && bomb.won < 0 && (left(st) <= 1 || timeUp(bomb))) {
       this.bombOver(st, st.run, bomb);
-      allIn = onRoadNow === 1 && bomb.won === lastSeen; // (else the one that blew up is still about to say so)
+      allIn = st.players.every((p, i) => p === null || !onRoad(p) || isIn(st.outcomes[i])); // (else the one that blew up is still about to say so)
     }
     let wantStart = false;
     if (st.phase === 'lobby') {

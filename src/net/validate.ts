@@ -138,6 +138,10 @@ function parsePlay(v: unknown): Play | undefined {
     if (!duo) return undefined;
     play.duo = duo;
   }
+  if (v.stop !== undefined) {
+    if (!isObj(v.stop) || !isInt(v.stop.id, 0, MAX_PLAYERS - 1) || !isTime(v.stop.at)) return undefined;
+    play.stop = { id: v.stop.id, at: v.stop.at };
+  }
   return play;
 }
 
@@ -214,7 +218,7 @@ function parseRoom(v: unknown): RoomSnapshot | null {
   return snapshot;
 }
 
-const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost', 'finished', 'late', 'touched', 'cut', 'won', 'caught', 'police', 'alone', 'bombed'];
+const OUTCOMES: readonly RunOutcome[] = ['crashed', 'left', 'lost', 'finished', 'late', 'touched', 'cut', 'won', 'caught', 'police', 'alone', 'bombed', 'stopped'];
 
 function parseResult(v: unknown): RunResult | null {
   if (!isObj(v)) return null;
@@ -224,9 +228,6 @@ function parseResult(v: unknown): RunResult | null {
   if (!isNum(distance) || distance < 0 || distance > 1e7 || !isNum(timeMs) || timeMs < 0 || timeMs > 1e9) return null;
   const result: RunResult = { id, nickname, distance, timeMs, outcome };
   if (outcome === 'finished') {
-    if (!isTime(v.raceMs)) return null;
-    result.raceMs = v.raceMs;
-  } else if (outcome === 'alone' && v.raceMs !== undefined) { // (Two Drivers: through the gate with nobody at the pedals)
     if (!isTime(v.raceMs)) return null;
     result.raceMs = v.raceMs;
   }

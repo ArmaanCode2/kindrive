@@ -440,7 +440,6 @@ export class MultiplayerSession {
   private pedalsLink: number | undefined = undefined;
   /** Our own foot (we have the pedals), and the last run we had them in. */
   private readonly foot: Pedals = { throttle: 0, brake: 0, handbrake: false };
-  private footRun = -1;
   /** What our car was told lately, for the lines after a crash. */
   private readonly didLog = new DidLog();
   /** Per slot: the pedals and front wheels of the newest place that came; and what was done before its last crash. */
@@ -783,8 +782,7 @@ export class MultiplayerSession {
     // (With the last heart it does not. As soon as the room has taken that heart, it says when the car is back.)
     // (A guide who goes while it is down does not keep it there.)
     const endless = this.state.room?.run?.endless === true;
-    // (Two Drivers: whoever has to do both alone drives on with the hearts that are left.)
-    if (team) return ((!team.alone || this.duo !== null) && (endless || team.hits < HEARTS - 1)) || ((endless || team.hits < HEARTS) && (p.back?.ms ?? 0) > this.timelineMs());
+    if (team) return (!team.alone && (endless || team.hits < HEARTS - 1)) || ((endless || team.hits < HEARTS) && (p.back?.ms ?? 0) > this.timelineMs());
     return endless || this.police(car);
   }
 
@@ -883,26 +881,16 @@ export class MultiplayerSession {
 
   // ---------------------------------------------------------------- Two Drivers
 
-  /** Our part in the car (null: it is no such run, or we are in no team). Whoever is `team.alone` steers and has the pedals, too. */
+  /** Our part in the car (null: it is no such run, or we are in no team). */
   get duoPart(): DuoPart | null {
     const team = this.duo === null ? null : this.team;
     if (team === null) return null;
     if (team.slot === this.state.you) return 'steers';
-    return !team.alone && findPlayer(this.state.room, this.state.you)?.seat?.seat === GUIDE_SEAT ? 'pedals' : 'back';
-  }
-
-  /**
-   * We only ride, though we had the pedals in this run or sit where they are: we were away for too long, and somebody else has them now
-   * (`team.alone`: whoever steers). Also after the page was opened again, for whoever began with them.
-   */
-  get lostPedals(): boolean {
-    if (this.duoPart !== 'back') return false;
-    const team = this.team!, you = this.state.you;
-    return this.footRun === this.state.room?.run?.runId || team.crew[1] === you || findPlayer(this.state.room, you)?.seat?.seat === GUIDE_SEAT;
+    return findPlayer(this.state.room, this.state.you)?.seat?.seat === GUIDE_SEAT ? 'pedals' : 'back';
   }
 
   /** We steer, and the pedals of the one beside us arrive. (False: the car rolls out and brakes gently.) */
-  get pedalsHeard(): boolean { return this.duoPart === 'steers' && !this.team!.alone && this.pedalsIn.live(this.localNow()); }
+  get pedalsHeard(): boolean { return this.duoPart === 'steers' && this.pedalsIn.live(this.localNow()); }
 
   /**
    * Once a picture, with what the player presses (`input`: straight from the keys or the gamepad), before the physics steps; `drives`: it is on
@@ -916,7 +904,6 @@ export class MultiplayerSession {
       f.throttle = input.throttle;
       f.brake = input.brake;
       f.handbrake = input.handbrake;
-      this.footRun = this.state.room!.run!.runId;
       this.conn?.sendPedals?.(this.myCar(), f);
       return false;
     }
@@ -954,9 +941,9 @@ export class MultiplayerSession {
     this.pedalsIn.clear();
   }
 
-  /** The pedals of the one beside us. (The connection has looked whose they are, and that the team still has two.) */
+  /** The pedals of the one beside us. (The connection has looked whose they are.) */
   private onPedals(p: Readonly<PedalFrame>, direct: boolean): void {
-    if (this.duoPart !== 'steers' || this.team!.alone) return;
+    if (this.duoPart !== 'steers') return;
     this.newFoot();
     const now = this.localNow(), was = this.pedalsIn.pressed(now);
     if (!this.pedalsIn.hear(p.seq, p.throttle, p.brake, p.handbrake, now, direct ? PEDALS_HOLD_MS : PEDALS_HOLD_ROOM_MS)) return;

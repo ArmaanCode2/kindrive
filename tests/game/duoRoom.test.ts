@@ -73,7 +73,7 @@ describe('Two Drivers, whole pages', () => {
 
   it('the third one just rides, and sees what both do', async () => {
     const [ann, ben, cem] = await team(), you = ann.session.you;
-    expect(cem.session.duoPart).toBe('back'); expect(cem.session.seatOnly).toBe(true); expect(cem.session.lostPedals).toBe(false);
+    expect(cem.session.duoPart).toBe('back'); expect(cem.session.seatOnly).toBe(true);
     for (const x of [ann, ben, cem]) expect(x.session.team).toEqual({ slot: you, hits: 0, crew: [0, 1, 2] });
     press(ben, 1); cem.foot.brake = 1; await p.go(1000 + 3 * LAG);
     expect(ann.sim.snapshot.brake).toBe(0); expect(toRoom('Cem')).toBe(0);
@@ -86,7 +86,7 @@ describe('Two Drivers, whole pages', () => {
     const [ann, ben] = await team(['Ann', 'Ben']); press(ben, 1); await p.go(500 + 2 * LAG);
     ben.on = false; await p.go(500 + 2 * LAG);
     expect(ann.sim.snapshot.throttle).toBe(0); expect(ann.sim.snapshot.brake).toBeCloseTo(PEDALS_LOST_BRAKE); expect(ann.session.pedalsHeard).toBe(false);
-    ben.on = true; await p.go(300 + 2 * LAG); expect(ann.sim.snapshot.throttle).toBe(1); expect(ann.session.team!.alone).toBeUndefined();
+    ben.on = true; await p.go(300 + 2 * LAG); expect(ann.sim.snapshot.throttle).toBe(1);
   }, 60_000);
 
   it.each([['the link loses one in twenty and shakes', true], ['the room is slow and shakes', false]] as const)('a slow line: %s, and the pedals stay down', async (_, direct) => {
@@ -98,40 +98,27 @@ describe('Two Drivers, whole pages', () => {
     expect(lost).toBe(0);
   }, 60_000);
 
-  it('hidden for ten seconds: the one in the back moves up; whoever comes back rides and is told so', async () => {
+  it('hidden: everybody reads whom the game waits for, and after ten seconds it is over', async () => {
     const [ann, ben, cem] = await team(); press(ben, 1); await p.go(400 + 2 * LAG);
     hide(ben, true); await p.go(200 + 2 * LAG); expect(ann.sim.snapshot.throttle).toBe(0); // (at once: no foot is on it)
-    await p.go(GUIDE_AWAY_MS + 1500 + 3 * LAG, undefined, 3);
-    expect([cem.session.duoPart, ann.session.duoPart, ann.session.team!.alone]).toEqual(['pedals', 'steers', undefined]);
-    hide(ben, false); cem.speed = 25; await p.go(6000 + 3 * LAG, undefined, 3);
-    expect([ben.session.duoPart, ben.session.lostPedals, cem.session.lostPedals, ben.session.seatOnly]).toEqual(['back', true, false, true]);
-    expect(ann.v).toBeGreaterThan(18); expect(ann.sim.snapshot.brake).toBeLessThan(0.5); // (Ben's foot is still down, and reaches nothing)
-  }, 60_000);
-
-  it('hidden, and nobody in the back: whoever steers has both, the view stays inside, and the other one gets nothing back', async () => {
-    const [ann, ben] = await team(['Ann', 'Ben']); press(ben, 0); hide(ben, true); await p.go(GUIDE_AWAY_MS + 1500 + 3 * LAG, undefined, 3);
-    expect(ann.session.team!.alone).toBe(true); expect([ann.session.duoPart, ann.session.seatOnly]).toEqual(['steers', true]);
-    ann.speed = 25; await p.go(6000, undefined, 3); expect(ann.v).toBeGreaterThan(18); expect(ann.session.inputs.throttle).toBeGreaterThan(0);
-    hide(ben, false); press(ben, 0, 1); await p.go(2000 + 3 * LAG, undefined, 3);
-    expect([ben.session.duoPart, ben.session.lostPedals, ben.session.seatOnly]).toEqual(['back', true, true]);
-    expect(ann.v).toBeGreaterThan(18); expect(ann.sim.snapshot.brake).toBeLessThan(0.5);
+    await p.go(3000 + 3 * LAG, undefined, 3); expect([ann, cem].map((x) => x.room.play?.stop?.id)).toEqual([ben.session.you, ben.session.you]);
+    await p.go(GUIDE_AWAY_MS + 1500, undefined, 3); await p.news(2);
+    expect([ann, cem].map((x) => x.room.phase)).toEqual(['lobby', 'lobby']); expect(ann.room.results).toMatchObject([{ outcome: 'stopped', by: ben.session.you }]);
   }, 60_000);
 
   it('the page with the pedals is opened again, and then the one that steers', async () => {
     await team(['Ann', 'Ben']);
     const ben = p.reload('Ben'); ben.speed = 25; await p.go(6000 + 8 * LAG, undefined, 3);
-    expect([ben.session.duoPart, ben.session.lostPedals]).toEqual(['pedals', false]); expect(p.pages[0].v).toBeGreaterThan(18);
+    expect(ben.session.duoPart).toBe('pedals'); expect(p.pages[0].v).toBeGreaterThan(18);
     const ann = p.reload('Ann'); await p.go(7000 + 8 * LAG, undefined, 3);
-    expect([ann.session.duoPart, ann.session.driving, ann.session.team!.alone]).toEqual(['steers', true, undefined]);
+    expect([ann.session.duoPart, ann.session.driving]).toEqual(['steers', true]);
     expect(ann.v).toBeGreaterThan(15); press(ben, 0, 1); await p.go(300 + 2 * LAG); expect(ann.sim.snapshot.brake).toBe(1);
   }, 60_000);
 
-  it('somebody leaves: alone to the gate, without a place', async () => {
-    const [ann, ben] = await team(['Ann', 'Ben']); ann.speed = 45; ben.session.chooseRole('spectator'); await p.go(800); await p.news(2);
-    expect(ann.session.team!.alone).toBe(true); expect([ben.session.duoPart, ben.session.lostPedals, ben.session.seatOnly]).toEqual([null, false, false]);
-    expect(ann.session.comesBack).toBe(true); // (its hearts are still there)
-    await toTheGate(ann, 3); expect(ann.room.results).toMatchObject([{ id: ann.session.you, outcome: 'alone' }]);
-  }, 120_000);
+  it('somebody gives their seat up: it is over at once', async () => {
+    const [ann, ben] = await team(['Ann', 'Ben']); ann.speed = 45; ben.session.chooseRole('spectator'); await p.go(1500 + 3 * LAG); await p.news(2);
+    expect(ann.room.phase).toBe('lobby'); expect(ann.room.results).toMatchObject([{ id: ann.session.you, outcome: 'stopped' }]);
+  }, 60_000);
 
   it('alone in the room: a plain drive with both', async () => {
     p = new Party(); const [ann] = await p.start(choiceOf('duo', 3), ['Ann']); ann.speed = 25; await p.go(6000, undefined, 3);

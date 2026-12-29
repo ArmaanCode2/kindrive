@@ -15,6 +15,8 @@ export const MANY = 5;
 /** Each pass makes the timer so much shorter, but never shorter than the least. */
 export const FUSE_LESS_MS = 3000;
 export const FUSE_LEAST_MS = 10_000;
+/** A round is over after so long at the latest, run time (the owner's rule): no timer runs further, and whoever is still in then wins, all of them. */
+export const ROUND_MS = 600_000;
 /** Whoever got the bomb cannot give it back to the one who gave it for so long: the two drive through each other. */
 export const NO_BACK_MS = 3000;
 /** News of a hit from before zero may come so much later: the room waits with the bang. */
@@ -63,6 +65,8 @@ export interface BombState {
   next: number | null;
   /** The last one left; -1: nobody yet. */
   won: number;
+  /** The time was up with several left: all of them have won, a bit per slot (`won` is the first of them). */
+  tied?: number;
 }
 export const HOLDS_KEPT = 5;
 
@@ -74,8 +78,9 @@ const MOST_PASSES = 100_000, LATEST_MS = 1e9;
 export function pickBomb(v: unknown): BombState | null {
   if (typeof v !== 'object' || v === null) return null;
   const int = (x: unknown, lo: number, hi: number): x is number => typeof x === 'number' && Number.isInteger(x) && x >= lo && x <= hi, time = (x: unknown): x is number => typeof x === 'number' && x >= 0 && x <= LATEST_MS;
-  const { drivers, n, passes, holds, next, won } = v as Record<string, unknown>;
+  const { drivers, n, passes, holds, next, won, tied } = v as Record<string, unknown>;
   if (!int(drivers, 0, MAX_PLAYERS) || !int(n, 0, MOST_PASSES) || !int(passes, 0, MOST_PASSES) || !(next === null || time(next)) || !int(won, -1, MAX_PLAYERS - 1)) return null;
+  if (tied !== undefined && !int(tied, 1, (1 << MAX_PLAYERS) - 1)) return null;
   if (!Array.isArray(holds) || holds.length > HOLDS_KEPT) return null;
   const list: Hold[] = [];
   for (const h of holds as unknown[]) {
@@ -85,7 +90,7 @@ export function pickBomb(v: unknown): BombState | null {
     if ((end !== undefined && !time(end)) || (bang !== undefined && bang !== true)) return null;
     list.push({ slot, ms, zero, by, ...(end === undefined ? {} : { end }), ...(bang ? { bang } : {}) });
   }
-  return { drivers, n, passes, holds: list, next, won };
+  return { drivers, n, passes, holds: list, next, won, ...(tied === undefined ? {} : { tied }) };
 }
 
 /** Who has the bomb by the newest news (also while it is late: up to LATE_MS after zero); null: nobody. */
@@ -125,7 +130,7 @@ export function draw(b: BombState, slot: number, ms: number): void {
   b.n++;
   b.passes = 0;
   b.next = null;
-  add(b, { slot, ms, zero: ms + fuseMs(b.drivers, 0), by: -1 });
+  add(b, { slot, ms, zero: Math.min(ms + fuseMs(b.drivers, 0), ROUND_MS), by: -1 });
 }
 
 /** The bomb goes over to `slot`, at the moment of the hit. */
@@ -133,7 +138,7 @@ export function pass(b: BombState, slot: number, ms: number): void {
   const h = holdNow(b);
   if (h === null) return;
   b.passes++;
-  add(b, { slot, ms, zero: ms + fuseMs(b.drivers, b.passes), by: h.slot });
+  add(b, { slot, ms, zero: Math.min(ms + fuseMs(b.drivers, b.passes), ROUND_MS), by: h.slot });
 }
 
 /** It has exploded (`bang`), or its holder has left the run: another one comes a moment later. */
@@ -144,6 +149,9 @@ export function endHold(b: BombState, ms: number, bang: boolean): void {
   if (bang) h.bang = true;
   b.next = h.end + NEXT_BOMB_MS;
 }
+
+/** Nobody has the bomb, and there is no time left for another one: the round is over. */
+export const timeUp = (b: Readonly<BombState>): boolean => b.next !== null && holdNow(b) === null && b.next > ROUND_MS - FUSE_LEAST_MS;
 
 /** Whether R works, and behind whom: the slot of the nearest of the others in `zs` (NaN: not on the road); -1: somebody is within reach ahead, or nobody is left. */
 export function leapBehind(z: number, zs: ArrayLike<number>, self: number): number {

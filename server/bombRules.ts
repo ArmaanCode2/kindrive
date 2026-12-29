@@ -5,7 +5,7 @@
 // All that matters is in the state that is saved (`play.bomb`, and the counts in the players' records). What is in memory only, the places and
 // the hits that are thought about, is a second old at most: a room that was asleep begins it anew. All times are run times, ms.
 import {
-  AFTER_ZERO_MS, BLAST_UP, BLOWN_MS, dodged, draw, DRAW_LEAD_MS, endHold, HIDDEN_FOR_MS, HIT_OLD_MS, HitJudge, holdNow, LATE_MS, leapBehind, pass, type BombState, type Hold, type Verdict,
+  AFTER_ZERO_MS, BLAST_UP, BLOWN_MS, dodged, draw, DRAW_LEAD_MS, endHold, HIDDEN_FOR_MS, HIT_OLD_MS, HitJudge, holdNow, LATE_MS, leapBehind, pass, type BombState, type Hold, type Verdict, timeUp,
 } from '../src/game/bomb';
 import { HitPlaces } from '../src/game/hitPlaces';
 import { decodeCarState, newCarStateRecord } from '../src/net/codec';
@@ -223,7 +223,7 @@ export class BombRules {
 
   /** Somebody is drawn, by chance: whoever is in it. Their page hidden for a while: only if there is nobody else. True: somebody was. */
   draws(st: RoomState, b: BombState, run: Readonly<RunInfo>, now: number, chance: number): boolean {
-    if (b.next === null || holdNow(b) !== null || now < b.next - DRAW_LEAD_MS) return false;
+    if (b.next === null || holdNow(b) !== null || now < b.next - DRAW_LEAD_MS || timeUp(b)) return false;
     const fits = (i: number, all: boolean): boolean => {
       const p = st.players[i];
       return p !== null && inRound(st, i) && (all || p.status === 'driving' || p.pausedSince === null || run.t0 + now - p.pausedSince < HIDDEN_FOR_MS);

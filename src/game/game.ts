@@ -157,8 +157,8 @@ const RIDE_HINT = 'C camera · hold right mouse to look · H horn · G hazards';
 const BLIND_HINTS = withGears('W/S drive · A/D steer · Space handbrake · P wipe the glass · H horn · G hazards · hold right mouse to look');
 const GUIDE_HINT = 'Arrow keys tap their shoulder · C camera · hold right mouse to look · H horn';
 const SEAT_HINT = 'Hold right mouse to look · H horn · G hazards';
-/** Two Drivers: whoever steers, whoever has the pedals, and whoever has both since the other one is gone. */
-const DUO_HINTS = { steers: 'A/D steer · H horn · G hazards · hold right mouse to look', pedals: 'W/S gas and brake · Space handbrake · H horn · hold right mouse to look', both: 'W/S gas and brake · A/D steer · Space handbrake · H horn · hold right mouse to look' } as const;
+/** Two Drivers: whoever steers, and whoever has the pedals. */
+const DUO_HINTS = { steers: 'A/D steer · H horn · G hazards · hold right mouse to look', pedals: 'W/S gas and brake · Space handbrake · H horn · hold right mouse to look' } as const;
 const WATCH_HINT = '[ ] change driver (or click a name) · C camera · hold right mouse to look';
 const SOLO_CRASH_HINT = 'You crashed · R restart · hold right mouse to look';
 const MULTI_CRASH_HINT = 'You crashed · Esc: ride along or watch · R vote to restart';
@@ -1098,7 +1098,7 @@ export class Game {
       if (p.finish !== undefined || (p.role === 'driver' && hasCar(p))) this.drove.add(p.id);
       if (p.finish === undefined && (p.role !== 'driver' || !hasCar(p))) continue; // (who is through the gate keeps the place, whatever they do now)
       const own = p.id === session.you && !viewing, r = session.remotes[p.id];
-      all.add(p.id, own ? this.focusWorldZ : r.visible ? r.pose.pz : Number.NaN, p.finish, race.km, session.duo !== null && blindCar(session.duo, p.id)?.alone === true);
+      all.add(p.id, own ? this.focusWorldZ : r.visible ? r.pose.pz : Number.NaN, p.finish, race.km);
     }
     all.end();
     shown.count = all.count;
@@ -1109,7 +1109,6 @@ export class Game {
     shown.left = shown.right = shown.note = shown.place = shown.of = '';
     shown.tags = null;
     if (session.blind && findPlayer(room, shown.me)?.finish !== undefined && !this.placeCertain(session, shown.me)) { shown.place = '?'; shown.of = `of ${all.count}`; } // (their peek may still cost the place)
-    if (blindCar(session.duo, shown.me)?.alone) { shown.place = '-'; shown.of = 'no place'; }
     this.runHud.race(shown, this.units, now);
     // The room has our time: that is the moment to say it. The place a little later: who started further back has time
     // credited, and may come in behind us and still be ahead.
@@ -2125,7 +2124,7 @@ export class Game {
   private bombTold = Number.NEGATIVE_INFINITY;
   private duo: { m: typeof import('../ui/duoView'); view: DuoView; news: DuoNews; shown: DuoShown } | null = null;
   private duoNext = 0;
-  private readonly duoFacts: DuoFacts = { runId: -1, endless: false, now: 0, t: Number.NaN, startMs: Number.NaN, you: -1, car: -1, players: [], teams: [], keys: 0 };
+  private readonly duoFacts: DuoFacts = { runId: -1, endless: false, now: 0, t: Number.NaN, startMs: Number.NaN, you: -1, car: -1, players: [], teams: [], stop: null, keys: 0 };
 
   /** Fetch what only Pass the Bomb needs, for a room that will play it. */
   private prepareBomb(): void {
@@ -2212,12 +2211,12 @@ export class Game {
       f = this.duoFacts;
       f.runId = room.run.runId; f.endless = room.run.endless === true; f.now = now;
       f.t = session.timelineMs(); f.startMs = session.countdownRunMs();
-      f.you = session.you; f.car = session.myCar(); f.players = room.players; f.teams = teams;
+      f.you = session.you; f.car = session.myCar(); f.players = room.players; f.teams = teams; f.stop = room.play?.stop ?? null;
       f.keys = this.crash.flow.crashed ? 0 : (inp.throttle > 0.05 || inp.brake > 0.05 || inp.handbrake ? 1 : 0) | (Math.abs(inp.steer) > 0.3 ? 2 : 0) | (inp.shift !== 0 ? 4 : 0);
     }
     d.news.frame(f);
     d.m.fillDuo(f, d.shown);
-    if (f !== null && f.startMs > 1000 && !d.shown.alone && session.duoPart === 'steers' && !session.pedalsHeard) d.shown.here = false; // (they look at something else, or their line is gone: we know first)
+    if (f !== null && f.startMs > 1000 && session.duoPart === 'steers' && !session.pedalsHeard) d.shown.here = false; // (they look at something else, or their line is gone: we know first)
     const i = session.inputs;
     d.shown.wheel = i.wheel; d.shown.gas = i.throttle; d.shown.brake = i.brake;
     d.view.show(d.shown, now);
@@ -2525,7 +2524,7 @@ export class Game {
     if (session.blindfold) return BLIND_HINTS[gears];
     if (session.guiding && session.state.room?.run?.race.taps !== false) return GUIDE_HINT;
     const part = session.duoPart;
-    if (part === 'steers' || part === 'pedals') return DUO_HINTS[session.team!.alone ? 'both' : part];
+    if (part === 'steers' || part === 'pedals') return DUO_HINTS[part];
     if (session.seatOnly) return SEAT_HINT;
     return mode === 'ride' ? RIDE_HINT : mode === 'spectate' ? WATCH_HINT : MULTI_HINTS[gears];
   }

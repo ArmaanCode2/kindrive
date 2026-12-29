@@ -4,7 +4,7 @@
 // What happens is not queued: it is read from the state again and again until it has been said. So a message that has to wait says
 // how things are then, and one that is overtaken by the next pass is left out.
 import { MAX_PLAYERS } from '../net/protocol';
-import { holdAt, leapBehind, NO_BACK_MS, NOBODY_WITHIN_M, noHitBack, type BombState, type Hold } from './bomb';
+import { holdAt, leapBehind, NO_BACK_MS, NOBODY_WITHIN_M, noHitBack, ROUND_MS, type BombState, type Hold } from './bomb';
 
 /** What the news need to know about one picture. One object, filled anew each time. */
 export interface BombSeen {
@@ -90,6 +90,8 @@ export class BombNews {
   private hidFrom = 0;
   private hidTo = 0;
   private alone = Number.NaN;
+  /** Told that the last minute has begun. */
+  private lastMinute = false;
   // What one learns once, for as long as the page is open.
   private knowsCrash = false;
   private knowsHiding = false;
@@ -136,6 +138,7 @@ export class BombNews {
     this.alone = this.shown = Number.NaN;
     this.rank = 0;
     this.next = 0;
+    this.lastMinute = s.t > ROUND_MS - 60_000 + JUST_MS;
     for (const h of b.holds) {
       if (h.ms < s.t - JUST_MS) this.hold = h.ms;
       if (h.end !== undefined && h.end < s.t - JUST_MS) this.end = h.end;
@@ -165,11 +168,21 @@ export class BombNews {
       }
       this.hold = h.ms;
     }
+    if (!this.lastMinute && b.won < 0 && s.t >= ROUND_MS - 60_000 && this.may(s, OTHERS)) {
+      this.lastMinute = true;
+      this.tell(s, 'One minute left', 'Whoever is still in then wins', OTHERS);
+      return true;
+    }
     if (b.won < 0 || this.won || (h !== null && !ended)) return false;
     if (this.may(s, OTHERS)) {
-      const mine = b.won === s.you;
+      const all = b.tied ?? 1 << b.won, mine = ((all >> s.you) & 1) === 1;
       this.won = true;
-      this.tell(s, mine ? 'You win!' : `${s.name(b.won)} wins`, mine ? 'You are the last one left' : 'The last one left', mine ? MINE : OTHERS);
+      if (b.tied !== undefined) {
+        const names: string[] = [];
+        for (let i = 0; i < MAX_PLAYERS; i++) if (((all >> i) & 1) === 1 && i !== s.you) names.push(s.name(i));
+        const who = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
+        this.tell(s, mine ? 'You win!' : 'Time is up', mine ? `Time is up. So ${names.length === 1 ? 'does' : 'do'} ${who}` : `${who} ${names.length === 1 ? 'wins' : 'win'}`, mine ? MINE : OTHERS);
+      } else this.tell(s, mine ? 'You win!' : `${s.name(b.won)} wins`, mine ? 'You are the last one left' : 'The last one left', mine ? MINE : OTHERS);
       this.stage.sound('go');
     }
     return true;
@@ -190,7 +203,7 @@ export class BombNews {
       this.stage.sound('over');
       return;
     }
-    const n = bits(s.still & ~(1 << h.slot)), left = n === 1 || (b.won >= 0 && b.won !== h.slot) ? 'One is left' : n === 0 ? 'Nobody is left' : `${n} are left`; // (the round is over already as they read it, and nobody has a car any more)
+    const n = b.tied !== undefined ? bits(b.tied) : bits(s.still & ~(1 << h.slot)), left = n === 1 || (b.tied === undefined && b.won >= 0 && b.won !== h.slot) ? 'One is left' : n === 0 ? 'Nobody is left' : `${n} are left`; // (the round is over already as they read it, and nobody has a car any more)
     if (!h.bang) this.tell(s, `${s.name(h.slot)} left with the bomb`, left, OTHERS);
     else this.tell(s, `${s.name(h.slot)} blew up`, h.by < 0 ? left : `The bomb came from ${h.by === s.you ? 'you' : s.name(h.by)}. ${left}`, OTHERS);
   }

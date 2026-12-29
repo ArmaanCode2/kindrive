@@ -250,6 +250,8 @@ export interface Play {
   bomb?: BombState;
   /** Two Drivers: the teams of this run. (One mode, one field: never together with `blind`.) */
   duo?: TeamCar[];
+  /** Two Drivers: player `id` is gone, and at run time `at`, ms, the game stops for everybody unless they are back. */
+  stop?: { id: number; at: number };
 }
 
 export interface RoomSnapshot {
@@ -289,9 +291,10 @@ export interface RoomSnapshot {
  * the traffic in a strict race. Last one out: `cut`, in last place at a cut; `won`, the one who was left.
  * Police chase: `finished`, through the gate as a runner; `caught`, a runner who joined the police then (the time says when);
  * `crashed`, a runner in a chase without respawns; `late`, one still on the way when the time was up; `police`, police from the start.
- * Co-pilot, Two Drivers: `alone`, nobody was left to guide, or at the pedals. Pass the Bomb: `bombed`, it went off in their car; `won` as above.
+ * Co-pilot: `alone`, nobody was left to guide. Two Drivers: `stopped`, somebody (`by`) was gone for too long, and with them the game was over for all.
+ * Pass the Bomb: `bombed`, it went off in their car; `won` as above, or still in when the time was up.
  */
-export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won' | 'caught' | 'police' | 'alone' | 'bombed';
+export type RunOutcome = 'crashed' | 'left' | 'lost' | 'finished' | 'late' | 'touched' | 'cut' | 'won' | 'caught' | 'police' | 'alone' | 'bombed' | 'stopped';
 
 export interface RunResult {
   /** Player id (slot). */

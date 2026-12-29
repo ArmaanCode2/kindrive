@@ -6,8 +6,8 @@ import { hasCar } from '../ui/lobbyState';
 import { blindCar, GUIDE_SEAT, guideOf, HEARTS, type TeamCar } from './copilot';
 import type { ModeStage } from './modeView';
 
-/** What we are in our car. `both`: we steer and have the pedals, too, since nobody else is left for them. `back`: no wheel and no pedals. */
-export type DuoPart = 'steer' | 'pedals' | 'back' | 'both';
+/** What we are in our car. `back`: no wheel and no pedals. */
+export type DuoPart = 'steer' | 'pedals' | 'back';
 
 /** Keys of ours that are down: as bits, for DuoFacts.keys. */
 export const DUO_KEYS = { pedals: 1, wheel: 2, gears: 4 } as const;
@@ -28,6 +28,8 @@ export interface DuoFacts {
   car: number;
   players: readonly PlayerInfo[];
   teams: readonly TeamCar[];
+  /** Who is gone, and when the game stops for that, run time by the clock of the countdown, ms (Play.stop). */
+  stop: Readonly<{ id: number; at: number }> | null;
   /** DUO_KEYS that are down now; 0 while our car lies there after a crash. */
   keys: number;
 }
@@ -38,8 +40,9 @@ export interface DuoShown {
   part: DuoPart | null;
   hits: number;
   endless: boolean;
-  /** Whoever steers has the pedals, too: the run does not count. */
-  alone: boolean;
+  /** Who is gone (empty: nobody), and in how many seconds the game stops for that. */
+  gone: string;
+  stopsIn: number;
   /** Whoever has the pedals is on the line. */
   here: boolean;
   /** Who steers and who has the pedals, by name (empty: nobody). */
@@ -51,7 +54,10 @@ export interface DuoShown {
   gas: number;
   brake: number;
 }
-export const newDuoShown = (): DuoShown => ({ part: null, hits: 0, endless: false, alone: false, here: true, steers: '', pedals: '', startMs: Number.NaN, wheel: 0, gas: 0, brake: 0 });
+export const newDuoShown = (): DuoShown => ({ part: null, hits: 0, endless: false, gone: '', stopsIn: 0, here: true, steers: '', pedals: '', startMs: Number.NaN, wheel: 0, gas: 0, brake: 0 });
+
+/** Somebody who is away for a moment only is no news: it is said once the game stops in less than this, ms. */
+const LONG_GONE_MS = 9000;
 
 const playerAt = (players: readonly PlayerInfo[], id: number): PlayerInfo | null => {
   for (const p of players) if (p.id === id) return p;
@@ -63,9 +69,9 @@ const nameAt = (players: readonly PlayerInfo[], id: number): string => playerAt(
 export function partIn(team: Readonly<TeamCar>, players: readonly PlayerInfo[], you: number): DuoPart | null {
   const me = playerAt(players, you), driver = playerAt(players, team.slot);
   if (!me || !driver || !hasCar(driver)) return null;
-  if (you === team.slot) return team.alone ? 'both' : 'steer';
+  if (you === team.slot) return 'steer';
   if (me.status !== 'riding' || me.seat?.car !== team.slot) return null;
-  return me.seat.seat === GUIDE_SEAT && !team.alone ? 'pedals' : 'back';
+  return me.seat.seat === GUIDE_SEAT ? 'pedals' : 'back';
 }
 
 /** The sign for these facts (null: no such run). Every frame, so it makes nothing. */
@@ -73,24 +79,23 @@ export function fillDuo(f: Readonly<DuoFacts> | null, out: DuoShown): void {
   const team = f === null ? null : blindCar(f.teams, f.car), part = f === null || team === null ? null : partIn(team, f.players, f.you);
   out.part = part;
   if (f === null || team === null || part === null) return;
-  const alone = team.alone === true, second = guideOf(f.players, team.slot);
+  const second = guideOf(f.players, team.slot), left = f.stop === null ? Infinity : f.stop.at - f.startMs, waits = left < LONG_GONE_MS;
   out.hits = team.hits;
   out.endless = f.endless;
-  out.alone = alone;
-  out.here = alone || second?.connected === true;
+  out.gone = waits ? nameAt(f.players, f.stop!.id) : '';
+  out.stopsIn = waits ? Math.max(0, Math.ceil(left / 1000)) : 0;
+  out.here = second?.connected === true && !(waits && f.stop!.id === second.id);
   out.steers = nameAt(f.players, team.slot);
-  out.pedals = alone ? out.steers : second?.nickname ?? '';
+  out.pedals = second?.nickname ?? '';
   out.startMs = f.startMs;
 }
 
 /** The part of each, big and small, before the start. */
-export function roleWords(part: DuoPart, steers: string, pedals: string, alone = false): readonly [big: string, small: string] {
+export function roleWords(part: DuoPart, steers: string, pedals: string): readonly [big: string, small: string] {
   const second = pedals || 'Nobody';
   if (part === 'steer') return ['You steer', `${second} has gas and brake. Say early what you need`];
   if (part === 'pedals') return ['You have gas and brake', `${steers} steers. The handbrake is yours, too`];
-  if (part === 'both') return ['You have it all', 'Wheel, gas and brake'];
-  if (alone) return ['You ride along', `${steers} has the pedals now, too. This run does not count`];
-  return ['You sit in the back', `If ${pedals || 'whoever has the pedals'} drops out, you move up to the pedals`];
+  return ['You sit in the back', `${steers} steers, ${second} has gas and brake`];
 }
 
 // ---------------------------------------------------------------- after a crash
@@ -147,15 +152,11 @@ interface Message { big: string; small: string; sound: 'go' | 'over' | 'leave' |
 export class DuoNews {
   private runId = -1;
   private next = 0;
-  /** Per slot of a team: hits, who has the pedals (-1: nobody), and whether it is out of it, as told so far. */
+  /** Per slot of a team: hits, and whether it is out of it, as told so far. */
   private readonly hits = new Int32Array(MAX_PLAYERS);
-  private readonly second = new Int8Array(MAX_PLAYERS).fill(-1);
   private readonly ended = new Uint8Array(MAX_PLAYERS);
-  /** By name, for when they are gone from the room. */
-  private readonly secondName: string[] = new Array<string>(MAX_PLAYERS).fill('');
-  /** A bit per player: had the pedals at some time in this run, and rides somewhere now, with a connection. */
-  private had = 0;
-  private riding = 0;
+  /** Whom the game waits for, as told (empty: nobody). */
+  private gone = '';
   private part: DuoPart | null = null;
   /** DUO_KEYS pressed since the last look, and those that were explained in this seat. */
   private pressed = 0;
@@ -215,14 +216,10 @@ export class DuoNews {
       const second = guideOf(players, team.slot), o = this.ours;
       o.car = team.slot;
       o.steers = nameAt(players, team.slot);
-      o.pedals = team.alone ? '' : second?.nickname ?? this.secondName[team.slot];
-      o.there = second?.connected === true;
-      if (fresh && f.t > JUST_MS) this.lateBack(f, team, part);
-      if (!fresh) this.backNews(f, team);
+      if (second) o.pedals = second.nickname;
+      o.there = second?.connected === true && f.stop?.id !== second.id;
+      this.goneNews(f);
     }
-    this.riding = 0;
-    for (const p of players) if (p.status === 'riding' && p.connected) this.riding |= 1 << p.id;
-    for (const c of teams) if (!c.alone && this.second[c.slot] >= 0) this.had |= 1 << this.second[c.slot];
     if (part !== this.part) { this.part = part; this.explained = 0; }
     if (team !== null && part !== null && f.t >= 0 && this.pressed !== 0) this.keyNews(f, team, part);
   }
@@ -232,25 +229,22 @@ export class DuoNews {
     this.runId = f.runId;
     this.waiting.length = 0;
     this.quietAt = Number.NEGATIVE_INFINITY;
-    this.had = this.explained = this.pressed = 0;
+    this.explained = this.pressed = 0;
+    this.gone = '';
     this.part = null;
     this.ours.car = -1;
     this.crashMs = Number.NaN;
-    this.second.fill(-1);
     this.ended.fill(0);
     for (const c of f.teams) {
-      const second = guideOf(f.players, c.slot), driver = playerAt(f.players, c.slot);
+      const driver = playerAt(f.players, c.slot);
       this.hits[c.slot] = c.hits;
-      this.second[c.slot] = second?.id ?? -1;
-      this.secondName[c.slot] = second?.nickname ?? '';
-      this.ended[c.slot] = c.alone || !driver || !hasCar(driver) ? 1 : 0;
-      if (c.crew.length > 1) this.had |= 1 << c.crew[1];
+      this.ended[c.slot] = !driver || !hasCar(driver) ? 1 : 0;
     }
     this.pressed = f.keys;
   }
 
   private teamNews(f: Readonly<DuoFacts>, c: Readonly<TeamCar>, ours: boolean): void {
-    const { players } = f, driver = playerAt(players, c.slot), name = driver?.nickname ?? 'Somebody', me = f.you;
+    const { players } = f, driver = playerAt(players, c.slot), name = driver?.nickname ?? 'Somebody';
     if (c.hits > this.hits[c.slot]) {
       this.hits[c.slot] = c.hits;
       const left = HEARTS - c.hits;
@@ -258,50 +252,24 @@ export class DuoNews {
       else if (left <= 0) { this.ended[c.slot] = 1; this.say(ours, ours ? 'Out of hearts' : `${name} is out`, ours ? 'That was the last one' : 'No hearts left', ours ? 'over' : 'leave'); }
       else this.say(ours, ours ? 'A heart is gone' : `${name} lost a heart`, ours ? `${left === 1 ? 'One is left' : `${left} are left`}. Back on the road in a moment` : `${left} left`, ours ? 'over' : 'leave');
     }
-    if (this.ended[c.slot] === 1) return;
-    if (!driver || !hasCar(driver)) { this.ended[c.slot] = 1; return; }
-    const before = this.second[c.slot], gone = this.secondName[c.slot] || 'Somebody', second = guideOf(players, c.slot);
-    if (c.alone) {
-      this.ended[c.slot] = 1;
-      if (!ours) this.say(false, `${name} drives alone now`, 'Their run does not count', 'leave');
-      else if (me === c.slot) this.say(true, 'You do both now', `${gone} is gone. Drive on, but this run does not count`, 'go');
-      else if (me === before) this.say(true, 'Back, but without pedals', `${name} has them now, too. This run does not count`, 'leave');
-      else this.say(true, `${name} has the pedals now, too`, 'This run does not count', 'leave');
-      return;
-    }
-    if (second === null || second.id === before) return;
-    this.second[c.slot] = second.id;
-    this.secondName[c.slot] = second.nickname;
-    if (before < 0) return; // (nobody had them before: nothing has changed hands)
-    if (ours && me === second.id) this.say(true, 'You have the pedals now', `Gas and brake are yours. ${name} steers`, 'go');
-    else if (ours && me === before) this.say(true, 'Back, but without pedals', `${second.nickname} has them now`, 'leave');
-    else this.say(ours, `${second.nickname} has the pedals now`, ours ? `${gone} is gone` : `In ${name}'s car`, 'leave');
   }
 
-  /** We have opened the page again and somebody else has our pedals. */
-  private lateBack(f: Readonly<DuoFacts>, team: Readonly<TeamCar>, part: DuoPart): void {
-    if (part !== 'back' || ((this.had >> f.you) & 1) === 0) return;
-    const name = nameAt(f.players, team.slot);
-    this.say(true, 'Back, but without pedals', team.alone ? `${name} has them now, too. This run does not count` : `${this.secondName[team.slot] || 'Somebody'} has them now`, 'leave');
-  }
-
-  /** Somebody else in our car has found their way back, and the pedals are no longer theirs. */
-  private backNews(f: Readonly<DuoFacts>, team: Readonly<TeamCar>): void {
-    for (const p of f.players) {
-      if (p.id === f.you || p.status !== 'riding' || !p.connected || p.seat?.car !== team.slot || ((this.riding >> p.id) & 1) === 1 || ((this.had >> p.id) & 1) === 0) continue;
-      if (!team.alone && p.seat.seat === GUIDE_SEAT) continue; // (soon enough: they are still theirs)
-      this.had &= ~(1 << p.id); // (once, however often their line goes)
-      const holder = team.alone ? team.slot : this.second[team.slot];
-      this.say(true, `${p.nickname} is back`, `Without pedals: ${holder === f.you ? 'you keep them' : `${nameAt(f.players, holder)} keeps them`}`, null);
-    }
+  /** Somebody is gone, and the game waits for them; or they are back. */
+  private goneNews(f: Readonly<DuoFacts>): void {
+    const waits = f.stop !== null && f.stop.at - f.startMs < LONG_GONE_MS, name = waits ? nameAt(f.players, f.stop!.id) : '';
+    if (name === this.gone) return;
+    const back = this.gone;
+    this.gone = name;
+    if (name !== '') this.say(true, `${name} is gone`, 'The game waits 10 s for them', 'leave');
+    else if (f.players.some((p) => p.nickname === back && p.connected)) this.say(true, `${back} is back`, 'Drive on', null);
   }
 
   /** A key that does nothing in this seat: who has it instead. Said once, and never over other news. */
   private keyNews(f: Readonly<DuoFacts>, team: Readonly<TeamCar>, part: DuoPart): void {
-    const driver = playerAt(f.players, team.slot), wrong = part === 'both' ? 0 : part === 'steer' ? DUO_KEYS.pedals | DUO_KEYS.gears : part === 'pedals' ? DUO_KEYS.wheel | DUO_KEYS.gears : DUO_KEYS.pedals | DUO_KEYS.wheel;
+    const driver = playerAt(f.players, team.slot), wrong = part === 'steer' ? DUO_KEYS.pedals | DUO_KEYS.gears : part === 'pedals' ? DUO_KEYS.wheel | DUO_KEYS.gears : DUO_KEYS.pedals | DUO_KEYS.wheel;
     const now = this.pressed & wrong & ~this.explained;
     if (now === 0 || driver?.finish !== undefined || this.waiting.length > 0 || f.now < this.quietAt) return;
-    const second = team.alone ? driver : guideOf(f.players, team.slot), steers = driver?.nickname ?? 'Somebody';
+    const second = guideOf(f.players, team.slot), steers = driver?.nickname ?? 'Somebody';
     const key = now & DUO_KEYS.pedals ? DUO_KEYS.pedals : now & DUO_KEYS.wheel ? DUO_KEYS.wheel : DUO_KEYS.gears;
     if (key === DUO_KEYS.pedals && !second?.connected) return; // (nobody is there to have them right now)
     this.explained |= key;

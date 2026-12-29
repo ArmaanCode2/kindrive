@@ -34,13 +34,12 @@ describe('the inputs', () => {
 
 describe('the sign', () => {
   it('says who has what', () => {
-    expect((['steer', 'pedals', 'back', 'both'] as const).map((p) => [atWheel(p, 'Ann'), atPedals(p, 'Ben')])).toEqual([['You', 'Ben'], ['Ann', 'You'], ['Ann', 'Ben'], ['You', 'You']]);
+    expect((['steer', 'pedals', 'back'] as const).map((p) => [atWheel(p, 'Ann'), atPedals(p, 'Ben')])).toEqual([['You', 'Ben'], ['Ann', 'You'], ['Ann', 'Ben']]);
     expect(atPedals('steer', '')).toBe('Nobody');
     view.show(shown(), 0);
     expect(parent.querySelectorAll('.duo-name').map((n) => n.textContent)).toEqual(['You', 'Ben']);
-    view.show(shown({ part: 'both', alone: true, pedals: 'Ann' }), 16);
-    expect(parent.querySelectorAll('.duo-name').map((n) => n.textContent)).toEqual(['You', 'You']);
-    expect(at('.duo-line').textContent).toBe('This run does not count');
+    view.show(shown({ gone: 'Ben', stopsIn: 8, here: false }), 16); expect(at('.duo-line').textContent).toBe('Ben is gone: 8 s');
+    view.show(shown({ gone: 'Ben', stopsIn: 7, here: false }), 32); expect(at('.duo-line').textContent).toBe('Ben is gone: 7 s');
   });
 
   it('shows the hearts, all of them where they do not run out, and what one has to know', () => {
@@ -48,7 +47,7 @@ describe('the sign', () => {
     view.show(shown(), 0); expect(lost()).toBe(0);
     view.show(shown({ hits: 2 }), 16); expect(lost()).toBe(2); expect(at('.duo-hearts').getAttribute('aria-label')).toBe('1 of 3 hearts');
     view.show(shown({ hits: 7, endless: true }), 32); expect(lost()).toBe(0); expect(at('.duo-line').textContent).toBe('7 hard hits');
-    expect([teamLine(false, true, false, 2), teamLine(false, false, true, 2), teamLine(false, true, true, 1)]).toEqual(['', 'Nobody at the pedals', 'One hard hit']);
+    expect([teamLine('', 0, true, false, 2), teamLine('', 0, false, true, 2), teamLine('', 0, true, true, 1)]).toEqual(['', 'Nobody at the pedals', 'One hard hit']);
   });
 
   it('is there only for whoever sits in a car of a team', () => {

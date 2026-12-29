@@ -26,12 +26,12 @@ export const turnedTo = (wheel: number): number => (wheel >= -1 && wheel <= 1 ? 
 export const pressedTo = (pedal: number): number => (pedal > 0 ? Math.min(100, Math.round(100 * pedal)) : 0);
 
 /** The line under the hearts: what one has to know about the team, or nothing. */
-export function teamLine(alone: boolean, here: boolean, endless: boolean, hits: number): string {
-  return alone ? 'This run does not count' : !here ? 'Nobody at the pedals' : endless && hits > 0 ? (hits === 1 ? 'One hard hit' : `${hits} hard hits`) : '';
+export function teamLine(gone: string, stopsIn: number, here: boolean, endless: boolean, hits: number): string {
+  return gone !== '' ? `${gone} is gone: ${stopsIn} s` : !here ? 'Nobody at the pedals' : endless && hits > 0 ? (hits === 1 ? 'One hard hit' : `${hits} hard hits`) : '';
 }
 /** Whose name stands at the wheel and at the pedals: we are "You". */
-export const atWheel = (part: DuoPart, steers: string): string => (part === 'steer' || part === 'both' ? 'You' : steers);
-export const atPedals = (part: DuoPart, pedals: string): string => (part === 'pedals' || part === 'both' ? 'You' : pedals || 'Nobody');
+export const atWheel = (part: DuoPart, steers: string): string => (part === 'steer' ? 'You' : steers);
+export const atPedals = (part: DuoPart, pedals: string): string => (part === 'pedals' ? 'You' : pedals || 'Nobody');
 
 const HEART = 'M12 21C7.5 17.7 3.5 14.2 3.5 9.6A4.7 4.7 0 0 1 12 6.9a4.7 4.7 0 0 1 8.5 2.7C20.5 14.2 16.5 17.7 12 21z';
 /** The rim, and three spokes from the hub; the mark on top of the rim shows how far it is turned. */
@@ -66,7 +66,8 @@ export class DuoView {
   private part: DuoPart | null = null;
   private left = -1;
   private hits = -1;
-  private alone = false;
+  private gone = '';
+  private stopsIn = 0;
   private here = true;
   private endless = false;
   private steers = '';
@@ -112,8 +113,8 @@ export class DuoView {
       if (part === null) this.crashUntil = Math.min(this.crashUntil, now + RESULTS_DELAY_MS);
     }
     if (part === null) return;
-    if (partNew || s.steers !== this.steers || s.pedals !== this.pedals || s.alone !== this.alone) this.names(part, s.steers, s.pedals, s.alone);
-    if (s.hits !== this.hits || s.endless !== this.endless || s.alone !== this.alone || s.here !== this.here) this.state(s);
+    if (partNew || s.steers !== this.steers || s.pedals !== this.pedals) this.names(part, s.steers, s.pedals);
+    if (s.hits !== this.hits || s.endless !== this.endless || s.gone !== this.gone || s.stopsIn !== this.stopsIn || s.here !== this.here) this.state(s);
     const wheel = turnedTo(s.wheel), gas = pressedTo(s.gas), brake = pressedTo(s.brake);
     if (wheel !== this.wheelAt) this.wheel.style.transform = TURNS[(this.wheelAt = wheel) + 100];
     if (gas !== this.gasAt) this.gasFill.style.transform = PRESSED[(this.gasAt = gas)];
@@ -143,14 +144,14 @@ export class DuoView {
     document.body.classList.remove('duo-on');
   }
 
-  private names(part: DuoPart, steers: string, pedals: string, alone: boolean): void {
+  private names(part: DuoPart, steers: string, pedals: string): void {
     this.steers = steers;
     this.pedals = pedals;
     this.wheelName.textContent = atWheel(part, steers);
     this.pedalName.textContent = atPedals(part, pedals);
-    this.wheelName.classList.toggle('you', part === 'steer' || part === 'both');
-    this.pedalName.classList.toggle('you', part === 'pedals' || part === 'both');
-    const [big, small] = roleWords(part, steers, pedals, alone);
+    this.wheelName.classList.toggle('you', part === 'steer');
+    this.pedalName.classList.toggle('you', part === 'pedals');
+    const [big, small] = roleWords(part, steers, pedals);
     this.roleBig.textContent = big;
     this.roleSmall.textContent = small;
   }
@@ -159,9 +160,10 @@ export class DuoView {
     const left = s.endless ? HEARTS : Math.max(0, HEARTS - s.hits), lost = left < this.left; // (with endless respawns they do not run out)
     this.hits = s.hits;
     this.endless = s.endless;
-    this.alone = s.alone;
+    this.gone = s.gone;
+    this.stopsIn = s.stopsIn;
     this.here = s.here;
-    this.lineEl.textContent = teamLine(s.alone, s.here, s.endless, s.hits);
+    this.lineEl.textContent = teamLine(s.gone, s.stopsIn, s.here, s.endless, s.hits);
     this.pedalName.classList.toggle('gone', !s.here);
     if (left === this.left) return;
     this.left = left;

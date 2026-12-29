@@ -121,8 +121,9 @@ export function compareResults(mode: Mode, a: Readonly<Ended>, b: Readonly<Ended
     const pa = a.outcome === 'police', pb = b.outcome === 'police';
     return Number(pa) - Number(pb) || (pa ? (b.catches ?? 0) - (a.catches ?? 0) : b.timeMs - a.timeMs) || a.id - b.id;
   }
-  // A team that has lost its second one has no place.
-  if (hasTeams(mode) && (a.outcome === 'alone') !== (b.outcome === 'alone')) return a.outcome === 'alone' ? 1 : -1;
+  // A team that has lost its second one has no place, and none has one in a game that was stopped, but whoever was through already.
+  const none = (r: Readonly<Ended>): boolean => r.outcome === 'alone' || r.outcome === 'stopped';
+  if (hasTeams(mode) && none(a) !== none(b)) return none(a) ? 1 : -1;
   if (a.raceMs !== undefined || b.raceMs !== undefined) return a.raceMs === undefined ? 1 : b.raceMs === undefined ? -1 : a.raceMs - b.raceMs || a.id - b.id;
   return b.distance - a.distance || a.id - b.id;
 }
@@ -136,7 +137,7 @@ export function winnersOf(mode: Mode, results: readonly Readonly<Ended>[]): numb
     const away = results.filter((r) => r.outcome === 'finished');
     return (away.length > 0 ? away : results.filter((r) => r.outcome === 'police' || (r.outcome === 'caught' && (r.catches ?? 0) > 0))).map((r) => r.id);
   }
-  if (results[0].outcome === 'alone') return [];
+  if (results[0].outcome === 'alone' || (results[0].raceMs === undefined && results.some((r) => r.outcome === 'stopped'))) return [];
   return results[0].distance > 0 || results[0].raceMs !== undefined ? [results[0].id] : [];
 }
 

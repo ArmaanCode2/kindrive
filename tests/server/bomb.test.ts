@@ -1,7 +1,7 @@
 // Pass the Bomb in the room: the draw, hits, crashing and hiding in front of the bomb car, zero and the bang, R, who leaves, the end, and a
 // room that slept.
 import { describe, expect, it } from 'vitest';
-import { FIRST_BOMB_MS, HIT_WAIT_MS, holdNow, NEXT_BOMB_MS, type BombState, type Hold } from '../../src/game/bomb';
+import { FIRST_BOMB_MS, HIT_WAIT_MS, holdNow, NEXT_BOMB_MS, ROUND_MS, type BombState, type Hold } from '../../src/game/bomb';
 import { choiceOf, RACE_ROLL_OUT_MS } from '../../src/game/race';
 import { CAR_STATE_BYTES, CAR_STATE_TYPE, DRIVER_GRACE_MS, type CrashReport } from '../../src/net/protocol';
 import { HIT_BURST } from '../../server/bombRules';
@@ -529,5 +529,42 @@ describe('a room that wakes up late', () => {
     e.until(28_900); expect(e.p(r).status).toBe('paused');
     e.h.t += 35_900 - 28_900; e.h.room.alarm(); e.h.sync();
     expect(e.room.play?.bomb?.won ?? e.room.results?.find((x) => x.outcome === 'won')?.id).toBe(h);
+  });
+});
+
+describe('ten minutes at the most', () => {
+  /** A round at `runMs` with a fresh bomb: those before it never went off (they were passed on, at last to `h`). */
+  const late = (n: number, runMs: number): [Round, number, ...number[]] => {
+    const e = new Round(n); let [h, ...others] = e.drawn();
+    while (e.runMs < runMs) { // (each hit lies 4 s after the one before)
+      const r = others[0]; e.v.fill(30); e.ahead(h, r, LONG + 0.2); e.hit(r, h); e.z[r] += 500; [h, others] = [r, [...others.slice(1), h]]; e.until(Math.min(runMs + 1, e.runMs + 4000));
+      expect(e.hold!.slot).toBe(h);
+    }
+    return [e, h, ...others];
+  };
+
+  it('no timer runs further: the bomb goes off then, and all who are left win', () => {
+    const [e, h, ...others] = late(4, 593_000); expect(e.hold!.zero).toBe(ROUND_MS); const won = others.reduce((m, i) => m | (1 << i), 0);
+    e.bang(); expect(e.last).toMatchObject({ slot: h, bang: true, zero: ROUND_MS });
+    e.pass(8000); expect(e.room.phase).toBe('lobby');
+    expect(e.room.results!.map((r) => [r.id, r.outcome])).toEqual([...others.sort((a, b) => a - b).map((i) => [i, 'won']), [h, 'bombed']]);
+    expect(others.map((i) => e.p(i).wins)).toEqual([1, 1, 1]); expect(e.p(h).wins ?? 0).toBe(0); expect(won).toBeGreaterThan(0);
+  });
+
+  it('a pass a moment before it leaves the next one only that moment', () => {
+    const [e, h, r] = late(3, 598_000); e.v.fill(30); e.ahead(h, r, LONG + 0.2); e.hit(r, h); expect(e.hold).toMatchObject({ slot: r, zero: ROUND_MS });
+    e.bang(); e.pass(8000); expect(e.room.results!.filter((x) => x.outcome === 'won').map((x) => x.id)).not.toContain(r);
+  });
+
+  it('no new bomb that could not run ten seconds', () => {
+    const [e, h, ...others] = late(3, 580_000); e.until(e.hold!.zero - 100); expect(e.hold!.zero).toBeGreaterThan(585_000); expect(e.hold!.zero).toBeLessThan(ROUND_MS);
+    e.bang(); expect(e.last).toMatchObject({ slot: h, bang: true }); e.pass(7500); expect(e.room.phase).toBe('lobby');
+    expect(e.room.results!.filter((x) => x.outcome === 'won').map((x) => x.id)).toEqual(others.sort((a, b) => a - b));
+  });
+
+  it('also when nobody looks: the room wakes up for it', () => {
+    const [e, h, ...others] = late(3, 592_000); for (const i of [h, ...others]) e.hide(i);
+    e.h.t += 9000; e.h.room.alarm(); e.h.sync(); expect(e.last).toMatchObject({ slot: h, bang: true }); e.h.t += 3000; e.h.room.alarm(); e.h.sync();
+    expect(e.bomb.tied ?? e.room.results?.length).toBeTruthy();
   });
 });
