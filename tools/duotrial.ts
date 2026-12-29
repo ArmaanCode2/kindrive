@@ -261,7 +261,7 @@ function play(seed: number, set: Readonly<Setting>, log?: (line: string) => void
         tell?.(`back on the road in lane ${at.lane}`);
         continue;
       }
-      pedals.read(now, legs);
+      pedals.read(now, s.speed, legs);
       input.throttle = legs.throttle; input.brake = legs.brake; input.handbrake = legs.handbrake;
       wheel.control(now, input);
       sim.step(input);

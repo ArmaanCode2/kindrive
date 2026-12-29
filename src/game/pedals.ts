@@ -7,6 +7,10 @@ export const PEDALS_HZ = 20;
 /** Nothing new for so long: the foot is off the gas, and this much on the brake. */
 export const PEDALS_HOLD_MS = 250;
 export const PEDALS_LOST_BRAKE = 0.25;
+/** Slower than this, m/s, the handbrake holds the car instead: the brake pedal of a car that stands is its reverse gear. */
+const STANDS = 1;
+/** After a silence this long any number is a new one: their page may have been loaded again and counts from nought. (Sooner than that it is an old one, late.) */
+const PEDALS_AGAIN_MS = 1000;
 
 export interface Pedals { throttle: number; brake: number; handbrake: boolean }
 
@@ -31,8 +35,7 @@ export class PedalsIn {
   /** A state has arrived at `now` (this page's clock, ms). `seq`: a u16 that counts up. False: an older one, overtaken on the way. */
   hear(seq: number, throttle: number, brake: number, handbrake: boolean, now: number): boolean {
     const d = (seq - this.seq) & 0xffff;
-    // (After a silence any number is a new one: their page may have been loaded again and counts from nought.)
-    if (this.live(now) && (d === 0 || d >= 0x8000)) return false;
+    if (now - this.at < PEDALS_AGAIN_MS && (d === 0 || d >= 0x8000)) return false;
     this.seq = seq;
     this.throttle = share(throttle);
     this.brake = share(brake);
@@ -44,11 +47,11 @@ export class PedalsIn {
   /** Whether they still come. */
   live(now: number): boolean { return now - this.at <= PEDALS_HOLD_MS; }
 
-  /** What the car does with them at `now`. */
-  read(now: number, out: Pedals): void {
-    const live = this.live(now);
+  /** What the car does with them at `now`, at this speed forward, m/s. */
+  read(now: number, speed: number, out: Pedals): void {
+    const live = this.live(now), stands = speed < STANDS;
     out.throttle = live ? this.throttle : 0;
-    out.brake = live ? this.brake : PEDALS_LOST_BRAKE;
-    out.handbrake = live && this.handbrake;
+    out.brake = live ? this.brake : stands ? 0 : PEDALS_LOST_BRAKE;
+    out.handbrake = live ? this.handbrake : stands;
   }
 }

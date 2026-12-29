@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PEDALS_HOLD_MS, PEDALS_LOST_BRAKE, PedalsIn } from '../../src/game/pedals';
 
-const read = (p: PedalsIn, now: number) => { const out = { throttle: 9, brake: 9, handbrake: true }; p.read(now, out); return out; };
+const read = (p: PedalsIn, now: number, speed = 30) => { const out = { throttle: 9, brake: 9, handbrake: true }; p.read(now, speed, out); return out; };
 
 describe('the pedals of the other one', () => {
   it('are held for a moment, then let go with a gentle brake', () => {
@@ -13,6 +13,13 @@ describe('the pedals of the other one', () => {
 
   it('nobody has pressed anything: they are let go, too', () => {
     expect(read(new PedalsIn(), 0)).toEqual({ throttle: 0, brake: PEDALS_LOST_BRAKE, handbrake: false });
+  });
+
+  it('a car that stands is held, not driven backwards', () => {
+    expect(read(new PedalsIn(), 0, 0.5)).toEqual({ throttle: 0, brake: 0, handbrake: true });
+    const p = new PedalsIn();
+    p.hear(1, 0, 1, false, 0);
+    expect(read(p, 10, 0)).toEqual({ throttle: 0, brake: 1, handbrake: false }); // (somebody wants to go backwards)
   });
 
   it('the newest one counts, also when the numbers begin again', () => {
@@ -27,8 +34,9 @@ describe('the pedals of the other one', () => {
     const p = new PedalsIn();
     p.hear(9000, 1, 0, false, 0);
     expect(p.hear(1, 0, 1, true, 100)).toBe(false);
-    expect(p.hear(2, 0, 1, true, 300)).toBe(true);
-    expect(read(p, 300)).toEqual({ throttle: 0, brake: 1, handbrake: true });
+    expect(p.hear(2, 0, 1, true, 300)).toBe(false); // (an old one, late: it must not press the gas again)
+    expect(p.hear(3, 0, 1, true, 1000)).toBe(true);
+    expect(read(p, 1000)).toEqual({ throttle: 0, brake: 1, handbrake: true });
   });
 
   it('nonsense is no pedal', () => {
