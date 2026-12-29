@@ -103,3 +103,26 @@ R: after the leap the bomb car is a ghost for 0.5 s only (then until nobody is i
 ## Decided by the owner on 2026-12-29, after the trials
 - R puts the bomb car 30 m behind the nearest player (`LEAP_BEHIND_M`), not 60.
 - A runner who crashes or hides the page with the bomb car 0 to 30 m behind them gets the bomb: a pass like any other, decided by the room alone. Not while the bomb car lies there or leaps, not within the 3 s without hitting back, not after zero. A lost connection is not hiding the page. (This answers number 17.)
+
+# The review of both finished modes (2026-12-29), each finding checked in the code
+Read by Claude and by Gemini, neither of them seeing the other's answer.
+
+| # | Finding | Who | True? | Done |
+|---|---|---|---|---|
+| 1 | Whoever crashes in front of a bomb car on a slow line gets away: its place is not known yet, and the room looked only once | both | yes | The room looks again for up to 0.8 s |
+| 2 | Away or hidden just before the start: the pedals are gone for the whole run | Claude | yes | The 10 s begin with the start |
+| 3 | A team that "does not count" could win by losing its hearts further on | Claude | yes | It has no place, however it ends |
+| 4 | The card in the lobby says a crash only costs time; "You crashed" after the bang | Claude | yes | Both say what is true |
+| 5 | R puts the bomb car 96 m further back where there is no room at 30 m | Claude | yes, in about 3 of 100 cases in normal traffic | Small steps: about 16 m further back |
+| 6 | The car brakes by itself, and the sign and the card name the pedal player | Claude | yes | "Nobody at the pedals", and no pedal in the card |
+| 7 | "I am here again" can be dropped, and the pedals go to somebody else | Claude | yes, rare | Never dropped |
+| 8 | A room that wakes up late lets somebody win who was away too long before zero | Gemini | yes, very rare | They go out first |
+| 9 | A bomb car that would be back just after zero came back whole for a moment and blew up twice | Gemini | yes | It waits for the word of the room |
+| 10 | Leaving in the middle of Two Drivers leaves its sign on the menu | Gemini | yes | All of it goes |
+| 11 | A changed game can say that its car is beside somebody and pass the bomb | Gemini | yes | Left as it is: friends are believed about their own car here, as with their crashes; checking each step would refuse honest cars after a leap or a gap in the line |
+| 12 | Watching from inside a car that blows up: the fire stays behind the wreck | Gemini | yes | It goes along |
+| 13 | A wreck ahead counts as somebody to hit in the sign, though R works | Gemini | yes | Wrecks are left out |
+| 14 | "0 are left" after the last bang | Gemini | yes | "One is left" |
+| 15 | The results name the first pedal player, not the one who moved up | Gemini | yes | The last one |
+| 16 | Whoever rides in a car with one driver left is told they will move up | Gemini | yes | Says what is true |
+| 17 | "had it for 0 s at most" | Gemini | yes | At least 1 s |

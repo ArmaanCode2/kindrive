@@ -134,3 +134,6 @@ Commit fca94bd, 60 rounds of each:
 - Mark 1: the middle of the eight cells is 80 %, inside. Rush hour with eight stays outside, as expected and as the owner knows.
 - Marks 2, 3 and 4 kept: four players take 187 s in the middle, staying behind and crashing on purpose do not pay any more.
 - A bomb car that crashed still passes it in 35 of 100 cases in normal traffic (8 before): R from 30 m reaches somebody.
+
+### Rounds without an end (2026-12-29, robots in a real room, commit 8c42963)
+Three games with two players, one with three, one with eight: with the timer at its shortest (10 s) the robots hit each other back every 5 to 9 s, and after 150 s (20 to 26 passes) no game was over. With eight players the last two went on like that until the limit of 600 s. These robots never dodge. In the trial, where they do, a bomb has 3 to 9 passes and every round ended. So it is a question to the owner, not a fault of the code: may a round between two who are equally good go on for ever? The robots now stop chasing after 6 passes of one bomb.

@@ -199,3 +199,21 @@
     white-space: normal;
   }
 }
+
+/* The short messages below the sign, on one line, so that the car and its bomb stay in sight. */
+@media (max-width: 660px) {
+  body:has(.bomb:not([hidden])) .hud-toast {
+    top: max(15%, 126px);
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    padding: 4px 12px 5px;
+  }
+
+  body:has(.bomb:not([hidden])) .hud-toast b {
+    font-size: 21px;
+  }
+
+  body:has(.bomb:not([hidden])) .hud-toast span {
+    font-size: 14px;
+  }
+}

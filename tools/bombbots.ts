@@ -8,6 +8,8 @@ import { Bot } from './bot';
 import type { ScenarioEnv } from './scenario';
 
 const SPEEDS = [36, 40, 33, 38, 42, 35, 39, 37];
+/** After so many passes of one bomb whoever has it stops chasing: nobody here dodges, and two of them would pass it back and forth for ever (2026-12-29: every 7 s, for as long as one looked). */
+const TIRED = 6;
 /** What a place may be off between two of them, m. */
 const SLACK_M = 8;
 
@@ -39,7 +41,7 @@ export async function runBombBots(env: ScenarioEnv, build?: string, drivers = 3,
       if (!b.offRoad && b.ownPlace(at) && at.ms > 0 && !(at.ms < (mine[mine.length - 1]?.ms ?? -100) + 50)) mine.push({ ms: at.ms, z: at.z });
       const h = holdAt(bomb, b.runTimeSec() * 1000);
       let to = -1;
-      if (b.driving && h?.slot === b.you) {
+      if (b.driving && h?.slot === b.you && bomb.passes < TIRED) {
         let least = Infinity;
         for (const o of bots) {
           if (o === b || !o.driving || o.offRoad || (o.you === h.by && b.runTimeSec() * 1000 < h.ms + NO_BACK_MS)) continue;
