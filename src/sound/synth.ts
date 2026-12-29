@@ -13,7 +13,7 @@ export function dice(seed: number): () => number {
   let s = (seed * 2654435761) >>> 0 || 1;
   return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
 }
-const samples = (seconds: number): number => Math.max(1, Math.round(seconds * RATE));
+export const samples = (seconds: number): number => Math.max(1, Math.round(seconds * RATE));
 
 export type FilterKind = 'low' | 'high' | 'band' | 'peak';
 /**
@@ -66,7 +66,7 @@ function drift(n: number, points: number, random: () => number): Float32Array {
   return out;
 }
 /** A tone that dies away, added at sample `at`. */
-function ring(x: Float32Array, at: number, frequency: number, decay: number, k: number, round = false, bend = 0): void {
+export function ring(x: Float32Array, at: number, frequency: number, decay: number, k: number, round = false, bend = 0): void {
   const n = Math.min(x.length, Math.round(decay * 7 * RATE)); let phase = 0;
   for (let i = 0; i < n; i++) {
     const j = at + i; if (j >= x.length && !round) return;
@@ -75,7 +75,7 @@ function ring(x: Float32Array, at: number, frequency: number, decay: number, k: 
   }
 }
 /** A burst of noise that dies away, added at sample `at`. */
-function burst(x: Float32Array, at: number, decay: number, k: number, random: () => number, attack = 0.001): void {
+export function burst(x: Float32Array, at: number, decay: number, k: number, random: () => number, attack = 0.001): void {
   const n = Math.min(x.length - at, Math.round(decay * 7 * RATE));
   for (let i = 0; i < n; i++) { const t = i / RATE; x[at + i] += k * (random() * 2 - 1) * Math.exp(-t / decay) * Math.min(1, t / attack); }
 }
