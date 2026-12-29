@@ -514,6 +514,15 @@ describe('a bomb car that was to come back just before zero', () => {
   });
 });
 
+describe('a room that slept knows no last places', () => {
+  it('so nothing blows up at the start of the road, whatever happened to that car before', () => {
+    const e = new Round(3), [h, r] = e.drawn(); e.crash(h); e.pass(8000); expect(e.p(h).back!.ms).toBeLessThan(e.runMs);
+    e.until(28_000); const before = e.crashes(h, r).length; e.hide(h); e.sleep(); e.pass(100, [r]); e.until(36_500);
+    expect(e.last).toMatchObject({ slot: h, bang: true }); expect(e.p(h).status).toBe('out');
+    for (const c of e.crashes(h, r).slice(before)) { expect(c.state.pz).toBeGreaterThan(500); expect(Math.hypot(c.state.qx, c.state.qy, c.state.qz, c.state.qw)).toBeCloseTo(1, 1); }
+  });
+});
+
 describe('a room that wakes up late', () => {
   it('whoever had been away for too long before zero has not outlasted the bomb car', () => {
     const e = new Round(2), [h, r] = e.drawn(); e.until(14_000); e.h.drop(e.socks[r]);
