@@ -31,6 +31,8 @@ const DT = 1 / 60, CAR = 'brz' as const, LONG = halfLength(CAR), WIDE = halfWidt
 export const LONGEST_MS = 15 * 60_000;
 /** R: they see at once that it works and press it so much later; the car is on its way for so long (as the police's leap in server/room.ts), ms. */
 const REACTS_MS = 400, LEAPS_MS = 1500;
+/** Whoever crashes so close in front of the bomb car gets the bomb, m (nothing: not tried; the owner's rule since 2026-12-29 is 30). */
+const DODGE_GETS = Number(process.env.DODGEGETS ?? 0);
 /** Tried besides the marks: after a leap a ghost for so long, ms (nothing: as after a crash, 3 to 8 s); and so far behind the other one, m. */
 const LEAP_GHOST = process.env.LEAPGHOST === undefined ? undefined : Number(process.env.LEAPGHOST), LEAP_M = Number(process.env.LEAPM ?? LEAP_BEHIND_M);
 /** Whoever is no further behind the bomb car than this is waited for, m, but no longer than so long, ms: then R. */
@@ -55,7 +57,7 @@ export interface Skills { bomb: number; others: number }
 export interface Arm { name: string; does: 'behind' | 'crash' | null; all: boolean }
 
 /** What is counted in a cell. `full`: new bombs that were passed or went off, `passed`: those of them that were passed; `crashed holds`: how often the bomb car crashed at least once with it, `passed after`: and still passed it. */
-const COUNTS = ['rounds', 'aborted', 'won by 0', 'bombs', 'full', 'passed', 'passes', 'grazes', 'wrecks', 'holder crashes', 'crashed holds', 'passed after', 'runner crashes', 'stuck', 'R'] as const;
+const COUNTS = ['rounds', 'aborted', 'won by 0', 'bombs', 'full', 'passed', 'passes', 'grazes', 'wrecks', 'holder crashes', 'crashed holds', 'passed after', 'runner crashes', 'stuck', 'R', 'dodged'] as const;
 type Count = (typeof COUNTS)[number];
 /** By the length of the timer, s. */
 type ByFuse = Record<number, number>;
@@ -278,6 +280,17 @@ export function round(seed: number, cell: Cell, arm: Readonly<Arm>, skills: Read
     if (h.by < 0) { n.full++; if (passed) { n.passed++; cell.first.push((now - h.ms) / 1000); } }
     if (crashed) { n['crashed holds']++; if (passed) n['passed after']++; }
   };
+  /** A runner who crashes at `z`: right in front of the bomb car `h` that does not save them. */
+  let dodged = -1;
+  const dodges = (c: Racer, h: Racer | null, now: number, z: number): void => {
+    if (DODGE_GETS > 0 && dodged < 0 && h !== null && h !== c && h.until === 0 && h.leap === 0 && z >= h.z && z - h.z <= DODGE_GETS && !noHitBack(b, h.slot, c.slot, now)) dodged = c.slot;
+  };
+  /** The bomb goes from `h` to `o`. */
+  const passes = (h: Racer, o: Racer, now: number): void => {
+    had(now, true); pass(b, o.slot, now);
+    h.sim.retune('runner', false); h.drives(skills.others); h.prey = null; h.wish = h.waits = h.hot = 0;
+    gets(o);
+  };
   /** Whom the bomb car `h` hits in this step; null: nobody. */
   const touched = (h: Racer, now: number): Racer | null => {
     for (const o of cars) {
@@ -316,6 +329,7 @@ export function round(seed: number, cell: Cell, arm: Readonly<Arm>, skills: Read
       if (say && i % 120 === 0) tell(t, `    ${cars.filter((c) => !c.gone).map((c) => `${c === h ? '*' : ''}${c.slot}: ${h === null || c === h ? `at ${c.z.toFixed(0)}` : `${(c.z - h.z).toFixed(0)}`} m, lane ${laneAt(c.offset)}, ${(c.speed * 3.6).toFixed(0)} km/h${c.until > 0 ? ', away' : c.leap > 0 ? ', leaping' : c.ghost ? ', ghost' : ''}${c === h && c.prey !== null ? `, after ${c.prey.slot}` : ''}`).join(' | ')}`);
 
       // Crashes, and who comes back.
+      dodged = -1;
       for (const c of cars) {
         if (c.gone) continue;
         if (c.until > 0) {
@@ -323,11 +337,11 @@ export function round(seed: number, cell: Cell, arm: Readonly<Arm>, skills: Read
           continue;
         }
         const crash = c.sim.snapshot.crash, near = h !== null && c !== h && h.until === 0 && !c.ghost && c.z > h.z && c.z - h.z <= DODGE_M;
-        if (crash !== null) { down(c, now, crash.pz, Math.hypot(crash.vx, crash.vz), 'the road'); continue; }
+        if (crash !== null) { dodges(c, h, now, crash.pz); down(c, now, crash.pz, Math.hypot(crash.vx, crash.vz), 'the road'); continue; }
         c.hot = !near ? 0 : c.hot || now;
-        if (arm.does === 'crash' && (arm.all || c.slot === 0) && c.hot > 0 && now - c.hot >= DODGE_MS) { down(c, now, c.z, c.speed, 'on purpose'); continue; }
+        if (arm.does === 'crash' && (arm.all || c.slot === 0) && c.hot > 0 && now - c.hot >= DODGE_MS) { dodges(c, h, now, c.z); down(c, now, c.z, c.speed, 'on purpose'); continue; }
         c.stands = c.speed > STUCK || now < 8000 ? 0 : c.stands || now;
-        if (c.stands > 0 && now - c.stands >= STUCK_MS) { n.stuck++; down(c, now, c.z, c.speed, 'stuck'); }
+        if (c.stands > 0 && now - c.stands >= STUCK_MS) { n.stuck++; dodges(c, h, now, c.z); down(c, now, c.z, c.speed, 'stuck'); }
       }
 
       // R.
@@ -354,10 +368,12 @@ export function round(seed: number, cell: Cell, arm: Readonly<Arm>, skills: Read
       const o = h !== null && hold !== null && now < hold.zero ? touched(h, now) : null;
       if (o !== null && h !== null && hold !== null) {
         tell(now, `${h.slot} hits ${o.slot}: push ${push.toFixed(1)} m/s, ${((hold.zero - now) / 1000).toFixed(1)} s left`);
-        had(now, true); pass(b, o.slot, now);
-        h.sim.retune('runner', false); h.drives(skills.others); h.prey = null; h.wish = h.waits = h.hot = 0;
-        gets(o);
+        passes(h, o, now);
         if (push >= CRASH_DV) { n.wrecks++; down(h, now, h.z, h.hit.v, 'the hit'); down(o, now, o.z, o.hit.v, 'the hit'); }
+      } else if (dodged >= 0 && h !== null && hold !== null && now < hold.zero) {
+        const c = cars[dodged];
+        n.dodged++; tell(now, `${c.slot} crashed in front of ${h.slot} and gets it, ${((hold.zero - now) / 1000).toFixed(1)} s left`);
+        passes(h, c, now);
       }
       const last = holdNow(b);
       if (last !== null && now >= last.zero) {

@@ -99,3 +99,7 @@ These win over what is written above.
 | 27 | `Friend.through` stays from run to run | Set anew in every step, as `inRun` and `direct` are |
 
 R: after the leap the bomb car is a ghost for 0.5 s only (then until nobody is in it), instead of the 3 to 8 s after a crash: its timer runs on and it can hit nobody before. `Simulation.comeBack(..., 500)`.
+
+## Decided by the owner on 2026-12-29, after the trials
+- R puts the bomb car 30 m behind the nearest player (`LEAP_BEHIND_M`), not 60.
+- A runner who crashes or hides the page with the bomb car 0 to 30 m behind them gets the bomb: a pass like any other, decided by the room alone. Not while the bomb car lies there or leaps, not within the 3 s without hitting back, not after zero. A lost connection is not hiding the page. (This answers number 17.)

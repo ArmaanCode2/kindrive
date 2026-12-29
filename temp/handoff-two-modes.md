@@ -28,7 +28,8 @@ Do not change these. If a trial says that one of them does not work, show the ow
 | Timer | Starts anew with each pass, 3 s shorter each time: 30, 27, 24 ... never under 10. A new bomb starts at 30, with five or more players at 20 |
 | Sign | A small dialog at the top with the timer |
 | Bomb car crashes | It comes back with the bomb, the timer runs on |
-| **R** | If nobody is within 200 m ahead of the bomb car, R puts it 60 m behind the nearest player |
+| **R** | If nobody is within 200 m ahead of the bomb car, R puts it 30 m behind the nearest player (60 m until 2026-12-29: the owner's decision after the trial) |
+| **Dodging** | Whoever crashes or hides the page with the bomb car up to 30 m behind them gets the bomb, an honest crash included (the owner's decision of 2026-12-29 after the trial) |
 | Zero | The bomb explodes, that player is out of the round |
 | Next bomb | 5 s later, if more than one is left, a random one of them gets it |
 | End | Only when one player is left: they win |

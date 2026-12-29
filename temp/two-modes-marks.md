@@ -118,3 +118,6 @@ Share of the rounds that reach the gate. Careful and hasty pedals: 60 of 60 in e
 
 - Busy traffic comes inside the mark with every number of players. Rush hour with eight does not: there it is the traffic, not R, that decides.
 - The shorter ghost by itself, still 60 m behind, changes nothing (busy 65 / 55 / 34 %, rush hour 52 / 40 / 21 %): it is the 30 m that help.
+
+### With the owner's two decisions of 2026-12-29
+R 30 m behind, and whoever crashes up to 30 m in front of the bomb car gets it. Marks 1 to 4 stay as they were written, and are judged once more by the same roads (before the run: rush hour with eight is expected to stay under mark 1, the owner knows).
