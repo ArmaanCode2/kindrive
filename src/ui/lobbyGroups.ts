@@ -2,7 +2,7 @@
 // Pure, no DOM: lobbyScreen.ts draws it. A group is closed because most people never need it, so its line must say what is set,
 // and it opens when it holds something only the player can answer.
 import { GUIDE_SEAT } from '../game/copilot';
-import type { Mode } from '../game/race';
+import { hasTeams, type Mode } from '../game/race';
 import type { TrafficLevel } from '../traffic/conveyor';
 import type { SkyChoice } from '../world/conditions';
 import { findPlayer, type LobbyView } from './lobbyState';
@@ -18,7 +18,7 @@ const guideFor = (v: Readonly<LobbyView>, id: number) => v.players.find((p) => p
 
 /** "Driving my own car", "Riding with Ann, front seat": the line of the group with the seats. */
 export function seatLine(v: Readonly<LobbyView>, mode: Mode): string {
-  const me = v.me, teams = mode === 'copilot';
+  const me = v.me, teams = hasTeams(mode);
   if (!me) return '';
   if (me.role === 'spectator') return 'Watching';
   if (me.role === 'driver') {
@@ -48,7 +48,7 @@ export function seatAsks(v: Readonly<LobbyView>, mode: Mode, lost: boolean): Que
   if (v.denied) all.push('denied');
   if (lost) all.push('lost');
   if (v.ready?.blocked) all.push('nobody drives');
-  if (mode === 'copilot' && v.me?.role === 'driver' && hereIn(v) > 1 && !guideFor(v, v.me.id)?.connected) all.push('no guide');
+  if (hasTeams(mode) && v.me?.role === 'driver' && hereIn(v) > 1 && !guideFor(v, v.me.id)?.connected) all.push('no guide');
   return all;
 }
 

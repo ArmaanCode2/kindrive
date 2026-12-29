@@ -14,7 +14,7 @@ import { slotCss } from '../render/playerColors';
 import { closeLists } from './carPicker';
 import { blurInside, button, el, isolateKeys, signHead } from './dom';
 import { allGuided } from '../game/copilot';
-import { CRUISE, modeOf, picksEndless, type RaceChoice } from '../game/race';
+import { CRUISE, hasTeams, modeOf, picksEndless, type RaceChoice } from '../game/race';
 import { DEFAULT_TRAFFIC, type TrafficLevel } from '../traffic/conveyor';
 import { RANDOM_SKY, type SkyChoice } from '../world/conditions';
 import { Fold, hereIn, nextStep, type Question, roadLine, seatAsks, seatLine, type Step } from './lobbyGroups';
@@ -293,7 +293,7 @@ export class LobbyScreen {
       this.seat.state = new Fold();
       this.road.state = new Fold();
     }
-    const mode = modeOf(race), here = hereIn(v), teams = mode === 'copilot', own = teams ? null : traffic; // (Co-pilot has light traffic of its own)
+    const mode = modeOf(race), here = hereIn(v), teams = hasTeams(mode), own = mode === 'copilot' ? null : traffic; // (Co-pilot has light traffic of its own)
     this.roomEl.textContent = `Room ${v.code}`;
     this.countEl.textContent = `${v.players.length}/${MAX_PLAYERS} players${v.ready && !v.ready.blocked ? ` · ${readyText(v.ready)}` : ''}`;
     this.linkInput.value = this.linkFor(v.code);
@@ -329,7 +329,7 @@ export class LobbyScreen {
 
   /** A seat one had and has not given up: the friend drives no more, or somebody else sits there now. (A wish may never have gone out, or change nothing: it counts for a moment only.) */
   private watchSeat(v: LobbyView): void {
-    const { role = '', seat = null } = v.me ?? {}, part = seat ? `${role} ${seat.car} ${seat.seat}` : role, teams = v.room !== null && modeOf(v.room.race) === 'copilot';
+    const { role = '', seat = null } = v.me ?? {}, part = seat ? `${role} ${seat.car} ${seat.seat}` : role, teams = v.room !== null && hasTeams(modeOf(v.room.race));
     if (part !== this.part) {
       this.lost = this.part.startsWith('passenger') && role === 'spectator' && performance.now() - this.leftAt > ANSWER_MS && (teams || !this.teams); // (after Co-pilot everybody is back at what they had chosen)
       this.leftAt = Number.NEGATIVE_INFINITY;

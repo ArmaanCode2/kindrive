@@ -1,7 +1,7 @@
 // The mode of the room in the lobby: which one, how far, its switches, and in three lines how it goes. The room's leader
 // picks, everyone else sees what was picked. Built once; only values, texts and state change.
 import { nextRound, PARTY } from '../game/party';
-import { choiceOf, endlessOf, LENGTHS, type Mode, modeOf, MODES, type RaceChoice } from '../game/race';
+import { choiceOf, endlessOf, hasTeams, LENGTHS, type Mode, modeOf, MODES, type RaceChoice } from '../game/race';
 import { el, isolateKeys } from './dom';
 
 export const MODE_NAMES: Record<Mode, string> = { cruise: 'Cruise', race: 'Race', last: 'Last one out', chase: 'Police chase', copilot: 'Co-pilot' };
@@ -125,7 +125,7 @@ export function modePicker(onPick: (race: RaceChoice) => void, onTeams: (() => v
         lengthLabel.hidden = party || lengths.length === 0;
         strictLabel.hidden = party || m !== 'race';
         clothLabel.hidden = tapsLabel.hidden = party || m !== 'copilot';
-        teamsRoot.hidden = m !== 'copilot';
+        teamsRoot.hidden = !hasTeams(m);
       }
       const back = endlessOf(race, endless);
       if (carded !== `${key} ${back}`) {

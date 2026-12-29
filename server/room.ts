@@ -39,7 +39,7 @@ import type {
 } from '../src/net/protocol';
 import { ejectSeed } from '../src/game/eject';
 import {
-  compareResults, CRUISE, endlessOf, gateZ, levelOf, modeOf, officialMs, pickRace, picksEndless, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
+  compareResults, CRUISE, endlessOf, gateZ, hasTeams, levelOf, modeOf, officialMs, pickRace, picksEndless, RACE_LAST_CALL_MS, RACE_ROLL_OUT_MS, raceShare, sameRace, startZ, winnersOf,
   type Mode, type RaceChoice,
 } from '../src/game/race';
 import { CHASE_MS_PER_KM, ChaseTrack, everPolice, HEAD_START_MS, isPolice, policeFor, reachOf, TOOK_OVER, WITH_M, type ChaseState } from '../src/game/chase';
@@ -1434,7 +1434,7 @@ export class Room<S> {
           if (standFits) standTaken |= bit;
         }
         if (p.standRole === 'passenger' && !standFits) {
-          p.standRole = modeOf(st.race) === 'copilot' ? 'driver' : 'spectator'; // (as freePassengers)
+          p.standRole = hasTeams(modeOf(st.race)) ? 'driver' : 'spectator'; // (as freePassengers)
           p.standSeat = null;
           changed = true;
         } else if (p.standRole !== 'passenger' && p.standSeat !== null) {
@@ -1740,7 +1740,7 @@ export class Room<S> {
     }
     if (!this.spend(c)) return;
     // Co-pilot: a seat is taken for that mode, whatever else is chosen holds for the modes after it, too.
-    if (!running && modeOf(st.race) === 'copilot') { if (role === 'passenger') p.before ??= { role: p.standRole, seat: copySeat(p.standSeat) }; else delete p.before; }
+    if (!running && hasTeams(modeOf(st.race))) { if (role === 'passenger') p.before ??= { role: p.standRole, seat: copySeat(p.standSeat) }; else delete p.before; }
     const wasDriver = p.role === 'driver';
     p.role = role;
     p.seat = role === 'passenger' ? copySeat(seat) : null;
@@ -1830,7 +1830,7 @@ export class Room<S> {
       st.endless = st.endlessBefore === true;
     }
     st.race = race;
-    if (was === 'copilot' && is !== 'copilot') this.ownChoices(st);
+    if (hasTeams(was) && !hasTeams(is)) this.ownChoices(st);
   }
 
   /** Co-pilot is over, and the seats belonged to it: everybody drives, rides or watches again as they had chosen before it. */
@@ -2458,7 +2458,7 @@ export class Room<S> {
 
   /** The button in the lobby. */
   private makeTeams(c: Conn<S>, st: RoomState, p: PlayerRecord): void {
-    if (st.phase !== 'lobby' || modeOf(st.race) !== 'copilot' || !this.spend(c)) return;
+    if (st.phase !== 'lobby' || !hasTeams(modeOf(st.race)) || !this.spend(c)) return;
     this.seatTeams(st, true);
     this.active(c, p);
     this.settle();
@@ -2466,7 +2466,7 @@ export class Room<S> {
 
   /** The run is over: in every team everybody moves on by one seat, unless they have chosen another one for the next run meanwhile. */
   private moveSeats(st: RoomState): void {
-    if (modeOf(st.race) !== 'copilot') return; // (another mode was picked meanwhile: everybody has their own choice again)
+    if (!hasTeams(modeOf(st.race))) return; // (another mode was picked meanwhile: everybody has their own choice again)
     for (const car of st.play?.blind ?? []) {
       const here = car.crew.filter((i) => {
         const p = st.players[i];
@@ -2718,7 +2718,7 @@ export class Room<S> {
       if (q === null) continue;
       let freed = false;
       // (Co-pilot: whoever has lost their team is at a wheel of their own until the next start finds them another one, or they would only watch.)
-      const teams = modeOf(st.race) === 'copilot', then: PlayerRole = teams ? 'driver' : 'spectator';
+      const teams = hasTeams(modeOf(st.race)), then: PlayerRole = teams ? 'driver' : 'spectator';
       if (q.role === 'passenger' && q.seat !== null && q.seat.car === car) {
         q.role = st.phase === 'lobby' && standing ? then : 'spectator';
         q.seat = null;
@@ -3182,7 +3182,7 @@ export class Room<S> {
     let missing = false;
     /** Counted players who stand as drivers: a run (or a restart) needs at least one (P3). Co-pilot: or one in a team, for the start seats the teams anew without whoever is away (seatTeams). */
     let drivers = 0;
-    const teams = modeOf(st.race) === 'copilot';
+    const teams = hasTeams(modeOf(st.race));
     for (let i = 0; i < MAX_PLAYERS; i++) {
       const p = st.players[i];
       if (p === null) continue;
@@ -3295,7 +3295,7 @@ export class Room<S> {
     if (st.run !== null && seed === st.run.seed) seed = (seed + 1) >>> 0;
     st.runCount++;
     const mode = modeOf(st.race), sky = { ...st.sky };
-    if (mode === 'copilot') this.seatTeams(st, false);
+    if (hasTeams(mode)) this.seatTeams(st, false);
     if (mode === 'last' && sky.weather === 'random') sky.weather = 'rising';
     const traffic = levelOf(st.race, st.traffic);
     st.run = { runId: st.runCount, seed, t0: this.now + START_DELAY_MS, sky, cars: carsOf(st), race: { ...st.race }, ...(st.bumping ? { bumping: true } : {}), ...(traffic === DEFAULT_TRAFFIC ? {} : { traffic }), ...(endlessOf(st.race, st.endless) ? { endless: true } : {}) };
@@ -3337,7 +3337,7 @@ export class Room<S> {
       const d = s !== null ? st.players[s.car] : null;
       const bit = s !== null ? 1 << (s.car * PASSENGER_SEATS + s.seat - 1) : 0;
       // (Co-pilot: nobody is guided by somebody who is not here.)
-      if (d !== null && s !== null && s.car !== i && (taken & bit) === 0 && d.role === 'driver' && (mode !== 'copilot' || (p.connected && !p.away))
+      if (d !== null && s !== null && s.car !== i && (taken & bit) === 0 && d.role === 'driver' && (!hasTeams(mode) || (p.connected && !p.away))
           && (d.status === 'driving' || d.status === 'paused')) {
         taken |= bit;
         p.status = 'riding';

@@ -56,7 +56,7 @@ import { ejectSeed } from './eject';
 import { ChaseSight } from './chaseSight';
 import { everPolice, HEAD_START_MS, isPolice, reachOf, waits, WITH_M, type ChaseState } from './chase';
 import { spikesIn } from './spikes';
-import { CRUISE, levelOf, modeOf, sameRace, startZ, type RaceChoice } from './race';
+import { CRUISE, hasTeams, levelOf, modeOf, sameRace, startZ, type RaceChoice } from './race';
 import { allGuided, blindCar, counts, guideOf, HEARTS, isBlind, TAPS_A_SECOND, type BlindCar, type Tap } from './copilot';
 import { COME_BACK_M, COME_BACK_SLOWEST, Lives, speedBack } from './lives';
 import { smoothAngle, type HeadAngles } from './look';
@@ -762,8 +762,8 @@ export class MultiplayerSession {
   private syncTeams(): void {
     const room = this.state.room, now = this.localNow();
     if (!(now < this.teamsUntil)) return;
-    if (this.state.failure || room?.phase !== 'lobby' || modeOf(this.race) !== 'copilot' || (Number.isFinite(this.teamsAskedAt) && allGuided(room.players.filter((p) => p.connected && !p.away)))) { this.teamsUntil = Number.NEGATIVE_INFINITY; return; }
-    if (modeOf(room.race) !== 'copilot' || now - this.teamsAskedAt < CAR_ASK_MS || this.conn?.state !== 'open') return;
+    if (this.state.failure || room?.phase !== 'lobby' || !hasTeams(modeOf(this.race)) || (Number.isFinite(this.teamsAskedAt) && allGuided(room.players.filter((p) => p.connected && !p.away)))) { this.teamsUntil = Number.NEGATIVE_INFINITY; return; }
+    if (!hasTeams(modeOf(room.race)) || now - this.teamsAskedAt < CAR_ASK_MS || this.conn?.state !== 'open') return;
     this.teamsAskedAt = now;
     this.conn.sendControl({ t: 'teams' });
   }

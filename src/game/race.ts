@@ -48,6 +48,9 @@ export const picksEndless = (r: Readonly<RaceChoice>): boolean => r.party === un
 /** Whether whoever crashes comes back in a run of this mode, of what was picked (nothing: no). A police chase is played with it unless the leader switches it off: the pick itself starts on there (server/room.ts). */
 export const endlessOf = (r: Readonly<RaceChoice>, picked = false): boolean => (r.party ? r.mode === 'chase' : picksEndless(r) && picked);
 
+/** Whether everybody drives in a team of two or three: who sits where is made up for them before the start, and moves on after each round (game/copilot.ts). */
+export const hasTeams = (mode: Mode): boolean => mode === 'copilot';
+
 export const modeOf = (r: Readonly<RaceChoice>): Mode => r.mode ?? (r.km > 0 ? 'race' : 'cruise');
 
 /** This mode with this gate, or the usual one where it has none like that. */
