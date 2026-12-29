@@ -1,6 +1,6 @@
 // The best solo drive on this computer.
 import { describe, expect, it } from 'vitest';
-import { BEST_KEY, BestDrive } from '../src/game/best';
+import { BEST_KEY, BestDrive, BestTeam } from '../src/game/best';
 import { TRAFFIC_LEVELS, type TrafficLevel } from '../src/traffic/conveyor';
 import { bestLine, soloLine, soloResult, soloRows } from '../src/ui/results';
 
@@ -8,6 +8,14 @@ const storage = (start?: string) => {
   const m = new Map<string, string>(start === undefined ? [] : [[BEST_KEY, start]]);
   return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, v); }, m };
 };
+
+describe('BestTeam', () => {
+  it('keeps the times of Two Drivers beside those of Co-pilot', () => {
+    const s = storage(), b = new BestTeam(s);
+    expect([b.finish(5, 200_000), b.finish('duo5', 150_000), b.finish(5, 210_000), b.finish('duo5', 140_000)]).toEqual([0, 0, 200_000, 150_000]);
+    expect(new BestTeam(s).finish('duo5', 145_000)).toBe(140_000);
+  });
+});
 
 describe('BestDrive', () => {
   it('keeps the furthest and the most points, each from its own drive, over visits', () => {

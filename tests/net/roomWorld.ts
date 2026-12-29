@@ -3,6 +3,7 @@
 import type { BumpMessage } from '../../src/net/bumpMessage';
 import type { CarStateRecord, DirectCrash, RoomConnection } from '../../src/net/contracts';
 import { createMeshConnection } from '../../src/net/index';
+import type { PedalFrame } from '../../src/net/pedalFrames';
 import type { LinkMesh } from '../../src/net/links';
 import { PROTOCOL_VERSION, type ServerMessage } from '../../src/net/protocol';
 import { Harness, type Sock } from '../server/harness';
@@ -113,10 +114,13 @@ export interface Client {
   heads: { playerId: number; yaw: number; pitch: number }[];
   crashes: DirectCrash[];
   bumps: { from: number; bump: BumpMessage }[];
+  /** Two Drivers: `at`, this world's time; `direct`, over the link. */
+  pedals: (PedalFrame & { direct: boolean; at: number })[];
+  taps: number;
 }
 
 export function client(w: RoomWorld, name: string, links = true): Client {
-  const c: Client = { conn: null as never, messages: [], cars: [], heads: [], crashes: [], bumps: [] };
+  const c: Client = { conn: null as never, messages: [], cars: [], heads: [], crashes: [], bumps: [], pedals: [], taps: 0 };
   c.conn = createMeshConnection({
     url: 'ws://room', localNow: () => w.timers.now, timers: w.timers, WebSocketImpl: w.socketImpl(name),
     createPeer: links ? w.rtc.create : null,
@@ -130,6 +134,8 @@ export function client(w: RoomWorld, name: string, links = true): Client {
       correctionM: () => 0.42,
       onDirectCrash: (d) => c.crashes.push(d),
       onBump: (from, bump) => c.bumps.push({ from, bump }),
+      onPedals: (p, direct) => c.pedals.push({ ...p, direct, at: w.timers.now }),
+      onTap: () => { c.taps++; },
     },
   }) as Client['conn'];
   c.conn.connect();
