@@ -28,8 +28,8 @@ export function glowOf(left: number, beat: number, calm: boolean): number {
 /** The time on the sign, s: at nought the room may still wait for news of a hit. */
 export const secondsOn = (sign: Readonly<BombSign>, show: Readonly<BombShow>): number => Math.max(0, Math.ceil((sign.wait ? show.nextIn : show.left) / 1000)) || 0;
 
-/** Room for half the name at the sides, and for the sign above, px. */
-const SIDE_PX = 96, TOP_PX = 160;
+/** Room for half the name at the sides, and above for the sign and the short messages, px. */
+const SIDE_PX = 96, TOP_PX = 196;
 /** The round speedometer in the corner at the bottom right (ui/hud.ts), with the room round it, px: in a wide window and in a small one. */
 const DIAL = { wide: 280, high: 300, smallWide: 220, smallHigh: 240, narrow: 820, low: 680 } as const;
 
@@ -40,7 +40,7 @@ export function spot(cam: Camera, x: number, y: number, z: number, width: number
   let sx: number, sy: number;
   if (az > -0.5) { sx = ax < 0 ? 0 : width; sy = 0.6 * height; } // (behind us, or right beside)
   else { sx = width * (0.5 + (0.5 * (p[0] * ax + p[8] * az)) / -az); sy = height * (0.5 - (0.5 * (p[5] * ay + p[9] * az)) / -az); }
-  const small = width < DIAL.narrow || height < DIAL.low, side = Math.min(SIDE_PX, width / 2), top = Math.min(Math.max(TOP_PX, 0.24 * height), 0.6 * height);
+  const small = width < DIAL.narrow || height < DIAL.low, side = Math.min(SIDE_PX, width / 2), top = Math.min(Math.max(TOP_PX, 0.15 * height + 88), 0.6 * height, Math.max(160, height - (small ? DIAL.smallHigh : DIAL.high)));
   out.x = Math.min(width - side, Math.max(side, sx));
   // (Not on the speedometer.)
   const low = out.x + side > width - (small ? DIAL.smallWide : DIAL.wide) ? height - (small ? DIAL.smallHigh : DIAL.high) : 0.86 * height;

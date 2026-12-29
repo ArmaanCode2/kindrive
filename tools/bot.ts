@@ -564,6 +564,7 @@ export class Bot {
   get nobodyAhead(): boolean { return this.session?.nobodyAhead ?? false; }
   /** Two Drivers: what our part is; what whoever steers would do with the pedals (its own do nothing); and the pedals pressed by us in the other seat. */
   get duoPart(): string | null { return this.session?.duoPart ?? null; }
+  get pedalsHeard(): boolean { return this.session?.pedalsHeard ?? false; }
   readonly wish = { throttle: 0, brake: 0, handbrake: false };
   press(p: Readonly<{ throttle: number; brake: number; handbrake: boolean }>): void { this.foot.throttle = p.throttle; this.foot.brake = p.brake; this.foot.handbrake = p.handbrake; }
   private readonly foot: SimInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };

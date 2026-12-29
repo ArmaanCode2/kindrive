@@ -15,7 +15,7 @@ export async function runDuoBots(env: ScenarioEnv, build?: string, players = 4):
     return ok;
   };
   const code = await env.createRoom(), bots: Bot[] = [], seen: (readonly TeamCar[] | null)[] = Array.from({ length: players }, () => null);
-  let fastest = 0, outside = 0;
+  let fastest = 0, outside = 0, tellAt = 0;
   const stop = env.startTicker((now) => {
     bots.forEach((b, i) => {
       if (b.duoPart === 'pedals') { const d = bots.find((o) => o.you === b.room?.players.find((p) => p.id === b.you)?.seat?.car); if (d) b.press(d.wish); }
@@ -26,6 +26,9 @@ export async function runDuoBots(env: ScenarioEnv, build?: string, players = 4):
       if (b.duoPart === 'steers') fastest = Math.max(fastest, Math.hypot(b.sim.snapshot.velocity.x, b.sim.snapshot.velocity.z));
       if (b.driving && b.blindfold) outside++;
     });
+    if (now < tellAt) return;
+    tellAt = now + 4000;
+    for (const b of bots) if (b.duoPart === 'steers' && b.driving) env.log(`${b.name}: ${b.runTimeSec().toFixed(1)} s, ${b.worldZ.toFixed(0)} m, ${(b.sim.snapshot.speed * 3.6).toFixed(0)} km/h, wants gas ${b.wish.throttle.toFixed(2)} brake ${b.wish.brake.toFixed(2)}, the car gets ${b.sim.snapshot.throttle.toFixed(2)} and ${b.sim.snapshot.brake.toFixed(2)}${b.sim.snapshot.handbrake ? ', handbrake' : ''}${b.pedalsHeard ? '' : ', no pedals heard'}${b.offRoad ? ', off the road' : ''}`);
   });
   const waitFor = async (cond: () => boolean, ms: number): Promise<boolean> => {
     for (const end = env.now() + ms; !cond();) {
@@ -47,6 +50,7 @@ export async function runDuoBots(env: ScenarioEnv, build?: string, players = 4):
     bots[0].chooseRace(choiceOf('duo', 3));
     check('all see the mode', await waitFor(() => bots.every((b) => b.room?.race.mode === 'duo'), 3000));
     const teams = Math.floor(players / 2);
+    bots[players - 1].makeTeams();
     check('everybody has a seat in a team', await waitFor(() => bots.filter((b) => b.role === 'driver').length === teams && bots.every((b) => b.role !== 'spectator'), 3000));
     for (const b of bots) b.setReady(true);
     if (!check('the run starts', await waitFor(() => bots.every((b) => b.inRun), START_DELAY_MS + 10_000))) return failures;

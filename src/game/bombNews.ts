@@ -64,6 +64,8 @@ const HIDDEN_MS = 2000;
 const EVERY_MS = 100;
 /** The hints: this near is close, m; and nobody has been ahead for so long, ms. */
 const CLOSE_M = 60, ALONE_MS = 1200;
+/** Nearer than this along the road is beside, m; and nearer than that the bomb car needs no name over it. */
+const BESIDE_M = 8, NO_NAME_M = 12;
 /** Two cars that are inside each other, across and along the road, m. */
 const INSIDE_X = 1.6, INSIDE_Z = 4;
 
@@ -198,7 +200,7 @@ export class BombNews {
       let small = bits(s.still) <= 2 ? 'Get away: they can hit back in 3 s' : 'Get away from them';
       if (((s.down >> h.slot) & 1) === 1 && !this.knowsCrash) { this.knowsCrash = true; small = 'Their crash did not save them'; }
       this.tell(s, `You passed it to ${name}`, small, GAVE);
-    } else if (h.by >= 0) this.tell(s, `${name} has the bomb now`, `From ${s.name(h.by)}${where === '' ? '' : `, ${where}`}`, OTHERS);
+    } else if (h.by >= 0) this.tell(s, `${name} has the bomb now`, `From ${s.name(h.by)}${where === '' ? '' : `, ${where[0].toLowerCase()}${where.slice(1)}`}`, OTHERS);
     else this.tell(s, b.n > 1 ? `${name} gets the next bomb` : `${name} has the bomb`, where, OTHERS);
   }
 
@@ -209,9 +211,9 @@ export class BombNews {
     const z = s.z[you];
     if (h.slot !== you) {
       const d = z - s.z[h.slot];
-      if (this.knowsChase || s.now < this.until + HINT_MS || !(d > 0 && d < CLOSE_M) || noHitBack(b, you, h.slot, s.t)) return;
+      if (this.knowsChase || s.now < this.until + HINT_MS || !(d > BESIDE_M && d < CLOSE_M) || noHitBack(b, you, h.slot, s.t)) return;
       this.knowsChase = true;
-      this.tell(s, 'The bomb is right behind you', 'Brake or dodge. A crash does not save you', OTHERS);
+      this.tell(s, 'The bomb is behind you', 'Brake or dodge. A crash does not save you', OTHERS);
       return;
     }
     const wait = h.by >= 0 ? h.ms + NO_BACK_MS - s.t : 0;
@@ -259,7 +261,8 @@ export class BombNews {
       const at = ahead(s, s.me, wait > 0 ? h.by : -1), to = leapBehind(s.z[s.me], s.z, s.me);
       if (down) g.where = 'Back soon. The timer runs on';
       else if (s.leapTo >= 0 && h.slot === s.you) g.where = `Soon behind ${s.name(s.leapTo)}`;
-      else if (at >= 0) g.where = `${s.name(at)} is ${s.far(round(s.z[at] - s.z[s.me]))} ahead`;
+      else if (at >= 0) g.where = s.z[at] - s.z[s.me] < BESIDE_M ? `${s.name(at)} is right beside you` : `${s.name(at)} is ${s.far(round(s.z[at] - s.z[s.me]))} ahead`;
+      else if (to >= 0 && Math.abs(s.z[to] - s.z[s.me]) < BESIDE_M) g.where = `${s.name(to)} is right beside you`;
       else if (to >= 0) g.where = h.slot === s.you && s.part === 'driver' ? `${s.key}: back behind ${s.name(to)}` : 'Nobody is ahead';
       else g.where = wait > 0 ? `No hitting back for ${wait} s` : 'Nobody is on the road';
       return;
@@ -267,7 +270,7 @@ export class BombNews {
     const d = s.me < 0 ? Number.NaN : s.z[h.slot] - s.z[s.me];
     if (wait > 0 && h.by === s.you && s.part === 'driver') g.where = `Safe from them for ${wait} s`;
     else g.where = down ? 'Crashed. The timer runs on' : this.place(s, h.slot);
-    if (!(d === d) || down) return;
+    if (!(d === d) || down || Math.abs(d) < NO_NAME_M) return; // (so close one sees whose it is, and the name would only be in the way)
     g.mark = s.name(h.slot);
     g.markFar = `${s.far(round(Math.abs(d)))} ${d < 0 ? 'behind' : 'ahead'}`;
   }
@@ -276,7 +279,7 @@ export class BombNews {
   private place(s: Readonly<BombSeen>, slot: number): string {
     if (s.me < 0 || slot === s.me) return '';
     const d = s.z[slot] - s.z[s.me], whom = s.part === 'watcher' ? s.name(s.me) : 'you';
-    return !(d === d) ? '' : Math.abs(d) < 8 ? `Right beside ${whom}` : `${s.far(round(Math.abs(d)))} ${d < 0 ? 'behind' : 'ahead of'} ${whom}`;
+    return !(d === d) ? '' : Math.abs(d) < BESIDE_M ? `Right beside ${whom}` : `${s.far(round(Math.abs(d)))} ${d < 0 ? 'behind' : 'ahead of'} ${whom}`;
   }
 }
 

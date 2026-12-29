@@ -311,7 +311,7 @@ export class App {
   private openCrashMenu(): void {
     const s = this.session;
     if (!s) return;
-    this.runMenu.setCrashed(s.comesBack ? 'back' : this.game.crash.flow.source === 'ride' ? 'rider' : 'driver');
+    this.runMenu.setCrashed(s.comesBack ? 'back' : this.game.crash.flow.source === 'ride' ? 'rider' : 'driver', s.blownUp ? 'The bomb went off' : undefined);
     this.runMenu.open(lobbyView(s.state));
     if (this.runMenu.isOpen) this.game.crashMenuOpened();
     else this.runMenu.setCrashed(null); // not a run screen any more (the run just ended)

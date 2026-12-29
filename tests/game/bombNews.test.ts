@@ -101,7 +101,7 @@ describe('hints', () => {
   });
   it('the others brake or dodge; and a runner learns what to do when it is right behind', () => {
     const p = page(1); p.s.z = [1120, 1080, 700]; const b = newBomb(3); draw(b, 1, 5000); p.run(b, 4000, 20_000); expect(p.big).toEqual(['You have the bomb!', 'They will brake or dodge']);
-    const q = page(0); q.s.z = [1120, 1080, 700]; q.run(b, 4000, 20_000); expect(q.big).toEqual(['Ben has the bomb', 'The bomb is right behind you']); expect(q.last).toContain('A crash does not save you');
+    const q = page(0); q.s.z = [1120, 1080, 700]; q.run(b, 4000, 20_000); expect(q.big).toEqual(['Ben has the bomb', 'The bomb is behind you']); expect(q.last).toContain('A crash does not save you');
   });
   it('none while one lies there, and none about R when somebody is ahead', () => {
     const p = page(1, { down: 0b010 }); p.s.z = [500, 1080, 700]; const b = newBomb(3); draw(b, 1, 5000); p.run(b, 4000, 15_000); expect(p.big).toEqual(['You have the bomb!']);

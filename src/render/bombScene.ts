@@ -485,9 +485,10 @@ export class BombScene {
     const car = this.seen[slot] === 1, bx = car ? this.pos[slot].x : x, by = car ? this.pos[slot].y + 0.4 : y, bz = car ? this.pos[slot].z : z;
 
     const flash = t < 0.3 ? (1 - t / 0.3) ** 2 * (calm ? 0.3 : 1) : 0;
+    const dazzle = Math.min(1, 0.1 + far / 60);
     if (flash > 0) {
-      // (Right before one's eyes it would fill the picture: there it is weaker.)
-      const k = flash * Math.min(1, 0.3 + far / 30), size = 5 + 22 * t;
+      // (Right before one's eyes it would make the whole picture white: there it is weaker.)
+      const k = flash * dazzle, size = 5 + 22 * t;
       glows.add(x, y, z, size * 1.6, 26 * k, 19 * k, 11 * k, 0, 1, 1, true);
       glows.add(x, y, z, size * 0.5, 14 * k, 11 * k, 7 * k, 0, 1, 1);
     }
@@ -507,7 +508,7 @@ export class BombScene {
     }
 
     // It lights road, cars and walls: hard at first, then as the fire does.
-    const blaze = 24 * flash + 5 * burns * (calm ? 1 : 0.9 + 0.1 * Math.sin(t * 13)) + (t < 1 ? 6 * (1 - t) : 0);
+    const blaze = 24 * flash * Math.max(0.2, dazzle) + 5 * burns * (calm ? 1 : 0.9 + 0.1 * Math.sin(t * 13)) + (t < 1 ? 6 * (1 - t) : 0);
     if (blaze > 0.05) {
       const w = clamp(t / 0.6);
       this.light(x + (bx - x) * w, y + 1.2 + (by - y) * w, z + (bz - z) * w, 40 + 35 * flash, blaze, blaze * (0.44 + 0.3 * flash), blaze * (0.1 + 0.32 * flash));

@@ -1631,6 +1631,9 @@ export class MultiplayerSession {
     return b !== null && t === t ? holdAt(b, t)?.slot ?? -1 : -1;
   }
 
+  /** The bomb went off in our car in this run. */
+  get blownUp(): boolean { return this.bomb !== null && bangOf(this.bomb, this.state.you) !== null; }
+
   /** We drive the bomb car. */
   get holding(): boolean { return this.driving && this.holder === this.state.you; }
 

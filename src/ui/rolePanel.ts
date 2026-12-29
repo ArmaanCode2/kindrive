@@ -182,10 +182,11 @@ export class RolePanel {
   }
 
   /** P4: crash wording ("You crashed") until the menu closes; null for the ordinary run menu. */
-  setCrashed(kind: CrashKind): void {
+  setCrashed(kind: CrashKind, title = 'You crashed'): void {
+    if (kind) this.titleEl.textContent = title;
     if (kind === this.crash) return;
     this.crash = kind;
-    this.titleEl.textContent = kind ? 'You crashed' : 'Run menu';
+    if (!kind) this.titleEl.textContent = 'Run menu';
     this.panel.classList.toggle('low', kind !== null);
     if (this.openNow) this.refresh();
   }
