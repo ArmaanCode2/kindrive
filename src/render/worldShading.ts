@@ -39,6 +39,8 @@ export const REFLECTOR = { y: 0.72, wide: 0.07, high: 0.17, pixels: 2.2 } as con
 export const RIM = { night: 2.2, day: 0.05, sun: 0.5, behind: 1 };
 /** How much of what stands round it a car mirrors in the shadow of a bridge or a truck: the road beside it lies in the shadow, too. */
 const SHADED = 0.62;
+/** The low beam (kdHeadAt): how high its edge lies over the direction the lamps point, as a slope, how steep and how far it rises toward the verge, and what is left of the light above it. */
+export const BEAM = { edge: 0.046, kink: 0.27, rise: 0.17, spill: 0.1 } as const;
 /** How strong each part of the night is; 0 switches it off. */
 export const AT_NIGHT = {
   /** Street lamps ahead stand on dry asphalt as long soft streaks. */
@@ -165,7 +167,7 @@ float kdBeamAir( vec3 r, float t ) {
 	float mid = dot( q, r ), off = max( sqrt( max( dot( q, q ) - mid * mid, 0.0 ) ), 0.35 ), a = atan( - mid / off ), b = atan( ( t - mid ) / off ), sum = 0.0;
 	for ( int i = 0; i < 3; i ++ ) {
 		vec3 u = normalize( r * ( mid + off * tan( mix( a, b, ( float( i ) + 0.5 ) / 3.0 ) ) ) - q );
-		sum += smoothstep( 0.86, 0.995, dot( u, kdHeadDir ) ) * smoothstep( 0.16, -0.02, u.y - kdHeadDir.y );
+		sum += smoothstep( 0.86, 0.995, dot( u, kdHeadDir ) ) * smoothstep( 0.085, 0.015, u.y - kdHeadDir.y );
 	}
 	return sum * ( b - a ) / ( 3.0 * off );
 }
@@ -382,13 +384,22 @@ float kdLampMirror( vec2 p, float h, vec3 r, float rough ) {
 	float w = 0.45 + t * rough * 0.025, l = 0.6 + t * rough * 0.55; // (narrow and long: a streak, not a wash of light)
 	return kdBurnsAt( hit.y ) * exp( -dx * dx / ( w * w ) - dz * dz / ( l * l ) ) * smoothstep( 260.0, 60.0, t );
 }
-/** The beam of the headlights at world point p with normal n. */
+/**
+ * The beam of the headlights at world point p with normal n: a low beam as cars have it on roads where one drives on the right. Wide and even before the car, a bright middle far ahead,
+ * and above a sharp edge nearly nothing; toward the verge that edge rises, for whoever walks there, on the other side it stays low, for whoever comes.
+ */
 float kdHeadAt( vec3 p, vec3 n ) {
 	vec3 v = p - kdHeadPos;
 	float d = length( v );
 	vec3 u = v / max( d, 0.01 );
 	float along = dot( u, kdHeadDir ), up = u.y - kdHeadDir.y;
-	float beam = smoothstep( 0.72, 0.99, along ) * smoothstep( 0.1, -0.015, up );
+	if ( along < 0.6 ) return 0.0;
+	float side = ( u.z * kdHeadDir.x - u.x * kdHeadDir.z ) / along; // to the right of its middle
+	float edge = ${BEAM.edge.toFixed(3)} + ${BEAM.kink.toFixed(3)} * clamp( side - 0.01, 0.0, ${BEAM.rise.toFixed(3)} );
+	float low = mix( ${BEAM.spill.toFixed(3)}, 1.0, smoothstep( edge + 0.011, edge - 0.011, up ) ), wide = exp( - side * side * 3.0 ) * smoothstep( 0.6, 0.8, along );
+	float across = side - 0.035, high = up - edge + 0.03, spot = exp( - across * across * 60.0 - high * high * 420.0 );
+	// (The glass of a lamp leaves faint stripes in its light, which run out from the car.)
+	float beam = low * ( wide * ( 0.92 + 0.06 * sin( side * 41.0 + 2.0 * sin( side * 13.0 ) ) ) + 0.8 * spot );
 	return beam * ( 0.45 + 0.55 * max( dot( n, -u ), 0.0 ) ) * smoothstep( 1.0, 17.0, d ) / ( 1.0 + d * d * 0.0008 );
 }
 `;

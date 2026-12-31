@@ -83,7 +83,7 @@ float coneBit( vec3 q, vec3 axis, vec3 r, float t0, float t1, float soft ) {
 float beamBit( vec3 q, vec3 axis, vec3 r, float t0, float t1, float soft ) {
 	float b = dot( q, r ), h = sqrt( max( dot( q, q ) - b * b, 0.0 ) + soft );
 	vec3 u = normalize( q + r * clamp( - b, t0 + 0.3 * ( t1 - t0 ), t0 + 0.7 * ( t1 - t0 ) ) );
-	float lit = smoothstep( 0.88, 0.995, dot( u, axis ) ) * smoothstep( 0.14, -0.03, u.y - axis.y );
+	float lit = smoothstep( 0.88, 0.995, dot( u, axis ) ) * smoothstep( 0.085, 0.015, u.y - axis.y );
 	return lit > 0.0 ? lit * ( atan( ( t1 + b ) / h ) - atan( ( t0 + b ) / h ) ) / h : 0.0;
 }
 /** The banks at p: how much of one there is, 0..1 without its height, and how high above the road p is. The wisps between the wheels are their smallest shapes. */
