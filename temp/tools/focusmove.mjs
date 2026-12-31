@@ -1,0 +1,30 @@
+// How the blur of the menu comes and goes: pictures in a row, with the numbers of the focus in each. node temp/tools/focusmove.mjs <name> ; BASE= TIER= SKY= CAR= VIEW=chase|cockpit
+// WHAT=drive (from the menu into the drive; HURRY=1: with the pedal down), crash (from the chase camera or the seat), still (the menu, pictures 1/30 s apart, and how much each differs from the one before)
+import { pathToFileURL } from 'node:url';
+import { mkdirSync } from 'node:fs';
+const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:5173', out = 'temp/tools/out/focus', name = process.argv[2] ?? 'move', what = process.env.WHAT ?? 'drive', [weather, time] = (process.env.SKY ?? 'clear-day').split('-'); mkdirSync(out, { recursive: true });
+const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m, errors = new Set();
+const b = await chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding'] });
+try {
+  const p = await (await b.newContext({ viewport: { width: 1280, height: 720 } })).newPage(); p.setDefaultTimeout(60000); p.on('pageerror', (e) => errors.add(e.message.slice(0, 300))); p.on('console', (e) => { if ((e.type() === 'error' && !/502|Failed to load resource/.test(e.text())) || /THREE/.test(e.text())) errors.add(e.text().slice(0, 900)); });
+  await p.goto(`${base}/?tier=${process.env.TIER ?? 'high'}&sky=${weather}-${time}&seed=${process.env.SEED ?? 1}`); await p.waitForFunction(() => window.__game?.mode === 'menu' && !__game.benchmark && __game.picture.field);
+  await p.evaluate(({ car, view }) => { __store.update({ driving: { car } }); __game.defaultView = view; __game.rig.setMode(view); }, { car: process.env.CAR ?? 'brz', view: process.env.VIEW ?? 'chase' });
+  await p.waitForFunction((car) => __game.carView.carId === car && __game.toMake.length === 0, process.env.CAR ?? 'brz'); await p.waitForTimeout(2500);
+  await p.waitForFunction(() => __game.picture.focus.z > 0.0124); // (a busy computer needs its time)
+  // The clock goes in even steps, however long a picture takes to save: so what is seen is what a player sees at that rate.
+  await p.evaluate(() => { const g = __game, real = window.requestAnimationFrame.bind(window), frame = g.frame.bind(g); g.pacer.shouldRender = () => true; g.governor.sample = () => false;
+    window.__steps = async (n, ms, keep) => { const list = []; await new Promise((done) => { window.requestAnimationFrame = (cb) => { window.__cb = cb; done(); return 0; }; }); let t = window.__clock ?? performance.now(); const now = performance.now.bind(performance); performance.now = () => t;
+      for (let i = 0; i < n; i++) { t += ms; const cb = window.__cb; window.requestAnimationFrame = (f) => { window.__cb = f; return 0; }; cb(t); if (keep(i)) { const f = g.picture.focus; list.push([i, [f.x, f.y, f.z], g.rig.showing, g.rig.arriving, g.renderer.domElement.toDataURL('image/jpeg', 0.92)]); } }
+      window.__clock = t; performance.now = now; window.requestAnimationFrame = real; real(window.__cb); return list; }; });
+  let list = [];
+  if (what === 'drive') { list = await p.evaluate(async (hurry) => { __app.solo(); if (hurry) __game.simInput.throttle = 1; return __steps(110, 1000 / 60, (i) => i % 10 === 0); }, process.env.HURRY); }
+  else if (what === 'crash') {
+    await p.evaluate(() => __app.solo()); await p.waitForTimeout(2500);
+    await p.evaluate(([z, view]) => { const g = __game, r = g.sim.road, turn = Math.atan(r.lateralSlope(z)) / 2, q = r.pointAt(z, -7.05), v = 32; g.rig.setMode(view); g.sim.restoreCar({ px: q.x, py: r.elevation(z) + 0.58, pz: q.z, qx: 0, qy: Math.sin(turn), qz: 0, qw: Math.cos(turn), vx: v * Math.sin(2 * turn), vy: 0, vz: v * Math.cos(2 * turn), wx: 0, wy: 0, wz: 0 }); g.sim.takeShift(); g.chunks.rebase(); g.rig.reset(); }, [Number(process.env.AT ?? 900), process.env.VIEW ?? 'chase']); await p.waitForTimeout(500);
+    list = await p.evaluate(async () => { __game.debugCrash(); return __steps(132, 1000 / 60, (i) => i % 12 === 0); });
+  } else list = await p.evaluate(async () => __steps(24, 1000 / 30, (i) => i > 11));
+  for (const [i, f, showing, arriving] of list) console.log(String(i).padStart(3), f.map((x) => x.toFixed(4)).join(' '), showing ? 'on show' : arriving ? 'on the way' : '');
+  const s = await p.context().newPage(); await s.setViewportSize({ width: 1920, height: 200 });
+  await s.setContent(`<body style="margin:4px;background:#111;color:#eee;font:13px sans-serif;display:grid;grid-template-columns:repeat(${process.env.COLS ?? 3},1fr);gap:4px">${list.map(([i, f, , , u]) => `<div><img style="width:100%;display:block" src="${u}">${i}: ${f[2].toFixed(4)}</div>`).join('')}`);
+  await s.screenshot({ path: `${out}/${name}.jpg`, type: 'jpeg', quality: 90, fullPage: true }); console.log(`${out}/${name}.jpg`);
+} catch (e) { console.log('ERROR', String(e.stack).slice(0, 900)); } finally { console.log(errors.size ? [...errors].join('\n') : 'no errors'); await b.close(); }
