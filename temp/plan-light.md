@@ -12,9 +12,9 @@ Found with `temp/tools/effects.mjs` (one frozen moment, one effect at a time off
 
 Measure the frame rate of each on High and Medium before it goes into `main`.
 
-## Offered, not agreed
+## Agreed in the evening of 2026-12-31, built together with the glossy paints
 
-| Order | What | Why |
+| Part | What | Why |
 |---|---|---|
 | A | Paint mirrors the real surroundings: a small live cube picture around the own car, one side a picture, blurred by steps (what PMREM does) | trees, houses, bridges and other cars run over the paint; High only; the most work and cost |
 | B | A real low-beam pattern for the headlights: bright middle, sharp edge, the kink to the right | seen in every night drive, hardly any cost |
