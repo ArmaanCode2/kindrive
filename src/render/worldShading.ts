@@ -293,8 +293,9 @@ vec3 kdSkyAt( vec3 d ) {
 }
 #ifdef KD_PAINT
 float kdInSun = 1.0; // how much of the sun gets past whatever stands between (kdCarShadow)
+float kdUnder = 1.0; // the same just above the roof: 0 under a bridge, on every side of the car
 /** How much of its surroundings a car mirrors where it lies in a shadow: the less the more sun there is to be shaded from (none in a tunnel, little in rain and by the moon). */
-float kdDimmed() { return 1.0 - ${(1 - SHADED).toFixed(2)} * ( 1.0 - kdInSun ) * kdSunShare * min( kdSun.g, 1.0 ); }
+float kdDimmed() { return 1.0 - ${(1 - SHADED).toFixed(2)} * ( 1.0 - kdUnder ) * kdSunShare * min( kdSun.g, 1.0 ); }
 /** What stands around a car, as its paint shows it: sky with its clouds, a dark line of trees and hills that slides by as the car drives, the road; roughness blurs it. */
 vec3 kdAround( vec3 d, float rough ) {
 	float w = mix( 0.012, 0.45, rough );
@@ -466,6 +467,16 @@ float kdCarShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 	float shown = strength * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 	if ( shown <= 0.0 || c.z > 1.0 ) return 1.0;
 	float phi = interleavedGradientNoise( gl_FragCoord.xy ) * PI2, high = c.z + bias - up, lit = 0.0;
+	// (Above the roof, where the car itself is not in the way. Lorries are taller.)
+	#ifdef KD_SPIN
+	const float roof = 4.4;
+	#else
+	const float roof = 2.1;
+	#endif
+	vec4 over = directionalShadowMatrix[ 0 ] * vec4( vKdWorld.x, vKdWorld.y + max( roof - vViewPosition.y, 0.0 ), vKdWorld.z, 1.0 );
+	over.xyz /= over.w;
+	vec2 aside = vogelDiskSample( 1, 2, phi ) * ( 0.4 * across );
+	kdUnder = mix( 1.0, 0.5 * ( textureLod( map, vec3( over.xy + aside, over.z ), 0.0 ) + textureLod( map, vec3( over.xy - aside, over.z ), 0.0 ) ), shown );
 	${times(4, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i + 1}, 8, phi ) * ( ${CAR_SOFT.toFixed(2)} * across ), high ), 0.0 );`)}
 	if ( lit > 3.99 ) return 1.0; // most of a car: nothing stands over it
 	${times(4, (i) => `lit += textureLod( map, vec3( c.xy + vogelDiskSample( ${2 * i}, 8, phi ) * ( ${CAR_SOFT.toFixed(2)} * across ), high ), 0.0 );`)}
@@ -791,7 +802,7 @@ export const SKIN_LAMP = 3.6, SKIN_LAMP_DAY = 0.8;
 const FRAGMENT_LIGHT = /* glsl */`
 	vec3 kdN = inverseTransformDirection( normal, viewMatrix );
 	#ifdef KD_PAINT
-	kdInSun = mix( 1.0, kdInSun, smoothstep( 0.0, 0.3, dot( kdN, kdSunDir ) ) ); // (what looks away from the sun is in the shadow of the car itself, not of a bridge: it mirrors as ever)
+	kdInSun = mix( 1.0, kdInSun, smoothstep( 0.0, 0.3, dot( kdN, kdSunDir ) ) ); // (what looks away from the sun lies in the shadow of the car itself: its edge may shine all the same)
 	#endif
 	vec3 kdV = normalize( cameraPosition - vKdWorld );
 	float kdHeight = KD_HEIGHT;

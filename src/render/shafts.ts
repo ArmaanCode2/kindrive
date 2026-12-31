@@ -2,8 +2,7 @@
 // (whatever stands in front of it is dark there) and drawn out away from the sun in two steps, a short one and a long
 // one: 8 samples each look like 64. The idea is from GPU Gems 3, chapter 13. The passes run only while the sun is in or
 // near the picture.
-// And the flare of a wide lens: a thin line of light across the picture through the sun, and two faint spots on the far side of the
-// middle. How much of the sun's disc is to be seen is asked in the picture itself, at three corners only: a truck, a tree or a post
+// And the flare of a wide lens: a thin line of light across the picture through the sun. How much of the sun's disc is to be seen is asked in the picture itself, at three corners only: a truck, a tree or a post
 // before it takes the flare away.
 import * as THREE from 'three';
 import { COUNTS, FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
@@ -79,15 +78,11 @@ varying vec2 vUv;
 varying float vShown;
 void main() {
 	if ( vShown <= 0.002 ) discard;
-	vec2 d = ( vUv - uSun ) * vec2( uAspect, 1.0 ), far = vec2( 0.5 ) - uSun;
+	vec2 d = ( vUv - uSun ) * vec2( uAspect, 1.0 );
 	float x = abs( d.x ) * ${(1 / FLARE.long).toFixed(4)}, y = d.y * ${(1 / FLARE.thick).toFixed(2)} / ( 1.0 + 1.5 * exp( - 9.0 * x ) );
 	float line = exp( - 3.2 * x ) * max( 1.0 - x, 0.0 ) / ( 1.0 + y * y );
-	// The spots: on the way from the sun through the middle of the picture, each its own size, brighter at its edge.
-	vec2 a = ( vUv - 0.5 - far * 0.45 ) * vec2( uAspect, 1.0 ), b = ( vUv - 0.5 - far * 0.95 ) * vec2( uAspect, 1.0 );
-	float p = length( a ) * 30.0, q = length( b ) * 14.0;
-	float spots = 0.05 * smoothstep( 1.0, 0.8, p ) * ( 0.5 + 0.5 * p ) + 0.028 * smoothstep( 1.0, 0.85, q ) * ( 0.3 + 0.7 * q * q );
 	// (Bluish white, whatever colour the sun has, as such lenses do: in its own orange nobody would see it before an orange sky.)
-	gl_FragColor = vec4( ( vec3( 0.85, 1.15, 1.7 ) * line + vec3( 0.3, 0.48, 0.55 ) * spots ) * vShown * uFlare * ${FLARE.bright.toFixed(3)}, 1.0 );
+	gl_FragColor = vec4( ( vec3( 0.85, 1.15, 1.7 ) * line) * vShown * uFlare * ${FLARE.bright.toFixed(3)}, 1.0 );
 }`;
 
 /** How strong the shafts are with the sun at this place on the screen (0..1 inside), 0..1. */
