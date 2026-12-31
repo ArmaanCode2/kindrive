@@ -5,7 +5,7 @@ import { Glows } from '../../src/render/glows';
 import { RoadLights } from '../../src/render/roadLights';
 import { trafficCar } from '../../src/render/carModel';
 import { REBASE_DISTANCE } from '../../src/game/simulation';
-import { dented, GROUND_SCALES, LAMP, PARS, patchSurface, REFLECTOR, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
+import { BEAM, dented, GROUND_SCALES, LAMP, PARS, patchSurface, REFLECTOR, SWAY_PER_METRE, updateWorks, updateWorld, WORLD, type SurfaceKind } from '../../src/render/worldShading';
 import { TUBE_GLSL } from '../../src/render/worksGlsl';
 import { lampOff } from '../../src/world/lamps';
 import { firstWorks, workNear } from '../../src/world/works';
@@ -106,6 +106,20 @@ describe('the shared numbers', () => {
       const { shader } = compile(kind), all = shader.vertexShader + shader.fragmentShader;
       for (const name of Object.keys(WORLD).filter((n) => new RegExp(`^\\s*uniform [^;]*\\b${n}\\b`, 'm').test(all))) expect(all, `${kind}: ${name}`).not.toMatch(new RegExp(`^(?!\\s*uniform).*\\b(float|int|bool|vec[234])\\s+([^;()]*,\\s*)?${name}\\s*[=;,]`, 'm'));
     }
+  });
+});
+
+describe('the low beam', () => {
+  /** kdHeadAt's edge in numbers: how much is left of the light `up` over the way the lamps point (a slope), `side` to the right of it. */
+  const smooth = (a: number, b: number, x: number): number => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const left = (up: number, side: number): number => { const edge = BEAM.edge + BEAM.kink * Math.min(BEAM.rise, Math.max(0, side - 0.01)); return BEAM.spill + (1 - BEAM.spill) * smooth(edge + 0.011, edge - 0.011, up); };
+  it('reaches as far along the road as one has to see, and does not shine into the eyes of who comes toward us', () => {
+    const lamps = 0.65, down = 0.045; // (metres over the road; how much they point down: game.ts)
+    for (const far of [10, 25, 50, 90]) expect(left(down - lamps / far, 0)).toBeGreaterThan(0.9);
+    // Somebody's eyes, 1.15 m over the road, in the lanes on the other side (7 m to the left and more).
+    for (const far of [30, 50, 80]) expect(left(down + (1.15 - lamps) / far, -7 / far)).toBeLessThan(0.45);
+    // On the side of the verge it reaches higher: a sign or somebody walking there is seen.
+    expect(left(0.07, 0.15)).toBeGreaterThan(3 * left(0.07, -0.15));
   });
 });
 

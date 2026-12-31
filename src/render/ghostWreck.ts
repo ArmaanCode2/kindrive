@@ -323,7 +323,8 @@ export class GhostWreckView {
   /** A player's car, its front pushed in: its body origin and rotation (render coordinates), body colour; `police`: the slot of a police car, or -1. False if full. */
   addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number, car: CarId = DEFAULT_CAR, police = -1): boolean {
     const kind = CAR_IDS.indexOf(car), as = shownAs(car), c = this.dent(this.c.set(worn(as, color, police >= 0)), 1, 0);
-    this.meshes[LOOKS.length + kind].material = coatOf(this.material, as, police >= 0);
+    // (One material for all wrecks of a kind: the paint of its own wins, as it leaves a police car plain.)
+    if (police < 0 || this.counts[LOOKS.length + kind] === 0) this.meshes[LOOKS.length + kind].material = coatOf(this.material, as, police >= 0);
     if (police >= 0) c.r = policed(c.r, kind, police, true);
     return this.put(LOOKS.length + kind, pos, rot, c);
   }

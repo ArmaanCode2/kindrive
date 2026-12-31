@@ -69,6 +69,7 @@ export class Reflection {
     c.projectionMatrix.copy(main.projectionMatrix);
     c.projectionMatrixInverse.copy(main.projectionMatrixInverse);
     c.updateMatrixWorld();
+    WORLD.kdSmear.value = Math.min(1, renderer.capabilities.getMaxAnisotropy() / SMEAR); // (a card that cannot takes one place only: a short look, or a lamp would be a blob)
     WORLD.kdMirrorView.value.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
     const before = renderer.getRenderTarget(), auto = renderer.shadowMap.autoUpdate;
     renderer.shadowMap.autoUpdate = false;

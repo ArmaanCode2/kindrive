@@ -2,8 +2,7 @@
 // (whatever stands in front of it is dark there) and drawn out away from the sun in two steps, a short one and a long
 // one: 8 samples each look like 64. The idea is from GPU Gems 3, chapter 13. The passes run only while the sun is in or
 // near the picture.
-// And the flare of a wide lens: a thin line of light across the picture through the sun, and two faint spots on the far side of the
-// middle. How much of the sun's disc is to be seen is asked in the picture itself, at three corners only: a truck, a tree or a post
+// And the flare of a wide lens: a thin line of light across the picture through the sun. How much of the sun's disc is to be seen is asked in the picture itself, at three corners only: a truck, a tree or a post
 // before it takes the flare away.
 import * as THREE from 'three';
 import { COUNTS, FULLSCREEN_VERTEX, fullscreenTriangle } from './fullscreen';
@@ -68,26 +67,22 @@ void main() {
 		vec2 at = uSun + vec2( cos( a ) / uAspect, sin( a ) ) * r, inside = step( vec2( 0.0 ), at ) * step( at, vec2( 1.0 ) );
 		vec3 c = textureLod( tFrom, min( at, vec2( 0.999 ) ) * uUsed, 0.0 ).rgb;
 		float bright = max( c.r, max( c.g, c.b ) );
-		if ( bright > 0.0 && bright < 1000.0 ) sum += smoothstep( 4.0, 12.0, bright ) * inside.x * inside.y; // (only the disc is so bright; neither the sky round it nor the moon is)
+		if ( bright > 0.0 && bright < 1000.0 ) sum += smoothstep( 4.0, 12.0, bright ) * inside.x * inside.y; // (neither the sky round the disc nor the moon is so bright)
 	}
 	vShown = sum / ${FLARE.looks.toFixed(1)};
 }`;
 const FLARE_FRAGMENT = /* glsl */`
 uniform vec2 uSun;
-uniform float uAspect;
+uniform float uAspect, uFlare;
 varying vec2 vUv;
 varying float vShown;
 void main() {
 	if ( vShown <= 0.002 ) discard;
-	vec2 d = ( vUv - uSun ) * vec2( uAspect, 1.0 ), far = vec2( 0.5 ) - uSun;
+	vec2 d = ( vUv - uSun ) * vec2( uAspect, 1.0 );
 	float x = abs( d.x ) * ${(1 / FLARE.long).toFixed(4)}, y = d.y * ${(1 / FLARE.thick).toFixed(2)} / ( 1.0 + 1.5 * exp( - 9.0 * x ) );
 	float line = exp( - 3.2 * x ) * max( 1.0 - x, 0.0 ) / ( 1.0 + y * y );
-	// The spots: on the way from the sun through the middle of the picture, each its own size, brighter at its edge.
-	vec2 a = ( vUv - 0.5 - far * 0.45 ) * vec2( uAspect, 1.0 ), b = ( vUv - 0.5 - far * 0.95 ) * vec2( uAspect, 1.0 );
-	float p = length( a ) * 30.0, q = length( b ) * 14.0;
-	float spots = 0.05 * smoothstep( 1.0, 0.8, p ) * ( 0.5 + 0.5 * p ) + 0.028 * smoothstep( 1.0, 0.85, q ) * ( 0.3 + 0.7 * q * q );
 	// (Bluish white, whatever colour the sun has, as such lenses do: in its own orange nobody would see it before an orange sky.)
-	gl_FragColor = vec4( ( vec3( 0.85, 1.15, 1.7 ) * line + vec3( 0.3, 0.48, 0.55 ) * spots ) * vShown * ${FLARE.bright.toFixed(3)}, 1.0 );
+	gl_FragColor = vec4( ( vec3( 0.85, 1.15, 1.7 ) * line) * vShown * uFlare * ${FLARE.bright.toFixed(3)}, 1.0 );
 }`;
 
 /** How strong the shafts are with the sun at this place on the screen (0..1 inside), 0..1. */
@@ -102,6 +97,8 @@ export class Shafts {
   private b: THREE.WebGLRenderTarget | null = null;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
+  /** How much of the flare there is, 0..1: none once the sun is down, when the way to it still points at the horizon and somebody's headlamps may stand there. */
+  up = 1;
   private readonly mask: THREE.ShaderMaterial;
   private readonly out: THREE.ShaderMaterial;
   private readonly flare: THREE.ShaderMaterial;
@@ -114,7 +111,7 @@ export class Shafts {
     });
     this.mask = make(MASK, { uUsed: { value: new THREE.Vector2(1, 1) }, uTexel: { value: new THREE.Vector2() }, uAspect: { value: 1 } });
     this.out = make(DRAW_OUT, { uStep: { value: 0 }, uFade: { value: 0 } });
-    this.flare = make(FLARE_FRAGMENT, { uUsed: { value: new THREE.Vector2(1, 1) }, uAspect: { value: 1 } });
+    this.flare = make(FLARE_FRAGMENT, { uUsed: { value: new THREE.Vector2(1, 1) }, uAspect: { value: 1 }, uFlare: { value: 1 } });
     this.flare.vertexShader = FLARE_VERTEX;
     this.flare.blending = THREE.AdditiveBlending;
     this.mesh = new THREE.Mesh(fullscreenTriangle(), this.mask);
@@ -165,7 +162,8 @@ export class Shafts {
     f.uUsed.value.copy(used);
     f.uSun.value.set(sun.x, sun.y);
     f.uAspect.value = m.uAspect.value;
-    this.draw(this.flare, a);
+    f.uFlare.value = this.up;
+    if (this.up > 0) this.draw(this.flare, a);
     renderer.autoClear = autoClear;
     return a.texture;
   }
