@@ -1,11 +1,11 @@
 // A look at a finished build as players get it: nothing of the game can be reached from outside there, so all of it goes through buttons and keys.
 // Serve it first: npx wrangler dev --port 8787 --ip 127.0.0.1. Then BASE=http://127.0.0.1:8787 CARS=alto,wrangler,nano,ferrari node temp/tools/finished.mjs [parts]
-//   parts: first (the first start on Low with an empty profile: how long, the longest standstill), cars (each car alone on High: from outside and from the seat), room (a police chase of two, High and Medium), bomb (a round of two to its end), duo (one car). The first three if none is named.
+//   parts: first (the first start on Low with an empty profile: how long, the longest standstill), cars (each car alone on High: from outside and from the seat), room (a police chase of two, High and Medium; ROOM=amg,m4: their cars), bomb (a round of two to its end), duo (one car). The first three if none is named.
 // Pictures: temp/tools/out/finished/. Fails on any error in the console, any answer from 400 on.
 import { pathToFileURL } from 'node:url';
 import { mkdirSync, readFileSync } from 'node:fs';
 const local = process.env.LOCALAPPDATA, base = process.env.BASE ?? 'http://127.0.0.1:8787', parts = (process.argv[2] ?? 'first,cars,room').split(','), cars = (process.env.CARS ?? 'alto,wrangler,nano,ferrari').split(','), out = 'temp/tools/out/finished'; mkdirSync(out, { recursive: true });
-const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m, KIND = { swift: 'hatchback', alto: 'hatchback', fortuner: 'heavy', scorpio: 'heavy', wrangler: 'heavy', brz: 'sports', porsche: 'sports', m8: 'sports', nano: 'sports', ferrari: 'sports' };
+const m = await import(pathToFileURL(local + '/npm-cache/_npx/9833c18b2d85bc59/node_modules/playwright-core/index.js').href), { chromium } = m.default ?? m, KIND = { swift: 'hatchback', alto: 'hatchback', fortuner: 'heavy', scorpio: 'heavy', wrangler: 'heavy', brz: 'sports', porsche: 'sports', m8: 'sports', nano: 'sports', ferrari: 'sports', m4: 'sports', amg: 'sports' };
 const launch = () => chromium.launch({ executablePath: local + '/BraveSoftware/Brave-Browser/Application/brave.exe', headless: true, args: ['--use-angle=d3d11', '--force_high_performance_gpu', '--ignore-gpu-blocklist', '--mute-audio', '--disable-features=CalculateNativeWinOcclusion', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] });
 const errors = new Set(), sheet = [];
 const page = async (b, name, W = 1280, H = 720) => {
@@ -29,8 +29,8 @@ const jobs = {
     } }));
   },
   room: async (b) => {
-    const ann = await page(b, 'Ann'), ben = await page(b, 'Ben'); await ann.goto(`${base}/?tier=high`); await ann.locator('[data-act=create]:visible').waitFor(); await pick(ann, 'ferrari'); await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//);
-    await ben.goto(`${ann.url().split('?')[0]}?tier=mid`); await ben.locator('[data-act=join]:visible').waitFor(); await pick(ben, 'wrangler'); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click(); await ben.locator('[data-act=ready]').waitFor();
+    const ann = await page(b, 'Ann'), ben = await page(b, 'Ben'); await ann.goto(`${base}/?tier=high`); await ann.locator('[data-act=create]:visible').waitFor(); await pick(ann, process.env.ROOM?.split(',')[0] ?? 'ferrari'); await ann.getByPlaceholder('What friends call you').fill('Ann'); await ann.locator('[data-act=create]').click(); await ann.waitForURL(/\/r\//);
+    await ben.goto(`${ann.url().split('?')[0]}?tier=mid`); await ben.locator('[data-act=join]:visible').waitFor(); await pick(ben, process.env.ROOM?.split(',')[1] ?? 'wrangler'); await ben.getByPlaceholder('What friends call you').fill('Ben'); await ben.locator('[data-act=join]').click(); await ben.locator('[data-act=ready]').waitFor();
     await ann.locator('[data-act=mode]').selectOption('chase'); await ben.waitForFunction(() => document.querySelector('[data-act=mode]')?.value === 'chase'); await ann.waitForTimeout(3500); await shot(ann, 'lobby, chase');
     for (const p of [ann, ben]) await p.locator('[data-act=ready]').click(); await ann.waitForTimeout(5500); await Promise.all([ann, ben].map((p) => p.keyboard.down('w'))); await ann.waitForTimeout(7000); await shot(ann, 'chase, Ann'); await shot(ben, 'chase, Ben'); await ann.waitForTimeout(6000); await shot(ann, 'chase, Ann, later'); await shot(ben, 'chase, Ben, later');
     console.log(`room: a chase of two; longest standstill Ann ${await gap(ann)} ms, Ben ${await gap(ben)} ms`);
