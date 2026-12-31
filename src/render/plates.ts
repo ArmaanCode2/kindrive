@@ -247,7 +247,7 @@ export class Plates {
     g.setAttribute('plateState', (this.state = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4)));
     g.setAttribute('plateView', (this.view = new THREE.InstancedBufferAttribute(new Float32Array(most * 4), 4)));
     const im = (this.mesh = moving(new THREE.InstancedMesh(g, plateMaterial(this.picture.texture), most)));
-    im.count = 0; im.visible = im.frustumCulled = im.castShadow = im.receiveShadow = false;
+    im.count = 0; im.visible = im.frustumCulled = im.castShadow = false; im.receiveShadow = true;
     im.renderOrder = -2; // with the cars (playerCarView.ts)
     for (const a of [this.state, this.view]) a.setUsage(THREE.DynamicDrawUsage);
     scene.add(im);

@@ -586,6 +586,7 @@ export class Game {
     this.hood.setColorAt(0, this.hoodColor);
     moving(this.hood);
     this.hood.frustumCulled = false;
+    this.hood.receiveShadow = true;
     this.hood.visible = false;
     this.hood.renderOrder = -2; // (as in playerCarView.ts)
     this.ctx.scene.add(this.hood);

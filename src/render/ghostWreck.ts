@@ -303,7 +303,7 @@ export class GhostWreckView {
 
   /** Shadow maps on: they throw shadows like every other car. */
   setShadows(cast: boolean): void {
-    for (const im of this.meshes) im.castShadow = cast;
+    for (const im of this.meshes) im.castShadow = im.receiveShadow = cast;
   }
 
   begin(): void {

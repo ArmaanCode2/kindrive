@@ -7,7 +7,9 @@ import { fillRemoteWheels, PlayerCarView } from '../../src/render/playerCarView'
 import { loadCar, playerCar, steps } from '../../src/render/playerModels';
 import { MIRRORED_LAYER, mirrored } from '../../src/render/reflection';
 import { applyLight, followWithSun, SHADOW_LAYER, type RenderContext } from '../../src/render/scene';
-import { SUN_BOX } from '../../src/render/worldShading';
+import { GhostWreckView } from '../../src/render/ghostWreck';
+import { patchSurface, SUN_BOX } from '../../src/render/worldShading';
+import { TrafficRenderer } from '../../src/traffic/trafficRenderer';
 import { lightOf, newLight } from '../../src/render/atmosphere';
 import { newConditions } from '../../src/world/conditions';
 import { allCars } from '../allCars';
@@ -133,6 +135,17 @@ describe('PlayerCarView', () => {
 });
 
 describe('shadows', () => {
+  it('fall on every car, whoever drives it, and take the sun\'s shine from its paint, too', () => {
+    // (three.js leaves them out unless it is told so for each mesh, and says nothing: no car caught any until the end of 2026.)
+    const scene = new THREE.Scene(), m = new THREE.MeshLambertMaterial(), own = new PlayerCarView(m, true), traffic = new TrafficRenderer(scene, m, 4, true), wrecks = new GhostWreckView(scene, 1);
+    const catches = () => [...own.root.children, ...traffic.bodies, ...wrecks.meshes].map((o) => o.receiveShadow);
+    wrecks.setShadows(true); expect(new Set(catches())).toEqual(new Set([true]));
+    for (const v of [own, traffic, wrecks]) v.setShadows(false);
+    expect(new Set(catches())).toEqual(new Set([false]));
+    const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
+    patchSurface(new THREE.MeshLambertMaterial(), 'paint').onBeforeCompile(shader as never, null as never);
+    expect(shader.fragmentShader).toContain('return kdInSun = mix('); expect(shader.fragmentShader).toMatch(/vec3 kdSunHere = kdSun \* \([^;]*kdInSun/);
+  });
   it('are drawn only while somebody can see them', () => {
     const ctx = { scene: new THREE.Scene(), sun: new THREE.DirectionalLight(), ambient: new THREE.HemisphereLight(), sky: { update: () => {} }, renderer: {} } as unknown as RenderContext;
     ctx.scene.background = new THREE.Color();

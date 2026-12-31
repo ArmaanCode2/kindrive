@@ -159,6 +159,7 @@ export class PlayerCarView {
     const own = this.drawn >= SHADE;
     this.body.castShadow = this.wheels.castShadow = this.shadows && own;
     this.shade.castShadow = this.wheelShade.castShadow = this.shadows && !own;
+    this.body.receiveShadow = this.wheels.receiveShadow = this.shadows;
     this.shade.visible = this.wheelShade.visible = this.shadows && !own;
   }
 
