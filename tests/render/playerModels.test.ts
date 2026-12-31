@@ -83,7 +83,7 @@ describe.each(CAR_IDS)('the model of the %s', (id: CarId) => {
   it('carries its lamps where the lights glow, and a third brake light that burns only while braking', () => {
     const glows = new Glows(new THREE.Scene(), 2), lights = new RoadLights(glows), straight = new THREE.Quaternion(), at = new THREE.Vector3(), c = playerCar(id), end = SHAPES[id].length / 2;
     expect(c.lamps.headZ).toBeGreaterThan(end - 0.75); expect(c.lamps.tailZ).toBeLessThan(-end + 0.6); expect(c.lamps.headX).toBeGreaterThan(0.4); expect(c.lamps.headY).toBeGreaterThan(0.5); expect(c.lamps.tailY).toBeLessThan(1.25);
-    glows.begin(); lights.level = 1; lights.car(c, at, straight, 10, 0); const lamps = c.rows ? (2 * (c.rows.head.at.length + c.rows.tail.at.length + (c.rows.day?.at.length ?? 0))) / 3 : 4; expect(glows.count).toBe(lamps); // (a row of lamps: a glow for each)
+    glows.begin(); lights.level = 1; lights.car(c, at, straight, 10, 0); const lamps = c.rows ? (2 * ((c.rows.head?.at.length ?? 0) + c.rows.tail.at.length + (c.rows.day?.at.length ?? 0))) / 3 : 4; expect(glows.count).toBe(lamps); // (a row of lamps: a glow for each)
     glows.begin(); lights.car(c, at, straight, 10, 1); expect(glows.count).toBe(lamps + (c.thirdLight.dots ?? 3));
     glows.begin(); lights.car(c, at, straight, 60, 1); expect(glows.count).toBe(5); // (from far away each is one light, at every car)
   });

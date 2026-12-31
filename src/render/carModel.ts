@@ -45,8 +45,8 @@ export interface LampRow {
   /** Its own colour (left out: white ahead, red behind), and how strongly it glows at least, by day and close by too (left out: hardly at all, as on every other car). */
   color?: readonly [number, number, number]; least?: number;
 }
-/** The lamps of a car that are rows: in front, behind, and day lights in front with a colour of their own. */
-export interface LampRows { head: LampRow; tail: LampRow; day?: LampRow }
+/** The lamps of a car that are rows: in front (left out: none of them is white, all one sees in front are its day lights), behind, and day lights in front with a colour of their own. */
+export interface LampRows { head?: LampRow; tail: LampRow; day?: LampRow }
 /** What lights and spray need to know about a car. */
 export interface DrawnCar { length: number; width: number; lamps: HeroLamps; /** How it stands on the road, for its shadow. */ stand: Stand; /** In the middle of the back; burns only while braking. */ thirdLight?: ThirdLight; /** Left out: one ball of light for each lamp. */ rows?: LampRows }
 /** `half`: how far to each side it goes; `dots`: of so many small lights (left out: three). */

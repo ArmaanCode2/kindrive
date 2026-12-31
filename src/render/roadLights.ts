@@ -20,6 +20,8 @@ const ONE_LIGHT_FROM = 130;
 const BRAKE_GLOW = 2.4;
 const BRAKE_GROWS = 0.36;
 const RED_STREAKS = 1;
+/** How bright the light of a car without white lamps is far off, beside that of a row of them close by: more, and its red turns pink. */
+const OWN_FAR = 0.5;
 /** The headlights of a car up to so far behind ours are seen on its back, metres. */
 const BACK_LIT = 26;
 /** Light of brake lamps and of other cars' headlights in the fog; 0: none. */
@@ -121,15 +123,15 @@ export class RoadLights {
     const near = Math.min(1, 0.08 + (far * far) / 900), red_ = Math.min(1, 0.05 + (far * far) / 1500), tail = 0.42 * on * red_ + BRAKE_GLOW * brake * Math.min(1, 0.4 + red_);
     // (Who brakes must be told from who does not a good 150 m away: far off the light grows, as it does in the eye.)
     const wide = brake * (0.12 + BRAKE_GROWS * Math.min(1, far / 140)), both = far < ONE_LIGHT_FROM, n = both ? 2 : 1, strength = both ? 1 : 2;
-    // A row of lamps or a line of light glows softly all along it as long as one sees that it is one; farther off it is one light, like the others.
-    const rows = s.rows, apart = rows ? Math.min(1, Math.max(0, (42 - far) / 30)) : 0, one = 1 - apart;
+    // A row of lamps or a line of light glows softly all along it as long as one sees that it is one; farther off it is one light, like the others. (Without white lamps of its own it has the colour of the day lights there, too.)
+    const rows = s.rows, own = rows && !rows.head ? rows.day?.color : undefined, r = own ? own[0] * OWN_FAR : 5.2, g = own ? own[1] * OWN_FAR : 4.9, b = own ? own[2] * OWN_FAR : 4.2, apart = rows ? Math.min(1, Math.max(0, (42 - far) / 30)) : 0, one = 1 - apart;
     for (let i = 0; i < n; i++) {
       const side = both ? (i === 0 ? 1 : -1) : 0;
       if (on > 0.01) {
         p.copy(pos).addScaledVector(right, side * l.headX).addScaledVector(up, l.headY).addScaledVector(ahead, l.headZ + 0.03);
         const bright = on * strength * near * white;
-        if (one > 0) glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, 5.2 * bright * one, 4.9 * bright * one, 4.2 * bright * one, ahead.x, ahead.z);
-        if (rows && apart > 0) this.along(rows.head, side, pos, 1, 1 + near, bright * apart, apart * white, 5.2, 4.9, 4.2);
+        if (one > 0) glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, r * bright * one, g * bright * one, b * bright * one, ahead.x, ahead.z);
+        if (rows?.head && apart > 0) this.along(rows.head, side, pos, 1, 1 + near, bright * apart, apart * white, 5.2, 4.9, 4.2);
       }
       // (Day lights in a colour of their own beside the headlamps.)
       if (rows?.day && apart > 0) this.along(rows.day, side, pos, 1, 1, Math.max(on, 0.5) * apart * white, apart * white, 5.2, 4.9, 4.2);
@@ -157,7 +159,7 @@ export class RoadLights {
       const behind = (this.eye.x - pos.x) * ahead.x + (this.eye.z - pos.z) * ahead.z < 0, close = Math.min(1, (far * far) / 400), k = this.hazy * (behind ? RED_AIR * brake * (0.15 + 0.85 * close) * (0.05 + 0.95 * this.dark) : WHITE_AIR * on * close * (0.2 + 0.8 * this.dark));
       if (k > 0.004) {
         p.copy(pos).addScaledVector(up, behind ? l.tailY : l.headY).addScaledVector(ahead, behind ? l.tailZ - 0.7 : l.headZ + 0.2);
-        if (behind) this.air.add(p.x, p.y, p.z, far, k, 0.02 * k, 0.025 * k); else this.air.add(p.x, p.y, p.z, far, k, 0.94 * k, 0.82 * k, ahead.x, ahead.z);
+        if (behind) this.air.add(p.x, p.y, p.z, far, k, 0.02 * k, 0.025 * k); else this.air.add(p.x, p.y, p.z, far, k, own ? (k * g) / r : 0.94 * k, own ? (k * b) / r : 0.82 * k, ahead.x, ahead.z);
       }
     }
     if (far > POOL_RANGE) return;

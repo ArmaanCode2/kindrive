@@ -27,7 +27,7 @@ const looks = {
   badge: look(W, 0.7, 0.2, 0.5, { picture: 'badge' }), sign: look([0.028, 0, 0], 0.5, 0.25, 0.8, { picture: 'sign', over: true }), word: look([0.01, 0.01, 0.01], 0, 0.1, 0.8, { picture: 'word', over: true }),
   signRed: look([1, 0, 0.003], 0.5, 0.45, 0.3), signLight: look([0, 0.196, 1], 0.5, 0.45, 0.3), signDark: look([0.01, 0, 0.8], 0.5, 0.45, 0.3),
   lampBlue: look([0.142, 0.142, 0.142], 0.3, 0.11, 0.9, { picture: 'lamp' }), lampBlack: look([0.06, 0.06, 0.06], 0.2, 0.1, 0.9, { picture: 'lamp' }), lampMetal: look(W, 0.6, 0.1, 0.8, { picture: 'metal' }), house: look([0.019, 0.019, 0.019], 0.2, 0.12, 0.9),
-  day: look([1, 0.001, 0], 0, 0.1, 0.8, { lamp: [0, 0.9] }), dayDim: look([1, 0, 0.001], 0, 0.1, 0.8, { lamp: [0, 0.35] }), bulb: look([0.004, 0.004, 0.004], 0, 0.03, 1, { lamp: [0.03, 0] }), lens: look(W, 0.2, 0.05, 1, { picture: 'lens' }),
+  day: look([1, 0.001, 0], 0, 0.1, 0.8, { lamp: [0, 1] }), dayDim: look([1, 0, 0.001], 0, 0.1, 0.8, { lamp: [0, 0.5] }), bulb: look([0.004, 0.004, 0.004], 0, 0.03, 1), lens: look(W, 0.2, 0.05, 1, { picture: 'lens' }),
   // (Behind the smoked cover: the bent line of light is red, the field it stands in is grey.)
   tail: look([0.8, 0, 0.001], 0, 0.1, 0.9, { lamp: [0, 0.9] }), tailIn: look([0.13, 0.13, 0.13], 0, 0.1, 0.9), ribs: look([0.045, 0.045, 0.045], 0, 0.15, 0.5), clear: look([0.1, 0.1, 0.1], 0.2, 0.1, 0.9), plate: look([0.005, 0.005, 0.005], 0.3, 0.24, 0.45),
   slats: look([0.004, 0.004, 0.004], 0.5, 0.52, 0.4), grille: look([0.003, 0.003, 0.003], 0.5, 0.6, 0.1, { picture: 'grille' }), red: look([0.182, 0.001, 0], 0.4, 0.61, 0.4), redGlass: look([0.391, 0, 0.001], 0.3, 0.6, 0.6, { lamp: [0, 0.3] }),

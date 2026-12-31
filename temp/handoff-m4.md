@@ -18,7 +18,7 @@ All in the game's axes (metres, road = 0, +Z ahead, +X left), with the recipe's 
 | Display in the dash | 0.0042, 0.8674, 0.5248; 0.2576 x 0.1005; lean 0.367, turn -0.143 |
 | Middle mirror, door mirror | 0, 1.1492, 0.3417, 0.237 x 0.0566, lean -0.021; 0.9232, 0.9664, 0.459, 0.166 x 0.1115, turn -0.331, lean 0.037 |
 | Plates | front y 0.245, lean -0.12 (low down, the model has none and its grille is to be seen); rear y 0.748, lean 0.19, on the model's black holder; police y 0.42, z 2.461. **Measure them again after every bake that changes a level** (server started afresh): `places.mjs m4 0.245,0.42,-0.12 0.748,0.42,0.19 0.42` |
-| Lamps (`ROWS`) | white where the two lenses are, burning at night; `day`: red along both bent lines; behind along the red bend; `color` and `least` keep them red and softly glowing by day |
+| Lamps (`ROWS`) | no white ones since 2026-12-31 (the owner's wish): `head` is left out, from far off it is one red light; `day`: red along both bent lines; behind along the red bend; `color` and `least` keep them red and softly glowing by day |
 | Triangles, High / Medium / Low / far | body 69719 / 26407 / 13217 / 4304; with the inside, as the test counts, 80773 / 37461 / 14820 / 5763 (limits 82000 / 38000 / 15000 / 6500: Medium and Low are nearly full); wheel 14782 / 5648 / 2008 / 146 |
 | On the way | `m4.ts` 272 kB (limit 300), `m4Mid.ts` 645 kB (limit 650: hardly any room), `m4Fine.ts` 1277 kB; pictures 152 and 92 kB, relief 111 and 60 kB |
 | `ROOFS`, `LEAN` | 1.331, 0.06, 0 (`roofat.mjs`); 0.2, 0.22, 0.12 (first guess, the tests hold) |

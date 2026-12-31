@@ -2424,6 +2424,9 @@ export class Game {
     w.kdHead.value = 5.5 * l.carLights * l.beam;
     w.kdHeadDir.value.set(0, -0.045, 1).applyQuaternion(this.rot).normalize();
     w.kdHeadPos.value.set(0, 0.08, 2.1).applyQuaternion(this.rot).add(this.pos);
+    // (A car without white lamps lights the road like any other, but from ahead of it no white cloud may hang before its nose.)
+    const rows = playerCar(this.carView.carId).rows, lamp = w.kdHeadPos.value, ahead = w.kdHeadDir.value, eye = camera.position;
+    w.kdBeamSeen.value = rows && !rows.head ? Math.min(1, Math.max(0, 1 - ((eye.x - lamp.x) * ahead.x + (eye.y - lamp.y) * ahead.y + (eye.z - lamp.z) * ahead.z) * 2)) : 1;
     w.kdPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / Math.max(1, this.picture.rows);
     // Light in the air: the posts next ahead (behind, in a look back). Each comes in and goes out by degrees.
     w.kdAirLit.value = w.kdFine.value > 0 && l.airLit > 0.02 ? 0.19 * l.airLit * open : 0;

@@ -108,7 +108,7 @@ void main() {
 	if ( kdAirLit > 0.0 ) {
 		float lamps = 0.0;
 		for ( int i = 0; i < uLamps; i ++ ) if ( uPosts[ i ].w > 0.0 ) lamps += uPosts[ i ].w * coneBit( cameraPosition - uPosts[ i ].xyz, vec3( 0.0, -1.0, 0.0 ), r, t0, t1, 1.6 + soft );
-		sum = kdLampColor * ( ${CONES.toFixed(2)} * lamps ) + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * ${BEAMS.toFixed(2)} * beamBit( cameraPosition - kdHeadPos, kdHeadDir, r, t0, t1, 0.12 + soft ) );
+		sum = kdLampColor * ( ${CONES.toFixed(2)} * lamps ) + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdBeamSeen * ${BEAMS.toFixed(2)} * beamBit( cameraPosition - kdHeadPos, kdHeadDir, r, t0, t1, 0.12 + soft ) );
 		if ( kdBeacons > 0.0 ) sum += ( kdBeaconAir( r, t1 ) - kdBeaconAir( r, t0 ) ) * 0.07;
 		sum *= kdAirLit;
 	}

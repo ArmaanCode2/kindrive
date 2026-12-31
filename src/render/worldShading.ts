@@ -101,6 +101,8 @@ export const WORLD = {
   /** The road's centre line around the camera, for everything that stands beside it (road.ts roadLineAt). */
   kdRoadAt: { value: new Float32Array(ROAD_LINE.points) }, kdRoadFrom: { value: 0 },
   kdHeadPos: v3(), kdHeadDir: v3(), kdHead: { value: 0 },
+  /** How much of our own beam shows in fog and rain, 0..1: none from ahead of a car that has no white lamps. */
+  kdBeamSeen: { value: 1 },
   /** Height of the sea near by (sea.ts), far below everything where there is none. */
   kdSea: { value: -1e5 },
   /** The beach: from here to there along the road (floating origin), on this side of it. */
@@ -145,7 +147,7 @@ vec3 kdGlow( vec3 d ) {
  */
 export const AIR_LIGHT = /* glsl */`
 uniform vec4 kdPosts[ ${LIT_POSTS} ];
-uniform float kdAirLit;
+uniform float kdAirLit, kdBeamSeen;
 ${BEACON_LIGHT}float kdLampAir( vec4 lamp, vec3 r, float t ) {
 	vec3 q = cameraPosition - lamp.xyz;
 	float from = 0.0, to = t;
@@ -166,7 +168,7 @@ float kdBeamAir( vec3 r, float t ) {
 }
 vec3 kdAirLight( vec3 r, float t ) {
 	float lamps = ${Array.from({ length: LIT_POSTS }, (_, i) => `kdLampAir( kdPosts[ ${i} ], r, t )`).join(' + ')};
-	vec3 sum = kdLampColor * lamps + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * 0.16 * kdBeamAir( r, t ) );
+	vec3 sum = kdLampColor * lamps + vec3( 1.0, 0.94, 0.82 ) * ( kdHead * kdBeamSeen * 0.16 * kdBeamAir( r, t ) );
 	if ( kdBeacons > 0.0 ) sum += kdBeaconAir( r, t ) * 0.07;
 	return kdAirLit * sum;
 }
