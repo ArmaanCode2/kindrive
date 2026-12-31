@@ -2921,6 +2921,7 @@ export class Game {
     if (l.disc < 0.02 || WORLD.kdFine.value === 0) return; // (a level lowered in the middle of a drive keeps its glow, not the shafts)
     cam.updateMatrixWorld();
     if (cam.getWorldDirection(p).dot(this.sunward.set(l.dirX, l.dirY, l.dirZ)) < 0.2) return;
+    this.picture.sunUp = Math.min(1, Math.max(0, 0.5 + 0.5 * l.elevation));
     p.copy(cam.position).addScaledVector(this.sunward, 500).project(cam);
     sun.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, 0);
     sun.z = sunShown(sun.x, sun.y) * l.disc * (0.5 + 250 * l.mist) * (1 - this.cover) * (1 - (this.mist?.amount ?? 0)); // (in a tunnel the mountain is before it)

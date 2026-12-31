@@ -118,7 +118,7 @@ export const WORLD = {
   kdTubes: { value: 0 }, kdDecks: { value: 0 }, kdTube: { value: Array.from({ length: NEAR_WORKS }, () => new THREE.Vector4()) }, kdDeck: { value: Array.from({ length: NEAR_WORKS }, () => new THREE.Vector4()) }, kdTubeColor: v3(),
   /** Police (policeGlsl.ts): the paint of their cars, how many light bars are near (0: none is worked out), where each is and how far it reaches (one over the square of it), and its light in this moment. */
   kdLivery: { value: null as THREE.Texture | null }, kdBeacons: { value: 0 }, kdBeaconAt: { value: Array.from({ length: BEACONS }, () => new THREE.Vector4()) }, kdBeaconLit: { value: Array.from({ length: BEACONS }, () => new THREE.Vector3()) },
-  kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 },
+  kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 }, kdSmear: { value: 1 },
   /** Rain on the cars (paintDrops.ts). */
   ...DROPS,
 };
@@ -221,7 +221,7 @@ uniform float kdDecks;
 uniform vec4 kdDeck[ 2 ];
 uniform sampler2D kdMirror;
 uniform mat4 kdMirrorView;
-uniform float kdMirrorOn;
+uniform float kdMirrorOn, kdSmear;
 #endif
 varying vec3 vKdWorld;
 varying vec2 vKdLane;
@@ -291,6 +291,8 @@ vec3 kdSkyAt( vec3 d ) {
 }
 #ifdef KD_PAINT
 float kdInSun = 1.0; // how much of the sun gets past whatever stands between (kdCarShadow)
+/** How much of its surroundings a car mirrors where it lies in a shadow: the less the more sun there is to be shaded from (none in a tunnel, little in rain and by the moon). */
+float kdDimmed() { return 1.0 - ${(1 - SHADED).toFixed(2)} * ( 1.0 - kdInSun ) * kdSunShare * min( kdSun.g, 1.0 ); }
 /** What stands around a car, as its paint shows it: sky with its clouds, a dark line of trees and hills that slides by as the car drives, the road; roughness blurs it. */
 vec3 kdAround( vec3 d, float rough ) {
 	float w = mix( 0.012, 0.45, rough );
@@ -308,7 +310,7 @@ vec3 kdAround( vec3 d, float rough ) {
 		up = mix( up, kdSkyLow * 0.85 + kdSun * 0.09, 0.7 * ( 1.0 - kdCover ) * smoothstep( 0.48, 0.66, cloud ) * smoothstep( 0.02, 0.25, d.y ) );
 	} else line = 0.035 * sin( d.x * 9.0 + d.z * 5.0 ) + 0.015 * sin( d.x * 31.0 - d.z * 23.0 );
 	float band = ( d.y - 0.05 - line ) / ( 0.085 + w );
-	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( ( 1.0 - 0.72 * ( 1.0 - rough ) * exp( - band * band ) ) * mix( ${SHADED.toFixed(2)}, 1.0, kdInSun ) );
+	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( ( 1.0 - 0.72 * ( 1.0 - rough ) * exp( - band * band ) ) * kdDimmed() );
 }
 #ifdef KD_GLOSS
 /**
@@ -441,7 +443,7 @@ float kdSunShadow( sampler2DShadow map, vec2 size, float strength, float bias, f
 /** The edge of the shadow that a tree, a sign or a truck throws on a car, metres: as soft as beside it on the road. */
 export const CAR_SOFT = 0.22;
 /**
- * The same on a car: only what stands more than a metre above it, along the light, is asked for. What a car would throw on itself is left out: it
+ * The same on a car: only what stands more than a metre before it, along the light, is asked for. What a car throws on itself from nearer is left out: it
  * throws its shadow with a simpler model than the one that is seen, some centimetres in or out of it, and that came out as stripes on its doors.
  */
 const CAR_SHADOW = /* glsl */`
@@ -777,6 +779,9 @@ export const SKIN_LAMP = 3.6, SKIN_LAMP_DAY = 0.8;
 /** When the light is added up: lamps, mirrors, paint. At the edge of a triangle the numbers of its corners run on beyond them, over 1 and under 0, so paint holds them in bounds (kdLook): else a pixel there can come out as no number at all, and the glow makes a white spark of it. */
 const FRAGMENT_LIGHT = /* glsl */`
 	vec3 kdN = inverseTransformDirection( normal, viewMatrix );
+	#ifdef KD_PAINT
+	kdInSun = mix( 1.0, kdInSun, smoothstep( 0.0, 0.3, dot( kdN, kdSunDir ) ) ); // (what looks away from the sun is in the shadow of the car itself, not of a bridge: it mirrors as ever)
+	#endif
 	vec3 kdV = normalize( cameraPosition - vKdWorld );
 	float kdHeight = KD_HEIGHT;
 	#ifdef KD_PAINT
@@ -871,15 +876,15 @@ const FRAGMENT_LIGHT = /* glsl */`
 			vec2 kdUv = kdM.xy / kdM.w * 0.5 + 0.5 + kdWave * vec2( 0.8, 0.6 );
 			// (Each look takes in the whole way to the next one, as the card does for a road seen at a flat angle: with single points a lamp stood there as a row of dots.)
 			float kdLong = mix( 0.06, 0.018, kdPuddle ) * ( 0.7 + 0.6 * kdSoft.a );
-			vec2 kdAcross = vec2( 0.0012, 0.0 ), kdDown = vec2( 0.0, kdLong );
-			vec3 kdPic = textureGrad( kdMirror, kdUv, kdAcross, kdDown ).rgb * 0.44 + ( textureGrad( kdMirror, kdUv + kdDown, kdAcross, kdDown ).rgb + textureGrad( kdMirror, kdUv - kdDown, kdAcross, kdDown ).rgb ) * 0.28;
-			kdPic *= 1.0 + 1.2 * smoothstep( 0.06, 0.5, max( kdPic.r, max( kdPic.g, kdPic.b ) ) ); // (a lamp is far brighter than it is drawn: drawn out this long, little of it would be left)
+			vec2 kdAcross = vec2( 0.0012, 0.0 ), kdDown = vec2( 0.0, kdLong ), kdWay = kdDown * kdSmear;
+			vec3 kdPic = textureGrad( kdMirror, kdUv, kdAcross, kdWay ).rgb * 0.44 + ( textureGrad( kdMirror, kdUv + kdDown, kdAcross, kdWay ).rgb + textureGrad( kdMirror, kdUv - kdDown, kdAcross, kdWay ).rgb ) * 0.28;
+			kdPic *= 1.0 + 1.2 * min( kdLampColor.g, 1.0 ) * smoothstep( 0.06, 0.5, max( kdPic.r, max( kdPic.g, kdPic.b ) ) ); // (at night: a lamp is far brighter than it is drawn, and drawn out this long little of it would be left)
 			vec2 kdRim = smoothstep( vec2( 0.0 ), vec2( 0.04 ), kdUv ) * smoothstep( vec2( 1.0 ), vec2( 0.96 ), kdUv );
 			kdSeen = mix( kdSeen, kdPic, kdRim.x * kdRim.y );
 		}
-		// The mirrored picture already shows the lamps; what is left is their long smear on the rough asphalt.
+		// The mirrored picture shows the lamps themselves; this adds the long gleam of each on the rough asphalt.
 		if ( kdBeacons > 0.0 ) kdSeen += kdBeaconMirror( vKdWorld, kdR, 1.6, 14.0 ) * mix( 1.0, 0.3, kdMirrorOn );
-		if ( kdLampColor.g > 0.0 ) kdSeen += kdLampColor * ( mix( 1.9, 1.7, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
+		if ( kdLampColor.g > 0.0 ) kdSeen += kdLampColor * ( mix( 1.9, 1.4, kdMirrorOn ) * kdLampMirror( vKdLane, 0.0, normalize( reflect( -kdV, vec3( 0.0, 1.0, 0.0 ) ) + vec3( kdWave.x, 0.0, kdWave.y ) * 0.4 ), mix( 1.3, 0.6, kdPuddle ) ) );
 		float kdShare = clamp( kdFresnel * kdGloss * 1.25, 0.0, 0.92 );
 		outgoingLight = outgoingLight * ( 1.0 - kdShare ) + kdSeen * kdShare;
 		outgoingLight += kdSunHere * kdDisc * kdGloss * 0.5 * pow( max( dot( kdR, kdSunDir ), 0.0 ), mix( 60.0, 400.0, kdPuddle ) );
@@ -912,7 +917,6 @@ const FRAGMENT_LIGHT = /* glsl */`
 		#endif
 		kdOverRoad = max( abs( vViewPosition.z ) < 0.4 && abs( vViewPosition.x ) < 0.22 ? 0.34 : vViewPosition.y, 0.05 ); // (a wheel is a mesh around its own middle)
 		float kdUnderFacing = kdFacing, kdUnderSpec = kdSpec;
-		vec3 kdTurnX = dFdx( kdSheet ), kdTurnY = dFdy( kdSheet );
 		float kdTurns = min( dot( kdTurnX, kdTurnX ) + dot( kdTurnY, kdTurnY ), 0.6 ); // (an edge narrower than a pixel mirrors all that is round it at once: as if it were rough, else it is a row of dots)
 		float kdWhole = 1.0 - smoothstep( 0.02, 0.2, kdTurns ); // (and it has no flat angle of its own at which it would be white)
 		kdRough = min( 1.0, sqrt( kdRough * kdRough + kdTurns ) );
@@ -985,7 +989,7 @@ ${DROPS_SHARE}
 		// (What the lacquer shows of the sky is dark high up and brightest low over the hills, as in a photograph taken with a filter: so the paint keeps its colour on top, and a line of light runs along the shoulder.)
 		vec3 kdSeen = kdPolished( kdR, kdDull ) * mix( 1.0, 0.5, smoothstep( 0.2, 0.75, kdR.y ) );
 		outgoingLight = mix( outgoingLight, kdSeen + kdLampSeen * ( 1.3 - kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.8 ) );
-		outgoingLight += ( kdSkyLow * 0.8 + kdSkyTop * 0.2 + kdSun * ( 0.12 * kdDisc ) + kdLampColor * 0.25 ) * ( 2.2 * mix( ${SHADED.toFixed(2)}, 1.0, kdInSun ) * kdLine * ( 0.06 + 0.3 * kdLean ) * kdCoat * kdOpen * ( 1.0 - kdCover ) * ( 1.0 - kdDull ) * smoothstep( 0.1, 0.17, kdR.y ) * smoothstep( 0.42, 0.24, kdR.y ) );
+		outgoingLight += ( kdSkyLow * 0.8 + kdSkyTop * 0.2 + kdSun * ( 0.12 * kdDisc ) + kdLampColor * 0.25 ) * ( 2.2 * kdDimmed() * kdLine * ( 0.06 + 0.3 * kdLean ) * kdCoat * kdOpen * ( 1.0 - kdCover ) * ( 1.0 - kdDull ) * smoothstep( 0.1, 0.17, kdR.y ) * smoothstep( 0.42, 0.24, kdR.y ) );
 		if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 1.7, 0.06, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 1300.0, 10.0, kdDull ) ) + ( 1.0 - kdDull ) * ( 0.24 * pow( kdSpec, 150.0 ) + 0.05 * pow( kdSpec, 22.0 ) ) ) );
 		#else
 		// (Over metal flakes, where one looks straight at it, the lacquer mirrors so little that their broad picture does for it, too. So it does in a drop.)
@@ -1073,7 +1077,7 @@ const FRAGMENT_NORMAL = /* glsl */`
 
 /** The lacquer lies over a weave as a smooth sheet: only the metal under it follows the relief. */
 const GLOSS_NORMAL = /* glsl */`
-	vec3 kdSheet = normal;
+	vec3 kdSheet = normal, kdTurnX = dFdx( kdSheet ), kdTurnY = dFdy( kdSheet ); // (before a pixel of a faded car can be left out: after that they are not known)
 `;
 /** The relief of a picture, seen from the camera as `normal` is. (Low has none, and nothing to ask for.) */
 const SKIN_NORMAL = /* glsl */`
@@ -1287,8 +1291,8 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
       .replace('#include <fog_pars_fragment>', paint ? '' : '#include <fog_pars_fragment>')
       .replace('#include <shadowmap_pars_fragment>', paint ? THREE.ShaderChunk.shadowmap_pars_fragment.replace(SHADOW_AT, `uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n\t\t${SHADOW_AT.slice('varying '.length)}`) + CAR_SHADOW : '#include <shadowmap_pars_fragment>')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky;')
-      .replace('#include <normal_fragment_begin>', paint ? `${DROPS_STEPS}${PAINT_SHADOW}${PAINT_NORMAL}\n${FRAGMENT_COLOR}` : `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}${skin || coat ? GLOSS_NORMAL : ''}${skin ? SKIN_NORMAL : ''}`)
+      .replace('#include <normal_fragment_begin>', paint ? `${DROPS_STEPS}${PAINT_SHADOW}${PAINT_NORMAL}\n${skin || coat ? GLOSS_NORMAL : ''}${FRAGMENT_COLOR}` : `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}${skin ? SKIN_NORMAL : ''}`)
       .replace('#include <opaque_fragment>', `${FRAGMENT_LIGHT}\n#include <opaque_fragment>`);
     if (skin || coat) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_pars_fragment>', INNER_NORMAL(THREE.ShaderChunk.normal_pars_fragment));
     if (kind === 'road' || kind === 'decor') shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SUN_SHADOW}`);

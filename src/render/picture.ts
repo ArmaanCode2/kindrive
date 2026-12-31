@@ -118,6 +118,8 @@ export class Picture {
   private size: PictureSize = { width: 1, height: 1, scale: 1 };
   private readonly bloom: Bloom;
   private readonly shafts: Shafts;
+  /** How far the sun is up, 0..1, for its flare in the lens. */
+  set sunUp(v: number) { this.shafts.up = v; }
   private readonly soft: SoftFocus;
   private readonly depthShade: DepthShade;
   private readonly scene = new THREE.Scene();

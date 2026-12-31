@@ -37,7 +37,7 @@ function instanced(scene: THREE.Scene, geo: THREE.BufferGeometry, mat: THREE.Mat
   im.visible = false;
   im.frustumCulled = false;
   im.castShadow = false;
-  im.receiveShadow = false;
+  im.receiveShadow = true; // (no flash of the sun in a window under a bridge)
   scene.add(moving(im));
   return im;
 }
