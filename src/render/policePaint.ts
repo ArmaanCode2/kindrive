@@ -45,6 +45,8 @@ export interface Places {
   shield?: number;
   /** Where a bonnet is so flat that from low down nobody reads what is on it: the word again, on a board on the push bar, its middle at this height. */
   board?: number;
+  /** The push bar stands this much further ahead: the lip under the nose reaches further than the nose. */
+  ahead?: number;
   /** On doors so low that the word finds no room over the band, the band lies this much lower. */
   drop?: number;
   /** The number lies this far behind the light bar (left out: 0.5): a short roof ends in a step. */
@@ -61,6 +63,8 @@ export interface Places {
 const BY_HAND: Partial<Record<CarId, Partial<Places>>> = {
   wrangler: { side: { side: 'left', u: -0.135, v: 0.905, high: 0.205, sheet: false }, bonnet: { side: 'top', u: 0, v: 1.4975, high: 0.21, sheet: false, long: 2.36 }, boot: { side: 'rear', u: 0, v: 1.135, high: 0.105, sheet: false }, shield: 0.62, board: 0.755 },
   ferrari: { side: { side: 'left', u: 0.245, v: 0.578, high: 0.21, sheet: false }, bonnet: { side: 'top', u: 0.01, v: 1.62, high: 0.17, sheet: false }, drop: 0.06, number: 0.33, blades: 1.722 },
+  m4: { ahead: 0.02 },
+  amg: { number: 0.5 }, // (its roof is rounder at High than on the map it is measured on)
 };
 /** Where things go on this car: found on its bodywork, or set by hand. */
 export const placesOf = (m: Maps, id: CarId): Places => ({ ...found(m), ...BY_HAND[id] });

@@ -2,6 +2,8 @@
 // outside. The sky comes in through the glass, the sun throws the shadow of roof and doors over the seats and moves with
 // every bend, the street lamps sweep past at night, and chrome and glass mirror the sky ahead.
 import * as THREE from 'three';
+import type { CarId } from '../vehicle/cars';
+import { SKIN_PARS, SKIN_STEPS, SKIN_VERTEX, SKIN_VERTEX_PARS, skinOf } from './skins';
 import { PARS, WORLD } from './worldShading';
 
 /** What changes from frame to frame; shared by all parts of the cabin. */
@@ -30,7 +32,13 @@ attribute vec3 color;
 uniform vec3 uCoat;
 varying vec3 vAt, vIn, vTint, vLook, vStuff, vFace;
 varying float vCoat;
+#ifdef KD_SKIN
+${SKIN_VERTEX_PARS}
+#endif
 void main() {
+	#ifdef KD_SKIN
+${SKIN_VERTEX}
+	#endif
 	vStuff = position; vFace = abs( normal ); // (before it turns: the grain sits in the leather of the wheel)
 	vec4 at = vec4( position, 1.0 );
 	vec3 n = normal;
@@ -48,11 +56,22 @@ uniform vec4 uRoof, uDoor;
 uniform vec2 uLane;
 varying vec3 vAt, vIn, vTint, vLook, vStuff, vFace;
 varying float vCoat;
+#ifdef KD_SKIN
+${SKIN_PARS}
+#endif
 void main() {
+	vec3 own = vTint;
+	#ifdef KD_SKIN
+${SKIN_STEPS}	own = kdPictured( vTint, 1.0 - 0.7 * vLook.z );
+	#endif
 	// In a tunnel: its vault instead of the sky, no street lamps, and the sun only as far as it shines in (its own lamps are in uInside).
 	if ( kdTubes > 0.0 ) kdEnter( uLane + vAt.xz, 0.9 );
 	vec3 n = normalize( vIn );
 	if ( ! gl_FrontFacing ) n = -n;
+	#ifdef KD_SKIN
+	vec3 sheet = n; // (lacquer lies smooth over the weave)
+	if ( kdFine > 0.0 ) n = kdRelief( n, dFdx( vAt ), dFdy( vAt ) );
+	#endif
 	// Leather and soft plastic have a grain, 3 mm across, and are not quite the same all over. Glass, chrome and lacquer are smooth.
 	float grain = 1.0;
 	vec2 flat_ = vFace.y > max( vFace.x, vFace.z ) ? vStuff.xz : vFace.x > vFace.z ? vStuff.zy : vStuff.xy;
@@ -85,15 +104,23 @@ void main() {
 	float near = min( abs( vAt.y - uDoor.z ), 0.4 );
 	light += uGlow * ( exp( -near * 16.0 ) * step( 0.25, max( vAt.z, abs( vAt.x ) - 0.4 ) ) );
 	// (Cloth and leather in here are lighter than the same stuff in the dark of a car seen from outside.)
-	vec3 c = ( vTint * ( 1.5 * grain ) + 0.012 * ( 1.0 - vLook.x ) ) * light * ( 1.0 - 0.6 * vLook.x );
+	vec3 c = ( own * ( 1.5 * grain ) + 0.012 * ( 1.0 - vLook.x ) ) * light * ( 1.0 - 0.6 * vLook.x );
 	// What shines mirrors the sky ahead and overhead, as far as it is seen from here.
 	vec3 r = reflect( -v, n );
 	float facing = clamp( dot( n, v ), 0.0, 1.0 ), fresnel = 0.04 + 0.96 * pow( 1.0 - facing, 5.0 );
 	float seen = smoothstep( -0.15, 0.55, max( r.z, abs( r.x ) - 0.2 ) ) * smoothstep( -0.25, 0.1, r.y ) * mix( 0.2, 1.0, open );
 	vec3 sky = mix( uInside * 0.12, kdSkyAt( normalize( uTurn * vec3( r.x, max( r.y, 0.02 ), r.z ) ) ), seen );
 	float gloss = vCoat * vCoat;
+	#ifdef KD_SKIN
+	// The lacquer over carbon and trims, sharp, with the sun and the lamps in it.
+	vec3 over = reflect( -v, sheet );
+	float straight = clamp( dot( sheet, v ), 0.0, 1.0 ), glossy = 0.07 + 0.8 * pow( 1.0 - straight, 4.0 ), there = smoothstep( -0.15, 0.55, max( over.z, abs( over.x ) - 0.2 ) ) * smoothstep( -0.25, 0.1, over.y ) * mix( 0.35, 1.0, open );
+	vec3 bright = mix( uInside * 0.14, kdSkyAt( normalize( uTurn * vec3( over.x, max( over.y, 0.02 ), over.z ) ) ) * 1.25, there );
+	c = mix( c, bright, min( 0.8, glossy * gloss ) );
+	#else
 	c = mix( c, sky, min( 0.8, fresnel * gloss * 0.8 ) );
-	c += vTint * sky * ( vLook.x * ( 1.0 - 0.5 * vLook.y ) * 1.1 );
+	#endif
+	c += own * sky * ( vLook.x * ( 1.0 - 0.5 * vLook.y ) * 1.1 );
 	// Leather and plastic: a soft sheen at a flat angle.
 	c += uInside * ( 0.05 * pow( 1.0 - facing, 3.0 ) * ( 1.0 - gloss ) * open * deep );
 	gl_FragColor = vec4( c, 1.0 );
@@ -101,10 +128,10 @@ void main() {
 	#include <colorspace_fragment>
 }`;
 
-/** `moves`: the part turns inside the car (the steering wheel): `uPart` takes it to the car's axes. */
-export function interiorMaterial(side: THREE.Side = THREE.FrontSide, moves = false): THREE.ShaderMaterial {
+/** `moves`: the part turns inside the car (the steering wheel): `uPart` takes it to the car's axes. `skin`: of this car, which has pictures; `part`: that of the material for all others. */
+export function interiorMaterial(side: THREE.Side = THREE.FrontSide, moves = false, skin?: CarId, part?: THREE.IUniform): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    vertexShader: (moves ? 'uniform mat4 uPart;\n#define MOVES\n' : '') + VERTEX, fragmentShader: PARS.replace(/(flat )?varying [^\n]*\n/g, '') + FRAGMENT,
-    uniforms: { ...WORLD, ...INSIDE, ...(moves ? { uPart: { value: new THREE.Matrix4() } } : {}) }, side,
+    vertexShader: (skin ? '#define KD_SKIN\n' : '') + (moves ? 'uniform mat4 uPart;\n#define MOVES\n' : '') + VERTEX, fragmentShader: (skin ? '#define KD_SKIN\n' : '') + PARS.replace(/(flat )?varying [^\n]*\n/g, '') + FRAGMENT,
+    uniforms: { ...WORLD, ...INSIDE, ...(skin ? skinOf(skin) : {}), ...(moves ? { uPart: part ?? { value: new THREE.Matrix4() } } : {}) }, side,
   });
 }

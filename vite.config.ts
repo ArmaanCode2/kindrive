@@ -105,7 +105,7 @@ function sizeLimits(): Plugin {
     apply: 'build',
     writeBundle(_options, bundle) {
       const files: Record<string, number> = {};
-      for (const [name, f] of Object.entries(bundle)) if (/\.(js|css|wasm|woff2|html)$/.test(name)) files[name] = gzipSync(f.type === 'chunk' ? f.code : f.source).length;
+      for (const [name, f] of Object.entries(bundle)) if (/\.(js|css|wasm|woff2|html|webp)$/.test(name)) files[name] = gzipSync(f.type === 'chunk' ? f.code : f.source).length;
       const over = tooBig(files, [...firstVisit]);
       if (over.length > 0) throw new Error(`Too big for players (tools/sizeLimits.ts):\n  ${over.join('\n  ')}`);
       console.info(`first visit: ${Math.round(firstVisitSize(files, [...firstVisit]) / 1000)} kB, with the biggest car`);
@@ -115,6 +115,7 @@ function sizeLimits(): Plugin {
 
 // (An object, not a function: vitest.bots.config.ts builds on it.)
 export default defineConfig({
+  ...(process.env.VITE_CACHE ? { cacheDir: process.env.VITE_CACHE } : {}), // (a second working copy that shares node_modules needs a cache of its own)
   define: {
     __KINDRIVE_BUILD__: JSON.stringify(BUILD),
   },

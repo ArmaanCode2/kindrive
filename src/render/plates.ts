@@ -57,6 +57,14 @@ export const PLACES: Readonly<Record<CarId, { front: PlatePlace; rear: PlatePlac
   nano: {
     front: { y: 0.487, lean: 0, wide: 0.46, z: [1.541, 1.541, 1.541, 1.54] }, rear: { y: 0.5, lean: 0, wide: 0.46, z: [1.535, 1.535, 1.535, 1.529] }, police: { y: 0.45, lean: 0, wide: 0.42, z: same(1.608) },
   },
+  // (In front low down, before the edge of the lip, as the model has none and its grille is to be seen; the rear one on the black holder it has.)
+  m4: {
+    front: { y: 0.245, lean: -0.12, wide: 0.42, z: [2.363, 2.362, 2.362, 2.359] }, rear: { y: 0.748, lean: 0.19, wide: 0.42, z: [2.22, 2.219, 2.218, 2.213] }, police: { y: 0.42, lean: 0, wide: 0.42, z: same(2.461) },
+  },
+  // (In front under the star. Behind on the edge of the diffuser, on a board of its own: every place higher up has lettering on it.)
+  amg: {
+    front: { y: 0.22, lean: 0, wide: 0.42, z: [2.2087, 2.2088, 2.2085, 2.175] }, rear: { y: 0.362, lean: 0, wide: 0.42, z: [2.2927, 2.2925, 2.2875, 2.2875] }, police: { y: 0.42, lean: 0, wide: 0.42, z: same(2.33) },
+  },
   ferrari: {
     front: { y: 0.285, lean: 0, wide: 0.46, z: same(2.239) }, rear: { y: 0.4, lean: 0.13, wide: 0.46, z: [2.277, 2.275, 2.27, 2.258] }, police: { y: 0.42, lean: 0, wide: 0.42, z: same(2.356) },
   },

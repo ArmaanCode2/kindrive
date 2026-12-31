@@ -19,8 +19,10 @@ import { BARRIER_WALLS } from '../world/chunkGeometry';
 import { SHAPES } from '../vehicle/shapes';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { LOOKS, lookOf, playerCar, trafficCar } from './carModel';
-import { readyLevel } from './playerModels';
+import { readyLevel, shownAs } from './playerModels';
+import { worn } from './playerColors';
 import { policed } from './policeGlsl';
+import { coatOf } from './skins/coat';
 import { moving, showInstances } from './uploads';
 import { dented } from './worldShading';
 
@@ -272,13 +274,13 @@ export class GhostWreckView {
   private readonly c = new THREE.Color();
   private readonly dentC = new THREE.Color();
 
-  constructor(parent: THREE.Object3D, capacityPerKind = 8, material: THREE.Material = new THREE.MeshLambertMaterial({
+  constructor(parent: THREE.Object3D, capacityPerKind = 8, private readonly material: THREE.Material = new THREE.MeshLambertMaterial({
     vertexColors: true, opacity: GHOST_OPACITY,
   })) {
     const geos = LOOKS.map((look, i) => lowered(trafficCar(look).near, trafficRestHeight(SLOT_OF_LOOK[i])));
     for (const id of CAR_IDS) geos.push(playerCar(id).whole);
-    for (const geo of geos) {
-      const im = new THREE.InstancedMesh(geo, material, capacityPerKind);
+    for (const [i, geo] of geos.entries()) {
+      const im = new THREE.InstancedMesh(geo, i < LOOKS.length ? material : coatOf(material, playerCar(CAR_IDS[i - LOOKS.length]).id), capacityPerKind);
       im.count = 0;
       im.visible = false;
       im.frustumCulled = false;
@@ -294,7 +296,8 @@ export class GhostWreckView {
   /** The players' cars in the detail of the quality level (0 High to 2 Low), as far as it is here. */
   setDetail(level: number): void {
     CAR_IDS.forEach((id, i) => {
-      this.meshes[LOOKS.length + i].geometry = playerCar(id, readyLevel(id, level)).whole;
+      const as = shownAs(id), car = playerCar(as, readyLevel(as, level)), im = this.meshes[LOOKS.length + i];
+      im.geometry = car.whole; im.material = coatOf(this.material, car.id);
     });
   }
 
@@ -319,7 +322,7 @@ export class GhostWreckView {
 
   /** A player's car, its front pushed in: its body origin and rotation (render coordinates), body colour; `police`: the slot of a police car, or -1. False if full. */
   addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number, car: CarId = DEFAULT_CAR, police = -1): boolean {
-    const kind = CAR_IDS.indexOf(car), c = this.dent(this.c.set(color), 1, 0);
+    const kind = CAR_IDS.indexOf(car), c = this.dent(this.c.set(worn(shownAs(car), color, police >= 0)), 1, 0);
     if (police >= 0) c.r = policed(c.r, kind, police, true);
     return this.put(LOOKS.length + kind, pos, rot, c);
   }

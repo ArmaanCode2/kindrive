@@ -10,13 +10,32 @@ import { SHAPES } from '../vehicle/shapes';
 
 /** Where the eye goes from where it is looking ahead: in front toward the middle of the car and back, in the back only forward. */
 const LEAN: Readonly<Record<CarId, readonly [middle: number, back: number, forward: number]>> = {
-  swift: [0.2, 0.2, 0.2], fortuner: [0.27, 0.44, 0.1], brz: [0.21, 0.27, 0.08], porsche: [0.18, 0.28, 0.04], m8: [0.25, 0.21, 0.08], scorpio: [0.22, 0.21, 0.16], alto: [0.19, 0.24, 0.2], wrangler: [0.27, 0.3, 0.14], nano: [0.21, 0.4, 0.2], ferrari: [0.2, 0.22, 0.17],
+  swift: [0.2, 0.2, 0.2], fortuner: [0.27, 0.44, 0.1], brz: [0.21, 0.27, 0.08], porsche: [0.18, 0.28, 0.04], m8: [0.25, 0.21, 0.08], scorpio: [0.22, 0.21, 0.16], alto: [0.19, 0.24, 0.2], wrangler: [0.27, 0.3, 0.14], nano: [0.21, 0.4, 0.2], ferrari: [0.2, 0.22, 0.17], m4: [0.2, 0.22, 0.12], amg: [0.2, 0.24, -0.01],
 };
+/** Seats of a race car are leant far back: so far behind its place on an upright seat the neck of whoever sits there is, m (in front, in the back). The hips stay. */
+const LEANT: Partial<Record<CarId, readonly [front: number, rear: number]>> = { amg: [0.25, 0] };
+export const leanBack = (car: CarId, seat: number): number => LEANT[car]?.[seat > 1 ? 1 : 0] ?? 0;
+/** Whoever leans so far back has the legs out ahead and the feet up on the plate before the pedals: what is a metre ahead of the hips lies so much higher, m (in front, in the back). */
+const LEGS: Partial<Record<CarId, readonly [front: number, rear: number]>> = { amg: [0.28, 0] };
+export const legsUp = (car: CarId, seat: number): number => LEGS[car]?.[seat > 1 ? 1 : 0] ?? 0;
 /**
  * In front it begins at the first angle and is done at the second: first to the middle, then back, or the head would go through the
  * headrest. Whoever looks at the road, out of the window or at the neighbour stays where they are.
  */
 const OVER = [1.4, 2.25], BACK = [1.6, 2.65];
+/**
+ * The driver's seat of a race car has wings beside the head. To see the neighbour one has to come out ahead of them, `ahead` m, from the first angle of `out` to the second; only then is there
+ * a way over to the middle and back between the seats (`over`, `back`: as OVER and BACK; `middle`, `far`: how far, as in LEAN; `own`: as OWN_SIDE). Over the shoulder in the middle that begins
+ * `later`, or they would be in the neighbour's face when they only want to talk; and there one can turn as far as `round`: seen from between the seats the one right behind is further round.
+ * The seat beside it has no wings, but who sits there has to look past those of the driver.
+ */
+interface Wings { ahead: number; out: readonly [number, number]; over: readonly [number, number]; back: readonly [number, number]; later: number; round: number; middle: number; far: number; own: number }
+const WINGS: Partial<Record<CarId, readonly [driver: Wings, front: Wings]>> = {
+  amg: [
+    { ahead: 0.13, out: [1.4, 1.75], over: [1.4, 2.1], back: [1.9, 2.5], later: 0.15, round: 3.85, middle: 0.355, far: 0.18, own: 0.035 },
+    { ahead: 0.13, out: [1.4, 1.75], over: [1.5, 2.25], back: [1.7, 2.5], later: 0, round: 3.5, middle: 0.234, far: 0.18, own: 0.15 },
+  ],
+};
 /** In the back they lean forward from the first to the second angle, and sit back again when they turn on to their neighbour. */
 const ON = [0.05, 0.5], OFF = [0.9, 1.5];
 /** To see the one right before them they also lean this far to the middle, m. */
@@ -45,7 +64,8 @@ const side = (car: CarId, seat: number): number => (SHAPES[car].seats[seat] ?? S
 
 /** Somebody in `seat` whose head points to `yaw`. */
 export function posture(car: CarId, seat: number, yaw: number, out: Posture): Posture {
-  const far = Math.abs(yaw), way = Math.sign(yaw), over = soft(far, OVER), [middle, back, forward] = LEAN[car], x = side(car, seat), inward = -Math.sign(x);
+  const [middle, back, forward] = LEAN[car], x = side(car, seat), inward = -Math.sign(x), wings = WINGS[car]?.[seat];
+  const far = Math.abs(yaw), way = Math.sign(yaw), late = wings && yaw * x < 0 ? far - wings.later : far, over = soft(late, wings ? wings.over : OVER);
   out.x = out.z = out.neckX = out.neckZ = 0;
   out.share = over;
   out.body = way * BODY_MOST * over;
@@ -57,11 +77,12 @@ export function posture(car: CarId, seat: number, yaw: number, out: Posture): Po
     if (yaw * x > 0) out.x = inward * PAST * k;
     return out;
   }
+  if (wings) out.z = out.neckZ = wings.ahead * soft(far, wings.out);
   if (over === 0) return out;
-  out.x = inward * middle * over;
-  out.z = -back * soft(far, BACK);
+  out.x = inward * (wings ? wings.middle : middle) * over;
+  out.z = wings ? out.z - (wings.ahead + wings.far) * soft(late, wings.back) : -back * soft(far, BACK);
   // (The eye goes round the neck as the head turns: the neck needs to go only the rest of the way.)
-  out.neckX = inward * Math.min((Math.abs(x) - OWN_SIDE) * over, inward * (out.x - over * EYE_AHEAD * Math.sin(out.head)));
+  out.neckX = inward * Math.min((Math.abs(x) - (wings ? wings.own : OWN_SIDE)) * over, inward * (out.x - over * EYE_AHEAD * Math.sin(out.head)));
   out.neckZ = out.z + over * EYE_AHEAD * (1 - Math.cos(out.head));
   return out;
 }
@@ -74,6 +95,6 @@ export function posture(car: CarId, seat: number, yaw: number, out: Posture): Po
 export const tubOf = (car: CarId): { x: number; y: number; z: number } => ({ x: SHAPES[car].width / 2 - 0.03, y: -0.52, z: SHAPES[car].length / 2 - 0.2 });
 
 /** How far whoever sits there can turn to the left (`way` 1) or the right (-1), rad. */
-export const turnLimit = (car: CarId, seat: number, way: number): number => (seat > 1 ? LIMIT.rear : way * side(car, seat) > 0 ? LIMIT.window : LIMIT.middle);
+export const turnLimit = (car: CarId, seat: number, way: number): number => (seat > 1 ? LIMIT.rear : way * side(car, seat) > 0 ? LIMIT.window : WINGS[car]?.[seat]?.round ?? LIMIT.middle);
 /** Up (`way` 1) and down (-1), rad: less of it behind oneself, where the others would only leave the picture. */
 export const pitchLimit = (yaw: number, way: number): number => { const k = soft(Math.abs(yaw), BACK); return way > 0 ? 0.6 - 0.2 * k : 0.9 - 0.4 * k; };

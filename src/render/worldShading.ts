@@ -12,13 +12,14 @@
 // - Paint and glass mirror sky and lamps the same way.
 import * as THREE from 'three';
 import { lampOff } from '../world/lamps';
-import { ASPHALT_INNER, CORNERS } from '../world/chunkGeometry';
+import { ASPHALT_INNER, BARRIER_WALLS, CORNERS } from '../world/chunkGeometry';
 import { ROAD, ROAD_LINE, roadLineFrom, type Road } from '../world/road';
 import { BRIDGE, NEAR_WORKS, TUNNEL, worksAround } from '../world/works';
 import type { Light } from './atmosphere';
 import { noiseTexture } from './noise';
 import { DROPS, DROPS_BEND, dropsGlint, DROPS_LENS, DROPS_PARS, DROPS_SHARE, DROPS_STEPS, onCar } from './paintDrops';
 import { BADGE_SETS, BEACON_LIGHT, BEACONS, POLICE_COLOR, POLICE_VERTEX } from './policeGlsl';
+import { SKIN_PARS, SKIN_STEPS, SKIN_VERTEX, SKIN_VERTEX_PARS, type SkinUniforms } from './skins';
 import { DECK_COLOR, TUBE_LAMPS, TUBE_LIGHT, WORKS_COLOR } from './worksGlsl';
 
 /**
@@ -299,6 +300,40 @@ vec3 kdAround( vec3 d, float rough ) {
 	float band = ( d.y - 0.05 - line ) / ( 0.085 + w );
 	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( 1.0 - 0.72 * ( 1.0 - rough ) * exp( - band * band ) );
 }
+#ifdef KD_SKIN
+/**
+ * The same as the polished paint of a show car has it: near by the road with its lines, the wall in the middle and the rail outside, each where it stands, so that they run along
+ * the doors as the car drives; and what is bright in the sky brighter still, as it is beside a screen's white.
+ */
+float kdOverRoad = 0.6; // how high over the road the place is
+vec3 kdPolished( vec3 d, float rough ) {
+	vec3 c = kdAround( d, rough );
+	if ( kdFine > 0.0 && kdCover < 1.0 && rough < 0.6 ) {
+		float high = kdOverRoad, own = abs( vKdBeside ), out_ = d.x * sign( vKdBeside ), clear = ( 1.0 - kdCover ) * ( 1.0 - rough * 1.6 );
+		vec3 lit = kdSkyLow * 0.62 + kdSkyTop * 0.2 + kdSun * ( 0.3 * kdDisc * kdSunShare * max( kdSunDir.y, 0.15 ) );
+		if ( d.y < -0.012 ) {
+			float t = high / - d.y, x = own + out_ * t, wide = 0.075 + 0.012 * t + rough * 0.25, fade = clear * smoothstep( 46.0, 10.0, t ) * step( 0.6, x );
+			vec2 at = abs( x - vec2( ${(ROAD.innerEdge + ROAD.laneWidth).toFixed(2)}, ${(ROAD.innerEdge + 2 * ROAD.laneWidth).toFixed(2)} ) );
+			float dash = smoothstep( 1.5 + wide, 1.5 - wide, abs( mod( vKdWorld.z + d.z * t, 12.0 ) - 1.5 ) );
+			vec2 line = smoothstep( vec2( wide * 1.5 ), vec2( wide * 0.4 ), at );
+			c = mix( c, lit * 0.8, max( line.x, line.y ) * dash * fade ); // (only the dashes: a line without an end looks like a stripe painted on the car)
+		}
+		float away = abs( out_ );
+		if ( away > 0.06 ) {
+			bool inward = out_ < 0.0;
+			float t = ( inward ? own - ${BARRIER_WALLS[0].halfWidth.toFixed(2)} : ${(-BARRIER_WALLS[2].offset - BARRIER_WALLS[2].halfWidth).toFixed(2)} - own ) / away, y = high + d.y * t, edge = 0.012 + 0.006 * t + 0.3 * rough;
+			if ( t > 0.0 && t < 60.0 ) {
+				float wall = inward ? smoothstep( - edge, edge, y ) * smoothstep( ${(2 * BARRIER_WALLS[0].halfHeight).toFixed(2)} + edge, ${(2 * BARRIER_WALLS[0].halfHeight).toFixed(2)} - edge, y ) : smoothstep( 0.45 - edge, 0.45 + edge, y ) * smoothstep( 0.76 + edge, 0.76 - edge, y );
+				vec3 stuff = inward ? lit * mix( 0.36, 0.66, clamp( y * 1.2, 0.0, 1.0 ) ) : lit * ( 0.5 + 0.42 * smoothstep( 0.09, 0.03, abs( y - 0.67 ) ) );
+				c = mix( c, stuff, wall * clear * smoothstep( 60.0, 25.0, t ) );
+			}
+		}
+	}
+	c *= mix( 0.2 + 0.7 * rough, 1.0, smoothstep( -0.25 - rough, 0.02 + rough, d.y ) );
+	float white = dot( c, vec3( 0.3, 0.5, 0.2 ) );
+	return mix( vec3( white ), c, 0.6 ) * ( 1.0 + 0.6 * smoothstep( 0.6, 1.2, white ) );
+}
+#endif
 #endif
 /** Light of one lamp: drop metres below it, dx beside it and dz along the road from it. */
 float kdLampPart( float drop, float dx, float dz ) {
@@ -733,6 +768,8 @@ const FRAGMENT_COLOR = /* glsl */`
 	#endif
 `;
 
+/** How brightly the lamps of a car with pictures burn, by night and at least by day: they are to stand out (the owner, 2026-12-31). */
+export const SKIN_LAMP = 3.6, SKIN_LAMP_DAY = 0.8;
 /** When the light is added up: lamps, mirrors, paint. At the edge of a triangle the numbers of its corners run on beyond them, over 1 and under 0, so paint holds them in bounds (kdLook): else a pixel there can come out as no number at all, and the glow makes a white spark of it. */
 const FRAGMENT_LIGHT = /* glsl */`
 	vec3 kdN = inverseTransformDirection( normal, viewMatrix );
@@ -853,10 +890,35 @@ const FRAGMENT_LIGHT = /* glsl */`
 		vec3 kdLook = clamp( vKdFinish.xyz, 0.0, 1.0 );
 		float kdCoat = clamp( vKdSurface.x, 0.0, 1.0 ), kdMetal = kdLook.x * kdFlakes, kdRough = kdLook.y, kdOpen = 1.0 - kdLook.z;
 		float kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 ), kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
+		#ifdef KD_SKIN
+		// From here on kdN is the lacquer, a smooth sheet; the metal under it keeps the weave.
+		vec3 kdUnderR = kdR;
+		kdOverRoad = max( abs( vViewPosition.z ) < 0.4 && abs( vViewPosition.x ) < 0.22 ? 0.34 : vViewPosition.y, 0.05 ); // (a wheel is a mesh around its own middle)
+		float kdUnderFacing = kdFacing, kdUnderSpec = kdSpec;
+		vec3 kdTurnX = dFdx( kdSheet ), kdTurnY = dFdy( kdSheet );
+		float kdTurns = min( dot( kdTurnX, kdTurnX ) + dot( kdTurnY, kdTurnY ), 0.6 ); // (an edge narrower than a pixel mirrors all that is round it at once: as if it were rough, else it is a row of dots)
+		float kdWhole = 1.0 - smoothstep( 0.02, 0.2, kdTurns ); // (and it has no flat angle of its own at which it would be white)
+		kdRough = min( 1.0, sqrt( kdRough * kdRough + kdTurns ) );
+		kdN = inverseTransformDirection( kdSheet, viewMatrix ); kdR = reflect( - kdV, kdN );
+		kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 ); kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
+		#endif
 		vec3 kdLampSeen = vec3( 0.0 ), kdBroad = vec3( 0.0 );
 		if ( kdLampColor.g > 0.0 ) kdLampSeen = kdLampColor * ( 1.3 * ( 1.0 - kdCover ) * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
 		if ( kdBeacons > 0.0 ) kdLampSeen += kdBeaconMirror( vKdWorld, kdR, 5.0, 60.0 ) * 1.5;
 ${DROPS_BEND}		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
+		#ifdef KD_SKIN
+		// (Chrome in a grille or a lamp sees little sky and shines all the same: it mirrors what is round it. At a flat angle every metal is white.)
+		if ( kdMetal > 0.0 ) {
+			float kdFlat5 = 1.0 - kdUnderFacing; kdFlat5 *= kdFlat5 * kdFlat5 * kdFlat5 * kdFlat5;
+			vec3 kdBase = diffuseColor.rgb * mix( mix( 0.5, 0.9, 1.0 - kdRough ), 1.0, kdUnderFacing );
+			kdBase = max( mix( vec3( dot( kdBase, vec3( 0.3, 0.55, 0.15 ) ) ), kdBase, 1.0 + 0.9 * kdCoat ), 0.0 ); // (deep under the lacquer: a colour looks fuller through it)
+			kdBase += ( max( vec3( 1.0 - kdRough ), kdBase ) - kdBase ) * ( kdWhole * kdFlat5 * 0.8 * ( 1.0 - kdCoat ) );
+			outgoingLight *= ( 1.0 - 0.88 * kdMetal ) * mix( 1.0, 0.3, kdCoat );
+			vec3 kdBack = kdPolished( kdUnderR, kdRough ) * ( mix( 1.3, 1.0, kdDisc ) * mix( 1.3, 1.8, kdCoat ) ) + kdLampSeen * ( 1.0 - kdRough ) * 1.4 + kdLocal * ( 0.24 + 0.2 * kdCoat ) + kdLampColor * ( 0.05 * ( 1.0 - kdCover ) * ( 0.6 + 0.4 * kdN.y ) ); // (and the lamps' light lies on it)
+			if ( kdDisc > 0.0 ) kdBack += kdSunHere * ( kdDisc * ( ( 0.2 + 0.9 * ( 1.0 - kdRough ) ) * pow( kdUnderSpec, mix( 320.0, 9.0, kdRough ) ) + 0.35 * ( 1.0 - kdRough ) * pow( kdUnderSpec, 24.0 ) ) );
+			outgoingLight += kdBase * ( kdMetal * mix( 0.68, 1.0, kdOpen ) ) * kdBack;
+		}
+		#else
 		if ( kdMetal > 0.0 ) {
 			// The flakes lie flat: looked at from the side the colour is deeper.
 			vec3 kdBase = diffuseColor.rgb * mix( 0.36, 1.0, kdFacing );
@@ -866,19 +928,40 @@ ${DROPS_BEND}		// Metal flakes under the lacquer: a broad picture of the surroun
 			if ( kdDisc > 0.0 ) kdBack += kdSunHere * ( kdDisc * ( 0.16 + 0.5 * ( 1.0 - kdRough ) ) * pow( kdSpec, mix( 180.0, 7.0, kdRough ) ) ); // (no disc by night and in rain)
 			outgoingLight += kdBase * ( kdMetal * mix( 0.45, 1.0, kdOpen ) ) * kdBack;
 		}
+		#endif
 ${DROPS_LENS}		// The lacquer itself: a sharp mirror, weak from above and strong at a flat angle. Rubber and plastic have a dull one.
 		float kdShare = ( 0.045 + 0.7 * pow( 1.0 - kdFacing, 5.0 ) ) * kdCoat * mix( 0.25, 1.0, kdOpen ), kdDull = kdMetal > 0.0 ? 0.0 : kdRough;
-${DROPS_SHARE}		// (Over metal flakes, where one looks straight at it, the lacquer mirrors so little that their broad picture does for it, too. So it does in a drop.)
+		#ifdef KD_SKIN
+		if ( kdMetal > 0.0 ) kdDull = sqrt( kdTurns );
+		#endif
+		#ifdef KD_SKIN
+		float kdLean = kdWhole * pow( 1.0 - kdFacing, 5.0 );
+		kdShare = ( 0.05 + 0.8 * kdLean ) * kdCoat * mix( 0.55, 1.0, kdOpen );
+		#endif
+${DROPS_SHARE}
+		#ifdef KD_SKIN
+		// Sharp from every side, and the sun in it as a hard spark with a soft one round it.
+		// (What the lacquer shows of the sky is dark high up and brightest low over the hills, as in a photograph taken with a filter: so the paint keeps its colour on top, and a line of light runs along the shoulder.)
+		vec3 kdSeen = kdPolished( kdR, kdDull ) * mix( 1.0, 0.5, smoothstep( 0.2, 0.75, kdR.y ) );
+		outgoingLight = mix( outgoingLight, kdSeen + kdLampSeen * ( 1.3 - kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.8 ) );
+		outgoingLight += ( kdSkyLow * 0.8 + kdSkyTop * 0.2 + kdSun * ( 0.12 * kdDisc ) + kdLampColor * 0.25 ) * ( 2.2 * ( 0.06 + 0.3 * kdLean ) * kdCoat * kdOpen * ( 1.0 - kdCover ) * ( 1.0 - kdDull ) * smoothstep( 0.1, 0.17, kdR.y ) * smoothstep( 0.42, 0.24, kdR.y ) );
+		if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 1.7, 0.06, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 1300.0, 10.0, kdDull ) ) + ( 1.0 - kdDull ) * ( 0.24 * pow( kdSpec, 150.0 ) + 0.05 * pow( kdSpec, 22.0 ) ) ) );
+		#else
+		// (Over metal flakes, where one looks straight at it, the lacquer mirrors so little that their broad picture does for it, too. So it does in a drop.)
 		float kdSharp = kdMetal > 0.0 ? clamp( kdShare * 22.0 - 1.5, 0.0, 1.0 ) * ( 1.0 - kdBead ) : 1.0;
 		if ( kdSharp > 0.0 ) kdBroad = mix( kdBroad, kdAround( kdR, kdDull ), kdSharp );
 		outgoingLight = mix( outgoingLight, kdBroad + kdLampSeen * ( 1.0 - 0.8 * kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.6 ) );
 		if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 0.9, 0.05, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 900.0, 10.0, kdDull ) ) + 0.1 * ( 1.0 - kdDull ) * pow( kdSpec, 90.0 ) ) );
+		#endif
 ${dropsGlint(LAMP)}
 		#ifndef KD_GLASS
 		if ( kdEdgeOn > 0.0 ) {
 			// The edge of light: as thin as where the body turns away from us. Most of it in the car's own colour, so that one still tells whose car it is; and less where a lamp shines on it.
 			float kdEdge = 1.0 - kdFacing;
 			kdEdge *= kdEdge; kdEdge *= kdEdge * kdOpen * kdCoat * ( 1.0 - kdCover ); // (what is inside has no lacquer)
+			#ifdef KD_SKIN
+			kdEdge *= kdWhole;
+			#endif
 			float kdLate = clamp( kdLampColor.g * 0.66, 0.0, 1.0 );
 			vec3 kdCool = ( kdSkyMid * 1.8 + kdSkyLow * 0.6 + kdSun * ( 0.4 * kdLate ) ) / ( 1.0 + 5.0 * kdLocal.g );
 			vec3 kdTint = mix( vec3( 1.0 ), diffuseColor.rgb / max( max( diffuseColor.r, diffuseColor.g ), max( diffuseColor.b, 0.08 ) ), 0.8 );
@@ -894,7 +977,20 @@ ${dropsGlint(LAMP)}
 		}
 		#endif
 		// Lamps burn by day too, as cars do now: bright enough to be seen, not to dazzle.
+		#ifdef KD_SKIN
+		// (Glints are held down to about twice white: of a thin edge that is far brighter one sees every step.)
+		vec3 kdOver = max( outgoingLight - 1.0, 0.0 );
+		outgoingLight = min( outgoingLight, 1.0 ) + kdOver / ( 1.0 + 0.8 * kdOver );
+		// A lamp that burns has its own colour, not that of the light laid over its chrome: white or red, or what its picture says.
+		float kdBurns_ = clamp( max( vKdSurface.y, vKdSurface.z ), 0.0, 1.0 );
+		if ( kdBurns_ > 0.0 ) {
+			float kdTop = max( max( diffuseColor.r, diffuseColor.g ), max( diffuseColor.b, 0.001 ) ), kdPure = smoothstep( 0.35, 0.8, 1.0 - min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) / kdTop );
+			vec3 kdHue = mix( vKdSurface.y >= vKdSurface.z ? vec3( 1.0, 0.95, 0.87 ) : vec3( 1.0, 0.018, 0.024 ), diffuseColor.rgb / kdTop, kdPure );
+			outgoingLight = mix( outgoingLight, kdHue * ( ${SKIN_LAMP.toFixed(1)} * max( kdCarLights, ${SKIN_LAMP_DAY.toFixed(2)} ) ), kdBurns_ );
+		}
+		#else
 		outgoingLight += vec3( 2.4, 2.25, 2.0 ) * ( vKdSurface.y * max( kdCarLights, 0.42 ) ) + vec3( 2.6, 0.05, 0.06 ) * ( vKdSurface.z * max( kdCarLights, 0.22 ) );
+		#endif
 		outgoingLight = max( outgoingLight, vec3( 0.0 ) );
 		#ifdef KD_STILL
 		if ( vKdPolice.w < - 0.5 ) outgoingLight += vKdPolice.rgb;
@@ -930,6 +1026,12 @@ const FRAGMENT_NORMAL = /* glsl */`
 	#ifdef KD_ROAD
 	normal = normalize( normal + ( viewMatrix * vec4( kdStone.x, 0.0, kdStone.z, 0.0 ) ).xyz * 0.22 );
 	#endif
+`;
+
+/** The relief of a picture, seen from the camera as `normal` is. (Low has none, and nothing to ask for.) */
+const SKIN_NORMAL = /* glsl */`
+	vec3 kdSheet = normal; // the lacquer lies over the weave as a smooth sheet: only the metal under it follows the relief
+	if ( kdFine > 0.0 ) { vec3 kdSeenAt = ( viewMatrix * vec4( vKdWorld, 1.0 ) ).xyz; normal = kdRelief( normal, dFdx( kdSeenAt ), dFdy( kdSeenAt ) ); }
 `;
 
 /** Cars: only the paint takes the car's own colour; and wheels turn by the way their car has come along the road. */
@@ -1017,7 +1119,11 @@ varying float vKdBeside, vKdBurn;
 varying vec4 vKdMade;
 #define vKdLane vec2( vKdBeside, vKdWorld.z )
 #define vKdSunny vColor.a
+#ifdef KD_SKIN
+#define vKdSurface vec3( vKdMade.x, kdSkinLit * vec2( max( vKdBurn, 0.0 ), max( - vKdBurn, 0.0 ) ) )
+#else
 #define vKdSurface vec3( vKdMade.x, max( vKdBurn, 0.0 ), max( - vKdBurn, 0.0 ) )
+#endif
 #define vKdFinish vKdMade.yzw
 #ifdef KD_STILL
 varying float vKdBadge;
@@ -1084,8 +1190,11 @@ const SWAY = /* glsl */`
  * only its outside shows. 'plant': a prop that sways; 'leaf': one near by, with its leaves cut out. 'town': houses. 'works': what is built in a tunnel or on a high bridge. */
 export type SurfaceKind = 'road' | 'decor' | 'works' | 'prop' | 'plant' | 'leaf' | 'town' | 'paint' | 'traffic' | 'glass' | 'screen' | 'faded';
 
-/** Give a Lambert material the world's lamps, headlights and water. */
-export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, kind: SurfaceKind): T {
+/** A pixel at the edge of a triangle takes its direction from a place inside it. From outside, where the numbers run on, narrow edges of a mirror came out as rows of white dots. */
+const INNER_NORMAL = (chunk: string): string => { if (!chunk.includes('varying vec3 vNormal;')) throw new Error('three.js changed its normals'); return chunk.replace('varying vec3 vNormal;', 'centroid varying vec3 vNormal;'); };
+
+/** Give a Lambert material the world's lamps, headlights and water. `skin`: the pictures of a car that has any (skins/); without them nothing of a shader changes. */
+export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, kind: SurfaceKind, skin?: SkinUniforms): T {
   const defines: Record<string, string> = {};
   const paint = kind === 'paint' || kind === 'traffic' || kind === 'glass' || kind === 'screen' || kind === 'faded';
   if (paint) defines.KD_PAINT = '';
@@ -1104,9 +1213,11 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
   defines.KD_HEIGHT = kind === 'road' ? '0.0' : paint ? '1.0' : kind === 'works' ? 'clamp( vKdBuilt.y, 0.0, 8.0 )' : 'clamp( vKdWorld.y - kdRoadY, 0.0, 8.0 )';
   // The same for a tunnel's lamps, which hang low: the height of the road at the camera is not good enough there.
   defines.KD_TUBE_HEIGHT = kind === 'road' ? '0.0' : kind === 'works' ? 'vKdBuilt.y' : '1.0';
+  if (skin) defines.KD_SKIN = '';
+  material.userData.kind = kind;
   material.defines = { ...(material.defines ?? {}), ...defines };
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, WORLD);
+    Object.assign(shader.uniforms, WORLD, skin);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${VERTEX_PARS}`)
       .replace('#include <project_vertex>', `#include <project_vertex>\n${VERTEX}`);
@@ -1119,18 +1230,20 @@ export function patchSurface<T extends THREE.MeshLambertMaterial>(material: T, k
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${SPIN_NORMAL}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>\n${SPIN_POSITION}${DENT}`);
     }
+    if (skin) shader.vertexShader = shader.vertexShader.replace('#include <normal_pars_vertex>', INNER_NORMAL(THREE.ShaderChunk.normal_pars_vertex)).replace('#include <common>', `#include <common>\n${SKIN_VERTEX_PARS}`).replace('#include <project_vertex>', `#include <project_vertex>\n${SKIN_VERTEX}`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', paint ? `#include <common>\n${PAINT_PARS}${PARS.replace('varying vec2 vKdLane;', '')}${DROPS_PARS}` : `#include <common>\nvarying float vKdSunny;\n${PARS}`)
-      .replace('#include <color_fragment>', paint ? 'diffuseColor.rgb *= vColor.rgb;' : '#include <color_fragment>')
+      .replace('#include <common>', paint ? `#include <common>\n${PAINT_PARS}${skin ? SKIN_PARS : ''}${PARS.replace('varying vec2 vKdLane;', '')}${DROPS_PARS}` : `#include <common>\nvarying float vKdSunny;\n${PARS}`)
+      .replace('#include <color_fragment>', paint ? (skin ? `${SKIN_STEPS}\tdiffuseColor.rgb *= kdPictured( vColor.rgb, 1.0 - 0.7 * vKdFinish.z );` : 'diffuseColor.rgb *= vColor.rgb;') : '#include <color_fragment>')
       .replace('#include <fog_pars_fragment>', paint ? '' : '#include <fog_pars_fragment>')
       .replace('#include <shadowmap_pars_fragment>', paint ? THREE.ShaderChunk.shadowmap_pars_fragment.replace(SHADOW_AT, `uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];\n\t\t${SHADOW_AT.slice('varying '.length)}`) + (CAR_SOFT > 0 ? CAR_SHADOW : '') : '#include <shadowmap_pars_fragment>')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n\treflectedLight.directDiffuse *= vKdSunny * kdSunShare;\n\treflectedLight.indirectDiffuse *= ( 1.0 - 0.97 * kdCover ) * kdOpenSky;')
       .replace('#include <normal_fragment_begin>', paint ? `${DROPS_STEPS}${PAINT_SHADOW}${PAINT_NORMAL}\n${FRAGMENT_COLOR}` : `${FRAGMENT_COLOR}\n#include <normal_fragment_begin>`)
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${FRAGMENT_NORMAL}${skin ? SKIN_NORMAL : ''}`)
       .replace('#include <opaque_fragment>', `${FRAGMENT_LIGHT}\n#include <opaque_fragment>`);
+    if (skin) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_pars_fragment>', INNER_NORMAL(THREE.ShaderChunk.normal_pars_fragment));
     if (kind === 'road' || kind === 'decor') shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', `#include <shadowmap_pars_fragment>\n${SUN_SHADOW}`);
   };
-  material.customProgramCacheKey = () => `kd-${kind}`;
+  material.customProgramCacheKey = () => `kd-${kind}${skin ? '-skin' : ''}`;
   return material;
 }
 

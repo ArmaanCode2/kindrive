@@ -5,7 +5,7 @@ import { seatEye } from '../../src/render/avatar';
 import { cabinOf } from '../../src/render/cabinKit';
 import { INSIDES } from '../../src/render/cars';
 import { Glows } from '../../src/render/glows';
-import { cabinParts, drawable, hasCar, loadCar, playerCar, playerWheel, readyLevel, steps, type Level } from '../../src/render/playerModels';
+import { cabinParts, drawable, hasCar, isPictured, loadCar, playerCar, playerWheel, readyLevel, steps, type Level } from '../../src/render/playerModels';
 import { RoadLights } from '../../src/render/roadLights';
 import { CAR_IDS, type CarId } from '../../src/vehicle/cars';
 import { ORIGIN, SHAPES } from '../../src/vehicle/shapes';
@@ -31,6 +31,8 @@ function above(g: THREE.BufferGeometry, x: number, y: number, z: number): number
 }
 /** What may be drawn at each level: body with inside; one wheel. */
 const MOST = { body: [66000, 27000, 11000, 3400], wheel: [13500, 6500, 1300, 420] } as const;
+/** Those that are exact copies of their models (skins/) may have more. */
+const EXACT = { body: [82000, 38000, 15000, 6500], wheel: [20500, 8500, 2100, 520] } as const;
 
 describe.each(CAR_IDS)('the model of the %s', (id: CarId) => {
   it('is as big as physics thinks, stands on the road, and has its wheels in their places', () => {
@@ -46,8 +48,16 @@ describe.each(CAR_IDS)('the model of the %s', (id: CarId) => {
     }
   });
   it('gets lighter from level to level', () => {
-    const body = LEVELS.map((l) => triangles(playerCar(id, l).body)), wheel = LEVELS.map((l) => triangles(playerWheel(id, l)));
-    for (const l of LEVELS) { expect(body[l], `body ${l}`).toBeLessThan(MOST.body[l]); expect(wheel[l], `wheel ${l}`).toBeLessThan(MOST.wheel[l]); if (l > 0) { expect(body[l]).toBeLessThan(body[l - 1]); expect(wheel[l]).toBeLessThan(wheel[l - 1]); } }
+    const body = LEVELS.map((l) => triangles(playerCar(id, l).body)), wheel = LEVELS.map((l) => triangles(playerWheel(id, l))), most = isPictured(id) ? EXACT : MOST;
+    for (const l of LEVELS) { expect(body[l], `body ${l}`).toBeLessThan(most.body[l]); expect(wheel[l], `wheel ${l}`).toBeLessThan(most.wheel[l]); if (l > 0) { expect(body[l]).toBeLessThan(body[l - 1]); expect(wheel[l]).toBeLessThan(wheel[l - 1]); } }
+  });
+  it('gives its parts out as they are, whatever was made of them before', () => {
+    for (const level of LEVELS) {
+      // (The wheel at speed is made after the standing one, and the steering wheel after the body it shows in.)
+      const at = (g: THREE.BufferGeometry): number => { const p = g.getAttribute('position'), c = g.getAttribute('color'); let far = 0, light = 0; for (let i = 0; i < p.count; i++) if (c.getX(i) > 0.02) { far = Math.max(far, Math.hypot(p.getY(i), p.getZ(i))); light++; } return light ? far : 0; };
+      const stands = at(playerWheel(id, level)), turns = at(playerWheel(id, level, true)); expect(turns, `lit part of the wheel at speed, level ${level}`).toBeGreaterThan(0.7 * stands);
+      void playerCar(id, level).body; const rim = cabinParts(id, level).rim; if (rim) { const b = box(rim); expect(b.max.x - b.min.x, `steering wheel, level ${level}`).toBeGreaterThan(1.6); expect(Math.abs(b.max.x + b.min.x)).toBeLessThan(0.3); }
+    }
   });
   it('has sound meshes: every index in range, unit normals, all attributes of the paint', () => {
     for (const level of LEVELS) { const c = playerCar(id, level), inside = cabinParts(id, level);
@@ -73,7 +83,7 @@ describe.each(CAR_IDS)('the model of the %s', (id: CarId) => {
   it('carries its lamps where the lights glow, and a third brake light that burns only while braking', () => {
     const glows = new Glows(new THREE.Scene(), 2), lights = new RoadLights(glows), straight = new THREE.Quaternion(), at = new THREE.Vector3(), c = playerCar(id), end = SHAPES[id].length / 2;
     expect(c.lamps.headZ).toBeGreaterThan(end - 0.75); expect(c.lamps.tailZ).toBeLessThan(-end + 0.6); expect(c.lamps.headX).toBeGreaterThan(0.4); expect(c.lamps.headY).toBeGreaterThan(0.5); expect(c.lamps.tailY).toBeLessThan(1.25);
-    glows.begin(); lights.level = 1; lights.car(c, at, straight, 10, 0); const lamps = c.rows ? (2 * (c.rows.head.at.length + c.rows.tail.at.length)) / 3 : 4; expect(glows.count).toBe(lamps); // (a row of lamps: a glow for each)
+    glows.begin(); lights.level = 1; lights.car(c, at, straight, 10, 0); const lamps = c.rows ? (2 * (c.rows.head.at.length + c.rows.tail.at.length + (c.rows.day?.at.length ?? 0))) / 3 : 4; expect(glows.count).toBe(lamps); // (a row of lamps: a glow for each)
     glows.begin(); lights.car(c, at, straight, 10, 1); expect(glows.count).toBe(lamps + (c.thirdLight.dots ?? 3));
     glows.begin(); lights.car(c, at, straight, 60, 1); expect(glows.count).toBe(5); // (from far away each is one light, at every car)
   });

@@ -1,0 +1,4 @@
+// The pieces of the AMG GT's lamps on its left side, with the mean colour of each: node temp/tools/cars/lamps.mjs front|rear [least triangles]
+import { parts, colorAt, P, S, f, pieces } from './pieces.mjs';
+const front = process.argv[2] !== 'rear', least = +(process.argv[3] ?? 1);
+for (const q of parts) { if (S(q.material) !== 'Lights') continue; for (const b of pieces(q)) { if (b.hi[0] < 0 || (front ? b.lo[2] < 0 : b.hi[2] > 0) || b.n < least) continue; const c = [0, 0, 0]; let most = [0, 0, 0]; for (const t of b.tris) { const k = [0, 1, 2].map((j) => q.i[t + j]), u = k.reduce((s, i) => s + q.uv[i * 2], 0) / 3, w = k.reduce((s, i) => s + q.uv[i * 2 + 1], 0) / 3, rgb = colorAt(q, u, w); rgb.slice(0, 3).forEach((x, j) => { c[j] += x / b.tris.length; }); if (rgb[0] + rgb[1] + rgb[2] > most[0] + most[1] + most[2]) most = rgb.slice(0, 3); } console.log(b.n, 'lo', f(b.lo), 'hi', f(b.hi), 'mean', f(c), 'brightest', f(most)); } }

@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { AVATAR_PARTS, NECK_J } from '../../src/game/body';
 import { CHARACTERS_ON, LOOK_IDS, lookNamed, type CharacterId } from '../../src/game/characters';
-import { AvatarInstances, personLevel, seatSize } from '../../src/render/avatar';
+import { AvatarInstances, headUp, personLevel, seated, seatSize } from '../../src/render/avatar';
+import { leanBack, newPosture } from '../../src/render/lookRound';
 import { hasPerson, isCharacter, loadPerson, personPack, personShapes, type PersonLevel } from '../../src/render/people';
 import { playerCar } from '../../src/render/playerModels';
 import { partRestPose, RagdollView } from '../../src/render/ragdollView';
@@ -33,15 +34,15 @@ describe.runIf(CHARACTERS_ON).each(WHO)('%s', (id) => {
     }
   });
   it('fits every seat of every car: under the roof, over the floor, between the doors', () => {
-    const { head, full } = personShapes(id, 1), top = points(head).filter((p) => p.y > 0.66), feet = Math.min(...points(full).map((p) => p.y));
+    const { head, full } = personShapes(id, 1), top = points(head).filter((p) => p.y > 0.66), whole = points(full), at = new THREE.Vector3(), way = new THREE.Matrix4();
     const tight = new Map<string, number>(); // (every seat that is too low, with how much is missing, mm)
     for (const car of CAR_IDS) {
       const c = playerCar(car, 2), roof = [c.body, c.glass].map((g) => new THREE.Mesh(g, both)), ray = new THREE.Raycaster();
       for (const [seat, hip] of SHAPES[car].seats.entries()) {
-        const size = seatSize(car, seat); expect(hip[1] + feet * size, car).toBeGreaterThan(-0.5);
+        const size = seatSize(car, seat); seated(car, seat, newPosture(), way); expect(Math.min(...whole.map((p) => at.copy(p).applyMatrix4(way).y)), car).toBeGreaterThan(-0.5);
         // Straight ahead and looking to either side.
         for (const yaw of [0, 0.7, -0.7]) for (let i = 0; i < top.length; i += Math.ceil(top.length / 60)) {
-          const p = top[i].clone().sub(new THREE.Vector3(...NECK_J)).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw).add(new THREE.Vector3(...NECK_J)).multiplyScalar(size), at = new THREE.Vector3(p.x + hip[0], p.y + hip[1] + ORIGIN, p.z + hip[2]);
+          const p = top[i].clone().sub(new THREE.Vector3(...NECK_J)).applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw).add(new THREE.Vector3(...NECK_J)).multiplyScalar(size), at = new THREE.Vector3(p.x + hip[0], p.y + hip[1] + ORIGIN + headUp(car, seat), p.z + hip[2] - leanBack(car, seat));
           expect(Math.abs(at.x), `${car}: beside the seat`).toBeLessThan(SHAPES[car].width / 2 - 0.05);
           ray.set(new THREE.Vector3(at.x, 3, at.z), new THREE.Vector3(0, -1, 0)); // (from above: the first thing is the roof, not a headrest)
           const over = ray.intersectObjects(roof)[0];

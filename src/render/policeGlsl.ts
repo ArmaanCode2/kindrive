@@ -39,6 +39,8 @@ export const POLICE_CARS = 12;
 export const BADGE_SETS = `floor( ( kdBadge + 0.5 ) / ${POLICE_CARS.toFixed(1)} )`;
 /** `vKdPolice.w` of the Ferrari: its nose has shelves one over the other, and its wings stand far over the bonnet. */
 const LIPPED = 1 + CAR_IDS.indexOf('ferrari');
+/** And of the AMG GT, whose sills and lip lie flat on the ground, too. */
+const FLAT = 1 + CAR_IDS.indexOf('amg');
 /** `vKdPolice.w` is 1 + the place of the car up to this; one more: a place in the picture itself. */
 const LAST = POLICE_CARS + 0.5, IN_PICTURE = POLICE_CARS + 1;
 /** Three lamps, 0..1 each, on top of a green or blue. Eight steps of brightness. */
@@ -59,7 +61,12 @@ export const POLICE_VERTEX = /* glsl */`
 		else if ( axle.x > 0.5 && axle.x < 6.5 ) {
 			float kdBits = floor( ( axle.x < 3.5 ? instanceColor.g : instanceColor.b ) * 0.5 ), kdWhich = mod( axle.x - 1.0, 3.0 );
 			vKdPolice = vec4( vColor.rgb * ( 26.0 / 7.0 * mod( floor( kdBits / ( kdWhich < 0.5 ? 1.0 : kdWhich < 1.5 ? 8.0 : 64.0 ) ), 8.0 ) ), - 1.0 );
-		} else if ( axle.x < 0.5 && surface.w > 0.5 ) vKdPolice = vec4( position.x, position.y + ${f(LOW)} * mod( kdSets, 2.0 ), position.z, 1.0 + kdBadge - ${f(POLICE_CARS, 1)} * kdSets );
+		} else if ( axle.x < 0.5 && surface.w > 0.5 ) {
+			vKdPolice = vec4( position.x, position.y + ${f(LOW)} * mod( kdSets, 2.0 ), position.z, 1.0 + kdBadge - ${f(POLICE_CARS, 1)} * kdSets );
+			#ifdef KD_SKIN
+			vColor.rgb = mod( instanceColor, 2.0 ); // (the band is the driver's colour, not that seen through the paint the car wears otherwise: over the M4's dark red it was black)
+			#endif
+		}
 		if ( vKdPolice.w > 0.5 && vKdPolice.w < ${f(LAST, 1)} && normal.x * position.x < - 0.3 * abs( position.x ) && abs( position.x ) > 0.5 && abs( position.z ) < 1.35 && ( normal.y < 0.2 || abs( vKdPolice.w - ${f(LIPPED, 1)} ) > 0.5 ) ) vKdPolice.xyz = vec3( 0.0, 0.0, 2.3 ); // (the inside of the doors, seen through the glass: dark. Not at the ends: the edge of a bumper would run through the whole picture; nor the wings of the Ferrari, whose inner sides look up and to the middle)
 	}
 	#endif
@@ -75,8 +82,8 @@ export const POLICE_COLOR = /* glsl */`
 		vec3 kdOn = vKdPolice.xyz, kdFaces = abs( cross( kdPoliceX, kdPoliceY ) );
 		vec2 kdSpot = kdOn.xy, kdStepX = kdPoliceX.xy, kdStepY = kdPoliceY.xy;
 		if ( vKdPolice.w < ${f(LAST, 1)} ) {
-			// (What faces up low under the nose of the Ferrari is not seen from above: the lip and the blades beside the mouth would wear what is over them.)
-			if ( ( kdOn.y > 0.52 || abs( vKdPolice.w - ${f(LIPPED, 1)} ) > 0.5 ) && kdFaces.y > 1.15 * max( kdFaces.x, kdFaces.z ) ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.x + ${f(LIVERY.x0 + LIVERY.top)} ); kdStepX = kdPoliceX.zx; kdStepY = kdPoliceY.zx; }
+			// (What faces up low under the nose of these two is not seen from above: the lip, the blades beside the mouth and the sills would wear what is over them.)
+			if ( ( kdOn.y > 0.52 || min( abs( vKdPolice.w - ${f(LIPPED, 1)} ), abs( vKdPolice.w - ${f(FLAT, 1)} ) ) > 0.5 ) && kdFaces.y > 1.15 * max( kdFaces.x, kdFaces.z ) ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.x + ${f(LIVERY.x0 + LIVERY.top)} ); kdStepX = kdPoliceX.zx; kdStepY = kdPoliceY.zx; }
 			else if ( kdFaces.x > 0.8 * kdFaces.z ) { kdSpot = vec2( kdOn.z + ${f(LIVERY.z0)}, kdOn.y + ( kdOn.x > 0.0 ? ${f(LIVERY.left)} : ${f(LIVERY.right)} ) ); kdStepX = kdPoliceX.zy; kdStepY = kdPoliceY.zy; }
 			else kdSpot = vec2( kdOn.x + ( kdOn.z > 0.0 ? ${f(LIVERY.x0)} : ${f(LIVERY.x0 + LIVERY.rear)} ), kdOn.y + ${f(LIVERY.ends)} );
 			float kdField = floor( vKdPolice.w - 0.5 ), kdRow = floor( ( kdField + 0.5 ) / ${f(LIVERY.across, 1)} );
@@ -85,7 +92,12 @@ export const POLICE_COLOR = /* glsl */`
 		const vec2 kdWhole = vec2( ${f(LIVERY.perMetre / LIVERY_WIDE, 7)}, ${f(LIVERY.perMetre / LIVERY_HIGH, 7)} );
 		float kdSoft = clamp( ${f(0.35 / LIVERY.ramp, 2)} * ( length( kdStepX ) + length( kdStepY ) ), 0.04, 0.5 );
 		vec2 kdInk = smoothstep( 0.5 - kdSoft, 0.5 + kdSoft, textureGrad( kdLivery, kdSpot * kdWhole, kdStepX * kdWhole, kdStepY * kdWhole ).rg );
-		diffuseColor.rgb = mix( mix( vec3( 0.0075, 0.0095, 0.016 ), vec3( 0.74, 0.76, 0.78 ), kdInk.r ) * ( 1.0 - 0.7 * vKdFinish.z ), diffuseColor.rgb, kdInk.g );
+		#ifdef KD_SKIN
+		vec3 kdOwn = vColor.rgb; // (the driver's colour alone, not the picture of the car's own paint)
+		#else
+		vec3 kdOwn = diffuseColor.rgb;
+		#endif
+		diffuseColor.rgb = mix( mix( vec3( 0.0075, 0.0095, 0.016 ), vec3( 0.74, 0.76, 0.78 ), kdInk.r ) * ( 1.0 - 0.7 * vKdFinish.z ), kdOwn, kdInk.g );
 		kdFoil = max( kdInk.r * 0.6, kdInk.g );
 	}
 	#endif

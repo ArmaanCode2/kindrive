@@ -52,7 +52,7 @@ import { RearMirror } from '../render/mirror';
 import { Picture, canDrawHdr } from '../render/picture';
 import { AirVolume, volumeLevel } from '../render/airVolume';
 import { shadeStrength } from '../render/depthShade';
-import { slotColor, soloColor } from '../render/playerColors';
+import { slotColor, soloColor, worn } from '../render/playerColors';
 import { PoliceCars } from '../render/police';
 import { PlayerCarView } from '../render/playerCarView';
 import type { Plates } from '../render/plates';
@@ -61,12 +61,14 @@ import { createRoadTexture } from '../render/roadTexture';
 import { applyLight, applyTierToScene, createScene, DECOR_LAYER, followWithSun, smallPlantsSeen, type RenderContext } from '../render/scene';
 import { fogOver, lightOf, newLight, type Light } from '../render/atmosphere';
 import { sunShown } from '../render/shafts';
+import { PICTURED } from '../render/skins';
+import { coatOf } from '../render/skins/coat';
 import { Glows } from '../render/glows';
 import { cabinOf, cabinSteps, type Cabin } from '../render/cabinKit';
 import { INSIDES } from '../render/cars';
 import { bringCar, bringPerson } from '../render/maker';
 import { personShapes, type PersonLevel } from '../render/people';
-import { hasCar as isHere, isShown, loadCar, playerWheel, readyLevel, showCar, shownAs, steps } from '../render/playerModels';
+import { bringSkin, hasCar as isHere, isPictured, isShown, loadCar, PlayerModel, playerWheel, readyLevel, showCar, shownAs, skinIsAt, steps } from '../render/playerModels';
 import { PaintWater } from '../render/paintDrops';
 import { Rain } from '../render/rain';
 import { LIGHTS_LAYER, mirrored, MIRRORED_LAYER, Reflection } from '../render/reflection';
@@ -659,6 +661,7 @@ export class Game {
       },
     };
     this.parkIdleCar(); // the start menu is up: traffic must not ram the car behind it
+    for (const id of PICTURED) if (isShown(id)) this.keepReady(id); // (the car one begins with)
     void bring(() => import('../render/plates'), ASK_AGAIN_MS).then(async (m) => {
       const plates = new m.Plates(this.ctx.scene);
       mirrored(plates.mesh);
@@ -2000,20 +2003,46 @@ export class Game {
     for (let i = 0; i < CAR_IDS.length; i++) {
       const id = CAR_IDS[i];
       if (isShown(id)) continue;
-      if (isHere(id, 2)) { this.toMake.push(...steps(id, 2), ...cabinSteps(id, 2), () => this.cabins.prepare(id), () => this.policeToo(id)); return; }
+      if (isHere(id, 2) && (!isPictured(id) || this.painted >> i & 1)) { this.toMake.push(...steps(id, 2), ...cabinSteps(id, 2), () => this.cabins.prepare(id), () => this.policeToo(id)); return; }
       if (this.carsAsked >> i & 1) continue;
-      let wanted = id === this.sim.nextCar ? 2 : 0;
+      let wanted = id === this.sim.nextCar ? 2 : id === this.sim.car.id ? 1 : 0;
       if (session) for (let slot = 0; slot < MAX_PLAYERS; slot++) if (wanted === 0 && this.remoteViews[slot]?.root.visible && session.carOf(slot) === id) wanted = 1;
+      if (wanted === 0 && isPictured(id)) continue; // (its pictures are a megabyte: only for who sees it)
       if (wanted > best) { best = wanted; next = id; }
     }
     if (next === null || this.carComing) return;
     const bit = 1 << CAR_IDS.indexOf(next);
     this.carsAsked |= bit;
     this.carComing = true;
-    void loadCar(next, 2).then(() => { this.carComing = false; }, () => { this.carComing = false; setTimeout(() => { this.carsAsked &= ~bit; }, ASK_AGAIN_MS); });
+    const id = next;
+    void loadCar(id, 2).then(() => (isPictured(id) ? this.pictures(id) : undefined)).then(() => { this.carComing = false; }, () => { this.carComing = false; setTimeout(() => { this.carsAsked &= ~bit; }, ASK_AGAIN_MS); });
   }
+  /** The pictures of a car that has some (skins/), and the shaders that show them: other cars never need those, so they are made with the first such car, beside the page. */
+  private async pictures(id: CarId): Promise<void> {
+    await bringSkin(this.renderer, id, 2); // (the small ones: it is there so much earlier on a slow line, and in any case. The fine ones come behind them, as for the car one began with: finerDetail)
+    if (!this.pictureShaders) { await this.shadersWithPictures(id); this.pictureShaders = true; }
+    this.painted |= 1 << CAR_IDS.indexOf(id); // (not before: the first picture of it would wait two seconds for them)
+  }
+  private pictureShaders = false;
+  private painted = 0;
+  private async shadersWithPictures(id: CarId): Promise<void> {
+    this.cockpit.stuff(id);
+    this.keepReady(id);
+    // (A browser may never say that it is done, and every other car waits behind this one.)
+    await Promise.race([this.compileAhead().catch(() => {}), new Promise((resolve) => setTimeout(resolve, SHADERS_MS))]);
+  }
+  /** The paint with pictures stays in the scene, unseen, on a shape of its own: so its shaders are made with all others, ahead of time, again after a change of quality, whoever wears it then. */
+  private keepReady(id: CarId): void {
+    if (this.picturedReady) return;
+    this.picturedReady = true;
+    const shape = new PlayerModel(id, 2).body, world = new THREE.Group(); world.visible = world.matrixAutoUpdate = false; world.userData.warm = true;
+    for (const m of [this.carMaterial, this.fadedMaterial]) { const im = new THREE.InstancedMesh(shape, coatOf(m, id), 1); im.setColorAt(0, this.hoodColor); im.castShadow = true; im.receiveShadow = false; im.frustumCulled = false; im.visible = false; world.add(im); }
+    this.ctx.scene.add(world);
+  }
+  private picturedReady = false;
   private carsAsked = 0;
   private carComing = false;
+  private skinComing = false;
   /** The last pieces of a car that has come: where there are police cars it gets its paint and lights, then everybody sees it. */
   private policeToo(id: CarId): void {
     if (!this.police.add(id, this.renderer)) { this.toMake.unshift(() => this.policeToo(id)); return; }
@@ -2032,6 +2061,10 @@ export class Game {
     this.otherCars(session);
     if (this.toMake.length > 0) return;
     this.newPeople(session);
+    // (The quality was changed, or the car one began with came with its small pictures.)
+    let coarse: CarId | null = null;
+    if (!this.skinComing) for (let i = 0; i < PICTURED.length; i++) if (isShown(PICTURED[i]) && !skinIsAt(PICTURED[i], this.heroLevel)) coarse = PICTURED[i];
+    if (coarse !== null) { this.skinComing = true; void bringSkin(this.renderer, coarse, this.heroLevel).then(() => { this.skinComing = false; }, () => { setTimeout(() => { this.skinComing = false; }, ASK_AGAIN_MS); }); }
     if (this.heroLevel === 2) return;
     let want = 1 << CAR_IDS.indexOf(this.sim.nextCar) | 1 << CAR_IDS.indexOf(this.sim.car.id);
     if (session) for (let slot = 0; slot < MAX_PLAYERS; slot++) if (this.remoteViews[slot]?.root.visible) want |= 1 << CAR_IDS.indexOf(this.remoteViews[slot]!.carId);
@@ -2103,11 +2136,12 @@ export class Game {
     this.hood.visible = cockpitView;
     this.rig.eyeRaise = INSIDES[car].raise; // (also on the way into the seat)
     if (!cockpitView) return;
-    this.hood.geometry = playerCar(car, readyLevel(car, this.heroLevel)).hood;
+    const model = playerCar(car, readyLevel(car, this.heroLevel));
+    this.hood.geometry = model.hood; this.hood.material = coatOf(this.carMaterial, model.id);
     this.hoodAt.makeRotationFromQuaternion(this.seenRot).setPosition(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.seenRot).add(this.seenPos));
     this.hood.setMatrixAt(0, this.hoodAt);
     this.hood.instanceMatrix.needsUpdate = true;
-    this.hood.setColorAt(0, this.hoodColor.set(this.session ? slotColor(slot) : soloColor(car)));
+    this.hood.setColorAt(0, this.hoodColor.set(worn(model.id, this.session ? slotColor(slot) : soloColor(car))));
     this.hood.instanceColor!.needsUpdate = true;
     this.cockpit.setCar(car);
     this.cockpit.setDriver(this.lookOf(slot), slotColor(slot));

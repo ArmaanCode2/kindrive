@@ -1,0 +1,4 @@
+// Mean colour of each ring of the AMG GT's tyre and rim: node temp/tools/cars/tyrerings.mjs
+import {parts,P,S,colorAt,f} from './pieces.mjs';
+for(const q of parts){if(!/^Tyre|^Rim/.test(S(q.material)))continue;const R=new Map();for(let t=0;t<q.i.length;t+=3){const k=[0,1,2].map(j=>q.i[t+j]),p=[0,1,2].map(j=>k.reduce((s,i)=>s+P(q,i)[j],0)/3);if(p[0]<0||p[2]<0)continue;const r=Math.hypot(p[1]-.342,p[2]-1.347)/.342,u=k.reduce((s,i)=>s+q.uv[i*2],0)/3,v=k.reduce((s,i)=>s+q.uv[i*2+1],0)/3,c=colorAt(q,u,v),kk=(Math.floor(r*20)/20).toFixed(2);let e=R.get(kk);if(!e)R.set(kk,e={n:0,c:[0,0,0],x0:9,x1:-9});e.n++;for(let j=0;j<3;j++)e.c[j]+=c[j];e.x0=Math.min(e.x0,p[0]);e.x1=Math.max(e.x1,p[0])}
+if(R.size)console.log(S(q.material),q.node,[...R].sort().map(([k,e])=>`${k}: ${e.n} rgb ${e.c.map(x=>(x/e.n).toFixed(2)).join('/')} x ${e.x0.toFixed(2)}..${e.x1.toFixed(2)}`).join('\n  '))}

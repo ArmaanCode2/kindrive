@@ -3,12 +3,12 @@
 import * as THREE from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { NECK_J, type V3 } from '../../src/game/body';
-import { AvatarInstances, buildAvatarGeometries, seated, seatEye, seatHip, seatSize } from '../../src/render/avatar';
+import { AvatarInstances, buildAvatarGeometries, headUp, seated, seatEye, seatHip, seatSize } from '../../src/render/avatar';
 import { cabinOf } from '../../src/render/cabinKit';
 import { windowsOf } from '../../src/render/cabins';
 import { CameraRig } from '../../src/render/cameras';
 import { INSIDES } from '../../src/render/cars';
-import { newPosture, pitchLimit, posture, tubOf, turnLimit } from '../../src/render/lookRound';
+import { leanBack, newPosture, pitchLimit, posture, tubOf, turnLimit } from '../../src/render/lookRound';
 import { loadCar } from '../../src/render/playerModels';
 import { CAR_IDS, type CarId } from '../../src/vehicle/cars';
 import { allCars } from '../allCars';
@@ -28,7 +28,7 @@ function eyeAt(car: CarId, seat: number, yaw: number, out = new THREE.Vector3())
 /** Points all over the face of the one drawn in a seat, their head turned so. */
 function faceOf(car: CarId, seat: number, yaw: number): THREE.Vector3[] {
   const p = posture(car, seat, yaw, newPosture()), hip = seatHip(car, seat), size = seatSize(car, seat), out: THREE.Vector3[] = [];
-  for (const x of [-0.055, -0.02, 0.02, 0.055]) for (const y of [0.07, 0.11, 0.15, 0.19]) out.push(new THREE.Vector3(x, y, 0.115).applyAxisAngle(UP, p.head).add(new THREE.Vector3(...NECK_J)).multiplyScalar(size).add(new THREE.Vector3(hip[0] + p.neckX, hip[1], hip[2] + p.neckZ)));
+  for (const x of [-0.055, -0.02, 0.02, 0.055]) for (const y of [0.07, 0.11, 0.15, 0.19]) out.push(new THREE.Vector3(x, y, 0.115).applyAxisAngle(UP, p.head).add(new THREE.Vector3(...NECK_J)).multiplyScalar(size).add(new THREE.Vector3(hip[0] + p.neckX, hip[1] + headUp(car, seat), hip[2] + p.neckZ - leanBack(car, seat))));
   return out;
 }
 const middle = (all: THREE.Vector3[]): THREE.Vector3 => all.reduce((a, b) => a.add(b), new THREE.Vector3()).divideScalar(all.length);
@@ -48,7 +48,7 @@ function things(car: CarId, level: number, but: readonly number[], yaw: readonly
 function person(car: CarId, seat: number, yaw: number): THREE.Mesh[] {
   const p = posture(car, seat, yaw, newPosture()), body = new THREE.Mesh(g.full, both), head = new THREE.Mesh(g.head, both), hip = seatHip(car, seat), size = seatSize(car, seat);
   body.matrixWorld.copy(seated(car, seat, p, new THREE.Matrix4()));
-  head.matrixWorld.makeRotationY(p.head).setPosition(...NECK_J).premultiply(new THREE.Matrix4().makeScale(size, size, size).setPosition(hip[0] + p.neckX, hip[1], hip[2] + p.neckZ));
+  head.matrixWorld.makeRotationY(p.head).setPosition(...NECK_J).premultiply(new THREE.Matrix4().makeScale(size, size, size).setPosition(hip[0] + p.neckX, hip[1] + headUp(car, seat), hip[2] + p.neckZ - leanBack(car, seat)));
   return [body, head];
 }
 const ray = new THREE.Raycaster();
@@ -179,7 +179,7 @@ describe('looking round', () => {
   });
   it('two in front who both look round do not put their heads together', () => {
     for (const car of CAR_IDS) for (const a of [-3.5, -2.4, Math.PI, 2.4]) for (const b of [-Math.PI, -2.4, 3.5, 2.4]) {
-      const at = [0, 1].map((seat) => { const p = posture(car, seat, seat ? b : a, newPosture()), h = seatHip(car, seat); return new THREE.Vector3(0, 0.12, 0.02).applyAxisAngle(UP, p.head).add(new THREE.Vector3(h[0] + p.neckX, 0, h[2] + p.neckZ)); });
+      const at = [0, 1].map((seat) => { const p = posture(car, seat, seat ? b : a, newPosture()), h = seatHip(car, seat); return new THREE.Vector3(0, 0.12, 0.02).applyAxisAngle(UP, p.head).add(new THREE.Vector3(h[0] + p.neckX, 0, h[2] + p.neckZ - leanBack(car, seat))); });
       expect(at[0].distanceTo(at[1]), `${car} ${a} ${b}`).toBeGreaterThan(0.18);
     }
   });

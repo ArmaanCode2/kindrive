@@ -11,6 +11,8 @@ try {
   await p.goto(`${process.env.BASE ?? 'http://127.0.0.1:5173'}/?tier=${tier}&sky=${process.env.SKY ?? 'clear-day'}&seed=7`); await p.waitForFunction(() => window.__game?.mode === 'menu', null, { timeout: 15000 });
   await p.evaluate(([car, look]) => __store.update({ driving: { car, look } }), [car, who]); await p.getByRole('button', { name: 'Solo drive' }).click(); await p.waitForFunction(() => __game.mode === 'solo'); await p.waitForFunction(() => !/Getting the road ready/.test(document.body.innerText), null, { timeout: 20000 });
   await p.addStyleTag({ content: '#hud, .settings-gear, #ui, .hud-panel { display: none !important }' }); await p.waitForTimeout(2600);
+  // (Until the car itself is here another one stands in for it.)
+  await p.waitForFunction(([car, low]) => __game.carView.carId === car && __game.toMake.length === 0 && (low || __game.carView.level < 2), [car, tier === 'low'], { timeout: 60000 }).catch(() => errors.add(`${car}: its model did not come`));
   await p.evaluate(() => { const g = __game, people = g.addPeople.bind(g); g.addPeople = (...a) => { people(...a); if (window.__full && !a[4]) for (const s of [1, 2, 3]) g.cabins.addOccupant(s, s, 0, 0, 0x2f9e58, g.ownLook, g.heroLevel); if (window.__guest) { const c = a[4], me = g.ownLook; if (c) g.cockpit.occupants.add(new g.rot.constructor() && new (g.cockpit.root.matrix.constructor)(), 1, 3, window.__yaw ?? 0.5, 0, true, 0x2f9e58, g.cockpit.carId, me, g.heroLevel); } }; });
   const shot = async (t) => { const f = `${out}/tmp-game-${who}-${car}-${shots.length}.jpg`; await p.screenshot({ path: f, type: 'jpeg', quality: 90 }); shots.push([t, f]); };
   /** The camera held at a place beside the car (car space), whatever the game wants. */

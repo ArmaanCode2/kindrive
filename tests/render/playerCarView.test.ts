@@ -18,6 +18,13 @@ const wheels = [0, 1, 2, 3].map((i) => ({ x: i % 2 === 0 ? 0.78 : -0.78, y: -0.2
 const none = new THREE.Vector3();
 
 describe('PlayerCarView', () => {
+  it('dims the glow of its headlamps while it indicates, and puts it out over a nose that is pushed in all the way, on the cars with pictures', () => {
+    const v = new PlayerCarView(new THREE.MeshLambertMaterial(), true, 0x2244ff);
+    for (const [id, broken] of [['amg', 0], ['m4', 0], ['brz', 1]] as const) {
+      v.setCar(id); v.setDent(0); expect(v.white).toBe(1); v.setBlinks(true); expect(v.white).toBeLessThan(0.1); v.setBlinks(false);
+      v.setDent(0.9); expect(v.white).toBe(1); v.setDent(1); expect(v.white).toBe(broken);
+    }
+  });
   it('draws a car as two meshes, each wheel at its place with its outside out', () => {
     const v = new PlayerCarView(new THREE.MeshLambertMaterial(), true, 0x2244ff);
     const pos = new THREE.Vector3(3, 1, 40), rot = new THREE.Quaternion().setFromAxisAngle(THREE.Object3D.DEFAULT_UP, 0.4);

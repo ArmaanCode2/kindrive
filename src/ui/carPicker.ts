@@ -84,7 +84,7 @@ function carList(category: Category, cars: readonly CarId[], from: HTMLButtonEle
     const at = from.getBoundingClientRect(), high = root.offsetHeight, below = at.bottom + 6 + high <= innerHeight;
     root.style.width = `${Math.max(at.width, 132)}px`;
     root.style.left = `${Math.min(at.left, innerWidth - Math.max(at.width, 132) - 8)}px`;
-    root.style.top = `${below ? at.bottom + 6 : at.top - 6 - high}px`;
+    root.style.top = `${below ? at.bottom + 6 : Math.max(8, at.top - 6 - high)}px`; // (a phone that lies down is no higher than the longest list: there it lies over the button)
     (all.find((b) => b.getAttribute('aria-checked') === 'true') ?? all[0]).focus();
   };
   root.addEventListener('toggle', (e) => {

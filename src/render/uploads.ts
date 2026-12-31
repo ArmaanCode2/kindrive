@@ -63,8 +63,8 @@ export class Courier {
   private readonly mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.RawShaderMaterial({
     glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
     vertexShader: /* glsl */`
-in vec4 position, normal, color, surface, finish, axle, uv, skinIndex, skinWeight;
-void main() { gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ) + 1e-20 * ( position + normal + color + surface + finish + axle + uv + skinIndex + skinWeight ); }`,
+in vec4 position, normal, color, surface, finish, axle, uv, skin, skinIndex, skinWeight;
+void main() { gl_Position = vec4( 2.0, 2.0, 2.0, 1.0 ) + 1e-20 * ( position + normal + color + surface + finish + axle + uv + skin + skinIndex + skinWeight ); }`,
     fragmentShader: 'precision mediump float; out vec4 c; void main() { c = vec4( 1.0 ); }',
   }));
 

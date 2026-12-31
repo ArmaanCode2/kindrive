@@ -7,7 +7,7 @@ import { DEFAULT_CAR, specOf, type CarId } from '../vehicle/cars';
 import { ORIGIN, SHAPES } from '../vehicle/shapes';
 import type { Road } from '../world/road';
 import type { LookId } from '../game/characters';
-import { AvatarInstances, seated, seatSize } from './avatar';
+import { AvatarInstances, NECK, seated, seatSize } from './avatar';
 import { cabinOf } from './cabinKit';
 import { DRIVER_EYE } from './cameras';
 import { INSIDES } from './cars';
@@ -16,11 +16,12 @@ import { DashDisplay, type DashState } from './cockpitTextures';
 import { FULLSCREEN_VERTEX, fullscreenTriangle, SPEED_BLUR } from './fullscreen';
 import { crackTexture, INTACT, type WindshieldState } from './glass';
 import { INSIDE, interiorMaterial } from './interior';
-import { newPosture, posture, tubOf } from './lookRound';
+import { leanBack, newPosture, posture, tubOf } from './lookRound';
 import { unpackMesh } from './models/pack';
 import { personHand, personPack } from './people';
 import type { Sleeve } from './people/pack';
 import { readyLevel, shownAs, steeringOf } from './playerModels';
+import { isPictured } from './skins';
 import { Windshield } from './windshield';
 import { CRACKS, WORLD } from './worldShading';
 
@@ -91,7 +92,7 @@ function grip(car: CarId, angle: number, r: number, colors: readonly number[]): 
   if (!left) for (let i = 0; i < n; i++) { p[i * 3 + 1] *= -1; nn[i * 3 + 1] *= -1; }
   if (side < 0) for (let i = 0; i < t.length; i += 3) [t[i + 1], t[i + 2]] = [t[i + 2], t[i + 1]];
   // From the rim to the shoulder, seen from the rim: x outward, y along it.
-  const w = steeringOf(car), hip = SHAPES[car].seats[0], arm = new THREE.Vector3(hip[0] + side * SHOULDER.x - w.at[0], hip[1] + SHOULDER.y + ORIGIN - w.at[1], hip[2] + SHOULDER.z - w.at[2]).applyAxisAngle(new THREE.Vector3(1, 0, 0), -w.tilt)
+  const w = steeringOf(car), hip = SHAPES[car].seats[0], arm = new THREE.Vector3(hip[0] + side * SHOULDER.x - w.at[0], hip[1] + SHOULDER.y + ORIGIN - w.at[1], hip[2] + SHOULDER.z - (leanBack(car, 0) * SHOULDER.y) / NECK.y - w.at[2]).applyAxisAngle(new THREE.Vector3(1, 0, 0), -w.tilt)
     .sub(new THREE.Vector3(Math.cos(angle) * r, Math.sin(angle) * r, 0)).applyAxisAngle(new THREE.Vector3(0, 0, 1), -angle), bend = [arm.x / -arm.z, arm.y / -arm.z];
   for (let i = 0; i < n; i++) { const back = Math.max(0, -p[i * 3 + 2] - 0.026), k = (back * back) / (back + 0.02); p[i * 3] += bend[0] * k; p[i * 3 + 1] += bend[1] * k; }
   const turn = new THREE.Matrix4().makeRotationZ(angle);
@@ -242,8 +243,9 @@ export class Cockpit {
       return m;
     };
     const empty = new THREE.BufferGeometry();
-    this.fixed = new THREE.Mesh(empty, interiorMaterial());
-    this.frame = new THREE.Mesh(empty, interiorMaterial(THREE.DoubleSide));
+    const plain = this.stuff(DEFAULT_CAR);
+    this.fixed = new THREE.Mesh(empty, plain[0]);
+    this.frame = new THREE.Mesh(empty, plain[1]);
     this.rim = new THREE.Mesh(empty, this.rimMat);
     for (const m of [this.fixed, this.frame, this.rim]) m.frustumCulled = false;
     this.root.add(this.fixed, this.frame, this.tub);
@@ -298,6 +300,18 @@ export class Cockpit {
     if (this.car) this.shape(this.car);
   }
 
+  /** What the inside is drawn with: of a car with pictures (skins/) its own, made once. */
+  stuff(car: CarId): readonly [THREE.Material, THREE.Material, THREE.Material] {
+    const key = isPictured(car) ? car : 'plain';
+    let m = this.stuffs.get(key);
+    if (!m) this.stuffs.set(key, (m = key === 'plain' ? [interiorMaterial(), interiorMaterial(THREE.DoubleSide), this.rimMat] : [interiorMaterial(THREE.FrontSide, false, key), interiorMaterial(THREE.DoubleSide, false, key), interiorMaterial(THREE.FrontSide, true, key, this.rimMat.uniforms.uPart)]));
+    else return m;
+    // (Each set stays in the scene, unseen, whoever's inside is shown: so its shaders are made with all others, ahead of time, again after a change of quality.)
+    for (const x of m) { const w = new THREE.Mesh(new THREE.BufferGeometry(), x); w.visible = w.frustumCulled = w.matrixAutoUpdate = false; w.userData.warm = true; this.scene.add(w); }
+    return m;
+  }
+  private readonly stuffs = new Map<CarId | 'plain', readonly [THREE.Material, THREE.Material, THREE.Material]>();
+
   private shape(car: CarId): void {
     const level = Math.min(2, readyLevel(car, this.detail));
     if (level === this.shown) return;
@@ -307,6 +321,8 @@ export class Cockpit {
     this.frame.geometry = c.frame;
     this.rim.geometry = c.rim;
     this.crack.geometry = c.screen;
+    const [fixed, frame, rim] = this.stuff(car);
+    this.fixed.material = fixed; this.frame.material = frame; this.rim.material = rim;
     this.rainGlass.setGlass(c.screen, c.low, c.up, c.wide, INSIDES[car].wipers);
   }
 

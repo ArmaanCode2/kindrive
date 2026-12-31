@@ -98,7 +98,7 @@ export function buildKit(m: Maps, p: Places, width: number): PoliceKit {
   const nose = (x: number, h: number): number => { let z = 0; for (const d of [0, 0.03, -0.03]) { const o = outAt(m.front, x + d, h); if (o > z) z = o; } return z; };
   let far = 0; for (let h = 0.3; h < 0.75; h += 0.02) for (const x of [0, 0.13, 0.25]) far = Math.max(far, nose(x, h));
   let high = 0.62; while (high < 0.84 && nose(0.25, high + 0.02) > far - 0.17) high += 0.02;
-  const zp = far + 0.05, low = 0.3, reach = Math.min(0.74, width / 2 - 0.1), bend = Math.min(0.5, reach - 0.2);
+  const zp = far + 0.05 + (p.ahead ?? 0), low = 0.3, reach = Math.min(0.74, width / 2 - 0.1), bend = Math.min(0.5, reach - 0.2);
   for (const s of [1, -1]) {
     const x = s * 0.25;
     beam(body, [x, low, zp - 0.03], [x, low + 0.12, zp], 0.05, 0.075, MAT.trim, 0.012); beam(body, [x, low + 0.11, zp], [x, high, zp], 0.05, 0.075, MAT.trim, 0.012);

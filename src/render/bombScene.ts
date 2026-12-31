@@ -36,7 +36,7 @@ export const SEAT = { x: -0.3, z: -0.2 } as const;
 /** How high the roof is there, m over the road, and how it slopes across and along. Measured on the models; the test compares them. */
 export const ROOFS: Readonly<Record<CarId, readonly [high: number, across: number, along: number]>> = {
   swift: [1.455, 0, -0.02], fortuner: [1.774, 0.061, -0.056], brz: [1.234, -0.002, -0.058], porsche: [1.2, 0.06, 0.067], m8: [1.37, 0.106, -0.012],
-  scorpio: [1.785, 0.044, -0.055], alto: [1.444, 0.051, -0.095], wrangler: [1.803, 0.024, -0.032], nano: [1.629, 0.062, -0.082], ferrari: [1.121, 0.031, 0.076],
+  scorpio: [1.785, 0.044, -0.055], alto: [1.444, 0.051, -0.095], wrangler: [1.803, 0.024, -0.032], nano: [1.629, 0.062, -0.082], ferrari: [1.121, 0.031, 0.076], m4: [1.331, 0.06, 0], amg: [1.181, 0.09, -0.21],
 };
 /** The bomb, m: its rubber foot, the ball, the neck with the red lamp round it. Measured from the roof. */
 export const SIZE = { foot: 0.085, ball: 0.125, middle: 0.145, lamp: 0.287, neck: 0.305 } as const;

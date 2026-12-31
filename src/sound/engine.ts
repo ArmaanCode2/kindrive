@@ -87,6 +87,16 @@ const VOICES: Readonly<Record<CarId, Voice>> = {
     fire: [0, 1 / 12, 2 / 12, 3 / 12, 4 / 12, 5 / 12, 6 / 12, 7 / 12, 8 / 12, 9 / 12, 10 / 12, 11 / 12], into: [0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1], late: [0, 0.00018], share: [1, 0.88], even: 0.88, header: 0.7, tail: 1.6, body: [[230, 1.1, 5], [640, 1.3, 5], [1320, 1.2, 5], [2500, 1.5, 4]],
     push: 0.00028, steep: 0.00055, rough: 0.13, deep: 0.36, low: 2700, bright: 8800, dark: 2200, rasp: [2300, 9], knock: 0, loud: 0.97, inlet: [[440, 2.2, 6], [1120, 2, 9], [2300, 2, 6]], breath: 0.36,
   },
+  // Six in a row with two turbos, three into each of two titanium pipes: smooth and metallic, with a hard, tearing edge from the middle up.
+  m4: {
+    fire: [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6], into: [0, 1, 0, 1, 0, 1], late: [0, 0.0003], share: [1, 0.9], even: 0.84, header: 0.85, tail: 2.2, body: [[150, 1.1, 4], [410, 1.3, 5], [1080, 1.2, 6]],
+    push: 0.0004, steep: 0.00075, rough: 0.24, deep: 0.3, low: 2100, bright: 8600, dark: 1700, rasp: [2100, 13], knock: 0, loud: 1, inlet: [[250, 2, 7], [690, 2, 8]], breath: 0.5,
+  },
+  // Eight big ones in a V without a turbo, each side straight out through a short pipe before the rear wheel: a deep, uneven thunder, the roughest of all.
+  amg: {
+    fire: [0, 1 / 8, 2 / 8, 3 / 8, 4 / 8, 5 / 8, 6 / 8, 7 / 8], into: [0, 1, 1, 0, 1, 0, 0, 1], late: [0, 0.0011], share: [1, 0.66], even: 0.6, header: 0.95, tail: 1.5, body: [[112, 1.1, 6], [320, 1.2, 5], [900, 1.1, 6]],
+    push: 0.00046, steep: 0.0008, rough: 0.33, deep: 0.46, low: 1900, bright: 9000, dark: 1600, rasp: [1900, 13], knock: 0, loud: 1, inlet: [[210, 1.8, 7], [560, 1.9, 8]], breath: 0.5,
+  },
 };
 
 /** One push of gas, in lengths of it, 200 steps each: it shoots out when the valve opens; the piston pushes out the rest. */
@@ -218,6 +228,8 @@ const BANGS: Readonly<Record<CarId, { size: number; hard: number; top: number; t
   wrangler: { size: 0.0009, hard: 0.42, top: 4600, thump: 0.62 },
   nano: { size: 0.00038, hard: 0.55, top: 7800, thump: 0.2 },
   ferrari: { size: 0.00048, hard: 0.72, top: 10000, thump: 0.4 },
+  m4: { size: 0.00062, hard: 0.7, top: 9000, thump: 0.5 },
+  amg: { size: 0.00085, hard: 0.85, top: 9500, thump: 0.8 },
 };
 /** How many bangs each of the seven has, and which of them are big. */
 const ROW = [1, 1, 2, 1, 3, 2, 4], BIG = [1, 0.75, 0.85, 1.25, 0.7, 1.1, 0.6];

@@ -10,7 +10,7 @@ import type { Light } from './atmosphere';
 import type { Glows } from './glows';
 import { hazardFill } from './indicators';
 import type { PlayerCarView } from './playerCarView';
-import { playerCar, readyLevel } from './playerModels';
+import { playerCar, readyLevel, shownAs } from './playerModels';
 import { moving, showInstances } from './uploads';
 import { DENT, dented } from './worldShading';
 
@@ -129,7 +129,7 @@ export class HazardLights {
   /** In the detail of the quality level (0 High to 2 Low), as far as it is here. */
   setDetail(level: number): void {
     this.level = level;
-    for (let i = 0; i < this.meshes.length; i++) this.meshes[i].geometry = playerCar(CAR_IDS[i], readyLevel(CAR_IDS[i], level)).indicators.mesh;
+    for (let i = 0; i < this.meshes.length; i++) { const as = shownAs(CAR_IDS[i]); this.meshes[i].geometry = playerCar(as, readyLevel(as, level)).indicators.mesh; }
   }
 
   /** A new picture, at this time (ms). (Things are handed over here, not numbers that were just worked out: those would be made anew for every call.) */

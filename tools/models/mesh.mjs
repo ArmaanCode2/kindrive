@@ -5,39 +5,95 @@ const three = new URL('../../node_modules/three/examples/jsm/libs/meshopt_simpli
 const { MeshoptSimplifier: M } = await import(process.env.MESHOPT ? pathToFileURL(process.env.MESHOPT).href : three.href);
 await M.ready;
 
-/** Triangles { v: 3 points, n: 3 normals, mat } as { p, n, mat, i }: points with the same place, normal and material once. */
+/** Triangles { v: 3 points, n: 3 normals, mat, s: 3 places on the car's pictures (or none) } as { p, n, mat, s, i }: points with the same place, normal, material and place on the picture once. */
 export function weld(tris) {
-  const ids = new Map(), p = [], n = [], mat = [], i = [];
+  const ids = new Map(), p = [], n = [], mat = [], i = [], s = tris.some((t) => t.s) ? [] : undefined;
   for (const t of tris) {
     const at = t.v.map((q, k) => {
-      const key = `${Math.round(q[0] * 5000)},${Math.round(q[1] * 5000)},${Math.round(q[2] * 5000)},${Math.round(t.n[k][0] * 40)},${Math.round(t.n[k][1] * 40)},${Math.round(t.n[k][2] * 40)},${t.mat}`;
+      const key = `${Math.round(q[0] * 5000)},${Math.round(q[1] * 5000)},${Math.round(q[2] * 5000)},${Math.round(t.n[k][0] * 40)},${Math.round(t.n[k][1] * 40)},${Math.round(t.n[k][2] * 40)},${t.mat}${t.s ? `,${Math.round(t.s[k][0] * 8192)},${Math.round(t.s[k][1] * 8192)}` : ''}`;
       let id = ids.get(key);
-      if (id === undefined) { ids.set(key, (id = mat.length)); p.push(...q); n.push(...t.n[k]); mat.push(t.mat); }
+      if (id === undefined) { ids.set(key, (id = mat.length)); p.push(...q); n.push(...t.n[k]); mat.push(t.mat); s?.push(...(t.s ? t.s[k] : [0, 0])); }
       return id;
     });
     if (at[0] !== at[1] && at[1] !== at[2] && at[0] !== at[2]) i.push(...at);
   }
-  return { p: Float32Array.from(p), n: Float32Array.from(n), mat, i: Uint32Array.from(i) };
+  return { p: Float32Array.from(p), n: Float32Array.from(n), mat, s: s && Float32Array.from(s), i: Uint32Array.from(i) };
 }
 
 /** Only the points that are used, in the order of their use. */
 export function compact(m) {
-  const map = new Int32Array(m.mat.length).fill(-1), out = { p: [], n: [], mat: [], ao: m.ao ? [] : undefined, tag: m.tag ? [] : undefined, i: [] };
+  const map = new Int32Array(m.mat.length).fill(-1), out = { p: [], n: [], mat: [], ao: m.ao ? [] : undefined, tag: m.tag ? [] : undefined, s: m.s ? [] : undefined, isle: m.isle ? [] : undefined, i: [] };
   for (const k of m.i) {
-    if (map[k] < 0) { map[k] = out.mat.length; for (let j = 0; j < 3; j++) { out.p.push(m.p[k * 3 + j]); out.n.push(m.n[k * 3 + j]); } out.mat.push(m.mat[k]); if (m.ao) out.ao.push(m.ao[k]); if (m.tag) out.tag.push(m.tag[k]); }
+    if (map[k] < 0) { map[k] = out.mat.length; for (let j = 0; j < 3; j++) { out.p.push(m.p[k * 3 + j]); out.n.push(m.n[k * 3 + j]); } out.mat.push(m.mat[k]); if (m.s) out.s.push(m.s[k * 2], m.s[k * 2 + 1]); if (m.isle) out.isle.push(m.isle[k]); if (m.ao) out.ao.push(m.ao[k]); if (m.tag) out.tag.push(m.tag[k]); }
     out.i.push(map[k]);
   }
-  return { p: Float32Array.from(out.p), n: Float32Array.from(out.n), mat: out.mat, ao: out.ao, tag: out.tag, i: Uint32Array.from(out.i) };
+  return { p: Float32Array.from(out.p), n: Float32Array.from(out.n), mat: out.mat, ao: out.ao, tag: out.tag, s: out.s && Float32Array.from(out.s), isle: out.isle, i: Uint32Array.from(out.i) };
 }
 
-/** The mesh with about `count` triangles. `soft`: how much bending the normals counts; `error`: how far a surface may move, m. */
+/** The mesh with about `count` triangles. `soft`: how much bending the normals counts; `error`: how far a surface may move, m. `m.lock` (1 for each point that is to stay where it is, if any): where another mesh goes on. */
 export function simplify(m, count, soft = 0.5, error = 0.05) {
+  if (m.s) return pictured(m, count, soft, error);
   let index = m.i;
-  if (count * 3 < m.i.length) [index] = M.simplifyWithAttributes(m.i, m.p, 3, m.n, 3, [soft, soft, soft], null, count * 3, error, ['Prune', 'ErrorAbsolute']);
-  if (index.length > count * 3.4) [index] = M.simplifyWithAttributes(index, m.p, 3, m.n, 3, [soft * 0.2, soft * 0.2, soft * 0.2], null, count * 3, 1, ['Prune', 'Permissive']);
+  if (count * 3 < m.i.length) [index] = M.simplifyWithAttributes(m.i, m.p, 3, m.n, 3, [soft, soft, soft], m.lock ?? null, count * 3, error, ['Prune', 'ErrorAbsolute']);
+  if (index.length > count * 3.4) [index] = M.simplifyWithAttributes(index, m.p, 3, m.n, 3, [soft * 0.2, soft * 0.2, soft * 0.2], m.lock ?? null, count * 3, 1, ['Prune', 'Permissive']);
   // (Pruning small pieces may take all of something that is nothing but small pieces: then it keeps them.)
-  if (index.length < count * 0.9 && index.length < m.i.length) { const [all] = M.simplifyWithAttributes(m.i, m.p, 3, m.n, 3, [soft * 0.2, soft * 0.2, soft * 0.2], null, count * 3, 1, ['Permissive']); if (all.length > index.length) index = all; }
+  if (index.length < count * 0.9 && index.length < m.i.length) { const [all] = M.simplifyWithAttributes(m.i, m.p, 3, m.n, 3, [soft * 0.2, soft * 0.2, soft * 0.2], m.lock ?? null, count * 3, 1, ['Permissive']); if (all.length > index.length) index = all; }
   return compact({ ...m, i: index });
+}
+
+/** What a shift on the picture counts against a bent normal: a tenth of a sheet is as bad as `soft` whole ones. */
+const DRAWN = 10;
+/**
+ * The same for a mesh with pictures on it. Where two pieces of a picture or two materials meet, points lie on each other, and the simplifier takes any of
+ * them: a triangle would reach from one piece of the picture to another, and all between them would be smeared over it. So afterwards every corner is put
+ * back on the piece its triangle belongs to (`settled`).
+ */
+function pictured(m, count, soft, error) {
+  const n = m.mat.length, a = new Float32Array(n * 5), w = [soft, soft, soft, soft * DRAWN, soft * DRAWN]; m = m.isle ? m : { ...m, isle: isles(m) };
+  for (let i = 0; i < n; i++) { for (let k = 0; k < 3; k++) a[i * 5 + k] = m.n[i * 3 + k]; a[i * 5 + 3] = m.s[i * 2]; a[i * 5 + 4] = m.s[i * 2 + 1]; }
+  let index = m.i;
+  if (count * 3 < index.length) for (const [more, far] of [[1, error], [0.6, error * 2], [0.3, error * 4], [0.12, error * 8], [0.05, 1]]) {
+    if (index.length <= count * 3.15) break;
+    [index] = M.simplifyWithAttributes(index, m.p, 3, a, 5, w.map((x) => x * more), m.lock ?? null, count * 3, far, more === 1 ? ['Prune', 'ErrorAbsolute'] : ['Prune', 'Permissive', 'ErrorAbsolute']);
+  }
+  // (Pruning small pieces may take all of something that is nothing but small pieces.)
+  if (index.length < count * 1.5 && index.length < m.i.length) [index] = M.simplifyWithAttributes(m.i, m.p, 3, a, 5, w.map((x) => x * 0.05), m.lock ?? null, count * 3, 1, ['Permissive']);
+  return compact(settled(m, index));
+}
+/** The mesh without places on relief, for Low, which shows none: points that differ in nothing else become one. `drawn(mat)`: true for a picture with colours, else the one place all points of that material get. */
+export function unwoven(m, drawn) {
+  const t = [], of = (l, k) => [l[k * 3], l[k * 3 + 1], l[k * 3 + 2]];
+  for (let i = 0; i < m.i.length; i += 3) { const k = [m.i[i], m.i[i + 1], m.i[i + 2]], mat = m.mat[k[0]], one = drawn(mat); t.push({ v: k.map((j) => of(m.p, j)), n: k.map((j) => of(m.n, j)), mat, s: k.map((j) => (one === true ? [m.s[j * 2], m.s[j * 2 + 1]] : one)) }); }
+  return weld(t);
+}
+/** Which piece of a picture (and which material) each point belongs to: those that triangles join, over creases too. */
+function isles(m) {
+  const n = m.mat.length, up = Int32Array.from({ length: n }, (_, i) => i), root = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, same = new Map();
+  for (let i = 0; i < n; i++) { const k = `${spot(m, i)},${m.mat[i]},${Math.round(m.s[i * 2] * 4096)},${Math.round(m.s[i * 2 + 1] * 4096)}`, o = same.get(k); if (o === undefined) same.set(k, i); else up[root(i)] = root(o); }
+  for (let t = 0; t < m.i.length; t += 3) { up[root(m.i[t + 1])] = root(m.i[t]); up[root(m.i[t + 2])] = root(m.i[t]); }
+  return Array.from({ length: n }, (_, i) => root(i));
+}
+const spot = (m, i) => `${Math.round(m.p[i * 3] * 5000)},${Math.round(m.p[i * 3 + 1] * 5000)},${Math.round(m.p[i * 3 + 2] * 5000)}`;
+function settled(m, index) {
+  const here = new Map(), of = new Map(), mixed = []; let points = m.mat.length;
+  for (let t = 0; t < index.length; t += 3) if (m.isle[index[t]] !== m.isle[index[t + 1]] || m.isle[index[t]] !== m.isle[index[t + 2]]) mixed.push(t);
+  if (!mixed.length) return { ...m, i: index };
+  for (let i = 0; i < points; i++) { const k = spot(m, i), l = here.get(k); if (l) l.push(i); else here.set(k, [i]); const q = of.get(m.isle[i]); if (q) q.push(i); else of.set(m.isle[i], [i]); }
+  const out = Uint32Array.from(index), p = Array.from(m.p), nor = Array.from(m.n), s = Array.from(m.s), mat = [...m.mat], isle = [...m.isle], made = new Map();
+  const at = (i, k) => Math.hypot(m.p[i * 3] - m.p[k * 3], m.p[i * 3 + 1] - m.p[k * 3 + 1], m.p[i * 3 + 2] - m.p[k * 3 + 2]);
+  /** The point of piece `to` that lies where `i` does, or the nearest one there is. */
+  const on = (i, to) => { if (m.isle[i] === to) return [i, 0]; const l = here.get(spot(m, i)).find((k) => m.isle[k] === to); if (l !== undefined) return [l, 0]; let best = -1, far = 1e9; for (const k of of.get(to)) { const d = at(i, k); if (d < far) { far = d; best = k; } } return [best, far]; };
+  for (const t of mixed) {
+    const v = [index[t], index[t + 1], index[t + 2]]; let best = null, least = 1e9;
+    for (const to of new Set(v.map((i) => m.isle[i]))) { const on_ = v.map((i) => on(i, to)), far = on_.reduce((q, [, d]) => q + d, 0); if (far < least) { least = far; best = on_; } }
+    best.forEach(([k, far], c) => {
+      if (far < 1e-4) { out[t + c] = k; return; }
+      const key = `${v[c]} ${k}`; let q = made.get(key); // (its own place, with what the picture shows beside it)
+      if (q === undefined) { q = points++; made.set(key, q); for (let d = 0; d < 3; d++) { p.push(m.p[v[c] * 3 + d]); nor.push(m.n[v[c] * 3 + d]); } s.push(m.s[k * 2], m.s[k * 2 + 1]); mat.push(m.mat[k]); isle.push(m.isle[k]); }
+      out[t + c] = q;
+    });
+  }
+  return { ...m, p: Float32Array.from(p), n: Float32Array.from(nor), s: Float32Array.from(s), mat, isle, i: out };
 }
 
 /** Directions spread evenly over the sphere's upper part (down to a little below the horizon: light comes off the road too). */
@@ -85,7 +141,7 @@ function planes(values, bytes = 2) {
 /** Each number of the `of` per point as the step from the point before, all first ones together, then all second ones; no signs (0, -1, 1, -2, …). */
 function steps(values, of) {
   const n = values.length / of, out = new Int32Array(values.length);
-  for (let k = 0; k < of; k++) for (let i = 0; i < n; i++) { const d = values[i * of + k] - (i ? values[(i - 1) * of + k] : 0); out[k * n + i] = (d << 1) ^ (d >> 31); }
+  for (let k = 0; k < of; k++) for (let i = 0; i < n; i++) { const d = values[i * of + k] - (i ? values[(i - 1) * of + k] : 0); if (d > 32767 || d < -32768) throw new Error('a step too wide for the file'); out[k * n + i] = (d << 1) ^ (d >> 31); }
   return planes(out);
 }
 /** A direction as a place on a square (the sphere as an octahedron, unfolded): two numbers for three. */
@@ -116,5 +172,5 @@ export function pack(mesh, unit = 1, turn = 127, inOrder = false) {
   for (const x of q) if (x > 32767 || x < -32768) throw new Error('too far from the middle');
   // A corner is the next new point (0), or one seen this many points ago.
   let next = 0; const back = Int32Array.from(m.i, (x) => { const d = next - x; if (d === 0) next++; return d; });
-  return { v: m.mat.length, c: m.i.length, u: unit, r: turn, p: steps(q, 3), n: steps(folded(m.n, turn), 2), m: b64(Uint8Array.from(m.mat)), a: steps(Array.from(m.ao ?? m.mat.map(() => 1), (x) => Math.round(x * 31)), 1), t: planes(back, wide ? 3 : 2), ...(wide ? { w: 1 } : {}) };
+  return { v: m.mat.length, c: m.i.length, u: unit, r: turn, p: steps(q, 3), n: steps(folded(m.n, turn), 2), ...(m.s ? { s: steps(Array.from(m.s, (x) => Math.round(x * 16384)), 2) } : {}), m: b64(Uint8Array.from(m.mat)), a: steps(Array.from(m.ao ?? m.mat.map(() => 1), (x) => Math.round(x * 31)), 1), t: planes(back, wide ? 3 : 2), ...(wide ? { w: 1 } : {}) };
 }

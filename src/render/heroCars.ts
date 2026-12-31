@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import { HERO_CARS, HERO_WHEELS, type PackedPart } from './models/heroData';
 import { OWN_LOOKS, type Box, type Raw } from './models/pack';
 import { skin } from './skin';
+import { codeOf, wovenOf } from './skins';
 import { tyre, well } from './tyres';
 
 export type HeroId = 'hatchback' | 'sedan' | 'sports';
@@ -14,7 +15,7 @@ export type HeroId = 'hatchback' | 'sedan' | 'sports';
 /** The numbers of tools/models/bakeHeroes.mjs and materials.mjs. */
 export const MAT = { paint: 0, accent: 1, trim: 2, black: 3, chrome: 4, glass: 5, lens: 6, head: 7, tail: 8, rubber: 9, rim: 10, darkRim: 11, disc: 12, caliper: 13, leather: 14, colour: 15, amber: 16, plate: 17, tread: 18, screen: 19, led: 20 } as const;
 
-export interface Look { color: number; /** Clear coat, headlamp, tail lamp, share of the car's own colour. */ surface: readonly number[]; metal: number; rough: number }
+export interface Look { color: number; /** Clear coat, headlamp, tail lamp, share of the car's own colour. */ surface: readonly number[]; metal: number; rough: number; /** Its picture, the mean colour of that, and whether it stands still in a wheel (models/pack.ts). */ mark?: readonly number[]; tone?: number; still?: boolean }
 const dull = (color: number, coat: number, metal = 0, rough = 0.7): Look => ({ color, surface: [coat, 0, 0, 0], metal, rough });
 const LOOKS: readonly Look[] = [
   { color: 0xffffff, surface: [1, 0, 0, 1], metal: 0.62, rough: 0.5 }, // paint
@@ -48,8 +49,8 @@ export function part(r: Raw, keep: (mat: number, x: number, y: number, z: number
     if (!keep(r.m[a], mid(0), mid(1), mid(2), (r.n[a * 3 + 1] + r.n[b * 3 + 1] + r.n[c * 3 + 1]) / 381)) continue;
     for (const v of [a, b, c]) { if (map[v] < 0) { map[v] = used.length; used.push(v); } t.push(map[v]); }
   }
-  const out: Raw = { p: new Float32Array(used.length * 3), n: new Int8Array(used.length * 3), m: new Uint8Array(used.length), a: new Uint8Array(used.length), t: used.length > 65535 ? Uint32Array.from(t) : Uint16Array.from(t) };
-  used.forEach((v, i) => { for (let k = 0; k < 3; k++) { out.p[i * 3 + k] = r.p[v * 3 + k]; out.n[i * 3 + k] = r.n[v * 3 + k]; } out.m[i] = r.m[v]; out.a[i] = r.a[v]; });
+  const out: Raw = { p: new Float32Array(used.length * 3), n: new Int8Array(used.length * 3), m: new Uint8Array(used.length), a: new Uint8Array(used.length), t: used.length > 65535 ? Uint32Array.from(t) : Uint16Array.from(t), ...(r.s ? { s: new Float32Array(used.length * 2) } : {}) };
+  used.forEach((v, i) => { for (let k = 0; k < 3; k++) { out.p[i * 3 + k] = r.p[v * 3 + k]; out.n[i * 3 + k] = r.n[v * 3 + k]; } out.m[i] = r.m[v]; out.a[i] = r.a[v]; if (r.s) { out.s![i * 2] = r.s[v * 2]; out.s![i * 2 + 1] = r.s[v * 2 + 1]; } });
   return out;
 }
 
@@ -72,6 +73,12 @@ export function geometry(r: Raw, own: readonly Look[] = []): THREE.BufferGeometr
   g.setAttribute('surface', new THREE.BufferAttribute(sur, 4, true));
   g.setAttribute('finish', new THREE.BufferAttribute(fin, 4, true));
   g.setAttribute('axle', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  if (r.s) {
+    // (Which picture, for each point: only cars that have some, and the shaders of all others do not ask for it.)
+    const { at } = wovenOf(own), code = own.map((l, i) => codeOf(l, at[i])), on = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { on[i * 3] = r.s[i * 2]; on[i * 3 + 1] = r.s[i * 2 + 1]; on[i * 3 + 2] = r.m[i] >= OWN_LOOKS ? code[r.m[i] - OWN_LOOKS] ?? 0 : 0; }
+    g.setAttribute('skin', new THREE.BufferAttribute(on, 3));
+  }
   g.setIndex(new THREE.BufferAttribute(r.t, 1));
   return g;
 }
@@ -79,10 +86,12 @@ export function geometry(r: Raw, own: readonly Look[] = []): THREE.BufferGeometr
 /** Put indexed geometries with the attributes above into one. */
 export function join(parts: readonly THREE.BufferGeometry[]): THREE.BufferGeometry {
   const out = new THREE.BufferGeometry(), points = parts.reduce((s, g) => s + g.getAttribute('position').count, 0);
-  for (const name of Object.keys(parts[0].attributes)) {
-    const first = parts[0].getAttribute(name) as THREE.BufferAttribute, arr = new (first.array.constructor as new (n: number) => Float32Array)(points * first.itemSize);
+  // (What only some of them have, places on a picture, is nothing at the others: what the game makes itself, tyres and linings, has none.)
+  const names = new Set(Object.keys(parts[0].attributes)); for (const g of parts) if (g.getAttribute('skin')) names.add('skin');
+  for (const name of names) {
+    const first = (parts.find((g) => g.getAttribute(name)) ?? parts[0]).getAttribute(name) as THREE.BufferAttribute, arr = new (first.array.constructor as new (n: number) => Float32Array)(points * first.itemSize);
     let off = 0;
-    for (const g of parts) { const a = g.getAttribute(name).array as Float32Array; arr.set(a, off); off += a.length; }
+    for (const g of parts) { const a = g.getAttribute(name)?.array as Float32Array | undefined; if (a) arr.set(a, off); off += g.getAttribute('position').count * first.itemSize; }
     out.setAttribute(name, new THREE.BufferAttribute(arr, first.itemSize, first.normalized));
   }
   const index = new (points > 65535 ? Uint32Array : Uint16Array)(parts.reduce((s, g) => s + g.index!.count, 0));

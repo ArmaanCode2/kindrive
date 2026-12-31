@@ -19,11 +19,14 @@ Each came from its own page as a download (glTF) and lies in `car_models/raw/<id
 | `wrangler` | "2007 Jeep Wrangler Rubicon", https://sketchfab.com/3d-models/2007-jeep-wrangler-rubicon-693abb51754b46e28edd06c2c9b6b861 | Ddiaz Design | CC BY-NC-SA 4.0 |
 | `nano` | "Tata Nano", https://sketchfab.com/3d-models/tata-nano-b40695a12723449dbdc5976700c8f1b6 | BumpkinCZ | CC BY 4.0 |
 | `ferrari` | "Ferrari Daytona SP3 \| www.vecarz.com", https://sketchfab.com/3d-models/ferrari-daytona-sp3-wwwvecarzcom-0e2db7979f52452f8705e3ae2068e99d | vecarz | CC BY 4.0 |
+| `m4` | "BMW M4 Widebody Modified", https://sketchfab.com/3d-models/bmw-m4-widebody-modified-4738e45152e144abac79da2a2b9a4c49 | VTDAT23 | CC BY 4.0 |
+| `amg` | "Mercedes-AMG GT3 Red Bull Racing", https://sketchfab.com/3d-models/mercedes-amg-gt3-red-bull-racing-035f061cb6624effbc483d5f9b5ecaba | VTX | CC BY-NC-SA 4.0 |
 
 Changed by us: badges, names, stickers and number plates taken off and closed with smooth paint; the body in the player's colour; materials; number of triangles, in
 four levels; displays, mirrors and lamps that work. The insides of the Scorpio, the Alto and the Ferrari are mirrored (their models have the wheel on the right). The insides of the Fortuner and the Wrangler are our own (the first model has none, that of the second is only a dark box), as are the Wrangler's lamps, arches and spare wheel; and so are the passenger seats of the Porsche, and the two seats behind and the engine under the glass of the Ferrari.
 The Nano is made 12 % narrower than its model, which is wider than the real car; its nets, wheel caps, knobs, belts, displays and the duck on its dash are our own.
-Our versions of the Swift, the BRZ, the M8 and the Wrangler are under CC BY-NC-SA 4.0 like their models, not under the licence of the game.
+The M4 and the AMG GT are other than the rest: they keep the paint, the pictures and the signs of their models, the same for every player. Their pictures are in `src/render/skins/<id>` (made by `tools/models/sheets.mjs`).
+Our versions of the Swift, the BRZ, the M8, the Wrangler and the AMG GT are under CC BY-NC-SA 4.0 like their models, not under the licence of the game.
 
 ## The cars in the traffic
 

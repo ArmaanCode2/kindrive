@@ -77,6 +77,17 @@ export const SHAPES: Readonly<Record<CarId, CarShape>> = {
     front: { radius: 0.344, width: 0.269, x: 0.845, z: 1.196 }, rear: { radius: 0.362, width: 0.356, x: 0.851, z: -1.451 },
     seats: seats(0.315, -0.215, -0.24, 0.28, -0.239, -0.8),
   },
+  m4: {
+    length: 4.868, width: 2.0, height: 1.34, low: 0.4, high: 1.13,
+    front: { radius: 0.332, width: 0.275, x: 0.8655, z: 1.4915 }, rear: { radius: 0.339, width: 0.288, x: 0.8595, z: -1.2965 },
+    // (Its passenger's seat is pushed back a little further.)
+    seats: [[0.366, -0.11, -0.28], [-0.366, -0.11, -0.355], [0.31, -0.09, -1.05], [-0.31, -0.09, -1.05]],
+  },
+  amg: {
+    length: 4.645, width: 2.04, height: 1.24, low: 0.38, high: 1.08,
+    front: { radius: 0.342, width: 0.3, x: 0.862, z: 1.347 }, rear: { radius: 0.355, width: 0.31, x: 0.862, z: -1.283 },
+    seats: seats(0.374, -0.265, -0.54, 0.33, -0.22, -1.25),
+  },
 };
 
 /** Half the length and the width of a car, as others meet it. */

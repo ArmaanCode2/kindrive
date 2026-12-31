@@ -5,7 +5,10 @@ import { CAR_IDS } from '../src/vehicle/cars';
 const anyCar = CAR_IDS.join('|');
 /** The simple version of a player's car: the one that is chosen loads with the menu, the others behind it. */
 const SIMPLE = new RegExp(`(^|/)(${anyCar})-[^/]*\\.js$`);
+/** The two cars with pictures on them (src/render/skins): their shapes say for each point where it lies on a picture, which takes about half as much again; and their pictures. */
+const PICTURED = 'm4|amg';
 export const LIMITS_KB: readonly (readonly [file: RegExp, kB: number])[] = [
+  [new RegExp(`(^|/)(${PICTURED})-[^/]*\\.js$`), 300], [new RegExp(`(${PICTURED})Mid-.*\\.js$`), 650], [new RegExp(`(${PICTURED})Fine-.*\\.js$`), 1500], [/livery-.*\.webp$/, 1350], [/\.webp$/, 500],
   [/main-.*\.js$/, 300], [/three-.*\.js$/, 160], [/cars-.*\.js$/, 560], [SIMPLE, 175],
   [new RegExp(`(${anyCar})Fine-.*\\.js$`), 1000], [new RegExp(`(${anyCar})Mid-.*\\.js$`), 420], // one of them, when somebody has that car on High or Medium
   [/(jett|neon|iso|sage|gekko)-.*\.js$/, 320], [/hand-.*\.js$/, 30], // a character, when somebody in the room is one, and the hand they share
@@ -16,7 +19,7 @@ export const LIMITS_KB: readonly (readonly [file: RegExp, kB: number])[] = [
 ];
 /** Any other script. */
 export const OTHER_KB = 25;
-/** All that a first visit loads before the menu (the owner's limit is 3 MB). */
+/** All that a first visit loads before the menu (the owner's limit is 3 MB). Who comes back with the M4 or the AMG GT chosen but nothing kept by the browser loads its small pictures, too: 0.1 and 0.8 MB, not counted here. */
 export const FIRST_VISIT_KB = 2500;
 
 /** The size of a first visit, bytes: the files the page names (`first`), and the biggest car one can have chosen, which only the page itself knows. */

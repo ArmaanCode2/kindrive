@@ -7,7 +7,7 @@ import { applyControlSettings, applyGraphicsSettings } from './game/settingsAppl
 import { initPhysics } from './physics/physics';
 import { ROAD_SEED } from './net/protocol';
 import { pickSky } from './world/conditions';
-import { loadCar, showCar } from './render/playerModels';
+import { bringSkin, loadCar, showCar } from './render/playerModels';
 import type { TierName } from './render/quality';
 import { saveTier, savedTier } from './render/graphicsCheck';
 import { createRenderer } from './render/scene';
@@ -79,11 +79,12 @@ function reloadOnce(): void {
 }
 
 /** The car to begin with: `chosen`, or if its file does not come, any other. The rest come behind the menu (Game.otherCars). */
-async function firstCar(chosen: CarId): Promise<void> {
+async function firstCar(chosen: CarId, renderer: Parameters<typeof bringSkin>[0]): Promise<void> {
   let why: unknown;
   for (const id of [chosen, ...CAR_IDS.filter((other) => other !== chosen)]) {
     try {
       await loadCar(id, 2);
+      await bringSkin(renderer, id, 2); // (only cars with pictures have any; the finer ones come with its finer shapes)
       showCar(id);
       return;
     } catch (err) {
@@ -111,7 +112,7 @@ async function boot(): Promise<void> {
   const storage = settingsStorage(), keeper = new Keeper(storage);
   keeper.forgetOld(); // before anything of it is read
   const store = new SettingsStore(storage);
-  const car = firstCar(store.get().driving.car).then(() => null, (err: unknown) => ({ err }));
+  const car = firstCar(store.get().driving.car, renderer).then(() => null, (err: unknown) => ({ err }));
   step('Starting the engine…', 0.82);
   try {
     await initPhysics();

@@ -95,12 +95,12 @@ export class RoadLights {
     glows.add(p.x, p.y, p.z, size, 4.2, 1.75, 0.12, -ahead.x + 0.5 * side * right.x, -ahead.z + 0.5 * side * right.z);
   }
 
-  /** A small soft glow at each place of a lamp of one side (1: left), shining ahead (`way` 1) or back (-1): what one sees of the lamp itself is on the model. */
-  private along(row: LampRow, side: number, pos: THREE.Vector3, way: 1 | -1, grown: number, power: number, r: number, g: number, b: number): void {
-    const { p, right, up, ahead, glows } = this, { at } = row, k = power * row.bright * (this.hdr ? 1 : 0.5); // (on Low nothing is brighter than white: more would outshine the indicators in it)
+  /** A small soft glow at each place of a lamp of one side (1: left), shining ahead (`way` 1) or back (-1): what one sees of the lamp itself is on the model. `left`, 0..1: so much of its least glow is left, too: none far off, none over a crushed nose. */
+  private along(row: LampRow, side: number, pos: THREE.Vector3, way: 1 | -1, grown: number, power: number, left: number, r: number, g: number, b: number): void {
+    const { p, right, up, ahead, glows } = this, { at } = row, k = Math.max(power, (row.least ?? 0) * left) * row.bright * (this.hdr ? 1 : 0.5), c = row.color; // (on Low nothing is brighter than white: more would outshine the indicators in it)
     for (let i = 0; i < at.length; i += 3) {
       p.copy(pos).addScaledVector(right, side * at[i]).addScaledVector(up, at[i + 1]).addScaledVector(ahead, at[i + 2] + way * 0.02);
-      glows.add(p.x, p.y, p.z, row.size * grown, r * k, g * k, b * k, way * ahead.x, way * ahead.z, 0, true);
+      glows.add(p.x, p.y, p.z, row.size * grown, (c ? c[0] : r) * k, (c ? c[1] : g) * k, (c ? c[2] : b) * k, way * ahead.x, way * ahead.z, 0, true);
     }
   }
 
@@ -110,7 +110,7 @@ export class RoadLights {
    */
   car(s: DrawnCar, pos: THREE.Vector3, rot: THREE.Quaternion, far: number, brake: number, beam = true, white = 1): void {
     const on = this.level;
-    if (on <= 0.01 && brake <= 0) return;
+    if (on <= 0.01 && brake <= 0 && !s.rows?.day) return; // (by day none glows but the few that are to)
     const { p, right, up, ahead, glows } = this;
     right.set(1, 0, 0).applyQuaternion(rot);
     up.set(0, 1, 0).applyQuaternion(rot);
@@ -129,12 +129,14 @@ export class RoadLights {
         p.copy(pos).addScaledVector(right, side * l.headX).addScaledVector(up, l.headY).addScaledVector(ahead, l.headZ + 0.03);
         const bright = on * strength * near * white;
         if (one > 0) glows.add(p.x, p.y, p.z, 0.26 + 0.36 * near, 5.2 * bright * one, 4.9 * bright * one, 4.2 * bright * one, ahead.x, ahead.z);
-        if (rows && apart > 0) this.along(rows.head, side, pos, 1, 1 + near, bright * apart, 5.2, 4.9, 4.2);
+        if (rows && apart > 0) this.along(rows.head, side, pos, 1, 1 + near, bright * apart, apart * white, 5.2, 4.9, 4.2);
       }
+      // (Day lights in a colour of their own beside the headlamps.)
+      if (rows?.day && apart > 0) this.along(rows.day, side, pos, 1, 1, Math.max(on, 0.5) * apart * white, apart * white, 5.2, 4.9, 4.2);
       p.copy(pos).addScaledVector(right, side * l.tailX).addScaledVector(up, l.tailY).addScaledVector(ahead, l.tailZ - 0.03);
       const red = tail * strength * one;
       if (one > 0) glows.add(p.x, p.y, p.z, 0.28 + 0.14 * red_ + wide, 2.2 * red, 0.05 * red, 0.06 * red, -ahead.x, -ahead.z);
-      if (rows && apart > 0) this.along(rows.tail, side, pos, -1, 1, tail * apart, 2.2, 0.05, 0.06);
+      if (rows && apart > 0) this.along(rows.tail, side, pos, -1, 1, tail * apart, apart, 2.2, 0.05, 0.06);
     }
     if (s.thirdLight && brake > 0) {
       p.copy(pos).addScaledVector(up, s.thirdLight.y).addScaledVector(ahead, s.thirdLight.z - 0.03);

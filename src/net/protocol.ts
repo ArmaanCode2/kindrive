@@ -33,8 +33,9 @@ import type { SkyChoice } from '../world/conditions';
  * 22: other cars (`alto`, `wrangler`, `nano`, `ferrari`).
  * 23: Pass the Bomb (`mode` bomb, `play.bomb`, `hit`, `bombed`, `passes`, `held` and `by` of a result) and Two Drivers (`mode` duo,
  *     `play.duo`, the frames with the pedals: pedalFrames.ts, `did` of a crash).
+ * 24: other cars (`m4`, `amg`).
  */
-export const PROTOCOL_VERSION = 23;
+export const PROTOCOL_VERSION = 24;
 
 /** Build id: every player in a room must run the same build, because shared traffic must match. */
 declare const __KINDRIVE_BUILD__: string | undefined;

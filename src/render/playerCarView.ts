@@ -11,8 +11,10 @@ import { CAR_DIMENSIONS } from '../vehicle/playerCar';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { SHAPES } from '../vehicle/shapes';
 import { BodyMotion } from './bodyMotion';
-import { playerCar, playerWheel, readyLevel, rearWheel, shownAs, type Level } from './playerModels';
+import { isPictured, playerCar, playerWheel, readyLevel, rearWheel, shownAs, type Level } from './playerModels';
+import { worn } from './playerColors';
 import { SHADOW_LAYER } from './scene';
+import { coatOf } from './skins/coat';
 import { policed } from './policeGlsl';
 import { moving } from './uploads';
 import { dented, dimmed } from './worldShading';
@@ -148,6 +150,7 @@ export class PlayerCarView {
     this.shade.layers.set(SHADOW_LAYER);
     this.wheelShade.layers.set(SHADOW_LAYER);
     this.shadows = shadows;
+    this.dye();
     this.castFrom();
   }
 
@@ -215,7 +218,7 @@ export class PlayerCarView {
     this.rear = rearWheel(car);
     this.setDistance(this.far);
     this.dress();
-    if (this.police >= 0) this.coat(); // (each car wears its own lettering)
+    this.coat(); // (each car wears its own police lettering, and some their own paint)
   }
 
   /** Detail for the quality tier: 0 in full (High), 1 (Medium), 2 (Low). Call it again when that level of this car has come. */
@@ -247,7 +250,14 @@ export class PlayerCarView {
     playerWheel(this.car, this.drawn, !this.fast); // made now, not in the middle of a drive
     this.shade.geometry = playerCar(this.car, SHADE).body;
     this.wheelShade.geometry = playerWheel(this.car, SHADE);
+    this.dye();
     this.castFrom();
+  }
+
+  /** The paint of this car: some have pictures on it. */
+  private dye(): void {
+    this.body.material = this.wheels.material = coatOf(this.faded && this.fadedMaterial ? this.fadedMaterial : this.material, this.car);
+    this.shade.material = this.wheelShade.material = coatOf(this.material, this.car);
   }
 
   get carId(): CarId {
@@ -287,14 +297,17 @@ export class PlayerCarView {
   get distance(): number { return this.far; }
   get isPolice(): boolean { return this.police >= 0; }
 
-  /** How much is left of the glow over its headlamps, 0..1: from 30 m on that is a ball of light, and an orange one stands beside or in it. */
-  get white(): number { return this.blinks ? DIMMED_GLOW : 1; }
+  /**
+   * How much is left of the glow over its headlamps, 0..1: from 30 m on that is a ball of light, and an orange one stands beside or in it. The lamps of the cars with pictures glow by
+   * day, too, in the shape of the lamp: over a nose that is pushed in all the way they would hang in the air.
+   */
+  get white(): number { return this.dent >= 1 && isPictured(this.car) ? 0 : this.blinks ? DIMMED_GLOW : 1; }
   /** How far its front is pushed in, 0..1, and its colour as it is drawn. */
   get dentIn(): number { return this.dent; }
-  get bodyColor(): number { return this.color; }
+  get bodyColor(): number { return worn(this.car, this.color, this.police >= 0); }
 
   private coat(): void {
-    this.paint.set(this.color);
+    this.paint.set(this.bodyColor);
     const red = dented(this.paint.r, this.dent);
     this.body.setColorAt(0, this.paint.setRGB(this.police < 0 ? red : policed(red, CAR_IDS.indexOf(this.car), this.police), this.paint.g, dimmed(this.paint.b, this.blinks)));
     this.body.instanceColor!.needsUpdate = true;
@@ -303,9 +316,7 @@ export class PlayerCarView {
   setFaded(faded: boolean): void {
     if (faded === this.faded || !this.fadedMaterial) return;
     this.faded = faded;
-    const m = faded ? this.fadedMaterial : this.material;
-    this.body.material = m;
-    this.wheels.material = m;
+    this.dye();
   }
 
   setShadows(cast: boolean): void {

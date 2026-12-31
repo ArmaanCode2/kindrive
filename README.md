@@ -400,11 +400,11 @@ temp/         the project plan, research notes and browser-check scripts
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Two things are not under it: the Swift, the BRZ, the M8 and the Wrangler (`src/render/models/swift*.ts`, `brz*.ts`, `m8*.ts` and `wrangler*.ts`), which are changed versions of models under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and stay under that licence (not for commercial use, and versions of them under the same licence), and the looks of the characters (`src/render/people`), see below.
+MIT. See [LICENSE](LICENSE). Two things are not under it: the Swift, the BRZ, the M8, the Wrangler and the AMG GT (`src/render/models/swift*.ts`, `brz*.ts`, `m8*.ts`, `wrangler*.ts` and `amg*.ts`, and the pictures in `src/render/skins/amg`), which are changed versions of models under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and stay under that licence (not for commercial use, and versions of them under the same licence), and the looks of the characters (`src/render/people`), see below.
 
 ## Credits
 
-The cars are made from these models, changed for the game: size, proportions, materials, fewer triangles, names and logos left out (`assets-src/cars/SOURCE.md` has the details). The first ten are the cars players drive, the others the traffic.
+The cars are made from these models, changed for the game: size, proportions, materials, fewer triangles, names and logos left out (`assets-src/cars/SOURCE.md` has the details). The first twelve are the cars players drive, the others the traffic. The M4 and the AMG GT are the exception: they look as their models do, with paint, signs and lettering.
 
 | Model | By | Licence |
 |---|---|---|
@@ -418,6 +418,8 @@ The cars are made from these models, changed for the game: size, proportions, ma
 | [2007 Jeep Wrangler Rubicon](https://sketchfab.com/3d-models/2007-jeep-wrangler-rubicon-693abb51754b46e28edd06c2c9b6b861) (Wrangler) | Ddiaz Design | CC BY-NC-SA 4.0 |
 | [Tata Nano](https://sketchfab.com/3d-models/tata-nano-b40695a12723449dbdc5976700c8f1b6) (Nano) | BumpkinCZ | CC BY 4.0 |
 | [Ferrari Daytona SP3](https://sketchfab.com/3d-models/ferrari-daytona-sp3-wwwvecarzcom-0e2db7979f52452f8705e3ae2068e99d) (Ferrari) | vecarz | CC BY 4.0 |
+| [BMW M4 Widebody Modified](https://sketchfab.com/3d-models/bmw-m4-widebody-modified-4738e45152e144abac79da2a2b9a4c49) (M4) | VTDAT23 | CC BY 4.0 |
+| [Mercedes-AMG GT3 Red Bull Racing](https://sketchfab.com/3d-models/mercedes-amg-gt3-red-bull-racing-035f061cb6624effbc483d5f9b5ecaba) (AMG GT) | VTX | CC BY-NC-SA 4.0 |
 | [Afsona - Modern Electric Vehicle - Hyper Car](https://sketchfab.com/3d-models/9fa46080fb204b3ba0c4de40255c57e1) (sports car: body and rims) | gbarzu | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | [Fictional supercar - V12 Goblin](https://sketchfab.com/3d-models/0a20e49ad5774d778567cb5c3f345786) (sports car: door mirrors) | ollitei | CC BY 4.0 |
 | [Concept Car 002](https://sketchfab.com/3d-models/090898c41395478d9dc4dea261944581) (sedan) | Unity Fan | CC BY 4.0 |

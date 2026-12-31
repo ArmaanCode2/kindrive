@@ -1,0 +1,5 @@
+// Where the triangles of each mesh of a model lie on their picture: how many reach over its edge, and the range. node temp/tools/cars/uvrange.mjs <id>
+import { readModel } from '../../../tools/models/gltf.mjs';
+const { parts } = readModel(`car_models/raw/${process.argv[2]}`); const seen=new Map();
+for(const q of parts){ if(!q.look.picture&&!q.look.bumps) continue; const t=q.look.picture??q.look.bumps, uv=q.uvs[t.set]??q.uv; let over=0,n=0,lo=[9e9,9e9],hi=[-9e9,-9e9];for(let i=0;i<q.i.length;i+=3){const k=[0,1,2].map(j=>q.i[i+j]);const u=k.map(j=>uv[j*2]*t.scale[0]+t.offset[0]),v=k.map(j=>uv[j*2+1]*t.scale[1]+t.offset[1]);const a=Math.floor(Math.min(...u)+1e-4),b=Math.floor(Math.min(...v)+1e-4);if(u.some(x=>x-a>1.01)||v.some(x=>x-b>1.01))over++;n++;lo=[Math.min(lo[0],...u),Math.min(lo[1],...v)];hi=[Math.max(hi[0],...u),Math.max(hi[1],...v)];}
+ console.log(q.path.split('/').pop(),q.material.slice(-28),'over',over,'of',n,'uv',lo.map(x=>x.toFixed(2)).join(','),hi.map(x=>x.toFixed(2)).join(','),t.set,t.scale.join());}

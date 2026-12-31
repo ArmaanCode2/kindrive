@@ -14,7 +14,7 @@ import { AVATAR_PARTS, EYE_FROM_HIP_J, NECK_J, type AvatarPart, type V3 } from '
 import { LOOK_IDS, type CharacterId, type LookId } from '../game/characters';
 import { DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { SHAPES } from '../vehicle/shapes';
-import { newPosture, posture, type Posture } from './lookRound';
+import { leanBack, legsUp, newPosture, posture, type Posture } from './lookRound';
 import { personShapes, type PersonLevel } from './people';
 import { personPart } from './person';
 import { moving, showInstances } from './uploads';
@@ -53,26 +53,34 @@ export const seatHip = (car: CarId, seat: number): V3 => SHAPES[car].seats[seat]
  */
 const REAR_LEAN_X = 0.2;
 const REAR_LEAN_Y = 0.03;
+/** A bar of a cage across the car just before those in the back: they look so much lower, under it, m. */
+const UNDER_BAR: Partial<Record<CarId, number>> = { amg: 0.015 };
 
 /** Eye of a seat, car-local (the cockpit camera position for whoever sits there). */
 export function seatEye(car: CarId, seat: number, out: THREE.Vector3): THREE.Vector3 {
   const hip = seatHip(car, seat);
   out.set(hip[0], hip[1], hip[2]).add(EYE_FROM_HIP);
+  out.z -= (leanBack(car, seat) * EYE_FROM_HIP.y) / NECK.y;
   if (seat >= 2) {
     out.x -= Math.sign(out.x) * REAR_LEAN_X;
-    out.y += REAR_LEAN_Y;
+    out.y += REAR_LEAN_Y - (UNDER_BAR[car] ?? 0);
   }
   return out;
 }
+
+/** How much higher the head of somebody is drawn than on an upright body, m: what is ahead of the hips lies higher (legsUp), and the neck is a little ahead of them. */
+export const headUp = (car: CarId, seat: number): number => seatSize(car, seat) * legsUp(car, seat) * NECK.z;
 
 /**
  * Somebody's place in a seat, car-local: how their body is drawn. Who looks round leans over from the hips, until the neck is where
  * the posture has it, and turns the shoulders: one goes back, the other forward. The knees stay where they are, or they would go through the door.
  */
 export function seated(car: CarId, seat: number, p: Posture, out: THREE.Matrix4): THREE.Matrix4 {
-  const hip = seatHip(car, seat), size = seatSize(car, seat);
+  const hip = seatHip(car, seat), size = seatSize(car, seat), leant = leanBack(car, seat);
   out.makeScale(size, size, size).setPosition(hip[0], hip[1], hip[2]);
-  if (p.share > 0) { const e = out.elements; e[2] = -size * Math.tan(p.body); e[4] = p.neckX / NECK.y; e[6] = p.neckZ / NECK.y; }
+  if (leant) out.elements[6] = -leant / NECK.y;
+  out.elements[9] = size * legsUp(car, seat);
+  if (p.share > 0 || p.neckZ !== 0) { const e = out.elements; e[2] = -size * Math.tan(p.body); e[4] = p.neckX / NECK.y; e[6] = (p.neckZ - leant) / NECK.y; }
   return out;
 }
 
@@ -200,9 +208,10 @@ export class AvatarInstances {
     this.rotM.makeRotationFromEuler(this.euler);
     // (The driver's head is modelled round the neck, a character's in its place over the seat.)
     if (character) this.rotM.setPosition(this.at.copy(NECK).negate().applyMatrix4(this.rotM).add(NECK)); else this.rotM.setPosition(NECK);
-    if (p.share > 0) { // (the head goes with the neck, but is not bent)
+    const leant = leanBack(kind, seat);
+    if (p.share > 0 || p.neckZ !== 0 || leant) { // (the head goes with the neck, but is not bent)
       const hip = seatHip(kind, seat), size = seatSize(kind, seat);
-      this.seatM.makeScale(size, size, size).setPosition(hip[0] + p.neckX, hip[1], hip[2] + p.neckZ).premultiply(car);
+      this.seatM.makeScale(size, size, size).setPosition(hip[0] + p.neckX, hip[1] + headUp(kind, seat), hip[2] + p.neckZ - leant).premultiply(car);
     }
     this.headM.multiplyMatrices(this.seatM, this.rotM);
     s.head.setMatrixAt(i, this.headM);
@@ -219,7 +228,7 @@ export class AvatarInstances {
 }
 
 /** The sports cars are low, most of all in the back: whoever sits there is drawn that much smaller (front, back), or the hair would come through the roof. */
-const SIZE: Partial<Record<CarId, readonly [number, number]>> = { brz: [0.96, 0.9], porsche: [0.96, 0.86], m8: [1, 0.92], ferrari: [0.96, 0.88] };
+const SIZE: Partial<Record<CarId, readonly [number, number]>> = { brz: [0.96, 0.9], porsche: [0.96, 0.86], m8: [1, 0.92], ferrari: [0.96, 0.88], m4: [1, 0.9], amg: [0.96, 0.86] };
 export const seatSize = (kind: CarId, seat: number): number => SIZE[kind]?.[seat > 1 ? 1 : 0] ?? 1;
 
 /** The names of the levels of each character, so that no text is made in every picture. */

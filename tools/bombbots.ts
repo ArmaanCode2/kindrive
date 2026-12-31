@@ -23,8 +23,8 @@ export async function runBombBots(env: ScenarioEnv, build?: string, drivers = 3,
   };
   const code = await env.createRoom(), bots: Bot[] = [], at = { ms: 0, x: 0, z: 0, vx: 0, vz: 0 };
   const places: { ms: number; z: number }[][] = Array.from({ length: drivers }, () => []);
-  /** Per page: every hold it was told of, by its run time. */
-  const holds: Map<number, Hold>[] = Array.from({ length: drivers }, () => new Map<number, Hold>());
+  /** Per page: every hold it was told of, in the order they came. By its run time and who had it: in a crowd it goes on twice in the same millisecond. */
+  const holds: Map<string, Hold>[] = Array.from({ length: drivers }, () => new Map<string, Hold>()), keyOf = (h: Hold): string => `${h.ms} ${h.slot}`;
   let last: BombState | null = null, leaps = 0, asked = 0;
   const stop = env.startTicker((now) => {
     bots.forEach((b, i) => {
@@ -32,11 +32,11 @@ export async function runBombBots(env: ScenarioEnv, build?: string, drivers = 3,
       const bomb = b.room?.play?.bomb;
       if (!bomb) return;
       if (i === 0) last = bomb;
-      if (i === 0) for (const h of bomb.holds) if (!holds[0].has(h.ms) && h.by >= 0) {
-        const was = holds[0].get([...holds[0].keys()].filter((ms) => ms < h.ms).pop() ?? -1), gap = (bots.find((o) => o.you === h.slot)?.worldZ ?? NaN) - (bots.find((o) => o.you === h.by)?.worldZ ?? NaN);
+      if (i === 0) for (const h of bomb.holds) if (!holds[0].has(keyOf(h)) && h.by >= 0) {
+        const was = [...holds[0].values()].pop(), gap = (bots.find((o) => o.you === h.slot)?.worldZ ?? NaN) - (bots.find((o) => o.you === h.by)?.worldZ ?? NaN);
         env.log(`bomb: ${(h.ms / 1000).toFixed(1)} s, ${h.by} to ${h.slot}, had it for ${was ? ((h.ms - was.ms) / 1000).toFixed(1) : '?'} s of ${was ? ((was.zero - was.ms) / 1000).toFixed(0) : '?'}, now ${gap.toFixed(0)} m apart, ${bots.filter((o) => o.driving).length} left`);
       }
-      for (const h of bomb.holds) holds[i].set(h.ms, h);
+      for (const h of bomb.holds) holds[i].set(keyOf(h), h);
       const mine = places[i];
       if (!b.offRoad && b.ownPlace(at) && at.ms > 0 && !(at.ms < (mine[mine.length - 1]?.ms ?? -100) + 50)) mine.push({ ms: at.ms, z: at.z });
       const h = holdAt(bomb, b.runTimeSec() * 1000);
@@ -79,7 +79,7 @@ export async function runBombBots(env: ScenarioEnv, build?: string, drivers = 3,
     const results = bots[0].room?.results ?? [], all = bots.map((b) => JSON.stringify(b.room?.results?.map((r) => [r.id, r.outcome, r.passes ?? 0, r.held ?? 0, r.by])));
     check('the same results for all, one winner, the others blown up', all.every((r) => r === all[0]) && results.length === drivers && results.filter((r) => r.outcome === 'won').length === 1 && results.every((r) => r.outcome === 'won' || r.outcome === 'bombed'), all[0]);
     check('the winner has the win', bots[0].room!.players.filter((p) => p.wins === 1).map((p) => p.id).join() === String(results.find((r) => r.outcome === 'won')?.id));
-    const list = [...holds[0].values()].sort((a, c) => a.ms - c.ms), key = (m: Map<number, Hold>): string => JSON.stringify([...m.values()].sort((a, c) => a.ms - c.ms).map((h) => [h.slot, h.ms, h.zero, h.by]));
+    const list = [...holds[0].values()].sort((a, c) => a.ms - c.ms), key = (m: Map<string, Hold>): string => JSON.stringify([...m.values()].sort((a, c) => a.ms - c.ms).map((h) => [h.slot, h.ms, h.zero, h.by]));
     const other = holds.findIndex((m) => key(m) !== key(holds[0]));
     check('every page saw the same bombs', other < 0, other < 0 ? `${list.length} times somebody had it` : `${key(holds[0])} and page ${other}: ${key(holds[other])}`);
     const wrong: string[] = [];

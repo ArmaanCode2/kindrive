@@ -103,6 +103,8 @@ const CRACKLE: Record<CarId, { from: number; least: number; most: number; loud: 
   wrangler: { from: 0.5, least: 2, most: 6, loud: 0.5 },
   nano: { from: 0.38, least: 6, most: 15, loud: 0.5 },
   ferrari: { from: 0.4, least: 7, most: 16, loud: 0.68 },
+  m4: { from: 0.38, least: 8, most: 18, loud: 0.7 },
+  amg: { from: 0.36, least: 9, most: 20, loud: 0.78 },
 };
 /**
  * When the gas counts as let go: it was over `from` (followed with `follow` a second) and is under `below`; and from `back` on
@@ -123,6 +125,8 @@ const CHARACTER: Record<CarId, { bark: number; spit: number; whine: number; inle
   wrangler: { bark: 0.3, spit: 0, whine: 0.055, inlet: 0.26, turbo: 0, seats: 0.52 },
   nano: { bark: 0.3, spit: 0.35, whine: 0.04, inlet: 0.24, turbo: 0, seats: 0.62 },
   ferrari: { bark: 0.4, spit: 0.45, whine: 0.05, inlet: 0.36, turbo: 0, seats: 0.46 },
+  m4: { bark: 0.42, spit: 0.5, whine: 0.022, inlet: 0.27, turbo: 0.12, seats: 0.5 },
+  amg: { bark: 0.5, spit: 0.6, whine: 0.12, inlet: 0.3, turbo: 0, seats: 0.42 },
 };
 /** How much an engine's loudness wanders. */
 const BREATH = 0.25;

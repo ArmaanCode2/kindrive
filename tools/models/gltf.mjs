@@ -56,7 +56,9 @@ export function readModel(where) {
     return out;
   };
   const images = new Map(), image = (index) => { if (index === undefined) return null; if (!images.has(index)) { const f = join(dir, decodeURIComponent(j.images[j.textures[index].source].uri ?? '')); images.set(index, /\.png$/i.test(f) && existsSync(f) ? readPng(f) : null); } return images.get(index); };
-  const materials = (j.materials ?? []).map((m) => { const p = m.pbrMetallicRoughness ?? {}, s = m.extensions?.KHR_materials_pbrSpecularGlossiness; return { name: m.name ?? '', color: p.baseColorFactor ?? s?.diffuseFactor ?? [1, 1, 1, 1], texture: p.baseColorTexture?.index ?? s?.diffuseTexture?.index, metal: p.metallicFactor ?? 1, rough: p.roughnessFactor ?? 1, alpha: m.alphaMode ?? 'OPAQUE', glow: m.emissiveFactor ?? [0, 0, 0] }; });
+  /** A picture of a material: its file, which of the points' places on pictures it goes by, and how those are moved. */
+  const placed = (t) => { if (!t) return null; const x = t.extensions?.KHR_texture_transform ?? {}; return { file: decodeURIComponent(j.images[j.textures[t.index].source].uri ?? '').split('/').pop(), set: x.texCoord ?? t.texCoord ?? 0, scale: x.scale ?? [1, 1], offset: x.offset ?? [0, 0], turn: x.rotation ?? 0, strength: t.scale ?? 1 }; };
+  const materials = (j.materials ?? []).map((m) => { const p = m.pbrMetallicRoughness ?? {}, s = m.extensions?.KHR_materials_pbrSpecularGlossiness; return { name: m.name ?? '', color: p.baseColorFactor ?? s?.diffuseFactor ?? [1, 1, 1, 1], texture: p.baseColorTexture?.index ?? s?.diffuseTexture?.index, metal: p.metallicFactor ?? 1, rough: p.roughnessFactor ?? 1, picture: placed(p.baseColorTexture), bumps: placed(m.normalTexture), alpha: m.alphaMode ?? 'OPAQUE', glow: m.emissiveFactor ?? [0, 0, 0] }; });
   const parts = [];
   const walk = (index, parent, path) => {
     const n = j.nodes[index], m = times(parent, local(n)), down = `${path}/${n.name ?? ''}`;
@@ -64,6 +66,7 @@ export function readModel(where) {
       if ((q.mode ?? 4) !== 4) continue;
       const p = Float32Array.from(read(q.attributes.POSITION)), nor = q.attributes.NORMAL === undefined ? new Float32Array(p.length) : Float32Array.from(read(q.attributes.NORMAL));
       const uv = q.attributes.TEXCOORD_0 === undefined ? null : Float32Array.from(read(q.attributes.TEXCOORD_0));
+      const uvs = [0, 1, 2, 3, 4, 5].map((k) => (q.attributes[`TEXCOORD_${k}`] === undefined ? null : Float32Array.from(read(q.attributes[`TEXCOORD_${k}`]))));
       // Normals turn with the inverse transpose, so that an uneven scale does not bend them.
       const c = (a, b) => m[a] * m[b], co = [c(5, 10) - c(6, 9), c(6, 8) - c(4, 10), c(4, 9) - c(5, 8), c(2, 9) - c(1, 10), c(0, 10) - c(2, 8), c(1, 8) - c(0, 9), c(1, 6) - c(2, 5), c(2, 4) - c(0, 6), c(0, 5) - c(1, 4)], det = m[0] * co[0] + m[1] * co[1] + m[2] * co[2], sign = Math.sign(det) || 1;
       for (let i = 0; i < p.length; i += 3) {
@@ -74,7 +77,7 @@ export function readModel(where) {
       const idx = q.indices === undefined ? Uint32Array.from({ length: p.length / 3 }, (_, i) => i) : Uint32Array.from(read(q.indices));
       if (det < 0) for (let i = 0; i < idx.length; i += 3) { const t = idx[i]; idx[i] = idx[i + 1]; idx[i + 1] = t; }
       const look = materials[q.material] ?? { name: '', color: [1, 1, 1, 1] };
-      parts.push({ node: n.name ?? '', path: down, material: look.name, look, p, n: nor, uv, i: idx });
+      parts.push({ node: n.name ?? '', path: down, material: look.name, look, p, n: nor, uv, uvs, i: idx });
     }
     for (const k of n.children ?? []) walk(k, m, down);
   };

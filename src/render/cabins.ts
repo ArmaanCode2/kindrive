@@ -11,7 +11,7 @@ import type { LookId } from '../game/characters';
 import { AvatarInstances } from './avatar';
 import { CAR_IDS, DEFAULT_CAR, type CarId } from '../vehicle/cars';
 import { playerCar } from './carModel';
-import { readyLevel } from './playerModels';
+import { readyLevel, shownAs } from './playerModels';
 import { GLASS_OPACITY } from './glass';
 import type { Glows } from './glows';
 import { HazardLights, type Night, type Shown } from './hazardLights';
@@ -65,7 +65,7 @@ export class CabinRenderer {
 
   /** Windows in the detail of the quality level (0 High to 2 Low), as far as it is here. */
   setDetail(level: number): void {
-    this.glass.forEach((im, i) => { im.geometry = windowsOf(CAR_IDS[i], readyLevel(CAR_IDS[i], level)); });
+    this.glass.forEach((im, i) => { const as = shownAs(CAR_IDS[i]); im.geometry = windowsOf(as, readyLevel(as, level)); }); // (of a car that is still on its way nothing is made here: that would be all of it in one picture)
     this.hazards.setDetail(level);
   }
 

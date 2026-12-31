@@ -1,0 +1,5 @@
+// The middle, radius and width of each wheel of a model, from its tyres alone (as the game has them: the recipe's `place` counted in). node temp/tools/cars/wheelmiddle.mjs <id> <pattern of the tyre's material>
+import { readModel } from '../../../tools/models/gltf.mjs';
+const [id, tyre] = process.argv.slice(2), P = (await import(`../../../tools/models/cars/${id}.mjs`)).default.place, re = new RegExp(tyre), all = {};
+for (const q of readModel(`car_models/raw/${id}`).parts) if (re.test(q.material)) for (const i of q.i) { const p = [0, 1, 2].map((j) => q.p[i * 3 + j] * P.scale + [P.x, P.y, P.z][j]), k = `${p[2] > 0 ? 'front' : 'rear'} ${p[0] > 0 ? 'left' : 'right'}`, b = (all[k] ??= { lo: [9, 9, 9], hi: [-9, -9, -9] }); for (let j = 0; j < 3; j++) { b.lo[j] = Math.min(b.lo[j], p[j]); b.hi[j] = Math.max(b.hi[j], p[j]); } }
+for (const [k, { lo, hi }] of Object.entries(all)) console.log(k.padEnd(12), 'middle', lo.map((v, j) => ((v + hi[j]) / 2).toFixed(4)).join(' '), 'radius', ((hi[1] - lo[1]) / 2).toFixed(4), ((hi[2] - lo[2]) / 2).toFixed(4), 'width', (hi[0] - lo[0]).toFixed(4), 'lowest', lo[1].toFixed(4));
