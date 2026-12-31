@@ -17,6 +17,7 @@ import { Puffs } from '../../src/render/puffs';
 import { Rain } from '../../src/render/rain';
 import { SkidMarks } from '../../src/render/skids';
 import { Sky } from '../../src/render/sky';
+import { coatOf } from '../../src/render/skins/coat';
 import { Windshield } from '../../src/render/windshield';
 import { patchSurface, type SurfaceKind } from '../../src/render/worldShading';
 import { Road } from '../../src/world/road';
@@ -69,6 +70,7 @@ describe('every shader', () => {
   it('of a surface declares what it uses: each kind, with shadows and without, one of a kind and many', () => {
     const surfaces: [string, THREE.Material][] = KINDS.map((k) => [k, patchSurface(new THREE.MeshLambertMaterial(k === 'road' || k === 'works' ? { map: new THREE.Texture() } : {}), k)]);
     surfaces.push(['plate', plateMaterial(new THREE.Texture())]);
+    for (const id of ['brz', 'm4'] as const) for (const [k, m] of surfaces.filter(([k]) => k === 'paint' || k === 'faded')) surfaces.push([`${k} of the ${id}`, coatOf(m, id)]); // (a paint of its own; and pictures)
     for (const [kind, m] of surfaces) {
       const shader = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader };
       m.onBeforeCompile(shader as never, null as never);

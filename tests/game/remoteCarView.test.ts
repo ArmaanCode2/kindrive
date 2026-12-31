@@ -37,6 +37,6 @@ describe('player colours', () => {
     expect(new Set(SLOT_COLORS).size).toBe(MAX_PLAYERS);
     expect(slotColor(0)).toBe(0xc8302c);
     expect(slotCss(1)).toMatch(/^#[0-9a-f]{6}$/);
-    expect(soloColor('brz')).toBe(slotColor(0)); expect(soloColor('porsche')).not.toBe(slotColor(0)); // (alone the Porsche is yellow and black)
+    expect(soloColor('swift')).toBe(slotColor(0)); expect(soloColor('nano')).not.toBe(slotColor(0)); // (alone the Nano is orange; what the other sports cars wear: skins.test.ts)
   });
 });

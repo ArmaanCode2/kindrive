@@ -254,10 +254,10 @@ export class PlayerCarView {
     this.castFrom();
   }
 
-  /** The paint of this car: some have pictures on it. */
+  /** The paint of this car: some have one of their own, or pictures on it. */
   private dye(): void {
-    this.body.material = this.wheels.material = coatOf(this.faded && this.fadedMaterial ? this.fadedMaterial : this.material, this.car);
-    this.shade.material = this.wheelShade.material = coatOf(this.material, this.car);
+    this.body.material = this.wheels.material = coatOf(this.faded && this.fadedMaterial ? this.fadedMaterial : this.material, this.car, this.police >= 0);
+    this.shade.material = this.wheelShade.material = coatOf(this.material, this.car, this.police >= 0);
   }
 
   get carId(): CarId {
@@ -289,6 +289,7 @@ export class PlayerCarView {
   setPolice(slot: number): void {
     if (slot === this.police) return;
     this.police = slot;
+    this.dye();
     this.coat();
   }
 

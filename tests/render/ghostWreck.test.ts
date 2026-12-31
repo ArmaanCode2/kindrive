@@ -7,6 +7,7 @@ import {
   bodyStateToRender, crashWreckStart, GHOST_OPACITY, ghostWreckPose, ghostWreckRestTime, GhostWreckView, newBodyState,
   playerKind, PLAYER_REST_HEIGHT, trafficRestHeight, WRECK_SETTLE_S,
 } from '../../src/render/ghostWreck';
+import { PAINTS } from '../../src/render/paints';
 import { PALETTE } from '../../src/traffic/trafficRenderer';
 import { BODY_ORIGIN_HEIGHT } from '../../src/game/simulation';
 import { MODELS } from '../../src/traffic/conveyor';
@@ -314,7 +315,7 @@ describe('GhostWreckView', () => {
     for (let i = 0; i < CAR_IDS.length; i++) near(view.meshes[LOOKS.length + i].geometry.boundingBox!.min.y, -PLAYER_REST_HEIGHT);
   });
 
-  it('draws traffic in palette colours and players in their colour, up to the capacity per kind', () => {
+  it('draws traffic in palette colours and players in the colour of their car, up to the capacity per kind', () => {
     const view = new GhostWreckView(new THREE.Group(), 2);
     const pos = new THREE.Vector3(1, 2, 3), rot = new THREE.Quaternion();
     view.begin();
@@ -335,7 +336,7 @@ describe('GhostWreckView', () => {
     expect(c.getHex()).toBe(PALETTE[3]);
     sports.getColorAt(1, c);
     expect(paint()).toBe(7);
-    expect(c.getHex()).toBe(0x11aa55);
+    expect(c.getHex()).toBe(PAINTS.brz!.color); // (its own, whoever drove it: paints.ts)
     const m = new THREE.Matrix4();
     truck.getMatrixAt(0, m);
     expect(new THREE.Vector3().setFromMatrixPosition(m).toArray()).toEqual([1, 2, 3]);

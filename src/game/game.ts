@@ -52,6 +52,7 @@ import { RearMirror } from '../render/mirror';
 import { Picture, canDrawHdr } from '../render/picture';
 import { AirVolume, volumeLevel } from '../render/airVolume';
 import { shadeStrength } from '../render/depthShade';
+import { GLOSSY } from '../render/paints';
 import { slotColor, soloColor, worn } from '../render/playerColors';
 import { PoliceCars } from '../render/police';
 import { PlayerCarView } from '../render/playerCarView';
@@ -581,7 +582,7 @@ export class Game {
     this.fadedMaterial = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true, opacity: GHOST_OPACITY }), 'faded');
     this.carView = new PlayerCarView(this.carMaterial, shadows, slotColor(0), this.fadedMaterial);
     this.ctx.scene.add(this.carView.root);
-    this.hood = new THREE.InstancedMesh(playerCar(DEFAULT_CAR).hood, this.carMaterial, 1);
+    this.hood = new THREE.InstancedMesh(playerCar(DEFAULT_CAR).hood, coatOf(this.carMaterial, playerCar(DEFAULT_CAR).id), 1);
     this.hood.setColorAt(0, this.hoodColor);
     moving(this.hood);
     this.hood.frustumCulled = false;
@@ -1999,11 +2000,12 @@ export class Game {
    * first of those in use; then everything that belongs to it is made, a piece a picture; and only then it is shown.
    */
   private otherCars(session: MultiplayerSession | null): void {
+    if (!this.coatShaders) { this.coatShaders = true; void this.shadersReady(GLOSSY[0]).then(() => { this.coated = true; }); }
     let next: CarId | null = null, best = -1;
     for (let i = 0; i < CAR_IDS.length; i++) {
       const id = CAR_IDS[i];
       if (isShown(id)) continue;
-      if (isHere(id, 2) && (!isPictured(id) || this.painted >> i & 1)) { this.toMake.push(...steps(id, 2), ...cabinSteps(id, 2), () => this.cabins.prepare(id), () => this.policeToo(id)); return; }
+      if (isHere(id, 2) && (isPictured(id) ? this.painted >> i & 1 : this.coated)) { this.toMake.push(...steps(id, 2), ...cabinSteps(id, 2), () => this.cabins.prepare(id), () => this.policeToo(id)); return; }
       if (this.carsAsked >> i & 1) continue;
       let wanted = id === this.sim.nextCar ? 2 : id === this.sim.car.id ? 1 : 0;
       if (session) for (let slot = 0; slot < MAX_PLAYERS; slot++) if (wanted === 0 && this.remoteViews[slot]?.root.visible && session.carOf(slot) === id) wanted = 1;
@@ -2025,21 +2027,27 @@ export class Game {
   }
   private pictureShaders = false;
   private painted = 0;
-  private async shadersWithPictures(id: CarId): Promise<void> {
-    this.cockpit.stuff(id);
+  /** The page begins with the paint of its own car alone, as each set of shaders takes a second or two. The others are made as soon as it runs, and no other car is shown before: the plain paint, that of the sports cars, and both faded. */
+  private coatShaders = false;
+  private coated = false;
+  private shadersWithPictures(id: CarId): Promise<void> { this.cockpit.stuff(id); return this.shadersReady(id); }
+  private async shadersReady(id: CarId): Promise<void> {
     this.keepReady(id);
     // (A browser may never say that it is done, and every other car waits behind this one.)
     await Promise.race([this.compileAhead().catch(() => {}), new Promise((resolve) => setTimeout(resolve, SHADERS_MS))]);
   }
-  /** The paint with pictures stays in the scene, unseen, on a shape of its own: so its shaders are made with all others, ahead of time, again after a change of quality, whoever wears it then. */
+  /** A paint of its own (paints.ts), and one with pictures, stays in the scene, unseen, on a shape of its own: so its shaders are made with all others, ahead of time, again after a change of quality, whoever wears it then. One car for all of its kind: they have the same shaders. */
   private keepReady(id: CarId): void {
-    if (this.picturedReady) return;
-    this.picturedReady = true;
-    const shape = new PlayerModel(id, 2).body, world = new THREE.Group(); world.visible = world.matrixAutoUpdate = false; world.userData.warm = true;
-    for (const m of [this.carMaterial, this.fadedMaterial]) { const im = new THREE.InstancedMesh(shape, coatOf(m, id), 1); im.setColorAt(0, this.hoodColor); im.castShadow = true; im.receiveShadow = false; im.frustumCulled = false; im.visible = false; world.add(im); }
+    const pictured = isPictured(id), bit = pictured ? 1 : 2;
+    if (this.coatsReady & bit) return;
+    this.coatsReady |= bit;
+    const shape = pictured ? new PlayerModel(id, 2).body : playerCar(this.carView.carId).body, // (paint without pictures asks nothing of a shape that any car does not have)
+      world = new THREE.Group(); world.visible = world.matrixAutoUpdate = false; world.userData.warm = true;
+    // (With the plain paint, too: a police car wears it at once, and nobody else may until then.)
+    for (const m of [coatOf(this.carMaterial, id), coatOf(this.fadedMaterial, id), ...(pictured ? [] : [this.carMaterial])]) { const im = new THREE.InstancedMesh(shape, m, 1); im.setColorAt(0, this.hoodColor); im.castShadow = true; im.receiveShadow = false; im.frustumCulled = false; im.visible = false; world.add(im); }
     this.ctx.scene.add(world);
   }
-  private picturedReady = false;
+  private coatsReady = 0;
   private carsAsked = 0;
   private carComing = false;
   private skinComing = false;
@@ -2137,11 +2145,12 @@ export class Game {
     this.rig.eyeRaise = INSIDES[car].raise; // (also on the way into the seat)
     if (!cockpitView) return;
     const model = playerCar(car, readyLevel(car, this.heroLevel));
-    this.hood.geometry = model.hood; this.hood.material = coatOf(this.carMaterial, model.id);
+    const police = this.police.is(slot) && !isPictured(model.id); // (those with pictures keep their own paint under the driver's eyes, as they always did)
+    this.hood.geometry = model.hood; this.hood.material = coatOf(this.carMaterial, model.id, police);
     this.hoodAt.makeRotationFromQuaternion(this.seenRot).setPosition(this.boxOffset.set(0, -BODY_ORIGIN_HEIGHT, 0).applyQuaternion(this.seenRot).add(this.seenPos));
     this.hood.setMatrixAt(0, this.hoodAt);
     this.hood.instanceMatrix.needsUpdate = true;
-    this.hood.setColorAt(0, this.hoodColor.set(worn(model.id, this.session ? slotColor(slot) : soloColor(car))));
+    this.hood.setColorAt(0, this.hoodColor.set(worn(model.id, this.session ? slotColor(slot) : soloColor(car), police)));
     this.hood.instanceColor!.needsUpdate = true;
     this.cockpit.setCar(car);
     this.cockpit.setDriver(this.lookOf(slot), slotColor(slot));

@@ -279,8 +279,8 @@ export class GhostWreckView {
   })) {
     const geos = LOOKS.map((look, i) => lowered(trafficCar(look).near, trafficRestHeight(SLOT_OF_LOOK[i])));
     for (const id of CAR_IDS) geos.push(playerCar(id).whole);
-    for (const [i, geo] of geos.entries()) {
-      const im = new THREE.InstancedMesh(geo, i < LOOKS.length ? material : coatOf(material, playerCar(CAR_IDS[i - LOOKS.length]).id), capacityPerKind);
+    for (const geo of geos) { // (a car's own paint: with its first wreck, addPlayer)
+      const im = new THREE.InstancedMesh(geo, material, capacityPerKind);
       im.count = 0;
       im.visible = false;
       im.frustumCulled = false;
@@ -296,8 +296,8 @@ export class GhostWreckView {
   /** The players' cars in the detail of the quality level (0 High to 2 Low), as far as it is here. */
   setDetail(level: number): void {
     CAR_IDS.forEach((id, i) => {
-      const as = shownAs(id), car = playerCar(as, readyLevel(as, level)), im = this.meshes[LOOKS.length + i];
-      im.geometry = car.whole; im.material = coatOf(this.material, car.id);
+      const as = shownAs(id);
+      this.meshes[LOOKS.length + i].geometry = playerCar(as, readyLevel(as, level)).whole;
     });
   }
 
@@ -322,7 +322,8 @@ export class GhostWreckView {
 
   /** A player's car, its front pushed in: its body origin and rotation (render coordinates), body colour; `police`: the slot of a police car, or -1. False if full. */
   addPlayer(pos: THREE.Vector3, rot: THREE.Quaternion, color: number, car: CarId = DEFAULT_CAR, police = -1): boolean {
-    const kind = CAR_IDS.indexOf(car), c = this.dent(this.c.set(worn(shownAs(car), color, police >= 0)), 1, 0);
+    const kind = CAR_IDS.indexOf(car), as = shownAs(car), c = this.dent(this.c.set(worn(as, color, police >= 0)), 1, 0);
+    this.meshes[LOOKS.length + kind].material = coatOf(this.material, as, police >= 0);
     if (police >= 0) c.r = policed(c.r, kind, police, true);
     return this.put(LOOKS.length + kind, pos, rot, c);
   }

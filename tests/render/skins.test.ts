@@ -1,30 +1,64 @@
 // Cars with pictures on their paint (skins/): only those have any, whoever drives them; and nothing on them runs from one picture into another.
 import * as THREE from 'three';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { LOOKS } from '../../src/render/carModel';
+import { GhostWreckView } from '../../src/render/ghostWreck';
 import { geometry, join, slab, MAT } from '../../src/render/heroCars';
 import { OWN_LOOKS, unpackMesh, type CarPack, type CarParts, type Look, type Raw } from '../../src/render/models/pack';
-import { slotColor, worn } from '../../src/render/playerColors';
-import { loadCar, packOf, playerCar, playerWheel } from '../../src/render/playerModels';
+import { flakePixels, FLAKES, GLOSSY, PAINTS, paintOf } from '../../src/render/paints';
+import { slotColor, soloColor, worn } from '../../src/render/playerColors';
+import { PlayerCarView } from '../../src/render/playerCarView';
+import { loadCar, packOf, playerCar, playerWheel, showCar } from '../../src/render/playerModels';
 import { codeOf, hasSkin, isPictured, loadSkin, PICTURED, skinFits, wovenOf, WEAVES } from '../../src/render/skins';
 import { coatOf } from '../../src/render/skins/coat';
 import { patchSurface } from '../../src/render/worldShading';
-import { CAR_IDS } from '../../src/vehicle/cars';
+import { CAR_IDS, carsOf } from '../../src/vehicle/cars';
 
 const fine = { m4: () => import('../../src/render/models/m4Fine'), amg: () => import('../../src/render/models/amgFine') } as Record<string, () => Promise<{ PARTS: CarParts }>>;
 const mid = { m4: () => import('../../src/render/models/m4Mid'), amg: () => import('../../src/render/models/amgMid') } as Record<string, () => Promise<{ PARTS: CarParts }>>;
-beforeAll(async () => { for (const id of CAR_IDS) await loadCar(id, 2); });
+beforeAll(async () => { for (const id of CAR_IDS) { await loadCar(id, 2); showCar(id); } });
 
 describe('the paint', () => {
-  it('is the driver\'s on every other car, and its own on these, for every player', () => {
-    for (const id of CAR_IDS) for (let slot = 0; slot < 8; slot++) expect(worn(id, slotColor(slot))).toBe(PICTURED.includes(id) ? 0xffffff : slotColor(slot));
+  it('is the driver\'s on every other car, and its own on the sports cars, for every player', () => {
+    for (const id of CAR_IDS) for (let slot = 0; slot < 8; slot++) expect(worn(id, slotColor(slot))).toBe(PICTURED.includes(id) ? 0xffffff : PAINTS[id]?.color ?? slotColor(slot));
+    expect(carsOf('sports').filter((id) => id !== 'nano').sort()).toEqual([...GLOSSY, ...PICTURED].sort()); // (all sports cars but the Nano)
+    expect(new Set(GLOSSY.map((id) => PAINTS[id]!.color)).size).toBe(GLOSSY.length);
+    expect(soloColor('nano')).toBe(0xe8600f); expect(worn('nano', soloColor('nano'))).toBe(0xe8600f);
   });
   it('is the one material of all other cars, and one of its own for each of these, made once', () => {
     const base = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'paint'), faded = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'faded');
-    for (const id of CAR_IDS) if (!isPictured(id)) expect(coatOf(base, id)).toBe(base);
+    for (const id of CAR_IDS) if (!isPictured(id) && !GLOSSY.includes(id)) expect(coatOf(base, id)).toBe(base);
     const [a, b] = PICTURED.map((id) => coatOf(base, id) as THREE.MeshLambertMaterial);
     expect(a).not.toBe(b); expect(coatOf(base, PICTURED[0])).toBe(a); expect(coatOf(faded, PICTURED[0])).not.toBe(a);
     expect(a.customProgramCacheKey()).toBe(b.customProgramCacheKey()); expect(a.customProgramCacheKey()).not.toBe(base.customProgramCacheKey()); // (one more shader, not one for each car)
-    expect(a.defines).toHaveProperty('KD_SKIN'); expect(base.defines).not.toHaveProperty('KD_SKIN');
+    expect(a.defines).toHaveProperty('KD_SKIN'); expect(a.defines).toHaveProperty('KD_GLOSS'); expect(a.defines).not.toHaveProperty('KD_COAT'); for (const k of ['KD_SKIN', 'KD_GLOSS', 'KD_COAT']) expect(base.defines).not.toHaveProperty(k);
+  });
+  it('without pictures has the same finish: one more shader for all of them, and each its own numbers', () => {
+    const base = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'paint'), faded = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'faded'), all = GLOSSY.map((id) => coatOf(base, id) as THREE.MeshLambertMaterial);
+    expect(new Set(all).size).toBe(GLOSSY.length); expect(new Set(all.map((m) => m.customProgramCacheKey())).size).toBe(1);
+    expect(new Set([base, all[0], coatOf(base, PICTURED[0]), faded, coatOf(faded, GLOSSY[0])].map((m) => m.customProgramCacheKey())).size).toBe(5);
+    GLOSSY.forEach((id, i) => {
+      expect(coatOf(base, id)).toBe(all[i]); expect(all[i].defines).toHaveProperty('KD_GLOSS'); expect(all[i].defines).toHaveProperty('KD_COAT'); expect(all[i].defines).not.toHaveProperty('KD_SKIN');
+      const s = { uniforms: {} as Record<string, unknown>, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; all[i].onBeforeCompile(s as never, null as never);
+      expect(s.uniforms.kdPaint).toBe(paintOf(id)!.kdPaint); expect(s.uniforms.kdPaper).toBeUndefined();
+    });
+    expect(paintOf('nano')).toBeNull(); expect(paintOf('m4')).toBeNull();
+  });
+  it('without pictures is not on a police car: that has the paint of all police cars', () => {
+    const base = patchSurface(new THREE.MeshLambertMaterial({ vertexColors: true }), 'paint');
+    for (const id of GLOSSY) { expect(worn(id, 0x2f6fde, true)).toBe(0x2f6fde); expect(coatOf(base, id, true)).toBe(base); }
+    for (const id of PICTURED) expect(coatOf(base, id, true)).toBe(coatOf(base, id)); // (these have pictures beside the paint)
+    const view = new PlayerCarView(base, false, slotColor(3)); view.setCar('brz');
+    const body = (): THREE.InstancedMesh => view.root.children[0] as THREE.InstancedMesh;
+    expect(body().material).toBe(coatOf(base, 'brz')); expect(view.bodyColor).toBe(PAINTS.brz!.color);
+    view.setPolice(3); expect(body().material).toBe(base); expect(view.bodyColor).toBe(slotColor(3));
+    view.setPolice(-1); expect(body().material).toBe(coatOf(base, 'brz'));
+    const wrecks = new GhostWreckView(new THREE.Group(), 2, base), wreck = wrecks.meshes[LOOKS.length + CAR_IDS.indexOf('brz')], at = new THREE.Vector3(), turn = new THREE.Quaternion();
+    for (const [police, paint] of [[-1, coatOf(base, 'brz')], [3, base]] as const) { wrecks.begin(); wrecks.addPlayer(at, turn, slotColor(3), 'brz', police); wrecks.end(); expect(wreck.material).toBe(paint); }
+  });
+  it('has flakes that lean to all sides alike, or a car far off would look as if the light came from elsewhere', () => {
+    const px = flakePixels(1), n = FLAKES.size * FLAKES.size, mean = [0, 0, 0, 0]; for (let i = 0; i < px.length; i++) mean[i % 4] += px[i] / n;
+    for (const m of mean) expect(Math.abs(m - 127.5)).toBeLessThan(3);
   });
   it('gives way on a police car: the band is the driver\'s colour alone, whatever the car\'s own paint is', () => {
     const vertex = (m: THREE.Material): string => { const s = { uniforms: {}, vertexShader: THREE.ShaderLib.lambert.vertexShader, fragmentShader: THREE.ShaderLib.lambert.fragmentShader }; m.onBeforeCompile(s as never, null as never); return s.vertexShader; };
