@@ -72,6 +72,7 @@ import { personShapes, type PersonLevel } from '../render/people';
 import { bringSkin, hasCar as isHere, isPictured, isShown, loadCar, PlayerModel, playerWheel, readyLevel, showCar, shownAs, skinIsAt, steps } from '../render/playerModels';
 import { PaintWater } from '../render/paintDrops';
 import { Rain } from '../render/rain';
+import type { LiveMirror } from '../render/liveMirror';
 import { LIGHTS_LAYER, mirrored, MIRRORED_LAYER, Reflection } from '../render/reflection';
 import { speedBlur } from '../render/fullscreen';
 import { RoadEffects } from '../render/roadEffects';
@@ -275,6 +276,9 @@ export class Game {
   /** Rain on the cars themselves. */
   readonly paintWater = new PaintWater();
   readonly reflection: Reflection;
+  /** What stands round the car, for its paint to mirror (liveMirror.ts): a file of its own that comes when High wants it. */
+  private live: LiveMirror | null = null;
+  private liveAsked = false;
   /** Size and lamps of each look of traffic (carModel.ts). */
   private readonly looks = LOOKS.map(trafficCar);
   /** Bonnet and side mirrors of the car the camera sits in, drawn with the world. */
@@ -1295,6 +1299,7 @@ export class Game {
     this.effects.puffs.setLimit(this.tier.puffs);
     this.effects.sparks.setLimit(low ? 80 : SPARKS);
     this.reflection.setLevel(this.tier.reflection);
+    this.bringLive();
     this.shards.setPerBurst(low ? GLASS_SHARDS_LOW : GLASS_SHARDS);
   }
 
@@ -2487,7 +2492,21 @@ export class Game {
     this.air.render(this.rig.camera, at.x, at.y);
   }
 
+  /** The live picture round the car: High with reflections, and not while a level that needs less has it. */
+  private bringLive(): void {
+    const on = this.tier.name === 'high' && this.tier.reflection === 'scene';
+    this.live?.setOn(on);
+    if (!on || this.liveAsked) return;
+    this.liveAsked = true;
+    void bring(() => import('../render/liveMirror'), ASK_AGAIN_MS).then((m) => {
+      this.live = new m.LiveMirror(this.renderer, { scene: this.ctx.scene, chunks: this.chunks, traffic: this.trafficView, friends: this.remoteViews, built: [...this.landmarks.meshes, ...this.gate.meshes] });
+      this.bringLive();
+    });
+  }
+
   private drawReflection(): void {
+    const at = this.seenPos;
+    this.live?.update(at, this.originZ, this.sim.road.elevation(at.z + this.originZ), 1, this.frameNow, this.tier.drawDistance);
     const camera = this.rig.camera, z = camera.position.z + this.originZ, road = this.sim.road;
     const lit = WORLD.kdAirLit.value, beads = WORLD.kdBeads.value, water = beads.x;
     beads.x = 0; // (too small to be seen in the road)

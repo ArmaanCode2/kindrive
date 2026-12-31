@@ -41,6 +41,11 @@ export const RIM = { night: 2.2, day: 0.05, sun: 0.5, behind: 1 };
 const SHADED = 0.62;
 /** The low beam (kdHeadAt): how high its edge lies over the direction the lamps point, as a slope, how steep and how far it rises toward the verge, and what is left of the light above it. */
 export const BEAM = { edge: 0.046, kink: 0.27, rise: 0.17, spill: 0.1 } as const;
+/**
+ * What really stands round a car, as it mirrors it on High (liveMirror.ts): pixels along one side of its picture, how far from the middle of the road the woods and houses are taken to stand,
+ * how much of the made-up dark line at the horizon is left beside it, and from where to where it goes over into what is made up, metres from the car it is drawn for.
+ */
+export const LIVE = { size: 128, woods: 22, line: 0.5, near: 12, far: 26 } as const;
 /** How strong each part of the night is; 0 switches it off. */
 export const AT_NIGHT = {
   /** Street lamps ahead stand on dry asphalt as long soft streaks. */
@@ -121,6 +126,8 @@ export const WORLD = {
   /** Police (policeGlsl.ts): the paint of their cars, how many light bars are near (0: none is worked out), where each is and how far it reaches (one over the square of it), and its light in this moment. */
   kdLivery: { value: null as THREE.Texture | null }, kdBeacons: { value: 0 }, kdBeaconAt: { value: Array.from({ length: BEACONS }, () => new THREE.Vector4()) }, kdBeaconLit: { value: Array.from({ length: BEACONS }, () => new THREE.Vector3()) },
   kdMirror: { value: null as THREE.Texture | null }, kdMirrorView: { value: new THREE.Matrix4() }, kdMirrorOn: { value: 0 }, kdSmear: { value: 1 },
+  /** What stands round the car the camera is with (liveMirror.ts): its picture, the middle of it and how much it counts (0: there is none), where each face was drawn from, and the height of the road there. */
+  kdLive: { value: null as THREE.Texture | null }, kdLiveMid: { value: new THREE.Vector4() }, kdLiveFrom: { value: Array.from({ length: 6 }, () => new THREE.Vector3()) }, kdLiveRoad: { value: 0 },
   /** Rain on the cars (paintDrops.ts). */
   ...DROPS,
 };
@@ -296,6 +303,23 @@ float kdInSun = 1.0; // how much of the sun gets past whatever stands between (k
 float kdUnder = 1.0; // the same just above the roof: 0 under a bridge, on every side of the car
 /** How much of its surroundings a car mirrors where it lies in a shadow: the less the more sun there is to be shaded from (none in a tunnel, little in rain and by the moon). */
 float kdDimmed() { return 1.0 - ${(1 - SHADED).toFixed(2)} * ( 1.0 - kdUnder ) * kdSunShare * min( kdSun.g, 1.0 ); }
+uniform samplerCube kdLive;
+uniform vec4 kdLiveMid;
+uniform vec3 kdLiveFrom[ 6 ];
+uniform float kdLiveRoad;
+float kdLiveHere = 0.0, kdLiveBlur = 0.0, kdLiveHid = 0.0; // how much it counts here, which level of it has pixels as big as the ones it is seen in, and how much of the sky it hid where it was last asked
+/** What really stands in direction d, times how much of that it covers. The ray goes as far as the wall in the middle, the rail or the woods beside the road, and is looked for from where that face was drawn. */
+vec4 kdLiveSeen( vec3 d, float rough ) {
+	float own = abs( vKdBeside ), away = max( abs( d.x ), 0.03 ), high = max( vKdWorld.y - kdLiveRoad, 0.05 );
+	bool inward = d.x * vKdBeside < 0.0;
+	float t = ( inward ? own - ${BARRIER_WALLS[0].halfWidth.toFixed(2)} : ${(-BARRIER_WALLS[2].offset - BARRIER_WALLS[2].halfWidth).toFixed(2)} - own ) / away;
+	if ( t < 0.0 || high + d.y * t > 0.85 ) t = max( ( inward ? own : - own ) + ${LIVE.woods.toFixed(1)}, 3.0 ) / away;
+	if ( d.y < 0.0 ) t = min( t, high / - d.y );
+	vec3 to = vKdWorld + d * min( t, 150.0 ), m = to - kdLiveMid.xyz, a = abs( m );
+	int face = a.x > max( a.y, a.z ) ? ( m.x > 0.0 ? 0 : 1 ) : a.y > a.z ? ( m.y > 0.0 ? 2 : 3 ) : ( m.z > 0.0 ? 4 : 5 );
+	vec4 c = textureLod( kdLive, to - kdLiveFrom[ face ], clamp( max( kdLiveBlur, ${(Math.log2(LIVE.size) + 2 * Math.log2(1.16)).toFixed(2)} + 2.0 * log2( rough + 0.01 ) ), 0.0, 4.5 ) );
+	return min( c, vec4( vec3( 4.0 ), 1.0 ) );
+}
 /** What stands around a car, as its paint shows it: sky with its clouds, a dark line of trees and hills that slides by as the car drives, the road; roughness blurs it. */
 vec3 kdAround( vec3 d, float rough ) {
 	float w = mix( 0.012, 0.45, rough );
@@ -313,7 +337,13 @@ vec3 kdAround( vec3 d, float rough ) {
 		up = mix( up, kdSkyLow * 0.85 + kdSun * 0.09, 0.7 * ( 1.0 - kdCover ) * smoothstep( 0.48, 0.66, cloud ) * smoothstep( 0.02, 0.25, d.y ) );
 	} else line = 0.035 * sin( d.x * 9.0 + d.z * 5.0 ) + 0.015 * sin( d.x * 31.0 - d.z * 23.0 );
 	float band = ( d.y - 0.05 - line ) / ( 0.085 + w );
-	return mix( road, up, smoothstep( -w, w, d.y ) ) * ( ( 1.0 - 0.72 * ( 1.0 - rough ) * exp( - band * band ) ) * kdDimmed() );
+	float live = kdLiveHere * ( 1.0 - smoothstep( 0.55, 0.9, rough ) );
+	vec3 c = mix( road, up, smoothstep( -w, w, d.y ) ) * ( ( 1.0 - 0.72 * ( 1.0 - ${(1 - LIVE.line).toFixed(2)} * live ) * ( 1.0 - rough ) * exp( - band * band ) ) * mix( kdDimmed(), 1.0, live * smoothstep( -w, w, d.y ) ) );
+	if ( live <= 0.0 ) return c;
+	// (What throws the shadow a car lies in is itself in the picture: only the road is still darker for it.)
+	vec4 there = kdLiveSeen( d, rough ) * live;
+	kdLiveHid = there.a;
+	return c * ( 1.0 - there.a ) + there.rgb;
 }
 #ifdef KD_GLOSS
 /**
@@ -334,7 +364,7 @@ vec3 kdPolished( vec3 d, float rough ) {
 			#ifdef KD_COAT
 			fade *= smoothstep( 0.35, 0.7, abs( d.x ) ); // (they run along the doors; on a bright boot lid they looked like scratches)
 			#endif
-			c = mix( c, lit * 0.8, max( line.x, line.y ) * dash * fade ); // (only the dashes: a line without an end looks like a stripe painted on the car)
+			c = mix( c, lit * 0.8, max( line.x, line.y ) * dash * fade * ( 1.0 - kdLiveHid ) ); // (only the dashes: a line without an end looks like a stripe painted on the car)
 		}
 		float away = abs( out_ );
 		if ( away > 0.06 ) {
@@ -343,7 +373,7 @@ vec3 kdPolished( vec3 d, float rough ) {
 			if ( t > 0.0 && t < 60.0 ) {
 				float wall = inward ? smoothstep( - edge, edge, y ) * smoothstep( ${(2 * BARRIER_WALLS[0].halfHeight).toFixed(2)} + edge, ${(2 * BARRIER_WALLS[0].halfHeight).toFixed(2)} - edge, y ) : smoothstep( 0.45 - edge, 0.45 + edge, y ) * smoothstep( 0.76 + edge, 0.76 - edge, y );
 				vec3 stuff = inward ? lit * mix( 0.36, 0.66, clamp( y * 1.2, 0.0, 1.0 ) ) : lit * ( 0.5 + 0.42 * smoothstep( 0.09, 0.03, abs( y - 0.67 ) ) );
-				c = mix( c, stuff, wall * clear * smoothstep( 60.0, 25.0, t ) );
+				c = mix( c, stuff, wall * clear * smoothstep( 60.0, 25.0, t ) * ( 1.0 - kdLiveHere ) ); // (the live picture has both, with whatever stands before them)
 			}
 		}
 	}
@@ -915,6 +945,16 @@ const FRAGMENT_LIGHT = /* glsl */`
 	#ifdef KD_PAINT
 	{
 		vec3 kdR = reflect( -kdV, kdN );
+		if ( kdLiveMid.w > 0.0 ) {
+			kdLiveHere = kdLiveMid.w * smoothstep( ${LIVE.far.toFixed(1)}, ${LIVE.near.toFixed(1)}, distance( vKdWorld, kdLiveMid.xyz ) );
+			// (A pixel of a bent sheet takes in a wide part of it. Where a pixel can have been left out before, nobody can say how wide.)
+			#if defined( KD_SCREEN ) || defined( KD_FADE )
+			kdLiveBlur = 2.0;
+			#elif ! defined( KD_GLOSS )
+			vec3 kdTurnA = dFdx( kdR ), kdTurnB = dFdy( kdR );
+			kdLiveBlur = 0.5 * log2( max( dot( kdTurnA, kdTurnA ), dot( kdTurnB, kdTurnB ) ) * ${((LIVE.size / 2) ** 2).toFixed(1)} + 1e-6 );
+			#endif
+		}
 		#ifdef KD_SCREEN
 		// Every piece has come to lie a little askew.
 		kdN = normalize( kdN + ( fract( kdPiece * vec3( 7.13, 13.7, 29.3 ) ) - 0.5 ) * ( 0.5 * kdBroken ) );
@@ -944,11 +984,13 @@ const FRAGMENT_LIGHT = /* glsl */`
 		kdRough = min( 1.0, sqrt( kdRough * kdRough + kdTurns ) );
 		kdN = inverseTransformDirection( kdSheet, viewMatrix ); kdR = reflect( - kdV, kdN );
 		kdFacing = clamp( dot( kdN, kdV ), 0.0, 1.0 ); kdSpec = max( dot( kdR, kdSunDir ), 0.0 );
+		if ( kdLiveHere > 0.0 ) kdLiveBlur = 0.5 * log2( kdTurns * ${(LIVE.size ** 2).toFixed(1)} + 1e-6 );
 		#endif
 		vec3 kdLampSeen = vec3( 0.0 ), kdBroad = vec3( 0.0 );
 		if ( kdLampColor.g > 0.0 ) kdLampSeen = kdLampColor * ( 1.3 * ( 1.0 - kdCover ) * kdLampMirror( vKdLane, kdHeight, kdR, 0.12 ) );
 		if ( kdBeacons > 0.0 ) kdLampSeen += kdBeaconMirror( vKdWorld, kdR, 5.0, 60.0 ) * 1.5;
-${DROPS_BEND}		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
+${DROPS_BEND}		if ( kdBead > 0.0 ) kdLiveBlur = max( kdLiveBlur, 4.0 * kdBead ); // (a drop has all that is round it in a few pixels)
+		// Metal flakes under the lacquer: a broad picture of the surroundings in the paint's own colour.
 		#ifdef KD_GLOSS
 		// (Chrome in a grille or a lamp sees little sky and shines all the same: it mirrors what is round it. At a flat angle every metal is white.)
 		vec3 kdRound = vec3( 0.0 );
@@ -1011,7 +1053,7 @@ ${DROPS_SHARE}
 		// (What the lacquer shows of the sky is dark high up and brightest low over the hills, as in a photograph taken with a filter: so the paint keeps its colour on top, and a line of light runs along the shoulder.)
 		vec3 kdSeen = kdPolished( kdR, kdDull ) * mix( 1.0, 0.5, smoothstep( 0.2, 0.75, kdR.y ) );
 		outgoingLight = mix( outgoingLight, kdSeen + kdLampSeen * ( 1.3 - kdDull ), min( kdShare, kdBead > 0.0 ? 0.92 : 0.8 ) );
-		outgoingLight += ( kdSkyLow * 0.8 + kdSkyTop * 0.2 + kdSun * ( 0.12 * kdDisc ) + kdLampColor * 0.25 ) * ( 2.2 * kdDimmed() * kdLine * ( 0.06 + 0.3 * kdLean ) * kdCoat * kdOpen * ( 1.0 - kdCover ) * ( 1.0 - kdDull ) * smoothstep( 0.1, 0.17, kdR.y ) * smoothstep( 0.42, 0.24, kdR.y ) );
+		outgoingLight += ( kdSkyLow * 0.8 + kdSkyTop * 0.2 + kdSun * ( 0.12 * kdDisc ) + kdLampColor * 0.25 ) * ( 2.2 * mix( kdDimmed(), 1.0, kdLiveHere ) * ( 1.0 - kdLiveHid ) * kdLine * ( 0.06 + 0.3 * kdLean ) * kdCoat * kdOpen * ( 1.0 - kdCover ) * ( 1.0 - kdDull ) * smoothstep( 0.1, 0.17, kdR.y ) * smoothstep( 0.42, 0.24, kdR.y ) );
 		if ( kdDisc > 0.0 ) outgoingLight += kdSunHere * ( kdDisc * kdCoat * kdOpen * ( mix( 1.7, 0.06, kdDull ) * pow( kdSpec, mix( kdBead > 0.0 ? 180.0 : 1300.0, 10.0, kdDull ) ) + ( 1.0 - kdDull ) * ( 0.24 * pow( kdSpec, 150.0 ) + 0.05 * pow( kdSpec, 22.0 ) ) ) );
 		#else
 		// (Over metal flakes, where one looks straight at it, the lacquer mirrors so little that their broad picture does for it, too. So it does in a drop.)
