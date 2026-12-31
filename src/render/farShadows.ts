@@ -1,0 +1,235 @@
+// The sun's (and the moon's) shadows far beyond the near map, which is 44 m wide (scene.ts, followWithSun): two more maps, drawn after it with three.js's own
+// pass. The nearer one takes in some 160 m ahead, with all cars, and is drawn in every picture: a shadow that comes after its car is worse than none. The wide one
+// goes on to the end of the land, for what stands still, and is drawn now and then. worldShading.ts (kdFarSun) goes from one to the next.
+//
+// Neither is the shadow of a light in the scene: each light more is another shader for everything. What throws shadows into them are stand-ins which only
+// the sun sees, with the shapes and places of the real things, trees in their simple shape. The near map gets houses, posts and land from here as well: else their shadows would
+// end where it begins.
+import * as THREE from 'three';
+import type { TrafficRenderer } from '../traffic/trafficRenderer';
+import type { ChunkManager } from '../world/chunks';
+import { CHUNK } from '../world/chunkGeometry';
+import type { Road } from '../world/road';
+import type { Light } from './atmosphere';
+import type { TierName } from './quality';
+import { CARS_LAYER, FAR_LAYER, type RenderContext, SHADOW_LAYER, thrownFrom, WIDE_LAYER } from './scene';
+import { WORLD } from './worldShading';
+
+/** Half the side of the square each map covers, how far its middle lies ahead of the camera, how far toward the sun things still throw shadows into it, and how far it goes on beyond its middle, metres. */
+const NEARER = { half: 90, ahead: 70, before: 460, behind: 260 } as const, WIDE = { half: 320, ahead: 265, before: 700, behind: 700 } as const;
+/** Pixels along a side, for each quality level; 0: that map is not drawn. */
+const SIZES: Record<TierName, readonly [number, number]> = { high: [2048, 2048], mid: [1024, 0], low: [0, 0] };
+/** The wide map is drawn again after so many pictures, or when its middle has moved by so many metres (a turn of the head). */
+const WIDE_EVERY = 12, WIDE_MOVED = 40;
+/** While the frame rate suffers: the nearer one every so many pictures, without cars, and the wide one so much more seldom. */
+const SPARED_EVERY = 3, SPARED_WIDE = 3;
+/** The sun moves all the time in a run whose clock goes on. The maps follow it in steps of so many radians: with every step their pixels lie anew on the land. */
+const SUN_STEP = 0.0008;
+/** The highest land, over the road, that throws a shadow on it (what lies far out stands higher, and is not asked), metres. */
+const HIGH_LAND = 70;
+/** They come in within so many pictures when they are ready. */
+const COMES_IN = 40;
+
+interface Throw { of: THREE.InstancedMesh; as: THREE.InstancedMesh }
+
+/** One map: the light that throws it, and where the shaders have it from. */
+class Far {
+  readonly sun = new THREE.DirectionalLight();
+  drawn = false;
+  size = 0;
+  /** Middle of the square when it was drawn last (z from the beginning of the road). */
+  readonly at = new Float64Array(3);
+  constructor(readonly box: { half: number; ahead: number; before: number; behind: number }, layers: readonly number[], private readonly map: { value: THREE.Texture | null }, readonly matrix: { value: THREE.Matrix4 }) {
+    const { sun } = this, cam = sun.shadow.camera;
+    cam.left = cam.bottom = -box.half; cam.right = cam.top = box.half; cam.near = 1; cam.far = box.before + box.behind;
+    cam.updateProjectionMatrix();
+    cam.layers.disableAll();
+    for (const l of layers) cam.layers.enable(l);
+    sun.castShadow = true;
+  }
+
+  resize(size: number): void {
+    if (size === this.size) return;
+    this.size = size;
+    const { shadow } = this.sun;
+    shadow.map?.depthTexture?.dispose();
+    shadow.map?.dispose();
+    shadow.map = null;
+    this.drawn = false;
+    this.map.value = null;
+    if (size === 0) return;
+    // (As three.js makes it, but for the numbers of a pixel: depth to the centimetre, and one byte for the colour nobody asks for.)
+    const depth = new THREE.DepthTexture(size, size, THREE.UnsignedShortType);
+    depth.compareFunction = THREE.LessEqualCompare;
+    depth.minFilter = depth.magFilter = THREE.LinearFilter;
+    shadow.map = new THREE.WebGLRenderTarget(size, size, { format: THREE.RedFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthTexture: depth });
+    shadow.mapSize.set(size, size);
+  }
+
+  /** It has just been drawn: from this picture on the shaders have it. */
+  show(): void {
+    this.drawn = true;
+    this.map.value = this.sun.shadow.map!.depthTexture;
+    this.matrix.value.copy(this.sun.shadow.matrix);
+  }
+}
+
+export class FarShadows {
+  private readonly nearer = new Far(NEARER, [FAR_LAYER, CARS_LAYER, SHADOW_LAYER], WORLD.kdFarMap, WORLD.kdFarAt);
+  private readonly wide = new Far(WIDE, [WIDE_LAYER], WORLD.kdWideMap, WORLD.kdWideAt);
+  private readonly one: THREE.Light[] = [];
+  private readonly stands: Throw[] = [];
+  /** The land and what is built in tunnels and on bridges, one pair for each of the road's chunks. */
+  private readonly land: { mesh: THREE.Mesh; works: THREE.Mesh }[];
+  private readonly group = new THREE.Group();
+  private readonly toSun = new THREE.Vector3(0, 1, 0);
+  private readonly now = new THREE.Vector3();
+  private readonly across = new THREE.Vector3();
+  private readonly upward = new THREE.Vector3();
+  private readonly shift = new THREE.Matrix4();
+  private originZ = Number.NaN;
+  private carZ = 0;
+  private aheadZ = 1;
+  private frames = 0;
+  private sinceWide = 0;
+  private due = 0;
+  private spared = false;
+  private here = 0;
+
+  /** `moving`: whatever else throws a shadow of its own there (bridges, gantries). */
+  constructor(private readonly ctx: RenderContext, private readonly chunks: ChunkManager, traffic: TrafficRenderer, standing: readonly THREE.Mesh[]) {
+    const unseen = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false });
+    // (Materials of their own: with three's one for all it would look up the shader again at each change from many of a thing to a single one.)
+    const many = new THREE.MeshDepthMaterial({ colorWrite: false }), single = new THREE.MeshDepthMaterial({ colorWrite: false }), cars = new THREE.MeshDepthMaterial({ colorWrite: false });
+    const both = new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false, shadowSide: THREE.DoubleSide });
+    const add = <T extends THREE.Mesh>(mesh: T, depth: THREE.Material, layers: readonly number[]): T => {
+      mesh.castShadow = true;
+      mesh.frustumCulled = false;
+      mesh.customDepthMaterial = depth;
+      mesh.layers.disableAll();
+      for (const l of layers) mesh.layers.enable(l);
+      this.group.add(mesh);
+      return mesh;
+    };
+    const stand = (of: THREE.InstancedMesh, shape: THREE.BufferGeometry, layers: readonly number[], material = unseen, depth = many): void => {
+      const as = new THREE.InstancedMesh(shape, material, 0);
+      as.instanceMatrix = of.instanceMatrix;
+      this.stands.push({ of, as: add(as, depth, layers) });
+    };
+    const { plants, houses, lamps } = chunks.shown;
+    for (const [kind, levels] of plants.entries()) {
+      if (kind === GRASS) continue;
+      const last = levels.length - 1, simple = levels[Math.min(1, last)].geometry, far = levels[last].geometry, low = LOW.includes(kind);
+      for (const [level, of] of levels.entries()) {
+        if (level < 2 && (low || simple === far)) stand(of, simple, low ? [FAR_LAYER] : [FAR_LAYER, WIDE_LAYER]);
+        else { if (level < 2) stand(of, simple, [FAR_LAYER]); stand(of, far, [WIDE_LAYER]); }
+      }
+    }
+    stand(houses, houses.geometry, [SHADOW_LAYER, FAR_LAYER, WIDE_LAYER]);
+    stand(lamps, lamps.geometry, [SHADOW_LAYER, FAR_LAYER]);
+    for (const lods of traffic.looks) for (const of of lods) stand(of, lods[1].geometry, [CARS_LAYER], both, cars);
+    this.land = chunks.land.map((c) => ({ mesh: add(new THREE.Mesh(c.decorMesh.geometry, unseen), single, []), works: add(new THREE.Mesh(c.worksMesh.geometry, unseen), single, []) }));
+    for (const m of standing) if (m.castShadow) { m.layers.enable(FAR_LAYER); m.layers.enable(WIDE_LAYER); }
+    this.group.visible = false;
+    ctx.scene.add(this.group);
+    // Drawn within the first picture of the world, right after the near map: what moves is where it will be seen, and three.js is in the middle of drawing (its shadow pass cannot be called by itself).
+    const pass = ctx.renderer.shadowMap, draw = pass.render.bind(pass);
+    pass.render = (lights, scene, camera) => {
+      const ours = scene === ctx.scene && pass.enabled && pass.autoUpdate && lights.length > 0;
+      if (ours) this.follow();
+      draw(lights, scene, camera);
+      if (ours && this.due) this.draw(draw, scene, camera);
+    };
+  }
+
+  /** The maps of a quality level (none on Low), as far as shadows are on at all. */
+  setLevel(name: TierName, shadows: boolean): void {
+    const [a, b] = shadows ? SIZES[name] : SIZES.low;
+    this.nearer.resize(a);
+    this.wide.resize(b);
+    this.group.visible = a > 0;
+    if (a === 0) { this.here = this.ctx.far = 0; WORLD.kdFar.value.x = WORLD.kdFar.value.y = WORLD.kdFarCars.value = 0; this.chunks.setSun(null); }
+  }
+
+  /**
+   * Before a picture: where the maps lie now, and which of them it draws. After applyLight, whose strength of the shadows they share. `camera`: the main one; `carZ`: our car
+   * along the road; `spared`: the frame rate suffers.
+   */
+  update(l: Readonly<Light>, camera: THREE.Camera, look: THREE.Vector3, road: Road, carZ: number, originZ: number, spared: boolean): void {
+    this.due = 0;
+    // The origin has moved: a map drawn before is as good as ever, seen from the new one.
+    if (originZ !== this.originZ && !Number.isNaN(this.originZ)) for (const m of [this.nearer, this.wide]) if (m.drawn) m.matrix.value.multiply(this.shift.makeTranslation(0, 0, originZ - this.originZ));
+    this.originZ = originZ;
+    if (this.nearer.size === 0) return;
+    const strength = this.ctx.sun.shadow.intensity, far = WORLD.kdFar.value;
+    this.here = Math.min(1, this.here + 1 / COMES_IN);
+    this.ctx.far = this.nearer.drawn ? this.here : 0;
+    this.spared = spared;
+    far.set(this.nearer.drawn ? strength * this.ctx.far : 0, this.wide.drawn ? strength * this.ctx.far : 0, (2 * NEARER.half) / Math.max(1, this.nearer.size), (2 * WIDE.half) / Math.max(1, this.wide.size));
+    WORLD.kdFarCars.value = spared ? 0 : 1;
+    this.chunks.setSun(thrownFrom(l, this.ctx.far, this.now));
+    if (strength <= 0) return;
+    const turned = this.now.distanceToSquared(this.toSun) > SUN_STEP * SUN_STEP;
+    if (turned) this.toSun.copy(this.now);
+    this.across.set(0, 1, 0).cross(this.toSun).normalize();
+    this.upward.crossVectors(this.toSun, this.across);
+    this.carZ = carZ;
+    const flat = Math.hypot(look.x, look.z), lx = flat > 0.01 ? look.x / flat : 0, lz = flat > 0.01 ? look.z / flat : 1, eye = camera.position, z = eye.z + originZ;
+    this.aheadZ = lz;
+    this.frames++;
+    this.sinceWide++;
+    if (!spared || this.frames % SPARED_EVERY === 0 || !this.nearer.drawn) { this.due |= 1; this.aim(this.nearer, eye.x + lx * NEARER.ahead, road.elevation(z + lz * NEARER.ahead), z + lz * NEARER.ahead); }
+    if (this.wide.size === 0) return;
+    const wx = eye.x + lx * WIDE.ahead, wz = z + lz * WIDE.ahead, at = this.wide.at;
+    if (!this.wide.drawn || turned || this.sinceWide >= WIDE_EVERY * (spared ? SPARED_WIDE : 1) || Math.abs(wx - at[0]) > WIDE_MOVED || Math.abs(wz - at[2]) > WIDE_MOVED) { this.due |= 2; this.sinceWide = 0; this.aim(this.wide, wx, road.elevation(wz), wz); }
+  }
+
+  /** The square of a map round a place, moved by whole pixels counted from the beginning of the road (z is not from the floating origin): else its edges would crawl. */
+  private aim(m: Far, x: number, y: number, z: number): void {
+    const { across, upward, toSun } = this, pixel = (2 * m.box.half) / m.size, a = x * across.x + y * across.y + z * across.z, b = x * upward.x + y * upward.y + z * upward.z, da = Math.round(a / pixel) * pixel - a, db = Math.round(b / pixel) * pixel - b;
+    m.at[0] = x; m.at[1] = y; m.at[2] = z;
+    const { sun } = m;
+    sun.target.position.set(x + across.x * da + upward.x * db, y + across.y * da + upward.y * db, z + across.z * da + upward.z * db - this.originZ);
+    sun.position.copy(sun.target.position).addScaledVector(toSun, m.box.before);
+    sun.updateMatrixWorld();
+    sun.target.updateMatrixWorld();
+  }
+
+  /** The stand-ins stand where the real things do now, just before the first map is drawn. */
+  private follow(): void {
+    if (!this.group.visible) return;
+    for (const { of, as } of this.stands) { as.count = of.count; as.visible = of.visible && of.count > 0; }
+    // Of the land only what can throw a shadow into a map: what lies in it, and toward the sun from there.
+    const { toSun } = this, reach = (toSun.z / Math.max(0.01, toSun.y)) * HIGH_LAND, before = Math.min(NEARER.before, Math.max(0, reach)), behind = Math.min(NEARER.before, Math.max(0, -reach));
+    const car = this.carZ, near = this.nearer.at[2], wide = this.wide.at[2];
+    for (const [i, c] of this.chunks.land.entries()) {
+      const { mesh, works } = this.land[i];
+      mesh.visible = c.active;
+      works.visible = c.active && c.worksMesh.visible;
+      if (!c.active) continue;
+      const a = c.z0, b = c.z0 + CHUNK.length, to = (from: number, half: number): boolean => b > from - half - behind && a < from + half + before;
+      let mask = this.wide.size > 0 && to(wide, WIDE.half) ? 1 << WIDE_LAYER : 0;
+      if (to(near, NEARER.half)) mask |= 1 << FAR_LAYER;
+      if (to(car, 40)) mask |= 1 << SHADOW_LAYER;
+      mesh.layers.mask = works.layers.mask = mask;
+      mesh.position.z = works.position.z = c.decorMesh.position.z;
+      mesh.updateMatrixWorld(); works.updateMatrixWorld();
+    }
+  }
+
+  private draw(draw: THREE.WebGLShadowMap['render'], scene: THREE.Scene, camera: THREE.Camera): void {
+    const pass = this.ctx.renderer.shadowMap;
+    for (const m of [this.nearer, this.wide]) {
+      if (!(this.due & (m === this.nearer ? 1 : 2))) continue;
+      if (m === this.nearer) { const { layers } = m.sun.shadow.camera; if (this.spared) { layers.disable(CARS_LAYER); layers.disable(SHADOW_LAYER); } else { layers.enable(CARS_LAYER); layers.enable(SHADOW_LAYER); } }
+      this.one[0] = m.sun;
+      pass.autoUpdate = true;
+      draw(this.one, scene, camera);
+      m.show();
+    }
+    this.due = 0;
+  }
+}
+
+/** Kinds of plants (planting.ts): grass throws no shadow, and what is low none that one sees from afar. */
+const GRASS = 3, LOW: readonly number[] = [2, 4];

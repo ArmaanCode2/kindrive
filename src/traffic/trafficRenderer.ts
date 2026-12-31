@@ -49,6 +49,9 @@ export class TrafficRenderer {
     this.setShadows(shadows);
   }
 
+  /** The meshes of each look: in some detail, far off, and close by. */
+  get looks(): readonly (readonly THREE.InstancedMesh[])[] { return this.meshes; }
+
   /** The car meshes, near and far versions. */
   get bodies(): readonly THREE.Object3D[] {
     return this.meshes.flat();

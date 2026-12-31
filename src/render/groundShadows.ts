@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import type { Road } from '../world/road';
 import type { Light } from './atmosphere';
+import { thrownFrom } from './scene';
 import { sendPart } from './uploads';
 import { LAMP, PARS, ROAD_LINE_GLSL, SUN_RIM, WORLD } from './worldShading';
 
@@ -75,6 +76,7 @@ uniform vec3 uSky, uSunlight; // light of the sky and of the sun on the road
 uniform float uMapped; // the share of the sun's shadow that the shadow map draws, where it reaches
 uniform mat4 uMap; // from the world to the shadow map
 uniform float uLamps, uScreen;
+uniform float kdFarCars; // 1: cars are in the nearer of the far maps
 uniform float fogNear, fogFar;
 varying vec2 vAt;
 varying vec4 vBody, vSize, vFeet;
@@ -151,8 +153,15 @@ void main() {
 			vec2 at = ( uMap * vec4( vKdWorld, 1.0 ) ).xy, rim = min( at, 1.0 - at );
 			drawn = uMapped * smoothstep( 0.0, ${SUN_RIM.toFixed(2)}, min( rim.x, rim.y ) );
 		}
-		all_ += sunlight * ( 1.0 - hid * drawn );
-		left += sunlight * ( 1.0 - hid );
+		#ifdef USE_SHADOWMAP
+		if ( kdFarCars > 0.0 ) drawn = max( drawn, kdMapped( vKdWorld, true ) );
+		#endif
+		float lit = 1.0 - hid * drawn, rest = ( 1.0 - hid ) / max( lit, 0.001 );
+		#ifdef USE_SHADOWMAP
+		lit = min( lit, kdFarSun( vKdWorld, vec3( 0.0, 1.0, 0.0 ), 0.05 ) ); // (in the shadow of a house there is no sun for the car to keep off)
+		#endif
+		all_ += sunlight * lit;
+		left += sunlight * lit * rest;
 	}
 	left *= 1.0 - 0.75 * touch;
 	vec3 keep = clamp( left / max( all_, vec3( 1e-5 ) ), 0.0, 1.0 );
@@ -175,6 +184,7 @@ export class GroundShadows {
   private n = 0;
   private road: Road | null = null;
   private originZ = 0;
+  private readonly from = new THREE.Vector3();
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly ahead = new THREE.Vector3();
@@ -199,15 +209,15 @@ export class GroundShadows {
     scene.add(this.mesh);
   }
 
-  /** The light of this frame. `mapped`: how much of the sun's shadows its shadow map draws round our own car, 0..1; `hdr`: the picture is toned later. */
-  light(l: Readonly<Light>, sun: THREE.DirectionalLight, mapped: number, hdr: boolean, fog: THREE.Fog): void {
-    const u = this.uniforms, up = Math.max(l.dirY, 0.02);
+  /** The light of this frame. `mapped`: how much of the sun's shadows its shadow map draws round our own car, 0..1; `far`: how much of the far maps there is; `hdr`: the picture is toned later. */
+  light(l: Readonly<Light>, sun: THREE.DirectionalLight, mapped: number, hdr: boolean, fog: THREE.Fog, far = 0): void {
+    const u = this.uniforms, up = Math.max(l.dirY, 0.02), from = thrownFrom(l, far, this.from);
     // (A Lambert surface sends a share of 1/pi of these to the eye, and of the lamps' all.)
     u.uSky.value.fromArray(l.above).multiplyScalar(l.ambient / Math.PI);
     u.uMapped.value = mapped;
-    const low = Math.min(1, Math.max(0, (l.dirY - 0.05) / 0.13)); // too low: longer than the sheet
+    const low = Math.min(1, Math.max(0, (from.y - 0.05) / 0.13)); // too low: longer than the sheet
     u.uSunlight.value.fromArray(l.sun).multiplyScalar((l.sunPower * up * low) / Math.PI);
-    u.uSun.value.set(l.dirX / up, l.dirZ / up, low > 0 && l.sunPower > 0 ? 1 : 0);
+    u.uSun.value.set(from.x / Math.max(from.y, 0.02), from.z / Math.max(from.y, 0.02), low > 0 && l.sunPower > 0 ? 1 : 0);
     u.uMap.value = sun.shadow.matrix; // (three.js brings it up to date just before it draws the map)
     u.uLamps.value = l.lamps > 0.01 ? 1 : 0;
     u.uScreen.value = hdr ? 0 : 1;
